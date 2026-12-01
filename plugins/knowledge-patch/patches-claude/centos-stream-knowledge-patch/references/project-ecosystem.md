@@ -1,11 +1,29 @@
 # Project ecosystem
 
-## Hosting and delivery
+## Distribution and application maintenance
+
+### Maintenance window
+
+*CentOS Stream 10.*
+
+CentOS Stream 10 is expected to receive updates until 2030, with the exact end date tied to the end of RHEL 10 Full Support.
+
+### AppStream package lifecycles
+
+*CentOS Stream documentation (`2026-12-centos-stream-documentation`).*
+
+Some CentOS Stream 10 AppStream packages reach end of maintenance before the distribution does. For a runtime or database, check the maintenance dates for its corresponding stream in the [RHEL 10 Application Stream lifecycle schedule](https://access.redhat.com/support/policy/updates/rhel-app-streams-life-cycle).
+
+## Repository hosting and downstream delivery
 
 ### Pagure repository migration
 
-Pagure is being sunset. Migrate repositories hosted there to GitLab or Fedora Forgejo.
+*CentOS project news (`project-news`).*
 
-### RDO release-format migration
+Pagure is being retired. Migrate repositories hosted on Pagure to GitLab or Fedora Forgejo.
 
-RDO plans to move future releases from RPM packages to Source-to-Image releases because packaging resources are limited. Consumers of RPM repositories should prepare for a different delivery and deployment workflow. Continued community RPM packaging is possible but not assured.
+### RDO release format
+
+*CentOS project news (`project-news`).*
+
+RDO announced that future releases would move from RPM packages to Source 2 Image. Review deployment automation that expects RPMs for new RDO releases.

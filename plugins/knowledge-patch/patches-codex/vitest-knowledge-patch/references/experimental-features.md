@@ -1,10 +1,101 @@
 # Experimental Features
 
-Experimental options can change and may trade compatibility or runtime cost for diagnostics. Enable them narrowly and keep the constraints below with the configuration.
+## Module caching and transform plugins
 
-## Execute with native Node imports
+### Filesystem module cache configuration and migration (experimental-features; 2026-09-vitest-release-notes; 2026-10-vitest-release-notes; 2026-11-vitest-release-notes)
 
-Set `experimental.viteModuleRunner: false` to execute tests, source, and setup files through native Node imports (4.1.0):
+Outside Browser Mode, the filesystem module cache reuses transformed modules across runs.
+
+Move `fsModuleCache` from `test.experimental` to `test.fsModuleCache`. As of 5.0.3, cache key generators are scoped to their projects.
+
+Vitest 5.0.4 enables the filesystem module cache by default. Set `test.fsModuleCache` to `false` to disable it.
+
+Vitest 5.1.1 supports configuring the filesystem module cache through environment variables. [Cache environment variables](https://github.com/vitest-dev/vitest/issues/11859)
+
+The experimental configuration uses `test.experimental.fsModuleCache` to enable the cache and `test.experimental.fsModuleCachePath` to override the default `node_modules/.experimental-vitest-cache` under the lockfile-detected workspace root. This cache has its own directory setting. Clear it with `vitest --clearCache`. The diagnostic command for that experimental configuration is `DEBUG=vitest:cache:fs vitest --experimental.fsModuleCache`. For Vitest 5, use the moved `test.fsModuleCache` setting above.
+
+### Cache keys for transform plugins (experimental-features)
+
+The example uses the experimental cache configuration spelling retained in the migration guidance above.
+
+When a transform depends on plugin options or external state, register `experimental_defineCacheKeyGenerator` in the plugin’s `configureVitest` hook. Return a key component that changes with that state, or return `false` to skip caching a module. Set the plugin’s `api.vitest.experimental.ignoreFsModuleCache` to `true` to omit the plugin’s default contribution to the cache key while still allowing a custom generator.
+
+```ts
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  plugins: [{
+    name: 'transform-cache-key',
+    configureVitest({ experimental_defineCacheKeyGenerator }) {
+      experimental_defineCacheKeyGenerator(({ id, sourceCode }) => {
+        if (id.includes('do-not-cache')) return false
+        if (sourceCode.includes('myDynamicVar')) return process.env.DYNAMIC_VAR_VALUE
+      })
+    },
+  }],
+  test: { experimental: { fsModuleCache: true } },
+})
+```
+
+### Cache directory markers (2026-10-vitest-release-notes)
+
+Vitest writes `CACHEDIR.TAG` in its cache directories so backup and archiving tools that recognize the marker can exclude those directories.
+
+### Optional dependency caching (2026-10-vitest-release-notes)
+
+Vitest 5.0.4 adds an opt-in dependency cache that bypasses static dependency parsing.
+
+### Coverage provider cache storage (2026-11-vitest-release-notes)
+
+Coverage providers can store data in the filesystem module cache. [Coverage provider cache support](https://github.com/vitest-dev/vitest/issues/11747)
+
+## Native execution
+
+### Native Node execution, projects, and mocks (4.1.0; experimental-features)
+
+Set `test.experimental.viteModuleRunner: false` to load tests, sources, and setup files with native `import`. This bypasses Vite transforms, plugins, aliases, and `import.meta.env`. Use the `v8` coverage provider in this mode.
+
+Node.js 22.18+ or 23.6+ strips TypeScript types natively. Support for `vi.mock` and `vi.hoisted` through Node's module loader requires Node.js 22.15+.
+
+Projects inherit the root `viteModuleRunner` setting, and native execution supports the `forks` and `threads` pools. The config file still goes through Vite. Global setup and custom runner, pool, and environment modules load directly.
+
+Pass custom Node loader registration flags through `test.execArgv`. V8 coverage analysis uses Node’s `module.stripTypeScriptTypes` (available from Node 22.13) for TypeScript and cannot reuse a custom loader’s transforms.
+
+The native loader also provides `import.meta.vitest`. Put hoisted mocks in test files because imported modules are outside the hoisting pass. In native mode, set `test.experimental.nodeLoader: false` if the suite uses none of `import.meta.vitest`, `vi.mock`, and `vi.hoisted`.
+
+Use `vi.mock('node:fs', { spy: true })` to spy on native ESM exports while preserving their implementations. Load factory-mocked modules with `import` because factory mocks use top-level `await`, which prevents `require()` from loading them.
+
+## Telemetry and import diagnostics
+
+### OpenTelemetry SDK setup (experimental-features)
+
+Set `test.experimental.openTelemetry` to `{ enabled: true, sdkPath: './otel.js' }` and use `browserSdkPath` for the browser SDK. Vitest imports the Node SDK module in the main thread and before each test file. Resolve `sdkPath` relative to the project root and default-export an already-started SDK from a file Node can load directly.
+
+```js
+// otel.js
+import { NodeSDK } from '@opentelemetry/sdk-node'
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto'
+
+const sdk = new NodeSDK({ serviceName: 'vitest', traceExporter: new OTLPTraceExporter() })
+sdk.start()
+export default sdk
+```
+
+### Import-duration reporting and budgets (4.1.0; experimental-features)
+
+Under `test.experimental.importDurations`, use `print: 'on-warn'` with the `default`, `verbose`, or `tree` reporter to print a breakdown when an import exceeds `thresholds.warn`. Thresholds default to 100 ms for `warn` and 500 ms for `danger`. The default `limit` is 0 and rises to 10 when printing, failure enforcement, or the UI is enabled.
+
+Run `vitest run --experimental.importDurations.failOnDanger` to fail the run and print the breakdown when an import exceeds `thresholds.danger`, even with `print: false`.
+
+### Node trace timeline (2026-11-vitest-release-notes)
+
+Vitest adds experimental trace timelines for tests that run in Node. [Node trace timeline](https://github.com/vitest-dev/vitest/issues/11753)
+
+## Change detection and UI configuration
+
+### Changed-file providers (experimental-features)
+
+For `--changed`, set `test.experimental.vcsProvider` to a provider object or a path such as `'./my-vcs-provider.js'` whose module default-exports one. The provider implements `findChangedFiles({ root, changedSince })` and returns a `Promise<string[]>`. `changedSince` is an optional string or boolean. The built-in default is `'git'`.
 
 ```ts
 import { defineConfig } from 'vitest/config'
@@ -12,100 +103,9 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     experimental: {
-      viteModuleRunner: false,
-    },
-  },
-})
-```
-
-This disables Vite transforms, plugins, aliases, `import.meta.env`, and Istanbul coverage. Native TypeScript requires Node 22.18+ or 23.6+. Mock and hoist support uses Node's module-loader API and requires Node 22.15+.
-
-When the Vite module runner is disabled, `experimental.nodeLoader` defaults to `true`. It transforms native execution to support `import.meta.vitest`, `vi.mock`, and `vi.hoisted`. Disable it only when none of those features are used:
-
-```ts
-export default defineConfig({
-  test: {
-    experimental: {
-      viteModuleRunner: false,
-      nodeLoader: false,
-    },
-  },
-})
-```
-
-## Persist transformed modules
-
-`test.experimental.fsModuleCache` persists transformed modules between reruns. It defaults to `false`, does not affect Browser Mode, and is cleared by `vitest --clearCache`.
-
-```ts
-export default defineConfig({
-  test: {
-    experimental: {
-      fsModuleCache: true,
-      fsModuleCachePath: 'node_modules/.experimental-vitest-cache',
-    },
-  },
-})
-```
-
-`fsModuleCachePath` defaults to `node_modules/.experimental-vitest-cache` independently of `test.cache.dir` and Vite's `cacheDir`.
-
-Transforms that depend on external state must register `experimental_defineCacheKeyGenerator` from `configureVitest` to prevent stale results. Returning `false` skips caching for a module. Set `api.vitest.experimental.ignoreFsModuleCache` on plugins whose configuration is irrelevant to cache keys.
-
-## Instrument with OpenTelemetry
-
-`experimental.openTelemetry` loads a configured SDK in the main thread and before each test file. The root-relative `sdkPath` must be directly executable by Node without Vitest transforms and must default-export a started SDK. `browserSdkPath` supplies the browser SDK.
-
-```ts
-export default defineConfig({
-  test: {
-    experimental: {
-      openTelemetry: {
-        enabled: true,
-        sdkPath: './otel.js',
-        browserSdkPath: './otel.browser.js',
-      },
-    },
-  },
-})
-```
-
-Instrumentation is disabled by default and can add substantial overhead. Use it primarily for local performance debugging.
-
-## Measure import durations
-
-`experimental.importDurations` records self time excluding static imports and total time including imports but excluding the current module's transform.
-
-```ts
-export default defineConfig({
-  test: {
-    experimental: {
-      importDurations: {
-        print: 'on-warn',
-        failOnDanger: true,
-        limit: 20,
-        thresholds: { warn: 150, danger: 750 },
-      },
-    },
-  },
-})
-```
-
-CLI output supports `print: true` or `'on-warn'` with the `default`, `verbose`, and `tree` reporters. The UI toggles the breakdown independently. `failOnDanger` fails the run and forces the breakdown when an import crosses the danger threshold.
-
-Default thresholds are 100 ms for warnings and 500 ms for danger. `limit` defaults to `0`, or to `10` when printing, failure enforcement, or the UI is enabled.
-
-## Supply changed files from another VCS
-
-`experimental.vcsProvider` replaces the default Git-based file discovery behind `--changed`. Supply an object or a module path whose default export implements `findChangedFiles({ root, changedSince })` and returns file paths. `changedSince` can be a string or boolean.
-
-```ts
-export default defineConfig({
-  test: {
-    experimental: {
       vcsProvider: {
-        async findChangedFiles({ root, changedSince }) {
-          return []
+        async findChangedFiles() {
+          return JSON.parse(process.env.CHANGED_FILES_JSON ?? '[]')
         },
       },
     },
@@ -113,14 +113,6 @@ export default defineConfig({
 })
 ```
 
-This changes test selection for `--changed`; it is separate from `--coverage.changed`, which limits the coverage report.
+### UI theme configuration (2026-10-vitest-release-notes)
 
-## Detect asynchronous leaks
-
-Vitest 4.1.0 can report leaked timers, handles, and unresolved resources with source locations:
-
-```sh
-vitest --detect-async-leaks
-```
-
-The equivalent configuration is `test: { detectAsyncLeaks: true }`. Detection uses `node:async_hooks` and adds runtime overhead, so enable it temporarily while diagnosing leaks.
+Vitest 5.0.4 adds the experimental `test.ui.theme` setting to configure the Vitest UI theme.

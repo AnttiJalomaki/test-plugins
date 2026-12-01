@@ -8,201 +8,202 @@ metadata:
 ---
 
 
-# DHL Shipping API compatibility
+# DHL Shipping
 
-Load this skill when implementing, migrating, or reviewing integrations with
-DHL eCommerce Americas v4, DHL Location Finder, MyDHL API, or Parcel Germany
-Shipping v2. Identify the product first: their authentication, environments,
-account rules, resources, service identifiers, and data-use terms differ.
+Load this skill when implementing or updating DHL shipping integrations for
+API access, location discovery, rating, customs, labels, manifests, tracking,
+or document images. Use the quick reference below and the topic files for
+the full product-specific guidance and request examples.
 
 ## Reference index
 
 | Reference | Topics |
-|---|---|
-| [Access and operations](references/access-and-operations.md) | Product scope, authentication, environments, quotas, compatibility, migration, and usage restrictions |
-| [Discovery and locations](references/discovery-and-locations.md) | Product Finder, Location Finder searches and filters, service identifiers, response fields, and shipment addressing |
-| [Shipment, labels, and manifests](references/shipment-labels-and-manifests.md) | Shipment inputs, pickup, labels, closeout, returns, lifecycle, and Parcel Germany response behavior |
-| [Customs, rating, and dangerous goods](references/customs-rating-and-dangerous-goods.md) | International rules, rates, landed cost, customs codes, invoice data, and dangerous goods |
-| [Tracking and documents](references/tracking-and-documents.md) | Tracking fields, image types, invoice upload, piece-to-label linkage, and document retrieval |
+| --- | --- |
+| [Access and operations](references/access-and-operations.md) | Environments, credentials, quotas, compatibility, schemas, data-use terms |
+| [Customs, rating, and dangerous goods](references/customs-rating-and-dangerous-goods.md) | Product selection, rates, delivery estimates, customs fields, invoice totals, reference codes, dangerous goods |
+| [Discovery and locations](references/discovery-and-locations.md) | Location queries, service filters, pickup addressing, migration, location-data terms, Reference Data |
+| [Shipment, labels, and manifests](references/shipment-labels-and-manifests.md) | Validation, pickup cutoffs, packaging, label output, returns, closeout, cancellation |
+| [Tracking and documents](references/tracking-and-documents.md) | Tracking events, webhooks, document images, payer-account lookups, label retrieval and recovery |
 
-## Breaking changes, retirements, and deadlines
+## Breaking changes, removals, and deprecations
 
-### Retired Location Search Europe
+### Parcel Germany Shipping
 
-Location Search Europe is decommissioned. Migrate to Unified Location Finder
-v1 and apply the documented response mappings. Several legacy fields have no
-Unified equivalent; see [Discovery and locations](references/discovery-and-locations.md).
+Migrate integrations to REST v2. Basic authentication remains available in v2
+with portal credentials and an additional `dhl-api-key` header; future major
+versions will drop Basic authentication.
 
-### Parcel Germany transport and schema changes
+Kleinpaket replaced domestic Warenpost on January 1, 2025. Since October 15,
+2025, Kleinpaket requests must explicitly set `Consignee.ContactAddress.country`
+to an ISO 3166-1 alpha-3 code such as `DEU`; the previous `DEU` default was removed.
 
-- Parcel Germany REST v2 remains active. GKV SOAP 1.x and 2.x are retired,
-  and GKV SOAP 3.x reached its stated sunset on May 31, 2026.
-- OAuth 2 uses the separately assigned Post & Parcel Germany Authentication
-  API. Basic Auth with `dhl-api-key` remains a v2 alternative but is slated
-  for removal in a future major version.
-- `officeOfOrigin` is deprecated. Follow the corrected `GET /labels`,
-  `GET /manifests`, `shippingConditions`, and `product` schemas.
-- DHL Kleinpaket replaced Warenpost on January 1, 2025. Kleinpaket now
-  requires `Consignee.ContactAddress.country` as an ISO 3166-1 alpha-3 code.
+Use Paketankündigung for shipment notifications. Versandbestätigung stopped
+being supported in 2.1.6 and was removed from value-added services in 2.1.7.
+Book Empfängerunterschrift per shipment when a recipient signature is required.
 
-### MyDHL cutoff-field migration
+GoGreen ended August 31, 2026, with its old logo due off labels by that date.
+The old GoGreen Plus logo was due off labels by September 27, 2026; the
+replacement GoGreen Plus claim is optional.
 
-Versioned Shipment and Rates responses expose
-`pickupCutoffSameDayOutboundProcessing` through `x-version` as the replacement
-for `GMTCutoffTime`. Consumers should migrate field handling rather than
-treating the two names as unrelated cutoff values.
+For 2.1.13, refresh generated clients for the corrected `GET /labels` response
+type, `GET /manifests` response shape, and `shippingConditions` enum, and the
+new `product` enum. `officeOfOrigin` is deprecated.
 
-### GoGreen label deadlines
+### MyDHL Express
 
-- Remove the GoGreen logo by August 31, 2026, when GoGreen ends.
-- Remove the existing GoGreen Plus logo by September 27, 2026.
-- The new GoGreen Plus claim is optional. The service remains available for
-  national outbound and return shipments.
+The Shipment request field `function` was removed in 2.3.1. Shipment can run
+data validation without generating a label.
 
-## Choose the correct API
+With the `x-version` behavior introduced in 2.12.0, Shipment and Rates return
+`pickupCutoffSameDayOutboundProcessing` in place of `GMTCutoffTime`.
 
-| Product | Supported integration scope |
-|---|---|
-| eCommerce Americas v4 | Discovery, duty and tax calculation, labels, manifests, tracking, and returns for domestic and international packages originating in the United States or Canada |
-| Location Finder v1 | GET-only lookup by address, coordinates, location ID, or `keywordId` |
-| MyDHL API | DHL Express product/rating, shipment, pickup, tracking, invoice, image, reference-data, and service-point operations for an active DHL Express customer account |
-| Parcel Germany Shipping v2 | Labels and export documents for goods shipments originating in Germany for eligible Post & Parcel Germany business customers |
+Use customs document code `PCH` (Proof of Purchase), which replaced `PPY`
+(Proof of Payment) in Shipment and Invoice. Version 3.1.2 removed `MID`,
+`DLI`, `GST`, and `SUB` from the documented registration codes for both operations.
 
-MyDHL Service Point should not be substituted for another DHL division's
-location API. Its contract is specific to MyDHL.
+### eCommerce Americas and location migration
 
-## Authentication and environment quick reference
+Read `shipDate` from Product Finder responses; the `rateDate` request field
+is deprecated. Select products by product ID and key error and tracking logic
+on error codes and event IDs because display names and descriptions can change.
+Remove `USISP1` and `USMEM1` from selectable distribution centers.
 
-### eCommerce Americas
+Location Search Europe has been decommissioned. In Unified Location Finder,
+map `zipCode` to `postalCode`, `city` to `addressLocality`, and `street` plus
+`houseNo` to the combined `streetAddress` under `place.address`.
+The discovery reference contains the remaining field mappings and unmapped fields.
 
-- Test at `https://api-sandbox.dhlecs.com`; use
-  `https://api.dhlecs.com` in production.
-- Labels and manifests do not cross environments. Verify production pickup
-  access, products, capacity, account data, distribution centers, and allowed
-  content categories separately.
-- Network allowlists and TLS policy should be checked against the
-  inbound/outbound IPs and supported TLS cipher versions published effective
-  August 18, 2026.
-
-### Location Finder
-
-- Call `https://api.dhl.com/location-finder/v1` with an approved app key in
-  `DHL-API-Key`.
-- New access starts at 500 calls per day. Exhaustion returns HTTP `429`; an
-  app upgrade request is required for a higher limit.
-
-### MyDHL API
-
-- Use pre-emptive HTTP Basic authentication with issued credentials.
-- Test at `https://express.api.dhl.com/mydhlapi/test`; production is
-  `https://express.api.dhl.com/mydhlapi`.
-- Test credentials allow 500 service invocations per day.
-
-### Parcel Germany Shipping v2
-
-- Obtain an OAuth 2 access token by sending the portal username/password and
-  app key/secret to the Post & Parcel Germany Authentication API, then use
-  `Authorization: Bearer ...`.
-- A production integration should use a non-interactive system user. Its portal
-  password expires after 365 days; a personal user's expires after 90 days.
-- A new API key may not work until 00:00 CEST.
-- Test at `https://api-sandbox.dhl.com/parcel/de/shipping/v2/`; production is
-  `https://api-eu.dhl.com/parcel/de/shipping/v2/` and requires approval after
-  successful sandbox use.
-
-## Compatibility and failure handling
-
-### eCommerce Americas clients
-
-Within an API version, tolerate new optional request/query fields, added
-response fields, property reordering, new methods, and new resources. Use
-product codes, error codes, and event IDs as integration keys instead of
-mutable names or descriptions.
-
-Error details are linked at
-`https://api.dhlecs.com/docs/errors/<error-code>`. Handle both independent
-`429` cases with queue-and-retry behavior: per-resource parallel-request Spike
-Arrest and account-specific weekly cross-resource Quota Violation.
-
-### MyDHL validation flow
-
-Use `Product` for lightweight one-piece capability lookup. `Rating` adds
-account rates, value-added services, and estimated delivery. DHL recommends
-rating before shipment creation so only eligible products and services are
-submitted.
-
-Requests undergo schema/cardinality validation and then business-rule
-validation; findings appear in the operation result message. JSON must not
-begin with a byte-order mark.
-
-### Parcel Germany request and warning behavior
-
-- `POST /orders` and other array operations return entries in request order;
-  even one request entry receives a one-entry response array.
-- Use `validate=true` to validate fields and business rules without creating
-  a shipment.
-- Warning responses do not invalidate an accompanying label. Use
-  `mustEncode=true` if label creation must require an encodable street.
-- Omit a missing consignee phone or email, or send `null`; do not send
-  whitespace.
-
-## High-value shipment rules
+## Access and limits
 
 ### eCommerce Americas
 
-- `PLX` is DHL Parcel International Expedited and does not support dangerous
-  goods.
-- Domestic-label `customsDetails` is only for APO, FPO, DPO, and
-  non-continental US destinations; it should be omitted elsewhere.
-- Use Manifest `products` to close out packages by selected product.
-- Put optional `deliveryInstructions` in `consigneeAddress`.
+Use `https://api-sandbox.dhlecs.com` for tests and `https://api.dhlecs.com`
+for production. Sandbox labels and manifests are sandbox-only. Production
+setup must account for potentially different accounts, accessible pickups and
+distribution centers, API products, and permitted content-category codes.
 
-### MyDHL API
+Spike arrest limits concurrent requests to a single resource; a client-specific
+weekly quota limits request volume for a resource or group of resources.
+Both return HTTP 429 with distinct detailed error codes; inspect the body.
+Clients must tolerate new and reordered response properties within v4.
 
-- Since version 3.3.0, pickup validation and Rates pickup capabilities use the
-  shipper account number's cutoff, not only the origin or a generic schedule.
-- A standardized packaging type code lets Rating and Shipment populate
-  dimensions. `addPiece` works only before pickup or a recorded scan.
-- Package dimensions must be positive and greater than `0.001`.
-- Validate shipment data without creating a label when needed.
+### MyDHL Express and Unified Location Finder
 
-### Parcel Germany Shipping v2
+MyDHL requires credentials for an active Express customer account and preemptive
+HTTP Basic authentication. Use `https://express.api.dhl.com/mydhlapi/test` for
+testing and `https://express.api.dhl.com/mydhlapi` for production. Test credentials
+get 500 service invocations per day per set of credentials.
 
-- One physical parcel is one shipment; multipackage shipments are unsupported.
-- The 14-character `billingNumber` combines the ten-digit EKP, two-character
-  procedure/product, and participation. Support multiple billing numbers or
-  participations.
-- Created shipments can be canceled and recreated only until manifested.
-  Manifested shipments cannot be changed.
-- International parcels must be manifested before handoff.
-- Do not scale labels; thermal formats assume 203 dpi.
+Location Finder uses GET requests to `https://api.dhl.com/location-finder/v1`
+with the approved app's Consumer Key in `DHL-API-Key`. Initial access allows
+500 calls per day; exhaustion returns HTTP 429. Request a higher limit through
+**My Apps → Request Upgrade** on the app's API listing.
 
-## High-value discovery rules
+### Parcel Germany Shipping
 
-- Location Finder repeats of `serviceType` are AND conditions.
-  `parcel:pick-up-all` and `parcel:drop-off-all` are query-only family
-  meta-services and are not returned as service values.
-- Use `providerType=parcel` to exclude Express locations.
-- A syntactically valid but uncovered country can return `200` with no
-  locations; an invalid country code returns `400`.
-- Direct shipment addressing is not for DHL Express and requires a location
-  with a designated Postfiliale number in `keywordId`. Supply the recipient's
-  email for pickup notification.
-- Location Data must not be stored or modified. Its display and analysis terms
-  are detailed in [Access and operations](references/access-and-operations.md).
+Exchange the app key and secret and Business Customer Portal username and
+password for an access token; send `Authorization: Bearer <token>`.
+Use `https://api-sandbox.dhl.com/parcel/de/shipping/v2/` for sandbox and
+`https://api-eu.dhl.com/parcel/de/shipping/v2/` for production.
+`GET /` returns the version without an access token and leaves protected-operation
+credentials untested. Use a system user for production automation.
 
-## High-value customs and document rules
+## Location discovery and direct delivery
 
-- For eCommerce Americas PLT dangerous-goods categories `01`–`06` and `40`,
-  allow Canada and Mexico and reject other destinations.
-- MyDHL declarable non-document shipments require `exportDeclaration`.
-  Monetary, weight, duty, tax, and additional-charge values must be positive.
-- Parcel Germany customs data is per parcel outside the applicable customs
-  union. UK `BT` postcodes are treated as Northern Ireland/EU and need no
-  customs data.
-- MyDHL protected tracking data is masked and requires authorization.
-- A MyDHL Customs Entry Document image requires the requester to be the
-  Exporter of Record.
+Use `/find-by-address` with `countryCode` and at least three characters across
+`addressLocality`, `postalCode`, and `streetAddress` combined, or `/find-by-geo`
+with `latitude` and `longitude`. Both order results by distance. The default
+`radius` is 5,000 meters; the maximum is 1,000,000 meters. Use `limit` to cap results.
 
-Use the indexed references for the complete field, code, eligibility,
-rendering, retention, and lifecycle rules.
+For German checkout, use `providerType=parcel`. Repeated `serviceType` parameters
+require a match for every requested filter. Query `parcel:pick-up` for shops,
+post offices, and Postbank locations, and `parcel:pick-up-registered` for
+Packstations in a separate call. Combine results because each German location
+offers at most one of those two direct-delivery services.
+
+Offer direct parcel delivery only where the response provides a designated
+`location.keywordId`, and supply the recipient's email for pickup notification.
+Use `location.ids[].locationId` with its paired `provider` for the location
+identifier and `location.keywordId` for the shipment address.
+
+For German Parcel addressing, put `Packstation` or `Postfiliale` in the street
+field and `keywordId` in the house-number field; use postcode, city, and country
+from `place.address`. Put the recipient's PostNumber in the second name or
+additional-address field: required for Packstation, optional for Postfiliale.
+In Parcel Germany Shipping v2 requests, use `lockerID` for a Packstation consignee.
+
+## Rating and customs
+
+### eCommerce Americas
+
+Product Finder and Label have separate domestic and international request and
+response schemas. Use the schema for the applicable shipment type.
+Both accept `packageType` within the optional `dimension` object for billable
+weight calculation; use the allowed values in the Package Types reference.
+
+Parcel International Expedited uses `PLX` and excludes dangerous-goods shipments.
+For PLT, dangerous-goods categories `01`–`06` and `40` are limited to Canada and
+Mexico. Domestic MAX is included for categories `01` and `04`.
+
+International Label supports `additionalPartyAddress` and item-level references
+in `customsDetails`. Its `itemReferences` array contains objects; use `typeCode`
+`PID` for a Standardized Manufacturer Product Identifier and `MID` for a
+Non-Standardized Manufacturer Product Identifier. Only include domestic Label
+`customsDetails` for APO, FPO, DPO, or non-continental US shipments.
+
+### MyDHL Express
+
+Product lookup is limited to one-piece shipments. Use Rating to discover account
+products and value-added services before passing selections to Shipment.
+For Landed Cost, supply shipment values such as freight and insurance and a
+manufacturer country code on each line item; commodity codes may be partial or absent.
+
+Include `exportDeclaration` for declarable shipments and at least one of gross
+or net weight per declaration line item. Currency and Incoterm are optional for
+non-declarable shipments. Shipment and Invoice use `SRV` and `MF` for standardized
+and non-standardized manufacturer product IDs from 3.3.1, and `CLN` for Customer
+Line Number from 3.2.1.
+
+To use caller-calculated amounts in Shipment or Invoice, supply all four fields:
+`preCalculatedTotalGoodsValue`, `preCalculatedTotalInvoiceValue`,
+`preCalculatedLineItemTotalValue`, and `totalWithImportDutiesAndTaxes`.
+
+### Parcel Germany Shipping
+
+Provide customs data for each parcel going to a dutiable destination, including
+`customs.exportType` where required. UK postcodes beginning with `BT` are exempt.
+Match freight currency to all item currencies using ISO 4217. Omitting freight
+currency defaults it to EUR; a mismatch prevents label creation.
+Europaket (`V54EPAK`) permits only one goods category per parcel, identified by `hsCode`.
+
+## Labels, closeout, and retrieval
+
+In Parcel Germany, create one shipment per physical parcel. Use
+`POST /orders?validate=true` to validate before creating a shipment or label.
+The response is an array even for one order and preserves request order;
+multi-order validation may omit `shipmentRefNo`, so correlate by array position.
+
+Set `mustEncode=true` on `POST /orders` if labels must have encodable addresses.
+Without it, an unmatched street can produce a usable label and warning, with
+possible surcharges; a routing code ending in six or more zeros indicates this case.
+
+Before closeout, correct a Parcel Germany shipment with `DELETE /orders` and
+create a replacement with `POST /orders`. Once manifested, the shipment is locked.
+Use `POST /manifests` for explicit closeout. Regular automatic closeout is at
+17:45 by default or the portal-configured time; Paket International additionally
+closes out at 20:45 for orders created after regular closeout. Manifest these
+shipments before physical handover to the international postal operator.
+
+A Parcel Germany public `GET /labels` PDF URL can remain usable for up to
+48 hours after manifesting only if downloaded before manifesting. Use
+`GET /orders` with the shipment number to retrieve a label for up to three days
+after manifesting. Expired public URLs can return HTTP 500.
+
+In MyDHL, use Add Piece before pickup or scanning. Request `linkLabelsByPieces`
+as a `getAdditionalInformation` type code to link piece references to labels or
+waybill images. Shipment supports label-free returns and, from 3.3.0, a fallback
+where label-free service is unavailable at the location.
+
+For MyDHL Tracking event remarks, use `trackingView=all-check-with-remarks`.
+Remarks are available at shipment and piece level. Protected fields use an
+array of controlled-access data codes and are subject to authorization and masking.

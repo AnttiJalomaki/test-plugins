@@ -1,96 +1,72 @@
 # SwiftUI, UIKit, and Text
 
-## Localization and Text Direction
+## Deprecation and callback isolation
 
-### Make Intentional Nonlocalized Interpolation Explicit
+### UIScreen main screen deprecation (26.0)
 
-The iOS 26.0 SDK warns when a nonlocalized type is interpolated into
-`LocalizedStringResource`, `String(localized:)`, or
-`AttributedString(localized:)`. Supply a localized value, or wrap an intentional
-description with `String(describing:)`.
+The 26 SDK formally deprecates `UIScreen.mainScreen` on iOS, tvOS, and visionOS.
 
-SwiftUI also deprecates joining `Text` values with `+`. Use `Text` interpolation
-so localization can reorder the content.
+### SwiftUI preference-change callback isolation (18.4)
 
-### Account for Content-Based Paragraph Direction
+The `onPreferenceChange` callback no longer requires `@Sendable`, removing the extra restriction on closures that access main-actor-isolated values.
 
-In applications built with the iOS 26 SDK, `Text`, `TextEditor`, and `TextField`
-infer each paragraph's base writing direction from its content. Set
-`AttributedString.writingDirection` per paragraph, or apply
-`.writingDirection(strategy: .layoutBased)` to retain layout-based behavior.
+## Controls and form layout
 
-TextKit 2 indentation in OS 26-linked applications also follows the resolved
-paragraph direction. Binaries built with older SDKs retain UI-language-based
-direction in several interfaces.
+### SwiftUI control-size ranges (26.0)
 
-### Control TextKit 2 List Markers
+`ControlSize` is comparable and `controlSize(_:)` accepts a range to clamp the size inherited from the environment.
 
-`NSTextList`, `NSTextContentStorage`, and `NSWritingToolsCoordinator` add
-`includesTextListMarkers`, which controls whether attributed-string paragraphs
-contain list-marker text. TextKit 2 omits markers; UIKit has behaved that way
-since iOS 18, and AppKit adopts it with macOS 26.
+```swift
+Button("Save") {}
+    .controlSize(.small ... .large)
+```
 
-## SwiftUI Layout and Navigation
+### Button-style picker sizing (26.0)
 
-### Clamp Control Size and Add Section Actions
+Pickers that render as buttons fit their content by default with the iOS and macOS 26 SDKs. Apply `.buttonSizing(.flexible)` to fill the available width.
 
-In iOS 26.0, `ControlSize` conforms to `Comparable`, and
-`View.controlSize(_:)` accepts a range to clamp the environment's control size.
-Use `sectionActions(content:)` to add actions to a `Section`. The actions remain
-trailing on macOS but appear as individual form rows on iOS and iPadOS.
+### Grouped-form footers and section actions (26.0)
 
-### Set Button-Like Picker Sizing Explicitly
+With the macOS 26 SDK, grouped-form section footers use leading alignment and default text styling. Put actions on the section with `sectionActions(content:)` to place them at the trailing edge on macOS and in individual form rows on iOS and iPadOS.
 
-In applications built with the iOS 26 or macOS 26 SDK, button-like `Picker`
-styles use fitted sizing by default. Apply `buttonSizing(_:)` when the picker
-must flex to fill its container.
+## Navigation, gestures, and search
 
-### Move Escaping Container Values Outside `NavigationLink`
+### NavigationLink container values (26.0)
 
-With the iOS 26 SDK, `NavigationLink` produces one view rather than a view list
-in list contexts. If code depends on `ContainerValues` escaping the link label
-or its `ButtonStyle`, place `containerValue(_:_:)` outside the link.
+With the version 26 SDKs, a `NavigationLink` forms a single view in view-list contexts. Apply `containerValue` to the link itself when the enclosing container needs a value previously set on the label or by the link's `ButtonStyle`.
 
-### Select Gesture Priority Relative to Native Recognizers
+### SwiftUI gesture priority (26.0)
 
-For applications built with the iOS 26 SDK, use
-`highPriorityGesture(_:isEnabled:)` when a SwiftUI gesture must precede an
-existing UIKit or AppKit recognizer. Use
-`simultaneousGesture(_:isEnabled:)` for equal priority.
+With the iOS, macOS, tvOS, and visionOS 26 SDKs, plain SwiftUI gestures yield to a view's existing UIKit and AppKit recognizers as well as its SwiftUI gestures. Use `highPriorityGesture(_:isEnabled:)` to take precedence or `simultaneousGesture(_:isEnabled:)` for equal priority.
 
-## SwiftUI Behavior Corrections
+### Inspector navigation requirements (26.0)
 
-### Recheck Tint, Environment Invalidation, and Preferences
+On iOS and iPadOS, place inspector columns in a `NavigationSplitView` hierarchy for presentation. Rebuilding with the 26 SDK can also make inspector toolbar items depend on navigation.
 
-On iOS 18.4:
+### Search controller layout (26.0)
 
-- A view's `tint(_:)` overrides button tint inside alerts and confirmation
-  dialogs.
-- Content updates in `NavigationStack` or `NavigationSplitView` invalidate the
-  environment even when no environment property changed.
-- An `onPreferenceChange` closure no longer needs to be `@Sendable`, avoiding
-  unnecessary diagnostics when it accesses main-actor-isolated state.
+If a tab's search bar disappears on first selection, set `navigationItem.searchBarPlacementAllowsToolbarIntegration = false` when assigning the search controller. When presenting a `UISearchController` directly in an app built with the 26 SDK, adjust custom result-view constraints that relied on the removed `UIView-Encapsulated-Layout-Width` or `UIView-Encapsulated-Layout-Height` constraints.
 
-## Writing Tools
+## Paragraph direction, indentation, and list markers
 
-### Use Multiple-Container Delegation Asynchronously
+### Content-based writing direction (26.0)
 
-The optional `UIWritingToolsCoordinatorDelegate` methods for multiple-container
-support are available in iOS 18.4. The
-`writingToolsCoordinator:requestsRangeInContextWithIdentifierForPoint:completion:`
-method supports asynchronous invocation of its completion block.
+`Text`, `TextEditor`, and `TextField` now derive each paragraph's base direction from its contents. Set `AttributedString.writingDirection` for individual paragraphs, or apply `.writingDirection(strategy: .layoutBased)` to follow the view's layout direction throughout.
 
-### Preserve Delegate-Supplied Attributes for Plain Text
+### TextKit 2 paragraph indentation (26.0)
 
-On iOS 18.5, a coordinator using `resultOptions = [.plainText]` receives
-proposed replacement text with the `NSAttributedString` attributes supplied by
-the delegate from
-`writingToolsCoordinator(_:requestsContextsFor:completion:)`. The attributes
-are retained for both completion-handler and async forms.
+TextKit 2 interprets `firstLineHeadIndent`, `headIndent`, and `tailIndent` using the resolved paragraph writing direction when linked with the version 26 SDKs. Older builds use the UI language for indentation in `UILabel`, `NSTextField`, `SwiftUI.Text`, and `NSStringDrawing`.
 
-## UIKit Display APIs
+### TextKit list-marker representation (26.0)
 
-### Remove Dependencies on `UIScreen.mainScreen`
+`includesTextListMarkers` on `NSTextList`, `NSTextContentStorage`, and `NSWritingToolsCoordinator` controls whether marker strings appear in the attributed text. TextKit 1 expects those strings in the text, and AppKit on macOS 26 adopts the TextKit 2 representation that UIKit has used since iOS 18.
 
-`UIScreen.mainScreen` is formally deprecated in iOS 26, tvOS 26, and visionOS
-26. Audit existing uses and avoid adding new dependencies on the deprecated API.
+## Writing Tools integration
+
+### UIWritingToolsCoordinator delegate callbacks (18.4)
+
+The two optional delegate methods for multiple containers are available. The coordinator calls `writingToolsCoordinator:requestsRangeInContextWithIdentifierForPoint:completion:` when implemented, and the delegate can invoke its completion block asynchronously.
+
+### Writing Tools plain-text replacement attributes (18.5)
+
+With `resultOptions = [.plainText]` on `NSWritingToolsCoordinator` or `UIWritingToolsCoordinator`, the attributed string in the delegate’s replacement callback uses the attributes the delegate supplied in `writingToolsCoordinator(_:requestsContextsFor:completion:)`. This also applies to the async callbacks.

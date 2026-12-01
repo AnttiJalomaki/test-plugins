@@ -1,187 +1,313 @@
 # Observability and Service Integrations
 
-Topic-organized compatibility guidance for AWS CDK.
+## AppConfig configuration delivery
 
-## Amazon SES
+### AppConfig configuration profile deletion protection
 
-### SES configuration-set email validation (`2026-05`)
+*Source batches: 2025-05.*
 
-SES configuration sets support automatic email validation.
+In 2.199.0, AppConfig configuration profiles can opt into the deletion protection check for the profile itself.
 
-### SES custom-tracking HTTPS policy (`2025-05`)
+### AppConfig deployment-tick extensions
 
-SES constructs support an HTTPS policy for custom tracking domains.
+*Source batches: 2025-01.*
 
-## AppConfig
+Version 2.174.0 exposes the `atDeploymentTick` action point on AppConfig L2 constructs for extension actions that run during configuration rollout.
 
-### AppConfig configuration-profile deletion protection (`2025-05`)
+### AppConfig environment deletion protection
 
-AppConfig configuration profiles now participate in deletion-protection checks.
+*Source batches: 2025-01.*
 
-### AppConfig deployment-tick extensions (`2025-01`)
+In 2.176.0, set `deletionProtectionCheck: appconfig.DeletionProtectionCheck.APPLY` on an AppConfig `Environment` to apply the deletion protection check. Use `BYPASS` to explicitly skip the check.
 
-AppConfig L2 extensions support the `atDeploymentTick` action point.
+### Customer-managed keys for hosted AppConfig data
 
-### AppConfig environment deletion protection (`2025-01`)
+*Source batches: 2025-06.*
 
-AppConfig environments can opt into deletion protection.
+In 2.201.0, AppConfig hosted configurations can use a customer-managed KMS key to encrypt stored configuration data.
+
+## AppSync GraphQL metrics
+
+### Enhanced metrics for AppSync GraphQL APIs
+
+*Source batches: 2026-03.*
+
+Version 2.242.0 adds `EnhancedMetricsConfigProperty` support for configuring enhanced metrics on an AppSync GraphQL API. [#35328](https://github.com/aws/aws-cdk/issues/35328)
 
 ## CloudWatch Logs
 
-### CloudWatch Logs deletion protection (`2026-01`)
+### CloudWatch log group deletion protection
 
-CloudWatch Logs constructs support deletion-protection configuration.
+*Source batches: 2026-01.*
 
-### CloudWatch Logs field indexes (`2025-03`)
+In 2.236.0, a `LogGroup` can enable deletion protection. Disable protection before an operation that deletes the group. [#36583](https://github.com/aws/aws-cdk/issues/36583)
 
-The Log Group L2 construct accepts `fieldIndexPolicies`.
+### CloudWatch Logs delivery class
 
-### CloudWatch Logs transformers (`2025-07`)
+*Source batches: 2026-09-aws-aws-cdk-release-notes.*
 
-CloudWatch Logs constructs support log transformers.
+Starting in 2.269.0, set `logGroupClass: logs.LogGroupClass.DELIVERY` on a `logs.LogGroup` to create a delivery-class log group. [#38703](https://github.com/aws/aws-cdk/issues/38703)
 
-### Cross-account CloudWatch widgets (`2025-07`)
+### CloudWatch Logs field indexes
 
-CloudWatch log-query and metric widgets accept an account ID for cross-account visibility.
+*Source batches: 2025-03.*
 
-### Infrequent Access logs in ADC regions (`2025-07`)
+In 2.183.0, set `fieldIndexPolicies: [new logs.FieldIndexPolicy({ fields: ['requestId'] })]` on a `LogGroup` to index the `requestId` field for queries.
 
-The CloudWatch Logs Infrequent Access log class is supported in ADC regions.
+### CloudWatch Logs grants
 
-### Metric filters on transformed logs (`2025-10`)
+*Source batches: 2026-11-aws-aws-cdk-release-notes.*
 
-CloudWatch Logs metric filters can opt to run against transformed logs.
+Starting in 2.276.0, `LogGroup.grant` and `LogGroup.grantRead` include the log group ARN itself in the policy resources. [#39559](https://github.com/aws/aws-cdk/issues/39559)
 
-### Metric-filter dimensions (`2025-06, 2025-07`)
+### CloudWatch Logs transformers
 
-Metrics exposed from CloudWatch Logs metric filters do not retain the filter's dimension map. The short-lived retention behavior introduced in 2025-06 was reverted in 2025-07.
+*Source batches: 2025-07.*
 
-### Multiple stats commands in log queries (`2025-07`)
+Version 2.207.0 adds support for attaching a transformer to a log group. Define the processors on the transformer to parse or reshape log events as they are ingested.
 
-CloudWatch Logs query strings can contain multiple `stats` commands.
+### Infrequent Access log groups in ADC regions
 
-### Regex JSON metric filters (`2025-02`)
+*Source batches: 2025-07.*
 
-CloudWatch Logs JSON metric filters support regular-expression patterns.
+In 2.207.0, `LogGroup` supports `logGroupClass: logs.LogGroupClass.INFREQUENT_ACCESS` in ADC regions.
 
-## CloudWatch Synthetics
+### Metric filters on transformed logs
 
-### New Synthetics Python runtimes (`2025-05`)
+*Source batches: 2025-10.*
 
-The Synthetics runtime catalog includes Python canary runtimes 5.0 and 5.1.
+In 2.220.0, a CloudWatch Logs metric filter can match the output of a log transformer. Enable filtering on transformed logs when your pattern uses fields produced by the transformer.
 
-### New Synthetics runtimes (`2025-01`)
+### Multiple aggregation stages in log queries
 
-The Synthetics runtime catalog now includes Node Playwright 1.0 and Python Selenium 4.1.
+*Source batches: 2025-07.*
 
-### New Synthetics runtimes (`2026-01`)
+In 2.208.0, CloudWatch Logs query strings can contain more than one `stats` command. Use `stats count(*) as requests by bin(5m) | stats max(requests) as peak` to find the largest request count across five-minute bins.
 
-The Synthetics runtime catalog adds `syn-nodejs-3.0`, Playwright 4.0 and 5.0, and Puppeteer 12.0 and 13.0.
+### Regex on JSON log fields
 
-### New Synthetics runtimes (`2026-05`)
+*Source batches: 2025-02.*
 
-The Synthetics runtime catalog includes Playwright 5.1 and 6.0.
+In 2.179.0, use `logs.FilterPattern.regexValue('$.status', '=', '^4[0-9][0-9]$')` as a metric filter pattern to match three-digit HTTP 4xx codes in the JSON `status` field.
 
-### Root-level Synthetics scripts (`2025-10`)
+## CloudWatch metrics, alarms, and dashboards
 
-Synthetics canary assets may place script files at the archive root when using Puppeteer runtime version 11 or later.
+### CloudWatch alarm mute rules
 
-### Safe canary updates (`2025-06`)
+*Source batches: 2026-08-2.*
 
-Synthetics constructs support safe canary updates.
+Starting in 2.264.0, CDK supports CloudWatch alarm mute rules for suppressing alarm actions during configured periods. [#37504](https://github.com/aws/aws-cdk/issues/37504)
 
-### Synthetics browser selection (`2025-09`)
+### CloudWatch anomaly detection alarms
 
-Canary constructs expose the browser type.
+*Source batches: 2025-05, 2025-10.*
 
-### Synthetics canary groups (`2026-04`)
+In 2.197.0, CloudWatch L2 constructs support anomaly detection alarms that evaluate a metric against its expected range.
 
-Synthetics constructs support canary groups.
+Starting in 2.220.0, `AnomalyDetectionAlarm` honors the period configured on its metric. An existing alarm can begin evaluating over the configured interval after an upgrade.
 
-### Synthetics Node.js 3.1 (`2026-03`)
+### CloudWatch expression visibility
 
-The Synthetics canary runtime catalog includes Node.js 3.1.
+*Source batches: 2026-11-aws-aws-cdk-release-notes.*
 
-### Synthetics Playwright 2.0 (`2025-06`)
+Starting in 2.276.0, pass `visible: false` on a `MathExpression` or `SearchExpression` to hide its result in a dashboard widget. [#38774](https://github.com/aws/aws-cdk/issues/38774)
 
-The Synthetics runtime catalog includes Playwright 2.0.
+### CloudWatch graph search expressions
 
-### Synthetics run retries (`2025-07`)
+*Source batches: 2025-07.*
 
-Synthetics canaries accept `maxRetries` to configure automatic retries of canary runs.
+In 2.207.0, CloudWatch graph widgets can plot metric series discovered by a `SEARCH` expression. For example, `SEARCH('{AWS/Lambda,FunctionName} MetricName="Errors"', 'Sum', 300)` graphs five-minute error counts for matching Lambda functions.
 
-### Synthetics tag replication (`2025-07`)
+### Composite alarm thresholds
 
-Synthetics constructs support tag replication.
+*Source batches: 2026-08-2.*
 
-## Metrics, Alarms, and Dashboards
+Starting in 2.265.0, CloudWatch composite alarm rules support `AT_LEAST` expressions. Use a threshold to trigger the composite alarm when a minimum number of its member alarms match. [#37693](https://github.com/aws/aws-cdk/issues/37693)
 
-### CloudWatch alarm rules (`2026-08`)
+### Cross-account CloudWatch dashboard widgets
 
-Composite alarm rules support `AT_LEAST` expressions, and CloudWatch alarms support mute rules.
+*Source batches: 2025-07.*
 
-### CloudWatch anomaly-detection alarms (`2025-05`)
+In 2.203.0, set `accountId` on a log query or metric widget to read data from that source account. The dashboard account needs cross-account observability access to the source.
 
-CloudWatch constructs support anomaly-detection alarms.
+### Live data on single-value widgets
 
-### CloudWatch metric identity and visibility (`2025-07`)
+*Source batches: 2026-11-aws-aws-cdk-release-notes.*
 
-CloudWatch `Metric` exposes `id` and `visible` properties.
+In 2.276.0, set `liveData: true` on a CloudWatch `SingleValueWidget` to display live metric data. [#36919](https://github.com/aws/aws-cdk/issues/36919)
 
-### CloudWatch pie-chart labels (`2025-09`)
+### Metric filter dimensions
 
-CloudWatch pie charts can display labels.
+*Source batches: 2025-06, 2025-07.*
 
-### CloudWatch quoted metric-math strings (`2026-06`)
+In 2.201.0, `logs.MetricFilter.metric()` includes the filter's dimension map in the returned metric.
 
-CloudWatch metric-math validation no longer treats quoted strings as unknown identifiers.
+Starting in 2.208.0, `MetricFilter.metric()` no longer carries over the filter's dimension map. For a dimensioned metric, specify the dimensions and their concrete values on the CloudWatch metric you graph or alarm on.
 
-### Dashboard query languages (`2025-07`)
+### PromQL alarms
 
-CloudWatch dashboard constructs expose the `queryLanguage` property.
+*Source batches: 2026-05.*
 
-### PromQL alarms (`2026-05`)
+Starting in 2.254.0, CloudWatch provides an L2 construct for alarms that evaluate PromQL queries. [#37793](https://github.com/aws/aws-cdk/issues/37793)
 
-CloudWatch provides a PromQL Alarm L2 construct.
+### Query languages for dashboard log widgets
 
-### Search expressions in graph widgets (`2025-07`)
+*Source batches: 2025-07.*
 
-CloudWatch dashboard graph widgets support search expressions.
+In 2.205.0, set `queryLanguage` on a `LogQueryWidget` to choose between Logs Insights QL, OpenSearch SQL, and PPL. Write the query in the selected language.
 
-## Other Integrations
+### Quoted strings in CloudWatch metric math
 
-### Amplify build compute types (`2025-10`)
+*Source batches: 2026-06.*
 
-Amplify constructs support configuring the build compute type.
+Starting in 2.258.0, CDK skips quoted strings when checking CloudWatch metric math expressions for unknown identifiers. [#37977](https://github.com/aws/aws-cdk/issues/37977)
 
-### EMR instance-fleet priority allocation (`2026-05`)
+### Transparent CloudWatch text widgets
 
-EMR instance fleets support priority allocation.
+*Source batches: 2026-11-aws-aws-cdk-release-notes.*
 
-### Expanded EMR create-cluster options (`2025-09`)
+In 2.276.0, CloudWatch `TextWidget` backgrounds default to transparent. [#39566](https://github.com/aws/aws-cdk/issues/39566)
 
-`EmrCreateClusterOptions` accepts `ebsRootVolumeIops`, `ebsRootVolumeThroughput`, and `managedScalingPolicy`.
+## MediaConnect, MediaLive, and MediaPackage
 
-### Fluentd asynchronous connections (`2025-04`)
+### MediaConnect deletion defaults
 
-`FluentdLogDriver` uses `async`, replacing the deprecated `asyncConnect` property.
+*Source batches: 2026-07-2.*
 
-### MediaConnect L2 constructs (`2026-07`)
+In 2.263.0-alpha.0, remove `removalPolicy` from `FlowProps`, `GatewayProps`, and `BridgeProps`. These resources now use CloudFormation's `Delete` default. Apply an explicit retention policy to any resource that must survive stack deletion. [#38437](https://github.com/aws/aws-cdk/issues/38437)
 
-MediaConnect now has L2 construct support.
+### MediaConnect L2 construct
 
-### MediaPackage v2 region and name handling (`2026-04`)
+*Source batches: 2026-07.*
 
-MediaPackage v2 resources expose a region attribute and apply additional naming validation.
+Version 2.262.0 introduces an L2 construct for defining MediaConnect resources in CDK. [#37945](https://github.com/aws/aws-cdk/issues/37945)
 
-### Region Info additions (`2025-07`)
+### MediaLive captions for MediaPackage v2
 
-Region Info supports the `eusc-de` and `ap-southeast-6` regions.
+*Source batches: 2026-11-aws-aws-cdk-release-notes.*
 
-### SageMaker serverless inference (`2025-11`)
+Starting in 2.276.0-alpha.0, the MediaLive construct supports out-of-band captions on MediaPackage v2 outputs. [#39619](https://github.com/aws/aws-cdk/issues/39619)
 
-SageMaker constructs support serverless inference endpoints.
+### MediaLive L2 construct
 
-### Typed Glue partition projection (`2026-02`)
+*Source batches: 2026-09.*
 
-Glue constructs support typed partition-projection configuration.
+Version 2.268.0 adds a MediaLive L2 construct with integration for the MediaConnect alpha L2. [#38563](https://github.com/aws/aws-cdk/issues/38563)
+
+### MediaPackage v2 endpoint policy ordering
+
+*Source batches: 2026-11-aws-aws-cdk-release-notes.*
+
+In 2.276.0-alpha.0, the MediaPackage v2 origin endpoint is created before its origin endpoint policy. [#38946](https://github.com/aws/aws-cdk/issues/38946)
+
+### MediaPackage v2 region and name validation
+
+*Source batches: 2026-04.*
+
+Version 2.250.0 adds a region attribute to MediaPackage v2 resources and expands validation of their names. [#37526](https://github.com/aws/aws-cdk/issues/37526)
+
+### Underscores in MediaConnect names
+
+*Source batches: github-releases.*
+
+MediaConnect alpha 2.265.0-alpha.0 accepts underscores in name validation. [#38539](https://github.com/aws/aws-cdk/issues/38539)
+
+## SES and IoT integrations
+
+### Automatic email validation in SES
+
+*Source batches: 2026-05.*
+
+Starting in 2.254.0, SES configuration sets can enable automatic email validation. [#36679](https://github.com/aws/aws-cdk/issues/36679)
+
+### Batching IoT HTTP actions
+
+*Source batches: 2026-01.*
+
+In 2.235.0, set `enableBatchConfig: true` on an IoT `HttpAction` to enable batching. Omitting the option now synthesizes batching as explicitly disabled. [#36642](https://github.com/aws/aws-cdk/issues/36642)
+
+### SES configuration-set event destinations
+
+*Source batches: 2025-02.*
+
+In 2.180.0, an SES configuration set can publish sending events to the default EventBridge event bus or to a Firehose delivery stream.
+
+### SES custom tracking HTTPS policy
+
+*Source batches: 2025-05.*
+
+In 2.196.0, an SES configuration set can set an HTTPS policy for the custom domain used for open and click tracking.
+
+## Synthetics canaries
+
+### Canary updates gated by a dry run
+
+*Source batches: 2025-06.*
+
+In 2.201.0, set `dryRunAndUpdate: true` on a Synthetics canary to test the proposed configuration with a dry run before applying the update.
+
+### Root-level Synthetics canary scripts
+
+*Source batches: 2025-10.*
+
+In 2.220.0, canaries using the Puppeteer runtime version 11 or later can place the handler script at the root of the code asset.
+
+### Synthetics browser runtimes
+
+*Source batches: 2025-01.*
+
+Version 2.177.0 adds `synthetics.Runtime.SYNTHETICS_NODEJS_PLAYWRIGHT_1_0` and `synthetics.Runtime.SYNTHETICS_PYTHON_SELENIUM_4_1` for canary scripts.
+
+### Synthetics canary browser selection
+
+*Source batches: 2025-09.*
+
+In 2.215.0, specify the browser type in the canary configuration when deploying browser-based checks.
+
+### Synthetics canary environment encryption
+
+*Source batches: 2026-09-aws-aws-cdk-release-notes.*
+
+Starting in 2.272.0, pass a KMS key as `environmentEncryption` on a `Canary` to encrypt its environment variables. [#38750](https://github.com/aws/aws-cdk/issues/38750)
+
+### Synthetics canary groups
+
+*Source batches: 2026-04.*
+
+Starting in 2.251.0, use Synthetics canary groups to organize related canaries together. [#35689](https://github.com/aws/aws-cdk/issues/35689)
+
+### Synthetics canary tag replication
+
+*Source batches: 2025-07.*
+
+In 2.205.0, set `replicateTags: true` on a Synthetics `Canary` to copy its tags to the Lambda function that runs it.
+
+### Synthetics cleanup on deletion
+
+*Source batches: 2025-01.*
+
+In 2.177.0, set `cleanup: synthetics.Cleanup.LAMBDA` on a canary to clean up its provisioned Lambda function and layers when deleting the canary.
+
+### Synthetics Playwright 2.0
+
+*Source batches: 2025-06.*
+
+Version 2.201.0 adds `synthetics.Runtime.SYNTHETICS_NODEJS_PLAYWRIGHT_2_0` for canary scripts.
+
+### Synthetics Playwright runtimes
+
+*Source batches: 2026-05.*
+
+Starting in 2.253.0, set a canary's runtime to `synthetics.Runtime.SYNTHETICS_NODEJS_PLAYWRIGHT_5_1` or `synthetics.Runtime.SYNTHETICS_NODEJS_PLAYWRIGHT_6_0`. [#37665](https://github.com/aws/aws-cdk/issues/37665)
+
+### Synthetics Python runtimes
+
+*Source batches: 2025-05.*
+
+Version 2.196.0 adds Python canary runtimes 5.0 and 5.1.
+
+### Synthetics runtime options
+
+*Source batches: 2026-01.*
+
+Version 2.234.0 adds the Puppeteer 12.0 and 13.0 canary runtimes. Version 2.235.0 adds `syn-nodejs-3.0` and the Playwright 4.0 and 5.0 canary runtimes. [#36562](https://github.com/aws/aws-cdk/issues/36562) [#36652](https://github.com/aws/aws-cdk/issues/36652) [#36590](https://github.com/aws/aws-cdk/issues/36590)

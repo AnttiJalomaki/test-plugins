@@ -2,11 +2,16 @@
   "patch": "erlang-otp-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T01:39:41Z",
+  "built_at": "2026-12-01T02:08:31Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
+    "28": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "28.0": {
       "kind": "versioned",
       "codex": "gaps",
@@ -42,6 +47,11 @@
       "codex": "gaps",
       "build": "included"
     },
+    "29": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "29.0.1": {
       "kind": "versioned",
       "codex": "gaps",
@@ -63,6 +73,31 @@
       "build": "included"
     },
     "29.0.5": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "29.0.6": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "blog": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "downloads": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-erlang-otp-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-erlang-otp-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

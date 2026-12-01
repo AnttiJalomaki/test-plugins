@@ -1,174 +1,125 @@
 # Virtualization, Routing, and Hardware Platforms
 
-## Kernel and host capabilities
+## libvirt installation, connection, helpers, and authorization
 
-Linux 6.14 in Ubuntu 25.04 supports hot-swappable `sched_ext` schedulers written
-as eBPF programs and adds NTSYNC for Wine and Proton workloads.
+### libvirt package split and nested installation (Ubuntu 25.04)
 
-On Ubuntu 25.10 arm64, `linux-generic` uses `stubble` for broader UEFI desktop
-compatibility. Linux 6.17 adds early kexec and kdump support on Intel TDX hosts.
+Drivers and storage backends now ship as separate packages, and `libvirt-daemon-system` pulls in the usual QEMU hypervisor configuration. On a nested host, install `libvirt-daemon-config-network` before the other libvirt packages so the default network can be adjusted to avoid a conflict with the outer host.
 
-Ubuntu Livepatch supports Arm systems in Ubuntu 26.04, allowing kernel security
-fixes without reboot downtime.
+### libvirt default connection URI (Ubuntu 25.10)
 
-## Libvirt
+`qemu:///system` remains Ubuntu's fallback for all users after removal of `/etc/profile.d/libvirt-uri.sh`. Override it with `LIBVIRT_DEFAULT_URI` or set `uri_default` in `/etc/libvirt/libvirt.conf` or `~/.config/libvirt/libvirt.conf`.
 
-### Domain capabilities in libvirt 10.6
+### libvirt helper lookup (Ubuntu 25.10)
 
-Ubuntu 24.10 libvirt adds clustered CPU topology, `dynamicMemslots` for
-`virtio-mem`, MTP filesystem devices, USB network devices, SSH proxying, pstore
-devices, and the `virDomainGraphicsReload` API.
+libvirt 11.6 resolves helper programs through its runtime `PATH`. Set the path in the environment of the libvirt process when it needs to find a custom helper.
 
-### Packaging, networking, and migration
+### libvirt authorization and secret storage
 
-Ubuntu 25.04 splits libvirt drivers and storage backends into separate binary
-packages. `libvirt-daemon-system` is a convenience metapackage for a typical QEMU
-host.
+Migrate group-based libvirt socket access to polkit using the instructions in the package's `NEWS` file. A systemd oneshot service provisions keys for new encrypted secrets, so plan a separate migration for existing plaintext secrets.
 
-An open-forwarded network can omit a host-side bridge IP and select a firewalld
-zone. `virsh migrate --migrate-disks-detect-zeroes` can sparsify non-shared
-disks. UEFI guests can use internal snapshots when their NVRAM is `qcow2`.
+## libvirt devices, networks, snapshots, and migration
 
-Libvirt accepts versioned QEMU CPU models, automatically enables an EIM-capable
-IOMMU above 255 vCPUs, and exposes SEV-SNP. In a nested installation, install
-`libvirt-daemon-config-network` before other libvirt components so the
-default-network adjustment has a file to modify.
+### libvirt domain device configuration (Ubuntu 24.10)
 
-### URI overrides and libvirt 11.6
+libvirt 10.6 supports `dynamicMemslots` on `virtio-mem` devices and the `mtp` driver type for `<filesystem>` devices. It also adds `virDomainGraphicsReload` to reload a guest's graphics configuration.
 
-Ubuntu 25.10 no longer forces `qemu:///system` through
-`/etc/profile.d/libvirt-uri.sh`. That URI remains the fallback, but
-`LIBVIRT_DEFAULT_URI`, `/etc/libvirt/libvirt.conf`, or
-`~/.config/libvirt/libvirt.conf` can override it.
+### libvirt open networks (Ubuntu 25.04)
 
-Libvirt 11.6 adds NVMe disks, AMD IOMMU and Intel TDX guests, opt-in guest
-shutdown with the host, parallel save and restore, and multiple virtio-scsi
-iothreads. EDK2 provides secure-boot firmware for TDX guests.
+A network with `<forward mode='open'/>` can omit the host bridge IP by leaving out the `<ip>` element, giving guests a network without host connectivity or libvirt-added firewall rules. Set the bridge's firewalld zone with an attribute such as `<bridge name='virbr20' zone='libvirt'/>`.
 
-## QEMU
+### libvirt UEFI internal snapshots (Ubuntu 25.04)
 
-### Serial and storage behavior
+Internal snapshots of QEMU guests with UEFI firmware are supported when the guest's NVRAM is in `qcow2` format.
 
-With multiple serial options in QEMU 9 on Ubuntu 24.10, `-serial none` suppresses
-the first serial port instead of being ignored. Remove an accidental
-`-serial none` to keep the former effective layout. `virtio-blk` adds
-`iothread-vq-mapping`; `mapped-ram` provides fixed-size, multithreaded snapshot
-save and load.
+### libvirt zero-block detection during migration (Ubuntu 25.04)
 
-### Removed QEMU 9.2 interfaces
+`virsh migrate --migrate-disks-detect-zeroes vda` enables zero-block detection for disk `vda` during non-shared-storage migration, even if the running guest's disk has zero detection disabled. For example, use `virsh migrate --copy-storage-all --migrate-disks vda --migrate-disks-detect-zeroes vda guest qemu+ssh://destination/system`.
 
-QEMU 9.2 in Ubuntu 25.04 removes:
+## QEMU removed interfaces and architecture compatibility
 
-- the `scsi` property from `virtio-blk`; use `virtio-scsi`;
-- monitor and QMP block-migration options; use block jobs with NBD;
-- the `compress` migration capability; use `multifd` compression; and
-- the 9pfs `proxy` backend and `virtfs-proxy-helper`; use the 9pfs `local`
-  backend or `virtio-fs`.
+### QEMU 9.2 interface removals (Ubuntu 25.04)
 
-### QEMU 10.1 compatibility
+Use `virtio-scsi` in place of the removed `virtio-blk` `scsi` property, and replace the 9pfs `proxy` backend and `virtfs-proxy-helper` with the `local` backend or virtio-fs. Migration loses QMP `blk` and `inc`, monitor `-b` and `-i`, and the `compress` capability, so use block jobs with NBD for disk transfers and multifd for compression.
 
-QEMU 10.1 in Ubuntu 25.10 removes x86 machine types through 2.5 and s390x
-machine types through 4.1. Move affected guests to newer machine types before
-upgrading. It also prevents running 64-bit guests on a 32-bit host.
+### QEMU host and machine compatibility (Ubuntu 25.10)
 
-New capabilities include true multiqueue for `virtio-scsi`, Intel TDX, starting
-TDX or SEV-SNP guests from IGVM files, and VFIO support for those confidential
-guests.
+Ubuntu's QEMU 10.1 drops x86 machine types through 2.5 and s390x types through 4.1. Switch affected guests to a supported machine type before moving them to 25.10. QEMU 10 also disallows configuring 64-bit guests on 32-bit hosts.
 
-## OVN routing and policy
+### QEMU host architecture and MicroBlaze emulation
 
-OVN 25.03 in Ubuntu 25.04 adds dynamic route exchange controlled by
-`dynamic-routing-redistribute`, IPv4 routing across IPv6 underlays, addressless
-IPv4 logical router ports, `switch` logical switch ports, and transit routers for
-interconnect deployments.
+QEMU 11 removes `qemu-system` and `qemu-user` builds for armhf and i386, and libvirt drops its QEMU driver on 32-bit architectures. Replace `qemu-system-microblazeel` with `qemu-system-microblaze -M endianness=little`.
 
-Established flows can bypass subsequent ACL matching with `persist-established`.
-Logical-router policies add chains and the `jump`, `chain`, and `jump_chain`
-actions.
+## QEMU serial ports and disk queue mapping
 
-## Raspberry Pi
+### QEMU serial port indexing (Ubuntu 24.10)
 
-Ubuntu 25.04 Raspberry Pi images add libcamera/libpisp camera support, replace
-`libraspberry-bin` utilities with `raspi-utils`, and seed `nbd-client`. Desktop
-images use `gnome-initial-setup`, enabling cloud-init for automated first-user
-creation, package installation, and customization.
+In QEMU 9.0.2, `-serial none -serial stdio` now leaves the first port absent and attaches standard I/O to the second. Use `-serial stdio` on its own to attach standard I/O to the first port.
 
-Ubuntu 25.10 Raspberry Pi images use a transactional boot-partition layout that
-tests new boot assets before committing them as the known-good set. Raspberry Pi
-4 firmware must be dated 2022-11-25 or later. Check and update it with:
+### QEMU virtio-blk queue mapping (Ubuntu 24.10)
 
-```sh
-sudo rpi-eeprom-update
-sudo rpi-eeprom-update -a
-```
+Set the `iothread-vq-mapping` property on `virtio-blk` to assign queues of the same disk to different I/O threads.
 
-Reboot after applying the update.
+## OVS, OVN, and FRRouting
 
-The 25.10 desktop images use the `desktop-minimal` seed and omit the former
-backup, archive, calendar, camera, office, remote-desktop, media, scanning, mail,
-and BitTorrent applications. Upgraded installations retain a manually installed
-`ubuntu-desktop` metapackage and its applications. Cloud-init creates the desktop
-swap file; set its size in boot-partition user-data before first boot.
+### OVS and OVN TLS protocol selection (Ubuntu 25.04)
 
-## RISC-V and POWER
+Protocol specifications accept ranges such as `TLSv1.2+` and `TLSv1.2-TLSv1.3`. Both projects now allow explicit configuration of TLS 1.3 and its cipher suites, and deprecate TLS 1.0 and 1.1.
 
-Ubuntu 25.04 uses one preinstalled RISC-V image across JH7110 boards and adds
-Pine64 Star64 support. On POWER, the new `secvarctl` package manages Secure Boot
-artifacts and keys.
+### OVN dynamic routing (Ubuntu 25.04)
 
-Ubuntu 25.10 `linux-riscv` supports only systems implementing the RVA23S64 ISA
-profile. RVA20-class hardware must remain on Ubuntu 24.04 LTS.
+`ovn-controller` can exchange routes with a routing daemon, and `dynamic-routing-redistribute` accepts `lb` and `nat` for advertising service locations. Logical router ports without IPv4 addresses can carry IPv4 traffic over IPv6, enabling BGP unnumbered with a suitable routing daemon.
 
-Ubuntu 24.10 adds POWER Book3S HV nestedv2 support. An Ubuntu 25.04 ppc64el guest
-inside a PowerVM LPAR must reboot before an interface added with
-`virsh attach-interface` becomes visible, even when `--live` is used.
+### OVN switch links and ACLs (Ubuntu 25.04)
 
-## IBM Z
+Set a logical switch port's type to `switch` to link two logical switches directly. Set the ACL option `persist-established` to let established connections bypass ACL matching.
 
-### Ubuntu 24.10 cryptography
+### FRRouting BFD and EVPN
 
-OpenCryptoki 3.23 adds protected-key support for extractable keys used with EP11
-tokens.
+FRRouting 10.7 adds BFD authentication with keychains. It includes the IPv6 VTEP and BGP graceful restart support for EVPN introduced in 10.6. [FRRouting release notes](https://frrouting.org/release/10.7.0/)
 
-### Secure Execution and administration tools
+## Raspberry Pi firmware and first-boot Wi-Fi
 
-In Ubuntu 25.04, `s390-tools` 2.37 adds `pvimg` and rewrites `genprotimg` in
-Rust. It supports image inspection, host-compatibility validation, unencrypted
-Secure Execution images, extended attestation, and retrievable guest secrets.
-`scsi_logging_level` moves to `sg3_utils`. The new `cpacfinfo`, `zpwr`, and
-`chpstat` commands report crypto facilities, LPAR power use, and channel
-measurements.
+### Raspberry Pi boot asset testing (Ubuntu 25.10)
 
-IBM Z also gains eight-device KVM boot fallback, `virtio-mem`, and live updates
-to mediated `vfio-ap` crypto-device configuration. The cryptographic stack adds
-MSA 10 XTS, MSA 11 HMAC, MSA 12 SHA-3, and Secure Execution retrieved protected
-keys. OpenCryptoki 3.24 adds CCA SHA-3, RSA OAEP 2.1, Dilithium, and
-`CKM_RSA_AES_KEY_WRAP` mechanisms.
+The new boot layout tests updated boot assets before marking them known good. On a Pi 4, run `sudo rpi-eeprom-update` to check that the firmware is dated 2022-11-25 or later. To update older firmware, run `sudo rpi-eeprom-update -a` from Ubuntu 24.04 or later and reboot.
 
-### z17 and key administration
+### Raspberry Pi first-boot Wi-Fi
 
-In Ubuntu 25.10, `s390-tools` 2.38 adds topology-map data, conversion of LUKS2
-AES keys to retrievable PAES keys, and hardened Control Program Identification
-for SEL guests. The virtualization stack enables z17/LinuxONE 5 and reports
-mediated `vfio-ap` configuration changes.
+On Raspberry Pi server images affected by the first-boot `wlan0` issue, run `sudo netplan apply` after boot to activate Wi-Fi. Use another connection for cloud-init tasks that need network access on the first boot. [First-boot issue](https://launchpad.net/bug/2170885)
 
-OpenCryptoki 3.25 adds EP11 secure-key import and export plus basic AES-GCM for
-CCA tokens. The new `p11kmip` tool transfers PKCS #11 keys to and from a KMIP
-server.
+## RISC-V hardware and images
 
-## Architecture-specific constraints and workarounds
+### RISC-V hardware baseline (Ubuntu 25.10)
 
-The OpenStack 2025.1 Nova Compute package shipped in Ubuntu 25.04 is
-nonfunctional with Python 3.13. The Ubuntu Cloud Archive build for Ubuntu 24.04
-is unaffected.
+The Ubuntu 25.10 RISC-V kernel requires the RVA23S64 ISA profile. Boards with RVA20 cores can continue to use Ubuntu 24.04 LTS.
 
-On s390x Ubuntu 25.04, an AppArmor regression can make `lsblk` show no devices
-or crash in a container. `aa-disable lsblk` is the temporary mitigation.
+### RISC-V installation images
 
-POWER installations to SAN disks with old metadata may require `wipefs` before
-retrying. A ppc64el PowerVM guest must reboot to see an interface hot-attached
-with `virsh attach-interface`, even with `--live`.
+Ubuntu 26.10 adds support for SpacemiT K3 and SiFive BigSky, with Ubuntu Desktop and Xubuntu Minimal images for K3 and QEMU. On the Ubuntu RISC-V desktop image, install App Center if needed with `sudo snap install snap-store`. [SpacemiT K3 installation guide](https://ubuntu.com/hardware/docs/boards/how-to/ubuntu_supported/spacemit-k3/)
 
-GTK4 desktop applications can render incorrectly under VirtualBox or VMware when
-3D acceleration is enabled; distinguish that presentation issue from a guest
-boot or device failure.
+### SpacemiT K3 peripheral limitations
+
+On SpacemiT K3 boards, the second PCIe slot is unusable. Audio over DisplayPort and HDMI and GPU, VPU, and G2D acceleration are unavailable.
+
+## IBM Z Secure Execution, encryption, and upgrade recovery
+
+### s390x Secure Execution images (Ubuntu 25.04)
+
+`s390-tools` 2.37 adds `pvimg info` to inspect encrypted and unencrypted Secure Execution images. This release adds extended attestation and retrievable secrets for Secure Execution guests.
+
+### s390x LUKS2 key conversion (Ubuntu 25.10)
+
+`s390-tools` 2.38 supports converting LUKS2 volumes from AES keys to retrievable protected AES (PAES) keys.
+
+### s390x PKCS #11 key management (Ubuntu 25.10)
+
+`opencryptoki` 3.25 supports importing and exporting secure key objects with EP11 tokens and adds `p11kmip` for transferring PKCS #11 keys to and from a KMIP server. CCA tokens gain basic AES-GCM support.
+
+### IBM Z protected key management
+
+Use the new `zpckey` utility to manage Ultravisor retrievable secrets through the local `zpc` provider. Ubuntu 26.10 adds the provider-capable `libzpc2` package. [Utility reference](https://launchpad.net/bugs/2160140)
+
+### s390x kdump-tools upgrade error (Ubuntu 25.10)
+
+If the upgrade from 25.04 on s390x reports an error processing `kdump-tools`, complete the upgrade and reboot the machine manually. [Upgrade issue](https://launchpad.net/bugs/2126934)

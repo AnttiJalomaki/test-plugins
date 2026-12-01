@@ -1,89 +1,81 @@
 # Runtime and Observability
 
-## Garbage collection and heap behavior
+## Scheduling, timers, and panic behavior
 
-### Green Tea rollout (1.25-guide, 1.26.0)
+### Container-aware `GOMAXPROCS`
 
-Green Tea first appeared as an opt-in collector under
-`GOEXPERIMENT=greenteagc`; that early implementation did not include later
-vector acceleration. It is now the default collector. The temporary
-`GOEXPERIMENT=nogreenteagc` opt-out was expected to disappear, so do not make
-production behavior depend on it.
+(1.25.0) The default now accounts for Linux cgroup CPU bandwidth limits, such as Kubernetes CPU limits, and the runtime periodically refreshes it as available CPUs or limits change. A positive `runtime.GOMAXPROCS` setting or a `GOMAXPROCS` environment setting overrides these defaults, `runtime.SetDefaultGOMAXPROCS()` restores them, and `GODEBUG=containermaxprocs=0,updatemaxprocs=0` disables the two changes independently through their respective keys.
 
-### Container-aware processor selection (1.25.0)
+### Synchronous timer channels
 
-On Linux, the default `GOMAXPROCS` is capped by a lower cgroup CPU bandwidth
-limit. On every OS the runtime periodically refreshes its default as CPU
-availability changes. An explicit `GOMAXPROCS` disables automatic selection;
-`containermaxprocs=0` and `updatemaxprocs=0` disable its two parts.
-`runtime.SetDefaultGOMAXPROCS` restores runtime selection after an override.
+(1.27.0) The runtime removed `asynctimerchan`. Timer channels from package `time` are always synchronous.
 
-### Random heap bases (1.26.0)
+### Nil-pointer checks before error handling
 
-The runtime randomizes the heap base on 64-bit platforms. Tools and cgo code
-must not assume predictable addresses. `GOEXPERIMENT=norandomizedheapbase64`
-was only a temporary build-time escape hatch.
+(1.25.0) Code that uses a nil result before checking the error can now panic where Go 1.21 through 1.24 delayed the nil check. For example, check the error from `os.Open` before calling `f.Name()` on the returned file.
 
-## Tracing and crash diagnostics
+### Signal cancellation causes
 
-### Recoverable crash traces (1.23.0)
+(1.26.0) After a signal cancels a context from `signal.NotifyContext`, use `context.Cause(ctx)` to read the error identifying the signal.
 
-The runtime flushes active trace data on an uncaught panic, and `go tool trace`
-attempts to recover events from partially broken traces. Inspect the trace
-leading up to a crash even when termination was unclean.
+## Garbage collection, cleanups, and memory
 
-### Flight recording (1.25.0)
+### Green Tea garbage collector build experiment
 
-`runtime/trace.FlightRecorder` retains a configurable recent window in an
-in-memory ring. Call `WriteTo` after a significant event to preserve preceding
-activity without continuously writing a full trace.
+(1.25-guide) Go 1.25's Green Tea experiment uses scalar scanning even on CPUs with AVX-512. Vector acceleration is planned for Go 1.26 on supported x86 CPUs such as AMD Zen 4 and Intel Ice Lake.
 
-### Listener exposure and traceback labels (1.27.0)
+```sh
+GOEXPERIMENT=greenteagc go build .
+```
 
-`go tool trace -http=:6060` binds only to localhost. Use an explicit address
-such as `-http=0.0.0.0:6060` only when remote exposure is intended.
+### Cleanup scheduling and diagnostics
 
-Modules selecting Go 1.27 or later include goroutine labels in traceback
-headers. Labels may contain sensitive data; set `GODEBUG=tracebacklabels=0` to
-suppress them.
+(1.25.0) `runtime.AddCleanup` callbacks can now run concurrently, so synchronize any shared state they update. Set `GODEBUG=checkfinalizers=1` to check finalizers and cleanups during GC and report their queue lengths on stderr.
 
-## Profiles and metrics
+### Heap address randomization
 
-### Goroutine-leak profile lifecycle (1.26.0, 1.27.0)
+(1.26.0) The runtime randomizes the heap base address at startup on 64-bit platforms. The build-time opt-out is `GOEXPERIMENT=norandomizedheapbase64`.
 
-The `runtime/pprof` `goroutineleak` profile and
-`/debug/pprof/goroutineleak` endpoint are stable; the earlier
-`GOEXPERIMENT=goroutineleakprofile` gate has been deleted. Detection finds
-goroutines blocked on unreachable synchronization primitives, but can miss a
-primitive reachable through a global or runnable goroutine.
+### Linux memory mapping labels
 
-### Scheduler metrics (1.26.0)
+(1.25.0) On Linux kernels with `CONFIG_ANON_VMA_NAME`, Go labels anonymous mappings by purpose, for example `[anon: Go: heap]`. Set `GODEBUG=decoratemappings=0` to disable the labels.
 
-Use these `runtime/metrics` names:
+## Tracing and tracebacks
 
-- `/sched/goroutines` for goroutine state counts.
-- `/sched/threads:threads` for known OS threads.
-- `/sched/goroutines-created:goroutines` for lifetime goroutine creation.
+### Trace flight recorder
 
-## Mappings, cleanup, and secrets
+(1.25.0) Use `runtime/trace.FlightRecorder` to keep recent execution trace data in memory and call `recorder.WriteTo(w)` when an event warrants saving it. Tune the capture window and data size with `trace.FlightRecorderConfig`.
 
-### Linux mapping labels (1.25.0)
+### Tracing programs that crash
 
-On Linux kernels with anonymous VMA names, runtime mappings are labeled, for
-example `[anon: Go: heap]`. Set `GODEBUG=decoratemappings=0` when a consumer
-cannot tolerate the labels.
+(1.23.0) The runtime flushes active trace data on an uncaught panic. Open the resulting file with `go tool trace trace.out`, which now attempts to recover usable data from a damaged trace.
 
-### Concurrent cleanup callbacks (1.25.0)
+### Trace listener address
 
-`runtime.AddCleanup` callbacks may execute concurrently and in parallel. Make
-them concurrency-safe and hand off long blocking work. `GODEBUG=checkfinalizers=1`
-checks common cleanup and finalizer mistakes at each GC and periodically
-reports queue lengths.
+(1.27.0) `go tool trace -http=:6060 trace.out` now binds to localhost. To bind to all IPv4 interfaces, pass `-http=0.0.0.0:6060`.
 
-### Secret mode and inheritance (1.26.0, 1.27.0)
+### Multiline fatal error messages
 
-`GOEXPERIMENT=runtimesecret` exposes `runtime/secret` for erasing secret-bearing
-temporaries from registers, stacks, and new heap allocations. Its initial
-support is limited to Linux amd64 and arm64. Goroutines created while secret
-mode is active inherit secret mode. Treat the facility as experimental and
-platform-sensitive.
+(1.23.0) Runtime tracebacks indent the second and later lines of a panic or fatal error message with one tab. Traceback parsers can use that indentation to distinguish the rest of the message from the first goroutine's stack.
+
+### Recovered and repanicked output
+
+(1.25.0) When a program recovers a panic and repanics with the original value, the fatal traceback now uses a single header such as `panic: PANIC [recovered, repanicked]`.
+
+### Goroutine labels in tracebacks
+
+(1.27.0) Traceback headers include goroutine labels for modules declaring Go 1.27 or later. Set `GODEBUG=tracebacklabels=0` to suppress the labels.
+
+## Profiles and goroutine leaks
+
+### Goroutine leak profile availability and limits
+
+(1.27) The `goroutineleak` profile in `runtime/pprof` is available without `GOEXPERIMENT=goroutineleakprofile`.
+
+(1.27.0) Remove `GOEXPERIMENT=goroutineleakprofile` from build scripts. The experiment setting was deleted.
+
+(1.26.0) Build with `GOEXPERIMENT=goroutineleakprofile go build .` to enable `pprof.Lookup("goroutineleak")` in `runtime/pprof` and the `/debug/pprof/goroutineleak` endpoint when using `net/http/pprof`. The profile can miss permanently blocked goroutines when their synchronization primitive remains reachable through a global or a runnable goroutine.
+
+### Runtime mutex profiles
+
+(1.25.0) For runtime-internal locks, mutex profiles now attribute contention to the end of the critical section that caused it. The `runtimecontentionstacks` GODEBUG setting has been removed.

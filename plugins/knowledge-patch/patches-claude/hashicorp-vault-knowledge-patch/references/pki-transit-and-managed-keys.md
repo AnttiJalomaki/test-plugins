@@ -1,163 +1,307 @@
 # PKI, Transit, and Managed Keys
 
-## PKI issuer and leaf constraints
+## RSA key compatibility
 
-### Issuer chains and extensions
+### RSA modulus ceiling
 
-PKI enforces issuer extended-key-usage, name-constraint, and issuer-name
-extensions while issuing or signing leaves. A signing CA's `max_path_length`
-limits `root/sign-intermediate`; unusable issuers reject manual chains.
-Enterprise issuer fields can disable selected chain validations.
-(`1.19-changelog`)
+*Source batches: 1.19, upgrade-safety, 2.0-changelog.*
 
-Root and intermediate creation accepts permitted and excluded email, IP, URI,
-and DNS name constraints. Role `alt_names` accepts glob-style DNS names.
-(`1.19-changelog`)
+Vault enforces a maximum RSA modulus size of 8192 bits starting in 1.19.18; the ceiling also applies in 1.20.12 and 1.21.7. Audit and replace larger RSA keys before upgrading because the limit applies when Vault uses or signs existing keys. In 2.0.2, the SSH secrets engine limits RSA keys to a maximum of 8192 bits.
 
-### Lifetime and subject controls
+## Certificate issuance and constraints
 
-`leaf_not_after_behavior = "always_enforce_err"` rejects an overlong TTL for
-normal issuance, CA issuance, and ACME. Roles accept `serial_number_source`, and
-issuance observes the configured maximum TTL. (`1.19-changelog`)
+### PKI intermediate CA constraints
 
-The legacy role field `allow_token_displayname` is deprecated and targeted for
-removal in April 2027. Replace it with constraints such as `allowed_domains`,
-`allow_bare_domains`, `allow_subdomains`, or `allow_glob_domains`.
-(`upgrade-safety`)
+*Source batches: 1.19.*
 
-### CSR and response details
+Enterprise PKI can issue constrained intermediate CAs for delegated administration. Constraints can permit URI and IP names or exclude DNS names.
 
-PKI issue, sign, and fetch responses include the certificate
-`AuthorityKeyID`. Enterprise adds `batch/certs` for fetching multiple
-certificates and `integrations/guardium` for integration configuration.
-(`1.21-changelog`)
+### PKI issuer constraints
 
-`sign-verbatim` copies a CSR basic-constraints extension when `isCA=false` and
-rejects that extension when `isCA=true`. (`1.21-changelog`)
+*Source batches: 1.19-changelog.*
 
-## Revocation and distribution
+PKI applies the issuer's extended key usage, name constraints, and issuer-name constraints when issuing or signing leaf certificates. In 1.19.16, `root/sign-intermediate` also bounds the requested `max_path_length` by the signing CA's limit when it has one.
 
-Set `max_crl_entries` to keep a runaway revocation list from overloading Vault.
-(`1.19-changelog`)
+### PKI issuer expiry checks
 
-Mount- and issuer-level AIA can advertise Freshest CRLs, and base CRLs include
-the Freshest CRL extension. (`1.20-changelog`)
+*Source batches: 1.19-changelog.*
 
-## ACME, SCEP, EST, and CMPv2
+Set an issuer's `leaf_not_after_behavior` to `always_enforce_err` to reject requests that would run past the issuer's expiration, including CA issuance and ACME requests.
 
-### ACME validation and administration
+### PKI intermediate certificate expiry
 
-`challenge_permitted_ip_ranges` and `challenge_excluded_ip_ranges` constrain
-HTTP-01 and TLS-ALPN-01 validation targets. APIs can list account key IDs,
-retrieve account, order, and certificate details, and update account status.
-Validation failures return ACME-specific error types. (`1.19-changelog`)
+*Source batches: change-tracker.*
 
-### SCEP and other enrollment protocols
+Starting in 1.17.0, PKI `sign-intermediate` truncates a requested `notAfter` that exceeds the signing issuer's expiry. This behavior is enabled by default and supports an opt-out.
 
-SCEP, EST, and CMPv2 can issue certificates without the `server_flag` key
-usage. (`1.19-changelog`)
+### PKI token display name constraint
 
-Enterprise PKI exposes a SCEP server for non-Vault API clients, including use
-of an issuer backed by an RSA PKCS#11 managed key. (`1.20-changelog`)
+*Source batches: deprecation-notices.*
 
-Enterprise SCEP roles enforce `token_bound_cidrs`. `GetCACaps` reflects the
-configured encryption and digest algorithms and advertises
-`POSTPKIOperation`. (`1.21-changelog`)
+The deprecated PKI role field `allow_token_displayname` is read-only and defaults to `false`. For roles that still have it enabled, use `allowed_domains` with `allow_bare_domains`, `allow_subdomains`, or `allow_glob_domains` as appropriate before the expected removal in April 2027.
 
-### External CA and Vault Agent
+### DNS patterns in PKI alternative names
 
-The Enterprise External CA plugin obtains public-CA certificates through ACME,
-and Vault Agent can execute those ACME workflows. Agent templates re-render
-when the external-CA certificate is issued or renewed. (`2.0-changelog`)
+*Source batches: 1.20-changelog.*
 
-For `certificate_format=pem_bundle`, an External CA response includes the
-private key inside the `certificate` field. Treat that field as secret and
-expect the extra PEM block when parsing. (`2.0.4`)
+Enterprise 1.20.9 accepts glob-style DNS names in PKI `alt_names`.
 
-## Transit algorithms and workflows
+### CIEPS certificate chains
 
-### Signatures, encryption, and MAC
+*Source batches: 1.20-changelog.*
 
-Transit adds experimental ML-DSA signatures and Enterprise Ed25519ph and
-Ed25519ctx signing and verification. RSA encryption accepts `pkcs1v15` padding.
-Later fixes keep stored ML-DSA and SLH-DSA keys usable after policy reload.
-(`1.19-changelog`)
+In Enterprise 1.20.11, CIEPS responses include the root CA when it directly issued the certificate, unless `remove_roots_from_chain` is `true`.
 
-Transit adds experimental SLH-DSA signatures. Enterprise Transit supports
-192-bit AES CMAC keys. (`1.20-changelog`)
+### PKI CSR basic constraints
 
-Enterprise Transit supports AES-CBC encryption and decryption. `context` on
-datakey and derived-key endpoints encrypts derived DEKs, and rewrap supports
-managed keys. (`1.21-changelog`)
+*Source batches: 1.21-changelog.*
 
-Transit envelope encryption lets applications encrypt bulk data locally while
-Vault protects the data-encryption keys. (`2.0`)
+From 1.21.1, `sign-verbatim` uses the CSR's basic constraints when `isCA=false` and rejects `isCA=true`. From 1.21.4, `root/sign-intermediate` accepts CSRs with `isCA=true` in the basic constraints extension.
 
-### Random bytes and entropy
+### PKI validity checks
 
-Core and Transit random-byte APIs accept larger responses and can return
-pseudorandom bytes seeded from random sources. Large responses use
-correspondingly more memory. (`2.0-changelog`)
+*Source batches: 1.21-changelog.*
 
-Enterprise password-generation policies can select an entropy source,
-including `seal` for entropy augmentation. (`1.21-changelog`)
+Beginning in 1.21.1, PKI issue and sign requests fail if the requested expiration precedes the validity start or the requested validity lies outside the CA's. Enterprise 1.21.8 applies the maximum TTL to explicitly requested `not_after` values.
 
-## Managed keys and external key managers
+### PKI authority key identifiers
 
-### Algorithms, sizing, and cloud identity
+*Source batches: 1.21-changelog.*
 
-Enterprise KMIP RSA key generation enforces a 2048-bit minimum. SSH secrets
-keys are capped at 8192 RSA bits from 1.19.18. (`1.19-changelog`)
+Beginning in 1.21.1, PKI issue, sign, and fetch responses include the certificate's authority key identifier.
 
-Enterprise GCP managed keys can use workload identity federation credentials.
-(`1.19-changelog`)
+### Batched PKI certificate retrieval
 
-The Enterprise SSH secrets engine can use managed keys to sign SSH keys.
-(`1.20-changelog`)
+*Source batches: 1.21-changelog.*
 
-The Enterprise key-management secrets engine supports multi-region AWS KMS
-keys. (`2.0-changelog`)
+Enterprise PKI exposes `batch/certs` under the mount to fetch multiple certificates in a single request.
 
-### PKCS#11 addressing
+### PKI Guardium integration
 
-Enterprise PKCS#11 managed keys treat `slot` and `token_label` as mutually
-exclusive and accept slot values wider than 32 bits. When switching addressing
-modes, clear the stored selector with `""` in the same update that sets the new
-one. (`2.0.4`)
+*Source batches: 1.21-changelog.*
 
-```json
-{"slot":"","token_label":"hsm-token"}
+Configure Enterprise PKI's Guardium integration at `integrations/guardium` under the PKI mount.
+
+### Monthly PKI issuance counts
+
+*Source batches: 1.21, 1.21-changelog.*
+
+The PKI issuance counter tracks the total number of certificates issued across the cluster each month. Use `vault read sys/billing/certificates` to retrieve Enterprise PKI issuance counts.
+
+## Revocation, ACME, and device enrollment
+
+### CRL entry cap
+
+*Source batches: 1.19-changelog.*
+
+PKI caps the number of entries in a CRL to guard against runaway revocation volume. Set `max_crl_entries` in the CRL configuration to change the cap.
+
+### Delta CRL distribution information
+
+*Source batches: 1.20-changelog.*
+
+Configure Freshest CRL URLs at the PKI mount or issuer level. Enterprise 1.20.10 also includes the Freshest CRL distribution-points extension in base CRLs.
+
+### PKI OCSP redirects
+
+*Source batches: change-tracker.*
+
+In 1.16.x and 1.17.x, PKI OCSP GET requests can return an HTTP redirect. Account for redirects in clients that query OCSP over GET.
+
+### ACME challenge IP ranges
+
+*Source batches: 1.19-changelog.*
+
+In 1.19.16, use `challenge_permitted_ip_ranges` and `challenge_excluded_ip_ranges` in the PKI ACME configuration to restrict the IPs Vault can contact for challenge validation.
+
+### ACME account administration
+
+*Source batches: 1.19-changelog.*
+
+PKI provides APIs to list ACME account key IDs, inspect an account and its orders and certificates, and update the account's status.
+
+### PKI SCEP certificate enrollment
+
+*Source batches: 1.20.*
+
+The PKI secrets engine supports SCEP enrollment for end-user and network devices in Community as well as Enterprise. The release includes validated integrations with Intune and Jamf MDM.
+
+### SCEP enrollment controls
+
+*Source batches: 1.20-changelog.*
+
+Enterprise 1.20.1 supports separately configured SCEP enrollment logging and enforces `token_bound_cidrs` on SCEP roles.
+
+### SCEP client capability discovery
+
+*Source batches: 1.20-changelog.*
+
+In Enterprise 1.20.9, SCEP `GetCACaps` advertises `POSTPKIOperation` and reflects the configured encryption and digest algorithms.
+
+### SCEP with PKCS#11 issuers
+
+*Source batches: 1.20-changelog.*
+
+In Enterprise 1.20.11, SCEP can use a PKI issuer backed by an RSA PKCS#11 managed key.
+
+### PKI enrollment without server authentication usage
+
+*Source batches: 1.21-changelog.*
+
+In 1.21.4, SCEP, EST, and CMPv2 can issue certificates from PKI roles with `server_flag=false`.
+
+## PKI External CA
+
+### Public CA certificate issuance
+
+*Source batches: 2.0.*
+
+Use the Enterprise PKI External CA secrets engine to issue certificates through a public CA.
+
+### External CA PEM bundles
+
+*Source batches: 2.0.4.*
+
+For Enterprise PKI External CA responses with `certificate_format=pem_bundle`, the `certificate` response field includes the private key in the PEM bundle.
+
+### Revoked certificate retention for PKI External CA
+
+*Source batches: 2026-11-hashicorp-vault-release-notes.*
+
+Tidy operations retain revoked orders until the certificate's `NotAfter` date, even if the ACME order expires earlier.
+
+## Transit encryption, signatures, and random bytes
+
+### Transit Ed25519 signatures
+
+*Source batches: 1.19.*
+
+Transit adds Ed25519ph for prehashed signatures and Ed25519ctx for context-bound signatures in 1.19.0.
+
+### Transit ML-DSA signatures
+
+*Source batches: 1.19-changelog.*
+
+Transit adds experimental support for ML-DSA signatures.
+
+### Transit SLH-DSA signatures
+
+*Source batches: 1.20-changelog.*
+
+Transit adds experimental SLH-DSA signature support in 1.20.1.
+
+### Transit AES-CMAC key size
+
+*Source batches: 1.20-changelog.*
+
+Enterprise Transit supports 192-bit AES keys for CMAC.
+
+### Transit batch verification responses
+
+*Source batches: 1.20-changelog.*
+
+Batch verification returns `valid` in each `batch_results` entry for HMAC and, in Enterprise, CMAC.
+
+### Transit AES-CBC
+
+*Source batches: 1.21-changelog.*
+
+Enterprise Transit supports AES-CBC keys for encryption and decryption.
+
+### Derived Transit data keys
+
+*Source batches: 1.21-changelog.*
+
+Enterprise 1.21.5 adds `context` to the Transit data-key and derived-key endpoints so a derived key can encrypt a data encryption key.
+
+### Transit RSA encryption padding
+
+*Source batches: 1.19-changelog.*
+
+For an existing RSA Transit key, set `padding_scheme=pkcs1v15` on encryption requests that require PKCS #1 v1.5 padding.
+
+```sh
+vault write transit/encrypt/my-rsa-key plaintext=aGVsbG8= padding_scheme=pkcs1v15
 ```
 
-### Managed-key API representation
+### Managed-key Transit rewrap
 
-`GET sys/managed-keys/:type/:name` returns usage names rather than integers:
-`encrypt`, `decrypt`, `sign`, `verify`, `wrap`, `unwrap`, `generate_random`, and
-`mac`. Update clients that decode numeric usage IDs. (`2.0-changelog`)
+*Source batches: 1.21-changelog.*
 
-Transit CSR-signing and certificate-chain-setting endpoints accept Enterprise
-managed keys, not only locally stored Transit keys. (`2.0.4`)
+Enterprise 1.21.8 supports managed keys on the Transit rewrap endpoint.
+
+### Transit managed-key certificate operations
+
+*Source batches: 2.0.4.*
+
+Enterprise Transit supports managed keys on the CSR signing and certificate-chain setting endpoints.
+
+### SQL Server EKM Transit key versions
+
+*Source batches: 1.21.*
+
+The SQL Server external key management provider lets administrators select which Transit key versions to use when wrapping and unwrapping data encryption keys.
+
+### Random-byte endpoints
+
+*Source batches: 2.0-changelog.*
+
+The system and Transit random-byte APIs accept larger requests and can return pseudorandom bytes generated from a seed supplied by random sources.
+
+## Managed keys and SSH signing
+
+### GCP managed keys with federated credentials
+
+*Source batches: 1.19-changelog.*
+
+Starting in Enterprise 1.19.14, GCP managed keys can authenticate with workload identity federation credentials.
+
+### Managed-key SSH signing
+
+*Source batches: 1.20-changelog.*
+
+The Enterprise SSH secrets engine can use a managed key to sign SSH certificates.
+
+### Azure Managed Identity for managed keys
+
+*Source batches: 1.21-changelog.*
+
+In Enterprise 1.21.4, an Azure managed key configured to use Azure Managed Identity can omit client credentials.
+
+### AWS KMS multi-Region managed keys
+
+*Source batches: 2.0.*
+
+The Enterprise key management secrets engine can create and replicate AWS KMS multi-Region keys across AWS Regions for encryption and disaster recovery.
+
+### Managed-key usage response
+
+*Source batches: 2.0-changelog.*
+
+In Enterprise, `GET sys/managed-keys/:type/:name` replaces numeric usage codes with the strings `encrypt`, `decrypt`, `sign`, `verify`, `wrap`, `unwrap`, `generate_random`, and `mac`. Update consumers of the API response to expect strings.
+
+### PKCS#11 managed-key token selection
+
+*Source batches: 2.0.4.*
+
+Enterprise PKCS#11 managed keys accept either `slot` or `token_label`, and slot numbers can exceed 32 bits. To switch selectors, send the old field as an empty string in the same request as the new value, for example `{"slot":"","token_label":"vault-hsm"}` when switching from a slot to a label.
 
 ## KMIP
 
-KMIP APIs manage multiple client-verification CAs and import external CAs.
-Enterprise also exposes an experimental endpoint for executing KMIP requests.
-(`2.0-changelog`)
+### KMIP client verification CAs
 
-## MSSQL external key management
+*Source batches: 2.0.*
 
-The MSSQL EKM provider lets administrators choose which Transit key versions
-wrap and unwrap SQL Server data-encryption keys, which helps restore encrypted
-backups. (`1.21`)
+Use the KMIP CA import endpoint to import external CAs and manage multiple CAs for client certificate verification.
 
-## FIPS, TLS, and Common Criteria
+### KMIP request forwarding
 
-FIPS builds use a FIPS 140-3 cryptographic module and compliant algorithms. The
-Go TLS stack supports X25519MLKEM768 hybrid post-quantum key agreement.
-(`1.19-changelog`)
+*Source batches: 1.21-changelog.*
 
-Enterprise `common_criteria_mode` restricts listener TLS cipher suites. For
-PKI, it validates the full chain, can enable validation-time checks, treats
-`NotBefore` as zero, enforces minimum key usages for extended-key-usage sets,
-and rejects uploaded certificates without a chain of trust.
-(`2.0-changelog`)
+From Enterprise 1.21.4, forwarded KMIP requests respect `best_effort_wal_wait_duration`.
+
+### KMIP request API
+
+*Source batches: 2.0-changelog.*
+
+Enterprise provides an experimental API for executing KMIP requests.

@@ -1,82 +1,145 @@
 # Clustering and System Roles
 
-Consult this reference for pcs and Pacemaker behavior, fencing and resource agents, cluster migration, role exports, and cross-platform RHEL system-role interfaces.
+## Resource validation, deletion, and command migration
 
-## Contents
+### pcs resource validation and confirmation flags (10.0)
 
-- [pcs, Pacemaker, fencing, and resource agents](#pcs-pacemaker-fencing-and-resource-agents)
-- [High-availability role exports](#high-availability-role-exports)
-- [Cross-platform system roles](#cross-platform-system-roles)
+`pcs` asks resource agents to validate parameters on create and update. Add `--agent-validation` to make invalid parameters fail the command. Use `--yes` for potentially destructive confirmations, `--force` for validation overrides, and `--overwrite` to replace a `pcs cluster report` file.
 
-## pcs, Pacemaker, fencing, and resource agents
+### Cluster resource deletion checks (10.2)
 
-### `pcs` automation and safety interfaces (10.0)
+Stop running unmanaged resources before invoking `pcs resource delete`, which now rejects their deletion. Offline CIB edits with `-f` warn when live cleanup is skipped, and `--no-stop` replaces the deprecated use of `--force` to skip stopping resources.
 
-Use `--yes` rather than `--force` to confirm destructive actions, and opt into hard resource-agent validation errors with `--agent-validation`. `pcs status wait`, `pcs status query resource`, and `--output-format=json|cmd` for defaults, tags, and fencing provide machine-readable and replayable automation interfaces.
+### pcs command migrations (10.0)
 
-### Pacemaker remote and rule behavior (10.0)
+Use `pcs status pcsd` or `pcs pcsd status` in place of `pcs cluster pcsd-status`, and `pcs pcsd certkey` in place of `pcs cluster certkey`. Use `pcs resource defaults update` or `pcs resource op defaults update` to set defaults, and use `config` for commands such as `pcs property config` and `pcs tag config`. Replace `master` and `slave` roles with `Promoted` and `Unpromoted`, and run `pcs cluster cib-upgrade` to split legacy multi-rule location constraints.
 
-Pacemaker Remote can use X.509 certificates via `PCMK_ca_file`, `PCMK_cert_file`, `PCMK_key_file`, and optional `PCMK_crl_file`; `PCMK_panic_action=off|sync-off` leaves a panicked node shut down. `clone-node-max > 1` now implies global uniqueness, invalid date/duration fields are removed, and `pcs booth ticket cleanup` removes stale Booth tickets from the CIB.
+## Cluster status, export, and CIB upgrades
 
-### Pacemaker 4 migration and removals (10.0)
+### pcs scripting and configuration export (10.0)
 
-The CIB upgrades to `pacemaker-4.0`, renames `crmd-*` timeout properties, converts legacy master resources and multi-rule locations, and changes concurrent fencing and clone uniqueness defaults. RKT bundles, Nagios/Upstart resource classes, legacy master/slave role names, multiple top-level location rules, and numerous `show|list` forms are removed in favor of `config` commands.
+Use `pcs status wait` followed by `pcs status query resource` commands to wait for the CIB to settle and check resource state, replacing most uses of per-command `--wait`. The `resource defaults`, `resource op defaults`, `tag config`, and `stonith level config` subcommands accept `--output-format=json` for parsing or `--output-format=cmd` for replayable configuration.
 
-### Cluster resource-agent behavior (10.1)
+### Pacemaker CIB schema on upgrade (10.0)
 
-`IPaddr2` now treats a down underlying link as failure and triggers failover by default; set `check_link_status=false` to restore the old behavior. `awsvip` adds an `interface` parameter, `fence_sbd` falls back to `SBD_DEVICE` when `devices` is omitted, `fence_nutanix` supports AHV, and the new `crypt` agent manages key-file or Clevis/Tang-unlocked encrypted volumes.
+Inspect `validate-with` using `pcs cluster cib` before upgrading. The upgrade converts legacy promotable clones and splits location constraints with multiple top-level rules into separate constraints under `pacemaker-4.0`. It removes Nagios and Upstart resources, RKT bundles, and lifetime elements, and translates `stonith-action=poweroff` to `off`. A fencing-device `action` parameter no longer supplies the cluster's default fencing action.
 
-### Safer cluster administration (10.1)
+### Cluster resource and CIB management (10.1)
 
-`pcs` blocks removal of the last fencing mechanism unless explicitly overridden and automatically runs advanced CIB validation for `status`, `cluster edit`, and `cluster cib-push`. `pcs cluster rename NEW-NAME` renames a cluster, while alert, node-attribute, and utilization configuration can be emitted as `text`, `json`, or replayable `cmd` output.
+`pcs alert config`, `pcs node attribute`, and `pcs node utilization` support `--output-format=json` for scripts or `--output-format=cmd` for replay. `pcs resource meta` now supports bundles, and `pcs status`, `pcs cluster edit`, and `pcs cluster cib-push` report CIB validation results.
 
-### Cluster descriptions and validation (10.2)
+## Fencing, quorum, panic, and remote nodes
 
-`pcs cib element description`, `pcs resource description`, and `pcs stonith description` attach text to supported CIB objects. Resource and fencing meta-attribute names are now validated, and disabling `stonith-enabled` emits an unsafe-configuration warning.
+### Cluster fencing defaults (10.1)
 
-### Native nftables cluster blocking (10.2)
+`pcs` blocks changes that would leave a cluster without fencing unless explicitly overridden. If `devices` is omitted from a `fence_sbd` resource, the agent uses `SBD_DEVICE` from `/etc/sysconfig/sbd`.
 
-The `portblock` resource agent uses nftables by default; set its `firewall` parameter to `iptables` only for legacy behavior. `pcs resource delete` now rejects running unmanaged resources, and offline `-f` deletions warn that live cleanup was skipped; use `--no-stop` rather than the deprecated `--force` meaning when intentionally leaving a resource running.
+### Pacemaker Remote fencing on quorum loss (10.1-update-2)
 
+`fence-remote-without-quorum` defaults to `false`. When a partition loses quorum, Pacemaker avoids fencing a Remote node if its managing resource can recover on a quorate node.
 
-## High-availability role exports
+### Pacemaker remote TLS certificates (10.0)
 
-### Complete `ha_cluster` role exports (10.1)
+Create a remote connection with `pcs cluster node add-guest` or `pcs cluster node add-remote`. To switch it from a pre-shared key to X.509 authentication, configure `PCMK_ca_file`, `PCMK_cert_file`, `PCMK_key_file`, and optionally `PCMK_crl_file` on every cluster and remote node.
 
-The `ha_cluster` role now exports primitive, group, clone, and bundle resource definitions plus repository, firewall, SELinux, cloud-agent, and pcsd permission settings. The result is suitable for recreating a cluster or bringing an existing cluster under role management.
+### Pacemaker panic policy (10.0)
 
-### Cluster and storage system-role expansion (10.2)
+In `/etc/sysconfig/pacemaker`, set `PCMK_panic_action=off` or `PCMK_panic_action=sync-off` to leave the node powered off after a panic.
 
-`ha_cluster` exports location, colocation, order, and ticket constraints plus cluster properties and resource defaults. The storage role can add, remove, resize, and format partitions, and its snapshot requests accept `bootable` for snapm-backed bootable sets.
+### Pacemaker IPC buffer setting (10.1-update-2)
 
+`PCMK_ipc_buffer` is deprecated. Pacemaker now handles large IPC messages without a fixed buffer limit, so large clusters can drop this manual tuning.
 
-## Cross-platform system roles
+## Resource agents and Booth tickets
 
-### New cluster, storage, and security system roles (10.0)
+### Cluster network resource behavior (10.1)
 
-New `sudo` and `aide` roles manage sudoers and AIDE, while `systemd_units_user` manages existing users' units. `ha_cluster` can export reusable Corosync configuration and configure ACLs, alerts, utilization and SBD/node options; `storage` adds Stratis pools and `grow_to_fill: true` for resizing LVM physical volumes.
+`IPaddr2` now treats a down link as a resource failure by default, which allows failover. Set `check_link_status=false` to retain the old monitoring behavior.
 
-### Podman, networking, and logging role interfaces (10.0)
+### Secondary interfaces for awsvip (10.1)
 
-The Podman role adds registry certificates, credential files, global/per-item credentials, TLS validation, and Pod Quadlets. The network role adds route `src`, `autoconnect_retries`, and `wait_ip=any|ipv4|ipv6|ipv4+ipv6`; logging adds custom configs/templates, `reopen_on_truncate`, and file/directory ownership and modes.
+Set `interface` on an `awsvip` resource to place the VIP on a secondary NIC.
 
-### Logging, metrics, and bootloader system-role interfaces (10.1)
+### Encrypted volumes in Pacemaker (10.1)
 
-The journald role adds time-based `MaxRetention` handling and `journald_system_keep_free`, while the metrics role adds `metrics_optional_domains`, `metrics_into_spark`, and `metrics_from_spark`. Bootloader kernel entries can mark exactly one kernel `default`, which the role applies with `grubby --set-default`.
+Use the `crypt` resource agent to manage a local or network volume encrypted with `cryptsetup`. It supports unlocking via `key_file` or network-bound unlocking through Clevis and Tang.
 
-### AD, firewall, and Podman system-role interfaces (10.1)
+### Booth ticket cleanup (10.0)
 
-The AD role adds `ad_integration_sssd_realm_preserve_case`, `ad_integration_sssd_remove_duplicate_sections`, and `ad_integration_manage_packages` (default `true`). The firewall role can compose a custom service from existing services, and the Podman role can opt into a full TOML renderer with `podman_use_new_toml_formatter: true`.
+After running `pcs booth ticket remove` or pulling a configuration with a ticket removed, run `pcs booth ticket cleanup <ticket>` to remove the retained ticket state from the CIB.
 
-### Storage and bootloader role behavior (10.1)
+## HA cluster role configuration and export
 
-The storage role accepts encrypted or partitioned PVs directly in LVM RAID and can use an `encryption_key` file path. The bootloader role rejects YAML boolean and null values, so values such as `on`, `off`, `yes`, and `no` must be quoted when strings are intended.
+### HA cluster role node settings and export (10.0)
 
-### Network and security system-role expansion (10.2)
+Use `ha_cluster_node_options` for node addresses and SBD options. These values take precedence when merged with `ha_cluster`. The role can export an existing Corosync configuration into a format suitable for recreating the cluster.
 
-The firewall role accepts IPv6 `ipset_entries` and `ipset_options`, but one set cannot mix IPv4, IPv6, and MAC entries; it can also resolve PCI interface IDs by ensuring NetworkManager is installed. The metrics role adds Grafana TLS certificate variables, and the SELinux role can label DCCP and SCTP ports.
+### HA cluster and Podman system role updates (10.1)
 
-### Immutable management and upgrade roles (10.2)
+The `ha_cluster` export now includes primitives, groups, clones, bundles, and repository, firewall, SELinux, and `pcsd` settings. To use the Podman role's TOML formatter for all configurations, set `podman_use_new_toml_formatter: true`.
 
-RHEL system roles can manage ostree-based immutable hosts except through `nbde_client`. New `analysis`, `remediate`, and `upgrade` Ansible roles automate the phases of large RHEL 9-to-10 upgrades.
+### HA cluster role exports (10.2)
 
+The `ha_cluster` role now exports `ha_cluster_constraints_location`, `ha_cluster_constraints_colocation`, `ha_cluster_constraints_order`, and `ha_cluster_constraints_ticket`. It also exports `ha_cluster_cluster_properties`, `ha_cluster_resource_defaults`, and `ha_cluster_resource_operation_defaults`.
+
+## Storage, bootloader, and systemd roles
+
+### Storage system role volume growth (10.0)
+
+Set `grow_to_fill: true` on an LVM pool to have the `storage` role resize its physical volumes after the underlying devices are expanded. The `snapshot` role also supports LVM thin-pool snapshots and detects the pool type automatically.
+
+### Bootloader system role defaults (10.1)
+
+Set `default: true` on a single kernel entry to select it for boot. Quote boot option values such as `value: "on"`, since the role rejects YAML boolean and null values for boot options.
+
+### systemd system role user units (10.0)
+
+Use the `systemd_units_user` mapping, keyed by existing account names, to specify per-user units. The reserved `root` entry describes system units. An unknown account produces an error.
+
+## Network, SSH, and Active Directory roles
+
+### Network system role activation and route selection (10.0)
+
+Within `network_connections`, `autoconnect_retries` controls retries after autoconnection failure. Under `ip`, set `wait_ip` to `any`, `ipv4`, `ipv6`, or `ipv4+ipv6`, and use `src` under a route entry to set its preferred source address.
+
+### sshd system role configuration and restart (10.0)
+
+Move values from the deprecated `sshd` variable to `sshd_config`. `sshd_allow_restart` defaults to `true` so the role can restart the service when changes to environment or `/etc/sysconfig/` files require it.
+
+### Active Directory integration role (10.1)
+
+The role lowercases the SSSD realm section by default. Set `ad_integration_sssd_realm_preserve_case: true` to retain inventory case, `ad_integration_sssd_remove_duplicate_sections: true` to merge duplicate sections, or `ad_integration_manage_packages: false` when packages are provisioned separately.
+
+### SSH password authentication with Ansible (10.1-update-2)
+
+For Ansible connections that authenticate with an SSH password, install `sshpass` explicitly on the control node. The `ansible-core` RPM does not pull it in.
+
+## Logging, journal, and metrics roles
+
+### Logging system role custom formats (10.0)
+
+Define formats under `logging_custom_templates` and reference one by `template` in a `files` or `forwards` output. Set `logging_files_template_format` or `logging_forwards_template_format` to apply a template by default. Use `logging_custom_config_files` to copy whole configuration snippets to the service's configuration directory.
+
+### Journal and metrics system role inputs (10.1)
+
+Use `journald_system_keep_free` to reserve disk space for other uses, in megabytes. Use `metrics_optional_domains` to enable additional PCP PMDAs, and `metrics_from_spark: true` or `metrics_into_spark: true` to collect or export Spark metrics.
+
+### Grafana TLS through the metrics role (10.2)
+
+Use `metrics_grafana_certificates` to have the certificate role provision TLS credentials on managed nodes. Use `metrics_grafana_cert` and `metrics_grafana_private_key` for existing managed-node files, or the corresponding `_src` variables to copy them from the controller.
+
+## Podman registry credentials
+
+### Podman system role registry configuration (10.0)
+
+Set `podman_registry_username` and `podman_registry_password` together for role-managed pulls. Use `podman_credential_files` to deploy auth files for unattended pulls. The role also accepts registry TLS material in `podman_registry_certificates` and per-specification `validate_certs` overrides.
+
+## SQL Server tools, certificates, and licenses
+
+### SQL Server role tools and self-signed TLS (10.0)
+
+`mssql_tools_versions` defaults to version 18 and can select both 17 and 18. When `mssql_tls_enable: true` uses a self-signed certificate with tools 18, set `mssql_tls_self_sign: true` so the role passes `-C` to `sqlcmd`.
+
+### SQL Server ODBC license variable (10.1-update-2)
+
+Set `mssql_accept_microsoft_odbc_driver_for_sql_server_eula: true` when accepting the ODBC driver license through the `mssql` role. It applies to drivers 17 and 18, and the old variable with `_17_` in its name is deprecated.

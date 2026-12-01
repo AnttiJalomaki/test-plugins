@@ -2,19 +2,27 @@
 
 Source batch: `dds-open-implementations`.
 
-## Cyclone DDS configuration selection
+## Cyclone DDS configuration resources and domain scope
 
-`CYCLONEDDS_URI` selects one or more XML configuration resources. Resources can
-be files or inline XML and use a `CycloneDDS` root.
+`CYCLONEDDS_URI` can select multiple configuration resources, including files and
+inline XML. `Domain/@Id` selects which participant domain receives the settings,
+and `any` applies them across domains.
+
+```sh
+export CYCLONEDDS_URI='<CycloneDDS xmlns="https://cdds.io/config"><Domain Id="any"/></CycloneDDS>'
+```
+
+## Discovery configuration
+
+### Cyclone DDS unicast peers
+
+Configure `Discovery/Peers/Peer` addresses to seed SPDP when multicast is
+unavailable. If unicast discovery fails, check reachability in both directions
+and the participant-index search limit used with the DDSI port mapping.
 
 ```xml
 <CycloneDDS xmlns="https://cdds.io/config">
   <Domain Id="any">
-    <General>
-      <Interfaces>
-        <NetworkInterface autodetermine="true"/>
-      </Interfaces>
-    </General>
     <Discovery>
       <Peers>
         <Peer Address="192.0.2.10"/>
@@ -24,144 +32,45 @@ be files or inline XML and use a `CycloneDDS` root.
 </CycloneDDS>
 ```
 
-`Domain/@Id="any"` makes that configuration reusable for participants in
-different domains. It does not set the participant's domain ID. The application
-or a surrounding environment such as ROS still selects the domain.
+### Cyclone DDS discovery service
 
-Use the configuration reference for the deployed Cyclone DDS release. Unknown
-or misplaced elements can prevent startup, and release defaults can change.
-Capture the exact selected resources when reproducing a problem.
+Cyclone DDS offers a discovery service in supported releases. Verify support
+across implementations before using the service for centralized discovery in a
+mixed deployment.
 
-## Cyclone DDS interfaces, peers, and ports
+### Fast DDS static endpoint discovery
 
-Cyclone DDS advertises addresses selected by its interface configuration.
-Automatic choice can be wrong on multi-homed hosts, containers, VPNs, and
-networks with asymmetric routes. In those environments, select the intended
-interface explicitly and assign its priority as needed.
+Static EDP gets endpoint definitions from XML. Configure consistent static IDs
+and endpoint definitions on all participating sides.
 
-If multicast is disabled, configure reachable unicast seeds under
-`Discovery/Peers`. Peer seeding only enables initial contact; it does not make
-subsequently discovered locators reachable. Both sides still need bidirectional
-connectivity to the addresses and transports they advertise.
+### Fast DDS manual discovery
 
-DDSI port selection normally follows the domain/participant-index mapping.
-Check all of the following when discovery appears absent:
+Manual discovery APIs let the application assert selected remote entities directly.
 
-- port conflicts;
-- participant-index selection and search limits;
-- host and network firewalls;
-- container port exposure;
-- reachability of advertised addresses.
+### Connext DDS discovery peer acceptance
 
-## Cyclone DDS liveliness and shutdown
+Initial peers specify where to send discovery probes. Set Discovery QoS
+`accept_unknown_peers` to control whether participant announcements from
+addresses outside the configured peer set are accepted.
 
-Current Cyclone DDS documentation identifies automatic liveliness as the
-supported mode. Before designing around manual liveliness, verify that the
-deployed release actually supports the requested mode.
+## Cyclone DDS liveliness
 
-Writer linger can delay final deletion so reliable acknowledgements have time
-to arrive. It does not make process termination a general flushing API. Delete
-entities in an orderly way and treat abrupt process exit as potentially losing
-unacknowledged work.
+The Cyclone DDS discovery guide documents `AUTOMATIC` liveliness. Verify support
+in the deployed release before configuring either manual liveliness kind.
 
-## Fast DDS discovery modes
+## Cyclone DDS reliable writer deletion
 
-Fast DDS offers several discovery facilities with different behavior:
+Writer linger can defer final deletion of a reliable writer to give readers time
+to acknowledge pending data. Delete writers in an orderly shutdown to give that
+mechanism a chance to run before process exit.
 
-| Facility | Operational model |
-| --- | --- |
-| Simple discovery | Participants dynamically announce endpoints |
-| Static EDP | XML supplies consistent endpoint definitions and IDs |
-| Discovery Server | Participants act as clients of explicitly configured servers, which may be redundant |
-| Manual APIs | Application code asserts selected remote entities |
+## Fast DDS default XML profiles
 
-These are product facilities, not portable DDSI discovery services.
+Set `FASTDDS_DEFAULT_PROFILES_FILE` to select a file for automatic loading, where
+profiles marked `is_default_profile="true"` can affect ordinary entity creation.
+The default filename lookup varies by release, and supported releases provide
+`SKIP_DEFAULT_XML` to disable default-profile loading.
 
-`ROS_DISCOVERY_SERVER` is part of the supported Fast DDS and ROS 2 integration.
-It is not a standalone-DDS setting and does not configure other
-implementations. For a mixed deployment, validate a standard simple-discovery
-path or design and test another explicitly compatible discovery architecture.
-
-## Fast DDS XML profiles
-
-Fast DDS XML can define named or default profiles for:
-
-- participants;
-- readers and writers;
-- transports;
-- types;
-- logging;
-- discovery.
-
-`FASTDDS_DEFAULT_PROFILES_FILE` selects the current default profile file.
-Supported releases can use `SKIP_DEFAULT_XML` to disable default-profile
-loading. Default-name lookup and programmatic loading can also add profiles, so
-resolve precedence against the deployed release.
-
-A profile name is a local configuration identifier. It is not a topic name or
-partition name and is not discovered remotely.
-
-If code requests a profile that is absent, behavior follows that entity
-creation API's documented error or default path. A remote profile with the same
-name cannot satisfy the local lookup.
-
-## Fast DDS transports and publication paths
-
-Fast DDS provides UDP and documented TCP, shared-memory, and custom transports.
-Shared memory and data sharing are local optimizations with eligibility
-constraints. Remote or cross-implementation peers still need a mutually
-supported network path.
-
-Publication mode affects execution:
-
-- synchronous publication performs transport work on the writing thread;
-- asynchronous publication queues background work and can use flow control.
-
-Publication mode does not redefine DDS reliability or history semantics.
-Choose it for scheduling, latency, and flow-control needs while configuring
-reliability and history independently.
-
-## Connext API and profile identity
-
-Connext modern C++ and classic C++ are distinct API mappings. Keep examples,
-types, and entity-creation calls aligned with the installed release and
-binding; similar concepts do not make source snippets interchangeable.
-
-XML QoS is organized as named profiles inside libraries. Profiles can inherit
-from base profiles and can be selected as defaults.
-
-For a repeatable deployment, record:
-
-- the complete loaded-file list and its order;
-- selected library and profile identity;
-- inherited base profiles;
-- applicable defaults;
-- programmatic QoS overrides.
-
-Do not use a short profile name ambiguously when library/profile identity is
-needed to select the intended configuration.
-
-## Connext transports
-
-Connext supplies UDPv4, UDPv6, and shared-memory transports and can use
-additional transport plugins. Shared memory is local and
-implementation-specific. Leave an interoperable network transport enabled
-when communicating across hosts or implementations.
-
-## Wire interoperability checklist
-
-Different implementations can generate different source APIs while still
-interoperating on the wire. Validate the shared contract explicitly:
-
-1. IDL type names match.
-2. Key definitions match.
-3. Extensibility and type-consistency rules are compatible.
-4. XCDR representation is compatible.
-5. Topic names match.
-6. Publisher and subscriber partitions match.
-7. Requested/offered QoS is compatible.
-8. Advertised locators are reachable.
-9. At least one enabled transport is mutually supported.
-
-Do not infer wire compatibility only from similar application-language types,
-and do not infer transport reachability only from participant discovery.
+```sh
+export FASTDDS_DEFAULT_PROFILES_FILE=/etc/fastdds/profiles.xml
+```

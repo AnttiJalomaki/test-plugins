@@ -1,145 +1,127 @@
 # Upgrade and Compatibility
 
-## API lifecycle labels
+## Removed APIs and lifecycle changes
 
-Dagster 1.10.0 distinguishes `@preview`, `@beta`, and `@superseded` APIs with
-matching annotations and warnings. `@experimental` and its annotations and
-warnings were removed; classify unstable APIs as preview or beta instead.
+### External asset helpers removed
 
-## Core API removals and replacements
+*Attribution: 1.13-upgrade.*
 
-### Assets and selections
+`external_asset_from_spec` and `external_assets_from_specs` were removed. Pass specs directly to `Definitions`, or build an `AssetsDefinition` from the specs if you need an asset definition object.
 
-- In 1.10.0, rename the `AssetSelection` keyword `include_sources` to
-  `include_external_assets`.
-- The 1.13-upgrade removed `external_asset_from_spec` and
-  `external_assets_from_specs`; pass `AssetSpec` values directly to
-  `Definitions` or build an `AssetsDefinition`.
-- The 1.13-upgrade requires a sequence for `deps`, even for one `AssetKey`.
-  Wrap dependencies in a list and use `AssetDep` for configured dependencies.
-- Replace the removed `Definitions.get_all_asset_specs()` with
-  `Definitions.resolve_all_asset_specs()` (1.13-upgrade).
+```python
+from dagster import AssetSpec, Definitions
 
-### Freshness and observation
+defs = Definitions(assets=[AssetSpec("upstream")])
+```
 
-The freshness transition spans several releases and must be applied according to
-the installed version:
+### Asset dependencies require a sequence
 
-- In 1.11.0, the former `FreshnessPolicy` became `LegacyFreshnessPolicy`.
-  Importing `FreshnessPolicy` from top-level `dagster` errored; a deprecated
-  legacy alias remained in `dagster.deprecated`.
-- The 1.12-upgrade exported the current `FreshnessPolicy` and
-  `apply_freshness_policy` from top-level `dagster`. Replace imports from
-  `dagster.preview.freshness`.
-- In 1.12.0, `build_.*_freshness_checks` was superseded by freshness policies,
-  and the dbt and Sling translators removed `get_freshness_policy` and legacy
-  policy parsing.
-- The 1.13-upgrade removed `legacy_freshness_policy` and
-  `auto_observe_interval_minutes` from `@observable_source_asset`, and removed
-  legacy policy parameters from `AssetsDefinition`, `AssetOut`, and
-  `load_assets_from_*`. Use `automation_condition` with schedule- or
-  sensor-driven automation.
+*Attribution: 1.13-upgrade.*
 
-### Component loaders
+Wrap a single `AssetKey` passed to `deps` in a sequence. Use `AssetDep` for dependencies that need configuration such as a partition mapping.
 
-In 1.11.0, `load_defs` became deprecated and non-public; use
-`load_from_defs_folder(path)`. In 1.12.0,
-`ComponentLoadContext.load_component_at_path` and `build_defs_at_path` were
-renamed to `load_component` and `build_defs`, with aliases retained temporarily.
-The 1.13-upgrade removed the aliases; use `context.load_component(...)` and
-`context.build_defs(...)`.
+```python
+from dagster import AssetDep, asset
 
-### CLI commands
+@asset(deps=[AssetDep("upstream")])
+def downstream():
+    ...
+```
 
-- `create-dagster project` superseded `dagster project scaffold` in 1.11.0.
-- All `dagster project` commands were removed in 1.12.0.
-- `dg docs integrations` was removed in favor of `dg utils integrations` in
-  1.12.0; `dg utils integrations` was then removed in 1.13.0.
-- `dagster-cloud ci check` was deprecated in 1.12.0; use
-  `dg plus deploy start` for deployment validation and launch.
+### Asset spec resolver
 
-## Integration API removals
+*Attribution: 1.13-upgrade.*
 
-### Airbyte
+`Definitions.get_all_asset_specs()` was removed. Use `defs.resolve_all_asset_specs()` to retrieve the resolved specs.
 
-The 1.13-upgrade removed `AirbyteState`; use `AirbyteJobStatusType`.
-`build_airbyte_assets()` no longer accepts `legacy_freshness_policy` or
-`auto_materialize_policy`.
+### Observable source asset arguments
 
-### Looker, Power BI, and Sigma
+*Attribution: 1.13-upgrade.*
 
-The 1.13-upgrade removed `DagsterLookerResource.build_defs`,
-`PowerBIWorkspace.build_defs`, and `SigmaOrganization.build_defs`. Use
-`load_looker_asset_specs`, `load_powerbi_asset_specs`, or
-`load_sigma_asset_specs`, then pass the specs to `Definitions`. Pass translator
-instances, not translator classes.
+`@observable_source_asset` no longer accepts `legacy_freshness_policy` or `auto_observe_interval_minutes`. Configure automation with `automation_condition=` or use a schedule or sensor.
 
-Deprecated translator key helpers were removed. Custom translators should
-override `get_asset_spec(...)` and derive keys from the returned specification.
+### Legacy freshness arguments on asset definitions and loaders
 
-### Sling and Airflow configuration
+*Attribution: 1.13-upgrade.*
 
-In 1.11.0, Sling and Airflow Components removed `asset_post_processors` in favor
-of top-level `post_processors`. `SlingReplicationCollectionComponent` accepts
-`connections` directly rather than the deprecated `sling` YAML field or Python
-`resource` argument.
+`AssetsDefinition` drops `legacy_freshness_policies_by_output_name`, and `AssetOut`, `load_assets_from_modules`, `load_assets_from_current_module`, `load_assets_from_package_module`, and `load_assets_from_package_name` drop `legacy_freshness_policy`. Replace those legacy settings with freshness checks or automation conditions.
 
-## Package lifecycle
+### API lifecycle decorators
 
-`dagster-blueprints` was removed in 1.10.0; Components are its conceptual
-successor. `dagster-sdf` moved to the community-supported repository.
+*Attribution: 1.10.0.*
 
-Integration maturity in 1.11.0 included GA `FivetranWorkspace`, beta Airflow
-Component and dbt Cloud integration, and a preview Apache Iceberg IO manager.
-Treat each maturity label as part of its API-stability contract.
+Replace `@experimental` with `@preview` or `@beta`. The lifecycle also includes `@superseded`, with corresponding annotations and warnings.
 
-New integration packages in 1.13.0 include `dagster-clickhouse`,
-`dagster-clickhouse-pandas`, and `dagster-clickhouse-polars`. Preview Components
-include `SodaScanComponent` and `SnowflakeDbtProjectComponent`.
+### Asset and op context types
 
-## Python and dependency support
+*Attribution: 1.10.0-guide.*
 
-### Python
+In 1.9, `AssetExecutionContext` stopped inheriting from `OpExecutionContext`, so `isinstance(context, OpExecutionContext)` no longer matches an asset context. Use `AssetExecutionContext | OpExecutionContext` to annotate helpers that accept both.
 
-Dagster 1.11.0 added Python 3.13 support. In 1.12.0, Python 3.9 support was
-dropped, making Python 3.10 the minimum. The core package and most libraries
-support Python 3.14; `dg plus deploy` supports Python 3.13 and 3.14.
+### Op job memoization removed
 
-`dagster-airlift` supports Python 3.12, 3.13, and 3.14 as of 1.13.0.
+*Attribution: upgrade-guide.*
 
-### Core and integration dependencies
+Dagster 1.8 removes `MemoizableIOManager`, `VersionStrategy`, `SourceHashVersionStrategy`, `OpVersionContext`, `ResourceVersionContext`, and `MEMOIZED_RUN_TAG`. Use asset `code_version`, data versions, and automation conditions for version-aware execution.
 
-Dagster 1.11.0 supports protobuf 6.x and removed its Click `<8.2` cap.
-`dagster-deltalake` and `dagster-deltalake-polars` require
-`deltalake>=1.0.0`, with no user-facing API change.
+### Remote step launchers
 
-In 1.13.0, `dagstermill` requires `papermill>=2.0.0` and its default Jupyter
-kernel-startup timeout increased from 60 to 120 seconds.
+*Attribution: 1.10.0-guide.*
 
-`dagster-postgres` stopped installing `psycopg2-binary` transitively in 1.12.0.
-Projects that use it must declare the package directly. MySQL deployments must
-run `dagster instance migrate` for the 1.12.0 `LongText` migrations.
+In 1.9, `DataBricksPysparkStepLauncher`, `EmrPySparkStepLauncher`, and custom `StepLauncher` subclasses were deprecated for removal in 2.0. Use Dagster Pipes to launch and observe external compute.
 
-## Configuration compatibility
+### Integration package support
 
-Configurable resource fields accept union annotations such as `Foo | Bar` since
-1.11.0.
+*Attribution: 1.10.0.*
 
-Concurrency pool names were restricted to letters, digits, dashes, and
-underscores in 1.10.0. The restriction was relaxed in 1.12.0 to permit any
-non-whitespace character.
+`dagster-blueprints` was removed, and `dagster-sdf` moved to community support.
 
-Quoted date-like YAML values remain strings in 1.13.0 rather than being coerced
-to datetimes. Project `.env` values for `DG_PROJECT_PYTHON_EXECUTABLE` use
-`python-dotenv` syntax, including `export`, quoting, and trailing comments.
+## Runtime and dependency compatibility
 
-## Upgrade verification
+### Python 3.11 minimum
 
-1. Pin and inspect the core, CLI, integration, Python, and chart versions.
-2. Search for removed decorators, loader methods, freshness parameters, CLI
-   commands, and integration `build_defs` calls.
-3. Run definitions validation to catch duplicate asset keys and incompatible
-   partition mappings.
-4. Run database migrations and verify explicit driver dependencies.
-5. Exercise daemon startup, custom executor failures, pool blocking, retries,
-   backfills, and integration state persistence before production rollout.
+*Attribution: 2026-11-dagster-io-dagster-release-notes.*
+
+Dagster 1.13.30 requires Python 3.11 or later. Dagster+ Serverless stops publishing Python 3.10 base images, and existing Python 3.10 PEX code locations continue running on the last Python 3.10 base image.
+
+### Python compatibility
+
+*Attribution: 1.12.0.*
+
+From 1.12.2, Dagster requires Python 3.10 or later. `dg plus deploy` supports Python 3.13 and 3.14 from 1.12.8, and core and most libraries support 3.14 from 1.12.9.
+
+### Python and Pydantic requirements
+
+*Attribution: upgrade-guide.*
+
+Dagster 1.9 drops Python 3.8 support and requires `pydantic>=2`. Upgrade both in environments that still use Python 3.8 and Pydantic 1.
+
+### Runtime and integration dependencies
+
+*Attribution: 1.11.0.*
+
+`dagster` supports Python 3.13 from 1.11.2, includes `tzdata` from 1.11.7, supports Protobuf 6.x from 1.11.8, and drops the `click<8.2` cap in 1.11.14. `dagster-pandera` adds Pandera 0.24.0 support and drops 0.23.1 and earlier, and `dagster-deltalake` and `dagster-deltalake-polars` require `deltalake>=1.0.0` from 1.11.13.
+
+### Protobuf 7 support
+
+*Attribution: 2026-10-dagster-io-dagster-release-notes.*
+
+Dagster 1.13.28 supports Protobuf 7.
+
+### Kubernetes client 37 support
+
+*Attribution: 2026-10-dagster-io-dagster-release-notes.*
+
+`dagster-k8s` 0.29.28 supports version 37 of the `kubernetes` client.
+
+### Airlift Python support
+
+*Attribution: 1.13.0.*
+
+From 1.13.7, `dagster-airlift` supports Python 3.12, 3.13, and 3.14.
+
+### Yanked webserver release
+
+*Attribution: 1.12.0.*
+
+Use 1.12.17 or later in the 1.12 series if upgrading past 1.12.15. The yanked 1.12.16 release omitted the UI from the published `dagster-webserver` package.

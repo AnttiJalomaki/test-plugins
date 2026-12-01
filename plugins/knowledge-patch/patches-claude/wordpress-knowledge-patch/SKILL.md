@@ -10,193 +10,225 @@ metadata:
 
 # WordPress Knowledge Patch
 
-Use this skill for WordPress core, plugin, theme, editor, REST API, media,
-administration, and upgrade work when the changes below may affect the task.
+Load this skill when updating WordPress sites or maintaining plugins, themes,
+blocks, editor extensions, admin interfaces, and integrations. Use the topic
+references for detailed behavior, examples, and version-specific guidance.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [compatibility-and-upgrades.md](references/compatibility-and-upgrades.md) | PHP requirements, hook and query compatibility, browser and asset changes, dependency updates, security and corrective upgrades |
-| [blocks-editor-and-styles.md](references/blocks-editor-and-styles.md) | Block assets, editor iframe, block APIs, Interactivity and HTML APIs, patterns, styles, Notes, Core blocks |
-| [data-abilities-and-extension-apis.md](references/data-abilities-and-extension-apis.md) | REST access, calendar, Fields, DataViews, DataForm, View Config, Abilities, AI Client, Connectors, Site Editor extension APIs |
-| [media-admin-and-communications.md](references/media-admin-and-communications.md) | Mail, media, icons, roles, admin navigation, plugin lists, author links, notifications, release-visible interfaces |
+| [Compatibility and upgrades](references/compatibility-and-upgrades.md) | Security fixes, backports, runtime requirements, deprecations, dependencies, editor compatibility, assets, certificates, and updates |
+| [Blocks, editor, and styles](references/blocks-editor-and-styles.md) | PHP blocks, patterns, bindings, templates, queries, responsive styles, typography, media blocks, revisions, and Notes |
+| [Data, abilities, and extension APIs](references/data-abilities-and-extension-apis.md) | Abilities, AI models, connectors, credentials, DataViews, DataForm, REST, caching, cron, HTML processing, and Interactivity |
+| [Media, administration, and communications](references/media-admin-and-communications.md) | Media processing, dashboard navigation, speculative loading, settings, roles, personal data, email, and notifications |
 
-## Breaking changes and upgrade hazards
+## Compatibility changes and upgrades
 
-### Password hashing and installation requirements
+### Security updates
 
-WordPress 6.8 makes bcrypt the default password hash and transparently
-rehashes an existing password after a successful login. Installation and
-upgrade explicitly require the PHP `hash` extension.
+Update the 7.1 branch to 7.1.5 or later for security fixes including potential
+remote code execution in the Template Part block, Multisite privilege escalation,
+and SQL injection. WordPress 7.2 RC2 includes the applicable fixes; backports to
+eligible branches as far back as 4.7 were still rolling out at release.
+The compatibility reference preserves the branch-specific fixes and backport status.
 
-### Renamed transient action
+### Runtime and library compatibility
 
-WordPress 6.8 renames `setted_transient` to `set_transient`. Extensions that
-listen to the old action must migrate.
+WordPress 7.0 requires PHP 7.4 or newer. Upgrade servers running PHP 7.2 or 7.3
+before updating WordPress. WordPress 6.8 requires the PHP `hash` extension and
+checks for it during installation and upgrades.
 
-### Block API version and editor iframe
+WordPress deferred the core React 19 upgrade beyond 7.1. The Gutenberg plugin
+carries the React 19 experiment.
 
-For new or updated blocks, WordPress 6.9 accepts only `apiVersion` 3 in the
-`block.json` schema and warns when version 1 or 2 is registered. WordPress 7.0
-iframes the post editor when every inserted Block API block uses version 3 or
-newer. WordPress 7.1 enforces the iframe even with legacy meta boxes, so
-extension CSS and JavaScript must handle a separate editor document.
+### Renamed hooks and deprecated transports
 
-### PHP minimum
+Update callbacks subscribed to `setted_transient` to use `set_transient`.
 
-WordPress 6.9 adds beta support for PHP 8.5 while retaining the older
-supported range. WordPress 7.0 raises the minimum PHP version to 7.4.
+```diff
+-add_action( 'setted_transient', 'my_transient_handler' );
++add_action( 'set_transient', 'my_transient_handler' );
+```
 
-### Query compatibility
+`WP_Http_Curl`, `WP_Http_Streams`, and their transport-specific filters are
+deprecated. Use the public HTTP API for requests that previously called those
+transport classes directly.
 
-WordPress 6.9 changes `WP_Query` cache-key generation, though persistent
-object-cache drop-ins should remain compatible. Its `get_adjacent_post()`
-query changes require compatibility testing for Storefront-derived themes.
-Admin-menu search uses parsed `$_GET` values instead of
-`$_SERVER['QUERY_STRING']`.
+### Plugin dependencies
 
-### Removed and changed asset behavior
+The `Requires Plugins` header takes comma-separated plugin slugs. A dependency
+must be active before its dependent can be activated, can be deactivated once its
+dependents are inactive, and can be deleted once its dependents are uninstalled.
+Use `wp_plugin_dependencies_slug` to remap the slug WordPress resolves.
 
-WordPress 6.9 removes Internet Explorer conditional script and style loading.
-WordPress 7.0 allows scripts to depend on modules, removes HTML5 script theme
-support, and makes margin-free editor component styles the default.
+### Editor iframe and block metadata
 
-### Bundled dependencies
+In WordPress 7.0, the post editor uses an iframe when every block inserted in the
+current post uses Block API version 3 or later. An earlier API version makes the
+editor run outside the iframe for that post.
 
-WordPress 7.0 updates Backbone to 1.6.1, Requests to 2.0.17, PHPMailer to
-7.0.2, and the CodeMirror 5 lint stack, replacing Esprima with Espree.
-WordPress 7.1 updates jQuery UI to 1.14.2, which can change dependent plugin
-behavior or styling.
+In WordPress 7.1, the post editor runs its canvas in an iframe for all themes,
+including when plugins register legacy meta boxes. Viewport units and media
+queries in content styles resolve against the editor canvas. Use the canvas
+document for content DOM access and load content styles inside the iframe.
 
-## Release operations
+Registering a block with `apiVersion` 1 or 2 emits a browser console warning.
+Use `apiVersion: 3` in `block.json` for new and updated blocks to satisfy the
+metadata schema. Editor components default to margin-free styles; set spacing
+explicitly where a custom interface relied on component bottom margins.
 
-### Forced security update
+### Script loading, errors, and templates
 
-WordPress.org enabled forced automatic updates for sites affected by the
-critical and high-severity issues addressed in WordPress 7.0.2 instead of
-relying only on the normal update path.
+Classic scripts can declare dependencies on script modules. Remove the `script`
+entry from a theme's HTML5 support declaration because core removed support for
+that entry. Core also removes support for IE-specific conditionals on enqueued
+scripts and styles; remove or replace conditional enqueue metadata in older code.
 
-### WordPress 6.9 corrective sequence
+When the error level is `E_USER_ERROR`, `wp_trigger_error()` throws `WP_Exception`.
+Code that intercepts fatal errors from this function must handle an exception on
+the path where WordPress emits the error. Callbacks hooked into
+`wp_trigger_error()` can run when `WP_DEBUG` is disabled.
 
-WordPress 6.9.2 could leave the front end blank for themes that passed
-stringable objects when loading template files. WordPress 6.9.3 addressed
-that regression, but 6.9.4 was then required because some 6.9.2 security
-fixes had not been fully applied.
+WordPress 6.9.2 could cause a blank front end when a theme supplied a stringable
+object as a template path. WordPress 6.9.3 fixes the regression;
+`template_include` callbacks should return a string path.
 
-### Features not enabled in WordPress 7.1
+## Blocks, patterns, and theme styles
 
-The Classic block remains available in the inserter. React 19 remains
-experimental outside Core, and real-time collaborative editing is not
-enabled.
+### On-demand block assets
 
-## High-value Core and extension APIs
+Use `should_load_block_assets_on_demand` to enqueue block assets only when their
+blocks are used on the front end.
 
-### Block asset loading and speculation
+```php
+add_filter( 'should_load_block_assets_on_demand', '__return_true' );
+```
 
-WordPress 6.8 adds `should_load_block_assets_on_demand` to choose global or
-on-demand block CSS and JavaScript. It also adds Speculation Rules API
-prefetching and prerendering. WordPress 6.9 applies on-demand block styles to
-Classic themes.
+Classic themes load block styles on demand, so a block stylesheet may be absent
+from pages that do not use that block.
 
-The WordPress 6.8 `useSelect` warning identifies inline selectors that can
-cause excess renders.
+### PHP block registration
 
-### Public navigation-menu REST access
+Set `supports.autoRegister` together with a PHP render callback to expose a
+server-registered block in the editor. The editor can generate DataForm inspector
+controls from its attributes.
 
-In WordPress 6.8, `rest_menu_read_access` controls whether navigation menus,
-menu items, and menu locations are publicly readable through the REST API.
+```php
+add_action( 'init', static function () {
+    register_block_type( 'example/message', array(
+        'supports'        => array( 'autoRegister' => true ),
+        'render_callback' => static function () {
+            return '<p>Hello from PHP.</p>';
+        },
+    ) );
+} );
+```
 
-### Calendar post types
+### Pattern editing and bindings
 
-In WordPress 6.8, `get_calendar()` supports post types and
-`get_calendar_args` can alter its arguments.
+Unsynced patterns default to `contentOnly` editing. Declare `"role": "content"`
+on editable attributes in a nested custom block's `block.json` to keep them
+available. Set `disableContentOnlyForUnsyncedPatterns` to restore unrestricted
+editing for unsynced patterns.
 
-### HTML API
+Use `block_bindings_supported_attributes` to opt custom block attributes into
+bindings and Pattern Overrides. For static blocks with complex bound attributes
+the HTML API cannot apply, use a render callback to write bound values into markup.
+Use `block_bindings_supported_attributes_{$block_type}` to change eligible
+attributes for one block type.
 
-In WordPress 6.9, `WP_HTML_Processor::serialize_token()` is public for safe
-HTML modification and composition. `set_modifiable_text()` rejects SCRIPT
-contents that could interfere with the element's closing tag.
+### Responsive styling and typography
 
-### URL sanitizer HTTPS defaults
+Set styles for different screen sizes in Global Styles or an individual block's
+settings, and preview changes at different viewport sizes. Block themes can set
+mobile and tablet breakpoints in `theme.json`; these override the defaults used
+by responsive styling and block visibility.
 
-In WordPress 6.9, `esc_url()`, `esc_url_raw()`, and `sanitize_url()` can
-prepend `https://` to schemeless input when `'https'` is first in the supplied
-`$protocols` array.
+Block supports include width and height. `theme.json` can define reusable width,
+height, and minimum-height presets. Styles for `core/button` can target `:hover`,
+`:focus`, `:focus-visible`, and `:active` in `theme.json`.
 
-### Abilities
+## Abilities, data, and interactive extensions
 
-WordPress 6.9 introduces the Abilities API for machine-readable functionality
-registered by Core, plugins, and themes. WordPress 7.0 adds server-ability
-REST access through `@wordpress/core-abilities` and client-side and hybrid
-abilities through `@wordpress/abilities`.
+### Registering and exposing abilities
 
-WordPress 7.1 adds filtering to `wp_get_abilities()`, execution lifecycle
-hooks, a unified `public` exposure flag, and client-compatible JSON Schema
-preparation.
+Plugins can register site actions in a shared, machine-readable registry and
+validate and execute them from PHP or through REST endpoints. The JavaScript
+Abilities package supports client-side and hybrid abilities and can surface
+client-side abilities through the built-in UI and Command Palette.
 
-### AI Client and Connectors
+Enqueue `@wordpress/core-abilities` to fetch and register server-side abilities
+through REST, or `@wordpress/abilities` alone for client-only registration.
+React components can use `useSelect` with `core/abilities` for reactive queries.
+Use the single `public` flag to control exposure to external clients;
+`wp_get_abilities()` can return a filtered set of registered abilities.
 
-WordPress 7.0 introduces a provider-agnostic AI client with centralized
-request routing and credentials. Plugins can order models with
-`using_model_preference()`, select by required capabilities, and build calls
-with `WP_AI_Client_Prompt_Builder`. The `wordpress/wp-ai-client` package
-provides transition compatibility.
+### AI model selection and connectors
 
-The WordPress 7.0 Connectors API discovers providers from the AI Client
-registry and supplies Settings > Connectors. Connector metadata supports
-`api_key` and `none` authentication. `wp_connectors_init` can override
-metadata, other authentication methods can use the PHP registry, and
-client-side registration customizes the UI.
+Use `WP_AI_Client_Prompt_Builder::using_model_preference()` to specify model
+consideration order. Pair ordered preferences with feature detection when a task
+requires a particular model capability.
 
-## Block editor quick reference
+Connector metadata supports `api_key` and `none` authentication. WordPress
+discovers connectors from the AI client's default provider registry; use
+`wp_connectors_init` to override connector metadata.
 
-### Binding and pattern controls
+### Interactivity subscriptions and navigation
 
-WordPress 6.9 adds
-`block_bindings_supported_attributes_{$block_type}` to control bindable
-attributes. WordPress 7.0 extends Pattern Overrides to custom and Core blocks
-through those attributes. Complex static attributes may require a render
-callback when the HTML API cannot process them.
+`watch()` from `@wordpress/interactivity` reruns its callback when any signal read
+by the callback changes. The server populates `state.url` during directive
+processing, making it available before the first client-side navigation.
 
-WordPress 7.0 applies `contentOnly` more broadly to unsynced patterns. Opt out
-with `disableContentOnlyForUnsyncedPatterns` or
-`block_editor_settings_all`. Content attributes should declare
-`"role": "content"` in `block.json`; `"listView": true` enables a dedicated
-List View inspector tab.
+Attach an element-scoped reactive callback with `data-wp-watch="callbacks.sync"`,
+where `sync` is a callback in the element's store. It tracks state changes for that
+element's lifecycle. The router accepts an `attachTo` CSS selector for the parent
+element where a region is rendered. Give repeated directives unique IDs to attach
+multiple instances of the same directive to one element without collisions.
 
-### PHP-only server-rendered blocks
+### REST access, fields, and caching
 
-In WordPress 7.0, a server-rendered block can declare
-`'supports' => array( 'autoRegister' => true )` with a render callback and no
-separate client implementation. PHP-defined attributes are exposed to the
-editor and can receive generated DataForm inspector controls.
+Use `rest_menu_read_access` to allow unauthenticated REST reads of navigation
+menus, menu items, and menu locations. Template REST view access is available to
+users with `edit_post`. Paths passed to `rest_preload_api_request()` can include
+a trailing slash.
 
-### Interactivity lifecycle
+Field definitions support `readOnly` to disable editing and `filterBy` for
+operators and user-input filters. Use `@wordpress/views` to persist DataViews
+settings and `children` to supply a custom layout using DataViews state and data.
 
-WordPress 6.9 adds unique directive IDs and the router-region `attachTo`
-CSS-selector property. WordPress 7.0 adds signal-tracking `watch()` and the
-`data-wp-watch` lifecycle directive. During server directive processing,
-`state.url` is populated until the first client navigation.
+`WP_User_Query` caches results by default in `user-queries`. Queries requesting
+more than three fields and results supplied through `users_pre_query` bypass it.
 
-### Fields and data-driven views
+## Media and administration
 
-WordPress 6.9 expands Field API types, edit controls, filters, and `readOnly`;
-DataViews adds custom layouts, infinite scrolling, text actions, and
-`@wordpress/views` persistence; DataForm adds panel, card, and row layouts
-with controlled validation. Later additions include Activity and Details
-layouts, third-party field types, and View Config filtering controls. See the
-data API reference for exact version attribution.
+Image compression, resizing, and thumbnail generation run in the browser. The
+media workflow supports AVIF, HEIC, and HDR gain maps, with opt-in GIF-to-video
+conversion. The REST sideload endpoint can validate dimensions and register a
+single file under multiple image sizes; attachment responses expose encoding
+quality by size so clients can generate variants before upload.
 
-### Notes and visibility
+Open the Command Palette from any dashboard screen, including Plugins. Logged-in
+dashboard users can use the `⌘K` or `Ctrl+K` button in the top admin bar.
+Custom admin-bar items can encounter client-side navigation in editors; refresh
+screen-specific item state when the screen changes.
 
-WordPress 6.9 adds threaded block notes with resolve, edit, and post-author
-email notification behavior, plus hide and reveal controls. WordPress 7.0
-adds device-specific visibility rules. WordPress 7.1 expands Notes with
-mentions and inline feedback.
+On Multisite, flag spam accounts and their sites separately: WordPress no longer
+marks a site as spam when its account is flagged. The `notify_post_author` filter
+has the final say on whether WordPress sends a post-author notification.
 
-## Focused references
+## Prerelease integration checks
 
-Use the indexed references for the full durable guidance. They retain the
-version-specific details for Core blocks, styles, media processing, admin
-navigation, email, notifications, DataViews, Abilities, and extension APIs.
+In 7.2 Beta 1, the editor introduces a DataForm-powered block settings inspector.
+Test custom block controls and inspector extensions against it. The admin bar
+and sidebar switch from Dashicons to the WordPress icon library, affecting plugin
+CSS and JavaScript that target core Dashicon elements in those areas.
+
+WordPress 7.2 Beta 5 resolves all known PHP 8.6 compatibility issues in core;
+verify plugin and theme compatibility before upgrading PHP. It also fixes
+automatic update handling for installations in Git worktrees. If deploying from
+a worktree, check that background updates follow your update policy.
+
+In 7.2 RC1, the Interactivity API prevents an older navigation response from
+replacing newer content when responses arrive out of order. The block editor
+preserves filenames during media transformations in 7.2 RC3.

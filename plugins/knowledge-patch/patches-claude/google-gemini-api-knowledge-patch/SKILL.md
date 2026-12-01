@@ -8,211 +8,192 @@ metadata:
 ---
 
 
+
 # Google Gemini API Knowledge Patch
 
-Load this skill when building or reviewing applications that call the Gemini
-API, migrate to the Google Gen AI SDK, use Interactions, manage function calls
-or structured output, choose current endpoints, or diagnose quota and billing
-behavior.
+Load this skill when migrating Gemini API integrations, selecting model endpoints,
+implementing Interactions streams or tool calls, generating structured or media
+outputs, or diagnosing quota and billing behavior.
 
-Prefer project manifests, runtime responses, and tests when they disagree with
-guidance here. Pin concrete endpoint IDs for reproducible workloads, and check
-lifecycle metadata before deploying a long-lived integration.
-
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Function Calling and Thought Signatures](references/function-calling-and-signatures.md) | Signature round trips, call ordering, tool declarations, MCP, multimodal results, streamed arguments |
-| [Google Gen AI SDK Migration](references/genai-sdk-migration.md) | Package replacement, centralized clients, async access, response shapes, automatic calls, caches, embeddings |
-| [Interactions API](references/interactions-api.md) | `steps`, revisions, stateless history, SSE lifecycle, continuation, response formats, background agents |
-| [Limits and Billing](references/limits-and-billing.md) | Billing tiers, Prepay/Postpay, project caps, quotas, spend rate, priority and batch pools |
-| [Models, Media, and Lifecycle](references/models-media-and-lifecycle.md) | Endpoint selection, removals, media, embeddings, Live sessions, long-running work, tuning |
-| [Structured Outputs](references/structured-outputs.md) | Recursive schemas, stream assembly, built-in tools, supported schema subset |
+| [Models, media, and lifecycle](references/models-media-and-lifecycle.md) | Model migrations, thinking, files, images, video, embeddings, Live audio, transcription, music, grounding, agents, robotics |
+| [Interactions API](references/interactions-api.md) | Schema migration, typed steps, history, SSE, output formats, background work, webhooks, logs |
+| [Function calling and signatures](references/function-calling-and-signatures.md) | Tool declarations, choice, results, streaming calls, MCP, signature replay |
+| [Structured outputs](references/structured-outputs.md) | JSON Schema, recursive schemas, tool combinations, streamed JSON, Python, JavaScript, Java |
+| [Gen AI SDK migration](references/genai-sdk-migration.md) | SDK availability, Java dependency, Go field types and streams, JavaScript schemas, Python images and caching |
+| [Limits and billing](references/limits-and-billing.md) | Tiers, spend caps, Prepay, Postpay, rate limits, batch quotas, pricing |
 
-## Breaking Changes First
+## Breaking request and configuration changes
 
-### Migrate Interactions consumers to typed steps
+Remove `candidate_count` when migrating to a 3-series model; these models do not
+support it. For `gemini-3.6-flash` and `gemini-3.5-flash-lite`, remove
+`temperature`, `top_p`, and `top_k`: these releases ignore them, and future model
+generations reject them with HTTP 400.
 
-Current Interactions responses expose typed `steps`, not a flat `outputs`
-array. Treat model output, thoughts, client function calls, and server-side tool
-activity as separate step variants. Streaming clients must assemble indexed
-steps from `step.start`, `step.delta`, and `step.stop`; the final completion
-event does not repeat them.
+For those two releases and future models, a last non-empty `model` turn causes
+HTTP 400. Remove the trailing prefill and constrain output with an Interactions
+`system_instruction`.
 
-For continuation, return prior `steps` as input or submit a `function_result`
-with the matching interaction and call IDs. See
-[Interactions API](references/interactions-api.md).
+For `gemini-3.8-flash`, replace `thinking_budget` with
+`generation_config.thinking_level`: `low`, `medium` (default), or `high`.
+Requests using `minimal` need a different level.
 
-### Preserve thought signatures with function calls
+For `gemini-3.6-flash`, use `thinking_level` set to `medium` or `high`.
+For `gemini-3.5-flash-lite`, keep `minimal` for high-volume extraction or routing;
+use `medium` or `high` for multi-step tool workflows.
 
-When manually managing Gemini 3.x history, replay each opaque thought
-signature unchanged on the exact function-call part that carried it. A
-sequential loop must preserve all signed calls in the current turn. Parallel
-calls must remain grouped in one model message, followed by their grouped
-function responses.
+The v1beta Interactions usage field is `total_thought_tokens`, renamed from
+`total_reasoning_tokens`.
 
-The SDK handles this when the complete response is appended to history. REST
-and compatibility-layer clients must preserve the fields themselves. See
-[Function Calling and Thought Signatures](references/function-calling-and-signatures.md).
+## Endpoint migration
 
-### Replace legacy SDK packages and shapes
+Fine-tuning support across the API ended when the last tunable model shut down.
+The API also ended support for 1.0 Pro and shut down the 1.5 Pro, Flash-8B, and
+Flash endpoints. Detailed dates and scheduled shutdowns are in the model reference.
 
-Use the GA Google Gen AI packages and a centralized client. Move generation
-options into each call's `config`; in Python use `client.aio` for async calls.
-In JavaScript read `response.text` directly and iterate the object returned by
-`generateContentStream`. See
-[Google Gen AI SDK Migration](references/genai-sdk-migration.md).
+| Requests using | Migration destination |
+| --- | --- |
+| `gemini-3-flash-preview`, `gemini-2.0-flash`, `gemini-2.0-flash-001` | `gemini-3.6-flash` |
+| `gemini-2.5-pro-preview-03-25`, `gemini-2.5-pro-preview-05-06`, `gemini-2.5-pro-preview-06-05` | `gemini-3.1-pro-preview` |
+| `gemini-2.5-flash-lite-preview-09-2025` | `gemini-3.1-flash-lite` |
+| `gemini-3.1-flash-lite` | `gemini-3.5-flash-lite` |
+| `gemini-2.5-flash-image`, Imagen 4 endpoints | `gemini-3.1-flash-image` |
+| `gemini-2.0-flash-live-001`, `gemini-live-2.5-flash-preview` | `gemini-3.1-flash-live-preview` |
+| `gemini-embedding-001`, `text-embedding-004` | `gemini-embedding-2` |
 
-### Remove unsupported generation controls
+The earliest announced shutdown dates are May 7, 2027 for
+`gemini-3.1-flash-lite` and May 14, 2028 for `gemini-embedding-001`.
+The September 4, 2026 schedule lists no announced shutdown date for stable
+`gemini-2.5-pro`, `gemini-2.5-flash`, or `gemini-2.5-flash-lite`.
 
-For `gemini-3.6-flash` and `gemini-3.5-flash-lite`, remove `temperature`,
-`top_p`, and `top_k`; they are ignored and future generations can reject them.
-Replace
-`thinking_budget` with string-valued `thinking_level` where supported, and do
-not send `candidate_count` to Gemini 3.x.
+## Interactions schema and history
 
-Do not prefill a final model turn: a request ending in a non-empty `model`
-turn is rejected. Put output constraints in `system_instruction` or
-`response_format` instead.
+Python and JavaScript SDK 2.0.0 and later use the new Interactions schema.
+The legacy schema was scheduled for removal on June 8, 2026, when SDK 1.x
+Interactions calls break and the API starts ignoring `Api-Revision`.
+The reference preserves the opt-in and opt-out headers for the cutover.
 
-### Migrate before endpoint shutdowns
+Read `interaction.steps` instead of `outputs`. A `model_output` step contains
+typed blocks in `content`; `thought` and `function_call` are separate steps.
+The SDK offers `interaction.output_text`, `interaction.output_image`, and
+`interaction.output_audio` for direct access.
 
-Aliases move, preview endpoints disappear, and stable families have scheduled
-successors. Pin concrete IDs, record lifecycle metadata with the deployment,
-and schedule migrations before the published cutoff. Use
-[Models, Media, and Lifecycle](references/models-media-and-lifecycle.md) for
-the current mappings and dates.
+Create responses contain output steps; `GET /interactions/{id}` also includes
+the initial `user_input` step. For client-managed history, retain original user
+inputs alongside returned steps, then append the new `user_input` in `input`.
+For server-side history, pass the preceding interaction's `id` as
+`previous_interaction_id` and send the new user turn as `input`.
 
-## Common Implementation Patterns
+JavaScript Interactions fields use snake_case, including `response_format`,
+`mime_type`, and `output_text`. Stream event names are in `event.event_type`.
 
-### Create an Interactions function
+## Step streaming
 
-Declare each custom function directly in the `tools` array:
+Set `stream: true`. Handle `interaction.created`, `step.start`, `step.delta`,
+and `step.stop`, assembling steps by `index`. Include content already delivered
+in `step.start.step.content`.
 
-```python
-weather_tool = {
-    "type": "function",
-    "name": "get_weather",
-    "description": "Get weather for a city.",
-    "parameters": {
-        "type": "object",
-        "properties": {"city": {"type": "string"}},
-        "required": ["city"],
-    },
-}
+`interaction.completed` replaces `interaction.complete` and supplies final
+status and usage without assembled steps. On the wire, `event: done` carries
+`[DONE]`. Read the created ID from `interaction.id`. Intermediate event names
+and fields are documented in the streaming reference.
 
-interaction = client.interactions.create(
-    model="MODEL_ID",
-    input="Weather in Paris?",
-    tools=[weather_tool],
-)
-```
+Read final status from `event.interaction.status`. Handle `error.code` and
+`error.message`. When present on `step.stop`, `usage` is cumulative and
+`step_usage` is for that step. Log and skip unknown `event_type` and `delta.type`
+values so the consumer can continue.
 
-Use `tool_choice` for automatic, forced, prohibited, or validated calling.
-Return client-executed results with both `name` and `call_id`; results may
-contain multiple typed text or image blocks.
+For streamed function calls, record the opening `id` and `name`, append
+`event.delta.arguments` for `arguments_delta` events, and parse after `step.stop`.
+An opening `step.arguments: {}` requires an empty string buffer.
+On final `requires_action`, execute the function and return a `function_result`
+using `previous_interaction_id`.
 
-### Continue a streamed function call
+Set `generation_config={"thinking_summaries": "auto"}` for thought summaries.
+A `thought_summary` delta can contain text or an image; inspect
+`delta.content.type` before reading `delta.content.text`.
+Capture `delta.signature` from the final `thought_signature` delta; a signature
+can also be carried on the opening thought step.
 
-Capture the function ID and name from `step.start`, concatenate every argument
-fragment for the same event index, and parse JSON only when the call is
-complete. If the interaction ends in `requires_action`, execute the function
-and create a continuation with `previous_interaction_id` plus a matching
-`function_result`.
+## Function results and signature replay
 
-Server-side tools do not require this round trip. A request may combine them
-with client functions; only an outstanding client function produces
-`requires_action`.
+Declare custom tools with `type: "function"` and JSON Schema `parameters`.
+`generation_config.tool_choice` supports `auto` (default), `any`, `none`, and
+`validated` (preview schema enforcement). Use nested `allowed_tools` to restrict
+callable names. Very large or deeply nested schemas can be rejected in `any` mode.
 
-### Request typed final output
+Put typed blocks directly in the `function_result.result` array. Serialize JSON
+results into text blocks; on third-generation models, inline images carry
+`mime_type` and base64 `data`. For `generateContent`, every `FunctionResponse`
+needs both `call_id` and `name` to identify the originating call.
 
-Interactions use a top-level, discriminated `response_format`:
+For stateless function calling, set `store=False` on every request and append
+all returned steps unchanged, including `thought` and `function_call`, followed
+by the `function_result`. When built-in tools also ran, use
+`previous_interaction_id` to carry their context forward automatically.
 
-```python
-response_format={
-    "type": "text",
-    "mime_type": "application/json",
-    "schema": Result.model_json_schema(),
-}
-```
+The 3-series validator scans back to the latest user message with ordinary
+content; a `functionResponse`-only message keeps the current turn open.
+Replay the original `thoughtSignature` on the first `functionCall` part of each
+model step with calls in that turn, including sequential steps and `minimal`
+thinking. Keep parallel calls in one model message and their results in one
+user message; interleaving calls with results causes HTTP 400.
 
-Multiple modalities use an array of text, image, or audio format entries.
-Their deltas may interleave, so route each delta by its type. For structured
-JSON streaming, concatenate text fragments in order and validate once the
-document is complete.
+Through the compatibility API, preserve
+`extra_content.google.thought_signature` on the assistant tool call.
+The reference covers unsigned imported traces, optional non-call signatures,
+and the different 2.5-series placement rules.
 
-### Use the centralized generation client
+## Structured and multimodal output
 
-```python
-from google import genai
+Use top-level `response_format` with a `type` discriminator, or an array of
+entries for multiple modalities. For JSON, put `mime_type: "application/json"`
+and `schema` on the text entry. Move `generation_config.image_config` fields
+into an image entry; replace `response_modalities=["audio"]` with
+`{"type": "audio"}`. Set voice with
+`generation_config={"speech_config": [{"voice": "Kore"}]}`.
 
-client = genai.Client()
-response = client.models.generate_content(
-    model="MODEL_ID",
-    contents="Summarize the input.",
-    config={"max_output_tokens": 200},
-)
-```
+Recursive schemas can use `"$ref": "#"` to reference the root.
+The supported subset includes `anyOf`, nullable type arrays, `prefixItems`,
+boolean or schema-valued `additionalProperties`, numeric enums, and date/time
+string formats. For streamed JSON, concatenate text deltas and parse once all
+fragments have arrived.
 
-Python callables passed as tools execute automatically unless automatic
-function calling is disabled. Pydantic response schemas are validated into
-`response.parsed`. Cached content is created through `client.caches` and then
-referenced by name in generation configuration.
+Third-generation models support schema-constrained final responses with custom
+functions. The combination with `google_search` and `url_context` is in preview;
+Code Execution and File Search also support schema-constrained final responses.
 
-### Choose a stable endpoint deliberately
+With `response_format=[{"type": "text"}, {"type": "image"}]` and streaming,
+text and images can share a `model_output` step. Dispatch by `delta.type` and
+decode image base64 `data` using `mime_type`.
 
-For new general coding and agentic workloads, evaluate `gemini-3.7-flash`.
-For existing Interactions workloads, account for endpoint-specific thinking
-defaults and remove controls the selected endpoint ignores. For deterministic
-operations, never depend on `*-latest` aliases.
+## SDK and operational details
 
-Image, video, audio, TTS, embedding, and Live workloads have distinct endpoint
-families and lifecycle schedules. Confirm the modality and input constraints
-in [Models, Media, and Lifecycle](references/models-media-and-lifecycle.md).
+Replace the legacy Java `generativeai` artifact with `com.google.genai:google-genai`.
+Java `outputText()` returns `Optional<String>`. Java Interactions requests use
+`CreateInteractionRequestBody.of(...)`; close streaming `response.events()`
+with try-with-resources.
 
-## Operational Checks
+Go generation settings belong in per-call `*genai.GenerateContentConfig`.
+`Seed` uses `genai.Ptr[int32]`; assign `MaxOutputTokens` directly.
+`Temperature`, `TopP`, `TopK`, `PresencePenalty`, and `FrequencyPenalty` take
+`*float32`, including whole-number `TopK` values.
 
-### Diagnose a 400 response
+Batch quota is separate: 100 concurrent batch requests, 2 GB per input file,
+and 20 GB file storage. Enqueued-token ceilings apply across active jobs for
+the same model and vary by model and tier. Use webhooks for Batch jobs and
+long-running operations to replace status polling.
 
-Check, in order:
+Priority requests consume both interactive and separate Priority quota; the
+default Priority limit is 30% of the standard limit for the same model and tier.
+Spend throttling can return `429 RESOURCE_EXHAUSTED` even with request and token
+quota available. Delay retries or reduce the rate of expensive calls.
 
-1. The last non-empty turn is not a prefilled `model` turn.
-2. Every required Gemini 3.x function call retains its thought signature.
-3. Parallel calls and responses were not interleaved.
-4. A legacy `generateContent` function response includes both `call_id` and
-   function `name`.
-5. Removed sampling fields and unsupported `candidate_count` are absent.
-6. Function and response schemas are not excessively large or deeply nested.
-7. Structured or XML pre-tool prose is not provoking a malformed call.
-
-### Diagnose a 429 response
-
-Rate dimensions, a rolling spend-rate ceiling, account funds, and project
-spend caps are independent. A project can have RPM and TPM available yet hit
-the paid-tier spend-rate limit. Keys in one project share quota, while the
-billing plan and account cap apply across linked projects.
-
-Failed 400 and 500 requests still consume quota even when their tokens are not
-billed. Consult [Limits and Billing](references/limits-and-billing.md) before
-changing retry behavior or distributing keys.
-
-### Review streaming code
-
-- Consume through the terminal event or `finish_reason`; a signature can
-  arrive on an empty-text part.
-- Dispatch extensible events and deltas by type, logging and skipping unknown
-  variants rather than failing the stream.
-- Keep per-index state for interleaved steps and modalities.
-- Assemble partial function arguments and structured JSON before parsing.
-- Expect the completion event to carry status and usage, not the assembled
-  output steps.
-
-### Review long-lived deployments
-
-- Pin endpoint IDs and track their lifecycle stage and shutdown date.
-- Plan around introductory pricing end dates and account-wide spend caps.
-- Prefer event-driven completion for batch jobs and long-running operations.
-- Preserve Live session resumption handles and handle `GoAway` before
-  disconnect.
-- Do not design around model tuning; the API no longer offers a tunable model.
+Projects inherit their billing account's tier and rate limits. Account monthly
+caps pause service across its projects even when Prepay credit remains.
+Batch jobs, agent sessions, and billing data delays can push costs past a
+project cap. HTTP 400 and 500 responses count against request quota but incur
+zero token charges; `GetTokens` calls are free and consume zero inference quota.

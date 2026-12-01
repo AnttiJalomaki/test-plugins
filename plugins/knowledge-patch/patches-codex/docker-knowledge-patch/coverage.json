@@ -2,9 +2,9 @@
   "patch": "docker-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-22T13:23:44Z",
+  "built_at": "2026-12-01T01:47:03Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "25.0.0": {
@@ -52,12 +52,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "1.22.0": {
+    "0.32.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "0.32.0": {
+    "1.22.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -92,16 +92,6 @@
       "codex": "gaps",
       "build": "included"
     },
-    "engine-release-history": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "engine-api-and-deprecations": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "0.36.0": {
       "kind": "versioned",
       "codex": "gaps",
@@ -118,6 +108,31 @@
       "build": "included"
     },
     "5.5.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "engine-api-and-deprecations": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "engine-release-history": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-docker-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-docker-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-docker-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

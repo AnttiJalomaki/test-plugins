@@ -1,211 +1,234 @@
 ---
 name: pytorch-knowledge-patch
 description: PyTorch
-version: "2.11.0"
+version: "2.15.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# PyTorch Knowledge Patch
+# PyTorch Compatibility and Implementation Guidance
 
-## Use this skill
-
-Read the reference file that matches the work before changing code. Start with
-migrations and security when upgrading an existing project, then load the
-specialized compiler, export, distributed, or platform reference as needed.
-Treat APIs explicitly labeled API-unstable or experimental as subject to change.
+Load this skill when upgrading PyTorch, compiling or exporting models,
+implementing custom operators, using distributed training, loading checkpoints,
+or configuring device runtimes. Use the topic references for complete guidance,
+examples, and release-specific attribution.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [migrations-and-security.md](references/migrations-and-security.md) | Safe checkpoint loading, repository trust, TorchScript, export/ONNX/PT2E removals, MAGMA and `varlen_attn` migrations |
-| [compiler-and-attention.md](references/compiler-and-attention.md) | `torch.compile`, Dynamo, Inductor, FlexAttention, variable-length attention, cache, determinism, compiler debugging |
-| [export-aot-and-custom-ops.md](references/export-aot-and-custom-ops.md) | `torch.export`, dynamic shapes, control flow, Core ATen, ONNX, AOTInductor packaging, Triton and out variants |
-| [distributed-and-checkpointing.md](references/distributed-and-checkpointing.md) | FSDP2, DTensor, DCP, XCCL, context parallelism, functional collectives, Symmetric Memory, float8 |
-| [platforms-extensions-and-runtime.md](references/platforms-extensions-and-runtime.md) | Wheels and ABI, CUDA/ROCm/XPU/MPS, C++/SYCL extensions, quantization, streams, autograd, profiler |
+| [Migrations and security](references/migrations-and-security.md) | Restricted loading, repository trust, removed APIs, operator exceptions, autograd, activation checkpointing |
+| [Compiler and attention](references/compiler-and-attention.md) | Graph breaks, dynamic shapes, control flow, caches, autotuning, CUDA Graphs, SDPA, FlexAttention |
+| [Export, AOTInductor, and custom operators](references/export-aot-and-custom-ops.md) | ONNX migration, shape constraints, decompositions, packaging, operator schemas and aliasing |
+| [Distributed training and checkpointing](references/distributed-and-checkpointing.md) | FSDP2, DTensor, collectives, NCCL, Symmetric Memory, pipelines, checkpoint compatibility |
+| [Platforms, extensions, and runtime](references/platforms-extensions-and-runtime.md) | Wheels, source builds, stable ABI, CUDA, ROCm, XPU, MPS, profiling, tensor operators |
 
-Coverage batches: `2.4.0`, `2.5.0`, `2.6.0`, `2.7.0`, `2.8.0`,
-`2.9.0`, `2.10.0`, `2.11.0`, `compile-and-flexattention`,
-`fsdp2-and-float8`, `export-and-custom-ops`, and `serialization-security`.
+## Breaking changes and deprecations
 
-## Breaking changes and migrations
+### Wheel and device requirements
 
-### Load checkpoints safely
+PyTorch 2.15 wheels require Python 3.11 or newer. Its CUDA builds require driver
+580 or newer and Turing (SM 7.5) or newer. Pin 2.14 on the `cu126` or `cu130`
+index if you need either of those builds. MPS now requires macOS 15 or newer;
+on macOS 14, use 2.14 to keep running on MPS there.
 
-Since 2.6, `torch.load()` defaults to `weights_only=True`. A plain tensor
-`state_dict` normally needs no change. For other trusted objects, prefer an
-explicit allowlist:
+Linux CUDA wheels no longer install or preload `libcurand`. If an extension
+calls the cuRAND host API, install the matching dependency explicitly, for
+example `pip install "cuda-toolkit[curand]==13.2.2"` for a CUDA 13.2.2 wheel.
 
-```python
-state_dict = torch.load("weights.pt")
+### Restricted checkpoint loading
 
-with torch.serialization.safe_globals([MyTensor]):
-    value = torch.load("subclass.pt")
-```
+The default `torch.load(..., weights_only=True)` allowlist no longer includes
+jagged or strided nested tensors, or builtin exceptions previously allowlisted
+by importing `torch.distributed`. For a trusted jagged checkpoint, scope the
+allowlist to the load; the migrations reference includes the exact example.
 
-Use `weights_only=False` only for a trusted legacy pickle because loading can
-execute arbitrary code. Use TorchFix to locate calls that rely on the implicit
-default.
+`torch.load(..., weights_only=True)` validates sparse tensor invariants
+regardless of the global sparse validation setting. Regenerate or repair
+checkpoints whose sparse tensors fail validation.
 
-### Replace deprecated frontend and quantization APIs
+### Distributed checkpoint reader compatibility
 
-- TorchScript is deprecated as of 2.10. Prefer `torch.export` for new export
-  workflows.
-- `torch.export.export_for_training()` is removed in 2.11. Use
-  `torch.export.export()`; it now returns the equivalent graph.
-- Core `torch.ao.quantization.pt2e` and `.quantizer` packages are removed in
-  2.11. Install TorchAO and import from `torchao.quantization.pt2e`.
-- The ONNX `fallback` argument is removed. Catch a failed dynamo export and
-  invoke the legacy path explicitly when it is still required.
+Distributed Checkpoint 2.15 records tensor strides in `.metadata`, so `dcp.load`
+on 2.14 or earlier cannot read checkpoints written by 2.15. Keep older producers
+when older readers are required, since 2.15 has no legacy write option.
 
-```python
-from torchao.quantization.pt2e import prepare_pt2e, convert_pt2e
-from torchao.quantization.pt2e.quantizer.x86_inductor_quantizer import (
-    X86InductorQuantizer,
-)
-```
+### FSDP2 gradient precision
 
-### Update `varlen_attn` calls for 2.11
+With `MixedPrecisionPolicy(reduce_dtype=None)`, FSDP2 accumulates and reduces
+gradients in each parameter's `grad_dtype`, which defaults to the original
+parameter dtype. Set `reduce_dtype` explicitly to preserve the previous
+behavior, for example
+`MixedPrecisionPolicy(param_dtype=torch.bfloat16, reduce_dtype=torch.bfloat16)`
+for BF16 accumulation and reduction with FP32 parameters.
 
-All optional arguments are keyword-only. Replace `is_causal` with
-`window_size`: `(-1, -1)` means full attention, `(-1, 0)` causal attention,
-and `(W, 0)` a causal sliding window of size `W`.
+### Exporter migration
 
-```python
-output = varlen_attn(
-    query, key, value, cu_seq_q, cu_seq_k, max_q, max_k,
-    window_size=(-1, 0), scale=1.0,
-)
-```
+Drop the `fallback` keyword from `torch.onnx.export`. To retain fallback
+behavior, catch the Dynamo export failure and make a separate call with
+`dynamo=False`. For Dynamo export, use `dynamic_shapes` in place of the
+deprecated `dynamic_axes`.
 
-### Audit distributed construction and gradients
+The `dynamo=True` exporter removes JIT trace conversion and support for traced
+or scripted modules. Give it the original `nn.Module` or a
+`torch.export.ExportedProgram`. Replace `torch.export.export_for_training(model, args)`
+with `torch.export.export(model, args)`; the replacement produces the same graph.
 
-- Initialize process groups before constructing `DeviceMesh`; the mesh now
-  snapshots its process-group registry for compiled `get_group()` tracing.
-- If `DTensor.to_local()` sees a forward `Partial` placement and
-  `grad_placements` is omitted, backward now maps it to `Replicate`. Pass the
-  intended placements explicitly when another gradient layout is required.
-- Remove calls to
-  `torch.distributed.symmetric_memory.enable_symm_mem_for_group()`; the store
-  now comes from the process group.
+### Removed and deprecated interfaces
 
-### Select compatible binaries
+- User-facing `torch.jit` APIs emit deprecation warnings, and Python 3.14
+  compatibility is unspecified. Use `torch.compile` for compilation or
+  `torch.export` for graph export.
+- Python and C++ named tensor APIs were removed. Track dimensions by position.
+- The `torch.ao.quantization.pt2e` and `torch.ao.quantization.quantizer` modules
+  were removed. Run `pip install torchao` and update PT2E imports as shown in
+  the migrations reference.
+- `torch.utils.data.Sampler` drops its unused `data_source` argument. In custom
+  samplers that keep a dataset, store it on the subclass and call
+  `super().__init__()` without it.
 
-On Linux x86_64 and aarch64, the PyPI default in 2.11 is CUDA 13.0. CUDA 13
-needs Turing (SM 7.5) or newer on Linux x86_64; CUDA 12.8 and 12.9 binaries also
-drop Volta. Choose CUDA 12.6 for Maxwell, Pascal, or Volta, and choose an
-explicit build on machines whose drivers support only CUDA 12.x.
+### Higher-order operators and compiled autograd
 
-```sh
-pip install torch --index-url https://download.pytorch.org/whl/cu126
-```
+Dynamo rejects input mutation and aliasing in higher-order op bodies unless
+the operator opts in, raising under `fullgraph=True` and graph-breaking
+otherwise. For example, make a FlexAttention `score_mod` out-of-place by
+returning `score + 1`.
 
-Manylinux 2.28 CUDA 12.6.3, AArch64, ROCm 6.2.4, and XPU builds introduced in
-2.6 use `CXX11_ABI=1`; rebuild C++ and CUDA extensions with the same ABI.
+FSDP2 hooks require graph breaks when using compiled autograd. Compile the
+sharded model with `fullgraph=False`, compile the inner model before applying
+`fully_shard`, or disable compiled autograd for that step.
 
-## High-value compiler and attention updates
+### Profiler configuration
 
-### Control compile behavior
+Read the `FunctionEvent.metadata` dict, for example `event.metadata["grid"]`,
+with `_ExperimentalConfig(expose_kineto_event_metadata=True)`. The
+`metadata_json` property and constructor argument were removed, and
+`event_metadata` is deprecated.
 
-Use compiler stances to choose behavior across invocations:
+Use `torch.profiler.ProfilerActivityConfig` and
+`torch.profiler.PerformanceMetricsConfig` to configure metrics per activity
+group. Passing the removed `profiler_metrics` or `profiler_measure_per_kernel`
+keyword to `_ExperimentalConfig` raises `TypeError`.
 
-```python
-torch.compiler.set_stance("eager_on_recompile")
-```
+## Compiler and attention quick reference
 
-This stance reuses compiled cache entries but falls back to eager execution
-instead of recompiling. Use a region-scoped graph-break error when only part of
-a compiled function must remain break-free:
+### Shape specialization and distributed compilation
 
-```python
-@torch.compile
-def f(x):
-    with torch._dynamo.error_on_graph_break():
-        return x.sin()
-```
+Newly enforced shape guards can make a compiled call error when it specializes
+a dimension marked with `torch._dynamo.mark_dynamic`. Use
+`torch._dynamo.maybe_mark_dynamic(x, 0)` for a dimension that may specialize.
 
-For repeatable execution, call `torch.use_deterministic_algorithms(True)`
-before compilation. To audit specialization, set
-`torch._dynamo.config.error_on_recompile = True`.
+When ranks compile independently, a rank-local recompile or divergent
+compilation decisions can lead to an NCCL timeout. Use
+`torch._dynamo.mark_unbacked(x, dim)` for a rank-varying dimension whose runtime
+size must stay out of specialization decisions.
 
-### Save portable compiler caches
+### Compilation regions and cache controls
 
-After compiling and running a workload, use
-`torch.compiler.save_cache_artifacts()` and
-`torch.compiler.load_cache_artifacts()` to move the complete cache to another
-process or machine. Keep compilation inputs and decisions consistent across
-distributed ranks; rank-specific recompilation can desynchronize collectives.
+Within a model compiled with `torch.compile`, the API-unstable
+`nested_compile_region` marks repeated operations so the compiler can compile
+the region once and reuse it on subsequent invocations.
 
-### Express FlexAttention sparsity efficiently
+Only `fallback_by_default` and `max_autotune` are accepted in the forward and
+backward Inductor config patch dicts passed to
+`get_invoke_subgraph_compile_options`. Set other keys in the outer
+`torch.compile(..., options=...)` call, and pass the final values when creating
+the region options because the dicts are snapshotted.
 
-Use `score_mod` for fused score transforms and `BlockMask` for sparse patterns
-that should skip whole blocks. Recompute a mask when captured data changes its
-sparsity pattern, but reuse an invariant or per-batch mask across layers.
+Use `torch.compile(fn, isolate_recompiles=True)` when compiling the same
+function in different places and those calls need independent cache lookups
+and recompile limits. Pass `torch.compile(fn, recompile_limit=12)` to override
+Dynamo's recompile cap for that function.
 
-```python
-from torch.nn.attention.flex_attention import create_block_mask, flex_attention
+### FlexAttention mask and kernel reuse
 
-def causal(b, h, q_idx, kv_idx):
-    return q_idx >= kv_idx
+Rebuild the `BlockMask` when a new input changes the mask's block sparsity, and
+reuse it across layers that share the same mask and sequence lengths. Changes
+to captured tensor values or to block-sparsity metadata alone can reuse the
+compiled FlexAttention kernel.
 
-mask = create_block_mask(
-    causal, B=None, H=None, Q_LEN=query.size(-2), KV_LEN=key.size(-2),
-    _compile=True,
-)
-output = flex_attention(query, key, value, block_mask=mask)
-```
+`torch.nn.attention.flex_attention.flex_attention` drops support for nested
+jagged tensor inputs. It also raises on sliced `BlockMask` objects. Construct
+the mask for the intended inputs directly.
 
-Do not wrap `create_block_mask()` directly in `torch.compile()`; use its
-`_compile=True` option. Returning `-inf` from `score_mod` is semantically valid
-for masking but cannot skip masked blocks.
+### Variable-length attention
 
-## High-value FSDP2 updates
+Use `torch.nn.attention.varlen.varlen_attn` for ragged or packed sequences.
+Optional arguments such as `return_aux` and `scale` are keyword-only, and
+`window_size` replaces `is_causal`. Use `(-1, -1)` for full attention (the
+default), `(-1, 0)` for causal attention, or `(W, 0)` for a causal sliding window.
 
-FSDP1 is deprecated. Apply FSDP2 `fully_shard()` in place, bottom-up, and build
-the optimizer afterward because parameters become sharded `DTensor`s:
+Pass `enable_gqa=True` for grouped-query attention and `num_splits=1` to
+disable split-KV. The cuDNN backend supports causal grouped-query attention
+with a paged KV cache and head dimension 256 on Blackwell with cuDNN 9.24 or
+newer. `varlen_attn` also honors the `sdpa_kernel` backend selection.
 
-```python
-from torch.distributed.fsdp import fully_shard
+### Numerical behavior at compiled boundaries
 
-model = Transformer()
-for layer in model.layers:
-    fully_shard(layer)
-fully_shard(model)
-optimizer = torch.optim.Adam(model.parameters(), lr=1e-2)
-```
+Set `torch._inductor.config.emulate_precision_casts = True` before compiling
+to preserve intermediate FP16 and BF16 rounding across fused operations.
+Reduction order and matmul kernel choices can still affect results.
 
-For meta-device construction, shard before storage materialization, then use
-`to_empty()` and the module's reset method. Use `MixedPrecisionPolicy` at
-module boundaries; BF16 gathered parameters can coexist with persistent FP32
-shards, FP32 optimizer state, and FP32 reductions. Use DCP state-dict helpers
-for full-state broadcast, gather, and CPU offload.
+When calling `torch.autograd.grad(result, intermediate)`, compute `result`
+outside the compiled region that returns `intermediate`. Eager autograd
+receives gradients at the end of each compiled region's backward pass, so use
+Compiled Autograd if earlier gradient updates matter and the entire backward
+pass can be captured.
 
-## High-value export updates
+## Export and custom operator quick reference
 
-Choose dynamic-shape markers intentionally:
+### Dynamic shapes and tensor-derived values
 
-- `Dim.AUTO` may infer either dynamic behavior or specialization.
-- `Dim.DYNAMIC` requires dynamism and fails if tracing specializes it.
-- `Dim.STATIC` explicitly specializes the dimension.
-- Sample dimensions of 0 or 1 specialize even under `AUTO`; use a sample
-  greater than 1 when the dimension must vary.
+`Dim.AUTO` can infer relationships involving multiple axes, such as a vector
+length equal to the product of two input dimensions. Tracing with a sample
+size of 0 or 1 can specialize that axis even under `Dim.AUTO`, so use a sample
+size of at least 2 for an axis that should vary.
 
-Use named `Dim` values for equality, range, and linear relations. Avoid
-concretizing symbolic values through `int()` or `range()`. Use tensor operators
-or `torch._check()` to add runtime assertions and symbolic constraints.
+An integer in a dimension spec fixes that axis and checks that the sample
+input matches. Use `Dim.STATIC` to take the size from the sample input, since
+per-dimension `None` is deprecated. Use `torch._check` before indexing to give
+export the bounds of an index read from a tensor; the checks also enforce
+those bounds at runtime.
 
-Non-strict export executes ordinary Python and can freeze non-tensor results as
-constants. Always inspect the resulting graph. Represent data-dependent
-branches with `torch.cond`, keeping branch signatures and returned tensor
-metadata identical and avoiding mutations.
+### Custom operator mutation tags
 
-## Stability notes
+Use `torch.Tag.inplace` for an operator whose first positional argument is its
+sole mutable tensor and whose return aliases that tensor. Use `torch.Tag.out`
+for a caller-supplied output tensor. Both tags get generated fake kernels, and
+`torch.compile` can functionalize tagged in-place custom operators.
 
-APIs described as API-unstable include the limited stable C++ ABI registration
-surface, Symmetric Memory, XPUGraph, some compiler control-flow operators,
-`DebugMode`, `varlen_attn`, FlashAttention-4-backed FlexAttention, and internal
-AOTInductor packaging helpers. Pin and test against the exact PyTorch build when
-using them.
+### AOTInductor package runners
+
+Use `torch._inductor.aoti_load_package("model.pt2", num_runners=2, use_stream_affinity=True)`
+to keep each non-null CUDA or XPU stream on the same model instance across
+calls. The loader also accepts an extracted package directory.
+
+## Distributed training quick reference
+
+### FSDP2 prefetching and materialization
+
+Set forward and backward prefetch lists on sharded modules to schedule
+multiple all-gathers in execution order. Call `model.unshard()` before the
+forward pass to issue the root group's all-gather earlier.
+
+To load a full checkpoint into a meta-initialized FSDP2 model, on each rank
+convert the full checkpoint tensors to DTensors using the corresponding
+sharded entries' mesh and placements. Load with `assign=True` to install the
+materialized tensors into the model after sharding it on the meta device.
+
+### NCCL initialization and rollback
+
+The new default `nccl` implementation eagerly initializes each group on one
+CUDA device, using `device_id` or `LOCAL_RANK` modulo the device count, with
+global rank as the fallback when `LOCAL_RANK` is unset. To roll back temporarily
+in 2.15, select `nccl-legacy` or set `TORCH_DIST_USE_NCCL2=0` on every rank before
+group creation.
+
+### Compiled collectives
+
+Calls to `torch.distributed.nn.functional` raise `RuntimeError` under
+`torch.compile`. Migrate compiled calls to
+`torch.distributed._functional_collectives`, which also accepts noncontiguous
+inputs in 2.12.

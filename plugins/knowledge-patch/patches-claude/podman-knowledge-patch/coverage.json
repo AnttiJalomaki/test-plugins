@@ -2,9 +2,9 @@
   "patch": "podman-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T20:42:51Z",
+  "built_at": "2026-12-01T01:04:15Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "5.2.0": {
@@ -52,8 +52,13 @@
       "codex": "gaps",
       "build": "included"
     },
-    "system-migration": {
-      "kind": "unversioned",
+    "5.8.5": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "6.0.1": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
@@ -61,7 +66,29 @@
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "system-migration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-podman-container-tools-podman-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-podman-container-tools-podman-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-podman-container-tools-podman-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "5.8.5"
+  ]
 }

@@ -1,7 +1,7 @@
 ---
 name: agopengps-knowledge-patch
 description: AgOpenGPS
-version: "6.8.5"
+version: "6.8.6"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,207 +10,211 @@ metadata:
 
 # AgOpenGPS Knowledge Patch
 
-Use this skill when maintaining, deploying, integrating, or diagnosing
-AgOpenGPS, AgIO, their successor applications, or the associated GNSS and
-machine-control hardware.
-
-## How to use this patch
-
-1. Identify the exact application line: classic WinForms AgOpenGPS,
-   historical AgValoniaGPS, or AgOpenWeb.
-2. Record the application tag or commit, controller source commit, PCB
-   revision, receiver role, receiver firmware, and generated configuration.
-3. Keep position input, correction transport, application framing, steering,
-   and machine output as separate interfaces while diagnosing a system.
-4. Apply only the guidance that matches the selected application line and
-   hardware family.
-5. Revalidate files, messages, ports, and firmware whenever crossing an
-   application or board-family boundary.
+Load this skill for AgOpenGPS installation, profile and field workflows,
+AgIO communications, GNSS corrections, autosteer hardware, machine control,
+or migration to AgOpenWeb. Use the topic references for complete guidance
+and the source links supporting it.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Application evolution and profiles](references/application-evolution-and-profiles.md) | WinForms architecture, deployment changes, profiles, Easy Drive, Task Controller, maintenance fixes |
-| [Desktop operation and networking](references/desktop-operation-and-networking.md) | Safety, portable releases, section capacities, AgIO diagnostics, Ethernet setup |
-| [Cross-platform hosts](references/cross-platform-hosts.md) | AgValoniaGPS archive status, AgOpenWeb architecture, modes, artifacts, migration boundaries |
-| [NTRIP and correction routing](references/ntrip-and-correction-routing.md) | AgIO caster requests, GGA, RTCM routes, Serial NTRIP, AgOpen Ntripcaster |
-| [RTCM base and receiver profiles](references/rtcm-base-and-receiver-profiles.md) | Coherent RTCM sets, station IDs, correction age, RTKBase stages, ZED-F9P profiles |
-| [NMEA and application framing](references/nmea-and-application-framing.md) | Active sentence dispatch, checksum behavior, binary `0xD6` boundary |
-| [Autosteer hardware](references/autosteer-hardware.md) | Hardware levels, AIO identity, Teensy requirements, actuator paths, antenna and sensor setup, connector limits |
-| [Machine and rate control](references/machine-and-rate-control.md) | Firmware pinning, custom PGNs, rate-controller families, ISOBUS ownership |
+| [Application evolution and profiles](references/application-evolution-and-profiles.md) | Windows deployment, profile conversion and recovery, fields, guidance operations |
+| [Autosteer hardware](references/autosteer-hardware.md) | AIO revisions, steering interfaces, firmware, wiring, antennas, IMU, Smart WAS |
+| [Cross-platform hosts](references/cross-platform-hosts.md) | Product transition, AgOpenWeb modes and packages, historical AgValoniaGPS builds |
+| [Desktop operation and networking](references/desktop-operation-and-networking.md) | Installation, measurements, AgIO diagnostics, monitors, Ethernet subnet |
+| [Machine and rate control](references/machine-and-rate-control.md) | Section timing, custom PGNs, Nano and rate-controller boards, ISOBUS |
+| [NMEA and application framing](references/nmea-and-application-framing.md) | Sentence dispatch, position and heading, checksum exception, decoded UDP, captures |
+| [NTRIP and correction routing](references/ntrip-and-correction-routing.md) | Caster connection, outbound GGA, correction interfaces, caster deployment |
+| [RTCM base and receiver profiles](references/rtcm-base-and-receiver-profiles.md) | F9P profiles, survey-in, RTCM messages and rates, RTKBase diagnosis |
 
-## Safety boundary
+## Deployment and compatibility changes
 
-Automatic control has no built-in safety boundary. Treat the software as a
-demonstration and simulator system, provide an independent way to stop control,
-and keep people clear of moving equipment.
+- AgOpenGPS dropped x86 builds in 6.7.0; the 6.8.x releases require
+  64-bit Windows.
+- The WinForms line entered maintenance in 6.8.2 and continued to receive
+  stability and critical fixes. Select an official release tag for deployment.
+- AgValoniaGPS is archived and points to its independent fork AgOpenWeb
+  for ongoing development. Compare release numbers within the product
+  being deployed.
+- When moving between WinForms, AgValoniaGPS, and AgOpenWeb, revalidate
+  profile conversion, field files, custom PGNs, network ports, GNSS sentences,
+  and board firmware. Check WinForms extensions or UI automation against
+  the destination codebase.
+- AgIO 6.8.5 disables RMC dispatch: RMC-only output leaves it without
+  navigation updates. Configure GGA and VTG for separate position and
+  ground-speed updates.
 
-Do not use any of these as evidence that operation is safe:
+## Vehicle, tool, and environment profiles
 
-- valid GNSS reception;
-- an RTK fixed solution;
-- correct coverage painting;
-- a responsive steering loop;
-- an accessible browser or caster connection.
+From 6.8.2 onward, select vehicle and implement profiles independently
+and keep display preferences in the environment settings.
 
-Verify wheel-angle sign, center, range, smoothness, and full mechanical travel
-before enabling steering output. See
-[Autosteer hardware](references/autosteer-hardware.md).
+| Location | Settings |
+| --- | --- |
+| `VehicleProfiles/{name}.xml` | Steering, IMU, GPS, hardware brand |
+| `ToolProfiles/{name}.xml` | Sections, tramlines, relays, Arduino Machine |
+| `Environment/environment.xml` | Display, sound, window positions |
 
-## Breaking application changes
+Use the included converter for legacy profiles in `Vehicles/`.
+A tool profile is optional during conversion.
+From 6.8.3 onward, switching profiles saves the current profile first;
+set the nudge increment on the tool profile for an implement-specific step.
 
-### Recheck extensions after the 6.7 modernization
+When an AgIO, vehicle, or tool profile is missing or unreadable at startup,
+6.8.6 loads the last known good backup.
+The updater introduced in 6.8.2 includes rollback handling.
 
-The 6.7 line retained the AgIO/application split but moved projects to SDK
-style, removed x86 builds, moved shared facilities to `AgLibrary`, and
-centralized logging. Review extensions that depend on 6.6.x project layout or
-internals. The WPF example did not replace the production WinForms direction.
+## Field and guidance workflows
 
-Use 6.7.1 rather than 6.7.0 when a deployment must remain on the 6.7 line,
-because 6.7.1 corrects several initial behaviors.
+- Track import, boundary creation from tracks, and headland detection are
+  supported in 6.8.0. Track import improves in 6.8.2, and track copying is
+  redesigned for touch input in 6.8.4.
+- ISOXML field workflows are supported in 6.8.0; use 6.8.3 or later for
+  corrected guidance-pattern IDs.
+- Cloud field loading arrives in 6.8.3. From 6.8.5 onward, AgShare downloads
+  preserve local `Sections.txt`, Flags, Headland, and Contour data.
+- AgOpenGPS 6.8.6 corrects the east–west coordinate shear that could skew
+  geometry downloaded through AgShare Cloud Load, and handles malformed
+  `Sections.txt` data during field loading without crashing.
+- Easy Drive, introduced in 6.8.4, provides temporary guidance without an
+  open field, using a rigid single-section tool with field-dependent features
+  disabled. It saves no session data to disk and restores the original
+  vehicle and tool settings on exit.
+- In 6.8.5, cancelling a U-turn after it triggers restores the original
+  guidance path; Drive In accepts decimal-comma distance values.
+- Once a live GPS fix arrives, 6.8.6 ignores stray simulator coordinates
+  that could otherwise overwrite the live position, cause jumps, and
+  disengage autosteer.
 
-### Do not time section control from rendering
+## Desktop setup and communications diagnosis
 
-Section control became switch-based in 6.7, and machine nudge uses custom PGN
-222. Since 6.8.1, section processing runs at a fixed 10 Hz. Render-frame rate
-is therefore the wrong clock for section timing or diagnosis.
+If Windows blocks the release ZIP, unblock it in Properties before extracting
+the full archive to a writable directory. Run `AgOpenGPS.exe` there.
+Enter measured wheelbase, hitch length, and antenna offsets, and match
+positioning and heading settings to the antenna arrangement. Match implement
+hitch geometry, width, and section order to the attachment: incorrect
+measurements can shift guidance or coverage even with an RTK-fixed position.
 
-### Treat profile domains independently
+Launch AgIO alone to isolate communications problems:
 
-Starting in 6.8.2, vehicle, tool, and environment settings have separate
-storage and lifecycles:
+1. Verify incoming NMEA and live position and fix indicators.
+2. If using RTK, check an active NTRIP connection and incoming correction bytes.
+3. Verify the selected serial or UDP output and target module status.
 
-```text
-VehicleProfiles/{name}.xml
-ToolProfiles/{name}.xml
-Environment/environment.xml
-```
+The serial monitor displays or logs NMEA and module traffic. Match the port
+to module firmware; Teensy modules commonly use `115200` baud and older
+Arduino modules `38400`. The UDP monitor filters or logs NTRIP, NMEA,
+and UDP traffic for comparison with expected module traffic.
 
-Do not assume a vehicle selection also selects an implement. Profile switching
-saves the current profile first in 6.8.3, and nudge step size belongs to the
-tool. See
-[Application evolution and profiles](references/application-evolution-and-profiles.md).
+Use an unused Windows Ethernet address on the conventional `192.168.5.0/24`
+module subnet with mask `255.255.255.0`, unique module addresses on that
+subnet, and UDP enabled in AgIO. Keep other PC adapters off that subnet;
+use an Ethernet switch when several modules need connections.
 
-### Keep Task Controller on the existing transport
+## Autosteer hardware and calibration
 
-The ISOBUS Task Controller introduced in 6.8.2 launches through AgIO and uses
-the existing UDP/custom-PGN channel to reach AgOpenGPS. Do not invent a second
-Task Controller transport or diagnose it as an Arduino relay path.
+AgOpenGPS automatic control has no built-in safety limits. Provide an
+independent physical disengagement path. Verify steering direction and limits
+at low energy with the actuator unloaded or the wheels safely clear.
 
-### Preserve temporary Easy Drive semantics
+- The hardware guide recommends AIO v4.5 as the PCB baseline. Match Standard
+  or Micro artifacts and record the exact revision, population options,
+  and artifact commit. Use a Teensy 4.1 for current AIO boards, which depend
+  on its Ethernet hardware and pins.
+- Use a dedicated vehicle-specific CAN board and message set for steer-ready
+  CAN. DIY electric steering-wheel motors and add-on PWM hydraulic valves
+  commonly use an AIO 4.x, Cytron driver, wheel-angle sensor, and BNO085.
+  A Keya motorized wheel can run without a separate Cytron driver.
+- AIO v2 pins 18 and 19 carry a second CAN channel; on v4, pin 18 is the
+  Cytron supply input and pin 19 is unconnected.
+- Fuse the 12 V battery input and limit the 12 V auxiliary output to 1 A.
+  Direct Teensy `A12`–`A14` connections are unprotected: check voltage domain
+  and protection before connecting vehicle circuits.
+- The dual-antenna setup derives heading and attitude and can operate
+  without a separate IMU. The guide recommends at least 150 cm separation;
+  physical antenna positions and receiver roles must agree with the
+  receiver profile and software settings.
+- Smart WAS zeros the wheel-angle sensor from 6.8.2 onward; 6.8.3 corrects
+  its behavior with an inverted sensor.
 
-Easy Drive creates no field, uses a rigid single-section tool, disables
-field-dependent features, writes no session data, and restores the original
-vehicle and tool settings on exit. Do not persist its temporary state as a
-normal field session.
+## Machine, section, and rate control
 
-## Release and host selection
+Section control changed to a switch-based design in 6.7.0. From 6.8.1 onward,
+diagnose switching delays against the fixed 10 Hz section-processing cadence.
+AgOpenGPS 6.8.x can represent up to 64 equal-width sections; check the
+installed controller's physical output count when mapping sections to relays.
 
-For classic WinForms deployments, use an official unprefixed release tag and
-prefer the maintained 6.8.5 release over a moving branch. Maintenance-only did
-not mean frozen: critical fixes continued after 6.8.3.
+| Custom PGN | Purpose |
+| --- | --- |
+| `222` | Machine nudge command, added in 6.7.0 |
+| `239` | Normal machine and section command exchange |
+| `238` | Machine configuration |
+| `236` | Relay configuration |
+| `235` | Machine or tool dimensions |
+| `229` | Extended section control: 64-bit section state and tool-speed values |
+| `228` | Rate-control exchange |
 
-Do not numerically compare the classic 6.8.x line with AgValoniaGPS or
-AgOpenWeb date-like releases. Those are separate codebases with independent
-compatibility boundaries.
+Decode machine-control messages using the AgOpenGPS UDP protocol and matching
+firmware for framing, offsets, scaling, byte order, and checksums.
+From 6.8.2 onward, launch the ISOBUS Task Controller through AgIO; it uses
+custom PGNs over the existing UDP channel. Assign each physical output to
+a single controller for Task Controller-managed sections. The Task Controller
+can report zero sections when no implement is connected. AgOpenGPS 6.8.6 corrects
+section coverage painting while the Task Controller is active.
 
-AgValoniaGPS is archived and points to AgOpenWeb. Historical nightly artifacts
-need an exact nightly tag and commit because an internal version may not
-identify one build uniquely.
+## Navigation sentences and application framing
 
-For AgOpenWeb, select all three dimensions:
+AgIO 6.8.5 accepts `$GPGGA` or `$GNGGA` for fixes and `$GPVTG` or `$GNVTG`
+for ground course and speed. GGA provides latitude, longitude, fix quality,
+satellite count, HDOP, altitude, and differential-correction age; VTG provides
+true course over ground and speed in km/h.
+For heading at standstill, use a configured true-heading or attitude source,
+such as HDT from a heading system or a suitable dual-receiver or IMU
+compound sentence. The reference lists the other active sentences.
 
-- stable or nightly channel;
-- desktop, headless service, or mobile execution mode;
-- operating system and CPU architecture.
+AgIO 6.8.5 normally validates the NMEA XOR checksum; a sentence beginning
+with `$KS` can pass when the checksum-length check fails.
+Decoded navigation goes to local AgOpenGPS through custom UDP PGN `0xD6`
+and can also go to network modules when the corresponding option is enabled.
+A bridge should keep ASCII NMEA input, binary RTCM routed to the receiver,
+and decoded `0xD6` output distinct on their respective interfaces.
 
-Desktop, service, and Android bundles are not interchangeable. See
-[Cross-platform hosts](references/cross-platform-hosts.md) for platform and
-runtime prerequisites.
+## NTRIP and correction routing
 
-## Layered data-path diagnosis
+Use **Verify** for caster reachability at the configured host and TCP port,
+then **Get Source Table** to select the correction mountpoint.
+AgIO 6.8.5 uses `GET /<mountpoint>` with configured HTTP/1.0 or HTTP/1.1 mode
+and optional HTTP Basic authorization. Test HTTP/1.1 mode with the intended
+caster to confirm support for any NTRIP v2 features it requires.
 
-Diagnose the system in transport order:
+Periodic GGA uses either a manually entered fixed position or live receiver
+position. An interval of `0` disables it; a position-dependent mountpoint may
+send no corrections or select unsuitable corrections for missing or stale
+reported positions. The RTK page forwards corrections through serial, UDP,
+or both; the guide lists UDP port `2233` as the usual All-In-One Teensy
+correction destination. **Serial NTRIP** takes RTCM from a selected COM port
+for onward routing through the serial or UDP correction outputs.
 
-1. Confirm incoming NMEA and the current position/fix state in AgIO.
-2. Confirm the NTRIP request, mountpoint, GGA behavior, and received correction
-   bytes.
-3. Confirm selected serial or UDP correction outputs and module status.
-4. Confirm binary application messages reach AgOpenGPS or network modules.
-5. Only then investigate guidance, steering, or machine behavior.
+## Base output and receiver profiles
 
-An AgIO monitor proves only the layer it observes. A browser UI proves host
-reachability, and a caster socket proves connectivity, not fresh or usable
-corrections.
+ZED-F9P starts sending an enabled `1005` only after fixed coordinates are entered or
+survey-in meets both minimum duration and 3D position-accuracy thresholds.
+If observations arrive without `1005`, check receiver time mode before the
+caster. Keep RTCM input off during survey-in. To establish fixed coordinates
+from corrections, first run as a corrected rover, then enter its estimated
+position in fixed mode.
 
-For dedicated Ethernet modules, use unique addresses on `192.168.5.0/24` and
-do not attach two PC adapters to that subnet. Working Wi-Fi does not validate
-the module network. See
-[Desktop operation and networking](references/desktop-operation-and-networking.md).
+For the default constellations, enable `1005`, `1074`, `1084`, `1094`,
+`1124`, and `1230`. Where bandwidth and rover compatibility permit MSM7,
+replace the four observation messages with `1077`, `1087`, `1097`, and
+`1127`, respectively. Send all constellation observations at the same rate,
+use one MSM class throughout, and keep enabled receiver ports consistent.
+The ZED-F9P rover defaults to discarding corrections older than 60 seconds
+and falling back to non-RTK; the timeout is configurable.
 
-## Corrections and base stations
-
-Keep NTRIP request controls, GGA feedback, and RTCM output routing distinct.
-AgIO can send corrections over serial or UDP, commonly port `2233` for
-All-In-One Teensy hardware, and can accept local corrections through Serial
-NTRIP for onward routing.
-
-For a stationary ZED-F9P base using the documented default constellations,
-start with one coherent MSM family:
-
-```text
-1005
-1074 1084 1094 1124
-1230
-```
-
-Use the same observation rate and MSM class across constellations. MSM7 replaces
-MSM4; it does not accompany it. Match the station ID in the reference message
-and observations, keep receiver ports consistent, and monitor correction age.
-See [RTCM base and receiver profiles](references/rtcm-base-and-receiver-profiles.md).
-
-## Navigation protocol boundary
-
-An RMC-only receiver stream is insufficient for the active AgIO dispatch path.
-Configure a supported GGA/VTG/HDT or proprietary sentence set and confirm it in
-the serial monitor.
-
-Do not collapse these three formats into one protocol:
-
-```text
-receiver -> ASCII navigation sentences -> AgIO
-caster   -> binary RTCM corrections     -> receiver
-AgIO     -> binary AOG PGN 0xD6         -> application/modules
-```
-
-The `0xD6` frame is neither ASCII NMEA nor SAE J1939. The release-specific
-`$KS` checksum exception is compatibility behavior, not a general parser rule.
-See [NMEA and application framing](references/nmea-and-application-framing.md).
-
-## Hardware identity before configuration
-
-Never treat a board nickname as a firmware version. Record the exact PCB
-revision and population, schematic or Gerber commit, firmware directory and
-source commit, receiver role and firmware, and generated Config-O-Matic file.
-
-Current AIO designs require Teensy 4.1. Teensy 3.2 and 4.0 are not substitutes.
-Standard and Micro receiver modules must also match the PCB's physical socket.
-
-Choose the output chain by steering interface: steer-ready CAN, Keya wheel,
-DIY motor, PWM hydraulic valve, or Danfoss integrated valve. These paths do not
-share generic pinouts or output modes.
-
-## Machine-control ownership
-
-Use machine-specific custom PGNs and a protocol document matched to both the
-application and controller firmware. Sixty-four equal software sections do not
-imply 64 physical outputs.
-
-Do not share pin mappings or configuration constants between Nano `RC12-3`,
-Teensy 4.1 `RC11-2`, and ESP32 `RC15`. Preserve the matching firmware commit
-with each PCB revision.
-
-Assign every physical output one owner. If the ISOBUS Task Controller owns
-sections, do not enable a relay controller to command the same outputs. See
-[Machine and rate control](references/machine-and-rate-control.md).
+The F9P guide's configuration workflow uses `460800` baud and requires
+saving applied settings to receiver memory. It pairs HPG 1.32 with its
+tested single-receiver profile and HPG 1.13 with its tested dual-heading
+profile, warning about dual-heading behavior on 1.32. Match the downloaded
+profile to its listed board role, receiver hardware, and firmware.

@@ -1,80 +1,62 @@
 # Types and Configuration
 
-## Stable typed routes (`15.5.0`)
+## TypeScript and supported browsers
 
-Configure typed routes with the top-level `typedRoutes` flag, not an experimental option.
+### Browser and TypeScript minimums (16.0.0)
 
-```ts
-const nextConfig = { typedRoutes: true }
+The minimum TypeScript version is 5.1.0. Supported browser versions start at Chrome 111, Edge 111, Firefox 111, and Safari 16.4.
 
-export default nextConfig
-```
+### TypeScript 7 build type checking (16.3)
 
-## Generated route prop helpers (`15.5.0`)
-
-Next.js generates global, import-free `PageProps`, `LayoutProps`, and `RouteContext` helpers from the route tree. Supply a route literal to receive typed parameters. `LayoutProps` also includes typed parallel-route slots.
-
-```tsx
-export default function DashboardLayout(props: LayoutProps<'/dashboard'>) {
-  return <>{props.children}{props.analytics}{props.team}</>
-}
-```
-
-## Standalone route type generation (`15.5.0`)
-
-Run `next typegen` before an external TypeScript check when generated route types are needed without starting development or building. The command accepts an optional project directory.
+Upgrade the project's local `typescript` dependency to use TypeScript 7 for type checking during `next build`.
 
 ```sh
-next typegen && tsc --noEmit
+pnpm add -D typescript@^7
 ```
 
-## Linter configuration migration (`15.5.0`, `16.0.0`)
+### TypeScript 6 package alias (16.3.4)
 
-`next lint` was deprecated in 15.5.0. Use the codemod to move to the ESLint CLI:
+Upgrade to 16.3.4 to fix the build error when the project's `typescript` dependency is aliased to `@typescript/typescript6`. [#97997](https://github.com/vercel/next.js/pull/97997)
+
+### Native TypeScript loading for Next.js configuration (16.0.0)
+
+Pass `--experimental-next-config-strip-types` to `next dev`, `next build`, or `next start` to load `next.config.ts` with Node.js native type stripping.
 
 ```sh
-npx @next/codemod@latest next-lint-to-eslint-cli .
+next build --experimental-next-config-strip-types
 ```
 
-In 15.5, `next build` still validated lint if an ESLint configuration existed. In 16.0.0, `next lint` was removed and `next build` stopped running lint. `@next/eslint-plugin-next` now defaults to ESLint Flat Config instead of the legacy format.
+## Linting and project setup
 
-## Turbopack configuration location (`16.0.0`)
+### Flat ESLint configuration (16.0.0)
 
-Move Turbopack options from `experimental.turbopack` to the top-level `turbopack` object.
+`@next/eslint-plugin-next` defaults to ESLint Flat Config.
+
+### ESLint 10 support (2026-10-next-release-notes)
+
+`eslint-config-next` supports ESLint 10.
+
+### Biome in `create-next-app` (15.5.0)
+
+Select Biome when creating a project to generate Next.js and React lint rules. The scaffold runs `biome check` for linting and `biome format --write` for formatting.
+
+## Preview configuration and removed settings
+
+### Canary preview flags (15.4.0)
+
+On the canary channel, use these experimental settings in `next.config.ts` to try the client segment cache, development diagnostics, and persistent Turbopack caching.
 
 ```ts
-const nextConfig = {
-  turbopack: {
-    ignoreIssue: [{ path: '**/generated/**' }],
+export default {
+  experimental: {
+    browserDebugInfoInTerminal: true, // Forward browser logs to the terminal
+    clientSegmentCache: true, // Preview App Router navigation and prefetching changes
+    devtoolSegmentExplorer: true, // Inspect route segments and try segment overrides
+    turbopackPersistentCaching: true, // Persist the Turbopack dev and build cache
   },
 }
 ```
 
-## Runtime configuration removal (`16.0.0`)
+### Removed development indicator settings (16.0.0)
 
-`serverRuntimeConfig` and `publicRuntimeConfig` are removed. Use environment variables for server-only and public configuration.
-
-## Cache Components naming (`15.4.0`, `16.0-guide`)
-
-The 15.4 canary flag `experimental.dynamicIO` was renamed. Use top-level `cacheComponents: true` before applying `use cache` in Next.js 16.
-
-## Native TypeScript configuration stripping (`16.0.0`)
-
-Pass `--experimental-next-config-strip-types` to `next dev`, `next build`, or `next start` to run `next.config.ts` through Node.js native TypeScript stripping.
-
-```sh
-next dev --experimental-next-config-strip-types
-```
-
-## Selected configuration transitions
-
-| Earlier or scoped form | Later or broader form |
-| --- | --- |
-| `experimental.dynamicIO` | `cacheComponents` |
-| `experimental.turbopack` | `turbopack` |
-| `experimental.turbopackFileSystemCacheForDev` | Stable and on by default in 16.1.0 |
-| `experimental.adapterPath` | Stable build adapter API in 16.2.0 |
-| `experimental.appNewScrollHandler` | Enabled by default in the `release-catalogs` canary line |
-| `next-browser` | `agent-browser` 0.27 or newer in 16.3.0 |
-
-Apply these transitions according to the installed release rather than mixing configurations from different release lines.
+Remove `appIsrStatus`, `buildActivity`, and `buildActivityPosition` from `devIndicators` in your Next.js configuration.

@@ -1,117 +1,117 @@
 # Build, Linking, and Platforms
 
-## Cgo and linker controls
+## Toolchain installation and bootstrap
 
-### C linker arguments and binding (1.23.0)
+### Relocating the Go command
 
-`cmd/cgo` accepts `-ldflags` for C-linker arguments. The `go` command uses it
-automatically, avoiding process argument-list overflow from very large
-`CGO_LDFLAGS`.
+(1.23.0) `GOROOT_FINAL` has no effect in Go 1.23. To expose `go` outside `$GOROOT/bin`, install a symlink to `$GOROOT/bin/go`.
 
-For dynamically linked ELF executables, including PIE, `-bindnow` enables
-immediate function binding:
+### Bootstrap toolchain requirements
 
-```sh
-go build -ldflags=-bindnow ./...
-```
+(1.26.0) Go 1.26 requires Go 1.24.6 or later as the bootstrap toolchain.
 
-### Cgo call contracts (1.24.0)
+(1.24.0) Building Go 1.24 from source requires Go 1.22.6 or later to bootstrap the toolchain.
 
-`#cgo noescape f` promises that pointers passed to C function `f` do not
-escape; `#cgo nocallback f` promises it never calls back into Go. These enable
-cheaper calls but must describe the C implementation exactly. Receiver methods
-whose receiver is a cgo-generated type are rejected even if an alias hides it.
+## Linker behavior and executable metadata
 
-### Native build identifiers (1.24.0)
+### Linker checks for standard-library internals
 
-The linker emits a GNU build ID on ELF and a UUID on Mach-O by default, derived
-from the Go build ID. Use `-B none` to suppress it or `-B 0xNNNN` for a supplied
-hexadecimal value.
+(1.23.0) The linker keeps a compatibility exception for existing uses found in an open-source corpus and requires a `//go:linkname` directive on the definition for new `//go:linkname` or assembly references to standard-library internal symbols. For debugging, disable the check with `go build -ldflags=-checklinkname=0`.
 
-### DWARF 5 by default (1.25.0)
+### Immediate binding for ELF binaries
 
-The compiler and linker emit DWARF 5. Use `GOEXPERIMENT=nodwarf5` only as a
-temporary compatibility measure for tooling that cannot yet consume it.
+(1.23.0) Use `go build -ldflags=-bindnow` to resolve function symbols at load time in dynamically linked ELF binaries, including PIEs.
 
-### Executable layout changes (1.26.0)
+### Default executable build identifiers
 
-`windows/arm64` cgo programs may request internal linking with
-`-ldflags=-linkmode=internal`. Binary analyzers and linker scripts must handle:
+(1.24.0) The linker emits a GNU build ID on ELF and a Mach-O UUID on macOS by default, both derived from the Go build ID. Pass `-ldflags='-B none'` to disable the identifier or `-ldflags='-B 0xNNNN'` with a hexadecimal value to override it.
 
-- A new `.go.module` section.
-- Relocation-free `.gopclntab` with a zero text address in `pcHeader`.
-- Moved funcdata and findfunctab data.
-- Removal of `.gosymtab`.
-- Address-sorted sections in internally linked ELF binaries.
+### macOS linker version fields
 
-### macOS linker metadata (1.27.0)
+(1.27.0) Set the OS and SDK versions recorded in `LC_BUILD_VERSION` with linker flags, for example `go build -ldflags='-macos 13.0 -macsdk 26.2.0' .`. The defaults are the oldest supported macOS version and SDK 26.2.0.
 
-The linker accepts `-macos` and `-macsdk` to select OS and SDK versions recorded
-in `LC_BUILD_VERSION`.
+### Function entry alignment
 
-## Architecture feature profiles and experiments
+(1.25.0) Use `go build -ldflags=-funcalign=32` to request 32-byte alignment for function entries.
 
-### ARM64 and RISC-V targets (1.23.0)
+### DWARF 5 debug information
 
-`GOARM64` accepts `v8.0` through `v8.9` and `v9.0` through `v9.5`, optionally
-with `,lse` or `,crypto`; its default is `v8.0`. `GORISCV64` accepts
-`rva20u64` or `rva22u64` and defaults to `rva20u64`.
+(1.25.0) Go 1.25 emits DWARF 5 debug information by default. For tools that need the previous format, build with `GOEXPERIMENT=nodwarf5`.
 
-```sh
-GOOS=linux GOARCH=arm64 GOARM64=v8.2,lse go build ./...
-GOOS=linux GOARCH=riscv64 GORISCV64=rva22u64 go build ./...
-```
+### ELF dynamic symbol versions
 
-### SIMD evolution (1.26.0, 1.27.0)
+(1.24.0) Use `(*elf.File).DynamicVersions` for versions defined in an ELF file and `DynamicVersionNeeds` for versions required from other ELF objects. `elf.Symbol.HasVersion` and `VersionIndex` identify versioned symbols and their version indexes.
 
-`GOEXPERIMENT=simd` initially exposed unstable, non-portable
-`simd/archsimd` on amd64 with 128-, 256-, and 512-bit vector types. It now also
-exposes vector-size-agnostic operations through portable `simd` on every
-architecture. `simd/archsimd` was revised on amd64 and adds 128-bit Neon on
-arm64 and 128-bit SIMD on WebAssembly. Keep architecture-specific code behind
-feature and platform checks; the experiment is not a stable API contract.
+## Cgo compilation and linking
 
-## WASI and WebAssembly
+### Cgo linker flags
 
-### Runner and reactor requirements (1.23.0, 1.24.0)
+(1.23.0) `cmd/cgo` accepts `-ldflags` for flags destined for the C linker. The `go` command uses it automatically to avoid argument-length failures with very large `CGO_LDFLAGS` values.
 
-`GOROOT/misc/wasm/go_wasip1_wasm_exec` requires Wasmtime 14.0.0 or newer.
+### Cgo type checks
 
-For `GOOS=wasip1 GOARCH=wasm`, `-buildmode=c-shared` creates an exportable
-reactor/library. `//go:wasmexport` exports functions to the host. Imports and
-exports accept `bool`, `string`, `uintptr`, permitted pointer types, numeric
-types, and `unsafe.Pointer`.
+(1.24.0) Cgo detects more cases of incompatible declarations of a single C function across files. The compiler also rejects method declarations whose receiver type aliases a cgo-generated type.
 
-### WebAssembly instruction floor (1.26.0)
+### Internal cgo linking on Windows ARM64
 
-WebAssembly targets require sign-extension and non-trapping float-conversion
-instructions. `GOWASM=signext` and `GOWASM=satconv` are ignored because those
-features can no longer be disabled.
+(1.26.0) On `windows/arm64`, build a cgo program with `go build -ldflags=-linkmode=internal .` to select internal linking.
 
-## Toolchain and operating-system floors
+### AddressSanitizer leak detection
 
-### Bootstrap and host requirements (1.24.0, 1.26.0)
+(1.25.0) `go build -asan` now enables leak detection at program exit for unfreed C allocations that lack references from either C or Go memory. Run the binary with `ASAN_OPTIONS=detect_leaks=0` to disable leak detection.
 
-Bootstrapping Go 1.24 requires Go 1.22.6 or later. Linux targets require kernel
-3.2 or later. Go 1.24 was the final release for macOS 11 and marked
-`windows/arm` broken.
+## Target architectures and operating systems
 
-Building the Go 1.26 toolchain from source requires Go 1.24.6 or later.
+### Operating-system requirements
 
-### Architecture and port transitions (1.25.0, 1.26.0)
+(1.27.0) Go 1.27 requires macOS 13 Ventura or later.
 
-Go 1.25 requires macOS 12 and is the final release with `windows/arm`. At
-`GOAMD64=v3` or higher, fused operations can change floating-point results;
-`float64(a*b)+c` prevents fusion. `linux/loong64` adds race, cgo traceback, and
-internal-link support. RISC-V adds plugins and the `rva23u64` profile.
+(1.23.0) Go 1.23 requires macOS 11 Big Sur or later.
 
-Go 1.26 is the last release for macOS 12 and the ELFv1 ABI on `linux/ppc64`.
-`freebsd/riscv64` is broken; `linux/riscv64` adds race-detector support; s390x
-passes function arguments and results in registers.
+(1.24.0) Go 1.24 requires Linux kernel 3.2 or newer and is the last release that runs on macOS 11. The 32-bit `windows/arm` port is marked broken.
 
-### Linux PowerPC64 ELFv2 (1.27.0)
+### OpenBSD on RISC-V
 
-`linux/ppc64` emits ELFv2 and requires Linux 3.13-equivalent kernel support,
-including the RHEL 7 backport. Cgo, PIE, and external linking are newly
-supported, but require an ELFv2-compatible libc and every other linked or
-loaded library to use the compatible ABI.
+(1.23.0) Go 1.23 adds experimental OpenBSD support for 64-bit RISC-V. To target it, run `GOOS=openbsd GOARCH=riscv64 go build`.
+
+### ARM64 target version
+
+(1.23.0) `GOARM64` selects the minimum target version, from `v8.0` through `v8.9` or `v9.0` through `v9.5`, with `v8.0` as the default. Append `,lse` or `,crypto` to specify hardware extensions, as in `GOARM64=v8.0,lse`.
+
+### RISC-V target profile
+
+(1.23.0) `GORISCV64` defaults to `rva20u64`. Set `GORISCV64=rva22u64` to build for the newer user-mode profile.
+
+### Port changes
+
+(1.25.0) Go 1.25 is the final release with the 32-bit `windows/arm` port. Linux Loong64 adds race detection, `runtime.SetCgoTraceback`, and internal linking for cgo, while Linux RISC-V adds plugin builds and the `GORISCV64=rva23u64` target profile.
+
+### Race detection on Linux RISC-V
+
+(1.26.0) The `linux/riscv64` port now supports running `go test -race`.
+
+### Linux PowerPC64 ELFv2
+
+(1.27.0) Big-endian `linux/ppc64` binaries now use ELFv2, which requires Linux 3.13 or a kernel with the support backported, such as RHEL 7's 3.10 kernel. Cgo, PIE, and external linking are supported with an ELFv2-compatible libc and libraries. Use `CGO_ENABLED=0 go build` for a static pure-Go build when cgo would otherwise be available.
+
+### Plan 9 syscall.Errno
+
+(1.27.0) `syscall.Errno` exists and implements `error` on Plan 9, so portable references to the type compile there. Plan 9 system calls still return `syscall.ErrorString` values.
+
+## WebAssembly and WASI
+
+### WASI reactors and function signatures
+
+(1.24.0) `go:wasmimport` and `go:wasmexport` support signatures with `bool`, `string`, `uintptr`, and certain typed pointers. Build a WASI Preview 1 reactor with `GOOS=wasip1 GOARCH=wasm go build -buildmode=c-shared -o reactor.wasm .`.
+
+### WebAssembly instruction requirements
+
+(1.26.0) Go now emits WebAssembly sign-extension and non-trapping float-to-integer conversion instructions unconditionally. The `GOWASM` options `signext` and `satconv` are ignored, so the target runtime must support those instructions.
+
+### WebAssembly support files
+
+(1.24.0) WebAssembly support files moved from `$GOROOT/misc/wasm` to `$GOROOT/lib/wasm`.
+
+### Wasmtime minimum version
+
+(1.23.0) The `$GOROOT/misc/wasm/go_wasip1_wasm_exec` runner requires Wasmtime 14.0.0 or later.

@@ -1,96 +1,150 @@
 # Resilience, rate limits, and overload
 
-Use this reference for rate limiting, retries, circuit breaking, overload actions, resource monitors, health checks, outlier detection, and pressure controls.
+## Rate-limit precedence and descriptor sources
 
-## Access-log rate limiting and OpenTelemetry export (since 1.37.0)
+### Descriptor precedence
 
-`ProcessRateLimitFilter` rate-limits access-log emission process-wide, and a new access logger emits configurable metrics. OpenTelemetry access logging can use HTTP and exposes top-level `http_service`, `grpc_service`, `log_name`, buffering, filter-state, and custom-tag fields; `OpenTelemetryAccessLogConfig.common_config` is deprecated.
+(1.33.0) When the rate-limit filter specifies `rate_limits`, those rules generate descriptors in place of `VirtualHost.rate_limits` and `RouteAction.rate_limits`.
 
-## Connection-pool and ORCA accounting (since 1.38.0)
+(1.36.0) `RateLimitPerRoute.rate_limits` takes precedence over the filter-level `rate_limits` when generating descriptors.
 
-Requests rejected because the active-request circuit breaker is exhausted now increment `upstream_rq_active_overflow`, not `upstream_rq_pending_overflow`; set `envoy.reloadable_features.skip_pending_overflow_count_on_active_rq=false` to retain the latter increment too. ORCA weighting now prefers named metrics over application utilization unless `envoy.reloadable_features.orca_weight_manager_use_named_metrics_first=false`.
+### Query-parameter rate-limit actions (1.33.0)
 
-## Connection-pressure controls (since 1.38.0)
+The `query_parameters` action derives rate-limit descriptors from query values in HTTP and Thrift, with configurable handling for absent parameters.
 
-Listener and cluster `per_connection_buffer_high_watermark_timeout` close connections that stay above their buffer high watermark, with the timeout disabled by default. `envoy.overload_actions.close_idle_http_connections` can shed idle downstream HTTP connections, currently only for HTTP/3, and the CPU-utilization monitor now detects cgroup v1 or v2 automatically.
+### Rate-limit descriptor formatting (1.37.0)
 
-## HTTP health-check request bodies (since 1.36.0)
+Rate-limit descriptor values can use substitution formatters to derive a value from the request.
 
-`HttpHealthCheck.send` can now carry hex-encoded text or binary bodies for `POST`, `PUT`, `PATCH`, and `OPTIONS`; configuration is rejected when a payload is combined with `GET`, `HEAD`, `DELETE`, or `TRACE`.
+### Rate-limit descriptor sources (1.38.0)
 
-## HTTP/2 shedding and response-flush controls (since 1.36.0)
+Rate-limit descriptors can use cluster and cluster-locality metadata. Use the `RemoteAddressMatch` action to build a descriptor from the downstream remote address using CIDR ranges. It supports inverted matches and formatter substitution.
 
-The `envoy.load_shed_points.http2_server_go_away_and_close_on_dispatch` load-shed point sends `GOAWAY`, closes the connection during HTTP/2 request dispatch, and increments `http2.goaway_sent`. Overload management adds the scalable `HttpDownstreamStreamFlush` timer, while `stream_flush_timeout` separates HTTP stream-flush timeout from stream-idle timeout.
+### Rate-limit override sources (1.39.0)
 
-## Matcher-driven outlier classification (since 1.36.0)
+Filter-level `rate_limits` and `RateLimitPerRoute` now honor `limit` overrides, including `dynamic_metadata`, alongside `hits_addend` on the same rule. To set a fixed descriptor limit, configure the new `limit.rate_limit` source.
 
-Cluster HTTP protocol options can configure `outlier_detection` with an HTTP matcher that classifies a response as success or error for outlier detection.
+```yaml
+limit:
+  rate_limit:
+    requests_per_unit: 20
+    unit: MINUTE
+```
 
-## Overload pressure calculation (since 1.37.0)
+## Rate-limit costs and completion accounting
 
-The fixed-heap resource monitor can calculate pressure from allocated bytes divided by maximum heap size with `envoy.reloadable_features.fixed_heap_use_allocated`. The downstream-connections monitor now actually triggers configured overload actions and emits its pressure metric.
+### Local rate-limit descriptor cost (1.33.0)
 
-## Passive degraded-host detection (since 1.38.0)
+The local rate-limit filter supports `hits_addend` per descriptor to customize how many hits a request consumes.
 
-With `detect_degraded_hosts=true`, outlier detection marks a host returning `x-envoy-degraded` as degraded rather than ejecting it; degraded hosts remain in rotation at lower priority and recover with the ejection backoff algorithm.
+### Stream-completion accounting
 
-## Rate-limit and adaptive-concurrency controls (since 1.34.0)
+(1.33.0) Use `apply_on_stream_done` to charge the rate-limit budget based on request or response context when the stream completes.
 
-The HTTP local-rate-limit filter supports dynamic token buckets, while the rate-limit filter adds explicit `filter_enabled` and `filter_enforced` runtime switches. Adaptive concurrency can fix its minimum RTT with `fixed_value`.
+(1.36.0) Descriptors generated via `apply_on_stream_done` can now use substitution formatters with stream-completion context.
 
-## Rate-limit budgets and shadow mode (since 1.38.0)
+### Rate-limit budget refunds (1.38.0)
 
-`HitsAddend.is_negative_hits` and per-descriptor `RateLimitDescriptor.is_negative_hits` let a rate-limit request refill previously consumed budget. The local rate-limit filter also supports shadow mode, evaluating limits without enforcement.
+Set `HitsAddend.is_negative_hits: true` to add hits back to the budget. `RateLimitDescriptor.is_negative_hits` applies the refund to a single descriptor.
 
-## Rate-limit descriptor formatting (since 1.37.0)
+## Rate-limit enforcement, errors, and headers
 
-Rate-limit descriptor values now support substitution formatting, allowing descriptor values to be derived from request and response context.
+### Rate-limit runtime controls (1.34.0)
 
-## Rate-limit descriptor sources and response headers (since 1.38.0)
+Use `filter_enabled` to control which requests the rate-limit filter checks and `filter_enforced` to control whether it enforces the result.
 
-Rate-limit descriptors can be populated from cluster metadata or cluster-locality metadata, and `RemoteAddressMatch` derives a descriptor by matching the downstream remote address against CIDRs with inversion and formatter support. Per-descriptor `x-ratelimit-*` response headers are configurable through `x_ratelimit_option`.
+### Rate-limit service failure percentage (1.35.0)
 
-## Rate-limit descriptors and accounting (since 1.33.0)
+Set the runtime fractional-percent setting `failure_mode_deny_percent` to control how often rate-limit service errors cause requests to be denied. It overrides `failure_mode_deny`.
 
-Rate-limit time units now include `WEEK`; descriptor generation adds a `rate_limits` field that, when set, overrides `VirtualHost.rate_limits` and `RouteAction.rate_limits`. New controls include per-descriptor local `hits_addend`, `apply_on_stream_done` budget adjustment from request/response context, and a `query_parameters` action for HTTP and Thrift with configurable missing-parameter behavior.
+### Authorization and rate-limit timeouts (1.38.0)
 
-## Rate-limit override sources (since 1.39.0)
+An explicit `timeout: 0s` now waits indefinitely in the HTTP external-authorization filter and the HTTP rate-limit filter. Set a positive duration to bound the call.
 
-The rate-limit service response-metadata namespace is configurable. Filter-level and per-route `rate_limits` now honor descriptor `limit` overrides, including dynamic-metadata sources alongside `hits_addend`, and a new static source can supply fixed `requests_per_unit` and `unit` values without metadata.
+### Local rate-limit reset header (1.35.0)
 
-## Rate-limit response and failure controls (since 1.35.0)
+When the local rate-limit filter rejects a request for exceeding its limit, it can report the reset time in `x-ratelimit-reset`.
 
-Local rate limiting now returns `x-ratelimit-reset` when rejecting a request. The rate-limit filter's runtime-fractional `failure_mode_deny_percent` can override the static `failure_mode_deny` response to rate-limit-service errors.
+### Rate-limit headers and local shadowing (1.38.0)
 
-## Resource pressure controls (since 1.35.0)
+Use `x_ratelimit_option` to emit `x-ratelimit-*` headers per descriptor. The local rate-limit filter also supports shadow mode.
 
-A cgroup memory resource monitor reads cgroup v1 or v2 usage and limits and supports a configurable `max_memory_bytes` limit. At `envoy.load_shed_points.connection_pool_new_connection`, overload handling can refuse new pool connections and cancel their pending downstream requests.
+### Always-reject local rate-limit buckets (1.39.0)
 
-## Retry budgets and unconditional local limits (since 1.39.0)
+Set `max_tokens: 0` in the default or per-descriptor token bucket to reject every request evaluated against it. This also works for wildcard descriptors and skips the 50 ms minimum fill interval check.
 
-Retry-budget circuit breakers add `budget_interval`, which includes new requests from the configured interval in budget calculation and defaults to `0ms` for old behavior. A local-rate-limit token bucket with `max_tokens: 0` now intentionally rejects every matching request, including default, per-descriptor, and wildcard buckets, without requiring a fill interval.
+## Retries and bandwidth
 
-## Runtime-adjustable fixed-heap limit (since 1.39.0)
+### Async HTTP retry buffers (1.37.0)
 
-The fixed-heap overload resource monitor adds `max_heap_size_bytes_runtime`, allowing its maximum heap size to be changed through RTDS or `/runtime_modify`.
+The async HTTP client skips retries once its configured buffer limit is exceeded. Set `envoy.reloadable_features.http_async_client_retry_respect_buffer_limits: false` to restore retries in this case.
 
-## Stateful-session failure status (since 1.38.0)
+### Retry budget window (1.39.0)
 
-In strict mode, `status_on_strict_destination_not_found` changes the default `503` returned when the requested session destination does not exist; it does not apply when that destination exists but is unhealthy.
+Set the retry budget's `budget_interval` to include newly started requests in the budget for the duration of the interval. The default is `0ms`.
 
-## Stream-complete rate-limit formatting (since 1.36.0)
+### Weighted HTTP bandwidth sharing (1.39.0)
 
-Rate-limit descriptors generated after stream completion can now use substitution formatters because the filter supplies the completed request and response context.
+The HTTP bandwidth share filter distributes local request and response bandwidth among tenants using configurable weights. Limits can be set per filter chain or per route.
 
-## TCP proxy retry and early receive controls (since 1.34.0)
+### Adaptive concurrency minimum RTT (1.34.0)
 
-`backoff_options` configures the TCP proxy retry strategy. A filter-state object at `envoy.tcp_proxy.receive_before_connect` lets downstream filters read before the proxy opens its upstream connection.
+Set `fixed_value` in the adaptive concurrency minimum RTT configuration to use a fixed minimum round-trip time.
 
-## UDP proxy routing and retry backoff (since 1.33.0)
+## Connection shedding, buffering, and deadlines
 
-Session filters can select a cluster through per-session state key `envoy.udp_proxy.cluster`; static and dynamic clusters can coexist, with `envoy.upstream.dynamic_host` distinguishing dynamic-host sessions. `backoff_options` now configures retries when UDP is tunneled over HTTP.
+### Connection-pool load shedding (1.35.0)
 
-## Zero-valued authorization and rate-limit timeouts (since 1.38.0)
+Enable `envoy.load_shed_points.connection_pool_new_connection` to prevent opening new upstream connections under overload. When it sheds load, pending downstream requests are canceled.
 
-For both the HTTP ext-authz and HTTP rate-limit filters, `timeout: 0s` now means no timeout rather than an immediate timeout.
+### HTTP/2 dispatch load shedding (1.36.0)
 
+Configure the load shed point `envoy.load_shed_points.http2_server_go_away_and_close_on_dispatch` to send `GOAWAY` and close HTTP/2 connections while shedding load during server request dispatch. Sending `GOAWAY` at this shed point increments `http2.goaway_sent`.
+
+### HTTP/2 load shedding and graceful GOAWAY (1.39.0)
+
+The HTTP/2 dispatch load shed point now sends GOAWAY in two phases so active requests have a grace period before shutdown.
+
+### Downstream stream-flush timeout (1.36.0)
+
+Set `stream_flush_timeout` to tune downstream response flushing independently of `stream_idle_timeout`. Use the `HttpDownstreamStreamFlush` scaled timer to adjust it under overload.
+
+### Connection buffer watermark timeout (1.38.0)
+
+Set `per_connection_buffer_high_watermark_timeout` on a listener or cluster to close connections that stay above the buffer high watermark for the specified duration. The timeout is disabled by default.
+
+### HTTP/3 idle connection overload action (1.38.0)
+
+Activate `envoy.overload_actions.close_idle_http_connections` to trim idle downstream HTTP/3 connections under overload. In 1.38 this action applies only to HTTP/3.
+
+### Overload and watchdog controls (2026-10-envoyproxy-envoy-release-notes)
+
+New controls include TCP proxy load-shed points and a watchdog action that captures a backtrace.
+
+### Circuit-breaker overflow metrics (1.38.0)
+
+A request rejected on the active `max_requests` breaker increments `upstream_rq_active_overflow`. To also count that rejection in `upstream_rq_pending_overflow`, set `envoy.reloadable_features.skip_pending_overflow_count_on_active_rq` to `false`.
+
+## Resource monitors and heap management
+
+### Cgroup memory pressure (1.35.0)
+
+The cgroup memory resource monitor calculates pressure from cgroup v1 or v2 memory usage and limits. Set `max_memory_bytes` to configure the memory limit used by the monitor.
+
+### Overload pressure calculations (1.37.0)
+
+The downstream-connections resource monitor now emits `pressure` and triggers configured actions. Enable `envoy.reloadable_features.fixed_heap_use_allocated` to compute fixed-heap pressure as currently allocated bytes divided by the configured maximum heap size.
+
+### TCMalloc limits and shrinking (1.38.0)
+
+`MemoryAllocatorManager` accepts `soft_memory_limit_bytes`, `max_per_cpu_cache_size_bytes`, and `max_unfreed_memory_bytes`. TCMalloc now runs its own background memory release, and `tcmalloc.released_by_timer` was removed.
+
+Use `ShrinkHeapConfig` for `envoy.overload_actions.shrink_heap`. `timer_interval` defaults to `10s` with a minimum of `1s`. `max_unfreed_memory_bytes` defaults to 100 MB.
+
+### CPU resource monitor on cgroup v2 (1.38.0)
+
+The CPU utilization resource monitor now detects cgroup v1 and v2 automatically.
+
+### Runtime-adjustable fixed heap limit (1.39.0)
+
+Use `max_heap_size_bytes_runtime` on the overload manager's fixed heap monitor to override its limit through RTDS or `/runtime_modify`.

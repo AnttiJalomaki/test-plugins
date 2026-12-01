@@ -1,82 +1,97 @@
 # Events and JavaScript
 
-Use this reference when configuring event sources, polling, confirmation, or
-attribute inheritance.
+## TypeScript declarations (2.0.1)
 
-## Trigger sources and filters
+The htmx build now generates a `.d.ts` file for TypeScript consumers.
 
-### Static `from:` selectors
+## Optional AJAX context fields (2.0.1)
 
-The selector in `from:<selector>` is evaluated once. It is not reevaluated when
-matching elements are added later, so do not expect a trigger source to follow
-later DOM changes automatically.
-
-```html
-<button hx-get="/shortcut" hx-trigger="keydown[ctrlKey] from:body">Save</button>
-```
-
-### Filter-name lookup and `this`
-
-Within a trigger filter, names resolve against the triggering event before the
-global scope. In the example above, `ctrlKey` is read from the `keydown` event.
-
-`this` refers to the element that bears the `hx-trigger` attribute, not
-necessarily the element matched by the `from:` selector.
-
-## Polling
-
-### Stop polling from the server
-
-An endpoint serving an `hx-trigger="every ..."` poll can stop further polling
-by responding with HTTP status `286`.
-
-This lets the server terminate polling when the polled condition is complete
-without requiring a separate client-side event handler.
-
-## Request confirmation
-
-### Confirm asynchronously
-
-The `htmx:confirm` event fires for every request trigger, not only for elements
-with `hx-confirm`. Scope a listener to the intended elements, cancel the
-request, and resume it with `event.detail.issueRequest()` after asynchronous
-approval.
+Every property of `HtmxAjaxHelperContext` is optional, so a call to `htmx.ajax()` can supply just the options it needs.
 
 ```js
-document.body.addEventListener("htmx:confirm", (event) => {
-  if (!event.target.matches("[data-confirm]")) return;
-  event.preventDefault();
-  Promise.resolve(window.confirm("Continue?")).then((ok) => {
-    if (ok) event.detail.issueRequest();
-  });
+htmx.ajax("GET", "/status", { target: "#status" });
+```
+
+## Delegated trigger filters
+
+`from:` resolves its selector once, so listen on a stable ancestor when descendants can be replaced by swaps. In a bracket filter, bare names resolve against the triggering event first and then global scope, and `this` refers to the element carrying `hx-trigger`. [Trigger modifiers](https://htmx.org/docs/#trigger-modifiers) · [Trigger filters](https://htmx.org/docs/#trigger-filters)
+
+```html
+<div hx-get="/summary" hx-trigger="click[target.matches('button.refresh')] from:body"></div>
+```
+
+## Pending trigger cancellation
+
+In 4.0.1, any trigger on the same element could cancel a pending `delay` or `throttle`. Starting in 4.0.2, only triggers in the same `hx-trigger` value can cancel it. An `hx-on` handler leaves the pending trigger in place. [4.0.1 release notes](https://github.com/bigskysoftware/htmx/releases/tag/v4.0.1) · [4.0.2 trigger change](https://github.com/bigskysoftware/htmx/pull/4190)
+
+```html
+<input name="q" hx-get="/search" hx-trigger="keyup delay:300ms, change">
+```
+
+## Triggers on boosted elements
+
+Starting in 4.0.1, set `hx-trigger` on a boosted link or form to customize when it sends a request. [Boosted triggers](https://github.com/bigskysoftware/htmx/pull/4127)
+
+## Intersection triggers on other elements
+
+In 4.0.1, `intersect` gained the `from:` modifier so the request can observe a separate element. [Intersection trigger change](https://github.com/bigskysoftware/htmx/pull/4080)
+
+```html
+<div id="sentinel">More results</div>
+<div hx-get="/more" hx-trigger="intersect from:#sentinel once"></div>
+```
+
+## Canceling a view transition
+
+Calling `preventDefault()` on `htmx:beforeTransition` lets the swap proceed without the animation. [View transitions](https://htmx.org/docs/#view-transitions)
+
+## Queued view transitions (November 2025 roadmap)
+
+htmx 4 queues view transitions so each can finish before the next begins. The roadmap leaves default enablement open. [View transitions](https://htmx.org/essays/the-fetchening/#improved-view-transitions-support)
+
+## Fetch transport and lifecycle events (November 2025 roadmap)
+
+The roadmap switches AJAX from `XMLHttpRequest` to `fetch()` and adopts lifecycle names of the form `htmx:<phase>:<system>[:<sub-action>]`. Migrate a pre-request listener from `htmx:beforeRequest` to `htmx:before:request`. [Transport](https://htmx.org/essays/the-fetchening/#the-fetch-ening) · [Event naming](https://htmx.org/essays/the-fetchening/#stabilized-event-ordering)
+
+```js
+document.body.addEventListener("htmx:before:request", (event) => {
+  console.log(event);
 });
 ```
 
-If approval is denied, leave the canceled request unissued.
+## Async inline handlers (November 2025 roadmap)
 
-## Attribute inheritance
-
-### Clear one inherited attribute
-
-Assign the special `unset` value on a descendant to clear an inherited
-attribute at that point:
+The roadmap standardizes on `hx-on:<event name>` and supports `await` inside the handler. For example, await `timeout('3s')` after a swap, then remove the first swapped node via `ctx.newContent[0]`. [Inline handlers](https://htmx.org/essays/the-fetchening/#improved-hx-on-support)
 
 ```html
-<button hx-confirm="unset">Save without inherited confirmation</button>
+<button hx-post="/like"
+        hx-on:htmx:after:swap="await timeout('3s'); ctx.newContent[0].remove()">
+  Like
+</button>
 ```
 
-### Disable selected inheritance
+## Initialize a component's shadow root
 
-Use `hx-disinherit` when a branch should stop inheriting selected attributes.
-This differs from clearing one attribute value on one descendant.
+htmx's document scan skips shadow roots. After rendering the component's markup, pass the root returned by `attachShadow()` to `htmx.process(root)`, including when the root is closed.
 
-### Make inheritance opt-in
+```html
+<status-widget></status-widget>
+<script>
+  customElements.define("status-widget", class extends HTMLElement {
+    #root = this.attachShadow({ mode: "closed" });
 
-Reverse the default globally with:
-
-```js
-htmx.config.disableInheritance = true;
+    connectedCallback() {
+      this.#root.innerHTML = '<button hx-get="/status">Refresh status</button>';
+      htmx.process(this.#root);
+    }
+  });
+</script>
 ```
 
-After inheritance is disabled by default, descendants can opt in with
-`hx-inherit`.
+## Target elements outside the shadow root
+
+`hx-target` resolves selectors within the current shadow root by default. Use `hx-target="host"` to target the element hosting that root, or prefix a selector with `global` to resolve it against the main document.
+
+```html
+<button hx-get="/status" hx-target="global #page-status">Refresh page status</button>
+```

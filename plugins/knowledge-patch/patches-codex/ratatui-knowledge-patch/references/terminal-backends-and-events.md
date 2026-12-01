@@ -1,159 +1,204 @@
 # Terminal, backends, and events
 
-Use this reference for terminal lifecycle, viewport behavior, fallible drawing,
-custom backends, and asynchronous input scheduling.
+## Initialization, restoration, and drawing
 
-## Managed lifecycle
+### Managed terminal execution (batch `0.30-guide`)
 
-`ratatui::run` initializes a default terminal, passes it to a closure, restores
-the terminal afterward, and returns the closure's result (since 0.30.0):
+Pass an application function or closure to `ratatui::run`. It initializes the default terminal, passes the callback a `&mut DefaultTerminal`, restores the terminal when the callback completes, and returns the callback's result.
+
+### Default terminal and panic cleanup
+
+`ratatui::init()` returns `DefaultTerminal`, an alias for `Terminal<CrosstermBackend<Stdout>>`, and installs a panic hook that restores the terminal. For explicit cleanup on return, `ratatui::restore()` returns `()` and reports restoration errors to stderr.
+
+### Fallible terminal setup and restoration
+
+With the `crossterm` feature, use `ratatui::try_init` or `try_init_with_options` to propagate setup errors and `try_restore` to handle restoration errors. Save the drawing result before restoring so a draw error still reaches cleanup.
 
 ```rust
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    ratatui::run(|terminal| {
-        terminal.draw(|frame| frame.render_widget("Hello", frame.area()))?;
-        Ok(())
-    })
+fn main() -> std::io::Result<()> {
+    let mut terminal = ratatui::try_init()?;
+    let drawn = terminal.draw(|frame| frame.render_widget("Ready", frame.area()));
+    let restored = ratatui::try_restore();
+    drawn.map(|_| ()).and(restored)
 }
 ```
 
-For explicit control, `ratatui::init()` enters raw mode and the alternate
-screen, installs a restoring panic hook, and returns `DefaultTerminal`, an
-alias for `Terminal<CrosstermBackend<Stdout>>`. Preserve the application
-result, restore, and then return the result:
+### Cursor restoration diagnostics
+
+When building with default features disabled, enable `std` explicitly to keep the stderr diagnostic if `show_cursor()` fails while dropping a `Terminal`.
+
+### Fallible draw callbacks
+
+`Terminal::try_draw` accepts a render callback returning `Result<(), E>`, where `E` converts into the backend's error type. A callback error returns before the new frame is presented, after any required autoresize.
 
 ```rust
-fn main() -> color_eyre::Result<()> {
-    color_eyre::install()?;
-    let terminal = ratatui::init();
-    let result = run(terminal);
-    ratatui::restore();
-    result
-}
-```
+use std::io;
 
-`restore()` returns `()` and reports restoration errors to stderr. Use
-`try_init`, `try_init_with_options`, and `try_restore` to propagate lifecycle
-errors. These helpers, `run`, and `DefaultTerminal` require `crossterm`.
-
-## Viewports and resizing
-
-`Terminal::new` creates a fullscreen viewport. `Terminal::with_options` can
-create a fixed viewport:
-
-```rust
-let viewport = Viewport::Fixed(Rect::new(0, 0, 80, 24));
-let mut terminal = Terminal::with_options(backend, TerminalOptions { viewport })?;
-```
-
-`draw` automatically tracks backend size changes for fullscreen and inline
-viewports. It leaves a fixed viewport at its configured `Rect`. An explicit
-`Terminal::resize` does resize a fixed viewport; the former no-op behavior was
-fixed in 0.29.0, so remove workarounds based on it doing nothing.
-
-`Terminal::clear` uses the latest post-resize area, rather than a cached stale
-area, and clears the whole resized region (since 0.29.0).
-
-For inline insertion, enabling `scrolling-regions` lets
-`Terminal::insert_before` use terminal scrolling regions and avoid viewport
-flicker.
-
-## Drawing and manual presentation
-
-### Fallible callbacks
-
-Use `Terminal::try_draw` when rendering itself can fail. Its callback returns
-`Result<(), E>` where `E: Into<B::Error>`. An error prevents the terminal
-update; success follows the normal draw lifecycle and returns `CompletedFrame`:
-
-```rust
-terminal.try_draw(|frame| {
-    let value: u8 = "42".parse().map_err(std::io::Error::other)?;
-    frame.render_widget(Paragraph::new(value.to_string()), frame.area());
-    std::io::Result::Ok(())
+terminal.try_draw(|frame| -> io::Result<()> {
+    let count = "42".parse::<u32>().map_err(io::Error::other)?;
+    frame.render_widget(count.to_string(), frame.area());
+    Ok(())
 })?;
 ```
 
-### Frames outside `draw`
+## Viewports and resizing
 
-`Terminal::get_frame` exposes a frame for tests, buffer inspection, and custom
-multi-pass rendering. It bypasses `draw`, so present the frame manually in
-this order: flush the buffer diff, swap buffers, then flush the backend.
-`current_buffer_mut` permits direct buffer mutation.
+### Explicit fixed viewport resizing (batch `0.29.0`)
+
+Call `terminal.resize(new_area)?` with the desired `Rect` to update a terminal using `Viewport::Fixed`. The resize call now applies the supplied rectangle to fixed viewports.
+
+### Clearing during resize (batch `0.29.0`)
+
+When a terminal resize clears the viewport, it now uses the updated viewport rectangle, so the clear covers the newly sized area.
+
+### Inline viewport resize (batch `0.1.1`)
+
+When a terminal narrows, `autoresize()` clears the visible screen and moves the inline viewport to the top to avoid reflow artifacts. Scrollback is retained.
+
+### Cursor queries during resize (batch `0.1.1`)
+
+`Terminal::resize()` no longer queries the cursor position while clearing. This avoids a cursor position report competing with input reads on stdin.
+
+### Inserting lines above an inline viewport
+
+`Terminal::insert_before(height, draw_fn)` gives the callback a writable buffer with the requested number of rows. In an inline viewport, new lines push the viewport toward the bottom, then scroll content above it into scrollback. If the viewport fills the screen, all inserted lines go to scrollback. The call has an effect only with `Viewport::Inline`.
 
 ```rust
-{
-    let mut frame = terminal.get_frame();
-    frame.render_widget(Paragraph::new("Hello"), frame.area());
-}
+use ratatui::widgets::{Paragraph, Widget};
+
+terminal.insert_before(1, |buffer| {
+    Paragraph::new("Build complete").render(buffer.area, buffer);
+})?;
+```
+
+### Inline viewport insertion (batch `0.29-guide`)
+
+Enable `scrolling-regions` to let `Terminal::insert_before` use terminal scrolling regions and avoid flicker when inserting lines above an inline viewport.
+
+```toml
+[dependencies]
+ratatui = { version = "0.29", features = ["scrolling-regions"] }
+```
+
+## Presenting buffers and computing cell updates
+
+### Presenting a buffer with ratatui-core 0.1.0
+
+After rendering into the current buffer, call `Terminal::flush()` to submit the cell diff to the backend, then `swap_buffers()` to clear and activate the next drawing buffer. Flush the backend to send its pending output.
+
+```rust
+use ratatui::backend::Backend;
+
 terminal.flush()?;
 terminal.swap_buffers();
 terminal.backend_mut().flush()?;
 ```
 
-## Cursor and backend size
+### Presenting a manually rendered buffer (batch `0.1.1`)
 
-`Terminal::get_cursor` and `set_cursor(x, y)` are deprecated. Use typed
-positions:
-
-```rust
-let position = terminal.get_cursor_position()?;
-terminal.set_cursor_position((position.x, position.y))?;
-let backend_size: Size = terminal.size()?;
-```
-
-`Terminal::size()` queries the real backend and returns `Size`; it is distinct
-from the viewport's `Rect`.
-
-## Backend API and conversions
-
-A custom `Backend` must provide an associated `Error` and implement
-`clear_region`. Write generic results as `Result<T, B::Error>` instead of
-hard-coding `std::io::Error`. `TestBackend` uses `Infallible`.
-
-Backend conversions use explicit traits:
-
-- `FromCrossterm` and `IntoCrossterm`
-- `FromTermion` and `IntoTermion`
-- `FromTermwiz` and `IntoTermwiz`
-
-For example, call `Color::from_crossterm(value)` or
-`color.into_crossterm()`. Ratatui re-exports the selected compatible version
-as `ratatui::crossterm`.
-
-With Crossterm, removing `DIM` preserves `BOLD`: the backend resets terminal
-intensity and reapplies the modifier that should remain. Underline color works
-with Crossterm and Termwiz, not Termion, and is unavailable on Windows 7.
-
-## Asynchronous event scheduling
-
-The component template runs `crossterm::EventStream` in a Tokio task and uses
-`tokio::select!` to multiplex cancellation, application ticks, render
-deadlines, and terminal input. Tick and render rates are independent (the
-template defaults to 4 and 60 per second), and an `Init` event is emitted at
-startup.
-
-Only `KeyEventKind::Press` is converted into a key event. Focus, paste, mouse,
-and resize events go through the same unbounded MPSC channel consumed by
-`next_event().await`:
+Use `Terminal::apply_buffer()` to apply and flush writes to the current buffer when rendering outside a `Terminal::draw` callback.
 
 ```rust
-let event = tokio::select! {
-    _ = cancellation_token.cancelled() => break,
-    _ = tick_interval.tick() => Event::Tick,
-    _ = render_interval.tick() => Event::Render,
-    event = event_stream.next().fuse() => match event {
-        Some(Ok(CrosstermEvent::Key(key))) if key.kind == KeyEventKind::Press => Event::Key(key),
-        Some(Ok(_)) => continue,
-        Some(Err(_)) => Event::Error,
-        None => break,
-    },
-};
-if event_tx.send(event).is_err() { break; }
+use ratatui::widgets::Widget;
+
+terminal.autoresize()?;
+let area = terminal.get_frame().area();
+"Ready".render(area, terminal.current_buffer_mut());
+terminal.apply_buffer()?;
 ```
 
-In that template, `Tui::enter` configures the terminal and then starts the
-event task. `Tui::exit` cancels and stops it before symmetrically disabling
-optional bracketed-paste and mouse capture and restoring the terminal. `Drop`
-calls `exit`. On non-Windows systems, `suspend` exits before raising
-`SIGTSTP`, and `resume` enters again.
+### Cell diff options (batch `0.1.1`)
+
+Use `CellDiffOption::ForcedWidth` with a `NonZeroU16` to specify the actual display width of a cell symbol containing terminal sequences, such as a hyperlink. `AlwaysUpdate` redraws an identical cell, and `Skip` suppresses its update. The deprecated `Cell::skip` still applies when the option is `None`.
+
+### Iterating buffer diffs (batch `0.1.1`)
+
+Use `previous.diff_iter(&next)` to stream cell updates as `(x, y, &Cell)` tuples. For cells covered by a preceding wide glyph, a symbol change can produce an update while a style-only change is ignored.
+
+### Redrawing cells uncovered by a wide glyph (batch `0.7.2`)
+
+When a narrower glyph replaces a wide one, the buffer diff redraws newly exposed trailing cells whose background color, underline color, or modifiers differ from the old wide glyph. This applies even when the trailing cells’ stored contents are unchanged.
+
+## Backend integration
+
+### Custom backend errors and clearing (batch `0.30-guide`)
+
+A custom `Backend` must define `type Error` and implement `clear_region`. Generic code that forwards terminal errors can return `Result<(), B::Error>` for `B: Backend`. `TestBackend::Error` is `core::convert::Infallible`.
+
+### Backend size and cursor coordinates
+
+Since 0.28, `Backend::size` returns a `Size`. Custom backends implement `get_cursor_position` and `set_cursor_position` using `Position`. Existing callers can migrate from the deprecated tuple-based cursor methods.
+
+### Scroll regions in custom backends (batch `0.29.0`)
+
+With `scrolling-regions` enabled, custom `Backend` implementations need `scroll_region_up` and `scroll_region_down`. Each operation should restore the terminal's default scrolling region after scrolling.
+
+### Crossterm version selection (batch `0.30-guide`)
+
+Use the Cargo features `crossterm_0_28` or `crossterm_0_29` to select the backend's Crossterm version. The latest is used by default and takes precedence when both version features are enabled.
+
+### Backend-matched imports
+
+Import backend APIs through `ratatui::crossterm`, `ratatui::termion`, or `ratatui::termwiz` with the corresponding feature enabled. For example, `use ratatui::crossterm::event;` uses the Crossterm version selected by Ratatui.
+
+### Backend conversion traits (batch `0.30-guide`)
+
+Import `ratatui::backend::crossterm::{FromCrossterm, IntoCrossterm}` to convert a Crossterm color with `Color::from_crossterm(color)` and convert it back with `color.into_crossterm()`. Termion and Termwiz have their own `FromTermion` and `IntoTermion` or `FromTermwiz` and `IntoTermwiz` traits.
+
+### Converting Ratatui styles to Crossterm (batch `0.30.1`)
+
+`Style` implements `IntoCrossterm`, so you can reuse a Ratatui style as a Crossterm `ContentStyle` when writing directly to the terminal.
+
+```rust
+use ratatui::{backend::crossterm::IntoCrossterm, style::Style};
+
+let styled = Style::new().bold().into_crossterm().apply("Ready");
+```
+
+### Backend writer access (batch `0.29.0`)
+
+Enable the `unstable-backend-writer` Cargo feature to access the underlying writer of a supported backend.
+
+```toml
+[dependencies]
+ratatui = { version = "0.29", features = ["unstable-backend-writer"] }
+```
+
+### Termina backend (batch `0.7.2`)
+
+Enable the `termina` Cargo feature to use the `ratatui-termina` backend through `ratatui::backend` or the prelude.
+
+```toml
+[dependencies]
+ratatui = { version = "0.30.2", default-features = false, features = ["termina"] }
+```
+
+### Underline color support
+
+With `underline-color` enabled, Crossterm and Termwiz can set the underline color. The feature is enabled by default, and Windows 7 lacks underline-color support.
+
+### Hidden text in Crossterm (batch `0.1.1`)
+
+Crossterm now emits the conceal attribute for Ratatui's `Modifier::HIDDEN`, so the style hides text on terminals that support concealment.
+
+## Asynchronous input
+
+### Crossterm's async input stream
+
+Enable Crossterm's `event-stream` Cargo feature on the same Crossterm version selected by Ratatui to use `ratatui::crossterm::event::EventStream`. Create the stream once with `EventStream::new()` and await `StreamExt::next()` in the input loop. The example returns `None` on cancellation or stream closure and propagates I/O errors.
+
+```rust
+use futures::StreamExt;
+use ratatui::crossterm::event::{Event, EventStream};
+use tokio_util::sync::CancellationToken;
+
+async fn next_input(
+    input: &mut EventStream,
+    cancel: &CancellationToken,
+) -> std::io::Result<Option<Event>> {
+    tokio::select! {
+        _ = cancel.cancelled() => Ok(None),
+        event = input.next() => event.transpose(),
+    }
+}
+```

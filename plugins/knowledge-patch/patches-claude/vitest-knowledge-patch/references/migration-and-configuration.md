@@ -1,39 +1,150 @@
 # Migration and Configuration
 
-## Replace workspaces with projects
+## Runtime requirements and imports
 
-Vitest 3.0.0 introduced inline workspace declarations through `test.workspace`, which removed the need for a separate workspace file. Vitest 3.2.0 then deprecated both `test.workspace` and the separate `vitest.workspace` file in favor of root-level `test.projects`.
+### Minimum Node.js and Vite versions
 
-Use the current form:
+(2026-09-vitest-release-notes)
+
+Vitest 5 requires Node.js 22+ and Vite 6.4+.
+
+### Installed Vite resolution
+
+(4.1.0)
+
+Vitest supports Vite 8 and reuses the installed `vite` package when possible, keeping Vitest and the project on the same Vite types.
+
+### Runner and assertion imports
+
+(2026-09-vitest-release-notes)
+
+Vitest bundles its runner and assertion code into the main package and stops publishing `@vitest/runner`. Use the public exports from `vitest` for direct imports of test and assertion APIs, such as `import { expect, test } from 'vitest'`.
+
+### CommonJS globals and ESM in VM pools
+
+(2026-09-vitest-release-notes)
+
+Set `test.injectCjsGlobals: false` to disable Vitest's CommonJS global injection. VM pools now support `require()` of ES modules.
+
+### CommonJS `this` in VM pools
+
+(2026-10-vitest-release-notes)
+
+In VM pools, the top-level `this` of a CommonJS module is bound to `module.exports`.
+
+### `import.meta.hot.data` in tests
+
+(2026-10-vitest-release-notes)
+
+The `import.meta.hot` stub now exposes `data`, so Vite code can access that property under test.
+
+### Writable `import.meta.env`
+
+(2026-11-vitest-release-notes)
+
+Vitest 5.1.1 allows assignment to `import.meta.env`.
+
+## Config discovery and API server
+
+### Config discovery
+
+(2026-09-vitest-release-notes)
+
+Vitest 5 searches for a config in the current root without walking up parent directories. When running from a child package, pass its shared config explicitly, for example `vitest run --config ../vitest.config.ts`.
+
+### Automatic API port selection
+
+(2026-11-vitest-release-notes)
+
+Set `test.api` to `{ port: 0 }` to let the OS choose an available port for the API server.
+
+### Default file restrictions with an API token
+
+(2026-10-vitest-release-notes)
+
+Vitest 5.0.5 preserves Vite's default `server.fs.deny` patterns when it adds the API token file to the deny list.
+
+## Scheduling and test selection
+
+### Concurrent and sequential execution
+
+(2026-09-vitest-release-notes)
+
+Replace the sequential test and suite options with `{ concurrent: false }`. The explicit option also works on a top-level test when `test.sequence.concurrent` is enabled.
 
 ```ts
-import { defineConfig } from 'vitest/config'
-
-export default defineConfig({
-  test: {
-    projects: ['packages/*'],
-  },
-})
+test('writes the shared fixture', { concurrent: false }, writeFixture)
 ```
 
-Treat an old inline `workspace` declaration as a migration waypoint, not a target configuration. See [Projects and coverage](projects-and-coverage.md) for project matching, inheritance, identity, and root-only settings.
+### Concurrency limit covers test hooks
 
-## Run a test selected by source line
+(4.1.11)
 
-Since 3.0.0, append a line number to a test-file path to select the test at that location. Both relative path forms are accepted:
+The `maxConcurrency` limit for concurrent tests again covers the full test lifecycle, including per-test setup and teardown hooks.
 
-```sh
-vitest basic/foo.js:10
-vitest ./basic/foo.js:10
-```
+### Test names in filters and parameterized titles
 
-## Trigger watch reruns for non-import dependencies
+(2026-09-vitest-release-notes)
 
-Since 3.2.0, `test.watchTriggerPatterns` maps changed files to tests that should rerun. Use it for templates, child-process inputs, generated assets, and other dependencies absent from the module import graph.
+Vitest joins suite and test names with ` > ` for `-t` matching, as in `vitest run -t 'checkout > pays by card'`. String values substituted into `$` placeholders in `test.each` and `test.for` titles appear without quotes, and placeholder names can contain non-ASCII characters.
+
+### Full strings in parameterized titles
+
+(2026-10-vitest-release-notes)
+
+Set `taskTitleValueFormatTruncate` to `0` to keep full string values substituted into `$` placeholders in parameterized test titles.
+
+### Static test listing
+
+(4.1.0; 2026-09-vitest-release-notes)
+
+Vitest 4.1.0 provides `vitest list --static-parse` to discover tests by parsing source without executing test modules. Runtime-generated test declarations require regular collection.
+
+In Vitest 5, `vitest list` parses test files statically by default. Use `vitest list --no-static-parse` to collect tests generated at runtime. The programmatic parser is now `parseSpecifications`, and as of 5.0.1 the list command exits with status 1 if collection fails (`2026-09-vitest-release-notes`).
+
+### CLI repeats and project selection
+
+(2026-09-vitest-release-notes)
+
+Use `vitest run --repeats=2` to configure repeats for the run. `-p` is shorthand for `--project`, as in `vitest run -p unit`.
+
+### Rerun filters
+
+(2026-11-vitest-release-notes)
+
+Use `vitest run --last-failed` to run only tests that failed in the previous run. Use `vitest run --since-last-run` to select tests affected by changes since the previous run.
+
+### Changed-test selection and counts
+
+(2026-10-vitest-release-notes)
+
+`vitest run --changed` tracks project files and mocks and prints the number of affected tests alongside the total test count. Vitest 5.0.5 also handles quoted filenames in Git's output.
+
+### Setup files and deleted imports with `--changed`
+
+(2026-11-vitest-release-notes)
+
+Vitest runs setup files for the tests selected by `--changed`. The filter also selects tests affected by deletion of a file they imported.
+
+### Filter errors fail the run
+
+(2026-10-vitest-release-notes)
+
+Vitest fails the run when Git-based change detection or a source-location filter encounters an error.
+
+### Flag restriction for `vitest related`
+
+(2026-11-vitest-release-notes)
+
+As of 5.1.2, `vitest related` rejects `--changed`.
+
+### Watch triggers for non-imported files
+
+(3.2.0)
+
+Use `test.watchTriggerPatterns` to select tests to rerun when a changed file is outside the import graph. The `testsToRun` callback receives the changed file and the regex match.
 
 ```ts
-import { defineConfig } from 'vitest/config'
-
 export default defineConfig({
   test: {
     watchTriggerPatterns: [{
@@ -43,11 +154,3 @@ export default defineConfig({
   },
 })
 ```
-
-## Align Vitest with the installed Vite
-
-Vitest 4.1.0 supports Vite 8 and uses the project's installed `vite` when possible. This avoids configuration type mismatches caused by separate Vite copies. Diagnose unexpected config typing or plugin behavior against the Vite version actually installed in the project.
-
-## Account for corrected lifecycle concurrency
-
-Vitest 4.1.11 again applies the global concurrency limit while test lifecycles execute. Suites that worked around the regression by adding their own throttling should re-evaluate that workaround, because test setup and teardown should no longer exceed the intended global cap.

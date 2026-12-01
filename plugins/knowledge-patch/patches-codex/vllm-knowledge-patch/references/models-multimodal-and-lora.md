@@ -1,145 +1,155 @@
 # Models, Multimodal Processing, and LoRA
 
-Use this reference for model-family support, pooling and task interfaces,
-multimodal preprocessing and encoder control, Transformers-backed models, and
-adapter loading.
+## Model extensions and loading
 
-## Model integration contracts
+### Custom model forward signatures
 
-### Custom forward methods (`0.7-0.10`)
+(0.7-0.10) In 0.8, remove `kv_cache` and `attn_metadata` from custom model `forward` signatures. The attention backend reads both from `forward_context`.
 
-Custom model forward methods no longer receive `kv_cache` or `attn_metadata`;
-attention backends obtain both through `forward_context`. During the V0
-transition, model definitions could implement `SupportsV0Only` to declare the
-old-engine requirement; V1 is now the only engine.
+### Multimodal model extensions
 
-### Multimodal extension path (`0.7-0.10`)
+(0.7-0.10) For V1 support in 0.7, implement the merged multimodal processor and the model's `get_*_embeddings` hooks. Version 0.8 deprecates the legacy input mapper for out-of-tree multimodal models.
 
-A model that implements the merged multimodal processor and appropriate
-`get_*_embeddings` methods is automatically supported in V1. The legacy input
-mapper for out-of-tree multimodal models was deprecated. Vision-language
-models can use the Transformers backend, including multimodal caching.
+### Restricted checkpoint loading
 
-### Multiple tasks and poolers (`0.7-0.10`)
+(0.11-0.14) Version 0.14 switches affected checkpoint load paths to `torch.load(..., weights_only=True)`, which can reject files that require reconstructing Python objects.
 
-One model can advertise multiple tasks and poolers and select pooling
-parameters dynamically. Integrations should not assume one fixed task/pooler.
+### Hidden-state extraction for hybrid attention
 
-### Independent multimodal encoder controls (`engine-and-openai-server`)
+(0.22.0) The `extract_hidden_states` method now works with hybrid-attention models. [#39949](https://github.com/vllm-project/vllm/pull/39949)
 
-Processor caching has `--mm-processor-cache-type` and a shared-memory object
-size cap. The encoder has separate tensor-parallel mode, attention backend,
-and attention dtype controls. Encoder FP8 scales can be loaded or saved with a
-configurable save margin. Multimodal tensor IPC has its own mode and GPU-memory
-budget.
+### Model-class overrides
 
-### Diffusion models (`0.23-0.26`)
+(0.25.0) Use `model_class_overrides` to override model class selection when testing an implementation. [#47148](https://github.com/vllm-project/vllm/pull/47148)
 
-DiffusionGemma supports CPU execution and structured-output guardrails for
-diffusion decoders. Tensor parallelism and Hugging Face stability-window
-semantics are also supported.
+### Repository ID resolution offline
 
-### Transformers audio (`0.27.1`)
+With `HF_HUB_OFFLINE` enabled, the engine resolves model and tokenizer repository IDs to local paths using their respective revisions. Object-storage URIs skip this lookup.
 
-Audio models can run through the Transformers modeling backend.
+## Pooling and diffusion models
 
-## LoRA and adapter paths
+### Pooling across tasks
 
-### V1, multi-platform, and local resolution (`0.7-0.10`)
+(0.7-0.10) Version 0.10 lets a single model serve multiple pooling tasks with multiple poolers and dynamically configurable pooling parameters.
 
-Rank-Stabilized LoRA, V1 LoRA, and LoRA for `TransformersModel` are supported.
-Multi-LoRA covers x86, TPU, and Neuron. A default local-directory resolver and
-Tensorizer loading work with V1 and LoRA.
+### Diffusion language models
 
-### Sharded and multimodal LoRA (`0.11-0.14`)
+(0.24.0) Diffusion language models are supported, including a CPU execution path. [#45163](https://github.com/vllm-project/vllm/pull/45163), [#45690](https://github.com/vllm-project/vllm/pull/45690)
 
-`--fully-sharded-loras` supports fused MoE. LoRA can target multimodal towers
-and connectors for LLaVA, PaliGemma, DotsOCR, and GLM4-V. It also supports
-DeepSeek-OCR, Qwen3-Next, PLaMo 2/3, vision-LoRA processor caching, and MoE
-expert `base_layer` loading.
+### Diffusion decoder compatibility
 
-### Remote, quantized, and audio adapters (`0.15-0.18`)
+(0.23-0.26) Version 0.24 adds structured-output guardrails for diffusion decoders, and 0.25 adds tensor parallelism for a supported diffusion language model. [#45468](https://github.com/vllm-project/vllm/pull/45468), [0.25 model support](https://github.com/vllm-project/vllm/releases/tag/v0.25.0#model-support)
 
-A Hugging Face Hub resolver can load LoRA. Directly loaded quantized adapters
-such as QLoRA are supported. Whisper LoRA and an FP8 dense LoRA kernel are
-available.
+## Transformers modeling backend
 
-### Targeted and distributed adapters (`0.19-0.22`)
+### Audio through the Transformers modeling backend
 
-`--lora-target-modules` restricts adapters to selected modules. Tower and
-connector LoRA works for H2OVL; adapters also cover Qwen3-ASR, Gemma 4,
-DeepSeek V3.2, XPU, and expert parallelism. Simultaneous 2D and 3D MoE LoRA
-adapters are supported.
+(0.27.0) The Transformers modeling backend can serve supported audio models. [#39330](https://github.com/vllm-project/vllm/pull/39330)
 
-### New multimodal and MoE adapters (`0.23-0.26`)
+### Model-loading dependencies and backend
 
-MiniCPM-V 4.6 supports language-backbone LoRA. BF16 models support FlashInfer
-MoE LoRA, and LLaVA-Next-Video supports tower/connector LoRA.
+(0.28.0) The release updates Transformers to 5.15.0 and `huggingface-hub` to 1.27.0. The Transformers modeling backend now supports MLA and logit softcapping. [#51668](https://github.com/vllm-project/vllm/pull/51668), [#51422](https://github.com/vllm-project/vllm/pull/51422), [#48250](https://github.com/vllm-project/vllm/pull/48250), [#52173](https://github.com/vllm-project/vllm/pull/52173)
 
-## Model and task coverage
+### Video through the Transformers modeling backend
 
-### Early generation, speech, reward, and embedding families (`0.7-0.10`)
+(2026-10-vllm-release-notes) The Transformers modeling backend now accepts video inputs. [#57441](https://github.com/vllm-project/vllm/pull/57441)
 
-Coverage includes CogAgent, DeepSeek-VL2, InternLM3, Whisper, Qwen2 PRM,
-InternLM2 reward models, Gemma 3, Mistral Small 3.1, Phi-4 multimodal, Grok1,
-QwQ-32B tool calling, Zamba2, MiMo-7B, MiniMax-VL-01, Ovis 2, Falcon-H1,
-LlamaGuard 4, Llama 4 with EAGLE, EXAONE 4.0, Hunyuan V1, JinaVL Reranker,
-Arcee, Voxtral, more embedding families, attention-free architectures, and
-hybrid SSM/attention models.
+## Multimodal media identity and caching
 
-Gemma 3 on 0.8 requires Transformers from its main branch and should use
-`bfloat16` or `float32`, not numerically unstable `float16`. Falcon-H1 on 0.9
-also requires a development Transformers build.
+### Multimodal media UUIDs
 
-### Encoder-only, multimodal pooling, and new families (`0.11-0.14`)
+(0.11-0.14) Version 0.11 lets callers associate media with UUIDs and omit the media payload on a later request that has a cached entry for the UUID.
 
-Coverage includes DeepSeek-V3.2-Exp, Qwen3-VL, OLMo3, Dots OCR, CWM, PLaMo-3,
-OpenCUA-7B, Mistral Large 3, Ministral 3, RADIO, Transformers encoder-only
-models, BERT token classification/NER, multimodal pooling, and Qwen3 Omni
-audio-in-video.
+### Media URL caching
 
-Additional families include BAGEL in autoregressive mode, AudioFlamingo3,
-latent MoE, Grok-2, LFM2-VL, MiMo-V2-Flash, openPangu MoE, IQuestCoder,
-Nemotron Parse 1.1, GLM-ASR, Isaac vision, Kanana 1.5, and K-EXAONE. Qwen3-VL
-supports embeddings and reranking.
+(0.19-0.22) Version 0.20 makes caching content fetched from media URLs available through opt-in `VLLM_MEDIA_CACHE` configuration.
 
-### Speech, vision, retrieval, and hybrid families (`0.15-0.18`)
+### Multimodal input configuration
 
-Coverage includes Kimi-K2.5, Molmo2, Step1, Eagle2.5-8B VLM, GLM-OCR,
-Qwen3-ASR, Intern-S1-Pro, openPangu7B-VL, MusicFlamingo, GLM-5, Qwen3.5,
-Ring 2.5, Ovis 2.6, FunASR, FireRedASR2, Sarvam MoE, OLMo Hybrid,
-HyperCLOVAX-SEED-Think-14B, ColPali retrieval, and ERNIE pooling models.
+(0.27.0) The CLI can select the multimodal hashing algorithm, and PyNvVideoCodec decoder concurrency is configurable. Base64 media data URLs can include RFC 2397 media-type parameters before `;base64`. [#49686](https://github.com/vllm-project/vllm/pull/49686), [#49753](https://github.com/vllm-project/vllm/pull/49753), [#48973](https://github.com/vllm-project/vllm/pull/48973)
 
-### Gemma 4 and expanded serving support (`0.19-0.22`)
+### Video cache keys
 
-Gemma 4 supports MoE, multimodal input, reasoning, and tools, but requires
-`transformers>=5.5.0`; the `vllm/vllm-openai:gemma4` image is the recommended
-ready-to-run path.
+From 0.27, video hashing uses the original source bytes. Re-encoding a clip can change its multimodal cache key even when the visible content stays the same. [#49607](https://github.com/vllm-project/vllm/pull/49607)
 
-Other additions include Cohere ASR, ColQwen3.5, Granite 4 Speech and 4.1
-Vision, Qwen3-ForcedAligner, DeepSeek V4, Hunyuan v3 preview, EXAONE-4.5,
-Phi-4 Reasoning Vision, TeleChat3, Jina Reranker v3, Nemotron-v3 VL,
-MiMo-V2.5, Laguna XS.2, Moondream3, Cohere MoE and Eagle, MiniCPM-V 4.6, and
-InternS2 Preview. DeepSeek V4 supports ROCm, pipeline/disaggregated serving,
-MTP speculation, and NVFP4 MoE.
+### Image mode on load
 
-### Diffusion, OCR, classification, and translation (`0.23-0.26`)
+Version 0.27 preserves the original image mode when loading through `ImageIO`. Preprocessing code that requires RGB should convert the image explicitly. [#49159](https://github.com/vllm-project/vllm/pull/49159)
 
-Coverage includes Step-3.7-Flash, Cosmos3 Reasoner, Mellum v2, Cohere Mini
-Code, and encoder-free Gemma 4 Unified. MiniMax-M3 is explicitly unsupported
-in 0.23 and arrives in 0.24 with DiffusionGemma, HrmText, and OpenMOSS.
+### Chunked prefill for vision-language prompts
 
-Later additions include LLaVA-OneVision-2, Unlimited OCR,
-MOSS-Transcribe-Diarize, Hy3, Inkling, RoBERTa/XLM-RoBERTa token
-classification, Cosmos3 Edge Reasoner, and TranslateGemma.
+V1 supports prefilling the text in a vision-language prompt across multiple scheduling steps. Its encoder cache keeps the vision embeddings available across those steps, so the image only needs to be encoded once for that prefill. [V1 architecture](https://vllm.ai/blog/2025-01-27-v1-alpha-release)
 
-### Kimi K3 and current families (`0.27.1`)
+## Multimodal encoders and prompt inputs
 
-Kimi K3 runs through the Python and Rust frontends with native kernels,
-AttnRes, DeepGEMM, compressed-tensors checkpoints, and DSpark autoregressive
-fusion. Its shared expert may be sharded rather than replicated.
+### Automatic video loader selection
 
-Current additions include Qwen3.5 text-only dense and MoE,
-K-EXAONE-2.0-750B-A37B, VaultGemma through the Transformers modeling backend,
-and jina-embeddings-v5-text-nano with EuroBERT. Inkling checkpoints accept
-`llm-compressor` NVFP4 or compressed-tensors dynamic FP8.
+(0.23-0.26) Version 0.23 automatically selects the registered video loader for a vision-language model. [#44126](https://github.com/vllm-project/vllm/pull/44126)
+
+### Vision encoder parallelism fallback
+
+(0.23-0.26) The multimodal vision transformer falls back to data parallelism when tensor parallelism is unavailable. [#49046](https://github.com/vllm-project/vllm/pull/49046)
+
+### Multimodal encoder settings
+
+`--mm-encoder-only` selects encoder-only mode, and `--mm-encoder-tp-mode`, `--mm-encoder-attn-backend`, and `--mm-encoder-attn-dtype` configure the encoder independently. Use `--mm-encoder-fp8-scale-path` to load FP8 scales or `--mm-encoder-fp8-scale-save-path` to save them.
+
+### Multimodal inputs on the Python frontend
+
+(2026-09-vllm-release-notes) The Python frontend accepts video embeddings, and preprocessing honors modality-scoped `mm_processor_kwargs`. [#54242](https://github.com/vllm-project/vllm/pull/54242), [#53808](https://github.com/vllm-project/vllm/pull/53808)
+
+## Video decoders and media validation
+
+### Video decoding backends
+
+(0.25.0) TorchCodec is available as a video decoder. Configure GPU video backends at deployment time because requests can no longer select them. [#46609](https://github.com/vllm-project/vllm/pull/46609), [#47259](https://github.com/vllm-project/vllm/pull/47259)
+
+### Unprocessable image URLs
+
+(0.25.0) Image URLs that the server cannot process now return HTTP 422. [#47165](https://github.com/vllm-project/vllm/pull/47165)
+
+### DeepStream video decoding
+
+(0.26.0) Video deployments can use DeepStream as a decoding backend. [#42424](https://github.com/vllm-project/vllm/pull/42424)
+
+### TorchCodec and system FFmpeg
+
+From 0.25.1, a missing system FFmpeg installation surfaces as a runtime error when TorchCodec is used. Servers that use another decoder can start even when TorchCodec is installed and FFmpeg is missing. [#47888](https://github.com/vllm-project/vllm/pull/47888)
+
+### Video decoder migration
+
+(2026-09-vllm-release-notes) The PyAV video decoder backend is removed. Switch affected deployments to OpenCV or TorchCodec. [#54231](https://github.com/vllm-project/vllm/pull/54231)
+
+### Multimodal media validation
+
+(2026-10-vllm-release-notes) Untrusted image inputs are restricted to allowlisted raster formats, which excludes EPS/PostScript and WMF. Shared-memory multimodal cache handles are signed and invalid handles are rejected. [#60022](https://github.com/vllm-project/vllm/pull/60022), [#59357](https://github.com/vllm-project/vllm/pull/59357)
+
+## LoRA adapter discovery, loading, and targeting
+
+### LoRA adapter discovery and formats
+
+(0.7-0.10) Version 0.9 adds a local-directory LoRA resolver plugin for installations that resolve adapters from disk.
+
+(0.15-0.18) Version 0.16 adds a model-hub LoRA resolver, and 0.17 can load quantized adapters such as QLoRA directly. Version 0.18 adds LoRA support for a speech recognition backend.
+
+### LoRA module selection and expert parallelism
+
+(0.19-0.22) In 0.19, run `vllm serve "$MODEL" --enable-lora --lora-target-modules "$TARGET_MODULE"` to restrict LoRA to a selected module. Version 0.21 adds initial expert-parallel support for LoRA, and 0.22 allows 2D and 3D MoE adapters to coexist.
+
+### LoRA adapter loading
+
+(2026-10-vllm-release-notes) LoRA loading applies PEFT `rank_pattern` and `alpha_pattern` and rejects unsupported PEFT features. Migrate LoRA adapters away from Tensorizer, whose LoRA support was removed. [#59801](https://github.com/vllm-project/vllm/pull/59801), [#60225](https://github.com/vllm-project/vllm/pull/60225), [#60024](https://github.com/vllm-project/vllm/pull/60024)
+
+## LoRA kernels and generation heads
+
+### LoRA with fused MoE
+
+(0.11-0.14) Version 0.12 supports `--fully-sharded-loras` for fused MoE. Version 0.13 adds MoE LoRA support for AWQ Marlin and GPTQ Marlin checkpoints, and 0.14 makes Marlin the default MXFP4 LoRA backend.
+
+### FP32 generation head
+
+(0.23-0.26) In 0.26, use `head_dtype` to select FP32 for the generation head (`lm_head`). This also works with LoRA. [#48390](https://github.com/vllm-project/vllm/pull/48390), [0.26 highlights](https://github.com/vllm-project/vllm/releases/tag/v0.26.0#highlights)
+
+### BF16 MoE LoRA
+
+(0.23-0.26) FlashInfer supports LoRA inference for BF16 mixture-of-experts models. [#48632](https://github.com/vllm-project/vllm/pull/48632)

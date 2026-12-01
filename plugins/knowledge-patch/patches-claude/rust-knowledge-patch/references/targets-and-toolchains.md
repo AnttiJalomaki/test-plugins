@@ -1,199 +1,239 @@
 # Targets, Linkers, and Toolchains
 
-## Host and target selection
+[Skill index](../SKILL.md)
 
-`rustc --print host-tuple` prints the host target tuple from `1.84.0`; “tuple”
-is the preferred term over “triple.” Cargo `--target host-tuple` and
-`build.target = "host-tuple"` provide a portable explicit-host build mode from
-`1.91.0`.
+## Compiler regressions and patch-release fixes
 
-Custom JSON target specifications require nightly again from `1.95.0`: invoke
-rustc with `-Z unstable-options`, or use Cargo's `-Z json-target-spec`. Stable
-toolchains were not able to build `core` for those custom targets.
+### Cross-crate WebAssembly imports (1.91.0)
 
-The shorthand `-O` means `-C opt-level=3` from `1.86.0`, rather than level 2.
+Rust 1.91.0 can report an `import module mismatch` at link time or call the wrong function when multiple crates import the same symbol name from different `#[link(wasm_import_module = "...")]` modules. Upgrade to 1.91.1 for the fix.
 
-## Linker and symbol behavior
+### File descriptor leaks on WASI Preview 2 (1.93.0)
 
-### LLD on Linux x86-64
+Upgrade to 1.93.1 for the fix to file descriptor leaks with the rustup-distributed `wasm32-wasip2` component. For downstream toolchain builds, check the WebAssembly dependencies used to build the component.
 
-`x86_64-unknown-linux-gnu` uses bundled `rust-lld` rather than system BFD by
-default from `1.90.0`. For a confirmed BFD-specific linker script or link
-argument requirement, disable the feature:
+### Iterator inference regression in Rust 1.100.0 (2026-11-rust-release-notes)
+
+Rust 1.100.1 restores recognition of valid `Iterator` implementations that Rust 1.100.0 could fail to infer.
+
+### Keyword recovery crashes in 1.93.0 (1.93.0)
+
+Upgrade to 1.93.1 if 1.93.0 crashes internally when recovering from a keyword used as an identifier, a regression that also affected rustfmt.
+
+### LLVM optimization miscompilation (1.97.1)
+
+Rust 1.97.1 backports a fix for an LLVM optimization that could generate incorrect code, an issue present since at least Rust 1.87. The release also disables the Rust 1.97.0 code generation change that made the miscompilation more likely.
+
+### Thread creation on WASI Preview 1 (1.94.0)
+
+Upgrade to 1.94.1 if you use `std::thread::spawn` on `wasm32-wasip1-threads`. It restores thread creation on that target after the 1.94.0 regression.
+
+### Trait-object vtable miscompilation (1.98.1)
+
+Rust 1.98.0 could emit a null pointer in a trait-object vtable where a method's function pointer should be, causing undefined behavior that could manifest as a segmentation fault. Rebuild with Rust 1.98.1 to pick up the fix.
+
+## Compiler flags, debug information, and diagnostics
+
+### `-Zpolymorphize` was removed (1.85.0)
+
+Remove `-Zpolymorphize` from nightly compiler flags when moving to this compiler version.
+
+### Custom JSON targets require nightly flags (1.95.0)
+
+Passing a JSON target specification to rustc now requires nightly and `-Z unstable-options` alongside `--target`. With Cargo, pass `-Z json-target-spec` on nightly to have Cargo set the compiler flag.
+
+### Direct rustc invocations must register the `test` cfg (1.85.0)
+
+When using check-cfg with `rustc` directly, pass `--check-cfg='cfg(test)'` if `cfg(test)` should be accepted. Cargo still registers it automatically.
+
+### DWARF version selection is stable (1.88.0)
+
+Use `rustc -C dwarf-version=4` to select DWARF 4 when generating debug information.
+
+### Jump-table code generation (1.93.0)
+
+Pass `-C jump-tables=no` on stable rustc to disable compiler-generated jump tables. This replaces the nightly flag `-Zno-jump-tables`.
+
+### Linker messages on successful links (1.97.0)
+
+Rustc now reports output from successful links through the warn-by-default `linker_messages` lint. Set its level directly because the rustc `warnings` lint group leaves it unaffected.
 
 ```toml
-# .cargo/config.toml
-[target.x86_64-unknown-linux-gnu]
-rustflags = ["-Clinker-features=-lld"]
-```
-
-`-C linker-features` accepts `+`/`-` feature names, not a linker path.
-
-### Linker diagnostics
-
-Successful-link stderr is no longer discarded in `1.97.0`. The
-`linker_messages` warn-by-default lint reports it after filtering known false
-positives. This lint is outside the normal `warnings` group, so neither
-`-Dwarnings` nor Cargo `build.warnings = "deny"` escalates it. Silence it per
-package if necessary:
-
-```toml
+# Cargo.toml
 [lints.rust]
 linker_messages = "allow"
 ```
 
-### Rust symbol mangling
+### Linux unwind tables with aborting panics (1.92.0)
 
-Stable rustc defaults to `-Csymbol-mangling-version=v0` from `1.97.0`.
-The legacy Itanium-style Rust scheme is nightly-only and scheduled for removal.
-V0 symbols encode actual generic arguments rather than only a hash, so older
-debuggers, profilers, demanglers, and backtrace-text expectations may need an
-update.
+Linux builds now emit unwind tables by default with `-C panic=abort`, enabling backtraces. Pass `-C force-unwind-tables=no` to omit the tables.
 
-### Unwind tables with aborting panic
+### Relative paths in compiler diagnostics (1.94.0)
 
-Linux `-Cpanic=abort` builds emit unwind tables from `1.92.0`, restoring
-backtraces without `-Cforce-unwind-tables=yes` at the cost of binary size. Use
-`-Cforce-unwind-tables=no` to restore the earlier size behavior.
+Paths emitted by rustc preserve their relative or absolute form and honor `--remap-path-prefix`. Downstream Cargo diagnostics can now show relative paths for workspace members and path dependencies.
 
-### Path-remapping scope
+### Scoped path remapping (1.95.0)
 
-rustc `--remap-path-scope` (`1.95.0`) restricts
-`--remap-path-prefix` to comma-separated scopes such as `macro`,
-`diagnostics`, `debuginfo`, `object`, or `all`. The default remains remapping
-everything. Rustdoc stabilizes `--remap-path-prefix` and `--emit` in `1.97.0`.
+Use the stable rustc flag `--remap-path-scope` with `--remap-path-prefix` to control where the prefix substitutions apply in compiler output.
 
-## WebAssembly and WASI
+### Soft-float compiler settings (1.96.0)
 
-### Target changes
+Rustc removed `-Csoft-float`. Custom AArch64 soft-float JSON targets must set `"rustc_abi": "softfloat"`.
 
-`wasm32-wasi` is removed in `1.84.0`; use `wasm32-wasip1`.
-The new Tier 2 `wasm32v1-none` target restricts bare-metal Wasm to the
-WebAssembly 1.0/MVP feature set, unlike `wasm32-unknown-unknown`, which assumes
-newer features. The `multivalue`, `reference-types`, and `tail-call` target
-features are stable.
+### The `-O` shorthand selects optimization level 3 (1.86.0)
 
-### C ABI transition
+`rustc -O` now selects `-C opt-level=3`. Pass `-C opt-level=2` explicitly to keep the previous setting.
 
-`wasm32-unknown-unknown` adopts the standards-compliant C ABI in `1.89.0`.
-Objects built with the older convention are silently ABI-incompatible; rebuild
-all objects on both sides rather than mixing them.
+### v0 symbol mangling by default (1.97.0)
 
-The earlier `wasm_c_abi` future-compatibility warning becomes a hard error in
-`1.86.0`; affected projects need `wasm-bindgen` 0.2.89 or newer.
+Stable rustc now uses v0 symbol mangling by default, which can affect debuggers and profilers with older demanglers. Selecting legacy mangling requires nightly.
 
-### Undefined symbols and explicit imports
+## WebAssembly linking and exception ABIs
 
-Wasm targets stop passing `--allow-undefined` to the linker in `1.96.0`.
-Undefined symbols now fail rather than becoming imports from the `env` module.
-Restore the old policy intentionally with
-`RUSTFLAGS=-Clink-arg=--allow-undefined`, or declare the import with
-`#[link(wasm_import_module = "env")]`.
+### Emscripten exception ABI and removed JavaScript fallback
 
-`1.91.1` fixes a cross-crate regression where identical symbol names imported
-from two Wasm modules could cause an import-module mismatch or silently call
-the wrong import.
+(1.93.0) Emscripten builds with `panic=unwind` now use the WebAssembly exception ABI. Pass `-fwasm-exceptions` at link time when combining C or C++ objects with Rust. Nightly temporarily allowed selecting JavaScript unwinding with `-Zemscripten-wasm-eh=false -Zbuild-std`. The 1.93 release notes reverse the words in the flag name; the 1.93 compiler source defines `emscripten_wasm_eh`.
 
-### Wasm platform point fixes
+(1.98.0) Emscripten always uses the WebAssembly exception ABI. The nightly `-Zemscripten-wasm-eh=false` switch for JavaScript exceptions has been removed.
 
-`1.93.1` fixes file-descriptor leaks on `wasm32-wasip2`.
-`1.94.1` fixes `std::thread::spawn` on `wasm32-wasip1-threads`.
+### WebAssembly C ABI compatibility is enforced (1.86.0)
 
-Emscripten `panic=unwind` uses the Wasm exception ABI from `1.93.0`; C/C++
-objects linked into such a build require `-fwasm-exceptions`.
+The `wasm_c_abi` future-compatibility warning is now a hard error. Update `wasm-bindgen` to at least 0.2.89 to build with this release.
 
-## Apple platforms
+### WebAssembly switches to the standard C ABI (1.89.0)
 
-`x86_64-apple-darwin` is last Tier 1 in `1.89.0` and is Tier 2 with host tools
-from `1.90.0`. Rustup still distributes rustc and Cargo, but the test suite is
-not guaranteed to pass. Account for this when promising Intel-Mac support or
-selecting CI runners.
+`extern "C"` on `wasm32-unknown-unknown` now uses the standard WebAssembly C ABI. Rebuild Rust components that exchange C ABI calls with each other if they were compiled using the previous ABI.
 
-From `1.91.0`, rustc always gives `cc` the Apple SDK root through `SDKROOT`.
-This fixes builds under Xcode but stops implicitly finding libraries in
-`/usr/local/lib`; a dependent crate must emit the search path itself:
+### WebAssembly undefined symbols fail linking (1.96.0)
+
+An unresolved symbol now causes a linker error. Declare intentional host imports with `#[link(wasm_import_module = "env")]` on the extern block, or set `RUSTFLAGS=-Clink-arg=--allow-undefined` to restore implicit imports from `env`.
+
+## Native linking, musl, and LLVM requirements
+
+### Bundled musl 1.2.5 (1.93.0)
+
+All `*-linux-musl` targets now bundle musl 1.2.5, improving DNS handling in static binaries. Update to `libc` 0.2.146 or later if a static build fails to link because the new musl removed legacy compatibility symbols.
+
+### Dynamic linking on Tier 3 musl targets (1.90.0)
+
+The targets `mips64-unknown-linux-muslabi64`, `powerpc64-unknown-linux-musl`, `powerpc-unknown-linux-musl`, `powerpc-unknown-linux-muslspe`, `riscv32gc-unknown-linux-musl`, `s390x-unknown-linux-musl`, and `thumbv7neon-unknown-linux-musleabihf` now link musl dynamically by default.
+
+### External LLVM minimum versions
+
+(1.88.0) Building rustc against a system LLVM now requires LLVM 19 or newer.
+
+(1.92.0) Building rustc against an external LLVM now requires LLVM 20 or newer.
+
+(1.96.0) Building rustc against an external LLVM now requires LLVM 21 or later.
+
+### Linking `advapi32` explicitly on Windows (1.87.0)
+
+On Windows targets other than the Windows 7 targets, the Rust standard library has stopped linking `advapi32`. Native code that relied on that transitive link must link `advapi32` explicitly.
+
+### Little-endian MIPS64 musl links dynamically (1.92.0)
+
+The `mips64el-unknown-linux-muslabi64` target now links dynamically by default.
+
+### PowerPC64 ELF ABI selection (1.95.0)
+
+Rustc now takes the PowerPC64 ELF ABI version from the target specification, correcting the ABI selected for OpenBSD.
+
+### SDK root and native library search (1.91.0)
+
+When linking through `cc` on Darwin targets, rustc now always supplies the SDK root in `SDKROOT`. If a crate relies on a library in `/usr/local/lib`, explicitly add that directory in `build.rs`.
 
 ```rust
-// build.rs
-println!("cargo::rustc-link-search=/usr/local/lib");
+fn main() {
+    println!("cargo::rustc-link-search=/usr/local/lib");
+}
 ```
 
-`target_env = "macabi"` and `target_env = "sim"` replace the corresponding
-`target_abi` cfg values for Mac Catalyst and simulator targets.
+## CPU baselines and target configuration
 
-The aarch64 tvOS, watchOS, and visionOS targets, including simulators, become
-Tier 2 in `1.95.0`.
+### AIX defaults to the large code model (1.85.0)
 
-## Windows targets and behavior
+`powerpc64-ibm-aix` now uses the large code model by default.
 
-`i686-*` hard-float targets require SSE2 from `1.86.0`; use an `i586` target for
-pre-SSE2 hardware. `i586-pc-windows-msvc` is removed in `1.87.0`; migrate to
-`i686-pc-windows-msvc`.
+### LSX is enabled by default on LoongArch Linux (1.84.0)
 
-Std stops linking `advapi32` on Windows except win7 in `1.87.0`; native
-dependencies that relied on that transitive link must link it themselves.
+LoongArch Linux builds can now emit LSX instructions under the default target settings.
 
-`aarch64-pc-windows-msvc` becomes Tier 1 in `1.91.0`.
-`aarch64-pc-windows-gnullvm` and `x86_64-pc-windows-gnullvm` become Tier 2 with
-host tools.
+### Mac Catalyst and simulator configuration (1.91.0)
 
-## Linux, musl, and Unix platforms
+Use `#[cfg(target_env = "macabi")]` for Mac Catalyst and `#[cfg(target_env = "sim")]` for Darwin simulator targets. Migrate existing checks that use these values with `target_abi`.
 
-Tier 3 musl targets for powerpc, s390x, riscv32gc, mips64, and thumbv7neon link
-dynamically by default from `1.90.0`.
+### NEON on the bare-metal Arm soft-float target (1.89.0)
 
-All `*-linux-musl` targets bundle musl 1.2.5 from `1.93.0`, replacing 1.2.3 on
-several major targets. This fixes static-binary DNS behavior for large records
-and recursive resolvers. Because musl 1.2.4 removed legacy symbols,
-dependencies need `libc` 0.2.146 or newer.
+Enabling `neon` on `aarch64-unknown-none-softfloat` now warns because mixing code with and without the feature is unsupported.
 
-`powerpc64-unknown-linux-musl` becomes Tier 2 with host tools in `1.95.0`.
+### Non-leaf frame pointers by default (1.89.0)
 
-## Embedded and architecture-specific changes
+AArch64 Linux and Arm64EC Windows builds now keep frame pointers in non-leaf functions by default.
 
-- `core::ffi::c_char` changes signedness on many Tier 2/3 embedded Arm and
-  RISC-V targets in `1.85.0` to match their C compilers. `libc` 0.2.169 or
-  newer matches it.
-- Enabling `neon` on `aarch64-unknown-none-softfloat` warns from `1.89.0`.
-- AVX-512, x86 `sha512`, `sm3`, `sm4`, `kl`, and `widekl`, plus LoongArch
-  features, stabilize in `1.89.0`.
-- x86 `avx512fp16`, most AArch64 NEON fp16 intrinsics, and 29 RISC-V target
-  features stabilize in `1.94.0`. `riscv64im-unknown-none-elf` is Tier 3.
-- Inline assembly stabilizes on PowerPC/PowerPC64 in `1.95.0` and supports s390x
-  vector registers from `1.96.0`.
-- `-Csoft-float` is removed in `1.96.0`.
-- AVR `c_double` becomes `f32` in `1.96.0` to match C.
+### RISC-V Fuchsia CPU baseline (1.96.0)
 
-## ABI validation and target-dependent rejection
+`riscv64gc-unknown-fuchsia` now targets RVA22 with the vector extension.
 
-Declaring a function with an ABI unsupported by the current target is a hard
-error from `1.84.0`. From `1.90.0`, unsupported ABI strings are rejected in all
-positions, including function-pointer types inside trait impls.
+### SSE2 requirements and the removed i586 Windows MSVC target
 
-Using a vector type in a non-Rust ABI without its required target feature is a
-hard error from `1.88.0`.
+(1.86.0) Disabling SSE2 now warns on affected targets. Use an i586 target for pre-SSE2 hardware.
 
-`i128` and `u128` in `extern "C"` match C `__int128` where it exists from
-`1.89.0`, but do not match `_BitInt(128)` on x86-64. AVR's `c_double` change is
-described above.
+(1.86.0) The `i586-pc-windows-msvc` target is scheduled for removal in 1.87.0. Move to `i686-pc-windows-msvc`.
 
-## Compiler build requirements and backend updates
+(1.87.0) Rust requires SSE2 on affected i686 targets and uses SSE2 to pass SIMD types. The `i586-pc-windows-msvc` target has been removed.
 
-- Building rustc from source requires LLVM 19 or newer in `1.88.0`.
-- `1.92.0` raises the external LLVM requirement to 20 or newer.
-- `1.96.0` requires external LLVM 21 or newer.
-- The bundled compiler backend updates to LLVM 22 in `1.95.0`.
+### The 32-bit Hurd CPU baseline changed (1.86.0)
 
-`1.96.1` fixes a miscompilation in a MIR optimization.
+The `i686-unknown-hurd-gnu` target now assumes a Pentium 4 baseline.
 
-## Toolchain-sensitive layout and diagnostics
+## Target availability and support tiers
 
-Raw-pointer `Debug` output includes metadata from `1.87.0`; profiler or snapshot
-expectations may change. Rust diagnostic paths preserve original relative-ness
-and path-prefix remapping from `1.94.0`, so downstream diagnostics for path
-dependencies and workspace members may become relative. Parsers of compiler
-output must allow that form.
+### 32-bit Windows GNU is Tier 2 (1.88.0)
 
-The layouts of types without explicit representation are not promises. The
-layout algorithm for representation-unspecified enums changes again in
-`1.97.0`.
+`i686-pc-windows-gnu` now gets Tier 2 testing. Its compiler and standard library are available through `rustup`.
+
+### Bare-metal LoongArch32 targets (1.89.0)
+
+The new Tier 3 targets are `loongarch32-unknown-none` and `loongarch32-unknown-none-softfloat`.
+
+### Bare-metal RISC-V target (1.94.0)
+
+`riscv64im-unknown-none-elf` is available as a Tier 3 target.
+
+### Intel macOS support tier
+
+(1.89.0) Rust 1.89 retains Tier 1 for `x86_64-apple-darwin` and announces a planned move to Tier 2 with host tools. The Tier 2 target will still receive compiler, Cargo, and standard library builds through `rustup`.
+
+(1.90.0) The planned move for `x86_64-apple-darwin` takes effect in 1.90. The target loses Tier 1's automated test guarantee.
+
+### New Tier 2 targets (1.95.0)
+
+`powerpc64-unknown-linux-musl` is now Tier 2 with host tools. The `aarch64-apple-` targets for `tvos`, `watchos`, and `visionos` and their `-sim` variants move to Tier 2.
+
+### New Tier 3 targets (1.86.0)
+
+New triples include `{aarch64-unknown,x86_64-pc}-nto-qnx710_iosock` for QNX 7.1 with `io-socket`, `{aarch64-unknown,x86_64-pc}-nto-qnx800` for QNX 8.0 with `no_std`, and `{i686,x86_64}-win7-windows-gnu` for Windows 7. Other additions are `amdgcn-amd-amdhsa`, `x86_64-pc-cygwin`, `{mips,mipsel}-mti-none-elf`, `m68k-unknown-none-elf`, `aarch64-unknown-nuttx`, and `{armv7a,thumbv7a}-nuttx-{eabi,eabihf}`.
+
+### PowerPC musl host tools (1.85.0)
+
+`powerpc64le-unknown-linux-musl` is now Tier 2 with host tools.
+
+### RISC-V A23 target (1.93.0)
+
+`riscv64a23-unknown-linux-gnu` is now Tier 2 without host tools, so it has a distributed standard library for cross-compilation.
+
+### Solaris requires 11.4 (1.85.0)
+
+The minimum Solaris version for `sparcv9-sun-solaris` and `x86_64-pc-solaris` is now 11.4.
+
+### Target availability (1.98.0)
+
+`thumbv7a-none-eabi`, `thumbv7a-none-eabihf`, `thumbv7r-none-eabi`, `thumbv7r-none-eabihf`, and `thumbv8r-none-eabihf` move to Tier 2. `powerpc64-unknown-linux-gnuelfv2` and `aarch64-unknown-linux-pauthtest` are new Tier 3 targets.
+
+### The 32-bit Redox target changed (1.86.0)
+
+Use `i586-unknown-redox` in place of `i686-unknown-redox`.
+
+### Windows target tiers (1.91.0)
+
+`aarch64-pc-windows-msvc` is now Tier 1. `aarch64-pc-windows-gnullvm` and `x86_64-pc-windows-gnullvm` are now Tier 2 with host tools, with LLVM tools and MSI installers still pending.

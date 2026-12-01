@@ -1,36 +1,49 @@
 # Payments, Transactions, and Payouts
 
-## Payment and payout details
+## Regional payment methods
 
-PayPal payment attempts expose the payer email and billing-agreement reference.
-Transaction payments expose a Paddle payment-method ID and cardholder name.
+### Recurring Pix and UPI
 
-Payout totals include the exchange rate, Paddle fee rate, and fees retained on
-chargebacks or refunds.
+Enable Pix to accept Brazilian subscription payments through a Pix Automático mandate set up at checkout. Enable UPI to accept one-time and recurring INR payments in India on desktop and mobile.
 
-## Payout reconciliation
+### Regional wallets and cards
 
-Payout reconciliation reports connect payouts to transaction-linked sales,
-tax, fee, and FX movements. Reports can be filtered by payout period and
-movement category.
+Korean local cards and wallets are available for KRW purchases by customers in Korea, with KakaoPay and Naver Pay also supporting subscriptions. WeChat Pay supports one-time purchases in China, Alipay supports subscriptions, and Bancontact supports one-time EUR purchases in Belgium.
 
-## Transaction payment lifecycle
+## Currencies, payment details, and payout totals
 
-Transactions have a `paid` status and emit `transaction.paid` before completed
-processing. `transaction.completed` contains the fields needed for
-provisioning.
+### Charge and balance currencies
 
-This separates successful payment from completion of Paddle's post-payment
-processing.
+CLP, PEN, and Vietnamese dong are supported for prices, discounts, transactions, and subscriptions. Sellers in eligible countries can hold their account balance in AUD or CAD.
 
-## Post-purchase documents
+### Payment attempt details
 
-Completed transactions can have customer or business names, address details,
-and tax identifiers revised for generated PDFs. Refunds or credits
-automatically produce credit notes.
+PayPal attempts expose the account email and billing agreement reference. Payment attempts also expose a payment method ID, and cardholder names are available in transaction responses and notifications.
 
-## Sandbox behavior
+### Payout totals
 
-Sandbox emails come from `@paddle.com`. Messages to unregistered domains are
-forwarded to the account email. Sandbox refunds are approved automatically
-every ten minutes.
+Transaction payout totals expose the exchange rate and fee rate. Transaction and adjustment payout totals expose retained fees for chargebacks and refunds.
+
+## Refunds and credits
+
+### Tax-exclusive partial refunds
+
+Set `tax_mode` on a partial refund adjustment to specify that the amounts exclude tax. The service calculates tax on those amounts.
+
+### Full-transaction adjustments
+
+Create a refund or credit for the transaction grand total without enumerating its items.
+
+### Sandbox refund approvals
+
+Sandbox refunds are automatically approved every ten minutes. Tests that depend on approval need to allow for that delay.
+
+## Invoice reconciliation and transaction documents
+
+### Virtual accounts for invoiced bank transfers
+
+Sending an invoice generates a customer-specific bank transfer account number for reconciliation.
+
+### Completed-transaction documents
+
+Revise customer or business names, supplement address details, or add a tax or VAT number on PDFs for completed transactions. The PDF URL operation can request either inline browser display or an attachment download.

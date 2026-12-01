@@ -2,17 +2,12 @@
   "patch": "django-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T04:55:35Z",
+  "built_at": "2026-12-01T01:38:09Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "5.1": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "5.2-guide": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -22,7 +17,7 @@
       "codex": "gaps",
       "build": "included"
     },
-    "6.0-guide": {
+    "5.2-guide": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -32,13 +27,8 @@
       "codex": "gaps",
       "build": "included"
     },
-    "release-and-upgrade-catalog": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "deprecation-roadmap": {
-      "kind": "unversioned",
+    "6.0-guide": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
@@ -53,6 +43,21 @@
       "build": "included"
     },
     "6.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "deprecation-roadmap": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-and-upgrade-catalog": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-django-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

@@ -1,95 +1,114 @@
 # MCP Adapters and Workflows
 
-## Session lifetime
+## Integrated adapter migration and configuration
 
-`MultiServerMCPClient` creates and cleans up a fresh MCP `ClientSession` for
-each tool invocation, including for a configured stdio server that is itself
-stateful. To retain server context across calls, open `client.session()` and
-load tools, resources, or prompts against that explicit session.
+### Python MCP package migration
 
-```python
-from langchain_mcp_adapters.tools import load_mcp_tools
+LangChain 1.4 replaces `MultiServerMCPClient` from `langchain-mcp-adapters` with `MCPAdapter` from `langchain.mcp`. Install with `pip install "langchain[mcp]"` and use `await MCPAdapter(target).list_tools()` for tools ready to pass to `create_agent`. The adapter infers the transport from a URL, a local stdio script, an in-process server, a multiserver `MCPConfig`, or a `fastmcp.Client`. Importing the beta namespace raises `LangChainBetaWarning`.
 
-async with client.session("orders") as session:
-    tools = await load_mcp_tools(session)
-```
+### FastMCP minimum version
 
-## Structured and multimodal results
+*Attribution: `2026-10-langchain-ai-langchain-release-notes`.*
 
-An MCP tool's `structuredContent` is wrapped in `MCPToolArtifact` and exposed
-at `ToolMessage.artifact["structured_content"]`. It is not model-visible unless
-an interceptor copies it into result content. Multipart MCP results are
-normalized into `ToolMessage.content_blocks`, including provider-neutral
-`text` and `image` blocks.
+LangChain 1.4.4 raises the FastMCP minimum to `4.0.11`. Update older FastMCP pins when upgrading the MCP integration.
 
-```python
-for message in result["messages"]:
-    if isinstance(message, ToolMessage) and message.artifact:
-        data = message.artifact["structured_content"]
-        blocks = message.content_blocks
-```
+### Integrated MCP authentication and tool metadata
 
-## Resources and prompts
+The FastMCP-backed adapter supports bearer tokens, OAuth 2.1 with dynamic registration, and `httpx.Auth`, including per-user authentication in deployments. The tools returned by `list_tools()` carry server provenance and annotations such as `destructive_hint` under `tool.metadata["mcp"]`, which can inform approval decisions.
 
-`client.get_resources(server_name, uris=...)` converts MCP resources to
-text- or binary-capable `Blob` objects. `client.get_prompt(server_name, name,
-arguments=...)` converts a server prompt to LangChain messages. With explicit
-sessions, use `load_mcp_resources()` and `load_mcp_prompt()`.
+### Open MCP object arguments
+
+*Attribution: `2026-09-langchain-ai-langchain-release-notes`.*
+
+In 1.4.1, the MCP adapter preserves additional keys in tool arguments whose object schema allows them.
+
+### MCP elicitation through graph interrupts
+
+The integrated `MCPAdapter` turns a server's request for input during a tool call into a LangGraph `interrupt()`. Resume the run with the human response to continue the tool call.
+
+## Standalone adapter connections and interceptors
+
+### HTTP authentication for MCP servers
+
+Put an `httpx.Auth` instance in the server's `auth` connection field to customize HTTP authentication.
 
 ```python
-blobs = await client.get_resources("docs", uris=["file:///guide.md"])
-messages = await client.get_prompt(
-    "docs", "review", arguments={"language": "python"}
-)
-```
+from httpx import BasicAuth
+from langchain_mcp_adapters.client import MultiServerMCPClient
 
-## Runtime-aware tool interceptors
-
-Async functions passed through `tool_interceptors=` wrap MCP execution. They
-receive `MCPToolCallRequest` plus the next handler. `request.runtime` exposes
-context, state, store, config, and tool-call ID. `request.override()` can
-replace arguments or headers. An interceptor can short-circuit with a
-`ToolMessage` or return a LangGraph `Command` to update state or redirect
-execution.
-
-```python
-async def inject_tenant(request: MCPToolCallRequest, handler):
-    request = request.override(args={
-        **request.args,
-        "tenant_id": request.runtime.context.tenant_id,
+def connect_docs(url, username, password):
+    return MultiServerMCPClient({
+        "docs": {"transport": "http", "url": url, "auth": BasicAuth(username, password)},
     })
+```
+
+### Runtime-aware MCP tool interceptors
+
+Register async `(request, handler)` functions with `MultiServerMCPClient(..., tool_interceptors=[...])`, with the first interceptor wrapping the rest. In an agent, `request.runtime` exposes the `ToolRuntime`, and `request.override(...)` can replace tool `args` or set HTTP `headers` before calling the handler.
+
+```python
+from langchain_mcp_adapters.interceptors import MCPToolCallRequest
+
+async def set_search_language(request: MCPToolCallRequest, handler):
+    if request.name == "search":
+        language = request.runtime.context.language
+        request = request.override(args={**request.args, "language": language})
     return await handler(request)
-
-client = MultiServerMCPClient(
-    {...}, tool_interceptors=[inject_tenant]
-)
 ```
 
-## Progress and logging callbacks
+### Graph commands from MCP tool interceptors
 
-Pass `Callbacks` to receive server progress and logging notifications.
-Progress callbacks receive `progress`, optional `total` and `message`, and a
-`CallbackContext`. That context identifies the server and, during a tool call,
-the tool name.
+Short-circuit a call by returning a `ToolMessage` with `tool_call_id=request.runtime.tool_call_id`. To update graph state or route execution, return a `langgraph.types.Command` and put the matching tool message in `update["messages"]`, as in `Command(update={"messages": [reply]}, goto="summarize")`.
+
+## Tool results, resources, and prompts
+
+### Structured MCP tool results
+
+The adapter places the server's `structuredContent` in an `MCPToolArtifact` under `ToolMessage.artifact["structured_content"]`. To expose it to the model, have an interceptor serialize the raw result's `structuredContent` and append it to `result.content` as an `mcp.types.TextContent` block.
+
+### Multimodal MCP tool results
+
+Use `ToolMessage.content_blocks` to read standardized text and image blocks from a multipart MCP tool result. Image blocks can carry `url` or `base64` data.
+
+### MCP resources
+
+`await client.get_resources("docs", uris=["file:///guide.txt"])` returns `Blob` objects with the source URI in `blob.metadata["uri"]` and text available through `blob.as_string()`. Omit `uris` to load all resources, or use `langchain_mcp_adapters.resources.load_mcp_resources(session, uris=...)` with a managed session.
+
+### MCP prompt templates
+
+`await client.get_prompt("docs", "summarize", arguments={"topic": "installation"})` returns LangChain messages populated by the server's prompt template. For an open session, await `langchain_mcp_adapters.prompts.load_mcp_prompt(session, "summarize", arguments=...)`.
+
+## Callbacks and elicitation
+
+### MCP progress and logging callbacks
+
+Pass `Callbacks` from `langchain_mcp_adapters.callbacks` as the client's `callbacks` argument. Both callbacks receive a `CallbackContext` with `server_name` and, during a tool call, `tool_name`.
 
 ```python
-callbacks = Callbacks(
-    on_progress=on_progress,
-    on_logging_message=on_logging_message,
-)
-client = MultiServerMCPClient({...}, callbacks=callbacks)
+from langchain_mcp_adapters.callbacks import Callbacks
+
+async def report_progress(progress, total, message, context):
+    print(context.server_name, context.tool_name, progress, total, message)
+
+async def report_log(params, context):
+    print(context.server_name, params.level, params.data)
+
+callbacks = Callbacks(on_progress=report_progress, on_logging_message=report_log)
 ```
 
-## Interactive elicitation
+### MCP elicitation
 
-An MCP server tool can use `ctx.elicit(message=..., schema=...)` to request
-typed input while running. The client handles it through
-`Callbacks(on_elicitation=...)` and returns `ElicitResult` with `accept` plus
-content, `decline`, or `cancel`.
+In a FastMCP tool, `await ctx.elicit(message=..., schema=Form)` requests user input against a Pydantic schema and exposes accepted values through `result.data`. Register the client's async handler with `Callbacks(on_elicitation=...)` and return `ElicitResult` with action `accept` and the submitted `content`, `decline` for skipped input, or `cancel` for a cancelled operation.
 
 ```python
-async def on_elicitation(mcp_context, params, context):
-    return ElicitResult(action="decline")
+from mcp.types import ElicitResult
 
-callbacks = Callbacks(on_elicitation=on_elicitation)
+def elicitation_handler(ask_user):
+    async def on_elicitation(mcp_context, params, context):
+        data = await ask_user(params.message, params.requestedSchema)
+        if data is None:
+            return ElicitResult(action="decline")
+        return ElicitResult(action="accept", content=data)
+
+    return on_elicitation
 ```

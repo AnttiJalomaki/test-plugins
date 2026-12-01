@@ -1,262 +1,278 @@
 # Buildx, Bake, Imagetools, and Builders
 
-Use this reference for Buildx and Bake configuration, source policies,
-imagetools, exporters, remote builders, and driver behavior.
+## Command migrations and builder operation
 
-## Cache, export, and resource controls
+### Builder alias commands deprecated (Buildx 0.30.0)
 
-### Build-cache space policies (28.0.0)
+`docker buildx install` and `docker buildx uninstall` are deprecated. Invoke Buildx directly with commands such as `docker buildx build` in scripts that relied on the `docker builder` aliases.
 
-`docker buildx prune` adds `reserved-space`, `max-used-space`, and
-`min-free-space` controls alongside `keep-bytes`. The build-prune API renames
-`keep-bytes` to `reserved-space` and exposes the additional limits.
+### Remote builder response timeouts (Buildx 0.32.0)
 
-### Tar exporter creates parent directories (0.30.0)
+Use `--timeout` on supported Buildx commands to set how long the client waits for responses from remote builders. [#3665](https://github.com/docker/buildx/pull/3665)
 
-The tar exporter now creates missing parent directories for its output
-destination, so nested output paths no longer need to be prepared in advance.
+### Persistent storage for Kubernetes builders (Buildx 0.34.0)
 
-### Registry exports skip Docker-store unpacking (0.31.0)
+With persistent storage configured, the Kubernetes driver deploys the builder as a StatefulSet backed by a persistent volume claim.
 
-Images created in the Docker image store are no longer unpacked when the export
-was initialized with `--push` or `-o type=registry`; workflows must not assume
-these registry-oriented exports produced unpacked local content.
+### WSL GPU library mounts (Buildx 0.34.0)
 
-### Replacement-mode local exports (0.35.0)
+Buildx mounts WSL libraries for GPU devices only on local endpoints using the `docker-container` driver.
 
-The local exporter accepts `mode=delete` for build and Bake, replacing the
-destination directory with the build result instead of merging into it. The
-destination must be below the working directory unless
-`--allow=buildx.local.delete` is supplied or the TUI confirms the action;
-multi-platform exports require BuildKit 0.31.0 or later.
+### Removing broken builders (Buildx 0.36.0)
 
-```console
+Use `docker buildx rm` to remove a builder even if the instance is broken.
+
+### Kubernetes build stream termination (Buildx 0.36.0)
+
+The Kubernetes driver stops waiting for a build when its remote exec stream ends.
+
+### Signed release artifacts (Buildx 0.31.0)
+
+Buildx starts publishing signed release artifacts in 0.31.0, enabling signature verification for downloaded artifacts.
+
+### Windows release code signing (Buildx 0.36.0)
+
+Buildx release binaries for Windows are now code-signed.
+
+## Export destinations, image output, and resource limits
+
+### Tar export destination directories (Buildx 0.30.0)
+
+The tar exporter creates missing parent directories for its output file.
+
+```sh
+docker buildx build --output type=tar,dest=out/artifacts/rootfs.tar .
+```
+
+### Replace local export contents (Buildx 0.35.0)
+
+Set `mode=delete` on a local output in Build or Bake to replace the destination contents with the build result, deleting files absent from the export. Destinations outside a subdirectory of the working directory require `--allow=buildx.local.delete` or confirmation in the terminal UI, and multi-platform exports in this mode require BuildKit 0.31.0 or later.
+
+```sh
 docker buildx build --output type=local,dest=./out,mode=delete .
 ```
 
-### Per-build CPU and memory limits (0.35.0)
+### Registry exports skip local unpacking (Buildx 0.31.0)
 
-Build requests can set CPU and memory limits with the build command's
-`--resource` flag or a Bake target's `resource` key. This requires BuildKit
-0.31.0 or later and Dockerfile 1.25.0 or later.
+Exporting to the Docker image store with `--push` or `-o type=registry` now skips unpacking the image layers into the local store.
 
-## Builder setup and operation
+### OCI layout paths containing `@` (Buildx 0.31.0)
 
-### Builder alias installation is deprecated (0.30.0)
+Builds can use OCI layout paths containing a literal `@` character.
 
-`docker buildx install` and `docker buildx uninstall` are deprecated. Invoke
-`docker buildx` directly instead of relying on aliases under `docker builder`.
+### Image ID files with the containerd image store (Buildx 0.36.0)
 
-### GitHub Actions provenance payloads (0.30.0)
+The `docker` driver writes the requested `--iidfile` when using the containerd image store.
 
-The `docker-container` driver can add a GitHub Actions payload to provenance
-with `provenance-add-gha=true`.
+### OCI artifact defaults in 0.36.1 (Buildx 0.36.0)
 
-```console
-docker buildx create --driver=docker-container --driver-opt=provenance-add-gha=true
+Set `BUILDX_NO_DEFAULT_OCI_ARTIFACT` to make the image exporter default to `oci-artifact=false`. An explicit `oci-artifact` option takes precedence.
+
+```sh
+BUILDX_NO_DEFAULT_OCI_ARTIFACT=true docker buildx build --output type=image,name=example/app:latest .
 ```
 
-### Remote-builder timeouts (0.32.0)
+### CPU and memory limits for builds (Buildx 0.35.0)
 
-Many Buildx commands now accept `--timeout` to bound how long they wait for
-responses from remote builders.
+Use `--resource` with `docker buildx build` or the `resource` key in a Bake target to set CPU and memory limits. This requires BuildKit 0.31.0 or later and Dockerfile frontend 1.25.0 or later.
 
-### Generally available DAP debugging (0.33.0)
+## Imagetools, registry credentials, and provenance
 
-Buildx's DAP debugger no longer requires the experimental-features flag, so
-build debugging can be used without that opt-in.
+### Attestations and signatures in image creation (Buildx 0.30.0)
 
-### Persistent Kubernetes builders (0.34.0)
+`docker buildx imagetools create` now preserves attestation manifests and existing Cosign signatures for the manifests it copies.
 
-The Kubernetes driver adds persistent-storage options that change its builder
-deployment to a StatefulSet backed by a persistent volume claim.
+### Image creation metadata (Buildx 0.32.0)
 
-## Bake variables, paths, and expressions
+Use `docker buildx imagetools create --metadata-file` to write the resulting image descriptor and digest to a file for use in subsequent commands.
 
-### Direct and isolated Bake variables (0.31.0)
+```sh
+docker buildx imagetools create --metadata-file image-metadata.json \
+  --tag registry.example.com/team/app:release registry.example.com/team/app:staging
+```
 
-`docker buildx bake --var NAME=VALUE` sets Bake variables from the command line
-instead of requiring environment variables. Bake can also disable environment
-lookups when evaluation must ignore the host environment.
+### OCI layouts in Imagetools (Buildx 0.33.0)
 
-```console
+`docker buildx imagetools inspect` can read an image from a local OCI layout. `docker buildx imagetools create` accepts OCI layout paths as sources or destinations and can mix them with registry references.
+
+### Descriptor file validation in Imagetools (Buildx 0.36.0)
+
+Imagetools applies stricter validation to descriptors loaded from files.
+
+### Scoped registry credentials and automatic fallback (Buildx 0.31.0; Buildx 0.32.0)
+
+Buildx 0.31.0 can load separate client configurations for specific repositories or authentication scopes. When pulling build images from Hardened Images (`dhi.io`) or Scout registries, Buildx falls back to Docker Hub credentials if it finds no registry-specific credentials.
+
+In Buildx 0.32.0, Imagetools honors scoped registry credentials and uses the same automatic credential fallback for Hardened Images registries as build commands.
+
+### GitHub Actions payload in build provenance (Buildx 0.30.0)
+
+Set `provenance-add-gha=true` on a `docker-container` builder to include the GitHub Actions payload in build provenance.
+
+```sh
+docker buildx create --name ci --driver docker-container --driver-opt=provenance-add-gha=true
+```
+
+## Bake variables, paths, and build contexts
+
+### Unset typed variables in Bake (Buildx 0.30.0)
+
+A typed Bake variable retains its declared type even when it has no value, so evaluating an unset variable no longer panics because its type was lost.
+
+### Bake variable overrides (Buildx 0.31.0)
+
+Use `--var` to set a declared Bake variable for a single invocation.
+
+```sh
 docker buildx bake --var VERSION=1.2.3
 ```
 
-### Semantic-version comparisons in Bake (0.31.0)
+### Bake environment lookup (Buildx 0.31.0)
 
-The Bake standard library adds `semvercmp`, allowing Bake definitions to
-compare semantic versions without external preprocessing.
+Bake can disable host environment lookups when resolving variables, making variable resolution independent of values exported by the caller.
 
-### Bake time functions (0.33.0)
+### Semantic version comparison in Bake (Buildx 0.31.0)
 
-Bake expressions add the `formattimestamp` and `unixtimestampparse` builtins,
-allowing time values to be handled directly in Bake definitions.
+Use `semvercmp("1.10.0", "1.9.0")` in Bake HCL to compare strings by semantic version order.
 
-### Overridable Bake secret sources (0.36.0)
+### Bake timestamp functions (Buildx 0.33.0)
 
-Bake overrides can now replace the source of an already-declared secret,
-allowing callers to redirect the secret without editing the Bake definition.
+Bake HCL adds `formattimestamp` for formatting timestamps and `unixtimestampparse` for parsing Unix timestamps.
 
-### Bake-file-relative paths (0.36.0)
+### Bake secret source overrides (Buildx 0.36.0)
 
-Set `BUILDX_BAKE_FILE_RELATIVE_PATHS=true` to resolve files relative to the Bake
-file instead of the current working directory.
+Bake can override the source of a declared build secret while retaining its ID.
 
-```console
-BUILDX_BAKE_FILE_RELATIVE_PATHS=true docker buildx bake -f ./build/docker-bake.hcl
+### Paths relative to the Bake file (Buildx 0.36.0)
+
+Set `BUILDX_BAKE_FILE_RELATIVE_PATHS=true` to resolve relative paths from the Bake file's directory.
+
+```sh
+BUILDX_BAKE_FILE_RELATIVE_PATHS=true docker buildx bake -f config/docker-bake.hcl
 ```
 
-## Source policies
+### Git authentication across Bake remotes (Buildx 0.32.0)
 
-### Experimental Rego source policies (0.31.0)
+Bake now selects the Git authentication token for the relevant remote when a build uses remotes on different hosts.
 
-Buildx can enforce build source policies written in Rego. In this release policy
-support is experimental and only local build contexts load policies; a matching
-`Dockerfile.rego` or named-Dockerfile policy such as `app.Dockerfile.rego` is
-loaded automatically, while `build --policy` supplies policy configuration
-explicitly.
+### Named build contexts across projects (Buildx 0.32.0)
 
-```console
-docker buildx build --policy ./policy.rego .
+With Dockerfile frontend 1.22 or later, named contexts get distinct shared keys across projects. Projects can reuse a context name without overwriting each other's context destinations.
+
+### Local subdirectory contexts in remote Bake builds (Buildx 0.32.0)
+
+Remote Bake builds now use the correct parent directory when copying a local subdirectory supplied as a named context.
+
+### Named context URLs in Bake request metadata (Buildx 0.32.0)
+
+Bake records the original URLs of named contexts sent as build inputs in the request metadata.
+
+### Subdirectory paths in remote Bake builds (Buildx 0.33.0)
+
+Remote Bake preserves subdirectory paths in Git contexts and resolves context contents consistently when a build context path selects a subdirectory.
+
+### Private Git build authentication in 0.32.1 (Buildx 0.32.0)
+
+Buildx 0.32.1 fixes an authentication failure that could occur when building directly from a private Git repository with secret credentials.
+
+### Empty `BUILDKIT_SYNTAX` overrides (Buildx 0.33.0)
+
+Buildx accepts an explicitly empty `BUILDKIT_SYNTAX` build argument override.
+
+```sh
+docker buildx build --build-arg BUILDKIT_SYNTAX= .
 ```
 
-Bake also auto-loads matching policies and accepts a target `policy` key. The
-new `docker buildx policy eval` and `docker buildx policy test` subcommands
-support policy authoring and testing.
+### Proxy build argument overrides (Buildx 0.33.0)
 
-### Policies for remote sources (0.32.0)
+Buildx detects proxy build argument overrides case-insensitively.
 
-Rego source policies can now validate builds whose sources are remote Git
-repositories or HTTP resources; policy enforcement is no longer limited to
-local build contexts.
+## Source policies and signature verification
 
-### Attestation-aware policies (0.32.0)
+### Experimental Rego source policies (Buildx 0.31.0)
 
-New Rego builtins validate signed Sigstore bundle attestations for HTTP
-artifacts and can automatically fetch attestations from the GitHub API. Policies
-can also inspect `input.image.provenance` and use provenance materials as
-secondary inputs; provenance policy inputs require BuildKit 0.28 or later.
+Builds with a local context can enforce Rego source policies and automatically load a matching file such as `Dockerfile.rego` or `app.Dockerfile.rego`. Supply additional policy configuration through `build --policy` or a Bake target's `policy` key, and check policies with `buildx policy eval` and `buildx policy test`.
 
-### PGP verification in source policies (0.33.0)
-
-Policy evaluation adds the `verify_http_pgp_signature` builtin for verifying PGP
-signatures on HTTP sources.
-
-### Policy evaluation inputs and flags (0.33.0)
-
-`docker buildx policy eval` accepts `--platform` to select the platform of
-evaluated image sources and `-f -` to read a policy from standard input. The
-long flag `--filename` is renamed to `--file`; the old name remains deprecated.
-
-```console
-docker buildx policy eval --platform linux/amd64 -f - docker.io/library/alpine:latest < policy.rego
+```sh
+docker buildx build -f app.Dockerfile .
 ```
 
-### Default verification for Docker pipeline images (0.34.0)
+### Rego policies for remote build contexts (Buildx 0.32.0)
 
-Buildx can apply a default source policy that cryptographically verifies the
-Docker-provided `docker/dockerfile`, `docker/dockerfile-upstream`, and
-`docker/buildkit-syft-scanner` images before builds use them. This is opt-in
-through `BUILDX_DEFAULT_POLICY` in this release, but is intended to become the
-default later.
+Rego source policies can now validate builds whose context is a remote Git repository or HTTP source.
 
-### Global policy options for Bake (0.34.0)
+### Sigstore attestations for HTTP sources (Buildx 0.32.0)
 
-`docker buildx bake` adds `--policy`, allowing policy evaluation options to be
-supplied globally rather than only through automatic discovery or target
-configuration.
+Rego policies can use built-ins to verify signed Sigstore bundle attestations for artifacts fetched over HTTP. Attestations can also be fetched automatically through the GitHub API. [#3657](https://github.com/docker/buildx/pull/3657)
 
-### Source-policy control of build-step network traffic (0.35.0)
+### Image provenance in Rego policies (Buildx 0.32.0)
 
-With BuildKit 0.31.0 or later, a source policy can opt into the exec proxy by
-returning `caps: {"exec.proxy": true}` in its evaluation decision, after which
-ordinary `input.http` policy rules can control requests made by build steps. A
-whole builder can instead opt in when it is created.
+With BuildKit 0.28 or later, use `input.image.provenance` to check individual fields in an image's provenance attestation. Policies can also access the attestation's materials as secondary inputs.
 
-```console
-docker buildx create --buildkitd-flags '--proxy-network'
+### Policy violation diagnostics (Buildx 0.32.0)
+
+When a policy violation stops a build, the error identifies the failing step and includes the last policy logs.
+
+### PGP verification in Rego policies (Buildx 0.33.0)
+
+Use the `verify_http_pgp_signature` builtin in a Rego source policy to verify PGP signatures for artifacts fetched over HTTP.
+
+### Policy evaluation flags (Buildx 0.33.0)
+
+Use `--platform` to select the platform for image sources evaluated by `docker buildx policy eval`. Use `-f -` to read the policy from stdin, and replace the deprecated `--filename` with `--file` in scripts.
+
+```sh
+docker buildx policy eval --platform linux/arm64 -f - "$IMAGE_SOURCE" < Dockerfile.rego
 ```
 
-### Authenticity checks for BuildKit release images (0.36.0)
+### Opt-in signature verification for build pipeline images (Buildx 0.34.0; Buildx 0.36.0)
 
-The default source policy can now validate BuildKit release images when
-`docker buildx create` creates a `docker-container` builder. This extends
-authenticity checking to the BuildKit image used by the builder.
+In Buildx 0.34.0, set `BUILDX_DEFAULT_POLICY` to opt in to signature verification before Buildx uses the `docker/dockerfile` and `docker/dockerfile-upstream` frontends or the `docker/buildkit-syft-scanner` image for SBOM generation. The policy checks that these images are authentic releases signed by `docker/github-builder`.
 
-### Source-policy language additions (0.36.0)
+In Buildx 0.36.0, when enabled, the default source policy also verifies the authenticity of BuildKit release images used by `docker buildx create --driver docker-container`.
 
-Source policies now support the `array.flatten` builtin and OPA template
-strings, making both forms available when authoring policy rules.
+### Global Bake policy options (Buildx 0.34.0)
 
-## Imagetools, attestations, and OCI layouts
+Use `docker buildx bake --policy` to supply policy evaluation options for the entire Bake invocation.
 
-### `imagetools create` preserves supply-chain metadata (0.30.0)
+### Network policy for build steps (Buildx 0.35.0)
 
-`docker buildx imagetools create` now preserves attestation manifests and
-Cosign-based manifest signatures when assembling a new image.
+With BuildKit 0.31.0 or later, include `{"caps": {"exec.proxy": true}}` in the evaluation decision returned by `Dockerfile.rego` so its `input.http` policy rules can govern requests from `RUN` steps. To enable the proxy for an entire builder, pass `--buildkitd-flags '--proxy-network'` when creating it.
 
-### Imagetools metadata files (0.32.0)
-
-`docker buildx imagetools create` accepts `--metadata-file`, allowing automation
-to capture properties such as the created image's descriptor and digest without
-scraping human-readable output.
-
-```console
-docker buildx imagetools create --tag registry.example/app:latest --metadata-file metadata.json alpine:latest
+```sh
+docker buildx create --driver docker-container --buildkitd-flags '--proxy-network'
 ```
 
-### Imagetools registry authentication (0.32.0)
+### Arrays and template strings in source policies (Buildx 0.36.0)
 
-Imagetools now uses the same authentication libraries as build commands, adding
-support for scoped credentials and automatic credential fallback for Docker
-Hardened Image registries.
+Rego source policies can use the `array.flatten` builtin and OPA template strings.
 
-### OCI layouts in imagetools (0.33.0)
+### Local source policy files on Windows (Buildx 0.36.0)
 
-`docker buildx imagetools create` and `inspect` now support OCI layout paths as
-sources and destinations, including workflows that combine an OCI layout with
-registry references.
+Buildx can load local source policy files on Windows.
 
-### Stricter file-loaded descriptors in imagetools (0.36.0)
+## DAP debugger
 
-Imagetools commands now perform additional validation on descriptor inputs
-loaded from files. Automation that supplied descriptors accepted by older
-releases may now receive a validation error.
+### Generally available DAP debugger (Buildx 0.33.0)
 
-### Opting out of default OCI artifacts (0.36.0)
+Run `docker buildx dap` with experimental features disabled. The Debug Adapter Protocol debugger is generally available.
 
-Buildx 0.36.1 adds `BUILDX_NO_DEFAULT_OCI_ARTIFACT` as an alternative to
-`oci-artifact=false` when that option has not been set explicitly.
+### Debugger stepping and breakpoint verification (Buildx 0.30.0)
 
-```console
-BUILDX_NO_DEFAULT_OCI_ARTIFACT=true docker buildx build .
-```
+Debug Adapter Protocol (DAP) requests for step over (`next`), step in, and step out now respect breakpoints. Breakpoint verification also runs when `stopOnEntry` is enabled.
 
-## Context identity and credentials
+### Terminal requests in standalone debugging (Buildx 0.30.0)
 
-### Scoped registry credentials and fallback (0.31.0)
+When `docker buildx dap` runs in standalone mode, it can send a `runInTerminal` reverse request to the DAP client.
 
-Buildx can load Docker configurations scoped to particular repositories or
-authorization scopes, allowing credentials to be constrained more narrowly.
-For builds using Docker Hardened Images or Docker Scout registries,
-authentication falls back to Docker Hub credentials when no registry-specific
-credentials are available.
+### Debugger response when clearing breakpoints (Buildx 0.30.0)
 
-### Project-scoped named contexts (0.32.0)
+Clearing breakpoints with `setBreakpoints` now returns an empty breakpoint list.
 
-Named contexts in different projects now receive distinct shared keys instead
-of colliding solely because they have the same context name. This prevents
-destination overwrites across projects at some performance cost and requires
-Dockerfile 1.22 or later.
+### Debugger inputs and exec on COPY (Buildx 0.30.0)
 
-### Named-context source metadata (0.32.0)
+The debugger executes all inputs for the current instruction when it suspends on a line. The debugger's `exec` command now works while suspended on a `COPY` instruction.
 
-Bake now preserves the original URL of named contexts sent as inputs in request
-metadata, allowing consumers of that metadata to retain the remote source
-identity.
+### Debugger pause on missing COPY files (Buildx 0.30.0)
 
-### 0.32.1 private Git credential fix (0.32.0)
-
-Buildx 0.32.1 fixes possible failures when secret credentials are used to build
-directly from a private Git repository as the remote source.
+The debugger pauses at the `COPY` instruction when a source file is missing.

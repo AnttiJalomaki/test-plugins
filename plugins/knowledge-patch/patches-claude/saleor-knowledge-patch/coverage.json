@@ -2,9 +2,9 @@
   "patch": "saleor-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-24T23:37:29Z",
+  "built_at": "2026-12-01T02:01:09Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r3"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "3.21.0": {
@@ -24,6 +24,21 @@
     },
     "upcoming-3.24": {
       "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-saleor-saleor-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-saleor-saleor-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-saleor-saleor-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }

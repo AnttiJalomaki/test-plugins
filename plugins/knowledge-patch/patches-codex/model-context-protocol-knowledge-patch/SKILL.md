@@ -8,196 +8,219 @@ metadata:
 ---
 
 
-# Model Context Protocol Compatibility Guidance
+# Model Context Protocol compatibility
 
-Use this skill when implementing or reviewing MCP authorization, transports,
-schemas, tools, elicitation, sampling, or tasks. Match behavior to the negotiated
-protocol revision; requirements that changed between revisions are called out
-explicitly.
+Load this skill when implementing or updating MCP clients, servers, authorization,
+HTTP transports, interactive operations, or schema validators. Consult the
+attributed reference entries for behavior that depends on the protocol revision.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Authorization](references/authorization.md) | OAuth profile, discovery, registration, token binding, scopes, and step-up authorization |
-| [Interactive operations](references/interactive-operations.md) | Tools, content, progress, completion, elicitation, sampling, tasks, and presentation metadata |
-| [Protocol revisions and schemas](references/protocol-revisions-and-schemas.md) | Batching, lifecycle requirements, metadata, schema dialect, parameter schemas, and revision status |
-| [Transport, sessions, and subscriptions](references/transport-sessions-and-subscriptions.md) | Streamable HTTP, SSE, framing, sessions, cancellation, security, and legacy fallback |
+| [Authorization](references/authorization.md) | OAuth discovery, PKCE, registration, token and issuer binding, resource indicators, scope consent |
+| [Interactive operations](references/interactive-operations.md) | Progress, completion, form and URL elicitation, sampling, experimental core tasks, tasks extension |
+| [Protocol revisions and schemas](references/protocol-revisions-and-schemas.md) | Lifecycle, discovery, capabilities, schemas, tool results, errors, caching, display metadata, tracing |
+| [Transport, sessions, and subscriptions](references/transport-sessions-and-subscriptions.md) | HTTP bodies and headers, sessions, SSE routing and recovery, subscriptions, logging, legacy transport |
 
-## Breaking changes and required behavior
+## Breaking changes in `2026-07-28`
 
-### JSON-RPC batching is revision-sensitive
+### Stateless requests and server discovery
 
-The 2025-03-26 revision added top-level JSON-RPC batches, but the 2025-06-18
-revision removed them. For 2025-06-18, send each request, notification, or
-response as a separate JSON-RPC message rather than a top-level array.
+`initialize` and `notifications/initialized` are removed. Send these keys in
+every request's `params._meta`:
 
-Streamable HTTP framing for 2025-06-18 likewise requires each POST body to
-contain one JSON-RPC request, notification, or response.
+- `io.modelcontextprotocol/protocolVersion`
+- `io.modelcontextprotocol/clientCapabilities`
+- `io.modelcontextprotocol/clientInfo` (optional but recommended)
 
-### The lifecycle operation is mandatory
+Servers should include `io.modelcontextprotocol/serverInfo` in result metadata
+and return `UnsupportedProtocolVersionError` on a version mismatch.
+Servers must implement `server/discover` to advertise supported protocol
+versions, capabilities, and identity. Clients may call it before other
+operations to select a version or use it as a compatibility probe over stdio.
 
-For 2025-06-18, the lifecycle operation requirement is **MUST**, strengthened
-from **SHOULD**. Treat the operation as required for implementations targeting
-that revision.
+```json
+{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+```
 
-### Separate tool execution errors from protocol errors
+### HTTP state, streams, and subscriptions
 
-For 2025-11-25, return tool-call input validation failures as Tool Execution
-Errors rather than Protocol Errors so the failure can be inspected and the tool
-input corrected.
+Streamable HTTP drops MCP sessions and `Mcp-Session-Id`. Tools, prompts, and
+resources lists can no longer vary by connection. Carry cross-call state with
+explicit server-minted handles passed as ordinary tool arguments.
 
-### Use the current schema organization
+SSE event IDs, `Last-Event-ID` resumption, and message redelivery are removed.
+A broken response stream loses the in-flight request; the client must issue a
+new request with a fresh JSON-RPC ID.
 
-JSON Schema 2020-12 is the default dialect for 2025-11-25 MCP schemas unless
-another dialect is selected explicitly. Request payload schemas are standalone
-parameter schemas rather than being coupled to RPC method definitions.
+Use the long-lived POST response to `subscriptions/listen` in place of the HTTP
+GET stream, `resources/subscribe`, and `resources/unsubscribe`. Opt in with
+`toolsListChanged`, `promptsListChanged`, `resourcesListChanged`, or
+`resourceSubscriptions`. The server acknowledges the subscription and tags
+notifications with `io.modelcontextprotocol/subscriptionId`. Request-scoped
+progress and log messages continue on their own request's response stream.
 
-### Stable revision status
+Streamable HTTP POSTs use `Mcp-Method` and `Mcp-Name` routing headers.
+Tool parameters can supply custom headers through `x-mcp-header`.
 
-The 2026-07-28 protocol revision is stable. Behavior previously published in
-its release candidate is no longer prerelease guidance.
+### Multi round-trip requests and URL interactions
+
+A server needing roots, sampling, or elicitation returns an `InputRequiredResult`
+with `resultType: "input_required"` and requests in `inputRequests`. Retry the
+original operation with answers in `inputResponses`. Successful results require
+`resultType`, using `"complete"` for ordinary results. Clients must treat omitted
+discriminators from earlier revisions as `"complete"`.
+
+URL elicitation drops `elicitationId` and `notifications/elicitation/complete`.
+Retry the original request to learn the outcome of the out-of-band interaction.
+Servers needing correlation across retries can encode their own identifier in
+`requestState`.
+
+### Tasks extension and errors
+
+Tasks move out of core into the official `io.modelcontextprotocol/tasks`
+extension. Poll `tasks/get` and send client input with `tasks/update`.
+The extension drops `tasks/result` and `tasks/list`; servers may return task
+handles without per-request opt-in. Advertise optional protocol extensions in
+the `extensions` field of `ClientCapabilities` and `ServerCapabilities`.
+
+Missing-resource errors change from `-32002` to `-32602` (`Invalid Params`).
+Use `-32000` through `-32019` for implementation-defined server errors and reserve
+`-32020` through `-32099` for MCP, with existing SDK usage grandfathered.
+The stable codes are `-32020` for `HeaderMismatch`, `-32021` for
+`MissingRequiredClientCapability`, and `-32022` for `UnsupportedProtocolVersion`.
+The schema includes `HeaderMismatchError`.
+
+### Tool schemas and cache hints
+
+Tool `inputSchema` and `outputSchema` accept any JSON Schema 2020-12 keywords;
+`structuredContent` accepts any JSON value. Validators must account for the
+revision's `$ref` resolution requirements and resource bounds for schema
+composition keywords. The generated `schema.json` accepts fractional numeric
+`minimum`, `maximum`, and `default` values.
+
+`tools/list`, `prompts/list`, `resources/list`, `resources/read`, and
+`resources/templates/list` results require `ttlMs` and `cacheScope`.
+Use `ttlMs` as a freshness hint in milliseconds and `cacheScope` (`"public"` or
+`"private"`) to determine whether a shared cache may store the result.
+List-change notifications complement these hints. Servers should return
+`tools/list` entries in a deterministic order so clients can reliably cache them.
+
+## Deprecations and removed methods in `2026-07-28`
+
+- Prefer Client ID Metadata Documents. OAuth Dynamic Client Registration remains
+  available for authorization servers without document support. When registering
+  dynamically, the client must set the appropriate `application_type` for its
+  redirect URIs.
+- Avoid adding Roots, Sampling, or Logging to new implementations. Pass file or
+  directory inputs via tool arguments, resource URIs, or server configuration.
+  Integrate directly with a model API for sampling; use stderr over stdio or
+  OpenTelemetry for logging.
+- `includeContext` values `"thisServer"` and `"allServers"` are formally
+  deprecated. Omit the field or use `"none"`.
+- Remove calls to `ping` and `logging/setLevel`; stop sending
+  `notifications/roots/list_changed`. Set `io.modelcontextprotocol/logLevel`
+  in a request's `_meta` to receive `notifications/message` for that request.
+  Servers must suppress those messages when the field is absent.
+- Legacy HTTP+SSE is formally classified as Deprecated. Migrate to Streamable HTTP.
 
 ## Authorization quick reference
 
-### Choose credentials by transport
+In `2025-06-18`, MCP clients must implement RFC 8707 Resource Indicators.
+Send `resource` in both authorization and token requests even if the
+authorization server lacks Resource Indicators support. Use the most specific
+canonical MCP URI available, including a path identifying a particular server, and omit
+a trailing slash unless it changes the resource's meaning.
 
-Authorization is optional. HTTP transports that implement it should use OAuth
-2.1, while stdio implementations should obtain credentials from the
-environment. PKCE is required for every client.
+In `2025-11-25`, a challenge is optional for protected resource metadata discovery.
+If it omits `resource_metadata`, the client must try
+`/.well-known/oauth-protected-resource` with the MCP endpoint path appended,
+then at the origin root. Authorization-server discovery supports OpenID Connect
+Discovery 1.0; clients must verify PKCE support through
+`code_challenge_methods_supported` in both supported metadata formats before
+authorizing. Use `S256` when technically capable.
 
-Servers may use authorization-code grants for users or client-credentials
-grants for applications. Authorization-required or invalid-token responses use
-HTTP 401.
+Clients supporting all registration options should try pre-registered
+credentials, then a metadata document when
+`client_id_metadata_document_supported` is true, then dynamic registration when
+`registration_endpoint` is available, then user-entered credentials.
+Host the document at an HTTPS URL with a path and use that exact URL as
+`client_id` in both the OAuth request and the document (`2025-11-25`).
 
-### Authenticate every HTTP request
+Treat the challenge's `scope` as authoritative for the current request.
+If absent, use all of the resource's `scopes_supported` when present; otherwise
+omit the scope parameter. At runtime, servers should send HTTP 403 with a Bearer
+challenge carrying `error="insufficient_scope"`, `scope`, and `resource_metadata`.
+Clients acting for a user should try reauthorization and limit retries of the
+original request (`2025-11-25`).
 
-Send `Authorization: Bearer <access-token>` on every HTTP request, including
-requests made within an established MCP session. Never place the token in the
-query string.
-
-Invalid or expired tokens receive HTTP 401; insufficient scope receives HTTP
-403. A server delegating authorization must issue its own token bound to the
-upstream session and synchronize both tokens' validity and lifecycle.
-
-### Bind tokens to the MCP resource
-
-For the 2025-06-18 authorization profile, every authorization and token request
-must include the RFC 8707 `resource` parameter, even when the authorization
-server does not support it. Use the most specific canonical absolute MCP URI,
-including a distinguishing path when needed and no fragment.
-
-The MCP server must reject tokens not issued for that resource and must not pass
-the inbound token through to an upstream API.
-
-### Discover authorization metadata
-
-For 2025-06-18, an authorized MCP server must publish RFC 9728 metadata with at
-least one `authorization_servers` entry and advertise that metadata in a 401
-`WWW-Authenticate` header. The client chooses an advertised authorization
-server and uses its RFC 8414 metadata.
-
-For 2025-11-25, support both the challenge's `resource_metadata` value and
-protected-resource well-known discovery. Follow the MCP-path and origin-root
-fallback order, then the documented OAuth and OIDC issuer-path order in the
-[authorization reference](references/authorization.md).
-
-### Register clients and handle scope escalation
-
-For 2025-11-25 clients and authorization servers without a prior relationship,
-Client ID Metadata Documents are the preferred registration path when
-`client_id_metadata_document_supported` is true. Dynamic registration and
-user-entered credentials are fallbacks.
-
-For initial authorization, use the scope from the 401 challenge; otherwise
-request all `scopes_supported` values or omit `scope` when that metadata field
-is absent. On an insufficient-scope challenge, user-facing clients should
-reauthorize with the increased scope set and retry with a small retry limit.
-
-## Streamable HTTP quick reference
-
-### POST and GET roles
-
-Streamable HTTP replaces HTTP+SSE with one MCP endpoint supporting POST and
-GET. Each client message uses a fresh POST with `Accept` listing
-`application/json, text/event-stream`.
-
-Accepted notification- or response-only input returns an empty HTTP 202. A
-request returns either one JSON response or an SSE stream; clients must support
-both forms.
-
-A client may separately GET with `Accept: text/event-stream` for
-server-initiated traffic. A server without that stream returns HTTP 405. The GET
-stream must not carry ordinary JSON-RPC responses except while replaying a
-previous request's stream.
-
-### Carry session and revision headers
-
-When initialization returns `Mcp-Session-Id`, repeat it on every later HTTP
-request. A required missing ID should produce HTTP 400; a terminated or expired
-ID produces HTTP 404 and requires new initialization without an ID.
-
-After initialization, send `MCP-Protocol-Version` on every subsequent HTTP
-request. Without other version information, a missing header means
-`2025-03-26`; an invalid or unsupported value produces HTTP 400.
-
-### Resume and cancel explicitly
-
-Reconnect SSE with GET plus `Last-Event-ID`. Replay is confined to the
-disconnected stream. Dropping the stream does not cancel its request; send an
-explicit `CancelledNotification` to cancel.
-
-For pollable SSE, honor the server's `retry` delay before reconnecting, whether
-the original stream came from POST or GET.
-
-### Enforce HTTP security
-
-Validate `Origin` on every incoming connection. Return HTTP 403 when rejecting
-an invalid `Origin`. Local servers should bind to `127.0.0.1`, authenticate
-connections, serve authorization endpoints over HTTPS, and accept only
-localhost or HTTPS redirect URIs.
+In `2026-07-28`, authorization servers should include `iss` on authorization
+responses. Clients must validate it against the recorded issuer when present
+before redeeming the code. Key stored client credentials by issuer, use them
+only with that issuer, and register again when the authorization server changes.
 
 ## Interactive operations quick reference
 
-### Advertise capabilities before use
+### Form and URL elicitation in `2025-11-25`
 
-Use `completions` to advertise argument-completion support, and check it before
-relying on completion requests. Later completion requests can use `context` for
-previously resolved variables.
+Advertise `capabilities.elicitation.form: {}` and/or
+`capabilities.elicitation.url: {}`. Empty `elicitation` advertises form only;
+omitted `params.mode` means `"form"`. Clients must return `-32602` for an
+unsupported mode. Forms support titled or untitled single-select and
+multi-select enums; handle both kinds in `ElicitResult`. Form schemas can set
+`default` on string, number, and enum fields.
 
-A client advertises `capabilities.elicitation` before a server sends nested
-`elicitation/create`. For 2025-11-25, negotiate form and URL modes explicitly;
-the legacy empty capability object is form-only and an omitted request `mode`
-defaults to `"form"`.
+URL-mode requests contain `mode: "url"`, `elicitationId`, `url`, and `message`.
+An `accept` response omits `content` and records consent to navigate. Completion
+may arrive separately via `notifications/elicitation/complete` with
+`params.elicitationId`; clients must ignore unknown or already-completed IDs.
+Clients must show the full URL before asking for consent, skip automatic
+prefetching, and use a browser context that keeps page contents and user input
+private from the client and model. Servers must verify that the user completing
+the interaction is the same user who requested it.
 
-Clients advertise `sampling: {tools: {}}` before servers include sampling tools
-or `toolChoice`. Tasks are experimental in 2025-11-25 and require capability
-negotiation by request category.
+### Tool-enabled sampling in `2025-11-25`
 
-### Return structured and linked tool results
+Supply sampling tools in `tools` and control tool selection with `toolChoice`.
+Send tool-enabled sampling only to clients advertising
+`capabilities.sampling.tools: {}`. After assistant `tool_use` blocks, the next
+message must have role `user` and contain only `tool_result` blocks, with a
+matching `toolUseId` for every tool-use `id`. Clients should return `-32602` for
+missing results or mixed content.
 
-A tool may declare `outputSchema` and return a matching JSON object in
-`structuredContent`. Servers must conform to the schema, clients should
-validate it, and servers should also serialize the JSON into a text content
-item for older clients.
+### Experimental core tasks in `2025-11-25`
 
-A tool result may contain a `resource_link` with a fetchable or subscribable
-URI and resource annotations. The linked resource is not guaranteed to appear
-in `resources/list`.
+Tasks are experimental in this revision. Under `capabilities.tasks.requests`,
+servers advertise `tools.call`; clients advertise `sampling.createMessage`
+and/or `elicitation.create`, each as `{}`. Listing and cancellation have separate
+opt-ins at `capabilities.tasks.list` and `capabilities.tasks.cancel`.
 
-### Preserve sampling tool-message order
+With `capabilities.tasks.requests.tools.call` advertised, apply the tool's
+`execution.taskSupport`: omitted means `"forbidden"`, `"optional"` permits either
+form, and calling a `"required"` tool without augmentation returns `-32601`.
+Poll `tasks/get`, respecting `pollInterval` in milliseconds when supplied;
+`notifications/tasks/status` are optional. On `input_required`, call
+`tasks/result` so the receiver can send follow-up requests while the response
+waits for a terminal state. See the reference for retention, correlation,
+cancellation, access rules, and the later tasks extension.
 
-A sampling tool use must be followed, before any other message, by exactly one
-matching tool result. A tool-result message must contain only tool results;
-violations use `-32602`.
+## Tool results and HTTP compatibility
 
-### Poll task results
+In `2025-06-18`, when a tool declares `outputSchema`, the server must return
+conforming `structuredContent`; the client should validate it. For older clients,
+also return serialized JSON in a text block in `content`. A `resource_link` URI
+can be fetched or subscribed to directly and may be absent from `resources/list`.
+Servers returning embedded `resource` items in tool results should implement
+the `resources` capability.
 
-An accepted augmented request returns `result.task` immediately. Poll
-`tasks/get` while respecting `pollInterval`; optional status notifications do
-not replace polling. `tasks/result` blocks until a terminal state and then
-returns exactly the underlying result or JSON-RPC error.
+In `2025-11-25`, report invalid tool arguments as tool execution errors so the
+model can correct the input and retry. Interpret schemas without an explicit
+dialect as JSON Schema 2020-12.
 
-Read [interactive operations](references/interactive-operations.md) for task
-capability shapes, status transitions, related-task metadata, URL elicitation,
-form schemas, sampling content, and the remaining presentation fields.
+In `2025-06-18`, send the negotiated revision in `MCP-Protocol-Version` on each
+HTTP request after initialization. If absent and the server cannot determine
+the version from session state or another source, it should assume `2025-03-26`.
+A supplied invalid or unsupported version must receive HTTP 400.
+In `2025-11-25`, a Streamable HTTP server must return HTTP 403 Forbidden when
+the `Origin` header is invalid.

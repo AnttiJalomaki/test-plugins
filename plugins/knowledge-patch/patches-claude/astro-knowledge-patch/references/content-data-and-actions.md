@@ -1,81 +1,203 @@
 # Content, data, and Actions
 
-## Controlling `glob()` entry IDs (5.0-guides)
+## Collection setup and validation
 
-`glob()` derives URL-friendly IDs from filenames. An entry's `slug` field
-overrides that generated ID. For collection-wide control, `generateId`
-receives the source entry path and can preserve case or apply another mapping:
+### TypeScript settings for collections (5.0-guides)
+
+With Astro's base TypeScript template or a custom config, set both `compilerOptions.strictNullChecks` and `compilerOptions.allowJs` to `true` for collection support.
+
+### Custom validation of collection images (5.0-guides)
+
+Collection schemas do not support custom image validation via `image().refine()`.
+
+### Generated JSON Schemas for editors (5.0-guides)
+
+Astro writes each collection's generated schema to `.astro/collections/<name>.schema.json`. Reference it by relative path through `$schema` in a JSON file or through `# yaml-language-server: $schema=...` in YAML with the Red Hat YAML extension for VS Code.
+
+To associate a schema with a whole directory, use these VS Code workspace settings.
+
+```json
+{
+  "json.schemas": [
+    {
+      "fileMatch": ["/src/data/authors/**/*.json"],
+      "url": "./.astro/collections/authors.schema.json"
+    }
+  ],
+  "yaml.schemas": {
+    "./.astro/collections/authors.schema.json": ["/src/data/authors/**/*.yml"]
+  }
+}
+```
+
+## Build-time loaders and storage
+
+### Custom IDs with `glob()` (5.0-guides)
+
+Set `slug` in an entry's frontmatter or JSON object to override its filename-derived `id`, including IDs with slashes. To change ID generation across a collection, pass `generateId`, for example to preserve uppercase letters.
 
 ```ts
 import { defineCollection } from 'astro:content';
 import { glob } from 'astro/loaders';
 
-const authors = defineCollection({
-  loader: glob({
-    base: './src/data/authors',
-    pattern: '**/*.json',
-    generateId: ({ entry }) => entry.replace(/\.json$/, ''),
+export const collections = {
+  authors: defineCollection({
+    loader: glob({
+      base: './src/data/authors',
+      pattern: '**/*.json',
+      generateId: ({ entry }) => entry.replace(/\.json$/, ''),
+    }),
   }),
-});
+};
 ```
 
-## Single-file collections (5.0-guides)
+### Entry IDs and custom parsing with `file()` (5.0-guides)
 
-`file()` turns one JSON or YAML array/object, or the top-level tables of one
-TOML file, into entries. Array elements must have unique `id` fields; object
-keys become IDs. IDs are never synthesized. A synchronous or asynchronous
-`parser` supports formats such as CSV or selects an array nested in JSON:
+`file()` uses the `id` field of each array item or the key of each top-level object property as the entry ID, with each top-level TOML table forming its own entry. An optional `parser` can be async and lets you handle formats such as CSV or extract a collection from nested JSON.
 
 ```ts
 import { defineCollection } from 'astro:content';
 import { file } from 'astro/loaders';
 
-const dogs = defineCollection({
-  loader: file('src/data/pets.json', {
-    parser: (text) => JSON.parse(text).dogs,
+// pets.json contains { "dogs": [{ "id": "poodle" }], "cats": [] }
+export const collections = {
+  dogs: defineCollection({
+    loader: file('src/data/pets.json', { parser: (text) => JSON.parse(text).dogs }),
   }),
-});
+};
 ```
 
-## Collection TypeScript settings (5.0-guides)
+### TOML files in `glob()` collections (5.12.0)
 
-Projects extending `astro/tsconfigs/base`, or using no built-in template, must
-enable both `strictNullChecks` and `allowJs`. The `strict` and `strictest`
-templates already do so.
-
-```json
-{
-  "extends": "astro/tsconfigs/base",
-  "compilerOptions": { "strictNullChecks": true, "allowJs": true }
-}
-```
-
-## Live collections (5.0-guides)
-
-Live collections fetch on each request, require an on-demand adapter, and are
-not persisted by the Content Layer. Export them from `src/live.config.ts` with
-`defineLiveCollection()`. Astro supplies no built-in live loader: a custom
-loader implements `loadCollection` and `loadEntry`, not the build-time
-loader's `load` method.
+The built-in `glob()` loader parses `.toml` files automatically. Match them in the loader's `pattern` in `src/content.config.ts`.
 
 ```ts
-import { defineLiveCollection } from 'astro:content';
-import { apiLoader } from './loaders/api-loader';
+import { defineCollection } from 'astro:content';
+import { glob } from 'astro/loaders';
 
-const products = defineLiveCollection({
-  loader: apiLoader({ endpoint: process.env.API_URL }),
-});
-export const collections = { products };
+export const collections = {
+  spacecraft: defineCollection({
+    loader: glob({ base: './src/content/spacecraft', pattern: '*.toml' }),
+  }),
+};
 ```
 
-An optional Zod schema validates and transforms at runtime and overrides types
-supplied by the loader. Live collections do not support runtime MDX or image
-optimization.
+### Rendering Markdown in content loaders (5.9.0)
 
-Query using `getLiveCollection(name, filters)` or `getLiveEntry(name, id)`.
-They return `{ entries, error }` and `{ entry, error }`; filters are
-loader-specific. `render(entry)` works only when the loader returns a
-`rendered` property.
+Call the loader context's `renderMarkdown()` to apply the project's Markdown settings and plugins. Store the returned `{ html, metadata }` as the entry's `rendered` value so pages can call `render(entry)` from `astro:content` and display `<Content />`.
+
+```ts
+import type { Loader } from 'astro/loaders';
+import { loadFromCMS } from './cms';
+
+export const postsLoader: Loader = {
+  name: 'cms-posts',
+  async load({ renderMarkdown, store }) {
+    const posts = await loadFromCMS();
+    store.clear();
+    for (const post of posts) {
+      store.set(post.id, {
+        id: post.id,
+        data: post,
+        rendered: await renderMarkdown(post.content),
+      });
+    }
+  },
+};
+```
+
+### Raw content bodies in `glob()` collections (5.17.0)
+
+Set `retainBody: false` to omit the raw body from the data store, leaving `entry.body` undefined. `entry.filePath` remains available, and Markdown still provides `entry.rendered.html`. The default is `true`.
+
+```ts
+import { defineCollection } from 'astro:content';
+import { glob } from 'astro/loaders';
+
+const blog = defineCollection({
+  loader: glob({ base: './src/content/blog', pattern: '**/*.md', retainBody: false }),
+});
+
+export const collections = { blog };
+```
+
+### Deferred rendering in `glob()` collections (7.0.1-7.2.4)
+
+Set `deferRender: true` to render entries such as Markdown when a page renders them. The default is `false`, which renders them during content sync and caches the HTML.
+
+```ts
+// src/content.config.ts
+import { defineCollection } from 'astro:content';
+import { glob } from 'astro/loaders';
+
+export const collections = {
+  docs: defineCollection({
+    loader: glob({ base: 'src/content/docs', pattern: '**/*.md', deferRender: true }),
+  }),
+};
+```
+
+### Duplicate content ID policy (7.0.1-7.2.4)
+
+`prerenderConflictBehavior` also applies to duplicate entry IDs from `glob()` and `file()`. Use `'error'` to fail content sync or `'ignore'` to suppress the warning.
+
+### Experimental collection storage
+
+`experimental.collectionStorage` defaults to `'single-file'`, which writes `.astro/data-store.json`. Use `'chunked'` to split large stores into files under `.astro/data-store/`, or configure the chunk size in bytes (7.0.1-7.2.4).
+
+```js
+export default {
+  experimental: { collectionStorage: { type: 'chunked', chunkSize: 1024 * 1024 } },
+};
+```
+
+Experimental chunked storage defaults to a chunk size of 10 MB, which matters on hosts with per-file size limits (7.1).
+
+### Content entry digests (7.0.1-7.2.4)
+
+`getCollection()` and `getEntry()` return `CollectionEntry` objects with an optional `digest`. Treat it as an opaque change token supplied by the loader and provide a separate data key if the loader omits it and you need that page to be cached.
+
+## Live collections
+
+### Stable configuration and earlier opt-in
+
+**Stable live collections (6.0.0).**
+
+Remove `experimental.liveContentCollections` when upgrading. Live collections are available without the opt-in flag.
+
+**Experimental live collection opt-in and entry filters (5.10.0).**
+
+Enable `experimental.liveContentCollections` in `astro.config.mjs` to use live collections in 5.10. When a loader defines a typed entry filter, pass that object as the second argument to `getLiveEntry()`.
+
+```js
+import { defineConfig } from 'astro/config';
+
+export default defineConfig({
+  experimental: { liveContentCollections: true },
+});
+```
+
+```ts
+import { getLiveEntry } from 'astro:content';
+
+const { entry, error } = await getLiveEntry('products', {
+  uuid: '00000000-0000-4000-8000-000000000001',
+});
+```
+
+### Live collection loaders (5.0-guides)
+
+Export the `collections` object from `src/live.config.ts`, using `defineLiveCollection()` from `astro:content` with a custom or third-party loader whose `loadCollection` and `loadEntry` methods return data directly at request time. If supplied, a Zod `schema` validates and transforms the data at runtime, and its inferred type takes precedence over the loader's type.
+
+### Querying and rendering live entries (5.0-guides)
+
+Configure an adapter and render the page on demand, setting `export const prerender = false` for a page in static output mode. `getLiveCollection(name, filter)` returns `{ entries, error }` and accepts a loader-specific optional filter, while `getLiveEntry(name, id)` returns `{ entry, error }`.
+
+If the loader supplies `rendered` on an entry, call `render(entry)` and display its `<Content />` component. Use build-time collections for MDX processing or image optimization.
+
+### Live collection errors (5.0-guides)
+
+Live queries return loader-supplied errors through `error`. The built-in classes from `astro/content/runtime` distinguish a missing entry (`LiveEntryNotFoundError`), schema mismatch (`LiveCollectionValidationError`), invalid cache hint (`LiveCollectionCacheHintError`), and uncaught loader error (`LiveCollectionError`).
 
 ```astro
 ---
@@ -83,71 +205,70 @@ export const prerender = false;
 import { getLiveEntry } from 'astro:content';
 import { LiveEntryNotFoundError } from 'astro/content/runtime';
 
-const id = Astro.params.id;
-if (id === undefined) return Astro.redirect('/404');
-const { entry, error } = await getLiveEntry('products', id);
-if (error instanceof LiveEntryNotFoundError) Astro.response.status = 404;
+const { entry, error } = await getLiveEntry('products', Astro.params.id);
+if (error) {
+  return new Response(null, {
+    status: error instanceof LiveEntryNotFoundError ? 404 : 500,
+  });
+}
 ---
+<h1>{entry.data.name}</h1>
 ```
 
-Loaders can return custom errors. Astro's errors are
-`LiveEntryNotFoundError`, `LiveCollectionValidationError`,
-`LiveCollectionCacheHintError`, and `LiveCollectionError`, imported from
-`astro/content/runtime`, so callers can distinguish missing, validation,
-cache-hint, network, and other loader failures.
+## Actions and form state
 
-## Generated collection schemas (5.0-guides)
+### Action input schema type (5.16.0)
 
-Astro writes `.astro/collections/<name>.schema.json` for each collection. JSON
-files can opt in through a relative `$schema`; VS Code can associate the files
-with JSON globs using `json.schemas` or YAML globs using `yaml.schemas`.
-
-```json
-{
-  "$schema": "../../../.astro/collections/authors.schema.json",
-  "name": "Armand"
-}
-```
-
-## Rendering Markdown from custom loaders (5.9.0)
-
-The loader context's `renderMarkdown(content)` uses project Markdown settings
-and plugins and returns `{ html, metadata }` in the shape expected by an
-entry's `rendered` property. Store that result to enable the standard
-`render(entry)` and `<Content />` flow for CMS Markdown:
+Import `ActionInputSchema` from `astro:actions` to extract an action's Zod schema type. Use `z.input` with that schema type to infer the input value type for form helpers.
 
 ```ts
-async load({ renderMarkdown, store }) {
-  const entries = await loadFromCMS();
-  store.clear();
-  for (const entry of entries) {
-    store.set(entry.id, {
-      id: entry.id,
-      data: entry,
-      rendered: await renderMarkdown(entry.content),
-    });
-  }
-}
-```
+import { defineAction, type ActionInputSchema } from 'astro:actions';
+import { z } from 'astro/zod';
 
-## TOML in `glob()` (5.12.0)
-
-The built-in `glob()` loader parses `.toml` files directly; no custom parser
-or additional configuration is required.
-
-```ts
-const spacecraft = defineCollection({
-  loader: glob({ pattern: '*.toml', base: './src/content/spacecraft' }),
+const contact = defineAction({
+  accept: 'form',
+  input: z.object({ email: z.string().email() }),
+  handler: ({ email }) => ({ email }),
 });
+
+type ContactSchema = ActionInputSchema<typeof contact>;
+type ContactInput = z.input<ContactSchema>;
 ```
 
-## Astro DB text enums (5.13.0)
+### Stable React 19 Action state helpers (5.14.0)
 
-`column.text({ enum: [...] })` narrows the generated TypeScript type to a
-string union. It does not validate at runtime, so application code must still
-handle changed, added, or removed values.
+Replace `experimental_withState` and `experimental_getActionState` with `withState` and `getActionState` from `@astrojs/react/actions`. Wrap the Astro Action for React's `useActionState()` to track its result in a progressively enhanced form, and read the previous state in the Action handler with `getActionState<number>(ctx)` for a numeric state.
+
+```tsx
+import { actions } from 'astro:actions';
+import { withState } from '@astrojs/react/actions';
+import { useActionState } from 'react';
+
+// actions.like takes postId and returns the updated count.
+export function Like({ postId }: { postId: string }) {
+  const [likes, submit, pending] = useActionState(withState(actions.like), 0);
+  return (
+    <form action={submit}>
+      <input type="hidden" name="postId" value={postId} />
+      <button disabled={pending}>{likes} likes</button>
+    </form>
+  );
+}
+```
+
+### Invalid action requests (2026-10-astro-release-notes)
+
+Astro Actions return `400 BAD_REQUEST` for malformed JSON bodies and `404 NOT_FOUND` for action names with invalid percent-encoding.
+
+## Astro DB
+
+### Typed enums for Astro DB text columns (5.13.0)
+
+The `enum` option on a text column narrows its generated TypeScript type to the listed string literals. Validate values at runtime in your application code.
 
 ```ts
+import { column, defineTable } from 'astro:db';
+
 const User = defineTable({
   columns: {
     rank: column.text({ enum: ['user', 'mod', 'admin'] }),
@@ -155,90 +276,14 @@ const User = defineTable({
 });
 ```
 
-## Actions with React state (5.14.0)
+### Astro DB web driver (5.14.0)
 
-Stable `withState()` adapts an Astro Action for React's `useActionState()`;
-`getActionState<T>(context)` retrieves prior state in the action handler.
-Import both without the former `experimental_` prefixes from
-`@astrojs/react/actions`.
-
-```tsx
-import { actions } from 'astro:actions';
-import { withState } from '@astrojs/react/actions';
-import { useActionState } from 'react';
-
-export function Like() {
-  const [likes, submit, pending] = useActionState(withState(actions.like), 0);
-  return <form action={submit}><button disabled={pending}>{likes} ❤️</button></form>;
-}
-```
-
-## Astro DB in web runtimes (5.14.0)
-
-Configure `@astrojs/db` with `mode: 'web'` to use libSQL in non-Node runtimes
-such as Cloudflare workerd or Deno. `node` remains the default mode.
+Set `mode: 'web'` on `@astrojs/db` to use the web libSQL client in runtimes such as Cloudflare workerd or Deno. The default mode is `'node'`.
 
 ```js
-export default defineConfig({
+import db from '@astrojs/db';
+
+export default {
   integrations: [db({ mode: 'web' })],
-});
+};
 ```
-
-## Extracting Action input types (5.16.0)
-
-`ActionInputSchema<T>` from `astro:actions` extracts an Action's Zod schema.
-Pass it to `z.input<>` to get the accepted data type without duplicating the
-schema:
-
-```ts
-import { type ActionInputSchema, defineAction } from 'astro:actions';
-import { z } from 'astro/zod';
-
-const contactAction = defineAction({
-  accept: 'form',
-  input: z.object({ email: z.string().email(), message: z.string() }),
-  handler: ({ email, message }) => ({ success: true }),
-});
-
-type ContactSchema = ActionInputSchema<typeof contactAction>;
-type ContactInput = z.input<ContactSchema>;
-```
-
-## Reducing stored content bodies (5.17.0)
-
-`glob({ retainBody: false })` omits raw bodies from the content data store.
-`entry.body` is then `undefined`, while rendered Markdown remains available at
-`entry.rendered.html` and `entry.filePath` is preserved. The default is `true`.
-
-```ts
-const blog = defineCollection({
-  loader: glob({
-    pattern: '**/*.md',
-    base: './src/content/blog',
-    retainBody: false,
-  }),
-});
-```
-
-## Deferred rendering and chunked storage (7.0.1-7.2.4)
-
-`glob({ deferRender: true })` delays Markdown and other renderable content
-until a page actually renders an entry, reducing synchronization and build
-memory for large collections. It defaults to `false`.
-
-```ts
-loader: glob({ pattern: '**/*.md', base: 'src/content/docs', deferRender: true })
-```
-
-`experimental.collectionStorage: 'chunked'` replaces the single
-`.astro/data-store.json` file with content-addressed files under
-`.astro/data-store/`. Use the object form to select chunk size:
-
-```js
-experimental: {
-  collectionStorage: { type: 'chunked', chunkSize: 1024 * 1024 },
-}
-```
-
-Loaders can provide an optional entry `digest`, which is also suitable as a
-dynamic route's incremental-build cache key.

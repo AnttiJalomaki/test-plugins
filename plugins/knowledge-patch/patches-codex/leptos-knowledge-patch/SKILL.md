@@ -1,7 +1,7 @@
 ---
 name: leptos-knowledge-patch
 description: Leptos
-version: "0.8.17"
+version: "0.8.23"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,217 +10,194 @@ metadata:
 
 # Leptos Knowledge Patch
 
-Use this patch before writing, migrating, or reviewing Leptos applications.
-Start with the breaking-change checklist, then open the topic reference that
-matches the code being changed.
+Load this skill for Leptos migrations, component and attribute APIs, reactive
+resources and stores, routing, SSR, server functions, lazy loading, and
+`cargo-leptos` configuration or installation.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [cargo-leptos](references/cargo-leptos.md) | Prebuilt installation, supported archives, checksums, stable hot reload |
-| [Migration and configuration](references/migration-and-configuration.md) | Imports, constructors, storage, options, crate versions, CSS, feature flags |
-| [Reactivity and stores](references/reactivity-and-stores.md) | Arc signals, guards, resources, batching, conversions, stores |
-| [Routing, SSR, and integrations](references/routing-ssr-and-integrations.md) | Typed routes, fallbacks, transitions, islands routing, document shells, Axum |
-| [Server functions and lazy loading](references/server-functions-and-lazy-loading.md) | Custom errors, WebSockets, codecs, body limits, code splitting, lazy routes |
-| [Views, components, and browser APIs](references/views-components-and-browser.md) | Typed views, attribute spreading, binding, rendering traits, ShowLet, platform attributes |
+| [Migration and Configuration](references/migration-and-configuration.md) | Custom conversions, options, crate versions, stylesheets, development flags, reload, source locations |
+| [Reactivity, Resources, and Stores](references/reactivity-and-stores.md) | Callable signals, batching, selectors, resources, error boundaries, conversions, keyed stores |
+| [Routing, SSR, and Integrations](references/routing-ssr-and-integrations.md) | Axum, protected routes, islands, transitions, parameters, redirects, origins, CSP, hydration scripts |
+| [Server Functions and Lazy Loading](references/server-functions-and-lazy-loading.md) | Errors, codecs, Actix, WebSockets, server URLs, body limits, forms, lazy routes and functions |
+| [Views, Components, and Browser APIs](references/views-components-and-browser.md) | DOM helpers, toggle events, attributes, radio binding, recursive views, props, optional values, keyed lists |
+| [cargo-leptos](references/cargo-leptos.md) | Prebuilt installers, manual archives, checksums, supported platforms |
 
-## Breaking-change checklist
+## Breaking changes and migrations
 
-### Update imports and constructors
+### Signals and closures
 
-- Import common APIs with `use leptos::prelude::*`.
-- Import router components from `leptos_router::components` and hooks from
-  `leptos_router::hooks`.
-- Replace `create_signal(...)` with `signal(...)` and
-  `create_rw_signal(...)` with `RwSignal::new(...)`.
-- Remove explicit `batch(...)` calls; reactive updates are automatically
-  batched.
-
-### Return statically typed views
-
-The general `View` enum is gone. Keep one concrete return type, use `Either`
-for a small number of branches, or erase every branch with `.into_any()`.
+In 0.9.0-beta, signals dereference to callable values on stable and nightly Rust.
+Change props accepting both signals and closures from `impl Fn() -> T` to
+`impl SignalOrFn<Output = T>`: signals no longer implement the `Fn` traits
+directly on nightly.
 
 ```rust
-if ready {
-    Either::Left(view! { <p>"Ready"</p> })
-} else {
-    Either::Right("Waiting")
-}
+use leptos::prelude::*;
+
+let (count, set_count) = signal(42);
+set_count(13);
+assert_eq!(count(), 13);
 ```
 
-Recursive components must box or erase their result so the compiler can
-calculate its size. Ending the recursively used component with `.into_any()`
-is sufficient. Do not assume typed views or `AnyView` implement `Clone`.
+### Lazy-loading feature and form encoding
 
-### Rewrite route definitions
+In 0.9.0-beta, enable the `lazy` feature on the `leptos` dependency to continue
+using lazy loading and WASM code splitting.
 
-Put the required `fallback` on `Routes`. Use typed path segments, normally via
-`path!`; use `ParentRoute` for nesting and `FlatRoutes` when nesting is not
-needed.
+```toml
+[dependencies]
+leptos = { version = "0.9.0-beta", features = ["lazy"] }
+```
+
+The default URL-encoded server-function input in 0.9.0-beta uses `serde_qs` 1.0.
+Retest empty collections: they may decode without the `#[server(default)]`
+workarounds used with the older codec.
+
+### DOM helpers, events, and removed rendering API
+
+- In 0.9.0-beta, switch handle-returning helpers from `_with_handle` names to
+  their unsuffixed names.
+- In 0.9.0-beta, `on:toggle` receives `ToggleEvent`; update callbacks explicitly
+  taking a plain `Event`.
+- `render_app_async_stream_with_context` was removed in 0.9.0-beta. Update
+  integrations that call it directly.
+
+### Custom conversions and configuration
+
+- For custom view children in 0.7.0, migrate `IntoView` implementations to
+  `IntoRender`; for custom HTML attribute values, migrate `IntoAttribute`
+  implementations to `IntoAttributeValue`.
+- In 0.7.0, former `String` fields in `LeptosOptions` use `Arc<str>`; pass
+  `field.as_ref()` to APIs needing `&str`.
+- In 0.8.0, replace `LeptosOptions::default()` and `ConfFile::default()` with
+  explicit construction or `get_configuration(None)?.leptos_options`.
+- Starting in 0.8.6, workspace crates receive patch releases independently;
+  choose each crate's published version when pinning dependencies.
+
+### Axum integration
+
+For Leptos 0.8.0, upgrade Axum to 0.8 alongside `leptos_axum` so their types
+match. Use brace paths such as `/posts/{id}` and `/files/{*rest}` for routes
+registered directly on Axum's router.
+
+The 0.9.0-beta integration can leave a non-unit state type on the router, allowing
+composition with other routes before supplying the remaining state.
+
+### Reactive value migrations
+
+- In 0.7.0, reactive updates batch automatically. Remove `batch` calls and run
+  their bodies directly.
+- In 0.8.0, `LocalResource` exposes values directly. Remove dereferences used
+  solely to unwrap `SendWrapper`; update action code explicitly using the former
+  `SendOption` wrapper to use ordinary `Option`.
+- In 0.8.0, pass keys to `Selector::selected` by reference:
+  `selector.selected(&key)`.
+- Starting in 0.8.11, `effect::immediate::batch(|| { /* signal writes */ })`
+  defers immediate effects until the batch finishes.
+
+## Components and attributes
+
+### Attribute forwarding
+
+Use `attr:` for individual HTML attributes or `{..}` after component props to
+treat subsequent entries as attributes. Spread attributes apply to each rendered
+root element and can pass through wrappers such as `Suspense`.
 
 ```rust
-view! {
-    <Routes fallback=|| "Not found">
-        <ParentRoute path=path!("/posts") view=Posts>
-            <Route path=path!(":id") view=Post/>
-        </ParentRoute>
-    </Routes>
-}
+view! { <A href="/" attr:aria-label="Home" {..} class="nav-link">"Home"</A> }
 ```
 
-`ParamsMap` is multi-valued: choose deliberately between append and replace,
-and between fetching one value and all values.
+Starting in 0.7.1, `<AttributeInterceptor>` captures spread attributes for
+forwarding to a chosen element inside a wrapper component.
+Starting in 0.7.5, `TextProp` can be an HTML attribute value; starting in 0.8.16,
+`MaybeProp` implements `AttributeValue` and can be passed directly as well.
 
-### Own the complete SSR document
+### Binding and optional rendering
 
-The application shell must return the doctype, `html`, `head`, and `body`, as
-well as `AutoReload`, `HydrationScripts`, and `MetaTags`.
+Use `bind:group` with the same writable `String` signal on each radio input;
+the signal holds the selected input's `value`.
+End recursive component views with `.into_any()` so the compiler can determine
+the size of the view tree.
 
-```rust
-pub fn shell(options: LeptosOptions) -> impl IntoView {
-    view! {
-        <!DOCTYPE html>
-        <html>
-            <head>
-                <AutoReload options=options.clone()/>
-                <HydrationScripts options/>
-                <MetaTags/>
-            </head>
-            <body><App/></body>
-        </html>
-    }
-}
-```
-
-`get_configuration` is synchronous. Do not pass `LeptosOptions` to
-`.leptos_routes(...)`. Hydrate with `leptos::mount::hydrate_body`; reserve
-`mount_to_body` for client-side rendering.
-
-### Construct configuration explicitly
-
-`LeptosOptions` and `ConfFile` do not implement `Default`. Load or construct
-them explicitly. Their option strings are `Arc<str>`, so borrow them or call
-`.as_ref()` when an API needs `&str`. Read the configured stylesheet through
-`LeptosOptions::css_file_path`.
-
-Keep direct Axum dependencies aligned with Axum 0.8 and update route syntax.
-Do not assume all Leptos workspace crates have the same patch version; resolve
-compatible versions for each crate.
-
-## Reactive primitives
-
-Use `ArcRwSignal`, `ArcReadSignal`, and the other `Arc*` primitives for
-dynamically nested state that should be released by reference counting. They
-are `Clone`, not `Copy`, and can be converted to arena-backed signal handles.
-
-Signal `.read()` and `.write()` guards avoid cloning and closure-based access:
-
-```rust
-let values = RwSignal::new(vec![1, 2, 3]);
-let len = values.read().len();
-values.write().push(4);
-```
-
-Drop guards promptly. Re-entering the same reactive value while a guard is
-held can deadlock or panic.
-
-Reactive primitives use thread-safe `SyncStorage` by default. Put `Rc` and
-other thread-local values in `LocalStorage`, or call an API's `_local`
-constructor such as `RwSignal::new_local(...)`.
+`<ShowLet>` renders a reactive `Option`'s value and uses its fallback for `None`
+starting in 0.8.8. Starting in 0.8.15, it also accepts a plain `Option`.
 
 ## Resources and stores
 
-Await `Resource` directly, including inside another resource. Preserve manual
-dependency tracking where hydration requires it, and wrap an async Suspense
-child in `Suspend::new(...)`.
+Starting in 0.8.3, put reads that should trigger a refetch in the source closure
+passed to `Resource::new`. Reads inside the fetcher's `async` block are untracked.
+Use `Resource::write()` to mutate a resource's stored value directly.
+
+In 0.8.21, errors inside a `<Suspense>` tracking only `LocalResource` values reach
+the enclosing `<ErrorBoundary>`. Resource-read checks also apply to attributes
+whose `Signal` or `Memo` reads a resource.
+
+Starting in 0.8.21, convert a reactive store subfield directly into a `MaybeProp`,
+for example `let tooltip: MaybeProp<String> = store.tooltip().into();`.
+Starting in 0.8.19, patches changing a keyed collection's structure notify
+subscribers of that structural change.
+
+## Routing and SSR
+
+`<ProtectedRoute>` reevaluates its condition as reactive state changes and uses
+`Suspense` for resource-backed conditions. In 0.8.0, enable `islands-router` for
+client-side navigation while hydrating an islands app's interactive islands.
+
+Set `transition=true` on `<Routes>` or `<FlatRoutes>` for browser View Transition
+API navigation. On `<html>`, use `.routing-progress`, `.router-back`, and
+`.router-outlet-0`, `.router-outlet-1`, and so on for navigation, back navigation,
+and the depth of the changing outlet, respectively.
+
+`ParamsMap` can preserve repeated query values. Starting in 0.8.16,
+`#[derive(Params)]` works without nightly, and `for entry in &params` iterates a
+borrowed map while retaining it for later use.
+
+In 0.8.0, server-rendered router fallbacks can set a custom HTTP status or
+redirect; use `leptos_axum::ResponseOptions` for an Axum fallback's status.
+In 0.9.0-beta, permanent router redirects emit HTTP 301 on the server, and the
+server-side `Url::origin()` returns the actual request origin for absolute URLs.
+
+Starting in 0.8.19 and 0.9.0-beta, use `Nonce::from_value` for an existing CSP
+nonce, using the same nonce in the CSP header and rendered markup. In 0.8.21,
+`use_nonce()` is available even without the `nonce` Cargo feature, and the
+generated WebAssembly preload uses the active CSP nonce.
+
+Starting in 0.8.23, request deferred script execution in the server-rendered
+document shell:
 
 ```rust
-let user = Resource::new(|| (), |_| async { 42 });
-let posts = Resource::new(
-    move || user.get(),
-    move |_| async move { user.await + 1 },
-);
-
-view! {
-    <Suspense>
-        {move || Suspend::new(async move { posts.await.to_string() })}
-    </Suspense>
-}
+view! { <HydrationScripts options defer=true /> }
 ```
 
-Resources also expose `.write()` and related guarded mutation methods.
-`#[derive(Store)]` creates deeply reactive field accessors, including variable
-keyed collections, without notifying observers of untouched sibling fields.
+## Server functions and code splitting
 
-## Components and browser behavior
+In 0.8.0, a `#[server]` function can return `Result<T, AppError>` when `AppError`
+implements `FromServerFnError`; result aliases are accepted too.
+For WebSocket server functions, select `Websocket<InputEncoding, OutputEncoding>`
+and accept and return `BoxedStream` values. Open the connection from client-side
+code and consume the returned stream for incoming messages.
 
-Pass DOM attributes and `class:`, `style:`, `prop:`, and `on:` directives
-through a component with attribute spreading. Use `attr:` for one explicit
-plain attribute, or `{..}` between component props and later attributes.
+Starting in 0.8.19, primary non-multipart server-function encodings honor the web
+framework's request-body limit. For large requests, adjust Axum's
+`DefaultBodyLimit` or Actix's `PayloadConfig`.
 
-```rust
-view! {
-    <Card some_prop=13 attr:id="card" {..} title="Details" class:active=true/>
-}
-```
+Starting in 0.8.5, implement `LazyRoute` with `#[lazy_route]` for WASM route
+splitting; route data and views start loading concurrently, including nested
+routes. Starting in 0.8.6, put `#[server]` above `#[lazy]` to split a server
+function's client-side WASM code. Starting in 0.8.19, `lazy_preload!` can load a
+`#[lazy]` function's WASM code ahead of its call.
 
-Use `bind:checked` for checkboxes, `bind:group` for string-valued radio groups,
-and `bind:value` for text controls. Each accepts an `RwSignal` or split
-`(read, write)` pair.
+## Build and stylesheet settings
 
-Use `<ShowLet>` to render an `Option`; `<Show>` accepts a signal directly as
-well as a closure. The `Await` component takes a `Future` directly.
+Switch `<Stylesheet>` to `<HashedStylesheet>` when using `cargo-leptos` stylesheet
+hashing. Starting in 0.8.18, `LeptosOptions::css_file_path()` resolves the generated
+stylesheet's path on disk.
 
-## Routing behavior
-
-`ProtectedRoute` reacts to condition changes and participates in Suspense, so
-authorization may depend on asynchronous reactive state. Route fallbacks can
-set a status code or redirect, not just render content.
-
-Enable browser view transitions with `transition=true` on `Routes` or
-`FlatRoutes`. Style `.routing-progress`, `.router-back`, and
-`.router-outlet-{n}` on the document element. For islands applications, enable
-the `islands-router` features to get client-side navigation without hydrating
-the whole application.
-
-## Server functions
-
-Server functions may use any error implementing `FromServerFnError`. Account
-for `ServerFnErrorErr` in `extract()` code and for different request/response
-error types in WebSocket streams.
-
-The `Websocket` protocol carries encoded `BoxedStream` values through a server
-function. It does not integrate with Resources or SSR; explicitly consume the
-returned stream on the client. Server-function macros accept repeated
-`#[middleware]`, aliased `Result` types, and suffixed argument names.
-
-Available codecs include additional HTTP methods, direct `bitcode`, and
-Serde-backed `bitcode`. Ordinary large request bodies obey Axum and Actix body
-limits, so configure those frameworks when needed; multipart is unaffected.
-
-## Lazy code and routes
-
-With a matching `cargo-leptos`, `#[lazy]` turns synchronous or asynchronous
-functions into lazy-loaded async functions. Stack `#[server]` and `#[lazy]`
-for a lazy server function. `#[lazy_route]` divides a `LazyRoute` into data and
-view halves; nested route data and lazy views load concurrently before
-navigation. Lazy output supports hashed filenames, and `lazy_preload` can
-preload lazy code.
-
-## cargo-leptos workflow
-
-Prefer a pinned prebuilt `cargo-leptos` archive when one exists for the target
-platform, and verify its SHA-256 checksum. Development hot reloading works on
-stable Rust. If asset hashing is enabled, render styles with
-`HashedStylesheet`; `Stylesheet` does not perform the CLI hashing integration.
-
-## Final review
-
-- Check every branch for a consistent typed view or explicit erasure.
-- Check routes for typed paths, a `Routes` fallback, and correct nesting.
-- Check SSR shells, hydration entry points, and explicit configuration.
-- Check signal storage against thread-safety requirements and guard lifetimes.
-- Check server-function protocols, error conversions, and request limits.
-- Check CLI, framework, and workspace-crate versions independently.
+The `cargo-leptos` release paired with Leptos 0.8.0 enables
+`--cfg=erase_components` for development by default; with Trunk, set it explicitly
+for development builds. View hot reloading works on stable Rust starting in
+0.8.4. Starting in 0.7.1, opt in to reactive source locations in release builds
+with `RUSTFLAGS="--cfg locations" cargo build --release`.

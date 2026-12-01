@@ -10,206 +10,207 @@ metadata:
 
 # OpenTelemetry Knowledge Patch
 
-Use this skill when implementing, configuring, upgrading, or reviewing
-OpenTelemetry specifications, semantic conventions, SDKs, or Collector
-components. Start with migration-sensitive changes, then open the reference
-that matches the work.
+Use this skill when updating OpenTelemetry instrumentation, SDK configuration,
+Collector deployments, or custom Collector components. Load the relevant topic
+reference for detailed migration rules, defaults, feature gates, and examples.
+Reference entries retain their product attribution and source batch footnotes.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [references/specification-and-sdk.md](references/specification-and-sdk.md) | Context propagation, signal APIs, resources, attributes, declarative SDK configuration, Prometheus interoperability, and exporter limits |
-| [references/semantic-conventions-protocols.md](references/semantic-conventions-protocols.md) | Generative AI, RPC, exceptions, HTTP, GraphQL, browser, database, and messaging conventions |
-| [references/semantic-conventions-platforms.md](references/semantic-conventions-platforms.md) | Process, service, system, V8, Kubernetes, application, cloud, runtime, event, mainframe, NFS, and profile conventions |
-| [references/collector-core-configuration.md](references/collector-core-configuration.md) | Collector schemas, reload, Go APIs, component names, error defaults, Host Metrics, self-telemetry, and service integration |
-| [references/collector-pipelines-processing.md](references/collector-pipelines-processing.md) | OTTL, lookup and transform processors, W3C-aware sampling, component telemetry, profiles, and behavior corrections |
-| [references/collector-exporters-extensions.md](references/collector-exporters-extensions.md) | Datadog, Elasticsearch, OpenSearch, Kafka, SignalFx, file, load-balancing, CloudWatch, Azure Monitor, Prometheus Remote Write, encoding, OIDC, and storage extensions |
-| [references/collector-receivers.md](references/collector-receivers.md) | Receiver units and schemas, database receivers, AWS, Datadog, RabbitMQ, File Log and File Stats, Journald, webhook, Apache, DNS, and timeout behavior |
+| [Collector core and configuration](references/collector-core-configuration.md) | Configuration, transports, reloads, queues, profiles, Go APIs, generation, builds, and component support |
+| [Exporters and extensions](references/collector-exporters-extensions.md) | Exporter migrations, retries, Prometheus translation, Kafka, encoding, authentication, storage, and OpAMP |
+| [Pipelines and processing](references/collector-pipelines-processing.md) | OTTL, transforms, sampling, connectors, resource detection, enrichment, and integrity |
+| [Receivers](references/collector-receivers.md) | Database collection, Prometheus ingestion, logs, Kubernetes, infrastructure, cloud receivers, and discovery |
+| [Platform semantic conventions](references/semantic-conventions-platforms.md) | Resources, entities, service identity, Kubernetes, runtimes, SDK telemetry, and registry migrations |
+| [Protocol semantic conventions](references/semantic-conventions-protocols.md) | RPC, HTTP, messaging, databases, network endpoints, exceptions, and convention selection |
+| [Specification and SDK](references/specification-and-sdk.md) | SDK lifecycle, context propagation, Views, log APIs, declarative configuration, entities, and metric translation |
 
-## Breaking changes and deprecations
+## Collector removals and configuration migrations
 
-### Specification and SDK
+### Component names and removed receivers
 
-- Treat the Jaeger and OT Trace propagators as deprecated and optional to
-  implement.
-- Treat the Zipkin exporter specification as deprecated and optional to
-  implement.
-- OpenTracing and OpenCensus compatibility requirements are deprecated.
-- `TraceIdRatioBased` exists again, but it has a deprecation timeline. Do not
-  mistake restoration for a long-term stability guarantee.
-- Declarative signal configuration uses `enabled`, not `disabled`, in
-  `TracerConfig`, `MeterConfig`, and `LoggerConfig`.
-- Rename `ComponentProvider` to `PluginComponentProvider` and `CreatePlugin`
-  to `CreateComponent`.
-- Use `scope_info_enabled`, `target_info_enabled`, and
-  `resource_constant_labels` for Prometheus exporter properties; replace the
-  older negative-form names.
+Update component configuration and references using these migrations.
 
-### Semantic conventions
+| Component | Migration |
+| --- | --- |
+| ECS Attributes processor | `awsecsattributes` → `aws_ecs_attributes`; the old ID is removed |
+| Cumulative to Delta processor | `cumulativetodelta` → `cumulative_to_delta`; the old ID is a deprecated alias |
+| Span Pruning processor | `spanpruning` → `span_pruning`; the old ID is a deprecated alias |
+| Queue Batch processor | `queuebatch` → `queue_batch` in Collector 0.162.0 |
+| SQL Query receiver | `sqlquery` → `sql_query`; the old ID is a deprecated alias |
+| SQL Server receiver | `sqlserver` → `sql_server` in Contrib 0.163.0; the old ID is a deprecated alias |
+| Azure Monitor exporter | `azuremonitor` → `azure_monitor` |
+| Basic Auth extension | `basicauth` → `basic_auth` in Contrib 0.166.0; the old ID is a deprecated alias |
 
-- Generative-AI attributes, metrics, events, and spans have moved out of the
-  main semantic-conventions repository. Use the dedicated repository and its
-  corresponding `schema_url`.
-- RPC duration metrics are `rpc.client.call.duration` and
-  `rpc.server.call.duration`; both are required and measured in seconds.
-- Replace `rpc.service` plus a short `rpc.method` with one fully qualified
-  `rpc.method`.
-- Rename RPC metadata and status attributes to `rpc.request.metadata`,
-  `rpc.response.metadata`, and `rpc.response.status_code`.
-- Rename `rpc.system` to `rpc.system.name`; normalized values include
-  `connectrpc` and `dubbo`.
-- RPC spans and metrics no longer carry `network.type`,
-  `network.protocol.name`, `network.protocol.version`, or
-  `network.transport`.
-- RPC server spans also drop `client.address` and `client.port`.
-- RPC request/response size metrics and `rpc.message` are deprecated.
-- Generic exception span events are deprecated. Use exception log records and
-  domain-specific exception events during migration.
-- `graphql.document` is Opt-In because it may expose sensitive, unbounded,
-  high-cardinality input; sanitize it whenever capture is enabled.
-- Replace `peer.service` with `service.peer.name` and, where needed,
-  `service.peer.namespace`.
-- Use `process.unix.file_descriptor.count` or
-  `process.windows.handle.count`, not `process.open_file_descriptor.count`.
-- Audit system, Kubernetes, V8, browser Web Vitals, and paging-fault metric
-  names and types; several plural, reordered, and body-field forms changed.
+Contrib removes the JMX receiver code. Update dependent builds and pipelines before
+upgrading. Contrib 0.165.0 removes the SignalFx receiver; move ingest to the OTLP
+receiver and update sending clients and pipeline references.
 
-### Collector
+### HTTP keepalive and Go configuration
 
-- In Go code, replace `configgrpc.BalancerName` with
-  `configgrpc.DefaultBalancerName`.
-- Replace deprecated `xconfmap.WithForceUnmarshaler` with
-  `confmap.WithForceUnmarshaler`.
-- The failover connector no longer accepts `retry_gap` or `max_retries`.
-- The JMX receiver and Kafka Topics Observer have been removed.
-- Rename the AWS ECS attributes processor type from `awsecsattributes` to
-  `aws_ecs_attributes`; there is no alias for the old name.
-- `cumulativetodelta` and `spanpruning` survive only as deprecated aliases for
-  `cumulative_to_delta` and `span_pruning`.
-- Rename exporter type `azuremonitor` to `azure_monitor`. Rename receiver type
-  `sqlquery` to `sql_query`; the old receiver type remains a deprecated alias.
-- Routing, filter, and transform processing now default top-level `error_mode`
-  to `ignore`. Read the gate details before relying on compatibility behavior.
-- Host Metrics aggregates CPU time and utilization across logical CPUs by
-  default, omits the `cpu` attribute, and enables
-  `system.cpu.logical.count`.
-- File Log `ordering_criteria.top_n: 0` now selects all files. Set `1`
-  explicitly to preserve the earlier single-file behavior.
-- Go integrations for Collector core 0.159 must use named zpages and HTTP auth
-  fields instead of relying on promoted embedded fields.
+Collector 0.160.0 deprecates flat HTTP keepalive settings. Move client
+`idle_conn_timeout`, `max_idle_conns`, and `max_idle_conns_per_host`, and server
+`idle_timeout`, under `keepalive`. Replace client `disable_keep_alives: true` or
+server `keep_alives_enabled: false` with `keepalive: {enabled: false}`.
+Collector 0.165.0 removes the deprecated client fields.
 
-## High-value specification behavior
+Replace `configgrpc.BalancerName()` with `configgrpc.DefaultBalancerName` and
+`xconfmap.WithForceUnmarshaler` with `confmap.WithForceUnmarshaler`.
+Collector 0.161.0 removes the old unmarshaler option.
 
-### Context and sampling
+### Elasticsearch exporter
 
-- Environment-variable carriers are Release Candidate. Normalize requested,
-  carrier, and returned keys; read and return only normalized environment
-  names; normalize an empty name to `_`.
-- Carrier caching is deliberately unspecified.
-- Context propagation requires the W3C randomness flag.
-- `AlwaysRecord` is stable.
-- Dynamic Sampling and Tail Sampling can consume W3C `ot=th` thresholds and
-  `ot=rv` randomness. Check their gate and shutdown behavior before enabling
-  tracestate-aware sampling.
+In Contrib 0.165.0, remove `mapping.mode`, `retry.max_requests`, and
+`logs_dynamic_index`, `metrics_dynamic_index`, and `traces_dynamic_index`.
+Select a mapping mode through `X-Elastic-Mapping-Mode` client metadata or the
+`elastic.mapping.mode` scope attribute; use `retry.max_retries` for the retry limit.
+The queue migration replaces `num_workers` with `sending_queue.num_consumers`,
+`flush.interval` with `sending_queue.batch.flush_timeout`, and `flush.bytes` with
+`sending_queue.batch.max_size` using the bytes sizer.
 
-### APIs and signals
+In Contrib 0.166.0, client timeout retries are mandatory and
+`retry_on_document_status` has its own default. Set both status lists to `[429]`
+for the previous status defaults, or copy a custom HTTP status list to the
+document list to preserve inheritance behavior. Retries give at-least-once delivery.
 
-- Stable enablement checks include Tracer `enabled`, synchronous instrument
-  `Enabled`, and `LogRecordProcessor.Enabled`.
-- Synchronous instruments have an in-development `Bind` API.
-- Periodic exporting `MetricReader` has an in-development
-  `maxExportBatchSize`.
-- A View-provided metric stream name is exempt from instrument-name syntax
-  validation.
-- Logs add an optional ergonomic API. Logger `Emit` has a stable optional
-  `Exception` parameter, and logger configuration adds `minimum_severity` and
-  `trace_based`.
-- Logs can bridge an event into a span event and represent entity information
-  as structured events.
-- Profiles have a signal specification, data model, and supplementary pprof
-  guidance.
-- Standard OTLP exporter configuration includes maximum request- and
-  response-size controls.
+### Prometheus exporter configuration
 
-### Resources, entities, and attributes
+Replace deprecated `resource_to_telemetry_conversion` in the Prometheus and
+Prometheus Remote Write exporters with `resource_constant_labels` patterns.
+In Contrib 0.166.0, `exporter.prometheus.DisableResourceToTelemetryConversion`
+disables legacy resource conversion by default; explicitly disabling that gate
+temporarily restores it.
 
-- A Resource describes the observed entity, not necessarily the component
-  that emitted the telemetry.
-- Entity is defined by the specification and supported by the Resource SDK.
-- Complex `AnyValue` attributes and their limits are stable.
-- For non-OTLP paths, follow the specific guidance for byte arrays, empty
-  values, arrays, maps, and nesting.
-- JSON-object string representations for attributes and attribute collections
-  remain in development.
+In Contrib 0.166.0, the Prometheus exporter always uses `translation_strategy`
+and ignores `add_metric_suffixes`. Remove
+`-exporter.prometheusexporter.DisableAddMetricSuffixes` from `--feature-gates`
+to avoid a startup error. An explicit `sending_queue` logs a deprecation warning;
+`exporter.prometheus.DisableSendingQueue` makes it a configuration error.
 
-## High-value Collector configuration
+## Processor and OTTL migrations
 
-### Self-telemetry resource detection
+The top-level `error_mode` default for Filter and Transform is permanently
+`ignore`. Set `error_mode: propagate` explicitly to preserve propagation.
+In Contrib 0.165.0, Routing's `connector.routing.defaultErrorModeIgnore` is stable;
+remove any disabling flag and set `error_mode: propagate` to override the default.
 
-Use the experimental resource-detection block under the Collector's own
-telemetry. Supported detectors are `container`, `host`, `process`, and
-`service`.
+In Contrib 0.164.0, replace Transform's `flatten_data: true` with
+`flatten: {log: true}`. Contrib 0.165.0 removes `flatten_data` from configuration
+and the Go API. New experimental Transform functions require
+`processor.transform.enableExperimentalFunctions`.
 
-```yaml
-service:
-  telemetry:
-    resource:
-      detection/development:
-        detectors:
-          - host: {}
+Replace removed `Base64Decode` with calls such as
+`Decode(attributes["encoded"], "base64")`. In Contrib 0.164.0, remove the retired
+`ottl.set.allowNil` gate. Use a list for literal slice arguments, such as
+`keep_keys(attributes, ["http.method"])`; a scalar literal fails parsing in 0.163.0.
+
+OTTL's experimental functions use `pkg.ottl.functions.enableExperimental`.
+Custom parsers import experimental converters through `WithExperimentalConverters`
+from `pkg/ottl/xottl/ottlfuncs`; profile contexts use `pkg/ottl/contexts/xprofile`.
+In Contrib 0.166.0, Transform profiles support defaults to enabled under
+`processor.transform.enableProfiles`, and Go profile functions move to
+`processor/transformprocessor/xtransformprocessor`.
+
+## Semantic-convention migrations
+
+For RPC, replace `rpc.system` with `rpc.system.name` and use fully qualified
+`rpc.method` values after the merge with `rpc.service`. Call-duration metrics
+use `rpc.client.call.duration` and `rpc.server.call.duration` in seconds.
+The later RPC status migration replaces `rpc.response.status_code` with
+`rpc.status_code`; instrumentation may use additional context or configuration
+to decide which status or error codes count as errors.
+
+Replace `messaging.system` with `messaging.system.name`. Messaging-specific
+attribute namespaces also migrate; consult the protocol reference for the mappings.
+Replace `service.peer.name` and `service.peer.namespace` with `server.service.name`
+and `server.service.namespace` for remote servers, or `client.service.name` and
+`client.service.namespace` for remote clients.
+
+Use `OTEL_SEMCONV_EXCEPTION_SIGNAL_OPT_IN` to transition exception recording from
+span events to logs. Put structured event data in attributes, including complex
+attributes, and use the body for a display message.
+Set `http.request.body.content` or `http.response.body.content` only when capture
+is explicitly enabled; both may contain sensitive information.
+
+The main registry deprecates `gen_ai.*` conventions. Instrumentation using the
+relocated conventions needs the corresponding `schema_url` from the dedicated
+[GenAI semantic conventions repository](https://github.com/open-telemetry/semantic-conventions-genai).
+
+## Queueing, reloads, and trace sampling
+
+Exporter queue batch histograms measure outgoing batches only when
+`sending_queue.batch` is configured; enqueue size histograms measure incoming
+requests for queue sizing. In Collector 0.165.0, an accepted request with
+`wait_for_result` waits for its result even after caller cancellation.
+Cancellation can still stop a request before queue acceptance.
+
+Enable alpha `--feature-gates=service.partialReload` together with beta
+`service.partialReloadReceivers` for receiver-only reloads when all non-receiver
+sections are unchanged. In Collector 0.166.0, rebuilding a shared receiver for
+one signal during partial reload rebuilds it for every signal it serves.
+
+Contrib 0.160.0 replaces `dynamic_sampling` with `adaptive_tail_sampling`.
+Use `adaptive_percentage` and `adaptive_throughput` for the renamed samplers;
+the throughput goal is spans per second for per-trace decisions.
+The processor ships at alpha in Contrib 0.163.0. Its `fleet_tracker` divides each
+throughput rule's `goal_throughput` by the live Collector count.
+
+Tail Sampling's `num_shards` defaults to `1`. Higher values shard by trace ID and
+divide trace capacity, expected trace rate, decision-cache sizes, and policy rates;
+the full `burst_capacity` is available per shard.
+With no `upper_threshold_ms`, the latency policy's `threshold_ms` is exclusive.
+
+## Receiver configuration and ingestion
+
+For File Log ordering, `ordering_criteria.top_n: 0` matches all files and `1`
+keeps only the highest-priority file. The opt-in `filelog.requireExplicitTopN`
+gate makes omission an error when `ordering_criteria.sort_by` is configured.
+In Contrib 0.164.0, File Log always writes protobuf checkpoints and rewrites
+existing JSON checkpoints on the next save.
+
+In Contrib 0.166.0, Remote Write 2.0 requires POST and validates `Content-Type`
+and its `mode` parameter. The default `compression_algorithms: ["snappy"]` accepts
+block Snappy and rejects framed Snappy with HTTP 400. Explicitly enable
+`x-snappy-framed` for framed streams. The alpha
+`receiver.prometheus_remote_write.disableJobSplit` gate maps the entire `job`
+label to `service.name`, so `payments/api` stays `payments/api`.
+
+In Contrib 0.166.0, `receiver.prometheus.EnableOpenMetrics2` opts in to experimental
+OpenMetrics 2.0 scraping; request it with `scrape_protocols: [OpenMetricsText2.0.0]`.
+The gate is alpha. Kubelet Stats switches container memory instruments to
+UpDownCounters when both `receiver.kubelet_stats.EmitV1K8sConventions` and
+`receiver.kubelet_stats.DontEmitV0K8sConventions` are enabled.
+
+## SDK configuration, lifecycle, and metrics
+
+Replace `disabled` with `enabled` on `TracerConfig`, `MeterConfig`, and
+`LoggerConfig`, inverting the old value. Declarative plugin APIs use
+`PluginComponentProvider` and `CreateComponent` instead of `ComponentProvider`
+and `CreatePlugin`. Use `ExperimentalResourceDetector` as the declarative
+resource detector plugin type.
+
+Trace, metric, and log exporter `Export` calls must have a finite upper bound.
+The only exception is synchronous output through an API supporting neither
+deadlines nor cancellation. The OTLP exporter timeout covers the whole batch,
+including attempts and waits between retries; an earlier caller deadline wins.
+A periodic exporting `MetricReader` must include `ForceFlush` effects in `Shutdown`.
+
+Use `maxExportBatchSize` or `OTEL_METRIC_EXPORT_MAX_BATCH_SIZE` to cap each
+periodic metric export batch. The environment-variable example is:
+
+```sh
+export OTEL_METRIC_EXPORT_MAX_BATCH_SIZE=256
 ```
 
-### Restore per-CPU Host Metrics
+`view_matching_mode` on `MeterProvider` supports composing matching Views.
+The instrument advisory `Attributes` is a recommended allow-list; an empty list
+retains no stream attributes, while exemplars retain filtered measurement attributes.
+Use `OptIn` to mark an instrument for opt-in collection and a matching View's
+`enabled` parameter to control stream emission.
 
-Select both `cpu` and `state` explicitly for each CPU metric:
-
-```yaml
-receivers:
-  hostmetrics:
-    scrapers:
-      cpu:
-        metrics:
-          system.cpu.time:
-            attributes: [cpu, state]
-          system.cpu.utilization:
-            attributes: [cpu, state]
-```
-
-### Reload and delivery constraints
-
-- Enable `--feature-gates=service.partialReload` for the alpha partial-reload
-  path; `service.partialReloadReceivers` is beta.
-- A partial reload restarts only receivers when every non-receiver part of the
-  configuration is unchanged.
-- With `exporter.kafka.useRequestType`, all signals become Kafka records when
-  the exporter request is created and `queue_batch.sizer: items` counts those
-  records. Persistent `sending_queue.storage` is a startup error in this mode.
-- With `datadog.serializerexporter.UseSyncForwarder`, serializer 4xx/5xx
-  failures flow through `exporterhelper`, so retry, queue-overflow, and
-  failed-point telemetry apply.
-- Elasticsearch document-level retries use
-  `retry::retry_on_document_status`, independently of request-level retries.
-- OpenSearch managed templates are accepted only in `otel-v1` mapping mode
-  and are created idempotently without replacing existing templates.
-- Prometheus Remote Write nested `http` settings override flat settings;
-  deadline expiration is retriable and idle exporters flush buffered WAL
-  entries.
-
-## Upgrade checklist
-
-1. Identify whether the change targets the specification, semantic
-   conventions, an SDK, Collector core, or Contrib.
-2. Check stability labels and feature-gate defaults before treating a feature
-   as generally available.
-3. Audit renamed attributes, metrics, component types, configuration keys,
-   Go fields, and event-body layouts before an upgrade.
-4. Recheck metric units, instrument types, aggregation, required attributes,
-   and cardinality; several receiver and convention changes affect dashboards
-   and alerts.
-5. Treat exception messages, query parameters, GraphQL documents, raw logs,
-   and database queries as sensitive capture surfaces.
-6. For Collector gates, distinguish default-on from default-off behavior and
-   verify mutual exclusions and staged migrations before deployment.
-7. Open the matching reference for complete conditions, values, and
-   receiver- or exporter-specific details.
+Set `OTEL_EXPERIMENTAL_ENTITIES_ENABLED=true` to opt in to entity generation by
+resource detectors; with that setting, detectors should be entity-aware.
+Declarative SDK configuration should continue startup for an unrecognized resource
+detector; missing components for other SDK plugins produce configuration errors.

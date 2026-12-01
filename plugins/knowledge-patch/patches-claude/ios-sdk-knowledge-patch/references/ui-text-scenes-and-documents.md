@@ -1,98 +1,76 @@
 # UI, Text, Scenes, and Documents
 
-## SwiftUI compatibility corrections
+## Deprecations and callback isolation
 
-### Tint, environment invalidation, and preference closures (18.4)
+### UIScreen main screen deprecation (26.0)
 
-A view's `tint(_:)` overrides button tint inside its alerts and confirmation
-dialogs. Content updates in `NavigationStack` and `NavigationSplitView`
-invalidate the environment even when no environment property changed.
+The 26 SDK formally deprecates `UIScreen.mainScreen` on iOS, tvOS, and visionOS.
 
-The `onPreferenceChange` closure no longer needs to be `@Sendable`, preventing
-unnecessary diagnostics when it reaches main-actor-isolated state.
+### Localized string interpolation (26.0)
 
-### Control-size ranges (26.0)
+Interpolating nonlocalized types into `LocalizedStringResource`, `String(localized:)`, or `AttributedString(localized:)` now produces a deprecation warning. Interpolate a localized value, or use `String(describing: value)` when the nonlocalized representation is intentional.
 
-`ControlSize` conforms to `Comparable`. `View.controlSize(_:)` can clamp the
-environment's control size to a range rather than forcing only one value.
+### SwiftUI preference-change callback isolation (18.4)
 
-### Section actions (26.0)
+The `onPreferenceChange` callback no longer requires `@Sendable`, removing the extra restriction on closures that access main-actor-isolated values.
 
-Use `sectionActions(content:)` to add actions to a `Section`. The actions remain
-trailing on macOS, but appear as individual form rows on iOS and iPadOS. Account
-for this platform-specific placement when designing the section.
+## SwiftUI controls and form layout
 
-## Localization and writing direction
+### SwiftUI control-size ranges (26.0)
 
-### Localized interpolation and `Text` composition (26.0)
+`ControlSize` is comparable and `controlSize(_:)` accepts a range to clamp the size inherited from the environment.
 
-Interpolating a nonlocalized type into `LocalizedStringResource`,
-`String(localized:)`, or `AttributedString(localized:)` produces a deprecation
-warning. Pass a localized value, or explicitly wrap an intentionally descriptive
-value with `String(describing:)`.
+```swift
+Button("Save") {}
+    .controlSize(.small ... .large)
+```
 
-SwiftUI also deprecates concatenating `Text` values with `+`. Use `Text`
-interpolation so localization can reorder content.
+### Grouped-form footers and section actions (26.0)
 
-### Content-based paragraph direction (26.0)
-
-`Text`, `TextEditor`, and `TextField` infer each paragraph's base writing
-direction from its content in apps built with the newer SDK. Use
-`AttributedString.writingDirection` for per-paragraph control, or
-`.writingDirection(strategy: .layoutBased)` when the layout direction should be
-used.
-
-TextKit 2 indentation in OS 26-linked apps also follows the resolved paragraph
-direction. Older-SDK binaries retain UI-language-based direction in several
-interfaces, so compare link SDKs when behavior differs on the same OS.
-
-## Writing Tools and TextKit
-
-### Multiple containers and asynchronous range requests (18.4)
-
-The optional `UIWritingToolsCoordinatorDelegate` methods for multiple-container
-support are available in iOS 18.4.
-`writingToolsCoordinator:requestsRangeInContextWithIdentifierForPoint:completion:`
-supports asynchronous use of its completion block.
-
-### Plain-text replacement attributes (18.5)
-
-When a writing-tools coordinator sets `resultOptions = [.plainText]`, proposed
-replacement text retains the `NSAttributedString` attributes supplied by the
-delegate through `writingToolsCoordinator(_:requestsContextsFor:completion:)`.
-This also applies to the async forms.
-
-### List marker inclusion (26.0)
-
-`NSTextList`, `NSTextContentStorage`, and `NSWritingToolsCoordinator` expose
-`includesTextListMarkers` to control whether attributed-string paragraphs
-contain list-marker text. TextKit 2 omits markers. UIKit has used that behavior
-since iOS 18, and AppKit adopts it with macOS 26.
-
-## Controls, navigation, and gestures
+With the macOS 26 SDK, grouped-form section footers use leading alignment and default text styling. Put actions on the section with `sectionActions(content:)` to place them at the trailing edge on macOS and in individual form rows on iOS and iPadOS.
 
 ### Button-style picker sizing (26.0)
 
-In apps built with the iOS 26 or macOS 26 SDK, button-like `Picker` styles use
-fitted sizing by default. Apply `buttonSizing(_:)` when the picker should flex to
-fill its container.
+Pickers that render as buttons fit their content by default with the iOS and macOS 26 SDKs. Apply `.buttonSizing(.flexible)` to fill the available width.
+
+## Navigation, inspectors, gestures, and search
 
 ### NavigationLink container values (26.0)
 
-With the newer SDKs, `NavigationLink` produces one view rather than a view list
-inside list contexts. If code relies on `ContainerValues` escaping the link
-label or its `ButtonStyle`, move `containerValue(_:_:)` outside the link.
+With the version 26 SDKs, a `NavigationLink` forms a single view in view-list contexts. Apply `containerValue` to the link itself when the enclosing container needs a value previously set on the label or by the link's `ButtonStyle`.
 
-### Priority relative to native recognizers (26.0)
+### Inspector navigation requirements (26.0)
 
-For OS 26 SDK builds, use `highPriorityGesture(_:isEnabled:)` when a SwiftUI
-gesture must precede an existing UIKit or AppKit recognizer. Use
-`simultaneousGesture(_:isEnabled:)` when it should have equal priority.
+On iOS and iPadOS, place inspector columns in a `NavigationSplitView` hierarchy for presentation. Rebuilding with the 26 SDK can also make inspector toolbar items depend on navigation.
 
-## Screens and scenes
+### SwiftUI gesture priority (26.0)
 
-### `UIScreen.mainScreen` deprecation (26.0)
+With the iOS, macOS, tvOS, and visionOS 26 SDKs, plain SwiftUI gestures yield to a view's existing UIKit and AppKit recognizers as well as its SwiftUI gestures. Use `highPriorityGesture(_:isEnabled:)` to take precedence or `simultaneousGesture(_:isEnabled:)` for equal priority.
 
-`UIScreen.mainScreen` is formally deprecated in iOS 26, tvOS 26, and visionOS
-26. Obtain the screen from the relevant window or scene context instead of
-assuming one process-wide main display.
+### Search controller layout (26.0)
+
+If a tab's search bar disappears on first selection, set `navigationItem.searchBarPlacementAllowsToolbarIntegration = false` when assigning the search controller. When presenting a `UISearchController` directly in an app built with the 26 SDK, adjust custom result-view constraints that relied on the removed `UIView-Encapsulated-Layout-Width` or `UIView-Encapsulated-Layout-Height` constraints.
+
+## Text direction, indentation, and list markers
+
+### Content-based writing direction (26.0)
+
+`Text`, `TextEditor`, and `TextField` now derive each paragraph's base direction from its contents. Set `AttributedString.writingDirection` for individual paragraphs, or apply `.writingDirection(strategy: .layoutBased)` to follow the view's layout direction throughout.
+
+### TextKit 2 paragraph indentation (26.0)
+
+TextKit 2 interprets `firstLineHeadIndent`, `headIndent`, and `tailIndent` using the resolved paragraph writing direction when linked with the version 26 SDKs. Older builds use the UI language for indentation in `UILabel`, `NSTextField`, `SwiftUI.Text`, and `NSStringDrawing`.
+
+### TextKit list-marker representation (26.0)
+
+`includesTextListMarkers` on `NSTextList`, `NSTextContentStorage`, and `NSWritingToolsCoordinator` controls whether marker strings appear in the attributed text. TextKit 1 expects those strings in the text, and AppKit on macOS 26 adopts the TextKit 2 representation that UIKit has used since iOS 18.
+
+## Writing Tools integration
+
+### UIWritingToolsCoordinator delegate callbacks (18.4)
+
+The two optional delegate methods for multiple containers are available. The coordinator calls `writingToolsCoordinator:requestsRangeInContextWithIdentifierForPoint:completion:` when implemented, and the delegate can invoke its completion block asynchronously.
+
+### Writing Tools plain-text replacement attributes (18.5)
+
+With `resultOptions = [.plainText]` on `NSWritingToolsCoordinator` or `UIWritingToolsCoordinator`, the attributed string in the delegate’s replacement callback uses the attributes the delegate supplied in `writingToolsCoordinator(_:requestsContextsFor:completion:)`. This also applies to the async callbacks.

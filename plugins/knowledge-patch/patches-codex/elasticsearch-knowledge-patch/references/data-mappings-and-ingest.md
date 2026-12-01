@@ -1,148 +1,363 @@
 # Data Streams, Mappings, and Ingest
 
-## Failure stores and stream controls
+## Failure stores and rejected writes
 
-### Enable and query failure stores (8.19.0)
+### Data-stream failure stores
 
-Data streams can redirect documents rejected by ingest pipelines or mapping
-conflicts into a failure store. Enable an existing stream through its options:
+*Attribution: 8.19.0.*
+
+A data stream can retain documents rejected by ingest pipelines or mapping conflicts in a separate failure store. Enable it in an index template for new streams or through the data stream options endpoint for an existing stream, then query it with the `::failures` selector.
 
 ```http
+PUT _index_template/my-template
+{
+  "index_patterns": ["logs-test-*"],
+  "data_stream": {},
+  "template": {
+    "data_stream_options": {
+      "failure_store": { "enabled": true }
+    }
+  }
+}
+
 PUT _data_stream/logs-test-apache/_options
 {
-  "failure_store": {
-    "enabled": true
-  }
+  "failure_store": { "enabled": true }
+}
+
+POST logs-test-*::failures/_search
+
+POST _query
+{
+  "query": "FROM logs-test-*::failures"
 }
 ```
 
-For a new stream, set `template.data_stream_options.failure_store.enabled` in
-a component or index template. Query failure indices with selectors such as
-`logs-*::failures` in search or `FROM my_data_stream*::failures` in ES|QL.
+### Failure-store retention
 
-### Failure-store lifecycle controls (9.1.0)
+*Attribution: 9.1.0.*
 
-Data streams have dedicated failure-store lifecycle configuration and default
-retention for failure indices. The get data stream API reports each stream's
-index mode.
+Failure-store indices have a default retention period and their own lifecycle configuration. You can manage their retention independently of the data stream's regular backing indices.
 
-### Defaults for logs and telemetry (9.2.0)
+### Failure-store defaults
 
-New `logs-*-*`, OTel, and APM streams enable failure stores by default. When an
-invalid document is routed to a new `logs-*-*` failure store, the response is
-`201 Created` with `"failure_store": "used"`, not `400 Bad Request`. Existing
-streams still require manual enablement.
+*Attribution: 9.2.0.*
 
-### Stream restrictions (9.2.0)
+Failure stores are enabled by default for newly created `logs-*-*`, OpenTelemetry, and APM data streams. When an invalid document is written to the failure store, the indexing response is HTTP `201 Created` with `"failure_store": "used"`.
 
-Streams can be enabled only when no conflicting indices exist. After enabling
-streams, indexing is restricted to child streams.
+### Failure-store document recovery
 
-### New stream types and cross-cluster failure search (9.4.0)
+*Attribution: 9.2.0.*
 
-Data streams add `logs.otel` and `logs.ecs` types. Failure-store indices can
-participate in cross-cluster search.
+Use the `recover_failure_document` ingest processor to recover the original document from a failure-store record for remediation.
+
+### Failure stores and indexing backpressure
+
+In 9.3.5 and 9.4.1, indexing backpressure exceptions bypass the failure store. Producers must handle the write rejection directly.
+
+### Time-series failure stores and invalid timestamps
+
+*Attribution: 2026-11-elasticsearch-release-notes.*
+
+Versions 9.4.9 and 9.5.6 fix cases where a document with an invalid timestamp bypassed the time-series data stream's configured failure store. [Release note](https://github.com/elastic/elasticsearch/pull/161117)
+
+### Document source in parse errors
+
+*Attribution: 9.0.0.*
+
+The create, index, update, and bulk APIs include document source in parse errors by default. Pass `?include_source_on_error=false` to omit the source from those errors.
+
+### Expanded document size limit
+
+*Attribution: 9.1.0.*
+
+Indexing enforces a document size limit that accounts for document expansion. A document can hit the limit even when its serialized request body is small.
+
+### Bulk document parse failures
+
+In 9.1.9, 9.2.2, and 9.2.3, a document parse failure in a bulk request with an ingest pipeline is reported on the individual item.
+
+## Log streams and index modes
+
+### LogsDB sort and routing fields
+
+*Attribution: 9.0.0.*
+
+LogsDB accepts explicit index sort settings. Set `index.logsdb.route_on_sort_fields: true` to use the configured sort fields for shard routing.
+
+### Child-stream writes
+
+*Attribution: 9.2.0.*
+
+Enabling `streams` requires that there be no conflicting indices. Once enabled, indexing requests must target child streams.
+
+### Log data streams
+
+*Attribution: 9.4.0.*
+
+Log streams support the `logs.otel` and `logs.ecs` types. The `::failures` selector works in cross-cluster search, and LogsDB enables doc-values skippers by default.
+
+### Logs stream request options
+
+In 9.2.2, logs streams reject a pipeline in the bulk request body. In 9.3.1, logs stream writes accept the `include_source_on_error` request parameter.
+
+### Data stream index modes
+
+Starting in 9.1.0, `GET /_data_stream/<name>` reports the data stream’s index mode. [Release note reference](https://github.com/elastic/elasticsearch/pull/122486)
+
+### Settings for the next data stream backing index
+
+*Attribution: 2026-11-elasticsearch-release-notes.*
+
+In 9.4.9 and 9.5.6, `GET /_data_stream/<name>` reports the effective index mode and settings for the next backing index. Explicit requests to unset settings are honored. [Release note](https://github.com/elastic/elasticsearch/pull/161250)
+
+### Auto-sharding for lookup data streams
+
+In 9.0.5 and 9.1.1, data streams in lookup index mode are excluded from auto-sharding. [Release note reference](https://github.com/elastic/elasticsearch/pull/131429)
+
+### Rollover into time-series index mode
+
+*Attribution: 2026-11-elasticsearch-release-notes.*
+
+Versions 9.4.9 and 9.5.6 reject a rollover that would migrate a data stream from a non-standard index mode to `time_series`. [Release note](https://github.com/elastic/elasticsearch/pull/161992)
+
+## Columnar and flattened mappings
+
+### Columnar index modes
+
+In 9.5.0, `columnar` and `logsdb_columnar` are in technical preview. They flatten object mappings, reconstruct source from doc values by default, and preserve array order. The LogsDB variant supplies an `@timestamp` mapping and sorts on `host.name` and `@timestamp` when present.
+
+```http
+PUT /columnar-events
+{"settings":{"index.mode":"columnar"}}
+```
+
+### Columnar field constraints
+
+In columnar mappings, set `doc_values.multi_value: false` to reject multiple values or `doc_values.nullability: false` to reject missing fields and explicit nulls.
+
+### Columnar source storage
+
+In 9.5.0, columnar modes default to doc-values-only storage for non-text fields. `text` fields require an explicit mapping and are indexed by default, and Enterprise deployments can select the `columnar_stored` source mode to store a prebuilt columnar representation.
+
+### Columnar unsigned integer queries
+
+*Attribution: 2026-09-elasticsearch-release-notes.*
+
+In 9.5.4, queries on columnar `unsigned_long` fields can fall back to doc values. A field mapped as `{"type":"unsigned_long","index":false,"doc_values":true}` can be queried through those values. [Release note](https://github.com/elastic/elasticsearch/pull/158545)
+
+### Flattened field mappings
+
+*Attribution: 9.4.0.*
+
+A `flattened` mapping can use `properties` to give selected subfields explicit types. Flattened fields also support passthrough for mapped subfields and an option to preserve leaf arrays accurately.
+
+### Term queries on unindexed flattened fields
+
+In 9.5.0, `term` queries can match a `flattened` field with `index: false`.
+
+### Nested mappings with disabled subobjects
+
+In 9.5.0, mappings can define `nested` fields beneath objects configured with `subobjects: false`.
+
+## Time-series identity, routing, and storage
+
+### Time-series document identity
+
+*Attribution: 9.4.0.*
+
+New time-series indices use synthetic `_id` values and disable sequence numbers. Update-by-query and delete-by-query disable optimistic concurrency control for indices without sequence numbers.
+
+### Deleting time-series documents by synthetic ID
+
+*Attribution: 2026-09-elasticsearch-release-notes.*
+
+Version 9.4.6 fixes silently skipped deletes on time-series indices with synthetic `_id` values. [Release note](https://github.com/elastic/elasticsearch/pull/156903)
+
+### Replica consistency with sequence numbers disabled
+
+*Attribution: 2026-10-elasticsearch-release-notes.*
+
+Versions 9.4.8 and 9.5.5 fix replica divergence on indices with `index.disable_sequence_numbers: true`. [Release note](https://github.com/elastic/elasticsearch/pull/158870)
+
+### Time-series backfills
+
+In 9.5.0, enable the cluster setting `data_stream.past_tsdb_index_creation_enabled: true` to let bulk `create` writes create missing backing indices for past timestamps within the data stream's eligible write window. The setting defaults to `false`, and timestamps outside that window remain ineligible for backfill.
+
+### Time-series routing opt-out
+
+In 9.2.0, an index setting can disable the `index.dimensions` strategy for shard routing and `_tsid` generation. [Release note reference](https://github.com/elastic/elasticsearch/pull/135673)
+
+### Time-series codec default
+
+New time-series indices in 9.5.0 use the ES95 doc-values codec by default. To opt out for a new index, set `index.time_series.es95_codec.enabled: false` in its settings or index template.
+
+### Time-series codec compatibility
+
+In 9.4.0, time-series indices with synthetic document IDs support `index.codec: best_compression`.
+
+### Nested fields in time-series indices
+
+*Attribution: 9.1.0.*
+
+Mappings for indices with `index.mode: time_series` can contain `nested` fields.
+
+### IP field mapping in time-series indices
+
+*Attribution: 2026-11-elasticsearch-release-notes.*
+
+In 9.4.9 and 9.5.6, `ip` fields in `time_series` indices honor the mapping's `index` and `doc_values` flags. [Release note](https://github.com/elastic/elasticsearch/pull/161299)
+
+### Oversized time-series protobuf requests
+
+*Attribution: 2026-09-elasticsearch-release-notes.*
+
+Versions 9.4.7 and 9.5.4 guard time-series protobuf ingestion against oversized requests. Split an oversized payload into smaller requests. [Release note](https://github.com/elastic/elasticsearch/pull/157968)
+
+## Field mappings and synthetic source
+
+### Synthetic source behavior
+
+*Attribution: 9.1.0.*
+
+Enabling synthetic source also enables synthetic recovery source by default. Field types that parse arrays ignore `synthetic_source_keep: arrays`.
+
+### Doc-values skippers
+
+*Attribution: 9.3.0.*
+
+Set `index.mapping.use_doc_values_skipper: true` to add sparse indexes to fields configured with `index: false` and `doc_values: true`. The 9.3 release notes give a `false` default for standard indices and `true` for time-series indices, which use skippers for `@timestamp`, dimensions, and `_tsid`. In 9.4, LogsDB also enables the setting by default.
+
+Set it to `false` to disable skippers on a time-series index.
+
+### Mapping limits
+
+*Attribution: 9.3.0.*
+
+`index.mapping.nested_parents.limit` separately limits nested parent mappings, and the nested fields limit rises to 100. Overlong field names can be ignored during indexing.
+
+### Explicit WKT dimensions
+
+*Attribution: 9.1.0.*
+
+WKT geometry accepts explicit Z and M dimension markers, as in `POINT Z (1 2 3)`.
+
+### Geometry nesting depth
+
+*Attribution: 2026-10-elasticsearch-release-notes.*
+
+Versions 9.4.8 and 9.5.5 enforce a maximum nesting depth when constructing geometries. Flatten deeply nested geometry collections if they exceed the limit. [Release note](https://github.com/elastic/elasticsearch/pull/160004)
+
+### `pattern_text` mapping type
+
+*Attribution: 9.2.0.*
+
+The `pattern_text` field mapping is available in technical preview.
+
+### Disabling pattern text templating
+
+The `index.mapping.pattern_text.disable_templating` setting is registered in 9.2.2. Set it to `true` to disable templating for `pattern_text` fields in an index.
+
+### Ignored dynamic array paths
+
+In 9.1.6 and 9.2.0, `_ignored` records the full field path when a dynamic array field is ignored. Use the full path when querying for those entries. [Release note reference](https://github.com/elastic/elasticsearch/pull/136315)
+
+### Runtime fields and index sorting
+
+In 9.4.3, a runtime field cannot shadow a field used for index sorting.
 
 ## Ingest processors and simulation
 
-### Parse-error source control (9.0.0)
+### Appending values from another field
 
-Create, index, update, and bulk requests accept `include_source_on_error` to
-control whether parse-error responses include the document source. It defaults
-to `true`.
+*Attribution: 9.2.0.*
 
-### Reroute metadata and ignored fields (9.0.0)
+The `append` ingest processor can read values from another field with `copy_from` and skip empty values with `ignore_empty_values`.
 
-The reroute processor can set `type`. Simulate ingest responses report ignored
-fields.
-
-### Failure recovery and append options (9.2.0)
-
-The append processor adds `copy_from` and an option to ignore empty values.
-Use `recover_failure_document` to remediate failure-store documents.
-Conditional processors can use the Fields API.
-
-### Simulation mappings and asset timestamps (9.2.0)
-
-The simulate ingest API accepts `merge_type` and returns the effective mapping.
-Index templates, component templates, and pipelines expose creation and
-modification timestamps.
-
-### CEF parsing (9.3.0)
-
-The `cef` processor parses Common Event Format messages into structured device
-vendor, product, version, signature ID, name, severity, and extension fields.
-
-### Analysis and ingest inputs (9.4.0)
-
-The ICU transform analysis plugin accepts custom rulesets. The Grok processor's
-`validate_only` option validates without extracting fields. Text-structure
-endpoints accept nested NDJSON records.
-
-## Mapping capabilities and guardrails
-
-### Explicit WKT dimensions (9.1.0)
-
-WKT geometries may explicitly declare Z and M attributes.
-
-### Time-series and synthetic-source mappings (9.1.0)
-
-`nested` fields are supported in `time_series` indices. Synthetic recovery
-source defaults on when synthetic source is used. Text and `match_only_text`
-multi-fields are no longer stored by default under synthetic source.
-
-### Mapping additions (9.2.0)
-
-Mappings add a technical-preview `pattern_text` field. For ignored dynamic
-array fields, `_ignored` stores the full field path.
-
-### Native histogram fields (9.3.0)
-
-`exponential_histogram` stores OpenTelemetry exponential histograms and
-supports ES|QL `PERCENTILES`, `AVG`, `MIN`, `MAX`, and `SUM`. A dedicated
-T-Digest field can serve as a metric in time-series data streams.
-
-```http
-PUT metrics
-{"mappings":{"properties":{"latency":{"type":"exponential_histogram"}}}}
+```json
+{"append": {"field": "tags", "copy_from": "extra_tags", "ignore_empty_values": true}}
 ```
 
-### Doc-values skippers (9.3.0)
+### CEF ingest processor
 
-Fields with `index: false` and `doc_values: true` can use a sparse doc-values
-index when `index.mapping.use_doc_values_skipper` is enabled. The setting
-defaults to `false` generally and `true` for TSDB. In TSDB, skippers replace
-separate indexes for `@timestamp`, dimensions, and `_tsid` unless disabled.
+*Attribution: 9.3.0.*
 
-### Mapping guardrails (9.3.0)
+The `cef` processor parses Common Event Format messages into structured fields, including the device header, event severity, and extensions. Use `{"cef": {"field": "message"}}` in an ingest pipeline to parse the `message` field.
 
-The nested-field limit is 100. Use `index.mapping.nested_parents.limit` to cap
-nested parents separately. A mapping can ignore a field whose indexed name
-exceeds the length limit.
+### Grok validation without extraction
 
-### Flattened fields and mapping defaults (9.4.0)
+*Attribution: 9.4.0.*
 
-`flattened` fields support declared `properties`, passthrough mapped subfields,
-and accurate leaf arrays. LogsDB defaults
-`index.mapping.use_doc_values_skipper` to `true`. For date fields,
-`ignore_malformed` no longer silently ignores object or array values.
+Use `validate_only` to check that an input matches a Grok pattern without writing captures into the document, for example `{"grok":{"field":"message","patterns":["%{IP:client_ip}"],"validate_only":true}}`.
 
-## Time-series and LogsDB storage
+### Attachment ingest size limit
 
-### LogsDB and OTel data modes (9.0.0)
+In 9.5.0, use `ingest.attachment.max_field_size` to set the node's attachment field size limit, or `max_field_bytes` on an individual `attachment` processor.
 
-LogsDB can route on sort fields and configure index sorting through settings.
-OTel metrics have a 10,000-field limit.
+### Rerouting across data stream types
 
-### Time-series index identity (9.4.0)
+Set `type` on the ingest reroute processor to change the destination data stream type, for example `{"reroute": {"type": "metrics"}}`. [Release note](https://github.com/elastic/elasticsearch/pull/122409)
 
-Time-series mode supports synthetic IDs that avoid indexing `_id`, use a Bloom
-filter for ingest duplicate detection, and resolve ID-dependent operations
-from timestamps and dimensions. New TSDB indices disable sequence numbers.
-Synthetic-ID indices support nested documents and `best_compression`.
+### Fields API in ingest conditions
 
-### OTLP metrics ingestion (9.2.0)
+In 9.2.0, an ingest processor’s `if` script can read fields through the Fields API. [Release note reference](https://github.com/elastic/elasticsearch/pull/131581)
 
-The technical-preview `/_otlp/v1/metrics` endpoint directly accepts OTLP
-metrics. Its histogram default is described in
-[breaking-changes.md](breaking-changes.md).
+### Ingest simulation mappings
+
+*Attribution: 9.2.0.*
+
+The ingest simulation API accepts `merge_type` and can report the effective mapping used to simulate indexing.
+
+### Simulate ingest mapping precedence
+
+In 9.0.5 and 9.1.1, simulation with `mapping_addition` uses the destination index’s actual mapping when that index exists. For a destination that has yet to be created, the simulation can use the matching index template. [Release note reference](https://github.com/elastic/elasticsearch/pull/132101)
+
+### Ignored fields in ingest simulation
+
+The simulate ingest API reports fields that would be ignored when the simulated document is indexed. [Release note](https://github.com/elastic/elasticsearch/pull/117214)
+
+### Template and pipeline timestamps
+
+In 9.2.0, index templates, component templates, and ingest pipelines expose creation and modification dates. Index templates and ingest pipelines expose these as `created_date` and `modified_date`. [Index templates](https://github.com/elastic/elasticsearch/pull/132083) · [Component templates](https://github.com/elastic/elasticsearch/pull/131536) · [Ingest pipelines](https://github.com/elastic/elasticsearch/pull/130847)
+
+### Text structure discovery for nested NDJSON
+
+In 9.4.0, the Text Structure APIs can analyze NDJSON samples with nested records.
+
+## OpenTelemetry metrics, histograms, and ingestion
+
+### OTel metrics field limit
+
+*Attribution: 9.0.0.*
+
+The field limit for OTel metrics indices increases to 10,000.
+
+### OTLP metrics ingestion
+
+*Attribution: 9.2.0.*
+
+The `/_otlp/v1/metrics` endpoint accepts OTLP metrics in technical preview.
+
+### Native histogram mappings
+
+*Attribution: 9.3.0.*
+
+Map native OpenTelemetry distributions as `{"type": "exponential_histogram"}`. ES|QL supports `PERCENTILES`, `AVG`, `MIN`, `MAX`, and `SUM` on this field type, and time-series data streams also support a dedicated T-digest histogram metric.
+
+### Time-series metric temporality
+
+In 9.5.0, OTLP counters and histograms can use cumulative or delta temporality. ES|QL `TS` queries honor the stored temporality, downsampling preserves it, and other ingestion paths can identify the dimension carrying it with `index.time_series.temporality_field`.
+
+### OTLP ingestion defaults
+
+In 9.5.0, OTLP logs and traces are enabled by default. In 9.3.8 and 9.4.4, OTLP number data points that omit a value are ignored.
+
+### OTLP metrics writer privileges
+
+In 9.2.1, a writer can send metrics to `/_otlp/v1/metrics` with `create_doc` and `auto_configure` privileges on the destination. [Release note reference](https://github.com/elastic/elasticsearch/pull/137325)
+
+### OTLP metric identity and empty units
+
+*Attribution: 2026-11-elasticsearch-release-notes.*
+
+In 9.5.7, an empty unit on an OTLP metric is omitted from the time-series identifier, `_tsid`. [Release note](https://github.com/elastic/elasticsearch/pull/163955)

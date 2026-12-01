@@ -1,160 +1,192 @@
 # Formatting, Assists, and Suppressions
 
-## Organize imports and exports safely
+## Migrate and configure import organization
 
-Import organization preserves execution-sensitive bare imports. Each bare
-side-effect import is its own group and is not reordered (since `1.7.0`), while
-ordinary imports can still be sorted.
+### Import sorting in safe-fix mode
 
-The organizer was expanded in `2.0.0`: it can move imports across ordinary
-blank lines, merge imports from the same module, apply custom ordering,
-organize exports, and sort import attributes. Detached comments still create
-intentional boundaries between import chunks.
+(biome-changelog-v1-part-002)
 
-Since `2.4.0`, `organizeImports` also sorts and merges bare exports and keeps
-import and export chunks separate. Since `2.5-guide`, it can sort bare imports,
-match them with `kind: "bare"`, exclude them with `kind: "!bare"`, and group
-stylesheet imports with `:STYLE:`.
+Starting in 1.3.0, `biome check --apply ./src` applies import sorting in safe-fix mode. The sorter also handles `bun:` modules, absolute paths such as `/lib.js`, and Node subpath imports such as `#utils`.
 
-Import organization is an assist rather than a lint diagnostic (since
-`2.0.0`). Editor `source.fixAll.biome` does not organize imports when
-`source.organizeImports.biome` is disabled (since `2.4.0`).
+### Side-effect import boundaries in 1.7.2
 
-## Configure assists independently
+(1.7.0)
 
-Assists have their own scope and source-action policy (since `2.0-guides`):
+Each bare import such as `import "./setup.js"` stays in place. The import organizer sorts the imports on either side independently.
 
-```json
-{
-  "assist": {
-    "includes": ["src/**"],
-    "actions": { "source": { "recommended": true } }
-  }
-}
-```
+### Import organizer sorting
 
-An assist acts like a fix but produces no diagnostic. `useSortedKeys` sorts
-object-literal keys and `useSortedAttributes` sorts JSX attributes (since
-`2.0.0`).
+(2.0.0)
 
-Additional sorting assists include:
+The import organizer sorts across blank lines, merges named imports from the same module, and supports custom group ordering. Detached comments mark explicit sorting boundaries, and the organizer also sorts export statements and import attributes.
 
-- `noDuplicateClasses`, which removes duplicate classes from JSX `class` and
-  `className`, `clsx`, `cn`, and `cva` calls, and HTML `class` attributes
-  (since `2.4-guide`).
-- `useSortedInterfaceMembers`, which places alphabetized TypeScript interface
-  properties before call signatures (since `2.4-guide`).
-- `useSortedKeys.groupByNesting`, which groups simple values before multiline
-  arrays and objects, then sorts within each group (since `2.4-guide`).
-- Actions that sort `package.json` fields, HTML attributes, TypeScript and
-  GraphQL enum members, GraphQL selection sets, and GraphQL type fields (since
-  `2.5-guide`).
+### Organizing local exports in 2.4.7
 
-`biome check` and `biome ci` can select assist actions and action groups with
-repeatable `--only` and `--skip` (since `2.4-guide`).
+(2.4.0)
 
-## Set fix applicability
+`organizeImports` sorts and merges local named export lists such as `export { b, a }; export { c };` into `export { a, b, c };`.
 
-Object-form rule configuration accepts `fix: "none" | "safe" | "unsafe"`
-(since `1.8.0`). `none` disables the action; `safe` and `unsafe` override its
-declared applicability.
+### Organizing bare and style imports
+
+(2.5-guide)
+
+`organizeImports` can now sort bare side-effect imports. Use `{ "kind": "bare" }` or `{ "kind": "!bare" }` as group matchers for bare or other imports, respectively, and `":STYLE:"` to group style imports.
 
 ```json
 {
-  "linter": {
-    "rules": {
-      "correctness": {
-        "noUnusedVariables": { "level": "error", "fix": "none" }
-      }
+  "assist": { "actions": { "source": {
+    "organizeImports": {
+      "level": "on",
+      "options": { "groups": [":STYLE:", { "kind": "bare" }, { "kind": "!bare" }] }
     }
-  }
+  } } }
 }
 ```
 
-The object form must include `level` (since `2.5.1`); omitting it is a
-configuration error. Applying safe or unsafe fixes through `biome check` also
-formats the resulting code (since `2.4-guide`).
+## Configure Assist and sort syntax
 
-## Suppress the narrowest diagnostic
+### Assist presets
 
-Analyzer comments can suppress a single rule instance (since `1.8.0`).
-`useExhaustiveDependencies` uses this for one dependency, avoiding suppression
-of the whole diagnostic; it also detects duplicate dependencies.
+(2.0-guides)
 
-CSS and GraphQL diagnostics expose suppression actions (since `1.9.0`). For
-larger JavaScript/TypeScript scopes, `// biome-ignore-all` suppresses a rule or
-the formatter for a whole file (since `2.0.0`). A
-`// biome-ignore-start` comment starts a range; `// biome-ignore-end` closes it,
-or omission of the end marker extends the range to end of file.
+Assist is enabled by default. Use `assist.actions.recommended` to select recommended actions across groups, or `assist.actions.source.recommended` for the source group. A language switch such as `json.assist.enabled` controls Assist for that language.
 
-Plugin suppression names match the plugin names shown in per-plugin profiling
-(since `2.5.0`).
+### Object key and JSX attribute sorting
 
-## Control general formatting
+(2.0.0)
 
-`formatter.expand`, plus JavaScript- and JSON-specific overrides, accepts
-`"auto"`, `"always"`, or `"never"` (since `2.0-guides`). In `auto`, an
-existing line break before an object's first property preserves multiline
-layout, while arrays collapse when they fit. `package.json` behaves as
-`"always"` unless explicitly overridden.
+The `useSortedKeys` Assist action sorts keys in object literals. The `useSortedAttributes` action sorts JSX attributes.
 
-```json
-{ "formatter": { "expand": "never" } }
-```
+### Duplicate CSS class cleanup
 
-`formatter.lineEnding` and `--line-ending` accept `auto` (since `2.3.0`),
-choosing CRLF on Windows and LF on macOS and Linux.
+(2.4-guide)
+
+The `noDuplicateClasses` Assist action removes repeated class names in HTML `class` attributes, JSX `class` and `className` attributes, and JSX class helpers such as `clsx`, `cn`, and `cva`.
+
+### TypeScript interface sorting
+
+(2.4-guide)
+
+The `useSortedInterfaceMembers` Assist action sorts named TypeScript interface members alphabetically and puts call signatures after them.
+
+### Sorting object keys by nesting
+
+(2.4-guide)
+
+Set `groupByNesting` on `useSortedKeys` to sort primitive values and single-line arrays and objects before multiline arrays and objects. Keys are sorted alphabetically within each group.
 
 ```json
-{ "formatter": { "lineEnding": "auto" } }
+{
+  "assist": { "actions": { "source": {
+    "useSortedKeys": { "level": "on", "options": { "groupByNesting": true } }
+  } } }
+}
 ```
 
-`formatter.trailingNewline` defaults to `true` and can be disabled globally or
-per language (since `2.4-guide`). CLI equivalents include
-`--formatter-trailing-newline` and
-`--javascript-formatter-trailing-newline`.
+### Sorting additional syntax
 
-`formatter.delimiterSpacing` controls spaces inside delimiters for JavaScript,
-CSS, JSON, and GraphQL, with language-specific behavior (since `2.5-guide`).
+(2.5-guide)
 
-```json
-{ "formatter": { "delimiterSpacing": true } }
-```
+New Assist actions sort `package.json` fields, HTML attributes, TypeScript and GraphQL enum members, GraphQL selection sets, and GraphQL type fields.
 
-The JavaScript formatter follows Prettier 3.3 by parenthesizing nullish
-coalescing expressions used as ternary branches (since `1.9-guide`):
+### CSS property sorting order
+
+(2.4-guide)
+
+CSS property sorting now follows `stylelint-config-recess-order` v7.4.0, which gives defined positions to additional properties including containment, font synthesis, view transitions, and motion paths.
+
+### CSS property sorting and cascade
+
+(2026-10-biomejs-biome-release-notes)
+
+`useSortedProperties` sorts CSS and SCSS declarations within `@keyframes` steps and follows `stylelint-config-recess-order` 7.9.0. It withholds fixes that would change the cascade, including overlaps between logical and physical border or corner properties and declarations reset by a later `all`.
+
+## Control formatter output
+
+### Nullish coalescing in ternaries
+
+(1.9-guide)
+
+The JavaScript formatter now adds parentheses around a nullish coalescing expression in a ternary branch.
 
 ```js
 foo ? (bar ?? foo) : baz;
 ```
 
-The singular `javascript.formatter.trailingComma` and `--trailing-comma` forms
-are deprecated; use `trailingCommas` and `--trailing-commas` (since `1.8.0`).
+### Array and object expansion
 
-## Format HTML-like files
+(2.0-guides)
 
-The experimental HTML formatter introduced in `2.0.0` is disabled by default
-and initially formats `.html` only, not Vue/Svelte markup or embedded
-JavaScript and CSS. It supports `attributePosition`, `bracketSameLine`, and
-`whitespaceSensitivity`.
+Set `formatter.expand` globally or use `javascript.formatter.expand` or `json.formatter.expand`. With `"auto"`, a newline before the first object property keeps the object multiline, and an array stays on one line if it fits. `"always"` expands arrays and objects, and `"never"` keeps them on one line when they fit. `package.json` uses `"always"` by default.
+
+```json
+{ "json": { "formatter": { "expand": "never" } } }
+```
+
+### JSON trailing-comma output
+
+(biome-changelog-v1-part-001)
+
+Biome 1.5.3 adds `json.formatter.trailingCommas` with a default of `"none"`. This controls formatter output independently of the parser's trailing-comma setting and works in `overrides` starting in 1.6.1.
+
+### Platform-native line endings
+
+(2.3.0)
+
+Set `formatter.lineEnding` to `"auto"` or pass `--line-ending auto` to emit CRLF on Windows and LF on macOS and Linux.
+
+```json
+{ "formatter": { "lineEnding": "auto" } }
+```
+
+### Trailing newline control
+
+(2.4-guide)
+
+Set `formatter.trailingNewline` to `false` to remove the final newline from formatted files. The default is `true`. Language-specific settings such as `javascript.formatter.trailingNewline` can override it. The CLI accepts `--formatter-trailing-newline` and language-specific variants such as `--javascript-formatter-trailing-newline`.
 
 ```json
 {
-  "html": {
-    "formatter": { "enabled": true }
-  }
+  "formatter": { "trailingNewline": false },
+  "javascript": { "formatter": { "trailingNewline": true } }
 }
 ```
 
-`html.formatter.indentScriptAndStyle` indents `<script>` and `<style>` content
-and defaults to `false` for Prettier compatibility (since `2.3.0`). Embedded
-JavaScript and CSS still use their own language formatter options, so settings
-such as `quoteStyle` can differ inside one HTML-like file.
+### Delimiter spacing
 
-## Format CSS consistently
+(2.5-guide)
 
-The CSS formatter supports `@function` and automatically enables CSS Modules
-syntax for `*.module.css` (since `2.4-guide`). Property ordering follows
-`stylelint-config-recess-order` v7.4.0, including newer containment,
-font-synthesis, ruby, color-adjustment, view-transition, shape, and motion-path
-properties.
+Set `formatter.delimiterSpacing` to `true` to add spaces inside supported delimiters in JavaScript, CSS, JSON, and GraphQL. Which delimiters are affected depends on the language. In JavaScript, for example, `f(x)` becomes `f( x )` and `[1, 2]` becomes `[ 1, 2 ]`.
+
+```json
+{ "formatter": { "delimiterSpacing": true } }
+```
+
+### Declared TypeScript class properties
+
+(2026-09-biomejs-biome-release-notes)
+
+The formatter prints `declare` before accessibility modifiers, as in `declare private readonly name: string`. For a string-literal property name, it honors a suppression placed as in `declare /* biome-ignore format: preserve quotes */ 'a-b': 0`.
+
+## Suppress diagnostics and formatting
+
+### File-wide and ranged suppressions
+
+(2.0.0)
+
+Use `biome-ignore-all` to suppress a lint rule or the formatter for an entire file. Use `biome-ignore-start` and `biome-ignore-end` to bound a suppression, or omit the end comment to extend it to EOF.
+
+```js
+// biome-ignore-all lint/suspicious/noDebugger: This file is a debugger fixture.
+debugger;
+
+// biome-ignore-start lint/suspicious/noDoubleEquals: This fixture tests coercion.
+export const matches = (id) => id == "1";
+// biome-ignore-end lint/suspicious/noDoubleEquals: End of the coercion fixture.
+```
+
+### CSS and GraphQL suppression actions
+
+(1.9.0)
+
+Biome offers lint suppression code actions for CSS in 1.9.0 and adds them for GraphQL in 1.9.4.

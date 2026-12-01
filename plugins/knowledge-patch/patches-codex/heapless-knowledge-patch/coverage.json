@@ -1,0 +1,17 @@
+{
+  "patch": "heapless-knowledge-patch",
+  "target": "codex",
+  "source": "codex",
+  "built_at": "2026-12-01T02:16:37Z",
+  "streams": {
+    "codex": "codex-gpt-6.2-sol"
+  },
+  "batches": {
+    "0.9.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    }
+  },
+  "retire_candidates": []
+}

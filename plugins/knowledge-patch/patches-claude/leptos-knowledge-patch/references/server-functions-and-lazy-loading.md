@@ -1,75 +1,110 @@
 # Server Functions and Lazy Loading
 
-## Use custom server-function errors
+## Server-function result types
 
-Server functions can return any error implementing `FromServerFnError` (since
-0.8.0), rather than only `ServerFnError`. Custom error types may need migration
-to implement that conversion. Code using `extract()` must account for
-`ServerFnErrorErr`, and WebSocket request and response streams can have
-different error types.
+In Leptos 0.8.0, a `#[server]` function can return `Result<T, AppError>` when
+`AppError` implements `FromServerFnError`. The macro also accepts aliases such
+as `type ApiResult<T> = Result<T, AppError>` in the function signature.
 
-## Stream through WebSocket server functions
+## Actix server functions
 
-The `Websocket` protocol transports encodable `BoxedStream` values through an
-ordinary server function (since 0.8.0). It does not integrate with Resources
-or SSR; consume the returned stream explicitly on the client.
+In 0.7.1, Actix server functions gained multipart form support and can use Actix
+APIs with `!Send` futures.
+
+## WebSocket server functions
+
+In 0.8.0, select `Websocket<InputEncoding, OutputEncoding>` as the protocol and
+accept and return `BoxedStream` values. Open the connection from client-side code
+and consume the returned stream for incoming messages.
 
 ```rust
-use futures::{channel::mpsc, SinkExt, StreamExt};
+use leptos::prelude::*;
 use server_fn::{codec::JsonEncoding, BoxedStream, ServerFnError, Websocket};
 
 #[server(protocol = Websocket<JsonEncoding, JsonEncoding>)]
-async fn uppercase(
-    input: BoxedStream<String, ServerFnError>,
+async fn echo(
+    incoming: BoxedStream<String, ServerFnError>,
 ) -> Result<BoxedStream<String, ServerFnError>, ServerFnError> {
-    let mut input = input;
-    let (mut tx, rx) = mpsc::channel(1);
-    tokio::spawn(async move {
-        while let Some(message) = input.next().await {
-            let _ = tx.send(message.map(|text| text.to_ascii_uppercase())).await;
-        }
-    });
-    Ok(rx.into())
+    Ok(incoming)
 }
 ```
 
-## Use flexible server declarations
+## Server URL overrides for more transports
 
-Server-function macros accept repeated `#[middleware]` attributes, aliased
-`Result` return types, and argument names with suffixes (since 0.8.0). These
-forms no longer need to be rewritten merely to satisfy macro parsing.
+Starting in 0.8.16, WebSocket server functions honor the configured server URL.
+In 0.9.0-beta, the browser and reqwest clients also prepend it for form-data and
+streaming requests.
 
-## Select newer codecs
+## Default server-function form encoding
 
-Server-function codecs support additional HTTP methods, direct `bitcode`
-encoding and decoding, and a codec using `bitcode`'s Serde integration (since
-0.8.0). Select the transport and encoding that match both server and client.
+The default URL-encoded server-function input in 0.9.0-beta uses `serde_qs` 1.0.
+Retest empty collections when upgrading, since they may decode without the
+`#[server(default)]` workarounds used with the older codec.
 
-## Configure request-body limits
+## Bitcode server-function codecs
 
-Primary server-function encodings respect Axum and Actix request-body limits
-(since 0.8.0). Large non-multipart requests, including POST bodies over 2 MB,
-may require a larger Axum `DefaultBodyLimit` or Actix `PayloadConfig`.
-Multipart uploads are unaffected by this change.
+Server-function inputs and outputs can use `bitcode` serialization starting in
+0.8.11. The Serde-compatible Bitcode codec is available starting in 0.8.17.
 
-## Split WASM code lazily
+## Server-function request-body limits
 
-With a matching `cargo-leptos`, `#[lazy]` turns either a synchronous or an
-asynchronous function into a lazy-loaded async function (since 0.8.0).
+Starting in 0.8.19, the primary non-multipart server-function encodings honor the
+web framework's request-body limit. For large requests, adjust Axum's
+`DefaultBodyLimit` or Actix's `PayloadConfig`.
+
+## Server-function HTTP error responses
+
+In 0.9.0-beta, server-function middleware errors can set a response content type,
+and server-function error responses can use a custom HTTP status code.
+[#4249](https://github.com/leptos-rs/leptos/pull/4249) ·
+[#4536](https://github.com/leptos-rs/leptos/pull/4536)
+
+## Lazy loading requires a feature
+
+In 0.9.0-beta, enable the `lazy` feature on the `leptos` dependency to continue
+using lazy loading and WASM code splitting.
+
+```toml
+[dependencies]
+leptos = { version = "0.9.0-beta", features = ["lazy"] }
+```
+
+## Lazy loading macros
+
+The 0.7.5 release adds `#[lazy]` macros for lazy loading and code splitting.
+
+## Lazy route views
+
+Starting in 0.8.5, implement `LazyRoute` with `#[lazy_route]` to split route code
+for WASM. The router starts loading the route's data and view concurrently,
+including for nested routes.
 
 ```rust
-#[lazy]
-fn deserialize_comments(data: &str) -> Vec<Comment> {
-    serde_json::from_str(data).unwrap()
+struct AccountRoute(Resource<String>);
+
+#[lazy_route]
+impl LazyRoute for AccountRoute {
+    fn data() -> Self {
+        Self(Resource::new(|| (), |_| async { String::from("Account") }))
+    }
+
+    fn view(this: Self) -> AnyView {
+        view! {
+            <Suspense fallback=|| "Loading…">
+                {move || Suspend::new(async move { this.0.await })}
+            </Suspense>
+        }
+        .into_any()
+    }
 }
 ```
 
-Stack `#[server]` and `#[lazy]` to make a lazy server function. Lazy-loaded
-output supports file hashing, and `lazy_preload` can preload lazy code.
+## Lazy server functions
 
-## Split route data from views
+Starting in 0.8.6, put `#[server]` above `#[lazy]` on a server function to split
+its client-side WASM code.
 
-`#[lazy_route]` splits a `LazyRoute` into data and view halves (since 0.8.0).
-Nested route data and lazy views load concurrently before navigation. Keep the
-application and `cargo-leptos` versions compatible so the generated chunks and
-route loading behavior agree.
+## Preloading lazy functions
+
+Starting in 0.8.19, `lazy_preload!` can start loading a `#[lazy]` function's WASM
+code ahead of the call.

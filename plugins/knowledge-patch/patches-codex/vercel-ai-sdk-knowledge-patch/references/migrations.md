@@ -1,61 +1,47 @@
 # Migration and Compatibility
 
-## Runtime and module migration
+## Runtime and upgrade work
 
-For the v7 API line (2026-07), require Node.js 22 or newer and ESM imports;
-CommonJS `require()` is unsupported. Upgrade the core `ai` package and all provider
-packages together, then run the codemod and inspect semantic changes manually:
+### v7 runtime and upgrade (2026-07)
 
-```sh
-npx @ai-sdk/codemod v7
-```
+v7 requires Node.js 22+ and ESM imports. Set `"type": "module"` or use `.mjs` for migrated entry points. Run `npx @ai-sdk/codemod v7` for mechanical changes and review message handling, context, and result shapes separately.
 
-Version 4.0.0 removed deprecated APIs and supplied codemods for most mechanical
-changes. Codemods do not replace the manual steps in the migration guide.
+### Upgrade codemods (4.0.0)
 
-## Core API names
+Use the 4.0 codemods to update usages of removed deprecated APIs, then check the migration guide for manual steps. [Migration guide](https://sdk.vercel.ai/docs/migration-guides/migration-guide-4-0)
 
-For v7-targeted code (2026-07), apply these renames:
+## Generation names, results, and response APIs
 
-| Earlier API | Current API |
-| --- | --- |
-| `system` option | `instructions` |
-| `onFinish` | `onEnd` |
-| `StreamTextResult.fullStream` | `StreamTextResult.stream` |
-| `experimental_customProvider` | `customProvider` |
-| `experimental_generateImage` | `generateImage` |
-| `experimental_output` | `output` |
-| `experimental_prepareStep` | `prepareStep` |
-| `experimental_telemetry` | `telemetry` |
+### Instructions and API renames (2026-07)
 
-System messages inside `prompt` or `messages` require
-`allowSystemInMessages: true`. Tool-level `needsApproval`, result-instance response
-methods, and Vue's `Chat` class are deprecated; use call-level `toolApproval`,
-top-level response helpers, and `useChat`.
+Replace the generation option `system` with `instructions`. System messages embedded in `prompt` or `messages` require `allowSystemInMessages: true`. The unprefixed exports are `customProvider` and `generateImage`, and the option names are `output`, `prepareStep`, and `telemetry`.
 
-The 2026-08 API stabilizes `repairToolCall` for `generateText` and `streamText`, and
-`repairText` for `generateObject` and `streamObject`. The corresponding
-`experimental_repairToolCall` and `experimental_repairText` options remain as
-deprecated compatibility aliases. `Experimental_GeneratedImage` is also deprecated;
-use the general `GeneratedFile` type.
+### Lifecycle callbacks and stream responses (2026-07)
 
-## Multi-step result semantics
+Use `onEnd` in place of `onFinish` in core generation and read the complete event stream from `result.stream` in place of `result.fullStream`. Replace the deprecated result response methods with top-level `createUIMessageStreamResponse` and `createTextStreamResponse`. A provider stream that closes before its finish chunk is treated as an error.
 
-For multi-step calls (2026-07), top-level `content`, tool calls, tool results, files,
-sources, warnings, and usage accumulate across the whole run. Use `finalStep` when
-only the last step matters. Request and response bodies are not retained unless the
-caller requests them explicitly.
+### Full-run results and body retention (2026-07)
 
-```ts
-const totalUsage = await result.usage;
-const finalStep = await result.finalStep;
+Top-level `content`, `toolCalls`, `toolResults`, `files`, `sources`, `warnings`, and `usage` now aggregate across steps. Use `(await result.finalStep).usage` for final-step usage in a streamed run. Retaining request and response bodies in generation results now requires opting in.
 
-console.log({
-  totalUsage,
-  finalStepUsage: finalStep.usage,
-});
-```
+### Stable repair options (2026-08)
 
-Audit code that assumed top-level tool calls or usage represented only the terminal
-step, and explicitly opt in wherever retained HTTP bodies are required for debugging
-or compliance.
+Use `repairToolCall` for text generation and `repairText` with `generateObject` and `streamObject`. The previous `experimental_repairToolCall` and `experimental_repairText` names still work as deprecated aliases.
+
+### Stable stream and tool exports (2026-10-ai-release-notes)
+
+Import `LanguageModelStreamPart` and `filterActiveTools` in place of the deprecated `Experimental_LanguageModelStreamPart` and `experimental_filterActiveTools`.
+
+### Generated image type (2026-08)
+
+Use `GeneratedFile` in place of the deprecated `Experimental_GeneratedImage` type.
+
+## Caller validation and skill discovery
+
+### Runtime input validation (2026-10-ai-release-notes)
+
+Validate untrusted messages before passing them to `generateText`, `streamText`, `generateObject`, or `streamObject`, which now trust the caller's `ModelMessage` shape. Other inputs such as call settings and decision state rely on their declared types for shape checks, with value constraints such as integer ranges and finite decision JSON numbers still validated.
+
+### Packaged agent skill (2026-11-ai-release-notes)
+
+The `ai` package includes its SDK skill at `skills/ai-sdk` for pnpm agent skill discovery.

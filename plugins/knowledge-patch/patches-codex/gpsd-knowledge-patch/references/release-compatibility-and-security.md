@@ -1,42 +1,80 @@
 # Release Compatibility and Security
 
-## Security
+## Source pins and installation compatibility
 
-### Malicious-packet fixes in 3.27.1
-Release 3.27.1 fixes two parsing vulnerabilities: CVE-2025-67268, a heap-based out-of-bounds write in NMEA2000 handling, and CVE-2025-67269, an integer underflow in NovAtel handling. Deployments that can receive untrusted packets need 3.27.1 or later.
+### Source tag for the external release
 
-## API and client compatibility
+For installs pinned to the published 3.26 series, use `release-3.26.1`, which was tagged for external release on May 17, 2025. The May 12 `release-3.26` tag was described as close to the actual release.
 
-### Corrected 3.27 API versioning
-Release 3.27.3 corrected an API-major value from 0 to 3; 3.27.4 then bumped the API version to 16.1, and 3.27.5 corrected that bump and made `cgps` check for a matching API version.
+### GPSD 3.25 source pin
 
-### Newer signal IDs in 3.27 clients
-Release 3.27 improves handling of newer L1, L2, and L5 signal IDs; `xgps` displays signal-ID names, while `gpsrinex` supports the new IDs and adds `-g` and `--gnss` options.
+Use `release-3.25` when pinning a 3.25 source build. The tagged commit's subject mentions 3.24, while the tag is annotated for external release 3.25. [Release tag](https://gitlab.com/gpsd/gpsd/-/tags/release-3.25)
 
-### Client-interface and desktop compatibility
-The `Lexer()` FFI interface was deprecated in October 2025. Release 3.27 also makes `xgps` and `xgpsspeed` work under Wayland and adds Qt6 support.
+### GPSD 3.27.5 API compatibility
 
-## Corrections and protocol coverage
+Use `release-3.27.5` for the corrected API version 16.1. This release adds an API match check to `cgps`, so deploy it with a matching GPSD installation. [Release tag](https://gitlab.com/gpsd/gpsd/-/tags/release-3.27.5)
 
-### Initial SPARTNv2 support
-Release 3.27 adds initial SPARTNv2 support, but it is disabled by default; do not assume a default installation can consume SPARTNv2 corrections.
+### GPS week rollover after October 2021
 
-### Chunked NTRIPv2 transport
-Release 3.26 accepts NTRIPv2 data delivered in chunks, allowing correction streams from casters that use chunked transfer.
+Use GPSD 3.23 or later to avoid the rollover calculation error after October 23, 2021.
 
-### Unconditional protocol drivers
-Beginning with 3.26, the u-blox, RTCM104v2, and RTCM104v3 drivers are always built rather than selected as optional build features. The same release adds RTCM3.2 support.
+### SKY compatibility with older clients
 
-### Receiver-protocol coverage changes
-Release 3.26 adds partial Allystar support, minimal Unicore, CASIC, and Inertial Sense support, and handling for new BeiDou PRNs and subframes. It removes Oceanserver IMU support.
+GPSD 3.22 adds `nSat` and `uSat` to SKY JSON. Upgrade old clients alongside the daemon when they need to decode the new SKY reports.
 
-## Tooling and system integration
+## Client interface migrations
 
-### Tool lifecycle changes
-The `ntploggps` utility moved from NTPsec into GPSD and was renamed `gpslogntp` in 3.26. That release also officially deprecated `gpsmon`, with 3.26.1 making the deprecation more visible.
+### C fix status migration
 
-### Linux GNSS-subsystem hotplug
-Release 3.26 adds a `SUBSYSTEM=gnss` rule to `gpsd.rules`, bringing Linux GNSS-subsystem devices into the udev hotplug path.
+GPSD 3.21 moves `status` from `gps_data_t` to the embedded `gps_fix_t`, so read `session.fix.status`. GPSD 3.23.1 renames `STATUS_NO_FIX`, `STATUS_FIX` and `STATUS_DGPS_FIX` to `STATUS_UNK`, `STATUS_GPS` and `STATUS_DGPS` respectively.
 
-### Development-only 3.27.6 changes
-The unreleased 3.27.6 development stream adds Oncore M12 and Erickson GRU 04 support, plus `gpsdctl -l` to log to standard error instead of syslog.
+### C fix field migration
+
+GPSD 3.19 moves `epe` into `gps_fix_t`. In 3.20, read geoid separation from `session.fix.geoid_sep` in place of `session.separation` and use `gps_fix_t.altHAE` or `gps_fix_t.altMSL` in place of its deprecated `altitude` member.
+
+### C timestamps and PPS quantization
+
+GPSD 3.20 migrates timestamps from `timestamp_t` to `timespec_t`, so update clients that store or pass the old time type. GPSD 3.19 adds `gps_data_t.qErr` for the receiver's PPS quantization error.
+
+### C satellite measurement validity
+
+GPSD 3.20 changes `satellite_t` elevation and azimuth to `double` and uses `NaN` for unknown elevation, azimuth or signal strength. Test `elevation`, `azimuth` and `ss` with `isfinite()` before using them.
+
+### Public libgps hex helpers
+
+In 3.25 the hex conversion helpers move to `gps.h` as `gps_hexpack()` and `gps_hexdump()`. Update callers using `gpsd_hexpack()` and `gpsd_hexdump()` when building against the new public names.
+
+### Python packet extension cleanup
+
+On upgrade to 3.21, remove old `packet*.so` extensions from the GPSD Python installation. The package switched to Python code with FFI confined to `packet.py` in that release.
+
+## Deprecated interfaces and renamed commands
+
+### Lexer FFI deprecation
+
+The `Lexer()` FFI interface was deprecated in October 2025, as recorded in the 3.27 release notes. Check callers of that entry point when updating integrations that use the packet lexer.
+
+### gpsmon deprecation
+
+The 3.26 series officially deprecates `gpsmon`, with a more visible deprecation notice in 3.26.1.
+
+### NTP GPS logger relocation
+
+The 3.26 series moves NTPsec's `ntploggps` into GPSD under the name `gpslogntp`. Update package dependencies and script invocations that used the old command.
+
+## Build configuration migrations
+
+### Built-in receiver and correction drivers
+
+Update SCons configurations that still use `ntrip`, `passthrough`, `nmea0183` or `netfeed` switches, since 3.24 removed them and always builds those features. The 3.26 series also always compiles the u-blox and RTCM 2 and 3 drivers and adds RTCM 3.2 support.
+
+### Removed receiver and timing build switches
+
+GPSD 3.21 removes the `reconfigure` and `controlsend` build options. Set `gpsd -p` in deployments that previously used `reconfigure=no`.
+GPSD 3.20 removes the compile-time `TIMEHINT_ENABLE`, `NTP_ENABLE`, `NTPSHM_ENABLE`, `PPS_ENABLE` and `TIMING_ENABLE` switches. It also replaces `FIXED_PORT_SPEED` and `FIXED_STOP_BITS` with runtime `-s` for speed and `-f` for framing.
+
+## Development-build operational changes
+
+### Hotplug logging and replay cleanup in 3.27.6 development builds
+
+The `3.27.6~dev` notes add `gpsdctl -l` to send diagnostics to stderr in place of syslog. They also report that `gpsfake` cleans up its shared-memory segments after replay.

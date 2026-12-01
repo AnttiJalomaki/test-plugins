@@ -1,7 +1,7 @@
 ---
 name: vite-knowledge-patch
 description: Vite
-version: "8.1.0"
+version: "8.4.0"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,208 +10,210 @@ metadata:
 
 # Vite Knowledge Patch
 
-Use this skill when configuring, upgrading, extending, or troubleshooting
-Vite. Start with the migration checks, then open the topic reference that
-matches the task.
+Load this skill when migrating Vite configuration, updating plugins or framework
+integrations, or working on builds, dependency optimization, development servers,
+module resolution, workers, assets, and styles.
+Use the topic references for complete guidance and release-specific attribution.
 
-## Reference index
+## Topic index
 
 | Reference | Topics |
 | --- | --- |
-| [Builds and dependency optimization](references/build-optimization.md) | Bundled development, worker HMR, chunk import maps, and the Rolldown trial package |
-| [Development server and assets](references/dev-server-assets.md) | Top-level inputs, ephemeral ports, case-insensitive globs, and custom HTML asset sources |
-| [Migration and runtime requirements](references/migration-requirements.md) | Node.js support, browser targets, Vitest compatibility, and removed APIs |
-| [Plugin and framework APIs](references/plugin-api.md) | Environment API and coordinated multi-environment builds |
-| [Resolution and module interoperability](references/resolution-modules.md) | ESM-only packaging and direct WebAssembly ESM imports |
-| [Transforms, TypeScript, and styles](references/transforms-styles.md) | Lightning CSS interoperability and Sass legacy API removal |
+| [Migration and runtime requirements](references/migration-requirements.md) | Removed options, deprecations, bundler migration, browser targets, React, Vitest, scaffolding |
+| [Builds and dependency optimization](references/build-optimization.md) | Build inputs, manifests, asset emission, experimental chunk import maps, optimizer configuration, caches, interop |
+| [Development server, globs, and assets](references/dev-server-assets.md) | Filesystem access, origins, proxying, WebSockets, URLs, Devtools, profiling, bundled development, HMR, HTML, workers |
+| [Plugin and framework APIs](references/plugin-api.md) | Experimental environments, coordinated builds, module runners, plugin hooks, logging, resolution, types |
+| [Resolution and module interoperability](references/resolution-modules.md) | Built-ins, externalization, aliases, config loading, module metadata, WebAssembly |
+| [Transforms, TypeScript, and styles](references/transforms-styles.md) | CSS and SSR, Sass, Lightning CSS, scoping, CSS output, decorator metadata, define diagnostics |
 
-## Upgrade blockers first
+## Breaking changes and deprecations
 
-### Verify the Node.js runtime
+### Removed settings and renamed APIs
 
-Inspect the actual runtime locally and in CI:
+- Remove `server.fs.cachedChecks` when upgrading to Vite 6.
+- `optimizeDeps.rollupOptions` has been removed. Move dependency optimizer
+  bundler settings to `optimizeDeps.rolldownOptions`.
+- Vite 8 deprecates `customResolver` on `resolve.alias` entries. Use a plugin
+  with `enforce: 'pre'` and a `resolveId` hook for custom resolution.
+- Vite 7 deprecates `ResolvedConfig.createResolver`. Use `createIdResolver`
+  for environment-aware ID resolution.
+- Use `HotUpdateOptions` for the environment-aware `hotUpdate` hook;
+  update imports that still use `HotUpdateContext`.
+- Vite removed `keepProcessEnv` from the `DefaultEnvironmentOptions` type.
+- Move `css.devSourcemap` to `dev.sourcemap.css` for development CSS source maps.
 
-```sh
-node --version
-```
+### Configuration and optimizer commands
 
-Vite 7 requires Node.js 20.19+ or 22.12+. Node.js 18 is below that
-floor, and Node.js 21 was already unsupported by Vite 6. Do not treat an
-arbitrary Node.js 20 or 22 release as sufficient; the minor version matters.
+The standalone `vite optimize` command is deprecated. Use `vite --force` to
+start the dev server and re-run dependency optimization in all environments
+where it is enabled.
 
-These minimum versions provide unflagged `require(esm)`. Vite can therefore
-ship as ESM-only while keeping its JavaScript API loadable from CommonJS.
+The `--configLoader` CLI option is stable; its `runner` value is deprecated.
+Vite warns when the deprecated `envFile` option is set.
+Set `envDir: false` to skip loading `.env` files.
 
-### Remove deleted APIs
+### Migration warnings
 
-Search an upgrading project for both removed surfaces:
-
-```sh
-rg "splitVendorChunkPlugin|legacy API" .
-```
-
-Vite 7 removes:
-
-- Sass legacy API support.
-- `splitVendorChunkPlugin`.
-
-Migrate either dependency before expecting the upgraded build to work.
-
-### Recheck the default browser target
-
-The default `build.target` changed from `'modules'` to
-`'baseline-widely-available'`, fixed for each Vite major. For Vite 7, that
-default means Chrome 107, Edge 107, Firefox 104, and Safari 16.0.
-
-Set `build.target` explicitly when the application's browser contract differs
-from those defaults. Leaving the target unset does not preserve the previous
-output compatibility.
-
-### Pair Vite with a supported Vitest
-
-Vite 7 support begins with Vitest 3.2. Upgrade older Vitest installations when
-upgrading Vite instead of treating the unsupported pairing as an application
-failure.
-
-## High-value configuration
-
-### Try bundled development for large browser applications
-
-The experimental bundled development mode serves bundled ESM while retaining
-HMR. It can reduce per-module request overhead that slows startup and reloads
-in large applications.
-
-Enable it from the CLI:
-
-```sh
-vite --experimental-bundle
-```
-
-Or enable it in configuration:
+Set `future: 'warn'` to enable all available migration warnings, including
+`server.pluginContainer`, `server.reloadModule`, `server.warmupRequest`,
+`server.hot`, and the SSR argument in plugin hooks. The `removeSsrLoadModule`
+warning also covers `server.ssrFixStacktrace` and `server.ssrRewriteStacktrace`.
 
 ```ts
-import { defineConfig } from 'vite'
+export default {
+  future: 'warn',
+}
+```
 
-export default defineConfig({
+### Bundler and transform migration
+
+Vite 8 translates existing `esbuild` and `rollupOptions` settings to their
+Oxc and Rolldown equivalents. To isolate bundler compatibility issues before
+upgrading Vite, try `rolldown-vite` on Vite 7 first.
+
+Starting in 8.1.1, Vite inverts `esbuild.jsxSideEffects` when translating it to
+`oxc.jsx.pure`: `esbuild.jsxSideEffects: true` maps to `oxc.jsx.pure: false`.
+
+Vite 7 changes the default `build.target` from `'modules'` to
+`'baseline-widely-available'`, targeting Chrome 107, Edge 107, Firefox 104,
+and Safari 16.0. These minimum versions are refreshed with each major release
+to match Baseline Widely Available.
+
+### Stylesheet migration
+
+Vite 7 removes Sass's legacy API and defaults `css.preprocessorMaxWorkers`
+to `true`. Remove `css.preprocessorOptions.sass.api: 'legacy'` or
+`css.preprocessorOptions.scss.api: 'legacy'` to use the compiler API.
+
+Vite 6 removes the default export of plain stylesheets in SSR development.
+Use `import css from './style.css?inline'` when a server module needs CSS text.
+Vite now keeps CSS imports in its processing pipeline by default in SSR.
+
+Vite 8.4.0 skips empty CSS files, so allow a stylesheet file to be absent.
+The styles reference describes the different 7.1.0 release note; check
+behavior on intermediate versions.
+
+### Hot updates and WebSocket settings
+
+Vite 8 removes the dependency-resolution fallback for `import.meta.hot.accept()`.
+Use the same specifier in the import and accept call, such as
+`import './dep.js'` with `import.meta.hot.accept('./dep.js', callback)`.
+
+Starting in 8.1.0-beta.0, configure the dev-server WebSocket under `server.ws`;
+for example, move `server.hmr.clientPort` to `server.ws.clientPort`.
+
+## Common configuration and development features
+
+### TypeScript aliases and metadata
+
+Set `resolve.tsconfigPaths: true` to resolve aliases from `tsconfig.json`
+`paths`; this is off by default. Starting in 8.1.1, this also enables path
+alias resolution for CSS and Sass `@import` statements.
+
+Vite automatically honors `emitDecoratorMetadata` in `tsconfig.json`, so
+projects can remove plugins used solely to emit decorator metadata.
+
+### Devtools, logs, and ports
+
+Use the `devtools` option to enable Vite Devtools for debugging and analysis
+through the dev server. The integrated Devtools require `@vitejs/devtools`
+0.1 or later; upgrade an older package. Vite 8.2.2 accepts 0.5.0 in its peer range.
+
+Set `server.forwardConsole: true` to see browser console logs and errors in
+the dev server terminal. Forwarding is also enabled automatically when Vite
+detects a coding agent.
+
+Run `vite --debug` for environment-loading diagnostics. Starting in 8.2.1,
+set `server.port: 0`, or run `vite --port 0`, to let the OS choose a free port.
+
+### Filesystem access
+
+Set `server.fs.strict: 'extended'` to register additional safe module
+references, including references in HTML. Safe module paths are tracked per
+environment; plugins can register them through `environment.addSafeModule`.
+
+Starting in 8.2.0, configured build inputs are added to `server.fs.allow`.
+The default `server.fs.deny` list blocks more common files from being served.
+
+### Experimental bundled development
+
+Enable browser-side bundling during development with
+`vite --experimental-bundle` or `experimental.bundledDev: true`.
+Third-party plugins may require changes to work in this mode.
+Experimental bundled development also supports SSR environments when enabled.
+
+```js
+export default {
   experimental: { bundledDev: true },
-})
+}
 ```
 
-The mode remains experimental and limited. Validate framework integration,
-worker updates, and development behavior before adopting it for a team.
+### Experimental chunk import maps
 
-### Stabilize chunk relationships with an import map
+Set `build.chunkImportMap` to keep chunk import specifiers stable when imported
+chunks change. This experimental option is incompatible with
+`experimental.renderBuiltUrl`. Starting in 8.2.1, client builds support it
+with `sharedPlugins: true`.
 
-`build.chunkImportMap` prevents a changed chunk hash from cascading into every
-chunk that imports it. This can preserve more cached files between deployments.
+### Globs and HTML assets
 
-```ts
-import { defineConfig } from 'vite'
+Pass `caseSensitive: false` to `import.meta.glob` to match filenames
+regardless of case, including during hot updates.
 
-export default defineConfig({
-  build: { chunkImportMap: true },
-})
-```
+Use `html.additionalAssetSources` for additional HTML attributes containing
+asset URLs. Keys are element names; `srcAttributes` lists attributes to
+process. A single attribute may be supplied as a string.
 
-Do not combine this option with `experimental.renderBuiltUrl`; they are
-incompatible. Client chunk import maps can be used with `sharedPlugins: true`.
+## Builds, styles, and runtime integrations
 
-### Use an ephemeral development-server port
+### Manifest consumers
 
-Set `server.port` to `0` to ask Vite for a random available port. This is
-useful for isolated tests and concurrent development servers.
+With `build.manifest` enabled, the manifest includes worker chunks.
+The `imports` field in `manifest.json` lists only JavaScript chunks.
+Standalone CSS entry records include an `assets` field for referenced assets.
 
-```ts
-import { defineConfig } from 'vite'
+With `build.cssCodeSplit: false`, look up the combined stylesheet under
+`'style.css'` and read that record's `file` field for the emitted URL path.
+Build integrations can read the manifest directly from the build environment.
 
-export default defineConfig({
-  server: { port: 0 },
-})
-```
+### Dependency optimization
 
-Read the selected address from the running server instead of assuming a fixed
-port.
+Vite supports discovery and pre-bundling in SSR environments. An include can
+target a nested dependency, such as
+`environments.ssr.optimizeDeps.include: ['parent-dep > nested-dep']`.
 
-### Import WebAssembly exports directly
+The optimizer honors the top-level `tsconfig` option during dependency
+scanning and bundling. Editing a dependency patch in place invalidates cached
+pre-bundled dependencies even when the lockfile stays the same.
 
-WebAssembly ESM integration supports direct named exports from `.wasm` files:
+Starting in 7.3.1, set `optimizeDeps.ignoreOutdatedRequests: true` to ignore
+outdated requests for optimized dependencies during development.
 
-```ts
-import { add } from './add.wasm'
+### Lightning CSS
 
-console.log(add(1, 2))
-```
+Vite 8 installs `lightningcss` as a regular dependency, so CSS minification
+with Lightning CSS works out of the box. CSS preprocessors work with
+`css.transformer: 'lightningcss'`; stylesheets can import external CSS files,
+and plugins can register file dependencies with that transformer.
 
-A `?init` wrapper is not required for this direct ESM form.
+Starting in 8.2.1, Vite skips the configured Lightning CSS visitor during
+minification so its transformations are applied only once.
 
-### Extend asset discovery for custom HTML
+### Environment and module runner APIs
 
-Use `html.additionalAssetSources` when custom elements or nonstandard
-attributes contain asset URLs:
+Framework authors can use the experimental Environment API to make development
+environments more closely match production runtimes. Adoption is optional for
+existing custom SSR apps. The fetchable environment interface is experimental,
+as is the `buildApp` hook for coordinating builds across environments.
 
-```ts
-import { defineConfig } from 'vite'
+Use `createRunnableDevEnvironment` to give a custom environment a module runner.
+Configure the factory under the named environment's `dev.createEnvironment`;
+the top-level factory setting applies to the client.
+Use `await runner.close()` to dispose of a module runner.
 
-export default defineConfig({
-  html: {
-    additionalAssetSources: {
-      'html-import': { srcAttributes: 'src' },
-      img: { srcAttributes: ['data-src-dark', 'data-src-light'] },
-    },
-  },
-})
-```
+### WebAssembly
 
-Those files then enter Vite's normal asset-processing pipeline.
-
-### Match globbed files without case sensitivity
-
-Pass `caseSensitive: false` to `import.meta.glob` when filename case should not
-affect the match:
-
-```ts
-const modules = import.meta.glob('./dir/module*.js', {
-  caseSensitive: false,
-})
-```
-
-### Use the expanded Lightning CSS integration
-
-With `css.transformer: 'lightningcss'`, CSS files can import external CSS
-files and plugins can register file dependencies. These capabilities close two
-previous compatibility gaps with the PostCSS transformer.
-
-```ts
-import { defineConfig } from 'vite'
-
-export default defineConfig({
-  css: { transformer: 'lightningcss' },
-})
-```
-
-## Framework and bundler integration
-
-The experimental Environment API lets framework and plugin authors implement
-development integrations that more closely match production. Normal
-single-client SPA behavior is unchanged, and existing custom SSR applications
-remain backward compatible.
-
-For coordinated build work, the API exposes a `buildApp` hook so plugins can
-coordinate builds across multiple environments. Keep experimental integration
-code isolated behind framework or plugin boundaries.
-
-To evaluate the future Rolldown-based bundler, replace the `vite` package with
-`rolldown-vite`. It is intended as a drop-in trial package before Rolldown
-becomes the default; test plugin and build behavior before committing to it.
-
-## Working checklist
-
-1. Verify the exact Node.js minor version used locally and in CI.
-2. Search for removed Sass and chunk-splitting APIs.
-3. Decide whether the default browser target matches the product contract.
-4. Upgrade Vitest to a supported pairing when necessary.
-5. Keep experimental options explicit and test their incompatibilities.
-6. Check configured top-level inputs against development-server filesystem
-   access and plugin resolution.
-7. Open the relevant reference file before editing configuration or plugin
-   code.
+SSR modules can initialize WebAssembly through `.wasm?init`.
+Named exports can be imported directly from a `.wasm` file and called from
+JavaScript. Use `import source` with a `.wasm` file to obtain a
+`WebAssembly.Module` that you can instantiate yourself.

@@ -1,15 +1,40 @@
 # Receiver Software and Timing Integration
 
-## Linux GNSS time service
+## Classic u-center base and port setup
 
-### Serial and PPS inputs with gpsd and ntpd
+### RTCM 3 output on a USB base
 
-For classic `ntpd`, `gpsd` supplies coarse serial time through SHM refclock unit 0 (`127.127.28.0`) and optional pulse-per-second timing through unit 1 (`127.127.28.1`). Start `gpsd` with `-n` so it opens the receiver immediately; for hardware PPS, enable the kernel PPS line-discipline and GPIO clients, attach line discipline 18 to the GPIO device, and verify that `/dev/pps0` appears.
+In classic `u-center`, open **View → Message View** and enable each RTCM message for USB under `UBX-CFG-MSG`. Separately enable RTCM 3 in `UBX-CFG-PRT` for port `3 - USB`, using `5 - RTCM3` for a correction-only stream or `0+1+5 - UBX+NMEA+RTCM3` for mixed output. (Base output setup)
 
-```sh
-gpsd -n /dev/ttyACM0
-ldattach 18 /dev/deviceNAME
+```text
+CFG-MSG  USB enabled for 1005, 1077, 1087, 1097, 1127, 1230
+CFG-PRT  Port         3 - USB
+CFG-PRT  Protocol out 5 - RTCM3
 ```
+
+### Base time mode and RTCM 1005
+
+Set `UBX-CFG-TMODE3` to `1` for survey-in, `2` for fixed coordinates, or `0` to disable base mode. Survey-in needs both the minimum observation time and position-accuracy threshold to be met, for example 300 seconds and 3 metres for a coarse temporary setup. The RTCM `1005` base position starts after survey-in succeeds, even if observation messages appear earlier. (Survey-in setup)
+
+For a fixed base, enter measured coordinates as ECEF XYZ or latitude, longitude and ellipsoidal height. A base coordinate error carries into the rover's absolute position, so update the configured coordinates whenever the base moves. (Fixed-mode setup)
+
+### Saving and checking receiver settings
+
+In classic `u-center`, **Send** applies edits and **Poll** refreshes the displayed values from the receiver. To retain edits across a power cycle, open `UBX-CFG-CFG`, select **Save current configuration**, highlight the available **Devices**, and send the command. (Readback controls) · (Receiver storage)
+
+### Windows serial driver selection
+
+If the receiver appears in Device Manager as a GNSS location sensor and exposes no COM port, use **Update driver → Browse my computer for drivers → Let me pick → USB Serial Device**. Select the resulting COM port in classic `u-center`. (Windows driver setup)
+
+### Correction input defaults on the single-UART receiver
+
+The receiver in the port guide enables RTCM 3 input on I²C and UART1 by default. USB is an independent serial interface, so it can monitor the receiver while corrections arrive on either input. Use `UBX-CFG-PRT` to change the I²C address if another device uses `0x42`. (Receiver port settings)
+
+## MPG20X Linux timing
+
+### MPG20X time input to ntpd
+
+Start `gpsd -n /dev/ttyACM0` using the receiver's actual device path. In `/etc/ntp.conf` for classic `ntpd`, use shared-memory unit 0 for serial time and add unit 1 when gpsd has PPS, then check the peers with `ntpq -p`. (Linux timing setup)
 
 ```conf
 server 127.127.28.0 minpoll 4 maxpoll 4
@@ -18,42 +43,60 @@ server 127.127.28.1 minpoll 4 maxpoll 4
 fudge 127.127.28.1 refid PPS
 ```
 
-## Android measurement capabilities
+### MPG20X TIMEPULSE defaults
 
-### Raw support is not a complete observation contract
+The 3.3 V TIMEPULSE signal on pin 2 of the external I/O connector stays high until the receiver has a satellite fix. With a fix, it pulses at 1 Hz with 200 ms high and 800 ms low. (TIMEPULSE output)
 
-Raw GNSS measurements are mandatory on devices running Android 10/API 29 or later, and on Android 9 or earlier devices whose hardware year is 2016 or newer. Individual fields can still be chipset-dependent and optional—including pseudorange and pseudorange rate, navigation messages, AGC, accumulated delta range/carrier phase, and multiple frequencies—so software must test the available measurements rather than infer them from OS-level raw support.
+## Android measurements, calibration, and logs
 
-Dual-frequency reception also does not imply carrier-phase output. The documented device landscape says most flagship phones support L1 and L5, while ADR is provided by Pixel flagships and other major flagships that do not use Qualcomm Snapdragon chipsets.
+### Android raw-measurement availability
 
-### Android exposes model-level antenna corrections
+Android requires raw GNSS measurement support from Android 10 (API 29), and on Android 9 and earlier for devices with hardware year 2016 or newer. Check availability per device for pseudorange and pseudorange rate, navigation messages, automatic gain control (AGC), accumulated delta range (ADR or carrier phase), and additional frequencies. (Android device requirements)
 
-From Android 11/API 30, `GnssAntennaInfo` exposes phase-center-offset coordinates, phase-center-variation corrections, and signal-gain corrections that can be applied to raw observations. For privacy, these characteristics describe the device model, not the individual handset.
+### Android antenna corrections
 
-## Assistance and mobile logging
+From Android 11 (API 30), use `GnssAntennaInfo` for antenna phase-center offsets, phase-center variation corrections, and signal gain corrections. The calibration applies to the device model as a whole. (Antenna calibration)
 
-### SUPL sample requests real-time ephemeris by position
+### SUPL sample ephemeris requests
 
-The `supl-client` sample's `SuplTester` opens a TCP connection to `supl.google.com`, submits an LPP SUPL request for a supplied latitude and longitude, and prints the server response to obtain real-time ephemeris.
+For real-time ephemeris, the `SuplTester` sample configures a TCP connection to `supl.google.com`, sends an LPP SUPL request for a supplied latitude and longitude, and prints the response. (SUPL client sample)
 
-### Android raw logs share a desktop-processing format
+### GNSSLogger source and store build
 
-GPSTest can log NMEA, raw measurements, navigation messages, and location data in a format accepted by the GPS Measurement Tools suite; the `android_rinex` Python converter accepts the same CSV format from GPSTest or GNSSLogger and emits RINEX. The original open-source GNSSLogger is no longer maintained, although a separately distributed proprietary fork remains available.
+The GPS Measurement Tools repository contains the preliminary GNSSLogger source. The store build is distributed as a separate fork. (Android logging tools) · (Android tool directory)
 
-## Desktop measurement analysis
+### Android raw-log interoperability
 
-### GNSS Analysis uses reported uncertainty and configurable truth
+GNSS Analysis can open raw logs from both GNSSLogger and GPSTest. To pass the same raw-measurement CSV format to tools that expect RINEX, convert it with `android_rinex`. (Compatible Android logs) · (RINEX converter)
 
-The desktop GNSS Analysis executable bundles MATLAB Runtime, so MATLAB itself is not required. It computes weighted-least-squares position from raw pseudoranges using each measurement's reported uncertainty, and its clock analysis can reference an automatically computed mean position, user-entered latitude/longitude/altitude, or truth PVT from an NMEA file.
+## GNSS Analysis desktop workflow
 
-Its report checks API implementation, received signal, clock behavior, and measurement accuracy against benchmarks; interactive views cover per-constellation C/N0, sky position, pseudorange and pseudorange-rate errors, receiver-clock offsets, and carrier phase. Multiple logs can also be compared side-by-side by C/N0.
+### GNSS Analysis desktop runtime
 
-## GNSS-SDR receiver construction and outputs
+GNSS Analysis is distributed as a standalone executable for Linux, macOS, and Windows. It installs the MATLAB Runtime it needs. (Desktop downloads and runtime)
 
-### Configuration defines the receiver graph
+### GNSS Analysis reference PVT and weighting
 
-Each GNSS-SDR configuration file defines a receiver as a GNU Radio flow graph. The control plane dynamically activates and deactivates channels as satellites enter or leave availability, while the processing plane is composed from global sampling/telecommand/assistance settings, signal source and conditioning stages, acquisition, tracking, telemetry decoding, observables, PVT, and monitoring blocks.
+For receiver clock and measurement diagnostics, choose the computed mean position, enter a known latitude, longitude, and altitude, or supply an NMEA file with reference position, velocity, and time for a moving test. The app's weighted least-squares position solution uses the uncertainties reported with the raw pseudoranges. (Reference inputs and measurement plots)
 
-### Live or recorded samples and live outputs
+### GNSS Analysis 4.6.0.1 diagnostics and controls
 
-A signal source can be a USB- or Ethernet-connected RF front-end or a stored raw-sample file, and the receiver processes it through acquisition, tracking, navigation-message decoding, observables, and position. Processing output can be stored as RINEX or served in real time as RTCM 3.2 over TCP/IP, while navigation results are stored as KML and GeoJSON.
+The release adds a per-constellation C/N0 comparison table with L1 versus L5 and a pseudorange-rate residual plot, and generates antenna C/N0 analysis even when the chipset omits `BaseBandCNo`. The reference PVT controls combine stationary and moving selections, and **Make Report** now sends results to the Status Window. (GNSS Analysis release notes)
+
+### GNSS Analysis 4.6.0.1 ephemeris downloads
+
+The app now uses `igs-ftp.bkg.bund.de` and falls back to NASA CDDIS for GPS and GLONASS ephemerides if BKG is unavailable. Analysis continues if a Galileo, QZSS, or BeiDou ephemeris download fails. (GNSS Analysis release notes)
+
+### GNSS Analysis mission planning
+
+Version 4.6.0.1 removes the Mission Planner tab. The release notes point to external GNSS mission-planning tools. (GNSS Analysis release notes)
+
+## GNSS-SDR configuration and data interfaces
+
+### GNSS-SDR receiver configuration
+
+A GNSS-SDR configuration file defines the receiver graph. Set the baseband engine sample rate, telecommand, and assisted GNSS under the global receiver parameters, and use the block-specific settings for the source, conditioning (type adapter, input filter, and resampler), channels, acquisition, tracking, telemetry decoding, observables, PVT, and monitor. (Signal processing blocks)
+
+### GNSS-SDR sample inputs and output formats
+
+Use a USB or Ethernet RF front end for live samples or a raw sample file for post-processing. The receiver can write RINEX, serve RTCM 3.2 messages in real time over TCP/IP, and save navigation results as KML or GeoJSON. (GNSS-SDR inputs and outputs)

@@ -1,200 +1,263 @@
 # Core Reactivity, Components, and Change Detection
 
-## Resource lifecycle
+Parenthetical labels identify source batches; version conditions in the text govern the guidance.
 
-`resource` takes reactive `params` and an asynchronous `loader`. Returning
-`undefined` from `params` leaves it idle. A parameter change aborts an active
-load and passes the loader an `AbortSignal`. Guard `value()` with `hasValue()`
-because it throws in the error state. `reload()` preserves the old value with
-status `reloading`; `set()` and `update()` produce status `local`.
-(`19-guides`)
+## Change detection and zoneless rendering
+
+### OnPush change detection default (22)
+
+New v22 applications use `OnPush` when a component omits `changeDetection`. Set `changeDetection: ChangeDetectionStrategy.Eager` for the strategy previously named `Default`.
+
+### JIT change detection for older libraries (2026-10-angular-core-release-notes)
+
+In 22.2.4, JIT-compiled components from libraries built before Angular 22 default to `ChangeDetectionStrategy.Eager` when they omit a change detection strategy. [JIT compatibility fix](https://github.com/angular/angular/commit/1a7ebad7a580496e2b8f120924cc68cc6d35fc7f)
+
+### Zoneless error handling (20.0.0)
+
+`provideZonelessChangeDetection()` is in developer preview in 20.0 and becomes stable in 20.2. When removing the `zone.js` polyfill from `angular.json`, add `provideBrowserGlobalErrorListeners()` to the bootstrap providers to forward uncaught browser errors and unhandled promise rejections to Angular's error handler.
+
+### Zoneless defaults in applications and TestBed (21-platform-guides)
+
+Angular 21 applications are zoneless by default unless configured with `provideZoneChangeDetection()`. TestBed still defaults to zone-based change detection if the test polyfills load `zone.js`. Add `provideZonelessChangeDetection()` to the testing module's providers to force zoneless mode in that case, and await `fixture.whenStable()` so the test exercises the application's change notifications. Forcing a check with `fixture.detectChanges()` can hide a missing notification.
+
+### Change detection in dynamic component hosts (21-platform-guides)
+
+In zoneless mode, attaching an already-dirty view can schedule change detection. A library host that creates user components with `ViewContainerRef.createComponent()` may need `ChangeDetectionStrategy.Default` to support children that rely on ZoneJS. This constraint applies to dynamic creation, while ordinary content projection can use `OnPush`.
+
+### Replacing NgZone render timing hooks (21-platform-guides)
+
+In zoneless mode, `NgZone.onMicrotaskEmpty`, `onUnstable`, and `onStable` never emit, and `NgZone.isStable` is always `true`. Use `afterNextRender()` for a one-time callback after a render or `afterEveryRender()` when the condition can span multiple renders. `NgZone.run()` and `runOutsideAngular()` remain compatible with zoneless mode.
+
+### Reactive Forms updates in zoneless views (21-platform-guides)
+
+`setValue()`, `patchValue()`, and `FormArray.push()` update the form model without scheduling component change detection. If the template reads form state, connect the relevant form observable to `ChangeDetectorRef.markForCheck()` or expose it as a signal the template reads.
+
+### Detecting missed zoneless updates (21-platform-guides)
+
+Add `provideCheckNoChangesConfig({exhaustive: true, interval: 1000})` to the application providers during debugging. Angular checks for missed updates at the interval in milliseconds and throws `ExpressionChangedAfterItHasBeenCheckedError` when a binding changed without a notification.
+
+## Signals and render effects
+
+### Checking whether a signal is writable (signals-and-control-flow)
+
+Use `isWritableSignal()` from `@angular/core` to narrow a value to `WritableSignal` before calling `.set()` or `.update()`.
 
 ```ts
-const user = resource({
-  params: () => id() ? {id: id()} : undefined,
-  loader: ({params, abortSignal}) =>
-    fetch(`/api/users/${params.id}`, {signal: abortSignal})
-      .then(response => response.json()),
+import { computed, isWritableSignal, signal } from '@angular/core';
+
+const count = signal(0);
+const doubled = computed(() => count() * 2);
+isWritableSignal(count);   // true
+isWritableSignal(doubled); // false
+```
+
+### Preserving a selection with linkedSignal (19-guides)
+
+When using the `previous` argument, supply both generic types as `linkedSignal<Source, Value>`. `previous.source` is the prior source and `previous.value` is the prior linked value, including a manual selection.
+
+```ts
+const methods = signal(['ground', 'air']);
+const selected = linkedSignal<string[], string | undefined>({
+  source: methods,
+  computation: (options, previous) =>
+    options.find(option => option === previous?.value) ?? options[0],
 });
 ```
 
-Every resource exposes a `snapshot` signal containing its status and either a
-value or error. Transform it with signal APIs, then use `resourceFromSnapshots`
-to retain the `Resource` interface—for example, to keep a previous value during
-a parameter-driven reload. (`19-guides`)
+### Effect timing around change detection (19-guides)
 
-```ts
-const stickySnapshot = linkedSignal<ResourceSnapshot<User>, ResourceSnapshot<User>>({
-  source: user.snapshot,
-  computation: (next, previous) =>
-    next.status === 'loading' && previous && previous.value.status !== 'error'
-      ? {status: 'loading' as const, value: previous.value.value}
-      : next,
-});
-const stickyUser = resourceFromSnapshots(stickySnapshot);
-```
+In v19, view effects run before their component is checked, including effects created by services provided by that component, so `toObservable()` of an input signal can emit earlier. If an effect reads layout or depends on a non-signal view query, move it to `afterRenderEffect()` to run after Angular has updated the DOM.
 
-With `provideHttpClient()` configured, `httpResource` issues requests eagerly,
-reruns when a signal read by its request changes, cancels the prior request, and
-retains interceptors and the HTTP testing backend. Use it for reads, not
-mutations. JSON is the default; `.text()`, `.blob()`, and `.arrayBuffer()` select
-other response types, and `parse` validates and determines `value()`'s type.
-(`19-guides`)
+### Passing values between render phases (19-guides)
 
-```ts
-const user = httpResource(() => `/api/users/${id()}`, {
-  parse: UserSchema.parse,
-});
-```
-
-`rxResource` accepts an Observable loader and publishes every emission
-(`19.0.0`). A resource can instead supply `stream`; it resolves to a signal of
-`ResourceStreamItem<T>`, and each update publishes `{value}` or `{error}`
-(`20.0.0`).
-
-```ts
-const item = signal<{value: string[]}>({value: []});
-const messages = resource({stream: () => Promise.resolve(item)});
-
-socket.onmessage = event => {
-  item.update(({value}) => ({value: [...value, event.data]}));
-};
-```
-
-The `resource` and `httpResource` APIs are stable in Angular 22 (`22.0.0`).
-
-## Submission-gated reads
-
-Do not let live input trigger command-like requests. Keep draft text in one
-signal and copy it into the signal used by `resource.params` only on submission.
-A signal read only inside `loader`, such as a session ID, supplies its current
-value without becoming a reload dependency. (`strategy-ai-and-news`)
-
-```ts
-draft = signal('');
-submitted = signal<string | undefined>(undefined);
-sessionId = signal('session-1');
-
-answer = resource({
-  params: () => this.submitted(),
-  loader: ({params}) => fetch('/api/answer', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({prompt: params, sessionId: this.sessionId()}),
-  }).then(response => response.json()),
-});
-
-submit() {
-  this.submitted.set(this.draft());
-}
-```
-
-## Effects and post-render work
-
-Signal writes are allowed in `effect`; the old `allowSignalWrites` opt-in is
-gone. Effects no longer run as independently queued microtasks: root effects run
-before all component checks and view effects before their component is checked.
-This can make `toObservable()` over input signals emit earlier. Move post-check
-DOM or query work to `afterRenderEffect`. (`19-guides`)
-
-`afterRenderEffect` runs after DOM commits. Its ordered phases are `earlyRead`,
-`write`, `mixedReadWrite`, and `read`; a later phase receives the preceding
-result as a signal, and an unphased callback defaults to `mixedReadWrite`. It is
-client-only and can run before its component hydrates. (`19-guides`)
+A later `afterRenderEffect` phase receives the preceding phase's result as a signal, so call it to get the value. The callback runs only in the browser, and its component can still be dehydrated when it runs.
 
 ```ts
 afterRenderEffect({
-  earlyRead: () => host().nativeElement.getBoundingClientRect(),
-  write: rect => {
-    host().nativeElement.style.height = `${rect().width}px`;
+  write: () => {
+    const element = this.panel().nativeElement;
+    element.style.width = `${this.width()}px`;
+    return element;
+  },
+  read: (panel) => console.log(panel().getBoundingClientRect().width),
+});
+```
+
+### Effects registered during after-render hooks (2026-10-angular-core-release-notes)
+
+In 22.2.2, an `afterRenderEffect()` registered while after-render hooks are running waits for a later after-render pass. [Effect scheduling](https://github.com/angular/angular/commit/095644168e856a643c44074555103c645ed28e24)
+
+### Naming after-render effects (2026-09-angular-core-release-notes)
+
+Pass `debugName` in the options to label an `afterRenderEffect` for debugging, for example `afterRenderEffect(() => this.updateLayout(), {debugName: 'updateLayout'})`. [Core change](https://github.com/angular/angular/commit/21851fc3a38258a68d62d966bf5202d6f4e23df1)
+
+## Async resources and request lifecycles
+
+### Stable async resources (22)
+
+`resource` and `httpResource` are stable in v22.
+
+### Resource loads, reloads, and cancellation
+
+**Resource reloads and value reads (19-guides).**
+
+A parameter change starts a fresh load and clears the old result, and `reload()` keeps the prior result available during loading. Guard `value()` reads with `hasValue()` to narrow away `undefined` and avoid a runtime exception in the error state.
+
+**Resource parameters with unchanged values (2026-10-angular-core-release-notes).**
+
+In 22.2.4, a change to a signal read by `resource`'s `params` callback triggers a load only if the returned parameter value changes. [Resource loading change](https://github.com/angular/angular/commit/fe02c34c3ce22784e1eb2afb2b8d842df6ffbeb4)
+
+**Canceling resource loads when parameters disappear (2026-11-angular-core-release-notes).**
+
+In 22.3.0, when a `resource` parameter callback starts returning `undefined`, Angular cancels the in-flight load. Pass the loader's `abortSignal` to the underlying operation to let it respond to cancellation. [Resource cancellation](https://github.com/angular/angular/commit/efbab16e56734d7121d9dd29c2761dec6e787807)
+
+### Request triggers and request context in `resource` (strategy-ai-and-news)
+
+Read the submitted prompt in `params` to trigger the load. Read auxiliary signals such as a session ID inside `loader` to use their current values when a load runs. Changes to those auxiliary signals alone leave the current request in place.
+
+```ts
+import {resource, signal} from '@angular/core';
+
+// Inside a component or service.
+readonly submittedPrompt = signal<string | undefined>(undefined);
+readonly sessionId = signal('guest');
+
+readonly answer = resource({
+  params: () => this.submittedPrompt(),
+  loader: async ({params: prompt, abortSignal}) => {
+    const query = new URLSearchParams({prompt, sessionId: this.sessionId()});
+    const response = await fetch(`/api/answer?${query}`, {signal: abortSignal});
+    if (!response.ok) {
+      throw new Error(`Request failed (${response.status})`);
+    }
+    return response.text();
   },
 });
 ```
 
-## Zoneless notification contract
+### Resource composition with snapshots (19-guides)
 
-Angular 21 applications are zoneless without an opt-in provider. Remove
-`provideZoneChangeDetection()`, `zone.js` and `zone.js/testing` polyfills, and
-the package. Angular 20 applications opt in with
-`provideZonelessChangeDetection()`. (`21-platform-guides`)
-
-Zoneless change detection is scheduled by `markForCheck()`,
-`ComponentRef.setInput()`, a template-read signal update, a bound host or
-template listener, or attaching an already-dirty view. `OnPush` is recommended,
-not required, but an `OnPush` library host can prevent dynamically created user
-components that still depend on ZoneJS from refreshing. (`21-platform-guides`)
-
-`NgZone.onMicrotaskEmpty`, `onUnstable`, and `onStable` do not emit under
-zoneless operation, and `NgZone.isStable` stays true. Use `afterNextRender` or
-`afterEveryRender` for render timing and `MutationObserver` for DOM waits.
-`NgZone.run()` and `runOutsideAngular()` remain compatible and should stay in
-libraries that also support ZoneJS applications. (`21-platform-guides`)
-
-Reactive Forms mutations such as `setValue()`, `patchValue()`, and
-`FormArray.push()` update state and observables but do not schedule a zoneless
-view refresh. Bridge a forms observable to `markForCheck()` or to a signal read
-by the template. (`21-platform-guides`)
-
-## Component defaults and dynamic creation
-
-An unspecified component `changeDetection` now means `OnPush`. Use
-`ChangeDetectionStrategy.Eager`, the renamed prior default, only when eager
-checking is required. (`22.0.0`)
+In versions exposing `Resource.snapshot`, pass a derived snapshot signal to `resourceFromSnapshots()` to expose it as a resource. Each snapshot carries a status and a value or error, so a derived resource can keep its previous value when a new load starts.
 
 ```ts
-@Component({
-  selector: 'legacy-widget',
-  template: `...`,
-  changeDetection: ChangeDetectionStrategy.Eager,
-})
-export class LegacyWidget {}
+import {linkedSignal, resourceFromSnapshots, Resource, ResourceSnapshot} from '@angular/core';
+
+function keepPreviousValue<T>(resource: Resource<T>): Resource<T> {
+  const snapshots = linkedSignal<ResourceSnapshot<T>, ResourceSnapshot<T>>({
+    source: resource.snapshot,
+    computation: (next, previous) => {
+      const prior = previous?.value;
+      if (next.status === 'loading' && prior && prior.status !== 'error') {
+        return {status: 'loading', value: prior.value};
+      }
+      return next;
+    },
+  });
+  return resourceFromSnapshots(snapshots);
+}
 ```
 
-`createComponent` and `TestBed.createComponent` accept `inputBinding`,
-`outputBinding`, and `twoWayBinding`, plus directives whose entries can have
-their own bindings. Tests therefore need no wrapper component solely to bind an
-input. (`20.0.0`)
+### Signal-backed resource streams (20.0.0)
+
+An experimental `resource` can take a `stream` callback that resolves to a signal of `ResourceStreamItem<T>`. Set that signal to `{value: nextValue}` for each new result or to `{error: cause}` to report a failure.
 
 ```ts
-const ref = createComponent(Dialog, {
+import {resource, signal, type ResourceStreamItem} from '@angular/core';
+
+// In a component
+readonly latest = signal<ResourceStreamItem<number>>({value: 0});
+readonly readings = resource({stream: async () => this.latest});
+```
+
+### Observable resources can stream in v19.2 (19.0.0)
+
+The experimental `rxResource` updates `value()` on each emission from the observable returned by its v19.2 `loader`.
+
+```ts
+import {rxResource} from '@angular/core/rxjs-interop';
+import {interval} from 'rxjs';
+
+// In a component
+readonly count = rxResource({loader: () => interval(1000)});
+```
+
+### Download progress in httpResource (2026-09-angular-core-release-notes)
+
+Set `reportProgress: true` on an `httpResource` request, for example `httpResource(() => ({url: '/api/catalog', reportProgress: true}))`. In 22.2.1 the resource forwards the flag to the HTTP request as `reportDownloadProgress`. [HTTP change](https://github.com/angular/angular/commit/6dee7fe91c95fc0de80bde547f5c904c4bb3391b)
+
+### Naming RxJS resources (2026-11-angular-core-release-notes)
+
+Starting in 22.2.5, set `debugName` in the options passed to `rxResource()` to label the resource for debugging. [Resource option](https://github.com/angular/angular/commit/6f06af76c931a6924993e9f061fe99c5128a3ceb)
+
+## Components, providers, and injection
+
+### Enforcing standalone declarations (19-guides)
+
+Set `"angularCompilerOptions": { "strictStandalone": true }` in `tsconfig.json` to enforce standalone declarations in your application. Standalone components can still import NgModules such as `FormsModule`.
+
+### Bindings and directives for dynamic components (20.0.0)
+
+Pass `bindings` and `directives` to `createComponent()` to connect inputs and outputs and apply directives to the component's host. `inputBinding` takes a signal or getter, and `twoWayBinding` takes a writable signal.
+
+```ts
+createComponent(Dialog, {
   environmentInjector,
   bindings: [
     inputBinding('canClose', canClose),
-    outputBinding<Result>('onClose', result => console.log(result)),
+    outputBinding('closed', onClosed),
     twoWayBinding('title', title),
   ],
-  directives: [
-    FocusTrap,
-    {type: HasColor, bindings: [inputBinding('color', () => 'red')]},
-  ],
+  directives: [{type: HasColor, bindings: [inputBinding('color', () => 'red')]}],
 });
 ```
 
-`NgComponentOutlet` accepts an `EnvironmentInjector`, allowing its component to
-resolve an isolated provider set (`20.0.0`). `Router.currentNavigation` is a
-`Signal<Navigation | null>` for reactive access to an in-progress navigation
-(`20.0.0`).
+### Environment injectors for component outlets (20.0.0)
 
-## Services and signal typing
+The v20 minor updates add an `environmentInjector` input to `NgComponentOutlet`. Pass an `EnvironmentInjector` with `<ng-container *ngComponentOutlet="panel; environmentInjector: panelInjector" />` to supply providers to the dynamic component.
 
-`@Service()` is the concise form of `@Injectable({providedIn: 'root'})` for most
-global singletons. Keep `@Injectable` for deeper provider configuration or
-constructor injection. `injectAsync` lazily loads an auto-provided `@Service()`
-and returns an asynchronous accessor; `{prefetch: onIdle}` enables idle-time
-prefetching. (`22.0.0`)
+### Typed input changes (21.0.0)
+
+Declare `ngOnChanges(changes: SimpleChanges<ProductList>)` to type change entries from the component. For an input named `pageSize`, `changes.pageSize?.currentValue` has the input's value type when a change is present.
+
+### Root-provided services (22)
+
+`@Service()` from `@angular/core` registers an application-wide singleton. Use `@Injectable` for constructor injection or custom provider configuration.
 
 ```ts
-@Service()
-export class DataStore {}
+// report-exporter.ts
+import {Service} from '@angular/core';
 
-private exporter = injectAsync(() => import('./report-exporter'));
+@Service()
+export default class ReportExporter {
+  export() { return 'report'; }
+}
 ```
 
-Use `isSignal(value)` to detect any signal and `isWritableSignal(value)` to
-narrow to writable signals. A computed signal passes only `isSignal`.
-(`signals-and-control-flow`)
+### Lazy service injection (22)
 
-## Core typing changes
+Call `injectAsync()` in an injection context with a dynamic import of an auto-provided service. Await the returned getter when the service is first needed, or pass `{prefetch: onIdle}` as the second argument to prefetch it. [Lazy-loading services](https://angular.dev/guide/di/lazy-loading-services)
 
-`SimpleChanges` is generic, providing typed previous and current values.
-`KeyValuePipe` accepts object types with optional keys. (`21.0.0`)
+```ts
+import {Component, injectAsync} from '@angular/core';
+
+@Component({template: `<button (click)="export()">Export</button>`})
+export class Report {
+  private readonly exporter = injectAsync(() => import('./report-exporter'));
+
+  async export() {
+    (await this.exporter()).export();
+  }
+}
+```
+
+### Reading an injector from a query (2026-09-angular-core-release-notes)
+
+Pass `{read: Injector}` to a view or content query to retrieve the injector at the matched node. With `Injector` and `viewChild` imported from `@angular/core`, use `readonly panelInjector = viewChild('panel', {read: Injector})` to read the injector for `#panel`. [Query change](https://github.com/angular/angular/commit/bd9b45b5cc1dd904cc4a5de45f6de8e1564b70b6)
+
+### Host injection boundaries in embedded views (2026-11-angular-core-release-notes)
+
+In 22.3.0, dependency injection with `@Host` respects the host boundary for lookups from embedded views. A dependency requested with `@Host` must be available within that boundary. [Host lookup](https://github.com/angular/angular/commit/41ec8aa571b325b9a7574ab8ca16c7ede34d1600)
+
+### Host directive deduplication (22)
+
+Angular applies a directive only once per element when it matches multiple times. A direct template match takes precedence over a host directive match. Host directive input and output maps merge, and exposing the same input or output under multiple names throws an error.

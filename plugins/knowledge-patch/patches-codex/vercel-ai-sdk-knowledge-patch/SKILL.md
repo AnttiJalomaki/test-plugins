@@ -1,226 +1,212 @@
 ---
 name: vercel-ai-sdk-knowledge-patch
 description: Vercel AI SDK
-version: "6.0"
+version: "7.0.182"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Vercel AI SDK Knowledge Patch
+# Vercel AI SDK
 
-Use this skill for TypeScript applications built with the `ai` package, AI SDK UI,
-provider packages, agents, workflows, generated media, or `@ai-sdk/mcp`. Confirm the
-application's installed core and provider versions before applying version-dependent
-names. Start with migrations and breaking changes, then load the topic reference for
-the work at hand.
-
-## Reference index
+Load this skill for SDK migrations, generation, tool loops, approvals, chat,
+streaming, MCP, media, provider runtimes, and telemetry. Use the topic references
+for API examples and behavior tied to a particular SDK or provider version.
 
 | Reference | Topics |
 | --- | --- |
-| [migrations.md](references/migrations.md) | Runtime requirements, migration, renamed APIs, deprecations, and result semantics |
-| [agents-and-tools.md](references/agents-and-tools.md) | Agent loops, tools, approvals, timeouts, workflows, harnesses, and code-mode routing |
-| [generation-and-media.md](references/generation-and-media.md) | Text and object generation, files, images, speech, transcription, video, and batches |
-| [mcp-and-runtimes.md](references/mcp-and-runtimes.md) | MCP clients, schemas, resources, prompts, apps, elicitation, and drift detection |
-| [providers-and-observability.md](references/providers-and-observability.md) | Provider capabilities, integrations, reasoning controls, telemetry, and lifecycle data |
-| [ui-and-streams.md](references/ui-and-streams.md) | `useChat`, persistence, data streams, direct transport, approvals, realtime, and stream errors |
+| [Migration and compatibility](references/migrations.md) | Runtime requirements, renames, result shapes, validation, skill discovery |
+| [Agents and tools](references/agents-and-tools.md) | Loop control, context, callbacks, repair, approval replay, discovery, workflows, steering |
+| [Generation and media](references/generation-and-media.md) | Structured output, decisions, extraction, embeddings, batches, files, images, video, audio |
+| [MCP and runtimes](references/mcp-and-runtimes.md) | Transports, typed tools, resources, prompts, elicitation, apps, sandboxes, harnesses, uploaded skills |
+| [Providers and observability](references/providers-and-observability.md) | Reasoning, provider data, telemetry, durable traces, warnings |
+| [UI and streams](references/ui-and-streams.md) | Chat, persistence, validation, transforms, retries, timeouts, reconnects, realtime sessions |
 
-## Breaking changes first
+## Migration and deprecation essentials
 
-### Runtime and packages
+v7 requires Node.js 22+ and ESM imports. Set `"type": "module"` or use `.mjs`.
+Run `npx @ai-sdk/codemod v7` for mechanical changes, then review message handling,
+context, and result shapes separately.
 
-For the v7 API line, require Node.js 22 or newer and ESM imports. CommonJS
-`require()` is unsupported. Upgrade `ai` and every provider package together, run the
-codemod, and manually review semantic changes:
+- Replace the generation option `system` with `instructions`. System messages
+  embedded in `prompt` or `messages` require `allowSystemInMessages: true`.
+- Use unprefixed `customProvider` and `generateImage`, and the option names
+  `output`, `prepareStep`, and `telemetry`.
+- Core generation uses `onEnd` instead of `onFinish`, and `result.stream`
+  instead of `result.fullStream` for the complete event stream.
+- Replace deprecated result response methods with top-level
+  `createUIMessageStreamResponse` and `createTextStreamResponse`.
+- Use `repairToolCall` for text generation and `repairText` for `generateObject`
+  and `streamObject`; their experimental names remain deprecated aliases.
+- Import `generateSpeech`, `transcribe`, `SpeechResult`, and
+  `TranscriptionResult` without experimental prefixes.
+- Use `GeneratedFile` instead of `Experimental_GeneratedImage`.
+- Import `LanguageModelStreamPart` and `filterActiveTools` instead of their
+  deprecated experimental exports.
+- Use `experimental_decide` in place of `experimental_evaluate`.
+- The Vue `useChat` composable replaces the deprecated `Chat` class.
 
-```sh
-npx @ai-sdk/codemod v7
-```
+Top-level `content`, `toolCalls`, `toolResults`, `files`, `sources`, `warnings`,
+and `usage` aggregate across steps. For streamed final-step usage, read
+`(await result.finalStep).usage`. Retaining request and response bodies requires
+opting in.
 
-Version 4.0 also removed deprecated APIs. Its codemods handle much of the mechanical
-migration, but consult the migration guide for manual work.
+Validate untrusted messages before passing them to `generateText`, `streamText`,
+`generateObject`, or `streamObject`: these APIs trust the caller's `ModelMessage`
+shape. Other inputs rely on declared types for shape checks; value constraints
+such as integer ranges and finite decision JSON numbers are still validated.
 
-### Current names and deprecations
+## Tool approvals and replay
 
-Use these names in v7-targeted code:
+Move rules from deprecated tool-level `needsApproval` to per-run `toolApproval`
+on `generateText`, `streamText`, or `ToolLoopAgent`. For example,
+`toolApproval: { publishDraft: 'user-approval' }` gates that tool. Per-tool or
+catch-all functions can approve, deny, or ask the user.
 
-| Earlier name | Current name |
-| --- | --- |
-| `system` option | `instructions` |
-| `onFinish` | `onEnd` |
-| `StreamTextResult.fullStream` | `StreamTextResult.stream` |
-| `experimental_customProvider` | `customProvider` |
-| `experimental_generateImage` | `generateImage` |
-| `experimental_output` | `output` |
-| `experimental_prepareStep` | `prepareStep` |
-| `experimental_telemetry` | `telemetry` |
-| `experimental_repairToolCall` | `repairToolCall` |
-| `experimental_repairText` | `repairText` |
-| `Experimental_GeneratedImage` | `GeneratedFile` |
+Replay revalidates input and policy. Pending approvals can resume from earlier
+messages until superseded by a user message. Replay preserves schema-transformed
+approved inputs and rejects histories whose reconstructed output differs,
+including signed histories missing the original input.
 
-The repair options retain deprecated experimental aliases. System messages embedded
-in `prompt` or `messages` require `allowSystemInMessages: true`. Tool-level
-`needsApproval`, result-instance response methods, and Vue's `Chat` class are
-deprecated; use call-level `toolApproval`, top-level response helpers, and `useChat`.
+Opt-in HMAC signing binds the original input to the approval. Automatic denials
+no longer receive signatures: rotate `experimental_toolApprovalSecret` to
+invalidate signatures issued for denials by older versions, then request any
+still-pending approvals again.
 
-### Multi-step result scope
+UI stream resumption preserves approval state. If the final tool message has
+multiple responses for one call, the first response determines execution.
+Include an approved call's result in later conversation context; persisted
+outputs for unavailable tools are withheld. Approval continuations restore
+server-defined tool metadata, dynamic status, and title before policy evaluation.
 
-Top-level multi-step results accumulate `content`, tool calls and results, files,
-sources, warnings, and usage for the whole run. Use `finalStep` for last-step-only
-values. Request and response bodies are retained only when explicitly requested.
+## Agent control and tool execution
 
-```ts
-const totalUsage = await result.usage;
-const finalStep = await result.finalStep;
-console.log(totalUsage, finalStep.usage);
-```
+`ToolLoopAgent` evaluates `stopWhen` after a step returns tool results and defaults
+to `isStepCount(20)`. Arrays stop when any condition matches; custom predicates
+receive `{ steps }`. `stopWhen: isLoopFinished()` removes the step cap while
+preserving normal loop exits.
 
-## Agent control quick reference
+With `toolChoice: 'required'`, a tool with only a description and input schema can
+carry the final answer. Calling it ends the loop and leaves its arguments in
+`result.staticToolCalls`. Read `stoppedBy` from generation results, the `onEnd`
+event, or the finish stream part to determine why the loop ended.
 
-### Bound every loop
+Initialize shared state with `runtimeContext`; read it in `prepareStep`, approvals,
+and lifecycle callbacks. A step can return updated context for later steps.
+Declare tool context with `contextSchema`, provide values under the tool's key in
+`toolsContext`, and read `context` in the second argument to `execute`.
 
-`ToolLoopAgent` defaults to `isStepCount(20)`. `stopWhen` runs after a step that
-produced tool results, and arrays have OR semantics. A loop also stops after normal
-completion without tool calls, a tool call with no `execute`, or an approval request.
-Use `isLoopFinished()` only when uncapped natural completion is intentional.
+A `prepareStep` callback can override individual model call settings. Constructor
+lifecycle handlers run before per-call handlers for the same event.
+Register `onStepError` to observe step failures; `ToolLoopAgent` also accepts
+`onError` and `onAbort`.
 
-```ts
-const agent = new ToolLoopAgent({
-  model,
-  tools,
-  stopWhen: [isStepCount(50), hasToolCall('publish')],
-});
-```
+Tool execution can return an `AsyncIterable` for progress updates; the final
+result is the last value yielded. `onInputAvailable` runs for valid streamed
+inputs and follows the repaired tool if repair changes the tool. Input callbacks
+receive the individual tool's context.
 
-### Reconfigure steps and calls
+`toolChoice: 'none'` gates calls in `generateText`, `streamText`, and
+`WorkflowAgent`. Rejected calls skip `repairToolCall` and
+`experimental_refineToolInput`; streamed runs withhold those tool parts.
+Tools governed by a tool caller are protected from direct execution.
 
-`prepareStep` sees the current model, zero-based `stepNumber`, previous `steps`,
-outgoing `messages`, and runtime context. It may replace the model or messages,
-restrict `activeTools`, choose tools, and override per-call settings; return `{}` to
-retain constructor settings. `ToolLoopAgent.prepareCall` can inspect and override the
-top-level `reasoning` setting.
+Code-mode can discover and update tools mid-conversation; `WorkflowAgent` supports
+deferred discovery. Use a `search` callback to select and rank eligible deferred
+tools, with `maxResults` to cap the result count.
 
-For explicit completion, combine `toolChoice: 'required'` with a terminal tool that
-has no `execute`. Read its typed payload from `staticToolCalls`.
+## Durable runs and steering
 
-### Typed state and output
+Construct `WorkflowAgent` from `@ai-sdk/workflow` with `{ model, tools, runtimeContext }`
+for restarts or delayed approvals. It persists execution between steps and
+supports workflow streaming, `prepareCall`, provider model serialization, and
+approval resumption. `await agent.generate({ prompt })` returns the core result
+with typed output from a durable loop that defaults to 20 steps.
 
-Declare `output: Output.object(...)` on an agent for validated, inferred
-`generate().output`. Derive UI and persistence types with
-`InferAgentUIMessage<typeof agent>` and serve them with
-`createAgentUIStreamResponse`.
+In `WorkflowAgent.prepareStep`, returned `instructions` replace and carry forward
+the current instructions, `providerOptions` merge with agent options, and
+`headers` override matching call headers. Workflow `toolApproval` policies run
+in workflow context: approved calls execute in the same step, and denied calls
+return `execution-denied` without pausing.
 
-Use `runtimeContext` for typed orchestration state shared across preparation,
-approvals, callbacks, telemetry, and agents. Use a tool's `contextSchema` with
-`toolsContext` for private, tool-scoped values; only that tool receives validated
-`context`.
+Experimental steering is supported by `generateText`, `streamText`, and
+`ToolLoopAgent`. Use `steering.queue()` to defer a message until the current task
+completes, or the interrupt option to cancel a model call before output begins.
 
-Constructor-level and call-level lifecycle callbacks compose. When both define the
-same callback, the constructor callback runs first.
+## Streaming, timeouts, and termination
 
-### Approvals return, then replay
+Set `streamRetries` on `streamText` for provider errors after streaming starts.
+The retry-aware `onError` can direct one recovery even with `streamRetries: 0`;
+recovered results and metadata come from the successful attempt.
 
-Approval does not suspend generation. Preserve `result.response.messages`, append
-matching `tool-approval-response` parts in a `tool` message, then invoke generation
-again. Call-level `toolApproval` can request user review, decide automatically, or use
-a typed policy. Sign approvals and revalidate input and policy when replay crosses a
-trust boundary.
+Use `timeout.totalMs` for the run, `stepMs` for the complete step including local
+tools, `firstChunkMs` for the first content, and `chunkMs` for gaps between chunks.
+The content timeout budgets stop at each model response's end and reset on retry.
+Use `toolMs` as the default tool limit and `timeout.tools` for per-tool limits.
+Abort reasons propagate to stream and UI consumers as `TimeoutError`.
 
-## Tool execution quick reference
+`streamText` passes call ID and abort reason to `onAbort`; aborting a multi-step
+run skips `onEnd`. UI stream end callbacks report consumer cancellation, and
+client disconnects cancel response streams. Await Node.js response piping to
+catch stream read and write errors.
 
-- `execute(input, context)` can read `toolCallId`, conversation `messages`, the
-  request `abortSignal`, scoped `context`, and an optional sandbox session.
-- `dynamicTool` retains static inference for known tools while marking runtime-loaded
-  calls and results with `dynamic: true`; validate or cast their unknown values.
-- An async-generator `execute` streams preliminary values; its last value is final.
-- `onInputStart` runs before validated `onInputAvailable` in streaming and
-  non-streaming calls; `onInputDelta` observes streaming argument chunks.
-- Media returned from `execute` does not automatically reach the model. Implement
-  `toModelOutput`, favoring inline bytes when provider URL support is uncertain.
-- Use `repairToolCall` to replace malformed calls or return `null`; distinguish
-  `NoSuchToolError`, `InvalidToolArgumentsError`, `ToolExecutionError`, and
-  `ToolCallRepairError`.
+Handle `finishReason === 'interrupted'` in incomplete-response checks and
+exhaustive finish-reason types. When providers begin emitting it for streams
+without a completion signal, partial output is returned and tool execution,
+agent continuation, and automatic UI follow-ups stop.
 
-Generation and agents accept total, step, first-content, idle-chunk, default-tool, and
-per-tool timeouts. Timeouts surface as `TimeoutError`; first-content and idle-chunk
-budgets apply only to streaming. A supplied `SandboxSession` reaches tools as
-`experimental_sandbox` and supports working directories, environment values,
-streaming output, and abort signals.
+From 7.0.144 onward, use `experimental_streamTextLowMemory(options)` instead of
+`streamText({ ...options, experimental_lowMemory: true })`. Consume it once:
+it keeps neither a replay buffer nor retained final-content results.
 
-Use `WorkflowAgent` when execution must survive restarts, deployments,
-interruptions, or delayed approvals. Use experimental `HarnessAgent` to adapt an
-external runtime to the standard `Agent` interface and resume sessions or interrupted
-turns.
+Compatible providers emit typed heartbeats with `includePings: true`, which is
+off by default. Handle `ping` in exhaustive core stream switches; pings pass
+through retries but are excluded from generated content and UI streams.
+Optional SSE heartbeats keep idle UI message streams open.
 
-## Streaming and structured output quick reference
+## Chat and persisted messages
 
-`streamText` begins immediately but advances under consumer backpressure. Always
-consume a returned stream. Generation errors arrive through `onError` or in-band
-`error` parts; tool failures become `tool-error` parts. Non-streaming schema and
-generation failures still throw. Await response-piping helpers to catch both stream
-read and write errors.
+React `useChat` can call an agent through `new DirectChatTransport({ agent })`.
+Callbacks use current props and state; `sendAutomaticallyWhen` accepts async
+conditions. `experimental_queue` queues messages during an active response and
+waits for those async decisions, retaining request options when sending a tool
+approval first.
 
-Transforms run in order before callbacks and result promises. A transform that calls
-`stopStream` must emit synthetic `finish-step` and `finish` events. Exceptions in
-experimental lifecycle observer hooks are swallowed and do not fail generation.
+With `useChat({ resume: true })`, interrupted streams can resume when the page
+becomes visible. Remounting a shared chat already submitted or streaming leaves
+the active request in place. A message replaced through `sendMessage` gets a new
+ID; use the replacement's ID when persisting it.
 
-For structured results:
+`validateUIMessages` preserves parsed metadata and data, including schema
+transforms. Validation stops at the first invalid message or part and checks
+schemas for the declared part type. Register `dataPartSchemas` by the bare name,
+such as `weather` for `data-weather`; invalid streamed data raises
+`TypeValidationError`.
 
-- Agents can own an `Output.object` schema.
-- Text generation can combine tools with a final validated output in a multi-step run.
-- `NoObjectGeneratedError` preserves raw text, response metadata, usage, and cause.
-- Array mode preserves transforms, coercions, defaults, and pipes.
-- JSON extraction and repair can recover malformed structured output and tool calls.
+Read static tool input errors from `input`, following the deprecation of
+`rawInput` on `output-error` parts. UI streams send the same error text the model
+received for failed and invalid calls. Use `redactToolErrors: true` to restore
+masking, or `false` to preserve that text even with an `onError` callback.
 
-## UI and MCP quick reference
+## Structured output, reasoning, and telemetry
 
-`useChat` can send client chat IDs, receive server-assigned response message IDs, and
-persist with `appendResponseMessages`. `createDataStreamResponse` emits custom data
-and annotations before or beside generation; merge `streamText` with
-`mergeIntoDataStream`. `DirectChatTransport` connects `useChat` directly to an agent.
+Use `minItems` and `maxItems` with `Output.array` to bound structured arrays.
+Array output preserves schema transforms, coercions, defaults, and pipes.
+`Output.object` and `Output.array` infer unions when given union-typed schemas.
+Streamed structured output comes from the final tool-loop step; partial JSON
+may include `null` or the empty string.
 
-Create MCP clients with `@ai-sdk/mcp`. Prefer HTTP in deployments and stdio locally.
-Keep the client open through generation and close it afterward. Passing `schemas` to
-`client.tools()` limits discovery and types inputs. An `outputSchema` validates
-`structuredContent`, falls back to JSON parsed from text, and throws if neither is
-valid; without it the tool returns raw `CallToolResult`.
+Set portable `reasoning` to `'high'` or `'max'`; model-specific provider options
+remain available. Providers may coerce `'max'` with a compatibility warning;
+exhaustive `ReasoningLevel` maps and switches must handle `max`.
+Language-model-backed `experimental_decide` calls default to disabled reasoning
+when omitted. Mixed decision state uses ordered text, file, and JSON parts;
+wrap a JSON array in an object or JSON part because a top-level array means parts.
 
-Treat MCP resources as application-selected context and prompts as user-selected
-templates. Elicitation requires an advertised capability and a handler returning
-`accept`, `decline`, or `cancel`. Before exposing remotely described tools, persist a
-trusted `fingerprintTools` snapshot and compare later definitions with
-`detectToolDrift`.
-
-## Media, providers, and telemetry quick reference
-
-- Compatible providers accept PDFs as `file` message parts with
-  `mimeType: 'application/pdf'`.
-- `uploadFile` and `uploadSkill` create reusable provider references.
-- `generateSpeech`, `transcribe`, `SpeechResult`, `TranscriptionResult`, and
-  `generateImage` are stable; canonical `file` parts support bytes, URLs, provider
-  references, or text content.
-- Streaming transcription has one consumer: read `fullStream` before awaiting result
-  promises when both incremental and final values are required.
-- Experimental video supports aborts, bounded downloads, image and video references,
-  polling or webhooks, durable polling delays, and provider-specific adaptive ratios.
-- Top-level `reasoning` supplies portable effort control; keep `providerOptions` for
-  provider-specific settings.
-
-Register one telemetry integration with `registerTelemetry`; OpenTelemetry is in
-`@ai-sdk/otel`. Runtime and tool context is excluded unless explicitly selected.
-Portable lifecycle hooks are `onStart`, `onStepEnd`, and `onEnd`; Node.js
-instrumentation can subscribe to the `ai:telemetry` tracing channel. Include only
-context fields safe to export.
-
-## Implementation checklist
-
-1. Confirm the installed API line before selecting stable, deprecated, or
-   experimental names.
-2. Bound loops and long-running tools with stop rules, timeouts, and abort signals.
-3. Consume streams, await piping helpers, and handle in-band failures.
-4. Persist complete response messages before replaying approvals.
-5. Validate runtime-defined tools, MCP outputs, and remotely supplied definitions.
-6. Keep secrets in tool-scoped context and opt telemetry fields in deliberately.
-7. Use durable workflows for operations that must survive process boundaries.
+Register `new OpenTelemetry()` from `@ai-sdk/otel` with `registerTelemetry` from
+`ai`; put custom tracers in the integration constructor. For durable traces, use
+the same `OpenTelemetryIdGenerator` instance for the tracer provider's
+`idGenerator` and `sampler` and the integration's `durable` option.
+`recordInputs` and `recordOutputs` govern nested content and raw span results.
+Read `aiVersion` on telemetry events; use `onWarning` for per-call warnings.

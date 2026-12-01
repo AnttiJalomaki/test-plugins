@@ -1,70 +1,98 @@
 # Templates, Control Flow, and Animations
 
-## Expression syntax
+Parenthetical labels identify source batches; version conditions in the text govern the guidance.
 
-Templates accept untagged template literals, avoiding manual concatenation and
-quote escaping (`19.0.0`):
+## Expressions and binding syntax
+
+### Template operators (20.0.0)
+
+Angular 20 templates accept exponentiation and property membership expressions, for example `{{ n ** 2 }}` and `{{ 'name' in person }}`.
+
+### Regular expression literals in templates (21.0.0)
+
+Angular template expressions can use JavaScript regex literals directly, including inside `@let`.
 
 ```html
-<div [class]="`layout col-${colWidth}`"></div>
+@let isNumeric = /^[0-9]+$/.test(code);
 ```
 
-Exponentiation and property-presence expressions are supported, and later v20
-releases permit `as` aliases on `@else if` conditions (`20.0.0`):
+### Template spread syntax (22)
+
+Use spread in object literals, array literals, and call arguments, for example `[class]="{...baseClasses, active: selected()}"`, `[items]="[...baseItems, extraItem]"`, or `{{ total(...prices) }}`.
+
+### Inline arrow functions in templates (22)
+
+Pass inline arrow callbacks in bindings, for example `<button (click)="count.update(n => n + 1)">Add</button>`.
+
+### Increment and decrement in template expressions (2026-11-angular-core-release-notes)
+
+Angular 22.3.0 supports `++` and `--` in template expressions, for example `<button (click)="count++">{{ count }}</button>` with a numeric component property. [Expression operators](https://github.com/angular/angular/commit/6ea13efc20c9509237062b1aaa77dad8942b9b25)
+
+### Comments inside template start tags (22)
+
+Use `//` or `/* ... */` between attributes and bindings in an Angular template's opening tag.
 
 ```html
-{{ n ** 2 }}
-{{ 'name' in person }}
+<div
+  // Keep the label visible to assistive technology.
+  [attr.aria-label]="label"
+  /* Shared styles for every variant. */
+  [class]="theme"
+></div>
+```
 
-@if (primary()) {
-  <primary-view />
-} @else if (fallback(); as value) {
-  <fallback-view [value]="value" />
+### Private component members in templates (2026-09-angular-core-release-notes)
+
+In 22.2.0 a template can read TypeScript `private` properties on its component. For example, `{{ greeting }}` can read `private readonly greeting = 'Hello'` without making the property public. [Compiler change](https://github.com/angular/angular/commit/48a0fd6e8a8d14bdc1d901ee5615f4b0ab698fe8)
+
+### Chained optional navigation in templates (22.1.2)
+
+The template compiler now generates correct code and resolves property symbols for chained safe reads such as `{{ account?.profile?.name }}`. [Compiler fix](https://github.com/angular/angular/commit/76dff307b4c34bc4ceefcb1c7aa86c39daa5ea45) · [Symbol resolution fix](https://github.com/angular/angular/commit/e9660b1801a0280fa5ba41e7c330cb6d597199ec)
+
+### Dots in class binding names (2026-10-angular-core-release-notes)
+
+In 22.2.3, a class binding can toggle a single class whose name contains a literal dot. [Class binding change](https://github.com/angular/angular/commit/08075e8aa03800bc1b8ae793fb3d52761cdd28b6)
+
+```html
+<div [class.status.ready]="true">Ready</div>
+```
+
+### Native popover property bindings (2026-10-angular-core-release-notes)
+
+In 22.2.3, Angular templates support property binding for native popovers. [Popover property support](https://github.com/angular/angular/commit/c7a72c2bf2213d881496e70933fc61bdaaa00621)
+
+```html
+<button type="button" popovertarget="details">Show details</button>
+<div id="details" [popover]="'auto'">Order details</div>
+```
+
+### KeyValue pipe input and ordering
+
+**KeyValue pipe accepts optional keys (21.0.0).**
+
+An object typed with optional properties, such as `{label?: string}`, can now be passed directly to the `keyvalue` pipe.
+
+**Restoring natural order in the KeyValue pipe (2026-11-angular-core-release-notes).**
+
+In 22.2.6, changing a custom comparator to `null` in a binding such as `entries | keyvalue: compareEntries` restores the input's natural order. [Pipe ordering](https://github.com/angular/angular/commit/fb705aad90aadfd6c8dcc9bd7b6c3acf990d9e4d)
+
+## Control flow, deferred content, and projection
+
+### Aliases in else-if blocks (20.0.0)
+
+The v20 minor updates allow `; as name` in an `@else if` condition so the branch can reuse the condition's value.
+
+```html
+@if (loading()) {
+  <p>Loading</p>
+} @else if (user(); as profile) {
+  <p>{{ profile.name }}</p>
 }
 ```
 
-Regular-expression literals can be evaluated directly in template expressions
-(`21.0.0`):
+### Grouped and exhaustive switch cases (22)
 
-```html
-@let isValidNumber = /\d+/.test(someValue);
-```
-
-Element start tags accept line and block comments between attributes and
-bindings (`22.0.0`):
-
-```html
-<button
-  // Prevent duplicate submissions
-  (click)="save()"
-  /* Reflect pending state */
-  [disabled]="saving()">
-  Save
-</button>
-```
-
-Templates support spread and rest syntax in object literals, array literals,
-and calls (`22.0.0`):
-
-```html
-<div [class]="{...baseClasses, selected: isSelected}"></div>
-<cart [items]="[...defaults, newItem]"></cart>
-{{ total(...prices) }}
-```
-
-Short inline arrow functions can be passed to methods and signal updates
-(`22.0.0`):
-
-```html
-<button (click)="item.update(x => ({...x, stock: x.stock - 1}))">
-  Decrease stock
-</button>
-```
-
-## Exhaustive control flow
-
-Consecutive `@case` clauses can share one body. Use `@default never;` to request
-compile-time exhaustiveness checking for a union-valued switch (`22.0.0`):
+Stack consecutive `@case` labels to share one body. Use `@default never;` to make the template compiler report unhandled union members.
 
 ```html
 @switch (status) {
@@ -75,73 +103,102 @@ compile-time exhaustiveness checking for a union-valued switch (`22.0.0`):
 }
 ```
 
-## Template diagnostics and typing
+### View reuse when an `@for` tracking key changes (signals-and-control-flow)
 
-Static checks detect invalid nullish-coalescing expressions, missing structural
-directive imports, and suspicious `@for` tracking such as `track trackFn` where
-`track trackFn(item)` was likely intended. Host binding and listener expressions
-in component metadata can be type-checked by opting in with
-`typeCheckHostBindings: true`. (`20.0.0`)
+With `@for (item of items; track item.id)`, changing `item.id` in place can leave the row view and its child component instances alive. When the same item object remains in place, the next check updates the existing view's bindings and any changed component inputs.
 
-```json
-{"angularCompilerOptions":{"typeCheckHostBindings":true}}
-```
+### Deferred viewport observer options
 
-The ineffective defer-trigger diagnostic identifies unreachable or redundant
-`@defer` combinations (`21.0.0`). Diagnostic NG8023 makes duplicate selector
-matches a compile-time error (`22.0.0`).
+**Viewport observer options for deferred content (21.0.0).**
 
-The possible-event-handler check applies only to property names longer than two
-characters, so a property named exactly `on` is accepted (`20.3.28`):
+Pass an options object to `on viewport(...)` to configure the observer. Use `trigger` for a template reference and `rootMargin` to start loading before that element is visible.
 
 ```html
-<status-toggle [on]="enabled" />
-```
-
-Chained optional navigation now compiles correctly and the compiler CLI resolves
-`SafePropertyRead` symbols within the chain (`22.1.2`):
-
-```html
-{{ account?.profile?.name }}
-```
-
-## Defer viewport options
-
-An `@defer` viewport trigger accepts `IntersectionObserver` options such as
-`rootMargin`, allowing loading before the trigger reaches the viewport
-(`21.0.0`):
-
-```html
-<div #trigger>Load boundary</div>
+<div #trigger></div>
 @defer (on viewport({trigger, rootMargin: '100px'})) {
-  <section>Content</section>
+  <app-results />
 }
 ```
 
-## Native enter and leave animation
+**Scroll margins for deferred viewport triggers (2026-11-angular-core-release-notes).**
 
-`animate.enter` and `animate.leave` apply CSS classes while a conditional element
-is inserted or removed, allowing native CSS to replace the legacy animation DSL
-for that lifecycle (`20-guides`):
+Angular 22.3.0 accepts `scrollMargin` in the `@defer` viewport options to adjust the intersection area of scroll containers. For example, use `@defer (on viewport({trigger, scrollMargin: '100px'}))` with a template reference named `trigger`. [Viewport option](https://github.com/angular/angular/commit/61fd731e6a524a0568e99a5b5ea49f8786825895)
+
+### Content projection from control-flow blocks (2026-10-angular-core-release-notes)
+
+In 22.2.2, the content projection diagnostic ignores `@let` declarations when counting a block's root nodes, and tag selectors on `ng-content` match namespaced roots of control-flow blocks. In 22.2.3, the diagnostic also checks `@boundary` blocks. [Declaration handling](https://github.com/angular/angular/commit/0474258a5a0a01fd866b242863d8ef57e2d4c9b5) · [Namespaced selectors](https://github.com/angular/angular/commit/725ffcf4fa6e1105d7e7f092ef4bb4865d568011) · [Boundary diagnostic](https://github.com/angular/angular/commit/54f3de517c2e4cda264eca5f2d143a1f6967c7a9)
+
+### Directives on namespaced templates (2026-10-angular-core-release-notes)
+
+In 22.2.2, Angular matches directive selectors on `<ng-template>` nested inside namespaced markup, such as an SVG subtree. [Directive matching](https://github.com/angular/angular/commit/97e57157e46d8bd0edb9ef5b1d92985b1276c4e6)
+
+## Template checking and compiler diagnostics
+
+### Extended template diagnostics (20.0.0)
+
+Angular 20 adds checks for invalid nullish coalescing, missing structural-directive imports, and bare tracking function references in `@for`. To invoke a tracking function, write `@for (user of users; track trackFn(user)) { … }`.
+
+### Type checking for host metadata (20.0.0)
+
+Set `"angularCompilerOptions": {"typeCheckHostBindings": true}` in `tsconfig.json` to check binding and listener expressions in the `host` object.
+
+### Checking unclaimed event bindings (2026-09-angular-core-release-notes)
+
+Set `"angularCompilerOptions": {"strictUnclaimedEventNames": true}` in `tsconfig.json` to catch misspelled output event bindings. [Compiler option](https://github.com/angular/angular/commit/312e1d808902116fb8cd4e02d936260113453999)
+
+### Unused standalone imports (19.0.0)
+
+v19 warns about unused entries in a standalone component’s `imports` array, and the language service offers to remove them. Set `angularCompilerOptions.extendedDiagnostics.checks.unusedStandaloneImports` to `"suppress"` to disable the warning.
+
+### Duplicate component selector diagnostic (22.0.0)
+
+The template compiler reports `NG8023` if an element matches multiple component selectors. Adjust the element or the set of imported components so only one component matches. [Compiler release notes](https://github.com/angular/angular/releases/tag/v22.0.0-next.5)
+
+### Diagnostics for redundant defer triggers (21.0.0)
+
+The template checker can flag unreachable or redundant `@defer` triggers, such as a deferred load that also has an immediate trigger.
+
+### Property bindings on explicit templates (2026-11-angular-core-release-notes)
+
+Angular 22.3.0 reports unknown properties bound on an explicit `<ng-template>`. Import the directive that provides the input, or put a DOM property binding on the rendered element inside the template. [Template checking](https://github.com/angular/angular/commit/e4f67442bbfc0a7d29793c4ff937a517887bc588)
+
+### Template names that start with a colon (2026-11-angular-core-release-notes)
+
+Angular 22.3.0 rejects attribute and property names that start with `:`. [Name validation](https://github.com/angular/angular/commit/225d60031485306c20dc88a6a6783ed75b70b0a2)
+
+### Checking collections in @for (2026-11-angular-core-release-notes)
+
+The 22.3.0 compiler surfaces errors for non-iterable `@for` collection expressions. Pass an array or another iterable. [Collection checking](https://github.com/angular/angular/commit/0ee0a16c4ae92458757f79afbbfc1e3aa000eae6)
+
+### CSS units in style bindings (2026-11-angular-core-release-notes)
+
+Angular 22.3.0 adds a diagnostic for numeric CSS values on properties that require units. Supply a unit in the style binding, for example `<div [style.width.px]="240"></div>`. [CSS diagnostic](https://github.com/angular/angular/commit/1f1d4d1b8b5b6a3d2ef87106d9e3821ea5b24f4f)
+
+## Error boundaries
+
+### Template error boundaries (22)
+
+The announcement schedules `@boundary` for developer preview in Q3 2026. Its proposed syntax renders fallback content when an error bubbles out of the wrapped subtree.
 
 ```html
-@if (shown()) {
-  <div class="panel" animate.enter="enter" animate.leave="leave">Content</div>
-}
+@boundary { <app-promotion /> }
+@error (let err) { <p>Promotion unavailable</p> }
 ```
 
-```css
-.enter { animation: fade-in 200ms; }
-.leave { opacity: 0; transition: opacity 200ms; }
-@keyframes fade-in { from { opacity: 0; transform: translateY(10px); } }
-```
+### Programmatic error boundaries (2026-09-angular-core-release-notes)
 
-Nested leave animations can run within the same component boundary; removal is
-not limited to animating only the element being removed (`22.0.0`).
+Angular 22.2.0 adds programmatic `ErrorBoundary` APIs. The Angular Language Service also recognizes `@boundary` blocks. [Core APIs](https://github.com/angular/angular/commit/f6afb807c1e62d26b8b665f2b4a9a52c2433a673) · [Language Service support](https://github.com/angular/angular/commit/f4a5650ed9c71a8ee1dbd3003e13900464827757)
 
-## Host-directive matching
+## Animations and scoped styles
 
-When the same host directive matches more than once, Angular de-duplicates it. A
-direct template match wins over a host-directive match, and host input/output
-maps merge. Exposing one input or output under multiple names is an error.
-(`22.0.0`)
+### Nested leave animations (22.0.0)
+
+A descendant with `animate.leave` can run its exit animation when an ancestor is removed within the same component boundary. [Animation release notes](https://github.com/angular/angular/releases/tag/v22.0.0-next.4)
+
+### Function and signal bindings for enter and leave animations (2026-09-angular-core-release-notes)
+
+`[animate.enter]` and `[animate.leave]` accept functions and signals directly. For example, bind `<div [animate.enter]="enterClass"></div>` to a component property declared as `readonly enterClass = signal('fade-in')`. [Animation change](https://github.com/angular/angular/commit/de5889ec4fab2b337e394eb994c8d428272d5ec9)
+
+### Scoped CSS custom property registrations (2026-09-angular-core-release-notes)
+
+Angular 22.1.6 namespaces `@property` declarations in scoped component styles. Put a registration in global styles when it needs to be shared across components. [Compiler change](https://github.com/angular/angular/commit/cbb8702143bd04b68253758dbc2c4a8fb49c0237)

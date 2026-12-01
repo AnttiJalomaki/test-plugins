@@ -1,61 +1,65 @@
 # Testing, Runtime Support, and Security
 
-## Controller and target runtimes
+For installation path validation, see [Playbooks, CLI, Inventory, and Galaxy](playbooks-cli-and-inventory.md). For URL and option masking, see [Plugins and Extensions](plugins-and-extensions.md). For connection permissions and output suppression, see [Connections and Privilege Escalation](connections-and-privilege.md). Password hashing fixes are in [Modules, Facts, Results, and Windows](modules-facts-and-windows.md).
 
-For `2.21.2`, control nodes support Python 3.12 through 3.14, while target nodes
-support Python 3.9 through 3.14. Windows targets support Windows PowerShell 5.1
-and PowerShell 7.6 LTS.
+## Runtime support and maintenance
 
-The release line enters critical-fix maintenance in November 2026,
-security-only maintenance in May 2027, and reaches end of life in November
-2027. Use those dates when planning controller and execution-environment
-upgrades.
+### Runtime requirements
 
-## Integration-test environment variables
+2.19 requires Jinja2 3.1 or later on the controller and enforces the PowerShell 5.1 minimum at runtime. 2.20 adds Python 3.14 support, raises the controller minimum to Python 3.12, and raises the target minimum to Python 3.9.
 
-Since `2.19-2.20`, an integration target can declare static environment
-variables in its `aliases` file:
+(Batch `2.19-2.20`.)
 
-```text
-env/set/MY_KEY/MY_VALUE
-```
+### Installation and maintenance
 
-A doubled separator begins an absolute value:
+The 2.21 line supports Python 3.12–3.14 on controllers and Python 3.9–3.14 on targets, and raises the setuptools minimum to 77.0.3. Critical and security maintenance starts in November 2026, security-only maintenance starts in May 2027, and end of life is in November 2027.
 
-```text
-env/set/MY_PATH//an/abs/path
-```
+(Batch `2.21.2`.)
 
-The `ansible-test shell` command propagates remote-debug and test settings on
-the controller. Use `--raw` to bypass that environment setup.
+## Managed test environments and target selection
 
-## Timeout diagnostics
+### Managed test environments
 
-In `2.21.2`, when a deadline set by `ansible-test env --timeout` approaches,
-`ansible-test` invokes a timeout callback that dumps thread stacks before the
-test run is terminated. Leave enough deadline headroom for that diagnostic
-output and retain it in CI logs.
+`ansible-test` supports PowerShell on managed containers and remotes, and aliases such as `fedora/latest` work for managed remote selection through `--controller` and `--target`. Managed macOS remotes use the `mac` provider on `aarch64`.
 
-Parallel fact gathering is also timeout-aware: its async wrapper considers the
-remaining timeout before killing the module process rather than unconditionally
-sleeping for five seconds twice before checking the deadline.
+(Batch `2.21.2`.)
 
-## Explicit target versions
+### Updated `ansible-test` managed remotes
 
-In `2.21.3`, `ansible-test` target filtering preserves versions explicitly
-provided by the user even when they are absent from completion configuration.
-Do not strip such versions in wrapper-side prevalidation merely because shell
-completion does not list them.
+In 2.21.6, the FreeBSD remotes move from 14.4 to 14.5 and from 15.0 to 15.1. The RHEL remotes move from 9.7 to 9.8 and from 10.1 to 10.2.
 
-## Role installation security
+(Batch `2026-11-ansible-core-release-notes`.)
 
-Since the 2.19.11/2.20.7 patch lines, the role installer passes role
-requirements to `git clone` positionally. This prevents a malicious role author
-from injecting arbitrary Git configuration through role dependencies. Do not
-reintroduce command construction that treats a role requirement as an option.
+### Explicit `ansible-test` target versions
 
-## Secret-safe Windows transport logging
+`ansible-test` preserves explicitly requested target versions during filtering even when they are absent from its completion configuration.
 
-Since the 2.19.10/2.20.6 patch lines, PSRP and WinRM suppress raw standard
-output and standard error at verbosity 5 when `no_log: true` is active. Test
-diagnostic wrappers to ensure they preserve this behavior.
+(Batch `2.21.3`.)
+
+### Integration test inclusion
+
+In 2.21.7, `ansible-test integration` honors `--include` when positional target arguments are also supplied.
+
+(Batch `2026-11-ansible-core-release-notes`.)
+
+## Integration environment and timeout diagnostics
+
+### Static environment variables in integration tests
+
+In 2.19, set variables for an `ansible-test` integration target in its `aliases` file with entries such as `env/set/MY_KEY/MY_VALUE`. An absolute path needs the extra slash, as in `env/set/MY_PATH//opt/test`.
+
+(Batch `2.19-2.20`.)
+
+### `ansible-test` timeout diagnostics
+
+In 2.21.2, a deadline configured with `ansible-test env --timeout` causes thread stacks to be dumped as the deadline approaches, so a stalled test can leave diagnostics before it is terminated.
+
+(Batch `2.21.2`.)
+
+## Subprocess sanity checks
+
+### Subprocess sanity checks
+
+The `pylint` sanity test's `unwanted` rule now covers subprocess functions from `os` and `subprocess` in modules and module utilities. The old `use-run-command-not-popen` and `use-run-command-not-os-call` checks have moved out of `validate-modules`.
+
+(Batch `2.21.2`.)

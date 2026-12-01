@@ -1,216 +1,186 @@
 # Interactive Operations
 
-## Tool definitions and results
+Each entry is scoped to its attributed revision; later revision changes are stated explicitly.
 
-### Behavior annotations
+## Complete arguments and report progress
 
-Tool definitions can carry annotations describing behavior such as whether a
-tool is read-only or destructive, allowing clients to present its intended
-effects more accurately. (`2025-03-26`)
+### Descriptive progress notifications (`2025-03-26`)
 
-### Structured content and resource links
-
-A tool may declare an `outputSchema` and return the corresponding JSON object
-in `structuredContent`. Servers must conform to the declared schema and clients
-should validate it. For older clients, the server should also serialize the
-same JSON into a text item in `content`. (`2025-06-18-compat`)
-
-```json
-{"content":[{"type":"text","text":"{\"temperature\":22.5}"}],"structuredContent":{"temperature":22.5}}
-```
-
-Tool results may contain a `resource_link` with a fetchable or subscribable URI
-and resource annotations. The link is not guaranteed to appear in
-`resources/list`.
-
-```json
-{"type":"resource_link","uri":"file:///project/src/main.rs","name":"main.rs","mimeType":"text/x-rust"}
-```
-
-### Input validation failures
-
-For `2025-11-25`, tool-call input validation failures should be returned as
-Tool Execution Errors rather than Protocol Errors. This lets the failure be
-inspected and the tool input corrected.
-
-## Content, progress, and completion
-
-MCP content can contain audio data alongside text and image content types.
-(`2025-03-26`)
-
-`ProgressNotification` has a `message` field for descriptive status updates in
-addition to its progress values. (`2025-03-26`)
-
-```json
-{"jsonrpc":"2.0","method":"notifications/progress","params":{"progressToken":"job-7","progress":42,"message":"Indexing files"}}
-```
-
-The `completions` capability lets servers explicitly advertise argument
-autocompletion support; clients should check it before relying on completion
-requests. (`2025-03-26`)
-
-`CompletionRequest` has a `context` field for previously resolved variables,
-allowing later completion requests to account for values already selected.
-(`2025-06-18`)
-
-## Elicitation
-
-### Form requests and response actions
-
-A client advertises `capabilities.elicitation`, after which a server can nest
-an `elicitation/create` request inside another operation to ask the user for
-non-sensitive structured input. (`2025-06-18-compat`)
-
-`requestedSchema` is restricted to a flat object of primitive string,
-number/integer, boolean, or string-enum properties. Complex nesting and arrays
-of objects are not supported.
-
-```json
-{"jsonrpc":"2.0","id":7,"method":"elicitation/create","params":{"message":"Choose a region","requestedSchema":{"type":"object","properties":{"region":{"type":"string","enum":["eu","us"],"enumNames":["Europe","United States"]}},"required":["region"]}}}
-```
-
-The response action is `accept`, `decline`, or `cancel`. Acceptance carries
-schema-conforming `content`; decline is an explicit refusal; cancel is a
-dismissal without a choice. Decline and cancel typically omit `content`.
-
-```json
-{"jsonrpc":"2.0","id":7,"result":{"action":"accept","content":{"region":"eu"}}}
-```
-
-### Mode negotiation and URL mode
-
-For `2025-11-25-compat`, elicitation capabilities negotiate modes explicitly
-with `elicitation: {form: {}, url: {}}`. The legacy empty object means
-form-only, and an omitted request `mode` defaults to `"form"`.
-
-URL mode is still subject to change. It is for sensitive or third-party
-interactions outside the client, not for authorizing the client to the MCP
-server.
+In revision `2025-03-26`, `ProgressNotification` can include an optional `params.message` string with a human-readable status update.
 
 ```json
 {
-  "method": "elicitation/create",
+  "jsonrpc": "2.0",
+  "method": "notifications/progress",
   "params": {
-    "mode": "url",
-    "elicitationId": "setup-7",
-    "url": "https://mcp.example.com/connect",
-    "message": "Connect the external service."
+    "progressToken": "import-1",
+    "progress": 3,
+    "total": 10,
+    "message": "Imported 3 of 10 records"
   }
 }
 ```
 
-An `accept` response means only that the user agreed to open the URL, not that
-the out-of-band interaction finished. The server may later send
-`notifications/elicitation/complete` with the same ID. Alternatively, error
-`-32042` carries one or more required URL elicitations that the client can
-complete before retrying the original request.
+### Advertise completions (`2025-03-26`)
 
-### Choice fields
+In revision `2025-03-26`, a server can explicitly advertise support for argument autocompletion by including `completions` in the capabilities it returns during initialization.
 
-Form schemas remain flat, but choice fields include multi-select string arrays
-in `2025-11-25-compat`. Use `oneOf` entries with `const` and `title` for titled
-single-select choices, and array `items.anyOf` for titled multi-select choices.
-Defaults are supported, and clients should pre-populate them.
+```json
+{
+  "capabilities": {
+    "completions": {}
+  }
+}
+```
+
+### Pass completion context (`2025-06-18`)
+
+Set `context` in the parameters of a `CompletionRequest` to pass previously resolved variables when asking the server to complete another variable.
+
+## Negotiate elicitation and validate forms
+
+### Elicitation mode negotiation (`2025-11-25-compat`)
+
+Advertise supported modes as `capabilities.elicitation.form: {}` and/or `capabilities.elicitation.url: {}`. An empty `elicitation` capability advertises form only, omitted `params.mode` means `"form"`, and clients must return `-32602` for an unsupported mode.
+
+### Primitive field schemas and response validation (`2025-06-18-compat`)
+
+In `elicitation/create`, `requestedSchema` is a flat object with primitive fields. Boolean fields can set `default`, string choices use `enum` with optional display labels in `enumNames`, and the supported string formats are `email`, `uri`, `date`, and `date-time`.
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "elicitation/create",
+  "params": {
+    "message": "Choose an export format",
+    "requestedSchema": {
+      "type": "object",
+      "properties": {
+        "format": {"type": "string", "enum": ["csv", "json"], "enumNames": ["CSV", "JSON"]},
+        "includeHeaders": {"type": "boolean", "default": true}
+      },
+      "required": ["format"]
+    }
+  }
+}
+```
+
+Both client and server should validate submitted `result.content` against `requestedSchema`. A response with `action: "decline"` or `action: "cancel"` typically omits `content`.
+
+### Single-select and multi-select choices and defaults (`2025-11-25`, `2025-11-25-compat`)
+
+Form elicitation supports both single-select and multi-select enums, each with titled or untitled choices. Handle both kinds of selections in `ElicitResult`.
+
+Use a string with `oneOf` entries of `{const, title}` for titled single-select fields. For multi-select, use an array with `items.enum` alongside `items.type: "string"` for untitled choices or `items.anyOf` for titled choices, with an array of selected values as the optional default.
 
 ```json
 {
   "type": "array",
-  "items": {
-    "anyOf": [
-      {"const": "eu", "title": "Europe"},
-      {"const": "us", "title": "United States"}
-    ]
-  }
+  "items": {"anyOf": [{"const": "csv", "title": "CSV"}, {"const": "json", "title": "JSON"}]},
+  "minItems": 1,
+  "default": ["csv"]
 }
 ```
 
-## Sampling with tools
-
-Clients advertise `sampling: {tools: {}}` before servers send `tools` and
-optional `toolChoice` with `auto`, `required`, or `none` in
-`sampling/createMessage`. (`2025-11-25-compat`)
-
-A tool-using result has assistant `tool_use` content with `id`, `name`, and
-`input`. The server executes it and sends another sampling request whose next
-user message contains the matching `tool_result`.
+Form elicitation schemas can set `default` on string, number, and enum fields.
 
 ```json
-{"role":"assistant","content":[{"type":"tool_use","id":"call-1","name":"weather","input":{"city":"Paris"}}]}
-{"role":"user","content":[{"type":"tool_result","toolUseId":"call-1","content":[{"type":"text","text":"18 C"}]}]}
+{"type": "object", "properties": {"format": {"type": "string", "enum": ["csv", "json"], "default": "csv"}}}
 ```
 
-Every tool use must be followed before any other message by exactly one
-matching result. A tool-result message must contain only tool results.
-Violations use `-32602`.
+## Run URL interactions
 
-`includeContext: "thisServer"` and `"allServers"` are soft-deprecated. Omit
-the field to use its `"none"` default. A server should send either old value
-only when the client explicitly advertises `sampling: {context: {}}`.
-(`2025-11-25-compat`)
+### URL requests, required interactions, and completion (`2025-11-25`, `2025-11-25-compat`)
 
-## Experimental tasks
+Use URL mode when the client needs to direct the user to a URL to complete an interaction.
 
-### Capabilities and creation
+A URL-mode request has `mode: "url"`, `elicitationId`, `url`, and `message`. A server can return JSON-RPC error `-32042` with these same objects in `error.data.elicitations` when they must be completed before retrying.
 
-Tasks are experimental in `2025-11-25-compat` and must be negotiated by
-request category. Servers can advertise `tasks.requests.tools.call`; clients
-can advertise `tasks.requests.sampling.createMessage` and
-`tasks.requests.elicitation.create`. `tasks.list` and `tasks.cancel` are
-separate capabilities.
+An `accept` response omits `content` and records consent to navigate. Completion may arrive separately as `notifications/elicitation/complete` with `params.elicitationId`, and clients must ignore unknown or already-completed IDs.
 
-A tool sets `execution.taskSupport` to `required`, `optional`, or `forbidden`;
-absence means the default `forbidden` case. Violating required or forbidden
-task use should produce `-32601`.
+### Consent and user identity (`2025-11-25-compat`)
+
+Clients must show the full URL before asking for consent, skip automatic prefetching, and use a browser context that keeps page contents and user input private from the client and model. Servers must verify that the user completing the interaction is the same user who requested it.
+
+### Retry URL interactions (`2026-07-28`)
+
+URL-mode elicitation drops `elicitationId` and `notifications/elicitation/complete`. Retry the original request to learn the outcome of the out-of-band interaction. Servers that need correlation across retries can encode their own identifier in `requestState`.
+
+## Request sampling with tools
+
+### Sampling tools, capability checks, and result messages (`2025-11-25`, `2025-11-25-compat`)
+
+Supply tools in the sampling request's `tools` parameter and control tool selection with `toolChoice`.
 
 ```json
 {
-  "method": "tools/call",
+  "jsonrpc": "2.0",
+  "id": 1,
+  "method": "sampling/createMessage",
   "params": {
-    "name": "long_job",
-    "arguments": {},
-    "task": {"ttl": 60000}
+    "messages": [{"role": "user", "content": {"type": "text", "text": "Check the service status."}}],
+    "maxTokens": 128,
+    "tools": [{"name": "get_status", "inputSchema": {"type": "object"}}]
   }
 }
 ```
 
-An accepted augmented request immediately returns `result.task` rather than
-the underlying operation result. The receiver creates the unique task ID,
-starts it in `working`, and may override the requested millisecond TTL.
-
-### Polling, results, and state
-
-Poll with `tasks/get` while respecting `pollInterval`.
-`notifications/tasks/status` is optional and cannot replace polling.
-`tasks/result` blocks until `completed`, `failed`, or `cancelled`, then returns
-exactly the underlying request's result or JSON-RPC error.
+Send tool-enabled sampling only to clients advertising `capabilities.sampling.tools: {}`. After an assistant message with `tool_use` blocks, the next message must have role `user` and contain only `tool_result` blocks, with a matching `toolUseId` for every tool-use `id` (clients should return `-32602` for missing results or mixed content).
 
 ```json
-{"method":"tasks/get","params":{"taskId":"task-7"}}
-{"method":"tasks/result","params":{"taskId":"task-7"}}
+[
+  {"role":"assistant","content":{"type":"tool_use","id":"lookup-1","name":"get_status","input":{}}},
+  {"role":"user","content":{"type":"tool_result","toolUseId":"lookup-1","content":[{"type":"text","text":"Ready"}]}}
+]
 ```
 
-`input_required` tells the requestor to call `tasks/result` so the receiver can
-deliver needed requests before returning to `working`. Terminal states never
-transition. Expired tasks may disappear. Cancelling an already-terminal task
-returns `-32602`.
+### Sampling context soft-deprecation (`2025-11-25-compat`)
 
-### Related-task metadata
+`includeContext` defaults to `"none"`. The `"thisServer"` and `"allServers"` values are soft-deprecated and should only be used with a client that declares `capabilities.sampling.context: {}`.
 
-Task-associated messages carry
-`_meta["io.modelcontextprotocol/related-task"].taskId`. The `tasks/get`,
-`tasks/list`, and `tasks/cancel` control messages omit it. A `tasks/result`
-request also omits it because its `taskId` parameter is authoritative, while a
-`tasks/result` response must carry it because the underlying result has no task
-ID.
+### Sampling context deprecation (`2026-07-28`)
 
-## Presentation metadata
+The `includeContext` values `"thisServer"` and `"allServers"` are formally deprecated. Omit the field or use `"none"`.
 
-Schema types can provide `title` as a human-friendly display name while
-reserving `name` for the programmatic identifier. Protocol calls should use
-`name`; interfaces can present `title`. (`2025-06-18`)
+## Track durable operations with experimental core tasks
 
-Servers can expose icons on tools, resources, resource templates, and prompts;
-clients can use them when presenting those objects. (`2025-11-25`)
+### Experimental tasks and capability negotiation (`2025-11-25`, `2025-11-25-compat`)
 
-The `Implementation` interface has an optional `description` field for
-human-readable client or server context during initialization. (`2025-11-25`)
+Tasks let clients track durable requests by polling for status and retrieving the result later. This feature is experimental in this revision.
+
+Under `capabilities.tasks.requests`, servers advertise `tools.call`, and clients advertise `sampling.createMessage` and/or `elicitation.create`, each as `{}`, with separate opt-ins at `capabilities.tasks.list` and `capabilities.tasks.cancel`.
+
+### Per-tool task support (`2025-11-25-compat`)
+
+With `capabilities.tasks.requests.tools.call` advertised, apply the tool’s `execution.taskSupport` setting from `tools/list`. An omitted setting means `"forbidden"`, `"optional"` permits either form, and calling a `"required"` tool without augmentation returns `-32601`.
+
+### Task creation and retention (`2025-11-25-compat`)
+
+Add `"task": {"ttl": 60000}` to the underlying request's `params` to ask the receiver to retain the task for 60,000 milliseconds from creation. The immediate JSON-RPC response has a `result.task` object with a receiver-generated `taskId`, status `"working"`, and ISO 8601 `createdAt` and `lastUpdatedAt` timestamps.
+
+### Task polling and expiration (`2025-11-25-compat`)
+
+Poll `tasks/get` with `params.taskId`, respecting its `pollInterval` in milliseconds when supplied, since `notifications/tasks/status` are optional. The response reports the actual `ttl` (which can differ from the request or be `null` for unlimited retention), and expiration can remove a task in any state.
+
+### Task input and result handling (`2025-11-25-compat`)
+
+On `input_required`, call `tasks/result` so the receiver can send follow-up requests while the response waits for a terminal state. The call returns the underlying operation’s result or JSON-RPC error, so a tool result with `isError: true` is returned in its original shape while the task status is `failed`.
+
+### Task correlation metadata (`2025-11-25-compat`)
+
+Carry `_meta["io.modelcontextprotocol/related-task"] = {taskId}` on task-related messages, including follow-up requests and successful `tasks/result` replies. Use `params.taskId` as the source of truth for `tasks/get`, `tasks/result`, and `tasks/cancel` requests, omitting the metadata from these requests and from `tasks/get`, `tasks/list`, and `tasks/cancel` results.
+
+### Task cancellation (`2025-11-25-compat`)
+
+`tasks/cancel` must set `cancelled` before replying, even if execution continues. Terminal tasks must reject cancellation with `-32602`, and cancelled tasks can be deleted immediately.
+
+### Task access (`2025-11-25-compat`)
+
+Receivers must bind tasks to the authorization context when available and limit task access and listing to that context. When context binding is unavailable, receivers must generate cryptographically secure task IDs.
+
+## Use the tasks extension
+
+### Tasks extension (`2026-07-28`)
+
+Tasks move out of core into the official `io.modelcontextprotocol/tasks` extension. Poll `tasks/get` and send client input with `tasks/update`. The extension drops `tasks/result` and `tasks/list`, and servers may return task handles without per-request opt-in.

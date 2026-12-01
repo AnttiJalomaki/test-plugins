@@ -1,60 +1,130 @@
 # Reactivity and Async Data
 
-## Query and async-data migration
+## Effects and reactive reads
 
-Solid Router renamed the `cache` helper to `query`. During the same API
-evolution, the `store` option was removed, `createAsyncStorage` was added, and
-the async-data APIs gained a `prev` argument. Remove `store` rather than
-transferring it mechanically to `query`.
+### Two callbacks for createEffect
 
-`createAsync` now exposes `.latest`, allowing code to inspect its latest value
-without replacing the primary accessor contract. User-supplied names are
-honored by `createAsync`; do not assume the runtime discards them.
+> **Prerelease (`solidjs-solid-releases-current`):** This guidance may change before stable release.
 
-## Query response handling
-
-Response helpers return `Response` objects, and router data helpers process or
-filter those results according to their contracts. `query().handleResponse()`
-preserves headers, so retain that path when status and header metadata are part
-of the data protocol.
-
-An absolute redirect produced in a server-side data call is forwarded to the
-client. Older code may describe that call with the former `cache` name; apply
-the behavior while migrating the helper to `query`.
-
-## Server-only functions as RPC
-
-The `"use server"` directive marks a function whose implementation executes
-only on the server (solidstart-1.0.0):
+TypeScript now requires a separate effect callback. Move tracked reads into the first callback and the side effect into the second.
 
 ```ts
-async function greeting(name: string) {
-  "use server";
-  return `Hello ${name}`;
-}
+createEffect(() => count(), value => console.log(value));
 ```
 
-The function retains a normal TypeScript call signature. A call made on the
-server invokes it directly; a call made in the browser is transformed into an
-RPC. The same abstraction can therefore back a client data library during SSR
-or client rendering.
+### Synchronous top-level effects
 
-The transport supports promises, streams, and async iterables. Do not collapse
-these values into an unnecessary request-poll-response wrapper when the caller
-can consume the richer transport directly.
+In Solid 1.4, a `createEffect` registered directly at top level runs its first callback synchronously. An effect registered during rendering is still queued until the current render work finishes.
 
-## Transport compatibility
+### Fixing STRICT_READ_UNTRACKED (`2026-11-solid-js-release-notes`)
 
-The server-function implementation changed in compatibility-sensitive ways:
+Move the tracked read to the JSX expression or reactive callback that uses the value. Reserve top-level `untrack` for intentional one-time snapshots of values with no async dependencies, since async-derived values can be pending or mid-transition.
 
-- SolidStart 1.1 adopted the TanStack server-functions plugin in a breaking
-  transition.
-- SolidStart 1.3 changed serialization to Seroval JSON mode.
-- SolidStart 1.3.0 could loop forever when an upstream returned an unexpected
-  response such as an S3 XML error.
-- SolidStart 1.3.2 fixes that loop; update to a fixed release before diagnosing
-  repeated unexpected-response retries as application logic.
+### Non-Error throws
 
-Test request and response serialization across the browser/server boundary
-when upgrading either transition. A function that still type-checks may have a
-different wire contract.
+Solid 1.7 wraps thrown strings and other non-`Error` values in an `Error`. Read `.cause` in a Solid error handler to recover the original value.
+
+## Async computations and resources
+
+### Async reactive computations (`2026-11-solid-js-release-notes`)
+
+A reactive computation can return a promise or an async iterator. Solid handles races and makes the async result available to downstream computations through the reactive graph.
+
+### Nested promises in streamed SSR data
+
+Solid 1.8 can serialize nested promises in streamed SSR data. A serialized resource value can contain a field whose promise is still pending.
+
+### Resources initialized with existing SSR data
+
+In Solid 1.5, set `ssrLoadFrom: "initial"` to use your supplied `initialValue` during SSR and hydration, skipping the initial fetch and resource serialization. Supply that value on both sides so the resource can continue fetching on subsequent source changes.
+
+```ts
+const [user] = createResource(userId, fetchUser, {
+  initialValue: initialUser,
+  ssrLoadFrom: "initial",
+});
+```
+
+### Resource source values during refetch
+
+Starting in Solid 1.4, `refetch()` uses the last tracked source value. Update a reactive source dependency to change the key used by the fetcher.
+
+### Resource hydration callbacks
+
+Use `onHydrated` to seed a cache when Solid 1.3 restores a resource from server data. The resource's fetcher is skipped in that case.
+
+```ts
+const [user] = createResource(userId, fetchUser, {
+  onHydrated(id, { value }) {
+    if (id != null && value != null) userCache.set(id, value);
+  },
+});
+```
+
+### Resource storage adapters
+
+Solid 1.5 added the experimental `storage` option to `createResource`. Pass a factory that receives the initial value and returns a signal-compatible getter and setter, such as a pair backed by a store for fine-grained updates.
+
+```ts
+const [user] = createResource(fetchUser, {
+  storage: initial => createSignal(initial, { equals: false }),
+});
+```
+
+### Previous values in async accessors
+
+A `createAsync` callback can receive the previous resolved value. Read `data.latest` from the returned accessor to keep rendering that value while a new result is pending.
+
+### Quiet refresh during held transitions
+
+> **Prerelease (`solidjs-solid-releases-current`):** This guidance may change before stable release.
+
+A quiet `refresh()` keeps the previous value visible without pulsing `isPending` when its result arrives and waits for the transition to commit.
+
+### Interruptible transition scheduling
+
+In Solid 1.1, call the experimental `enableScheduling()` once at startup to make transition rendering interruptible. The default runs rendering work synchronously even when a transition is coordinating asynchronous loading.
+
+## External producers and observables
+
+### Signals from external producers
+
+Solid 1.1's `from` turns a subscribable into an accessor and ties subscription disposal to its owner. A custom producer receives a setter and returns cleanup. Equality checks are disabled, so repeated equal emissions can still notify dependents.
+
+```ts
+const tick = from(set => {
+  const timer = setInterval(() => set(1), 1000);
+  return () => clearInterval(timer);
+});
+```
+
+### External reactivity adapter
+
+Solid 1.3 experimentally supports third-party observables in JSX and computations via `enableExternalSource`. The adapter must track the supplied computation, return its result, call `trigger` on invalidation, and dispose its subscription when requested.
+
+```js
+import { Reaction } from "mobx";
+import { enableExternalSource } from "solid-js";
+
+enableExternalSource((compute, trigger) => {
+  const reaction = new Reaction("Solid computation", trigger);
+  return {
+    track(input) {
+      let result;
+      reaction.track(() => { result = compute(input); });
+      return result;
+    },
+    dispose: () => reaction.dispose(),
+  };
+});
+```
+
+## Development attribution for async work
+
+### Development attribution for async waterfalls
+
+> **Prerelease (`solidjs-solid-releases-current`):** This guidance may change before stable release.
+
+Enable `DEV.attribution.enable()` and inspect chains with `DEV.attribution.waterfalls()`. Preloaders and caches can call `DEV.attribution.markFlight(promise, startedAt)` to record when overlapping work began so it is counted as parallel.
+
+`waterfalls.minFlightMs` defaults to 50 ms per link for the `ASYNC_WATERFALL` diagnostic. A two-flight chain emits structured `info` and a chain of three or more can warn in the console.

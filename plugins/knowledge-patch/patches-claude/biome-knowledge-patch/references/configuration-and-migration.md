@@ -1,172 +1,343 @@
 # Configuration and Migration
 
-## Discover the effective configuration
+## Migrate configurations and deprecated options
 
-Biome searches for configuration names in this order: `biome.json`,
-`biome.jsonc`, `.biome.json`, then `.biome.jsonc`. It searches the working
-directory, then ancestors, then the platform configuration home (since
-`2.4-guide`). The fallback is `$XDG_CONFIG_HOME` or `$HOME/.config/biome` on
-Linux, `/Users/$USER/Library/Application Support/biome` on macOS, and
-`C:\Users\$USER\AppData\Roaming\biome\config` on Windows.
+### Configuration migration
 
-`--config-path` and `BIOME_CONFIG_PATH` accept either a configuration directory
-or the file itself (since `1.7-guide`):
+(biome-changelog-v1-part-002)
 
-```shell
-biome format --config-path=./config/biome.json ./src
+In 1.1.0, `biome migrate --write` creates `biome.json` from `rome.json` and keeps the original file. Configuration lookup gives `biome.json` priority. In 1.5.0, `biome migrate` also updates an outdated `$schema`.
+
+### ESLint configuration migration
+
+(1.7-guide)
+
+`biome migrate eslint` supports flat and legacy configurations, including legacy `extends` and `.eslintignore`. It needs Node.js to resolve plugins and extended configurations, and YAML input is unsupported.
+
+`--write` can overwrite existing Biome settings, including setting `linter.rules.recommended` to `false`. Use `--include-inspired` to migrate rules whose Biome counterparts are similar rather than equivalent.
+
+```sh
+biome migrate eslint --write --include-inspired
 ```
 
-Compatible editors can merge inline configuration over the project
-configuration for the language server only (since `2.4-guide`). VS Code uses
-`biome.lsp.inlineConfig`; Zed uses `lsp.biome.settings.inline_config`. Do not
-assume such a setting affects CLI runs.
+### ESLint package-level ignores
 
-## Resolve shared and monorepo configuration
+(1.8.0)
 
-Package-exported configurations in `extends` resolve from the CLI working
-directory or LSP project root, and `.jsonc` is a valid extension target (since
-`1.7.0`).
+`biome migrate eslint` reads `eslintIgnore` in `package.json` and attempts to translate ESLint's gitignore-style patterns. For example, it translates `/src` to `./src`.
 
-Every configuration is a root by default (since `2.0-guides`). A nested
-configuration must either set `"root": false` or use `"extends": "//"`; the
-latter inherits the monorepo root and implies `root: false`.
+### React rule migration from ESLint
 
-```json
-{
-  "extends": "//",
-  "formatter": { "enabled": false }
-}
-```
+(2026-10-biomejs-biome-release-notes)
 
-Apply array-form `extends` entries from least to most relevant. Extended files
-cannot themselves extend other files. Paths declared in shared configuration
-are resolved relative to the configuration that extends it.
+`biome migrate eslint` supports the `react/self-closing-comp` and `react/no-render-return-value` rules.
 
-Before the configuration model changed, matching overrides became cumulative
-in `1.8.0`, and `1.9.0` merged locally declared override arrays with arrays
-inherited through `extends`. Current configurations use first-match override
-selection (since `2.0-guides`): only the first matching entry is used. Put
-specific entries before broad ones.
+### Prettier overrides and ignore patterns
+
+(1.7-guide)
+
+`biome migrate prettier --write` maps Prettier's `overrides[].files` to Biome's `overrides[].include` and attempts to translate `.prettierignore` globs. JavaScript configurations require Node.js. JSON5, TOML, and YAML input are unsupported.
 
 ```json
 {
   "overrides": [
-    { "includes": ["src/generated/**"], "formatter": { "enabled": false } },
+    { "include": ["*.json"], "formatter": { "indentWidth": 2 } }
+  ]
+}
+```
+
+### Prettier line endings
+
+(biome-changelog-v1-part-001)
+
+Starting in 1.6.2, migrating Prettier's `"endOfLine": "auto"` maps to LF in Biome v1.
+
+### Prettier bracket spacing migration
+
+(2026-10-biomejs-biome-release-notes)
+
+`biome migrate prettier` maps `bracketSpacing` to `formatter.bracketSpacing` at the top level and in overrides, so the migrated setting applies to JSON and GraphQL as well as JavaScript.
+
+```json
+{ "formatter": { "bracketSpacing": false } }
+```
+
+### Prettier migration of Markdown frontmatter
+
+(2026-11-biomejs-biome-release-notes)
+
+`biome migrate prettier` writes `markdown.parser.frontmatter: true` so migrated projects parse YAML frontmatter as Prettier does.
+
+### Binary override
+
+(biome-changelog-v1-part-002)
+
+From 1.3.0, set `BIOME_BINARY` to select the binary to run. This replaces the deprecated `ROME_BINARY` variable.
+
+### Indentation option rename
+
+(biome-changelog-v1-part-002)
+
+In 1.3.0, use `indentWidth` in `formatter`, `javascript.formatter`, and `json.formatter` in place of `indentSize`. The corresponding flags are `--indent-width`, `--javascript-formatter-indent-width`, and `--json-formatter-indent-width`.
+
+### Trailing-comma option rename
+
+(1.8.0)
+
+Use `javascript.formatter.trailingCommas` and `--trailing-commas`. Their singular forms are deprecated.
+
+### Legacy line-ending option
+
+(biome-changelog-v1-part-002)
+
+Version 1.4.0 introduces line-ending control under `formatter.lineFeed` and the `biome format --line-feed` option.
+
+### Scanner-ignore migration
+
+(2.3.0)
+
+`files.experimentalScannerIgnores` is deprecated. Run `biome migrate --write` after upgrading to migrate the configuration to force-ignore patterns in `files.includes`.
+
+### Linter rule presets
+
+(2.5-guide)
+
+Use `linter.rules.preset: "all"` to enable all rules outside the nursery. The top-level `linter.rules.recommended` flag is deprecated. Run `biome migrate --write` to migrate, for example from `recommended: true` to the following preset.
+
+```json
+{ "linter": { "rules": { "preset": "recommended" } } }
+```
+
+### Rule objects: level-only syntax and required levels
+
+(1.7.0)
+
+A rule with no options accepts an object containing just `level`.
+
+```json
+{ "linter": { "rules": { "style": { "noDefaultExport": { "level": "off" } } } } }
+```
+
+(2.5.1)
+
+When you configure a lint rule as an object, include its `level`. Biome now rejects rule objects with a missing level.
+
+```json
+{
+  "linter": { "rules": { "correctness": { "noUnusedVariables": { "level": "warn" } } } }
+}
+```
+
+## Locate and share configuration
+
+### Configuration paths for CLI and daemon commands
+
+(1.7-guide)
+
+Both `--config-path` and `BIOME_CONFIG_PATH` now accept a configuration file path as well as a directory.
+
+```sh
+biome format --config-path=./config/biome.json ./src
+```
+
+(biome-changelog-v1-part-002)
+
+Biome 1.4.0 adds `--config-path` to `biome lsp-proxy` and `biome start`. Pass a configuration directory with `biome lsp-proxy --config-path=./config` to load `./config/biome.json`.
+
+### Shared and JSONC configuration
+
+(1.7.0)
+
+`extends` accepts JSONC config files. For configuration exported by a package, resolution starts at the CLI working directory or the language server's project root.
+
+```json
+{ "extends": ["./config/base.jsonc"] }
+```
+
+### Nested configurations in monorepos
+
+(2.0-guides)
+
+A nested package configuration needs `"root": false` unless it uses `"extends": "//"`, which inherits the monorepo root configuration and implies `root: false`. Biome applies package settings when run from either the monorepo root or a package.
+
+```json
+{ "extends": "//", "formatter": { "enabled": false } }
+```
+
+### Paths in shared configurations
+
+(2.0-guides)
+
+In an `extends` array, local file references resolve from the directory of the consuming configuration. Later entries override earlier ones, and local settings apply last. Shared files cannot extend other files in turn. Paths inside a shared config, such as `files.includes` globs, also resolve from the consuming configuration, so the same `src/**` glob can target each package's own source tree.
+
+### Root flags in shared configurations
+
+(2.1.0)
+
+When a configuration uses `extends`, the consuming configuration determines its own root status. The extended configuration’s `root` field is ignored.
+
+### Hidden and user-level configuration files
+
+(2.4-guide)
+
+Biome checks for `biome.json`, `biome.jsonc`, `.biome.json`, and `.biome.jsonc` in that order within each directory. Discovery checks the working directory, its parents, and then the user config location. On Linux this uses `$XDG_CONFIG_HOME` with `~/.config/biome` as the fallback. On macOS use `~/Library/Application Support/biome`. On Windows use `%APPDATA%\biome\config`.
+
+## Apply overrides
+
+### Overlapping overrides in 1.8.2
+
+(1.8.0)
+
+Matching overrides accumulate. If one override sets `noDebugger` to `"warn"` and a later matching override leaves it unset, the first override's setting survives even when the base configuration sets the rule to `"off"`.
+
+### Inherited overrides
+
+(1.9.0)
+
+A configuration that uses `extends` keeps the shared `overrides` entries and appends its local entries to them. ESLint and Prettier migrations also preserve override entries already in the Biome configuration.
+
+### First matching override
+
+(2.0-guides)
+
+The configuration reference specifies that the first matching `overrides[].includes` entry supplies the overrides for a file. Place narrower entries first and include any shared settings they need.
+
+```json
+{
+  "overrides": [
+    { "includes": ["src/legacy/**"], "formatter": { "lineWidth": 120 } },
     { "includes": ["src/**"], "formatter": { "lineWidth": 100 } }
   ]
 }
 ```
 
-## Apply includes and scanner exclusions
+## Select files and control traversal
 
-`files.includes` is ordered (since `2.0-guides`). A later positive pattern can
-re-include an ordinary earlier `!` exclusion. A `!!` force-ignore prevents the
-scanner from indexing or traversing a path; `!` prevents processing but still
-allows project-domain analysis to index an imported dependency.
+### Biome 1.x file selection
+
+(biome-changelog-v1-part-001)
+
+Starting in 1.5.2, a file must pass both global and tool-level filters. An omitted `include` includes all files at that level, `overrides` only change settings for selected files, and a tool's `include` cannot bring back a file excluded by `files.ignore`. Starting in 1.6.0, use `files.ignore` to skip traversing an entire directory, since `files.include` alone still lets Biome walk unselected directories.
+
+```json
+{ "files": { "include": ["src"], "ignore": ["src/generated"] } }
+```
+
+### Negated file patterns
+
+(biome-changelog-v1-part-002)
+
+In 1.5.0, `include` and `ignore` accept gitignore-style patterns. Use a leading `!` in an ignore pattern to allow a matching file through.
+
+```json
+{ "files": { "ignore": ["**/*.generated.js", "!**/fixture.generated.js"] } }
+```
+
+### Ordered includes and tool scopes
+
+(2.0-guides)
+
+Use `files.includes` for the overall set of files. A leading `!` excludes matches after a positive pattern, and a later positive pattern can add them back. Use `src/**` to include a directory tree and `!dist` to exclude a directory and its contents. A recursive `**` must occupy an entire path segment.
+
+The `formatter.includes`, `linter.includes`, and `assist.includes` lists narrow the set selected by `files.includes`. Here, linting is limited to `src` and skips `.test.js` files except `smoke.test.js`.
 
 ```json
 {
-  "files": {
-    "includes": ["**", "!**/*.test.js", "**/special.test.js", "!!**/dist"]
-  }
+  "files": { "includes": ["src/**", "scripts/**"] },
+  "linter": { "includes": ["src/**", "!**/*.test.js", "**/smoke.test.js"] }
 }
 ```
 
-`linter.includes`, `formatter.includes`, and `assist.includes` run after
-`files.includes`. They can only narrow the initial set and cannot re-add a
-file.
+### Scanner exclusions
 
-`files.experimentalScannerIgnores` is deprecated (since `2.3.0`). Run
-`biome migrate --write` to convert those paths to `!!` entries in
-`files.includes`.
+(2.0-guides)
 
-`biome init` detects supported ignore files, enables Git VCS integration with
-ignore-file use, and adds a force-ignore for `dist/` when that directory exists
-(since `2.3.0`). When `vcs.root` is explicit, `.gitignore` is resolved relative
-to that root (since `2.4.0`). Biome also honors `.git/info/exclude` and the
-corresponding exclude file in linked worktrees (since `2.5-guide`).
+Files excluded from direct processing can still be indexed when an included file imports them and a project-domain rule is enabled. This can include `.d.ts` files and `package.json` manifests in `node_modules`. The scanner can also discover nested `biome.json` and `.gitignore` files through ordinary excludes. Prefix a glob with `!!` in `files.includes` to exclude it from scanning as well. `files.experimentalScannerIgnores` takes literal path segments such as `"dist"` and excludes matching paths from indexing and type inference.
 
-## Migrate ESLint
-
-`biome migrate eslint --write` ports legacy and flat ESLint configuration
-(since `1.7-guide`). It handles legacy `extends`, shared/plugin configurations,
-`.eslintignore`, globals, rules, and overrides. Node.js is required to resolve
-plugins and `extends`; YAML configuration is unsupported. Rules merely inspired
-by ESLint are skipped unless `--include-inspired` is supplied.
-
-```shell
-biome migrate eslint --write --include-inspired
+```json
+{ "files": { "includes": ["**", "!**/generated", "!!**/dist"] } }
 ```
 
-Migration can overwrite an existing Biome configuration and may disable its
-recommended rules. Review or commit the existing file first. Later migration
-behavior preserves an existing `overrides` array (since `1.9.0`).
+### Ignored nested configuration files
 
-Package-level `eslintIgnore` is migrated (since `1.8.0`). Gitignore-style
-patterns are converted; for example, root-relative `/src` becomes Biome's
-`./src` form.
+(2.1.0)
 
-The e18e plugin is a recognized rule source for `useAtIndex`,
-`useExponentiationOperator`, `noPrototypeBuiltins`, `useDateNow`, `useSpread`,
-and `useObjectSpread` (since `2.4-guide`).
+The scanner skips nested configuration files explicitly ignored by the root configuration.
 
-## Migrate Prettier
+### Project-root exclusions
 
-`biome migrate prettier --write` translates Prettier `overrides` and attempts
-to convert `.prettierignore` patterns to Biome globs (since `1.7-guide`).
-JavaScript configuration requires Node.js; JSON5, TOML, and YAML configurations
-are unsupported. Migration preserves an existing Biome `overrides` array
-(since `1.9.0`).
+(2026-10-biomejs-biome-release-notes)
 
-Biome can import settings from the single `.editorconfig` at the project root
-when `formatter.useEditorconfig` is `true` (since `1.9-guide`). Explicit Biome
-configuration takes precedence.
+When you check the project root, `files.includes` exclusions stop at that root. An exclusion that matches a parent directory no longer skips the entire project.
+
+### Unknown files and empty runs
+
+(biome-changelog-v1-part-002)
+
+Use `files.ignoreUnknown: true` or `--files-ignore-unknown` to suppress diagnostics for unsupported files, which 1.5.0 reports as warnings by default. Use `--no-errors-on-unmatched` to permit a run that processes zero files.
+
+```sh
+biome format --files-ignore-unknown=true --no-errors-on-unmatched ./src
+```
+
+### Formatter coverage for project manifests
+
+(biome-changelog-v1-part-001)
+
+Biome 1.6.0 can format `composer.json`, `deno.json`, `jsconfig.json`, `package.json`, and `tsconfig.json`. Add a file to `files.ignore` if another tool formats it. `composer.lock`, `npm-shrinkwrap.json`, `package-lock.json`, and `yarn.lock` retain their built-in protection.
+
+### Protected pnpm lockfiles
+
+(2026-10-biomejs-biome-release-notes)
+
+Biome 2.6.4 protects `pnpm-lock.yaml` from processing.
+
+## Apply VCS ignore files
+
+### Home-directory ignore file
+
+(biome-changelog-v1-part-002)
+
+Starting in 1.5.0, the CLI also considers `.gitignore` in the user's home directory when it exists.
+
+### Git ignore file lookup in 2.4.8
+
+(2.4.0)
+
+When `vcs.root` is set, Biome looks for `.gitignore` relative to that root.
+
+### Repository-local Git exclusions
+
+(2.5-guide)
+
+With `vcs.useIgnoreFile` enabled, `.git/info/exclude` is respected alongside `.gitignore`, including in linked worktrees.
+
+### VCS ignore matching
+
+(2026-11-biomejs-biome-release-notes)
+
+Biome combines coexisting `.gitignore` and `.ignore` rules, respects nested ignore precedence, and reloads the rules when ignore files change. Matching uses logical paths for symlinked and external inputs and normalizes stdin paths.
+
+## Read EditorConfig settings
+
+### Opt-in EditorConfig
+
+(1.9-guide)
+
+Enable `formatter.useEditorconfig` to read the project-root `.editorconfig`. Explicit Biome settings take precedence.
 
 ```json
 { "formatter": { "useEditorconfig": true } }
 ```
 
-When enabled, `biome ci` loads that root file and the language server applies,
-watches, and refreshes EditorConfig settings after changes (since `1.9.0`).
+### EditorConfig in CI and editors
 
-## Update renamed and deprecated settings
+(1.9.0)
 
-- `javascript.formatter.trailingComma` and `--trailing-comma` are deprecated;
-  use `javascript.formatter.trailingCommas` and `--trailing-commas` (since
-  `1.8.0`).
-- `correctness/noInvalidNewBuiltin`, `style/useSingleCaseStatement`, and
-  `suspicious/noConsoleLog` are deprecated; use
-  `correctness/noInvalidBuiltinInstantiation`,
-  `correctness/noSwitchDeclarations`, and `suspicious/noConsole` (since
-  `1.9-guide`).
-- The nursery rule `useAnchorHref` was removed because `useValidAnchor` covers
-  the same use case (since `2.3.0`).
-- `linter.rules.preset` replaces `linter.rules.recommended` (since
-  `2.5-guide`). `"recommended"` retains the former selection; `"all"` enables
-  all stable rules but still excludes nursery. Run `biome migrate --write`.
+`biome ci` applies opted-in EditorConfig settings starting in 1.9.1. From 1.9.2 the language server applies the settings when formatting and reloads them when `.editorconfig` changes.
 
-```json
-{ "linter": { "rules": { "preset": "all" } } }
-```
+### Negative EditorConfig ranges
 
-The `2.5-guide` stable promotions also renamed `noFloatingClasses` to
-`noUnusedInstantiation`, `noMultiStr` to `noMultilineString`, `useFind` to
-`useArrayFind`, and `useSpread` to `useSpreadOverApply`.
+(2026-11-biomejs-biome-release-notes)
 
-## Resolver configuration
-
-Package-sensitive rules use the nearest relevant `package.json` in a monorepo
-(since `2.0.0`). Resolution prefers the most specific overlapping package
-`exports` pattern (since `2.4.0`).
-
-Enable experimental pnpm catalog support explicitly (since `2.5-guide`):
-
-```json
-{
-  "javascript": {
-    "resolver": { "experimentalPnpmCatalogs": true }
-  }
-}
-```
-
-The resolver then reads both default and named pnpm catalogs.
+Numeric ranges in `.editorconfig` section names accept negative endpoints. For example, `[{-3..3}]` matches filenames from `-3` through `3`.

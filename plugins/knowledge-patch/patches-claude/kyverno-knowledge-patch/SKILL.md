@@ -1,7 +1,7 @@
 ---
 name: kyverno-knowledge-patch
 description: Kyverno
-version: "1.18.0"
+version: "1.20.0"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,235 +10,209 @@ metadata:
 
 # Kyverno Knowledge Patch
 
-Use this skill when creating, reviewing, testing, or operating Kyverno policies,
-especially the specialized CEL policy APIs. Prefer the project's manifests,
-installed CRDs, Helm values, and observed behavior when they disagree with this
-guidance.
+Load this skill when migrating Kyverno policies, authoring CEL policies and
+exceptions, verifying images, evaluating policies with the CLI, or configuring
+reports and controllers. Use the topic references for examples and the version
+context of API, CLI, and controller behavior.
 
-## How to Use This Skill
-
-1. Determine the installed Kyverno and chart versions before changing API
-   versions or values.
-2. Identify whether the policy is a specialized CEL policy or a legacy
-   `ClusterPolicy`/`CleanupPolicy`.
-3. Choose cluster-scoped or namespaced policy kinds deliberately.
-4. Check whether expressions rely on Kyverno CEL extensions, network access,
-   registry credentials, or exception-provided data.
-5. Exercise the policy with `kyverno apply` or `kyverno test`, then verify
-   reports, Events, and metrics in the cluster.
-6. Open the topic reference for complete syntax and operational constraints.
-
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Policy APIs](references/policy-apis.md) | CEL policy kinds, API promotion, scope, mutation, generation, deletion, exceptions, legacy migration |
-| [CEL and authorization](references/cel-and-authorization.md) | Extended libraries, utility functions, `matchConditions`, HTTP hardening, gzip, Authz Server |
-| [Image verification](references/image-verification.md) | `ImageValidatingPolicy`, signatures, attestations, Cosign v3, registry credentials |
-| [CLI, reports, and observability](references/cli-reports-observability.md) | Offline evaluation, report APIs and filtering, Events, metrics, autoscaling, metrics TLS |
-| [Operations and upgrades](references/operations-and-upgrades.md) | Helm chart versions, chart customization, API/SDK repositories, deprecation and support windows |
+| [Policy APIs and Exceptions](references/policy-apis.md) | API versions, namespace scope, validation, mutation, generation, deletion, autogeneration, exceptions |
+| [CEL Libraries and Service Authorization](references/cel-and-authorization.md) | Resource lookups, HTTP controls, global context, utility functions, evaluation limits, Authz Server, Go SDK |
+| [Image Verification](references/image-verification.md) | Attestors, certificates, extraction, registry credentials, Cosign, attestations, OCI referrers, background scans |
+| [CLI, Reports, Events, and Metrics](references/cli-reports-observability.md) | Local evaluation, OCI bundles, JSON mutation, output, traces, OpenReports, Events, Prometheus |
+| [Operations and Upgrades](references/operations-and-upgrades.md) | Legacy API migration, Helm upgrades, support window, controller configuration, policy charts, generation ownership |
 
-## Breaking Changes and Deprecations
+## Breaking changes and deprecations
 
-### Use the API Version Installed by the Target Cluster
+Kyverno 1.20 stops running legacy `kyverno.io` policies, including
+`ClusterPolicy` and legacy cleanup policies, in admission, background processing,
+and reporting. Creates and spec updates are blocked. Legacy CRD schemas remain
+retained and frozen, and old report results can remain after upgrading.
 
-The specialized policy API changed as it matured:
+Helm gates installs and upgrades by default when legacy policy resources remain
+and preserves their CRDs during pruning. Check for remaining legacy policies and
+orphaned webhook configurations before a GitOps or manifest-based upgrade.
 
-| Kyverno release | Manifest API guidance |
+The CLI removes legacy policy execution and authoring. Migrate legacy policy
+manifests to CEL policies before passing them to `kyverno apply` or `kyverno test`.
+Legacy `kyverno.io` Go policy types and their generated clients are removed.
+The `json scan` command and test API support for `kyverno-json` are removed.
+
+Kyverno emits deprecation warnings for legacy CRD versions and supports enforcing
+those warnings in the CLI. Update legacy `v2beta1` manifests to a supported API
+version for the resource kind.
+
+Namespaced policies can no longer read global context entries. Review policies
+that depend on those entries before upgrading. `GlobalContextEntry` projections
+accept CEL expressions; the `jmesPath` projection field is deprecated, and Kyverno
+records its use.
+
+Policy reporting supports `openreports.io`, including in Reports Server and Policy
+Reporter. Point consumers at that group when adopting it; `wgpolicyk8s.io` is
+slated for deprecation. The CLI emits namespaced OpenReports with `kind: Report`;
+update scripts that filter its report output by kind.
+
+## CEL policy APIs and scope
+
+Use `apiVersion: policies.kyverno.io/v1` for `ValidatingPolicy`, `MutatingPolicy`,
+`GeneratingPolicy`, `ImageValidatingPolicy`, `DeletingPolicy`, their namespaced
+variants, and CEL `PolicyException`. `policies.kyverno.io/v1beta1` remains supported
+during the transition. Reference examples retain their attributed API versions.
+
+| Task | Policy and expression location |
 | --- | --- |
-| 1.14–1.15 | Initial kinds use `policies.kyverno.io/v1alpha1` |
-| 1.16 | Cluster-scoped CEL kinds, `PolicyException`, and `GlobalContextEntry` use `v1beta1` |
-| 1.17 onward | CEL policy kinds and `PolicyException` use stable `policies.kyverno.io/v1` |
+| Validate resources | `ValidatingPolicy`: CEL in `spec.validations`, matching through `spec.matchConstraints` |
+| Mutate resources | `MutatingPolicy`: apply-configuration patches in `spec.mutations` |
+| Generate resources | `GeneratingPolicy`: `generator.Apply(namespace, resources)` in `spec.generate[].expression` |
+| Delete existing resources | `DeletingPolicy`: cron in `spec.schedule`, CEL selection in `spec.conditions` |
+| Verify images | `ImageValidatingPolicy`: image reference matching, signatures, and attestations |
 
-Do not copy a newer `apiVersion` into a cluster whose CRDs do not serve it.
-During the 1.17 transition, update manifests to `v1`; `v1beta1` remains
-temporarily supported.
+Set `metadata.namespace` on namespaced policies to govern that namespace.
+`NamespacedMutatingPolicy` and `NamespacedGeneratingPolicy` let namespace owners
+define scoped mutation and generation. Namespaced mutation and cleanup policies
+can only target resources in their own namespace.
 
-### Migrate Legacy Policy Kinds
+`ValidatingPolicy` can generate a Kubernetes `ValidatingAdmissionPolicy`.
+`MutatingPolicy` can generate a Kubernetes `MutatingAdmissionPolicy` with automatic
+bindings. Both support API server enforcement through those generated policies.
 
-`ClusterPolicy` and `CleanupPolicy` are deprecated in 1.17. They remain
-functional, receive only critical fixes in 1.18 and 1.19, and are planned for
-removal in 1.20. Write new policies with the specialized CEL `v1` APIs.
-Translate legacy `validate.pattern` rules into `ValidatingPolicy` CEL
-expressions.
+## Background processing and autogeneration
 
-### Read Reports from OpenReports
+Creating or updating a `ValidatingPolicy` triggers a background scan of existing
+matching resources in addition to periodic scans. `MutatingPolicy` background scans
+can run on creation, update, and a periodic schedule.
 
-Starting in 1.15, Kyverno writes `PolicyReport` resources in the
-`openreports.io` API group. Upgrade Reports Server, Policy Reporter, and custom
-integrations that still read `wgpolicyk8s.io`; that legacy group is planned for
-deprecation.
+Background `mutateExisting` evaluation checks the policy's `matchConditions` and
+skips mutation when they fail. Kyverno preserves configured mutation reinvocation.
+`MutatingPolicy` resolves subresource triggers declared in `matchConstraints`, and
+the CLI passes the resolved subresource to CEL policy evaluation.
 
-### Treat Policy HTTP as Privileged I/O
+Pod-controller autogeneration can be explicitly enabled or disabled in policy
+configuration. Autogeneration can extend Pod rules to custom workload CRDs such
+as JobSet by extracting embedded Pod templates. Admission covers autogenerated
+`NamespacedValidatingPolicy` rules as well as original rules. Background image
+scans discover workloads matched by autogenerated `ImageValidatingPolicy` and
+`NamespacedImageValidatingPolicy` rules.
 
-In 1.18, HTTP CEL calls are constrained by configurable address allowlists and
-blocklists. Unsafe destinations such as loopback and metadata services are
-blocked by default. Namespaced policies cannot make HTTP calls unless explicitly
-enabled, and outbound calls use a separately scoped token.
+`GeneratingPolicy` supports CEL loops for multiple items or target namespaces.
+Its synchronization setting carries through to `UpdateRequest` resources; enabled
+synchronization recreates generated resources after repeated deletions. It also
+handles custom resources and multiple triggers, preserving trigger associations.
+`generateExisting` honors wildcard entries in `excludeResourceRules`.
 
-### Plan Frequent Patch Upgrades
+Deletion policies process all pages when listing namespaced resources. Cleanup
+and deleting controllers honor configured `resourceFilters`. Reusable deletion
+expressions belong in `spec.variables` and are referenced as `variables.<name>`.
 
-From 1.18, community patch support covers the current and immediately previous
-release for roughly three months. Patches in that window are limited to critical
-or high-severity CVEs and other critical fixes.
+## Exceptions and evaluation failures
 
-## Choose the Specialized Policy Kind
+Identify an exception's policy by `kind` and `name` in `spec.policyRefs`; scope it
+with CEL in `spec.matchConditions`. Kyverno validates those CEL expressions.
+Keep CEL exceptions in the configured `exceptionNamespace` when that restriction
+is set. Generated `ValidatingAdmissionPolicy` resources honor the same exception
+eligibility checks as Kyverno's runtime.
 
-| Task | Cluster-scoped kind | Namespaced kind |
-| --- | --- | --- |
-| Validate resources with CEL | `ValidatingPolicy` | `NamespacedValidatingPolicy` |
-| Mutate resources with CEL | `MutatingPolicy` | `NamespacedMutatingPolicy` |
-| Generate resources with CEL | `GeneratingPolicy` | `NamespacedGeneratingPolicy` |
-| Verify images | `ImageValidatingPolicy` | `NamespacedImageValidatingPolicy` |
-| Delete resources on a schedule | `DeletingPolicy` | `NamespacedDeletingPolicy` |
+Use `PolicyException.spec.images` for image references or patterns. A
+`ValidatingPolicy` can use `exceptions.allowedImages` to exempt individual images
+from an explicit `:latest` tag check. A matching exception supplies
+`spec.allowedValues` as `exceptions.allowedValues`. Matching exceptions default to
+`skip` in reports; set `spec.reportResult` to `pass` to report a pass.
 
-Namespaced validating, deleting, and image-validating kinds arrived in 1.16.
-Namespaced mutation and generation arrived in 1.17. Use namespaced kinds when
-team ownership and narrower RBAC are required; their effects stay within their
-namespace.
+CEL exceptions can specify compensating controls and use the `resource` library
+for Kubernetes lookups. Autogeneration rewrites Pod field paths in exception match
+conditions to the embedded Pod template; controller metadata paths remain unchanged.
 
-Existing `ClusterPolicy` resources remain supported during migration. A
-`ValidatingPolicy` can generate a native Kubernetes
-`ValidatingAdmissionPolicy`, and a `MutatingPolicy` can generate a native
-`MutatingAdmissionPolicy`, moving compatible admission work into the API
-server.
+The `ValidatingPolicy` admission handler honors `failurePolicy: Ignore` for runtime
+evaluation errors. Image policies set `spec.failurePolicy` to `Ignore` to continue
+admission if evaluation fails, and `spec.webhookConfiguration.timeoutSeconds`
+configures their webhook timeout.
 
-## Quick Policy Patterns
+## Image verification
 
-### CEL Validation
+`ImageValidatingPolicy` extracts references from JSON, matches them with globs or
+CEL, and verifies signatures and attestations. Empty `matchConstraints` are
+rejected; declare the resources the policy should match.
 
-```yaml
-apiVersion: policies.kyverno.io/v1
-kind: ValidatingPolicy
-metadata:
-  name: cap-replicas
-spec:
-  validations:
-    - expression: object.spec.replicas <= 5
-      message: The number of replicas must not exceed 5
-  matchConstraints:
-    resourceRules:
-      - apiGroups: [apps]
-        apiVersions: [v1]
-        resources: [deployments]
+Use `attestors[].notary.certs.value` for a literal certificate or an expression
+for dynamic certificates. For an SBOM published as an OCI referrer, declare a named
+`spec.attestations` entry with `referrer.type: sbom/cyclone-dx`. Keyless signing
+supports `additionalExtensions` for additional signing certificate extensions.
+
+Wildcard extraction skips scalar branches. An `imageExtractors` entry's `filter`
+restricts which elements of a wildcard-matched array contribute image references.
+Registry credentials for a namespaced image policy are scoped to its namespace.
+
+Verification runs at admission even when earlier processing supplied verification
+metadata, and registry reads are capped. Cosign v3 signatures are supported, and
+signature annotations are verified with both Cosign v2 and v3.
+`ImageValidatingPolicy` selects the newest matching attestation; image verification
+fails closed for unverified OCI referrers.
+
+## CEL access and service authorization
+
+The CEL libraries support Kubernetes object reads, external HTTP calls, service
+account identity parsing, global context reads, image reference parsing, and OCI
+registry metadata. The reference includes hash, rounding, certificate, random
+string, list-to-map, JSON, YAML, time, and gzip utilities.
+
+Kyverno libraries such as `resource` work in `spec.matchConditions`; for admission,
+Kyverno evaluates them after the request reaches its webhook. HTTP calls from
+namespaced policies are disabled by default and require explicit configuration
+flag opt-in. Loopback and metadata service addresses are blocked by default;
+destination allowlists and blocklists are configurable for both policy scopes.
+The HTTP blocklist also applies to legacy `apiCall.service` context calls.
+
+Outbound HTTP CEL calls carry a dedicated scoped token to prevent receiving
+services from impersonating controllers. Kyverno validates Kubernetes API paths
+and canonicalizes `apiCall` paths. CEL evaluation cost, wildcard matching, and
+variable substitution are bounded; policies exceeding the limits can fail.
+
+The Authz Server returns allow or deny decisions for Envoy's External Authorization
+filter and can run as a standalone authorization server for HTTP services.
+The Go SDK loads and compiles policies and evaluates service requests in middleware,
+gateways, or sidecars, returning structured results with optional metrics and hooks.
+
+## CLI workflows
+
+`kyverno apply` and `kyverno test` support cleanup policies, HTTP and Envoy
+authorization policies, and `MutatingPolicy` `mutateExisting` rules.
+Use `--exceptions-with-policies` to supply exceptions alongside policies.
+A `ValidatingPolicy` can evaluate arbitrary JSON as `object`; a `MutatingPolicy`
+in JSON mode can patch arbitrary JSON documents.
+
+Package CEL policies in OCI bundles for `kyverno apply` and `kyverno test`.
+Use `kyverno oci validate` for CEL-aware validation, `kyverno oci inspect` to examine
+a bundle, and `kyverno oci resolve` to resolve policy sets named in its descriptor.
+
+Use `--explain` to inspect decisions and `--output-file` or `--output-dir` to choose
+where `kyverno apply` writes mutated manifests. `kyverno version` supports JSON and
+YAML output. With `--cluster`, CLI CEL engines resolve live Namespace objects.
+The CLI resolves `NamespacedValidatingPolicy` match constraints, and `kyverno test`
+retains generation `skip` results so test expectations can assert them.
+
+## Reports and diagnostics
+
+Use `--allowedResults` to select stored report outcomes. The
+`reports.kyverno.io/disabled` label suppresses ephemeral reports and PolicyReports
+independently of enforcement on a CEL policy, `ValidatingAdmissionPolicy`, or
+`MutatingAdmissionPolicy`. Any label value works;
+removing it resumes reporting.
+
+Inspect CEL policy Events with `kubectl get events`. Set `successEventActions` in
+the ConfigMap to select success actions that emit Events. The admission controller
+can log decision traces when tracing is enabled. `/metrics` supports TLS scraping.
+
+Execution histograms expose `_bucket`, `_sum`, and `_count` series. Use
+`execution_cause` to distinguish `admission_request` from `background_scan`.
+The validating-policy histogram uses uppercase `PASS` and `FAIL` in `result`:
+
+```promql
+rate(kyverno_validating_policy_execution_duration_seconds_count{result="FAIL"}[5m])
 ```
 
-### Apply-Configuration Mutation
-
-`MutatingPolicy` supports CEL-computed `ApplyConfiguration` patches, offline CLI
-mutation, Kyverno CEL libraries, and native admission-policy generation.
-
-```yaml
-spec:
-  mutations:
-    - patchType: ApplyConfiguration
-      applyConfiguration:
-        expression: Object{metadata: Object.metadata{labels: {"environment": "production"}}}
-```
-
-### CEL Generation
-
-`GeneratingPolicy` supports loops and custom CEL libraries.
-`generator.Apply(namespace, resources)` can create resources in a target
-namespace, including cloning a source Secret when a Namespace is created.
-
-```cel
-generator.Apply(object.metadata.name, [variables.sourceSecret])
-```
-
-### Scheduled Deletion
-
-`DeletingPolicy` is the CEL counterpart to `CleanupPolicy`. It evaluates
-existing resources on `spec.schedule` and deletes objects that match its
-constraints and conditions.
-
-```yaml
-spec:
-  schedule: "0 1 * * *"
-  conditions:
-    - name: isOld
-      expression: now() - object.metadata.creationTimestamp > duration("72h")
-```
-
-## Use Narrow Exceptions
-
-The CEL-era `PolicyException` selects policies with `spec.policyRefs` and
-resources with CEL `matchConditions`. Since 1.16 it can also supply approved
-image patterns through `spec.images` and arbitrary values through
-`spec.allowedValues`.
-
-Consume those values as `exceptions.allowedImages` and
-`exceptions.allowedValues` in the referenced policy. This bypasses only a
-specific image or value instead of exempting the entire resource.
-
-`spec.reportResult` controls the recorded result for a match. The default is
-`skip`; set it to `pass` when report consumers require a passing outcome.
-
-## Use Extended CEL Deliberately
-
-Kyverno CEL policies can read live Kubernetes resources, call external HTTP
-services, parse admission users and image references, use cached
-`GlobalContextEntry` data, and inspect OCI registry metadata. Later additions
-include hashing, rounding, X.509 decoding, random strings, list-to-map
-conversion, JSON/YAML parsing, time helpers, and gzip operations.
-
-Kyverno libraries are also available in policy `matchConditions`. Kyverno
-evaluates those expressions itself; it does not translate them into admission
-webhook `matchConditions`, so they do not alter webhook routing.
-
-Audit every expression for permissions, network policy, failure behavior, and
-offline-test fidelity. See the CEL reference for exact function names.
-
-## Verify Images with the Right API
-
-Prefer `ImageValidatingPolicy` for new image verification. It can:
-
-- select image references using globs or CEL;
-- verify signatures and attestations such as SBOMs;
-- extract images from arbitrary JSON payloads;
-- obtain certificates dynamically through CEL;
-- use Cosign v3 verification features.
-
-For legacy `ClusterPolicy` image verification in 1.18,
-`imageRegistryCredentials.secrets` accepts `namespace/name` references, and
-Kyverno automatically tries a Pod's `imagePullSecrets`.
-
-## Test Before Admission
-
-Use `kyverno apply` and `kyverno test` for pre-cluster checks. The CLI evaluates
-CEL validating and image policies against Kubernetes resources or arbitrary
-JSON payloads. By 1.18 it also handles cleanup policies, HTTP and Envoy
-authorization policies, and `mutateExisting` rules in `MutatingPolicy`.
-
-Use `--exceptions-with-policies` for policy-exception test workflows. Remember
-that offline evaluation may need explicit context for live resource reads,
-HTTP, registry data, or dynamically supplied certificates.
-
-## Control Reporting and Event Volume
-
-- Label a policy `reports.kyverno.io/disabled` with any value to suppress both
-  ephemeral and persisted reports without disabling enforcement.
-- Use `--allowedResults` to limit which result classes are stored; retaining
-  only `Fail` can substantially reduce etcd load.
-- Use the `successEventActions` ConfigMap parameter to reduce successful-policy
-  Event noise without suppressing failure reporting.
-
-CEL policy reports identify the producing policy type and attach owner
-references to evaluated resources. CEL policies emit Events for passes,
-violations, evaluation errors, and compile/load failures.
-
-## Observe and Operate
-
-Execution-duration histograms exist for validating, mutating, generating, and
-image-validating CEL policies. Their labels describe policy, background mode,
-resource kind and namespace, request operation, execution path, and result;
-validating metrics also distinguish enforce from audit.
-
-In 1.18, the admission controller supports memory-based HPA autoscaling and the
-`/metrics` endpoint supports TLS. Coordinate scrape configuration and
-certificates when enabling metrics TLS.
-
-For Envoy or service-edge enforcement, use the Kyverno Authz Server as an
-External Authorization endpoint or standalone HTTP authorization service. The
-companion Go SDK can compile and evaluate policies and expose structured
-allow/deny results with optional metrics and hooks.
+This measures failed policy evaluations per second over the last five minutes.
+The observability reference lists the metric names, labels, report sources, and
+background-report circuit breaker behavior.

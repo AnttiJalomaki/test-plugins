@@ -1,68 +1,111 @@
 # Extractors and request bodies
 
-## Native async extractor implementations
+## Optional extraction
 
-Axum 0.8 extractor traits use return-position `impl Trait` in traits. Remove `#[async_trait]` from custom `FromRequestParts` and `FromRequest` implementations and implement their methods with native `async fn`.
+### Optional extractors must opt in (`0.8-guide`)
 
-## Optional extraction semantics
+In axum 0.8, `Option<T>` is an extractor only if `T` implements `OptionalFromRequestParts` or `OptionalFromRequest`. For optional authentication, the implementation can return `Ok(None)` when credentials are absent and return a rejection for invalid credentials or a database error, which axum propagates to the client.
 
-`Option<T>` requires `T` to implement `OptionalFromRequestParts` or `OptionalFromRequest`. An optional implementation must separate true absence from other rejection conditions:
+### Optional built-in extractors vary by axum patch release
 
-- Return `None` only for absence.
-- Preserve invalid credentials, malformed values, and operational errors as rejection responses.
-- Do not depend on `Option<T>` swallowing every rejection from `T`.
+Stable 0.8.0 only supports `Query<T>` as a required extractor, and `Option<Path<T>>` can reject malformed captures. `Option<Json<T>>` and `Option<Extension<T>>` are supported starting in 0.8.3, and `Option<Multipart>` starts in 0.8.5.
 
-Built-in support is intentionally selective. `Query` does not implement `OptionalFromRequestParts`, so `Option<Query<T>>` is unavailable. Later axum 0.8 releases add optional extraction for `Json`, `Extension`, and `Multipart`, enabling `Option<Json<T>>`, `Option<Extension<T>>`, and `Option<Multipart>` with the same absence-versus-error distinction.
+## Host, scheme, and optional-path compatibility
 
-## Structured deserialization errors
+### `Host` moved to axum-extra (axum 0.8.0)
 
-`Query` and `Form` use `serde_path_to_error`. Their rejections can identify the field path at which deserialization failed instead of reporting only a generic parse error.
+Add the `axum-extra` dependency and import `axum_extra::extract::Host` to keep using the `Host` extractor.
 
-`FailedToDeserializePathParams::kind` can return `ErrorKind::DeserializeError`. That variant carries:
+### Removed deprecated axum-extra extractors (unreleased)
 
-- the named path parameter's key;
-- its input value; and
-- the deserializer's message.
+Unreleased. The next release removes `Host`, `Scheme`, and `OptionalPath`, along with `HostRejection` and its `FailedToResolveHost` variant. `Host` and `Scheme` were deprecated in 0.12.4, and `OptionalPath` was deprecated in 0.10.0.
 
-Handle the variant when matching path error kinds and use its input context when producing diagnostics.
+### Optional Host extraction in axum-extra
 
-## Strict JSON documents
+Starting in 0.10.2, handlers can use `Option<axum_extra::extract::Host>` to accept requests where host resolution fails.
 
-The `Json` extractor accepts exactly one JSON document. It rejects a body that contains a valid document followed by trailing content rather than accepting only the valid prefix.
+### Host authority ports in axum-extra
 
-## Body-limit control
+Starting in 0.10.0, a `Host` value resolved from an authority includes its explicit port, for example `example.com:8443`.
 
-`DefaultBodyLimit::apply` has allowed a custom extractor to change the default body limit from inside extraction since axum-core 0.5.3.
+## Path, query, form, and JSON parsing
 
-Axum-extra's streaming and multipart extractors now honor limits more consistently:
+### Exact tuple path capture counts (axum 0.8.0)
 
-- `JsonLines` applies axum's default body limit as of 0.12.5.
-- Axum-extra 0.12.6 returns a specific error when its multipart body limit is exceeded.
+`Path<(A, B)>` and tuple-struct extractors require the number of captured parameters to equal the tuple length. A route with three captures rejects `Path<(A, B)>` even if both of its first two values deserialize successfully.
 
-## Axum-extra multipart behavior
+### Query and form field errors (axum 0.8.0)
 
-The `multipart` feature is no longer enabled by default; select it explicitly to use `axum_extra::extract::Multipart`.
+`Query` and `Form` now use `serde_path_to_error` when deserializing. Parse rejections can include the path of the field that failed.
 
-Unlike axum's multipart extractor, the axum-extra extractor enforces field exclusivity at runtime. Code must finish or release one field before advancing in a way that violates that exclusivity.
+### Named path parameter errors (axum 0.8.0)
 
-The unreleased multipart implementation also hardens `Content-Disposition`: it escapes parameter values and rejects newlines in field names and filenames.
+Match `ErrorKind::DeserializeError { key, value, message }` on `FailedToDeserializePathParams::kind()` to obtain the parameter name, input value, and deserializer message for a named path parameter.
 
-## Typed-header absence
+### Trailing JSON data in axum requests
 
-Use either of these APIs to distinguish an absent typed header from another parse failure:
+From 0.8.5, the `Json<T>` extractor rejects non-whitespace bytes after a valid JSON document. Send a single document per request body.
 
-- `TypedHeaderRejection::is_missing`
-- `TypedHeaderRejectionReason::is_missing`
+## Buffering and body limits
 
-This avoids manually matching every rejection variant merely to detect absence.
+### BytesMut and trailers in axum-core (unreleased)
 
-## Host and Scheme lifecycle
+Unreleased. The `BytesMut` extractor now skips non-data frames such as trailers in custom request bodies, matching how the `Bytes` extractor handles those frames.
 
-Axum 0.8 removes `Host` from `axum::extract`; import the still-available form as `axum_extra::extract::Host`.
+### Custom default body limits in axum-core
 
-Treat this as a migration bridge rather than a permanent destination:
+Starting in axum-core 0.5.3, call `DefaultBodyLimit::apply` on the mutable request before passing it to a buffering extractor.
 
-- Axum-extra 0.12.4 deprecates `Host` and `Scheme`.
-- The unreleased axum-extra line removes `Host`, `Scheme`, `OptionalPath`, `HostRejection`, and `HostRejection::FailedToResolveHost`.
-- Releases that still provide `Host` include the port number in its authority result.
+```rust
+use axum_core::extract::{DefaultBodyLimit, FromRequest, Request};
+use bytes::Bytes;
 
+struct Upload(Bytes);
+
+impl<S: Send + Sync> FromRequest<S> for Upload {
+    type Rejection = <Bytes as FromRequest<S>>::Rejection;
+
+    async fn from_request(mut req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        DefaultBodyLimit::max(8 * 1024 * 1024).apply(&mut req);
+        Bytes::from_request(req, state).await.map(Self)
+    }
+}
+```
+
+### Constant body limits in axum-core
+
+Starting in axum-core 0.4.4, both `DefaultBodyLimit::max` and `DefaultBodyLimit::disable` can be called in a const context.
+
+```rust
+use axum_core::extract::DefaultBodyLimit;
+
+const UPLOAD_LIMIT: DefaultBodyLimit = DefaultBodyLimit::max(8 * 1024 * 1024);
+```
+
+## axum-extra multipart fields
+
+### Runtime field exclusivity
+
+With axum-extra's `Multipart`, finish processing or drop the current field before calling `next_field()` again. The exclusivity check happens at runtime.
+
+### Multipart body-limit errors
+
+Starting in 0.12.6, multipart extraction returns a specific error message when the request exceeds the multipart body limit.
+
+### Disposition parameters and newlines (unreleased)
+
+Unreleased. Multipart `Content-Disposition` parameters are escaped, and field names and filenames containing newlines are rejected.
+
+## Rejection diagnostics
+
+### Underlying error display in axum-core rejections
+
+Starting in axum-core 0.5.0, rejections generated by `define_rejection!` include the underlying error's display text in their own `Display` output when an inner error exists. That output now matches `body_text()`.
+
+### Missing typed headers in axum-extra
+
+Starting in 0.9.2, use `is_missing()` on `TypedHeaderRejection` or `TypedHeaderRejectionReason` to distinguish an absent header from an invalid value.
+
+### Tracing axum-extra built-in extractor rejections
+
+Starting in 0.9.3, enable axum-extra's `tracing` Cargo feature to log built-in extractor rejections at trace level. With an environment-based tracing filter, set `RUST_LOG=axum::rejection=trace`.

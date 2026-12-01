@@ -1,118 +1,291 @@
 # Observability, Alerting, and Dashboards
 
-Use this reference for logs, traces, metrics, dashboards, monitors, notifications, anomaly detection, forecasting, and investigation workflows.
+## Alerting and notifications
 
-## Discover, logs, and traces
+### Alert insights on the overview page (3.1.0-update-2)
 
-### Unified Discover
+Open an alert card on the Alerting overview page to view its alert insight.
 
-- In 2.19.0, a disabled-by-default Discover view adds SQL and PPL alongside DQL and Lucene, with autocomplete and improved data selection.
-- In 3.3.0, an optional redesign unifies log analytics, distributed tracing, automatic visualization selection, and context-aware analysis. Discover Traces adds click-to-filter exploration; disabled-by-default AI tools add conversational query and visualization actions.
-- In 3.8.0, experimental Discover Logs runs SQL with date-picker integration across Logs, Visualization, and Statistics and is disabled by default.
+### Alerting finding publication (3.2.0-update-2)
 
-### Trace Analytics
+The Alerting `PublishFindingsRequest` payload reverts to one finding per request. Update consumers that expect a list of findings.
 
-- In 3.1.0, Observability can use custom indexes for OpenTelemetry spans, logs, and service maps, map non-OpenTelemetry log fields, and correlate traces to logs across clusters.
-- In 3.2.0, Trace Analytics accepts Data Prepper 2.11 OpenTelemetry output. Dashboards makes maximum service-map node and edge counts configurable.
-- In 3.5.0, APM adds configuration, service and service-detail views, an application topology map, and service-correlation drill-downs.
+### Alerting in Dashboards (3.4.0)
 
-### Agent and packaged observability
+Bucket-level monitor triggers can use keyword filters. When multiple data sources are enabled, Alerting Dashboards routes OpenSearch API requests through the data-source client.
 
-In 3.6.0, Agent Traces captures agent, language-model, and tool spans through OpenTelemetry. A Python instrumentation SDK supports Dashboards DAG and token-usage views.
+### Alerting notification dependencies (breaking-changes)
 
-The 3.6.0 one-command Observability Stack bundles the collector, Data Prepper, OpenSearch, Prometheus, and Dashboards. Performance Analyzer adds a shard-operations collector.
+In 2.0, install both `notifications-core` and `notifications` to keep Alerting notification actions working. Install `notificationsDashboards` to manage notifications in Dashboards.
 
-## Metrics and dashboards
+### Alerting requests and findings (3.1.0)
 
-### Prometheus and APM
+Document-level monitors require concrete index names when created, updated, or run as a dry run. Consumers of `PublishFindingsRequest` now receive a list of findings per publication.
 
-OpenSearch Dashboards 3.5.0 can query and visualize Prometheus beside logs and traces, with PromQL autocomplete and gauge metrics.
+### Alerting system-index shards (3.7.0-update-2)
 
-### Explore Metrics
+Alerting creates its system indexes with one primary shard.
 
-In 3.7.0, Explore Metrics discovers Prometheus data sources and keeps generated PromQL synchronized with the raw editor. Dashboard variables substitute `$name` or `${name}`. Visualization transformations can limit, sort, filter, aggregate, and compute fields without rerunning the base query.
+### Alerting trigger limits (3.6.0)
 
-### Metrics alert workflows
+Set the cluster setting `plugins.alerting.monitor.max_triggers` to cap the triggers allowed per monitor. For cluster metrics monitors, `api_type` must match the configured API path.
 
-In 3.8.0, Metrics exploration can create alert rules directly. Prometheus metric rules support create, edit, clone, and delete through the Cortex ruler API, and Alert Manager manages anomaly detectors and forecasters.
+### Alerting trigger results (3.5.0)
 
-### SLOs and unified alerts
+Alerting applies access control to results exposed in the trigger execution context.
 
-The experimental 3.7.0 SLO catalog sorts objectives by remaining error budget and supports burn-rate alerts and multi-window evaluation. A unified alert view combines monitors with Prometheus rules and renders the Alertmanager routing tree read-only.
+### Alerting user attributes (3.3.0)
 
-## Alerting
+Alerting monitors can use custom attributes of the user.
 
-### Finding publication compatibility
+### Anomaly Detection in Alert Manager (3.8.0)
 
-- In 3.1.0, Alerting briefly publishes findings as a list rather than one at a time. Document-level monitor create and update reject index patterns, and dry-run execution with an index pattern is blocked.
-- In 3.2.0, list publication is reverted; Alerting again publishes an individual finding. Version-gate consumers across this transition.
+Alert Manager in Dashboards includes Anomaly Detection detectors and forecasters.
 
-### Monitor execution and limits
+### Centralized alerting (ersion-history)
 
-- In 3.3.0, monitors can use custom user attributes.
-- In 3.5.0, trigger execution can apply access control to result data exposed in its context.
-- In 3.6.0, `plugins.alerting.monitor.max_triggers` caps triggers per monitor. Dashboards adds a configurable lookback window for PPL and SQL monitors.
-- In 3.7.0, PPL monitor CRUD and manual execution are available through Alerting. Manual runs perform RBAC checks, and monitor names can be up to 100 characters rather than 30.
+Starting in 2.13.0, a deployment can designate an alerting cluster to manage alerting tasks centrally.
 
-### PPL Alerting API lifecycle
+### Experimental SLO and alert views (3.7.0)
 
-- In 3.4.0, PPL Alerting adds monitor execution and statistics, get/search/delete monitor calls, and alert retrieval and lifecycle operations. Alerting V2 roles are added to `roles.yml`; bucket-level Dashboards trigger definitions can include keyword filters.
-- In 3.6.0, experimental PPL Alerting assets are removed pending refactoring. Dashboards moves its APIs to v1 and no longer maintains separate legacy and PPL paths.
+The SLO catalog ranks objectives by remaining error budget and supports multi-window burn-rate alerts. The unified alerts view groups Alerting monitors and Prometheus alerts by service and shows the Alertmanager routing tree in read-only form.
 
-### External schedules
+### Mattermost notifications (3.5.0)
 
-OpenSearch 3.7.0 adds EventBridge Scheduler CRUD and SQS-backed external monitor scheduling. Configure the two-role EventBridge design with `execution_role_arn`.
+Select Mattermost as a notification channel destination in Dashboards.
 
-## Notifications
+### Notifications configuration (3.6.0)
 
-### Channels
+The Notifications plugin adds `multi_tenancy_enabled` and changes its settings prefix.
 
-Mattermost is a notification-channel type and a Dashboards destination in 3.5.0.
+### PPL Alerting monitor operations (3.4.0)
 
-### Configuration migration
+PPL Alerting supports executing monitors, reading monitor statistics, getting, searching, and deleting monitors, and retrieving alerts and managing their lifecycle. Security's `roles.yml` includes roles for Alerting V2.
 
-Notifications 3.6.0 adds `multi_tenancy_enabled` and changes its settings prefix. Review existing notification settings during upgrade.
+### PPL alerting transition (3.6.0)
 
-### Tenant restrictions
+Dashboards routes PPL alerting through the v1 endpoints, combines legacy and PPL alerting in the UI, and exposes a lookback window for PPL and SQL monitors. The Alerting plugin removes its experimental PPL alerting assets pending a future refactor.
 
-Alerting multi-tenancy in 3.7.0 disables unsupported email, findings, chained actions, Job Scheduler indexes, and other actions. Pluggable-data-format domains reject non-PPL monitor CRUD, and unsupported routes return 501.
+## Anomaly detection and forecasting
 
-In 3.8.0, Alerting and Notifications each add a filter-by-backend-roles access strategy for object filtering or role matching.
+### Anomaly correlation (3.5.0)
 
-## Anomaly Detection and forecasting
+Anomaly Detection can correlate anomalies based on the overlap of their time windows.
 
-### Feature controls and result shape
+### Anomaly Detection Daily Insights (3.4.0)
 
-In 2.19.0, detectors can trigger independently on a feature rise or drop and apply moving suppression per feature. An optional structured result-index format flattens entity values and arrays for easier querying and visualization.
+The Daily Insights page in Dashboards lets you choose the data source and manage the indexes used for daily insights. Detector requests also support an optional auto-create field.
 
-### Forecasting
+### Anomaly Detection intervals and forecaster recovery (3.2.0-update-2)
 
-OpenSearch 3.1.0 adds native time-series forecasts over timestamped indexes. A self-updating Random Cut Forest incrementally retrains on new points, forecasts can feed Alerting, and Security includes forecasting roles and permissions.
+Anomaly Detection supports intervals longer than one hour. In Dashboards, you can stop a forecaster in `FORECAST_FAILURE`.
 
-### Scheduling and insights
+### Anomaly Detection provisioning (3.6.0)
 
-- In 3.2.0, detector intervals may exceed one hour.
-- In 3.3.0, real-time frequency scheduling and a suggest API are available; frequency is optional.
-- In 3.4.0, Dashboards adds Daily Insights with index management and data selection. Detectors add optional auto-create fields, and missing-feature reporting honors detector frequency.
+Use Terraform to provision and manage the lifecycle of anomaly detectors.
 
-### Correlation and administration
+### Anomaly Detection setup (3.3.0)
 
-- In 3.5.0, Anomaly Detection correlates anomalies by temporal-overlap similarity.
-- In 3.6.0, detectors can be provisioned and managed through Terraform.
-- In 3.8.0, single-stream detectors can use PPL as their source, evaluating feature queries through PPL transport actions.
+Real-time detectors accept an optional scheduling frequency. Use the Suggest API or **Suggest parameters** in Dashboards when configuring a detector, and find operational settings in **Configure Model**.
 
-### Multi-tenant limitations
+### Contextual anomaly investigation (3.0.0-update-2)
 
-For multi-tenant services in 3.7.0, Anomaly Detection data sources disable default or flattened result indexes and historical analysis.
+Launch anomaly detection from the main dashboard to open Discover with the relevant logs already populated.
 
-## Investigations
+### Feature-level anomaly detection (2.19.0)
 
-Dashboards investigations in 3.6.0 can accept a hypothesis, record investigation and step durations, and rerun log analysis during reinvestigation.
+Configure anomaly detection per feature to trigger on rises or drops. Dashboards also supports moving suppression rules per feature.
 
-## Query Insights integration
+### Flattened anomaly results (2.19.0)
 
-Query Insights views support historical top-N analysis, live inflight queries, query profiling, recommendations, multiple data sources, workload groups, and user-aware filtering. See [Search, Relevance, and Query Insights](search-relevance-and-insights.md) for API and authorization details.
+Anomaly Detection can flatten entity values and arrays in a custom results index when flattening is enabled. Account for the flattened shape when querying that index or building visualizations.
 
-## Legacy removals
+### Forecasting permissions in Dashboards (3.1.0-update-2)
 
-OpenSearch 3.0.0 replaces Performance Analyzer RCA with Telemetry, removes Gantt Charts from the Dashboards bundle, and drops support for legacy Observability notebooks.
+Forecasting transport actions are available in the Security Dashboards action dropdown when configuring permissions.
+
+### Forecasting results replicas (3.4.0-update-2)
+
+On three-availability-zone domains, Forecasting automatically expands replicas for its default results index.
+
+### PPL anomaly detectors (3.8.0-update-2)
+
+Select PPL as the source type for a single-stream anomaly detector to run its feature queries through PPL.
+
+### Run-once anomaly visualization (3.1.0-update-2)
+
+Anomaly Detection persists cold-start results for run-once visualization.
+
+### Time-series forecasting (3.1.0)
+
+Create a forecaster on an index with a timestamp field to generate predictions that update as new observations arrive. Alerting can notify on predicted threshold crossings, and the Security plugin provides forecasting roles and permissions.
+
+## Assistant and investigations
+
+### Assistant agent prerequisite (3.0.0-update-2)
+
+Dashboards hides the Assistant entry when the `data2summary` agent is absent. The `os_insight` agent is removed.
+
+### Dashboards Assistant administration (3.1.0-update-2)
+
+The Dashboards admin UI has a setting that controls all Assistant features.
+
+### Dashboards investigation and Assistant (3.4.0-update-2)
+
+Enabling the Dashboards investigation feature flag disables the Assistant chatbot. Assistant summaries in Discover can include log patterns.
+
+### Dashboards investigations (3.6.0)
+
+Accept a hypothesis on an investigation and rerun log analysis during reinvestigation. Dashboards tracks durations for investigations, steps, and substeps.
+
+### Text to Visualization from Discover (3.1.0-update-2)
+
+Text to Visualization can use the time range from the current context. Discover blocks the launch when the PPL query fails or returns no results.
+
+## Discover, dashboards, maps, and notebooks
+
+### Analytics-engine data source pickers (3.8.0)
+
+Dashboards excludes analytics-engine data sources from the Anomaly Detection and Forecasting pickers, the Maps layer configuration picker, and Search Relevance pickers that require DSL support.
+
+### Custom WMS coordinate system (2.19.0)
+
+Dashboards Maps fixes custom Web Map Service (WMS) layers to `EPSG:3857`.
+
+### Dashboard panel loading (3.8.0)
+
+Dashboards defer data requests for panels below the fold until those panels scroll into view.
+
+### Dashboard variables (3.7.0)
+
+Use `$name` or `${name}` to substitute text into dashboard queries, including field names, filters, and aggregation dimensions. For example, `sum by (${dimension}) (http_requests_total)` lets a variable select the PromQL grouping label.
+
+### Dashboards visualization plugin (breaking-changes)
+
+Dashboards 3.0 removes the `dashboards-visualizations` plugin, including its Gantt chart. Use Vega for custom visualizations or Trace Analytics for trace views.
+
+### Discover DataGrid (breaking-changes)
+
+Dashboards 3.0 removes the DataGrid table from Discover.
+
+### Document-level monitor timeouts (3.1.0-update-2)
+
+Alerting now imposes a time limit on document-level monitor runs.
+
+### Experimental Discover query languages (2.19.0)
+
+The opt-in Discover view accepts SQL and Piped Processing Language (PPL) queries alongside Dashboards Query Language and Lucene.
+
+### Experimental Explore settings (3.5.0)
+
+Dashboards Explore can show histogram breakdowns and field statistics through opt-in advanced settings.
+
+### Experimental SQL in Discover logs (3.8.0-update-2)
+
+Discover logs can run SQL queries with the date picker across the Logs, Visualization, and Statistics tabs. SQL support there is disabled by default.
+
+### Explore logs onboarding (3.8.0)
+
+Use the per-index cards in Explore logs to preview live log lines and severity histograms before creating a reusable dataset.
+
+### External monitor scheduling (3.7.0)
+
+Alerting supports external monitor scheduling with EventBridge Scheduler and an SQS job queue. The two-role scheduler setup uses the `execution_role_arn` setting.
+
+### Observability notebook migration
+
+**Legacy Observability notebooks (3.0.0-update-2).**
+
+Dashboards Observability removes support for legacy notebooks.
+
+**Observability notebook migration (breaking-changes).**
+
+Before upgrading to 3.0, migrate notebooks stored in `.opensearch-observability` to the `.kibana`-backed notebook format introduced in 2.17.
+
+### PPL and Grok authoring in Dashboards (3.8.0-update-2)
+
+Explore has a visual PPL query builder that can switch to the raw editor, plus a linter for field and command names. In Dev Tools, use Grok Debugger to test a pattern against a sample log line and inspect the parsed fields.
+
+### PPL monitor management (3.7.0)
+
+Create PPL monitors through the existing Alerting APIs with names up to 100 characters. Manual execution enforces role-based access control, and domains with a pluggable data format restrict monitor CRUD to PPL monitors.
+
+### Reporting notebook discovery (3.5.0)
+
+The Reporting plugin lists saved Observability notebooks through `/api/observability/notebooks/savedNotebook`.
+
+### Visualization transformations (3.7.0)
+
+The visualization editor can limit, sort, filter, compute fields, and aggregate existing query results without rerunning the base query. It also supports cross-query PromQL for composite views.
+
+## Metrics and instrumentation
+
+### Explore Metrics (3.7.0)
+
+Explore Metrics detects Prometheus data sources and generates PromQL as you select metrics, labels, aggregations, and functions. The visual builder and raw query editor stay in sync.
+
+### Hot threads snapshot limit (2026-10-opensearch-project-opensearch-release-notes)
+
+OpenSearch 2.19.7 caps the Nodes Hot Threads API's `snapshots` parameter. Set `monitor.jvm.hot_threads.max_snapshots` to control the maximum.
+
+```yaml
+monitor.jvm.hot_threads.max_snapshots: 10
+```
+
+### Node runtime metrics (github-releases)
+
+OpenSearch 3.6.0 adds node-level JVM and CPU runtime metrics that follow OpenTelemetry semantic conventions.
+
+### OpenTelemetry export settings (2026-11-opensearch-project-opensearch-release-notes)
+
+In 3.10.0, the `telemetry-otel` plugin supports configurable histogram aggregation. Set `telemetry.otel.service.name` to override the exported service name, for example `telemetry.otel.service.name: search-prod`.
+
+### Performance Analyzer Java selection (ersion-history)
+
+Starting in 1.3.0, Performance Analyzer honors `OPENSEARCH_JAVA_HOME` when choosing its Java runtime.
+
+### Performance Analyzer RCA (breaking-changes)
+
+OpenSearch 3.0 removes the `performance-analyzer-rca` agent. Use the Telemetry plugin with OpenTelemetry for performance metrics.
+
+### Prometheus exporter release cadence (3.2.0-update-2)
+
+The Prometheus exporter is released on the OpenSearch release schedule. Scrape metrics at `GET /_prometheus/metrics`.
+
+### Prometheus in Dashboards (3.5.0)
+
+Query and visualize Prometheus metrics directly in Dashboards. The integration supports PromQL autocomplete and gauge metrics.
+
+### Prometheus rules in Dashboards (3.8.0-update-2)
+
+Use **Create alert rule** from metric exploration. Dashboards can create, edit, clone, and delete Prometheus rules via the Cortex ruler API.
+
+## Traces, APM, and deployment
+
+### Agent Traces (3.6.0)
+
+Instrument agent invocations, LLM calls, and tool executions with the OpenTelemetry-based Python SDK. In Dashboards, inspect execution graphs and token use.
+
+### APM time range persistence (3.8.0)
+
+Dashboards preserves the selected APM time range across pages and reloads within the same browser session.
+
+### Application performance monitoring in Dashboards (3.5.0)
+
+Set up APM from its Configuration page. Use Application Map to inspect service topology and Services to open individual service details and correlations.
+
+### Discover traces and visualizations (3.3.0)
+
+The opt-in Discover interface selects charts automatically for supported results. In Discover Traces, click to filter spans and build PPL queries, then open a trace to inspect its journey and attributes.
+
+### Observability deployment (3.6.0)
+
+Deploy the Observability Stack as a single installation containing OpenTelemetry Collector, Data Prepper, OpenSearch, Prometheus, and Dashboards.
+
+### Trace Analytics format and map limits (3.2.0-update-2)
+
+Trace Analytics accepts the OpenTelemetry output format introduced in Data Prepper 2.11. Configure the maximum node and edge counts for service maps in Dashboards.
+
+### Trace and log correlation (3.1.0)
+
+Trace Analytics accepts custom index names for spans, logs, and service maps, and custom field mappings for logs stored outside the OpenTelemetry format. Cross-cluster trace search supports correlating traces and logs across clusters.

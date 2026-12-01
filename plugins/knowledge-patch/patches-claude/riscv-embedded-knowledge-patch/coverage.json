@@ -1,0 +1,27 @@
+{
+  "patch": "riscv-embedded-knowledge-patch",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T02:02:39Z",
+  "streams": {
+    "codex": "codex-gpt-6.2-sol"
+  },
+  "batches": {
+    "csr-interrupts-and-critical-sections": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "runtime-startup-linking-and-traps": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "standard-peripheral-registers": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    }
+  },
+  "retire_candidates": []
+}

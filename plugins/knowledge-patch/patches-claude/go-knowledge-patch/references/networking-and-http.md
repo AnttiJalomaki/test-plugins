@@ -1,88 +1,95 @@
 # Networking and HTTP
 
-## DNS and listeners
+## DNS, addresses, and sockets
 
-### Inspectable DNS errors and EDNS0 (1.23.0)
+### Inspectable DNS failures
 
-`net.DNSError` wraps timeout and cancellation causes. For example,
-`errors.Is(err, context.DeadlineExceeded)` works through the DNS error.
+(1.23.0) `net.DNSError` now wraps timeout and cancellation causes, so callers can use checks such as `errors.Is(err, context.DeadlineExceeded)` or `errors.Is(err, context.Canceled)`.
 
-The resolver adds EDNS0 headers by default. Set `GODEBUG=netedns0=0` when an
-incompatible DNS server or modem breaks requests containing them.
+### EDNS0 compatibility
 
-### Multipath TCP by default (1.24.0)
+(1.23.0) Set `GODEBUG=netedns0=0` to omit the EDNS0 additional record from DNS requests when a resolver fails to handle it.
 
-`net.ListenConfig` enables Multipath TCP by default where the OS supports it,
-currently on Linux. Set policy explicitly if applications or infrastructure
-must avoid MPTCP.
+### IP-like names in MX records
 
-## Protocol selection and transport behavior
+(1.25.0) `net.LookupMX` and `(*net.Resolver).LookupMX` now return DNS names that look like IP addresses as well as other domain names.
 
-### Explicit HTTP versions (1.24.0)
+### IPv4 address comparison in `netip`
 
-`Server.Protocols` and `Transport.Protocols` select HTTP/1, HTTP/2, and
-unencrypted HTTP/2. A server can accept HTTP/1 and prior-knowledge h2c on one
-cleartext port. For `http://`, a transport uses h2c only when unencrypted
-HTTP/2 is enabled and HTTP/1 is disabled; `Upgrade: h2c` is unsupported.
+(1.23.0) `reflect.DeepEqual` now distinguishes an IPv4 `netip.Addr` from its IPv4-mapped IPv6 form, matching `==` and `Addr.Compare`.
 
-### Informational responses (1.24.0)
+### Multipath TCP listeners
 
-`http.Transport` limits 1xx responses by combined bytes using
-`MaxResponseHeaderBytes`, not a fixed response count. When `Got1xxResponse` is
-installed there is no response-count limit, and the hook may return an error
-to abort the request.
+(1.24.0) `net.ListenConfig` now uses Multipath TCP by default on systems that support it, currently Linux.
 
-### Manual HTTP/2 connections (1.26.0)
+### Windows socket options
 
-`HTTP2Config.StrictMaxConcurrentRequests` controls whether another connection
-opens after the current HTTP/2 connection reaches its stream limit.
-`Transport.NewClientConn` exposes a connection for manual management; ordinary
-clients should continue using `RoundTrip`.
+(1.23.0) `syscall.GetsockoptInt` is now supported on Windows, where `syscall.WSAENOPROTOOPT` is also defined.
 
-### Priority and response-body draining (1.27.0)
+### Windows socket support
 
-HTTP/2 servers honor RFC 9218 client priority signals by default; configure the
-previous round-robin scheduling only when compatibility requires it.
+(1.25.0) On Windows, `net.ListenMulticastUDP` accepts IPv6 addresses. `net.FileConn`, `net.FilePacketConn`, and `net.FileListener` now convert socket files to network objects, and the corresponding `File` methods convert supported connections and listeners back to files.
 
-Closing an HTTP/1 response body drains a conservative amount of unread data so
-the connection can be reused. A client that intentionally avoids reuse should
-disable keep-alives instead of depending on an unread body.
+## Server routing, file responses, and proxies
 
-## Servers, middleware, and browser protections
+### Reverse proxy request rewriting
 
-### Headers on file-serving errors (1.23.0)
+(1.26.0) `httputil.ReverseProxy.Director` is deprecated. Use `ReverseProxy.Rewrite` to inspect the original request and modify the outbound request after hop-by-hop headers have been removed.
 
-`ServeContent`, `ServeFile`, and `ServeFileFS` remove `Cache-Control`,
-`Content-Encoding`, `ETag`, and `Last-Modified` from error responses. This can
-affect compression middleware that wraps responses.
-`GODEBUG=httpservecontentkeepheaders=1` temporarily retains the old behavior.
+### ServeMux trailing-slash redirects
 
-### Cross-origin request protection (1.25.0)
+(1.26.0) `http.ServeMux` now uses 307 Temporary Redirect for trailing-slash redirects, preserving the request method when a client follows the redirect.
 
-`net/http.CrossOriginProtection` uses Fetch Metadata to reject unsafe
-cross-origin browser requests without tokens or cookies. Configure explicit
-origin and pattern bypasses only for intended exceptions.
+### Headers on file-serving errors
 
-### Safe reverse-proxy rewriting (1.26.0)
+(1.23.0) `http.ServeContent`, `http.ServeFile`, and `http.ServeFileFS` strip `Cache-Control`, `Content-Encoding`, `ETag`, and `Last-Modified` when serving an error. Set `GODEBUG=httpservecontentkeepheaders=1` to preserve those headers for middleware that depends on them.
 
-`httputil.ReverseProxy.Director` is deprecated: a client can name a header in a
-hop-by-hop declaration and cause a header added by `Director` to be removed.
-Use `Rewrite`, whose input exposes both the unmodified inbound request and the
-outbound request.
+## HTTP clients, URLs, and connection reuse
 
-## Hosts, cookies, redirects, and URLs
+### Colons in URL hosts
 
-### Request host semantics (1.26.0)
+(1.26.0) `url.Parse` now rejects malformed hosts such as `http://::1/` and `http://localhost:80:80/`. Write IPv6 literals with brackets, as in `http://[::1]/`, or set `GODEBUG=urlstrictcolons=0` for temporary compatibility.
 
-`http.Client` scopes cookies to `Request.Host` when explicitly set, rather than
-always using the connection address. `httptest.Server.Client` redirects
-`example.com` and its subdomains to the test server.
+### HTTP client cookie scope
 
-`ServeMux` trailing-slash redirects use status 307 rather than 301. Account for
-method and body preservation in clients and tests.
+(1.26.0) When `http.Request.Host` is set, `http.Client` uses that host for cookie jar lookups and updates, even if the request URL points to a different connection address.
 
-### Strict host colons (1.26.0)
+### Explicit HTTP client connections
 
-`url.Parse` rejects malformed hosts such as `http://::1/` and
-`http://localhost:80:80/`; bracketed IPv6 remains valid.
-`GODEBUG=urlstrictcolons=0` temporarily restores permissive parsing.
+(1.26.0) Use `(*http.Transport).NewClientConn` when you need to open a connection and manage it yourself. `Transport.RoundTrip` continues to manage pooled connections.
+
+### HTTP/1 response body draining
+
+(1.27.0) Closing an HTTP/1 response body now drains a bounded amount of unread content so the client can reuse the connection. Set `http.Transport.DisableKeepAlives` to `true` when connection reuse is unwanted.
+
+### HTTP informational response limits
+
+(1.24.0) `http.Transport` now applies `MaxResponseHeaderBytes` to the cumulative size of 1xx responses. A request with a `ClientTrace.Got1xxResponse` hook can receive any number of informational responses, and the hook can return an error to abort the request.
+
+## HTTP/2 and TLS connection integration
+
+### Cleartext HTTP/2
+
+(1.24.0) Set `http.Server.Protocols` to allow unencrypted HTTP/2, optionally alongside HTTP/1 on the same port. On a client, enable only `UnencryptedHTTP2` in `http.Transport.Protocols` to use prior-knowledge HTTP/2 for `http://` URLs.
+
+### HTTP/2 stream limits
+
+(1.26.0) Set `http.HTTP2Config.StrictMaxConcurrentRequests` to `true` to wait for a stream slot when an existing HTTP/2 connection reaches its limit.
+
+### HTTP/2 client priority signals
+
+(1.27.0) The HTTP/2 server now honors RFC 9218 client priority signals when scheduling streams.
+
+### ALPN on custom TLS connections
+
+(1.27.0) Custom TLS connections supplied to `net/http` can participate in ALPN negotiation by exposing a `ConnectionState() tls.ConnectionState` method.
+
+## HTTP testing
+
+### Hostnames in HTTP tests
+
+(1.26.0) The client from `httptest.Server.Client()` sends requests for `example.com` and its subdomains to the test server. This lets tests use those hostnames directly in request URLs.
+
+### In-memory HTTP test servers
+
+(1.27) Use `httptest.NewTestServer` for HTTP tests inside a `testing/synctest` bubble. It runs on an in-memory fake network.

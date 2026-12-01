@@ -1,144 +1,129 @@
 # Migration and state
 
-## Agent construction and prebuilt replacements
+## Package and type migrations
 
-The `langgraph-v1` migration moves React-agent construction to LangChain while
-retaining LangGraph as the execution layer and adding middleware support.
+### JavaScript deep imports (langgraph-v1)
 
-Python:
+The packages now ship bundled output. Migrate imports that reach into a LangGraph package’s `dist/` directory to its public package exports.
 
-```python
-from langchain.agents import create_agent
+### Python prebuilt agent state types (langgraph-v1)
 
-agent = create_agent(
-    model,
-    tools,
-    system_prompt="You are a helpful assistant.",
-)
-```
+Replace the deprecated `AgentState`, `AgentStatePydantic`, `AgentStateWithStructuredResponse`, and `AgentStateWithStructuredResponsePydantic` from `langgraph.prebuilt` with `langchain.agents.AgentState`. The replacement uses `TypedDict` state.
 
-JavaScript:
+### Python human-in-the-loop types (langgraph-v1)
 
-```typescript
-import { createAgent } from "langchain";
+`HumanInterruptConfig`, `ActionRequest`, and `HumanInterrupt` are deprecated. In `langchain.agents.middleware.human_in_the_loop`, use `InterruptOnConfig` for per-tool approval settings and `HITLRequest` for the interrupt payload.
 
-const agent = createAgent({
-  model,
-  tools,
-  systemPrompt: "You are a helpful assistant.",
+### Dependency version bounds (2026-10-langgraph-release-notes)
+
+LangGraph 1.2.17 removes precautionary upper version bounds on third-party dependencies, allowing dependency resolvers to select newer versions where other constraints permit.
+
+## JavaScript state schemas and updates
+
+### Separate input and output schemas in JavaScript
+
+Pass `{ state, input, output }` to `StateGraph` to define internal channels separately from the invocation input and returned output. A node can write to graph channels outside its own input schema, and a node schema can declare additional channels.
+
+```ts
+import { END, START, StateGraph, StateSchema } from "@langchain/langgraph";
+import { z } from "zod/v4";
+
+const Input = new StateSchema({ text: z.string() });
+const Output = new StateSchema({ length: z.number() });
+const Internal = new StateSchema({
+  text: z.string(),
+  normalized: z.string(),
+  length: z.number(),
 });
+
+const graph = new StateGraph({ state: Internal, input: Input, output: Output })
+  .addNode("normalize", ({ text }) => ({ normalized: text.trim() }))
+  .addNode("measure", ({ normalized }) => ({ length: normalized.length }))
+  .addEdge(START, "normalize")
+  .addEdge("normalize", "measure")
+  .addEdge("measure", END)
+  .compile();
+
+await graph.invoke({ text: " hello " }); // { length: 5 }
 ```
 
-The import moves to `langchain`; rename Python `prompt` to `system_prompt` and
-JavaScript `prompt` to `systemPrompt`.
+### Separate stored and update types in JavaScript
 
-Replace these Python prebuilt surfaces:
+A `StateSchema` field can use `ReducedValue` with an `inputSchema` for updates that have a different type from the accumulated value. Extract the full state with `typeof State.State` and the partial update with `typeof State.Update`, which uses the reducer's input type.
 
-| Previous API | Replacement |
-| --- | --- |
-| LangGraph `AgentState` and its Pydantic or structured-response variants | `AgentState` from `langchain.agents` |
-| `HumanInterruptConfig` or `ActionRequest` | `InterruptOnConfig` |
-| `HumanInterrupt` | `HITLRequest` |
-| `ValidationNode` | Automatic tool-input validation in `create_agent` |
-| `MessageGraph` | `StateGraph` with a `messages` key |
-
-## Runtime and package output
-
-JavaScript LangGraph packages require Node.js 22 or newer. Python-side
-LangChain packages require Python 3.10 or newer. JavaScript packages now ship
-bundled builds rather than raw TypeScript output, so replace private `dist/`
-imports with public package modules.
-
-## Modern JavaScript state schemas
-
-Use `StateSchema` with standard field schemas and LangGraph value types.
-`MessagesValue` supplies message-aware reduction. `ReducedValue` combines a
-field schema and default with a reducer. `Annotation.Root` and direct Zod v3/v4
-integrations remain legacy alternatives.
-
-```typescript
-import { MessagesValue, ReducedValue, StateSchema } from "@langchain/langgraph";
-import * as z from "zod";
+```ts
+import { ReducedValue, StateSchema } from "@langchain/langgraph";
+import { z } from "zod/v4";
 
 const State = new StateSchema({
-  messages: MessagesValue,
-  total: new ReducedValue(z.number().default(0), {
-    reducer: (current, update) => current + update,
+  steps: new ReducedValue(z.array(z.string()).default(() => []), {
+    inputSchema: z.string(),
+    reducer: (steps, step) => [...steps, step],
   }),
 });
 ```
 
-## Python Pydantic validation boundary
+### Message state in JavaScript
 
-A `BaseModel` may define graph state, but validation occurs only on input to the
-first node. That node receives the validated model; later updates and graph
-output are not automatically validated, and `invoke` returns a dictionary.
-Use `AnyMessage`, not `BaseMessage`, for message fields that must serialize over
-the wire.
+Use `MessagesValue` directly as a `StateSchema` field. Its reducer converts plain message objects into message instances, appends new messages, replaces existing messages by ID, and handles deletions.
 
-## Runtime context outside graph state
+```ts
+import { MessagesValue, StateSchema } from "@langchain/langgraph";
 
-Python graphs declare `context_schema`, nodes read `Runtime.context`, and
-callers pass `context=`:
-
-```python
-from langgraph.graph import END, START, StateGraph
-from langgraph.runtime import Runtime
-from typing_extensions import TypedDict
-
-class State(TypedDict):
-    tenant: str
-
-class Context(TypedDict):
-    tenant: str
-
-def node(state: State, runtime: Runtime[Context]):
-    return {"tenant": runtime.context["tenant"]}
-
-graph = (
-    StateGraph(State, context_schema=Context)
-    .add_node("node", node)
-    .add_edge(START, "node")
-    .add_edge("node", END)
-    .compile()
-)
-graph.invoke({}, context={"tenant": "acme"})
+const State = new StateSchema({ messages: MessagesValue });
+const update: typeof State.Update = {
+  messages: [{ role: "human", content: "Hello" }],
+};
 ```
 
-JavaScript passes a context schema as the second `StateGraph` constructor
-argument, reads `runtime.context`, and supplies `{ context: ... }` in invocation
-options.
+### Reducers on plain Zod schemas
 
-## Uncheckpointed JavaScript values
+Zod v3 attaches reducers through the `.langgraph` plugin. Zod v4 uses `.register()` with the registry from `@langchain/langgraph/zod`, which also accepts `MessagesZodMeta` from `@langchain/langgraph` for message fields.
 
-`UntrackedValue` holds connections, temporary caches, or other execution-only
-objects. It is excluded from checkpoints and starts fresh after resume. Its
-default `guard: true` rejects multiple writes in one step; `guard: false`
-permits them and retains the last value.
+```ts
+import "@langchain/langgraph";
+import { z as z3 } from "zod/v3";
+import { z as z4 } from "zod/v4";
+import { registry } from "@langchain/langgraph/zod";
 
-```typescript
-const State = new StateSchema({
-  dbConnection: new UntrackedValue<DatabaseConnection>(),
-  tempCache: new UntrackedValue(z.record(z.string(), z.unknown()), {
-    guard: false,
-  }),
+const V3 = z3.object({ count: z3.number().default(0).langgraph.reducer((a, b) => a + b) });
+const V4 = z4.object({
+  count: z4.number().default(0).register(registry, { reducer: (a: number, b: number) => a + b }),
 });
 ```
 
-## Reducer bypass with `Overwrite`
+### JavaScript state excluded from checkpoints
 
-A Python node can bypass a channel's reducer for one update by wrapping the
-replacement value:
+Declare a field with `UntrackedValue` to use it during execution and start fresh on resume. The default `guard: true` rejects multiple writes in the same super-step, while `guard: false` keeps the last write.
 
-```python
-from langgraph.types import Overwrite
+```ts
+import { UntrackedValue } from "@langchain/langgraph";
 
-return {"items": Overwrite(["replacement"])}
+const ScratchState = new StateSchema({
+  scratch: new UntrackedValue(z.record(z.string(), z.unknown()), { guard: false }),
+});
 ```
 
-## Checkpoint-compatible graph changes
+## Python state validation and replacement
 
-Completed threads tolerate arbitrary topology changes. Interrupted threads
-cannot safely rename or remove nodes. Adding or removing state keys is
-compatible, but renaming a key loses its saved value, and incompatible type
-changes may break state stored by older threads.
+### Serialized reducer bypass
+
+Return `Overwrite(value)` from `langgraph.types` to replace a Python reducer-backed value, or use the JSON form below. A second overwrite of the same key in the same super-step raises `InvalidUpdateError`.
+
+```python
+return {"items": {"__overwrite__": []}}
+```
+
+### Pydantic validation boundaries
+
+With a Pydantic state schema, runtime validation covers input to the first node. Validate later updates explicitly and construct the Pydantic model from the result if you need a validated output object.
+
+## Changing persisted graphs and state
+
+### Changing graphs with existing checkpoints
+
+Completed threads support topology changes including renaming and removing nodes, and interrupted threads need existing nodes and names preserved to resume. State fields can be added or removed across versions, a renamed field loses its saved value, and an incompatible type change can break existing threads.
+
+### Migrating a delta-backed field to a reducer (2026-10-langgraph-release-notes)
+
+Starting in 1.2.16, changing a state field from `DeltaChannel` to a plain reducer preserves its existing checkpointed value.

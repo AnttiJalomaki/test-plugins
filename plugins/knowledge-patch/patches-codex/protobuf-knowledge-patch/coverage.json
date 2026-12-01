@@ -2,22 +2,27 @@
   "patch": "protobuf-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T21:20:22Z",
+  "built_at": "2026-12-01T00:45:19Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "30.0-migration": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "30.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
+    "30.0-migration": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "31.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2024": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -29,25 +34,20 @@
     },
     "fielddescriptor-label-deprecation": {
       "kind": "versioned",
-      "codex": "fully-known",
-      "build": "omitted"
-    },
-    "edition-2024-guide": {
-      "kind": "versioned",
-      "codex": "fully-known",
-      "build": "omitted"
+      "codex": "gaps",
+      "build": "included"
     },
     "32.0": {
       "kind": "versioned",
       "codex": "fully-known",
       "build": "omitted"
     },
-    "34.0-announcement": {
+    "edition-2024-guide": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "34.0-migration": {
+    "34.0-announcement": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -57,12 +57,37 @@
       "codex": "gaps",
       "build": "included"
     },
+    "34.0-migration": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "34.0-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "25.9": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "35.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "edition-2026-guide": {
+    "35.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "34.2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "35.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -72,20 +97,89 @@
       "codex": "gaps",
       "build": "included"
     },
+    "edition-2026-guide": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "36.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "36.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "30.0-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "31.0-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "32.0-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "34.0-announcement-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "edition2024-announcement": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "edition2026": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "protobuf-editions": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "protobuf-migration-guide": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "protobuf-news": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "protobuf-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "protobuf-version-support": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "release-lifecycle": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "36.0-rc1": {
+    "2026-09-protocolbuffers-protobuf-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
-      "build": "retired"
+      "build": "included"
     }
   },
   "retire_candidates": [
-    "fielddescriptor-label-deprecation",
-    "edition-2024-guide",
-    "32.0"
+    "32.0",
+    "34.0-update-2"
   ]
 }

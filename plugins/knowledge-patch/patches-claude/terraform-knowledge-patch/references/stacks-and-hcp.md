@@ -1,18 +1,32 @@
 # Terraform Stacks and HCP Terraform
 
-## Components and deployments
+## Components, deployments, and planning
 
-Stacks compose modules in `*.tfcomponent.hcl` and repeat the composition with
-different inputs in `*.tfdeploy.hcl`. Components in one Stack share a
-lifecycle; each deployment has isolated state and can approve or defer a Stack
-version independently (`terraform-stacks-and-hcp`).
+### Stack components and deployments
+
+*Terraform Stacks / HCP Terraform — `terraform-stacks-and-hcp`.*
+
+Declare each module as a `component` in a `.tfcomponent.hcl` file, using `inputs` for module variables and `providers` for Stack provider references. Each `deployment` in a `.tfdeploy.hcl` file applies the same components with its own inputs and isolated state, so plans for a new Stack version can be approved independently.
 
 ```hcl
-# stack.tfcomponent.hcl
+# components.tfcomponent.hcl, with ./eks and the named providers configured
+variable "aws_region" {
+  type = string
+}
+
 component "cluster" {
-  source    = "./eks"
-  inputs    = { aws_region = var.aws_region }
-  providers = { aws = provider.aws.this }
+  source = "./eks"
+  inputs = {
+    aws_region          = var.aws_region
+    cluster_name_prefix = "app"
+    instance_type       = "t2.medium"
+  }
+  providers = {
+    aws       = provider.aws.this
+    random    = provider.random.this
+    tls       = provider.tls.this
+    cloudinit = provider.cloudinit.this
+  }
 }
 
 # deployments.tfdeploy.hcl
@@ -21,20 +35,16 @@ deployment "west" {
 }
 ```
 
-Terraform 1.13 exposes installed Stacks-plugin operations through
-`terraform stacks`; discover the actual subcommands with
-`terraform stacks -help` (`terraform-1.13.0`). Terraform 1.15 adds Stacks
-input-variable validation (`terraform-1.15.0`).
+### Deployment groups and auto-approval
 
-## Deployment groups and approval
+*Terraform Stacks / HCP Terraform — `terraform-stacks-and-hcp`.*
 
-Generally available deployment groups replace public-beta orchestration rules.
-HCP Terraform creates a group for deployments without a manual assignment.
-Default groups are available on current plans; custom groups and auto-approval
-checks require Premium (`terraform-stacks-and-hcp`).
+GA deployment groups replace the beta orchestration rules. Default groups are available on all plans, while custom groups with auto-approval checks require HCP Terraform Premium. [Update beta configurations](https://developer.hashicorp.com/terraform/language/stacks/update-GA)
 
 ```hcl
+# deployments.tfdeploy.hcl
 deployment "canary" {
+  inputs           = { aws_region = "us-east-1" }
   deployment_group = deployment_group.canary
 }
 
@@ -50,87 +60,174 @@ deployment_auto_approve "no_deletes" {
 }
 ```
 
-## Partial plans and links
+### Stacks input validation
 
-When unknown values prevent downstream planning, Stacks can return a partial
-plan and defer the remaining changes. This supports staged work such as
-creating a cluster before planning its dependents. An unapplied deployment
-does not prevent planning elsewhere in the Stack (`terraform-stacks-and-hcp`).
+*Terraform — `terraform-1.15.0`.*
 
-Linked Stacks declare dependencies, pass data across boundaries, and trigger
-downstream updates. A Stack may link to at most 20 upstream Stacks and expose
-values to at most 25 downstream Stacks (`terraform-stacks-and-hcp`).
+Stacks support validation rules on input variables.
 
-## Availability and limits
+### Deferred changes in Stack plans
 
-Production Stacks with backward-compatible APIs are available on current
-resources-under-management plans, not legacy HCP Terraform team plans. Limits
-are (`terraform-stacks-and-hcp`):
+*Terraform Stacks / HCP Terraform — `terraform-stacks-and-hcp`.*
 
-- 20 deployments per Stack.
-- One deployment per deployment group.
-- 100 components per Stack.
-- 10,000 resources per Stack.
+Stacks can produce a partial plan when required values are unknown. For example, put the Kubernetes cluster and its namespaces in separate components of one deployment so the cluster can be created while namespace planning waits for the cluster connection details.
 
-Terraform 1.14.2 adds component-registry source resolution. In Stacks,
-`path.module` and `path.root` return documented relative paths starting in
-1.14.3; use 1.14.5 or later when `terraform stacks validate` resolves relative
-module paths (`terraform-1.14.0`).
+### Stacks deferral with unknown instance counts or keys
 
-## Private execution and source control
+*Terraform — `2026-09-hashicorp-terraform-release-notes`.*
 
-Stack deployments can run on self-hosted agents behind private networks and
-firewalls, and agent pools can be scoped to individual Stacks. VCS connectivity
-supports GitHub, GitLab, Azure DevOps Services, and Bitbucket, with IP
-allowlists for trusted HCP Terraform addresses
-(`terraform-stacks-and-hcp`).
+Terraform 1.16.4 fixes an erroneous deferral error in Stacks when a provider defers a resource whose `count` or `for_each` is also unknown.
 
-HCP Terraform Premium and Terraform Enterprise can run module tests on
-self-hosted agents, giving tests the same access to private services and policy
-controls as plan and apply (`terraform-stacks-and-hcp`).
+### Stacks policy results for resource replacements
 
-## Registry publishing
+*Terraform — `2026-10-hashicorp-terraform-release-notes`.*
 
-Private registries can publish reusable, versioned Stack component
-configuration whose outputs feed other component inputs. The artifact contains
-component configuration only, not deployment configuration
-(`terraform-stacks-and-hcp`).
+Terraform 1.17.1 reports every policy result for a replaced resource in Stacks.
 
-HCP Terraform and Terraform Enterprise can publish a module from a selected
-directory in a VCS repository, and publishing can choose its module name and
-target provider. One-module-per-repository naming is no longer required
-(`terraform-stacks-and-hcp`).
+### Calling resource in Stacks actions
 
-## Workspace migration
+*Terraform — `terraform-1.16.0`.*
 
-Terraform Migrate 2.0 provides a public-beta workflow that extracts workspace
-configuration, generates Stack configuration, transfers state into a
-deployment, and creates and initializes the Stack. Use dry runs to validate
-the generated result without changing the source workspace
-(`terraform-stacks-and-hcp`).
+In Stacks, an action configuration can read `caller` to access the object value of the resource that triggered the action.
 
-Terraform can address `cloud` workspaces by HCP resource ID starting in 1.9.5
-(`terraform-1.9.0`).
+## CLI, component sources, and validation
 
-## Governance and integrations
+### Integrated Stacks CLI and hostname discovery
 
-- The Terraform MCP server can authenticate to HCP Terraform or Terraform
-  Enterprise, use public and private registry context for recommendations, and
-  create, run, or update account workspaces from an automation client
-  (`terraform-stacks-and-hcp`).
-- The Cloudability Governance run task adds cost estimates, recommendations,
-  quota violations, and financial guardrails to run details regardless of
-  whether a run starts in the UI, CLI, or VCS
-  (`terraform-stacks-and-hcp`).
-- A registry Sentinel policy set supplies pre-written AWS controls for NIST SP
-  800-53 Revision 5 (`terraform-stacks-and-hcp`).
+*Terraform — `terraform-1.13.0`.*
 
-## Artifact encryption and usage reporting
+The `terraform stacks` command exposes operations supplied by the Stacks plugin. Run `terraform stacks -help` to see which subcommands the plugin provides.
 
-Hold Your Own Key lets an organization control keys that encrypt sensitive
-state and plan artifacts before upload to HCP Terraform
-(`terraform-stacks-and-hcp`).
+*Terraform Stacks / HCP Terraform — `terraform-stacks-and-hcp`.*
 
-The HCP Terraform Usage view reports `Billable Stacks resources` separately.
-`Billable managed resources` is the combined total across Stacks and
-workspaces (`terraform-stacks-and-hcp`).
+The standalone `terraform-stacks-cli` was merged into the main CLI at GA. The integrated CLI can upload a source bundle without a connected VCS and trigger plan or apply for selected deployments or the entire Stack.
+
+*Terraform — `terraform-1.16.0`.*
+
+When neither `TF_STACKS_HOSTNAME` nor `TF_CLOUD_HOSTNAME` is set, `terraform stacks` infers the target hostname from `credentials.tfrc.json`.
+
+### Provider version validation in Stacks
+
+*Terraform — `terraform-1.16.1`.*
+
+Stacks validation checks that the provider versions selected in the lock file satisfy the version constraints in the configuration. Update the lock file if a constraint change excludes a locked version.
+
+### Registry sources for Stacks components
+
+*Terraform — `terraform-1.14.0`.*
+
+Starting in 1.14.2, a Stacks `component` can use a registry module address as its `source`.
+
+### Relative paths in Stacks
+
+*Terraform — `terraform-1.14.0`.*
+
+Starting in 1.14.3, `path.module` and `path.root` return relative paths in Stacks. Terraform 1.14.5 also fixes resolution of relative module paths in `terraform stacks validate`.
+
+### Migration of nested Stacks resources
+
+*Terraform — `terraform-1.15.0-update-2`.*
+
+Terraform 1.15.3 fixes Stacks resource migration through multiple levels of module nesting when the modules inherit their provider configuration.
+
+## Linked Stacks, execution, and publishing
+
+### Linked Stacks
+
+*Terraform Stacks / HCP Terraform — `terraform-stacks-and-hcp`.*
+
+Declare cross-Stack data dependencies in configuration to trigger downstream updates automatically when upstream changes are detected. [Pass data between Stacks](https://developer.hashicorp.com/terraform/language/stacks/deploy/pass-data)
+
+### Stack execution on self-hosted agents
+
+*Terraform Stacks / HCP Terraform — `terraform-stacks-and-hcp`.*
+
+Scope an agent pool to specific Stacks to run their plan and apply operations inside your own network.
+
+### Stack VCS connections
+
+*Terraform Stacks / HCP Terraform — `terraform-stacks-and-hcp`.*
+
+Stacks support GitHub, GitLab, Azure DevOps Services, and Bitbucket. VCS connections support allowlisting the [published HCP Terraform IP ranges](https://developer.hashicorp.com/terraform/cloud-docs/architectural-details/ip-ranges).
+
+### Stack component configurations in the private registry
+
+*Terraform Stacks / HCP Terraform — `terraform-stacks-and-hcp`.*
+
+Publish versioned component configurations, including connections from one component's outputs to another's inputs. Supply the deployment configuration separately when using the published components. [Publish a component configuration](https://developer.hashicorp.com/terraform/cloud-docs/registry/publish-stack-configuration)
+
+### Private module publishing from a monorepo
+
+*Terraform Stacks / HCP Terraform — `terraform-stacks-and-hcp`.*
+
+In HCP Terraform and Terraform Enterprise, select the VCS repository and module subdirectory when publishing a private module. Set the registry module name and provider independently of the repository name.
+
+### Module tests on self-hosted agents
+
+*Terraform Stacks / HCP Terraform — `terraform-stacks-and-hcp`.*
+
+HCP Terraform Premium and Terraform Enterprise can run Terraform module tests on self-hosted agents, giving tests access to the same private infrastructure as plans and applies.
+
+## Usage, migration, discovery, and encryption
+
+### Stack usage reporting
+
+*Terraform Stacks / HCP Terraform — `terraform-stacks-and-hcp`.*
+
+Stacks are available on all HCP Terraform plans based on resources under management. In **Usage**, **Billable Stacks resources** shows Stack resources and **Billable managed resources** combines Stack and workspace resources.
+
+### Workspace-to-Stack migration
+
+*Terraform Stacks / HCP Terraform — `terraform-stacks-and-hcp`.*
+
+Terraform migrate 2.0 introduced a beta workflow that extracts workspace configuration, generates a Stack configuration from workspace settings, creates and initializes the Stack, and transfers state to its deployment. A dry run lets you validate the migration without affecting existing workspaces. [Workspace-to-Stack migration](https://developer.hashicorp.com/terraform/migrate/stacks)
+
+### HCP Terraform search and import
+
+*Terraform Stacks / HCP Terraform — `terraform-stacks-and-hcp`.*
+
+The GA workspace search workflow supports discovering existing AWS and Azure resources and importing them in bulk by Terraform resource identity. [Search and import](https://developer.hashicorp.com/terraform/cloud-docs/workspaces/import)
+
+### Hold Your Own Key
+
+*Terraform Stacks / HCP Terraform — `terraform-stacks-and-hcp`.*
+
+In HCP Terraform, use the **HYOK encryption** tab to manage customer-controlled keys for encrypting state and plan artifacts before upload.
+
+## Workspaces, variables, and policy results
+
+### Workspaces with HCP resource IDs
+
+*Terraform — `terraform-1.9.0`.*
+
+Starting in 1.9.5, the `cloud` block works with workspaces that have HCP resource IDs.
+
+### Cloud workspace tags with uppercase keys
+
+*Terraform — `2026-10-hashicorp-terraform-release-notes`.*
+
+Starting in Terraform 1.16.6, `terraform init` can find cloud workspaces selected by key/value tags with uppercase letters in their keys.
+
+### Undeclared variables from the cloud backend
+
+*Terraform — `terraform-1.15.0-update-2`.*
+
+Starting in Terraform 1.15.1, Terraform ignores input values from the cloud backend when the configuration has no corresponding variable declaration.
+
+### Policy results in HCP Terraform runs
+
+*Terraform — `terraform-1.16.0`.*
+
+The CLI displays a summary of policy evaluation outcomes for `plan` and `apply` runs against HCP Terraform.
+
+### Policy results from older Terraform Enterprise versions
+
+*Terraform — `2026-09-hashicorp-terraform-release-notes`.*
+
+Terraform 1.16.4 fixes a CLI failure when displaying policy evaluation outcomes from older versions of Terraform Enterprise.
+
+### Credentials for policy plugins
+
+*Terraform — `terraform-1.16.0`.*
+
+During `init`, `plan`, and `apply`, Terraform resolves policy plugin credentials from the configured cloud or remote backend.

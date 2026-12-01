@@ -1,115 +1,117 @@
 # Standard-library migrations and behavior
 
-## Module and API migrations
+## Dynamic values and decoders
 
-### Integer ranges replace list ranges
+### Migrate legacy decoders
 
-Use `int.range`. The deprecated `list.range` has been removed, so migrate
-range construction to the `int` module before upgrading.
+Use `gleam/dynamic/decode` when upgrading code that used `dynamic.decodeN` combinators. The new module arrived in v0.50.0, gained its own error type in v0.51.0, and the legacy decoder API was removed in v0.60.0.
 
-### Dynamic decoding moved to a dedicated module
+### Construct Dynamic values by type
 
-Decoder combinators in `gleam/dynamic` were deprecated and removed. Import
-current decoders from `gleam/dynamic/decode`, which has its own error type and
-a revised `new_primitive_decoder` API.
+Replace `dynamic.from` calls with the constructor for the input type. v0.60.0 added `dynamic.array`, `bit_array`, `bool`, `float`, `int`, `list`, `nil`, `properties`, and `string`, and v0.61.0 removed `dynamic.from`.
 
-`decode.failure` labels its expected-description argument `expected`.
-`decode.dict` places a failing string, float, or integer key directly in the
-error path.
+### Dynamic classification of tuples and arrays
 
-The remaining `gleam/dynamic` module has type-specific `array`, `bit_array`,
-`bool`, `float`, `int`, `list`, `nil`, `properties`, and `string` entry points.
-Its deprecated `from` function was retired.
+From v0.60.0, `dynamic.classify` reports `"Array"` for Erlang tuples and JavaScript arrays. Update checks that match the old category name `"Tuple"`.
 
-### Result, function, integer, and I/O helpers
+### Decoder indexing into lists
 
-Use `result.try` instead of removed `result.then`. The following APIs were
-also removed:
+From v0.56.0, numeric paths in `gleam/dynamic/decode` can address the first eight list elements, at indices 0 through 7.
 
-- `result.unwrap_both`
-- `function.tap`
-- `int.digits` and `int.undigits`
-- `io.debug`, replaced by `echo`
-- `result.nil_error`, replaced by `result.replace_error`
+### Label the expected value in decoder failures
 
-`function.flip` is deprecated.
+v0.67.0 added the `expected:` label to `decode.failure`. Supply a placeholder of the decoded type and a description of the expected input.
 
-Other removed convenience APIs include `list.pop`, `list.pop_map`, `list.at`,
-`bool.compare`, `bool.to_int`, and the `function.compose`,
-`function.constant`, `function.apply*`, and `function.curry*` families.
+```gleam
+import gleam/dynamic/decode
 
-### Keep `list.flatten`
+pub fn invalid_status() -> decode.Decoder(String) {
+  decode.failure("unknown", expected: "a valid status")
+}
+```
 
-Use `list.flatten` to concatenate a list of lists. Its temporary replacement,
-`list.concat`, was deprecated and removed; `list.flatten` is the surviving
-API.
+### Dictionary keys in decoder error paths
 
-### Directional string functions use start and end
+Starting with v0.70.0, an error path from `decode.dict` uses the key itself when the key is a `String`, `Float`, or `Int`.
 
-Use `drop_start`, `drop_end`, `pad_start`, `pad_end`, `trim_start`, and
-`trim_end`. The equivalent `*_left` and `*_right` functions were removed.
+## Module and package replacements
 
-### Queue, iterator, and regex packages
+### Iterator, queue, and regex packages
 
-The `gleam/queue`, `gleam/iterator`, and `gleam/regex` modules were removed
-from the standard library. Use the maintained `gleam_deque`, `gleam_yielder`,
-and `gleam_regexp` packages respectively.
+v0.50.0 removed `gleam/iterator`, `gleam/queue`, and `gleam/regex` from the standard library. The replacements are the `gleam_yielder`, `gleam_deque`, and `gleam_regexp` packages, respectively.
 
-### Builder and legacy collection modules
+### Builder modules move to tree modules
 
-`BytesBuilder` and `StringBuilder` became aliases of `BytesTree` and
-`StringTree` before the old builder modules were removed. Use
-`gleam/bytes_tree` and `gleam/string_tree`.
+Use `gleam/string_tree` and `gleam/bytes_tree` in place of the old builder modules. v0.48.0 removed `gleam/string_builder` and `gleam/bytes_builder`.
 
-The former `gleam/map` moved to `gleam/dict`. The legacy `base`, `bit_string`,
-and `bit_builder` modules gave way to `bit_array` and `bytes_tree`.
+## Integer, result, and function migrations
 
-## Decoding and conversion behavior
+### Integer ranges move to the int module
 
-### Optional fields still validate present values
+v0.69.0 introduced `int.range` and deprecated `list.range`. v0.71.0 removed `list.range`.
 
-`dynamic.optional_field` makes the key optional; it does not make a present
-value implicitly optional. If the key exists, its value must satisfy the
-supplied decoder.
+### Removed result helpers
 
-### Invalid integer bases use `Nil`
+Use `result.try` for code that called `result.then`, which was removed along with `result.unwrap_both` in v0.68.0. Use `result.replace_error(value, Nil)` to migrate `result.nil_error` calls from before v0.52.0.
 
-Integer base-conversion failures return `Nil` as the error value. The former
-`InvalidBase` error type was removed.
+### Removed integer digit conversions
 
-## Collections
+v0.68.0 removed both `int.digits` and `int.undigits`.
 
-### Indexed callbacks receive the item first
+### Removed function helpers
 
-`list.index_map` takes `fn(item, index)`, matching `list.index_fold`; the index
-is not the first argument.
+v0.52.0 removed `function.compose`, `function.constant`, and the `function.apply*` and `function.curry*` families. v0.68.0 removed `function.tap`.
 
-### Sorting is stable
+### Invalid integer bases use Nil
 
-`list.sort` preserves the relative order of elements that compare equal. A
-sort by one key therefore does not scramble an earlier order among ties.
+v0.40.0 replaced the `InvalidBase` error with `Nil` in the `int` module. When migrating `int.to_base_string` calls, match `Error(Nil)` for an invalid base.
 
-### Empty-string splitting uses graphemes
+## Lists and dictionaries
 
-`string.split(value, on: "")` returns the string's grapheme clusters, not an
-error or a list of bytes.
+### Removed list helpers
 
-## Binary and URI edge behavior
+Use `list.flatten` to concatenate a list of lists after the removal of `list.concat` in v0.52.0. v0.58.0 removed `list.pop` and `list.pop_map`, and v0.38.0 removed `list.at`.
 
-### Encoding pads unaligned bit arrays
+### Dictionary upserts
 
-Base16 and Base64 encoders zero-pad a non-byte-aligned bit array instead of
-raising. `bytes_tree` does the same when adding one. Call
-`bit_array.pad_to_bytes` when the padding should be explicit.
+Use `dict.upsert` when migrating calls to the original `dict.update`. The latter was deprecated in v0.39.0 and removed in v0.40.0.
 
-### Percent and query decoding treat plus differently
+### Indexed list mapping argument order
 
-URI percent encoding writes a space as `%20`, and `uri.percent_decode` leaves
-`+` as a literal plus instead of converting it to a space. Query parsing
-applies query-string handling to `+`; `uri.query_to_string` preserves literal
-plus signs correctly.
+Since v0.34.0, the callback passed to `list.index_map` receives the element first and the index second.
 
-## Compiler compatibility
+```gleam
+import gleam/list
 
-`gleam_stdlib` 0.57.0 raised its minimum compiler version to Gleam 1.9.0.
-Later standard-library releases retain that floor.
+pub fn numbered(values: List(String)) -> List(#(Int, String)) {
+  list.index_map(values, fn(value, index) { #(index, value) })
+}
+```
+
+### Stable list sorting
+
+Since v0.25.0, `list.sort` preserves the input order of elements that compare equal. This lets a later sort retain the ordering from an earlier sort within tied groups.
+
+### Sampling list entries without replacement
+
+From v0.61.0, `list.sample` selects each input entry at most once.
+
+## Bit-array compatibility and padding
+
+### Compiler requirement and JavaScript bit arrays
+
+Gleam stdlib v0.57.0 requires Gleam 1.9.0 or later. Starting with that stdlib release, functions in `gleam/bit_array` accept unaligned bit arrays on JavaScript.
+
+### Zero padding of partial bytes
+
+Starting with v0.45.0, the Base64, URL-safe Base64, and Base16 encoders in `gleam/bit_array` zero-pad a partial byte before encoding. Adding an unaligned bit array to a `BytesTree` also pads it, and `bit_array.pad_to_bytes` applies the padding explicitly.
+
+## Strings and URI components
+
+### Splitting into graphemes
+
+Since v0.25.0, passing an empty separator to `string.split` splits into graphemes. For example, `string.split("a\u{0301}b", "")` returns `["a\u{0301}", "b"]`.
+
+### Plus signs in URI components and queries
+
+`uri.percent_decode` preserves literal `+`, including on JavaScript since v0.40.0. For query parameters, `uri.query_to_string` escapes literal plus signs from v0.68.0, and `uri.parse_query` decodes every unescaped plus as a space on JavaScript from v1.0.1.

@@ -1,251 +1,226 @@
 ---
 name: ruff-knowledge-patch
 description: Ruff
-version: "0.16.0"
+version: "0.17.6"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Ruff Knowledge Patch
+# Ruff compatibility guidance
 
-Load this skill when upgrading Ruff, changing lint or formatter configuration,
-integrating Ruff with an editor or CI, or consuming machine-readable output.
-
-Start with the migration checks, then open the matching topic reference. Treat
-preview as opt-in and pin settings that must not change as defaults advance.
+Load this skill when updating Ruff configuration, migrating rule selectors or
+suppression comments, reviewing autofixes, formatting Python or Markdown,
+or maintaining editor and report integrations.
+The references retain rule-specific conditions, preview status, and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [CLI, server, analysis, and distribution](references/cli-server-analysis-and-distribution.md) | CLI exit and output behavior, language server, dependency graphs, containers, binaries, source builds |
-| [Formatting and syntax](references/formatting-and-syntax.md) | Stable and preview formatter styles, syntax validation, Python targets, Markdown formatting |
-| [Lint rules](references/lint-rules.md) | Stable and preview rules, changed rule behavior, defaults, import and typing checks |
-| [Migration and configuration](references/migration-and-configuration.md) | Renamed, recoded, deprecated, and removed rules; target inference; configuration discovery and inheritance |
-| [Suppressions and fixes](references/suppressions-and-fixes.md) | `noqa`, `ruff: ignore`, range suppressions, fix availability, and safety classifications |
+| [Migration and configuration](references/migration-and-configuration.md) | Defaults, deprecated rules, selectors, Python targets, discovery, configuration settings |
+| [Formatting and syntax](references/formatting-and-syntax.md) | Formatter style, Markdown, pragmas, syntax diagnostics, Python language support |
+| [Lint rules](references/lint-rules.md) | Rule availability and coverage, typing, imports, pytest, security, async code, Airflow |
+| [Suppressions and fixes](references/suppressions-and-fixes.md) | Logical-line and file suppressions, validation, fix availability and safety |
+| [CLI, server, analysis, and distribution](references/cli-server-analysis-and-distribution.md) | CLI output, report schemas, editor server, notebooks, dependency graphs, installation and builds |
 
-## Breaking-change checklist
+## Breaking changes and deprecations
 
-Before changing the pinned Ruff version:
+### Preserve an intentional rule selection
 
-1. Pin `target-version` when the project cannot accept evolving Python syntax
-   assumptions.
-2. Pin `lint.select` when the project depends on a fixed default rule set,
-   especially when enabling preview.
-3. Search configuration, `noqa`, and other suppression comments for renamed,
-   recoded, deprecated, or removed rule codes.
-4. Run formatting separately; review f-strings, `match`, assertions, lambdas,
-   method chains, stubs, and Markdown blocks.
-5. Audit human-readable and JSON parsers; locations are not always populated.
-6. Reassess every enabled unsafe fix; several fixes change classification
-   based on operand types, comments, or the surrounding expression.
-7. Check editor settings and server logs independently from command-line
-   behavior.
-8. For Ruff builds, verify container bases, Rust, artifacts, and source builds.
+Ruff 0.16.0 expands the stable defaults from 59 to 413 rules and removes some
+previous defaults. Set `lint.select` explicitly to preserve a project's previous
+rule set; the migration reference lists the removed defaults.
+Ruff 0.17.0 enables `F406` by default and drops `DTZ001`, `DTZ005`, `DTZ006`,
+`DTZ007`, `DTZ011`, `DTZ012`, and `DTZ901`. Add those datetime rules to
+`lint.extend-select` to keep running them alongside the new defaults.
 
-## High-impact migrations
-
-### Pin the lint selection
-
-The default and preview selections have expanded substantially and are not
-strict supersets of earlier selections. A project that expects the traditional
-Pyflakes and pycodestyle selection should state it explicitly:
+To keep using the earlier stable default selectors in preview:
 
 ```toml
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]
 ```
 
-Do not infer that every formerly implicit rule remains selected. Read
-[Lint rules](references/lint-rules.md) for the exact default-selection changes
-and the stable-rule lists.
+Rule selection starts with the highest-priority `select`: CLI, project
+configuration, then inherited configuration. A CLI selection can reset project
+ignores: `ruff check --select F .` enables `F401` even with project
+`ignore = ["F401"]`.
 
-### Pin Python semantics
+### Replace retired codes and settings
 
-Use the real minimum supported Python version rather than relying on fallback
-behavior:
+Select deprecated rules by exact code; group and prefix selections skip them.
+Remove retired `S320`, `PD901`, and `UP038` from selectors and suppressions.
+
+| Existing use | Migration |
+| --- | --- |
+| `RUF035` for `unsafe-markup-use` | Use stable `S704` |
+| Preview `RUF025` | Use `RUF037` |
+| `UP007` for `typing.Optional` | Use `UP045`; `UP007` covers `typing.Union` |
+| `N804` for the first argument of `__new__` | Enable `PLW0211` to retain the check |
+| `TRY302` for `useless-try-except` | Use `TRY203` |
+| `PLC2201` for a comparison with the constant on the left | Use `SIM300` |
+| `UP011` for rewriting `@functools.lru_cache(maxsize=None)` | Use `UP033`; keep `UP011` for empty decorator parentheses |
+| `builtins-`-prefixed settings | Use unprefixed settings such as `allowed-modules` |
+| `lint.allow-unused-imports` | Use `allowed-unused-imports` under the Pyflakes settings |
+| `update-check`, even when `false` | Remove it from configuration and CLI invocations |
+
+Airflow preview checks have changed codes and split across rules; use the
+Airflow section in the lint reference for the exact migrations.
+
+### Python target discovery and fallbacks
+
+Without an explicit or inferred target, Ruff 0.17.0 uses Python 3.11 for lint
+rules and Python 3.15 for syntax diagnostics. Set `target-version` explicitly
+to check compatibility with an older Python release.
+Ruff resolves the full `extend` chain before falling back to the default target.
+
+When `ruff.toml` omits `target-version`, Ruff reads `[project].requires-python`
+from a sibling `pyproject.toml`, including one containing only project metadata.
+Without project configuration it looks for the nearest parent `pyproject.toml`;
+that file's `requires-python` takes precedence over user-level settings.
 
 ```toml
 [tool.ruff]
-target-version = "py312"
+target-version = "py39"
+
+[tool.ruff.per-file-target-version]
+"scripts/*.py" = "py312"
 ```
 
-This controls version-gated syntax and influences lint and formatting choices.
-Syntax diagnostics can use a different fallback from ordinary lint-rule
-application when no target is configured. Extended configurations are resolved
-before Ruff falls back to a default.
+### Editor, package, and configuration migration
 
-### Migrate rule identifiers deliberately
+Ruff 0.17.0 removes `ruff-lsp` support. The VS Code extension always uses the
+native server and ignores `ruff.nativeServer`.
+The conda-forge package is Python-independent: switch its callers using
+`python -m ruff` or `import ruff` to the `ruff` executable on `PATH`.
 
-Rule codes have been split, moved, deprecated, and removed. Update all of the
-following together:
+On macOS, move user configuration from
+`~/Library/Application Support/ruff/ruff.toml` to the XDG location, typically
+`~/.config/ruff/ruff.toml`.
+Use `output-format`, `RUFF_OUTPUT_FORMAT`, and `--output-format` in place of
+the old report-format setting `format`, environment variable `RUFF_FORMAT`,
+and `--format` on `ruff check`, `ruff rule`, and `ruff linter`.
 
-- `select`, `extend-select`, `ignore`, and per-file ignores;
-- inline and file-level suppression comments;
-- editor filters and CI annotations;
-- scripts that call `ruff rule` or parse diagnostics.
+## Suppressions and fix safety
 
-The most migration-sensitive changes include the `UP007`/`UP045` split,
-`RUF025` moving to `RUF037`, `RUF035` moving to `S704`, Airflow rule-code
-reorganization, and the removal of `S320`, `PD901`, and `UP038`. Exact behavior
-and staging are in
-[Migration and configuration](references/migration-and-configuration.md).
+### Stable suppression forms
 
-### Expect formatter diffs
+`ruff: ignore[...]` works on the diagnostic line or the preceding line.
+A directive above a multiline function definition covers the whole header.
+`ruff: file-ignore[...]` suppresses specified rules throughout a file.
+Any `ruff` suppression directive can include a reason after its closing bracket.
 
-Stable formatter styles have incorporated earlier preview changes. Upgrades
-can alter f-string quoting and layout, assertion wrapping, `match` patterns,
-single-manager `with` statements, lambdas, fluent method chains, stub spacing,
-and Markdown Python blocks.
-
-Run a formatter-only change before mixing an upgrade with semantic edits:
-
-```console
-ruff format --check .
-ruff format .
+```python
+# ruff: file-ignore[F401] Imports are kept for interactive use
+import pathlib
 ```
 
-Use `--exit-non-zero-on-format` only when the intended contract is "write the
-changes, then fail if anything changed." See
-[Formatting and syntax](references/formatting-and-syntax.md).
+Paired `ruff: disable` and `ruff: enable` comments suppress a block:
 
-### Treat machine output as a versioned interface
-
-JSON consumers must allow nullable filenames, diagnostic locations, and edit
-locations. Human-readable check output can include fix diffs, and format-check
-output supports linter-style output formats. Validate parsers and wrappers
-against actual output rather than placeholder assumptions.
-
-## Configuration quick reference
-
-### Prevent fixes from importing `typing_extensions`
-
-```toml
-[tool.ruff.lint]
-typing-extensions = false
+```python
+# ruff: disable[F401]
+import decimal
+# ruff: enable[F401]
 ```
 
-Use this when generated changes must stay within the standard library or the
-project's declared dependencies.
+Use `ruff check --add-ignore example.py` to generate stable suppression comments.
+`ruff check` rejects combining `--add-noqa` with `--diff`.
+`RUF102` checks unknown codes in inline and file-level suppressions; `RUF100`
+limits its checks to known codes. `PGH004` flags blanket file-level `# ruff: noqa`.
+For `DOC` diagnostics, put inline suppressions on the docstring's first line;
+for `UP015`, put them on the redundant mode argument's line.
 
-### Permit future-import insertion
+### Displaying edits and applying them
+
+`ruff check` and `ruff format --check` show proposed diffs by default.
+The default `full` output in 0.17.0 also shows unsafe and display-only edits
+regardless of `unsafe-fixes`; automatically applying unsafe fixes still requires
+opting in. The editor offers display-only fixes and marks safe fixes as preferred.
+
+From 0.16.8, automatically applying a `UP040` type alias fix always requires
+opting into unsafe fixes. Preview `G004` logging f-string fixes require that
+opt-in from 0.17.5. `ISC003` and `F541` fixes are unsafe when they create a
+docstring. The fixes reference retains per-rule comment-deletion and type checks.
+
+### Future annotations and typing rewrites
+
+Enable `lint.future-annotations` to let stable autofixes insert
+`from __future__ import annotations`. This lets `TC001`–`TC003` move more
+imports into `TYPE_CHECKING` blocks, `RUF013` use `|` in annotations targeting Python
+before 3.10, and `UP037` unquote more annotations.
 
 ```toml
 [tool.ruff.lint]
 future-annotations = true
 ```
 
-This can let typing-related fixes insert `from __future__ import annotations`,
-move imports under `TYPE_CHECKING`, use PEP 604 syntax on older targets, or
-unquote annotations. Review module-level import changes.
+From 0.16.8, `TC001`, `TC002`, and `TC003` prefer `lazy import` for type-only
+dependencies on Python 3.15 or later. `TID254` and `TID255` run without preview
+from 0.17.0, and `TID254` skips stubs. The references retain lazy-import fix
+restrictions, deferred-annotation handling, and PEP 695 conversion limits.
 
-### Map custom Markdown extensions
+## Formatting and rule discovery
+
+### Markdown and formatter controls
+
+`ruff format README.md` formats Python code blocks in stable mode.
+Recognized fences are `python`, `py`, `python3`, `py3`, `pyi`, and `pycon`;
+`pyi` uses stub formatting and `pycon` uses REPL formatting.
+Use `<!-- fmt: off -->` / `<!-- fmt: on -->` around Markdown regions, or
+`# fmt: off` / `# fmt: on` inside a Python fence.
+Add `"*.md"` to `extend-exclude` to opt out for Markdown files entirely.
+
+Quarto files require an explicit extension mapping:
 
 ```toml
 [tool.ruff]
 extension = { qmd = "markdown" }
 ```
 
-Extension mappings affect discovery, code-block language selection, and server
-handling. Formatting Markdown may now occur without preview, so include
-documentation changes in upgrade review.
+Use `ruff config format.nested-string-quote-style` to inspect nested quote choices.
+`ruff format --extend-exclude 'generated/**' .` adds to configured exclusions.
+In stable 0.17.0, the formatter and `I001`, `E501`, and `W505` exclude trailing
+pragma comments from line-length calculations, which can change import wrapping.
 
-### Preserve code-oriented names in preview
+### Rule names and preview selectors
 
-Preview output can prefer human-readable rule names. When integrating tools
-that require rule codes, use the preview option that opts out of
-human-readable names and test editor and CLI output together.
+`ruff rule unused-import` looks up a rule by name.
+Preview accepts rule names in selectors and supports rules identified only by
+name; select those rules by name. Preview also has category selectors.
+Preview `RUF105`, `RUF106`, and `RUF201` flag legacy `noqa` comments, codes in
+`ruff: ignore`, and codes in configuration selectors, respectively.
+Preview `RUF202` diagnoses renamed rules; preview `RUF101` checks redirected selectors
+in suppression comments beyond `noqa`.
 
-## Suppression quick reference
-
-Ruff accepts a line-end or preceding-line `ruff: ignore` comment:
-
-```python
-import math  # ruff: ignore[F401]
-
-# ruff: ignore[F401]
-import os
+```sh
+ruff check --preview --select unused-import .
 ```
 
-Keep the canonical space after the colon. Block `ruff:disable` and
-`ruff:enable` suppressions are stable, while logical-line and file-level forms,
-human-readable names, and migration checks may still depend on preview.
+## CLI and integration essentials
 
-Unified suppression parsing recognizes more valid comments but reports some
-malformed comments that older parsing tolerated. File-level suppressions also
-participate in blanket- and unused-suppression checks. See
-[Suppressions and fixes](references/suppressions-and-fixes.md).
+`ruff format --exit-non-zero-on-format .` writes changes and exits with status 1
+if any file is reformatted. A successful `ruff check --fix-only .` exits zero
+even after fixes; use `ruff check --fix-only --exit-non-zero-on-fix .` for a
+nonzero status when files change.
+`ruff format --check --output-format github .` produces CI annotations.
+From 0.17.4, `NO_COLOR` takes precedence over color requests;
+`CLICOLOR=0 ruff check .` also disables diagnostic colors.
 
-## Fix-safety workflow
+JSON consumers must accept `null` for `filename`, `location`, `end_location`,
+`fix.edits[].location`, and `fix.edits[].end_location`. Read each edit's `content`,
+`location`, and `end_location` from `fix.edits`; the message is at `fix.message`.
+JUnit consumers should read `skipped` instead of `disabled` on each
+`<testsuite>`; `<testsuites>` also provides `skipped`.
 
-Never equate "a fix exists" with "the fix is semantics-preserving." For an
-upgrade or a new rule selection:
+`ruff analyze graph` supports stubs and notebooks, can use a supplied virtual
+environment, and includes directories configured in `src` during resolution.
+It also has an option to omit imports inside `TYPE_CHECKING` for runtime analysis.
+The language server lints TOML, excludes TOML from formatting registration,
+and supports pull diagnostics for individual notebook cells.
+Its uv formatter backend skips invoking `uv format` in untrusted workspaces.
 
-1. Run checks without fixes and save the diagnostic set.
-2. Apply safe fixes first.
-3. Review files containing comments, type-sensitive expressions, generators,
-   context managers, path operations, and string conversions.
-4. Apply unsafe fixes in small groups with tests.
-5. Re-run Ruff and the project's test suite after each group.
-
-Many classifications are conditional: a fix may be safe only for integers,
-booleans, literals, comment-free expressions, typing-only contexts, or a
-particular call shape. The exhaustive changes are cataloged in
-[Suppressions and fixes](references/suppressions-and-fixes.md).
-
-## Preview discipline
-
-Preview is a bundle of evolving parser, formatter, rule, default-selection,
-suppression, and output behavior. Enabling it for one feature can expose other
-changes. Keep these controls explicit:
-
-- `preview` itself;
-- `target-version`;
-- `lint.select` and ignores;
-- formatter and Markdown extension settings;
-- whether output uses codes or human-readable rule names;
-- whether unsafe fixes are allowed.
-
-When a preview diagnostic becomes stable, remove workarounds only after
-checking whether its code, default selection, fix safety, or scope also changed.
-
-## Language-server checks
-
-Server logging is controlled by the dedicated log-level setting, not LSP trace.
-Code actions ignore diagnostics from other sources. Debug-information commands
-and formatter-backend choices have changed, and the server now covers Markdown
-and TOML in more situations.
-
-When command-line and editor results differ, compare:
-
-- the resolved workspace root and nested workspace exclusions;
-- target and inherited configuration;
-- discovered extensions and file types;
-- server formatter backend;
-- diagnostic source and code-action ownership;
-- log-level configuration.
-
-Read [CLI, server, analysis, and distribution](references/cli-server-analysis-and-distribution.md) for complete integration notes.
-
-## Dependency analysis
-
-Dependency graphs can resolve imports from a supplied virtual environment,
-skip imports guarded by `TYPE_CHECKING`, analyze notebooks, and use configured
-source roots. Pass the same environment and source layout used by the project;
-otherwise graph classification can differ from lint and runtime behavior.
-
-## Verification after an upgrade
-
-Run the project's normal commands, plus focused checks appropriate to the
-features in use:
-
-```console
-ruff check .
-ruff format --check .
-ruff analyze graph .
-```
-
-Also inspect editor diagnostics, output fixtures, containers, and source builds.
-A clean lint run does not validate formatter, server, schema, or packaging.
+Building Ruff 0.17.6 from source requires Rust 1.98 or later; the project's
+Rust toolchain is 1.100. See the distribution reference for installer paths,
+archive layout, container images, platform packages, and signed binaries.

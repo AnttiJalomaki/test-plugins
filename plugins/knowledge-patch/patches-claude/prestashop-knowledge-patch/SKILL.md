@@ -10,184 +10,193 @@ metadata:
 
 # PrestaShop Knowledge Patch
 
-Use this skill for PrestaShop core, module, theme, Admin API, upgrade,
-storefront, checkout, and store-maintenance work.
-
-## How to use this skill
-
-1. Identify whether the task concerns compatibility, storefront behavior,
-   administration, integrations, or maintenance.
-2. Read the matching topic reference before changing code or planning an
-   upgrade.
-3. Keep experimental and prerelease features clearly marked in any resulting
-   implementation or recommendation.
-4. For a major shop upgrade, test existing modules and themes for compatibility.
-5. For an Admin API integration, verify that every required resource and
-   operation is available.
+Load this skill for PrestaShop integration, module, theme, back-office,
+checkout, deployment, upgrade, and security work. Use the topic references
+for detailed behavior and release-specific attribution.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Compatibility, upgrades, and security](references/compatibility-upgrades-and-security.md) | Runtime and build requirements, installation defaults, Update Assistant, packages, security releases |
-| [Themes and storefront](references/themes-and-storefront.md) | Hummingbird, media, presenters, SEO, products, search, checkout, orders, shipments, discounts |
-| [Admin API, back office, and extensions](references/admin-api-back-office-and-extensions.md) | Admin API coverage, Symfony back office, hooks, module entities, maintenance commands, Extra Properties |
+| [Compatibility, Upgrades, and Security](references/compatibility-upgrades-and-security.md) | Runtime and build requirements, installation, upgrades, maintenance commands, PHP entry points, security fixes, permissions |
+| [Admin API, Back Office, and Extensions](references/admin-api-back-office-and-extensions.md) | API resources, Extra Properties, module hooks, entity discovery, product editing, stock, orders, experimental shipments and discounts |
+| [Themes and Storefront](references/themes-and-storefront.md) | Hummingbird, rendering, images, prices, URLs, search, cart, checkout, country eligibility |
 
-## Breaking and compatibility-sensitive changes
+## Deprecations and compatibility changes
 
-### Test modules and themes before a major upgrade
+- Direct use of `/init.php` is deprecated and subject to stricter checks in
+  9.1.5. Migrate integrations that use it as an entry point.
+- Protection against direct requests to PHP files in 9.0.0 can affect
+  integrations that call those files by URL.
+- `ProductController::getProduct()` can return `null` in 9.1.5. Code using
+  the result should check that a product was found.
+- The legacy product editor has been removed in 9.0.0. Back-office rendering
+  uses Symfony and Twig, including Login, Products, Orders, Attributes,
+  and Statuses.
+- The installer randomizes the database table prefix by default in 9.0.0.
+  Code accessing shop tables must account for the configured prefix.
+  In 9.1.0, deployment automation can use a static prefix.
 
-PrestaShop 9 is based on Symfony 6.4 LTS and supports PHP 8.1 through 8.4.
-Existing modules and themes may need compatibility updates because it is a
-major release, so test them before upgrading a shop.
+## Updates and installation
 
-### Use the only remaining product page
+Update Assistant replaces 1-Click Upgrade and guides staff through backup,
+update, and restore. Version 7 adds a CLI for update automation and more
+detailed requirement checks, logs, and error reports.
 
-The new back-office product page is the only product page in PrestaShop 9.
-The legacy product page has been removed.
+Update Assistant 7.6.0 supports upgrades from 9.0.x to 9.1 and automatically
+uninstalls modules it detects as incompatible with the target version.
+Moving from the 9.1 beta or RC1 to stable requires a fresh installation.
+The back-office module upgrade flow in 9.1.0 downloads the update first
+and installs it in a separate step.
 
-### Resolve the distribution theme dynamically
+In 9.0.0, the Classic download includes Checkout, Account, the back-office
+Marketplace, CloudSync, Shipping, Marketing, and Socials. The Release Creation
+Tool can build a custom installer ZIP that omits those bundled modules.
 
-Fresh PrestaShop 9.1 installations use Hummingbird 2.0 rather than Classic.
-Code that needs the distribution default should call
-`Theme::getDefaultTheme()` instead of hard-coding `classic`.
+## Security-sensitive integration behavior
 
-Theme activation can unhook modules designated by the theme.
+- For client IPs used by maintenance-mode allow-lists, audit logs, and
+  IP-based protections, 8.2.8 corrects how `X-Forwarded-For` is read.
+  Whether or not the shop has updated, configure its front-end reverse
+  proxy, load balancer, or CDN to overwrite `X-Forwarded-For` with the
+  client address it sees.
+- The CSV export, CSV image-import, proxy IP, back-office list-filter, and
+  notification-permission fixes in 8.2.8 also apply in 9.1.5, the final
+  planned 9.1.x release. Notification endpoints require employee read
+  permission on orders, customers, or customer service threads.
+- In 8.2.9 and 9.2.1, downloading a storefront customization file by
+  reference requires the order's secure key. Include it when generating
+  a download link. Attachment downloads are limited to files inside the
+  shop's download directory.
+- In those two releases, Webservice keys can be used only in the shops
+  they are allowed to access; record access is limited to those shops too.
+  Employees need order edit permission to add a product to an existing order.
+- In 9.2.1, disabling or deleting an API client revokes its Admin API access.
+  Scope assignment on API clients is also restricted.
 
-### Account for current toolchain requirements
+See the security reference for archive extraction, theme imports,
+translation uploads, mail template names, SVG validation, and other fixes.
 
-PrestaShop 9.1 supports PHP 8.1 through 8.5 and requires:
+## Runtime and maintenance
 
-- Composer 2
-- Node.js 20
-- NPM 10
+PrestaShop 9.1 supports PHP 8.1 through 8.5 and lists Composer 2, Node.js 20,
+and npm 10 as requirements. Core asset builds default to Node.js 20.19.5.
 
-Core asset builds default to Node.js 20.19.5.
-
-### Treat Admin API coverage as incomplete
-
-The REST/JSON Admin API is built on API Platform, but endpoint coverage remains
-a work in progress. Verify each resource and operation an integration needs.
-
-The API later adds a `discountType` endpoint, position-update handling, and
-combination-endpoint refinements. Integrations targeting the 9.0 API should
-retest these resources against 9.1.
-
-### Plan for changed update behavior
-
-Update Assistant 7.6 supports upgrades from 9.0.x to 9.1. It checks installed
-modules against the target and automatically uninstalls modules it finds
-incompatible.
-
-Beta and RC1 installations cannot be upgraded to final 9.1 with Update
-Assistant; they require a fresh installation.
-
-Regular module upgrades separate download from installation into two steps.
-
-### Apply the security releases
-
-PrestaShop 9.1.5 fixes five security issues and closes the 9.1.x release line
-ahead of 9.2. Shops on the 8.2 branch should update to 8.2.8, which fixes five
-reported vulnerabilities.
-
-## Common development features
-
-### Build on the Admin API
-
-Use the REST/JSON Admin API for store-management integrations and automation,
-subject to checking the required endpoint coverage.
-
-### Add entity fields with Extra Properties
-
-PrestaShop 9.2 introduces native Extra Properties for attaching custom data
-fields to any PrestaShop entity without overrides.
-
-The fields support multistore and multilingual data and are available across
-the Back Office, Front Office, and Admin API.
-
-### Run store-maintenance tasks from the console
-
-Regenerate thumbnails:
+The console in 9.1.0 can regenerate image thumbnails, index search, and
+export module translations to files. Use command help for accepted arguments
+and options:
 
 ```bash
-php bin/console prestashop:thumbnails:regenerate
-```
-
-Build the search index:
-
-```bash
-php bin/console prestashop:search:index
-```
-
-Inspect module-translation export options:
-
-```bash
+php bin/console prestashop:thumbnails:regenerate --help
+php bin/console prestashop:search:index --help
 php bin/console prestashop:module:export-translations --help
 ```
 
-### Use the Hummingbird theme foundation
+Shops can limit debug mode to requests carrying a specific cookie in 9.0.0.
+In 9.2.1, the debug cookie name and value are validated before saving
+the debug mode configuration.
 
-The initial Hummingbird foundation is optional in PrestaShop 9. It uses
-Bootstrap 5, TypeScript, BEM naming, layered SCSS based on CSS `@layer`, and a
-directory layout that moves away from the legacy `_dev` structure.
+## Admin API and module extension points
 
-Bootstrap and PrestaShop-specific styles are separated for overrides.
-Bootstrap dark mode can be enabled with an SCSS variable.
+The Admin API is still under development in 9.0.0. Check that the release
+exposes each resource and operation an integration needs.
 
-### Use standardized front-office presentation
+- In 9.1.0, the API adds a `discountType` endpoint and position updates,
+  and changes product-combination endpoints.
+- Modules can react to enable, disable, and upgrade events and changes
+  made through `Configuration::updateValue()` in 9.1.0.
+- Use `actionUpdateDefaultCombinationAfter` to react when a product's
+  default combination is set. The same release adds hooks for free-shipping
+  price calculation and extension points for storefront country and
+  currency selection.
+- Module entity auto-mapping in 9.1.0 picks up entities in multiple
+  subdirectories under `src/Entity`. In 9.1.5, automatic cleanup also removes
+  nested `index.php` placeholders there.
+- Register `actionNotFound` in a module to react when the storefront handles
+  a 404 in 9.1.5.
 
-Categories, manufacturers, suppliers, and stores are rendered through
-Presenters for a standardized presentation path.
+The front office exposes an experimental Symfony container in 9.0.0
+that developers can use to access services.
 
-An experimental Symfony container is available in the front office. Modules
-using it should treat it as experimental.
+## Theme development and storefront rendering
 
-### Work with shipment-based order management
+The optional Hummingbird theme in 9.0.0 uses Bootstrap 5, TypeScript, BEM
+class names, and a new directory layout replacing `_dev`. Its SCSS uses
+CSS `@layer`, separates Bootstrap styles from shop-specific styles,
+and exposes Bootstrap dark mode through an SCSS variable.
 
-Feature flags under **Advanced Parameters > New & Experimental Features**
-expose shipment-based order management for non-production testing.
+- Fresh 9.1 installations use Hummingbird 2.0. Modules needing the
+  distribution's default theme can call `Theme::getDefaultTheme()`.
+  Theme activation can unhook designated modules.
+- PrestaShop 9.2.0 uses Hummingbird 2.1.2 as its Composer dependency.
+  Use that version when testing storefront compatibility against the release.
+- The 9.1.5 package omits Hummingbird's development files. Use the theme's
+  development sources when rebuilding assets.
+- The storefront supports WebP and AVIF natively in 9.0.0. Categories,
+  manufacturers, suppliers, and stores render through Presenters.
+- In 9.1.5, storefront templates can use core-supplied price variants
+  directly for display. `Image::getCover()` resolves the cover within the
+  current shop; back-office product and combination cover URLs use
+  `small_default`.
 
-A single order can have shipments split, merged, and switched between
-carriers instead of duplicating the order for each carrier. A shipment with a
-tracking number cannot be split.
+## URLs, search, and indexing
 
-### Work with the experimental discount model
+- Default product URLs omit the category segment in 9.0.0. Product
+  breadcrumbs follow the category through which the shopper reached the product.
+- In 9.0.0, shops can omit the default language's URL prefix so adding another
+  language does not require redirects for the original language's URLs.
+- Inactive categories can use permanent (301) or temporary (302) redirects.
+  Filtered product listing pages are excluded from indexing in 9.0.0.
+- In 9.1.0, storefront search accepts special characters in queries, and
+  Ajax controllers are marked `noindex`.
+- In 9.1.5, **Schema of URLs** settings can be saved per shop in multistore.
+  CMS page, CMS category, manufacturer, and supplier URLs omit the meta title;
+  product URLs omit an empty EAN-13 segment. Search indexing preserves word
+  boundaries when stripping HTML from indexable content.
 
-The feature-flagged discount system replaces legacy cart rules with Catalog,
-Cart, Free Shipping, and Free Gift discount types.
+## Checkout and order behavior
 
-It supports priorities, validity dates, automatic or promo-code application,
-customer and group limits, product-combination selection, and combined
-product, category, brand, supplier, country, and attribute conditions.
+- Shoppers can check out as guests even if they already have a customer
+  account in 9.0.0. Staff can create guest customers in the back office
+  for manual orders.
+- In 9.1.0, cart and order flows check that the selected country is enabled.
+  Multistore storefront country lists include only countries served by
+  active carriers.
+- A cart discount is labeled as free shipping only when it grants it;
+  a zero reduction amount alone does not trigger the label in 9.1.0.
+- Moving an order to a paid status records a payment even with invoicing
+  disabled in 9.1.0. The back-office order summary always shows the tax total.
+- In 8.2.9 and 9.2.1, concurrent checkouts of the same cart are prevented
+  from creating duplicate orders. Order validation claims cart-rule quantity
+  when it checks availability.
 
-Customizable products cannot be selected as free gifts.
+## Experimental shipments and discounts
 
-### Preserve special characters in search
+In 9.1.0, enable multi-carrier shipping or redesigned discounts under
+**Advanced Parameters > New & Experimental Features** for testing outside
+production.
 
-Front-office search queries accept special characters. Custom search
-integrations should preserve them rather than assuming core search rejects or
-strips them.
+Experimental multi-carrier shipping lets one order contain shipments with
+different carriers. Staff can change a shipment's carrier, merge shipments,
+or split shipments that have no tracking number.
 
-### Treat native one-page checkout as prerelease
+In the experimental discount system, Catalog, Cart, Free Shipping, and
+Free Gift discounts replace legacy cart rules, with priorities, validity
+dates, usage and eligibility limits, and automatic or promo-code application.
+Conditions can combine products and specific combinations, categories,
+brands, suppliers, countries, attributes, and features. Free Gift discounts
+exclude customizable products.
 
-PrestaShop 9.2 introduces the native `ps_onepagecheckout` module, which puts
-the complete checkout flow on one page. It first appears in the 9.2 beta and
-should be treated as prerelease functionality until the stable release.
+With the discount feature flag enabled in 9.1.5, the back office uses
+`GET /discount-types`. The Discount V2 form offers the highlight option
+and lets staff change the discount status on the edit page.
 
-## Operational reminders
+## Features introduced in the beta
 
-- Debug mode can be restricted to users carrying a specific cookie.
-- Installation can explicitly use a static database prefix when a
-  deterministic prefix is needed.
-- Fresh installations otherwise randomize the database table prefix by
-  default.
-- Direct access to PHP files is protected.
-- Ajax controllers are marked `noindex`.
-- Product URLs omit the category by default.
-- Filtered product-listing pages are excluded from indexing.
-- Guest ordering is available even when an account already exists.
-- Applying a paid order status registers a payment even when invoicing is
-  disabled.
-- Order summaries always show the tax total.
+The PrestaShop 9.2 beta introduces Extra Properties: native custom fields
+for any entity without requiring overrides, with multistore and multilingual
+data across the back office, storefront, and Admin API.
 
-Use the topic references for the complete conditions and related behavior.
+The same beta includes `ps_onepagecheckout`, a native module putting the
+entire storefront checkout on one page. The Ask AI assistant is available
+to test in that beta.

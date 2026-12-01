@@ -1,0 +1,17 @@
+{
+  "patch": "smoltcp-knowledge-patch",
+  "target": "codex",
+  "source": "codex",
+  "built_at": "2026-12-01T02:18:24Z",
+  "streams": {
+    "codex": "codex-gpt-6.2-sol"
+  },
+  "batches": {
+    "0.13.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    }
+  },
+  "retire_candidates": []
+}

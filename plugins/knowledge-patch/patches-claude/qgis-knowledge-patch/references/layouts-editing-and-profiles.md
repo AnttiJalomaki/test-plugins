@@ -1,136 +1,165 @@
 # Layouts, editing, and profiles
 
-Use this reference for digitizing, form behavior, merge policies, layout
-legends and charts, atlas framing, Geospatial PDF export, and elevation-profile
-persistence and presentation.
+## Layout labels, legends, grids, and scale bars
 
-## Snapping in the Georeferencer (since 3.42)
+### Fitting a layout label to its text (3.42)
 
-The Georeferencer includes snapping options and the Advanced Digitizing panel
-for placing reference points against existing geometry.
+Double-click a layout label's resize handle to fit the item to its text while keeping the opposite side fixed. Double-clicking the bottom-right handle, for example, keeps the top-left corner anchored.
 
-## Value-relation sorting (since 3.42)
+### Layout legend wrapping (3.44)
 
-Value Relation widgets can reverse their order or sort choices by a specified
-field.
+Set **Auto-wrap after** on a layout legend to wrap legend text at a fixed width in millimeters.
 
-## Per-layer elevation-profile tolerance (since 3.42)
+### Layout legend synchronization (4.0)
 
-A vector layer's elevation properties can set `custom tolerance`, overriding
-the elevation-profile widget's global tolerance for that layer.
+The layout legend's synchronization modes are **Synchronize to All Project Layers**, **Synchronize to Visible Layers**, and **Manual Layer Selection**, and **Reset** rebuilds the legend in the selected mode. Visible-layer mode uses layer visibility from the linked map or project tree regardless of map extent, and is the default for new legends unless changed in **Options → Layout**.
 
-## Auto-wrapped layout legends (since 3.44)
+### Automatic layout legend inclusion (4.0)
 
-Layout legend text can wrap automatically after a configured line length
-measured in millimeters.
+Clear **Include automatically in print layout legend items** in a layer's **Legend** properties to omit a vector, raster, mesh, or point cloud layer from automatic legends. The setting is on by default.
 
-## Per-field merge policies (since 3.44)
+### Data-defined layout grid annotation visibility (4.0)
 
-Field configuration controls the initial value used by Merge Features.
-Policies include:
+A grid annotation visibility expression can use `@grid_axis`, `@grid_number`, and the per-axis `@grid_count` and one-based `@grid_index`. This expression hides the first and last annotations on each axis.
 
-- Numeric Sum, Minimum, Maximum, and Geometry Weighted values.
-- Default Value.
-- Unset Field, falling back to the provider default or first feature.
-- Largest Geometry, based on length, area, or part count.
-- Set to Null.
+```qgis
+@grid_index > 1 AND @grid_index < @grid_count
+```
 
-## Project-wide scale calculation methods (since 3.44)
+### Layout scale bar unit placement (2026-11-qgis-release-notes)
 
-Projects calculate scale at the map top, bottom, middle, horizontal average,
-or equator. The choice affects new layout scale bars, displayed and API values
-such as `@map_scale`, scale-based visibility, Processing map renders, and
-server renders. It does not affect symbol sizes in map units. Equator mode is
-latitude-independent only for degree-based CRSs.
+Place the unit label relative to the bar or the first or last distance label, or prefix or suffix every distance label with the unit.
 
-## Profile subsection indicators (since 3.44)
+## Atlas clipping, pictures, and PDF exports
 
-Elevation profiles and Print Layout profile elements can show subsection
-indicators as vertical lines with custom symbology.
+### Atlas map frames and coverage rendering (4.0)
 
-## Feature arrays along a line (since 4.0)
+Use atlas frame clipping to reshape a layout map item's frame to the current polygon atlas feature. A separate atlas option limits coverage layer rendering to the current feature.
 
-A map tool can copy point, line, or polygon features into an array distributed
-along a line.
+### Shape clipping for layout pictures (4.2)
 
-## Layout-legend synchronization modes (since 4.0)
+In the picture item's properties, enable clipping and select a shape item to mask the picture. The picture source can be static or driven by an atlas feature.
 
-The former Auto update checkbox is replaced by All Project Layers, Visible
-Layers, and Manual Layer Selection. Reset replaces Update All. New legends
-default to Visible Layers, which follows visibility and layer-tree changes but
-does not filter by map extent. A global layout option can restore the previous
-default.
+### Layer-tree export in Geospatial PDFs (4.2)
 
-## Data-defined layout-grid annotations (since 4.0)
+In a print layout with unlocked map layers, export a Geospatial PDF using the project layer tree to preserve nested groups, layer names, order, and visibility, including initially hidden layers. Group layers become single PDF layers, and one export option controls feature attributes for the entire tree.
 
-Each grid annotation can be shown or hidden by expression using `@grid_axis`,
-`@grid_number`, `@grid_count`, and one-based per-axis `@grid_index` variables.
+## Layout charts
 
-## Atlas frame and coverage controls (since 4.0)
+### Data-driven layout charts (4.0)
 
-An atlas polygon can reshape a layout map item's frame for clipping and
-masking. A separate atlas option renders only the current coverage feature,
-avoiding expressions that suppress the other coverage features.
+Add a chart item to a print or atlas layout, choose a source layer, and choose a chart type such as pie, bar, or line. Define each series with X and Y expressions and an optional filter, and set source feature order to control the order in bar and line charts.
 
-## Data-driven layout charts (since 4.0)
+### Layout charts from layer symbology (4.2)
 
-Print and atlas layouts can contain chart items whose X and Y series come from
-source-layer expressions. Bar and line charts support filtering and ordered
-iteration; pie charts are also available.
+A layout chart can derive X categories from the source vector renderer and optionally use its symbol colors. Leave the series blank to count matching features, or set a Y expression to sum its values within each category.
 
-## Bézier, chamfer, and fillet digitizing (since 4.0)
+## Feature digitizing and annotations
 
-The poly-Bézier/freeform map tool creates NURBS curves by dragging anchors and
-handles; `Alt`+click resets a point's handles. Polygon digitizing includes
-chamfer and fillet tools. CAD floaters can display Cartesian or ellipsoidal
-area and total length/perimeter. Digitizing stays Cartesian, so its ellipsoidal
-display can differ.
+### Feature arrays along a line (4.0)
 
-## Raw attribute copying (since 4.0)
+The map tool for copying features in an array along a line supports point, line string, and polygon features.
 
-Attribute tables and Identify Results can copy the literal provider value
-instead of the represented value produced by locale formatting, expressions,
-or display relations.
+### Bézier digitizing and export (4.0)
 
-## Per-field remembered form values (since 4.0)
+Use the poly-Bézier/freeform digitizing mode to create NURBS curves, dragging to add an anchor with handles and using **Alt+click** to reset its handles. When writing to OGR, `QgsVectorFileWriter` converts NURBS curves to line strings.
 
-Attribute forms show a pin indicating whether the last captured value will be
-reused and let the user toggle it. Layer form configuration sets session reuse
-policies and their defaults or disables reuse for every field.
+### Area and perimeter while digitizing (4.0)
 
-## Automatic layout-legend inclusion (since 4.0)
+The Advanced Digitizing floater can show area and total length or perimeter using Cartesian or ellipsoidal measurements. CAD construction uses Cartesian coordinates, so the ellipsoidal display can differ from the construction measurements.
 
-Vector, raster, mesh, and point-cloud layer properties have an enabled-by-default
-setting that controls whether the layer is added automatically to print-layout
-legends.
+### Editing selected annotations (4.0)
 
-## Persistent and synchronized elevation profiles (since 4.0)
+Hold **Shift** in the annotation selection tool to toggle items in the selection. Move selected items by mouse or keyboard, delete them, or use the handles to resize or rotate them.
 
-Save elevation profiles in the project and reopen, rename, or remove them via
-the project-level profile manager. Opt-in Synchronize Layers to Project mode
-mirrors groups, layer order, and the main layer tree into a profile.
-`QgsLayerTreeCustomNode` lets APIs represent non-layer application objects in
-layer trees.
+### Resizing rotated annotations (2026-11-qgis-release-notes)
 
-## Renderer-derived layout charts (since 4.2)
+Drag a rotated corner handle to resize an annotation while keeping the opposite corner fixed on screen. The edit operation that sets the resulting bounds is `QgsAnnotationItemEditOperationSetItemBounds`.
 
-Layout charts can derive X-axis categories from a source vector layer's
-renderer and reuse its symbol colors. A blank series counts matching features;
-a Y expression can instead sum a field or calculated value.
+## Attribute forms, merge policies, and clipboard values
 
-## Shape-clipped layout pictures (since 4.2)
+### Value Relation sorting (3.42)
 
-A layout picture can be clipped by a shape item. Both pictures and shapes may
-be driven dynamically by atlas attributes.
+The Value Relation widget can sort choices by a specified field and reverse the sort order.
 
-## Layer-tree-aware Geospatial PDFs (since 4.2)
+### Copying form widget configurations (3.42)
 
-Print-layout Geospatial PDF export can preserve project groups, nesting, order,
-names, visibility, and group layers when the map item has no locked layers.
-Visible and invisible project layers are exported. Attributes are enabled for
-all layers or none, and mutually exclusive groups are unsupported.
+Use the **Available Widgets** context menu in vector layer properties to copy a widget configuration and paste it onto another field. The source and destination can be in different layers or QGIS instances.
 
-## Processing actions in custom UI (since 4.2)
+### Attribute form designer field names and aliases (3.44)
 
-Assign a Processing algorithm to a user-defined menu or toolbar. Triggering
-the action opens the algorithm's parameter and execution dialog.
+The **Available Widgets** and **Form Layout** panels can switch between field names and aliases. The drag-and-drop designer's search filters both panels by name or alias, and Form Layout highlights orphan fields.
+
+### Per-field merge policies (3.44)
+
+In **Layer Properties → Attributes Form → Policies**, set how **Merge Features** prepopulates each field. Numeric fields can use sum, geometry-weighted average, minimum, or maximum, and other policies can use the QGIS default, unset the field for a provider default, set NULL, or take the value from the largest geometry by line length, polygon area, or multipoint part count.
+
+### Raw attribute values on the clipboard (4.0)
+
+Use **Copy Raw Cell Content** in an attribute table or the Identify Results interface to copy the source value before locale formatting, display expressions, or foreign-key label substitution.
+
+### Remembered attribute form values (4.0)
+
+Use the pin on an attribute form field to toggle whether its last captured value is reused. Form configuration controls session-level reuse, the default pin state, and whether reuse is disabled for the whole layer.
+
+### Editing attributes from QML forms (2026-11-qgis-release-notes)
+
+The attribute form's QML widget can edit the current feature and react to changes in `currentFormFeature` and in the form's editable state.
+
+## Georeferencing and layer naming
+
+### Georeferencer snapping (3.42)
+
+Use the Georeferencer's snapping options and Advanced Digitizing panel when placing reference points.
+
+### BigTIFF in the Georeferencer (3.42)
+
+Use the Georeferencer's `BIGTIFF` writing option for outputs that need BigTIFF.
+
+### Renaming a saved scratch layer (4.0)
+
+When saving a scratch layer to a GeoPackage under a different name, use the message bar prompt to rename the layer in the layer tree as well.
+
+## Elevation profile management and rendering
+
+### Project-stored elevation profiles (4.0)
+
+Elevation profiles are saved in the project and can be reopened after loading it. Use the **Elevation Profile Manager** to view, rename, or remove saved profiles.
+
+### Elevation profile layer synchronization (4.0)
+
+Enable **Synchronize Layers to Project** in a profile's settings to follow the main project layer tree, including groups and order, as it changes. Synchronization is off by default.
+
+### Per-layer elevation profile tolerance (3.42)
+
+Set a vector layer's `custom tolerance` elevation property to override the global tolerance from the elevation profile widget for that layer.
+
+### Continuous point cloud elevation profiles (4.0)
+
+Render a point cloud profile as a continuous elevation line and increase the tolerance if the profile samples too few points.
+
+### Elevation profile subsection indicators (3.44)
+
+Mark subsection boundaries with vertical lines in the Elevation Profile view or in profile items in print layouts. The indicators can use custom symbology.
+
+### Elevation profile scale ratio (4.0)
+
+Set the distance-to-elevation scale ratio in profile settings and enable the plot's lock to use that ratio while zooming. The default locked ratio is 1:1.
+
+### Fixed scales for layout elevation profiles (2026-11-qgis-release-notes)
+
+Choose **Fixed Scales** to set distance and elevation axis scales independently, with an optional minimum elevation that anchors the vertical axis. Use **Manual Ranges** to enter the distance and elevation bounds directly.
+
+### Elevation profiles in 3D (4.2)
+
+Enable **Show Profile in 3D Views** in the profile plot settings to display the profile using the data's minimum and maximum Z values along the profile curve. Moving the cursor over the plot highlights its corresponding position in 3D.
+
+## Elevation controller limits and API
+
+### Elevation controller limits and defaults (2026-11-qgis-release-notes)
+
+Set elevation limits from the current layer or all project layers in the controller settings. Without a project-defined range, the controller starts with rounded limits from canvas layers, using elevation band statistics for rasters. The slider snaps to round steps and nearby significant layer elevations.
+
+### Elevation controller API (2026-11-qgis-release-notes)
+
+Use `QgsElevationControllerWidget::setMapCanvas()` to supply the current layer and the canvas layers used to initialize the limits. Use `QgsElevationUtils::calculateZRangeForLayers()` to calculate the elevation range for a list of layers.

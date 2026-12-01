@@ -1,199 +1,128 @@
 # Upgrades and Breaking Changes
 
-Use this reference to plan upgrade order, configuration rewrites, API rebuilds,
-and platform or store-format migration.
+## Urgent point-release upgrades
 
-## Required maintenance releases
+### Upgrade past 2025.06 (2025.06)
 
-### Checkpoint deadlock in 2025.06
+For production deployments on 2025.06, upgrade to 2025.06.1 or later to avoid sporadic checkpoint deadlocks.
 
-The base `2025.06` release can sporadically deadlock on the checkpoint mutex.
-Run production deployments on `2025.06.1` or later, where the defect is fixed.
+### Upgrade to 2026.07.1 (2026.07.0)
 
-### Block-format UTF-8 defect in 2026.07.0
+Use 2026.07.1 in place of 2026.07.0. The latter introduced a block-format UTF-8 encoding bug that can cause `trim()` queries to fail and leave stored string data unreadable.
 
-Neo4j `2026.07.0` has a block-format UTF-8 defect that can cause unexpected
-failures in Cypher `trim()` and, in some cases, make stored string data
-unreadable. Upgrade affected installations to `2026.07.1`.
+## Store-format migrations
 
-## Discovery migration gate
+### High_limit migration deadline (2026.06.0)
 
-Neo4j 2025.01 removes discovery service v1. A cluster must complete its v1-to-v2
-transition before upgrading. Internal discovery traffic moves from port `5000`
-to `6000`, and settings move as follows:
+The next LTS is the final release that can read, write, or migrate `high_limit` stores. Migrate them offline to the `block` format before upgrading past that LTS, because `high_limit` databases fail to start on later releases.
 
-```text
-dbms.cluster.discovery.v2.endpoints -> dbms.cluster.endpoints
-dbms.kubernetes.discovery.v2.service_port_name -> dbms.kubernetes.discovery.service_port_name
-server.discovery.advertised_address -> server.cluster.advertised_address
-server.discovery.listen_address -> server.cluster.listen_address
-```
+### Standard store format
 
-The old `*.v2.*` names remain accepted for the 5.26-to-2025.01 migration, but
-should be replaced. These migration procedures are removed without replacement:
+The `standard` store format is deprecated as of 5.23.
 
-```text
-dbms.cluster.moveToNextDiscoveryVersion()
-dbms.cluster.showParallelDiscoveryState()
-dbms.cluster.switchDiscoveryServiceVersion()
-```
+## Cluster discovery and server configuration
 
-The removal means an operator cannot defer the discovery transition until
-after upgrading.
+### Discovery v2 prerequisite
 
-## Groups become tags
+Complete the migration from discovery v1 to v2 on 5.26 LTS before upgrading to 2025.01. The upgrade removes discovery v1 and its port `5000`, so use port `6000` for internal cluster traffic. [Discovery migration guide](https://neo4j.com/docs/operations-manual/5/clustering/setup/discovery/#clustering-discovery-v1-to-v2)
 
-Replace `connect-randomly-to-server-group` and
-`connect-randomly-within-server-group` with their `*-server-tags` forms. Rename
-the related settings:
+### Cluster discovery settings
 
-```text
-db.cluster.raft.leader_transfer.priority_group -> db.cluster.raft.leader_transfer.priority_tag
-server.cluster.catchup.connect_randomly_to_server_group -> server.cluster.catchup.connect_randomly_to_server_tags
-server.groups -> initial.server.tags
-```
+Use `server.cluster.advertised_address` to supply endpoints to the discovery resolver, and use `server.cluster.listen_address` for the bind address. The `server.discovery.advertised_address` and `server.discovery.listen_address` settings are removed, while the two old v2 setting names still work during migration from 5.26.
 
-## Configuration removals and replacements
+- Update `dbms.cluster.discovery.v2.endpoints` to `dbms.cluster.endpoints`.
+- Update `dbms.kubernetes.discovery.v2.service_port_name` to `dbms.kubernetes.discovery.service_port_name`.
+- Remove the old v1 keys `dbms.cluster.discovery.log_level`, `dbms.cluster.discovery.type`, `dbms.cluster.discovery.endpoints`, `dbms.cluster.discovery.version`, and `dbms.kubernetes.service_port_name`.
 
-Neo4j 2025.01 replaces:
+### Server tags for placement and catch-up
 
-```text
-db.logs.query.annotation_data_as_json_enabled -> db.logs.query.annotation_data_format
-dbms.cluster.catchup.client_inactivity_timeout -> dbms.cluster.network.client_inactivity_timeout
-server.max_databases -> dbms.max_databases
-```
+Use `initial.server.tags` in place of `server.groups` and `db.cluster.raft.leader_transfer.priority_tag` in place of `db.cluster.raft.leader_transfer.priority_group`. Rename the catch-up setting to `server.cluster.catchup.connect_randomly_to_server_tags` and switch the `connect-randomly-to-server-group` and `connect-randomly-within-server-group` strategies to `connect-randomly-to-server-tags` and `connect-randomly-within-server-tags`, respectively.
 
-The following settings are removed without replacements:
+### Removed server settings
 
-```text
-db.tx_state.memory_allocation
-dbms.cluster.discovery.log_level
-dbms.cluster.discovery.type
-dbms.cluster.discovery.endpoints
-dbms.cluster.discovery.version
-dbms.kubernetes.service_port_name
-initial.dbms.database_allocator
-server.memory.off_heap.block_cache_size
-server.memory.off_heap.max_cacheable_block_size
-server.memory.off_heap.transaction_max_size
-```
+Update existing configuration before starting 2025.01.
 
-Also migrate the deprecated `server_policies` load-balancing plugin and its
-`dbms.routing.load_balancing.plugin` setting. The settings
-`server.db.query_cache_size`, `dbms.security.oidc.<provider>.auth_params`, and
-`dbms.security.oidc.<provider>.client_id` are deprecated as well.
+- Replace `db.logs.query.annotation_data_as_json_enabled` with `db.logs.query.annotation_data_format`, `dbms.cluster.catchup.client_inactivity_timeout` with `dbms.cluster.network.client_inactivity_timeout`, and `server.max_databases` with `dbms.max_databases`.
+- Remove `initial.dbms.database_allocator`, `db.tx_state.memory_allocation`, and the `server.memory.off_heap.block_cache_size`, `server.memory.off_heap.max_cacheable_block_size`, and `server.memory.off_heap.transaction_max_size` settings.
 
-## New-install defaults
+### Configuration defaults
 
-These changes apply to new installations and to upgrades that replace existing
-configuration files:
+New installations and upgrades that replace existing config files pick up these 2025.01 defaults.
 
-```text
-db.logs.query.annotation_data_format: CYPHER -> JSON
-server.metrics.csv.rotation.compression: NONE -> ZIP
-server.panic.shutdown_on_panic: false -> true
-server.logs.config: conf/server-logs.xml -> server-logs.xml
-server.logs.user.config: conf/user-logs.xml -> user-logs.xml
-```
+- `db.logs.query.annotation_data_format` changes from `CYPHER` to `JSON`.
+- `dbms.databases.seed_from_uri_providers` defaults to `CloudSeedProvider` alone, dropping `S3SeedProvider` from the default list.
+- `server.metrics.csv.rotation.compression` changes from `NONE` to `ZIP`.
+- `server.panic.shutdown_on_panic` changes from `false` to `true`.
 
-Relative `server.logs.config` and `server.logs.user.config` paths are resolved
-from `server.directories.configuration`, not
-`server.directories.neo4j_home`. Retained configuration does not silently gain
-the new-install values.
+## Administration procedure migrations
 
-Starting in 2026.02, the packaged `neo4j.conf` explicitly sets
-`db.query.default_language=CYPHER_25`; new deployments using that file default
-newly created databases to Cypher 25.
+### Removed Enterprise procedures
 
-## Removed public Java surface
+Remove calls to `dbms.cluster.moveToNextDiscoveryVersion()`, `dbms.cluster.showParallelDiscoveryState()`, `dbms.cluster.switchDiscoveryServiceVersion()`, and `dbms.setDatabaseAllocator()` from automation targeting 2025.01.
 
-Neo4j 2025.01 removes public Java symbols tied to retired allocators, groups,
-discovery, Raft, transaction memory, and query annotations:
+### Database recreation procedure
 
-```text
-EnterpriseEditionSettings.{initial_database_allocator,server_groups,server_max_number_of_databases}
-WaitResponseState
-ClusterSettings.{DEFAULT_CLUSTER_STATE_DIRECTORY_NAME,DEFAULT_DISCOVERY_PORT,DEFAULT_RAFT_PORT,DEFAULT_TRANSACTION_PORT,catchup_connect_randomly_to_server_group,raft_leader_transfer_priority_group}
-ClusterBaseSettings.DEFAULT_DISCOVERY_PORT
-ClusterNetworkSettings.catchup_client_inactivity_timeout
-ParallelDiscoveryMode
-RemotesResolver.Type
-RemotesResolver.init(Type,Configuration,LogProvider)
-ClusterAddressSettings.discovery_advertised_address
-DiscoverySettings.{discovery_endpoints,discovery_listen_address,discovery_log_level,discovery_type,discovery_version}
-KubernetesSettings.kubernetes_service_port_name
-RaftSettings.{DEFAULT_CLUSTER_STATE_DIRECTORY_NAME,DEFAULT_RAFT_PORT}
-SeedDownloadStreamWrapper
-SeedProviderDependencies
-GraphDatabaseSettings.{TransactionStateMemoryAllocation,log_queries_annotation_data_as_json,tx_state_max_off_heap_memory,tx_state_memory_allocation,tx_state_off_heap_block_cache_size,tx_state_off_heap_max_cacheable_block_size}
-```
+Use `dbms.recreateDatabase()` in place of `dbms.cluster.recreateDatabase()`, deprecated as of 2025.04.
 
-Replace removed `com.neo4j.dbms.seeding.SeedProvider` with
-`DatabaseSeedProvider`. The server-side Notification API and Result Core
-`getNotifications()` are separately deprecated from 5.26; Java integrations
-should stop using them.
+### Database quarantine procedure
 
-## Logging and metric compatibility
+Cypher 25 removes `dbms.quarantineDatabase()`. Use `dbms.unquarantineDatabase()` to clear quarantine.
 
-The default `debug.log` format changes from text to JSON. Keep the default
-appender for supportability; add another appender if a second format is needed.
-Consumers of the default file must accept JSON.
+### Uncordoning servers
 
-The old `causal_clustering.core` Raft series for indexes, term, leadership,
-retries, in-flight cache, prefetch buffering, message processing, replication,
-and last-leader messages are removed in favor of Raft metrics. The three
-`causal_clustering.read_replica.pull_update*` metrics move to store-copy
-metrics. Six discovery-v1 series under `cluster.discovery` have no replacement.
+Cypher 25 removes `dbms.cluster.uncordonServer()`. Use `ENABLE SERVER 'server-1'` with the server's name.
 
-Rename `<prefix>.store.size.total` to `<prefix>.store.size.full` in dashboards
-and alerts.
+### Routing table procedure
 
-## Supported-platform transitions
+Use `dbms.routing.getRoutingTable()`. The old `dbms.cluster.routing.getRoutingTable()` procedure is deprecated as of 5.21.
 
-Neo4j 2025.01 removes support for macOS 11 and 12, the Amazon Linux 2022 AMI,
-Ubuntu Server 16.04, 18.04, and 20.04, and Windows Server 2016 and 2019.
+### Upgrade procedures
 
-Further retirement notices require advance planning:
+Cypher 25 removes `dbms.upgrade()` and `dbms.upgradeStatus()`.
 
-- Ubuntu Server 22.04, macOS 15 Sequoia, CentOS Stream 9, and Windows Server
-  2022 are deprecated in `2026.05.0` and will be removed later.
-- From 2026.05, `debian:bullseye-slim` and
-  `redhat/ubi9-minimal:latest` are unsupported as base images.
-- CentOS Stream 8.x and SysV init scripts are deprecated from 2026.01.
-- RHEL 8.x, Debian 11.x, macOS 13 Ventura, and macOS 14 Sonoma are deprecated
-  from 2025.10 and supported only through the 2026 LTS.
+### Secondary replication procedure
 
-## Administrative procedure removals
+Cypher 25 removes `dbms.cluster.readReplicaToggle()`. Use `dbms.cluster.secondaryReplicationDisable()`.
 
-`dbms.setDatabaseAllocator()` is removed without replacement. Cypher 25 also
-removes deprecated `dbms.upgrade()` and `dbms.upgradeStatus()`; remove these
-calls from administrative automation.
+## Java extension migrations
 
-Cluster entry points migrate as follows:
+### Removed Java cluster and administration APIs
 
-```text
-dbms.cluster.recreateDatabase() -> dbms.recreateDatabase()
-dbms.cluster.routing.getRoutingTable() -> dbms.routing.getRoutingTable()
-dbms.cluster.uncordonServer() -> ENABLE SERVER
-dbms.cluster.readReplicaToggle() -> dbms.cluster.secondaryReplicationDisable()
-dbms.quarantineDatabase() -> dbms.unquarantineDatabase()
-```
+Custom extensions targeting 2025.01 must remove references to these public API symbols.
 
-## TLS and seed-provider behavior
+- `com.neo4j.configuration.EnterpriseEditionSettings` loses `initial_database_allocator`, `server_groups`, and `server_max_number_of_databases`.
+- `com.neo4j.configuration.ClusterSettings` loses `DEFAULT_CLUSTER_STATE_DIRECTORY_NAME`, `DEFAULT_DISCOVERY_PORT`, `DEFAULT_RAFT_PORT`, `DEFAULT_TRANSACTION_PORT`, `catchup_connect_randomly_to_server_group`, and `raft_leader_transfer_priority_group`.
+- `com.neo4j.configuration.ClusterBaseSettings.DEFAULT_DISCOVERY_PORT`, `com.neo4j.configuration.ClusterNetworkSettings.catchup_client_inactivity_timeout`, and `com.neo4j.configuration.ClusterAddressSettings.discovery_advertised_address` are removed.
+- `com.neo4j.configuration.DiscoverySettings` loses `discovery_endpoints`, `discovery_listen_address`, `discovery_log_level`, `discovery_type`, and `discovery_version`. `com.neo4j.configuration.KubernetesSettings` loses `kubernetes_service_port_name`.
+- `com.neo4j.configuration.RaftSettings` loses `DEFAULT_CLUSTER_STATE_DIRECTORY_NAME` and `DEFAULT_RAFT_PORT`.
+- `com.neo4j.causalclustering.discovery.parallel.ParallelDiscoveryMode` and `com.neo4j.dbms.procedures.wait.WaitResponseState` are removed. `com.neo4j.causalclustering.discovery.resolve.RemotesResolver` loses its nested `Type` and the `init(Type, org.neo4j.graphdb.config.Configuration, org.neo4j.logging.LogProvider)` overload.
 
-`dbms.ssl.policy.*.verify_hostname` changes its default from `false` to `true`.
-After upgrading, TLS policies verify peer hostnames unless retained
-configuration explicitly fixes the value.
+### Removed Java graph settings APIs
 
-`URLConnectionSeedProvider` no longer accepts `file` locations in Cypher 5 or
-Cypher 25. Use `FileSeedProvider` for filesystem seeds.
+`org.neo4j.configuration.GraphDatabaseSettings` loses `TransactionStateMemoryAllocation`, `log_queries_annotation_data_as_json`, `tx_state_max_off_heap_memory`, `tx_state_memory_allocation`, `tx_state_off_heap_block_cache_size`, and `tx_state_off_heap_max_cacheable_block_size`.
 
-## Store-format deadline
+### Java seed-provider extensions
 
-The next LTS is the last release that can read, write, or migrate `high_limit`
-databases. Migrate them offline to Block format before upgrading beyond that
-LTS. A remaining `high_limit` database fails to start and has no compatibility
-fallback.
+Port extensions from `com.neo4j.dbms.seeding.SeedProvider` to `DatabaseSeedProvider`. The old `SeedDownloadStreamWrapper` and `SeedProviderDependencies` types are also removed. [Seed-provider extension guide](https://neo4j.com/docs/java-reference/current/extending-neo4j/project-setup/#_databaseseedprovider)
 
-The `standard` store format has been deprecated since 5.23. Do not select it
-for new databases, and plan to move existing stores away from it.
+### Server-side Java notifications
+
+The server-side Java `Notification` API and the Core API's `Result.getNotifications()` method are deprecated as of 5.26.
+
+## Platforms, containers, and service management
+
+### Operating system support
+
+2025.01 drops support for macOS 11 and 12, Amazon Linux 2022 AMI, Ubuntu Server 16.04, 18.04, and 20.04, and Windows Server 2016 and 2019.
+
+### Deprecated platforms and their support cutoff
+
+As of 2026.05.0, Ubuntu Server 22.04, macOS 15 (Sequoia), CentOS Stream 9, and Windows Server 2022 are deprecated. They remain supported through the 2026 LTS; support will be removed in a future release. The same cutoff applies to CentOS Stream 8.x, Red Hat Enterprise Linux 8.x, Debian 11.x, macOS 13 Ventura, and macOS 14 Sonoma.
+
+### Docker base images
+
+Starting in 2026.05, deployments based on `debian:bullseye-slim` or `redhat/ubi9-minimal:latest` are unsupported.
+
+### SysV init scripts
+
+The Linux distribution's SysV scripts under `/etc/rc.d/init.d/` or `/etc/init.d/` are deprecated as of 2026.01. Use the distribution's `systemd` service management.

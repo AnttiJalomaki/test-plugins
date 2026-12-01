@@ -1,51 +1,54 @@
 # Dependency and release compatibility
 
-## Minimum supported Rust version
+## Cargo features
 
-The axum 0.8 line raises its compiler requirement in stages:
+### Explicit axum-extra utility features (0.12.0)
 
-| Axum release | Minimum Rust version |
-| --- | --- |
-| 0.8.0 | 1.75 |
-| 0.8.5 | 1.78 |
-| 0.8.9 | 1.80 |
+Enable `cached` for `Cached`, `optional-path` for `OptionalPath`, and `with-rejection` for `WithRejection`. The handler, middleware, and routing utilities require `handler`, `middleware`, and `routing`, respectively.
 
-Set the workspace toolchain and package `rust-version` for the newest selected axum release, not merely for the start of the 0.8 series.
+```toml
+[dependencies]
+axum-extra = { version = "0.12", features = ["cached", "with-rejection"] }
+```
 
-## Yanked releases
+### Removed axum-extra `async-stream` feature (0.12.0)
 
-Do not newly pin these releases:
+Remove `async-stream` from your `axum-extra` dependency's feature list when upgrading to 0.12.
 
-| Crate | Yanked release | Reason given |
-| --- | --- | --- |
-| `axum` | 0.8.2 | It introduced an unforeseen breaking change. |
-| `axum-core` | 0.5.1 | It introduced an unforeseen breaking change. |
-| `axum-extra` | 0.11.0 | It introduced an unforeseen breaking change. |
+### Typed routing enables routing in axum-extra
 
-Choose another compatible release from the relevant line.
+Starting in 0.12.3, selecting the `typed-routing` feature also enables `routing`, so typed-routing users can omit a separate `routing` entry from the feature list.
 
-## Axum-extra 0.12 feature selection
+### Multipart requires an explicit axum-extra feature
 
-Version 0.12 gates utilities behind explicit features:
+From 0.10.0, enable axum-extra's `multipart` Cargo feature to use `axum_extra::extract::Multipart`.
 
-| Utility family | Feature |
-| --- | --- |
-| `Cached` | `cached` |
-| Handler utilities | `handler` |
-| Middleware utilities | `middleware` |
-| `OptionalPath` | `optional-path` |
-| Routing utilities | `routing` |
-| `WithRejection` | `with-rejection` |
+## Protobuf compatibility
 
-The accidentally exposed `async-stream` feature has been removed. Since axum-extra 0.12.3, selecting `typed-routing` also selects `routing`.
+### axum-extra Protobuf uses prost 0.14 (0.12.0)
 
-Multipart is separately opt-in: select `multipart` when using axum-extra's multipart extractor.
+Use `prost = "0.14"` for message types passed to axum-extra's Protobuf integration so they implement the matching `prost::Message` trait.
 
-## Protobuf dependency alignment
+## Rust toolchain requirements
 
-Axum-extra 0.12 upgrades its `Protobuf` extractor and response integration to `prost` 0.14. Align generated message types and direct `prost` dependencies with 0.14 to avoid trait or type mismatches across prost versions.
+### Axum minimum Rust versions
 
-## Axum-macros compatibility
+Axum 0.8.0 requires Rust 1.75, 0.8.5 raises the minimum to 1.78, and 0.8.9 raises it to 1.80.
 
-Axum-macros 0.5.1 fixes a compile failure in `TypedPath` derivation that occurred merely when `OptionalFromRequestParts` was in scope. Use at least that patch release when combining the derive with optional-extractor imports.
+### axum-core minimum Rust versions
 
+Axum-core 0.5.0 requires Rust 1.75, and 0.5.3 raises the minimum to 1.78.
+
+## Yanked dependencies
+
+### Axum 0.8.2
+
+Axum 0.8.2 was yanked for an unintended breaking change. Update lockfiles pinned to it to 0.8.3 or a later 0.8 release.
+
+### axum-core 0.5.1
+
+Axum-core 0.5.1 was yanked after an unintended breaking change. Select another 0.5 release if a dependency pins 0.5.1.
+
+### axum-extra 0.11.0
+
+The 0.11.0 release was yanked after an unintended breaking change. Use another release if your dependency pins 0.11.0.

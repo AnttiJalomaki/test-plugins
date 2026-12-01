@@ -1,217 +1,401 @@
 # Login and management
 
-## Allow outbound traffic from Cloud
+## Login deployment and selection
 
-Cloud instances use region-specific static source addresses for outbound LDAP, OIDC/OAuth, SAML, SMTP, HTTP-provider, and Action traffic. Allowlist only the address for the instance region:
+### Login V2 selection
 
-```text
-Switzerland   34.65.158.196
-Europe        34.107.19.72
-United States 34.69.146.246
-Australia     34.87.243.23
+An instance-wide `loginV2` flag enables Login V2 for every application and takes precedence over the application's **Use new login UI** checkbox. With the instance flag disabled, enable the checkbox per application and leave the custom base URL empty for `/ui/v2/login` or supply the deployed Login UI's full base URL.
+
+Release context: `4.0.0`.
+
+Login V2 uses the Session API and is the default experience for new customers in 4.0.0. [Release notes](https://github.com/zitadel/zitadel/releases/tag/v4.0.0)
+
+Release context: `2025-09`.
+
+v4.1.0 adds configuration for default URL templates and makes the Login V2 feature's base URI configurable as a string. In v4.2.0, the Console exposes the Login V2 URL for identity-provider integrations. [URL templates](https://github.com/zitadel/zitadel/issues/10416) · [Base URI](https://github.com/zitadel/zitadel/issues/10533) · [Console URL](https://github.com/zitadel/zitadel/issues/10583)
+
+### Custom Login domain and credentials
+
+Register the HTTPS Login hostname as an instance Trusted Domain and have its OIDC proxy set `x-zitadel-public-host` to the Login hostname and `x-zitadel-instance-host` to the backend instance hostname. The Login app accepts the instance URL without a trailing slash in `ZITADEL_API_URL` and an `IAM_LOGIN_CLIENT` service account's PAT in `ZITADEL_SERVICE_USER_TOKEN`.
+
+Release context: `4.0.0`.
+
+The initial admin personal access token has `IAM_LOGIN_CLIENT` permissions and can serve as a Login client credential. [Release change](https://github.com/zitadel/zitadel/issues/10143)
+
+Release context: `2026-03`.
+
+Starting in v4.12.0, set `LOGIN_SERVICE_KEY_FILE` to the path of a service key file to authenticate the Login service. [Service key configuration](https://github.com/zitadel/zitadel/issues/11572)
+
+```sh
+export LOGIN_SERVICE_KEY_FILE=/run/secrets/login-service-key
 ```
 
-## Model administration and projects
+Release context: `2026-04`.
 
-### Assign administrator memberships, not application roles
+In v4.14.0, Login service authentication accepts PKCS #1 RSA private keys. [Key format support](https://github.com/zitadel/zitadel/issues/11888)
 
-Administrative rights are memberships on an instance, organization, project, or granted project. They are separate from application roles. `IAM_LOGIN_CLIENT` is the narrowly scoped instance role for a custom Login UI. Self-hosters can replace built-in role-to-permission mappings under `InternalAuthZ`.
+Release context: `2026-09-zitadel-zitadel-release-notes`.
 
-```text
-instance: IAM_OWNER, IAM_OWNER_VIEWER, IAM_ORG_MANAGER, IAM_USER_MANAGER,
-          IAM_ADMIN_IMPERSONATOR, IAM_END_USER_IMPERSONATOR, IAM_LOGIN_CLIENT
-organization: ORG_OWNER, ORG_OWNER_VIEWER, ORG_USER_MANAGER,
-              ORG_USER_PERMISSION_EDITOR, ORG_PROJECT_PERMISSION_EDITOR,
-              ORG_PROJECT_CREATOR, ORG_ADMIN_IMPERSONATOR, ORG_END_USER_IMPERSONATOR
-project: PROJECT_OWNER, PROJECT_OWNER_VIEWER, PROJECT_OWNER_GLOBAL,
-         PROJECT_OWNER_VIEWER_GLOBAL
-granted project: PROJECT_GRANT_OWNER
+Starting in v4.18.0, Login verifies its API credentials at startup. Diagnose credential verification failures during startup. [Credential verification change](https://github.com/zitadel/zitadel/issues/12742)
+
+### Shared cookie secret, signed proofs, and session recovery
+
+Release context: `2026-09-zitadel-zitadel-release-notes`.
+
+Starting in v4.19.2, set `ZITADEL_SESSION_COOKIE_SECRET` on every Login V2 replica to the same secret of at least 32 characters. Shorter values leave Login unready. For Docker Compose, set `LOGIN_SESSION_COOKIE_SECRET`, and use a comma-separated list of secrets to rotate without signing users out. [Login V2 upgrade notes](https://github.com/zitadel/zitadel/releases/tag/v4.19.2)
+
+Generate the secret once and distribute the resulting value to every replica.
+
+```sh
+export ZITADEL_SESSION_COOKIE_SECRET="$(openssl rand -base64 32)"
 ```
 
-```yaml
-InternalAuthZ:
-  RolePermissionMappings:
-    - Role: IAM_OWNER
-      Permissions: [iam.read, iam.write]
+When the secret is unset, Login derives the signing key from its API credential and logs a startup deprecation warning. Rotating that credential then signs users out of the Login UI. The upgrade discards old unsigned cookies, so users must sign back in to the Login UI, potentially more than once during a rolling deployment. [Login V2 upgrade notes](https://github.com/zitadel/zitadel/releases/tag/v4.19.2)
+
+Release context: `2026-10-zitadel-zitadel-release-notes`.
+
+v4.19.5 extends `ZITADEL_SESSION_COOKIE_SECRET` signing to email and invite verification, passkey registration, and identity-provider linking. Replace any example value such as `SessionCookieSecretNeedsAtLeast32Chars` with a random secret, and expect users to repeat any of these steps that were in progress during the upgrade. [v4.19.5 upgrade notes](https://github.com/zitadel/zitadel/releases/tag/v4.19.5)
+
+Release context: `2026-10-zitadel-zitadel-release-notes`.
+
+v4.20.0 also signs the device-code check with `ZITADEL_SESSION_COOKIE_SECRET`. Users in the middle of device authorization during the upgrade must enter the user code again. [v4.20.0 upgrade notes](https://github.com/zitadel/zitadel/releases/tag/v4.20.0)
+
+Release context: `2026-11-zitadel-zitadel-release-notes`.
+
+v4.20.1 keeps the sessions cookie within the browser's size limit, and v4.20.2 treats a rejected cookie token as an absent session. Starting in v4.20.7, Login explains why a session could not be resolved and offers to restart sign-in. [Cookie size](https://github.com/zitadel/zitadel/issues/12995) · [Rejected tokens](https://github.com/zitadel/zitadel/issues/13037) · [Session recovery](https://github.com/zitadel/zitadel/issues/13080)
+
+### Login TLS and certificate trust
+
+Release context: `2026-03`.
+
+v4.12.0 adds optional TLS termination in the Login service and uses the OpenSSL CA store to validate TLS certificates. [TLS termination](https://github.com/zitadel/zitadel/issues/11663) · [CA store](https://github.com/zitadel/zitadel/issues/11562)
+
+Release context: `2026-04`.
+
+In v4.14.0, Login loads certificates from `SSL_CERT_DIR` under ordinary filenames, so operators can mount CA files there without generating OpenSSL hash names. [Certificate loading](https://github.com/zitadel/zitadel/issues/12029)
+
+### Initial API connection at Login startup
+
+Release context: `2026-04`.
+
+v4.14.0 adds `ZITADEL_API_AWAITINITIALCONN` to make Login wait for its initial API connection during startup. [Startup setting](https://github.com/zitadel/zitadel/issues/12032)
+
+```sh
+export ZITADEL_API_AWAITINITIALCONN=true
 ```
 
-### Respect organization and domain invariants
+Release context: `2026-11-zitadel-zitadel-release-notes`.
 
-A user belongs to exactly one organization and cannot be moved. The same email can identify users in different organizations; a verified domain belongs to only one organization. Without login-name suffixing, usernames are instance-global. With suffixing, verified domains add aliases and the primary domain controls displayed login and `preferred_username`. Claiming a domain can rename a conflicting global user's login. Keep DNS verification records because ZITADEL periodically rechecks them.
+Starting in v4.20.3, Login retries gRPC calls that fail to connect with `UNAVAILABLE`. [Retry behavior](https://github.com/zitadel/zitadel/issues/13063)
 
-### Distinguish projects, grants, and gates
+### Server Action allowlist in custom Login V2 builds
 
-All applications in a project share its roles. A project grant exposes selected roles to another organization, whose administrators can assign them but cannot view or change application settings. Project policy can require any role assignment, require the user's organization to hold a grant, or assert roles. Do not repurpose the automatically created `ZITADEL` project; it protects Console and API access.
+Release context: `2026-11-zitadel-zitadel-release-notes`.
 
-Project creation can include members. User-grant listing can filter multiple users with `InUserIDs`, and current role-assignment updates correctly remove adjacent roles.
+For v4.20.3 custom builds, update imports for modules moved to `src/lib/server/` and `src/lib/actions/`. List Server Actions in `checks/server-actions.allowlist.json` to pass the build check. [v4.20.3 upgrade notes](https://github.com/zitadel/zitadel/releases/tag/v4.20.3)
 
-### Choose project-controlled branding
+## Custom Login sessions and protocol responses
 
-Branding can use instance defaults, force the project-owning organization's policy for the whole login, or start with project branding and switch to the discovered user's organization. The last mode is the usual private-label B2B choice because a granted organization's users retain their own policy and branding after discovery.
+### Custom login request lookup
 
-## Configure applications and Login selection
+For a custom Login UI, use `SessionService.CreateSession` and session updates to check credentials in stages. Read the protocol request with `OIDCService.GetAuthRequest` or `SAMLService.GetSAMLRequest`.
 
-### Set redirects and token behavior
+### Session checks and token lifecycle
 
-Application type is immutable. Outside Development Mode, redirect URIs must match exactly and use HTTPS. Development Mode permits insecure redirects and glob terms `*`, `/**/`, `?`, `[class]`, and `{alt1,alt2}`; `**` is required between path separators and IPv6 brackets must be escaped, for example `http://\[::1\]:80`. Native applications also support HTTPS loopback addresses, bare `http://localhost`, and current native custom protocol schemes.
+In `POST /v2/sessions`, identify the user with `{"checks":{"user":{"loginName":"alex@example.com"}}}` or substitute `userId` for `loginName`. Check the password with `{"checks":{"password":{"password":"<password>"}}}` in `PATCH /v2/sessions/{sessionId}` and keep the latest opaque `sessionToken` after each update.
 
-Per-application settings choose opaque or JWT access tokens, roles or user information in ID tokens, clock skew, and CORS origins. Applications can be looked up by OIDC client ID or SAML entity ID. Caller-provided OIDC application IDs are honored.
+Release context: `2025-07`.
 
-### Resolve Login V2 precedence
+v2.70.14, v2.71.13, and v3.3.2 correct permission enforcement for Session API requests. [v2.70.14 fix](https://github.com/zitadel/zitadel/commit/6cf453f8f759fdec10764a6a815111ad74bcf92c) · [v2.71.13 fix](https://github.com/zitadel/zitadel/commit/17f033f0b4d27bb45fc24acfb0b0573914896297) · [v3.3.2 fix](https://github.com/zitadel/zitadel/commit/b76d8d37cbc6da7e062648083d80c03a7d89c6cd)
 
-The per-application **Use new login UI** switch matters only while the instance Login V2 feature is disabled. The instance feature forces all applications onto V2; an empty custom base URL chooses built-in `/ui/v2/login`. A custom base URL can point either mode at a separately hosted UI. Login V2 is the default for new customers.
+### Session assurance and expiration
 
-### Apply inherited settings and discovery
+Use `GetSession` to read `factors.*.verifiedAt` and `expirationDate` and enforce the factors and freshness your application requires. A session with no configured lifetime does not expire, a create or update with `{"lifetime":"18000s"}` sets expiration relative to that operation, and expired sessions cannot be updated.
 
-Instance settings are organization defaults. Feature values are `Enabled`, `Disabled`, or `Inherit`. Login policy can disable email or phone login, use domain discovery to route an unknown login name to an organization IdP, or defer unknown-user disclosure until the password step. Without auth-request context, the default redirect URI is used and initially points to `/ui/console/`.
+Release context: `2025-08`.
 
-`allowUsernamePassword` has been renamed `allowLocalAuthentication`; the Login UI must also respect password-complexity settings. Primary authentication methods are checked during user discovery, and identity-provider registration flows no longer depend on `loginSettings.allowRegister`.
+The Session API's List Sessions operation can filter sessions by expiration date in v2.71.16, v3.3.3, and v4.0.1. [Release change](https://github.com/zitadel/zitadel/issues/10384)
 
-## Apply authentication policy
+Release context: `2026-03`.
 
-### Track recency, expiry, and lockout independently
+Starting in v4.12.0, deleting or deactivating a user terminates that user’s sessions. [Session termination](https://github.com/zitadel/zitadel/issues/11644)
 
-Login policy has separate lifetimes for password checks, external-login checks, MFA initialization, second-factor checks, and multifactor checks. MFA-init lifetime zero suppresses setup prompts; MFA enforcement can be limited to locally authenticated users. Password and `(T)OTP` lockouts have separate maxima where zero disables lockout and an administrator must unlock the account. Password expiry does not send the configured advance warning by itself.
+### Finalizing OIDC and SAML from a custom Login UI
 
-MFA checks ignore enrolled methods that are not ready. Multi-method session validation accounts for several authentication methods. A user-verified passkey satisfies MFA. If forced MFA exposes no factor, Login falls back to email verification.
-
-### Respect deactivation and enrollment authorization
-
-Login V2 blocks users from deactivated organizations. Require authentication before WebAuthn/U2F and TOTP/OTP enrollment, enforce permission checks before issuing passkey enrollment codes, and require the MFA prompt step before 2FA enrollment.
-
-## Deliver notifications
-
-### Activate one provider per channel
-
-Multiple SMTP, SMS, or HTTP providers can be configured per channel, but only the active provider sends. Generic SMTP in Console supports plain authentication; the API supports XOAUTH2, and current SMTP configurations may use OAuth, passwordless authentication, or no authentication. SMTPUTF8 addresses are accepted.
-
-HTTP providers are created and activated separately and receive resolved content rather than only a template ID.
-
-```text
-POST /admin/v1/sms/http                 POST /admin/v1/email/http
-POST /admin/v1/sms/{id}/_activate       POST /admin/v1/email/{id}/_activate
-payload = { contextInfo, templateData, args }
-```
-
-HTTP providers can have signing keys. Avoid duplicate SMTP configurations.
-
-### Understand feature restrictions
-
-When public organization registration is restricted, `GET /ui/login/register/org` returns 404 and POST returns 409. `AllowedLanguages` filters discovery's `ui_locales_supported`, Login rendering, and notifications. Custom text may be prepared for a supported but currently disallowed language before enabling it.
-
-## Provision users with SCIM
-
-### Isolate provisioning domains
-
-Set `urn:zitadel:scim:provisioningDomain` as service-account metadata to isolate one provisioner's `externalId` values. ZITADEL uses a namespaced user-metadata key and falls back to the unscoped key when the service account has no provisioning domain.
-
-```text
-service-account metadata: urn:zitadel:scim:provisioningDomain = customer-a
-user metadata:            urn:zitadel:scim:customer-a:externalId = upstream-123
-fallback:                 urn:zitadel:scim:externalId = upstream-123
-```
-
-### Map SCIM contacts and attributes
-
-Only the primary email and phone are stored; both are verified by default. `displayName` wins over `name.formatted`; `name.givenName`, `name.familyName`, and at least one email are required. Other attributes are stored under `urn:zitadel:scim:*` metadata, with multivalued structures serialized as JSON. Configure defaults with `SCIM.EmailVerified` and `SCIM.PhoneVerified`. SCIM email objects expose `type`, and a metadata setting can ignore a random creation password.
-
-## Create users and deliver verification
-
-`POST /v2/users/human` can atomically accept caller-chosen user ID, profile, password with `changeRequired`, and email. Mark email verified, choose `sendCode` with a URL template, or use `returnCode` for custom delivery. Automatic email verification can be disabled. A registration UI should read `SettingsService.GetLoginSettings` and `GetPasswordComplexitySettings` rather than hard-code methods or rules.
+Pass the ID from the Login redirect's `authRequest` query parameter to the protocol API and finalize with an `IAM_LOGIN_CLIENT` credential and the latest session token. For OIDC, `POST /v2/oidc/auth_requests/{requestId}` and redirect to `callbackUrl`, and for SAML, `POST /v2/saml/saml_requests/{requestId}` and follow the returned binding by redirecting to `url` or submitting `binding.post.relayState` and `binding.post.samlResponse` to `url` as `RelayState` and `SAMLResponse`.
 
 ```json
-{"userId":"<id>","username":"ada","email":{"email":"ada@example.com","returnCode":{}},"password":{"password":"...","changeRequired":false}}
+{"session":{"sessionId":"<session-id>","sessionToken":"<latest-session-token>"}}
 ```
 
-Invite delivery sends a code only when email is unverified. Current generators support invite codes, multiple live-code replacement, recovery after all methods are removed, and expiry based on code creation time. Invite and verification resends preserve OIDC or SAML context and reject duplicate verification.
+Release context: `2026-11-zitadel-zitadel-release-notes`.
 
-## Manage Web Keys
+In v4.20.3, completing or failing an OIDC or SAML request through `CreateCallback` or `CreateResponse` requires `session.link` regardless of request headers. Calls without it return `PERMISSION_DENIED`, so grant `IAM_LOGIN_CLIENT` before upgrading if your custom Login service user lacks that permission. [v4.20.3 upgrade notes](https://github.com/zitadel/zitadel/releases/tag/v4.20.3)
 
-### Select an algorithm
+### Session tokens and OAuth introspection
 
-`POST /v2/web_keys` with `{}` generates RSA-2048/SHA-256 (`RS256`). Generator settings also support RSA-3072/4096 with SHA-384/512, ECDSA `ES256`/`ES384`/`ES512`, and Ed25519 reported as `EdDSA`. Ed25519 is the only EdDSA curve; verifiers must support its SHA-512 behavior and inspect `crv` rather than infer curve from `alg`.
+An opaque Session API token cannot be introspected at the OAuth endpoint. Complete an OIDC authorization request with the session, then redeem the authorization code for the OAuth access token.
 
-### Rotate without invalidating tokens
+### Custom Login logout handoff
 
-Only one Web Key is active; activation deactivates the previous key. Initial and inactive public keys remain in JWKS. Only non-active keys can be deleted, and deletion immediately invalidates tokens and long-lived `id_token_hint` values signed by the key.
+When the proxied OIDC end-session endpoint needs the user to select or confirm a session, it sends the browser to the custom UI's `/logout` with `post_logout_redirect`. Use `SessionService.DeleteSession` on the selected session before sending the browser to the supplied continuation URL.
 
-1. Create the next key.
-2. Wait at least the JWKS cache age plus client refresh time.
-3. Activate the next key.
-4. Retain the old key through relevant token and hint lifetimes.
-5. Delete it only afterward.
+Release context: `2025-08`.
 
-```text
-POST   /v2/web_keys
-POST   /v2/web_keys/{next-id}/_activate
-DELETE /v2/web_keys/{retired-id}
-```
+In v4.0.3, Login uses `/logout/done` as its logout success page and accepts `post_logout_redirect` as the query parameter for a post-logout URI, for example `post_logout_redirect=https%3A%2F%2Fapp.example%2Fsigned-out`. [Release change](https://github.com/zitadel/zitadel/issues/10500)
 
-JWKS defaults to `Cache-Control: max-age=300, must-revalidate`. Self-hosters configure `OIDC.JWKSCacheControlMaxAge` or `ZITADEL_OIDC_JWKSCACHECONTROLMAXAGE`; zero produces `no-store`.
+### Device authorization in a custom Login UI
 
-## Build a custom Login UI
+Create a **Native** application with **Device Code**, and proxy `POST /oauth/v2/device_authorization` from the Login host. On the verification page, `GET /v2/oidc/device_authorization/{userCode}` to obtain the device request ID, app and project names, and scopes, then use an `IAM_LOGIN_CLIENT` credential to `POST /v2/oidc/device_authorization/{id}` with the authenticated `session` object or `{"deny":{}}`.
 
-### Meet the proxy contract
+Release context: `2026-10-zitadel-zitadel-release-notes`.
 
-A custom Login backend needs a service-account PAT with `IAM_LOGIN_CLIENT`, HTTPS, and a trusted instance domain. Proxy `/.well-known/*`, `/oauth/*`, and `/oidc/*`, identifying both public and instance hosts. Custom request headers can be configured by environment and empty values remove a header.
+Starting in v4.19.5, users confirm the device on a consent screen, and device sign-in requires a grant when the project requires one. Custom Login UIs need `session.read` to call `GetDeviceAuthorizationRequest`. [v4.19.5 upgrade notes](https://github.com/zitadel/zitadel/releases/tag/v4.19.5)
 
-```http
-x-zitadel-public-host: login.example.com
-x-zitadel-instance-host: tenant.zitadel.cloud
-```
+## Identity-provider intents and linking
 
-The reference Login avoids auto-submitting one-time codes on page load so link scanners do not consume them; `NEXT_PUBLIC_AUTO_SUBMIT_CODE=true` explicitly opts in. Browser OTP flows must not request the code through `returnCode`.
+### External identity-provider intents
 
-### Preserve session tokens and lifetimes
+Start with `POST /v2/idp_intents` using `idpId` and `urls.successUrl` and `urls.failureUrl`, open the returned `authUrl`, then retrieve the result with `POST /v2/idp_intents/{intentId}` and the callback's `idpIntentToken`. For a callback with a linked local user ID, create the session with `checks.user.userId` and `checks.idpIntent` containing `idpIntentId` and `idpIntentToken`, and for an unlinked identity, use the provider ID and the external subject as the link's `idpId` and `userId` when creating a user or adding a link to a verified existing account.
 
-A Session API session accumulates checked factors with `verifiedAt`; the client decides which factors and recency suffice. Every create or update may return a replacement opaque token, so retain only the latest. Supplying `lifetime` recalculates expiration from every update; omitting it makes a non-expiring session. Expired sessions cannot be updated. A session token is not an OAuth access token and cannot be introspected.
+Release context: `2025-05`.
 
-```json
-{"checks":{"user":{"loginName":"ada@example.com"}},"lifetime":"18000.000000000s"}
-```
+In v3.0.0, identity-provider intent tokens are single-use and expire. Start a new intent when the token has expired or already been consumed.
 
-### Complete OIDC, SAML, and device requests
+Release context: `2026-03`.
 
-For OIDC, proxy authorization, load `GET /v2/oidc/auth_requests/{id}`, complete Session API checks, and use `IAM_LOGIN_CLIENT` to POST the latest session ID and token. Redirect to returned `callbackUrl`; also proxy token, userinfo, introspection, discovery, and end-session endpoints.
+v4.12.0 adds `login_hint` to identity-provider intents and populates the external provider’s refresh token in `RetrieveIdentityIntentResponse`. [Login hint](https://github.com/zitadel/zitadel/issues/11552) · [Refresh token](https://github.com/zitadel/zitadel/issues/11613)
 
-```json
-{"session":{"sessionId":"<session-id>","sessionToken":"<latest-token>"}}
-```
+Release context: `4.0.0`.
 
-For SAML, load and POST `/v2/saml/saml_requests/{id}`. Redirect binding returns a completed URL; POST binding returns ACS URL, `RelayState`, and `SAMLResponse` for browser form-posting. For device flow, proxy `/oauth/v2/device_authorization`, load `/v2/oidc/device_authorization/{user_code}`, authenticate, then POST the session or denial to `/v2/oidc/device_authorization/{request-id}`.
+The identity-provider intent API returns typed SAML form POST data so callers can handle the form submission from the structured response. [Release change](https://github.com/zitadel/zitadel/issues/10136)
 
-### Complete an external identity-provider intent
+Release context: `2026-08`.
 
-Start with `POST /v2/idp_intents` using provider ID and success/failure URLs, follow the provider URL, then retrieve via `POST /v2/idp_intents/{intent-id}` and its one-use token. The result may include `login_hint` and a refresh token. Check a linked user ID together with `idpIntent` when creating a session; otherwise create a user with `idpLinks` or link an authenticated existing user. Externally authenticated sessions can register passkeys, including native-app links.
+v4.17.0 models `userAction` in the Login identity-provider flow as a `oneof`. Handle the populated case when processing the next action.
 
-### Enroll and check MFA
+v4.17.3 uses authenticated encryption for identity-provider intent tokens. A modified token fails validation. [Token integrity change](https://github.com/zitadel/zitadel/commit/41b11149c6997eddd7e38390912e12ff5f918a73)
 
-TOTP enrollment uses `/v2/users/{id}/totp` then `/verify`. SMS OTP needs a verified phone before `/otp_sms`; email OTP uses an already verified email before `/otp_email`. For authentication, create a checked-user session with `otpSms` or `otpEmail` challenge (`returnCode: false` sends; `true` returns), then PATCH the matching code.
+Release context: `2026-09-zitadel-zitadel-release-notes`.
 
-```json
-{"checks":{"user":{"loginName":"ada@example.com"}},"challenges":{"otpEmail":{"returnCode":false}}}
-```
+Starting in v4.19.2, SAML assertions are accepted only from the identity provider associated with the authentication intent. [Provider binding](https://github.com/zitadel/zitadel/commit/450c0560bc832760e58ac9b1dee21bec1ae1d4e7)
 
-```json
-{"checks":{"otpEmail":{"code":"323764"}}}
-```
+### Upstream provider callback migration
 
-Recovery codes are supported MFA and become active when added. SMS OTP in Login V1 has a country-code selector from version 4.10.1.
+Register `/idps/callback` for Login V2, which handles both redirect and form POST callbacks. Login V1 uses `/ui/login/login/externalidp/callback` for redirects and adds `/form` for form POST.
 
-### Register and use passkeys
+Release context: `2026-11-zitadel-zitadel-release-notes`.
 
-Create `/v2/users/{id}/passkeys/registration_link` with a sent template or returned code, then start `/passkeys` with optional code and platform, cross-platform, or unrestricted authenticator choice. Verify the browser credential at `/passkeys/{passkey-id}`.
+Starting in v4.20.3, users must complete external identity-provider sign-in in the browser that started it. Sign-ins in progress at the upgrade must be restarted. [v4.20.3 upgrade notes](https://github.com/zitadel/zitadel/releases/tag/v4.20.3)
 
-For login, create a checked-user session with a `webAuthN` challenge whose domain is the Login UI relying-party domain and verification is `REQUIRED`, then PATCH the browser assertion. Moving Login to an unrelated domain strands existing domain-bound credentials.
+### Explicit identity-provider linking
 
-```json
-{"checks":{"user":{"loginName":"ada@example.com"}},"challenges":{"webAuthN":{"domain":"login.example.com","userVerificationRequirement":"USER_VERIFICATION_REQUIREMENT_REQUIRED"}}}
-```
+Release context: `2026-01`.
 
-### Reset or change passwords
+Starting in v4.9.0, Login can explicitly link an external identity provider to a user account using an existing session ID. [Account linking change](https://github.com/zitadel/zitadel/issues/11225)
 
-`POST /v2/users/{id}/password_reset` accepts `sendLink` with URL template or `returnCode`. Complete with `POST /v2/users/{id}/password`, passing `newPassword` and `verificationCode`; supplying current password performs an authenticated change. User deletion or deactivation terminates sessions.
+Release context: `2025-11`.
 
-```json
-{"newPassword":{"password":"<new-password>","changeRequired":false},"verificationCode":"<code>"}
-```
+v2.71.19, v3.4.4, and v4.6.6 validate identity-provider linking conditions before linking an external identity to an account. [v2.71.19 change](https://github.com/zitadel/zitadel/commit/85122bd18b310ea8d6578c07e1cf07698ee28055) · [v3.4.4 change](https://github.com/zitadel/zitadel/commit/4da0c1c1caa42a141d9bc7c7621b8ab4488bb7c2) · [v4.6.6 change](https://github.com/zitadel/zitadel/commit/a20dbc4ac80b5708669fb525262fad38a3928814)
+
+In v4.17.3, Login requires the session to pass its enrollment authorization checks before it can link an external identity provider. [Linking authorization](https://github.com/zitadel/zitadel/commit/a53fbc4b71bac5f9fd5dc46ff97485ac1bd75774)
+
+## Enrollment and authentication factors
+
+### Enrollment authorization and confirmation
+
+Release context: `2026-08`.
+
+v4.16.2 and v3.4.14 require authentication before WebAuthn, U2F, TOTP, or OTP enrollment in Login. v4.17.1 and v3.4.15 also require the MFA prompt step before two-factor enrollment.
+
+Release context: `2026-11-zitadel-zitadel-release-notes`.
+
+Starting in v4.20.3, adding email or SMS OTP as a second factor in Login V2 requires a confirmation click. Starting in v4.20.5, users must pass their configured second-factor check before adding an authenticator. [OTP confirmation](https://github.com/zitadel/zitadel/releases/tag/v4.20.3) · [Second-factor check](https://github.com/zitadel/zitadel/commit/59827a8ec6dd0c23acbba5d0ebdf41fdc857d66c)
+
+v4.17.3 checks permission to manage authentication methods against the target user's organization. For cross-organization administration, ensure the caller has the required permission for that organization. [Permission check](https://github.com/zitadel/zitadel/commit/20f0984a344cd5f873ffd23f2ced427b5e9ccae8)
+
+### TOTP enrollment and checks
+
+Start enrollment with `POST /v2/users/{userId}/totp` and use the returned `uri` for the authenticator QR code, then send `{"code":"123456"}` to `POST /v2/users/{userId}/totp/verify`. At sign-in, send the authenticator's code as `checks.totp.code` in the session update.
+
+Starting in v4.17.2, a TOTP code that has already passed verification cannot be reused. Use a fresh code for the next verification. [TOTP replay protection](https://github.com/zitadel/zitadel/issues/12616)
+
+### SMS and email OTP enrollment and checks
+
+With a verified phone or email on the user, enable the corresponding factor with `POST /v2/users/{userId}/otp_sms` or `/otp_email` under the same user path. Request delivery with `challenges.otpSms` or `challenges.otpEmail` set to `{"returnCode":false}` on the session, then submit the received code as `checks.otpSms.code` or `checks.otpEmail.code`.
+
+Release context: `2026-08`.
+
+Starting in v4.17.1, Login rejects browser requests to receive OTP values through `returnCode`. Browser flows should use the configured delivery channel.
+
+### Passkey and U2F enrollment
+
+For a passkey enrollment link, `POST /v2/users/{userId}/passkeys/registration_link` with either `sendLink.urlTemplate` using `{{.UserID}}`, `{{.OrgID}}`, `{{.CodeID}}`, and `{{.Code}}` or `{"returnCode":{}}` for server-side delivery. Start with `POST /v2/users/{userId}/passkeys` (include `code.id` and `code.code` for link enrollment) and POST the browser's `publicKeyCredential` with `passkeyName` to the same route plus `/{passkeyId}`, while U2F uses `/v2/users/{userId}/u2f` with `domain` to start and `/{u2fId}` with `publicKeyCredential` and `tokenName` to verify.
+
+Release context: `2026-08`.
+
+v4.17.1 and v3.4.15 enforce a permission check when issuing passkey enrollment codes.
+
+Release context: `2026-06`.
+
+Starting in v4.15.2, Login accepts sessions established through an identity provider for passkey registration. [Passkey registration change](https://github.com/zitadel/zitadel/issues/12275)
+
+### Passkey and U2F session challenges
+
+Set `challenges.webAuthN.domain` to the Login domain and `userVerificationRequirement` to `USER_VERIFICATION_REQUIREMENT_REQUIRED` for passkey sign-in or `USER_VERIFICATION_REQUIREMENT_DISCOURAGED` for U2F as a second factor. Use the returned `challenges.webAuthN.publicKeyCredentialRequestOptions` for the browser assertion and submit the assertion in a session update.
+
+Release context: `2025-07`.
+
+Starting in v3.3.1, users can authenticate through the Session API with legacy passkeys and U2F credentials they already enrolled. [Release change](https://github.com/zitadel/zitadel/issues/10150)
+
+Release context: `2026-08`.
+
+Login's session validity check counts a user-verified passkey as fulfilling MFA starting in v4.17.0.
+
+Release context: `2026-11-zitadel-zitadel-release-notes`.
+
+Starting in v4.20.7, Login runs only one passkey ceremony at a time. [Passkey flow change](https://github.com/zitadel/zitadel/issues/13168)
+
+### Recovery-code MFA
+
+Release context: `2026-01`.
+
+v4.9.0 adds recovery codes as an MFA option for users who lose access to their usual second factor. [Recovery-code support](https://github.com/zitadel/zitadel/issues/9954)
+
+Release context: `2026-04`.
+
+In v4.13.1, a recovery code is active as soon as it is added. [Activation change](https://github.com/zitadel/zitadel/issues/11734)
+
+### Optional and ready factors in session validation
+
+Release context: `2025-10`.
+
+v2.71.18, v3.4.3, and v4.6.0 check for a configured second factor even when the login policy does not require enrollment. [Release change](https://github.com/zitadel/zitadel/commit/f7309f82953713922421add61d85994d876e8999)
+
+Release context: `2025-11`.
+
+v2.71.19, v3.4.4, and v4.6.5 exclude authentication methods that are still being set up when evaluating MFA requirements. [MFA requirement check](https://github.com/zitadel/zitadel/issues/11056)
+
+Release context: `2025-09`.
+
+v4.3.0 supports session validation for users with multiple authentication methods. [Release change](https://github.com/zitadel/zitadel/issues/10610)
+
+## Password, email, and invitation policies
+
+### Login app verification settings
+
+Set `EMAIL_VERIFICATION=true` to require a verified address at sign-in. Login leaves codes unsubmitted on page load by default so link scanners cannot consume them during prefetching, and `NEXT_PUBLIC_AUTO_SUBMIT_CODE=true` enables automatic submission.
+
+Release context: `2026-02`.
+
+v4.11.0 adds the option to disable automatic email verification in Login. [Email verification option](https://github.com/zitadel/zitadel/issues/11515)
+
+Release context: `2025-09`.
+
+Starting in v4.1.0, Login checks the user's email verification status before continuing to the callback. [Release change](https://github.com/zitadel/zitadel/issues/10516)
+
+### Custom password-reset delivery
+
+`POST /v2/users/{userId}/password_reset` with `sendLink.urlTemplate` to customize the delivered link with `{{.UserID}}`, `{{.OrgID}}`, and `{{.Code}}`, or with `{"returnCode":{}}` to obtain `verificationCode` for server-side delivery. Then `POST /v2/users/{userId}/password` with `{"newPassword":{"password":"<new-password>","changeRequired":false},"verificationCode":"<code>"}`.
+
+Release context: `2026-03`.
+
+v4.12.0 adds a current-password field to password reset requests. [Password reset change](https://github.com/zitadel/zitadel/issues/11534)
+
+### Password and OTP lockout thresholds
+
+Password and OTP failures have separate attempt limits in **Lockout**, and setting either limit to `0` disables lockout for that category. An administrator unlocks a locked account from the Management Console.
+
+Release context: `2025-10`.
+
+In v2.71.18, v3.4.3, and v4.6.0, password changes that supply the old password honor the lockout policy, and password checks can incur a delay. [Release change](https://github.com/zitadel/zitadel/commit/d3713dfaed56e60ae029896a472200c72f6fb396)
+
+### Organization login policy in Session API password checks
+
+Release context: `2026-11-zitadel-zitadel-release-notes`.
+
+In v4.20.3, Session API password checks follow the user's organization login policy, so route users to their identity provider when that policy disables username/password sign-in, which also blocks password-based password changes. A check returns `FAILED_PRECONDITION` with `Errors.Org.LoginPolicy.UsernamePasswordNotAllowed` when username/password login is disabled, `Errors.Org.LoginPolicy.NotFound` when the policy cannot be read, or `Errors.User.UserIDMissing` (`COMMAND-Vz4tb`) when the session has no user organization. [v4.20.3 upgrade notes](https://github.com/zitadel/zitadel/releases/tag/v4.20.3)
+
+Release context: `2026-02`.
+
+In v4.11.0, Login replaces `allowUsernamePassword` with `allowLocalAuthentication` when deciding whether to offer local sign-in. [Local authentication change](https://github.com/zitadel/zitadel/issues/11413)
+
+### Invite-code eligibility, delivery, replacement, and expiry
+
+Release context: `2025-05`.
+
+v3.2.1 and v2.71.11 allow invite codes for users whose email addresses are already verified.
+
+Release context: `4.0.0`.
+
+Invite-code generation is available after repeated verification failures. [Release change](https://github.com/zitadel/zitadel/issues/10323)
+
+Release context: `2025-10`.
+
+Starting in v4.5.0, Login sends invite codes only to users whose email addresses are unverified. [Release change](https://github.com/zitadel/zitadel/issues/10943)
+
+Release context: `2026-03`.
+
+v4.12.0 lets callers generate a new invite code while the previous code is still valid. v4.12.2 and v3.4.8 determine WebAuthn invite-code expiration from the code’s creation date. [New code generation](https://github.com/zitadel/zitadel/issues/11649) · [v4.12.2 expiration fix](https://github.com/zitadel/zitadel/commit/dd4bc2fba06a9a4b4d7db4140b686b85e69d5321) · [v3.4.8 expiration fix](https://github.com/zitadel/zitadel/commit/ad81f3264ae0d326c6dac74dec48dbb44ffbc4f2)
+
+Release context: `2026-08`.
+
+v4.17.0 allows invite codes for users whose authentication methods have all been removed. Invite-code settings are manageable through secret generators starting in v4.16.0.
+
+## Redirects, domains, and administrator policies
+
+### Development-mode redirect patterns
+
+Development mode enables insecure HTTP and glob patterns in registered redirect URIs. Use `/**/` for zero or more directories, as in `http://localhost:3000/**/callback`, and escape IPv6 brackets, as in `http://\[::1\]:80`.
+
+### Login policy without an authorization request
+
+Direct visits to Login and email flows that lack the original authorization request use the policy's **Default Redirect URI**, which defaults to `/ui/console/` on the instance domain. Configure this under **Default Settings → Login Behavior and Security** to send those users to your application.
+
+Release context: `2026-06`.
+
+In v4.15.3, Login checks that `defaultRedirectUri` is set before redirecting from the OIDC and SAML `FailedPrecondition` handlers. [Redirect guard](https://github.com/zitadel/zitadel/commit/038265925a3b05ac1df8aad461ab071983e9eb85)
+
+### Organization domain verification
+
+Keep the DNS TXT challenge record after verification because domain ownership is checked periodically. Claiming a domain can rename an existing global user's colliding login name to a generated domain and trigger a notification to the affected user.
+
+Release context: `2026-08`.
+
+Starting in v4.16.2, HTTP-based organization domain verification uses the protected HTTP client.
+
+### Public organization registration restriction
+
+New instances allow public organization registration by default, and self-hosted operators can set defaults in `DefaultInstance.Restrictions` or use the Feature Restrictions Admin API as `IAM_OWNER`. Disallowing public registration restricts organization creation to instance owners and makes `/ui/login/register/org` return HTTP 404 for GET and 409 for POST.
+
+### Self-hosted administrator permission mappings
+
+Define custom administrator roles in `InternalAuthZ.RolePermissionMappings` in the instance configuration. Each entry has a `Role` and a `Permissions` list, for example `{Role: IAM_OWNER, Permissions: [iam.read, iam.write]}`.
+
+## Notification providers
+
+### Notification provider activation
+
+Only the active provider for a channel delivers notifications, and the hosted instance's built-in SMTP provider is for testing and evaluation. SMS starts without a provider, and the built-in SMS integration accepts a sender number or a verification service SID alongside the account SID and token.
+
+### HTTP notification providers
+
+Create an HTTP provider at `POST /admin/v1/email/http` or `POST /admin/v1/sms/http` with `{"endpoint":"https://relay.example.com/notify","description":"Notification relay"}`, then activate it with `POST /admin/v1/{email|sms}/{id}/_activate`. The webhook JSON has `contextInfo` for the event, provider and recipient, `templateData` for rendered text and presentation, and `args` for values such as the raw verification code.
+
+Release context: `2025-09`.
+
+v4.2.0 adds a signing key for HTTP providers so receivers can verify signed provider requests. [Release change](https://github.com/zitadel/zitadel/issues/10641)
+
+### SMTP password, relay, and XOAUTH2 support
+
+Release context: `2026-01`.
+
+Starting in v4.9.1, the SMTP configuration accepts an omitted password. [SMTP configuration change](https://github.com/zitadel/zitadel/issues/11193)
+
+Release context: `2026-02`.
+
+v4.11.0 adds XOAUTH2 SMTP authentication, configurable in the Console. The SMTP test API accepts relays without SMTP credentials, and SMTP gRPC responses expose scopes and report `none` when no SMTP authentication is configured. [XOAUTH2](https://github.com/zitadel/zitadel/issues/11239) · [Console settings](https://github.com/zitadel/zitadel/issues/11545) · [SMTP testing](https://github.com/zitadel/zitadel/issues/11514) · [gRPC response](https://github.com/zitadel/zitadel/issues/11554)
+
+### Hosted service egress addresses
+
+Allowlist the instance region's static address for inbound connections to your identity providers, notification servers, or Actions targets. Switzerland uses `34.65.158.196`, Europe `34.107.19.72`, United States `34.69.146.246`, and Australia `34.87.243.23`.

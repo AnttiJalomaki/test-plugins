@@ -1,11 +1,9 @@
 # Better Auth Transition
 
-## Maintenance status
+## Auth.js maintenance and project choice
 
-Auth.js, formerly NextAuth.js, is maintained and overseen by the Better Auth team. Existing Auth.js and NextAuth.js applications remain supported with security patches and urgent fixes.
+Better Auth now maintains Auth.js (NextAuth.js), with security patches and urgent
+fixes for existing installations. The transition announcement recommends Better
+Auth for new projects, with database-free stateless sessions as the main exception.
 
-## Choose Auth.js or Better Auth
-
-Start a new project with Better Auth in the general case. Continue with Auth.js when maintaining an existing application or when the application needs an Auth.js capability that Better Auth does not yet provide, such as stateless session management without a database.
-
-For an existing application that is ready to move, use the NextAuth migration guide rather than treating Auth.js and Better Auth configuration as interchangeable.
+[NextAuth.js migration guide](https://better-auth.com/docs/guides/next-auth-migration-guide)

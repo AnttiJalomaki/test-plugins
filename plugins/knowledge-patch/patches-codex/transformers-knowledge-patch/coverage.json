@@ -2,9 +2,9 @@
   "patch": "transformers-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-22T10:11:02Z",
+  "built_at": "2026-12-01T02:05:20Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "4.50.0": {
@@ -97,7 +97,57 @@
       "codex": "gaps",
       "build": "included"
     },
+    "5.10.3": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "5.12.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "5.13.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "5.14.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "5.15.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "5.15.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "5.16.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "github-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-huggingface-transformers-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-huggingface-transformers-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-huggingface-transformers-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

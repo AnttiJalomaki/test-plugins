@@ -1,121 +1,80 @@
 # `wg-quick` configuration and Linux networking
 
-## Interface creation with keyword-like names
+## Configuration search paths
 
-In batch `1.0.20250521`, Linux `wg-quick` supplies `dev` explicitly when
-creating a link. An interface name that overlaps an `ip-link` keyword is no
-longer parsed as that keyword.
+When given an interface name, `wg-quick` checks `/etc/wireguard/INTERFACE.conf`
+first, then any distribution-specific search paths (1.0.20260223-guide).
+For example, `wg-quick up wg0` checks `/etc/wireguard/wg0.conf` before any
+distribution-provided locations.
 
-```sh
-wg-quick up type
-```
+## Interface names
 
-This removes the parsing ambiguity at link creation. A workaround that renamed
-an otherwise valid interface solely because the old command shape confused it
-with a keyword is no longer required.
+`wg-quick` accepts interface names matching `[a-zA-Z0-9_=+.-]{1,15}`, so a
+configuration file named `vpn+lab.conf` is valid for the interface `vpn+lab`.
 
-## Configuration search by interface name
+On Linux, `wg-quick up` supplies the interface name through `ip link add dev`
+(1.0.20250521), so names matching `ip link` keywords can be used in
+`wg-quick` configurations.
 
-Batch `1.0.20260223-guide` documents the lookup performed when `wg-quick`
-receives an interface name instead of a configuration path.
+## Private keys loaded by `PreUp`
 
-For:
-
-```sh
-wg-quick up wg0
-```
-
-the first candidate is:
-
-```text
-/etc/wireguard/wg0.conf
-```
-
-If that file is absent, `wg-quick` continues through distro-specific search
-paths. Troubleshoot lookup in that order:
-
-1. Check the matching file below `/etc/wireguard`.
-2. If it is absent, check the distribution's additional search locations.
-3. Account for which same-named configuration appears first in the search.
-
-## Merging file configuration after `PreUp`
-
-In batch `1.0.20260223`, a newly created interface is configured with
-`wg addconf` rather than `wg setconf`. The file is merged with settings already
-installed by `PreUp`.
-
-For example, a private key can be loaded from a secret store:
+During `wg-quick up`, the tool applies the file with `wg addconf` after running
+`PreUp` (1.0.20260223). A private key loaded by the hook stays in place when
+the file omits `PrivateKey`.
 
 ```ini
 [Interface]
-Address = 10.0.0.1/24
-PreUp = wg set %i private-key <(pass WireGuard/private-keys/%i)
+PreUp = wg set %i private-key /etc/wireguard/%i.key
 ```
 
-Because the file omits the private key, the value installed by `PreUp` survives
-the later configuration load.
+## Hash characters in lifecycle hooks
 
-The important boundary is omission: this behavior preserves a setting that
-the hook installs and the file does not contain. It should not be interpreted
-as a general rule that a file-supplied value cannot affect existing state.
-
-## Shell-aware lifecycle-hook comments
-
-Also in batch `1.0.20260223`, values of `PreUp`, `PostUp`, `PreDown`, and
-`PostDown` are passed to the shell without first being truncated at `#`.
+The shell interprets `#` in `PreUp`, `PostUp`, `PreDown`, and `PostDown`
+(1.0.20260223). Quoted or escaped hashes reach the command as literal
+characters, and shell comments still work.
 
 ```ini
-PostUp = printf '%s\n' 'wg#ready' # shell comment
+[Interface]
+PostUp = printf '%s\n' 'wg#ready' # Log the interface status
 ```
 
-Shell parsing now makes the distinction:
+## Repeated DNS settings
 
-- The `#` inside `'wg#ready'` is quoted and remains part of the argument.
-- The later unquoted `# shell comment` begins an actual shell comment.
-- An escaped hash character likewise remains command data.
+`wg-quick` accepts multiple `DNS` lines in `[Interface]`. IP addresses supply
+DNS servers and hostnames supply DNS search domains.
 
-When reviewing hook commands, interpret quoting and escaping across the whole
-value. Do not cut off the raw configuration string at its first hash.
-
-## Resolver-prefix behavior after migration
-
-In batch `1.0.20260223`, Linux `wg-quick` applies the legacy `tun.` interface
-prefix workaround from `/etc/resolvconf/interface-order` only when the
-`resolvconf` executable is not a symlink.
-
-This avoids using a stale prefix rule when a system has migrated to a systemd
-resolver wrapper but retained the old interface-order file. Without the
-symlink check, `DNS=` setup could fail because the stale file supplied a bogus
-prefix.
-
-When diagnosing this case, inspect both inputs:
-
-| Check | Why it matters |
-| --- | --- |
-| `/etc/resolvconf/interface-order` | It may still contain the legacy `tun.` rule |
-| Whether `resolvconf` is a symlink | A symlink suppresses that legacy workaround |
-
-Do not infer active legacy behavior from the presence of the interface-order
-file alone.
-
-## Conditional `src_valid_mark` writes
-
-During Linux IPv4 default-route setup, batch `1.0.20260223` makes `wg-quick`
-write:
-
-```text
-net.ipv4.conf.all.src_valid_mark=1
+```ini
+[Interface]
+DNS = 192.0.2.53
+DNS = vpn.example.net
 ```
 
-only if its current value is not already `1`.
+## Linux DNS registration through a symlinked `resolvconf`
 
-This splits restricted-namespace behavior into two cases:
+On Linux, `wg-quick` registers `DNS=` settings under the plain interface name
+when the `resolvconf` executable is a symlink (1.0.20260223). A stale
+`/etc/resolvconf/interface-order` file can no longer introduce a legacy
+interface prefix after a migration to the systemd resolver.
 
-| Current value | Required action |
-| --- | --- |
-| Already `1` | No write is attempted, so setup does not need sysctl write permission for this step |
-| Any other value | `wg-quick` must write `1`, so the namespace still needs permission |
+## OpenBSD DNS through `resolvd`
 
-A host can therefore preconfigure the required value for a namespace that
-forbids sysctl writes. When setup still fails, check the observed value before
-concluding that the conditional behavior should have avoided the write.
+On OpenBSD, `wg-quick` uses `resolvd(8)` to apply DNS settings for the tunnel.
+
+## Automatic MTU on Linux
+
+When `wg-quick` selects an MTU automatically, it bases the tunnel MTU on the
+smallest MTU it finds (1.0.20260223). This lets a lower-MTU path determine the
+tunnel setting when paths differ.
+
+## Conditional IPv4 `src_valid_mark` writes
+
+During IPv4 default-route setup, Linux `wg-quick` writes
+`net.ipv4.conf.all.src_valid_mark=1` only if the current value differs
+(1.0.20260223). This step can succeed in a network namespace that blocks sysctl
+writes when the setting is already `1` there.
+
+## DHCP with an `iptables` kill switch
+
+DHCP clients using `PF_PACKET` sockets can still send traffic when the
+`wg-quick` example kill switch is active because those sockets bypass
+Netfilter and its `OUTPUT` rules.

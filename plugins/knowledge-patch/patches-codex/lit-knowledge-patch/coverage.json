@@ -2,18 +2,48 @@
   "patch": "lit-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-07-29T08:57:27Z",
+  "built_at": "2026-12-01T01:45:24Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "signals-guide": {
       "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "3.3.0": {
       "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "compiler": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "compiler-package": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "core-changelog": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "signals-announcement": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "signals-package": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "signals-package-update-2": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
@@ -22,16 +52,13 @@
       "codex": "gaps",
       "build": "included"
     },
-    "signals-package": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "compiler": {
+    "ssr-changelog": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "signals-guide"
+  ]
 }

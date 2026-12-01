@@ -1,93 +1,140 @@
 # Hooks, NAT, and Packet Path
 
-## Policies and verdicts
+## FIB results and hook requirements
 
-An explicitly specified chain policy is always evaluated (since 1.1.5). Do not
-rely on the former path that could skip policy evaluation.
+### FIB interface name datatype (1.1.2)
 
-Filter chains at the `prerouting` hook may issue `reject` (documented in
-1.0.6.1):
+The `oifname` result of a FIB lookup uses the `ifname` datatype for comparisons and set keys.
+
+### Route-existence checks
+
+(1.1.4) The FIB result selector `check` returns `exists` or `missing`. It works in rule matches, as a map key, and in an expression assigned by a `set` statement.
 
 ```nft
-chain early_reject {
-    type filter hook prerouting priority filter; policy accept;
-    tcp dport 23 reject
+fib daddr . iif check missing drop
+fib daddr check vmap { missing : drop, exists : accept }
+meta mark set fib daddr check . ct mark map { exists . 0x0 : 0xa, missing . 0x1 : 0xb }
+```
+
+(1.1.6) The `check` result of a FIB lookup now reports route existence correctly on big-endian systems.
+
+### FIB lookup hook requirements (nftables-reference-manual-current)
+
+The `oif` and `oifname` results are available in prerouting, input, and forward. For a `type` result, adding `. iif` limits the lookup to those same hooks, while `. oif` limits it to forward, output, and postrouting. An input-chain example is `fib daddr . iif type local counter`.
+
+## NAT maps, prefixes, and priorities
+
+### NAT maps reject a separate protocol operand (1.1.2-update-2)
+
+A NAT statement using a map rejects a separately specified NAT protocol operand.
+
+### Address family inference for NAT maps (1.0.6.1)
+
+An `inet` NAT rule can infer the address family from the mapping value type. For example, with `backends` declared as `type ipv4_addr : ipv4_addr`, use `dnat to ip daddr map @backends`. Interval-valued mappings can supply a NAT range.
+
+### Named NAT priorities at local hooks (1.0.6.1)
+
+The `input` and `output` hooks accept the named NAT priorities. For example, an output base chain can use `type nat hook output priority dstnat;`.
+
+### Prefix-preserving NAT (nftables-reference-manual-current)
+
+Use `snat ip prefix to` to translate between prefixes while preserving the host bits. This example maps `10.141.11.5` to `192.168.2.5` in an existing NAT postrouting chain.
+
+```nft
+add rule ip nat postrouting snat ip prefix to ip saddr map { 10.141.11.0/24 : 192.168.2.0/24 }
+```
+
+### Named maps for DNAT address and port pools (nftables-reference-manual-current)
+
+Declare `interval` on the value side of `typeof` when a named map returns both an address range and a port range. Each range includes both endpoints.
+
+```nft
+table ip nat {
+    map backends {
+        typeof ip saddr : interval ip daddr . tcp dport
+        flags interval
+        elements = { 192.0.2.0/24 : 10.0.0.2-10.0.0.5 . 8888-8899 }
+    }
+    chain prerouting {
+        type nat hook prerouting priority dstnat;
+        ip protocol tcp dnat ip to ip saddr map @backends
+    }
 }
 ```
 
-## NAT behavior
+### Routing IPv4 loopback addresses (1.1.5)
 
-The `srcnat` and `dstnat` textual priority aliases are accepted at both `input`
-and `output` local hooks (since 1.0.6.1):
+The documentation now warns about `route_localnet`. Enabling this sysctl allows IPv4 loopback addresses (`127.0.0.0/8`) to be routed on non-loopback interfaces.
+
+## Flowtable and base-chain configuration
+
+### Hook and priority required for new flowtables (1.0.6.1-update-2)
+
+Creating a flowtable requires both a hook and a priority.
 
 ```nft
-chain local_input {
-    type nat hook input priority srcnat; policy accept;
+flowtable fast {
+    hook ingress priority 0;
+    devices = { "eth0", "eth1" };
 }
-chain local_output {
-    type nat hook output priority dstnat; policy accept;
+```
+
+### Device prefix wildcards (1.1.6)
+
+A trailing `*` matches device names with the given prefix in netdev hooks. Flowtable device lists also accept wildcard members, as in `devices = { eth* };`.
+
+```nft
+table netdev ingress_filter {
+    chain input_eth {
+        type filter hook ingress device eth* priority 0;
+    }
 }
 ```
 
-NAT family inference can come from a typed mapping, and interval map values are
-expanded to ranges (since 1.0.6.1). This supports address-family-specific maps
-inside `inet` tables.
+### Device updates on existing inet ingress chains (1.1.6)
 
-`--optimize` handles `redirect` and `masquerade` in 1.0.6.1. NAT statements
-that contain variables are deliberately left unchanged instead of optimized.
+The device bindings of an existing `inet` ingress base chain can be updated in place.
 
-The `route_localnet` sysctl is an explicit operational concern as of 1.1.5.
-Configurations whose local-routing behavior depends on it should check the host
-setting rather than assume a default.
+### Named priority offsets (1.1.6-guide)
 
-## Table ownership and activation
+Base chains and ingress flowtables accept arithmetic such as `priority filter + 5`, which resolves to 5 in a flowtable and to -195 in a `bridge` chain. The other `bridge` names are `dstnat` (-300 at prerouting), `out` (100 at output), and `srcnat` (300 at postrouting).
 
-Table lifecycle flags are documented in 1.1.6-guide:
+### Explicit chain policies are evaluated (1.1.5)
 
-- `owner` prevents other processes from modifying a table and normally removes
-  it when the owner exits.
-- `persist` keeps an owner table after its owner exits so another process can
-  claim it.
-- `dormant` unregisters the table's base chains.
+The evaluator now processes an explicitly specified chain policy, such as `policy drop`.
 
-Adding an existing dormant table again without the `dormant` flag reactivates
-it:
+## Hook ordering, rejection, and forwarding
 
-```nft
-add table inet managed { flags owner, persist; }
-add table inet maintenance { flags dormant; }
-add table inet maintenance
-```
+### Reject at prerouting (1.0.6.1)
 
-## Hook devices
+Rules can use `reject` at the `prerouting` hook.
 
-Ingress and egress base chains and flowtables may use a terminal `*` interface
-prefix wildcard on supporting kernels (documented in 1.1.6-guide). `list hooks`
-reports the resulting attachments:
+### Netdev hooks and ingress redirects (1.1.6-guide)
 
-```nft
-add chain inet filter early { type filter hook ingress device "eth*"; priority filter; }
-add flowtable inet filter fast { hook ingress priority filter; devices = { "eth*", "wlan0" }; }
-```
+Netdev ingress runs after packet taps and `tc ingress`, and netdev egress runs before `tc egress`. A packet redirected from ingress to another device's egress reaches the netfilter egress hook only if it already passed through netfilter ingress.
 
-Devices on an existing `inet` ingress-hook chain can be updated in 1.1.6; the
-chain no longer needs to be recreated to change interface membership.
+### Outbound IPsec matches on XFRM interfaces (nftables-reference-manual-current)
 
-Text listings quote device names in base-chain and flowtable declarations,
-including device sets (since 1.1.4):
+Place outbound policy matches such as `ipsec out reqid 42 counter` in postrouting when using an XFRM interface. The packet gets its IPsec metadata after the output hook in this setup.
 
-```nft
-devices = { "eth0", "lo" }
-```
+### Bridge routing (nftables-reference-manual-current)
 
-## Netdev and tc ordering
+Use `meta broute set 1` to send matching traffic to routing from a bridge prerouting chain. For example, `ether type ip meta broute set 1` selects IPv4 frames.
 
-The packet-path ordering documented in 1.1.6-guide is:
+### Forwarding through an explicit next hop (nftables-reference-manual-current)
 
-1. Ingress runs network taps, then tc ingress, then netfilter ingress.
-2. Egress runs netfilter egress, then tc egress.
+In a netdev ingress or egress chain, `fwd ip to 192.0.2.1 device "eth1"` forwards through that neighbor on the named interface without a FIB lookup. This form updates the link-layer addresses and decrements TTL.
 
-A packet redirected at tc ingress never reaches the netfilter layer and skips
-netfilter egress. A redirect performed at netfilter ingress remains subject to
-netfilter egress.
+## Inspecting hook registrations
 
+### Netdev hook listing across devices (1.0.6.1)
+
+`nft list hooks netdev` lists hooks for all devices when the command omits a device name.
+
+### Flowtables in hook listings (1.1.4-update-2)
+
+`nft list hooks` can show nftables flowtable hooks when the kernel reports them.
+
+### Kernel hook registrations (nftables-reference-manual-current)
+
+`nft list hooks ip` includes implicitly registered kernel hooks such as conntrack, in processing order. It requires `CONFIG_NETFILTER_NETLINK_HOOK`, built in or available as the `nfnetlink_hook` module.

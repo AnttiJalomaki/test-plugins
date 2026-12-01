@@ -1,230 +1,186 @@
 # Language and runtime
 
-## Execution, syntax, and object behavior
+## Comprehensions, methods, classes, and exceptions
 
-### Optimized syntax validation
+### `locals()` in module and class comprehensions (whatsnew-3.13)
 
-Optimization no longer hides syntax errors in code that `-O` removes. Writes
-to `__debug__`, invalid `await`, and asynchronous comprehensions outside async
-functions are rejected in optimized and normal builds alike.
+A comprehension at module or class scope has its own view of `locals()` again. To use the enclosing namespace, pass it through the outermost iterable, as in `[ns['value'] for ns in (locals(),)]` when the enclosing scope defines `value`.
 
-### Deferred generator-expression startup
+### Partial objects used as methods (whatsnew-3.13)
 
-Creating `(item for item in source)` no longer invokes `source.__iter__()` once
-at construction and again during execution. Iteration starts when the generator
-runs, so a non-iterable source now raises then rather than at construction.
+Using a `functools.partial` object as a method can emit `FutureWarning`. Declare the class attribute as `callback = staticmethod(partial(func, arg))` to preserve calls that pass only the explicitly supplied arguments.
 
-### Unpacking comprehensions
+### Slots on tuple subclasses (whatsnew-3.15)
 
-Python 3.15 allows `*` and `**` unpacking in list, set, and dict comprehensions
-and in synchronous or asynchronous generator expressions.
+Tuple subclasses, including subclasses of classes created by `collections.namedtuple()`, can declare nonempty `__slots__`. The special `__dict__` and `__weakref__` slots can now be declared on any class.
 
-```python
-flat = [*part for part in parts]
-merged = {**mapping for mapping in mappings}
-```
+### Unpacking in comprehensions (3.15.0b3)
 
-### Context decorators cover deferred execution
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-`ContextDecorator`, `AsyncContextDecorator`, `contextmanager()`, and
-`asynccontextmanager()` used as decorators keep their context active while a
-returned generator or async generator iterates or a coroutine awaits. The
-context no longer exits as soon as the deferred object is created.
+Unpack each iteration's result directly in a comprehension. Use `[*chunk for chunk in [[1, 2], [3]]]` to flatten sequences or `{**part for part in [{"a": 1}, {"b": 2}]}` to merge mappings.
 
-### Lazy imports (`whatsnew-3.15`)
+### Signed literals in match patterns (changelog-3-15)
 
-The `lazy` soft keyword defers loading until the imported name is first used.
-Both import forms are supported, but only as direct module-level statements;
-they cannot appear in `try` blocks and cannot be star or future imports.
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-```python
-lazy import json
-lazy from pathlib import Path
-```
+`case +1:` now accepts an explicit unary plus. Use a single sign on the imaginary part of a complex literal pattern, as in `case 1+1j:`.
 
-Global mode uses `-X lazy_imports=all`, `PYTHON_LAZY_IMPORTS`, or
-`sys.set_lazy_imports()`. Use `sys.set_lazy_imports_filter()` for selection,
-`types.LazyImportType` for detection, and module-level `__lazy_modules__` for
-source that must remain compatible with older interpreters.
+### Callable exception-group predicates (3.13.0)
 
-In 3.15.0b3, `sys.lazy_modules` is a set and
-`PYTHON_LAZY_IMPORTS=all` also permits imports performed by `exec()` inside
-functions. `none` is not a supported lazy-import mode.
+`BaseExceptionGroup.split()` and `.subgroup()` accept callable instances and bound methods as predicates. For example, `group.split(selected_errors.__contains__)` separates exceptions found in a collection.
 
-### T-string concatenation boundaries
+### Named sentinels (3.15.0b3)
 
-In 3.15.0b3, `Interpolation.expression` defaults to the empty string. A
-`Template` cannot concatenate with `str`, and a t-string literal cannot
-implicitly concatenate with a string or f-string literal.
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-### Mutable bases and broader slots
+Define `MISSING = sentinel("MISSING")` at module scope and compare with `value is MISSING`. Pass `repr="<missing>"` to customize its displayed representation. C extensions can test for this type with `PySentinel_Check()` or `PySentinel_CheckExact()`.
 
-Python 3.15 allows tuple subclasses to define arbitrary `__slots__`, and any
-class may explicitly slot `__dict__` and `__weakref__`. In 3.15.0b3,
-`__bases__` may be reassigned on direct subclasses of built-in classes.
+## Startup paths and package entry points
 
-### Serializable built-ins and superclass dispatch
+### Hidden `.pth` startup files (3.13.0)
 
-`super` objects are copyable and pickleable in Python 3.14, preserving bound
-superclass-dispatch state. Python 3.15's `frozendict` is an insertion-ordered,
-immutable mapping rather than a `dict` subclass. It is hashable only when all
-keys and values are hashable; equality and hashing ignore insertion order.
-APIs that accept general mappings should use `collections.abc.Mapping`.
-Serialization modules, `eval()`, `exec()`, `type()`, and `str.maketrans()`
-accept `frozendict` directly.
+`site` skips `.pth` files whose names start with a dot or whose filesystem attributes mark them hidden.
 
-### Built-in sentinels
+### Package startup configuration (3.15.0b3)
 
-The Python 3.15 `sentinel` type creates concise unique markers whose identity
-survives copying. Sentinels can participate in `|` type expressions and can be
-pickled when importable by module and name. In 3.15.0b3, `sentinel()` accepts
-`repr=` and the sentinel's `__module__` is writable.
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-### Method binding with `functools.partial` (`whatsnew-3.13`)
+Use `<name>.start` files for package startup entry points alongside `<name>.pth` path files. To collect startup configuration across several directories before running it, create a `site.StartupState()`, call its `addsitedir()`, `addusersitepackages()`, or `addsitepackages()` methods, then call `process()`.
 
-A `partial` stored directly on a class emits `FutureWarning` because its
-binding behavior will change. Wrap it in `staticmethod()` to retain non-binding
-behavior.
+### Migrating executable `.pth` lines (whatsnew-3.15)
+
+Put a no-argument entry point such as `mypkg.startup:initialize` in `mypkg.start`. A matching `.start` file suppresses executable `import` lines in `mypkg.pth` while the path entries still extend `sys.path`.
+
+### Startup path configuration (changelog-3-15)
+
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+
+A `._pth` file suppresses the user site-packages directory even if the file contains `import site`. Use `python -X pathconfig_warnings=0 app.py` to suppress warnings from module search path initialization.
+
+## Lazy imports and custom loaders
+
+### Explicit lazy imports (3.15.0b3)
+
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+
+Use `lazy import json` or `lazy from decimal import Decimal` at module scope to defer loading until the imported name is first used. Set `PYTHON_LAZY_IMPORTS=all` to opt into automatic lazy imports. `sys.lazy_modules` is a set, and beta 3 removes the `none` mode.
+
+### Selective lazy imports (whatsnew-3.15)
+
+Set `__lazy_modules__` to a container of fully qualified module names to defer regular imports and their errors until first use. Call `sys.set_lazy_imports_filter()` with a callback `(importing, imported, fromlist)` that returns `False` for imports that must load eagerly.
 
 ```python
-class Handler:
-    parse = staticmethod(functools.partial(parse, strict=True))
+__lazy_modules__ = {"json"}
+import json
 ```
 
-### Repeatable topological preparation
+### Lazy imports and module attribute hooks (2026-10-python-release-notes-1)
 
-`graphlib.TopologicalSorter.prepare()` may be called repeatedly until sorting
-starts, allowing multiple cycle preflights without rebuilding the graph.
+Module attribute lookup resolves an existing lazy import before consulting the module's `__getattr__()` fallback, so the hook can no longer shadow that import.
 
-## Numbers, text, dates, and collections
+### Custom import finder discovery (3.15.0b3)
 
-### Protocol-based fractions and reflected powers
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-`Fraction` accepts any object implementing `as_integer_ratio()`, so custom
-exact numeric types need not convert through `float`. Three-argument
-`pow(base, exponent, modulus)` now tries `__rpow__()` when the left operand
-cannot handle the operation.
+Implement `discover()` in a custom `importlib.abc.MetaPathFinder` or `PathEntryFinder` to enumerate module or submodule names for imports backed by sources such as a database.
 
-### Broader real-number inputs
+### Legacy import loaders (3.15.0b3)
 
-In 3.15.0b3, functions taking timestamps or timeouts accept real-valued objects
-such as `Decimal` and `Fraction`, not only `int` and `float`. This broadens
-accepted types without increasing precision.
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-### Integer mathematics and generic slices
+The import system and its loaders drop `load_module()`. Custom loaders should implement `exec_module()` and use the module spec for import metadata. Read the cached bytecode path from `module.__spec__.cached` because import no longer sets `module.__cached__`.
 
-Python 3.15 adds `math.integer` for mathematical functions over integer
-arguments. `slice` is subscriptable as a generic type, and unary `+` is
-accepted in match literal patterns.
+### Missing distribution metadata (3.15.0b3)
 
-### Complex-number call migration
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-`functools.reduce()` accepts `initial=` by keyword, but `function=` and
-`sequence=` are deprecated and become errors in 3.16. A string passed to
-`complex()` must be positional, and passing a complex value as either the
-`real` or `imag` component is deprecated.
+Handle `importlib.metadata.MetadataNotFound` when a distribution's metadata file is missing. Access through properties such as `Distribution.name` and `Distribution.requires` can surface the same exception.
 
-### ISO and `strptime()` parsing
+### Imports across threads (2026-10-python-release-notes-2)
 
-`datetime.datetime.fromisoformat()` and `datetime.time.fromisoformat()` accept
-`24:00` as ISO 8601 midnight. In 3.15.0b3, datetime and time `strptime()`
-support `%:z`, and `strptime()` also supports `%F`, `%D`, `%n`, and `%t`.
+Python 3.15.2 fixes spurious deadlocks and `ImportError` during concurrent first-time submodule imports. In a cross-thread circular import, `importlib.import_module()` can return a partially initialized module, matching the `import` statement.
 
-### Empty-string and prefix regular expressions
+## Package resources and ZIP imports
 
-In Python 3.14, `\B` is always the inverse of `\b`, including for empty input.
-Use `(?!\A\Z)\B` for the prior non-empty behavior. Python 3.15 adds
-`re.prefixmatch()` and `Pattern.prefixmatch()` as explicit aliases for
-prefix-only matching. The longstanding `match()` names are soft-deprecated for
-new code but have no planned removal.
+### Nested package resource paths (whatsnew-3.13)
 
-### Unicode identifiers and graphemes
+`importlib.resources` functions such as `read_text()` and `open_binary()` accept separate path components for nested resources. When supplying multiple components to a text helper, pass `encoding` and `errors` by keyword.
 
-Python 3.15 uses Unicode 17.0.0. `isxidstart()` and `isxidcontinue()` implement
-UAX 31 identifier checks, while `iter_graphemes()` follows UAX 29. Other APIs
-expose grapheme-break properties and Unicode blocks.
+```python
+from importlib.resources import read_text
 
-### Localized standalone month names
+text = read_text("my_package", "templates", "report.txt", encoding="utf-8")
+```
 
-In 3.15.0b3, `calendar.standalone_month_name` and
-`standalone_month_abbr` expose the locale's nominative month form. Text, HTML,
-and command-line calendars use these values.
+### Package anchors for resource lookup (changelog-3-15)
 
-### Counter and statistics behavior
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-`collections.Counter` supports symmetric difference in 3.15.0b3.
-`statistics.stdev()` and `pstdev()` raise `ValueError` when the input contains
-an infinity or NaN.
+`importlib.resources.files()` drops the deprecated `package=` keyword. Pass the anchor positionally or use `files(anchor='mypackage')`.
 
-## Garbage collection and shutdown
+### Zstandard ZIP imports (changelog-3-15)
 
-### Collector behavior by maintenance release (`whatsnew-3.14`)
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-Python 3.14.0 through 3.14.4 use the two-generation incremental collector, and
-`gc.collect(1)` performs an increment. Python 3.14.5 and later revert to the
-3.13 generational collector because the incremental design caused significant
-production memory pressure.
+`zipimport` supports modules stored in ZIP entries compressed with Zstandard. Use a compression method supported by the oldest interpreter that needs to import the archive.
 
-### Finalization-specific exceptions
+### Malformed UTF-8 filenames in ZIP imports (2026-10-python-release-notes-2)
 
-`PythonFinalizationError`, a `RuntimeError` subclass, replaces generic
-`RuntimeError` when shutdown prevents `_thread.start_new_thread()`, `os.fork()`,
-`os.forkpty()`, or `subprocess.Popen`.
+`zipimport.zipimporter` now raises `zipimport.ZipImportError` for a filename flagged as UTF-8 whose bytes are invalid UTF-8.
 
-## Removed and deprecated Python surfaces
+## Interpreter flags and warning filters
 
-### Python 3.14 removals
+### Interpreter flag snapshots (3.15.0b3)
 
-Copy, deep-copy, and pickle support is removed from `itertools` iterator
-objects. Removed library APIs include `pkgutil.get_loader()` and
-`find_loader()`, `pty.master_open()` and `slave_open()`, and
-`urllib.request.URLopener` and `FancyURLopener`. Import resource ABCs from
-`importlib.resources.abc`, not `importlib.abc`.
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-### Python 3.14 deprecations
+`sys.set_int_max_str_digits()` and the embedding API `PyConfig_Set()` replace `sys.flags` when updating it. Read `sys.flags` again after changing the configuration to get the new values.
 
-`argparse.FileType` and `codecs.open()` are deprecated. `os.popen()` and the
-`os.spawn*()` family are soft-deprecated in favor of `subprocess`. Replace
-`PurePath.as_uri()` with `Path.as_uri()`, and stop passing false values other
-than empty strings, bytes-like objects, or `None` to `parse_qs()` or
-`parse_qsl()`.
+### Syntax checking with `-O` (whatsnew-3.14)
 
-### Python 3.15 enforced migrations
+Optimized builds now catch invalid syntax even inside assertions that optimization removes. For example, `python -O -c 'assert await 1'` raises `SyntaxError` because the `await` occurs outside an async function.
 
-Python 3.15 removes `CGIHTTPRequestHandler` and `http.server --cgi`,
-`PurePath.is_reserved()` (use `os.path.isreserved()`), `sre_compile`,
-`sre_constants`, `sre_parse`, `CodeType.co_lnotab`,
-`zipimporter.load_module()`, and the `package=` name for
-`importlib.resources.files()`. It also removes `glob0()` and `glob1()`,
-`platform.java_ver()`, `typing.no_type_check_decorator()`, WAVE `getmark()`,
-`setmark()`, and `getmarkers()`, `ctypes.SetPointerType()`, and arbitrary
-arguments to `RLock()`.
+### Byte comparison warning flags (changelog-3-15)
 
-`datetime.strptime()` rejects `%d` without a year. Keyword-field
-`NamedTuple(...)` and fieldless `TypedDict("T")` forms must become class syntax
-or supply an explicit field mapping.
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-### Additional Python 3.15 removals
+The `-b` and `-bb` command-line options are deprecated and scheduled to stop taking effect in Python 3.17.
 
-By 3.15.0b3, all remaining import-loader `load_module()` definitions and
-`importlib.util.cache_from_source(debug_override=...)` are removed. Also gone
-are `argparse.HelpFormatter(color=...)`,
-`unicodedata.ucd_3_2_0.isxidstart()` and `isxidcontinue()`, and the one-letter
-`F` and `D` complex formats in `array` and `memoryview`.
+### Regular expressions in startup warning filters (whatsnew-3.15)
 
-### Migration warnings
+Surround the message or module field with `/` to make `-W` and `PYTHONWARNINGS` interpret that field as a regular expression. For example, `python -W 'ignore:/^legacy /:DeprecationWarning' app.py` filters deprecation warnings whose message starts with `legacy `.
 
-Python 3.15 deprecates `-b` and `-bb`; they become no-ops in 3.17. Pass
-`hashlib` initial data positionally instead of as `string=`. Many standard
-library `__version__`, `version`, and `VERSION` attributes are deprecated in
-favor of `sys.version_info`, except that decimal code uses
-`decimal.SPEC_VERSION`. Abstract AST construction, accepting `+` and `/` with
-an alternative Base64 alphabet, cookie JavaScript output helpers, and
-`webbrowser.MacOSXOSAScript` also begin removal migrations.
+### Module names for syntax warning filters (changelog-3-15)
 
-In 3.15.0b3, `os.path.commonprefix()` is deprecated in favor of `commonpath()`,
-and non-ASCII names passed to `encodings.normalize_encoding()` are deprecated.
-So are inherited runtime-checkability without a local `@runtime_checkable`,
-calling `Struct.__new__()` without its required argument, calling `__init__()`
-on an initialized `Struct`, mutating `IMAP4.file`, and providing an external
-string-hash implementation.
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+
+Pass a module name when compiling or parsing source if warning filters need to match its import name. `compile()`, `ast.parse()`, `symtable.symtable()`, and `InspectLoader.source_to_code()` now accept a module name for this purpose.
+
+## Code objects, execution states, and collection
+
+### Code object line tables (changelog-3-15)
+
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+
+`code.co_lnotab` was removed. Use `code.co_lines()` to iterate over bytecode offset ranges and their source line numbers.
+
+### Generator and coroutine states (changelog-3-15)
+
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+
+Generators, coroutines, and async generators expose `gi_state`, `cr_state`, and `ag_state`, respectively. These attributes return the same state strings as the corresponding `inspect` helpers, such as `GEN_RUNNING`.
+
+### Garbage collection across 3.14 releases (whatsnew-3.14)
+
+Python 3.14.0–3.14.4 use an incremental collector with two generations, and `gc.collect(1)` runs an increment. Python 3.14.5 restores the three-generation collector from 3.13, where `gc.collect(1)` collects through generation 1.
+
+### Garbage collection statistics (changelog-3-15)
+
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+
+`gc.get_stats()` and the information passed to `gc.callbacks` expose `candidates` for the number of objects considered for collection and `duration` for the time spent collecting.
+
+### Hashing deeply nested containers (2026-10-python-release-notes-2)
+
+Hashing deeply nested `tuple` or `frozendict` objects can now raise `RecursionError`.

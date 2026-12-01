@@ -1,123 +1,134 @@
 # Projects, CLI, and Presets
 
-## Custom Project Creation
+## Initialize projects and choose primitives
 
-`npx shadcn create` interactively creates a setup for Next.js, Vite, TanStack
-Start, or v0. It prompts for the component library, icon set, base color,
-theme, fonts, and visual style. The supplied styles are Vega (classic), Nova
-(reduced spacing), Maia (soft and rounded), Lyra (boxy and sharp), and Mira
-(compact and dense). A style selection rewrites component code, including
-fonts, spacing, structure, and libraries; it is not merely a color theme.
+### Component bases and the default
+
+New projects initialize with Base UI by default, including registry-based setup when a `registry:base` item does not pin the library. Pass `-b radix` in non-interactive `init` scripts that expect Radix.
+
+Use `init --base` when starting a project to choose between Radix and Base UI primitives. (Since 4.)
+
+```sh
+pnpm dlx shadcn@latest init --base radix
+```
+
+Pass `aria` to `init --base` to select React Aria primitives.
+
+```sh
+pnpm dlx shadcn@latest init --base aria
+```
+
+### Full project templates
+
+`init` can scaffold Next.js, Vite, TanStack Start, React Router, Astro, and Laravel projects. Next.js and Vite include dark mode. Pass `--monorepo` to scaffold a monorepo. (Since 4.)
+
+```sh
+pnpm dlx shadcn@latest init --template next --monorepo
+```
+
+### Default project template and preset
+
+`init --defaults` selects the `next` template and the `nova` preset. Supply `--name` to scaffold a named project.
+
+```sh
+pnpm dlx shadcn@latest init --name my-app --defaults
+```
+
+## Design styles and presets
+
+### Visual styles in `create`
+
+Choose Vega for the classic layout, Nova for reduced padding and margins, Maia for rounded components with generous spacing, Lyra for sharp corners, or Mira for dense interfaces. The selected style changes the generated component code, including spacing and structure.
 
 ```sh
 npx shadcn create
 ```
 
-## Full-project Initialization
+### Portable design presets and component reinstallation
 
-`init` supports Next.js, Vite, TanStack Start, React Router, Astro, and Laravel,
-and `create` is an alias for `init`. Use `--name` to create a project,
-`--monorepo` for a workspace, and `--base` to choose Base UI, Radix, or Aria.
-
-```sh
-pnpm dlx shadcn@latest init --name dashboard --template astro --base radix
-pnpm dlx shadcn@latest init --template next --monorepo
-```
-
-## Project-aware Inspection
-
-`info` reports the detected framework and version, CSS-variable setup,
-installed components, and component resources. `docs` returns documentation,
-examples, and primitive API references for a component; specify a base when
-needed. Both commands support JSON output.
-
-```sh
-pnpm dlx shadcn@latest info --json
-pnpm dlx shadcn@latest docs combobox --base radix --json
-```
-
-## Preflight Component Changes
-
-The `add` command can expose a registry change before writing files:
-
-```sh
-pnpm dlx shadcn@latest add button --dry-run
-pnpm dlx shadcn@latest add button --diff
-pnpm dlx shadcn@latest add button --view
-```
-
-Use `--diff` to compare an installed primitive with its registry update before
-merging local customizations.
-
-## Portable Preset Codes
-
-A preset code packages colors, theme, icon library, fonts, and radius.
-`init --preset` can scaffold with the preset or switch an existing application
-to it, reconfiguring component source as well.
+A preset code bundles the theme, colors, icon library, fonts, and radius. Pass it to `init --preset` when scaffolding, or run the same command in an existing app to reconfigure its design system and installed components. Generate and preview codes in [shadcn/create](https://ui.shadcn.com/create). (Since 4.)
 
 ```sh
 pnpm dlx shadcn@latest init --preset a1Dg5eFl
 ```
 
-## Applying and Inspecting Presets
+Pass `--no-reinstall` when switching presets through `init` to skip reinstalling existing UI components.
 
-`apply` changes an existing project and can limit the operation to `theme` or
-`font` without reinstalling UI components. `preset decode` inspects a code.
-`preset resolve` reconstructs the current project's preset, and `preset info`
-is an alias for `preset resolve`. Both inspection operations support JSON.
+```sh
+pnpm dlx shadcn@latest init --preset a2r6bw --no-reinstall
+```
+
+### Applying part of a preset
+
+Use `apply --only theme` or `apply --only font` to limit a preset change in an existing project to that part.
 
 ```sh
 pnpm dlx shadcn@latest apply a2r6bw --only theme
+```
+
+### Inspecting preset codes and project settings
+
+`preset decode` reads a supplied preset code, and `preset resolve` derives a preset from the current project. Both support `--json`.
+
+```sh
 pnpm dlx shadcn@latest preset decode a2r6bw --json
 pnpm dlx shadcn@latest preset resolve --json
 ```
 
-## Built-in Migrations
+## Project inspection and documentation
 
-### Icons
+### Inspect project configuration
 
-`migrate icons` rewrites imports and JSX, installs the target icon library,
-and updates `components.json`. Supplying a path or glob scopes the rewrite but
-does not update `components.json`. Unmatched icons remain in place and are
-reported.
+`info` reports framework and version, CSS variables, installed components, and links to their documentation and examples. (Since 4.)
 
 ```sh
-pnpm dlx shadcn@latest migrate icons --from lucide --to phosphor --yes
+pnpm dlx shadcn@latest info
 ```
 
-### Right-to-left Layout
+### Component documentation and primitive selection
 
-`migrate rtl` enables RTL, replaces physical CSS utilities with logical forms,
-and adds directional variants where required. It accepts a path or glob.
+`docs` prints links to a component's documentation, example source, and primitive API reference. (Since 4.)
 
 ```sh
-pnpm dlx shadcn@latest migrate rtl "src/components/ui/**"
+pnpm dlx shadcn@latest docs combobox
 ```
 
-### Unified Radix Package
-
-`migrate radix` switches imports to the unified `radix-ui` package. After the
-migration succeeds, unused individual primitive packages can be removed.
+`docs --base` overrides the project base for the lookup and accepts `base`, `radix`, or `aria`. Pass `--json` for machine-readable output.
 
 ```sh
-pnpm dlx shadcn@latest migrate radix
+pnpm dlx shadcn@latest docs combobox --base aria --json
 ```
 
-## Project MCP Server
+Starting in 4.21.1, `shadcn docs` limits link rewriting to the `ui.shadcn.com` host. (Release notes: `2026-10-shadcn-release-notes`.)
 
-Initialize the project MCP server with one command. It uses every registry in
-the project's configuration and supports several registries at once.
+## Agent tooling
+
+### CLI skill for coding agents
+
+Install the shadcn skill to give coding agents component APIs and CLI and registry workflows for both Radix and Base UI projects. (Since 4.)
+
+```sh
+pnpm dlx skills add shadcn/ui
+```
+
+### MCP server setup
+
+Run `mcp init` to set up the server for a project. It works with all of the project's registries, including projects configured with multiple registries. (Since 3.0.)
 
 ```sh
 pnpm dlx shadcn@latest mcp init
 ```
 
-## CLI Skill
+## CLI project handling
 
-The installable shadcn skill supplies coding agents with Radix and Base UI
-APIs, component patterns, registry workflows, and CLI usage aligned with a
-project's design system.
+### Unreadable directories during project discovery
 
-```sh
-pnpm dlx skills add shadcn/ui
-```
+File scans and monorepo target resolution skip unreadable directories and continue through accessible paths. (Since 4.16.1-4.18.0.)
+
+### UTF-8 byte order marks in project configuration
+
+Starting in 4.21.2, the CLI accepts a leading UTF-8 byte order mark in `components.json` and `package.json`. (Release notes: `2026-10-shadcn-release-notes`.)
+
+### npm audit and funding checks
+
+Starting in 4.21.2, the CLI skips npm audit and funding checks when using npm to install or remove dependencies or to create a project. (Release notes: `2026-10-shadcn-release-notes`.)

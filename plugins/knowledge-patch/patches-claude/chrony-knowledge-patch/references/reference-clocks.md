@@ -1,131 +1,172 @@
 # Reference Clocks, PPS, and GPS
 
-## Driver and sampling changes
+## Driver choice and initialization
 
-### RTC reference clock
+### SHM permissions and deprecation (chrony-4.6-configuration-reference)
 
-Chrony 4.7 adds an RTC refclock driver, allowing a hardware real-time clock to be configured as a reference clock.
+The SHM driver is deprecated in favor of SOCK because chronyd attaches to an existing segment regardless of its owner or mode. On existing SHM installations, `perm` applies at segment creation only and defaults to `0600`, so verify the actual owner and mode with `ipcs -m`.
 
-### PHC interface names
+### RTC refclock time scale and conflicts (4.7; chrony-4.7-configuration-reference)
 
-A PHC refclock can be identified by a network-interface name instead of requiring a PHC device path. This is useful when interface identity is more stable or clearer than a `/dev/ptpN` mapping.
+The `RTC` refclock driver lets chronyd use the machine's real-time clock as a time source.
 
-### Filtering and reachability
+```conf
+refclock RTC /dev/rtc0
+```
 
-Since 4.7, a refclock no longer needs multiple samples in each poll. This simplifies filter configuration. A refclock also remains reachable when samples are discarded for excessive delay.
+The RTC refclock assumes local time by default and uses the `:utc` suffix on the device path to interpret the RTC as UTC. The driver is incompatible with `rtcfile` and `rtcsync`.
 
-Since 4.8, a refclock sample is validated before it updates reachability. An invalid sample therefore no longer makes the refclock appear reachable. Do not interpret a set reach bit as proof that every later synchronization or selection test passed.
+```conf
+refclock RTC /dev/rtc0:utc
+```
 
-### External PPS on current kernels
+### PHC reference clocks by interface name (4.7)
 
-The refclock `extpps` option works on Linux 6.15 and newer with chrony 4.8. External-PPS deployments can use those kernels without disabling the option.
+A `PHC` refclock can take the name of the network interface that exposes the clock in place of its `/dev/ptpN` path.
 
-## gpsd-backed SOCK reference clocks
+```conf
+refclock PHC eth0
+```
 
-For a serial GPS receiver with PPS, gpsd can combine the inputs and feed a chrony SOCK refclock:
+### Optional reference clocks (chrony-4.9-configuration-reference)
+
+Add `optional` to a `refclock` line to let chronyd start if the driver fails to initialize, for example when the device is missing. Chronyd skips the source for that run.
+
+```conf
+refclock PHC /dev/ptp0 optional
+```
+
+### OpenBSD timedelta reference clocks (chrony-4.9-configuration-reference)
+
+On OpenBSD, the `SENSOR` driver uses the first timedelta sensor on the named `hw.sensors` device and waits if the device is absent at startup. A serial receiver attached with `ldattach -t dcd nmea` can supply PPS-corrected offsets, and chronyd skips samples while the kernel marks the sensor invalid or reports a status other than OK.
+
+```conf
+refclock SENSOR nmea0 refid GPS
+```
+
+## Refclock filtering and reachability
+
+### High-rate PPS and refclock filter samples (chrony-4.6-configuration-reference; 4.7)
+
+For a polled 5 Hz PPS input, use `rate 5 dpoll -3` and size `maxlockage` in pulses if the locking reference clock updates less often. In chrony 4.6 a refclock filter of length four or more requires at least four samples per source poll, and shorter filters must fill.
+
+In chrony 4.7, a refclock poll can produce a filtered measurement from a single sample. This relaxes the earlier requirement to collect multiple samples within the poll when configuring longer filters.
+
+### Reachability after high-delay refclock samples (4.7)
+
+In chrony 4.7, discarding a refclock sample for excessive delay leaves the refclock reachable. Check sample acceptance as well as reachability when troubleshooting.
+
+### Validating refclock reachability (4.8)
+
+In chrony 4.8, chronyd validates refclock samples before counting them toward reachability, so a device sending invalid samples can appear unreachable.
+
+## PHC external PPS and time scales
+
+### PHC external PPS configuration and platform support (chrony-4.6-configuration-reference; 4.8)
+
+Append `:extpps` and the pin and channel options to the PHC device parameter. Use `:pin=-1` on a PHC with a fixed channel function and set `width` to the pulse duration in seconds when both edges are reported, with a separate time source to complete the PPS samples.
+
+```conf
+refclock PHC /dev/ptp2:extpps:pin=1:channel=0 width 0.2 poll 2
+```
+
+Starting with chrony 4.4, multiple `refclock PHC` entries using `:extpps` can share a single PHC.
+
+Chrony 4.8 restores external PPS support on Linux 6.15 and later for PHC reference clocks configured with `:extpps`.
+
+### TAI reference clocks (chrony-4.6-configuration-reference)
+
+`tai` applies the current TAI–UTC correction to a refclock that supplies full time in TAI. Use an up-to-date `leapseclist` or `leapsectz` so the correction follows leap seconds.
+
+```conf
+leapseclist /usr/share/zoneinfo/leap-seconds.list
+refclock PHC /dev/ptp0 tai
+```
+
+### Using an unsynchronized refclock for frequency (chrony-4.6-configuration-reference)
+
+The `local` option on a `refclock` line lets a stable free-running oscillator bypass source selection and stabilize the system clock's frequency. Configure at most one such refclock and give it the shortest source polling interval.
+
+### Checking external PPS on the CM4 PHC
+
+To check whether the CM4 kernel driver sees PPS on `SYNC_OUT`, enable external timestamps on channel 0 and read the PHC FIFO before starting chronyd. Each line contains the channel number, seconds, and nanoseconds.
+
+```sh
+echo 1 0 | sudo tee /sys/class/ptp/ptp0/pins/SYNC_OUT
+echo 0 1 | sudo tee /sys/class/ptp/ptp0/extts_enable
+sudo cat /sys/class/ptp/ptp0/fifo
+```
+
+## gpsd sockets and PPS startup order
+
+### gpsd time-of-day delivery and socket lifecycle (chrony-4.8-configuration-reference)
+
+Chronyd creates the SOCK refclock socket at startup, so start it before gpsd. GPSD 3.25 and later can deliver serial time-of-day samples such as NMEA as well as PPS samples over SOCK.
+
+For serial time-of-day samples, use `/run/chrony.clk.<device-basename>.sock`, with `refclock SHM 0` as a fallback for older gpsd releases that provide only the `/run/chrony.<device-basename>.sock` PPS socket. Restart gpsd after restarting chronyd so it reconnects to the recreated socket.
+
+```conf
+refclock SOCK /run/chrony.clk.ttyAMA3.sock
+```
+
+### gpsd serial SOCK configuration
+
+For a serial receiver on `/dev/ttyS0`, configure the matching SOCK path in chronyd and run `gpsd -n /dev/ttyS0`. The `-n` flag starts receiver polling immediately, even when no gpsd client is connected.
 
 ```conf
 refclock SOCK /var/run/chrony.ttyS0.sock
 ```
 
-Start gpsd after `chronyd` has created the socket. Pass `-n` so gpsd polls the receiver without waiting for a client connection:
+### Mixed-width SOCK timestamps
 
-```sh
-gpsd -n /dev/ttyS0
-```
+Chrony 4.4 accepts SOCK refclock samples when chronyd and the sending process use different 32-bit and 64-bit `time_t` widths.
 
-## Locking PPS to a single receiver
+### Alpine startup ordering for direct serial PPS
 
-When one receiver supplies coarse NMEA time through gpsd SHM and precise pulses through `/dev/pps0`, lock the PPS refclock to the NMEA refid and mark PPS `trust`:
+Load `pps_ldisc` via `/etc/modules` for serial PPS on Alpine. The default OpenRC order starts gpsd after chronyd, so if you configure `refclock PPS /dev/pps0`, adjust service ordering so gpsd initializes the PPS device before chronyd opens it.
 
-```conf
-refclock SHM 0 refid NMEA offset 0.000 precision 1e-3 poll 0 filter 3
-refclock PPS /dev/pps0 refid PPS lock NMEA poll 3 trust
-```
+## PPS locking and serial time calibration
 
-The trusted PPS can remain selectable when the correlated but much less accurate NMEA source is marked as a falseticker. This avoids requiring a third source solely to keep the receiver's PPS usable.
+### PPS lock tolerance
 
-## Preventing a one-second NMEA lock error
+Chrony 4.1 increased the PPS lock tolerance to 40% of the pulse interval, which is 80 ms for a 5 Hz signal.
 
-Serial NMEA messages can arrive 900–1000 milliseconds after their pulse and associate PPS with the wrong whole second. Enable measurement statistics:
+### Calibrating time-of-day data for 16 Hz PPS
 
-```conf
-log tracking measurements statistics
-```
-
-Measure the NMEA `Est offset`, then apply the opposite correction through the refclock `offset`. If necessary, raise the serial rate or suppress unnecessary NMEA sentences while retaining ZDA time messages.
-
-## gpsd date-time socket compatibility
-
-gpsd 3.25 adds `/run/chrony.clk.ttyX.sock`, which forwards date-time derived from serial GPS messages. The older `/run/chrony.ttyX.sock` carries PPS only.
-
-Use the `.clk.` socket as a non-selected source for PPS locking:
-
-```conf
-refclock SOCK /run/chrony.clk.ttyAMA3.sock poll 3 offset 0.35 noselect refid UART
-```
-
-With an older gpsd that does not provide the date-time socket, use `SHM 0` for the coarse lock source.
-
-## Alpine serial-PPS startup
-
-On Alpine's serial `pps_ldisc` path, gpsd creates `/dev/pps0`. The default OpenRC ordering starts gpsd after chronyd, so a direct PPS refclock configured on `/dev/pps0` can be unavailable when chronyd starts.
-
-Load the line-discipline module at boot:
-
-```text
-# /etc/modules
-pps_ldisc
-```
-
-Also change service ordering so `/dev/pps0` exists before chronyd starts. This ordering issue applies when using the direct device instead of the gpsd-created chrony socket.
-
-## High-rate PPS through a PHC
-
-A PPS signal connected to a NIC pin can be timestamped by the same PHC used for NTP packets. This avoids interrupt delay and cancels cross-clock timestamp asymmetry.
+A server can timestamp the PPS input and NTP packets on the same NIC clock. With 16 Hz PPS and a 1 Hz serial time-of-day source, calibrate the serial `offset` against a known-good time source to within about 25 ms. A bad offset can lock the PHC to the wrong pulse, shifting served time by a multiple of 62.5 ms.
 
 ```conf
 refclock PHC /dev/ptp0:extpps:pin=0 dpoll -4 poll -2 rate 16 width 0.03125 refid GPS lock NMEA maxlockage 32
 refclock SHM 0 refid NMEA noselect offset 0.120 poll 6 delay 0.010
-hwtimestamp * minpoll -4
 ```
 
-The option values have coupled meanings:
+### PPS selection with a single GPS receiver
 
-- `dpoll -4` reads the PHC 16 times per second.
-- `poll -2` emits four median samples per second.
-- `rate 16` declares a 16 Hz pulse rate.
-- `width 0.03125` rejects falling edges at half the 16 Hz period.
-- `maxlockage 32` lets 16 Hz PPS lock to a one-sample-per-second SHM source.
-
-The non-selected SHM source supplies time of day for PPS locking. Measure its `offset` for the actual receiver path. A wrong value can shift time by an integer multiple of the 62.5 ms pulse period.
-
-## PHCs synchronized by PTP
-
-Configuring a PHC refclock does not turn chronyd into a PTP client. A separate service such as `ptp4l` must keep the NIC clock synchronized; otherwise the PHC can become a falseticker or degrade synchronization.
-
-A PHC using the TAI time scale can be handled in three ways:
+When a single receiver supplies two selectable refclocks, put `lock NMEA trust` on the PPS source so it can remain selected when chrony marks the serial source `#x` (falseticker). Use a receiver-specific correction for the NMEA `offset`.
 
 ```conf
-# Convert TAI using leap-second data:
-leapsectz right/UTC
-refclock PHC /dev/ptp2 tai
-
-# Manually maintain the TAI-UTC offset:
-refclock PHC /dev/ptp2 offset -37
-
-# Or use only the sub-second phase:
-refclock PHC /dev/ptp2 pps
+refclock SHM 0 refid NMEA offset 0.511 precision 1e-3 poll 2
+refclock PPS /dev/pps0 refid PPS lock NMEA poll 2 trust
 ```
 
-## RTC failures and RTC-less boot
+### NMEA sentences arriving a second late
 
-### `513 RTC driver not running`
+Serial time messages arriving nearly a second late can make a 1 Hz PPS lock select the adjacent second. Increase the baud rate or disable unused NMEA sentences, then use `log statistics` to measure the NMEA `Est offset` against known-good time and add its negation to the configured NMEA `offset`.
 
-This error requires checking all three prerequisites: an RTC device, kernel RTC support, and an `rtcfile` configuration. If `/dev/rtc` is busy, another process owns the device.
+## RTC tracking, trimming, and driver errors
 
-`Could not enable RTC interrupt: Invalid argument` indicates missing `RTC_UIE_ON`/`RTC_UIE_OFF` support. A kernel built with `CONFIG_RTC_INTF_DEV_UIE_EMUL` can provide the needed emulation.
+### RTC interpretation and automatic trimming (chrony-4.6-configuration-reference)
 
-### Boot without a usable RTC
+`hwclockfile /etc/adjtime` takes precedence over `rtconutc` when determining whether the RTC keeps local time or UTC. On Linux, `rtcautotrim 30` requires `rtcfile` and trims the RTC when the system clock is synchronized and the estimated RTC error exceeds 30 seconds.
 
-Even with no RTC or backup battery, starting `chronyd` with `-s` sets the system clock from the drift file's modification time. Applications started afterward then see increasing time across reboots instead of a backward jump.
+### Trimming the RTC and saving its estimates
+
+With RTC tracking configured, `chronyc trimrtc` acts when the estimated RTC error exceeds one second, then remeasures the remaining offset and saves the RTC parameters. `chronyc writertc` writes the estimated offset and drift to the configured `rtcfile`.
+
+### RTC tracking and shutdown writes
+
+`rtcfile` and `rtcsync` are mutually exclusive. When tracking RTC drift with `rtcfile`, disable shutdown jobs that set the RTC with `hwclock`, since those writes invalidate the saved estimates that `chronyd -s` uses on the next boot.
+
+### RTC driver and interrupt failures
+
+For `513 RTC driver not running`, check for a usable RTC, Linux kernel RTC support, and a configured `rtcfile`. An `Invalid argument` error when enabling or disabling RTC interrupts can indicate missing `RTC_UIE_ON` or `RTC_UIE_OFF` support, which a kernel built with `CONFIG_RTC_INTF_DEV_UIE_EMUL` can emulate.

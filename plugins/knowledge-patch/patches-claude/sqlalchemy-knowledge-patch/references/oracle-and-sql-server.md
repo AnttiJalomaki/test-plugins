@@ -1,50 +1,81 @@
 # Oracle and SQL Server
 
-## Oracle vectors
+## Storing and searching Oracle vectors
 
-The Oracle dialect provides the `VECTOR` type and the `l2_distance`,
-`cosine_distance`, and `inner_product` operations. It also supports
-`oracle_vector` index options and `oracle_fetch_approximate` for
-`Select.fetch()`.
+### Oracle vector columns and search
 
-Sparse-vector support is available through `SparseVector` and
-`VectorStorageType`. Select the dense or sparse representation that matches
-the database column and the operations used by the query. These facilities
-are available in 2.0.51.
+*Source batch: `2.0.51`.*
 
-## Oracle table tablespaces
-
-Set `oracle_tablespace` on a `Table` to choose its creation tablespace:
+Oracle's `VECTOR` type exposes `l2_distance()`, `cosine_distance()`, and `inner_product()`. Configure vector indexes through `Index(..., oracle_vector=...)`, request approximate results with `fetch(..., oracle_fetch_approximate=True)`, and use `VectorStorageType` and `SparseVector` for sparse storage and values.
 
 ```python
-Table(
-    "event",
-    metadata,
-    Column("id", Integer),
-    oracle_tablespace="USERS",
-)
+from sqlalchemy import column, select, table
+from sqlalchemy.dialects.oracle import VECTOR
+
+items = table("items", column("id"), column("embedding", VECTOR()))
+stmt = select(items.c.id).order_by(
+    items.c.embedding.cosine_distance(query_vector)
+).fetch(5, oracle_fetch_approximate=True)
 ```
 
-## SQL Server aioodbc batching
+## Cleaning up async Oracle connections
 
-The `mssql+aioodbc` dialect honors `fast_executemany`. Enable it on an async
-engine when the workload should use pyodbc batching:
+### Async Oracle connection cleanup
 
-```python
-engine = create_async_engine(url, fast_executemany=True)
-```
+*Source batch: `2026-09-sqlalchemy-sqlalchemy-release-notes`.*
 
-## Conditional SQL Server index drops
+With oracledb 26.0.0 or later, SQLAlchemy automatically uses the driver's `terminate()` support to clean up async connections that are garbage collected outside their event loop.
 
-On SQL Server 2016 and later, `DropIndex(index, if_exists=True)` emits the
-supported `DROP INDEX IF EXISTS` form. The flag is no longer ignored, so use
-it when a migration must tolerate an already-absent index.
+## Configuring SQL Server drivers and bulk execution
 
-## ODBC connection-parameter quoting
+### Async SQL Server bulk execution
 
-The pyodbc connector brace-quotes driver names, pass-through parameter names,
-and pass-through values containing `}`. This prevents braces or semicolons in
-parameter names from being parsed as extra ODBC connection attributes.
+*Source batch: `2.0.51`.*
 
-This safer parsing behavior is from 2.0.52. Continue to pass parameters as
-parameters; do not preassemble ambiguous connection-string fragments.
+The `mssql+aioodbc` dialect now honors `create_async_engine(url, fast_executemany=True)` for pyodbc executemany operations.
+
+### SQL Server ODBC parameter quoting
+
+*Source batch: `2.0.52`.*
+
+The `mssql+pyodbc` dialect now brace-quotes driver names, pass-through parameter names, and values containing `}` when it builds an ODBC connection string.
+
+## Binding SQL Server values and preserving numeric division
+
+### SQL Server Decimal binding with mssql-python
+
+*Source batch: `2026-09-sqlalchemy-sqlalchemy-release-notes`.*
+
+With mssql-python 1.15, the `mssql+mssqlpython` dialect binds even very large and very small `Decimal` values as `SQL_NUMERIC`. This avoids arithmetic overflows from implicit conversions when a multirow insert mixes decimals of different magnitudes.
+
+### SQL Server division with untyped divisors
+
+*Source batch: `2026-10-sqlalchemy-sqlalchemy-release-notes`.*
+
+In 2.0.55 and 2.1.4, true division by an expression with an unknown return type, such as `func.nullif(...)`, preserves the fractional part of the divisor. The SQL Server dialect renders the divisor as `(... + 0.0)` to promote it to a decimal.
+
+### Early years in SQL Server timezone-aware datetimes
+
+*Source batch: `2026-10-sqlalchemy-sqlalchemy-release-notes`.*
+
+In 2.0.55, `mssql+pyodbc` zero-pads years below 1000 when binding timezone-aware datetimes to `DATETIMEOFFSET` or `DateTime(timezone=True)`, including on platforms where earlier Python versions formatted years without padding.
+
+## Dropping indexes and reflecting SQL Server tables
+
+### Conditional SQL Server index drops
+
+*Source batch: `2.0.51`.*
+
+On SQL Server 2016 (13.x) and later, `connection.execute(DropIndex(index, if_exists=True))` emits `DROP INDEX IF EXISTS`.
+
+### SQL Server TEXT and NTEXT reflection
+
+*Source batch: `2026-09-sqlalchemy-sqlalchemy-release-notes`.*
+
+Reflected SQL Server `TEXT` and `NTEXT` types now have `length=None`, so recreating a reflected table emits valid DDL for those columns.
+
+### SQL Server local temporary table reflection
+
+*Source batch: `2026-11-sqlalchemy-sqlalchemy-release-notes`.*
+
+In 2.0.56 and 2.1.7, local temporary table reflection resolves names within the current SQL Server session even when concurrent sessions use the same name. To reflect `#tmp`, call `inspect(conn).get_columns("#tmp")` on the connection that created it.

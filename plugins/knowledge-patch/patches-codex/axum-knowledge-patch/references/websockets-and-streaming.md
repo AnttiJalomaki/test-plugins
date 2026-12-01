@@ -1,51 +1,35 @@
 # WebSockets and streaming
 
-## Byte-backed WebSocket messages
+## WebSocket upgrades and lifecycle
 
-Axum 0.8.0 changes WebSocket message payloads:
+### HTTP/1.1 and HTTP/2 upgrade routing (axum 0.8.0)
 
-- binary variants use `Bytes` instead of `Vec<u8>`;
-- text variants use `Utf8Bytes` instead of `String`.
+Register a `WebSocketUpgrade` handler with `.route("/ws", axum::routing::any(ws_endpoint))` to accept HTTP/1.1 GET upgrades and HTTP/2 extended CONNECT on the same path.
 
-Convert owned strings and vectors at construction sites where required:
+### Explicit WebSocket close frames (axum 0.8.0)
 
-```rust
-socket.send(Message::Text("hello".into())).await?;
-```
+The inherent `WebSocket::close` method was removed. Send a close frame with `socket.send(Message::Close(None)).await?`, or pass a `CloseFrame` with a code and reason in `Some`.
 
-## Explicit close messages
+### WebSocket stream termination in axum
 
-`WebSocket::close` has been removed. Send a close frame through the normal message sink:
+From 0.8.5, `WebSocket` implements `FusedStream`. Use `is_terminated()` to check whether the stream has ended in a loop that polls several streams.
 
-```rust
-socket.send(Message::Close(None)).await?;
-```
+### Dynamic WebSocket subprotocol selection in axum
 
-Supply close-frame data instead of `None` when the protocol requires a close code or reason.
-
-## HTTP/2 WebSocket routing
-
-WebSockets over HTTP/2 are supported, but an endpoint registered only with `get` does not accept the HTTP/2 connection method. Register the endpoint with method-agnostic routing:
-
-```rust
-Router::new().route("/ws", any(ws_endpoint))
-```
-
-## Dynamic subprotocol selection
-
-Use the upgrade object's protocol APIs when selection depends on the client's offers:
-
-1. Read offered protocols with `WebSocketUpgrade::requested_protocols`.
-2. Choose one with `set_selected_protocol`.
-3. Inspect the negotiated result with `selected_protocol`.
-
-## Fused stream support
-
-`WebSocket` implements `FusedStream`. Stream consumers can query whether it has terminated and pass it to combinators or utilities that require fused-stream semantics.
+From 0.8.9, inspect the client's offers with `WebSocketUpgrade::requested_protocols()` and select one with `set_selected_protocol` before calling `on_upgrade`.
 
 ## Server-sent events
 
-SSE events accept arbitrary binary payload data rather than only text-like values.
+### Byte data in axum SSE
 
-The `sse` module and `Sse` type no longer require axum's `tokio` feature. A `default-features = false` build can use SSE without enabling `tokio` solely for that module.
+From 0.8.5, the server can write arbitrary bytes into SSE data fields, including bytes that cannot be represented in a Rust string.
 
+### Axum SSE without the tokio feature
+
+From 0.8.5, disabling axum's `tokio` feature leaves the `sse` module and `Sse` type available.
+
+## Streaming request bodies
+
+### Default body limits for axum-extra JsonLines
+
+Starting in 0.12.5, `JsonLines` enforces axum's default request body limit. Configure `DefaultBodyLimit` for routes that accept larger newline-delimited JSON streams.

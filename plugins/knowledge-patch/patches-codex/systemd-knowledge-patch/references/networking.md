@@ -1,88 +1,149 @@
 # Network Configuration
 
-## Forwarding, VLANs, and NAT
+## Forwarding, NAT, and proxy neighbors
 
-### Per-family forwarding and authoritative bridge VLANs (256)
+### Networkd separates global and per-link forwarding (256)
 
-Replace deprecated `IPForward=` with per-link or global
-`IPv4Forwarding=`/`IPv6Forwarding=`. `IPv6SendRA=` and `IPMasquerade=` imply
-only their per-link settings. Once `[BridgeVLAN]` has a valid setting,
-networkd removes every undeclared VLAN ID from that interface.
+Replace `IPForward=` with `IPv4Forwarding=` and `IPv6Forwarding=`. Set them in `networkd.conf` for global forwarding and in a `.network` file for a specific link. `IPv6SendRA=` and `IPMasquerade=` now imply per-link forwarding, so enable the required global settings explicitly when migrating a router.
 
-### Nftables-only NAT (259)
+### Networkd and nspawn NAT require nftables (259)
 
-Networkd and nspawn no longer create NAT through iptables/libiptc. Provide
-nftables; `-Dlibiptc=` is deprecated.
+Networkd and nspawn now create NAT rules only through nftables. Hosts relying on the iptables/libiptc backend need nftables support, and the Meson option `-Dlibiptc=` is deprecated.
 
-## Configuration sources and link ownership
+### Private-VLAN proxy ARP (256-release-notes)
 
-### Credentials and udev properties (256)
+In a `.network` file, set `IPv4ProxyARPPrivateVLAN=yes` under `[Network]` to enable the kernel's private-VLAN proxy ARP mode.
 
-Network generator can read `.network`, `.netdev`, `.link`, and
-`networkd.conf` from system credentials; networkd reads WireGuard secrets
-from credentials. Shipped networkd-only policies set
-`ID_NET_MANAGED_BY=io.systemd.Network`, and `.link` can set/import/unset udev
-properties.
+### ProxyNeighbor takes IPv4 and IPv6 addresses (2026-09-systemd-systemd-release-notes)
 
-### Dynamic state and reload (257)
+Use `ProxyNeighbor=` in `[Network]` to add addresses to the kernel neighbor proxy table. The older `IPv6ProxyNDPAddress=` spelling is a deprecated alias.
 
-Use `KeepConfiguration=dynamic` or `dynamic-on-stop` instead of `dhcp` or
-`dhcp-on-stop`; these cover DHCPv4/v6, NDISC, and IPv4LL with ACD. Restart
-preserves dynamic state regardless. `networkctl reload` updates traffic
-control and mutable netdev settings, but immutable identifiers such as VLAN ID
-require deletion/recreation.
+### Networkd ignores TTLPropagate (256-release-notes)
 
-### MAC alternative names and preservation (257, 258.10-261.2)
+The implementation of `TTLPropagate=` was removed in v256. Existing configurations that rely on the setting need to account for it being ignored.
 
-Default `99-default.link` adds `mac` to `AlternativeNamesPolicy=`, producing
-`enx*` alternatives for hardware-assigned MACs. All covered point releases
-preserve a MAC already set by userspace rather than regenerating it.
+## Bridge VLANs, netdevs, and reloads
 
-## DHCP, routing, and bridges
+### Networkd reconciles bridge VLAN membership (256)
 
-### IPv6 labels and bridge limits (257)
+Once a link has a valid `[BridgeVLAN]` setting in its `.network` file, networkd removes VLAN IDs absent from that configuration. Include manually provisioned VLANs that must survive reconfiguration.
 
-Global `[IPv6AddressLabel]` sections set `Prefix=` and `Label=`. Bridges use
-`FDBMaxLearned=` to cap learned entries; `MulticastGroupAddress=` accepts L2
-and L3 MDB entries.
+### Network reload applies more settings in place (257)
 
-### Protocol and persistence additions (258)
+`networkctl reload` applies traffic-control changes without clearing the existing configuration and updates existing netdevs where the kernel permits it. To change a creation-only setting such as a VLAN ID, remove the existing device before reloading.
 
-IPv4 DAD defaults to 200ms and is configurable with
-`IPv4DuplicateAddressDetectionTimeoutSec=`. `ClientIdentifier=` can be global;
-DHCP server `PersistLeases=runtime` retains runtime leases. Additions include
-DHCPv6 `UseSIP=`, `MPLSRouting=`, DHCPv4 `BOOTP=`, tunnel `Local=dhcp_pd`,
-HSR/SRP netdevs, and bridge/VXLAN controls.
+### Network configuration can reload without touching existing links (2026-09-systemd-systemd-release-notes)
 
-### DHCP domains and hostnames (259)
+Run `networkctl reload --no-reconfigure` to read `.network` and `.netdev` files without reconfiguring links. This requires networkd's new `io.systemd.Network.Reload()` Varlink method, which accepts `{"reconfigureLinks": false}`.
 
-DHCP server `EmitDomain=`/`Domain=` advertises domains, and individual static
-leases accept `Hostname=`.
+### Stacked netdev settings accept lists (2026-09-systemd-systemd-release-notes)
 
-### Cellular links (260)
+`.network` assignments such as `VLAN=blue green` now accept whitespace-separated names. An empty assignment clears the accumulated names for that setting. This works for `IPoIB=`, `IPVLAN=`, `IPVTAP=`, `MACsec=`, `MACVLAN=`, `MACVTAP=`, `Tunnel=`, `VLAN=`, `VXLAN=`, and `Xfrm=`.
 
-`[MobileNetwork]` uses ModemManager simple-connect and supports APN,
-authentication, credentials, IP family, roaming, PIN, operator, route metric,
-and gateway behavior.
+## Dynamic addressing and DHCP servers
 
-### ECMP and offloads (260)
+### KeepConfiguration preserves more than DHCPv4 (257)
 
-`MultiPathRoute=` supports interface-bound ECMP. `.link` can configure
-`ScatterGather=`, `ScatterGatherFragmentList=`,
-`TCPECNSegmentationOffload=`, `TCPMangleIdSegmentationOffload=`,
-`GenericReceiveOffloadList=`, and
-`GenericReceiveOffloadUDPForwarding=`.
+Replace `KeepConfiguration=dhcp` and `KeepConfiguration=dhcp-on-stop` with `dynamic` and `dynamic-on-stop`, respectively. They cover DHCPv4, DHCPv6, IPv6 router discovery, and IPv4 link-local addressing with address conflict detection. A networkd restart preserves these dynamic configurations regardless of the setting.
 
-## Networkd API and DNS security
+### Networkd shortens IPv4 duplicate address detection (258)
 
-### Link state Varlink (260)
+IPv4 duplicate address detection now waits 200 ms by default, down from seven seconds. Use `IPv4DuplicateAddressDetectionTimeoutSec=` if a network needs a different probe window.
 
-`io.systemd.Network.Link.Up()` and `Down()` back `networkctl up/down`.
-Networkd Varlink/JSON adds a human-readable IP address string alongside the
-existing integer array; parsers should accept both.
+### Shared domain policy for DHCP and router advertisements (256-release-notes)
 
-### Strict per-link DNS-over-TLS (258.10-261.2)
+Set `UseDomains=` under `[Network]` in a `.network` file to configure one policy across `[DHCPv4]`, `[DHCPv6]`, and `[IPv6AcceptRA]`. For example, `UseDomains=route` uses the learned domains for DNS routing.
 
-V259.8, v260.4, and v261.2 honor per-link `DNSOverTLS=yes` certificate
-verification. A link can now fail if its server certificate is invalid or
-does not match.
+### DHCP server leases can persist in runtime storage (258-release-notes)
+
+Set `PersistLeases=runtime` under `[DHCPServer]` in a `.network` file to save and reload bound leases from runtime storage. This preserves leases across service restarts for the current boot.
+
+### Tunnel endpoints can follow delegated IPv6 prefixes (258-release-notes)
+
+In a tunnel `.netdev`, set `Local=dhcp_pd` under `[Tunnel]` to derive the tunnel's local address from DHCP prefix delegation.
+
+### Networkd can advertise DHCP domains and static lease names (259)
+
+Use `EmitDomain=yes` with `Domain=lab.example` in `[DHCPServer]` to advertise a domain to clients. Set `Hostname=printer` in a `[DHCPServerStaticLease]` entry to give that client a hostname.
+
+## Interface names, ownership, and discovery
+
+### Predictable interface names can filter sysfs inputs (256)
+
+Use the hwdb property `ID_NET_NAME_ALLOW=0` with `ID_NET_NAME_ALLOW_<sysfsattr>=1` for each permitted attribute to keep new kernel sysfs attributes from unexpectedly changing interface names.
+
+### Udev can signal network device ownership (256)
+
+A `.link` file can set or modify udev properties with `Property=`, `ImportProperty=`, and `UnsetProperty=`. Networkd-specific files shipped with systemd tag their devices with `ID_NET_MANAGED_BY=io.systemd.Network` so other managers that honor the property can leave those links to networkd.
+
+### Network links gain MAC-based alternative names (257)
+
+The default `99-default.link` includes `mac` in `AlternativeNamesPolicy=`, so interfaces with hardware-assigned MAC addresses gain a MAC-based alternative name.
+
+### LLDP uses a derived chassis ID (258)
+
+Networkd now advertises a deterministic hash-derived chassis ID, so existing LLDP inventory matches may need updating. Set `SYSTEMD_LLDP_SEND_MACHINE_ID=1` in the networkd service environment to restore the previous identifier.
+
+### Udev names Wi-Fi interfaces on Device Tree systems (259-release-notes)
+
+The `net_id` builtin can now generate predictable interface names for Wi-Fi devices on Device Tree systems.
+
+### Predictable names for MCTP interfaces (260-release-notes)
+
+Udev can generate predictable names for MCTP network interfaces using the `mc` prefix.
+
+### Networkd preserves userspace MAC assignments (258.10-261.2)
+
+When deciding whether to generate a MAC address, networkd preserves an address already set by userspace.
+
+## Routing, address selection, and offloads
+
+### Networkd can set system-wide IPv6 address labels (257-release-notes)
+
+Add an `[IPv6AddressLabel]` section in `networkd.conf` with `Prefix=2001:db8:1::/48` and `Label=42` to set an address-selection label for that prefix.
+
+### Multipath routes can be bound to interfaces (260-release-notes)
+
+`MultiPathRoute=` in a `.network` file now supports interface-bound equal-cost multipath routes.
+
+### Service sockets can bind to an interface (260)
+
+Set `BindNetworkInterface=vrf-blue` in `[Service]` to bind sockets created by the service to that interface, including a VRF device.
+
+### Ethernet offload settings in link files (260-release-notes)
+
+Set `ScatterGather=yes` in `[Link]` to enable scatter-gather. The section also gained `ScatterGatherFragmentList=`, `TCPECNSegmentationOffload=`, `TCPMangleIdSegmentationOffload=`, `GenericReceiveOffloadList=`, and `GenericReceiveOffloadUDPForwarding=`.
+
+## DNS readiness and encrypted DNS discovery
+
+### Networkd passes encrypted DNS discovery to resolved (257-release-notes)
+
+Networkd now forwards RFC 9463 DNR information to systemd-resolved for automatic DNS-over-TLS configuration.
+
+### Wait-online can include DNS configuration (258-release-notes)
+
+Run `systemd-networkd-wait-online --dns` to include DNS configuration in the readiness check. The tool uses systemd-resolved's `SubscribeDNSConfiguration()` Varlink monitor call to observe DNS configuration changes.
+
+## Cellular connectivity
+
+### Networkd can connect cellular modems (260)
+
+Add `[MobileNetwork]` with `APN=internet` to the modem link's `.network` file to request a connection through ModemManager's Simple Connect protocol. The section also supports authentication, PIN, roaming, IP family, operator, and route settings.
+
+## Inspecting and controlling links
+
+### Networkctl can select configuration files by link (257-release-notes)
+
+With an interface selector such as `@eth0:all`, `networkctl cat` shows all configuration associated with the link. Use `@eth0:netdev` with `networkctl cat` or `networkctl edit` to select its `.netdev` file.
+
+### Networkd exposes interface properties through Describe (259-release-notes)
+
+Call networkd's `Describe()` method to retrieve network interface properties programmatically.
+
+### Network link state changes over Varlink (260-release-notes)
+
+Call `io.systemd.Network.Link.Up()` or `io.systemd.Network.Link.Down()` to bring a link up or down through networkd. `networkctl up` and `networkctl down` now use those methods.
+
+### Networkd reports formatted IP addresses (260-release-notes)
+
+Networkd's Varlink and JSON output includes human-readable IP address strings alongside the existing integer arrays.

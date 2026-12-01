@@ -1,61 +1,72 @@
 # Pinia Package and Runtime
 
-## Pinia 3 package requirements
+## Packaging, dependencies, and compatibility
 
-Pinia 3 declarations use TypeScript's native `Awaited`, so projects compiling
-them need TypeScript 4.5 or newer (since 3.0.0).
+### ESM-only packaging and Devtools installation (4.0.3)
 
-The Pinia 3 package declares `"type": "module"` but still provides CommonJS
-distribution files for CJS consumers. Its standalone IIFE build no longer
-bundles Vue Devtools because of size; include Devtools separately if an IIFE
-workflow needs it.
-
-## Move to Pinia 4
-
-Pinia 4 is ESM-only and uses `@vue/devtools-api` v8, which is now a separate
-required installation (since 4.0.3). CommonJS-only tools must move to an
-ESM-capable path before upgrading.
+Pinia 4 ships as ESM only. Install `@vue/devtools-api` v8 alongside it.
 
 ```sh
-pnpm add pinia@^4 @vue/devtools-api@^8
+npm install pinia@4 @vue/devtools-api@8
 ```
 
-Vue Router allows Pinia 4 starting in Vue Router 5.2.0.
+### TypeScript 4.5 minimum (3.0.0)
 
-## Store refs and public integration
+Pinia 3.0 requires TypeScript 4.5 or later because its declarations use the built-in `Awaited` utility type.
 
-### Handle omitted nullish values in `storeToRefs()`
+### ESM package metadata and CommonJS builds (3.0.0)
 
-`storeToRefs()` no longer fails when a store exposes `null` or `undefined`
-(since 4.0.3). It omits those entries and diagnoses values that cannot be
-converted. Do not assume every enumerable store property has a corresponding
-entry in the returned object.
+Pinia declares `"type": "module"` in `package.json` and continues to ship CommonJS builds in `dist`.
 
-### Use the public injection symbol
+### Vue Devtools with the IIFE build (3.0.0)
 
-Pinia exports `piniaSymbol` for integrations that need its injection key
-(since 4.0.3). Do not depend on an internal key.
+Load Vue Devtools separately when you use it with the IIFE build. The bundle no longer includes it.
 
-```ts
+### TypeScript package exports (4.0.3)
+
+The `types` condition in package exports was restored in `pinia@4.0.1`, `@pinia/testing@2.0.1`, and `@pinia/nuxt@1.0.1`.
+
+### Nuxt 5 compatibility (4.0.3)
+
+`@pinia/nuxt@1.0.2` declares compatibility with Nuxt 5.
+
+## Store access, subscriptions, and development
+
+### Public `piniaSymbol` (4.0.3)
+
+Pinia exports `piniaSymbol` as the Vue injection key for the Pinia instance. A component under an app that has installed Pinia can use it with `inject()`.
+
+```vue
+<script setup lang="ts">
+import { inject } from 'vue'
 import { piniaSymbol } from 'pinia'
+
+const pinia = inject(piniaSymbol)
+</script>
 ```
 
-## Hydration behavior
+### Nullish properties in `storeToRefs()` (4.0.3)
 
-`shouldHydrate()` honors `skipHydrate()` on non-plain objects (since 4.0.3).
-Mark local state that must not be replaced:
+`storeToRefs()` skips store properties that are themselves `null` or `undefined`.
 
-```ts
-import { skipHydrate } from 'pinia'
+### Repeated store subscriptions (4.0.3)
 
-const localCache = skipHydrate(new Map<string, string>())
-```
+Passing the same callback to `$subscribe()` twice now avoids creating a duplicate watcher.
 
-When reactive `Set` or `Map` state is hydrated, Pinia replaces the existing
-collection contents with incoming state rather than unioning the two. Test
-collection hydration where client-local values previously survived by merge.
+### Writable getters in Vue Devtools (4.0.3)
 
-## Nuxt compatibility
+You can edit a store getter in Vue Devtools when it is a computed ref with a setter.
 
-`@pinia/nuxt` 1.0.2 explicitly supports Nuxt 5. Use that release or newer
-compatible guidance when migrating a Pinia-backed application to Nuxt 5.
+### Setup-store state during hot updates (4.0.3)
+
+Properties added to setup-store refs at runtime survive hot updates.
+
+## State hydration
+
+### Hydration markers on non-plain objects (4.0.3)
+
+`shouldHydrate()` now honors `skipHydrate()` on non-plain objects such as collection instances. A marked object keeps its client-side state during hydration.
+
+### Reactive collections during SSR hydration (4.0.3)
+
+Hydrating a reactive `Set` or `Map` replaces its contents with the server state. Entries present only in the client defaults are discarded.

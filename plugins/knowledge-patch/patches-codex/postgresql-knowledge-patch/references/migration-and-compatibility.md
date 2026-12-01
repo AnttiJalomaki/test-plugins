@@ -1,110 +1,89 @@
 # Migration and Compatibility
 
-Use this reference before upgrading a cluster or adapting tooling to catalog,
-configuration, build, and security changes. It covers compatibility facts from
-`17.0` and `18.0`, plus current release availability from `release-catalog`.
+## Foreign-key repair and collation compatibility
 
-## Remove obsolete PostgreSQL 17 settings and objects
+### Repairing partitioned foreign keys
 
-PostgreSQL 17 removes:
+Source batch: `17.0`.
 
-- `old_snapshot_threshold`
-- `db_user_namespace`
-- `trace_recovery_messages`
-- the `adminpack` extension
-- `information_schema.element_types.domain_default`
-- the Windows `fsync_writethrough` WAL synchronization method
+After updating, drop and recreate affected foreign keys on detached partitions that reference a partitioned table (17.1) and self-referencing foreign keys on partitioned tables that gained partitions after the constraint was created (17.5). Correct violating rows before recreating a constraint, and use the 17.1 diagnostic query to identify affected detached-table constraints.
 
-Interval input also accepts `ago` only at the end and rejects repeated empty
-units. Fix stored expressions, tests, and import data that use the old forms.
+### Foreign-key collations on upgrade
 
-## Update catalog and statistics consumers
+Source batch: `18.0`.
 
-PostgreSQL 17 changes include:
+Each pair of referencing and referenced columns must both use deterministic collations or share the same nondeterministic collation. Correct incompatible pairs before dump/restore or `pg_upgrade`, since recreating the foreign key fails.
 
-- `pg_collation.colliculocale` is renamed to `colllocale`.
-- `pg_database.daticulocale` is renamed to `datlocale`.
-- Default `attstattarget` and `stxstattarget` values are represented by `NULL`.
-- `pg_stat_statements.blk_read_time` and `blk_write_time` become
-  `shared_blk_read_time` and `shared_blk_write_time`.
-- `pg_stat_progress_vacuum.max_dead_tuples` becomes `max_dead_tuple_bytes`,
-  `num_dead_tuples` becomes `num_dead_item_ids`, and `dead_tuple_bytes` is new.
-- At an exact WAL-segment boundary, `pg_walfile_name()` and
-  `pg_walfile_name_offset()` name the current segment rather than the previous
-  one.
+## Text search and character classification after upgrade
 
-PostgreSQL 18 removes `pg_backend_memory_contexts.parent`; its `level` and
-logged levels are one-based, while `path` and `type` describe ancestry and
-context type. It also removes `pg_attribute.attcacheoff` and adds
-`pg_class.relallfrozen` plus new index-access-method capabilities.
+### Full-text search collation after upgrade
 
-## Account for initialization and checksum defaults
+Source batch: `18.0`.
 
-PostgreSQL 18 `initdb` enables data checksums by default. Use the explicit
-opt-out only when an unchecked cluster is required:
+Full-text search reads configuration and dictionaries using the cluster's default collation provider. After `pg_upgrade`, rebuild full-text search and `pg_trgm` indexes on clusters whose non-libc provider differs from libc for `LC_CTYPE` character handling.
 
-```sh
-initdb --no-data-checksums -D new-cluster
-```
+### Full-text and trigram character classification
 
-`pg_upgrade` requires the old and new clusters to have matching checksum
-settings.
+Source batch: `2026-11-postgresql-release-notes`.
 
-## Audit authentication, partitions, triggers, and text search
+Full-text search and `pg_trgm` now classify characters during parsing with each database's locale provider. After `pg_upgrade`, recompute stored `tsvector` values where the database's non-libc provider classifies characters differently from its `LC_CTYPE`.
 
-- MD5 password authentication is deprecated. Setting an MD5 password warns
-  unless `md5_password_warnings` is disabled.
-- Session time-zone abbreviations take precedence over definitions in
-  `timezone_abbreviations`.
-- PostgreSQL 18 rejects unlogged partitioned tables.
-- Deferred `AFTER` triggers execute as the role active when their events were
-  queued, not the role active when they finally run.
-- Full-text search and `pg_trgm` read configuration and dictionaries using the
-  cluster's default collation provider. When upgrading a cluster whose default
-  provider is not libc, reindex affected indexes as needed.
+### Non-ASCII characters in fuzzystrmatch
 
-## Repair affected PostgreSQL 17 foreign keys
+Source batch: `2026-11-postgresql-release-notes`.
 
-Early PostgreSQL 17 releases could omit enforcement triggers after attaching
-or detaching a referencing partition and could incompletely enforce
-self-referential foreign keys when partitions were created or attached. After
-updating, drop and recreate affected constraints, repair rows exposed by
-validation, and add the constraints again.
+`dmetaphone()` and `dmetaphone_alt()` uppercase input using the database's default collation, and `soundex()`, `metaphone()`, and `difference()` recognize only ASCII letters. After `pg_upgrade`, rebuild indexes that use any of these five functions.
 
-## Preserve corrected security boundaries
+## Index repair and operator class migration
 
-Updated PostgreSQL 17 releases correctly invalidate role-dependent plans for
-nested row-level-security references. Planner permission checks for views,
-partitioning, and inheritance occur early enough to prevent leaky estimators
-from observing protected statistics.
+### Reindexing `btree_gist` indexes
 
-`SET SESSION AUTHORIZATION` uses the session user's superuser status at command
-time rather than connection time; patched minors also restrict its
-`SET ROLE NONE` side effect. Creating statistics requires `CREATE` on the
-target schema, and assigning a non-built-in selectivity estimator to an
-operator requires superuser.
+Source batch: `14.24`.
 
-## Plan pg_upgrade behavior explicitly
+After updating, run `REINDEX INDEX` on `btree_gist` indexes over `float4` or `float8` columns that might contain `NaN`, and on `btree_gist` indexes over `bit` or `bit varying` columns.
 
-PostgreSQL 17 `pg_upgrade` carries valid logical slots and full subscription
-state forward when the old cluster is PostgreSQL 17 or later.
+### Reindexing B-tree indexes on `ltree`
 
-PostgreSQL 18 preserves ordinary optimizer statistics by default, but not
-extended statistics. `--no-statistics` opts out, `--jobs` parallelizes database
-checks, `--swap` exchanges data directories, and `--set-char-signedness`
-handles clusters built with a different default `char` signedness.
+Source batch: `14.24`.
 
-## Check build prerequisites and NUMA support
+After updating, run `REINDEX INDEX` on B-tree indexes over `ltree` values with more than about 14,653 labels. Older comparisons could misorder those values and leave the index corrupt.
 
-PostgreSQL 18 requires Python 3.6.8 or newer, OpenSSL 1.1.1 or newer, LLVM 14
-or newer when LLVM is enabled, and 32-bit atomic operations. NUMA-aware builds
-use `--with-libnuma`; inspect availability and allocation using
-`pg_numa_available()`, `pg_shmem_allocations_numa`, and
-`pg_buffercache_numa`.
+### GiST indexes on network addresses
 
-## Track release availability separately from feature compatibility
+Source batch: `2026-11-postgresql-release-notes`.
 
-PostgreSQL 19 Beta 1 was released June 4, 2026 for prerelease testing. The
-release archive snapshot dated July 15, 2026 reaches PostgreSQL 18.4, 17.10,
-16.14, 15.18, and 14.23 for the five newest stable major lines. Do not infer
-PostgreSQL 19 feature behavior from the beta's availability alone.
+`pg_upgrade` rejects indexes that use the `btree_gist` operator classes for `inet` or `cidr`. Drop affected indexes before the upgrade and recreate them with the built-in GiST operator classes, which are now the defaults for both types.
+
+## Names and encodings before migration
+
+### Database, role, and tablespace names
+
+Source batch: `2026-11-postgresql-release-notes`.
+
+Before `pg_upgrade`, rename any database, role, or tablespace with a carriage return or line feed in its name. PostgreSQL 19 rejects those names.
+
+### MULE_INTERNAL encoding removal
+
+Source batch: `2026-11-postgresql-release-notes`.
+
+To migrate a database using `MULE_INTERNAL`, dump and restore it with a supported encoding.
+
+## Release announcements and support lifecycle
+
+### August 2026 maintenance releases
+
+Source batch: `release-catalog`.
+
+The August 13, 2026 announcement lists 18.6, 17.11, 16.15, 15.19, and 14.24 as the maintenance updates for their respective major versions. [Release announcement](https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/)
+
+### PostgreSQL 19 Beta 3
+
+Source batch: `release-catalog`.
+
+The same August 13 announcement made PostgreSQL 19 Beta 3 available for prerelease testing. [Release announcement](https://www.postgresql.org/about/news/postgresql-186-1711-1615-1519-1424-and-19-beta-3-released-3365/)
+
+### PostgreSQL 14 end of support
+
+Source batch: `14.24`.
+
+PostgreSQL 14 stops receiving fixes on November 12, 2026. Move to a supported major version to continue receiving fixes.

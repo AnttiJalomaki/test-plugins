@@ -1,136 +1,117 @@
 # Servers, behaviors, and tools
 
-## Route Server
+## Route Server installation, tracking, and smoothing
 
-Kilted's `nav2_route` computes and tracks routes on a predefined graph. It can replace
-free-space global planning, or supply long-range graph structure while a
-planner computes a nearby feasible path. Progress over node and edge events can
-trigger contextual operations such as changing speed or activating equipment.
+### Route Server installation on Jazzy
 
-Enable `smooth_corners` and set `smoothing_radius` to replace graph corners with
-tangent circular arcs. The server falls back to linear interpolation when an
-edge is nearly straight or an arc cannot fit within its adjacent edges.
+Starting with 1.3.10, installing the `navigation2` metapackage on ROS 2 Jazzy also installs the Route Server.
 
-## Loopback simulation
+### Route Server binary builds on Humble
 
-Kilted adds `nav2_loopback_sim`, which integrates commanded velocity into ideal odometry. Use it
-for tests and high-level simulation that do not need physics or localization
-error.
+Nav2 1.1.20 fixes binary builds of Route Server on ROS 2 Humble.
 
-In Lyrical it becomes a C++ node with an embedded clock publisher, so launch only
-`loopback_simulator`. `speed_factor` is dynamically adjustable. The node also
-provides `publish_scan`, `odom_publish_dur`, and `scan_noise_std`.
+### Route tracking and event operations
 
-## Vector Object Server
+The Kilted migration adds graph routing through `nav2_route`. Use route tracking when clients need progress feedback or when entering or leaving a node or edge should trigger an operation such as changing the speed limit.
 
-`nav2_map_server` includes a Vector Object Server that rasterizes configured
-circles, polygons, and polygonal chains into an `OccupancyGrid`. Use
-`AddShapes`, `GetShapes`, and `RemoveShapes` services to maintain dynamic
-virtual obstacles, keepout areas, or speed-filter masks.
+### Route corner smoothing
 
-## Following Server
+Set `smooth_corners: true` on the Lyrical Route Server and use `smoothing_radius` to size the tangent circular arc between adjacent edges. The server skips arcs for nearly straight transitions and where the arc would extend beyond either edge.
 
-The `opennav_following` server follows either a dynamically detected object or
-a named reference frame while maintaining configured separation. It supports
-topic-based detections and TF tracking.
+## Behavior Server and assisted teleoperation
 
-## Behavior Server context
+### Behavior Server collision inputs
 
-Behavior plugins share raw local and global costmaps, their published
-footprints, and TF frames. The server runs plugins at `10.0` Hz by default and
-uses a `0.1`-second transform tolerance.
+The Behavior Server takes separate raw costmap and footprint topics for local and global collision checks. The server-level `simulate_ahead_time` controls the collision lookahead for Spin, BackUp, and DriveOnHeading.
 
 ```yaml
 behavior_server:
   ros__parameters:
     local_costmap_topic: local_costmap/costmap_raw
-    global_costmap_topic: global_costmap/costmap_raw
     local_footprint_topic: local_costmap/published_footprint
+    global_costmap_topic: global_costmap/costmap_raw
     global_footprint_topic: global_costmap/published_footprint
-    local_frame: odom
-    global_frame: map
-    robot_base_frame: base_link
-    cycle_frequency: 10.0
-    transform_tolerance: 0.1
+    simulate_ahead_time: 2.0
 ```
 
-## Default behaviors and request inputs
+### BackUp and DriveOnHeading speed limits
 
-Without an override, Behavior Server loads Spin, BackUp, DriveOnHeading, and
-Wait. Configured plugin names also become action-server names.
+Set the acceleration and deceleration limits in m/s² under the corresponding behavior ID. BackUp applies these limits to the magnitude of reverse speed, so acceleration is positive, deceleration is negative, and the deadband `minimum_speed` is positive in m/s. DriveOnHeading uses the same sign convention.
 
 ```yaml
-behavior_plugins: [spin, backup, drive_on_heading, wait]
-spin:
-  plugin: nav2_behaviors::Spin
-backup:
-  plugin: nav2_behaviors::BackUp
-drive_on_heading:
-  plugin: nav2_behaviors::DriveOnHeading
-wait:
-  plugin: nav2_behaviors::Wait
+behavior_server:
+  ros__parameters:
+    backup:
+      acceleration_limit: 2.5
+      deceleration_limit: -2.5
+      minimum_speed: 0.10
+    drive_on_heading:
+      acceleration_limit: 2.5
+      deceleration_limit: -2.5
+      minimum_speed: 0.10
 ```
 
-Wait duration and Spin distance come from their action requests. BackUp and
-DriveOnHeading likewise receive distance, speed, and time allowance from each
-request rather than from server parameters.
+### AssistedTeleop input and collision projection
 
-In Kilted, Controller Server's `publish_zero_velocity` defaults to `true`; disable it to
-suppress the final zero command. `DriveOnHeading`, `BackUp`, and `Spin` accept
-`disable_collision_checks`, default `false`. DriveOnHeading and BackUp also
-provide `acceleration_limit: 2.5`, `deceleration_limit: -2.5`, and
-`minimum_speed: 0.10` by default:
+Extend the server's default plugin list to expose the `assisted_teleop` action. Set the teleop input topic and collision projection parameters at server scope, with the projection horizon and step in seconds.
 
 ```yaml
-acceleration_limit: 2.5
-deceleration_limit: -2.5
-minimum_speed: 0.10
+behavior_server:
+  ros__parameters:
+    behavior_plugins: [spin, backup, drive_on_heading, wait, assisted_teleop]
+    spin:
+      plugin: nav2_behaviors::Spin
+    backup:
+      plugin: nav2_behaviors::BackUp
+    drive_on_heading:
+      plugin: nav2_behaviors::DriveOnHeading
+    wait:
+      plugin: nav2_behaviors::Wait
+    assisted_teleop:
+      plugin: nav2_behaviors::AssistedTeleop
+    cmd_vel_teleop: cmd_vel_teleop
+    projection_time: 1.0
+    simulation_time_step: 0.1
 ```
 
-## Spin limits
+### Recovery action collision option
 
-Spin projects collision risk `2.0` seconds ahead by default. It constrains
-angular velocity to `0.4`–`1.0` rad/s and angular acceleration to `3.2` rad/s².
+In Kilted, the `Spin`, `BackUp`, and `DriveOnHeading` action goals each accept `disable_collision_checks` (default `false`). This is set per action request.
 
-```yaml
-simulate_ahead_time: 2.0
-min_rotational_vel: 0.4
-max_rotational_vel: 1.0
-rotational_acc_lim: 3.2
-```
+## Docking
 
-## Assisted teleoperation
+### Non-charging docks and reverse approaches
 
-AssistedTeleop is not loaded by default; add it explicitly. It listens on
-`cmd_vel_teleop` and projects motion for `1.0` second in `0.1`-second steps by
-default.
+Kilted adds `SimpleNonChargingDock` for installations such as pallets and conveyors. Replace the server's `dock_backwards` boolean with each plugin's `dock_direction: backward` or `forward` (default), and set `reverse_to_dock: true` on a simple dock plugin to detect the dock while facing forward at staging, then turn and reverse using the initial detection for dead reckoning.
 
-```yaml
-behavior_plugins: [spin, backup, drive_on_heading, wait, assisted_teleop]
-assisted_teleop:
-  plugin: nav2_behaviors::AssistedTeleop
-projection_time: 1.0
-simulation_time_step: 0.1
-cmd_vel_teleop: cmd_vel_teleop
-```
+### Dock external detection rotation order
 
-## Planner and Controller Server timing
+Lyrical's simple dock plugins apply external-detection offsets in X, Y, Z rotation order using `setRPY()`. Recalibrate offsets that combine nonzero yaw with nonzero roll or pitch, since older releases applied Z, X, Y rotation order.
 
-Controller Server waits `costmap_update_timeout: 0.3` seconds by default for a
-fresh local costmap. Planner Server's default is `1.0` second.
+### Dock detector lifecycle hooks
 
-Controller Server estimates speed over `odom_duration`, default `0.3` seconds,
-using `odom_topic`, default `odom`. `failure_tolerance` controls how long plugin
-exceptions may continue: `0.0` fails immediately, `-1.0` permits them
-indefinitely, and positive values are seconds.
+Lyrical custom `ChargingDock` and `NonChargingDock` plugins must implement `startDetectionProcess` and `stopDetectionProcess`, returning `true` if no detector work is needed. The simple plugins expose `detector_service_name`, `detector_service_timeout`, and `subscribe_toggle` to limit detection to the perception phase.
 
-Set `use_realtime_priority: true` to request controller-thread priority `90`.
-This defaults to false and requires the process user's OS `rtprio` limit to be
-configured first.
+## Vector objects and dynamic following
 
-## Service and navigator introspection
+### Vector Object Server
 
-`service_introspection_mode` accepts `disabled`, `metadata`, and `contents`; it
-defaults to `disabled`. The standard navigators also have disabled-by-default
-Groot 2 live monitoring, blackboard JSON inspection, and BT XML selection on a
-new goal request.
+Launch `vector_object_server.launch.py` from `nav2_map_server` to rasterize polygon, chain, and circle objects into an occupancy grid that can serve as a costmap filter mask. Manage shapes at runtime with `AddShapes`, `GetShapes`, and `RemoveShapes`.
+
+### Dynamic object following
+
+Lyrical's `opennav_following` package provides a Following Server that maintains a target distance from either a detection supplied by topic or a tracked reference frame.
+
+## Simulation, tests, and RViz goals
+
+### Loopback simulation and simulated time
+
+Kilted's `nav2_loopback_sim` computes odometry directly from commanded velocity for tests that need a frictionless robot. In Lyrical, launch just `loopback_simulator`, which now publishes the clock itself. Set the dynamically reconfigurable `speed_factor` to change the simulated clock rate (default `1.0`), and use `publish_scan`, `odom_publish_dur`, and `scan_noise_std` to configure the simulated outputs.
+
+### Isolated tests with Zenoh
+
+Build Lyrical Nav2 with `colcon build --cmake-args -DUSE_ISOLATED_TESTS=ON` to run tests under `rmw_zenoh_cpp` without starting a separate Zenoh router.
+
+### RViz navigation goals
+
+The Lyrical Nav2 panel accepts exact X, Y, yaw, and frame values and can select a custom BT XML for `NavigateToPose` or `NavigateThroughPoses`. In multiple-goal mode, build and edit the pose list from clicks, manual input, or YAML before executing `NavigateThroughPoses` or Waypoint Following.

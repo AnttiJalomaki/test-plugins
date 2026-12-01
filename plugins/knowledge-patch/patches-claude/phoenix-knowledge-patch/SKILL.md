@@ -10,222 +10,219 @@ metadata:
 
 # Phoenix Knowledge Patch
 
-Use this skill when creating or upgrading Phoenix applications, changing
-generated authentication or scopes, configuring endpoints and routers, or
-working on Channels and the JavaScript client. Apply the migration and security
-notes before adopting newer generator output.
+Load this skill when upgrading Phoenix, adapting generated applications,
+configuring scoped data access and authentication, or working on routing,
+channels, Presence, and JavaScript transports.
 
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Scoped Data Access and Authentication](references/scopes-and-auth.md) | Generator scopes, route-aware ownership, magic links, sudo mode, auth migration |
-| [Runtime, Security, Routing, and Realtime Behavior](references/runtime-security-and-routing.md) | Runtime requirements, layouts, headers, endpoints, routers, Channels, LongPoll, Presence, logging |
-| [Generators, JavaScript Clients, and Channel Tests](references/generators-client-and-testing.md) | Generator commands and side effects, assigns, guarded assertions, socket and Presence client behavior |
+| [Runtime, security, and routing](references/runtime-security-and-routing.md) | Upgrade selection, runtime requirements, browser headers, controller declarations, endpoint configuration, verified routes, assigns, channel limits, and server broadcasts |
+| [Generators, clients, and testing](references/generators-client-and-testing.md) | Project creation, templates, components, deployment setup, certificates, JavaScript socket behavior, LongPoll, channel messages, and test assertions |
+| [Scopes and authentication](references/scopes-and-auth.md) | Scope selection, ownership columns, nested routes, context calls, LiveView hooks, PubSub, test helpers, authentication migration, delivery, and privacy |
 
-## Breaking Changes and Upgrade Hazards
+## Upgrade and migration checks
 
-### Meet the runtime requirement
+Phoenix 1.8 requires Erlang/OTP 25 or later.
 
-Phoenix 1.8 requires Erlang/OTP 25 or later. Check production, CI, and local
-runtime versions before upgrading dependencies.
+Upgrade to Phoenix 1.8.17 for fixes to topic-wide denial of service caused by
+channel serialization failures and a Presence tracker crash involving presence
+keys. Consult the runtime reference for advisory links and Hex version flags.
 
-### Make controller formats explicit
+`put_secure_browser_headers` defaults to the CSP
+`base-uri 'self'; frame-ancestors 'self';` when no policy is set.
+To embed the app on another origin, set your own `frame-ancestors` policy and
+account for the removal of the default `x-frame-options` and `x-download-options`
+headers. Parameters matching `token` join `password` in default log filtering
+starting in 1.8.7.
 
-Every `use Phoenix.Controller` must now provide `:formats`; use an empty list
-when the controller intentionally has no formats.
+Apps with authentication generated in Phoenix 1.7 or earlier can adopt scopes
+independently of magic links. To migrate to passwordless registration, add a new
+migration making `hashed_password` nullable with `null: true`. Clear
+`hashed_password` to `nil` for every unconfirmed account when retiring the old
+password-recovery flow.
+
+## Controller and endpoint declarations
+
+Declare controller formats explicitly:
 
 ```elixir
 use Phoenix.Controller, formats: [:html]
 ```
 
-Replace deprecated controller options `:namespace` and `:put_default_views`.
-Module-less layouts are also deprecated, so identify the layout module:
+Use `formats: []` when formats are determined later. Replace deprecated
+`:namespace` and `:put_default_views` options with explicit view configuration.
+Pass the layout module with the layout name:
 
 ```elixir
 put_layout(conn, html: {MyAppWeb.Layouts, :print})
 ```
 
-The router's `:trailing_slash` option is deprecated. Move trailing-slash URL
-generation to `Phoenix.VerifiedRoutes`.
-
-### Read endpoint compile-time settings explicitly
-
-The injected `config` variable is unavailable inside `Phoenix.Endpoint`.
-Read compile-time endpoint settings with `Application.compile_env/3`:
+Replace the injected endpoint `config` variable with `Application.compile_env/3`
+at module scope. Keep settings read this way consistent between compilation
+and boot.
 
 ```elixir
-@value Application.compile_env(
-  :my_app,
-  [MyAppWeb.Endpoint, :some_setting],
-  :default
-)
+@endpoint_config Application.compile_env(:my_app, __MODULE__, [])
 ```
 
-Audit settings supplied only at runtime; code that now expects them at compile
-time can otherwise fail while booting after an upgrade.
+## Verified routes and router pipelines
 
-### Treat layouts as components
+The router's `:trailing_slash` option is deprecated. Use verified routes for URL
+generation, such as `~p"/posts/"` when a trailing slash is needed.
 
-New applications keep a single `root.html.heex` around the render pipeline.
-Invoke dynamic layouts such as the application layout from templates as
-function components:
-
-```heex
-<Layouts.app flash={@flash}>
-  ...
-</Layouts.app>
-```
-
-### Review browser embedding policy
-
-Without an explicit Content Security Policy, `put_secure_browser_headers`
-sets `content-security-policy` to `base-uri 'self'; frame-ancestors 'self';`.
-Define an explicit policy when third parties must embed the application. The
-function no longer emits the deprecated `x-download-options` or
-`x-frame-options` headers.
-
-### Migrate generated authentication deliberately
-
-Generators do not retrofit existing authentication code. To migrate an older
-password-registration flow, add a new migration that makes
-`hashed_password` nullable; do not edit an already-run migration. Set the
-field to `nil` for all still-unconfirmed accounts to prevent credential
-pre-stuffing.
-
-That cleanup can invalidate a password chosen moments before deployment. Run
-it during low traffic, or add magic-link login without immediately replacing
-the existing password flow. See the authentication reference for the complete
-generated flow.
-
-### Account for LongPoll security and limits
-
-LongPoll is opt-in from Phoenix 1.8.2 onward. Phoenix 1.8.6 fixes nd-JSON
-body-splitting memory exhaustion, and Phoenix 1.8.9 enforces a 100-event batch
-limit. A high-frequency application that can exceed that limit should upgrade
-to 1.8.7 before moving to 1.8.9. See the runtime reference for transport
-recovery and token behavior.
-
-### Respect verified-route strictness
-
-Phoenix 1.8.6 raises if `use Phoenix.VerifiedRoutes` occurs more than once in
-a module or if a list is interpolated into a verified route. Remove duplicate
-uses and construct query data without list interpolation.
-
-For stable test output, enable deterministic query-parameter sorting:
+Phoenix 1.8.14 raises at compile time if the `:router` option to
+`use Phoenix.VerifiedRoutes` is anything other than a compile-time literal.
+Pass the router module directly:
 
 ```elixir
-config :phoenix, sort_verified_routes_query_params: true
+use Phoenix.VerifiedRoutes,
+  endpoint: MyAppWeb.Endpoint,
+  router: MyAppWeb.Router
 ```
 
-## Scoped Generation
+From 1.8.6, using `Phoenix.VerifiedRoutes` more than once in a module or
+interpolating a list into a verified route raises.
+Starting in 1.8.2, verified routes omit configured path prefixes for static paths.
 
-### Pass scopes through context boundaries
+For deterministic query parameter order in verified-route tests, set
+`config :phoenix, :sort_verified_routes_query_params, true` in `config/test.exs`
+starting in 1.8.3.
 
-`mix phx.gen.auth Accounts User users` generates `Accounts.Scope` and normally
-registers a default user scope. Browser requests receive `:current_scope`
-through `fetch_current_scope_for_user`, and generated LiveViews receive it
-through a mount hook.
-
-Once a default is configured, schema, context, LiveView, HTML, and JSON
-generators produce ownership fields and scoped queries. Keep the scope as the
-first argument to context operations:
+Starting in 1.8.10, `pipe_through` accepts a plug and options as a tuple:
 
 ```elixir
-def list_posts(%Scope{} = scope) do
-  Repo.all(from post in Post, where: post.user_id == ^scope.user.id)
-end
+pipe_through [:browser, {MyAppWeb.RequireRole, :admin}]
 ```
 
-Place generated authenticated LiveView routes in the authenticated
-`live_session`; otherwise the scope is not mounted before scoped operations.
+## Scope selection and scoped access
 
-### Configure the ownership and route identities separately
-
-A scope declaration controls its assign, owner lookup, schema association,
-fixtures, and generated test setup. Only one configured scope may be the
-default. Select another with `--scope`.
-
-For nested routes, `route_prefix` and `route_access_path` can expose a slug
-while `access_path` and `schema_key` retain an internal database identifier.
-Load a route-selected organization through the existing user scope, then
-replace `:current_scope` in both the browser plug and LiveView `on_mount`
-hook. The scopes reference contains complete configurations and edge cases.
-
-## Authentication Quick Reference
-
-Phoenix 1.8 generated authentication is magic-link-first. Registration no
-longer collects a password, and password authentication is opt-in. Generated
-`UserAuth` includes `require_sudo_mode` for sensitive actions that demand
-recent authentication.
-
-In browser pipelines, `require_authenticated_user` must run after
-`fetch_current_scope_for_user`. Also keep `phoenix_html.js` in the JavaScript
-bundle; `phx.gen.auth` warns if esbuild is unavailable because generated
-features assume that asset is present.
-
-## Routing and Realtime Quick Reference
-
-### Parameterize plugs in a scope
-
-`Phoenix.Router.pipe_through/1` accepts plug-and-options tuples alongside named
-pipelines:
-
-```elixir
-scope "/admin", MyAppWeb.Admin do
-  pipe_through [:browser, {MyAppWeb.RequireRole, role: :admin}]
-end
-```
-
-### Bound channels per transport
-
-Phoenix 1.8.9 defaults `max_channels_per_transport` to `100`. Raise it
-explicitly only for clients intentionally multiplexing more than 100 channel
-processes over one transport.
-
-### Handle LongPoll and transport failures
-
-LongPoll transport tokens may be sent in a header. This 1.8-line mechanism is
-expected to change in Phoenix 1.9. When a LongPoll batch `POST` times out,
-`phoenix.js` closes and retries the transport instead of leaving it stalled.
-JavaScript transport errors are identifiable, so client handlers can separate
-connection-layer failures from other socket errors.
-
-## Common New APIs
-
-### Bulk and functional assigns
-
-`Phoenix.Socket.assign/2` accepts a function of current assigns and merges the
-returned map. `Phoenix.Controller.assign/2` accepts that form, maps, and keyword
-lists.
-
-```elixir
-socket = Phoenix.Socket.assign(socket, fn assigns ->
-  %{count: assigns.count + 1}
-end)
-
-conn = Phoenix.Controller.assign(conn, current_user: user, locale: "en")
-```
-
-### Guard channel assertions
-
-`assert_push`, `assert_broadcast`, and `assert_reply` accept guards, allowing
-payload constraints in the receive assertion:
-
-```elixir
-assert_push "updated", payload when is_map(payload)
-```
-
-### Use streamlined generators
-
-The context argument for `phx.gen.live`, `phx.gen.html`, and `phx.gen.json` is
-optional and defaults from the plural name. `phx.gen.context` can infer its
-context from the schema, and `phx.new` offers interactive setup.
+`mix phx.gen.auth` makes its generated user scope the default when the app has
+no default scope. Schema, context, LiveView, HTML, and JSON generators
+automatically use the single scope marked `default: true`.
+Select a named scope with `--scope`:
 
 ```console
-$ mix phx.gen.live Post posts title:string
-$ mix phx.new my_app --interactive
+mix phx.gen.live Blog Post posts title:string --scope organization
 ```
 
-Open the generator reference before scripting these commands because new
-projects also create or select additional tooling and repository files.
+Generated context functions take the scope struct first. For example,
+`Blog.get_post!(scope, id)` raises `Ecto.NoResultsError` for an ID outside the
+scope; Phoenix renders this as a 404 with `debug_errors: false`.
+
+Put generated LiveView routes for user-owned resources in the authentication
+generator's `:require_authenticated_user` live session. On routes allowing
+anonymous visitors, use `{MyAppWeb.UserAuth, :mount_current_scope}` to load
+`:current_scope`, which is `nil` for signed-out visitors.
+
+A scoped `mix phx.gen.live` resource subscribes through its context, for example
+`Blog.subscribe_posts(socket.assigns.current_scope)`. Its generated LiveView
+handles `{:created, %Post{}}`, `{:updated, %Post{}}`, and `{:deleted, %Post{}}`
+messages for that scope in `handle_info/2`.
+
+## Nested ownership and scope tests
+
+Configure `access_path` for the database ownership key and `route_access_path`
+for the value interpolated into the route. When `route_prefix` is set and
+`route_access_path` is omitted, the generator drops the final key from
+`access_path`, keeping the original path if the result would be empty.
+
+Resolve an organization from its route parameter through the signed-in user's
+scope so the lookup enforces membership. Populate the organization in
+`:current_scope` after `fetch_current_scope_for_user` in the browser pipeline
+and in an `on_mount` hook after the authentication scope hook in `live_session`.
+
+The `test_data_fixture` module must provide a zero-argument fixture named after
+the scope that returns a unique scope struct. The `test_setup_helper` function
+must be available to generated controller and LiveView tests as an ExUnit
+setup callback supplying `conn` and `scope`.
+
+See the scopes reference for ownership columns without a backing table,
+migration foreign key types, MyXQL generation, and umbrella configuration.
+
+## Generated authentication behavior
+
+Generated authentication blocks unconfirmed accounts.
+`UserAuth.require_sudo_mode` enforces recent authentication for sensitive routes.
+`redirect_if_user_is_authenticated` is generated only for controller-based
+authentication.
+
+Authentication generated with Phoenix 1.8.12 clears the stored return path after
+sign-in. If the path persists across sign-ins in an existing app, update its
+generated authentication code.
+
+If the notifier logs account messages to the terminal, connect it to your
+delivery backend to send confirmation and sign-in links. With the default
+`mix phx.new` Swoosh setup, view delivered development mail at `/dev/mailbox`.
+
+Generated registration reports an already registered email address. If account
+membership must stay private, account for response disclosures and timing in
+registration, sign-in, and other notification flows.
+
+`mix phx.gen.auth` expects `phoenix_html.js` in the JavaScript bundle and warns
+when esbuild is absent. Include that asset with a different build setup.
+
+## Project and generator changes
+
+`mix phx.new` initializes a repository when Git is installed, adds `mix precommit`,
+and generates an `AGENTS.md` compatible with `usage_rules`. The installer ships
+Phoenix rules for syncing into projects.
+Phoenix 1.8.6 adds `mix phx.new --interactive`.
+
+Context, HTML, JSON, and LiveView generators can infer the context from the
+schema's plural name: `mix phx.gen.html Post posts title:string` generates `Posts`.
+The generators use Ecto 3.13's `Repo.transact/2` for generated transactions.
+Starting in 1.8.6, maintain `phx.gen.*` templates with an `.eex` filename suffix.
+
+Phoenix 1.8.2 restores hidden fields in the generated `<.input>` component.
+Existing apps with an older `CoreComponents` copy need its hidden-input clause
+to use `<.input field={@form[:return_to]} type="hidden" />`.
+
+## Channel limits and LongPoll
+
+LongPoll is active by default in 1.8.0 and 1.8.1 and returns to opt-in in 1.8.2:
+
+```elixir
+socket "/socket", MyAppWeb.UserSocket, longpoll: true
+```
+
+Phoenix 1.8.9 enforces 100 events per LongPoll request. If your application may
+send larger batches, upgrade to 1.8.7 before deploying 1.8.9.
+
+`max_channels_per_transport` caps concurrent channels per transport, with a
+default of 100 in 1.8.9. Starting in 1.8.16, set it in `Phoenix.Endpoint.socket/3`
+for a particular socket declaration:
+
+```elixir
+socket "/socket", MyAppWeb.UserSocket, max_channels_per_transport: 50
+```
+
+Phoenix 1.8.17 supports binary channel messages over LongPoll and sends the
+fallback health check before a buffered channel join when falling back to it.
+
+## JavaScript reconnection and channel messages
+
+Starting in 1.8.2, the JavaScript socket pauses reconnection attempts while the
+page is hidden. In 1.8.17, pass `reconnectWhenHidden: true` to the JavaScript
+`Socket` constructor to allow reconnection attempts while the tab is hidden.
+
+Starting in 1.8.16, WebSocket close code `1000` alone no longer suppresses
+automatic reconnection; normal closures follow the client's usual reconnect rules.
+
+Starting in 1.8.3, incoming channel messages with stale join references are
+dropped. Use the current join reference after rejoining. Phoenix 1.8.12 accepts
+messages that omit `join_ref`; versions 1.8.3 through 1.8.11 can drop them.
+
+## Assign updates and channel assertions
+
+In 1.8.2, `Phoenix.Socket.assign/2` and `Phoenix.Controller.assign/2` accept a
+function receiving existing assigns and returning updates to merge. The
+controller API also accepts a map or keyword list directly.
+
+```elixir
+Phoenix.Socket.assign(socket, fn assigns -> %{count: Map.get(assigns, :count, 0) + 1} end)
+```
+
+Starting in 1.8.4, `assert_push`, `assert_broadcast`, and `assert_reply` support
+guards, for example `assert_push "new_msg", %{body: body} when is_binary(body)`.

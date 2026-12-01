@@ -1,112 +1,118 @@
 # Security and Configuration
 
-Use this reference for authorizers, identities, audit logging, credentials,
-`cassandra.yaml`, virtual settings, and extension loading.
+## Authorization, identities, and passwords
 
-## Authorization and identities
+### Parameters for `CassandraCIDRAuthorizer`
 
-### Keep CIDR authorizer parameters (since 5.0.3)
+(5.0.3)
 
-`CassandraCIDRAuthorizer` accepts parameterized configuration and applies the
-provided settings. Parameters are no longer silently lost during authorizer
-construction.
+`CassandraCIDRAuthorizer` accepts parameters in its authorizer configuration.
 
-### Expect stricter permission boundaries (since 5.0.3)
+### Grants on virtual system keyspaces
 
-Authorization is tighter in DC and authorizer handling and on system keyspaces.
-Access inadvertently allowed before can now be rejected; test upgrades with the
-actual roles used by applications and operators.
+(5.0.5)
 
-### Grant access to virtual system keyspaces (since 5.0.5)
+Roles can receive grants on `system_views` and `system_virtual_schema`. These statements give an existing `monitoring` role read access to both keyspaces.
 
-Permissions can be granted on `system_views` and `system_virtual_schema`.
-
-```cql
-GRANT SELECT ON KEYSPACE system_views TO monitoring_role;
-GRANT SELECT ON KEYSPACE system_virtual_schema TO monitoring_role;
+```sql
+GRANT SELECT ON KEYSPACE system_views TO monitoring;
+GRANT SELECT ON KEYSPACE system_virtual_schema TO monitoring;
 ```
 
-### Prevent superuser identity binding (since 5.0.7)
+### Identity binding for superuser roles
 
-A regular user cannot bind an identity to a superuser. Provisioning flows must
-perform that association under an appropriately privileged principal.
+(5.0.7)
 
-## Audit and credential safety
+Regular users cannot bind an identity to a superuser role.
 
-### Validate audit configuration at startup (since 5.0.3)
+### Password change rate limiting
 
-`audit_logging_options` are sanitized and validated during startup. Treat a
-startup failure as a configuration defect rather than deferring validation
-until the audit path is exercised.
+(5.0.7)
 
-### Rate-limit password changes (since 5.0.7)
+Cassandra rate-limits password changes. Automated rotations that submit changes in quick succession can hit the limit.
 
-Password changes are rate-limited. Rotation automation should serialize or back
-off after rejection rather than retrying rapidly.
+### Password redaction in CQL
 
-### Obfuscate more password forms (since 5.0.9)
+(4.0.21)
 
-`PasswordObfuscator` masks password forms that were previously missed. Logging
-and diagnostic callers should still avoid emitting credentials and use the
-obfuscator as defense in depth.
+Cassandra masks passwords in CQL statement text that the password obfuscator previously missed.
 
-## YAML and server configuration
+## Audit logging and full query logging
 
-### Uncomment valid defaults safely (since 5.0.4)
+### Startup validation of audit logging
 
-Optional settings in the default `cassandra.yaml` remain parseable when
-uncommented, including when configuration-management tools perform the edit.
+(5.0.3)
 
-### Select a batchlog endpoint strategy (since 5.0.3)
+Cassandra sanitizes and validates `audit_logging_options` during startup.
 
-Batchlog endpoint selection accepts `random_remote`, `prefer_local`,
-`dynamic_remote`, and `dynamic`.
+### Null tombstones in full query logging
 
-```yaml
-batchlog_endpoint_strategy: dynamic_remote
-```
+(5.0.4)
 
-### Discover Paxos v2 configuration (since 5.0.9)
+Full query logging (FQL) supports batch statements with null column values that represent tombstones.
 
-The shipped `cassandra.yaml` includes the Paxos v2 option and its configuration
-information. Manage the option in the normal configuration template rather
-than relying on an undocumented setting.
+## Settings representation and visibility
 
-### Reject overlong table names (since 5.0.6)
+### JSON values in `system_views.settings`
 
-Cassandra rejects table names that would produce filenames that are too long.
-DDL generation must handle validation failure at schema creation rather than a
-later filesystem-path error.
+(5.0.6)
 
-## Virtual settings inventory
+Cassandra serializes complex settings as JSON in `system_views.settings`, so clients can parse those values as JSON.
 
-### Parse complex values as JSON (since 5.0.6)
+### Redaction in `system_views.settings`
 
-Complex values in `system_views.settings` are represented as JSON. Consumers
-must parse them as JSON rather than depending on the earlier representation.
+(5.0.6)
 
-### Treat secrets as redacted (since 5.0.6)
+Cassandra redacts security-sensitive information in the `system_views.settings` virtual table.
 
-Security-sensitive data is redacted in `system_views.settings`. Monitoring and
-inventory code must not expect the view to return usable secret values.
+### Configuration coverage in `system_views.settings`
 
-### Include the complete settings surface (since 5.0.7)
+(5.0.7)
 
-Configurations previously absent from `system_views.settings` are included for
-backward compatibility. Inventory consumers should tolerate the expanded row
-set.
+The settings virtual table now includes previously omitted configuration entries for backward compatibility.
 
-### Handle non-string mapping keys (since 5.0.9)
+### Non-string keys in `system_views.settings`
 
-Queries against `system_views.settings` work when a setting contains non-string
-keys. JSON or mapping consumers must preserve those values without assuming
-every source key began as a string.
+(5.0.9)
 
-## Extension configuration
+Queries against `system_views.settings` succeed when a setting contains non-string keys.
 
-### Check reflected extension types first (since 5.0.9)
+## Configuration validation and compatibility
 
-Cassandra verifies that a reflectively loaded extension has the required type
-before initializing its class. Incompatible extension classes fail before
-initialization, so configuration validation should report the type mismatch
-directly.
+### Uncommented settings in the default YAML
+
+(5.0.4)
+
+Downstream tooling can parse the default `cassandra.yaml` after uncommenting the affected settings.
+
+### Type validation for configured extensions
+
+(4.0.21)
+
+Cassandra checks that a reflectively loaded extension class is assignable to the expected type before initializing it.
+
+## Connection and disk guardrails
+
+### Per-IP native connection limit through JMX
+
+(5.0.6)
+
+The `StorageProxyMBean` exposes `NativeTransportMaxConcurrentConnectionsPerIp`, the node's native-protocol connection limit per client IP address.
+
+### Disk usage limit on first boot
+
+(5.0.5)
+
+A node can start for the first time with `data_disk_usage_max_disk_size` set before its data directory has been created.
+
+### Guardrail configuration through `nodetool`
+
+(5.0.5)
+
+Use `nodetool getguardrailsconfig` to read the node’s guardrail configuration and `nodetool setguardrailsconfig` to update it.
+
+### Disabling a tripped disk usage guardrail
+
+(5.0.7)
+
+You can disable the disk usage guardrail even after disk usage reaches its failure threshold.

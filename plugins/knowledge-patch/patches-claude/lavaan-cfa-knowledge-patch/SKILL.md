@@ -8,211 +8,200 @@ metadata:
 ---
 
 
-# lavaan and Confirmatory Factor Analysis Knowledge Patch
+# lavaan / CFA Compatibility
 
-Use this skill when writing, reviewing, or updating R code for confirmatory
-factor analysis and related structural equation models in lavaan. It is
-especially relevant for categorical outcomes, robust estimators, multigroup
-constraints, multilevel models, missing data, sampling weights, effects, and
-diagnostics.
-
-Before changing a fit:
-
-1. Inspect the installed lavaan version and the variables' continuous,
-   ordinal, binary, grouping, cluster, and weight roles.
-2. Separate estimation choices from test-statistic and standard-error
-   corrections; similarly named robust estimators do not behave identically.
-3. Check whether a parameter is fixed, group-constrained, or freely estimated
-   before selecting a modification-index or score-test workflow.
-4. Preserve explicit parser, optimizer, and weighting choices when migrating
-   compatibility-sensitive code.
-5. Open the topic reference that matches the task and retain exact option,
-   operator, and parameter-table names.
+Use this skill when writing or updating lavaan / CFA model syntax,
+estimation options, grouped or multilevel models, and diagnostic workflows.
+The references contain the detailed guidance and examples for each topic.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [model-syntax-and-estimation.md](references/model-syntax-and-estimation.md) | API and parser migration, categorical and robust estimation, instruments, composites, correlations, tuning lists, ESEM targets, and optimization |
-| [groups-multilevel-and-weights.md](references/groups-multilevel-and-weights.md) | Multigroup modifiers and equality constraints, sampling weights, two-level least squares, random slopes, missing-data optimization, and level-specific fit |
-| [inference-effects-and-diagnostics.md](references/inference-effects-and-diagnostics.md) | Missing-data auxiliaries, residuals, effects, structured-after-measurement inference, corrected tests, fit indices, prediction, modification diagnostics, and parameter inspection |
+| [Model syntax and estimation](references/model-syntax-and-estimation.md) | Installation, argument and option names, model composition, composites, correlation structures, estimators, missing data, optimizer and rotation controls |
+| [Groups, multilevel models, and weights](references/groups-multilevel-and-weights.md) | Group starts and equality constraints, two-level estimation, random slopes, level-specific fit, sampling weights |
+| [Inference, effects, and diagnostics](references/inference-effects-and-diagnostics.md) | Model tests, robust standard errors, fit indices, residuals, effects, SAM, defined parameters, prediction, inspection, unrestricted statistics |
 
-## Quick reference: compatibility-sensitive changes
+## Deprecations and compatibility changes
 
-### Argument and parser migration
+### Argument, option, and selector spelling
 
-- Prefer `snake_case` for user-facing formal arguments. Dotted argument names
-  remain accepted but are deprecated.
-- Option names accept snake case or capital letters.
-- The `open` syntax parser is now the default. Code that depended on the
-  previous parser should choose or test parser behavior explicitly.
-- The minimum R version is 3.4, and installing lavaan does not require
-  compilation.
+Almost all user-facing formal arguments now use snake case, including
+`sampling_weights`, `sample_cov`, and `int_ov_free`. Dotted argument names
+still work and are deprecated. Option names also accept snake-case and
+uppercase forms.
 
-```r
-fit <- cfa(model, data = dat, sampling_weights = "weight")
-```
+Elements of list-valued options such as `estimator_args`, `rotation_args`,
+and `fm_args` use snake case, with dotted aliases accepted. Selectors such
+as `lavInspect()`'s `what`, fit-measure names, `type`, and `method` accept
+dots or underscores and either case.
 
-### Replaced tuning interfaces
+### Defaults that affect existing fits
 
-- `estimator`, `rotation`, and `bootstrap` may each be a list; use these in
-  place of their separate `*.args` arguments.
-- `optim_method = "gn"` now means Levenberg-Marquardt damped Fisher scoring,
-  and its controls belong in `gn_args`.
-- Composite models using `<~` have an analytic gradient. Remove the obsolete
-  `optim_gradient = "numerical"` workaround.
-- For ESEM, assign a named list of target matrices to
-  `rotation_args$target` to provide one target per EFA block.
+- The `open` syntax parser is now the default.
+- With `correlation = TRUE`, ML replaces GLS as the default estimator.
+- Two-level models fitted with `missing = "ml"` default to
+  `optim_method = "em"`.
+- Sampling weights normalize within each group by default.
+- When observed variances differ substantially, variables are rescaled
+  internally by default and the fitted solution is transformed back to
+  the original metric; `rescale_data` controls this behavior.
+- If the first indicator is a poor marker, lavaan warns and retains it by
+  default. Set `bad_marker_switch = TRUE` to allow automatic switching.
+- `mimic = "EQS"` and `mimic = "LISREL"` now set `fixed_x = FALSE`,
+  treating observed exogenous covariates as random.
 
-### Fit-index naming
+### Robust standard errors and tests
 
-- `fitMeasures()` reports the Maydeu-Olivares et al. GFI under the usual GFI
-  name.
-- Request `gfi_lisrel` or `agfi_lisrel` when downstream code intends the
-  previously named GFI or AGFI statistics.
+WLSMV, ULSMV, and related estimators now use observed information for the
+sandwich bread with ordered data. Mixed ordered and continuous data also
+use observed derivatives for continuous variables. Set
+`information_bread = "expected"` to reproduce the 0.7-2 standard errors.
 
-## Quick reference: categorical and robust estimation
+`information_bread` chooses the bread information matrix independently of
+the meat. `information_meat_hc` selects HC1, HC2, or HC3 small-sample
+corrections for robust standard errors.
 
-### Categorical endogenous variables
+With `estimator = "ML"`, the model-based normal-theory residual test
+`"browne.residual.nt.model"` is computed by default and shown alongside the
+conventional chi-square test in the summary.
 
-- lavaan supports binary and ordinal endogenous variables, not nominal ones.
-- Pass selected variables with `ordered = c(...)`, or use `ordered = TRUE`
-  for all endogenous variables.
-- This automatically selects WLSMV: parameter estimation uses DWLS, while
-  robust standard errors and the mean-and-variance-adjusted test use the full
-  weight matrix.
-- ULSMV and PML are alternatives. FIML is not supported for this categorical
-  workflow.
+### Errors, warnings, and changed outputs
 
-```r
-fit <- cfa(model, data = dat, ordered = c("item1", "item2"))
-```
+- With continuous data containing missing values, ML and GLS raise an error
+  when `missing = "pairwise"` is combined with robust standard errors or
+  robust test statistics.
+- An asymmetric matrix supplied through `sample_cov` triggers a warning.
+- Parameters drifting toward infinity are flagged as a convergence failure.
+- `fitMeasures()` adds the Maydeu-Olivares et al. (2024) GFI. Retrieve the
+  previous GFI and AGFI with
+  `lavaan::fitMeasures(fit, c("gfi_lisrel", "agfi_lisrel"))`.
 
-### Robust continuous-data variants
+### Composite and rotation compatibility
 
-- `MLM` uses a Satorra-Bentler test, `MLMVS` a Satterthwaite
-  mean-and-variance adjustment, and `MLMV` a scale-shifted adjustment. These
-  three require complete data.
-- `MLF` combines first-derivative standard errors with a conventional test.
-- `MLR` combines Huber-White standard errors with an asymptotic Yuan-Bentler
-  test. Both `MLF` and `MLR` support complete or incomplete data.
-- Less-common choices include distributionally weighted least squares
-  (`DLS`) and pairwise maximum likelihood (`PML`).
-- Robust DWLS and ULS variants estimate parameters with the diagonal weight
-  matrix but use the full matrix for standard-error and test corrections.
+Models using `<~` can drop the old `optim_gradient = "numerical"`
+workaround. Composites support a robust mean structure, higher-order
+factors, and multilevel models, and have a `composites_cov` option.
 
-```r
-fit <- cfa(model, data = dat, estimator = "MLR", missing = "ML")
-```
+Gradient projection uses a Barzilai–Borwein step size by default. Select
+the previous algorithm with `rotation_args = list(gpa_algorithm = "legacy")`.
 
-## Quick reference: syntax and structural choices
+## Model construction and estimation
 
-### External instruments
+### Compose measurement and restriction fragments
 
-Use `|~` to declare external instruments and `estimator = "IV"` to select
-MIIV-2SLS.
+`cfa()` accepts a character vector as `model`; combine separate model
+fragments with `c()` to reuse a measurement model across specifications.
+For group-specific starting values, put the vector inside `start()` in
+group order, as in `start(c(1.2, 0.6))*x5`.
 
-```r
-model <- '
-  y ~ x
-  y |~ z1 + z2
-'
-fit <- sem(model, data = dat, estimator = "IV")
-```
+In `group.equal`, `"residuals"` constrains observed residual variances;
+`"residual.covariances"` constrains observed residual covariances;
+`"lv.covariances"` constrains latent (residual) covariances.
 
-The IV implementation handles multiple groups, categorical data, simple
-equality constraints, two-stage missing data, user-specified instruments,
-and Sargan/Hansen overidentification tests.
+### Choose additional estimators
 
-### Model composition and covariance structure
+- `estimator = "IV"` provides MIIV-2SLS; `|~` declares external instruments.
+  Choose `iv_method = "LIML"` or `iv_method = "FULLER"` for those methods;
+  the default remains `"2SLS"`. See `?estimator_iv` for specifications.
+- With complete data, `estimator = "MLMVS"` uses the Satterthwaite
+  adjustment and `estimator = "MLMV"` uses a scaled and shifted test
+  statistic. Both return robust standard errors.
+- `estimator = "MLF"` uses first-order derivatives for standard errors,
+  reports the conventional ML test statistic, and supports complete and
+  incomplete data.
+- `estimator = "WLSMVS"` is a robust DWLS variant; `estimator = "ULSM"`
+  and `"ULSMVS"` are robust ULS variants. Robust WLS variants use the
+  diagonal weight matrix for estimation and the full weight matrix for
+  standard-error and test-statistic corrections.
 
-- Pass a character vector directly as `model` to combine reusable or
-  conditional syntax fragments.
-- A character vector supplied to `correlation` requests a partial-correlation
-  structure and can be combined with `fixed_x = TRUE`.
-- `auto_cov_x = TRUE` freely estimates covariances between latent and observed
-  exogenous variables; its default is `FALSE`.
-- Composites support a robust mean structure, higher-order factors,
-  multilevel models, and the `composites_cov` option.
-- Reduced-bias M-estimation is available as an initial framework for reducing
-  finite-sample bias.
+### Missing data, correlation structures, and covariances
 
-## Quick reference: groups, levels, and weights
+The `aux` argument supplies auxiliary variables for missing-data estimation.
+Single-level continuous models with `conditional_x = TRUE` support
+`missing = "ml"`, `"two.stage"`, and `"robust.two.stage"`, including
+standard errors and the appropriate Gamma (NACOV) matrix.
 
-### Multigroup constraints
+Pass variable names to `correlation` for a partial correlation structure;
+this also works with `fixed_x = TRUE`. Correlation models support
+`conditional_x = TRUE`, mean structures, `missing = "ml"`, and composites;
+`lavPredict()` uses the fitted model's metric.
 
-- In multigroup syntax, `c(...)` supplies one value or label per group.
-- Repeat a label to impose equality. Use `NA` at a group position to leave
-  that group's parameter free while another group's value is fixed.
-- `group_equal` applies supported classes of equality constraints in bulk;
-  `group_partial` names exceptions in model syntax.
-- `modindices()` only considers parameters fixed to zero. Use
-  `lavTestScore()` to assess release of equality constraints.
+Set `auto_cov_x = TRUE` to freely estimate covariances between latent and
+observed exogenous variables. Its default is `FALSE`.
 
-```r
-fit <- cfa(
-  model, data = dat, group = "school",
-  group_equal = c("loadings", "intercepts"),
-  group_partial = c("visual=~x2", "x7~1")
-)
-```
+### Two-level models and sampling weights
 
-### Two-level models
+Two-level models support WLS and DWLS, including WLSMV for categorical
+data, with exogenous covariates through `fixed_x` and `conditional_x`.
+The `rv()` modifier specifies random slopes for continuous two-level
+models; see the groups reference for estimation and prediction support.
 
-- Two-level models can use DWLS and WLS, including WLSMV for categorical
-  data; handle exogenous covariates with `fixed_x` and `conditional_x`.
-- `rv()` adds random slopes to continuous two-level models. Supported paths
-  include ML through `nlminb` or EM, MLR standard errors, empirical-Bayes
-  predictions, and complete data or `missing = "ml"`.
-- With ML missing-data handling, EM is the default two-level optimizer. It
-  supports SQUAREM or quasi-Newton acceleration and analytic Louis observed
-  information.
-- Summaries can show level-specific fit based on partially saturated models.
-  Request a level through `fitMeasures(fit, level = ...)` and control the
-  behavior with `fit_by_level`.
+Use `sampling_weights_type` to distinguish design from frequency weights.
+Least-squares estimators use a weighted Gamma (NACOV) matrix. Sampling
+weights also work with `missing = "two.stage"` and `"robust.two.stage"`.
 
-### Sampling weights
+### Configuration and moderated parameters
 
-- Use `sampling_weights_type` to distinguish design weights from frequency
-  weights.
-- Weights are normalized within group by default.
-- Least-squares estimators use a properly weighted Gamma/NACOV matrix.
+Pass a list directly as `estimator`, `rotation`, or `bootstrap` in place
+of its separate `*.args` argument. With `optim_method = "gn"`, pass
+optimizer controls in `gn_args`.
 
-## Quick reference: missing data and inference
+For different EFA-block rotation targets, pass a named list of target
+matrices in `rotation_args$target` and match the names to the blocks.
+Use `:~` to define a parameter as a function of observed variables wrapped
+in `data()`; lavaan parses the specification and an external backend
+estimates the model.
 
-### Auxiliary and conditional variables
+## Inference and diagnostic quick reference
 
-- Supply missing-data auxiliary variables through `aux`.
-- For continuous single-level models, FIML, two-stage, and robust-two-stage
-  missing-data handling support `conditional_x = TRUE`, including standard
-  errors and the corresponding Gamma/NACOV matrix.
+### Model comparisons, fit, and residuals
 
-### Effects and test statistics
+Use `lavTestNET()` to test model nesting and equivalence. `lavTestLRT()`
+checks nesting with `check_nested = TRUE` and warns when models were fitted
+to different data. With a robust estimator, `lavTestScore()` and
+`lavTestWald()` also report scaled, adjusted, and robust statistics.
 
-- `lavEffects()` computes total, indirect, and direct effects with
-  delta-method, Monte Carlo, or bootstrap standard errors.
-- For parameters defined with `:=`, use `se_def = "mc"` for Monte Carlo
-  standard errors and confidence intervals; `se_delta_second_order` enables
-  the second-order delta option.
-- Foldnes-Moss-Gronneberg statistics are available. Select the Hayakawa
-  variants with `test = "mean.var.adjusted.corrected"` or
-  `test = "scaled.shifted.corrected"`.
-- With a robust estimator, `lavTestScore()` and `lavTestWald()` report scaled,
-  adjusted, and robust statistics.
+Select a Hayakawa test with `test = "mean.var.adjusted.corrected"` or
+`test = "scaled.shifted.corrected"`; see `?lavTest` and `?lavTestLRT`.
+Multilevel summaries show level-specific fit measures based on partially
+saturated models; retrieve them with `lavaan::fitMeasures(fit, level = 1)`.
+The `fit_by_level` option controls this behavior.
 
-### Residuals, prediction, and inspection
+`lavaan::lavResiduals(fit, output = "text")` shows the largest residuals.
+The function provides individual-residual standard errors and z-tests,
+supports conditional-x and multilevel models, and accepts a supplied
+saturated model through `h1`.
 
-- `lavResiduals(output = "text")` can display largest-residual tables and
-  supplies elementwise residual standard errors and z-tests. It also supports
-  `conditional_x`, multilevel models, and a supplied saturated model via `h1`.
-- `lavPredict()` can return standard errors for categorical factor scores and
-  accepts `newdata` for two-level models.
-- The `mdist` casewise Mahalanobis-distance diagnostics in `lavPredict()` and
-  `lavInspect()` support categorical and ordered data.
-- With no `what`, `lavInspect()` returns model matrices whose nonzero integers
-  identify free parameters. Use `what = "start"` for starting-value matrices
-  and `what = "list"` for the full parameter table returned by
-  `parTable(fit)`.
+### Effects and defined parameters
 
-Use the references for complete option sets, supported combinations, and
-diagnostic distinctions before editing production analyses.
+`lavEffects()` estimates total, indirect, and direct effects with
+delta-method, Monte Carlo, or bootstrap standard errors. For `:=`
+parameters, `se_def = "mc"` supplies Monte Carlo standard errors and
+confidence intervals; `se_delta_second_order` enables the second-order
+delta method.
+
+### SAM inference and diagnostics
+
+`sam()` supports cluster-robust standard errors for single-level clustered
+data, and local standard errors and a corrected structural test for
+two-level models. `sam_method = "global"` gains the Yuan–Chan rescaled test.
+`se = "twostep.huber.white"` is experimental. `se = "local"` also works
+with `estimator = "PML"`; the structural sandwich uses observed information
+for its bread. Pass SAM fits to `fitMeasures()`, `lavResiduals()`, or
+`modindices()`. See the inference reference for conditional covariates,
+latent interactions, truncation controls, and structural tests.
+
+### Prediction and inspection
+
+`lavPredict()` can return standard errors for categorical factor scores and
+accepts `newdata` for two-level models. `lavPredict(fit, transform = TRUE)`
+also works for categorical fits and fits using `missing = "ml"`.
+The `mdist` diagnostics in `lavPredict()` and `lavInspect()` support
+categorical and ordered data.
+
+`lavaan::lavInspect(fit, what = "list")` returns the parameter table,
+equivalent to `parTable(fit)`. `lavH1()` computes unrestricted sample
+statistics with optional standard errors; `output = "lavMoments"` provides
+input for refitting from summary statistics alone, including two-stage
+and least-squares estimation.

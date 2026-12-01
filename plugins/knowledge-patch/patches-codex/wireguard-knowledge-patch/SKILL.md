@@ -8,153 +8,157 @@ metadata:
 ---
 
 
+# WireGuard knowledge patch
 
-# WireGuard
-
-Use this skill when configuring or operating WireGuard with `wg`, `wg-quick`,
-or `wg-quick@.service`, especially when changing peers in place, loading
-secrets from hooks, managing DNS, or ordering dependent systemd units.
-
-Start with the compatibility-sensitive behavior below. Then open the reference
-that matches the task.
-
-## Reference index
+Load this skill when configuring WireGuard peers or interfaces, applying
+configuration changes, or diagnosing command output and platform behavior.
+Use the topic references for the full guidance and configuration examples.
 
 | Reference | Topics |
 | --- | --- |
-| [peer-configuration.md](references/peer-configuration.md) | Incremental `AllowedIPs` changes and preshared-key removal with `syncconf` |
-| [wg-quick-configuration.md](references/wg-quick-configuration.md) | Configuration discovery, `PreUp` merging, hook comments, DNS handling, and interface names |
-| [linux-startup-and-routing.md](references/linux-startup-and-routing.md) | systemd target ordering and conditional `src_valid_mark` writes |
+| [Linux startup and routing](references/linux-startup-and-routing.md) | Startup ordering, automatic MTU, interface names matching keywords, conditional sysctl writes, DHCP with a kill switch |
+| [Peer configuration and synchronization](references/peer-configuration.md) | AllowedIPs, key and keepalive removal, endpoint resolution, CLI output, logging, Windows requirements, C endpoint storage |
+| [`wg-quick` configuration and lifecycle](references/wg-quick-configuration.md) | Configuration search paths, interface name syntax, lifecycle hooks, private keys, DNS registration and search domains |
 
-## Compatibility- and security-sensitive behavior
+## Compatibility changes to check first
 
-### Preserve settings installed by `PreUp`
+### Windows requirements and privileges
 
-When `wg-quick` configures a newly created interface, it merges the stripped
-WireGuard configuration with `wg addconf`. A setting installed by `PreUp` and
-omitted from the file therefore remains installed.
+The `wg` command on `master` after `v1.0.20260223` requires Windows 10 or later.
+`wg` no longer performs its own elevation on Windows. Run commands that need
+administrator privileges from an elevated shell.
 
-This supports loading a private key from a secret store without placing the
-key in the configuration:
+Disabled WireGuard adapters are omitted from Windows interface listings.
+Enable the adapter before looking for it with `wg show interfaces`.
 
-```ini
-[Interface]
-Address = 10.0.0.1/24
-PreUp = wg set %i private-key <(pass WireGuard/private-keys/%i)
-```
+### Removing peer settings with `wg syncconf`
 
-Do not reason about this flow as though the later configuration load replaces
-the complete interface state with `wg setconf`.
+If a peer remains in the configuration, deleting its `PresharedKey` entry
+and running `wg syncconf` now clears the live key in place.
 
-### Expect `syncconf` to clear an omitted preshared key
+Starting with `v1.0.20260223`, removing `PersistentKeepalive` from a peer's
+configuration and reapplying the file with `wg syncconf` disables keepalives
+for that peer. The peer stays configured.
 
-If a peer has a live preshared key but the new configuration omits
-`PresharedKey`, `wg syncconf` explicitly clears that live key. Removing the
-setting from the file is sufficient; the peer does not need to be removed and
-recreated.
-
-```sh
+```bash
 wg syncconf wg0 <(wg-quick strip wg0)
 ```
 
-Treat this as a security-sensitive transition. An omitted `PresharedKey` in
-the new configuration means that the synchronized peer should no longer use
-the previous preshared key.
+### Key visibility in command output
 
-### Let the shell interpret hook comments
+Formatted `wg show` output prints private and preshared keys as `(hidden)`
+unless `WG_HIDE_KEYS=never`.
+The tab-separated `wg show wg0 dump` includes private and preshared key values;
+treat its output as secret.
 
-`PreUp`, `PostUp`, `PreDown`, and `PostDown` values reach the shell without
-being truncated at the first `#`.
+### DHCP with an `iptables` kill switch
+
+DHCP clients using `PF_PACKET` sockets can still send traffic when the
+`wg-quick` example kill switch is active. Those sockets bypass Netfilter and
+its `OUTPUT` rules.
+
+## Peer configuration
+
+### Incremental AllowedIPs
+
+On Linux, prefix any CIDR in the peer's `wg set` `allowed-ips` list with `+`
+or `-` to make the entire update incremental.
+Entries with `+` or no prefix are added if absent; entries with `-` are removed
+if present. A list with no prefixes replaces the peer's existing AllowedIPs.
+
+```sh
+wg set wg0 peer "$peer_public_key" allowed-ips +192.0.2.0/24,-198.51.100.0/24,203.0.113.0/24
+```
+
+Changes after `v1.0.20260223` add incremental `AllowedIPs` updates to the
+Windows backend and let `wg` pass the update flags to the FreeBSD kernel.
+On FreeBSD, use a kernel that supports those flags.
+
+### Repeated AllowedIPs entries
+
+Within a single `[Peer]` block, repeated `AllowedIPs` entries contribute to
+the same list.
 
 ```ini
-PostUp = printf '%s\n' 'wg#ready' # shell comment
+AllowedIPs = 192.0.2.0/24
+AllowedIPs = 2001:db8:1::/64
 ```
 
-Quoted or escaped hash characters remain part of the command. An actual
-unquoted shell comment still behaves as a comment.
+### Endpoint hostname resolution
 
-Review hooks that relied on unconditional truncation at `#`; their effective
-command may now be longer than expected.
-
-### Do not force the legacy resolvconf prefix after migration
-
-On Linux, `wg-quick` applies the legacy `tun.` prefix workaround from
-`/etc/resolvconf/interface-order` only when the `resolvconf` executable is not
-a symlink.
-
-When a system has migrated to a systemd resolver wrapper, a stale
-`interface-order` file no longer causes `DNS=` setup to use a bogus prefix.
-Diagnose the executable type as well as the legacy file when investigating DNS
-setup behavior.
-
-## High-use peer updates
-
-### Add and remove individual `AllowedIPs`
-
-Use a `+` prefix to add a CIDR only when it is absent, and a `-` prefix to
-remove a CIDR only when it is present:
+`WG_ENDPOINT_RESOLUTION_RETRIES` sets the retry count for each peer's endpoint
+hostname. `wg` retries non-permanent resolution failures with an increasing
+delay, defaults to 15 retries, and accepts `infinity` for unlimited retries.
 
 ```sh
-wg set wg0 peer "$PEER_PUBLIC_KEY" \
-  allowed-ips +10.20.0.0/16,-10.10.0.0/16
+WG_ENDPOINT_RESOLUTION_RETRIES=3 wg set wg0 peer "$peer_public_key" endpoint vpn.example.net:51820
 ```
 
-This changes individual entries without replacing the peer's entire
-`AllowedIPs` list.
+The `reresolve-dns` helper reads the current time from `EPOCHSECONDS`.
+Run it with a Bash version that provides that variable.
 
-The prefixes control the update mode:
+## `wg-quick` configuration and hooks
 
-| Form | Effect |
-| --- | --- |
-| `+CIDR` | Add the CIDR if absent |
-| `-CIDR` | Remove the CIDR if present |
-| Unprefixed list | Replace the previous list |
+### Configuration lookup and interface names
 
-Choose deliberately between incremental and replacement forms. An
-unprefixed list retains the complete-list replacement behavior.
+When given an interface name, `wg-quick` checks
+`/etc/wireguard/INTERFACE.conf` first, then any distribution-specific search
+paths. `wg-quick up wg0` checks `/etc/wireguard/wg0.conf` before any
+distribution-provided locations.
 
-## `wg-quick` invocation and discovery
+Accepted interface names match `[a-zA-Z0-9_=+.-]{1,15}`.
+A configuration file named `vpn+lab.conf` is valid for the interface `vpn+lab`.
+On Linux, `wg-quick up` supplies the interface name through `ip link add dev`,
+allowing names that match `ip link` keywords in configurations.
 
-### Allow configuration lookup to continue
+### Private keys loaded by `PreUp`
 
-When `wg-quick` receives only an interface name, it checks:
+During `wg-quick up`, the tool applies the file with `wg addconf` after running
+`PreUp`. A private key loaded by the hook stays in place when the file omits
+`PrivateKey`.
 
-```text
-/etc/wireguard/INTERFACE.conf
+```ini
+[Interface]
+PreUp = wg set %i private-key /etc/wireguard/%i.key
 ```
 
-first, then continues through distro-specific search paths.
+### Hash characters in lifecycle hooks
 
-```sh
-wg-quick up wg0
+The shell interprets `#` in `PreUp`, `PostUp`, `PreDown`, and `PostDown`.
+Quoted or escaped hashes reach the command as literal characters, and shell
+comments still work.
+
+```ini
+[Interface]
+PostUp = printf '%s\n' 'wg#ready' # Log the interface status
 ```
 
-Do not conclude that a name-only invocation has no configuration merely
-because the file is absent from `/etc/wireguard`; account for the later
-distro-specific lookup.
+### DNS configuration and platform registration
 
-### Interface names may overlap `ip-link` keywords
+`wg-quick` accepts multiple `DNS` lines in `[Interface]`. IP addresses supply
+DNS servers and hostnames supply DNS search domains.
 
-On Linux, `wg-quick` passes `dev` explicitly while creating the link.
-Interface names that overlap an `ip-link` keyword are therefore not
-misparsed as link syntax.
-
-```sh
-wg-quick up type
+```ini
+[Interface]
+DNS = 192.0.2.53
+DNS = vpn.example.net
 ```
 
-Avoid adding a rename workaround solely because a valid interface name looks
-like an `ip-link` keyword.
+On Linux, `wg-quick` registers `DNS=` settings under the plain interface name
+when the `resolvconf` executable is a symlink. A stale
+`/etc/resolvconf/interface-order` file can no longer introduce a legacy
+interface prefix after a migration to the systemd resolver.
+
+On OpenBSD, `wg-quick` uses `resolvd(8)` to apply DNS settings for the tunnel.
 
 ## Linux startup and routing
 
-### Order consumers after every enabled instance
+### Ordering dependent units
 
-The systemd template installs into `wg-quick.target` and declares itself
-before that target. The target is not considered started until its enabled
-`wg-quick@.service` instances have been started.
-
-A unit that needs all enabled instances can use:
+Enabling a `wg-quick@.service` instance links it into `wg-quick.target` and
+orders its startup before the target. Use `Wants=` and `After=` in a dependent
+unit to pull in the target and wait for the linked instances' start jobs to
+finish.
 
 ```ini
 [Unit]
@@ -162,52 +166,40 @@ Wants=wg-quick.target
 After=wg-quick.target
 ```
 
-Use the target for aggregate ordering instead of guessing individual instance
-names in the dependent unit.
+### Automatic MTU selection
 
-### Preconfigure `src_valid_mark` in restricted namespaces
+When Linux `wg-quick` selects an MTU automatically, it bases the tunnel MTU
+on the smallest MTU it finds. A lower-MTU path can determine the tunnel setting
+when paths differ.
 
-During Linux IPv4 default-route setup, `wg-quick` writes:
+### Conditional IPv4 sysctl writes
 
-```text
-net.ipv4.conf.all.src_valid_mark=1
+During IPv4 default-route setup, Linux `wg-quick` writes
+`net.ipv4.conf.all.src_valid_mark=1` only if the current value differs.
+This step can succeed in a network namespace that blocks sysctl writes when
+the setting is already `1` there.
+
+## Command output, logging, and C integration
+
+### ANSI color
+
+Set `WG_COLOR_MODE=always` to force ANSI colors or `WG_COLOR_MODE=never` to
+disable them. With `auto`, an unset value, or an unrecognized value, `wg`
+uses color only when writing to a terminal.
+
+```sh
+WG_COLOR_MODE=never wg show
 ```
 
-only when the current value is not already `1`.
+### Debug and verbose logging
 
-If the host has already set the value, setup can succeed in a restricted
-namespace that forbids sysctl writes. If the value is not `1`, the namespace
-still needs permission to change it.
+On OpenBSD and FreeBSD, run `ifconfig wg0 debug` to enable WireGuard debug
+messages for `wg0`, then read them with `dmesg`.
 
-## Task checklist
+Userspace WireGuard implementations conventionally enable verbose logging
+when started with `LOG_LEVEL=verbose` in their environment.
 
-### Updating a peer in place
+### Endpoint storage in the embeddable C library
 
-1. Decide whether the new `AllowedIPs` value is a delta or a complete
-   replacement.
-2. Use `+` and `-` prefixes only for the delta form.
-3. If synchronizing a file, remember that omitting `PresharedKey` clears a
-   live preshared key.
-4. Open [peer-configuration.md](references/peer-configuration.md) for the
-   detailed semantics.
-
-### Bringing up an interface
-
-1. For a name-only invocation, allow both `/etc/wireguard` and
-   distro-specific discovery.
-2. Keep secret-loaded settings out of the file when `PreUp` installs them;
-   the subsequent merge preserves them.
-3. Let shell quoting determine whether `#` is data or a comment in lifecycle
-   hooks.
-4. On Linux, account for symlink-sensitive resolvconf handling and explicit
-   `dev` link creation.
-
-### Preparing system services or containers
-
-1. Depend on `wg-quick.target` when a unit requires all enabled instances.
-2. In a restricted namespace, check whether the host has already set
-   `src_valid_mark` to `1`.
-3. If it has not, provide permission for the required sysctl write.
-4. Open
-   [linux-startup-and-routing.md](references/linux-startup-and-routing.md)
-   for the exact ordering and routing conditions.
+The embeddable library exposes a named `wg_endpoint` union, so C callers can
+declare endpoint storage independently of a peer structure.

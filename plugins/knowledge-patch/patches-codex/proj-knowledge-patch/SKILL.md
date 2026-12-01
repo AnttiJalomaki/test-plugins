@@ -1,219 +1,204 @@
 ---
 name: proj-knowledge-patch
 description: PROJ
-version: "9.8.1"
+version: "9.9.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# PROJ Knowledge Patch
+# PROJ compatibility guidance
 
-Use this skill when building PROJ, embedding its resources, consuming its C or
-C++ APIs, invoking `projinfo`, importing or exporting CRS definitions, or
-debugging coordinate-operation selection and numerical results.
+Load this skill when building PROJ, configuring grid resources, selecting
+coordinate operations, importing or identifying CRSs, or using the command-line
+and library interfaces. Use the topic references for detailed behavior and
+version-specific changes.
 
-## Working Method
-
-1. Determine the exact PROJ version used by the application or package.
-2. Inspect whether the runtime uses the bundled `proj.db`, a system database,
-   or an embedded database before reasoning about available objects.
-3. Record source and target CRS dimensionality, datum realization, coordinate
-   epoch, vertical units, area of interest, and network/resource settings.
-4. Treat authority-database content and transformation grids as runtime inputs,
-   not merely build-time details.
-5. Compare pipelines and numeric output when moving across releases; several
-   fixes intentionally change selected operations or computed coordinates.
-6. Use the topic references below for the complete behavior details.
-
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Build, packaging, and network resources](references/build-network.md) | CMake, C++17, embedded files, PDBs, pkg-config, CA stores, downloads, Emscripten |
-| [Database, CRS identification, and serialization](references/database-crs-io.md) | EPSG and ESRI data, aliases, lookup, WKT, PROJJSON, CRS identification |
-| [Coordinate-operation selection](references/operation-selection.md) | Compound and vertical CRS handling, datum realizations, epochs, extent filtering |
-| [Bounds, projections, and geodesy](references/bounds-projections-geodesy.md) | Bounds APIs, projection methods, numerical fixes, direct geodesics |
-| [Command-line and library interfaces](references/tools-api.md) | `projinfo`, cloning, public headers, context state |
+| [Build, packaging, and network resources](references/build-network.md) | Compiler and CMake requirements, embedded resources, Windows linking, certificates, grid downloads and archives |
+| [Database, CRS identification, and serialization](references/database-crs-io.md) | Authority data and rollback, schema, aliases, regional records, CRS identification, WKT and PROJJSON |
+| [Coordinate-operation selection](references/operation-selection.md) | Compound CRSs, datum realizations, vertical transformations, epochs, grids, TINs, Helmert and affine methods |
+| [Bounds, projections, and geodesy](references/bounds-projections-geodesy.md) | Bounds APIs, projection parameters and methods, geodesics, projection factors |
+| [Command-line and library interfaces](references/tools-api.md) | `projinfo`, `cct`, `gie`, C API migration, cloning, errors, domains of use, logging and date parsing |
 
-## Compatibility-Critical Changes
+## Breaking changes and deprecations
 
-### Confirm authority-database content
+### Build requirements and installation paths
 
-PROJ 9.8.1 deliberately restores EPSG 12.029 after the EPSG 12.049 database in
-9.8.0 caused ETRS89 regressions. Do not assume that a numerically newer PROJ
-contains every CRS or datum record shipped by its immediate predecessor.
+Building from source requires a C++17-capable compiler. The minimum CMake version
+rises from 3.16 to 3.22.1; PROJ declares C and C++ standard requirements through
+`target_compile_features()`.
 
-If an ETRS89 national realization disappears or operation selection changes:
-
-- inspect the PROJ patch release and database metadata together;
-- avoid copying identifiers from a different database revision;
-- verify transformations for Austria, Belgium, Catalonia, the Netherlands,
-  Romania, and Serbia against the application’s actual data directory; and
-- distinguish a missing database record from a parser or factory failure.
-
-### Expect intentional numeric changes
-
-Rebaseline affected tests when the old result depended on behavior that was
-corrected:
-
-- Wagner VI parameters changed;
-- inverse authalic latitude became exact for several projections;
-- bounds sampling now looks inside the source grid;
-- antimeridian handling was repaired after a regression;
-- spherical Transverse Mercator is stable at `lat=lat_0`;
-- prolate-ellipsoid meridional inverses are supported; and
-- time-dependent transformations receive epochs in more scenarios.
-
-Do not relax tolerances until the selected pipeline, authority database,
-resource grids, axis order, and coordinate epoch have been compared.
-
-### Recheck operation selection
-
-Factory fixes can remove implausible candidates or select a more appropriate
-vertical or realization-specific operation. This is especially relevant for:
-
-- compound-to-geographic and compound-to-compound transformations;
-- NAD83(CSRS), ETRF, WGS 84, ETRS89 national, and Czechia operations;
-- source and target interpolation CRSs that are both three-dimensional;
-- equivalent but non-identical vertical CRS definitions;
-- vertical CRSs that use different units; and
-- chains through an intermediate same-datum vertical CRS.
-
-Compare the operation name, steps, grids, accuracy, and extent—not only the
-final coordinates.
-
-### Audit parsers and serializers
-
-Consumers must accept the explicit `type` in a Projected CRS PROJJSON
-`base_crs`. WKT2 `DEFININGTRANSFORMATION` is accepted but its contents are
-ignored, so successful parsing does not mean that the defining transformation
-was applied.
-
-Import and identification fixes cover legacy ESRI names, South Orientated
-Transverse Mercator, NTF (Paris), empty datum ensembles, old EPSG WKT, and
-specific vertical WKT1 forms. Keep parser success separate from semantic
-operation availability.
-
-### Update build assumptions
-
-PROJ requires a C++17-capable toolchain. Embedded-resource configuration,
-Windows support, C23 `#embed` detection, CMake 4.3 SQLite targets, PDB
-packaging, and `proj.pc` output all have release-sensitive behavior.
-
-Run a clean configure when changing any embedding option; cached feature
-detection can hide the effective resource strategy.
-
-## High-Value Features
-
-### Build a self-contained library
-
-Use the embedding switches when deployment cannot rely on a writable or
-discoverable PROJ data directory:
+The data installation path is `${CMAKE_INSTALL_DATADIR}/proj`. Use
+`CMAKE_INSTALL_DATADIR` in build scripts that previously set `PROJ_DATA_PATH`.
 
 ```sh
-cmake -S . -B build \
-  -DEMBED_RESOURCE_FILES=ON \
-  -DUSE_ONLY_EMBEDDED_RESOURCE_FILES=ON \
-  -DEMBED_RESOURCE_DIRECTORY=/path/to/resources
+cmake -S . -B build -DCMAKE_INSTALL_DATADIR=share/custom
 ```
 
-`proj.db` and `proj.ini` can be embedded, while the resource directory adds
-`.tif` and `.json` files to `libproj`. Confirm that all required grids are
-present before enabling embedded-only mode.
+On Windows, consumers of static builds that bypass the CMake package must define
+`PROJ_DLL=` starting in 8.2.0. The default DLL filename for PROJ 9.5.0 is
+`proj_${PROJ_MAJOR_VERSION}.dll`.
 
-### Transform robust bounds
+### C API migration
 
-Use `proj_trans_bounds()` for two-dimensional envelopes and
-`proj_trans_bounds_3D()` when the vertical dimension matters. Current behavior
-supports compound targets and directly constructed pipeline objects, samples
-the source grid to find transformed extrema, and handles geographic bounds
-crossing the antimeridian.
+Starting in PROJ 9.4.0, include `proj.h` for declarations previously found in
+`proj_experimental.h`. PROJ 9.2.0 deprecates `proj_rtodms()` in favor of
+`proj_rtodms2()` for formatting angles as degrees, minutes, and seconds.
 
-Bounds output is not a substitute for a coordinate-operation suitability
-check. Validate the operation and the densification strategy for the area of
-interest.
+### Operation and projection definitions
 
-### Diagnose vertical transformations
+- PROJ 6.0.0 removes `+t_obs` from Helmert and deformation definitions. Supply
+  observation time with the coordinate, or use `+dt` for a fixed time interval in
+  a deformation definition.
+- PROJ 9.0.0 replaces the Peirce Quincuncial `+type` shape parameter from 8.2.1
+  with `+shape`, as in `+proj=peirce_q +shape=diamond`.
+- Starting in PROJ 7.0.0, an NTv2 grid must declare `GS_TYPE=SECONDS`.
 
-For an unexpected or missing vertical operation:
+### EPSG rollback and changed transformation results
 
-1. Resolve both horizontal and vertical CRS components.
-2. Compare datum identity separately from object identity.
-3. Check vertical units and interpolation CRS dimensionality.
-4. Inspect installed grids and `grid_alternatives`.
-5. Confirm coordinate epochs for dynamic transformations.
-6. Review whether an intermediate same-datum vertical CRS can bridge the pair.
-7. Check whether CRS extent filtering has been disabled.
+PROJ 9.8.1 rolls the bundled EPSG content back from 12.049 to 12.029 to address
+transformation regressions between ETRS89 and national CRSs based on other datums.
+The EPSG datum and CRS records introduced in 9.8.0, mostly for national
+realizations of ETRS89, are unavailable in 9.8.1. See the database reference for
+the affected countries and authority database editions.
 
-### Use new callable interfaces
+PROJ 9.6.0 improves transformations between different ETRF realizations and
+between different WGS 84 realizations. The selected operation for an existing
+CRS pair in either family may change after upgrading.
 
-`proj_geod_direct()` performs a direct geodesic calculation with an existing
-`PJ` object. `projinfo` functionality is also available through the library,
-with declarations installed in `projapps_lib.h`.
+## Embedded resources and network access
 
-Prefer these public interfaces over subprocess parsing or private headers.
-Keep ownership, context, and error handling consistent with the rest of the
-application’s PROJ calls.
+`EMBED_RESOURCE_FILES` embeds `proj.db` and `proj.ini` in libproj;
+`USE_ONLY_EMBEDDED_RESOURCE_FILES` restricts PROJ to embedded resources.
+Set `EMBED_RESOURCE_DIRECTORY` to a directory of additional `.tif` and `.json`
+files to embed them as well.
 
-### Configure network trust explicitly
+```sh
+cmake -S . -B build -DEMBED_RESOURCE_FILES=ON -DUSE_ONLY_EMBEDDED_RESOURCE_FILES=ON
+```
 
-Set `native_ca` in `proj.ini` or `PROJ_NATIVE_CA` in the environment when curl
-should use the operating system CA store. Known alternative grid URLs are not
-restricted to `cdn.proj.org`, and Emscripten builds fetch resources through
-Emscripten Fetch.
+Use `native_ca` in `proj.ini` or `PROJ_NATIVE_CA` to make curl use the operating
+system's certificate store for PROJ network requests. Emscripten builds use
+Emscripten Fetch for network file access, including remote grids.
 
-After `proj_download_file()` succeeds, the current context invalidates caches
-for that file. Other contexts or processes may still need their own lifecycle
-handling.
+`proj_download_file()` invalidates in-memory caches for the downloaded file in
+the current context. Network requests are retried on an SSL connection timeout.
+Grid lookup honors known URLs in `grid_alternatives`, including URLs outside
+`cdn.proj.org`.
 
-## Diagnostic Playbooks
+Use `proj-data` with PROJ 7.0.0 and later and `proj-datumgrid` with PROJ 5.x and
+6.x. The resource archive link is in the build and network reference.
 
-### A transformation changed after upgrade
+## Coordinate time and dynamic CRSs
 
-1. Capture the old and new operation pipelines.
-2. Compare bundled authority-database revisions.
-3. Confirm that both executions discover the same resource files.
-4. Check dimensionality, axis order, area of interest, and coordinate epoch.
-5. Look for a relevant numerical correction or factory-selection fix.
-6. Verify accuracy metadata and grid direction before accepting the result.
+Use `proj_coordoperation_requires_per_coordinate_input_time()` to check whether
+an operation needs a time value on each input coordinate. PROJ 9.5.0 also adds
+`PROJ_ERR_COORD_TRANSFM_MISSING_TIME` for missing coordinate time.
 
-### A CRS cannot be found or identified
+Use `proj_crs_is_dynamic()` to test whether a CRS is dynamic. `cs2cs` warns when a
+dynamic source or target CRS is used without its coordinate epoch.
 
-1. Query by authority code before trying a name.
-2. Confirm whether the record exists in the installed `proj.db`.
-3. Retry with the corrected legacy-name behavior where appropriate.
-4. Check ellipsoid compatibility for projected CRS identification.
-5. Separate a deprecated record filtered by the caller from a missing record.
-6. Inspect the original WKT or PROJJSON rather than a lossy reserialization.
+Starting in PROJ 6.2.1, `proj_trans_generic()` sets coordinate time to `HUGE_VAL`
+when the caller supplies no time values. PROJ 9.8.1 sets the epoch in additional
+time-dependent transformation scenarios that previously left it unset.
 
-### A grid cannot be opened
+ISO 19111 coordinate metadata associates the coordinate epoch with its CRS.
+PROJ 9.2.0 supports it in WKT2:2019 through `COORDINATEMETADATA[…]` and in
+PROJJSON 0.6.
 
-1. Determine whether the build is embedded-only.
-2. Inspect `EMBED_RESOURCE_DIRECTORY` contents.
-3. Check local search paths and the database’s grid name.
-4. Inspect `grid_alternatives` for known download URLs.
-5. Verify CA-store configuration and network enablement.
-6. In WebAssembly, verify Emscripten Fetch integration.
-7. Retry after context cache invalidation or context recreation as appropriate.
+## Compound CRSs and height transformations
 
-### A cloned transformation behaves differently
+Since PROJ 9.1.0, transforming from a compound CRS to a 2D CRS skips the vertical
+transformation. Use `cs2cs --3d` to promote the 2D CRS when the height
+transformation is needed:
 
-Use `proj_clone()` from a release that preserves behavioral flags. In
-particular, verify `FORCE_OVER=YES` and
-`errorIfBestTransformationNotAvailable`; both must remain effective on the
-clone.
+```sh
+cs2cs --3d EPSG:4326+5773 EPSG:4326
+```
 
-## Verification Checklist
+`createOperations()` uses a 2D Helmert transformation when either the source or
+target CRS is compound. It can find operations between compound CRSs whose
+equivalent vertical CRS definitions differ in representation.
 
-- Pin and report the library version and authority-database revision.
-- Confirm the data-directory or embedded-resource strategy at runtime.
-- Exercise representative horizontal, vertical, compound, and 3D cases.
-- Include an antimeridian bounds case when bounds APIs are used.
-- Include a coordinate at `lat=lat_0` when spherical `tmerc` is used.
-- Include legacy WKT and PROJJSON fixtures when formats cross system boundaries.
-- Compare cloned and original `PJ` behavior when cloning is part of the design.
-- Test CA trust and alternate grid download URLs in the deployment environment.
-- Verify pkg-config output and public installed headers for downstream builds.
-- Read every relevant topic reference before changing compatibility logic.
+For a `PROJ {grid_name}` geoid model, `createOperations()` uses the vertical datum
+to select a matching operation. `getGeoidModels()` can match vertical CRSs that
+share a datum even when they use different units.
+
+## Bounds and projection results
+
+`proj_trans_bounds()` accepts a compound target CRS. Use `proj_trans_bounds_3D()`
+to transform bounds that include a third coordinate dimension.
+
+`proj_trans_bounds()` samples points inside the source bounds to capture extent
+that boundary sampling can miss. This matters for worldwide bounds transformed
+from `EPSG:4326` to `ESRI:54099` (Spilhaus).
+
+PROJ 9.7.0 restores handling of longitude and latitude bounds that cross the
+antimeridian when the target CRS is projected, correcting a regression in 9.6.2.
+
+Since PROJ 9.7.0, inverse projection converts authalic latitude to geographic
+latitude exactly for `+proj=aea`, `+proj=cea`, `+proj=laea`, `+proj=eqearth`,
+`+proj=healpix`, and `+proj=rhealpix`. Inverse results can differ from earlier
+versions. The bounds and projections reference covers the other projection
+methods and parameter corrections.
+
+## Grid availability and operation lookup
+
+In PROJ 9.4.1, `PROJ_GRID_AVAILABILITY_KNOWN_AVAILABLE` can resolve grid
+availability without a network request when all required grids are known. The
+corresponding `projinfo` option is `--grid-check known_available`.
+
+In PROJ 9.2.1, `proj_trans()` sets `PROJ_ERR_COORD_TRANSFM_NO_OPERATION` when
+`ONLY_BEST=YES` prevents fallback after a required grid is unavailable.
+
+`CRS_EXTENT_USE=NONE` disables use of CRS extents for concatenated operations as
+well. `projinfo --crs-extent-use none` honors the command-line setting during
+coordinate operation lookup.
+
+Starting in PROJ 9.4.0, `+proj=gridshift` accepts grids referenced in a projected
+CRS and supports `easting_offset` and `northing_offset` corrections. PROJ 9.5.0
+enables use of those projected grids with `PROJ_NETWORK=ON`.
+
+In PROJ 9.9.0, `tinshift` accepts TINs stored in GeoPackage files. The operation
+reference also covers the closest-triangle fallback and TIN JSON size limit.
+
+## CLI and library quick reference
+
+`projinfo -k crs` restricts object lookup to coordinate reference systems:
+
+```sh
+projinfo -k crs EPSG:4326
+```
+
+`projinfo` reports whether a coordinate operation is time-dependent and has a
+Bash completion script. Applications can call it as a library function; the
+installed declaration is in `projapps_lib.h`.
+
+`cct` accepts an operation's database code or name. Use `cct @operation.proj` to
+read an operation definition from a file.
+
+`proj_clone()` preserves the source object's
+`errorIfBestTransformationNotAvailable` setting along with other flags, and
+preserves `FORCE_OVER=YES` from the original object.
+
+`proj_geod_direct()` computes a geodesic destination using a `PJ` transformation
+object. Use `proj_create_linear_3D_affine_parametric_conversion()` to construct
+a linear 3D affine parametric conversion.
+
+## CRS import and serialization
+
+The WKT2 parser accepts `DEFININGTRANSFORMATION` and ignores the transformation
+it specifies. WKT and PROJJSON imports accept datum ensembles with zero members.
+
+When exporting a projected CRS, PROJJSON includes `base_crs.type` with the value
+`GeographicCRS` or `GeodeticCRS`. A PROJJSON `geoid_model` can carry an
+`interpolation_crs` field that PROJ preserves on import and export.
+
+By default, the C++ `CartesianCS::create()` checks that all axes use the same
+unit. The database and CRS reference covers derived CRSs, identification,
+legacy names, and additional WKT and PROJJSON fields.

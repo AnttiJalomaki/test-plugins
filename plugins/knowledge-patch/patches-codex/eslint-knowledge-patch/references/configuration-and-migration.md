@@ -1,94 +1,125 @@
 # Configuration and Migration
 
-Use this reference when aligning runtimes, migrating from eslintrc, debugging
-flat-config discovery, configuring languages, or evaluating migration timing.
+## Migrate configuration discovery and ignores
 
-## Runtime and toolchain prerequisites
+### Legacy configuration is removed
 
-ESLint 10 drops Node.js versions earlier than 20.19.0 and all Node.js 21.x and
-23.x releases (since 10.0.0). Check the runtime selected in both local tooling
-and CI before investigating secondary failures.
+*Source batch: `10.0.0`.*
 
-Loading TypeScript configuration files through Jiti requires Jiti 2.2.0 or
-later (since 10.0.0). This applies when Jiti is the path used to load files
-such as `eslint.config.ts`.
+Migrate `.eslintrc.*` and `.eslintignore` to flat config, and replace `/* eslint-env */` comments, which now produce lint errors. ESLint ignores `ESLINT_USE_FLAT_CONFIG` and removes the CLI flags `--no-eslintrc`, `--env`, `--resolve-plugins-relative-to`, `--rulesdir`, and `--ignore-path`.
 
-TypeScript 5.3 is the minimum supported TypeScript version (since 10.2.0).
-Account for that floor when upgrading parsers and other typed integrations.
+### Flat config lookup starts at each linted file
 
-## Configuration lookup starts from each linted file
+*Source batch: `10.0.0`.*
 
-Lookup for `eslint.config.*` starts from the directory of each linted file,
-not the current working directory (since 10.0.0). Files passed to one command
-can therefore resolve different configurations.
+ESLint searches upward for `eslint.config.*` from each file’s directory, so a single monorepo lint run can use multiple configuration files. Remove the `v10_config_lookup_from_file` flag because this lookup is now the default.
 
-For each file whose behavior differs:
+### `includeIgnoreFile` from `eslint/config`
 
-1. Locate the file's directory.
-2. Determine which `eslint.config.*` lookup selects from there.
-3. Compare that result with the configuration selected for the other files.
-4. Do not infer selection from the directory in which ESLint was invoked.
+*Source batch: `10.8.1`.*
 
-The `v10_config_lookup_from_file` feature flag is removed because this lookup
-behavior is the default.
+ESLint 10.4.0 exposes `includeIgnoreFile()` from `eslint/config`. Use it to load an ignore file into flat config.
 
-## Legacy configuration removal
+```js
+import { includeIgnoreFile } from "eslint/config";
+import { fileURLToPath } from "node:url";
 
-The eslintrc system is removed (since 10.0.0). There is no legacy fallback:
+export default [includeIgnoreFile(fileURLToPath(new URL(".gitignore", import.meta.url)))];
+```
 
-| Legacy mechanism | Behavior |
-| --- | --- |
-| `ESLINT_USE_FLAT_CONFIG` | Ignored |
-| `.eslintrc.*` | Not read |
-| `.eslintignore` | Not read |
-| `/* eslint-env */` comments | Errors |
-| `--no-eslintrc` | Removed |
-| `--env` | Removed |
-| `--resolve-plugins-relative-to` | Removed |
-| `--rulesdir` | Removed |
-| `--ignore-path` | Removed |
+## Select runtimes and dependency versions
 
-The programmatic legacy surface changes at the same boundary:
+### Node.js version requirements
 
-- `loadESLint()` always returns `ESLint`.
-- `Linter` rejects `configType: "eslintrc"`.
-- `Linter#defineParser()`, `defineRule()`, `defineRules()`, and `getRules()` are
-  removed.
-- `/use-at-your-own-risk` no longer exports `LegacyESLint` or
-  `FileEnumerator`.
-- `shouldUseFlatConfig()` always returns `true`.
+*Source batch: `10.0.0`.*
 
-Move ignored-file behavior, environments, local rules, parser resolution,
-and plugin resolution out of those removed mechanisms rather than expecting
-them to be translated automatically.
+ESLint 10 requires Node.js `^20.19.0 || ^22.13.0 || >=24`. Update CI and editor runtimes that use older releases in the Node.js 20 or 22 lines, or any Node.js 21 or 23 release.
 
-## Language-aware configurations and rules
+### Node.js ICU support
 
-Configuration objects can specify a `language` (since 10.2.0). Rule metadata
-also supports `meta.languages`, allowing a rule to declare the languages with
-which it is compatible.
+*Source batch: `10.8.1`.*
 
-Use both surfaces when configuring non-JavaScript language plugins or
-publishing a rule intended to operate with more than one language.
+ESLint 10.5.0 documents ICU support as a Node.js prerequisite. Use a Node.js build with ICU enabled when selecting a custom runtime for ESLint.
 
-## Bulk suppressions through the API
+### Jiti minimum for TypeScript configuration
 
-Bulk-suppression functionality is exposed programmatically (since 10.2.0).
-Integrations can use this capability through the API and are no longer
-limited to invoking the CLI workflow.
+*Source batch: `10.0.0`.*
 
-## Expanded recommended configuration
+If ESLint loads your TypeScript configuration through `jiti`, use `jiti` 2.2.0 or later.
 
-`eslint:recommended` includes additional rules (since 10.0.0). After an
-upgrade, new diagnostics can come from the changed recommended set even when
-the project's own configuration has not otherwise changed.
+### Minimum TypeScript version
 
-Run lint once before modifying rule settings, then distinguish newly
-recommended diagnostics from configuration-discovery or parser failures.
+*Source batch: `10.2.0`.*
 
-## Maintenance lifecycle
+The ESLint 10.0.3 documentation specifies TypeScript 5.3 as the minimum supported version for consumers of ESLint’s type definitions.
 
-The 9.x release line receives only critical, security, and cross-major
-compatibility fixes during maintenance (10.0.0 guidance). Its end-of-life
-date is 2026-08-06. Include that support deadline when deciding whether to
-defer the migration.
+### @eslint/js peer dependency
+
+*Source batch: `10.2.0`.*
+
+The ESLint 10.0.1 release adds `eslint` as a peer dependency of `@eslint/js`. When installing both packages, use an ESLint version within the preset’s peer dependency range.
+
+### Bundled Espree and ESLint Scope types
+
+*Source batch: `10.0.0`.*
+
+Espree 11.1.0 and ESLint Scope 9.1.0 ship their own type definitions. Migrate from `@types/espree` and `@types/eslint-scope` and check for type differences in integrations.
+
+### Minimum `minimatch` dependency versions
+
+*Source batch: `2026-10-eslint-release-notes`.*
+
+ESLint 10.14.0 raises its `minimatch` dependency floor to `10.2.6` for the brace-expansion security fix. Update any override that pins ESLint's copy below that version.
+
+*Source batch: `2026-11-eslint-release-notes`.*
+
+ESLint 10.15.0 raises its `minimatch` dependency floor to `11.0.1`. Update any override that pins ESLint's copy below that version.
+
+## Configure parser settings, types, and rule options
+
+### Parser options take precedence
+
+*Source batch: `10.8.1`.*
+
+When a parser setting appears in both `languageOptions` and `languageOptions.parserOptions`, the value inside `parserOptions` takes precedence. ESLint 10.5.0 clarifies this in the configuration documentation.
+
+### `ConfigObject` from `eslint/config`
+
+*Source batch: `10.8.1`.*
+
+ESLint 10.8.0 exports `ConfigObject` from `eslint/config` for typing flat config objects.
+
+```ts
+import type { ConfigObject } from "eslint/config";
+
+const config: ConfigObject = { rules: { "no-debugger": "error" } };
+export default [config];
+```
+
+### Serializable rule options
+
+*Source batch: `2026-11-eslint-release-notes`.*
+
+The ESLint 10.15.0 documentation recommends serializable values in rule options. For example, pass a string identifier that a custom rule can resolve to a callback.
+
+## Run the CLI and manage cached results
+
+### Delegated CLI command failures
+
+*Source batch: `10.8.1`.*
+
+ESLint 10.4.1 propagates failures from delegated CLI commands, so calling scripts can detect those failures through ESLint’s exit status.
+
+### Cached results for cross-file rules
+
+*Source batch: `2026-09-eslint-release-notes`.*
+
+With `--cache`, a change in a dependency can leave stale lint results for an unchanged file. Omit `--cache` when you need fresh results from cross-file rules.
+
+## Plan maintenance
+
+### ESLint 9 end of life
+
+*Source batch: `10.0.0`.*
+
+ESLint 9’s end-of-life date is 2026-08-06. Its maintenance window covers only critical fixes, including security fixes, and cross-major compatibility fixes.

@@ -1,226 +1,234 @@
 # Browser API, pipeline, and pass behavior
 
-## Adapter and device lifecycle
+## Device creation and interface validation
 
-### Required limits may be undefined
+### Successful device requests consume the adapter (chrome-140)
 
-An unknown `requiredLimits` property may have an `undefined` value
-(`chrome-133`). This permits forwarding a possibly unavailable adapter limit:
+After `GPUAdapter.requestDevice()` succeeds, later calls on that adapter reject their promises. Call `navigator.gpu.requestAdapter()` again before requesting another device.
+
+### Undefined values for unknown required limits (chrome-133)
+
+`requestDevice()` now ignores unknown `requiredLimits` keys whose value is `undefined`. This lets you pass through an adapter limit that may be absent.
 
 ```js
+const adapter = await navigator.gpu.requestAdapter();
 const device = await adapter.requestDevice({
   requiredLimits: { someLimit: adapter.limits.someLimit },
 });
 ```
 
-Calling `requestDevice()` with neither `requiredFeatures` nor
-`requiredLimits` requests the adapter's default capabilities
-(`chrome-136`).
+### Inter-stage limit migration
 
-### Fallback status lives on adapter info
+`maxInterStageShaderComponents` was deprecated in chrome-133, with removal targeted for Chrome 135, and was removed in chrome-135. Use `maxInterStageShaderVariables` and count inter-stage variables when checking shader interfaces against the device limit.
 
-`GPUAdapterInfo.isFallbackAdapter` describes an adapter that trades
-performance for compatibility, predictability, or privacy (`chrome-136`).
-It is available as `adapter.info.isFallbackAdapter` and through
-`device.adapterInfo`. The value was initially always `false` because no
-fallback adapter shipped at that point.
+## Buffers and bind group layouts
 
-The older `GPUAdapter.isFallbackAdapter` was deprecated in `chrome-138` and
-removed in `chrome-140`. Do not branch on the adapter-level property.
+### Size errors for buffers mapped at creation (chrome-138)
 
-### A successful device request consumes the adapter
-
-After one successful browser `GPUAdapter.requestDevice()`, another call on
-the same adapter rejects (`chrome-140`). The former behavior returned a
-device already lost at creation.
-
-```js
-const first = await adapter.requestDevice();
-await adapter.requestDevice(); // Rejects.
-```
-
-Request another adapter for another browser device. Native Dawn has a
-separate opt-in for multiple devices per adapter.
-
-### Architecture identifiers
-
-`GPUAdapterInfo.architecture` recognizes the exact lowercase values
-`"blackwell"` for recent NVIDIA GPUs and `"rdna4"` for recent AMD GPUs
-(`chrome-138`). Telemetry parsers and allowlists should accept both.
-
-### Experimental power-preference reporting
-
-With `chrome://flags/#enable-webgpu-developer-features` enabled, the
-non-standard `GPUAdapterInfo.powerPreference` reports `"low-power"` or
-`"high-performance"` when supported (`chrome-137`). It reflects the
-preference used to request the adapter:
-
-```js
-if (device.adapterInfo.powerPreference === "high-performance") {
-  enableEnhancedGraphics();
-}
-```
-
-Feature-detect this experimental information rather than making it a required
-adapter-info field.
-
-## Buffer creation, binding, and copies
-
-### Whole-buffer copies
-
-`GPUCommandEncoder.copyBufferToBuffer()` has a two-argument overload that
-copies the entire source to the destination with both offsets set to zero
-(`chrome-137`):
-
-```js
-encoder.copyBufferToBuffer(sourceBuffer, destinationBuffer);
-```
-
-### Direct buffer resources
-
-A `GPUBuffer` may be passed directly as a bind-group resource when the
-default offset and size are desired (`chrome-138`):
-
-```js
-device.createBindGroup({
-  layout,
-  entries: [{ binding: 0, resource: buffer }],
-});
-```
-
-This is equivalent to `{ buffer }`. Use `{ buffer, offset, size }` when the
-range must be explicit.
-
-### `mappedAtCreation` throws a range error
-
-Creating a buffer with `mappedAtCreation: true` and a size not divisible by
-four throws `RangeError` rather than producing a `GPUValidationError`
-(`chrome-138`).
+`GPUDevice.createBuffer()` now throws a synchronous `RangeError` when `mappedAtCreation` is `true` and `size` is not a multiple of four bytes. Handle the exception at the call site if your code previously relied on a GPU validation error scope.
 
 ```js
 device.createBuffer({
   size: 42,
   usage: GPUBufferUsage.STORAGE,
   mappedAtCreation: true,
-}); // RangeError
+}); // Throws RangeError.
 ```
 
-## Pipeline layouts and rendering
+### Experimental synchronous buffer mapping in workers (chrome-145)
 
-### Sparse bind-group layout indices
-
-`GPUDevice.createPipelineLayout()` accepts `null` entries in
-`bindGroupLayouts` (`chrome-135`). A null slot is ignored while preserving
-later bind-group indices:
+Launch the browser with `--enable-features=WebGPUMapSyncOnWorkers` to try `GPUBuffer.mapSync()` in a worker. It blocks until the buffer is mapped. Use `mapAsync()` as a fallback when the method is unavailable.
 
 ```js
-const layout = device.createPipelineLayout({
-  bindGroupLayouts: [globalsLayout, null, verticesLayout],
+const buffer = device.createBuffer({
+  size: 4,
+  usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+});
+
+if ("mapSync" in GPUBuffer.prototype) {
+  buffer.mapSync(GPUMapMode.READ);
+} else {
+  await buffer.mapAsync(GPUMapMode.READ);
+}
+const data = new Uint32Array(buffer.getMappedRange()).slice();
+buffer.unmap();
+```
+
+### Whole-buffer copies (chrome-137)
+
+For equal-sized buffers, pass just the source and destination to `GPUCommandEncoder.copyBufferToBuffer()` to copy the entire buffer. Both offsets default to zero.
+
+```js
+encoder.copyBufferToBuffer(source, destination);
+```
+
+### Direct buffer binding resources (chrome-138)
+
+A bind group entry can take a `GPUBuffer` directly as its `resource`, with offset zero and the full buffer size. Use a `GPUBufferBinding` object to specify an offset or size.
+
+```js
+const bindGroup = device.createBindGroup({
+  layout: pipeline.getBindGroupLayout(0),
+  entries: [{ binding: 0, resource: buffer }],
 });
 ```
 
-### Viewports may exceed the target
+### Unused bind group slots in pipeline layouts (chrome-135)
 
-`GPURenderPassEncoder.setViewport()` accepts a viewport that extends beyond
-the render target, including a negative origin (`chrome-135`). Oversized UI
-or clipped geometry can use its natural viewport without pre-clamping.
+Pass `null` in `bindGroupLayouts` to leave a slot unused while preserving the indices of later bind groups.
 
-### Additional vertex formats
+```js
+const pipelineLayout = device.createPipelineLayout({
+  bindGroupLayouts: [group0Layout, null, group2Layout],
+});
+```
 
-Vertex attributes accept `"unorm8x4-bgra"` and the scalar formats `"uint8"`,
-`"sint8"`, `"unorm8"`, `"snorm8"`, `"uint16"`, `"sint16"`, `"unorm16"`,
-`"snorm16"`, and `"float16"` (`chrome-133`). BGRA avoids rearranging packed
-colors; scalar formats avoid fetching an unused second component.
+## Vertex input and viewports
 
-## Immediate data
+### BGRA and single-component vertex formats (chrome-133)
 
-Immediate data supplies small immutable shader inputs without a bind group
-(`chrome-149-150-guide`). Declare one module-scope `var<immediate>` per entry
-point at most. Its type must be concrete, constructible, host-shareable, and
-contain no arrays. All shader stages share one range.
+Use `GPUVertexAttribute.format: "unorm8x4-bgra"` for BGRA-encoded vertex colors with the same shader input as `"unorm8x4"`. Single-component attributes can now use `"uint8"`, `"sint8"`, `"unorm8"`, `"snorm8"`, `"uint16"`, `"sint16"`, `"unorm16"`, `"snorm16"`, and `"float16"`.
 
-The shipped form requires the `"immediate_address_space"` WGSL language
-extension and this declaration (`chrome-149-150`):
+### Packed signed normalized vertex format (2026-12-chrome-webgpu-documentation)
+
+Use `"snorm10-10-10-2"` for a four-byte vertex attribute with three signed normalized 10-bit components and one signed normalized 2-bit component. The shader receives a `vec4<f32>`.
+
+```js
+const vertexBufferLayout = {
+  arrayStride: 4,
+  attributes: [{ shaderLocation: 0, offset: 0, format: "snorm10-10-10-2" }],
+};
+```
+
+### Viewports beyond render-target bounds (chrome-135)
+
+`GPURenderPassEncoder.setViewport()` now accepts negative origins and viewports that extend beyond the render target. This viewport extends eight pixels past each edge of `colorTexture`.
+
+```js
+pass.setViewport(-8, -8, colorTexture.width + 16, colorTexture.height + 16, 0, 1);
+```
+
+## Immediate data and encoder state
+
+### WGSL immediates (chrome-149-150)
+
+Check `navigator.gpu.wgslLanguageFeatures` for `"immediate_address_space"`, then use `var<immediate>` and `pass.setImmediates()` to pass small values directly to a shader before drawing. A pipeline created with `layout: "auto"` infers the required `immediateSize` from the shader.
+
+```js
+function drawTriangle(device, pass, format) {
+  if (!navigator.gpu?.wgslLanguageFeatures.has("immediate_address_space")) {
+    throw new Error("WGSL immediates unavailable");
+  }
+
+  const module = device.createShaderModule({ code: `
+    requires immediate_address_space;
+    var<immediate> color: vec4f;
+
+    @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+      const positions = array(vec2f(0, 1), vec2f(-1, -1), vec2f(1, -1));
+      return vec4f(positions[i], 0, 1);
+    }
+
+    @fragment fn fs() -> @location(0) vec4f {
+      return color;
+    }
+  ` });
+  const pipeline = device.createRenderPipeline({
+    layout: "auto",
+    vertex: { module, entryPoint: "vs" },
+    fragment: { module, entryPoint: "fs", targets: [{ format }] },
+  });
+
+  pass.setPipeline(pipeline);
+  pass.setImmediates(0, new Float32Array([1, 0, 0, 1]));
+  pass.draw(3);
+}
+```
+
+### WGSL immediate declarations (chrome-149-150-guide)
+
+Declare immediates at module scope as read-only variables without initializers. Their types must be concrete, constructible, and host-shareable, with no arrays even in nested members. Each entry point can statically use at most one immediate variable, including references through called functions.
 
 ```wgsl
 requires immediate_address_space;
-var<immediate> values: vec4<f32>;
+
+struct Params {
+  scale: f32,
+  color: vec4f,
+}
+var<immediate> params: Params;
+
+@fragment fn fs() -> @location(0) vec4f {
+  return params.scale * params.color;
+}
 ```
 
-Detect the extension with `navigator.gpu.wgslLanguageFeatures`. No adapter
-feature is required.
+### Explicit immediate layouts (chrome-149-150-guide)
 
-### Layout and limit
-
-An explicit `GPUPipelineLayoutDescriptor.immediateSize` must cover the shader
-variable and may not exceed `device.limits.maxImmediateSize`, whose default
-is 64 bytes. An automatic pipeline layout infers the required size.
-Struct padding counts toward `immediateSize`, although padding slots need not
-be written. Pipeline layouts share immediate values only when their
-`immediateSize` values match.
-
-### Pass API
-
-The shipped pass-encoder method is `setImmediates()`, replacing the earlier
-guide's `setImmediateData()` spelling:
+Set `immediateSize` on an explicit pipeline layout to cover the full WGSL size, including padding. It defaults to zero and is capped by `device.limits.maxImmediateSize`, whose default is 64 bytes. All shader stages share one byte range, so size it for the largest immediate declaration used by the pipeline.
 
 ```js
+// Params takes 32 bytes, with scale at byte 0 and color at byte 16.
+const layout = device.createPipelineLayout({ bindGroupLayouts: [], immediateSize: 32 });
+```
+
+### Partial writes and draw validation (chrome-149-150-guide)
+
+The destination offset and the number of bytes copied by `setImmediates()` must be multiples of four. The optional source offset and size count elements for a `TypedArray` and bytes for other buffer sources.
+
+Each encoder starts with every slot unset. Before a draw or dispatch, set every four-byte slot used by any shader stage in the pipeline. Padding-only slots can be left unset, and pipelines with the same `immediateSize` can reuse the values already set.
+
+```js
+// pipeline uses the explicit layout and the fragment shader above.
+const values = new Float32Array([0.5, 1, 0, 0, 1]);
 pass.setPipeline(pipeline);
-pass.setImmediates(0, new Float32Array([1, 0, 0, 1]));
-pass.dispatchWorkgroups(1);
+pass.setImmediates(0, values, 0, 1);  // scale at bytes 0–3
+pass.setImmediates(16, values, 1, 4); // color at bytes 16–31
+pass.draw(3);
 ```
 
-The range offset and copied byte count must be aligned to four bytes.
-`dataOffset` and `size` count elements for typed arrays and bytes for other
-data, matching `writeBuffer()` semantics.
+### Render bundle immediate state
 
-At every draw or dispatch, all non-padding slots statically used by active
-shader stages must have been set since encoder start. Render bundles snapshot
-immediate values during bundle encoding. Executing bundles clears the render
-pass's immediate-slot state before and after each bundle, so subsequent pass
-draws must set the values again.
+**chrome-149-150-guide:**
 
-## Transient render attachments
+Call `setImmediates()` on the bundle encoder to supply the bundle's own values. Both pass and bundle encoders copy the supplied bytes at encoding time. `executeBundles()` clears the render pass's immediate slots, so set the required values again before the next direct draw.
 
-`GPUTextureUsage.TRANSIENT_ATTACHMENT` marks storage that can remain in tile
-memory or be reused between passes (`chrome-146-guides`). Feature-detect the
-constant before use.
+**gpuweb-immediate-data:**
 
-Creation constraints:
+Each render bundle starts execution with all immediate slots unset, even when several bundles run in the same `executeBundles()` call. You can call `setImmediates()` on a bundle encoder before `setPipeline()`.
 
-- Usage is exactly `RENDER_ATTACHMENT | TRANSIENT_ATTACHMENT`.
-- The texture is 2D with one mip level and one array layer.
-- Canvas configurations cannot use the flag.
-- Texture views retain their parent's usage.
-- `viewFormats` must be empty; alternative formats fail validation
-  (`chrome-149-150`).
+## Canvas integration and image export
 
-Transient color, depth, and stencil aspects require `"clear"` load operations
-and `"discard"` store operations. A resolve target must be non-transient.
+### HTML-in-Canvas with WebGPU (2026-10-chrome-webgpu-release-notes)
+
+Set `content="drawable"` on the canvas and mark child elements with `drawable` so they can be drawn independently. After drawing an element in WebGPU, optionally pass a `DOMMatrix` matching its rendered placement to `canvas.updateElementGeometry()` to synchronize its DOM geometry with the pixels.
+
+```html
+<canvas id="canvas" width="600" height="400" content="drawable">
+  <div id="label" drawable>Score</div>
+</canvas>
+```
 
 ```js
-const transient = device.createTexture({
-  size: [width, height],
-  sampleCount: 4,
-  format: "rgba8unorm",
-  usage:
-    GPUTextureUsage.RENDER_ATTACHMENT |
-    GPUTextureUsage.TRANSIENT_ATTACHMENT,
-});
+// After drawing the label at (24, 16) in WebGPU.
+const canvas = document.getElementById("canvas");
+const label = document.getElementById("label");
+const canvasTransform = new DOMMatrix().translate(24, 16);
+canvas.updateElementGeometry(label, { canvasTransform });
+```
 
-const pass = encoder.beginRenderPass({
-  colorAttachments: [{
-    view: transient.createView(),
-    resolveTarget: context.getCurrentTexture().createView(),
-    clearValue: [0, 0, 0, 0],
-    loadOp: "clear",
-    storeOp: "discard",
-  }],
+### Linear canvas color spaces (2026-12-chrome-webgpu-documentation)
+
+Set `colorSpace` in `GPUCanvasContext.configure()` to `"srgb-linear"` or `"display-p3-linear"` to render directly into an extended-range linear color space.
+
+```js
+context.configure({
+  device,
+  format: "rgba16float",
+  colorSpace: "display-p3-linear",
 });
 ```
 
-## Built-in canvas actions
+### WebGPU canvas image export (chrome-136)
 
-The browser context menu for a WebGPU canvas includes **Save Image As…** and
-**Copy Image** (`chrome-136`). This is native browser behavior and needs no
-application code.
+Right-click a WebGPU canvas and choose **Save Image As…** or **Copy Image** to export the image.

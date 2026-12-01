@@ -2,9 +2,9 @@
   "patch": "gdal-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T08:47:44Z",
+  "built_at": "2026-12-01T03:08:44Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "3.10.1": {
@@ -109,6 +109,161 @@
     },
     "3.13.3": {
       "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "download": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.10.2-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.10.2-past-releases-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.10.2-past-releases-part-003": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.10.3-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.11.0-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.11.0-past-releases-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.11.1-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.11.1-past-releases-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.11.2-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.11.2-past-releases-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.11.2-past-releases-part-003": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.11.3-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.11.4-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.11.5-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.12.0-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.12.0-past-releases-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.12.0-past-releases-part-003": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.12.1-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.12.1-past-releases-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.12.1-past-releases-part-003": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.12.2-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.12.3-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.12.4-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.13.0-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.13.0-past-releases-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.13.0-past-releases-part-003": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.13.2-past-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gdal-3.13.3-download-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "migration-guide": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "past-releases": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     }

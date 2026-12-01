@@ -1,163 +1,319 @@
 # Validation, Authentication, and Security
 
-Validation rules, authentication and authorization, request forgery protection, encryption, and credentials.
+## Authentication, password resets, and policies
 
-## Additional JSON Schema constraints (2026-02)
+### Database password reset token expiry
 
-Numeric schema types support `multipleOf`, while array schema types support `uniqueItems`.
+(`12.0-upgrade`)
 
-## Alternative validation rule sets (2025-04)
+The `Illuminate\Auth\Passwords\DatabaseTokenRepository` constructor now takes `$expires` in seconds. If you instantiate it directly, pass `3600` for a one-hour lifetime.
 
-`Rule::anyOf()` accepts multiple rule sets and considers the attribute valid when any one complete set passes.
+### Nested policy discovery
 
-```php
-'destination' => Rule::anyOf([
-    ['email'],
-    ['url'],
-]),
-```
+(`12.0.0`)
 
-## Bcrypt input-length enforcement (12.0.0)
+Automatic policy discovery recognizes parallel namespaces under `Models` and `Policies`. A policy at `App\Policies\Admin\PostPolicy` can be discovered for `App\Models\Admin\Post`.
 
-Bcrypt hashing can be configured to enforce its 72-byte input limit, preventing longer values from producing insecure hashes.
+### Bcrypt input length
 
-## Cache password-reset prefix removal (2025-07)
+(`12.0.0`)
 
-The `prefix` option has been removed from cache-backed password reset repositories; remove it from password broker configuration.
+Set `hashing.bcrypt.limit` to `72` to make the bcrypt hasher reject inputs over 72 bytes when creating a hash.
 
-## Callback-based signed URL exclusions (12.0.0)
+### Passport installer version
 
-Signed URL validation can use a closure to choose which query-string parameters to ignore.
+(`2025-05`)
 
-## Capitalized validation placeholders (2025-10)
+`php artisan install:api --passport` installs Passport 13.x.
 
-Validator message replacement now recognizes capitalized placeholder forms, allowing custom messages to control placeholder capitalization without post-processing.
+### Cache password reset prefix removal
 
-## Fluent password-rule semantics (2025-12)
+(`2025-07`)
 
-The fluent `Password` rule now correctly handles `required()` and `sometimes()` for missing values, nullable empty values, and rule-array usage.
+Cache-backed password brokers no longer use the broker's `prefix` option. Set the broker's `store` option to a dedicated cache store to isolate reset tokens from other cache entries.
 
-## Fluent string and conditional validation (2026-03-laravel-12)
+### Session regeneration on login
 
-Laravel adds a fluent string validation rule builder and fills out the conditional validation rule builders.
+(`2025-10`)
 
-```php
-'name' => [Rule::string()->min(3)->max(100)],
-```
+`Auth::login($user)` regenerates the session ID and CSRF token when using the session guard. A client that submits the previous CSRF token after login must refresh it.
 
-## JSON schema contract (2025-11)
+### Remember-me payloads and password changes
 
-Laravel's JSON schema facilities now expose a contract alongside schema-generation improvements, allowing extensions to depend on an abstraction rather than a concrete implementation.
+(`2026-01`)
 
-## JSON Schema dependencies (2025-12)
+The remember-me cookie stores a message authentication code derived from the user's password hash. Custom guards that read the cookie payload need to account for the new field format.
 
-Laravel's JSON Schema facilities can now express dependencies between schema members instead of requiring dependent requirements to be modeled outside the schema.
+(`laravel-12.0.0-framework-changelog-12-part-001`)
 
-## JSON Schema deserialization and composition (2026-06)
+Starting in 12.69, the session guard verifies the remember-me cookie against the current password hash before authenticating the user. A password change invalidates previously issued remember-me cookies.
 
-Illuminate JSON Schema can deserialize array schemas and multi-type unions, and schemas may use `anyOf` composition.
+### Email verification contract
 
-## Line-break rejection in email addresses (2026-05)
+(`13.0-upgrade`)
 
-Email addresses containing line breaks are now rejected instead of reaching mail handling.
+Custom implementations of `Illuminate\Contracts\Auth\MustVerifyEmail` must add `markEmailAsUnverified()`.
 
-## Nested policy discovery (12.0.0)
+### Password reset email subject
 
-Policy auto-discovery now follows parallel nested model and policy namespaces; for example, `App\Models\Admin\User` can discover `App\Policies\Admin\UserPolicy`.
+(`13.0-upgrade`)
 
-## Ordinal positions in validation messages (2025-09)
+The default subject is now `Reset your password`. Update assertions and translation overrides that refer to `Reset Password Notification`.
 
-Validation messages support the `:ordinal-position` placeholder for wildcard array items, with safe handling when the Intl extension is unavailable.
+## Request forgery and signed URLs
 
-```php
-'photos.*.description.required' => 'Describe the :ordinal-position photo.',
-```
+### Callback exclusions for signed URLs
 
-## Password reset mail subject (13.0-upgrade)
+(`12.0.0`)
 
-The default password reset subject is now `Reset your password` instead of `Reset Password Notification`; update exact mail assertions and translation overrides.
-
-## Password reset token expiry units (12.0-upgrade)
-
-`DatabaseTokenRepository` now expects its `$expires` constructor argument in seconds rather than minutes; custom instantiation must convert existing minute values.
-
-## Precognitive wildcard validation (2026-01)
-
-Precognitive requests now support wildcard paths in array validation rules.
-
-## Remember-cookie payloads (2026-01)
-
-Remember cookies now store a MAC of the user's password hash instead of the hash itself. Custom code that reads or creates these cookies must not expect the raw password hash.
-
-## Request forgery protection (13.0-upgrade)
-
-The CSRF middleware is now `PreventRequestForgery` and also validates request origin through `Sec-Fetch-Site`. `VerifyCsrfToken` and `ValidateCsrfToken` remain deprecated aliases; update direct middleware references and use the new `preventRequestForgery(...)` configuration API.
-
-## Requiring values within an array (2025-05)
-
-`Rule::contains()` builds a validation rule requiring an array input to contain specified values, as in `'features' => ['array', Rule::contains(['search', 'exports'])]`.
-
-## Rotated-key MAC validation (2026-04)
-
-Decryption validates the MAC across all configured decryption keys, allowing ciphertext from a rotated key to be authenticated against the matching key.
-
-## Session regeneration during login (2025-10)
-
-`Auth::login()` now regenerates the session. Manual authentication flows and their tests should expect the session identifier to rotate during login.
-
-## Strict boolean and numeric validation (2025-07)
-
-The `boolean:strict` rule accepts only actual booleans, while `numeric:strict` requires an integer or float instead of accepting numeric strings.
+`hasValidSignatureWhileIgnoring()` accepts a closure that receives each query parameter name. Return `true` for parameters that should be excluded from signature validation.
 
 ```php
-'enabled' => ['boolean:strict'],
-'amount' => ['numeric:strict'],
+$request->hasValidSignatureWhileIgnoring(fn (string $key) => str_starts_with($key, 'utm_'));
 ```
 
-## Strict form requests (2026-04)
+### Request forgery middleware and token verification
 
-Form requests now have a strict mode, including `failOnUnknownFields` handling for query parameters. `FormRequest::flushState()` resets the global strict state between tests.
+(`13.0-upgrade`)
 
-## Strict integers in fluent numeric rules (2026-03-laravel-12)
+`Illuminate\Foundation\Http\Middleware\PreventRequestForgery` uses `Sec-Fetch-Site` to verify the request origin. Update exclusions for the deprecated `VerifyCsrfToken` and `ValidateCsrfToken` aliases to `->withoutMiddleware([PreventRequestForgery::class])` and use `preventRequestForgery()` for middleware configuration.
 
-The fluent `Numeric` validation rule can require strict integers rather than accepting loosely integer-like input.
+(`laravel-13-release-notes`)
+
+With `PreventRequestForgery`, clients that rely on token-based CSRF verification can continue sending their CSRF tokens.
+
+## Rate limiting
+
+### Response-based rate limits and Redis throttling
+
+(`2025-09`)
+
+Attach `after()` to a rate limit to count a request only when its response matches a predicate. Apply the limiter below with `throttle:missing-orders` to count only 404 responses.
 
 ```php
-'quantity' => [Rule::numeric()->integer(strict: true)],
+RateLimiter::for('missing-orders', function ($request) {
+    return Limit::perMinute(10)
+        ->by($request->ip())
+        ->after(fn ($response) => $response->getStatusCode() === 404);
+});
 ```
 
-## Stringifying fluent password rules (2026-05)
+(`2026-03-laravel-12`)
 
-A fluent `Password` rule can be converted to its equivalent password-rule string, allowing it to be reused where a string representation is required.
+The Redis throttle middleware honors a rate limit's `after()` predicate. A response that fails the predicate leaves the limit's request count unchanged.
 
-## SVG image validation (12.0-upgrade)
+### Distinct rate limit keys
 
-The `image` validation rule excludes SVG files by default. Opt in with `'image:allow_svg'` or `File::image(allowSvg: true)`.
+(`laravel-13-framework-changelog-part-002`)
 
-## Unsetting JSON Schema flags (2026-05)
+When a rate limiter returns several limits with distinct `by()` keys, `ThrottleRequests` applies each limit independently.
 
-Fluent JSON Schema boolean flags can now be unset after being enabled, which helps when refining or reusing a schema definition.
+### Rate limiter expiry with custom increments
 
-## Uploaded-file encoding validation (2025-11)
+(`2026-04`)
 
-The new `encoding` validation rule checks the character encoding of uploaded files.
+Incrementing a rate limit counter by a custom amount preserves its expiry. The fix is also in Laravel 12.57.
+
+## Strict form requests and precognition
+
+### Precognitive array wildcards
+
+(`2026-01`)
+
+A precognitive request can select array fields with a wildcard. Send `Precognition-Validate-Only: items.*.quantity` to request validation of the quantity fields across the array.
+
+### Form request error bags
+
+(`13.0.0`)
+
+Add `#[ErrorBag('profile')]` to a `FormRequest` class to send validation errors to the named bag.
+
+### Strict form requests, literal dots, and framework fields
+
+(`2026-04`)
+
+Call `FormRequest::failOnUnknownFields()` to reject input fields absent from the validation rules. `FormRequest::flushState()` clears the global setting between tests.
+
+(`laravel-13-framework-changelog-part-001`)
+
+Laravel 13.27 handles literal dots in input field names when checking for unknown fields. For example, `['settings\.mode' => ['string']]` declares a rule for a literal `settings.mode` field.
+
+(`2026-10-laravel-framework-release-notes`)
+
+In 13.35, strict form requests ignore `_token` and `_method` when checking for unknown fields. Forms can submit their CSRF token and method override without adding validation rules for those fields.
+
+## Scalar, array, and date validation
+
+### Numeric keys in validation rules
+
+(`12.0.0`)
+
+The validator preserves integer keys at the top level of the rules array. For positional input, `[2 => 'required']` stays attached to input key `2`.
+
+### Version-specific UUID validation
+
+(`12.0.0`)
+
+Pass a version to restrict the `uuid` rule, as in `['id' => 'uuid:7']`. Validation also recognizes UUIDv2 and the max UUID `ffffffff-ffff-ffff-ffff-ffffffffffff`.
+
+### Array key presence validation
+
+(`2025-05`)
+
+`['settings' => ['array', 'in_array_keys:email,sms']]` requires the array to contain at least one of the listed keys.
+
+### Requiring multiple array values
+
+(`2025-05`)
+
+`['roles' => ['array', Rule::contains(['admin', 'editor'])]]` requires both values to appear in the array.
+
+### Strict boolean, numeric, and integer validation
+
+(`2025-07`)
+
+Use `boolean:strict` to accept only PHP booleans. Use `numeric:strict` to accept integers and floats while rejecting numeric strings.
+
+(`2026-03-laravel-12`)
+
+Use `Rule::numeric()->integer(strict: true)` to require a PHP integer and reject numeric strings and floats.
+
+(`2026-10-laravel-framework-release-notes`)
+
+In 13.37, `Rule::numeric(strict: true)` accepts PHP integers and floats and rejects numeric strings.
+
+### Ordinal validation positions
+
+(`2025-09`)
+
+Use `:ordinal-position` in a validation message for an array item to render a position such as `1st` or `2nd`. For example, `'items.*.name.required' => 'Enter a name for the :ordinal-position item.'` uses ordinal formatting when the PHP `intl` extension is available.
+
+### Capitalized validation placeholders
+
+(`2025-10`)
+
+Use `:Attribute` to capitalize the first letter of an attribute label in a validation message, as in `':Attribute is required.'`.
+
+### Password rules in validation arrays
+
+(`2025-12`)
+
+`['password' => [Password::required()]]` rejects a missing password. In a partial update, `['password' => [Password::sometimes()]]` skips password validation when the key is absent.
+
+### Date validation against the current time
+
+(`2025-12`)
+
+Use `Rule::date()->afterNow()` or `Rule::date()->beforeNow()` to compare a field with the current time during validation.
+
+### Punycode subdomains in URL validation
+
+(`2026-03-laravel-12`)
+
+The `url` validation rule accepts Punycode-encoded subdomains such as `https://xn--bcher-kva.example.com`.
+
+### Fluent string validation
+
+(`2026-03-laravel-12`)
+
+Build a string validation rule with `Rule::string()->min(3)->max(100)` to apply length constraints in the same fluent chain.
+
+### Password rules for HTML inputs
+
+(`2026-05`)
+
+Convert a `Password` validation rule to the string for an HTML password input's `passwordrules` attribute so compatible password generators can use its constraints.
+
+### Fluent array size constraints
+
+(`2026-10-laravel-framework-release-notes`)
+
+In 13.39, the fluent array rule supports size constraints. For example, use `Rule::array()->size(3)` to require an array with three elements.
+
+## Uploaded file validation
+
+### Validating uploaded file encoding
+
+(`2025-11`)
+
+Add the `encoding` rule to validate the character encoding of an uploaded file. For example, `'import' => ['required', 'file', 'encoding:UTF-8']` requires a UTF-8 upload.
+
+### SVG opt-in for image validation
+
+(`laravel-12-upgrade-guide`)
+
+Laravel 12's `image` validation rule excludes SVG files by default. To accept SVG files alongside the other supported image formats, use `image:allow_svg` or pass `allowSvg: true` to the fluent rule.
 
 ```php
-'import' => ['required', 'file', 'encoding:UTF-8'],
+use Illuminate\Validation\Rules\File;
+
+$rules = ['photo' => ['required', File::image(allowSvg: true)]];
 ```
 
-## Validating the presence of array keys (2025-05)
+## Database validation rules
 
-The `in_array_keys` validation rule requires an array to contain at least one listed key, as in `'contact' => ['array', 'in_array_keys:email,phone']`.
+### Literal values in database validation rules
 
-## Validator outcome callbacks (2026-02)
+(`2026-11-laravel-framework-release-notes`)
 
-Validators provide `whenFails()` and `whenPasses()` for registering work that depends on the validation result.
+In 12.73 and 13.43, fluent `exists` and `unique` rules compare values in `where()` literally. For example, `Rule::exists('orders', 'id')->where('status', 'NULL')` matches the text `NULL`. Use `whereNull()` for an SQL null check.
 
-## Version-specific UUID validation (12.0.0)
+### Repeated columns in database validation rules
 
-The `uuid` validation rule can optionally constrain the UUID version, including version 2 and the maximum defined UUID version.
+(`2026-11-laravel-framework-release-notes`)
 
-```php
-'id' => ['required', 'uuid:7'],
-```
+In 12.73 and 13.43, `exists` and `unique` rules retain multiple conditions on the same column. This applies to both fluent rule objects and string rules.
+
+## JSON Schema
+
+### JSON Schema contract
+
+(`2025-11`)
+
+Type-hint `Illuminate\Contracts\JsonSchema\JsonSchema` when defining a schema against Laravel's schema builder. For example, a `schema(JsonSchema $schema): array` method can return `['name' => $schema->string()->required()]`.
+
+### JSON Schema property dependencies
+
+(`2025-12`)
+
+Laravel's JSON Schema builder supports property dependencies. Use a dependency when one field's presence makes another field required, such as a billing address when a payment method is supplied.
+
+### Numeric multiples in JSON Schema
+
+(`2026-02`)
+
+Use `$schema->number()->multipleOf(0.25)` to constrain a number to increments of 0.25.
+
+### JSON Schema unique items and strict scalar comparison
+
+(`2026-02`)
+
+Use `$schema->array()->uniqueItems()` to require distinct items in an array.
+
+(`2026-11-laravel-framework-release-notes`)
+
+In 12.74 and 13.43, `uniqueItems` compares scalar values strictly. A numeric `1` and a string `"1"` count as distinct array items.
+
+### JSON Schema import and alternatives
+
+(`2026-06`)
+
+Illuminate JsonSchema can deserialize schemas from arrays in 12.62 and 13.14, and accepts a type union such as `{"type":["string","null"]}` in 12.62 and 13.15. Use `anyOf` for alternatives with different constraints starting in 13.16.
+
+### Validation rules from JSON Schema
+
+(`2026-11-laravel-framework-release-notes`)
+
+In 12.73 and 13.43, pass a schema to `JsonSchema::rules($schema)` to derive rules for Laravel's validator. The 13.43 conversion supports the `exclusiveMinimum` and `exclusiveMaximum` keywords.
+
+## Environment file encryption
+
+### Readable encrypted environment files and ciphertext stability
+
+(`2026-01`)
+
+`php artisan env:encrypt --readable` leaves environment variable names visible in the encrypted file while encrypting their values.
+
+(`2026-09-laravel-framework-release-notes`)
+
+In 13.32, re-encrypting a readable environment file with the same key preserves the ciphertext for unchanged values.

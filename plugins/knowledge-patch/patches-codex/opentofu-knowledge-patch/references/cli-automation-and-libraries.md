@@ -1,115 +1,263 @@
 # CLI, Automation, and Libraries
 
-## Concise and JSON command output (`1.7.0`)
+## Handle CLI settings and compatibility
 
-`tofu plan -concise` omits state-refresh logs. `tofu init -json` and
-`tofu get -json` expose machine-readable output for automation.
+### HTTP user agent override removed
 
-OpenTofu follows the XDG Base Directory Specification, allowing its files to
-use standard XDG locations instead of product-specific home-directory paths.
+Batch attribution: `1.12.0`.
 
-## Generated configuration and provider schemas (`1.8.0`)
+Remove `OPENTOFU_USER_AGENT` from automation that previously used it to override the default HTTP User-Agent.
 
-`tofu plan -generate-config-out=generated.tf` emits JSON-shaped values as
-`jsonencode(...)`, not quoted JSON strings. `TF_STATE_PERSIST_INTERVAL`
-configures the state-write interval. `tofu providers schema -json` includes
-provider-defined function schemas.
+### Empty arguments in `TF_CLI_ARGS`
 
-## Go distribution and registry libraries (`1.8.0`)
+Batch attribution: `1.11.0`.
 
-TofuDL locates the latest OpenTofu release, verifies its signature, downloads
-it, and extracts the binary. Its tooling can mirror releases into air-gapped
-environments. The experimental `libregistry` library provides structured
-registry metadata access and building blocks for independent registry tools.
+`TF_CLI_ARGS` and its subcommand variants now pass an empty quoted token such as `''` as a zero-length argument. Remove the token if the intent is to omit the argument.
 
-## Plan exclusions (`1.9.0`)
+### XDG base directories
 
-`tofu plan -exclude=ADDRESS` skips the selected object and everything that
-depends on it. This complements `-target=ADDRESS`, which includes selected
-objects and their requirements.
+Batch attribution: `1.7.0`.
 
-## Disclosure and diagnostics (`1.9.0`)
+OpenTofu recognizes the XDG Base Directory Specification when locating per-user files.
 
-`-show-sensitive` unmasks sensitive values for `tofu plan`, `tofu apply`, and
-other commands returning configuration or state. Treat its output as secret.
-Use `-consolidate-warnings` and `-consolidate-errors` to control diagnostic
-summarization.
+### Windows CLI configuration precedence
 
-`tofu console` accepts multiline expressions inside brackets or across
-backslash-escaped newlines.
+Batch attribution: `1.11.0`.
 
-## Reusable selectors and concise apply (`1.10.0`)
+On Windows, `tofu.rc` takes precedence over `terraform.rc` when both files are present.
 
-`-target-file` and `-exclude-file` read lists of resource-instance addresses.
-`tofu apply -concise` suppresses progress-like output while retaining final
-results, which is useful for non-streaming automation.
+### Browser selection on Unix
 
-```text
-tofu plan -target-file=targets.txt
-tofu plan -exclude-file=deferred.txt
-tofu apply -concise
-```
+Batch attribution: `1.12.0`.
 
-## Explicit state and plan display (`1.10.0`)
+`tofu login` honors `BROWSER` when it names a single command that accepts a URL as its sole argument, as in `BROWSER=firefox tofu login`. Unset it to restore the platform default.
 
-Use explicit input selection for scripts:
+### Terminal echo for sensitive prompts
 
-```text
-tofu show -state
-tofu show -plan=PLANFILE
-```
+Batch attribution: `1.11.0-update-2`.
 
-The older positional form for a saved plan remains supported.
+OpenTofu 1.11 looks for `stty` on `PATH` when toggling terminal echo at a sensitive prompt. Include its directory in `PATH` on systems that install it outside `/bin`. [Terminal lookup change](https://github.com/opentofu/opentofu/pull/3182)
 
-## Experimental initialization tracing (`1.10.0`)
+### Interrupting backend configuration
 
-Environment-controlled OpenTelemetry tracing can send partial `tofu init`
-traces to a collector operated by the user. Support is experimental and the
-trace currently contains limited detail.
+Batch attribution: `2026-11-opentofu-opentofu-release-notes`.
 
-## Configuration JSON without a plan (`1.11.0`)
+OpenTofu 1.13.11 fixes handling of interrupts while the CLI is waiting for input at a backend configuration prompt. [Prompt interrupt fix](https://github.com/opentofu/opentofu/pull/4755)
 
-`tofu show -json -config` emits a machine-readable configuration summary
-without first creating a plan. Add `-module=DIR` to inspect one module.
-Configuration JSON includes each input variable's type constraint and whether
-it is required.
+### Workspace name completion
 
-```text
-tofu show -json -config
-tofu show -json -config -module=modules/example
-```
+Batch attribution: `2026-10-opentofu-opentofu-release-notes`.
 
-## Validation and registry request controls (`1.11.0`)
+OpenTofu 1.13.2 restores shell completion of existing workspace names for `tofu workspace select` and `tofu workspace delete`. [Completion fix](https://github.com/opentofu/opentofu/pull/4706)
 
-`tofu validate` can validate non-root modules that declare extra provider
-configurations through `configuration_aliases`. Registry retry counts and
-request timeouts can be configured in CLI configuration as well as with
-environment variables.
+### Version flags
 
-## Simultaneous terminal and JSON output (`1.12.0`)
+Batch attribution: `2026-11-opentofu-opentofu-release-notes`.
 
-`-json-into=FILENAME` writes the same streaming machine output as `-json` while
-preserving human-readable output on stdout. The destination can be a normal
-file or an IPC object such as a named pipe or `/dev/fd/N`.
+OpenTofu 1.13.8 restores `tofu -v` as an alias for `tofu version` and `tofu --version` after a regression in 1.13.0. [Version flag fix](https://github.com/opentofu/opentofu/pull/4769)
 
-```text
-tofu plan -json-into=plan-events.json
-```
+Batch attribution: `2026-10-opentofu-opentofu-release-notes`.
 
-## Destroy and console controls (`1.12.0`)
+On the 1.13 branch, `tofu -chdir=infra -version` prints the binary version starting in 1.13.2. [Combined flag fix](https://github.com/opentofu/opentofu/pull/4707)
 
-`tofu destroy -suppress-forget-errors` suppresses errors for objects forgotten
-during destroy and exits successfully. `tofu console` accepts `-lock=false` and
-`-lock-timeout=DURATION`.
+## Select and inspect planned operations
 
-```text
-tofu destroy -suppress-forget-errors
-tofu console -lock-timeout=30s
-```
+### Transitive planning exclusions
 
-## Environment compatibility (`1.12.0`)
+Batch attribution: `1.9.0`.
 
-`OPENTOFU_USER_AGENT`, which completely replaced the default HTTP User-Agent,
-has been removed. On Unix, `tofu login` honors `BROWSER` when it names a single
-command that accepts the URL as its only argument. An inherited environment
-value can therefore change how the login browser launches.
+`tofu plan -exclude=kubernetes_manifest.crds` omits the selected object and everything that depends on it. The selection can address objects declared in configuration or tracked in state.
+
+### Planning selectors from files
+
+Batch attribution: `1.10.0`.
+
+Use `tofu plan -target-file=targets.txt` or `tofu plan -exclude-file=exclusions.txt` to reuse resource instance addresses stored in a file. For example, an exclusions file can contain `aws_instance.web["blue"]`.
+
+### Explicit state and plan inspection
+
+Batch attribution: `1.10.0`.
+
+Use `tofu show -state` to inspect current state or `tofu show -plan=run.tfplan` to inspect a saved plan.
+
+### JSON inspection of plans with ephemeral resources
+
+Batch attribution: `2026-10-opentofu-opentofu-release-notes`.
+
+On the 1.13 branch, `tofu show -json run.tfplan` works again with ephemeral resources in the configuration starting in 1.13.1. [Plan inspection fix](https://github.com/opentofu/opentofu/pull/4623)
+
+### Configuration JSON without a plan
+
+Batch attribution: `1.11.0`.
+
+Use `tofu show -json -config` to get configuration JSON without creating a plan. The `-module=DIR` option selects a single module directory. The configuration JSON now includes each input variable's type constraint and whether the variable is required.
+
+### Provider function schema
+
+Batch attribution: `1.8.0`.
+
+`tofu providers schema -json` includes provider-defined functions so tooling can discover them alongside resource and data source schemas.
+
+### Generate configuration for import targets
+
+Batch attribution: `1.7.0-update-2`.
+
+Starting in 1.7.4, `tofu plan -generate-config-out=generated.tf` can render JSON strings as `jsonencode(...)` expressions in the generated HCL.
+
+Batch attribution: `1.8.0-update-2`.
+
+Starting in 1.8.4, `tofu plan -generate-config-out=generated.tf` can generate configuration for resources whose sensitive properties previously caused generation to fail.
+
+Batch attribution: `1.10.0-update-2`.
+
+Starting in 1.10.0, `tofu plan -generate-config-out=generated.tf` can generate resource blocks for import targets with nested computed attributes that earlier releases incorrectly treated as required.
+
+### Console state locking
+
+Batch attribution: `1.12.0`.
+
+Use `tofu console -lock-timeout=30s` to wait up to 30 seconds for the state lock. Use `tofu console -lock=false` on 1.12.3 or later to skip locking.
+
+### Multiline console expressions
+
+Batch attribution: `1.9.0`.
+
+In `tofu console`, newlines can appear inside matching brackets, braces, or parentheses. End a line with `\` to continue an expression outside those delimiters.
+
+### Destroy exit status for forgotten resources
+
+Batch attribution: `1.12.0`.
+
+Use `tofu destroy -suppress-forget-errors` when forgetting resources is intentional. The command exits successfully if forgotten resources are the only errors.
+
+### Forgotten resources in CLI summaries
+
+Batch attribution: `1.10.0-update-2`.
+
+The plan and apply summaries count resource instances as forgotten when OpenTofu removes them from state and leaves the remote objects in place.
+
+## Control output, diagnostics, and tracing
+
+### Concise and machine-readable command output
+
+Batch attribution: `1.7.0`.
+
+`tofu plan -concise` suppresses per-resource refresh messages. `tofu init -json` and `tofu get -json` emit machine-readable output.
+
+Batch attribution: `1.10.0`.
+
+Use `tofu apply -concise` to suppress progress messages in automation that needs the final result.
+
+### Simultaneous text and streaming JSON output
+
+Batch attribution: `1.12.0`.
+
+Use `-json-into=run.jsonl` to write machine-readable logs to a file while continuing to emit human-readable output.
+
+Batch attribution: `1.12.0-update-2`.
+
+Commands that stream JSON events accept a named pipe or a special file such as `/dev/fd/N` as the `-json-into` destination. For example, with a reader attached to a named pipe, run `tofu apply -json-into=./events.pipe` to consume events while the apply runs. [Release notes](https://opentofu.org/blog/opentofu-1-12-0/#simultaneous-human-readable-and-machine-readable-output)
+
+### Diagnostic consolidation
+
+Batch attribution: `1.9.0`.
+
+Use `tofu plan -consolidate-warnings=false -consolidate-errors=true` to print warnings individually and consolidate repeated errors. The two switches control diagnostic summarization independently.
+
+### Sensitive values in CLI output
+
+Batch attribution: `1.9.0`.
+
+`tofu plan -show-sensitive` and `tofu apply -show-sensitive` display values that would otherwise be masked in their output.
+
+### Provider-schema deprecation warnings
+
+Batch attribution: `1.12.0`.
+
+References to resource attributes or blocks marked deprecated in the provider schema now emit warnings. The `-deprecation` option controls these diagnostics.
+
+### CLI argument errors
+
+Batch attribution: `1.12.0-update-2`.
+
+Most commands now print usage when argument parsing fails. Some errors that appeared as plain text now appear as standard diagnostics. [CLI diagnostics change](https://github.com/opentofu/opentofu/pull/3941)
+
+### Control characters in terminal diagnostics
+
+Batch attribution: `1.12.0-update-2`.
+
+When stdout or stderr is a terminal, diagnostics replace C0 control characters, including the escape character, with printable characters. [Terminal diagnostics change](https://github.com/opentofu/opentofu/issues/3479)
+
+### Experimental initialization tracing and HTTP attributes
+
+Batch attribution: `1.10.0`.
+
+`tofu init` can send partial OpenTelemetry traces to a collector you configure through environment variables. [Initialization tracing](https://github.com/opentofu/opentofu/pull/2665)
+
+Batch attribution: `1.11.0-update-2`.
+
+OpenTofu 1.11 emits HTTP spans using the OpenTelemetry HTTP semantic conventions v1.27.0. Update attribute names in queries and dashboards that consume those spans. [HTTP convention migration](https://opentelemetry.io/docs/specs/semconv/non-normative/http-migration/)
+
+### HTTP backend trace bodies
+
+Batch attribution: `1.7.0-update-2`.
+
+Starting in 1.7.6, the HTTP backend includes request and response bodies in trace logs. For example, `TF_LOG=TRACE tofu plan` can log the state returned by the backend.
+
+## Use editor, registry, and release tooling
+
+### VS Code extension
+
+Batch attribution: `1.10.0-update-2`.
+
+The official OpenTofu extension was in preview at the 1.10 launch. Install `OpenTofu.vscode-opentofu` for completion and validation. [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=OpenTofu.vscode-opentofu) · [Open VSX Registry](https://open-vsx.org/extension/OpenTofu/vscode-opentofu)
+
+### OpenTofu language server
+
+Batch attribution: `1.10.0-update-2`.
+
+Configure an LSP-compatible editor to use `tofu-ls` for OpenTofu completion, diagnostics, and documentation lookup. [tofu-ls](https://github.com/opentofu/tofu-ls)
+
+### Registry documentation over MCP
+
+Batch attribution: `1.10.0`.
+
+Configure an MCP-compatible client to use `https://mcp.opentofu.org/mcp` to look up OpenTofu Registry provider and module documentation.
+
+Batch attribution: `1.10.0-update-2`.
+
+For a local MCP endpoint for provider and module documentation, run the [OpenTofu Registry MCP server](https://github.com/opentofu/opentofu-mcp-server#opentofu-mcp-server).
+
+### Release mirroring with TofuDL
+
+Batch attribution: `1.8.0`.
+
+The TofuDL Go library downloads releases, verifies signatures, and extracts the binary. Its mirror tool can serve OpenTofu releases to TofuDL-based tools in air-gapped environments.
+
+### Registry metadata in Go
+
+Batch attribution: `1.8.0`.
+
+The experimental `libregistry` Go library gives tools structured access to registry data through the metadata API.
+
+## Use experimental linting and symbol libraries
+
+### Built-in linting experiment
+
+Batch attribution: `2026-09-opentofu-opentofu-release-notes`.
+
+OpenTofu 1.13 includes early experimental support for built-in linting.
+
+### Experimental symbol libraries in modules and saved plans
+
+Batch attribution: `2026-09-opentofu-opentofu-release-notes`.
+
+Symbol libraries are an experimental design for sharing values, functions, and type aliases. The design uses the same source types as modules.
+
+Batch attribution: `2026-10-opentofu-opentofu-release-notes`.
+
+Create saved plans that use symbol libraries with 1.13.2 or later. These versions store the libraries in the plan file so they are available when the plan is applied. [Saved-plan fix](https://github.com/opentofu/opentofu/pull/4734)
+
+Batch attribution: `2026-11-opentofu-opentofu-release-notes`.
+
+OpenTofu 1.13.10 enables planning when modules use symbol libraries and fixes a crash when a symbol library is uninitialized. [Module planning fix](https://github.com/opentofu/opentofu/pull/4816) · [Initialization fix](https://github.com/opentofu/opentofu/pull/4861)

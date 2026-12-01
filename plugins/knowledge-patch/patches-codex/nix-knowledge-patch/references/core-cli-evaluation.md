@@ -1,177 +1,296 @@
 # Core CLI, Evaluation, and Configuration
 
-## Evaluation and expression behavior
+Read each entry with its release or state-version condition. Batch labels attribute the guidance; historical migrations retain their original release context.
 
-### Integer overflow fails (since 2.25.0)
+## Installation, upgrades, and environment
 
-Signed 64-bit integer overflow is an evaluation error rather than a wrapping
-operation. `builtins.fromJSON` also rejects integers above the signed 64-bit
-maximum, and flake `nixConfig` rejects negative values for configuration
-options.
+### Beta Rust installer and uninstall
 
-### Supported structured derivations (since 2.30.0)
+*Batch: 2.34.0.*
 
-Do not create structured derivations by putting serialized JSON in `__json`.
-That path is deprecated. Set `__structuredAttrs = true` on
-`builtins.derivation` instead.
+The beta installer can install over a script-based Nix installation without preparatory changes. Its `/nix/nix-installer uninstall` command removes the entire installation, including any script-based installation it replaced.
 
-```nix
-builtins.derivation (attrs // { __structuredAttrs = true; })
+```sh
+curl -sSfL https://artifacts.nixos.org/nix-installer | sh -s -- install
 ```
 
-### Short and absolute path-literal linting (since 2.31.0, 2.34.0)
+### Fish profile discovery
 
-The earlier `warn-short-path-literals` Boolean warned about paths such as
-`foo/bar`; spell them `./foo/bar`. The stable replacement is the tri-state
-`lint-short-path-literals`. `lint-url-literals` replaces the experimental
-`no-url-literals`, and `lint-absolute-path-literals` checks `/...` and `~/...`.
-Each accepts `ignore` (default), `warn`, or `fatal`.
+*Batch: 2.35.2.*
+
+The Fish startup scripts `nix-profile.fish` and `nix-profile-daemon.fish` derive `NIX_PROFILE` from `NIX_LINK`, so they pick up custom profile links.
+
+### FreeBSD installation and build sandbox
+
+*Batch: 2.35.2.*
+
+The traditional installer now supports `x86_64-freebsd`, with jail-based build sandboxing enabled by default in the FreeBSD build. Use the shell installer on FreeBSD while support in the beta Rust installer is pending.
+
+### Nix-specific XDG directory overrides
+
+*Batch: 2.25.0.*
+
+Set `NIX_CACHE_HOME`, `NIX_CONFIG_HOME`, `NIX_DATA_HOME`, or `NIX_STATE_HOME` to override the corresponding `XDG_*_HOME` variable for Nix. This lets you isolate Nix's files from the rest of the user environment without changing the general XDG locations.
+
+### Open-file limits on macOS
+
+*Batch: 2.34.0.*
+
+At startup, Nix raises its soft open-file limit to the hard limit.
+
+### Supported Nix versions and patch releases
+
+*Batch: nix-release-notes.*
+
+Nix releases roughly every six weeks and publishes patch releases as needed, backporting bug and security fixes to every supported version. The supported versions are the latest Nix release and the Nix version announced in the [stable NixOS release notes](https://nixos.org/manual/nixos/stable/release-notes.html#ch-release-notes).
+
+### Upgrade profile selection
+
+*Batch: 2.34.0.*
+
+Nix 2.34.2 fixes `nix upgrade-nix` when `--profile` is omitted.
+
+## Language evaluation and diagnostics
+
+### Attribute-set update threshold
+
+*Batch: 2.32.0-update-2.*
+
+Set `eval-attrset-update-layer-rhs-threshold` in `nix.conf` to tune when the evaluator uses its layered update optimization for small right-hand attribute sets in `//` expressions.
+
+### Comparator behavior in `builtins.sort`
+
+*Batch: 2.30.0-update-2.*
+
+Nix 2.30 uses PeekSort for `builtins.sort` to address unreliable behavior when a user-supplied comparator violates strict weak ordering.
+
+### Error messages from cached evaluations
+
+*Batch: 2.29.0-update-2.*
+
+When Nix reads a failed evaluation from its cache, it now consistently reports the original error message.
+
+### Filesystem errors in evaluation
+
+*Batch: 2.25.0-update-2.*
+
+Nix wraps `std::filesystem::filesystem_error` in its own exception type. Operations such as listing a missing directory can report an evaluation trace, and the REPL can recover from the error.
+
+### Integer overflow is an evaluation error
+
+*Batch: 2.25.0.*
+
+Integer arithmetic that exceeds the signed 64-bit range now fails evaluation, and `builtins.fromJSON` rejects integers above that range. Numeric settings in a flake's `nixConfig` must be nonnegative.
+
+### Manual `__json` is deprecated
+
+*Batch: 2.30.0.*
+
+Passing serialized JSON through a derivation's `__json` attribute is deprecated. Set `__structuredAttrs = true` in the attributes passed to `builtins.derivation`.
+
+### Path and URL literal lints
+
+*Batch: 2.31.0.*
+
+Enable `warn-short-path-literals` in `nix.conf` to warn about relative path literals such as `foo/bar`. Write `./foo/bar` to avoid the warning.
 
 ```ini
+warn-short-path-literals = true
+```
+
+*Batch: 2.34.0.*
+
+`lint-url-literals` replaces the `no-url-literals` experimental feature, and `lint-short-path-literals` replaces `warn-short-path-literals`. Each setting accepts `ignore` (default), `warn`, or `fatal` (a parse error), including the new `lint-absolute-path-literals` setting for `/` and `~/` literals.
+
+```ini
+# Migrate from no-url-literals and warn-short-path-literals = true.
 lint-url-literals = fatal
 lint-short-path-literals = warn
 lint-absolute-path-literals = warn
 ```
 
-### Dynamic attributes in `let` (since 2.32.0)
+### Store-path context in error messages
 
-The simple string-literal dynamic-attribute special case in `let` was broken
-in early 2.32 releases and restored in 2.32.5. Other dynamic attributes in
-`let` remain unsupported.
+*Batch: 2.34.0-update-2.*
 
-### Path values for `builtins.getFlake` (since 2.35.2)
+Errors render the context for a derivation output as `hash^out`. Parsers that matched the older `!out!hash` spelling should also accept the new form.
 
-`builtins.getFlake ./subflake` is accepted. The path still cannot be outside
-the store, and the call does not force a lazily hashed source to be copied
-into the store.
+### String-literal attribute names in `let`
 
-## CLI commands and output
+*Batch: 2.32.0.*
 
-### Formatter invocation (since 2.25.0, 2.29.0)
+Nix 2.32.5 restores support for attribute names written as interpolations of simple string literals in `let` bindings.
 
-Zero-argument `nix fmt` no longer receives an implicit `.`; a formatter may
-distinguish it from `nix fmt .`; for example, treefmt may format the whole
-tree. `nix formatter build` builds and links the configured formatter without
-running it and prints the full executable path.
-
-### Raw legacy evaluation output (since 2.26.0)
-
-`nix-instantiate --eval --raw` requires a string result and prints it verbatim
-without quoting or escaping.
-
-### Terminal-sensitive JSON (since 2.29.0)
-
-Commands using `--json` pretty-print when stdout is a terminal and stay
-single-line when redirected. Use `--pretty` or `--no-pretty` when a stable
-format matters, especially under a pseudoterminal.
-
-### REPL reloading and bindings (since 2.29.0, 2.34.0)
-
-`:reload` reloads flakes added with `:load-flake` as well as files and
-command-line loads. The REPL also accepts semicolon-separated bindings,
-nested attribute bindings, and `inherit` statements.
-
-```text
-a = { x = 1; y = 2; }
-inherit (a) x y
-p = 1; q = 2;
+```nix
+let ${"answer"} = 42; in answer
 ```
 
-### `nix profile add` (since 2.30.0)
+### Tokens in parser errors
 
-Use `nix profile add`; `nix profile install` remains an alias.
+*Batch: 2.34.0-update-2.*
 
-### Versioned `path-info` JSON (since 2.33.0, 2.35.2)
+Parser diagnostics now display the token's spelling. For example, `a ++ ++ b` reports `unexpected '++'`.
 
-Always pass `--json-format` with `nix path-info --json`; omitting it currently
-warns and defaults to format 1 but is planned to fail. Format 1 uses absolute
-store paths and string hashes/content addresses. Format 2 wraps data in
-`version`, `storeDir`, and `info`, uses path basenames, and structures `ca`.
-Format 3 represents signatures as `{ "keyName": ..., "sig": ... }` objects;
-parsers still accept the older colon-separated strings.
+### Write-ahead logging for SQLite caches
 
-### Derivation JSON migrations (since 2.32.0, 2.33.0)
+*Batch: 2.31.0-update-2.*
 
-Unstable derivation JSON uses store-path basenames rather than absolute store
-paths. `nix derivation show` emits version 4 with top-level `version` and
-`derivations`; `inputSrcs` and `inputDrvs` become `inputs.srcs` and
-`inputs.drvs`, and fixed-output content addresses are structured. `nix
-derivation add` rejects version 3 and earlier.
+Nix now uses SQLite write-ahead logging (WAL), so concurrent commands on the same flake can read the evaluation cache while another command updates it. The evaluation cache filename changes from `eval-cache-v5.sqlite` to `eval-cache-v6.sqlite`.
 
-### Human-readable size units (since 2.33.0)
+## REPL interaction
 
-Commands and progress displays choose size units dynamically. Parsers must not
-assume MiB or assume that every value on a line shares one unit.
+### Loaded variables in the REPL
 
-## Configuration and execution
+*Batch: 2.30.0.*
 
-### Nix-specific XDG overrides (since 2.25.0)
+When `nix repl` loads variables, it shows the names of up to the first ten added to the global scope.
 
-`NIX_CACHE_HOME`, `NIX_CONFIG_HOME`, `NIX_DATA_HOME`, and `NIX_STATE_HOME`
-override the matching XDG variables for Nix only. Use them to isolate Nix
-without changing the rest of a user's XDG layout.
+### Multiple bindings and `inherit` in the REPL
 
-### Build directories use the state directory (since 2.30.0)
+*Batch: 2.34.0.*
 
-Temporary build directories no longer follow `$TMPDIR` or default to `/tmp`.
-`build-dir` defaults to `builds` below `$NIX_STATE_DIR`, normally
-`/nix/var/nix/builds`. Update storage provisioning and build monitors.
+`nix repl` accepts multiple semicolon-separated bindings on one line, nested attribute bindings, and `inherit`.
 
-### Automatic core detection (since 2.31.0)
+```text
+nix-repl> p = 1; q = 2;
+nix-repl> foo.bar.baz = 1;
+nix-repl> inherit (foo.bar) baz
+nix-repl> p + q + baz
+4
+```
 
-`build-cores = 0` detects the available CPU count and exports that value in
-`NIX_BUILD_CORES`, just like an unset value. Builders no longer receive zero.
+### Reload flakes in the REPL
 
-### Daemon protocol floor (since 2.32.0)
+*Batch: 2.29.0.*
 
-Nix 2.32 cannot communicate with daemon worker-protocol peers older than Nix
-2.0 (protocol version 18). Upgrade both client and daemon sides before mixing
-them.
+`:reload` now refreshes flakes loaded with `:load-flake` or supplied on the command line, along with loaded Nix files.
 
-### Opaque temporary directory names (since 2.32.0)
+### Repeated interrupts in the REPL
 
-Build directory paths no longer contain the derivation name. Monitoring tools
-must obtain derivation identity elsewhere.
+*Batch: 2.33.0-update-2.*
 
-### External builders (since 2.32.0)
+You can use Ctrl+C to cancel commands such as `:b` and `:p` repeatedly within the same `nix repl` session.
 
-The experimental `external-builders` setting dispatches derivations for
-selected system types to helper programs, for example a QEMU-based emulator.
+### REPL continuation prompt
 
-## Diagnostics and observability
+*Batch: 2.29.0-update-2.*
 
-### Stack-sampling evaluator profiles (since 2.30.0)
+For incomplete expressions, `nix repl` now shows `>` with a space on each side as its continuation prompt.
 
-`--eval-profiler flamegraph` emits collapsed stacks for `flamegraph.pl`,
-speedscope, and compatible tools. `--eval-profile-file` selects the
-destination (default `nix.profile`) and `--eval-profiler-frequency` sets the
-sample rate (default 99 Hz).
+## JSON formats and command output
 
-### Trace import from derivation (since 2.30.0)
+### Derivation JSON version 4
 
-Set `trace-import-from-derivation = true` to warn for each IFD while leaving
-`allow-import-from-derivation` enabled. This supports gradual CI cleanup.
+*Batch: 2.33.0.*
 
-### Mirror logs as JSON (since 2.30.0)
+`nix derivation show` now emits a top-level `version` of `4` and puts the path-keyed map under `derivations`. Each derivation moves `inputSrcs` and `inputDrvs` to `inputs.srcs` and `inputs.drvs`, and fixed content-addressed outputs use a structured content address with `method` and an SRI `hash`. `nix derivation add` requires version 4.
 
-`json-log-path` copies every Nix log message in JSON form to a file or Unix
-domain socket.
+```sh
+nix derivation show nixpkgs#hello | jq '.derivations[] | .inputs'
+```
 
-## Installation and shell integration
+### JSON log destinations
 
-### Rust installer and uninstall (since 2.34.0)
+*Batch: 2.30.0.*
 
-The Rust installer is beta and can run over an existing script-based
-installation. Its uninstall command removes the entire Nix installation,
-including installations created by the older installer.
+Set `json-log-path` in `nix.conf` to send a copy of all Nix log messages as JSON to a file or Unix domain socket.
 
-### FreeBSD support boundary (since 2.35.2)
+```ini
+json-log-path = /var/log/nix-events.json
+```
 
-The traditional installer supports `x86_64-freebsd`, whose builds use
-FreeBSD `libjail` sandboxing by default. The beta Rust installer does not
-support FreeBSD.
+### Raw strings from `nix-instantiate --eval`
 
-### Fish profile links (since 2.35.2)
+*Batch: 2.26.0.*
 
-Fish profile scripts derive `NIX_PROFILE` from `$NIX_LINK`; custom profile
-links no longer fall back unconditionally to `$HOME/.nix-profile`.
+Pass `--raw` to print the evaluated string verbatim, without quotes or escaping. Evaluation must produce a string.
+
+```sh
+nix-instantiate --eval --raw -E '"hello"'
+```
+
+### Size units in human-readable output
+
+*Batch: 2.33.0-update-2.*
+
+Command output and progress displays choose size units dynamically. When parsing displayed sizes, read each value with its own unit, as in `773.7 MiB/2.1 GiB`.
+
+### Store-path basenames in derivation JSON
+
+*Batch: 2.32.0.*
+
+Derivation JSON now represents store paths by basename. Consumers that need absolute paths must resolve those names against the store directory.
+
+### Terminal-aware JSON formatting
+
+*Batch: 2.29.0.*
+
+With `--json`, Nix pretty-prints to a terminal and emits single-line JSON to a file or pipe. Use `--pretty` to force indentation or `--no-pretty` to preserve single-line output when a script allocates a pseudoterminal.
+
+```sh
+nix eval --json --pretty --expr '{ hello = "world"; }'
+```
+
+### Versioned path-info JSON and extensible fields
+
+*Batch: 2.33.0.*
+
+Pass `--json-format 1` or `--json-format 2` with `--json`. Omitting the format currently warns and selects version 1. Both versions include top-level `version` and `storeDir` fields.
+
+Version 1 keeps the flat map keyed by absolute store paths, with absolute references and string hashes and content addresses. Version 2 puts the map under `info` and uses basenames for keys and references. In version 2, `ca` is an object with `method` and an SRI `hash`, or `null` for input-addressed objects.
+
+```sh
+nix path-info --json --json-format 2 "$store_path"
+```
+
+*Batch: 2.33.0-update-2.*
+
+Readers of `nix path-info --json` should accept unfamiliar fields. Nix can add fields without incrementing `version`.
+
+*Batch: 2.35.2.*
+
+Opt in with `nix path-info --json --json-format 3 "$store_path"` to read signatures as objects with `keyName` and `sig` fields. Build-trace cache entries use the same signature format. JSON readers accept both the structured objects and the older colon-separated strings.
+
+## Profiles, formatting, and evaluation observability
+
+### `nix profile add`
+
+*Batch: 2.30.0.*
+
+Use `nix profile add` to add packages to a profile. `nix profile install` remains an alias.
+
+```sh
+nix profile add nixpkgs#hello
+```
+
+### Cancelled builds in build results
+
+*Batch: 2.34.0-update-2.*
+
+With `--keep-going` off, a build failure cancels other in-progress builds. Callers of `buildPathsWithResults`, including `nix flake check`, now avoid reporting those cancellations as failures with empty messages.
+
+### Formatter arguments from `nix fmt`
+
+*Batch: 2.25.0.*
+
+Running `nix fmt` now calls the formatter with no arguments, so the formatter chooses its own default scope. Use `nix fmt .` to pass the current directory explicitly.
+
+### Stack-sampling evaluation profiles
+
+*Batch: 2.30.0.*
+
+Pass `--eval-profiler flamegraph` to write collapsed evaluator stacks, with function names when available, for tools such as `flamegraph.pl` and Speedscope. Use `--eval-profile-file` to change the output from `nix.profile` and `--eval-profiler-frequency` to change the sampling rate from 99 Hz.
+
+```sh
+nix eval --eval-profiler flamegraph --eval-profile-file eval.folded nixpkgs#hello.drvPath
+```
+
+### Warnings for import from derivation
+
+*Batch: 2.30.0.*
+
+Set `trace-import-from-derivation` in `nix.conf` to log a console warning when evaluation imports from a derivation. This lets CI detect uses while continuing to allow them.
+
+```ini
+trace-import-from-derivation = true
+```

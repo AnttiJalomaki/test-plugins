@@ -8,224 +8,195 @@ metadata:
 ---
 
 
-# Clerk Knowledge Patch
 
-Use this guide when implementing, upgrading, or debugging Clerk authentication,
-authorization, Organizations, Billing, SDKs, components, or deployment architecture. Start with the migration notes, then open the matching topic reference.
+# Clerk compatibility guidance
+
+Load this skill when implementing or upgrading Clerk authentication, sessions,
+organizations, billing, UI components, deployment, or backend SDK integrations.
+Use the topic references for complete API details, conditions, and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Architecture and deployment](references/architecture-and-deployment.md) | Account Portal, FAPI, cookies, handshake, environments, routing, Astro, Next.js, Dashboard roles, Platform API |
-| [Authentication and sessions](references/authentication-and-sessions.md) | Factors, SSO, OAuth/OIDC, passkeys, trusted devices, pending sessions, reverification, JWT claims, restrictions |
-| [Billing](references/billing.md) | Plans, Features, Subscriptions, trials, discounts, checkout, hooks, administration |
-| [Components](references/components.md) | Sign-in-or-up, Waitlist, Google One Tap, Show, loading controls, redirects, Billing drawers |
-| [Core 3 migration](references/core-3-migration.md) | Signal API, Expo native UI and hooks, attempt errors, MFA, transfer handling |
-| [Customization](references/customization.md) | Appearance, themes, Tailwind, iOS theming, localization, templates, Elements, profile extensions |
-| [Frontend resources](references/frontend-resources.md) | Browser API keys, Web3, email links, token cache, user refresh, listeners, multi-session behavior |
-| [Go Backend SDK](references/go-backend-sdk.md) | v2 setup, clients, middleware, resources, JWTs, roles, machines, settings |
-| [Integrations and webhooks](references/integrations-and-webhooks.md) | Svix webhooks, Inngest, framework middleware, MCP, FAPI proxies, satellites, Chrome extensions |
-| [JavaScript Backend SDK](references/javascript-backend-sdk.md) | Request authentication, Next.js token types, user migration, metadata, JWT templates, API keys |
-| [Organizations and enterprise](references/organizations-and-enterprise.md) | Tenant scoping, roles, permissions, role sets, invitations, Verified Domains, enterprise connections and sync |
-| [Python Backend SDK](references/python-backend-sdk.md) | Authentication, retries, API keys, agent tasks, Billing, machines, releases and breaking schemas |
+| [Architecture and deployment](references/architecture-and-deployment.md) | Keys, instances, cookies, routing, redirects, rendering, workspace administration |
+| [Authentication and sessions](references/authentication-and-sessions.md) | Sign-in methods, biometric enrollment, tasks, reverification, OAuth, restrictions, JWT claims |
+| [Frontend resources](references/frontend-resources.md) | Custom-flow hooks, legacy flows, linked accounts, resource events, session activation, API keys |
+| [Core 3 migration](references/core-3-migration.md) | Password and OTP flows, OAuth transfer, Expo native UI and builds, Chrome extension clients |
+| [JavaScript Backend SDK](references/javascript-backend-sdk.md) | Request authentication, machine tokens, user listing, credential imports, metadata updates |
+| [Billing](references/billing.md) | Availability, catalogs, entitlements, prices, discounts, trials, drawers, checkout, billing APIs |
+| [Components](references/components.md) | Sign-in forms, One Tap, callbacks, sign-out, profiles, organization navigation, loading |
+| [Customization](references/customization.md) | Themes, appearance migrations, localization, delivery templates, Elements, profile extensions |
+| [Organizations and enterprise](references/organizations-and-enterprise.md) | Tenancy, roles, permissions, invitations, domains, SSO, directory sync, organization hooks |
+| [Integrations and webhooks](references/integrations-and-webhooks.md) | Webhook verification, middleware, MCP, Frontend API proxies, satellite synchronization |
+| [Go Backend SDK](references/go-backend-sdk.md) | Clients, JWT verification, key caches, sessions, users, machines, organizations, administration |
+| [Python Backend SDK](references/python-backend-sdk.md) | Request and response migrations, errors, verification, clients, directories, billing, Protect, logs |
 
-## Breaking migrations and changed defaults
+## Breaking changes and deprecations
 
-### Migrate custom flows to Core 3
+### Backend SDK upgrades
 
-Core 3 uses named factor methods and explicit finalization. Do not port old
-`attemptFirstFactor()` or `createdSessionId` activation literally.
+Go SDK v2.7.0 deprecates metadata fields on user and organization update methods.
+Go SDK v2.5.1 requires Go 1.24 or newer.
 
-```ts
-const { signIn } = useSignIn()
-await signIn.create({ identifier: email })
-await signIn.password({ password })
+Python 6.0.0 changes the requests to `clerk.users.update()` and
+`clerk.organizations.update()` in breaking ways; check existing arguments.
+Python 7.0.0 also changes error contracts, email verification models, user
+responses, and billing credit adjustment responses. Consult the method lists
+in the Python reference when checking response and exception handling.
 
-if (signIn.status === 'complete') {
-  await signIn.finalize({ navigate: () => router.push('/') })
-}
-```
+Starting with Clerk Python SDK 7.1.0, omit `specter_enabled` from
+`clerk.instance_settings.update_instance_protect()` requests. The deprecated
+`clerk.users.list_trusted_devices()` and `revoke_trusted_device()` give way to
+`clerk.users.list_biometric_credentials()` and `revoke_biometric_credential()`.
 
-- Email-code sign-in uses `signIn.emailCode.sendCode()` and `verifyCode()`.
-- Sign-up verification lives under `signUp.verifications`.
-- MFA uses the `signIn.mfa` namespace.
-- Read field failures from `errors.fields`, other handled failures from `errors.global`, and unparsed failures from `errors.raw`.
-- Attempt objects change identity as a flow advances; include the attempt object in React dependency arrays.
-- Use `clerk.setActive()` for an `existingSession`; use an attempt's `finalize()` for a newly completed attempt.
+Python 7.2.0 changes the `clerk.users.list()` request and error contracts and
+makes a breaking response change. It also deprecates the `end_user_facing_only`
+filter on `clerk.logs.list()` and changes `started_at` on `list_group_events()`.
 
-### Treat pending sessions as unauthenticated by default
+### JavaScript authentication and client migrations
 
-Organization selection, forced-password reset, or required-MFA setup can leave
-a session `pending`. IDs are normally null and protected routes reject it.
-After finalization, inspect `session.currentTask` and route to the task UI. Use
-`treatPendingAsSignedOut: false` only in code that intentionally handles pending
-identity.
+The request state from `authenticateRequest()` exposes `isAuthenticated` and
+deprecates `isSignedIn`. `clerkClient.sessions.verifySession(sessionId, token)`
+is deprecated; verify requests with `authenticateRequest()` or verify the
+session JWT directly.
 
-### Update request-authentication checks
+In Chrome extension service workers, replace
+`@clerk/chrome-extension/background` with `@clerk/chrome-extension/client`
+and pass `background: true`.
 
-JavaScript `authenticateRequest()` reports `isAuthenticated`; `isSignedIn` is
-deprecated. The result can be `signed-in`, `signed-out`, or `handshake`, exposes
-`tokenType`, and converts through `toAuth()`.
+Pass `redirectUrl` and `sessionId` directly to `<SignOutButton />` starting in
+`@clerk/react` 6.1.3 and `@clerk/vue` 2.0.7. The nested `signOutOptions`
+still works but emits a deprecation warning. Move `afterSignOutUrl` and
+`afterMultiSessionSingleSignOutUrl` from `<UserButton />` to `<ClerkProvider />`.
 
-```ts
-const state = await client.authenticateRequest(request, {
-  authorizedParties: ['https://app.example.com'],
-})
-if (!state.isAuthenticated) {
-  return new Response('Unauthorized', { status: 401 })
-}
-```
+### Appearance and enterprise migrations
 
-Next.js `auth()` accepts session tokens by default. Explicitly set
-`acceptsToken` for API keys, OAuth tokens, or mixed machine routes, then branch
-on `tokenType` and scopes.
+Use themes from `@clerk/ui/themes` through `appearance.theme` and configure
+layout through `appearance.options`. Appearance variables include
+`colorForeground` instead of `colorText` and `spacing` instead of `spacingUnit`;
+the customization reference contains the complete variable mappings.
 
-### Account for SDK and prop migrations
+Migrate SAML integrations from `/v1/saml_connections` to
+`/v1/enterprise_connections`, which manages both SAML and OIDC.
 
-- Python 5.x generated schemas can change incompatibly even in patch or minor releases. Pin exact versions and inspect request and response changes; 6.0.0 changes `users.update()` and `organizations.update()` inputs.
-- Go v2 requires Go 1.24+ and imports from `github.com/clerk/clerk-sdk-go/v2`.
-- `<SignOutButton>` takes `redirectUrl` and `sessionId` directly; `signOutOptions` is deprecated.
-- Move `<UserButton>` sign-out destinations to `<ClerkProvider>`; only `afterSwitchSessionUrl` remains local to the button.
-- `satelliteAutoSync` defaults to `false`. Set it explicitly when automatic synchronization is required.
-- Use `CLERK_JS_URL`, not deprecated `CLERK_JS`; replace old after-sign-in/up environment variables with fallback or force redirect settings.
-- Replace `sessions.verifySession()` with full-request authentication or direct JWT validation.
-- Import Chrome extension background clients from `@clerk/chrome-extension/client` with `background: true`.
-- Move enterprise administration from `/saml_connections` to `/v1/enterprise_connections`.
+## Authentication and session quick reference
 
-### Rename appearance variables
+### Core 3 custom flows
 
-Prepare for removal of these deprecated names:
+`useSignIn()` and `useSignUp()` expose `SignInFuture` and `SignUpFuture`.
+Include the attempt object in React dependency arrays because its identity can
+change as the flow progresses. Call `finalize()` once the attempt is `complete`.
+Legacy attempts instead activate with
+`await clerk.setActive({ session: attempt.createdSessionId })`.
 
-| Old | Current |
-| --- | --- |
-| `colorText` | `colorForeground` |
-| `colorTextOnPrimaryBackground` | `colorPrimaryForeground` |
-| `colorTextSecondary` | `colorMutedForeground` |
-| `spacingUnit` | `spacing` |
-| `colorInputText` | `colorInputForeground` |
-| `colorInputBackground` | `colorInput` |
+Password flows use `signIn.password({ emailAddress, password })` or
+`signUp.password({ emailAddress, password })`. Sign-in OTP uses
+`signIn.emailCode` or `signIn.phoneCode` with `sendCode()` and
+`verifyCode({ code })`. The Core 3 reference covers sign-up verification,
+second factors, Client Trust, and OAuth transfer.
 
-## Authentication quick reference
+For passkeys on `SignInFuture`, use
+`await signIn.passkey({ flow: 'discoverable' })`, then finalize when complete.
+Enrollment uses `user.createPasskey()` from an authenticated session. Enable
+another method for initial sign-up and MFA; each account supports 10 passkeys.
 
-### Combined sign-in-or-up without enumeration
+### Pending sessions and task routes
 
-Use `signIn.create({ identifier, signUpIfMissing: true })`. Verification returns
-`sign_up_if_missing_transfer` for a new account, after which
-`signUp.create({ transfer: true })` preserves the verified identifier. This
-excludes password, username, restricted, and waitlist flows. The embedded
-`<SignIn />` equivalent supports strict enumeration protection for open-access
-email or phone flows that do not start with password; Account Portal does not
-support the combined flow.
+Pending sessions are signed out by default. Route `sessionStatus === 'pending'`
+to a task page, or use `await auth({ treatPendingAsSignedOut: false })` in a
+Next.js task handler that needs the user's ID. Map tasks through `taskUrls` or
+use `<RedirectToTasks />`; task components cover organization choice, password
+reset, and MFA setup.
+
+### Session activation, tokens, and claims
+
+Use `decorateUrl()` in `setActive()` navigation so the session cookie can be
+refreshed through the Frontend API when needed. Use full-page navigation for
+the absolute refresh URL and client-side routing for a relative path.
+
+`session.getToken({ organizationId, skipCache: true })` requests a fresh token
+for the specified organization while preserving the active organization.
+The normal frontend token lifetime is one minute. Backend
+`getToken({ template })` makes a network request counted toward Backend API limits.
+
+Custom session claims should stay below about 1.2 KB to leave room in the
+browser's 4 KB session cookie. Read them from `Auth.sessionClaims` and type them
+through `CustomJwtSessionClaims`. JWT templates reserve their automatic claims;
+session-bound fields such as `sid`, `v`, `pla`, and `fea` belong in session-token
+customization.
 
 ### Reverification
 
-Server code checks `auth.has({ reverification: preset })` and returns
-`reverificationError(preset)`; client code wraps the operation with
-`useReverification()`. If the user lacks a second factor, a requested second-
-or multi-factor level downgrades to first-factor verification. Native Expo must
-provide `onNeedsReverification`; the prebuilt modal is web-only.
+Reverification checks are in public beta. `Auth.has()` and
+`session.checkAuthorization()` accept `reverification`. `strict_mfa` requires
+both factors within 10 minutes; `strict`, `moderate`, and `lax` check the second
+factor within 10 minutes, one hour, and one day respectively.
 
-### Session-token claims
+`useReverification(actionOrFetcher)` retries after successful verification.
+Fetch the token inside the wrapped fetcher so retries receive the updated token.
+Handle cancellation with `isReverificationCancelledError()`. When the user has
+no second factor, `second_factor` and `multi_factor` fall back to `first_factor`.
 
-Current session tokens include `v`, `pla`, `fea`, `sts`, and an `o` object only
-when an Organization is active. Keep custom claims below 1.2 KB so the complete
-cookie stays below browser limits. Use `CLERK_JWT_KEY` or a supplied `jwtKey`
-for networkless verification.
+## Authorization and organization quick reference
 
-### OAuth and machine tokens
+### User sessions and machine tokens
 
-- Clerk can expose OAuth/OIDC discovery, token, user-info, and token-info
-  endpoints.
-- Dynamic client registration is public and forces the consent screen on.
-- Public OAuth clients can identify themselves with a beta HTTPS Client ID
-  Metadata Document when the workspace enables that support.
-- API routes must opt into `oauth_token`; API-key routes must opt into
-  `api_key`.
-- M2M creation supports locally verifiable JWTs or immediately revocable
-  opaque tokens.
-- A custom JWT template is independent of a session and cannot include
-  session-bound `sid`, `v`, `pla`, or `fea`.
+Discriminate backend `Auth` by `tokenType`: `session_token` is a user session;
+`api_key`, `oauth_token`, and `m2m_token` use the machine-auth shape and `scopes`.
+In Next.js, `await auth.protect({ token: 'api_key' })` requires an API key.
+For non-document requests with missing or invalid auth, protection returns
+HTTP 404 for required session tokens and HTTP 401 for required machine tokens.
 
-## Framework and deployment quick reference
+JavaScript `clerkClient.m2m.createToken()` defaults to opaque tokens with no
+expiry. Pass `tokenFormat: 'jwt'` for local verification and
+`secondsUntilExpiration` to bound the lifetime.
+JWT M2M tokens remain valid until expiry; use opaque tokens for immediate revocation.
 
-### Next.js
+### Tenant context and permissions
 
-Calling server-side `auth()` makes the route dynamic. Client `useAuth()` remains
-static by default; scope `<ClerkProvider dynamic>` narrowly, optionally under
-`<Suspense>`. Built-in FAPI proxying is available through `clerkMiddleware()`
-or App Router proxy handlers.
+Each tab has its own active organization. For organization-scoped background
+fetches, call `getToken()` in the requesting tab and send the bearer token.
+With URL-driven activation, an unknown slug or missing membership leaves the
+previous organization active; compare the route slug with `orgSlug` before
+serving tenant data.
 
-### Astro
+Session claims carry custom permissions only. Define custom permissions for
+server-side `has()` checks. With billing enabled, an organization permission
+check also requires the corresponding feature in the active organization's plan.
+Disable member role changes while `organization.getRoles()` reports
+`has_role_set_migration` as true.
 
-Endpoints use synchronous `locals.auth()`, `await locals.currentUser()`, and
-`clerkClient(context)`. Never serialize the complete Backend User because it
-contains `privateMetadata`. Match `isStatic` on Clerk controls to whether the
-page is prerendered.
+## UI, billing, and integration quick reference
 
-### Production sessions
+### Experimental UI boundaries
 
-The long-lived `__client` JWT on the FAPI domain is distinct from the one-minute
-`__session` JWT on the exact application domain. Cross-subdomain APIs should
-receive the session token in `Authorization`. An expired server-rendered token
-can trigger a 307 FAPI handshake; preserve Clerk's context headers through
-adapters and proxies.
+Billing drawers, data hooks, and custom checkout use experimental entry points.
+`@clerk/elements` is a beta for Next.js App Router with Clerk Core 2.
+The provider's `localization` prop is experimental; the hosted Account Portal
+stays in English. OAuth Client ID Metadata Documents are a beta that requires
+support enablement for the workspace.
 
-### Environment topology
+### Billing checkout and entitlements
 
-Development instances have a 100-user cap and cannot transfer users to
-production. Staging normally needs a separate application and domain. A preview
-sharing production identity must use production keys on a subdomain of the same
-root domain; provider-owned preview domains use development keys.
+Use `has({ plan: 'gold' })` or `has({ feature: 'widgets' })` for server-side
+entitlements, or the corresponding `when` object on `<Show>`.
+Experimental `useCheckout()` returns `{ checkout, errors, fetchStatus }`.
+Start from `needs_initialization`, check the returned error, confirm payment,
+then finalize to refresh session state and server-component authorization
+before navigation. The experimental checkout and subscription-details buttons
+throw for `for="organization"` without an active organization.
 
-## Organizations and authorization quick reference
+### Webhooks and request verification
 
-- Store the Organization ID on tenant-owned records and verify it on every query.
-- Active Organization is tab-local, but the shared cookie can reflect another active tab. Fetch a token in the current tab and send it as a bearer token for tenant-scoped background work.
-- An unknown or unauthorized slug leaves the prior Organization active. Compare route `slug` with authenticated `orgSlug` before reading tenant data.
-- System Permissions are not session claims. Use equivalent Custom Permissions for server-side `has()` checks.
-- A Custom Permission succeeds only while the active Organization Plan includes its corresponding Feature.
-- Role Set changes propagate to assigned Organizations; switching or deleting sets requires explicit Role remapping.
-- Organization collection hooks fetch nothing unless each collection is requested.
-- Self-service OIDC requires Organization enablement, a managing administrator, DNS domain verification, and a successful connection test before activation.
+Keep the webhook POST route public to session middleware and verify it with
+`verifyWebhook()` from the framework SDK's `/webhooks` entry point.
+Configure the endpoint signing secret separately for each instance.
+In Express, register the route before JSON parsing and use `express.raw()`.
 
-## Billing quick reference
-
-Clerk Billing objects are separate from Stripe Billing objects. The service is
-USD-only and has no native refunds, tax/VAT calculation, 3D Secure confirmation,
-or merchant-of-record service. Authorize entitlements with `has()` or `<Show>`,
-not display hooks.
-
-For custom checkout, call `start()`, `confirm()`, then `finalize()` to synchronize
-identity state. New cards require `<PaymentElementProvider>` and
-`<PaymentElement />`; existing cards pass `paymentMethodId`. Billing buttons
-must be inside `<Show when="signed-in">`, and Organization checkout also requires
-an Active Organization. Discounts can be fixed or percentage-based and checkout
-promo codes can constrain redemption and new-subscriber eligibility.
-
-## UI and customization quick reference
-
-- `<Show>` accepts roles, permissions, features, plans, or a callback, but it only hides client content; repeat sensitive checks on the server.
-- `<GoogleOneTap>` needs custom Google credentials and does not return provider access tokens.
-- Embedded `<Waitlist />` needs Waitlist mode plus `waitlistUrl`.
-- Global appearance supports `theme`, `options`, `variables`, `elements`, `captcha`, and `cssLayerName`; direct component appearance wins for one instance.
-- For Tailwind v4, place Clerk in an earlier cascade layer than `utilities`.
-- Stable DOM hooks are the human-readable `cl-*` classes before the lock marker; remove `cl-` when using an `appearance.elements` key.
-- Hosted Account Portal pages allow Dashboard customization only; prebuilt components allow CSS changes; Elements allows custom HTML/CSS but still owns flow order; only API-built flows control authentication logic.
-
-## Native Expo quick reference
-
-`@clerk/expo` 3.1 requires Expo SDK 53+. Its config plugin installs native iOS and Android dependencies. `AuthView`, `UserButton`, and `UserProfileView` come from `@clerk/expo/native`; native Google sign-in uses platform-native APIs. Set `appleSignIn: false` when the entitlement is not needed.
-
-Use `useUserProfileModal()`, `useNativeSession()`, and `useNativeAuthEvents()`
-for native state. `useTrustedDevices()` handles biometric device enrollment.
-Cloudflare bot protection is unsupported in Expo and must be disabled there.
-
-## Before shipping
-
-1. Confirm accepted token types and authorized parties for every backend route.
-2. Enforce tenant and entitlement checks on the server even when UI controls hide content.
-3. Handle handshake, pending-session, and reverification states explicitly.
-4. Check redirect URLs, Account Portal return targets, proxy headers, and satellite origins.
-5. Capture API-key secrets and OAuth client secrets at creation; they are not generally retrievable later.
-6. Recheck SDK-specific deprecations and schema changes in the relevant reference.
+In Go SDK v2.9.0, HTTP middleware caches JWKs by instance; a custom `Backend` must implement
+`clerk.CacheScoper` to use that cache. For manual `jwt.Verify` caching, key by
+instance and `kid` and refetch JWKS for an uncached `kid`.
+Python remote-key authentication retries decoding once after a signature
+failure evicts the cached key and refetches JWKS. Pinned `jwt_key` failures
+return immediately, so update the pinned key when signing keys rotate.

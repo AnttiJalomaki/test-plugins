@@ -1,119 +1,183 @@
 # Manifest and Navigation
 
-## Installed PWA link capture
+## Installation, identity, and manifest processing
 
-Starting with Chrome 139 on Windows, macOS, and Linux, an installed PWA
-captures a capturable link by default when its target is within the PWA's
-manifest scope (batch `chrome-139-pwa-navigation`).
+### Any website is eligible for installation
 
-A navigation is generally capturable when it creates a new frame without
-opening an auxiliary browsing context. Chrome then checks scope and user
-preference before applying the Launch Handling Algorithm. The target opens in
-the PWA unless the user opted out. It falls back to a browser tab when there is
-no controlling PWA or the user opted out. ChromeOS support was still pending.
+> **Prerelease (`web-app-manifest-wd-2026-05`):** This guidance may change before stable release.
 
-Account for this behavior when navigation is expected to remain in a tab, and
-do not generalize the desktop behavior to every platform.
+The draft treats any website as installable, including sites without a manifest. The user agent decides whether to offer installation, and an installed app launches with the manifest's members or their defaults applied.
 
-## Localized manifest members
+### Fragments in fallback app IDs
 
-The Web App Manifest draft adds language maps for identity metadata and
-shortcuts (batch `web-app-manifest-wd-2026-05`).
+> **Prerelease (`web-app-manifest-spec`):** This guidance may change before stable release.
 
-These top-level members accept a sibling language map:
+The draft strips the fragment from a valid explicit `id`. When `id` falls back to `start_url`, it inherits any fragment there, and the browser may ignore that fragment when matching an installed app. [App identity](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#id-member)
 
-| Fallback member | Language map |
-| --- | --- |
-| `name` | `name_localized` |
-| `short_name` | `short_name_localized` |
-| `icons` | `icons_localized` |
+### Replacing a page’s manifest preserves its identity
 
-Each shortcut can similarly pair `name`, `short_name`, `description`, and
-`icons` with `name_localized`, `short_name_localized`,
-`description_localized`, and `icons_localized`.
+> **Prerelease (`20260813`):** This guidance may change before stable release.
 
-The unsuffixed member remains the fallback. A localized text entry is either a
-string or an object with:
+Once a document has a processed manifest, the draft stops processing a replacement whose resolved `id` differs. Use the same explicit `id` when swapping the manifest link on a page for a language-specific variant. [Manifest processing](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#processing)
 
-- required `value`;
-- optional `lang`, defaulting to the language-map key;
-- optional `dir`, defaulting to the manifest-wide `dir`.
+### Manifest processing without a document
 
-A localized image entry is an array of image resources. User agents should
-select the best available language match.
+> **Prerelease (`web-app-manifest-spec`):** This guidance may change before stable release.
+
+To process a manifest without an associated document, the draft recommends checking that a page on the app’s origin previously linked to that manifest URL. For a cross-origin manifest, the bytes being processed should come from a CORS request using the app’s origin and the link’s `crossorigin` credentials mode. [Manifest processing without a document](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#processing-the-manifest-without-a-document)
+
+## Localized values and installed metadata updates
+
+### Manifest and shortcut localization
+
+> **Prerelease (`web-app-manifest-wd-2026-05`):** This guidance may change before stable release.
+
+The top-level `name_localized`, `short_name_localized`, and `icons_localized` members take language-tag maps. Shortcuts support those same maps plus `description_localized` and still require a base `name`. The user agent should select the best match for the user's language preferences and fall back to the base member when no entry matches.
+
+Text entries can be strings or objects with a `value` string and optional `lang` and `dir` overrides. By default, the language comes from the map key and the direction comes from the manifest's `dir`. Each localized icon entry is an array of image resources.
 
 ```json
 {
-  "lang": "en-US",
+  "start_url": "/",
   "dir": "ltr",
-  "name": "Color Picker",
+  "name": "Field Notes",
   "name_localized": {
-    "de": "Farbwähler",
-    "ar": { "value": "منتقي الألوان", "dir": "rtl" }
+    "fr": "Carnet de terrain",
+    "ar": {"value": "ملاحظات ميدانية", "dir": "rtl"}
   },
-  "icons": [{ "src": "/icons/default.png", "sizes": "256x256" }],
+  "icons": [{"src": "/icons/app.png", "sizes": "192x192"}],
   "icons_localized": {
-    "fr": [{ "src": "/icons/fr.png", "sizes": "256x256" }]
+    "fr": [{"src": "/icons/app-fr.png", "sizes": "192x192"}]
   },
-  "shortcuts": [{
-    "name": "New",
-    "name_localized": { "fr": "Nouveau" },
-    "url": "/new"
-  }]
+  "shortcuts": [
+    {
+      "name": "New note",
+      "url": "/new",
+      "name_localized": {"fr": "Nouvelle note"}
+    }
+  ]
 }
 ```
 
-## Dark-theme colors and sRGB conversion
+### Invalid language tags discard localized entries
 
-`color_scheme_dark` can override only `theme_color` and `background_color`
-when the operating system uses a dark theme. User preferences, including
-accessibility settings, can affect whether the dark values apply.
+> **Prerelease (`web-app-manifest-spec`):** This guidance may change before stable release.
+
+A localized text entry is discarded if its map key or its explicit `lang` string is structurally invalid. For example, `"fr": {"value": "Carnet", "lang": "fr_CA"}` loses the French entry until the override is corrected to `"fr-CA"` or removed. [Localized text](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#localizing-text-values)
+
+### Consent for app name and icon updates
+
+> **Prerelease (`web-app-manifest-wd-2026-05`):** This guidance may change before stable release.
+
+User agents should ask for express permission before applying changes to `name`, `short_name`, or `icons`, including their localized variants, and should apply non-sensitive changes immediately. Changing an icon's `src` signals an update. Checking for changes at the same URL is optional, and the user agent can treat visually insignificant changes as non-sensitive.
+
+If the user's language preference changes, the user agent can switch launch surfaces to the corresponding localized names and icons automatically and should show the changes the next time the app opens.
+
+### Timing of installed metadata language changes
+
+> **Prerelease (`20260813`):** This guidance may change before stable release.
+
+A browser can pass the whole language map to the operating system at install time, allowing installed app metadata to switch as soon as the system language changes. A browser that resolves the map itself can pick up the change on the next app visit or background update check. [Internationalization considerations](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#internationalization)
+
+### Case and whitespace in manifest keywords
+
+> **Prerelease (`20260813`):** This guidance may change before stable release.
+
+The draft trims leading and trailing ASCII whitespace and lowercases ASCII letters in top-level `dir`, `display`, and `orientation` values before validation. Localized `dir` overrides and icon `purpose` tokens still use case-sensitive matching. [`dir`](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#dir-member) · [`display`](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#display-member) · [`orientation`](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#orientation-member) · [Localized text](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#localizing-text-values) · [Icon purposes](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#purpose-member)
 
 ```json
 {
-  "background_color": "#fff",
-  "theme_color": "red",
+  "dir": " RTL ",
+  "display": " Standalone ",
+  "orientation": "PORTRAIT"
+}
+```
+
+## Icons and colors
+
+### Manifest image requests use the linking page’s policy
+
+> **Prerelease (`20260813`):** This guidance may change before stable release.
+
+Allow icon hosts in the linking document’s CSP `img-src` because the browser fetches manifest images with the `image` request destination and that document’s client. If the browser processes a manifest without an associated document, the draft’s image-fetch algorithm returns no image. [Image fetching](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#manifest-image-resources) · [CSP](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#content-security-policy)
+
+### Icon purpose fallback
+
+> **Prerelease (`web-app-manifest-spec`):** This guidance may change before stable release.
+
+An omitted or non-string `purpose` defaults to `any`. A string such as `"any maskable"` allows both uses, and the browser discards the icon if the string contains no recognized tokens. [Icon purposes](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#purpose-member)
+
+### Transparency in maskable icons
+
+> **Prerelease (`web-app-manifest-spec`):** This guidance may change before stable release.
+
+If a `maskable` icon contains transparency, the browser must composite it onto a solid color of its choosing. Use an opaque asset to control the background color. [Icon masks](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#icon-masks)
+
+### Dark-scheme colors
+
+> **Prerelease (`web-app-manifest-wd-2026-05`):** This guidance may change before stable release.
+
+When the operating system uses a dark theme, the user agent should apply each valid `color_scheme_dark` override for `theme_color` or `background_color`, subject to user preferences such as accessibility settings. Each omitted or invalid override leaves the corresponding top-level color in effect.
+
+```json
+{
+  "theme_color": "#ffffff",
+  "background_color": "#f8f8f8",
   "color_scheme_dark": {
-    "background_color": "#000",
-    "theme_color": "hotpink"
+    "theme_color": "#141414",
+    "background_color": "#202020"
   }
 }
 ```
 
-The normal and dark color values are retained only if the user agent can
-convert the CSS color to sRGB without external data. It can convert `lab()` and
-`color(display-p3 ...)`; it ignores a color based on a custom profile that
-requires `@color-profile`.
+### Manifest colors resolve to sRGB
 
-## Installability and installed-application semantics
+> **Prerelease (`web-app-manifest-wd-2026-05`):** This guidance may change before stable release.
 
-At the specification level, every website is an installable web application.
-Whether and how installation is offered remains at the user agent's
-discretion. An installed application is more than a bookmark because its
-manifest members, or their defaults, are applied to its top-level traversable.
+The same CSS color parsing applies to top-level colors and dark overrides. The user agent converts colors such as `lab(…)` and `color(display-p3, …)` to sRGB and discards values that require outside information, such as a custom `@color-profile`.
 
-Do not use the specification definition as evidence that a particular browser
-will expose installation UI.
+### Page-level theme colors depend on scope
 
-## Manifest update handling
+> **Prerelease (`web-app-manifest-spec`):** This guidance may change before stable release.
 
-A manifest is fetched and processed on every page load. User agents should
-apply non-security-sensitive updates immediately, but identity-surface changes
-need special handling.
+An in-scope page can override the manifest color with `<meta name="theme-color" content="#234567">`. The draft recommends keeping the manifest color if a page outside the app’s scope supplies its own tag. [Theme color](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#theme_color-member)
 
-Require express permission before applying changes to:
+## Link capture, app windows, and shortcuts
 
-- `name` or `name_localized`;
-- `short_name` or `short_name_localized`;
-- `icons` or `icons_localized`.
+### Installed PWAs capture in-scope links by default
 
-A changed image `src` counts as an update. An icon that is not significantly
-visually different may be treated as non-security-sensitive. A locale change
-may automatically choose a different localized representation, but that
-change should be presented the next time the application opens.
+Source: `chrome-139-pwa-navigation`.
+
+From Chrome 139 on Windows, macOS, and Linux (with ChromeOS support pending), an eligible link opens in the installed PWA whose manifest `scope` covers its destination, or in a browser tab if no installed PWA matches or the user has opted out. A navigation is generally eligible when it creates a new frame without opening an auxiliary browsing context, and captured links follow the app's launch handling configuration.
+
+### Applying a manifest to an open window and navigating out of scope
+
+> **Prerelease (`20260813`):** This guidance may change before stable release.
+
+Applying a manifest to an open top-level tab or window makes it an app context if the active page is in scope, with implementation-defined behavior if the page is already out of scope. When an app window navigates out of scope, the browser should prominently show the URL or origin and connection security, and it may switch the applied mode exposed by the `display-mode` media feature. [Applying the manifest](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#applying) · [Navigation scope](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#nav-scope) · [Display modes](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#display-modes)
+
+### Orientation resets on navigation or unlock
+
+> **Prerelease (`web-app-manifest-spec`):** This guidance may change before stable release.
+
+When the browser honors manifest `orientation`, it restores that default on top-level navigation and when `screen.orientation.unlock()` releases a runtime lock. Support for a particular orientation can depend on the applied display mode. [Orientation](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#orientation-member)
+
+### Shortcut launches use the app launch algorithm
+
+> **Prerelease (`web-app-manifest-spec`):** This guidance may change before stable release.
+
+An operating-system shortcut passes its `url` to the same app launch algorithm as the app icon. By default the algorithm opens a fresh app context at that URL, and an extension such as the experimental `launch_handler` can change how shortcuts launch. [Launching a shortcut](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#launching-a-shortcut) · [Launching a web application](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#launching-a-web-application)
+
+### Users can edit shortcut URLs
+
+> **Prerelease (`20260813`):** This guidance may change before stable release.
+
+The draft recommends letting users inspect and edit a manifest shortcut’s `url` during installation or later. Treat launch-attribution parameters as optional and keep user identifiers out of shortcut URLs, since the stored URLs can survive clearing site data. [Shortcut privacy](https://www.w3.org/TR/2026/WD-appmanifest-20260813/#privacy-considerations)
 
 ## Storefront metadata
 
-The top-level `categories`, `description`, `iarc_rating_id`, and `screenshots`
-members now belong to the Manifest Application Information companion
-specification, rather than the core Web Application Manifest draft.
+### Storefront metadata moved to Application Information
+
+> **Prerelease (`web-app-manifest-wd-2026-05`):** This guidance may change before stable release.
+
+The Application Information companion specification defines `categories`, `description`, `iarc_rating_id`, and `screenshots`. These members are still declared in the manifest JSON.

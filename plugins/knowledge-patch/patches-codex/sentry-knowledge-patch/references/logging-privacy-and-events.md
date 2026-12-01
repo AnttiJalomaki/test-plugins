@@ -1,140 +1,220 @@
 # Logging, privacy, and events
 
-## Structured logger and parameterized messages
+## Request identity, bodies, headers, and URL filtering
 
-The `structured-logs` API exposes `Sentry.logger` at `trace`, `debug`, `info`,
-`warn`, `error`, and `fatal` levels. Every call requires a message; pass
-searchable attributes as the second argument. The `Sentry.logger.fmt` tagged
-template extracts interpolated values as searchable attributes.
+### Request user data
+
+(`9.0.0`)
+
+`requestDataIntegration` stops populating the event user. Set the user explicitly if you need request identity on events. The integration uses `sendDefaultPii` as a fallback only for IP collection.
+
+### Browser IP inference
+
+(`9.0.0-guide`)
+
+The browser SDK leaves automatic IP inference to the backend’s defaults. Set `sendDefaultPii: true` in `Sentry.init()` to explicitly request IP inference.
+
+### Browser data collection defaults
+
+(`javascript-docs`)
+
+The browser SDK sends user identity data such as IP addresses and IDs, HTTP bodies, and URL query parameters by default, replacing values for built-in denylisted keys such as `auth` and `password` with `[Filtered]`. Set `dataCollection.userInfo` to `false` to disable user identity collection.
 
 ```js
-Sentry.logger.info("Order created", { orderId: "order_456" });
-Sentry.logger.info(
-  Sentry.logger.fmt`User ${userId} purchased ${productName}`,
-);
+import * as Sentry from '@sentry/browser';
+
+Sentry.init({
+  dsn: '___PUBLIC_DSN___',
+  dataCollection: { userInfo: false },
+});
 ```
 
-The v10 initialization options `enableLogs` and `beforeSendLog` are top-level,
-not under `_experiments` (`10.0.0-guide`):
+### HTTP body collection
+
+(`modern-server-frameworks`)
+
+Set `dataCollection: { httpBodies: [] }` to disable HTTP body collection. In TanStack Start, set it in both the client and server initializers to disable collection on both sides.
+
+### HTTP header collection shorthand
+
+(`2026-09-sentry-javascript-sdks-release-notes`)
+
+From 10.75.0, pass a `CollectBehavior` value directly as `dataCollection: { httpHeaders: behavior }` in SDK initialization.
+
+### Joined Set-Cookie headers
+
+(`2026-09-sentry-javascript-sdks-release-notes`)
+
+In 11.1.0, header collection splits joined `Set-Cookie` values into separate cookies.
+
+### URL query parameter collection
+
+(`2026-09-sentry-javascript-sdks-release-notes`)
+
+From 10.75.2, `dataCollection.urlQueryParams` governs the query parameters in collected URLs as well as separately collected query strings.
+
+### Browser query parameter filtering
+
+(`2026-10-sentry-javascript-sdks-release-notes-1`)
+
+In 11.7.0, `dataCollection.urlQueryParams` also covers `event.request.url`, `browser.*` and `resource.*` span names with `traceLifecycle: 'static'`, the `lcp.url` and `browser.web_vital.lcp.url` attributes, fetch, XHR, and navigation breadcrumb URLs, and `elementTimingIntegration`'s `ui.element.url`. In 11.8.0, coverage also includes the `Referer` header.
+
+### URL fragment filtering
+
+(`2026-11-sentry-javascript-sdks-release-notes-2`)
+
+From 11.17.0, `dataCollection.urlQueryParams` filters `key=value` pairs in URL fragments and drops parameter-bearing fragments when set to `false`. This applies to `url.full`, `url.fragment`, request URLs, and breadcrumbs. Plain anchors such as `#details` and hash route paths such as `#/settings` are preserved.
+
+### Stack-frame variable filtering
+
+(`10.68.0`)
+
+Filter captured `stackFrameVariables` by variable name to control which variables are reported with a frame.
+
+## Error capture, processing, and deduplication
+
+### Console exception classification and unhandled reporting
+
+(`9.0.0`; `9.0.0-guide`)
+
+Exceptions captured by `captureConsoleIntegration` are marked `handled: true` by default, which changes how handled and unhandled errors are counted.
+
+With `attachStackTrace: true`, configure `Sentry.captureConsoleIntegration({ handled: false })` to keep reporting captured console messages as unhandled.
+
+### Request data helpers
+
+(`9.0.0-guide`)
+
+Replace `addRequestDataToEvent` and `addNormalizedRequestDataToEvent` with `httpRequestToRequestData` and assign its result to `event.request`.
+
+### Browser errors from other realms
+
+(`10.69.0-10.70.0`)
+
+The browser SDK recognizes error objects from other JavaScript realms, such as an iframe, when capturing exceptions.
+
+### Error sampling after `beforeSend`
+
+(`10.69.0-10.70.0`)
+
+The SDK runs `beforeSend` before applying `sampleRate` to error events. Session updates still occur when error sampling drops an event.
+
+### Default Node.js and Bun error deduplication
+
+(`2026-10-sentry-javascript-sdks-release-notes-1`)
+
+From 11.2.0, the Node.js and Bun SDKs send only the first of two consecutive captures of the same error. Remove the default integration if both events should be sent.
 
 ```js
 Sentry.init({
+  integrations: defaults => defaults.filter(integration => integration.name !== 'Dedupe'),
+});
+```
+
+### Suppressed errors in exception chains
+
+(`2026-10-sentry-javascript-sdks-release-notes-1`)
+
+From 11.8.0, the `LinkedErrors` integration supports `SuppressedError` when collecting linked exceptions.
+
+### WebAssembly stack frames
+
+(`2026-09-sentry-javascript-sdks-release-notes`)
+
+In 11.1.0, `wasm://` stack frames are mapped to registered debug images for symbolication.
+
+### Bun system error capture
+
+(`2026-10-sentry-javascript-sdks-release-notes-2`)
+
+In 11.10.0, the Bun SDK enables `systemErrorIntegration()` by default.
+
+## Structured logs and shared attributes
+
+### Experimental log options
+
+(`10.0.0`)
+
+Remove `enableLogs` and `beforeSendLog` from `_experiments` in SDK initialization. These are top-level options.
+
+### Searchable message parameters
+
+(`structured-logs`)
+
+Use `Sentry.logger.fmt` as a tagged template to make interpolated values searchable as log attributes.
+
+```js
+Sentry.logger.info(Sentry.logger.fmt`Order ${orderId} created`);
+```
+
+### Shared attribute value types
+
+(`structured-logs`)
+
+For logs and metrics, `setAttribute()` and `setAttributes()` are available from SDK 10.61.0. Attribute values can be strings, numbers, booleans, or arrays of these values.
+
+### Console and Consola ingestion
+
+(`structured-logs`)
+
+Configure `consoleLoggingIntegration` with the console methods to capture in `levels`. From SDK 10.13.0, additional console arguments become searchable attributes such as `message.parameter.0` and `message.parameter.1`. For Consola, `Sentry.createConsolaReporter()` is available from SDK 10.12.0.
+
+```js
+Sentry.init({
+  dsn,
   enableLogs: true,
-  beforeSendLog: log => log,
+  integrations: [Sentry.consoleLoggingIntegration({ levels: ["log", "warn", "error"] })],
 });
+
+console.log("Executed action for user", 123, true);
 ```
 
-Replay's removed `_experiments.autoFlushOnFeedback` option is unnecessary;
-feedback flushes Replay by default.
+### Trace and replay correlation
 
-## Shared log and metric attributes
+(`structured-logs`)
 
-Since 10.61.0, as recorded in `structured-logs`, `Sentry.setAttribute()` and
-`Sentry.setAttributes()` add shared attributes to logs and metrics. Values may
-be strings, numbers, booleans, or arrays of those types. The same methods on the
-global or current scope place attributes app-wide or operation-locally.
+Logs emitted during an active span automatically include `sentry.trace.parent_span_id`. On platforms with Session Replay, logs emitted during an active replay include `sentry.replay_id`.
+
+## Feedback and Replay
+
+### Replay flushing on feedback
+
+(`10.0.0`; `10.0.0-guide`)
+
+Submitting feedback flushes Replay by default in v10. The `_experiments.autoFlushOnFeedback` option is removed, so an explicit opt-in is unnecessary. Remove any remaining `_experiments.autoFlushOnFeedback: false` settings from Replay configuration.
+
+### Report dialog error callback
+
+(`2026-09-sentry-javascript-sdks-release-notes`)
+
+In 11.1.0, `showReportDialog` accepts an `onError` callback.
 
 ```js
-Sentry.setAttributes({ org_id: user.orgId, user_tier: user.tier });
-Sentry.withScope(scope => {
-  scope.setAttribute("request_id", req.id);
-  Sentry.logger.info("Processing order");
-});
+Sentry.showReportDialog({ onError: () => console.error('Could not open the report dialog') });
 ```
 
-## Console and Consola ingestion
+### Replay breadcrumb masking
 
-`consoleLoggingIntegration({ levels })` converts selected console calls to logs.
-Since 10.13.0, additional arguments become searchable
-`message.parameter.N` attributes. Since 10.12.0, Consola applications can attach
-`Sentry.createConsolaReporter()` instead (`structured-logs`).
+(`2026-10-sentry-javascript-sdks-release-notes-2`)
 
-```js
-Sentry.init({
-  integrations: [
-    Sentry.consoleLoggingIntegration({ levels: ["log", "warn", "error"] }),
-  ],
-});
-```
+In 10.77.1 and 11.10.0, Replay's attribute masking applies to breadcrumb messages.
 
-Logs emitted during an active span automatically receive
-`sentry.trace.parent_span_id`. In supported browsers, a log emitted during an
-active Session Replay also receives `sentry.replay_id`.
+### Feedback under Trusted Types
 
-## Browser PII behavior
+(`2026-11-sentry-javascript-sdks-release-notes-2`)
 
-Browser SDKs no longer request backend IP inference by default in
-`9.0.0-guide`. Set `sendDefaultPii: true` only when IP inference and the other
-default PII behavior are intended.
+From 11.18.0, the feedback widget renders without assigning to `innerHTML`, allowing it to run with Trusted Types enforcement.
 
-`requestDataIntegration` no longer copies Express `request.user` into events.
-Set the user explicitly, usually in middleware:
+## Metrics reports and SDK configuration reports
 
-```js
-Sentry.setUser({ id: request.user.id });
-```
+### Metrics rate-limit category
 
-## Console events and handled state
+(`2026-10-sentry-javascript-sdks-release-notes-2`)
 
-With `attachStackTrace: true`, `captureConsoleIntegration` marks console events
-handled by default in `9.0.0-guide`. Pass `{ handled: false }` to retain
-unhandled semantics:
+From 11.9.0 and 10.78.0, use the `trace_metric` data category for metrics rate limits and client reports.
 
-```js
-Sentry.init({
-  attachStackTrace: true,
-  integrations: [
-    Sentry.captureConsoleIntegration({ handled: false }),
-  ],
-});
-```
+### SDK configuration reports
 
-## Session tracking
+(`2026-11-sentry-javascript-sdks-release-notes-2`)
 
-`autoSessionTracking` is removed in `9.0.0-guide`. Browser sessions use
-`browserSessionIntegration`, server request sessions use `httpIntegration`, and
-Node.js process sessions use the default `processSessionIntegration`.
-
-Disable browser tracking by removing `browserSessionIntegration`. Disable
-incoming server request sessions with:
-
-```js
-Sentry.httpIntegration({ trackIncomingRequestsAsSessions: false });
-```
-
-Core always uses the session on the isolation scope as of `9.0.0`. If multiple
-scopes carry session state, selection follows the isolation scope rather than
-another active scope.
-
-## Browser feedback
-
-`captureUserFeedback()` is removed in `9.0.0-guide`. Use `captureFeedback()`
-and rename payload `comments` to `message`:
-
-```js
-Sentry.captureFeedback({ message: "What happened" });
-```
-
-## Web-vital migration
-
-Browser SDKs stop reporting First Input Delay in `10.0.0-guide`. Replace
-FID-based processing, filters, alerts, and dashboards with Interaction to Next
-Paint equivalents where appropriate.
-
-## Error sampling order
-
-In `10.69.0-10.70.0`, error sampling occurs after `beforeSend`, while session
-updates remain preserved. A `beforeSend` hook can therefore execute for an event
-that sampling subsequently discards. Avoid relying on the hook as proof that an
-event will be sent.
-
-## Stack-frame variable filtering
-
-At `10.68.0`, `stackFrameVariables` can filter by variable name. Use it to
-retain only the captured variables allowed by the application's privacy and
-diagnostic policy.
-
-## Browser and Node event integrations
-
-The browser SDK gains a Statsig integration in `9.0.0`. The Node SDK also begins
-capturing exceptions from `worker_threads` in that release.
+From 11.17.0, SDK configuration reports include explicitly configured integrations and their options and omit DSN, release, and dist. From 11.18.0, they identify browser runtimes, omit environment, and report placeholders for `initialScope` values and non-finite numbers.

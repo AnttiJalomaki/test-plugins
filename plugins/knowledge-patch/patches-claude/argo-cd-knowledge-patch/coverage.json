@@ -2,9 +2,9 @@
   "patch": "argo-cd-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-20T19:32:49Z",
+  "built_at": "2026-12-01T01:31:22Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "3.0.0": {
@@ -33,6 +33,31 @@
       "build": "included"
     },
     "3.5.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-argoproj-argo-cd-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-argoproj-argo-cd-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-argoproj-argo-cd-release-notes-1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-argoproj-argo-cd-release-notes-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-argoproj-argo-cd-release-notes-3": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

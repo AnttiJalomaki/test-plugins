@@ -1,53 +1,327 @@
 # Configuration, tooling, and APIs
 
-## Typed configuration imports
+## Reading and composing configuration
 
-Astro 5.2.0 introduced typed `astro:config/client` and `astro:config/server` imports behind `experimental.serializeConfig`; the client module exposes only a safe subset. They became stable in 5.7.0, so remove the flag.
+### Stable configuration imports
 
-## Host allowlists
+(5.7.0)
 
-Since 5.4.0, `server.allowedHosts` limits dev and preview responses by `Host` header to reduce DNS-rebinding risk. The CLI equivalent for either command is `--allowed-hosts=host1,host2`. Allow only controlled domains. Since 6.2.0, adapter preview entrypoints receive this list too.
+Configuration imports are available without `experimental.serializeConfig`. Import `base` from `astro:config/client` to read the configured base path, and use `astro:config/server` for file and directory paths.
 
-## Programmatic configuration and builds
+### Experimental configuration imports
 
-Since 5.4.0, `mergeConfig(base, partial)` applies integration-style `updateConfig` layering, while `validateConfig(value)` validates and fills defaults.
+(5.2.0)
 
-The same batch adds a second `BuildOptions` argument to `build(config, options)`: `devOutput` creates a development-style build and defaults to `false`; `teardownCompiler` controls cleanup of compiler WASM and defaults to `true`.
+Set `experimental.serializeConfig: true` to read type-safe configuration exports from project files. Use `astro:config/client` for client-safe values and `astro:config/server` for server-only values.
 
-## HTML, style, and script output
+```js
+import { defineConfig } from 'astro/config';
 
-Astro normally reverses multiple generated `<style>` and `<script>` tags. Since 5.5.0, `experimental.preserveScriptOrder` emits both in definition order; reorder code that compensated for reversal.
+export default defineConfig({
+  trailingSlash: 'always',
+  experimental: { serializeConfig: true },
+});
+```
 
-Since 6.2.0, `compressHTML: 'jsx'` strips whitespace using JSX rules: indented multiline text joins with spaces, while `<pre>` content is preserved.
+```js
+import { trailingSlash } from 'astro:config/client';
+```
 
-## Development UI and preview controls
+### Programmatic configuration helpers
 
-Since 5.13.0, `experimental.chromeDevtoolsWorkspace` configures the project as a Chrome DevTools workspace so edits in the Sources panel save to local files.
+(5.4.0)
 
-Since 5.17.0, `devToolbar.placement` sets a project default such as `bottom-left`; each developer may still override it through the toolbar.
+Import `mergeConfig` and `validateConfig` from `astro/config`. `mergeConfig` applies a partial configuration over a base using the same merge rules as an integration's `updateConfig`, and `validateConfig` validates a configuration value and fills in defaults.
 
-In the terminal running `astro preview` since 5.16.0, type `o` then Enter to open a browser or `q` then Enter to stop the server.
+### Config validation after each integration
 
-## Rust compiler
+(5.6.0)
 
-Astro 6.0.0 provides the experimental Rust `.astro` compiler after installing `@astrojs/compiler-rs` and enabling `experimental.rustCompiler`. The Astro 7 alpha described in 6.2.0 makes it the default and only compiler, so remove that flag when testing the alpha.
+Astro validates the config after each integration runs, so each integration must leave a valid config before the next one runs.
 
-## Structured logging
+### Programmatic build options
 
-Astro 6.2.0 introduced `experimental.logger` with `logHandlers.json()` or `{ entrypoint }`; CLI `--experimentalJson` selected JSON for dev, sync, and build. A custom entrypoint default-exports a factory returning `AstroLoggerDestination`; its `write()` receives `AstroLoggerMessage`, and `matchesLevel()` from `astro/logger` filters levels.
+(5.4.0)
 
-In 7.0.0, move configuration to top-level `logger` and replace the flag with `--json`. `logHandlers.compose()` sends messages to multiple destinations, such as console plus JSON.
+Pass a second argument to `build()` to generate development-style output with `devOutput: true` or keep the compiler WASM instance alive after the build with `teardownCompiler: false`. The defaults are `devOutput: false` and `teardownCompiler: true`.
 
-In 7.0.1-7.2.4, `logger.entrypoint` accepts `URL` objects and project-relative paths beginning `./` or `../`, resolved from the project root; package specifiers and absolute paths remain valid. `AstroRuntimeLogger` is now public for typing runtime logger functions.
+```js
+import { build } from 'astro';
 
-## Managed background servers
+await build({}, { devOutput: true, teardownCompiler: false });
+```
 
-Since 7.0.0, `astro dev --background` waits for readiness, prints URL/PID, and detaches. Repeated starts return the lockfile-managed instance; `/_astro/status` reports readiness. Use `astro dev status`, `logs`, and `stop`. Detected automation environments may enable this mode automatically.
+### Per-environment Vite configuration
 
-In 7.0.1-7.2.4, `astro preview --background` follows the same pattern with `preview status`, `logs --follow`, and `stop`. Detected automation may enable it; set `ASTRO_PREVIEW_BACKGROUND=0` to opt out.
+(7.2)
 
-Use `astro dev --ignore-lock` to start an untracked parallel foreground server. It cannot combine with `--background`, automatic background mode, or `--force`; management subcommands do not see it.
+Astro deep-merges user settings in `vite.environments.ssr`, `vite.environments.prerender`, and `vite.environments.client` with its internal settings for those environments.
 
-## Package-manager detection
+### HTML import types
 
-In 7.0.1-7.2.4, Astro install commands also inspect `package.json` `devEngines` when detecting the package manager.
+(7.2)
+
+Astro provides types for `.html` imports in TypeScript files outside `.astro` components.
+
+## Build diagnostics and output
+
+### Build timing report
+
+(2026-10-astro-release-notes)
+
+Run `astro build --timings` to print a timing summary when the build finishes, including work such as integration hooks, Markdown plugins, syntax highlighting, and image processing.
+
+### Experimental parallel prerendering
+
+(2026-10-astro-release-notes)
+
+Set `experimental.parallelPrerender: true` to use all available CPU cores minus one, or use `experimental: { parallelPrerender: { workers: 4 } }` to cap worker count and memory use. Each worker honors `build.concurrency` independently. Adapters with their own prerenderer, including `@astrojs/cloudflare`, ignore the flag.
+
+### Build failure reporting
+
+(2026-10-astro-release-notes)
+
+A prerender error in a custom `src/fetch.ts` pipeline now fails the build with the underlying error when the adapter prerenders in its own runtime. Rendering errors from `glob()` during content sync, such as exceptions from a remark or rehype plugin, also fail the build.
+
+### Build output modification times
+
+(2026-11-astro-release-notes)
+
+Astro preserves modification times when copying cached fonts and unchanged public files into the build output. For public files, this uses the resolved public directory and follows source symlinks.
+
+### Vite license output
+
+(2026-11-astro-release-notes)
+
+`astro build` preserves the license file generated in `.vite/` when `vite.build.license` is enabled.
+
+## Development and preview servers
+
+### Allowed hosts for development and preview
+
+(5.4.0)
+
+Use `server.allowedHosts` to allow hostnames in the HTTP `Host` header for both `astro dev` and `astro preview`.
+
+```js
+import { defineConfig } from 'astro/config';
+
+export default defineConfig({
+  server: { allowedHosts: ['dev.example.local', 'preview.example.local'] },
+});
+```
+
+Both commands also accept a comma-separated `--allowed-hosts` value.
+
+```sh
+astro dev --allowed-hosts=dev.example.local,preview.example.local
+astro preview --allowed-hosts=dev.example.local,preview.example.local
+```
+
+### Dev toolbar placement
+
+(5.17.0)
+
+Set `devToolbar.placement` in `astro.config.mjs` to choose the project default. A developer’s preference set through the toolbar UI takes precedence.
+
+```js
+import { defineConfig } from 'astro/config';
+
+export default defineConfig({
+  devToolbar: { placement: 'bottom-left' },
+});
+```
+
+### Experimental Chrome DevTools workspaces
+
+(5.13.0)
+
+Enable `experimental.chromeDevtoolsWorkspace` to make your project folder available as a workspace during `astro dev`. Connect the folder in Chrome DevTools to save edits from the Sources panel back to local files.
+
+```js
+import { defineConfig } from 'astro/config';
+
+export default defineConfig({
+  experimental: { chromeDevtoolsWorkspace: true },
+});
+```
+
+### Interactive `astro preview` shortcuts
+
+(5.16.0)
+
+In the terminal running `astro preview`, press `o` then Enter to open the preview in your browser, or `q` then Enter to stop the server.
+
+### Managed background development server
+
+(7.0.0)
+
+Run `astro dev --background` to detach once the server is ready and print its URL and PID. A repeated start reports the existing instance, `astro dev status`, `astro dev logs`, and `astro dev stop` manage it, and every dev server exposes `/_astro/status` for health checks.
+
+### Managed background preview servers
+
+(7.0.1-7.2.4)
+
+Run `astro preview --background` to detach once the preview server is ready. Manage it with `astro preview status`, `astro preview logs` (add `--follow` to stream), and `astro preview stop`. In detected agent sessions, set `ASTRO_PREVIEW_BACKGROUND=0` to keep `astro preview` in the foreground.
+
+### CLI flags in background mode
+
+(7.2)
+
+`astro dev --background` and `astro preview --background` now pass `--mode`, `--site`, `--base`, `--out-dir`, `--verbose`, `--silent`, and `--open` through to the background process.
+
+### Untracked development servers
+
+(7.0.1-7.2.4)
+
+Use `astro dev --ignore-lock` to run a second dev server for the same project outside the scope of `status`, `logs`, and `stop`. It requires foreground mode and is incompatible with explicit or automatic background mode and with `--force`, which replaces the tracked server.
+
+### Untracked preview servers
+
+(7.3)
+
+Run `astro preview --ignore-lock` to start multiple preview instances for the same project on different ports. The `status` and `stop` subcommands apply to the lockfile-managed instance.
+
+### Foreground mode with `--ignore-lock`
+
+(2026-09-astro-release-notes)
+
+`astro dev --ignore-lock` and `astro preview --ignore-lock` now start in the foreground when agent detection would otherwise select background mode. Combining `--ignore-lock` with an explicit `--background` still errors.
+
+### Foreground mode for detected agents on Windows
+
+(2026-09-astro-release-notes)
+
+On Windows, `astro dev` and `astro preview` now run in the foreground by default when they detect an agent. Pass `--background` to start an Astro-managed background process.
+
+### Background server tracking
+
+(2026-11-astro-release-notes)
+
+The `status` and `logs` commands treat servers started with `ASTRO_DEV_BACKGROUND=0` or `ASTRO_PREVIEW_BACKGROUND=0` as foreground processes. Background server commands keep a running server’s lock file when the caller lacks permission to signal the process.
+
+## Checking and package installation
+
+### TypeScript 7 checking
+
+(2026-09-astro-release-notes)
+
+`astro check` rejects TypeScript 7. Its error now points to the experimental workflow for checking `.astro` files with TypeScript 7.1 and `@astrojs/ts-content-mapper`.
+
+### `astro check` exit status
+
+(2026-11-astro-release-notes)
+
+`astro check` exits with code `1` if `@astrojs/check` or `typescript` is missing and reports the original error if an installed `@astrojs/check` fails to load. Piped output retains the result summary, and an early pipe close exits with code `1`.
+
+### Tagged versions in the CLI
+
+(2026-10-astro-release-notes)
+
+Astro's CLI can install package versions selected by npm dist-tags as of 7.3.6. In 7.4.4, `astro add` also configures official adapters installed this way, such as with `astro add @astrojs/node@latest`.
+
+### pnpm build approvals in astro add
+
+(2026-10-astro-release-notes)
+
+With pnpm 11 or later, `astro add cloudflare` approves the `workerd` build script. Astro 7.3.8 also preserves existing `allowBuilds` approvals in `pnpm-workspace.yaml` on pnpm 11.0 through 11.22.
+
+### Package manager detection
+
+(7.0.1-7.2.4)
+
+Astro’s install commands also consult `devEngines` in `package.json` when selecting a package manager.
+
+## Logging and destinations
+
+### Stable JSON logging and handler composition
+
+(7.0.0)
+
+Move `experimental.logger` to top-level `logger` or use `astro dev --json` for a single run. Detected agent sessions can automatically enable background mode with JSON logging, and `logHandlers.compose()` can emit both human-readable and JSON logs.
+
+```js
+import { defineConfig, logHandlers } from 'astro/config';
+
+export default defineConfig({
+  logger: logHandlers.compose(logHandlers.console(), logHandlers.json()),
+});
+```
+
+### Experimental JSON logging
+
+(6.2.0)
+
+Set `experimental.logger` to `logHandlers.json()` from `astro/config` for JSON output. From the CLI, pass `--experimentalJson` to `astro dev`, `astro sync`, or `astro build`.
+
+```js
+import { defineConfig, logHandlers } from 'astro/config';
+
+export default defineConfig({
+  experimental: { logger: logHandlers.json() },
+});
+```
+
+### Custom log destination
+
+(6.2.0)
+
+Point `experimental.logger.entrypoint` at a module that default-exports a factory returning an `AstroLoggerDestination`. Its `write()` method receives an `AstroLoggerMessage`, whose level can be filtered with `matchesLevel()` from `astro/logger`.
+
+```js
+// astro.config.mjs
+import { defineConfig } from 'astro/config';
+
+export default defineConfig({
+  experimental: { logger: { entrypoint: '@org/custom-logger' } },
+});
+```
+
+```ts
+// @org/custom-logger entrypoint
+import type { AstroLoggerDestination } from 'astro';
+import { matchesLevel } from 'astro/logger';
+
+export default function customLogger(): AstroLoggerDestination {
+  return {
+    write(message) {
+      if (matchesLevel(message.level, 'info')) console.log(message);
+    },
+  };
+}
+```
+
+### Custom logger entrypoints
+
+(7.0.1-7.2.4)
+
+Set `logger: { entrypoint: './src/logger.js' }` in `astro.config.mjs` to load a custom destination relative to the project root. `../` paths, package specifiers, absolute paths, and `URL` objects such as `new URL('./src/logger.js', import.meta.url)` also work. Astro reports a load failure and falls back to the console logger.
+
+### Runtime logger typing
+
+(7.0.1-7.2.4)
+
+Use the exported `AstroRuntimeLogger` interface to type logger functions used at runtime.
+
+### Runtime logger in image services and cache providers
+
+(7.3)
+
+Custom image services receive Astro’s runtime logger as an extra hook argument, for example `transform(inputBuffer, transform, imageConfig, logger)`. Custom cache providers receive it in `onRequest({ url, logger }, next)`, and messages from both hooks respect the configured log destination, log level, and `--silent`.
+
+```ts
+import type { CacheProvider } from 'astro';
+
+export const cacheHook = {
+  async onRequest({ url, logger }, next) {
+    logger.warn(`Bypassing cache for ${url.pathname}`);
+    return next();
+  },
+} satisfies Pick<CacheProvider, 'onRequest'>;
+```
+
+### Logging failures after streaming begins
+
+(2026-11-astro-release-notes)
+
+Errors thrown after a response starts streaming reach the configured `logger` as a single `error` record in both `astro dev` and production.

@@ -1,10 +1,18 @@
 # Migrations and local development
 
-## Nested migration layouts
+## Choose the local or deployed database
 
-The `2026-migrations-pattern` update added `migrations_pattern` to a D1
-binding. It lets `wrangler d1 migrations apply` discover layouts such as
-`migrations/0001_init/migration.sql`:
+Starting in Wrangler 3.33.0, `wrangler d1 execute` and `wrangler d1 migrations apply` target the local database by default. Use `--remote` to target the deployed database or `--local` to select the local database explicitly.
+
+```sh
+wrangler d1 migrations apply example-db --remote
+```
+
+## Nested migrations with `migrations_pattern`
+
+Attribution: `2026-migrations-pattern`.
+
+Set `migrations_pattern` on a D1 binding so `wrangler d1 migrations apply` discovers files in nested layouts such as `migrations/0001_init/migration.sql`. The glob is relative to the Wrangler config file and defaults to `${migrations_dir}/*.sql`. An explicit pattern requires an explicit `migrations_dir` and must start with that directory.
 
 ```jsonc
 {
@@ -20,29 +28,32 @@ binding. It lets `wrangler d1 migrations apply` discover layouts such as
 }
 ```
 
-The glob:
+Use `migrations/**/*.sql` to match SQL files at any depth. The migrations table records each file's path relative to `migrations_dir`, such as `0001_init/migration.sql`.
 
-- is relative to the Wrangler configuration file;
-- requires `migrations_dir` and must start with that directory;
-- defaults to `${migrations_dir}/*.sql` when omitted;
-- uses `*` for one path segment and `**` for any number of segments.
+`wrangler d1 migrations create` writes files at the top level of `migrations_dir`. For a pattern that only matches nested files, use the ORM's generator, such as `drizzle-kit generate`.
 
-Applied migration names are stored relative to `migrations_dir`.
-`wrangler d1 migrations create` still creates only top-level files. If the
-pattern accepts nested files only, use the ORM's generator to create them.
+## Applied migrations table
 
-## Pages local bindings
+Wrangler records applied migrations in the `d1_migrations` table by default. Set `migrations_table` on the D1 binding in your Wrangler config to use a different table name.
 
-Pages local development cannot connect to a remote D1 database. Add Wrangler
-configuration at the project root and make `preview_database_id` match the
-binding name:
+```toml
+[[d1_databases]]
+binding = "DB"
+database_name = "example-db"
+database_id = "<UUID>"
+migrations_table = "schema_migrations"
+```
+
+## Pages local D1 configuration
+
+Pages local development supports local D1 databases only. In the Pages project's Wrangler config, set `preview_database_id` to the binding name and keep `database_id` set to the database's UUID.
 
 ```jsonc
 {
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "my-database",
+      "database_name": "example-db",
       "database_id": "<UUID>",
       "preview_database_id": "DB"
     }
@@ -50,11 +61,44 @@ binding name:
 }
 ```
 
-Pass `--local` to D1 execute and migration commands for local state. Without
-`--local`, those commands target the remote database.
+## Local D1 persistence by Wrangler version
 
-## Persistent local state
+Wrangler v3 and later keep local D1 data across `wrangler dev` runs by default. In Wrangler v2, pass `--persist` to keep the data.
 
-Wrangler v3 persists local D1 data between `wrangler dev` runs by default.
-Use `wrangler dev --persist-to=/path/to/file` to choose the persistence
-location. Wrangler 2.x instead requires `--persist` to retain local data.
+## Local D1 migrations for Wrangler tests
+
+For a Worker tested with `unstable_dev()`, set the binding's `preview_database_id` to a user-defined value such as `local-test-db`. Apply migrations with `--local` before starting the test server so the Worker uses the migrated database.
+
+```sh
+wrangler d1 migrations apply example-db --local
+```
+
+```js
+import assert from "node:assert/strict";
+import { unstable_dev } from "wrangler";
+
+const worker = await unstable_dev("src/index.ts");
+try {
+  const response = await worker.fetch("/api/users/?limit=2");
+  assert.equal(response.status, 200);
+} finally {
+  await worker.stop();
+}
+```
+
+## Remote D1 binding in `wrangler dev`
+
+Set `"remote": true` on a D1 binding to use the deployed database from a local Worker. Writes through that binding update the deployed database.
+
+```jsonc
+{
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "example-db",
+      "database_id": "<UUID>",
+      "remote": true
+    }
+  ]
+}
+```

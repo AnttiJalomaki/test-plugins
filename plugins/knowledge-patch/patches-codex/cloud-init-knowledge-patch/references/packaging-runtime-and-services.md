@@ -1,124 +1,61 @@
 # Packaging, Runtime, and Service Integration
 
-Use this reference when packaging cloud-init, maintaining service overrides,
-choosing a Python runtime, rendering user templates, writing mounts, or adapting
-distribution-specific behavior.
+## Runtime and build compatibility
 
-## Packaging and installation
+### Python 3.8 support removed (26.1)
 
-### Installed-file layout
+Cloud-init 26.1 drops support for Python 3.8. Move deployments and build environments still on 3.8 to a supported Python version before upgrading.
 
-The packaging guidance carried by 26.1 reflects a layout change made in 25.1:
-packaged files install under `/usr/lib` rather than `/lib`.
+### BSD builds (26.1)
 
-Audit downstream assumptions in:
+The Meson build supports BSD.
 
-- package manifests and file lists
-- patches containing absolute installation paths
-- service or image assembly that copies installed files
-- validation scripts that assert the old location
+### OpenBSD Meson builds (26.2)
 
-Use the produced `/usr/lib` layout. Do not preserve `/lib` merely because an
-older package installed cloud-init there.
+The Meson build now supports OpenBSD.
 
-### Meson build backend
+## Template and mount handling
 
-The packaging guidance carried by 26.1 reflects the build-backend change made
-in 25.3: cloud-init builds with Meson instead of setuptools or distutils. BSD
-build support is also available through the Meson build.
+### Sandboxed Jinja templates (26.2)
 
-When updating downstream packaging:
+Cloud-init now renders Jinja templates in a sandbox, which can reject operations that existing custom templates rely on.
 
-1. Remove the setuptools or distutils build entry point from the package
-   recipe.
-2. Invoke the Meson build used by the current source.
-3. Inspect the generated installation layout rather than translating old
-   commands mechanically.
-4. Reconcile package manifests and file lists with the Meson result.
-5. Include the Meson BSD path when maintaining BSD packaging.
+### Special characters in fstab mount paths (26.2)
 
-## Service integration
+The `mounts` module now escapes special characters in mount paths when writing `/etc/fstab`, so paths containing spaces can be represented correctly.
 
-### Custom systemd `ExecStart=` commands
+## Provisioning modules and package sources
 
-The service guidance carried by 26.1 reflects a socket-protocol change made in
-25.3. The protocol used by cloud-init's systemd units now supports alternatives
-such as `ncat -U`.
+### openEuler subscription module support (26.1)
 
-Downstream replacement units and drop-ins that override `ExecStart=` must
-update the command for the changed protocol. Compare each replacement command
-with the current packaged command before deploying the override.
+The `cc_rh_subscription` module no longer supports openEuler.
 
-## Runtime and template safety
+### Rocky Linux CA certificates (26.1)
 
-### Python runtime
+The `ca_certs` cloud-config module can now manage CA certificates on Rocky Linux.
 
-Since 26.1, Python 3.8 is unsupported. Do not select Python 3.8 as the
-interpreter for a current build or package, and update downstream runtime gates
-that still admit it.
+### Amazon Linux repositories and CA certificates (26.2)
 
-### Sandboxed Jinja rendering
+Amazon Linux now supports the `yum_add_repo` and `ca_certs` cloud-config modules for configuring repositories and trusted CA certificates during provisioning.
 
-Since 26.2, cloud-init renders Jinja templates in a sandbox. Existing custom
-templates that depend on operations forbidden by the sandbox must be revised.
+### Alpine APK mirror (26.2)
 
-Treat this as a compatibility boundary for user-data and image-supplied
-templates. Exercise custom templates through the sandboxed renderer and replace
-rejected operations rather than bypassing the sandbox.
+Cloud-init now uses the Alpine CDN as its default APK mirror.
 
-## Cloud-config modules
+### Debian Bullseye backports (26.2)
 
-### Amazon Linux
+Cloud-init changes the backports suite it selects when configuring APT sources on Debian Bullseye.
 
-Since 26.2, Amazon Linux supports these modules:
+## Service and device integration
 
-- `yum_add_repo`, for configuring Yum repositories
-- `ca_certs`, for configuring trusted CA certificates
+### Existing LXD snap installations (26.1)
 
-Images can use these cloud-config modules instead of maintaining separate
-bootstrap steps for the same repository and certificate work.
+On Ubuntu Plucky and newer, cloud-init uses `snap list lxd` to check for an existing LXD snap and installs it only when the check reports it is absent.
 
-### Rocky Linux and openEuler
+### RHEL SSH key-generation configuration (26.1)
 
-Since 26.1, Rocky Linux supports the `ca_certs` module. Allow the module on
-Rocky Linux instead of gating it away as unsupported.
+Cloud-init preserves local changes to `disable-sshd-keygen-if-cloud-init-active.conf` on RHEL.
 
-The `cc_rh_subscription` module no longer handles openEuler. Remove openEuler
-from downstream conditionals that route systems through this module.
+### Raspberry Pi provisioning (26.1)
 
-## Mount configuration
-
-### Escaped `fstab` paths
-
-Since 26.2, the `mounts` module escapes special characters in mount paths when
-writing `fstab`. This allows paths containing those characters to be
-represented correctly.
-
-Do not unescape or rewrite the generated path before it reaches `fstab`.
-Downstream tests should compare against the escaped representation rather than
-the original raw path.
-
-## Distribution behavior and defaults
-
-### RHEL administrator changes
-
-Since 26.1, cloud-init no longer overwrites local changes in
-`disable-sshd-keygen-if-cloud-init-active.conf` on RHEL. Preserve an
-administrator's edits; do not add packaging or image-finalization logic that
-restores the older overwrite behavior.
-
-### Azure Linux 4.0
-
-Since 26.2, Azure Linux 4.0 is supported. Remove downstream unsupported-release
-gates that exist solely because this release was not recognized.
-
-### Alpine APK mirror
-
-Since 26.2, Alpine uses its CDN as the default APK mirror. Check the resulting
-default before injecting an older mirror through image customization.
-
-### Debian Bullseye backports
-
-Since 26.2, Debian's backports suite selection is updated for Bullseye. Do not
-hard-code the older suite selection in downstream configuration; retain the
-current cloud-init selection when generating repository data.
+Raspberry Pi support adds keymap settings, USB gadget support, and a systemd network service template. Fallback network configuration is disabled and the Raspberry Pi APT mirror configuration was removed.

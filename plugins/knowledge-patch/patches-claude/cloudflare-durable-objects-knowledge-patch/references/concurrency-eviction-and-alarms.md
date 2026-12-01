@@ -1,94 +1,98 @@
 # Concurrency, eviction, and alarms
 
-## `deleteAll()` can clear the alarm
+## Concurrency and initialization
 
-With compatibility date `2026-02-24` or later, `ctx.storage.deleteAll()`
-deletes both stored data and the alarm on KV- and SQLite-backed objects (2026).
-A separate `deleteAlarm()` is unnecessary for a complete reset.
+### Concurrency block timeout and initialization errors
 
-## Know when an object can hibernate
+A `ctx.blockConcurrencyWhile()` callback that exceeds 30 seconds resets the Durable Object. While the callback runs, the runtime can still deliver events it explicitly initiates and holds unrelated events until it completes.
 
-Timers, an in-progress awaited `fetch()`, standard WebSocket API use, or an
-unfinished request or event prevent hibernation. A plain `fetch()` subrequest
-does not keep the object alive merely because its returned body is streaming.
+An exception escaping a `ctx.blockConcurrencyWhile()` callback resets the Durable Object. Handle recoverable initialization errors inside the callback if the instance can continue safely.
 
-An otherwise eligible object currently hibernates after 10 seconds without an
-event, discards its memory, and runs its constructor on the next event while
-hibernatable client WebSockets stay connected.
+### Dynamic Worker concurrency is scoped to the Durable Object
 
-## Active outbound connections defer eviction
+A Durable Object can have requests in flight to up to ten distinct Dynamic Workers at once, shared across all concurrent requests to that object. Multiple in-flight requests to the same Dynamic Worker count once.
 
-An active connection created through `connect()` or an outbound WebSocket
-keeps the object alive (2026). Once all such connections close, the ordinary
-70–140 second inactivity window begins. Each connection blocks eviction for at
-most 15 minutes; after that, normal eviction rules resume even if it stays open.
+## Hibernation, eviction, and shutdown
 
-## Distinguish storage and non-storage awaits
+### Hibernation and idle eviction have different conditions
 
-Awaited Durable Object storage operations receive input-gate protection.
-Awaiting `fetch()`, R2, or other non-storage I/O permits another request to
-interleave. After external I/O, revalidate a version or other precondition
-before committing dependent storage changes.
+The runtime can hibernate an eligible object after 10 seconds of inactivity and normally evicts a non-hibernatable idle object after 70–140 seconds. Scheduled `setTimeout()` or `setInterval()` callbacks, an awaited `fetch()`, an unfinished event, a standard WebSocket, or an active outbound TCP or WebSocket connection prevents hibernation.
 
-## Rely on output gates and write coalescing
+### Outbound sockets defer idle eviction
 
-Outgoing responses and network requests wait for pending storage writes to
-finish. Consecutive writes without an intervening `await` are coalesced into
-one atomic implicit transaction. An intervening `await`, including one between
-legacy KV writes, ends the coalescing boundary.
+Attribution: `2026`.
 
-```ts
-this.ctx.storage.sql.exec(
-  "UPDATE accounts SET balance = balance - ? WHERE id = ?", amount, from,
-);
-this.ctx.storage.sql.exec(
-  "UPDATE accounts SET balance = balance + ? WHERE id = ?", amount, to,
-);
-return "transferred";
-```
+Active outbound TCP sockets opened with `connect()` and outbound WebSockets prevent idle eviction for up to 15 minutes per connection. The usual 70–140 second inactivity window applies after all outbound connections close, and a connection that reaches the 15-minute cap stops preventing eviction while remaining open.
 
-## Migrate SQLite schemas under a concurrency block
+### Pending I/O prevents idle eviction without a client
 
-Durable Object SQLite does not support `PRAGMA user_version`. Track applied
-migrations in a normal table and run constructor migrations inside
-`blockConcurrencyWhile()` so no request observes a partial schema.
+Attribution: `2026-10-cloudflare-durable-objects-release-notes`.
 
-```ts
-constructor(ctx: DurableObjectState, env: Env) {
-  super(ctx, env);
-  ctx.blockConcurrencyWhile(async () => {
-    await this.migrateUsingVersionTable();
-  });
+Pending service binding requests, RPC or `fetch()` calls to another Durable Object, `this.ctx.container.monitor()`, promises passed to `this.ctx.waitUntil()`, and pending `setTimeout()` or `setInterval()` timers each prevent idle eviction for up to 15 minutes per operation. This is the default from compatibility date `2026-10-01`, with `durable_object_io_tasks_prevent_eviction` to enable it on older dates or `durable_object_io_tasks_do_not_prevent_eviction` to opt out.
+
+### Eviction can occur while a subrequest body streams
+
+A plain `fetch()` subrequest can still be streaming its response body when the Durable Object becomes eligible for eviction.
+
+### In-flight requests and shutdown ownership
+
+Ownership is checked when an event starts and when it accesses storage, so an in-flight HTTP or RPC handler on a superseded instance can finish if it avoids storage and throws on storage access. Runtime updates allow such requests up to 30 seconds to finish, and a shutdown closes WebSockets.
+
+In-flight email and cron invocations follow the HTTP shutdown rules. They can finish during Durable Object shutdown if they avoid accessing the object’s storage.
+
+## Resetting objects and handling alarms
+
+### Immediate reset with `ctx.abort()`
+
+`ctx.abort("Reset requested")` immediately resets the object and logs a JavaScript `Error` with that message. The error bypasses application `catch` blocks.
+
+### Suppress alarm retries with `ctx.abort()`
+
+Attribution: `4.126.0`.
+
+By default, an in-progress alarm interrupted by `ctx.abort()` retries after the Durable Object resets. Pass `{ retryAlarm: false }` as the second argument on each abort path that should suppress the retry, including calls from other requests running concurrently with the alarm.
+
+```js
+import { DurableObject } from "cloudflare:workers";
+
+export class CleanupTask extends DurableObject {
+  async alarm() {
+    await this.ctx.storage.deleteAll();
+    this.ctx.abort("Cleanup complete", { retryAlarm: false });
+  }
 }
 ```
 
-## Understand instance uniqueness during replacement
+Local development with `retryAlarm` requires Wrangler 4.126.0 or later.
 
-The runtime rechecks global uniqueness at event start and whenever an event
-accesses storage. A stale HTTP or RPC event that never touches storage may
-finish after a replacement instance starts, but a later storage access stops it
-with an error. WebSocket requests are terminated during shutdown, and requests
-affected by a runtime update have at most 30 seconds to finish.
+### Pending alarms and running handlers
 
-## Persist without a shutdown finalizer
+`getAlarm()` returns `null` while a handler is running unless a new alarm has been scheduled. A failed alarm awaiting retry still counts as scheduled, and `deleteAlarm()` clears a pending alarm while any running handler continues.
 
-There is no shutdown hook before deployment, eviction, or runtime-driven
-replacement. Persist checkpoints incrementally; never rely on an end-of-process
-flush.
+### Alarm handlers can read the retry count
 
-## Build alarms as idempotent, non-recurring work
+The `alarm()` handler can take an `AlarmInvocationInfo` argument whose `retryCount` lets it detect when automatic retries are nearly exhausted. If work is still pending, schedule a fresh alarm with `setAlarm()` and return. Throw earlier failures to use automatic retries.
 
-Alarms may be delivered more than once and do not recur automatically. The
-handler must schedule its next run and be idempotent. Use
-`AlarmInvocationInfo.retryCount` to schedule a fresh alarm before remaining
-retries are exhausted.
+```ts
+import { DurableObject } from "cloudflare:workers";
 
-Under local `wrangler dev`, alarm methods can fail after hot reload. Restart the
-command after editing alarm code.
+export class CacheRefresh extends DurableObject<{ SOURCE_URL: string }> {
+  async alarm(info?: AlarmInvocationInfo) {
+    try {
+      const response = await fetch(this.env.SOURCE_URL);
+      if (!response.ok) throw new Error(`Refresh failed: ${response.status}`);
+      await this.ctx.storage.put("cachedBody", await response.text());
+    } catch (error) {
+      if (info && info.retryCount >= 5) {
+        await this.ctx.storage.setAlarm(Date.now() + 30_000);
+        return;
+      }
+      throw error;
+    }
+  }
+}
+```
 
-## Understand local persistence with `script_name`
+### Multiple scheduled alarms with the Actors SDK
 
-By default, `wrangler dev` reads Durable Object storage but holds writes in
-memory without modifying persistent data. When a binding explicitly sets
-`script_name`, development writes do affect persistent storage, and Wrangler
-emits a warning.
+The SDK's alarm helpers can schedule multiple alarms for one object using an absolute date, a delay in seconds, or a cron expression. They also work with classes that extend `DurableObject` directly.

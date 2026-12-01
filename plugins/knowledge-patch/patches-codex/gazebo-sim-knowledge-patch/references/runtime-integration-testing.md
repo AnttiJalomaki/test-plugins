@@ -1,96 +1,101 @@
 # Runtime, Integration, and Testing
 
-## Process and server lifecycle
+## Simulation steps and custom systems
 
-### Stop cleanly with SIGTERM
+### Velocity command lifetime (gz-sim10-migration)
 
-Gazebo Sim handles `SIGTERM` gracefully (9.1.0). Service managers and
-container runtimes can use their normal termination signal without requiring
-an immediate hard kill.
+Starting in Gazebo Sim 9, Physics deletes `*VelocityCmd` components after each time step. Reapply the command on every step that needs velocity control, including when the target velocity stays constant. [Gazebo Sim 8 to 9 migration](https://github.com/gazebosim/gz-sim/blob/gz-sim10_10.1.1/Migration.md#gazebo-sim-8x-to-90)
 
-### Detect an existing server
+### Physics and UserCommands execution order (gz-sim10-migration)
 
-Startup detects an already-running server (9.2.0). Launch orchestration should
-surface that condition rather than assuming a second server starts normally.
+Starting in Gazebo Sim 9, `Physics::Update` and `UserCommands::PreUpdate` run before default-priority systems in their respective phases. Use the priority constants in `gz/sim/System.hh` when a custom system needs a specific order. [Gazebo Sim 8 to 9 migration](https://github.com/gazebosim/gz-sim/blob/gz-sim10_10.1.1/Migration.md#gazebo-sim-8x-to-90)
 
-### Handle invalid SDF as corrected behavior
+### ForceTorque readings in Update (gz-sim10-migration)
 
-`Server` behavior with a bad SDF file was corrected in 10.1.1 after a
-regression. Do not use the affected invalid-SDF behavior as an API contract.
+Starting in Gazebo Sim 9, `ForceTorque` writes directly to the entity component manager during `Update` when the sensor entity has a `WrenchMeasured` component. It uses `gz::sim::systems::kPostPhysicsSensorPriority`, so a default-priority `Update` callback can read the current step’s wrench after Physics and ForceTorque have run. [Gazebo Sim 8 to 9 migration](https://github.com/gazebosim/gz-sim/blob/gz-sim10_10.1.1/Migration.md#gazebo-sim-8x-to-90)
 
-### Reset through public APIs
+### Clearing entity-component change tracking (10.0.0)
 
-Simulation reset has a public callable API (10.0.0). Test fixtures also support
-`ISystemReset`, so exercise system reset behavior through the fixture rather
-than rebuilding all state solely to simulate reset.
+Callers can explicitly clear the `EntityComponentManager`’s tracking of additions and removals through its public API. [Pull request #3002](https://github.com/gazebosim/gz-sim/pull/3002)
 
-## Plugin and language integration
+### Static system plugin loading (9.2.0)
 
-### Load statically registered systems
+The simulator can load system plugins registered in a static plugin registry. [Pull request #2950](https://github.com/gazebosim/gz-sim/pull/2950)
 
-System plugins can be loaded through the static plugin registry (9.2.0).
-Treat statically linked systems as available to the normal system-loading
-path.
+### Statically registered physics engines (10.0.0)
 
-### Let Python bindings release the GIL
+The Physics system can load physics-engine plugins from a static plugin registry. [Pull request #2991](https://github.com/gazebosim/gz-sim/pull/2991)
 
-GIL-release behavior is corrected for Python systems and Python
-`TestFixture` (9.2.0). Parallel Python work should not preserve workarounds
-whose only purpose was the earlier GIL handling.
+## Reset and Python testing
 
-### Detect nested models with LogicalCamera
+### Public simulation reset API (10.0.0)
 
-The `LogicalCamera` plugin detects nested models (9.2.0). Consumers should
-accept nested detections instead of filtering expectations to top-level models.
+Applications can request a simulation reset through a public API. [Pull request #2648](https://github.com/gazebosim/gz-sim/pull/2648)
 
-## Transport, ROS, and networking
+### Reset callbacks in test fixtures (10.0.0)
 
-### Select Zenoh per process
+`TestFixture` supports `ISystemReset`, so fixture-based tests can exercise system reset callbacks. [Pull request #2647](https://github.com/gazebosim/gz-sim/pull/2647)
 
-Zenoh is an alternative Gazebo Transport implementation. Select it for a
-process with (jetty-highlights):
+### Python system and test-fixture GIL handling (9.2.0)
 
-```sh
-export GZ_TRANSPORT_IMPLEMENTATION=zenoh
-```
+Gazebo Sim corrects how it releases Python’s global interpreter lock (GIL) for Python systems and `TestFixture`. [Pull request #2618](https://github.com/gazebosim/gz-sim/pull/2618)
 
-Keep this choice in the process environment when different processes need
-different transport implementations.
+## Server startup, shutdown, and commands
 
-### Target the standard ROS simulation interface
+### Graceful SIGTERM shutdown (9.1.0)
 
-Gazebo's ROS integration supports the community standard simulation interface
-(jetty-highlights). Robot code written to that interface can move among
-compatible simulators without a Gazebo-specific control surface.
+Gazebo Sim handles `SIGTERM` as a graceful shutdown request, so a process supervisor can use it for an orderly stop. [Pull request #2747](https://github.com/gazebosim/gz-sim/pull/2747)
 
-### Expect entity creation on network secondaries
+### Running-server detection (9.2.0)
 
-`NetworkManager` creates entities correctly on network secondaries (10.1.0).
-Distributed-simulation tests should expect secondary instances to receive
-those entities.
+Gazebo Sim checks for an already-running server at startup. [Pull request #2828](https://github.com/gazebosim/gz-sim/pull/2828)
 
-### Use the in-process WebSocket server
+### Invalid SDF at server startup (10.1.1)
 
-The WebSocket server moved from `gz-launch` into Gazebo Sim (10.0.0). Package,
-configure, and debug it with the simulator rather than expecting launch to own
-it. Protocol definitions also expose top-level enums (10.1.0), so schema
-consumers should handle those declarations.
+Gazebo Sim 10.1.1 fixes a regression in how the server handles an invalid SDF file supplied at startup. [Pull request #3290](https://github.com/gazebosim/gz-sim/pull/3290)
 
-## Commands, time, and state
+### User command service results (10.0.0)
 
-### Trust UserCommands service status
+A `UserCommands` service response reports the outcome of executing the command, so clients can detect a command that fails during execution. [Pull request #2999](https://github.com/gazebosim/gz-sim/pull/2999) · [Pull request #2996](https://github.com/gazebosim/gz-sim/pull/2996)
 
-UserCommands services return the actual status of the command they execute
-(10.0.0). Use the service result as command success or failure rather than
-assuming transport success means command success.
+### Entity creation on network secondaries (10.1.0)
 
-### Update the time API spelling
+Distributed simulations support entity creation on network secondaries. [Pull request #3160](https://github.com/gazebosim/gz-sim/pull/3160)
 
-Replace `systemTimeISO` with `systemTimeIso` (10.0.0). The former casing is no
-longer the callable API.
+## Transport and client integration
 
-### Clear ECM change tracking explicitly
+### Zenoh transport selection (jetty-highlights)
 
-The Entity Component Manager provides APIs to clear its internal tracking of
-entity additions and removals (10.0.0). Use them when a consumer establishes a
-new change-tracking baseline.
+Set `GZ_TRANSPORT_IMPLEMENTATION=zenoh` in the environment before launching Gazebo to select the Zenoh transport implementation. [Gazebo Transport issue #559](https://github.com/gazebosim/gz-transport/issues/559)
+
+### ROS standard simulation interface (jetty-highlights)
+
+Jetty supports the ROS `simulation_interfaces` API through `ros_gz`, so ROS clients can use the same simulation interface across compatible simulators. [Pull request #790](https://github.com/gazebosim/ros_gz/pull/790)
+
+### WebSocket server and schemas
+
+(10.0.0) The WebSocket server moved from `gz-launch` to Gazebo Sim. [Pull request #2792](https://github.com/gazebosim/gz-sim/pull/2792)
+
+(10.1.0) The WebSocket server includes top-level enums in its Protobuf definitions, so clients can resolve fields that reference those enums. [Pull request #3130](https://github.com/gazebosim/gz-sim/pull/3130)
+
+### Step state in world statistics (gz-sim10-migration)
+
+When porting Gazebo Sim 6 subscribers to the `stats` topic, switch from the header’s `step` entry to the `stepping` field on `WorldStatistics`. [Gazebo Sim 6 to 7 migration](https://github.com/gazebosim/gz-sim/blob/gz-sim10_10.1.1/Migration.md#gazebo-sim-6x-to-70)
+
+## Command executables
+
+### Standalone simulation executable (10.0.0)
+
+Gazebo Sim provides a standalone executable for the `gz sim` command. [Pull request #2932](https://github.com/gazebosim/gz-sim/pull/2932) · [Pull request #2849](https://github.com/gazebosim/gz-sim/pull/2849) · [Pull request #2990](https://github.com/gazebosim/gz-sim/pull/2990)
+
+### Standalone model command (9.2.0)
+
+Model inspection through `gz model` is available as a standalone executable. [Pull request #2724](https://github.com/gazebosim/gz-sim/pull/2724)
+
+### `gz` command loading (jetty-highlights)
+
+The `gz` command dispatcher replaces its Ruby-based CLI loader with direct launches of standalone applications. [Documentation change #611](https://github.com/gazebosim/docs/pull/611/files#:~:text=https%3A//github.com/gazebosim/gz%2Dsim/pull/2849)
+
+### Relocatable simulation executable (10.1.0)
+
+`gz-sim-main` can run from a relocated Gazebo Sim installation. [Pull request #3105](https://github.com/gazebosim/gz-sim/pull/3105)

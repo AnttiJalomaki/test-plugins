@@ -1,69 +1,47 @@
 # Migration and Compatibility
 
-## Runtime prerequisites
+## Platform and dependency requirements
 
-Jest 30 removes support for Node.js 14, 16, 19, and 21. The 30.0.0 release also
-removes support for Node.js 23. Do not leave any of those versions in the test
-execution matrix. Jest's type definitions require TypeScript 5.4 or newer.
+### Node.js 19 and 21 support
 
-The standard `jest-environment-jsdom` moves from JSDOM 21 to JSDOM 26. Recheck
-DOM-sensitive tests after upgrading, especially code that mocks
-`window.location`. (30-guide; 30.0.0)
+Jest 30 drops support for Node.js 19 and 21. Update any CI jobs and local environments that still use either release before upgrading.
 
-`babel-jest` and `babel-preset-jest` declare `@babel/core` with the peer range
-`^7.11`. Ensure the installed Babel core satisfies that range. (30.0.0)
+### Babel peer dependency floor — source batch 30.0.0
 
-## Removed matcher aliases
+Both `babel-jest` and `babel-preset-jest` now require `@babel/core` in the `^7.11` range.
 
-The deprecated aliases have been removed. Replace them with their canonical
-forms: (30-guide)
+## Package and API migrations
 
-| Removed form | Replacement |
-| --- | --- |
-| `toBeCalled*` | `toHaveBeenCalled*` |
-| `lastCalledWith` | `toHaveBeenLastCalledWith` |
-| `nthCalledWith` | `toHaveBeenNthCalledWith` |
-| corresponding `toReturn*` aliases | corresponding `toHaveReturned*` matchers |
-| `toThrowError` | `toThrow` |
+### Package imports for tools and plugins — source batch 30-guide
 
-Search custom assertion helpers as well as test files so an indirect alias use
-does not survive the migration.
+Jest packages expose ESM entry points through `exports`. Migrate private imports such as `jest-runner/build/testWorker` to documented package exports, since bundling removed internal file paths.
 
-## Removed mock APIs and public types
+### Removed REPL package (30.0.1) — source batch 30.0.0
 
-Replace `jest.genMockFromModule()` with the equivalent
-`jest.createMockFromModule()`. The public `MockFunctionMetadata`,
-`MockFunctionMetadataType`, and `SpyInstance` types are removed. Use
-`jest.Spied` instead of `jest.SpyInstance`. (30-guide)
+Jest removed and deprecated the `jest-repl` package in 30.0.1.
 
-Module paths passed to `jest.mock()` must use the same casing as the filename,
-even on a case-insensitive system. Fix case mismatches rather than relying on
-the host file system. (30-guide)
+### Removed public mock types — source batch 30-guide
 
-## File extensions and test discovery defaults
+`MockFunctionMetadata`, `MockFunctionMetadataType`, and `SpyInstance` were removed from the public API. Use `jest.Spied<typeof target.method>` to annotate a spy on `target.method`.
 
-`.mts` and `.cts` are included in the default `moduleFileExtensions`. Default
-test matching also recognizes `.mjs`, `.cjs`, `.mts`, and `.cts`. A repository
-with non-test files that match the expanded patterns should define explicit
-`testMatch` or `testRegex` rules. (30-guide)
+### Source map callsite lookup
 
-## Package exports and dependency boundaries
+The standalone `getCallsite` export from `@jest/source-map` is deprecated. Use `getCallsite` on a `SourceMapSupport` instance.
 
-Jest packages are bundled and provide ESM wrappers through package exports.
-Tools and integrations must import public package names, not internal build
-paths such as `jest-runner/build/testWorker`. (30-guide)
+## Environments and file patterns
 
-Jest's move to `glob` v10 can change brace expansion and extglob behavior in
-custom file patterns. If discovery or coverage patterns change their result,
-review those pattern constructs. (30-guide)
+### Custom jsdom environments — source batch 30-guide
 
-## Behavior changes worth isolating during migration
+The jsdom upgrade can break tests that mock `window.location`. Use `@jest/environment-jsdom-abstract` to compose a custom environment with your own jsdom implementation.
 
-- A CLI path now matches only against relative test-file paths; invocations
-  that depended on an absolute path can select a different set. (30.0.0)
-- Object matchers such as `toEqual` and `objectContaining` ignore
-  non-enumerable properties by default. (30-guide)
-- Equality checks include symbol-keyed properties. (30.0.0)
-- Jest waits an extra event-loop turn before reporting an unhandled rejection;
-  see the lifecycle reference before changing this behavior. (30-guide)
+### jsdom 27 in custom environments — source batch 30.1-30.3
 
+A custom environment based on `@jest/environment-jsdom-abstract` can use jsdom 27 as its implementation.
+
+### jsdom types for custom environments
+
+`@jest/environment-jsdom-abstract` now declares `@types/jsdom` as a peer dependency. Include it when installing the package for a custom environment.
+
+### Glob matching — source batch 30-guide
+
+Jest's `glob` dependency is now v10. Check brace expansions and extglobs if a glob-based file pattern changes behavior after upgrading.

@@ -1,209 +1,352 @@
 # Collections and Writes
 
-Use this reference for collection guardrails, schemas, multitenancy, point
-mutation semantics, shard-key administration, memory policy, and collection
-management.
+## Strict mode and resource quotas
 
-## Strict mode and quotas
+### Collection Strict Mode
 
-### Collection strict mode (since 1.13.0)
+*Source: 1.13.0.*
 
-`strict_mode_config` rejects requests that exceed collection-level safety
-limits. It can guard against unindexed filtering, oversized batches or
-payloads, too many filter conditions, long timeouts, excessive `hnsw_ef`, and
-oversampling. A rejected request is a client error that identifies the limit.
-
-New collections enable strict mode by default. `enabled` is a dynamic toggle;
-use `PATCH` to change an existing collection.
+Set `strict_mode_config` to control unindexed filtering and set limits on batch sizes, payload sizes, filter conditions, timeouts, and search parameters such as `hnsw_ef` and `oversampling`. Requests that exceed a configured limit return a client error identifying the limit, and you can toggle `enabled` on an existing collection.
 
 ```http
 PATCH /collections/{collection_name}
 {
   "strict_mode_config": {
-    "enabled": true,
-    "unindexed_filtering_retrieve": true
+    "enabled": true
   }
 }
 ```
 
-Choose limits from real request sizes and indexed fields. A low unindexed
-filtering limit is useful only if the application creates the payload indexes
-needed by its filters.
+### Strict-mode payload index limit
 
-### Payload-index count limit (since 1.16.0)
+*Source: 1.16.0.*
 
-Strict mode can cap how many payload indexes a collection may have. Set this
-guardrail where dynamic index creation could otherwise consume unbounded disk,
-memory, or HNSW-related work.
+Configure the maximum number of payload indexes allowed in a collection through strict mode.
 
-### Memory and batch guardrails (since 1.18.0)
+### Strict-mode batch search limit
 
-`search_max_batchsize` limits the number of queries accepted by a batch-search
-request. `max_resident_memory_percent` rejects memory-consuming writes after
-process resident memory exceeds the configured percentage of total system
-memory.
+*Source: 1.18.0.*
+
+Set `search_max_batchsize` to cap the number of queries in one batch search request.
 
 ```http
 PATCH /collections/{collection_name}
-{
-  "strict_mode_config": {
-    "max_resident_memory_percent": 90,
-    "search_max_batchsize": 64
-  }
-}
+{"strict_mode_config": {"enabled": true, "search_max_batchsize": 20}}
 ```
 
-### Move memory enforcement to global quotas (since 1.19.0)
+### Strict-mode scroll limits
 
-The Global quota API supersedes strict mode's
-`max_resident_memory_percent`, which is deprecated. Use global quotas for new
-memory limits and migrate existing strict-mode RSS policies. Keep
-`search_max_batchsize` as a separate collection request-shape guard.
+*Source: 1.19.1.*
 
-## Conditional and intent-restricted writes
+Strict mode enforces `max_query_limit` on scroll requests even when the request omits `limit`.
 
-### Conditional point updates (since 1.16.0)
+### Resident memory limits and global quotas
 
-Attach an update filter that must match before Qdrant applies a point update.
-When it does not match, Qdrant rejects the write. Use a payload version, a
-synchronized timestamp, or another monotonically increasing value to prevent a
-stale writer or background embedding job from overwriting newer data.
+*Source: 1.18.0.*
 
-A safe optimistic-write flow is:
-
-1. Read or retain the expected payload version.
-2. Include that version in the update filter.
-3. Write the new vector or payload and increment the version.
-4. Treat rejection as a conflict; reread instead of blindly retrying.
-
-### Insert-only and update-only upserts (since 1.17.0)
-
-Select an upsert update mode that permits only insertion or only update. An
-insert-only request prevents an intended create from replacing an existing
-point. An update-only request prevents an intended change from silently
-creating a missing point. These modes express point-existence intent; combine
-them with conditional updates when payload revision also matters.
-
-### Update-queue back pressure (since 1.17.0)
-
-Shards queue pending changes and apply back pressure when the queue fills. The
-initial capacity was as high as one million changes, preventing unbounded load
-during heavy ingestion or replica recovery while retaining a large backlog.
-
-### Reduced update-queue default (since 1.19.0)
-
-The default queue length is now 200, down from one million. Workloads that
-previously absorbed bursts in the queue can hit back pressure much sooner.
-Explicitly configure capacity where a larger backlog is intentional, and load
-test ingestion together with optimizer and replica-recovery activity.
-
-## Named-vector schemas
-
-### Filter by named-vector presence (since 1.13.0)
-
-Use `has_vector` to select points that actually contain a named vector. This is
-especially useful for heterogeneous collections and staged embedding
-migrations.
+Set `max_resident_memory_percent` to reject memory-consuming writes when the process's resident memory exceeds the configured percentage of total system memory.
 
 ```http
-POST /collections/{collection_name}/points/scroll
-{
-  "filter": {
-    "must": [
-      {"has_vector": "image"}
-    ]
-  }
-}
+PATCH /collections/{collection_name}
+{"strict_mode_config": {"enabled": true, "max_resident_memory_percent": 85}}
 ```
 
-### Change named-vector schemas in place (since 1.18.0)
+*Source: 1.19.0-update-2.*
 
-Named vectors can be added to or removed from an existing collection without
-recreating and re-ingesting it. For an embedding migration:
+Manage resource limits through the global quota API or the Web UI. The quota API supersedes the deprecated collection strict-mode setting `max_resident_memory_percent`. [Global quotas](https://qdrant.tech/documentation/ops-configuration/quotas/)
 
-1. Add the new named-vector field.
-2. Populate it in the background.
-3. Use `has_vector` to constrain reads that require the new embedding.
-4. Switch production queries after coverage is sufficient.
-5. Remove the old field only after consumers stop using it.
+## Collection schema and metadata
 
-## Multitenancy and shard keys
+### Adding and removing named vectors
 
-### Tiered multitenancy (since 1.16.0)
+*Source: 1.18.0.*
 
-A multitenant collection can place small tenants on a shared fallback shard and
-large tenants on user-defined dedicated shards. Send a shard-key selector with
-requests. Qdrant routes the tenant to its dedicated shard when present and to
-the fallback otherwise.
+Add a named vector field to an existing collection and populate it with embeddings from a new model. Remove the old vector field once the migration is complete.
 
-Promote a growing tenant through shard transfer. Reads and writes continue
-during promotion, so the application does not need distinct routing logic for
-shared and dedicated states.
+### Sparse vector names
 
-### List user-defined shard keys (since 1.17.0)
+*Source: 1.18.0-update-2.*
 
-Use the shard-key listing API to discover a collection's current custom
-sharding layout. Prefer this operation over an application-maintained guess
-when reconciling tenants, administering transfers, or presenting shard state.
+Sparse vector definitions require a nonempty name.
 
-### Query shard keys during resharding (since 1.18.3)
+### Maximum vector size
 
-Queries that specify shard keys can continue while resharding is in progress;
-they no longer fail merely because the live resharding operation exists. Keep
-normal error handling for unrelated shard or request failures.
+*Source: 1.19.1.*
 
-## Collection metadata
+The server rejects vector sizes above 65,536 dimensions.
 
-### Custom metadata (since 1.16.0)
+### Empty dense vectors
 
-Collections can carry custom metadata. Use it for collection-scoped descriptive
-or application management information rather than maintaining a disconnected
-registry when the data naturally belongs with the collection.
+*Source: 1.19.1.*
 
-### Metadata editing in the Web UI (since 1.19.0)
+The server rejects zero-length dense vectors.
 
-The Web UI displays and edits collection metadata. Account for UI-originated
-changes if automation also manages the same keys, and define ownership to avoid
-last-writer-wins surprises.
+### Vector name restrictions
 
-## Component memory and immutable segments
+*Source: 2026-10-qdrant-qdrant-release-notes.*
 
-### Per-component memory policy (since 1.19.0)
+Version 1.20.0 rejects vector names that resolve outside the segment directory and reserves the names `.` and `..`. [Vector name validation](https://github.com/qdrant/qdrant/pull/11275) · [Reserved names](https://github.com/qdrant/qdrant/pull/11290)
 
-Collection components share a `"memory"` setting whose modes are `"cold"`,
-`"cached"`, and `"pinned"`. Choose the policy separately for individual
-components rather than applying one undifferentiated memory behavior to the
-whole collection.
+### Collection name restrictions
 
-- `cold` favors keeping the component out of resident memory.
-- `cached` permits normal cache behavior.
-- `pinned` favors keeping the component resident.
+*Source: 1.19.1.*
 
-Match policy to access frequency and available RAM, then verify actual page
-cache and resident use with collection memory reporting.
+The server rejects `.` and `..` as collection names.
 
-### Immutable-segment mmap default (since 1.19.0)
+### Optional `on_disk_payload`
 
-Single-file mmap vector storage is enabled by default for immutable segments.
-Review disk, page-cache, and memory-policy behavior after upgrading instead of
-assuming the previous storage layout.
+*Source: 1.19.0-update-2.*
 
-## Payload-index administration
+The REST schema now makes the deprecated `on_disk_payload` field optional.
 
-### Web UI payload indexes (since 1.19.0)
+### Collection metadata
 
-The Web UI can create payload indexes and manage their configuration. Apply the
-same production change controls to UI-created indexes as to API-managed ones:
-verify field type, full-text options, prefix support, resource impact, and
-strict-mode index-count limits.
+*Source: 1.16.0.*
 
-## Collection review checklist
+Attach custom metadata to a collection to record application-level information such as the embedding model used for its vectors.
 
-- Record strict-mode limits and migrate the deprecated RSS guard to global
-  quotas.
-- Test conflict, missing-point, and existing-point paths for every write mode.
-- Monitor queue pressure under ingestion, optimization, and replica recovery.
-- Inventory named-vector coverage before removing a schema field.
-- Reconcile shard keys through the API before and after tenant promotion.
-- Define automation-versus-UI ownership for metadata and payload indexes.
-- Validate each component's memory mode against collection-level usage data.
+*Source: 1.19.0-update-2.*
+
+View and edit collection metadata in the Web UI.
+
+### Collection creation time
+
+*Source: 2026-10-qdrant-qdrant-release-notes.*
+
+Collection info returns the recorded creation timestamp in `created_at`. [Collection info](https://qdrant.tech/documentation/manage-data/collections/#collection-info)
+
+### Collection creation command preview
+
+*Source: 1.17.0-update-2.*
+
+The Web UI's Create Collection dialog previews the exact command it will run.
+
+### Web UI bulk collection deletion
+
+*Source: 1.19.0-update-2.*
+
+Select multiple collections in the Web UI to delete them together.
+
+## Point updates and write limits
+
+### Conditional point updates
+
+*Source: 1.16.0.*
+
+Supply an update filter to check the existing point's payload before applying a change. For optimistic concurrency, require the stored `version` to equal the value the caller read and increment it in the same update. A stale write then leaves the point unchanged.
+
+### Insert-only, update-only, and upsert modes
+
+*Source: 1.17.0.*
+
+Use insert-only mode to create points whose IDs are absent, or update-only mode to change points whose IDs already exist.
+
+*Source: github-releases.*
+
+The `update_mode` parameter added in 1.17.0 accepts `upsert`, `update`, and `insert`. [Update mode](https://qdrant.tech/documentation/concepts/points/#update-mode)
+
+### Dimension validation for asynchronous upserts
+
+*Source: 1.18.1.*
+
+Asynchronous upserts now reject vector dimension mismatches before writing the update to the write-ahead log (WAL).
+
+### Filter-based updates in the write-ahead log
+
+*Source: 1.19.0-update-2.*
+
+The server resolves filter-based updates to point IDs before writing the operation to the write-ahead log, so replay uses the IDs selected for the original update.
+
+### Segment size limits for filter-based updates
+
+*Source: 1.19.1.*
+
+Filter-based updates now honor the optimizer's `max_segment_size` setting.
+
+### Parallel updates per shard
+
+*Source: github-releases.*
+
+Version 1.17.0 caps parallel updates at 64 per shard. This limits how much write concurrency a single shard can use.
+
+### Update request timeout
+
+*Source: 1.18.0-update-2.*
+
+Update requests have a default timeout of 60 seconds.
+
+## Write queues and indexing pressure
+
+### Update queue backpressure and default capacity
+
+*Source: 1.17.0.*
+
+The update queue tracks up to one million pending changes. When the queue fills, it slows incoming writes.
+
+*Source: 1.19.0-update-2.*
+
+The default update queue capacity drops from 1,000,000 to 200 pending updates, so writes encounter queue backpressure sooner at the default setting.
+
+### Throttling for indexed-only search
+
+*Source: 1.17.0.*
+
+Enable the `prevent_unoptimized` optimizer setting to throttle updates to the indexing rate. This limits the buildup of large unoptimized segments whose points indexed-only queries can temporarily miss.
+
+### Deferred point updates
+
+*Source: 1.17.1.*
+
+With `prevent_unoptimized` enabled, the server can defer point updates before applying and optimizing them.
+
+*Source: 1.18.0-update-2.*
+
+The update queue can keep processing other operations while waiting for deferred point updates.
+
+### Multivector optimization with `prevent_unoptimized`
+
+*Source: 1.18.2.*
+
+The optimizer can now process multivectors with `prevent_unoptimized` enabled without getting stuck in the previous loop.
+
+## Tenant sharding and resharding
+
+### Tiered multitenancy and tenant promotion
+
+*Source: 1.16.0.*
+
+Use user-defined sharding with a shared fallback shard for small tenants and dedicated shards for large tenants. Supply a shard key selector when inserting or querying points so requests route to the tenant's dedicated shard when present and to the shared shard otherwise. Use a tenant payload filter on queries that can reach the shared shard. A tenant can move to a dedicated shard while reads and writes continue through the same selector.
+
+### User-defined shard-key listing
+
+*Source: 1.17.0.*
+
+Use the shard-key listing API to enumerate the user-defined shard keys in a collection.
+
+### Replicated shard keys for tiered multitenancy
+
+*Source: 1.17.1.*
+
+Creating an uninitialized shard key for a tiered multitenancy setup now works with a replication factor greater than one.
+
+### Automatic shard count in small clusters
+
+*Source: 2026-10-qdrant-qdrant-release-notes.*
+
+In clusters with at least three nodes, automatic sharding assigns two shards per node while the cluster has fewer collections than nodes. [Automatic shard distribution](https://github.com/qdrant/qdrant/pull/11255)
+
+### Web UI resharding and progress
+
+*Source: 1.17.0.*
+
+In managed cloud deployments, collections can be resharded from the Web UI.
+
+*Source: 1.19.0-update-2.*
+
+The Web UI displays progress for ongoing resharding operations.
+
+### Resharding retries and scale-down writes
+
+*Source: 1.18.0-update-2.*
+
+Resharding operations are idempotent and can be repeated after a crash. Once scale-down commits its write hash ring, writes route to the shards in the new ring.
+
+### Shard-key queries during resharding
+
+*Source: 1.18.3-update-2.*
+
+This release fixes errors that could occur when queries specify shard keys during resharding, so applications can keep using shard keys while the operation runs.
+
+### Retrying a shard transfer abort during resharding
+
+*Source: 1.18.2.*
+
+Aborting a shard transfer during resharding is now idempotent, so an abort can be retried.
+
+### Collection operations during shard transfers
+
+*Source: 1.17.1.*
+
+Collection-level operations now handle locking during shard transfers correctly. They can also run when the collection contains a dummy shard.
+
+## Payload index maintenance
+
+### Payload indexes in empty sharded collections
+
+*Source: 1.17.0-update-2.*
+
+You can create a payload index in an empty collection that uses user-defined sharding.
+
+### Changing payload index storage
+
+*Source: 1.18.2.*
+
+Changing a payload index's `on_disk` flag no longer triggers an index rebuild.
+
+### Per-element indexes for arrays of objects
+
+*Source: 2026-10-qdrant-qdrant-release-notes.*
+
+Set the new `nested` parameter when creating a payload index on an array of objects to index individual elements for nested conditions. [Per-element payload indexes](https://qdrant.tech/documentation/manage-data/indexing/#per-element-index-for-arrays-of-objects)
+
+### Web UI payload index management
+
+*Source: 1.19.0-update-2.*
+
+Use the Web UI to manage payload indexes and their configuration.
+
+## Structured payload filters
+
+### Integer payload indexes and floating-point values
+
+*Source: 1.17.0-update-2.*
+
+An integer payload index now includes whole-number JSON values written as floats, such as `3.0`.
+
+*Source: 1.18.1.*
+
+Range filters on fields with an integer payload index now handle floating-point values correctly.
+
+### Empty exclusion lists with a payload index
+
+*Source: 1.18.1.*
+
+An empty `match.except` list now matches any indexed value for the field. For example, `{"key": "category", "match": {"except": []}}` allows every indexed category value.
+
+### Empty `match.any` lists on integer indexes
+
+*Source: 1.18.2.*
+
+A field condition with an empty `match.any` list is now accepted for a field with an integer payload index.
+
+```json
+{"key": "category_id", "match": {"any": []}}
+```
+
+### Large and empty min_should filters
+
+*Source: 1.17.1.*
+
+A `min_should` filter can now contain a large list of conditions without triggering the previous server panic.
+
+*Source: 1.19.0-update-2.*
+
+An empty `min_should` condition list with a positive `min_count` matches no points.
+
+### Null matching on unindexed payload fields
+
+*Source: 1.19.1.*
+
+An `is_null` condition now matches explicit JSON nulls on unindexed payload fields.
+
+### Minute-precision datetimes
+
+*Source: 1.18.0-update-2.*
+
+The datetime parser accepts values in `YYYY-MM-DDTHH:MM` format, such as `2026-05-11T15:04`.
+
+### Slice filtering
+
+*Source: 1.19.0-update-2.*
+
+Use a slice condition to divide a scroll into deterministic subsets or to take a repeatable sample of points. [Slice filtering](https://qdrant.tech/documentation/search/filtering/#slice)

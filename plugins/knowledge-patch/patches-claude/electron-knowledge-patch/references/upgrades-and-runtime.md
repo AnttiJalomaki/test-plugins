@@ -1,96 +1,140 @@
 # Upgrades and Runtime
 
-## Embedded runtime stack
+## Platform requirements and upgrade targets
 
-Use the exact embedded versions when evaluating Chromium, Node.js, or V8 behavior.
+### macOS minimum versions
 
-| Electron batch | Chromium | Node.js | V8 | Change from the preceding Electron line |
-| --- | --- | --- | --- | --- |
-| 34.0.0 | `132.0.6834.83` | `20.18.1` | `13.2` | Chromium 130→132, Node.js `20.18.0`→`20.18.1`, V8 13.0→13.2 |
-| 35.0.0 | `134.0.6998.44` | `22.14.0` | `13.5` | Chromium 132→134, Node.js `20.18.1`→`22.14.0`, V8 13.2→13.5 |
-| 36.0.0 | `136.0.7103.48` | `22.14.0` | `13.6` | Chromium 134→136 and V8 13.5→13.6; Node.js unchanged |
-| 37.0.0 | `138.0.7204.35` | `22.16.0` | `13.8` | Chromium 136→138, Node.js `22.14.0`→`22.16.0`, V8 13.6→13.8 |
-| 38.0.0 | `140.0.7339.41` | `22.18.0` | `14.0` | Chromium 138→140, Node.js `22.16.0`→`22.18.0`, V8 13.8→14.0 |
-| 39.0.0 | `142.0.7444.52` | `22.20.0` | `14.2` | Chromium `140.0.7339.41`→`142.0.7444.52`, Node.js `22.18.0`→`22.20.0`, V8 14.0→14.2 |
-| 40.0.0 | `144.0.7559.60` | `24.11.1` | `14.4` | Chromium `142.0.7444.52`→`144.0.7559.60`, Node.js `22.20.0`→`24.11.1`, V8 14.2→14.4 |
-| 41.0.0 | `146.0.7680.65` | `24.14.0` | `14.6` | Chromium `144.0.7559.60`→`146.0.7680.65`, Node.js `24.11.1`→`24.14.0`, V8 14.4→14.6 |
-| 42.0.0 | `148.0.7778.96` | `24.15.0` | `14.8` | Chromium `146.0.7680.65`→`148.0.7778.96`, Node.js `24.14.0`→`24.15.0`, V8 14.6→14.8 |
-| 43.0.0 | `150.0.7871.46` | `24.17.0` | `15.0` | Chromium `148.0.7778.96`→`150.0.7871.46`, Node.js `24.15.0`→`24.17.0`, V8 14.8→15.0 |
+*Electron 38.0.0.*
 
-## Upgrade targets and support windows
+Electron 38 requires macOS 12 (Monterey) or later.
 
-The initial Electron 41 package received high-priority fixes; target `41.0.2`
-rather than `41.0.0` when adopting that major.
+*Attribution: `breaking-changes`.*
 
-Each major ends support for the line three majors behind it:
+Electron 44 requires macOS 13 (Ventura) or later.
 
-| Milestone | Line reaching end of support | Supported lines stated at that milestone |
-| --- | --- | --- |
-| 34.0.0 | 31 | 34, 33, 32 |
-| 35.0.0 | 32 | 35, 34, 33 |
-| 36.0.0 | 33 | 36, 35, 34 |
-| 37.0.0 | 34 | 37, 36, 35 |
-| 38.0.0 | 35 | 38, 37, 36 |
-| 39.0.0 | 36 | 39, 38, 37 |
-| 40.0.0 | 37 | 40, 39, 38 |
-| 41.0.0 | 38 | — |
-| 42.0.0 | 39 | — |
-| 43.0.0 | 40 | — |
+### 32-bit binaries and companion artifacts
 
-## Operating-system requirements
+*Electron 43.0.0.*
 
-### macOS minimums
+Electron 43 is the last series with prebuilt binaries for Windows x86 (`win32-ia32`) and Linux ARM (`linux-armv7l`). Support for those targets ends with Electron 43 in January 2027.
 
-Electron 38.0.0 drops macOS 11 Big Sur and requires macOS 12 Monterey or later.
-Older Electron releases can continue to run on Big Sur.
+*Attribution: `breaking-changes`.*
 
-The forward `breaking-changes` guidance says Electron 44 drops Monterey and
-requires macOS 13 Ventura or later. Older Electron releases can continue to run
-on Monterey.
+Starting with Electron 44, releases for Windows x86 and Linux ARMv7 no longer include `chromedriver`, `mksnapshot`, or `ffmpeg`. The Electron headers CDN stops publishing Windows x86 `node.lib` as well.
 
-### Linux display and toolkit defaults
+### Upgrade target
 
-Since 36.0.0, GTK 4 is the default on GNOME. Native components that load GTK 2/3
-symbols can fail because GTK generations cannot coexist. Force GTK 3 before app
-startup when necessary:
+*Electron 41.0.0.*
 
-```js
-app.commandLine.appendSwitch('gtk-version', '3');
-```
+When upgrading to Electron 41, install `41.0.2` to pick up the high-priority fixes that followed `41.0.0`.
 
-The equivalent CLI is `electron --gtk-version=3`.
+## Installing and downloading Electron
 
-Since 38.0.0, `ELECTRON_OZONE_PLATFORM_HINT` is removed and Chromium's
-`--ozone-platform` defaults to `auto`. A Wayland session therefore runs native
-Wayland by default; use `--ozone-platform=x11` to retain Xwayland behavior.
+### Electron binary installation
 
-## Installation and distributable artifacts
+*Electron 42.0.0.*
 
-### Lazy binary installation
-
-Since 42.0.0, the `electron` npm package downloads its binary on the first run of
-its main bin script instead of from `postinstall`. `--ignore-scripts` installs are
-supported, and `install-electron` can fetch explicitly:
+The npm package downloads its binary into `node_modules` the first time its CLI runs, for example through `npx electron`. Package installation supports `--ignore-scripts`, and `ELECTRON_SKIP_BINARY_DOWNLOAD` has been removed. To fetch the binary during setup, run the installer explicitly.
 
 ```sh
-npm install electron --save-dev --ignore-scripts
+npm install --save-dev --ignore-scripts electron
 npx install-electron
 ```
 
-`ELECTRON_SKIP_BINARY_DOWNLOAD` is removed. Use `ELECTRON_INSTALL_PLATFORM` and
-`ELECTRON_INSTALL_ARCH` for cross-platform or cross-architecture binary targets.
+Set `ELECTRON_INSTALL_PLATFORM` and `ELECTRON_INSTALL_ARCH` when downloading a binary for a different target.
 
-### Debug-symbol format
+```sh
+ELECTRON_INSTALL_PLATFORM=win32 ELECTRON_INSTALL_ARCH=arm64 npx install-electron
+```
 
-Since 40.0.0, macOS dSYM archives use xz compression. Consumers of `dsym.zip`
-must accept `dsym.tar.xz`.
+### Proxy support during Yarn installation
 
-### 32-bit sunset
+*Electron 43.0.0.*
 
-Electron 43.0.0 is the final series with Windows x86 (`win32-ia32`) and Linux
-ARMv7 (`linux-armv7l`) prebuilt binaries. Support ends when that series reaches
-end of life in January 2027.
+Using a proxy is now supported when installing Electron with `yarn install`.
 
-The `breaking-changes` guidance also says Electron 44 stops publishing 32-bit
-`chromedriver`, `mksnapshot`, and `ffmpeg` companion artifacts and stops
-publishing Windows x86 `node.lib` on the Electron headers CDN.
+### Binary installation when native ZIP extraction is blocked
+
+*Attribution: `41.10.5-43.4.1`.*
+
+Electron 43.4.1 can complete installation through npm when the OS blocks the native ZIP extractor from loading, for example under Windows Smart App Control.
+
+### Linux ARM download names
+
+*Attribution: `breaking-changes-part-002`.*
+
+Starting with Electron 2.0, use `electron-v<version>-linux-armv7l.zip` in scripts that download the Linux ARMv7 build. The duplicate `electron-v<version>-linux-arm.zip` filename was retired.
+
+### macOS debug-symbol archives
+
+*Electron 40.0.0.*
+
+macOS debug symbols now ship as `dsym.tar.xz` instead of `dsym.zip`. Update symbol download and extraction scripts to expect the new suffix and extract it with an xz-capable tool, for example `tar -xJf dsym.tar.xz`.
+
+## Native builds and runtime configuration
+
+### C++20 for native add-ons
+
+*Attribution: `breaking-changes-part-001`.*
+
+Starting in Electron 33, build native add-ons in C++20 mode. Build images using GCC 9 or earlier may need GCC 10 or later.
+
+### Custom V8 snapshots in the main process
+
+*Attribution: `41.10.5-43.4.1`.*
+
+Electron 42.9.3 and 43.4.1 restore main-process support for custom V8 snapshots on macOS arm64, Linux x64, and Windows x64. This applies to `electron-mksnapshot` and the `loadBrowserProcessSpecificV8Snapshot` fuse.
+
+### WebAssembly trap-handler fuse
+
+*Electron 41.0.0.*
+
+Enable the `WasmTrapHandlers` fuse to use V8 trap handlers for WebAssembly.
+
+### Assets directory
+
+*Electron 38.0.0.*
+
+Use `app.getPath('assets')` to locate the assets directory used by Electron to resolve resources.
+
+### Command-line case handling
+
+*Electron 36.0.0.*
+
+`app.commandLine` lowercases switches and arguments. Read app-specific arguments from `process.argv` to preserve their original case. Switches added through `app.commandLine` stay in the main process.
+
+### Disable Node's global navigator
+
+*Electron 37.0.0.*
+
+Electron accepts the Node flag `--no-experimental-global-navigator` to disable Node's global `navigator`.
+
+### Node.js TypeScript transformation
+
+*Electron 41.0.0.*
+
+Electron accepts the Node.js `--experimental-transform-types` flag to transform TypeScript constructs that require JavaScript output.
+
+### Read-only runtime versions
+
+*Attribution: `breaking-changes-part-002`.*
+
+In Electron 2.0, `process.versions.electron` and `process.versions.chrome` become read-only.
+
+## Embedded runtime versions
+
+| Electron | Chromium | Node.js | V8 |
+| --- | --- | --- | --- |
+| 34.0.0 | `132.0.6834.83` | `20.18.1` | `13.2` |
+| 35.0.0 | `134.0.6998.44` | `22.14.0` | `13.5` |
+| 36.0.0 | `136.0.7103.48` | `22.14.0` | `13.6` |
+| 37.0.0 | `138.0.7204.35` | `22.16.0` | `13.8` |
+| 38.0.0 | `140.0.7339.41` | `22.18.0` | `14.0` |
+| 39.0.0 | `142.0.7444.52` | `22.20.0` | `14.2` |
+| 40.0.0 | `144.0.7559.60` | `24.11.1` | `14.4` |
+| 41.0.0 | `146.0.7680.65` | `24.14.0` | `14.6` |
+| 42.0.0 | `148.0.7778.96` | `24.15.0` | `14.8` |
+| 43.0.0 | `150.0.7871.46` | `24.17.0` | `15.0` |
+| 45.0.0 | `156.0.8078.48` | `24.22.0` | `15.6` |
+
+Electron 42 has reached end of support. (Attribution: `2026-10-electron-release-notes-1`.)

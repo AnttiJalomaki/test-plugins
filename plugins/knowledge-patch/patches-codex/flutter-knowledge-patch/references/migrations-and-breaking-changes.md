@@ -1,90 +1,70 @@
 # Migrations and breaking changes
 
-## Removed build and generated artifacts
+## Standalone design libraries
 
-- Migrate Android Gradle application from the imperative script to declarative
-  plug-ins and migrate Android v1 embedding code to v2 (3.29.0,
-  `breaking-change-guides`).
-- Stop selecting the removed web HTML renderer (3.29.0), importing synthetic
-  `package:flutter_gen` output, or producing iOS SkSL warm-up bundles (3.32.0).
-- `.flutter-plugins` is gone; read `.flutter-plugins-dependencies` instead. Direct
-  dependency checks cannot be disabled (3.35.0).
-- The SDK-root `version` file and default `AssetManifest.json` generation are gone;
-  use `bin/cache/flutter.version.json` and avoid assuming a legacy manifest exists
-  (`3.38-guide`).
+### Bundled design-library deprecation and standalone migration
 
-## Theme and component type migrations
+(2026-11-flutter-release-notes)
 
-- Replace `ThemeData.dialogBackgroundColor` with
-  `DialogThemeData.backgroundColor`, and move
-  `ButtonStyleButton.iconAlignment` into `ButtonStyle.iconAlignment` or
-  `styleFrom` (3.29.0).
-- Replace `ThemeData.indicatorColor` with `TabBarThemeData.indicatorColor`.
-  `cardTheme`, `dialogTheme`, and `tabBarTheme` values use `CardThemeData`,
-  `DialogThemeData`, and `TabBarThemeData` (`3.32-guide`).
-- Remaining component theme values, including app-bar, bottom-app-bar, and input
-  decoration themes, use their data-oriented `...ThemeData` forms
-  (`3.35-guide`).
-- Replace `Switch.activeColor` with `activeThumbColor`; replace deprecated
-  `AppBarTheme.color`/`AppBarThemeData.color` with `backgroundColor` (3.35.0).
-- Cupertino dynamic-color convenience methods such as `withAlpha` and
-  `withOpacity` are deprecated; use standard `Color` APIs (`3.38-guide`).
+Flutter 3.50 formally deprecates the Material and Cupertino libraries bundled in the SDK. [Migration guide](https://docs.flutter.dev/release/breaking-changes/material-ui-and-cupertino-ui)
 
-## Widget and form contracts
+(3.44)
 
-- `PipelineOwner` is `base`: external custom types must extend it with an allowed
-  `base`, `final`, or `sealed` class modifier, not implement it (3.32.0).
-- Replace `CupertinoButton.minSize` with independent `minWidth` and `minHeight`.
-  Replace `Tooltip.height` with `Tooltip.constraints` (3.32.0).
-- Put `Form` in `SliverToBoxAdapter` rather than using it directly in a
-  `CustomScrollView`. Replace
-  `DropdownButtonFormField.value` with `initialValue` (`3.35-guide`).
-- Put radio group state and change handling in `RadioGroup`; per-radio
-  `groupValue` and `onChanged` are deprecated (`3.35-guide`).
-- Configure `Expansible` timing and curves through `AnimationStyle` (3.41.0).
-- `DropdownMenu<T>` requires non-nullable `T` (3.41.0). Express a
-  `DropdownButton`'s enabled state with `enabled`, independently of `onChanged`
-  (`breaking-change-guides`).
-- Remove colored wrappers around `ListTile` that trigger the Flutter 3.44 debug
-  error. Variable fonts now use `FontWeight` as their weight-axis value starting
-  in Flutter 3.41 (`breaking-change-guides`).
+Flutter 3.44 freezes the Material and Cupertino libraries bundled in the SDK. The next stable release is scheduled to deprecate those copies as the independently versioned `material_ui` and `cupertino_ui` packages become available for migration. [Code freeze](https://blog.flutter.dev/flutters-material-and-cupertino-code-freeze-d32d94c59c38) · [Package transition](https://github.com/flutter/flutter/issues/172932)
 
-## Renamed members and callbacks
+(3.47)
 
-- Replace `ExpansionTileController` with `ExpansibleController`
-  (`3.32-guide`).
-- Replace separated-list `findChildIndexCallback` with `findItemIndexCallback`.
-  Replace `InputDecoration.maintainHintHeight` with `maintainHintSize`
-  (`breaking-change-guides`).
-- Replace `ReorderableListView.onReorder` with `onReorderItem`; its `newIndex`
-  already accounts for removal before reinsertion. Audit custom `RawMenuAnchor`
-  logic because close-callback ordering changed (`3.44-guide`).
-- Replace deprecated Cupertino sheet `builder`/`pageBuilder` with
-  `scrollableBuilder`, which supplies the coordinated controller (`3.44-guide`).
-- Replace `OverlayPortal.targetsRootOverlay` with `OverlayPortal` and
-  `overlayLocation: OverlayChildLocation.rootOverlay` (`3.38-guide`).
+The `material_ui` and `cupertino_ui` 1.0 packages are available as an opt-in migration. Run the fix to rewrite SDK design-library imports. If the dependency update fails, add the packages you use with `flutter pub add material_ui` or `flutter pub add cupertino_ui`, then rerun the fix.
 
-## Final classes and removals
+```sh
+dart fix --apply --code=migrate_design_widgets
+```
 
-- `IconData` and `TextDecoration` are final; use instances or composition.
-  `ExtendSelectionByPageIntent` is removed. Remove the `bounded` argument from
-  `ImageFilterConfig.blur` (3.44.0).
-- Remove `SemanticsConfiguration`/`SemanticsNode` elevation and thickness
-  properties (`3.35-guide`).
-- The `plugin_ffi` template is deprecated in favor of the standard plug-in
-  template with FFI support; Objective-C plug-in generation is deprecated in favor
-  of Swift (`3.44-guide`, 3.38.0).
+For published packages, ship the migration as a major release. Deprecation of the SDK design libraries is scheduled for the November stable release. [Material UI](https://pub.dev/packages/material_ui) · [Cupertino UI](https://pub.dev/packages/cupertino_ui)
 
-## Behavior changes to retest
+### Material compatibility bridge
 
-- Route removal now calls `didComplete`, so futures and custom lifecycle work run
-  after `Navigator.removeRoute` (3.32.0).
-- Corrected underdamped `SpringDescription` math changes motion when mass is not 1,
-  especially near critical damping; retune parameters if old motion is required
-  (`3.32-guide`).
-- `SnackBar` with an action no longer auto-dismisses (`3.38-guide`).
-- `ImageFilter.blur` chooses tile mode automatically when omitted; specify one if
-  edge sampling must remain fixed (`breaking-change-guides`).
-- Edge-to-edge system UI is the Android default, large screens increasingly ignore
-  orientation/resizability restrictions, and integrations cannot restore separate
-  mobile UI/platform threads.
+(3.47)
+
+If a dependency still imports the SDK's Material library, wrap your app's routed content in `MaterialUiCompatibilityBridge` from `package:material_ui/material_ui.dart`.
+
+```dart
+MaterialApp(
+  builder: (context, child) => MaterialUiCompatibilityBridge(child: child!),
+  home: const SizedBox.shrink(),
+)
+```
+
+### Standalone design localizations
+
+(3.47)
+
+With standalone Material, set `MaterialApp(localizationsDelegates: GlobalMaterialLocalizations.delegates)` using the delegate list from `package:material_ui/material_ui.dart`. The list includes the Material, Cupertino, and Widgets delegates. The standalone Cupertino package also provides its own translated strings and delegates.
+
+## Framework types and removed APIs
+
+### PipelineOwner subclassing
+
+(3.32.0)
+
+`PipelineOwner` is now a Dart `base` class. Declare subclasses outside Flutter's library as `base`, `final`, or `sealed`, for example `final class AppPipelineOwner extends PipelineOwner {}`. Code that used `implements PipelineOwner` must extend it or use composition.
+
+### Constant icon data
+
+(3.44.0)
+
+Create custom icon definitions as constants, for example `const IconData(0xe001, fontFamily: 'MyIcons')`. `IconData` is now `final`, so external code must use composition for additional icon metadata. [IconData restrictions](https://github.com/flutter/flutter/pull/181345)
+
+### `describeEnum` removal
+
+(flutter-flutter-breaking-changes-current)
+
+Flutter 3.47 removes `describeEnum`. For an enum value, replace `describeEnum(value)` with `value.name`. [Enum migration](https://docs.flutter.dev/release/breaking-changes/remove-describeEnum)
+
+## Package support
+
+### Scheduled package support changes
+
+(3.29.0)
+
+Flutter announced April 30, 2025 as the planned end of its support for `ios_platform_images`, `css_colors`, `palette_generator`, `flutter_image`, `flutter_adaptive_scaffold`, and `flutter_markdown`.

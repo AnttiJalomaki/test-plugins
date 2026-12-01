@@ -1,72 +1,154 @@
 # Authentication and Sessions
 
-Use this reference for identity data, AuthKit customization, applications,
-providers, invitations, sessions, email lifecycle, and OAuth configuration.
+SDK release numbers in this reference refer to the WorkOS Node SDK.
 
-## Identity and metadata
+## PKCE and authorization URL options
 
-User and organization metadata, including external ID, can be edited in the
-dashboard. AuthKit supports custom metadata, external ID, and JWT templates.
+### PKCE for Node public clients
 
-At the SDK level, `Profile`, `User`, and `Actions` expose `name`; User
-Management values carry `signalsId`; and organization memberships expose
-`directoryManaged`. Authentication event deserialization preserves SSO
-context.
+Initialize with only a client ID in a browser, mobile app, or CLI. Open the returned `url` for sign-in and keep `codeVerifier` in secure on-device storage until the callback, including across app restarts.
 
-## Presentation and localization
+```ts
+import { WorkOS } from '@workos-inc/node';
 
-AuthKit is localized in 90 languages. Embedded widgets can translate into the
-user's preferred language, and the sign-in interface identifies the last-used
-login method. Customize authentication UI with CSS and Google Fonts.
+const clientId = 'client_...';
+const sdk = new WorkOS({ clientId });
 
-## Applications and platform embedding
+function beginSignIn() {
+  return sdk.userManagement.getAuthorizationUrlWithPKCE({
+    provider: 'authkit',
+    redirectUri: 'myapp://callback',
+    clientId,
+  });
+}
 
-WorkOS can manage identity and users across multiple applications. A platform
-can embed AuthKit into each application created on that platform.
+function exchangeCode(code: string, codeVerifier: string) {
+  return sdk.userManagement.authenticateWithCode({ clientId, code, codeVerifier });
+}
+```
 
-## Authentication providers
+### PKCE for Node confidential clients
 
-AuthKit has built-in Intuit and Vercel providers. Sign in with Slack provides a
-hosted Slack sign-in option without requiring a separate Slack OAuth flow.
+Use the same flow with `new WorkOS('sk_...')` on the server. When `authenticateWithCode()` receives `codeVerifier`, it sends both `client_secret` and `code_verifier`.
 
-Identity deserialization normalizes GitHub's provider value to `GitHubOAuth`,
-not `GithubOAuth`.
+### User Management authorization URL options (since 10.10.0)
 
-## Authorization URL inputs
+User Management's `getAuthorizationUrl()` supports the `max_age` parameter and accepts `invitationToken` in its options.
 
-The Node SDK's `getAuthorizationUrl` accepts:
+### Agent claim nonce in authorization URLs
 
-- `claimNonce` for nonce-bound claims;
-- `invitationToken` for invitation flows; and
-- `max_age` for requested authentication age.
+From v8.9.0, forward the claim nonce as `sdk.userManagement.getAuthorizationUrl({ ...options, claimNonce })`, where `options` contains the rest of the authorization URL settings.
 
-Standalone SSO authorization URLs accept `provider_scopes`, and their token
-responses can include `oauth_tokens`.
+### Signals IDs in User Management (since 10.10.0)
 
-## Invitations and email lifecycle
+User Management APIs accept `signalsId`.
 
-Invitations accept `role_slug`. Two additional invitation events allow pending
-invitation changes to be tracked.
+## Session cookies and token validation
 
-AuthKit keeps a user's email synchronized with the social provider. Email can
-also be changed through the API or dashboard. Password-history policy can
-reject reuse of up to 10 previous passwords.
+### User access tokens in session cookies
 
-## Session management
+From v12.2.0, session-cookie authentication requires a user access token. [Release change](https://github.com/workos/workos-node/issues/1753)
 
-Session APIs list active sessions and revoke an individual session by ID.
+### CookieSession root import
+
+From v8.8.0, import `CookieSession` directly from `@workos-inc/node`.
+
+### Cookie-session refresh failures (since 10.10.0)
+
+`CookieSession.refresh()` distinguishes transient failures from terminal ones, so callers can decide whether to retry the refresh.
+
+### Refreshed user and impersonator
+
+From v10.14.0, a successful `CookieSession.refresh()` returns the refreshed `user` and `impersonator`. Use those values to update the application session. [Release change](https://github.com/workos/workos-node/issues/1708)
+
+### Session token issuer validation
+
+From v10.14.0, set the optional `issuer` in the session token validation options to require tokens from that issuer. [Release change](https://github.com/workos/workos-node/issues/1694)
+
+### Access token verification
+
+v12.0.0 exposes `verifyAccessToken()` on the User Management module for verifying access tokens. [Release change](https://github.com/workos/workos-node/issues/1733)
+
+### JWT algorithm allowlist
+
+From v12.4.1, JWT verification rejects algorithms outside the SDK's explicit allowlist. [Release change](https://github.com/workos/workos-node/issues/1775)
+
+### Logout URLs for expired sessions
+
+Starting in v12.3.0, `getLogoutUrl()` can build a logout URL after the session's access token expires. [Release change](https://github.com/workos/workos-node/issues/1756)
+
+## Authentication data and error handling
+
+### Optional TOTP data on listed authentication factors (since 10.10.0)
+
+`totp` is optional on `AuthenticationFactor` values returned by list operations. Check that the field is present before reading its contents.
+
+### Authentication method in action contexts (since 10.10.0)
+
+Action handlers can read the authentication method from the action context.
+
+### Profile, user, and action names
+
+The Profile, User, and Actions interfaces expose a `name` field from v10.1.0.
+
+### Authentication error typing
+
+v9 types server and authentication errors. Use v9.1.1 or later for typed `AuthenticationErrorData` payloads and coverage of all its variants by `isAuthenticationErrorData`.
+
+### GitHub identity provider value
+
+From v9.0.0, compare the deserialized GitHub identity provider value to `GitHubOAuth`. The SDK normalizes the earlier spelling `GithubOAuth`.
+
+## User and session lifecycle
+
+### Session administration
+
+Use the Sessions API to list active sessions or revoke a session by ID.
+
+### Organization context on token refresh
+
 AuthKit token refresh remembers the most recently used organization.
-`CookieSession` is exported from the Node package root.
 
-When calling `CookieSession.refresh()` under the SDK contract attributed to
-`10.10.0`, distinguish retryable transient failures from terminal refresh
-failures rather than treating every failure identically.
+### User email changes
 
-Action contexts expose the authentication method, so action handlers can
-inspect how the active authentication was performed (`10.10.0`).
+Change a user's email through the API or Dashboard. AuthKit also syncs email changes from the user's social sign-in provider.
 
-## OAuth and redirect configuration
+### Password history
 
-Custom OAuth scopes are configurable in the dashboard. Production redirect
-URIs may contain wildcards. Keep the application's dashboard redirect and
-logout settings aligned with deployed hosts and paths.
+Enable password history to reject up to 10 of a user's previously used passwords.
+
+### Invitation role
+
+From v9.1.0, the invitation schema supports `role_slug` for specifying a role on an invitation. [Schema change](https://github.com/workos/workos-node/issues/1567)
+
+### Invitation lifecycle events
+
+Two additional invitation events support tracking the state of pending invitations.
+
+### Authorized application endpoints
+
+User Management exposes endpoints for a user's authorized applications starting in v12.3.0. [Release change](https://github.com/workos/workos-node/issues/1755)
+
+## Sign-in providers and application configuration
+
+### Built-in sign-in providers
+
+AuthKit supports Intuit and Vercel as built-in sign-in providers. It also supports signing users in to your application through the Vercel Marketplace.
+
+### Sign in with Slack in AuthKit
+
+AuthKit supports Slack as a sign-in provider, so your app can offer a Sign in with Slack button. [Slack sign-in guide](https://workos.com/blog/how-to-add-sign-in-with-slack-to-your-app-using-workos)
+
+### Multiple applications
+
+Manage identity and users across multiple applications in the same AuthKit setup.
+
+### Dashboard OAuth scopes
+
+Configure custom OAuth scopes in the Dashboard.
+
+### Production redirect URI wildcards
+
+Production environments support wildcards in redirect URI patterns.
+
+Source batches: `api-and-sdk-contracts`, `10.10.0`, `node-sdk-releases`, `2026-11-workos-workos-node-release-notes`, `2026-09-workos-workos-node-release-notes`, `2026-10-workos-workos-node-release-notes`, `product-changelog`, `engineering-and-product-blog`.

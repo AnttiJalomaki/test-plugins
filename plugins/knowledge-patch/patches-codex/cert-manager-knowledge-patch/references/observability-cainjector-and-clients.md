@@ -1,66 +1,101 @@
 # Observability, cainjector, and Clients
 
-## Metrics
+## Monitoring queries and endpoints
 
-### Certificate validity timestamps `(1.18)`
+### ACME request metrics use an `action` label
 
-Use these metrics for certificate validity monitoring:
+*Source batches: `1.19`.*
 
-- `certmanager_certificate_not_before_timestamp_seconds`
-- `certmanager_certificate_not_after_timestamp_seconds`
+`certmanager_acme_client_request_count` and `certmanager_acme_client_request_duration_seconds` replace `path` with `action`. Update dashboard and alert queries that filter or group by `path`. [Metric label change](https://github.com/cert-manager/cert-manager/pull/8109)
 
-### ACME request labels `(upgrade-1.19)`
+### Monitoring port names and fixed endpoints
 
-`certmanager_acme_client_request_count` and `certmanager_acme_client_request_duration_seconds` use bounded-cardinality label `action`; label `path` was removed. Update dashboards and alerts that query `path`. Reproducing its high-cardinality semantics requires a Prometheus relabeling or recording rule.
+*Source batches: `1.18`; `1.21`.*
 
-### Challenge status `(1.19)`
+In v1.18, the metrics Service and ServiceMonitor now reference ports by name. Use the Service port name when customizing a ServiceMonitor endpoint.
 
-`certmanager_certificate_challenge_status` exposes certificate challenge state for monitoring and alerting.
+Remove `prometheus.servicemonitor.targetPort`, `prometheus.servicemonitor.path`, and `prometheus.podmonitor.path` before upgrading because Helm rejects these keys. Update custom monitors that reference the old controller Service port `tcp-prometheus-servicemonitor` to use `http-metrics` and scrape `/metrics`. [Chart change](https://github.com/cert-manager/cert-manager/pull/8952)
 
-### Stable chart metrics label `(1.20)`
+### Stable Prometheus metrics label
 
-With Prometheus monitoring enabled, the metrics label is always `cert-manager`, independent of namespace and Helm release name.
+*Source batches: `1.20`.*
 
-### Fixed monitor endpoint `(upgrade-1.21)`
+When Helm-based Prometheus monitoring is enabled, the metrics label now has the fixed value `cert-manager`. Adjust selectors that used a namespace- or release-derived value. [Monitoring change](https://github.com/cert-manager/cert-manager/pull/8162)
 
-ServiceMonitor and PodMonitor path/port overrides were removed. Metrics use `/metrics` and port name `http-metrics`; update custom scrape configuration that used `tcp-prometheus-servicemonitor`.
+### Certificate validity metrics
 
-## Structured logging
+*Source batches: `1.18`.*
 
-### Context changes literal messages `(upgrade-1.17)`
+`certmanager_certificate_not_before_timestamp_seconds` and `certmanager_certificate_not_after_timestamp_seconds` expose the start and end of certificate validity as Unix timestamps in seconds.
 
-Log messages include more contextual structured data. Tools that match whole lines or literal message strings may need updated rules.
+### ACME challenge status metric
 
-## Cainjector bundle rotation
+*Source batches: `1.19`.*
 
-### Opt-in merging `(1.17)`
+Use `certmanager_certificate_challenge_status` to monitor certificate challenge status in Prometheus. [Metric addition](https://github.com/cert-manager/cert-manager/pull/7736)
 
-The `CAInjectorMerging` feature gate originally made cainjector merge new CA certificates into an injected bundle rather than replacing the existing certificate, preserving trust overlap during issuer rotation.
+### ClusterIssuer metrics in namespace-scoped deployments
 
-### Merging enabled by default `(1.19)`
+*Source batches: `1.21-update-2`.*
 
-`CAInjectorMerging` became beta and enabled by default. At this stage it could still be explicitly disabled when replacement behavior was required.
+The ClusterIssuer metrics collector now respects the enabled-controller configuration and stays off in namespace-only deployments. [Collector fix](https://github.com/cert-manager/cert-manager/pull/8822)
 
-### Merging and apply are unconditional `(1.21)`
+## Logs and Secret events
 
-`CAInjectorMerging` is GA and always enabled, so the feature gate cannot restore replacement semantics. Cainjector also always uses server-side apply; its `ServerSideApply` feature gate is deprecated.
+### Structured log messages
 
-### Ignore selected namespaces `(1.21)`
+*Source batches: `1.17`.*
 
-Use cainjector `--ignore-namespaces` to exclude namespaces while watching Secrets for CA injection.
+Some cert-manager messages changed to structured logging. Update filters and alerts that match the affected log strings literally.
 
-## Webhook resilience
+### Version and commit in startup logs
 
-### Resume after host suspension `(1.21)`
+*Source batches: `1.19-update-2`.*
 
-After system suspend or VM live migration, the webhook detects a missed serving-certificate renewal with wall-clock polling and recovers within one minute of resume.
+The controller, webhook, and cainjector log their version and Git commit at startup. Use these logs to identify the build running in each Pod. [Logging change](https://github.com/cert-manager/cert-manager/pull/8072)
 
-## Client behavior
+### Secret informer events and cosmetic logs
 
-### Type-safe server-side apply `(1.19)`
+*Source batches: `1.21-update-2`; `1.21.0`.*
 
-Generated apply-configuration types are available for cert-manager resources, allowing typed server-side apply clients rather than unstructured apply payloads.
+v1.21.1 fixes a v1.21.0 regression that dropped informer events for Secrets managed outside cert-manager and produced repeated log messages. [Secret watch fix](https://github.com/cert-manager/cert-manager/pull/9037)
 
-### Domain-qualified finalizers `(1.17)`
+For Secrets without a cert-manager label, v1.21.0 can repeatedly log `OnAdd missing Object`, `OnUpdate missing ObjectOld`, or `OnDelete missing Object`. These messages are cosmetic, and the Issuer and ClusterIssuer controllers are unaffected by this issue. [Known issue](https://github.com/cert-manager/cert-manager/issues/8994)
 
-`UseDomainQualifiedFinalizer` is beta and enabled by default, avoiding Kubernetes warnings caused by an unqualified finalizer.
+## CA injection
+
+### CA bundle merging lifecycle
+
+*Source batches: `1.17`; `1.19`; `1.21`.*
+
+In v1.17, set `CAInjectorMerging=true` on cainjector to merge new CA certificates into the existing injected bundle. This lets both CAs remain trusted during issuer rotation.
+
+In v1.19, `CAInjectorMerging` graduates to beta, so cainjector merges new CA certificates into the existing injected bundle by default. To restore replacement behavior, pass `--feature-gates=CAInjectorMerging=false` to cainjector. [Feature gate change](https://github.com/cert-manager/cert-manager/pull/8017)
+
+In v1.21, `CAInjectorMerging` graduates to GA and CA bundle merging is always enabled. Remove `CAInjectorMerging=false` from cainjector’s feature-gate settings. [Feature gate change](https://github.com/cert-manager/cert-manager/pull/8583)
+
+### Cainjector always uses server-side apply
+
+*Source batches: `1.21`.*
+
+Cainjector uses server-side apply unconditionally and deprecates the `ServerSideApply` feature gate. [Cainjector change](https://github.com/cert-manager/cert-manager/pull/8692)
+
+### Namespaces excluded from cainjector’s Secret watch
+
+*Source batches: `1.21`.*
+
+Pass `--ignore-namespaces=example` to cainjector to exclude a namespace when it watches Secrets used as injection sources. [Cainjector flag](https://github.com/cert-manager/cert-manager/pull/8614)
+
+## Go clients
+
+### Deprecated ObjectReference removed
+
+*Source batches: `1.21`.*
+
+Go clients using the deprecated `ObjectReference` declaration must update those references when adopting the v1.21 API. [API removal](https://github.com/cert-manager/cert-manager/pull/8625)
+
+### Typed server-side apply
+
+*Source batches: `1.19`.*
+
+Go clients can use the generated `applyconfigurations` to build type-safe server-side apply requests for cert-manager resources. [Client API change](https://github.com/cert-manager/cert-manager/pull/7866)

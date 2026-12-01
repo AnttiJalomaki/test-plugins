@@ -1,229 +1,220 @@
 ---
 name: hono-knowledge-patch
 description: Hono
-version: "4.12.0"
+version: "4.13.23"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Hono Knowledge Patch
+# Hono compatibility guidance
 
-## When to use this patch
+Load this skill when writing or updating Hono routes, RPC clients, validation,
+authentication, middleware, runtime adapters, JSX, streaming, static generation,
+or CLI usage. The quick reference highlights migrations and commonly used APIs;
+the topic references retain detailed behavior, examples, and fix requirements.
 
-Load this patch when writing, reviewing, debugging, or upgrading Hono applications,
-middleware, RPC clients, static generation, JSX, streaming, runtime adapters, or
-the Hono CLI.
-
-Before changing an existing project, inspect its `hono` and `@hono/*` versions in
-the package manifest and lockfile. Apply version-specific advice only when the
-installed dependency contains that behavior. Prefer the project's code, types,
-tests, and observed runtime behavior when they disagree with this guidance.
-
-Read the security reference before changing authentication, caching, static-file
-or SSG paths, CORS, IP restrictions, cookies, SSE, body limits, or JSX/CSS SSR.
-
-## Reference index
+## Topic references
 
 | Reference | Topics |
 | --- | --- |
-| [Routing and requests](references/routing-and-requests.md) | Route introspection, mounted apps, request parsing, proxy headers, slashes, locales, Unix sockets, router correctness |
-| [Client, RPC, validation, and testing](references/client-rpc-validation-testing.md) | `hc`, typed URLs and responses, serializers, validators, raw requests, test bindings |
-| [Security and authentication](references/security-and-auth.md) | JWT/JWK, Basic and Bearer Auth, cookies, CSP, bot blocking, CSRF, security floors |
-| [Middleware, runtimes, and integrations](references/middleware-runtimes-integrations.md) | Cache, CORS, compression, Pretty JSON, adapters, MCP, MIME, execution context, logging |
-| [Rendering, streaming, and SSG](references/rendering-streaming-ssg.md) | Streaming lifecycle, Service Workers, SSG plugins and mapping, JSX DOM, view transitions |
-| [Hono CLI](references/cli.md) | Documentation lookup, in-process requests, development serving, optimized router builds |
+| [Routing and requests](references/routing-and-requests.md) | Mounting, route inspection, HTTP methods, router restrictions, request bodies, context |
+| [Client, RPC, validation, and testing](references/client-rpc-validation-testing.md) | Response types, URLs, serialization, validators, project types, test clients |
+| [Security and authentication](references/security-and-auth.md) | JWT/JWK, Basic/Bearer Auth, cookies, CORS/CSRF, security headers, body limits, IP restrictions |
+| [Middleware, runtimes, and integrations](references/middleware-runtimes-integrations.md) | Adapter migration, WebSockets, Lambda, static files, caching, ETags, compression, negotiation, integrations |
+| [Rendering, streaming, and static generation](references/rendering-streaming-ssg.md) | JSX, DOM hooks, CSS, SSE, streaming errors, SSG plugins and output |
+| [Hono CLI](references/cli.md) | Installation, documentation search, in-process requests, serving, optimized builds |
 
-## Breaking changes, deprecations, and security floors
+## Migrations and changed requirements
 
-### Configure JWT and JWK algorithms explicitly
+### Runtime adapters and mounted handlers
 
-Starting with `4.11.4`, `jwt` requires one explicit `alg`, and JWK/JWKS
-middleware requires an `alg` array containing asymmetric algorithms. Never let
-an untrusted token header choose the verification algorithm.
+Starting in 4.13.10, install adapters separately and switch imports to
+`@hono/bun`, `@hono/deno`, `@hono/cloudflare-workers`, `@hono/aws-lambda`,
+`@hono/lambda-edge`, `@hono/netlify`, `@hono/vercel`, or `@hono/service-worker`.
+The corresponding `hono/<adapter>` imports still work in v4, are deprecated,
+and are scheduled for removal in v5. `@hono/bun` is ESM only;
+`@hono/deno` is also on JSR. The deprecated `hono/cloudflare-pages`
+adapter's migration path is Workers with static assets.
+
+Starting in 4.13.13, replace `app.mount('/legacy', handler)` with
+`app.all('/legacy/*', mount(handler))`, importing `mount` from `hono/mount`.
+The method is deprecated in v4 and scheduled for removal in v5.
+`app.fire()` is deprecated: import `fire` from `hono/service-worker`
+and call `fire(app)`; the adapter-package migration above also applies.
+
+### Authentication algorithms and credential types
+
+Starting in 4.11.4, `jwt()` requires one `alg`, and `jwk()` requires an
+`alg` array of allowed asymmetric algorithms. Match the issuer's signing setup.
 
 ```ts
-import { jwk } from 'hono/jwk'
 import { jwt } from 'hono/jwt'
+import { jwk } from 'hono/jwk'
 
 app.use('/session/*', jwt({ secret, alg: 'HS256' }))
-app.use('/admin/*', jwk({ jwks_uri, alg: ['RS256'] }))
+app.use('/api/*', jwk({ jwks_uri: 'https://issuer.example.com/jwks.json', alg: ['RS256'] }))
 ```
 
-Use `4.11.10` or newer on the 4.11 line. Use `4.12.28` or newer on the 4.12
-line, and never remain below `4.12.27`. These floors include fixes across IP
-restriction, caches, static paths, authentication, cookies, SSE, request bodies,
-CORS, and JSX/CSS rendering. See the security reference for the complete
-behavioral checklist.
+Starting in 4.12.21, JWT/JWK middleware require the Bearer scheme when reading
+`Authorization`. Starting in 4.13.22, `basicAuth()` throws at setup unless
+`username` and `password` are strings; check that environment variables are set.
 
-### Replace deprecated startup and SSG hooks
+### Cache keys, client methods, refs, and SSG hooks
 
-Start a Service Worker application with the standalone helper introduced in
-`4.8.0`; do not add new uses of `app.fire()`.
+`cache()` keys for all methods, including GET, use
+`/.hono/cache?__hono_cache_key=...`. Update purge logic that looks up the
+original URL and expect misses for entries stored before this change.
+QUERY keys include a SHA-256 digest of the body and its representation metadata.
 
-```ts
-import { fire } from 'hono/service-worker'
+In 4.11.5, `ClientRequest` drops `$all`; call `$get()`, `$post()`, or another
+concrete method. `RefObject<T>` has `current: T`: include null explicitly
+with `RefObject<T | null>` and give `useRef` an initial value such as
+`useRef(undefined)`.
 
-fire(app)
-```
+Legacy SSG hook options are deprecated. Register hooks through SSG plugins.
+When providing a custom `plugins` array, include `defaultPlugin()` explicitly
+to retain the HTTP-200-only output filter.
 
-Legacy SSG hook options are deprecated as of `4.9.0`. Pass `SSGPlugin` objects
-through `toSSG(..., { plugins })`. Supplying a custom plugin list disables the
-implicit default plugin, so add `defaultPlugin()` explicitly when its normal
-non-200 filtering is still required.
+## Routing and request security requirements
 
-### Treat changed wire and routing behavior as compatibility boundaries
+Starting in 4.13.14, a custom `getPath` cannot be combined with `strict: false`.
+Use strict routing with a custom path resolver. Mount paths reject suffix
+wildcards such as `/assets*` and duplicate parameter names starting in 4.13.16;
+4.13.18 also rejects optional regex parameters. Use 4.13.22 or later for
+corrected forwarding when custom `getPath` prepends a prefix, and for a `400`
+response if forwarding would change the path's meaning.
 
-- `hc` path and query values remain strings even if server validation coerces
-  them. Path parameters are not URL-encoded; encode ordinary values yourself.
-- JSON and form validators receive `{}` when `Content-Type` does not match the
-  target. Header-validator keys are lowercase.
-- Proxy handling follows RFC 9110 for hop-by-hop headers; do not depend on those
-  headers passing through unchanged.
-- Router fixes in `4.13.3` correct suffix wildcards and prevent wildcard routes
-  from overmatching path prefixes. Retest fallback and nested wildcard routes.
+After upgrading to 4.13.16, regenerate `PreparedRegExpRouter` data for the
+wildcard middleware fix. Custom route patterns matching an empty string throw
+`UnsupportedPathError`. Use 4.13.23 or later for TrieRouter with arbitrary
+HTTP method names, Bun behind a path-filtering reverse proxy, or `except()`
+with alternation in a route parameter constraint. Each alternative must match
+the complete parameter in both `except()` and TrieRouter constraints.
 
-## Client and RPC quick reference
+Starting in 4.13.11, `serveStatic()` rejects paths still containing `%` after
+decoding. Set `allowPercentInPath: true` to serve filenames with a literal `%`.
+Starting in 4.13.18, that option still returns `404` if decoding would make the
+file path differ from the routed path. Starting in 4.13.14, static serving
+handles only `GET` and `HEAD`.
 
-### Generate exact URLs and paths
+Use 4.13.18 or later to keep `bodyLimit()` memory use bounded by `maxSize`
+when buffering chunked request bodies. Use 4.13.21 or later with relative
+`hc` base URLs so route parameter values cannot change the destination host.
 
-Pass a literal base URL as the second `hc` type parameter to preserve it in the
-`TypedURL` returned by `$url()`.
+## RPC and validation quick reference
 
-```ts
-const client = hc<typeof app, 'https://api.example.com'>(
-  'https://api.example.com/'
-)
-const url = client.posts[':id'].$url({ param: { id: '42' } })
-```
+Pass a client call to `parseResponse` from `hono/client` to parse by
+`Content-Type`; a non-OK response throws `DetailedError`.
+Inline route middleware's typed responses join the final handler's response
+union. Check `res.status` to narrow the body type.
 
-Use `$path()` when only the interpolated path and query string are needed.
+Use `ApplyGlobalResponse` for `app.onError()` or global middleware responses;
+it is exported from `hono/client` in 4.12.1, with route-schema preservation
+fixed in 4.12.4. Use `PickResponseByStatusCode` to select a status's response type.
+Augment `NotFoundResponse` and register a matching `app.notFound()` handler
+so routes returning `c.notFound()` include the declared 404 body in RPC types.
 
-```ts
-const path = client.posts[':id'].$path({
-  param: { id: '42' },
-  query: { view: 'full' },
-})
-```
+Pass an absolute base URL as `hc`'s second type argument to preserve protocol,
+host, and route path in `$url()`'s type. Use `$path()` for a string containing
+path and query, passing `param` and `query` as with `$url()`.
+`hc` inserts parameter values without URL-encoding: use `encodeURIComponent()`
+for a slash within one segment, or a server parameter such as `:path{.+}`
+when it should span segments.
 
-Set `buildSearchParams` in the `hc` options for nonstandard query conventions.
-Per-call `{ init }` values have final precedence and may override the method,
-body, or headers generated by `hc`.
+Set `buildSearchParams` to customize query serialization; `$ws()` also uses it.
+Pass Fetch options in the second call argument as `{ init: { signal } }`.
+`init` takes precedence: `init.headers` replaces assembled headers, including
+generated `Content-Type`. Starting in 4.13.20, merging `init` preserves
+class instances such as `Headers`.
 
-### Parse and type responses
+The `json` and `form` validators pass `{}` to the callback without a matching
+`Content-Type`. Explicitly set the header in `app.request()` JSON-string tests.
+Starting in 4.13.18, parser selection uses the media type alone, ignoring
+formatting differences in its parameters. Header validator keys are lowercase.
+For separate TypeScript projects, add a reference from client to server
+to consume the exported `AppType`. `testClient()` accepts `hc()` options.
 
-`parseResponse()` chooses a parser from `Content-Type` and throws a structured
-`DetailedError` for a non-success response.
+## Routes, requests, and middleware quick reference
 
-```ts
-import { parseResponse } from 'hono/client'
+Register safe, idempotent requests with bodies using `app.query()`.
+`methodNotAllowed({ app })` from `hono/method-not-allowed` returns 405 for a
+registered path with an unmatched method; its default `Allow` includes HEAD
+for GET routes. Customize the response with `onMethodNotAllowed(c, methods)`.
+HEAD dispatch uses GET routes, bypasses dedicated HEAD registrations, and
+drops the response body; handlers and middleware still see `c.req.method === 'HEAD'`.
 
-const result = await parseResponse(client.posts.$get())
-```
+Use `matchedRoutes(c)`, `routePath(c)`, `baseRoutePath(c)`, and `basePath(c)`
+from `hono/route` for route inspection. Indexed pattern helpers follow
+`Array.prototype.at()` conventions. In mounted handlers, `routePath(c)`
+is local and `basePath(c)` fills mount parameters from the request.
 
-Use `ApplyGlobalResponse` for responses introduced by global middleware or
-`onError()`, `PickResponseByStatusCode` for one status branch, and module
-augmentation of `NotFoundResponse` for a typed custom 404. Multiple-handler
-route inference includes responses from middleware and earlier handlers.
+Use `cloneRawRequest(c.req)` from `hono/request` after middleware or validators
+consume a body through Hono. Parsed query, header, and route parameter maps
+have null prototypes; use `Object.hasOwn(c.req.query(), 'page')` to check a key.
 
-Use `cloneRawRequest(c.req)` when a validator or middleware has consumed the body
-but an integration still needs a reconstructed raw `Request`.
+`cacheableStatusCodes: [200, 404]` makes both statuses eligible for caching.
+Cache skips `Cache-Control: private` or `no-store`, and responses varying on
+`Authorization` or `Cookie`. Configured `vary` header values enter the cache key.
+Use `onCacheNotAvailable` for runtimes without the Cache API.
+`etag()` returns 304 for QUERY with matching `If-None-Match`; the non-wildcard
+case skips unsafe methods and error responses starting in 4.13.1.
 
-## Authentication quick reference
+## Authentication and browser protections
 
-### Choose token sources and claims deliberately
+Use `headerName` for custom JWT/JWK token headers. Set `allow_anon: true` in
+`jwk()` to let requests without tokens reach the handler; a present `jwtPayload`
+identifies an authenticated request. JWK `keys` and `jwks_uri` can be functions
+that receive the request's Hono context. Supply the required `alg` settings above.
 
-- `jwt` accepts `headerName` for a custom header or `cookie` for a named cookie.
-- `jwk` accepts `headerName`; `keys` and `jwks_uri` may be functions of context.
-- `jwk({ allow_anon: true, ... })` permits unauthenticated continuation.
-- JWT middleware can validate `iss`; `verifyOptions` controls `nbf`, `iat`, and
-  `exp`, all enabled by default when those claims are present.
-- JWT and JWK middleware require the Bearer scheme when reading authorization.
-- Use `JwtVariables` in the application's `Variables` type for typed
-  `c.get('jwtPayload')` access.
+Set `verifyOptions.iss` on `jwt()` to an issuer string or regular expression.
+The `nbf`, `iat`, and `exp` verification flags default to true and check
+claims when present. Starting in 4.13.19, `verifyOptions.typ` checks the JWT
+header type. Verification rejects headers containing `crit` starting in
+4.13.16; 4.13.21 requires canonical unpadded base64url signatures with zero unused bits.
 
-Use Basic Auth's async-capable `onAuthSuccess(c, username)` hook for identity or
-audit state after either direct credential checks or `verifyUser` succeeds.
+Use 4.12.25 or later and an explicit trusted origin for credentialed CORS.
+`csrf()` exempts OPTIONS preflights and, starting in 4.13.16, checks
+`Origin` and `Sec-Fetch-Site` on `text/ping` hyperlink auditing requests.
+Use `secureHeaders({ overwrite: false })` to preserve existing security headers.
 
-## Middleware and runtime quick reference
+## Rendering, streaming, and static generation
 
-### Keep cache and CORS variation safe
+Wrap streaming JSX in `StreamingContext` with `value={{ scriptNonce }}` to
+apply a nonce to scripts generated by `Suspense` and `ErrorBoundary`.
+Use that same per-response nonce in the CSP header. Use 4.13.7 or later to
+HTML-escape plain-string children or fallbacks of `Suspense`, `ErrorBoundary`,
+or `Context.Provider` where applicable, and plain-string roots of
+`renderToString()` or `renderToReadableStream()` from `hono/jsx/dom/server`.
 
-- Select stored statuses with `cacheableStatusCodes`.
-- Handle an unavailable Cache API with `onCacheNotAvailable`.
-- Configured `Vary` headers contribute to cache keys.
-- Do not cache responses with `Vary: Authorization`, `Vary: Cookie`, `private`,
-  or `no-store` behavior.
-- `allowMethods` may vary by request origin.
-- `4.13.3` adds `Origin` to `Vary` on CORS preflight responses and exempts
-  `OPTIONS` requests from CSRF validation.
+Test `stream.aborted` in long-running `streamSSE()` loops.
+Streaming callback exceptions bypass `app.onError`; handle them in the
+streaming helper's optional third argument, `(error, stream) => ...`.
+By default Hono logs errors and closes the stream after callbacks finish.
+Starting in 4.13.22, `onError` may be synchronous.
 
-### Use runtime-specific facilities
+`hono/jsx/dom` includes `useFormStatus()`, `useActionState()`, and
+`useOptimistic()`. Use 4.13.20 or later for React 19–aligned `useActionState()`.
+In `hono/jsx`, `useViewTransition()` returns `[isUpdating, startViewTransition]`;
+`viewTransition()` from `hono/jsx/dom/css` generates a unique transition name.
 
-- Import `upgradeWebSocket` and `websocket` directly from `hono/bun`.
-- Configure binary response content types in the AWS Lambda adapter.
-- Import `getConnInfo` from the AWS Lambda, Cloudflare Pages, or Netlify adapter.
-- Use the `http+unix` URL scheme for HTTP over Unix domain sockets.
-- Cloudflare execution contexts expose `props` and can type `exports` through
-  module augmentation.
-- `Context` is a public runtime export from `hono` for integrations needing the
-  class rather than only its structural type.
-
-Compression accepts `contentTypeFilter`; use
-`COMPRESSIBLE_CONTENT_TYPE_REGEX` as the base for custom rules. MessagePack is
-compressible. Pretty JSON accepts `force: true` and, with the `4.13.3` fix,
-recognizes structured media types ending in `+json`.
-
-## Rendering, streaming, and SSG quick reference
-
-### Stop producers when a stream aborts
-
-```ts
-return streamSSE(c, async (stream) => {
-  while (!stream.aborted) {
-    await stream.writeSSE({ event: 'tick', data: 'tick' })
-    await stream.sleep(1000)
-  }
-})
-```
-
-Use `stream.onAbort()` for cleanup. Errors after streaming begins go to the
-helper's optional third callback, not `app.onError()`, because the response can
-no longer be replaced. Under Wrangler, try `Content-Encoding: Identity` when
-streaming behavior requires the workaround.
-
-### Compose static generation explicitly
-
-```ts
-import { defaultPlugin, redirectPlugin, toSSG } from 'hono/ssg'
-
-await toSSG(app, fs, {
-  plugins: [redirectPlugin(), defaultPlugin()],
-})
-```
-
-Use `ssgParams()` for parameterized pages, `disableSSG()` to omit a route,
-`onlySSG()` for generation-only routes, and `isSSGContext(c)` for conditional
-output. Node.js accepts a promise-based filesystem argument; Bun and Deno expose
-filesystem-bound adapter entry points.
-
-For streamed `Suspense` or `ErrorBoundary` content, set `scriptNonce` on
-`StreamingContext` and allow the same nonce in CSP. `jsxRenderer()` may derive
-options per request, and `createCssContext()` accepts `classNameSlug`.
+Pass `SSGPlugin` objects to `toSSG()`. `beforeRequestHook` and `afterResponseHook`
+accept functions or arrays of functions. Return `false` to skip the route
+before dispatch or the file after dispatch, respectively.
+Put `redirectPlugin()` before `defaultPlugin()` for redirect pages.
+Use 4.13.5 or later to keep `ssgParams` output inside the configured directory.
 
 ## CLI quick reference
 
-Install `@hono/cli` to get the `hono` command.
+Install with `npm i @hono/cli`. `hono search "basic auth"` returns documentation
+URLs and site paths as JSON; `hono docs /docs/middleware/builtin/basic-auth`
+prints Markdown. `hono request [file]` requests a default-exported app and prints
+status and body as JSON; defaults are `src/index.ts` and `GET /`.
+Set path with `-P`, method with `-X`, and body with `-d`.
 
-```sh
-hono search "basic auth"
-hono docs /docs/middleware/builtin/basic-auth
-hono request -P /api/users -X POST -d '{"name":"Ada"}' src/index.ts
-hono serve --use 'logger()' src/index.ts
-hono optimize src/index.ts
-```
+`hono serve [entry]` defaults to `http://localhost:7070`; repeat `--use` for
+middleware expressions. Omitting entry serves an empty app that returns 404
+unless middleware handles the request. `hono optimize src/index.ts` writes
+a deployable `dist/index.js` with precomputed `PreparedRegExpRouter` data.
 
-`request` invokes `app.request()` in-process. `serve` defaults to
-`http://localhost:7070` and accepts repeated `--use` expressions. `optimize`
-emits a `PreparedRegExpRouter` entry at `dist/index.js`.

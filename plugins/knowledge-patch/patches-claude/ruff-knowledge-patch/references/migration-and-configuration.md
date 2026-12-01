@@ -1,31 +1,193 @@
 # Migration and configuration
 
-Use this reference for version-sensitive configuration, renamed or removed
-rules, Python-target behavior, discovery, and upgrade planning.
+Parenthetical labels identify source batches; release-specific and preview conditions remain in the guidance.
 
-## Python target inference and defaults
+## Default rules and selection precedence
 
-### Inference timing
+### Expanded default lint selection
 
-The announced inference of Python from `requires-python` did **not** ship in
-`0.10.0-guide`; it first ships in 0.11.0. Do not diagnose 0.10 behavior as if
-that inference were already active.
+(0.16.0)
 
-In 0.15.0, Ruff resolves the full chain of `extend`ed configurations before it
-falls back to its default Python version. A target inherited from an extended
-file can therefore win over the fallback.
+Stable linting now enables 413 rules by default, up from 59. The previous defaults `E401`, `E402`, `E701`, `E702`, `E703`, `E711`, `E712`, `E713`, `E714`, `E721`, `E731`, `E741`, `E742`, `E743`, `F403`, `F405`, `F406`, and `F722` are no longer in the default set. Set `lint.select` explicitly to preserve a project's previous rule set.
 
-### Different fallbacks for syntax and rules
+### Default lint selection
 
-Since 0.12.0, regular checks include version-related and CPython compile-time
-syntax errors. With no `target-version`, version-related syntax checks assume
-the latest supported Python, then 3.13, while ordinary lint behavior still
-defaults to the minimum supported Python, then 3.9. Pin the real project target
-to avoid this split fallback.
+(2026-10-astral-sh-ruff-release-notes)
 
-Ruff advances its default and latest baselines for Python 3.14 in 0.14.0.
-Projects relying on implicit versions can therefore see different parsing,
-lint, or formatting decisions. Preview also accepts `py315`:
+Ruff 0.17.0 enables `F406` by default and drops `DTZ001`, `DTZ005`, `DTZ006`, `DTZ007`, `DTZ011`, `DTZ012`, and `DTZ901` from the default set. Add those rules to `lint.extend-select` to keep running them alongside the new defaults.
+
+### Preview default lint selection
+
+(0.15.0)
+
+From 0.15.2, enabling preview expands the implicit selection to 412 rules, compared with 59 in stable mode. Some stable defaults are omitted, including `E402` and the star-import checks `F403`, `F405`, and `F406`. Version 0.15.6 trims the preview set again. Set an explicit selection to keep using the stable default selectors in preview.
+
+```toml
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+```
+
+### Rule selection precedence
+
+(breaking-changes)
+
+From 0.0.238, Ruff starts with the highest-priority `select` from the CLI, project configuration, or inherited configuration, in that order. A CLI selection can reset project ignores. For example, `ruff check --select F .` enables `F401` even if the project sets `ignore = ["F401"]`.
+
+## Deprecated rules, renamed checks, and removed options
+
+### Deprecated rules
+
+(0.10.0)
+
+`UP038` (`non-pep604-isinstance`) and `S320` (`suspicious-xmle-tree-usage`) are deprecated.
+
+### Removed and deprecated rules
+
+(0.12.0)
+
+Remove `S320` (`suspicious-xmle-tree-usage`) from rule selections and suppressions. The `pandas-df-variable-name` rule is deprecated.
+
+### Deprecated rule selection and removals
+
+(0.13.0)
+
+Select deprecated rules by exact code. Group and prefix selections skip them. Remove the retired rules `PD901` (`pandas-df-variable-name`) and `UP038` (`non-pep604-isinstance`) from selectors and suppressions.
+
+### Preview rule split and recode
+
+(0.9.0)
+
+`UP007` covers `Union` and the new `UP045` covers `Optional` in preview. Update selectors and suppressions that used the preview code `RUF025` to use `RUF037`.
+
+### Separate `Optional` modernization rule
+
+(0.12.0)
+
+In stable linting, `UP007` now covers `typing.Union` and `UP045` covers `typing.Optional`. Use `UP045` in selectors and suppressions intended for `Optional`, for example `# noqa: UP045`.
+
+### Unsafe markup rule code
+
+(0.10.0)
+
+`unsafe-markup-use` becomes stable under code `S704`. Update selectors and suppressions that use its old code, `RUF035`.
+
+### First argument of `__new__`
+
+(0.10.0)
+
+`PLW0211` takes over first-argument name checks for `__new__` methods from `N804`. Enable `PLW0211` to retain this check.
+
+### Useless try-except rule code
+
+(breaking-changes)
+
+From 0.7.0, use `TRY203` in selectors and suppressions that referred to `TRY302` for `useless-try-except`.
+
+### Misplaced comparison constant rule code
+
+(breaking-changes)
+
+From 0.0.226, use `SIM300` in place of deprecated `PLC2201` for comparisons with the constant on the left.
+
+### Cache decorator rewrite rule code
+
+(breaking-changes)
+
+From 0.0.225, `UP033` covers the rewrite from `@functools.lru_cache(maxsize=None)` to `@functools.cache`. Update any `UP011` suppression for that rewrite to `UP033`, while keeping `UP011` for removing empty decorator parentheses.
+
+### Removed update-check option
+
+(breaking-changes)
+
+From 0.0.267, an `update-check` setting causes an error even when set to `false`. Remove it from configuration and CLI invocations.
+
+## Rule names, categories, and version requirements
+
+### Rule names in diagnostics and selectors
+
+(0.15.0)
+
+From 0.15.17, `ruff rule unused-import` looks up a rule by name. Preview CLI, language-server, and playground diagnostics use names from 0.15.18, with support in editor suppression hovers and code actions from 0.15.19. From 0.15.20, preview also accepts names in rule selectors and warns about unknown selectors. From 0.15.22, preview rules `RUF105`, `RUF106`, and `RUF201` flag legacy `noqa` comments, codes in `ruff: ignore` comments, and codes in configuration selectors, respectively.
+
+```sh
+ruff check --preview --select unused-import .
+```
+
+### Human-readable rule names in preview
+
+(0.16.1)
+
+A new option lets you keep rule codes in place of human-readable names while preview remains enabled.
+
+### Rules without codes
+
+(changelog)
+
+From 0.16.5, preview supports lint rules identified by their names alone. Use the rule name when selecting one of these rules.
+
+### Preview category selectors
+
+(changelog)
+
+Ruff 0.16.5 introduces category selectors and updates the default preview rule selection. In 0.16.6, the `pytest-fixture-autouse` rule moves to the `restriction` category. [Category selector documentation change](https://github.com/astral-sh/ruff/pull/27906)
+
+### Renamed rule selectors
+
+(2026-11-astral-sh-ruff-release-notes)
+
+Ruff 0.17.5 preview redirects old rule names to their replacements and adds the `renamed-rule` diagnostic (`RUF202`).
+
+### Required Ruff version
+
+(0.14.0)
+
+From 0.14.11, Ruff checks `required-version` before parsing rule selectors, so an older installation can report the version mismatch even when the configuration names rules it has never seen.
+
+## Python targets and configuration inheritance
+
+### Historical Python target defaults
+
+(breaking-changes)
+
+The fallback target dropped from Python 3.10 to 3.8 in 0.0.284, following the announcement in 0.0.283. Version 0.8.0 raised it to Python 3.9 for projects without a configured or inferred target.
+
+### Python target inference deferred
+
+(0.10.0)
+
+The change to infer the Python target from `requires-python` when `target-version` is unset first ships in 0.11.0.
+
+### Python target discovery from project metadata
+
+(0.11.0)
+
+When `ruff.toml` leaves `target-version` unset, Ruff reads `[project].requires-python` from a sibling `pyproject.toml`, including one that contains only project metadata. Ruff also looks for the nearest parent `pyproject.toml` when it finds no project configuration, and its `requires-python` takes precedence over user-level settings.
+
+### Configuration inheritance and Python targets
+
+(0.15.0)
+
+Ruff resolves the full `extend` chain before falling back to the default Python version. A `target-version` in an inherited configuration can therefore apply when the local configuration omits it.
+
+### Per-file Python target
+
+(0.9.0)
+
+From 0.9.8, `per-file-target-version` lets particular files use a different Python target from the project default. In `pyproject.toml`:
+
+```toml
+[tool.ruff]
+target-version = "py39"
+
+[tool.ruff.per-file-target-version]
+"scripts/*.py" = "py312"
+```
+
+### Python target defaults
+
+(0.14.0)
+
+Without an explicit or inferred target, Ruff 0.14.0 uses Python 3.14 for syntax diagnostics and Python 3.10 for lint rules. Set `target-version` explicitly to check compatibility with an older Python release. From 0.14.11, preview also accepts Python 3.15 as a target.
 
 ```toml
 [tool.ruff]
@@ -33,141 +195,124 @@ preview = true
 target-version = "py315"
 ```
 
-## Rule-code migrations
+### Python target fallbacks
 
-### Renames, splits, and moves
+(2026-10-astral-sh-ruff-release-notes)
 
-- In 0.9.0, `A005` is named `stdlib-module-shadowing`, replacing
-  `builtin-module-shadowing`; it also ignores stub files.
-- Preview in 0.9.0 splits `UP007`: it retains `Union` handling, while new
-  `UP045` handles `Optional`. This split becomes stable in 0.12.0, so update
-  explicit selections, ignores, and `noqa` comments to include `UP045` where
-  intended.
-- Preview in 0.9.0 moves `RUF025` to `RUF037`.
-- The `unsafe-markup-use` rule moves from `RUF035` to `S704` in
-  0.10.0-guide; `S704` is stable in 0.10.0. Update selectors and suppressions.
-- Airflow preview rules are reorganized in 0.11.0: former `AIR301` becomes
-  `AIR002`, former `AIR302` becomes `AIR301`, and former `AIR303` becomes
-  `AIR302`. Checks are also split into `AIR311` and `AIR312`, with some
-  `AIR312` checks later returning to `AIR302`. Update every explicit selector,
-  ignore, and suppression. Autofixes cover these rules, but module-move fixes
-  are unsafe.
+Without an explicit or inferred Python target, Ruff 0.17.0 uses Python 3.11 for lint rules and Python 3.15 for syntax diagnostics.
 
-### Deprecations and removals
+## Configuration locations and file discovery
 
-- `UP038` (`non-pep604-isinstance`) and `S320`
-  (`suspicious-xmle-tree-usage`) are deprecated in 0.10.0.
-- `S320` is removed in 0.12.0. `pandas-df-variable-name` is deprecated there.
-- In 0.13.0-guide, selecting a group or prefix no longer activates deprecated
-  rules; a deprecated rule must be selected by its exact code. The remaining
-  deprecated rules `PD901` (`pandas-df-variable-name`) and `UP038` are then
-  removed and no longer run.
+### User configuration on macOS
 
-Search `select`, `extend-select`, `ignore`, per-file ignores, suppressions,
-editor settings, and scripts for all affected identifiers.
+(0.13.0)
 
-## Default rule selection
+Ruff now uses the XDG location for user configuration on macOS, typically `~/.config/ruff/ruff.toml`. Move any settings still in `~/Library/Application Support/ruff/ruff.toml` to the XDG location.
 
-Preview mode expands from 59 stable-default rules to 412 rules beginning in
-0.15.0 (specifically 0.15.2). It is mostly, but not completely, a superset. It
-initially omits `E401`, `E402`, `E701`–`E703`, `E711`–`E714`, `E721`, `E731`,
-`E741`–`E743`, `F403`, `F405`, `F406`, and `F722`; later 0.15.6 removes a few
-more rules from preview defaults.
+### Default path exclusions
 
-The expanded stable default in 0.16.0-guide enables 413 rules rather than 59.
-It is primarily an expansion but is not a strict superset: 18 opinionated
-pycodestyle and Pyflakes rules stop being enabled implicitly. Pin a fixed
-selection when CI must remain stable:
+(breaking-changes)
 
-```toml
-[tool.ruff.lint]
-select = ["E4", "E7", "E9", "F"]
-```
+Version 0.0.277 added `.ipynb_checkpoints`, `.pyenv`, `.pytest_cache`, and `.vscode` to the default exclusions, and 0.1.9 added `site-packages`. Version 0.3.0 dropped `build` from the default list. Set `extend-exclude = ["build"]` to preserve the exclusion for generated files.
 
-## Lint option migrations
+### Ignore files used in discovery
 
-### `flake8-builtins`
+(breaking-changes)
 
-In 0.10.0, `lint.flake8-builtins.strict-checking` changes its default from
-`true` to `false`. The `builtins-`-prefixed option names are deprecated in favor
-of unprefixed names; for example, replace `builtins-allowed-modules` with
-`allowed-modules`.
+From 0.0.181, file discovery applies `.ignore`, `.gitignore`, `.git/info/exclude`, and global Git ignore files alongside Ruff's own exclusions. Use `respect-gitignore = false` to disable discovery exclusions from those files.
 
-### Type-checking guards
+### Windows Python file discovery
 
-In 0.10.0-guide, any local variable named `TYPE_CHECKING` is recognized as a
-type-checking guard. Legacy `if 0:` and `if False:` guards are no longer
-recognized; migrate them to a local `TYPE_CHECKING` variable.
+(0.13.0)
 
-To prevent generated fixes from importing `typing_extensions`, set
-`lint.typing-extensions` to false (since 0.11.0):
+From 0.13.2, preview linting and formatting include `.pyw` files by default.
 
-```toml
-[tool.ruff.lint]
-typing-extensions = false
-```
+### Extension mappings
 
-With `lint.future-annotations = true` in 0.13.0-guide, fixes for `TC001`,
-`TC002`, `TC003`, `RUF013`, and `UP037` can insert
-`from __future__ import annotations`. This can move more imports under
-`TYPE_CHECKING`, use PEP 604 unions before Python 3.10, or unquote annotations:
+(0.15.0)
 
-```toml
-[tool.ruff.lint]
-future-annotations = true
-```
-
-In 0.15.0 preview, `UP006`, `UP007`, and `UP045` fixes may also insert that
-future import. Bandit import rules `S401`–`S415` allow guarded imports, while
-`TC001`–`TC003` avoid strict behavior when future annotations are enabled.
-
-### Import classification and conventions
-
-Since 0.11.0, isort checks a module's full path against the configured project
-root or roots when classifying first-party imports. Nested modules can move
-between import sections. The same release makes `numpy.typing as npt` a default
-`flake8-import-conventions` alias, so `ICN001` recognizes it without custom
-configuration.
-
-In 0.15.0, import sorting gains configurable section-heading comments.
-
-## Configuration discovery and extensions
-
-The macOS fallback at
-`~/Library/Application Support/ruff/ruff.toml` is removed in 0.13.0-guide. Put
-user configuration in the XDG location, normally `~/.config/ruff/ruff.toml`.
-
-Preview in 0.14.0 discovers `*.pyw` by default.
-
-Preview Markdown support in 0.15.0 discovers `.md` files by default from
-0.15.5. `.qmd` loses its implicit special case and must be mapped:
+From 0.15.2, set `extension` in the configuration file. From 0.15.3, configured extensions are included in discovery, and Quarto files require an explicit mapping. The language server supports custom extensions from 0.15.10.
 
 ```toml
 [tool.ruff]
 extension = { qmd = "markdown" }
 ```
 
-Configured extensions affect discovery, code-block language selection, and
-later language-server handling. Markdown formatting becomes default behavior in
-0.16.0-guide rather than requiring preview.
+## Rule configuration
 
-## Human-readable rule names
+### Unused-import allowlist
 
-In 0.15.0 preview, suppressions and selectors can use human-readable rule
-names. Preview output, LSP hovers, and code actions prefer those names;
-`ruff rule` accepts them, and unknown selectors warn rather than fail. Preview
-rules `RUF105`, `RUF106`, and `RUF201` migrate `noqa` to `ruff:ignore`, codes to
-names in `ruff:ignore`, and configuration selectors to names.
+(breaking-changes)
 
-The 0.16.1 preview option can opt out of human-readable names, allowing an
-integration to retain code-oriented output while using other preview behavior.
+Version 0.7.0 moved `lint.allow-unused-imports` into the Pyflakes settings. For example, in `pyproject.toml`:
 
-## Release and environment notes
+```toml
+[tool.ruff.lint.pyflakes]
+allowed-unused-imports = ["example"]
+```
 
-The `ruff:alpine` image moves from Alpine 3.20 to 3.21 in 0.10.0-guide;
-`ruff:alpine3.20` stops receiving updates. In 0.15.0, `ruff:alpine` advances to
-Alpine 3.23 and `ruff:debian` / `ruff:debian-slim` use Debian 13 “Trixie.”
+### Standard-library module shadowing
 
-Version 0.14.12 was published to PyPI without a GitHub release or tag after a
-WASM publishing issue; 0.14.13 has identical contents and is its follow-up.
-Account for that if release automation assumes every PyPI version has a tag.
+(0.9.0)
+
+`A005` is stable under the name `stdlib-module-shadowing`, formerly `builtin-module-shadowing`, and skips stub files. From 0.9.6, preview mode supports `lint.flake8-builtins.strict-checking = true` to include nested modules whose final name matches a standard-library module.
+
+### Standard-library module shadowing default
+
+(0.10.0)
+
+`lint.flake8-builtins.strict-checking` defaults to `false` for `A005`. Set it to `true` to keep checking nested modules by their final name.
+
+### Unprefixed `flake8-builtins` settings
+
+(0.10.0)
+
+The `builtins-`-prefixed option names are deprecated. For example, use `allowed-modules` in `pyproject.toml`.
+
+```toml
+[tool.ruff.lint.flake8-builtins]
+allowed-modules = ["logging"]
+```
+
+### One-line docstrings
+
+(0.9.0)
+
+From 0.9.3, set `lint.pydoclint.ignore-one-line-docstrings = true` to exempt one-line docstrings from `DOC` rules.
+
+### Disabling `typing_extensions` suggestions
+
+(0.11.0)
+
+From 0.11.8, set `lint.typing-extensions` to `false` to prevent Ruff from suggesting imports from `typing_extensions`.
+
+```toml
+[tool.ruff.lint]
+typing-extensions = false
+```
+
+### Unicode dummy variable names
+
+(2026-10-astral-sh-ruff-release-notes)
+
+From 0.17.0, the default `lint.dummy-variable-rgx` treats underscore-prefixed Unicode names such as `_次` as dummy variables.
+
+### Additional banned APIs
+
+(2026-09-astral-sh-ruff-release-notes)
+
+From 0.16.8, use `lint.flake8-tidy-imports.extend-banned-api` to add entries to the banned API list checked by `TID251`.
+
+```toml
+[tool.ruff.lint]
+extend-select = ["TID251"]
+
+[tool.ruff.lint.flake8-tidy-imports.extend-banned-api]
+"legacy_api.load" = { msg = "Use app.api.load instead." }
+```
+
+### Magic-value comparison allowlist
+
+(2026-10-astral-sh-ruff-release-notes)
+
+From 0.17.2, configure an explicit allowlist of values for `PLR2004`. Run `ruff config lint.pylint` to inspect the available settings. [Allowlist change](https://github.com/astral-sh/ruff/pull/18961)

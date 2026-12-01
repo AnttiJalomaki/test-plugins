@@ -1,166 +1,195 @@
 # Semantic Conventions: Platforms, Runtimes, and Entities
 
-## Process, service, and deployment identity
+## Resource and service identity
 
-### Process
+### Service identity[^b3]
 
-- Executable details form a separate `process.executable` entity.
-- `process.pid` and `process.creation.time` are Required identity attributes;
-  descriptive process attributes are Optional.
-- `process.unix.file_descriptor.count` and
-  `process.windows.handle.count` replace
-  `process.open_file_descriptor.count`.
-- Process attributes, metrics, and the entity are Release Candidate.
-- The Release Candidate process namespace adds `process.disk.operations`,
-  `process.memory.utilization`, and `process.signals_pending`.
+Service conventions split namespace, service, and instance into three entities, and `service.instance.id` is stable as of 1.40.0. Replace `peer.service` with `service.peer.name` and use `service.peer.namespace` for the remote service's namespace.
 
-### Service and deployment
+### Deployment environment and service criticality[^b3]
 
-- Service modeling separates namespace, service, and instance entities.
-- `service.peer.name` and `service.peer.namespace` replace `peer.service`.
-- `service.instance.id` is stable.
-- `deployment.environment.name` is stable; known values are `Production`,
-  `Staging`, `Test`, and `Development`.
-- Alpha `service.criticality` accepts `critical`, `high`, `medium`, or `low`.
+The `deployment.environment.name` attribute is stable and has well-known values for production, staging, test, and development. The alpha `service.criticality` attribute accepts `critical`, `high`, `medium`, and `low`.
 
-## System and runtime metrics
+### Peer service identity[^b11]
 
-### System and Linux names
+Replace `service.peer.name` and `service.peer.namespace` with `server.service.name` and `server.service.namespace` when identifying the remote server, or `client.service.name` and `client.service.namespace` when identifying the remote client.
 
-Use current names and ordering:
+### Host and scope identity[^b11]
 
-- `system.network.packet.dropped`
-- `system.network.packet.count`
-- `system.network.connection.count`
-- `system.memory.linux.shared`, following the general `*.memory.linux`
-  ordering
-- `process.state`
-- `system.paging.fault.type`
-- `process.context_switch.type`
+Use `host.id` to identify a host entity and follow the specified priority for cloud, machine-ID, and user-configured sources. Use `otel.scope.name` as required identifying metadata and `webengine.name` as identifying metadata, with their respective version attributes recommended for description. [Host ID source priority](https://github.com/open-telemetry/semantic-conventions/issues/3897)
 
-CPU metrics remain under `system.cpu.*`; `cpu.logical_number` is Opt-In.
-System conventions also add `system.process.limit`.
+### Service instance cost center[^b11]
 
-### V8
+Use `service.instance.cost_center.id` and `service.instance.cost_center.name` to record a service instance's cost center.
 
-Heap-space metrics use `v8js.memory.heap.space.*`. The old meaning of
-`v8js.memory.heap.limit` moved to `v8js.memory.heap.space.size`;
-`v8js.memory.heap.limit` is now an UpDownCounter for the absolute V8 heap
-limit.
+## Cloud platforms and browser entities
+
+### Browser Web Vitals event schema[^b1]
+
+Semantic Conventions 1.44.0 moves the `browser.web_vital` event's body fields into `browser.web_vital.name`, `browser.web_vital.value`, `browser.web_vital.delta`, and `browser.web_vital.id` attributes. Update event consumers to read those attributes.
+
+### Cloud and host identity[^b1]
+
+Semantic Conventions 1.44.0 recognizes Scaleway Cloud as a `cloud.provider` and adds `scaleway_cloud_compute` as a `cloud.platform` value. Use full command paths when gathering `host.id`.
+
+### Browser document identity[^b3]
+
+The `browser.document` entity carries the recommended `browser.document.url.full` attribute for the current document's absolute URL. Use that entity for document identity that changes on navigation while the `browser` entity describes the runtime for the SDK lifetime.
+
+### Azure resource identity and log names[^b3]
+
+Use `azure.resource_group.name` for the resource group and `cloud.account.id` for the subscription ID. Replace `az.service_request_id`, `az.namespace`, and the `az.resource.log` event with `azure.service.request.id`, `azure.resource_provider.namespace`, and `azure.resource.log`.
+
+### Azure platform values[^b3]
+
+The `cloud.platform` values use the dotted `azure.` prefix for `aks`, `app_service`, `container_apps`, `container_instances`, `functions`, and `vm`. Replace `azure_openshift` with `azure.open_shift`.
+
+### Cloud resource entities[^b11]
+
+Replace `aws.ecs` with `aws.ecs.task`, `aws.ecs.cluster`, and `aws.ecs.container`, each identified by its required ARN. Replace `gcp.gce` and `gcp.cloud_run` with `gcp.gce.instance` and `gcp.cloud_run.job.task`, and use separate `cloudfoundry.system` and `cloudfoundry.system.instance` entities for Cloud Foundry.
+
+### Android and AWS log resource attributes[^b11]
+
+Use the `android` attribute group for Android resource metadata and attach AWS log attributes as resource metadata. The corresponding Android and AWS log entities were removed.
+
+### Azure resource log schema[^b11]
+
+`azure.resource.log` moves to schema v2 and deprecates the description of its event body fields.
 
 ## Kubernetes and containers
 
-### Metric-name and instrument migrations
+### Kubernetes and container memory metrics[^b1]
 
-- Node allocatable names include `k8s.node.cpu.allocatable`,
-  `k8s.node.memory.allocatable`, and `k8s.node.pod.allocatable`.
-- Plural UpDownCounter names are singular, for example
-  `k8s.job.pod.active`.
-- Container limit/request metrics use UpDownCounters. CPU limit/request
-  utilization metrics are excluded from code generation.
-- Paging-fault metrics are `k8s.pod.paging.faults`,
-  `k8s.node.paging.faults`, and `container.paging.faults`, without the old
-  `.memory` segment (batch `2026-08-stable`).
-- Corresponding container, pod, and node `memory.usage` instruments are
-  UpDownCounters; selected container and Kubernetes memory metrics are
-  Release Candidate.
-- CPU usage is measured in cores as
-  `(cpuTimeEnd - cpuTimeStart) / elapsedSeconds`.
-- Node filesystem metrics add `k8s.node.filesystem.inode.count` and
-  `k8s.node.filesystem.inode.free`.
+In Semantic Conventions 1.44.0, `k8s.node`, `k8s.pod`, and `container` metrics ending in `.memory.paging.faults` now end in `.paging.faults`. For all three prefixes, `.memory.usage` becomes an UpDownCounter and reaches Release Candidate alongside `.memory.available`, `.memory.rss`, and `.memory.working_set`.
 
-### Storage and in-place resize
+### Kubernetes node filesystem inodes[^b1]
 
-New `k8s.persistentvolume` and `k8s.persistentvolumeclaim` entities have phase
-and storage capacity/request metrics. Use
-`k8s.container.ephemeral_storage.usage` and distinguish `rootfs` from `logs`
-with `k8s.container.ephemeral_storage.fs_type`. Container CPU and memory
-limit/request telemetry distinguishes desired and current values during
-in-place resize.
+Semantic Conventions 1.44.0 defines `k8s.node.filesystem.inode.count` and `k8s.node.filesystem.inode.free` for the node root filesystem. Both are opt-in metrics in the Collector 0.159.0 Kubelet Stats receiver.
 
-### Services, workloads, and maturity
+### Kubernetes and container CPU usage[^b1]
 
-- `k8s.service` adds endpoint and load-balancer-ingress counts.
-- Additional telemetry covers node system containers and filesystems, pod
-  volumes, pod/container memory and status, restarts, readiness, node
-  conditions, quotas, and HPA targets.
-- Pod entities add `k8s.pod.ip`, `k8s.pod.hostname`, and
-  `k8s.pod.start_time`.
-- Selected Kubernetes and container-registry resource attributes are stable.
-- `k8s.pod.cpu.time`, `k8s.node.cpu.time`, and `container.cpu.time` are
-  Release Candidate.
+Semantic Conventions 1.44.0 specifies CPU usage in cores for Kubernetes and container entities. Compute it as `(cpuTimeEnd - cpuTimeStart) / elapsedSeconds` with CPU time measured in seconds.
 
-## Application and cloud
+### Kubernetes allocatable and workload metrics[^b3]
 
-### Application
+Update selectors from `k8s.node.allocatable.{cpu,memory,ephemeral_storage,pods}` to `k8s.node.{cpu,memory,ephemeral_storage,pod}.allocatable`. Workload UpDownCounters move the counted object before the state, for example `k8s.daemonset.ready_nodes` becomes `k8s.daemonset.node.ready`, `k8s.cronjob.active_jobs` becomes `k8s.cronjob.job.active`, and `k8s.deployment.available_pods` and `k8s.hpa.current_pods` become `k8s.deployment.pod.available` and `k8s.hpa.pod.current`.
 
-Application conventions add `app.build_id`, `app.screen.name`, a jank event,
-and a minimal end-user application crash definition.
+### Kubernetes in-place resize[^b3]
 
-### Cloud
+Kubernetes container CPU and memory limit and request metrics use UpDownCounters. For in-place resizing, 1.41.0 updates the CPU limit and request metrics and splits memory limits and requests into desired and current measurements. [Resize metrics](https://github.com/open-telemetry/semantic-conventions/issues/3558)
 
-- Azure uses `azure.service.request.id`,
-  `azure.resource_provider.namespace`, dotted `cloud.platform` values, and
-  `azure.resource_group.name`. On Azure, `cloud.account.id` is the
-  subscription ID.
-- GCE labels are Resource attributes.
-- GCE Instance Group Manager and `gcp.apphub_destination.*` attributes are
-  defined.
-- Cloud enums cover GCP Agent Engine, Hetzner, Linode/Akamai, and Vultr.
-- Scaleway uses `cloud.provider` plus
-  `cloud.platform=scaleway_cloud_compute`.
-- Invoke commands used to collect `host.id` by full path.
+### Kubernetes volume and ephemeral storage[^b3]
 
-## Language and framework runtimes
+Use `k8s.persistentvolume` and `k8s.persistentvolumeclaim` entities with `.status.phase` and `.storage.capacity` metrics on each and `k8s.persistentvolumeclaim.storage.request` for the claim's requested capacity. On `k8s.container.ephemeral_storage.usage`, `k8s.container.ephemeral_storage.fs_type` distinguishes `rootfs` from `logs`.
 
-- .NET defines network spans for DNS, TLS, and sockets, plus optional HTTP
-  connection relationships.
-- ASP.NET Core adds Identity, authentication/authorization, and memory-pool
-  metrics.
-- Go adds Opt-In CPU time, GC pause/cycle metrics, and detailed-state
-  attributes.
-- The JVM adds `jvm.file_descriptor.limit`.
-- `kotlin` is a valid `telemetry.sdk.language` value.
+### Kubernetes service metrics[^b3]
 
-## SDK and component self-observability
+The Kubernetes service entity has `k8s.service.endpoint.count`, dimensioned by `k8s.service.endpoint.condition`, `k8s.service.endpoint.address_type`, and `k8s.service.endpoint.zone`, and `k8s.service.load_balancer.ingress.count`. Service attributes include `k8s.service.traffic_distribution` and `k8s.service.publish_not_ready_addresses`.
 
-- `otel.sdk.span.started` replaces `otel.sdk.span.ended` and can distinguish
-  parent-span origin.
-- `otel.span.sampling_result` on `otel.sdk.span.live` permits only
-  `RECORD_ONLY` and `RECORD_AND_SAMPLE`.
-- Exporter retry metrics count one operation across all attempts and backoff
-  through the final result.
-- Processor metrics reserve `already_shutdown` as an `error.type`.
-- `otel.sdk.processor.span.processed` and
-  `otel.sdk.processor.log.processed` count items when a processor passes them
-  to an exporter—not at queue acceptance or export completion. Export outcome
-  does not change the count.
+### Kubernetes autoscaler targets[^b3]
 
-## Event and exporter metadata
+Use `k8s.hpa.scaletargetref.{kind,name,api_version}` to identify the scaled resource and `k8s.hpa.metric.target.cpu.{value,average_value,average_utilization}` for the configured CPU target.
 
-- Non-OTLP paths can carry `otel.event.name` and `otel.scope.schema_url`.
-- Zipkin and Prometheus exporters have specified `component.type` values.
-- The `otel.scope` entity has been removed.
-- Events may use complex attributes instead of body fields; the body may hold
-  a display message.
+### Kubernetes Pod CPU resources[^b11]
 
-## Stability and domain expansion
+Pod-level CPU metrics add `k8s.pod.cpu.{limit,request}.{desired,current,utilization}` for Kubernetes Pod-level resources. Container CPU request utilization can exceed 1.0 because the request is a scheduling reservation.
 
-- CI/CD spans, metrics, logs, attributes, and entities and the VCS conventions
-  are Release Candidate.
-- `cpu.mode`, `disk.io.direction`, `network.io.direction`, and
-  `system.paging.fault.type` are Release Candidate.
-- `network.io.direction` describes traffic at the observed interface boundary,
-  not logical flow direction.
-- Feature-flag conventions are Release Candidate.
-- `network.interface.name` is Release Candidate.
-- Mainframe and z/OS conventions use `os.type=zos`, replacing `z_os`.
-- NFS metrics use `nfs.*` with `rpc.onc.*` and `rpc.nfs.*` attributes.
-- OpenShift adds cluster-quota metrics, and filesystem conventions include
-  lock counts.
+### Kubernetes Pod and container memory resources[^b11]
 
-## Profile conversion metadata
+Pod-level memory metrics add `k8s.pod.memory.{limit,request}.{desired,current}`. The new `k8s.{pod,container}.memory.{limit,request}.utilization` metrics divide memory working set by the corresponding limit or request.
 
-Pprof attributes support lossless profile conversion, including
-`pprof.profile.comment`, `pprof.scope.default_sample_type`, and
-`pprof.scope.sample_type_order`. LuaJIT is a recognized frame type.
+### Kubernetes and container metric stability[^b11]
+
+The `container`, `k8s.pod`, and `k8s.node` metrics ending in `.uptime`, `.cpu.usage`, `.filesystem.*`, and `.paging.faults` reach Release Candidate, along with `k8s.{pod,node}.network.{io,errors}`. For uptime, use the corresponding Kubelet Stats Summary `StartTime` field.
+
+### Container filesystem metrics from cAdvisor[^b11]
+
+For container filesystem capacity and usage collected from cAdvisor, use `container_fs_limit_bytes` and `container_fs_usage_bytes` for `container.filesystem.capacity` and `container.filesystem.usage`, respectively.
+
+### StatefulSet availability[^b11]
+
+`k8s.statefulset.pod.available` counts targeted replica Pods that have been ready for at least `minReadySeconds`.
+
+## Process and system metrics
+
+### Process and system metrics[^b1]
+
+Semantic Conventions 1.44.0 adds `process.disk.operations`, `process.memory.utilization`, and `process.signals_pending`. The new `system.process.limit` reports the OS limit on concurrent tasks or threads.
+
+### Process and executable entities[^b3]
+
+The `process` entity requires `process.pid` and `process.creation.time` for identity and makes descriptive attributes optional. The separate `process.executable` entity uses `process.executable.build_id.htlhash` for identity and treats its `build_id.go`, `build_id.gnu`, `path`, and `name` fields as descriptive. Process conventions reached Release Candidate in 1.43.0.
+
+### Process metric dimensions[^b3]
+
+Replace `process.context_switch_type` with `process.context_switch.type`, `system.process.status` with `process.state`, and both `system.paging.type` and `process.paging.fault_type` with `system.paging.fault.type`. In place of `process.open_file_descriptor.count`, use `process.unix.file_descriptor.count` on Unix or `process.windows.handle.count` on Windows.
+
+### System CPU, memory, and network metrics[^b3]
+
+The `cpu.logical_number` dimension on `system.cpu.time` and `system.cpu.utilization` is opt-in. Migrate `*.linux.memory` to `*.memory.linux` and `system.memory.shared` to `system.memory.linux.shared`. Use `system.network.connection.count`, `system.network.packet.count`, and `system.network.packet.dropped` in place of `system.network.connections`, `system.network.packets`, and `system.network.dropped`.
+
+### Network metric direction[^b3]
+
+`network.io.direction` describes traffic as it crosses the observing interface. It reaches Release Candidate in 1.43.0 alongside `disk.io.direction` and `system.paging.fault.type`.
+
+### System device dimension[^b11]
+
+Use `system.device.name` in place of the deprecated `system.device`. Attributes used by hostmetrics system metrics reach Release Candidate. [Hostmetrics promotion](https://github.com/open-telemetry/semantic-conventions/issues/1804)
+
+### System memory states[^b11]
+
+`system.memory.state` defines `used` and `available` and deprecates `free`, `buffers`, and `cached`. On Linux, use `MemAvailable` for `available` and compute `used` so the two sum to `system.memory.limit`.
+
+## Runtime metrics
+
+### V8 heap metrics[^b3]
+
+Move the per-space preallocated size from `v8js.memory.heap.limit` to `v8js.memory.heap.space.size` using `v8.getHeapSpaceStatistics()`. The new `v8js.memory.heap.limit` is an UpDownCounter for the absolute limit from `v8.getHeapStatistics().heap_size_limit`, and the old `v8js.heap.space.available_size` and `v8js.heap.space.physical_size` names gain the `v8js.memory.heap.space.` prefix.
+
+### Go runtime metrics[^b3]
+
+Go conventions add opt-in `go.cpu.time`, `go.memory.gc.cycles`, and the `go.memory.gc.pause.duration` histogram. CPU and memory metrics can use wildcard values for `go.cpu.detailed_state` and `go.memory.detailed_type`, respectively.
+
+### JVM file descriptors[^b11]
+
+`jvm.file_descriptor.count` and `jvm.file_descriptor.limit` reach Release Candidate. Collect them on Unix-like systems using `UnixOperatingSystemMXBean`.
+
+### JVM executor metrics[^b11]
+
+The development conventions keep executor identities fixed for each registration and allow user-configured names for unnamed executors. They define how to count completed tasks and rejected submissions. [Executor conventions](https://github.com/open-telemetry/semantic-conventions/issues/3956)
+
+### V8 heap space names[^b11]
+
+The registry expands the well-known `v8js.heap.space.name` values to cover current V8 heap spaces. `map_space` is reported only by Node.js 19 and earlier.
+
+## Registry and convention selection
+
+### Declarative convention selection[^b3]
+
+Semantic Conventions 1.41.0 defines declarative convention version selection. Instrumentation authors should reserve `experimental` for experimental conventions and keep incomplete implementations of stable versions outside that flag. [Version selection](https://github.com/open-telemetry/semantic-conventions/issues/3424)
+
+### Unbounded registry attributes[^b11]
+
+The registry supports an annotation for attributes with unbounded values and defines the `*_ref` convention for reference attributes.
+
+```yaml
+annotations:
+  value:
+    unbounded_size: true
+```
+
+## Event and profile metadata
+
+### Event payloads and exporter metadata[^b3]
+
+Put structured event data in attributes, including complex attributes, and use the body for a display message. Non-OTLP exporters can carry `EventName` as `otel.event.name` and the instrumentation scope schema URL as `otel.scope.schema_url`.
+
+### pprof conversion metadata[^b3]
+
+Preserve the default sample type and sample-type order on the instrumentation scope using `pprof.scope.default_sample_type` and `pprof.scope.sample_type_order` when converting profiles.
+
+## Source attributions
+
+[^b1]: `2026-08-stable`.
+[^b3]: `semantic-conventions`.
+[^b11]: `2026-11-open-telemetry-semantic-conventions-release-notes`.

@@ -1,87 +1,151 @@
 # Databases and PDO
 
-## General database migrations
+Select guidance by topic; release attributions identify when each change applies.
 
-### Database API deprecations (8.4-migration)
+## PDO connection setup and SQL parsing
 
-`mysqli_ping()`/`mysqli::ping()`, MySQLi kill and refresh APIs, explicit
-`mysqli_store_result()` mode, and associated compatibility constants are
-deprecated. Issue SQL `KILL` or `FLUSH` when those operations are needed.
-`mysqli_execute()` is also deprecated; use `mysqli_stmt_execute()`.
+### PDO URI DSNs (8.5-migration)
 
-Use the three-argument forms of `pg_fetch_result()`, `pg_field_prtlen()`, and
-`pg_field_is_null()` with `row: null` instead of their two-argument forms. In
-dollar-quoted PDO_PGSQL SQL, stop escaping question marks as `??`.
+The `uri:` DSN scheme is deprecated. Pass the driver's DSN directly to the PDO constructor.
 
-### Connections migrated from resources (8.4-migration)
+### Boolean PDO driver attributes (8.4-migration)
 
-DBA connections are `Dba\Connection` objects. ODBC connections and results are
-`Odbc\Connection` and `Odbc\Result`. Replace `is_resource()` return checks with
-explicit failure checks such as `=== false`.
+PDO attribute getters and setters now use booleans for `Pdo\Dblib::ATTR_STRINGIFY_UNIQUEIDENTIFIER` and `Pdo\Dblib::ATTR_DATETIME_CONVERT`, for `PDO::ATTR_AUTOCOMMIT` on Firebird and MySQL, and for `PDO::ATTR_EMULATE_PREPARES` and `PDO::MYSQL_ATTR_DIRECT_QUERY` on MySQL.
 
-### MySQL timeout error codes (8.4-migration)
+### Driver-specific PDO SQL parsing (8.4.0)
 
-With MySQL server 8.0.24 or newer, mysqlnd reports server wait timeouts as error
-`4031` rather than `2006`. Retry and disconnect detection must recognize the
-new code.
+PDO's fallback parser recognizes doubled delimiters in single- and double-quoted literals, `--` comments, and non-nested block comments, while MySQL also recognizes backslash escapes in quoted strings, doubled backticks in identifiers, and `#` comments and requires whitespace after `--`. PostgreSQL recognizes `E'…'` literals and accepts `??` as an escape for the `?` operator, and SQLite recognizes doubled backticks and square-bracketed identifiers.
 
-## PDO compatibility
+## MySQL and MySQLi
 
-### Attribute types, credentials, and build requirements (8.4-migration)
+### MySQL wait-timeout error code (8.4-migration)
 
-PDO_DBLIB unique-identifier/date-time attributes, PDO_FIREBIRD autocommit, and
-PDO_MYSQL autocommit/emulated-prepare/direct-query attributes accept and return
-booleans rather than integers. PDO_PGSQL credentials embedded in a DSN override
-constructor credentials. Building PDO_FIREBIRD requires a C++ compiler and
-fbclient 3.0 or newer.
+With MySQL Server 8.0.24 or newer, mysqlnd now reports a server wait timeout as error `4031`, previously reported as `2006`.
 
-### Driver-specific connection classes (8.4.0)
+### MySQLi result buffering mode (8.4-migration)
 
-PDO drivers may expose driver-specific subclasses. Obtain one through
-`PDO::connect()` or construct the appropriate subclass directly when code needs
-driver-specific functionality represented by the connection's concrete type.
+Omit the `mode` argument to `mysqli_store_result()`. Passing it explicitly is deprecated, along with `MYSQLI_STORE_RESULT_COPY_DATA`.
 
-### Driver-aware SQL parsing (8.4.0)
+### MySQLi statement initialization (2026-11-php-release-notes)
 
-PDO may use driver-specific parsers. The MySQL parser recognizes backtick
-identifiers and hash comments; SQLite recognizes backtick literals and
-square-bracket identifiers. Their contents are therefore not mistaken for
-placeholders or other SQL syntax.
+`mysqli_stmt_init()`, `mysqli::stmt_init()`, and constructing `mysqli_stmt` without a query are deprecated. Prepare the query directly with `$mysqli->prepare($sql)`.
 
-### DSNs, constants, and driver methods (8.5-migration)
+### MySQLi charset metadata (2026-11-php-release-notes)
 
-The remote `uri:` PDO DSN scheme is deprecated for security reasons. Move
-driver-specific constants from `PDO` to `Pdo\Dblib`, `Pdo\Firebird`,
-`Pdo\Mysql`, `Pdo\Odbc`, `Pdo\Pgsql`, or `Pdo\Sqlite`. Move prefixed
-PostgreSQL and SQLite methods on `PDO` to same-purpose driver-subclass methods.
-The unusable `PDO::PGSQL_TRANSACTION_*` constants are deprecated.
+`mysqli_get_charset()` and `mysqli::get_charset()` are deprecated.
 
-### Fetch semantics (8.5-migration)
+### Directory-scoped MySQL file loading
 
-`PDO::FETCH_CLASS` constructor arguments follow normal
-`call_user_func_array()` rules: string keys become named arguments and
-by-reference parameters need references in the argument array. Changing fetch
-mode during a fetch throws. Do not hard-code changed fetch-flag integer values;
-combine `FETCH_PROPS_LATE` only with `FETCH_CLASS`, and do not use `FETCH_INTO`
-with `fetchAll()`.
+PHP 8.1 lets MySQLi restrict `LOAD DATA LOCAL INFILE` to a directory. Leave `MYSQLI_OPT_LOCAL_INFILE` disabled and set `mysqli_options($mysqli, MYSQLI_OPT_LOAD_DATA_LOCAL_DIR, '/srv/imports')` before connecting.
 
-### SQLite transaction mode (8.5.0)
+## PDO fetch behavior
 
-`Pdo\Sqlite::ATTR_TRANSACTION_MODE` selects deferred, immediate, or exclusive
-behavior for subsequent `beginTransaction()` calls.
+### PDO fetch constructor arguments (8.5-migration)
+
+`PDO::FETCH_CLASS` interprets string keys in the constructor arguments array as parameter names and requires explicit references for by-reference parameters. For a constructor with an `&$count` parameter, pass `['count' => &$count]` as the third argument to `setFetchMode(PDO::FETCH_CLASS, ...)`.
+
+### PDO fetch modes (8.5-migration)
+
+Calling `setFetchMode()` from inside `fetch()`, `fetchObject()`, or `fetchAll()` now throws `Error`. `FETCH_PROPS_LATE` with a mode other than `FETCH_CLASS`, and `FETCH_INTO` with `fetchAll()`, now throw `ValueError`. Use the named PDO fetch constants because several flag values changed.
+
+## PostgreSQL connections and results
+
+### PDO PostgreSQL credentials (8.4-migration)
+
+Credentials supplied in a PostgreSQL DSN now take precedence over the corresponding `PDO` constructor arguments.
+
+### PDO PostgreSQL dollar quoting (8.4-migration)
+
+Write a single `?` for a literal question mark inside a dollar-quoted SQL string. PDO_PGSQL recognizes dollar quotes, and the old `??` escape inside them is deprecated.
+
+### PostgreSQL field lookups (8.4-migration)
+
+The two-argument forms of `pg_fetch_result()`, `pg_field_prtlen()`, and `pg_field_is_null()` are deprecated. Pass `null` in the row position to preserve implicit row selection, as in `pg_fetch_result($result, null, 'id')`.
+
+### Lazy PostgreSQL PDO fetching
+
+PHP 8.5 lets `Pdo\Pgsql` fetch rows without buffering the whole result set. Set `PDO::ATTR_PREFETCH` to `0` on the connection or for an individual statement.
 
 ```php
-$pdo->setAttribute(
-    Pdo\Sqlite::ATTR_TRANSACTION_MODE,
-    Pdo\Sqlite::TRANSACTION_MODE_IMMEDIATE,
-);
-$pdo->beginTransaction();
+$stmt = $db->prepare('SELECT generate_series(1, 100000)', [PDO::ATTR_PREFETCH => 0]);
+$stmt->execute();
+while (($row = $stmt->fetch(PDO::FETCH_NUM)) !== false) {
+    echo $row[0], "\n";
+}
 ```
 
-## Driver-specific failures
+### PostgreSQL PDO chunked fetching (2026-11-php-release-notes)
 
-### Stricter database edge cases (8.5-migration)
+Set `Pdo\Pgsql::ATTR_CHUNK_SIZE` to the number of rows to fetch per chunk.
 
-Re-running the MySQLi constructor on an initialized object throws. Firebird
-rejects overlong cursor names. SQLite PDO rejects NUL bytes in quoted strings
-and throws when a collation callback returns the wrong type.
+### PostgreSQL persistent connection cleanup (2026-11-php-release-notes)
+
+PDO_PGSQL clears session-local state as part of disconnect-equivalent cleanup. The persistent connection cleanup also fixes the loss of PgBouncer prepared statements caused by `DISCARD ALL`.
+
+### PostgreSQL large object offsets (2026-11-php-release-notes)
+
+`pg_lo_truncate()` and `pg_lo_tell()` support 64-bit lengths and offsets when the server supports them.
+
+### PostgreSQL protocol traces
+
+PHP 8.3 accepts `PGSQL_TRACE_SUPPRESS_TIMESTAMPS` and `PGSQL_TRACE_REGRESS_MODE` as trace flags. For a trace without timestamps, call `pg_trace('/tmp/pg.trace', 'w', $connection, PGSQL_TRACE_SUPPRESS_TIMESTAMPS)`.
+
+### PostgreSQL conversion errors
+
+In PHP 8.3, type errors reported by `pg_convert()` and `pg_insert()` as warnings can now throw `ValueError` or `TypeError`. Update warning-only error handling around these calls.
+
+## SQLite statements and transactions
+
+### SQLite PDO quoting (8.5-migration)
+
+With PDO_SQLITE, `PDO::quote()` now raises an exception or warning for a string containing a NUL byte, according to the connection's error mode.
+
+### SQLite3 text with NUL bytes (2026-11-php-release-notes)
+
+SQLite3 TEXT results preserve embedded NUL bytes. Code reading a string can see bytes after the NUL.
+
+### SQLite transaction modes (8.5.0)
+
+Set `Pdo\Sqlite::ATTR_TRANSACTION_MODE` to choose how `beginTransaction()` starts a transaction. The modes are `TRANSACTION_MODE_DEFERRED`, `TRANSACTION_MODE_IMMEDIATE`, and `TRANSACTION_MODE_EXCLUSIVE`.
+
+```php
+$db = new Pdo\Sqlite('sqlite::memory:');
+$db->setAttribute(Pdo\Sqlite::ATTR_TRANSACTION_MODE, Pdo\Sqlite::TRANSACTION_MODE_IMMEDIATE);
+$db->beginTransaction();
+```
+
+### SQLite PDO statement diagnostics
+
+PHP 8.5 adds `Pdo\Sqlite::ATTR_BUSY_STATEMENT` for checking whether a statement is still executing and `Pdo\Sqlite::ATTR_EXPLAIN_STATEMENT` for choosing an explain mode. For a query plan, call `$stmt->setAttribute(Pdo\Sqlite::ATTR_EXPLAIN_STATEMENT, Pdo\Sqlite::EXPLAIN_MODE_EXPLAIN_QUERY_PLAN)` before executing the statement.
+
+### SQLite3 defensive mode at runtime
+
+PHP 8.2 makes `sqlite3.defensive` a `PHP_INI_USER` directive. A script can set it with `ini_set()` before opening its SQLite3 connection.
+
+### SQLite statement authorization
+
+PHP 8.0 adds `SQLite3::setAuthorizer()` for accepting or denying SQL operations on a connection.
+
+```php
+$db = new SQLite3(':memory:');
+$db->setAuthorizer(static fn (int $action): int =>
+    $action === SQLite3::DELETE ? SQLite3::DENY : SQLite3::OK);
+```
+
+## Database builds and ODBC attributes
+
+### PDO Firebird build requirements (8.4-migration)
+
+Building PDO_FIREBIRD now requires a C++ compiler and fbclient 3.0 or newer.
+
+### ODBC build requirements (8.5-migration)
+
+ODBC now requires at least ODBC 3.5 functionality and removes the `ODBCVER` build controls and driver-specific configure flags, with DB2 as the exception to the driver flag removal. On non-Windows systems, use a driver manager such as iODBC or unixODBC.
+
+### Oracle Client build requirement
+
+Building OCI8 in PHP 8.2 requires Oracle Client libraries 11.2 or newer.
+
+### PDO ODBC server information
+
+PHP 8.1 implements `PDO::ATTR_SERVER_VERSION` and `PDO::ATTR_SERVER_INFO` for `PDO::getAttribute()` on ODBC connections.

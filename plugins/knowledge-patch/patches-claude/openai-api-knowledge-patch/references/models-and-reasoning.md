@@ -1,127 +1,167 @@
 # Models and Reasoning
 
-Source batches: `gpt-5.6` and `2026-08-04-2026-08-13`.
+## Model routing, capabilities, and rates
 
-## GPT-5.6 family
+### November Responses and Chat Completions models
 
-### Model IDs, context, and output limits
+Source batches: `changelog-2026-11`.
 
-The `gpt-5.6` alias routes to flagship `gpt-5.6-sol`. Use
-`gpt-5.6-terra` for the balanced lower-cost tier and `gpt-5.6-luna` for
-efficient high-volume work.
+Use `gpt-6.2-astra` or `gpt-6.2-sol` on `/v1/responses` or `/v1/chat/completions`. Both models require Responses for tool calling.
 
-- Sol and Terra have roughly 1.05M input context.
-- Luna has 400K input context.
-- All three have 128K maximum output.
-- Sol and Terra requests above 272K input tokens enter different full-request
-  pricing.
+### Rolling chat alias and production recommendations
 
-### Reasoning levels and endpoint fields
+Source batches: `2026-08-04-2026-08-13`, `changelog-2026-11`.
 
-The family supports `none`, `low`, `medium`, `high`, `xhigh`, and `max`.
-Omission defaults to `medium` in standard and Pro modes.
+The August 6 snapshot update made `chat-latest` track the latest model available to Plus and Pro chat users, with regular updates to the backing snapshot; its production API recommendation was `gpt-5.6-sol`. The November 24 refresh also tracks the latest chat model available to Business and Enterprise subscribers, and recommends `gpt-6.2-astra` or `gpt-6.2-sol` for production API requests.
 
-Responses:
+### October 26 Responses and Chat Completions model ID
 
-```json
-{"reasoning":{"effort":"none"}}
-```
+Source batches: `changelog-2026-10`.
 
-Chat Completions:
+Set `model` to `"gpt-6.1-terra"` in either `/v1/responses` or `/v1/chat/completions`.
 
-```json
-{"reasoning_effort":"none"}
-```
+### September 29 text model and token rates
 
-During migration, first preserve the old effective effort, then tune it.
+Source batches: `changelog-2026-09`.
 
-### Chat Completions function-tool constraint
+Use `gpt-6.1-sol` in Responses or Chat Completions, with Responses required for tool calling and beta multi-agent delegation. For prompts of up to 272K input tokens, Standard rates per million tokens are $2 for input, $0.10 for cached input, $2.50 for cache writes, and $10 for output.
 
-Function tools on Chat Completions require effective reasoning `none`, making
-the default `medium` incompatible. Set `reasoning_effort` explicitly or move
-reasoning-plus-tools workflows to Responses.
+### September 22 text models and token rates
 
-```json
-{
-  "model": "gpt-5.6-luna",
-  "reasoning_effort": "none",
-  "tools": [
-    {
-      "type": "function",
-      "function": {
-        "name": "lookup",
-        "parameters": {"type": "object", "properties": {}}
-      }
-    }
-  ]
-}
-```
+Source batches: `changelog-2026-09`.
 
-### Persisted reasoning context
+Use `gpt-6-sol` or `gpt-6-luna` with text and image inputs and text output in Responses or Chat Completions. For prompts of up to 272K input tokens, Standard rates per million tokens are $2 input, $0.20 cached input, and $10 output for `gpt-6-sol`, and $0.10 input, $0.01 cached input, and $0.50 output for `gpt-6-luna`.
 
-Set `reasoning.context` to `all_turns` and continue with
-`previous_response_id` only while goals and assumptions remain stable. Use
-`current_turn` when earlier reasoning is stale. Use `auto` or omit the field
-for the default, and inspect the returned effective value.
+### Model routing and context limits
 
-Manual replay must retain every user input and output item together with item
-IDs, call IDs, caller metadata, and assistant phase values.
+Source batches: `gpt-5.6`.
+
+The `gpt-5.6` alias routes to `gpt-5.6-sol`, which shares an approximately 1.05M-token context limit with `gpt-5.6-terra`, while `gpt-5.6-luna` has a 400K-token context limit. All three cap output at 128K tokens, and requests to the first two tiers above 272K input tokens can change the pricing of the full request.
+
+### Sol promotional token rates
+
+Source batches: `changelog-2026-08`.
+
+The August 21 price update set `gpt-5.6-sol` at $4 per million input tokens and $20 per million output tokens. The announced rates applied through at least November 21, 2026.
+
+### Standard and Fast pricing for `gpt-6-astra`
+
+Source batches: `gpt-6`.
+
+Standard API pricing is $10 per million input tokens and $50 per million output tokens, with separate rates for cache reads and writes. Fast mode is available at twice the Standard price.
+
+## Reasoning and parameter migration
+
+### GPT-5.6 effort choices and Chat Completions function tools
+
+Source batches: `gpt-5.6`.
+
+The supported efforts are `none`, `low`, `medium`, `high`, `xhigh`, and `max`, with `medium` as the default. Chat Completions requires `reasoning_effort: "none"` for function tools, so use Responses with `reasoning.effort` when function tools need a higher effort.
 
 ```json
-{
-  "reasoning": {"context":"all_turns"},
-  "previous_response_id": "resp_..."
-}
+{"reasoning_effort": "none"}
 ```
 
-### Multimodal detail defaults
+### Legacy reasoning defaults
 
-Omitted or `auto` image detail can retain original dimensions. In Responses,
-omitted or `input_file.detail: "auto"` can use high-detail PDF page images,
-increasing tokens and latency. Chat Completions file inputs do not expose the
-same detail control. Set detail explicitly where the endpoint permits when
-cost or latency matters.
+Source batches: `gpt-5.6-update-2`.
 
-### Pro mode
+Generation 5.4 and mini or nano routes commonly defaulted to `none`. If a migrated request relied on that default, set its effort to `none` explicitly to preserve its behavior.
 
-Pro is a Responses-only reasoning mode on a normal family model, not a
-separate model slug. Mode and effort are independent; supported Pro efforts
-begin at `medium`.
+### Tool calls with reasoning disabled
+
+Source batches: `responses-api`.
+
+Use Responses for tool calls at reasoning effort `none` on models from the 5.4 generation onward.
+
+### September 3 request restrictions
+
+Source batches: `api-changelog`.
+
+For the September 3 model release, use Responses for tool calls and select a reasoning effort above `none`. Omit custom `temperature` and `top_p` settings and requests for `logprobs`.
+
+### Effort migration in the latest-model guidance
+
+Source batches: `latest-model`.
+
+If an existing request uses `none` or `minimal`, start with `{"reasoning":{"effort":"low"}}` in Responses or `{"reasoning_effort":"low"}` in Chat Completions.
+
+### Log probability fields in the latest-model migration
+
+Source batches: `latest-model`.
+
+Remove `top_logprobs` from migrated requests and remove `message.output_text.logprobs` from the Responses `include` array.
+
+### Current model migration: sampling and log probability fields
+
+Source batches: `latest-model-current`.
+
+For this release, omit `temperature` and `top_p` in both Responses and Chat Completions. In Chat Completions, also omit the `logprobs` request field.
+
+### GPT-5.6 Pro mode in Responses
+
+Source batches: `gpt-5.6`.
+
+Enable Pro on the selected family model with `reasoning.mode: "pro"` and select effort independently from `medium`, `high`, `xhigh`, or `max`. The response reports aggregate usage for the work behind its single final answer, billed at the selected model's standard token rates.
 
 ```json
-{
-  "model": "gpt-5.6-sol",
-  "reasoning": {"mode":"pro", "effort":"medium"}
-}
+{"reasoning": {"mode": "pro", "effort": "medium"}}
 ```
 
-### Generation-time safeguards
+### April 24 model migration
 
-Cyber and biology safeguards can refuse output or pause a stream for several
-seconds while generation is synchronously reviewed, including for legitimate
-dual-use requests. Attach a stable, privacy-preserving `safety_identifier` to
-each end-user request.
+Source batches: `api-changelog`.
 
-## Access-controlled modes and models
+Use extended cache retention for the April 24 release and Responses for its Pro variant. The base variant defaults to `medium` reasoning and uses original image detail when it is set to `auto` or omitted.
 
-### Ultrafast limited preview
+## Specialized models and access requirements
 
-Ultrafast is a new API service tier for `gpt-5.6-sol`. It is available only in
-limited preview to selected customers; do not assume a project has access.
+### Provisioned security model access
 
-### Daybreak access and IDs
+Source batches: `2026-08-04-2026-08-13`.
 
-Responses supports `daybreak-blue-latest`, `daybreak-red-latest`, and
-`gpt-5.6-cyber` for approved defensive-security users. Daybreak models require
-separate approval and provisioning. Red access is separately approved for
-purpose-trained models such as `gpt-5.6-cyber`.
+These models require approval and provisioning for use with `/v1/responses`. Blue provides `daybreak-blue-latest` for general defensive security work, and Red requires separate approval for `daybreak-red-latest` and purpose-trained models such as `gpt-5.6-cyber`.
 
-```json
-{"model":"daybreak-blue-latest","input":"Review this code."}
-```
+### Defensive security model setup
 
-### Fast mode for long context
+Source batches: `changelog-2026-11`.
 
-Fast mode accepts prompts exceeding 272K tokens for `gpt-5.6-sol`,
-`gpt-5.6-terra`, and `gpt-5.6-luna`; long-context requests no longer need to
-avoid this processing mode.
+Complete the Daybreak setup before using `gpt-6-cyber` to investigate vulnerabilities defensively and verify fixes.
+
+### Cybersecurity safeguards at the `gpt-6-astra` launch
+
+Source batches: `gpt-6`.
+
+The launch configuration supports secure code review and patching and refuses requests to create proof-of-concept exploits. Safety checks can end an API task even during legitimate defensive work.
+
+### Trusted access for life sciences research
+
+Source batches: `changelog-2026-09`.
+
+The generally available `gpt-rosalind-research` requires trusted-access approval for internal life sciences research. Billing begins October 5, 2026, at Standard rates of $5 input, $0.50 cached input, and $25 output per million tokens.
+
+### October research model ID
+
+Source batches: `changelog-2026-10`.
+
+Organizations with trusted-access approval for Rosalind Research can use `gpt-6-rosalind` for internal research by authorized users.
+
+### Healthcare configurations in Responses
+
+Source batches: `changelog-2026-11`.
+
+Set `model` to `gpt-6.2-astra-healthcare`, `gpt-6.2-sol-healthcare`, `gpt-6-astra-healthcare`, or `gpt-6.1-sol-healthcare` on `POST /v1/responses` to use a configuration tailored to clinical questions. When the model uses web search, it searches a dedicated index of medical sources.
+
+## Zero Data Retention eligibility
+
+### `gpt-6-astra` eligibility
+
+Source batches: `gpt-6`.
+
+Zero Data Retention is available for eligible API customers using this release.
+
+### Current model migration eligibility
+
+Source batches: `latest-model-current`.
+
+Approved organizations can use Zero Data Retention with either model on eligible endpoints and features.

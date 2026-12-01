@@ -10,201 +10,191 @@ metadata:
 
 # GeoJSON and OGC JSON-FG
 
-Use this skill when producing, validating, or negotiating GeoJSON documents
-that use JSON-FG temporal data, alternate coordinate reference systems,
-measures, extended geometries, feature typing, or profiles.
+Load this skill when encoding or validating JSON-FG objects, choosing a CRS,
+working with measures or extended geometries, describing feature schemas,
+or implementing GeoJSON profiles and Web API negotiation. It also provides
+GeoJSON fallback, bounding-box, and URI conversion guidance.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [references/core-objects.md](references/core-objects.md) | Root objects, `conformsTo`, temporal extents, reader behavior |
-| [references/crs-and-measures.md](references/crs-and-measures.md) | `geometry` versus `place`, `coordRefSys`, coordinate order, dynamic and compound CRS, M values |
-| [references/extended-geometries.md](references/extended-geometries.md) | Polyhedra, prisms, circular strings, compound curves, curve polygons, aggregates |
-| [references/schemas-and-api.md](references/schemas-and-api.md) | Feature types, logical schemas, media types, profiles, Web API negotiation |
+| [core-objects.md](references/core-objects.md) | Root declarations, validation, primary geometry, time, readers, GeoJSON fallback, polar boxes, defining members, and geo: URIs |
+| [crs-and-measures.md](references/crs-and-measures.md) | CRS scope, axis order, references, epochs, measure inheritance, and feature place constraints |
+| [extended-geometries.md](references/extended-geometries.md) | Polyhedra, prisms, circular strings, curve and surface aggregates, and converter support |
+| [schemas-and-api.md](references/schemas-and-api.md) | Feature types, dimensions, logical schemas, community extensions, profiles, API dependencies, and validation tools |
 
-## Migration-sensitive rules
+## Schema compatibility checks
 
-### Keep the GeoJSON media type
+### Measures inside feature place
 
-- Emit `application/geo+json`.
-- Treat `application/fg+json` and `application/vnd.ogc.fg+json` as
-  backward-compatibility values, not preferred media types.
-- Identify the representation profile with a `profile` link.
-- For Web APIs, accept `profile` on GeoJSON-producing `GET` and `HEAD`
-  operations and support at least `rfc7946` and `jsonfg`.
-- Default Web API responses to `rfc7946` when the client does not select a
-  profile.
+Annex B.3 rejects `measures` inside a feature's `place` object. Core 8.4.5
+looks for that member on `place` when deciding whether a standard geometry
+type can use CRS84 or CRS84h there.
 
-### Separate `geometry` from `place`
+For a standard GeoJSON geometry in a feature's `place`, declare `measures` on the feature or collection and use a CRS other than CRS84 or CRS84h. A projected CRS is one option. See
+[CRS and measures](references/crs-and-measures.md) for the example and scope rules.
 
-Use `geometry` for an ordinary RFC 7946 geometry in WGS 84. Omit `place` or set
-it to JSON null in that case.
+### Mixed or unknown geometry dimensions
 
-Use `place` when the primary geometry:
+Omit `geometryDimension` for a collection with mixed or unknown dimensions
+to pass Annex B.2. The building-block description mentions null, which the
+collection schema rejects.
 
-- uses an alternate CRS;
-- carries measure coordinates; or
-- uses an extended JSON-FG geometry type.
+### Root schema and time validation
 
-When `place` is present, `geometry` may be JSON null or a distinct WGS 84
-fallback. The `jsonfg-plus` profile requires a non-null GeoJSON fallback for
-every non-null `place`.
+Use a JSON Schema Draft 2020-12 validator with the unversioned root schema ID
+`https://schemas.opengis.net/json-fg/jsonfg-root-object.json`.
+An object-valued `time` requires at least one member. Date and timestamp
+patterns do not replace the calendar-validity checks needed in conformance tests.
 
-Never put `coordRefSys` or `measures` on `geometry`. Do not move an ordinary
-point, line, polygon, or geometry collection in CRS84 without measures into
-`place`.
+## Media type compatibility
 
-### Declare conformance once at the root
+Serve JSON-FG as `application/geo+json`. Identify its profile through
+`rel="profile"` in a document link or HTTP `Link` header, using
+`http://www.opengis.net/def/profile/OGC/0/` followed by the profile name.
 
-Only a root feature, feature collection, or geometry has `conformsTo`. Always
-include:
+The draft media types `application/fg+json` and `application/vnd.ogc.fg+json`
+can still be supported for backward compatibility.
 
-```text
-http://www.opengis.net/spec/json-fg-1/1.0/conf/core
-```
+## Root objects and conformance
 
-Add the matching class URI when the capability appears anywhere in the
-document:
+A root FeatureCollection, Feature, or standalone geometry must declare
+`conformsTo` as an array containing
+`http://www.opengis.net/spec/json-fg-1/1.0/conf/core`.
+Nested JSON-FG objects omit the member.
 
-| Capability | URI suffix |
+Add a URI with the same prefix and the appropriate suffix for each class used:
+`polyhedra`, `prisms`, `circular-arcs`, `measures`, or `types-schemas`.
+A Core document must satisfy the root-object JSON Schema; readers and writers
+can leave validation to conformance testing.
+
+OGC Simple Features Access Part 1 validity rules also apply to standard geometry
+types, including those embedded as curve components or prism bases.
+
+## Choose the primary geometry
+
+Encode ordinary unmeasured GeoJSON geometries in CRS84 or CRS84h in `geometry`,
+with `place` omitted or null. Use `place` for another CRS, an extended geometry
+type, or a measured geometry.
+
+When using `place`, set `geometry` to null or a distinct WGS 84 fallback free of
+JSON-FG extensions such as `coordRefSys` and `measures`.
+Each feature's `geometry` and `place` must have a consistent coordinate dimension
+within that geometry. `GeometryCollection` groups standard GeoJSON geometry
+types in a shared CRS.
+
+When height or depth matters, interpret a two-coordinate position in the
+GeoJSON fallback as being at local ground or sea level.
+
+## Coordinate reference systems
+
+Declare `coordRefSys` only at the root, where it applies to `place` and JSON-FG
+geometries in `properties`, including those in a collection. Follow the declared
+CRS's axis order. Without a declaration, use CRS84 for two spatial coordinates
+or CRS84h for three, excluding M from the count.
+
+`coordRefSys` accepts a URI, a `Reference` object with `href` and an optional
+decimal-year `epoch` for dynamic coordinates, or an array of such references
+for an ad hoc compound CRS.
+
+For a local CRS with an unknown definition, use
+`http://www.opengis.net/def/crs/OGC/0/Engineering2D` or
+`http://www.opengis.net/def/crs/OGC/0/Engineering3D`.
+
+## Measures and time
+
+The nearest `measures` object on the geometry, feature, or collection controls
+whether every position appends M after the spatial axes. It requires Boolean
+`enabled`, with optional `unit` and `description` when enabled. Without a
+declaration, measures are disabled. The feature `place` schema constraint above
+still applies.
+
+Geometries directly embedded in `base` or `geometries` inherit the parent scope
+without their own member. Declare `measures` conformance whenever any JSON-FG
+object contains a `measures` member, even with `enabled: false`.
+
+`time` can be absent, null, or an extensible object containing an RFC 3339 `date`,
+a UTC `timestamp` with `Z`, and/or a closed two-element `interval`. Interval
+endpoints have matching granularity, start at or before end, and `".."` for an
+unbounded endpoint.
+
+When time members occur together, their values must intersect at their respective
+granularities. Clients should prefer `interval` when present.
+
+## Feature types and schemas
+
+Under `types-schemas`, a standalone feature needs a string `featureType`.
+A collection must declare its shared code or supply a code on every feature.
+
+For homogeneous primary geometry dimensions, declare `geometryDimension` as
+`0` for points, `1` for curves, `2` for surfaces, or `3` for solids and prisms.
+Use each feature's non-null `place` and otherwise its `geometry`.
+
+At the root, `featureSchema` takes a single schema URI if all `featureType` values
+agree or an object mapping feature type codes to schema URIs. These schemas
+describe the logical feature model under OGC API Features Part 5. A `describedby`
+link can point to a downloadable JSON Schema for validating the encoded document.
+
+## Extended geometry selection
+
+| Geometry | Quick reference |
 | --- | --- |
-| Polyhedra | `polyhedra` |
-| Prisms | `prisms` |
-| Circular arcs and curved aggregates | `circular-arcs` |
-| Measure coordinates | `measures` |
-| Feature types and schemas | `types-schemas` |
+| `Polyhedron` | In a 3D CRS, a nonempty array of watertight MultiPolygon-shaped shells with closed rings and XYZ or XYZM positions; exterior shell first |
+| `MultiPolyhedron` | Each coordinates entry is a valid polyhedron; volumes can overlap |
+| `Prism` | Extrudes a valid 2D XY or XYM base in a 3D CRS; optional `lower` is at or below `upper`, both in the third axis's valid coordinate range |
+| `MultiPrism` | Complete `Prism` objects in `prisms`, with shared metadata on the enclosing object |
+| `CircularString` | 3, 5, 7, 9, or 11 positions for one to five connected arcs; XY determines the curve, with Z and M linearly interpolated |
+| `CompoundCurve` | `LineString` and `CircularString` components joined end-to-end in `geometries` |
+| `CurvePolygon` | Closed `LineString`, `CircularString`, or `CompoundCurve` rings in `geometries`, exterior first |
+| `MultiCurve` | `LineString`, `CircularString`, or `CompoundCurve` objects in `geometries` |
+| `MultiSurface` | `Polygon` or `CurvePolygon` objects in `geometries` |
 
-Do not repeat conformance declarations on nested objects.
+See [extended geometries](references/extended-geometries.md) for shell orientation,
+void constraints, prism base types, arc constraints, and encoding examples.
 
-## Core authoring decisions
+## Profiles and Web APIs
 
-### Temporal extent
-
-A feature's `time` is absent, JSON null, or an extensible object containing one
-or more of:
-
-- `date`: an RFC 3339 `full-date`;
-- `timestamp`: an RFC 3339 `date-time` using `Z`;
-- `interval`: a closed, two-item range.
-
-Both interval endpoints must be dates or both must be timestamps. Use `..` for
-an unbounded endpoint. If the object contains more than one temporal form,
-their represented values must intersect.
-
-```json
-"time": {
-  "interval": ["2014-04-24T10:50:18Z", ".."]
-}
-```
-
-### Coordinate reference system
-
-`coordRefSys` applies to `place` and to geometries stored in `properties`, but
-never to `geometry`. Put it only on the root object; all primary geometries
-therefore share that CRS.
-
-Accepted forms are:
-
-- a CRS URI string;
-- a `Reference` object with `href` and, for a dynamic CRS, `epoch`;
-- an array of references forming an ad hoc compound CRS.
-
-When `coordRefSys` is absent, two-dimensional positions use OGC:CRS84 and
-three-dimensional positions use OGC:CRS84h. Do not count a measure coordinate
-when selecting that default. Follow the axis order defined by the closest CRS.
-For a local unknown CRS, use the OGC `Engineering2D` or `Engineering3D` URI.
-
-### Measure coordinates
-
-A `measures` object has required Boolean `enabled` and optional `unit` and
-`description`. When enabled, append M after all CRS coordinates:
-
-- a 2D CRS position has `[x, y, m]`;
-- a 3D CRS position has `[x, y, z, m]`.
-
-The declaration scopes down from its containing object. A directly embedded
-geometry in `geometries` or `base` cannot override it. If no enabled declaration
-is in scope, positions have no M coordinate.
-
-## Extended geometry quick reference
-
-### Solids and extrusions
-
-| Type | Essential shape and constraints |
+| Profile | Behavior |
 | --- | --- |
-| `Polyhedron` | Non-empty array of MultiPolygon-shaped shells; exterior first, then voids |
-| `MultiPolyhedron` | Array of valid polyhedra |
-| `Prism` | 2D `base` extruded between `lower` and `upper` on CRS axis 3 |
-| `MultiPrism` | Aggregate of prism objects |
+| `rfc7946` | Omits `place` and JSON-FG conformance URIs; a prior arrangement permits alternate-CRS `geometry`, with optional legacy `crs` metadata |
+| `jsonfg` | Satisfies JSON-FG Core |
+| `jsonfg-plus` | Satisfies Core and provides non-null `geometry` for every feature with non-null `place` |
 
-Polyhedron positions contain three CRS coordinates or four values with M.
-Shells are closed, simple, watertight, nonintersecting, and use a 3D or
-horizontal-plus-vertical compound CRS. Viewed from outside, exterior polygons
-are counterclockwise and void polygons are clockwise.
+A Web API conforming to the JSON-FG API class supports `profile` on
+GeoJSON-producing GET and HEAD operations, with at least `rfc7946` and `jsonfg`.
+The recommended default is `rfc7946`.
 
-A prism's `lower` must not exceed `upper`. Its containing CRS is 3D, but base
-positions contain two CRS coordinates, plus an optional final M.
+The JSON-FG in Web APIs class
+(`http://www.opengis.net/spec/json-fg-1/1.0/conf/api`) depends on the Profile
+Query Parameter class in OGC API Features Part 5 and indirectly on the GeoJSON
+Profiles class.
 
-### Arcs and curved aggregates
+## Reader and GeoJSON compatibility
 
-A `CircularString` has 3, 5, 7, 9, or 11 positions, describing one through five
-connected three-point arcs. Within each arc, the three positions are distinct
-and non-collinear. Only the first two coordinates define the arc; Z and M are
-linearly interpolated. Five positions form a circle when the first and last
-positions match and the arcs have equal radii.
+Readers should ignore unknown JSON-FG members and time encodings and map unknown
+`place` geometry types to null. For GeoJSON readers exposing only standard feature
+members, also include values such as `time`, `place`, `coordRefSys`, `measures`,
+and `featureType` in `properties`.
 
-- `CompoundCurve` joins `LineString` and `CircularString` members end-to-end in
-  `geometries`.
-- Each `CurvePolygon` member is a closed line string, circular string, or
-  compound curve.
-- `MultiCurve` aggregates curves.
-- `MultiSurface` aggregates polygons and curve polygons.
+For a full polar cap, use west/east limits of `-180` and `180`, with north at `90`
+or south at `-90`. A slice touching a pole keeps its own longitude limits.
+Convert a `geo:` URI to a Point only when `u` is absent or zero, keeping altitude
+as the third coordinate.
 
-## Types and schemas
+Reserve `features` for FeatureCollections, `geometry` and `properties` for
+Features, and `coordinates` and `geometries` for Geometry objects. Reject these
+defining members when directly on a GeoJSON object of the wrong type.
 
-When using the `types-schemas` class:
+## Community schemas and implementation tools
 
-- a root feature has a string `featureType`;
-- a feature collection declares `featureType` once at collection level or on
-  every contained feature;
-- a homogeneous collection should declare its shared type and
-  `geometryDimension`.
+Copy affected schemas for community extensions, give each a community-controlled
+`$id` that serves its schema over HTTP GET, and use `$ref` for unchanged schemas.
+See [schemas and API](references/schemas-and-api.md) for the `GeodesicString`
+definition and the `oneOf` and custom fallback adjustments.
 
-Use `geometryDimension` value `0` for points, `1` for curves, `2` for surfaces,
-and `3` for solids or prisms. Use JSON null for mixed or unknown dimensions.
-
-Use a URI string for `featureSchema` when all features have one type. For
-multiple types, use an object mapping every feature-type code to its schema
-URI. These are logical OGC API Features Part 5 schemas, not directly JSON
-validation schemas. Provide a `describedby` link when clients need a
-downloadable JSON Schema.
-
-## Profile behavior
-
-| Profile | Meaning |
-| --- | --- |
-| `rfc7946` | Plain RFC 7946 GeoJSON |
-| `jsonfg` | Core JSON-FG |
-| `jsonfg-plus` | JSON-FG with a GeoJSON fallback for every non-null `place` |
-
-An `rfc7946` response has no `place` and no JSON-FG conformance URI.
-Non-WGS 84 coordinates in that profile require prior arrangement.
-
-Some restrictive GeoJSON clients expose only `id`, `geometry`, `bbox`, and
-`properties`. For those clients, also copy JSON-FG members into `properties`.
-
-## Validation checklist
-
-1. Confirm that `conformsTo` occurs only at the root and contains `core`.
-2. Add every extension class URI used anywhere in the document.
-3. Keep ordinary WGS 84 GeoJSON in `geometry`; route alternate CRS, M, and
-   extended geometry to `place`.
-4. Check temporal syntax, matching interval endpoint types, and intersection.
-5. Resolve the CRS, axis order, position dimension, and measure position
-   together.
-6. Validate topology and orientation for solids and connectivity for curves.
-7. Check `featureType`, `geometryDimension`, and `featureSchema` consistency.
-8. Negotiate the expected media type and profile.
-9. Ignore unknown JSON-FG members when reading; map an unrecognized `place`
-   geometry type to JSON null.
+The JSON-FG 0.2 implementation list identifies `ogc-checker` for JSON Schema
+validation plus additional tests, and `val3dity` for polyhedron geometry checks.
+It identifies `cityjson2jsonfg` for CityJSON conversion with polyhedron support,
+lists partial polyhedron support for GDAL's JSON-FG vector driver, and marks
+prism support as unavailable for both converters. See the references for details.

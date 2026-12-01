@@ -2,9 +2,9 @@
   "patch": "rust-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-22T02:45:39Z",
+  "built_at": "2026-12-01T01:59:10Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.84.0": {
@@ -12,12 +12,17 @@
       "codex": "gaps",
       "build": "included"
     },
-    "edition-2024": {
+    "1.85.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "1.85.0": {
+    "1.85.0-guide": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "edition-2024": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -77,12 +82,32 @@
       "codex": "gaps",
       "build": "included"
     },
-    "unversioned": {
-      "kind": "unversioned",
+    "1.97.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.97.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.97.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.97.1-update-2": {
+      "kind": "versioned",
       "codex": "fully-known",
       "build": "omitted"
     },
-    "1.97.0": {
+    "1.98.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.98.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -92,16 +117,33 @@
       "codex": "gaps",
       "build": "included"
     },
+    "cargo-changelog-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "cargo-changelog-part-003": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "edition-2024-supplemental": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "1.97.1": {
+    "unversioned": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-11-rust-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "1.97.1-update-2"
+  ]
 }

@@ -1,68 +1,51 @@
 # OpenCPN Integration
 
-Use this reference when routing NMEA 0183 data into OpenCPN core, AIS target handling, or the Dashboard plugin. Core and Dashboard have different acceptance rules.
+## Core inputs, uploads, heading, and variation
 
-## Heading and variation selection
+### OpenCPN core inputs
 
-For `HDG`, OpenCPN uses the sentence's magnetic variation when both the numeric value and east/west flag are present. Otherwise it falls back, in order, to:
+The manual lists `HDM`, `HDG`, `HDT`, `THS`, `RMB`, `RMC`, `WPL`, `GGA`, `GLL`, `GSV`, `VTG`, `APB`, `XTE`, `AIVDM`, `AIVDO`, `TTM`, `TLL`, `OSD`, and `FPROS` as core inputs. The core skips `BOD` and received `RTE`.
 
-1. `RMC` variation;
-2. manually configured variation; or
-3. the WMM plugin.
+### OpenCPN waypoint transfer and APRS reports
 
-For `THS`, OpenCPN uses only autonomous mode `A`. It ignores modes `E`, `M`, `S`, and `V`.
+The application sends `WPL` and `RTE` for GPS uploads. To turn incoming `WPL` into AIS-APRS position reports, enable **Treat WPL sentences as APRS position reports** in AIS settings.
 
-## Core input and route handling
+### OpenCPN heading and variation
 
-The core input path recognizes:
+The core uses variation from `HDG` when both magnitude and `E`/`W` flag are present, otherwise falling back to `RMC`, then the manually selected variation if configured or the WMM plugin. For `THS`, it uses only autonomous mode `A`.
 
-```text
-HDM HDG HDT THS RMB RMC WPL GGA GLL GSV VTG APB XTE
-AIVDM AIVDO TTM TLL OSD FPROS
-```
+## Targets, buddy positions, and distress messages
 
-Incoming `RTE` is not processed.
+### OpenCPN radar targets
 
-Incoming `WPL` is converted to an AIS-APRS position report only when **Treat WPL sentences as APRS position reports** is enabled in AIS settings.
+OpenCPN passes radar `TTM` and `TLL` through its AIS target decoder. A negative `TTM` time to closest point of approach indicates that the target is opening, and the `TLL` decoder ignores the target number and reference-target fields.
 
-## Radar, buddy, and distress targets
+### Buddy updates with `FPROS`
 
-Radar `TTM` and `TLL` reports are routed through the AIS decoder and presented like AIS targets. For `TLL`, OpenCPN ignores the target-number and reference-target fields.
+`FPROS` delivers a buddy position to OpenCPN. Its fields run latitude and `N`/`S`, longitude and `E`/`W`, altitude in metres above mean sea level, speed over ground in knots, heading over ground in degrees, date, UTC time, and buddy name.
 
-`FPROS` supplies a GPSGate Buddy position:
+### DSC position expansion
 
-```text
-$FPROS,lat,N|S,lon,E|W,msl_alt_m,sog_kn,heading_deg,date,utc,buddy_name*hh
-```
+The manual describes partial support for `CDDSC` and `CDDSE`. With data code `00`, `CDDSE` adds the fractional minutes to the whole minutes from the preceding `CDDSC`, using four digits for latitude followed by four for longitude.
 
-`CDDSC` and `CDDSE` distress-call sentences are only partially supported.
+## Dashboard measurements
 
-## Dashboard sentence coverage
+### OpenCPN Dashboard input selection
 
-The Dashboard plugin recognizes its own input set, including legacy meteorological forms:
+The Dashboard accepts `DBT`, `DPT`, `MTW`, `MDA`, `MTA`, `VHW`, `VLW`, `VTG`, `VDR`, `RSA`, `MWD`, `MWV`, `VWR`, `VWT`, and `XDR` for depth, weather, and vessel measurements. Its other documented inputs are `RMA`, `RMB`, `RMC`, `GSV`, `GGA`, `GLL`, `GNS`, `ALM`, `HDG`, `HDM`, `HDT`, `ZDA`, `TLL`, `OSD`, `XTE`, `BWW`, `BWR`, `BWC`, `BOD`, `APA`, and `APB`.
+
+### Dashboard pressure from `MDA`
+
+For legacy `MDA`, the Dashboard reads only barometric pressure in bars, in the second value/unit pair, and accepts a value in the documented 0.8–1.1 range. Use `XDR` for the supported temperature and attitude measurements.
 
 ```text
-RMA RMB RMC GSV GGA GLL GNS ALM HDG HDM HDT DBT DPT MTW MDA MTA
-VHW VLW VTG VDR RSA MWD MWV VWR VWT XDR ZDA TLL XTE BWW BWR BWC
-BOD APA APB OSD
+$IIMDA,,,1.02481,B,,,,,,,,,,,,,,,,*2A
 ```
 
-Do not infer Dashboard support from core support or vice versa.
+### Dashboard transducer names in `XDR`
 
-## Dashboard MDA acceptance
-
-From `MDA`, Dashboard reads only the second pressure value, expressed in bars, and only when it is within `0.8`–`1.1`. It ignores every other field.
-
-## Dashboard XDR acceptance
-
-Dashboard accepts only these exact type/range/unit/name combinations:
+Each group is type, value, unit, and name. The documented Dashboard combinations are `P`/`B` with `Barometer` (accepted numeric ranges 0.8–1.1 and 800–1100), `C`/`C` with `TempAir` or `ENV_OUTAIR_T` for air or `ENV_WATER_T` for water, and `A`/`D` with `PTCH` or `PITCH` for pitch or `ROLL` for roll. Positive pitch is bow-up and positive roll is to starboard.
 
 ```text
-P,0.8..1.1|800..1100,B,Barometer
-C,value,C,TempAir|ENV_OUTAIR_T
-A,-180..180,D,PTCH|PITCH
-A,-180..180,D,ROLL
-C,value,C,ENV_WATER_T
+$IIXDR,C,19.52,C,TempAir,P,1.02481,B,Barometer*7E
 ```
-
-For these attitude groups, pitch is negative nose-down and roll is negative left. Preserve exact unit and transducer-name spelling when generating compatible `XDR`.

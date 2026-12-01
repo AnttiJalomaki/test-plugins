@@ -1,225 +1,213 @@
 # Planning and Control
 
-## Choose a planner by geometry and motion model
+## Controller path handling and goal checking
 
-NavFn, Smac 2D, and Theta Star plan in grid space. They are best suited to
-circular differential or omnidirectional robots because they do not guarantee
-drivable paths for non-circular bodies or curvature-constrained Ackermann and
-legged platforms. NavFn specifically collision-checks a circular radius derived
-from the footprint.
+### Controller Server path handler
 
-Smac Hybrid-A* uses full-footprint collision checks with Dubins or Reeds-Shepp
-motion models, making it appropriate for arbitrary-shaped Ackermann and legged
-robots. Smac Lattice provides kinematically valid control sets for
-differential, omnidirectional, and Ackermann vehicles of any shape.
-
-## Choose a controller by task
-
-DWB normally targets differential and omnidirectional robots; Ackermann and
-legged use requires a curvature-aware trajectory generator. TEB and MPPI cover
-differential, omnidirectional, Ackermann, and legged systems. RPP and Vector
-Pursuit omit omnidirectional motion.
-
-As a task-oriented starting point, use DWB or TEB for dynamic-obstacle
-avoidance, RPP for exact path following, MPPI for model-predictive control, and
-Vector Pursuit for high-speed or resource-constrained tracking.
-
-## Planner and controller costmap freshness
-
-Before work begins, each server waits for its costmap to be fully updated:
+In Lyrical, configure pruning and optional inversion or rotation handling on the Controller Server's path handler. For custom plugins, add the transformed and pruned `const nav_msgs::msg::Path &` argument to `GoalChecker::isGoalReached()`, replace `Controller::setPlan()` with `newPathReceived(const nav_msgs::msg::Path & raw_global_path)`, and add the processed path and final `const geometry_msgs::msg::PoseStamped & global_goal` to `computeVelocityCommands()`.
 
 ```yaml
 controller_server:
   ros__parameters:
-    costmap_update_timeout: 0.3
-planner_server:
-  ros__parameters:
-    costmap_update_timeout: 1.0
+    PathHandler:
+      plugin: nav2_controller::FeasiblePathHandler
+      prune_distance: 2.0
+      enforce_path_inversion: true
+      enforce_path_rotation: false
 ```
 
-The shown values are the respective defaults. Increase them when costmap
-latency is expected; do not use the controller's shorter default as the
-planner's implicit value.
+Remove `transform_tolerance` from DWB, RPP, Graceful, and MPPI plugin configs. Remove `max_robot_pose_search_dist` from RPP, Graceful, and MPPI. DWB also drops `prune_plan`, `shorten_transformed_plan`, `prune_distance`, `forward_prune_distance`, `publish_global_plan`, and `publish_transformed_plan`, and adds `path_length_tolerance`. Move MPPI's `prune_distance`, `enforce_path_inversion`, `inversion_xy_tolerance`, and `inversion_yaw_tolerance` out of the controller plugin and into the handler.
 
-## Controller execution and failure timing
+### FollowPath plugin selection
 
-`control_frequency` is no longer dynamically mutable. Set it before Controller
-Server starts.
+Register handler IDs with `path_handler_plugins: [PathHandler]` on `controller_server`, using the same ID as the handler's parameter block. To select a loaded path handler or goal checker, set `path_handler_id` or `goal_checker_id` in the `FollowPath` action goal to the registered ID.
 
-`use_realtime_priority: true` raises the controller execution thread to
-priority `90`. It defaults to false, and the process user needs a sufficient
-`rtprio` limit first, for example:
+### Checker list migration
+
+Humble and older use the scalar `progress_checker_plugin`, and Galactic and older use the scalar `goal_checker_plugin`. In later releases, list the IDs under `progress_checker_plugins` and `goal_checker_plugins`, respectively, and declare each checker class under its ID.
+
+```yaml
+controller_server:
+  ros__parameters:
+    progress_checker_plugins: [progress_checker]
+    goal_checker_plugins: [goal_checker]
+    progress_checker:
+      plugin: nav2_controller::SimpleProgressChecker
+    goal_checker:
+      plugin: nav2_controller::SimpleGoalChecker
+```
+
+### Position-only goal checking and RPP statefulness
+
+Kilted's `PositionGoalChecker` can accept a goal based on position alone. Setting the Regulated Pure Pursuit controller's `stateful: true` in Kilted latches XY convergence so it can finish aligning yaw. In Lyrical, set `stateful` on the goal checker instead, where the new `isGoalXYReached` API shares the behavior across RPP, Graceful, and Rotation Shim.
+
+### Axis and adaptive goal checking
+
+`AxisGoalChecker` uses the last path segment to apply independent `along_path_tolerance` and `cross_track_tolerance` (both `0.25` m by default). `path_length_tolerance` limits the remaining path length (default `1.0` m), and `is_overshoot_valid: true` allows arbitrary overshoot along the path within the cross-track tolerance.
+
+### Adaptive tolerance goal checking
+
+Lyrical's adaptive checker accepts immediately within its fine tolerance. Within its coarse tolerance, it also accepts after enough cycles with low linear and angular velocity or no distance improvement, or when the robot crosses the finish line through the goal.
+
+### Symmetric goal yaw
+
+Lyrical adds symmetric yaw tolerance for goal checking and navigation so a robot with equivalent forward and reverse orientations can accept a heading 180 degrees from the requested one.
+
+## Server timing and execution
+
+### Costmap update deadlines
+
+Set `costmap_update_timeout` to bound the wait for a current costmap before computing a path or a velocity command. It defaults to `1.0` s on `planner_server` for the global costmap and `0.3` s on `controller_server` for the local costmap.
+
+### Controller thread priority
+
+Set `use_realtime_priority: true` on `controller_server` to run its control thread at priority `90`. Grant the account running the server permission in `/etc/security/limits.conf` by substituting its username for `robot`.
 
 ```text
 robot soft rtprio 99
 robot hard rtprio 99
 ```
 
-`failure_tolerance` is the number of seconds controller-plugin exceptions may
-continue before `FollowPath` fails. Its default `0.0` disables tolerance,
-`-1.0` allows failures indefinitely, and a positive value is the timeout.
+### FollowPath failure tolerance
+
+Set `failure_tolerance` on `controller_server` to the number of seconds a controller plugin may fail to compute a velocity command before `FollowPath` aborts. The default `0.0` aborts on the first such failure, and `-1.0` allows indefinite retries.
+
+### Controller odometry buffer
+
+Set `odom_duration` on `controller_server` to control how many seconds of odometry it buffers to estimate robot speed. The default is `0.3` s.
+
+### Closest-point search window
+
+The Controller Server's `search_window` limits the search for the closest point to a distance measured along the path. It defaults to `2.0` m.
+
+### Controller Server frequency at runtime
+
+In Kilted, configure the Controller Server's loop frequency before running the server. It can no longer be changed through a dynamic parameter update.
+
+### Controller Server velocity on goal exit
+
+Kilted's Controller Server defaults to `publish_zero_velocity: true`. Set it to `false` to suppress the zero-velocity command on goal exit.
+
+## Global planning and motion primitives
+
+### Navfn plugin class names
+
+In Iron and earlier, set the Navfn plugin class to `nav2_navfn_planner/NavfnPlanner`. In newer releases, use `::` as shown below.
 
 ```yaml
-controller_server:
+planner_server:
   ros__parameters:
-    failure_tolerance: 0.3
+    planner_plugins: [GridBased]
+    GridBased:
+      plugin: nav2_navfn_planner::NavfnPlanner
 ```
 
-Controller Server buffers odometry for `odom_duration` seconds when estimating
-speed. The default topic is `odom` and the default window is `0.3` seconds.
+### Planner plugin viapoints
+
+In Lyrical, custom `BaseGlobalPlanner` implementations must add the new `std::vector<geometry_msgs::msg::PoseStamped>` viapoints argument to `createPath()` for `ComputePathToPose`. `ComputePathThroughPoses` still connects plans for consecutive poses end to end.
+
+### Partial multi-pose planning
+
+Set the dynamic Planner Server parameter `allow_partial_planning: true` in Lyrical to accept a path that stops at the last reachable input pose. Read `last_reached_index` in the `ComputePathThroughPoses` result to identify that pose.
+
+### Smac State Lattice control sets
+
+Smac State Lattice supports differential, omnidirectional, and Ackermann motion through control sets. Use a set of motion primitives that matches the base's kinematics.
+
+### Smac goal heading search
+
+In Kilted, Smac Hybrid and State Lattice can search alternative goal orientations in one planning request via `goal_heading_mode`, including a bidirectional search or a search across all approach headings. State Lattice also exposes `coarse_search_resolution` for the heading search.
+
+### SMAC planner switching
+
+Lyrical allows multiple Smac planner instances to coexist, so load different Smac plugins together when selecting a planner at runtime.
+
+### Smac State Lattice omnidirectional expansion
+
+Use a primitives file with `motion_model: "omni"` in its metadata. Lyrical detects it automatically, uses holonomic analytic expansion and smoothing, and disables `allow_reverse_expansion`.
+
+## Controller selection and tuning
+
+### DWB for curvature-constrained bases
+
+DWB can support Ackermann and legged bases with a trajectory generator plugin that enforces their minimum turning radius when producing candidates for the critics.
+
+### DWB trajectory velocity limits
+
+Set `limit_vel_cmd_in_traj: true` on a Kilted DWB controller to limit the velocity used in trajectory generation based on the robot's current velocity. It defaults to `false`.
+
+### Dynamic Window Pure Pursuit and RPP speed limit
+
+Lyrical RPP can use Dynamic Window Pure Pursuit to apply velocity and acceleration constraints when computing commands. Rename `desired_linear_vel` to `max_linear_vel` (default `0.5` m/s) and align the velocity smoother's `max_velocity`, `min_velocity`, `max_accel`, and `max_decel` with the controller limits.
+
+### RPP collision lookahead at low speeds and near goals
+
+With velocity-scaled lookahead in Lyrical, collision checking can extend to `min_distance_to_obstacle` even when the lookahead point is closer, up to `max_lookahead_dist`. Set `allow_obstacle_checking_beyond_goal: true` to check past the goal as well, with `use_velocity_scaled_lookahead_dist: true` and a positive `min_distance_to_obstacle`.
+
+### Graceful Controller target selection
+
+In Kilted, replace `motion_target_dist` with `min_lookahead` and `max_lookahead` for iterative target selection. Migrate `final_rotation` to `prefer_final_rotation`, and use `v_angular_min_in_place` for an in-place turn speed floor.
+
+### Rotation Shim heading and velocity estimation
+
+In Kilted, `angular_dist_threshold` triggers rotation, `angular_disengage_threshold` sets the handoff threshold, and `max_angular_accel` controls deceleration toward the target heading. Set `closed_loop: false` to estimate velocity from the previous command instead of odometry, and `use_path_orientations: true` to read headings directly from feasible path poses.
+
+### Rotation Shim primary controller configuration
+
+In Lyrical, make `primary_controller` a map containing the underlying controller's `plugin` and its parameters.
 
 ```yaml
-controller_server:
-  ros__parameters:
-    odom_topic: odom
-    odom_duration: 0.3
+FollowPath:
+  plugin: nav2_rotation_shim_controller::RotationShimController
+  primary_controller:
+    plugin: nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController
+    max_linear_vel: 1.0
 ```
 
-`publish_zero_velocity` defaults to `true`. Disable it only if another command
-owner must suppress Controller Server's final zero-velocity publication.
+### Vector Pursuit Controller
 
-## DWB and Graceful Controller changes
+Vector Pursuit is an external controller plugin for high-speed tracking and sharp turns on differential, Ackermann, and legged bases. [Vector Pursuit Controller](https://github.com/blackcoffeerobotics/vector_pursuit_controller)
 
-DWB's `limit_vel_cmd_in_traj`, default `false`, makes trajectory generation
-respect the robot's current velocity when limiting candidate commands.
+## MPPI configuration and trajectory inspection
 
-Graceful Controller changes its lookahead and rotation interface:
+### MPPI motion-model configuration
 
-- Replace `motion_target_dist` with `min_lookahead` and `max_lookahead`.
-- Rename `final_rotation` to `prefer_final_rotation`.
-- Use `v_angular_min_in_place` for the minimum in-place angular speed.
-- Missing path orientations are synthesized rather than required from the
-  input path.
-
-## Rotation Shim configuration
-
-Rotation Shim can disengage at `angular_disengage_threshold`, decelerate toward
-its target with `max_angular_accel`, and use path-point orientations when
-`use_path_orientations: true`; that option defaults to false.
-
-`closed_loop` defaults to `true` and uses odometry. Setting it false estimates
-state from the last commanded velocity, which requires responsive hardware and
-appropriate acceleration limits.
-
-The primary controller is now a nested parameter group. Move both its plugin
-and parameters under `primary_controller`:
+Lyrical replaces MPPI's built-in `DiffDrive`, `Omni`, and `Ackermann` names with a plugin ID and a nested plugin declaration. Declare the class even when using the default ID `diff_drive`. The other built-in classes are `mppi::OmniMotionModel` and `mppi::AckermannMotionModel`.
 
 ```yaml
-primary_controller:
-  plugin: "nav2_regulated_pure_pursuit_controller::RegulatedPurePursuitController"
-  desired_linear_vel: 1.0
-  lookahead_dist: 0.6
+MPPIController:
+  plugin: nav2_mppi_controller::MPPIController
+  motion_model: diff_drive
+  diff_drive:
+    plugin: mppi::DiffDriveMotionModel
 ```
 
-## SMAC planning changes
+### MPPI trajectory validation plugin
 
-Smac Hybrid and Smac Lattice accept `goal_heading_mode`, allowing one planning
-request to consider multiple acceptable goal orientations. This supports
-bidirectional or all-direction approaches without separate requests. Lattice
-also exposes `coarse_search_resolution` for its orientation search.
+Lyrical validates the winning MPPI trajectory through an `OptimalTrajectoryValidator` plugin before execution. The default `DefaultOptimalTrajectoryValidator` checks for collisions.
 
-Multiple SMAC planner instances can coexist and be selected at runtime. Smac
-Lattice automatically enables omnidirectional analytic expansion when its
-primitive metadata declares `motion_model: "omni"`.
+### MPPI near-collision penalty
 
-Custom `BaseGlobalPlanner` implementations must update `createPath()` to accept
-a vector of intermediate `PoseStamped` viapoints.
+Kilted's MPPI cost critic applies the critical cost above `near_collision_cost` even for cells that do not constitute a collision. The threshold defaults to `253`.
 
-## MPPI safety, plugins, and observability
+### MPPI optimal trajectory output
 
-The MPPI cost critic's `near_collision_cost` defaults to `253`, applying
-critical cost before actual collision. `publish_optimal_trajectory` publishes
-poses, velocities, and timestamps as `nav2_msgs/Trajectory` for visualization
-or downstream control.
+Set `publish_optimal_trajectory: true` in Kilted to publish the chosen MPPI trajectory as `nav2_msgs/msg/Trajectory`, including velocities and timestamps for its points.
 
-Motion models require a named plugin group even though `motion_model` defaults
-to `diff_drive`. Plugin groups replace the old `DiffDrive`, `Omni`, and
-`Ackermann` string values.
+### MPPI open loop and actuator delays
 
-```yaml
-motion_model: "diff_drive"
-diff_drive:
-  plugin: "mppi::DiffDriveMotionModel"
-```
+Set `open_loop: true` in Lyrical to initialize MPPI velocity from the last command, and set `model_delay_vx`, `model_delay_vy` (holonomic only), or `model_delay_wz` to an axis's command delay in seconds. Each delay defaults to `0.0` and replays command history for the first `round(delay / model_dt)` steps on that axis when enabled.
 
-`OptimalTrajectoryValidator` validates the selected trajectory separately;
-the default validator performs collision checks.
+### MPPI per-critic visualization
 
-Set `open_loop: true` to estimate the initial state from the last command.
-Per-axis delay compensation uses `model_delay_vx`, `model_delay_vy`, and
-`model_delay_wz`, each defaulting to `0.0`.
+In Lyrical, `visualize: true` automatically publishes `~/critics_stats`, replacing `publish_critics_stats`. Set `critic_index_to_visualize` to `0` for total trajectory cost or `1..N` for the corresponding critic's cost.
 
-With visualization enabled, `critic_index_to_visualize` selects total or
-per-critic trajectory coloring. Remove `publish_critics_stats`; critic
-statistics publish automatically in visualization mode.
+## Path smoothing
 
-## RPP obstacle checking and dynamic-window control
+### Savitzky-Golay smoother settings
 
-RPP enforces `min_distance_to_obstacle` beyond a velocity-scaled carrot, capped
-by `max_lookahead_dist`. `allow_obstacle_checking_beyond_goal`, default false,
-continues checking beyond the goal up to that minimum distance. It requires
-velocity-scaled lookahead and a positive minimum distance.
+Lyrical makes the Savitzky-Golay window width and polynomial order configurable as `window_size` (default `7`) and `poly_order` (default `3`).
 
-RPP can opt into Dynamic Window Pure Pursuit so velocity and acceleration
-constraints participate directly in command generation. In that mode the
-maximum-speed parameter is renamed from `desired_linear_vel` to
-`max_linear_vel`. Velocity Smoother limits must be at least as permissive as
-the controller's matching limits.
+### Constrained Smoother weight retuning
 
-## Goal handling and goal checkers
-
-`PositionGoalChecker` ignores goal orientation.
-
-Kilted RPP's `stateful` mode remembered XY completion while aligning yaw.
-Lyrical removes that controller parameter and moves the behavior to goal
-checkers through `isGoalXYReached()`, making it consistent across RPP,
-Graceful, and Rotation Shim.
-
-Additional goal-checking options include:
-
-- Symmetric yaw tolerance, which avoids needless 180-degree final rotation for
-  symmetric robots.
-- `AxisGoalChecker`, with independent along-path and cross-track tolerances and
-  optional valid overshoot.
-- Adaptive Tolerance Goal Checker, which accepts either fine tolerance or a
-  coarse tolerance plus evidence that the robot stopped, stalled, or crossed
-  the finish line.
-
-Custom `GoalChecker::isGoalReached()` implementations now receive the
-transformed plan.
-
-## Centralized controller path handling
-
-Controller Server owns transformed-plan pruning through a configurable
-path-handler plugin such as `nav2_controller::FeasiblePathHandler`. Move
-path-transformation and pruning parameters formerly held by DWB, RPP, Graceful,
-and MPPI to the server's path handler.
-
-The plugin contracts change with that ownership:
-
-- `Controller::setPlan()` becomes lightweight `newPathReceived()`.
-- `computeVelocityCommands()` receives the processed plan and global goal.
-- `GoalChecker::isGoalReached()` receives the transformed plan.
-
-## Partial multi-pose planning
-
-Planner Server's dynamic `allow_partial_planning` parameter lets
-`compute_path_through_poses` return the reachable prefix instead of failing the
-entire request. It defaults to disabled. When enabled, inspect
-`last_reached_index` in the result to identify the final reached goal.
-
-## Smoother retuning and controls
-
-The Savitzky-Golay smoother exposes `window_size`, default `7`, and
-`poly_order`, default `3`, instead of fixing those values.
-
-Constrained Smoother corrects its cost formula from effectively quartic
-weighted residuals to `weight * residual²`. Retune existing weights; identical
-numbers no longer represent the same optimization.
-
-## Speed-zone anticipation
-
-Speed Filter's disabled-by-default `enable_path_lookahead` mode examines a
-velocity-dependent window along the planned path and applies the strictest
-speed limit early. Use it when the robot needs distance to decelerate before
-entering a restricted zone.
+Retune Constrained Smoother weights in Lyrical. The objective now uses each weight times the squared cost, replacing the squared weight times the fourth power of the cost.

@@ -1,7 +1,7 @@
 ---
 name: pulumi-knowledge-patch
 description: Pulumi
-version: "3.254.0"
+version: "3.278.0"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,166 +10,221 @@ metadata:
 
 # Pulumi Knowledge Patch
 
-Use this skill when authoring, upgrading, automating, or operating Pulumi
-projects, providers, packages, policy packs, and backends. Inspect `Pulumi.yaml`,
-the stack configuration, language manifests and lockfiles, provider schemas, and
-the selected backend before applying guidance. Prefer the repository's pinned
-CLI and SDK versions, tests, and observed behavior where they differ.
+Load this skill when changing Pulumi programs, CLI workflows, stack state,
+Automation API integrations, components, providers, or policy packs. Use the
+topic references for detailed behavior, language-specific APIs, and examples.
 
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Automation and integrations](references/automation-and-integrations.md) | Automation API, Pulumi Cloud API, remote deployments, MCP, CI, Operator, Neo |
-| [CLI and operations](references/cli-and-operations.md) | Engine commands, flags, environment controls, direct-resource work, diagnostics, logs |
-| [Components and packages](references/components-and-packages.md) | Cross-language components, YAML components, package sources, registries, publishing |
-| [Languages and runtimes](references/languages-and-runtimes.md) | Node.js, Python, Go, Java, .NET, Bun, YAML, testing and toolchains |
-| [PCL and conversion](references/pcl-and-conversion.md) | PCL types and forms, HCL, code generation, imports, converters, snippets |
-| [Policy, security, and authentication](references/policy-security-and-auth.md) | OIDC, ESC, policy analysis, credentials, secrets, traces |
-| [Provider and protocols](references/provider-and-protocols.md) | Provider SDKs, schemas, RPCs, handshakes, invokes, plugin hosts |
-| [Resources and engine behavior](references/resources-and-engine.md) | Hooks, replacement, inheritance, imports, refresh, diffs, component semantics |
-| [State, imports, and backends](references/state-imports-and-backends.md) | State repair, migration, converters, DIY backends, tags, journaling |
+| [CLI and operations](references/cli-and-operations.md) | Command migrations, projects, config, output, logging, tracing, Cloud API calls, direct resource operations, Neo |
+| [State, imports, and backends](references/state-imports-and-backends.md) | DIY layout migration, state moves, imports, integrity, locking, Stash, migration callbacks |
+| [Resources and engine](references/resources-and-engine.md) | Replacement, protection, hooks, transforms, targeting, invokes, dependencies, unknown outputs, reads |
+| [Components and packages](references/components-and-packages.md) | Cross-language components, schema inference, Git and Registry packages, publishing, Azure Native migration |
+| [Languages and runtimes](references/languages-and-runtimes.md) | Runtime requirements, Node.js, Python, Go, Bun, SDK generation, outputs, mocks, type checking |
+| [PCL and conversion](references/pcl-and-conversion.md) | Terraform and HCL conversion, converter protocols, PCL declarations, functions, types, code generation |
+| [Provider and protocols](references/provider-and-protocols.md) | Go provider authoring and tests, configuration, reads, RPCs, plugin APIs, schema validation |
+| [Automation and integrations](references/automation-and-integrations.md) | Automation APIs, cancellation, previews, deployment settings, CI, Kubernetes Operator workspaces |
+| [Policy, security, and authentication](references/policy-security-and-auth.md) | Policy groups, analysis, exceptions, OIDC, credentials, ESC, encryption, audit logs |
 
-## Breaking Changes and Required Migrations
+## Breaking changes and deprecations
 
-### Raise Runtime Baselines
+### CLI commands and persisted settings
 
-- Node.js projects now require Node.js 22 or later. The test matrix includes
-  Node.js 26, TypeScript 6 is accepted, and generated TypeScript uses `nodenext`.
-- Generated Go programs and SDK modules target Go 1.25; Automation API supports
-  Go 1.26. Generated output-form invokes require Pulumi SDK v3.255.0 or later.
-- Python supports Python 3.14, which requires `grpcio>=1.75.1`.
+- `pulumi query` is removed in 3.157.0. `pulumi watch` and bare `pulumi logs`
+  are removed in 3.273.0.
+- DIY stores in non-project mode are unsupported from 3.275.0. Migrate legacy
+  stores to the project-scoped layout before upgrading with `pulumi state upgrade`.
+  The command accepts `--yes`.
+- Local `Pulumi.<stack>.deploy.yaml`, its SDK helpers, and the deployment-settings
+  `--config-file` flag are removed in 3.251.0. Replace workflows using `init`,
+  `pull`, `configure`, `env`, or `push` (also `update` and `up`) with
+  `pulumi deployment settings get`, `edit`, and `destroy`.
+- Use `pulumi env approval` in place of the deprecated `pulumi env change-request`
+  group from 3.278.0. The new group also handles environment open requests.
+- `pulumi new` removes its AI mode and the `--ai` and `--language` flags in
+  3.256.0; interactive creation can ask for a cloud provider and language.
+- `requiredPulumiVersion` in `PulumiPlugin.yaml` replaces `pulumiVersionRange`.
+  Projects can also declare `requiredPulumiVersion` in `Pulumi.yaml`.
+- The published 3.275.0 checksums are corrupted. Use 3.276.0 or later for
+  checksum-verified installs.
 
-### Remove Retired Surfaces
+### Runtime and Go API migrations
 
-- Replace scripts that call removed `pulumi query` or the removed provider
-  `StreamInvoke` RPC.
-- Remove `Pulumi.<stack>.deploy.yaml`, its CLI subcommands, `--config-file`, and
-  SDK file readers. Manage deployment settings in Pulumi Cloud instead.
-- Replace the discontinued `pulumi new --ai` workflow with `pulumi neo`.
-- Migrate .NET provider code generation away from
-  `pulumi/pkg/v3/codegen/dotnet` to the `pulumi-dotnet` repository package.
+The Node.js SDK requires Node.js 22 or later from 3.249.0. Generated Go programs
+and SDKs target Go 1.25 from 3.226.0; the Go SDK supports Go 1.27 from 3.260.0.
+On Python 3.14, the SDK requires `grpcio>=1.75.1` from 3.210.0.
 
-### Update Provider and Package Contracts
+In 3.278.0, `property.Map.All`, `property.Map.AllStable`, and `property.Array.All`
+return `iter.Seq2`. Rename `property.Value.Secret()` calls to `IsSecret()`.
 
-- Rename `PulumiPlugin.yaml`'s `pulumiVersionRange` to
-  `requiredPulumiVersion`; the handshake field `pulumi_version_range` is gone.
-- Pass explicit schema loaders during PCL/schema binding and `plugin.Context`
-  to Go host boot and resolution APIs. `Configure` and `DiffConfig` require a
-  resource type.
-- Provider schemas reject whitespace or control characters in names, reserved
-  package names `pulumi` and `input`, and modules nested under the index module.
-- Prefix local package paths with `./` or `../`; an unprefixed source is no
-  longer assumed to be a path. Unqualified package names resolve through the
-  Pulumi Cloud Registry.
-
-### Account for Backend and Authentication Changes
-
-- Logout deletes all configuration for the backend and clears shared temporary
-  and current tokenless credentials.
-- Legacy non-project DIY backend mode now fails instead of warning. The bypass
-  variable is `PULUMI_DIY_BACKEND_IGNORE_DEPRECATION_ERROR`.
-- Current-stack selection is backend-scoped, so switching backends no longer
-  carries a stale stack selection.
-
-## Safe Engine Operations
-
-### Preview Before Overriding Protection
-
-Use resource targets and protection overrides narrowly:
-
-```shell
-pulumi preview --exclude '<URN>' --exclude-dependents
-pulumi preview --ignore-protect
+```go
+for key, value := range properties.AllStable() { fmt.Println(key, value) }
 ```
 
-`--ignore-protect` permits protected deletion for that operation. A child may
-explicitly set `protect: false` or `retainOnDelete: false` to override inherited
-`true`. Use `pulumi state protect`, `taint`, and `untaint` for durable state
-changes, and use multi-URN `pulumi state delete` for dependency-safe deletion.
+`workspace.Credentials.AccessTokens` is removed in 3.266.0. Read stored logins
+from the `accounts` object in `credentials.json`. In Go policy validators,
+remove references to the removed `policyx.ResourceValidationArgs.DryRun`;
+remediations run only at the `remediate` enforcement level.
 
-### Run the Program When the Operation Needs It
+### Provider reads and output failures
 
-`refresh` and `destroy` do not normally incorporate changed program code. Add
-`--run-program` when code establishes credentials, secrets, dynamic providers,
-or hooks needed by the operation. With `--refresh`, `preview` and `up` also
-accept it; `PULUMI_RUN_PROGRAM` supplies the global setting.
+Version 3.274.1 reverts the inputs-only provider `Read` behavior. Provider
+implementations should handle populated `State` on user-driven gets and imports
+again. Node.js and Python dynamic providers fall back to request `inputs` when
+`properties` is empty.
 
-```shell
+Under `--continue-on-error`, failed resources and reads yield unknown outputs
+from 3.271.0, so `Output.recover` can no longer catch those failures. Dependents
+of skipped resources receive dry-run outputs and can still register from 3.272.0.
+
+A provider can return `AwaitError` when an operation still needs to be awaited.
+The deployment continues with unknown resource outputs and the CLI exits with
+code `10` (`ExitAwaitError`). In Node.js and Python Automation API events,
+`ResOpFailedEvent.awaited` distinguishes awaiting resources from failures.
+
+## Resource lifecycle and dependencies
+
+Set `ReplaceWith` on the resource that should be replaced and reference its
+trigger: if B references A, replacing A also replaces B. A list triggers on any
+listed replacement; chains propagate, and mutually linked resources replace
+as a group. Language-specific syntax is in the resources reference.
+
+| Need | Supported behavior |
+| --- | --- |
+| Replace when a value changes | Use `pulumi.ReplacementTrigger` in Go, `replacementTrigger` in Node.js, or `pulumi.ResourceOptions(replacement_trigger="v2")` in Python |
+| Hide displayed property diffs | `HideDiffs`, `hideDiffs`, or `hide_diffs` hides selected diffs while the engine still applies the changes |
+| Override inherited options | A child can set inherited `protect` or `retainOnDelete` to `false` |
+| Override protection for a run | `up`, `preview`, and `destroy` accept `--ignore-protect` to allow deletion without first changing protection in state |
+| Mark a replacement in state | `pulumi state taint "$RESOURCE_URN"`; clear it with `pulumi state untaint "$RESOURCE_URN"` before the update |
+| Bound provider reads | Set the custom timeout's `read` field, for example `customTimeouts: { read: "30s" }` |
+
+For delete hooks, run `pulumi destroy --run-program` so the program registers
+the hooks before deletion. After-hook failure fails the deployment. `OnError`
+supports custom retry policies; when retrying a partially successful create,
+it updates the partially created resource. A successful command exit from a
+PCL `onError` hook retries the failed resource operation.
+
+Go, Node.js, and Python output-form invokes resolve to unknown during preview
+while a declared dependency, including a remote component's child, is pending
+creation. Go infers these dependencies from arguments and carries them in results.
+
+PCL's `resourceExists` checks an ID without adopting the resource. Generated
+Node.js and Python SDKs expose static `exists` methods; Go SDKs provide
+`<Resource>Exists` functions.
+
+## Refresh, imports, and state moves
+
+Use `--run-program` during refresh or destroy when the program needs to obtain
+short-lived credentials or configure dynamic providers. Set
+`PULUMI_RUN_PROGRAM=true` to default it on; it also works alongside `--refresh`
+on preview and update.
+
+```sh
 pulumi refresh --run-program
-PULUMI_RUN_PROGRAM=true pulumi up --refresh
+pulumi destroy --run-program
+pulumi up --refresh --run-program
 ```
 
-### Prefer Structured Output for Automation
+The `import` resource option can adopt an existing resource and apply changes
+to its declared inputs in one deployment. Import files can declare providers
+in `resources` and refer to them by name. Entries can supply `inputs` and
+`outputs` directly; supplying `outputs` skips the provider read.
 
-`up`, `preview`, `refresh`, `destroy`, and `import` accept `--output json`.
-Historical operations can be reduced to the same summary shape:
+`pulumi preview --import-file` omits unknown values, and `pulumi import` rejects
+files containing them. `pulumi import --preview-only` emits generated resource
+code from 3.274.0. Use `pulumi stack migrate` to bring a stack from another backend into the
+currently logged-in backend, re-encrypting config secrets and stack state with
+the destination secrets provider.
 
-```shell
-pulumi preview --output json
-pulumi stack history events --summary
-```
+Pass a destination resource URN to `pulumi state move --parent` to reparent
+moved resources. `pulumi state promote` turns stored snippets into program code
+and protects retained resources before their generated definitions are added.
 
-Non-UTF-8 bytes appear as `b"<base64>"` in machine output. CLI diagnostics are
-written to stderr, and full output is hidden unless `--show-full-output` is set.
+## Configuration and project creation
 
-## Components and Packages
+Use `pulumi config set --type string accountCode 0123` to store a numeric-looking
+value as a string, `pulumi config set-all --json` for bulk JSON input, and
+`pulumi config set --raw` to preserve newlines piped through stdin.
 
-A component directory needs `PulumiPlugin.yaml` only when it is consumed across
-languages. TypeScript exports component classes directly; YAML uses top-level
-`components`; Python, Go, .NET, and Java start a component provider host. Use
-`pulumi package add` for Git, local, registry, extension, or direct-server
-sources, then `pulumi install` to restore entries from `Pulumi.yaml`.
+`refresh` and `destroy` accept `--config` overrides; `--config-path` interprets
+keys as structured paths. `--override-env` on preview, update, refresh, or destroy
+replaces imported ESC environments for one run while preserving saved config.
+`--skip-config-validation` bypasses validation against the project config schema.
 
-```shell
-pulumi package add ./components/secure-s3
-pulumi package add --extension <source>
-pulumi install
-```
+`PULUMI_OPTION_*` variables can set CLI flags, for example
+`PULUMI_OPTION_REFRESH=true pulumi preview`. The CLI tracks the current stack
+separately for each backend. `PULUMI_DEFAULT_ORGANIZATION` sets its default org.
 
-An invoke parented to a component inherits its provider from the component's
-`providers` option. Keep that parent relationship in generated or handwritten
-code so invokes and resources choose providers consistently.
+`pulumi project new -y` writes a minimal project file without applying a template.
+CLI operations and Automation API project settings support projects without
+`runtime`. Guided `pulumi new` collects stack name, template configuration, and
+package manager before writing project files, so cancelling those prompts leaves
+no project files.
 
-## Resource Lifecycle and Recovery
+## Packages, components, and conversion
 
-- `replaceWith` replaces a resource when any referenced resource is replaced;
-  relationships may be transitive or mutual. `replacement_trigger` instead
-  replaces when an arbitrary value changes.
-- Resource hooks cover lifecycle and retry behavior. Destroy operations with
-  delete hooks must run the program; a successful `OnError` hook retries the
-  failed operation, while a failed after-hook fails the deployment.
-- `Output.recover` in Node.js and Python can recover failed output resolution.
-  Failed registrations now produce faulted, not unknown, outputs.
-- Output-form invokes declare dependencies so the engine delays them until
-  resources and remote-component children are ready; preview returns unknown
-  while those dependencies are unresolved.
+Put `PulumiPlugin.yaml` in a component package and set `runtime` to its authoring
+language. The plugin uses that runtime even if the consumer uses another language.
+`pulumi package add ./components/buckets` generates a local SDK in the consumer's
+language; regenerate it when the component interface changes. Use `./` or `../`
+to identify relative package sources as filesystem paths.
 
-## Authentication, Secrets, and Observability
+`pulumi install` installs project package SDKs and recurses into local packages.
+Package commands resolve through the Cloud Registry by default. `--server`
+supplies a direct plugin download URL and skips package resolution for the
+package commands and schema checking documented in the components reference.
 
-Use `pulumi login --oidc-token` for short-lived Pulumi Cloud credentials. The
-token may be raw or read from `file://`; its organization, team, and user can be
-inferred from claims, or narrowed explicitly. The default lifetime is two hours.
+`pulumi convert` can automatically bridge a Terraform program's providers.
+Copy `.tfvars` values into the destination stack configuration manually.
+Converting Terraform to the `hcl` target returns an error, as does
+`pulumi import --from terraform` in a Pulumi HCL project.
 
-Automatic encrypted CLI logging is enabled by default. Property secrets are
-redacted, and `pulumi logs ls`, `decrypt`, `rm`, and `share` manage captures.
-Treat `--show-secrets` as an explicit disclosure into terminals and logs.
+Azure Native v3's main SDK ships only default ARM API versions. Generate a local
+package to keep typed resources at an explicit version, for example
+`pulumi package add azure-native storage v20240101`, and switch imports to it.
+The components reference includes generic ARM resources and migration guides.
 
-For tracing, `--otel-traces` accepts files plus gRPC, secure gRPC, and HTTPS
-endpoints, headers, and `OTEL_RESOURCE_ATTRIBUTES`; `TRACEPARENT` connects CLI
-spans to a parent trace.
+## Authentication, ESC, and policy
 
-## Configuration and Environment Controls
+`pulumi login --oidc-token "$OIDC_TOKEN" --oidc-org my-org` exchanges a workload
+token for a short-lived Cloud access token. Register the issuer, configure an
+authorization policy, and supply the required audience. The default lifetime is
+two hours; `--oidc-expiration`, `--oidc-team`, and `--oidc-user` control lifetime
+and scope. Organization, team, and user can be inferred from JWT claims.
 
-- Any command flag can be expressed as `PULUMI_OPTION_*`; for example,
-  `PULUMI_OPTION_REFRESH=true`. `PULUMI_STACK` selects the stack.
-- `PULUMI_PARALLEL` supplies `--parallel`; `PULUMI_PARALLEL_DIFF` enables
-  concurrent diffs, and cgroup CPU limits constrain effective parallelism.
-- `up`, `preview`, `destroy`, and `refresh` accept `--override-env` and
-  `--skip-config-validation` for one operation.
-- `pulumi config set --type` selects a scalar type, `set-all --json` sets bulk
-  JSON configuration, and `set --raw` preserves newlines from stdin.
+`PULUMI_CREDENTIAL_STORE` selects opt-in OS-backed credential encryption.
+`pulumi logout --all --delete-credentials-key` deletes its encryption key.
+Automatic agent signup is opt-in via `PULUMI_ENABLE_AUTOMATIC_AGENT_SIGNUP`;
+`pulumi whoami` no longer creates an agent account.
 
-Open the matching reference before changing a protocol, state format, provider
-schema, package source, policy pack, or language runtime; those areas have
-additional compatibility constraints that do not fit safely in a quick guide.
+`pulumi env setup aws`, `azure`, and `gcp` configure cloud OIDC trust and create
+ESC environments. Concurrent environment edits are detected: `env edit` reopens
+the editor with both definitions, while `env set`, `env rm`, and `env provider`
+fail on a conflict. Grant rotated-secret consumers access separately from
+permission to administer rotation.
+
+Use `pulumi policy analyze` for existing state, or
+`pulumi policy analyze --file state.json` for an exported state file without
+stack selection or backend login. Version 2 of `--policy-pack-config` places
+per-policy settings under `policies` and exemptions under `exceptions`.
+Hosted policy exception commands require `PULUMI_EXPERIMENTAL=true`.
+
+## Automation and operation output
+
+For refresh dry runs, call `await stack.previewRefresh()` in Node.js or
+`stack.preview_refresh()` in Python. Python also has `stack.preview_destroy()`.
+The automation reference covers inline programs, config files, stderr callbacks,
+remote executor images, generated CLI commands, and Java programs.
+
+Use `--output json` for operation summaries; preview, update, destroy, and
+refresh summaries include affected resources with `urn`, `type`, `name`, `op`,
+and `parent`. `pulumi stack history events --summary` also includes error
+diagnostics and failed-resource markers. `--otel-traces` exports traces to a
+file or collector, including provider spans.
+
+Every command saves automatic logs by default. Use `pulumi logs decrypt`,
+`pulumi logs ls`, `pulumi logs rm`, and `pulumi logs share` to work with captured
+logs. Invalid-input diagnostics redact secrets unless `--show-secrets` is passed;
+JSON preview and update output redact secret maps and arrays.

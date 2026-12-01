@@ -1,62 +1,34 @@
 # Cards, payment methods, and testing
 
-Use this reference for card funding responses, card-network requests,
-payment-method requests, and gateway test cards.
+## Card funding source
 
-## Card funding-source responses
+For a card payment, `paymentData.paymentMethodData.info.cardFundingSource`
+can be `UNKNOWN`, `CREDIT`, `DEBIT`, or `PREPAID`.
+Handle `UNKNOWN` when using this value for funding-source-specific pricing.
 
-`CardInfo.cardFundingSource` reports the selected card as one of:
+## Localized gateway test cards
 
-- `UNKNOWN`
-- `CREDIT`
-- `DEBIT`
-- `PREPAID`
+Gateway test cards in the `TEST` environment support country-specific billing
+addresses in 27 markets, including the UK, France, Germany, Spain, Japan,
+Hong Kong, and Brazil.
 
-This response lets pricing, discount, or surcharge logic distinguish the
-underlying funding type.
+## Liability shift and testing with payment callbacks
 
-## INTERAC card-network requests
+Web integrations using payment authorization or Dynamic Price Updates callbacks
+can use liability shift and processor test cards.
+The payment sheet follows the same experience as flows without callbacks where
+compatible, with `OFFER` callbacks as an exception.
 
-`CardParameters.allowedCardNetworks` supports `INTERAC`.
+## Brazilian credit and debit combo cards
 
-```js
-const cardParameters = {
-  allowedCardNetworks: ["INTERAC"],
-};
-```
+Configure Brazilian credit and debit combo card support through
+`CardParameters.allowedCardNetworks`.
 
-## PayPal payment-method requests
+[Card parameters](https://developers.google.com/pay/api/web/reference/request-objects#CardParameters)
 
-The `type` property of a `PaymentMethod` request supports PayPal as a payment
-method.
+## PayPal payment method
 
-No literal PayPal `type` value is specified here.
+The April 2019 release added PayPal as a supported value for the
+`PaymentMethod.type` request field.
 
-## Multi-market gateway test cards
-
-In the `TEST` environment, gateway test cards support billing addresses from
-27 markets rather than only the US. This enables country-specific end-to-end
-billing tests.
-
-Examples of supported markets include:
-
-- UK
-- France
-- Germany
-- Spain
-- Japan
-- Hong Kong
-- Brazil
-
-These markets are examples, not a complete list of all 27.
-
-## Implementation checklist
-
-- Handle all four documented `cardFundingSource` responses.
-- Use the funding-source response for pricing, discount, or surcharge logic
-  that distinguishes the underlying funding type.
-- Add `INTERAC` to `allowedCardNetworks` when requesting that card network.
-- Account for PayPal support through the `PaymentMethod` request `type`
-  property without inventing an unspecified literal value.
-- Use gateway test cards in `TEST` for country-specific billing tests across
-  the expanded set of markets.
+[Payment method reference](https://developers.google.com/pay/api/web/reference/request-objects#PaymentMethod)

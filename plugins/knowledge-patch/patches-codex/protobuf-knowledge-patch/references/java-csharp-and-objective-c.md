@@ -1,78 +1,174 @@
 # Java, C#, and Objective-C
 
-## Java generation and reflection
+## Java generated types and runtime APIs
 
-### Edition 2024 files and outer classes (`edition-2024-announcement`)
+### File classes and declaration nesting (2024; edition-2026-guide)
 
-`nest_in_file_class` replaces the removed `java_multiple_files` option. Edition
-2024 generates classes in their own files by default. The default outer class
-name is always the camel-cased proto filename plus `Proto`; for example,
-`foo/bar_baz.proto` becomes `BarBazProto`. Set `java_outer_classname` to
-override it.
+(2024) Edition 2024 replaces `java_multiple_files` with `nest_in_file_class` and generates top-level types in separate files by default. The outer class for `foo/bar_baz.proto` now defaults to `BarBazProto`, so pin the previous name if callers depend on it.
 
-### Large enums
+```proto
+option java_outer_classname = "BarBaz";
+```
 
-The opt-in `large_enum` feature permits generated Java enums beyond Java's
-normal enum-constant limit. The generated types emulate enums but do not
-support every enum operation, including `switch`. The Java lite runtime honors
-`large_enum` and correctly handles large enums with aliased values as of
-`34.0`.
+(edition-2026-guide) Import `google/protobuf/java_features.proto` and set `nest_in_file_class = YES` on each message, enum, or service whose generated type should stay inside the Java file class.
 
-### Initialization
+```proto
+message LegacyRecord {
+  option features.(pb.java).nest_in_file_class = YES;
+}
+```
 
-Generated `isInitialized()` accessors are deprecated for message types without
-required fields (`34.0`). Calls for those types can newly produce deprecation
-diagnostics.
+### Large enums, option scope, and Java lite (2024; protobuf-editions; 34.0)
 
-## Recursion limits in Java and C#
+(2024) Enable `large_enum` to generate Java enums beyond the usual constant limits. Callers must replace enum `switch` statements on these values with comparisons.
 
-Recursion-limit enforcement expands in `34.0` to Java JSON `Any` nested within
-`Any` and to C# JSON well-known types containing deep arrays. Inputs that
-previously bypassed recursion checks can now be rejected.
+(protobuf-editions) Set `features.(pb.java).large_enum = true` on an individual enum from Edition 2024. The file-level option sets the default for all enums in that file.
 
-## C# generated-code packaging and validation
+```proto
+edition = "2024";
+import option "google/protobuf/java_features.proto";
 
-The `Google.Protobuf.Tools` NuGet package includes an `include` directory with
-the well-known-type `.proto` files as of `35.0`. Compiler invocations installed
-through that package can resolve those imports from the package itself.
+enum Status {
+  option features.(pb.java).large_enum = true;
+  STATUS_UNSPECIFIED = 0;
+}
+```
 
-C# now surfaces UTF-8 enforcement errors earlier when invalid UTF-8 reaches a
-protobuf `string` field (`30.0-migration`). Do not depend on delayed failure.
+(34.0) The Java lite generator now honors the `large_enum` feature.
 
-## Objective-C breaking runtime migration
+### Java initialization checks (34.0)
 
-### Unknown fields (`30.0-migration`)
+Generated Java `isInitialized()` methods are deprecated where the generator can determine that there are no required fields to check.
 
-Objective-C's first breaking runtime release moves from 3.x to 4.30.x and
-replaces `GPBUnknownFieldSet` with the ordering-preserving
-`GPBUnknownFields`. A `GPBUnknownField` represents one value instead of grouping
-values by field number.
+### Java runtime use of `sun.misc.Unsafe` (36.0)
 
-- Extract unknown fields with `initFromMessage:`.
-- Update with `mergeUnknownFields:extensionRegistry:error:`.
-- Remove them with `clearUnknownFields`.
+Standard generated Java code can run with the new runtime without using `sun.misc.Unsafe`. The Lite runtime paths still use it, so account for Lite dependencies when moving to a JVM that restricts Unsafe access. [Java release notes](https://github.com/protocolbuffers/protobuf/releases/tag/v36.0)
 
-### Removed APIs and old generated code
+### Java oneof descriptor collision warnings (36.0)
 
-- Use `mergeFrom:extensionRegistry:error:` instead of
-  `mergeFrom:extensionRegistry:`.
-- Use `GPBDuration.timeInterval` instead of `timeIntervalSince1970`.
-- Use `GPBTextFormatForMessage()` instead of
-  `GPBTextFormatForUnknownFieldSet()`.
-- Treat `GPBFileDescriptor.syntax` as obsolete.
+Java warns about potential `OneofDescriptor` collisions ahead of planned Q1 2027 breaking changes. Resolve reported collisions before upgrading to that release. [Oneof warning](https://github.com/protocolbuffers/protobuf/commit/ab6983138057ae4e2bc7ce4a7e8d853d5403913a)
 
-Runtime entry points for generated code older than 3.22 are removed. Regenerate
-those sources with a current compiler before upgrading the runtime.
+### Java `FieldOrder` removal (36.0)
 
-### Nullability and descriptors (`34.0-announcement`)
+Java removes the experimental `FieldOrder` enum. Update callers that reference it before switching runtimes. [Enum removal](https://github.com/protocolbuffers/protobuf/commit/ec52338ef068245df952ecbfcfee8ad3fb44a180)
 
-Corrected `GPB*Dictionary` nullability makes affected Swift return values
-`Optional<T>`. Audit Swift call sites that assumed a nonoptional value.
+## Java validation and serialization
 
-`-[GPBFieldDescriptor optional]` is removed. Test
-`!required && fieldType == GPBFieldTypeSingle` instead.
+### UTF-8 overrides and per-field fallback (edition-2026-guide; protobuf-editions)
 
-### Generated extensions and oneofs (`34.0`)
+(edition-2026-guide) Replace `java_string_check_utf8` with `features.(pb.java).utf8_validation = VERIFY` at file or field scope to require validation in Java. Java still validates string map keys with `features.utf8_validation = NONE`, so a wire-compatible repeated entry message is an option when migrating maps that need to preserve invalid key bytes.
 
-Objective-C generation supports three modes for proto extension generation and
-emits presence-checking accessors for oneofs.
+```proto
+import "google/protobuf/java_features.proto";
+
+option features.utf8_validation = NONE;
+option features.(pb.java).utf8_validation = VERIFY;
+```
+
+(protobuf-editions) With the Java features schema imported, set `features.(pb.java).utf8_validation = DEFAULT` on a string field to follow its resolved `features.utf8_validation` setting even when the file sets the Java override to `VERIFY`.
+
+```proto
+string legacy_text = 1 [features.(pb.java).utf8_validation = DEFAULT];
+```
+
+### Strict JSON parsing in Java (36.0)
+
+Java `JsonFormat` adds an opt-in strict parsing mode. Enable it when your application should reject input accepted by lenient parsing. [Parser option](https://github.com/protocolbuffers/protobuf/commit/40825a1df7f87857560a03bf901fdd7649930010)
+
+### Java JSON map-key order (36.0)
+
+When sorting map keys, Java `JsonFormat` now uses natural `String` order, which compares UTF-16 code units. This can change the order of non-ASCII keys in serialized output that tests compare byte for byte. [Sorting change](https://github.com/protocolbuffers/protobuf/commit/ae1faeedfd57b2cdc4c26e7befe4d34138210494)
+
+### Java timestamp parsing warnings (36.0)
+
+`Timestamps.parse()` attempts strict parsing first and warns when it falls back to lenient parsing. Use the warning to identify timestamp inputs that rely on leniency. [Timestamp parser change](https://github.com/protocolbuffers/protobuf/commit/d5e039a3021524ea1f1d68b2cf910f2379403a0e)
+
+### Java length-delimited message parsing (protobuf-releases)
+
+In v36.0, Java's `mergeDelimitedFrom()` rejects a negative size decoded from the message's length prefix. [Length check](https://github.com/protocolbuffers/protobuf/pull/28097)
+
+### Java numeric strings in ProtoJSON (protobuf-releases)
+
+In v36.0, Java limits numeric string length before parsing with `BigDecimal`. ProtoJSON input with an excessively long numeric string can now fail parsing. [Numeric string length check](https://github.com/protocolbuffers/protobuf/pull/26908)
+
+## C# generated bindings and serialization
+
+### C# nullable reference types (edition-2026)
+
+Edition 2026 adds opt-in generation of C# bindings that use nullable reference types.
+
+### C# length-delimited writes to buffer writers (35.0-update-2)
+
+`WriteDelimitedTo()` now takes an `IBufferWriter<byte>` and writes the message with its varint length prefix. [Buffer-writer overload](https://github.com/protocolbuffers/protobuf/pull/21325)
+
+```csharp
+using System.Buffers;
+using Google.Protobuf;
+using Google.Protobuf.WellKnownTypes;
+
+var buffer = new ArrayBufferWriter<byte>();
+var message = new StringValue { Value = "ready" };
+message.WriteDelimitedTo(buffer);
+```
+
+### C# custom JSON names for enum aliases (36.1)
+
+When enum aliases share a numeric value, a later alias's custom JSON name can overwrite the earlier mapping. C# can then serialize that value using the later alias's name. [Enum alias mapping](https://github.com/protocolbuffers/protobuf/commit/cc7e6bd557dc9a9d4b984314d6456f2a3ad78570)
+
+## Objective-C unknown fields and removed APIs
+
+### Ordered unknown fields and iteration (30.0; 30.0-migration)
+
+(30.0) `GPBUnknownFields` replaces `GPBUnknownFieldSet` and preserves input and insertion order when a message is written back. Each `GPBUnknownField` represents one occurrence with a `type` and a matching accessor such as `varint` or `lengthDelimited`, and the collection’s `add*` methods replace the old per-field initializer and mutators.
+
+(30.0-migration) `GPBUnknownField` deprecates `varintList`, `fixed32List`, `fixed64List`, `lengthDelimitedList`, and `groupList`. Migrate callers of these properties to iteration over `GPBUnknownFields`.
+
+### Objective-C unknown fields on messages (30.0)
+
+Replace `GPBMessage.unknownFields` with `initFromMessage:` to extract unknown fields and `mergeUnknownFields:extensionRegistry:error:` to apply them. Call `clearUnknownFields` before the merge when replacing a message’s unknown fields.
+
+```objc
+GPBUnknownFields *fields = [[GPBUnknownFields alloc] initFromMessage:source];
+NSError *error = nil;
+if (![target mergeUnknownFields:fields extensionRegistry:nil error:&error]) {
+  NSLog(@"Could not merge unknown fields: %@", error);
+}
+```
+
+### Removed Objective-C runtime APIs (30.0)
+
+Use `mergeFrom:extensionRegistry:error:` for message merges, `GPBDuration.timeInterval` for durations, and `GPBTextFormatForMessage()` to format a message with its unknown fields. `GPBFileDescriptor.syntax` was removed.
+
+### Objective-C generated-code compatibility (30.0)
+
+Regenerate code produced before 3.22.x when upgrading to the 4.30 runtime. The runtime drops support APIs for that generated code and logs a message when old generated code starts up.
+
+### Objective-C field descriptor optional accessor (34.0-announcement)
+
+Replace `-[GPBFieldDescriptor optional]` with a check such as `!field.required && field.fieldType == GPBFieldTypeSingle`.
+
+## Objective-C generated accessors and nullability
+
+### Objective-C dictionary nullability (34.0-announcement)
+
+Some `GPB*Dictionary` return types are slated to gain nullable annotations. Swift callers of those APIs will receive `Optional<T>` and need to handle `nil`.
+
+### Extension generation and C accessor names (34.0; 35.0-update-2)
+
+(34.0) The Objective-C generator now supports three modes for generating extension code.
+
+(35.0-update-2) The Objective-C generator changes the naming convention for extension accessors in `c_function` mode. Use the function names in the regenerated headers when updating call sites. [Naming change](https://github.com/protocolbuffers/protobuf/commit/e3bee077db853dc0d6e8e04d1e3071018e222faf)
+
+### Objective-C oneof presence (34.0)
+
+Generated Objective-C messages now expose presence accessors for oneofs.
+
+### Objective-C generated root classes (35.0)
+
+Generated root classes can no longer be instantiated. Access the extension registry through the root class's class method.
+
+## Kotlin/Native generated names
+
+### Kotlin/Native scalar type names (35.0-update-2)
+
+The Kotlin/Native generator fully qualifies scalar types, so a schema type named `String` can no longer shadow generated references to the Kotlin scalar. [Generator change](https://github.com/protocolbuffers/protobuf/commit/adc8d22a30cc8369d5976c8b2685374e938640a5)

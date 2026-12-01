@@ -1,233 +1,214 @@
 # Diagnostics and tooling
 
-Use this reference when compiler upgrades affect warnings, diagnostic parsers,
-format configuration, Clang embedding, libclang/Python clients, AST matchers,
-GCC plugins, or Static Analyzer configurations.
+## Diagnostic errors, suppression, and warning levels
 
-## Diagnostic output and CI consumers
+### Extraneous template heads
 
-### GCC machine-readable output
+**Clang (`clang-20.1`).**
 
-GCC 15 deprecates `-fdiagnostics-format=json`; use SARIF for machine-readable
-diagnostics (`gcc-15.1`). It can emit multiple formats from one compilation
-with `-fdiagnostics-add-output=`, while `-fdiagnostics-set-output=` provides
-more detailed control.
+Remove redundant template heads such as the leading `template <>` in `template <> template <class T> void f();`. `-Wno-error=extraneous-template-head` downgrades the default error.
 
-GCC 16 removes the `json` value entirely (`gcc-16.1`). Migrate parsers before
-the compiler upgrade and validate path, location, nesting, and fix-it handling
-against SARIF.
+### GNU asm lvalue casts
+
+**Clang (`clang-20.1`).**
+
+No-op casts of lvalues in GNU asm operands are diagnosed as errors by default under `-Winvalid-gnu-asm-cast`. The deprecated `-fheinous-gnu-extensions` now has the same effect as `-Wno-error=invalid-gnu-asm-cast`.
+
+### Chained comparisons
+
+**Clang (`clang-21.1`).**
+
+Chained comparisons such as `a < b < c` and folds over a comparison operator are errors by default. Write `a < b && b < c` for a range test, or use `-Wno-error=parentheses` to downgrade the diagnostic.
+
+### Incompatible pointer diagnostics
+
+**Clang (`clang-22.1`).**
+
+`-Wincompatible-pointer-types` now defaults to an error. Use `-Wno-error=incompatible-pointer-types` to keep the diagnostic as a warning during migration.
+
+### Warning suppression precedence
+
+**Clang (`clang-22.1`).**
+
+`--warning-suppression-mappings=` now uses the last matching entry. Put specific patterns after overlapping general patterns when the specific entries should take precedence.
+
+### Unused-but-set warning levels and migration
+
+**GCC (`gcc-16.1`).**
+
+`-Wunused-but-set-variable` and `-Wunused-but-set-parameter` now accept levels, and their unqualified forms select level 3. Builds using `-Wall` or `-Wextra` can therefore report additional cases.
+
+**GCC (`gcc-16.1-porting`).**
+
+Level 2 ignores pre- and post-increment and decrement when deciding whether a variable or parameter was used. Level 3 also ignores compound assignments such as `n += 1` when the right-hand side leaves the previous value unread. Use `-Wunused-but-set-variable=1` or `-Wunused-but-set-parameter=1` to approximate the old behavior during migration.
 
 ### Hierarchical C++ diagnostics
 
-GCC 16 presents nested explanations for C++ diagnostics (`gcc-16.1`). Use
-`-fno-diagnostics-show-nesting` or `-fdiagnostics-plain-output` when a tool or
-human workflow requires the former flat form.
+**GCC (`gcc-16.1`).**
 
-### Clang suppression mappings
+C++ diagnostics can now show explanations nested beneath the relevant message. Use `-fno-diagnostics-show-nesting` or `-fdiagnostics-plain-output` for flatter output.
 
-Clang 20 accepts `-warning-suppression-mappings` for per-file Static Analyzer
-suppression (`clang-20.1`). Clang 22 changes overlapping mapping precedence:
-the last matching entry wins rather than the longest match (`clang-22.1`).
-Reorder existing files so the intended rule is last and add an overlap test.
+## Machine-readable diagnostics
 
-### GCC installation discovery
+### Additional outputs and JSON migration
 
-Clang 22 warns with `-Wgcc-install-dir-libstdcxx` when automatic discovery
-selects the highest-version GCC installation even though it lacks libstdc++
-headers and another complete installation exists (`clang-22.1`). Make the
-installations consistent, select one with `--gcc-install-dir`, or suppress the
-warning only when the incomplete selection is intentional.
+**GCC (`gcc-15.1`).**
 
-## Warning-policy changes
+Use `gcc -fdiagnostics-add-output=sarif -c input.c` to emit SARIF alongside the usual text diagnostics, and use `-fdiagnostics-set-output=` for finer output control. The `json` value of `-fdiagnostics-format=` is deprecated.
 
-### Clang 20 warning groups
+**GCC (`gcc-16.1`).**
 
-Clang 20 adds or changes these controls (`clang-20.1`):
+`-fdiagnostics-format=json` was removed. Switch machine-readable diagnostic output and its consumers to SARIF.
 
-- `-Warray-compare` diagnoses array comparisons before C++20;
-  `-Warray-compare-cxx26` covers C++26 onward and is an error by default.
-- `-Wnontrivial-memcall` checks non-trivially-copyable destinations passed to
-  memory functions and is implied by `-Wnontrivial-memaccess`.
-- `-Winvalid-gnu-asm-cast` is enabled and is an error by default.
-- `-fheinous-gnu-extensions` is deprecated as an alias for demoting that GNU
-  assembly diagnostic.
-- `-Wdangling-assignment-gsl` is enabled by default.
+## Strings and format checking
 
-### GCC 15 source-policy warnings
+### Unterminated C character arrays
 
-`-Wheader-guard` is new and enabled by `-Wall` in GCC 15 (`gcc-15.1`).
-`-Wtrailing-whitespace=` and `-Wleading-whitespace=` provide whitespace-policy
-checks. Pin them explicitly if exact CI behavior matters.
+**Clang (`clang-21.1`).**
 
-GCC 15 also accepts C++11 attribute syntax in C++98 mode, supports `flag_enum`
-to suppress inappropriate switch warnings, and adds
-`-Wdefaulted-function-deleted` for explicitly defaulted functions that become
-deleted (`gcc-15.1`).
+With `-Wextra`, `char tag[3] = "abc";` triggers `-Wunterminated-string-initialization` because the terminator will not fit. Declare `char tag[3] __attribute__((nonstring)) = "abc";` for intentional fixed-width data. The separate `-Wc++-unterminated-string-initialization` diagnostic still fires under `-Wc++-compat`.
 
-### Clang 21 warning and thread-safety coverage
+### Checking forwarded format strings
 
-Clang 21 adds `-Wunique-object-duplication`, `-Wshift-bool`, and
-`-Wunnecessary-virtual-specifier`, the latter under `-Wextra`
-(`clang-21.1`). Unsafe libc calls move to
-`-Wunsafe-buffer-usage-in-libc-call`.
+**Clang (`clang-21.1`).**
 
-Thread-safety analysis adds opt-in `-Wthread-safety-pointer` and reentrant
-capabilities. The pointer analysis performs no alias analysis, so interpret
-results within that limitation.
+Apply `format_matches` to a function that receives a format string and supplies the arguments itself. Clang checks callers against the reference format and uses that format to check the forwarding call.
 
-### Clang 22 group membership and new warnings
-
-Pedantic function-effect redeclaration checks move to
-`-Wfunction-effect-redeclarations`, and
-`-Wperf-constraint-implies-noexcept` leaves `-Wall` (`clang-22.1`). New groups
-include `-Walloc-size`, `-Wenum-compare-typo`, and `-Wshadow-header`.
-`ACQUIRED_BEFORE` and `ACQUIRED_AFTER` no longer require
-`-Wthread-safety-beta`. `-Wformat-nonliteral` can diagnose wrappers missing a
-`format` or `format_matches` annotation.
-
-### GCC 16 unused-but-set levels
-
-`-Wunused-but-set-variable` and `-Wunused-but-set-parameter`, including through
-`-Wall` or `-Wextra`, default to level 3 in GCC 16
-(`gcc-16.1-porting`). Level 2 stops treating increment/decrement as use; level
-3 also stops treating compound assignment as use when its old value is absent
-from the right-hand side. Level 1 approximates older behavior for staged
-migration:
-
-```text
--Wunused-but-set-variable=1 -Wunused-but-set-parameter=1
+```c
+#include <stdio.h>
+__attribute__((format_matches(printf, 1, "%d %s")))
+void print_status(const char *fmt) {
+    printf(fmt, 42, "ready");
+}
 ```
 
-## clang-format
+### C23 bit-width format modifiers
 
-### Configuration added in Clang 20
+**Clang (`2026-07-clang-release-notes`).**
 
-Clang 20 adds `BreakBinaryOperations`, `TemplateNames`,
-`RemoveEmptyLinesInUnwrappedLines`, `KeepFormFeed`,
-`AllowShortNamespacesOnASingleLine`, `VariableTemplates`,
-`WrapNamespaceBodyWithEmptyLines`, `IndentExportBlock`, and
-`PenaltyBreakBeforeMemberAccess` (`clang-20.1`). GNU style enables
-`KeepFormFeed`.
+Clang's format checking accepts the C23 `wN` and `wfN` length modifiers. For example, use `%w32d` for an `int32_t` and `%wf32d` for an `int_fast32_t` with a C library that supports the modifiers.
 
-`AlignConsecutiveDeclarations` gains `AlignFunctionDeclarations`.
-`ReflowComments` gains `IndentOnly`, and its boolean values become
-`Never`/`Always`. Ignore files support Bash globstar. C is formatted as a
-distinct language, and a header can force a language with a first-line comment
-such as `// clang-format Language: ObjC`.
+### C23 decimal format diagnostics
 
-### Configuration added in Clang 21
+**Clang (`2026-07-clang-release-notes`).**
 
-Clang 21 adds `BreakBeforeTemplateCloser`, `BinPackLongBracedList`,
-`EnumTrailingComma`, `OneLineFormatOffRegex`, `SpaceAfterOperatorKeyword`, and
-`MacrosSkippedByRemoveParentheses` (`clang-21.1`).
+Format checking recognizes `H`, `D`, and `DD` and diagnoses their use because `_Decimal32`, `_Decimal64`, and `_Decimal128` remain unsupported.
 
-### Configuration changed in Clang 22
+## Static Analyzer checker and configuration migration
 
-`AlignAfterOpenBracket` becomes boolean in Clang 22; `AlwaysBreak` and
-`BlockIndent` are deprecated (`clang-22.1`). New controls include
-`SpaceInEmptyBraces`, `NumericLiteralCase`, `IndentPPDirectives: Leave`, the
-`BreakAfterOpenBracket*` and `BreakBeforeCloseBracket*` families, and
-`AlignPPAndNotPP`.
+### Checker selectors and removals
 
-Integer-separator `*MinDigits` keys are renamed to `*MinDigitsInsert`, with new
-`*MaxDigitsSeparator` keys. Update configuration schema and reformat a
-representative corpus before accepting changes.
+**Clang (`clang-20.1`).**
 
-## Clang libraries and embedding
+Update checker selections to use the new names. The tainted-division check now has its own selector, `optin.taint.TaintedDiv`.
 
-### Link dependencies in Clang 22
+- Replace `alpha.unix.Chroot`, `alpha.core.PointerSub`, `alpha.security.MmapWriteExec`, and `alpha.unix.cstring.NotNullTerminated` with `unix.Chroot`, `security.PointerSub`, `security.MmapWriteExec`, and `unix.cstring.NotNullTerminated`, respectively.
+- Replace `alpha.security.taint.TaintPropagation` and `alpha.security.taint.GenericTaint` with `optin.taint.TaintPropagation` and `optin.taint.GenericTaint`.
+- For the removed `alpha.core.IdenticalExpr`, use the clang-tidy checks `misc-redundant-expression` and `bugprone-branch-clone`. For `alpha.nondeterministic.PointerSorting` and `alpha.nondeterministic.PointerIteration`, use `bugprone-nondeterministic-pointer-iteration-order`. `alpha.security.MallocOverflow` was removed. Use `alpha.taint.TaintedAlloc` to check tainted allocation sizes.
 
-Options code moves from `clangDriver` to the new `clangOptions` library
-(`clang-22.1`). Downstream tools using it may need both. `clangFrontend` also
-stops depending transitively on `clangDriver`; consumers of driver APIs must
-link `clangDriver` explicitly.
+**Clang (`clang-21.1`).**
 
-### libclang layout and pretty-print APIs
+Use `security.ArrayBound` in place of `alpha.security.ArrayBoundV2`. The old `alpha.security.ArrayBound` checker and the `optin.cplusplus.VirtualCall:PureOnly` option were removed.
 
-Clang 20 adds `clang_isBeforeInTranslationUnit`, policy-controlled
-`clang_getTypePrettyPrinted`, `clang_visitCXXBaseClasses`, and
-`clang_getOffsetOfBase` (`clang-20.1`). Python bindings expose pretty printing,
-base iteration, virtual-base queries, and base offsets.
+**Clang (`clang-22.1`).**
 
-Affected Python string-returning interfaces return `""` rather than `None`
-when absent. Accessing `CompletionChunk` or `CompletionString` properties
-statically is an error.
+Replace `valist.*` selections with `security.VAList` and remove `alpha.core.CastSize`. The new `core.NullPointerArithm` checker diagnoses null-pointer arithmetic, and `alpha.core.StoreToImmutable` checks for writes to immutable memory.
 
-### libclang method and assembly APIs
+### Static Analyzer Z3 cross-check limits
 
-Clang 21 adds inline-assembly queries, `clang_visitCXXMethods`, and
-`clang_getFullyQualifiedName`; duplicate binary-opcode APIs are deprecated
-(`clang-21.1`). Python bindings add hashable cursors, attribute and template
-queries, method visits, fully qualified names, and `File` equality.
+**Clang (`clang-20.1`).**
 
-`Cursor.from_location` now returns `None` rather than a null cursor, and most
-cursor methods reject null cursors. Update sentinel tests before invoking
-methods.
+`crosscheck-with-z3-timeout-threshold` now defaults to 15,000 ms, up from 300 ms, and `crosscheck-with-z3-rlimit-threshold` and `crosscheck-with-z3-eqclass-timeout-threshold` default to zero (disabled). `crosscheck-with-z3-max-attempts-per-query` defaults to three attempts.
 
-### Clang 22 AST interfaces
+### Static Analyzer configuration paths
 
-In Clang 22, `VarTemplateSpecializationDecl::getTemplateArgsAsWritten()` returns
-null for implicit instantiations (`clang-22.1`). Anonymous-record members are
-injected as invalid `IndirectFieldDecl` objects even on name conflicts, while
-abbreviated function templates and generic lambdas gain valid begin locations.
+**Clang (`clang-22.1`).**
 
-The `elaboratedType` and `dependentTemplateSpecializationType` matchers are
-removed. Added facilities include `MatchFinderOptions::IgnoreSystemHeaders`,
-`hasConditionVariableStatement` for `for`, `while`, and `switch`, and the
-`arrayTypeLoc` matcher.
+The analyzer's `model-path` and the `optin.taint.TaintPropagation` checker's `Config` path now accept virtual paths from `-ivfsoverlay`.
 
-### Clang 22 Python failure and null handling
+### Static Analyzer partially initialized arguments
 
-`Token.cursor` returns `None` rather than a null cursor, `TypeKind.ELABORATED`
-is no longer produced, `AccessSpecifier.NONE` is removed, and
-`TranslationUnit.reparse()` raises on errors (`clang-22.1`).
-`LIBCLANG_LIBRARY_PATH` and `LIBCLANG_LIBRARY_FILE` select libclang. Bindings
-also expose cursor language, inline-function queries, and formerly missing
-cursor, type, and exception kinds.
+**Clang (`clang-22.1`).**
 
-## Static Analyzer
+Set `core.CallAndMessage:ArgPointeeInitializednessComplete=true` in the analyzer configuration to suppress that checker's argument-pointee warnings when at least part of the object is initialized. The option defaults to false.
 
-### Clang 20 effects, timeouts, and checker migration
+## Formatting configuration
 
-The analyzer verifies `nonblocking` and `nonallocating` function effects in
-Clang 20 (`clang-20.1`). Its Z3 cross-check timeout returns from 300 ms to 15
-seconds, while rlimit and equivalence-class timeout defaults become disabled.
+### clang-format comment reflow
 
-Several alpha checkers graduate or move:
+**Clang (`clang-20.1`).**
 
-- `alpha.unix.Chroot` becomes `unix.Chroot`;
-- `alpha.core.PointerSub` becomes `security.PointerSub`;
-- taint checkers move under `optin.taint.*`; and
-- the two nondeterministic-pointer checkers become clang-tidy's
-  `bugprone-nondeterministic-pointer-iteration-order`.
+Set `ReflowComments: IndentOnly` to correct multiline comment indentation while preserving the comment text. The named settings for the previous boolean choices are `Never` and `Always`.
 
-### Clang 21 assumptions and array bounds
+### clang-format header language
 
-Clang 21 understands `[[clang::assume]]` and adds
-`core.FixedAddressDereference` (`clang-21.1`).
-`alpha.security.ArrayBoundV2` graduates to `security.ArrayBound`, replacing the
-old alpha checker. The long-deprecated
-`optin.cplusplus.VirtualCall:PureOnly` option is removed.
+**Clang (`clang-21.1`).**
 
-### Clang 22 checker and configuration changes
+C now has its own language mode. Put a comment such as `// clang-format Language: ObjC` near the top of a `.h` file to select its language explicitly.
 
-Clang 22 adds `core.NullPointerArithm` and `alpha.core.StoreToImmutable`
-(`clang-22.1`). All `valist.*` functionality moves to `security.VAList`, and
-`alpha.core.CastSize` is removed. `[[clang::suppress]]` now works in primary
-templates. Analyzer model paths and taint configurations honor virtual-file-
-system overlays.
+### clang-format bracket configuration
 
-## GCC plugin diagnostics API migration
+**Clang (`clang-22.1`).**
 
-GCC 16 moves diagnostic internals below `gcc/diagnostics/` and into the
-`diagnostics::` namespace (`gcc-16.1-porting`). Plugins using internal context,
-path, sink, buffering, SARIF, printing, or edit APIs require new headers and
-source changes. Important replacements include:
+`AlignAfterOpenBracket` is now boolean. Migrate `AlwaysBreak` and `BlockIndent` styles using the `BreakAfterOpenBracket*` and `BreakBeforeCloseBracket*` options. Both families have `BracedList`, `Function`, `If`, `Loop`, and `Switch` variants.
 
-| Former API | Replacement |
+```yaml
+AlignAfterOpenBracket: false
+BreakAfterOpenBracketFunction: true
+BreakBeforeCloseBracketFunction: true
+```
+
+### clang-format digit separators
+
+**Clang (`clang-22.1`).**
+
+In `IntegerLiteralSeparator`, rename `BinaryMinDigits`, `DecimalMinDigits`, and `HexMinDigits` to their corresponding `MinDigitsInsert` keys. Each base also has a `MaxDigitsSeparator` key.
+
+## Tool APIs, Python bindings, and indexing
+
+### libclang binary operator queries
+
+**Clang (`clang-21.1`).**
+
+Replace `clang_Cursor_GetBinaryOpcode` with `clang_getCursorBinaryOperatorKind` and `clang_Cursor_getBinaryOpcodeStr` with `clang_getBinaryOperatorKindSpelling`.
+
+### AST matcher migration
+
+**Clang (`clang-22.1`).**
+
+Remove uses of the `elaboratedType` and `dependentTemplateSpecializationType` matchers with their removed AST nodes. Set `MatchFinderOptions::IgnoreSystemHeaders` to skip system-header nodes during traversal.
+
+### Plugin diagnostic API migration
+
+**GCC (`gcc-16.1-porting`).**
+
+Diagnostic internals move under `gcc/diagnostics/`. Update plugins that use those internals to include the new headers and use the renamed types.
+
+| Old type | New type |
 | --- | --- |
 | `diagnostic_context` | `diagnostics::context` |
+| `diagnostic_info` | `diagnostics::diagnostic_info` |
 | `diagnostic_output_format` | `diagnostics::sink` |
 | `diagnostic_path` | `diagnostics::paths::path` |
 | `edit_context` | `diagnostics::changes::change_set` |
 | `sarif_output_format` | `diagnostics::sarif_sink` |
+
+### Python binding result handling and library selection
+
+**Clang (`clang-20.1`).**
+
+Some absent string results now arrive as `""`, so code testing only for `None` may miss them. Access properties of `CompletionChunk` and `CompletionString` on instances because class-level access now raises an error.
+
+**Clang (`clang-21.1`).**
+
+Test `Cursor.from_location` results against `None` before using them. It now returns `None` for absent cursors, and most `Cursor` methods assert on null cursors.
+
+**Clang (`clang-22.1`).**
+
+Handle `Token.cursor` yielding `None` and exceptions from `TranslationUnit.reparse`. Expect the underlying type in place of `TypeKind.ELABORATED` and remove uses of `AccessSpecifier.NONE`. Set `LIBCLANG_LIBRARY_PATH` to the library directory or `LIBCLANG_LIBRARY_FILE` to the library file.
+
+### clangd indexing of module exports
+
+**Clang (`2026-11-llvm-clang-release-notes`).**
+
+clangd 23.1.6 indexes symbols declared inside C++ module `export` declarations.

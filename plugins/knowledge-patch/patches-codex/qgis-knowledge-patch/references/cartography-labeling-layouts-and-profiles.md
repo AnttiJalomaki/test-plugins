@@ -1,184 +1,189 @@
 # Cartography, Labeling, Layouts, and Profiles
 
-## Symbols and styles
+## Symbols, styles, and annotations
 
-### Rendering extent buffers
+### Symbol rendering extent buffer (3.42)
 
-Since 3.42, symbols can request a configurable buffer around the canvas extent
-so features outside the visible area remain candidates when generated symbols
-extend into view, such as `buffer(@geometry, 7)` geometry generators. Balance
-correct edge rendering against the extra work caused by a larger buffer.
+Set a symbol's extent buffer to include features outside the canvas whose rendered symbols extend into view. For example, a point outside the canvas can still render the visible portion of a geometry generator's `buffer(@geometry, 7)` polygon.
 
-### Bulk style transfer
+### Blank segments in line symbols (4.0)
 
-Since 4.0, the layer-tree menu can copy and paste every named style between
-layers in one operation. Grouped category shortcuts transfer related groups of
-style properties.
+Use the blank-segment map tool to suppress markers or hashes along selected stretches of individual features. The segments are stored in a data-defined field or auxiliary field, and can be created with two clicks, resized by dragging an endpoint, or removed with **Delete**.
 
-### Editable templated-line content
+### Marker and hash line placement (4.2)
 
-Since 4.0, the blank-segment map tool creates, selects, deletes, and resizes
-per-feature gaps in a templated line. Store the gaps in a data-defined field or
-auxiliary-storage property. Since 4.2, hash and marker line layers also have
-start/end trim distances, and templated-line tools can create, move, rotate,
-and delete extra hashes or markers that share the source item's style and
-state.
+Marker and hash line symbol layers accept separate start and end trim distances. Add, move, rotate, or delete individual extra markers or hashes, which inherit the symbol layer's style, selection state, and visibility.
 
-## Labeling
+### Transferring all layer styles (4.0)
 
-### Raster pixel labels
+Use **Copy All Styles** in a layer's context menu and **Paste All Styles** on another layer to transfer every named style definition in one operation.
 
-Since 3.42, a raster can label pixels from a selected band through the regular
-labeling engine. Configure conflicts, numeric formatting, text effects,
-priority, scale and pixel-size visibility, z-index, and optional values
-resampled across neighboring pixels just as deliberately as for vector labels.
+### Shared selective masking presets (4.0)
 
-### Tabs and HTML text
+Under **Mask Sources**, create a named preset and select it on each layer that should share those sources. Editing its checked sources updates every linked layer, while **Custom** stores sources on the individual layer.
 
-Since 3.42, label formatting accepts a list of custom tab-stop distances rather
-than one distance for every tab. HTML text supports `background-color` and
-`background-image` on blocks or inline content, point-unit block margins, and
-`line-height` in points or percent:
+### Editing selected annotations (4.0)
 
-```html
-<div style="margin: 5pt 0pt 10pt 0pt; background-color: #fff; line-height: 120%">Text</div>
+Hold **Shift** in the annotation selection tool to toggle items in the selection. Move selected items by mouse or keyboard, delete them, or use the handles to resize or rotate them.
+
+### Resizing rotated annotations (2026-11-qgis-release-notes)
+
+Drag a rotated corner handle to resize an annotation while keeping the opposite corner fixed on screen. The edit operation that sets the resulting bounds is `QgsAnnotationItemEditOperationSetItemBounds`.
+
+## Label formatting and placement
+
+### Raster pixel labels (3.42)
+
+Label pixels from a selected raster band using the normal labeling engine, including overlap handling, priority, z-index, text effects, and number formatting through `QgsNumericFormat`. Labels can be restricted by map scale or on-screen pixel size and can show values resampled over neighboring pixels.
+
+### Custom label tab stops (3.42)
+
+Set a list of tab-stop distances in the label's text format to space successive tab stops unevenly.
+
+### Backgrounds in HTML labels (3.42)
+
+Use `background-color` or `background-image` on block or inline elements in straight labels, for example `<span style="background-color: #fff">Station</span>`. Image backgrounds use `url(...)` with a local path, HTTP URL, or embedded base64 data, and HTML backgrounds render above the label's background shape and below buffers and shadows.
+
+### Margins in HTML labels (3.42)
+
+Block elements such as `div` and `p` accept margins in points, with negative values allowed only for the bottom margin. For example, `<div style="margin: 5pt 0pt -2pt 0pt">Station</div>` sets a positive top margin and a negative bottom margin.
+
+### Line height in HTML labels (3.42)
+
+Use points or percentages for `line-height` in HTML labels, for example `<div style="line-height: 120%">Station<br>Entrance</div>`.
+
+### Label margins and duplicate suppression (3.44)
+
+A vector layer's label margin keeps labels from other layers as well as its own labels at least that distance away. **Prevent duplicate labels** suppresses matching text within the configured distance across all layers, using case-sensitive comparisons.
+
+### Whitespace in curved-label collisions (4.0)
+
+Enable **Ignore label whitespace when detecting collisions** to let other labels or obstacles overlap spaces and tabs in curved labels. By default whitespace participates in collision detection, and the option supports a data-defined override.
+
+### Splitting labels across multipart features (4.0)
+
+Select **Split label text lines over parts** to assign one line of text per geometry part after applying **Wrap on character**, with excess lines dropped. The other modes label only the largest part or repeat the same text on every part.
+
+### Curved label placement modes (4.0)
+
+For curved labels on line layers, use a data-defined placement mode to stretch character spacing, stretch word spacing, or place characters at successive vertices. Vertex placement follows the local line angle and the label's offset, and drops characters when it runs out of vertices.
+
+### Selected-feature label buffers (2026-11-qgis-release-notes)
+
+Labels rendered for selected features use a buffer in the layer's selection color, including on label-only layers using the null symbol renderer.
+
+### Live labels during geometry edits (2026-11-qgis-release-notes)
+
+Moving, offsetting, rotating, scaling, or simplifying a feature shows a live label preview alongside the original placement. Final placement also accounts for obstacles and other labels, so it can differ from the preview.
+
+## Temporal rasters and map scale
+
+### Fixed raster date and time (3.44)
+
+In a raster layer's temporal properties, choose the fixed date/time mode to use one timestamp as both ends of the layer's temporal range.
+
+### Accumulating temporal raster pixels (4.0)
+
+In a raster layer's temporal properties, enable **Accumulate pixels** in **Represent temporal values** mode to keep earlier pixels visible as the temporal controller advances.
+
+### Project scale calculation method (3.44)
+
+Choose the top, middle, bottom, or horizontal average of the map extent, or **Scale at equator** for a degree-based CRS. The project method supplies the default for new layout scale bars and affects `@map_scale`, scale-dependent visibility, and map rendering in Processing and QGIS Server. The equatorial method always uses the equator's latitude.
+
+## Layout labels, legends, and scale bars
+
+### Fitting a layout label to its text (3.42)
+
+Double-click a layout label's resize handle to fit the item to its text while keeping the opposite side fixed. Double-clicking the bottom-right handle, for example, keeps the top-left corner anchored.
+
+### Layout legend wrapping (3.44)
+
+Set **Auto-wrap after** on a layout legend to wrap legend text at a fixed width in millimeters.
+
+### Layout legend synchronization (4.0)
+
+The layout legend's synchronization modes are **Synchronize to All Project Layers**, **Synchronize to Visible Layers**, and **Manual Layer Selection**, and **Reset** rebuilds the legend in the selected mode. Visible-layer mode uses layer visibility from the linked map or project tree regardless of map extent, and is the default for new legends unless changed in **Options → Layout**.
+
+### Automatic layout legend inclusion (4.0)
+
+Clear **Include automatically in print layout legend items** in a layer's **Legend** properties to omit a vector, raster, mesh, or point cloud layer from automatic legends. The setting is on by default.
+
+### Layout scale bar unit placement (2026-11-qgis-release-notes)
+
+Place the unit label relative to the bar or the first or last distance label, or prefix or suffix every distance label with the unit.
+
+## Layout maps, charts, pictures, and PDF export
+
+### Data-defined layout grid annotation visibility (4.0)
+
+A grid annotation visibility expression can use `@grid_axis`, `@grid_number`, and the per-axis `@grid_count` and one-based `@grid_index`. This expression hides the first and last annotations on each axis.
+
+```qgis
+@grid_index > 1 AND @grid_index < @grid_count
 ```
 
-Backgrounds do not work on curved text, and negative margins are limited to
-the bottom margin.
+### Atlas map frames and coverage rendering (4.0)
 
-### Cross-layer separation and duplicates
+Use atlas frame clipping to reshape a layout map item's frame to the current polygon atlas feature. A separate atlas option limits coverage layer rendering to the current feature.
 
-Since 3.44, vector labels can reserve a margin against labels from every layer.
-A separate cross-layer duplicate-prevention distance suppresses matching text
-using case-sensitive comparison.
+### Data-driven layout charts (4.0)
 
-### Curved and multipart placement
+Add a chart item to a print or atlas layout, choose a source layer, and choose a chart type such as pie, bar, or line. Define each series with X and Y expressions and an optional filter, and set source feature order to control the order in bar and line charts.
 
-Since 4.0, curved labels can ignore spaces and tabs during label/obstacle
-collision tests through a data-definable, default-off setting unavailable to
-other placement modes. Curved text can also place characters at vertices,
-stretch character spacing to the line length, or stretch word spacing; the
-mode can be data-defined per feature, and vertex mode drops characters when
-the line has too few vertices.
+### Layout charts from layer symbology (4.2)
 
-Multipart labeling can show text only on the largest part, repeat it on every
-part, or distribute newline-delimited lines across parts. Distribution follows
-the existing wrap-character processing, and surplus lines are not rendered.
+A layout chart can derive X categories from the source vector renderer and optionally use its symbol colors. Leave the series blank to count matching features, or set a Y expression to sum its values within each category.
 
-### Shared masking presets
+### Shape clipping for layout pictures (4.2)
 
-Since 4.0, named selective-masking presets let multiple layers share mask
-sources. Editing a preset updates all linked layers immediately; choose
-`custom` to retain per-layer configuration.
+In the picture item's properties, enable clipping and select a shape item to mask the picture. The picture source can be static or driven by an atlas feature.
 
-## Temporal display and scale
+### Layer-tree export in Geospatial PDFs (4.2)
 
-### Accumulating raster pixels
+In a print layout with unlocked map layers, export a Geospatial PDF using the project layer tree to preserve nested groups, layer names, order, and visibility, including initially hidden layers. Group layers become single PDF layers, and one export option controls feature attributes for the entire tree.
 
-Since 4.0, raster layers in represent-temporal-values mode can accumulate
-pixels over time, matching cumulative vector behavior so mixed animation
-frames stay aligned.
+### Localized project and layer metadata (4.0)
 
-### Project scale method
+The project translation system can translate supported project and layer metadata values used in layout labels and map decorations.
 
-Since 3.44, projects can calculate scale at the map top, bottom, middle,
-horizontal average, or equator. The setting affects new layout scale bars,
-displayed and API values such as `@map_scale`, scale visibility, Processing map
-renders, and server renders. It does not affect symbol sizes in map units.
-Equator mode removes latitude dependence only for degree-based CRSs.
+## Elevation profiles and controller
 
-## Layout legends and grids
+### Project-stored elevation profiles (4.0)
 
-### Wrapping and synchronization
+Elevation profiles are saved in the project and can be reopened after loading it. Use the **Elevation Profile Manager** to view, rename, or remove saved profiles.
 
-Since 3.44, legend text can wrap automatically after a length measured in
-millimeters. In 4.0, the former Auto update behavior became three modes: All
-Project Layers, Visible Layers, and Manual Layer Selection, with Reset replacing
-Update All. New legends default to Visible Layers, which follows visibility and
-tree changes but does not filter by map extent; a global layout option restores
-the previous default.
+### Elevation profile layer synchronization (4.0)
 
-Since 4.0, vector, raster, mesh, and point-cloud layer properties also have an
-enabled-by-default flag controlling automatic inclusion in print legends.
+Enable **Synchronize Layers to Project** in a profile's settings to follow the main project layer tree, including groups and order, as it changes. Synchronization is off by default.
 
-### Data-defined grid annotations
+### Per-layer elevation profile tolerance (3.42)
 
-Since 4.0, each layout-grid annotation can be shown or hidden by expression.
-Use `@grid_axis`, `@grid_number`, `@grid_count`, and the one-based per-axis
-`@grid_index` variables.
+Set a vector layer's `custom tolerance` elevation property to override the global tolerance from the elevation profile widget for that layer.
 
-### Layer-tree-aware Geospatial PDF
+### Elevation profile subsection indicators (3.44)
 
-Since 4.2, Geospatial PDF export can preserve project groups, nesting, order,
-names, visibility, and group layers when the map item has no locked layers.
-Visible and invisible project layers are both exported. Attributes are enabled
-for all layers or none, and mutually exclusive groups are unsupported.
+Mark subsection boundaries with vertical lines in the Elevation Profile view or in profile items in print layouts. The indicators can use custom symbology.
 
-## Atlas, pictures, and charts
+### Elevation profile scale ratio (4.0)
 
-### Atlas frame and coverage control
+Set the distance-to-elevation scale ratio in profile settings and enable the plot's lock to use that ratio while zooming. The default locked ratio is 1:1.
 
-Since 4.0, an atlas polygon can reshape a map item's frame for clipping and
-masking. A separate option renders only the current coverage feature, avoiding
-expressions that hide the other coverage features.
+### Fixed scales for layout elevation profiles (2026-11-qgis-release-notes)
 
-### Shape-clipped pictures
+Choose **Fixed Scales** to set distance and elevation axis scales independently, with an optional minimum elevation that anchors the vertical axis. Use **Manual Ranges** to enter the distance and elevation bounds directly.
 
-Since 4.2, a layout picture can be clipped by a shape item. Both pictures and
-shapes can be driven dynamically by atlas attributes.
+### Continuous point cloud elevation profiles (4.0)
 
-### Data-driven charts
+Render a point cloud profile as a continuous elevation line and increase the tolerance if the profile samples too few points.
 
-Since 4.0, print and atlas layouts can contain chart items whose X and Y series
-come from source-layer expressions. Bar and line charts support filtering and
-ordered iteration, and pie charts are available.
+### Elevation profiles in 3D (4.2)
 
-Since 4.2, a chart can derive X-axis categories and symbol colors from a source
-vector renderer. A blank series counts matching features; a Y expression can
-instead sum a field or calculated value.
+Enable **Show Profile in 3D Views** in the profile plot settings to display the profile using the data's minimum and maximum Z values along the profile curve. Moving the cursor over the plot highlights its corresponding position in 3D.
 
-## Annotations and forms
+### Elevation controller limits and defaults (2026-11-qgis-release-notes)
 
-### Annotation editing and billboards
+Set elevation limits from the current layer or all project layers in the controller settings. Without a project-defined range, the controller starts with rounded limits from canvas layers, using elevation band statistics for rasters. The slider snaps to round steps and nearby significant layer elevations.
 
-Since 4.0, the annotation selection tool can multi-select, move, delete,
-resize, and rotate items. Annotation layers can draw markers and text as 3D
-billboards. Marker billboards support terrain clamping, offsets, and callout
-lines; text billboards use a separately configurable 3D text format.
+### Elevation controller API (2026-11-qgis-release-notes)
 
-### Raw values and remembered values
-
-Since 4.0, attribute tables and Identify Results can copy the literal provider
-value rather than the represented value produced by locale formatting,
-expressions, or display relations.
-
-Attribute forms expose a pin controlling reuse of the last captured value.
-Layer form configuration sets per-field session reuse policy and default, or
-disables reuse for every field.
-
-## Elevation profiles
-
-### Layer tolerance and subsection indicators
-
-Since 3.42, a vector layer's elevation properties can set `custom tolerance`,
-overriding the profile widget's global tolerance for that layer. Since 3.44,
-profiles and Print Layout profile elements can show subsection indicators as
-vertical lines with custom symbology.
-
-### Persistent and synchronized profiles
-
-Since 4.0, profiles can be stored in a project and reopened, renamed, or removed
-through the project profile manager. The opt-in Synchronize Layers to Project
-mode mirrors main-tree groups and order. APIs can use `QgsLayerTreeCustomNode`
-to represent non-layer application objects in a layer tree.
-
-### Continuous point-cloud lines and 3D display
-
-Since 4.0, a profile can render point-cloud data as a continuous elevation line;
-tolerance controls sparse results. A lockable distance:elevation scale ratio can
-replace normal 1:1 navigation.
-
-Since 4.2, Show Profile in 3D Views draws the profile curve in 3D, derives Z
-limits from data within the curve, and links cursor position through line or
-polygon rubber bands.
+Use `QgsElevationControllerWidget::setMapCanvas()` to supply the current layer and the canvas layers used to initialize the limits. Use `QgsElevationUtils::calculateZRangeForLayers()` to calculate the elevation range for a list of layers.

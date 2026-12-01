@@ -8,232 +8,209 @@ metadata:
 ---
 
 
-# Svelte Knowledge Patch
+# Svelte knowledge patch
 
-Use this patch when writing, reviewing, upgrading, or troubleshooting Svelte and
-SvelteKit applications. Start with the migration notes, then read every topic
-reference relevant to the code being changed.
+Load this skill when migrating Svelte components or SvelteKit applications,
+working with runes and async rendering, implementing remote forms or queries,
+or configuring routing, builds, and deployment.
+Use the topic references for complete guidance, examples, and version qualifications.
+
+> [!CAUTION]
+> SvelteKit prerelease guidance may change before stable release.
+> The affected guidance carries an item-level prerelease label.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [SvelteKit routing and runtime](references/kit-routing-and-runtime.md) | Error boundaries, paths, typed route parameters, navigation, prerendering, environment guards, CSP, service workers, rerouting, and instrumentation |
-| [Remote forms](references/remote-forms.md) | Deep-partial values, schemas, preflight, submission and reset state, validation issues, redirect targets, and streamed uploads |
-| [Remote queries and commands](references/remote-queries-and-commands.md) | Optional inputs, URL context, explicit awaiting, refreshes, invalidation, cache policy, transport errors, and live reconnects |
-| [Runes and components](references/runes-and-components.md) | Dependency tracking, state and props, stable IDs, attachments, snippets, template declarations, contexts, and asynchronous rendering |
-| [Svelte 5 migration](references/svelte-5-migration.md) | Staged dependency and syntax migration |
-| [Tooling, build, and deployment](references/tooling-build-and-deployment.md) | Clientless and inline builds, precompression, generated typings, Vite, CLI scaffolding, configuration, TypeScript, CSP hydration, Cloudflare, and Deno |
+| [Svelte 5 migration](references/svelte-5-migration.md) | Upgrade dependencies, component conversion, slots, retained reactive assignments |
+| [Runes and components](references/runes-and-components.md) | State, async rendering, boundaries, context, snippets, inputs, reactivity, CSS, accessibility, debugging |
+| [Remote forms](references/remote-forms.md) | Nested values, schemas, validation, submission state, resets, uploads, redirects, error pages |
+| [Remote queries and commands](references/remote-queries-and-commands.md) | Optional inputs, template awaits, refreshes, live reconnects, response caching, failures |
+| [SvelteKit routing and runtime](references/kit-routing-and-runtime.md) | Paths, parameters, navigation, rendering errors, hydration, observability, endpoints, security |
+| [Tooling, build, and deployment](references/tooling-build-and-deployment.md) | SvelteKit migration, imports, environment variables, service workers, prerendering, adapters, Vite, types, compiler output |
 
-## Migration and behavior changes
+## Upgrade and replacement checks
 
-### Upgrade in stages
+### Component migration
 
-Move a Svelte 3 application to Svelte 4 before adopting Svelte 5. Then update
-`svelte` and related packages such as `vite-plugin-svelte`. Existing component
-syntax can coexist with Svelte 5, and application upgrades do not need to wait
-for every component dependency to migrate.
+For projects on Svelte 3, complete the Svelte 4 migration before upgrading to Svelte 5.
+The Svelte 5 upgrade pairs `svelte@^5` with `@sveltejs/vite-plugin-svelte@^4.0.0`.
+With a component open in VS Code and the Svelte extension installed, run
+**Migrate Component to Svelte 5 Syntax** from the Command Palette.
 
-Run the optional syntax migration only after the dependency upgrade:
+Svelte 5.57.2 rejects `let:` directives on a component invocation that also supplies
+a `children` snippet. When migrating a default slot, pass its values as snippet
+arguments and declare them as snippet parameters.
+The Svelte 5.57.2 migrator preserves a dependency-free `$:` assignment when it cannot
+convert it to a declaration; check the retained assignment when finishing migration.
+
+### SvelteKit migration requirements
+
+> **Prerelease (`3`):** This guidance may change before stable release.
+
+SvelteKit 3 requires Svelte 5 and Vite 8. The migrator applies supported changes
+and generates a TODO list for the rest:
 
 ```sh
-npx sv migrate svelte-5
+npx sv@next migrate sveltekit-3 --tasks all --confirm
 ```
 
-Read [Svelte 5 migration](references/svelte-5-migration.md) before changing an
-older application.
+### SvelteKit configuration location
 
-### Await remote calls explicitly
+> **Prerelease (`3`):** This guidance may change before stable release.
 
-A remote function call in a template does not delay rendering merely because it
-was invoked. Add `await` when its completion must gate output:
+Move SvelteKit configuration from `svelte.config.js` into `vite.config.ts`.
 
-```svelte
-<p>{await getSummary()}</p>
-```
+### Shared-code imports
 
-Do not rely on implicit blocking. See
-[Remote queries and commands](references/remote-queries-and-commands.md).
+> **Prerelease (`3`):** This guidance may change before stable release.
 
-### Track reactive reads precisely
+Replace `$lib` imports with Node subpath imports under `#lib`.
+Spell out the filename and extension, including `index.ts` for a directory entry point.
 
-- Treat reactive reads after an `await` written directly in `$derived(...)` as
-  dependencies. Reads hidden in a called helper are not covered by that rule.
-- Expect `$effect` to subscribe only to values read synchronously during its
-  latest execution. Reads after `await` or in timers are not tracked.
-- Read a proxy property, not just the proxy object, when an effect must react to
-  that property's mutations.
-- Do not expect destructuring from a `$state` proxy to stay reactive.
-- Do not expect `$derived` results to be deep-proxied.
+### Generated application TypeScript config
 
-### Preserve state ownership
+> **Prerelease (`3`):** This guidance may change before stable release.
 
-A fallback object supplied while destructuring `$props()` is an ordinary object,
-not a state proxy. Mutating parent-owned state can update the parent, but warns
-unless the prop is explicitly bindable. Design child-to-parent writes as bindings
-or callbacks instead of silently mutating ownership.
+Set `extends` to `$app/tsconfig` in the app's `tsconfig.json`.
+The generated base supplies more recommended compiler options; the app config
+should specify `include` and `exclude` explicitly, with the service worker excluded.
 
-Class fields initialized with `$state` compile to non-enumerable accessors. Do
-not serialize or spread such instances expecting those fields to appear; expose
-serializable values explicitly.
+### Environment imports and ambient types
 
-### Treat prerender conflicts as build errors
+SvelteKit 2.70.0 moves `defineEnvVars` to `@sveltejs/kit/env`.
+Update the import in the environment variable configuration.
+Svelte lists `@types/trusted-types` as a development dependency. If the application
+relies on ambient types such as `TrustedHTML` from that package, declare it as a
+direct development dependency.
 
-- A prerendered root `+server.js` must return HTML.
-- A prerenderable route containing both `+page` and `+server` is ambiguous and
-  fails early; pages otherwise take precedence during prerendering.
-- Configure `prerender.handleInvalidUrl` for malformed crawl targets.
+### Async initialization constraints
 
-### Account for navigation ordering
+During server rendering, `setContext()` after an `await` throws
+`set_context_after_init`. Set context before the component's first `await`.
+Starting in Svelte 5.58.1, experimental async mode requires `getAbortSignal()`
+before the first `await` in the active effect or derived calculation.
+Capture the signal before suspending and pass it to the asynchronous work.
 
-During navigation, SvelteKit blurs the active element before updating the
-component. `blur` and `focusout` handlers therefore see outgoing data. Snapshot
-restoration happens after `afterNavigate` callbacks.
+## State and async rendering
 
-### Recheck generated and build configuration
+Apply custom `Proxy` handlers to the result of `$state(...)` so intercepted
+operations can still reach Svelte's reactive proxy.
+`Object.hasOwn(proxy, key)` tracks whether a `$state` proxy owns the property;
+adding or deleting it updates a derived check.
+In Svelte 5.59.2, a write that throws `state_unsafe_mutation` leaves the reactive
+class or `$state` proxy unchanged.
 
-Generated TypeScript configuration no longer injects `types: ['node']`. Add Node
-types yourself only when project code needs them. Preserve explicit Vite 8
-`codeSplitting`; SvelteKit no longer replaces it unnecessarily.
+Use `$state.eager(value)` for immediate feedback after a user action when an
+`await` expression would otherwise delay the UI update. It retains its eager
+behavior in a variable initializer.
+In Svelte 5.58.1, a fork's speculative values stay out of `$inspect` and
+`$state.eager` until the fork commits.
+`$effect.pending()` counts pending promises from component `await` expressions
+in the current `<svelte:boundary>`; each nested boundary has its own count.
 
-If the root route tree sets `csr = false`, SvelteKit can omit the client build
-entirely. Do not assume client artifacts exist in a fully server-rendered build.
+Svelte supports experimental asynchronous server rendering for components that
+await data during rendering. In an async-enabled component, `await` in a
+`{@const}` initializer gives the resolved value a name in the template.
 
-## Runes and component quick reference
+## Boundaries, context, and snippets
 
-### Coordinate asynchronous UI
+A `<svelte:boundary>` can catch errors from its contents during server rendering
+and render its `failed` snippet as a fallback.
+Svelte 5.57.2 ignores stale boundary `reset` callbacks; use the callback supplied
+for the current failure to retry rendering.
+In Svelte 5.59.2, a surrounding boundary catches errors thrown while rendering
+a deferred branch of an `{#await}` block.
+Registered `onDestroy` callbacks run even when server rendering throws.
 
-Use `$effect.pending()` to count promises pending in the current boundary; child
-boundaries are excluded. Use `$state.eager(value)` for immediate feedback that
-must not wait for synchronized asynchronous updates.
+`createContext<T>()` returns a third function that checks whether context is
+available. Call it during component initialization before reading optional context.
+During initialization, `getContext(key)` can read a value the component previously
+set with `setContext(key, value)`; lookup includes the current component and its ancestors.
 
-```svelte
-{#if $effect.pending()}
-	<p>Saving…</p>
-{/if}
+An HTML element creates a lexical scope for its snippet declarations.
+A snippet declared inside an element is visible to its siblings and their
+descendants within that element. Svelte reports duplicate snippet or declaration
+tag names in the same scope at compile time. Give each definition a unique name.
 
-<a aria-current={$state.eager(pathname) === '/' ? 'page' : null} href="/">
-	Home
-</a>
-```
+## Remote forms
 
-### Use derived state for optimistic UI
+In SvelteKit 2.53.2, `form.fields.set(...)` accepts incomplete nested objects,
+and `form.fields.value()` is typed to reflect that nested fields can be missing.
+Nested values set this way appear in the server-rendered form before hydration.
 
-A `$derived` binding declared with `let` can be reassigned. Its optimistic value
-lasts until a dependency changes and the derived expression recalculates.
+An unchecked checkbox is omitted from submission. Make its remote form schema
+field optional, and supply a default if the handler needs a boolean.
+Remote form data also omits file inputs with no selected file.
+If an upload is optional, let the schema accept a missing field.
 
-```svelte
-<script>
-	let { post } = $props();
-	let likes = $derived(post.likes);
-	const like = () => likes += 1;
-</script>
-```
+Use `submitted` for conditional submission feedback.
+Resetting a remote form clears validation issues and touched state.
+SvelteKit waits a tick before resetting a submitted form; code observing the
+automatic reset can still see the submitted values until that tick.
+`fields.branch.issues()` returns `undefined` when only `fields.branch.leaf` has
+issues. Read the leaf field's `issues()` to display those messages.
+Preflight validation remains active when `.preflight(schema)` precedes `.for(id)`.
 
-Destructuring directly from `$derived(...)` creates individually reactive
-bindings:
+## Remote queries and commands
 
-```js
-let { a, b } = $derived(makeValues());
-```
+Remote `query`, `command`, and `prerender` accept schemas with optional input in
+SvelteKit 2.53.2. The handler can use a default when validated input is `undefined`.
+A remote function call in a template no longer delays server rendering unless
+the template awaits it. Use `await` when rendering needs the result.
 
-### Generate hydration-stable IDs
+A remote query can refresh another remote query while it runs.
+As of SvelteKit 2.65.1, navigation with `invalidateAll: true` resets remote queries
+before navigating.
+Existing `for await...of` loops stay subscribed across `query.live` reconnects.
+A reconnected stream that finishes without yielding preserves the last value;
+the reconnect promise also settles on offline or interrupted attempts, allowing
+`invalidateAll()` to finish.
 
-Use `$props.id()` for component-instance IDs shared by server rendering and
-hydration:
+SvelteKit 2.65.2 sends `Cache-Control: private, no-store` on remote responses,
+preserves HTTP status and error bodies on transport failures, and avoids an
+unhandled promise rejection when a failure is consumed through `current` and `error`.
 
-```svelte
-<script>const uid = $props.id();</script>
-<label for="{uid}-name">Name</label>
-<input id="{uid}-name" />
-```
+## Routing and navigation
 
-### Prefer attachments for element lifecycle behavior
+`resolve()` from `$app/paths` accepts a pathname with a search string, a hash, or both.
+A route matcher's TypeScript type predicate narrows its page or layout parameter
+in `$app/types`; the narrower type carries through to `$app/state` and hooks.
+Navigation blurs the active element before updating the component, so `blur` and
+`focusout` handlers still see the outgoing component's data.
+Snapshots are restored after `afterNavigate` callbacks run; a callback reading
+snapshot-backed state can still see the state from before restoration.
 
-Apply an attachment with `{@attach ...}`. It receives the mounted element and
-may return cleanup logic:
+### Shallow navigation
 
-```svelte
-<script>
-	const autofocus = (node) => {
-		node.focus();
-		return () => {};
-	};
-</script>
+> **Prerelease (`3`):** This guidance may change before stable release.
 
-<input {@attach autofocus} />
-```
+Use `goto` with `shallow: true` in place of `pushState` and `replaceState`.
+Shallow navigation runs navigation hooks such as `beforeNavigate`, and
+`persistState: true` keeps page state across a reload.
 
-Adapt an existing action with `fromAction`. For parameterized actions, pass a
-function that returns the argument. Library-authored spread props can attach
-behavior with the symbol from `createAttachmentKey()`.
+## Build and prerender checks
 
-### Respect snippet constraints
+SvelteKit skips the client build when every route has `csr` disabled.
+With `bundleStrategy: 'inline'`, SvelteKit 2.65.1 stops emitting the unused
+standalone bundle and stylesheet files; account for their absence in deployment steps.
+Prerendering fails in SvelteKit 2.65.2 if root `src/routes/+server.js` returns a
+non-HTML response. Serve prerendered JSON or other non-HTML responses from a non-root route.
+Prerendering gives pages precedence over endpoints; marking a route containing
+both `+page` and `+server` as prerenderable fails early.
+Use `kit.prerender.handleInvalidUrl` in `svelte.config.js` to control how the
+prerender crawler handles invalid URLs it discovers.
+In SvelteKit 2.65.2, use `building` to defer validation of explicit environment
+variables supplied only at runtime.
 
-Snippet parameters support defaults and destructuring, but not rest parameters.
-Top-level snippets can be exported from `<script module>` when they have no
-direct or transitive dependency on instance-script declarations. Use
-`createRawSnippet` only for programmatic snippet construction.
+## Diagnostics and tooling
 
-Template scope also accepts `let` and `const` declaration tags, including
-multiple declarators whose later initializers refer to earlier ones:
-
-```svelte
-{let count = $state(0), doubled = $derived(count * 2)}
-<button onclick={() => count++}>{doubled}</button>
-```
-
-Read [Runes and components](references/runes-and-components.md) for complete
-tracking, ownership, attachment, snippet, and asynchronous-rendering details.
-
-## SvelteKit remote-data quick reference
-
-### Type remote inputs and form values narrowly
-
-Remote `query`, `command`, and `prerender` inputs may be optional when their
-declared type allows omission. Remote form `.value()` and `.set(...)` accept
-deep-partial nested shapes. Optional schema fields work with
-`exactOptionalPropertyTypes`.
-
-Model checkbox-like boolean fields as optional when unchecked HTML controls are
-omitted. Empty file inputs are likewise omitted from remote form payloads.
-
-### Refresh and consume remote results safely
-
-Remote queries can refresh related queries. Navigation with `invalidateAll`
-resets remote query state before the next route begins. Failed calls are safely
-consumed by reading `current` or `error`; transport failures preserve their HTTP
-status and body.
-
-Remote responses use `cache-control: private, no-store`. Do not put personalized
-results in shared caches by overriding that policy casually.
-
-### Drive form UI from built-in state
-
-Use a remote form's `submitted` property rather than duplicating submission
-state. Resetting a form clears issues and touched fields. Branch-level
-`issues()` returns `undefined` when only a descendant field has an issue.
-
-Read [Remote forms](references/remote-forms.md) and
-[Remote queries and commands](references/remote-queries-and-commands.md) before
-implementing remote data flows.
-
-## Routing, runtime, and deployment quick reference
-
-- Pass query and hash suffixes through `$app/paths.resolve()`.
-- Rely on matcher-narrowed route parameters in `$app/types`, `$app/state`, and
-  hooks rather than recasting them.
-- Call `preloadCode` during initial loading when early route-code fetches help.
-- Guard runtime-only environment validation with `building` from
-  `$app/environment`.
-- Include `ws:`, `wss:`, and `trusted-types-eval` in CSP source lists when the
-  application policy requires them.
-- Use `$service-worker`'s `base` in development as well as production.
-- Initialize server observability from `instrumentation.server.ts`; SvelteKit can
-  emit OpenTelemetry traces.
-- Expect support for asynchronous rerouting, streamed form uploads,
-  CSP-compatible hydration, automatic Cloudflare adapter setup, and Deno.
-
-Read [SvelteKit routing and runtime](references/kit-routing-and-runtime.md) and
-[Tooling, build, and deployment](references/tooling-build-and-deployment.md)
-before changing adapters, build output, runtime hooks, or security policy.
+In development, the default `$inspect(value)` logger includes a stack trace on
+updates; stack traces are unavailable in the Svelte playground.
+Put `$inspect.trace()` first in a function body to log the reactive state that
+caused it to run again as part of an effect or derived value. This works in
+development, including in helper functions called by the reaction.
+Initialize server observability in `instrumentation.server.ts`.
+SvelteKit can emit OpenTelemetry traces for the app.
+SvelteKit and Svelte's language tools support TypeScript 6.

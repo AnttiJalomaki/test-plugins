@@ -1,128 +1,201 @@
 # Containers and runtime
 
-## Create and run behavior
+Attributions identify the source batch; explicit patch-release and design qualifiers in the guidance apply.
 
-### Devices, namespaces, and mounts
+## Script compatibility and lifecycle defaults
 
-`podman create` and `podman run` apply an explicitly requested `--device` even with
-`--privileged`; the mapping is no longer ignored (since 5.2.0).
+### Real-time CPU flags [^november-notes]
 
-Bound a `keep-id` namespace with a `size` parameter (since 5.4.0):
+Remove `--cpu-rt-period` and `--cpu-rt-runtime` from scripts that use `create`, `run`, `update`, or `container clone`. The flags have had no effect since cgroups v1 support was removed, are now hidden, and are scheduled for removal in Podman 7.
 
-```console
-podman run --userns=keep-id:size=65536 IMAGE
-```
+### SIGTERM exit status (5.3.0)
 
-The `--userns=ns:/path` form works with runc 1.1.11 and newer after its regression was corrected
-(since 5.7.0). `--security-opt unmask=` accepts comma-separated paths, and a tmpfs mount accepts
-`noatime` (since 5.6.0). When `type=` is omitted, `--mount` again defaults to a volume.
+By default, the Podman process now exits with a nonzero status on `SIGTERM`.
 
-`--gpus` supports AMD GPUs as well as previously supported device types (6.0.0).
+### Remote stop with a missing CID file (5.3.0)
 
-### Host-file and logging controls
+On the remote client, `podman stop --ignore --cidfile FILE` now ignores a missing CID file. Earlier versions could stop every container with this combination.
 
-`podman run`, `create`, and `pod create` accept `--hosts-file` to select base `/etc/hosts` content
-and `--no-hostname` to suppress `/etc/hostname` creation (since 5.4.0). One `--add-host` mapping can
-associate semicolon-separated names with an address (since 5.3.0):
+### Restart after reboot in 5.8.2 (5.8.0)
 
-```console
-podman run --add-host 'test1;test2:192.168.1.1' IMAGE
-```
+With `podman-restart.service` enabled, containers using the `unless-stopped` policy now restart after reboot if they were running beforehand.
 
-`containers.conf` provides `log_path` as the default path for the `k8s-file` driver and
-`runtimes_flags` for default OCI-runtime flags (since 5.7.0). With journald only,
-`--log-opt label=...` attaches extra labels to messages (6.0.0); reject that option with other log
-drivers.
+### Remote and selective auto-updates [^november-notes]
 
-### Runtime defaults and limits
+`podman auto-update` now works with the remote client, and `--filter` limits updates to matching containers. API clients can call `POST /libpod/autoupdate` to update containers labeled with `io.containers.autoupdate`.
 
-Podman no longer reapplies default rlimits when an inherited limit is higher (since 5.3.0).
-Containers mask `/proc/interrupts` and `/sys/devices/system/cpu/$CPU/thermal_throttle` by default
-(since 5.5.0). Pod infra and service containers use a minimal root filesystem containing
-`catatonit` rather than a pause image.
+## Health checks and logging
 
-When Podman creates a systemd cgroup, it passes the container stop timeout to systemd so scope
-shutdown honors the configured timeout (since 5.2.0).
+### Health checks on existing containers (5.4.0)
 
-## Live updates and selection
+Use `podman update --health-cmd='test -f /tmp/ready' app` to add or replace a container's health check. Use `podman update --no-healthcheck app` to disable it.
 
-### Update health, resources, environment, and ulimits
+### Health check logging (5.3.0)
 
-`podman update` can add, change, disable, or remove health checks with controls such as
-`--health-cmd` and `--no-healthcheck`; unspecified resource limits remain unchanged (since 5.4.0).
-Inherited image health settings can be overridden without also supplying `--health-cmd`
-(since 5.5.0).
+For `podman run` and `podman create`, set `--health-log-destination` to choose where health check logs go. Use `--health-max-log-count` to limit retained check results and `--health-max-log-size` to limit log size.
 
-Use `--env` and `--unsetenv` to update environment variables, and `--latest` to target the newest
-container (since 5.5.0 and 5.6.0). Use `--ulimit` for live rlimit changes (since 5.8.0):
+### Health checks during stop and pause (5.5.0)
 
-```console
-podman update --ulimit nofile=4096:8192 web
-```
+A health check reports `stopped` if its container stops before the check completes. Paused containers no longer run health checks.
 
-### Filters and target selection
+### Signal handling and health check timeouts (5.6.0)
 
-The `command` filter works with `pause`, `ps`, `restart`, `rm`, `start`, `stop`, and `unpause`; it
-matches command element `argv[0]` (since 5.5.0). `podman exec --cidfile` reads the target container
-ID from a file.
+`--sig-proxy` on `podman run` and `podman attach` filters out `SIGSTOP`. A timed-out health check receives `SIGTERM`, followed by `SIGKILL` after a delay if it is still running.
 
-`podman ps --filter ancestor=...` accepts substring matching rather than requiring a complete
-ancestor value (since 5.7.0). `podman ps` and `podman container prune` accept
-`--filter annotation=...` (6.0.0).
+### Startup health check intervals [^november-notes]
 
-Repeated supported `label!=` filters combine with logical AND (6.0.0). Do not write clients that
-assume repeated negative filters are alternatives.
+Podman honors `StartInterval` from the image health check and accepts `--health-start-interval` as an alias for `--health-startup-interval` on `create`, `run`, and `update`. With a startup interval and no separate startup command, Podman runs the regular health check during startup.
 
-## Health checks and signals
+### Journald labels and tags (6.0.0)
 
-### Health log bounds and timeout behavior
+Use `--log-driver=journald --log-opt label=LABEL` with `podman create` or `podman run` to attach an additional label to log messages. The `label` and `tag` log options require the journald driver.
 
-`podman create` and `run` accept `--health-log-destination`, `--health-max-log-count`, and
-`--health-max-log-size` to select and bound health-log retention (since 5.3.0).
+## Container updates, exec, and waiting
 
-A health check interrupted because its container stopped has status `stopped` (since 5.5.0). A
-check that exceeds its timeout receives SIGTERM, then SIGKILL after a delay (since 5.6.0).
+### Updating container environment variables (5.5.0)
 
-### Signal and process-exit behavior
+Use `podman update --env APP_MODE=production --unsetenv OLD_MODE app` to add or replace a variable and remove another from an existing container's configuration.
 
-Signal proxying for `podman run` and `attach` does not forward SIGSTOP (since 5.6.0). Podman no
-longer treats its own SIGTERM receipt as a successful process exit by default (since 5.3.0), so
-supervisors must not assume status 0.
+### Updating container ulimits (5.8.0)
 
-## Exec, wait, checkpoint, and restore
+Use `podman update --ulimit nofile=1024:4096 app` to change the soft and hard open-file limits configured for an existing container.
 
-`podman exec --no-session` disables exec-session tracking when its overhead and session record are
-unnecessary (since 5.8.0):
+### Exec selection, tracking, and signals
 
-```console
-podman exec --no-session web true
-```
+(5.5.0)
 
-`podman wait --return-on-first` returns when any selected container meets the condition instead of
-waiting for all targets (since 5.7.0). `podman container restore --tcp-close` permits repeated
-restores of checkpoints that had active TCP connections.
+Run `podman exec --cidfile app.cid id` to select the container by an ID file. Exec sessions also now receive the user's supplementary groups when Podman selects the user implicitly.
 
-During `podman container checkpoint --leave-running`, the container remains paused until root
-filesystem and named-volume diffs finish, then continues running (6.0.0). Account for this brief
-pause in availability-sensitive workflows.
+(5.8.0)
 
-## Pods, start/stop, and restart behavior
+Use `podman exec --no-session app true` to run a command without having Podman track the exec session.
 
-Pod start and stop output echoes the identifier supplied by the caller instead of expanding it to
-a full ID (since 5.2.0). Scripts should accept a name, partial ID, or other supplied identifier.
+[^november-notes]
 
-Containers in a pod stop in dependency order, with the infra container last so application
-containers retain networking during shutdown (since 5.5.0).
+Attached `podman exec` sessions now forward signals to the processes they start inside the container. Ctrl+C can therefore terminate those processes.
 
-From 5.8.2, a container with `unless-stopped` restarts after reboot when
-`podman-restart.service` is enabled. Do not rely on the corrected behavior in earlier releases.
+### Disabling remote detach keys (5.8.0)
 
-## Commit, deletion, and recovery
+Pass `--detach-keys=''` to `podman run` on the remote client to disable the detach sequence.
 
-`podman commit` pauses the source container by default for a consistent snapshot (6.0.0). Use
-`--pause=false` only when concurrent changes and a potentially inconsistent result are acceptable.
+### Wait for any matching container (5.7.0)
 
-Forced deletion through the Compat path removes only stopped containers (since 5.6.0).
+Run `podman wait --condition=exited --return-on-first web worker` to return as soon as either container exits.
 
-Podman 5.7.1 restores rootless user-namespace recreation when both Conmon and the rootless pause
-process die unexpectedly. Require that maintenance level where this recovery path matters.
+## Pod startup and shutdown
+
+### Pod start and stop output (5.2.0)
+
+`podman pod start` and `podman pod stop` echo the identifier supplied on the command line. For example, `podman pod start b` prints `b`.
+
+### Stop timeouts for systemd scopes (5.2.0)
+
+When systemd stops a container's cgroup scope, it now honors the container's configured stop timeout.
+
+### Pod shutdown order (5.5.0)
+
+Pod shutdown respects container dependencies and stops the infra container last so the workload containers retain networking during shutdown.
+
+### Default pod infra and service containers (5.5.0)
+
+Podman now uses a root filesystem containing only `catatonit` by default for pod infra and service containers.
+
+## Commit, checkpoint, and restore
+
+### Checkpoint images removed from `podman run` [^september-notes]
+
+Podman 5.8.8 and 6.1.3 remove support for starting checkpoint images with `podman run`. The old behavior could bypass sandboxing requested by the caller (CVE-2026-94603).
+
+### Restoring containers in pods (5.2.0)
+
+`podman container restore` can restore a checkpointed container that belongs to a pod.
+
+### Repeated checkpoint restores (5.7.0)
+
+Use `podman container restore --tcp-close app` to restore without retaining the checkpointed TCP connections. This lets you restore a checkpoint made with active TCP connections more than once.
+
+### Pausing during commits and checkpoints (6.0.0)
+
+`podman commit` pauses the container by default. Pass `--pause=false` if the container must keep running during a commit. `podman container checkpoint --leave-running` now resumes the container only after the root filesystem and named volume diffs finish.
+
+### Checkpoint restore port publishing (6.0.0)
+
+Use `podman container restore --publish` with `--import` or a checkpoint image. Podman now rejects the option when restoring a local checkpoint without either input.
+
+## Namespaces and resource limits
+
+### Inherited resource limits (5.3.0)
+
+Podman leaves inherited resource limits in place when no explicit limit is configured, preserving higher limits. Podman 5.3.1 fixes container startup failures caused by attempts to raise limits inside a user namespace.
+
+### User namespace size with keep-id (5.4.0)
+
+Set `--userns=keep-id:size=65536` on `podman run`, `podman create`, or `podman pod create` to limit the size of the user namespace.
+
+### Joining existing user namespaces (5.7.0)
+
+`podman create` and `podman run` can use `--userns=ns:/path` with runc 1.1.11 and later.
+
+### Block-device I/O limits (5.6.0)
+
+`podman create` and `podman run` require block devices for `--blkio-weight-device`, `--device-read-bps`, `--device-write-bps`, `--device-read-iops`, and `--device-write-iops`.
+
+### Rootless namespace recovery in 5.7.1 (5.7.0)
+
+Podman 5.7.1 fixes automatic recreation of the rootless user namespace after Conmon and the rootless pause process are unexpectedly killed.
+
+### Experimental rootless namespace lifetime (6.0.0)
+
+On Linux 6.18 and later, set the `drop-pause-process` environment variable to keep the rootless user namespace open without a pause process.
+
+## Devices and runtime security
+
+### Device selection in privileged containers (5.2.0)
+
+`podman create` and `podman run` honor explicit `--device` mappings when used with `--privileged`.
+
+### Additional CDI search paths (5.5.0)
+
+Set the global `--cdi-spec-dir=/opt/cdi` option before the subcommand to add a directory to the Container Device Interface specification search path.
+
+### AMD GPUs (6.0.0)
+
+`podman create` and `podman run` now accept AMD GPUs through `--gpus`.
+
+### Default masked paths (5.5.0)
+
+Containers now mask `/proc/interrupts` and `/sys/devices/system/cpu/$CPU/thermal_throttle` by default.
+
+### Container security option parsing (5.6.0)
+
+`--security-opt unmask=` accepts a comma-separated list of paths on `podman create` and `podman run`. Windows clients can pass a seccomp profile path to `create`, `run`, and `pod create`. Podman 5.6.1 also restores `--security-opt seccomp=unconfined` on Windows.
+
+### Runtime and hostname compatibility in 5.6.1 (5.6.0)
+
+Podman 5.6.1 restores container startup with runc 1.3.0 and later. It also lets containers with names longer than 64 characters start when `container_name_as_hostname=true` and no hostname is set explicitly.
+
+### runc security update (5.7.0)
+
+Podman 5.7.0 addresses CVE-2025-52881, a runc vulnerability that can lead to container escape or denial of service.
+
+### Host environment isolation in 5.8.4 (5.8.0)
+
+Podman 5.8.4 fixes CVE-2026-57231, which could leak host environment variables into containers started from a malicious image.
+
+## Secrets
+
+### Idempotent secret creation (5.6.0)
+
+Run `podman secret create --ignore api-key ./api-key` to make the command succeed when `api-key` already exists.
+
+### Interactive secret creation (5.8.0)
+
+Run `podman secret create api-key -` and enter the secret directly in the terminal. The `-` input still accepts piped data.
+
+### Secrets on read-only containers [^november-notes]
+
+Podman 5.8.11 and 6.2.1 restore startup of read-only containers that use secrets.
+
+[^september-notes]: Source batch: 2026-09-podman-container-tools-podman-release-notes.
+
+[^november-notes]: Source batch: 2026-11-podman-container-tools-podman-release-notes.

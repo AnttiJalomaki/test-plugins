@@ -1,171 +1,307 @@
 # Audit, Events, Billing, and UI
 
-## Audit records and operational evidence
+## Audit devices and logged data
 
-### Request headers and supplemental data
+### File audit permissions and unseal
 
-Audit records include the incoming `User-Agent` without HMAC by default. Change
-that behavior at `/sys/config/auditing/request-headers/user-agent` when the
-header is sensitive. (`1.19-changelog`)
+*Source batches: 1.19, 1.19-changelog, 1.20-changelog, upgrade-safety.*
 
-Response audit entries can include `supplemental_audit_data` in request and
-response structures for non-JSON protocol details. The
-`audit-non-hmac-request-keys` and `audit-non-hmac-response-keys` settings govern
-these values; PKI OCSP supplemental details remain HMACed by default.
-(`2.0-changelog`)
+Starting in 1.19.7, file audit devices reject executable permission bits. Use a file mode such as `0600`. Vault 1.16.23 and 1.18.12 also reject executable permission bits; check file audit modes before upgrading to those patches.
 
-### Rotation and state-report evidence
+In 1.20.1, Vault refuses to unseal if its only configured file audit device has executable permissions. In 1.19.16 and Enterprise 1.20.10, unseal warns about executable bits on existing audit files and clears them so unseal can proceed.
 
-Server logs report successful and failed automated root rotations and database
-or LDAP static-role rotations, providing attestation evidence. (`1.21`)
+### User-Agent in audit records
 
-The sudo-protected `sys/reporting/scan` endpoint writes Vault-state report files
-under `reporting_scan_directory`; secure that directory as operationally
-sensitive output. (`1.21-changelog`)
+*Source batches: 1.19-changelog.*
 
-## Event subscriptions
+Requests with a User-Agent header have its raw value recorded in audit logs by default. Enable HMAC for the header if its contents should be masked.
 
-### Forwarding and authorization
-
-Enterprise performance standbys can serve event subscriptions without
-redirecting to the active node. Events are forwarded only when a matching
-subscriber exists, and subscription authorization uses the event metadata
-`path` rather than requiring `data_path`. (`1.19-changelog`)
-
-Secret-deletion event subscriptions no longer require a root token. (`1.19`)
-
-When event metadata has `modified=true`, it also carries `vault_index`, so a
-consumer can apply client-consistency controls before reading the changed
-state. (`1.20-changelog`)
-
-Enterprise lease events can be published as notifications, including
-forwarding from primary to secondary clusters. (`2.0-changelog`)
-
-The LDAP secrets engine emits rotation-success and rotation-failure events for
-monitoring credential rotation. (`1.21`)
-
-### Multiple clients and bounded queues
-
-Enterprise 1.19 can miss events when multiple event clients are connected; use
-the documented workaround for that release line. (`1.19`)
-
-`VAULT_EVENT_NOTIFICATIONS_BOUNDED_QUEUE_SIZE` configures a per-subscriber
-buffer. `0` keeps unbuffered behavior; a positive value enables buffering up to
-the maximum of 1000. Buffering bounds resources with many subscribers but can
-cause missed events when a queue fills. (`2.0.4`)
-
-```shell
-export VAULT_EVENT_NOTIFICATIONS_BOUNDED_QUEUE_SIZE=16
+```sh
+vault write sys/config/auditing/request-headers/user-agent hmac=true
 ```
 
-## Leases, retries, and quotas
+### Default audit headers
 
-`vault lease renew --fail-if-not-fulfilled` exits unsuccessfully when the
-requested renewal cannot be fully granted. The default API client honors
-`Retry-After`, and rate-limit waits round up to whole seconds.
-(`1.19-changelog`)
+*Source batches: change-tracker.*
 
-Enterprise `remove_irrevocable_lease_after` removes irrevocable leases after
-the configured duration beyond expiry. A nonzero value must be at least two
-days. (`1.20-changelog`)
+Starting in 1.17.0, the audit request-header configuration includes defaults that cannot be removed.
 
-Enterprise rate-limit quotas accept `group_by` for entity-based and collective
-grouping modes. (`1.20-changelog`)
+### Token values in audit logs
 
-## Activity, billing, and utilization
+*Source batches: change-tracker.*
 
-### Activity boundaries and dimensions
+Affected releases can record client tokens and token accessors in plaintext in audit logs. The fixes are 1.16.9 and 1.17.5, and logs from affected releases can still contain those values.
 
-`sys/internal/counters/activity` includes `mount_type`. Product usage reports
-also contain anonymous numerical feature-usage data. (`1.19-changelog`)
+### Supplemental audit data
 
-Activity queries align supplied start and end times to billing periods and cap
-the end at the last completed month. Enterprise current-month queries return
-actual new-client values. (`1.20-changelog`)
+*Source batches: 2.0-changelog.*
 
-The activity export schema uses `token_creation_time` instead of `timestamp`
-and includes the client's first-use timestamp for the requested period.
-Enterprise adds cumulative namespace counts at
-`sys/internal/counters/activity/cumulative`, issued-certificate counts at
-`sys/billing/certificates`, and namespace filtering plus finer Secret Sync
-detail in `sys/utilization-report`. (`1.21-changelog`)
+Response-type audit entries can include `supplemental_audit_data` in the request and response objects, including OCSP response fields such as `ocsp_status` and `serial_number`. Values are HMACed by default, and the corresponding `audit-non-hmac-request-keys` and `audit-non-hmac-response-keys` settings also apply to these supplemental fields.
 
-### Utilization reports and billing APIs
+### Oversized syslog audit payloads
 
-Enterprise `/sys/utilization-report` returns a high-level utilization snapshot.
-The HCL `development_cluster` setting defaults to `false` and is represented in
-the report. (`1.20-changelog`)
+*Source batches: 2026-11-hashicorp-vault-release-notes.*
 
-`sys/billing/overview` returns current- and previous-month metrics, accepts
-`start_month` and `end_month`, and is available in the admin namespace.
-Historical internal billing data defaults to 37 months; `sys/billing/config`
-allows retention from 13 months through six years. (`2.0-changelog`)
+The syslog audit device splits payloads that exceed the Unix datagram size limit and retries sends when the socket buffer is temporarily full.
 
-Manual `vault operator utilization` bundles use `snapshot_records` instead of
-`snapshots`; `decoded_snapshot` holds the former human-readable data. Reports
-also include `issuer`, `edition`, `add_ons`, `license_start_time`,
-`license_expiration_time`, and `license_termination_time`. (`2.0-changelog`)
+## Event delivery and consistency
 
-### Live client and license telemetry
+### Event delivery and subscriptions
 
-Enterprise `vault.client.billing_period.activity` is a cluster-wide distinct
-client count refreshed every ten minutes. (`1.20`)
+*Source batches: 1.19.*
 
-The Enterprise client-count dashboard includes a **Client list** tab for
-inspecting clients represented by aggregate counts. (`1.21`)
+Enterprise sends events to subscribers connected to any node within the cluster, and secret-deletion subscriptions support non-root tokens. Deployments with multiple event clients can still miss events in the 1.19 series.
 
-The billing overview GUI and API expose GCP KMS operation counts, normalized
-OIDC token counts, normalized SPIFFE JWT token units, OS local static-role
-high-water marks, and normalized External CA certificate units. Their prefixes
-are `gcp_kms_operation_count`, `normalized_oidc_tokens_issued`,
-`normalized_spiffe_jwt_token_units`, `os_local_static_max_role_count`, and
-`normalized_external_ca_cert_units`; each has `.current_month_estimate` and
-`.previous_month_complete` values. (`2.0`)
+### Event indexes and consistent reads
 
-Product metrics include `secret.engine.os.local.account.static.role.count`,
-agent-registration counts, and OAuth resource-server configuration counts. The
-agent and resource-server metrics distinguish configurations with Rich
-Authorization Requests enabled or disabled. (`2.0`)
+*Source batches: 1.20, 1.20-changelog.*
 
-## Response telemetry
+Enterprise event notifications include `vault_index` metadata that consumers can use to avoid stale reads from secondary nodes after receiving an event. An event includes the index when its metadata contains `modified=true`; consumers should account for events without it.
 
-The `vault.core.response_status_code` metric records handled HTTP statuses with
-`code` and `type` labels. (`1.20-changelog`)
+### Replicated event notifications
 
-`/sys/internal/counters/tokens` is deprecated and responds with HTTP 403
-`unsupported path`; remove callers rather than treating the response as an
-authorization problem. (`1.20-changelog`)
+*Source batches: 1.21-changelog.*
 
-## UI behavior
+Enterprise 1.21.5 forwards event notifications from primary clusters to secondaries.
 
-### Authentication and navigation
+### Lease event subscriptions
 
-Enterprise can configure default and backup auth methods for the login form.
-`/vault/auth?with=` refers only to an auth mount path and displays a simplified
-form; choosing another method does not rewrite it. (`1.20-changelog`)
+*Source batches: 2.0-changelog.*
 
-The Enterprise GUI can configure workload identity federation for AWS, Azure,
-and GCP integrations. (`1.19`)
+Enterprise event subscriptions can include lease events.
 
-The namespace picker can search, filter, and navigate to namespaces without
-reauthentication. Community Edition can list and add TOTP accounts, reveal
-codes hidden by default, and show expiry timers. (`1.20`)
+### Bounded event notification queues
 
-The GUI can generate ACL policy snippets with a visual editor, and Enterprise
-can create a namespace through a guided questionnaire before continuing setup
-through GUI, CLI, or Terraform. (`2.0`)
+*Source batches: 2.0.4.*
 
-### Secrets-engine routes and known UI issues
+Set `VAULT_EVENT_NOTIFICATIONS_BOUNDED_QUEUE_SIZE` in the server environment to buffer up to that many events per subscriber. It defaults to `0` for unbuffered delivery, accepts positive sizes up to `1000`, and can cause subscribers to miss events if their queue fills.
 
-Secrets-engine UI URLs use `/secrets-engines` rather than `/secrets`, and the
-list view no longer supports bulk deletion. TLS certificate authentication is
-available on the login screen. (`2.0-changelog`)
+## HTTP and client telemetry
 
-In 1.21 and 2.0, changing **Items per page** away from the first Secrets Engines
-page can show an empty or incomplete table. Return to page 1 before changing
-page size, or refresh and retry from page 1. (`upgrade-safety`)
+### HTTP response status telemetry
 
-An open Enterprise 2.0 issue can block root-token GUI access to a child
-namespace protected by an Endpoint Governing Policy when the GUI calls
-`sys/internal/ui/mounts`. CLI and API access still work; use them or allow that
-endpoint in the EGP. (`upgrade-safety`)
+*Source batches: 1.20, 1.20-changelog.*
+
+The Enterprise `vault.core.response_status_code` metric tracks cumulative response counts by HTTP status code and has `code` and `type` labels.
+
+### Cluster-wide client telemetry
+
+*Source batches: 1.20.*
+
+The Enterprise `vault.client.billing_period.activity` metric reports the total number of distinct clients cluster-wide for the billing period. It updates every ten minutes.
+
+## Licensing, billing, and utilization reports
+
+### License utilization data
+
+*Source batches: 1.19.*
+
+Enterprise license utilization responses include anonymized cluster data starting in 1.19.0.
+
+### Production and development cluster designation
+
+*Source batches: 1.20, 1.20-changelog.*
+
+Enterprise license reporting supports designating individual clusters as production or non-production. In 1.20.0, reloading a secondary cluster could overwrite its development-cluster setting. The issue is fixed in 1.20.1.
+
+Set `development_cluster = true` in Enterprise server HCL to identify a development cluster in utilization reports. The setting defaults to `false`.
+
+### Passport Advantage Online licenses
+
+*Source batches: 2.0, 2.0-changelog.*
+
+Vault Enterprise accepts Passport Advantage Online license keys.
+
+To use a Passport Advantage Online license key, add the `license_entitlement` stanza to the Vault server configuration.
+
+### Client usage billing period and partial-month counts
+
+*Source batches: 1.20.*
+
+The Enterprise client usage dashboard uses the billing period from Vault's configuration. Partial-month client counts exclude estimates.
+
+### Activity API query dates
+
+*Source batches: 1.20-changelog.*
+
+Enterprise aligns `start_time` and `end_time` on `sys/internal/counters/activity` to the corresponding billing period and can return actual current-month new-client counts. The activity API caps `end_time` at the end of the last completed month for queries without current-month data.
+
+### Activity API mount attribution
+
+*Source batches: 1.20-changelog.*
+
+The mount attribution in `sys/internal/counters/activity` includes `mount_type`. Enterprise 1.20.5 corrects this field for queries from non-root namespaces.
+
+### Default report months deprecated
+
+*Source batches: change-tracker.*
+
+Vault 1.17.9 deprecates the default reporting period for `sys/internal/counters`. Specify the reporting dates explicitly when querying activity.
+
+### Removed token counter
+
+*Source batches: 1.20-changelog.*
+
+Calls to `/sys/internal/counters/tokens` return HTTP 403 with `unsupported path` in 1.20.0.
+
+### Client activity export timestamps
+
+*Source batches: 1.21-changelog.*
+
+Update activity export consumers to read `token_creation_time` in place of `timestamp`. The export also reports when the client was first used within the requested period, which can differ from token creation time.
+
+### Activity export end time
+
+*Source batches: 2.0.4.*
+
+The activity export API normalizes `end_time` to the end of the specified month.
+
+### Cumulative namespace client counts
+
+*Source batches: 1.21, 1.21-changelog.*
+
+Query `sys/internal/counters/activity/cumulative` for Enterprise client usage counts for a namespace and all its descendants.
+
+```sh
+vault read sys/internal/counters/activity/cumulative
+```
+
+### Individual clients in the client count dashboard
+
+*Source batches: 1.21.*
+
+Open the client count dashboard's **Client list** tab to see the individual clients behind a client count aggregate.
+
+### Cluster feature utilization reporting
+
+*Source batches: 1.20, 1.21-changelog.*
+
+Use the Enterprise `/sys/utilization-report` API to identify which Vault features a cluster uses. `sys/utilization-report` supports filtering by namespace and returns more granular Secret Sync data.
+
+### License utilization history
+
+*Source batches: 2.0.*
+
+In 2.0.1, `/sys/billing/overview` retains 37 months of usage data and accepts `start_month` and `end_month` query parameters. The Vault GUI adds a dashboard for this data.
+
+### Billing overview API response
+
+*Source batches: 2.0-changelog.*
+
+Use `client.Sys().BillingOverview()` to query `sys/billing/overview` from Go. In 2.0.1, that endpoint also works in the admin namespace and rounds `float64` values to four decimal places, and `sys/internal/billing/overview` returns every metric type, including those with a zero value.
+
+### Billing data retention configuration
+
+*Source batches: 2.0-changelog.*
+
+In 2.0.3, use `sys/billing/config` to set the billing data retention period. It accepts a minimum of 13 months and a maximum of six years.
+
+### License utilization report schema
+
+*Source batches: 2.0-changelog.*
+
+Enterprise bundles generated by `vault operator utilization` replace `snapshots` with `snapshot_records` and put the human-readable data in each record’s `decoded_snapshot` field. Utilization reports also include `issuer`, `edition`, `add_ons`, `license_start_time`, `license_expiration_time`, and `license_termination_time`.
+
+### License termination telemetry
+
+*Source batches: 2.0-changelog.*
+
+Enterprise exposes the license termination time as `vault.core.license.termination_time_epoch`.
+
+### License utilization metrics
+
+*Source batches: 2.0.*
+
+Vault 2.0.1 adds the `.current_month_estimate` and `.previous_month_complete` series for each of these measurements.
+
+- `gcp_kms_operation_count` counts GCP KMS data protection calls.
+- `normalized_oidc_tokens_issued` measures duration-adjusted OIDC token issuance.
+- `normalized_spiffe_jwt_token_units` measures duration-adjusted SPIFFE JWT issuance.
+- `os_local_static_max_role_count` tracks the high watermark of managed local account static roles.
+- `normalized_external_ca_cert_units` measures duration-adjusted external CA certificate issuance.
+
+### Product usage metrics
+
+*Source batches: 2.0.*
+
+Vault 2.0.1 adds counts across all namespaces for OS local account static roles, agent registrations, and OAuth resource server configurations.
+
+- OS local account static roles use `secret.engine.os.local.account.static.role.count`.
+- Agent registrations use `vault.agentregistry.agent.registrations.count`, `vault.agentregistry.agent.registrations.with_rar_off.count`, and `vault.agentregistry.agent.registrations.with_rar_on.count`.
+- OAuth resource server configurations use `vault.oauth.resource.server.config.count`, `vault.oauth.resource.server.config.with_rar_off.count`, and `vault.oauth.resource.server.config.with_rar_on.count`.
+
+### LDAP library set license utilization
+
+*Source batches: release-notes.*
+
+Vault 2.0.4 tracks monthly high watermarks for service account library sets managed by LDAP and OpenLDAP. The `ldap_library_max_set_count` and `openldap_library_max_set_count` metrics each have `.current_month_estimate` and `.previous_month_complete` series.
+
+### LDAP library set product usage
+
+*Source batches: release-notes.*
+
+Vault 2.0.4 reports service account library set counts across all namespaces as `vault.secret.engine.ldap.library.set.count` and `vault.secret.engine.openldap.library.set.count`.
+
+### Client count after billing cycle rollover
+
+*Source batches: 2026-11-hashicorp-vault-release-notes.*
+
+During the first month after the Enterprise billing start date automatically advances, the `previous_month_complete` census gauge reports the final client count from the previous billing cycle.
+
+## GUI navigation and workflows
+
+### Default and backup GUI login methods
+
+*Source batches: 1.20.*
+
+Enterprise administrators can configure a default login method and backup methods for the Vault GUI.
+
+### GUI namespace navigation
+
+*Source batches: 1.20.*
+
+The Enterprise namespace picker supports searching, filtering, and switching namespaces without reauthenticating.
+
+### TOTP in the GUI
+
+*Source batches: 1.20.*
+
+Users with access to the TOTP secrets engine can view or add accounts in the GUI, reveal codes that are hidden by default, and see when each code expires.
+
+### Login links selecting auth mounts and roles
+
+*Source batches: 1.20-changelog, 1.21-changelog.*
+
+`/vault/auth?with=team-oidc` opens a simplified login form for the mount at `team-oidc`. Selecting another method in the login form leaves the query parameter as it was.
+
+Add `role` to the Vault login URL to prefill the role on the OIDC or SAML sign-in form, for example `/vault/auth?with=team-oidc&role=engineering`.
+
+### Guided namespace creation
+
+*Source batches: 2.0.*
+
+Create Enterprise namespaces through the GUI's guided onboarding workflow and continue managing them in the GUI, CLI, or Terraform.
+
+### Secrets engine GUI routes
+
+*Source batches: 2.0-changelog.*
+
+Update bookmarks to use `/secrets-engines` in place of `/secrets`. Disable secrets engines individually.
+
+### Secrets Engines page size
+
+*Source batches: important-changes.*
+
+In the 2.0.0 GUI, return to page 1 of **Secrets Engines** before increasing **Items per page** to avoid an empty or incomplete table. If results are already missing, refresh and retry from page 1.
+
+### KV v2 YAML view
+
+*Source batches: 2.0.4.*
+
+The KV v2 secret details page includes a read-only YAML view alongside its UI and JSON views.
+
+### Database roles in the GUI
+
+*Source batches: 2026-11-hashicorp-vault-release-notes.*
+
+The database overview lists both dynamic and static roles and supports credential generation. Users with permissions only for static roles can now see the **Roles** tab.

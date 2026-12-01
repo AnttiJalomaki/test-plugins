@@ -1,7 +1,7 @@
 ---
 name: rust-knowledge-patch
 description: Rust
-version: "1.97.0"
+version: "1.100.1"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,153 +10,202 @@ metadata:
 
 # Rust Knowledge Patch
 
-Use this skill when upgrading, reviewing, or debugging Rust code, Cargo workflows, platform support, documentation, tests, or formatting.
+Load this skill when migrating Rust code, diagnosing compiler compatibility changes,
+updating Cargo workflows, or using the library APIs described here.
+Use the quick reference for common changes and the topic files for full conditions,
+examples, platform details, and version-specific behavior.
 
 ## Reference index
 
-| Reference | Topics |
+| File | Topics |
 | --- | --- |
-| [edition-2024.md](references/edition-2024.md) | Edition migration, iterator and temporary semantics, opaque capture, patterns, unsafe extern blocks, manifests, doctests, rustfmt |
-| [language-and-macros.md](references/language-and-macros.md) | Traits, opaque types, inference, patterns, macros, lints, name resolution, newly rejected code |
-| [safety-ffi-and-low-level.md](references/safety-ffi-and-low-level.md) | Raw pointers, provenance, pinning, allocation, FFI, ABIs, intrinsics, assembly, symbol and layout behavior |
-| [standard-library.md](references/standard-library.md) | Collections, iterators, ranges, I/O, paths, text, numerics, const stabilization, behavior contracts |
-| [cargo.md](references/cargo.md) | Configuration, builds, workspaces, packaging, publishing, lockfiles, registries, cache, metadata, environment variables |
-| [targets-and-toolchains.md](references/targets-and-toolchains.md) | Linkers, WebAssembly, target tiers, platform baselines, LLVM, native linking, host queries |
-| [docs-tests-and-formatting.md](references/docs-tests-and-formatting.md) | Rustdoc, doctests, libtest, rustfmt, diagnostics and path remapping |
+| [Cargo](references/cargo.md) | Configuration, workspaces, resolution, registries, build scripts, caches, packaging, installation, reports |
+| [Documentation, tests, and formatting](references/docs-tests-and-formatting.md) | Doctests, runners, test harnesses, rustdoc generation and search, formatting |
+| [Rust 2024 edition](references/edition-2024.md) | Migration, captures, temporary lifetimes, manifests, doctest paths, style editions |
+| [Language and macros](references/language-and-macros.md) | Traits, inference, patterns, imports, macros, constants, diagnostics |
+| [Safety, FFI, and low-level programming](references/safety-ffi-and-low-level.md) | Pointer validity, provenance, ABIs, assembly, allocation, atomics |
+| [Standard library](references/standard-library.md) | Collections, iterators, ranges, numerics, strings, I/O, synchronization, const APIs |
+| [Targets and toolchains](references/targets-and-toolchains.md) | Compiler fixes, code generation, linkers, CPU features, platform tiers |
 
-## Apply this patch
+## Compiler failures and changed behavior
 
-1. Read the crate's `rust-version`, edition, targets, panic strategy, and Cargo/rustc invocation path.
-2. Preserve the existing MSRV unless the task explicitly raises it.
-3. Check breaking changes before adopting new APIs or syntax.
-4. Open only the topic references relevant to the work; they carry the complete compatibility inventory.
-5. Test target-specific, FFI, linker, unsafe, and const-evaluation assumptions on the actual toolchain and target.
-6. If the project is newer than the frontmatter version, treat this guidance as potentially stale and trust manifests, code, compiler output, and tests.
+### Trait-object vtable regression
 
-## Breaking changes and migrations
+Rust 1.98.0 could emit a null method pointer in a trait-object vtable, causing undefined
+behavior that could manifest as a segmentation fault. Rebuild with Rust 1.98.1 for the fix.
 
-### Upgrade affected 1.97.0 builds to 1.97.1
+### LLVM optimization regression
 
-Rust 1.97.1 fixes an LLVM optimization miscompilation whose underlying issue affects releases back to 1.87. Upgrade affected users rather than relying on the generated-IR behavior from 1.97.0.
+Rust 1.97.1 backports a fix for an LLVM optimization that could generate incorrect code,
+present since at least Rust 1.87. It also disables the 1.97.0 code generation change
+that made the miscompilation more likely.
 
-### Treat Rust 2024 as a semantic migration
+### Macro compatibility
 
-- Run `cargo fix --edition`, then review every edit.
-- Boxed-slice method-call `.into_iter()` consumes the box and yields owned elements; use `.iter()` for borrowing.
-- Never-type fallback remains `!`; constrain generic results that relied on `()`.
-- Tail-expression and some `if let` temporaries drop earlier.
-- Return-position `impl Trait` captures every in-scope lifetime unless a precise `use<...>` bound says otherwise.
-- Make pattern prefixes explicit before using `mut`, `ref`, `ref mut`, `&`, or `&mut`.
-- Declare foreign blocks `unsafe extern`; mark imports `safe` only when every call is valid.
-- Replace legacy manifest spellings, align workspace-inherited default features, review combined doctests and nested includes, and pin rustfmt's `style_edition` when needed.
+Give every matcher metavariable a fragment specifier, such as `$value:expr` or
+`$name:ident`; invalid bindings are rejected even in unused macros. End a value-producing
+expansion with its value expression: `semicolon_in_expressions_from_macros` is deny-by-default.
 
-Read [edition-2024.md](references/edition-2024.md) before changing an edition.
+### Never-type inference
 
-### Compiler acceptance and inference changed
+`dependency_on_unit_never_type_fallback` and `never_type_fallback_flowing_into_unsafe`
+are deny-by-default, including in pre-2024 editions. A direct build can override either
+with `#[allow(...)]`. Specify the intended type when unsafe code relies on fallback.
+In editions 2015, 2018, and 2021, unconstrained never-to-any coercions now fall back to `!`;
+specify `()` explicitly where code relied on unit fallback.
 
-- Direct builds fail on the never-type migration lints from 1.92.0; fix type inference rather than broadly allowing them.
-- Macro matchers require fragment specifiers, expression-position expansions cannot end in semicolons, and invalid `macro_export` arguments can fail builds.
-- Unsupported ABIs, several invalid low-level attributes, uninhabited statics, custom JSON targets on stable, and newly rejected path or pattern forms require source changes.
-- Pattern binding, closure capture, tuple-constructor temporary extension, const promotion, and never coercion changes can alter borrowing, drop order, or inference.
-- Standard macros now resolve through the prelude, so glob imports can create ambiguities.
+### Raw-pointer autoref and null checks
 
-Use [language-and-macros.md](references/language-and-macros.md) for the exact lint, syntax, and release behavior.
+`dangerous_implicit_autorefs` is deny-by-default from 1.89. If the pointee can validly
+be borrowed, replace an implicit borrow such as `(*ptr)[0]` with `(&*ptr)[0]`.
+With debug assertions, nonzero-sized null reads and writes and reborrows forming references
+cause a non-unwinding panic. A dependency gets these checks only if built with debug assertions.
 
-### ABI, linker, symbol, and layout assumptions changed
+### Pointer validity contracts
 
-- Rebuild every side of a `wasm32-unknown-unknown` C ABI boundary after the 1.89.0 ABI change.
-- WebAssembly unresolved symbols fail linking from 1.96.0; declare imports or explicitly restore the old linker flag.
-- `x86_64-unknown-linux-gnu` uses LLD by default from 1.90.0.
-- Linux `panic=abort` emits unwind tables from 1.92.0 unless disabled.
-- Stable rustc emits v0 Rust symbols by default from 1.97.0.
-- Never rely on the observed encoding of a type without an explicit representation; enum layouts changed in 1.96.0 and 1.97.0 edge cases.
+The standard library's general validity definition excludes null even for zero-byte
+accesses. Individual methods can explicitly allow null. `ptr::read_volatile` and
+`ptr::write_volatile` permit access outside Rust allocations, including address zero
+when the target defines a valid access there.
 
-Read [safety-ffi-and-low-level.md](references/safety-ffi-and-low-level.md) and [targets-and-toolchains.md](references/targets-and-toolchains.md) before changing interop or build infrastructure.
+### Trait objects and ABI declarations
 
-### Pointer and pinning assumptions need review
+Raw trait-object upcasts can use the vtable without dereferencing the data pointer;
+keep that vtable valid. Raw-pointer casts cannot add trait-object auto traits.
+Unsupported calling conventions are errors in declarations and function pointer types;
+gate them to supporting targets with `#[cfg(...)]`.
 
-- Forming `&raw` through a raw pointer or to a union field is safe, but dereferencing remains subject to the full unsafe contract.
-- Debug null checks are diagnostics, not soundness guarantees; read/write validity generally excludes null.
-- Prefer exposed-provenance APIs to integer-to-pointer transmutes.
-- `pin!(x)` no longer dereference-coerces `&mut T`; express the intended pinned place explicitly.
-- Bind temporaries before passing borrowed values to `pin!` or formatting macros when their lifetime matters.
+### Assertion and pinning temporaries
 
-### Cargo workflows changed
+`assert_eq!` and `assert_ne!` give operand temporaries a scope local to the assertion,
+which can change drop timing. `pin!` no longer applies deref coercions to its argument:
+for `x: &mut T`, `pin!(x)` produces `Pin<&mut &mut T>`.
 
-- Automatic cache cleanup can remove old entries; disable it when pre-1.78 Cargo installations share the cache.
-- `cargo publish --workspace` is dependency ordered but non-atomic.
-- Publishing does not leave a `.crate`; use `cargo package` when the archive is required.
-- `cargo package --exclude-lockfile` omits the lockfile, while normal package behavior may include it.
-- `build.build-dir`, `resolver.lockfile-path`, configuration `include`, target `rustdocflags`, and `build.warnings` address different concerns.
-- Keep target cleaning scoped, use explicit package/workspace selectors, and avoid ambiguous relative install roots.
+### Iterator and environment behavior
 
-Read [cargo.md](references/cargo.md) before changing CI, configuration, packaging, registries, or workspaces.
+Calling `count()` or `last()` directly on `std::iter::repeat(value)` panics; limit it
+with `.take(n)` for a finite sequence. `std::env::Vars` and `VarsOs` implement neither
+`Send` nor `Sync`; collect into an owned `Vec<_>` before sending entries to another thread.
 
-## High-value language and macro features
+## Deprecations, removals, and toolchain changes
 
-### Traits and coercions
+| Change | Supported action or constraint |
+| --- | --- |
+| Legacy pointer intrinsics | Use `std::ptr` versions of deprecated `copy`, `copy_nonoverlapping`, and `write_bytes`; their old intrinsic names lack debug precondition checks and cannot coerce to function pointers. Use `std::ptr::drop_in_place` for the removed intrinsic. |
+| `Eq::assert_receiver_is_total_eq` | Omit the deprecated helper from manual `Eq` implementations. |
+| Module-level `std::char` APIs | Use primitive associated items such as `char::MAX` and `char::from_u32(n)`. |
+| Libtest `--nocapture` | Use `cargo test -- --no-capture`; libtest's `--logfile` is also deprecated. |
+| Positional `cargo login` token | Supply the token at the prompt. `cargo publish --token` is soft-deprecated; use `cargo login` with the registry's credential provider. |
+| Nightly Cargo `--out-dir` | Use `cargo +nightly build -Z unstable-options --artifact-dir dist`. |
+| Nightly Cargo `build-plan` | Use `--unit-graph` for the build unit graph or `-Zbuild-analysis` for recorded build events. |
+| Custom JSON target specifications | Rustc requires nightly and `-Z unstable-options` with `--target`; Cargo requires nightly `-Z json-target-spec`. |
+| `-Csoft-float` | Removed; custom AArch64 soft-float JSON targets must set `"rustc_abi": "softfloat"`. |
+| Symbol mangling | Stable rustc defaults to v0, which can affect older debugger and profiler demanglers; legacy mangling requires nightly. |
 
-- Trait-object coercions can discard the principal trait while retaining auto traits from 1.84.0.
-- Unsized implementations may omit required methods constrained by `Self: Sized` from 1.87.0.
-- Associated items accept repeated bounds outside trait objects from 1.92.0, and item bounds take precedence in auto-trait and `Sized` reasoning.
+## Edition migration
 
-```rust
-trait Inspect {
-    fn sized_only(&self) where Self: Sized;
-}
+Review `cargo fix` changes: keep `expr` if the matcher should accept `const` blocks and
+`_`, and keep `if let` if its temporaries should drop before `else`. Add same-crate test
+invocations for exported macro arms before `cargo fix --edition`; review syntax generated
+by procedural macros and build scripts separately.
 
-impl Inspect for [u8] {}
+Rust 2024 can drop a tail-expression temporary before an outer call uses its reference.
+Bind the block directly in a `let` initializer when extending that temporary's lifetime.
+For boxed slices, use `boxed.iter()` to keep borrowing: `boxed.into_iter()` consumes
+the box in Rust 2024.
+
+Use `[package]` and hyphenated manifest keys. A member's `default-features = false` is
+rejected when the workspace dependency enables defaults; disable defaults on the workspace
+dependency itself. A Rust 2024 root package selects resolver `"3"`; a virtual workspace
+opts in under `[workspace]`.
+
+Rust 2024 doctests can share a compiled crate. Use `standalone_crate` on a doctest fence
+when source locations or `std::any::type_name` paths require separate compilation.
+Doctest includes loaded through `#[doc = include_str!(...)]` resolve from the Markdown file.
+
+## Cargo workflows
+
+### Configuration and intermediate artifacts
+
+Use the top-level `include` key in `.cargo/config.toml` to load files; `optional = true`
+permits absence. Program-and-argument settings replace the lower-precedence command as a unit.
+`build.build-dir` selects intermediate storage, while metadata's `build_directory` locates it
+and `target_directory` identifies final output. Use `cargo package` to retain the `.crate` tarball.
+Intermediate artifacts are grouped by build step with the configuration hash in the parent;
+hard-coded paths in builds and tests may need updating.
+
+### Warning policy
+
+`build.warnings` accepts `allow`, `warn` (the default), or `deny`; changing it preserves
+the build cache. For one CI invocation, use `CARGO_BUILD_WARNINGS=deny cargo check --keep-going`.
+The `linker_messages` lint reports successful-link output and is unaffected by rustc's
+`warnings` group; set its level directly.
+
+### Lockfiles and dependency age
+
+`resolver.lockfile-path` selects a lockfile outside the workspace; `cargo install` ignores
+the setting. `registry.global-min-publish-age` holds back versions with registry publication
+timestamps, while `cargo install` bypasses it for the installed crate and its dependencies.
+The source's one-off override is:
+
+```sh
+CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update clap --precise 4.6.9
 ```
 
-### Conditions, configuration, and assertions
+The selected version stays in `Cargo.lock` until re-resolved.
 
-- `cfg(true)` and `cfg(false)` work in compiler and Cargo predicates from 1.88.0.
-- `cfg_select!` chooses the first matching item or expression arm from 1.95.0.
-- Match guards accept `if let` from 1.95.0, but guard patterns do not affect exhaustiveness.
-- `assert_matches!` and `debug_assert_matches!` are stable from 1.96.0 and require an explicit import.
+### Workspace publishing and stable Cargo linting
 
-```rust
-use std::assert_matches;
+`cargo publish --workspace --dry-run` verifies against the full package set; workspace
+publishing follows dependency order. A failed upload can leave earlier crates published.
+Stable `cargo::unused_dependencies` warns by default, reports only when the invocation
+builds every target that could use the entry, and skips development dependencies.
 
-assert_matches!(Some(4), Some(1..=6));
-```
+## Language and library quick reference
 
-### Ranges and patterns
+### Never type, captures, and const arguments
 
-- `array_windows` yields overlapping fixed-size slice windows from 1.94.0.
-- The stable `core::range` family grows across 1.95.0 and 1.96.0; its iterable range values implement `IntoIterator`, and range syntax still creates legacy `core::ops` ranges.
-- Use `RangeBounds` in public APIs intended to accept both range families.
+`!` can be named wherever a type is allowed, including as a generic argument;
+`std::convert::Infallible` is an alias for it. Trait methods returning `impl Trait`
+can use `use<...>` for precise captures. `_` can infer const arguments in expressions;
+function signatures and item types still require explicit const arguments.
 
-## High-value library features
+### Conditional code and pattern guards
 
-### Collections and mutable insertion
+`cfg_select!` chooses the first matching predicate and accepts `_` as a fallback;
+the selected arm can supply an expression or items. An `if let` match guard can bind
+values for the arm and refer to pattern bindings, but does not count toward exhaustiveness.
+Import `assert_matches!` and `debug_assert_matches!` from `core` or `std`, or qualify them.
 
-- Hash collections provide `extract_if` from 1.88.0; B-tree collections add it in 1.91.0.
-- Slices provide fixed-width chunks, borrowed split-off operations, UTF-8 boundary adjustment, and fixed-size overlapping windows.
-- Rust 1.95.0 adds insertion methods that return mutable references for `Vec`, `VecDeque`, and `LinkedList`.
+### Allocation and cleanup
 
-### Initialization, allocation, and ownership transfer
+Stable `std::alloc::Allocator`, `Box<T, A>`, and `Vec<T, A>` include selected `_in`
+constructors and raw conversions carrying the allocator. `Box::take` extracts the value
+and retains the allocation as `Box<MaybeUninit<T>>`. `DropGuard::new(value, cleanup)`
+runs cleanup on drop, including early return or unwinding; `DropGuard::dismiss(guard)`
+returns the value and skips cleanup. Zero-filled `MaybeUninit` storage requires valid
+stored bytes before `assume_init`.
 
-- Zeroed `Box`, `Rc`, and `Arc` allocation returns `MaybeUninit`; call `assume_init` only for valid all-zero representations.
-- `MaybeUninit` slice and array APIs support whole-buffer initialization and storage conversion.
-- `Vec::into_raw_parts` and `String::into_raw_parts` transfer pointer, length, and capacity without freeing.
-- `Layout` has stable composition and dangling-pointer helpers for allocator work.
+### Slices, ranges, and borrowed views
 
-### I/O, locking, and formatting
+`slice.array_windows()` yields overlapping `&[T; N]` windows. `get_disjoint_mut` accepts
+disjoint inclusive ranges. `str::substr_range` and `[T]::subslice_range` locate an existing
+borrowed view. New `core::range` bounds have separate iterators; range literals still
+produce `core::ops` types. Convert legacy inclusive ranges before iteration when original
+bounds are needed: converting an exhausted one can panic.
 
-- `File` has shared/exclusive locking operations from 1.89.0.
-- `RwLockWriteGuard::downgrade` atomically converts a write guard to a read guard from 1.92.0.
-- `std::fmt::from_fn` creates formatting values without a dedicated wrapper type from 1.93.0 and is const-capable from 1.95.0.
-- Unix stream writes suppress broken-pipe signals; Windows socket shutdown now yields `BrokenPipe` on a subsequent write.
+### Atomics and synchronization
 
-### Const evaluation
+Atomic `update` and `try_update` may call their closure more than once under contention;
+`try_update` can skip the write with `None`. `RwLockWriteGuard::downgrade` atomically
+converts a write guard to a read guard, preventing another writer during the transition.
+`Atomic<T>::from_mut` and `from_mut_slice` borrow primitive storage as atomics when
+their alignments match.
 
-Many pointer, pinning, numeric, slice, string, path, cell, formatting, and collection-view operations became const-capable. Check [standard-library.md](references/standard-library.md) for exact API names and minimum releases; runtime stability does not imply const stability.
+### I/O and numeric formatting
 
-## Target, toolchain, and documentation checks
-
-- Query the host with `rustc --print host-tuple`, or use Cargo's portable `host-tuple` target.
-- Review target tiers and platform baselines before assuming artifacts, host tools, tests, or native libraries.
-- External LLVM minimums rise across these releases; match the compiler version before custom-building rustc.
-- Cross-target doctests run through configured runners, so failures previously skipped can surface.
-- Rustdoc target ignores, output controls, stricter attributes, deprecation Markdown, path remapping, and combined Edition 2024 doctests are detailed in [docs-tests-and-formatting.md](references/docs-tests-and-formatting.md).
+`std::io::pipe()` supplies child-process streams; drain the reader before waiting for
+the child so a full pipe cannot stall it. `File` supports blocking and nonblocking shared
+and exclusive locks. Primitive integers format into `core::fmt::NumBuffer`, returning
+a borrowed `&str`. Algebraic floating-point operations may be reassociated, so results
+can vary with optimization while the operations remain safe for all inputs.

@@ -1,101 +1,152 @@
 # CLI and platforms
 
-Use this reference for interactive workflows, constrained execution, direct
-file opening, installation, and operating-system requirements. Relevant source
-batches are `1.2-1.4` and `1.5.0`.
+## Installing and packaging the CLI
 
-## Reuse the last query result
+### CLI installation with pip
 
-The CLI exposes the previous query result as table `_`, avoiding an expensive
-rerun:
+_1.5.0_
 
-```sql
-FROM ducks WHERE extinct_year IS NOT NULL;
-FROM _;
-```
+Run `pip install duckdb-cli` and start it with `duckdb` in the same environment. The CLI package supports 1.4 and 1.5.
 
-`_` refers to the prior result, not the underlying query definition. Re-run the
-original query when the source may have changed and freshness is required.
+### Windows CLI installer
 
-## Safe mode
+_1.5.0_
 
-Start the CLI with `-safe`:
-
-```sh
-duckdb -safe database.db
-```
-
-An interactive session can also enter safe mode with:
-
-```text
-.safe_mode
-```
-
-Safe mode prevents access to external files other than the database initially
-opened and blocks interaction with the host file system. Use it when opening an
-untrusted database or when a session should remain confined to its initial file.
-
-## Open data files directly
-
-Supplying a Parquet, CSV, or JSON file where the database path normally appears
-creates a temporary in-memory database. It contains a `file` view and a second
-view named after the file stem:
-
-```sh
-duckdb region.parquet -c 'FROM region;'
-```
-
-This is a CLI convenience for exploration. It does not attach the data file as a
-persistent DuckDB database.
-
-## Python-environment installation
-
-Install the CLI into a Python environment with:
-
-```sh
-pip install duckdb-cli
-duckdb
-```
-
-Distinguish the `duckdb-cli` package from a language binding when provisioning a
-tool-only environment; the installed command is `duckdb`.
-
-## Linux builds
-
-Official Linux binaries starting with 1.3 require glibc 2.28 or newer.
-Extensions are no longer published for `linux_amd64_gcc4`. Systems below that
-floor must build DuckDB from source.
-
-Linux musl builds are available for distributions such as Alpine. They require
-`libstdc++`:
-
-```sh
-apk add libstdc++
-```
-
-Choose the musl artifact for a musl system; installing `libstdc++` does not turn
-a glibc artifact into a musl-compatible one.
-
-## Windows installer
-
-The beta Windows installer runs in PowerShell as:
+The beta Windows installer can be run from PowerShell.
 
 ```powershell
 powershell -NoExit iex (iwr "https://install.duckdb.org/install.ps1").Content
 ```
 
-This downloads and executes a remote script. Apply the organization's normal
-script-review, network, and execution-policy controls before using it in an
-automated or managed environment.
+### Windows CLI packaging
 
-## Platform and CLI checklist
+_2026-11-duckdb-release-notes_
 
-1. Decide whether the task needs the CLI, a language binding, or both.
-2. Check glibc versus musl before selecting a Linux build.
-3. On Alpine-like systems, install `libstdc++` for the musl build.
-4. Build from source when the host is below the supported glibc floor or depends
-   on the removed `linux_amd64_gcc4` extension target.
-5. Use safe mode for untrusted or deliberately confined sessions.
-6. Use `_` only when reusing the actual prior result is correct.
-7. Remember that direct CSV, JSON, and Parquet opening creates temporary views,
-   not a persistent catalog.
+The Windows CLI now ships as ZIP archives for WinGet.
+
+### Prebuilt musl CLI
+
+_1.5.0_
+
+Use the prebuilt musl CLI on musl-based Linux distributions such as Alpine. On Alpine, install its C++ runtime dependency with `apk add libstdc++`.
+
+## Interactive queries and display
+
+### Opening data files directly in the CLI
+
+_1.2-1.4_
+
+Pass a Parquet, CSV, or JSON file as the CLI's database argument to query it through a temporary in-memory database. The CLI exposes views named `file` and after the file's basename, so `duckdb region.parquet -c 'FROM region;'` queries the same data as `FROM file` in that session.
+
+### Reusing the last CLI result
+
+_1.5.0_
+
+In the interactive CLI, query `_` to work with the previous query's result without rerunning that query.
+
+```sql
+SELECT 42 AS n;
+SELECT n + 1 FROM _;
+```
+
+### CLI prompt context
+
+_1.5.0_
+
+The default interactive prompt shows the active database and, when using a non-default schema, the active schema. It updates as you switch context with `USE`.
+
+### Catalog browsing with `.tables`
+
+_1.5.0_
+
+The interactive `.tables` command now groups tables by attached catalog and schema and shows each table's column names and types.
+
+### CLI highlight colors
+
+_1.5.0_
+
+Use `.highlight_colors` to set the color and optional style for a token category. For example, `.highlight_colors column_name darkgreen bold_underline` changes the rendering of column names.
+
+### CLI pager
+
+_1.5.0_
+
+The interactive pager opens automatically for results with more than 50 rows. Navigate with Page Up and Page Down (Fn + Up and Fn + Down on macOS) and press Q to exit.
+
+### CLI agent mode
+
+_2026-10-duckdb-release-notes_
+
+The CLI switches to agent mode when it detects an agent. Use `duckdb -agent` to force it or `duckdb -no-agent` to disable it. Agent mode prints compact Markdown tables, marks truncated results, emits JSON errors, estimates the cost of long queries before execution, and can stop runaway queries early.
+
+## Host access and remote sessions
+
+### CLI safe mode
+
+_1.2-1.4_
+
+Start the CLI with `duckdb -safe data.db` or enter `.safe_mode` in a running session. Safe mode blocks host filesystem access apart from the database file the CLI opened at startup.
+
+### Quack CLI flags
+
+_2026-10-duckdb-release-notes_
+
+Run `duckdb -serve` in one terminal to start a local Quack server and `duckdb -connect` in another to query its database.
+
+## Native builds and extension APIs
+
+### Linux binaries and extensions
+
+_1.2-1.4_
+
+1.2 distributes `linux_amd64_musl` extensions for use with a source-built musl binary. Starting in 1.3, the official glibc binaries require glibc 2.28 and `linux_amd64_gcc4` extensions are no longer distributed.
+
+### C++ build requirements
+
+_2026-10-duckdb-release-notes_
+
+Building DuckDB 2.0 requires a C++17 compiler. Official Linux and macOS builds use Clang for DuckDB and core extensions. The Windows CLI also uses Clang, while most Windows core extensions use MSVC.
+
+### Stable C API for extensions
+
+_1.2-1.4_
+
+Extensions targeting the stable C API in `duckdb_extension.h` can register scalar, aggregate, and table functions and remain compatible with later DuckDB releases.
+
+### Experimental C API v2
+
+_2026-10-duckdb-release-notes_
+
+Extensions can use the experimental C API v2 to access file systems.
+
+### Amalgamation builds
+
+_2026-10-duckdb-release-notes_
+
+The single-header, single-source amalgamation build is deprecated in 2.0.
+
+### Intel macOS support
+
+_2026-10-duckdb-release-notes_
+
+DuckDB and core extensions support `osx_amd64` in 2.0, with community builds available on a best-effort basis. DuckDB 2.1 will drop support for this platform.
+
+## Client and platform availability
+
+### Python `TIMESTAMPTZ` dependency
+
+_2026-11-duckdb-release-notes_
+
+The Python client can now fetch `TIMESTAMPTZ` values without installing `pytz`.
+
+### DuckDB-Wasm platforms and extensions
+
+_2026-11-duckdb-release-notes_
+
+The `wasm_mvp` target was discontinued. Use `wasm_eh` for slim deployments or `wasm_threads` for threads and SIMD. The `aws` and `glue` extensions are now available in DuckDB-Wasm.
+
+### Vortex on Windows
+
+_2026-11-duckdb-release-notes_
+
+The `vortex` extension is now available on Windows.

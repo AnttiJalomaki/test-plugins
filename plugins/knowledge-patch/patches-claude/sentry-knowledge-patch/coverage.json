@@ -2,22 +2,17 @@
   "patch": "sentry-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-22T02:05:14Z",
+  "built_at": "2026-12-01T02:19:46Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "9.0.0-guide": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "9.0.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "10.0.0-guide": {
+    "9.0.0-guide": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -27,17 +22,22 @@
       "codex": "gaps",
       "build": "included"
     },
+    "10.0.0-guide": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "10.68.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "structured-logs": {
-      "kind": "unversioned",
+    "10.69.0-10.70.0": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "streamed-spans": {
+    "javascript-docs": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -47,7 +47,37 @@
       "codex": "gaps",
       "build": "included"
     },
-    "10.69.0-10.70.0": {
+    "streamed-spans": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "structured-logs": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-sentry-javascript-sdks-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-sentry-javascript-sdks-release-notes-1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-sentry-javascript-sdks-release-notes-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-sentry-javascript-sdks-release-notes-1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-sentry-javascript-sdks-release-notes-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

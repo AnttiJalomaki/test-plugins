@@ -1,113 +1,107 @@
 # CLI execution and cloud workflows
 
-## Resume sessions
+## Installing, launching, and invoking the CLI
 
-Interactive resume defaults to sessions from the current working directory.
-`--all` broadens the picker, while `--last` or a session ID skips it.
+### Standalone installation and release packages
 
-```bash
-codex resume --last
-codex exec resume --last "Continue with the implementation"
+On macOS and Linux, run the same standalone installer for a fresh install or an update.
+
+```sh
+curl -fsSL https://chatgpt.com/codex/install.sh | sh
 ```
 
-Non-interactive runs resume through `exec resume` and retain their transcript,
-plan history, and approvals.
+Windows releases include a signed PowerShell installer. The canonical CLI and app-server release packages include the standalone executor.
 
-## Global flags and overrides
+### Desktop launcher
 
-Global flags inherited by subcommands should follow the subcommand name.
-Repeatable `-c key=value` overrides parse JSON values when possible.
+`codex app PATH` launches the installed desktop app or starts its installer if needed. On macOS it opens the workspace directly, while on Windows it prints the path to open. Use `--download-url URL` to override the installer location.
 
-```bash
-codex exec --profile work -c 'features.unified_exec=true' --full-auto "Run the checks"
-```
+### Invocation and configuration overrides
 
-## Scripted output contracts
+Place invocation overrides after the subcommand, as in `codex exec --sandbox read-only "Summarize this repository"`.
 
-`codex exec` accepts a prompt from standard input with `-`. It can emit JSONL
-state-change events, constrain the final response with a JSON Schema, save only
-the final message separately, avoid rollout persistence with `--ephemeral`, and
-operate outside Git with `--skip-git-repo-check`.
+The CLI keeps `-c` and `--config` overrides supplied at multiple subcommand levels in the same invocation.
 
-```bash
-printf '%s\n' "Inventory licenses" | codex exec - --json \
-  --output-schema result.schema.json --output-last-message final.txt
-```
+### SDK configuration overrides
 
-## Working root and extra writable roots
+SDK callers can pass exact CLI configuration overrides and select `max` or `ultra` reasoning effort.
 
-`--cd` chooses the working root without changing the shell directory. Repeat
-`--add-dir` to expose additional writable roots for multi-project work.
+## Resuming sessions and managing worktrees
 
-```bash
-codex --cd apps/frontend --add-dir ../backend --add-dir ../shared
-```
+### Directory-scoped interactive resume
 
-## Image generation and edits
+The `codex resume` picker and `codex resume --last` default to sessions from the current working directory. Use `codex resume --all` for the full local picker or `codex resume --last --all` for the most recent local session across directories.
 
-Generate or edit images through natural-language requests or the explicit
-literal `$imagegen`. Attach an existing image when the task should transform or
-extend it.
+### Non-interactive resume and workspace restoration (0.153.0)
 
-```bash
-codex --image existing.png '$imagegen Extend this asset'
-```
+`codex exec resume --last --all "Continue the previous task"` resumes the latest session across local directories and sends a follow-up immediately. You can also pass a saved session ID and read the follow-up from stdin with `codex exec resume SESSION_ID -`.
 
-## Cloud task submission
+`codex exec resume` restores the saved working directory, workspace roots, and sandbox permissions unless you explicitly override them.
 
-`codex cloud` opens a task picker. `cloud exec` submits directly to a configured
-environment and accepts one to four independent attempts. Submission failures
-exit nonzero. In the picker, `Ctrl+O` selects an environment.
+When selecting a session by working directory, `codex exec resume` can find compressed session histories. Compression also covers shared histories.
 
-```bash
+### Saved settings and symlinked session roots (0.153.0)
+
+Resuming a thread restores its saved working directory when the caller supplies none, and the TUI restores Plan mode when it was active.
+
+Thread forks work when the session root is accessed through a symlink.
+
+### Conversations open in another app
+
+When resuming a conversation that another app has open, the CLI shows a read-only transcript with a retry option. Press `f` to fork it while preserving your draft and queued prompts.
+
+### CLI worktrees
+
+Use `codex --worktree` or `/worktree` to create an isolated checkout for a new or forked session and resume it later. Worktree support is enabled by default from 0.156.0, and the task dashboard can create worktree sessions and delete clean managed worktrees after confirmation.
+
+### Messaging and resuming existing tasks
+
+Use `codex queue` to send a message to an existing local or remote session, including an idle one. In the terminal composer, reference another task with an `@` mention and ask the agent to read, create, or message tasks.
+
+Add `--resume` to `codex queue` to load and resume the target thread after queueing the message.
+
+### Background server lifecycle and restart
+
+Eligible interactive sessions start a local background server automatically from 0.157.0, and Windows sessions can share it. Update it with `/daemon` or `codex app-server daemon update`, configure scheduled updates, or launch with `codex --no-daemon` to bypass it.
+
+Restart the managed background server from `/daemon`. The terminal warns about work the restart might interrupt and reconnects automatically.
+
+## Review and cloud execution
+
+### Local review configuration
+
+The dedicated `/review` reviewer uses the session model by default. Set `review_model` in `config.toml` to choose another model. The uncommitted-changes preset includes untracked files along with staged and unstaged changes.
+
+### Cloud environments, attempts, and patch application
+
+Press Ctrl+O in the `codex cloud` picker to choose an environment. Submit directly with its environment ID and use `--attempts` with a value from 1 to 4 to request multiple solutions.
+
+```sh
 codex cloud exec --env ENV_ID --attempts 3 "Summarize open bugs"
 ```
 
-## Cloud task inspection and application
+`codex cloud list --env ENV_ID --limit 10 --json` returns a `tasks` array and, when available, a `cursor` to pass to the next call with `--cursor`. The limit accepts 1–20 and defaults to 20. Run `codex apply TASK_ID` with a task's `id` to apply its latest diff locally. The command exits nonzero if Git cannot apply it.
 
-`codex cloud list` supports environment filtering, cursor pagination, a 1–20
-result limit, and JSON containing a `tasks` array plus an optional `cursor`.
-`codex apply TASK_ID` applies the task's latest diff, reports patched files,
-and exits nonzero on `git apply` conflicts.
+### GitLab cloud integration
 
-```bash
-codex cloud list --env ENV_ID --limit 20 --json
-codex apply TASK_ID
-```
+In the cloud beta, connect a GitLab project and create an environment to start tasks from issues and merge requests with `@codex` or request one-off or automatic merge request reviews, which need the full diff. GitLab-triggered activity requires permission to configure the webhook, and Self-Managed and Dedicated installations also require a workspace admin to set up the connection and GitLab 19.0 or later for webhooks.
 
-## Desktop launcher
+### Cloud conversations in the terminal
 
-`codex app [PATH]` opens the installed desktop app or starts its installer when
-absent. macOS opens the supplied workspace path; Windows prints the path to open
-after installation.
+With the opt-in Cloud connection on macOS and Linux, attach images, choose a model and reasoning effort, and archive or restore Cloud conversations from the terminal.
 
-```bash
-codex app .
-```
+## Diagnostics and telemetry
 
-## Script-friendly authentication
+### Environment and network diagnostics
 
-`codex login` defaults to browser OAuth. `--device-auth` uses a device-code
-flow, and `--with-api-key` reads the key from standard input. `codex login
-status` reports the active mode and exits successfully when credentials exist.
+Run `codex doctor` to check endpoint protection, network and proxy failures, desktop app state, and update connectivity.
 
-```bash
-printf '%s' "$API_KEY" | codex login --with-api-key
-codex login status
-```
+Run `codex doctor --network-only` to check network configuration, connectivity, and WebSockets.
 
-## Global pnpm detection
+### Local diagnostic reports
 
-Since `0.144.0`, global pnpm installations are detected so diagnostics and
-updates use the correct package manager.
+Press `Ctrl+S` in the terminal report editor to save a diagnostic ZIP locally, even when uploads are disabled.
 
-## Direct sandbox runner
+### OpenTelemetry HTTP exporter authentication
 
-The experimental `codex sandbox` helper runs arbitrary commands under the same
-platform policy used internally: Seatbelt on macOS and Landlock plus seccomp on
-Linux. Its `--full-auto` option grants the command write access to the current
-workspace and `/tmp`.
-
-```bash
-codex sandbox linux -- make test
-```
+OpenTelemetry HTTP exporters now refresh their authentication headers automatically.

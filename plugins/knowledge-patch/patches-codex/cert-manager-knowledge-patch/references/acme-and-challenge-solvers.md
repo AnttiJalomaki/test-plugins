@@ -1,10 +1,52 @@
 # ACME and Challenge Solvers
 
-## HTTP-01 solver behavior
+## ACME configuration and authorization
 
-### Exact Ingress paths `(1.18)`
+### ACME ClusterIssuer credential namespace
 
-Generated HTTP-01 solver Ingresses use `PathType: Exact`. With ingress-nginx strict path validation, use ingress-nginx 1.12.6+ or 1.13.2+, disable `strict-validate-path-type`, or, with cert-manager 1.18.1+, restore the former behavior:
+*Source batches: `1.17`.*
+
+ACME `ClusterIssuer` credential Secrets are looked up in the cluster resource namespace again in v1.17.0. The v1.16.0 regression was also fixed in v1.16.1.
+
+### ACME certificate profiles
+
+*Source batches: `1.18`.*
+
+An ACME issuer can select a certificate profile offered by its CA. Let's Encrypt offers `tlsserver` for standard server certificates and `shortlived` for six-day certificates. [Issuer implementation](https://github.com/cert-manager/cert-manager/pull/7777)
+
+### Label on new ACME account-key Secrets
+
+*Source batches: `1.18`.*
+
+Newly created Let's Encrypt account-key Secrets carry the label `app.kubernetes.io/managed-by: cert-manager`.
+
+### `ValidateCAA` deprecation and compatibility
+
+*Source batches: `1.17`; `1.18`.*
+
+Enabling `ValidateCAA` in v1.17 logs a warning. Removal is scheduled for v1.18.0.
+
+You can remove `ValidateCAA` from feature-gate settings on v1.18. The controller accepts the setting for compatibility and ignores its value.
+
+### Narrower ACME permissions in `cert-manager-edit`
+
+*Source batches: `1.19`; `1.20`; `1.20.3`.*
+
+Starting in v1.19.6, and on the 1.20 branch in v1.20.3, the aggregate `cert-manager-edit` ClusterRole drops Challenge `create` and Order `create`, `patch`, and `update`. Automation that uses these verbs directly needs explicit RBAC grants. Challenge `patch` and `update` remain available for operations such as removing stuck finalizers. Use v1.20.3 or later on the 1.20 branch for this security fix. [RBAC change](https://github.com/cert-manager/cert-manager/pull/8941) · [Security advisory](https://github.com/cert-manager/cert-manager/security/advisories/GHSA-8rvj-mm4h-c258) · [v1.20.3 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.20.3)
+
+### ACME Order and Challenge validation
+
+*Source batches: `github-releases`.*
+
+Starting with v1.21.0-beta.0, an ACME Order's `spec` is immutable and a user-created Challenge must have an Order owner, even when custom RBAC grants write access. The controller also checks that an existing Challenge with the expected name has the expected spec. [Validation change](https://github.com/cert-manager/cert-manager/pull/8948)
+
+## HTTP-01 routing, resources, and cleanup
+
+### Exact paths for HTTP-01 solver Ingresses
+
+*Source batches: `1.18`.*
+
+HTTP-01 solver Ingresses now use `pathType: Exact`, and strict path validation in affected ingress-nginx versions rejects the dot in `/.well-known/acme-challenge/`. Upgrade ingress-nginx to a fixed release such as v1.12.6 or v1.13.2, set `controller.config.strict-validate-path-type: false` in its Helm values, or restore `ImplementationSpecific` using these cert-manager Helm values on v1.18.1 or later.
 
 ```yaml
 config:
@@ -12,125 +54,149 @@ config:
     ACMEHTTP01IngressPathTypeExact: false
 ```
 
-### Exclusive ingress selection `(1.19)`
+### HTTP-01 ingress selectors are mutually exclusive
 
-An HTTP-01 solver is invalid when more than one of `class`, `ingressClassName`, and `name` is set. Configure exactly one.
+*Source batches: `1.19`.*
 
-### Per-Issuer solver resources `(1.19)`
+Set at most one of `class`, `ingressClassName`, and `name` under `http01.ingress`. v1.19 rejects solver configurations that combine these fields. [Validation change](https://github.com/cert-manager/cert-manager/pull/8021)
 
-Set HTTP-01 solver Pod requests and limits in an Issuer or ClusterIssuer to override the controller-wide `--acme-http01-solver-resource-*` flags for that solver:
+### Per-issuer HTTP-01 solver resources
 
-```yaml
-spec:
-  acme:
-    solvers:
-      - http01:
-          ingress:
-            podTemplate:
-              spec:
-                resources:
-                  requests:
-                    cpu: 20m
-                    memory: 32Mi
-                  limits:
-                    cpu: 100m
-                    memory: 64Mi
-```
+*Source batches: `1.19`.*
 
-### Per-Ingress class override `(1.20)`
-
-The `acme.cert-manager.io/http01-ingress-ingressclassname` annotation overrides the solver's `http01.ingress.ingressClassName` for one Ingress:
+In the `spec.acme.solvers` list of an `Issuer` or `ClusterIssuer`, set the HTTP-01 Pod template's `resources` to override the controller's global `--acme-http01-solver-resource-*` defaults for that solver. [Issuer API change](https://github.com/cert-manager/cert-manager/pull/7972)
 
 ```yaml
-metadata:
-  annotations:
-    acme.cert-manager.io/http01-ingress-ingressclassname: nginx
+- http01:
+    ingress:
+      ingressClassName: nginx
+      podTemplate:
+        spec:
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
 ```
 
-### IPv6 subjects `(1.18)`
+### HTTP-01 IPv6 endpoints and certificate subjects
 
-Since 1.18.5, HTTP-01 handles IPv6 addresses in the Host header, enabling IP-address certificate issuance for IPv6 subjects.
+*Source batches: `1.17`; `1.18`; `1.19-update-2`.*
 
-## DNS-01 solvers
+The ACME HTTP-01 solver supports IPv6 endpoints in v1.17.0.
 
-### Cloudflare correction `(1.17)`
+v1.18.5 fixes HTTP-01 validation for an IPv6 address in the Host header, allowing issuance for IPv6 address subjects.
 
-A Cloudflare API change broke DNS-01 issuance until cert-manager 1.17.1 restored it. Require 1.17.1 or later on that minor branch.
+Use v1.19.3 or later to issue certificates for IPv6 address subjects through HTTP-01. [Solver fix](https://github.com/cert-manager/cert-manager/pull/8436)
 
-### RFC2136 transport selection `(1.19)`
+### HTTP-01 cleanup after manual deletion
 
-RFC2136 solver configuration accepts a `protocol` field for explicit DNS update transport selection:
+*Source batches: `2026-09-cert-manager-cert-manager-release-notes`.*
+
+In v1.21.2, HTTP-01 cleanup treats an already-deleted solver Ingress, Pod, or Service as cleaned up and continues. [v1.21.2 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.2)
+
+## DNS-01 providers and issuer readiness
+
+### AzureDNS tenant selection
+
+*Source batches: `1.17`.*
+
+The AzureDNS solver supports a `tenantID` setting when using managed identities with service principals, so deployments can select the tenant explicitly.
+
+### Azure DNS Private Zones
+
+*Source batches: `1.20`.*
+
+Add `zoneType: AzurePrivateZone` to an existing Azure DNS-01 solver to manage challenge records in a private zone. [Solver change](https://github.com/cert-manager/cert-manager/pull/8494)
 
 ```yaml
-spec:
-  acme:
-    solvers:
-      - dns01:
-          rfc2136:
-            protocol: TCP
+- dns01:
+    azureDNS:
+      zoneType: AzurePrivateZone
 ```
 
-### Azure private zones `(1.20)`
+### RFC2136 DNS update transport
 
-Select an Azure DNS private zone with `zoneType`:
+*Source batches: `1.19`.*
 
-```yaml
-spec:
-  acme:
-    solvers:
-      - dns01:
-          azureDNS:
-            zoneType: AzurePrivateZone
-```
+Set `dns01.rfc2136.protocol` on an ACME solver to select the transport for RFC2136 DNS updates. [Solver API change](https://github.com/cert-manager/cert-manager/pull/7881)
 
-### CloudDNS cleanup `(1.20)`
+### Cloudflare DNS-01 API compatibility
 
-The CloudDNS solver cleans up ACME challenge TXT records even when the DNS name has a large resource-record set.
+*Source batches: `1.17`.*
 
-### DigitalOcean retries and events `(1.20)`
+Use v1.17.1 or later for ACME DNS-01 with Cloudflare. v1.17.1 restores issuance after a breaking change in the Cloudflare API.
 
-DigitalOcean DNS-01 retries are regulated, and complete solver errors are attached to the Challenge as events for diagnosis.
+### Cloud DNS challenge cleanup
 
-### Credential validation and recovery `(1.21)` `(1.21.1)`
+*Source batches: `1.20`.*
 
-DNS issuer Secrets are validated before an issuer becomes ready. If an ACME DNS-01 solver Secret is missing, 1.21.1 allows an Issuer or ClusterIssuer stuck at `Ready=False` with reason `InvalidSolver` to recover after the Secret is created; 1.21.0 can remain stuck.
+The DNS-01 solver now cleans up challenge TXT records in Cloud DNS zones with many resource records. [Solver fix](https://github.com/cert-manager/cert-manager/pull/8456)
 
-## ACME issuance controls
+### DigitalOcean DNS-01 diagnostics
 
-### Certificate profiles `(1.18)`
+*Source batches: `1.20`.*
 
-ACME issuance can select a profile advertised by the CA. For example, Let's Encrypt offers `tlsserver` for standard server certificates and `shortlived` for six-day certificates.
+The DigitalOcean DNS-01 solver corrects uncontrolled retries and records the full DNS-01 error in the affected Challenge's events. [Solver fix](https://github.com/cert-manager/cert-manager/pull/8221)
 
-### Renewal Information `(1.21)`
+### DNS solver Secret readiness and recovery
 
-Experimental RFC 9773 ACME Renewal Information is behind `ACMEUseARI`. When enabled, cert-manager calls the ACME server's `renewalInfo` endpoint so the CA can recommend renewal windows, including during mass revocation or CA key rollover.
+*Source batches: `1.21`; `1.21-update-2`; `1.21.0`.*
 
-### Delayed validation `(1.21)`
+In v1.21, Cert-manager validates the DNS issuer’s referenced Secrets before marking the issuer ready. [Readiness change](https://github.com/cert-manager/cert-manager/pull/8255)
 
-HTTP-01 and DNS-01 solvers can set `waitInsteadOfSelfCheck` to skip the local self-check, wait for a configured duration, and then request ACME validation. Use this escape hatch for conditions such as split-horizon DNS or NAT hairpinning.
+In v1.21.0, an ACME Issuer or ClusterIssuer can stay at `Ready=False` with reason `InvalidSolver` after its missing DNS-01 solver Secret is created. v1.21.1 restores reconciliation when that Secret is created. [Issuer reconciliation fix](https://github.com/cert-manager/cert-manager/pull/9083)
 
-### Authorization timeout `(1.17)`
+On v1.21.0, after creating the missing DNS-01 solver Secret, edit the affected Issuer or ClusterIssuer’s `spec` to trigger reconciliation. Restarting the controller also triggers a retry, while waiting for the next informer resync can take up to 10 hours. [Known issue](https://github.com/cert-manager/cert-manager/issues/9036)
 
-Starting in 1.17.3, ACME challenge authorization waits up to two minutes, reducing premature `error waiting for authorization` failures.
+## Self-checks, retries, and response limits
 
-### Transient error retries `(1.21)`
+### ACME solver wait in place of self-check
 
-TLS handshake timeouts, DNS failures, and context cancellation while fetching nonces or waiting for authorization retry through workqueue backoff instead of terminally failing the Challenge.
+*Source batches: `1.21`.*
 
-### Managed account-key label `(1.18)`
+Set `waitInsteadOfSelfCheck` on an HTTP-01 or DNS-01 solver to skip the local self-check and request ACME validation after the configured delay. This can help when split-horizon DNS or NAT hairpinning gives the controller a different view from the ACME server. [Solver change](https://github.com/cert-manager/cert-manager/pull/8858)
 
-Created Let's Encrypt account-key resources carry `app.kubernetes.io/managed-by: cert-manager`.
+### Two-minute ACME authorization timeout
 
-## Solver access and observability
+*Source batches: `1.17`.*
 
-### Direct Challenge and Order RBAC `(upgrade-1.19)`
+v1.17.3 increases the ACME challenge authorization timeout to two minutes, addressing `error waiting for authorization` failures.
 
-Starting in 1.19.6, the aggregate `cert-manager-edit` ClusterRole cannot create Challenges and cannot create, patch, or update Orders. Certificate-driven issuance is unchanged. Tools that directly mutate these internal objects need explicit RBAC.
+### ACME retries on transient network failures
 
-### Challenge status metric `(1.19)`
+*Source batches: `1.21`.*
 
-`certmanager_certificate_challenge_status` exposes certificate challenge status for monitoring and alerting.
+During nonce fetches and authorization waits, ACME challenges retry TLS handshake timeouts, DNS failures, and context cancellations with backoff. [Challenge retry change](https://github.com/cert-manager/cert-manager/pull/8760)
 
-### Labels on dynamic solver resources `(1.21)`
+### DNS-over-HTTPS response size limit
 
-Use `--acme-http01-solver-extra-labels` to propagate Helm `global.commonLabels` to dynamic HTTP-01 Pods, Services, Ingresses, and Gateway API HTTPRoutes.
+*Source batches: `1.21-update-2`.*
+
+Starting in v1.21.0, cert-manager reads at most 128 KB of each DNS-over-HTTPS response body. [Response size limit](https://github.com/cert-manager/cert-manager/pull/8803)
+
+### ACME response size limit
+
+*Source batches: `2026-09-cert-manager-cert-manager-release-notes`.*
+
+Starting in v1.21.2, ACME server response bodies are capped at 16 MiB. [v1.21.2 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.2)
+
+### ACME Issuer HTTP errors
+
+*Source batches: `2026-09-cert-manager-cert-manager-release-notes`.*
+
+In v1.21.2, ACME Issuer conditions and Kubernetes Events show bounded ACME problem documents or, for other HTTP errors, just the status code. Consult the controller logs for the full error. [v1.21.2 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.2)
+
+### HTTP-01 self-check diagnostics
+
+*Source batches: `2026-09-cert-manager-cert-manager-release-notes`.*
+
+In v1.21.2, look in the controller's debug logs for the fetched response body when investigating an HTTP-01 self-check failure. `Challenge.status.reason` reports the failure with the body omitted. [v1.21.2 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.2)
+
+### Challenge garbage collection
+
+*Source batches: `1.20`.*
+
+v1.20.3 removes the issuer owner reference from Challenges so Kubernetes can garbage-collect them. [Cleanup fix](https://github.com/cert-manager/cert-manager/pull/8759)

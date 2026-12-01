@@ -1,131 +1,221 @@
 # Identity, Security, and AI
 
-Topic-organized compatibility guidance for AWS CDK.
+## AgentCore gateways and tools
 
-## Bedrock and AgentCore
+### AgentCore browser automation stream permission
 
-### Added Bedrock models (`2025-04`)
+*Source batches: 2026-09-aws-aws-cdk-release-notes.*
 
-The Bedrock model catalog adds Amazon Nova Sonic 1.0 and Nova Reel 1.1.
+In 2.272.0, the browser construct's `grantUse` also grants `bedrock-agentcore:ConnectBrowserAutomationStream`, which is required to connect to the automation stream. [#38657](https://github.com/aws/aws-cdk/issues/38657)
 
-### Added Bedrock models (`2026-03`)
+### AgentCore gateway role trust
 
-The Bedrock foundation-model catalog adds MiniMax and GLM identifiers.
+*Source batches: 2026-11-aws-aws-cdk-release-notes.*
 
-### AgentCore Cognito authorizers (`2025-11`)
+Starting in 2.276.0, the trust policy for an automatically created AgentCore gateway service role is scoped to its gateway. [#39543](https://github.com/aws/aws-cdk/issues/39543)
 
-`RuntimeAuthorizerConfiguration.usingCognito()` now accepts `IUserPool` and `IUserPoolClient` constructs instead of string identifiers and supports multiple clients.
+### Service and Region for AgentCore gateway target credentials
 
-### AgentCore gateway IAM credential targets (`2026-07`)
+*Source batches: 2026-07.*
 
-Bedrock AgentCore gateway-target IAM credential providers can specify the target service and region.
+Starting in 2.262.0, you can specify the service and Region when configuring an IAM credential provider for an AgentCore gateway target. [#37697](https://github.com/aws/aws-cdk/issues/37697)
 
-### AgentCore interface endpoints (`2025-10`)
+## AgentCore runtimes, memory, and observability
 
-`InterfaceVpcEndpointAwsService` includes `BEDROCK_AGENTCORE` and `BEDROCK_AGENTCORE_GATEWAY`.
+### AgentCore allowlisted headers
 
-### AgentCore L2 constructs (`2025-10`)
+*Source batches: 2026-06.*
 
-AgentCore now provides L2 constructs for runtimes and first-party tools.
+Starting in 2.258.0, AgentCore accepts `allowlistedHeaders` values that match the CloudFormation schema. [#37969](https://github.com/aws/aws-cdk/issues/37969)
 
-### AgentCore memory (`2025-11`)
+### AgentCore delivery resource policies
 
-AgentCore provides an L2 construct for memory.
+*Source batches: 2026-08-2.*
 
-### AgentCore Memory stream delivery (`2026-08`)
+Starting in 2.267.0, set `manageDeliveryResourcePolicy: false` on AgentCore runtime observability when you manage its delivery resource policy separately. [#38372](https://github.com/aws/aws-cdk/issues/38372)
 
-Bedrock AgentCore Memory L2 constructs support `StreamDeliveryResources`.
+### AgentCore memory
 
-### AgentCore metric-dimension changes (`2026-08`)
+*Source batches: 2025-11.*
 
-Gateway per-gateway metric helpers now emit `{ Operation, Protocol, Resource }` instead of `{ Resource }`; `RuntimeBase` per-resource helpers emit `{ Operation, Name, Resource }`, and aggregate helpers emit `{ AggregateOperation }` instead of `{ Resource: 'All' }`. Update alarms and dashboards that depend on the previous dimensions.
+Version 2.222.0 adds an L2 construct for provisioning AgentCore memory. [#35757](https://github.com/aws/aws-cdk/issues/35757)
 
-### Bedrock agent prompt management (`2025-07`)
+### AgentCore memory stream delivery
 
-Bedrock agent constructs support prompt management.
+*Source batches: 2026-08-2.*
 
-### Bedrock DeepSeek R1 (`2025-03`)
+Starting in 2.265.0, the AgentCore `Memory` L2 supports configuring stream delivery resources for memory data. [#37527](https://github.com/aws/aws-cdk/issues/37527)
 
-Bedrock constructs support the DeepSeek R1 model.
+### AgentCore metric dimensions
 
-### Bedrock model-customization jobs (`2025-05`)
+*Source batches: 2026-08-2.*
 
-Step Functions task integrations support Bedrock `CreateModelCustomizationJob`.
+In 2.264.0, update alarms and dashboards that use the old AgentCore dimensions. Per-gateway metrics now use `{ Operation, Protocol, Resource }`, per-runtime metrics use `{ Operation, Name, Resource }`, and aggregated runtime metrics use `{ AggregateOperation }`. [#38487](https://github.com/aws/aws-cdk/issues/38487) [#38486](https://github.com/aws/aws-cdk/issues/38486)
 
-### Deprecated Bedrock models (`2025-01`)
+### AgentCore runtime application logs
 
-Bedrock model entries for Claude 2, Claude 2.1, and Claude Instant are deprecated.
+*Source batches: 2026-06.*
 
-### Inference profiles (`2025-08`)
+Starting in 2.258.0, the AgentCore `Runtime` construct exposes the application log group for its default endpoint. [#37812](https://github.com/aws/aws-cdk/issues/37812)
 
-Inference-profile constructs support inference and cross-region inference profiles.
+### AgentCore runtime build hooks and memory
 
-### Ray2 model support (`2025-02`)
+*Source batches: 2026-11-aws-aws-cdk-release-notes.*
 
-The Bedrock model catalog includes the Ray2 visual model.
+Starting in 2.277.0, use build hooks to customize an AgentCore runtime build and configure a minimum memory allocation for the runtime. [#39695](https://github.com/aws/aws-cdk/issues/39695)
 
-### Stable Bedrock AgentCore constructs (`2026-05`)
+### AgentCore runtime container images in China Regions
 
-Bedrock AgentCore has graduated to stable.
+*Source batches: 2026-10-aws-aws-cdk-release-notes.*
 
-## Certificates and Security Services
+In 2.273.0, AgentCore `Runtime` accepts ECR image URIs in the `aws-cn` partition. [#38948](https://github.com/aws/aws-cdk/issues/38948)
 
-### ACM interface endpoints (`2025-12`)
+### AgentCore runtime platform version
 
-EC2 constructs provide interface VPC endpoint services for ACM and ACM Private CA.
+*Source batches: 2026-10-aws-aws-cdk-release-notes.*
 
-### Exportable public certificates (`2025-09`)
+Starting in 2.273.0, set `platformVersion` on an AgentCore `Runtime` to select its platform version. [#38924](https://github.com/aws/aws-cdk/issues/38924)
 
-ACM constructs support exportable public certificates.
+### Cognito authorizers for AgentCore runtimes
 
-## Cognito
+*Source batches: 2025-11.*
 
-### Cognito choice-based authentication (`2025-02`)
+In 2.222.0, migrate `RuntimeAuthorizerConfiguration.usingCognito()` calls from string IDs to an `IUserPool` and `IUserPoolClient` constructs. The authorizer can now accept multiple clients. [#35860](https://github.com/aws/aws-cdk/issues/35860)
 
-Cognito constructs support choice-based authentication, including passwordless and passkey sign-in.
+### Stable AgentCore constructs and Policy
 
-### Cognito client analytics (`2025-02`)
+*Source batches: 2025-10, 2026-05, 2026-09-aws-aws-cdk-release-notes.*
 
-Cognito user-pool clients accept analytics configuration.
+Version 2.221.0 adds L2 constructs for deploying an AgentCore runtime and configuring first-party AgentCore tools.
 
-### Cognito managed login (`2025-01`)
+Starting in 2.255.0, import the stable AgentCore constructs from `aws-cdk-lib/aws-bedrockagentcore`. [#37876](https://github.com/aws/aws-cdk/issues/37876)
 
-Cognito constructs gained support for managed login.
+Starting in 2.269.0, the AgentCore Policy submodule is stable in `aws-cdk-lib/aws-bedrockagentcore`. [#38687](https://github.com/aws/aws-cdk/issues/38687)
 
-### Cognito pre-token trigger event v3 (`2025-04`)
+## Bedrock and SageMaker
 
-Cognito constructs support version 3.0 of the pre-token-generation trigger event.
+### Bedrock inference profiles
 
-### Cognito refresh-token rotation (`2025-09`)
+*Source batches: 2025-08.*
 
-Cognito constructs support refresh-token rotation.
+Version 2.209.0 adds CDK support for inference profiles, including cross-Region profiles. Use a cross-Region inference profile as the model reference when invocations should be routed across the profile's supported Regions.
 
-### Stable Cognito identity pools (`2025-03`)
+### Bedrock prompt management for agents
 
-Cognito Identity Pool constructs graduated from experimental to stable.
+*Source batches: 2025-07.*
 
-## IAM, KMS, and Secrets
+Version 2.207.0 adds CDK support for managed prompts that invoke Bedrock agents. Configure the agent in the managed prompt when the prompt should run through that agent.
 
-### Grants for imported KMS aliases (`2025-06`)
+### Bedrock vector knowledge bases
 
-Under its feature flag, aliases imported with `Alias.fromAliasName()` support grant methods.
+*Source batches: 2026-10-aws-aws-cdk-release-notes.*
 
-### KMS alias behavior (`2025-09`)
+Version 2.274.0-alpha.0 introduces the `VectorKnowledgeBase` L2 in `@aws-cdk/aws-bedrock-alpha` for defining vector-backed knowledge bases. [#38883](https://github.com/aws/aws-cdk/issues/38883)
 
-`Alias` references resolve to the alias instead of its underlying key. Aliases imported with `Alias.fromAliasName()` expose `aliasTargetKey`.
+### Serverless SageMaker inference
 
-### KMS-encrypted AppConfig hosted configurations (`2025-06`)
+*Source batches: 2025-11.*
 
-AppConfig hosted configurations support encryption with a customer-managed key.
+In 2.224.0, configure a SageMaker inference endpoint for serverless capacity. [#35557](https://github.com/aws/aws-cdk/issues/35557)
 
-### Literal secret dynamic-reference keys (`2025-11`)
+## Certificates and signing
 
-`SecretValue` and Secrets Manager `Secret` provide methods for obtaining a literal dynamic-reference key that CloudFormation does not resolve.
+### Explicit signing profile names
 
-### Native OIDC providers (`2025-06`)
+*Source batches: 2025-08.*
 
-IAM provides `OidcProviderNative`, which uses the native CloudFormation OIDC-provider resource rather than a custom resource.
+In 2.212.0, `SigningProfile` passes its `signingProfileName` through to `CfnSigningProfile`. An explicit name now reaches the deployed resource.
 
-### Optional KMS account-identity trust (`2026-02`)
+### Exportable ACM public certificates
 
-`trustAccountIdentities` is now optional in `KeyGrants`.
+*Source batches: 2025-09.*
+
+In 2.214.0, opt in to export when requesting an ACM public certificate through CDK if you need to deploy it outside services that use it directly from ACM.
+
+## Cognito authentication
+
+### Cognito choice-based authentication
+
+*Source batches: 2025-02.*
+
+In 2.179.0, configure allowed first factors in the user pool's `signInPolicy` for passwordless OTP or passkey sign-in. Enable `authFlows: { user: true }` on the app client to use `USER_AUTH`.
+
+### Cognito pre-token generation for machine-to-machine clients
+
+*Source batches: 2025-04.*
+
+In 2.188.0, a user pool can use the v3.0 pre-token-generation event to customize client-credentials tokens. Select `cognito.LambdaVersion.V3_0` when registering the `PRE_TOKEN_GENERATION_CONFIG` trigger.
+
+### Cognito refresh token rotation
+
+*Source batches: 2025-09.*
+
+In 2.214.0, configure refresh token rotation on a Cognito user pool client to issue a fresh refresh token when the client renews its session.
+
+### Stable Cognito identity pool constructs
+
+*Source batches: 2025-03.*
+
+In 2.186.0, the Cognito identity pool L2 constructs graduate to `aws-cdk-lib/aws-cognito-identitypool`. Update imports from the alpha package to the stable module.
+
+## IAM grants, keys, and secrets
+
+### Existing IAM role lookup
+
+*Source batches: 2025-04.*
+
+In 2.192.0, use `iam.Role.fromLookup()` to resolve an existing IAM role at synthesis time.
+
+### Grants for imported KMS aliases
+
+*Source batches: 2025-06.*
+
+In 2.202.0, enable `@aws-cdk/aws-kms:applyImportedAliasPermissionsToPrincipal` in CDK context to use grants such as `alias.grantEncryptDecrypt(role)` on an alias imported with `kms.Alias.fromAliasName()`. CDK grants the principal access conditioned on the key carrying that alias.
+
+### IAM actions from generated grant classes
+
+*Source batches: 2026-03.*
+
+Starting in 2.244.0, generated grant classes expose `actions()` for obtaining the IAM actions associated with their grants. [#36987](https://github.com/aws/aws-cdk/issues/36987)
+
+### Inline policy names for imported IAM identities
+
+*Source batches: 2026-11-aws-aws-cdk-release-notes.*
+
+Version 2.278.0 adds stack-safe default inline policy names for imported IAM users and groups. This avoids name collisions when multiple stacks grant permissions to the same imported user or group. [#38894](https://github.com/aws/aws-cdk/issues/38894)
+
+### Literal secret dynamic references
+
+*Source batches: 2025-11.*
+
+In 2.224.0, `SecretValue` and Secrets Manager `Secret` can expose the literal dynamic-reference key. Use these APIs when the consumer needs the reference text itself, unresolved by CloudFormation. [#34397](https://github.com/aws/aws-cdk/issues/34397)
+
+### Native IAM OIDC providers
+
+*Source batches: 2025-06.*
+
+Version 2.200.0 adds `iam.OidcProviderNative`, backed by CloudFormation's `AWS::IAM::OIDCProvider` resource.
+
+### OIDC provider ARN and issuer getters
+
+*Source batches: 2026-02.*
+
+In 2.238.0, `IOidcProvider.openIdConnectProviderArn` and `IOidcProvider.openIdConnectProviderIssuer` are undeprecated. [#36859](https://github.com/aws/aws-cdk/issues/36859)
+
+### Optional account-identity trust in KMS grants
+
+*Source batches: 2026-02.*
+
+Starting with 2.237.0, `trustAccountIdentities` can be omitted from `KeyGrants` configuration. [#36786](https://github.com/aws/aws-cdk/issues/36786)
+
+### Separate grant classes
+
+*Source batches: 2025-11.*
+
+Version 2.227.0 exposes public grant factories and adds `TableGrants`, `StreamGrants`, `BucketGrants`, and `StateMachineGrants`. Version 2.229.0 adds `HostedZoneGrants`. [#36123](https://github.com/aws/aws-cdk/issues/36123) [#36109](https://github.com/aws/aws-cdk/issues/36109)
+
+### Statement IDs in identity policies
+
+*Source batches: 2026-05.*
+
+Starting in 2.255.0, CDK validates that IAM identity policy statement IDs contain only letters and digits. [#36150](https://github.com/aws/aws-cdk/issues/36150)

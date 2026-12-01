@@ -1,104 +1,119 @@
 # Testing and automation
 
-## Test widget and UI workflows
+## Running tests and mocking modules
 
-### Component and accessibility testing
+### Storybook 9 Test widget
 
-The Test widget introduced for Storybook 9 can run interaction and `axe-core`
-accessibility tests across all stories (batch `9.0-10.0`). It:
+Source batch: `9.0-10.0`.
 
-- exposes results in the sidebar;
-- watches files and reruns relevant tests;
-- coordinates Chromatic visual tests;
-- reports line, function, and branch coverage.
+Run selected test types across all stories from the Test widget, then filter the sidebar to stories with warnings or errors. Watch mode reruns affected tests when you save a file.
 
-Use the widget when a change should be exercised across the story catalog, not
-only through a single opened story.
+### Module automocking across builders
 
-### UI-authored stories and tests
+Source batch: `9.0-10.0`.
 
-Storybook can create and edit stories in its UI (batch `9.0-10.0`). The Test
-Codegen addon records interactions and assertions and saves the resulting test
-without leaving Storybook.
+Storybook 10’s `sb.mock` works with Vite and Webpack. Mocks are available both in development and in static production builds.
 
-Review generated code before committing it, especially selectors and assertions
-whose stability depends on accessible roles or visible labels.
+## Story tests and React Server Components
 
-## Globals and test conditions
+### Experimental tests attached to stories
 
-### Per-story and per-component globals
+Source batch: `9.0-10.0`.
 
-Stories and components can pin theme, viewport, locale, background, or other
-globals while those values remain configurable elsewhere (batch `9.0-10.0`):
+CSF factory stories can attach named tests through `.test()`. The callback receives the story’s play context, and tag filters can hide test entries from the sidebar.
 
 ```ts
-export const Dark = {
-  ...Default,
-  globals: { theme: 'dark' },
-};
-```
-
-This is useful when one story expresses an invariant environment rather than
-merely an initial toolbar selection.
-
-### Fixed globals for Vitest projects
-
-Addon Vitest accepts `initialGlobals` for a test project (since `10.5.0`). Use
-it to give an entire project a fixed theme, viewport, locale, or similar global
-state. Keep story-level invariants in `globals`; use `initialGlobals` when the
-test project itself owns the fixed condition.
-
-## Module mocking
-
-### Builder-independent mocks
-
-Use `sb.mock` for module automocking with Vite and Webpack (batch `9.0-10.0`).
-Its API is modeled after `vi.mock`, but its important Storybook property is
-that mocks remain available in both development and static production builds.
-
-Prefer it when a story must behave the same in the dev server, test execution,
-and a deployed static Storybook.
-
-## Story-bound and server component tests
-
-### Named tests on CSF factory stories
-
-CSF factory stories can experimentally attach focused named tests with
-`.test()` (batch `9.0-10.0`). The callback receives the same testing context as
-`play`:
-
-```ts
-Disabled.test('should be disabled', async ({ canvas, userEvent }) => {
-  const button = await canvas.findByRole('button');
-  await userEvent.click(button);
-  await expect(button).toBeDisabled();
+Primary.test('renders a button', async ({ canvas }) => {
+  await canvas.findByRole('button');
 });
 ```
 
-This supports test-only stories that can be excluded from the sidebar. Keep the
-story's render setup close to the attached assertion and use accessible queries
-for resilient generated output.
+### Skip tags on story tests
 
-### React Server Component tests
+Source batch: `10.5.0`.
 
-Storybook can experimentally component-test React Server Components by running
-their server side in the browser (batch `9.0-10.0`). This avoids limiting RSC
-coverage to end-to-end tests. The same underlying support is available for
-direct Vitest RSC tests.
+Tags that mark a CSF factory story to be skipped also apply to its `.test()` children.
 
-## Visual review automation
+### Experimental React Server Component tests
 
-### Experimental review workflow
+Source batch: `9.0-10.0`.
 
-Set `features.experimentalReview` to enable AI-curated visual changesets and
-search results (since `10.5.0`):
+Storybook 10 offers experimental component testing for React Server Components through its early access program. RSC component testing is also available directly in Vitest.
 
-```js
-export default {
-  features: { experimentalReview: true },
-};
-```
+## Vitest projects and browser mode
 
-The flag is unset by default so agent CLI plugins can opt into the experimental
-review workflow. Treat its results as review assistance rather than a
-replacement for deterministic interaction, accessibility, or visual tests.
+### Vitest project globals
+
+Source batch: `10.5.0`.
+
+Pass `initialGlobals` to `storybookTest()` to pin globals for a Vitest project. For a Storybook with a `theme` global, `storybookTest({ initialGlobals: { theme: 'dark' } })` lets that project run under the dark theme.
+
+### Vitest 5 browser tests
+
+Source batch: `2026-09-storybookjs-storybook-release-notes`.
+
+Starting in Storybook 10.6.1, the Vitest addon supports running browser tests with Vitest 5.
+
+### Angular Vitest browser mode in workspaces
+
+Source batch: `10.5.1`.
+
+Starting in 10.5.7, the Vitest addon for Angular serves dependencies from ancestor `node_modules` directories in browser mode, including dependencies hoisted to the workspace root.
+
+### Vitest addon browser permissions
+
+Source batch: `2026-10-storybookjs-storybook-release-notes`.
+
+Storybook 8.6.19 and 9.1.21 disable file writes and command execution from the browser in the Vitest addon.
+
+## Pseudo States and linting
+
+### Pseudo States with nested CSS selectors
+
+Source batch: `10.5.1`.
+
+Starting in 10.5.9, the Pseudo States addon can force pseudo-states inside nested functional selectors.
+
+### Oxlint support
+
+Source batch: `10.5.1`.
+
+Starting in 10.5.6, `eslint-plugin-storybook` supports use as a JavaScript plugin in Oxlint.
+
+## Review, CLI, and MCP
+
+### Experimental Agentic Review
+
+Source batch: `10.5.0`.
+
+Enable AI-curated visual changesets and story search results with `features.experimentalReview: true` in `.storybook/main.ts`. The flag is unset by default so the CLI plugins can enable it.
+
+### Experimental MCP CLI
+
+Source batch: `10.5.0`.
+
+Enable the `STORYBOOK_FEATURE_AI_CLI` environment flag to use `storybook ai` as an MCP passthrough. Instance discovery considers the working directory and Storybook config directory. Use `--port` or `-p` to select an instance by port.
+
+### Browser launch and agent-run upgrades
+
+Source batch: `10.5.0`.
+
+The CLI honors `BROWSER` and `BROWSER_ARGS` when opening a browser. Under an agent, `storybook dev` skips automatic browser launch and `storybook upgrade` installs the MCP integration.
+
+### CLI setup for Mock Service Worker
+
+Source batch: `10.5.1`.
+
+Starting in 10.5.5, the CLI’s AI setup instructions use `msw-storybook-addon` v3.
+
+### MCP request validation
+
+Source batch: `2026-10-storybookjs-storybook-release-notes`.
+
+Storybook 8.6.19 and 9.1.21 validate MCP request origins and add a host validation warning.
+
+### MCP composition schema
+
+Source batch: `2026-11-storybookjs-storybook-release-notes`.
+
+Starting in Storybook 10.6.7, the published MCP composition schema matches the schema served by a hosted Storybook.

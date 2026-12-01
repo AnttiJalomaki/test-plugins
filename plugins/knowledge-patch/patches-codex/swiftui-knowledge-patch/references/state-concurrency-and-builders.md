@@ -1,145 +1,76 @@
 # State, Concurrency, and Builders
 
-## Synthesized animation data
+## State initialization and composition
 
-The `@Animatable` macro synthesizes a type's `animatableData`
-(swiftui-2025). Mark members that must remain fixed during interpolation with
-`@AnimatableIgnored`.
+### Lazy State initialization (swiftui-2026)
+
+The Xcode 27 `@State` macro lazily evaluates the initial value once per view identity, including on iOS 17, macOS 14, and aligned releases. For values supplied by `init`, omit the inline default because it takes precedence, and initialize non-state stored properties before assigning state.
 
 ```swift
+struct Counter: View {
+    let title: String
+    @State private var count: Int
+
+    init(title: String, start: Int) {
+        self.title = title
+        self.count = start
+    }
+
+    var body: some View { Text("\(title): \(count)") }
+}
+```
+
+### State composition and synthesized initializers (swiftui-2026)
+
+Remove other property wrappers stacked with `@State`. If an extension used a synthesized memberwise initializer for a view with private state, define the initializer explicitly.
+
+## Builder compatibility
+
+### Unified ContentBuilder (swiftui-2026)
+
+Xcode 27 unifies builders such as `ViewBuilder` under `@ContentBuilder`, which works with older deployment targets. Builders including those on `Group`, `ForEach`, and `Section` accept unconstrained elements, with the assembled content conforming to the required protocol when its elements do.
+
+### ShapeStyle and type-name ambiguities (swiftui-2026)
+
+When a styled expression becomes ambiguous in `background` or `overlay`, use the closure overload, such as `.overlay { Color.blue.opacity(0.3).blendMode(.overlay) }`. Qualify colliding names in builder bodies, such as `SwiftUI.Color.clear`.
+
+### Concrete builder result types (swiftui-2026)
+
+A two-expression stack can now produce `VStack<TupleContent<Text, Text>>`, so prefer opaque return types such as `some View`. For a concrete constraint back-deploying below iOS 27, iPadOS 27, macOS 27, or visionOS 27, retain `VStack<TupleView<(Text, Text)>>` and explicitly construct `VStack { TupleView((Text("A"), Text("B"))) }`.
+
+### Empty nested builders with MapKit (swiftui-2026)
+
+If an empty nested builder resolves to `EmptyMapContent` when MapKit is in scope, give it an explicit `EmptyContent()` or `EmptyView()`, as in `Group { EmptyView() }`. For a conditionally compiled branch that can disappear, put the empty value in `#else`.
+
+## Concurrency, observation, and animation
+
+### Off-main layout and effect callbacks (swiftui-2025)
+
+SwiftUI can call `Layout` requirements, `Shape.path(in:)`, `visualEffect`, and the transform closure of `onGeometryChange` off the main actor. Capture a sendable snapshot of view state before a `@Sendable` callback runs, for example `Text("Loading").visualEffect { [pulse] content, _ in content.blur(radius: pulse ? 2 : 0) }`.
+
+### Observation for RealityKit entities
+
+RealityKit entities conform to `Observable`, so SwiftUI views can observe changes to entities they depend on.
+
+### Synthesized animation data
+
+Use `@Animatable` to generate a shape’s `animatableData` from its stored properties and mark properties to exclude with `@AnimatableIgnored`. Here the center, radius, and end angle interpolate while the drawing direction is excluded.
+
+```swift
+import SwiftUI
+
 @Animatable
-struct LoadingArc: Shape {
+struct Arc: Shape {
+    var center: CGPoint
     var radius: CGFloat
+    var endAngle: Angle
     @AnimatableIgnored var clockwise: Bool
 
     func path(in rect: CGRect) -> Path {
-        Path()
-    }
-}
-```
-
-## Main-actor view boundaries
-
-Conformance to `View` isolates the conforming type and its members to
-`@MainActor`. A model created in the view declaration inherits that isolation,
-as does a `Task` created from the view body.
-
-Keep time-sensitive animation state changes in synchronous SwiftUI action
-callbacks. Use state to bridge from those synchronous changes to longer
-asynchronous model work.
-
-## Sendable rendering and layout callbacks
-
-SwiftUI can invoke `Shape.path(in:)`, `Layout` requirements, `visualEffect`,
-and the transform closure of `onGeometryChange` away from the main thread.
-Their concurrency annotations reflect this behavior. If such a closure needs
-only a value derived from main-actor view state, capture a sendable copy rather
-than reaching through `self`.
-
-```swift
-.visualEffect { [pulse] content, _ in
-    content.blur(radius: pulse ? 2 : 0)
-}
-```
-
-## Macro-based State
-
-In Xcode 27, `@State` is a macro whose inline value is lazy
-(swiftui-2026). A reference-type value is therefore created once per view
-lifetime. This behavior back-deploys to iOS 17, macOS 14, and the aligned
-platform releases.
-
-When an initializer supplies the state value, omit an inline default. If both
-are present, the inline default wins and discards the initializer assignment.
-Initialize ordinary stored properties first because synthesized state backing
-storage uses `self`.
-
-```swift
-struct PageView: View {
-    let title: String
-    @State private var page: Page
-
-    init(title: String) {
-        self.title = title
-        self.page = Page(title: title)
-    }
-
-    var body: some View {
-        Text(title)
-    }
-}
-```
-
-Do not compose another property wrapper with `@State`; both wrappers synthesize
-the same underscore-prefixed storage name. A view containing private state no
-longer receives the previously usable synthesized memberwise initializer.
-Declare that initializer explicitly.
-
-## Unified ContentBuilder
-
-Many specialized SwiftUI result builders are unified under unconstrained
-`@ContentBuilder`. It can assemble arbitrary content and delays protocol
-conformance checking until the surrounding context requires it. The builder
-itself works with any minimum deployment target.
-
-Multi-expression blocks now produce `TupleContent` rather than `TupleView`.
-Prefer opaque `some View` results or update concrete constraints. When
-back-deploying before iOS, iPadOS, macOS, or visionOS 27 and `TupleContent` is
-unavailable, retain the `TupleView` constraint and explicitly construct
-`TupleView((first, second))`.
-
-### Resolve overload and name ambiguities
-
-Removing the `View` constraint can make shape-style modifiers passed to the
-deprecated non-builder `background` or `overlay` overloads ambiguous. Select
-the builder overload with trailing-closure syntax:
-
-```swift
-Rectangle()
-    .overlay {
-        Color.blue.opacity(0.3).blendMode(.overlay)
-    }
-```
-
-The broader builder can expose same-named types or static members from imported
-modules. Rename the local declaration or module-qualify the intended symbol:
-
-```swift
-SwiftUI.Color.clear
-```
-
-### Fill empty nested builders explicitly
-
-When MapKit is in scope, an empty nested builder can resolve to
-`EmptyMapContent` instead of view content. Supply `EmptyContent()` or
-`EmptyView()` explicitly, including in a `#else` branch. This can happen
-without a local `import MapKit` when member import visibility is disabled.
-
-```swift
-Group {
-    EmptyContent()
-}
-```
-
-## Back-deployed Charts type checking
-
-With a minimum deployment target earlier than the 2027 OS releases, a `Chart`
-closure with roughly ten or more `if`/`else` or `switch` branches can exceed
-the type checker's complexity limit. Extract the branches into a separate
-`@ChartContentBuilder` function. Projects targeting only the 2027 releases do
-not need the workaround.
-
-```swift
-Chart(points) { point in
-    marks(for: point)
-}
-
-@ChartContentBuilder
-private func marks(for point: DataPoint) -> some ChartContent {
-    if selectedMetric == .rate {
-        RateMark(point)
-    } else {
-        DefaultMark(point)
+        var path = Path()
+        path.addArc(center: center, radius: radius, startAngle: .degrees(0),
+                    endAngle: endAngle, clockwise: clockwise)
+        return path
     }
 }
 ```

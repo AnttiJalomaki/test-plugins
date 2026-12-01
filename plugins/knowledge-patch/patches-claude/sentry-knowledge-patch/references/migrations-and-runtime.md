@@ -1,136 +1,155 @@
 # Migrations and Runtime Compatibility
 
-## Runtime and package floors (9.0.0-guide)
+## Runtime, language, and package compatibility
 
-SDK packages may contain ES2020. The general Node.js floor is 18.0.0; the
-ESM-only Astro, Nuxt, and SvelteKit SDKs require Node.js 18.19.1. Deno 2.0 and
-TypeScript 5.0.4 are the other minimums.
+### Deno package distribution
 
-Native browser support begins at Chrome/Edge 80, Safari 14, iOS Safari 14.4,
-Firefox 74, Opera 67, and Samsung Internet 13. Transpile SDK code when an
-application targets older browsers.
+Source batch: `9.0.0`.
 
-Support is removed for Remix 1.x, TanStack Router 1.63.0 and lower, SvelteKit
-1.x, Ember 3.x and lower, and Prisma 5.x.
+The Deno SDK stops publishing to deno.land. Deno applications can import the npm package as `npm:@sentry/deno`.
 
-## Package and client API migration
+### Framework support floors
 
-### Utility and type packages
+Source batch: `9.0.0`.
 
-`@sentry/utils` is no longer published. `@sentry/types` is deprecated; import
-its remaining exports and former utility exports from `@sentry/core`.
+TanStack Router instrumentation requires `1.63.0` or newer. Remix 1.x, SvelteKit 1.x, and Ember 3.x and earlier are no longer supported.
 
-The metrics API, `getCurrentHub()`, `Hub`, and `getCurrentHubShim()` are
-removed. Replace `debugIntegration` with send hooks and replace
-`sessionTimingIntegration` by setting event context explicitly.
+### Runtime compatibility
 
-### Custom clients and logging internals
+Source batch: `9.0.0-guide`.
 
-Custom clients were required to extend `BaseClient` in v9 rather than using a
-structural custom implementation. In v10, `BaseClient` itself is removed; use
-`Client` directly. The internal `logger` value and `Logger` type are replaced
-by `debug` and `SentryDebugLogger` (10.0.0-guide).
+The ESM-only Astro, Nuxt, and SvelteKit SDKs require Node.js 18.19.1 or later. The Deno SDK requires Deno 2.0.0 or later.
 
-### Core removals and type changes (9.0.0)
+### Browser version minimums
 
-Core removes `TransactionNamingScheme`, `arrayify()`, `flatten()`,
-`getDomElement()`, `makeFifoCache()`, `memoBuilder`, `urlEncode()`, the
-deprecated `Request` type, and `validSeverityLevels`. React removes
-`getNumberOfUrlSegments()`. Next.js removes
-`experimental_captureRequestError`.
+Source batch: `9.0.0-guide`.
 
-`recordDroppedEvent()` no longer accepts an event argument.
-`hasTracingEnabled()` is renamed to `hasSpansEnabled()`.
+The SDK can ship ES2020 code. The browser minimums are Chrome 80, Edge 80, Safari 14, iOS Safari 14.4, Firefox 74, Opera 67, and Samsung Internet 13.0. Transpile the SDK when targeting older browsers.
 
-The `shutdownTimeout` option type moves from core to Node. The `Scope` type
-interface is replaced by the `Scope` class. React's `ErrorBoundary` changes
-the type of `componentStack`, and the `nitro-utils` package is removed.
+### TypeScript support
 
-## Feedback migration
+Source batch: `9.0.0-guide`.
 
-`captureUserFeedback()` is removed. Call `captureFeedback()` and rename the
-payload's `comments` field to `message`:
+The minimum supported TypeScript version is 5.0.4. The SDK adopts DefinitelyTyped’s two-year support window for TypeScript releases.
 
-```js
-Sentry.captureFeedback({ message: "What happened" });
-```
+### Self-hosted compatibility
 
-## Low-level extension API migration
+Source batch: `10.0.0-guide`.
 
-Custom propagation contexts require `sampleRand`; replace `spanId` with the
-optional `propagationSpanId`. Use `httpRequestToRequestData()` for request
-enrichment and assign its return value to `event.request`.
+SDK v10 supports self-hosted server versions `24.4.2` and later.
 
-Replace these removed symbols:
+### npm tag for SDK v10
 
-| Removed | Replacement |
-| --- | --- |
-| `generatePropagationContext()` | `generateTraceId()` |
-| `BAGGAGE_HEADER_NAME` | Literal `"baggage"` |
-| `IntegrationClass` | `Integration` or `IntegrationFn` |
+Source batch: `2026-09-sentry-javascript-sdks-release-notes`.
 
-## Deno distribution
+The v10 packages are published under the `v10` npm dist-tag as of 10.75.3. To install on that release line, use a command such as `npm install @sentry/node@v10`.
 
-`@sentry/deno` is no longer published on `deno.land`. Import the npm package:
+## Client lifecycle and public APIs
 
-```js
-import * as Sentry from "npm:@sentry/deno";
-```
+### Client and core export migrations
 
-## Sessions and scope selection
+Source batches: `9.0.0`, `10.0.0`, `10.0.0-guide`.
 
-Core always reads session state from the isolation scope (since 9.0.0). If
-several scopes contain sessions, this can select a different session than
-older code expected.
+Use the `Client` class as the client type. In 9.0.0, the standalone `Client` interface was removed and `BaseClient` was deprecated. In 10.0.0, the core SDK removes `BaseClient`, `hasTracingEnabled()`, and its deprecated logger. Migrate `BaseClient` imports and subclasses to `Client`.
 
-`autoSessionTracking` is removed. Browser sessions belong to
-`browserSessionIntegration`; request sessions belong to `httpIntegration`;
-Node.js process sessions use the default `processSessionIntegration`.
+Replace `hasTracingEnabled()` with `hasSpansEnabled()`. Replace the core `logger` export with `debug` and the `Logger` type with `SentryDebugLogger`.
 
-```js
-Sentry.init({
-  integrations: [
-    Sentry.httpIntegration({ trackIncomingRequestsAsSessions: false }),
-  ],
-});
-```
+### Utility and type imports
 
-Disable browser tracking by removing `browserSessionIntegration`.
+Source batch: `9.0.0-guide`.
 
-## Browser behavior changes
+Move retained imports from `@sentry/utils` and `@sentry/types` to `@sentry/core`. Publication of `@sentry/utils` ended, and `@sentry/types` is published in v9 as a deprecated package.
 
-Browser SDKs no longer ask the backend to infer IP addresses by default. Set
-`sendDefaultPii: true` only when inference is intended.
+### Dropped-event recording
 
-When `attachStackTrace: true`, `captureConsoleIntegration` marks console events
-handled. Configure `{ handled: false }` to retain the opposite behavior.
+Source batch: `9.0.0`.
 
-```js
-Sentry.init({
-  sendDefaultPii: true,
-  attachStackTrace: true,
-  integrations: [Sentry.captureConsoleIntegration({ handled: false })],
-});
-```
+`recordDroppedEvent` no longer accepts the event object. Pass the reason and data category, for example `client.recordDroppedEvent('before_send', 'error')`.
 
-Browser SDKs no longer report First Input Delay (10.0.0-guide). Replace
-FID-based event processing, filters, alerts, and dashboards with Interaction
-to Next Paint equivalents where appropriate.
+### Scope instances
 
-## Express user enrichment
+Source batch: `9.0.0-guide`.
 
-`requestDataIntegration` no longer copies `request.user` into events for
-Express. Call `Sentry.setUser()` explicitly, normally from middleware.
+APIs typed with `Scope` now require a `Scope` instance. Construct or obtain an SDK scope when migrating code that passed a plain object with the same shape.
 
-## OpenTelemetry compatibility boundary
+### Reinitializing the SDK
 
-Node-based v10 packages use OpenTelemetry 2.x/0.20x dependencies and current
-instrumentations. Applications unable to adopt OpenTelemetry 2 should remain
-on Sentry v9 or use `@sentry/node-core`, whose peer dependency ranges are
-wider. Sentry v10 remains compatible with self-hosted Sentry 24.4.2 and newer.
+Source batch: `2026-10-sentry-javascript-sdks-release-notes-1`.
 
-## Bundler plugin major
+From 11.5.0, `Sentry.init()` warns when a client is already active and replaces it without closing it. Call `await Sentry.close()` before reinitializing to unbind the old client, after which `getClient()` returns `undefined` and `isInitialized()` returns `false`.
 
-SDK v10 uses the v4 major line of Sentry bundler plugins (10.0.0). Update
-directly installed or pinned plugins across that major boundary together with
-the SDK.
+### Client reuse in framework SDKs
+
+Source batch: `2026-10-sentry-javascript-sdks-release-notes-1`.
+
+In 11.5.0, repeated server-side `init()` calls in Next.js and Remix return the existing client, and Cloudflare requests reuse the isolate's cached client only while it is active. Hono on Bun and Deno returns the existing client from repeated calls as of 11.3.0.
+
+### Core client helpers
+
+Source batch: `2026-11-sentry-javascript-sdks-release-notes-2`.
+
+From 11.17.0, `@sentry/core` publicly exports `isClientClosed` and `warnIfClientIsActive` and removes `getActiveClient`.
+
+### Portable server SDK exports
+
+Source batch: `2026-10-sentry-javascript-sdks-release-notes-2`.
+
+In 11.10.0, Node and Bun export `moduleMetadataIntegration`, `instrumentPostgresJsSql`, `instrumentCreateReactAgent`, `awsIntegration`, and the `FlueOptions` type. Deno and Cloudflare export `parameterize` and `instrumentStateGraphCompile`, Bun and Cloudflare export the `Log` and `LogSeverityLevel` types, and Deno exports `fastifyIntegration`.
+
+### Child process and Vercel AI integration names
+
+Source batch: `9.0.0-guide`.
+
+Use `childProcessIntegration()` for child-process breadcrumbs. Update registered integration filters to match `ChildProcess` and `VercelAI`.
+
+## Scope behavior
+
+### Custom scopes passed to `startSpan`
+
+Source batch: `9.0.0-guide`.
+
+`startSpan` clones a supplied scope before running the callback across SDKs. Changes made through `getCurrentScope()` inside the callback stay on the clone. Set tags directly on the supplied scope to keep them after the callback.
+
+## OpenTelemetry dependencies and module loading
+
+### OpenTelemetry dependencies in Node.js
+
+Source batch: `10.0.0-guide`.
+
+SDKs running on Node.js use OpenTelemetry `2.x.x` and `0.20x.x` dependencies. If your application cannot move to OpenTelemetry v2, stay on SDK v9 or use `@sentry/node-core`, which has wider OpenTelemetry peer dependency ranges.
+
+### OpenTelemetry compatibility on SDK v10
+
+Source batch: `2026-10-sentry-javascript-sdks-release-notes-2`.
+
+From 10.77.1, use OpenTelemetry SDK v2 and `@opentelemetry/api` below 1.10.0 (for example `~1.9.1`). The `@sentry/node-core` peer ranges for `@opentelemetry/instrumentation` and `@opentelemetry/exporter-trace-otlp-http` are capped below 0.300.0. Upgrade to SDK v11 for OpenTelemetry SDK v3 and API 1.10.0.
+
+### Custom OpenTelemetry setup
+
+Source batch: `9.0.0`.
+
+Only root spans go through the OpenTelemetry sampling pipeline. With a custom OpenTelemetry setup, the Node SDK's HTTP instrumentation skips span creation by default.
+
+### Custom OpenTelemetry instrumentation registration
+
+Source batch: `9.0.0-guide`.
+
+Pass instrumentation instances in `openTelemetryInstrumentations` when initializing the Node SDK or constructing a custom client. This replaces `addOpenTelemetryInstrumentation`.
+
+### ESM loader hook option
+
+Source batch: `9.0.0-guide`.
+
+`registerEsmLoaderHooks` accepts a boolean or `undefined`. By default the loader wraps modules used by OpenTelemetry instrumentation.
+
+### Deno diagnostics-channel preload
+
+Source batch: `2026-10-sentry-javascript-sdks-release-notes-2`.
+
+In 11.9.0, `@sentry/deno` registers diagnostics-channel injection at `Sentry.init()` for modules loaded afterward. Keep `--preload=npm:@sentry/deno/import` to instrument modules loaded earlier, including static imports in the entry module. On Node.js, use the SDK option `debug: true` for tracing-hook messages.
+
+### Bun runtime module instrumentation
+
+Source batch: `2026-11-sentry-javascript-sdks-release-notes-1`.
+
+From 11.15.0, diagnostics-channel injection for modules loaded through `bun run` requires Bun 1.4.6 or later.

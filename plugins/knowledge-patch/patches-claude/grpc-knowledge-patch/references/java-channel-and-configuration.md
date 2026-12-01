@@ -1,82 +1,110 @@
 # Java Channel and Configuration APIs
 
-Use this reference when constructing gRPC-Java channels, supplying name
-resolvers, validating service config, or customizing load-balancer-created
-child channels.
+## Platform and build compatibility
 
-## RFC 3986 target parsing (`java-1.83.0`)
+### Android API level 24 minimum
 
-gRPC-Java enables RFC 3986 parsing by default. Target interpretation can
-therefore change without an application opt-in.
+_(2026-09-grpc-grpc-java-release-notes)_
 
-Keep representative parsing tests for:
+gRPC-Java 1.84.0 requires Android API level 24 (Android 7.0 Nougat) or later.
 
-- custom schemes;
-- reserved characters;
-- percent escapes;
-- unusual authorities; and
-- path-like components.
+### Context Supplier overload and JDK baseline
 
-Run those cases through the same channel-construction path used by the
-application. For custom resolvers, assert both which resolver is selected and
-which target components it receives.
+_(2026-09-grpc-grpc-java-release-notes)_
 
-## Per-channel name resolver registries (`java-1.83.0`)
+gRPC-Java's `Context` now targets JDK 8 and adds an overload that accepts a `Supplier`.
 
-`Grpc.newChannelBuilder` has an overload that accepts a
-`NameResolverRegistry`. Use it when a channel needs an explicitly supplied
-resolver registry instead of the global registry.
+### Protobuf Edition 2026 support
 
-This supports isolation and per-channel control. Test the global-registry path
-and explicit-registry path separately, and verify that two channels with
-different explicit registries select their intended resolvers without relying
-on process-global registration.
+_(2026-09-grpc-grpc-java-release-notes)_
 
-Combine this coverage with RFC 3986 target cases when resolver selection
-depends on the target scheme or authority.
+The gRPC-Java compiler plugin supports `EDITION_2026` when built against Protobuf 7.35.0 (v35.0) or later.
 
-## Default service config numbers (`java-1.83.0`)
+### Bazel protoc toolchain selection
 
-`defaultServiceConfig()` accepts numeric values represented by any `Number`,
-not only `Double`. Integer-looking values such as the following no longer
-cause `IllegalArgumentException` solely because of their numeric
-representation:
+_(2026-10-grpc-grpc-java-release-notes)_
 
-```text
-maxAttempts: 4
-backoffMultiplier: 2
+In gRPC-Java 1.85.0, `java_grpc_library` and `java_lite_grpc_library` use the same `protoc` binary and options as `java_proto_library`, as selected through Protobuf's `proto_lang_toolchain`.
+
+### Bazel builds with JDK 25
+
+_(2026-11-grpc-grpc-java-release-notes)_
+
+The gRPC-Java Bazel `WORKSPACE` supports JDK 25 builds with `rules_java` 9.1.0.
+
+## Channel construction and name resolution
+
+### RFC 3986 parsing by default
+
+_(java-1.83.0)_
+
+gRPC-Java now enables RFC 3986 URI parsing by default.
+
+### Per-channel name resolver registries
+
+_(java-1.83.0)_
+
+The new gRPC-Java `Grpc.newChannelBuilder` overload accepts a `NameResolverRegistry`. Supply a registry at channel creation to control name resolution independently of the global registry.
+
+### xDS control-plane connection sharing reverted
+
+_(java-1.83.0)_
+
+gRPC-Java reverted the control-plane connection sharing that 1.81.0 introduced across xDS channels. With many targets, a shared connection could hit `MAX_CONCURRENT_STREAMS`, blocking resource loading for new targets and leaving their channels waiting for name resolution.
+
+### Initial name resolution deadline diagnostics
+
+_(java-1.83.0)_
+
+When an RPC deadline expires before initial name resolution completes, gRPC-Java includes `name_resolver` in the `DEADLINE_EXCEEDED` description.
+
+### Child channel configuration and chaining
+
+_(java-1.83.0)_
+
+Use gRPC-Java's `ChildChannelConfigurer` to customize child channels created dynamically by load balancers, for example by adding interceptors or changing credentials.
+
+_(2026-09-grpc-grpc-java-release-notes)_
+
+Repeated `childChannelConfigurator()` calls on gRPC-Java's `ManagedChannelImplBuilder` or `XdsServerBuilder` register multiple configurators. The builder preserves and runs them all when it creates child channels.
+
+### xDS server addresses and LDS resource names
+
+_(2026-09-grpc-grpc-java-release-notes)_
+
+gRPC-Java's `XdsServerBuilder` supports creation with `SocketAddress` values and accepts custom Listener Discovery Service (LDS) resource name resolvers.
+
+### Pick First Leaf by default
+
+_(2026-11-grpc-grpc-java-release-notes)_
+
+gRPC-Java now uses Pick First Leaf for `pick_first`. It implements the pick-first improvements in gRFC A62 and the dual-stack Happy Eyeballs behavior in gRFC A61.
+
+## Service configuration and server call events
+
+### Numeric values in the default service config
+
+_(java-1.83.0)_
+
+gRPC-Java's `defaultServiceConfig()` accepts Java `Number` values and normalizes them to `Double`. You can pass values that JSON parsers return as `Integer`, such as a retry policy's `maxAttempts` of `4`.
+
+### Retry throttling validation
+
+_(2026-11-grpc-grpc-java-release-notes)_
+
+gRPC-Java reports a configuration error if `retryThrottling` omits `maxTokens` or `tokenRatio`.
+
+```json
+{
+  "retryThrottling": {
+    "maxTokens": 10,
+    "tokenRatio": 0.1
+  }
+}
 ```
 
-Accepted values are normalized to `Double`. Preserve tests for the original
-integer-looking input and the normalized result, and retain invalid-config
-cases so wider numeric representation support does not weaken unrelated
-validation.
+### Custom server call events
 
-## Child-channel configuration plugins (`java-1.83.0`)
+_(2026-10-grpc-grpc-java-release-notes)_
 
-`ChildChannelConfigurer` can intercept and customize child channels created
-dynamically by load balancers. It can inject interceptors or modify
-credentials on those child channels.
-
-Use this API when customization must reach dynamic children rather than only
-the top-level channel. Verification should:
-
-1. Cause the load balancer to create a child channel.
-2. Confirm that the configurer runs for that child.
-3. Exercise an RPC through the injected interceptor, when one is configured.
-4. Inspect or exercise the effective credentials, when credentials are
-   modified.
-5. Create more than one child when the load-balancing behavior can do so.
-
-Do not infer that top-level channel customization is automatically inherited
-by every dynamically created child; assert the child behavior directly.
-
-## Combined channel test matrix
-
-| Concern | Regression case |
-| --- | --- |
-| Parsing default | Reserved characters, escapes, authority, and path forms |
-| Resolver scope | Global registry and explicit per-channel registry |
-| Resolver isolation | Two channels with different supplied registries |
-| Numeric config | Integer-looking input accepted and normalized to `Double` |
-| Child customization | Interceptor or credential change reaches a dynamic child |
+In gRPC-Java 1.85.0, call `ServerCall.triggerEvent` to deliver a custom event to the server call listener's `onEvent` callback.

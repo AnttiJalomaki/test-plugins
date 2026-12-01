@@ -1,233 +1,229 @@
 ---
 name: jest-knowledge-patch
 description: Jest
-version: "30.4.0"
+version: "30.5.2"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Jest Knowledge Patch
+# Jest compatibility guidance
 
-Use this skill when upgrading, configuring, or debugging Jest 30 projects,
-especially when behavior differs across matchers, module loading, discovery,
-fake timers, environments, snapshots, or multi-project configuration.
+Load this skill when upgrading Jest or working on configuration, test discovery,
+module loading, mocks, snapshots, timers, environments, reporters, or integrations.
+Use the topic references for detailed behavior and version-specific guidance.
 
-## Working Method
-
-1. Inspect the project's Jest, Node.js, TypeScript, transformer, and test
-   environment versions before changing code.
-2. Identify whether the issue concerns migration compatibility, configuration,
-   discovery, modules and transforms, assertions and mocks, timers and
-   lifecycle, or reporting and integrations.
-3. Read the matching reference file from the index below.
-4. Prefer public package exports and documented configuration or runtime APIs.
-5. Make migration changes explicit; do not preserve a removed alias or old
-   callback shape behind a compatibility wrapper unless the project must still
-   run an older Jest release.
-6. Run focused tests first, then the full suite. Review snapshot changes rather
-   than accepting them mechanically.
-7. When test selection changes, compare the selected file list before and after
-   the configuration or CLI change.
-
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Migration and compatibility](references/migration-and-compatibility.md) | Runtime prerequisites, removed APIs, extension defaults, path casing, package exports, glob behavior |
-| [Configuration and projects](references/configuration-and-projects.md) | Config files, project settings, cleanup, type-safe helpers, workers, custom runners |
-| [CLI and discovery](references/cli-and-discovery.md) | Path patterns, filters, test listing, focused reruns, JSON output, collection without execution |
-| [Modules and transforms](references/modules-and-transforms.md) | Native ESM, CJS interop, Babel, TypeScript stripping, JSDOM environments, import attributes |
-| [Matchers, mocks, and snapshots](references/matchers-mocks-and-snapshots.md) | Matcher semantics and types, spies, generated mocks, equality, serialization, React formatting |
-| [Timers, retries, and lifecycle](references/timers-retries-and-lifecycle.md) | Rejection timing, fake timers, Temporal, retries, async setup, global cleanup |
-| [Reporting and integrations](references/reporting-and-integrations.md) | Sequencers, runtime construction, result timestamps, leak detection, coverage, public types |
+| [Migration and compatibility](references/migration-and-compatibility.md) | Node support, dependency requirements, package exports, removed APIs, jsdom, glob matching |
+| [Configuration and projects](references/configuration-and-projects.md) | Config files and types, project settings, worker lifecycle, custom runners |
+| [CLI and discovery](references/cli-and-discovery.md) | Flag values, path patterns, filters, discovery, collection, failed files, version reporting |
+| [Modules and transforms](references/modules-and-transforms.md) | Native ESM, CommonJS interoperability, resolution, module identity, ESM mocks, sandbox APIs, TypeScript |
+| [Matchers, mocks, and snapshots](references/matchers-mocks-and-snapshots.md) | Assertion behavior, matcher and mock types, argument-based mocks, test titles, snapshot serialization |
+| [Timers, retries, and lifecycle](references/timers-retries-and-lifecycle.md) | Promise rejections, async setup, global cleanup, leak detection, fake timers, Temporal, group retries |
+| [Reporting and integrations](references/reporting-and-integrations.md) | Reporter results, structured errors, coverage, CLI parsing, sequencers, runtime construction, source maps |
 
-## Quick Reference: Migration Blockers
+## Breaking changes and deprecations
 
-### Check runtime and type prerequisites
+### Runtime and package requirements
 
-- Remove Node.js 14, 16, 19, 21, and 23 from the Jest execution matrix.
-- Use TypeScript 5.4 or newer when consuming Jest's type definitions.
-- Expect the standard JSDOM environment to move from JSDOM 21 to 26. Recheck
-  browser behavior, particularly tests that mock `window.location`.
-- Ensure `@babel/core` satisfies `^7.11` when using `babel-jest` or
-  `babel-preset-jest`.
+Jest 30 drops Node.js 19 and 21 support. Update CI jobs and local environments
+that still use either release before upgrading.
+Both `babel-jest` and `babel-preset-jest` require `@babel/core` in the `^7.11` range.
 
-### Replace removed matcher aliases
+Jest packages expose ESM entry points through `exports`. Migrate private imports
+such as `jest-runner/build/testWorker` to documented package exports: bundling
+removed internal file paths. The `jest-repl` package was removed and deprecated
+in 30.0.1.
 
-Use the canonical names:
+### Removed mock types and deprecated callsite lookup
 
-| Removed | Replacement |
-| --- | --- |
-| `toBeCalled*` | `toHaveBeenCalled*` |
-| `lastCalledWith` | `toHaveBeenLastCalledWith` |
-| `nthCalledWith` | `toHaveBeenNthCalledWith` |
-| corresponding `toReturn*` aliases | corresponding `toHaveReturned*` matchers |
-| `toThrowError` | `toThrow` |
+`MockFunctionMetadata`, `MockFunctionMetadataType`, and `SpyInstance` were removed
+from the public API. Use `jest.Spied<typeof target.method>` to annotate a spy on
+`target.method`.
 
-Do the replacements in test source and any custom assertion wrappers.
+The standalone `getCallsite` export from `@jest/source-map` is deprecated.
+Use `getCallsite` on a `SourceMapSupport` instance.
 
-### Replace removed mock APIs and types
+### CLI and programmatic contracts
 
-- Replace `jest.genMockFromModule()` with `jest.createMockFromModule()`.
-- Replace `jest.SpyInstance` usages with `jest.Spied`.
-- Remove dependencies on the deleted `MockFunctionMetadata`,
-  `MockFunctionMetadataType`, and `SpyInstance` public types.
-- Match the exact filename casing in every `jest.mock()` module path, including
-  on case-insensitive file systems.
+Value-taking flags require arguments, for example `--maxWorkers=50%` or
+`--selectProjects unit`. The CLI flag is `--testPathPatterns`; repeat it for
+multiple patterns. Relative CLI patterns match test paths relative to the project root.
 
-### Update CLI and filter integrations
-
-`--testPathPattern` is now `--testPathPatterns` and accepts multiple patterns:
-
-```bash
-jest --testPathPatterns "unit/.*" "integration/.*"
+```sh
+npx jest --testPathPatterns=unit --testPathPatterns=integration
 ```
 
-- Construct `TestPathPatterns` in programmatic watch integrations.
-- Replace `jest --init` with the package initializer:
+Programmatic watch callers that supplied `testPathPattern` now need to pass a
+`TestPathPatterns` instance. Pass `globalConfig` when constructing a Jest `Runtime`;
+the argument is required in Jest 30.
 
-```bash
-npm init jest@latest
-```
-
-- Always provide values for flags such as `--maxWorkers` and
-  `--selectProjects`.
-- Return `{filtered: Array<string>}` from custom `--filter` implementations,
-  not a bare array.
-
-### Stop importing package internals
-
-Jest packages are bundled and expose ESM wrappers through package exports.
-Import public package names instead of deep build paths such as
-`jest-runner/build/testWorker`.
-
-If custom patterns behave differently, review them for `glob` v10 brace
-expansion or extglob differences.
-
-## Quick Reference: Changed Defaults and Semantics
-
-### Review discovery patterns
-
-`.mts` and `.cts` are default module extensions. Default test matching also
-recognizes `.mjs`, `.cjs`, `.mts`, and `.cts`. Add explicit `testMatch` or
-`testRegex` rules if non-test files now match.
-
-CLI paths are matched against relative test-file paths. Commands that supplied
-absolute paths can therefore select a different set of tests.
-
-### Recheck equality and matcher types
-
-- `toEqual` and `objectContaining` ignore non-enumerable properties by default.
-- Equality includes symbol-keyed properties.
-- The `CalledWith` matcher family infers mocked-function parameter types, so an
-  invalid assertion can now fail TypeScript checking without a runtime change.
-- `toStrictEqual` accepts a `structuredClone` result even when its cross-realm
-  constructor differs.
-- `toMatchObject` and subset matching tolerate exotic iterables instead of
-  throwing.
-
-### Review snapshot updates
-
-Snapshot output can change because:
-
-- serialized errors include `cause`;
-- React empty-string children are omitted;
-- `ArrayBuffer` and `DataView` use human-readable formatting;
-- React 19 values are supported by `pretty-format`;
-- the deprecated Jest `goo.gl` documentation URL is replaced by its full URL.
-
-Treat these as review cues, not permission to update every snapshot blindly.
-
-### Account for rejection timing
-
-Jest waits one additional event-loop turn before classifying a rejected promise
-as unhandled. This avoids false failures when a rejection is caught
-asynchronously. Set `waitForUnhandledRejections: false` only when the added wait
-is unacceptable and the earlier timing is intentional.
-
-## Quick Reference: Modules and Transforms
-
-Native ESM execution supports `import.meta.*`, `file://`, TypeScript Jest config
-files, and the default `.mts` and `.cts` extensions. When Node's native
-TypeScript type stripping is active, Jest does not load a transformer merely to
-strip types.
-
-On Node 24.9 and newer, Jest can `require()` ES modules. A `.js` file containing
-ESM syntax can fall back to native ESM without a `"type": "module"` marker,
-including after the CommonJS parser rejects it during `require()`.
-
-When ESM imports CommonJS:
-
-- the complete `module.exports` value is always the default export;
-- Babel-style `__esModule` default unwrapping no longer occurs;
-- named imports include own properties attached to a function assigned to
-  `module.exports`;
-- all importers share the same CommonJS singleton.
-
-Jest validates TC39 import attributes, including JSON imports:
+A module passed to `--filter` must return an object with a `filtered` array of test paths.
 
 ```js
-import data from './data.json' with {type: 'json'};
-```
-
-## Quick Reference: High-Value APIs
-
-### Configure Babel and Jest config composition
-
-Disable automatic injection of `babel-preset-jest` when required:
-
-```js
-transform: {
-  '^.+\\.[jt]sx?$': ['babel-jest', {excludeJestPreset: true}],
-}
-```
-
-Use `defineConfig` and `mergeConfig` from `jest-config` for type-safe
-configuration declaration and composition. A `package.json` `jest` field may
-also point to a configuration file:
-
-```json
-{"jest": "./config/jest.config.js"}
-```
-
-### Customize generated mocks and scoped spies
-
-`jest.onGenerateMock()` receives each auto-generated mock and must return the
-possibly modified mock:
-
-```js
-jest.onGenerateMock((modulePath, moduleMock) => {
-  if (modulePath.includes('Database')) moduleMock.connect = jest.fn();
-  return moduleMock;
+module.exports = testPaths => ({
+  filtered: testPaths.filter(path => path.endsWith('.unit.test.js')),
 });
 ```
 
-With explicit resource management, a spy declared using `using` is restored
-when its block exits:
+### Global settings in multi-project runs
 
-```ts
-using warnSpy = jest.spyOn(console, 'warn');
+In 30.5.1, Jest warns if an individual project config sets `reporters`,
+`coverageReporters`, `workerIdleMemoryLimit`, `cwd`, `runnerOptions`, `maxWorkers`,
+or `coverageThreshold`. Put these in the root config (`--config` when supplied
+alongside `--projects`) or in the first `--projects` entry when there is no root config.
+
+### Mock paths and custom environments
+
+The path passed to `jest.mock()` must match the file's casing, including on
+case-insensitive file systems. For `filename.js`, use `jest.mock('./filename.js')`.
+
+The jsdom upgrade can break tests that mock `window.location`. Use
+`@jest/environment-jsdom-abstract` to compose an environment with your own jsdom
+implementation. That package declares `@types/jsdom` as a peer dependency;
+include it when installing the package for a custom environment.
+
+### Snapshot migration
+
+Jest 30 replaces the `goo.gl` link in snapshot file headers. Run the following
+across the suite to refresh existing files, even when serialized values are unchanged.
+
+```sh
+npx jest --updateSnapshot
 ```
 
-### Control retries and fake time
+Snapshots of an `Error` include its `cause` when present. The React serializer
+omits empty-string children. `pretty-format` shows `ArrayBuffer` and `DataView`
+in a human-readable format; review the new output when updating affected snapshots.
 
-```js
-jest.retryTimes(3, {waitBeforeRetry: 1000});
-jest.retryTimes(3, {retryImmediately: true});
+### CommonJS defaults imported from ESM
+
+In 30.4.0, Jest unwraps Babel-style `__esModule` defaults and shares the CommonJS
+module instance across ESM importers. In 30.4.1, the default import is always
+`module.exports`. In 30.4.2, named imports also work for own properties on
+function-valued `module.exports`.
+
+## Configuration and test discovery
+
+### Config files and project output
+
+The `jest` field in `package.json` can point to a separate configuration file.
+Jest recognizes `jest.config.cts` and `jest.config.mts`. If Node runs with native
+TypeScript type stripping enabled, Jest can load a TypeScript config without a
+separate TypeScript loader. Config loading supports `Node16`, `NodeNext`, and
+`Bundler` for `moduleResolution` in the project's `tsconfig.json`.
+
+Set `verbose` or `silent` in an entry under `projects` to override the corresponding
+global setting for that project's tests. Project configs can contain `collectCoverage`
+and `coverageProvider` without a validation warning.
+
+### Discover files and individual tests
+
+Default `testMatch` finds `.mjs`, `.cjs`, `.mts`, and `.cts` files with usual test
+names, such as `smoke.test.mjs`. As of 30.0.5, `testMatch` accepts a single glob
+string, for example `testMatch: '**/*.unit.test.js'`.
+
+```sh
+npx jest --listTests --json --outputFile=tests.json
+npx jest --collect-tests
 ```
 
-Modern fake timers provide `jest.advanceTimersToFrame()` for pending animation
-frames and support Temporal values for advancing time and setting the clock.
-See the timers reference for accepted Temporal types and tick-mode control.
+`--outputFile` with `--listTests` saves discovered test paths. `--collect-tests`
+discovers and lists individual tests without running their bodies.
+`--collectTests` expands `test.each` and `describe.each`; its status counts account
+for `--testNamePattern` and focused tests such as `.only` or `fdescribe`.
+The `wouldRun` flag identifies tests that would execute in a real run.
+`jest --onlyFailures` includes files whose previous run failed during loading or compilation.
 
-### Discover tests without executing them
+## Module loading and resolution
 
-```bash
-jest --collect-tests
-```
+### Requiring native ES modules
 
-Use `--listTests --outputFile <file>` when the needed output is the test-file
-list rather than discovered test cases.
+On Node 24.9 and later, Jest supports CommonJS `require()` of ES modules that can
+be evaluated synchronously, with no top-level `await` in the module or its dependencies.
+Jest can load a `.js` file with ESM syntax as native ESM without a `"type": "module"`
+declaration. On Node 24.9 and later, `require()` also tries the ESM loader if the
+CommonJS parser rejects the file's ESM syntax.
 
+On Node versions older than 24.9, requiring a file marked as ESM can fall back to a configured
+transform that converts it to CommonJS. Remaining untransformed ESM syntax produces
+`ERR_REQUIRE_ESM`. Untransformed ESM syntax in `.cjs`, or in `.js` within a
+`"type": "commonjs"` package, produces a CommonJS parse error.
+
+### ESM mocks and sandbox loader hooks
+
+On Node 24.9 and later, static imports, dynamic `import()`, and `require()` honor
+automocking and manual `__mocks__` for synchronously evaluable ES module graphs.
+Automocking uses the real module namespace and requires a graph without top-level
+`await`, an async-only resolver, or an async-only transformer.
+
+`jest.unstable_mockModule()` applies when `require()` loads the mocked ES module
+directly. On Node 24.9 and later, it also applies to static imports of mocked `data:` URLs.
+ES module mock instances first loaded inside `jest.isolateModules()` or
+`jest.isolateModulesAsync()` stay scoped to the callback.
+
+Calls to `module.register()` and `module.registerHooks()` inside tests throw because
+those hooks would attach to the loader running Jest itself.
+
+### Resolution and TypeScript source files
+
+In 30.5.1, `moduleNameMapper` matches built-in specifiers as written again, reversing
+30.5.0 normalization. Use `^(?:node:)?fs$` to match both `fs` and `node:fs`.
+The default resolver honors `--preserve-symlinks` and `NODE_PRESERVE_SYMLINKS`.
+
+On `main`, Jest uses Node's type stripping for `.ts`, `.mts`, and `.cts` source files
+that have no matching Jest transformer.
+
+## Matchers, mocks, and serialization
+
+`mockFn.whenCalledWith(...args)` configures return values for matching calls.
+Arguments accept asymmetric matchers, as in `mockFn.whenCalledWith(expect.any(String))`.
+
+When `toThrow` takes a custom error instance, a thrown error with the same message
+must also be an instance of that error class. `toStrictEqual` can compare
+`structuredClone()` results across realms without failing solely because their
+constructors came from different realms.
+
+In printf-style `test.each` titles, `%$` inserts the one-based test-case number.
+Jest serializes BigInt values such as `4n` as strings like `"4n"` in JSON test results
+and `%j` titles, including BigInts nested in objects.
+
+Use the matcher utilities' `SERIALIZABLE_PROPERTIES` hook to specify which custom
+object properties appear in snapshots and assertion errors. Inline snapshot
+formatting supports Prettier 3, and `pretty-format` supports React 19 values.
+
+## Timers, retries, and environment lifecycle
+
+`waitForUnhandledRejections` gives Jest an extra event-loop turn to observe a late
+rejection handler before failing the test. Set it to `false` to skip the wait.
+Files in `setupFilesAfterEnv` can export an async function in CommonJS or use
+top-level `await` in ESM.
+
+Set `testEnvironmentOptions.globalsCleanup` to `'on'` to clean up globals, keep the
+default `'soft'` for warnings, or use `'off'` to disable the feature. Use
+`protectProperties(globalThis.myCache)` from `jest-util` to protect a specific global object.
+
+Use `jest.setTimerTickMode` to control how fake timers advance.
+`jest.advanceTimersByTime()` and `jest.advanceTimersByTimeAsync()` accept a
+`Temporal.Duration`. `jest.setSystemTime()` and the `now` option in
+`jest.useFakeTimers()` accept a `Temporal.Instant` or `Temporal.ZonedDateTime`;
+fake timers can control `Temporal.Now` methods.
+
+Set `jest.retryTimes(2, {entireDescribe: true})` inside a `describe` block to retry
+the group when one of its tests fails.
+
+## Reporters and coverage
+
+Reporter integrations can use `AssertionResult.retryMessages`,
+`Circus.RunResult.unhandledErrorsDetailed`, and `formatErrorStack` from
+`jest-message-util` to render nested causes and aggregate errors. Inner errors of
+an `AggregateError` also appear in `failureMessages`, `retryReasons`, and `unhandledErrors`.
+With `verbose` enabled, custom reporters can read buffered console output from `TestResult.console`.
+
+Jest prints terminal coverage while writing JSON results with `--outputFile`.
+The `global` coverage threshold applies to files outside configured path and glob
+thresholds; each path or glob threshold applies to its matching files.

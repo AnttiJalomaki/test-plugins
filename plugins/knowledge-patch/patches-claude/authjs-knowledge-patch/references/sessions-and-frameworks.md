@@ -1,86 +1,124 @@
 # Sessions and Framework Integrations
 
-## Session lifecycle
+## Omitting the Session model with JWTs
 
-### Session endpoint cache prevention
-
-GET requests to the session endpoint automatically include cache-prevention headers. Consumers receive fresh session state without wrapping that endpoint in additional cache-control handling.
-
-### Expired database sessions
-
-When Auth.js reads a database-backed `Session`, it checks `expires`. If the row is already expired, Auth.js deletes it.
-
-## Qwik
-
-### Read and protect with the session
-
-The Qwik integration prepares the session automatically. Server code reads it from `event.sharedMap`; client code uses the `useSession()` action. A request handler can protect a server route directly from the shared session.
+You can use an adapter for user and account storage and omit the database
+`Session` model by explicitly selecting JWT sessions.
 
 ```ts
+session: { strategy: "jwt" },
+```
+
+## Expired database sessions
+
+When Auth.js reads a database session, it checks `expires` and deletes the
+session row if it has expired.
+
+## JWT session cookie chunking
+
+Auth.js splits session cookies that exceed the roughly 4 KB per-cookie limit
+and reassembles the chunks when it reads them.
+
+## Magic-link token lifecycle
+
+An email address can have several outstanding `VerificationToken` rows at once.
+Each token is single-use and expires after one day by default, configurable
+through the email provider's `maxAge` in seconds. Periodically remove expired
+rows left by unfinished sign-ins.
+
+```ts
+Postmark({ maxAge: 15 * 60 })
+```
+
+## Qwik session access and route guards
+
+Export `onRequest` and `useSession` from `QwikAuth$` in
+`src/routes/plugin@auth.ts`. In a component, read the session from
+`useSession().value`. In a page or layout request handler, read it from
+`event.sharedMap`.
+
+```ts
+import type { RequestHandler } from "@builder.io/qwik-city"
+
 export const onRequest: RequestHandler = (event) => {
   const session = event.sharedMap.get("session")
-  if (!session || new Date(session.expires) < new Date()) {
-    throw event.redirect(302, "/")
+  if (!session || new Date(session.expires) <= new Date()) {
+    throw event.redirect(302, "/login")
   }
 }
 ```
 
-### Sign in and sign out
+## Qwik authentication form actions
 
-`useSignIn()` and `useSignOut()` return actions. Use either action as a server-side `<Form>` action or invoke its `.submit()` method on the client.
-
-Sign-in submissions use `providerId` and `options.redirectTo`. Sign-out submissions use `redirectTo`.
+Export `useSignIn` and `useSignOut` from the same route plugin and pass their
+return values to Qwik City's `<Form>`. Use `providerId` and `options.redirectTo`
+for sign-in fields, and use the top-level `redirectTo` field for sign-out.
 
 ```tsx
 const signIn = useSignIn()
+const signOut = useSignOut()
 
-<Form action={signIn}>
-  <input type="hidden" name="providerId" value="github" />
-  <input type="hidden" name="options.redirectTo" value="/dashboard" />
-  <button>Sign in</button>
-</Form>
+return (
+  <>
+    <Form action={signIn}>
+      <input type="hidden" name="providerId" value="github" />
+      <input type="hidden" name="options.redirectTo" value="/dashboard" />
+      <button type="submit">Sign in</button>
+    </Form>
+    <Form action={signOut}>
+      <input type="hidden" name="redirectTo" value="/" />
+      <button type="submit">Sign out</button>
+    </Form>
+  </>
+)
 ```
 
-## SvelteKit
+## SvelteKit session access
 
-### Server session access
+Re-export the `SvelteKitAuth` handle from `hooks.server.ts` to make
+`event.locals.auth()` available in `+page.server.ts`, `+layout.server.ts`, and
+`+server.ts`. Return `{ session: await locals.auth() }` from a server load to
+expose the session as `data.session` in the page.
 
-Install the Auth.js SvelteKit `handle` to make `event.locals.auth()` available in page and layout server loads and in `+server.ts` endpoints. Return the result from a load function when the client needs the session through page data.
+## SvelteKit authentication components
 
-```ts
-export const load: PageServerLoad = async (event) => {
-  const session = await event.locals.auth()
-  if (!session?.user?.userId) redirect(303, "/login")
-  return { session }
-}
-```
-
-### Authentication form actions
-
-The server-side `SignIn` and `SignOut` components from `@auth/sveltekit/components` require matching default form actions at `/signin` and `/signout`. Change those locations through `signInPage` and `signOutPage` when necessary.
+`SignIn` and `SignOut` from `@auth/sveltekit/components` post to `/signin` and
+`/signout` by default. Change the form destinations with the respective
+`signInPage` and `signOutPage` props, set a post-sign-in destination with
+`SignIn`'s `options.redirectTo`, or use the request-based helpers from
+`@auth/sveltekit/client`.
 
 ```ts
 // src/routes/signin/+page.server.ts
-export const actions: Actions = { default: signIn }
-
-// src/routes/signout/+page.server.ts
-export const actions: Actions = { default: signOut }
+import { signIn } from "../../auth"
+export const actions = { default: signIn }
 ```
 
-For purely client-side controls, import the corresponding handlers from `@auth/sveltekit/client`.
+```ts
+// src/routes/signout/+page.server.ts
+import { signOut } from "../../auth"
+export const actions = { default: signOut }
+```
 
-## Express
+## Express session access and endpoints
 
-The Express integration exposes `getSession(req)` for middleware and `signIn(req, res)` and `signOut(req, res)` for application-owned routes. If several downstream handlers need the session, resolve it once and put it in `res.locals`.
+Mount `ExpressAuth(authConfig)` under `/auth` to serve endpoints such as
+`/auth/signin` and `/auth/signout`. Read the session with `getSession` from
+`@auth/express`, passing the incoming request and the same config, and store it
+on `res.locals` if downstream handlers need it.
 
 ```ts
 app.use(async (req, res, next) => {
-  res.locals.session = await getSession(req)
-  next()
-})
-
-app.post("/auth/signin", async (req, res) => {
-  await signIn(req, res)
-  res.redirect("/dashboard")
+  try {
+    res.locals.session = await getSession(req, authConfig)
+    next()
+  } catch (error) {
+    next(error)
+  }
 })
 ```
+
+## Session endpoint caching
+
+GET requests to the Auth.js session endpoint include headers that prevent
+caching by default.

@@ -2,9 +2,9 @@
   "patch": "jest-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-07-29T08:57:54Z",
+  "built_at": "2026-12-01T01:47:48Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "30-guide": {
@@ -23,6 +23,26 @@
       "build": "included"
     },
     "30.4.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "changelog": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-blog": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "upgrade-guide": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-jest-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

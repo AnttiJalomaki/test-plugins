@@ -1,64 +1,125 @@
 # Migrations and Drizzle Kit
 
-## Runtime-aware module loading
+## Runtime and project module loading
 
-As of `drizzle-kit@0.31.10`, a Drizzle Kit process launched by Node uses the
-`tsx` loader instead of `esbuild-register`.
+### Node.js ESM and CommonJS modules
 
-This Node loader path allows the CLI to load both ESM and CommonJS projects.
+On Node.js, Drizzle Kit 0.31.10 replaces `esbuild-register` with the `tsx`
+loader and can load both ESM and CommonJS project modules.
 
-Bun and Deno do not use that `tsx` path. A launch under either runtime uses
-the runtime's native import system.
+### Native Bun and Deno execution
 
-## Runtime matrix
+Drizzle Kit 0.31.10 can run natively under Bun and Deno, using each runtime's
+import system for project modules.
 
-| Launch runtime | Module-loading path | Diagnostic implication |
-| --- | --- | --- |
-| Node | `tsx` | Check the current Node loader path for ESM or CommonJS loading |
-| Bun | Bun native imports | A Node loader dependency does not control this path |
-| Deno | Deno native imports | A Node loader dependency does not control this path |
+### Non-TTY errors
 
-The command that launches Drizzle Kit determines the relevant row. Do not
-choose a loader fix from the package format alone.
+Drizzle Kit 0.31.10 reports errors when terminal interaction is required in a
+non-TTY environment, such as a CI job without a terminal.
 
-## Diagnostic workflow
+## CLI output and programmatic automation
 
-1. Capture the exact command that reproduces the loading failure.
-2. Identify the runtime executing that command.
-3. Record the installed `drizzle-kit` version.
-4. Identify whether the project modules are ESM or CommonJS.
-5. Follow the loader path for the actual runtime.
-6. Make the smallest change that belongs to that path.
-7. Rerun the exact command under the same runtime.
+### Text and JSON output
 
-For a Node launch on the current path, reason about `tsx`, not
-`esbuild-register`.
+In `1.0.0-rc.4`, `generate`, `push`, `pull`, `up`, `export`, and `check` accept
+`--output text` or `--output json`. For example:
 
-For Bun or Deno, reason about the native importer instead of trying to tune
-the bypassed Node loader.
+```bash
+npx drizzle-kit generate --output json
+```
 
-## Common category errors
+The command emits a typed envelope with status, errors, and payloads.
 
-Do not add `esbuild-register` to repair the current Node path. Drizzle Kit
-replaced it with `tsx` for Node launches.
+### Typed CLI SDK
 
-Do not add or configure `tsx` solely to repair a Bun or Deno launch. Those
-runtimes bypass it.
+In `1.0.0-rc.4`, `drizzle-kit/cli` exposes matching typed functions:
 
-Do not report that the CLI universally uses one loader. Loader selection is
-runtime-aware.
+| Command | SDK function |
+| --- | --- |
+| `generate` | `generate()` |
+| `push` | `push()` |
+| `pull` | `pull()` |
+| `up` | `up()` |
+| `export` | `exportSql()` |
+| `check` | `check()` |
 
-Do not verify a change under Node when the project's actual command runs
-under Bun or Deno, or vice versa.
+### Non-interactive migration hints
 
-## Verification checklist
+In `1.0.0-rc.4`, JSON output and text output with non-TTY stdin both suppress
+interactive prompts. Supply a structured hints array through `--hints` or
+`--hints-file` to resolve rename and `confirm_data_loss` decisions.
+Otherwise, those decisions appear as `missing_hints` in JSON or as a
+missing-decisions report in text.
 
-- The launch command is recorded.
-- The executing runtime is identified as Node, Bun, or Deno.
-- The installed `drizzle-kit` version is recorded.
-- The diagnosis follows the loader path used by that runtime.
-- Both ESM and CommonJS expectations are evaluated on the Node path.
-- The final test uses the same runtime as the original command.
+### MCP server
 
-In the handoff, state whether verification used Node's `tsx` loader or a
-runtime-native import system.
+In `1.0.0-rc.4`, the following starts a stdio server with tools for `generate`,
+`push`, `check`, `export`, `up`, and `pull`:
+
+```bash
+npx drizzle-kit mcp
+```
+
+### Bundled skills installer
+
+Starting in `1.0.0-rc.4`, the following installs the bundled skills into the
+project, including guidance for hints, output modes, and migration responses
+and errors:
+
+```bash
+npx drizzle-kit skills
+```
+
+## Migration branches and conflict checks
+
+### SQLite branches
+
+In `1.0.0-rc.2`, `drizzle-kit generate` checks open SQLite migration branches
+for conflicts and records all open leaf IDs in the next snapshot's `prevIds`.
+Use either of these commands to bypass the check for that invocation:
+
+```bash
+npx drizzle-kit generate --ignore-conflicts
+npx drizzle-kit check --ignore-conflicts
+```
+
+### PostgreSQL and MySQL branches
+
+In `1.0.0-beta.22`, PostgreSQL and MySQL migration checks accept unrelated
+index changes on different tables, and `--ignore-conflicts` preserves all
+open leaf parents for the next migration.
+
+### PostgreSQL enum branches
+
+Starting in `1.0.0-beta.21`, adding a PostgreSQL enum value is treated as
+non-commutative, and Kit merges enum values added on separate migration leaves.
+
+## Introspection and schema discovery
+
+### PostgreSQL introspection permissions
+
+In `1.0.0-rc.4`, PostgreSQL `drizzle-kit pull` can run under non-admin roles.
+
+### Schema file extensions
+
+Starting in `1.0.0-beta.19`, Kit processes only these extensions when
+discovering schema files:
+
+- `.js`
+- `.mjs`
+- `.cjs`
+- `.jsx`
+- `.ts`
+- `.mts`
+- `.cts`
+- `.tsx`
+
+### Path aliases
+
+In `1.0.0-beta.18`, schema loading gains support for wildcard and non-wildcard
+`tsconfig` path aliases.
+
+### Automatic node:sqlite support
+
+In `1.0.0-beta.18`, Kit and Studio detect `node:sqlite` when available at runtime,
+enabling it for migrations and data browsing.

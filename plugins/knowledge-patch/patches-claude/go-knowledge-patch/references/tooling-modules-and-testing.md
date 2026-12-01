@@ -1,172 +1,192 @@
 # Tooling, Modules, and Testing
 
-## Module and dependency operations
+## Security updates and release support
 
-### Module metadata and checksums (1.23.0)
+### Go 1.27 security updates
 
-`go list -m -json` emits `Sum` and `GoModSum`, matching
-`go mod download -json`.
+(2026-11-go-release-notes) Upgrade Go 1.27 installations to Go 1.27.4 for security fixes in cgo, the `go` command, the compiler, the linker, and `net/http`. Go 1.27.4 also includes the earlier security fixes shipped in Go 1.27.3 for `crypto/x509` and in Go 1.27.2 for the `go` command, `crypto/tls`, `html/template`, `net/http`, `net/textproto`, and `os`.
 
-### Tool dependencies and package selection (1.24.0, 1.25.0)
+### Supported Go release lines
 
-The `tool` meta-pattern denotes every executable dependency named by a `tool`
-directive. `go get tool` upgrades the set, `go install tool` installs it into
-`GOBIN`, and `go get -tool package@version` adds both the directive and the
-required module dependency.
+(rolling-2026-08-19) Go 1.25 reached end of support with the release of Go 1.27.0 on August 19, 2026, the same day Go 1.25.14 shipped. The latest releases on the two supported lines were Go 1.26.7 and Go 1.27.0.
 
-A `go.mod` `ignore` directive excludes named directories and descendants from
-package patterns such as `all` and `./...`; it does not exclude those files
-from module zips. The `work` pattern selects every package in the current work
-module, or in all workspace modules. Updating a `go` line no longer adds a
-`toolchain` line for the running command.
+## Command migrations and modernization
 
-Vanity import metadata can map a module root to a repository subdirectory by
-adding a fourth `subdir` field: `root-path vcs repo-url subdir`.
+### Removal of `go tool doc`
 
-### Conservative initialization and canonical tidy output (1.26.0, 1.27.0)
+(1.26.0) Replace `go tool doc` in scripts with `go doc`, passing the same arguments and flags.
 
-Under a stable 1.N toolchain, `go mod init` writes `go 1.(N-1).0`; under a 1.N
-prerelease it writes `go 1.(N-2).0`. A stable Go 1.26 command therefore starts
-at `go 1.25.0`; select another version afterward with `go get go@version`.
+### Tools built on demand
 
-For modules declaring Go 1.27 or later, `go mod tidy` consolidates duplicate
-`require` blocks into at most one direct and one indirect block. It preserves
-dependency comments; a comment spanning both classes attaches to the direct
-block.
+(1.25.0) The Go distribution ships core tool binaries such as the compiler and linker. Invoke other tools through `go tool`, which can build and run them on demand.
 
-## Command output and integrations
+### Tool response files
 
-### Relocating the command and private access (1.23.0, 1.24.0)
+(1.27.0) The `compile`, `link`, `asm`, `cgo`, `cover`, and `pack` tools accept GCC-style response files. For example, run `go tool compile @compile.rsp` with `-o "build output.o" main.go` in the response file. Arguments can use single or double quotes, escapes, and backslash-newline continuations.
 
-`GOROOT_FINAL` no longer relocates the installed `go` executable. A
-distribution that does not place it at `$GOROOT/bin/go` must install a symlink,
-not copy or relocate the binary.
+### Retired GODEBUG declarations
 
-`GOAUTH` configures private-module fetch authentication.
-`GODEBUG=toolchaintrace=1` traces toolchain selection.
+(1.27.0) A removed setting in a `go.mod` `godebug` entry or a `//go:debug` directive is accepted only at its final default value. The Go command rejects a declaration that selects an older behavior.
 
-### Structured build and test records (1.24.0, 1.27.0)
+### Modernization analyzers and API migrations
 
-`go build -json` and `go install -json` emit structured build output and
-failures. `go test -json` interleaves build and test records using additional
-`Action` values; `GODEBUG=gotestjsonbuildtext=1` temporarily restores textual
-build output for older integrations.
+(1.26.0) Run `go fix ./...` to apply the new modernization analyzers. Annotate a forwarding function with `//go:fix inline` to let the inliner rewrite its call sites as part of an API migration.
 
-Test output events may also include `"OutputType"` values such as `"error"`,
-`"error-continue"`, or `"frame"`. Consumers must tolerate unknown optional
-fields and evolving action values.
+(1.27) `go fix` adds the `atomictypes`, `embedlit`, `slicesbackward`, and `unsafefuncs` analyzers.
 
-### Build information and external caches (1.24.0)
+(1.27.0) The `fmtappendf` analyzer was removed, and `waitgroup` was renamed to `waitgroupgo`.
 
-`runtime/debug.BuildInfo.Main.Version` is derived from a VCS tag or commit;
-dirty working trees append `+dirty`. `-buildvcs=false` omits VCS information.
+## Module configuration, tools, and fetching
 
-`GOCACHEPROG` names a child process implementing the binary and test cache over
-a JSON protocol; it is no longer experimental.
+### Default version in new modules
 
-### Tool response files (1.27.0)
+(1.26.0) With a stable Go 1.N toolchain, `go mod init` writes `go 1.(N-1).0`, so Go 1.26 writes `go 1.25.0`. Prerelease toolchains go back two minor versions. To set a different minimum, run a command such as `go get go@1.26.0` after initialization.
 
-`compile`, `link`, `asm`, `cgo`, `cover`, and `pack` accept `@file` response
-files. Arguments use GCC-compatible whitespace separation, single or double
-quotes, escapes, and backslash-newline continuation:
+### Toolchain directives during version updates
 
-```sh
-go tool compile @compile.args
+(1.25.0) When the Go command updates the `go` directive in `go.mod` or `go.work`, it stops adding a `toolchain` directive for the running command's version.
+
+### Consolidating module requirements
+
+(1.27) `go mod tidy` merges scattered `require` blocks in `go.mod` into separate blocks for direct and indirect dependencies.
+
+(1.27.0) Require block consolidation applies to modules declaring `go 1.27` or later. `go mod tidy` preserves attached comments and moves comments for a block mixing direct and indirect requirements to the direct block.
+
+### Bulk commands for module tools
+
+(1.24.0) The `tool` package pattern matches all tools declared in the current module. Run `go get tool` to upgrade them together or `go install tool` to install their binaries in `GOBIN`.
+
+### Excluding directories from package patterns
+
+(1.25.0) Add `ignore ./generated` to `go.mod` to exclude that directory tree from package patterns such as `all` and `./...`. Module zip files still include the tree.
+
+### Workspace package pattern
+
+(1.25.0) Run `go list work` to list the packages in all workspace modules. In module mode, `work` matches the packages in the single work module.
+
+### Module roots inside repositories
+
+(1.25.0) A vanity module's `go-import` metadata can specify a fourth field for the repository subdirectory containing the module root.
+
+```html
+<meta name="go-import" content="example.com/widget git https://example.com/mono modules/widget">
 ```
 
-## Vet, fix, documentation, and profiling
+### Bazaar module fetching
 
-### Vet diagnostics (1.24.0, 1.25.0, 1.27.0)
+(1.27.0) The Go command dropped `bzr` support. Modules hosted in Bazaar repositories now need another distribution path, such as a module proxy.
 
-- The `tests` analyzer reports malformed test, fuzz, benchmark, and example
-  declarations and also runs under `go test`.
-- For language version 1.24 or later, vet reports non-constant `fmt.Printf(s)`
-  with no formatting arguments.
-- Version build tags may name only a major Go release; `go1.23.1` is invalid.
-- The `waitgroup` analyzer reports misplaced `sync.WaitGroup.Add`; `hostport`
-  reports address formatting that fails for IPv6 and recommends
-  `net.JoinHostPort`.
-- `go test` runs `stdversion` by default, detecting standard-library symbols
-  newer than the selected module or file language version.
+### Module checksums in `go list`
 
-### Analysis-based `go fix` (1.26.0, 1.27.0)
+(1.23.0) `go list -m -json` can now report the module checksum in `Sum` and its `go.mod` checksum in `GoModSum`.
 
-`go fix` uses the analysis framework for behavior-preserving modernizers.
-`//go:fix inline` marks a function whose source-level inlining can drive an API
-migration; obsolete historical fixers are gone.
+## Documentation, build information, and caching
 
-The newer analyzer set includes `atomictypes`, `embedlit`, `slicesbackward`,
-and `unsafefuncs`; `fmtappendf` is removed and `waitgroup` is renamed to
-`waitgroupgo`.
+### Browser documentation
 
-### Documentation and pprof (1.26.0, 1.27.0)
+(1.25.0) Run `go doc -http net/http.Client` to start a local documentation server and open the requested object's documentation in a browser.
 
-`cmd/doc` and `go tool doc` are removed; use `go doc`. It additionally accepts
-`package@version`, while `-ex` lists executable examples and a named example
-prints its source and comments.
+### Version-specific documentation
 
-```sh
-go doc example.com/pkg@v1.2.3
-go doc -ex bytes
+(1.27) Run `go doc example.com/pkg@v1.2.3` to look up documentation for a specific package version.
+
+### Executable examples in go doc
+
+(1.27.0) Run `go doc -ex bytes` to list executable examples. Run `go doc bytes.ExampleBuffer` to print the named example's source and comments.
+
+### Main module versions in build info
+
+(1.24.0) `go build` derives `debug.BuildInfo.Main.Version` in the binary from VCS tags or the commit and adds `+dirty` when uncommitted changes are present. Use `go build -buildvcs=false` to omit VCS information.
+
+### Build information as JSON
+
+(1.25.0) Run `go version -m -json ./app` to read the embedded `runtime/debug.BuildInfo` as JSON.
+
+### External build and test cache
+
+(1.24.0) Set `GOCACHEPROG` to a program that implements the Go command's JSON cache protocol to provide the build and test caches through a child process. The setting is available without a `GOEXPERIMENT` flag.
+
+## Vet diagnostics
+
+### Standard-library version checks during tests
+
+(1.27.0) `go test` runs the `stdversion` vet check by default. It reports references to standard-library symbols newer than the Go version in force for the file, based on the module's `go` directive and the file's build constraints.
+
+### New vet diagnostics
+
+(1.24.0) For code with a language version of Go 1.24 or later, `go vet` flags `fmt.Printf(s)` with a nonconstant format string and zero formatting arguments. It also reports point-release build constraints such as `go1.23.1` and variables declared in three-clause `for` loops that contain a lock.
+
+### New vet diagnostics
+
+(1.25.0) `go vet` reports misplaced `sync.WaitGroup.Add` calls, such as a call inside the goroutine it counts. It also flags address construction for `net.Dial` that uses `fmt.Sprintf("%s:%d", host, port)`, so use `net.JoinHostPort(host, strconv.Itoa(port))` to handle IPv6 hosts.
+
+## Structured output, test metadata, and artifacts
+
+### Structured build output
+
+(1.24.0) `go build -json` and `go install -json` report build output and failures as JSON on stdout. `go test -json` interleaves build events with test events using new `Action` values. Set `GODEBUG=gotestjsonbuildtext=1` to restore text build output for existing test consumers.
+
+### Typed JSON test output
+
+(1.27.0) An event with `"Action":"output"` from `go test -json` can include an `OutputType` field. Values include `error`, `error-continue`, and `frame`.
+
+### Test attributes and output writers
+
+(1.25.0) `T.Attr`, `B.Attr`, and `F.Attr` attach string metadata such as `t.Attr("component", "storage")`, which appears as an `attr` action in `go test -json`. Their `Output()` methods return an `io.Writer` for indented test log output without source locations.
+
+### Keeping test artifacts
+
+(1.26.0) Write output files under `t.ArtifactDir()`, `b.ArtifactDir()`, or `f.ArtifactDir()`. Run `go test -artifacts -outputdir="$PWD" ./...` to keep those directories and have their paths logged on first use. Without `-artifacts` the directories are temporary.
+
+### Allocation measurements during parallel tests
+
+(1.25.0) `testing.AllocsPerRun` now panics while parallel tests are running. Measure allocations from a test that runs serially.
+
+## Deterministic concurrency tests
+
+### Stable `testing/synctest` entry point
+
+(1.25.0) Use `synctest.Test(t, func(t *testing.T) { /* test body */ })` with the callback's `t`. The old `synctest.Run` API requires `GOEXPERIMENT=synctest` in Go 1.25 and is scheduled for removal in Go 1.26.
+
+### `synctest.Wait` and fake time
+
+(1.24-guide) Run Go 1.24 tests with `GOEXPERIMENT=synctest go test` to enable `testing/synctest`. In a `synctest.Run` bubble, once every goroutine is durably blocked, a pending `synctest.Wait` returns before fake time advances. Call `Wait` after sleeping to let any work triggered by the timer settle before asserting on it. The race detector recognizes `Wait` as synchronization.
+
+```go
+package timeout_test
+
+import (
+    "context"
+    "testing"
+    "testing/synctest"
+    "time"
+)
+
+func TestTimeout(t *testing.T) {
+    synctest.Run(func() {
+        ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+        defer cancel()
+
+        synctest.Wait()
+        if err := ctx.Err(); err != nil {
+            t.Fatalf("before timeout, ctx.Err() = %v; want nil", err)
+        }
+
+        time.Sleep(time.Second)
+        synctest.Wait()
+        if err := ctx.Err(); err != context.DeadlineExceeded {
+            t.Fatalf("after timeout, ctx.Err() = %v; want DeadlineExceeded", err)
+        }
+    })
+}
 ```
 
-`pprof -http` opens on the flame graph. The old graph remains at
-`View -> Graph` or `/ui/graph`.
+### Operations that durably block a goroutine
 
-## Concurrency tests and lifecycle
+(1.24-guide) A blocked send or receive counts on nil channels and channels created inside the bubble. A blocked `select` counts only when every case is durably blocking. `time.Sleep`, `sync.Cond.Wait`, and `sync.WaitGroup.Wait` also count. Sending or receiving on a bubble-created channel from outside its bubble panics.
 
-### Synctest bubbles (1.24-guide, 1.25.0)
+A blocked mutex acquisition, an operation blocked on a channel created outside the bubble, or external I/O can keep the bubble from becoming durably blocked. For network tests, create in-memory connections with `net.Pipe` inside the bubble so blocked reads and writes can count.
 
-The experimental `testing/synctest.Run` API introduced behind
-`GOEXPERIMENT=synctest` was replaced by stable `synctest.Test` and `Wait`.
-Do not retain the old `Run` experiment dependency.
+### Bubble shutdown
 
-Within a bubble, `time` uses a fake clock and advances to the next event only
-when every goroutine is durably blocked. Durable operations include nil or
-same-bubble channel operations, selects with only durable cases, `time.Sleep`,
-`sync.Cond.Wait`, and `sync.WaitGroup.Wait`; mutex acquisition and external I/O
-are not durable.
-
-Use in-memory substitutes such as `net.Pipe`. A channel created inside a bubble
-panics if used outside it. The test waits for all bubble goroutines and panics
-on unresolved deadlock, so every background goroutine must exit. `Wait` is
-synchronization understood by the race detector.
-
-### Contexts, structured logs, and allocation checks (1.24.0, 1.25.0)
-
-`T.Context` and `B.Context` are canceled after the test or benchmark finishes
-but before cleanup functions run.
-
-`T.Attr`, `B.Attr`, and `F.Attr` attach key/value attributes to logs and JSON
-events. Their `Output` methods return an indented writer without file and line
-prefixes. `testing.AllocsPerRun` panics if parallel tests are running.
-
-### Persistent artifacts (1.26.0)
-
-`T.ArtifactDir`, `B.ArtifactDir`, and `F.ArtifactDir` return a diagnostic-output
-directory. With `go test -artifacts`, it persists beneath `-outputdir` or the
-current directory and is logged on first use. Otherwise it is temporary and
-removed after the test.
-
-### AddressSanitizer leak reports (1.25.0)
-
-Programs built with `go build -asan` perform leak detection at exit. Use
-`ASAN_OPTIONS=detect_leaks=0` at runtime only when those reports must be
-disabled.
-
-## Removed compatibility declarations
-
-### Final-default-only `GODEBUG` entries (1.27.0)
-
-A removed setting is accepted in a `go.mod` `godebug` entry or `//go:debug`
-comment only when it declares the final default. Asking for the obsolete value
-fails the build rather than restoring old behavior.
-
-## Supported release lines
-
-### Maintenance policy (rolling-2026-08-19)
-
-Go supports the latest two release lines. After Go 1.27.0, those are 1.27 and
-1.26; 1.25 is unsupported. The older supported line's maintenance release is
-Go 1.26.7, issued with `net/http` fixes. Go 1.25.14 carries the same package fix
-for migration laggards, who should move to 1.26 or 1.27.
+(1.24-guide) `synctest.Run` waits for every goroutine in the bubble to exit, so tests must arrange for background goroutines to stop. If all remaining goroutines are durably blocked and advancing the fake clock cannot unblock them, `Run` panics.

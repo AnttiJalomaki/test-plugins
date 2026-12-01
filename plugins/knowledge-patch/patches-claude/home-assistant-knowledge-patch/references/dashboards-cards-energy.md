@@ -1,44 +1,341 @@
 # Dashboards, Cards, and Energy
 
-Use the version attributions on individual entries when exact behavior matters.
+Guidance is grouped by task. Parenthesized labels attribute the source batch; changes from different releases keep their version-specific scope.
 
-## Dashboards and navigation
+## Contents
 
-### Dashboard background controls (2025.1)
+- [Cards and controls](#cards-and-controls)
 
-Dashboard backgrounds now support tiling, transparency, sizing, alignment, and fixed-versus-scrolling behavior.
+- [Charts, history and activity](#charts-history-and-activity)
 
-### Bluetooth diagnostics panel (2025.2)
+- [Dashboards, views and sections](#dashboards-views-and-sections)
 
-The Bluetooth integration's **Configure** page now exposes its options, connection-slot allocation, and an advertisement monitor showing raw advertisements and the local adapter or Bluetooth proxy carrying each connection.
+- [Energy, power and water](#energy-power-and-water)
 
-### Dashboard view headers (2025.3)
+- [Navigation, names and interface tools](#navigation-names-and-interface-tools)
 
-Dashboard views can now have a header containing a title, Markdown- or template-based welcome text, and badges. Headers support responsive, left, or centered alignment; badges appear below the text by default but can be placed above it.
+## Cards and controls
 
-### Experimental Areas dashboard (2025.4)
+### Analog clock card
 
-The experimental Areas dashboard automatically builds an overview and a dedicated page for each configured area using sections and tile cards, grouping entities by domain. Areas and entities can be reordered or hidden, and each area's settings control the temperature and humidity badges shown on its page.
+(2025.9) Choose the analog style in the Clock card editor to display a customizable clock face. [Analog clock](https://www.home-assistant.io/blog/2025/09/03/release-20259/#analog-clock)
 
-### Bluetooth connection visualization (2025.6)
+### Area card control migration
 
-The Bluetooth integration now visualizes devices connected directly or through Bluetooth proxies. It shows both active connections and in-range devices not yet known to Home Assistant.
+(2025.7) Reconfigure controls on existing Area cards after upgrading. The card now supports compact and detailed layouts in Sections dashboards, lets you choose and reorder controls, and can operate covers. [Area card changes](https://www.home-assistant.io/blog/2025/07/02/release-20257/#redesigned-area-card)
 
-### Areas dashboard additions (2025.6)
+### Area card entity controls
 
-The experimental Areas dashboard adds an **Actions** section for scripts, automations, and scenes. Number and button entities and helpers, counters, and timer helpers now appear under **Others**, while **Entertainment** is renamed **Media players**.
+(2026.2) Select individual entities to show as control buttons on an area card. The card also supports separate tap actions for the card and its image. [Area card controls](https://www.home-assistant.io/blog/2026/02/04/release-20262/#pick-specific-entities-in-your-area-card)
 
-### Areas dashboard overview (2025.7)
+### Card auto height and section spacing
 
-The experimental Areas dashboard now uses the redesigned Area cards as a room-by-room control and navigation overview. It remains experimental and subject to change.
+(2026.4) Enable **Auto height** in a card's layout settings to size it to its contents. Heading cards now use auto height by default, and the default gap between section rows is 24 px, so set `ha-view-sections-row-gap: 8px` in your theme to restore the previous spacing. [Card layout changes](https://www.home-assistant.io/blog/2026/04/01/release-20264/#auto-height-for-cards)
 
-### Experimental Home dashboard (2025.9)
+### Card picker favorites
 
-The new optional Home dashboard provides light, climate, security, and media summaries, area browsing, entity favorites, and initial weather and energy cards. It has limited configuration and must be added manually from the dashboard settings.
+(2026.8) Star a card in the card picker's **By card** tab to move it to the top of the list. [Card picker favorites](https://www.home-assistant.io/changelogs/#find-your-favorite-cards-faster)
 
-### Suggested dashboard controls (2025.10)
+### Card visibility conditions
 
-The Home dashboard can suggest commonly used entities by hour, and the same prediction controls can be placed in a manual Sections dashboard with section-level strategy YAML:
+(2026.5) In a card's state or numeric state visibility condition, choose **Current entity** to follow the entity configured on the card. Either condition type can check an entity attribute. [Visibility conditions](https://www.home-assistant.io/blog/2026/05/06/release-20265/#other-noteworthy-changes)
+
+### Clock card
+
+(2025.4) Add a Clock card to display the time on a dashboard. In the card editor you can choose its size, time zone, whether to display seconds, and a 12- or 24-hour format. [Clock card](https://www.home-assistant.io/dashboards/clock/)
+
+### Contextual names on dashboard cards
+
+(2025.11) Where a card offers entity naming options, choose the entity, device, area, or floor name, or combine them. The generated label follows renames, and you can still enter a fixed custom label. [Dashboard entity naming](https://www.home-assistant.io/blog/2025/11/05/release-202511/#naming-entities-on-your-dashboard)
+
+### Custom theme and card CSS variables
+
+(2025.5) Migrate custom themes and cards off the removed Polymer `--paper-*` tokens. For example, replace `--paper-item-icon-color` with `--state-icon-color`, `--paper-font-title_-_font-size` with `--ha-font-size-xl`, and `--code-font-family` with `--ha-font-family-code`. The release notes list the full mappings and removed tokens. [Theme token migration](https://www.home-assistant.io/blog/2025/05/07/release-20255/#backward-incompatible-changes)
+
+### Dashboard card hold and double-tap actions
+
+(2025.4) Configure hold and double-tap actions through the dashboard card editor.
+
+### Dashboard card suggestions
+
+(2026.6) **Add card** opens on **By entity**, where selecting an entity shows compatible card configurations with live previews. Open **By card** to choose a card type directly, and add `getEntitySuggestion` to a custom card's `window.customCards` entry to contribute suggestions under **Community**. [Card picker](https://www.home-assistant.io/blog/2026/06/03/release-20266/#a-friendlier-way-to-add-cards-to-your-dashboard) · [Custom card suggestions](https://developers.home-assistant.io/blog/2026/05/27/custom-card-suggestions)
+
+### Date on the Clock card
+
+(2026.8-2) Enable the date on a Clock card to display it alongside the time. [Clock card](https://www.home-assistant.io/blog/2026/08/05/release-20268/#other-noteworthy-changes)
+
+### Distribution card
+
+(2026.2) Use the **Distribution** card to compare numeric entities that share a domain and device class in a proportional bar, with support for mixing compatible units such as W and kW. Toggle entities in the legend to recalculate the proportions or select a bar segment to open its entity details. [Distribution card](https://www.home-assistant.io/blog/2026/02/04/release-20262/#a-brand-new-card-the-distribution-card)
+
+### Entity card actions
+
+(2026.2) Configure tap, hold, and double-tap actions directly on an Entity card. [Card actions](https://www.home-assistant.io/blog/2026/02/04/release-20262/#other-noteworthy-changes)
+
+### Grouping from the media player card
+
+(2025.6) Use the media player card to join or leave a group directly from the dashboard when the player supports grouping. [Media player grouping](https://www.home-assistant.io/blog/2025/06/11/release-20256/#joinunjoin-groups-of-media-players)
+
+### Heading card button badges
+
+(2026.2) Add buttons alongside heading text with an icon, text, or both. Each button can have a custom color, tap, hold, and double-tap actions, and visibility conditions based on entity states. [Heading card badges](https://www.home-assistant.io/blog/2026/02/04/release-20262/#add-buttons-to-your-heading-card)
+
+### Inline Tile card features
+
+(2025.3) Choose inline placement in the Tile card editor to put a feature to the right of the icon. Inline placement displays only the first configured feature, so use bottom placement when you need several controls visible.
+
+(2026.9) With **Feature position** set to **Inline**, the first feature appears beside the entity name and any additional features appear below in two columns. [Inline features](https://www.home-assistant.io/blog/2026/09/02/release-20269/#new-tile-card-features)
+
+### Logbook card targets
+
+(2025.1) Configure a Logbook card to show events for selected entities, devices, areas, floors, or labels.
+
+### Map card visual configuration
+
+(2026.4) The Map card editor now exposes card-level and per-entity options, including label mode, color, and which attribute to use. [Dashboard changes](https://www.home-assistant.io/blog/2026/04/01/release-20264/#other-noteworthy-changes)
+
+### Markdown card actions
+
+(2026.4) Markdown cards now support tap, hold, and double-tap actions, so the card can navigate, open a URL, or call an action. [Dashboard changes](https://www.home-assistant.io/blog/2026/04/01/release-20264/#other-noteworthy-changes)
+
+```yaml
+type: markdown
+content: Kitchen controls
+tap_action:
+  action: navigate
+  navigation_path: /lovelace/kitchen
+```
+
+### Media player tile controls
+
+(2026.5) Add **Select source** or **Select sound mode** to a media player tile when the player supports them. In the **Playback** feature, choose which controls appear and reorder them. [Media player tile features](https://www.home-assistant.io/blog/2026/05/06/release-20265/#new-tile-card-features-for-media-players)
+
+### Media player tile controls and filters
+
+(2026.6) **Volume slider** and **Volume buttons** gain mute, and **Playback** can include shuffle, repeat, volume up, volume down, and mute. Filter the **Source** and **Sound mode** dropdowns to the options you want available on the tile. [Media player tile additions](https://www.home-assistant.io/blog/2026/06/03/release-20266/#turning-the-media-player-tile-into-a-real-remote)
+
+### Picture Elements state badge names
+
+(2026.1) Set `name` on a `state-badge` element to override the displayed entity name. [State badge](https://www.home-assistant.io/dashboards/picture-elements/#state-badge)
+
+```yaml
+type: picture-elements
+image: /local/floorplan.png
+elements:
+  - type: state-badge
+    entity: sensor.hall_temperature
+    name: Hall temperature
+    style:
+      top: 50%
+      left: 50%
+```
+
+### Picture Elements tap targets
+
+(2026.8-2) Taps on the Picture Elements card go to the nearest icon or label. Tapping the text of a label triggers that label's action. [Picture Elements tap handling](https://www.home-assistant.io/blog/2026/08/05/release-20268/#taps-that-land-where-you-mean-them)
+
+### Shortcut card and badge
+
+(2026.5) Add a Shortcut card or badge to navigate to a dashboard, view, area, or device page, open a URL in a new tab, launch Assist, or perform an action. Navigation shortcuts can inherit the destination's title, icon, and color. [Shortcut setup](https://www.home-assistant.io/blog/2026/05/06/release-20265/#introducing-the-shortcut-card)
+
+### Switch and counter Tile card features
+
+(2025.3) Add a Switch toggle feature to operate a switch entity directly. For a counter helper, add Counter actions to show increment, decrement, or reset buttons.
+
+### Tile bar gauge range
+
+(2025.12) Set `min` and `max` on a Tile card’s bar gauge feature to control the gauge’s displayed range. [Bar gauge options](https://www.home-assistant.io/dashboards/features/#bar-gauge)
+
+```yaml
+min: 0
+max: 50
+```
+
+### Tile card controls
+
+(2025.9) Tile features now include media playback controls, fan direction and oscillation, and valve open/close and position. Add a button with standard or custom text for an automation, script, or button entity, or a date picker for date and datetime entities, including `input_datetime` helpers. [Tile card features](https://www.home-assistant.io/blog/2025/09/03/release-20259/#new-tile-card-features)
+
+(2026.9) Add **Light effect** to select effects and **Vacuum fan speed** to set fan speed from a tile. **Target humidity** also works with climate entities that support humidity control, using the step size reported by the entity. [Tile card features](https://www.home-assistant.io/blog/2026/09/02/release-20269/#new-tile-card-features)
+
+### Tile card icon actions
+
+(2025.3-update-2) A circular background on a Tile card icon indicates that tapping the icon directly performs an action such as toggling a light. [Tile card icon actions](https://www.home-assistant.io/blog/2025/03/05/release-20253/#making-tile-card-interactions-clearer)
+
+### Tile card keyboard navigation
+
+(2025.3-update-2) Use Tab and Shift+Tab to move keyboard focus through Tile cards. [Tile card keyboard navigation](https://www.home-assistant.io/blog/2025/03/05/release-20253/#tiny-interaction-improvements)
+
+### Tile card volume slider
+
+(2025.1) Add the volume slider feature to a Tile card for a media player entity to adjust its volume directly from the dashboard.
+
+### Weather tile forecasts
+
+(2026.6) Add **Temperature forecast** or **Precipitation forecast** to a weather entity's tile. The editor can pin a supported daily, twice-daily, or hourly resolution and toggle day and hour labels, while the precipitation feature can display probability when the provider supplies only that. [Weather tile features](https://www.home-assistant.io/blog/2026/06/03/release-20266/#your-forecast-right-where-you-check-the-weather)
+
+### Wrapping or scrolling dashboard badges
+
+(2025.5) In the dashboard view header settings, choose whether badges wrap onto another line or scroll horizontally. Wrap remains the default. [Dashboard badge behavior](https://www.home-assistant.io/blog/2025/05/07/release-20255/#badges-on-the-dashboard-can-now-be-wrapped-or-scrolled)
+
+## Charts, history and activity
+
+### Activity and synchronized History charts
+
+(2025.10) Open **Activity** for the timeline previously labeled **Logbook**. In the History panel, zooming one chart now applies the same zoom to the other charts for comparison. [Activity](https://www.home-assistant.io/blog/2025/10/01/release-202510/#other-noteworthy-changes) · [History charts](https://www.home-assistant.io/blog/2025/10/01/release-202510/#sync-zooming-charts-in-the-history-panel)
+
+### Activity card state filter
+
+(2025.12) Filter the Activity card by state to show only matching events. [Activity card](https://www.home-assistant.io/dashboards/logbook/)
+
+### Activity details and trace links
+
+(2026.9) Select an Activity row to see the sequence from the initiating event through any automations or scripts to the resulting entity change, with millisecond timestamps. Select a step to open its entity or jump directly to the automation trace. [Activity details](https://www.home-assistant.io/blog/2026/09/02/release-20269/#from-what-changed-to-why-it-changed)
+
+### Activity filter by cause
+
+(2026-11-home-assistant-documentation) Use **Triggered by** in Activity to filter changes by person, automation or script, or integration. Service accounts count as integrations and entries without a known cause appear under **Other**. [Activity filter](https://www.home-assistant.io/blog/2026/11/04/release-202611/#see-what-triggered-it)
+
+### Activity timeline timestamps and causes
+
+(2026.7) The Activity timeline groups entries by day and shows the user, automation trigger, or integration behind a change when available. Select a timestamp in a compact view, such as a card or entity dialog, to switch between absolute and relative time. [Activity timeline](https://www.home-assistant.io/blog/2026/07/01/release-20267/#activity-logbook)
+
+### Annual periods in statistics graphs
+
+(2026.3-update-2) Choose **Year** as the period in the Statistics graph card editor to display annual statistics. [Dashboard changes](https://www.home-assistant.io/blog/2026/03/04/release-20263/#other-noteworthy-changes)
+
+### Chart zoom and pan
+
+(2025.1) Hold Ctrl (Command on macOS) and scroll to zoom a chart, then click and drag to pan.
+
+### Graph card entity colors
+
+(2026.6) Set a color for each entity in History graph and Statistics graph cards through the visual card editor or YAML. [Graph card colors](https://www.home-assistant.io/blog/2026/06/03/release-20266/#other-noteworthy-changes)
+
+### Graph legend and zoom controls
+
+(2025.3) Use the ellipsis to expand an abbreviated legend, or enable the card option to keep the full legend visible. Double-click the graph to zoom, or hold Ctrl (Command on macOS) and select the range to zoom to.
+
+### Keyboard and audio navigation for charts
+
+(2026.9) Tab into a line or bar chart and use the arrow keys to step through data points. A screen reader announces each timestamp and value, and the tone pitch follows the value. Press `H` on the chart to see its shortcuts. [Chart accessibility](https://www.home-assistant.io/blog/2026/09/02/release-20269/#accessibility-for-charts)
+
+### Network graph search
+
+(2026.4-update-2) Use the search box in the ZHA, Z-Wave, or Bluetooth network visualization to locate a device in the graph. [Network visualization](https://www.home-assistant.io/blog/2026/04/01/release-20264/#other-noteworthy-changes)
+
+### Security dashboard activity
+
+(2026.5) With Logbook enabled, the built-in Security dashboard automatically shows a live 24-hour Activity sidebar on wider screens. It includes activity from security entities and people arriving or leaving. [Security activity](https://www.home-assistant.io/blog/2026/05/06/release-20265/#activity-log-on-the-security-dashboard)
+
+### Sources pane in History and Activity
+
+(2026.9) Select floors, areas, devices, or entities and filter them by domain, device class, or integration in **Sources**. Filters are remembered between visits. History requires a target to draw a chart, while Activity also accepts filters on their own. [Sources pane](https://www.home-assistant.io/blog/2026/09/02/release-20269/#a-new-sources-pane-for-history-and-activity)
+
+### Statistics graph link to History
+
+(2026.1) Select the link in the Statistics graph card header to open History with the same entities and time range already selected. [Statistics graph card](https://www.home-assistant.io/dashboards/statistics-graph/)
+
+### Statistics graph per-entity editor
+
+(2026.7-update-2) Open an entity's sub-editor in the Statistics graph card's visual editor to adjust its settings. [Statistics graph editor](https://www.home-assistant.io/blog/2026/07/01/release-20267/#other-noteworthy-changes)
+
+### Tile card trend charts and bar gauges
+
+(2025.9) Add a trend chart to display an entity’s last 24 hours of history. The bar gauge accepts sensors whose unit of measurement is `%`. [Trend chart](https://www.home-assistant.io/blog/2025/09/03/release-20259/#trend-chart) · [Bar gauge](https://www.home-assistant.io/blog/2025/09/03/release-20259/#bar-gauge)
+
+## Dashboards, views and sections
+
+### Area dashboard previews
+
+(2025.8) In the generated Areas dashboard editor, choose whether an area card shows the first camera in the area, the area image, or the area icon. [Area dashboard editor](https://www.home-assistant.io/blog/2025/08/06/release-20258/#area-dashboard-improvements)
+
+### Automatic dashboard sections
+
+(2026-11-home-assistant-documentation) Choose **Automatic section** in a Sections view to add common controls, entities from one device, or entities that match selected types and targets. **Convert to manual section** keeps the current cards and stops automatic updates. [2026.11 release notes](https://www.home-assistant.io/blog/2026/11/04/release-202611/)
+
+### Built-in Home dashboard migration
+
+(2025.12) The built-in **Home** dashboard appears in the dashboard list and stays hidden by default. Existing **Areas** dashboards still work, but creation is closed. Re-add any favorites that disappear when Home migrates from a strategy to a built-in dashboard. [Built-in dashboards](https://www.home-assistant.io/blog/2025/12/03/release-202512/#experimental-dashboards-have-graduated) · [Favorites migration](https://www.home-assistant.io/blog/2025/12/03/release-202512/#home-dashboard-improvements)
+
+### Controls on the Areas dashboard overview
+
+(2025.7) The experimental Areas dashboard now generates its overview with Area cards. Use the controls on each card to operate room devices from the overview or open the area's detailed view. [Areas dashboard overview](https://www.home-assistant.io/blog/2025/07/02/release-20257/#improving-the-areas-dashboard-overview)
+
+### Custom dashboard strategies
+
+(2026.5) Register a custom dashboard strategy from an integration or frontend module to generate a dashboard for the user's installation. [Strategy registration](https://developers.home-assistant.io/blog/2026/04/21/registering-custom-dashboard-strategies)
+
+### Dashboard background controls
+
+(2025.1) Background image settings now cover tiling, transparency, size, and alignment. Choose whether the image scrolls with the page or stays fixed.
+
+### Dashboard background editor
+
+(2026.9) Set a dashboard-wide background from the **Background** tab in the dashboard's detail editor. [Dashboard background](https://www.home-assistant.io/blog/2026/09/02/release-20269/#other-noteworthy-changes)
+
+### Dashboard favorite colors and positions
+
+(2026.4) Add the favorite-colors feature to Tile or Light cards to expose saved light colors and color temperatures. Save cover and valve positions in the entity's more-info dialog, then add them as a card feature, or copy favorites to other entities that support the same modes. [Dashboard favorites](https://www.home-assistant.io/blog/2026/04/01/release-20264/#favorites-on-your-dashboard)
+
+### Dashboard view headers
+
+(2025.3) Add a Markdown header to a dashboard view, with template support and responsive, left, or center alignment. Badges appear below the text by default and can be moved above it, and Sections views can optionally add extra top margin.
+
+### Experimental Areas dashboard
+
+(2025.4) In **Settings > Dashboards > Add Dashboard**, choose **Areas (experimental)** to generate an overview and one page per configured area, with entities grouped by domain. You can show, hide, or reorder areas and entities, and choose the temperature and humidity sensors for each area's badges in its area settings. [Areas dashboard](https://www.home-assistant.io/dashboards/dashboards/#areas-dashboard)
+
+### Experimental Areas dashboard sections
+
+(2025.6) Find scripts, automations, and scenes in **Actions**, and number and button entities, counters, and timers in **Others**. The former **Entertainment** section is now **Media players**. [Areas dashboard changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#iterations-of-the-experimental-area-dashboard)
+
+### Experimental Home dashboard
+
+(2025.9) Add a **Home** dashboard manually in **Settings > Dashboards**. It provides light, climate, security, and media summaries, browsing by area, weather and energy cards, and Favorites that can pin any entity at the top. [Home dashboard](https://www.home-assistant.io/blog/2025/09/03/release-20259/#introducing-the-home-dashboard)
+
+### Floor and area ordering
+
+(2025.12) Use **Settings > Areas, labels & zones > Reorder floors and areas** to drag floors and areas into the order used immediately by all built-in dashboards that show them. [Floor and area ordering](https://www.home-assistant.io/blog/2025/12/03/release-202512/#reorder-areas-and-floors)
+
+### Home dashboard navigation
+
+(2026.1) On mobile, summary cards appear above favorites and areas in the main view. Open the Home dashboard’s **Devices** page to find and control devices without an assigned area. [Mobile navigation](https://www.home-assistant.io/blog/2026/01/07/release-20261/#streamlined-mobile-navigation) · [Devices page](https://www.home-assistant.io/blog/2026/01/07/release-20261/#new-devices-page)
+
+### Home dashboard organization
+
+(2025.11) The Home dashboard combines suggestions and favorites and groups areas by floor. Find the dedicated Lights, Climate, and Security dashboards under **Settings > Dashboards**, where they also show devices without an assigned area. [Home dashboard](https://www.home-assistant.io/blog/2025/11/05/release-202511/#the-new-home-dashboard-keeps-getting-smarter)
+
+### Integration images as dashboard backgrounds
+
+(2025.11) Dashboard backgrounds can use images supplied by an integration. [Dashboard backgrounds](https://www.home-assistant.io/blog/2025/11/05/release-202511/#other-noteworthy-changes)
+
+### Maintenance dashboard
+
+(2026.5) The built-in Maintenance dashboard discovers battery entities automatically, groups them by area, and highlights low batteries. [Maintenance dashboard](https://www.home-assistant.io/blog/2026/05/06/release-20265/#stay-on-top-of-your-batteries-with-the-new-maintenance-dashboard)
+
+### Overview replaces Home as the built-in dashboard name
+
+(2026.2) The former Home dashboard is now called **Overview**, with a default on new installations and a suggestion to switch for existing users who never customized their default view. To build a dashboard using the previous layout, choose **Settings > Dashboards > Create > Overview (legacy)**. [Overview migration](https://www.home-assistant.io/blog/2026/02/04/release-20262/#a-new-way-to-view-your-home)
+
+### Per-calendar dashboard colors
+
+(2026.2) Set colors per calendar for display on dashboard calendar cards. Google Calendar supports this feature. [Calendar colors](https://www.home-assistant.io/blog/2026/02/04/release-20262/#other-noteworthy-changes)
+
+### Section background colors
+
+(2026.4) Enable **Background** in the settings of an individual dashboard section to pick a preset or custom hex color and set its opacity. [Section backgrounds](https://www.home-assistant.io/blog/2026/04/01/release-20264/#background-color-for-your-dashboard-sections)
+
+### Security dashboard alerts and favorites
+
+(2026.9) Edit the built-in Security dashboard to pick which entities can raise an **Alert** or a **Warning**, and which entities to pin in **Favorites**. **Active alerts** appears only while a configured entity needs attention. [Security dashboard](https://www.home-assistant.io/blog/2026/09/02/release-20269/#active-alerts-and-favorites-for-the-security-dashboard)
+
+### Sticky Sections view footers
+
+(2026.3) Add a footer card to a Sections view to keep that card at the bottom of the viewport. [Dashboard changes](https://www.home-assistant.io/blog/2026/03/04/release-20263/#other-noteworthy-changes)
+
+### Suggested dashboard controls
+
+(2025.10) The Home dashboard suggests controls based on prior interactions by hour of day. To add the same suggestions to a manual Sections dashboard, replace the YAML of an entire section with this configuration. [Suggested controls](https://www.home-assistant.io/blog/2025/10/01/release-202510/#dashboards-get-smarter---let-your-home-suggest-what-to-show)
 
 ```yaml
 strategy:
@@ -46,236 +343,166 @@ strategy:
   title: Common controls
 ```
 
-### Activity and entity interfaces (2025.10)
+### System and user default dashboards
 
-The Logbook is renamed **Activity** in the UI. Add-ons now expose switch entities, the thermostat card accepts water-heater entities, history-panel charts synchronize their zoom ranges, and YAML/template editor toolbars provide undo, redo, and copy controls.
+(2025.12) Choose the system default from a dashboard’s menu in **Settings > Dashboards**. Existing per-device defaults reset, and a **User profile** override applies across that user’s devices. Assign a wall tablet its own user if it needs a different default. [Default dashboards](https://www.home-assistant.io/blog/2025/12/03/release-202512/#set-a-system-wide-default-dashboard)
 
-### Contextual dashboard entity names (2025.11)
+### Undo and redo in the dashboard editor
 
-Cards can derive displayed names from an entity, device, area, floor, or a combination of them, while still permitting a custom name. Derived names follow later entity and device renames automatically.
+(2025.12) The dashboard editor can undo and redo up to 75 changes. [Dashboard editor](https://www.home-assistant.io/blog/2025/12/03/release-202512/#undo-and-redo-in-the-dashboard-editor)
 
-### Home dashboard organization (2025.11)
+### Window covers on the Security dashboard
 
-The Home dashboard merges suggested entities and favorites into one smart section and groups areas by floor. Lights, Climate, and Security move to separate built-in dashboards under **Settings > Dashboards**, where they also include devices without an assigned area.
+(2026.3-update-2) The Security dashboard displays automated windows represented by window-type cover entities alongside window and door sensors. [Dashboard changes](https://www.home-assistant.io/blog/2026/03/04/release-20263/#other-noteworthy-changes)
 
-### System-wide and personal default dashboards (2025.12)
+## Energy, power and water
 
-The selected system default dashboard now takes effect immediately for every user and moves to the top of the sidebar. A user can override it in their profile, but that preference follows the user across devices; use separate users when a wall panel and phone need different defaults.
+### Battery charge on the Energy dashboard
 
-### Built-in dashboard migration (2025.12)
+(2026.6) In **Settings > Dashboards > Energy**, add the battery's percentage state-of-charge sensor to show its current charge on the distribution card's **Battery** node and in a dashboard badge. [Battery state of charge](https://www.home-assistant.io/blog/2026/06/03/release-20266/#a-clearer-view-of-your-homes-energy)
 
-The Home dashboard is now a built-in dashboard listed under dashboard settings, though it remains hidden by default. New Areas dashboards can no longer be created because that design evolved into Home; existing Areas dashboards keep working, while existing Home favorites may need to be re-added after migration.
+### Built-in Energy flow diagram
 
-### Dashboard ordering and history (2025.12)
+(2025.8) Use the Energy dashboard’s new Sankey-style view to trace energy from its sources to where it is used. [Energy flow](https://www.home-assistant.io/blog/2025/08/06/release-20258/#energy-flow-on-your-energy-dashboard)
 
-**Settings > Areas, labels & zones > Reorder floors and areas** can set the order used by all built-in dashboards. The dashboard editor also gains undo and redo for up to 75 changes.
+### Capacity-weighted battery charge
 
-### Home dashboard mobile navigation and unassigned devices (2026.1)
+(2026.8) Set individual battery capacities in the Energy dashboard configuration to weight their contribution to the combined state of charge by size. Without capacity settings, the dashboard uses the arithmetic mean. [Combined battery charge](https://www.home-assistant.io/changelogs/#a-combined-battery-level-you-can-trust)
 
-On mobile, summary cards for lights, climate, security, media players, weather, and energy now appear above favorites and areas, replacing the tab-based layout; desktop remains unchanged. A new **Devices** page exposes devices that are not assigned to an area.
+### Custom Energy source names
 
-### Protocol dashboard navigation (2026.1)
+(2026.6) Set names for grid, solar, battery, gas, and water sources in Energy configuration. The names appear on cards, charts, and statistics. [Energy source names](https://www.home-assistant.io/blog/2026/06/03/release-20266/#a-clearer-view-of-your-homes-energy)
 
-Protocol dashboards now appear in a dedicated section directly after the core items on **Settings**. A protocol entry is shown only when its corresponding integration is configured.
+### Derived totals in the Energy dashboard
 
-### Overview becomes the default Home dashboard (2026.2)
+(2026-11-home-assistant-documentation) When adding home consumption, a solar panel, or an individual device, select a power sensor and save to generate or reuse its derived energy sensor. Gas and water flow-rate sensors can likewise generate total sensors. [2026.11 release notes](https://www.home-assistant.io/blog/2026/11/04/release-202611/)
 
-The Home dashboard is renamed **Overview** and becomes the default for new installations; long-time users whose default view was never customized are prompted to opt in. The former customizable Overview remains available as the **Overview (legacy)** dashboard template, while the new Overview surfaces discovered devices, prompts for assigning unassigned devices to areas, and links area edits to primary-sensor configuration.
+### Downstream water meters
 
-### Dashboard section backgrounds (2026.4)
+(2025.12) Add downstream water meters in the Energy dashboard to break out usage for individual consumers such as irrigation or a pool. Use the water Sankey card to see where measured water is used. [Downstream water meters](https://www.home-assistant.io/blog/2025/12/03/release-202512/#downstream-water-meters)
 
-Sections can enable a background using a predefined or custom hex color and an opacity setting. Adjacent sections without backgrounds align automatically with those that have one.
+### Energy chart layouts and period totals
 
-### Dashboard favorites (2026.4)
+(2025.11) Use the icon in the top-right of the devices energy graph to switch between bar and pie layouts. Other energy graphs show the total for the date range selected in the dashboard. [Energy dashboard charts](https://www.home-assistant.io/blog/2025/11/05/release-202511/#energy-pie)
 
-Saved light colors and color temperatures can appear as one-tap Tile and Light card features, while covers and valves can save and expose favorite positions. Favorites can also be copied to other entities that support the same modes.
+### Energy dashboard date picker
 
-### Maintenance and Security dashboards (2026.5)
+(2026.1) Use the date picker fixed at the bottom of the Energy dashboard to switch periods while keeping a graph in view. [Energy dashboard date picker](https://www.home-assistant.io/blog/2026/01/07/release-20261/#energy-dashboard-date-picker)
 
-The new built-in Maintenance dashboard automatically groups battery entities by area and highlights low batteries. On wide screens, the Security dashboard gains a live 24-hour Activity sidebar for security-related entities when Logbook is enabled.
+### Energy dashboard device hierarchy
 
-### Activity timeline (2026.7)
+(2025.4) In the energy configuration, assign a device to its upstream meter when the meter already includes that device's consumption. The Energy dashboard uses the parent-child relationship to avoid counting the child's energy twice.
 
-Activity now presents Logbook data as a day-grouped timeline with state-colored entity icons, backend-provided state text, and cause indicators for people, automations, and integrations. Compact views let the timestamp switch between absolute and relative time, while entity, device, and area contexts omit redundant names.
+### Energy dashboard device labels
 
-## Cards, graphs, and interaction
+(core-changelogs) Individual device labels use device names in the graphs, Sankey diagrams, and configuration list, so readings from devices with identically named sensors are distinguishable. [Energy dashboard labels](https://www.home-assistant.io/changelogs/#other-noteworthy-changes)
 
-### Logbook card targets (2025.1)
+### Energy dashboard live flow
 
-The Logbook card can select events by entity, device, area, floor, or label.
+(2026.3) The **Now** view shows live power, gas flow, and water flow badges and a Sankey chart for water. The dashboard’s **Energy** tab is now **Electricity**, and energy settings have separate **Electricity**, **Gas**, and **Water** tabs. [Energy dashboard](https://www.home-assistant.io/blog/2026/03/04/release-20263/#energy-dashboard-improvements)
 
-### Tile-card media volume (2025.1)
+### Energy dashboard tabs
 
-A Tile card for a media-player entity can add a volume-slider feature for direct volume control.
+(2025.12) The Energy dashboard splits into tabs when water, gas, or power is configured. An energy-only setup keeps the single dashboard. [Energy dashboard layout](https://www.home-assistant.io/blog/2025/12/03/release-202512/#new-energy-layout)
 
-### Tile-card placement and controls (2025.3)
+### Grid and battery power sensor polarity
 
-A Tile card's features can now appear below the card or inline to the right of its icon; only the first feature can be inline, and later features are hidden in that layout. New features add a direct switch toggle and counter increase, decrease, and reset controls.
+(2026.2) The Energy dashboard can use a single inverted-polarity power sensor for the grid or battery. It also accepts separate positive power sensors for grid import and export or for battery charge and discharge. [Energy power sensor formats](https://www.home-assistant.io/blog/2026/02/04/release-20262/#other-noteworthy-changes)
 
-### Tile-card interaction cues (2025.3)
+### Individual energy device order
 
-An icon that directly performs an action now has a circular background, while an icon that opens more information does not. Tile cards also support keyboard navigation with Tab and Shift+Tab.
+(2025.1) Reorder individual devices in the Energy dashboard settings to control their display order.
 
-### Graph legends and zooming (2025.3)
+### Real-time power in the Energy dashboard
 
-Graph legends now appear below the graph and move excess entries behind an ellipsis; dashboard cards can opt to keep the full legend visible. Double-click zooms a graph, while Ctrl/Cmd plus range selection provides controlled zooming.
+(2025.12) Configure power sensors alongside energy sensors for each source or device to show instantaneous consumption and export, with graphs of power throughout the day. [Real-time power monitoring](https://www.home-assistant.io/blog/2025/12/03/release-202512/#real-time-power-monitoring)
 
-### Map marker clustering (2025.3)
+### Thermostat card for water heaters
 
-Map cards now cluster nearby tracked entities; expanding a cluster spiders its markers out with lines back to their original positions. Clustering can be temporarily disabled with a toggle.
+(2025.10) Use a `water_heater` entity in a Thermostat card to control it from a dashboard. [Thermostat card](https://www.home-assistant.io/dashboards/thermostat/)
 
-### Clock card (2025.4)
+### Victron solar forecast in the Energy dashboard
 
-The new Clock card displays the current time and can configure its size, time zone, seconds display, and 12- or 24-hour format.
+(2025.11-update-2) The Energy dashboard can display today’s solar production forecast from Victron Remote Monitoring. [Victron Remote Monitoring](https://www.home-assistant.io/integrations/victron_remote_monitoring)
 
-### Redesigned Area card (2025.7)
+## Navigation, names and interface tools
 
-The Area card now has compact and detailed layouts suitable for Sections dashboards, configurable and reorderable controls, optional camera feeds, and cover controls. Existing Area cards must have their controls reconfigured after upgrading.
+### Android widgets and Android Auto favorites
 
-### Full-screen code editors (2025.7)
+(2025.12) With the Android Companion app 2025.11 or later, open an entity’s more-info dialog and choose **Add to** to create a widget or add an Android Auto favorite. The choices depend on the entity type. [Android entity shortcuts](https://www.home-assistant.io/blog/2025/12/03/release-202512/#add-entities-to-android-widgets-and-favorites)
 
-Every UI YAML and template editor now has a maximize control for full-screen editing; the same control returns it to the embedded view.
+### Collection image helper
 
-### Tile-card and clock features (2025.9)
+(2026.9) Use a folder from a media source to create an image entity that picks a random picture from the folder. Use the entity on a dashboard or as a view background. [Collection image](https://www.home-assistant.io/integrations/collection_image)
 
-Tile cards gain a 24-hour entity trend chart, media-player and volume controls, a percentage-sensor bar gauge, fan direction and oscillation controls, configurable buttons for automation, script, and button entities, valve open/close and position controls, and date controls for date, datetime, and input-datetime entities. The Clock card can now use a customizable analog style.
+### Custom panel safe area
 
-### Distribution card (2026.2)
+(2026.8) Starting in 2026.8.2, set `handle_safe_area: false` on a custom panel if the panel handles safe-area insets itself. [Custom panel option](https://github.com/home-assistant/core/pull/178598)
 
-The new Distribution card renders multiple entity values as a proportional horizontal bar with an interactive legend and more-info links. Combined entities must share a domain and device class, but compatible units such as watts and kilowatts are converted automatically.
+```yaml
+panel_custom:
+  - name: my-panel
+    url_path: my-panel
+    module_url: /local/my-panel.js
+    handle_safe_area: false
+```
 
-### Dashboard card controls (2026.2)
+### Data table search
 
-Heading cards gain icon/text button badges with colors, visibility conditions, and tap, hold, or double-tap actions; Entity cards gain the same interaction actions. Area cards can target individual control entities and configure card or image tap actions, while calendar cards can display configured per-calendar colors, with Google Calendar already supporting them.
+(2025.11-update-2) Use a data table’s search field to search across multiple columns at once. [Data table search](https://www.home-assistant.io/blog/2025/11/05/release-202511/#other-noteworthy-changes)
 
-### Card auto height and section spacing (2026.4)
+### Device and area management from Overview
 
-The visual layout editor can enable content-driven **Auto height** for cards; entities and vertical-stack cards already use it, and heading cards now default to it. The default inter-section row gap increases from 8 to 24 pixels; themes can restore the old spacing with `ha-view-sections-row-gap: 8px`.
+(2026.2) Add discovered devices from **For You**, assign unassigned devices to rooms from **Devices**, or use the **Edit** menu on an area page to change its primary temperature or humidity sensor. [Overview controls](https://www.home-assistant.io/blog/2026/02/04/release-20262/#discovered-devices-at-a-glance)
 
-### Interactive cards and network editors (2026.4)
+### Device firmware column
 
-Markdown cards now support tap, hold, and double-tap actions. The Map card visual editor exposes all card and entity options, and ZHA, Z-Wave, and Bluetooth network graphs gain device search.
+(2026.6-update-2) Enable the **Firmware** column in the Devices table options to see installed firmware versions. The column is hidden by default. [Devices table](https://www.home-assistant.io/blog/2026/06/03/release-20266/#other-noteworthy-changes)
 
-### Shortcut card and badge (2026.5)
+### Devices and services on the integration page
 
-The new Shortcut card and matching badge can navigate to a dashboard, view, area, or device, open a URL, launch Assist, or perform an action. Navigation and Assist targets supply sensible defaults, while labels, descriptions, icons, colors, and horizontal or vertical layout remain customizable.
+(2025.7-update-2) Open an integration’s page to see the devices and services provided by each configuration entry and which belong to each sub-entry. [Integration page](https://www.home-assistant.io/blog/2025/07/02/release-20257/#integration-page-gets-an-overhaul)
 
-### Media-player Tile features (2026.5)
+### Entity filters by device metadata
 
-Media-player Tile cards gain source and sound-mode selectors. Their playback feature can now choose and reorder on/off, play, pause, play/pause, stop, previous, and next controls.
+(2026.8-2) Narrow an entity list by manufacturer, model, or model ID using the entity filter. [Entity filters](https://www.home-assistant.io/blog/2026/08/05/release-20268/#other-noteworthy-changes)
 
-### Vacuum and lawn-mower dialogs (2026.5)
+### Entity picker context and IDs
 
-Redesigned more-info dialogs put battery state and actions in a consistent layout; vacuums also gain a **Clean by area** view for mapping and selecting one or more rooms. Lawn mowers receive the same state-aware layout without the area-cleaning view.
+(2025.5) Entity pickers show device and area names and use that context for search. To show entity IDs again, enable **Display entity IDs in picker** in your user profile. [Entity picker](https://www.home-assistant.io/blog/2025/05/07/release-20255/#picking-entities)
 
-### Entity-first card picker (2026.6)
+### Full-screen YAML and template editing
 
-The add-card dialog now opens on **By entity**, with a floor, area, device, and entity tree plus live previews of compatible cards; **Unassigned**, search, **Browse all cards**, and the unchanged **By card** view cover the remaining paths. Custom cards can contribute suggestions under **Community** by adding `getEntitySuggestion` to their `window.customCards` entry.
+(2025.7) Use the maximize button in the upper-right corner of a code editor to enter or exit full-screen mode. This works throughout the UI, including automation, script, and template editors. [Full-screen editors](https://www.home-assistant.io/blog/2025/07/02/release-20257/#full-screen-code-editors)
 
-### Weather and media-player Tile features (2026.6)
+### Integration detail search
 
-Weather tiles gain temperature and precipitation forecast features with automatic daily, twice-daily, or hourly resolution and optional fixed resolution and labels. Media-player tiles add mute controls, shuffle, repeat, volume up/down, and mute playback buttons, plus filtering for source and sound-mode lists.
+(2026.5-update-2) Use the search box on an integration's detail page to find entries and devices by entry title, device name, manufacturer, model, or area. [Integration search](https://www.home-assistant.io/blog/2026/05/06/release-20265/#other-noteworthy-changes)
 
-## Energy and resource monitoring
+### Live condition testing inside actions
 
-### Smaller energy and power units (2025.1)
+(2026.7) Live condition results now cover conditions nested inside actions, and the dashboard visibility editor shows its condition indicator on mobile. [Live condition testing](https://www.home-assistant.io/blog/2026/07/01/release-20267/#other-noteworthy-changes)
 
-Energy sensors now accept `mWh`, and power sensors now accept `mW`, as units of measurement.
+### Map marker clustering
 
-### Energy device hierarchy (2025.4)
+(2025.3) The Map card groups nearby entity markers and spreads them out as you zoom in. Use the map toggle to temporarily disable clustering.
 
-Energy configuration can define parent-child relationships between devices. When a parent meter's total includes a child's separately measured consumption, the energy dashboard uses the hierarchy to avoid double-counting it.
+### Member controls for light and cover groups
 
-### Opower returned-energy statistics (2025.5)
+(2025.8) Open a light or cover group’s entity information dialog to control its members individually. The group editor also lets you reorder members. [Member controls](https://www.home-assistant.io/blog/2025/08/06/release-20258/#control-individual-members-of-a-group) · [Group ordering](https://www.home-assistant.io/blog/2025/08/06/release-20258/#other-noteworthy-changes)
 
-Opower separates negative consumption and cost into return and compensation statistics. Energy dashboards exporting to the grid must add `Opower {utility name} elec {account number} return` under **Return to grid** and use the corresponding `compensation` statistic for returned-energy compensation.
+### Picker search beyond entities
 
-### Area, group, and energy controls (2025.8)
+(2025.6) The improved search also applies to the area, category, floor, label, user, and device pickers. Device results show the device’s area and integration. [Picker changes](https://www.home-assistant.io/blog/2025/06/11/release-20256/#improving-all-the-pickers)
 
-The Areas dashboard can show an area's first camera, an image, or an icon on its card. Light and cover group dialogs expose controls for individual members, group members can be reordered, and the energy dashboard gains a flow visualization showing energy sources and destinations.
+### Profile-wide sidebar preferences
 
-### Energy dashboard pie charts and totals (2025.11)
+(2025.6) Sidebar order and visibility now follow your user profile across devices. Long-press **Home Assistant** at the top of the sidebar or open the profile’s sidebar settings, then drag entries to reorder them or use the eye icons to hide them. [Sidebar settings](https://www.home-assistant.io/blog/2025/06/11/release-20256/#sidebar-improvements)
 
-The devices energy graph can switch between bar and pie layouts. Energy cards now also show the selected period's total in their top-right corner.
+### Related items in device and entity search
 
-### Real-time power monitoring (2025.12)
+(2026.8.0) Search or open a device or entity to find related scenes, scripts, groups, people associated with person entities, and items that share a label or area. [Related items](https://www.home-assistant.io/blog/2026/08/05/release-20268/#and-a-few-more)
 
-Energy configuration can now associate power sensors with grid imports, exports, sources, and individual devices alongside cumulative energy sensors. The Energy dashboard uses them for current-watt power graphs and live flow visualization.
+### Timestamp entity display formats
 
-### Downstream water meters and dashboard tabs (2025.12)
-
-Downstream water meters can break total water consumption into uses such as irrigation, softening, or pools, including a water Sankey visualization. Configuring water, gas, or power splits the Energy dashboard into resource-specific tabs; energy-only setups retain the existing layout.
-
-### Energy sensor formats and measurement units (2026.2)
-
-Energy configuration can now use one signed power sensor for grid or battery flow, or two positive sensors for import/export or charge/discharge, without a template sensor. Parts per billion (`ppb`) is accepted for sulfur-dioxide sensors and number entities.
-
-### Energy dashboard live-flow view (2026.3)
-
-The **Now** view adds badges for current power consumption, gas flow, and water flow. The second dashboard tab is renamed from **Energy** to **Electricity**, energy configuration is split into **Electricity**, **Gas**, and **Water**, and bar-chart tooltips now include the weekday.
-
-### New energy, climate, and appliance integrations (2026.3)
-
-New integrations add local monitoring for Homevolt batteries, Indevolt storage, and Powerfox Poweropti, plus Hypontech Cloud solar monitoring and Zinvolt battery data. Hegel Amplifier, IntelliClima ventilation, Liebherr refrigeration, MyNeomitis heating, and Trane Local thermostat control are also newly supported.
-
-### Energy dashboard configuration (2026.6)
-
-The Energy dashboard can associate a battery state-of-charge sensor so the percentage appears on the distribution node and a battery badge. Grid, solar, battery, gas, and water sources can also have custom names that propagate to energy cards, charts, and statistics.
-
-### Climate, appliance, and energy capabilities (2026.8.0)
-
-Overkiz adds contact and tilt sensors, towel-dryer controls, and Somfy Thermostat PRO; SwitchBot adds Candle Warmer Lamp, RGBIC Neon Rope Light, and Standing Fan controls; Roborock Q10 gains switches, a map, volume, and do-not-disturb; and Whirlpool adds oven light, cook-mode, and target-temperature controls. Enphase adds ACB battery sensors and sleep/wake controls, MELCloud and MELCloud Home expand heat-pump and energy controls, and Fronius, Tesla Wall Connector, Gardena Bluetooth, Duco, Victron BLE, and Ecowitt add new sensors, options, or device support.
-
-### Capacity-weighted battery charge (2026.8.0)
-
-Energy Dashboard batteries can be assigned capacities so their combined state of charge is weighted by battery size; batteries without capacities continue to use a simple average.
-
-## Search, pickers, and UI organization
-
-### Entity-picker context and IDs (2025.5)
-
-Entity pickers now search and display device and area context. Entity IDs are hidden by default but can be restored with **Display entity IDs in picker** in the user's profile settings.
-
-### Picker search expansion (2025.6)
-
-The improved entity-picker search now also applies to area, category, floor, label, user, and device pickers. The redesigned device picker adds manufacturer logos and styling consistent with the entity picker.
-
-### Profile-synced sidebar (2025.6)
-
-Sidebar ordering and visibility are now edited in a drag-and-drop dialog and stored in the user profile, so the layout follows that user across devices.
-
-### Entity-ID restoration (2025.6)
-
-An entity configuration dialog can reset a renamed entity ID to its original value. A device page's **Recreate entity IDs** command resets all of that device's entity IDs at once.
-
-### Context-rich target picker (2025.11)
-
-The automation target picker now shows the device and area for entities, the number of entities affected by floor and area targets, and expandable details for floors, areas, and devices. This makes broad targets auditable while preserving their ability to adapt when devices are added or removed.
-
-### Redesigned Quick search (2026.2)
-
-`Cmd+K` on macOS or `Ctrl+K` on Windows and Linux opens a unified search across navigation, commands, entities, devices, and areas; arrow keys, Enter, and Escape provide full keyboard control, and mobile can assign it to a gesture. Existing `e`, `d`, and `c` shortcuts open their corresponding Quick search filters, while `a` still opens Assist and `m` creates a My link.
-
-### Dashboard visibility and integration search (2026.5)
-
-Card state and numeric-state visibility conditions can target the card's own entity and can evaluate an entity attribute. Integration detail pages gain a search across entries, devices, names, manufacturers, models, and areas.
-
-### Related-object navigation and creation (2026.6)
-
-Device and area pages gain consolidated links to related objects, while label navigation expands to scenes and scripts. With the purpose-specific Labs preview enabled, an entity, device, or area page can create an automation or script with that object already inserted as a trigger, condition, or action target.
-
-### Dashboard and table controls (2026.6)
-
-Statistics Graph and History Graph cards now support a custom color per entity in both the visual editor and YAML. Helpers, automations, scenes, and scripts can be filtered by label, and the Devices table offers a hidden-by-default firmware column.
-
-### Tools and Cloud navigation (2026.8.0)
-
-**Developer Tools** is renamed **Tools**, and its template editor gains a remembered, resizable side-by-side or stacked editor/result layout. Home Assistant Cloud settings are split into per-feature pages with an overview and a resumable guided setup.
-
-### Entity-ID generation preferences (2026.8.0)
-
-Entity-ID generation now exposes ordering control in the entity editor, letting users choose how ID components are arranged instead of adopting a single area-oriented pattern.
-
-### Dashboard, search, and Activity controls (2026.8.0)
-
-The card picker's **By Card** view supports favorites, Quick search can launch Assist, the Clock card can show a date, and Activity can export CSV or clear and reset its data. Entity filters add manufacturer, model, and model-ID criteria, while related-object results expand to scenes, scripts, groups, backing person records, and objects sharing a label or area.
+(2026.7) Use **Time format** in the visual editor for a timestamp entity on a Tile card, Entities card, or entity badge. Relative timestamps offer short and long formats. [Time formats](https://www.home-assistant.io/blog/2026/07/01/release-20267/#time-format-selection)

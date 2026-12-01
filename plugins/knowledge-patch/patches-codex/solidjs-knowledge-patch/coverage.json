@@ -2,9 +2,9 @@
   "patch": "solidjs-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-22T03:03:34Z",
+  "built_at": "2026-12-01T02:18:33Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "solidstart-1.0.0": {
@@ -17,7 +17,27 @@
       "codex": "gaps",
       "build": "included"
     },
+    "2.0.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "solid-changelog-raw": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "solid-router-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "solidjs-solid-changelog-current": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "solidjs-solid-releases-current": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -27,7 +47,7 @@
       "codex": "gaps",
       "build": "included"
     },
-    "2.0.0": {
+    "2026-11-solid-js-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

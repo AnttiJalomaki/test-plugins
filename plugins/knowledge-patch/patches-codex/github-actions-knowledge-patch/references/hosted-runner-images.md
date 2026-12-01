@@ -2,50 +2,18 @@
 
 ## Windows Server 2025 with Visual Studio 2026
 
-The dedicated `windows-2025-vs2026` label provides a public-preview validation
-path alongside `windows-2025`. Its migration into `windows-2025` was scheduled
-to start June 8, 2026. Use the dedicated label when validating Visual Studio
-2026 explicitly, and verify image status before treating the toolchain as
-stable.
+Select the dedicated preview image with
+`runs-on: windows-2025-vs2026`. The announcement scheduled general
+availability for May 4, 2026 and the start of the `windows-2025`
+migration to Visual Studio 2026 for June 8, 2026. (platform-2026)
 
-```yaml
-jobs:
-  validate:
-    runs-on: windows-2025-vs2026
-    steps:
-      - run: echo test
-```
+## macOS 26 on Intel larger runners
 
-## macOS 26 on Intel
-
-The public-preview macOS 26 Intel image is available to larger runners under
-`macos-26-large`. Select it when Intel architecture is part of the test target;
-do not infer architecture from the macOS release alone.
-
-```yaml
-jobs:
-  intel-test:
-    runs-on: macos-26-large
-    steps:
-      - run: uname -a
-```
+Select the public-preview Intel image for larger runners with
+`runs-on: macos-26-large`. (platform-2026)
 
 ## M2 macOS larger runners
 
-M2-powered macOS runners are generally available under these labels:
-
-- `macos-latest-xlarge`
-- `macos-15-xlarge`
-- `macos-14-xlarge`
-- `macos-13-xlarge`
-
-Use a release-specific label when image movement would harm reproducibility;
-use `macos-latest-xlarge` only when following the latest M2 image is intended.
-
-```yaml
-jobs:
-  build:
-    runs-on: macos-15-xlarge
-    steps:
-      - run: uname -m
-```
+M2-powered larger runners are generally available. Set `runs-on` to
+`macos-latest-xlarge`, `macos-15-xlarge`, `macos-14-xlarge`, or
+`macos-13-xlarge`. (platform-hardening-2025-2026)

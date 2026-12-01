@@ -1,89 +1,148 @@
 # Subscriptions and Streaming Transport
 
-## Deduplication and identity
+## Subscription deduplication and lifetime
 
-### Subscription deduplication can ignore headers (2.3.0)
+### Header exclusions for subscription deduplication
 
-List non-semantic headers under `subscription.deduplication.ignored_headers` so
-their differences do not prevent identical subgraph subscriptions from sharing
-a connection.
+*Apollo Router; source batch: 2.3.0.*
 
-### Subscription deduplication can ignore JWT context (2.15.0)
+Use `subscription.deduplication.ignored_headers` to exclude headers that can vary without changing the subscription's event data. Subscription deduplication defaults to enabled.
 
-Decoded claims participate in identity separately from forwarded headers, so
-`ignored_headers` cannot merge authenticated subscriptions. Set
-`ignore_auth_context: true` only for non-personalized streams. Deduplication
-defaults and overrides can be configured per subgraph.
+```yaml
+subscription:
+  enabled: true
+  deduplication:
+    ignored_headers:
+      - x-transaction-id
+```
 
-## Protocol and error handling
+### Shared WebSocket subscription lifetime
 
-### WebSocket handshakes produce valid GraphQL payloads (2.4.0)
+*Apollo Router; source batch: 2.5.0.*
 
-Handshake-time subscription responses, including coprocessor responses, contain
-the required GraphQL `data` member and pass response validation.
+In WebSocket passthrough mode, a deduplicated subgraph subscription stays open until the last client using it disconnects.
 
-### Subscription errors retain their protocol level (2.6.0)
+### Subscription reconnects after hot reload
 
-For multipart HTTP, a GraphQL error immediately before stream end remains a
-GraphQL error rather than being serialized as fatal transport failure.
+*Apollo Router; source batch: 2.5.0.*
 
-### WebSocket connection errors propagate without an ID (2.7.0)
+Once a reloaded schema or configuration is active, the Router closes existing subscriptions with `SUBSCRIPTION_SCHEMA_RELOAD` or `SUBSCRIPTION_CONFIG_RELOAD`, respectively. Clients can reconnect after either error to use the active schema and configuration.
 
-The Router accepts `graphql-transport-ws` `connection_error` messages containing
-a payload but no `id` and propagates their errors to clients.
+### Self-hosted subscription requirements
 
-### WebSocket handshakes propagate trace context (2.11.0)
+*Apollo Router; source batch: 2.11.0.*
 
-Trace headers are injected into the initial subgraph HTTP upgrade. Individual
-messages on the established WebSocket cannot receive new propagation headers.
+Self-hosted subscriptions are available on every GraphOS plan when the Router connects to GraphOS with an API key and a graph ref.
 
-### Subscription request builders restore plugin compatibility (2.11.0)
+### Subscription deduplication can ignore JWT claims
 
-External plugins/crates can use `SubscriptionTaskParams` with
-`execution::Request` builders again, including in unit tests.
+*Apollo Router; source batch: 2.15.0.*
 
-## Lifecycle and deployment
+Set `ignore_auth_context: true` only for subgraphs whose subscription events are independent of JWT claims, so clients with different claims can share an upstream subscription. The option defaults to `false` and can be set globally under `all` and overridden under `subgraphs`.
 
-### Health-check endpoints can be disabled again (2.3.0)
+```yaml
+subscription:
+  deduplication:
+    all:
+      enabled: true
+    subgraphs:
+      stocks:
+        ignore_auth_context: true
+```
 
-Router 2.3 restores the ability to disable the health endpoint after its 2.0
-conversion into a plugin temporarily lost that behavior.
+### Maximum subscription lifetime
 
-### Self-hosted subscriptions are available on every GraphOS plan (2.11.0)
+*Apollo Router; source batch: 2.15.0.*
 
-Free, Developer, Standard, and Enterprise plans may run subscriptions on a
-self-hosted Router. Because the feature remains licensed, connect the Router to
-GraphOS with API key and graph ref.
+Set `subscription.max_lifetime` to close subscriptions after a fixed duration with terminal error code `SUBSCRIPTION_MAX_LIFETIME_EXCEEDED`. Omit it for an unlimited lifetime.
 
-### Maximum subscription lifetime (2.15.0)
+```yaml
+subscription:
+  enabled: true
+  max_lifetime: 10m
+  mode:
+    callback:
+      public_url: "https://router.example.com/subscription/callback"
+```
 
-`subscription.max_lifetime` closes streams after the configured duration and
-sends terminal `SUBSCRIPTION_MAX_LIFETIME_EXCEEDED`. Unset means unlimited.
+## WebSocket handshakes, headers, and errors
 
-### AWS API Gateway can front multipart subscriptions (2.13.0)
+### WebSocket subscription handshake payloads
 
-AWS REST API Gateway can proxy HTTP multipart subscriptions when response
-transfer mode is configured for streaming.
+*Apollo Router; source batch: 2.4.0.*
 
-## Streaming telemetry
+The Router now returns valid GraphQL payloads during WebSocket subscription handshakes, including `data` where required.
 
-### Open-subscription metrics identify the operation (2.4.0)
+### WebSocket connection errors without an ID
 
-`apollo.router.opened.subscriptions` includes `graphql.operation.name`.
+*Apollo Router; source batch: 2.7.0.*
 
-### Subscription event counter semantics (2.9.0)
+A subgraph WebSocket `connection_error` message with a `payload` can omit `id`. The Router now forwards the underlying connection error to the subscribing client.
 
-`apollo.router.operations.subscriptions.events` counts subscription events but
-not ping, pong, or close. The Router relies on WebSocket ping handling and no
-longer sends duplicate pong before acknowledgement.
+### WebSocket trace propagation
 
-### Streaming termination telemetry (2.14.0)
+*Apollo Router; source batch: 2.11.0.*
 
-Router spans expose `apollo.subscription.end_reason` values `server_close`,
-`subgraph_error`, `heartbeat_delivery_failed`, `client_disconnect`,
-`schema_reload`, or `config_reload`; deferred operations expose
-`apollo.defer.end_reason` as `completed` or `client_disconnect`. Counters cover
-client termination (`apollo.router.operations.subscriptions.terminated.client`),
-subscription rejection (`apollo.router.operations.subscriptions.rejected`), and
-per-subgraph WebSocket closure
-(`apollo.router.operations.subscriptions.terminated.subgraph`).
+The Router injects trace propagation headers into the initial HTTP upgrade request for subgraph WebSocket connections. Propagation is limited to the handshake.
+
+### UTF-8 WebSocket header values
+
+*Apollo Router; source batch: 2.14.0.*
+
+WebSocket connections now accept UTF-8 header values containing non-ASCII characters.
+
+## Multipart subscriptions and deferred responses
+
+### Deferred fetches with renamed query roots
+
+*Apollo Router; source batch: 2.4.0.*
+
+Subgraph fetches for `@defer` now work when the subgraph uses a custom name for its root query type.
+
+### Multipart subscription errors
+
+*Apollo Router; source batch: 2.6.0.*
+
+Multipart HTTP subscriptions now preserve the distinction between GraphQL errors and fatal transport errors. A GraphQL error followed immediately by the end of the subgraph subscription is serialized as a GraphQL error.
+
+### Content length on GraphQL responses
+
+*Apollo Router; source batch: 2.9.0.*
+
+GraphQL responses with a known body size now include `Content-Length`.
+
+### Multipart subscriptions through API Gateway
+
+*Apollo Router; source batch: 2.13.0.*
+
+Set the REST API integration's response transfer mode to streaming to serve HTTP multipart subscriptions through API Gateway.
+
+## Multipart uploads and request compression
+
+### Multipart uploads with Rhai
+
+*Apollo Router; source batch: 2.4.0.*
+
+The Router now preserves the request's `Content-Type` during multipart upload processing when a Rhai script runs.
+
+### Subgraph compression headers in the debugger
+
+*Apollo Router; source batch: 2.11.0.*
+
+The Router automatically sends `accept-encoding` for `gzip`, `br`, and `deflate` on subgraph requests and sets `content-encoding` when request compression is configured under `traffic_shaping`. It adds both headers after the Connectors Debugger captures the request.
+
+### Multipart operation-body timeout
+
+*Apollo Router; source batch: 2.15.0.*
+
+Set `operation_body_timeout` to cap the time spent reading the `operations` field of a multipart upload, returning HTTP 504 with code `GATEWAY_TIMEOUT` on expiry. Leave it unset to use the overall Router timeout for this read.
+
+```yaml
+preview_file_uploads:
+  enabled: true
+  protocols:
+    multipart:
+      enabled: true
+      limits:
+        operation_body_timeout: 5s
+```

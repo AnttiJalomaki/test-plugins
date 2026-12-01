@@ -1,357 +1,322 @@
 # Networking, edge, APIs, and DNS
 
-Use this reference for networking, edge, apis, and dns compatibility details. Entries are grouped by task and service, with their source batch shown inline.
+[Skill index](../SKILL.md)
 
-## VPCs, endpoints, and network connectivity
+## API Gateway
 
-### ACM interface endpoints
+### API Gateway access log destination drift
 
-**Batch:** `2025-12`
+In 2.274.0, CDK synthesizes the CloudWatch Logs access log destination ARN in the form API Gateway reports for a REST `Stage`, preventing persistent drift on that property. [#38816](https://github.com/aws/aws-cdk/issues/38816)
 
-EC2 constructs provide interface VPC endpoint services for ACM and ACM Private CA.
+### API Gateway additionalItems typing
 
-### AgentCore interface endpoints
+In 2.201.0, `apigateway.JsonSchema.additionalItems` accepts a Boolean or a schema. For tuple-style array schemas, use `additionalItems: false` to reject elements beyond the declared entries.
 
-**Batch:** `2025-10`
+### API Gateway HTTP routes backed by SQS
 
-`InterfaceVpcEndpointAwsService` includes `BEDROCK_AGENTCORE` and `BEDROCK_AGENTCORE_GATEWAY`.
+In 2.179.0, use `HttpSqsIntegration` from the API Gateway v2 integrations module to enqueue requests directly from an HTTP API route.
 
-### BYOIP IPv6 for VpcV2
+### API Gateway proxy path parameters
 
-**Batch:** `2025-01`
+Starting in 2.278.0, call `resource.addProxy({ autoConfigurePathParameter: false })` to disable automatic configuration of the greedy `proxy` path parameter on a REST API proxy resource. [#37124](https://github.com/aws/aws-cdk/issues/37124)
 
-`VpcV2` can use bring-your-own-IP IPv6 addressing.
+### Binary media types for OpenAPI REST APIs
 
-### Cloud WAN core-network routes
-
-**Batch:** `2025-11`
-
-EC2 constructs support routes for Cloud WAN core networks.
-
-### Cross-region VPC endpoints
-
-**Batch:** `2025-08`
-
-`AWS::EC2::VPCEndpoint` exposes the `ServiceRegion` property.
-
-### Existing Cloud Map namespaces
-
-**Batch:** `2026-08`
-
-ECS cluster constructs can use existing Cloud Map namespaces.
-
-### MediaConnect L2 constructs
-
-**Batch:** `2026-07`
-
-MediaConnect now has L2 construct support.
-
-### Prefix lists as connection peers
-
-**Batch:** `2025-06`
-
-An EC2 `PrefixList` now implements `IPeer`, so it can be passed directly to connection and security-group rule APIs.
-
-## Amazon CloudFront
-
-### CloudFront certificate diagnostics
-
-**Batch:** `2026-08`
-
-CloudFront warns when `minimumProtocolVersion` is set without a certificate.
-
-### CloudFront Functions JavaScript 2.0 default
-
-**Batch:** `2026-03`
-
-Under its feature flag, CloudFront Functions now default to the JavaScript 2.0 runtime.
-
-### CloudFront gRPC
-
-**Batch:** `2025-02`
-
-CloudFront distributions can be configured for gRPC traffic.
-
-### CloudFront host-header-only origin policy
-
-**Batch:** `2026-07`
-
-CloudFront exposes the `Managed-HostHeaderOnly` managed origin request policy.
-
-### CloudFront HTTP-origin controls
-
-**Batch:** `2025-09`
-
-HTTP origins can select an IP-address type and configure a response-completion timeout.
-
-### CloudFront origin-group selection
-
-**Batch:** `2025-02`
-
-L2 CloudFront distributions and origin groups support origin-group selection criteria.
-
-### CloudFront VPC origins
-
-**Batch:** `2025-02`
-
-CloudFront distributions can use origins hosted inside a VPC.
-
-### Feature-flagged HTTPS redirect distribution
-
-**Batch:** `2025-12`
-
-Under its feature flag, Route 53 patterns' `HttpsRedirect` uses CloudFront `Distribution` as its default distribution implementation.
-
-### Lambda Function URL origin addressing
-
-**Batch:** `2025-10`
-
-CloudFront Lambda Function URL origins accept an `ipAddressType`.
-
-### Versioned CloudFront origin reads
-
-**Batch:** `2025-02`
-
-CloudFront origins support a versioned-read access level.
-
-## Amazon API Gateway
-
-### Additional API Gateway configuration
-
-**Batch:** `2025-11`
-
-`SpecRestApi` accepts `binaryMediaTypes`, and API Gateway v2 `WebSocketStage` accepts `accessLogSettings`.
-
-### API Gateway additional-items typing
-
-**Batch:** `2025-06`
-
-API Gateway `JsonSchema.additionalItems` accepts the JSON Schema-compatible `boolean | JsonSchema` type.
-
-### API Gateway response streaming
-
-**Batch:** `2025-11`
-
-API Gateway constructs support response streaming with a configurable response transfer mode.
-
-### API Gateway REST base properties
-
-**Batch:** `2025-03`
-
-`endpointConfiguration` is now defined on `RestApiBaseProps`.
-
-### API Gateway TLS 1.3 domain policies
-
-**Batch:** `2026-03`
-
-API Gateway domain names support TLS 1.3 security policies.
-
-### API Gateway v2 SQS integrations
-
-**Batch:** `2025-02`
-
-API Gateway v2 integration constructs support SQS.
-
-### API Gateway v2 stage variables
-
-**Batch:** `2025-07`
-
-HTTP and WebSocket API stages support stage variables.
+In 2.222.0, set `binaryMediaTypes: ['image/png']` on `SpecRestApi` to configure which content types the REST API handles as binary.
 
 ### Consolidated Lambda integration permissions
 
-**Batch:** `2025-11`
-
-REST and HTTP API Lambda integrations can opt to consolidate their Lambda permissions.
-
-### Dual-stack API Gateway v2 APIs
-
-**Batch:** `2025-04`
-
-API Gateway v2 constructs support dual-stack HTTP and WebSocket APIs.
+In 2.224.0, REST and HTTP API Lambda integrations can opt in to sharing an invoke permission across methods or routes for the same function. This reduces the number of statements in the function's resource policy. [#36021](https://github.com/aws/aws-cdk/issues/36021)
 
 ### Dual-stack API Gateway v2 domains
 
-**Batch:** `2025-05`
+In 2.196.0, API Gateway v2 custom domain names can be configured for dual-stack addressing to accept both IPv4 and IPv6 traffic.
 
-API Gateway v2 domain names support dual-stack addressing.
+### Dual-stack HTTP and WebSocket APIs
+
+In 2.189.0, API Gateway v2 `HttpApi` and `WebSocketApi` can set `ipAddressType: apigatewayv2.IpAddressType.DUAL_STACK` to accept both IPv4 and IPv6 traffic.
 
 ### Dual-stack REST APIs
 
-**Batch:** `2025-05`
+In 2.195.0, API Gateway REST APIs can use dual-stack endpoint addressing to accept both IPv4 and IPv6 traffic.
 
-API Gateway REST API constructs support dual-stack addressing.
+### Event bus name in HTTP API integrations
 
-### EventBridge PutEvents HTTP API integration
-
-**Batch:** `2026-01`
-
-API Gateway v2 integrations can invoke EventBridge `PutEvents`.
+Starting in 2.253.0, the default parameter mapping for `HttpEventBridgeIntegration` includes `EventBusName`. [#36780](https://github.com/aws/aws-cdk/issues/36780)
 
 ### HTTP API stage access logging
 
-**Batch:** `2025-04`
+In 2.190.0, configure access logging directly on an API Gateway v2 `HttpStage` to record requests to that stage.
 
-API Gateway v2 `HttpStage` supports access logging.
+### Imported API Gateway v2 custom domains
 
-### HTTP APIs as EventBridge targets
+Starting in 2.235.1, `fromDomainNameAttributes()` uses the custom hostname as the imported domain's name. This matters when an API mapping references the imported domain. [#36710](https://github.com/aws/aws-cdk/issues/36710)
 
-**Batch:** `2025-04`
+### Imported HTTP API endpoints
 
-EventBridge target constructs support API Gateway v2 `HttpApi`.
+Upgrade from 2.234.0 to 2.234.1 or later if an imported `HttpApi` fails with `apiEndpoint is not configured on the imported HttpApi` following the interface change. Version 2.234.1 reverts that change. [#36623](https://github.com/aws/aws-cdk/issues/36623)
 
-### Lambda-authorizer roles
+### Invocation roles for API Gateway v2 Lambda authorizers
 
-**Batch:** `2026-04`
+Starting in 2.247.0, configure an IAM role for API Gateway v2 to assume when it invokes a Lambda authorizer. [#35706](https://github.com/aws/aws-cdk/issues/35706)
 
-API Gateway v2 Lambda authorizers support an explicitly configured role.
+### OpenAPI import mode on SpecRestApi
 
-### Private API resource policies
+In 2.192.0, use `mode: apigateway.RestApiMode.MERGE` on `SpecRestApi` to merge the imported API definition. Use `RestApiMode.OVERWRITE` to replace the definition.
 
-**Batch:** `2025-02`
+### REST API endpoint configuration
 
-API Gateway constructs support resource-policy configuration for private APIs.
+In 2.182.0, `endpointConfiguration` moves to `RestApiBaseProps`. A `SpecRestApi` can now set `endpointConfiguration: { types: [apigateway.EndpointType.REGIONAL] }`.
 
-### SpecRestApi deployment mode
+### REST API response streaming
 
-**Batch:** `2025-04`
+In 2.230.0, set `responseTransferMode: apigateway.ResponseTransferMode.STREAM` on a REST API integration to stream the response to the client. [#36155](https://github.com/aws/aws-cdk/issues/36155)
 
-`SpecRestApi` accepts a `mode` property.
+### Shared WebSocket Lambda integrations
 
-### Step Functions REST API JSONata paths
+In 2.270.0, API Gateway WebSocket routes sharing the same Lambda integration receive the Lambda invocation permissions for each route. [#38154](https://github.com/aws/aws-cdk/issues/38154)
 
-**Batch:** `2026-08`
+### TLS 1.3 policies for REST API domains
 
-`CallApiGatewayRestApiEndpoint` supports JSONata expressions for `api_path`.
+Version 2.242.0 adds TLS 1.3 security policy options for API Gateway REST API custom domains. Select the policy on the domain. [#36303](https://github.com/aws/aws-cdk/issues/36303)
 
-### WebSocket API usage plans and API keys
+### WebSocket API schema validation
 
-**Batch:** `2025-08`
+In 2.216.0, set `disableSchemaValidation: true` on `WebSocketApi` to turn off schema validation.
 
-API Gateway v2 L2 constructs now support usage plans and API keys for `WebSocketApi`.
+### WebSocket API usage plans and keys
 
-### WebSocket schema-validation opt-out
+Version 2.212.0 adds usage plans and API keys to the API Gateway v2 `WebSocketApi` L2. Associate the WebSocket stage and client keys with a usage plan, then set `apiKeyRequired: true` on the routes that require a key.
 
-**Batch:** `2025-09`
+### WebSocket stage access logs
 
-WebSocket APIs accept `disableSchemaValidation` to bypass schema validation.
+In 2.222.0, set `accessLogSettings` on `WebSocketStage` to configure the destination and format for access logs. [#34766](https://github.com/aws/aws-cdk/issues/34766)
 
-## Elastic Load Balancing
+## AppSync
+
+### AppSync Events APIs and data sources
+
+Version 2.178.0 adds L2 constructs for deploying a publish/subscribe event API and its channel namespaces.
+
+```ts
+const api = new appsync.EventApi(stack, 'Events', { apiName: 'orders' });
+api.addChannelNamespace('updates');
+```
+
+In 2.193.0, AppSync Events supports data source integrations so channel namespace handlers can call backend services.
+
+### Enhanced metrics for AppSync GraphQL APIs
+
+Version 2.242.0 adds `EnhancedMetricsConfigProperty` support for configuring enhanced metrics on an AppSync GraphQL API. [#35328](https://github.com/aws/aws-cdk/issues/35328)
+
+## CloudFront origins, behaviors, and policies
+
+### CloudFront address family for Lambda Function URL origins
+
+In 2.220.0, set `ipAddressType` on a Lambda Function URL origin to select the address family CloudFront uses when connecting to the function.
+
+### CloudFront distributions for HTTPS redirects
+
+In 2.233.0, enabling the feature flag for `route53-patterns.HttpsRedirect` makes the construct use CloudFront `Distribution` for its redirect endpoint. [#34312](https://github.com/aws/aws-cdk/issues/34312)
+
+### CloudFront gRPC
+
+In 2.180.0, enable `enableGrpc: true` on the cache behavior that serves gRPC. Allow all HTTP methods on that behavior and enable HTTP/2 on the distribution.
+
+### CloudFront HostHeaderOnly origin request policy
+
+Starting in 2.262.0, CDK exposes the `Managed-HostHeaderOnly` origin request policy. Use it when the origin needs the viewer's `Host` header. [#38236](https://github.com/aws/aws-cdk/issues/38236)
+
+### CloudFront HTTP origin port validation
+
+Starting in 2.262.0, `HttpOrigin` checks the ranges of `httpPort` and `httpsPort`, so out-of-range values are caught before deployment. [#37872](https://github.com/aws/aws-cdk/issues/37872)
+
+### CloudFront minimum TLS version warning
+
+Starting in 2.264.0, CDK warns when a CloudFront distribution sets `minimumProtocolVersion` without a viewer certificate. Supply `certificate` to configure a custom minimum TLS version. [#37250](https://github.com/aws/aws-cdk/issues/37250)
+
+### CloudFront missing-object responses
+
+In 2.177.0, add `cloudfront.AccessLevel.LIST` alongside `READ` in an S3 origin's `originAccessLevels` so requests for missing objects can receive HTTP 404.
+
+### CloudFront origin access control signing
+
+Version 2.274.0 adds the `sigv4a` signing protocol and the `always-amz-auth` signing behavior for origin access control. In 2.275.0, an origin access control can combine `SigningProtocol: sigv4a` with `SigningBehavior: always-amz-auth`. [#38629](https://github.com/aws/aws-cdk/issues/38629) [#39196](https://github.com/aws/aws-cdk/issues/39196) [#39216](https://github.com/aws/aws-cdk/issues/39216)
+
+### CloudFront origin timeout validation
+
+CDK 2.267.0 accepts valid `readTimeout` and `keepaliveTimeout` values in `aws-cloudfront-origins` that older releases rejected at synthesis. [#38432](https://github.com/aws/aws-cdk/issues/38432)
+
+### CloudFront origin-group selection
+
+In 2.178.0, use origin-group selection criteria for media-quality-based origin selection on a CloudFront distribution serving MediaPackage content.
+
+### CloudFront reads of versioned S3 objects
+
+In 2.180.0, add `cloudfront.AccessLevel.READ_VERSIONED` to an S3 origin's `originAccessLevels` when the origin needs to retrieve a specific version of an object.
+
+### CloudFront response completion timeout
+
+In 2.216.0, set an origin response completion timeout to cap how long CloudFront waits for the complete origin response.
+
+### CloudFront VPC origins
+
+In 2.180.0, a distribution can use a private load balancer or EC2 instance as a VPC origin. For an existing private ALB, set the behavior's origin to `origins.VpcOrigin.withApplicationLoadBalancer(alb)`.
+
+### Feature-flagged CloudFront Functions runtime
+
+Starting in 2.245.0, the CloudFront Functions runtime feature flag changes the default JavaScript runtime to 2.0 when the function leaves its runtime unspecified. Set the runtime explicitly when a function must stay on 1.0. [#35941](https://github.com/aws/aws-cdk/issues/35941)
+
+### HTTPS redirects for CloudFront behaviors
+
+Version 2.273.0 introduces `REDIRECT_TO_HTTPS` as the default viewer protocol policy for `Distribution` behaviors. Set `viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.ALLOW_ALL` explicitly on a behavior that must continue serving HTTP. [#38721](https://github.com/aws/aws-cdk/issues/38721)
+
+### IP address family for CloudFront HTTP origins
+
+In 2.218.0, configure the IP address type on an HTTP origin to select the address family CloudFront uses to connect to it.
+
+### Lambda Function URL origin permissions
+
+In 2.273.0, CloudFront's Lambda Function URL origin adds the required Lambda permissions when using origin access control. [#35919](https://github.com/aws/aws-cdk/issues/35919)
+
+### Tokenized CloudFront cache policy names
+
+Starting in 2.253.0, `cachePolicyName` can accept unresolved tokens without failing synth-time length validation. [#37751](https://github.com/aws/aws-cdk/issues/37751)
+
+## Load balancers
 
 ### Application Load Balancer JWT verification
 
-**Batch:** `2026-04`
+Starting in 2.247.0, configure an Application Load Balancer listener to verify JWTs before forwarding requests to targets. [#36099](https://github.com/aws/aws-cdk/issues/36099)
 
-Elastic Load Balancing v2 constructs support JWT verification for Application Load Balancers.
+### Default security groups for Network Load Balancers
 
-### Feature-flagged NLB security groups
+In 2.222.0, opt in to the feature flag to have CDK configure a security group by default for a new Network Load Balancer. [#34675](https://github.com/aws/aws-cdk/issues/34675)
 
-**Batch:** `2025-11`
+### Disabling invalid-header dropping on an Application Load Balancer
 
-Under its feature flag, Elastic Load Balancing v2 creates Network Load Balancer security-group settings by default.
+Starting in 2.262.0, you can turn off invalid-header dropping on an existing Application Load Balancer by changing `dropInvalidHeaderFields` from `true` to `false`. [#36483](https://github.com/aws/aws-cdk/issues/36483)
 
-### Load-balancer mTLS CA-name advertisement
+### IPv6 ingress for ALBs without public IPv4
 
-**Batch:** `2025-02`
+In 2.176.0, enable `@aws-cdk/aws-elasticloadbalancingv2:albDualstackWithoutPublicIpv4SecurityGroupRulesDefault` in CDK context so open ALB listeners with `DUAL_STACK_WITHOUT_PUBLIC_IPV4` add IPv6 ingress rules. The unflagged change was reverted in 2.174.0.
 
-Elastic Load Balancing v2 supports `AdvertiseTrustStoreCaNames` for mutual TLS.
+### Load balancer target group health thresholds
 
-### Minimum load-balancer capacity
+In 2.216.0, CDK supports target group health attributes for configuring how many healthy targets a group needs before failover behavior takes effect.
 
-**Batch:** `2025-02`
+### Minimum load balancer capacity
 
-Elastic Load Balancing v2 constructs support minimum Load Balancer Capacity Unit reservations.
+In 2.179.0, a load balancer can reserve a minimum number of capacity units to prepare for an expected traffic increase.
 
 ### Multi-value headers for Lambda target groups
 
-**Batch:** `2025-05`
-
-Elastic Load Balancing v2 Lambda target groups support multi-value headers.
+In 2.196.0, an Application Load Balancer target group with a Lambda target can enable multi-value headers so the integration can carry multiple values for the same header name.
 
 ### Network Load Balancer subnet mappings
 
-**Batch:** `2025-04`
+In 2.190.0, use `subnetMappings` on a `NetworkLoadBalancer` to configure the address for each subnet, such as assigning an Elastic IP to a public subnet mapping.
 
-Elastic Load Balancing v2 constructs support subnet mappings for Network Load Balancers.
+### Regex for load balancer listener conditions
 
-### Target-group health attributes
+Starting in 2.278.0, Application Load Balancer listener rules can use regular expressions in their conditions. [#36384](https://github.com/aws/aws-cdk/issues/36384)
 
-**Batch:** `2025-09`
+### RFC 9151 load balancer security policies
 
-Elastic Load Balancing v2 target groups support health attributes.
+Starting in 2.278.0, choose an RFC 9151 (CNSA 1.0) SSL security policy on an Application Load Balancer HTTPS listener or a Network Load Balancer TLS listener. [#38700](https://github.com/aws/aws-cdk/issues/38700)
 
 ## Route 53 and DNS
 
-### Alias-record TTL diagnostics
+### Accelerated recovery for public hosted zones
 
-**Batch:** `2025-06`
+Starting in 2.251.0, you can opt a Route 53 public hosted zone into accelerated recovery from CDK. [#36358](https://github.com/aws/aws-cdk/issues/36358)
 
-Route 53 `RecordSet` warns when a TTL is supplied together with an alias target.
+### Elastic Beanstalk aliases with token endpoints
 
-### ARecord delete-existing deprecation
+In 2.195.0, an Elastic Beanstalk Route 53 alias target can take an explicit `hostedZoneId` when its endpoint is a token. If omitted, CDK derives the ID from the stack region or endpoint URL.
 
-**Batch:** `2025-08`
+### Route 53 alias record TTL warnings
 
-The delete-existing field on `ARecord` is deprecated.
+In 2.202.0, CDK warns when a `RecordSet` specifies `ttl` with an alias target. Omit `ttl` so the alias uses the target's TTL.
 
-### Gateway endpoint addressing
+### Route 53 ARecord deletion option deprecated
 
-**Batch:** `2026-08`
+In 2.209.0, `route53.ARecord` deprecates `deleteExisting`, which deletes a matching DNS record before creating the managed record. Avoid relying on this option when moving an existing record under stack management.
 
-`GatewayVpcEndpoint` accepts `ipAddressType` and `dnsRecordIpType`.
+### Route 53 CIDR routing
 
-### Restricted Route 53 delegation
-
-**Batch:** `2025-11`
-
-Route 53 `grantDelegation` can restrict the delegated zone names.
-
-### Route 53 accelerated recovery
-
-**Batch:** `2026-04`
-
-Public hosted-zone constructs support accelerated recovery.
+In 2.196.0, use `cidrRoutingConfig` on a Route 53 record to associate it with a CIDR collection location for IP-based DNS routing.
 
 ### Route 53 failover records
 
-**Batch:** `2025-12`
+In 2.233.0, Route 53 record-set constructs support failover routing. Configure primary and secondary records with the same DNS name and record type to let Route 53 switch targets based on health. [#35909](https://github.com/aws/aws-cdk/issues/35909)
 
-Route 53 record-set constructs support failover routing policies.
+### Route 53 Resolver firewall association updates
 
-### SVCB and HTTPS DNS records
+Starting in 2.269.0-alpha.0, `FirewallRuleGroupAssociation` applies `mutationProtection` and `name` on redeployment. A value of `mutationProtection: true` blocks subsequent updates or deletion until protection is disabled, and applying a supplied `name` can replace the association. [#38795](https://github.com/aws/aws-cdk/issues/38795)
 
-**Batch:** `2025-09`
+### Route 53 service binding records
 
-Route 53 provides resource-record classes for SVCB and HTTPS records.
+In 2.216.0, Route 53 has dedicated constructs for SVCB and HTTPS records. Use them to publish service endpoints and connection parameters in a hosted zone.
 
-### Token-safe Elastic Beanstalk aliases
+### Zone-scoped Route 53 delegation grants
 
-**Batch:** `2025-05`
+In 2.225.0, specify the allowed delegated zone names when calling `grantDelegation()` to restrict the grantee to those zones. [#35129](https://github.com/aws/aws-cdk/issues/35129)
 
-Elastic Beanstalk Route 53 targets accept `hostedZoneId` for tokenized endpoints, defaulting it from the stack region or `endpointUrl`.
+## VPC addressing, endpoints, and security groups
 
-## Cross-service networking
+### ACM and Private CA interface endpoints
 
-### Client VPN automatic reconnect
+In 2.233.0, the EC2 interface endpoint service definitions include ACM and ACM Private CA. Choose the corresponding service when adding an interface endpoint for private access from a VPC. [#35890](https://github.com/aws/aws-cdk/issues/35890)
 
-**Batch:** `2025-10`
+### BYOIP IPv6 on VpcV2
 
-EC2 Client VPN endpoint constructs support automatic VPN-session reconnect.
+In 2.177.0, the `VpcV2` construct supports using a bring-your-own IPv6 address range for a VPC.
 
-### EKS load-balancer controller versions
+### Client VPN session reconnection
 
-**Batch:** `2026-06`
+In 2.220.0, a Client VPN endpoint can control whether clients automatically reconnect when their VPN session times out.
 
-`AlbControllerVersion` supports versions 2.8.3 through 3.2.2.
+### Cloud WAN routes
 
-### MediaPackage v2 region and name handling
+In 2.223.0, an EC2 route can target a Cloud WAN core network. Use the core network as the next hop in the VPC route table. [#35008](https://github.com/aws/aws-cdk/issues/35008)
 
-**Batch:** `2026-04`
+### Cross-Region VPC endpoints
 
-MediaPackage v2 resources expose a region attribute and apply additional naming validation.
+In 2.211.0, `ec2.CfnVPCEndpoint` accepts `serviceRegion` for cross-Region PrivateLink connections. For example, use `serviceRegion: 'us-west-2'` on an interface endpoint when its endpoint service is in `us-west-2`.
 
-### Stronger IPeer method types
+### Gateway endpoint address and DNS types
 
-**Batch:** `2026-05`
+Starting in 2.265.0, set `ipAddressType` and `dnsRecordIpType` on a `GatewayVpcEndpoint` to configure the endpoint's IP address family and DNS record type, respectively. [#37900](https://github.com/aws/aws-cdk/issues/37900)
 
-EC2 `IPeer` methods now return specific interfaces instead of `any`, giving callers stricter API contracts.
+### Interface endpoint service definitions
+
+In 2.183.0, `ec2.InterfaceVpcEndpointAwsService` adds service definitions for Location Service, WAFv2, EMR Serverless, and Security Lake for use with `vpc.addInterfaceEndpoint`.
+
+### Prefix lists as security-group peers
+
+In 2.200.0, `ec2.PrefixList` implements `IPeer`. Pass a prefix list directly to an ingress or egress rule, for example `securityGroup.addEgressRule(prefixList, ec2.Port.tcp(443))`.
+
+### Regional NAT gateways
+
+Starting in 2.272.0, CDK supports regional EC2 NAT gateways for VPC egress across Availability Zones. [#36538](https://github.com/aws/aws-cdk/issues/36538)
+
+### Secondary VPC CIDRs outside RFC 1918
+
+Starting in 2.274.0-alpha.0, the EC2 alpha VPC construct accepts valid secondary CIDR blocks outside RFC 1918. [#36873](https://github.com/aws/aws-cdk/issues/36873)
+
+### Stronger security-group peer types
+
+Starting in 2.256.0, `ec2.IPeer` methods return specific interfaces in place of `any`. Check the method return types when implementing a custom peer. [#36637](https://github.com/aws/aws-cdk/issues/36637)
+
+### Subnet CIDRs from VPC IPAM
+
+Starting in 2.278.0, the EC2 `Subnet` construct can allocate its CIDR from a VPC IP Address Manager pool. [#38810](https://github.com/aws/aws-cdk/issues/38810)
+
+### VPC endpoint names in the European Sovereign Cloud
+
+In 2.234.0, the ECR and API Gateway interface VPC endpoint service definitions use the `eu.amazonaws` prefix in `eusc-de-east-1`. [#36471](https://github.com/aws/aws-cdk/issues/36471)
+
+## Batch attribution
+
+Source batches: `2025-01`, `2025-02`, `2025-03`, `2025-04`, `2025-05`, `2025-06`, `2025-08`, `2025-09`, `2025-10`, `2025-11`, `2025-12`, `2026-01`, `2026-03`, `2026-04`, `2026-05`, `2026-07`, `2026-07-2`, `2026-08`, `2026-08-2`, `2026-09-aws-aws-cdk-release-notes`, `2026-10-aws-aws-cdk-release-notes`, `2026-11-aws-aws-cdk-release-notes`, `github-releases`.

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-08-27T07:44:00Z",
+  "generated_at": "2026-12-01T06:01:26Z",
   "aliases": {
     "actions runner": [
       "github-actions-knowledge-patch"
@@ -188,6 +188,9 @@
     "argocd": [
       "argo-cd-knowledge-patch"
     ],
+    "arm cortex m": [
+      "cortex-m-knowledge-patch"
+    ],
     "asp net core": [
       "aspnet-core-knowledge-patch"
     ],
@@ -340,6 +343,12 @@
       "cargo-knowledge-patch",
       "rust-knowledge-patch"
     ],
+    "cargo embed": [
+      "probe-rs-knowledge-patch"
+    ],
+    "cargo flash": [
+      "probe-rs-knowledge-patch"
+    ],
     "cargo knowledge patch": [
       "cargo-knowledge-patch"
     ],
@@ -490,6 +499,15 @@
     "consul knowledge patch": [
       "consul-knowledge-patch"
     ],
+    "cortex m": [
+      "cortex-m-knowledge-patch"
+    ],
+    "cortex m knowledge patch": [
+      "cortex-m-knowledge-patch"
+    ],
+    "cortex m rt": [
+      "cortex-m-knowledge-patch"
+    ],
     "cosign": [
       "sigstore-cosign-knowledge-patch"
     ],
@@ -501,6 +519,15 @@
     ],
     "cran": [
       "r-cran-knowledge-patch"
+    ],
+    "critical section": [
+      "critical-section-portable-atomic-knowledge-patch"
+    ],
+    "critical section portable atomic": [
+      "critical-section-portable-atomic-knowledge-patch"
+    ],
+    "critical section portable atomic knowledge patch": [
+      "critical-section-portable-atomic-knowledge-patch"
     ],
     "cruby": [
       "ruby-knowledge-patch"
@@ -558,6 +585,21 @@
     ],
     "debian linux": [
       "debian-knowledge-patch"
+    ],
+    "defmt": [
+      "defmt-knowledge-patch"
+    ],
+    "defmt knowledge patch": [
+      "defmt-knowledge-patch"
+    ],
+    "defmt logging": [
+      "defmt-knowledge-patch"
+    ],
+    "defmt print": [
+      "defmt-knowledge-patch"
+    ],
+    "defmt rtt": [
+      "defmt-knowledge-patch"
     ],
     "deno": [
       "deno-knowledge-patch"
@@ -718,6 +760,42 @@
     "elixir lang": [
       "elixir-knowledge-patch"
     ],
+    "embassy": [
+      "embassy-knowledge-patch"
+    ],
+    "embassy embedded": [
+      "embassy-knowledge-patch"
+    ],
+    "embassy executor": [
+      "embassy-knowledge-patch"
+    ],
+    "embassy knowledge patch": [
+      "embassy-knowledge-patch"
+    ],
+    "embassy rp": [
+      "raspberry-pi-rp-rust-knowledge-patch"
+    ],
+    "embassy rs": [
+      "embassy-knowledge-patch"
+    ],
+    "embassy stm32": [
+      "stm32-rust-knowledge-patch"
+    ],
+    "embedded hal": [
+      "embedded-hal-knowledge-patch"
+    ],
+    "embedded hal knowledge patch": [
+      "embedded-hal-knowledge-patch"
+    ],
+    "embedded rust testing": [
+      "embedded-test-knowledge-patch"
+    ],
+    "embedded test": [
+      "embedded-test-knowledge-patch"
+    ],
+    "embedded test knowledge patch": [
+      "embedded-test-knowledge-patch"
+    ],
     "engine x": [
       "nginx-knowledge-patch"
     ],
@@ -760,11 +838,23 @@
     "eso": [
       "external-secrets-knowledge-patch"
     ],
+    "esp hal": [
+      "esp-hal-knowledge-patch"
+    ],
+    "esp hal knowledge patch": [
+      "esp-hal-knowledge-patch"
+    ],
     "esp idf": [
       "esp-idf-knowledge-patch"
     ],
     "esp idf knowledge patch": [
       "esp-idf-knowledge-patch"
+    ],
+    "esp rs": [
+      "esp-hal-knowledge-patch"
+    ],
+    "esp rust": [
+      "esp-hal-knowledge-patch"
     ],
     "espressif idf": [
       "esp-idf-knowledge-patch"
@@ -886,15 +976,6 @@
     "gazebo simulator": [
       "gazebo-sim-knowledge-patch"
     ],
-    "gcloud": [
-      "gcp-knowledge-patch"
-    ],
-    "gcp": [
-      "gcp-knowledge-patch"
-    ],
-    "gcp knowledge patch": [
-      "gcp-knowledge-patch"
-    ],
     "gdal": [
       "gdal-knowledge-patch"
     ],
@@ -993,12 +1074,6 @@
     ],
     "google ai gemini": [
       "google-gemini-api-knowledge-patch"
-    ],
-    "google cloud": [
-      "gcp-knowledge-patch"
-    ],
-    "google cloud platform": [
-      "gcp-knowledge-patch"
     ],
     "google gemini api": [
       "google-gemini-api-knowledge-patch"
@@ -1123,6 +1198,18 @@
     "hass": [
       "home-assistant-knowledge-patch"
     ],
+    "heapless": [
+      "heapless-knowledge-patch"
+    ],
+    "heapless knowledge patch": [
+      "heapless-knowledge-patch"
+    ],
+    "heapless rs": [
+      "heapless-knowledge-patch"
+    ],
+    "heapless rust": [
+      "heapless-knowledge-patch"
+    ],
     "helm": [
       "helm-knowledge-patch"
     ],
@@ -1206,6 +1293,9 @@
     ],
     "ios sdk knowledge patch": [
       "ios-sdk-knowledge-patch"
+    ],
+    "iovalkey": [
+      "valkey-knowledge-patch"
     ],
     "iphone sdk": [
       "ios-sdk-knowledge-patch"
@@ -1760,6 +1850,21 @@
     "nomad knowledge patch": [
       "nomad-knowledge-patch"
     ],
+    "nordic nrf rust": [
+      "nordic-nrf-rust-knowledge-patch"
+    ],
+    "nordic nrf rust knowledge patch": [
+      "nordic-nrf-rust-knowledge-patch"
+    ],
+    "nrf hal": [
+      "nordic-nrf-rust-knowledge-patch"
+    ],
+    "nrf rs": [
+      "nordic-nrf-rust-knowledge-patch"
+    ],
+    "nrf52840 hal": [
+      "nordic-nrf-rust-knowledge-patch"
+    ],
     "ntrip": [
       "ntrip-rtklib-knowledge-patch"
     ],
@@ -2025,6 +2130,9 @@
     "polars knowledge patch": [
       "polars-knowledge-patch"
     ],
+    "portable atomic": [
+      "critical-section-portable-atomic-knowledge-patch"
+    ],
     "postgis": [
       "postgis-knowledge-patch"
     ],
@@ -2073,6 +2181,21 @@
     "presto sql successor": [
       "trino-knowledge-patch"
     ],
+    "prettier": [
+      "prettier-knowledge-patch"
+    ],
+    "prettier formatter": [
+      "prettier-knowledge-patch"
+    ],
+    "prettier js": [
+      "prettier-knowledge-patch"
+    ],
+    "prettier knowledge patch": [
+      "prettier-knowledge-patch"
+    ],
+    "prettierjs": [
+      "prettier-knowledge-patch"
+    ],
     "prisma": [
       "prisma-knowledge-patch"
     ],
@@ -2081,6 +2204,12 @@
     ],
     "prisma orm": [
       "prisma-knowledge-patch"
+    ],
+    "probe rs": [
+      "probe-rs-knowledge-patch"
+    ],
+    "probe rs knowledge patch": [
+      "probe-rs-knowledge-patch"
     ],
     "progressive web apps": [
       "service-workers-pwa-knowledge-patch"
@@ -2238,6 +2367,15 @@
     "rails knowledge patch": [
       "rails-knowledge-patch"
     ],
+    "raspberry pi pico rust": [
+      "raspberry-pi-rp-rust-knowledge-patch"
+    ],
+    "raspberry pi rp rust": [
+      "raspberry-pi-rp-rust-knowledge-patch"
+    ],
+    "raspberry pi rp rust knowledge patch": [
+      "raspberry-pi-rp-rust-knowledge-patch"
+    ],
     "ratatui": [
       "ratatui-knowledge-patch"
     ],
@@ -2292,6 +2430,9 @@
     "reactjs": [
       "react-knowledge-patch"
     ],
+    "real time interrupt driven concurrency": [
+      "rtic-knowledge-patch"
+    ],
     "red hat enterprise linux": [
       "rhel-knowledge-patch"
     ],
@@ -2322,6 +2463,21 @@
     "rhel knowledge patch": [
       "rhel-knowledge-patch"
     ],
+    "riscv": [
+      "riscv-embedded-knowledge-patch"
+    ],
+    "riscv embedded": [
+      "riscv-embedded-knowledge-patch"
+    ],
+    "riscv embedded knowledge patch": [
+      "riscv-embedded-knowledge-patch"
+    ],
+    "riscv rt": [
+      "riscv-embedded-knowledge-patch"
+    ],
+    "riscv rust": [
+      "riscv-embedded-knowledge-patch"
+    ],
     "rn": [
       "react-native-knowledge-patch"
     ],
@@ -2349,6 +2505,15 @@
     "ros2 navigation nav2 knowledge patch": [
       "ros2-navigation-nav2-knowledge-patch"
     ],
+    "rp hal": [
+      "raspberry-pi-rp-rust-knowledge-patch"
+    ],
+    "rp2040 hal": [
+      "raspberry-pi-rp-rust-knowledge-patch"
+    ],
+    "rp235x hal": [
+      "raspberry-pi-rp-rust-knowledge-patch"
+    ],
     "rr7": [
       "react-router-knowledge-patch"
     ],
@@ -2366,6 +2531,15 @@
     ],
     "rtcm3 knowledge patch": [
       "rtcm3-knowledge-patch"
+    ],
+    "rtic": [
+      "rtic-knowledge-patch"
+    ],
+    "rtic knowledge patch": [
+      "rtic-knowledge-patch"
+    ],
+    "rtic rs": [
+      "rtic-knowledge-patch"
     ],
     "rtk base": [
       "rtkbase-knowledge-patch"
@@ -2414,6 +2588,12 @@
     ],
     "rust cargo": [
       "cargo-knowledge-patch"
+    ],
+    "rust embedded hal": [
+      "embedded-hal-knowledge-patch"
+    ],
+    "rust embedded riscv": [
+      "riscv-embedded-knowledge-patch"
     ],
     "rust knowledge patch": [
       "rust-knowledge-patch"
@@ -2559,6 +2739,18 @@
     "slsa source": [
       "slsa-knowledge-patch"
     ],
+    "smol tcp": [
+      "smoltcp-knowledge-patch"
+    ],
+    "smoltcp": [
+      "smoltcp-knowledge-patch"
+    ],
+    "smoltcp knowledge patch": [
+      "smoltcp-knowledge-patch"
+    ],
+    "smoltcp rs": [
+      "smoltcp-knowledge-patch"
+    ],
     "software bill of materials": [
       "sbom-spdx-cyclonedx-knowledge-patch"
     ],
@@ -2645,6 +2837,18 @@
     ],
     "ssl": [
       "openssl-tls-knowledge-patch"
+    ],
+    "stm32 hal": [
+      "stm32-rust-knowledge-patch"
+    ],
+    "stm32 rs": [
+      "stm32-rust-knowledge-patch"
+    ],
+    "stm32 rust": [
+      "stm32-rust-knowledge-patch"
+    ],
+    "stm32 rust knowledge patch": [
+      "stm32-rust-knowledge-patch"
     ],
     "storybook": [
       "storybook-knowledge-patch"
@@ -2982,6 +3186,18 @@
     ],
     "v llm": [
       "vllm-knowledge-patch"
+    ],
+    "valkey": [
+      "valkey-knowledge-patch"
+    ],
+    "valkey cli": [
+      "valkey-knowledge-patch"
+    ],
+    "valkey knowledge patch": [
+      "valkey-knowledge-patch"
+    ],
+    "valkey server": [
+      "valkey-knowledge-patch"
     ],
     "vault": [
       "hashicorp-vault-knowledge-patch"

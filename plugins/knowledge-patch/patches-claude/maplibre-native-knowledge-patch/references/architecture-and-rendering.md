@@ -1,184 +1,118 @@
 # Architecture and rendering
 
-Use this reference for core ownership, threading, tile preparation, drawable
-construction, backend support, Linux source builds, and render-fixture tests.
+## Native interfaces, build tooling, and release policy
 
-## Repository and product boundaries (`core-architecture`)
+### Core C++ namespace and include paths
 
-The C++ core lives under `include/mbgl` and `src/mbgl`. Android reaches it
-through JNI, iOS through the shared Objective-C++ Darwin layer, and Node ships
-it as `@maplibre/maplibre-gl-native`. Part of the Qt binding is maintained in
-the separate `maplibre-native-qt` repository.
+Use `mln::` in place of `mbgl::` when building against Android 13.5.1 or iOS 6.29.0. Update core include paths from `mbgl/` to `mln/` when building against Android 13.6.0 or iOS 6.29.0. [Namespace rename](https://github.com/maplibre/maplibre-native/pull/4487) · [Directory rename](https://github.com/maplibre/maplibre-native/pull/4511)
 
-Android, iOS, Node, and Qt release independently. There is no single public
-C++ core version that identifies all four platform releases.
+### Source build tooling
 
-CMake covers platform builds. Bazel is also used for iOS and several core
-desktop targets. A build selects the renderer backend and compiles it together
-with the platform wrapper; they are not independently interchangeable runtime
-components.
+CMake covers Android through Gradle as well as iOS, Linux, Windows, macOS, Node, and Qt. Bazel also supports iOS and several core desktop targets. [Platform documentation](https://maplibre.org/maplibre-native/docs/book/platforms/)
 
-## Map views, observers, and render handoff
+### C++ exception handling in the macOS amalgam archive
 
-### View and observer responsibilities (`core-architecture`)
+The macOS amalgam build at core tag `core-be3f03b86ec5dffc9ecb09ba1478fac84e9f66d0` preserves the run-time type information needed by callers that catch C++ exceptions by type. [Core release](https://github.com/maplibre/maplibre-native/releases/tag/core-be3f03b86ec5dffc9ecb09ba1478fac84e9f66d0)
 
-A platform Map View owns viewport and map configuration but has no rendering
-capability itself. Map observers receive configuration and lifecycle changes,
-including style, camera, idle, and render start/completion events. Rendering
-observers receive frame-level events, which can propagate to map observers.
+### C++23 database file source header
 
-### Android-to-core handoff (`render-pipeline`)
+The `expected-lite` dependency update restores C++23 compatibility for consumers that include `database_file_source.hpp`. [C++23 compatibility change](https://github.com/maplibre/maplibre-native/pull/4474)
 
-The Android Java Map View initializes the device renderer and a JNI-backed
-native Map View peer. That peer wraps the generic Map component. The native
-`MapRenderer` actor carries platform rendering events to the core renderer.
+### Generate the iOS Xcode project
 
-`Transform` stores the combined global camera and viewport state; it does not
-represent one transformation operation. Observer notifications let the
-renderer derive rotation, pitch, projection, resize, and camera transforms.
+To develop the iOS SDK from source, initialize the repository's submodules and install Bazelisk. This checkout pins Bazel 8.6.0 in `.bazelversion`. Run the following from the repository root to generate and open the project with Metal. [iOS contributor setup](https://github.com/maplibre/maplibre-native#ios-1) · [Bazel version pin](https://github.com/maplibre/maplibre-native/pull/4053)
 
-## Threading and tile workers
-
-### Actor and render threading (`core-architecture`)
-
-Core rendering work crosses threads as immutable actor messages, including
-callable messages delivered through typed mailboxes. A worker pool prepares
-tiles while one render loop draws the currently available state. iOS runs that
-loop on the UI thread. Android uses a separate `GLSurfaceView` `GLThread` and
-batches UI changes for it. Each platform supplies the core concurrency
-primitives.
-
-### Worker type contracts (`core-architecture`)
-
-Geometry, raster, and elevation tile workers do not share a worker base class.
-Their matching tile types instead derive from the common `Tile` base. A worker
-is an actor accepting its matching tile type. Its messages may execute on any
-thread, but only one thread may process a given worker instance at a time.
-
-### Geometry work coalescing (`render-pipeline`)
-
-Work is queued per unique geometry tile. Updates received during parsing or
-layout are folded into the newest combined state for the next pass rather than
-replaying every intermediate camera state.
-
-Parsing discovers required glyphs and images. Dependency arrivals can move a
-worker through `NeedsSymbolLayout` or `NeedsParse`. Finalization waits for both
-parsing and symbol dependencies before emitting geometry, resource references,
-and collision metadata.
-
-## Tile cover and render-tree construction (`render-pipeline`)
-
-For a tile source, `RenderSource::update` builds the tile pyramid selected by
-the viewport's tile cover. The render orchestrator then creates an ordered
-render tree from render layers, render sources, and atlas-backed items; it does
-not draw that tree itself. Dirty tile or style state is updated while unchanged
-tiles remain reusable.
-
-The preparation path loads style resources, TileJSON, tiles, glyphs, and
-sprites through the file source and cache, then parses and lays out source data
-layer by layer on workers. Prepared buckets become drawables and are uploaded
-through backend-specific resource builders. Descriptions that end at OpenGL
-buffers predate this abstraction: OpenGL ES, Metal, and Vulkan consume the same
-higher-level prepared tile state.
-
-## Glyph atlas (`core-architecture`)
-
-Glyphs are delivered as 24-pixel signed-distance-field bitmaps in a texture
-atlas packed in a protobuf container. Pixels inside an outline use values
-`192`–`255`; outside pixels use `0`–`191`. The GPU can resize and rotate glyphs
-and render halos from the shared atlas.
-
-## Drawables and backend builders (`render-pipeline`)
-
-Layers feed shader selection, attribute arrays, uniforms or uniform structs,
-and geometry into a backend-specific Builder, which emits Drawables. Shared
-Drawable state owns cross-backend concerns such as transitions and tile
-tracking. Backend subclasses own upload and binding, direct or indirect draws,
-per-frame updates, and resource teardown.
-
-## Shader and render-pass design (`render-pipeline`)
-
-The modular renderer design replaces opaque per-program handling with a
-generic shader representation and a thread-safe registry keyed by well-known
-names. Its contract supports:
-
-- shader source or references to precompiled shaders;
-- named uniforms or uniform structs;
-- calculation shaders; and
-- adding or replacing a shader before a layer requests it.
-
-These are architectural requirements, not a promise that every platform's
-public API exposes each operation.
-
-The same design calls for named, ordered render passes whose outputs may feed
-later passes; empty passes are omitted. Offscreen targets carry size and
-bit-depth settings, allow geometry to choose targets, and support querying or
-snapshotting. Snapshots use callbacks after drawing completes so a
-non-OpenGL backend need not stall the render flow.
-
-## Stable backend matrix (`rendering-platforms`)
-
-| Backend | Stable targets and qualifications |
-| --- | --- |
-| OpenGL ES 3 | Android, Linux, Windows, Linux/Windows Node, and Qt 3; Qt 3 supports only OpenGL |
-| Vulkan | Android and Linux; macOS has a CMake route through MoltenVK |
-| Metal | Stable default and recommended backend on iOS; used by macOS Node since Node 6.0 |
-| WebGPU | Experimental |
-
-Android source builds expose `opengl` and `vulkan` Gradle flavors, setting
-`MLN_WITH_OPENGL=ON` or `MLN_WITH_VULKAN=ON`. The checkout's
-broad-compatibility default is OpenGL. iOS selects Metal in its CMake or Bazel
-configuration.
-
-## Linux OpenGL development build (`rendering-platforms`)
-
-On Ubuntu 22.04 or later, clone submodules and use the `linux-opengl` preset.
-It builds GLFW development tools and can emit static libraries for other C++
-projects. The preset defaults to Wayland and therefore needs
-`libegl1-mesa-dev`. `libsqlite3-dev` is optional because SQLite can be
-vendored.
-
-```bash
-git clone --recurse-submodules -j8 https://github.com/maplibre/maplibre-native.git
-cd maplibre-native
-apt install build-essential clang cmake ccache ninja-build pkg-config
-apt install libcurl4-openssl-dev libglfw3-dev libuv1-dev libpng-dev libicu-dev libjpeg-turbo8-dev libwebp-dev xvfb libegl1-mesa-dev
-cmake --preset linux-opengl
-cmake --build build-linux-opengl --target mbgl-render
+```sh
+bazel run //platform/ios:xcodeproj --@rules_xcodeproj//xcodeproj:extra_common_flags="--//:renderer=metal"
+xed platform/ios/MapLibre.xcodeproj
 ```
 
-## Linux image rendering (`rendering-platforms`)
+### Google Test in Bazel builds
 
-`mbgl-render` accepts a style URL or file and writes a PNG. In a local style,
-address an MBTiles database with an absolute
-`mbtiles:///path/to/data.mbtiles` source URL.
+Bazel test builds resolve Google Test through `bazel_dep`, so a checkout with the vendored dependencies still needs the Google Test module in its Bazel dependency cache for offline builds. [Google Test dependency change](https://github.com/maplibre/maplibre-native/pull/3801)
 
-```bash
-./build-linux-opengl/bin/mbgl-render --style style.json --output out.png
-```
+### External wgpu library in CMake builds
 
-On a remote or containerized host without an X display, install `xvfb` and
-`xauth`, then use a virtual display:
+The CMake presets support linking an externally supplied `wgpu` library when building the WebGPU backend. [CMake presets](https://github.com/maplibre/maplibre-native/blob/main/CMakePresets.json) · [External wgpu linking](https://github.com/maplibre/maplibre-native/pull/4272)
 
-```bash
-xvfb-run -a ./build-linux-opengl/bin/mbgl-render --style style.json --output out.png
-```
+### Android and iOS backports
 
-## Linux render-fixture runner (`rendering-platforms`)
+The Android and iOS SDKs have no LTS releases or fixed release schedule. To backport a fix or feature, open an issue requesting a branch from the target release, then submit a pull request against that branch (for example, `android-10.x.x`) with the change and a changelog entry. [Release policy](https://maplibre.org/maplibre-native/docs/book/release-policy.html#backporting)
 
-The runner compares each fixture's rendered PNG with `expected.png`, leaves
-`actual.png` and `diff.png` beside it, and writes an HTML summary next to the
-manifest. Run the full manifest or narrow it with `--filter`:
+### Compose Multiplatform support
 
-```bash
-./build-linux-opengl/mbgl-render-test-runner --manifestPath metrics/linux-clang8-release-style.json
-./build-linux-opengl/mbgl-render-test-runner --manifestPath metrics/linux-clang8-release-style.json --filter "render-tests/fill-visibility/visible"
-```
+As of August 2025, MapLibre Compose supports Android and iOS, with partial support for desktop and web. [Platform support](https://github.com/maplibre/maplibre-native#compose-multiplatform) · [MapLibre Compose](https://github.com/maplibre/maplibre-compose)
 
-## Release and backport policy (`core-architecture`)
+## Backend selection, threading, and observers
 
-Android and iOS use semantic versioning but have no fixed release cadence or
-LTS releases. For an older-series backport, request the branch, then submit the
-fix and changelog update to a branch named `platform-x.x.x`, for example
-`android-10.x.x`. A release is attempted after merge. Release-workflow changes
-may themselves need backporting for the older branch to publish successfully.
+### Native backend availability
+
+The standalone Linux and Windows targets support OpenGL ES 3. Linux also supports Vulkan, and macOS has a CMake Vulkan build through MoltenVK. The iOS SDK defaults to Metal and selects its backend at compile time through CMake or Bazel. [Platform support](https://maplibre.org/maplibre-native/docs/book/platforms/) · [iOS rendering backends](https://maplibre.org/maplibre-native/docs/book/platforms/ios/ios-rendering-backends.html)
+
+### Android source-build backend flags
+
+For Android source builds, the `opengl` Gradle flavor sets `MLN_WITH_OPENGL=ON` and the `vulkan` flavor sets `MLN_WITH_VULKAN=ON`. The source-build guide lists `opengl` as its default flavor. [Android rendering backends](https://maplibre.org/maplibre-native/docs/book/platforms/android/android-rendering-backends.html)
+
+### Android OpenGL render thread
+
+The Android OpenGL render loop runs on a dedicated thread. If a custom layer draws from state owned by the Android view, pass an immutable snapshot of that state to the render thread. [Android rendering data flow](https://maplibre.org/maplibre-native/docs/book/design/android-map-rendering-data-flow.html)
+
+### Map and rendering observers
+
+Map observers receive style loading, idle, camera, and map-level render lifecycle events. Use a rendering observer for events from the frame rendering loop. [Architecture guide](https://maplibre.org/maplibre-native/docs/book/design/ten-thousand-foot-view.html#observers)
+
+### Vector-tile symbol readiness
+
+Supplying vector-tile data starts preparation, and symbol layout completes once the required glyphs and style images are available. The worker can merge data and style updates for the same tile while it is busy, so intermediate states may be skipped. [Geometry tile worker](https://maplibre.org/maplibre-native/docs/book/design/geometry-tile-worker.html)
+
+## Custom layer registration and rendering
+
+Batch attribution: `2026-10-maplibre-maplibre-native-release-notes`, `2026-11-maplibre-maplibre-native-release-notes`.
+
+### Experimental C API for custom style layers
+
+Android 13.7.1 and iOS 7.0.0 offer an experimental C API in `plugin_api.h` for registering custom style layer types via `mln_plugin_register_v1`. On Android, choose `android-sdk-with-plugin-api`, `android-sdk-opengl-with-plugin-api`, `android-sdk-vulkan-with-plugin-api`, or `android-sdk-vulkan-opengl-with-plugin-api` for your renderer configuration. Each also comes with a `-debug` suffix. On iOS, use the `MapLibre` product from the separate `maplibre/maplibre-ios-with-plugin-api` Swift package. [Plugin API](https://github.com/maplibre/maplibre-native/pull/4612) · [Android artifacts](https://github.com/maplibre/maplibre-native/pull/4770) · [iOS package](https://github.com/maplibre/maplibre-ios-with-plugin-api)
+
+### Android plug-in layer filters, transitions, and depth
+
+In Android 13.8.0, plug-in layer filters can read `global-state`, and property changes take effect immediately unless the property opts in to transitions. Plug-in drawables with read-write depth are depth-tested when the plug-in layer sits above a `fill-extrusion` layer. [Global state](https://github.com/maplibre/maplibre-native/pull/4807) · [Transitions](https://github.com/maplibre/maplibre-native/pull/4808) · [Depth testing](https://github.com/maplibre/maplibre-native/pull/4820)
+
+## Vector data and resource requests
+
+Batch attribution: `android-13.5.0`, `2026-11-maplibre-maplibre-native-release-notes`.
+
+### Binary vector tile delivery (android-13.5.0)
+
+The native core exposes `CustomVectorSource` for supplying vector tiles as binary data. [Binary tile source](https://github.com/maplibre/maplibre-native/pull/4377)
+
+### Cancelled custom geometry requests
+
+In Android 13.8.0 and iOS 7.1.0, custom geometry source callbacks are skipped for tiles whose requests have already been cancelled. [Tile cancellation](https://github.com/maplibre/maplibre-native/pull/4815)
+
+### Local file request errors
+
+In Android 13.8.0 and iOS 7.1.0, failed `file://` requests for missing files or unreadable directories report `Cannot find file <path>` or `Cannot read directory <path>`. On Android this also applies to `asset://` requests. [Local request errors](https://github.com/maplibre/maplibre-native/pull/4930)
+
+### Literal percent signs in local resource paths
+
+Android 13.8.0 and iOS 7.1.0 preserve a `%` that is not followed by two hexadecimal digits in `file://` and `mbtiles://` URLs, as in `file:///data/100%.json`. Android applies the same rule to `asset://` URLs. [Local URL decoding](https://github.com/maplibre/maplibre-native/pull/4926)
+
+### Expired HTTP rate-limit headers
+
+Android 13.8.0 and iOS 7.1.0 retry a rate-limited resource request immediately if the time specified by `Retry-After` or `X-RateLimit-Reset` has already passed. [Rate-limit retries](https://github.com/maplibre/maplibre-native/pull/4923)
+
+## Rendering diagnostics and symbol checks
+
+Batch attribution: `2026-10-maplibre-maplibre-native-release-notes`, `2026-11-maplibre-maplibre-native-release-notes`, `android-13.5.0`.
+
+### Per-frame rendered feature data
+
+On Android 13.7.1, enable `MapLibreMapOptions.featureInfoEnabled(true)` or set `app:maplibre_featureInfoEnabled="true"`. Read per-layer features and screen positions with `RenderingStats.getRenderedFeatures()` in `OnDidFinishRenderingFrameWithStatsListener`, or query counts with `MapLibreMap.getRenderedFeatureCount()`. On iOS 7.0.0, set `MLNMapOptions.featureInfoEnabled`, then use `MLNRenderingStats.frameRenderedFeatures` for per-layer features and bounds or `-[MLNMapView renderedFeatureCountForFeatureID:LayerID:SourceID:]` for counts. [Rendered feature introspection](https://github.com/maplibre/maplibre-native/pull/4460)
+
+### Opt-in symbol guard checks
+
+Android 13.8.0 and iOS 7.1.0 disable symbol guard checks by default. To enable them, set `MLN_SYMBOL_GUARDS=1` before the first map loads. [Symbol guard configuration](https://github.com/maplibre/maplibre-native/pull/4871)
+
+### Style parse error context (android-13.5.0)
+
+Style parse errors identify the affected layer or property in log output. [Parse error logging](https://github.com/maplibre/maplibre-native/pull/4292)

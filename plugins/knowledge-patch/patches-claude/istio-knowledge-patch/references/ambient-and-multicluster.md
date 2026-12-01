@@ -1,145 +1,146 @@
 # Ambient mesh and multicluster
 
-Use this reference for ztunnel enrollment, waypoint behavior, ambient service
-discovery, and remote-cluster routing. Roll out features only after all
-participating ztunnels understand their xDS representation.
+## DNS capture and enrollment
 
-## DNS capture and ambient enrollment
+### Ambient DNS capture overrides
 
-- (`upgrade-1.25`) DNS proxying is enabled by default for newly created ambient
-  workloads. Existing pods gain capture only after restart or CNI startup
-  reconciliation. Set `ambient.istio.io/dns-capture=false` on a pod to opt out.
-- (`upgrade-1.25`) Both TCP and UDP DNS honor pod exclusions such as
-  `traffic.sidecar.istio.io/excludeOutboundIPRanges` and
-  `traffic.sidecar.istio.io/excludeOutboundPorts`.
-- (`1.25.0`) Ambient DNS proxying resolves Kubernetes `ExternalName` Services.
-- (`upgrade-1.29`) Ambient pod iptables or nftables startup reconciliation is
-  enabled by default; set `cni.ambient.reconcileIptablesOnStartup=false` to
-  disable it.
-- (`1.29.0`) Enable retry of transient ambient-enrollment detection failures
-  with `ambient.enableAmbientDetectionRetry` in the istio-cni chart. It is off
-  by default.
-- (`upgrade-1.30`) The CNI agent honors `excludeNamespaces`: existing ambient
-  pods in an excluded namespace are un-enrolled, and new labeled pods are not
-  enrolled.
+(1.25.0) `cni.ambient.dnsCapture` now defaults to `true` for new ambient pods. Set it to `false` or use `compatibilityVersion=1.24` to restore the previous default, and set the pod annotation `ambient.istio.io/dns-capture: "false"` or `"true"` to override the global setting for TCP and UDP port 53.
 
-## Waypoint selection and policy
+### DNS traffic exclusions
 
-- (`1.25.0`) Attach default policies to the `istio-waypoint` `GatewayClass`.
-- (`1.25.0`) Set `istio.io/ingress-use-waypoint` at namespace scope to select
-  ingress waypoint behavior for that namespace.
-- (`1.26.0`) Waypoint proxies process Gateway API `TCPRoute` resources.
-- (`1.28.0`) Waypoints route traffic to remote networks in ambient multicluster
-  meshes.
-- (`1.28.0`) Waypoint Deployments now use the Kubernetes default 30-second
-  termination grace period instead of two seconds.
-- (`1.29.0`) `istioctl waypoint status --wait=false` returns current status
-  without waiting for readiness; `--all-namespaces` lists every namespace.
-- (`1.30.0`) Annotate a waypoint `Gateway` or `GatewayClass` with
-  `ambient.istio.io/xfcc-include-client-identity: "true"` to replace inbound
-  `x-forwarded-client-cert` with a value synthesized from the source workload's
-  ztunnel-provided SPIFFE identity.
-- (`1.30.0`) `WorkloadEntry` status includes `WaypointBound` to report a
-  successful attachment or binding error.
+(upgrade-1.25) TCP and UDP DNS traffic honor pod-level exclusions such as `traffic.sidecar.istio.io/excludeOutboundIPRanges` and `traffic.sidecar.istio.io/excludeOutboundPorts`. This behavior dates to the 1.23 release series.
 
-## Service discovery in ambient mode
+### ExternalName resolution in ambient mode
 
-- (`1.25.0`) Addressless `ServiceEntry` resources receive auto-allocated IPs in
-  `status.addresses` because `PILOT_ENABLE_IP_AUTOALLOCATE` defaults to `true`.
-  Proxies use these addresses only with DNS proxying.
-- (`1.27.0`) Set `PILOT_IP_AUTOALLOCATE_IPV4_PREFIX` and
-  `PILOT_IP_AUTOALLOCATE_IPV6_PREFIX` to choose the CIDR prefixes used by the
-  `ipallocate` controller.
-- (`1.28.0`) ztunnel honors a `WorkloadEntry` port map when the associated
-  Service port is referenced by name.
-- (`1.29.0`) ztunnel uses a canonical Workload Discovery Service for name
-  resolution unless a Service in the client's namespace overrides it. The
-  canonical candidate is a Kubernetes Service or the oldest `ServiceEntry`
-  specifying the hostname.
-- (`1.30.0`) Ambient `ServiceEntry.spec.addresses` may contain CIDRs such as
-  `10.0.0.0/24`; istiod sends them to ztunnel for longest-prefix-match routing.
+(1.25.0) Kubernetes `ExternalName` Services now resolve when ambient DNS proxying is enabled.
 
-## PASSTHROUGH and dynamic DNS
+### Custom ambient enablement labels
 
-- (`upgrade-1.28`) A `ServiceEntry` with `resolution: NONE` becomes the new
-  `PASSTHROUGH` service type. During a mixed-version rollout, an older ztunnel
-  NACKs it. Existing configuration remains, but a new ServiceEntry behaves as
-  absent until ztunnel advances, allowing pass-through without waypoint
-  determination.
-- (`1.28.0`) Wildcard hosts with `resolution: DYNAMIC_DNS` initially require
-  ambient mode, an egress waypoint, and HTTP traffic.
-- (`1.29.0`) Wildcard `DYNAMIC_DNS` hosts can route TLS by SNI without TLS
-  termination when
-  `ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS=true`. This alpha behavior is
-  off by default. Enable it only for trusted clients because SNI selects the
-  route.
-- (`1.30.0`) Sidecars also support wildcard `DYNAMIC_DNS` ServiceEntries for
-  `MESH_INTERNAL` and `MESH_EXTERNAL`, using HTTP Host or TLS SNI routing. The
-  same client-spoofing warning applies.
+(1.27.0) Ambient enrollment now supports customizing the labels that identify workloads for enrollment.
 
-## Service scope and traffic distribution
+### Inbound ambient capture bypass
 
-- (`1.25.0`) Kubernetes `Service.spec.trafficDistribution` and the
-  `networking.istio.io/traffic-distribution` annotation apply across all data
-  planes, not only ztunnel.
-- (`1.27.0`) `PreferSameNode` and `PreferSameZone` are supported. `PreferClose`
-  ignores subzone when choosing nearby endpoints.
-- (`1.27.0`) Alpha `MeshConfig.serviceScopeConfigs` selectors mark services or
-  namespaces local or global. Local services are discoverable only within the
-  cluster; global services are mesh-wide. The same selectors decide which
-  workloads are shared and drive waypoint cluster/listener configuration,
-  including east-west gateways.
-- (`1.30.0`) Set `networking.istio.io/traffic-distribution` on a namespace to
-  provide a default inherited by Services without their own distribution
-  setting.
+(1.29.0) On an ambient pod, `ambient.istio.io/bypass-inbound-capture: "true"` now bypasses capture for inbound passthrough connections while keeping inbound HBONE working.
 
-## Cross-network and remote-cluster routing
+## Waypoint selection, policies, and lifecycle
 
-- (`1.27.0`) A remote-cluster installation can run a local injector while
-  receiving xDS from the primary. With `profile=remote`, set
-  `.Values.istiodRemote.enabledLocalInjectorIstiod=true` and
-  `.Values.global.remotePilotAddress="${DISCOVERY_ADDRESS}"`.
-- (`1.28.0`) The istiod chart creates `EndpointSlice` rather than `Endpoints`
-  for remote-istiod installations.
-- (`1.29.0`) Ambient ingress gateways can reach exposed remote backends when
-  `AMBIENT_ENABLE_MULTI_NETWORK_INGRESS=true`; the flag defaults to `false`.
-- (`1.30.0`) With `AMBIENT_ENABLE_MULTI_NETWORK`, east-west gateways expose
-  non-HBONE TLS passthrough ports through Gateway API resources.
-- (`1.30.0`) Set `PILOT_MULTICLUSTER_KUBECONFIG_PATH` to a mounted directory for
-  filesystem-backed cluster registrations. istiod watches `.yaml` and `.yml`
-  keys and updates registrations dynamically; this takes precedence over
-  `LOCAL_CLUSTER_SECRET_WATCHER`.
-- (`1.29.0`) Monitor `istiod_remote_cluster_sync_status`, a Pilot gauge for
-  remote-cluster synchronization.
-- (`1.30.0`) `global.enableReaderRBAC` controls the reader service account,
-  `ClusterRole`, and `ClusterRoleBinding` used by the remote-secret workflow.
-  It defaults to `true`; set it to `false` on both base and istiod charts to
-  disable all split resources.
+### Waypoint policy defaults through GatewayClass
 
-## Cross-network telemetry
+(1.25.0) Policies in the mesh root namespace can target the `istio-waypoint` GatewayClass to supply defaults for waypoints. Use this attachment in the policy spec.
 
-- (`1.29.0`) Set `AMBIENT_ENABLE_BAGGAGE=true` on Pilot to enable
-  waypoint-generated baggage for cross-network source and destination labels.
-  Waypoint support is off by default. ztunnel baggage is on by default and is
-  controlled by ztunnel `ENABLE_RESPONSE_BAGGAGE`.
-- (`1.29.0`) Waypoint spans expose source and destination workload and namespace
-  tags, including `istio.source_workload`, `istio.source_namespace`,
-  `istio.destination_workload`, `istio.destination_namespace`, and the
-  `istio.downstream.*` and `istio.upstream.*` workload/namespace pairs.
-- (`1.30.0`) Baggage peer-metadata discovery is disabled on TLS or PROXY
-  traffic-policy routes so it cannot interfere with those policies. Peer
-  metadata can therefore be incomplete for multicluster telemetry on those
-  routes.
+```yaml
+targetRefs:
+- group: gateway.networking.k8s.io
+  kind: GatewayClass
+  name: istio-waypoint
+```
 
-## Ambient security behavior
+### Namespace-level ingress waypoint selection
 
-- (`1.25.0`) Multiple port-level `STRICT` rules in ambient
-  `PeerAuthentication` enforce strict mTLS; their combined evaluation no longer
-  becomes permissive.
-- (`upgrade-1.29`) Do not enable
-  `AMBIENT_ENABLE_DRY_RUN_AUTHORIZATION_POLICY=true` until all ztunnels are at
-  least 1.29. Older instances fully enforce intended dry-run policies.
-- (`1.30.0`) On EKS branch-ENI pods, enabled-by-default
-  `AMBIENT_ENABLE_AWS_BRANCH_ENI_PROBE` sends kubelet probes through the veth
-  pair instead of the VPC fabric.
+(1.25.0) Set `istio.io/ingress-use-waypoint=true` on a namespace to opt its waypoint-bound services into waypoint processing for ingress traffic.
 
+### TCPRoute on waypoints
+
+(1.26.0) Ambient waypoint proxies now support Gateway API `TCPRoute` resources.
+
+### Waypoint termination grace period
+
+(1.28.0) Generated waypoint Deployments now use the Kubernetes default termination grace period of 30 seconds. The previous hard-coded value was 2 seconds.
+
+### WorkloadEntry waypoint binding status
+
+(1.30.0) Check the `WaypointBound` condition on a `WorkloadEntry` to see whether it is attached to its waypoint or whether binding failed.
+
+### Routes and policies for agentgateway canaries
+
+(2026-09-istio-release-notes) In 1.31.1, an agentgateway waypoint referenced only by a service's `istio.io/use-waypoint-canary` label receives the routes and policies attached to that service.
+
+### Namespace visibility for canary waypoints
+
+(2026-09-istio-release-notes) In 1.31.1, a `ServiceEntry` with `serviceEntryVisibility` set to `NAMESPACE` can use a canary waypoint only in its own namespace. The primary waypoint follows the same rule.
+
+## Ambient service discovery and egress
+
+### Ambient WorkloadEntry addresses
+
+(1.26.0) Ambient mode now accepts fully qualified domain names as `WorkloadEntry` addresses.
+
+### Named Service ports for WorkloadEntries
+
+(1.28.0) Ztunnel now uses a `WorkloadEntry` port map when resolving a named port for a Kubernetes Service.
+
+### Ambient ServiceEntry passthrough
+
+(1.28.0) Ambient mode now handles a `ServiceEntry` with `resolution: NONE` as passthrough. It uses the client's original destination address as the backend.
+
+### CIDR ServiceEntries in ambient mode
+
+(1.30.0) Add a CIDR such as `10.0.0.0/24` to a `ServiceEntry`’s `spec.addresses` to route matching destinations through ztunnel. When ranges overlap, ztunnel uses the longest matching prefix.
+
+### Canonical services in ztunnel
+
+(1.29.0) For name resolution, ztunnel prefers a Workload Discovery service in the client's namespace. Otherwise it uses the canonical service for that hostname, which comes from a Kubernetes `Service` if one exists or the oldest matching `ServiceEntry`.
+
+### Wildcard DNS resolution for ambient egress
+
+(1.28.0) A `ServiceEntry` can pair a wildcard host such as `*.example.com` with `resolution: DYNAMIC_DNS`. In 1.28 this works for HTTP traffic in ambient mode through a waypoint configured as an egress gateway.
+
+### Wildcard DNS routing for TLS
+
+(1.29.0) A wildcard `ServiceEntry` with `DYNAMIC_DNS` can now route TLS by SNI while leaving the connection encrypted. This alpha feature requires `ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS=true` and should be used with trusted clients because they supply the SNI.
+
+```yaml
+spec:
+  hosts:
+  - "*.example.com"
+  location: MESH_EXTERNAL
+  ports:
+  - number: 443
+    name: tls
+    protocol: TLS
+  resolution: DYNAMIC_DNS
+```
+
+### Dynamic DNS in IPv6-only clusters
+
+(2026-09-istio-release-notes) In 1.31.1, `ALLOW_ANY_DYNAMIC_DNS` traffic works in IPv6-only clusters because Envoy can reach the local DNS proxy over IPv6.
+
+## Multicluster discovery and cross-network routing
+
+### Ambient multicluster service scope
+
+(1.27.0) Use the alpha `ServiceScope` support in `MeshConfig` to make individual services or services in a namespace local or global. Selectors in `serviceScopeConfigs` control which services and workloads the data plane discovers, including what waypoints and east-west gateways expose. Local services are discoverable within their own cluster, and global services are discoverable across clusters.
+
+### Waypoint routing across networks
+
+(1.28.0) Ambient waypoints can now route to remote networks in a multicluster mesh.
+
+### Ambient ingress across networks
+
+(1.29.0) Set `AMBIENT_ENABLE_MULTI_NETWORK_INGRESS=true` on Istiod to let ingress gateways route to exposed backends in remote networks of an ambient multicluster mesh. It defaults to `false`.
+
+### East-west gateway listeners for ambient and sidecar traffic
+
+(1.30.0) With `AMBIENT_ENABLE_MULTI_NETWORK=true`, an east-west gateway can expose ports other than HBONE using Gateway API TLS passthrough listeners.
+
+(2026-11-istio-release-notes) In 1.31.4 and 1.32.0, enable `AMBIENT_ENABLE_MULTI_NETWORK=true` to let a Gateway of class `istio-east-west` serve sidecar multi-network traffic alongside HBONE. Use a TLS passthrough listener on port `15443`, or set the listener option `gateway.istio.io/listener-protocol: auto-passthrough` on another port.
+
+### HBONE HTTP/2 flow-control windows
+
+(1.30.0) Set `PILOT_HBONE_INITIAL_STREAM_WINDOW_SIZE` and `PILOT_HBONE_INITIAL_CONNECTION_WINDOW_SIZE` on Istiod to tune the initial HTTP/2 flow-control windows of HBONE CONNECT upstream clusters for waypoints and east-west gateways.
+
+### Filesystem-backed multicluster kubeconfigs
+
+(1.30.0) Set `PILOT_MULTICLUSTER_KUBECONFIG_PATH` on Istiod to watch a mounted directory for `.yaml` and `.yml` kubeconfigs and update remote cluster registrations as they change. This setting takes precedence over `LOCAL_CLUSTER_SECRET_WATCHER`.
+
+### Local sidecar injection in remote clusters
+
+(1.27.0) With the remote profile, a worker cluster can run its own Istiod for sidecar injection while the primary cluster still serves xDS. Use these Helm values for the worker and set `remotePilotAddress` to the primary discovery address.
+
+```yaml
+profile: remote
+istiodRemote:
+  enabledLocalInjectorIstiod: true
+global:
+  remotePilotAddress: "192.0.2.10"
+```

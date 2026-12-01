@@ -1,129 +1,240 @@
 # Monitoring, Selection, and Troubleshooting
 
-## Read reachability and selection state
+## Command access and UDP compatibility
 
-`chronyc sources` prints `Reach` as an eight-bit poll history in octal. A set bit means that a valid NTP response or refclock sample arrived. It does not mean that the sample passed every synchronization test.
+### UDP and Unix command sockets (chrony-4.6-configuration-reference)
+
+`cmdport 0` closes the UDP monitoring socket, including loopback access for unprivileged local callers. `bindcmdaddress /` disables the Unix socket, and remote UDP monitoring requires both a non-loopback bind address and a matching `cmdallow` rule.
+
+### Choosing commands and handling UDP default changes (4.7; chrony-4.7-configuration-reference; chrony-4.9-configuration-reference)
+
+Use `opencommands` to choose which monitoring commands chronyd accepts over the network. For example, expose only `tracking` to clients already permitted by `cmdallow`.
+
+```conf
+opencommands tracking
+```
+
+Chrony 4.7 enables `activity`, `manual`, `rtcdata`, `serverstats`, `smoothing`, `sourcename`, `sources`, and `tracking` by default. The opt-in commands `authdata`, `clients`, `ntpdata`, `selectdata`, and `sourcestats` can produce `Invalid command` or `Bad reply from daemon` when `chronyc` and `chronyd` use different protocol versions.
+
+```conf
+opencommands tracking ntpdata
+```
+
+Chrony 4.9 enables `sourcestats` by default over UDP and makes `serverstats` opt-in through `opencommands`. This list restores the earlier set of commands, and `serverstats` can fail when chronyc and chronyd use different protocol versions.
+
+```conf
+opencommands activity manual rtcdata serverstats smoothing sourcename sources tracking
+```
+
+### Binding server and monitoring sockets by interface
+
+Chrony 4.0 adds `binddevice` for the NTP server socket and `bindcmddevice` for the UDP monitoring socket. Specify interface names to constrain each socket to the intended network.
+
+```conf
+binddevice eth0
+bindcmddevice eth1
+```
+
+## Command connections, privileges, and scripting
+
+### Forcing the Unix command connection
+
+Chronyc defaults to trying its compiled-in Unix socket path, then UDP on `127.0.0.1` and `::1`, and accepts a comma-separated fallback list in `-h`. Pass a single socket path, such as `-h /var/run/chrony/chronyd.sock`, for commands that would return `Not authorised` over UDP even from localhost.
+
+### Dropping chronyc root privileges (4.8)
+
+When started as root, `chronyc -u` drops privileges to the specified account. The configure script sets the build's default account. This example uses an existing `chrony` account.
 
 ```sh
-chronyc sources -v
-chronyc selectdata -v
+sudo chronyc -u chrony tracking
 ```
 
-In `selectdata`, uppercase `S` indicates one of two conditions:
+### Hidden chronyc client socket (4.8)
 
-- The source has only measurements older than reachable sources.
-- The source has exceeded its configured `maxunreach` poll limit.
+In chrony 4.8, chronyc now hides the Unix socket it creates for local commands to reduce exposure when changing the socket's permissions.
 
-The `maxunreach` default is 100000. Even before reaching that limit, an unreachable source remains selected only while it has a sample newer than the oldest sample from any reachable source.
+### Delimiting responses in scripts
 
-## Connect the exporter through the command socket
-
-The chrony exporter normally queries `[::1]:323`. If `cmdport 0` disables the network command port, point it at the Unix socket instead:
+Use `-e` to end each response with a line containing a single dot, including when you run several commands with `-m`.
 
 ```sh
-chrony_exporter --chrony.address=unix:///run/chrony/chronyd.sock \
-  --collector.sources.with-ntpdata --collector.chmod-socket
+chronyc -c -e -m tracking 'sources -a'
 ```
 
-The extended `ntpdata` source collector requires a socket connection. The exporter must run as root or as the chrony user. A root-run exporter also needs `--collector.chmod-socket`.
+### Adjusting command timeouts
 
-## Calculate an absolute clock-error bound
-
-The exporter tracking metrics can provide an absolute accuracy bound by adding:
-
-1. The absolute value of the last offset
-2. Root dispersion
-3. Half the root delay
-
-```promql
-abs(chrony_tracking_last_offset_seconds) + chrony_tracking_root_dispersion_seconds + (0.5 * chrony_tracking_root_delay_seconds)
-```
-
-## Diagnose unresolved source names
-
-A nonzero `sources with unknown address` count from `chronyc activity` means name resolution has not completed. The configured source names remain visible with:
+Chronyc's `timeout` command sets the initial wait in milliseconds (default 1000), and each retransmission doubles the wait. The `retries` command sets the maximum number of retransmissions (default 2).
 
 ```sh
-chronyc -N sources -a
+chronyc -m 'timeout 250' 'retries 1' tracking
 ```
 
-A badly wrong boot-time clock can make DNSSEC validation fail before chronyd resolves the servers needed to correct that clock. With systemd-resolved, this service environment override can break the cycle as a last resort:
+### Wider IPv6 monitoring output
 
-```systemd
-Environment=SYSTEMD_NSS_RESOLVE_VALIDATE=0
+Use `chronyc -w sources` in 4.9 to widen the output for IPv6 addresses.
+
+### GNU Readline removal
+
+Chrony 4.0 drops GNU Readline support for interactive `chronyc` line editing.
+
+### Reconnecting while waiting for synchronization
+
+Starting in chrony 4.3, `chronyc waitsync` reconnects when it stops receiving replies, allowing a waiting script to recover its connection after a daemon restart.
+
+### Diagnosing command connection failures
+
+For `506 Cannot talk to daemon`, check that chronyd is running and that remote monitoring requests can reach UDP port 323 by default. If a local privileged command returns `501 Not authorised`, check the daemon log for a missing Unix socket caused by incorrect ownership or permissions on its parent directory.
+
+## Source selection and sample acceptance
+
+### Unreachable-source limits and sample freshness (4.8; 4.8-configuration)
+
+`maxunreach` limits how long an unreachable source remains eligible for selection. `maxunreach` is a per-source option for `server`, `pool`, `peer`, and `refclock` that defaults to 100000 polls once the source is unreachable (eight NTP requests without a valid reply or eight refclock polls without a valid sample). If any sources are reachable, an unreachable source can stay selected only if it has a sample newer than the oldest sample across the reachable sources.
+
+```conf
+server ntp1.example.net maxunreach 4
+refclock RTC /dev/rtc0:utc maxunreach 4
 ```
 
-The override disables DNSSEC validation for chronyd, so do not treat it as the normal fix.
+### Source stratum bounds (chrony-4.9-configuration-reference)
 
-## Select an inaccurate Windows NTP server
+The global `minstratum` and `maxstratum` directives reject sources outside the configured range (default 0–15), which appear as `r` in `selection.log` and can trigger DNS address replacement for servers configured by hostname. The per-source `minstratum` option still raises that source's effective stratum for selection.
 
-Windows NTP servers can advertise root dispersion of several seconds. Their otherwise valid measurements can then remain unselected as too inaccurate.
+```conf
+minstratum 1
+maxstratum 4
+```
 
-Confirm the dispersion with `chronyc ntpdata`, then raise `maxdistance` only as far as that source requires:
+### Finding sources without resolved addresses
+
+Use `chronyc sources -a` to get an unresolved source's `ID#XXXXXXXXXX` identifier for commands such as `selectopts` and `offset`. Use `chronyc -N sources -a` to view configured names, which can be shared by multiple sources from a pool.
+
+### Interpreting detailed source selection states
+
+In `chronyc selectdata -v`, `S` means the source's measurements are too old relative to reachable sources or it has exceeded `maxunreach`, `s` means it is unsynchronized, and `D` means its root distance is or recently was too large to combine. A source score above 1 indicates it has fared better than the current `*` source in recent selections, and a score of 10 triggers reselection and resets the scores to 1.
+
+### Applying runtime selection options
+
+`selectopts` adds or removes options on an NTP source by address or a reference clock by reference ID. Check `COpts` and `EOpts` in `selectdata` for the configured and effective options, and run `reselect` to apply the change immediately.
+
+```sh
+chronyc -m 'selectopts 192.0.2.10 -noselect +prefer' reselect
+```
+
+### Distinguishing reachable sources from accepted measurements
+
+In `sources`, even with `Reach` at `377`, `LastRx` can be stale because it shows time since the last accepted sample. In `ntpdata`, `Total valid RX` counts packets that passed the first two groups of tests, and `Total good RX` counts measurements that passed all three.
+
+### Windows servers with excessive root dispersion
+
+A Windows NTP server can yield valid samples yet report root dispersion of several seconds, making it ineligible for selection. Confirm the reported dispersion with `chronyc ntpdata`, then increase `maxdistance` if you can tolerate the resulting uncertainty.
 
 ```conf
 maxdistance 16.0
 ```
 
-## Recover from adaptive-delay rejection
+### Adaptive delay rejection after a route change
 
-A persistent delay increase can make NTP test C reject new measurements for hours because retained, older low-delay samples define its expected delay.
+After a sustained increase in network delay, a failure of test C in `chronyc ntpdata` can explain hours of rejected measurements. Reset the measurement history for immediate recovery, raise `maxclockerror` to speed recovery, or set a very large `maxdelaydevratio` on the affected source to effectively disable the test.
 
-Inspect the tests, and clear all retained samples if the path change is permanent:
-
-```sh
-chronyc ntpdata
-chronyc reset sources
+```conf
+server ntp1.example.net maxdelaydevratio 1000000
 ```
 
-For frequent recurrence, either increase `maxclockerror` or set a very large `maxdelaydevratio` to effectively disable this test. The latter weakens delay filtering and should be an explicit tradeoff.
+### Offset monitoring with large sample histories
 
-## Distinguish `chronyc` transport errors
+Raising `minsamples` can make the offsets in `tracking` and `sourcestats` substantially smaller than the actual offsets. Keep that in mind when tuning the sample history on a host whose offsets are used for monitoring.
 
-### `506 Cannot talk to daemon`
+### Changing a source offset at runtime
 
-For remote access, check:
-
-- Whether chronyd is running
-- UDP port 323 reachability
-- Firewall rules
-- `cmdallow` and `bindcmdaddress`
-
-### `501 Not authorised`
-
-This means either:
-
-- A command that requires the privileged Unix socket was sent over UDP, or
-- The Unix socket was not created because its directory has incorrect ownership or permissions.
-
-Only root and the chrony user can access the privileged socket.
-
-## Understand dropped client records
-
-`chronyc serverstats` can report dropped client records before `chronyc clients` appears to reach the configured memory limit.
-
-Each client-log hash slot can hold at most 16 colliding addresses. After the table reaches its maximum size, a seventeenth collision evicts the oldest record in that slot even if `clientloglimit` is larger.
-
-The absolute limit is 16,777,216 simultaneous records, independently of a larger `clientloglimit` value. Raising `clientloglimit` is still necessary when interleaved mode needs per-client transmit timestamp state for more than the default few thousand clients.
-
-## Recover promptly after network changes
-
-If a connection disappears without `chronyc offline`, chronyd continues polling. After connectivity returns, it might wait until the next scheduled poll.
-
-Integrate connection state with chrony:
+Starting in chrony 4.6, use `chronyc offset` to change a configured source's offset correction in seconds during a run.
 
 ```sh
-chronyc offline
-# restore connectivity
-chronyc online
+sudo chronyc offset 192.0.2.10 0.001
 ```
 
-The `online` command triggers new measurements immediately.
+## Clock jumps and measurement resets
 
-On RHEL, be aware that the NetworkManager dispatcher can leave sources offline when a route managed outside NetworkManager appears after the dispatcher marked them offline. Mask that dispatcher when NetworkManager must not control source state.
+### Competing clock adjustments and guest resume (4.7)
 
-## Explain offsets between synchronized peers
+Chronyd can detect interference from other processes adjusting the system clock. If it detects interference, check for another time synchronization service or a process that steps the clock.
 
-Two chrony hosts synchronized with each other can still measure a significant mutual offset in ordinary mode. Serving time and disciplining the local clock can use different transmit timestamp types.
+On ESXi, guest tools can step the guest system clock immediately after resume from suspend. Check for that external correction when diagnosing a sudden clock jump in a guest running chronyd.
 
-Enable interleaved mode with `xleave` when an average reciprocal offset near zero is required.
+### Discarding invalid measurements after a clock jump
+
+`chronyc reset sources` drops all source measurements and marks the daemon unsynchronized. Use it when old measurements are invalid after a network move or an unexpected clock jump that chronyd missed.
+
+## Measurement, selection, and daemon logs
+
+### Measurement and selection logging (chrony-4.6-configuration-reference)
+
+`log rawmeasurements selection` records per-packet test results in `measurements.log`, including the group of four flags for the delay and synchronization-loop checks, and writes source selection decisions to `selection.log`. The latter includes effective flags from `authselectmode` and distinguishes `w` (waiting for sources with too few measurements) from `W` (waiting for a `minsources` or `require` condition).
+
+Starting in chrony 3.1, `log measurements` records only valid measurements from synchronized sources.
+
+### Reopening the daemon message log (4.7)
+
+`chronyc cyclelogs` also attempts to reopen the daemon message log specified by `chronyd -l`. Use it after rotating that file.
+
+## Server access, client limits, and counters
+
+### Access rules that replace subnet exceptions (chrony-4.6-configuration-reference)
+
+`allow all <subnet>` overrides earlier rules for more specific networks inside that subnet. In this example the final rule also permits the previously denied subnet, which can be verified with `chronyc accheck 10.1.2.10`.
+
+```conf
+deny 10.1.2.0/24
+allow all 10.1.0.0/16
+```
+
+### Rate limiting, bursts, and Kiss-o'-Death responses (chrony-4.6-configuration-reference; chrony-4.9-configuration-reference)
+
+`ratelimit` applies per IP address, so clients behind the same NAT share a limit. Even above the configured interval and burst limits, `leak 2` (the default) gives roughly one in four requests a normal reply, and chronyd can suspend the limit for clients that poll faster when replies stop.
+
+In chrony 4.9, `ratelimit burst` accepts 1–255 responses per burst for each client IP address, with a default of 8. This allows a larger burst of rapid startup polls before applying the normal response rate.
+
+```conf
+ratelimit interval 1 burst 64
+```
+
+Chrony 4.6 adds the `kod` option to `ratelimit` to enable NTP Kiss-o'-Death responses with the `RATE` code.
+
+### Filtering and resetting client counters
+
+Use `chronyc clients -k -p 10` to filter for clients with at least 10 received packets or accepted connections and show NTS-KE data in the last four columns, which normally show UDP monitoring-command data. Add `-r` to reset the reported receive and drop counters after printing them.
+
+### Interpreting server timestamp counters
+
+In `chronyc serverstats`, `NTP timestamps held` and `NTP timestamp span` report the number of interleaved receive/transmit timestamp pairs currently retained and the time they span in seconds. The kernel and hardware TX counters count responses that actually included those transmit timestamps, which occurs in interleaved mode.
+
+### Client record drops below the apparent limit
+
+The dropped-client counter in `serverstats` can rise while `clients` shows fewer entries than the apparent `clientloglimit` capacity. Once the table stops growing, a collision can evict the oldest record in a full slot.
+
+### Server statistics counter width
+
+Chrony 4.4 changes the fields in `chronyc serverstats` to 64 bits. Monitoring scripts that parse the report need to accept values beyond the 32-bit range.
+
+## Exporter setup and interpretation
+
+### Exporter access through the command socket
+
+When chronyd uses `cmdport 0` or the exporter needs `--collector.sources.with-ntpdata`, set the exporter's `--chrony.address` to the daemon's Unix socket URI. Run the exporter as chronyd's user or use `--collector.chmod-socket` when running it as root.
+
+```sh
+sudo chrony_exporter --chrony.address=unix:///run/chrony/chronyd.sock \
+  --collector.chmod-socket --collector.sources.with-ntpdata
+```
+
+### Exporting source statistics
+
+The exporter can collect the `sourcestats` report with `--collector.sourcestats`, alongside its source status metrics.
+
+### Clock-error bounds and the exporter recording rule
+
+The bound for the system clock uses the absolute value of tracking's `System time` (the remaining correction), plus root dispersion and half the root delay, assuming the stratum-1 clock is correct. The exporter README's example uses `chrony_tracking_last_offset_seconds`, the estimate at the last update, which can differ from the remaining correction during a slew.
+
+### Exporter build requirement
+
+Building the exporter from this source snapshot requires Go 1.25.0 or later.

@@ -1,130 +1,346 @@
 # Control Plane and Observability
 
-Use this reference for API-server request handling, feature gates, metrics,
-diagnostic endpoints, mixed-version control planes, leader election, and audit.
+## Component startup and configuration migration
 
-## Watches, lists, and API Priority and Fairness
+### Removed API server cloud flags
 
-### Follow the WatchList default transition (1.33.0, 1.34-guide)
+(`kubernetes-1.33.0-changelog-1.33-part-002`)
 
-The beta server `WatchList` feature was disabled by default in 1.33 while
-streaming JSON and protobuf collection encoding replaced the old initial-list
-path. In 1.34, kube-apiserver and kube-controller-manager use WatchList by
-default. Test memory, latency, and client compatibility before overriding the
-current behavior.
+Remove `--cloud-provider` and `--cloud-config` from kube-apiserver arguments. Remove the retired `DisableCloudProviders` and `DisableKubeletCloudCredentialProviders` gates from component configuration.
 
-`WatchFromStorageWithoutResourceVersion` can no longer be enabled.
-`StorageNamespaceIndex` and `SeparateCacheWatchRPC` are deprecated and default
-off. Kube-controller-manager no longer opts into `WatchListClient` separately.
+### Feature gate dependencies at startup
 
-### Charge large LIST requests by memory (1.34.0)
+(`kubernetes-1.35.0-changelog-1.35-part-001`)
 
-Default-on `SizeBasedListCostEstimate` charges one APF seat per 100 KB loaded
-into memory, up to 100 seats. Capacity planning and priority-level limits must
-account for large initial lists.
+Components reject configurations that enable a feature while leaving one of its dependencies disabled. If you set `AllAlpha=true`, explicitly enable any required beta gates that default to off, or enable them with `AllBeta=true`.
 
-## Feature-gate and API cleanup
+### Minimum compatibility version flag
 
-### Remove obsolete API versions (1.33.0)
+(`kubernetes-1.35.0-changelog-1.35-part-001`)
 
-`apidiscovery.k8s.io/v2beta1` is disabled by default. The `v1alpha1`
-`ValidatingAdmissionPolicy` and `ValidatingAdmissionPolicyBinding` APIs are no
-longer served.
+`kube-apiserver`, `kube-controller-manager`, and `kube-scheduler` accept `--min-compatibility-version` to set their minimum compatibility version.
 
-### Remove graduated gate names (1.33.0, 1.34.0)
+### Removed component feature gates
 
-Do not name `CPUManager`, `PDBUnhealthyPodEvictionPolicy`,
-`PersistentVolumeLastPhaseTransitionTime`, `AppArmor`, `AppArmorFields`,
-`KubeProxyDrainingTerminatingNodes`, `JobPodFailurePolicy`,
-`DevicePluginCDIDevices`, or `PodDisruptionConditions` in component
-configuration. Kubeadm also removes `EtcdLearnerMode`.
+(`kubernetes-1.35.0-changelog-1.35-part-002`)
 
-### Remove later switches (1.35.0)
+Remove `SizeMemoryBackedVolumes` and `ComponentSLIs` from explicit feature-gate settings. Both gates have been removed after graduation.
 
-Delete `StrictCostEnforcementForVAP`, `StrictCostEnforcementForWebhooks`,
-`SizeMemoryBackedVolumes`, `ComponentSLIs`,
-`UserNamespacesPodSecurityStandards`, and kubeadm
-`WaitForAllControlPlaneComponents`. `KUBECTL_OPENAPIV3_PATCH` is removed.
+### Removed feature gates
 
-### Satisfy feature dependencies (1.35.0)
+(`2026-08-kubernetes-release-notes-2`)
 
-Components reject an enabled feature whose dependency is disabled.
-`AllAlpha=true` can require `AllBeta=true` or explicit enablement of particular
-default-off beta dependencies.
+Remove `RetryGenerateName`, `BtreeWatchCache`, `OrderedNamespaceDeletion`, `StreamingCollectionEncodingToJSON`, `StreamingCollectionEncodingToProtobuf`, `APIServerTracing`, `ResilientWatchCacheInitialization`, and `ConsistentListFromCache` from v1.37 feature-gate settings. The v1.37 removal also includes `RelaxedDNSSearchValidation`, `PreventStaticPodAPIReferences`, and `SidecarContainers`.
 
-### Remove cloud-provider flags (1.33.0)
+### Removed controller-manager service sync flag
 
-Kube-apiserver no longer accepts `--cloud-provider` or `--cloud-config`. The
-`DisableCloudProviders` and `DisableKubeletCloudCredentialProviders` gates are
-also gone; use external cloud integration.
+(`2026-08-kubernetes-release-notes-2`)
 
-## Leader election and mixed-version control planes
+Remove `--concurrent-service-syncs` from kube-controller-manager arguments before upgrading. The flag had been a no-op since v1.31.
 
-### Coordinate leader candidates (1.33.0)
+### Removed API server watch-cache option
 
-Beta `CoordinatedLeaderElection` introduces the
-`coordination.k8s.io/v1beta1` `LeaseCandidate` API for participants in a
-coordinated election.
+(`2026-08-kubernetes-release-notes-2`)
 
-### Use Lease locks (1.34.0)
+Remove `DefaultWatchCacheSize` from initializers for `k8s.io/apiserver/pkg/server/options.EtcdOptions`.
 
-The default APF configuration no longer includes `endpoint-controller` and
-`workload-leader-election` FlowSchemas. Migrate lock types from
-`configmapsleases` and `endpointsleases` to `leases`.
+### Cloud node monitor configuration
 
-### Configure peer trust for version-skew proxying (1.36-guide, 1.36.0)
+(`2026-08-kubernetes-release-notes-1`)
 
-The beta mixed-version proxy uses peer-aggregated discovery to route an unknown
-group/version/resource request to a peer that serves it. Even though
-`UnknownVersionInteroperabilityProxy` is enabled by default, proxying activates
-only when kube-apiserver has `--peer-ca-file`. Monitor rerouted-request metrics.
+Replace `KubeCloudSharedConfiguration.NodeSyncPeriod` with `CloudControllerManagerConfiguration.NodeLifecycleController.NodeMonitorPeriod`.
 
-## Metrics and diagnostics
+### Log flush interval validation
 
-### Migrate scheduler metrics (1.33.0)
+(`kubernetes-1.35.0-changelog-1.35-part-002`)
 
-Replace `pod_scheduling_duration_seconds` with
-`pod_scheduling_sli_duration_seconds`. Replace deprecated
-`scheduler_scheduler_cache_size` with `scheduler_cache_size`.
+Component log configuration requires a positive `--log-flush-frequency`. An invalid interval returns a configuration error at startup.
 
-### Separate API groups from resource labels (1.34.0)
+## API server availability and mixed-version operation
 
-Update queries and alerts for these label changes:
+### Mixed-version peer proxy and aggregated discovery
 
-- Cache LIST metrics replace `resource_prefix` with `group` and `resource`.
-- Etcd request metrics replace `type` with `group` and `resource`.
-- Watch metrics replace `kind` with `resource`.
-- Storage and watch-cache metrics move API groups out of `resource`.
-- Replace deprecated `apiserver_storage_objects` with
-  `apiserver_resource_objects`.
-- Replace the separate encryption reload success and failure counters with
-  `apiserver_encryption_config_controller_automatic_reloads_total`.
+**Mixed-version API server proxy (beta)** (`1.36`)
 
-### Use structured flag and status endpoints (1.35-guide, 1.36-guide)
+During a mixed-version control-plane rollout, an API server with the proxy enabled can forward a request for a group, version, and resource it cannot serve to a peer that serves it. The proxy uses peer-aggregated discovery to select the destination.
 
-Authorized clients can negotiate machine-readable `/flagz` and `/statusz`.
-They are beta and default-on across core control-plane and node components,
-authorize `system:monitoring`, and return `config.k8s.io/v1beta1` JSON, YAML,
-or CBOR as well as text. `/flagz` retains human-readable text.
+**Peer proxy CA configuration** (`changelog-1.36-part-002`)
 
-### Consider native histograms (1.36-guide)
+Set `--peer-ca-file` on kube-apiserver to activate the mixed-version peer proxy. The default-enabled `UnknownVersionInteroperabilityProxy` feature gate still requires this flag.
 
-Alpha native-histogram support lets components export sparse histograms with
-adaptive resolution. Validate backend and query compatibility before replacing
-classic fixed buckets.
+**Peer-aggregated API discovery** (`kubernetes-1.35.0-changelog-1.35-part-001`)
 
-### Apply the latest metric removals (1.36.0)
+With `UnknownVersionInteroperabilityProxy` enabled, discovery responses merge API groups and resources from peer API servers. Discovery can therefore advertise resources served by peers during a mixed-version rollout.
 
-Rename `volume_operation_total_errors` to `volume_operation_errors_total` and
-`etcd_bookmark_counts` to `etcd_bookmark_total`. Remove cAdvisor queries for the
-always-zero `container_cpu_load_average_10s`,
-`container_cpu_load_d_average_10s`, and `cpu_tasks_state` metrics.
+### Loopback certificate validity and liveness
 
-## Audit retention
+**API server liveness checks the loopback certificate** (`changelog-1.36-part-001`)
 
-### Update matching and rotation semantics (1.36.0)
+An expired API server loopback client certificate now causes its liveness probe to fail. Check the loopback certificate if the server starts failing liveness checks after running for an extended period.
 
-Audit resource rules may use `group: "*"` to match every API group.
-`--audit-log-maxsize=0` disables rotation. Defaults are
-`--audit-log-maxage=366` and `--audit-log-maxbackup=100`; explicitly set both
-pruning controls to `0` to retain every rotated log.
+**API server loopback certificate validity** (`kubernetes-1.33.0-changelog-1.33-part-002`)
+
+The kube-apiserver loopback client certificate now has a validity period of 14 months.
+
+### Health checks for etcd overrides
+
+(`kubernetes-1.34.0-changelog-1.34-part-002`)
+
+Each distinct server set in `--etcd-servers-overrides` has checks named `etcd-override-<index>` and `etcd-override-readiness-<index>`. The `?exclude=etcd` and `?exclude=etcd-readiness` filters also exclude the corresponding override checks.
+
+### Dry-run deletion of corrupt objects
+
+(`2026-08-kubernetes-release-notes-1`)
+
+`AllowUnsafeMalformedObjectDeletion` is beta and enabled by default. Test an unsafe deletion with a server-side dry run, and inspect list errors for the first storage error when the API server cannot read an object.
+
+### API server request header count limit
+
+(`2026-10-kubernetes-release-notes`)
+
+When built with Go 1.27, kube-apiserver and other servers using `k8s.io/apiserver` accept up to 16,384 request header values, avoiding HTTP 431 for impersonated or proxied users with around 500 groups. The v1.37.2 release uses Go 1.26.10, which has no separate header-count limit.
+
+## Watch caches, LISTs, and API Priority and Fairness
+
+### WatchList and ordinary LIST streaming defaults
+
+**WatchList is enabled by default** (`1.34-guide`)
+
+The API server and controller manager use the `WatchList` mechanism by default. Streaming informers can receive the initial list of objects through the watch stream.
+
+**WatchList defaults** (`kubernetes-1.33.0-changelog-1.33-part-001`)
+
+In v1.33, kube-apiserver disables `WatchList` by default and kube-controller-manager stops opting in to `WatchListClient`. The API server can stream ordinary LIST responses using `StreamingCollectionEncodingToJSON` and `StreamingCollectionEncodingToProtobuf`.
+
+### API server watch settings
+
+(`changelog-1.36-part-002`)
+
+`WatchCacheInitializationPostStartHook` is enabled by default. Remove `WatchFromStorageWithoutResourceVersion` from feature-gate settings and remove any override that enables `SeparateCacheWatchRPC`, which is locked to `false`.
+
+### Namespace index feature gate
+
+(`kubernetes-1.33.0-changelog-1.33-part-002`)
+
+`StorageNamespaceIndex` defaults to `false` and is deprecated.
+
+### APF list request cost
+
+(`kubernetes-1.34.0-changelog-1.34-part-001`)
+
+`SizeBasedListCostEstimate` is enabled by default. API Priority and Fairness estimates the cost of a LIST at one seat per 100 KB loaded into memory at once, with a maximum of 100 seats for a LIST request.
+
+### APF rules for legacy leader locks
+
+(`kubernetes-1.34.0-changelog-1.34-part-001`)
+
+The default APF configuration removes the `endpoint-controller` and `workload-leader-election` FlowSchemas. Switch workloads using `configmapsleases` or `endpointsleases` leader-election locks to `leases`.
+
+### Watch cache consistency checks
+
+(`kubernetes-1.34.0-changelog-1.34-part-002`)
+
+Set `--feature-gates=DetectCacheInconsistency=true` on kube-apiserver to compare the watch cache with etcd periodically. A mismatch purges the cache snapshots and is reported by `apiserver_storage_consistency_checks_total`.
+
+### APF cost of legacy watches
+
+(`kubernetes-1.35.0-changelog-1.35-part-001`)
+
+Watches with `resourceVersion` unset or set to `"0"` that send initial events consume more API Priority and Fairness seats. Clients making these requests can encounter more throttling.
+
+### WatchList response compression
+
+(`2026-08-kubernetes-release-notes-1`)
+
+With the default-on beta `WatchListCompression` gate, send `Accept-Encoding: gzip` to receive a compressed WatchList response. Regular watch requests retain their existing behavior.
+
+### Consistent LIST cache timeouts
+
+(`2026-08-kubernetes-release-notes-1`)
+
+With alpha `ConsistentListFromCacheSkipTimeoutFallback` enabled, a consistent LIST request returns HTTP 429 when the watch cache cannot serve it within the timeout.
+
+## Controller reconciliation and concurrency
+
+### Controller-manager leader election on exit
+
+(`changelog-1.36-part-002`)
+
+Set `--feature-gates=ControllerManagerReleaseLeaderElectionLockOnCancel=true` on kube-controller-manager to release its leader-election lock on exit.
+
+### Node status update concurrency
+
+(`changelog-1.36-part-002`)
+
+Use `--concurrent-node-status-updates` to tune node status updates independently of `--concurrent-node-syncs`.
+
+### ResourceClaim reconcile concurrency
+
+(`changelog-1.36-part-002`)
+
+Set `--concurrent-resourceclaim-syncs` on kube-controller-manager to tune how many ResourceClaims it reconciles concurrently.
+
+### Job and DaemonSet syncs wait for prior writes
+
+(`changelog-1.36-part-002`)
+
+The Job and DaemonSet controllers skip reconciliation until their caches observe their prior writes. Check `job_controller_stale_sync_skips_total` and `daemonset_controller_stale_sync_skips_total` for skipped syncs, or temporarily disable the behavior through `StaleControllerConsistencyJob` and `StaleControllerConsistencyDaemonSet`, respectively.
+
+### Beta LeaseCandidate API
+
+(`kubernetes-1.33.0-changelog-1.33-part-002`)
+
+Use `apiVersion: coordination.k8s.io/v1beta1` and `kind: LeaseCandidate` to refer to the beta candidate resource for coordinated leader election.
+
+## Component diagnostics and logs
+
+### Structured component diagnostics in JSON and YAML
+
+**Structured component diagnostics** (`1.35-guide`)
+
+Authorized clients can use HTTP content negotiation on `/flagz` and `/statusz` to retrieve versioned JSON for component flags and status.
+
+**Versioned component diagnostics** (`1.36`)
+
+`ComponentStatusz` and `ComponentFlagz` are beta and enabled by default, with access granted to the `system:monitoring` group. Request `config.k8s.io/v1beta1` using content negotiation, for example with `kubectl proxy` running locally.
+
+```sh
+curl -H 'Accept: application/json;v=v1beta1;g=config.k8s.io;as=Statusz' http://127.0.0.1:8001/statusz
+curl -H 'Accept: application/json;v=v1beta1;g=config.k8s.io;as=Flagz' http://127.0.0.1:8001/flagz
+```
+
+**YAML component diagnostics** (`changelog-1.36-part-002`)
+
+Request YAML from `/statusz` and `/flagz` using content negotiation. This request uses the beta status schema through a running `kubectl proxy`.
+
+```sh
+curl -H 'Accept: application/yaml;v=v1beta1;g=config.k8s.io;as=Statusz' http://127.0.0.1:8001/statusz
+```
+
+### Component configz responses use public types
+
+(`changelog-1.36-part-001`)
+
+Decode `/configz` responses from kubelet, kube-scheduler, cloud-controller-manager, and kube-proxy using their public configuration types. The serialized configuration now includes `apiVersion` and `kind`.
+
+### Endpoint discovery through statusz
+
+(`kubernetes-1.35.0-changelog-1.35-part-002`)
+
+The kubelet, kube-scheduler, and kube-proxy now list their exposed endpoint paths on `/statusz`.
+
+### API server logs handler
+
+(`2026-08-kubernetes-release-notes-2`)
+
+Kube-apiserver lifted the deprecation of `--enable-logs-handler`. Set `--enable-logs-handler=true` to opt in.
+
+### Rotation and retention for kube-log-runner
+
+(`kubernetes-1.34.0-changelog-1.34-part-002`)
+
+Set `-log-file-size` to rotate log output at a size threshold, `-log-file-age` to remove old output files, and `-flush-interval` to flush periodically.
+
+## Metrics migration and monitoring
+
+### Outgoing watch traffic metrics
+
+(`1.34.0`)
+
+In v1.34.4, `apiserver_watch_events_sizes` again measures total outgoing watch traffic.
+
+### Renamed monitoring metrics
+
+(`1.36.0`)
+
+Update dashboards and alert rules to use `volume_operation_errors_total` in place of `volume_operation_total_errors`, and `etcd_bookmark_total` in place of `etcd_bookmark_counts`.
+
+### Kubelet Summary API reports PSI
+
+(`changelog-1.36-part-001`)
+
+`KubeletPSI` is stable and enabled by default in v1.36. Read CPU, memory, and I/O pressure stall information in the kubelet Summary API on Linux nodes with PSI support.
+
+### Native and classic Prometheus histograms
+
+**Native Prometheus histograms** (`changelog-1.36-part-002`)
+
+With native histograms enabled, kube-apiserver, kube-controller-manager, kube-proxy, kubelet, and kube-scheduler expose both classic and native histograms. Native histograms use a bucket factor of 1.1 and a maximum of 160 buckets.
+
+**Classic buckets with native histograms enabled** (`2026-11-kubernetes-release-notes`)
+
+With `NativeHistograms` enabled, metrics defined without explicit `Buckets`, such as kubelet's `prober_probe_duration_seconds`, again expose the default classic buckets from `0.005` through `10` in addition to `le="+Inf"`.
+
+### Dropped cAdvisor metrics
+
+(`changelog-1.36-part-002`)
+
+Update monitoring queries that depend on `container_cpu_load_average_10s`, `container_cpu_load_d_average_10s`, or `cpu_tasks_state`. The kubelet's cAdvisor metrics no longer report these series.
+
+### Removed scheduler latency metric
+
+(`kubernetes-1.33.0-changelog-1.33-part-001`)
+
+Replace `pod_scheduling_duration_seconds` with `pod_scheduling_sli_duration_seconds` in dashboards and alerts.
+
+### Kube-proxy diagnostics include IP family
+
+(`kubernetes-1.33.0-changelog-1.33-part-002`)
+
+The kube-proxy `/healthz`, `/livez`, and `/metrics` response schemas now include IP-family information.
+
+### Scheduler cache metric rename
+
+(`kubernetes-1.33.0-changelog-1.33-part-002`)
+
+Switch queries from `scheduler_scheduler_cache_size` to `scheduler_cache_size`. The old name is deprecated and scheduled for removal in v1.34.
+
+### API server and etcd metric labels
+
+(`kubernetes-1.34.0-changelog-1.34-part-001`)
+
+Replace `resource_prefix` with `group` and `resource` in `apiserver_cache_list_{fetched_objects_total,returned_objects_total,total}`. Replace `type` with `group` and `resource` in `etcd_request_duration_seconds`, `etcd_requests_total`, and `etcd_request_errors_total`.
+
+Replace `kind` with `resource` in `apiserver_watch_events_sizes` and `apiserver_watch_events_total`. Use the separate `group` label on affected storage and watch-cache metrics that previously encoded the API group in `resource`, and account for the new `group` label on `apiserver_selfrequest_total`.
+
+### Kubelet metrics permission in the monitoring role
+
+(`kubernetes-1.34.0-changelog-1.34-part-002`)
+
+The built-in `system:monitoring` role now grants access to the kubelet metrics endpoints.
+
+### Active DRA ResourceClaim metric
+
+(`kubernetes-1.34.0-changelog-1.34-part-002`)
+
+Use the kubelet's `dra_resource_claims_in_use` metric to monitor active ResourceClaims overall and by driver.
+
+### Encryption configuration reload metric migration
+
+(`kubernetes-1.34.0-changelog-1.34-part-002`)
+
+Replace the `apiserver_encryption_config_controller_automatic_reload_success_total` and `apiserver_encryption_config_controller_automatic_reload_failure_total` queries with `apiserver_encryption_config_controller_automatic_reloads_total`. The two deprecated series were removed.
+
+### Dry-run requests and API latency
+
+(`kubernetes-1.35.0-changelog-1.35-part-002`)
+
+`apiserver_request_sli_duration_seconds` excludes requests made with `dryRun`. This changes the population measured by dashboards and alerts that use the metric.
+
+### Stable resource metrics API
+
+(`2026-08-kubernetes-release-notes-1`)
+
+Use `metrics.k8s.io/v1` for resource metrics clients. The schema is unchanged from `v1beta1`, and `kubectl top` supports the stable version.
+
+### DRA claim creation metrics
+
+(`2026-08-kubernetes-release-notes-2`)
+
+Update claim creation queries to use `dynamic_resource_allocation_resourceclaim_creates_total` on both kube-controller-manager and kube-scheduler. The controller manager's claim count is now `dynamic_resource_allocation_resource_claims`.
+
+### Watch-cache list metrics
+
+(`2026-08-kubernetes-release-notes-2`)
+
+The API server hides `apiserver_cache_list_total`, `apiserver_cache_list_fetched_objects_total`, and `apiserver_cache_list_returned_objects_total` by default. Update monitoring to use the corresponding `apiserver_storage_list_*` metrics filtered by `storage="watchcache"`.

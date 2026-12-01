@@ -1,92 +1,85 @@
 # Reactivity, Resources, and Stores
 
-## Reference-counted signals
+## Automatic batching
 
-`ArcRwSignal`, `ArcReadSignal`, and the other `Arc*` primitives are `Clone`,
-not `Copy` (since 0.7.0). Their storage is released through reference
-counting, which makes them appropriate for dynamically nested state that
-cannot be explicitly disposed. Convert them to arena-backed `RwSignal` and
-related types when copyable handles are more useful.
+In Leptos 0.7.0, remove `batch` calls and run their bodies directly. Reactive
+updates now batch automatically.
 
-## Read and write guards
+## Synchronous effect batching
 
-Signals expose `.read()` and `.write()` guards (since 0.7.0), avoiding value
-cloning and closure-based `.with()` or `.update()` access.
+Starting in 0.8.11, use
+`effect::immediate::batch(|| { /* signal writes */ })` to defer immediate effects
+until the batch finishes.
 
-```rust
-let values = RwSignal::new(vec![1, 2, 3]);
-let len = values.read().len();
-values.write().push(4);
-```
+## Signal calls on stable Rust
 
-Keep every guard short-lived. Re-entering the same reactive value while a
-guard remains alive can deadlock or panic.
-
-## Thread-safe and local storage
-
-Reactive primitives use `SyncStorage` by default and therefore require stored
-data to be `Send + Sync` (since 0.7.0). For `Rc` or another thread-local value,
-choose `LocalStorage` or a local constructor such as:
+In 0.9.0-beta, signals dereference to callable values on stable and nightly Rust.
+Change props that accept both signals and closures from `impl Fn() -> T` to
+`impl SignalOrFn<Output = T>` because signals no longer implement the `Fn` traits
+directly on nightly.
 
 ```rust
-let local = RwSignal::new_local(std::rc::Rc::new("value"));
+use leptos::prelude::*;
+
+let (count, set_count) = signal(42);
+set_count(13);
+assert_eq!(count(), 13);
 ```
 
-## Await resources
+## Local resource and action values
 
-`Resource` can be awaited directly, including inside another resource (since
-0.7.0). Keep manual dependency tracking when hydration requires it, and wrap
-an asynchronous child with `Suspend::new(...)` beneath `<Suspense>`.
+In 0.8.0, `LocalResource` exposes its values directly, so remove dereferences that
+existed solely to unwrap `SendWrapper`. Update action code that explicitly uses
+the former `SendOption` wrapper to work with an ordinary `Option`.
 
-```rust
-let user = Resource::new(|| (), |_| async { 42 });
-let posts = Resource::new(
-    move || user.get(),
-    move |_| async move { user.await + 1 },
-);
+## Borrowed selector keys
 
-view! {
-    <Suspense>
-        {move || Suspend::new(async move { posts.await.to_string() })}
-    </Suspense>
-}
-```
+In 0.8.0, pass keys to `Selector::selected` by reference, as in
+`selector.selected(&key)`.
 
-## Mutate resource values
+## Resource writes
 
-`Resource` supplies `.write()` and related guarded mutation methods (since
-0.8.0). Use them to mutate the stored value without cloning it, and apply the
-same short guard-lifetime discipline used with signals.
+Starting in 0.8.3, use `Resource::write()` to mutate a resource's stored value
+directly.
 
-## Signal conversions
+## Resource fetcher dependencies
 
-During the 0.7.0 migration, `Signal<T>` gained `From<T>` so it could represent
-either a plain or reactive value in place of `MaybeSignal<T>`. At that point,
-closure conversion was removed and a closure had to use
-`Signal::derive(...)`.
+Starting in 0.8.3, put reactive reads that should trigger a refetch in the source
+closure passed to `Resource::new`. Reads inside the fetcher's `async` block are
+untracked.
 
-Closure conversions were restored in 0.8.0 for `Signal<T>`, `ArcSignal<T>`,
-`Callback<T, _>`, and similar types. `Signal::derive(...)` remains valid, but
-a compatible `Fn() -> T` may use `.into()` again:
+## Closure conversions
 
-```rust
-let doubled: Signal<i32> = (move || count.get() * 2).into();
-```
+Starting in 0.8.14, closure-to-wrapper `From` conversions are available again for
+types including `Signal`, `ArcSignal`, and `Callback`. For example,
+`let label: Signal<&str> = (|| "Ready").into();`.
 
-`Signal<T>` also implements Serde `Deserialize` when `T` does (since 0.8.0),
-so serialized application data can decode directly into a signal.
+## Deserializing signals
 
-## Deeply reactive stores
+Starting in 0.8.16, deserialize directly into `Signal<T>` when `T` implements
+Serde's `Deserialize`.
 
-`#[derive(Store)]` turns nested data into a deeply reactive store with
-field-level getters and setters (since 0.7.0). Updating one field does not
-notify effects that track only a sibling field, avoiding signals nested inside
-signals. Variable keyed collections are supported as of 0.8.0; keyed
-reactivity is not restricted to fixed collection shapes.
+## Keyed store patch notifications
 
-## Thread-local wrapper cleanup
+Starting in 0.8.19, a patch that changes the structure of a keyed collection
+notifies subscribers of the structural change.
 
-`LocalResource` no longer exposes `SendWrapper` in returned values (since
-0.8.0). Remove wrapper-oriented calls such as `.as_deref()` and use the value
-directly. Actions likewise no longer expose `SendOption` through their public
-API.
+## Store subfields as optional props
+
+Starting in 0.8.21 (batch `2026-09-leptos-rs-leptos-release-notes`), convert a
+reactive store subfield directly into a `MaybeProp`. For example,
+`let tooltip: MaybeProp<String> = store.tooltip().into();` converts a tooltip
+subfield for use as a component prop.
+[#4867](https://github.com/leptos-rs/leptos/pull/4867)
+
+## Error boundaries with local resources
+
+In 0.8.21, errors from inside a `<Suspense>` that tracks only `LocalResource`
+values reach the enclosing `<ErrorBoundary>`.
+[#4827](https://github.com/leptos-rs/leptos/pull/4827)
+
+## Resource reads in reactive attributes
+
+In 0.8.21, resource-read checks also apply when an HTML attribute gets its value
+from a `Signal` or `Memo` that reads a resource.
+[#4859](https://github.com/leptos-rs/leptos/pull/4859)

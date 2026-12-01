@@ -1,185 +1,214 @@
 ---
 name: opentofu-knowledge-patch
 description: OpenTofu
-version: "1.12.0"
+version: "1.13.11"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# OpenTofu Knowledge Patch
+# OpenTofu compatibility guidance
 
-Use this skill when writing, reviewing, upgrading, testing, or operating OpenTofu configurations. Check the project's required version and lock file first, then apply only guidance available to that version. Prefer the configuration, provider schemas, tests, and observed CLI behavior when they disagree with general guidance.
-
-## Reference index
+Load this skill when updating OpenTofu configurations, automation, state
+encryption, provider installation, or tests. Use the topic references for
+complete configuration examples and branch-specific patch requirements.
 
 | Reference | Topics |
-|---|---|
-| [backends-distribution-and-platforms.md](references/backends-distribution-and-platforms.md) | Backend migrations, credentials, locking, registries, installation, platforms, and transport security |
-| [cli-automation-and-output.md](references/cli-automation-and-output.md) | Planning selectors, JSON and concise output, diagnostics, console, environment variables, and tracing |
-| [language-modules-and-lifecycle.md](references/language-modules-and-lifecycle.md) | Early evaluation, modules, provider instances and functions, expressions, imports, moves, lifecycle, and ephemeral data |
-| [state-and-plan-encryption.md](references/state-and-plan-encryption.md) | Encryption graph, migration, rollover, remote-state decryption, key providers, and external hooks |
-| [testing-and-go-tooling.md](references/testing-and-go-tooling.md) | Mocks, overrides, test variables and providers, cleanup recovery, TofuDL, and registry tooling |
+| --- | --- |
+| [Backends, distribution, and platforms](references/backends-distribution-and-platforms.md) | Backend migrations and authentication, state persistence, registries, caches, checksums, operating systems, provisioners, security fixes |
+| [CLI, automation, and output](references/cli-automation-and-output.md) | Planning selectors, generated configuration, JSON events, diagnostics, inspection, console, environment, tracing, completion |
+| [Language, modules, and lifecycle](references/language-modules-and-lifecycle.md) | Static evaluation, provider iteration and functions, validation, sensitivity, imports, lifecycle, ephemeral values, experimental language features |
+| [State and plan encryption](references/state-and-plan-encryption.md) | Enforcement, overrides, key providers, rotation, plaintext rollback, metadata aliases, remote state, external protocols |
+| [Testing and Go tooling](references/testing-and-go-tooling.md) | Test inputs and runs, mocks, overrides, cleanup, Go libraries, editors, registry documentation |
 
-## Security and upgrade gates
+## Migrations and breaking changes
 
-### Apply current security patch floors
+### Backend configuration
 
-- OpenTofu 1.6 is unsupported and receives no further security updates; upgrade to at least 1.7.
-- Use OpenTofu 1.12.6 or 1.11.14 before installing OCI modules or providers; older builds can disclose origin credentials across redirects.
-- Those patch levels also prevent crafted relative URLs from an untrusted registry or backend from exhausting CPU or memory during `tofu init`.
-- The 1.11 series ends at 1.11.14; move installations on that branch to a newer release series.
-- For any 1.12 deployment, prefer the latest patch. Earlier patches also had defects involving SSH, wrapped encryption data, revoked SSH CA keys, and malicious Git URLs.
-- Use 1.11.4 or later when provider or module installation may process untrusted ZIP archives.
+- Remove `use_legacy_workflow` before upgrading to 1.8.0. The S3 backend's
+  standard SDK credential lookup order becomes mandatory.
+- When adopting independent PostgreSQL states with `table_name` and
+  `index_name`, upgrade every OpenTofu client using that database together:
+  older clients use incompatible locks and can make conflicting writes.
+- For the AzureRM backend migration, `endpoint` and `ARM_ENDPOINT` are ignored.
+  Replace `msi_endpoint` or `ARM_MSI_ENDPOINT` with `MSI_ENDPOINT`, set at most
+  one of `environment` and `metadata_host`, and run `tofu init -reconfigure`
+  in an initialized directory to reload settings at the existing state location.
+- S3 module downloads use the SDK credential search order, including IAM roles
+  for service accounts. Check the selected identity after upgrading when more
+  than one credential source is configured.
+- Module sources using `s3::http://` use plaintext HTTP for custom endpoints.
+  Use `s3::https://` to keep HTTPS; official AWS hostnames continue to use HTTPS.
 
-### Respect platform and transport boundaries
+### Automation and provisioner compatibility
 
-- OpenTofu 1.10 requires Linux kernel 3.2+ or macOS 11+; 1.11 requires macOS 12+.
-- The 1.12 series is the last planned to support macOS 12. WinRM warns in 1.12 and is planned to fail in 1.13; migrate Windows provisioners to SSH.
-- OpenTofu 1.11 rejects SHA-1 TLS signatures and malformed SSH certificates whose signing key is itself a certificate key.
-- Do not use `ghcr.io/opentofu/opentofu` as a base for custom images on 1.10 or later.
+- Remove `OPENTOFU_USER_AGENT` from automation that used it to override the
+  default HTTP User-Agent.
+- `TF_CLI_ARGS` and its subcommand variants pass an empty quoted token such as
+  `''` as a zero-length argument. Remove it when the intent is to omit an argument.
+- Starting in 1.12.13 and 1.13.11, SSH provisioners verify the bastion with
+  `bastion_host_key`. If the connection relied on `host_key` for this check,
+  set `bastion_host_key` to the same value.
+- TLS handshakes reject SHA-1 signatures. The `remote-exec` and `file`
+  provisioners reject SSH certificates signed with a certificate key;
+  use a plain signing key to issue those certificates.
+- The `winrm` connection type emits warnings in 1.12, with errors expected
+  in 1.13. Windows hosts can migrate to OpenSSH; PowerShell over SSH works
+  again with `remote-exec`.
 
-## Breaking backend changes
+### Output and test compatibility
 
-### Remove the legacy S3 credential switch
+`base64gzip` can produce a different encoded string for the same input in
+1.13. Compare decompressed content with `base64gunzip` when tests only need
+to check the payload.
 
-The S3 backend changed to standard AWS CLI/SDK credential precedence in 1.7. Its temporary `use_legacy_workflow = true` compatibility switch was removed in 1.8. Delete the argument before upgrading and verify which credential source wins.
+`tofu test` fails on invalid fields in mocks and overrides. Generated mock
+values follow provider schemas more closely; correct defaults and overrides
+that older releases accepted despite mismatched schemas.
 
-S3 module sources adopt the same standard discovery in 1.11. This may silently select a different source, while enabling mechanisms such as IAM roles for service accounts.
-
-### Do not mix PostgreSQL locking generations
-
-OpenTofu 1.10 uses finer-grained PostgreSQL backend locks. Never run it alongside older OpenTofu processes against the same database: incompatible locking can allow conflicting writes and data loss. Use `table_name` and `index_name` to isolate states where appropriate.
-
-### Reconfigure AzureRM authentication
-
-OpenTofu 1.11 ignores deprecated `endpoint`/`ARM_ENDPOINT` and `msi_endpoint`/`ARM_MSI_ENDPOINT`. Replace the latter with `MSI_ENDPOINT`, avoid combining `environment` with `metadata_host`, and refresh the working directory with:
-
-```bash
-tofu init -reconfigure
-```
-
-Do not use `-migrate-state` for this authentication-only change.
+Module authors can deprecate individual inputs and outputs. Callers receive
+warnings when supplying deprecated inputs or reading deprecated outputs.
+References to provider-schema-deprecated resource attributes or blocks also
+emit warnings; `-deprecation` controls these diagnostics.
 
 ## State and plan encryption
 
-### Configure both artifacts deliberately
-
-Wire a key provider to a method, then select the method independently for `state` and `plan`. Encryption inputs must be resolvable during initialization unless using the apply-time input support added later.
+`TF_ENCRYPTION` takes the contents of the `encryption` block directly and
+overrides file settings on merge. Keep `enforced = true` in the file for
+each of `state` and `plan` that must be encrypted, so omitting the environment
+variable fails closed:
 
 ```hcl
 terraform {
   encryption {
-    key_provider "pbkdf2" "main" {
-      passphrase = var.state_passphrase
-    }
-    method "aes_gcm" "main" {
-      keys = key_provider.pbkdf2.main
-    }
-    state {
-      method   = method.aes_gcm.main
-      enforced = true
-    }
-    plan {
-      method   = method.aes_gcm.main
-      enforced = true
-    }
+    state { enforced = true }
+    plan  { enforced = true }
   }
 }
 ```
 
-`TF_ENCRYPTION` contains the body of the `encryption` block and merges over configuration. `enforced = true` prevents plaintext output when an expected method is missing.
+Encryption variables and locals must resolve during `tofu init`, before
+OpenTofu has state or provider-defined functions. `tofu init -backend=false`
+skips reading encryption keys. Operations load only the methods and key
+providers they need.
 
-### Migrate with fallbacks and stable names
+To rotate a PBKDF2 passphrase or switch key management systems, retain the old provider and method blocks and
+reference the old method from `fallback` in `state` or `plan`. Existing files
+remain readable while writes use the primary method. For plaintext rollback,
+disable `enforced`, make `unencrypted` primary, and keep the original method
+as fallback. Run `tofu apply` to rewrite state, then remove the `state` block.
+Use the same primary/fallback arrangement when migrating plan encryption.
 
-Make the new method primary and the old encrypted or plaintext representation a fallback. Reads try fallbacks; writes always use the primary, so a successful write performs migration. Reverse the arrangement to decrypt intentionally.
+Metadata depends on configured names. Use rollover for existing names, or
+set a unique `encrypted_metadata_alias` before writing encrypted files.
+Projects sharing encrypted state with different provider labels use the same alias.
 
-Do not casually rename key providers or methods because encrypted metadata records their names. Use a staged fallback or a stable `encrypted_metadata_alias`. Configure `terraform_remote_state` decryption separately from the current project's state.
+Use `remote_state_data_sources` to select decryption methods for
+`terraform_remote_state`, independently of the project's own state method.
+External key providers and external encryption methods are experimental;
+their protocols and examples are in the encryption reference.
 
-## Initialization-time configuration
+## Static inputs and provider instances
 
-### Keep early-evaluated values static
+Module sources, registry module versions, and backend settings can use inputs
+and locals. Values must be available during `tofu init`, before resources,
+data sources, or provider-defined functions can be evaluated. OpenTofu can
+prompt for missing inputs needed during early evaluation. Backend configuration
+and module source expressions that evaluate to sensitive values are rejected.
 
-Module `source` and `version`, plus backend arguments, may use variables and locals. Their dependency graph must be available during initialization and cannot rely on provider-defined functions or state data. Sensitive values cannot appear in backend configuration or module source locations.
+Set `const = true` on an input variable to require a value compatible with
+static evaluation. The `language` block lets modules declare OpenTofu-specific
+version constraints; adopt it once a module can require OpenTofu 1.12 or later.
 
-```hcl
-variable "module_source" {
-  type  = string
-  const = true
-}
+Set `for_each` on an aliased provider configuration and select instances with
+expressions such as `provider = aws.by_region[each.key]`. Computed indices in
+resource provider selections and module provider mappings convert to strings.
+Call provider functions with `provider::<provider_name>::<function_name>(args)`,
+using the local provider name.
 
-module "network" {
-  source = var.module_source
-}
-```
+## Imports, lifecycle, and ephemeral values
 
-Use `const = true` when an input is part of the static initialization contract. An OpenTofu-specific `.tofu` file masks the same-named `.tf` file, allowing an OpenTofu form plus a Terraform-compatible fallback.
+Use `for_each` in an `import` block to import multiple instances. Index keys
+in `to` can use expressions. For provider-defined identities, supply an object
+matching the resource type's identity schema and choose exactly one of
+`identity` and `id`. `tofu destroy` skips import blocks.
 
-## Lifecycle and refactoring
+Set `enabled` inside `lifecycle` to choose between zero and one instances
+while retaining the unindexed address when enabled. Guard references with the
+same condition. Use a non-ephemeral condition; 1.11.1 fixes its serialization
+in saved plans. Starting in 1.11.4, module calls using `enabled` are rejected
+when the child module defines its own provider configurations.
 
-### Prefer explicit lifecycle controls
+A managed resource's `lifecycle.prevent_destroy` can reference values in the same module, including
+inputs. `replace_triggered_by` triggers replacement when the referenced
+resource is itself replaced; validation and planning check referenced attributes.
 
-Use `lifecycle.enabled` for resources or modules that should have zero or one instance. It is clearer than conditional `count`, but a module with local provider configurations rejects `enabled` from 1.11.4.
+On a managed resource, `lifecycle { destroy = false }` removes it from state
+and keeps the remote object when a plan would destroy it. Use 1.12.4 or later
+to save a plan that replaces a resource with this setting. For references in
+`lifecycle.destroy` expressions, use 1.12.8 or later on the 1.12 branch or
+1.13.2 or later on the 1.13 branch. `tofu destroy -suppress-forget-errors`
+exits successfully if forgotten resources are the only errors.
 
-```hcl
-module "servers" {
-  source = "./servers"
+Mark inputs and child module outputs with `ephemeral = true` to keep their
+values out of state snapshots and saved plans. Supporting providers can supply
+ephemeral resources for temporary credentials or connections used by providers
+or provisioners, and accept transient secrets in managed-resource write-only
+arguments. Use a non-ephemeral value for `count`.
 
-  lifecycle {
-    enabled = var.enable_servers
-  }
-}
-```
+Supply encryption inputs when applying a saved plan, for example
+`tofu apply -var-file=encryption.tfvars run.tfplan`. Non-ephemeral values
+supplied at apply must match their values during planning.
 
-In OpenTofu 1.12, `prevent_destroy` can depend on module symbols and managed resources can use `lifecycle { destroy = false }` to remove an object from state without destroying it. Use 1.12.4+ when saving a plan that might replace such a resource.
+## CLI and automation shortcuts
 
-### Refactor declaratively
+- `tofu plan -exclude=kubernetes_manifest.crds` omits the selected object
+  and everything that depends on it. Use `-target-file=targets.txt` or
+  `-exclude-file=exclusions.txt` with `tofu plan` for selections stored in files.
+- `tofu plan -concise` suppresses per-resource refresh messages;
+  `tofu apply -concise` suppresses progress messages.
+- `-json-into=run.jsonl` writes machine-readable logs while human-readable
+  output continues. Streaming commands also accept a named pipe or `/dev/fd/N`.
+- `tofu show -state` inspects state; `tofu show -plan=run.tfplan` inspects a
+  saved plan. `tofu show -json -config` emits configuration JSON without a plan.
+- `tofu console -lock-timeout=30s` waits for the state lock;
+  use `tofu console -lock=false` on 1.12.3 or later to skip locking.
+- `tofu plan -show-sensitive` and `tofu apply -show-sensitive` display values
+  that would otherwise be masked.
 
-- Cross-type `moved` blocks can ask providers to migrate state between resource types.
-- `removed` blocks may include lifecycle and provisioner configuration.
-- An `import` block can use provider-defined `identity` data instead of only a string `id`.
-- `replace_triggered_by` now reacts when its referenced resource is itself being replaced.
+## Provider distribution and verification
 
-## Ephemeral and write-only data
+Multiple processes can share `TF_PLUGIN_CACHE_DIR` when its filesystem
+supports file locking. Keep valid `.terraform.lock.hcl` files in participating
+projects; use 1.10.5 or later for the cache lock contention fix. Version 1.12.2
+fixes spurious deadlock reports during concurrent cache use on Unix.
 
-OpenTofu 1.11 supports ephemeral variables, outputs, and provider-defined resources. Their values live only in memory for one operation phase and are not stored in plans or state. Provider-defined write-only resource attributes accept secrets without persisting a copy. Both features require provider schema support.
+When a registry supplies cross-platform checksums, `tofu init` records them
+for all supported platforms, including `h1:` hashes. This can replace a separate
+`tofu providers lock` step. When provider installation is routed exclusively
+through a mirror or alternative source, use `tofu providers lock` to fetch
+official checksums from origin registries.
 
-Inputs supplied during apply may configure encryption. Every non-ephemeral input must still equal the value recorded during planning.
+## Tests and development tools
 
-## Expressions and provider selection
+`mock_provider` substitutes a provider in `.tftest.hcl`; nested `mock_resource`
+and `mock_data` blocks supply defaults by type. Target specific addresses with
+`override_resource`, `override_data`, or `override_module`. Resource and data
+overrides take `values`; module overrides take `outputs`.
 
-- Provider functions use `provider::<provider_name>::<function>(...)` and may depend on provider configuration.
-- Aliased provider configurations can use `for_each`; resources and modules select instances dynamically.
-- `&&` and `||` short-circuit, so a skipped operand cannot fail while dereferencing a null value.
-- `element(collection, -1)` selects the final item using wrapped negative indexing.
-- A module `version = null` behaves as if the argument were omitted.
-- `yamldecode` supports `<<` merge tags whose value is a sequence of mappings.
+Runs can consume outputs from earlier runs in their `variables` blocks, and
+test provider configurations can use earlier outputs. Cleanup occurs in reverse
+run order. Failed cleanup writes a state file for finding and removing remaining
+resources. Read module outputs before a run destroys that module.
 
-## Planning and automation
+Use `tofu-ls` with LSP-compatible editors for completion, diagnostics, and
+documentation lookup. Registry provider and module documentation is available
+through the MCP endpoint `https://mcp.opentofu.org/mcp` or a local Registry MCP server.
 
-### Select work explicitly
-
-`-exclude=ADDRESS` omits the object and its dependents, complementing `-target`, which selects an object and its requirements. Use `-target-file` and `-exclude-file` for reusable address lists.
-
-```bash
-tofu plan -target-file=targets.txt
-tofu plan -exclude-file=deferred.txt
-```
-
-### Separate human and machine output
-
-- `-concise` removes refresh or progress-like noise from plan and apply while preserving final results.
-- `-json-into=FILE` retains normal terminal output and writes the JSON event stream separately.
-- `tofu show -json -config [-module=DIR]` inspects configuration without first creating a plan.
-- `-show-sensitive` deliberately unmasks sensitive output; use it only where disclosure is acceptable.
-
-## Testing essentials
-
-- Use `mock_provider`, `mock_resource`, and `mock_data` for provider-level fakes.
-- Use `override_resource`, `override_data`, and `override_module` for targeted values; overrides can be scoped inside a mock provider.
-- `mock_provider` supports `for_each`; test-file variable blocks can call functions.
-- Generated mocks follow provider schemas more closely, and invalid mock or override fields are errors. Fix stale shapes instead of relying on permissive validation.
-- When cleanup fails, `tofu test` writes state so remaining resources can be recovered and managed.
-
-Read [testing-and-go-tooling.md](references/testing-and-go-tooling.md) before upgrading a test suite, because variable scope, provider references, mock validation, and remote modules have version-dependent behavior.
+Plan-time hint functions let module authors supply facts the planner cannot
+infer, reducing unknowns. Built-in linting has early experimental support.
+Symbol libraries are an experimental design for sharing values, functions,
+and type aliases using the same source types as modules. Use 1.13.2 or later
+for saved plans with symbol libraries; 1.13.10 enables planning when modules
+use them and fixes a crash when a library is uninitialized.

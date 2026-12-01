@@ -1,260 +1,523 @@
 # Eloquent Models, Relationships, Casts, and Resources
 
-## Attribute-declared named scopes (2025-03)
+## Active Eloquent encrypter
 
-Eloquent now supports an attribute-based declaration for named scopes, as an alternative to relying only on the conventional scope method name.
+Source: `2025-07`.
 
-## Automatic relationship loading (2025-04)
+Call `Model::currentEncrypter()` to retrieve the encrypter Eloquent currently uses for encrypted casts, including one set through `Model::encryptUsing()`.
 
-Eloquent can automatically load a relationship when it is first accessed and propagate that loading across related models, reducing accidental N+1 queries. Enable it globally with `Model::automaticallyEagerLoadRelationships()` or opt a model into it with `withRelationshipAutoloading()`.
+## Attribute-declared Eloquent builders
 
-## Binary model casts (2026-01)
+Source: `2025-06`.
 
-The new `AsBinary` castable class provides a first-party Eloquent cast for binary attributes.
+Put `#[\Illuminate\Database\Eloquent\Attributes\UseEloquentBuilder(OrderBuilder::class)]` on the `Order` model to use an `OrderBuilder` on queries for that model.
+
+## Automatic relationship loading on one model
+
+Source: `laravel-12.0.0-framework-changelog-12-part-002`.
+
+Starting in 12.9, enable relationship autoloading on an individual model. For example, `$user = User::findOrFail($id)->withRelationshipAutoloading();` opts the returned model in.
+
+## Binary Eloquent casts
+
+Source: `2026-01`.
+
+Use `Illuminate\Database\Eloquent\Casts\AsBinary` for model attributes stored in binary columns. For example, return `['payload' => AsBinary::class]` from the model's `casts()` method after importing the cast.
+
+## Bulk inserts from factories
+
+Source: `2025-11`.
+
+Use `User::factory()->count(50)->insert()` to bulk-insert factory-generated attributes without saving each model individually or firing its save events. The insert uses database attributes, including hidden attributes and the stored values of array casts.
+
+## Bulk inserts with model attributes
+
+Source: `2025-04`.
+
+`Post::query()->fillAndInsert([['title' => 'Draft']])` applies model defaults and casts, and adds timestamps for timestamped models, before inserting the rows in bulk.
+
+## Cancellation in after-commit observers
+
+Source: `2026-03-laravel-12`.
+
+Pre-operation hooks such as `creating` and `deleting` can cancel the model operation by returning `false` even when the observer implements `ShouldHandleEventsAfterCommit`.
+
+## Cast state after discarding model changes
+
+Source: `2025-06`.
+
+Calling `$model->discardChanges()` clears cached cast values. Rereading a cast attribute after discarding changes uses the restored attribute state.
+
+## Casts on models created through relationships
+
+Source: `2026-11-laravel-framework-release-notes`.
+
+In 13.43, casts configured with `withCasts()` on a relationship query apply to the model created by that relationship's `create()` call.
+
+## Chaperoning many-to-many pivot models
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+In 13.31, `BelongsToMany` supports chaperoning its pivot models, so a pivot can use an already-loaded related model when navigating the relationship.
+
+## Checking nested loaded relationships
+
+Source: `2025-04`.
+
+`$user->relationLoaded('posts.comments')` checks whether the nested relationship is already loaded without fetching it.
+
+## Closures for Eloquent write values
+
+Source: `2026-04`.
+
+Pass a closure as the second argument to `updateOrCreate()` or `firstOrNew()` to compute the attribute array when needed. For example, `Report::updateOrCreate(['slug' => 'monthly'], fn () => ['generated_at' => now()])`.
+
+## Column selection with constrained eager loading
+
+Source: `2026-10-laravel-framework-release-notes`.
+
+In 13.37, `withWhereHas()` accepts a column list in the relationship name together with a constraint callback. For example, `User::withWhereHas('posts:id,user_id,title', fn ($query) => $query->where('published', true))->get()` loads the selected columns for published posts and filters users by that same condition.
+
+## Combined pruning filters
+
+Source: `2025-07`.
+
+`model:prune` can apply `--except` to the explicit list supplied through `--model`. For example, `php artisan model:prune --model='App\Models\Post' --model='App\Models\Comment' --except='App\Models\Comment'` prunes only posts.
+
+## Conflict-safe inserts and returned rows
+
+Source: `13.0.0`.
+
+Use Eloquent's `saveOrIgnore()` for inserts that may encounter a uniqueness conflict. The query builder's `insertOrIgnoreReturning()` returns the rows that were inserted and can handle multiple unique keys.
+
+Source: `laravel-13-framework-changelog-part-001`.
+
+Starting in 13.30.1, Eloquent's `insertOrIgnoreReturning()` returns the inserted rows directly. Callers can consume the result from the model's builder.
+
+## Counter updates on model instances
+
+Source: `2026-04`.
+
+Calling `incrementEach()` or `decrementEach()` on an Eloquent model instance scopes the update to that instance's row.
+
+## Creation attributes without query filters
+
+Source: `2025-03`.
+
+Pass `asConditions: false` to `withAttributes()` to supply values for new models without adding matching conditions to the query.
 
 ```php
-use Illuminate\Database\Eloquent\Casts\AsBinary;
+Post::query()
+    ->withAttributes(['tenant_id' => $tenantId], asConditions: false)
+    ->create(['title' => 'Draft']);
+```
 
-protected function casts(): array
+## Current page URL in paginator output
+
+Source: `2025-05`.
+
+The paginator's serialized output includes `current_page_url` for the page represented by the result.
+
+## Custom cast dirty comparisons
+
+Source: `2025-06`.
+
+Implement `Illuminate\Contracts\Database\Eloquent\ComparesCastableAttributes` on a custom caster to define when two values are equivalent. Eloquent treats the attribute as unchanged when the caster's `compare()` returns `true`.
+
+```php
+public function compare(\Illuminate\Database\Eloquent\Model $model, string $key, mixed $firstValue, mixed $secondValue): bool
 {
-    return ['payload' => AsBinary::class];
+    return strcasecmp((string) $firstValue, (string) $secondValue) === 0;
 }
 ```
 
-## Cast state after discarding changes (2025-06)
+## Custom casts on enums
 
-Discarding Eloquent model changes now clears cached cast values, so subsequent attribute access reflects the restored state rather than a stale cast object.
+Source: `2025-09`.
 
-## Closure values for Eloquent creation (2026-04)
+An enum can implement `Illuminate\Contracts\Database\Eloquent\Castable` to choose its own Eloquent caster. For example, have `OrderStatus::castUsing(array $arguments)` return `OrderStatusCast::class` and map the model's `status` attribute to `OrderStatus::class` in `casts()`.
 
-`firstOrNew()` and `updateOrCreate()` accept a closure for their values argument.
+## Disabling implicit factory parent creation
+
+Source: `2025-07`.
+
+Call `\Illuminate\Database\Eloquent\Factories\Factory::dontExpandRelationshipsByDefault()` before constructing factories to disable automatic expansion of factory-valued parent relationships. Supply foreign keys explicitly for records that require a parent.
+
+## Eloquent JSON updates and encoding failures
+
+Source: `2026-11-laravel-framework-release-notes`.
+
+In 13.40, Eloquent can write arrays and collections when updating individual JSON paths on MySQL or MariaDB. For example, `Report::whereKey($id)->update(['settings->tags' => ['weekly']])` stores a JSON array at that path.
+
+Source: `2026-10-laravel-framework-release-notes`.
+
+In 13.39, Eloquent throws when it cannot encode a JSON path update or a value written through an object cast. Treat encoding failures as errors when writing those attributes.
+
+## Eloquent local scope attributes
+
+Source: `2025-10`.
+
+The local scope attribute was renamed from `#[NamedScope]` to `#[Scope]`. Update the attribute on the model method and import `Illuminate\Database\Eloquent\Attributes\Scope`.
+
+Source: `2025-03`.
+
+Laravel 12.4 introduced `#[NamedScope]` for declaring a named scope directly on a model method. The method below is available on queries as `Post::query()->published()`.
 
 ```php
-$user = User::firstOrNew(
-    ['email' => $email],
-    fn () => ['name' => $name],
+#[\Illuminate\Database\Eloquent\Attributes\NamedScope]
+protected function published(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+{
+    return $query->whereNotNull('published_at');
+}
+```
+
+## Eloquent models without a primary key
+
+Source: `2026-10-laravel-framework-release-notes`.
+
+In 13.39, declare `#[\Illuminate\Database\Eloquent\Attributes\Table(key: false)]` on an Eloquent model whose table has no primary key.
+
+## Eloquent OR primary-key helpers
+
+Source: `2026-08`.
+
+Version 13.26.1 removes `orWhereKey()` and `orWhereKeyNot()` from Eloquent Builder. To keep the OR condition, call `whereKey()` or `whereKeyNot()` inside an `orWhere()` closure.
+
+```php
+$query->orWhere(fn ($nested) => $nested->whereKey($id));
+```
+
+Source: `laravel-13-framework-changelog-part-001`.
+
+Laravel 13.27 restores `orWhereKey()` and `orWhereKeyNot()` while preserving compatibility with custom builder subclasses. For example, use `$query->orWhereKey($id)` to add an OR condition on the model's primary key.
+
+## Eloquent partition result type
+
+Source: `12.0.0`.
+
+`Eloquent\Collection::partition()` returns an `Illuminate\Support\Collection` as the outer collection. Destructure it as `[$matching, $remaining] = $models->partition($predicate)` to work with each group.
+
+## Eloquent subqueries in updates
+
+Source: `2026-02`.
+
+Pass an Eloquent builder or relationship query as a value in `update()` to assign a column from a scalar subquery.
+
+## Eloquent UUID trait replacements
+
+Source: `12.0-upgrade`.
+
+`HasUuids` now generates UUIDv7 IDs and replaces the removed `HasVersion7Uuids` trait. To retain ordered UUIDv4 IDs in an existing model, update its trait import.
+
+```php
+use Illuminate\Database\Eloquent\Concerns\HasVersion4Uuids as HasUuids;
+```
+
+## Enforced morph maps on reads
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+In 13.34, morph-map enforcement also checks stored types when reading polymorphic relations. Update legacy type values to their mapped aliases when preparing existing data for enforcement.
+
+## Enum connection names on Eloquent models
+
+Source: `2025-09`.
+
+Use a string-backed enum for a model's `$connection` property or when switching its connection. For example, `Order::on(DatabaseConnection::Analytics)->get()` queries the connection named by the case's value.
+
+## Exceptions in Eloquent violation callbacks
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+In 13.32, Eloquent passes the exception to model violation callbacks, so the callback can report the underlying exception with its diagnostics.
+
+## Factories without Faker
+
+Source: `2025-09`.
+
+Eloquent factories can run without `fakerphp/faker` installed when their definitions and states avoid Faker calls. For example, a factory with a fixed definition can run after `composer install --no-dev`.
+
+## Factory model name resolution
+
+Source: `12.0.0`.
+
+`Factory::$modelNameResolver` is deprecated. Set the factory’s `$model` property explicitly when it needs a model that differs from the naming convention.
+
+## Factory sequence context
+
+Source: `2025-09`.
+
+Factory sequence callbacks receive the attributes assembled so far and the parent model as the second and third arguments. For example, `Product::factory()->count(2)->sequence(fn ($sequence, $attributes) => ['label' => $attributes['sku'].'-'.$sequence->index])->create()` derives each label from the factory's `sku`.
+
+## Fluent model casts
+
+Source: `2025-06`.
+
+Add `['settings' => \Illuminate\Database\Eloquent\Casts\AsFluent::class]` to a model's `casts()` array to read the stored structured data as an `Illuminate\Support\Fluent` object. For example, access a setting with `$user->settings->timezone`.
+
+## Force-creating many-to-many related models
+
+Source: `2026-10-laravel-framework-release-notes`.
+
+In 13.39, `BelongsToMany` supports `forceCreate()` and `forceCreateQuietly()` to create related records while bypassing mass-assignment restrictions. For example, `$user->roles()->forceCreateQuietly(['name' => 'editor'])` also suppresses model events.
+
+## Force-creating related models in bulk
+
+Source: `2025-04`.
+
+On a has-one or has-many relationship, `$post->comments()->forceCreateMany([['body' => 'First comment']])` bypasses mass-assignment restrictions. Use `forceCreateManyQuietly()` to also suppress model events.
+
+## Forcing a resource wrapper
+
+Source: `2025-08`.
+
+Set `public static $forceWrap = true;` on a `JsonResource` subclass to apply the configured response wrapper even if the resource data already contains a key with that name. With the default wrapper, the resource's own `data` key appears under `data.data`.
+
+## Global scope removal in nested Eloquent queries
+
+Source: `laravel-13-framework-changelog-part-002`.
+
+Removing a global scope inside a nested `where()` callback now also removes it from the enclosing Eloquent query.
+
+## Grouped pivot conditions
+
+Source: `laravel-13-framework-changelog-part-001`.
+
+In 13.26, `wherePivot()` and `orWherePivot()` accept closures for grouped conditions on many-to-many relations. For example, use `$user->roles()->wherePivot(fn ($query) => $query->where('role_user.approved', true)->orWhere('role_user.is_default', true))` on a relation using the `role_user` pivot table.
+
+## HTML string casts
+
+Source: `2025-03`.
+
+Map a model attribute to `Illuminate\Database\Eloquent\Casts\AsHtmlString::class` in `casts()` to read stored HTML as an `HtmlString`. Use this cast for content that is safe to render as HTML.
+
+## Inferred morph pivot table names
+
+Source: `13.0-upgrade`.
+
+Laravel pluralizes inferred table names for custom polymorphic pivot models. If the existing table uses the old singular name, set it explicitly on the pivot model with `protected $table = 'taggable';`.
+
+## Inherited model and form request attributes
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+In 13.31, child models inherit `#[UsePolicy]` and `#[UseEloquentBuilder]` declarations from their model parents. In 13.33, form requests also resolve attributes declared on parent classes.
+
+## JSON flags in custom cast encoders
+
+Source: `2025-04`.
+
+Custom Eloquent JSON encoders receive the encoding flags as the second callback argument. Forward them when registering an encoder.
+
+```php
+\Illuminate\Database\Eloquent\Casts\Json::encodeUsing(
+    fn ($value, $flags = 0) => json_encode($value, $flags),
 );
 ```
 
-## Combined model pruning filters (2025-07)
+## JSON:API resources and sparse fieldsets
 
-The `model:prune` command allows `--model` and `--except` to be used together, so an explicit model set can also be narrowed by exclusions.
+Source: `2026-01`.
 
-```shell
-php artisan model:prune --model='App\Models\Post' --except='App\Models\PinnedPost'
-```
+Extend `JsonApiResource` to represent Eloquent model attributes and relationships in JSON:API responses.
 
-## Direct factory inserts (2025-11)
+Source: `2026-03`.
 
-Model factories now provide `insert()` for persisting generated rows. Hidden attributes and array-cast attributes are handled by this insertion path.
+JSON:API resources support sparse fieldsets and links and set JSON:API response headers.
 
-```php
-User::factory()->count(100)->insert();
-```
+Source: `2026-04`.
 
-## Disabling factory parent expansion globally (2025-07)
+Send `?fields[articles]=` to request an empty fieldset for articles. An explicit empty fieldset suppresses the type's default fields.
 
-`Factory::dontExpandRelationshipsByDefault()` globally prevents model factories from automatically expanding parent relationship definitions.
+## Keeping keys on an individual resource collection
 
-```php
-Factory::dontExpandRelationshipsByDefault();
-```
+Source: `laravel-12.0.0-framework-changelog-12-part-001`.
 
-## Eloquent partition result type (12.0.0)
-
-`Eloquent\Collection::partition()` now returns a base `Illuminate\Support\Collection`; code depending on an Eloquent collection result must account for the type change.
-
-## Eloquent scope attribute rename (2025-10)
-
-The attribute for declaring Eloquent local scopes was renamed from `NamedScope` to `Scope`; code using the earlier attribute name must update its import and annotation.
+In 12.49, call `preserveKeys(true)` on the anonymous collection returned by `UserResource::collection($users)` to retain that collection's keys in the serialized response.
 
 ```php
-#[Scope]
-protected function active(Builder $query): void
-{
-    $query->where('active', true);
-}
+$collection = UserResource::collection($users);
+$collection->preserveKeys(true);
+
+return $collection;
 ```
 
-## Eloquent subqueries in updates (2026-02)
+## Keeping selected Eloquent global scopes
 
-Update statements accept Eloquent builders and relationship queries as subquery values, avoiding conversion to lower-level query builders.
+Source: `laravel-12.0.0-framework-changelog-12-part-001`.
 
-## Explicit model resource attributes (2025-09)
+In 12.29, `Order::withoutGlobalScopesExcept([TenantScope::class])->get()` keeps the tenant scope and removes the model's other global scopes from that query.
 
-Models may declare their API resource and resource collection with `#[UseResource(...)]` and `#[UseResourceCollection(...)]` instead of relying only on convention-based discovery.
+## Lazy Eloquent creation values
+
+Source: `2026-02`.
+
+Pass a closure as the second argument to `firstOrCreate()` or `createOrFirst()` to compute values for the insert. For example, `User::firstOrCreate(['email' => $email], fn () => ['name' => $name])` evaluates the closure when it attempts creation.
+
+## Mapping items in collection casts
+
+Source: `2025-04`.
+
+Set a model cast to `AsCollection::of(Option::class)` to turn each stored item into an `Option` when Laravel reads the collection attribute.
+
+## Mass assignment of value-object casts
+
+Source: `2025-09`.
+
+A custom cast can make a virtual attribute eligible for mass assignment even when it has no column of its own. For example, with `shipping_address` cast to an address object and permitted by the model's mass-assignment settings, `Order::create(['shipping_address' => $address])` can persist the columns returned by the cast.
+
+## Model instantiation during boot
+
+Source: `13.0-upgrade`.
+
+Instantiating a model while that class is still booting throws a `LogicException`. Move calls such as `new static()` out of the model's `boot()` and trait boot methods.
+
+## Morph map aliases in relationship loading
+
+Source: `2026-10-laravel-framework-release-notes`.
+
+In 13.36, `constrain()`, `morphWith()`, and `loadMorph()` can use registered morph map aliases as type keys. For example, with `post` mapped to `Post::class`, pass `['post' => ['author']]` to `morphWith()`.
+
+## Nested arrays in `loadMissing()`
+
+Source: `2025-08`.
+
+Pass a nested relationship array to `loadMissing()`. For example, `$users->loadMissing(['posts' => ['comments']]);` loads missing posts and comments while preserving relationships already loaded.
+
+## One-of-many through relationships
+
+Source: `2025-03`.
+
+`HasOneThrough` supports one-of-many selectors, so a through relationship can select a single related row from multiple matches. For example, return `$this->hasOneThrough(Order::class, Customer::class)->latestOfMany()` from the relationship method.
+
+## Page numbers in paginator links
+
+Source: `2025-08`.
+
+The serialized `links` array from a `LengthAwarePaginator` includes a numeric `page` field for links with a destination page. Clients can use that field directly when rendering pagination controls.
+
+## Per-model pivot attributes in factories
+
+Source: `2026-04`.
+
+`hasAttached()` accepts an array of pivot attribute arrays, so attachments created together can have different pivot values.
+
+## Pivot ranges on many-to-many writes
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+In 13.34, `sync()`, `detach()`, and `updateExistingPivot()` honor `wherePivotBetween()` conditions on the relationship. A pivot range can now restrict which existing pivot rows these calls affect.
+
+## Polymorphic exclusions on SQLite
+
+Source: `2025-11`.
+
+SQLite supports queries such as `Comment::whereNotMorphedTo('commentable', $post)->get()`. The same polymorphic exclusion can run against SQLite in tests.
+
+## Previous Eloquent attribute values
+
+Source: `2025-05`.
+
+After saving an Eloquent model, use `$model->getPrevious()` to retrieve attribute values from before the last save. Use `$model->getChanges()` for the values written by that save.
+
+## Pruning continues after a model fails
+
+Source: `2025-04`.
+
+When `model:prune` prunes records individually, a failure on one record allows the remaining records to be processed.
+
+## Refreshing a model under a row lock
+
+Source: `laravel-13-framework-changelog-part-001`.
+
+In 13.27, call `$order->refreshForUpdate()` inside a `DB::transaction()` callback to reload an existing model with a row lock before basing writes on its current values.
+
+## Refreshing selected model attributes after writes
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+In 13.33, an Eloquent model can refresh configured attributes after writes, which lets the in-memory model pick up values computed by the database. In 13.34, values refreshed after increments or decrements also update the model's original state, and `replicate()` excludes the configured attributes.
+
+## Relations on restored model collections
+
+Source: `13.0-upgrade`.
+
+Deserializing an Eloquent model collection now restores eager-loaded relations on its models. This can change the relations already loaded when a queued job handles the restored collection.
+
+## Relationship attributes in factory-created models
+
+Source: `2025-04`.
+
+Related models created by a factory inherit the relationship’s pending attributes. If `comments()` uses `->withAttributes(['visible' => true])`, then `Post::factory()->has(Comment::factory(), 'comments')->create()` applies that value to the generated comment.
+
+## Resource collections from cursor pagination
+
+Source: `2025-06`.
+
+A cursor paginator can produce a resource collection directly. Return `User::cursorPaginate()->toResourceCollection(UserCollection::class)` to transform the users and retain the cursor pagination information.
+
+## Resource selection via model attributes
+
+Source: `laravel-12.0.0-framework-changelog-12-part-001`.
+
+Starting in 12.29, declare the default resource and resource collection classes on the model. Calls to `toResource()` and `toResourceCollection()` can then infer those classes.
 
 ```php
-#[UseResource(UserResource::class)]
-#[UseResourceCollection(UserCollection::class)]
-class User extends Model {}
+use App\Http\Resources\MemberCollection;
+use App\Http\Resources\MemberResource;
+use Illuminate\Database\Eloquent\Attributes\UseResource;
+use Illuminate\Database\Eloquent\Attributes\UseResourceCollection;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+
+#[UseResource(MemberResource::class)]
+#[UseResourceCollection(MemberCollection::class)]
+class User extends Authenticatable {}
 ```
 
-## Factory sequence context (2025-09)
+## Restoring or creating through relationships
 
-Factory `Sequence` callbacks now receive the pending `$attributes` and `$parent` arguments, allowing each sequence value to depend on the model data and parent being created.
+Source: `2026-10-laravel-framework-release-notes`.
 
-## Fluent model casts (2025-06)
+In 13.39, through relationships support `restoreOrCreate()` and `createOrRestore()` for soft-deleted related models.
 
-The `AsFluent` Eloquent cast exposes a structured model attribute as a `Fluent` value.
+## Soft-delete observers
 
-```php
-protected function casts(): array
-{
-    return ['settings' => AsFluent::class];
-}
-```
+Source: `2025-03`.
 
-## Force-creating related models in bulk (2025-04)
+Eloquent now discovers the `trashed` observer method. Define `trashed(Post $post): void` on a post observer to run code after a soft delete.
 
-`HasOneOrMany` relationships now provide `forceCreateMany()` and `forceCreateManyQuietly()` variants, allowing bulk related-model creation without mass-assignment restrictions, with the quiet variant also suppressing events.
+## SQL NULL in collection and array-object casts
 
-```php
-$user->posts()->forceCreateMany($posts);
-```
+Source: `2026-09-laravel-framework-release-notes`.
 
-## HTML string casts (2025-03)
+In 13.33, `AsCollection` and `AsArrayObject` can opt in to storing SQL `NULL` for a null attribute on a nullable column.
 
-`AsHtmlString` casts model attributes to HTML string values.
+## Transactional many-to-many updates
 
-```php
-protected function casts(): array
-{
-    return ['body' => AsHtmlString::class];
-}
-```
+Source: `2026-03-laravel-12`.
 
-## JSON:API resources (2026-01)
+The `BelongsToMany` `*OrFail` methods run pivot changes in a transaction and roll back if an exception is thrown. For example, use `$user->roles()->syncOrFail($roleIds)` when the sync must succeed as a unit.
 
-Laravel now includes a `JsonApiResource` trait for JSON:API resource serialization. Resource handling deduplicates circular references, and `ModelInspector` results now include the model's `JsonResource`.
+## Unicode in JSON casts
 
-## Mapping collection casts (2025-04)
+Source: `2025-03`.
 
-`AsCollection` casts can map each decoded item into an object or another value by declaring the item type with `of()`.
+Use `['payload' => 'json:unicode']` in a model’s casts to save JSON with Unicode characters left unescaped.
 
-```php
-'options' => AsCollection::of(Option::class),
-```
+## URI model casts
 
-## Mass-assigned value-object casts (2025-09)
+Source: `2025-06`.
 
-Eloquent mass assignment now works with value-object casts, allowing cast-backed value objects to be populated through `fill()`, `create()`, and related mass-assignment paths.
+In a model's `casts()` array, map a URL attribute with `['website' => \Illuminate\Database\Eloquent\Casts\AsUri::class]`. Reading the attribute returns an `Illuminate\Support\Uri`, so code can call `$user->website->host()`.
 
-## Model resource conversion (2025-04)
+## Void-returning Eloquent scopes
 
-Models and Eloquent collections can convert themselves directly to their conventionally discovered API resources.
+Source: `2025-04`.
+
+A local scope can modify its builder and return `void`. For example, `User::query()->active()->get()` can use this model method.
 
 ```php
-return $user->toResource();
-return User::all()->toResourceCollection();
-```
-
-## Morph-map-aware model serialization (2026-02)
-
-Serialized model identifiers now use configured morph-map aliases instead of always using concrete model class names.
-
-## Nested model construction during boot (13.0-upgrade)
-
-Instantiating a model while the same model is still running its `boot` or trait `boot*` methods now throws `LogicException`; move such instantiation outside the boot cycle.
-
-## Nested relationship-loaded checks (2025-04)
-
-`relationLoaded()` accepts nested relationship paths, allowing checks such as `$model->relationLoaded('posts.comments')`.
-
-## One-of-many through relationships (2025-03)
-
-`HasOneThrough` relationships now support `CanBeOneOfMany`, including helpers such as `latestOfMany()`.
-
-```php
-return $this->hasOneThrough(Order::class, Customer::class)->latestOfMany();
-```
-
-## PHP virtual properties in model serialization (2025-05)
-
-Eloquent model array and JSON serialization now includes virtual properties, including properties implemented through PHP property hooks rather than backing storage.
-
-## Previous model state after saving (2025-05)
-
-Eloquent preserves the values from immediately before the most recent save and exposes them through `getPrevious()`, complementing the new values returned by `getChanges()`.
-
-## Restored relations in serialized collections (13.0-upgrade)
-
-When an Eloquent model collection is serialized and restored, including through a queued job, the models' eager-loaded relations are now restored with it.
-
-## Retaining selected global scopes (2025-09)
-
-`withoutGlobalScopesExcept()` removes every global scope except those explicitly listed, which is useful when a query must retain tenancy or security scoping while disabling other defaults.
-
-```php
-Post::withoutGlobalScopesExcept([TenantScope::class])->get();
-```
-
-## Reverted Eloquent key-disjunction helpers (2026-08)
-
-Laravel 13.26.1 removes the Eloquent builder's `orWhereKey()` and `orWhereKeyNot()` methods. Code using either helper must stop relying on it when updating to this patch release.
-
-## Scoped context (2025-03)
-
-`Context::scope()` bounds temporary context changes to a callback and restores the surrounding context afterward.
-
-```php
-Context::scope(function () {
-    Context::add('tenant_id', 123);
-});
-```
-
-## Singleton and scoped container attributes (2025-07)
-
-The container's `Singleton` and `Scoped` attributes declare a class's lifetime without service-provider binding code.
-
-```php
-#[Singleton]
-final class ExchangeRates {}
-
-#[Scoped]
-final class RequestState {}
-```
-
-## Suppressing factory callbacks (2026-02)
-
-Factories provide `withoutAfterMaking()` and `withoutAfterCreating()` to bypass their respective lifecycle callbacks for a factory operation.
-
-## Test-scoped string factories (13.0-upgrade)
-
-Custom UUID, ULID, and random string factories registered through `Str` are reset during test teardown; configure them in each applicable test or setup hook.
-
-## Unicode-preserving JSON casts (2025-03)
-
-The `json:unicode` cast encodes values with `JSON_UNESCAPED_UNICODE`.
-
-```php
-protected function casts(): array
-{
-    return ['payload' => 'json:unicode'];
-}
-```
-
-## URI model casts (2025-06)
-
-The `AsUri` Eloquent cast converts URI-valued attributes to Laravel URI objects.
-
-```php
-protected function casts(): array
-{
-    return ['homepage' => AsUri::class];
-}
-```
-
-## UUIDv7 model IDs (12.0-upgrade)
-
-`HasUuids` now generates UUIDv7-compatible ordered IDs. Use `HasVersion4Uuids` to retain ordered UUIDv4 strings; the removed `HasVersion7Uuids` trait should be replaced with `HasUuids`.
-
-## Void-returning local scopes (2025-04)
-
-Local scope methods no longer have to return an Eloquent builder; they may mutate the supplied builder and return `void`.
-
-```php
-public function scopeActive(Builder $query): void
+public function scopeActive(\Illuminate\Database\Eloquent\Builder $query): void
 {
     $query->where('active', true);
 }

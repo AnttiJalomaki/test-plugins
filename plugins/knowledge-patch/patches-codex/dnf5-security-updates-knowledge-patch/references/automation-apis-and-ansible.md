@@ -1,136 +1,306 @@
 # Automation, APIs, and Ansible
 
-## Contents
+## D-Bus sessions and authorization
 
-- CLI machine-readable contracts
-- D-Bus sessions, authorization, and repositories
-- D-Bus queries and transactions
-- D-Bus event and history interfaces
-- libdnf5 API changes
-- Native plugin roles
-- Ansible requirements and behavior
+### D-Bus session options
 
-## CLI machine-readable contracts
+`org.rpm.dnf.v0.SessionManager.open_session()` takes an `a{sv}` and returns the object path for subsequent calls on the session interfaces. The boolean `load_system_repo` and `load_available_repos` both default to true, `config` takes a string-to-string map (`a{ss}`), and the string options `releasever` and `locale` set repository substitutions and the language of session messages, respectively.
 
-JSON output is available for `history list`/`info`, `list`, `repo`, `check-upgrade`, `repoclosure`, and `needs-restarting`. Advisory JSON standardizes timestamps and suppresses ordinary error text on stdout. Individual commands have distinct schemas; do not assume a common package record.
+```python
+import dbus
 
-~~~console
-dnf5 history list --json
-dnf5 check-upgrade --json
-dnf5 list --json
-~~~
+session_path = session_manager.open_session(dbus.Dictionary({
+    "load_available_repos": dbus.Boolean(False),
+    "locale": "C",
+}, signature="sv"))
+```
 
-For shell automation, use exit status rather than whether stderr is nonempty. DNF5 can write normal transaction progress and scriptlet status, including terminal control sequences, to stderr. Scriptlet messages are grouped by origin in logs, while transaction-error scriptlet output is included on stdout.
+### D-Bus session ownership
 
-## D-Bus sessions, authorization, and repositories
+The 5.4.7.0 daemon enforces ownership of a session by its D-Bus sender. Use the same bus connection that opened the session for subsequent calls on its object path.
 
-`org.rpm.dnf.v0.SessionManager.open_session(a{sv})` returns a session object path. Sessions load the system repository and enabled available repositories by default. Options can disable either load, provide string-valued configuration overrides, or replace `releasever` and `locale`. Unknown option names are silently ignored, so validate option dictionaries client-side.
+### Interactive authorization
 
-~~~text
-open_session({
-  "load_system_repo": true,
-  "load_available_repos": true,
-  "releasever": "43",
-  "locale": "en_US.UTF-8"
-}) -> session_object_path
-~~~
+Release-note attribution: `5.2.16.0`.
 
-Most daemon methods permit unprivileged callers. Protected calls such as `Goal.do_transaction()`, repository enable/disable, and key confirmation use Polkit `CheckAuthorization()` with interaction allowed. With an authentication agent, the D-Bus call blocks for the prompt and has a hard-coded two-minute timeout.
+D-Bus callers can set the `interactive` option to control whether these operations may prompt for authorization: `Rpm::system_upgrade()`, `Offline::cancel()`, `Offline::clean()`, `Offline::set_finish_action()`, `Repo::confirm_key()`, `Repo::enable()`, `Repo::disable()`, `Goal::do_transaction()`, and `Base::clean()`.
 
-Within a session:
+Use `Base.clean_with_options()`, `rpm.Repo.{enable,disable,confirm_key}_with_options()`, or `Offline.{cancel,set_finish_action}_with_options()` to pass the boolean `interactive` in the options dictionary. The default is true, the shorter forms use empty options, and an authentication prompt can hold the call open for up to two minutes.
 
-- `Base.read_all_repos()` explicitly loads metadata.
-- `Base.reset()` completely resets the session.
-- `Base.clean()` accepts `all`, `packages`, `metadata`, `dbcache`, or `expire-cache`.
-- `rpm.Repo.list()` filters ID patterns, defaults to enabled repositories, and uses `repo_attrs` to choose returned fields.
-- Repository enable, disable, and key confirmation have ordinary and option-bearing method variants.
+### Transaction authorization
 
-## D-Bus queries and transactions
+Release-note attribution: `5.4.0.0`.
 
-`rpm.Rpm.list(a{sv})` returns selected package attributes as `aa{sv}`. It can filter by pattern, scope, architecture, repository, latest limit, and dependency relationship. Default pattern matching checks NEVRA, provides, filenames, and `/usr/bin` or `/usr/sbin` binary names; it is case-insensitive and includes source RPMs unless matching boolean options disable those behaviors.
+In 5.4.3.0, polkit rules can distinguish `execute_transaction` from `execute_trusted_transaction`. The `manifest install` and `module` subcommands require privileges.
 
-For large results, use `list_fd(options, writable_fd)`. The daemon writes one JSON object per package, returns a transfer ID, closes the descriptor, then emits `write_to_fd_finished(success, transfer_id, error_msg)`. Drain the pipe concurrently: an undrained full pipe has a 30-second server timeout.
+### Daemon key imports for wheel users
 
-Package methods such as `Rpm.install()`, `upgrade()`, `remove()`, `distro_sync()`, `downgrade()`, and `reinstall()` add jobs to the session goal; they do not immediately modify the system. `install()` documents job options `repo_ids`, `skip_broken`, and `skip_unavailable`; `upgrade()` documents `repo_ids`.
+Starting in 5.2.17.0, the daemon's authorization policy allows members of `wheel` to authorize an RPM key import without a password prompt.
 
-`Goal.resolve({"allow_erasing": bool})` returns transaction-item tuples and a result:
+## D-Bus repository and package queries
 
-| Result | Meaning |
-| --- | --- |
-| `0` | Success |
-| `1` | Success with information or warnings |
-| `2` | Failure |
+### Repository metadata and cache operations over D-Bus
 
-Clients can obtain human-readable or structured problems, execute the resolved goal, cancel only while packages are downloading, and call `Goal.reset()` before constructing another transaction in the same session.
+On the session, `Base.read_all_repos()` explicitly loads repository metadata and reports success, and `Base.clean_with_options(cache_type, options)` returns `(success, error_msg)`. The cache types are `all`, `packages`, `metadata`, `dbcache`, and `expire-cache`.
 
-The daemon supports download-only transactions. Its mutating APIs accept an `interactive` option on `Rpm::system_upgrade()`, `Offline` and `Repo` methods, `Goal::do_transaction()`, and `Base::clean()`.
+### D-Bus cache update signals
 
-`Offline.schedule_for_next_boot()` schedules staged work. Cancelling an offline transaction returns its state to `download-complete`. Repository-key import emits the informational `repo_key_imported` signal.
+Starting in 5.4.8.0, the daemon emits `cache_updated` only when repository metadata has been loaded.
 
-## D-Bus event and history interfaces
+### D-Bus repository query scope
 
-Track repository and package downloads with `download_add_new`, `download_progress`, `download_mirror_failure`, and `download_end`. Final transfer status is `0` for success, `1` when already present, or `2` for error.
+`rpm.Repo.list()` defaults to enabled repositories. Pass `enable_disable="disabled"` for disabled repositories or `"all"` for both, and use `patterns` to match repository IDs and `repo_attrs` to select returned fields.
 
-RPM execution has separate signals for transaction start/completion, package actions, scriptlet success/error, verification, preparation, and unpack failures. Package-action progress is throttled to at most one signal every 400 ms, so small packages may have no intermediate event.
+### D-Bus package query scope and matching
 
-`org.rpm.dnf.v0.comps.Group.list()` selects attributes and filters by scope, ID patterns, contained packages, hidden status, and translation language. It matches group IDs but not names by default, uses scope `all`, and excludes hidden groups unless `with_hidden` is true.
+`rpm.Rpm.list()` defaults to `scope="all"` and also accepts `installed`, `available`, `upgrades`, and `upgradable`. Pattern matching defaults to case-insensitive (`icase`), includes source RPMs (`with_src`), and enables all four matchers (`with_nevra`, `with_provides`, `with_filenames`, and `with_binaries`).
 
-The daemon exposes a `History` interface. `History.recent_changes()` returns keys `installed`, `removed`, `upgraded`, and `downgraded`, filterable by change type and Unix `since` timestamp. Installed, upgraded, and downgraded records describe the current package; upgraded and downgraded records add `original_evr`; removed records contain only the removed name, architecture, and EVR. It also supports `all_advisories` and install-only-package handling.
+```python
+packages = rpm.list({
+    "scope": "available",
+    "patterns": ["bash"],
+    "with_src": dbus.Boolean(False),
+    "latest-limit": dbus.Int32(1),
+    "package_attrs": ["name", "evr", "arch", "repo_id"],
+})
+```
 
-## libdnf5 API changes
+Use the list-valued `arch` and `repo` filters to restrict architectures and repositories, and the integer `latest-limit` to cap versions per name and architecture. The capability filter `whatdepends` covers requirements, enhancements, recommendations, suggestions, and supplements.
 
-`rpm::PackageQuery` adds `filter_from_repo_id()` and `is_dep_satisfied()`. `GoalJobSettings` exposes `set_from_repo_ids()` and `set_to_repo_ids()`. `OptionBinds` is iterable in language bindings. `OptionStringContainer` parses escapes and emits escaped values with the correct delimiter.
+### Streaming package queries and completion errors
 
-Direct `RepoDownloader` consumers must replace the former `download_metadata` API with `Add` and `Download`. The new API can fetch only repomd/metalink data, makes `perform()` static, and separates callback data from full-download completion callbacks.
+`rpm.Rpm.list_fd(options, writable_fd)` uses the same filters as `list()` and streams one JSON object per package to the descriptor. Drain the pipe while the daemon writes because a full pipe has a 30-second timeout, and match the returned transfer ID to `write_to_fd_finished(success, transfer_id, error_msg)` to check the result after the daemon closes its descriptor.
 
-## Native plugin roles
+Starting in 5.4.8.0, errors from `rpm.Rpm.list_fd()` can arrive through the `write_to_fd_finished` completion signal; a returned transfer ID alone does not establish success.
 
-Native extension APIs are C++ and divide into:
+## D-Bus transaction lifecycle
 
-- Active DNF5 plugins, which add one or more commands.
-- Passive LIBDNF5 plugins, which attach library hooks.
+### D-Bus package jobs and goal resolution
 
-These are distinct APIs and delivery paths, not interchangeable plugin types.
+Queue package jobs on `rpm.Rpm`, then call `Goal.resolve()` before `Goal.do_transaction()`. The `install` and `upgrade` jobs take `repo_ids`, `install` also takes `skip_broken` and `skip_unavailable`, and the resolver takes `allow_erasing`, which defaults to false.
 
-## Ansible requirements and behavior
+```python
+rpm.install(["bash"], {"skip_unavailable": dbus.Boolean(False)})
+items, result = goal.resolve({"allow_erasing": dbus.Boolean(False)})
+```
 
-`ansible.builtin.dnf5` is included in `ansible-core` from 2.15 and requires `python3-libdnf5` on the target. Fresh Fedora 41 installations may omit the binding, while Fedora 40-to-41 upgrades install it.
+### D-Bus resolution results
 
-~~~console
-sudo dnf5 install python3-libdnf5
-~~~
+`Goal.resolve()` returns `(items, result)`, where result `0` is clean, `1` is resolved with informational messages or warnings, and `2` is failure. Each item is an `(object_type, action, reason, item_attrs, object_attrs)` tuple (`a(sssa{sv}a{sv})` for the array), with string enum values and optional item attributes such as `replaces` (package IDs) and `reason_change_group_id`.
 
-From ansible-core 2.19, `auto_install_module_deps` defaults to true. If the selected interpreter cannot import the binding, the module searches system-owned interpreters, attempts dependency installation when absent, and respawns under an interpreter that can import it.
+### D-Bus resolution diagnostics
 
-`enable_plugin` and `disable_plugin` apply only to the current install or update operation and require `python3-libdnf5` 5.2.0.0 or newer. A plugin in both lists is disabled.
+Use `Goal.get_transaction_problems_string()` for display text or `Goal.get_transaction_problems()` for maps with `action` and `problem`. Check for optional `spec`, `goal_job_settings`, `additional_data`, and `solver_problems` when consuming the structured reply.
 
-~~~yaml
-- name: Install with one plugin suppressed
+### Execution, downloading, and cancellation
+
+Release-note attribution: `5.2.16.0`.
+
+The daemon can run a resolved transaction in download-only mode to fetch its packages without installing them.
+
+Pass the history comment as `comment` to `Goal.do_transaction()` and set both `offline` and `downloadonly` to true to prepare offline files without scheduling execution. `Goal.cancel()` returns `(success, error_msg)` and can cancel only during package download, while `Goal.reset()` clears the prepared RPM transaction so the session can be used again.
+
+```python
+goal.do_transaction({
+    "offline": dbus.Boolean(True),
+    "downloadonly": dbus.Boolean(True),
+})
+```
+
+### D-Bus release upgrade mode
+
+Open the session with `releasever` set to the target release before calling `rpm.Rpm.system_upgrade()` and resolving the goal. The default `mode="distrosync"` allows downgrades to match the new release, and `mode="upgrade"` keeps newer installed versions.
+
+### Offline transaction scheduling and cancellation
+
+Release-note attribution: `5.4.0.0`.
+
+In 5.4.2.0, D-Bus clients can call `Offline.schedule_for_next_boot()` to schedule a staged transaction, and cancellation returns its status to `download-complete`. In 5.4.3.0, a successful online transaction invalidates the offline transaction.
+
+### Offline transaction ownership and visibility
+
+`Offline.get_status()` returns `(pending, transaction_status)` for DNF5 offline work. Cancellation succeeds when there is nothing scheduled and refuses work scheduled by another tool, cleanup removes DNF5's stored offline files and downloaded packages, and `set_finish_action()` accepts `poweroff` or the default `reboot` and may fail unless libdnf5 scheduled the transaction.
+
+Starting in 5.4.6.0, DNF5 daemon clients only see valid offline transactions.
+
+### D-Bus download and key-import events
+
+Correlate `Base` download events by session path and download ID, and interpret `download_end` status `0` as downloaded, `1` as already present, and `2` as an error. For a `repo_key_import_request`, use the fingerprint and other key details from the signal to make the decision and send the request's key ID and the boolean decision to `rpm.Repo.confirm_key()` on that session.
+
+### Daemon key-import events
+
+Release-note attribution: `5.4.0.0`.
+
+In 5.4.2.1, D-Bus clients can listen for the informational `repo_key_imported` signal. The daemon also passes the caller's `interactive` option through to key-import callbacks.
+
+### D-Bus transaction progress and completion
+
+On `rpm.Rpm`, use `transaction_after_complete(session_path, success)` for the RPM result and `transaction_action_stop` to close out per-package progress. The daemon limits `transaction_action_progress` to one event per 400 ms, so small packages can finish with zero or only initial progress events.
+
+## D-Bus comps, advisories, and history
+
+### D-Bus group query matching
+
+`comps.Group.list()` matches `patterns` against group IDs by default, with name matching and hidden groups disabled until `match_group_name` and `with_hidden` are enabled. Use `scope` (`all`, `installed`, or `available`), `contains_pkgs`, `attributes`, and `lang` to select the groups, result fields, and translation language.
+
+### Daemon group and history attributes
+
+Release-note attribution: `5.4.0.0`.
+
+Daemon comps group responses include `translated_name` and `translated_description`. 5.4.3.0 adds `History.list()`, includes `transaction_time` in `History.recent_changes()` responses, and exposes the package attribute `install_time`.
+
+### D-Bus advisory availability
+
+`Advisory.list()` defaults to `availability="available"`, which selects advisories containing newer versions of installed packages. Use `updates` to require an available update as well, `installed` for advisories with equal or older versions of installed packages, or `all` for all advisories.
+
+### D-Bus advisory matching
+
+Use exact advisory IDs in `names` and package base-name globs in `contains_pkgs`. Select output fields with `advisory_attrs`, classifications with `types` and `severities`, specific references with `reference_bzs` or `reference_cves` (both string lists), or reference presence with the booleans `with_bz` and `with_cve`.
+
+```python
+advisories = advisory.list({
+    "availability": "updates",
+    "contains_pkgs": ["kernel*"],
+    "types": ["security"],
+    "advisory_attrs": ["name", "severity", "references"],
+})
+```
+
+### D-Bus recent package changes
+
+`History.recent_changes()` takes a signed 64-bit Unix timestamp in `since` and returns a dictionary keyed by `installed`, `removed`, `upgraded`, or `downgraded`, each with an array of package dictionaries. Removed entries carry only `name`, `arch`, and `evr`, while upgrade and downgrade entries show the current version and add `original_evr`.
+
+### D-Bus history filters and advisory ranges
+
+Use the boolean flags `installed_packages`, `removed_packages`, `upgraded_packages`, and `downgraded_packages` to suppress individual categories (all are enabled by default), and `package_attrs` to change the default projection of `name`, `summary`, `evr`, and `arch`. Upgrades include advisories for the resulting version by default, and `all_advisories=true` with `include_advisory=true` expands that list to intervening versions.
+
+## libdnf5 package queries and configuration
+
+### Package query filter for installation repositories
+
+Release-note attribution: `5.2.16.0`.
+
+Use `libdnf5::rpm::PackageQuery::filter_from_repo_id()` to filter packages by their recorded installation repository.
+
+### Repository filters in libdnf5 goals
+
+Release-note attribution: `5.2.16.0`.
+
+Upgrade, downgrade, distro-sync, reinstall, and remove jobs honor `set_from_repo_ids()` when selecting installed packages. The all-packages resolution path applies `to_repo_ids` when selecting available candidates.
+
+### Comps type preference
+
+Release-note attribution: `5.3.0.0`.
+
+Use `CompsTypePreferred` in libdnf5 to set the preferred comps type for operations that can match groups and environments.
+
+### Package-query dependency checks
+
+Release-note attribution: `5.4.0.0`.
+
+Use `libdnf5::rpm::PackageQuery::is_dep_satisfied()` to check a dependency against the query's package set. The `repoclosure` command uses this check.
+
+### Escaped string-container options
+
+Release-note attribution: `5.4.0.0`.
+
+`OptionStringContainer::from_string()` recognizes escaped characters, and `to_string()` escapes entries and uses the corrected delimiter when serializing them.
+
+### Configuration binding iteration
+
+Release-note attribution: `5.4.0.0`.
+
+The libdnf5 language bindings support iterating over `OptionBinds` entries.
+
+### Repository overrides in libdnf5
+
+Release-note attribution: `5.4.0.0`.
+
+In 5.4.3.0, applications can apply repository configuration overrides through the `RepoSack` API.
+
+### Package access in libdnf5
+
+Iterate over `PackageSet` after migrating callers of the removed `operator[]`. `Package::get_epoch()` returns `std::string`, and the old ambiguous size accessor is replaced by `Package::get_download_size()` and `Package::get_install_size()`.
+
+### Priority and latest-version query filters
+
+Combine `query.filter_priority()` with the relevant latest, upgrade, or obsoletes filter to replace the old priority-aware query selectors. `filter_latest_evr()` selects the latest per name and architecture, corresponding to the old `HY_PKG_LATEST_PER_ARCH`.
+
+### Install-only policy in libdnf5
+
+Configure install-only packages and limits in the main configuration on `Base`. The `dnf_sack_*_installonly` and `dnf_sack_*_installonly_limit` accessors were removed.
+
+### Proxy authentication methods
+
+`proxy_auth_method()` on `ConfigMain` and `ConfigRepo` now returns `OptionStringSet` in place of `OptionEnum<std::string>`. A configuration can select several methods, for example `proxy_auth_method=basic,digest`.
+
+### Dependency inspection API
+
+In 5.4.7.0, libdnf5's RPM `Reldep` API exposes a dependency's operator and operands.
+
+## Native plugins and interaction callbacks
+
+### Native plugin development
+
+DNF5's C++ command plugins implement CLI commands, and its C++ libdnf5 plugins run library hooks. To test a command plugin, set `DNF5_PLUGINS_DIR` to its build directory, and for a library plugin set `LIBDNF_PLUGINS_CONFIG_DIR` or the older `pluginconfpath` spelling for its configuration and `pluginpath` for its binary.
+
+```sh
+DNF5_PLUGINS_DIR="$PWD/build/dnf5-plugins/template_plugin" dnf5 --help
+```
+
+### Repository option helpers for command plugins
+
+The DNF5 CLI helpers `create_from_repo_option` and `create_installed_from_repo_option` are public API in 5.2.17.0. Command plugins can reuse them when adding those repository filters.
+
+### Plugin cleanup hooks
+
+Release-note attribution: `5.4.0.0`.
+
+In 5.4.4.0, native plugins can implement the `IPlugin2_2` interface to receive cleanup hooks.
+
+### Interaction callbacks
+
+Release-note attribution: `5.4.0.0`.
+
+In 5.4.4.0, frontends can register `InteractionCallbacks` on `Base` with `set_interaction_callbacks()`, including through the SWIG bindings. The API supports the `ABORT` return value and provides `TextValidator` and `TextValidatorCallback` for validating input.
+
+### Expired signing key prompts
+
+In 5.4.4.0, frontends receive prompts from the `expired-pgp-keys` plugin through `InteractionCallbacks`.
+
+## Ansible integration
+
+### Bindings and interpreter selection
+
+`ansible.builtin.dnf5` needs `python3-libdnf5` on the module host and searches system-owned interpreters if the selected interpreter cannot import it. In ansible-core 2.19+, `auto_install_module_deps` defaults to true and permits an install attempt if the bindings are missing, after which the module can respawn under an interpreter that has them.
+
+Early clean Fedora 41 installs could omit `python3-libdnf5`, which was present after an upgrade from Fedora 40. If an affected playbook cannot bootstrap the bindings, install them first with `sudo dnf5 install python3-libdnf5`.
+
+### Ansible transaction plugin controls
+
+`enable_plugin` and `disable_plugin` require `python3-libdnf5` 5.2.0.0 or later and apply to the transaction only. If both lists include the same plugin, `disable_plugin` wins.
+
+### Ansible package specifications and downgrades
+
+The module accepts `@Group name`, absolute paths to files provided by a package, and version comparisons such as `httpd >= 2.4` with spaces around the operator. Prefer an explicit package version when using `allow_downgrade` because wildcards can yield unexpected results and dependency changes can make the task non-idempotent.
+
+```yaml
+- name: Install Apache 2.4 or newer
   ansible.builtin.dnf5:
-    name: httpd
+    name: httpd >= 2.4
     state: present
-    disable_plugin:
-      - actions
-~~~
+```
 
-`allow_downgrade` is implemented by the Ansible module, not DNF5. It can make tasks non-idempotent as dependency changes affect other requested packages, and wildcard package names can produce surprising results.
+### Ansible update and download options
 
-Package specifications accept:
+The `security` and `bugfix` filters apply with `state: latest` and also constrain dependencies. `update_only` covers `present` and `latest`, and `download_dir` takes effect with `download_only: true`.
 
-- Version comparisons only when spaces surround the operator, such as `httpd >= 2.4`.
-- An absolute executable path to install its provider.
-- `@`-prefixed package groups.
-- Local filesystem paths or URLs to RPMs.
+### Ansible solver defaults and compatibility options
 
-`security` and `bugfix` apply only with `state: latest`; like `upgrade-minimal`, they also constrain dependency updates.
+Since ansible-core 2.17, the distribution sets the default for `best` and its inverse `nobest`. `lock_timeout` and `validate_certs` are accepted no-ops, with DNF5 itself handling the download of HTTPS RPM URLs.
 
-~~~yaml
-- name: Install a bounded version
-  ansible.builtin.dnf5:
-    name: "httpd >= 2.4"
-    state: present
-~~~
+### Ansible task modes and result fields
 
-`lock_timeout` is accepted but does nothing because DNF5 has no configurable lock timeout. `validate_certs` is only a compatibility parameter for HTTPS URLs used directly as RPM sources; repository-server TLS verification is controlled by `sslverify`.
+The module supports check and diff modes and has no support for `async`. Its `rc` is `0` on success or `1` on failure, with strings in `results` on success or `failures` on failure.
 
-The module fully supports check and diff modes, but not Ansible `async`. Its `list` parameter is non-idempotent and intended for ad hoc `/usr/bin/ansible` calls, not playbooks; use `ansible.builtin.package_facts` for declarative inventory.
+Release-note attributions for this topic: `2026-09-rpm-software-management-dnf5-release-notes`, `2026-11-rpm-software-management-dnf5-release-notes`.

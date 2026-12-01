@@ -1,83 +1,101 @@
 # Integrations and Observability
 
-## Terraform provider
+## Terraform resources and credentials
 
-### Provider 0.18 capabilities (with Tailscale 1.80.0)
+### Terraform log streaming destinations and options
 
-- `tailscale_logstream_configuration` manages log streaming to Amazon S3 and
-  S3-compatible services.
-- `tailscale_tailnet_key` supports import.
-- Optional `tailscale_acl.reset_acl_on_destroy` resets the tailnet policy file
-  to its default when the resource is destroyed.
+(1.80.0) In provider v0.18.0, `tailscale_logstream_configuration` can manage log streaming to S3 and S3-compatible services.
 
-The reset option is destructive to the managed policy; enable it only when
-that lifecycle behavior is intended.
+(1.82.0) In provider v0.19.0, `tailscale_logstream_configuration` can set the upload interval in minutes (`uploadPeriodMinutes`) and the compression format (`compressionFormat`).
 
-### Provider 0.19.0 log controls (with Tailscale 1.82.0)
+### Terraform tailnet key import (1.80.0)
 
-`tailscale_logstream_configuration` adds `uploadPeriodMinutes` and
-`compressionFormat` configuration.
+In provider v0.18.0, existing tailnet keys can be imported into Terraform state as `tailscale_tailnet_key` resources.
 
-## Tailnet APIs and console
+### Terraform policy reset on destroy (1.80.0)
 
-### Paginated tailnet listing (since 1.102.2)
+In provider v0.18.0, set `reset_acl_on_destroy = true` on a `tailscale_acl` resource to restore the default tailnet policy when Terraform destroys the resource.
 
-The list-tailnets endpoint returns 100 tailnets by default and accepts `limit`
-and `cursor` query parameters. Continue requesting each returned `cursor`
-until it is empty. Use `totalCount` when the caller needs the overall count.
+### Terraform management of Services (1.98.1)
 
-### Alpha organization tailnets (since 1.102.2)
+Terraform provider v0.29.0 adds the `tailscale_service` resource and data source.
 
-An alpha API can create, list, and delete API-only tailnets within an
-organization. Keep alpha-dependent clients isolated from stable API
-assumptions.
+### Terraform provider credentials (1.98.1)
 
-### Admin console address (since 1.102.2)
+In provider v0.29.0, use `identity_token_environment_variable_name` to read an OIDC token from a named environment variable, or set `audience` to obtain a token from a supported runtime. Credential arguments can read values from disk using a path such as `file:/run/secrets/tailscale-credential`.
 
-The admin console is at `console.tailscale.com`. Authentication remains at
-`login.tailscale.com`; the former `login.tailscale.com/admin/` path redirects
-to the new console.
+```hcl
+provider "tailscale" {
+  identity_token_environment_variable_name = "OIDC_TOKEN"
+}
+```
 
-## Log streaming and audit data
+### Terraform federated identity audience (1.98.1)
 
-### Flow-log node details (since 1.92.1)
+Starting in provider v0.29.0, omit `audience` or set it to `null` on `tailscale_federated_identity` to have an audience generated. Supply a non-empty string to choose it explicitly.
 
-Network flow logs automatically include node information for the logging node
-and the peers with which it communicates.
+### Terraform tailnet key refresh and recreation (1.98.1)
 
-### Google Cloud Storage (since 1.94.1)
+Provider v0.29.1 preserves the `tailscale_tailnet_key.key` value on refresh. Recreate any affected resource whose key was cleared by a v0.29.0 refresh. Version 0.29.2 restores the `recreate_if_invalid` check when a key is missing.
 
-Network flow logs and configuration audit logs can be streamed to Google
-Cloud Storage.
+## API responses and pagination
 
-### Linux Tailscale SSH audit events (since 1.94.1)
+### Devices API connection status (1.88.1)
 
-Successful Tailscale SSH authentication on Linux emits a `LOGIN` message to
-the kernel audit subsystem.
+The Devices API's Read and List responses include `connectedToControl`, which indicates whether a device recently connected to the control server. The responses include `lastSeen` only when `connectedToControl` is `false`.
 
-## Client, relay, and Service metrics
+### Tailnet list pagination (1.102.2)
 
-### Home DERP region (since 1.94.1)
+The list tailnets endpoint now defaults to 100 results per page and returns `totalCount` and `cursor`. Set the page size with the `limit` query parameter and pass the returned `cursor` on each subsequent request until it is empty.
 
-Clients expose `tailscaled_home_derp_region_id`.
+## Log streaming and client metrics
 
-### Peer Relay traffic (since 1.94.1)
+### Node metadata in network flow logs (1.92.1)
 
-Monitor forwarded Peer Relay traffic with:
+Network flow logs automatically include information about the reporting node and the peers it communicates with.
 
-- `tailscaled_peer_relay_forwarded_packets_total`
-- `tailscaled_peer_relay_forwarded_bytes_total`
+### Log streaming to Google Cloud Storage (1.94.1)
 
-### Peer Relay endpoints (since 1.96.2)
+Network flow logs and configuration audit logs can be streamed to a Google Cloud Storage bucket.
 
-Peer Relays expose `tailscaled_peer_relay_endpoints` as a user metric. They
-also advertise addresses discovered through the Amazon EC2 Instance Metadata
-Service.
+### Azure Blob Storage log streaming (1.98.1)
 
-### Serve traffic for Services (since 1.102.2)
+Network flow logs and configuration audit logs can be streamed to Azure Blob Storage.
 
-Client metrics report bytes sent to and received from peers over Tailscale
-Serve connections for Tailscale Services:
+### DERP and Peer Relay metrics (1.94.1)
 
-- `tailscaled_serve_outbound_bytes_total`
-- `tailscaled_serve_inbound_bytes_total`
+Use `tailscaled_home_derp_region_id` to monitor the client’s home DERP region. Peer Relay hosts expose `tailscaled_peer_relay_forwarded_packets_total` and `tailscaled_peer_relay_forwarded_bytes_total` for forwarded traffic.
+
+### Peer Relay endpoint metric (1.96.2)
+
+Peer Relay hosts expose the `tailscaled_peer_relay_endpoints` gauge.
+
+### Serve traffic metrics for Services (1.102.2)
+
+Client v1.102.1 exposes `tailscaled_serve_outbound_bytes_total` and `tailscaled_serve_inbound_bytes_total` to count bytes sent to and received from peers on Serve connections for Tailscale Services.
+
+### SSH login auditing on Linux (1.94.1)
+
+Successful Tailscale SSH authentication emits a `LOGIN` message to the Linux kernel audit subsystem.
+
+## Aperture gateway and agent tools
+
+### Aperture gateway controls (changelog, 2026-12-01)
+
+Aperture is generally available with API proxying, request and response hooks, and quotas scoped to providers, models, users, agents, or individual runs. Before a model call, custom hooks can strip or block PII and restrict specific agent tools. [Aperture](https://tailscale.com/docs/aperture) · [Custom hooks](https://tailscale.com/docs/aperture/how-to/build-custom-webhook)
+
+### Aperture log retention and audit logs (changelog, 2026-12-01)
+
+Request and response capture supports zero retention and S3-compatible export. The API and dashboard expose audit logs for configuration changes and for admins viewing another user's logs. [Log export](https://tailscale.com/docs/aperture/how-to/export-usage-data-to-s3) · [Audit logs](https://tailscale.com/docs/aperture/observe-and-export)
+
+### Aperture chat tools and tailnet access (changelog, 2026-12-01)
+
+Set default tool permissions across chats and use Chat Projects to share instructions, tool access, and tailnet nodes in group chats. The built-in Tailscale MCP endpoint can add nodes to a tailnet after user approval, and the SSH MCP endpoint requires approval to access a node through Tailscale SSH. [Tool permissions](https://tailscale.com/docs/aperture/use-your-tools) · [Built-in connectors](https://tailscale.com/docs/aperture/connectors/built-in-connectors)
+
+### Aperture identity-aware connectors (changelog, 2026-12-01)
+
+Identity-aware connectors are in alpha and apply tailnet access controls to each MCP or API request, from Aperture chat or another agent connected to the tailnet.
+
+### Aperture CLI and sandboxes (changelog, 2026-12-01)
+
+The alpha Aperture CLI applies gateway policy, guardrails, and observability when launching coding agents on devices inside or outside the tailnet. Sandboxes are in private alpha and can run ephemerally from chat or as longer-lived environments, with hosted and third-party options. [Aperture CLI](https://tailscale.com/docs/aperture/cli)

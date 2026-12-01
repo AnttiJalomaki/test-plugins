@@ -10,209 +10,193 @@ metadata:
 
 # SwiftUI Knowledge Patch
 
-Use this skill when building or migrating SwiftUI interfaces whose behavior depends
-on current framework APIs, platform presentation, state storage, concurrency,
-documents, WebKit, rich text, spatial layout, or interaction.
+Use this skill when implementing or migrating SwiftUI state, builders, documents,
+navigation, window adaptation, gestures, spatial interfaces, or framework integration.
+Read the relevant reference for complete guidance and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [visual-navigation-and-windows.md](references/visual-navigation-and-windows.md) | Liquid Glass, toolbars, search, tabs, windows, transitions, safe areas, controls, and color |
-| [documents-web-and-text.md](references/documents-web-and-text.md) | Document creation and I/O, WebKit, image loading, attributed text, and find |
-| [interaction-spatial-and-charts.md](references/interaction-spatial-and-charts.md) | Reordering, swipe actions, prompts, drag and drop, charts, and volumetric layout |
-| [scenes-interoperability-and-diagnostics.md](references/scenes-interoperability-and-diagnostics.md) | Scene bridging, specialized contexts, RealityKit, AppKit, and Instruments |
-| [state-concurrency-and-builders.md](references/state-concurrency-and-builders.md) | `@State`, `@Animatable`, actor isolation, sendability, and result builders |
+| [Documents, Web Content, Images, and Text](references/documents-web-and-text.md) | Document scenes, snapshot and URL I/O, file-wrapper adapters, export, WebPage, WebView, AsyncImage, text editing, search tokens |
+| [Interaction, Spatial Layout, and Charts](references/interaction-spatial-and-charts.md) | Multi-item drags, reordering, swipe actions, gesture inputs and velocity, hover, spatial layout, RealityKit, immersive effects, Chart3D |
+| [Scenes, Interoperability, and Diagnostics](references/scenes-interoperability-and-diagnostics.md) | Assistive Access, remote immersive rendering, utility panels, UIKit and AppKit hosting, traits, widgets, accessibility, skill export |
+| [State, Concurrency, Animation, and Builders](references/state-concurrency-and-builders.md) | State initialization, callback concurrency, ContentBuilder, concrete types, MapKit and Charts compatibility, synthesized animation data |
+| [Visual Design, Navigation, and Windows](references/visual-navigation-and-windows.md) | Window resizing, toolbars, menus, tabs, search placement, dialogs, glass, colors, arrangements, hardware regions, hinge state |
 
-## Breaking changes and migration traps
+## Deprecations and migration
 
-### Initialize macro-based State deliberately
+### Full-screen assumptions and window sizes
 
-`@State` is a macro in Xcode 27. Its inline reference-type value is lazy and is
-created once for the lifetime of the view. If `init` supplies the state, omit the
-inline default: an inline value wins and discards the initializer assignment.
-Initialize ordinary stored properties before state because synthesized state
-storage uses `self`.
+Migrate away from the deprecated `UIRequiresFullscreen` Info.plist key and let
+`NavigationSplitView` adapt its visible columns as the window resizes.
+The scene's existing `.commands { TextEditingCommands() }` also populates the
+iPadOS 26 menu bar.
+
+iPhone apps can be resized in iPhone Mirroring and when running on iPad.
+Use the resize handles in Xcode 27 Live Previews to test those window sizes.
+
+### State initialization and composition
+
+The Xcode 27 `@State` macro lazily evaluates the initial value once per view
+identity, including on iOS 17, macOS 14, and aligned releases.
+For values supplied by `init`, omit the inline default because it takes precedence,
+and initialize non-state stored properties before assigning state.
+
+Remove other property wrappers stacked with `@State`. If an extension used a
+synthesized memberwise initializer for a view with private state, define the
+initializer explicitly.
 
 ```swift
-struct PageView: View {
+struct Counter: View {
     let title: String
-    @State private var page: Page
+    @State private var count: Int
 
-    init(title: String) {
+    init(title: String, start: Int) {
         self.title = title
-        self.page = Page(title: title)
+        self.count = start
     }
 
-    var body: some View { Text(title) }
+    var body: some View { Text("\(title): \(count)") }
 }
 ```
 
-Do not combine another property wrapper with `@State`; both wrappers try to
-synthesize the same underscore-prefixed storage. Private state also removes the
-previously usable synthesized memberwise initializer, so declare the initializer.
-The macro behavior back-deploys to iOS 17, macOS 14, and aligned releases.
+### Builder compatibility
 
-### Account for ContentBuilder changes
+Xcode 27 unifies builders such as `ViewBuilder` under `@ContentBuilder`, which
+works with older deployment targets. Builders including those on `Group`,
+`ForEach`, and `Section` accept unconstrained elements, with the assembled content
+conforming to the required protocol when its elements do.
 
-Specialized SwiftUI result builders are unified under unconstrained
-`@ContentBuilder`. Multi-expression blocks produce `TupleContent`, not
-`TupleView`; prefer opaque `some View`. When back-deploying before the 2027
-platform releases where `TupleContent` is unavailable, retain a `TupleView`
-constraint and explicitly construct `TupleView((first, second))`.
+A two-expression stack can now produce `VStack<TupleContent<Text, Text>>`, so
+prefer opaque return types such as `some View`. For a concrete constraint
+back-deploying below iOS 27, iPadOS 27, macOS 27, or visionOS 27, retain
+`VStack<TupleView<(Text, Text)>>` and explicitly construct
+`VStack { TupleView((Text("A"), Text("B"))) }`.
 
-The removed `View` constraint can make deprecated non-builder `background` and
-`overlay` overloads ambiguous. Select the builder form with trailing-closure
-syntax:
+When a styled expression becomes ambiguous in `background` or `overlay`, use the
+closure overload, such as `.overlay { Color.blue.opacity(0.3).blendMode(.overlay) }`.
+Qualify colliding names in builder bodies, such as `SwiftUI.Color.clear`.
 
-```swift
-Rectangle()
-    .overlay { Color.blue.opacity(0.3).blendMode(.overlay) }
-```
+If an empty nested builder resolves to `EmptyMapContent` when MapKit is in scope,
+give it an explicit `EmptyContent()` or `EmptyView()`, as in `Group { EmptyView() }`.
+For a conditionally compiled branch that can disappear, put the empty value in
+`#else`.
 
-Module-qualify newly ambiguous names such as `SwiftUI.Color.clear`. With MapKit
-in scope, make an empty nested view builder explicit with `EmptyContent()` or
-`EmptyView()`; otherwise it can resolve to `EmptyMapContent`.
+When a `Chart` closure with roughly ten or more branches times out while
+back-deploying below iOS 27, iPadOS 27, macOS 27, or visionOS 27, move the branches
+to an `@ChartContentBuilder` function returning `some ChartContent` and call that
+function from the chart closure.
 
-### Design for resizable windows
+### Off-main callbacks
 
-Do not assume a fixed device canvas. iPad apps must tolerate fluid window
-resizing, `UIRequiresFullscreen` is deprecated, and iPhone apps become resizable
-on iOS 27. Use size classes rather than device idiom in mixed UIKit and SwiftUI
-layouts. Xcode 27 Live Previews provide resize handles for testing.
+SwiftUI can call `Layout` requirements, `Shape.path(in:)`, `visualEffect`, and the
+transform closure of `onGeometryChange` off the main actor. Capture a sendable
+snapshot of view state before a `@Sendable` callback runs, for example
+`Text("Loading").visualEffect { [pulse] content, _ in content.blur(radius: pulse ? 2 : 0) }`.
 
-### Respect SwiftUI concurrency boundaries
+## Navigation, toolbars, and windows
 
-Conformance to `View` isolates the conforming type and its members to
-`@MainActor`. Models created in the view declaration and tasks created from the
-body inherit that isolation. Keep time-sensitive animation mutations in
-synchronous SwiftUI action callbacks and use state to bridge to longer
-asynchronous model work.
+### Toolbar grouping and overflow
 
-SwiftUI can call `Shape.path(in:)`, `Layout` requirements, `visualEffect`, and
-the transform closure of `onGeometryChange` away from the main thread. Capture a
-sendable value copy rather than reaching through main-actor-isolated `self`:
+Place `ToolbarSpacer(.fixed, placement: .primaryAction)` between items in the
+same toolbar placement to put them in separate Liquid Glass groups.
+Use `.visibilityPriority(.high)` on a `ToolbarItemGroup` to keep it visible longer
+as space shrinks. Use `ToolbarOverflowMenu` for actions that should always live in
+overflow, and `.topBarPinnedTrailing` for an action that must stay visible.
 
-```swift
-.visualEffect { [pulse] content, _ in
-    content.blur(radius: pulse ? 2 : 0)
-}
-```
+Apply `.toolbarMinimizeBehavior(.onScrollDown, for: .navigationBar)` to a scroll
+view to collapse the navigation bar as the user scrolls down.
 
-### Remove custom chrome that obscures system materials
+### Vertical toolbar controls
 
-Apps rebuilt with the current SDK automatically gain Liquid Glass for standard
-bars, sheets, popovers, and controls on current platform releases. Custom
-backgrounds can cover the material and scroll-edge effects, so remove them where
-possible. Apply `glassEffect(_:in:)` sparingly to important custom controls and
-test custom color and animation with reduced-transparency and reduced-motion
-settings.
+Read `@Environment(\.toolbarVerticalEdge)` to position custom UI relative to the
+system's vertical controls, or use `toolbarVerticalBehavior(_:)` to opt a view out
+and move its bar content to the standard top and bottom toolbars.
+Set individual standard or customizable items with `axisBehavior(_:)` and values
+such as `.horizontalOnly` or `.verticalPreferred`. Use
+`toolbarVerticalCompressionBehavior(_:)` with `.prefersToolbarItems` or
+`.prefersTabBar` to choose which content to favor when bars share limited space.
 
-### Revisit AsyncImage caching assumptions
+### Tabs and search placement
 
-On the 2027 platform releases, `AsyncImage` uses standard HTTP caching and honors
-server cache headers rather than reloading whenever an image reappears. Builds
-with Xcode 27 can provide a `URLRequest` and install a custom `URLSession` and
-`URLCache` through `asyncImageURLSession(_:)`.
+Declare `Tab(role: .prominent) { CartView() }` inside a `TabView` to place a
+destination at the bottom trailing edge, apart from the other tabs.
+Apply `.searchable(text:)` to the outer `NavigationSplitView`. In iOS and iPadOS 26,
+this places search at the bottom on iPhone and in the top trailing corner on iPad.
 
-```swift
-AsyncImage(
-    request: URLRequest(
-        url: imageURL,
-        cachePolicy: .returnCacheDataElseLoad
-    )
-)
-.asyncImageURLSession(imageSession)
-```
+### Window activity and menu icons
 
-## High-value visual and navigation APIs
+Standard icons and text dim when an iPad window becomes inactive. Read
+`@Environment(\.appearsActive)` in custom controls and use its value to adjust
+their appearance. iPad and Mac menu bars now show fewer command icons by default;
+apply `.labelStyle(.titleAndIcon)` to the command's `Label` to show its icon.
 
-Separate toolbar glass groups with
-`ToolbarSpacer(.fixed, placement: .primaryAction)`. Give a primary glass action
-extra prominence with `.buttonStyle(.borderedProminent).tint(...)`.
+## Documents, images, and presentations
 
-As horizontal space contracts, use `visibilityPriority(_:)` for important
-groups, `ToolbarOverflowMenu` for permanently secondary actions, and
-`.topBarPinnedTrailing` for an action that must never overflow.
+### Document architecture and creation
 
-```swift
-.toolbar {
-    ToolbarItemGroup { EditButtons() }.visibilityPriority(.high)
-    ToolbarOverflowMenu { SecondaryActions() }
-    ToolbarItem(placement: .topBarPinnedTrailing) { ShareButton() }
-}
-.toolbarMinimizeBehavior(.onScrollDown, for: .navigationBar)
-```
+Place `DocumentGroup` before `WindowGroup` in `App.body` when the app declares
+both. This opts the app into SwiftUI's document-based architecture.
+Give each launch-scene `NewDocumentButton` a `DocumentCreationSource` with its
+own ID. SwiftUI passes the selected source through the `DocumentGroup` creation
+context so the initializer can start the corresponding flow.
 
-Use `Tab(role: .search)` for a dedicated search destination that separates from
-other tabs and morphs into the search field when the `TabView` is searchable.
-Use `Tab(role: .prominent)` for a distinguished bottom-trailing tab.
+### Snapshot-based document I/O
 
-## High-value document APIs
+Use an `@Observable` model in `DocumentGroup` and conform it to `WritableDocument`
+to declare supported formats, supply
+`@MainActor func snapshot(contentType: UTType) async throws -> sending Snapshot`,
+and select a `DocumentWriter` using `configuration.contentType` in
+`writer(configuration:)`. The writer gets a destination URL, an optional previous
+snapshot for incremental writes, and Foundation `Subprogress` for reporting progress.
+For reading, `ReadableDocument` declares its supported formats and applies the
+snapshot returned by a `DocumentReader`.
 
-Model distinct new-document paths with `DocumentCreationSource` and
-`NewDocumentButton`; the selected source reaches the creation context supplied
-by `DocumentGroup`.
+### Image caching
 
-The snapshot-based architecture separates the observable document model from
-asynchronous I/O. A `WritableDocument` declares formats and creates snapshots;
-a `DocumentWriter` receives the destination URL, current and previous snapshots,
-a consuming Foundation `Subprogress`, and the selected content type. Use
-`ReadableDocument` and `DocumentReader` for the read path. Place `DocumentGroup`
-first in the app's scene list.
+On the 2027 OS releases, `AsyncImage` caches according to HTTP response headers
+by default. Use
+`AsyncImage(request: URLRequest(url: imageURL, cachePolicy: .returnCacheDataElseLoad))`
+for per-request control, or set a shared session configured with a custom
+`URLCache` on an ancestor using `.asyncImageURLSession(imageSession)`.
 
-```swift
-nonisolated func write(
-    snapshot: sending PageSnapshot,
-    to destination: URL,
-    previous: sending PageSnapshot?,
-    progress: consuming Subprogress
-) async throws {
-    // Write changed parts and report progress.
-}
-```
+### Item-bound dialogs and alerts
 
-Use `FileWrapperDocumentReader` and `FileWrapperDocumentWriter` for the simpler
-file-wrapper path. `URLDocumentConfiguration` supplies the URL, last modification
-date, and coordinated access to additional files.
+Set an optional state item to a value to present
+`.confirmationDialog("Delete?", item: $pendingItem) { item in DeleteButton(item) }`.
+The `.alert` overload takes the same `item:` binding and passes the item to its
+actions closure. Present an alert directly from an optional error with
+`alert(error:actions:)` or `alert(error:actions:message:)`; SwiftUI uses the error
+to supply the title and passes it to the content closures.
 
-## High-value interaction APIs
+## Interaction and adaptive layout
 
-Add `.reorderable()` to repeated content and `.reorderContainer(for:)` to its
-list, grid, or custom parent. Apply the callback's `ReorderDifference` to the
-model. This also enables reordering on watchOS.
+### Dragging, reordering, and swipe actions
 
-Outside `List`, place `swipeActions` children in a scroll view carrying
-`swipeActionsContainer()`. Bind `alert` or `confirmationDialog` with `item:` to
-present for a non-`nil` item and pass that value into the action builder.
+For multi-item drags, mark each draggable child with its ID, then supply the
+selection and a resolver on the container. SwiftUI asks for the payloads lazily
+at the drop. On macOS, you can opt into deletion and remove the reported IDs when
+the session ends with `.delete`.
 
-```swift
-.confirmationDialog("Delete?", item: $stickerToDelete) { sticker in
-    DeleteStickerButton(sticker)
-}
-```
+Mark the `ForEach` with `.reorderable()` and update the underlying collection from
+the `ReorderDifference` delivered to `.reorderContainer(for:)`. The same pattern
+works on watchOS, with single-collection moves placing the source IDs before the
+destination ID or at the end.
 
-## High-value web, text, spatial, and diagnostics APIs
+Attach `.swipeActions { DeleteButton() }` to each row in a custom layout and apply
+`.swipeActionsContainer()` to its enclosing `ScrollView` to coordinate the rows'
+swipe actions.
 
-Use `WebView(url:)` for direct URL display. Own an observable `WebPage` when the
-app needs navigation control, observation, or explicit loading of requests,
-HTML, or data. Configure a `NavigationDecider` or `URLSchemeHandler` when policy
-or custom-scheme content is required.
+### Adaptive arrangements and hardware regions
 
-`TextEditor` accepts `Binding<AttributedString>` and supplies built-in rich-text
-controls. `AttributedTextSelection` represents its selection,
-`AttributedTextFormattingDefinition` constrains allowed styling, and
-`FindContext` creates a find navigator for compatible editors.
+Use `ArrangementView` to lay out primary and secondary content in response to the
+environment. Select a style with `arrangementViewStyle(_:)`, or implement
+`ArrangementViewStyle.makeBody(configuration:)` and build a custom layout from
+`configuration.primary` and `configuration.secondary`.
 
-For volumetric interfaces, use `Alignment3D`, depth-aware stacks,
-`spatialOverlay`, `SpatialContainer`, `aspectRatio3D`, and `rotation3DLayout`.
-Use `.manipulable()` for direct model movement and read
-`surfaceSnappingInfo` for surface attachment.
-
-When diagnosing hitches, record with the SwiftUI Instruments template on a
-current OS. Start with the long-update lanes, drill an update into Time Profiler
-for CPU work, and use Cause & Effect to connect gestures, state changes,
-creation edges, and observation dependencies.
-
-Read the indexed reference for constraints and related APIs before implementing
-an affected area.
+Query a view's intersecting hardware regions with
+`GeometryProxy.reservedRegions(kind:options:layoutDirectionBehavior:)` to work
+around camera occlusions or hinge divisions using kinds such as `.occlusion`
+and `.division`. Pass `.includeInactive` to include inactive regions and use
+`ReservedRegion.ID` to track the same region across coordinate spaces or over time.

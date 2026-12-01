@@ -1,219 +1,213 @@
 ---
 name: traefik-knowledge-patch
 description: Traefik
-version: "3.7.0"
+version: "3.8.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Traefik Knowledge Patch
+# Traefik compatibility guidance
 
-Use this guide to identify behavior that affects a Traefik task, then open the
-matching topic reference before editing static configuration, dynamic
-configuration, Kubernetes resources, or deployment manifests.
+Load this skill when upgrading Traefik or working on its providers, routing,
+middleware, certificates, authentication, or telemetry. Use the topic references
+for configuration examples and release-specific behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Kubernetes and Gateway API](references/kubernetes.md) | Gateway API, EndpointSlices, CRDs, Ingress, Ingress NGINX, Knative, and namespace controls |
-| [Observability](references/observability.md) | OpenTelemetry, access logs, support dumps, API/dashboard paths, and dashboard features |
-| [Providers and operations](references/providers-operations.md) | Docker, Swarm, ECS, Nomad, HTTP, plugins, socket activation, proxy controls, and operational fixes |
-| [Routing, middleware, and services](references/routing-services.md) | Router hierarchies, matching, retries, compression, mirroring, health checks, balancing, failover, and stickiness |
-| [Security, TLS, and authentication](references/security-tls-auth.md) | ACME, TLS, ForwardAuth, forwarded headers, IP strategy, secrets, and security maintenance |
+| [Kubernetes and Gateway API](references/kubernetes.md) | CRDs, RBAC, listeners, route filters, backend TLS, discovery, namespaces, generated names, Ingress NGINX |
+| [Observability](references/observability.md) | Signal controls, OTLP, access logs, metrics, tracing, dashboard, support dump |
+| [Providers and operations](references/providers-operations.md) | Docker, Swarm, ECS, Nomad, Knative, configuration providers, plugins, sockets, limits, FastProxy |
+| [Routing, middleware, and services](references/routing-services.md) | Rule migration, router layers, path handling, retries, failover, health checks, balancing, compression, error pages |
+| [Security, TLS, and authentication](references/security-tls-auth.md) | ACME, TLS options, backend identity, ForwardAuth, BasicAuth, security fixes and migration links |
 
-## Check compatibility before editing
+## Breaking changes and deprecations
 
-- Upgrade Traefik CRDs and RBAC together. Gateway API installations also need
-  the matching Gateway API CRDs, and Kubernetes providers discover backends
-  through EndpointSlices.
-- Revalidate custom resources after a CRD upgrade. CEL and regular-expression
-  validation are stricter, and the schema no longer supplies a default
-  load-balancing strategy.
-- Retest Kubernetes Ingress `Prefix` routes because matching follows Kubernetes
-  semantics rather than Traefik's earlier interpretation.
-- Treat generated Kubernetes resource names as migration-sensitive, especially
-  when automation depends on their exact form.
-- Use path-only health-check paths; absolute URLs are rejected.
-- Remove reliance on deprecated `defaultRuleSyntax` and `ruleSyntax` settings.
-- Replace ForwardAuth configurations that depend on `TrustForwardHeader`, and
-  set body-size limits explicitly when forwarding request or response bodies.
-- Set trace verbosity explicitly when span detail matters; the default emits
-  fewer spans.
-- Treat ingress-nginx snippets as constrained translations. Traefik parses only
-  supported, allowlisted directives and never inserts arbitrary raw NGINX.
-- Audit plugin manifests before allowing unsafe interpreter operations or
-  syscalls, since both enlarge the plugin's execution authority.
-- On the 3.7 patch line, use 3.7.11 rather than an earlier patch to incorporate
-  the accumulated HTTP, TLS, Kubernetes, and security corrections.
+### Rules and authentication settings
 
-Read [Kubernetes and Gateway API](references/kubernetes.md) for controller and
-manifest migrations, [Security, TLS, and authentication](references/security-tls-auth.md)
-for trust-boundary changes, and [Providers and operations](references/providers-operations.md)
-before selecting a deployment image or enabling plugins.
+`core.defaultRuleSyntax` and per-router `ruleSyntax` are deprecated. Migrate
+router rules to v3 syntax before removing these settings.
+`forwardAuth.trustForwardHeader` is also deprecated.
+From 3.7.18, HTTP `Host` matcher hostname values are validated when building rules.
 
-## Build multi-layer HTTP routing
+### Kubernetes upgrades
 
-Use `parentRefs` when a parent router must apply shared middleware or TLS and
-enrich a request before a child evaluates its own rule.
+Enable the Gateway provider under `providers.kubernetesGateway` and remove
+`experimental.kubernetesGateway`. Before running it in 3.8.0, upgrade Gateway API
+CRDs to at least v1.7.0; the provider reads `TCPRoute` through its `v1` API.
+The reference records the CRD requirements for earlier upgrades, including the
+Experimental Channel bundle required for 3.7.11.
 
-```yaml
-http:
-  routers:
-    api-parent:
-      rule: "Host(`api.example.com`) && PathPrefix(`/`)"
-      entryPoints:
-        - websecure
-      middlewares:
-        - auth-with-tier
-      tls: {}
-    api-enterprise:
-      rule: "HeaderRegexp(`X-Customer-Tier`, `(enterprise|business)`)"
-      parentRefs:
-        - api-parent
-      service: stable-backend
-```
+Enable `providers.kubernetesIngressNginx` directly and remove its experimental
+flag. Include ConfigMap access in custom provider RBAC. For Kubernetes Ingress,
+CRD, and Gateway discovery, allow listing and watching `endpointslices` in
+`discovery.k8s.io`.
 
-Keep the hierarchy structural rules intact:
+The Kubernetes CRD schema no longer supplies a default load-balancing strategy;
+specify it explicitly if the resource needs to select one. Update installed
+CRDs before using `spec.ingressClassName` or the added `ServersTransport`
+forwarding timeout fields. Check generated resource names after the naming
+changes if configuration or tooling references them.
 
-- Attach root routers to entry points and omit a service from them.
-- Let intermediate routers have children.
-- Put the selected service on leaf routers.
-- Expect every request to traverse its parent before reaching a child.
+### CONNECT and normalized paths
 
-Router rules also accept wildcard `Host` and `HostSNI` names. Set provider
-precedence when routes produced by different providers can compete. Review the
-encoded-character policy before combining router hierarchies with rewriting or
-prefix stripping.
+Traefik 2.11.59 and 3.7.15 reject `CONNECT` before router matching regardless of
+HTTP version; routes can no longer proxy those tunnels on those release lines.
+Earlier standard-proxy and FastProxy behavior is detailed in the routing reference.
 
-## Apply behavior at the service boundary
+In 2.11.62, 3.7.18, and 3.8.0, path normalization resolves dot and empty segments
+even when paths contain parameters. Check the migration guide for routes or
+backends that depend on the original path. `StripPrefix` and `StripPrefixRegex`
+reject requests whose path changes when normalized after prefix removal.
 
-Attach middleware directly to an HTTP service when every router selecting that
-service must receive the same processing. This also lets Gateway API filters
-apply to HTTP backends.
+### Validation and TLS precedence
 
-```yaml
-http:
-  services:
-    api:
-      loadBalancer:
-        servers:
-          - url: "http://api-backend:8080"
-      middlewares:
-        - rate-limit
-        - auth
-```
+Use a path such as `/healthz` for `healthCheck.path`; absolute URLs are rejected.
+Set the required `errors.service` to the service serving error pages.
+Replace negative TCP and UDP service weights before upgrading to 2.11.56 or 3.7.12.
+A router's own `tls` configuration replaces its entry point's `http.tls` defaults.
+The security reference records BasicAuth validation changes and advisory fixes,
+with the migration links provided for those upgrades.
 
-Use status-aware retries when retry policy depends on backend responses:
+## Gateway API routing
+
+Scope the provider with `providers.kubernetesGateway.gatewayClass: traefik`.
+Use a `ListenerSet` to attach listeners to a Gateway that allows them. Listener
+isolation limits which listener can serve an attached route, even when listeners
+share an entry point. Listener-level filters can hold policies common to a listener.
+
+HTTPRoute matches support methods, query parameters, and `RegularExpression`
+paths. Use `URLRewrite` to change the backend path, `RequestRedirect` to set the
+destination scheme and port, and `ResponseHeaderModifier` to change response headers.
+`GRPCRoute` routes gRPC traffic through Gateway listeners.
+
+Set the Service port's `appProtocol` for the upstream protocol. In 3.7.15, an
+HTTPRoute backend uses HTTP when it is omitted; set it explicitly for another protocol.
+For a Service in another namespace, set `backendRefs[].namespace` and authorize
+the reference with a `ReferenceGrant` in the Service's namespace.
+Cross-provider `backendRefs` specifying `namespace` are rejected from 3.7.5.
+
+An HTTPRoute rule can use `timeouts: {backendRequest: 2s}` to bound an individual
+backend request and `retry: {attempts: 2, codes: [502, 503]}` for selected responses.
+Use `RequestMirror` for a shadow backend and `CORS` for a rule's cross-origin policy:
 
 ```yaml
-http:
-  middlewares:
-    smart-retry:
-      retry:
-        attempts: 3
-        initialInterval: 100ms
-        retryOn:
-          statusCodes: [502, 503, 504]
-        timeout: 2s
+filters:
+  - type: CORS
+    cors:
+      allowOrigins: [https://app.example.com]
+      allowMethods: [GET]
 ```
 
-Opt in deliberately before retrying non-idempotent methods. For service-level
-failover, define the response-status ranges that should switch from the primary
-to the fallback. See [Routing, middleware, and services](references/routing-services.md)
-for provider-specific balancing strategies and CRD failover syntax.
+`BackendTLSPolicy` configures backend TLS validation, including TLSRoute and gRPC
+backends. Frontend client certificates authenticate connecting clients; a Gateway
+backend client certificate authenticates the Gateway to an upstream requiring
+mutual TLS. `ClusterTrustBundle` references provide shared cluster-scoped CA roots.
 
-## Choose health and balancing behavior
+## Routing and service controls
 
-- Use native TCP health checks for non-HTTP backends.
-- Use passive checks to infer health from live traffic.
-- Set a distinct unhealthy interval when failed servers need a different probe
-  cadence.
-- Choose `p2c`, `Least Time`, or `HighestRandomWeight` only where the target
-  provider supports it.
-- Scope sticky cookies with both path and domain where the defaults are too
-  broad.
-- Treat condition-only EndpointSlice updates as backend-state changes.
+### Router layers and host patterns
 
-Read the routing and services reference before translating file-provider
-services into Kubernetes CRDs; strategy availability differs by provider.
+Attach a root router to an entry point and use `parentRefs` on child routers.
+A child's rule can match a header added by its parent's middleware before
+forwarding to the child's service. Set `middlewares` next to `loadBalancer` on an
+HTTP service to apply the chain whenever a router uses that service.
 
-## Configure Kubernetes integrations
+The v3 `Host` and `HostSNI` matchers accept wildcard hosts. Use `**` to match across
+subdomain labels, such as `` Host(`**.example.com`) `` for `a.b.example.com`.
+Provider precedence resolves priority ties between routers from different providers.
 
-The Gateway provider supports HTTP, gRPC, and TLS routes with method, query,
-destination-port, regular-expression path, rewrite, redirect, response-header,
-backend-protocol, backend-TLS, and reference-grant behavior. It also reports
-route validity and supported features.
+### Retry, failover, and buffering
 
-For ingress-nginx migration, enable `kubernetesIngressNginx` as a normal
-provider and audit every annotation:
+Use `retry.retryOn.statusCodes` to select responses that trigger a retry and
+`retry.timeout` to bound each attempt. Retrying non-idempotent methods requires
+an explicit opt-in.
 
 ```yaml
-providers:
-  kubernetesIngressNginx:
-    enabled: true
+retry:
+  attempts: 3
+  retryOn:
+    statusCodes: [502, 503, 504]
+  timeout: 2s
 ```
 
-Compatibility includes many common authentication, rewrite, timeout,
-buffering, affinity, canary, rate-limit, header, error, access-log, and
-entry-point cases, but it is not a raw NGINX execution layer.
+Set `failover.errors.status: ["500-504"]` to use a fallback when the primary
+returns a matching status. Kubernetes can declare `TraefikService.spec.failover`.
+Set a minimum request count for the circuit breaker before its expression can trip.
 
-For Knative workloads, enable the experimental integration and scope watched
-namespaces:
+Set `buffering: {disableResponseBuffer: true}` to buffer requests while streaming
+responses; `disableRequestBuffer: true` disables request buffering independently.
+Set `mirrorBody: false` under `http.services.<name>.mirroring` to omit mirror request
+bodies while the primary service still receives them.
 
-```yaml
-experimental:
-  knative: true
-providers:
-  knative:
-    namespaces:
-      - serverless-apps
-      - production
-```
+### Backend selection and health
 
-Read [Kubernetes and Gateway API](references/kubernetes.md) for exact API
-channels, status ownership, certificate references, safe naming, and
-cross-namespace controls.
+Use `http.services.<name>.loadBalancer.strategy: p2c` for Power of Two Choices.
+The file and Kubernetes CRD providers can select Least Time to favor lower response
+times; Highest Random Weight is also available and selectable in Kubernetes CRDs.
+Active TCP health checks detect unavailable TCP backends. Passive health checks
+use live request outcomes. `healthCheck.unhealthyInterval` gives unhealthy HTTP
+backends a separate probe schedule.
 
-## Secure certificates and upstream TLS
+### Middleware options
 
-Treat ACME settings as resolver-local: resolvers can have separate account
-email addresses and custom CA trust. Configure profiles, multiple contacts,
-challenge propagation, HTTP challenge delay, provider timeouts, certificate
-duration, OCSP, and certificate timeouts only where required.
+Use `errors.statusRewrites` to change the status while serving a custom error page;
+`errors.errorRequestHeaders` selects original headers sent to that service.
+Use `rateLimit.redis.endpoints: ["redis.internal:6379"]` to share rate-limit state
+across instances. `ipAllowList.rejectStatusCode` chooses the rejection response.
+`compress.encodings` lists permitted encodings in server preference order.
+The Compress middleware supports eligible `zstd` responses when advertised by the
+client; the separate `gzhttp` wrapper no longer supports `zstd` in 3.7.9 and 3.6.24.
 
-TLS configuration can disable session tickets and default-option fallback,
-enable `X25519MLKEM768`, and restrict upstream cipher suites through
-`ServersTransport`. Router TLS replaces rather than merges with entry-point TLS.
-Read [Security, TLS, and authentication](references/security-tls-auth.md) before
-debugging SNI, shared SANs, fragmented ClientHello messages, or missing Secrets.
+## Certificates and authorization
 
-## Preserve observability intent
+Configure ACME accounts per resolver with `certificatesResolvers.<name>.acme.email`;
+`acme.emailAddresses` supplies multiple contacts and `acme.profile` requests a CA profile.
+Set `acme.caCertificates` for ACME server trust and `acme.certificatesDuration: 720`
+for the 30-day renewal tier. `certificatesResolvers.<name>.acme.reusePrivateKey: true`
+reuses the certificate key on renewal.
 
-- Set OTLP metrics `service.name` and resource attributes deliberately.
-- Correlate access logs with traces using trace ID and entry-point span ID.
-- Enable application-log and access-log OTLP export through the required
-  experimental setting, and use stdio when a local stream is also needed.
-- Apply metrics, tracing, and access-log controls at entry-point or router scope
-  when global settings are too broad.
-- Use the support-dump endpoint for diagnostic state and configure the
-  API/dashboard base path when mounting the UI below a prefix.
-- Inspect certificate and service details in the dashboard during TLS and
-  balancing investigations.
+Use `certificatesResolvers.<name>.acme.dnsChallenge.propagation.delayBeforeChecks: 30s`
+to delay TXT-record checks; `propagation.disableChecks: true` skips local checks.
+In 2.11.57 and 3.7.13, DNS-01 no longer waits by default for propagation to recursive
+nameservers. `acme.httpChallenge.delay` delays triggering HTTP-01 validation.
 
-Read [Observability](references/observability.md) for Kubernetes resource
-detection, trace-context attributes, secret-file handling, and UI additions.
+`forwardAuth.forwardBody: true` buffers the body and prevents request streaming.
+Set `forwardAuth.maxBodySize` to bound bodies forwarded to the auth service;
+`forwardAuth.maxResponseBodySize` caps auth-server responses. Use
+`forwardAuth.preserveRequestMethod: true` for the original HTTP method and
+`forwardAuth.preserveLocationHeader: true` to preserve relative redirect targets.
+`forwardAuth.authSignInURL` redirects unauthenticated clients to a sign-in page.
 
-## Validate the finished change
+Use `cipherSuites` on HTTP `ServersTransport` for HTTPS backend suites; omitting
+it uses defaults. `X25519MLKEM768` in `curvePreferences` allows hybrid X25519 and
+ML-KEM-768 exchange with compatible clients. TLS and `BackendTLSPolicy` support
+expected Subject Alternative Name validation.
 
-1. Validate static and dynamic configuration with the same provider mix used
-   in the target environment.
-2. Apply current CRDs before custom resources, then verify controller status,
-   namespace boundaries, and EndpointSlice RBAC.
-3. Exercise WebSocket, CONNECT, redirect, CORS, encoded-path, authentication,
-   retry, mirroring, and health-check behavior when relevant.
-4. Inspect access logs, traces, route status, and dashboard service/certificate
-   details for the expected result.
-5. Review patch-line security and compatibility fixes before choosing an image.
+## Observability and operations
+
+Set entry point defaults under `entryPoints.<name>.observability` for globally
+enabled `accessLogs`, `metrics`, and `tracing`; override them per router under
+`http.routers.<name>.observability`.
+
+Enable experimental OTLP log export with `experimental.otlpLogs: true`; configure
+`log.otlp` and `accessLog.otlp` for application and access logs. Access logs can go
+to stdio and OTLP together. Parse JSON fields `entryPointName`, `trace_id`, and
+`span_id`; `USR1` reopens only the access log file during rotation.
+
+Use `metrics.otlp.serviceName` and `metrics.otlp.resourceAttributes` for exported
+metrics. `metrics.influxdb2.token` accepts a file path for a mounted token secret.
+Request `GET /api/support-dump` for a diagnostic archive. Set `api.basePath: /proxy`
+for `/proxy/api` and `/proxy/dashboard/`, including those prefixes in the router
+rule exposing `api@internal`.
+
+Enable Redis keyspace notifications when Redis supplies configuration.
+`providers.http.maxResponseBodySize` bounds HTTP configuration responses.
+Opt in to experimental FastProxy with `experimental.fastProxy.enabled: true`.
+Enable experimental Knative discovery with `experimental.knative` and
+`providers.knative`; set `namespaces` to limit discovery. Yaegi v2 is an experimental
+plugin runtime with `fileMapping` and `mounts` settings. Use
+`experimental.abortOnPluginFailure: true` to fail startup when a plugin fails to load.

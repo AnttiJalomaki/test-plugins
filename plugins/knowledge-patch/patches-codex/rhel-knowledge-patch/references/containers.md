@@ -1,58 +1,107 @@
 # Containers
 
-Consult this reference for Podman runtime and network migration, managed state, rootless behavior, Quadlet, OCI artifacts and signatures, image builds, and container-image deprecations.
+## Runtime, network, and database migrations
 
-## Contents
+### Podman runtime and network migration (10.0)
 
-- [Runtime, networking, state, and restart behavior](#runtime-networking-state-and-restart-behavior)
-- [Quadlet, artifacts, and signatures](#quadlet-artifacts-and-signatures)
-- [Build layers and container-image lifecycle](#build-layers-and-container-image-lifecycle)
+RHEL 10 uses `crun` and removes `runc`. For Podman, change a configured `network_backend = "cni"` to `"netavark"` or unset it and recreate CNI-backed containers and networks. Rootless Podman now defaults to `pasta`, and `slirp4netns` is deprecated.
 
-## Runtime, networking, state, and restart behavior
+### Podman BoltDB migration (10.2)
 
-### Podman 5 runtime and network migration (10.0)
+Podman 5.8 attempts to migrate older BoltDB state to SQLite on reboot. If automatic migration cannot complete, use `podman system migrate --migrate-db` before moving to Podman 6, which drops BoltDB support.
 
-RHEL 10 uses cgroup v2, `crun`, Netavark, and rootless `pasta`; cgroup v1, `runc`, CNI, and the supported `slirp4netns` path are gone or deprecated. Upgrade existing containers with `podman system migrate --new-runtime=crun` and replace `network_backend="cni"` with `netavark`.
+## Connections, storage configuration, and pod inspection
 
-### Podman state, Quadlet, and health controls (10.0)
+### Podman-managed connections and storage configuration (10.0)
 
-Connection and farm state moves from read-only `containers.conf` entries to Podman-managed `podman.connections.json`, `storage.conf` moves to `/usr/share/containers`, and `podman pod inspect` always returns a JSON array. Pod Quadlets are supported, `podman update` persists runtime changes, `[engine] healthcheck_events=false` suppresses health events, and `--compat-volumes` restores the old rule that only `ADD` and `COPY` changes survive under Dockerfile `VOLUME` paths.
+Podman stores writable connection and farm state in `podman.connections.json`. It still reads entries from `containers.conf`, but `podman system connection rm` cannot remove those entries. Packaged storage defaults are in `/usr/share/containers/storage.conf`, and global administrator overrides use `/etc/containers/storage.conf`.
 
-### Podman and minimal-image deprecations (10.0)
+### Podman pod inspect output (10.0)
 
-The CNI stack is no longer supported and `slirp4netns` is deprecated, in favor of Netavark and pasta respectively; connection/farm state in `containers.conf` is legacy read-only input. `ubi10-minimal` omits `tzdata`, so migrations must run `microdnf install tzdata` rather than `reinstall`.
+`podman pod inspect` returns a JSON array even for one pod. Update scripts to read `.[0]` for a single pod.
 
-### Rootless and restart behavior (10.2)
+## Containerfile behavior and minimal images
 
-Rootless Podman gains inheritable system-wide defaults while preserving per-user overrides and existing configurations. Containers with `unless-stopped` restart after reboot only when `podman-restart.service` is enabled.
+### Containerfile VOLUME compatibility (10.0)
 
+`RUN` changes under `VOLUME` paths now persist by default. Pass `--compat-volumes` to `podman build`, `buildah build`, or `podman farm build` when a build needs the former behavior of keeping `ADD` and `COPY` changes and discarding `RUN` changes under those paths.
 
-## Quadlet, artifacts, and signatures
+### Linked Containerfile layers and VRF networks (10.1)
 
-### Container artifacts, compression, and signatures (10.0)
+Podman and Buildah support `COPY --link src /dest/` and `ADD --link` to put the added content in its own layer. With Netavark, `podman network create --opt vrf=blue appnet` attaches a bridge to the named VRF as a Technology Preview.
 
-Buildah can create and annotate OCI artifact manifests in image indexes, and `podman artifact` is a Technology Preview CLI for artifacts. Container tools use Sigstore rather than simple GPG signatures, while `zstd:chunked` push/pull is supported and changed-chunk-only partial pulls require the Technology Preview `enable_partial_images="true"`.
+### Minimal UBI time zone data (10.0)
 
-### Podman 5.6 and Quadlet management (10.1)
+`ubi10-minimal` omits `tzdata`. In derived images, use `microdnf install tzdata` in place of `microdnf reinstall tzdata` when zoneinfo files are required.
 
-Podman adds `quadlet install|list|print|rm`, remote volume import/export, volume `--uid`/`--gid`, `secret create --ignore`, `pull --policy`, and `update --latest`. Quadlet gains memory/reload, retry, pod hostname, and `UpheldBy` keys; artifact APIs, `artifact extract`, `--mount type=artifact`, and artifact append/file-type controls make OCI artifacts usable from scripts and containers.
+## Namespaces, bridge interfaces, and runtime controls
 
-### Sequoia container signatures (10.2)
+### Podman namespaces and bridge configuration (10.0)
 
-Podman and Skopeo use Sequoia-PGP rather than GnuPG for OpenPGP verification, while GnuPG signing remains available. `--sign-by-sq-fingerprint` selects Sequoia keys and enables modern composite schemes such as ML-DSA-87+Ed448.
+Set a namespace size with `podman run --userns=keep-id:size=1024 …`. To reuse an existing bridge without reconfiguring it, pass `--opt mode=unmanaged` to `podman network create`. For a managed bridge connection, `host_interface_name` in the `--network` options sets the host-side interface name.
 
-### Podman 5.8 and Quadlet interfaces (10.2)
+### Podman storage and runtime controls (10.0)
 
-`podman quadlet install` accepts multiple documents separated by `---` when each starts with `# FileName=NAME`, and `.container` units add `AppArmor` plus `Entrypoint=""` clearing. New controls include `podman system migrate --migrate-db` for explicit BoltDB-to-SQLite migration ahead of Podman 6, `podman update --ulimit`, `podman exec --no-session`, and REST endpoints to install, remove, inspect, and test Quadlets.
+`podman update` persists resource settings with SQLite and BoltDB, and can replace a running container's health command using `--health-cmd`. Set `healthcheck_events=false` under `[engine]` in `containers.conf` to suppress health status events.
 
+### Podman kube workload controls (10.1)
 
-## Build layers and container-image lifecycle
+For `podman kube play`, set `io.podman.annotations.cpuset/$ctrname` and `io.podman.annotations.memory-nodes/$ctrname` to limit the container's CPU and NUMA placement. Use `lifecycle.stopSignal` in Pod YAML to select the container's stop signal.
 
-### Reproducible builds and linked layers (10.1)
+## Quadlet pods, management, and bundles
 
-Buildah's source-date-epoch and rewrite-timestamp controls improve, but do not guarantee, reproducibility. Containerfile `ADD` and `COPY` accept `--link` to place new content in an independent layer.
+### Podman Quadlet pods (10.0)
 
-### Container-image deprecations (10.1)
+Quadlet now supports `.pod` units, including in the `podman` system role. `ServiceName` can override the generated service name and `DefaultDependencies` can disable the implicit `network-online.target` dependency. Container units can set `StartWithPod` or share another container's network by pointing `Network` to its `.container` file.
 
-The `nodejs-18`, `nodejs-18-minimal`, and `gcc-toolset-13-toolchain` images are deprecated, and `podman-tests` moves from AppStream to CRB. Use the Node.js 22 images for supported Node 18 replacements.
+### Podman Quadlet management and configuration (10.1)
 
+`podman quadlet install` installs for the current user, and `podman quadlet list`, `print`, and `rm` manage installed definitions. Container units support `Memory=`, `ReloadCmd=`, and `ReloadSignal=`, container, image, and build units support `Retry=` and `RetryDelay=`, and dependencies can refer directly to Quadlet names such as `Wants=my.container`.
+
+### Quadlet bundles (10.2)
+
+`podman quadlet install` accepts multiple unit definitions in one file. Start each definition with `# FileName=<name>` and separate definitions with a line containing only `---`.
+
+```ini
+# FileName=app.network
+[Network]
+---
+# FileName=app.container
+[Container]
+Image=registry.example.com/example/app:10.2
+Network=app.network
+```
+
+## Image pulls, OCI artifacts, and transient packages
+
+### Podman partial pulls (10.0)
+
+Partial pulls of `zstd:chunked` images are a Technology Preview. Enable them with `enable_partial_images = "true"` in the `[storage.options.pull_options]` section of `/etc/containers/storage.conf`.
+
+### Podman OCI artifacts (10.1)
+
+OCI artifacts are a Technology Preview. Use `podman artifact extract` to copy files out, `--mount type=artifact` to mount an artifact into a container, or `GET /libpod/artifacts/{name}/json` to inspect it through the REST API.
+
+### Transient DNF transactions on bootc (10.0)
+
+Run `dnf install --transient make` or set `persistence=transient` in `dnf.conf` to perform a temporary transaction without first unlocking `/usr`. The `/usr` changes disappear at reboot, and `/usr` stays read-only to other processes during the transaction.
+
+## Image signatures and verification
+
+### Container image signature verification (10.0)
+
+Container Tools use Sigstore signatures for image verification in place of GPG simple signing. Update signature workflows that rely on the former format.
+
+### Container OpenPGP signing and verification (10.2)
+
+Podman and Skopeo use Sequoia-PGP for OpenPGP image verification. Use `--sign-by-sq-fingerprint` to sign with a Sequoia key, including supported composite schemes such as ML-DSA-87+Ed448.
+
+## Testing packages and API compatibility
+
+### Podman test package repository (10.1-update-2)
+
+`podman-tests` is deprecated in AppStream and available from CodeReady Linux Builder. Enable CRB on test hosts that still install the package.
+
+### Podman Docker API support (10.1-update-2)
+
+Podman’s compatibility with Docker API versions 1.41 and 1.43 is a Technology Preview in RHEL 10.1.

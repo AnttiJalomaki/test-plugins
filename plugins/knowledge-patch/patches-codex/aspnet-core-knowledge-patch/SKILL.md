@@ -1,211 +1,228 @@
 ---
 name: aspnet-core-knowledge-patch
 description: ASP.NET Core
-version: "10.0"
+version: "11"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# ASP.NET Core Knowledge Patch
+# ASP.NET Core compatibility guidance
 
-Use this skill when upgrading, reviewing, or implementing ASP.NET Core applications where current Blazor, OpenAPI, Minimal API, hosting, or JSON behavior matters.
+> **Version scope:** This skill includes guidance from Microsoft’s ASP.NET Core in .NET 11 development release notes, which describe preview releases. Check the version and stability of each feature before using it with an earlier runtime. The references retain batch attribution.
 
-## How to Apply This Skill
+Load this skill when migrating or implementing Blazor components and WebAssembly
+apps, forms and validation, Identity, HTTP APIs, OpenAPI, or server hosting.
+Use the quick references below for common changes and the topic files for full
+conditions, examples, and batch-specific behavior.
 
-1. Inspect the project file and installed SDK before changing code.
-2. Identify whether the app uses Blazor WebAssembly, Blazor Web App, MVC, Minimal APIs, Kestrel, or HTTP.sys.
-3. Read the matching topic reference before editing configuration or compatibility code.
-4. Apply removals and changed defaults before opting into new capabilities.
-5. Validate behavior with the project's existing build and tests.
-
-Treat the project manifest, code, tests, and observed runtime behavior as authoritative when they disagree with general guidance.
-
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Blazor Components, Navigation, and Circuits](references/blazor-components-navigation.md) | Navigation, routing, reconnection, JavaScript object interop, circuit state |
-| [Blazor WebAssembly, Static Assets, and Tooling](references/blazor-wasm-tooling.md) | Environment selection, boot assets, caching, streaming, fingerprinting, bundlers, culture |
-| [Forms, Validation, Persistent State, and Identity](references/forms-validation-state-identity.md) | Recursive validation, form binding, persisted state, passkeys, Identity redirects |
-| [Hosting, Security, Compression, and Observability](references/hosting-security-observability.md) | Diagnostics, metrics, Kestrel, HTTP.sys, memory pools, integration testing |
-| [OpenAPI, HTTP APIs, and JSON](references/openapi-http-apis.md) | OpenAPI generation and transformers, XML comments, schemas, JSON converters |
+| [Blazor components and navigation](references/blazor-components-navigation.md) | Routing, QuickGrid, virtualization, JS interop, component lifecycle, circuits, browser options, experimental AI rendering |
+| [Blazor WebAssembly and tooling](references/blazor-wasm-tooling.md) | Boot assets, caching, fingerprints, preloading, environments, HTTP streaming, culture, Gateway, templates, hosted services |
+| [Forms, validation, state, and Identity](references/forms-validation-state-identity.md) | Recursive and asynchronous validation, localization, persistent state, TempData, sessions, Identity redirects, time, passkeys |
+| [Hosting, security, and observability](references/hosting-security-observability.md) | Authentication, authorization, SignalR, TLS, caching, compression, diagnostics, tracing, memory pools, testing |
+| [OpenAPI and HTTP APIs](references/openapi-http-apis.md) | Document versions and dependencies, transformers, schemas, generation, JSON parsing and patching, binding, unions, server-sent events |
 
-## Breaking Changes First
+## Breaking changes and deprecations
 
-### Remove obsolete Blazor boot assumptions
+### Blazor boot assets and caching
 
-Do not read or patch `blazor.boot.json`; boot configuration is inlined into `dotnet.js`. There is no documented replacement for workflows that altered that file, including published-asset integrity scripts and DLL-extension customization.
+Boot configuration is embedded in `dotnet.js`; workflows reading
+`blazor.boot.json` directly are affected. The custom boot-resource cache is
+removed: remove `BlazorCacheBootResources` from the client project file.
+Blazor relies on browser caching for fingerprinted client-side assets.
+
+`blazor.web.js` and `blazor.server.js` are static web assets whose automatic
+inclusion requires at least one `.razor` file. A project without components that
+needs the script sets `<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>`.
+
+### WebAssembly streaming and environment selection
 
-Remove `BlazorCacheBootResources` from client project files. Fingerprinted browser assets now provide caching.
+Browser response streaming is enabled by default. `ReadAsStreamAsync()` can
+return a `BrowserHttpReadStream` supporting only asynchronous I/O. For synchronous
+reads, use `request.SetBrowserResponseStreamingEnabled(false)`, or disable
+streaming globally with `<WasmEnableStreamingResponse>false</WasmEnableStreamingResponse>`
+or `DOTNET_WASM_ENABLE_STREAMING_RESPONSE=0`.
+
+Set the standalone app environment at build time with
+`<WasmApplicationEnvironmentName>Staging</WasmApplicationEnvironmentName>`, replacing
+configuration through `Blazor-Environment` or launch-profile `ASPNETCORE_ENVIRONMENT`.
+Defaults are `Development` for builds and `Production` for publishes.
 
-```diff
-- <BlazorCacheBootResources>true</BlazorCacheBootResources>
-```
+### Blazor navigation and Identity redirects
 
-### Set standalone WebAssembly environments at build time
+Replace the legacy `<NotFound>` fragment with a routable page through
+`Router.NotFoundPage`. For `NavigationManager.NotFound()`, precedence is the path
+set by `NavigationManager.OnNotFound` via `NotFoundEventArgs.Path`, then
+`Router.NotFoundPage`, then the path from `UseStatusCodePagesWithReExecute`.
 
-Standalone Blazor WebAssembly no longer selects its environment from the `Blazor-Environment` header, `launchSettings.json`, or `ASPNETCORE_ENVIRONMENT`. Configure the project property instead:
+When enabling `BlazorDisableThrowNavigationException` in an existing Individual
+Accounts app, remove the fallback `InvalidOperationException` and `[DoesNotReturn]`
+annotations from `IdentityRedirectManager`. Execution continues after `NavigateTo`
+during static SSR with this setting; the .NET 10 template enables it by default.
+
+`NavigationManager.NavigateTo` no longer resets scrolling to the top for same-page
+query or fragment changes. `NavLinkMatch.All` ignores the query and fragment; restore their
+matching at startup with the switch shown in the navigation reference.
 
-```xml
-<WasmApplicationEnvironmentName>Staging</WasmApplicationEnvironmentName>
-```
+### API authentication and handled-exception diagnostics
+
+Cookie authentication returns 401 for unauthenticated requests and 403 for
+forbidden requests on endpoints marked with `IApiEndpointMetadata`. To restore
+redirects, set `OnRedirectToLogin` and `OnRedirectToAccessDenied` to call
+`context.Response.Redirect(context.RedirectUri)` and return `Task.CompletedTask`.
+
+Exception handler middleware suppresses diagnostics by default when
+`IExceptionHandler.TryHandleAsync` returns `true`. Set
+`ExceptionHandlerOptions.SuppressDiagnosticsCallback` to `_ => false` to emit them.
+
+### OpenAPI compatibility and gRPC deprecation
 
-Builds default to `Development`; published output defaults to `Production`.
+The ASP.NET Core in .NET 11 development notes describe OpenAPI 3.2 as the default and
+`Microsoft.OpenApi` 3.3.1 as the dependency; custom transformers may need OpenAPI.NET 3 changes.
+Select OpenAPI 3.1 with
+`builder.Services.AddOpenApi(o => o.OpenApiVersion = Microsoft.OpenApi.OpenApiSpecVersion.OpenApi3_1);`.
+The OpenAPI reference preserves earlier batch-specific defaults, dependency
+constraints, and HTTP method behavior alongside the .NET 11 development guidance.
 
-### Account for streamed browser responses
+`Microsoft.AspNetCore.Grpc.Swagger` is deprecated.
+
+### JSON parsing and JSON Patch
 
-Blazor WebAssembly enables response streaming by default. `ReadAsStreamAsync` returns a `BrowserHttpReadStream`, which cannot perform synchronous reads. Disable streaming only where compatibility requires it:
+MVC, Minimal APIs, and `HttpRequest.ReadFromJsonAsync()` can pass segmented JSON
+tokens to custom converters. Check `reader.HasValueSequence` and read
+`reader.ValueSequence` for those tokens. Temporarily restore stream-based parsing
+with `AppContext.SetSwitch("Microsoft.AspNetCore.UseStreamBasedJsonParsing", true);`.
 
-```csharp
-requestMessage.SetBrowserResponseStreamingEnabled(false);
-```
+Use `Microsoft.AspNetCore.JsonPatch.SystemTextJson` to deserialize
+`JsonPatchDocument<T>` with `JsonSerializer`. `ApplyTo` uses the target's runtime
+type and can leave it partially modified on failure. Apply to a copy and discard
+it on failure; keep the legacy implementation for dynamic targets such as `ExpandoObject`.
+
+### Gateway, QuickGrid, and TLS migration
 
-Use `<WasmEnableStreamingResponse>false</WasmEnableStreamingResponse>` or `DOTNET_WASM_ENABLE_STREAMING_RESPONSE=0` for a global opt-out.
-
-### Update OpenAPI transformer code
-
-OpenAPI.NET 2 represents OpenAPI entities as interfaces with separate inline and reference implementations. Replace `OpenApiSchema.Nullable` checks with `JsonSchemaType.Null` checks and replace `OpenApiAny` values with `JsonNode`. These API migrations apply even when emitting an OpenAPI 3.0 document.
-
-### Make JSON converters sequence-safe
-
-ASP.NET Core JSON input paths now deserialize through `PipeReader`. A custom converter must handle `Utf8JsonReader.HasValueSequence` instead of assuming `ValueSpan` always contains the complete token:
-
-```csharp
-var span = reader.HasValueSequence
-    ? reader.ValueSequence.ToArray()
-    : reader.ValueSpan;
-```
-
-The `Microsoft.AspNetCore.UseStreamBasedJsonParsing` AppContext switch is a temporary compatibility escape hatch.
-
-## Blazor WebAssembly Quick Reference
-
-### Ensure the Blazor script is included
-
-The compressed, fingerprinted Blazor script is automatically included only when the project contains a `.razor` file. Force inclusion for component-free hosts that still need it:
-
-```xml
-<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
-```
-
-### Fingerprint standalone assets
-
-Enable HTML placeholder replacement, add an import map, and place the fingerprint marker in the framework script path:
-
-```xml
-<OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
-```
-
-```html
-<script type="importmap"></script>
-<script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
-```
-
-Developer modules can use the same `#[.{fingerprint}]` marker through a `StaticWebAssetFingerprintPattern`.
-
-### Prepare output for JavaScript bundlers
-
-For published output consumed by Webpack, Rollup, or a similar bundler, enable:
-
-```xml
-<WasmBundlerFriendlyBootConfig>true</WasmBundlerFriendlyBootConfig>
-```
-
-Standalone apps also load globalization resources for `CultureInfo.DefaultThreadCurrentUICulture`, not only `DefaultThreadCurrentCulture`.
-
-## Components, Navigation, and Circuits
-
-### Use current not-found routing
-
-Call `NavigationManager.NotFound()` to set a 404 during static SSR or notify the interactive router. Select the page with `Router.NotFoundPage`, and use `NavigationManager.OnNotFound` for customization. The old `<NotFound>` router fragment is unsupported.
-
-```razor
-<Router AppAssembly="@typeof(Program).Assembly"
-        NotFoundPage="typeof(Pages.NotFound)">
-    <Found Context="routeData">
-        <RouteView RouteData="routeData" />
-    </Found>
-</Router>
-```
-
-### Review navigation expectations
-
-`NavigateTo` preserves scroll position for same-page query-string or fragment changes. `NavLinkMatch.All` compares only the path, so query strings and fragments no longer deactivate a link. The AppContext switch `Microsoft.AspNetCore.Components.Routing.NavLink.EnableMatchAllForQueryStringAndFragment` restores the earlier link-matching behavior.
-
-### Integrate with reconnection state
-
-The template `ReconnectModal` collocates its CSS and JavaScript, supporting strict CSP `style-src` policies. Listen for `components-reconnect-state-changed`; handle the added `retrying` state.
-
-Server-side circuits can preserve unsaved state across an extended disconnect or proactive pause/resume, but not across a full-page refresh.
-
-### Use direct JavaScript object interop
-
-`IJSRuntime` and `IJSObjectReference` expose `InvokeConstructorAsync`, `GetValueAsync`, and `SetValueAsync`; in-process references provide synchronous equivalents.
-
-```csharp
-var instance = await JSRuntime.InvokeConstructorAsync(
-    "jsInterop.TestClass", "Blazor!");
-var text = await instance.GetValueAsync<string>("text");
-await instance.SetValueAsync("text", "updated");
-```
-
-## Forms, State, and Identity
-
-### Enable recursive generated validation
-
-Call `AddValidation()`, define the model in a C# file, and annotate its root with `[ValidatableType]`. Nested objects and collections are then validated without reflection. `[SkipValidation]` excludes a property or type. For models in another assembly, both that assembly and the app must call `AddValidation()`.
-
-```csharp
-builder.Services.AddValidation();
-
-[ValidatableType]
-public sealed class Order
-{
-    [Required]
-    public string? Number { get; set; }
-}
-```
-
-For complex `[FromForm]` models, an empty string posted to a nullable value-type property now binds as `null` instead of failing to parse.
-
-### Persist component state declaratively
-
-Annotate component or service state with `[PersistentState]` instead of wiring every value through `PersistentComponentState`. Register `PersistentComponentStateSerializer<T>` to replace JSON serialization for a type.
-
-Set `AllowUpdates = true` for enhanced-navigation refreshes. Use `RestoreBehavior.SkipInitialValue` or `SkipLastSnapshot` to suppress restoration during prerendering or reconnection; use `RegisterOnRestoring` for imperative control.
-
-### Upgrade Identity behavior deliberately
-
-Existing Blazor Web Apps can use the dedicated passkey migration path. If an older Individual Accounts app enables `<BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>`, remove the `InvalidOperationException` from `RedirectTo` and remove all five `[DoesNotReturn]` attributes in `Components/Account/IdentityRedirectManager.cs`.
-
-## OpenAPI and Hosting Defaults
-
-Generated documents default to OpenAPI 3.1. Nullable scalar schemas use a type array containing `null`; nullable complex types and collections use `oneOf`.
-
-The default `JsonNumberHandling.AllowReadingFromString` produces `int` and `long` schemas with a digit pattern and without `type: integer`. Configure strict number handling when downstream consumers require integer schemas.
-
-Set `<GenerateDocumentationFile>true</GenerateDocumentationFile>` to populate OpenAPI summaries, remarks, parameter descriptions, return descriptions, and referenced-project comments. Use a documented method instead of a Minimal API lambda when the handler needs that metadata.
-
-Transformer contexts expose `GetOrCreateSchemaAsync`; operation and schema contexts expose `Document`, allowing generated schemas to be registered with `AddComponent`.
-
-## Diagnostics and Hosting Checks
-
-- Handled `IExceptionHandler` exceptions suppress logs and diagnostics by default. Set `SuppressDiagnosticsCallback` when handled exceptions must still be reported.
-- Authentication reports duration plus challenge, forbid, sign-in, sign-out, and authorization counts. Identity metrics come from the `Microsoft.AspNetCore.Identity` meter.
-- Kestrel treats configured `*.localhost` hosts as loopback bindings. The templates support `--localhost-tld`; retrust the development certificate after adopting `*.dev.localhost`.
-- `IMemoryPoolFactory<byte>` creates pools with automatic idle-block eviction. Custom factories provide eviction only if they implement it.
-- `HttpSysOptions.RequestQueueSecurityDescriptor` applies only when HTTP.sys creates a new request queue; it cannot modify an existing queue.
-- Top-level-statement apps should remove a manually declared `public partial class Program`; the source generator emits it for integration-test access.
-
-## Verification Checklist
-
-- Search project files and scripts for `blazor.boot.json` and `BlazorCacheBootResources`.
-- Exercise WebAssembly callers that synchronously consume streams.
-- Test query-string and fragment navigation, active links, not-found pages, and reconnection UI.
-- Validate nested form models and nullable form fields.
-- Generate the OpenAPI document and inspect nullable, numeric, and transformed schemas.
-- Run custom JSON converters with segmented input.
-- Confirm handled-exception telemetry matches operational requirements.
-- Run the repository's normal build and test commands.
+Replace `Microsoft.AspNetCore.Components.WebAssembly.DevServer` with
+`Microsoft.AspNetCore.Components.Gateway` for development and production. Set
+`<StaticWebAssetSpaFallbackEnabled>true</StaticWebAssetSpaFallbackEnabled>` and
+remove `inspectUri` from launch profiles.
+
+QuickGrid sorting and paging use links and work in static SSR. `page` is
+one-based; `sort` keys on the column's `Title`, so renaming it can break saved URLs.
+Give grids distinct query keys and their own `PaginationState`. Update custom CSS
+for `a.col-title`, `nav a`, and `nav a[aria-disabled="true"]`.
+
+Replace obsolete `TlsClientHelloBytesCallback` configuration with
+`listenOptions.UseTlsClientHelloListener((connection, bytes) => Console.WriteLine(bytes.Length));`
+before `listenOptions.UseHttps()`.
+
+## Forms and validation
+
+### Recursive and asynchronous rules
+
+For recursive Blazor validation, register `builder.Services.AddValidation()`, put
+models in `.cs` files, and mark the root model with `[ValidatableType]`.
+For models in a referenced project, expose a method there that calls
+`AddValidation()` on the app's service collection, and call it as well as the
+app's own registration. `DataAnnotationsValidator` validates nested objects and collections.
+
+For Minimal APIs, call `AddValidation()` from the assembly defining the endpoints.
+Positional record parameter attributes are recognized. Use `.DisableValidation()`
+to opt an endpoint out, or `IProblemDetailsService` to customize error responses.
+The validation resolver APIs are experimental; `AddValidation()` and the built-in
+endpoint filter are stable. `[ValidatableType]` and `[SkipValidation]` are no longer
+experimental; remove `ASP0029` suppressions added for those attributes.
+
+Minimal APIs await `AsyncValidationAttribute.IsValidAsync(object?, ValidationContext, CancellationToken)`
+and `IAsyncValidatableObject.ValidateAsync` with `AddValidation()`. Implement the
+synchronous `IsValid` or `Validate` too, throwing explicitly for async-only rules.
+Validators can run concurrently within a member or across collection items.
+
+Blazor `EditForm` awaits asynchronous rules through `DataAnnotationsValidator`.
+Static SSR forms using that validator get browser-side validation by default,
+with or without enhanced forms. Call `AddLocalization()` before `AddValidation()`
+to localize generated validation messages and display names.
+
+## Blazor state, circuits, and rendering
+
+### Persistence and circuit pause
+
+Mark public service properties with `[PersistentState]` and register the service
+type and render mode through `RegisterPersistentService<CartState>(RenderMode.InteractiveServer)`
+on the builder returned by `AddRazorComponents()`.
+
+Interactive components restore incoming persistent state on initial load by
+default. `[PersistentState(AllowUpdates = true)]` allows updates on subsequent
+enhanced navigations. `RestoreBehavior.SkipInitialValue` skips the prerendered
+value; `RestoreBehavior.SkipLastSnapshot` skips the last snapshot on reconnection.
+
+Interactive Server can restore persisted circuit state after a prolonged
+disconnect or deliberate pause if the user resumes without a full-page refresh.
+`await circuit.RequestCircuitPauseAsync(cancellationToken)` returning `true` means
+the request was accepted and the client was asked to begin pausing. The token can
+cancel the request before acceptance.
+
+### Virtualization and cached rendering
+
+`Virtualize` adapts to changing item heights; `OverscanCount` defaults to `15`.
+`AnchorMode="End"` keeps the viewport at the end as items arrive; `AnchorMode="None"`
+disables edge pinning. The default is `Start`.
+
+Set `InitialItemIndex` for the first interactive render; use
+`await list.ScrollToItemAsync(0)` afterward to align a zero-based item to the top.
+Indexes are clamped, the last overlapping call wins, and calls before the first
+interactive render throw. QuickGrid forwards these APIs with `Virtualize="true"`;
+its `AnchorMode` and `ItemComparer` are experimental under `ASP0030`.
+
+`CacheView` caches rendered HTML during static SSR; a cache hit skips construction
+and lifecycle execution of the children inside it.
+
+## HTTP APIs and OpenAPI
+
+Endpoint filters run on parameter binding failures and can detect
+`HttpContext.Response.StatusCode == 400`. In Development, configure
+`builder.Services.Configure<RouteHandlerOptions>(options => options.ThrowOnBadRequest = false);`
+to surface the 400 to the filter.
+
+`TypedResults.ServerSentEvents(events)` accepts `IAsyncEnumerable<SseItem<T>>`
+in Minimal APIs and controllers for per-event types and IDs. OpenAPI 3.2 describes
+these streams using `text/event-stream` with an `itemSchema` for typed `data`,
+plus the `event` and `id` string fields.
+
+C# unions work with `System.Text.Json` for Minimal API and MVC bodies, the SignalR
+JSON hub protocol, and Blazor JS interop and persisted state. Route, query, header,
+and form binding require other types. OpenAPI emits `anyOf`; `[JsonUnion]` can
+disambiguate overlapping JSON shapes.
+
+Inject `IOpenApiDocumentProvider` to access documents outside endpoint requests.
+Use `context.GetOrCreateSchemaAsync(typeof(ProblemDetails))` in document, operation,
+or schema transformers; operation and schema transformers can add it with
+`context.Document?.AddComponent("ProblemDetails", schema)`.
+
+## Authentication and observability
+
+Enable SignalR identity refresh with
+`app.MapHub<ChatHub>("/chat", options => options.EnableAuthenticationRefresh = true);`.
+Use `options.OnAuthenticationRefresh` to accept or reject a new principal and
+`Hub.OnAuthenticationRefreshedAsync()` to react after application. The .NET client
+enables automatic refresh by default. Interactive Server enables refresh on its
+component hub and client and raises `AuthenticationStateChanged`.
+
+The experimental `Microsoft.AspNetCore.Authentication.DeviceBoundSessions` package
+layers over a cookie scheme. Supported browsers prove possession of a device key
+to refresh the short-lived session cookie.
+
+Identity uses a DI-provided `TimeProvider` for time-sensitive operations. In tests,
+register `services.AddSingleton<TimeProvider>(fakeTimeProvider);` before `AddIdentity`.
+
+Collect built-in server spans with OpenTelemetry HTTP semantic attributes through
+`.WithTracing(tracing => tracing.AddSource("Microsoft.AspNetCore"))`. Set the
+`Microsoft.AspNetCore.Hosting.SuppressActivityOpenTelemetryData` AppContext switch
+to `true` to suppress the framework-added attributes.
+
+Zstandard (`zstd`) is enabled by default for response compression and request
+decompression when the respective middleware is used. Response compression emits
+`Vary: Accept-Encoding` even for an uncompressed response.

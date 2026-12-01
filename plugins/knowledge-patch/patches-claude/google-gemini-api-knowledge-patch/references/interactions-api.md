@@ -1,159 +1,267 @@
 # Interactions API
 
-## Migrate on the dated schema schedule
+For custom function-call streaming and continuation, see [Function Calling and Thought Signatures](function-calling-and-signatures.md).
 
-Python and JavaScript SDK 2.0.0 and later select only the new schema beginning
-May 7, 2026. SDK 1.x continues to return the legacy schema until its removal on
-June 8, when Interactions calls from those versions break.
+## Migrate request and response schemas
 
-REST clients can opt in with `Api-Revision: 2026-05-20` before the May 26
-default flip. They can temporarily opt out with
-`Api-Revision: 2026-05-07` until June 8; after removal, the legacy schema is
-gone and the revision header is ignored.
+### SDK and REST schema cutover
 
-## Consume typed steps
+*Attribution: `interactions-2026-05` (2026-05-06).*
 
-Responses use typed `steps` instead of `outputs`. Model content lives in a
-`model_output` step; thoughts, client function calls, server-side tool calls,
-and server-side results have their own step types.
+Python and JavaScript SDK 2.0.0 and later use the new schema exclusively starting May 7, 2026. SDK 1.x continues to use the legacy schema until its Interactions calls break on June 8. For REST, send `Api-Revision: 2026-05-20` to opt in before the May 26 default switch, or `Api-Revision: 2026-05-07` to opt out after the switch. On June 8 the API removes the legacy schema and starts ignoring the header.
+
+### Interactions API token usage field rename
+
+*Attribution: `rolling-2025-12-19` (2025-12-19).*
+
+The v1beta Interactions API renamed `total_reasoning_tokens` to `total_thought_tokens`. Update response parsers to read `total_thought_tokens`.
+
+### Typed response steps
+
+*Attribution: `interactions-2026-05` (2026-05-06).*
+
+Read `interaction.steps` in place of the flat `outputs` array. The create response contains output steps, and `GET /interactions/{id}` includes the initial `user_input` step. A `model_output` step holds typed blocks in `content`, and `thought` and `function_call` are separate steps. In the SDK, use `interaction.output_text`, `interaction.output_image`, or `interaction.output_audio` for direct access to the corresponding output.
 
 ```json
-{
-  "steps": [{
-    "type": "model_output",
-    "content": [{"type": "text", "text": "Hello"}]
-  }]
-}
+{"steps": [{"type": "model_output", "content": [{"type": "text", "text": "Phobos."}]}]}
 ```
 
-`POST /interactions` returns output steps only. `GET /interactions/{id}`
-returns the complete timeline, including `user_input`. SDK convenience access
-includes `output_text`, `output_image`, and `output_audio`.
+### JavaScript Interactions field names
 
-For stateless history, send the complete preceding `steps` array as the next
-request's `input` and append the new turn as a `user_input` step. Function
-calls remain top-level `function_call` steps. Server-executed tools emit paired
-typed steps such as `google_search_call` and `google_search_result`.
+*Attribution: `interactions-2026-migration` (2026-12-01).*
 
-## Assemble the step-based SSE lifecycle
+Use snake_case for Interactions fields in the JavaScript SDK, including `response_format`, `mime_type`, and `output_text`. Stream events expose their name as `event.event_type`. [Structured output example](https://ai.google.dev/gemini-api/docs/interactions-breaking-changes-may-2026#structured-output) · [Streaming example](https://ai.google.dev/gemini-api/docs/interactions-breaking-changes-may-2026#streaming)
 
-The revised stream is:
+```javascript
+const interaction = await client.interactions.create({
+    model,
+    input: "Summarize how DNS works.",
+    response_format: {
+        type: "text",
+        mime_type: "application/json",
+        schema: { type: "object", properties: { summary: { type: "string" } } },
+    },
+});
+console.log(interaction.output_text);
+```
+
+## Manage conversation history and inspect tool output
+
+### Stateless conversation history
+
+*Attribution: `interactions-2026-05` (2026-05-06).*
+
+For client-managed history, send prior steps in the next request's `input` array and append the new message as a `user_input` step. When building history from create responses, keep the original user inputs alongside the returned steps.
+
+```python
+first = client.interactions.create(model=model_id, input="Name a moon of Mars.")
+followup = client.interactions.create(
+    model=model_id,
+    input=[
+        {"type": "user_input", "content": [{"type": "text", "text": "Name a moon of Mars."}]},
+        *first.steps,
+        {"type": "user_input", "content": [{"type": "text", "text": "Name another."}]},
+    ],
+)
+```
+
+### Server-side conversation history
+
+*Attribution: `gemini-3.7` (2026-12-01).*
+
+When migrating multi-turn conversations to `gemini-3.7-flash`, pass the preceding interaction’s `id` as `previous_interaction_id` and send the new user turn as `input`. The service carries the stored conversation forward. [Migration checklist](https://ai.google.dev/gemini-api/docs/latest-model#migration-checklist)
+
+```python
+from google import genai
+
+client = genai.Client()
+first = client.interactions.create(model="gemini-3.7-flash", input="Explain DNS.")
+follow_up = client.interactions.create(
+    model="gemini-3.7-flash",
+    previous_interaction_id=first.id,
+    input="Give an example.",
+)
+```
+
+### Server-side tool steps and citations
+
+*Attribution: `interactions-2026-05` (2026-05-06).*
+
+In unary responses, match a `google_search_result.call_id` to a `google_search_call.id` and read the queries from the call's `arguments.queries`. The examples expose rendered suggestions as `result.search_suggestions` in REST and `result[0].search_suggestions` in the SDK. Grounded text blocks in `model_output.content` carry `url_citation` annotations with a `url`, `title`, and text offsets. For streaming, the same tool-specific types appear in step deltas, with call arguments or result status.
+
+### Unary thought summaries in REST
+
+*Attribution: `interactions-2026-migration` (2026-12-01).*
+
+In a non-streaming response, read thought summary text from the typed blocks in the `thought` step's `summary` array. The same step can carry a `signature`. [Function calling response example](https://ai.google.dev/gemini-api/docs/interactions-breaking-changes-may-2026#function-calling)
+
+```json
+{"type": "thought", "summary": [{"type": "text", "text": "I need to check the weather."}], "signature": "abc123..."}
+```
+
+## Consume step streams
+
+### Step-based SSE lifecycle
+
+*Attribution: `interactions-2026-05` (2026-05-06).*
+
+Set `stream: true` and handle `interaction.created`, then `step.start`, `step.delta`, and `step.stop` by `index`, in place of `interaction.start` and `content.*`. Include any content already delivered in `step.start.step.content` when assembling the step. The new `interaction.completed` event replaces `interaction.complete` and carries final status and usage without assembled steps. On the wire, `event: done` carries the `[DONE]` sentinel.
+
+```python
+text_by_step = {}
+for event in client.interactions.create(model=model_id, input="Tell me a story.", stream=True):
+    if event.event_type == "step.start" and event.step.type == "model_output":
+        text_by_step[event.index] = "".join(
+            part.text for part in (event.step.content or []) if part.type == "text"
+        )
+    elif event.event_type == "step.delta" and event.delta.type == "text":
+        text_by_step[event.index] = text_by_step.get(event.index, "") + event.delta.text
+```
+
+### Stream status, usage, and errors
+
+*Attribution: `interactions-2026-05` (2026-05-06).*
+
+The REST migration guide describes `interaction.in_progress` and `interaction.requires_action`. The streaming reference shows `interaction.status_update` with top-level `interaction_id` and `status` fields. Confirm the intermediate event shape against the schema you use. Both guides show `interaction.completed` for the end of the turn. Read final status from `event.interaction.status`. Handle `error` events using `error.code` and `error.message`. When reported on `step.stop`, `usage` is cumulative and `step_usage` is for that step. [REST migration examples](https://ai.google.dev/gemini-api/docs/interactions-breaking-changes-may-2026#streaming) · [Streaming event reference](https://ai.google.dev/gemini-api/docs/streaming#event-interaction-status-update)
+
+### Interaction IDs in REST streams
+
+*Attribution: `interactions-2026-migration` (2026-12-01).*
+
+Read the ID from `interaction.id` in the `interaction.created` payload. The migration guide’s `interaction.in_progress` example carries the ID in the top-level `interaction_id` field. [Streaming response example](https://ai.google.dev/gemini-api/docs/interactions-breaking-changes-may-2026#streaming)
 
 ```text
-interaction.created
-step.start -> step.delta ... -> step.stop
-interaction.completed
-[DONE]
+event: interaction.created
+data: {"event_type":"interaction.created","interaction":{"id":"int_123","status":"in_progress"}}
+
+event: interaction.in_progress
+data: {"event_type":"interaction.in_progress","interaction_id":"int_123"}
 ```
 
-This replaces `interaction.start`, `content.*`, and `interaction.complete`.
-The completion event carries final status and usage but no `steps`, so stream
-consumers assemble steps by event index. Unary responses return the assembled
-steps directly.
+### Streaming Interactions in Java
 
-`step.delta` is discriminated by `delta.type`. Text and base64 image data use
-text and image variants; function arguments arrive as partial argument JSON;
-thinking can include `thought_summary` and a final `thought_signature`.
-Variants are extensible: log and skip unknown event or delta types rather than
-failing the whole stream.
+*Attribution: `streaming-interactions` (2026-12-01).*
 
-At the wire-schema level, argument fragments are described as an
-`arguments_delta` carrying `arguments`. SDKs may normalize that to an
-`arguments` delta and `partial_arguments`; handle the representation exposed
-by the selected client without parsing until the step finishes.
+Wrap the streaming request with `CreateInteractionRequestBody.of(params)` and close the returned `response.events()` stream with try-with-resources. Each stream entry wraps an optional event in `data()`, and a `StepDelta` wraps its optional typed payload in `delta()`. [Java streaming example](https://ai.google.dev/gemini-api/docs/streaming#java)
 
-## Continue a client function call
+```java
+import com.google.genai.Client;
+import com.google.genai.gaos.models.interactions.CreateModelInteraction;
+import com.google.genai.gaos.models.interactions.InteractionsInput;
+import com.google.genai.gaos.models.interactions.Model;
+import com.google.genai.gaos.models.interactions.StepDelta;
+import com.google.genai.gaos.models.interactions.TextDelta;
+import com.google.genai.gaos.models.operations.CreateInteractionRequestBody;
 
-`step.start` provides the function call's ID and name with empty arguments.
-Concatenate all matching argument fragments. When the interaction completes
-with `requires_action`, execute the function and start a second streamed
-interaction with the first interaction ID and matching call ID:
-
-```json
-{
-  "previous_interaction_id": "v1_...",
-  "input": [{
-    "type": "function_result",
-    "name": "get_weather",
-    "call_id": "call_123",
-    "result": {
-      "content": [{"type": "text", "text": "{\"weather\":\"sunny\"}"}]
+static void streamText(Client client, String modelId) throws Exception {
+    var params = CreateModelInteraction.builder()
+        .model(Model.of(modelId))
+        .input(InteractionsInput.of("Count from 1 to 5."))
+        .stream(true)
+        .build();
+    var response = client.interactions.create(CreateInteractionRequestBody.of(params));
+    try (var events = response.events()) {
+        for (var entry : events) {
+            var event = entry.data().orElse(null);
+            if (event instanceof StepDelta) {
+                var delta = ((StepDelta) event).delta().orElse(null);
+                if (delta instanceof TextDelta) {
+                    ((TextDelta) delta).text().ifPresent(System.out::print);
+                }
+            }
+        }
     }
-  }],
-  "stream": true
 }
 ```
 
-Server-side tools execute without this client round trip and expose their
-call/result activity as typed steps. A request can mix server tools and client
-functions; only an unfulfilled client call leaves it in `requires_action`.
+### Unknown event and delta types
 
-## Use polymorphic response formats
+*Attribution: `streaming-interactions` (2026-12-01).*
 
-Output controls live in top-level `response_format`, discriminated by `type`.
-For structured JSON, remove `response_mime_type` and put `mime_type` plus the
-schema under a text format:
+The stream can gain new `event_type` and `delta.type` values under the API's versioning policy. Log and skip unknown values in both dispatchers so the consumer can continue processing the stream. [Handling unknown events](https://ai.google.dev/gemini-api/docs/streaming#handling-unknown-events)
 
-```python
-response_format={
-    "type": "text",
-    "mime_type": "application/json",
-    "schema": {
-        "type": "object",
-        "properties": {"summary": {"type": "string"}},
-    },
-}
+### Search tool deltas
+
+*Attribution: `streaming-interactions` (2026-12-01).*
+
+Read search call and result IDs from the opening steps, then read the structured `delta.arguments.queries` list and the result's `delta.is_error` from their respective deltas. When assembling history, retain the populated `delta.signature` values because the opening signatures can be empty. [Streaming with multiple tools](https://ai.google.dev/gemini-api/docs/streaming#streaming-with-multiple-tools)
+
+```jsonl
+{"event_type":"step.start","index":0,"step":{"type":"google_search_call","id":"search1","signature":""}}
+{"event_type":"step.delta","index":0,"delta":{"type":"google_search_call","arguments":{"queries":["largest mountain in Europe"]},"signature":"..."}}
+{"event_type":"step.start","index":1,"step":{"type":"google_search_result","call_id":"search1","signature":""}}
+{"event_type":"step.delta","index":1,"delta":{"type":"google_search_result","is_error":false,"signature":"..."}}
 ```
 
-Move image settings out of `generation_config.image_config` and into an image
-format entry. Replace `response_modalities=["audio"]` with
-`{"type": "audio"}`. Request several modalities with an array; their deltas
-can interleave in the same stream.
+### Streaming thought steps
+
+*Attribution: `interactions-2026-05` (2026-05-06).*
+
+Set `generation_config={"thinking_summaries": "auto"}` to receive `thought_summary` deltas in `thought` steps. Read summary text from `delta.content.text` for a text block, and capture the signature from `delta.signature` on the final `thought_signature` delta before `step.stop`. The migration guide also shows a signature carried directly on the opening step.
+
+### Image content in thought summaries
+
+*Attribution: `streaming-interactions` (2026-12-01).*
+
+A `thought_summary` delta can carry text or an image. Check `delta.content.type` before accessing `delta.content.text`. [Streaming with thinking](https://ai.google.dev/gemini-api/docs/streaming#streaming-with-thinking)
+
+### Background agent streams
+
+*Attribution: `interactions-2026-05` (2026-05-06).*
+
+Create an interaction with `agent`, `background=True`, and `stream=True` to receive progress and output over the step stream. For a research agent, request summaries in `agent_config={"type": "deep-research", "thinking_summaries": "auto"}`.
+
+## Generate multiple output modalities
+
+### Typed output formats
+
+*Attribution: `interactions-2026-05` (2026-05-06).*
+
+Use a top-level `response_format` entry with a `type` discriminator, or an array of entries for multiple modalities. For structured JSON, move `response_mime_type` to the text entry's `mime_type` and put the schema under `schema`. Move `generation_config.image_config` fields into an image entry, and replace `response_modalities=["audio"]` with `{"type": "audio"}`. Set the voice with `generation_config={"speech_config": [{"voice": "Kore"}]}`.
 
 ```python
-response_format=[
+json_format = {
+    "type": "text", "mime_type": "application/json",
+    "schema": {"type": "object", "properties": {"summary": {"type": "string"}}},
+}
+text_and_image_format = [
     {"type": "text"},
-    {
-        "type": "image",
-        "mime_type": "image/jpeg",
-        "aspect_ratio": "1:1",
-        "image_size": "1K",
-    },
+    {"type": "image", "mime_type": "image/jpeg", "aspect_ratio": "1:1", "image_size": "1K"},
 ]
 ```
 
-## Stream background agents
+### Interleaved image and text streaming
 
-Agent interactions use `agent` with `background=True` rather than `model`.
-Add `stream=True` to receive progress, thought summaries, and output through
-the same step events.
+*Attribution: `interactions-2026-05` (2026-05-06).*
 
-```python
-client.interactions.create(
-    agent="deep-research-preview-04-2026",
-    input="Research the topic.",
-    background=True,
-    stream=True,
-    agent_config={"type": "deep-research", "thinking_summaries": "auto"},
-)
+With `stream=True` and `response_format=[{"type": "text"}, {"type": "image"}]`, text and images can arrive in the same `model_output` step. Dispatch each delta by `delta.type` and decode the image delta's base64 `data` using its `mime_type` to interpret the resulting bytes.
+
+### Search types for streamed illustrations
+
+*Attribution: `streaming-interactions` (2026-12-01).*
+
+To enable both web and image search in an interleaved illustration request, set `search_types` on the `google_search` tool. [Streaming image generation](https://ai.google.dev/gemini-api/docs/streaming#streaming-image-generation)
+
+```json
+{"tools":[{"type":"google_search","search_types":["web_search","image_search"]}]}
 ```
 
-The updated managed agent `antigravity-preview-05-2026` uses 3.6 Flash by
-default and runs in the remote environment:
+## Operate asynchronous jobs and inspect logs
 
-```python
-client.interactions.create(
-    agent="antigravity-preview-05-2026",
-    input="Complete the browser task.",
-    environment="remote",
-)
-```
+### Webhooks for asynchronous jobs
 
-## Account for operational field changes
+*Attribution: `rolling-2026-05-04` (2026-05-04).*
 
-In v1beta, `total_reasoning_tokens` was renamed to `total_thought_tokens`.
-Supported Interactions calls also expose developer logs for operational
-inspection.
+Use webhooks to replace status polling for Batch API jobs and long-running operations. [Webhook documentation](https://ai.google.dev/gemini-api/docs/webhooks)
 
-Batch attribution: `interactions-2026-05`, `gemini-3.6`, and
-`release-lifecycle`.
+### Logging and datasets
+
+*Attribution: `rolling-2025-10-29` (2025-10-29).*
+
+The API now offers a logging and datasets tool for inspecting request logs and creating datasets. [Logging and datasets documentation](https://ai.google.dev/gemini-api/docs/logs-datasets)
+
+### Developer logs for the Interactions API
+
+*Attribution: `rolling-2026-07-06` (2026-07-06).*
+
+You can now view logs for supported Interactions API calls in the AI Studio dashboard. [AI Studio dashboard](https://aistudio.google.com/logs) · [Developer logs documentation](https://ai.google.dev/gemini-api/docs/logs-datasets)

@@ -1,29 +1,21 @@
 # Auth.js v5 Migration and Next.js Integration
 
-## Pages Router API session access
+## Next.js 16 Proxy runtime
 
-Server-side session methods have not been restored for Next.js Pages Router
-API routes. Fetch the session REST endpoint from those routes instead. This
-limitation does not affect pages rendered through `getServerSideProps`, which
-can call `auth(ctx)`.
-
-## Next.js 16 route protection
-
-Next.js 16 renamed `middleware.ts` and its `middleware` export to `proxy.ts`
-and `proxy`. Export Auth.js `auth` under the new name. Older Next.js versions
-must retain the middleware filename and export.
-
-The proxy matcher determines which routes are covered, while Auth.js's
-`authorized` callback determines whether a selected request may proceed.
+Next.js 16 moves `middleware.ts` to `proxy.ts` and runs Proxy on Node.js. Proxy can use the main Auth.js configuration with an adapter that requires Node.js.
 
 ```ts
 // proxy.ts
-export { auth as proxy } from "@/auth"
+export { auth as proxy } from "./auth"
+```
 
-// auth.ts
-export const { auth, handlers } = NextAuth({
-  callbacks: {
-    authorized: async ({ auth }) => !!auth,
-  },
-})
+## Passkeys on custom Next.js pages
+
+Install `@simplewebauthn/browser@9.0.1` for custom pages and import `signIn` from `next-auth/webauthn` in a client component. Use the registration handler for signed-in users adding a passkey and the sign-in handler for signed-out users.
+
+```ts
+import { signIn } from "next-auth/webauthn"
+
+const registerPasskey = () => signIn("passkey", { action: "register" })
+const signInWithPasskey = () => signIn("passkey")
 ```

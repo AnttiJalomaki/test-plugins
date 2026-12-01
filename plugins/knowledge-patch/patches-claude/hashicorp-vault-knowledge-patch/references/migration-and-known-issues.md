@@ -1,186 +1,205 @@
 # Migration and Known Issues
 
-Use this as an upgrade gate. Match each item to the exact edition, storage type,
-plugins, and release line in the deployment.
+## Upgrade planning and removed integrations
 
-## Mandatory configuration and packaging changes
+### Enterprise upgrade path analyzer
 
-### Integrated storage and `mlock`
+*Source batches: 2026-11-hashicorp-vault-release-notes.*
 
-Integrated-storage deployments must set `disable_mlock` explicitly to `true` or
-`false`; there is no default, and startup fails when it is omitted.
-(`1.20-changelog`)
+In Vault Enterprise 2.2.2, use the GUI upgrade path analyzer to plan a move between Enterprise versions. It shows version-specific breaking changes, behavior changes, and known issues, along with ordered upgrade steps and rollback guidance. [Upgrade path analyzer](https://developer.hashicorp.com/vault/docs/ui/upgrade-path-analyzer)
 
-Containers run as the `vault` user from 1.19.16. The 1.19.17 image required
-runtime `IPC_LOCK`; 1.19.18 removed the built-in `cap_ipc_lock`. Current
-containers cannot call `mlock()`, so use `disable_mlock = true` and prevent swap
-at the runtime or host. (`1.19-changelog`)
+### Enterprise long-term support
 
-### Minimal UBI images
+*Source batches: 1.19.*
 
-UBI container images no longer contain `gnupg`, `openssl`, or `procps`. Supply
-those utilities separately for setup, health checks, or debugging that needs
-them. (`2.0.4`)
+1.19 becomes the current Enterprise LTS release, with 1.16.x moving to long-term support.
 
-Vault container images are distributed as compressed OCI image layouts, and
-UBI images use UBI 10 minimal. (`1.19-changelog`)
+### Deprecation warnings and plugin status
 
-### HCL duplicate attributes
+*Source batches: deprecation-notices.*
 
-Duplicate attributes in server HCL and policy definitions were deprecated.
-(`1.19-changelog`)
+Newly deprecated built-in auth and secrets plugins log warnings on unseal, and affected `POST`, `GET`, and `LIST` responses include warnings. Inspect built-in plugin status via `/sys/plugins/catalog` or with `vault plugin info auth <name>` or `vault plugin info secret <name>`.
 
-They became errors in 1.21; the temporary
-`VAULT_ALLOW_PENDING_REMOVAL_DUPLICATE_HCL_ATTRIBUTES` switch downgraded them to
-warnings. (`1.21-changelog`)
+### Pending-removal mounts
 
-The switch is removed, and duplicates now always fail parsing. Remove all
-duplicates before upgrade. (`2.0.4`)
+*Source batches: deprecation-notices.*
 
-### File audit-device permissions
+Features pending removal fail and log errors, and affected built-in auth and secrets plugins cause an immediate Vault core shutdown. In an emergency, setting `VAULT_ALLOW_PENDING_REMOVAL_MOUNTS` in the server environment can temporarily restore deprecated behavior for eligible mounts.
 
-An executable file audit device became an unseal blocker in 1.19.7. From
-1.19.16, unseal warns about and clears existing executable bits; creation of a
-new file audit device still rejects executable permissions.
-(`1.19-changelog`)
+### Upgrades blocked by removed features
 
-## Retirements and replacements
+*Source batches: deprecation-notices.*
 
-### Secrets and authentication
+If an upgrade fails because a removed feature is still in use, downgrade to a version that can load it if needed, replace the feature, and retry the upgrade.
 
-- The Active Directory secrets plugin is retired in the 1.19 line; migrate
-  before upgrading. (`1.19`)
-- Snowflake database password authentication is deprecated in 1.20.
-  (`1.20`)
-- Snowflake password authentication is retired in 1.21.x and no longer works;
-  use key-pair authentication. (`1.21`)
-- Centrify authentication is no longer officially supported; choose another
-  auth method. (`upgrade-safety`)
-- LDAP `deny_null_bind` is deprecated and ineffective because empty-password
-  login is always denied; remove it. (`upgrade-safety`)
+### Centrify authentication
 
-### Policy, API, and agent behavior
+*Source batches: deprecation-notices.*
 
-- Exact-match list comparison for `allowed_parameters` and
-  `denied_parameters` is retired in 1.21.x; use per-element matching. (`1.21`)
-- `/sys/internal/counters/tokens` is deprecated and now returns HTTP 403
-  `unsupported path`; remove callers. (`1.20-changelog`)
-- Vault Agent's built-in API proxy is deprecated and pending removal; migrate
-  proxy workloads to Vault Proxy. (`upgrade-safety`)
-- PKI role `allow_token_displayname` is deprecated and targeted for removal in
-  April 2027. Replace it with `allowed_domains`, `allow_bare_domains`,
-  `allow_subdomains`, or `allow_glob_domains`. (`upgrade-safety`)
-- AWS AssumeRole and FederationToken consumers should use `session_token`; the
-  `security_token` response is deprecated. (`upgrade-safety`)
-- Azure secrets `password_policy` is deprecated and unusable because Microsoft
-  Graph generates and returns the password. Remove dependencies on a
-  Vault-generated Azure password policy. (`upgrade-safety`)
+Official support for the Centrify auth plugin has ended. Migrate login workflows that rely on Centrify mounts before upgrading to a release that removes the plugin.
 
-## Client and API migrations
+### Active Directory secrets engine
 
-### Managed keys, activity, and utilization
+*Source batches: deprecation-notices.*
 
-`GET sys/managed-keys/:type/:name` returns usage names—`encrypt`, `decrypt`,
-`sign`, `verify`, `wrap`, `unwrap`, `generate_random`, and `mac`—rather than
-numeric IDs. Update typed decoders. (`2.0-changelog`)
+The Active Directory secrets engine is listed as removed, with removal targeted for Q1 2025. Replace mounts that still use this engine before upgrading.
 
-Activity exports rename `timestamp` to `token_creation_time` and add the
-client's first-use timestamp for the requested interval. (`1.21-changelog`)
+### Vault Service Broker
 
-Manual utilization bundles rename `snapshots` to `snapshot_records`; the old
-human-readable snapshot is nested in `decoded_snapshot`. (`2.0-changelog`)
+*Source batches: deprecation-notices.*
 
-### Recovery and error handling
+The Vault Service Broker is listed as pending removal, with end of support and removal both targeted for October 2026.
 
-Recovery clients should move snapshot IDs from the deprecated
-`recover_snapshot_id` query parameter to `X-Vault-Recover-Snapshot-Id`.
-`RECOVER` joins `POST` and `PUT` as an accepted recovery method.
-(`1.21-changelog`)
+### Beta request limiter removed
 
-Invalid cross-cluster Server-Side Consistent Tokens sent to an active
-performance secondary prefer HTTP 403 over HTTP 412. Treat the new response as
-an authorization failure. (`2.0.4`)
+*Source batches: change-tracker.*
 
-External CA responses using `certificate_format=pem_bundle` include the private
-key in the `certificate` field. Update parsers and protect this value as secret
-material. (`2.0.4`)
+Vault deprecated the beta request limiter in 1.17.0 and removed it in 1.18.0. Remove its configuration when upgrading to 1.18 or later.
 
-### UI route changes
+## Configuration and policy migrations
 
-Secrets-engine routes moved from `/secrets` to `/secrets-engines`, and the
-secrets-engine list no longer permits bulk deletion. Update bookmarks, tests,
-and UI automation. (`2.0-changelog`)
+### Duplicate HCL attributes
 
-## Release-line upgrade blockers
+*Source batches: 1.19-changelog, 1.21-changelog, 2.0.4, upgrade-safety.*
 
-### Enterprise plugin signing key
+1.19.6 deprecates repeated attributes in HCL server configuration and ACL policy definitions. Consolidate assignments to the same attribute within a block.
 
-Vault Enterprise 1.19.17, 1.20.11, 1.21.6, and 2.0.1 cannot register Enterprise
-plugins released on or after April 21, 2026 because verification fails for the
-renewed signing key. Existing registrations still work. Upgrade to 1.19.18,
-1.20.12, 1.21.7, or 2.0.2 or later in the corresponding line.
-(`upgrade-safety`)
+1.21 rejects duplicate attributes. During that migration, setting `VAULT_ALLOW_PENDING_REMOVAL_DUPLICATE_HCL_ATTRIBUTES` in the Vault server environment downgrades these errors to warnings. In 2.0.4, that switch is removed: duplicate attributes in HCL server configuration or policies are unconditional parse errors.
 
-### Azure provisioning and rotations
+Before upgrading, search Vault server logs for `policy contains duplicate attributes` and correct the affected policies. Once the upgrade enforces unique attributes, creating or using a token that references an affected policy can fail.
 
-Azure dynamic-role creation can fail while a new service principal propagates.
-Upgrade to 1.19.19, 1.20.13, 1.21.8, or 2.0.3 or later in the corresponding
-line. (`upgrade-safety`)
+### List-valued policy parameters
 
-In Enterprise 1.21 and 2.0, rapid Azure static-role rotations can race Azure
-propagation, leave the old credential, and require manual cleanup. Wait several
-minutes between `static-rotate` calls. (`upgrade-safety`)
+*Source batches: 1.19-changelog, 1.21, deprecation-notices.*
 
-### Azure authentication configuration precedence
+Enterprise 1.19.12 lets servers opt in to per-element matching for list inputs checked by `allowed_parameters` and `denied_parameters`. Set the environment variable when starting the server.
 
-From 2.0, stored `auth/azure/config` values override `AZURE_*` environment
-variables. Persist intended settings in the auth configuration before upgrade.
-(`upgrade-safety`)
-
-### LDAP self-managed roles and schedules
-
-Enterprise 2.0 self-managed LDAP static roles do not work when the engine is
-mounted with the `openldap` built-in alias. Mount type `ldap`, then enable
-self-management. (`upgrade-safety`)
-
-```shell
-vault secrets enable -path=<mount_path> ldap
-vault write <mount_path>/config self_managed=true
+```sh
+VAULT_NEW_PER_ELEMENT_MATCHING_ON_LIST=true vault server -config=vault.hcl
 ```
 
-Manually rotating an Enterprise LDAP static role no longer resets its automated
-rotation TTL. To establish a new cadence, set `disable_automated_rotation` to
-`true`, then back to `false`, which recalculates `next_vault_rotation`.
-(`upgrade-safety`)
+Whole-list exact matching is retired in 1.21.x. Review policies that rely on whole-list equality and update them for per-element matching. During the 1.21 deprecation window, temporarily keep whole-list comparison while migrating policies with:
 
-## Known operational issues
+```sh
+VAULT_LEGACY_EXACT_MATCHING_ON_LIST=true vault server -config=vault.hcl
+```
 
-### Enterprise 1.19 issues
+### Snowflake authentication migration
 
-- Duplicate unseal or seal-wrap HSM keys remain unresolved and require the
-  release-note workaround. (`1.19`)
-- Snowflake key-pair credential refresh can fail and requires its documented
-  workaround. (`1.19`)
-- Writes to local LDAP, AWS, GCP, or Azure auth mounts can ignore `local`; no
-  workaround is listed. (`1.19`)
-- Multiple event clients can miss events; a workaround is available. (`1.19`)
-- 1.19.19 corrects routing of local mount entries beneath namespaces, but
-  Rotation Manager can still lose entries after mount migration. (`1.19`)
-- The 1.19.16 Docker image can fail startup due to `setfcap`; use the available
-  workaround. (`1.19`)
-- Enterprise 1.19.18 seal wrapping can cause Raft quorum failure; no workaround
-  is listed. (`1.19`)
+*Source batches: 1.20, 1.21.*
 
-Vault Enterprise 1.19 is the current LTS line in its release context, while
-1.16.x moves into long-term support. (`1.19`)
+Snowflake database password authentication is deprecated in 1.20 and retired by the Snowflake database plugin in 1.21.x. The database secrets engine supports key-pair authentication in Community as well as Enterprise. Move password-based connections to key-pair authentication before upgrading.
 
-### GUI issues
+## Operator authentication and API compatibility
 
-An Enterprise 2.0 Endpoint Governing Policy can block root-token GUI access to
-a child namespace when the UI calls `sys/internal/ui/mounts`. CLI and API
-access still work. Use those interfaces or explicitly permit the endpoint.
-(`upgrade-safety`)
+### Authentication for operator endpoints
 
-In 1.21 and 2.0, changing **Items per page** from any Secrets Engines results
-page other than page 1 can produce an empty or incomplete table. Return to page
-1 or refresh before changing page size. (`upgrade-safety`)
+*Source batches: 1.19, 1.19-changelog, upgrade-safety.*
+
+In 1.19.17, previously unauthenticated `sys/generate-root`, `sys/replication/dr/secondary/generate-operation-token`, and `sys/rekey` require authentication by default. Update affected automation to send a token. To retain unauthenticated access to a specific operation in that release, include its corresponding value in the server's `enable_unauthenticated_access` setting: `generate-root`, `generate-operation-token`, or `rekey`.
+
+Vault 2.0.0 requires a valid Vault token alongside seal or recovery key fragments for rekey, root-token generation, and DR operation-token generation. Update clients that submit fragments without a token before upgrading.
+
+### Rekey cancellation nonce
+
+*Source batches: 1.19, upgrade-safety.*
+
+Include the in-progress rekey operation's nonce when cancelling it starting in 1.19.6. The same requirement applies after upgrading to 1.16.21, 1.17.18, 1.18.11, or 1.20.0 on those release lines.
+
+### Canonical request paths and redirects
+
+*Source batches: 1.19, 1.19-changelog, upgrade-safety, 1.21-changelog, important-changes, 2.0.4.*
+
+Send canonical paths when calling the API. Vault 1.19.16 rejects uncleaned request paths; 1.19.19 redirects paths containing repeated slashes or dot segments to their canonical form. Clients sending these paths can see a redirect during an upgrade from 1.19.16.
+
+Vault 1.20.10 rejects noncanonical paths. Normalize dot segments and repeated slashes in API clients before upgrading to that patch.
+
+Enterprise 1.21.5 rejects noncanonical paths, including URL-encoded paths that fail canonical validation. Enterprise 1.21.8 restores redirects to cleaned paths for requests containing dot segments or repeated slashes.
+
+Vault 2.0.0 rejects requests with path components such as `/../`, `/./`, or `//`. Normalize paths in callers that relied on redirects from patched 1.x releases. In 2.0.4, API redirects that clean up repeated slashes preserve query parameters such as `?list=true`.
+
+### API client retry timing
+
+*Source batches: 1.19-changelog.*
+
+Starting in 1.19.6, the default API client waits for the `Retry-After` delay when retrying a response that provides one. The server rounds rate-limit quota delays up to the nearest second.
+
+## Upgrade regressions and fixes
+
+### AWS auto-join at startup
+
+*Source batches: 1.20.*
+
+AWS auto-join can fail at startup in 1.20.0. The failure is fixed in 1.20.3.
+
+### Autopilot upgrades in 1.16
+
+*Source batches: upgrade-safety.*
+
+In 1.16.0, Autopilot upgrades can provision added nodes with the wrong Vault version. The fix is in 1.16.4.
+
+### Static-role rotation during upgrades
+
+*Source batches: 1.19.*
+
+Early 1.19 releases could unexpectedly rotate database and LDAP static roles during upgrades or restarts. 1.19.3 fixes both cases and restores automated rotation after unseal.
+
+### LDAP rotations on standby check-in
+
+*Source batches: 1.20.*
+
+In 1.20.0, standby node check-in can trigger duplicate LDAP password rotations. The issue is fixed in 1.20.1.
+
+### Snowflake key-pair credential refresh
+
+*Source batches: 1.19.*
+
+Snowflake database mounts using key-pair authentication can encounter credential refresh failures. The issue dates to 1.18.4 and remains open in the 1.19 release notes.
+
+### Local auth mount configuration
+
+*Source batches: 1.19.*
+
+Configuration writes to local LDAP, AWS, GCP, and Azure auth mounts can ignore the local flag in 1.19.
+
+### Standby identity alias removal
+
+*Source batches: upgrade-safety.*
+
+A removed entity alias can remain in the standby's in-memory identity database. Upgrade affected clusters to 1.16.7 or 1.17.3 on the respective release line so standby nodes honor the removal.
+
+### Identity group creation across clusters
+
+*Source batches: change-tracker.*
+
+In Enterprise 1.16.x and 1.17.x, concurrent identity group creation on the primary and a performance replication secondary can create duplicates. Send group creation requests to one cluster.
+
+### Manual identity merges on performance secondaries
+
+*Source batches: change-tracker.*
+
+Send manual entity merges to the primary in Enterprise 1.16.x and 1.17.x. Merges sent to a performance replication secondary can fail to persist.
+
+### AWS auth role external ID
+
+*Source batches: change-tracker.*
+
+Affected AWS auth role configuration requests in 1.17 can require `external_id`. Upgrade to 1.17.4 or later if a role without an external ID cannot be configured.
+
+### KV v2 listing in the 1.21 GUI
+
+*Source batches: upgrade-safety.*
+
+Upgrade to 1.21.1 if the 1.21.0 GUI cannot list KV v2 metadata under an affected policy or if an Enterprise namespace cannot list its KV v2 secrets in the GUI.
+
+### Azure static-role metadata in 1.21
+
+*Source batches: upgrade-safety.*
+
+Enterprise 1.21.1 fixes Azure static-role operations that fail in 1.21.0 because the engine cannot parse metadata as a map.
+
+### Root-namespace GUI login defaults after upgrade
+
+*Source batches: important-changes.*
+
+After upgrading from Enterprise 1.20.0–1.20.7 or 1.21.0–1.21.2, rules targeting the root namespace can cause `GET /v1/sys/internal/ui/default-auth-methods` to return `data: null`. [GUI default authentication remediation](https://developer.hashicorp.com/vault/docs/v1.21.x/updates/important-changes#ui-default-auth-namespace-path)

@@ -1,70 +1,109 @@
 # Python APIs, Runtime, and Dependencies
 
-Use this reference when implementing async services, maintaining custom
-interceptors or contexts, resolving protobuf constraints, or expanding the
-Python runtime matrix.
+## Dependencies and source builds
 
-## Async status aborts (`core-1.83.0`)
+### Python 3.9 support removed
 
-`grpc.aio.ServicerContext` declares `abort_with_status` in its abstract
-interface. Async handlers can use the status-based abort API directly:
+_(2026-11-grpc-grpc-release-notes)_
 
-```python
-async def handle(request, context):
-    await context.abort_with_status(status)
-```
+gRPC Python 1.81.2 drops support for Python 3.9.
 
-Because the method is abstract-interface surface, update custom
-`ServicerContext` implementations as well as handlers. Keep the call awaited,
-and test that the abort terminates the RPC with the supplied status instead of
-allowing later handler work to proceed.
+### Protobuf compatibility for grpcio-status
 
-Review fakes and test doubles too: a context that implemented only the older
-abstract surface may need the new method before it can be instantiated or used
-as a drop-in context.
+_(core-1.83.0)_
 
-## Custom interceptor exceptions (`core-1.83.0`)
+gRPC Python 1.83.0 allows protobuf 6.x for `grpcio-status`. The release also lists a Python protobuf minimum increase from `6.33.5` to `7.35.1` with unspecified package scope.
 
-Python `InterceptedCall` APIs handle exceptions raised by custom interceptors.
-This changes the observable failure behavior of intercepted RPCs.
+_(2026-11-grpc-grpc-release-notes)_
 
-For each interceptor shape used by the application:
+The `grpcio-status` package in gRPC Python 1.81.2 accepts protobuf 7.x.
 
-1. Raise an exception before forwarding the call.
-2. Raise after any interceptor-local setup that the application performs.
-3. Observe the caller-visible failure and verify cleanup.
-4. Keep a successful forwarding case beside the failure case.
+### Python package install dependencies
 
-Cover each unary or streaming call shape that actually has a custom
-interceptor; do not assume one call shape proves the behavior of all others.
+_(2026-11-grpc-grpc-release-notes)_
 
-## Protobuf dependency bounds (`core-1.83.0`)
+gRPC Python 1.86.0 removes `setuptools` from the declared install dependencies of `grpcio-tools` and `grpcio-observability`.
 
-There are two distinct compatibility paths:
+### Cython for Python source builds
 
-- The main Python protobuf dependency has a lower bound of 7.35.1.
-- A separate v1.83.x `grpc-status` backport has a relaxed constraint and
-  remains usable with protobuf 6.x.
+_(2026-10-grpc-grpc-release-notes)_
 
-Do not flatten these into one repository-wide rule. First identify which gRPC
-package introduces the protobuf constraint, then resolve the applicable path.
-When validating a lockfile or constraints file, exercise both the main package
-path and the backported `grpc-status` path if the project supports both.
+gRPC Python 1.85.0 removes the Cython version pin for source builds.
 
-## Python 3.15 support (`core-1.83.0`)
+### Windows ARM64 Python source builds
 
-gRPC Python supports Python 3.15. Add that interpreter to the runtime matrix
-when the project adopts it, and verify native packages, generated code,
-interceptors, and async server behavior on the new interpreter.
+_(2026-11-grpc-grpc-release-notes)_
 
-Runtime support does not by itself select the correct protobuf path. Resolve
-the package constraints independently from the interpreter upgrade.
+gRPC Python 1.86.0 fixes Windows ARM64 compiler setup for source builds with `setuptools` 84.
 
-## Review checklist
+## Python platform builds and wheels
 
-- Custom async contexts implement `abort_with_status`.
-- Handlers await `context.abort_with_status(status)`.
-- Test doubles reflect the abstract interface.
-- Interceptor exceptions are tested for every call shape in use.
-- Both protobuf dependency paths are represented where applicable.
-- Python 3.15 is tested only with a dependency set that resolves cleanly.
+### Python 3.15 support in Bazel builds
+
+_(core-1.83.0)_
+
+gRPC Python adds Python 3.15 support for Bazel builds with `rules_python` 2.0.2.
+
+### Python 3.15 wheels
+
+_(2026-09-grpc-grpc-release-notes)_
+
+gRPC Python 1.84.0 publishes wheels for Python 3.15.
+
+## AsyncIO interfaces and behavior
+
+### AsyncIO servicer context interface
+
+_(core-1.83.0)_
+
+In gRPC Python, `abort_with_status` is now part of the abstract `grpc.aio.ServicerContext` interface. Custom implementations that subclass it should provide the method.
+
+### AsyncIO client interceptor exceptions
+
+_(core-1.83.0)_
+
+gRPC Python’s AsyncIO `InterceptedCall` APIs now handle exceptions raised by custom client interceptors.
+
+### Registered methods in AsyncIO
+
+_(2026-09-grpc-grpc-release-notes)_
+
+gRPC Python now supports registered methods in the AsyncIO stack. This release also removes a `UsageError` raised by the registered-method path.
+
+### Deletion of the last AsyncIO metadata value
+
+_(2026-09-grpc-grpc-release-notes)_
+
+In gRPC Python, deleting the last value for a key in `grpc.aio.Metadata` now removes the key from the container.
+
+### AsyncIO observability
+
+_(2026-11-grpc-grpc-release-notes)_
+
+gRPC Python 1.81.2 adds observability support for `grpc.aio` RPCs.
+
+## Synchronous handlers, channels, credentials, and package APIs
+
+### Synchronous Python servicer aborts
+
+_(2026-10-grpc-grpc-release-notes)_
+
+In gRPC Python 1.85.0, `SyncServicerContext.abort()` raises an exception to terminate the handler.
+
+### Synchronous Python channel close
+
+_(2026-11-grpc-grpc-release-notes)_
+
+gRPC Python 1.85.3 and 1.86.0 fix a process deadlock during synchronous channel close while a gRPC background thread is running a Python callback, such as a call credentials plugin.
+
+### Invalid null credential arguments
+
+_(2026-11-grpc-grpc-release-notes)_
+
+gRPC Python 1.86.0 raises `ValueError` when a credential factory receives `None` for a required credential argument.
+
+### Installed `grpcio-status` version
+
+_(2026-11-grpc-grpc-release-notes)_
+
+gRPC Python 1.86.0 adds an API for retrieving the installed version of `grpcio-status`.

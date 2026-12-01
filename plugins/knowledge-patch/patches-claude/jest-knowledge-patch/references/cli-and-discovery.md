@@ -1,76 +1,69 @@
 # CLI and Discovery
 
-## Test path patterns
+## CLI values and path selection
 
-The singular `--testPathPattern` flag is replaced by plural
-`--testPathPatterns`, which accepts multiple patterns: (30-guide)
+### Required CLI flag values — source batch 30-guide
 
-```bash
-jest --testPathPatterns "unit/.*" "integration/.*"
+Jest rejects value-taking flags when their arguments are missing. For example, use `--maxWorkers=50%` or `--selectProjects unit`.
+
+### CLI test-path patterns — source batch 30.0.0
+
+The CLI flag is now `--testPathPatterns` and can be repeated to supply multiple patterns. Jest matches relative CLI patterns against test paths relative to the project root.
+
+```sh
+npx jest --testPathPatterns=unit --testPathPatterns=integration
 ```
 
-Programmatic watch integrations must construct a `TestPathPatterns` object
-instead of passing the earlier shape.
+### Programmatic watch path filters — source batch 30-guide
 
-Paths provided on the CLI match only relative test-file paths. If an invocation
-previously relied on absolute-path matching, inspect the selected set and pass
-a relative path or suitable pattern instead. (30.0.0)
+Programmatic watch callers that supplied `testPathPattern` now need to pass a `TestPathPatterns` instance.
 
-## Initialization and required values
+### Custom test file filters — source batch 30-guide
 
-`jest --init` is removed. Use the package initializer: (30-guide)
-
-```bash
-npm init jest@latest
-```
-
-Flags such as `--maxWorkers` and `--selectProjects` require values. Do not rely
-on an omitted value being inferred.
-
-## Custom filters
-
-A custom `--filter` implementation must return an object whose `filtered`
-property contains the path array; returning the array directly is no longer a
-valid contract: (30-guide)
+A module passed to `--filter` must return an object with a `filtered` array of test paths.
 
 ```js
-return {filtered: selectedPaths};
+module.exports = testPaths => ({
+  filtered: testPaths.filter(path => path.endsWith('.unit.test.js')),
+});
 ```
 
-## Listing and collecting tests
+## Test discovery and collection
 
-Combine `--listTests` with `--outputFile` to write the test-file list to a file:
-(30.0.0)
+### Default discovery for module-format test files
 
-```bash
-jest --listTests --outputFile test-files.json
+Jest 30's default `testMatch` finds test files ending in `.mjs`, `.cjs`, `.mts`, and `.cts` when their names follow the usual test naming conventions, for example `smoke.test.mjs`.
+
+### Single-string testMatch (30.0.5) — source batch 30.0.0
+
+As of 30.0.5, `testMatch` accepts a single glob string, for example `testMatch: '**/*.unit.test.js'`.
+
+### Saving the test list — source batch 30.0.0
+
+Use `--outputFile` with `--listTests` to save the discovered test paths.
+
+```sh
+npx jest --listTests --json --outputFile=tests.json
 ```
 
-Use `--collect-tests` to discover and list individual tests without executing
-them: (30.4.0)
+### Discovering individual tests — source batch 30.4.0
 
-```bash
-jest --collect-tests
+Use `--collect-tests` to discover and list individual tests without running their bodies.
+
+```sh
+npx jest --collect-tests
 ```
 
-Choose based on the required granularity: `--listTests` yields test files,
-whereas `--collect-tests` discovers the tests without running them.
+### Expanded test collection results
 
-## Focused failure reruns
+`--collectTests` expands `test.each` and `describe.each` and reports status counts that account for `--testNamePattern` and focused tests such as `.only` or `fdescribe`. The `wouldRun` flag identifies which collected tests would execute in a real run.
 
-`--onlyFailures` includes test modules that failed to load. It also reruns tests
-whose prior failure was a compilation error rather than silently excluding
-them from the focused run. (30.1-30.3)
+### Rerunning files that failed to load or compile — source batch 30.1-30.3
 
-## JSON and coverage output
+`jest --onlyFailures` includes test files whose previous run failed during loading or compilation.
 
-Combining `--json` with `--outputFile` preserves CLI coverage output as of
-30.3. This matters when an integration needs machine-readable results in a
-file while a human or CI log still needs coverage output. (30.1-30.3)
+## Installed version reporting
 
-## Expanded default patterns
+### CLI version reporting (30.5.2) — source batch 2026-09-jest-release-notes
 
-Default test matching recognizes `.mjs`, `.cjs`, `.mts`, and `.cts`, and `.mts`
-and `.cts` are default module extensions. If the expanded defaults discover
-unintended files, constrain `testMatch` or `testRegex`. (30-guide)
-
+`jest --version` now reports the installed Jest release. Earlier builds affected by this bug could report the previous release. [Jest change #16422](https://github.com/jestjs/jest/pull/16422)

@@ -1,162 +1,207 @@
 # Server, Plugins, and Security
 
-Use this reference for server network behavior, security fixes, runtime
-configuration, REST and bundle plugins, cloud credentials, TLS, shutdown, and
-container resource handling.
+Source-batch attributions accompany the guidance; explicit release numbers retain their stated scope.
 
-## Network and HTTP behavior
+## API authorization, routing, and HTTP handling
 
-### Bind non-loopback addresses explicitly (`1.0-migration`)
+### Data API path injection fix
 
-`opa run --server` binds to localhost instead of every interface. A service
-that must be reached from its host, another container, or a remote client needs
-an explicit address:
+*Source batch: 1.4.0.*
 
-```sh
-opa run --server --addr 0.0.0.0:8181
-```
+OPA 1.4.0 fixes CVE-2025-46569 in the standalone server. Upgrade older servers if untrusted callers can reach the API and authorization permits requests without exact `input.path` matching, or if a client service passes unsanitized third-party text into Data API request paths.
 
-### Update outbound `User-Agent` filters (`1.18.0`)
+### Data API paths in authorization policies
 
-All outbound HTTP traffic—including bundle, discovery, decision-log, status,
-`http.send`, and AWS KMS/ECR requests—uses a valid product token:
+*Source batch: 2026-10-open-policy-agent-opa-release-notes.*
 
-```text
-User-Agent: Open-Policy-Agent/<version> (<os>, <arch>)
-```
+OPA 1.21.2 and 1.22.0 resolve encoded request paths consistently in the Data API handler and in the path supplied to basic authorization policies. Recheck custom path-based authorization rules when upgrading.
 
-Update WAF rules, log filters, and other exact matchers that expect
-`Open Policy Agent/<version>`.
+### Gzip handling in server mode
 
-### Account for the request-header deadline (`1.19.0`)
+*Source batch: 1.12.0.*
 
-Every OPA HTTP server sets `ReadHeaderTimeout` to 32 seconds. A client or
-intermediary that takes longer to transmit request headers can be disconnected.
+OPA 1.11.1 fixes a server-side gzip memory-exhaustion issue that occurs before token authentication and policy authorization. On affected servers, requiring mutual TLS on every endpoint blocks unauthenticated access before request decoding.
 
-## Configuration and lifecycle
+### Compile and Query request bodies in server authorization
 
-### Honor the runtime Rego mode for REST uploads (`1.0.0`)
+*Source batch: 2026-10-open-policy-agent-opa-release-notes.*
 
-Policies uploaded through the REST Policy API use the runtime's configured
-Rego version. API-loaded policy and file-loaded policy therefore follow the
-same v0 or v1 mode.
+In OPA 1.22.0, server authorization policies can inspect the request body for the Compile and Query APIs. The compiler applies the authorization schema check to the authorization package.
 
-### Handle bundle trigger errors at the call site (`1.0.0`)
+### Standard Go server routing
 
-The bundle plugin trigger method returns errors directly. Integrations can and
-should handle trigger failures where the trigger is invoked.
+*Source batch: 1.6.0.*
 
-### Bound status-plugin shutdown (`1.5.0`)
+The OPA server now routes requests with `net/http.ServeMux`. Go integrations that use `gorilla/mux` APIs to interact with OPA's router directly need to adapt to the standard multiplexer.
 
-The status plugin supports a graceful-shutdown timeout. Configure it when
-shutdown must complete within a known bound.
+### HTTP request header timeout
 
-### Validate bundle polling intervals (`1.12.0`)
+*Source batch: 1.19.0.*
 
-The bundle plugin validates polling intervals, preventing a bad configuration
-from causing nanosecond-scale polling.
+All OPA HTTP servers use a 32-second `ReadHeaderTimeout` for reading request headers.
 
-### Surface unknown options (`1.19.0`)
+### Response gzip buffering
 
-OPA warns about unrecognized configuration options instead of silently
-ignoring them. Intentionally extensible sections remain exempt. Go embedders
-using `config.ParseConfig` can inspect the same messages in `Config.Warnings`.
-Review startup warnings so a typo such as `decision_log` instead of
-`decision_logs` is not missed.
+*Source batch: 2026-09-open-policy-agent-opa-release-notes.*
 
-### Preserve custom build provenance (`1.5.0`)
+When `server.encoding.gzip` is enabled in OPA 1.21.0, response compression buffers at most the configured `min_length`, with a 512-byte floor, before streaming the remainder.
 
-The runtime keeps user-supplied `commit` and `timestamp` fields in version
-information instead of overwriting them.
+## Outbound authentication, TLS, and request headers
 
-## REST credentials and TLS
+### Bearer authentication on redirects
 
-### Use AWS SSO credentials (`1.5.0`)
+*Source batch: 1.2.0.*
 
-OPA REST plugins can source AWS credentials from AWS SSO. Deployments no
-longer need to substitute another credentials provider solely because the REST
-plugin could not consume SSO credentials.
+The REST bearer authentication plugin skips adding the `Authorization` header to requests made in response to redirects.
 
-### Sign Azure client assertions in Key Vault (`1.5.0`)
+### AWS SSO credentials for REST services
 
-REST clients can have Azure Key Vault sign client assertions, allowing signing
-keys to remain in the vault rather than being loaded into OPA.
+*Source batch: 1.5.0.*
 
-### Move per-request HTTP auth to `Prepare` (`1.15.0`)
+OPA's REST client can use the AWS SSO credentials provider for AWS-authenticated service requests.
 
-`HTTPAuthPlugin.NewClient()` runs once for each `Client` and is cached. Move
-request counters, transport wrapping, logging and metric side effects, and any
-other per-request authentication work into `Prepare()`; otherwise it runs only
-once.
+### Azure Key Vault signing for client assertions
 
-### Control client-certificate reloads (`1.15.0`)
+*Source batch: 1.5.0.*
 
-REST plugins expose `cert_reread_interval_seconds`. The backward-compatible
-default rereads client certificates on every request. REST TLS settings also
-inherit the server's configured minimum TLS version and cipher suites.
+OPA's REST client can sign client assertions through Azure Key Vault, so the signing key can stay in Key Vault.
 
-### Sign AWS requests with web identity (`1.15.0`)
+### Per-request work in custom HTTP authentication plugins
 
-REST-plugin AWS signing supports service-account Web Identity credentials when
-obtaining Assume Role credentials.
+*Source batch: 1.15.0.*
 
-## Resource use and input bounds
+OPA caches the result of `HTTPAuthPlugin.NewClient()` once per REST client instance. Move per-request authentication and side effects such as request counting to `Prepare()`.
 
-### Reject excessive parser recursion (`1.5.0`)
+### TLS client certificate reload interval
 
-The parser has a recursion-depth guard. Handle a parse error for excessively
-nested input rather than assuming arbitrary nesting depth succeeds.
+*Source batch: 1.15.0.*
 
-### Honor container CPU and memory limits (`1.18.0`)
+Use `cert_reread_interval_seconds` in the REST client certificate configuration to control how often OPA rereads the certificate and key. By default, OPA rereads them on every request.
 
-OPA automatically derives `GOMAXPROCS` from container-aware CPU limits and
-`GOMEMLIMIT` from container-aware memory limits. Include these selected limits
-when sizing or diagnosing container deployments.
+### Server TLS policy for outbound REST connections
 
-## Security and patched artifacts
+*Source batch: 1.15.0.*
 
-### Close Data API path injection (`1.4.0`)
+REST TLS configurations inherit the minimum TLS version and cipher suites configured for the OPA server.
 
-OPA 1.4.0 fixes CVE-2025-46569 in earlier standalone-server releases. The
-issue applies when attacker-controlled text reaches a Data API HTTP path: the
-injected Rego can redirect the requested path, force success or failure, or
-consume excessive compute. Exposure includes authorization policies that do
-not exactly match `input.path` and intermediaries that put unsanitized
-third-party text into the path. Upgrade exposed standalone servers.
+### Web identity credentials for AWS Assume Role
 
-### Recognize `rego_v1` in v0 capabilities (`1.4.0`)
+*Source batch: 1.15.0.*
 
-Capabilities generated for `--v0-compatible` include the `rego_v1` feature.
-Consumers inspecting capability metadata must not assume that v0 compatibility
-excludes it.
+The REST client's AWS signing configuration accepts service-account web identity credentials as the source credentials for Assume Role.
 
-### Use the complete patched 1.4 release (`1.4.0`)
+### Outbound User-Agent format
 
-OPA 1.4.1 updates Go to 1.24.2 for CVE-2025-22870 and CVE-2025-22871, but
-omits `capabilities/v1.4.1.json`. Version 1.4.2 restores the capability file.
-Tooling that consumes versioned capability files should move directly to
-1.4.2.
+*Source batch: 1.18.0.*
 
-### Choose fixed 1.16 and 1.17 point releases (`1.17.0`)
+OPA now sends `Open-Policy-Agent/<version> (<os>, <arch>)` as its default `User-Agent` for bundles, discovery, decision logs, status, `http.send`, and AWS KMS/ECR. Update log filters and WAF rules that match the old `Open Policy Agent/` prefix.
 
-OPA 1.16.0 restores bundle-download, `print()`, and other plugin-originated
-logs that 1.15.x dropped, but its plugin manager can hang during shutdown.
-Version 1.16.1 fixes the shutdown regression.
+## Configuration and runtime resources
 
-For the 1.17 line, use 1.17.1 distributed binaries or images. Its Go 1.26.4
-toolchain fixes standard-library vulnerabilities exercised through the HTTP
-handler and crypto built-ins. Self-built artifacts depend on their chosen Go
-version.
+### Unknown configuration options
 
-### Fix the annotation memory leak (`1.18.0`)
+*Source batch: 1.19.0.*
 
-OPA 1.18.1 fixes an `AnnotationSet` memory leak introduced in 1.17.0. Upgrade
-long-running servers with excess memory use instead of remaining on 1.18.0.
+OPA logs startup warnings for unrecognized options in validated configuration sections and continues startup. Go callers using `config.ParseConfig` can read the same messages from `Config.Warnings`.
 
-## Authentication token performance
+### Environment substitution in configuration and discovery
 
-### Configure JWT token caching (`1.1.0`)
+*Source batch: 1.9.0.*
 
-The `io.jwt` token-verification built-ins support a configurable token cache.
-Repeated verification workloads can trade additional cache memory for less
-verification work.
+OPA 1.7.0 preserves unresolved environment substitutions and applies substitution to discovery configuration after policy evaluation. Starting in 1.8.0, a variable explicitly set to an empty string is treated as set.
+
+### Apply server configuration changes
+
+*Source batch: 2026-10-open-policy-agent-opa-release-notes.*
+
+When OPA 1.22.0 reloads a changed configuration file, it restarts the serving routine to apply the updated configuration.
+
+### Automatic container resource limits
+
+*Source batch: 1.18.0.*
+
+OPA again sets `GOMAXPROCS` from container CPU limits and now sets `GOMEMLIMIT` from container memory limits.
+
+### Release checks without telemetry
+
+*Source batch: 1.9.0.*
+
+Starting in 1.7.0, OPA fetches the latest release version without sending telemetry data as part of the check.
+
+## Discovery, bundle downloads, and plugin lifecycle
+
+### Bundle polling interval validation
+
+*Source batch: 1.12.0.*
+
+OPA 1.12.0 validates configured bundle polling intervals to prevent accidental polling at nanosecond intervals.
+
+### Discovery polling after configuration changes
+
+*Source batch: 1.12.0.*
+
+OPA 1.12.3 fixes reconfiguration of `discovery.polling.min_delay_seconds` and `discovery.polling.max_delay_seconds`, which could otherwise delay discovery updates far beyond the configured interval.
+
+### OCI bundles behind an image index
+
+*Source batch: 2026-09-open-policy-agent-opa-release-notes.*
+
+The OPA 1.21.0 OCI downloader can resolve bundles referenced through an OCI image index.
+
+### Conditional requests for superseded bundles
+
+*Source batch: 2026-10-open-policy-agent-opa-release-notes.*
+
+OPA 1.22.0 can optionally include superseded bundle ETags in the download request's `If-None-Match` header.
+
+### Status plugin shutdown timeout
+
+*Source batch: 1.5.0.*
+
+The status plugin now honors the graceful shutdown timeout when OPA shuts down.
+
+### Plugin manager deadlock during configuration
+
+*Source batch: 1.15.0.*
+
+OPA 1.14.1 and 1.15.0 fix an intermittent plugin manager deadlock during `opa.configure`.
+
+### Plugin shutdown hang
+
+*Source batch: 1.17.0.*
+
+OPA 1.16.1 fixes a plugin manager regression that could hang the service during shutdown.
+
+### Plugin HTTP routes and middleware
+
+*Source batch: 1.9.0.*
+
+Embedded servers can register plugin handlers by name and path in 1.7.0. Plugins can also supply middleware for OPA's HTTP handlers.
+
+## Server UI, sockets, and memory usage
+
+### URL prefixes and the server query form
+
+*Source batch: 1.6.0.*
+
+When OPA is served under a URL prefix, its embedded web UI now sends queries to the prefixed URL.
+
+*Source batch: 1.17.0.*
+
+OPA 1.16.0 removes the query form from the server's HTML index page. Use the Data API to query decisions over HTTP.
+
+### HTTP/2 and abstract Unix domain sockets
+
+*Source batch: 1.15.0.*
+
+Starting in OPA 1.14.0, `opa run --h2c` supports serving HTTP/2 over a Unix domain socket.
+
+*Source batch: 1.17.0.*
+
+Starting in OPA 1.16.0, the server skips `chmod` for abstract Unix domain sockets.
+
+### Server memory leak fixed in 1.18.1
+
+*Source batch: 1.18.0.*
+
+OPA 1.18.1 fixes a memory leak introduced in 1.17.0. Upgrade if an OPA server shows excess memory usage.

@@ -1,75 +1,49 @@
 # CLI and module migration
 
-Use this reference when updating command invocations, Go imports, signing
-options, or key-provider error handling.
+## Custom payload deprecation
 
-## Required bundle output
+Source batch: `3.1.2`.
 
-Commands that produce a Sigstore bundle require an explicit `--bundle` output
-file (batch 3.1.2):
+The `--payload` flag is deprecated on `cosign sign` and `cosign verify`.
+Migrate scripts that pass a custom payload before upgrading to v4, where
+deprecated functionality is slated for removal.
 
-```sh
-cosign sign-blob --bundle artifact.sigstore.json artifact.bin
-```
+## Attestation output migration
 
-Do not preserve wrappers that expect Cosign to select an implicit output path.
+Source batch: `3.1.2`.
 
-## Removed initialize option
+The `--output-attestation` flag is deprecated. Use `--bundle` when migrating
+an attestation workflow to write a Sigstore bundle.
 
-`cosign initialize --out` has been removed (batch 3.1.2). Remove the option
-from scripts, examples, wrappers, and command builders rather than attempting
-to translate its old output behavior.
+## Other deprecated flags and commands
 
-## Deprecated flags and commands
+Source batch: `3.1.2`.
 
-The following flags are deprecated (batch 3.1.2):
+The `--tlog-upload` and `--rekor-entry-type` flags and the `cosign copy` and
+`cosign triangulate` commands were deprecated in the v3.0 series.
+Check scripts for these options and commands before a v4 migration.
+The `--offline` flag was deprecated in v3.0.3.
 
-- `--tlog-upload`
-- `--offline`
-- `--rekor-entry-type`
-- `--payload` on sign commands
-- `--payload` on verify commands
-- `--output-attestation`
+Source batch: `2026-10-sigstore-cosign-release-notes`.
 
-The following commands are deprecated:
+The `--use-signing-config` flag is deprecated in v3.1.4.
 
-- `cosign triangulate`
-- `cosign copy`
+## Staging initialization
 
-The deprecated surface is slated for removal in v4. Keep any compatibility
-adapter localized, document which callers still need it, and keep the policy
-logic independent of the deprecated invocation.
+Source batch: `3.1.2`.
 
-The `--offline` deprecation does not mean that explicit-key offline
-verification now requires a trusted root. That verification mode no longer
-requires one; see
-[verification and security](verification-and-security.md#explicit-key-security-key-and-identity-modes).
+Use `cosign initialize --staging` to initialize with staging TUF metadata.
+The `--out` option on `cosign initialize` was removed in v3.0.3.
 
-## Go module major
+## Annotation values containing equals signs
 
-The Go module major is v3 (batch 3.1.2). Updating the executable alone does not
-rewrite Go import paths. Update module requirements and imports, then compile
-and test against the v3 API.
+Source batch: `3.1.2`.
 
-## Signing options
+Annotation values may contain `=`. For example, `-a 'query=mode=release'`
+sets `query` to `mode=release`.
 
-`sign-blob` can sign with a certificate, and signing exposes
-`--signing-algorithm` (batch 3.1.2). Treat certificate selection and algorithm
-selection as explicit, independent inputs. Neither is implied by the chosen
-TUF service endpoints.
+## Slot argument completion
 
-OCI artifact signing can use an X.509 certificate chain (batch
-2.6.5-3.1.3). Preserve the ordered chain material expected by the signing
-workflow and distinguish it from a single leaf-certificate input.
+Source batch: `2026-10-sigstore-cosign-release-notes`.
 
-## Public-key digest selection
-
-Cosign 3.1.3 auto-detects the default digest algorithm for public keys. Do not
-hard-code one supposed default for every public-key type; let Cosign select the
-key-appropriate default unless policy requires an explicit algorithm.
-
-## PKCS#11 no-match behavior
-
-When no PKCS#11 key pair matches, Cosign 3.1.3 returns an error instead of
-panicking (batch 2.6.5-3.1.3). Callers should handle the condition as a normal
-signing failure, preserve the diagnostic, and avoid panic-based recovery logic.
+Shell completion offers values for the `--slot` option.

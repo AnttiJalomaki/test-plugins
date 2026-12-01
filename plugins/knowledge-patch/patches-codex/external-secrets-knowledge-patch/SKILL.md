@@ -1,229 +1,227 @@
 ---
 name: external-secrets-knowledge-patch
 description: External Secrets Operator
-version: "2.8.0"
+version: "2.15.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# External Secrets Operator Knowledge Patch
+# External Secrets Operator compatibility guidance
 
-Use this skill when designing, reviewing, upgrading, or troubleshooting
-External Secrets Operator (ESO) resources, providers, Helm installations,
-push workflows, generators, and templates.
-
-## How to use this skill
-
-1. Identify the installed chart, controller, and CRD versions from the project.
-2. Read the reference matching the resource or provider being changed.
-3. Treat manifests, rendered charts, CRDs, controller flags, and observed status
-   as the source of truth when they differ from this guidance.
-4. Review breaking behavior and security implications before an upgrade.
-5. Validate the rendered Kubernetes resources and provider-side effects.
+Load this skill when upgrading External Secrets Operator, configuring stores and
+generators, writing ExternalSecrets or PushSecrets, or operating its Helm chart.
+Use the topic references for complete configuration details and examples.
 
 ## Reference index
 
-| Reference | Read for |
+| Reference | Topics |
 | --- | --- |
-| [API and reconciliation](references/api-and-reconciliation.md) | `ExternalSecret`, stores, refresh policies, metadata, selectors, status, reconciliation, and API validation |
-| [Cloud and Kubernetes providers](references/cloud-and-kubernetes-providers.md) | AWS, GCP, Azure, IBM, Kubernetes, Cloud.ru, Yandex, Volcengine, Barbican, and other cloud providers |
-| [Helm, operations, and security](references/helm-operations-security.md) | chart values, CRDs, probes, metrics, RBAC, network policy, availability, release artifacts, and custom builds |
-| [Push workflows](references/push-workflows.md) | `PushSecret`, `ClusterPushSecret`, `dataTo`, update/deletion policy, replication, and provider writes |
-| [Templates, generators, and CLI](references/templates-generators-cli.md) | template semantics and functions, `templateFrom`, generators, dynamic targets, and `esoctl` |
-| [Vault and integration providers](references/vault-and-integration-providers.md) | Vault, OpenBao, 1Password, Infisical, Akeyless, Passbolt, GitHub, Grafana, Delinea, and other integrations |
+| [API and reconciliation](references/api-and-reconciliation.md) | API validation, target policies, sync windows, namespace selection, status, manual refresh |
+| [Cloud and Kubernetes providers](references/cloud-and-kubernetes-providers.md) | AWS, Google, Azure, Kubernetes, IBM, Barbican, other cloud stores, provider support matrix |
+| [Helm, operations, and security](references/helm-operations-security.md) | Upgrade policy, images, CRDs, RBAC, probes, leader election, TLS, metrics, network policies, signing |
+| [Push workflows](references/push-workflows.md) | Generator inputs, templates, bulk pushes, ClusterPushSecret children, cleanup |
+| [Templates, generators, and CLI](references/templates-generators-cli.md) | Template functions, decoding, certificates, credential generators, esoctl, source builds |
+| [Vault and integration providers](references/vault-and-integration-providers.md) | Vault, OpenBao, 1Password, Akeyless, Infisical, BeyondTrust, Delinea, Conjur, GitHub, GitLab, other integrations |
 
-## Breaking changes and migration checks
+## Breaking changes and deprecations
 
-### Removed providers
+- The Alibaba and Device42 providers were removed. Migrate stores using either provider before upgrading.
+- JWT authentication was removed from `STSSessionToken`. Migrate JWT configurations to a supported AWS authentication method.
+- `getHostByName` was removed from the template function set. Replace calls before upgrading.
+- The chart defaults to `ghcr.io/external-secrets/external-secrets`. Update image overrides and registry allowlists referencing `oci.external-secrets.io/external-secrets/external-secrets`.
+- The v2.12.0 chart reverts the v2.11.0 image registry handling change, restoring the earlier registry override behavior.
+- Infisical `spec.dataFrom[].find.path` matches the secret's path. Filters that previously matched names can return different results.
+- A whole-Secret push through the Kubernetes provider replaces destination data and removes destination keys absent from the source.
+- ExternalSecret rewrite rules have additional validation; previously accepted rules may be rejected when reapplied.
+- Validation checks the generator type in `generatorRef` and the namespace in `secretRef`.
+- v2.13.0 restricts which targets Secret templates can use through `external-secrets.io/v1beta1`.
+- Replace deprecated ClusterExternalSecret `spec.namespaceSelector` and `spec.namespaces` with `spec.namespaceSelectors`.
+- Deprecated Vault token-cache flags affect caching only when explicitly supplied in controller arguments.
 
-Alibaba and Device42 were removed in 2.0.0 because they were unsupported and
-unmaintained. Migrate every store that uses either provider before upgrading.
+External Secrets Operator supports only its current minor release. Upgrade one
+minor at a time and check the tested Kubernetes version for each step.
+Kubernetes support is guaranteed only for versions exercised by its test suite.
+The references include the tested-version matrix and deprecation guarantees.
 
-### Removed template and generator behavior
+Helm charts, source-code imports, release artifacts, images, and signatures can
+have breaking changes at any time, following the project's deprecation process.
 
-- `getHostByName` is no longer available to templates. Replace DNS lookups with
-  explicit data supplied to the template.
-- The `STSSessionToken` generator no longer supports JWT-token
-  authentication. Select another supported authentication path.
-- Kubernetes-provider pushes replace the whole destination Secret; they do not
-  merge with keys already present remotely.
+## Target creation and metadata
 
-### Image registry migration
+`CreateOrMerge` creates a missing target Secret or merges managed keys into an
+existing Secret while preserving unrelated keys.
 
-The default controller image moved from
-`oci.external-secrets.io/external-secrets/external-secrets` to
-`ghcr.io/external-secrets/external-secrets`. Update pinned or overridden image
-repositories; the chart repository itself remains on GitHub Pages.
+With `CreatedOnce`, the first reconcile of each new ExternalSecret can overwrite
+an existing target Secret. Deleting and recreating the ExternalSecret can
+therefore regenerate credentials. Use the following settings to keep the Secret
+on deletion and preserve its existing data on recreation:
 
-### API assumptions to remove
-
-- Use `apiVersion: external-secrets.io/v1` in provider examples and current
-  `ExternalSecret` manifests.
-- Do not rely on omitted optional strategy fields being defaulted back into an
-  `ExternalSecret` object.
-- `ClusterExternalSecret.spec.namespaceSelectors` is the plural, ORed selector
-  list. The singular selector and explicit `namespaces` field are deprecated.
-- `target.template.metadata` replaces implicit metadata copying. Empty label or
-  annotation maps intentionally suppress copying.
-- Invalid `ExternalSecretRewrite`, generator reference types, and namespaced
-  `secretRef` values are rejected earlier by validation.
-
-## ExternalSecret quick reference
-
-### Refresh policy
-
-- `Periodic` is the default.
-- With `Periodic`, a zero `refreshInterval` performs the initial fetch and
-  create but does not update later.
-- `OnChange` ignores the interval and responds only to metadata or spec changes.
-- `CreatedOnce` repairs a changed or deleted target while its status survives;
-  recreating the `ExternalSecret` resets that status and may overwrite the
-  target.
-- For a generated credential that must survive deletion and never be replaced,
-  combine `refreshPolicy: CreatedOnce`, `creationPolicy: Orphan`, and an
-  immutable target.
-
-### Manual refresh
-
-Use the correct annotation for the object:
-
-```sh
-kubectl annotate es my-es force-sync=$(date +%s) --overwrite
-kubectl annotate ces my-ces external-secrets.io/force-sync=$(date +%s) --overwrite
+```yaml
+spec:
+  refreshPolicy: CreatedOnce
+  target:
+    creationPolicy: Orphan
+    immutable: true
 ```
 
-Changing or deleting the cluster-scoped annotation propagates to owned
-`ExternalSecret` objects. A manual refresh works only when the selected policy
-supports refreshing.
+By default, labels and annotations are copied from the ExternalSecret to its
+target Secret. A target template supplies its own metadata; empty `labels` and
+`annotations` maps under `spec.target.template.metadata` suppress the copy.
+Target templates can also define finalizers for the generated Secret.
 
-### Creation and synchronization
+ExternalSecrets can synchronize to dynamic resource targets. The operator
+propagates object metadata and owner references, and generic-target template
+field paths preserve capitalization. Optional strategy fields stay unset when
+omitted; set them explicitly if clients need them in the stored spec.
 
-- `CreateOrMerge` is accepted as a target creation policy.
-- `SecretStore.refreshInterval` accepts duration strings.
-- Sync windows can gate periodic `ExternalSecret` refreshes.
-- Dynamic targets allow a source to choose its target at reconciliation time.
-- `objectMeta` and `ownerReferences` propagate to target resources.
-- A configurable source null-byte policy controls handling of embedded nulls.
+## Refresh policies, windows, and manual synchronization
 
-### Cluster fan-out
+Sync windows control periodic refreshes. An omitted `spec.refreshPolicy` defaults
+to `Periodic`; `OnChange` and `CreatedOnce` ignore sync windows.
+With `kind: allow`, refreshes can run only during an active window. With
+`kind: deny`, any active window blocks refreshes.
 
-Each `ExternalSecret` created by a `ClusterExternalSecret` independently polls
-its provider. For many namespaces, fetch once into a dedicated namespace and
-replicate through a Kubernetes-provider `ClusterSecretStore` to reduce upstream
-calls.
+Each window uses a five-field UTC cron schedule and a duration. Invalid schedules
+count as inactive. The controller checks on its usual `refreshInterval`, which
+should be shorter than the shortest window to avoid missing it.
 
-Namespace selector entries are ORed. A collision with an existing
-`ExternalSecret` is a failed namespace; it is not taken over.
+```yaml
+spec:
+  refreshInterval: 30m
+  syncWindows:
+    kind: allow
+    windows:
+      - schedule: "0 9 * * 1-5"
+        duration: 8h
+```
 
-## PushSecret quick reference
+Adding, updating, or removing `external-secrets.io/force-sync` on a
+ClusterExternalSecret propagates the change to every child. For a single
+ExternalSecret, update `force-sync` when its refresh policy supports manual refresh.
 
-### Input and lifecycle
+```sh
+kubectl annotate ces my-ces external-secrets.io/force-sync="$(date +%s)" --overwrite
+kubectl annotate es my-es force-sync="$(date +%s)" --overwrite
+```
 
-A namespaced `PushSecret` selects exactly one source: a Kubernetes Secret or a
-`generatorRef`. It may apply `template` and `templateFrom`, then maps outgoing
-keys through `data[].match`.
+Go clients can use `esv1.AnnotationForceSync` when setting the force-sync annotation.
+Failed reconciliations retry less aggressively and can take longer to retry.
 
-- `updatePolicy: Replace` permits overwrites.
-- `deletionPolicy` defaults to `None`; use `Delete` for provider cleanup.
-- A referenced `SecretStore` receives a finalizer when deletion policy requires
-  remote cleanup.
-- Inspect the generated `PushSecret` status for provider synchronization
-  failures; `ClusterPushSecret` readiness reports child provisioning, not the
-  provider write result.
+## Store selection and namespace distribution
 
-### Bulk expansion with dataTo
+Use `spec.data[].sourceRef.storeRef` for a per-key store. When omitting the
+top-level `spec.secretStoreRef`, supply a store reference for each entry.
+`SecretStore.spec.refreshInterval` accepts duration strings such as `5m`.
 
-`spec.dataTo` expands all or regexp-selected keys from the selected Kubernetes
-Secret. Each entry needs a `storeRef`, and the store must also appear in
-`secretStoreRefs`.
+A ClusterExternalSecret deploys a child in a namespace if any entry in
+`spec.namespaceSelectors` matches. ClusterSecretStore `spec.conditions` restricts
+use by namespace labels, exact names, or regular expressions; any match qualifies.
 
-- Without `remoteKey`, each match becomes a separate remote secret or variable.
-- With `remoteKey`, all matches become one JSON object and rewrites do not apply.
-- Template output precedes expansion; conversion precedes matching and rewrite.
-- Explicit `spec.data` wins for the same original, unconverted source key.
-- Invalid regexps and duplicate remote keys fail; no matches is a successful
-  no-op.
-- `IfNotExists` applies to each expanded target, and `Delete` tracks all of them
-  for cleanup.
+Check `status.failedNamespaces` and `status.provisionedNamespaces` for child
+provisioning. Inspect each child ExternalSecret's `Ready` condition for Secret
+synchronization errors. A SecretStore can report an unknown status.
 
-Read [Push workflows](references/push-workflows.md) before depending on a
-provider's write, merge, existence-check, or deletion behavior; capabilities
-vary by provider.
+For distribution from one upstream reader, sync into a source namespace with one
+ExternalSecret. Point the Kubernetes provider's `spec.provider.kubernetes.remoteNamespace`
+on the ClusterSecretStore at that namespace, grant its service account read access
+there, and set each child's `dataFrom[].extract.key` through `spec.externalSecretSpec`.
 
-## Helm and operational quick reference
+## PushSecret sources, bulk pushes, and cleanup
 
-### CRDs and controllers
+Set exactly one of `selector.generatorRef` and `selector.secret`.
+For inline or ConfigMap templates, map the rendered output key with
+`spec.data[].match.secretKey`. Use `index` for source keys containing dashes.
 
-CRD creation, reconciliation, and conversion are separate switches. Pair every
-disabled `crds.create*` value with the corresponding `process*` value. If the
-webhook is disabled, disable CRD conversion too, or the API server will call a
-missing conversion endpoint.
+The proposed `spec.dataTo` workflow pushes selected source Secret keys. Omit
+`remoteKey` for one provider secret per selected key; set it to bundle values into
+one JSON object. Each entry's `storeRef` must match a store in `spec.secretStoreRefs`.
+`storeRef.kind` defaults to `SecretStore`; use `ClusterSecretStore` for a cluster store.
 
-### Namespace scope and RBAC
+Templates run before expansion. Key conversion precedes regex matching and rewrites.
+`conversionStrategy` defaults to `None`; `ReverseUnicode` decodes ExternalSecret
+`Unicode` escapes. Rewrites run in order; a transform receives the current key in
+`.value`. Bundle entries use converted keys as JSON properties, so omit `rewrite`
+when setting `remoteKey`.
 
-`scopedRBAC: true` with `scopedNamespace` creates a namespace-only installation
-and implicitly disables cluster-scoped controllers. When `scopedNamespace` is
-omitted, it defaults to the Helm release namespace.
+Explicit `spec.data` mappings win for the same original, unconverted source key.
+Duplicate remote keys fail reconciliation and report conflicting sources. Invalid
+patterns put the PushSecret in an error state. Zero matches log a warning while
+the PushSecret stays `Ready`.
 
-Provider authentication through `serviceAccountRef` needs TokenRequest access.
-Disable the broad token-creation rule with
-`rbac.serviceAccountTokenCreate: false`, then grant `serviceaccounts/token`
-creation only for the referenced accounts by `resourceNames`.
+`updatePolicy: IfNotExists` skips existing remote secrets. With `deletionPolicy: Delete`,
+expanded destinations are tracked in `status.syncedPushSecrets` and cleaned up
+when the source Secret is deleted. Cleanup preserves remote keys still in use.
+Cleanup finalizers are added only to stores the PushSecret processes.
 
-`genericTargets.enabled` expands controller authority to ConfigMaps and every
-configured extra API resource. Review each API group, verb, encryption rule,
-and admission policy before enabling it.
+Put ClusterPushSecret child configuration under `spec.pushSecretSpec`.
+The parent's `spec.refreshTime` checks child existence; each child's
+`spec.refreshInterval` controls provider push reconciliation. The parent's `Ready`
+condition reports namespace provisioning; inspect child status for provider errors.
 
-### Health, metrics, and availability
+## Templates, generators, and provider details
 
-- Controller, cert-controller, and webhook liveness probes are configurable;
-  readiness and webhook startup probes are also configurable.
-- Metrics can use secure serving plus `FilterProvider` authentication and
-  authorization, but TLS and authentication are not secure-by-default chart
-  assumptions.
-- The controller defaults to one replica; availability controls such as extra
-  replicas, probes, and PodDisruptionBudgets must be enabled deliberately.
-- Give independent deployments in the same namespace distinct leader-election
-  IDs; lease timing and store requeue timing are configurable.
-- PDB percentage and explicit zero values render correctly.
+Templates support custom delimiters, native typed values in value scope, slice
+notation, and decoding from `templateFrom`. Use `hexdec` for hexadecimal decoding
+and `certSANs` for certificate SAN extraction. Certificate-only PKCS#12 archives
+are supported for certificate extraction. Some template functions enforce size
+limits; the operator logs template bounds for diagnosing size-related failures.
 
-### Network and pod security
+`SSHKey` supports ECDSA pairs. Set `secretKeys` on a `Password` generator for multiple output keys;
+starting in v2.12.0, Password generators can add fixed prefixes and suffixes.
+UUID output is lowercase version 4. MFA token length and Grafana `SecondsToLive`
+are optional. `ECRAuthorizationToken` supports custom endpoints and resolves
+credentials through the AWS credential provider chain.
 
-Restricted pod security defaults do not make the chart a complete hardened
-deployment. NetworkPolicy is optional, and default role aggregation and token
-permissions require review. Limit egress to DNS, the Kubernetes API, and the
-selected provider endpoints; restrict `ClusterSecretStore` references and deny
-unused providers where policy tooling allows it.
+`VaultDynamicSecret` accepts empty responses with `allowEmptyResponse: true` and
+supports query parameters for `GET`. `esoctl` renders template data and secrets
+and bootstraps generators. The generator reference lists registry and service tokens.
 
-## Provider selection quick reference
+Explicit AWS credentials no longer fall back to IMDS. Google Secret Manager can
+omit `projectID` when it can be discovered from the GCP metadata server. The
+Kubernetes provider can omit `auth` and uses system CA roots when no CA is configured.
+Check the provider references for authentication, discovery, writes, and deletion
+policy support; the feature matrix distinguishes these operations by provider.
 
-Provider maturity and individual capabilities are separate questions. Before
-choosing a provider, verify store validation, find, extraction, metadata,
-referent authentication, push, merge, and delete support independently.
+The webhook provider does not support `spec.dataFrom[].find`; `GetAllSecrets`
+returns an unsupported-operation error. Oversized webhook response bodies can
+fail synchronization. Vault metadata lookups strip an already-present mount prefix
+starting in v2.14.0, matching secret data reads.
 
-Notable current choices include dedicated OpenBao support, AWS Certificate
-Manager, Barbican, Cloud.ru Secret Manager, Devolutions Server, Nebius
-MysteryBox, OVHcloud, Volcengine, and BeyondTrust WorkloadCredentials. Custom
-builds can use provider build tags to exclude providers that are not needed.
+## Helm installation, access, and availability
 
-For provider-specific authentication, lookup, path, replication, metadata,
-cache, error, or write semantics, load the appropriate provider reference
-before editing a store.
+When disabling a `crds.create…` value, also disable the corresponding top-level
+`process…` value. The ClusterSecretStore switch is `processClusterStore`.
+When `webhook.create: false`, keep `crds.conversion.enabled: false` (the default).
+For CRDs installed without `external-secrets.io/component`, set
+`certController.enablePartialCache: false`.
 
-## Verification checklist
+`scopedRBAC: true` disables cluster-scoped controllers. An omitted
+`scopedNamespace` defaults to the release namespace. Disabling
+`processClusterExternalSecret` also removes ExternalSecret write permissions.
+Check TokenRequest permissions when stores or generators need them; use
+`rbac.serviceAccountTokenCreate: false` and selected Role/RoleBinding grants to restrict them.
 
-- Confirm the installed controller, chart, and CRDs agree.
-- Render Helm output and inspect RBAC, probes, PDBs, Services, webhook
-  configuration, conversion, NetworkPolicy, scheduler, and RuntimeClass.
-- Validate namespace boundaries for stores, referents, provider credentials,
-  and cluster-scoped fan-out.
-- Check update and deletion policies against the provider's actual write and
-  delete capabilities.
-- Inspect `ExternalSecret`, `PushSecret`, and store conditions and events;
-  provider errors are not always equivalent to missing secrets.
-- Test metadata-only updates, target recreation, key removal, replication, and
-  cleanup in a non-production namespace before rollout.
-- Verify release images by immutable digest and validate their signature,
-  provenance, and SBOM attestations when artifact identity matters.
+With `leaderElect: true`, the lease name defaults to `external-secrets-controller`.
+Lease duration, renewal deadline, and retry defaults are `15s`, `10s`, and `2s`;
+the renewal deadline must be shorter than the lease duration. If
+`rbac.leaderElection.create: false`, supply lease permissions separately when election is enabled.
+
+The chart defaults to one replica per component and disabled disruption budgets.
+With `webhook.failurePolicy: Fail`, webhook unavailability can block affected writes;
+use multiple webhook replicas and a disruption budget to maintain admission availability.
+Readiness can start the main health server without liveness; its address and port
+still use `livenessProbe.spec.address` and `livenessProbe.spec.port`.
+
+For RBAC-authenticated metrics, enable both `metrics.listen.secure.enabled` and
+`metrics.listen.auth.enabled`; configure HTTPS scrapers with permitted credentials.
+The default ServiceMonitor mode, `skipIfMissing`, omits it when its CRD is absent;
+`failIfMissing` fails rendering, and `alwaysRender` skips the CRD check.
+
+Component network policies are opt-in. Populate empty egress lists for DNS and the
+Kubernetes API, and permit the core controller to reach its providers. With
+restrictive ingress, allow TCP 10250 for the webhook; enabled metrics use TCP 8080,
+and health probes use TCP 8082 for the controller or TCP 8081 for the other components.
+The operations reference contains certificate, TLS, image verification, provenance,
+and SPDX attestation instructions with their documented image identity.

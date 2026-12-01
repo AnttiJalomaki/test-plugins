@@ -1,106 +1,97 @@
 # Lifecycle, runtimes, and packaging
 
-Use this reference before upgrading an SDK major line, runtime, CLI, PowerShell
-module, bundler target, or client whose public API may have been removed.
+## JavaScript packaging and client availability
 
-## SDK and tool lifecycle
+### JavaScript v3 bundler entry points (2026-06)
 
-### .NET SDK v3 end of support
+Starting in 3.1076.0, configure bundlers to resolve the SDK's `dist-es` build. The `dist-cjs` build dropped bundler support, and 3.1077.0 removes the remaining React Native instructions for bundling it.
 
-The .NET SDK v3 entered maintenance on March 1, 2026 and reached end of support
-on June 1, 2026. Existing packages remain available, but they receive no new
-updates or releases. Migrate applications to v4. (`sdk-lifecycle-and-eol`)
+### Lookout for Equipment deprecation (2026-11-aws-aws-sdk-js-v3-release-notes-1)
 
-### .NET SDK v4 package and collection changes
+Lookout for Equipment reached end of support on October 7, 2026. Version 3.1162.0 marks all client operations as deprecated.
 
-Upgrade all `AWSSDK.*` dependencies together to 4.0.0 or later: v3 and v4 core
-and service packages cannot coexist. Request and response collections now
-default to `null` instead of empty collections, so add null handling or use the
-temporary migration switch below. (`sdk-lifecycle-and-eol`)
+### Removed FinSpace and TNB clients (2026-10-aws-aws-sdk-js-v3-release-notes)
+
+Version 3.1155.0 drops `@aws-sdk/client-finspace`, `@aws-sdk/client-finspace-data`, and `@aws-sdk/client-tnb` from the SDK release following their service shutdowns.
+
+### Removed JavaScript v3 clients (2026-06)
+
+The 3.1077.0 release removes `@aws-sdk/client-iot-events`, `@aws-sdk/client-iot-events-data`, `@aws-sdk/client-panorama`, and `@aws-sdk/client-simspaceweaver` from the SDK release.
+
+### TypeScript submodule resolution (2026-07-2)
+
+The 3.1087.0–3.1088.0 changes add `typesVersions` entries for resolving SDK submodule declarations in TypeScript.
+
+### Untyped clients from Smithy models (2026-09-aws-aws-sdk-js-v3-release-notes)
+
+The 3.1129.0 dynamic client can construct an untyped service client from a Smithy JSON AST at runtime. [Release change](https://github.com/aws/aws-sdk-js-v3/pull/8270)
+
+## Wire protocols and client generation
+
+### Mail Manager protocol support (2026-07)
+
+The Mail Manager client adds Smithy RPC v2 CBOR alongside JSON 1.0. Account for CBOR when inspecting or decoding SDK traffic.
+
+### Smithy RPC protocols (2026-10-aws-aws-sdk-js-v3-release-notes)
+
+Version 3.1148.0 adds Smithy RPC v2 CBOR alongside the existing JSON protocols for Performance Insights, Marketplace Agreement, Health, Translate, Firewall Manager, CodeConnections, and Keyspaces. Version 3.1160.0 adds Smithy RPC v2 JSON support to client generation.
+
+### Smithy RPC v2 CBOR client expansion (2026-11-aws-aws-sdk-js-v3-release-notes-1)
+
+Version 3.1167.0 adds CBOR alongside JSON 1.1 for ACM Private CA, Direct Connect, Directory Service, CloudHSM v2, Comprehend, MemoryDB, Shield, DataSync, Service Catalog, Textract, WorkSpaces, CodeBuild, Transcribe, CodeDeploy, Route 53 Domains, Resource Groups Tagging API, Cloud Map, and CodePipeline. Network Firewall gains CBOR alongside JSON 1.0. Account for CBOR when decoding or mocking traffic from these clients.
+
+### Smithy RPC v2 CBOR client support (2026-07-2)
+
+Version 3.1094.0 adds Smithy RPC v2 CBOR alongside the existing JSON protocols for Kendra Ranking, WorkSpaces Instances, AppStream, Backup Gateway, Billing and Cost Management Pricing Calculator, and Billing and Cost Management Recommended Actions. Application Insights gains CBOR in 3.1095.0, and 3.1100.0 removes CBOR from the Pricing Calculator and Recommended Actions clients.
+
+## .NET package migration
+
+### .NET V4 null collections (2026-08-2)
+
+Request and response collection properties default to `null`, so check for null before iterating them. To retain V3's empty-collection initialization during migration, set the static switch below.
 
 ```csharp
 Amazon.AWSConfigs.InitializeCollections = true;
 ```
 
+### .NET V4 package migration (2026-08-2)
+
+Upgrade every `AWSSDK.*` package reference to 4.0.0 or later together. Mixing V3 and V4 service packages in one application causes conflicts with the shared `AWSSDK.Core` dependency.
+
+## Maintenance and retirement
+
+### .NET v3 retirement
+
+.NET SDK v3 entered maintenance on March 1, 2026, and reached end of support on June 1, 2026.
+
 ### CLI v1 maintenance announcement
 
-AWS CLI v1 is in the Maintenance Announcement phase, while CLI v2 remains the
-generally available line. Target v2 for upgrades and new deployments.
-(`sdk-lifecycle-and-eol`)
+The lifecycle matrix lists CLI v1 in Maintenance Announcement and CLI v2 in General Availability. The phase dates are in the [CLI v1 maintenance announcement](https://aws.amazon.com/blogs/developer/cli-v1-maintenance-mode-announcement/).
 
-### Tools for PowerShell v4 end of support
+### Go v1 retirement
 
-AWS Tools for PowerShell v4 reached end of support on June 1, 2026. Move v4
-installations to v5, which has been generally available since June 23, 2025.
-(`sdk-lifecycle-and-eol`)
+Support for new Regions and service API changes froze for Go v1 on July 31, 2024, when maintenance began. Releases ended on July 31, 2025.
 
-## JavaScript packaging and removed clients
+### JavaScript v2 retirement
 
-### Removed JavaScript v3 service clients (2026-06)
+Support for new Regions and service API changes froze for JavaScript v2 on September 8, 2024, when maintenance began. Releases ended on September 8, 2025.
 
-IoT Events, IoT Events Data, Panorama, and SimSpace Weaver clients were removed.
-Code using those clients cannot upgrade unchanged; migrate the integration or
-pin the older release deliberately.
+### SDK maintenance and end of support
 
-### ESM output required for bundlers (2026-06)
+Maintenance releases are limited to critical bug fixes and security updates, so support for new Regions and service API changes freezes when maintenance begins. End of support stops releases, and published versions remain available through public package managers.
 
-Bundler support was removed from `dist-cjs`. Configure bundlers to consume
-`dist-es`.
+### Tools for PowerShell V4 retirement
 
-## Runtime support
+The lifecycle matrix lists Tools for PowerShell V4 as end of support and V5 as generally available.
+
+## Language runtime support
+
+### JavaScript v3 Node.js and ECMAScript support cadence
+
+JavaScript SDK v3 supports current Node.js LTS lines and extends support for the most recently retired LTS line by about eight months. Dropping a Node.js line also raises the browser ECMAScript minimum.
+
+The January 2026 change calls for Node.js 20+ and ES2023+. The schedule projects Node.js 22+ and ES2024+ for January 2027, Node.js 24+ and ES2025+ for January 2028, and Node.js 26+ and ES2026+ for January 2029. Client construction warns on the retiring runtime, and npm with `engine-strict=true` rejects new releases once the package raises its Node.js minimum.
 
 ### Python runtime support cadence
 
-Boto3, Botocore, and AWS CLI v1 support a Python release for six months after
-its Python Software Foundation end-of-support date. Python 3.9 support ended in
-April 2026, 3.10 ends in April 2027, and 3.11 ends in April 2028. AWS CLI v2 has
-no dependency on a local Python runtime. (`shared-defaults-and-runtime-support`)
-
-### JavaScript v3 Node.js and ECMAScript cadence
-
-JavaScript v3 supports current Node.js LTS majors plus the most recently retired
-major for about eight months. Dropping a Node.js line also drops the equivalent
-ECMAScript browser target. Node.js 18 and pre-ES2023 support ended in January
-2026; Node.js 20 and pre-ES2024 support are scheduled to end in January 2027.
-Pinning an older SDK may retain runtime compatibility, but not support, service
-updates, or fixes. (`shared-defaults-and-runtime-support`)
-
-## Removed, deprecated, and maintenance-bound service APIs
-
-### Cloud9 Amazon Linux 2 API removal (2026-07)
-
-Cloud9's public EC2-environment creation API no longer accepts Amazon Linux 2
-as an AMI option. Remove that choice from request generation and user-facing
-selectors.
-
-### Inspector scan and API-model changes (2026-07-2)
-
-Inspector2 supports three- and seven-day ECR rescan durations, Windows paths for
-deep inspection, Azure SBOM export, and correct tag propagation for connector
-CloudFormation stacks. The `Tags` field was removed from
-`ListCodeSecurityIntegration` and `ListCodeSecurityScanConfiguration`; callers
-must not deserialize or depend on it.
-
-### GameLift managed-fleet expiration (2026-07-2)
-
-A managed GameLift Servers fleet expires one year after creation, enters
-`EXPIRED`, emits a `FLEET EXPIRED` event, and scales to zero. It cannot then host
-new sessions or scale up, so replacement must be planned before expiration.
-
-### Chime SDK Voice proxy API deprecations (2026-07-2)
-
-The proxy-session operations `CreateProxySession`, `DeleteProxySession`,
-`GetProxySession`, `ListProxySessions`, and `UpdateProxySession` are deprecated,
-as are `PutVoiceConnectorProxy`, `DeleteVoiceConnectorProxy`, and
-`GetVoiceConnectorProxy`. Do not build new flows on them and plan replacements.
-
-### Textract A2I maintenance restriction (2026-08)
-
-Amazon A2I entered maintenance mode in July 2026. `StartHumanLoop` rejects
-accounts that are not recognized existing customers, so new callers must not
-assume they can activate a human-review loop.
-
-### Cloud Directory end of support (2026-08)
-
-Amazon Cloud Directory is marked end-of-support in its public CLI reference.
-Avoid new integrations and plan migration for existing ones.
+Boto3, Botocore, and CLI v1 support Python versions for about six months after the Python Software Foundation ends support. The published schedule drops Python 3.9 in April 2026, 3.10 in April 2027, and 3.11 in April 2028.

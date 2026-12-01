@@ -1,47 +1,69 @@
 # Connections and Privilege Escalation
 
-## SSH password and key handling
+## SSH transport, credentials, and logging
 
-The SSH connection defaults to `SSH_ASKPASS` for password prompting
-(`2.19-2.20`). The `ansible`, `ansible-playbook`, and `ansible-console`
-commands can create or reuse an SSH agent.
+### SSH transport selection
 
-Inventory variables can provide a private key and its passphrase:
+2.19 deprecates the Paramiko plugin for removal in 2.21. In 2.20, use an explicit transport such as `ssh` in place of `DEFAULT_TRANSPORT=smart` and remove the retired `PARAMIKO_HOST_KEY_AUTO_ADD` and `PARAMIKO_LOOK_FOR_KEYS` keys.
 
-```yaml
-ansible_ssh_private_key: "{{ vault_private_key }}"
-ansible_ssh_private_key_passphrase: "{{ vault_private_key_passphrase }}"
-```
+(Batch `2.19-2.20`.)
 
-Use `SSH_AGENT_EXECUTABLE` to select the SSH agent executable. Use
-`ANSIBLE_SSH_VERBOSITY` or `ansible_ssh_verbosity` when extra diagnostics
-should apply only to the SSH connection.
+### SSH password and key handling
 
-## Paramiko and removed settings
+2.19 defaults to `SSH_ASKPASS` for passwords and still allows selecting `sshpass` explicitly. The controller can start or reuse an agent and load key contents from `ansible_ssh_private_key` with `ansible_ssh_private_key_passphrase` for encrypted keys, and `SSH_AGENT_EXECUTABLE` overrides the executable used to start the agent.
 
-The Paramiko connection was deprecated for removal in 2.21. Migrate
-configuration and inventory to the SSH connection rather than introducing or
-retaining a Paramiko dependency.
+(Batch `2.19-2.20`.)
 
-The following configuration was removed in 2.20:
+### SSH and traceback verbosity
 
-- `DEFAULT_TRANSPORT=smart`
-- `PARAMIKO_HOST_KEY_AUTO_ADD`
-- `PARAMIKO_LOOK_FOR_KEYS`
+2.19 controls SSH client logging separately through a positive integer in `ANSIBLE_SSH_VERBOSITY` or `ansible_ssh_verbosity`. Enable `error` in `DISPLAY_TRACEBACK` for Python tracebacks, including module tracebacks passed to `fail_json(exception=...)`.
 
-## Local become behavior
+(Batch `2.19-2.20`.)
 
-The local connection has these become settings:
+## Windows connections
 
-- `become_strip_preamble` defaults to true.
-- `become_success_timeout` defaults to 10 seconds.
+### PSRP Kerberos service names
 
-Account for the stripped preamble when parsing become output and for the
-timeout when privilege escalation is slow. `sudo_chdir` changes the working
-directory before invoking `sudo`.
+`psrp` now defaults to `host` as the Kerberos SPN service component. Set `ansible_psrp_negotiate_service: WSMAN` in host variables when the target requires the previous SPN.
 
-## Sensitive Windows transport output
+(Batch `2.21.2`.)
 
-Since the 2.19.10/2.20.6 patch lines, PSRP and WinRM do not log raw standard
-output and standard error at verbosity 5 when `no_log: true` is set. Do not
-add logging workarounds that would re-expose those secrets.
+### PSRP credentials, profiles, and read timeouts
+
+With `pypsrp` 0.9.0 or newer, set `ansible_psrp_certificate_key_password` for an encrypted `certificate_key_pem` or `ansible_psrp_no_profile: true` to skip loading the remote user profile. A PSRP read timeout now marks the host unreachable, so `ignore_unreachable` applies.
+
+(Batch `2.21.2`.)
+
+### Windows connection output with no_log
+
+From 2.19.10 and 2.20.6, `psrp` and `winrm` suppress raw standard output and error from tasks marked `no_log: true` even at verbosity 5.
+
+(Batch `2.19-2.20`.)
+
+## Privilege escalation
+
+### Local privilege escalation controls
+
+In 2.19, the local connection applies a 10-second `become_success_timeout`, and setting `become_strip_preamble` to false retains escalation diagnostics in task results. Use the sudo plugin's `sudo_chdir` to change directory before invoking sudo when the original directory would cause permission problems after dropping privileges.
+
+(Batch `2.19-2.20`.)
+
+### `sudo-rs` in non-English locales
+
+2.21.6 fixes compatibility between the `sudo` become plugin and `sudo-rs` when the locale is non-English.
+
+(Batch `2026-11-ansible-core-release-notes`.)
+
+## Worker sessions and persistent connections
+
+### Shared terminals for controller and workers
+
+Set `WORKER_SESSION_ISOLATION` to false when the controller and forked workers need to share a TTY. The setting is available through variables, configuration, or the environment.
+
+(Batch `2.21.2`.)
+
+### Persistent connection directory permissions
+
+In 2.21.5, `ansible-connection` ensures the persistent connection directory has private permissions even when its parent directories are missing or have broader permissions.
+
+(Batch `2026-10-ansible-core-release-notes`.)

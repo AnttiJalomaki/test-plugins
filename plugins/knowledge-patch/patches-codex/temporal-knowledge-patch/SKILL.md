@@ -8,242 +8,207 @@ metadata:
 ---
 
 
-# Temporal Knowledge Patch
+# Temporal compatibility guidance
 
-Use this skill when designing, reviewing, debugging, deploying, or operating
-Temporal Workflows, Activities, Workers, Worker Deployments, CLI automation, or
-Temporal Cloud connectivity.
-
-## How to apply this skill
-
-1. Identify whether the change touches deterministic Workflow code, Activity
-   side effects, Worker routing, deployment state, CLI configuration, or Cloud
-   access.
-2. For Workflow edits, classify the change before implementation. Replay-safe
-   changes can ship directly; Command-producing changes need Worker Versioning
-   or patching.
-3. For Worker rollouts, choose Pinned or Auto-Upgrade from execution lifetime
-   and replay requirements, then verify the new code against representative
-   histories.
-4. For CLI and Cloud work, inspect the target address, Namespace, profile,
-   authentication, TLS server name, and replacement semantics before changing
-   state.
-5. Prefer project manifests, deployed Server and CLI versions, code, tests, and
-   observed behavior when they differ from this guidance.
-
-## Reference index
+Load this skill for Temporal Server upgrades, CLI operations, Cloud access and
+connectivity, Worker Deployments, Workflow replay, and SDK implementation.
+Use the topic references for complete API names, configuration details, examples,
+and release-specific behavior.
 
 | Reference | Topics |
 | --- | --- |
-| [workflows-activities-and-replay.md](references/workflows-activities-and-replay.md) | Replay compatibility, Command-producing edits, Activity retries and Heartbeats, replay-safe SDK APIs, pre-deployment replay |
-| [workers-and-deployments.md](references/workers-and-deployments.md) | SDK support, Worker topology and identity, Worker Versioning requirements, routing, overrides, drainage, and version collection |
-| [cli-and-self-hosted-operations.md](references/cli-and-self-hosted-operations.md) | Cloud routing, Schedules, remote Clusters, replicated Namespaces, Nexus Endpoints, configuration, TLS, and output |
-| [cloud-security-connectivity-and-migration.md](references/cloud-security-connectivity-and-migration.md) | API keys, Namespace authentication, private connectivity, rule replacement, DNS/SNI, control plane, and migration |
+| [CLI and Self-Hosted Operations](references/cli-and-self-hosted-operations.md) | Schema migrations, authorization, Visibility, CLI configuration, Clusters, Namespaces, archival, Nexus callbacks |
+| [Cloud Security, Connectivity, and Migration](references/cloud-security-connectivity-and-migration.md) | API keys, RBAC, Connectivity Rules, PrivateLink, PSC, endpoint routing, High Availability, migration |
+| [Workers and Deployments](references/workers-and-deployments.md) | Legacy migration, deployment APIs, version routing, rollouts, drainage, serverless compute, fairness, autoscaling, metrics |
+| [Workflows, Activities, and Replay](references/workflows-activities-and-replay.md) | Replay compatibility, patches, SDK definitions, sandbox behavior, Standalone Activities and Nexus Operations, pagination |
 
-## Breaking-change triage
+## Breaking changes and upgrade decisions
 
-Workflow compatibility is about emitted Commands and recorded events, not only
-source-level API compatibility.
+### Legacy Worker Versioning migration
 
-### Usually replay-compatible
+Server 1.32 is the last release with legacy routing support. Before upgrading to
+1.33, migrate to current Worker Deployment APIs and drain or complete executions
+that depend on legacy Build IDs, Version Sets, Assignment Rules, Redirect Rules,
+or deprecated Deployment routing.
+Build ID Compatibility and Versioning Rules management RPCs are disabled by
+default in 1.32; prerelease Deployment RPCs already return `Unimplemented`.
 
-- Change Activity or Child Workflow inputs, return values, or execution
-  timeouts without changing their types or IDs.
-- Change external Signal inputs.
-- Change a Timer duration, except between `0` and nonzero in Java, Python, and
-  Go, or between `-1` (infinite) and another value in .NET.
-- Call Workflow APIs that do not emit Commands.
-- Add a Signal Handler only if no Signal of that type has already been
-  received in histories that will replay.
+In Server 1.31.5 and 1.32.2, `ValidateWorkerDeploymentVersionComputeConfig`
+requires Write access to the target Namespace because it can persist changes.
+Update callers using read-only credentials before upgrading.
 
-### Version or patch these changes
+### Database and Visibility changes
 
-- Add, remove, or reorder scheduling or cancellation of Timers, Activities, or
-  Child Workflows.
-- Add, remove, or reorder external Signals or Nexus operations.
-- Change termination, patch/version, Search Attribute, Memo, Side Effect, or
-  Mutable Side Effect calls.
-- Change an Activity Type, Child Workflow Type, or their IDs.
+Before upgrading to Server 1.31.0, migrate the core schema to MySQL or PostgreSQL
+`v1.19` or SQLite `v1.11`, and Visibility to Elasticsearch `v14` or MySQL or
+PostgreSQL `v1.14`. Custom SQL and Cassandra persistence implementations must
+use `ArchetypeID` on current mutable state requests for the correct archetype.
+In Server 1.32, update custom `VisibilityStore` implementations that use
+`VisibilityRow.ExecutionDuration`: it takes `*int64` in place of `*time.Duration`.
 
-Use the current Worker Versioning model as the primary rollout mechanism.
-Patching remains useful by itself or with Worker Versioning. Do not build new
-rollouts around the pre-2025 experimental Worker Versioning method; it was
-scheduled for removal from Temporal Server in March 2026.
+The unified Visibility query converter is enabled by default in Server 1.32.
+Use `CustomInt = 123`, not `CustomInt = '123'`; `Int`/`Double` comparisons are
+allowed, and a `Text` filter must contain at least one token.
+Set `system.visibilityEnableUnifiedQueryConverter` to `false` for temporary
+legacy behavior in 1.32, ahead of the planned removal in 1.33.
 
-## Never branch business logic on replay state
+Elasticsearch Visibility requests set `allow_partial_search_results=false` in
+Server 1.32, so shard failures can fail list or count requests.
+Server 1.33 is expected to default `system.visibilityAllowList` to `false`;
+move custom attribute lists to `KeywordList` or write scalar values before upgrading.
+Migrate Search Attribute administration from `tctl` to `temporal`.
 
-Replay-state guards are observability tools. In Python,
-`workflow.unsafe.is_replaying()`, and in TypeScript,
-`workflowInfo().unsafe.isReplaying`, may suppress custom metrics or
-notifications. Branching Workflow business logic on these values violates
-determinism.
+### Authorization and Nexus callbacks
 
-For behavior matching built-in logging and tracing, use Python
+For authorization with replication when upgrading to Server 1.29.6, set
+`system.disableStreamingAuthorizer` to `true` to prevent replication connection
+errors. This opts out of the streaming authorization change; review its security
+implications before enabling it.
+
+Server 1.32 routes Nexus callbacks by URL scheme by default and always uses
+`temporal://system` for Worker targets. Replace legacy `Nexus-Callback-Source`
+header routing or opt in through `callback.inspectSourceHeader`.
+Callbacks use CHASM by default: move the allowlist from
+`component.callbacks.allowedAddresses` to `callback.allowedAddresses`, review
+the CHASM settings, and set `history.enableCHASMCallbacks` to `false` if the
+earlier implementation is needed.
+
+### Replay compatibility
+
+Version changes that add, remove, or reorder Workflow Memo or Search Attribute
+upserts, because these calls can emit a Command. In .NET, changing a timer from
+or to `-1` (infinite) requires Workflow versioning for histories that reached it.
+Adding a Signal Handler is replay-compatible for an execution that has not yet
+received a Signal of that Type.
+
+After histories that took the old patch path leave retention, replace
+`workflow.patched(id)` or `patched(id)` with `workflow.deprecate_patch(id)` or
+`deprecatePatch(id)` at the same point and with the same ID; run the new path
+unconditionally. Keep the deprecation call until histories with the original
+patch marker have aged out.
+
+## Worker Deployment quick reference
+
+A versioned poll registers its Task Queue with a Worker Deployment Version,
+identified by deployment name and Build ID. Run versions side by side for
+executions still pinned to earlier builds. With the Worker default unspecified,
+declare a Versioning Behavior for every Workflow Type.
+
+Start synthetic executions with a pinned Versioning Override before making a
+version Current or Ramping. Ramp a newly polling build before promotion:
+
+```bash
+temporal worker deployment describe --name orders
+temporal worker deployment set-ramping-version --deployment-name orders --build-id v2 --percentage=5
+temporal worker deployment set-current-version --deployment-name orders --build-id v2
+```
+
+During a ramp, an unavailable or undersized Current or Ramping Version can block
+tasks headed for the other version on the same queue. Eager Workflow starts can
+run on any available local Worker, including outside Current and Ramping Versions;
+use a regular start when Deployment Version routing is required.
+
+Use `update-options` with `--workflow-id` or a Visibility `--query` to move pinned
+executions. Switching to `auto_upgrade` resumes work on each execution's Target
+Version, which must be able to replay its existing history. For a rollback that
+discards incompatible history, reset to a compatible event and set a pinned
+override on the new run atomically.
+
+Pinned Workflows keep their version across Continue-as-New by default. The
+public-preview SDK option can start the next run on the Target Version.
+The target-change flag refreshes after Workflow Tasks: signal idle runs to wake
+them and pass arguments accepted by the new Workflow.
+
+Check for `Drained` before stopping Workers. A version can remain `Draining`
+until the next status refresh after its last open pinned Workflow closes;
+keep pollers if closed pinned executions must still answer Queries.
+In Server 1.32, pinning or moving a Workflow to a Drained or Inactive version can
+return it to Draining by default; set `history.enableVersionReactivationSignals`
+to `false` to disable this behavior.
+
+`matching.enableWorkerDeploymentVersionDemotionSignal` defaults to `false` in
+1.32 and is expected to default to `true` in 1.33. Enabling it before older
+Deployment Version Workflows have Continued-as-New can leave versions stuck in
+`Draining`.
+
+## Activity and Nexus execution
+
+Server 1.32 enables Standalone Activities and delayed starts by default through
+`activity.enableStandalone` and `activity.startDelayEnabled`.
+Enable namespace-scoped `history.enableStandaloneActivityOperatorCommands` for
+pause, resume, attempt resets, and selected option updates or restoration.
+Enable namespace-scoped `frontend.enableBatchOperationsForStandaloneActivities`
+for batch cancellation, termination, or deletion by query or explicit executions.
+Update clients comparing deprecated Workflow batch enums: Describe and List now
+return explicit `*_WORKFLOW` values.
+
+For proactive cancellation of in-flight Workflow Activities when their Workflow
+closes or Continues-as-New, enable both namespace-scoped flags in Server 1.32:
+`frontend.WorkerCommandsEnabled` and `system.enableCancelActivityWorkerCommand`.
+This sends cancellation commands without waiting for heartbeats.
+Use Workflow Run ID together with Activity ID as a downstream idempotency key;
+the pair stays the same across Activity retry attempts.
+
+Standalone Nexus Operations are a preview. Enable namespace-scoped
+`nexusoperation.enableStandalone` and keep `history.enableChasm` enabled.
+They use existing handlers and Endpoints with retries, cancellation, results,
+and Visibility in the caller Namespace. The experimental
+`temporal nexus operation` commands require CLI 1.9.0; the reference lists
+the UI feature flag and minimum SDK versions.
+
+Workflow Task completion pagination is a preview in Server 1.32. Enable
+`history.enableWorkflowTaskCompletionPagination` and set
+`history.maximumEventBatchSizeInBytes` to a positive value below
+`system.transactionSizeLimit`. Check `DescribeNamespace` for the
+`workflow_task_completion_pagination` capability; the reference gives buffer limits.
+
+## Worker scaling and monitoring
+
+For Workers without a fixed poller count, set Namespace-level
+`frontend.pollerAutoscalingAutoEnroll` to enable SDK poller autoscaling in
+Server 1.32. `matching.pollerScalingTaskAddToDispatchRatio` defaults to `1.2`;
+opt in to `poller_scale_decision` per Namespace or Task Queue for decision reasons.
+Replace `tasks_expired` alerts with `tasks_dropped`, filtered to
+`reason=expired_read` or `reason=expired_memory`.
+
+The AWS Lambda preview requires the Worker Controller Instance. Use a qualified
+Lambda function ARN with a published version number for each Deployment Version.
+Server 1.32 also previews scaling Workers in AWS Bedrock AgentCore Runtime to zero.
+The Workers reference gives the respective network and AWS role requirements.
+
+## Cloud access and connectivity
+
+API keys inherit the RBAC permissions of their user or Service Account.
+A Service Account can use its current key to issue its own replacement regardless
+of configured permissions; deleting the retired key requires appropriate permissions.
+A user can have up to 10 non-expired keys and a Service Account up to 20, each with
+a maximum two-year lifetime. Namespace-page **Generate API Key** grants `Admin` access to
+that Namespace for the full two years.
+
+With zero Connectivity Rules, a Namespace accepts public traffic and configured
+private connections. Any attached rules immediately restrict traffic to matching
+paths; the Web UI remains publicly reachable. AWS PrivateLink connectivity works
+when its endpoint is `Available`; GCP PSC stays `Pending` until a matching rule exists.
+`tcld namespace set-connectivity-rules` replaces the entire set: retain every
+desired rule ID, or use `--remove-all` to restore public reachability.
+
+## SDK and CLI quick reference
+
+Use Python `@workflow.init` for state needed before message handlers run; its
+constructor and `@workflow.run` must match in parameters and type annotations.
+For read-only handler observability, use Python
 `workflow.unsafe.is_replaying_history_events()` or TypeScript
-`workflowInfo().unsafe.isReplayingHistoryEvents`. Both are false for read-only
-Queries and Update validators.
+`workflowInfo().unsafe.isReplayingHistoryEvents`; both are `false` during Queries
+and Update validators. Keep replay guards confined to observability code.
 
-## Activity correctness under retries
+Keep TypeScript code needing `WeakRef`, `FinalizationRegistry`, or
+`crypto.randomUUID()` in Activities. The Workflow sandbox provides deterministic
+`Math.random()`. The Rust SDK crate is `temporalio-sdk`, imported as `temporalio_sdk`.
 
-Activity completion is observed exactly once, but Activity code is not executed
-exactly once. A Worker can perform an external side effect, crash before
-reporting completion, and execute the code again under the Retry Policy.
-
-- Make side effects idempotent.
-- For an external key stable across attempts, combine Workflow Run ID with
-  Activity ID.
-- Configure at least one Activity timeout, normally Start-to-Close.
-- Operations lasting more than a few minutes should Heartbeat or poll.
-- A retry restarts from initial state unless Heartbeats established recoverable
-  progress.
-- A running Activity must permit Heartbeating for cancellation to be delivered.
-
-## Choose a Worker routing behavior
-
-### Pinned
-
-Use Pinned when a Workflow should finish before its build is retired. A
-long-lived Workflow that Continue-as-New can remain Pinned during each run and
-upgrade at the run boundary.
-
-### Auto-Upgrade
-
-Use Auto-Upgrade with replay-safe patching for executions spanning builds.
-During migration, making Auto-Upgrade the Worker default most closely preserves
-legacy routing until every Workflow Type has an explicit annotation.
-
-Child Workflows of an Auto-Upgrade parent or predecessor default to Auto-Upgrade
-rather than Unspecified. If Current or Ramping Workers are missing or
-undersized, their traffic share can block instead of spilling to the other
-version.
-
-### Deployment shapes
-
-- Rolling deployments are incompatible with Worker Versioning.
-- Blue-green deployments can use controlled routing, but should use
-  Auto-Upgrade instead of pinning.
-- Rainbow deployments keep more than two versions so pinned executions can
-  drain on their original builds.
-
-## Worker Versioning readiness
-
-The current model requires at least:
-
-| Component | Minimum |
-| --- | --- |
-| Go SDK | 1.35.0 |
-| Python SDK | 1.11 |
-| Java SDK | 1.29 |
-| TypeScript SDK | 1.12 |
-| .NET SDK | 1.7.0 |
-| Ruby SDK | 0.5.0 |
-| Self-hosted CLI | 1.4.1 |
-| Self-hosted Server | 1.29.1 |
-| Self-hosted UI | 2.38.0 |
-
-A versioned Worker opts in with deployment name, Build ID, and optionally a
-default behavior. Without a default, every Workflow Type must declare its
-behavior. In serverless environments, point versions at qualified, versioned
-function ARNs; an unqualified target can change beneath a pinned execution.
-
-## Safe rollout sequence
-
-1. Start the candidate Worker in verification mode without polling the
-   production Task Queue.
-2. Query representative recent executions, convert the result iterator with
-   `map_histories()`, and run `Replayer.replay_workflows()`.
-3. Fail the deployment on any replay error.
-4. Start versioned Workers and wait until they poll their Task Queues.
-5. Set the deployment's Current Version.
-6. Optionally set a Ramping Version and a small percentage.
-7. Inspect execution behavior, assigned version, and overrides with
-   `temporal workflow describe`.
-8. Retire a version only after drainage status reaches Drained and required
-   closed-Workflow Query support is accounted for.
-
-Do not place encrypted Payload histories into a replay environment that cannot
-decrypt them. Scrub PII or keep those histories out of pre-deployment and CI
-replay paths.
-
-## Routing invariants
-
-A Worker Deployment Version is deployment name plus Build ID. One version may
-contain Workers polling several Task Queues, and a Task Queue joins when one of
-those Workers polls it. Each deployment has one Current Version and optionally
-one Ramping Version. New Pinned and Auto-Upgrade Workflows start only on one of
-those two versions.
-
-Move pinned executions only after establishing replay compatibility with the
-target code. An incompatible rollback needs
-`reset with-workflow-update-options` so reset and reassignment are atomic.
-Changing a mistakenly long-lived execution to Auto-Upgrade resumes it on its
-Target Version; patch that target if it differs from the history-producing
-build.
-
-## SDK determinism quick reference
-
-### Python
-
-- Decorate `__init__` with `@workflow.init` when handlers need initialized
-  input state. Its parameters and annotations must match `@workflow.run`.
-- Use `workflow.logger`, `workflow.random()`, `workflow.uuid4()`, and
-  `workflow.now()` inside Workflows.
-- Avoid standard logging, randomness, UUID, and wall-clock APIs in Workflow
-  code.
-
-### TypeScript
-
-- Workflow bundles may import packages only when they do not reference Node.js
-  or DOM APIs.
-- Put provably unused forbidden modules in `BundleOptions.ignoreModules`.
-- Import Activity types into Workflow code, never Activity implementations.
-- `WeakRef`, `FinalizationRegistry`, and `crypto.randomUUID()` are unavailable.
-- Sandboxed `Math.random()`, `Date`, and `setTimeout()` are deterministic.
-  UUID libraries backed by `Math.random()` are safe.
-- `Date.now()` and `new Date()` return the last Workflow Task completion time,
-  which advances only after an `await`.
-
-## CLI safety checks
-
-- `temporal cloud login` authenticates the CLI but does not implicitly route
-  service commands. Set the Cloud gRPC address and fully qualified Namespace.
-- Use the Cloud extension's `temporal cloud namespace` commands for Cloud
-  Namespace administration, not `temporal operator namespace`.
-- Distinguish TOML `--config-file`/`--profile` from YAML
-  `--env-file`/`--env`.
-- `--api-key` or any TLS option enables TLS automatically. Use `--tls=false`
-  only for an intentional plaintext override.
-- Remember that archival state and URI are separate for History and
-  Visibility, and an enabled archival URI is immutable.
-- Nexus Endpoint updates patch only the supplied fields.
-
-## Cloud connectivity safety checks
-
-Connectivity Rules select allowed paths, not individual connections. No rules
-means public traffic and configured private paths are accepted; attaching any
-rule immediately rejects every unmatched path. The Web UI is outside this
-enforcement.
-
-Rule attachments are complete-set replacements. Stage a public rule alongside
-private rules before removing public access. `--remove-all` returns the
-Namespace to public access. Because rules cannot be edited, replace and
-reattach them when requirements change.
-
-Private connectivity does not configure client DNS. Set private DNS or use the
-private endpoint address and the correct TLS server name for the authentication
-mode and active region. A wrong SNI value can reset TLS even when port 7233 is
-reachable.
-
-## Final review checklist
-
-- Workflow changes are classified against recorded Commands.
-- Replay-state APIs affect observability only.
-- Activity side effects have stable idempotency keys and Heartbeats where
-  needed.
-- Candidate code replays representative, decryptable, privacy-safe histories.
-- Current and Ramping assignments happen after Workers begin polling.
-- Overrides and rollbacks include replay compatibility and atomic reset needs.
-- CLI address, Namespace, configuration selector, TLS, and output mode are
-  explicit.
-- Cloud rule replacement, DNS, SNI, RBAC, and API-key limits are checked before
-  access changes.
+Run `temporal cloud login`, then use the Cloud gRPC address and fully qualified
+Namespace for Workflow commands; use `temporal cloud namespace` for administration.
+Select TOML profiles with `--config-file`/`--profile` or YAML environments with
+`--env-file`/`--env`. An API key or any TLS option enables TLS automatically;
+`--tls=false` overrides that default. `--tls-server-name` sets the TLS server name,
+while `--client-authority` sets gRPC `:authority`.
+Use `temporal schedule toggle` with `--pause` or `--unpause` and optional `--reason`.

@@ -1,58 +1,31 @@
 # Platforms and Reporting
 
-Use this reference when diagnosing environment detection, building Raspberry
-Pi images, consuming reporting events, or integrating boot analysis.
+## Platform detection and support
 
-## Platform detection
+### LXD platform detection on s390x (26.1)
 
-### Tilaa
+Cloud-init can now detect LXD on s390x guests.
 
-Since 26.1, cloud-init detects the Tilaa cloud platform. Before carrying a
-local Tilaa detection workaround forward, check whether built-in detection
-already covers the image and environment.
+### Tilaa platform detection (26.1)
 
-### s390x LXD
+Cloud-init now detects the Tilaa cloud platform.
 
-Since 26.1, cloud-init detects s390x LXD environments. Re-evaluate local
-architecture-specific LXD detection logic before retaining it in an image.
+### Azure Linux 4.0 (26.2)
 
-## Raspberry Pi image behavior
+Cloud-init now supports Azure Linux 4.0.
 
-Since 26.1, Raspberry Pi support includes:
+## Root device detection
 
-- keymap handling
-- USB-gadget handling
-- a systemd network service template
+### Oracle iSCSI root detection with dracut (26.2)
 
-Cloud-init also changes two defaults for this platform:
+On Oracle images using dracut, cloud-init can now detect an iSCSI root through the iSCSI Boot Firmware Table (iBFT).
 
-- fallback network configuration is disabled
-- APT mirror configuration is removed
+## Reporting and boot analysis
 
-Account for those defaults when assembling or debugging a Raspberry Pi image.
-The absence of generic fallback networking or emitted APT mirror configuration
-is expected platform behavior, not by itself evidence of failed detection.
+### Duration on reporting finish events (26.1)
 
-## Reporting integration
+Cloud-init reporting now includes the elapsed duration on finish events.
 
-### Finish-event duration
+### Analyze boot exit status (26.2)
 
-Since 26.1, reporting finish events include their duration. Consumers can use
-that field to obtain stage timing directly from the finish event rather than
-reconstructing timing elsewhere.
-
-When updating an event pipeline, retain the duration through:
-
-- parsing
-- storage
-- export
-- downstream stage-timing calculations
-
-### Boot-analysis exit status
-
-Since 26.2, `analyze_boot` returns an integer exit code. Callers can interpret
-the result as a conventional process status.
-
-Update integrations that ignored, loosely typed, or otherwise treated the
-return as a non-status result. Preserve the integer through wrappers so calling
-automation can make its normal success-or-failure decision.
+The `analyze_boot` handler for `cloud-init analyze boot` now returns an integer exit code.

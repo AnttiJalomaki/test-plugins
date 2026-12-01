@@ -1,125 +1,189 @@
 # Catalog, Attributes, and Content
 
-## Product pricing and translation fields expand
+## Product and model schema
 
-Since 3.21.0, prior-price fields are available on `VariantPricingInfo`,
-`ProductPricingInfo`, and `CheckoutLine`; `TaxableObjectDiscount` gains `type`.
-`Product.productVariants` replaces deprecated `Product.variants`. Product,
-category, collection, and page translations gain slugs that can be used in
-queries.
+### Product fields and translated slugs (3.21.0)
 
-## Models support single and constrained references
+Use `Product.productVariants` in place of the deprecated `Product.variants`. Prior prices are available on `VariantPricingInfo`, `ProductPricingInfo`, and `CheckoutLine`. Product, category, collection, and page translations now have slugs that can be used to look up those objects.
 
-Since 3.22.0, `SINGLE_REFERENCE` attributes hold exactly one related entity,
-while `REFERENCE` remains multi-valued. Reference attributes can restrict
-selectable objects to allowed product types or model types.
-`AttributeEntityType` supports `CATEGORY` and `COLLECTION`. Dashboard calls
-Pages and Page Types Models and Model Types, while the GraphQL API retains the
-old names.
+### Models in Dashboard (3.22.0)
 
-## Attribute filters support models and referenced products
+Dashboard calls Pages Models and Page Types Model Types. The GraphQL API retains `Page` and `PageType`.
 
-Since 3.22.0, Pages can be filtered by numeric, boolean, date, and reference
-attributes, including `containsAll` and `containsAny`. Product filters can
-match a `REFERENCE` or `SINGLE_REFERENCE` target by ID, slug, or SKU without
-naming the attribute slug. Category filtering includes subcategories. Model
-attribute filters are API-only in this release and are not yet available in
-Dashboard.
+### Product type variant flag (3.23.0)
 
-## Stock availability can use direct warehouse-channel links
+`ProductType.hasVariants` is deprecated. Products can have multiple variants regardless of the flag, and assigning variant attributes to a product type is now independent of it.
 
-Since 3.23.0, `Shop.useLegacyShippingZoneStockAvailability` and its settings
-input select legacy address/shipping-zone filtering or direct warehouse-channel
-availability. Existing installations default to legacy behavior. Setting it to
-`false` changes stock validation, reservation, allocation, fulfillment,
-product availability, and relevant webhook warehouse selection. The `address`
-argument on `ProductVariant.stocks`, `ProductVariant.quantityAvailable`, and
-`Product.isAvailable` is deprecated and ignored in direct-link mode.
-
-## External product media is eventually available
-
-Since 3.23.0, `productMediaCreate` and `productBulkCreate` download images from
-external URLs in background tasks. An image request returns HTTP 503 while its
-download is in progress; clients must tolerate and retry that state.
-
-## EditorJS input and links are stricter
-
-Since 3.23.0, the EditorJS parser rejects unknown or extra fields, and rendered
-links default to `rel="noopener noreferrer"`.
-`UNSAFE_EDITOR_JS_ALLOWED_URL_SCHEMES` can no longer extend accepted URL
-schemes. Deployments relying on permissive rich-text payloads or custom schemes
-must clean up that content before upgrading.
-
-## Product-type and export interfaces are deprecated
-
-Since 3.23.0, `ProductType.hasVariants` is deprecated. Products may have
-multiple variants regardless of its value, and it no longer prevents assigning
-variant attributes. `exportProducts`, `exportGiftCards`, and
-`exportVoucherCodes` are deprecated in favor of fetching GraphQL data for
-external export tooling.
-
-## Legacy digital-content API is removed
-
-Since 3.23.0, the undocumented legacy digital-content API is removed, while
-supported digital-product flows remain available.
-
-## Attribute presentation flags are removed
+### Product variant lookup
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-`filterableInStorefront`, `filterableInDashboard`, `availableInGrid`, and
-`storefrontSearchPosition` are removed from attribute fields, create/update and
-filter inputs, and related sort enum values. Storefront or Dashboard
-presentation logic must live in the client or in attribute metadata. The
-unused database columns remain temporarily.
+Replace the removed `Product.variant` field with the top-level `variant` query.
 
-## Empty attribute filters match nothing
+### Product rating API deprecation
 
-> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+The product rating API is deprecated in 3.23.34. [Change details](https://github.com/saleor/saleor/pull/19769)
 
-For page, product, and product-variant `where` filters, `attributes: null`,
-`attributes: []`, or a no-op condition such as
-`reference: { pageSlugs: {} }` returns no objects instead of silently matching
-everything.
+## Reference attributes and model selection
 
-## Product variants support stock filters
+### Reference attributes (3.22.0)
 
-> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+Use `SINGLE_REFERENCE` for an attribute that holds one referenced object. `AttributeEntityType` now accepts `CATEGORY` and `COLLECTION` as reference targets. For product and model references, configure allowed product types or model types to limit which objects can be selected.
 
-The `productVariants` query's `where` input supports `stockAvailability` and
-`stocks`, allowing filtering by stock status or quantity for a channel.
+### Model attribute filters (3.22.0)
 
-## Duplicate channel listings return a structured error
+Use `where` to filter pages by attribute values, including numbers, booleans, dates, and references. Reference filters support `containsAll` and `containsAny` for matching products, variants, categories, or collections. The new model filters are API-only in 3.22.0.
 
-> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+### Product and variant reference filters (3.22.0)
 
-When `productVariantBulkUpdate.channelListings.create` names a channel where
-the variant is already listed, the mutation returns `DUPLICATED_INPUT_ITEM`,
-recommends using `update`, and honors the selected `errorPolicy` instead of
-failing with an unhandled server error.
+Product filters can match the referenced object's ID, slug, or SKU in `REFERENCE` and `SINGLE_REFERENCE` attributes. Omit the attribute slug when filtering products or variants by reference to match across reference attributes.
 
-## The top-level variant query replaces `Product.variant`
+## Attribute permissions, presentation, and cleanup
+
+### Attribute mutation permissions follow attribute type
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-`Product.variant` is removed in favor of the top-level `variant` query.
+Grant `MANAGE_PRODUCT_TYPES_AND_ATTRIBUTES` for `PRODUCT_TYPE`, `MANAGE_PAGE_TYPES_AND_ATTRIBUTES` for `PAGE_TYPE`, and `MANAGE_CUSTOMER_TYPES_AND_ATTRIBUTES` for `CUSTOMER_TYPE` to staff and apps that operate on those attributes.
 
-## Remaining legacy digital-content surfaces are removed
+- `attributeValueCreate`, `attributeValueUpdate`, `attributeValueDelete`, and `attributeReorderValues` require the matching permission. For `attributeValueCreate`, this replaces its previous `MANAGE_PRODUCTS` requirement.
+- `attributeBulkDelete` and `attributeValueBulkDelete` require every matching permission when the call spans multiple attribute types.
+- `attributeBulkCreate` and `attributeBulkUpdate` reject attribute types that lack a permission mapping.
 
-> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
-
-The `DIGITAL_LINKS` order-email event, `DIGITAL_LINK_DOWNLOADED` customer event,
-and always-empty fulfillment-notification `digital_lines` key are removed. Use
-`physical_lines` for all fulfillment lines. GraphQL product-type `isDigital`
-fields, inputs, filters, and sorting are removed, as is the ORM field
-`ProductType.is_digital`.
-
-## Digital-content database cleanup leaves media files
+### Attribute presentation flags removed
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-The legacy `product_digitalcontent` and `product_digitalcontenturl` tables and
-related site-settings columns are dropped, but uploaded files are not deleted
-from media storage. Operators may remove the `digital_contents/` directory
-manually. The remaining `ProductType.is_digital` database column is scheduled
-for removal in 3.25.
+Remove `filterableInStorefront`, `filterableInDashboard`, `availableInGrid`, and `storefrontSearchPosition` from `Attribute` selections and from `AttributeCreateInput` and `AttributeUpdateInput`, including bulk mutations. Keep presentation settings in the client or in attribute metadata.
+
+Drop the old flags from `AttributeFilterInput` where used and drop `filterableInDashboard` from `AttributeWhereInput`. Remove the `AttributeSortField` values `FILTERABLE_IN_STOREFRONT`, `FILTERABLE_IN_DASHBOARD`, `AVAILABLE_IN_GRID`, and `STOREFRONT_SEARCH_POSITION`.
+
+### Empty attribute predicates match nothing
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+For pages, products, and product variants, `where.attributes` set to `null` or `[]` matches no objects. A predicate that builds no condition, such as `reference: { pageSlugs: {} }`, also matches nothing, so omit the attribute filter when there is no condition to apply.
+
+### Cleanup of detached file attribute values
+
+From 3.23.30, object update mutations delete detached `FILE` attribute values when a file is replaced or cleared. Clients can drop the separate, permission-restricted `attributeValueDelete` call for that cleanup.
+
+## Product and variant filtering and sorting
+
+### Product category filters include descendants (3.22.0)
+
+Filtering products by category now also returns products assigned to its subcategories.
+
+### Variant stock filters
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+Use `stockAvailability` and `stocks` in the `productVariants` query's `where` input to filter by stock status and quantity for a channel.
+
+### Product variant sorting by ID
+
+From 3.23.32, use `ProductVariantSortField.ID` to order variant results by ID.
+
+```graphql
+query {
+  productVariants(first: 10, sortBy: { field: ID, direction: ASC }) {
+    edges {
+      node { id }
+    }
+  }
+}
+```
+
+### Product sort validation
+
+In 3.23.41, the `products` query rejects a `sortBy` input that omits both `field` and `attributeId`. Supply `field` for field sorting or `attributeId` for attribute sorting. [Change details](https://github.com/saleor/saleor/pull/19799)
+
+### Product filtering by external reference
+
+From 3.23.41, filter `products` by `externalReference` to match products using identifiers from another system. [Change details](https://github.com/saleor/saleor/pull/19878)
+
+### Product variant filtering by external reference
+
+From 3.23.46, filter `productVariants` by `externalReference` to find variants using identifiers from another system. [Change details](https://github.com/saleor/saleor/pull/19905)
+
+## Variant channel updates
+
+### Duplicate channel listings in bulk variant updates
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+In `productVariantBulkUpdate`, use `channelListings.update` for a channel the variant already belongs to. Sending that channel in `channelListings.create` returns `DUPLICATED_INPUT_ITEM` and follows the selected `errorPolicy`.
+
+### Variant availability by channel
+
+From 3.23.42, toggle a product variant's availability separately for each channel. [Change details](https://github.com/saleor/saleor/pull/19795)
+
+## External identifiers for catalog and discount records
+
+### External references for catalog and discount records
+
+Use `externalReference` to associate promotions and categories with external IDs from 3.23.38, collections from 3.23.39, and vouchers from 3.23.41. [Promotion](https://github.com/saleor/saleor/pull/19830) · [Category](https://github.com/saleor/saleor/pull/19831) · [Collection](https://github.com/saleor/saleor/pull/19793) · [Voucher](https://github.com/saleor/saleor/pull/19873)
+
+## Media, translations, and thumbnails
+
+### External product image availability (3.23.0)
+
+`productMediaCreate` and `productBulkCreate` fetch images from external URLs in the background. The image URL returns HTTP 503 while the download is pending.
+
+### Image decoding pixel limit
+
+3.23.30 and 3.22.69 cap the number of pixels Saleor decodes per image. Keep image dimensions within the limit when preparing media.
+
+### Product deleted during media creation
+
+Handle `NOT_FOUND` from `productMediaCreate` if the product is deleted while the mutation is running. This error is returned from 3.23.31.
+
+### Translatable product media alt text
+
+3.23.35 adds translation support for product media alt text. [Change details](https://github.com/saleor/saleor/pull/19727)
+
+### Translatable category and collection descriptions
+
+From 3.23.42, categories and collections support translatable full descriptions. [Change details](https://github.com/saleor/saleor/pull/19850)
+
+### Thumbnail size rounding
+
+From 3.23.42, use the `sizeRounding` argument on thumbnail fields to control rounding of the requested size. [Change details](https://github.com/saleor/saleor/pull/19914)
+
+## EditorJS content and links
+
+### EditorJS payloads and rendered links (3.23.0)
+
+EditorJS rejects unknown or extra fields. `EDITOR_JS_LINK_REL` now defaults to `noopener noreferrer` for rendered links, and `UNSAFE_EDITOR_JS_ALLOWED_URL_SCHEMES` has been removed.
+
+### EditorJS links can open in a new tab
+
+In 3.23.50, the default EditorJS link configuration allows `target="_blank"`. [Change details](https://github.com/saleor/saleor/pull/20029)
+
+## Digital product migration and cleanup
+
+### Legacy digital-content API removal (3.23.0)
+
+Migrate legacy digital-content integrations to the supported digital products workflow. [Digital products recipe](https://docs.saleor.io/recipes/digital-products)
+
+### Digital product type flag removed
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+Remove `isDigital` from `ProductType` selections and `ProductTypeInput`, and remove `DIGITAL` from uses of `ProductTypeEnum` and `ProductTypeSortField`. Use metadata or attributes to classify digital products and `SHIPPING_REQUIRED` for shipping-based sorting.
+
+The ORM removes `ProductType.is_digital` in 3.24, with the column drop scheduled for 3.25.
+
+### Digital-content event and notification cleanup
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+Remove references to `OrderEventsEmailsEnum.DIGITAL_LINKS` and `CustomerEventsEnum.DIGITAL_LINK_DOWNLOADED`. In fulfillment confirmation notifications, use `physical_lines` for all fulfillment lines because `digital_lines` is removed.
+
+### Legacy digital-content data cleanup
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+The upgrade drops the `product_digitalcontent` and `product_digitalcontenturl` tables and the `automatic_fulfillment_digital_products`, `default_digital_max_downloads`, and `default_digital_url_valid_days` columns from `site_sitesettings`. Legacy uploads remain in media storage under `digital_contents/` and can be removed manually.
+
+Source batches: `3.21.0`, `3.22.0`, `3.23.0`, `upcoming-3.24`, `2026-09-saleor-saleor-release-notes`, `2026-10-saleor-saleor-release-notes`, `2026-11-saleor-saleor-release-notes`.

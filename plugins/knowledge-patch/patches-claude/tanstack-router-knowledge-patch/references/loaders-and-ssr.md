@@ -1,11 +1,10 @@
 # Loaders, Server Rendering, Hydration, and Runtime Assets
 
-## Choose background or blocking stale reloads
+## Loader revalidation, caching, and recovery
 
-A loader can use an object form with `handler` and `staleReloadMode`. Successful
-stale matches default to `'background'`, keeping existing `loaderData` visible
-during revalidation. Select `'blocking'` on the loader when navigation must
-wait for replacement data, or set `defaultStaleReloadMode` on the router.
+### Blocking stale loader reloads
+
+When a match already has successful but stale data, the default `'background'` mode keeps rendering it during revalidation. Set `staleReloadMode: 'blocking'` in the loader object to wait for fresh data, or set `defaultStaleReloadMode: 'blocking'` in `createRouter` to make that the router default.
 
 ```tsx
 export const Route = createFileRoute('/posts')({
@@ -16,132 +15,92 @@ export const Route = createFileRoute('/posts')({
 })
 ```
 
-`staleTime: Infinity` solves a different problem: it prevents the data from
-becoming stale instead of changing how an already stale reload runs.
+### Preloads with zero loader cache time
 
-## Apply loader-cache defaults and opt-outs
+Set `gcTime: 0` with `shouldReload: false` to discard unloaded loader data and load again on re-entry or a loader-key change. Preloaded matches still use `preloadGcTime`, so the first navigation can reuse the preload without reloading.
 
-Navigation results default to `staleTime: 0`. Preloads remain fresh for 30
-seconds, and unused entries are garbage-collected after 30 minutes.
-`router.invalidate()` immediately reloads active routes and marks every cached
-route stale.
+### Retrying a failed loader
 
-To discard data after a route unloads while allowing entry and dependency
-loads, combine `gcTime: 0` with `shouldReload: false`. The default
-`preloadGcTime` still allows a preload to survive until navigation.
+Use `onError` for route-loading errors and `onCatch` for errors caught by the router's `CatchBoundary`. In `errorComponent`, call `router.invalidate()` to rerun loaders and reset the boundary after a load failure. The `reset()` prop retries rendering the boundary's children.
 
-```tsx
-export const Route = createFileRoute('/posts')({
-  loaderDeps: ({ search }) => ({ page: search.page }),
-  loader: ({ deps }) => fetchPosts(deps),
-  gcTime: 0,
-  shouldReload: false,
-})
+## Server and client rendering
 
-const router = createRouter({
-  routeTree,
-  defaultPreloadStaleTime: 0,
-})
-```
+### Router SSR entries
 
-Set `defaultPreloadStaleTime: 0` when an external cache should receive and
-deduplicate every loader event.
-
-## Render with router-native SSR
-
-The standalone React SSR API is experimental. Export a shared router factory,
-then pass it with a web-standard `Request` to `createRequestHandler`. Hydrate
-the client with `RouterClient`. The default renderer supplies server memory
-history and automatically dehydrates and rehydrates resolved loader data.
+Share a router factory between the server and client. `createRequestHandler` takes a Web `Request` and prepares a handler that returns a promise for a Web `Response`. The SSR setup uses server memory history and transfers resolved loader data to `RouterClient` automatically.
 
 ```tsx
 // entry-server.tsx
-import {
-  createRequestHandler,
-  defaultRenderHandler,
-} from '@tanstack/react-router/ssr/server'
+import { createRequestHandler, defaultRenderHandler } from '@tanstack/react-router/ssr/server'
 import { createRouter } from './router'
 
 export function render({ request }: { request: Request }) {
   return createRequestHandler({ request, createRouter })(defaultRenderHandler)
 }
+```
 
+```tsx
 // entry-client.tsx
 import { RouterClient } from '@tanstack/react-router/ssr/client'
 import { hydrateRoot } from 'react-dom/client'
+import { createRouter } from './router'
 
-const router = createRouter()
-hydrateRoot(document, <RouterClient router={router} />)
+hydrateRoot(document, <RouterClient router={createRouter()} />)
 ```
 
-The handler returns a web-standard `Response`. Adapters such as Express must
-translate request and response objects at the boundary. When wrappers or
-providers must be rendered explicitly, use `renderRouterToString` with an
-explicit `RouterServer` child instead of `defaultRenderHandler`.
+Use `defaultStreamHandler` from the same server module to stream HTML and deferred loader data. Solid uses the corresponding `@tanstack/solid-router/ssr/server` and `@tanstack/solid-router/ssr/client` modules with `hydrate` from `solid-js/web`.
 
-## Stream markup and dehydration data
+### Custom SSR rendering
 
-Use the same request-handler setup with `defaultStreamHandler` to stream markup
-and dehydration data automatically. The lower-level alternative is
-`renderRouterToStream` with an explicit `RouterServer` child.
+To add server-side providers, pass your wrapped `RouterServer` as `children` to `renderRouterToStream` or `renderRouterToString`. The request handler supplies the current `request`, `responseHeaders`, and `router`.
 
 ```tsx
-import {
-  createRequestHandler,
-  defaultStreamHandler,
-} from '@tanstack/react-router/ssr/server'
+// entry-server.tsx
+import { createRequestHandler, renderRouterToStream, RouterServer } from '@tanstack/react-router/ssr/server'
+import { createRouter } from './router'
 
 export function render({ request }: { request: Request }) {
-  return createRequestHandler({ request, createRouter })(defaultStreamHandler)
+  return createRequestHandler({ request, createRouter })(({ request, responseHeaders, router }) =>
+    renderRouterToStream({
+      request,
+      responseHeaders,
+      router,
+      children: <RouterServer router={router} />,
+    }),
+  )
 }
 ```
 
-## Respect built-in serialization limits
+### SSR serialization
 
-The built-in serializer round-trips ordinary JSON data plus `undefined`,
-`Date`, `Error`, and `FormData`. It does not include `Map`, `Set`, `BigInt`, or
-other complex values. Handle those values explicitly; a general serializer
-customization mechanism remains work in progress.
+SSR payload serialization supports `undefined`, `Date`, `Error`, and `FormData` by default. Values such as `Map`, `Set`, and `BigInt` may require a custom serializer.
 
-## Defer hydration at compiler boundaries
+### Suspense around the root document
 
-TanStack Start's compiler can split `Hydrate` boundaries, preload their
-generated client chunks, preserve server-rendered fallback HTML, and replay
-interaction-triggered events after hydration. This integration supports Vite
-and Rsbuild.
+Source batch: `1.170.28`.
 
-## Hydrate router configuration before matching
+During server rendering and hydration, React Router omits its Suspense wrapper around root components that may render the HTML document.
 
-Custom router hydration runs before the first client route match. Install
-hydrated configuration, including request-specific URL rewrites, before SSR
-hydration compares route matches.
+## Hydration and runtime assets
 
-## Transform runtime SSR assets
+### Router hydration before initial matching
 
-TanStack Start SSR supports inline CSS manifests that hydrate without duplicate
-stylesheet links. `transformAssets` also supports runtime-configurable inline
-CSS and opt-in CSS URL templates.
+The router runs its custom `hydrate` callback before computing the initial client route match. Use it to install request-specific URL rewrites before the client compares its matches with the server's.
 
-## Select Rsbuild client script formats
+### Deferred hydration in Start builds
 
-Rsbuild client output uses module scripts by default and can emit IIFE output
-for classic-script environments. A `transformAssets` script callback receives
-only `{ kind: 'script', url }`. Configure script asset cross-origin behavior
-under the `script` key.
+The Start compiler can code-split deferred `Hydrate` boundaries on Vite and Rsbuild. The boundaries can preload their client chunks, preserve server-rendered fallback HTML, and replay interaction-triggered events after hydration.
 
-## Import server-safe router exports
+### Runtime SSR asset transformation
 
-The `@tanstack/react-router` root export defines a `react-server` condition that
-preserves the normal API surface while resolving `notFound` and `redirect` from
-a server-safe entry. React Server Components and server functions can continue
-to import them from the package root.
+Start can inline route CSS in the SSR response and hydrate it without inserting duplicate stylesheet links. Inline CSS is configurable at runtime, and `transformAssets` supports opt-in CSS URL templates.
 
-```tsx
-import { notFound, redirect } from '@tanstack/react-router'
-```
+### Rsbuild client script formats
 
-## Keep root document components outside Suspense
+Start emits module scripts by default on Rsbuild and supports IIFE output for environments that require classic scripts. Preloads follow the script format, cross-origin settings use the `script` key, and the script callback for `transformAssets` receives `{ kind: 'script', url }`.
 
-Since 1.170.28, root components that may render the HTML document are not
-wrapped in a Suspense boundary during SSR or hydration. The document shell
-therefore cannot be suspended at the root.
+## React Server Components
+
+### React Server Component imports
+
+Import `notFound` and `redirect` from `@tanstack/react-router` in React Server Component code. The package's `react-server` condition supplies server-safe implementations for use in server functions.

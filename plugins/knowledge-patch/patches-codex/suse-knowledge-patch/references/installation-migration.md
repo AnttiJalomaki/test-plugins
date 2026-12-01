@@ -1,117 +1,191 @@
 # Installation, Migration, and Lifecycle
 
-## Leap upgrades and lifecycle
+## Migration paths and registration
 
-For Leap 15.6, install lifecycle metadata and identify installed packages that
-are no longer maintained or are scheduled for removal:
+### HPC product and installer roles
 
-```sh
-zypper install lifecycle-data-openSUSE
-zypper lifecycle
-```
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
 
-Leap 15.5 changed the RPM/repository signing key from 2048-bit to 4096-bit RSA,
-after maintenance introduced it to 15.4. An upgrade from an older unpatched
-release may need the new key imported manually before repositories are trusted.
+SLES 15 SP6 is the sole migration target from SLE for HPC 15 SP3 through SP5 and carries forward enabled modules. Enable HPC, Development Tools, Server Applications, Web and Scripting, and Desktop Applications on SLES, then use Text Mode or Minimal System in place of the former HPC roles and select components such as `slurm` for management nodes, `slurm-node` for compute nodes, and `patterns-hpc-libraries` for login or compute nodes.
 
-Leap 16 plans annual minor releases with 24 months of community maintenance per
-release. The supported path from 15.6 uses its migration tool:
+### Supported service-pack upgrade path
 
-```sh
-zypper in opensuse-migration-tool
-```
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
 
-The same tool can also migrate to Slowroll, Tumbleweed, or SLES. The provisional
-Leap 16 series plan runs through 16.6 in 2031, with a successor expected in 2032;
-Leap Micro follows the same schedule. Leap 16 is intended to be safe past the
-2038 timestamp rollover and is source- and binary-identical with SLES 16 for
-workload development and later enterprise deployment. (leap-16.0)
+Bring the source system to its latest patch level with `zypper patch` or YaST Online Update. Reach SP5 before upgrading to SP6 unless you have an LTSS contract that covers skipping service packs.
 
-## SLES service-pack upgrades and lifecycle
+### RMT for SLE 12 client migrations
 
-Before an SLES 15 SP6 upgrade, run `zypper patch`; only the latest source patch
-level is supported. Without LTSS, reach SP5 before SP6. Service-pack skipping is
-supported only with an LTSS contract.
+SLES 15 SP6 (`sles-15-sp6-release-notes-current`).
 
-SLE for HPC is no longer separate. HPC 15 SP3-SP5 migrates to SLES 15 SP6 while
-retaining enabled modules. Enable Server Applications, Web and Scripting, HPC,
-Desktop Applications, and Development Tools; start from Text Mode or Minimal
-System because former HPC roles are gone, then explicitly select `slurm`,
-`slurm-node`, `patterns-hpc-libraries`, and other needed components.
+Use Repository Mirroring Tool (RMT) to migrate managed SLE 12 clients to SLE 15. Subscription Management Tool (SMT) leaves all installation modules enabled on migrated clients, and RMT supports mirroring SLE 12 and 15 but cannot serve SLE 11 or earlier.
 
-SLES 15 SP7 and SLES 16.0 are fully maintained through 2034-07-31. LTSS can add
-12-36 months in yearly increments, through December 2037. SLES 16's final minor,
-16.6, is planned for 48 months of general support ending in November 2035, with
-LTS and Extreme LTS extending beyond 2040. SLES for SAP Applications 16 instead
-has two years of general support followed by three years of extended support.
+### Supported migration path
 
-## Agama installation and automation
+SLES 16 migration (`sles-16-migration`).
 
-Agama replaces the deprecated YaST installer in Leap 16. It provides minimal
-network-install, full-repository, and remote PXE-client media, plus Web, CLI, and
-HTTP API front ends for unattended deployments.
+SLES 16.0 accepts only SLE 15 SP7 as a migration source and has limited migration coverage. The migration guide places broader coverage and additional source releases in 16.1. [Migration scope](https://documentation.suse.com/sles/16.0/html/SLE-differences-faq/index.html#migration-guide-sle16-migration)
 
-AutoYaST profiles have substantial schema compatibility but are not drop-in
-Agama configurations. Agama also supports JSON/Jsonnet schemas, repeated imports,
-and automated profile generation and validation. Validate generated profiles
-before installation. The later SLES 16.0 revision permits SSH public keys for
-every installer-created account. (16.0-rev-2026-08-04)
+### Distribution Migration System
 
-Agama installation images have no separate rescue system. Recover through
-another virtual console as `root`, open a terminal in the installation image, or
-append `3` to the kernel command line for runlevel 3.
+SLES 16 migration (`sles-16-migration`).
 
-The installer UI edits only existing NetworkManager connections. Use Agama CLI
-or configuration to create a connection for an unconfigured device.
+Run `run_migration` on the source host to reboot into the live migration image and upgrade over the network with Zypper. The workflow mounts the installed system and configures networking and SSH before upgrading, and returns to the original system state if preparation fails before package migration starts.
 
-Use `rd.ntp=<server>` to synchronize time before Agama starts, particularly for
-certificate validation and logs. Agama also has an `ntp` profile section;
-imported AutoYaST `ntp-client` settings convert to it and persist on the target:
+### RMT server placement
 
-```text
-rd.ntp=ntp.example.com
-```
+SLES 16 migration (`sles-16-migration`).
 
-## SLES 16 distribution migration
+Register SLES 16.0 clients against Repository Mirroring Tool (RMT) running on SLE 15, which also serves as a supported installation source. The migration guide lists RMT server hosting on SLES 16 as planned for 16.1.
 
-The Distribution Migration System replaces Unified Installer. `run_migration`
-reboots into a live image for preflight, a network Zypper upgrade, boot-loader
-finalization, and optional post-migration tasks. Migration while the source
-continues running is unsupported. SLES 16.0 accepts only SLE 15 SP7 as a source,
-with incomplete coverage; broader coverage is deferred to 16.1.
+### Leap migration destinations and tool installation
 
-SLES 16.0 clients can register to RMT, but RMT itself must run on SLE 15;
-SLES 16 hosting is expected with 16.1.
+Leap 16.0 (`leap-16.0`); Leap 16.0 (`leap-16.0-guide`).
 
-SLES 16 removes the SLE 15 module model and separate pool/update channels. Each
-minor still has its own repositories, so minor-release transitions remain
-necessary. Transactional updates are unsupported; use SLE Micro for that model.
+The `opensuse-migration-tool` supports upgrading from Leap 15 to Leap 16 and migrating to SLES, Slowroll, or Tumbleweed. Slowroll and Tumbleweed are migration options for x86 systems below Leap 16's `x86-64-v2` minimum. [Migration tool](https://github.com/openSUSE/opensuse-migration-tool)
 
-The migration tool rewrites obsolete SAP Host Agent PAM module names
-`pam_unix_auth.so`, `pam_unix_acct.so`, `pam_unix_session.so`, and
-`pam_unix_passwd.so` under `/etc/pam.d/` to `pam_unix.so` because the old links
-no longer exist.
+Install the tool on the source system with `zypper in opensuse-migration-tool`. For older Leap releases, the release notes direct users to run it from its Git checkout.
 
-## Installation network and storage behavior
+### SLES workload compatibility
 
-Allow `installer-updates.suse.com`, which replaces `updates.suse.com` for SLES
-15 SP6 installer self-updates.
+Leap 16.0 (`leap-16.0`).
 
-The SLES 15 SP6 installer no longer reuses an existing LVM layout. LUKS2 is fully
-supported in YaST Partitioner, including AutoYaST partitioning profiles.
+Leap 16 and SLES 16 share identical sources and binaries for their common base. You can develop and test workloads on Leap before deploying them on SLES.
 
-SLES 16 netboot rejects `install=`. Use:
+### Migration from Leap Micro 6.2
+
+Leap 16.1 (`2026-11-suse-linux-opensuse-release-notes`).
+
+The `opensuse-migration-tool` supports an experimental migration from Leap Micro 6.2 to Leap 16.1 in Immutable Mode. Back up the system before migrating. [Migration tool](https://github.com/openSUSE/opensuse-migration-tool)
+
+## Installation media and recovery
+
+### Partitioning on small installation disks
+
+Leap 15.6 (`leap-15.6`).
+
+The installer proposes a partition layout only when the available disk is larger than 12 GB. Use the guided partitioner to set the layout manually for smaller disks and VM images.
+
+### Installer self-update endpoint
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+Installation media now contact `installer-updates.suse.com` for self-updates. Update installer egress rules that only allow `updates.suse.com`.
+
+### Installing without registration
+
+SLES 15 SP6 (`sles-15-sp6-release-notes-current`).
+
+Use the Full Installation Medium for a disconnected install and enable the required modules manually. To use the Online Installation Medium without registration, point `install=` at the product repository or full media tree and `instsys=` at the installer image under `/boot/ARCHITECTURE/root`.
+
+### Agama installation media
+
+SLES 16 migration (`sles-16-migration`).
+
+Use the minimal image for network installation, the full image for complete repositories for all product variants, or the remote image for PXE deployments. The live installer uses dracut, systemd, and NetworkManager, with compatibility for selected `linuxrc` options.
+
+### Recovery shell from installation media
+
+SLES 16 migration (`sles-16-migration`).
+
+Boot the Agama image and open a terminal, or switch to another virtual console and log in as root. To boot directly to a text-mode recovery environment, append `3` to the installer kernel command line.
+
+### Netboot parameters
+
+SLES 16.0 (`sles-16-release-notes`).
+
+Replace the SLE 15 `install=` argument with `inst.install_url=` for the installation source and `root=live:` for the installer ISO. In an s390x online-install `parmfile`, point `root=live:` at the ISO itself and remove the obsolete `agama.install_url=` entry.
 
 ```text
-root=live:<installer-image-URL> inst.install_url=<installation-repository-URL>
+root=live:http://install.example.org/install/agama-online.iso
 ```
 
-SLES 16 uses GRUB 2.12, not BLS or `systemd-boot`. PCR-based disk unlocking on
-AMD64/Intel 64 requires TPM 2.1 or later.
+[Netboot compatibility](https://documentation.suse.com/sles/16.0/html/SLES-PXE-server/index.html#sles-pxe-server-backward-compatibility-with-sle-15) · [s390x online installation](https://documentation.suse.com/releasenotes/sles/16.0/index.html#bsc-1235858)
 
-Zypper supports parallel downloads on Leap 16. Use `zypper search-packages` to
-search enabled and disabled SLE modules through SCC or RMT:
+### Installer status over IPMI
 
-```sh
-zypper search-packages SEARCH_TERM
-```
+SLES 16.0 (`sles-16-release-notes`).
+
+The installer can report installation status over IPMI for remote provisioning.
+
+### Preconfigured Immutable Mode images
+
+Leap 16.1 (`2026-11-suse-linux-opensuse-release-notes`).
+
+The Leap download page's alternative downloads include a self-install image recommended for USB installation, preconfigured images for KVM/Xen, Hyper-V, VMware, Harvester, and cloud environments, and a fully encrypted raw disk image. [Leap downloads](https://get.opensuse.org/leap/)
+
+## Unattended installation
+
+### Agama profiles and automation
+
+SLES 16 migration (`sles-16-migration`); SLES 16.0 (`16.0-rev-2026-08-04`).
+
+Review and adjust existing AutoYaST profiles before using them with Agama, or define new profiles in JSON or Jsonnet. Agama accepts repeated configuration imports during an installation workflow.
+
+Agama supports automated generation and validation of installation profiles.
+
+### New network connections in Agama
+
+SLES 16.0 (`sles-16-release-notes`).
+
+The installer UI can configure existing NetworkManager connections only. Create connections for unconfigured interfaces through the Agama CLI or an installer profile.
+
+### Installer SSH public keys
+
+SLES 16.0 (`16.0-rev-2026-08-04`).
+
+The installer can set SSH public keys for every account created during installation.
+
+### Early-boot NTP and persistent installer settings
+
+SLES 16.0 (`16.0-rev-2026-08-04`); SLES 16.0 (`sles-16-release-notes`).
+
+NTP configuration is supported during early boot and in the Agama installer.
+
+Pass `rd.ntp=ntp.example.org` to synchronize the clock before Agama starts. Put persistent settings in the profile's `ntp` section, where Agama also imports the legacy AutoYaST `ntp-client` configuration.
+
+## Firmware and hardware requirements
+
+### Firmware and hardware requirements
+
+Leap 16.0 (`leap-16.0-guide`).
+
+The minimums are POWER10 on ppc64le, Armv8.0-A on arm64, and z14 on s390x. Legacy BIOS still boots Leap 16.0. TPM-backed full-disk encryption requires UEFI.
+
+### Firmware for new installs and migrations
+
+SLES 16 migration (`sles-16-migration`).
+
+Fresh SLES 16.0 installations default to UEFI. Legacy BIOS support is deprecated and retained for migrating existing BIOS VMs, select public cloud instances, and upgrades from SLE 15.
+
+### Supported POWER and s390x hardware
+
+SLES 16 migration (`sles-16-migration`).
+
+SLES 16 production support starts at POWER10 on `ppc64le` and z15 on `s390x`. POWER9 and z14 can boot the release outside the supported hardware range.
+
+### Boot loader and TPM-backed disk unlock
+
+SLES 16 migration (`sles-16-migration`).
+
+Target GRUB 2.12 for 16.0 boot configuration because this release does not use Boot Loader Specification entries or `systemd-boot`. For x86-64 disk unlock using PCRs, the migration guide specifies a TPM 2.1 or later chip. [Boot loader requirements](https://documentation.suse.com/sles/16.0/html/SLE-differences-faq/index.html#migration-boot-loaders)
+
+## Lifecycle and support
+
+### Maintenance and release schedule
+
+Leap 16.0 (`leap-16.0`).
+
+Leap 16.0 receives 24 months of maintenance and security updates. The announced plan calls for annual minor releases through Leap 16.6 in 2031 and a successor in 2032, with Leap Micro following the same schedule.
+
+### Enterprise support windows
+
+SLES 16 migration (`sles-16-migration`).
+
+SLES 16 minor releases are scheduled annually in November and generally receive 24 months of support with 12 months of overlap. The final minor release, 16.6, gets 48 months of general support, expected to end in November 2035. [Support windows](https://documentation.suse.com/sles/16.0/html/SLE-differences-faq/index.html#migration-changes-support)
+
+### Extended support options
+
+SLES 16 migration (`sles-16-migration`).
+
+SLES for SAP applications 16 has two years of general support followed by three years of extended support. Long-Term Support and Extreme LTS options for the SLES 16 series extend coverage beyond 2040.

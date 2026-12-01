@@ -1,68 +1,153 @@
 # CLI, API, and Extensions
 
-## Diff and resource retrieval
+## CLI commands and output
 
-Server-side diff is stable and supported in CLI workflows (3.2.0). The CLI
-also has `get-resource` for retrieving an individual resource belonging to an
-Application (3.2.0). Use the single-resource path when automation does not need
-the entire Application resource set.
+### Source-integrity CLI migration
 
-Server-side diff masks Secret data in the last-applied-configuration annotation
-and prevents CLI Secret-mask spoofing (3.3.13). Keep clients current and do not
-trust client-generated masking as proof that server output is safe.
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
 
-## Password input
+`argocd proj list` shows `SOURCE-INTEGRITY` in place of `SIGNATURE-KEYS`. Using `--signature-keys` emits a deprecation warning. [Project output #28920](https://github.com/argoproj/argo-cd/pull/28920) · [Flag warning #28941](https://github.com/argoproj/argo-cd/pull/28941)
 
-`bcrypt` prompts when `--password` is omitted, and the Argo CD password can be
-read from standard input (3.2.0). Helm registry passwords are likewise passed
-through standard input (3.3.13). Prefer prompt or stdin flows over argv, which
-can expose credentials through process inspection or shell history.
+### CLI plugins
 
-## CLI plugins
+*Source batch: 3.1.0.*
 
-The CLI supports plugins that add commands (3.1.0). Treat plugins as part of
-the CLI deployment: version, distribute, and test them alongside the CLI they
-extend.
+The Argo CD CLI can run plugins as subcommands. Put an executable named `argocd-report` on `PATH` and invoke it with `argocd report`.
 
-## Logs, exec, and port forwarding
+### Server-side diff from the CLI
 
-Pod-log search can perform case matching (3.0.0). Log access itself is subject
-to RBAC by default, so search capability does not imply permission.
+*Source batch: 3.2.0.*
 
-Pod exec and port forwarding use WebSockets instead of SPDY (3.0.0). Ensure
-every intermediary preserves the HTTP upgrade and WebSocket connection before
-diagnosing these operations as an Argo CD authorization failure.
+`argocd app diff` supports server-side diff, so CLI comparisons can use Kubernetes server-side dry runs. [Change #23978](https://github.com/argoproj/argo-cd/pull/23978)
 
-## Namespace-aware commands
+### Retrieving one managed resource
 
-ApplicationSet-in-any-namespace support is stable in 3.5.0. `argocd appset`
-commands can identify the ApplicationSet namespace, and previously missing
-`argocd app` subcommands accept `--app-namespace`. Always provide namespace
-context in automation that can encounter duplicate names.
+*Source batch: 3.2.0.*
 
-## Core-mode context
+Use `argocd app get-resource` to retrieve a single resource managed by an Application. [Change #23609](https://github.com/argoproj/argo-cd/pull/23609)
 
-The CLI honors `--kube-context` when creating its core-mode REST configuration
-(3.5.0). The application controller can also sync in core mode when
-`server.secretkey` is absent. Test both context selection and secretless core
-mode rather than applying server-mode assumptions.
+### Password input for CLI commands
 
-## Typed event-list responses
+*Source batch: 3.2.0.*
 
-Event-listing APIs return Argo CD's typed `EventList` in 3.5.0. API consumers
-that assumed an untyped Kubernetes list must decode and validate the typed
-response.
+The CLI can read an Argo CD password from standard input. For interactive hashing, run `argocd account bcrypt` without `--password` to get a password prompt. [Changes #23520](https://github.com/argoproj/argo-cd/pull/23520) and [#23906](https://github.com/argoproj/argo-cd/pull/23906)
 
-## Authenticated extension identity
+### Status-free administrative exports
 
-The server forwards the authenticated user's ID to extensions in a request
-header (3.2.0). Use the forwarded identity only inside the authenticated Argo
-CD server's trust boundary; an extension directly reachable by clients must
-not treat a spoofable copy of the header as equivalent authentication.
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
 
-## UI extensions
+`argocd admin export` can omit resource `status` fields from the exported state. [Change #29219](https://github.com/argoproj/argo-cd/pull/29219)
 
-The UI uses React 19 in 3.5.0, and `ReactJSXRuntime` is exposed as a global for
-extension integration. Upgrade custom UI extensions using their React 19
-guidance and test runtime/global assumptions before deploying them with the
-new UI.
+### Application deletion output
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-1.*
+
+Argo CD 3.4.13 and 3.5.7 print the Application deletion message only in text output, keeping structured output parseable. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.7)
+
+## CLI login and connectivity
+
+### Configurable CLI SSO host
+
+*Source batch: 3.2.0.*
+
+Use `--sso-host` on `argocd login --sso` to configure the host for the local OAuth2 callback. [Change #22784](https://github.com/argoproj/argo-cd/pull/22784)
+
+```sh
+argocd login argocd.example.com --sso --sso-host localhost
+```
+
+### Client certificates across CLI requests
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+When you supply a client certificate to `argocd login`, the CLI persists and reuses it for later requests. [Change #29781](https://github.com/argoproj/argo-cd/pull/29781)
+
+### Headers on CLI token refresh
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-1.*
+
+The Argo CD CLI in 3.4.13 and 3.5.7 sends the values supplied through `--header` when refreshing an expired auth token. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.7)
+
+### Proxy environment for CLI gRPC-Web
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-1.*
+
+The Argo CD CLI honors `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` for gRPC-Web connections in 3.3.19, 3.4.13, and 3.5.7. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.7)
+
+```sh
+HTTPS_PROXY=http://proxy.example.com:3128 argocd --grpc-web app list
+```
+
+### Cluster registration through a proxy
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+Use `--server-proxy-url` on `argocd cluster add` to set the proxy URL for a managed cluster's API server. [Change #28134](https://github.com/argoproj/argo-cd/pull/28134)
+
+```sh
+argocd cluster add staging --server-proxy-url http://proxy.example.com:3128
+```
+
+## API response and routing compatibility
+
+### Event-listing API response type
+
+*Source batch: 3.5.0.*
+
+The event-listing APIs now return Argo CD's typed `EventList`. Generated clients need to account for the response type change. [Change #26322](https://github.com/argoproj/argo-cd/pull/26322)
+
+### Kubernetes event counts and timestamps
+
+*Source batch: 2026-10-argoproj-argo-cd-release-notes.*
+
+The Argo CD API server in 3.5.5 populates counts and timestamps for events from `events.k8s.io`. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.5)
+
+### Cluster configuration hash
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+The Cluster API includes a `configHash` field that clients can use to detect configuration changes. [Change #27657](https://github.com/argoproj/argo-cd/pull/27657)
+
+### Manifest generation interruption status
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-1.*
+
+In Argo CD 3.5.7, the API server preserves the gRPC status code when manifest generation is interrupted, so clients can handle the interruption by status code. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.7)
+
+### Escaped URLs in write-repository routes
+
+*Source batch: 2026-10-argoproj-argo-cd-release-notes.*
+
+Argo CD 3.3.16 and 3.5.5 correct routing for escaped URLs on the write-repository and write-repository credential endpoints. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.5)
+
+### API response caching
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-3.*
+
+The API server adds no-cache headers to API responses in 3.4.15, 3.5.9, and 3.6.3. [3.6.3 release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.6.3)
+
+## Extensions and web endpoints
+
+### Authenticated user identity for extensions
+
+*Source batch: 3.2.0.*
+
+The API server forwards the authenticated user ID in a request header to proxy extensions. Extension backends can use that identity to associate requests with Argo CD users. [Change #24356](https://github.com/argoproj/argo-cd/pull/24356)
+
+### React 19 for UI extensions
+
+*Source batch: 3.5.0.*
+
+The web UI moves to React 19, which changes the runtime that Argo CD UI extensions load into. [Change #27091](https://github.com/argoproj/argo-cd/pull/27091)
+
+### Web UI subpaths
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+Argo CD 3.6.1 restores `--rootpath` and `--basehref` handling in the web UI for installations served under a URL prefix. [Change #30768](https://github.com/argoproj/argo-cd/pull/30768)
+
+### Disabling Swagger UI
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+The Argo CD server provides an option to disable its Swagger UI endpoint. [Change #28717](https://github.com/argoproj/argo-cd/pull/28717)

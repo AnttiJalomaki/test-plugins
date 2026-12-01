@@ -1,49 +1,30 @@
 # Blocks and CLI
 
-## Official registry blocks (2.0.0)
+## Optional feature blocks
 
-The official registry names are:
+### Official registry blocks (2.0.0)
 
-- `reviews`;
-- `product-import-export`;
-- `team-management`;
-- `wishlist`;
-- `vendor-notifications`;
-- `algolia`;
-- `requests`; and
-- `vendor-chat`.
+Install optional features by registry ID. The official registry includes `reviews`, `product-import-export` (bulk product CSV), `team-management`, `wishlist`, `vendor-notifications`, `algolia`, `requests` (request and quotation workflows), and `vendor-chat` (real-time vendor messaging).
 
-Each block may install its backend, API, and panel-extension pieces together.
+## Registry commands, templates, and type generation
 
-## CLI lifecycle (2.0.0)
+### Block and registry CLI (2.0.0)
 
-`@mercurjs/cli` manages:
-
-- project creation;
-- registry discovery;
-- block installation and comparison;
-- route type generation; and
-- custom registry builds.
-
-The available commands shown for these workflows are:
+The `mercurjs` CLI initializes block configuration, searches and inspects registry entries, installs blocks, compares local source with the registry, and generates TypeScript types from API routes.
 
 ```bash
-bunx @mercurjs/cli create my-marketplace
 mercurjs init
 mercurjs search -q "payment"
 mercurjs view reviews
 mercurjs add reviews wishlist vendor-chat
 mercurjs diff reviews
 mercurjs codegen
-mercurjs build
 ```
 
-## Project templates (2.0.0)
+The `basic` template scaffolds a marketplace with both panels, `registry` scaffolds a custom registry, and `plugin` scaffolds a reusable Medusa plugin. Run `mercurjs build` in a registry project to build it.
 
-The available templates are:
+## Project-local guides
 
-| Template | Purpose |
-| --- | --- |
-| `basic` | A marketplace with both panels |
-| `registry` | Distribution of blocks |
-| `plugin` | Reusable Medusa plugins |
+### Project-local migration and development guides (2.0.0)
+
+Templates include `.ai/skills/migration-guide` for 1.x to 2.0 migration procedures. The same directory contains guides for the CLI and blocks (`mercur-cli`, `mercur-blocks`) and panel conventions (`medusa-ui-conformance`, `admin-page-ui`, `admin-form-ui`, `admin-tab-ui`).

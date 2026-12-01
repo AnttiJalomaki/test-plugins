@@ -1,224 +1,195 @@
 # Gradle 9 Migration
 
-Apply this checklist to the 9.0 migration batch (`9.0.0-upgrade`) before
-adopting later features.
+## Runtime and plugin requirements
 
-## Runtime, language, and plugin floors
+### JVM requirements for Gradle clients (9.0.0-upgrade)
 
-### Separate the daemon JVM from build toolchains
+The Gradle daemon requires JVM 17 or newer. The Wrapper, command-line launcher, Tooling API client, and TestKit can still run on JVM 8 and start a build using a newer JVM.
 
-The daemon requires Java 17 or newer. The Wrapper and command-line launcher,
-Tooling API, and TestKit can start on Java 8, but must locate a Java 17+ JVM to
-execute a build. Compilation, tests, and workers can continue targeting older
-Java through toolchains.
+### Runtime floors for DSL-authored plugins (9.0.0-upgrade)
 
-### Compile against the current Kotlin DSL baseline
+Plugins built with Gradle 9 using the Kotlin DSL require Gradle 8.11 or later by default because they publish Kotlin 2 metadata. Target an earlier Kotlin 1.x version to support older Gradle releases. Plugins built with the Groovy DSL require Gradle 7.0 or later.
 
-Gradle embeds Kotlin 2.2.0 and uses language version 2.2 for scripts, build
-logic, and plugins. Kotlin language versions 1.4 through 1.7 are unsupported.
-Script-instance labels such as `this@Build_gradle` no longer compile; use
-`project`, `settings`, or `gradle` according to scope.
+### Minimum supported plugin versions (9.0.0-upgrade)
 
-### Recompile and test Groovy plugins
+Gradle 9.0.0 raises the minimum supported Kotlin Gradle Plugin to `2.0.0`, Android Gradle Plugin to `8.4.0`, and Gradle Enterprise plugin to `3.13.1`.
 
-Gradle embeds Groovy 4.0.27 with its package/module changes and delegate-first
-dynamic lookup. Groovy 3-compiled plugin code can fail to resolve `super` calls.
-Dynamically compiled closures inherited from a parent can lose access to the
-parent's private members; `@CompileStatic` avoids that lookup issue.
+## Kotlin DSL migration
 
-### Meet plugin compatibility floors
+### Kotlin DSL script labels (9.0.0-upgrade)
 
-- Kotlin DSL plugins built with Gradle 9 require Gradle 8.11 or newer unless
-  explicitly compiled against Kotlin 1.x.
-- Groovy DSL plugins built with Gradle 9 require Gradle 7.0 or newer.
-- Use Kotlin Gradle Plugin 2.0.0+, Android Gradle Plugin 8.4.0+, and Gradle
-  Enterprise Plugin 3.13.1+.
+Replace references to the script target through `this@Build_gradle`, `this@Settings_gradle`, and `this@Init_gradle` with `project`, `settings`, and `gradle`, respectively. Rename or capture top-level declarations that those labels were used to disambiguate.
 
-### Move native toolchains out of the software model
+### Gradle API nullability and non-null type arguments
 
-C++ and Swift plugins no longer use the software-model plugin infrastructure.
-Move `toolChains` configuration out of `model {}` and configure it at the top
-level.
+(9.0.0-update-2) The Gradle API uses JSpecify nullability annotations. Kotlin build logic and plugins can encounter stricter compile-time checks for nullable Gradle API parameters and return values.
 
-### Apply toolchains for plugin validation
-
-`ValidatePlugins` requires Java Toolchains. Apply `jvm-toolchains` when no Java
-or other JVM plugin already supplies that infrastructure:
+(gradle-9-upgrade) Gradle's JSpecify annotations enforce non-null type arguments on APIs such as `Provider<T>` and `Property<T>`. Add an `Any` bound to generic Kotlin extensions and represent optional values with an unset `Property<String>`, which callers can read with `orNull`.
 
 ```kotlin
-plugins {
-    id("jvm-toolchains")
+fun <T : Any> Provider<T>.isConfigured(): Boolean = isPresent
+```
+
+### JVM target for the Kotlin DSL plugin (gradle-9-upgrade)
+
+`kotlinDslPluginOptions.jvmTarget` has been removed. Set a Java toolchain in the build that applies `kotlin-dsl` to select the target JVM version.
+
+```kotlin
+java {
+    toolchain.languageVersion.set(JavaLanguageVersion.of(17))
 }
 ```
 
-## Project layout and lifecycle
+### Kotlin DSL string-based object lookup (gradle-9-upgrade)
 
-### Make included-project directories valid
+Replace the removed `"name"()` lookup for tasks and other domain objects with `named("name")`, for example `val checkTask = tasks.named("check")` in a project that applies `base`.
 
-Each project included from settings must map to an existing, writable directory
-that is actually a directory. Invalid mappings fail during configuration.
+### Legacy Kotlin DSL configuration accessors (9.0.0-upgrade)
 
-### Wire custom artifacts explicitly
+The eager configuration accessors retained for older plugin binaries are gone. Recompile affected plugins using provider access such as `configurations.compileClasspath.get().files`.
 
-When `ear`, `war`, and `java` are combined, `assemble` builds all corresponding
-artifacts and `archives` contains all of them. A custom visible configuration,
-however, no longer adds its outgoing artifact to either lifecycle. Wire both:
+### Catalog libraries and bundles in plugin blocks (9.0.0-upgrade)
 
-```kotlin
-tasks.named("assemble") {
-    dependsOn(special.artifacts)
-}
-configurations.named("archives") {
-    outgoing.artifact(specialJar)
-}
+Referencing version catalog libraries or bundles in a Kotlin DSL `plugins { }` block now fails. Declare those dependencies in `dependencies { }`.
+
+### Explicit Develocity plugin application (9.0.0-upgrade)
+
+Replace the removed Kotlin settings DSL shorthand `gradle-enterprise` with an explicit plugin ID and version, for example `plugins { id("com.gradle.develocity") version "4.0.2" }`.
+
+## Groovy runtime and closure behavior
+
+### Boxed Boolean getters in Groovy (9.0.0-upgrade)
+
+Gradle embeds Groovy 4.0.27, which stops treating `isX()` getters returning boxed `Boolean` as bean properties. Gradle's own property handling accepts them through Gradle 9.
+
+### Dynamic lookup in Groovy closures (9.0.0-upgrade)
+
+A `DELEGATE_FIRST` closure now tries the delegate's dynamic methods and properties before checking the owner's declared methods. Qualify an ambiguous reference with `owner.`, `this.`, or `super.` as appropriate.
+
+### Inherited Groovy closures and private members (9.0.0-upgrade)
+
+A closure defined in a superclass can lose access to that class's private members when used through a subclass. Apply `@CompileStatic` to the declaring class to avoid dynamic lookup.
+
+### Groovy 3 plugin super calls (9.0.0-upgrade)
+
+Plugins compiled with Groovy 3 can fail to resolve `super` calls at runtime under the Groovy 4 runtime in Gradle 9.
+
+### Bundled Groovy modules (9.0.0-upgrade)
+
+Gradle removed `groovy-test`, `groovy-console`, and `groovy-sql` from its distribution and `localGroovy()`. Declare any modules your code uses as explicit dependencies.
+
+## Removed plugin APIs and model configuration
+
+### Removed plugin conventions (gradle-9-upgrade)
+
+Gradle 9 removes the `Convention` API, including `Project.getConvention()` and `Task.getConvention()`. Move base plugin settings to the `base` extension, such as `base { archivesName.set("app") }`, and move settings from the WAR, EAR, and project-report conventions onto the corresponding tasks.
+
+### Removed collection utilities (gradle-9-upgrade)
+
+Replace calls to the removed `org.gradle.util.CollectionUtils` with standard collection operations in the plugin's implementation language.
+
+### Groovy and Scala source directory sets (gradle-9-upgrade)
+
+Replace the removed `GroovySourceSet` and `ScalaSourceSet` interfaces with the source set extensions of type `GroovySourceDirectorySet` and `ScalaSourceDirectorySet`.
+
+```java
+sourceSet.getExtensions().getByType(GroovySourceDirectorySet.class)
+    .setSrcDirs(java.util.Collections.singletonList("src/customGroovy"));
 ```
 
-### Remove alternate build-layout options
+### Scala incremental analysis configurations (gradle-9-upgrade)
 
-The `-c`/`--settings-file` and `-b`/`--build-file` options,
-`GradleBuild.buildFile`, `Convention`, `Project.getConvention()`, and
-`Task.getConvention()` are removed. Use the standard build layout and extension
-objects. Configure `war` and `ear` tasks directly; use the `base` extension for
-base-plugin properties.
+Gradle 9 removes the `incrementalScalaAnalysisFor` configurations created by the Scala plugins. Remove custom build logic that looks for these configurations by name.
 
-## Archives, publications, and signing
+### Groovy-compatible configuration methods in plugins (9.0.0-upgrade)
 
-### Account for reproducible archive defaults
+`ConfigureUtil` and `ClosureBackedAction` have been removed. Declare a configuration method with a single `Action<T>` argument on an object created through `ObjectFactory.newInstance(...)` and Gradle generates a Groovy closure overload. For an existing closure, use `project.configure(target, closure)`.
 
-`Jar`, `Ear`, `War`, `Zip`, and other `AbstractArchiveTask` types now sort
-entries deterministically, use fixed timestamps, and assign `0755` to
-directories and `0644` to files. Opt back into filesystem metadata only when a
-consumer requires it:
+### Changes to Gradle API subclassing (9.0.0-upgrade)
+
+Gradle's `@Inject` getters are now abstract, so declare custom subclasses that inherit them abstract as well. `AndSpec.and` and `GenerateBuildDashboard.aggregate` are now final, and overriding them causes a runtime failure.
+
+### Java toolchains for plugin validation (9.0.0-upgrade)
+
+A standalone `ValidatePlugins` task requires the toolchains plugin. Apply it with `plugins { id("jvm-toolchains") }` when a JVM plugin such as `java-library` has yet to apply it.
+
+### Legacy software model reports (9.0.0-upgrade)
+
+The `model` and `component` report tasks are added only in projects that apply a rule-based plugin.
+
+### IDEA module test directories (9.0.0-upgrade)
+
+Replace `testSourceDirs` and `testResourceDirs` on the IDEA plugin's `IdeaModule` with `testSources` and `testResources`.
+
+### C++ and Swift toolchain configuration (9.0.0-upgrade)
+
+For the C++ and Swift application and library plugins, move `toolChains { }` from `model { }` to the top level of the build script.
+
+## Project directories, task APIs, and cleanup
+
+### Included project directories (gradle-9-upgrade)
+
+Gradle fails during configuration if an included project's directory is missing, read-only, or points to a file. Create the directory before configuration or set `project(":child").projectDir = file("modules/child")` in settings to point to an existing writable directory.
+
+### External process helpers (gradle-9-upgrade)
+
+Gradle 9 removes `Project.exec`, `Project.javaexec`, and their counterparts in build, settings, and init scripts. Inject `ExecOperations` for process calls in task actions, or use `providers.exec` and `providers.javaexec` to expose process output as a lazy build input.
 
 ```kotlin
-tasks.withType<AbstractArchiveTask>().configureEach {
-    isReproducibleFileOrder = false
-    isPreserveFileTimestamps = true
-    useFileSystemPermissions()
-}
+val gitVersion = providers.exec {
+    commandLine("git", "--version")
+}.standardOutput.asText
 ```
 
-### Stop late mutation of publication metadata
+### Custom build files in GradleBuild tasks (9.0.0-upgrade)
 
-Changing Gradle Module Metadata after an eagerly created publication has been
-populated from the same component is an error, not a warning. The signing plugin
-uses the OpenPGP signature version of the key, including version 6 rather than
-always emitting version 4.
+The `GradleBuild.buildFile` property has been removed. The task now uses the standard build file layout.
 
-## Tests and quality tools
+### Output file for WriteProperties (gradle-9-upgrade)
 
-### Configure every custom `Test` task input
-
-A newly registered `Test` task no longer inherits the built-in `test` source
-set's classes or runtime classpath. A task relying on that convention can run no
-tests silently. Configure both values or model the target as a JVM test suite:
+The `WriteProperties` task now requires `destinationFile` instead of the removed `outputFile` property.
 
 ```kotlin
-val test by testing.suites.existing(JvmTestSuite::class)
-tasks.register<Test>("otherTest") {
-    testClassesDirs = files(test.map { it.sources.output.classesDirs })
-    classpath = files(test.map { it.sources.runtimeClasspath })
-}
-```
-
-### Decide whether zero discovered tests are valid
-
-When test sources exist and no filters apply, a task that discovers no tests
-fails. This exposes test-framework mismatches. Set
-`failOnNoDiscoveredTests = false` on `AbstractTestTask` only when the empty
-discovery result is intentional.
-
-### Review updated tool defaults
-
-Defaults are Checkstyle 10.24.0, CodeNarc 3.6.0, PMD 7.13.0, JUnit Jupiter
-5.12.2, TestNG 7.11.0, and Spock 2.3. Gradle's JGit is 7.2.1 and can use an SSH
-agent.
-
-## Plugin API source changes
-
-### Update for JSpecify nullability
-
-The public API uses JSpecify instead of JSR-305. Kotlin 2.1+ enforces generic
-bounds more precisely: extensions on `Provider<T>` commonly need `T : Any`,
-`Property<String?>` is invalid, and nullable values cannot be passed where an
-API declares `Map<String, *>`.
-
-```kotlin
-fun <T : Any> Provider<T>.someExtension() = get()
-```
-
-### Update changed plugin signatures
-
-Classes extending Gradle types with `@Inject` getters must be abstract.
-`ConfigurationVariant.getDescription()` returns `Property<String>` rather than
-`Optional<String>`. Exhaustive logic over `ComponentIdentifier` must accept
-`RootComponentIdentifier` and future unknown subtypes.
-
-### Replace direct API removals
-
-- `JvmVendorSpec.IBM_SEMERU` -> `JvmVendorSpec.IBM`
-- `IdeaModule.testSourceDirs`/`testResourceDirs` ->
-  `testSources`/`testResources`
-- `WriteProperties.outputFile` -> `destinationFile`
-- `GroovySourceSet`/`ScalaSourceSet` -> `GroovySourceDirectorySet`/
-  `ScalaSourceDirectorySet`
-- integer Unix-mode copy APIs -> `FilePermissions` or
-  `ConfigurableFilePermissions`
-
-## Kotlin and Groovy DSL removals
-
-### Remove obsolete Kotlin DSL shortcuts
-
-- Replace `"name"()` domain-object references with `named("name")`.
-- Explicitly dereference providers instead of eager access such as
-  `configurations.compileClasspath.files`.
-- Do not access `libraries` or `bundles` entries from `plugins {}`.
-- Replace `kotlinDslPluginOptions.jvmTarget` with a Java toolchain.
-
-### Apply Develocity by explicit ID
-
-The Kotlin DSL `` `gradle-enterprise` `` shorthand is removed. Apply the
-renamed plugin explicitly, or temporarily use the deprecated
-`com.gradle.enterprise` ID:
-
-```kotlin
-plugins {
-    id("com.gradle.develocity") version "4.0.2"
+tasks.register<WriteProperties>("writeAppProperties") {
+    destinationFile.set(layout.buildDirectory.file("generated/app.properties"))
+    property("mode", "production")
 }
 ```
 
-### Replace removed Groovy conveniences
+### Copy and file-tree permission APIs (gradle-9-upgrade)
 
-`groovy-test`, `groovy-console`, and `groovy-sql` are no longer bundled or
-provided by `localGroovy`; add dependencies explicitly. The
-`org.gradle.util.CollectionUtils`, `ConfigureUtil`, and `ClosureBackedAction`
-types are removed. Plugin DSLs should expose methods accepting `Action` instead
-of Closure-specific APIs.
+Replace `fileMode` and `dirMode` assignments with `filePermissions { ... }` and `dirPermissions { ... }`. Use `FileTreeElement.getPermissions()` when reading permissions and `FileCopyDetails.permissions { ... }` to change them for an individual copy entry.
 
-## Configuration Cache and cleanup
-
-### Register task-completion listeners through services
-
-With Configuration Cache, `onTaskCompletion` listeners must be providers from a
-registered build service. Unsupported providers are cache problems rather than
-silently ignored. Incompatible tasks discard the cache entry even with
-`org.gradle.configuration-cache.problems=warn`. As a temporary escape hatch:
-
-```properties
-org.gradle.configuration-cache.unsafe.ignore.unsupported-build-events-listeners=true
+```kotlin
+tasks.register<Copy>("stageScripts") {
+    from("src/scripts")
+    into(layout.buildDirectory.dir("staged-scripts"))
+    eachFile { permissions { unix("rwxr-xr-x") } }
+}
 ```
 
-### Move cache cleanup to Gradle User Home settings
+### Stale class files outside the build directory (9.0.0-upgrade)
 
-`org.gradle.cache.cleanup` no longer disables cleanup, and
-`buildCache.local.removeUnusedEntriesAfterDays` no longer controls local
-build-cache retention. Configure both through Gradle User Home cache-cleanup
-settings in an init script.
+Gradle stops deleting stale source-set class files outside the build directory. Builds that direct class output elsewhere must manage that cleanup.
 
-## Process execution
+### Cache cleanup configuration (9.0.0-upgrade)
 
-### Replace project-level process helpers
+`org.gradle.cache.cleanup` and `buildCache.local.removeUnusedEntriesAfterDays` have been removed. Control automatic cleanup and unused local build cache retention through Gradle User Home cache cleanup settings in an init script.
 
-`Project.exec`, `Project.javaexec`, and their Kotlin and Groovy script-level
-counterparts are removed. Build logic and plugins must use an appropriate task
-type or injected execution service instead.
+## Deprecations and parent-project lookup
+
+### Implicit lookup in parent projects (9.6.0)
+
+Gradle now warns when a property or method lookup resolves through a parent project, including property lookups through `findProperty()`, `property()`, and `hasProperty()`. Gradle 10 removes this fallback. Migrate shared values to `gradle.properties`, move shared logic into convention plugins, or use explicit references, then enable the removal early in `settings.gradle` or `settings.gradle.kts`.
+
+```kotlin
+enableFeaturePreview("NO_IMPLICIT_LOOKUP_IN_PARENT_PROJECTS")
+```
+
+### Reporting path helper deprecation (9.1.0-update-2)
+
+Gradle deprecates `ReportingExtension.file(String)`, the helper for resolving paths relative to the reports directory. [Gradle issue #33970](https://github.com/gradle/gradle/issues/33970)
+
+### Forked JVM argument setter deprecation (9.1.0-update-2)
+
+Gradle deprecates the `JavaForkOptions.setAllJvmArgs(...)` overloads that replace the full JVM argument list for a forked process. [Gradle issue #33016](https://github.com/gradle/gradle/issues/33016)

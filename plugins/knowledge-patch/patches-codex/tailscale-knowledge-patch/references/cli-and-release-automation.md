@@ -1,127 +1,147 @@
 # CLI and Release Automation
 
-## CLI compatibility
+## Command compatibility and scripting
 
-### Configuration commands (since 1.80.0)
+### Configuration CLI stability (1.80.0)
 
-`tailscale configure` and its subcommands are no longer alpha, except
-`tailscale configure kubeconfig`. The Standalone macOS client also provides
-these programmatic system-extension controls:
+The `tailscale configure` command and its subcommands graduate from alpha, with `tailscale configure kubeconfig` as the sole alpha subcommand.
 
-```console
-tailscale configure sysext activate
-tailscale configure sysext deactivate
-tailscale configure sysext status
+### Interactive CLI confirmation (1.88.1)
+
+The CLI asks for `y/n` confirmation before significant actions. Account for the prompt when scripting commands that perform those actions.
+
+### Duplicate flags and container DNS settings (1.84.0)
+
+The CLI rejects command lines that repeat a flag starting in v1.84.0. Docker image v1.84.2 restores support for passing `--accept-dns` through `TS_EXTRA_ARGS`, which broke under the stricter parsing.
+
+```yaml
+environment:
+  TS_EXTRA_ARGS: "--accept-dns"
 ```
 
-### Duplicate flags and containers (since 1.84.0)
+### Disconnect reason flag (1.84.0)
 
-Commands reject multiple occurrences of the same flag. Audit command builders
-that combine defaults, user options, and environment variables. This parsing
-change initially prevented container image 1.84.0 from setting `--accept-dns`
-through `TS_EXTRA_ARGS`; image 1.84.2 restores that usage.
-
-### Interactive confirmation (since 1.88.1)
-
-Significant actions may prompt for `y/n` confirmation. An invocation that was
-previously unattended may now wait for input, so test automation around each
-affected command.
-
-### Machine-readable DNS output (since 1.96.2)
-
-Both DNS inspection commands accept `--json`:
+Use `tailscale down --reason` to supply a reason for disconnecting.
 
 ```console
-tailscale dns query example.internal --json
+tailscale down --reason "Network maintenance"
+```
+
+### Device tag changes from the CLI (1.98.1)
+
+Version 1.98.9 fixes unexpected logout when changing a device tag from the CLI.
+
+## Inspecting and waiting for node resources
+
+### Current node preferences (1.102.2)
+
+Run `tailscale get` to read the current node's preferences in v1.102.1 and later.
+
+### Current user and device (1.102.2)
+
+Run `tailscale whoami` to inspect both the current user and device in v1.102.1 and later.
+
+### Services visible to a node (1.102.2)
+
+Run `tailscale service list` to show the Tailscale Services visible to the current node in v1.102.1 and later.
+
+### Local device name in status output (1.102.2)
+
+In v1.102.1, `tailscale status --peers=false` includes the current device name.
+
+### JSON output for DNS commands (1.96.2)
+
+Pass `--json` to `tailscale dns query` or `tailscale dns status` for machine-readable output.
+
+```console
+tailscale dns query --json example.com
 tailscale dns status --json
 ```
 
-### Readiness and address assertions (since 1.96.2)
+### Waiting for bindable resources (1.96.2)
 
-Use `tailscale wait [flags]` to wait until Tailscale resources are available
-for binding. Use `tailscale ip --assert=<specific-ip-address>` to fail unless
-the supplied address matches one of the node's Tailscale IP addresses.
+Use `tailscale wait` before starting an application that needs to bind to a Tailscale resource. The command waits for the resource to become available for binding.
+
+### Asserting a node IP (1.96.2)
+
+Use `tailscale ip --assert` to check that a specific address is among the node's Tailscale IPs.
 
 ```console
-tailscale wait
-tailscale ip --assert=100.64.0.1
+tailscale ip --assert=100.64.0.10
 ```
 
-### Release-candidate track (since 1.96.2)
+## GitHub Action runners and lifecycle
 
-The `release-candidate` track works with both version checks and updates:
+### GitHub Action runner support (1.82.0)
+
+The GitHub Action is generally available on macOS and Windows runners.
+
+### GitHub Action runner requirement (1.88.1)
+
+GitHub Action v4.0.0 uses a JavaScript action runtime and requires runners that can install Node.js 24.
+
+### GitHub Action binary caching and its default
+
+(1.82.0) Set the GitHub Action's `use-cache` input to `'true'` to cache the Tailscale binaries.
+
+(1.88.1) GitHub Action v4.0.0 enables Tailscale binary caching by default.
+
+### GitHub Action tailnet connectivity check (1.88.1)
+
+GitHub Action v4.0.0 accepts a `ping` input to check whether the runner can reach a tailnet device.
+
+```yaml
+with:
+  ping: my-node.my-tailnet.ts.net
+```
+
+### GitHub Action DNS on macOS (1.88.1)
+
+GitHub Action v4.0.0 configures DNS on macOS runners so they can resolve full tailnet device names such as `my-node.my-tailnet.ts.net`.
+
+### GitHub Action ephemeral node cleanup (1.88.1)
+
+GitHub Action v4.0.0 logs the ephemeral node out at the end of the CI run, removing it from the tailnet immediately.
+
+### GitHub Action process cleanup (1.90.1)
+
+GitHub Action v4.0.3 stops background client processes when the CI job finishes.
+
+### GitHub Action OAuth tags (1.90.1)
+
+GitHub Action v4.0.3 validates that tags are specified when using an OAuth client.
+
+### GitHub Action status output (1.88.1)
+
+From v4.0.1, the GitHub Action omits `tailscale status` output from the runner console.
+
+## Release channels and public availability
+
+### Release-candidate CLI track (1.96.2)
+
+Use the `release-candidate` track to check for or install release-candidate builds from the CLI.
 
 ```console
 tailscale version --track=release-candidate
 tailscale update --track=release-candidate
 ```
 
-This lets automation inspect or install release-candidate builds without
-confusing them with the stable track.
+### macOS release-candidate channel (1.94.1)
 
-### Local inspection commands (since 1.102.2)
+Select the release-candidate channel in **About > Release Channel** to install and automatically update to release-candidate builds.
 
-Use the dedicated commands rather than reconstructing local state:
+### Stable releases and testing-only builds
 
-```console
-tailscale get
-tailscale whoami
-tailscale service list
-```
+(1.88.1) Version 1.88.0 was internal-only. Version 1.88.1 is the first public release in the 1.88 line.
 
-They report the node's preferences, user and device identity, and visible
-Tailscale Services. `tailscale status --peers=false` now also includes the
-current device name.
+(1.90.1) Version 1.90.0 was a release candidate for testing. Version 1.90.1 starts the stable 1.90 line.
 
-## Automation integrations
+(1.92.1) Version 1.92.1 starts the stable 1.92 line. Version 1.92.0 was a release candidate intended for testing.
 
-### GitHub Action runners and caching (since 1.82.0)
+(1.94.1) Version 1.94.1 starts the stable 1.94 line. Version 1.94.0 was a release candidate intended for testing.
 
-The Tailscale GitHub Action is generally available on macOS and Windows
-runners. Set `use-cache` to the string `'true'` to cache Tailscale binaries:
+(1.96.2) Version 1.96.2 starts the stable 1.96 line. Versions 1.96.0 and 1.96.1 were release candidates for testing.
 
-```yaml
-with:
-  use-cache: 'true'
-```
+### Client release availability (2026-10-tailscale-release-notes)
 
-## Release boundaries and rollout hazards
-
-### Android 1.82 release line
-
-Android 1.82.0 was delayed to 1.82.1. Versions 1.82.1 and 1.82.4 are
-Android-only; 1.82.2 and 1.82.3 were internal-only. Do not infer equivalent
-availability across platforms from these version numbers.
-
-### Halted 1.86 rollout
-
-The 1.86.0 rollout was halted for macOS on July 25, 2025, and for every
-platform on July 28 because of regressions. Versions 1.86.1 and 1.86.3 were
-internal-only. Version 1.86.2 fixes a macOS state-file read failure that could
-require device re-approval. Version 1.86.4 fixes a fresh-install Standalone
-macOS crash when `EncryptState` is enabled.
-
-### Internal 1.88 build
-
-Version 1.88.0 was internal-only. Use 1.88.1 when referring to the stable
-client line.
-
-### Stable release boundaries
-
-- 1.90.0 was a release candidate intended only for testing; 1.90.1 is stable.
-- 1.92.0 was a release candidate intended only for testing; 1.92.1 is stable.
-- 1.94.0 was a release candidate intended only for testing; 1.94.1 is stable.
-- 1.96.0 and 1.96.1 were release candidates intended only for testing;
-  1.96.2 is stable.
-- 1.98.0 was a release candidate intended only for testing.
-
-### Withdrawn Linux 1.98.1 build
-
-The Linux 1.98.1 release was withdrawn because of a regression in its
-interaction with MagicDNS, pending a fix. Do not use its presence on another
-platform as evidence that the Linux build is safe to roll out.
-
-### Funnel repair in 1.102.2
-
-Version 1.102.2 restores incoming Funnel connections that failed in 1.102.1.
-Pin at least the repaired build when the deployment depends on Funnel.
+Version 1.104.3 was internal-only. Version 1.104.4 ships the Tailscale SSH Unix socket forwarding and session memory fixes (TS-2026-014, TS-2026-015), and the Serve TCP Unix socket forwarding and HTTP/2 capability fixes (TS-2026-016, TS-2026-017). [Client release notes](https://tailscale.com/changelog/#2026-10-28-client)

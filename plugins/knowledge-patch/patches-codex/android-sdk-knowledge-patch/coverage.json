@@ -2,12 +2,17 @@
   "patch": "android-sdk-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-20T19:18:37Z",
+  "built_at": "2026-12-01T02:06:10Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "api-36": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "9.0.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -17,7 +22,57 @@
       "codex": "gaps",
       "build": "included"
     },
+    "17": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "9.3.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "9.4.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "16": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "9.3.0": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "agp-9-toolchain": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "android-16": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "android-17": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "android-gradle-plugin-releases": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "android-gradle-plugin-roadmap": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "google-play-target-api-policy": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -26,14 +81,9 @@
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
-    },
-    "9.3.1": {
-      "kind": "versioned",
-      "codex": "fully-known",
-      "build": "omitted"
     }
   },
   "retire_candidates": [
-    "9.3.1"
+    "17"
   ]
 }

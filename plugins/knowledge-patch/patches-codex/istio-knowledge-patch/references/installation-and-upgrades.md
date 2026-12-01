@@ -1,29 +1,109 @@
 # Installation and Upgrades
 
-Use this reference for release preparation, Helm rendering, platform profiles,
-resource ownership, and installation-time pod settings.
+## Upgrade prerequisites and resource naming
 
-## Contents
+### Minimum supported Kubernetes version (1.30.0)
 
-- [Upgrade prerequisites and breaking transitions](#upgrade-prerequisites-and-breaking-transitions)
-- [Helm names, ownership, and rendering](#helm-names-ownership-and-rendering)
-- [Platform-specific installation](#platform-specific-installation)
-- [CNI pod and node installation](#cni-pod-and-node-installation)
-- [Generated resources](#generated-resources)
+Istio 1.30 raises the minimum supported Kubernetes version to `1.32.x`.
 
-## Upgrade prerequisites and breaking transitions
+### Gateway API CRD upgrade prerequisite (upgrade-1.30)
 
-### Native sidecars enabled by default (upgrade-1.27)
+Install Gateway API `v1.5.x` CRDs before upgrading to Istio 1.30, which reads `TLSRoute` and `ReferenceGrant` as `gateway.networking.k8s.io/v1`. With older CRDs, Istiod stops seeing those resources, and existing TLS passthrough listeners can report `status.listeners[].attachedRoutes: 0` without a corresponding Envoy listener.
 
-Native sidecars are enabled by default for eligible pods, changing
-`istio-proxy` from a regular container to an init container. Test mutating
-webhooks and controllers before upgrading because integrations that expect to
-modify `istio-proxy` as a regular container may be incompatible.
+```bash
+kubectl apply -k 'github.com/kubernetes-sigs/gateway-api/config/crd?ref=v1.5.1'
+```
 
-### RuntimeDefault seccomp for sidecar containers (upgrade-1.28)
+For the Experimental channel, replace `config/crd?` with `config/crd/experimental?`.
 
-Configure `RuntimeDefault` seccomp for `istio-validation` and `istio-proxy`
-through global proxy settings:
+### Ztunnel resource names and upgrade continuity
+
+(1.25.0; upgrade-1.25) The ztunnel chart names resources from `.Release.Name`. Account for resource renames when upgrading a release installed under a name other than `ztunnel`. For a custom release name, pass `--set resourceName=ztunnel` when upgrading to 1.25 to keep the existing resource names and avoid downtime.
+
+(1.26.0) The ztunnel chart again defaults its resource names to `ztunnel` regardless of the Helm release name.
+
+(upgrade-1.26) If you override the ztunnel Helm chart with `--set resourceName=my-custom-name`, configure the istiod Helm chart to use the same ztunnel resource name.
+
+### Base Helm chart RBAC and service-account removals (upgrade-1.29)
+
+The `base` Helm chart removes the following duplicate resources in 1.29, so update references to the names provided by the `istiod` chart. For suffixed names, the old chart used `-<global.istioNamespace>` and the `istiod` chart adds `-<revision>` when set, then appends `-<release namespace>` for cluster-scoped resources.
+
+| Kind | Base chart name | Istiod chart name |
+| --- | --- | --- |
+| `ClusterRole` | `istiod` | `istiod-clusterrole` |
+| `ClusterRole` | `istiod-reader` | `istio-reader-clusterrole` |
+| `ClusterRoleBinding` | `istiod` | `istiod-clusterrole` |
+| `Role` | `istiod` | `istiod` |
+| `RoleBinding` | `istiod` | `istiod` |
+| `ServiceAccount` | `istiod-service-account` | `istiod` |
+
+### Optional multicluster reader RBAC (1.30.0)
+
+`global.enableReaderRBAC` defaults to `true`. To omit the multicluster reader resources, set `--set global.enableReaderRBAC=false` on both Helm releases, since `base` renders the ServiceAccount and `istiod` renders the ClusterRole and ClusterRoleBinding.
+
+## Platforms, profiles, and control planes
+
+### Helm platform and profile overrides (1.25.0)
+
+Charts now accept both `--set platform=gke` and `--set global.platform=gke` for the same platform override. The same equivalence applies to `profile` and `global.profile`.
+
+### GKE platform selection and automation
+
+(1.25.0) When installing ambient mode on GKE, use `--set global.platform=gke` with Helm or `--set values.global.platform=gke` with `istioctl install`. The CNI chart previously detected GKE from the Kubernetes version.
+
+(1.26.0) The `global.platform=gke` profile now deploys the required `ResourceQuota` resources and configures `cniBinDir` for GKE. `istioctl` automatically selects the profile when it detects GKE.
+
+### Local sidecar injection in remote clusters (1.27.0)
+
+With the remote profile, a worker cluster can run its own Istiod for sidecar injection while the primary cluster still serves xDS. Use these Helm values for the worker and set `remotePilotAddress` to the primary discovery address.
+
+```yaml
+profile: remote
+istiodRemote:
+  enabledLocalInjectorIstiod: true
+global:
+  remotePilotAddress: "192.0.2.10"
+```
+
+### EndpointSlices for remote Istiod (1.28.0)
+
+The istiod Helm chart now creates `EndpointSlice` resources for remote Istiod installations in place of `Endpoints`.
+
+### Referenced istiod environment variables (1.26.0)
+
+The istiod Helm chart supports `envVarFrom` for environment variables whose values come from Kubernetes references.
+
+### Inspect istiod Helm values (1.26.0)
+
+The istiod chart creates a values `ConfigMap` containing both the values supplied by the user and the merged values after applying profiles.
+
+### Helm installation scope (1.28.0)
+
+Set `global.resourceScope` to `namespace` or `cluster` to install only namespace-scoped or cluster-scoped resources. Use the top-level `resourceScope` value for ztunnel and leave the setting unset to install both scopes.
+
+### Default image registry (1.30.0)
+
+Istio images now use `registry.istio.io` by default.
+
+### Istiod memory-limit headroom (1.29.0)
+
+Istiod now defaults `GOMEMLIMIT` to 90% of the memory limit, down from 100%. Set `GOMEMLIMIT` directly to override it or set a ratio such as `AUTOMEMLIMIT=0.85`.
+
+### GOMAXPROCS removed from Helm charts (2026-11-istio-release-notes)
+
+Istio 1.32.0 removes `GOMAXPROCS` from all Helm charts. The Go runtime derives it from CPU limits.
+
+## Injection and installation security
+
+### Native sidecars and webhook compatibility
+
+(1.27.0) Eligible pods now get native sidecars by default. Set `ENABLE_NATIVE_SIDECARS=false` on Istiod to opt out. The 1.24, 1.25, and 1.26 compatibility profiles also expose this setting.
+
+(upgrade-1.27) Native sidecar injection moves `istio-proxy` from `spec.containers` to `spec.initContainers`. Test workloads with mutating webhooks or controllers that expect to modify `istio-proxy` in `spec.containers`.
+
+### Seccomp for injected containers
+
+(1.28.0; upgrade-1.28) The sidecar injection template supports setting `seccompProfile.type: RuntimeDefault` for the injected `istio-validation` and `istio-proxy` containers. Set the profile under `global.proxy` in the Istio Helm values.
 
 ```yaml
 global:
@@ -32,206 +112,88 @@ global:
       type: RuntimeDefault
 ```
 
-### InferencePool v1 migration (upgrade-1.28)
+### OpenShift sidecar UID and GID resolution (2026-10-istio-release-notes)
 
-Only the v1 InferencePool API is supported. Alpha and release-candidate API
-versions have been removed. When migrating from v1.0.0-rc.1, replace
-`spec.endpointPickerRef.portNumber` with the required
-`spec.endpointPickerRef.port.number` structure when `kind` is unset or
-`Service`. Specify the port explicitly because `9002` is no longer inferred.
+In 1.29.9, 1.30.6, and 1.31.2, sidecar injection resolves the proxy UID and GID for workloads bound to a custom OpenShift `SecurityContextConstraint`, including workloads using narrow or explicit UID ranges.
 
-### BackendTLSPolicy v1 only (upgrade-1.28)
+### Annotation validation for pod templates (1.29.0)
 
-The `v1alpha3` `BackendTLSPolicy` API has been removed. Migrate policies to
-`v1`. The policy is no longer alpha, so
-`PILOT_ENABLE_ALPHA_GATEWAY_API=true` is not required for processing it.
+Istio now rejects newlines and control characters in annotations it validates for pod-template rendering.
 
-### Base chart RBAC and service-account removals (upgrade-1.29)
+### Default installation NetworkPolicies
 
-The `base` chart no longer creates objects duplicated in `istiod`. Account for
-these changes in ownership and automation:
+(1.28.0) Set the Helm value `global.networkPolicy.enabled=true` to deploy default NetworkPolicies for Istiod and gateways.
 
-- `ClusterRole istiod` becomes `istiod-clusterrole`.
-- `ClusterRole istiod-reader` becomes `istio-reader-clusterrole`.
-- `ClusterRoleBinding istiod` becomes `istiod-clusterrole`.
-- `ServiceAccount istiod-service-account` becomes `istiod`.
-- The istiod `Role` and `RoleBinding` retain their names.
-- The old `-<global.istioNamespace>` suffix becomes an optional `-<revision>`
-  suffix followed by `-<release namespace>` for cluster-scoped resources.
+(1.29.0) `global.networkPolicy.enabled=true` now also deploys the default `NetworkPolicy` for `istio-cni`.
 
-### Gateway API v1.5 CRDs required (upgrade-1.30)
+## Gateway and DaemonSet deployment configuration
 
-Upgrade Gateway API CRDs to v1.5.x before upgrading Istio. Istio reads
-`TLSRoute` and `ReferenceGrant` from `gateway.networking.k8s.io/v1`; older CRDs
-make them invisible to istiod, leaving TLS passthrough listeners with
-`attachedRoutes: 0` and no programmed Envoy listener.
+### Automated Gateway deployment customization (1.26.0)
 
-```bash
-kubectl apply -k "github.com/kubernetes-sigs/gateway-api/config/crd?ref=v1.5.1"
-```
+Gateway API automated deployments can customize their generated `Service`, `Deployment`, `ServiceAccount`, `HorizontalPodAutoscaler`, and `PodDisruptionBudget`. This applies to Istio ingress and egress gateways and to ambient waypoints.
 
-Use `config/crd/experimental?ref=v1.5.1` for the experimental channel.
+### Gateway API metadata inheritance (1.27.0)
 
-### Minimum supported Kubernetes version (1.30.0)
+The `EnableGatewayAPICopyLabelsAnnotations` feature flag controls whether generated deployment resources inherit labels and annotations from the parent Gateway API resource. It defaults to enabled.
 
-Istio 1.30 requires Kubernetes 1.32.x or later.
+### Gateway deployment template validation (1.29.0)
 
-## Helm names, ownership, and rendering
+The Gateway deployment controller now validates the kinds, names, and namespaces of Kubernetes objects rendered by deployment templates.
 
-### ztunnel Helm resource naming (upgrade-1.25)
+### Attachment to existing gateway deployments (1.26.0)
 
-In 1.25, ztunnel chart resources are named from `.Resource.Name` rather than
-always being named `ztunnel`. A Helm release name other than `ztunnel` can
-therefore rename resources and cause downtime. Preserve prior names with
-`--set resourceName=ztunnel`.
+Set `ENABLE_GATEWAY_API_MANUAL_DEPLOYMENT=false` on istiod to disable automatic attachment of Gateway API resources to existing gateway deployments. The variable defaults to `true`.
 
-### Static ztunnel Helm resource names restored (upgrade-1.26)
+### Gateway load balancer class (1.26.0)
 
-In 1.26, `ztunnel` is restored as the default static name for ztunnel chart
-resources, reversing the 1.25 default. Override it when needed with
-`--set resourceName=my-custom-name`.
+The Gateway Helm chart exposes `loadBalancerClass` for its LoadBalancer Service.
 
-### Helm platform and profile override forms (1.25.0)
+### Gateway scale to zero (1.26.0)
 
-The `platform` and `profile` values support both local and global forms, such as
-`--set platform=foo` and `--set global.platform=foo`.
+Set `replicaCount=0` in the `istio/gateway` Helm chart to render an explicit `replicas: 0`.
 
-### Customizable PodDisruptionBudget availability (1.25.0)
+### DaemonSet update strategies (1.26.0)
 
-Installation configuration can customize the `PodDisruptionBudget`
-`maxUnavailable` field.
+Use `updateStrategy` in the `ztunnel` or `istio-cni` Helm chart to configure the DaemonSet rollout strategy.
 
-### Gateway scale-to-zero behavior (1.26.0)
+### Waypoint termination grace period (1.28.0)
 
-Setting `replicaCount=0` in the `istio/gateway` Helm chart emits `replicas: 0`
-instead of omitting the field.
+Generated waypoint Deployments now use the Kubernetes default termination grace period of 30 seconds. The previous hard-coded value was 2 seconds.
 
-### Persona-based Helm installations (1.28.0)
+### istio-cni shutdown grace period (1.29.0)
 
-Set `global.resourceScope` to `namespace` or `cluster` to install only resources
-of that scope; leaving it unset installs both. In the ztunnel chart,
-`resourceScope` is a top-level value.
+The `istio-cni` pod now defaults to a 30-second termination grace period, up from 5 seconds, and supports configuring `terminationGracePeriodSeconds`.
 
-### Optional installation NetworkPolicies (1.28.0)
+### Clear gateway resource defaults (1.28.0)
 
-Set `global.networkPolicy.enabled=true` to deploy default `NetworkPolicy`
-resources for istiod and gateways.
+Pass `--set resources.limits=null` or `--set resources.requests=null` to the gateway Helm chart to clear the corresponding resource settings.
 
-### Default NetworkPolicy coverage for istio-cni (1.29.0)
+### Gateway chart enabled value (1.29.0)
 
-With `global.networkPolicy.enabled=true`, the default NetworkPolicies also cover
-istio-cni.
+The `istio-gateway` Helm values schema now accepts a top-level `enabled` field.
 
-### Optional multicluster reader RBAC (1.30.0)
+### Network gateway service ports (1.30.0)
 
-`global.enableReaderRBAC`, defaulting to `true`, controls the remote-secret
-workflow's reader service account, ClusterRole, and ClusterRoleBinding. To
-disable them with Helm, set it to `false` on both the base and istiod charts
-because the resources are split between those charts.
+Set the Helm value `networkGatewayPorts` to override the network gateway Service ports. Rendering fails if `service.ports` is empty and `networkGateway` is unset.
 
-### Helm 4 server-side apply support (1.30.0)
+### Gateway injection bootstrap overrides (1.27.0)
 
-Istio charts support Helm 4 server-side apply and avoid taking `failurePolicy`
-ownership during upgrades. Workflows that combine `helm template` with
-server-side apply should set `base.validationFailurePolicy: Fail`.
+The `gateway-injection-template` now supports bootstrap overrides for injected gateway proxies.
 
-### Network gateway port overrides (1.30.0)
+## Revisions, webhooks, and server-side apply
 
-Use `networkGatewayPorts` chart values to override ports on the network gateway
-Service.
+### Revision-tag webhook reinvocation (1.26.0)
 
-### Default image registry (1.30.0)
+You can now set the revision-tag webhook's `reinvocationPolicy` when installing with Helm or `istioctl`.
 
-The default registry for Istio images is `registry.istio.io`.
+### Service-backed revision tags (1.28.0)
 
-## Platform-specific installation
+Both `istioctl tag set <tag> --revision <rev>` and the Helm `revisionTags` value now create a ClusterIP Service carrying the `istio.io/tag` label alongside the mutating webhook.
 
-### Explicit GKE ambient platform profile (1.25.0)
+### Helm 4 server-side apply (1.30.0)
 
-Ambient installations on GKE should select the explicit profile with
-`--set global.platform=gke` for Helm or
-`--set values.global.platform=gke` for `istioctl`. This replaces the CNI chart's
-Kubernetes-version-based GKE auto-detection.
+Helm 4 upgrades omit `failurePolicy` from the rendered `ValidatingWebhookConfiguration` so the webhook controller retains ownership. For workflows that apply `helm template` output server-side, set `base.validationFailurePolicy: Fail` to avoid a field ownership conflict.
 
-### GKE installation automation (1.26.0)
+### Server-side upgrades of the default chart (2026-09-istio-release-notes)
 
-With `global.platform=gke`, installation creates required `ResourceQuota`
-resources and configures `cniBinDir`. `istioctl` enables this platform setting
-automatically when it detects GKE.
-
-### Helm-managed untaint controller (upgrade-1.30)
-
-Setting `taint.enabled` in the istiod Helm chart automatically configures
-`PILOT_ENABLE_NODE_UNTAINT_CONTROLLERS`; the istiod deployment no longer needs
-that variable activated manually.
-
-### EKS branch-ENI ambient probes (1.30.0)
-
-On AWS EKS with Security Groups for Pods, istio-cni detects branch-ENI pods and
-routes kubelet probes through the veth pair instead of the VPC fabric. The
-enabled-by-default `AMBIENT_ENABLE_AWS_BRANCH_ENI_PROBE` controls this behavior.
-
-## CNI pod and node installation
-
-### istio-cni capability and AppArmor changes (1.25.0)
-
-The `istio-cni-node` DaemonSet receives `DAC_OVERRIDE` and an unconfined
-AppArmor annotation, restoring privileges needed after the privileged security
-context was removed in 1.24.
-
-### CNI DNS policy with host networking (1.25.0)
-
-When istio-cni runs with `hostNetwork=true`, its pod uses
-`dnsPolicy: ClusterFirstWithHostNet`.
-
-### Safe in-place istio-cni upgrades (1.25.0)
-
-Safe restart and upgrade handling for the `system-node-critical` istio-cni
-DaemonSet is enabled by default. It prevents new pods from starting on a node
-while the agent restarts. Set `AMBIENT_DISABLE_SAFE_UPGRADE=true` in istio-cni
-to disable it.
-
-### CNI operation without host networking (1.26.0)
-
-The CNI agent no longer requires `hostNetwork`; it enters the host network
-dynamically when needed. Restore the previous behavior temporarily with the
-istio-cni chart field `ambient.shareHostNetworkNamespace`.
-
-### Restrictive CNI config file permissions (upgrade-1.30)
-
-Istio-written CNI configuration files default to mode `0600` instead of `0644`.
-Non-root group tooling that must read them can request `0640` with
-`values.cni.env.CNI_CONF_GROUP_READ=true`.
-
-### Kubernetes user namespaces with istio-cni (1.30.0)
-
-Pods using Kubernetes user namespaces with `hostUsers: false` work with
-istio-cni on operating systems that provide the `nsenter` binary.
-
-### CNI AppArmor representation (1.30.0)
-
-The istio-cni chart's `useAppArmorAnnotation` value defaults to `true`, retaining
-the deprecated Kubernetes annotation form. Set it to `false` to render
-`securityContext.appArmorProfile` instead.
-
-### istio-cni termination grace period (1.29.0)
-
-The istio-cni pod's `terminationGracePeriodSeconds` is configurable, and its
-default has increased from 5 seconds to 30 seconds.
-
-### ztunnel DNS configuration (1.30.0)
-
-The ztunnel Helm chart exposes `dnsPolicy` and `dnsConfig` for environments
-requiring custom pod DNS settings.
-
-## Generated resources
-
-### Shipped gateways excluded from ambient capture (1.25.0)
-
-Istio-shipped gateways carry ambient dataplane exclusion labels by default,
-avoiding accidental ambient enrollment when installed outside `istio-system`.
-
-### EndpointSlices for remote istiod (1.28.0)
-
-The istiod Helm chart creates `EndpointSlice` rather than `Endpoints` resources
-for remote-istiod installations.
+In 1.31.1, the `default` Helm chart stops hardcoding `failurePolicy: Ignore` in its `ValidatingWebhookConfiguration`. This fixes a field ownership conflict during server-side `helm upgrade`.

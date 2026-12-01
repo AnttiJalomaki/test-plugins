@@ -1,252 +1,471 @@
 # Cryptography and Compression
 
-Use this reference for cryptography and compression work.
+## Compression and archives
 
-## 23.11.1 async-crypto security fix (`23.11.0`)
+### Brotli compression dictionaries in 24.15.0
 
-Node.js 23.11.1 is a security release fixing CVE-2025-23166 in error handling for asynchronous crypto operations. Deployments on 23.11.0 should upgrade to 23.11.1.
+*Source batch: `nodejs-24.20.0-changelog-part-002`.*
 
-## `CryptoKey` input migrations (`25.9.0`)
+`node:zlib` supports Brotli compression with a preset dictionary. [Brotli dictionary support](https://github.com/nodejs/node/pull/61763)
 
-Passing WebCrypto `CryptoKey` objects to classic `node:crypto` APIs is documentation-deprecated; convert them with `KeyObject.from()` or stay within WebCrypto. QUIC session-key options no longer accept `CryptoKey` values.
+### Brotli Web Streams
+
+*Source batch: `24.7.0`.*
+
+Use `new CompressionStream('brotli')` and `new DecompressionStream('brotli')` for Brotli in Web Streams pipelines.
+
+### Compression stream flush kinds
+
+*Source batch: `24.19.0`.*
+
+Compression streams in `node:zlib`, including Brotli streams, now validate flush kinds. Use the constants for the stream's compression format when specifying an explicit flush kind. [Flush kind validation](https://github.com/nodejs/node/pull/63746)
+
+### Decompression endings
+
+**Trailing bytes in Web decompression streams — `24.2.0`.**
+
+`DecompressionStream` rejects trailing junk after the compressed data. If a protocol appends its own trailer, separate that trailer before passing the compressed bytes into the stream.
+
+**Strict decompression endings — `26.5.0`.**
+
+Set `rejectGarbageAfterEnd: true` in `node:zlib` decompression options to reject trailing input. A gzip `DecompressionStream` now rejects an additional gzip member after the first one. [Decompression option and gzip member validation](https://github.com/nodejs/node/pull/64023)
+
+### ZIP archives in `node:zlib`
+
+*Source batch: `26.8.0`.*
+
+Use `ZipFile` for file-backed archives, `ZipBuffer` for in-memory archives, and `ZipEntry` for individual members. `ZipFile.close()` waits for an in-progress read to finish. [ZIP API](https://github.com/nodejs/node/pull/64339) · [File lifetime](https://github.com/nodejs/node/pull/65016)
+
+### Zlib write buffer bounds
+
+*Source batch: `22.23.2`.*
+
+Zlib now throws when a write uses an out-of-bounds buffer range. [Write buffer bounds check](https://github.com/nodejs/node/commit/0d072480c3)
+
+### Zstandard compression and dictionaries
+
+**Experimental Zstandard compression — `23.8.0`.**
+
+`node:zlib` adds experimental Zstandard support, including the `createZstdCompress()` and `createZstdDecompress()` stream factories and one-shot functions.
 
 ```js
-import { KeyObject } from 'node:crypto';
+import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
 
-const keyObject = KeyObject.from(cryptoKey);
+const compressed = zstdCompressSync(Buffer.from('hello'));
+console.log(zstdDecompressSync(compressed).toString()); // hello
 ```
 
-## Argon2 in WebCrypto (`24.8.0`)
+**Zstandard dictionaries — `24.6.0`.**
 
-In addition to the `node:crypto` Argon2 helpers, WebCrypto can now derive key material with Argon2 through `SubtleCrypto.deriveBits()`.
-
-## Bit-granular Web Crypto derivation (`23.4.0`)
-
-`SubtleCrypto.deriveBits()` now accepts requested lengths that are not divisible by eight.
-
-## Brotli Web compression streams (`24.7.0`)
-
-`CompressionStream` and `DecompressionStream` now accept Brotli as a compression format.
+Pass the same `dictionary` to compression and decompression in `node:zlib`.
 
 ```js
-const compressed = input.pipeThrough(new CompressionStream('brotli'));
+import { zstdCompressSync, zstdDecompressSync } from 'node:zlib';
+
+const options = { dictionary: Buffer.from('level=info component=worker') };
+const compressed = zstdCompressSync(Buffer.from('level=info component=worker job=42'), options);
+console.log(zstdDecompressSync(compressed, options).toString());
 ```
 
-## Built-in Argon2 (`24.7.0`)
+**Truncated Zstandard input — `26.6.0`.**
 
-`node:crypto` adds asynchronous `argon2()` and synchronous `argon2Sync()` methods, making Argon2 password derivation available without a separate native add-on.
+Zstandard decompression in `node:zlib` now rejects incomplete input. Handle a truncated frame as a decompression error. [Zstandard truncation checks](https://github.com/nodejs/node/pull/64593)
 
-## Callback-based Diffie-Hellman (`23.11.0`)
+**ArrayBuffer dictionaries for Zstandard — `26.7.0`.**
 
-`crypto.diffieHellman()` accepts an optional callback in addition to its synchronous return form, allowing key agreement to complete asynchronously.
+The `dictionary` option for Zstandard in `node:zlib` now accepts an `ArrayBuffer` directly. [Zstandard dictionary types](https://github.com/nodejs/node/pull/64599)
+
+**Zstandard pledged source size — `26.7.0`.**
+
+Pass a safe integer when setting `pledgedSrcSize` for Zstandard compression. [Source size validation](https://github.com/nodejs/node/pull/64604)
+
+## Signatures and authentication
+
+### Ed25519 signature contexts
+
+*Source batch: `26.0.0`.*
+
+Ed25519 supports a `context` parameter. Pass the same context bytes when signing and verifying. [Ed25519 change](https://github.com/nodejs/node/pull/62474)
+
+```js
+import { generateKeyPairSync, sign, verify } from 'node:crypto';
+
+const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+const data = Buffer.from('release manifest');
+const context = Buffer.from('release-signing');
+const signature = sign(null, data, { key: privateKey, context });
+console.log(verify(null, data, { key: publicKey, context }, signature));
+```
+
+### Ed448 and ML-DSA signature contexts
+
+*Source batch: `24.8.0`.*
+
+Pass the same `context` bytes at signing and verification to bind a signature to an application or protocol. With `node:crypto`, put `context` in the key options. With Web Crypto, put it in the algorithm object passed to `subtle.sign()` and `subtle.verify()`, for example `{ name: 'ML-DSA-65', context }`.
+
+```js
+import { generateKeyPairSync, sign, verify } from 'node:crypto';
+
+const { privateKey, publicKey } = generateKeyPairSync('ml-dsa-65');
+const data = Buffer.from('release manifest');
+const context = Buffer.from('release-signing');
+const signature = sign(null, data, { key: privateKey, context });
+console.log(verify(null, data, { key: publicKey, context }, signature)); // true
+```
+
+### EdDSA verification
+
+*Source batch: `26.5.0`.*
+
+EdDSA signature verification now rejects small-order points. [EdDSA verification change](https://github.com/nodejs/node/pull/64026)
+
+### KMAC operation parameters
+
+**KMAC in Web Crypto — `24.8.0`.**
+
+Use `KMAC128` or `KMAC256` with `subtle.sign()` and `subtle.verify()` to authenticate messages with a shared key. The signing algorithm object specifies the tag length in bits.
+
+```js
+const { subtle } = crypto;
+const key = await subtle.generateKey({ name: 'KMAC128', length: 256 }, false, ['sign']);
+const tag = await subtle.sign({ name: 'KMAC128', length: 256 }, key, new Uint8Array([1, 2, 3]));
+```
+
+**Web Crypto output lengths for cSHAKE and KMAC — `25.9.0`.**
+
+Use `outputLength` in place of `length` in cSHAKE digest and KMAC operation parameters. KMAC key generation still uses `length` for the size of the key. [Parameter rename](https://github.com/nodejs/node/pull/61875)
+
+```js
+const key = await crypto.subtle.generateKey(
+  { name: 'KMAC128', length: 256 }, false, ['sign']
+)
+const tag = await crypto.subtle.sign(
+  { name: 'KMAC128', outputLength: 256 }, key, new Uint8Array([1, 2, 3])
+)
+```
+
+### ML-DSA signing and verification
+
+*Source batch: `24.6.0`.*
+
+`node:crypto` supports ML-DSA key objects for `sign()` and `verify()`. Choose `ml-dsa-44`, `ml-dsa-65`, or `ml-dsa-87` when generating the key pair and pass `null` as the algorithm to select signing by key type.
+
+```js
+import { generateKeyPairSync, sign, verify } from 'node:crypto';
+
+const { privateKey, publicKey } = generateKeyPairSync('ml-dsa-65');
+const message = Buffer.from('release manifest');
+const signature = sign(null, message, privateKey);
+console.log(verify(null, message, publicKey, signature)); // true
+```
+
+### Repeated HMAC finalization
+
+*Source batch: `nodejs-24.20.0-changelog-part-001`.*
+
+24.18.0 adds documentation-only deprecation `DEP0206` for repeated `Hmac.digest()` calls. Finalize each HMAC once and keep the digest if it is needed again. [HMAC deprecation](https://github.com/nodejs/node/pull/63121)
+
+### RSA-PSS salt length in 25.2.1
+
+*Source batch: `25.2.0`.*
+
+25.2.1 restores the documented RSA-PSS default when `saltLength` is omitted. Pass `saltLength` explicitly when a signature protocol requires a specific value. [RSA-PSS default fix](https://github.com/nodejs/node/pull/60662)
+
+### SLH-DSA signatures in `node:crypto`
+
+*Source batch: `24.8.0`.*
+
+Generate an SLH-DSA key pair with a parameter set such as `generateKeyPairSync('slh-dsa-sha2-128s')`. Use the resulting key objects with the one-shot `sign()` and `verify()` functions, passing `null` as the algorithm to select it from the key.
+
+### Stable Ed25519 and X25519 in WebCrypto
+
+*Source batch: `23.5.0`.*
+
+WebCrypto use of `Ed25519` and `X25519` no longer emits an experimental warning.
+
+### X.509 signature algorithms
+
+*Source batch: `24.9.0`.*
+
+An `X509Certificate` exposes the certificate signature algorithm as a name in `signatureAlgorithm` and as an object identifier in `signatureAlgorithmOid`.
+
+## Key derivation, exchange, and formats
+
+### Argon2 in FIPS mode
+
+*Source batch: `26.7.0`.*
+
+Argon2 now respects FIPS mode. Select a FIPS-approved key derivation function when running with FIPS enabled. [FIPS behavior](https://github.com/nodejs/node/pull/64776)
+
+### Argon2 in Web Crypto
+
+*Source batch: `24.8.0`.*
+
+Use `Argon2id`, `Argon2i`, or `Argon2d` for key derivation through `SubtleCrypto`. Import the password bytes as a `raw-secret` key and supply the salt and cost parameters when deriving bits.
+
+```js
+const { subtle } = crypto;
+const password = new TextEncoder().encode('example password');
+const key = await subtle.importKey('raw-secret', password, 'Argon2id', false, ['deriveBits']);
+const bits = await subtle.deriveBits({
+  name: 'Argon2id',
+  nonce: crypto.getRandomValues(new Uint8Array(16)),
+  memory: 65536,
+  passes: 3,
+  parallelism: 1,
+}, key, 256);
+```
+
+### Asynchronous Diffie–Hellman
+
+*Source batch: `23.11.0`.*
+
+Pass an error-first callback as the second argument to `crypto.diffieHellman()` to compute the shared secret asynchronously. The callback receives the secret as a `Buffer`.
+
+```js
+import { diffieHellman, generateKeyPairSync } from 'node:crypto';
+
+const { privateKey } = generateKeyPairSync('x25519');
+const { publicKey } = generateKeyPairSync('x25519');
+diffieHellman({ privateKey, publicKey }, (error, secret) => {
+  if (error) throw error;
+  console.log(secret.length);
+});
+```
+
+### Built-in Argon2
+
+*Source batch: `24.7.0`.*
+
+Use `argon2()` with a callback or `argon2Sync()` to derive a raw key. Pass a random salt as `nonce` and set the memory cost in KiB.
+
+```js
+import { argon2Sync, randomBytes } from 'node:crypto';
+
+const key = argon2Sync('argon2id', {
+  message: Buffer.from('example password'),
+  nonce: randomBytes(16),
+  parallelism: 1,
+  tagLength: 32,
+  memory: 65536,
+  passes: 3,
+});
+```
+
+### CryptoKey inputs
+
+*Source batch: `25.9.0`.*
+
+Passing `CryptoKey` objects to `node:crypto` APIs is now documentation-deprecated. QUIC also removed `CryptoKey` support from the session `keys` option. [CryptoKey deprecation](https://github.com/nodejs/node/pull/62321) · [QUIC removal](https://github.com/nodejs/node/pull/62335)
+
+### Encoded keys for Diffie–Hellman
+
+*Source batch: `24.18.0`.*
+
+`crypto.diffieHellman()` accepts encoded key data directly in `privateKey` and `publicKey`. This lets applications pass PEM keys without constructing `KeyObject` instances first. [Key input change](https://github.com/nodejs/node/pull/62527)
 
 ```js
 import { diffieHellman, generateKeyPairSync } from 'node:crypto';
 
 const alice = generateKeyPairSync('x25519');
 const bob = generateKeyPairSync('x25519');
-diffieHellman(
-  { privateKey: alice.privateKey, publicKey: bob.publicKey },
-  (error, secret) => {
-    if (error) throw error;
-    console.log(secret);
-  },
-);
-```
-
-## Crypto migrations (`25.0.0`)
-
-Default output lengths for `shake128` and `shake256` are runtime-deprecated, so callers should specify `outputLength`. The deprecated `hash` and `mgf1Hash` RSA-PSS option names are removed in favor of `hashAlgorithm` and `mgf1HashAlgorithm`, and `ECDH.setPublicKey()` is runtime-deprecated.
-
-```js
-import { createHash } from 'node:crypto';
-
-const digest = createHash('shake256', { outputLength: 32 })
-  .update('payload')
-  .digest();
-```
-
-## Crypto policy and parameter validation (`26.7.0`)
-
-KangarooTwelve customization input is limited to 512 bytes, and Argon2 no longer bypasses FIPS mode. Callers must keep customization data within the limit and expect the active FIPS policy to be enforced for Argon2.
-
-## Direct key data for Diffie-Hellman (`24.18.0`)
-
-`crypto.diffieHellman()` now accepts key data directly for its private- and public-key inputs instead of requiring callers to construct key objects first.
-
-```js
-import { diffieHellman } from 'node:crypto';
-
 const secret = diffieHellman({
-  privateKey: privateKeyPem,
-  publicKey: publicKeyPem,
+  privateKey: alice.privateKey.export({ type: 'pkcs8', format: 'pem' }),
+  publicKey: bob.publicKey.export({ type: 'spki', format: 'pem' }),
 });
 ```
 
-## Expanded BoringSSL crypto support (`24.18.0`)
+### Key encapsulation in `node:crypto`
 
-Custom BoringSSL builds now wire ML-DSA and ML-KEM plus WebCrypto ChaCha20-Poly1305 and AES-KW. Feature-detect these algorithms when supporting both OpenSSL- and BoringSSL-based builds.
+*Source batch: `24.7.0`.*
 
-## Experimental Zstandard compression (`23.8.0`)
-
-`node:zlib` now provides compression and decompression APIs for Zstandard streams. All zstd functions are experimental in this release.
-
-## Explicit short GCM tag lengths (`26.0.0`)
-
-DEP0182 is end-of-life, so callers using short GCM authentication tags must pass `authTagLength` when creating the decipher.
+Call `encapsulate(publicKey)` to produce a shared key and ciphertext, then pass the ciphertext and the recipient's private key to `decapsulate()` to recover the same shared key. The key type selects ML-KEM, DHKEM, or RSASVE.
 
 ```js
-createDecipheriv('aes-128-gcm', key, iv, { authTagLength: tag.length });
-```
-
-## Key encapsulation in `node:crypto` (`24.7.0`)
-
-`crypto.encapsulate()` and `crypto.decapsulate()` add key-encapsulation support for ML-KEM, DHKEM, and RSASVE. With ML-KEM, the sender gets a shared key and ciphertext from the public key, and the recipient recovers the same shared key with the private key.
-
-```js
-import {
-  decapsulate,
-  encapsulate,
-  generateKeyPairSync,
-} from 'node:crypto';
+import { decapsulate, encapsulate, generateKeyPairSync } from 'node:crypto';
 
 const { publicKey, privateKey } = generateKeyPairSync('ml-kem-768');
 const { sharedKey, ciphertext } = encapsulate(publicKey);
-const recipientKey = decapsulate(privateKey, ciphertext);
+console.log(sharedKey.equals(decapsulate(privateKey, ciphertext))); // true
 ```
 
-## KMAC in WebCrypto (`24.8.0`)
+### ML-KEM and SLH-DSA JSON Web Keys
 
-WebCrypto now supports KMAC algorithms through `SubtleCrypto.sign()` and `SubtleCrypto.verify()`, providing keyed message authentication without a separate implementation.
+*Source batch: `24.18.0`.*
 
-## ML-DSA keys and signatures (`24.6.0`)
+ML-KEM and SLH-DSA keys now support JSON Web Key (`jwk`) import and export. [JWK support](https://github.com/nodejs/node/pull/62706)
 
-`node:crypto` can now represent ML-DSA keys as `KeyObject`s and use them with the built-in signing and verification APIs.
+### PKCS#8 seeds for ML-KEM and ML-DSA
 
-```js
-import { generateKeyPairSync, sign, verify } from 'node:crypto';
+*Source batch: `25.9.0`.*
 
-const { privateKey, publicKey } = generateKeyPairSync('ml-dsa-65');
-const data = Buffer.from('post-quantum signature');
-const signature = sign(null, data, privateKey);
-console.log(verify(null, data, publicKey, signature)); // true
-```
+`SubtleCrypto.importKey()` requires a seed in PKCS#8 private keys for ML-KEM and ML-DSA. Imports of seedless keys are rejected. [Key import change](https://github.com/nodejs/node/pull/62218)
 
-## Modern WebCrypto algorithms and capability checks (`24.7.0`)
+### Private keys from OpenSSL STORE loaders
 
-WebCrypto now supports AES-OCB, ChaCha20-Poly1305, ML-DSA, ML-KEM, SHA-3, and SHAKE. It also adds `subtle.getPublicKey()` and `SubtleCrypto.supports()`; use the latter to check availability before selecting these newer algorithms, especially on nonstandard builds. HMAC configurations using SHA-3 hashes must specify the key length.
+*Source batch: `26.7.0`.*
 
-## Native crypto and OpenSSL 4 builds (`25.9.0`)
+Node.js can load private keys through OpenSSL STORE loaders. A configured loader can resolve a key URI for a scheme it supports. [Private key loading](https://github.com/nodejs/node/pull/63949)
 
-Native addons gain `crypto::GetSSLCtx()` for access to OpenSSL contexts, and Node can now be compiled and linked with OpenSSL 4.0.
+### Raw key formats in `node:crypto`
 
-## OpenSSL details on asynchronous crypto errors (`26.0.0`)
+*Source batch: `26.0.0`.*
 
-Errors from asynchronous crypto jobs now include underlying OpenSSL error details, changing the information available to diagnostics and potentially the error shape expected by tests.
+The `KeyObject` APIs support importing and exporting raw key material. Key-pair generation also accepts raw output formats. [Raw key formats](https://github.com/nodejs/node/pull/62240) · [Key generation](https://github.com/nodejs/node/pull/62480)
 
-## OpenSSL security level 2 default (`24.8.0`)
+### Seed-only PKCS#8 export
 
-Node's documented default OpenSSL security level is 2. TLS or crypto configurations using keys, signature algorithms, or ciphers rejected at that level must be modernized or handled explicitly.
+*Source batch: `26.0.0`.*
 
-## OpenSSL STORE-backed private keys (`26.7.0`)
+By default, PKCS#8 exports of ML-KEM and ML-DSA private keys encode only the seed. Check that systems consuming these exports accept the seed-only format. [Export default](https://github.com/nodejs/node/pull/62178)
 
-Private-key loading can now use OpenSSL STORE loaders, allowing provider-backed key stores to supply keys instead of requiring ordinary in-memory key material.
+### Stable Argon2 and key encapsulation
 
-## Post-quantum JWK keys (`24.18.0`)
+*Source batch: `26.4.0`.*
 
-The crypto APIs now support JWK representations for ML-KEM and SLH-DSA keys, allowing those key types to participate in JWK import and export workflows.
+The Argon2 and key encapsulation and decapsulation APIs in `node:crypto` are now stable. [Crypto API stability](https://github.com/nodejs/node/pull/63924)
 
-## Post-quantum PKCS#8 imports require a seed (`25.9.0`)
+### Stable object identity for CryptoKey properties
 
-WebCrypto now rejects ML-KEM and ML-DSA PKCS#8 private-key imports whose encoding does not contain the seed. Importers must retain or produce the seed-bearing form.
+*Source batch: `23.4.0`.*
 
-## Raw keys and Ed25519 contexts (`26.0.0`)
+Repeated reads of `key.usages` or `key.algorithm` return the same object for each property on a given `CryptoKey`.
 
-`KeyObject` APIs support raw key formats, and key-generation APIs recognize raw output formats. Ed25519 signing and verification also accept a context, which must match on both operations.
+### Zero-length HKDF and PBKDF2 derivation
 
-```js
-import { generateKeyPairSync, sign, verify } from 'node:crypto';
+*Source batch: `23.3.0`.*
 
-const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-const data = Buffer.from('payload');
-const context = Buffer.from('protocol-v1');
-const signature = sign(null, data, { key: privateKey, context });
-const valid = verify(null, data, { key: publicKey, context }, signature);
-```
+WebCrypto's `subtle.deriveBits()` accepts `0` as the bit length for both HKDF and PBKDF2 and returns an empty `ArrayBuffer`.
 
-## Rejecting trailing compressed data (`26.5.0`)
+## Hashes and identifiers
 
-Zlib decoder options now accept `rejectGarbageAfterEnd`, and Web decompression streams reject trailing gzip members.
+### KangarooTwelve customization limit
 
-```js
-import { gunzipSync } from 'node:zlib';
+*Source batch: `26.6.0`.*
 
-const output = gunzipSync(input, { rejectGarbageAfterEnd: true });
-```
+Keep the Web Crypto `KangarooTwelveParams.customization` value at 512 bytes or less. [Customization size limit](https://github.com/nodejs/node/pull/64557)
 
-## RSA-PSS salt-length default (`25.2.0`)
+### Stable one-shot hashing in 24.13.1
 
-Node.js 25.2.1 corrects RSA-PSS operations to use the documented default `saltLength`; callers that depend on a particular salt policy should set `saltLength` explicitly.
+*Source batch: `24.13.0`.*
 
-## Seed-only post-quantum private-key exports (`26.0.0`)
+`crypto.hash()` is now stable. [Hash API stability](https://github.com/nodejs/node/pull/60994)
 
-PKCS#8 exports of ML-KEM and ML-DSA private keys now default to their seed-only representation. Consumers that expect the previous expanded encoding must account for different exported bytes.
+### Time-ordered UUIDs in 24.16.0
 
-## Signature contexts for Ed448 and ML-DSA (`24.8.0`)
+*Source batch: `nodejs-24.20.0-changelog-part-002`.*
 
-Both `node:crypto` and WebCrypto signing and verification now accept an application-provided context for Ed448 and ML-DSA. The verifier must receive the same context bytes as the signer.
+Generate a UUID version 7 with `randomUUIDv7()` from `node:crypto` when IDs should sort by their embedded millisecond timestamp. [UUIDv7 support](https://github.com/nodejs/node/pull/62553)
 
-```js
-import { generateKeyPairSync, sign, verify } from 'node:crypto';
+### TurboSHAKE and KangarooTwelve
 
-const { privateKey, publicKey } = generateKeyPairSync('ed448');
-const data = Buffer.from('payload');
-const context = Buffer.from('protocol-v1');
-const signature = sign(null, data, { key: privateKey, context });
-console.log(verify(null, data, { key: publicKey, context }, signature));
-```
+*Source batch: `25.9.0`.*
 
-## SLH-DSA in `node:crypto` (`24.8.0`)
+Web Crypto supports TurboSHAKE and KangarooTwelve as extendable-output digest algorithms. [Web Crypto algorithms](https://github.com/nodejs/node/pull/62183)
 
-`KeyObject` can now represent SLH-DSA keys, and the regular `node:crypto` signing and verification APIs accept them.
+### Variable-length one-shot hashes
 
-## Stricter and broader Zstandard inputs (`26.7.0`)
+*Source batch: `24.4.0`.*
 
-Zstandard decompression now rejects truncated input, while Zstandard dictionaries accept `ArrayBuffer` values. Callers must handle incomplete data as an error and no longer need to convert an `ArrayBuffer` dictionary first.
-
-## TurboSHAKE and KangarooTwelve in WebCrypto (`25.9.0`)
-
-WebCrypto now supports TurboSHAKE and KangarooTwelve. The output-size member for cSHAKE and KMAC parameters is also renamed from `length` to `outputLength`, so experimental-algorithm callers must update their option objects.
-
-## Variable-length one-shot XOF hashes (`24.4.0`)
-
-`crypto.hash()` now accepts an `outputLength` option for extendable-output functions, allowing callers to choose the digest size without using the streaming hash API.
+Pass `outputLength` in the third argument to `crypto.hash()` to choose the digest length in bytes for an extendable-output function such as SHAKE256.
 
 ```js
 import { hash } from 'node:crypto';
 
-const digest = hash('shake256', 'payload', { outputLength: 32 });
+const digest = hash('shake256', 'hello', { outputLength: 32 });
+console.log(digest.length); // 64 hex characters
 ```
 
-## Zero-length Web Crypto derivations (`23.3.0`)
+## Cipher operations and errors
 
-`SubtleCrypto.deriveBits()` now accepts a length of `0` for HKDF and PBKDF2 instead of rejecting the request.
+### Async crypto security fix in 23.11.1
 
-## Zlib write-buffer bounds (`22.23.2`)
+*Source batch: `23.11.0`.*
 
-Zlib writes now throw when their write buffer is out of bounds. Callers that construct buffer views or offsets dynamically must validate them or handle the exception.
+The 23.11.1 patch release fixes CVE-2025-23166 in asynchronous crypto error handling.
 
-## Zstandard dictionaries (`24.6.0`)
+### OpenSSL details on asynchronous crypto errors
 
-The one-shot `zstdCompress()` and `zstdDecompress()` APIs now accept a shared `dictionary` option. Decompression must use the same dictionary that was used for compression.
+*Source batch: `26.0.0`.*
 
-```js
-import { promisify } from 'node:util';
-import { zstdCompress, zstdDecompress } from 'node:zlib';
+Errors from asynchronous crypto jobs now include available OpenSSL error details. [Async error details](https://github.com/nodejs/node/pull/62348)
 
-const compress = promisify(zstdCompress);
-const decompress = promisify(zstdDecompress);
-const dictionary = Buffer.from('common application vocabulary');
-const compressed = await compress(Buffer.from('application data'), { dictionary });
-const restored = await decompress(compressed, { dictionary });
-```
+### RSA-OAEP MGF1 digest
+
+*Source batch: `26.8.0`.*
+
+Use the RSA-OAEP `mgf1Hash` option when a peer requires a specific digest for the mask generation function. [RSA-OAEP option](https://github.com/nodejs/node/pull/65073)
+
+### Short GCM authentication tags
+
+*Source batch: `26.0.0`.*
+
+A GCM decipher created without `authTagLength` now rejects short authentication tags as `DEP0182` reaches end of life. Set `authTagLength` to the tag size in bytes when creating the decipher. [GCM change](https://github.com/nodejs/node/pull/61084)
+
+### SIV and GCM-SIV ciphers
+
+*Source batch: `26.8.0`.*
+
+`createCipheriv()` and `createDecipheriv()` in `node:crypto` now support SIV and GCM-SIV modes. Check `crypto.getCiphers()` for the cipher names available in the running build. [Cipher mode support](https://github.com/nodejs/node/pull/63411)
+
+### Web Crypto cipher output lengths
+
+*Source batch: `26.3.1`.*
+
+Web Crypto now rejects cipher operations whose output length exceeds the supported range. [Cipher output length check](https://github.com/nodejs/node/commit/98fbc89211)
+
+## Web Crypto, FIPS, and OpenSSL compatibility
+
+### Algorithms in BoringSSL builds
+
+*Source batch: `24.18.0`.*
+
+Builds linked against BoringSSL now support ML-DSA and ML-KEM, and offer AES-KW and ChaCha20-Poly1305 through Web Crypto. [BoringSSL algorithm support](https://github.com/nodejs/node/pull/63255)
+
+### Cryptography deprecations and removals
+
+*Source batch: `25.0.0`.*
+
+Give SHAKE128 and SHAKE256 an explicit output length, for example `createHash('shake256', { outputLength: 32 })`, to avoid the new runtime deprecation. `ECDH#setPublicKey()` is runtime-deprecated, and the old RSA-PSS key generation options `hash` and `mgf1Hash` reached end of life in favor of `hashAlgorithm` and `mgf1HashAlgorithm`. [SHAKE lengths](https://github.com/nodejs/node/pull/59008) · [ECDH setter](https://github.com/nodejs/node/pull/58620) · [RSA-PSS options](https://github.com/nodejs/node/pull/58706)
+
+### Detecting BoringSSL builds
+
+*Source batch: `24.2.0`.*
+
+Check `crypto.constants.OPENSSL_IS_BORINGSSL` before applying behavior specific to builds linked against BoringSSL.
+
+### Modern algorithms in Web Crypto
+
+*Source batch: `24.7.0`.*
+
+Web Crypto adds AES-OCB, ChaCha20-Poly1305, ML-DSA, ML-KEM, SHA-3, and SHAKE. Check support for an operation and algorithm with `SubtleCrypto.supports('digest', 'SHA3-256')`, for example, and derive a public key from an asymmetric private key with `subtle.getPublicKey(privateKey, keyUsages)`. Supply an explicit `length` when generating an HMAC key with a SHA-3 hash.
+
+### Non-byte-aligned Web Crypto lengths
+
+*Source batch: `26.4.0`.*
+
+Web Crypto expands support for bit lengths that are not multiples of eight, including for cSHAKE. [Bit-length support](https://github.com/nodejs/node/pull/63988)
+
+### Non-extractable Web Crypto keys
+
+*Source batch: `26.0.0`.*
+
+Exporting a non-extractable `CryptoKey` rejects with a `DOMException` named `InvalidAccessError`. [Error name](https://github.com/nodejs/node/pull/60830)
+
+### Web Crypto in FIPS mode
+
+*Source batch: `26.8.0`.*
+
+With FIPS mode enabled, Web Crypto now disables non-FIPS algorithm paths. Use FIPS-approved algorithms for workloads running in this mode. [Web Crypto FIPS enforcement](https://github.com/nodejs/node/pull/65172)
+
+### Web Crypto key metadata
+
+*Source batch: `24.7.0`.*
+
+`CryptoKey.algorithm` and `CryptoKey.usages` expose cached copies of the key metadata. Web Crypto operations use the key's internal algorithm and usage records.
+
+### WebCrypto derivation with bit lengths
+
+*Source batch: `23.4.0`.*
+
+For ECDH, X25519, and X448, `subtle.deriveBits()` accepts lengths such as 13 bits and returns the result in a whole-byte `ArrayBuffer`.

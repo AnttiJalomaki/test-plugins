@@ -8,189 +8,228 @@ metadata:
 ---
 
 
-# Dev Containers
+# Dev Containers Knowledge Patch
 
-Use this skill when working with Dev Container configuration, the Dev Container
-CLI, Feature packages, Feature lockfiles, or Template packages. Read only the
-reference that matches the task, then verify repository-specific configuration
-before making changes.
-
-## Working method
-
-1. Locate the active `devcontainer.json` using the discovery rules below.
-2. Determine whether the project uses an image, a Dockerfile, or Compose.
-3. Separate container-creation settings from remote-process settings.
-4. Check the installed CLI version before depending on recently added behavior.
-5. Preserve `.devcontainer-lock.json` unless the task deliberately updates
-   Feature versions or opts out of locking.
-6. When authoring a Feature or Template, validate its package layout, identity,
-   option substitution, and dependency behavior as applicable.
-7. Keep installers and lifecycle operations safe to repeat.
+Load this skill when installing or operating the Dev Container CLI, configuring
+container metadata and lifecycle hooks, authoring Features or Templates, or
+working with Feature dependencies and lockfiles. Consult the matching reference
+for detailed behavior and examples.
 
 ## Reference index
 
-| Reference | Read for |
+| Reference | Topics |
 | --- | --- |
-| [CLI compatibility and operations](references/cli.md) | CLI installation, commands, version-dependent behavior, build compatibility, Podman, Docker, WSLc, and worktrees |
-| [Feature lockfiles](references/lockfiles.md) | Lockfile naming, schema, integrity, dependency records, generation controls, and upgrades |
-| [Configuration and lifecycle](references/configuration.md) | Discovery, metadata merging, environments, workspace mounts, users, lifecycle stages, and parallel commands |
-| [Feature authoring](references/features.md) | Feature layout, options, installer environment, lifecycle contributions, dependencies, ordering, identity, and publishing |
-| [Template authoring](references/templates.md) | Template layout, identity, option substitution, optional paths, and OCI references |
+| [CLI compatibility and operations](references/cli.md) | Installation, workspaces, execution, authentication, diagnostics, caching, Docker and Podman compatibility |
+| [Configuration and lifecycle](references/configuration.md) | Discovery, metadata representation and merging, users, environment, Compose services, readiness and hooks |
+| [Feature authoring](references/features.md) | Options, installers, accounts, dependencies, ordering, resource names, publishing and tests |
+| [Feature lockfiles](references/lockfiles.md) | CLI generation and inspection, deprecated flags, upgrades, original proposal records and integrity |
+| [Template authoring](references/templates.md) | Layout, options, substitution, optional paths, versions and OCI metadata |
 
-## Compatibility and deprecated assumptions
+## Compatibility changes and deprecations
 
-Check these points before relying on familiar but outdated behavior:
+Starting in CLI 0.87.0, `build` and `up` generate Feature lockfiles by default.
+Use `--no-lockfile` to skip generation or `--frozen-lockfile` to fail when the
+lockfile is missing or would change.
 
-- Treat `devcontainer.metadata` as a JSON array, including when it contains one
-  entry.
-- Use the current `.devcontainer-lock.json` filename. Older material may refer
-  to the undotted `devcontainer-lock.json`.
-- Expect `build` and `up` to generate the lockfile by default on CLI 0.87.0 and
-  later.
-- Prefer `--no-lockfile` and `--frozen-lockfile`. The corresponding
-  `--experimental-*` flags are deprecated and warn when used.
-- Do not script `devcontainer stop` or `devcontainer down`; neither command is
-  implemented.
-- Do not expect Features supplied with `--additional-features` to appear in the
-  lockfile on CLI 0.86.1 and later.
-- Handle Docker 29 container `start` events without the fields Docker removed.
-- Expect old `devcontainers-contrib` Feature references to redirect to
-  `devcontainers-extra` on CLI 0.79.0 and later.
-- On Docker Engine 23.0.0 and later, do not assume the CLI must download and
-  inject the `dockerfile:1.4` frontend.
+```sh
+devcontainer build --no-lockfile
+devcontainer up --frozen-lockfile
+```
 
-## CLI quick reference
+The old `--experimental-lockfile` and `--experimental-frozen-lockfile` flags
+still work and emit deprecation warnings. Starting in CLI 0.86.1, Features
+supplied with `--additional-features` are excluded from the generated lockfile.
 
-| Need | Current guidance |
-| --- | --- |
-| Build reproducibly | Commit `.devcontainer-lock.json`; use `--frozen-lockfile` in verification |
-| Build without a lockfile | Pass `--no-lockfile` |
-| Check Feature updates | Run `devcontainer outdated` |
-| Upgrade locked Features | Run `devcontainer upgrade` |
-| Omit an explicit workspace | CLI 0.82.0 and later use the current directory |
-| Use linked worktrees | CLI 0.81.0 adds an option to mount the Git common folder |
-| Send large requests | CLI 0.83.0 removes the former request-body cap |
-| Cache Feature builds | CLI 0.83.0 adds `BUILDKIT_INLINE_CACHE` on the Feature build path |
-| Resolve platform-aware bases | CLI 0.85.0 inlines Buildx build- and target-platform variables |
-| Run in WSLc | CLI 0.88.0 adds support |
-| Install without Node.js | Use the standalone Linux/macOS installer; it bundles Node.js |
+Starting in CLI 0.53.0, read `publishedTags` from `features info`,
+`features publish`, and `templates publish` output. Earlier versions used
+`publishedVersions` for that key.
 
-For restricted and alternate-engine environments:
+Starting in CLI 0.61.0, `--image-name` suppresses the automatically generated
+image name. Scripts supplying a name should use that name for the build output.
 
-- CLI 0.74.0 ignores an unusable, non-writable `HOME`.
-- Avoid combining Podman `--uidmap` or `--gidmap` with conflicting `--userns`
-  settings.
-- Omit `--userns=keep-id` when running Podman as root.
-- Expect Podman invocations to use `label=disable`, rather than `z`, on CLI
-  0.80.0 and later.
-- CLI 0.80.1 supports Debian `latest` images without `adduser` and `addgroup`.
-- Failed lifecycle commands expose their output, and an OCI registry 403
-  triggers reauthentication, on CLI 0.73.0 and later.
+Starting in CLI 0.86.0, the CLI writes `devcontainer.metadata` as a JSON array,
+even for one entry. The specification accepts a single JSON object as an image
+label input; see the configuration reference for label limits and merge rules.
 
-## Configuration quick reference
+The CLI redirects Feature references from `devcontainers-contrib` to
+`devcontainers-extra`. Existing `devcontainer.json` files can keep the old
+publisher name.
 
-Search a workspace in this order:
+The CLI lists `devcontainer stop` and `devcontainer down` as planned commands.
 
-1. `.devcontainer/devcontainer.json`
-2. `.devcontainer.json`
-3. `.devcontainer/<folder>/devcontainer.json`, one subdirectory deep
+## Installation and everyday commands
 
-Multiple configurations are valid. Select one explicitly when the tool or
-workflow supports more than one.
+The standalone install script bundles Node.js and supports Linux and macOS on
+x64 and arm64. Its default executable directory is `$HOME/.devcontainers/bin`.
+The CLI reference contains the installation commands and script options.
 
-Keep these roles distinct:
+Install Python and a C/C++ toolchain before `npm install -g @devcontainers/cli`;
+the npm installation compiles a dependency.
 
-| Setting | Role |
-| --- | --- |
-| `containerEnv` | Creation-time environment for image or Dockerfile containers, including `ENTRYPOINT` |
-| Compose environment | Creation-time environment for Compose-managed services |
-| `remoteEnv` | Environment for later tool-injected processes |
-| `userEnvProbe` | Shell-profile values merged into injected processes |
-| `containerUser` | User for container operations |
-| `remoteUser` | User for lifecycle, editor, and tool processes |
-| `workspaceMount` | Source mount definition for image and Dockerfile configurations |
-| `workspaceFolder` | Working folder, which may be nested below the mounted repository |
+The CLI ignores `HOME` when it points to a non-writable directory, allowing
+commands to run with a read-only home directory.
 
-On Linux, use `updateRemoteUserUID: true` with a configured container or remote
-user when bind-mounted files need matching local UID/GID ownership. An
-implementation may skip the rewrite when no bind mounts exist or the engine
-already translates identities.
+Starting in CLI 0.82.0, commands use the current directory when no workspace
+folder is specified. `devcontainer exec` runs a command in the running dev
+container with `userEnvProbe`, `remoteUser`, and `remoteEnv` applied.
 
-## Lifecycle quick reference
+```sh
+devcontainer exec --workspace-folder . env
+```
 
-On first creation, apply container-level mounts, environment, and user settings
-before these ordered stages:
+Starting in CLI 0.91.0, use `--docker-arg` for global Docker CLI options.
 
-1. `onCreateCommand`
-2. `updateContentCommand`
-3. `postCreateCommand`
+```sh
+devcontainer up --workspace-folder . --docker-arg=--debug
+```
 
-`postCreateCommand` is backgrounded by default. `waitFor` controls the blocking
-stage and defaults to `updateContentCommand`. On resume, restart containers,
-perform implementation-specific setup, then also run `postStartCommand` and
-`postAttachCommand`.
+## Registry authentication and diagnostics
 
-A lifecycle property may be an object of uniquely named commands. Run those
-entries in parallel and require every entry to succeed. For each lifecycle
-stage, run Feature contributions sequentially in Feature installation order
-before the user's corresponding command.
+CLI 0.89.0 adds `--oci-auth-hardening` to opt in to stricter OCI registry
+authentication. It supports trusted cross-origin authentication host mappings
+and diagnostics for assessing registry compatibility before rollout.
 
-## Metadata merge quick reference
+CLI 0.91.0 includes OCI authentication diagnostics in failed `devcontainer up`
+results. For blocked lookups, these report the lookup kind and blocking reason.
 
-Merge image metadata snippets in order and apply `devcontainer.json` last:
+Starting in CLI 0.39.0, fetching OCI Features and Templates checks credentials
+in this order:
 
-- Use any-true semantics for `init` and `privileged`.
-- Deduplicate and union capabilities, security options, and forwarded ports.
-- Collect entrypoints, mounts, and lifecycle commands.
-- Resolve conflicting mounts and scalar settings with the last value.
-- Merge environment maps with the last value for each variable.
-- Replace port attributes as a whole for the affected port.
-- Take each maximum in `hostRequirements`.
-- Leave `customizations` merging to the implementing tool.
+1. `DEVCONTAINERS_OCI_AUTH`
+2. The Docker credential helper configured for the registry
+3. The Docker credential store configured in Docker's config file
+4. Credentials stored directly in Docker's config file
+5. The platform's default credential helper
+6. `GITHUB_TOKEN`
 
-## Feature authoring quick reference
+Starting in CLI 0.42.0, an OCI bearer-token request is retried anonymously when
+credentials appear to have expired. Starting in CLI 0.73.0, the CLI
+reauthenticates with an OCI registry after an HTTP 403 response.
 
-A Feature directory requires `devcontainer-feature.json` and an executable
-`install.sh`. Match the manifest `id` to the directory name, keep it lowercase,
-and supply at least `id`, `version`, and `name`.
+Starting in CLI 0.90.0, registry inspection accepts valid image references
+containing both a tag and a digest (`image:tag@digest`).
 
-Use only `string` and `boolean` options. Use `proposals` for suggestions with
-free-form input or `enum` for a strict set. Every option reaches the installer,
-including defaults for omitted options, through `devcontainer-features.env`.
+## Build cache and engine compatibility
 
-Choose dependency declarations by intent:
+CLI 0.61.0 accepts `--cache-from` and `--cache-to` on `devcontainer up` for
+importing and exporting build cache. Starting in CLI 0.59.0,
+`--build-no-cache` also disables the cache for the Feature build.
 
-| Declaration | Effect |
-| --- | --- |
-| `dependsOn` | Recursively installs required Features and accepts reference-and-options objects |
-| `installsAfter` | Reorders matching queued Features without installing them |
-| `overrideFeatureInstallOrder` | Applies user priority without violating hard or soft dependencies |
+```sh
+devcontainer up --cache-to type=local,dest=/tmp/devcontainer-cache
+```
 
-Do not put options, tags, or digests in `installsAfter` or
-`overrideFeatureInstallOrder`. Treat unresolved or circular hard dependencies,
-and user ordering that violates dependencies, as errors.
+Starting in CLI 0.83.0, the build path that adds Features uses
+`BUILDKIT_INLINE_CACHE` to enable BuildKit's inline cache. Starting in CLI
+0.85.0, resolving a Dockerfile's base image and user substitutes Buildx's
+global build- and target-platform variables.
 
-## Template authoring quick reference
+On Docker Engine 23.0.0 and newer, CLI 0.80.3 skips downloading and injecting
+`dockerfile:1.4` because the engine ships that frontend version or a newer one.
 
-A Template contains `devcontainer-template.json` at its root and
-`.devcontainer/devcontainer.json` beneath it. Match the manifest `id` to the
-Template folder name and keep it unique within the repository or package.
+CLI 0.77.0 resolves conflicts between Podman's `--userns` and explicit
+`--uidmap` or `--gidmap` mappings. It omits `--userns=keep-id` when Podman runs
+as root. Starting in CLI 0.80.0, Podman containers use `label=disable` in place
+of the `z` mount flag.
 
-Apply `${templateOption:<optionId>}` substitution to every file before copying
-the Template. Prompt separately for every `optionalPaths` entry; use an exact
-relative path for a file and a trailing `/*` for recursive directory contents.
-Address a published Template as
-`<oci-registry>/<namespace>/<template>[:<semantic-version>]`.
+## Configuration, metadata, and lifecycle
 
-## Final checks
+Search the workspace source folder for `.devcontainer/devcontainer.json`, then
+`.devcontainer.json`, then `.devcontainer/<folder>/devcontainer.json` with one
+level of nesting. Multiple configurations may coexist, and tools can let users
+select one.
 
-- Confirm path and user assumptions on the actual container engine and host OS.
-- Keep lockfile references lowercase and digest- or checksum-qualified as
-  required by the schema.
-- Ensure local Features and differently configured instances remain safe to
-  install more than once.
-- Avoid `${devcontainerId}` in image-build inputs; use it only for supported
-  per-container runtime resources.
-- Preserve an existing Feature's semantic-version sequence when renaming it.
-- Consult the detailed reference for any field or behavior before encoding it
-  into reusable automation.
+At container creation, local `devcontainer.json` is the final merge source;
+string variables are substituted when their values are applied. When extending
+a prebuilt image, retain its existing `devcontainer.metadata` entries and append
+separate snippets for each added Feature and the new build's `devcontainer.json`.
+
+A later `portsAttributes` entry replaces the entire attribute object for that
+port; a later `otherPortsAttributes` replaces the entire default attribute
+object. `containerEnv` and `remoteEnv` take the last value per variable.
+
+`remoteEnv` applies after the image's `ENTRYPOINT` and can change during the
+container's lifetime. `userEnvProbe` collects variables using the configured
+shell type; the tool merges them with the remote environment for injected
+processes.
+
+`waitFor` blocks readiness through the selected creation hook and defaults to
+`updateContentCommand`. Tool setup can run while `postCreateCommand` is still
+in the background. Set `waitFor` to `postCreateCommand` if setup depends on
+that hook finishing.
+
+```json
+{
+  "waitFor": "postCreateCommand"
+}
+```
+
+A lifecycle hook object runs its named commands in parallel. Every command
+must exit successfully for the hook to succeed. On resume, the tool restarts
+related containers and performs its own setup before running `postStartCommand`
+and `postAttachCommand`.
+
+## Feature installers and dependencies
+
+Option IDs become installer environment variables by replacing punctuation
+with underscores, collapsing a leading run of digits and underscores to one
+underscore, and uppercasing. Unset options use manifest defaults; booleans
+arrive as strings `true` and `false`. A string-valued Feature entry in
+`devcontainer.json` supplies the Feature's `version` option.
+
+Build tools should set the execute bit on `install.sh` and invoke it directly
+so its shebang selects the interpreter. Feature `containerEnv` values become
+Dockerfile `ENV` instructions before the installer runs.
+
+`dependsOn` recursively schedules required Features with specified options and
+honors OCI tag or digest pins. Creation fails if any dependency cannot be
+installed. For locally authored Features, resolve relative dependency paths
+from the directory containing the active `devcontainer.json`.
+
+`installsAfter` uses unversioned IDs matched by canonical name, including
+renamed Features. It applies only to Features already queued through
+configuration or hard dependencies. A cycle among applicable ordering
+constraints should fail resolution.
+
+`overrideFeatureInstallOrder` gives earlier unversioned IDs higher priority
+across matching instances whose hard and applicable soft dependencies are
+satisfied. An ID absent from the resolved installation set may cause resolution
+to fail.
+
+One published Feature can run more than once with different options; its
+installer needs to tolerate repeated changes to shared state such as `PATH`.
+The Feature reference gives deduplication rules and installation-round ordering.
+
+For each hook, Feature contributions run from the project workspace in Feature
+installation order, before the matching hook in `devcontainer.json`. All
+commands in one Feature's object-form hook finish before the next Feature or
+the user's hook begins.
+
+Use `${devcontainerId}` in eligible strings of `entrypoint`, `mounts`, and
+`customizations` to name resources after the build. This alphanumeric ID is
+unique on the host and stable across rebuilds; prebuilt images need to keep
+it out of build inputs.
+
+## Lockfile inspection and Template application
+
+The CLI names the Feature lockfile `.devcontainer-lock.json`. The original
+proposal uses `devcontainer-lock.json` alongside `devcontainer.json`; the
+lockfile reference preserves that proposal's record and artifact rules.
+
+Run `devcontainer outdated` to see which locked Features have newer versions.
+Starting in CLI 0.52.0, `upgrade` regenerates the Feature lockfile; starting in
+CLI 0.53.0, `--dry-run` previews the upgrade.
+
+```sh
+devcontainer upgrade --dry-run
+```
+
+Template option defaults are strings, including `"true"` and `"false"` for
+boolean options. Tooling substitutes `${templateOption:<id>}` in file contents
+before copying them into the workspace.
+
+Declare Template `optionalPaths` relative to the Template root. Use the full
+relative path for a file with no leading or trailing slash, and append `/*`
+to a directory path so excluding it omits all descendants and the directory.
+Starting in CLI 0.68.0, use `--omit-paths` with `devcontainer templates apply`
+to leave out optional files or directories.

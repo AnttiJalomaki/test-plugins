@@ -1,77 +1,68 @@
 # Machine and Rate Control
 
-## Pin classic machine firmware by source
+## Sections and machine messages
 
-The official classic machine-board path uses an Arduino Nano over Ethernet or
-USB. Its primary sketch is:
+### Switch-based section control
 
-```text
-ArduinoModules/UDP/Machine_UDP_v5
-```
+Source batch: `6.7.0-6.8.5`.
 
-That is a source path on the moving `Boards` main branch, not a firmware
-release. “Machine v5” does not pin later sketch or Ethernet-library changes.
-Record the board wiring and revision plus the exact source commit.
+6.7.0 changed section control to a switch-based design. From 6.8.1 onward, sections are processed at a fixed 10 Hz cadence, which is the rate to use when diagnosing switching delays.
 
-## Machine-specific custom PGNs
+### Machine nudge command
 
-The documented message set assigns:
+Source batch: `6.7.0-6.8.5`.
 
-```text
-239  normal machine and section data
-238  machine configuration
-236  relay configuration
-235  machine and tool dimensions
-229  extended control: 64-bit section state and tool speeds
-228  rate-control exchange
-```
+6.7.0 adds custom AgOpenGPS PGN `222` for the machine nudge command.
 
-Use a protocol document matched to the application and controller firmware for
-framing, offsets, byte order, scaling, and checksum. Support for 64 equal
-sections in the application does not mean a controller has 64 physical
-outputs.
+### Machine-control UDP messages
 
-## Rate-controller families
+Decode these custom PGNs using the AgOpenGPS UDP protocol and the matching firmware for framing, field offsets, scaling, byte order, and checksums. [AgOpenGPS 6.8.3 PGN protocol](https://github.com/AgOpenGPS-Official/AgOpenGPS/blob/6.8.3/docs/pgn-protocol.md)
 
-The board families are not pin-compatible or configuration-compatible.
+- `239` exchanges normal machine and section commands.
+- `238` carries machine configuration.
+- `236` carries relay configuration.
+- `235` carries machine or tool dimensions.
+- `229` carries extended section control with a 64-bit section state and tool-speed values.
+- `228` handles rate-control exchange.
 
-### Nano `RC12-3`
+AgOpenGPS 6.8.x can represent up to 64 equal-width sections. Check the installed controller’s physical output count when mapping sections to relays.
 
-- one or two rate channels;
-- ENC28J60 Ethernet shield;
-- on-board Cytron interface;
-- external relay-module connectivity;
-- work and pressure-switch inputs;
-- through-hole construction.
+## Machine and rate-controller boards
 
-### Teensy 4.1 `RC11-2`
+### Arduino Nano machine board
 
-- two rates and eight sections;
-- eight 12 V SPDT relay outputs;
-- filtered pressure input;
-- two optically isolated pulse inputs;
-- work switch and CAN;
-- 3.3 V I2C/Qwiic expansion.
+The Nano machine board can connect over Ethernet or USB. For Ethernet, use the sketch and ENC28J60/EtherCard support files in `ArduinoModules/UDP/Machine_UDP_v5`, and record their source commit alongside the board revision and wiring because the folder tracks `main` without its own release. [Machine Board documentation](https://docs.agopengps.com/hardware/boards/Implement-Boards/Machine-Board/) · [Machine_UDP_v5 source](https://github.com/AgOpenGPS-Official/Boards/tree/main/ArduinoModules/UDP/Machine_UDP_v5)
 
-### ESP32 `RC15`
+### Nano RC12-3
 
-- two rates and 7-14 section outputs;
-- reversible motor drivers;
-- four 5 V analog inputs or two differential inputs;
-- two optically isolated pulse inputs;
-- RS-485 and 3.3 V I2C;
-- optional W5500 Ethernet.
+`Nano/RC12-3` is a through-hole, self-assembled Arduino Nano design with an ENC28J60 Ethernet shield and an onboard Cytron interface. It supports one or two rate channels, connects to an external relay module, and has work- and pressure-switch inputs. [Rate_Control board repository](https://github.com/AgOpenGPS-Official/Rate_Control)
 
-These hardware trees obtain firmware from `SK21/AOG_RC`. Preserve a compatible
-firmware commit with the PCB revision. Never reuse RC11, RC12, or RC15 pin
-meanings or configuration constants across families.
+### Teensy 4.1 RC11-2
 
-## Select one output owner
+`Teensy/RC11-2` uses Teensy Ethernet and an onboard Cytron interface, with two rate channels and eight sections on 12 V SPDT relay outputs. The surface-mount board has one filtered analog pressure input, two optically isolated pulse inputs, a work-switch input, CAN, and 3.3 V I2C/Qwiic expansion that supports RelayDriver5. [Rate_Control board repository](https://github.com/AgOpenGPS-Official/Rate_Control)
 
-ISOBUS and relay boards are alternative owners of physical outputs. When the
-Task Controller owns section control, diagnose its process-data exchange, CAN
-adapter, implement object and process data, and logs. Do not treat it as an
-Arduino relay path.
+### ESP32 RC15
 
-A zero-section state can intentionally mean no implement is connected. Never
-enable two physical control paths to command the same outputs.
+`ESP32/RC15` has two rate channels, 7–14 section outputs, reversible motor drivers, four 5 V analog inputs or two differential inputs, two optically isolated pulse inputs, RS-485, and 3.3 V I2C expansion. Record whether and how the optional W5500 Ethernet interface is populated. [Rate_Control board repository](https://github.com/AgOpenGPS-Official/Rate_Control)
+
+### Rate-controller firmware
+
+Use the `SK21/AOG_RC` firmware linked from `Rate_Control` and record the compatible firmware commit with the PCB revision. Match connector assignments and configuration constants to the specific RC11, RC12, or RC15 board. [Rate_Control board repository](https://github.com/AgOpenGPS-Official/Rate_Control)
+
+## ISOBUS Task Controller
+
+### ISOBUS Task Controller
+
+Source batch: `6.7.0-6.8.5`.
+
+From 6.8.2 onward, launch the Task Controller through AgIO. It exchanges data with AgOpenGPS over the existing UDP channel using custom PGNs. [PGN protocol](https://github.com/AgOpenGPS-Official/AgOpenGPS/blob/6.8.3/docs/pgn-protocol.md)
+
+### ISOBUS section control and implement status
+
+Assign each physical output to a single controller when using Task Controller-managed sections. The Task Controller supports multiple CAN adapter drivers, field-name exchange, process-data variables, and file logging, and it can report zero sections when no implement is connected. [AgOpenGPS 6.8.2 release notes](https://github.com/AgOpenGPS-Official/AgOpenGPS/releases/tag/6.8.2)
+
+### ISOBUS section coverage
+
+Source batch: `2026-08-agopengps-release-notes`.
+
+6.8.6 corrects section coverage painting while the ISOBUS Task Controller is active.

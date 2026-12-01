@@ -1,172 +1,221 @@
 ---
 name: consul-knowledge-patch
 description: HashiCorp Consul
-version: "2.0.0"
+version: "2.1.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# HashiCorp Consul
+# HashiCorp Consul Knowledge Patch
 
-Use this skill when designing, configuring, upgrading, or troubleshooting Consul deployments whose behavior depends on recent discovery, service-mesh, gateway, Kubernetes, security, Enterprise, or operational changes.
-
-Treat the reference files as task-oriented supplements. Inspect the deployment's actual Consul and Envoy versions, edition, platform, topology, and configuration before applying guidance. Release-specific behavior does not replace an existing tested constraint.
-
-## Reference index
+Load this skill for Consul upgrades, agent configuration, service discovery,
+service mesh routing, gateways, identity, Kubernetes, and Enterprise operations.
+The references contain detailed procedures, configuration examples, permission
+requirements, and release-specific behavior. Enterprise-specific items retain
+their product scope.
 
 | Reference | Topics |
 | --- | --- |
-| [Discovery, networking, and mesh](references/discovery-networking-and-mesh.md) | ESM, sessions, multi-port services, IPv6, Envoy compatibility, mesh routing, passive health |
-| [Enterprise operations and telemetry](references/enterprise-operations-and-telemetry.md) | support policy, utilization, RPC limits, HTTP timeouts, product and certificate telemetry, IBM licensing |
-| [Gateways, security, and identity](references/gateways-security-and-identity.md) | OIDC, KV validation, path normalization, SDS, gateway limits, CA providers, request limits, headers |
-| [Kubernetes and snapshots](references/kubernetes-and-snapshots.md) | GCS and Azure snapshots, Pod Security Admission, OpenShift, API Gateway scaling and migration |
-| [Upgrades and rollouts](references/upgrades-and-rollouts.md) | license sequencing, maintained-version cadence, federated rollouts, protocol transitions, Autopilot |
+| [Upgrades and rollouts](references/upgrades-and-rollouts.md) | License migration, support, Envoy and build compatibility, FIPS, Autopilot, rolling upgrades, WAN ACL replication |
+| [Discovery, networking, and mesh](references/discovery-networking-and-mesh.md) | IPv6, traffic redirection, registration, health, named ports, DNS, federation, mesh certificates, intentions |
+| [Enterprise operations and telemetry](references/enterprise-operations-and-telemetry.md) | HTTP/gRPC/RPC limits, KV, caching, Raft, feature gates, utilization, telemetry, metrics, auditing, UI |
+| [Gateways, security, and identity](references/gateways-security-and-identity.md) | ACLs, path normalization, gateway routing and TLS, OIDC/JWT, inference, workload OAuth, credential injection |
+| [Kubernetes and snapshots](references/kubernetes-and-snapshots.md) | OpenShift migration, namespace security policies, gateway scaling, Google Cloud Storage, Azure Managed Identity |
 
-## Start with compatibility and security changes
+## Upgrade and compatibility changes
 
-### Validate KV names before rollout
+### Enterprise license update order
 
-The KV endpoint rejects invalid key names by default. Audit writers and stored keys before upgrading. Use `DisableKVKeyValidation` only as a deliberate compatibility escape hatch, with a plan to remove invalid names.
+When upgrading to Consul `1.21.7+ent` or later with the updated license, upgrade
+servers first, then clients, and set both to `enterprise-standard`. Restart
+servers one at a time while clients retain their existing license, then restart
+clients to load the new license.
 
-### Keep HTTP paths normalized before L7 authorization
+### Traffic redirection migration
 
-API Gateway and terminating-gateway HTTP listeners normalize paths before intention RBAC checks. Custom `envoy_public_listener_json` HTTP Connection Manager filter chains receive the same normalization. Do not set `InsecureDisablePathNormalization` unless the bypass risk is explicitly accepted.
+`consul connect redirect-traffic`, Consul container images, and `sdk/nftables`
+use `nft` with stateful NAT in `inet` chains for IPv4 and IPv6. This requires
+Linux 5.2 or a kernel with the feature backported. Before running the command
+during an in-place host or VM upgrade, remove old Consul-managed `iptables` and
+`ip6tables` rules, update image scripts to use `nft`, and specify exclusions as
+numeric UIDs and outbound IP addresses or CIDRs.
 
-### Account for bounded agent requests
+### FIPS artifact names and OpenShift resources
 
-Check updates, check and service registration, and Connect authorization requests are limited to 512 KiB before decoding or ACL resolution. This includes chunked requests. Split oversized registrations and treat HTTP 413 as a size failure, not an ACL failure.
+Enterprise FIPS metadata changes from `+ent.fips1402` to `+ent.fips1403`, and
+artifact names use `F3` in place of `F2`. Update pipelines that pin these values.
+FIPS 140-2 and 140-3 agents can coexist during a rolling upgrade.
 
-### Bound external gRPC clients
+For OpenShift 4.19 and later, migrate existing Consul API Gateway resources using
+Kubernetes Gateway API `v1alpha` types to types in `consul.hashicorp.com`.
 
-External gRPC and gRPC-TLS listeners default to 100 connections per source IP, and their handshake timeout is 20 seconds. Tune `limits.grpc_max_conns_per_client` only after checking client fan-out and shared-NAT behavior.
+### Envoy extension and override permissions
 
-```hcl
-limits {
-  grpc_max_conns_per_client = 100
-}
-```
+Writing `service-defaults` with `builtin/lua`, `builtin/wasm`, or
+`envoy_listener_json` / `envoy_cluster_json` in `UpstreamConfig` defaults or
+overrides requires `mesh:write` in addition to `service:write`. Registering a
+`connect-proxy` sidecar with the specified override keys in `Proxy.Config` or
+`Proxy.Upstreams[*].Config` requires both permissions; matching is case-insensitive.
+The gateway/security reference lists all keys. Enterprise checks also cover Go
+field-name spellings such as `EnvoyListenerJSON` and Unicode case-folded spellings.
 
-### Match Consul and Envoy deliberately
+### Request limits and validation
 
-The bundled Envoy line changed to 1.35.3 while 1.31.10 support was removed, and Consul 2.0 service mesh expects Envoy 1.37.2 or newer. Verify separately installed or pinned Envoy binaries before rolling agents. For Envoy 1.35+, generated configuration adds a TLS transport socket only when a CA bundle exists.
+Agent check update/register, service register, and Connect authorize endpoints
+cap request bodies at 512 KiB before JSON decoding and return HTTP 413 for larger
+bodies, including chunked requests and requests with `Content-Length`.
+Enterprise agent HTTP and Resource APIs apply the 512 KiB default across requests,
+including `/v1/config` writes and unsupported methods;
+`limits.http_max_request_body_size` raises that cap.
 
-### Migrate OpenShift gateway resources
+KV key-name validation is enabled by default and can reject previously accepted
+keys; `DisableKVKeyValidation` controls skipping it. KV also validates HTTP
+`Content-Length` more strictly. Enterprise `PUT /v1/kv/` enforces
+`kv_max_value_size` for chunked bodies. Event requests exceeding the
+`Content-Length` limit fail.
 
-OpenShift 4.19+ requires the newer resource types in the `consul.hashicorp.com` API group. Inventory and migrate older Kubernetes Gateway API `v1alpha` resources as part of the OpenShift upgrade.
+External gRPC and gRPC-TLS listeners default to 100 concurrent TCP connections
+per source IP; configure `limits.grpc_max_conns_per_client` to change the cap.
+Their handshake timeout is 20 seconds. RPC headers default to a 512-byte limit
+via `RPCMaxHeaderBytes`; excess closes the connection, and each header read uses
+`RPCHandshakeTimeout` as its deadline. This RPC size limit applies only to headers.
 
-## High-value configuration changes
+### Identity and path enforcement
 
-### Preserve blocking queries with agent HTTP defaults
+Enterprise `GET /v1/agent/connect/ca/leaf/:service` requires `service:write` on
+the requested service for every request, including cache hits; otherwise HTTP
+403 is returned. In Enterprise, updating an existing health check via
+`Catalog.Register` requires write permission on the node or service that owns it.
 
-Agent `http_config.read_timeout` and `write_timeout` now default to 15 minutes. `read_header_timeout` remains 10 seconds and `idle_timeout` remains 120 seconds. Set all four explicitly when load balancers, proxies, or clients need a different timeout contract.
+API Gateway and terminating gateway HTTP listeners normalize paths before
+Layer 7 intentions. Custom `envoy_public_listener_json` HTTP Connection Manager
+filter chains also normalize inbound paths; `InsecureDisablePathNormalization`
+disables that default.
 
-### Register and route named ports
+Connect strips `x-forwarded-client-cert` from inbound HTTP requests before local
+service forwarding. Connect sidecars add `X-Forwarded-Client-Cert` to inbound
+gRPC requests they forward to the local service.
 
-Use service `ports` for multi-port catalog registration. Kubernetes Service sync understands multi-port Services, and DNS can select a port with its `port` field.
+## Service discovery and mesh routing
 
-Enterprise sidecars advertise named local ports with `proxy.local_service_ports`; upstreams choose one with `proxy.upstreams[].destination_port`. Direct-mode callers still use `localhost:<bind-port>`, while transparent-proxy callers use `<port-name>.<service>.virtual.consul`.
+### Address families and named ports
 
-### Change Enterprise RPC limits without restarts
+Use the optional service-definition `ports` field for multi-port catalog discovery;
+Kubernetes Service sync also registers multi-port Services. Consul DNS selects a
+specific service port with its `port` field. IPv4 and IPv6 are supported on VMs
+and Kubernetes: use one family per datacenter, and IPv4 on OpenShift, Nomad, and ECS.
 
-Use the Raft-replicated `rate-limit` configuration entry for cluster-wide RPC limits and critical-method exemptions. Discover targetable method names with:
+In Enterprise, sidecars advertise named ports with `proxy.local_service_ports`;
+upstreams select one with `proxy.upstreams[].destination_port`. Direct-mode
+applications dial `localhost:<bind-port>`; transparent mode can dial
+`<port-name>.<service>.virtual.consul`, such as `grpc.payments.virtual.consul`.
+When a multiport service has a `service-router`, `service-splitter`, or
+`service-resolver`, the default or omitted port follows that discovery chain;
+another named port connects directly to that port on the root service.
+Enterprise peered multiport upstreams also accept `destination_port`.
 
-```shell
-curl -H "X-Consul-Token: $CONSUL_HTTP_TOKEN" \
-  https://consul.example/v1/internal/rpc/methods
-```
+### Proxy DNS, certificates, and intentions
 
-The token needs `operator:read`.
+Proxy DNS serves reachable explicit, intention-allowed transparent, and peered
+upstreams' virtual IPs on UDP `127.0.0.1:8653`. With agent DNS recursors configured,
+the proxy forwards queries to them via UDP `127.0.0.1:8654`.
 
-### Rotate gateway certificates through SDS
+Connect sidecars and terminating gateways receive downstream Connect leaf
+certificates and CA roots over SDS; established connections stay open during leaf
+rotation. Intention checks, service topology, and transparent proxy upstream
+discovery honor `default_intention_policy` when it differs from `acl.default_policy`.
 
-API Gateway listeners can use a default SDS certificate. HTTP or TCP route services may override it and otherwise inherit the listener's SDS cluster; conflicting override mappings are rejected. Terminating-gateway upstream TLS also uses SDS, so certificates can change without restarting the gateway.
+## Gateway routing and TLS
 
-### Tune gateway upstream pressure
+### Dynamic gates and upstream routing
 
-Apply gateway-wide defaults or route-service overrides for `MaxConnections`, `MaxPendingRequests`, and `MaxConcurrentRequests`. Keep overrides consistent with the capacity of each destination.
+Server `feature_gates { bootstrap = { ... } }` seeds the initial Raft policy.
+`consul operator feature list`, `consul operator feature get`, and
+`consul operator feature set` manage gates with compare-and-set updates.
+Feature GET APIs support blocking queries and require `operator:read`; the PUT
+API requires `operator:write`. Exact endpoints are in the operations reference.
 
-### Configure passive failure detection
+After all servers in a datacenter upgrade, enable the experimental
+`api-gateway-upstream-routing` gate to compose `HTTPRoute` matches with
+`service-router` rules, preserve resolver subsets, and use the route's HTTP
+protocol for discovery-chain watches. It defaults to disabled; changing its
+effective value rebuilds existing agentless API Gateway proxy state.
 
-Enterprise `PassiveHealthCheck` supports `Consecutive5xx`, `ConsecutiveGatewayFailure`, and `EnforcingConsecutiveGatewayFailure`. Gateway failures cover HTTP 502, 503, and 504; choose thresholds that distinguish a bad upstream from brief transients.
+### Listeners, discovery, and upstream controls
 
-## Safe upgrade workflow
+An `api-gateway` listener with `Protocol = "http2"` or `Protocol = "grpc"` uses
+HTTP/2 from client through backend. Exposed services resolve as
+`<service>.api-gateway.consul`; DNS registration for existing gateways is
+automatically backfilled after all servers upgrade.
 
-1. Confirm the source and target Consul versions support a direct upgrade. Routine upgrades should cross no more than two major jumps; Enterprise LTS operators may cross at most three.
-2. Confirm that the installed Envoy version is supported by both old and new Consul versions. Centralize sidecar and mesh-gateway configuration before WAN-federated mesh upgrades.
-3. Snapshot state, verify quorum, and identify the Raft leader with `consul operator raft list-peers`.
-4. Upgrade primary-datacenter server followers one at a time, then the leader, waiting for each server to rejoin and become healthy. Upgrade clients afterward.
-5. Repeat servers then clients for each secondary datacenter. Preserve redundant service instances because a client is undiscoverable between `consul leave` and restart.
-6. If the release requires an incompatible protocol transition, run the new binary with `-protocol=PREVIOUS` everywhere first, then restart all agents without the override.
-7. Restore non-persisted `agent` and `default` ACL tokens when needed. Verify LAN and WAN membership, agent builds, and protocol versions.
-8. Query `/v1/acl/replication` from a secondary datacenter after the rollout; the primary reports replication as disabled even when replication works.
+Gateway-wide `MaxConnections`, `MaxPendingRequests`, and `MaxConcurrentRequests`
+defaults can be overridden by individual route services. `PassiveHealthCheck`
+in gateway defaults or per-service limit overrides configures outlier detection.
+On an `http-route` header match, `invert = true` matches an absent header or a
+value that fails the configured match.
 
-See [Upgrades and rollouts](references/upgrades-and-rollouts.md) for exact Enterprise license order, Envoy stop/start sequencing, commands, and Autopilot replacement behavior.
+### Certificates and curves
 
-## Platform decisions
+An API Gateway listener's default SDS certificate can be overridden by HTTP or
+TCP route service TLS settings. An override without an SDS cluster inherits the
+listener's cluster; conflicting override mappings are rejected.
+`TLS { Enabled = true }` on `api-gateway` uses its Connect leaf certificate for
+downstream TLS with gateway service DNS SANs. Explicit certificates take
+precedence for matching SNI names.
 
-### Choose one address family per datacenter
+Use `ecdh_curves` in directional `mesh` TLS settings for sidecar mTLS, and
+`tls_ecdh_curves` in agent TLS settings for RPC, HTTPS, and gRPC. A minimum TLS
+version of `TLSv1_3` automatically adds `X25519MLKEM768`.
 
-Agents and services on VMs and Kubernetes can use IPv4 or IPv6, but one family per datacenter is recommended. IPv6 is unavailable on OpenShift, Nomad, and ECS for the relevant behavior. Envoy uses `127.0.0.1` in IPv4-only environments and `::1` in IPv6 or dual-stack environments; IPv6 agent binds also default local upstream and proxy service addresses to `::1`.
+## Identity and Enterprise inference
 
-### Apply namespace pod-security controls
+OIDC enables PKCE by default and can use a JWT client assertion for UI sign-on.
+OIDC and JWT auth methods accept mapped claims in `TokenNameFormat` for issued
+ACL token names. OIDC logout uses discovery `end_session_endpoint` or
+`OIDCLogoutURL`; the UI opens it, while `consul logout` prints it or opens it with
+`-open-browser` or `CONSUL_LOGOUT_OPEN_BROWSER=true`.
 
-Use Kubernetes Pod Security Admission per namespace instead of PodSecurityPolicy. Validate Consul components against the namespace policy before enforcing it.
+Enterprise service definitions accept `ai` roles `inference-model`, `mcp-server`,
+and `ai-agent` in agent files and HTTP registrations. Register and configure
+`inference-gateway`, then launch its proxy and policy processor with
+`consul connect envoy -gateway=inference`. `-ext-proc-socket-dir` overrides
+`/var/run/consul`. Allow the gateway to reach mesh-accessible `inference-model`
+services through intentions so it can select by capability and fail over by priority.
 
-### Select snapshot authentication by platform
+The gateway/security reference covers external model egress and its HTTP 503
+conditions, Security Verify workload OAuth with `EnableServiceDCR = true`,
+`private_key_jwt`, SDS credential delivery, on-behalf-of exchange, Vault credential
+injection, and `builtin/ext-proc` Unix sockets.
 
-The Enterprise Kubernetes snapshot-agent sidecar can store snapshots locally, in Amazon S3, Azure Blob Storage, or Google Cloud Storage. Azure Blob can use Azure Managed Service Identity instead of static credentials.
+## Operations, telemetry, and rollouts
 
-### Scale and migrate gateways consciously
+Enterprise `rate-limit` config entries set cluster-wide RPC limits and exemptions
+at runtime, replicated through Raft without server restarts.
+`GET /v1/internal/rpc/methods` lists method names with an `operator:read` token.
 
-Enterprise Kubernetes API Gateways can exceed eight replicas and use Horizontal Pod Autoscaling enabled with Gateway annotations. On OpenShift upgrades, coordinate scaling changes with the required resource migration.
+`consul operator utilization -today-only` generates an Enterprise license report;
+`-message` and `-y` are also accepted. Census collection is always enabled and
+export is configurable. Self-managed Enterprise product telemetry is separately
+opt-in and disabled by default; its export cadence survives restarts and leader
+re-elections. Enterprise `GET /v1/operator/usage` is eventually consistent.
 
-## Identity and certificate choices
+`/agent/metrics` exposes certificate expiration and renewal metrics with
+datacenter, partition, and namespace labels. Configure monitoring and log
+severity thresholds in `telemetry`; Connect CA APIs expose `NotAfter` for root
+and intermediate certificates. The operations reference lists mesh routing,
+adoption, auto-encrypt, and client-agent collection metrics.
 
-PKCE is enabled by default for UI OIDC login. Providers may authenticate the OIDC client with a JWT assertion rather than a client secret; align the provider registration with the selected method.
+Enterprise automated upgrades default to enabled. For a compatible version
+upgrade, Autopilot keeps replacement servers as non-voters until they can form
+a quorum, then promotes them and hands off leadership. Verify the replacement
+leader and old servers' `Voter=false` before `consul leave` on each old server.
+The rollout reference gives the full handoff and same-version replacement procedures.
 
-Enterprise service-mesh certificate signing can be delegated to CyberArk Workload Identity Manager (Venafi Firefly) with:
-
-```hcl
-connect {
-  ca_provider = "pan-distributed-issuer"
-}
-```
-
-Use the Connect CA API `NotAfter` values plus `/agent/metrics` certificate metrics to monitor roots, intermediates, signing CAs, agent certificates, and leaf renewal. Structured certificate-expiration logs support configurable severity thresholds.
-
-## Observability and reporting
-
-Self-managed Enterprise product-usage telemetry is opt-in and disabled by default. Keep the choice explicit in configuration and change review.
-
-Census metrics collection is always enabled, while export for license reporting is configurable. For manual or air-gapped reporting, use `/v1/operator/utilization` or generate a census bundle:
-
-```shell
-consul operator utilization [-today-only] [-message] [-y]
-```
-
-Certificate metrics carry datacenter, partition, and namespace labels. Design alerts with those dimensions so the affected trust domain is identifiable.
-
-## Troubleshooting checklist
-
-- HTTP 413 during registration or authorization: measure the encoded body and split it below 512 KiB.
-- Long-poll query ends too early: inspect all four agent HTTP timeout values and every intermediary timeout.
-- External gRPC clients cannot connect: check per-source-IP counts, NAT aggregation, and the 20-second handshake window.
-- Envoy fails after an agent upgrade: compare the Envoy version with both Consul versions and verify whether a CA bundle exists.
-- L7 intentions behave unexpectedly: confirm path normalization applies to standard and custom public listeners.
-- A route receives the wrong certificate: check listener defaults, route overrides, SDS-cluster inheritance, and conflicting mappings.
-- Multi-port traffic reaches the wrong endpoint: align catalog port names, local sidecar ports, upstream `destination_port`, and the application dial mode.
-- ACL replication appears disabled: make the check against a secondary datacenter, not the primary.
-- A restarted server cannot rejoin: restore non-persisted `agent` and `default` tokens.
-- Gateway responses expose an unwanted server header: use `envoy_suppress_envoy_headers`, or rename it with `envoy_server_header_name`; suppression wins when both are set.
-
-## Detailed lookup
-
-Read only the reference relevant to the task, then validate against the live configuration:
-
-- Service registration, DNS, IP families, Envoy, or outlier detection: [Discovery, networking, and mesh](references/discovery-networking-and-mesh.md).
-- Support policy, license reporting, runtime limits, or certificate monitoring: [Enterprise operations and telemetry](references/enterprise-operations-and-telemetry.md).
-- Authentication, gateway TLS, L7 enforcement, gRPC, or proxy headers: [Gateways, security, and identity](references/gateways-security-and-identity.md).
-- Kubernetes security, snapshots, OpenShift, or gateway controllers: [Kubernetes and snapshots](references/kubernetes-and-snapshots.md).
-- Rolling, federated, automated, license, or protocol upgrades: [Upgrades and rollouts](references/upgrades-and-rollouts.md).
+For clients running sidecars or gateways, install an Envoy version compatible
+with the target Consul release, stop the client agent before its proxies, and
+start the upgraded client agent before its proxies.
+In WAN federation, complete primary servers then clients before repeating in
+each secondary; within each datacenter upgrade followers before the leader,
+waiting for each server to rejoin with the new build.

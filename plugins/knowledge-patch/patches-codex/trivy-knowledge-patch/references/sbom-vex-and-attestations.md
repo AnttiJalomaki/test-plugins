@@ -1,138 +1,147 @@
 # SBOM, VEX, and Attestations
 
-## SBOM command behavior
+## Discover SBOMs and preserve applications and packages
 
-The `sbom` command disables `--skip-dir` and `--skip-files` (since 0.63.0).
-Remove these flags from wrappers; they are not supported filtering controls for
-this command.
+### Python distribution SBOMs
 
-## Applications, packages, and dependency graphs
+(0.69.0) Trivy excludes PEP 770 SBOMs stored under `.dist-info/sboms/` from SBOM discovery.
 
-### Nested and duplicate applications
+### Applications from SBOMs
 
-Nested packages are attached to their application. Applications of the same
-type from different SBOM files are preserved as distinct applications, and an
-unknown dependency is associated with a root package when one exists (since
-0.59.0).
+(0.59.0) SBOM analysis attaches nested packages to their applications. Applications of the same type from different SBOM files are preserved.
 
-When an application path cannot otherwise be detected, the SBOM file's path is
-used as the application's `FilePath` (since 0.60.0).
+### SBOM application paths
 
-### OS packages from multiple inputs
+(0.60.0) When an application's file path cannot be determined from an SBOM, Trivy uses the SBOM file's path for the application.
 
-OS packages from multiple SBOM inputs are preserved (since 0.60.0). Results
-merge OS packages found inside and outside the dependency graph (since
-0.65.0). Duplicate `dpkg` packages found at different paths in separate image
-layers are consolidated (since 0.59.0).
+### Unknown SBOM dependencies
 
-### File components and missing roots
+(0.59.0) SBOM analysis uses the root package for `unknown` dependencies when a root package is present.
 
-CycloneDX components of type `file` are supported (since 0.66.0). The SPDX
-marshaler tolerates a document without a root component rather than failing on
-a nil value (since 0.72.0).
+### OS packages from multiple SBOMs
 
-## Structure and metadata preservation
+(0.60.0) Scan analysis retains OS packages from all contributing SBOMs.
 
-### CycloneDX structure
+(0.65.0) SBOM scan results merge OS packages connected to the dependency graph with OS packages listed outside it.
 
-When a CycloneDX SBOM file is scanned with vulnerability updates, its existing
-structure remains intact for downstream consumers (since 0.67.0).
+### Layer information from image SBOMs
 
-CycloneDX 1.7 is supported (since 0.71.0).
+(0.59.0) Scan results from SBOMs generated from container images retain layer information.
 
-### Layer and image information
+(0.70.0) Trivy preserves Red Hat `BuildInfo` when reading an SBOM that lacks layer information.
 
-SBOM scan results include image-layer data (since 0.59.0). Docker archive
-analysis retains `RepoTags` (since 0.68.0).
+### Package build information
 
-Red Hat `BuildInfo` remains available even when an SBOM has no layer
-information (since 0.70.0).
+(0.68.0) Client/server scans preserve `buildInfo` in `BlobInfo`. Trivy includes build information as properties in SBOM output.
 
-### Build metadata
+### CoreOS SBOM support
 
-SBOM output exposes `buildInfo` as properties, and client/server RPC carries
-the same data through `BlobInfo` (since 0.68.0).
+(0.67.0) Trivy's SBOM support now covers CoreOS.
 
-### CoreOS
+## Read and update CycloneDX documents
 
-SBOM scanning supports CoreOS (since 0.67.0).
+### CycloneDX 1.7 SBOMs
 
-## CycloneDX serialization
+(0.71.0) Trivy supports CycloneDX 1.7, so SBOM workflows can use that specification version.
 
-### Tool and component metadata
+### CycloneDX framework components
 
-CycloneDX tool metadata includes `manufacturer` (since 0.64.0). Components can
-carry multiple license types (since 0.66.0).
+Trivy 0.56.0 treats CycloneDX components whose type is `framework` as libraries when reading an SBOM.
 
-### Hashes and licenses
+### CycloneDX file components
 
-CycloneDX handling accepts SHA-512 hashes, and generated reports put licenses
-in the correct CycloneDX field (since 0.65.0).
+(0.66.0) Trivy accepts components with `type` set to `file` when reading a CycloneDX SBOM.
 
-### Vulnerability ratings
+### CycloneDX license entries
 
-CycloneDX vulnerability output includes CVSS v4 ratings (since 0.70.0).
+(0.66.0) Trivy handles multiple license entry types when processing CycloneDX SBOMs.
 
-## SPDX serialization
+### CycloneDX structure preservation
 
-### Extracted and text licenses
+(0.67.0) When scanning a CycloneDX SBOM file and writing updated vulnerability information to CycloneDX, Trivy preserves the input SBOM's structure.
 
-Licenses outside the SPDX list are represented through
-`hasExtractedLicensingInfos` (since 0.59.0). SPDX text licenses are stored in
-`otherLicenses` without normalization so their original text is preserved
-(since 0.61.0).
+### CycloneDX tool manufacturer
 
-### License assertions
+(0.64.0) CycloneDX SBOM output includes a `manufacturer` field in the tool metadata.
 
-For non-library packages, SPDX output sets both `licenseDeclared` and
-`licenseConcluded` to `NOASSERTION` (since 0.70.0).
+### SHA-512 in CycloneDX
 
-### Hash algorithms
+(0.65.0) CycloneDX SBOMs support SHA-512 hashes.
 
-SPDX serialization supports SHA-512 (since 0.71.0).
+### CycloneDX CVSS v4 ratings
 
-## SPDX license semantics
+(0.70.0) CycloneDX output includes available CVSS v4 ratings for reported vulnerabilities.
 
-License identifiers are validated against the SPDX ID list, while ignore
-processing distinguishes identifiers from full expressions. A `WITH` exception
-stays attached to the same license for category detection, and literal
-`unlicensed` is not rewritten as `Unlicense` (since 0.68.0).
+## Export SPDX documents and license metadata
 
-Output uses canonical SPDX license identifiers from the embedded SPDX data
-(since 0.69.0).
+### Vulnerabilities in SPDX reports
 
-## VEX loading and application
+Trivy 0.54.0 supports vulnerability data in SPDX reports.
 
-### CycloneDX references
+### SPDX annotations
 
-When scanning a CycloneDX SBOM, Trivy can load an external VEX file referenced
-by that SBOM (since 0.60.0).
+Starting in 0.57.0, data previously stored in `AttributionTexts` is written as SPDX annotations. Update consumers that read that metadata.
 
-### Repository-local VEX
+### Licenses outside the SPDX License List
 
-VEX discovery finds documents stored under the scanned repository directory
-(since 0.72.0). A VEX repository can have repository-specific TLS settings
-(since 0.69.0).
+(0.59.0) SPDX output records licenses outside the SPDX License List in `hasExtractedLicensingInfos`.
 
-### OCI-hosted VEX
+### SPDX extracted license text
 
-VEX discovery finds OCI artifacts, including OpenVEX documents published via
-generic in-toto OCI referrers (since 0.74.0). Non-local VEX repository names are
-rejected.
+(0.61.0) SPDX export writes extracted license text verbatim.
 
-### Looping dependency graphs
+### SPDX identifier validation
 
-VEX processing does not suppress vulnerabilities solely because their packages
-participate in a looping package graph (since 0.67.0).
+(0.68.0) SBOM processing validates SPDX license identifiers against the SPDX License List.
 
-## Attestations and embedded SBOMs
+### SPDX license assertions for non-library packages
 
-Image and SBOM processing supports SBOMs in Sigstore bundles and SPDX
-attestations (since 0.68.0). Images with embedded SBOMs produce deterministic
-scan output (since 0.69.0).
+(0.70.0) SPDX output uses `NOASSERTION` for `licenseDeclared` and `licenseConcluded` on non-library packages.
 
-## Discovery exclusions
+### SHA-512 in SPDX output
 
-PEP 770 SBOM files under `.dist-info/sboms/` are excluded from ordinary SBOM
-discovery (since 0.69.0). This prevents standardized installed-package SBOMs
-from being mistaken for separately supplied scan inputs.
+(0.71.0) Trivy can serialize SHA-512 hashes in SPDX SBOMs.
+
+### SPDX output without a root component
+
+(0.72.0) Trivy can serialize an SPDX SBOM even when it has no root component.
+
+## Load attestations and discover VEX documents
+
+### SBOM attestations
+
+(0.68.0) Image scans can use SBOMs packaged in Sigstore bundles. Trivy also supports SPDX SBOM attestations.
+
+### External VEX referenced by CycloneDX
+
+(0.60.0) When scanning a CycloneDX SBOM, Trivy can load external VEX documents referenced by the SBOM.
+
+### OCI-hosted VEX discovery
+
+(0.74.0) Trivy can discover VEX documents stored as OCI artifacts. It also recognizes OpenVEX carried in generic in-toto OCI referrers.
+
+### OpenVEX for non-root components
+
+Starting in 0.52.0, an OpenVEX statement can target a component below the root product in the SBOM.
+
+## Configure VEX repositories and evaluate dependencies
+
+### TLS per VEX repository
+
+(0.69.0) Configure TLS settings separately for each VEX repository.
+
+### VEX repository document paths
+
+(0.71.1) Trivy loads VEX documents from within their repository directory.
+
+### VEX repository names
+
+(0.74.0) Trivy rejects non-local names in VEX repository configuration.
+
+### VEX handling of dependency cycles
+
+(0.67.0) Trivy retains vulnerability findings for packages whose VEX evaluation encounters a dependency cycle.
+
+### VEX on shared dependencies
+
+(0.68.0) VEX evaluation tracks visits separately for each dependency path, so a package shared by multiple branches can be evaluated along each path.

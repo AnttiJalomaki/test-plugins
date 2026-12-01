@@ -1,245 +1,284 @@
 # Upgrades, Runtime, and Removed Configuration
 
-Use this reference for upgrade sequencing, changed defaults, feature-toggle
-lifecycle, executable and image changes, rendering, server configuration, and
-Grafana Live.
+## Feature toggles and removed settings
 
-## Major-upgrade runbooks
+### Feature-toggle changes
 
-### Grafana 12 data-source UID audit (12.0-upgrade)
+(11.5.0)
 
-`failWrongDSUID` is enabled by default. Before upgrade, find malformed or
-over-40-character UIDs, create replacement data sources, and update dashboard and
-alert-query references. REST and provisioning writes reject malformed UIDs.
+`newFiltersUI` reaches general availability, and the `publicDashboards` and `cloudwatchMetricInsightsCrossAccount` toggles are removed. Announcement banners are available on all cloud tiers and their toggle is removed.
 
-### Grafana 12 annotation migration (12.0-upgrade)
+### Feature-toggle transitions
 
-The upgrade rewrites the full `annotation` table and its indexes to populate
-`dashboard_uid`. Back up the database and reserve two to three times the table
-size. Reclaim space later during low traffic because PostgreSQL `VACUUM FULL`,
-MySQL `OPTIMIZE TABLE`, and SQLite `VACUUM` lock work.
+(11.6.0)
 
-### Grafana 12 plugin compatibility (12.0-upgrade)
+`alertingSaveStateCompressed` is in public preview. The `alertingNoNormalState`, `sqlQuerybuilderFunctionParameters`, `openSearchBackendFlowEnabled`, `managedPluginsInstall`, and `accessControlOnCall` toggles have been removed.
 
-Plugin CLI installation enforces `grafanaDependency`. There is no compatibility
-bypass except deliberately installing a ZIP.
+### Live feature toggles
 
-### Avoid Grafana 13.0.0 with affected Git Sync (13.0-upgrade)
+(12.0.0)
 
-Grafana 13.0.0 was withdrawn because affected self-managed Git Sync deployments
-can lose or revert dashboards and folders. Upgrade directly to 13.0.1 or later.
-For mixed local and Git-managed content, restore the pre-upgrade database first;
-a full-instance Git Sync deployment can instead resync from Git.
+The experimental `queryOverLive` and `live-service-web-worker` toggles have been removed.
 
-### React 19 sequencing (13.0-upgrade)
+### Removed server settings
 
-Update the existing Grafana line to its latest patch, update and validate every
-plugin, and only then upgrade to Grafana 13.
+(12.2.0)
 
-### Unified Storage rollback (13.0-upgrade)
+The `prometheusCodeModeMetricNamesSearch` feature toggle and `HideAngularDeprecation` configuration have been removed.
 
-The first Grafana 13 startup performs a recorded, one-way dashboard and folder
-migration. A binary downgrade reads stale legacy tables. Restore the pre-upgrade
-database for rollback.
+### Removed feature flags
 
-## Commands, images, and operating-system dependencies
+(12.4.0)
 
-### Docker glibc binaries (since 11.6.0)
+Remove `postgresDSUsePGX`, `logRequestsInstrumentedAsUnknown`, `pinNavItems`, `unifiedHistory`, `permissionsFilterRemoveSubquery`, and `exploreMetricsRelatedLogs` from feature-toggle configuration.
 
-Grafana Docker images use Grafana-provided glibc 2.40 binaries. Validate custom
-images and native plugins against that libc runtime.
+### Preference feature toggles
 
-### Docker repository transition (since 12.2.0)
+(12.4.0-update-2)
 
-`grafana/grafana-oss` is deprecated. Change image references to
-`grafana/grafana`.
+The `localeFormatPreference` feature toggle is deprecated. The experimental `individualCookiePreferences` feature has been removed.
 
-### Alpine base transition (since 12.3.0)
+### Faro web vitals attribution
 
-From 12.3.8, Alpine-based images use Alpine 3.24.1. Recheck packages and runtime
-assumptions in derived images.
+(12.4.0-update-2)
 
-### Renderer custom CAs (since 12.3.0)
+The upgrade to Faro v2 removes the `web_vitals_attribution_enabled` setting.
 
-From 12.3.5, Image Renderer supports custom CA certificates for privately trusted
-TLS rendering connections.
+### Individual feature-toggle settings
 
-### Removed command names (13.0-upgrade)
+(13.0.0)
 
-`grafana-cli` and `grafana-server` are removed. Update services, containers, CI,
-and scripts to use `grafana cli` and `grafana server`.
+The `[feature_toggles] enable` list and `GF_FEATURE_TOGGLES_ENABLE` are deprecated. Set each toggle directly in the config or through its own environment variable. For example, to turn off the now-default backend filters in the alerting UI, set:
 
-### Ubuntu base transition (since 13.0.0)
+```ini
+[feature_toggles]
+alertingUIUseBackendFilters = false
+```
 
-The Ubuntu image moves from Ubuntu 22.04 to 24.04. Recheck package availability
-and runtime assumptions in derived images.
+### Removed feature toggles
 
-## Rendering runtime
+(13.0.0)
 
-### Plugin-mode TLS (since 11.6.0)
+Remove `newFiltersUI`, `dashboardScene`, and `kubernetesAlertingRules` from feature-toggle settings. Receiver testing through the new API is available without `alertingImportAlertmanagerAPI`.
 
-Image Renderer supports SSL in plugin mode on releases where that mode is
-available.
+### Public dashboard feature toggle
 
-### Separate renderer service and JWT (13.0-upgrade)
+(13.1.0)
 
-Plugin-mode rendering is removed. Run a separate renderer service and set the
-same nonempty, non-`-` `[rendering] renderer_token` in both services.
-`renderAuthJWT` is enabled by default. Setting it to false temporarily restores
-the earlier database-backed opaque-token behavior.
+Remove `publicDashboardsScene` from feature-toggle settings. The toggle has been removed.
 
-## Server, networking, and Grafana Live
+### Logs panel feature toggle
 
-### Short URLs and native histograms (since 12.4.0)
+(13.1.0)
 
-Short URLs default to never expiring. Grafana HTTP metrics use native histograms
-by default, with classic histograms configurable.
+Remove `logsPanelControls` from feature-toggle settings. The toggle has been removed.
 
-### Live client queue size (since 12.4.0)
+### Removed alerting toggles
 
-Grafana Live adds `client_queue_max_size`.
+(13.2.0)
 
-### HTTP compression default (since 13.0.0)
+The `alertingSaveStateCompressed` and Alerting Central History feature toggles have been removed.
 
-`server.enable_gzip` defaults to `true`. Explicitly disable it if a proxy or other
-layer must be the only compression point.
+## Server configuration, containers, and build tools
 
-### Unix sockets (since 13.0.0)
+### Source build toolchain
 
-Grafana can serve HTTPS and HTTP/2 over a Unix domain socket and listen on TCP and
-a Unix socket simultaneously. Redis remote cache supports `network=unix`.
+(11.5.0-update-2)
 
-### Grafana Live RBAC (since 13.0.0)
+The 11.5.0 build uses Node.js 22 and Go 1.23.5.
 
-Pushing data to Grafana Live requires authorization through RBAC.
+### Image renderer TLS
 
-### Grafana Live Redis URLs (since 13.2.0)
+(11.6.0)
 
-`ha_engine_address` accepts `redis://` and TLS-enabled `rediss://` URLs for Live
-high availability.
+The image renderer supports TLS when running as a plugin.
 
-## Default changes to pin explicitly
+### Container runtime libraries
 
-### Cloud Migrations enabled (since 11.5.0)
+(11.6.0)
 
-Cloud Migrations is enabled by default and has a dedicated assistant role.
+Docker builds use project-built glibc 2.40 binaries.
 
-### Alert retries (since 11.5.0)
+### Go build toolchain
 
-Alerting `max_attempts` defaults to 3. `state_periodic_save_batch_size` controls
-periodic persistence batching.
+(12.0.0-update-2)
 
-### Recording rules enabled (since 12.1.0)
+The 12.0.0 release uses Go 1.24.2 for both the open-source and Enterprise builds.
 
-Recording rules are enabled by default. Review write destinations and use
-`default_datasource_uid` where appropriate.
+(12.1.0-update-2)
 
-### Compressed alert state (since 12.2.0)
+Use Go 1.24.4 to match the release toolchain when building 12.1.0 from source.
 
-`alertingSaveStateCompressed` is enabled by default. The toggle is later removed
-in 13.2.0, so do not depend on switching back through that flag.
+(12.2.0-update-2)
 
-### Logs visualization and match behavior (since 12.4.0)
+The open-source release updates Go to 1.24.6. The Enterprise release notes list a Go dependency update to 1.24.5.
 
-The new Logs visualization is enabled by default. CloudWatch **Match exact**
-defaults to false.
+(12.3.0)
 
-### Provisioning and Git Sync (since 13.0.0)
+The 12.3.0 source build uses Go 1.25.3.
 
-Provisioning and Git Sync are enabled by default. Folder metadata and dashboard
-restore are also enabled by default.
+(13.1.1)
 
-### Scripted dashboards disabled (since 13.2.0)
+Use Go 1.26.5 to match the release toolchain when building from source.
 
-Scripted dashboards are deprecated and disabled by default.
+### Image Renderer custom certificate authorities
 
-### Unified Storage garbage collection (since 13.2.0)
+(12.1.0)
 
-Garbage collection defaults dry-run to false, so configured runs perform real
-cleanup unless dry-run is explicitly selected.
+Starting in 12.1.9, Image Renderer supports custom CA certificates.
 
-## Feature-toggle lifecycle
+### Open-source container image
 
-Remove dead flags from configuration. A feature promoted to general availability
-or enabled by default may continue without its flag; a removed experimental
-feature may disappear entirely. Do not infer which case applies from flag removal
-alone.
+(12.2.0)
 
-### Feature transitions (since 11.5.0)
+The `grafana/grafana-oss` image repository is deprecated. Use `grafana/grafana` for the open-source image.
 
-`newFiltersUI` is generally available. `cloudwatchMetricInsightsCrossAccount` and
-`publicDashboards` are removed and no longer gate their features.
+### Date format configuration
 
-### Removed gates (since 11.6.0)
+(12.2.0-update-2)
 
-Remove `sqlQuerybuilderFunctionParameters`, `openSearchBackendFlowEnabled`,
-`managedPluginsInstall`, and `accessControlOnCall`. Alerting also removes
-`alertingNoNormalState`.
+Keep date formatting options under `[date_formats]` in the server configuration.
 
-### Grafana 12 removals (since 12.0.0)
+### Live client queue
 
-Remove `alertingNoDataErrorExecution`, the Loki Alert State History toggles,
-`queryOverLive`, `live-service-web-worker`, `userStorageAPI`, and
-`traceQLStreaming`. Experimental `dashboardRestore` functionality is removed.
+(12.4.0)
 
-### Removed configuration gates (since 12.2.0)
+Use `client_queue_max_size` to configure the maximum size of a Live client’s queue.
 
-Remove `prometheusCodeModeMetricNamesSearch`, `HideAngularDeprec`, and the
-nested-folders feature flag.
+### Removed server and CLI commands
 
-### Experimental API-server flag removed (since 12.3.0)
+(13.0-upgrade)
 
-Delete the deprecated experimental API-server toggle from configuration.
+Replace `grafana-cli` with `grafana cli` and `grafana-server` with `grafana server` in scripts, service units, and container entrypoints.
 
-### Cloud Migration configuration (since 12.4.0)
+### HTTP compression
 
-The Cloud Migrations feature toggle is removed. A configuration setting now
-disables the feature.
+(13.0.0)
 
-### Removed 12.4 gates and features (since 12.4.0)
+HTTP responses use gzip by default. To turn it off, set `enable_gzip = false` under `[server]`.
 
-Remove `logRequestsInstrumentedAsUnknown`, `pinNavItems`, `unifiedHistory`,
-`individualCookiePreferences`, `permissionsFilterRemoveSubquery`,
-`logRowsPopoverMenu`, `logsInfiniteScrolling`, `exploreMetricsRelatedLogs`, and
-`postgresDSUsePGX`. Drilldown Investigations and CSV drag-and-drop snapshot
-queries are removed.
+### Unix socket listeners
 
-### 12.4 deprecations and cleanup (since 12.4.0)
+(13.0.0)
 
-`localeFormatPreference`, the Datagrid panel, `GrafanaBootData.config.apps`,
-`GrafanaBootData.config.panels`, and `getFolderByUID` are deprecated. Library
-Elements deprecates `folderFilter` for `folderFilterUIDs`. Faro v2 removes
-`web_vitals_attribution_enabled`.
+The HTTP server can listen on TCP and a Unix domain socket at the same time. Unix domain sockets also support HTTPS and HTTP/2.
 
-### Direct environment configuration (since 13.0.0)
+### Redis remote cache sockets
 
-Feature toggles can be set directly through environment variables.
-`GF_FEATURE_TOGGLES_ENABLE` and `[feature_toggles] enable` are deprecated.
-`newFiltersUI` and `kubernetesAlertingRules` are removed.
+(13.0.0)
 
-### Removed 13.1 toggles (since 13.1.0)
+With `type = redis` under `[remote_cache]`, set `connstr = addr=/run/redis/redis.sock,network=unix` to connect over a Unix socket.
 
-Remove `alertRuleUseFiredAtForStartsAt`, `dashboardScene`,
-`publicDashboardsScene`, and `logsPanelControls`.
+### Build environment
 
-### Removed 13.2 alerting toggles (since 13.2.0)
+(13.0.0)
 
-Remove `AlertingCentralHistory` and `alertingSaveStateCompressed`.
+The Ubuntu base image moved from 22.04 to 24.04. Source builds use Go 1.25.8.
 
-## Other removed or changed runtime behavior
+### Alpine container base
 
-### Memcached and Loki settings (since 12.1.0)
+(13.1.0)
 
-Enterprise caching removes Memcached `reconnect_interval`. Loki removes
-`lokiQuerySplittingConfig` and experimental predefined operations.
+Alpine-based container images now use Alpine 3.24.1.
 
-### Plugin host environment (since 12.4.0)
+### Live Redis URLs
 
-Plugin processes do not inherit host environment variables by default. External
-AWS plugins retain SDK credential-chain variables; plugins receive
-`PLUGIN_UNIX_SOCKET_DIR`.
+(13.2.0)
 
-### SQLite journal restoration (since 13.2.0)
+For Live high availability, `ha_engine_address` accepts `redis://` and `rediss://` connection URLs. Use `rediss://` for TLS.
 
-When WAL is disabled, Grafana restores SQLite's journal mode instead of leaving
-the database in WAL mode.
+```ini
+ha_engine_address = rediss://redis.example.com:6379
+```
+
+### Alpine image shell dependency
+
+(2026-10-grafana-grafana-release-notes)
+
+The 13.3.0 Alpine Docker image drops its Bash dependency. Install Bash in derived images that run scripts requiring it.
+
+## Upgrade planning and recovery
+
+### Annotation migration disk space
+
+(12.0-upgrade)
+
+Upgrading from 11.x to 12.x fills `annotation.dashboard_uid`, rewriting the table and rebuilding its indexes. Back up the database and reserve free space on the database volume of at least two to three times the current table and index size before upgrading.
+
+Use `SELECT pg_size_pretty(pg_total_relation_size('annotation'));` on PostgreSQL, the query below on MySQL, or the database file size on SQLite.
+
+```sql
+SELECT data_length + index_length AS total_bytes
+FROM information_schema.tables
+WHERE table_schema = DATABASE() AND table_name = 'annotation';
+```
+
+After the upgrade, reclaim space with `VACUUM FULL annotation;` on PostgreSQL, `OPTIMIZE TABLE annotation;` on MySQL, or `VACUUM;` on SQLite. Run this maintenance during a planned window because these commands acquire locks.
+
+### Git Sync upgrade recovery
+
+(13.0-upgrade)
+
+Upgrading self-managed 12.x instances with the Git Sync flags `provisioning`, `kubernetesClientDashboardsFolders`, `kubernetesDashboards`, and `grafanaAPIServerEnsureKubectlAccess` enabled to 13.0.0 can delete or revert dashboards and folders. Use 13.0.1 because 13.0.0 was withdrawn.
+
+If you already upgraded to 13.0.0 and used a mix of local and Git-synced content, or are unsure, restore the pre-upgrade database backup before upgrading to 13.0.1. For full-instance Git Sync, upgrade to 13.0.1 and resync from the Git repository.
+
+### React 19 plugin upgrade order
+
+(13.0-upgrade)
+
+Before upgrading to 13 and its React 19 runtime, bring your current Grafana release line up to date. Then update and test all installed plugins before upgrading Grafana to 13.
+
+### Image Renderer service
+
+(13.0-upgrade)
+
+The Image Renderer plugin has been removed. Deploy the renderer as a separate service before upgrading if you use it for screenshots or scheduled reports.
+
+### Image Renderer authentication
+
+(13.0-upgrade)
+
+`renderAuthJWT` is enabled by default. Set `[rendering] renderer_token` to a nonempty value other than the default `-`, configure the renderer service with the same token, and restart Grafana.
+
+To restore opaque token authentication, set the following and restart Grafana.
+
+```ini
+[feature_toggles]
+renderAuthJWT = false
+```
+
+### Direct upgrades between supported releases
+
+(upgrade-guides)
+
+You can upgrade directly from any supported Grafana release to any newer supported release.
+
+### Archived release notes before 9.2
+
+(whats-new)
+
+For releases before 9.2, additional release details may be available in the archived release notes for the matching minor version. For example, look up 8.5.13 in the [8.5 release notes](https://grafana.com/docs/grafana/v8.5/release-notes/).
+
+## Security fixes
+
+### Security patch versions
+
+(2026-09-grafana-grafana-release-notes)
+
+- 12.4.10, 13.0.8, and 13.2.1 fix CVE-2026-14199. The 12.4.10 and 13.0.8 release notes also list CVE-2026-19475, and the 13.0.8 and 13.2.1 release notes list CVE-2026-12704.
+- 13.0.9, 13.1.6, and 13.2.2 fix CVE-2026-15815, CVE-2026-76154, and CVE-2026-79656.
+- 12.4.12 fixes CVE-2026-13719, CVE-2026-13720, CVE-2026-81841, and CVE-2026-81842.
+
+(2026-10-grafana-grafana-release-notes)
+
+- 12.4.13, 13.0.11, 13.1.8, and 13.2.4 fix CVE-2026-15577, CVE-2026-33374, and CVE-2026-93294. Their Enterprise releases also fix SCIM CVE-2026-92539. The three 13.x releases also fix CVE-2026-95502.
+- 13.0.12, 13.1.9, and 13.2.5 fix CVE-2026-100105, CVE-2026-88858, and CVE-2026-88967. The 13.2.5 notes also list CVE-2026-103506.
+- 13.3.0 lists fixes for CVE-2026-100105, CVE-2026-13719, CVE-2026-13720, CVE-2026-15577, CVE-2026-17183, CVE-2026-33374, CVE-2026-81841, CVE-2026-88858, CVE-2026-88967, CVE-2026-93294, and CVE-2026-95502.
+
+(2026-11-grafana-grafana-release-notes)
+
+- 12.4.15 fixes CVE-2026-102589, CVE-2026-106472, CVE-2026-106475, CVE-2026-107365, CVE-2026-107509, CVE-2026-111000, CVE-2026-81843, and CVE-2026-82014.
+- 13.0.13 and 13.1.10 fix CVE-2026-102589, CVE-2026-107365, CVE-2026-107509, CVE-2026-110992, CVE-2026-111024, CVE-2026-13721, and CVE-2026-14242. 13.0.13 also fixes CVE-2026-82014.
+- 13.2.6 and 13.3.1 fix CVE-2026-102589, CVE-2026-107509, CVE-2026-110992, CVE-2026-111024, CVE-2026-13721, and CVE-2026-14242.
+- 13.3.2 fixes CVE-2026-107561 and CVE-2026-88960.

@@ -1,7 +1,7 @@
 ---
 name: nvidia-isaac-sim-knowledge-patch
 description: NVIDIA Isaac Sim
-version: "6.0.0"
+version: "6.2.0"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,194 +10,227 @@ metadata:
 
 # NVIDIA Isaac Sim Knowledge Patch
 
-Load this skill when upgrading, extending, scripting, deploying, or debugging
-NVIDIA Isaac Sim. Check the application's manifest, Kit build, enabled
-extensions, authored USD schemas, and runtime behavior before applying
-version-sensitive guidance.
+Load this skill when migrating Isaac Sim applications, extension dependencies,
+robot assets, physics backends, sensor pipelines, synthetic-data workflows,
+ROS 2 graphs, or deployment configurations. Use the topic references for full
+API details, examples, defaults, and release-specific behavior.
+
+> [!CAUTION]
+> Reference items marked **Prerelease** describe Early Developer Release
+> guidance that may change before stable release. Preserve that scope when
+> applying the guidance.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [extensions-and-core.md](references/extensions-and-core.md) | Extension namespace changes, removals, Kit boundaries, Core API and project templates |
-| [physics-and-simulation.md](references/physics-and-simulation.md) | Articulation dynamics, colliders, PhysX schemas, corrected results, Newton and multitick rendering |
-| [sensors-and-rendering.md](references/sensors-and-rendering.md) | Camera, lidar, radar, acoustic, RTX outputs, annotators, materials and sensor migration |
-| [ros-and-deployment.md](references/ros-and-deployment.md) | ROS 2 graphs, bridge libraries, Simulation Control, containers, workspaces, artifacts and Nucleus |
-| [synthetic-data-and-assets.md](references/synthetic-data-and-assets.md) | Replicator, Actor SDG, Replicator Agent, robot assets and data collection |
+| [Extensions and core](references/extensions-and-core.md) | Extension replacements, runtime dependencies, application lifecycle, USD utilities, code servers, benchmarks, UI tests |
+| [Physics and simulation](references/physics-and-simulation.md) | PhysX and experimental Newton, stepping, callbacks, tensor views, controllers, policies, kinematics, gain tuning, system identification |
+| [Sensors and rendering](references/sensors-and-rendering.md) | Sensor migrations, cameras, lidar, radar, acoustic sensors, physics sensors, material authoring, multitick rendering |
+| [ROS 2 and deployment](references/ros-and-deployment.md) | Bridge libraries, publisher graphs, Simulation Control, workspaces, UCX, ZeroMQ, containers, streaming |
+| [Synthetic data and assets](references/synthetic-data-and-assets.md) | Replicator, MobilityGen, teleoperation, robot import/export, schemas, assembly, Asset Transformer, storage, maps |
 
-## Start with breaking changes
+## Breaking changes and extension migration
 
-### Treat 6.0 as an API migration
+For 6.0 migrations, move code using `isaacsim.core.api`, `isaacsim.core.prims`,
+or `isaacsim.core.utils` to `isaacsim.core.experimental.*` and
+`isaacsim.core.simulation_manager`. The `omni.isaac.*` compatibility shims are
+gone. Replace `isaacsim.asset.browser` with `omni.simready.content.browser`.
+The release also removes `isaacsim.app.selector`, `isaacsim.benchmark.examples`,
+and `isaacsim.replicator.scene_blox`.
 
-- Replace deprecated Core imports with `isaacsim.core.experimental.*` and
-  `isaacsim.core.simulation_manager`.
-- Replace legacy camera and RTX sensor APIs with
-  `isaacsim.sensors.experimental.rtx`; author a sensor prim separately from
-  the runtime acquisition wrapper.
-- Move ROS 2 transform and joint-state USD lookup into dedicated source nodes,
-  then wire typed outputs into publisher nodes.
-- Port Replicator Agent 0.x configuration as a new 1.x configuration. The old
-  Python API, dependency set, JSON transitions, and internal imports are not
-  compatible.
-- Remove dependencies on extensions that were merely deprecated in earlier
-  releases; they were scheduled for removal at the 6.0 boundary.
-- Revalidate application extensions against Kit `110.1.1`.
+Use the repository template generator in place of the deprecated
+`isaacsim.examples.extension`:
 
-### Do not mechanically rename 4.x extensions
+```bash
+./repo.sh template new
+```
 
-The 4.5 namespace migration includes one-to-many replacements and removals.
-Update dependency declarations, imports, settings paths, and code from the
-mapping in
-[extensions-and-core.md](references/extensions-and-core.md). In particular:
+Replace `isaacsim.replicator.mobility_gen` with
+`isaacsim.replicator.experimental.mobility_gen` and keep the existing UI
+extension if used. Replace `isaacsim.replicator.domain_randomization` with
+`isaacsim.replicator.experimental.domain_randomization`. Its OmniGraph node IDs
+still use the `isaacsim.replicator.domain_randomization` namespace.
 
-- `omni.isaac.wheeled_robots` split into implementation and examples
-  extensions.
-- `omni.replicator.isaac` split into domain-randomization, examples, and
-  writers extensions.
-- `omni.isaac.unit_converter` moved to the differently named
-  `omni.usd.metrics_assembler`.
-- Dynamic control, examples nodes, and the REPL had no direct 4.5 rename and
-  were scheduled for removal.
+Use `isaacsim.robot.experimental.wheeled_robots` and its companion nodes
+extension in place of `isaacsim.robot.wheeled_robots`. Migrate legacy Lula and
+motion-generation dependencies to the experimental motion-generation,
+cuMotion, and Pink extensions.
 
-### Track the RTX point-cloud node transition
+For 6.2 applications, remove Cortex imports, sample dependencies, and menu
+integrations. Replace `RMPflowCortex` with a supported policy such as `RMPflow`
+or the UR10 `RMPflowSuction`, and sequence actions in the application.
 
-The supported node changed in consecutive releases:
+The legacy `PolicyController` and articulation-owning classes in
+`isaacsim.robot.policy.examples` raise `RuntimeError` when constructed in 6.1.
+Replace them with `PolicySpec`, `RobotPolicyRunner`, and the matching bundled
+policy specification. Import Robot Poser kinematics, math, and inverse
+kinematics APIs from `isaacsim.robot.poser`; they were removed from
+`isaacsim.robot.schema`.
 
-| Stage | Action |
-| --- | --- |
-| Moving to 5.0 | Replace legacy RTX point-cloud and scan-buffer nodes with `OgnIsaacExtractRTXSensorPointCloud`. |
-| Moving to 5.1 | Replace `OgnIsaacExtractRTXSensorPointCloud` with per-frame output from `OgnIsaacCreateRTXLidarScanBuffer`. |
-| Moving to 6.0 sensor APIs | Request explicit short-named annotators and acquire data with `get_data(...)`. |
+Update downstream Isaac Sim C++ includes from `.h` to `.hpp` for 6.1, and use
+supported package-root exports for cross-extension Python imports. In 6.2,
+the URDF exporter and URDF/MJCF importers ship in `isaacsim-asset`; controllers,
+cuMotion, and experimental motion generation ship in `isaacsim-robot-motion`
+and retain their public import paths.
 
-Do not preserve a 5.0-only graph when targeting 5.1 or later.
+## Sensor API and data migrations
 
-## Migrate experimental RTX sensors
+For 6.0, migrate `isaacsim.sensors.camera` and legacy RTX sensor calls to
+`isaacsim.sensors.experimental.rtx`, and legacy physics sensor calls to
+`isaacsim.sensors.experimental.physics`. Scenes using JSON-configured Camera
+prims as RTX sensors must switch to OmniSensor prims and the experimental RTX
+API because the Camera-prim path was removed.
 
-### Camera pattern
-
-Author with `RtxCamera`, acquire with `CameraSensor`,
-`TiledCameraSensor`, or `SingleViewDepthCameraSensor`, and request every output
-explicitly:
+Author cameras with `RtxCamera` and acquire frames with `CameraSensor`.
+Replace `frequency` or `dt` with `tick_rate` in hertz, use N×3 `positions` and
+`translations` and N×4 `orientations`, and replace `add_*_to_frame()` and
+`get_current_frame()` with explicit annotators and `get_data()`.
 
 ```python
 from isaacsim.sensors.experimental.rtx import CameraSensor, RtxCamera
 
-camera = CameraSensor(
-    RtxCamera(
-        "/World/Camera",
-        tick_rate=30.0,
-        translations=[[0.0, 0.0, 1.0]],
-    ),
-    resolution=(640, 480),
-    annotators=["rgb"],
-)
-rgb, info = camera.get_data("rgb")
+camera = RtxCamera('/World/Camera', tick_rate=30.0, translations=[[0.0, 0.0, 1.0]])
+sensor = CameraSensor(camera, resolution=(640, 480), annotators=['rgb'])
+data, info = sensor.get_data('rgb')
 ```
 
-Apply these conversions:
+Replace `IsaacSensorCreateRtxLidar`, `IsaacSensorCreateRtxRadar`, and
+`IsaacSensorCreateRtxUltrasonic` with `Lidar.create()`, `Radar.create()`, and
+`Acoustic.create()` and pass their results to `LidarSensor`, `RadarSensor`,
+and `AcousticSensor`, respectively. For `LidarRtx` migration, pass
+`config_file_name` as `config` and drop the legacy `name` argument.
 
-- Use `tick_rate`, not `frequency` or `dt`.
-- Pass translations and orientations as plural N×3 and N×4 arrays.
-- Enumerate tiled-camera paths; a `prim_paths_expr` regular expression is no
-  longer the input contract.
-- Request tiled output with `get_data("rgb", tiled=True)`.
-- Use native OpenCV fisheye or pinhole USD schemas instead of polynomial
-  distortion setters.
-- Drop the unused `name` argument.
+Use the simulation timeline in place of the RTX wrapper's `initialize()`,
+`pause()`, `resume()`, and `is_paused()` methods. Replace
+`enable_visualization()` with the `draw-point-cloud` writer, and keep
+`isaacsim.sensors.rtx.nodes` available for the active point-cloud annotator.
 
-### Lidar, radar, and acoustic pattern
+Motion BVH is enabled by default for RTX lidar and radar in 5.0 and disabled
+by default for RTX sensors in 5.1. Enable it explicitly when needed; RTX radar
+Doppler measurements require Motion BVH. With multitick, the lidar creation
+command defaults `omni:sensor:Core:accumulateOutputs` to `True` and
+`omni:sensor:Core:skipDroppingInvalidPoints` to `False`. Opt in to retaining
+invalid returns when the consumer depends on them.
 
-Use `Lidar.create()`, `Radar.create()`, or `Acoustic.create()` to author the
-prim and wrap it with the corresponding sensor object. Acquire
-`generic-model-output` explicitly and parse it with
-`parse_generic_model_output_data`. Use module-level
-`parse_stable_id_map_data` and `parse_object_ids` for stable IDs.
+For 6.1 IMU code, remove deprecated `read_gravity` inputs on
+`IMUSensor.get_sensor_reading()` and `IMUSensor.get_data()` and the `readGravity`
+OmniGraph input; consume the reported specific force. Construct a new
+`EffortSensor` for the target joint path in place of deprecated
+`EffortSensor.update_dof_name()` and `EffortSensor.change_buffer_size()`.
 
-Remember the exceptions:
+In 6.2, raycast and joint-state `get_sensor_reading()` returns an owned
+snapshot. Call it again to refresh, or use `get_sensor_reading_view()` for a
+read-only, zero-copy live buffer. `JointStateSensorReading` fields, including
+`time`, are read-only; construct a new reading to change values.
 
-- IDS has no experimental create-command replacement; use its deprecated
-  command or author USD directly.
-- The active point-cloud annotator remains in
-  `isaacsim.sensors.rtx.nodes`.
-- Radar Doppler requires Motion BVH.
-- Mixed auxiliary-output levels are currently last-attach-wins across render
-  products.
+## ROS 2 graphs and transport compatibility
 
-## Rewire ROS 2 publishers
+For 6.0 publisher graphs, wire `IsaacComputeTransformTree` outputs into ROS 2
+TF and odometry publishers in place of deprecated direct `targetPrims` inputs.
+Set `targetPrims` on Isaac Compute Transform Tree and use `parentPrim` to
+override the default world frame. Set `prim` on Isaac Read Joint State
+(`isaacsim.sensors.physics.nodes`) to the articulation root and wire its
+outputs to ROS2 Publish Joint State. The references contain the port mappings.
 
-For transform publishing, configure `Isaac Compute Transform Tree` with
-`targetPrims` and optional `parentPrim`, then connect:
+Use sensor tick rates for acquisition cadence, and set deprecated
+`frameSkipCount` and `fullScan` inputs to `0` on ROS 2 sensor helpers. Feed
+`ROS2PublishPointCloud` with per-field pointers from
+`IsaacExtractRTXSensorPointCloud`. For optional intensity, timestamp, or radial
+velocity fields, supply a nonzero pointer and enable the matching `output*` flag.
 
-```text
-execOut       -> execIn
-parentFrames  -> parentFrames
-childFrames   -> childFrames
-translations  -> translations
-orientations  -> orientations
+In 6.2, Simulation Interfaces uses absolute USD prim paths for auto-generated
+names. Update clients addressing those names. Core includes, core nodes, and
+ROS 2 simulation control prefer robot-schema joint names; replace deprecated
+`isaac:nameOverride` with the case-sensitive `isaac:NameOverride` fallback.
+
+Upgrade external UCX peers for 6.2 to Holoscan protocol 2 with the pinned
+sensor schemas and shared tensor joint definitions. Legacy Isaac OS wire
+codecs are incompatible. At the core level, `timeoutMs=0` polls once and
+`g_kUcxInfiniteTimeout` waits indefinitely; publisher nodes clamp zero to
+100 ms, while subscriber nodes keep a receive outstanding at zero.
+
+Enable `isaacsim.ros2.control` for an in-process Controller Manager driven by
+physics steps. It supports Humble and Jazzy on PhysX and Newton, including
+multiple robots, sensors, mimic joints, and generated URDFs. Python launchers
+set up the bundled ROS 2 environment automatically in 6.1; pass `--no-ros-env`
+to opt out. Update workspace-owned Python launch-file references to XML.
+
+## Asset and synthetic-data compatibility
+
+For Replicator Agent 1.x, move `scene.asset_path` to the required
+`environment.base_stage_asset_path` and validate with the Pydantic v2 models.
+Convert `simulation_length` from 30 FPS frames to `simulation_duration` in
+seconds: 300 frames become 10 seconds. Use `camera_prim_paths` for onboard
+robot cameras and remove character `filters`. Replace command files and JSON
+transition maps with inline YAML `routines` and `triggers`.
+
+In 6.2, `OgnIntervalFiltering` writes flat indices to `outputs:indices` and
+clears them when no environment matches. Material-property bucket ranges use
+the normal distribution's standard deviation directly; recheck bucket
+coverage when reusing configurations. MobilityGen separates instance ID and
+semantic segmentation, and NuRec replay honors the requested RGB and depth flags.
+
+URDF export in 6.2 validates required position and velocity limits before
+writing and raises `ValueError` for invalid limits. Continuous joints may omit
+both effort and velocity limits. Eligible actuated joints without authored
+force limits export `effort=1e6`; passive mimic followers can export zero
+independent effort and inherit bounds from the source joint. Author force
+limits explicitly if the synthesized effort is unsuitable.
+
+Update robot asset references from `Isaac/Robots/` to
+`Isaac/Robots_Multiphysics/` for 6.1. In 6.2, the default and regional roots
+and asset-pack downloads point to the 6.2 SimReady catalog. Asset-root startup
+checks have a 10-second default timeout, up from 5 seconds.
+
+## Physics and robot control
+
+Use `isaacsim.core.experimental` for engine-neutral physics data. Newton
+provides experimental C++ and Python tensor APIs modeled on the PhysX APIs.
+Tensor-backed ROS 2 and OmniGraph nodes support Newton alongside PhysX.
+
+For 6.2, set `NewtonSolverOutputConfig` before physics initialization to request
+contact-force and articulation solver outputs. Newton model rebuilds invalidate
+rigid-body, articulation, and rigid-contact views: `check()` returns `False`.
+Recreate an invalid view before using it again.
+
+`ArticulationActuators.from_actuators` preserves supplied group order in 6.2;
+sort inputs explicitly if downstream code requires DOF order.
+`HolonomicController` defaults to `None` for unlimited speed. Handle `None`
+when reading limits and use finite, non-negative limits for speed saturation.
+
+The beta System Identification tools optimize robot simulation parameters in
+headless and interactive runs. For 6.2, run system identification in the Isaac
+Sim Python environment because the standalone pip wheel was removed. Remove
+`runtime.CarbLogHandler` and the Carb logging installation helpers. Set
+`simulation.newton.mujoco_substeps` for system-identification runs with stiff drives.
+
+## Multitick acquisition and deployment
+
+Cameras and RTX lidar can render at sensor-specific rates and offsets driven
+by physics simulation time. Multitick is the active rendering path across RTX
+sensors, ROS 2, UCX, and `SimulationApp`. In 6.2, `RtxCamera` accepts a path
+list or regular expression for multiple cameras; pass a single prim to
+runtimes requiring a single camera. `TiledCameraSensor` accepts `tick_rate`,
+schemas, and attributes, and its `authoring_object` returns the `RtxCamera` wrapper.
+
+Camera gizmos can block RTX sensor rendering. Hide them through
+**Show By Type → Cameras** or use this setting, which persists in `user.config.json`:
+
+```bash
+./isaac-sim.sh --/persistent/app/viewport/Viewport/Viewport0/scene/cameras/visible=false
 ```
 
-An articulation-root target expands to its full link tree.
+In 6.1, set `active_cuda_gpus` on `SimulationApp` to select renderer GPUs by
+CUDA device order; the default CPU thread limit drops from 32 to 16. Call
+`SimulationApp.close()` explicitly when the workflow needs to wait for
+Replicator output, since the atexit handler uses `wait_for_replicator=False`.
 
-For joint states, configure `Isaac Read Joint State` at the articulation root
-and wire `execOut`, names, positions, velocities, efforts, DOF types, stage
-units, and sensor time to the matching publisher inputs. Keep topic,
-namespace, queue, frame, and other unaffected publisher inputs.
+For 6.2, Conda needs a libstdc++ providing `CXXABI_1.3.15`. Declare and install
+`aioboto3` separately if the application imports it. Use the Newton WebRTC
+streaming launcher or set the physics engine for Docker Compose; Compose
+defaults to PhysX:
 
-In 6.0, Publish TF and Odometry likewise consume precomputed transforms from
-`IsaacComputeTransformTree`; direct `targetPrims` publisher input is
-deprecated.
-
-## Check ROS library selection
-
-- In 5.1, `system_default` chooses bundled Humble on Ubuntu 22.04 and bundled
-  Jazzy on Ubuntu 24.04.
-- In 6.0 workspaces, Jazzy defaults `use_internal_libs` to false while Humble
-  retains true.
-- `run_isaacsim.py` no longer forces a DDS implementation. Set `dds_type` for
-  Fast DDS, Cyclone DDS, or Zenoh; leave it empty to preserve
-  `RMW_IMPLEMENTATION`.
-- Delete workarounds for duplicated or missing ROS timestamps and for
-  `CameraInfo.fy` being forced to `fx`; those outputs were corrected.
-
-## Port Replicator Agent configuration
-
-Treat a 0.x-to-1.x move as a rewrite:
-
-| Old surface | New surface |
-| --- | --- |
-| `scene.asset_path` | Required `environment.base_stage_asset_path` |
-| `simulation_length` in 30-FPS frames | `simulation_duration` in seconds |
-| `sdg_scheduler.py` | `actor_sdg.py` |
-| `omni.anim.people` | `omni.anim.behavior.core` |
-| Text commands and JSON transitions | Inline YAML `routines` and `triggers` |
-| Top-level response/event/incident sections | Actor-group triggers |
-| Character `filters` | Removed |
-
-Validate the new Pydantic v2 configuration before a long generation job.
-Select robot onboard cameras with `camera_prim_paths`. The environment accepts
-an Isaac asset-relative path, URL, or absolute path.
-
-## Validate behavior after an upgrade
-
-1. Confirm the exact Kit build and run the integrated Compatibility Checker
-   where available.
-2. Resolve enabled extension IDs and scan manifests, imports, settings, and
-   OmniGraph node types for deprecated names.
-3. Inspect sensor prim types, USD schemas, annotator attachment, auxiliary
-   levels, Motion BVH, and render timing.
-4. Rebuild ROS graphs around typed source nodes and verify bridge-library and
-   DDS selection on the deployment platform.
-5. Recheck tests that asserted old physics, lidar timestamp, transform,
-   distortion, depth-transform, or ROS message values; several releases
-   intentionally corrected those results.
-6. Validate Replicator configuration models and synthetic-data outputs before
-   launching expensive jobs.
-7. For containers, verify rootless permissions, architecture, streaming
-   support, asset-pack completeness, and cache or Nucleus dependencies.
-
-## Use the detailed references
-
-The quick reference prioritizes migrations and common failure points. Consult
-all relevant topic files before changing an existing project: they preserve
-the complete API additions, corrected behaviors, platform constraints, asset
-changes, and migration exceptions.
+```bash
+ISAACSIM_PHYSICS_ENGINE=newton docker compose up
+```

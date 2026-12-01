@@ -1,154 +1,137 @@
 # Core Plugins
 
-Use this reference for dialog, filesystem, HTTP, store, and updater integration. Pair it with [configuration-security.md](configuration-security.md) when defining frontend grants.
+## Dialogs
 
-## Contents
+### Dialog permission aliases
 
-- [Dialog](#dialog)
-- [Filesystem](#filesystem)
-- [HTTP](#http)
-- [Store](#store)
-- [Updater signing and artifacts](#updater-signing-and-artifacts)
-- [Updater endpoints and runtime controls](#updater-endpoints-and-contracts)
-- [Windows updater installation](#windows-updater-installation)
+*(core-plugins)*
 
-## Dialog
+Use `dialog:allow-message` and `dialog:deny-message` to control message, ask, and confirm dialogs. The dedicated ask and confirm permissions are deprecated aliases scheduled for removal in v3.
 
-JavaScript dialog calls are asynchronous. Rust message and file builders expose callback-based methods and `blocking_*` variants.
+### File picker callbacks and mobile support
 
-Android and iOS do not support folder picking. The default frontend grant enables message, open, and save. Deprecated ask and confirm permissions are aliases for `allow-message` until v3.
+*(core-plugins)*
 
-```rust
-use tauri_plugin_dialog::DialogExt;
+On Android and iOS the dialog plugin supports file selection, while folder selection is desktop-only. In Rust, import `tauri_plugin_dialog::DialogExt` and use `app.dialog().file().pick_file(callback)` for a nonblocking picker or `blocking_pick_file()` to wait for the result, with `None` on dismissal.
 
-let picked = app.dialog().file().blocking_pick_file();
-app.dialog()
-    .message("Saved")
-    .show(|accepted| println!("{accepted}"));
-```
+## Filesystem access and operations
 
-## Filesystem
+### Filesystem default access
 
-### Paths, operations, and scope
+*(core-plugins)*
 
-The filesystem API rejects `..` traversal. Pass a path relative to `baseDir`, or construct an absolute path with the path API.
+`fs:default` permits recursive reads in AppConfig, AppData, AppLocalData, AppCache, and AppLog and lets the app create those base directories with `mkdir`. Grant `fs:allow-appdata-write-recursive` for writes under AppData, and account for the default deny rule protecting the Windows webview data folder at `$APPLOCALDATA/EBWebView`.
 
-Frontend access needs both an operation permission and a matching path scope. Scope entries have shape `{ "path": "..." }`.
+### Mobile filesystem setup
 
-- `$APPDATA/*` covers direct children only.
-- To cover the directory and every descendant, include both `$APPDATA` and `$APPDATA/**/*`.
-- `fs:default` grants recursive reads and creation of application-specific directories, but not general writes.
+*(core-plugins)*
 
-```json
-{
-  "permissions": [
-    "fs:default",
-    "fs:allow-write-text-file",
-    {
-      "identifier": "fs:scope",
-      "allow": [{ "path": "$APPDATA/settings.json" }]
-    }
-  ]
-}
-```
+For Android external-storage directories, declare `android.permission.READ_EXTERNAL_STORAGE` and `android.permission.WRITE_EXTERNAL_STORAGE` in the generated Android manifest. On iOS, add `src-tauri/gen/apple/PrivacyInfo.xcprivacy` with an entry in `NSPrivacyAccessedAPITypes` whose `NSPrivacyAccessedAPIType` is `NSPrivacyAccessedAPICategoryFileTimestamp` and whose `NSPrivacyAccessedAPITypeReasons` array includes `C617.1`.
 
-### Handles and streams
+### Copy and rename base directories
 
-- `create()` truncates an existing file.
-- `open()` is read-only by default.
-- `{ append: true }` implies write access.
-- `create` requires either write or append.
-- `createNew` and `truncate` require write.
-- `readTextFileLines()` yields an asynchronous line stream.
-- `watch()` debounces events; `watchImmediate()` reports immediately.
-- Directory watches are non-recursive unless recursion is explicitly requested.
+*(core-plugins)*
 
-### Platform prerequisites
+For relative paths passed to `copyFile` or `rename`, set the source and destination bases separately using `fromPathBaseDir` and `toPathBaseDir`. For example, `await copyFile('notes.txt', 'notes.bak', { fromPathBaseDir: BaseDirectory.AppData, toPathBaseDir: BaseDirectory.Temp })` copies from app data into the temporary directory.
 
-`$RESOURCES` is not writable on Linux or macOS. Windows MSI/NSIS installations using `perMachine` or `both` require administrator access to write there. Mobile filesystem access defaults to the application folder.
+### Streaming text files
 
-Android access to audio, cache, documents, downloads, picture, public, or video directories requires `READ_EXTERNAL_STORAGE` and `WRITE_EXTERNAL_STORAGE` in `gen/android/app/src/main/AndroidManifest.xml`.
+*(core-plugins)*
 
-iOS requires `src-tauri/gen/apple/PrivacyInfo.xcprivacy` to declare `NSPrivacyAccessedAPICategoryFileTimestamp` with reason `C617.1`.
-
-## HTTP
-
-`http:default` enables the fetch command workflow but grants no origins. Add URL scope before frontend HTTP can reach a server. Deny URLs can carve exceptions out of an allowed wildcard.
-
-```json
-{
-  "permissions": [{
-    "identifier": "http:default",
-    "allow": [{ "url": "https://*.example.com" }],
-    "deny": [{ "url": "https://private.example.com" }]
-  }]
-}
-```
-
-## Store
-
-`load(path, options)` inserts the store into the application resource table. Rust and JavaScript reuse one instance by path, and later options for that path are ignored. Rust can evict the shared resource with `close_resource()`.
-
-Values crossing the Rust/JavaScript boundary must be compatible with `serde_json::Value`.
-
-Stores save during graceful exit. Autosave uses a 100 ms debounce by default; pass a numeric delay to change it or `false` to disable debounced writes. `LazyStore` defers loading until first access.
+Await `readTextFileLines()` from `@tauri-apps/plugin-fs` and consume the returned async iterable to process large text files line by line.
 
 ```javascript
-import { load } from "@tauri-apps/plugin-store";
+import { BaseDirectory, readTextFileLines } from '@tauri-apps/plugin-fs';
 
-const store = await load("store.json", { autoSave: false });
-await store.set("theme", "dark");
-await store.save();
+for await (const line of await readTextFileLines('app.log', { baseDir: BaseDirectory.AppLog })) {
+  console.log(line);
+}
 ```
+
+### Filesystem watchers
+
+*(core-plugins)*
+
+Use `watch(path, callback, { baseDir, delayMs: 500 })` from `@tauri-apps/plugin-fs` to debounce filesystem events, or `watchImmediate(path, callback, { baseDir })` for immediate delivery. Set `recursive: true` to watch descendants of a directory.
+
+## HTTP requests
+
+### HTTP fetch URL grants
+
+*(core-plugins)*
+
+`http:default` grants the commands that implement the plugin's JavaScript `fetch`, with an empty URL allowlist. Extend it in the capability's `permissions` array with `{ "url": "..." }` entries for allowed patterns and optional exclusions.
+
+```json
+{
+  "identifier": "http:default",
+  "allow": [{ "url": "https://*.example.com" }],
+  "deny": [{ "url": "https://private.example.com" }]
+}
+```
+
+## Stores
+
+### Store migration and shared instances
+
+*(core-plugins)*
+
+Migrate constructor-based JavaScript code to `await load('settings.json', options)` or `new LazyStore('settings.json')` for first-access loading, and use `StoreExt::store()` and `set()` with `serde_json::Value` in place of Rust's `with_store` and `insert`. JavaScript and Rust share the loaded store for a path, so later loads ignore new options.
+
+### Store autosave
+
+*(core-plugins)*
+
+Set `autoSave` to a debounce interval in milliseconds, which defaults to 100, or to `false` to disable debounced saves. With autosave disabled, a graceful exit still saves changes, and `await store.save()` writes them immediately.
 
 ## Updater signing and artifacts
 
-Signature verification cannot be disabled.
+### Updater signing inputs
 
-- `plugins.updater.pubkey` contains the public key itself, not a key path or URL.
-- Each server-provided `signature` contains the signature itself, not a path or URL.
-- Losing the private key prevents future updates to existing installations.
-- Builds read the key path or key contents from `TAURI_SIGNING_PRIVATE_KEY` and an optional password from `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`; do not expect `.env` to provide these automatically.
+*(core-plugins)*
 
-With `createUpdaterArtifacts: true`:
+Put the generated public key contents in `plugins.updater.pubkey` for mandatory signature verification. Supply the private key contents or path as `TAURI_SIGNING_PRIVATE_KEY` in the build process environment outside `.env`, and set `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` if needed.
 
-- Linux signs the AppImage.
-- macOS emits a signed `.app.tar.gz` and its signature.
-- Windows signs MSI and NSIS installers directly.
+### Legacy updater artifacts
 
-## Updater endpoints and contracts
+*(configuration-reference)*
 
-Production endpoints require TLS unless `dangerousInsecureTransportProtocol` is enabled. Endpoint URLs may interpolate `{{current_version}}`, `{{target}}`, and `{{arch}}`.
+Set `bundle.createUpdaterArtifacts` to `"v1Compatible"` to generate the legacy zipped updater artifacts. Use `true` for standard updater artifacts and their signatures.
 
-When multiple endpoints are configured, only a non-2xx response advances to the next one. A malformed 2xx response does not trigger fallback.
+### Native updater artifacts
 
-### Static manifest
+*(core-plugins)*
 
-A static JSON manifest requires `version`, plus a `url` and `signature` for each included `OS-ARCH` platform. Tauri validates the complete manifest before comparing its version.
+For v2 releases, publish the regular `.AppImage` on Linux, `.app.tar.gz` on macOS, or the regular NSIS `.exe` or MSI `.msi` on Windows. Use the contents of the corresponding `.sig` file as the feed's `signature` value.
 
-### Dynamic endpoint
+## Updater feeds and installation
 
-Return HTTP 204 when no update exists. Return HTTP 200 with `url`, `version`, and `signature` when an update exists.
+### Updater endpoint routing
 
-## Runtime updater controls
+*(core-plugins)*
 
-JavaScript `check()` accepts a proxy, timeout in milliseconds, headers, and a custom target.
+Production updater URLs use HTTPS by default, and an endpoint's 2xx response stops fallback to later URLs. In `plugins.updater.endpoints`, a template like `https://updates.example.com/{{target}}/{{arch}}/{{current_version}}` substitutes the OS name (`linux`, `windows`, or `darwin`), architecture, and running version.
 
-Rust-only updater builders may replace endpoints or the public key at runtime and customize version comparison. The default comparator accepts only versions greater than the current version, so rollbacks require a comparator. Installing an update does not inherently require an immediate restart.
+### Updater response formats
 
-```rust
-use tauri_plugin_updater::UpdaterExt;
+*(core-plugins)*
 
-let update = app
-    .updater_builder()
-    .version_comparator(|current, update| update.version != current)
-    .build()?
-    .check()
-    .await?;
-```
+In a static feed, put `version` at the root and put `url` and `signature` under each `platforms` key such as `darwin-aarch64`, since the updater validates every listed platform before comparing versions. A dynamic endpoint returns `204 No Content` for no update or `200 OK` with top-level `version`, `url`, and `signature`.
 
-## Windows updater installation
+### Runtime updater overrides
 
-Windows `installMode` defaults to `passive`, which displays progress without interaction. `basicUi` requires user interaction. `quiet` cannot request elevation and works only for per-user installs or when the application is already elevated.
+*(core-plugins)*
 
-Installing an update automatically quits the application on Windows. Register Rust `on_before_exit` for work that must complete first.
+For per-check release channels or signing keys, Rust's `UpdaterExt::updater_builder()` accepts `endpoints(...)` and `pubkey(...)` before `build()?.check().await?`. To select a build flavor, JavaScript accepts `check({ target: 'macos-universal' })`, and the Rust updater builder accepts `.target("macos-universal")`.
+
+### Updater downgrade comparison
+
+*(core-plugins)*
+
+The updater accepts only newer versions by default. For a rollback feed, allow any different version with `.version_comparator(|current, release| release.version != current)` on the Rust updater builder before checking for updates.
+
+### Windows updater installation
+
+*(core-plugins)*
+
+Set `plugins.updater.windows.installMode` to `"passive"` for the default unattended progress window, `"basicUi"` for interactive UI, or `"quiet"` for silent installation, which requires a per-user install or an already elevated app. The updater exits the Windows app before installation, so register cleanup through the Rust updater builder's `.on_before_exit(...)` hook.

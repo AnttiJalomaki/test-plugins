@@ -1,132 +1,245 @@
 # Configuration and Theming
 
-## CSS-first theme variables
+## Stylesheet aliases
 
-The CSS-first configuration APIs here are recorded in the `4.0.0-configuration` batch.
+### Package subpath aliases (4.0.0-configuration)
 
-Variables in a top-level `@theme` block do two jobs: they emit CSS custom properties and create matching utilities or variants. An ordinary `:root` custom property remains usable as CSS, but it does not create a Tailwind API.
+With the CLI, Vite, or PostCSS, `@import`, `@reference`, `@plugin`, and `@config` can resolve `#` aliases from the `imports` field in `package.json`. This lets a CSS module reference the main stylesheet by the same name at any directory depth.
 
-```css
-@import "tailwindcss";
-
-@theme {
-  --color-mint-500: oklch(0.72 0.11 178);
-  --breakpoint-3xl: 120rem;
-}
-```
-
-The namespaces and the APIs they control include:
-
-- `--color-*` for color utilities.
-- `--font-*`, `--text-*`, `--font-weight-*`, `--tracking-*`, and `--leading-*` for typography.
-- `--spacing-*` for spacing and related sizing.
-- `--radius-*`, `--shadow-*`, `--inset-shadow-*`, and `--drop-shadow-*` for shape and shadows.
-- `--blur-*`, `--perspective-*`, `--aspect-*`, and `--ease-*` for effects and behavior.
-- `--animate-*` for animation utilities.
-- `--breakpoint-*` for responsive variants.
-- `--container-*` for container variants and size utilities.
-
-### Removing defaults
-
-Assign `initial` to a wildcard namespace to remove its default tokens and generated utilities. Use the global wildcard when replacing the entire default theme.
-
-```css
-@theme {
-  --color-*: initial;
-  --color-brand: #3f3cbb;
-}
-
-@theme {
-  --*: initial;
-  --spacing: 0.25rem;
-}
-```
-
-### Inline and static output
-
-Use `@theme inline` when one token references another variable and the generated utility should contain that referenced value rather than the token name. Normal theme blocks emit used variables; `@theme static` emits every variable in the block.
-
-```css
-@theme inline {
-  --font-sans: var(--font-inter);
-}
-
-@theme static {
-  --color-primary: var(--color-red-500);
-}
-```
-
-### Animation keyframe ownership
-
-Keyframes nested inside `@theme` beside an `--animate-*` token are emitted only when the animation token is used. Put `@keyframes` outside `@theme` if it must always be present in the output.
-
-```css
-@theme {
-  --animate-fade-in: fade-in 0.3s ease-out;
-
-  @keyframes fade-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
+```json
+{
+  "imports": {
+    "#app.css": "./src/css/app.css"
   }
 }
 ```
 
-## Source detection controls
+```css
+@reference "#app.css";
 
-Source controls from `4.1.0` can exclude scanned paths, force literal candidates, or suppress candidates that scanning finds.
+.title {
+  @apply font-bold;
+}
+```
+
+## Theme keys, namespaces, and suggestions
+
+### Case-sensitive JavaScript theme keys (4.1.18)
+
+Tailwind preserves the case of theme keys supplied by JavaScript configs and plugins. A color key named `brandBlue` can be used as `bg-brandBlue`.
+
+### Default ring color in JavaScript configs (4.1.18)
+
+Set `ringColor.DEFAULT` in a legacy JavaScript config to supply the color used by `ring` without a color utility.
+
+```js
+export default {
+  theme: {
+    extend: {
+      ringColor: { DEFAULT: "#0f766e" },
+    },
+  },
+}
+```
+
+### Placeholder color theme namespace (4.2.3)
+
+Define custom colors for `placeholder-*` utilities with `--placeholder-color-*` theme variables. This definition supplies `placeholder-muted`.
 
 ```css
 @import "tailwindcss";
-@source not "./src/components/legacy";
-@source inline("{hover:,}bg-red-{50,{100..900..100},950}");
+
+@theme {
+  --placeholder-color-muted: #64748b;
+}
+```
+
+### Exact color keys in JavaScript plugins (4.3.3-update-2)
+
+When both `--color-foo` and `--color-foo-bar` exist, `theme('colors.foo')` in a JavaScript plugin returns the value of `--color-foo`.
+
+### Root theme namespace lookups (2026-11-tailwindcss-release-notes)
+
+In a JavaScript plugin or config, a root lookup such as `theme('colors')` returns the full namespace object, including its `DEFAULT` entry when present.
+
+### Suggestions for named opacity modifiers (4.3.2)
+
+Tailwind includes `--opacity-*` theme values in suggestions for slash opacity modifiers. This definition makes `text-black/muted` available as a suggestion.
+
+```css
+@import "tailwindcss";
+
+@theme {
+  --opacity-muted: 60%;
+}
+```
+
+## Source registration, exclusions, and scan boundaries
+
+### Relative paths in `source()` (4.1.18)
+
+Tailwind validates a `source()` path relative to the stylesheet that contains it, including when that stylesheet is imported by another file. In `styles/tailwind.css`, this resolves to a `templates` directory alongside `styles`.
+
+```css
+@import "tailwindcss" source("../templates");
+```
+
+### Explicit sources still filter binary files (4.0.0)
+
+Use `@source` to scan an otherwise ignored dependency for classes. Tailwind still skips binary file types under the registered path.
+
+```css
+@import "tailwindcss";
+@source "../node_modules/@my-company/ui-lib";
+```
+
+### Explicit sources ignored by Git (4.3.1)
+
+An explicitly registered directory such as `@source "./generated-templates";` is scanned even when Git ignores it.
+
+### Utility exclusions override source detection (4.1)
+
+Use `@source not inline()` to suppress specific utilities even when they are detected in source files.
+
+```css
+@import "tailwindcss";
 @source not inline("container");
 ```
 
-- `@source not` prevents selected paths from being scanned.
-- `@source inline()` forces literal candidates into generated CSS. Brace expansion supports lists, numeric ranges, and variants.
-- `@source not inline()` suppresses a candidate even if a project file contains it.
+### Whitespace in inline sources (4.2.0)
 
-Keep inline inputs explicit and exclusions narrow so source controls do not hide expected CSS.
+`@source inline()` accepts whitespace around the quoted argument, as in `@source inline( "underline" );`.
 
-## Build-time functions
+### Re-including excluded sources (4.3.1)
 
-`--alpha()` changes a color's opacity and compiles to `color-mix()`. `--spacing()` multiplies the theme's base spacing value and can be nested inside arbitrary calculations.
+A later `@source` rule can re-include a file excluded by an earlier `@source not` rule.
 
 ```css
-.card {
-  color: --alpha(var(--color-lime-300) / 50%);
-  margin: --spacing(4);
-  width: calc(100% - --spacing(2));
+@source not "./templates/legacy/**";
+@source "./templates/legacy/active.html";
+```
+
+### Symlinks in source globs (4.3.1)
+
+An explicit `@source` glob can scan through a symlink in its path, as in `@source "./linked-ui/**/*.twig";` when `linked-ui` is a symlink.
+
+### Recursive source globs with wildcard directories (4.3.1)
+
+A trailing `**/*` keeps earlier wildcard segments in effect. For example, `@source "./packages/*/src/**/*";` limits scanning to files under each matched package's `src` directory.
+
+### Sibling paths in explicit source scans (4.3.2)
+
+An explicit glob such as `@source "./templates/site/**/*.html";` scopes that registration to matching files under `./templates/site/`. A sibling file or directory needs to be included by another source to contribute classes.
+
+### Explicit sources in nested and parent directories (4.3.3-update-2)
+
+An earlier `@source` registration for a nested file is still scanned when a later registration points to a file in its parent directory. Both files contribute utility candidates in this example.
+
+```css
+@import "tailwindcss";
+@source "./templates/admin/panel.html";
+@source "./templates/index.html";
+```
+
+### Negated Git ignore patterns (2026-11-tailwindcss-release-notes)
+
+Automatic class detection follows allowlists in `.gitignore`. For example, `/*` followed by `!/src/` lets Tailwind scan files under `src/` while ignoring the other root entries.
+
+### Jujutsu metadata (4.2.0)
+
+Automatic class detection skips `.jj` directories by default.
+
+### Environment files in automatic source detection (4.2.3)
+
+Automatic class detection skips `.env` and `.env.*` files by default.
+
+## Template syntax and class detection
+
+### Class detection in Ruby comments (4.1.18)
+
+Tailwind skips comments when scanning Ruby files. A class name that appears only in a Ruby comment no longer causes its utility to be generated.
+
+### Ruby word-array delimiters (2026-11-tailwindcss-release-notes)
+
+Class detection recognizes Ruby `%w` and `%W` word arrays with angle brackets or custom delimiters, including in Slim and Haml. For example, both `%w<flex>` and `%W|flex|` supply the `flex` candidate.
+
+### Class names with uppercase letters followed by digits (4.2.0)
+
+Automatic detection recognizes classes with an uppercase letter immediately followed by a digit, such as `bg-brandA2` for a configured color named `brandA2`.
+
+### Dots in classes inside MDX braces (4.2.1)
+
+Automatic class detection in MDX now recognizes class names containing dots inside curly braces, including fractional spacing utilities in JSX expressions.
+
+```mdx
+<div className={"p-1.5"}>Content</div>
+```
+
+### Twig class methods (4.3.1)
+
+Class detection recognizes literal candidates passed to Twig `addClass()` and `removeClass()` calls. For example, `{{ attributes.addClass('font-semibold') }}` registers `font-semibold` as a candidate.
+
+### Template Toolkit class detection (4.3.2)
+
+Tailwind scans `.tt`, `.tt2`, and `.tx` files for classes adjacent to Template Toolkit delimiters.
+
+```html
+<h1 class="[% IF featured %]font-bold[% END %]">Headline</h1>
+```
+
+### Conditional classes in Maud (4.3.2)
+
+Tailwind detects class shorthand followed by a Maud condition, such as `text-black` in this element.
+
+```rust
+p.text-black[condition] { "Text" }
+```
+
+## Custom utility definitions
+
+### Escaped custom utility names (4.2.0)
+
+Tailwind accepts CSS escapes in `@utility` names. Use the resulting utility as `tab-wide` in markup.
+
+```css
+@utility tab\-wide {
+  tab-size: 8;
 }
 ```
 
-As recorded in `4.3.3`, `--spacing(0)` compiles to `0px`, not unitless `0`. This preserves its `<length>` type inside `calc()` expressions.
+### Trailing dashes in functional utility names (4.2.1)
+
+Tailwind again accepts a trailing dash in the name before the `-*` suffix. For example, this definition matches `tab--4`.
 
 ```css
-.panel {
-  width: calc(100% - --spacing(0));
+@utility tab--* {
+  tab-size: --value(integer);
 }
 ```
 
-## Legacy JavaScript configuration bridge
+### Defaults for functional utilities (4.3.0)
 
-Use `@config` to load a v3 JavaScript configuration and `@plugin` to load a package or local legacy plugin.
-
-```css
-@config "../../tailwind.config.js";
-@plugin "@tailwindcss/typography";
-```
-
-CSS settings merge with legacy definitions when possible and otherwise win. The legacy `corePlugins`, `safelist`, and `separator` options are unsupported. Replace safelisting with `@source inline()`.
-
-## Defaults in functional utilities
-
-Functional `@utility` definitions can pass `--default(...)` inside `--value(...)` or `--modifier(...)`. This allows the bare utility and explicitly valued forms to share one definition. This form is recorded in `4.3.0`.
+Put `--default(...)` inside `--value(...)` or `--modifier(...)` to supply a value when the class suffix or slash modifier is omitted. This definition generates `code-tab` with a tab size of 4 and still accepts classes such as `code-tab-2`.
 
 ```css
-@utility tab-* {
+@utility code-tab-* {
   tab-size: --value(integer, --default(4));
 }
 ```
 
-Here `tab` uses the default value while explicitly valued candidates use their supplied integer.
+### Whitespace in functional utility defaults (2026-11-tailwindcss-release-notes)
+
+Multi-token `--default(...)` values in functional `@utility` definitions retain their spaces. For example, `--default(box alphabetic)` supplies the two tokens `box alphabetic`.
+
+### Multiple definitions for a functional utility (4.3.0)
+
+Use separate `@utility` definitions with the same name to handle different value types. Each functional definition needs a `--value(...)` call. Here `tab-stop-2` accepts an integer and `tab-stop-[12px]` accepts a length.
+
+```css
+@utility tab-stop-* {
+  tab-size: --value(integer);
+}
+@utility tab-stop-* {
+  tab-size: --value([length]);
+}
+```

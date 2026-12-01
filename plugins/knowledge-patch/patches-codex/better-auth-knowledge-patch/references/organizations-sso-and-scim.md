@@ -1,165 +1,263 @@
 # Organizations, SSO, SAML, and SCIM
 
-## Organization schema and teams
+[Return to the skill index](../SKILL.md).
 
-Organization members can belong to multiple teams. Remove `teamId` from `member` and add the required `teamMembers` join table before deploying the multi-team model. Clients can infer organization types from the server auth instance.
+## Organization fields, membership, invitations, and roles
 
-```ts
-organizationClient({
-  $inferAuth: {} as typeof auth,
-})
-```
+### Organization fields and client inference (1.3.0)
 
-Define `additionalFields` independently for organization, member, and invitation records. `maximumMembersPerTeam` limits a team, while `listUserInvitations` returns all invitations for one user.
+Set `additionalFields` under `organization.schema` for each of the `organization`, `member`, or `invitation` models. Pass the server auth type to the client plugin to infer the custom fields.
 
 ```ts
-organization({
-  schema: {
-    organization: { additionalFields: { /* ... */ } },
-    member: { additionalFields: { /* ... */ } },
-    invitation: { additionalFields: { /* ... */ } },
-  },
-})
+import { createAuthClient } from "better-auth/client";
+import { organizationClient } from "better-auth/client/plugins";
+import type { auth } from "./auth";
+
+export const authClient = createAuthClient({
+  plugins: [organizationClient({ $inferAuth: {} as typeof auth })],
+});
 ```
 
-Functional membership limits may be computed dynamically.
+### Organization membership limits (1.5-guide)
 
-## Ownership and active organization
+The organization plugin accepts a function for `membershipLimit`. Use `permissions` in place of the removed singular `permission` field.
 
-Server-side organization creation with session headers always uses the session user and silently ignores `userId`. To create for a different user, omit session headers deliberately.
+### Organization creation and active workspace
+
+To create an organization for another user, call `auth.api.createOrganization` with `body.userId` and omit session headers. Session headers make the caller the creator regardless of `userId`, and `keepCurrentActiveOrganization: true` preserves the caller's current selection.
 
 ```ts
 await auth.api.createOrganization({
   body: { name: "Acme", slug: "acme", userId: targetUserId },
-});
+})
 ```
 
-New sessions do not select an active organization. Organization APIs often fall back to persisted `activeOrganizationId`; keep selection client-local when browser tabs must use different organizations.
+### Organization creation limits
 
-## Organization hooks and membership
+`allowUserToCreateOrganization(user)` returns true to permit creation. A function supplied as `organizationLimit(user)` returns true when the user has reached their cap and further creation should be blocked.
 
-`organizationHooks` supplies before/after hooks for organization, member, invitation, team, and team-member operations. A before hook may return replacement `data` or throw `APIError`. Older `organizationCreation` hooks are deprecated.
+### Initial active organization
 
-`addMember` bypasses invitations and is server-only. With `requireEmailVerificationOnInvitation`, recipients must verify before accepting or rejecting. Re-sending needs `resend`; `cancelPendingInvitationsOnReInvite` replaces the prior invitation.
+A new session's active organization starts as `null`. Seed `activeOrganizationId` in `databaseHooks.session.create.before` to choose an initial workspace, or call `authClient.organization.setActive({ organizationId: null })` to clear the session's selection.
 
-## Dynamic roles
+### Organization lifecycle hooks
 
-Dynamic organization roles require an `ac` definition, server and client enablement, and a migration for `organizationRole`. A role creator cannot grant permissions they lack. Synchronous `checkRolePermission` ignores dynamic roles; use `hasPermission` for authoritative checks.
+Move legacy `organizationCreation` callbacks to `organizationHooks.beforeCreateOrganization` and `afterCreateOrganization`. The same option covers member, invitation, and team lifecycle events, and before hooks such as `beforeUpdateOrganization` can return `{ data }` to rewrite the payload or throw to stop the operation.
 
 ```ts
-organization({ ac, dynamicAccessControl: { enabled: true } })
-organizationClient({ dynamicAccessControl: { enabled: true } })
+organization({
+  organizationHooks: {
+    beforeUpdateOrganization: async ({ organization }) => ({
+      data: { ...organization, name: organization.name?.trim() },
+    }),
+  },
+})
 ```
 
-## SSO package
+### Organization invitation delivery and acceptance
 
-Import SSO from `@better-auth/sso`. It configures OIDC and SAML providers, and `providersLimit` may asynchronously enforce a per-user cap.
+Build the acceptance link with `data.id` inside `sendInvitationEmail(data)`, then pass it as `invitationId` to `authClient.organization.acceptInvitation` after sign-in. Invitations expire after 48 hours by default, and `requireEmailVerificationOnInvitation: true` gates both acceptance and rejection on verified email.
+
+### Listing, reissuing, and looking up organization invitations (1.3.0)
+
+Pass `resend: true` to `inviteMember` to resend an outstanding invitation, or configure `cancelPendingInvitationsOnReInvite` to cancel the old invitation when sending a new one. To look up invitations for another email from trusted server code, use `auth.api.listUserInvitations({ query: { email } })`.
+
+### Direct organization membership
+
+`auth.api.addMember` is server-only and adds an existing user directly. Supply `userId`, an explicit `organizationId` when calling without session headers, and a role string or array, with optional `teamId` for team membership.
+
+```ts
+await auth.api.addMember({
+  body: { userId, organizationId, role: ["member"] },
+})
+```
+
+### Organization member queries
+
+`getFullOrganization` accepts `membersLimit`, which defaults to the configured membership limit. Use `listMembers` for `limit` and `offset` pagination, `sortBy` and `sortDirection` ordering, or filtering with `filterField`, `filterOperator`, and `filterValue`.
+
+### Extending built-in organization roles
+
+Overriding a built-in role replaces its permissions. Merge `defaultStatements` and the built-in role's `.statements` to retain the built-in permissions, then share the access controller and roles between the server and client plugins.
+
+```ts
+import { createAccessControl } from "better-auth/plugins/access"
+import { adminAc, defaultStatements } from "better-auth/plugins/organization/access"
+
+const ac = createAccessControl({ ...defaultStatements, project: ["create"] } as const)
+const admin = ac.newRole({ ...adminAc.statements, project: ["create"] })
+```
+
+### Runtime organization roles
+
+Enable `dynamicAccessControl.enabled` in both organization plugins, define an `ac` on the server, and migrate the `organizationRole` table. Callers with `ac: ["create"]` can create roles with permissions they already hold, and `hasPermission` accounts for those roles while the synchronous `checkRolePermission` checks static roles only.
+
+```ts
+await authClient.organization.createRole({
+  organizationId,
+  role: "project-editor",
+  permission: { project: ["create"] },
+})
+```
+
+### Team configuration and invitations
+
+Enable `teams.enabled` on both organization plugins. Set `teams.allowRemovingAllTeams: false` to protect the last team, and pass `teamId` to `inviteMember` to add the recipient to that team upon acceptance.
+
+### Team and role field inference
+
+Custom fields also work under `schema.team.additionalFields` and `schema.organizationRole.additionalFields`. Use `organizationClient({ schema: inferOrgAdditionalFields<typeof auth>() })`, or pass the schema object to `inferOrgAdditionalFields` when the server auth type is unavailable.
+
+## SSO registration, routing, and provisioning
+
+### Standalone SSO package (1.3.0)
+
+Install `@better-auth/sso` and import `sso` from it. The plugin supports both OIDC and SAML 2.0, and `providersLimit` can be an async callback that receives the user and returns their provider cap.
 
 ```ts
 import { sso } from "@better-auth/sso";
 
-plugins: [sso({
-  oidc: { clientId, clientSecret },
-  saml: { entryPoint, issuer, certificate },
-  providersLimit: async (user) =>
-    (await getUserPlan(user)).name === "pro" ? 10 : 1,
-})]
+sso({ providersLimit: async () => 3 });
 ```
 
-SSO supports SP- and IdP-initiated Single Logout, signed AuthnRequests, configurable signature/digest policy and clock skew, multiple domains per provider, `InResponseTo` and OIDC audience validation, provider CRUD, and a shared OIDC redirect URI.
+### SSO domain verification and DNS workflow (1.4.0)
+
+Register `sso({ domainVerification: { enabled: true } })` to let the SSO plugin trust a new provider after it verifies ownership of the provider's domain.
+
+Enable domain verification on the client, migrate the `domainVerified` field, then publish the issued token as a TXT record at `_better-auth-token-<providerId>` and submit `{ providerId }` to `POST /sso/verify-domain`. Tokens expire in one week and can be reissued through `POST /sso/request-domain-verification`.
+
+### SSO provider management and SAML validation (1.5-guide)
+
+SSO providers can bind multiple domains. The plugin exposes endpoints to list, fetch, update, and delete providers and supports a shared redirect URI for OIDC providers. SAML supports signed AuthnRequests with configurable signature and digest algorithms, `InResponseTo` validation, configurable clock skew, and size limits for responses and metadata.
+
+### OIDC discovery during SSO registration
+
+`registerSSOProvider` discovers authorization, token, and JWKS URLs from the issuer, checks the discovery and resolved endpoints against `trustedOrigins`, and lets explicit `oidcConfig` values override discovered values. It supports `client_secret_basic` and `client_secret_post` for token authentication.
 
 ```ts
-sso({
+await auth.api.registerSSOProvider({
+  headers,
+  body: {
+    providerId: "acme",
+    issuer: "https://idp.example.com",
+    domain: "example.com",
+    oidcConfig: { clientId, clientSecret },
+  },
+})
+```
+
+### SSO sign-in routing
+
+`authClient.signIn.sso` takes `email`, `domain`, `organizationSlug`, or `providerId` to select the provider, plus a destination `callbackURL`. For OIDC, a supplied `email` also becomes the upstream login hint unless you explicitly pass `loginHint`.
+
+### SSO user and membership provisioning
+
+`provisionUser({ user, userInfo, token, provider })` runs for new users by default, and `provisionUserOnEveryLogin: true` also runs it for returning users. A provider registered with `organizationId` can provision membership in that organization, with `organizationProvisioning.defaultRole` or `getRole({ user, userInfo, provider })` selecting the new member's role.
+
+### SSO provider registration and updates (2026-10-better-auth-release-notes)
+
+In 1.7.8, SSO registration and updates accept partial `mapping` values and use defaults for omitted fields. OIDC registration rejects a configured issuer that differs from the discovery issuer. [Partial mappings](https://github.com/better-auth/better-auth/pull/11378) · [Issuer validation](https://github.com/better-auth/better-auth/pull/11438)
+
+## SAML validation and logout
+
+### SAML single logout (1.5-guide)
+
+Enable `saml.enableSingleLogout` for both service-provider- and identity-provider-initiated logout. Require signed logout requests and responses with the corresponding SAML options.
+
+```ts
+import { sso } from "@better-auth/sso";
+
+const ssoPlugin = sso({
   saml: {
     enableSingleLogout: true,
     wantLogoutRequestSigned: true,
     wantLogoutResponseSigned: true,
   },
-})
+});
 ```
 
-SAML response and metadata XML size limits can cap oversized identity-provider payloads.
+### SAML signing algorithm restrictions (1.5.0)
 
-## OIDC discovery trust
+The SSO plugin rejects deprecated SAML signature and digest algorithms. Update a legacy identity provider's signing configuration if it uses an algorithm the plugin now blocks.
 
-SSO registration discovers metadata at `{issuer}/.well-known/openid-configuration`. Allowlist both the discovery URL and every resolved endpoint in `trustedOrigins`. Authorization, token, and JWKS endpoints are required; only `client_secret_basic` and `client_secret_post` are supported. Explicit `oidcConfig` values override discovered metadata.
+### SAML assertion signing and SP metadata (1.7.1)
+
+Set `wantAssertionsSigned` to require signatures on SAML assertions themselves. The SSO plugin also enforces signing policy and size limits on service-provider metadata.
+
+### SAML response correlation by default
+
+Service-provider-initiated sign-in now validates `InResponseTo` by default, tying the response to its original request. The SSO plugin accepts an explicit override.
 
 ```ts
-trustedOrigins: ["https://tenant.example-idp.com"]
+sso({ saml: { enableInResponseToValidation: false } });
 ```
 
-Domain verification can prove ownership before a newly registered provider becomes trusted.
+### SAML destination and metadata
+
+Configure the IdP to post to `/api/auth/sso/saml2/callback/<providerId>` and set `samlConfig.callbackUrl` to the application destination, such as `/dashboard`. The built-in callback handles GET and POST, and the IdP can obtain SP metadata at `/api/auth/sso/saml2/sp/metadata?providerId=<providerId>`.
+
+### SAML unsolicited responses and assertion timestamps
+
+`saml.allowIdpInitiated: false` rejects unsolicited responses when request correlation is enabled. `saml.requireTimestamps: true` requires assertion timestamps, and `saml.requestTTL` and `saml.clockSkew` default to five minutes and use milliseconds.
 
 ```ts
-plugins: [sso({ domainVerification: { enabled: true } })]
+sso({ saml: { allowIdpInitiated: false, requireTimestamps: true } })
 ```
 
-## Provisioning and controlled sign-up
+### Edit SAML providers with linked accounts (2026-10-better-auth-release-notes)
 
-`provisionUser` runs only at initial SSO registration unless `provisionUserOnEveryLogin` is enabled. A provider associated with `organizationId` can add a user using `defaultRole` or `getRole`. With `disableImplicitSignUp`, a sign-in request must set `requestSignUp: true` to create an account.
+Starting in 1.7.8, you can rotate the IdP signing certificate or change the provider's post-login `samlConfig.callbackUrl` while keeping the existing account links. [Certificate rotation](https://github.com/better-auth/better-auth/pull/11687) · [Callback updates](https://github.com/better-auth/better-auth/pull/11743)
 
-Verified SSO domains become trusted for automatic same-email account linking only when the user's email domain matches. SCIM also supports user-owned connections, connection list/get/delete operations, and Microsoft Entra provisioning.
+## SCIM provisioning and credentials
 
-## SAML validation
+### SCIM provisioning (1.4.0)
 
-Assertion-ID replay protection always uses the database verification table and therefore works across instances. Timestamp conditions use five minutes of clock skew when present; missing timestamps warn unless `requireTimestamps` is enabled. Deprecated algorithms warn by default and may be rejected.
+Install `@better-auth/scim`, import `scim` from that package, and register it with `plugins: [scim()]` to provision identities over SCIM.
 
-```ts
-sso({
-  saml: {
-    requireTimestamps: true,
-    algorithms: { onDeprecated: "reject" },
-  },
-})
-```
+### SCIM connection management (1.5-guide)
 
-SP-initiated responses validate `InResponseTo` by default; IdP-initiated flows are unaffected. `enableInResponseToValidation: false` is a legacy escape hatch that removes the default response-correlation protection.
+SCIM connections can be owned by users. The plugin adds list, get, and delete operations for provider connections and supports Microsoft Entra ID provisioning.
 
-```ts
-sso({ saml: { enableInResponseToValidation: false } })
-```
+### SCIM-managed tenant connections (1.7.1)
 
-As of 1.7.1, signatures are verified against the raw assertion rather than a parsed response. `wantAssertionsSigned` controls whether assertion signatures are mandatory, and SP metadata enforces signing policy and size limits.
+Configure the SCIM plugin's `managedConnections` catalog so trusted server code can create tenant connections at runtime and issue, rotate, or revoke their bearer credentials through server-only `auth.api` methods. The catalog handles credential verification for these connections and removes the need to define each connection in code.
 
-## SCIM installation and routes
+### Decommissioning unused SCIM connections (1.7.1)
 
-Install the provisioning plugin from `@better-auth/scim`.
+Supply the provisioning domain when decommissioning a dynamic SCIM connection that has never authenticated. Trusted server code can now retain its terminal binding during decommissioning.
 
-```ts
-import { scim } from "@better-auth/scim";
+### SCIM Boolean strings (1.7.1)
 
-export const auth = betterAuth({ plugins: [scim()] });
-```
+SCIM HTTP requests accept case-insensitive Boolean strings for a user's `active` field and the `primary` field on emails, phone numbers, addresses, roles, and entitlements. For example, `"False"` is parsed as `false`.
 
-All `GET`, `POST`, `PUT`, `PATCH`, and `DELETE` methods must reach the auth handler. Exporting only normal auth methods leaves provisioning incomplete. Identity providers use `/api/auth/scim/v2` as the base.
+### SSO provider IDs and SCIM connection IDs (1.7.1)
 
-```ts
-export const { GET, POST, PUT, PATCH, DELETE } = toNextJsHandler(auth);
-```
+SSO provider registration can reuse a SCIM connection ID. SCIM connections have their own namespace.
 
-SCIM management endpoints require authentication.
+### SCIM management endpoint authorization
 
-## SCIM token authorization and storage
+SCIM connection-management endpoints now require authenticated, authorized callers.
 
-By default any authenticated user can call `generateSCIMToken`; multi-tenant applications must authorize issuance in `beforeSCIMTokenGenerated`. Tokens are scoped to a required provider and optional organization but are plain by default, so choose hashed, encrypted, or custom storage.
+### SCIM Groups and role projections
 
-```ts
-scim({
-  storeSCIMToken: "hashed",
-  beforeSCIMTokenGenerated: async ({ member }) => {
-    if (member?.role !== "admin") {
-      throw new APIError("FORBIDDEN", {
-        message: "Admin role required",
-      });
-    }
-  },
-})
-```
+Version 1.7 supports SCIM Groups and role projections for identity provisioning. [1.7 release notes](https://better-auth.com/blog/1-7)
 
-A `defaultSCIM` token is base64 of `token:providerId[:organizationId]`. Created, listed, updated, and deleted users remain within the provider and organization encoded by the bearer token.
+### SCIM bearer credentials
 
-## Managed SCIM connections
+Use `/api/auth/scim/v2` as the SCIM base path and call `POST /scim/generate-token` with `providerId` and optionally `organizationId` when the organization plugin is installed. For a static entry under `defaultSCIM`, the bearer value is the Base64 encoding of `scimToken:providerId` with `:organizationId` appended when set.
 
-The SCIM package can own a runtime connection and credential catalog through `managedConnections`. Trusted server code can create tenant connections and issue, rotate, or revoke bearer credentials with server-only `auth.api` methods, avoiding static code entries and an application verifier. A dynamic connection being decommissioned may retain a terminal binding before its first authenticated request when given a provisioning domain.
+### SCIM token storage and issuance policy
 
-SCIM User string Boolean inputs are parsed case-insensitively for `active` and the `primary` subfield of emails, phone numbers, addresses, roles, and entitlements. SCIM connection IDs use a separate namespace, so an SSO provider may reuse the same ID.
+Set `storeSCIMToken: "hashed"` or `"encrypted"` to override the documented plaintext storage default. Enforce application-specific issuance permissions in `beforeSCIMTokenGenerated({ user, member, scimToken })`, and use `afterSCIMTokenGenerated` for work that requires the persisted `scimProvider`.
+
+### SCIM identity mapping
+
+Provisioned account IDs come from SCIM `externalId`, with `userName` as the fallback. The auth user email comes from the primary email or first available email, and display name prefers `name.formatted` over the combined given and family names.
+
+### SCIM on adapters without native transactions (2026-11-better-auth-release-notes)
+
+In 1.7.21, the auth instance can start with SCIM enabled on an adapter without native transactions, such as Cloudflare D1. Requests to `/scim/v2` return 501 on those adapters, so use an adapter with native transactions for SCIM provisioning. [Transaction requirement](https://github.com/better-auth/better-auth/pull/12413)
+
+### SCIM connection event pagination (2026-11-better-auth-release-notes)
+
+In 1.7.26, `listSCIMManagedConnectionEvents` accepts optional `limit`, `offset` and `sortDirection` fields and includes `total` in the response. [Event pagination](https://github.com/better-auth/better-auth/pull/10793)

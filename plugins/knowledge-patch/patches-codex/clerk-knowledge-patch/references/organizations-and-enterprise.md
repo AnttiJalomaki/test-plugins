@@ -1,184 +1,180 @@
 # Organizations and enterprise
 
-## Read Organization activity reports
+## Membership, creation, and deletion policies
 
-An Organization's Dashboard profile includes a year-selectable daily activity
-report. Each day shows the percentage of members who were active. History
-begins in January 2026.
+### Required membership and Personal Accounts
 
-## Migrate to the unified enterprise-connection API
+Organizations are off by default, and **Membership required** is the default when enabling them on applications created on or after August 22, 2025, sending users without a membership through the organization session task. Older applications have optional membership, which enables Personal Accounts and starts users there.
 
-Manage SAML and OIDC connections through `/v1/enterprise_connections`. Move
-callers away from legacy `/saml_connections`, which may be phased out.
-Creation accepts `provider`, `domains`, `name`, and `organization_id`. Listing
-supports an optional `organization_id` filter plus pagination.
+### Membership and creation limits
 
-```text
-POST   /v1/enterprise_connections
-GET    /v1/enterprise_connections
-GET    /v1/enterprise_connections/{enterpriseConnectionID}
-PATCH  /v1/enterprise_connections/{enterpriseConnectionID}
-DELETE /v1/enterprise_connections/{enterpriseConnectionID}
-```
+Organizations start with a five-member limit, which you can raise in Organization Settings or on a specific organization to 20 without the B2B Authentication add-on or set to unlimited (`maxAllowedMemberships: 0`) with it. Users can join any number of organizations and can create up to 100 by default.
 
-## Never trust the shared cookie for tab-local tenancy
+### First-organization creation and naming
 
-Each tab remembers its own Active Organization, but the singleton session
-cookie reflects the Organization active in the currently focused tab. For
-tenant-scoped background requests, call `getToken()` in the originating tab and
-send the result as a bearer token.
+Both **Create first organization automatically** and **Default naming rules** default to off. Enabling naming applies the rules to automatic creation or prefills the manual form, using the email domain to suggest a name, slug, and logo when available, then trying a member-name template such as `{{user.first_name}}'s organization` and finally falling back to **My organization**.
 
-```ts
-const token = await getToken()
-await fetch('/api/tenant-data', {
-  headers: { Authorization: `Bearer ${token}` },
-})
-```
+### Organization deletion policy
 
-## Account for the membership-required default
+An eligible member needs `org:sys_profile:delete` and an organization that allows member deletion. The Dashboard's **Allow new members to delete organizations** toggle sets this policy at organization creation, so changing it affects only organizations created afterward.
 
-Organizations are disabled until explicitly enabled. Applications created on
-or after August 22, 2025 default to **Membership required** when Organizations
-are enabled; new and existing users must complete the Organization session task
-before entering the application.
+## Active organization and tenant authorization
 
-Older applications retain optional membership. Explicitly choosing
-**Membership optional** enables Personal Accounts and starts users in their
-individual workspace.
+### Active organization across tabs
 
-## Validate slug activation before tenant reads
+Each tab maintains its own active organization, while the browser shares a session cookie reflecting the active tab. For organization-scoped background fetches, call `getToken()` in the requesting tab and send the result in `Authorization: Bearer <token>` so the request uses that tab's organization context.
 
-Organization slugs default to disabled for applications created after October
-7, 2025. When enabled, components can route through `/orgs/:slug`, and Next.js
-middleware can synchronize those routes with `organizationSyncOptions`.
+### URL-driven organization activation in Next.js
+
+For applications created after October 7, 2025, enable slugs before using `organizationSyncOptions` to activate organizations by URL. If the slug is unknown or the user lacks membership, the previous organization stays active, so compare the route slug with `orgSlug` from `await auth()` before serving tenant data.
 
 ```ts
-export default clerkMiddleware((_auth, _req) => {}, {
+import { clerkMiddleware } from '@clerk/nextjs/server'
+
+export default clerkMiddleware(() => {}, {
   organizationSyncOptions: {
     organizationPatterns: ['/orgs/:slug', '/orgs/:slug/(.*)'],
   },
 })
 ```
 
-An unknown slug or an Organization the user has not joined leaves the previous
-Organization active. Compare the route slug to authenticated `orgSlug` before
-rendering or querying tenant data.
+### System permissions in server authorization
 
-## Configure automatic first-Organization naming
+System permissions govern the Frontend API and prebuilt organization components. Session claims carry custom permissions only, so define a custom permission such as `org:invoices:read` for server-side `has({ permission: 'org:invoices:read' })` checks.
 
-Automatic creation of a user's first Organization and default naming rules are
-separate settings, both off by default. Naming tries the email domain, then a
-member template such as `{{user.first_name}}'s organization`, then the configured
-fallback. Without automatic creation, the same rules only prefill the manual
-creation form.
+## Metadata and TypeScript interfaces
 
-## Apply membership and deletion limits
+### Organization and membership metadata
 
-A user may join any number of Organizations. Each Organization defaults to five
-members; `maxAllowedMemberships: 0` means unlimited membership.
+Write metadata with `updateOrganizationMetadata()` or `updateOrganizationMembershipMetadata()` on the backend, then refresh the token if session claims need the change immediately. In the session Claims editor, select individual fields from `organization.public_metadata` or `organization_membership.public_metadata`, or add the organization name as shown below and read `sessionClaims.org_name` on the server.
 
-Turning off **Allow new members to delete organizations** changes only
-Organizations created afterward. Existing Organizations keep their previous
-deletion behavior.
-
-## Preserve Creator and Default Role invariants
-
-The Creator Role defaults to `org:admin` and must retain
-`org:sys_memberships:manage`, `org:sys_memberships:read`, and
-`org:sys_profile:delete`. The member Default Role defaults to `org:member` and
-is used by invitations and Verified Domain enrollment.
-
-A Creator or Default Role cannot be deleted until replaced. Any Role currently
-assigned to a member must be reassigned before deletion.
-
-## Choose the correct invitation surface
-
-Organization invitations require Email to be enabled, even if email sign-in is
-disabled. Frontend `organization.inviteMember()` always routes through Account
-Portal and cannot select a redirect. A server-created invitation can supply
-`redirect_url`; its target must host the sign-in or custom acceptance flow.
-
-After invite-link sign-up, `OrganizationInvitation.publicMetadata` is copied to
-`OrganizationMembership.publicMetadata`.
-
-Single-create invitation endpoints allow 250 requests per application per hour;
-bulk-create allows 50. After HTTP 429, wait for `Retry-After` before retrying.
-
-## Select one Verified Domain enrollment mode
-
-Verified Domains are enabled application-wide, not per Organization. Common or
-disposable domains are rejected, and the same domain cannot back Enterprise SSO
-for that Organization.
-
-Each domain chooses exactly one mode:
-
-- `automatic_invitation` lets a matching user accept immediately.
-- `automatic_suggestion` creates an administrator-approved membership request,
-  currently reviewable only through `<OrganizationSwitcher />`.
-
-## Understand Enterprise SSO membership lifecycle
-
-Signing in through an Organization's Enterprise Connection performs JIT
-provisioning into that Organization with its Default Role. Removing the member
-is temporary while the IdP and connection remain valid. Moving a connection
-does not remove old memberships, but adds those users to the new Organization
-on their next sign-in.
-
-## Replace System Permissions in server authorization
-
-System Permissions such as `org:sys_memberships:manage` control FAPI and
-prebuilt Organization components but are absent from session claims. A
-server-side `has({ permission })` check must use an equivalent Custom Permission.
-
-## Propagate and remap Role Sets
-
-An Organization's Role Set controls which application-level Roles its members
-may receive. Editing a set immediately affects all assigned Organizations;
-changing the Default Role Set affects only Organizations created afterward.
-
-Switching or deleting a set, or removing an in-use Role, requires mapping
-affected members to Roles present in the replacement set.
-
-`Organization.getRoles()` returns `has_role_set_migration`. While it is true,
-membership Role updates are blocked. Custom Role-management UI must wait for or
-complete the migration.
-
-## Opt into Organization hook collections
-
-`useOrganization()` does not populate `memberships`, `invitations`,
-`membershipRequests`, or `domains` unless requested. `useOrganizationList()`
-does the same for `userMemberships`, `userInvitations`, and `userSuggestions`.
-Passing `true` fetches page 1 with 10 records; an options object can set page
-size or accumulate results with `infinite`.
-
-```ts
-const { memberships } = useOrganization({
-  memberships: { pageSize: 20, infinite: true },
-})
-const { userInvitations } = useOrganizationList({ userInvitations: true })
+```json
+{ "org_name": "{{org.name}}" }
 ```
 
-## Synchronize Google Workspace directories
+### TypeScript role and metadata interfaces
 
-A Google SAML connection can import users, groups, and memberships directly
-from Workspace through a service account instead of waiting for sign-in.
-Configure the connection's **Directory sync** tab with a domain-wide-delegated
-service-account key and an administrator to impersonate.
+Augment the global `ClerkAuthorization` interface in a project declaration file. Its `role` union replaces the default roles, so list `org:admin` and `org:member` if you still use them. Its `permission` union is merged with system permissions. The same declaration pattern applies to `OrganizationPublicMetadata`, `OrganizationInvitationPublicMetadata`, `OrganizationMembershipPublicMetadata`, `SignUpUnsafeMetadata`, `UserPublicMetadata`, `UserPrivateMetadata`, and `UserUnsafeMetadata`.
 
-Synchronized groups can map to Clerk Roles. Attribute mappings support standard
-paths such as `organizations.title`, custom-schema paths such as
-`customSchemas.EmployeeInfo.costCenter`, and multi-valued array paths. Disabling
-sync retains stored credentials for later re-enablement.
+```ts
+export {}
 
-## Enable self-service OIDC for Organizations
+declare global {
+  interface ClerkAuthorization {
+    role: 'org:admin' | 'org:teacher'
+    permission: 'org:quiz:grade'
+  }
+}
+```
 
-When self-service enterprise SSO is enabled for an Organization, its customers
-can configure an OIDC connection from the **Security** tab of
-`<OrganizationProfile />`. The administrator needs
-`org:sys_entconns:manage`.
+## Roles and role sets
 
-The flow verifies each domain through a DNS TXT record. It accepts either OIDC
-discovery or explicit authorization, token, and user-info endpoints plus client
-credentials. Clerk reads `sub` and `email` from the ID token and, when present,
-`given_name` and `family_name`. A test must succeed before activation, and the
-resulting connection is scoped to that Organization.
+### Creator and new-member roles
+
+The creator becomes the first member and gets the configured creator role, initially `org:admin`, which requires `org:sys_memberships:manage`, `org:sys_memberships:read`, and `org:sys_profile:delete`. The designated new-member role starts as `org:member` and supplies the invitation form's prefilled role and the Verified Domain enrollment role.
+
+### Role Set defaults and remapping
+
+New organizations receive the designated default Role Set, initially the editable Primary Role Set, and additional sets require Enhanced B2B Authentication. Edits apply to every assigned organization, so when a change displaces a role held by members, assign a replacement role and, when deleting an assigned set, choose its replacement set first.
+
+### Member role changes during role-set migration
+
+`organization.getRoles()` exposes the `has_role_set_migration` flag alongside the paginated roles. Disable membership role changes while the flag is true.
+
+## Invitations and Verified Domains
+
+### Organization invitation destinations
+
+Frontend `organization.inviteMember()` sends invitees to the hosted Account Portal sign-in page. For an app-owned acceptance page, create the invitation through the Backend API with `redirect_url` and render `<SignIn />` or handle the invitation in a custom flow on that page.
+
+### Invitation metadata and rate limits
+
+When an invitee signs up through the link, the invitation's Backend API `public_metadata` becomes the new membership's public metadata. The per-instance limits are 250 single requests and 50 bulk requests per hour (`createOrganizationInvitationBulk()`), with `Retry-After` specifying when to retry an HTTP 429.
+
+### Verified Domain enrollment
+
+Enable Verified Domains and the available enrollment modes for the whole instance, then use `org:sys_domains:manage` to enable one mode per verified domain. Matching sign-ups can accept an automatic invitation or request membership after an automatic suggestion, which alerts members with `org:sys_memberships:manage` to review the request under **Members → Requests** in `<OrganizationSwitcher />`.
+
+### Verified Domain ownership checks
+
+Each organization can have up to 10 distinct domain names, and a given name can have only one verified owner per instance. A matching verified email on the acting member's account verifies the domain automatically, with an emailed affiliation code available for other cases.
+
+```ts
+const domain = await organization.createDomain('example.com')
+await domain.prepareAffiliationVerification({ affiliationEmailAddress: 'admin@example.com' })
+// Collect the emailed code before continuing.
+await domain.attemptAffiliationVerification({ code })
+await domain.updateEnrollmentMode({ enrollmentMode: 'automatic_invitation' })
+```
+
+## Enterprise SSO and account lifecycle
+
+### Unified enterprise connection endpoints
+
+Migrate SAML integrations from `/v1/saml_connections` to `/v1/enterprise_connections`, which manages both SAML and OIDC. Use `POST` on the collection with fields including `provider`, `domains`, `name`, and `organization_id`, or list with `GET`, pagination, and an optional `organization_id` filter. Append the connection ID for `GET`, `PATCH`, and `DELETE` on one connection.
+
+### Enterprise SSO domain scope
+
+Select the organization in the Dashboard when setting up the enterprise connection, since leaving it unset makes the connection application-wide. A domain configured for Enterprise SSO in an organization is unavailable for Verified Domain enrollment in that organization.
+
+### Enterprise SSO membership lifecycle
+
+Remove SSO-enrolled members through the Dashboard, the Backend API, or a member with `org:sys_memberships:manage`. Users with IdP access automatically join the connected organization at their next sign-in, so removal alone is temporary and moving the connection adds membership at the destination while retaining membership at the original organization.
+
+### SAML connection settings
+
+SAML matches the exact email domain by default. **Advanced → Allow subdomains** requires a registrable domain (eTLD+1) and admits its subdomains. The same tab lets you opt into IdP-initiated sign-in for SAML or disable the default **Sync user attributes during Sign in** behavior.
+
+### Enterprise identifiers and account linking
+
+Enable **Allow additional identifiers** on individual SAML or OIDC connections to accept additional authentication identifiers. EASIE accepts a single identifier. Enterprise sign-in links to an existing account with a matching verified email. If **Verify at sign-up** is disabled, a match to an unverified email also links and verifies the address. With verification required, an unverified match results in a separate account.
+
+### EASIE deprovisioning
+
+Detection can take up to 10 minutes. Once the upstream account is detected as deprovisioned, existing sessions are revoked and new session-token requests return HTTP 401.
+
+### Self-serve OIDC for Organizations
+
+*Attribution: `2026-07-31-2026-08-17`.*
+
+Enable **Allow this organization to set up enterprise SSO** under the organization's **Settings → Organization permissions** so admins with `org:sys_entconns:manage` can select **OIDC Provider** in the **Security** tab of `<OrganizationProfile />`. Once activated, the connection serves users with matching email domains in that organization.
+
+1. Add domains and verify each with a DNS TXT record.
+2. Register the displayed redirect URI with the identity provider. Supply the client ID and secret and either the discovery endpoint or the authorization, token, and user info URLs. The ID token supplies `sub` and `email`, plus `given_name` and `family_name` when available.
+3. Run a test sign-in and activate the connection once the test passes.
+
+## Directory synchronization
+
+### SCIM lifecycle and webhooks
+
+The Dashboard beta requires an existing SAML or OIDC enterprise connection. Enable **Directory Sync** on the connection and configure the IdP with the generated SCIM base URL and bearer token. Synced attributes are read-only in the Dashboard and profile. SCIM creates emit `user.created`, while updates and deactivations emit `user.updated`. Deactivation revokes active sessions as soon as the IdP change syncs.
+
+### Google Workspace Directory Sync
+
+*Attribution: `2026-07-31-2026-08-17`.*
+
+On a Google SAML connection, open the **Directory sync** tab and upload a service account key with domain-wide delegation, specifying the Workspace admin to impersonate. Directory Sync pulls users, groups, and memberships, supports mapping groups to roles, and retains credentials when disabled so you can re-enable it.
+
+Map fields such as `organizations.title` or `customSchemas.EmployeeInfo.costCenter` to custom attributes. For an array path, map it to a multi-valued attribute to sync every item.
+
+## Frontend collections, branding, and activity
+
+### Organization hook collections and refresh
+
+Opt in to each collection with `true` or pagination options. `useOrganization()` offers `memberships`, `invitations`, `membershipRequests`, and `domains`, while `useOrganizationList()` offers `userMemberships`, `userInvitations`, and `userSuggestions`.
+
+With `useOrganizationList({ userMemberships: { infinite: true } })`, call `userMemberships.fetchNext()` when `userMemberships.hasNextPage` is true to append the next page. Use `fetchNext()` and `fetchPrevious()` for ordinary page navigation.
+
+`useOrganization()` refreshes its requested collections on `setActive({ organization })` and on changes to memberships or invitations, so components can render the updated results directly.
+
+### Frontend organization collection filters
+
+Raw resource list methods take `initialPage` and `pageSize`. Use `getMemberships({ role: ['org:admin'] })` for a role filter, `getInvitations({ status: 'pending' })` for invitation status (`pending`, `accepted`, or `revoked`), or `getDomains({ enrollmentMode: 'manual_invitation' })` to filter domains by enrollment mode.
+
+### Removing a custom organization logo
+
+Call `organization.setLogo({ file: null })` to remove the uploaded logo, or pass a replacement `File` or `Blob` up to 10 MB. `hasImage` distinguishes an uploaded logo from the default avatar.
+
+### Organization activity report
+
+Open an organization's profile under **Organizations** in the Dashboard to see the percentage of its members active each day. The report has a year selector and contains data from January 2026 onward.

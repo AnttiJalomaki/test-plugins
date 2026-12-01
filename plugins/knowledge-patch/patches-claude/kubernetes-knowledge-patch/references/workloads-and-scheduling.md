@@ -1,286 +1,489 @@
 # Workloads, Lifecycle, and Scheduling
 
-Use this reference for Pods, containers, Jobs, workload controllers, resource
-management, scheduler integrations, and group scheduling.
+## Resource budgets and in-place resize
 
-## Containers and Pod lifecycle
+### In-place Pod resize uses the resize subresource
 
-### Define native sidecars correctly (1.33-guide, 1.33.0)
+(`1.33-guide`)
 
-A native sidecar is an `initContainers` entry with container-level
-`restartPolicy: Always`. It preserves init ordering, stays with the application,
-stops afterward in reverse order, and does not block Job completion. The
-default-off `LegacySidecarContainers` escape hatch existed only in 1.33 and was
-removed in 1.34.
+The default-enabled `InPlacePodVerticalScaling` beta lets you edit CPU and memory requests and limits for running app containers and native sidecars through `resize` with kubectl v1.32 or newer. Compare desired `spec.containers[].resources` with actual `status.containerStatuses[].resources` and migrate readers of `status.resize` to `PodResizePending` (`Deferred` or `Infeasible`) and `PodResizeInProgress` (which can report `Error`).
 
-### Override the stop signal (1.33-guide)
+```sh
+kubectl edit pod mypod --subresource resize
+```
 
-With `ContainerStopSignals`, set `lifecycle.stopSignal` to override the image or
-runtime default, and declare the Pod OS.
+### Memory resize policies, support, and retry order
+
+**In-place resize can decrease memory** (`1.34-guide`)
+
+The in-place resize beta now supports decreasing container memory allocations on a running Pod.
+
+**In-place resize retry order and memory checks** (`1.35-guide`)
+
+V1.35 makes container resize stable and retries `Deferred` requests by Pod priority, then QoS class, then longest wait. Memory limit decreases use a best-effort usage check to reduce the risk of an OOM kill, and resizing the Pod-level resource budget requires a separate alpha feature gate.
+
+**In-place memory resize policy** (`kubernetes-1.33.0-changelog-1.33-part-001`)
+
+On v1.33, set `resizePolicy: [{resourceName: memory, restartPolicy: RestartContainer}]` on a container at creation if you need to decrease its memory limit later. The resize policy is immutable, and containers with swap enabled also require this memory policy to use in-place resize.
+
+**Memory resize with the static Memory Manager** (`kubernetes-1.34.0-changelog-1.34-part-001`)
+
+Resizing memory for a Guaranteed Pod on a node with the static Memory Manager policy requires `InPlacePodVerticalScalingExclusiveMemory=true`. The gate defaults to `false`.
+
+### Pod resource budgets and resource-manager support
+
+**Pod-level resource budgets are beta** (`1.34-guide`)
+
+Set the Pod's shared resource budget in `spec.resources`. In v1.34, the HorizontalPodAutoscaler also supports Pod-level resource requests.
+
+**Pod resource budgets and node support** (`kubernetes-1.34.0-changelog-1.34-part-001`)
+
+Windows rejects Pods using `spec.resources`. On Linux in v1.34, a Pod-level budget prevents the CPU and Memory managers from contributing Topology Manager hints or providing CPU or memory alignment for the Pod.
+
+**Downward API resource limit fallback** (`kubernetes-1.34.0-changelog-1.34-part-001`)
+
+A Downward API `resourceFieldRef` now uses the Pod-level limit when the corresponding container limit is absent. Node allocatable remains the final fallback.
+
+**Pod budgets can participate in topology and resource allocation** (`changelog-1.36-part-001`)
+
+The kubelet's Topology, CPU, and Memory managers now account for `spec.resources`. A Guaranteed Pod can combine containers eligible for exclusive resources with containers using a shared allocation from the Pod budget.
+
+**Pod-level resource manager default** (`2026-08-kubernetes-release-notes-1`)
+
+`PodLevelResourceManagers` is disabled by default in v1.37. Check the kubelet gate if workloads rely on the CPU, Memory, and Topology Managers accounting for the Pod's resource budget.
+
+### Pod-level resize and status fields
+
+**Resize the Pod-level resource budget** (`1.36.0`)
+
+The beta `InPlacePodLevelResourcesVerticalScaling` gate is on by default. For a Pod with `spec.resources` configured, update that budget through the `resize` subresource, for example with `kubectl edit pod mypod --subresource resize`.
+
+**Pod-level resize status** (`kubernetes-1.35.0-changelog-1.35-part-001`)
+
+Read `status.resources` for the resources set in the Pod cgroup and `status.allocatedResources` for the requested Pod budget recorded in status. Resize requests are limited to CPU and memory.
+
+### Resize running regular init containers
+
+(`1.36.0`)
+
+The resize subresource also accepts resource changes for running non-sidecar init containers. Their resize policy cannot use `RestartContainer`.
+
+### Pod resize can fail at admission
+
+(`changelog-1.36-part-001`)
+
+Handle an immediate error from the resize request if it exceeds the assigned node's allocatable capacity or the node OS lacks resize support. In these cases admission rejects the request before an `Infeasible` status can be recorded.
+
+### Pod-level resize can be rejected by the runtime
+
+(`changelog-1.36-part-002`)
+
+The container runtime or an NRI plugin can reject Pod-level resource changes during in-place resize.
+
+### Deferred in-place resize preemption
+
+(`2026-08-kubernetes-release-notes-1`)
+
+Enable the alpha `InPlacePodVerticalScalingSchedulerPreemption` gate to let the scheduler preempt lower-priority Pods to make room for a higher-priority Pod's deferred in-place resize.
+
+## Container lifecycle and Pod status
+
+### Native sidecar shutdown and rollback behavior
+
+**Native sidecar shutdown order** (`1.33-guide`)
+
+Kubelet stops native sidecars after app containers, in reverse order of their entries in `spec.initContainers`. App containers can consume the entire Pod termination grace period, so tooling should allow for nonzero sidecar exit codes during Pod termination.
+
+**Native sidecar rollback gate** (`kubernetes-1.33.0-changelog-1.33-part-001`)
+
+V1.33 provides the temporary `LegacySidecarContainers=true` setting to restore the legacy code path. It defaults to `false` and is specific to v1.33.
+
+### Custom container stop signals
+
+(`1.33-guide`)
+
+Enable alpha `ContainerStopSignals`, set the Pod OS with `spec.os.name: linux`, and use `lifecycle.stopSignal: SIGUSR1` on a container to override its termination signal. Without an override, kubelet uses the image's stop signal if set, then the runtime default.
+
+### Per-container restart rules
+
+**Per-container restart rules (alpha)** (`1.34-guide`)
+
+Enable `ContainerRestartRules` to set a container's own `restartPolicy` and use `restartPolicyRules` to override it for selected exit codes.
+
+**Per-container restart rules are enabled by default** (`kubernetes-1.35.0-changelog-1.35-part-002`)
+
+The beta `ContainerRestartRules` gate is on by default. Kubelet also stops probing terminated containers that have no matching restart policy or rule.
+
+### Environment variables from runtime files
+
+**Environment variables from runtime files (alpha)** (`1.34-guide`)
+
+With `EnvFiles` enabled, an init container can write environment values into a file for kubelet to load when starting a later container.
+
+**Runtime environment file syntax** (`kubernetes-1.35.0-changelog-1.35-part-001`)
+
+`EnvFiles` is beta and enabled by default. Write values in single quotes using the supported shell subset, for example `APP_MODE='production'` in the file consumed by kubelet.
+
+### Track which Pod generation was processed
+
+(`1.35-guide`)
+
+A Pod spec update increments `metadata.generation`. Compare it with `status.observedGeneration` to see which spec the kubelet processed, and with each `status.conditions[].observedGeneration` to check whether that condition reflects the current spec.
+
+### Node topology labels on Pods
+
+(`1.35-guide`)
+
+V1.35 copies available node region and zone labels onto Pods. To expose the zone as an environment variable, set the downward API `valueFrom.fieldRef.fieldPath` to `metadata.labels['topology.kubernetes.io/zone']`.
+
+### Literal dollar signs before multibyte characters
+
+(`1.35.0`)
+
+V1.35.1 fixes a Pod startup failure triggered by an environment variable value containing a literal `$` immediately followed by a multibyte character. This container configuration works with the fix.
+
+```yaml
+env:
+  - name: LABEL
+    value: '$é'
+```
+
+### Restart-all container rules are enabled by default
+
+(`changelog-1.36-part-001`)
+
+`RestartAllContainersOnContainerExits` is beta and on by default in v1.36. A rule using the `RestartAllContainers` action can restart the Pod's containers in place, and the kubelet retains their previous logs.
+
+### Pod hostname overrides
+
+**Pod hostname override** (`kubernetes-1.34.0-changelog-1.34-part-001`)
+
+Enable `HostnameOverride` and set `spec.hostnameOverride: worker-7.example.com` to give a Pod a hostname that is an RFC 1123 DNS subdomain.
+
+**Pod hostname overrides are enabled by default** (`kubernetes-1.35.0-changelog-1.35-part-002`)
+
+The beta `HostnameOverride` gate is on by default, so Pods can set `spec.hostnameOverride` without enabling it explicitly.
+
+### Coordinated Pod eviction
+
+(`2026-08-kubernetes-release-notes-1`)
+
+`Pod.spec.evictionResponders` works with `EvictionRequest` and `Eviction` resources so requesters and responders can coordinate graceful Pod eviction.
+
+## Jobs, StatefulSets, Deployments, and autoscaling
+
+### Indexed Job failure handling
+
+(`1.33-guide`)
+
+Use `spec.backoffLimitPerIndex` to budget retries independently, or a `podFailurePolicy` rule with `action: FailIndex` to fail a matching index immediately. The controller lists failed indexes in `status.failedIndexes` and terminates the Job early when their count exceeds `spec.maxFailedIndexes`.
+
+### Indexed Job success criteria
+
+(`1.33-guide`)
+
+In `spec.successPolicy.rules`, combining `succeededIndexes` and `succeededCount` counts successes only within the listed indexes, so a leader's success can finish the Job. A matching rule yields `SuccessCriteriaMet` before remaining Pods are terminated and `Complete` is set.
 
 ```yaml
 spec:
-  os:
-    name: linux
-  containers:
-  - name: app
-    image: example/app
-    lifecycle:
-      stopSignal: SIGUSR1
+  completionMode: Indexed
+  completions: 10
+  successPolicy:
+    rules:
+    - succeededIndexes: "0"
+      succeededCount: 1
 ```
 
-### Use per-container restart rules (1.34-guide, 1.35-guide)
+### StatefulSet revisions across upgrades
 
-`ContainerRestartRules` lets regular and init containers set their own
-`restartPolicy` and `restartPolicyRules`, overriding that policy for selected
-exit codes. The feature is beta, default-on, and applies independently of the
-Pod-level policy.
+(`1.34.0`)
 
-### Restart every container when required (1.35.0, 1.36.0)
+The default-enabled `StatefulSetSemanticRevisionComparison` gate in kube-controller-manager v1.34.2 prevents an unnecessary rollout of existing StatefulSets during a v1.33-to-v1.34 control-plane upgrade.
 
-The alpha `RestartAllContainersOnContainerExit` behavior let a matching rule on
-one source container restart all containers. The beta, default-on feature uses
-`RestartAllContainersOnContainerExits`; update feature-gate configuration to
-the current name and semantics.
+### StatefulSet rollout availability budgets
 
-### Import generated environment files (1.34-guide, 1.35.0)
+**StatefulSet rollout availability budget** (`1.35-guide`)
 
-`EnvFiles` lets an earlier container write values that a later container loads
-at startup. The beta default-on syntax requires every value to be single
-quoted:
+The beta `spec.updateStrategy.rollingUpdate.maxUnavailable` field is available by default in v1.35 and accepts a positive integer or a percentage. It defaults to `1`, and `spec.podManagementPolicy: Parallel` lets a rolling update make use of a wider budget.
 
-```text
-TOKEN='value'
-```
+**StatefulSet availability budget is off by default** (`1.36.0`)
 
-### Use expanded environment names (1.34-guide)
+V1.36 disables `MaxUnavailableStatefulSet` by default after a regression in parallel Pod management. Check the gate on kube-controller-manager if your rollout uses `spec.updateStrategy.rollingUpdate.maxUnavailable`.
 
-Pod `env` names and ConfigMap or Secret keys imported with `envFrom` may contain
-any printable ASCII except `=`, including names containing `:`.
+**StatefulSet availability budget default** (`2026-08-kubernetes-release-notes-1`)
 
-### Override a Pod hostname (1.34.0)
+`MaxUnavailableStatefulSet` is enabled by default again in v1.37, so rolling updates can use `spec.updateStrategy.rollingUpdate.maxUnavailable` without a gate override.
 
-With `HostnameOverride`, `PodSpec.hostnameOverride` accepts an RFC 1123 DNS
-subdomain.
+### Per-direction HPA tolerance
+
+(`1.35-guide`)
+
+V1.35 enables configurable HPA tolerance by default. For example, `spec.behavior.scaleUp.tolerance: 0.05` configures a 5% scale-up tolerance for this HPA.
+
+### Editing resources on suspended Jobs
+
+**Change container resources on a suspended Job (alpha)** (`1.35-guide`)
+
+Enable `MutablePodResourcesForSuspendedJobs`, set the Job's `spec.suspend` to `true`, and edit requests or limits in its Pod template. Resume the same Job to run with the revised resources and retain its completion history.
+
+**Suspended Job resource edits are enabled by default** (`1.36`)
+
+The beta `MutablePodResourcesForSuspendedJobs` gate is on by default in v1.36. For a Job that was running, wait for its Pods to terminate after suspension before changing container requests or limits.
+
+### Editing scheduling directives on suspended Jobs
+
+**Edit scheduling directives on suspended Jobs** (`1.36.0`)
+
+`MutableSchedulingDirectivesForSuspendedJobs` is enabled by default in v1.36. Use v1.36.2 or later to change the Pod template's node selector, affinity, or tolerations even before the Job controller records the suspension condition.
+
+**Scheduling directives on suspended Jobs** (`kubernetes-1.35.0-changelog-1.35-part-001`)
+
+Enable the alpha `MutableSchedulingDirectivesForSuspendedJobs` gate to edit Pod template scheduling directives on a suspended Job. With the gate enabled, the Job controller also clears `.status.startTime` on suspension.
+
+### StatefulSet service name validation
+
+(`kubernetes-1.33.0-changelog-1.33-part-001`)
+
+When supplied on a new StatefulSet, `spec.serviceName` must pass DNS-1123 validation. The field is optional. Recreate an older StatefulSet with a valid value if its invalid service name prevents Pod creation.
+
+### Count terminating Deployment and ReplicaSet Pods
+
+(`kubernetes-1.33.0-changelog-1.33-part-002`)
+
+Enable `DeploymentReplicaSetTerminatingReplicas=true` to read the number of terminating Pods from `.status.terminatingReplicas` on Deployments and ReplicaSets.
+
+### Missing HPA container metrics
+
+(`kubernetes-1.33.0-changelog-1.33-part-002`)
+
+For missing samples, an HPA using `ContainerResource` now applies the same calculation rules as an HPA using `Resource` metrics.
+
+### StatefulSet Recreate updates
+
+(`2026-08-kubernetes-release-notes-1`)
+
+Set `spec.updateStrategy.type: Recreate` to delete every Pod and wait for complete termination before creating the new revision. The StatefulSet follows its `podManagementPolicy` when creating replacements.
+
+### HorizontalPodAutoscaler scale-to-zero default
+
+(`2026-08-kubernetes-release-notes-1`)
+
+The HPA feature for autoscaling to and from zero replicas is enabled by default in v1.37.
+
+### Job reconciliation after name reuse
+
+(`2026-10-kubernetes-release-notes`)
+
+A Job recreated under the same name now reconciles even if the deleted Job still had pending Pod expectations.
+
+## Placement, taints, and scheduling diagnostics
+
+### Scheduling reserves native sidecar host ports
+
+(`1.33.0`)
+
+Starting in v1.33.6, the scheduler's NodePorts plugin accounts for `hostPort` on restartable init containers. Those ports can prevent placement of another Pod that requests a conflicting host port on the same node.
+
+### Pod nomination and scheduler ownership
+
+**Pod nomination can signal pending placement (alpha)** (`1.34-guide`)
+
+With `NominatedNodeNameForExpectation` enabled, the scheduler can set `status.nominatedNodeName` for a Pod it intends to bind. Autoscalers can account for that pending placement.
+
+**Scheduler ownership of Pod nomination** (`kubernetes-1.35.0-changelog-1.35-part-001`)
+
+The default-enabled `ClearingNominatedNodeNameAfterBinding` gate clears a Pod's nomination after binding, and the scheduler clears it after scheduling or binding failures. External autoscalers should avoid overwriting `status.nominatedNodeName`.
+
+### Asynchronous scheduler API calls and throttling
+
+**Asynchronous scheduler API calls** (`1.34.0`)
+
+Kube-scheduler v1.34.2 disables `SchedulerAsyncAPICalls` because its interaction with asynchronous preemption can degrade scheduling under high API-server load.
+
+**Scheduler API throttling in v1.35.0** (`1.35.0`)
+
+API client throttling can slow down scheduling in v1.35.0. Kube-scheduler v1.35.1 disables the `SchedulerAsyncAPICalls` feature gate to fix this regression.
+
+### Untolerated taint diagnostics
+
+(`1.34.0`)
+
+Starting in v1.34.2, Pod status messages for scheduling failures omit the keys and values of untolerated taints. Inspect the candidate Nodes' `spec.taints` to find the missing tolerations.
+
+### Balanced resource scoring accounts for existing workloads
+
+(`changelog-1.36-part-002`)
+
+`NodeResourcesBalancedAllocation` now considers resource balance both before and after the candidate Pod is added. Existing scheduler profiles can rank nodes differently with the same plugin weights.
+
+### Storage capacity scoring
+
+(`kubernetes-1.33.0-changelog-1.33-part-001`)
+
+Replace `VolumeCapacityPriority` with the opt-in alpha `StorageCapacityScoring` gate. The new scoring behavior prefers the node with the most allocatable storage capacity.
+
+### Node selector values are validated at Pod creation
+
+(`kubernetes-1.33.0-changelog-1.33-part-002`)
+
+The API server now validates the `values` in Pod `NodeSelectorRequirement` entries when creating Pods. Check node affinity in workload templates if replacement Pods are rejected.
+
+### Topology spread selector merging
+
+(`kubernetes-1.34.0-changelog-1.34-part-001`)
+
+`MatchLabelKeysInPodTopologySpreadSelectorMerge` is enabled by default and merges `matchLabelKeys` into `topologySpreadConstraints[].labelSelector` at admission. Schedule affected Pods created on v1.32 while still on v1.33 before completing the upgrade to v1.34.
+
+### Numeric taint tolerations
+
+(`kubernetes-1.35.0-changelog-1.35-part-001`)
+
+In a numeric toleration, `Gt` and `Lt` compare the taint value against the toleration's threshold. For example, this toleration matches a `priority` taint whose numeric value exceeds 4.
 
 ```yaml
-spec:
-  hostnameOverride: app.example
+tolerations:
+  - key: priority
+    operator: Gt
+    value: "4"
+    effect: NoSchedule
 ```
 
-## Running Pod resize
+## Workload and PodGroup scheduling
 
-### Use the resize subresource (1.33-guide)
+### Workload and PodGroup APIs and migration
 
-Submit CPU and memory changes through `resize`. Pod spec is desired state;
-`status.containerStatuses[*].resources` is actual state. Native sidecars can be
-resized. Replace deprecated `status.resize` checks with `PodResizePending`
-(`Deferred` or `Infeasible`) and `PodResizeInProgress` conditions.
+**Workload-aware Job scheduling (alpha)** (`1.36`)
 
-```console
-kubectl edit pod <pod-name> --subresource resize
-```
+The Job controller integrates with the revised `Workload` API and the separate `PodGroup` API. The new gang-scheduling cycle requires the entire group to be schedulable before proceeding with binding.
 
-### Apply the changing memory restrictions (1.33.0, 1.34.0)
+**Alpha Workload and PodGroup API version** (`1.36.0`)
 
-In 1.33, memory-limit reduction required `RestartContainer`, `resizePolicy` was
-immutable, and swap also required the restart policy. Later behavior permits
-`resizePolicy[*].restartPolicy: NotRequired` reductions after a best-effort
-usage check. Pending resizes are prioritized by PriorityClass and QoS.
-Guaranteed Pods under static Memory Manager need
-`InPlacePodVerticalScalingExclusiveMemory` where applicable.
+Use `scheduling.k8s.io/v1alpha2` for the revised Workload and PodGroup types. The `v1alpha1` Workload API is removed, and the scheduler reports group placement through the PodGroup's `PodGroupScheduled` condition.
 
-### Use stable resize with integration limits (1.35-guide)
+**Workload-aware scheduling API migration** (`2026-08-kubernetes-release-notes-1`)
 
-In-place CPU and memory resize is GA. VPA `InPlaceOrRecreate` is beta and
-Pod-level resize was initially separate alpha behavior. Swap and static CPU or
-Memory Manager policies can still prohibit a requested resize.
+Remove all `scheduling.k8s.io/v1alpha2` objects before upgrading from v1.36 to v1.37. Use `scheduling.k8s.io/v1beta1` for Workload and PodGroup, update `disruptionMode` from an enum to a struct, replace `podGroupTemplateRef` with `workloadRef` on PodGroups, and watch `PodGroupInitiallyScheduled` for first placement.
 
-### Resize Pod-level resources and init containers (1.36.0)
+### Topology-aware PodGroup placement (alpha)
 
-`InPlacePodLevelResourcesVerticalScaling` is beta and default-on. Topology, CPU,
-and Memory managers act on `spec.resources`, and running non-sidecar init
-containers may be resized. Admission rejects capacity overflow and unsupported
-OS targets. A non-sidecar init container cannot use `RestartContainer` resize
-policy.
+(`1.36.0`)
 
-## Pod-level resource budgets and HPA
+Enable `TopologyAwareWorkloadScheduling` to give PodGroups placement constraints. Custom scheduler plugins can generate and score candidate group placements through `PlacementGenerate` and `PlacementScore`.
 
-### Declare shared Pod resources (1.33.0, 1.34-guide)
+### PodGroup preemption and core feature gates
 
-`PodLevelResources` enables Pod-level `spec.resources` for CPU, memory, and huge
-pages and is beta. HPA can consume the shared request and limit for
-multi-container Pods.
+**PodGroup preemption** (`changelog-1.36-part-001`)
 
-```yaml
-spec:
-  resources:
-    requests:
-      hugepages-2Mi: 1Gi
-    limits:
-      hugepages-2Mi: 1Gi
-```
+Enable `WorkloadAwarePreemption` for the scheduler to consider preemption for the whole PodGroup when it cannot place the group. The Workload and PodGroup APIs expose `disruptionMode`, `priorityClassName`, and `priority` for these decisions.
 
-### Respect platform and topology limits (1.34.0)
+**Core workload-aware scheduling gate** (`2026-08-kubernetes-release-notes-1`)
 
-Pods with `spec.resources` are rejected when `spec.os.name: windows`. On Linux,
-the initial behavior supplied no CPU or memory alignment or hints from CPU,
-Memory, or Topology Manager. Use the current manager integration when enabled,
-but keep OS checks.
+Replace `GangScheduling` and `WorkloadAwarePreemption` overrides with `GenericWorkload` for core workload-aware scheduling.
 
-For `resourceFieldRef`, a missing container limit falls back to the Pod-level
-limit before node allocatable.
+### PodGroup admission and deletion protection
 
-### Configure HPA tolerance per resource (1.33.0, 1.35-guide)
+(`changelog-1.36-part-002`)
 
-Beta default-on `HPAConfigurableTolerance` allows a value such as `0.05` in
-`behavior` for an individual resource, overriding the cluster-wide tolerance.
+A PodGroup that references a Workload must refer to an existing Workload and match its declared `PodGroupTemplate`. PodGroups also gain deletion protection.
 
-## Indexed Jobs and completion
+### Workload permissions in default roles
 
-### Limit retries per index (1.33-guide)
+(`changelog-1.36-part-002`)
 
-Indexed Jobs use `backoffLimitPerIndex` so one failing index does not consume
-the whole budget. `maxFailedIndexes` caps total failures, `FailIndex` stops
-retries through Pod failure policy, and `status.failedIndexes` reports exhausted
-indexes.
+The default `admin` ClusterRole gains read and write permissions for Workloads. The `edit` role gains write permissions and `view` gains read permissions.
 
-### Complete on a success policy (1.33-guide)
+### CompositePodGroup API
 
-An Indexed Job completes when a `successPolicy` rule's `succeededIndexes`,
-`succeededCount`, or combination matches. The controller sets
-`SuccessCriteriaMet`, terminates remaining Pods, then sets `Complete` after
-cleanup.
+(`2026-08-kubernetes-release-notes-1`)
 
-### Avoid overlapping replacement Pods (1.34-guide)
+Enable the `CompositePodGroup` gate to use `scheduling.k8s.io/v1alpha3` CompositePodGroups. The API supports `disruptionMode` and `preemptionPolicy` for workload-aware preemption.
 
-Set `podReplacementPolicy: Failed` so a terminating Pod reaches a terminal
-phase before the Job creates its replacement.
+### PodGroup scheduling updates
 
-```yaml
-spec:
-  podReplacementPolicy: Failed
-```
+(`2026-08-kubernetes-release-notes-1`)
 
-## Mutable and delegated Jobs
+You can update `minCount` on a PodGroup or PodGroupTemplate after creation. Template edits apply to future PodGroups, and the scheduler requires member Pod priorities to match the group's priority.
 
-### Edit suspended Job resources (1.35-guide, 1.36-guide)
+### PodGroup scheduler plugin preemption
 
-`MutablePodResourcesForSuspendedJobs` is beta and default-on. While a Job is
-suspended, or after its Pods terminate during suspension, its template may
-change CPU, memory, GPU, and other extended-resource requests or limits. Active
-Pods remain immutable.
+(`2026-08-kubernetes-release-notes-1`)
 
-### Edit suspended Job scheduling (1.35.0, 1.36.0)
+Use `PodGroupPostFilter` to handle an unschedulable PodGroup. During a group scheduling cycle, the scheduler skips per-Pod `PostFilter` and runs `PodGroupPostFilter` if the group as a whole is unschedulable.
 
-`MutableSchedulingDirectivesForSuspendedJobs` began alpha and default-off and
-is now default-on. It permits changes to `nodeSelector`, tolerations, and node
-affinity while suspended, even before the controller records `JobSuspended`.
-Suspending clears `status.startTime`.
+## Custom scheduler plugins
 
-### Delegate Job reconciliation (1.35-guide)
+### PreFilter and PreBind plugin compatibility
 
-Stable `Job.spec.managedBy` lets an external controller own status and keeps the
-built-in Job controller out. It carries no controller parameters and does not
-change CronJob concurrency behavior.
+**Scheduler PreBind plugin compatibility** (`1.36.0`)
 
-## Deployment and StatefulSet rollout status
+Update custom `PreBindPreFlight` implementations to return a `PreBindPreFlightResult` alongside their status. Return a result with `AllowParallel: true` to opt in to parallel execution, or return a nil result to keep sequential execution.
 
-### Count terminating Deployment replicas (1.33.0)
+**Scheduler plugin interface changes** (`kubernetes-1.34.0-changelog-1.34-part-001`)
 
-`DeploymentPodReplacementPolicy` adds `.status.terminatingReplicas` to
-Deployments and ReplicaSets so rollout tooling can distinguish terminating Pods
-from other counts.
+Custom `PreFilter` plugins now receive the node information list as an argument. Implement `PreBindPreFlight` on custom `PreBindPlugin`s. Returning `Skip` from that method skips the plugin's `PreBind` call.
 
-### Handle StatefulSet unavailability regression (1.35-guide, 1.36.0)
+### Scheduler workload plugin type rename
 
-`.spec.updateStrategy.rollingUpdate.maxUnavailable` accepts a positive number or
-percentage and defaults to `1`; it is especially useful with parallel Pod
-management. In 1.36 `MaxUnavailableStatefulSet` is disabled by default because
-of a parallel management regression, so explicitly enable it only after
-validating the risk.
+(`changelog-1.36-part-001`)
 
-```yaml
-spec:
-  podManagementPolicy: Parallel
-  updateStrategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxUnavailable: 10%
-```
+Update custom plugins that use `Handle.WorkloadManager` to use `PodGroupState`, the new name for `PodGroupInfo`.
 
-## Placement signals and topology
+### PostFilter plugins report preempted Pods
 
-### Consume copied node topology labels (1.33.0)
+(`changelog-1.36-part-002`)
 
-At binding, Kubernetes copies `topology.k8s.io/zone`,
-`topology.k8s.io/region`, and `kubernetes.io/hostname` from Node to Pod. The
-downward API can expose them without granting Node read permission.
+Populate the list of preempted Pods in `PostFilterResult` when a custom scheduler plugin's `PostFilter` method preempts Pods. A nil result indicates that the plugin preempted no Pods.
 
-### Treat `nominatedNodeName` as scheduler-owned (1.34-guide, 1.35.0)
+### Scheduler score constants
 
-With `NominatedNodeNameForExpectation`, scheduler may publish an intended
-binding, not only preemption. Autoscalers can account for that placement, but
-must not overwrite `status.nominatedNodeName`. Scheduler clears it after
-scheduling or binding failure.
+(`changelog-1.36-part-002`)
 
-### Let the API server merge topology-spread selectors (1.34.0)
+Replace the deprecated `MinNodeScore` and `MaxNodeScore` constants with `MinScore` and `MaxScore` in custom scheduler plugins.
 
-Kube-apiserver merges keys named by `matchLabelKeys` into
-`topologySpreadConstraints[*].labelSelector`. Controllers should not repeat the
-merge. Upgrade 1.32 through 1.33 before 1.34 and let affected 1.32 Pods schedule
-first. `MatchLabelKeysInPodTopologySpreadSelectorMerge` controls the behavior.
+### Scheduler toleration update action
 
-### Compare numeric toleration thresholds (1.35-guide)
+(`kubernetes-1.33.0-changelog-1.33-part-001`)
 
-Alpha numeric comparison operators let Pod tolerations match threshold-valued
-taints such as reliability tiers rather than only equality or existence.
+Custom scheduler plugins must replace the event action `UpdatePodTolerations` with `UpdatePodToleration`.
 
-## Group and workload-aware scheduling
+### Node information in scheduler score plugins
 
-### Schedule PodGroups atomically (1.35-guide, 1.36-guide)
+(`kubernetes-1.33.0-changelog-1.33-part-001`)
 
-Workload-aware scheduling provides PodGroups for interdependent Pods. A current
-PodGroup cycle binds every Pod together or none, rather than merely checking
-that a minimum is schedulable.
+Update custom `ScorePlugin` implementations to accept a `*framework.NodeInfo` in the node argument of `Score`. Use the supplied node information when computing the score.
 
-### Use the current Workload API (1.36.0)
+### Scheduler framework imports and interfaces
 
-Workload and PodGroup objects use `scheduling.k8s.io/v1alpha2`; `v1alpha1`
-Workload is removed. Scheduler reports `PodGroupScheduled` for successful or
-unschedulable groups.
+**Scheduler framework imports** (`kubernetes-1.34.0-changelog-1.34-part-001`)
 
-### Consider sandboxed agent workloads
+Import the moved framework types, including `NodeInfo`, `CycleState`, `Status`, and `ClusterEvent`, from `k8s.io/kube-scheduler/framework`. Use the `NodeInfo` accessors where code previously accessed fields directly, and update plugin signatures to use the new `CycleState` interface.
 
-Agent Sandbox provides a Kubernetes execution model for long-lived or stateful
-agent workloads that need isolation beyond transient stateless execution.
+**Scheduler plugin interface imports** (`kubernetes-1.35.0-changelog-1.35-part-001`)
 
-## Scheduler extension contracts
+Import plugin interfaces such as `FilterPlugin`, `ScorePlugin`, and `Handle` from `k8s.io/kube-scheduler/framework`. This package also provides the `Parallelizer` interface, while the concrete type remains in the Kubernetes scheduler implementation.
 
-### Import framework types from the staging module (1.34.0)
+## Namespace deletion and retired workload gates
 
-Out-of-tree plugins must import `Status`, `CycleState`, `ClusterEvent`, and
-`NodeInfo` from `k8s.io/kube-scheduler/framework`, not
-`k8s.io/kubernetes/pkg/scheduler/framework`. `CycleState` is an interface, and
-moved types may require methods instead of direct field access.
+### Namespace deletion removes Pods first
 
-### Implement preflight inputs and skip behavior (1.34.0)
+(`1.34-guide`)
 
-PreFilter receives the `NodeInfo` list. Every `PreBindPlugin` implements
-`PreBindPreFlight`; returning `Skip` suppresses its `PreBind`, while success may
-publish the intended `nominatedNodeName`.
+The namespace controller removes Pods before deleting other namespaced resources. NetworkPolicies therefore stay in place while the Pods are terminating.
 
-### Return the current preflight result (1.36.0)
+### Locked and removed workload feature gates
 
-`PreBindPreFlight` returns `PreBindPreFlightResult`. Set
-`AllowParallel: true` for parallel PreBind; return `nil` for sequential
-execution. Plugins using `Handle.WorkloadManager` rename `PodGroupInfo` to
-`PodGroupState`.
+(`kubernetes-1.33.0-changelog-1.33-part-002`)
 
-## Cleanup ordering
+Remove explicit `SidecarContainers` overrides because the gate is locked on and scheduled for removal in v1.36. Remove `AppArmor`, `AppArmorFields`, `JobPodFailurePolicy`, and `PDBUnhealthyPodEvictionPolicy` from feature-gate settings because those gates have already been removed.
 
-### Expect Pods to delete first with namespaces (1.33.0)
+### Separate taint eviction controller gate
 
-Default-on alpha `OrderedNamespaceDeletion` removes Pods before other
-namespaced resources. Account for the new ordering in finalizers and dependent
-cleanup controllers.
+(`kubernetes-1.34.0-changelog-1.34-part-002`)
+
+`SeparateTaintEvictionController` is stable and enabled unconditionally. Remove any `false` override from the controller-manager's feature-gate settings.
+
+### Removed Pod disruption condition gate
+
+(`kubernetes-1.34.0-changelog-1.34-part-002`)
+
+Remove `PodDisruptionConditions` from component feature-gate settings. The feature gate has been removed after graduation.

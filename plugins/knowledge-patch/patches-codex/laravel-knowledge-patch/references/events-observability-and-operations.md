@@ -1,71 +1,182 @@
 # Events, Observability, and Operations
 
-Lifecycle events, logging, metrics, failure reporting, maintenance, reloads, and operational controls.
+## Context and logging
 
-## API-aware maintenance mode (2026-07)
+### Scoped context
 
-The `down` command now handles API and JSON routes, so non-HTML requests receive maintenance-mode handling as well.
+(`2025-03`)
 
-## Callback-based exception report suppression (2025-07)
-
-`dontReportUsing()` registers a callback that filters exceptions from reporting when a class-only `dontReport` list is not expressive enough.
-
-## Datetime maintenance retries (2026-01)
-
-The `down` command's `--retry` option accepts datetime values in addition to delay values, allowing the retry time to target the planned end of maintenance.
-
-```shell
-php artisan down --retry="2026-01-28 18:00:00"
-```
-
-## Extensible maintenance mode facade (2025-07)
-
-The new `MaintenanceMode` facade exposes maintenance-mode driver extension, allowing applications to register custom maintenance backends through the facade.
-
-## Migration and locale event data (2025-12)
-
-Laravel dispatches a `MigrationSkipped` event for skipped migrations, and `LocaleUpdated` now includes the previous locale for listeners that need both sides of the change.
-
-## Migration names in lifecycle events (2026-05)
-
-`MigrationStarted` and `MigrationEnded` now include the migration name, allowing listeners to identify the migration being run.
-
-## Monthly log rotation (2026-07)
-
-Laravel 13 includes a monthly log driver and a corresponding logging channel configuration.
-
-## Named event arguments (2026-02)
-
-Event classes can be dispatched or broadcast with named constructor arguments, so callers no longer have to supply every event argument positionally.
+Use `Context::scope()` for context that should apply only during a callback. When the callback exits, Laravel restores the surrounding context.
 
 ```php
-OrderShipped::dispatch(order: $order, notify: true);
+Context::scope(function () {
+    Context::add('tenant_id', 42);
+    Log::info('Import started');
+});
 ```
 
-## Opting listeners out of discovery (2026-05)
+### Selective log context removal
 
-Auto-discovered event listeners can opt out of discovery when they should only be registered explicitly.
+(`2025-03`)
 
-## Refreshable maintenance options (2026-02)
+Use `Log::withoutContext(['tenant_id'])` to remove specific keys from the context attached to subsequent log entries.
 
-Running the `down` command while the application is already in maintenance mode can refresh its options instead of retaining stale settings.
+### Remembered context values
 
-## Reloadable service lifecycle (2025-12)
+(`2025-07`)
 
-Laravel now provides a reload command and lets services register for reloading. Queue workers may also opt out of the `queuePaused` and `queueShouldRestart` cache checks when those controls are not needed.
+`Context::remember('tenant_id', fn () => $tenant->id)` retrieves the context entry or computes and stores it if missing. Use `Context::rememberHidden()` for hidden context.
 
-## Selective log-context removal (2025-03)
+### Logger helper return type
 
-`Log::withoutContext()` accepts keys to remove only selected values from subsequent log context.
+(`laravel-12.0.0-framework-changelog-12-part-001`)
 
-```php
-Log::withoutContext(['tenant_id', 'trace_id']);
-```
+In 12.31, `logger()` is typed against `Psr\Log\LoggerInterface`. Use the `Log` facade for manager-specific operations such as selecting a channel with `Log::channel('billing')`.
 
-## Single failover notifications (2026-01)
+### Monthly log rotation
 
-`CacheFailedOver` and `QueueFailedOver` now fire only for the first failure in a failover attempt, so listeners are not invoked once for every failed backend.
+(`2026-07`)
 
-## Structured JSON logging (2026-04)
+In 13.23, use `'driver' => 'monthly'` with a log file `path` in `config/logging.php` to rotate a channel's files by month. Select the provided channel with `Log::channel('monthly')`.
 
-Laravel 13 introduces `JsonFormatter` for JSON log output, including exception context when the exception handler is not bound.
+## Event discovery and diagnostics
+
+### JSON event listings
+
+(`2025-04`)
+
+Run `php artisan event:list --json` to get the event and listener list in JSON for scripts.
+
+### Database reconnection events
+
+(`2025-12`)
+
+`Illuminate\Database\Events\ConnectionEstablished` now fires on reconnection as well as on the initial connection. Listeners can use it to reapply settings that belong to each database session.
+
+### Skipped migration events
+
+(`2025-12`)
+
+Listen for `Illuminate\Database\Events\MigrationSkipped` to observe migrations that Laravel skips, such as when a migration's `shouldRun()` returns `false`.
+
+### Previous locale on locale updates
+
+(`2025-12`)
+
+Read `$event->previousLocale` in a `LocaleUpdated` listener to access the outgoing locale alongside the new locale.
+
+### Redis command failures
+
+(`2026-01`)
+
+Register a listener with `Redis::connection()->listenForFailures($listener)` to receive `CommandFailed` events from that connection.
+
+### Failover event frequency
+
+(`2026-01`)
+
+`CacheFailedOver` and `QueueFailedOver` fire only on the first failure.
+
+### Named event arguments
+
+(`2026-02`)
+
+Event dispatch and broadcast methods accept named constructor arguments. For example, use `OrderPlaced::dispatch(order: $order)` when the event constructor takes an `$order` parameter.
+
+### Migration names in events
+
+(`2026-05`)
+
+`MigrationStarted` and `MigrationEnded` carry the migration name, so listeners can identify which migration ran.
+
+### Listener discovery opt-out
+
+(`2026-05`)
+
+An event listener can opt out of automatic discovery in 13.12, allowing the application to register it explicitly when needed.
+
+## Exception reporting
+
+### Conditional exception report suppression
+
+(`2025-07`)
+
+In `bootstrap/app.php`'s `withExceptions()` callback, register `$exceptions->dontReportUsing(fn (\Throwable $e) => $e instanceof ImportException && $e->isExpected())`. A predicate that returns `true` suppresses reporting for that exception.
+
+### Reporting multiple records from `sole()`
+
+(`2026-06`)
+
+Laravel reports `MultipleRecordsFoundException` from `sole()` through its exception handler, so duplicate matches can appear in application error reporting.
+
+## Maintenance and deployment
+
+### Custom maintenance mode drivers
+
+(`2025-07`)
+
+Register a driver in a service provider with `MaintenanceMode::extend('custom', fn ($app) => $app->make(CustomMaintenanceMode::class))`. The driver implements `Illuminate\Contracts\Foundation\MaintenanceMode`. Select it with `APP_MAINTENANCE_DRIVER=custom` if `config/app.php` reads that environment variable.
+
+### Reloading services and interrupting schedules
+
+(`2025-12`)
+
+Run `php artisan reload` after deploying to signal registered long-running services to reload. Services can register their own reload commands, and a process monitor can restart services that exit.
+
+(`2026-02`)
+
+`php artisan reload` also signals the scheduler to interrupt its current loop. A deployment that uses sub-minute schedules can use the same reload command to signal that loop.
+
+### Maintenance retry times and option updates
+
+(`2026-01`)
+
+`php artisan down --retry="2026-02-01 03:00:00 UTC"` sets the maintenance response's `Retry-After` using an absolute time.
+
+(`2026-02`)
+
+Run `php artisan down` again to update maintenance settings while the app is already down. For example, `php artisan down --retry=60` refreshes the retry interval.
+
+### JSON maintenance responses
+
+(`2026-07`)
+
+Laravel 13.18.1 extends `php artisan down` maintenance response handling to API and JSON requests.
+
+### Cache clearing failure status
+
+(`2025-12`)
+
+`php artisan cache:clear` now exits with a nonzero status if clearing the store fails, so a deployment script can detect the failure.
+
+### JSON health checks
+
+(`2026-04`)
+
+The built-in health route supports JSON responses. Send `Accept: application/json` from the health check client.
+
+## Prohibiting operational commands
+
+### Prohibiting database seeding
+
+(`2025-04`)
+
+In a service provider’s `boot()` method, call `\Illuminate\Database\Console\Seeds\SeedCommand::prohibit($this->app->isProduction())` to prevent `db:seed` from running in production.
+
+### Prohibiting schema dumps
+
+(`2025-11`)
+
+Call `\Illuminate\Database\Console\DumpCommand::prohibit($this->app->isProduction())` in a service provider's `boot()` method to block `schema:dump` in production.
+
+### Prohibiting key generation
+
+(`2026-05`)
+
+Call `\Illuminate\Foundation\Console\KeyGenerateCommand::prohibit($this->app->isProduction())` in a service provider's `boot()` method to block `key:generate` in production.
+
+### Prohibiting cache clearing and failed-job flushing
+
+(`2026-06`)
+
+In a service provider's `boot()` method, call `\Illuminate\Cache\Console\ClearCommand::prohibit($this->app->isProduction())` to block `cache:clear` in production. Apply the same call to `\Illuminate\Queue\Console\FlushFailedCommand` to block `queue:flush`.

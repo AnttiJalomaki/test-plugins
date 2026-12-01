@@ -1,11 +1,42 @@
 # Registries and Programmatic APIs
 
-## Namespaced registry configuration
+## API compatibility and package selection
 
-CLI 3.0 addresses decentralized registry items as `@registry/name`. Define each
-namespace in `components.json` with a URL template containing `{name}`. Registry
-items may declare namespaced `registryDependencies` from one or several
-registries; the CLI resolves them automatically.
+### Programmatic registry API migration
+
+Replace deprecated `fetchRegistry` with `getRegistry` and `resolveRegistryTree` with `resolveRegistryItems`. Import registry schemas from `shadcn/schema` instead of `shadcn/registry`. (Source: `3.0`.)
+
+```ts
+import { registryItemSchema } from "shadcn/schema"
+```
+
+### Zod 4 registry schemas
+
+In 4.22.0, `shadcn/schema` and `@shadcn/registry/schema` export Zod 4 schemas, which are incompatible with Zod 3's `z.infer` and `z.array`. In projects still using Zod 3, import the exported types (`RegistryItem`, `RegistryItemFile`, `Config`) and compose schemas with their own methods. (Source: `2026-10-shadcn-release-notes`.)
+
+```ts
+import { registryItemSchema, type RegistryItem } from "shadcn/schema"
+
+export function parseRegistryItems(input: unknown): RegistryItem[] {
+  return registryItemSchema.array().parse(input)
+}
+```
+
+Read validation errors from `error.issues` and expect Zod 4 message wording.
+
+### Standalone registry package
+
+Starting in 4.21.1, install `@shadcn/registry` to use the registry engine on its own. The CLI package depends on it and re-exports its APIs through `shadcn/registry` and `shadcn/schema`. (Source: `2026-10-shadcn-release-notes`.)
+
+```sh
+npm install @shadcn/registry
+```
+
+## Registry configuration and access
+
+### Namespaced registry dependencies
+
+Register a namespace in `components.json` as a URL template with `{name}` for the item name. Use `@registry/name` with `add` and in a registry item's `registryDependencies`, where the CLI can resolve dependencies from several registries in the same install, including the default `@shadcn` registry. (Source: `3.0`.)
 
 ```json
 {
@@ -15,35 +46,25 @@ registries; the CLI resolves them automatically.
 }
 ```
 
-```sh
-pnpm dlx shadcn add @acme/button
-```
-
-A namespace must start and end with an alphanumeric character. Between those
-characters it may contain alphanumerics, hyphens, or underscores. URLs require
-`{name}` and may use `{style}` for the current project style. Object-form entries
-may add `params`. The URL, headers, and parameters support environment expansion
-and shell-style defaults such as `${REGISTRY_VERSION:-v2}`.
-
 ```json
 {
-  "registries": {
-    "@themes_v2": {
-      "url": "https://registry.example.com/{style}/{name}.json",
-      "params": {
-        "version": "${REGISTRY_VERSION:-v2}"
-      }
-    }
-  }
+  "name": "dashboard",
+  "type": "registry:block",
+  "registryDependencies": ["@shadcn/card", "@acme/button"]
 }
 ```
 
-## Authentication and proxies
+### Registry namespace names
 
-An object registry entry accepts `url` and `headers`, including environment
-interpolation. Basic authentication, bearer tokens, API-key query parameters,
-and custom headers are supported. Missing variables are named in the error and
-may be supplied through `.env` or `.env.local`.
+Start and end the part after `@` with a letter or digit. Hyphens and underscores are allowed inside the name, as in `@acme-ui` and `@acme_ui`.
+
+### Registries in package.json
+
+The CLI merges registry definitions from `package.json` and `components.json`. `add`, `search`, `view`, and `init` resolve package-defined registries in memory without copying them into `components.json`, and the CLI can add registry entries to `package.json` when `components.json` is absent. (Source: `4.16.1-4.18.0`.)
+
+### Private registry authentication
+
+Use an object with `url` and `headers` for an authenticated entry in `components.json`. Registries support basic auth, bearer tokens, API keys in query parameters, and custom headers. The CLI reports missing variables referenced by the configuration and accepts values from `.env` or `.env.local`. (Source: `3.0`.)
 
 ```json
 {
@@ -58,38 +79,161 @@ may be supplied through `.env` or `.env.local`.
 }
 ```
 
-An authenticated registry may return a JSON `message` with a `401` or `403`.
-The CLI displays that message, allowing the server to explain a missing token,
-expired subscription, or resource-specific restriction.
+### Style-aware URLs and query parameters
+
+Use `{style}` in the registry URL to select the project's configured style, and set `params` to send query parameters such as a version your registry server understands. The CLI expands `${VAR_NAME}` references in both `url` and `params`, so setting `REGISTRY_VERSION=v2` below sends `?version=v2`.
+
+```json
+{
+  "registries": {
+    "@acme_ui": {
+      "url": "https://registry.example.com/{style}/{name}.json",
+      "params": {
+        "version": "${REGISTRY_VERSION}"
+      }
+    }
+  }
+}
+```
+
+### Private GitHub registries
+
+Use `owner/repo/item` with `add` or `view` and `owner/repo` with `list`, `search`, or `registry validate`. The CLI tries anonymous access first, then can use the credentials from `gh auth login` for a private repository.
+
+```sh
+gh auth login
+pnpm dlx shadcn@latest add acme/internal-toolkit/auth-kit
+```
+
+In CI without `gh`, set `GH_TOKEN` or `GITHUB_TOKEN` to a token with read access to the repository. A fine-grained token needs read-only Contents permission.
+
+### SOCKS proxies for registry requests
+
+Set `ALL_PROXY` or `all_proxy` to a `socks4://` or `socks5://` URL to proxy registry requests. The CLI ignores other schemes in those variables and falls back to the existing `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` settings when no SOCKS URL is configured. (Source: `4.16.1-4.18.0`.)
+
+```sh
+ALL_PROXY=socks5://127.0.0.1:1080 pnpm dlx shadcn@4.18.0 search @acme -q button
+```
+
+### Custom errors and authentication recovery
+
+Registry authors can return a custom error message in a failed response. The CLI displays it alongside the request error, so the registry can explain how to recover from problems such as an expired API key. (Source: `3.0`.)
+
+Return a JSON `message` with a `401` or `403` response to tell the user how to recover from an authentication failure in the CLI.
 
 ```ts
-return NextResponse.json(
-  { error: "Forbidden", message: "This component requires Design team access." },
+return Response.json(
+  { error: "Forbidden", message: "Request access to this registry item." },
   { status: 403 }
 )
 ```
 
-The registry HTTP stack accepts SOCKS4 and SOCKS5 proxy URLs through `ALL_PROXY`
-or `all_proxy` (batch `4.16.1-4.18.0`). It ignores a non-SOCKS `ALL_PROXY` value.
-HTTP and HTTPS proxies continue to use `HTTP_PROXY`, `HTTPS_PROXY`, and
-`NO_PROXY`.
+## Source registries, validation, and publication
 
-```sh
-ALL_PROXY=socks5://127.0.0.1:1080 pnpm dlx shadcn@latest add button
+### Compose source registries with `include`
+
+The root `registry.json` supplies `name` and `homepage`, and each included manifest can omit that metadata and declare item file paths relative to its own directory. `shadcn build` flattens the manifests, drops `include`, and writes paths relative to the root, so the example builds the file path as `components/ui/button.tsx`.
+
+`registry.json`
+
+```json
+{
+  "name": "acme",
+  "homepage": "https://acme.com",
+  "include": ["components/ui/registry.json"]
+}
 ```
 
-## Configuration precedence and merging
+`components/ui/registry.json`
 
-`getRegistriesConfig(cwd)` reads `components.json`; when that file is absent,
-it falls back to top-level `registries` in `package.json`. Registry declarations
-from both files are merged. The CLI can add registries to `package.json` when
-`components.json` is absent, and `add`, `search`, `view`, and `init` resolve them
-there in memory without copying them to `components.json`.
+```json
+{
+  "items": [
+    {
+      "name": "button",
+      "type": "registry:ui",
+      "files": [{ "path": "button.tsx", "type": "registry:ui" }]
+    }
+  ]
+}
+```
 
-Registry dependencies install before the dependent item. Resolution deep-merges
-Tailwind configuration, CSS variables, CSS, and environment variables. For
-duplicate target file paths, the last resolved file wins, allowing a custom item
-to depend on a third-party item and override only selected files or config.
+### Validate source registries
+
+Run `registry validate` before building or publishing. It checks the root and included manifests, item schemas, duplicate names, include rules, and local file paths, and reports the errors it finds in one run.
+
+```sh
+pnpm dlx shadcn registry validate
+```
+
+### Slash-separated registry item names
+
+`shadcn build` creates nested output directories for registry item names such as `extension/foo`. (Source: `4.16.1-4.18.0`.)
+
+### Publish a source registry on GitHub
+
+Commit `registry.json` at the root of a public repository along with its included manifests and item files. The CLI resolves `include` and reads the declared files directly from GitHub, so the committed source is sufficient for publication.
+
+### Serve dynamic registry routes
+
+Import `loadRegistry()` and `loadRegistryItem(name)` from `shadcn/registry` to serve the registry index and individual items as JSON directly from the source registry.
+
+```ts
+import { loadRegistry } from "shadcn/registry"
+
+export async function GET() {
+  return Response.json(await loadRegistry())
+}
+```
+
+```ts
+import { loadRegistryItem } from "shadcn/registry"
+
+export async function GET(
+  _: Request,
+  { params }: { params: Promise<{ name: string }> }
+) {
+  const { name } = await params
+  return Response.json(await loadRegistryItem(name))
+}
+```
+
+### Dynamic server-side search
+
+Registry search forwards search parameters to the registry, so dynamic registries can filter results on the server. (Source: `4.16.1-4.18.0`.)
+
+Return matching registry `items` alongside `pagination` with `total`, `offset`, `limit`, and `hasMore` to opt in to server-side results. The CLI uses the returned matches as-is.
+
+```json
+{
+  "name": "acme",
+  "homepage": "https://acme.com",
+  "items": [
+    { "name": "button", "type": "registry:ui", "description": "A button component." }
+  ],
+  "pagination": { "total": 12, "offset": 0, "limit": 1, "hasMore": true }
+}
+```
+
+## Item composition, targets, and installed configuration
+
+### Resolve anywhere
+
+A registry can install files anywhere in the app and include files from outside its own directory. The CLI resolves imports and aliases during installation, so references still work when the app's file layout differs from the registry's. (Source: `2.5.0`.)
+
+### GitHub and local registry dependencies
+
+In `registryDependencies`, use the full `owner/repo/item` address even for a dependency in the same GitHub repository, because a bare name resolves to a built-in item. Pin each GitHub dependency independently with a tag or full commit SHA, and use a file path for a local item JSON file.
+
+```json
+{
+  "registryDependencies": ["acme/toolkit/button#v1.2.0", "./editor.json"]
+}
+```
+
+### Override files from registry dependencies
+
+Dependencies resolve before the items that use them, and the last file for each resolved target path wins, including across items passed to the same `add` command. The CLI also deep-merges `tailwind`, `cssVars`, `css`, and `envVars` across the resolved items.
 
 ```json
 {
@@ -100,165 +244,142 @@ to depend on a third-party item and override only selected files or config.
     {
       "path": "components/ui/button.tsx",
       "type": "registry:ui",
-      "content": "export function Button() { return null }"
+      "content": "export function Button() { return <button>Continue</button> }"
     }
   ]
 }
 ```
 
-## Composable source registries
+### Bundle project files in a registry item
 
-A root `registry.json` may use `include` to compose items from other registry
-files. Only the root must define `name` and `homepage`. `shadcn build` resolves
-the includes into a flattened registry without an `include` property while
-preserving item file paths relative to the root.
+Use `registry:item` to bundle project files, declare each entry as `registry:file`, and set its `target` with `~/` to place it relative to the installing project's root.
 
 ```json
 {
-  "$schema": "https://ui.shadcn.com/schema/registry.json",
-  "name": "acme",
-  "homepage": "https://acme.com",
-  "include": [
-    "components/ui/registry.json",
-    "hooks/registry.json"
+  "name": "project-conventions",
+  "type": "registry:item",
+  "files": [
+    {
+      "path": "docs/conventions.md",
+      "type": "registry:file",
+      "target": "~/docs/conventions.md"
+    }
   ]
 }
 ```
 
-Item names with path segments such as `extension/foo` produce nested output
-directories instead of an `ENOENT` failure from 4.16.1 (batch
-`4.16.1-4.18.0`).
+### Alias-relative file targets
 
-Dynamic routes can load the composed registry or one resolved item from the
-stable `shadcn/registry` entry point:
-
-```ts
-import { loadRegistry, loadRegistryItem } from "shadcn/registry"
-
-const registry = await loadRegistry()
-const item = await loadRegistryItem(name)
-```
-
-## GitHub source registries and local dependencies
-
-A public GitHub repository with a root `registry.json` is addressable as
-`<username>/<repo>/<item>`. The CLI reads the source and resolves includes, so
-the author does not need to run `shadcn build`, publish generated item JSON, or
-host a registry server. A `registry:item` can distribute arbitrary project files
-such as documentation, editor settings, agent instructions, workflows,
-templates, and codemods.
-
-```sh
-pnpm dlx shadcn@latest add acme/toolkit/project-conventions
-```
-
-`registryDependencies` also accepts GitHub items and local item JSON files. Pin
-each GitHub dependency with its own tag or full commit SHA because refs are not
-inherited. Bare names resolve to built-in items, so same-repository dependencies
-need their full GitHub address.
+Begin `files[].target` with `@components/`, `@ui/`, `@lib/`, or `@hooks/` to resolve the corresponding `components.json` alias and preserve the path suffix regardless of the project's import prefix. File entries of type `registry:page` or `registry:file` require a target, and an explicit target can select a directory independently of the file type.
 
 ```json
 {
-  "registryDependencies": [
-    "acme/ui/button#v1.2.0",
-    "./editor.json"
+  "files": [
+    { "path": "format-date.ts", "type": "registry:ui", "target": "@lib/format-date.ts" }
   ]
 }
 ```
 
-## File targets and aliases
+### Distribute a design system as a registry item
 
-Targets beginning with `@components/`, `@ui/`, `@lib/`, or `@hooks/` resolve
-against the consumer's `components.json` directories rather than its import
-prefix. `@utils/` is unsupported because that alias denotes a file. A target may
-route a file somewhere different from its declared type, and `registry:page`
-and `registry:file` entries require a target.
+Publish components, dependencies, CSS variables, fonts, and configuration together with `registry:base` so a single install sets up the design system. (Source: `4`.)
+
+### Fonts and installation options
+
+Use `registry:font` to distribute a font and configure its CSS variable when installed with `add`. (Source: `4`.)
 
 ```json
 {
-  "path": "registry/new-york/example/format-date.ts",
-  "type": "registry:ui",
-  "target": "@lib/format-date.ts"
-}
-```
-
-## Stable APIs and schema migration
-
-Direct API consumers should replace `fetchRegistry` with `getRegistry` and
-`resolveRegistryTree` with `resolveRegistryItems`. Registry schemas are exported
-from `shadcn/schema`. Existing `components.json` files and installed components
-remain compatible. Only documented subpath imports are stable APIs; CLI command
-internals are not public API.
-
-```ts
-import { registryItemSchema } from "shadcn/schema"
-```
-
-Registry fetching uses a process-lifetime, resolved-URL cache by default and
-deduplicates concurrent in-flight requests. Disable caching for fresh reads in
-servers or watchers.
-
-```ts
-const config = await getRegistriesConfig(process.cwd())
-const items = await getRegistryItems(["@acme/button"], {
-  config,
-  useCache: false,
-})
-```
-
-## Non-interactive installation and errors
-
-`addRegistryItems` installs files, dependencies, environment variables, CSS,
-and Tailwind configuration without prompting. It throws rather than exiting and
-skips existing files unless `overwrite` is enabled. It does not load project
-configuration; pass a resolved config containing aliases and `resolvedPaths`.
-A registries-only config is sufficient only for universal `registry:item` or
-`registry:file` payloads with explicit file targets.
-
-```ts
-const cwd = process.cwd()
-const config = await getRegistriesConfig(cwd)
-await addRegistryItems(["@acme/agent"], {
-  cwd,
-  config,
-  overwrite: false,
-  silent: true,
-})
-```
-
-Registry functions throw `RegistryError` subclasses. Handle `RegistryErrorCode`
-or the specific classes for missing items, authentication, fetches,
-configuration, local files, parsing, validation, invalid namespaces, and missing
-environment variables.
-
-```ts
-try {
-  await getRegistry("@unknown")
-} catch (error) {
-  if (error instanceof RegistryNotFoundError) {
-    // recover from an unknown registry
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "font-inter",
+  "type": "registry:font",
+  "font": {
+    "family": "'Inter Variable', sans-serif",
+    "provider": "google",
+    "import": "Inter",
+    "variable": "--font-sans",
+    "subsets": ["latin"]
   }
 }
 ```
 
-## Programmatic presets
-
-`encodePreset` accepts a partial preset, fills omitted fields from
-`DEFAULT_PRESET_CONFIG`, and returns a version-prefixed URL-safe code.
-`decodePreset` returns the complete defaulted configuration or `null` for a
-missing or invalid code. `shadcn/preset` also exports validators, random-preset
-helpers, Base62 helpers, and `PRESET_*` option constants.
-
-```ts
-import { decodePreset, encodePreset } from "shadcn/preset"
-
-const code = encodePreset({ style: "vega", theme: "blue", radius: "large" })
-const preset = decodePreset(code)
+```sh
+pnpm dlx shadcn@latest add font-inter
 ```
 
-## Dynamic search behavior
+On a `registry:font` item, set `font.dependency` to install a package such as `@fontsource-variable/inter` in projects outside Next.js. Set `font.weight` to an array of weight strings and `font.selector` to apply the font to a selector other than the default `html`.
 
-Registry search parameters are forwarded to registry backends, allowing a
-dynamic registry to execute the search server-side. `searchRegistries` results
-include item titles, and fuzzy matching considers those titles. These behaviors
-are recorded in batch `4.16.1-4.18.0`.
+### Tailwind v4 theme tokens and CSS rules
+
+Define Tailwind v4 theme tokens in `cssVars.theme`, using keys such as `font-heading`. Use the nested `css` object to add rules to the project's stylesheet, including `@layer`, `@utility`, `@keyframes`, and `@plugin`.
+
+```json
+{
+  "cssVars": { "theme": { "font-heading": "Poppins, sans-serif" } },
+  "css": {
+    "@utility heading-text": { "font-family": "var(--font-heading)" }
+  }
+}
+```
+
+### Environment defaults on install
+
+Use `envVars` to supply development or example settings, such as `"envVars": { "NEXT_PUBLIC_APP_URL": "http://localhost:4000" }`. Installation adds these to `.env.local` or `.env` and preserves existing values.
+
+### Post-install messages
+
+Set the item's `docs` string to show setup instructions when the CLI installs it, for example `"docs": "Set DATABASE_URL before starting the app."`
+
+## Programmatic fetching, installation, and search
+
+### Registry API configuration and caching
+
+Pass `{ config }` to registry fetch and resolve calls to use custom namespaces, or omit it to use the built-in registries. Responses are cached by resolved URL for the life of the process by default, so pass `{ useCache: false }` for fresh reads in a long-running process.
+
+### Fetching items and resolving an install tree
+
+With the same list of qualified item names, `getRegistryItems(names, { config })` returns the requested items as an array, and `resolveRegistryItems(names, { config })` follows their registry dependencies and returns one merged object with fields such as `files`, `dependencies`, and `cssVars`.
+
+### Catalogs with includes
+
+`getRegistry` accepts a namespace, URL, or GitHub address and requires a flattened remote catalog. To resolve `include` from disk, call `loadRegistry({ cwd, registryFile: "registry.json" })` with the project directory and manifest filename.
+
+### Non-interactive registry installation
+
+Call `addRegistryItems` with an explicit config for non-interactive installation, and pass `overwrite: true` to replace existing files. A config with just `registries` works when all requested items and their dependencies are `registry:item` or `registry:file` entries whose files have explicit targets, while other installs require resolved project config with aliases and `resolvedPaths`.
+
+```ts
+import { addRegistryItems, getRegistriesConfig } from "shadcn/registry"
+
+const cwd = process.cwd()
+const config = await getRegistriesConfig(cwd)
+await addRegistryItems(["@acme/agent"], { cwd, config, silent: true })
+```
+
+`getRegistriesConfig(cwd)` reads `components.json` when present and falls back to the top-level `registries` field in `package.json`.
+
+### Programmatic search and title matching
+
+`searchRegistries` returns `{ items, pagination }`, with an `addCommandArgument` for each match. Pass `continueOnError: true` to skip registries that fail to load.
+
+```ts
+import { searchRegistries } from "shadcn/registry"
+
+const { items, pagination } = await searchRegistries(["@shadcn"], {
+  query: "button",
+  types: ["registry:ui"],
+  limit: 25,
+  offset: 0,
+  continueOnError: true,
+})
+```
+
+`searchRegistries()` returns item titles and includes them in fuzzy matching. A query can match an item's title even when its registry name differs. (Source: `4.16.1-4.18.0`.)
+
+### Typed registry errors
+
+Registry failures extend `RegistryError` from `shadcn/registry` and can be handled with `RegistryErrorCode` or `instanceof` checks. Use subclasses such as `RegistryNotConfiguredError`, `RegistryMissingEnvironmentVariablesError`, and `RegistryItemNotFoundError` to give callers a recovery path specific to the failure.
+
+### Validation schemas for project config and item files
+
+Use `configSchema.safeParse(json)` from `shadcn/schema` to validate `components.json`, or `registryItemFileSchema.safeParse(json)` to validate an individual `files` entry. The package also exports `registryItemTypeSchema` for item types and `ConfigJson` for the project config type.

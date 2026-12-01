@@ -8,179 +8,211 @@ metadata:
 ---
 
 
-# Polar Knowledge Patch
+# Polar
 
-Use this skill when implementing or reviewing Polar SDK usage, API
-authentication, products, checkouts, subscriptions, customer access, benefits,
-events, meters, billing operations, webhooks, or integrations.
+Load this skill when working with Polar SDKs, API access, checkout,
+subscriptions, customer entitlements, usage metering, or billing integrations.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [SDK and API access](references/sdk-and-api-access.md) | Preview SDK imports, environments, tokens, pagination, and rate limits |
-| [Products and checkout](references/products-and-checkout.md) | Variants, pricing, payment methods, checkout controls, discounts, and trials |
-| [Customers and subscriptions](references/customers-and-subscriptions.md) | External IDs, Customer State, subscription mutation, pause/resume, members, and seats |
-| [Benefits, events, and meters](references/benefits-events-and-meters.md) | Feature flags, license keys, event hierarchies, metering, and webhook delivery |
-| [Billing and integrations](references/billing-and-integrations.md) | Metrics, balances, invoices, OAuth2, SSO, customer email, and integrations |
+| [SDK and API access](references/sdk-and-api-access.md) | Preview SDK installation, sandbox, portal authentication, pagination, quotas, OAuth2, MCP, agent account handoff |
+| [Products and checkout](references/products-and-checkout.md) | Product variants, currencies, price overrides, tax, payment methods, embedding, return URLs, discounts, trial controls, WebMCP |
+| [Customers and subscriptions](references/customers-and-subscriptions.md) | External IDs, Customer State, billing intervals, subscription changes, pauses, members, ownership, seats, portal self-service |
+| [Benefits, events, and meters](references/benefits-events-and-meters.md) | Feature Flags, license keys, revocation, event ingestion, member usage, costs, system events, meter lifecycle |
+| [Billing and integrations](references/billing-and-integrations.md) | Webhooks, metrics, balances, invoices, SSO, customer emails, DNS validation, payouts, Zapier, Stripe migration |
 
-## Preview SDK setup
+## Breaking changes and deprecations
 
-The typed 2026-04 clients are prereleases. Install and import the TypeScript
-client with:
+### Checkout product selection
+
+Offer monthly and yearly plans as separate products with their own prices
+and benefits. Create a Checkout Session with both product IDs so buyers can
+choose one:
+
+```json
+{"products":["<monthly-product-id>","<yearly-product-id>"]}
+```
+
+This replaces the deprecated `product_id` and `product_price_id` fields.
+Existing products with mixed intervals still work, but pricing edits show a
+warning. Read `recurring_interval` from `Product`; `ProductPrice.type` and
+`ProductPrice.recurring_interval` are deprecated.
+
+### Metrics selection
+
+Use the `metrics` query parameter to select which metrics to compute.
+The deprecated `focus_metrics` parameter was removed.
+Order-based metrics include paid and refunded orders; cumulative revenue
+includes history before the requested date range.
+
+### Embedding and SSO requirements
+
+Configure checkout hosts in **Settings → Preferences → Embedding**.
+The first entry restricts embedding to listed hosts. Organizations created
+on or after August 4, 2026 need an allowlist before they can embed.
+
+SSO setup requires a verified domain. Add a domain you own in
+**Settings → Domains** and verify it with a DNS TXT record.
+Organization SSO is available on the Scale plan under **Settings → SSO**.
+
+### License expiration and webhook health
+
+License-key activation enforces `expires_at`.
+Webhook endpoints are disabled after 10 consecutive failures by default;
+organization members receive email when that happens. Resolve delivery
+issues and manually re-enable the endpoint in the dashboard.
+Events skipped while disabled do not count as failures.
+For source-IP restrictions, account for the ranges added October 27, 2025;
+see the [webhook IP allowlist](https://polar.sh/docs/integrate/webhooks/delivery#ip-allowlist).
+
+## SDK and API essentials
+
+### Preview clients and sandbox
+
+The `2026-04` SDKs require an explicit prerelease install:
 
 ```sh
 npm install @polar-sh/sdk@next
-```
-
-```ts
-import { createPolar } from "@polar-sh/sdk/2026-04";
-```
-
-For Python, install and import the client with:
-
-```sh
 pip install --pre polar-sdk
+# With uv: uv add polar-sdk --prerelease allow
 ```
 
-```python
-from polar.v2026_04 import Polar
-```
+Clients default to production. Set `environment` to `"sandbox"` and use a
+token issued in the sandbox, which has its own users, organizations, and data.
+See [SDK and API access](references/sdk-and-api-access.md) for the versioned
+TypeScript and Python imports and external-customer state examples.
 
-Both clients target production by default. Select the isolated sandbox by
-setting `environment: "sandbox"` in TypeScript or `environment="sandbox"` in
-Python. Sandbox credentials and data do not cross into production.
+### Portal authentication and list responses
 
-```ts
-import { createPolar } from "@polar-sh/sdk/2026-04";
+Keep the organization access token on the server. Create a Customer Session
+through `POST /v1/customer-sessions/`, then use the returned customer access
+token as a bearer token for the signed-in customer's own data.
 
-const polar = createPolar({
-  accessToken: process.env.POLAR_ACCESS_TOKEN!,
-  environment: "sandbox",
-});
-```
+List endpoints use one-based `page`; `limit` defaults to 10 and caps at 100.
+Read `items` and advance through `pagination.max_page`.
+`pagination.total_count` counts all matches for the query.
 
-## Keep Core and customer access separate
+### Request quotas
 
-- Authenticate backend Core API requests with an Organization Access Token.
-- Send Core API requests to `https://api.polar.sh/v1` or the sandbox base URL.
-- For customer-facing code, create a Customer Access Token through
-  `/v1/customer-sessions/`.
-- Use that token only with the restricted `/v1/customer-portal/` surface.
-- A Customer Access Token is customer-scoped. It cannot create products,
-  issue refunds, or perform other organization-level operations.
+Production allows 500 requests/minute and sandbox allows 100 requests/minute
+per organization, customer, or OAuth2 client. Unauthenticated license-key
+validation, activation, and deactivation are limited to 3 requests/second
+in both environments. On HTTP 429, use `Retry-After` to time the retry.
 
-## Migrate deprecated product and checkout fields
+## Checkout configuration
 
-Treat a variant as a separate product and offer the related products together
-in one checkout.
+### Currencies, prices, and tax
 
-- Do not combine monthly and yearly pricing on a new product. Existing
-  combinations continue to work.
-- Use `products` instead of deprecated checkout fields `product_id` and
-  `product_price_id`.
-- Set recurrence on `Product`; `ProductPrice.type` and
-  `ProductPrice.recurring_interval` are deprecated.
-- Select requested Metrics API values with `metrics`; `focus_metrics` has
-  been removed.
+Add multiple currencies to one product; checkout selects the currency by
+the buyer's region. Set the organization's default presentment currency
+for the dashboard. Fixed-amount discounts can carry amounts per currency.
 
-## Choose checkout and pricing behavior
+A Checkout Session can override a catalog price for an individual purchase
+through the API or SDK, using fixed, free, or custom prices.
+Use the organization's default tax behavior for tax-inclusive prices.
+Free and other zero-amount orders bypass tax calculation.
 
-Products support amounts in multiple currencies and an organization-level
-default presentment currency. Fixed discounts can carry currency-specific
-amounts. Subscription intervals can be daily, weekly, or use a custom interval
-count.
+### Return paths and attribution
 
-Other supported pricing paths include:
+Set `return_url` on a Checkout Session or Customer Session to give buyers
+a way back to your app. Static checkout links also support a custom return
+URL in the dashboard. Checkout-link query parameters `reference_id`,
+`utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, and `utm_term`
+are stored in checkout metadata.
 
-- tax-inclusive prices;
-- seat-based one-time products; and
-- API-created checkouts using fixed, free, or custom ad-hoc price overrides.
+### Discount limits and trial controls
 
-For eligible one-time EUR purchases, checkout automatically exposes Bancontact,
-BLIK, EPS, iDEAL/Wero, Przelewy24, and Bizum. UPI supports one-time INR
-purchases and recurring INR subscriptions. Polar does not calculate tax for
-free or other zero-amount orders.
+Set `max_redemptions_per_customer` when creating or updating a discount.
+A matching customer ID, payment card, or email after stripping plus aliases
+counts as the same buyer.
 
-## Apply checkout controls
+Enable **Prevent trial abuse** in **Settings → Subscription** to match repeat
+trials by plus-normalized email or payment-method fingerprint. Blocked buyers
+can still subscribe at the regular price. Pass `{"allow_trial":false}` when
+creating a Checkout Session to disable its trial.
 
-- Set `return_url` on Checkout sessions and Customer Portal sessions.
-- Dashboard-created static Checkout Links can also set `return_url`.
-- Checkout Links persist `reference_id` and standard UTM query parameters into
-  Checkout metadata.
-- Use `min_seats` and `max_seats` to constrain seat checkouts.
-- The business-purchase option requires a business billing name and full
-  address.
+## Customer identity and subscription changes
 
-Adding any host under Settings → Preferences → Embedding changes the
-configured host list into an allowlist. Organizations created from August 4,
-2026 must configure hosts before embedding. Older organizations remain
-unrestricted until their first host is added.
+### External identity and entitlements
 
-## Control discount reuse and trials
+Use `external_id` for your account ID and the dedicated external-ID operations
+for `GET`, `PATCH`, and `DELETE`. List Customers also matches it in `query`.
+Set `external_customer_id` on a Checkout Session to assign it to the newly
+created customer after a successful checkout.
 
-Set `max_redemptions_per_customer` when creating or updating a discount. Repeat
-use is recognized through customer ID, plus-alias-normalized email, or payment
-card.
+Customer State combines active subscriptions and granted benefits and is
+also available as a webhook. It includes trialing subscriptions, so an
+entitlement check based on Customer State must account for the trial period.
 
-Configure trials on subscription products. Organization-level abuse prevention
-uses normalized email and card fingerprints. Set Checkout's `allow_trial` to
-force a purchase without the trial normally configured on the product.
+### Pricing and billing periods
 
-## Mutate subscriptions safely
+Subscription products can bill daily, weekly, monthly, or yearly; set the
+interval count in the dashboard or API for periods such as every two weeks.
+The subscription creation endpoint provisions a subscription without checkout.
+An existing subscription's discount can be added, replaced, or removed in
+the dashboard or through Update Subscription.
 
-Subscriptions can be created directly through the API without Checkout. For an
-existing subscription:
+Update a subscription to its existing product to move archived pricing to
+current pricing. The dashboard calls this **Upgrade pricing**, and proration
+uses the active subscription prices.
+The API can change the current billing period's end date and computes the
+resulting proration automatically. Make the change before cancellation.
 
-- move from an archived price to the current price of the same product with
-  proration;
-- add, change, or remove its discount; and
-- change the current billing-period end unless the subscription is already
-  canceled.
+Use `next_period` proration behavior to defer product swaps, price updates,
+or seat-count changes to the next billing cycle. Pending changes appear on
+subscription objects and webhooks, in the dashboard, and in the portal.
 
-Use the `next_period` proration behavior to schedule product, price, or seat
-changes. The pending change appears on subscription objects and webhooks.
+### Pauses and resumes
 
-Pausing takes effect at period end, stops billing, and revokes benefits without
-deleting the subscription or payment method. Resuming begins a new period and
-charges immediately. An automatic resume date is optional. These transitions
-emit `subscription.paused` and `subscription.resumed`.
+Use Update Subscription to schedule a pause at period end, optionally with
+an automatic resume date. At the pause, billing stops and benefits are revoked;
+the payment method stays on file. Resuming starts a new billing period and
+charges immediately. Enable **Enable subscription pause** under
+**Settings → Customer portal** for self-service and handle
+`subscription.paused` and `subscription.resumed` to track transitions.
 
-## Work with members and seats
+### Members and seats
 
-`GET /v1/members` is paginated and supports customer filtering. Polar creates
-an owner member automatically. Member roles are `owner`, `billing_manager`, and
-`member`; transferring ownership demotes the former owner to billing manager.
+Customer creation automatically creates the owner member. Member sessions
+use the `polar_mst_` prefix and preserve member identity and permissions.
+Owners and billing managers can manage the team; benefit grants can target
+individual members.
 
-- Member-session tokens use the `polar_mst_` prefix.
-- Benefits can be member-specific.
-- Events accept `member_id` or `external_member_id`.
-- Assign seats through the API.
-- Customer seat changes are automatically prorated.
+Seat-based pricing supports subscriptions and one-time purchases. Assign
+seats through the API, use zero-priced tiers where needed, and set checkout
+bounds with fields such as `{"min_seats":3,"max_seats":20}`.
+Customers can adjust subscription seat counts in the portal with automatic
+proration.
 
-## Preserve entitlement and event semantics
+## Benefits and usage
 
-The Feature Flag benefit exposes entitlement state through APIs and webhooks,
-but customers cannot see its JSON metadata. Subscription cancellation
-automatically revokes benefits. Failed-payment revocation may be immediate or
-may follow the payment-retry grace window.
+Feature Flag benefits represent application entitlements; read their grants
+from the API or webhooks. Their JSON metadata is private to the integration.
+After failed payment, benefits are revoked immediately by default; a
+configurable grace period can keep ordinary and seat benefits active through
+the payment retry window.
 
-Use `parent_id` to form event hierarchies and `external_id` as an idempotency
-key. Event names create event types. Event types support display names and a
-statistics endpoint, and events can include cost metadata.
+Use `parent_id` for event hierarchy and `external_id` for ingestion idempotency.
+Send `member_id` or `external_member_id` for member-level usage attribution;
+ingestion validates the member. Events can carry sub-cent costs, and the
+variance API surfaces cost spikes or drops on individual events.
 
-## Handle operational boundaries
+Set a meter's display unit and value multiplier to price raw usage in billing
+units. Use `timezone` on the meter quantities endpoint to group by local date.
+Granting credits creates a customer meter when needed. Archive a meter once
+active products and benefits no longer reference it.
 
-- List endpoints use one-based `page` and `limit` values. Defaults are page 1
-  and limit 10; the maximum limit is 100.
-- Read `pagination.total_count` and `pagination.max_page` from list responses.
-- Production allows 500 requests per minute and sandbox allows 100 per minute,
-  per organization, customer, or OAuth2 client.
-- Unauthenticated license validation, activation, and deactivation allow three
-  requests per second. A 429 response includes `Retry-After`.
-- A webhook endpoint is disabled after 10 consecutive failures by default.
-  Organization members are notified, and the endpoint must be manually
-  re-enabled after its receiver is fixed.
+## Agent integrations
 
-Consult the topic references before changing behavior whose details are not in
-this quick reference.
+Use the official ChatGPT plugin or connect the MCP server through an
+MCP-capable client such as Cursor or OpenCode. It supports account setup,
+pricing, meters, credits, and customer support.
+An agent can create an account and obtain API access before you sign up;
+use its claim code to take over the account, after which it can continue
+working on your behalf.
+
+In a WebMCP-capable browser, agents can read the order, fill in customer
+details, apply a discount, change the seat count, and submit hosted checkout.
+Agents can also pay on the buyer's behalf with Agentcard.

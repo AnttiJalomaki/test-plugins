@@ -1,62 +1,95 @@
 # Observability and Reliability
 
-## Logging and Prometheus compatibility
+## Prometheus endpoints and queries
 
-Structured log messages include more contextual data from 1.17. Rules that
-match complete lines or literal message strings should instead target stable
-fields and be updated for the new shape.
+### Fixed Prometheus endpoint path and port
 
-The ACME request metrics below replace their `path` label with bounded
-cardinality `action` in 1.19:
+*Attribution: 1.21.*
 
-- `certmanager_acme_client_request_count`
-- `certmanager_acme_client_request_duration_seconds`
+Remove `prometheus.servicemonitor.targetPort`, `prometheus.servicemonitor.path`, and `prometheus.podmonitor.path` before upgrading because Helm rejects these keys. Update custom monitors that reference the old controller Service port `tcp-prometheus-servicemonitor` to use `http-metrics` and scrape `/metrics`. [Chart change](https://github.com/cert-manager/cert-manager/pull/8952)
 
-Rewrite dashboards and alerts. Use Prometheus relabeling or recording rules
-only when preserving the older high-cardinality semantics is necessary.
+### Named ports for monitoring resources
 
-With chart monitoring enabled in 1.20, the metrics label is consistently
-`cert-manager` instead of changing with release name or namespace. In 1.21,
-the metrics endpoint and port name are fixed to `/metrics` and `http-metrics`.
+*Attribution: 1.18.*
 
-## Certificate and challenge metrics
+The metrics Service and ServiceMonitor now reference ports by name. Use the Service port name when customizing a ServiceMonitor endpoint.
 
-The following certificate validity metrics are available from 1.18:
+### Stable Prometheus metrics label
 
-- `certmanager_certificate_not_before_timestamp_seconds`
-- `certmanager_certificate_not_after_timestamp_seconds`
+*Attribution: 1.20.*
 
-The 1.19 `certmanager_certificate_challenge_status` metric exposes challenge
-state for alerting and monitoring.
+When Helm-based Prometheus monitoring is enabled, the metrics label now has the fixed value `cert-manager`. Adjust selectors that used a namespace- or release-derived value. [Monitoring change](https://github.com/cert-manager/cert-manager/pull/8162)
 
-## Issuance failure behavior
+### ACME request metrics use an `action` label
 
-- ACME authorization waits for up to two minutes from 1.17.3, reducing early
-  `error waiting for authorization` failures.
-- From 1.18.5, a returned certificate whose public key does not match its CSR
-  is rejected before Secret storage and retries with backoff rather than
-  entering an endless reissuance loop.
-- TLS handshake timeouts, DNS errors, and context cancellation during ACME
-  nonce retrieval or authorization waiting use workqueue backoff in 1.21
-  instead of terminally failing the Challenge.
-- An already-expired certificate returned by an issuer stops issuance instead
-  of triggering an infinite reissuance loop (`1.21`).
-- DigitalOcean DNS-01 uses regulated retries and records complete errors as
-  Challenge events (`1.20`).
+*Attribution: 1.19.*
 
-## Controller and webhook recovery
+`certmanager_acme_client_request_count` and `certmanager_acme_client_request_duration_seconds` replace `path` with `action`. Update dashboard and alert queries that filter or group by `path`. [Metric label change](https://github.com/cert-manager/cert-manager/pull/8109)
 
-While a Certificate is deleting, its controller does not create replacement
-CertificateRequests or Secrets (`1.17`).
+### Certificate validity metrics
 
-After host suspension or VM live migration, the webhook uses wall-clock
-polling to detect a missed serving-certificate renewal and recovers within one
-minute of resume (`1.21`).
+*Attribution: 1.18.*
 
-For Certificate durations longer than roughly three years,
-`renewBeforePercentage` is calculated correctly in 1.21. Earlier behavior can
-reject the value or calculate the wrong renewal time.
+`certmanager_certificate_not_before_timestamp_seconds` and `certmanager_certificate_not_after_timestamp_seconds` expose the start and end of certificate validity as Unix timestamps in seconds.
 
-Version 1.21.1 fixes a 1.21.0 controller panic when
-`spec.renewal.policy: Disabled` is configured. It also lets an ACME DNS-01
-issuer recover after its missing credential Secret is created.
+### ACME challenge status metric
+
+*Attribution: 1.19.*
+
+Use `certmanager_certificate_challenge_status` to monitor certificate challenge status in Prometheus. [Metric addition](https://github.com/cert-manager/cert-manager/pull/7736)
+
+### ClusterIssuer metrics in namespace-scoped deployments
+
+*Attribution: 1.21-update-2.*
+
+The ClusterIssuer metrics collector now respects the enabled-controller configuration and stays off in namespace-only deployments. [Collector fix](https://github.com/cert-manager/cert-manager/pull/8822)
+
+## Logs and error diagnostics
+
+### Structured log messages
+
+*Attribution: 1.17.*
+
+Some cert-manager messages changed to structured logging. Update filters and alerts that match the affected log strings literally.
+
+### Version and commit in startup logs
+
+*Attribution: 1.19-update-2.*
+
+The controller, webhook, and cainjector log their version and Git commit at startup. Use these logs to identify the build running in each Pod. [Logging change](https://github.com/cert-manager/cert-manager/pull/8072)
+
+### Secret watch events and cosmetic logs
+
+*Attribution: 1.21-update-2.*
+
+v1.21.1 fixes a v1.21.0 regression that dropped informer events for Secrets managed outside cert-manager and produced repeated log messages. [Secret watch fix](https://github.com/cert-manager/cert-manager/pull/9037)
+
+*Attribution: 1.21.0.*
+
+For Secrets without a cert-manager label, v1.21.0 can repeatedly log `OnAdd missing Object`, `OnUpdate missing ObjectOld`, or `OnDelete missing Object`. These messages are cosmetic, and the Issuer and ClusterIssuer controllers are unaffected by this issue. [Known issue](https://github.com/cert-manager/cert-manager/issues/8994)
+
+### ACME Issuer HTTP errors
+
+*Attribution: 2026-09-cert-manager-cert-manager-release-notes.*
+
+In v1.21.2, ACME Issuer conditions and Kubernetes Events show bounded ACME problem documents or, for other HTTP errors, just the status code. Consult the controller logs for the full error. [v1.21.2 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.2)
+
+### Vault Issuer HTTP errors
+
+*Attribution: 2026-09-cert-manager-cert-manager-release-notes.*
+
+In v1.21.2, a non-Vault HTTP response from `spec.vault.server` is reported by status code alone in the Issuer's Ready condition and Kubernetes Events. Vault error messages are truncated before being stored. [v1.21.2 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.2)
+
+### HTTP-01 self-check diagnostics
+
+*Attribution: 2026-09-cert-manager-cert-manager-release-notes.*
+
+In v1.21.2, look in the controller's debug logs for the fetched response body when investigating an HTTP-01 self-check failure. `Challenge.status.reason` reports the failure with the body omitted. [v1.21.2 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.2)
+
+## Webhook serving certificate recovery
+
+### Serving certificate recovery after host resume
+
+*Attribution: 1.21.*
+
+The webhook recovers missed serving certificate renewals within one minute of resuming after system suspend or VM live migration. [Webhook fix](https://github.com/cert-manager/cert-manager/pull/8464)

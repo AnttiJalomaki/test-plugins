@@ -1,103 +1,120 @@
 # Ingestion, labels, and structured metadata
 
-## Per-tenant time-sharded ingestion (3.4.0)
+## Backfills and structured metadata
 
-Enable long out-of-order ingestion per tenant:
+### Per-tenant time sharding (3.4.0)
+
+For backfills that would otherwise hit the out-of-order ingestion window, set the following in the tenant's limits. Loki adds a synthetic `__time_shard__` label and splits streams into time windows of half `max_chunk_age`, normally one hour.
 
 ```yaml
 shard_streams:
   time_sharding_enabled: true
 ```
 
-Loki injects a `__time_shard__` label so each generated stream spans at most
-half of `max_chunk_age`, normally one hour. This prevents sufficiently old logs
-from being rejected merely for falling too far behind the current stream.
+### Ingest-time structured metadata extraction (3.4.0)
 
-The Loki Operator can enable time-based stream sharding as of 3.5.0.
+Configure extraction per tenant to add fields to structured metadata as logs arrive. Sources can be stream labels, existing structured metadata keys, or keys parsed from JSON or logfmt log lines.
 
-## Ingest-time structured metadata extraction (3.4.0)
+### Structured metadata sanitization (3.4.0-update-2)
 
-A per-tenant feature extracts fields into structured metadata during ingestion.
-Sources can be ordinary labels, existing structured-metadata keys, or keys
-parsed from `logfmt` and JSON lines.
+The distributor sanitizes structured metadata at ingestion. Check the stored metadata when choosing field names for query filters.
 
-Design extraction rules so that metadata remains queryable without multiplying
-stream-label cardinality.
+### Nested JSON log-level discovery (3.5.0)
 
-## OTLP and automatic labels
+Automatic log-level discovery can find a level field nested inside a JSON log line.
 
-### Environment and log level (3.4.0)
+### Detected information level (3.6.0-update-2)
 
-OTLP ingestion includes `deployment.environment.name` in its default label set.
-The Operator places the log-level attribute in structured metadata.
+Automatic log-level detection normalizes `Information` to `info`. Use `info` when filtering by the detected value. [Level normalization](https://github.com/grafana/loki/issues/18195)
 
-### Operator attribute dropping (3.5.0)
+### Truncated line identifiers (3.6.0)
 
-The Operator can drop OTLP attributes. This is classified as breaking, so
-compare generated attributes, stream labels, metadata, and affected queries
-when upgrading an Operator-managed deployment.
+The distributor marks truncated log lines with an identifier so the shortened entries can be recognized downstream. [Truncation marker](https://github.com/grafana/loki/issues/18262)
 
-## Push-request and service-name behavior (3.4.0)
+## OTLP attributes, overrides, and errors
 
-A push request with no streams returns HTTP 422. Clients must not treat an
-empty batch as a successful no-op.
+### Default OTLP stream labels (3.4.0)
 
-An automatically discovered `service_name` is retained for retention decisions
-and usage tracking. Account for that retained identity when reasoning about
-tenant usage or retention.
+Loki's default OTLP mapping promotes the `deployment.environment.name` resource attribute to a stream label.
 
-## Distributor limit enforcement (3.5.0)
+### Tenant OTLP overrides (3.6.0-update-2)
 
-Limits can be enforced in distributors or checked there in dry-run mode.
-Aggregated-metric streams are exempt from ordinary label enforcement.
+Loki applies the global OTLP configuration to a tenant’s configuration only when that tenant’s OTLP settings are updated in the overrides. [OTLP override behavior](https://github.com/grafana/loki/issues/19213)
 
-Rate-limit reasons identify stream labels rather than only a hash, improving
-diagnosis. OTLP entry-metadata bytes are counted correctly, so capacity and
-limits must include metadata overhead.
+### OTLP error responses (3.4.0)
 
-## Distributor request handling (3.6.0)
+Loki writes protobuf status messages for OTLP ingestion errors. Decode the status from the response body when handling a failed export.
 
-Set the uncompressed message-size ceiling with `MaxRecvMsgSize`. Size it for the
-expanded request, not compressed wire bytes.
+## Policy mapping, enforcement, and reporting
 
-When the distributor truncates a log line, it marks that line with an
-identifier. Preserve that signal in downstream processing and diagnostics.
+### Ingestion policy mapping (3.5.0-update-2)
 
-## Policy-specific stream limits (3.6.0)
+Loki can map streams to ingestion policies and supports a global policy. It logs when more than one policy matches the same stream. [Stream mapping](https://github.com/grafana/loki/issues/15982) · [Global policy](https://github.com/grafana/loki/issues/16439) · [Overlapping matches](https://github.com/grafana/loki/issues/16321)
 
-Stream limits can be overridden per ingestion policy. Default ingestion-policy
-mappings merge with per-tenant mappings rather than being replaced wholesale,
-so calculate effective behavior from both layers.
+### Default and tenant policy mappings (3.6.0)
 
-## Log-level and detected-field discovery
+Loki merges default ingestion policy mappings with tenant-specific mappings. With `log_push_request` enabled, distributor push logs identify the ingestion policy. [Mapping merge](https://github.com/grafana/loki/pull/18926) · [Push logging](https://github.com/grafana/loki/issues/18712)
 
-### Nested JSON levels (3.5.0)
+### Required labels by policy (3.5.0-update-2)
 
-Automatic log-level discovery recognizes nested JSON fields and removes colons
-from detected levels.
+Set required stream labels per ingestion policy to enforce different label requirements on different sets of streams. [Per-policy label enforcement](https://github.com/grafana/loki/issues/16182)
 
-### Numeric booleans and byte units (3.4.0, 3.6.0)
+### Blocking ingestion by policy (3.5.0-update-2)
 
-Detected fields recognize byte units. Detected labels accept numeric boolean
-values.
+Loki can block ingestion for streams assigned to a policy. A blocked push can return HTTP `260`. [Policy blocking](https://github.com/grafana/loki/issues/16203) · [HTTP 260 handling](https://github.com/grafana/loki/issues/16387)
 
-## Structured-metadata normalization (3.6.0)
+### Per-policy stream limits (3.6.0)
 
-JSON strings placed in structured metadata are unescaped. When the same
-metadata is sourced from both stream labels and extracted fields, Loki
-suppresses the duplicate.
+Ingester stream limits can be overridden per ingestion policy. [Stream limit overrides](https://github.com/grafana/loki/pull/18994)
 
-The pattern ingester emits detected level as structured metadata. Include this
-source when designing metadata schemas for persisted patterns.
+### Ingestion error policy names (3.7.0)
 
-## Internal aggregated-metric labels (3.6.0)
+Errors for blocked ingestion or enforced labels include the resolved policy. Use it to identify which policy rejected a stream. [Resolved policy errors](https://github.com/grafana/loki/issues/19826)
 
-The internal `__aggregated_metric__` label is hidden from `/series` and
-`/labels`. Do not depend on those endpoints to reveal or filter by the internal
-marker.
+### Ingestion reporting by policy (3.5.0-update-2)
 
-## Parsed-label precedence (3.7.0)
+The `received_bytes` metric includes a `policy` label for breaking down received traffic by ingestion policy. Reporting of observed resource and metadata labels also accounts for the policy. [Received bytes](https://github.com/grafana/loki/issues/16056) · [Resource and metadata labels](https://github.com/grafana/loki/issues/16189)
 
-Parsed labels no longer override same-named structured metadata. This is a
-breaking semantic change. Make collisions explicit in parsers and tests so
-queries use the intended value.
+## Limits, push responses, and diagnostics
+
+### Distributor limit enforcement (3.5.0)
+
+The distributor can enforce ingestion limits. Use dry-run mode to evaluate the checks without rejecting pushes on that basis. [Distributor dry-run mode](https://github.com/grafana/loki/issues/16754)
+
+### Global per-tenant ingestion rate limits (3.5.0-update-2)
+
+The `ingest-limits` service can enforce a tenant's ingestion rate across the deployment. [Global tenant rate limiting](https://github.com/grafana/loki/issues/16727)
+
+### Stream labels in rate-limit reasons (3.5.0)
+
+Distributor rate-limit reasons identify the affected stream by its labels, so operators can match a rejection to the stream that sent the data.
+
+### Uncompressed push size limit (3.6.0)
+
+The distributor can cap the size of a received message after decompression. Account for the uncompressed payload when sizing batches from clients that compress pushes. [Receive size limit](https://github.com/grafana/loki/issues/16915)
+
+### Distributor receive size default (upgrade-guide)
+
+The distributor's uncompressed receive-size limit defaults to 100 MB. [Upgrade guide](https://grafana.com/docs/loki/latest/setup/upgrade/#distributor-max-receive-limits-for-uncompressed-bytes)
+
+### Empty push requests (3.4.0)
+
+The distributor returns HTTP `422 Unprocessable Content` for a push request with no streams.
+
+### Tenant applied-limits API (3.6.0)
+
+The applied-limits endpoint reports the effective limits for a tenant and returns defaults for an unknown tenant. An allowlist can filter the returned limits. [Endpoint](https://github.com/grafana/loki/issues/17101) · [Default limits](https://github.com/grafana/loki/issues/17942) · [Allowlist](https://github.com/grafana/loki/issues/18521)
+
+### Simulated distributor latency (3.5.0-update-2)
+
+The distributor can add artificial latency when testing the ingestion path. [Distributor latency simulation](https://github.com/grafana/loki/issues/16733)
+
+## Aggregated metric ingestion
+
+### Aggregated metric streams (3.5.0)
+
+The distributor exempts aggregated metric streams from label enforcement. The querier accepts aggregated metric queries only from Logs Drilldown.
+
+### Metric aggregation in the local config (3.4.0-update-2)
+
+The bundled `loki-local-config.yaml` enables metric aggregation.

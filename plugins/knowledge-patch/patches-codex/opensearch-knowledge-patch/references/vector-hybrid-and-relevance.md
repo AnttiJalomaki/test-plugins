@@ -1,123 +1,413 @@
 # Vector, Hybrid, and Search Relevance
 
-## Defining vector mappings and source behavior
+## Vector mappings, engines, builds, and compression
 
-### Engine and mapping rules
+### Binary vector encoding and search
 
-In 2.19.0, Lucene supports binary vector indexes, and Faiss supports cosine similarity and radial search without caller-side normalization. Nested k-NN `inner_hits` can return multiple values with Lucene or Faiss. NMSLIB uses `expand_nested_docs`, while neural k-NN queries use `expand_nested`.
+(3.2.0-update-2) Enable random rotation to redistribute variance across dimensions before 32x binary compression. Asymmetric distance computation is a separate opt-in for binary-quantized Faiss indexes, including Lucene-on-Faiss search, and compares full-precision query vectors with compressed document vectors.
 
-A training-backed mapping cannot contain both a trained artifact identifier and `dimension`; the dimension comes from the training index. `index.knn` is immutable after index creation, `fields` searches work with `knn_vector`, and `rescore: false` actually disables rescoring.
+### Built-in byte vector quantization
 
-Faiss became the implicit k-NN engine in 2.18. With `space_type: "cosinesimil"` and no explicit engine, vectors are normalized at indexing time and stored values differ from input. Already-normalized vectors can use `innerproduct` for equivalent scoring without implicit normalization.
+(ersion-history) Starting in 2.16.0, k-NN can quantize vectors to bytes as part of indexing.
 
-### Derived vector source
+### Default k-NN engine and stored cosine vectors
 
-The 2.19.0 experimental derived-source feature removes k-NN vectors from stored JSON `_source` and reinjects them when reading a document. It supports flat mappings, object fields, and single-level nested fields and is disabled by default.
+(breaking-changes) Starting in 2.18.0, omitting the k-NN engine selects Faiss. With `space_type: "cosinesimil"`, indexing normalizes vectors to unit length, so retrieved vectors can differ from the input. If you normalize vectors yourself, use `space_type: "innerproduct"` for equivalent similarity ranking.
 
-Derived vector source becomes production-ready across Faiss, Lucene, and NMSLIB in 3.0.0. Since 3.1.0, enabling it while `index.knn=false` is rejected. Mode and compression settings are also rejected for indexes created before 2.17.0.
+### Faiss CAGRA parent joins
 
-### Retrieving and transmitting vectors
+(3.0.0-update-2) Faiss HNSW indexes built with CAGRA support parent-join searches.
 
-Since 3.7.0, `docvalue_fields` can retrieve float, byte, and binary `knn_vector` values from Lucene and Faiss indexes at any compression level without reindexing. The default representation is Base64 binary rather than an array.
+### GPU and remote vector index builds
 
-Since 3.8.0, `knn_vector` values can be ingested as Base64, reducing JSON-array serialization overhead for indexing and bulk requests. A search request processor can also exclude vector fields from response `_source` when only documents and scores are needed.
+(3.0.0) Experimental in this release. OpenSearch can use GPUs to build vector indexes. This capability is disabled by default.
 
-## Building and executing vector indexes
+(3.1.0) GPU-accelerated vector index builds are production-ready. The per-index `index.knn.remote_index_build.enabled` setting now defaults to `true`, and remote builds support an upper bound on segment size.
 
-### Defaults and remote builds
+(3.2.0-update-2) GPU vector index builds support FP16, byte, and binary vectors. Binary HNSW indexes built with CAGRA also support nested searches.
 
-Concurrent segment search is enabled by default for k-NN in 3.0.0. In 3.1.0, GPU index builds become production-ready, remote vector builds are enabled by default through `index.knn.remote_index_build.enabled`, and new OnDisk indexes with 4x compression rescore by default. Set `rescore: false` for the older behavior.
+(3.2.0-update-2) The default k-NN indexing thread count now scales with processor count. A terminal remote vector-build error now fails the build instead of triggering a CPU rebuild.
 
-A terminal remote-vector-build failure no longer falls back to CPU in 3.2.0. GPU indexing in that release expands from FP32 to FP16, byte, and binary vectors. Remote builds support 1-bit scalar quantization in 3.7.0.
+(3.7.0) Remote k-NN index builds support one-bit scalar quantization.
 
-### Faiss execution controls
+### k-NN index settings
 
-In 3.0.0, Faiss explanation covers exact, ANN, radial, and disk-based searches. `memory-optimized-search` reduces memory use, and node-level circuit breakers support heterogeneous memory limits. Remove legacy index-level `ef_construction`, `m`, space-type, and plugin-enablement settings.
+(2.19.0) Set `index.knn` at index creation because it cannot be changed later or overridden or removed during snapshot restore. The vector graph build threshold now defaults to `0`, so graph creation does not wait for a minimum vector count.
 
-Since 3.1.0, Lucene HNSW graph search can execute on existing Faiss indexes with partial byte loading and early termination. Memory-optimized search supports Faiss binary indexes, and inner vector results can be rescored.
+### Lucene k-NN candidate and result counts
 
-The 3.4.0 warmup path supports memory-optimized search, including indexes created before 2.18. Since 3.5.0, an index setting can disable the exact-search phase that follows ANN when Faiss efficient filters are used.
+(3.5.0-update-2) Lucene k-NN uses `ef_search` for candidate exploration and reduces the result to the top `k` hits.
 
-### Compression, quantization, and distance
+### NMSLIB index creation
 
-In 3.2.0, binary-quantized Faiss indexes can use asymmetric distance computation, comparing a full-precision query vector with compressed documents. Random rotation reduces information loss at 32x compression, and asymmetric distance also works when Lucene graph search executes on Faiss indexes.
+(3.0.0-update-2) Creation of new k-NN indexes using NMSLIB is blocked. Choose another engine when provisioning a new vector index.
 
-In 3.6.0, Lucene BBQ and Faiss scalar quantization support 1-bit vectors at 32x compression for approximate and exact search. This includes Lucene flat format and Faiss memory-optimized search; Faiss 32x defaults to the SQ 1-bit encoder. Vector metadata can use Zstandard, and byte vectors gain a Hamming-distance scorer.
+### On-disk 4x vector rescoring
 
-### Approximate queries
+(3.1.0) New on-disk k-NN indexes with `4x` compression use rescoring by default.
 
-Since 3.2.0, approximate queries support `HALF_FLOAT`, `FLOAT`, `DOUBLE`, `INTEGER`, `BYTE`, `SHORT`, and `UNSIGNED_LONG`, and accept `search_after`.
+### One-bit scalar quantization
 
-## Building hybrid search pipelines
+(3.6.0) Faiss and Lucene support 32x scalar quantization for both approximate and exact k-NN search. Faiss uses one-bit scalar quantization as the default encoder for `32x`, and Lucene supports one-bit BBQ Flat storage.
 
-### Fusion, normalization, and diagnostics
+```http
+PUT /items
+{
+  "settings": {"index.knn": true},
+  "mappings": {"properties": {"embedding": {
+    "type": "knn_vector", "dimension": 128, "engine": "faiss",
+    "mode": "on_disk", "compression_level": "32x"
+  }}}
+}
+```
 
-Hybrid search in 2.19.0 adds `pagination_depth` for large result sets and reciprocal rank fusion as a rank-based alternative. `hybrid_score_explanation` explains normalization and combination, while `verbose_pipeline` exposes transformations across search-pipeline processors.
+### Optional k-NN doc values
 
-In 3.0.0, hybrid pipelines add Z-score normalization and a lower bound for min-max normalization. Hybrid and neural query builders accept filter functions, and nested or parent-join results can return `inner_hits`.
+(ersion-history) Starting in 2.15.0, a k-NN field mapping can disable doc values.
 
-In 3.1.0, RRF accepts custom weights. `collapse` groups and deduplicates by field, and invalid nested hybrid structures are rejected. In 3.2.0, min-max adds an upper bound and collapsed groups can return their own `inner_hits`.
+### Top-level vector engine
 
-Neural Search in 3.5.0 supports hybrid queries over gRPC and `min_score` on hybrid searches. The 3.7.0 hybrid optimizer adds Z-score and RRF over selected `rank_constant` values, evaluates 82 variants per query, and can opt into selected techniques.
+(3.3.0) Specify `engine` directly on a `knn_vector` field when creating the mapping. For example, `{"type":"knn_vector","dimension":128,"engine":"faiss"}` selects Faiss.
 
-### Composition restrictions
+### Trained k-NN mappings
 
-Since 3.6.0, a `hybrid` query is rejected when nested in a compound query such as `function_score`, `constant_score`, or `script_score`.
+(2.19.0) A mapping that sets `model_id` inherits its dimension from training and rejects a separate `dimension`. Trained indexes can override method parameters.
 
-Since 3.8.0, hybrid queries reject `dfs_query_then_fetch`, which can produce incorrect results. Use a supported search type.
+### Vector derived source and validation
 
-## Authoring deferred and inference-driven searches
+(2.19.0) Experimental in this release. Derived source omits vectors from stored JSON `_source` and reconstructs them on retrieval. This opt-in feature supports top-level fields, fields in objects, and fields nested one level deep.
 
-The 2.19.0 `template` query deliberately leaves placeholders unresolved until a search request processor fills them. ML inference search-request extensions can supply extra input fields required by an inference endpoint.
+(3.0.0) Vector derived source graduates from experimental status in this release for Faiss, Lucene, and NMSLIB.
 
-## Configuring semantic and sparse search
+(3.1.0) Indexes created before 2.17.0 reject vector `mode` and `compression_level` settings. Enabling vector derived source requires `index.knn` to be `true`.
 
-### Semantic fields and highlighting
+### Vector engine support
 
-Neural Search 3.0.0 adds semantic sentence highlighting with a bundled QA artifact and custom tags, a semantic field mapper, analyzer-based neural sparse queries, and a statistics API.
+(2.19.0) Lucene can index binary vectors. Faiss supports cosine similarity for k-NN and radial search and handles vector normalization for those searches.
 
-Since 3.1.0, semantic fields can enable or disable chunking, use fixed-character-length chunks, and apply search analyzers at index creation and query time. A neural sparse query cannot provide both an analyzer and an artifact identifier. The stats API adds `include_individual_nodes`, `include_all_nodes`, and `include_info`, covers more processors and algorithms, and returns a bad request for invalid statistic names.
+### Vector index settings removed
 
-In 3.2.0, semantic fields can configure generated dense `knn_vector` engine, mode, compression, and method. They also gain ingest batch sizing, sparse prune strategies, configurable chunking, existing-embedding reuse, and `TOKEN_ID` sparse embeddings.
+(3.0.0) Set `m` and `ef_construction` in the HNSW method parameters on the vector field and configure `space_type` in the vector mapping. The legacy index settings for all three and the global k-NN plugin enable setting are removed.
 
-In 3.3.0, the semantic-highlighting response processor can batch remote inference. Semantic fields can use the sparse two-phase processor. Since 3.7.0, batch highlighting can process nested-document `inner_hits` through request-level opt-in and return the relevant nested passage.
+## Vector search, retrieval, filtering, and reranking
 
-### Sparse and multi-vector retrieval
+### Binary Faiss search
 
-OpenSearch 3.3.0 adds SEISMIC sparse approximate-nearest-neighbor retrieval. k-NN and neural queries gain native maximal marginal relevance, `lateInteractionScore` supports ColBERT-style multi-vector rescoring, and vector-field creation accepts an optional top-level `engine`.
+(3.1.0) Memory-optimized search can run Lucene's HNSW search directly against binary Faiss indexes.
 
-In 3.4.0, SEISMIC supports nested fields at ingestion and query time, and its query may omit `method_parameters`. It participates in query explanation in 3.5.0, when Neural Search also adds asymmetric embedding support.
+### Faiss filtered search
 
-Since 3.8.0, a reranking pipeline can choose the field that retains the previous score, avoiding accidental overwrite of an existing document field.
+(3.5.0) Use the index-level setting for Faiss efficient filters to disable the exact-search fallback after approximate nearest-neighbor search. With the fallback disabled, a filtered search can return fewer than `k` hits.
 
-## Accelerating aggregations with star-tree
+### Faiss search options
 
-In 2.19.0, disabled-by-default experimental star-tree supports metric aggregations and date histograms containing metric aggregations. It becomes production-ready in 3.1.0.
+(3.0.0) Faiss supports memory-optimized search on nodes with limited memory. Request `explain=true` to inspect Faiss scoring for exact, approximate, radial, and on-disk k-NN searches.
 
-In 3.2.0, star-tree accelerates aggregations whose queries target IP fields. Index, node, and shard stats expose total, active, and elapsed-time usage. Optimization is suppressed when DLS, FLS, or field masking is active.
+### Field-based reranking
 
-In 3.3.0, star-tree adds `multi_terms` acceleration and failure counts to index-, node-, and shard-level search statistics.
+(ersion-history) OpenSearch 2.18.0 can rerank search hits using the value of a document field.
 
-## Evaluating relevance
+### k-NN request behavior
+
+(2.19.0) Searches against indexes with `knn_vector` mappings accept the `fields` parameter, and `"rescore": false` disables the rescore step for on-disk k-NN queries. The field falls back to the index's `space_type` setting when neither the method nor the field mapping specifies one.
+
+### k-NN search defaults and memory controls
+
+(3.0.0) Concurrent segment search is enabled by default for k-NN. Configure k-NN circuit breaker limits per node when nodes have different memory capacities.
+
+### Memory-optimized vector search
+
+(3.8.0-update-2) Memory Optimized Search falls back to exact search when Lucene exhausts its search budget.
+
+### Memory-optimized vector warmup
+
+(3.4.0) The k-NN warmup API supports memory-optimized search. Eligible indexes created before 2.18 can also use memory-optimized search.
+
+### Nested k-NN filters
+
+(3.5.0) Nested k-NN joins filter clauses to root-parent scope, so a filter can apply at the root document level.
+
+### Nested k-NN results
+
+(2.19.0) Lucene and Faiss support multiple nested vector matches in `inner_hits`. NMSLIB accepts `expand_nested_docs` to expand the nested matches returned by the query.
+
+### Vector fields in k-NN responses
+
+(3.8.0-update-2) A k-NN search request processor can automatically exclude vector fields from the response's `_source`.
+
+### Vector reranking
+
+(3.3.0) k-NN and `neural` queries support native Maximal Marginal Relevance to diversify results. Use the Painless `lateInteractionScore` function to rescore single-vector candidates against multiple vectors.
+
+### Vector retrieval through doc values
+
+(3.7.0) Request k-NN vectors on Lucene and Faiss indexes at any compression level without reindexing. For a float, byte, or binary vector field named `embedding`, use the search body `{"_source": false, "docvalue_fields": ["embedding"]}` and expect base64-encoded vector values by default.
+
+## Hybrid queries and search pipelines
+
+### Deferred query templates
+
+(2.19.0) A `template` query can contain placeholders that a search request processor fills in during pipeline execution.
+
+### Hybrid field collapse
+
+(3.1.0) Hybrid search accepts the top-level `collapse` option. Add `"collapse": {"field": "product_id"}` to a hybrid `_search` request to return the top hit per product when `product_id` is a keyword field.
+
+### Hybrid query nesting validation
+
+(3.1.0-update-2) Unsupported nesting of a `hybrid` query now fails validation. Place the `hybrid` clause at the top level and its component queries under `hybrid.queries`.
+
+### Hybrid query pagination
+
+(2.19.0) Set `pagination_depth` on the `hybrid` query to control the candidate depth used for pagination. Keep that depth fixed between pages as you change `from`.
+
+```json
+{
+  "from": 10,
+  "size": 10,
+  "query": {
+    "hybrid": {
+      "pagination_depth": 100,
+      "queries": [{"match": {"title": "tent"}}, {"match": {"description": "tent"}}]
+    }
+  }
+}
+```
+
+### Hybrid rank fusion
+
+(2.19.0) A hybrid search pipeline can use reciprocal rank fusion to combine results by each document's rank within the subqueries.
+
+### Hybrid score bounds
+
+(3.2.0-update-2) The min-max normalization processor accepts an upper score bound in the search pipeline.
+
+### Hybrid score explanations
+
+(2.19.0) Add the `hybrid_score_explanation` response processor to the search pipeline and request `explain=true` to see how hybrid scores were normalized and combined.
+
+### Hybrid score filtering
+
+(3.5.0) Hybrid search accepts `min_score` to filter hits below a score threshold.
+
+### Hybrid score normalization
+
+(3.0.0) Hybrid search pipelines can use z-score normalization. With min-max normalization, configure lower bounds to reduce the amplification of weak matches.
+
+### Hybrid search type
+
+(3.8.0-update-2) Hybrid queries cannot run with `search_type=dfs_query_then_fetch`. Use `query_then_fetch` for hybrid searches.
+
+### Inner hits in hybrid collapse
+
+(3.2.0-update-2) A hybrid search can request `collapse.inner_hits` to expand each returned group. The number of documents the hybrid collapse collector retains is configurable.
+
+### Inner hits in hybrid search
+
+(3.0.0) Request `inner_hits` on nested or parent-join subqueries in a hybrid search to retrieve the documents that matched those subqueries.
+
+### Search pipeline tracing
+
+(2.19.0) Set `verbose_pipeline=true` to see how each processor transforms the request or response. For example, run `GET /products/_search?search_pipeline=debug&verbose_pipeline=true` against an existing `debug` pipeline.
+
+### Weighted reciprocal rank fusion
+
+(3.1.0) The rank-based normalization processor accepts custom weights so hybrid subqueries can contribute unequally to reciprocal rank fusion.
+
+## Semantic fields, embeddings, sparse retrieval, and highlighting
+
+### Asymmetric embedding models
+
+(3.5.0) Neural Search supports asymmetric embedding models, which can encode documents and search queries differently.
+
+### Fixed-length text chunking
+
+(3.1.0-update-2) Neural Search supports splitting text by character count through `FixedCharLengthChunker`.
+
+### Nested fields in reranking
+
+(3.6.0-update-2) In the rerank processor's `document_fields`, use nested and dotted field references to extract text for reranking.
+
+### Nested SEISMIC fields
+
+(3.4.0) SEISMIC sparse ANN supports ingesting and querying nested fields. A SEISMIC query can omit `method_parameters`.
+
+### Nested semantic highlighting
+
+(3.7.0) Batch semantic highlighting supports nested `inner_hits` with a request-level opt-in, so a search can highlight the matching nested passage.
+
+### Neural Search statistics
+
+(3.0.0-update-2) Neural Search exposes a stats API for monitoring plugin activity.
+
+(3.1.0) The stats API adds `include_individual_nodes`, `include_all_nodes`, and `include_info` to control response detail. Requests with unknown stat names now return a bad request error.
+
+(3.1.0-update-2) The stats API tracks chunking algorithms, text embedding settings, custom ingest flags, semantic fields, and semantic highlighting. It also tracks score and rank normalization, neural query enrichment, sparse encoding, two-phase processing, and reranking.
+
+### Neural sparse query validation
+
+(3.1.0) A neural sparse query accepts either an analyzer or a model ID. Supplying both now fails validation.
+
+### Pre-encoded sparse query vectors
+
+(ersion-history) Starting in 2.14.0, the low-level neural sparse query interface accepts a sparse vector that the caller has already encoded.
+
+### Reranking score storage
+
+(3.8.0-update-2) Configure a custom field for the previous rerank score to avoid overwriting an existing document field.
+
+### SEISMIC query explanations
+
+(3.5.0) Request `explain` to inspect scoring for SEISMIC sparse approximate nearest-neighbor queries.
+
+### Semantic fields and analyzer-based sparse queries
+
+(3.0.0-update-2) Neural Search adds a semantic field mapper and supports using an analyzer for neural sparse queries.
+
+(3.1.0) A `semantic` field with an ML model ID can use model metadata to create the embedding field automatically, and a `neural` query can target that semantic field directly with text. Configure chunking on the field and set its search analyzer at index creation or at query time.
+
+(3.2.0-update-2) Configure `engine`, `mode`, `compression_level`, and `method` for the generated `knn_vector` through the `semantic` field. The field also supports ingestion batch sizing, sparse pruning, reuse of existing embeddings, and configuration of the chunking algorithm.
+
+### Semantic sentence highlighting
+
+(3.0.0) A pretrained model can highlight sentences by meaning in keyword, neural, and hybrid searches. The semantic highlighter supports custom highlight tags.
+
+### Sparse retrieval and semantic processing
+
+(3.3.0) Neural Search supports SEISMIC for approximate nearest-neighbor retrieval over sparse vectors. Semantic fields can use the sparse two-phase processor, and the semantic highlighting response processor supports batched inference with remote models.
+
+### Text and image embedding inputs
+
+(3.0.0-update-2) The `text_image_embedding` processor accepts unmapped text and image input fields. Empty values for `input_text_field` and `input_image_field` are rejected.
+
+## Search Relevance Workbench and evaluations
+
+### Cross-cluster search relevance
+
+(3.0.0-update-2) Dashboards Search Relevance supports cross-cluster search, so relevance comparisons can query indexes on remote clusters.
+
+### Custom indexes for implicit judgments
+
+(3.5.0-update-2) Search Relevance can parse custom User Behavior Insights indexes when building implicit judgments.
+
+### Experimental Relevance Agent
+
+(3.6.0) Use the Relevance Agent in Dashboards to analyze user behavior, propose search changes, and evaluate them offline.
+
+### Failed queries in Search Evaluation
+
+(3.8.0) Search Evaluation distinguishes a failed query from a successful query that returns zero hits.
+
+### Hybrid search optimizer
+
+(3.7.0) `HYBRID_OPTIMIZER` can evaluate 82 variants per query, including `z_score` normalization and reciprocal rank fusion with different `rank_constant` values. Select specific techniques to restrict an experiment.
+
+### Judgment set CSV uploads
+
+(3.7.0) Upload judgment sets as CSV files of up to 10,000 rows directly in Search Relevance Workbench.
+
+### LLM-generated relevance judgments
+
+(3.8.0-update-2) Search Relevance can generate judgments through any ML Commons LLM connector, including existing compatible connectors. Judgment metadata includes success and failure counts and identifies failed queries.
+
+### Numeric judgment token limits
+
+(3.8.0) The Search Relevance judgment route in Dashboards accepts a JSON number for `tokenLimit`, for example `"tokenLimit": 512`.
+
+### Parameterized relevance experiments
+
+(3.8.0-update-2) Search configurations accept Mustache variables in query DSL alongside legacy `%SearchText%` placeholders. For example, a query can use `{"query":{"term":{"category":"{{category}}"}}}` to parameterize the category filter.
+
+### Plugin queries in Search Relevance
+
+(3.4.0-update-2) Search Relevance can serialize queries that use DSL extensions from installed plugins such as Learning to Rank, allowing those queries in relevance experiments.
+
+### Query set reference answers
+
+(3.8.0) The Query Set Details page in Dashboards displays stored reference answers.
+
+### Relevance experiment validation
+
+(3.8.0-update-2) Referenced Search Relevance resources must exist at creation or update time. Call `GET /_plugins/_search_relevance/experiments/{id}/validate` to check the current query set, judgments, and search configurations against the inputs used at execution. The check reports `VALID`, `DRIFTED`, or `UNAVAILABLE`.
+
+### Relevance tuning in Dashboards
+
+(3.8.0-update-2) The `chatCommandEnabled` feature flag controls the availability of the `/search-relevance` chat command.
+
+### Search Relevance API prefix
+
+(3.1.0) The release notes list `/_plugin/_search_relevance` as the backend API prefix.
+
+### Search Relevance descriptions
+
+(3.8.0) Search configurations in Dashboards can have a description. A description is optional when creating a query set.
+
+### Search Relevance experiment and judgment workflows
+
+(3.2.0-update-2) Dashboards defaults to the new Search Relevance Workbench interface with an opt-out and can visualize evaluation and hybrid experiment results. Use the start and end dates in the implicit judgment form to restrict the User Behavior Insights events used to calculate judgments.
+
+### Search Relevance experiments
+
+(3.4.0) Schedule or unschedule experiments in the Workbench or through the scheduling APIs, and compare agentic search results in the single-query comparison tool. Filter experiments by type, status, or GUID, and look up search configurations, query sets, and judgment lists by GUID.
+
+### Search Relevance index initialization
+
+(3.1.0-update-2) Search Relevance APIs create their backing indexes on demand. A plugin installation can therefore have no backing indexes until an operation needs them.
+
+### Search Relevance judgment prompts
+
+(3.5.0) Supply a custom prompt template when using an LLM to judge relevance. The single-query comparison UI can reuse saved search configurations.
+
+### Search relevance metrics
+
+(3.6.0) Evaluate experiments with Recall@K, Mean Reciprocal Rank, or DCG@K. Precision and MAP now use a percentile-based threshold to decide which judgments count as relevant.
+
+### Search Relevance monitoring
+
+(3.2.0-update-2) Search Relevance Dashboards publishes metrics statistics without authorization so monitoring systems can collect them.
+
+### Search Relevance query set uploads
+
+(3.1.0-update-2) Search Relevance validates the query set text and checks the file size on upload.
+
+### Search Relevance resource searches
+
+(3.5.0) Use the `_search` endpoints to query search configurations, judgments, query sets, and experiments with OpenSearch Query DSL. Use `status=COMPLETED` when listing judgments for experiments that require completed judgments.
 
 ### Search Relevance Workbench
 
-Introduced in 3.1.0, Search Relevance Workbench compares search algorithms and evaluates User Behavior Insights, including hybrid experiments and imported external judgments. Its API root is `/_plugin/_search_relevance`; it exposes statistics and represents judgments as ratings, not scores.
+(3.1.0) Use the workbench to compare search configurations, run hybrid search experiments, and evaluate results with User Behavior Insights or imported judgments. The backend adds a stats API and represents judgment values as ratings.
 
-In 3.2.0, the new Workbench interface becomes the default with an opt-out. It visualizes evaluation and hybrid-experiment results, filters implicit-judgment events by date, and schedules hybrid-optimizer and pointwise experiments.
+(version-history) Search Relevance Workbench reaches general availability in OpenSearch 3.5.0.
 
-In 3.4.0, the UI schedules and deschedules experiments and compares agentic search in single-query and pairwise tools. Experiment, search-configuration, query-set, and judgment-list views accept GUID filters.
+(3.6.0) Run experiments against multiple data sources and give them optional names and descriptions. Create query sets in the UI from plain text, key-value input, or NDJSON, and upload `.ndjson` or `.jsonl` files.
 
-Search Relevance Workbench is generally available in 3.5.0. It adds customizable prompt templates for automated judgments, lets the comparison UI reuse search configurations, and adds OpenSearch-DSL `_search` endpoints for Search Configurations, Judgments, Query Sets, and Experiments.
+## Star-tree aggregations and Learning to Rank
 
-In 3.6.0, Workbench supports multiple data sources and manual Query Set creation from text, key-value, JSON Lines, or NDJSON. Evaluations add Recall@K, mean reciprocal rank, and DCG@K; binary-dependent Precision and MAP use dynamic percentile-based relevance thresholds. A disabled-by-default Relevance Agent uses a multi-agent workflow to analyze behavior, propose changes, and validate them offline.
+### Learning to Rank administration
 
-In 3.7.0, Dashboards imports CSV judgment sets up to 10,000 rows directly. In 3.8.0, automated judgments work through any ML Commons connector, and metadata reports success and failure counts plus failed queries rather than silently dropping unrated documents.
+(2.19.0) The Learning to Rank plugin exposes runtime statistics through a REST endpoint and has read and full-access security roles. Its `.ltrstore*` indexes are system indexes.
 
-Search configurations in 3.8.0 accept ScriptService-backed Mustache variables in addition to `%SearchText%`. Experiments record SHA-256 signatures for query sets, judgments, and search configurations; `GET /_plugins/_search_relevance/experiments/{id}/validate` reports `VALID`, `DRIFTED`, or `UNAVAILABLE`, and create/update validates referenced resources.
+### Learning to Rank missing values
 
-### Learning to Rank
+(3.2.0-update-2) Learning to Rank supports missing feature values when scoring with XGBoost models.
 
-The 2.19.0 Learning to Rank plugin rescores with lightweight ranking artifacts such as XGBoost and RankLib. It stores data in the `.ltrstore*` system index and provides settings, statistics, a circuit breaker, and read/full-access Security roles.
+### Star-tree access restrictions
 
-Since 3.2.0, Learning to Rank can evaluate XGBoost inputs containing missing feature values.
+(3.2.0-update-2) Document-level security, field-level security, and field masking disable star-tree optimization for affected searches.
+
+### Star-tree availability and aggregation coverage
+
+(2.19.0) Experimental in this release. Star-tree indexes support metric aggregations and date histograms with metric subaggregations. This feature is disabled by default.
+
+(3.1.0) Star-tree indexes graduate from experimental status to general availability.
+
+(3.0.0) Star-tree indexes can accelerate supported queries that use filtered terms.
+
+(3.2.0-update-2) Star-tree indexes can accelerate aggregations whose queries filter on IP fields. Index, node, and shard statistics report completed and running star-tree queries and total time spent resolving them.
+
+(3.3.0) Star-tree indexes can accelerate `multi_terms` aggregations. Index, node, and shard search statistics now include star-tree failures.
+
+### Star-tree search profiling
+
+(3.3.1) Searches with star-tree subaggregations can run with `"profile": true` in the `_search` request body. This release fixes a casting error that could cause those profiled searches to fail.

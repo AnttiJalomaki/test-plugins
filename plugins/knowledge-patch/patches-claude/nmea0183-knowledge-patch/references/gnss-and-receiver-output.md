@@ -1,135 +1,122 @@
 # GNSS and Receiver Output
 
-Use this reference when updating NMEA 0183 4.30 tables or consuming receiver-specific GNSS output.
+## GNSS definitions in NMEA 0183 v4.30
 
-## Contents
+### GNSS sentence changes since 4.11
 
-- [NMEA 0183 4.30 GNSS support](#nmea-0183-430-gnss-support)
-- [Emlid Reach output](#emlid-reach-output)
-- [Fixposition GGA profiles](#fixposition-gga-profiles)
-- [NovAtel OEM7 output](#novatel-oem7-output)
-- [Trimble Alloy output](#trimble-alloy-output)
+NMEA 0183 v4.30 supersedes v4.11 and updates the full GNSS sentence suite for GPS, GLONASS, Galileo, BeiDou (BDS), QZSS, and NavIC (IRNSS). Review existing GNSS decoders against the 4.30 definitions when upgrading.
 
-## NMEA 0183 4.30 GNSS support
+### GNSS receiver identifiers and signal codes
 
-NMEA 0183 4.30 was published in December 2023 as the replacement for 4.11. It updates the full GNSS sentence suite for GPS, GLONASS, Galileo, BDS, QZSS, and NavIC.
+Version 4.30 adds GNSS receiver talker identifiers and sentence formatters. Use the expanded GNSS Identification Table in 4.30 for signal identification, including the RINEX observation codes.
 
-### Receiver identifiers and observation codes
+### GNSS integrity with `GIR`
 
-Version 4.30 adds Navigation Satellite System Receiver talker identifiers and sentence formatters. It also expands the GNSS Identification Table with RINEX observation codes. Replace fixed 4.11 lookup tables in parsers and emitters so new identifiers, formatters, and observation codes are accepted.
+`GIR` carries enhanced GNSS integrity information for applications that monitor the reliability of the navigation solution.
 
-### Added and expanded sentences
+### High-accuracy positioning with `GRP`
 
-- `GIR` provides enhanced GNSS integrity information.
-- `GRP` provides high-accuracy positioning information.
-- `GGC` and `GCF` improve GNSS support for autonomous platforms.
-- `GSN` provides comprehensive Satellite Based Augmentation System support.
-- `RLM` receives improved GNSS search-and-rescue support.
-- `SMV` carries SafetyNet vessel-in-distress information.
+`GRP` is the new sentence for high-accuracy GNSS positioning data.
 
-Do not reject these formatters solely because they are absent from a 4.11 table.
+### Autonomous-platform support with `GGC` and `GCF`
 
-## Emlid Reach output
+Version 4.30 adds `GGC` and `GCF` to support GNSS integration on autonomous platforms.
 
-### Default stream and talkers
+### Satellite-based augmentation with `GSN`
 
-Reach RS2/RS2+ defaults `GGA` to 5 Hz and `GSA`, `GST`, `GSV`, `RMC`, `VTG`, `ZDA`, and `EBP` to 1 Hz.
+`GSN` carries information for satellite-based augmentation systems (SBAS).
 
-`GGA`/`GST`/`RMC`/`VTG`/`ZDA`/`EBP` normally use the `GN` talker. `GSA` and `GSV` emit successive `GP`, `GL`, `GA`, and `GB` sentences. Selecting `GP` restricts output to GPS. Do not configure an output rate higher than the GNSS update rate.
+### GNSS search and rescue with `RLM`
 
-### EBP base position
+Version 4.30 improves GNSS search-and-rescue support through the `RLM` sentence.
 
-Emlid's custom `EBP` sentence carries RTK base latitude, longitude, and ellipsoidal altitude in metres.
+## Base position and the EBP streaming profile
+
+### `EBP` base-position sentence
+
+`GNEBP` reports the RTK base latitude and longitude in degrees and decimal minutes with separate hemisphere fields and a three-digit longitude degree prefix. The height is above the ellipsoid in metres.
 
 ```text
-$GNEBP,ddmm.mmmmmmm,N,dddmm.mmmmmmm,E,ellipsoid_altitude,M*hh
+$GNEBP,4807.0380000,N,01131.0000000,E,545.440,M*00
 ```
 
-## Fixposition GGA profiles
+### Default output in the `EBP` streaming profile
 
-### Solution-specific variants
+`GGA` defaults to 5 Hz. `GSA`, `GST`, `GSV`, `RMC`, `VTG`, `ZDA`, and `EBP` default to 1 Hz, with `GSA` and `GSV` cycling through `GP`, `GL`, `GA`, and `GB` and the others using `GN`. Position streaming settings can switch `GN` output to GPS-only `GP`, select sentences, and adjust rates up to the GNSS update rate.
 
-`NMEA-GN-GGA_GNSS` averages the time and position from GNSS1 and GNSS2, uses fix type, satellite count, and DOP from the better receiver, and is valid only when both receivers have a valid fix.
+## NMEA-GN-GGA source profiles
 
-`NMEA-GN-GGA_FUSION` uses Fusion time and position but retains GNSS-derived satellite and DOP data. Its quality follows the best GNSS state while GNSS is used; otherwise it reports dead reckoning or invalid according to Fusion state.
+### GGA talker migration in 2.102.3
 
-The GNSS, GNSS1, GNSS2, and Fusion variants are indistinguishable on the wire. Enable no more than one on a port.
+Release 2.102.3 aligned talker IDs with NMEA 0183 v4.11. The legacy `NMEA-GP-GGA_*` profiles can still carry multi-constellation data under `GP`, so that prefix alone does not establish a GPS-only fix.
 
-### Top-of-second and NTRIP forms
+### GGA source selection
 
-`NMEA-GN-GGA_GNSS1TOS` is a strict-NMEA, 1 Hz top-of-second GNSS1 sentence intended to pair with PPS for consumers such as gpsd or chrony. High-precision mode does not affect it.
+`NMEA-GN-GGA_GNSS1` and `NMEA-GN-GGA_GNSS2` expose individual receivers. `NMEA-GN-GGA_GNSS` requires valid fixes from both, averages their time and position, and takes fix type, satellite count, and DOP from the best receiver. The source suffix is absent from the transmitted sentence, so enable one GGA source per port.
 
-`NMEA-GN-GGA_NTRIP` is also strict. It uses system time and the most recent position from GNSS1, then GNSS2, then Fusion. It retains an old position for no more than 30 seconds.
+### Fusion GGA quality
 
-The NTRIP form deliberately synthesizes quality fields:
+`NMEA-GN-GGA_FUSION` uses fusion time and position and takes satellite count and DOP from the best GNSS receiver. It reports that receiver’s fix quality while fusion uses GNSS, `6` during dead reckoning, and `0` when fusion is invalid, including before initialization even if a receiver has a valid fix.
 
-| Position | Quality | Satellites | DOP |
-| --- | ---: | ---: | ---: |
-| unavailable | `0` | `0` | `99.99` |
-| available | `1` | `10` | `02.00` |
+### GGA height and precision in `NMEA-GN-GGA_*`
 
-Differential-age and station fields are null. This sentence is only a VRS-caster position report; never use it for navigation.
-
-### High-precision non-standard fields
-
-Optional high precision expands:
-
-- UTC from two to four fractional digits;
-- latitude/longitude from five to seven fractional minute digits;
-- altitude from one to four decimals; and
-- the satellite-count range from `00`–`12` to `00`–`99`.
-
-Unlike conventional GGA interpretation, altitude is above the ellipsoid and both geoid-separation fields are always null. Differential age approximates time since the last GPS MSM correction.
+These profiles report ellipsoidal height and leave both geoid-separation fields empty. Strict output uses two fractional second digits, five fractional minute digits, one height decimal, and satellite counts up to 12. High-precision output uses four, seven, and four decimal places respectively and allows counts up to 99, so a sentence can exceed the standard 82-character limit.
 
 ```text
-$GNGGA,hhmmss.ssss,ddmm.mmmmmmm,N,dddmm.mmmmmmm,E,q,sv,hdop,ellipsoid_altitude,M,,,diff_age,station*hh
+$GNGGA,090411.2001,4724.0179046,N,00827.0219436,E,4,30,99.99,459.4117,M,,,0.4,0000*36
 ```
 
-## NovAtel OEM7 output
+### Top-of-second messages for PPS
 
-### UTC before almanac and selected datum
+`NMEA-GN-GGA_GNSS1TOS` emits strict GGA at 1 Hz on the GNSS1 second boundary regardless of the high-precision setting. Use it or the corresponding `NMEA-GN-RMC_GNSS1TOS` or `NMEA-GN-ZDA_GNSS1TOS` with the GNSS1 PPS output.
 
-OEM7 emits `GPGGA` and `GPRMC` before it has a valid almanac. It derives UTC from default parameters and marks the separate `TIME` log as `WARNING`. Once almanac parameters are available, `TIME` becomes `VALID`.
+### GGA for NTRIP casters
 
-Both position sentences use the receiver's selected datum, which is not necessarily WGS 84.
+`NMEA-GN-GGA_NTRIP` emits strict GGA at 1 Hz using GNSS-synced system time and a position retained for up to 30 seconds, with priority GNSS1, GNSS2, then fusion. Use it to request a virtual reference station. Quality, satellite count, and DOP are synthetic (`1`, `10`, `02.00` with a position and `0`, `0`, `99.99` without one), and correction age and station ID are empty.
 
-### GGA quality extensions
+### GGA correction metadata
 
-NovAtel overloads the GGA quality indicator for correction services:
+In the `NMEA-GN-GGA_*` family, the ordinary correction-age field measures the approximate time since the last GPS MSM message, and the station ID is in `0000`–`1023`. On receivers with the `NMEATALKER` command, `GPGGA` instead caps reported correction age at 99 seconds and can return alphanumeric station IDs such as `TSTR`.
 
-- `1`: single point or converging TerraStar-L.
-- `2`: pseudorange differential, converged TerraStar-L, or converging TerraStar-C PRO/X.
-- `4`: RTK fixed.
-- `5`: RTK float or converged TerraStar-C PRO/X.
-- `6`: dead reckoning.
-- `7`: fixed manual input.
-- `8`: simulator.
-- `9`: WAAS.
+## Receivers with NMEATALKER and integrated GNSS/INS logs
 
-Use `BESTPOS` to disambiguate overloaded values. Correction age is capped at 99 seconds.
+### `NMEATALKER` changes constellation selection
 
-On SPAN receivers, GGA position comes from the GNSS+INS `BESTPOS` solution, while DOP values update only at 1 Hz.
-
-### NMEATALKER and constellation behavior
-
-`NMEATALKER` defaults to `GP`. That setting limits affected sentences to GPS information even when the receiver tracks other constellations.
+The factory default `NMEATALKER GP` restricts affected logs to GPS even when the receiver tracks other constellations. Use `AUTO` for multi-constellation output from `GPGLL`, `GPGRS`, `GPGSA`, `GPGST`, `GPGSV`, `GPRMC`, and `GPVTG`. With inertial integration off, a mixed solution uses `GN` except that `GPGSV` emits separate sentences with each constellation’s talker ID. `NMEABEIDOUTALKER` selects `GB` or `BD` for BeiDou.
 
 ```text
-NMEATALKER auto
+nmeatalker auto
+log gprmc ontime 1
 ```
 
-`AUTO` selects a single-constellation talker—`GP`, `GL`, `GA`, configurable `GB`/`BD`, `GI`, or `GQ`—and uses `GN` for a multi-constellation solution.
+### Inertial and fixed talkers under `AUTO`
 
-In a multi-constellation solution, `GSV` is the exception: it emits separate sentences under each constellation's talker rather than one `GN` sentence.
+With inertial integration enabled, affected logs use `IN` except `GPGSA`, `GPGRS`, and `GPHDT` use `GN` and `GPGSV` retains its per-constellation IDs. `GPGGA`, `GPALM`, and `GPZDA` retain `GP`, and `GLMLA` retains `GL`.
 
-The command affects `HDT`, `GLL`, `GRS`, `GSA`, `GST`, `GSV`, `RMC`, and `VTG`, but not `GGA` or `ZDA`. With SPAN enabled, affected talkers become `IN`, except `GSA`/`GRS`/`HDT` remain `GN` and `GSV` remains per-constellation.
+### `GPGGA` solution and DOP cadence
 
-## Trimble Alloy output
+On the integrated GNSS/INS receiver, `GPGGA` uses the `BESTPOS` solution, which can include INS. Check the `BESTPOS` position type to identify an INS solution, for which GGA DOP is calculated at 1 Hz even if the sentence is logged faster.
 
-Trimble Alloy output conforms to NMEA 0183 3.01. Enable it by sending a Configuration Toolbox application file containing NMEA output settings.
+### `GPGGA` and `GPRMC` UTC and datum
 
-Alongside common GNSS sentences, Alloy supports:
+These logs can emit UTC before a valid almanac is available, using default parameters while the `TIME` log reports `WARNING`. Use the `TIME` UTC status `VALID` to identify when real almanac parameters are in use. Both position logs use the receiver’s `DATUM` setting.
 
-- `DP` dynamic positioning;
-- `LLQ` Leica local position/quality; and
-- `PTNL` extensions: `AVR` moving-baseline attitude, `BPQ` base position/quality, `DG` L-band/beacon status, `EVT` event markers, `GGK`/`PJK` position and DOP, `PJT` projection type, `VGK` locator vectors, and `VHD` heading.
+### `GPGGA` quality codes for SBAS and PPP
+
+`9` represents WAAS/SBAS. For TerraStar-L PPP, `1` means converging and `2` means converged. For TerraStar-C PRO or TerraStar-X PPP, `2` means converging and `5` means converged. Read `BESTPOS` to distinguish these from single-point, differential, and RTK float fixes.
+
+### Extra-precision GGA log
+
+The standard log set follows the NMEA 0183 v3.01 format and exposes `GPGGALONG` for extra-precision fix data and undulation. `NMEAFORMAT` customizes `GPGGA`.
+
+## PTNL receiver serial configuration
+
+### Serial output configured through an application file
+
+For the receiver with the `PTNL,*` sentence set, create an application file with NMEA output settings in Configuration Toolbox and send it to the receiver. Its serial output follows NMEA 0183 v3.01 and includes `PTNL,AVR` for moving-baseline RTK, `PTNL,BPQ` for base position and quality, `PTNL,EVT` for event marks, and `PTNL,PJT` for projection type.
+
+## GNSS compass serial and Ethernet output
+
+### GNSS compass output settings
+
+The v4.10 GNSS compass sends serial output on the auxiliary port and multicasts Ethernet output to `239.192.0.4` whenever connected. Individual sentences can be disabled. `GPHDT` and `GPRMC` default to 8 Hz on both transports and are the only serial defaults. Ethernet also enables `$PASHR`, `$PFEC,GPatt`, and `$PFEC,GPhve` at 1 Hz. `GPHBT` runs more slowly and `TSS1` is disabled by default. The rate ceiling is 50 Hz and the usual minimum is 1 Hz, with exceptions for `GPHBT` and `TSS1`.

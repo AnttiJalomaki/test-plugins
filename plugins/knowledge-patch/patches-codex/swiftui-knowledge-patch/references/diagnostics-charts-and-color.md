@@ -1,28 +1,39 @@
 # Diagnostics, Charts, and Color
 
-## SwiftUI performance instrument
+## Charts and compilation
 
-Instruments 26's SwiftUI template requires a current OS to record a trace
-(swiftui-2025). It provides these lanes:
+### Function surfaces in three-dimensional charts (swiftui-2025)
 
-- Update Groups.
-- Long View Body Updates.
-- Long Representable Updates.
-- Other Long Updates.
+Use `SurfacePlot` inside `Chart3D` to compute z from x and y. Set the depth domain independently with `chartZScale(domain:)`.
 
-Orange and red events are progressively more likely to contribute to a hitch
-or hang. Open an update in Time Profiler to inspect its CPU work.
+```swift
+import Charts
+import SwiftUI
 
-Use the Cause & Effect graph when an ordinary SwiftUI call stack does not
-explain the work. The graph follows gestures, state changes, creation edges,
-and observation dependencies.
+Chart3D {
+    SurfacePlot(x: "x", y: "y", z: "z") { x, y in sin(x) * cos(y) }
+}
+.chartXScale(domain: -3 ... 3)
+.chartYScale(domain: -3 ... 3)
+.chartZScale(domain: -1 ... 1)
+```
 
-## Three-dimensional charts
+### Deeply branching Charts on older deployment targets (swiftui-2026)
 
-`Chart3D` hosts `SurfacePlot(x:y:z:)`. The chart-scale pattern extends to the
-depth axis through `.chartZScale(domain:)`.
+When a `Chart` closure with roughly ten or more branches times out while back-deploying below iOS 27, iPadOS 27, macOS 27, or visionOS 27, move the branches to an `@ChartContentBuilder` function returning `some ChartContent` and call that function from the chart closure.
 
-## Resolved HDR color
+## Color representation and accessibility
 
-`Color.ResolvedHDR` contains red, green, blue, and alpha components together
-with HDR headroom information for a displayable color.
+### Resolved HDR colors
+
+Use `Color.ResolvedHDR` to represent resolved RGBA components together with HDR headroom information.
+
+### Localized color names for accessibility
+
+Use the `accessibilityName:` interpolation to produce a localized description of a SwiftUI color, for example `.accessibilityLabel(Text("\(accessibilityName: swatchColor)"))`.
+
+## Development tools
+
+### Exporting SwiftUI coding skills (swiftui-2026)
+
+Run `xcrun agent skills export` with Xcode 27 to export its bundled SwiftUI coding skills as Markdown for use in other tools.

@@ -1,11 +1,17 @@
 # Project ecosystem
 
-## Hosting and delivery
+## Maintenance planning
 
-### Pagure repository migration
+### Maintenance window (CentOS Stream 10)
 
-Pagure is being sunset. Migrate repositories hosted there to GitLab or Fedora Forgejo.
+CentOS Stream 10 is expected to receive updates until 2030, with the exact end date tied to the end of RHEL 10 Full Support.
 
-### RDO release-format migration
+## Repository hosting and deployment formats
 
-RDO plans to move future releases from RPM packages to Source-to-Image releases because packaging resources are limited. Consumers of RPM repositories should prepare for a different delivery and deployment workflow. Continued community RPM packaging is possible but not assured.
+### Pagure repository migration (CentOS project news)
+
+Pagure is being retired. Migrate repositories hosted on Pagure to GitLab or Fedora Forgejo.
+
+### RDO release format (CentOS project news)
+
+RDO announced that future releases would move from RPM packages to Source 2 Image. Review deployment automation that expects RPMs for new RDO releases.

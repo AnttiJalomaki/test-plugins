@@ -8,217 +8,215 @@ metadata:
 ---
 
 
-# Shopware Knowledge Patch
+# Shopware compatibility guidance
 
-Use this skill for Shopware development, upgrades, extension compatibility,
-Store API or Admin API integration, Storefront customization, Administration
-customization, and deployment configuration. Start with the quick checks below,
-then open the task-specific reference before changing code or configuration.
+Load this skill when updating Shopware plugins, apps, Administration components,
+Storefront themes, API clients, commerce integrations or deployment configuration.
+Use the topic references for complete migration details, examples, conditions and
+source attribution. Keep feature-flag conditions and experimental status attached
+to the guidance when applying it.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Administration](references/administration.md) | Vite and Vue 3, Pinia, Meteor components, CMS and rule-condition extension points, notifications, dashboard, sourcemaps |
-| [Storefront](references/storefront.md) | ESI pagelets, route state, navigation, forms, snippets, accessibility, Twig, themes, cookies, feeds, images |
-| [APIs and integrations](references/apis-and-integrations.md) | Store API and Admin API contracts, MCP, translations, media downloads, sessions, integration ACLs, OpenAPI |
-| [Data and search](references/data-and-search.md) | DAL contracts, criteria, indexing, product streams, Elasticsearch/OpenSearch, cache keys, SEO, entities |
-| [Extensions and framework](references/extensions-and-framework.md) | Plugins, apps, custom fields, scheduled tasks, Symfony, Composer, exceptions, hooks, configuration |
-| [Operations and infrastructure](references/operations-and-infrastructure.md) | Platform baseline, cache, queues, Redis, Varnish, filesystems, PaaS, JWT, Shopware Services, CLI setup |
-| [Commerce and documents](references/commerce-and-documents.md) | Payments, orders, customers, rules, addresses, tax providers, documents, ZUGFeRD, measurements |
+| [Administration](references/administration.md) | Component builds, native-setup SFCs, stores, translations, Rule Builder, CMS, media and order interfaces |
+| [APIs and integrations](references/apis-and-integrations.md) | Authentication, ACLs, OAuth, Store API schemas and sessions, MCP, webhooks and app requests |
+| [Commerce and documents](references/commerce-and-documents.md) | Carts, payments, shipping, customers, rules, mail, GARAN, document v2 and ZUGFeRD |
+| [Data and search](references/data-and-search.md) | DAL writes, cloning, criteria, result wrappers, product streams, indexing, search and exports |
+| [Extensions and framework](references/extensions-and-framework.md) | Plugin and app lifecycle, custom fields, configuration, framework APIs, XML and feature flags |
+| [Operations and infrastructure](references/operations-and-infrastructure.md) | Installation, dependencies, media storage and validation, services, translations, caching, queues and telemetry |
+| [Storefront](references/storefront.md) | Routing, SEO, headless URLs, Twig, forms, cookies, accessibility, themes and JavaScript extensions |
 
-## Breaking-change triage
+## Breaking changes and deprecations
 
-### Administration build and state
+### API visibility, permissions and integration identity
 
-- Migrate custom Administration builds from `webpack.config.js` to
-  `vite.config.js` and distribute a 6.7-specific build.
-- Native Vue 3 is in use and components are async by default. Guard template
-  refs or use `@vue:mounted`.
-- Core state uses `Shopware.Store`; register Pinia stores with
-  `Shopware.Store.register()` and mutate state in actions.
-- Replace migrated `sw-*` basic components with their `mt-*` equivalents and
-  account for their changed value, event, and prop contracts.
+Admin API and Store API criteria and App Scripts using `services.repository`
+or `services.store` apply the caller's API scope.
+In 6.7, invisible associations, their nested criteria and field selections through
+them are ignored; debug mode emits deprecations. Remove those paths before 6.8,
+when they fail with HTTP 400 and `FRAMEWORK__ACCESSOR_NOT_ALLOWED`.
+Entity aggregations in the Admin API and App Scripts require read access to
+the aggregated entity.
 
-See [Administration](references/administration.md).
+Standard integrations using `sw-app-user-id` retain their integration identity
+and intersect permissions with the named user's ACL privileges. Unknown or
+inactive users return HTTP 403 with `FRAMEWORK__APP_USER_NOT_FOUND`.
+Routes for the signed-in Administration user require direct user authentication;
+integrations receive `FRAMEWORK__API_EXPECTED_USER`.
+See the API reference for action-specific privileges and user-write restrictions.
 
-### Storefront chrome and extension points
+### Media writes and upload validation
 
-- Store API `Cached*Route` decorators are removed.
-- Header and footer now render through `/header` and `/footer` ESI requests,
-  with new layout entry points and `base_esi_header` / `base_esi_footer`.
-- Header/footer data belongs in their pagelet loaders and loaded events, not
-  `GenericPageLoader`, `Page`, or `ErrorTemplateStruct`.
-- Use `activeRoute`, `window.activeRoute`, and `.is-active-route-*` instead of
-  the former controller/action state.
+Set `media.private` at creation; changing its stored value is rejected.
+Use upload actions or presigned uploads for files in shop storage.
+Admin API and Sync API writes of relative paths or `null` to `media.path` or
+`media_thumbnail.path` fail with `CONTENT__MEDIA_ILLEGAL_PATH`.
+External links require a plain absolute HTTP or HTTPS URL with a host.
 
-See [Storefront](references/storefront.md).
+Public HTML uploads are excluded by default; private HTML remains accepted.
+Regular and presigned uploads require the extension to match HTML, XHTML, SVG
+or other XML content. Grant `media:update` for presign and finalize actions,
+plus `media:create` when preparing a new record without `mediaId`.
+See operations for filename validation, clone overwrites, cleanup and CSP details.
 
-### Payment and customer contracts
+### XML parsing and Twig mutations
 
-- Extend `AbstractPaymentHandler`; the former sync, async, prepared, refund,
-  and recurring handler interfaces are deprecated.
-- App manifests use `manifest-3.0.xsd` and `pay-url` rather than `capture-url`.
-- Payment and shipping API writes and plugin installers must supply a stable
-  `technicalName`.
-- Customer default-payment behavior is removed in favor of the last-used or
-  current method.
+Use `Shopware\Core\Framework\Util\XmlParser` for extension-supplied XML.
+It rejects document type declarations; empty, missing or malformed extension XML
+raises `UtilException` with `UTIL__XML_PARSING_FAILED` and HTTP 400.
+Request or context mutations in Twig fail with `FRAMEWORK__TWIG_METHOD_CALL_NOT_ALLOWED`.
+Move mutations into PHP, for example an event subscriber. Templates can still read
+values and call `addExtension()` or `addArrayExtension()`.
 
-See [Commerce and documents](references/commerce-and-documents.md).
+Migrate Symfony service, route and package XML before 6.8 to PHP configurators or
+YAML. App manifests, `config.xml` and `custom-fields.xml` retain their XML formats.
+See the framework and Storefront references for these separate changes.
 
-### DAL and extension definitions
+### DAL result wrappers and clone overwrites
 
-- Plugin `Resources/config/entities.xml` custom entities are unsupported; use
-  an `EntityDefinition` or attribute entities.
-- Many-to-many mapping definitions must declare foreign-key fields, and
-  `EntityExtension::getEntityName()` is mandatory.
-- Search-result wrappers are separating from collections. Call collection
-  methods on `$result->getEntities()` and iterate `searchResult.entities`.
-- `Criteria::excludeFields()` can omit storage columns without returning
-  partial entities, but cannot be combined with `addFields()`.
+Use `$result->getEntities()` for collection methods and
+`{% for entity in searchResult.entities %}` in Twig.
+In 6.8, `EntitySearchResult` loses its `EntityCollection` parent, while
+`ProductListingResult` and `ProductReviewResult` become separate result types.
+Retain the constructor's `$entity` argument and `getEntity()`; the name becomes
+readonly and `setEntity()` is deprecated. Use `ProductListingResult::fromSearchResult()`
+and `ProductReviewResult::fromSearchResult()` for their respective wrappers.
 
-See [Data and search](references/data-and-search.md).
+Clone actions validate explicit overwrites, including nested associations,
+translations and extensions. The root needs create permission; associated
+overwrites need create for new records or update for existing records.
+Copied source values need no additional association write privilege.
+See the data reference for wrapper removals, cloning and write-protection details.
 
-### Cache, queues, and infrastructure
+### Administration migration points
 
-- Cache invalidation is delayed through the `shopware.invalidate_cache`
-  scheduled task; the prior delay switch is removed.
-- Under `WEBHOOKS_REWORK`, explicitly consume the `webhook` transport or
-  deliveries accumulate.
-- Varnish requires XKeys; cache tags can no longer be stored in Redis.
-- Redis DSNs now belong to named connections, and dependent configuration uses
-  `connection` keys rather than `dsn` or `url`.
-- JWTs use only `APP_SECRET`, which must contain at least 32 characters.
+Move build customizations from `webpack.config.js` to `vite.config.js` and publish
+a separate Administration plugin build for 6.7. Use `Shopware.Store.get()` for
+built-in stores and `Shopware.Store.register({ id, state, getters, actions })`
+for new Pinia stores. Check refs or wait for `@vue:mounted` before using components.
 
-See [Operations and infrastructure](references/operations-and-infrastructure.md).
+`$tc()`, root `$tc()` and `Shopware.Snippet.tc()` remain available in 6.8 and are
+scheduled for removal in 6.9. Migrate to `$t(key, namedParameters, plural)` and
+`Shopware.Snippet.t()`; use `$t(key, plural, { locale })` for a locale override.
+`sw-empty-state` also remains in 6.8 and is removed in 6.9.
+See Administration for Meteor markup, removed blocks and migration tooling.
 
-## High-use migration recipes
+### Cache, sessions and worker migration
 
-### Create a minimal plugin
+The separate Store API route cache and its `Cached*Route` classes were removed.
+Update decorators and services to use the underlying routes. Cache invalidation
+is delayed by default; send `sw-force-cache-invalidate: 1` for an API write
+requiring immediate invalidation.
 
-```bash
-bin/console plugin:create MyPlugin MyNamespace --no-scaffold
-```
+With `CACHE_REWORK` or `v6.8.0.0` active, cacheable reads omit `sw-context-token`.
+Keep the current token unless a response supplies a replacement.
+When enabling `WEBHOOKS_REWORK` in 6.7, or using its default in 6.8, consume
+`webhook` explicitly and prepend it to overridden `shopware.admin_worker.transports`.
+See APIs for rollback and deduplication; see operations for cache configuration.
 
-`--no-scaffold` creates only the required plugin skeleton.
+### Payment, order and document extension migration
 
-### Validate foreign keys for MySQL 8.4
+Implement `AbstractPaymentHandler` instead of legacy payment interfaces.
+Use `supports()` for refunds and recurring payments, and fetch payment data using
+the supplied order transaction ID. Payment and shipping writes require `technicalName`.
+Use `order.primaryOrderDelivery` and `order.primaryOrderTransaction` instead of
+inferring the primary records from collection order.
 
-`dal:validate` rejects a foreign key that does not reference a complete primary
-or unique key. Versioned entities commonly need the missing `version_id`.
-Temporarily tolerate a constraint during migration with:
+Document v2 is experimental behind `DOCUMENT_GENERATION_REWORK` in 6.7, becomes
+the default and stable in 6.8, and retains legacy APIs until their planned 6.9 removal.
+Move document classes and service references to the documented `DocumentV2`
+namespaces; download decorators target
+`Shopware\Core\Checkout\DocumentV2\SalesChannel\DocumentRoute`.
+See commerce for formats, lifecycle hooks, class aliases and renderer contracts.
 
-```bash
-bin/console dal:validate --tolerate-foreign-key=constraint_name
-```
+## Frequently used extension features
 
-### Opt into production sourcemaps
+### Declarative custom fields and scheduled tasks
 
-Set `GENERATE_SOURCEMAPS=true` together with `NODE_ENV=production`:
+Put app or plugin custom field sets in `Resources/config/custom-fields.xml` for
+install, update and uninstall management. In apps, the file takes precedence over
+inline manifest custom fields, which are deprecated for removal in 6.8.
+Add `<include-in-search>true</include-in-search>` within a field to enable search
+on creation; the default is `false`.
 
-```bash
-GENERATE_SOURCEMAPS=true NODE_ENV=production composer build:js:admin
-GENERATE_SOURCEMAPS=true NODE_ENV=production composer build:js:storefront
-```
+Handlers tagged `messenger.message_handler` receive a `ScheduledTaskExecutor`.
+Call `setScheduledTaskExecutor()` for manually constructed handlers.
+For custom timing, implement `DynamicallyScheduledTaskHandler`; returning `null`
+from `getNextExecutionTime()` uses `now + runInterval`.
+See extensions for complete namespaces, signatures and examples.
 
-Other production values keep sourcemaps disabled; non-production builds always
-generate them.
+### Administration SFCs and shared data
 
-### Consume and roll back webhook transport
+Native-setup extension SFCs are experimental. Use `<script setup>` and the
+appropriate `swDefinePublic()` or `swDefineOverride()` marker; overrides require
+a native-setup base and access its state with `useSwPreviousState()`.
+`codemod:sfc-migration` previews changes read-only; `--write` creates validated drafts.
 
-With `WEBHOOKS_REWORK` enabled, consume `webhook` explicitly, preferably before
-the other transports:
+Repository searches can share cached data through a stable `cacheKey` and
+millisecond `ttl`; `forceReload: true` refreshes a read.
+The `shopware:*` virtual modules stabilize in 6.8, while composable imports from
+`shopware:composables` require `shopware/administration >=6.7.16.0` and remain
+experimental until 6.9. See Administration for import and override examples.
 
-```bash
-bin/console messenger:consume webhook async low_priority
-```
+### Store API extensions, sessions and order availability
 
-For rollback, stop webhook workers and run:
+Core Store API route extensions expose `onPre()`, `onPost()` and `onError()` for input,
+result and fallback handling. Existing route decorators continue to work.
+For embedded clients sharing cart and login, send the Storefront session cookie,
+`sw-access-key` and `sw-context-source: session`, without `sw-context-token`.
+Keep `sw-context-source` out of allowed CORS headers.
 
-```bash
-bin/console webhook:drain-to-async
-```
+Pass `orderId` to `/store-api/payment-method`, `/store-api/shipping-method` or
+`/store-api/checkout/gateway` for availability based on the order's stored data.
+Paying an existing order requires **Allow payment change after checkout**, including
+for payment methods using their own JavaScript buttons.
+See APIs and commerce for context restoration, errors and response schemas.
 
-Draining can redeliver messages, so receivers must deduplicate using
-`X-Shopware-Event-Id` or body `eventId`. Recover crashed rows left as `running`
-before draining.
+### MCP integrations
 
-### Flush delayed cache invalidations
+MCP classes remain experimental until 6.8. After upgrading to 6.7.14.0, remove
+`MCP_SERVER`; both endpoints are reachable when `symfony/mcp-bundle` is installed.
+Unset user and integration allowlists grant zero capabilities; only administrator
+users bypass the allowlist. Give extension tools their own group because
+`discovery` is reserved for the three core discovery tools.
 
-- Use `sw-force-cache-invalidate: 1` for a critical Admin API write.
-- Run `cache:clear:delayed` or call `DELETE /api/_action/cache-delayed` to flush
-  queued tags.
-- Run `cache:watch:delayed` to inspect queued tags.
+Use `mcp.server.admin` and `mcp.server.store_api` for the separate servers.
+Update or reinstall apps with MCP capabilities after the migration to generic app
+feature storage. See APIs for SDK schema requirements, browser origins, toolset
+selection, privileges, rate limits and expiring large-result links.
 
-### Configure a custom Storefront route name
+### Headless rendering, SEO and GARAN
 
-Allowlist route names that do not use the `frontend`, `widgets`, or `payment`
-prefixes:
+Mark external storefront domains with `sales_channel_domain.is_external_storefront`
+for headless SEO URLs. `sw-include-seo-urls` populates headless product, category
+and landing-page URLs; include that header in custom cache keys or honor `Vary`.
+The resolved snippet endpoint is experimental and planned to stabilize in 6.8.
 
-```yaml
-storefront:
-  router:
-    allowed_routes: [swag.test.foo-bar]
-```
+Read `order.lineItems[].payload.garanLabel` for the label shown at purchase,
+falling back to the current product label on older orders without that key.
+Use the version-specific custom mail guidance for `garanLabels`, inline PNGs
+and guarantee terms attachments. See Storefront and commerce for templates.
 
-### Exclude heavy DAL fields
+## Deployment and operational checks
 
-```php
-$criteria->excludeFields(['description', 'keywords']);
-```
+Use 6.7.16.2 for Composer installs and updates on the 6.7 line: earlier affected
+releases have no installable Twig version under the documented conflict constraints.
+Declare `doctrine/inflector`, `symfony/monolog-bridge` or
+`symfony/proxy-manager-bridge` in an extension's `composer.json` if it uses them.
 
-Excluded properties keep their typed entity defaults. Unknown, required, or
-write-protected top-level fields cannot be excluded.
+Run `bin/console dal:validate` to check attribute entities and MySQL 8.4 foreign
+keys. Referenced keys must be complete primary or unique keys, often including
+`version_id`. Run `bin/console es:index` to populate `product.price` in existing
+Elasticsearch indices after deployment.
 
-### Configure read-only deployments
+For immutable translation deployments, enable `shopware.translation.use_local_filesystem`,
+run `bin/console translation:download` at build time and ship `var/translation`.
+Disable the translation scheduled task when updates are build-only.
+Use offline installation when creating records from pre-provisioned files.
 
-Set a non-empty value to bypass web-installer and `install.lock` checks and
-avoid writes to the project root and public `.htaccess`:
-
-```bash
-SHOPWARE_SKIP_WEBINSTALLER=1
-```
-
-### Update installed translations
-
-The daily `translation.update` task performs the same refresh as
-`translation:update` and `POST /api/_action/translation/update`. Disable it
-with:
-
-```bash
-bin/console scheduled-task:deactivate translation.update
-```
-
-When no translations are installed, the task makes no remote request.
-
-### Start a local Shopware CLI project
-
-With Docker and Shopware CLI installed:
-
-```bash
-shopware-cli project create mystore
-cd mystore
-make up
-make setup
-```
-
-The generated default serves the Storefront at `http://127.0.0.1:8000`, the
-Administration at `http://127.0.0.1:8000/admin`, and uses `admin` / `shopware`.
-
-## Task routing
-
-- For a template, component, or Administration override, read
-  [Administration](references/administration.md) or
-  [Storefront](references/storefront.md) before selecting an extension point.
-- For routes, schemas, ACLs, webhooks, MCP, translations, or media transfer,
-  read [APIs and integrations](references/apis-and-integrations.md).
-- For DAL definitions, queries, indexing, product streams, search, and cache
-  relevance, read [Data and search](references/data-and-search.md).
-- For plugin/app lifecycle, framework APIs, exceptions, constraints, custom
-  fields, and scheduled handlers, read
-  [Extensions and framework](references/extensions-and-framework.md).
-- For workers, caching, filesystems, hosting, environment variables, Redis,
-  Varnish, or service reconciliation, read
-  [Operations and infrastructure](references/operations-and-infrastructure.md).
-- For checkout, payments, customers, orders, rules, addresses, documents, or
-  units, read [Commerce and documents](references/commerce-and-documents.md).
+Compiled theme cleanup uses scheduled retirement in 6.7.15.1. Remove the
+deprecated `--no-cleanup` switch from deployment scripts; it has no effect.
+Merge the updated Shopware section from `.htaccess.dist` into deployments that
+lack update markers. See operations and Storefront for storage and cleanup details.

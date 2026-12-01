@@ -1,50 +1,81 @@
 # SSR and observation conversion
 
-## RTCM SSR correction groups
+## IGS SSR product message dispatch
 
-State-space representation separates satellite orbit, clock, signal bias, ionosphere, and troposphere errors instead of embedding their combined effect in user-specific observation-space corrections.
+The IGS SSR 1.00 mapping assigns `IM021`–`IM027` to GPS, `IM041`–`IM047` to GLONASS,
+`IM061`–`IM067` to Galileo, and `IM101`–`IM107` to BeiDou. Within each set, suffixes
+`1`–`7` identify orbit, clock, combined orbit and clock, high-rate clock, code bias,
+phase bias, and user range accuracy in that order. `IM201` carries ionospheric VTEC
+spherical harmonics.
 
-- Phase 1 groups orbit, clock, and code bias.
-- Phase 2 adds phase bias and vertical ionosphere.
-- Phase 3 adds slant ionosphere and troposphere.
+In the guide's comparison to RTCM 10403.3, the RTCM equivalents for orbit, clock,
+combined, high-rate clock, code bias, and user range accuracy are `1057, 1058, 1060,
+1062, 1059, 1061` for GPS and `1063, 1064, 1066, 1068, 1065, 1067` for GLONASS. The
+guide marks phase bias, Galileo and BeiDou SSR, and `IM201` as undefined in that RTCM
+comparison.
 
-A global stream containing only earlier groups can support dual-frequency static PPP. Without detailed regional atmospheric corrections, it does not replace a VRS-style service for single-frequency or kinematic users.
+## Historical demo5 PPP correction coverage
 
-## SSR message-number families
+The 2018 RTKLIB demo5 changes enabled Phase 1 satellite orbit, clock, and code-bias
+corrections for PPP. The example feed `CLK93` also carried Phase 2 phase biases and
+vertical ionosphere corrections, which that build left unused, and omitted Phase 3
+regional slant-ionosphere and troposphere corrections.
 
-RTCM assigns parallel six-message SSR blocks for orbit, clock, code bias, combined orbit/clock, URA, and high-rate clock corrections:
+## Configure SSR inputs for static PPP
 
-```text
-1057–1062  GPS       1063–1068  GLONASS
-1240–1245  Galileo   1246–1251  QZSS
-1252–1257  SBAS      1258–1263  BeiDou
-1264       spherical-harmonic ionosphere correction
-1265–1270  phase bias for GPS, GLONASS, Galileo, QZSS, SBAS, BeiDou
+Supply receiver observations and the SSR correction stream separately, and include the
+broadcast navigation file for post-processing. In the 2018 example, select
+**PPP-Static**, set the satellite antenna file to `ngs14.atx`, and match **Satellite
+Ephemeris/Clock** to the orbit reference point using **Broadcast+SSR APC** for antenna
+phase center or **Broadcast+SSR CoM** for center of mass.
+
+The APC example used these settings for dual-frequency ionosphere correction and zenith
+tropospheric delay estimation. The demonstrated build ran float PPP and ignored
+ambiguity-resolution settings.
+
+```ini
+pos1-sateph=brdc+ssrapc
+pos1-ionopt=dual-freq
+pos1-tropopt=est-ztd
 ```
 
-## RTKLIB SSR PPP inputs and reference point
+## PPP day-boundary correction (February 2026 update)
 
-Combine receiver observations with the SSR correction stream and, for post-processing, navigation data. Use `pos1-sateph=brdc+ssrapc` for corrections referenced to the satellite antenna phase center. Select Broadcast+SSR CoM for center-of-mass corrections. A reference-point mismatch misapplies the orbit correction.
+For PPP discontinuities at a day boundary, enable **DBCorr** in the GUI or set
+`pos1-posopt6=on` in the configuration.
 
-```text
-solution mode       PPP-Static
-pos1-sateph         brdc+ssrapc
-ionosphere          dual-freq
-troposphere         est-ztd
-```
+## Replacement mountpoints for historical CLK streams
 
-Classic RTKLIB PPP does not resolve ambiguities, so ambiguity-resolution settings are ignored. Enable GUI option `DBCorr`, or `pos1-posopt6` in a configuration file, to correct SSR PPP anomalies at the day boundary.
+The 2020 migration replaced `CLK90` and `CLK92` with `SSRC00CNE0`, and `CLK91` and
+`CLK93` with `SSRA00CNE0`.
 
-## Loss in legacy observation conversion
+## Relay TLS-only SSR feeds to RTKNAVI
 
-Conversion to legacy 1002/1010 is not lossless. Pseudorange is quantized to 0.02 m, carrier phase to 0.5 mm, and epochs to 1 ms. Doppler and the half-cycle-invalid indication are absent. MSM5/MSM7 can preserve Doppler and MSM can preserve half-cycle state, but MSM epoch resolution is still 1 ms.
+Pull the mountpoint with BNC and publish its raw RTCM3 output on a local TCP port under
+**Miscellaneous**. Point the RTKNAVI **Correction** input at that port on `localhost`
+and check for decoded updates in the **RTCM SSR/(3) Corrections** monitor.
 
-## Consistent epoch rounding
+## Preserve observation consistency at millisecond epochs
 
-An off-grid u-blox `RXM-RAWX` epoch such as `50.999584` can round to `51.000` in RTCM and prevent RTKLIB from fixing when observables remain unchanged. Shift the time tag, pseudorange, and carrier phase consistently. Classic RTKLIB's `-TADJ` path covered `RXM-RAW`, not `RXM-RAWX`.
+Legacy observations and MSM, including MSM7, encode epoch time in 1 ms steps. Before
+encoding an off-grid receiver epoch, apply the clock shift to pseudorange in metres and
+to carrier phase in cycles using the speed of light and the signal frequency,
+respectively, so both observables agree with the rounded time tag.
 
-The round-number timestamps in `TRK_MEAS` avoid that quantization case, but these measurements lack GLONASS inter-channel frequency-delay compensation and are not a drop-in replacement for `RXM-RAWX`.
+## Historical RTKLIB time-tag adjustment support
 
-## Bridge an SSL-only Ntrip stream
+The older RTKLIB decoder described in the 2017 discussion supported `-TADJ` for
+`RXM-RAW` only. The reported round-trip conversion through RTCM required a fix to how
+the adjustment handled invalid carrier-phase observations.
 
-When RTKLIB cannot directly consume an SSL Ntrip caster, use BKG BNC to fetch it and republish the raw RTCM 3 stream on a local TCP port. Configure RTKNAVI's correction input as a TCP server at `localhost:<port>`. Verify decoded corrections in the `RTCM SSR/(3) Corrections` monitor.
+## GLONASS compensation in receiver raw messages
+
+The sampled `TRK_MEAS` time tags were already millisecond-aligned, but that output
+lacked the GLONASS inter-channel delay compensation carried by `RXM-RAWX`. Substituting
+it to avoid epoch rounding can therefore change the GLONASS measurements.
+
+## Base coordinates for STR2STR-generated 1005
+
+When STR2STR generates `1005`, supply the base coordinates in its command-line options.
+The reported RTKRCV decoding of latitude −90°, longitude 0°, and height about −6,373,187
+m indicated an all-zero ECEF position.

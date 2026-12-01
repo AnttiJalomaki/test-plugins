@@ -1,212 +1,198 @@
 ---
 name: h3-geospatial-knowledge-patch
 description: H3
-version: "4.5.0"
+version: "4.6.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# H3 Geospatial
 
-Load this skill when implementing or reviewing H3 polygon conversion, grid
-traversal, index construction or inspection, directed-edge handling, command-line
-automation, or native-library integration.
 
-Check the project's H3 version and binding before applying an API name. Equivalent
-operations often have different names, argument shapes, return types, and
-availability across C, JavaScript, Java, Python, Go, DuckDB, and the `h3` CLI.
+# H3 geospatial compatibility
+
+Load this skill when working with H3 polygon coverage and outlines, grid
+traversal, index inspection and construction, directed edges, shell commands,
+or native library integration. Consult the topic references for complete
+binding signatures, allocation examples, and output formats.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [references/polygon-conversion.md](references/polygon-conversion.md) | Experimental polygon containment, binding names, C allocation, conversion errors, cleanup |
-| [references/traversal-and-indexes.md](references/traversal-and-indexes.md) | Pentagon-safe rings, digit inspection, cell construction, validation, paths, directed edges |
-| [references/cli-and-build-integration.md](references/cli-and-build-integration.md) | Scriptable CLI, region input/output, CMake install layout, pkg-config |
+| [Polygon conversion](references/polygon-conversion.md) | Experimental containment modes and bindings, sizing, linked polygon errors and cleanup, Python outlines, area and latitude corrections |
+| [Traversal and indexes](references/traversal-and-indexes.md) | Pentagon-safe rings, unsafe disk layouts, grid paths, digits, construction, validation, faces, directed edges and vertices |
+| [CLI and build integration](references/cli-and-build-integration.md) | Polygon and edge commands, index output, argument errors, library installation, pkg-config, custom allocators |
 
-## Quick reference
+## Compatibility corrections
 
-### Handle polygon-conversion failures explicitly
+### C index-digit output type
 
-`cellsToLinkedMultiPolygon` has deterministic failure categories:
+The inspection reference declares the output parameter of `getIndexDigit` as
+`int *`. Match the output variable's type to the declaration in your installed
+`<h3api.h>`.
 
-- invalid cells return `E_CELL_INVALID`;
-- cells at mixed resolutions return `E_RES_MISMATCH`;
-- duplicate cells return `E_DOMAIN`.
+### C polygon conversion and cleanup
 
-Do not depend on partially produced or undefined output for these cases. Validate
-or propagate the returned `H3Error`.
+In H3 4.5.0, `cellsToMultiPolygon` is internal to the C library. C callers use
+the public `cellsToLinkedMultiPolygon` to convert cells to polygon outlines.
+Check its return code before using the output polygon:
 
-`destroyLinkedMultiPolygon` is idempotent. Cleanup code may safely call it twice,
-which makes a single cleanup path practical after either success or failure.
+| Input problem | Error |
+| --- | --- |
+| Invalid cells | `E_CELL_INVALID` |
+| Mixed resolutions | `E_RES_MISMATCH` |
+| Duplicate cells | `E_DOMAIN` |
 
-### Do not assume grid paths are directional
+`destroyLinkedMultiPolygon` is safe to call twice on the same linked multipolygon.
 
-`gridPathCells` accepts endpoints in either direction. Code does not need to
-preorder a pair merely to make the path operation succeed.
+### Shell parsing and errors
 
-### Prefer safe rings around pentagons
+- `h3 stringToInt` preserves all 16 hexadecimal digits, including directed-edge
+  and vertex indexes.
+- `h3 gridDistance` prints grid steps in decimal; parse the output in base 10.
+- Unknown arguments, missing required arguments, and missing or unparseable
+  argument values cause the `h3` executable to exit with a nonzero status.
+- `areNeighborCells` and `isValidDirectedEdge` default to JSON booleans; use
+  `-f numeric` for `1` or `0`.
 
-Use `gridRing` when pentagon distortion may be encountered. It returns cells at
-exactly distance `k` and falls back to a more memory-intensive algorithm when the
-fast unsafe algorithm cannot continue.
+### Sizing and numerical corrections
 
-```js
-const ring = h3.gridRing('85283473fffffff', 1);
-```
+`maxPolygonToCellsSizeExperimental` can estimate very thin or degenerate
+polygons without the previously unbounded runtime, including polygons whose
+vertices all lie on the same latitude. The unreleased fix for
+`maxPolygonToCellsSize` avoids signed integer overflow when summing input
+polygon vertex counts.
 
-Use `gridRingUnsafe` only when its pentagon failure behavior is acceptable.
+Passing a negative `k` to `gridRing` no longer causes an out-of-bounds write.
+`compactCells` handles large resolution-1 sets, including the complete grid
+at that resolution.
 
-In C:
+`cellAreaRads2`, `cellAreaKm2`, and `cellAreaM2` correct an underestimate for
+antimeridian-crossing cells; at resolutions 12 and finer, affected areas could
+previously be several percent too small. `cellToLatLng` and `cellToBoundary`
+return latitudes accurate to within a few units in the last place, including
+near the poles.
 
-1. Allocate a zeroed `H3Index` array sized by `maxGridRingSize`.
-2. Call `gridRing(origin, k, out)`.
-3. Ignore zero entries left when the actual ring is smaller than the maximum.
+## Experimental polygon coverage
 
-See [references/traversal-and-indexes.md](references/traversal-and-indexes.md)
-for binding and CLI names.
+Use `polygonToCellsExperimental` for center, full-containment, overlap, or
+bounding-box-overlap coverage. The C flags are:
 
-### Reverse directed edges directly
+| Mode | C flag | Value |
+| --- | --- | --- |
+| Cell centers | `CONTAINMENT_CENTER` | 0 |
+| Fully contained cells | `CONTAINMENT_FULL` | 1 |
+| Cells overlapping at any point | `CONTAINMENT_OVERLAPPING` | 2 |
+| Cells whose bounding boxes overlap | `CONTAINMENT_OVERLAPPING_BBOX` | 3 |
 
-Use `reverseDirectedEdge` to swap a directed edge's origin and destination:
+Include `<h3api.h>` for the public `ContainmentMode` enum. In C, call
+`maxPolygonToCellsSizeExperimental` with the same polygon, resolution, and flag
+to obtain an upper bound. Allocate a zeroed `H3Index` buffer and pass its
+capacity in elements to `polygonToCellsExperimental`. Both return `E_SUCCESS`
+on success. The sizing helper is exposed in C.
 
-```js
-const reversed = h3.reverseDirectedEdge('115283473fffffff');
-// '115283477fffffff'
-```
+Binding mode names and argument order differ; use the complete mapping in
+[Polygon conversion](references/polygon-conversion.md). Python and DuckDB use
+`center`, `full`, `overlap`, and `bbox_overlap`; Python defaults to `center`.
+The shell polygon fill command is the center-based `h3 polygonToCells`.
 
-The C API reports an error if its input is not a valid directed edge:
+## Grid traversal
 
-```c
-H3Error reverseDirectedEdge(H3Index edge, H3Index *out);
-```
+### Rings through pentagon distortion
 
-Other binding names are Java `reverseDirectedEdge`, Python
-`reverse_directed_edge`, Go `edge.Reverse()`, DuckDB
-`h3_reverse_directed_edge`, and CLI
-`h3 reverseDirectedEdge -e <edge>`.
-
-### Choose polygon containment deliberately
-
-`polygonToCellsExperimental` provides a memory-efficient polygon fill and four
-containment rules:
-
-| C flag | Value | Selection rule |
-| --- | ---: | --- |
-| `CONTAINMENT_CENTER` | 0 | Cell center is inside |
-| `CONTAINMENT_FULL` | 1 | Entire cell is inside |
-| `CONTAINMENT_OVERLAPPING` | 2 | Cell overlaps the polygon |
-| `CONTAINMENT_OVERLAPPING_BBOX` | 3 | Cell bounding box overlaps |
-
-JavaScript selects the flag from `POLYGON_TO_CELLS_FLAGS`:
-
-```js
-const polygon = [
-  [37.813319, -122.408987],
-  [37.719806, -122.354474],
-  [37.815157, -122.479877]
-];
-
-const cells = h3.polygonToCellsExperimental(
-  polygon,
-  7,
-  h3.POLYGON_TO_CELLS_FLAGS.containmentOverlapping
-);
-```
-
-Python and DuckDB use the strings `center`, `full`, `overlap`, and
-`bbox_overlap`; `center` is the default.
-
-For C, use the same polygon, resolution, and flags for the size and fill calls.
-Allocate a zeroed array before filling it:
-
-```c
-H3Error maxPolygonToCellsSizeExperimental(
-    const GeoPolygon *polygon, int res, uint32_t flags, int64_t *out
-);
-H3Error polygonToCellsExperimental(
-    const GeoPolygon *polygon, int res, uint32_t flags,
-    int64_t size, H3Index *out
-);
-```
-
-The C size helper is not exposed in the JavaScript, Java, Python, Go, or DuckDB
-bindings. See
-[references/polygon-conversion.md](references/polygon-conversion.md) before
-porting code between bindings.
-
-### Inspect and construct indexes
-
-`getIndexDigit(index, res)` reads the digit for a resolution position from a
-cell, directed edge, or vertex. Positions start at 1 for resolution 1. For a
-valid cell, a position beyond the cell's resolution returns unused digit `7`.
-
-```js
-const digit = h3.getIndexDigit('85283473fffffff', 2); // 7
-```
-
-`constructCell` performs the inverse operation for cells: supply a base-cell
-number and resolution-ordered digits. JavaScript can infer the resolution from
-the digit count or accept it explicitly.
-
-```js
-const cell = h3.constructCell(73, [1, 2, 3], 3);
-// '839253fffffffff'
-```
-
-In C, validate these domains or handle their exact errors:
-
-- resolution `0` through `15`, otherwise `E_RES_DOMAIN`;
-- base cell `0` through `121`, otherwise `E_BASE_CELL_DOMAIN`;
-- each digit `0` through `6`, otherwise `E_DIGIT_DOMAIN`;
-- a pentagon's first nonzero digit after leading zeroes cannot be `1`;
-  that deleted subsequence returns `E_DELETED_DIGIT`.
-
-At resolution 0, the C `digits` pointer may be `NULL`.
-
-Use `isValidIndex` when a value may be any supported H3 mode. It recognizes
-valid cells, directed edges, and vertices, unlike mode-specific validators.
-
-Availability is binding-dependent. Consult
-[references/traversal-and-indexes.md](references/traversal-and-indexes.md) for
-the complete binding matrix and C signatures.
-
-### Automate region operations with the CLI
-
-The `h3` executable is suitable for shell scripts. For polygon input, use:
-
-- `-p` for an inline polygon;
-- `-i <file>` for a file;
-- `-i --` for standard input.
+`gridRing` returns cells exactly `k` grid steps from the origin even when
+traversal encounters pentagon distortion. `gridRingUnsafe` can fail there.
+In C, use `maxGridRingSize(k, &capacity)` for a zero-initialized `H3Index`
+buffer: the maximum is one cell at `k == 0`, or `6 * k` for positive `k`.
+Skip zero entries after a successful `gridRing` call.
 
 ```sh
-h3 polygonToCells \
-  -r 7 \
-  -p '[[37.813319,-122.408987],[37.719806,-122.354474],[37.815157,-122.479877]]' \
-  -f newline
+h3 gridRing -k 1 -c 85283473fffffff
 ```
 
-`polygonToCells` requires a resolution from 0 through 15 and emits JSON or
-newline output. Experimental polygon functions are not available through the
-CLI.
+### Disks and paths
 
-### Integrate the native library
+Java `gridDiskUnsafe` returns lists grouped by distance and declares
+`PentagonEncounteredException`. C `gridDisksUnsafe` groups its flat output by
+input cell, then increasing distance; same-distance order is unspecified.
+Check for `E_SUCCESS` before using that output because pentagon distortion
+can cause traversal to fail.
 
-Set `CMAKE_INSTALL_LIBDIR` when packaging H3 into a nondefault library
-directory:
+`h3 gridDiskDistances` defaults to a JSON array of rings indexed by distance.
+With `-f newline`, it adds a blank line between rings; preserve those blank
+lines when parsing distance groups.
+
+`gridPathCells` supports bidirectional path search between supplied endpoints.
+In Go, call `start.GridPath(end)` on the starting cell.
+
+## Index inspection and construction
+
+`getIndexDigit` reads positions 1–15 from cell, directed-edge, or vertex
+indexes. Position 1 is the resolution-1 digit; valid cells return `7` for
+unused positions beyond their resolution.
+
+In C, `constructCell(res, baseCellNumber, digits, &cell)` takes resolution
+0–15, base cell 0–121, and `res` digits from 0–6 in resolution order. The
+digit pointer may be `NULL` at resolution 0. On `E_SUCCESS`, `cell` holds the
+constructed index.
+
+| Construction failure | Error |
+| --- | --- |
+| Invalid resolution | `E_RES_DOMAIN` |
+| Invalid base cell | `E_BASE_CELL_DOMAIN` |
+| Invalid digit | `E_DIGIT_DOMAIN` |
+| Pentagon base cell whose first nonzero digit is `1` | `E_DELETED_DIGIT` |
+
+The CLI infers resolution from the digit count; supplied `-r` must equal that
+count. Use `--format newline` for a bare cell index.
 
 ```sh
-cmake -S . -B build -DCMAKE_INSTALL_LIBDIR=lib64
+h3 constructCell -b 0 -d 0 --format newline
 ```
 
-For compiler and linker flags, query the installed `h3.pc`:
+C `isValidIndex` returns `1` for a valid cell, directed edge, or vertex and
+`0` otherwise. The CLI exposes `h3 isValidIndex` for mixed index types.
+For C face inspection, size the `int` buffer with `maxFaceCount`, scan all
+capacity entries after successful `getIcosahedronFaces`, and skip `-1` values.
+
+## Directed edges
+
+`reverseDirectedEdge` swaps an edge's origin and destination; an invalid
+directed-edge index returns an error. `edgeToVertexes` obtains the two H3
+vertex indexes at the ends of a directed edge.
+
+```sh
+h3 reverseDirectedEdge -e 115283473fffffff  # "115283477fffffff"
+```
+
+Use `-o` and `-d` for `areNeighborCells` and `cellsToDirectedEdge`. Use `-c`
+for `isValidDirectedEdge`, `getDirectedEdgeOrigin`,
+`getDirectedEdgeDestination`, `directedEdgeToCells`, and `directedEdgeToBoundary`.
+
+`h3 originToDirectedEdges -c <cell>` defaults to a JSON array. Use `-f newline`
+for one unquoted index per line; this format also works with
+`cellsToDirectedEdge`, `getDirectedEdgeOrigin`, `getDirectedEdgeDestination`,
+and `directedEdgeToCells`.
+
+JavaScript `h3.directedEdgeToBoundary` defaults to `[lat, lng]` pairs. Pass
+`true` as the second argument for GeoJSON `[lng, lat]` order.
+
+## Shell polygon workflows and native integration
+
+`h3 polygonToCells` accepts resolutions 0–15 and `[lat, lng]` pairs through
+`--polygon` (up to 1,500 characters), `--file`, or stdin with `--file --`.
+It emits JSON by default or one cell per line with `--format newline`.
+`h3 cellsToMultiPolygon` converts cells to JSON or WKT outlines; inline
+`--cells` input accepts up to 100 hexadecimal cells. Use file or stdin input
+for larger sets.
+
+`CMAKE_INSTALL_LIBDIR` selects the library installation directory. The `h3`
+pkg-config module supplies compiler and linker flags for the installed C
+library. `H3_MEMORY_PREFIX` configures replacement memory-management functions
+with the specified prefix.
 
 ```sh
 pkg-config --cflags --libs h3
 ```
-
-See
-[references/cli-and-build-integration.md](references/cli-and-build-integration.md)
-for the complete command inventory and installation details.

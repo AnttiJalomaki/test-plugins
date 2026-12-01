@@ -1,15 +1,14 @@
 # Dawn native APIs, builds, and Emscripten
 
-## C and C++ API migrations
+## Native descriptor and query migrations
 
-### Descriptor and enum changes
+### Dawn compute state rename (chrome-133)
 
-`WGPUProgrammableStageDescriptor` was renamed to `WGPUComputeState`
-(`chrome-133`).
+Use `WGPUComputeState` for the compute pipeline’s compute state. It replaces `WGPUProgrammableStageDescriptor`.
 
-The C++ `wgpu::VertexStepMode::VertexBufferNotUsed` value was removed
-(`chrome-133`). Represent an unused vertex-buffer layout with an undefined
-step mode and no attributes:
+### Unused Dawn vertex buffer layouts (chrome-133)
+
+`wgpu::VertexStepMode::VertexBufferNotUsed` was removed. Mark an unused vertex buffer layout with `stepMode` set to `wgpu::VertexStepMode::Undefined` and `attributeCount` set to zero.
 
 ```cpp
 wgpu::VertexBufferLayout unused{
@@ -18,135 +17,172 @@ wgpu::VertexBufferLayout unused{
 };
 ```
 
-### Unified limits
+### Dawn limit structures (chrome-135)
 
-`WGPURequiredLimits` and `WGPUSupportedLimits` were flattened into
-`WGPULimits` (`chrome-135`). Native callers must migrate away from both
-wrapper structures.
+Use `WGPULimits` in place of `WGPURequiredLimits` and `WGPUSupportedLimits`. Limit fields are now directly on `WGPULimits`.
 
-### Texel-copy type names
+### Dawn texel-copy struct renames (chrome-135)
 
-Use the renamed C structures (`chrome-135`):
+Update native copy descriptors to use the new type names.
 
-| Old | Current |
-| --- | --- |
-| `WGPUImageCopyBuffer` | `WGPUTexelCopyBufferInfo` |
-| `WGPUImageCopyTexture` | `WGPUTexelCopyTextureInfo` |
-| `WGPUTextureDataLayout` | `WGPUTexelCopyBufferLayout` |
+- `WGPUImageCopyBuffer` becomes `WGPUTexelCopyBufferInfo`.
+- `WGPUImageCopyTexture` becomes `WGPUTexelCopyTextureInfo`.
+- `WGPUTextureDataLayout` becomes `WGPUTexelCopyBufferLayout`.
 
-### Binding-layout defaults
+### WGSL language feature queries
 
-Binding-layout fields set to `Undefined` receive concrete defaults
-(`chrome-134`):
+**chrome-134:**
 
-| Field type | Default |
-| --- | --- |
-| `BufferBindingType` | `Uniform` |
-| `SamplerBindingType` | `Filtering` |
-| `TextureSampleType` | `Float` |
-| `StorageTextureAccess` | `WriteOnly` |
+Call `instance.GetWGSLLanguageFeatures()` on a `wgpu::Instance` in place of `EnumerateWGSLLanguageFeatures()`.
 
-Code that depended on an undefined field staying unspecified must set an
-explicit value.
+**chrome-140:**
 
-## WGSL feature queries and conversion
+`wgpuInstanceGetWGSLLanguageFeatures()` now returns `void`. Remove checks of its former `WGPUStatus` return value.
 
-The C++ `wgpu::Instance::GetWGSLLanguageFeatures()` replaces
-`EnumerateWGSLLanguageFeatures()` (`chrome-134`).
+### Dawn binding layout defaults (chrome-134)
 
-The C function `wgpuInstanceGetWGSLLanguageFeatures()` returns no value rather
-than `WGPUStatus`, because the query cannot fail (`chrome-140`). Remove status
-assignments and checks.
+For an active binding layout, Dawn now resolves `Undefined` to `Uniform` for `wgpu::BufferBindingType`, `Filtering` for `wgpu::SamplerBindingType`, `Float` for `wgpu::TextureSampleType`, and `WriteOnly` for `wgpu::StorageTextureAccess`.
 
-Tint's SPIR-V frontend supports 16-bit floating-point values when converting
-SPIR-V to WGSL (`chrome-141`).
+### Dawn adapter subgroup size bounds (chrome-135)
 
-## Callback and presentation behavior
+In native code, read `subgroupMinSize` and `subgroupMaxSize` from `WGPUAdapterInfo`.
 
-### Callback statuses
+## Callback and surface handling
 
-The callback status `InstanceDropped` was renamed to `CallbackCancelled`
-(`chrome-136`). Cancellation of a callback does not mean background work,
-such as pipeline compilation, has stopped.
+### Dawn callback cancellation status (chrome-136)
 
-`wgpu::PopErrorScopeStatus::EmptyStack` was renamed to
-`wgpu::PopErrorScopeStatus::Error` (`chrome-136`). Its callback also receives
-an explanatory error message.
+Use `CallbackCancelled` in place of `InstanceDropped` in callback status checks. Associated work such as pipeline compilation can continue after callback cancellation.
 
-`WGPUQueueWorkDoneCallback` receives an additional `message` argument beside
-its status (`chrome-139`). Update native callback signatures.
+### Dawn error scope callback (chrome-136)
 
-### Surface presentation
+Use `wgpu::PopErrorScopeStatus::Error` in place of `wgpu::PopErrorScopeStatus::EmptyStack`. The callback now includes an error message.
 
-`wgpuSurfacePresent()` returns a `WGPUStatus` error when the surface has no
-current texture (`chrome-140`). Handle the result rather than assuming the
-present succeeds.
+### Queue work-done callback messages (chrome-139)
 
-Configuring a `wgpu::Surface` with `wgpu::PresentMode::Undefined` invokes
-present-mode defaulting (`chrome-142`). Leave it undefined when implementation
-selection is desired.
+Update `WGPUQueueWorkDoneCallback` implementations to accept the new `message` argument alongside the status.
 
-## Device and instance configuration
+### Dawn surface presentation errors (chrome-140)
 
-`wgpu::InstanceFeatureName::MultipleDevicesPerAdapter` permits multiple Dawn
-devices to be created from one adapter (`chrome-140`). This is the native
-opt-in corresponding to a lifecycle that otherwise consumes adapters.
+`wgpuSurfacePresent()` returns a `WGPUStatus` error when the surface has no current texture.
 
-The `dump_shaders_on_failure` device toggle dumps shaders only after failure
-and currently applies only to D3 backends (`chrome-140`).
+### Dawn surface present-mode defaulting (chrome-142)
 
-Dawn's Vulkan-only `wgpu::FeatureName::AdapterPropertiesDRM` enables queries
-for Linux DRM adapter information (`chrome-147-148`).
+When configuring a `wgpu::Surface`, leave its present mode at `wgpu::PresentMode::Undefined` to use the default mode.
 
-## Headers and builds
+## Native device and resource capabilities
 
-The standardized core API in `webgpu.h` is stable (`chrome-141`), but
-implementation extensions are not covered by that stability guarantee.
-Compile with the header supplied by the exact Dawn, Emdawnwebgpu, or other
-implementation being linked.
+### Multiple Dawn devices per adapter (chrome-140)
 
-Default CMake builds set `DAWN_BUILD_MONOLITHIC_LIBRARY` to `STATIC` and
-produce `libwebgpu*` files (`chrome-142`). Set the variable to `OFF` to retain
-the earlier non-monolithic behavior.
+Require `wgpu::InstanceFeatureName::MultipleDevicesPerAdapter` when creating a Dawn instance so each adapter from that instance can create multiple devices.
 
-### Prebuilt artifacts
-
-Dawn publishes GitHub Actions artifacts with Android static libraries, an
-Apple `.XCFramework`, and required headers (`chrome-141`).
-
-Nightly Dawn and Emdawnwebgpu binaries are also published through
-`google/dawn` GitHub releases (`chrome-145`). They are best-effort, unsigned
-builds without a project guarantee; account for this in production or
-automated installation policies.
-
-## Tracing and diagnostics
-
-Set `DAWN_TRACE_FILE_BASE` when running a Dawn program to record API usage in
-a `.gputrace` file for Xcode's Metal Debugger (`chrome-135`).
-
-## Emdawnwebgpu migration and builds
-
-`emdawnwebgpu` is Dawn's maintained implementation of the standardized
-`webgpu.h` over the browser API (`chrome-137`). Emscripten's built-in
-`USE_WEBGPU` bindings are unmaintained, substantially outdated, and planned
-for removal. New browser-targeted C/C++ work should use Emdawnwebgpu.
-
-Dawn GLFW supports Emscripten in CMake builds, allowing one Dawn GLFW
-application structure to target browsers through Emdawnwebgpu
-(`chrome-138`).
-
-Dawn package releases include a remote `emdawnwebgpu` port, with a snapshot
-available in Emscripten 4.0.10 and newer (`chrome-138`):
-
-```sh
-emcc --use-port=emdawnwebgpu ...
+```cpp
+const auto feature = wgpu::InstanceFeatureName::MultipleDevicesPerAdapter;
+wgpu::InstanceDescriptor descriptor{};
+descriptor.requiredFeatureCount = 1;
+descriptor.requiredFeatures = &feature;
+wgpu::Instance instance = wgpu::CreateInstance(&descriptor);
 ```
 
-When linked with `-sSHARED_MEMORY`, Emdawnwebgpu compiles its own
-`webgpu.cpp` with the same flag (`chrome-139`). This keeps the port
-implementation consistent with the application's memory model.
+### Dawn depth texture sampler validation (chrome-135)
 
-Emdawnwebgpu supports `wgpu::ExternalTexture`, but JavaScript must import the
-underlying object (`chrome-145`). C and C++ cannot construct a browser
-external texture directly; bridge an `HTMLVideoElement`, `VideoFrame`, or
-similar object through JavaScript.
+Dawn now rejects filtering samplers used to sample depth textures. Use a non-filtering sampler for ordinary sampling or a comparison sampler for depth comparisons.
+
+### Removed texture-format features (chrome-145)
+
+Replace requests for `wgpu::FeatureName::R8UnormStorage` or `wgpu::FeatureName::Snorm16TextureFormats` with `wgpu::FeatureName::TextureFormatsTier1`. Tier 1 omits resolve support for 16-bit signed normalized formats.
+
+### Higher Dawn per-stage resource limit tiers (chrome-146)
+
+Dawn adds a tier of 16 for `maxStorageBuffersPerShaderStage` and 48 for `maxSampledTexturesPerShaderStage`. Check the adapter's limits before requesting either tier.
+
+### Extended usage for Dawn write-mappable buffers (2026-09-chrome-webgpu-release-notes)
+
+Enable the experimental `wgpu::FeatureName::BufferMapWriteExtendedUsages` device feature to combine `wgpu::BufferUsage::MapWrite` with any other usage except `MapRead`. On Vulkan and D3D12, this lets you write directly into GPU-usable buffers such as storage buffers.
+
+```cpp
+// device has BufferMapWriteExtendedUsages enabled.
+wgpu::BufferDescriptor descriptor{};
+descriptor.size = 256;
+descriptor.usage = wgpu::BufferUsage::MapWrite | wgpu::BufferUsage::Storage;
+wgpu::Buffer buffer = device.CreateBuffer(&descriptor);
+```
+
+## Builds, headers, and platform requirements
+
+### Stable core WebGPU C header (chrome-141)
+
+The upstream `webgpu.h` now defines a stable core C API. Use the header shipped by the implementation you link against so its implementation-specific declarations match the library.
+
+### Portable WebGPU C++ bindings (2026-09-chrome-webgpu-release-notes)
+
+Use `webgpu_upstream_cpp_headers` to use `webgpu_cpp.h` with any implementation of the upstream `webgpu.h` API.
+
+### Static monolithic Dawn library by default (chrome-142)
+
+`DAWN_BUILD_MONOLITHIC_LIBRARY` now defaults to `STATIC`, generating the `libwebgpu*` library files. Set `-DDAWN_BUILD_MONOLITHIC_LIBRARY=OFF` when configuring CMake to retain the previous behavior.
+
+### Apple platform requirements
+
+Dawn requires macOS 13.0 or later as of 2026-09-chrome-webgpu-release-notes. The earlier chrome-134 minimums were macOS 11 and iOS 14, with Metal 2.3 or later required by the Metal backend.
+
+### Prebuilt Dawn binaries (chrome-141)
+
+Dawn’s GitHub Actions artifacts now include prebuilt Android static libraries, an XCFramework for Apple platforms, and the headers needed to use them.
+
+### Nightly Dawn binaries (chrome-145)
+
+Dawn now publishes unsigned nightly binaries alongside Emdawnwebgpu in its [release downloads](https://github.com/google/dawn/releases).
+
+## Emscripten integration
+
+### Browser bindings and the Emscripten port
+
+**chrome-137:**
+
+For WebAssembly builds that use `webgpu.h` in the browser, migrate from Emscripten's unmaintained `USE_WEBGPU` bindings to `emdawnwebgpu`, which implements the latest standardized header over the browser API. Get the package from Dawn's releases and follow its `README.md` for build instructions.
+
+**chrome-138:**
+
+Dawn packages now include a remotely hosted `emdawnwebgpu` port, and Emscripten 4.0.10 or later includes a snapshot. Replace `-sUSE_WEBGPU` with `--use-port=emdawnwebgpu` in the build command.
+
+```sh
+emcc --use-port=emdawnwebgpu app.c -o app.html
+```
+
+### Dawn GLFW support for Emscripten (chrome-138)
+
+Dawn’s GLFW integration now supports CMake builds targeting Emscripten, so an `emdawnwebgpu` app can share its GLFW setup across native and browser builds.
+
+### Shared-memory builds with `emdawnwebgpu` (chrome-139)
+
+Linking `emdawnwebgpu` with `-sSHARED_MEMORY` now passes the same flag to the compiler when building the port's `webgpu.cpp`.
+
+### External textures in Emdawnwebgpu (chrome-145)
+
+Emdawnwebgpu now supports `wgpu::ExternalTexture`. Import it from JavaScript with an `HTMLVideoElement` or `VideoFrame` as the source, such as from an `EM_ASM` block in a C or C++ application.
+
+## Adapter properties and diagnostics
+
+### Dawn DRM adapter properties (chrome-147-148)
+
+On Vulkan, `wgpu::FeatureName::AdapterPropertiesDRM` lets native applications query an adapter’s Linux Direct Rendering Manager (DRM) information.
+
+### DXGI adapter LUID (2026-12-chrome-webgpu-documentation)
+
+In native code, use `WGPUAdapterPropertiesD3D` to query the locally unique identifier (LUID) of a WebGPU adapter's underlying DXGI adapter.
+
+### Dawn Metal trace capture (chrome-135)
+
+Run a Dawn application with `DAWN_TRACE_FILE_BASE` set to save a `.gputrace` file that you can open in Xcode’s Metal Debugger.
+
+```sh
+DAWN_TRACE_FILE_BASE=./capture ./app
+```
+
+### Failure-only Dawn shader dumps (chrome-140)
+
+Enable the `dump_shaders_on_failure` device toggle on Direct3D backends to emit shader dumps on failure.
+
+### Default SPIR-V validation on Android (chrome-146)
+
+Dawn now validates SPIR-V by default on Android.

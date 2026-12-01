@@ -1,175 +1,289 @@
 # Cache, Filesystems, Redis, Sessions, and Locks
 
-## Blade context blocks (2025-07)
+## Allowed classes in serialized cache values
 
-The new `@context` directive renders a block when the requested context key exists and exposes its value as `$value`.
+Source: `2026-02`.
 
-```blade
-@context('trace_id')
-    <span>{{ $value }}</span>
-@endcontext
-```
+Use the cache's `serializable_classes` setting to control which PHP classes can be restored from serialized cache entries.
 
-## Bounded filesystem traversal (2025-11)
+Source: `13.0-upgrade`.
 
-`Filesystem::files()` and `directories()` accept a custom traversal depth, allowing bounded recursive discovery without switching to an all-depth operation.
+The default application cache configuration sets `serializable_classes` to `false`. If you cache objects, list their classes explicitly, for example `'serializable_classes' => [App\Data\CachedDashboardStats::class]`, or use array payloads.
 
-```php
-$files = File::files($path, depth: 2);
-$directories = File::directories($path, depth: 2);
-```
+## APC cache driver removal
 
-## Cache flush events (2025-03)
+Source: `2025-05`.
 
-The new `CacheFlushed` event allows listeners to react when a cache store is flushed.
+The `apc` cache driver was removed. Select another cache store if the application still uses that driver.
 
-## Cache password-reset prefix removal (2025-07)
+## Bounded filesystem traversal
 
-The `prefix` option has been removed from cache-backed password reset repositories; remove it from password broker configuration.
+Source: `2025-11`.
 
-## Cache TTL contract (13.0-upgrade)
+Pass `depth:` to `File::files()` or `File::directories()` to limit traversal below the given directory. For example, `File::files($path, depth: 1)` includes files in the directory and its immediate subdirectories.
 
-The cache `Store` and `Repository` contracts now include `touch`; custom cache stores must implement TTL extension with `touch($key, $seconds)`.
+## Cache clearing failure status
 
-## Cache-backed sessions (2025-09)
+Source: `2025-12`.
 
-Laravel includes a generic cache session driver, so session storage can use a configured cache store instead of requiring a cache-specific session driver.
+`php artisan cache:clear` now exits with a nonzero status if clearing the store fails, so a deployment script can detect the failure.
 
-```dotenv
-SESSION_DRIVER=cache
-SESSION_STORE=redis
-```
+## Cache events from failover stores
 
-## Cache-lock pruning control (2025-12)
+Source: `2025-10`.
 
-Database-backed locks can opt out of their probabilistic pruning lottery when an application manages pruning separately.
+A cache store using the `failover` driver tries the stores in its `stores` list in order when an operation throws. Cache events identify the underlying store that handled the operation, so listeners can distinguish which store was used.
 
-## Cacheable Predis retry settings (2026-07)
+## Cache flush events
 
-Predis retry configuration accepts scalar values, allowing retry settings to be used with `config:cache`.
+Source: `2025-03`.
 
-## Cached bootstrap testing traits (2025-11)
+Listen for `Illuminate\Cache\Events\CacheFlushed` to react when a cache store is flushed.
 
-The `WithCachedRoutes` and `WithCachedConfig` testing traits let application tests exercise bootstrapping with route and configuration caches; cached-configuration tests also support parallel runs.
+## Cache lock flushing
 
-```php
-final class CachedBootstrapTest extends TestCase
-{
-    use WithCachedConfig, WithCachedRoutes;
-}
-```
+Source: `13.0.0`.
 
-## Clean deadlock retries (2026-02)
+On cache stores that support it, `flushLocks()` clears the store's locks and dispatches cache events for the flush.
 
-A lingering PDO transaction is rolled back before Laravel retries a commit deadlock, so the retry starts from a clean transaction state.
+## Cache TTL contract
 
-## Default cache and session identifiers (13.0-upgrade)
+Source: `13.0-upgrade`.
 
-Framework fallback cache prefixes, Redis prefixes, and session cookie names now use hyphenated slugs and the suffixes `-cache-`, `-database-`, and `-session`. Applications that need their prior identifiers should explicitly set `CACHE_PREFIX`, `REDIS_PREFIX`, and `SESSION_COOKIE`.
+The cache `Store` and `Repository` contracts now require a `touch` method to extend an item's TTL. Custom `Illuminate\Contracts\Cache\Store` implementations must provide `touch($key, $seconds)`.
 
-## Driver-independent cache funnels (2026-02)
+## Cache-backed sessions
 
-`Cache::funnel()` provides concurrency limiting with any cache driver instead of requiring a Redis-specific funnel.
+Source: `2025-09`.
 
-## Encoded filesystem URLs (2026-05)
+Set `SESSION_DRIVER=cache` and `SESSION_STORE=sessions` to store sessions in a cache store named `sessions` in `config/cache.php`.
 
-Filesystem-generated URL paths are now URL-encoded, while local adapters preserve directory separators, including when generating temporary URLs.
+## Database locks propagate transactional deadlocks
 
-## Failover cache stores (2025-10)
+Source: `2026-09-laravel-framework-release-notes`.
 
-Laravel includes failover cache support for falling back to another store when the primary store fails. Cache events emitted through failover identify the underlying store that handled the operation.
+In 13.34, a deadlock from `DatabaseLock` propagates when the lock operation runs inside a transaction, so the surrounding transaction can retry if configured to do so.
 
-## Flexible reads through memoized cache stores (2025-05)
+## Deferred cache refresh after a failed request
 
-Memoized cache stores support `flexible()`, so `Cache::memo()->flexible('settings', [30, 120], fn () => loadSettings())` combines request-local memoization with stale-while-revalidate behavior.
+Source: `2025-05`.
 
-## Local disk fallback root (12.0-upgrade)
+Pass `alwaysDefer: true` to `Cache::flexible('report', [60, 300], $buildReport, alwaysDefer: true)` to run a scheduled stale-value refresh even if the request fails.
 
-When no `local` disk is explicitly configured, its root now defaults to `storage/app/private` instead of `storage/app`. Define the disk and its root explicitly to preserve the old location.
+## Deferred creation of local disk roots
 
-## Memoized `Cache` attribute (2026-06)
+Source: `2026-10-laravel-framework-release-notes`.
 
-The `Cache` contextual attribute supports memoization, so repeated attribute-backed reads can use Laravel's memoized cache layer during the same execution.
+In 13.35, set `'lazy_root_creation' => true` on a `local` disk in `config/filesystems.php` to defer creating its root directory until needed.
 
-## Memoized cache stores (2025-04)
+## Enum cache tags
 
-`Cache::memo()` wraps a cache store with an in-memory layer for the current execution, avoiding repeated underlying reads for values already resolved.
+Source: `laravel-13-framework-changelog-part-002`.
 
-```php
-$value = Cache::memo()->get('settings');
-$value = Cache::memo('redis')->get('settings');
-```
+On a store that supports cache tags, pass enum cases as tag names. For example, `Cache::tags([CacheTag::Orders])->get('daily-total')` reads from the orders tag.
 
-## MySQL DDL locking options (2026-01)
+## Enum keys and selectors
 
-The MySQL schema grammar can express DDL locking options, allowing supported schema changes to select MySQL's lock behavior.
+Source: `2026-01`.
 
-## Nested scoped disks (12.0.0)
+Session and cache keys accept backed enums, including session `flash()` and `now()` and cache `flexible()`. `Gate::has()` accepts a `UnitEnum` ability, and pending job batches accept an enum in `onConnection()`.
 
-A scoped filesystem disk may now use another scoped disk as its backing disk, allowing scopes to be layered.
+## Exceptions from scoped disks
 
-## Parallel-test cache isolation (2026-02)
+Source: `2025-09`.
 
-Parallel tests now receive process-isolated cache prefixes by default, with an option to disable the safe prefix when shared-cache behavior is intentional.
+Set `'throw' => true` on a scoped disk to have its underlying disk throw on filesystem errors that would otherwise return failure. For example, `['driver' => 'scoped', 'disk' => 's3', 'prefix' => 'reports', 'throw' => true]` applies that behavior to the scoped `reports` disk.
 
-## PhpRedis packed-number handling (2025-09)
+## File cache lock keys
 
-Laravel exposes PhpRedis's pack-ignore-numbers option, allowing applications using PhpRedis packing to preserve numeric values according to that client option.
+Source: `laravel-12.0.0-framework-changelog-12-part-001`.
 
-## PhpRedis TCP keepalive (2026-03-laravel-12)
+Version 12.36 namespaces locks stored by the file cache driver. Workers sharing a file cache across this upgrade can use different keys for the same named lock.
 
-The PhpRedis connector accepts a `tcp_keepalive` option, allowing Redis connections to configure TCP keepalive behavior.
+## Filesystem path confinement
 
-## Predis 3 compatibility (2025-05)
+Source: `laravel-13-framework-changelog-part-001`.
 
-Laravel's Redis integration supports `predis/predis` 3.x, so applications can upgrade without switching Redis clients.
+Starting in 13.30, `Storage::path()` confines resolved paths to the configured disk root.
 
-## Predis cluster key lookup (2025-11)
+## Implicit local disk root
 
-`PredisClusterConnection` now implements `keys()`, allowing pattern-based key lookup through Predis-backed Redis cluster connections.
+Source: `12.0-upgrade`.
 
-## Redis command failure listeners (2026-01)
+If `config/filesystems.php` omits the `local` disk, `Storage::disk('local')` now uses `storage/app/private`. To keep using files in the previous default location, explicitly define the `local` disk with its `root` set to `storage_path('app')`.
 
-Redis connections expose `listenForFailures()` and dispatch `CommandFailed`, allowing applications to observe failed Redis commands explicitly.
+## Key lookups on Predis clusters
 
-## Redis session prefixes (2026-07)
+Source: `2025-11`.
 
-Redis-backed sessions support a session-specific prefix, allowing their keys to be separated from other Redis data.
+Named Redis Cluster connections using Predis support `keys()`, as in `Redis::connection('cluster')->keys('reports:*')`.
 
-## Redis tagged-cache flushing (2025-09)
+## Manual session garbage collection
 
-Redis cache-tag flushes are now atomic, and tagged-cache flushing supports custom Redis connections, avoiding partial concurrent flushes and assumptions about the default connection.
+Source: `2026-10-laravel-framework-release-notes`.
 
-## Refreshable cache locks (2026-06)
+In 13.39, run `php artisan session:garbage-collect` to collect expired sessions on demand. The command can be scheduled when session cleanup runs independently of web requests.
 
-Cache locks can refresh their expiration, allowing long-running work to retain a lock without releasing and reacquiring it.
+## Memoized cache reads and injection
 
-## Restricted cache unserialization (13.0-upgrade)
+Source: `2025-05`.
 
-The default `cache.serializable_classes` value is `false`, so applications that cache PHP objects must allow-list their classes or switch to non-object payloads.
+Call `Cache::memo()->flexible('report', [60, 300], $buildReport)` to use stale-while-revalidate through the memoized cache.
 
-```php
-'serializable_classes' => [
-    App\Data\CachedDashboardStats::class,
-],
-```
+Source: `2026-06`.
 
-## Scoped-disk exception behavior (2025-09)
+The container's `#[Cache]` attribute can inject a memoized cache store so repeated reads can reuse values within the current request or job.
 
-A scoped filesystem disk now passes its `throw` option to the parent disk, so configured write failures throw consistently through the scoped adapter.
+Source: `2026-09-laravel-framework-release-notes`.
 
-## Served-disk URI uniqueness (13.0.0)
+In 13.33, use a tagged cache through the memoized store to reuse reads during the current request or job. For example, `Cache::memo('redis')->tags(['reports'])->get('latest')` reads a tagged value through the memoized Redis store.
 
-Filesystem disks configured for serving must use distinct URIs; Laravel now throws when multiple served disks share a URI.
+## Moving or copying files across disks
 
-## Session regeneration during login (2025-10)
+Source: `2026-09-laravel-framework-release-notes`.
 
-`Auth::login()` now regenerates the session. Manual authentication flows and their tests should expect the session identifier to rotate during login.
+In 13.32, call `copyToDisk()` or `moveToDisk()` on the source filesystem adapter when transferring a file between disks. The destination can be a named disk or a filesystem instance.
 
-## Typed cache retrieval (2026-02)
+## Named credentials for S3 disks
 
-Cache repositories now provide typed getters, allowing cached values to be retrieved through an accessor for the expected value type.
+Source: `2026-09-laravel-framework-release-notes`.
 
-## Wider database cache expirations (2026-03-laravel-12)
+Laravel 12.69.3 and 13.34 support named S3 credential providers and Laravel Cloud IAM disks.
 
-Database cache expiration columns now use big integers; custom cache-table migrations should use the same width.
+## Named PhpRedis backoff algorithms
+
+Source: `2025-08`.
+
+Set a Redis connection's `backoff_algorithm` to a name such as `'decorrelated_jitter'` in `config/database.php`. Laravel maps the name to the PhpRedis constant used for connection retries.
+
+## Nested scoped filesystem disks
+
+Source: `12.0.0`.
+
+A scoped disk can use another scoped disk as its `disk` setting. The prefixes compose, so a disk with prefix `reports` scoped to a disk with prefix `private` stores files under `private/reports` on the underlying disk.
+
+## Path-based MIME detection for remote disks
+
+Source: `2026-10-laravel-framework-release-notes`.
+
+In 13.37, set `'detect_mime_type_using_path' => true` on an FTP or SFTP disk to derive the MIME type from the file path.
+
+## PhpRedis Cluster command retries
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+In 13.31, PhpRedis Cluster connections honor `command_retries` from the connection configuration.
+
+## PhpRedis numeric packing
+
+Source: `2025-09`.
+
+Set `'pack_ignore_numbers' => true` in `database.redis.options` for PhpRedis to leave numbers unpacked when serialization or compression is enabled. This keeps numeric values available to Redis arithmetic commands.
+
+## PhpRedis TCP keepalive
+
+Source: `2026-03-laravel-12`.
+
+Set `tcp_keepalive` in the PhpRedis connection configuration to set the TCP keepalive interval in seconds, for example `'tcp_keepalive' => 60`.
+
+## Predis 3 compatibility
+
+Source: `2025-05`.
+
+Applications using the Predis Redis client can install `predis/predis` 3.x.
+
+## Predis retries and configuration caching
+
+Source: `2026-07`.
+
+Predis retry settings can use scalar values in Laravel 13.18.1, so a connection with retries configured can be used with `php artisan config:cache`.
+
+Source: `2026-11-laravel-framework-release-notes`.
+
+In 13.43, Predis connections can retry idempotent commands after losing the connection. The retryable commands include `DEL`.
+
+## Prohibiting cache clearing and failed-job flushing
+
+Source: `2026-06`.
+
+In a service provider's `boot()` method, call `\Illuminate\Cache\Console\ClearCommand::prohibit($this->app->isProduction())` to block `cache:clear` in production. Apply the same call to `\Illuminate\Queue\Console\FlushFailedCommand` to block `queue:flush`.
+
+## Read-through filesystem disks
+
+Source: `laravel-13-framework-changelog-part-001`.
+
+A read-through disk in 13.26 reads from a fallback when a file is missing on the primary disk. Copying fallback files to the primary disk is optional. Version 13.27 also handles moves and copies of fallback-only files, and 13.30 supports setting their visibility.
+
+## Redis command failures
+
+Source: `2026-01`.
+
+Register a listener with `Redis::connection()->listenForFailures($listener)` to receive `CommandFailed` events from that connection.
+
+## Redis session key prefix
+
+Source: `2026-07`.
+
+In 13.20, Redis-backed sessions can use a dedicated key prefix, allowing applications that share a Redis backend to use different session key namespaces.
+
+## Refreshing cache locks
+
+Source: `2026-06`.
+
+A held cache lock can be refreshed to extend its lifetime while retaining ownership.
+
+## Remembering a value with cache state
+
+Source: `2026-06`.
+
+Use `Cache::rememberWithState()` when the caller needs cache state alongside the remembered value.
+
+## Scanning PhpRedis clusters
+
+Source: `laravel-13-framework-changelog-part-001`.
+
+Starting in 13.26, a scan on a PhpRedis cluster connection visits every master node. Code that scans keys can cover the cluster through the connection.
+
+## Session serialization default
+
+Source: `laravel-13-upgrade-guide`.
+
+The Laravel 13 application skeleton sets `'serialization' => 'json'` in `config/session.php`. Switching from `php` to `json` invalidates active sessions, so keep `php` if the upgrade must preserve them or if the application stores PHP objects in sessions.
+
+## Temporary upload URLs and their query strings
+
+Source: `2026-02`.
+
+A local filesystem disk can generate a temporary URL for an upload. For example, `Storage::disk('local')->temporaryUploadUrl('imports/orders.csv', now()->addMinutes(10))` creates upload details for that path.
+
+Source: `laravel-12.0.0-framework-changelog-12-part-001`.
+
+Starting in 12.67, the local signed-upload route reads `upload` exclusively from the URL query string. Send the generated URL with its query string intact when uploading.
+
+Source: `2026-07`.
+
+`Storage::disk('s3')->providesTemporaryUploadUrls()` returns `true` in 13.20, so capability checks can enable uploads using temporary URLs.
+
+## Typed cache reads
+
+Source: `2026-02`.
+
+Use a typed getter to retrieve a value with an expected PHP type. For example, `Cache::integer('reports.count', 0)` reads an integer and supplies zero on a cache miss.
+
+## Unique URIs for served disks
+
+Source: `13.0.0`.
+
+Give each served filesystem disk its own URI. Laravel throws an exception if two served disks share one.
+
+## Valkey connection URLs
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+In 13.33, Redis connection configuration accepts `valkey://` and `valkeys://` URLs. For example, set the connection's `url` to `valkeys://cache.example.com:6379` for a TLS connection.
+
+## Wider database cache expirations
+
+Source: `2026-03-laravel-12`.
+
+The database cache table definition uses a big integer for `expiration`, allowing Unix timestamps beyond the signed 32-bit range. An existing cache table needs a migration to widen that column.

@@ -1,12 +1,19 @@
 {
   "patch": "lavaan-cfa-knowledge-patch",
-  "merged_at": "2026-07-26T22:04:30Z",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T02:05:10Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "0.7-2": {
       "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "cfa-groups-diagnostics": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
@@ -15,8 +22,8 @@
       "codex": "gaps",
       "build": "included"
     },
-    "cfa-groups-diagnostics": {
-      "kind": "unversioned",
+    "2026-10-lavaan-and-confirmatory-factor-analysis-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }

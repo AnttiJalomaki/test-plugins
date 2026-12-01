@@ -1,113 +1,277 @@
 # HTTP APIs and Observability
 
-## Rule API and self-monitoring (`3.1.0`)
+## API responses and discovery
 
-The rules API paginates rule groups. Its `groupNextToken` field is present even
-when empty, so clients must accept it whether or not another page exists.
+### UTF-8 label names in the label-values API
 
-Prometheus exports `rule_group_last_rule_duration_sum_seconds` and
-`go_sync_mutex_wait_total_seconds_total`. Notification-error counting is per
-affected alert rather than per failed batch.
+(3.0.0)
 
-## Query limits and status fields (`3.2.0`)
+Starting in 3.0.1, the label-values endpoint accepts UTF-8 label names in its URL path.
 
-`/query` and `/query_range` accept `limit`:
+### Rules API pagination token
 
-```text
-/query?limit=100
-/query_range?limit=100
+(3.1.0)
+
+Read the next-page token from `groupNextToken` in the list-rules response. Update clients that look for the old literal JSON key `groupNextToken:omitempty`.
+
+### Query result series limit
+
+(3.2.0)
+
+Set `limit` on `/api/v1/query` or `/api/v1/query_range` to cap the number of returned series.
+
+```http
+GET /api/v1/query?query=up&limit=10
 ```
 
-The `/status` response includes `Node` and `ServerTime`.
+### Server identity and time in the status API
 
-## Target and mixin metadata (`3.3.0`)
+(3.2.0)
 
-Dropped targets from `/api/v1/targets` include their scrape pool. The Prometheus
-mixin's `cluster` label can be customized with `clusterLabel`.
+The status API reports the server node and its current time.
 
-## Storage replay metrics (`3.4.0`)
+### Scrape pools for dropped targets
 
-Monitor unknown replay references with
-`prometheus_tsdb_wal_replay_unknown_refs_total` and
-`prometheus_tsdb_wbl_replay_unknown_refs_total`.
+(3.3.0)
 
-## Loaded blocks, tracing, and stale series (`3.6.0`)
+Each entry in `data.droppedTargets` from `/api/v1/targets` now includes a `scrapePool` field. Clients can use it to identify which scrape pool a dropped target came from.
 
-`/v1/status/tsdb/blocks` exposes metadata for loaded TSDB blocks. Scrape
-requests include `traceparent`. `prometheus_tsdb_head_stale_series` reports
-stale series in the Head block.
+### Caching HTTP API responses by origin
 
-## Histogram annotations (`3.7.0`)
+(3.5.0)
 
-PromQL produces warn-level annotations for certain histogram counter-reset
-conflicts. Surface annotations in API clients instead of discarding them.
+HTTP API responses include `Vary: Origin`, allowing shared caches to keep responses for different request origins separate.
 
-## Alert states and sample limits (`3.8.0`)
+### Loaded TSDB block metadata
 
-Clients must accept `unknown` for an alerting rule not yet evaluated. Histogram
-samples count toward the configured query sample limit.
+(3.6.0)
 
-## Feature discovery and bounded status data (`3.9.0`)
+Use `GET /api/v1/status/tsdb/blocks` to inspect metadata for the blocks the TSDB currently has loaded.
 
-Use `/api/v1/features` to discover supported capabilities rather than infer
-them from a version. The TSDB status endpoint returns at most 10,000 sets of
-statistics.
+### Feature discovery API
 
-Most `prometheus_sd_refresh` metrics carry a `config` label with the job name.
-`prometheus_tsdb_sample_ooo_delta` measures every sample's out-of-order distance.
-Query, rule, discovery, and scrape instrumentation supplies native histograms
-beside summaries, and notification latency adds
-`prometheus_notifications_latency_histogram_seconds`.
+(3.9.0)
 
-## API schema, profiles, and notification dimensions (`3.10.0`)
+Call `GET /api/v1/features` to discover which features a Prometheus server supports.
 
-The OpenAPI 3.2 document is at `/api/v1/openapi.yaml`. Wall-time profiling is
-available at `/debug/pprof/fgprof`.
+### TSDB statistics limit
 
-Notification dropped, queue-capacity, and queue-length metrics have an
-`alertmanager` label. Each Alertmanager has its own send loop. `/-/ready`
-restores `X-Prometheus-Stopping` during the shutdown `NotReady` state.
+(3.9.0)
 
-## Discovery timing and trace correlation (`3.11.0`)
+When setting `limit` on `GET /api/v1/status/tsdb`, use a value no higher than `10000`. The cap applies to the cardinality statistics returned by that endpoint.
 
-`prometheus_sd_last_update_timestamp_seconds` reports when a discovery update
-was last sent to consumers. With tracing enabled, query-log records include
-both `traceID` and `spanID`.
+### HTTP API OpenAPI specification
 
-## Self-metrics and AST responses (`3.12.0`)
+(3.10.0)
 
-`/api/v1/status/self_metrics` returns the server's own current metrics as JSON.
-`/parse_ast` responses include duration expressions. Series for removed scrape
-jobs' per-job discovery refresh and discovered-target metrics are cleaned up.
+Fetch `GET /api/v1/openapi.yaml` for the HTTP API's OpenAPI 3.2 specification.
 
-## Search and query read statistics (`3.13.0`)
+### Readiness response header
 
-Experimental API endpoints search metric names, label names, and label values.
+(3.10.0)
 
-Query statistics expose `samplesRead`, and `samplesReadPerStep` with `stats=all`
-plus `promql-per-step-stats`. These measure storage I/O.
-`totalQueryableSamples` instead counts samples loaded into the evaluator and can
-count one reused sample in multiple range windows. The engine-wide storage-read
-counter is `prometheus_engine_query_samples_read_total`.
+The `/-/ready` endpoint includes `X-Prometheus-Stopping` in the `NotReady` state.
 
-Range subqueries no longer execute beyond a parent's last real step when the
-end is not step-aligned, correcting peak/sample-limit/read accounting.
+### Self-metrics status API
 
-## Search API resource caps (`feature-flags`)
+(3.12.0)
 
-With `search-api`, `--web.search.max-limit` caps each endpoint's requested
-`limit` and defaults to 10000. Requests above it return HTTP 400. The normal
-response default of 100 is clamped to a smaller operator cap. A cap of `0`
-allows unbounded requests and is unsafe for untrusted endpoints.
+Call `GET /api/v1/status/self_metrics` to retrieve the server’s own current metrics as JSON.
 
-## Current diagnostics and API deprecations (`3.13.2-3.14.0`)
+### Empty relabel values in the configuration API
 
-For `/api/v1/query` and `/api/v1/query_range`, only `stats=true` and `stats=all`
-are current. Other values still enable basic statistics but return a warning
-and are scheduled for rejection in the next major release.
+(3.13.2-3.14.0)
 
-Monitor OTLP name collisions with
-`prometheus_api_otlp_translation_warnings_total{category=...}` and current head
-native histogram use with `prometheus_tsdb_head_native_histogram_series` and
-`prometheus_tsdb_head_native_histogram_buckets`. TSDB query errors that were
-previously discarded are now returned to callers.
+`/api/v1/status/config` preserves explicit `separator: ""` and `replacement: ""` entries in the reported relabeling configuration.
+
+### Duration expressions in the AST API
+
+(3.12.0)
+
+The `/parse_ast` response includes duration expressions, allowing API clients to inspect calculated selector ranges.
+
+## Experimental search
+
+### Experimental search API
+
+(3.13.0)
+
+The HTTP API adds experimental endpoints for searching metric names, label names, and label values.
+
+### Search API result limits
+
+(feature-flags)
+
+Enable `--enable-feature=search-api` for fuzzy matching and filtering. The `--web.search.max-limit` cap defaults to `10000`, rejects larger explicit `limit` values with HTTP 400, and clamps the default response limit of `100` to the cap. A cap of `0` removes the limit on explicit requests.
+
+### Experimental search batch size
+
+(2026-11-prometheus-prometheus-release-notes)
+
+The experimental search endpoints clamp `batch_size` to `1000`.
+
+### Search across remote-read storage
+
+(2026-11-prometheus-prometheus-release-notes)
+
+Search responses warn when a participating remote-read backend lacks search support, so results can omit series from that backend.
+
+### Search label-value limits
+
+(2026-11-prometheus-prometheus-release-notes)
+
+With `limit` set, `/api/v1/search/label_values` returns the lexically smallest matching label values.
+
+## Query statistics, accounting, and cost
+
+### Query statistics parameter values
+
+(3.13.2-3.14.0)
+
+Use `stats=true` or `stats=all` on `/api/v1/query` and `/api/v1/query_range`. Other values still enable basic statistics with a deprecation warning in 3.14.0 and will be rejected in the next major release.
+
+### Query storage sample counts
+
+(3.13.0)
+
+Query statistics now report `samplesRead` for samples read from storage, and the engine exports `prometheus_engine_query_samples_read_total`. Request `stats=all` with `--enable-feature=promql-per-step-stats` to get `samplesReadPerStep`. `totalQueryableSamples` can count a reused sample in multiple range-vector windows.
+
+### Per-step sample counts
+
+(feature-flags)
+
+For a range-vector function evaluated over multiple steps, `totalQueryableSamplesPerStep` counts the full window at each step, the same basis used by `prometheus_engine_query_samples_total`. `samplesReadPerStep` counts the full first window and then only points absent from the previous step's window.
+
+### Sample accounting in range queries
+
+(3.13.0)
+
+When `end` falls between steps, subqueries stop at the parent query’s last evaluation step, correcting `peakSamples` and accounting against `query.max-samples`. Functions such as `predict_linear()` over a range vector pinned with `@` now count `totalQueryableSamples` correctly after the first step.
+
+### Subqueries in query statistics
+
+(2026-11-prometheus-prometheus-release-notes)
+
+`TotalSamples` and `TotalSamplesPerStep` now include samples evaluated by subqueries and exclude the materialized subquery output. For range queries, `SamplesRead` also includes reads from subqueries pinned with `@`.
+
+### Histogram samples in query limits
+
+(3.8.0)
+
+PromQL counts histogram samples when enforcing its sample limit, so histogram-heavy queries can reach the limit sooner.
+
+### Experimental query cost controls
+
+(2026-11-prometheus-prometheus-release-notes)
+
+Enable `--enable-feature=query-cost` for query cost estimates, actual cost reporting, and configurable execution limits.
+
+## Metrics and dashboards
+
+### Notification errors count affected alerts
+
+(3.1.0)
+
+`prometheus_notifications_errors_total` increases by the number of alerts affected by a notification error. A failed batch containing five alerts adds five to the counter.
+
+### Rule evaluation duration sum
+
+(3.1.0)
+
+The rule-group metric with suffix `rule_group_last_rule_duration_sum_seconds` reports the sum of individual rule evaluation times during the group's last evaluation.
+
+### Go mutex wait metric
+
+(3.1.0)
+
+Prometheus exposes `go_sync_mutex_wait_total_seconds_total` to track cumulative Go mutex wait time in seconds.
+
+### Cluster label in the Prometheus mixin
+
+(3.3.0)
+
+Set `clusterLabel` in the mixin configuration when cluster identity uses a different label name.
+
+```jsonnet
+local mixin = import 'mixin.libsonnet';
+mixin + { _config+:: { clusterLabel: 'k8s_cluster' } }
+```
+
+### Stale series in the TSDB head
+
+(3.6.0)
+
+Query `prometheus_tsdb_head_stale_series` to monitor the number of stale series in the current TSDB head.
+
+### Deprecated remote-write metrics
+
+(3.7.0)
+
+Update dashboards and alerts to use these replacements. The queue timestamp accounts for relabeling.
+
+- `prometheus_remote_storage_samples_in_total` → `prometheus_wal_watcher_records_read_total{type="samples"}` and `prometheus_remote_storage_samples_dropped_total`
+- `prometheus_remote_storage_histograms_in_total` → `prometheus_wal_watcher_records_read_total{type=~".*histogram_samples"}` and `prometheus_remote_storage_histograms_dropped_total`
+- `prometheus_remote_storage_exemplars_in_total` → `prometheus_wal_watcher_records_read_total{type="exemplars"}` and `prometheus_remote_storage_exemplars_dropped_total`
+- `prometheus_remote_storage_highest_timestamp_in_seconds` → `prometheus_remote_storage_queue_highest_timestamp_seconds`
+
+### Removed Remote Write 2.0 metadata metrics
+
+(2026-11-prometheus-prometheus-release-notes)
+
+Remote Write 2.0 queues no longer expose `prometheus_remote_storage_metadata_total`, `prometheus_remote_storage_metadata_failed_total`, `prometheus_remote_storage_metadata_retried_total`, or `prometheus_remote_storage_metadata_bytes_total`. Check dashboards and alerts that use them.
+
+### Stable remote-write dashboard UID
+
+(3.8.0-update-2)
+
+The Prometheus mixin assigns a fixed UID to its remote-write dashboard, so dashboard links can use the same UID across imports.
+
+### Self-monitoring histograms
+
+(3.9.0)
+
+PromQL, rule evaluation, service discovery, and scraping expose native histograms alongside their existing summaries. For notification latency, use the new histogram `prometheus_notifications_latency_histogram_seconds`.
+
+### Out-of-order sample lag
+
+(3.9.0)
+
+The `prometheus_tsdb_sample_ooo_delta` histogram records how far out of order samples arrive, in seconds, for both accepted and rejected samples.
+
+### Alertmanager notification metric labels
+
+(3.10.0)
+
+`prometheus_notifications_dropped_total`, `prometheus_notifications_queue_capacity`, and `prometheus_notifications_queue_length` now carry an `alertmanager` label. Update queries that expect one series to aggregate across Alertmanagers where appropriate.
+
+### Remote-write batch duration
+
+(3.11.0)
+
+`prometheus_remote_storage_sent_batch_duration_seconds` now includes time spent sending the request. Account for the timing change when comparing batch latency across the upgrade.
+
+### Native histogram counts in the TSDB head
+
+(3.13.2-3.14.0)
+
+Monitor the number of native histogram series and buckets in the head with `prometheus_tsdb_head_native_histogram_series` and `prometheus_tsdb_head_native_histogram_buckets`, respectively.
+
+### Remote-read concurrency wait metric
+
+(2026-11-prometheus-prometheus-release-notes)
+
+The native histogram `prometheus_remote_read_handler_gate_wait_duration_seconds` measures time spent waiting for remote-read concurrency slots, including waits canceled before a slot opens.
+
+## Profiling and tracing
+
+### On-demand wall-time profiling
+
+(3.10.0; 3.12.0)
+
+Request `GET /debug/pprof/fgprof` to collect an on-demand wall-time profile, which includes time spent waiting (3.10.0). The `fgprof` endpoint accepts one profile at a time; wait for the active collection to finish before requesting another (3.12.0).
+
+### Query log trace correlation
+
+(3.11.0)
+
+With tracing enabled, the query log includes `traceID` alongside `spanID` for correlation with distributed traces.

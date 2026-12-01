@@ -1,45 +1,35 @@
 # Pricing, Tax, and Catalog
 
-## Regional payment methods, currencies, and locales
+## Tax localization and credits
 
-UPI supports one-time and recurring INR payments in India. Recurring payments
-also support KakaoPay, Naver Pay, and Alipay. One-time checkout supports Korean
-local cards and wallets, WeChat Pay, Pix, and Bancontact.
+### Automatic tax localization
 
-Paddle added CLP, PEN, VND, and COP billing, `pt-BR` across customer-facing
-features, Traditional Chinese for checkout, and Turkish for checkout and
-subscription emails.
+Prices can display tax-inclusive or tax-exclusive amounts based on the customer's location. Set automatic tax localization as the account default in the dashboard to apply it to new prices.
 
-## Automatic location and tax localization
+### Tax after credits
 
-Prices can automatically display tax-inclusive or tax-exclusive amounts
-according to customer location. An account setting makes that behavior the
-default for newly created prices.
+Use the tax-after-credits field in transaction totals to read the tax the customer was charged after applying credits.
 
-Paddle.js price previews also detect visitor location when location data is
-omitted.
+## Discounts
 
-## Transaction discounts and discount groups
+### One-off transaction discounts
 
-A transaction can receive a one-off discount object without creating a catalog
-discount.
+Pass a discount object when creating or updating a transaction to apply a discount without creating a catalog entry.
 
-Discount groups organize catalog discounts and can be fetched, renamed, or
-archived through the API. Discount codes are case-insensitive.
+### Discount groups
 
-## Tax-aware adjustments
+Use the API to create groups and assign discounts to them. Groups can also be fetched by ID, renamed, and archived.
 
-Setting `tax_mode` for a partial refund lets amounts be supplied tax-exclusive
-for Paddle to calculate tax.
+### Case-insensitive discount codes
 
-Adjustment webhooks include `tax_rates_used`, with subtotal, tax, and total
-grouped by rate. Transaction totals expose tax charged after credits.
+Treat different casings of the same discount code as equivalent in both the API and checkout.
 
-## Non-catalog items and subscription snapshots
+## Non-catalog items and catalog snapshots
 
-Transactions and one-time subscription charges can use inline product or price
-attributes without catalog entries. Recurring non-catalog items can be added
-when updating a subscription.
+### Non-catalog charge items
 
-Subscription items contain complete price and product snapshots from the time
-each item was added.
+Supply price or product attributes to charge non-catalog items on transactions and one-time subscription charges. Recurring non-catalog items can also be added when updating a subscription.
+
+### Product and price snapshots
+
+A subscription item's product and complete price objects represent the state at the time the item was added. Fetch the catalog entities separately if the current data is needed.

@@ -1,66 +1,52 @@
 # API and SDK migrations
 
-## Customer cards
+## Transactions API writes
 
-With Square API version `2025-01-23`, `Customer.cards` is retired. Enumerate
-cards with `ListCards?customer_id=...` and gift cards with
-`ListGiftCards?customer_id=...`.
+The Transactions API retired `Charge`, `CreateRefund`, `CaptureTransaction`, and
+`VoidTransaction`. Reads for historical transaction data remain supported.
+Use the Payments API for payment processing and the Refunds API for refunds.
+(2026-09-square-release-notes)
 
-`CreateCustomerCard` and `DeleteCustomerCard` remain deprecated, although no
-retirement date is given for them here.
+[Transactions API migration](https://developer.squareup.com/docs/payments-api/migrate-from-transactions-api)
+
+## Rewritten SDK releases
+
+The rewritten releases start at the following versions. They add auto-pagination
+and require integration code migration for future API updates. (connect-api-2025)
+
+| SDK | First rewritten release | Runtime or behavior change |
+| --- | --- | --- |
+| Node.js | `40.0.0` | Switches from Axios to native `fetch` |
+| PHP | `41.0.0.20250220` | |
+| Java | `44.0.0.20250319` | |
+| .NET | `41.0.0` | |
+| Python | `42.0.0.20250416` | Requires Python 3.8 or later; raises `ApiError` subclasses with Pydantic support |
+| Ruby | `44.0.0.20250820` | Requires Ruby 3.1 or later |
 
 ## Reader SDK and Mobile Authorization
 
-Reader SDK and its Mobile Authorization API were scheduled for retirement on
-December 31, 2025. Migrate to Mobile Payments SDK, which has its own
-authorization methods.
+The Reader SDK and its Mobile Authorization API were scheduled for retirement
+on December 31, 2025. Migrate to the Mobile Payments SDK and use its own
+authorization methods. (connect-api-2025)
 
-## Rewritten language SDKs
-
-The rewritten SDK generations change class and method shapes and add
-auto-pagination. Follow the respective migration guides for ongoing API
-updates.
-
-| Language | SDK generation | Details |
-| --- | ---: | --- |
-| Node.js | 40 | Uses native `fetch` |
-| PHP | 41 | — |
-| Java | 44 | — |
-| .NET | 41 | — |
-| Python | 42 | Supports Pydantic validation and `ApiError`-derived exceptions; requires Python 3.8+ |
-| Ruby | 44 | Requires Ruby 3.1+ |
-
-As of June, every webhook payload has a corresponding SDK object.
-
-## Labor `Shift` to `Timecard`
-
-All `Shift` endpoints, types, and webhooks are deprecated in favor of
-`Timecard` equivalents for create, update, delete, retrieve, and search.
-`GetShift` becomes `RetrieveTimecard`.
-
-Square GraphQL adds `timecards` for Labor data, replacing deprecated `shifts`.
-
-## Inventory movement model
-
-As of Square version `2026-07-15`, cross-location movement is an `ADJUSTMENT`
-with `from_location_id` and `to_location_id`.
-
-The following are retired:
-
-- `TRANSFER`
-- `InventoryTransfer`
-- `RetrieveInventoryTransfer`
-- `InventoryAdjustment.location_id`
-
-Responses now expose the `UNTRACKED` state plus Square-generated inferred and
-component adjustments.
-
-## Loyalty reward definitions
-
-`LoyaltyProgramRewardTier.definition` is retired. Resolve reward discount
-details through `pricing_rule_reference` instead.
+[Mobile Payments SDK migration](https://developer.squareup.com/docs/mobile-payments-sdk/migrate)
 
 ## Offline payment requests
 
-`CreatePayment.offline_payment_details` was deprecated in August and scheduled
-for retirement on November 19, 2025.
+Remove `offline_payment_details` from `CreatePayment` requests. Its retirement
+date was set for November 19, 2025. (connect-api-2025)
+
+## Labor Timecards
+
+Replace deprecated Labor `Shift` types and webhooks with `Timecard` equivalents.
+Move GraphQL reads from `shifts` to `timecards`. (connect-api-2025)
+
+| Deprecated endpoint | Replacement |
+| --- | --- |
+| `CreateShift` | `CreateTimecard` |
+| `UpdateShift` | `UpdateTimecard` |
+| `DeleteShift` | `DeleteTimecard` |
+| `GetShift` | `RetrieveTimecard` |
+| `SearchShifts` | `SearchTimecards` |
+
+[Labor migration](https://developer.squareup.com/docs/labor-api/what-it-does#migration-notes)

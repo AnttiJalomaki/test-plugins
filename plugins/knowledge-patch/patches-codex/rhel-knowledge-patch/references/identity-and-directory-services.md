@@ -1,122 +1,177 @@
 # Identity and Directory Services
 
-Consult this reference for authselect, SSSD, IdM, Directory Server, Samba, Active Directory integration, certificates, passkeys, and identity migration.
+## Authentication profiles and configuration ownership
 
-## Contents
+### authselect configuration ownership (10.0)
 
-- [Authentication selection, SSSD, sudo, and login](#authentication-selection-sssd-sudo-and-login)
-- [IdM deployment, ranges, certificates, and migration](#idm-deployment-ranges-certificates-and-migration)
-- [Directory Server storage and administration](#directory-server-storage-and-administration)
-- [Samba and Active Directory interoperability](#samba-and-active-directory-interoperability)
+`authselect-libs` owns `/etc/nsswitch.conf` and the shared PAM profiles, and PAM requires `authselect`. On a managed system, the next `authselect` call can overwrite manual edits without a force flag, so move site changes into a custom profile or run `authselect opt-out`.
 
-## Authentication selection, SSSD, sudo, and login
+### Local authselect profile and SSSD files provider removal (10.0)
 
-### Authselect ownership and defaults (10.0)
+New installations default to `local`, and upgrades migrate `minimal` to `local`. The SSSD `files` provider and the `with-files-domain` and `with-files-access-provider` profile features were removed. Use the SSSD proxy provider for local accounts that require SSSD-managed authentication or session recording.
 
-`authselect-libs` now owns `/etc/nsswitch.conf` and core PAM files, so authselect is required; on authselect-managed systems, subsequent calls overwrite out-of-band edits without prompting. Custom behavior belongs in a custom profile or requires `authselect opt-out`; the new `local` profile replaces `minimal` and is the install default because SSSD's files provider is removed.
+### GDM credential selection (Technology Preview) (10.2)
 
-### SSSD transport and privilege controls (10.0)
+Run `authselect enable-feature with-switchable-auth` on a supported profile and configure SSSD so users can choose external identity providers, FIDO2 passkeys, or smart cards at the GDM login screen.
 
-Dynamic DNS updates can use DoT through `dyndns_dns_over_tls` and the TLS certificate/key options; `ldap_pwmodify_mode=exop_force` attempts expired-password changes even with no grace logins. Use `sss_ssh_knownhosts` with OpenSSH `KnownHostsCommand`, and keep `sssd.conf` at `root:sssd` mode `0640` for the reduced-privilege service layout.
+## SSSD identity lookups and configuration migration
 
-### Removed identity interfaces (10.0)
+### SSSD LDAP and service configuration defaults (10.0)
 
-Kerberos RSA PKINIT is removed in favor of Diffie-Hellman/ECDH, and IdM no longer provides a NIS emulator. Directory Server drops BDB, while SSSD drops AD/IdM enumeration, its files provider, `ad_allow_remote_domain_local_groups`, and `reconnection_retries`; use the proxy provider where local-account integration is still needed.
+`ldap_id_use_start_tls` now defaults to `true` for identity lookups using `ldap://`. Match `sssd.conf` ownership to the configured service user. For the default `root` service user, use `root:sssd` ownership and mode `0640` on manually provisioned configuration.
 
-### SSSD LDAP and smart-card behavior (10.1)
+### SSSD password changes after grace logins (10.0)
 
-SSSD now scans every inserted PKCS #11 token for a matching smart-card certificate. `ldap_read_rootdse=authenticated` delays RootDSE reads until login and `never` disables them, avoiding anonymous LDAP binds; separately, realmd policy-kit rules now permit unprivileged host-keytab renewal.
+Set `ldap_pwmodify_mode = exop_force` in the `[domain/…]` section of `sssd.conf` to let SSSD attempt a password change after all LDAP grace logins are exhausted.
 
-### SSSD large-group caveat (10.1)
+### SSSD SSH host-key and AD configuration migration (10.0)
 
-Active Directory groups above the default 1,500-value `MaxValRange` can produce incomplete SSSD membership lists; increase that AD policy limit when larger groups must be retrieved intact.
+Use `sss_ssh_knownhosts` with OpenSSH `KnownHostsCommand` in place of `sss_ssh_knownhostsproxy`. Remove `reconnection_retries` and `ad_allow_remote_domain_local_groups` from migrated SSSD configuration. AD and IdM domain enumeration and the `libsss_simpleifp` package were removed.
 
-### IdM password-reset integrations (10.2)
+### SSSD RootDSE and smart cards (10.1)
 
-IdM system accounts can reset passwords over LDAP without forcing a user password change; `ipasysaccount` creates them and `iparole` grants privileges, while automated `crond` and `systemd-user` sessions no longer clear faillock counters. Password policies add `--dcredit`, `--ucredit`, `--lcredit`, and `--ocredit`, where negative values require characters and positive values credit minimum length; these options are mutually exclusive with `--minclasses`.
+Set `ldap_read_rootdse = authenticated` to defer RootDSE reads until LDAP authentication, or set `never` to suppress them. SSSD now searches all inserted PKCS #11 tokens for a matching smart-card authentication certificate.
 
-### SSSD, adcli, and sudo interfaces (10.2)
+### SSSD direct identity provider integration (Technology Preview) (10.2)
 
-`adcli delete-computer --recursive` removes an AD computer and child objects such as BitLocker metadata. Sudo 1.9.17p2 adds regex sudoers entries, `log_subcmds`, `intercept`, compact JSON logging, `sudo -N`, granular I/O logging switches, and UTF-8 LDAP identities.
+SSSD can retrieve users and groups directly from Keycloak or Entra ID and authenticate via the OAuth 2.0 Device Authorization Grant. See `sssd-idp(5)` for the provider settings.
 
-### Identity and desktop previews (10.2)
+## Active Directory renewal and trust compatibility
 
-The preview generic SSSD IdP reads users and groups from Keycloak or Entra ID and authenticates with OAuth 2.0 Device Authorization Grant. `authselect`'s `with-switchable-auth` enables preview selection among EIdP, FIDO2 passkey, and smart-card login in GDM; IdM's preview modern UI is at `/ipa/modern-ui`, and Mutter 49 exposes a preview HDR switch.
+### Active Directory machine-password renewal (10.0)
 
-### Removed command and identity interfaces (10.2)
+SSSD's automatic renewal via `adcli` can fail in 10.0. Renew the machine password separately on affected hosts so that expiry does not break domain access. The age threshold is `ad_maximum_machine_account_password_age`, which defaults to 30 days.
 
-`vi` now always starts `vim-minimal` even when `vim-enhanced` is installed; use `vim` explicitly for the full editor. SSSD removes the nonfunctional `ipa_enable_dns_sites` option.
+### Host keytab renewal by unprivileged processes (10.1-update-2)
 
+The `realmd` update in `RHBA-2025:21019` enables unprivileged callers to renew the host keytab when authorized by polkit.
 
-## IdM deployment, ranges, certificates, and migration
+### Active Directory trust versions (10.2)
 
-### IdM range and certificate lifecycle (10.0)
+IdM supports cross-forest trusts with domain controllers running Windows Server 2025 and drops support for establishing trusts with Windows Server 2012 R2.
 
-`ipa-idrange-fix` finds users and groups outside local ID ranges and proposes new ranges, excluding IDs below 1000 by default. New replicas enable RSNv3 random serials and delete expired certificates after a default 30-day retention; IdM ACME is supported but must be enabled deployment-wide, and an existing CA/KRA cannot be migrated into the newly supported HSM setup.
+## IdM migration and ID ranges
 
-### IdM and Directory Server caveats (10.0)
+### IdM ID range repair (10.0)
 
-Integrated IdM DNS is not usable in this release: `ipa-server-dns` installation and `--setup-dns` configuration fail, and DNSSEC is broken by the PKCS #11 provider transition. SSSD's daily `adcli` machine-password renewal also fails, so renew it independently; use `dsconf ... config delete` instead of `ldapmodify` to delete one `cn=config` value.
+Run `ipa-idrange-fix` to find users and groups outside local ID ranges and review proposed `ipa-local` ranges before applying them. The default excludes IDs below 1000.
 
-### Extended IdM UID range (10.1)
+### IdM ranges above the signed 32-bit limit (10.1)
 
-IdM can use the upper half of the 32-bit POSIX ID space only by disabling SubID with `ipa config-mod --addattr ipaconfigstring=SubID:Disable`, removing subordinate ranges, running `ipa-server-upgrade`, and creating a local range with RID bases. This is possible only before any subordinate IDs have been allocated and sacrifices the SubID feature.
+IDs above 2,147,483,647 require giving up subordinate IDs, which is possible only before any have been allocated. Run `ipa config-mod --addattr ipaconfigstring=SubID:Disable`, remove existing subordinate ranges with `ipa idrange-del`, run `ipa-server-upgrade`, and add a local ID range with RID bases.
 
-### IdM migration, HSM, and ACME support (10.1)
+### IdM migration and certificate management (10.1)
 
-`ipa-migrate` and HSM-backed IdM CA/KRA deployments move from preview to full support, although an existing CA or KRA still cannot be migrated onto an HSM. The IdM ACME server now accepts ES256 JWK signatures, enabling clients such as Caddy.
+`ipa-migrate` is fully supported for moving IdM deployment data, including hosts, HBAC, SUDO rules, and DNA ranges. `ipa-healthcheck` warns 28 days before user-provided HTTP, Directory Server, and PKINIT certificates expire, and IdM ACME now accepts ES256 for JSON Web Key validation.
 
-### IdM health and Ansible interfaces (10.1)
+### SSH public keys in IdM migrations (10.2)
 
-`ipa-healthcheck` warns 28 days before user-provided HTTP, Directory Server, or PKINIT certificates expire, and flags the high-load `krbLastSuccessfulAuth` setting. The RPM collection accepts playbooks written for the `redhat.rhel_idm` namespace, while preview DoT automation adds `ipaserver_dns_over_tls`, `ipareplica_dns_over_tls`, `dot_forwarder`, certificate/key, and `dns_policy` variables.
+Export and reapply SSH public keys for users and ID overrides separately from `ipa-migrate`. Use `ipa user-mod --sshpubkey` to restore keys on user entries.
 
-### IdM client targeting and passkeys (10.2)
+## IdM certificates, hardware keys, and CA rotation
 
-`ipa-client-automount --domain DOMAIN` overrides DNS discovery, and `ipa-certupdate --force-server SERVER_FQDN` refreshes trust from a non-default server. Ansible modules for config, hosts, services, and users accept `passkey` authentication, while `ipapasskeyconfig` controls whether a passkey requires user verification.
+### IdM certificate retention and ACME (10.0)
 
-### IdM HSM and proxy controls (10.2)
+New replicas default to RSNv3 random certificate serials and remove expired certificates after a 30-day retention period. IdM ACME is fully supported and installed on each CA, but requires deployment-wide enablement to serve requests and issues certificates valid for 90 days.
 
-HSM-backed installations now generate Lightweight CA certificates and `TOKEN:lwca` private keys on the HSM. Directory Server's `nsslapd-haproxy-trusted-ip` accepts mixed individual addresses and CIDR ranges, and IdM trusts are supported with Windows Server 2025 but no longer with Windows Server 2012 R2.
+### IdM hardware-backed certificate authorities (10.0)
 
-### IdM migration caveat (10.2)
+HSMs are fully supported for storing CA and KRA keys and certificates. Existing CA or KRA keys cannot be migrated into this configuration in place. Reinstall the component with the HSM token and PKCS #11 library specified through `--token-name` and `--token-library-path`.
 
-`ipa-migrate` does not copy user or ID-override SSH public keys. Export them with `ipa user-find --all` or `ldapsearch` and restore them with `ipa user-mod --sshpubkey`.
+### IdM CA certificate rotation (10.1)
 
+`ipa-cacert-manage install` now accepts CA certificates with the same subject and different keys. Use the same nickname and trust flags for those CAs and include the Authority Key Identifier extension in each certificate.
 
-## Directory Server storage and administration
+### IdM CA trust refresh from a replica (10.2)
 
-### Directory Server moves to LMDB (10.0)
+Run `ipa-certupdate --force-server ipa2.example.com` to refresh local CA trust using a specific IdM server when the default is unreachable.
 
-New 389 Directory Server instances use LMDB only; BDB instances must be exported/imported or replicated into a new instance. Tune `nsslapd-mdb-max-size`, `nsslapd-mdb-max-readers`, and `nsslapd-mdb-max-dbs`; PBKDF2 storage schemes now default to 100,000 iterations and can be changed with `dsconf ... set-num-iterations`.
+## IdM password policies and delegated resets
 
-### Directory Server administration (10.1)
+### IdM external password reset accounts (10.2)
 
-`dsconf plugin attr-uniq set --exclude-subtree DN` can exclude subtrees from uniqueness checks, and `uniqueness-attribute-name: ATTRIBUTE:MATCHING-RULE:` can override comparison semantics. Access and error logs support JSON through `dsconf INSTANCE logging access|error set log-format json`, while `dsidm ... list --full-dn` emits complete DNs.
+Manage LDAP system accounts with the `ipasysaccount` module and add them to a role with `iparole` to delegate password reset privileges. An authorized external reset does not flag the password for a change at the next login.
 
-### Directory Server cache and dynamic groups (10.2)
+### IdM password character credits (10.2)
 
-`nsslapd-cache-pinned-entries=N` pins the largest group entries in a backend cache and defaults to zero. Dynamic groups are disabled by default and are enabled with `nsslapd-dynamic-lists-enabled`, with configurable object class, LDAP-URL, and result attributes defaulting to `groupOfURLs`, `memberUrl`, and `member`.
+IdM password policies accept `--dcredit`, `--ucredit`, `--lcredit`, and `--ocredit` in place of `--minclasses`, with negative values requiring a minimum count and positive values crediting the minimum length. For example, `ipa pwpolicy-mod --dcredit=-1` requires one digit in the global policy.
 
-### Online directory certificates and PQ TLS (10.2)
+## Encrypted DNS in IdM and SSSD
 
-After replacing a Directory Server certificate, run `dsconf INSTANCE config refresh-certs` to use it for new connections without restarting; existing sessions remain open unless clients react to a CA change. Directory Server and Certificate System now accept ML-DSA-44, -65, and -87 certificates and signatures.
+### IdM integrated DNS and encrypted DNS (10.0)
 
-### Directory replication and import administration (10.2)
+Integrated IdM DNS has installation problems involving `ipa-server-dns` and `bind-dyndb-ldap`, and DNSSEC does not work correctly in 10.0. Where available, the DoT Technology Preview uses `ipa-server-encrypted-dns` and `ipa-client-encrypted-dns` with `--dns-over-tls`. Use `--dns-policy=enforced` to require encrypted DNS, since `relaxed` is the default and permits plaintext fallback.
 
-`dsconf INSTANCE repl-conflict delete-all SUFFIX` removes all replication conflicts, and LDIF import validates the expected suffix before erasing the existing backend. MemberOf adds `memberOfSpecificGroupFilter`, `memberOfExcludeSpecificGroupFilter`, and `memberOfSpecificGroupOC` to scope processing to selected groups.
+### IdM encrypted DNS automation (10.1)
 
-### Directory diagnostics and LMDB CLI behavior (10.2)
+The `ansible-freeipa` Technology Preview adds `ipaserver_dns_over_tls` and `ipareplica_dns_over_tls`, along with `dot_forwarder`, `dns_over_tls_key`, `dns_over_tls_cert`, and `dns_policy`. In an existing deployment, `ipa-dns-install` can reconfigure integrated DNS for DoT, and integrated DNSSEC zone signing is again available as a Technology Preview.
 
-`dscreate` and `dsconf ... --mdb-max-size` now accept `k`, `m`, `g`, and `t` suffixes; `dsctl db2index --attr` requires a backend argument instead of silently indexing everything. Access-log `notes=N` identifies asynchronous searches and `notes=B` those blocking new operations, suggesting `nsslapd-maxthreadsperconn` may need adjustment.
+### SSSD dynamic DNS over TLS (10.0)
 
+Install `nsupdate` from `bind9.18-utils` and enable `dyndns_dns_over_tls` in the SSSD domain configuration. Use `dyndns_tls_ca_cert`, `dyndns_tls_cert`, and `dyndns_tls_key` to supply custom trust and client credentials.
 
-## Samba and Active Directory interoperability
+## IdM automation and Kerberos PKINIT
 
-### Samba 4.22 compatibility (10.1)
+### ansible-freeipa defaults and bulk sudo rules (10.0)
 
-Samba adds SMB3 directory leases and can query domain controllers over LDAP or LDAPS by setting `client netlogon ping protocol` instead of relying on CLDAP. It removes `nmbd_proxy_logon`, `cldap port`, and `fruit:posix_rename`; back up TDB files before first start and validate the upgraded configuration with `testparm`.
+Set shared module defaults under `module_defaults` → `group/freeipa.ansible_freeipa.modules`. In an `ipasudorule` task, use `sudorules` with a list of entries keyed by each rule's `name` to manage multiple rules in one task.
 
-### Samba 4.23 operating changes (10.2)
+### Ansible collection names for IdM (10.1-update-2)
 
-SMB3 UNIX extensions are enabled by default; experimental SMB-over-QUIC is selected through `client smb transports` or `server smb transports`. `smb_prometheus_endpoint` exports metrics, and `samba-tool domain backup --no-secrets` strips BitLocker recovery data, KDS root keys, and other confidential attributes.
+With `ansible-freeipa` 1.15.1, the RPM’s `freeipa.ansible_freeipa` collection can run playbooks that reference the `redhat.rhel_idm` namespace and collection name.
 
+### Kerberos PKINIT migration (10.0)
+
+The RSA PKINIT mechanism was removed, so `kinit -X flag_RSA_PROTOCOL` has no effect. To select ECDH for PKINIT in `krb5.conf`, set `pkinit_dh_min_bits = P-256`, `P-384`, or `P-521`.
+
+## Directory Server storage and password hashing
+
+### Directory Server LMDB migration (10.0)
+
+New `389-ds-base` instances require LMDB. Migrate existing BDB instances by exporting and importing LDIF into a new LMDB instance or by replication. Configure the map size in bytes with `nsslapd-mdb-max-size` under `cn=mdb,cn=config,cn=ldbm database,cn=plugins,cn=config`.
+
+### Directory Server password hashing settings (10.0)
+
+PBKDF2 storage schemes now default to 100,000 iterations. Use `dsconf <instance> plugin pwstorage-scheme pbkdf2-sha512 set-num-iterations 150000` to change the value for a scheme. Existing password hashes keep their prior work factor until the passwords are updated.
+
+## Directory Server logging and configuration
+
+### Directory Server log buffering (10.0)
+
+`nsslapd-errorlog-logbuffering` controls error log buffering and is disabled by default. `nsslapd-auditlog-logbuffering` controls both the audit and audit failure logs and is enabled by default.
+
+### Directory Server log and DN output (10.1)
+
+Use `dsconf INSTANCE logging access set log-format json` or `dsconf INSTANCE logging error set log-format json` to switch logs to JSON, which rotates the current file. Use `dsidm INSTANCE -b dc=example,dc=com role list --full-dn` to get complete DNs when listing roles.
+
+### Directory Server removed settings (10.1)
+
+The server-wide referral startup mode and `nsslapd-subtree-rename-switch` were removed. Referrals for DNs outside local suffixes continue to work, and an access control instruction can restrict moves between subtrees.
+
+## Directory Server uniqueness, groups, and certificates
+
+### Directory Server uniqueness rules (10.1)
+
+Set an excluded subtree DN with `dsconf INSTANCE plugin attr-uniq set NAME --exclude-subtree DN`. To override attribute matching for uniqueness checks, set `uniqueness-attribute-name: cn:caseIgnoreMatch:` in the plugin configuration.
+
+### Directory Server dynamic groups (10.2)
+
+Set `nsslapd-dynamic-lists-enabled: on` under `cn=config,cn=ldbm database,cn=plugins,cn=config` to enable dynamic membership. By default, `groupOfURLs` entries use LDAP searches in `memberUrl` to populate `member`.
+
+### Directory Server MemberOf group scope (10.2)
+
+Set the multi-valued attributes `memberOfSpecificGroupFilter`, `memberOfExcludeSpecificGroupFilter`, and `memberOfSpecificGroupOC` under `cn=MemberOf Plugin,cn=plugins,cn=config` to select the groups to process by filter and object class. On LMDB backends, Directory Server now ignores `memberOfDeferredUpdate`.
+
+### Directory Server live TLS certificate refresh (10.2)
+
+After deploying renewed certificates, run `dsconf <instance> config refresh-certs` to activate them for new TLS connections. Existing connections are generally kept open, but clients may close them if the CA changed.
+
+## Samba configuration and transports
+
+### Samba 4.22 configuration migration (10.1)
+
+Use `client netlogon ping protocol` to select TCP LDAP or LDAPS for DC discovery where UDP CLDAP is blocked. Remove `cldap port`, `nmbd_proxy_logon`, and `fruit:posix_rename` from migrated configurations and validate them with `testparm`.
+
+### Samba SMB3 defaults and transports (10.2)
+
+Samba 4.23 enables SMB3 UNIX Extensions by default. Its experimental QUIC transport is configured through `client smb transports` and `server smb transports`.

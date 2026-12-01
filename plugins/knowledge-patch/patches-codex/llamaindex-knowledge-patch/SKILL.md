@@ -8,47 +8,28 @@ metadata:
 ---
 
 
-# LlamaIndex Knowledge Patch
+# LlamaIndex Compatibility
 
-Use this skill when writing, reviewing, migrating, or debugging Python code that
-uses LlamaIndex core, ingestion, storage, retrieval, agents, workflows, or its
-separately versioned integrations.
+Load this skill when migrating LlamaIndex applications or working with ingestion,
+retrieval, agents, workflows, memory, and provider integrations. Use the topic
+references for package constraints and the detailed behavior of each component.
 
-Inspect the application's installed distributions and lockfile before applying
-package-specific advice. The umbrella package, core, workflows, and integrations
-do not necessarily share a distribution version.
-
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Agents and workflows](references/agents-and-workflows.md) | Agent selection, handlers, memory, events, concurrency, state, resources, validation, AG-UI |
-| [Ingestion and storage](references/ingestion-and-storage.md) | Pipelines, caches, document updates, persistence, retrieval, parsers, graph extraction, vector stores |
-| [Migration and packaging](references/migration-and-packaging.md) | Core API migration, dependency coordination, Python and Pydantic changes, model and tool integrations |
+| [Migration and packaging](references/migration-and-packaging.md) | Removed APIs, Pydantic, dependency constraints, Python requirements, bridge imports, model packages, embeddings, generation, context windows |
+| [Agents and workflows](references/agents-and-workflows.md) | Memory, workflow state and resources, validation, function tools, AG-UI |
+| [Ingestion and storage](references/ingestion-and-storage.md) | Cache invalidation, workers, deletion, upserts, parsing, readers, vector stores, retrieval, reranking, citations, streaming |
 
-## First Checks
+## Breaking changes and deprecations
 
-Before changing code:
+### Replace removed configuration APIs
 
-1. Inspect the versions of `llama-index`, `llama-index-core`, and every
-   `llama-index-*` integration actually imported by the application.
-2. Preserve and review the resolved lockfile; never infer integration versions
-   from the core version.
-3. Identify whether persistence includes local stores, a remote vector store,
-   or both.
-4. Determine whether each ingestion run is a complete source inventory or only
-   a partial crawl before enabling deletion behavior.
-5. Treat agent and workflow runs as asynchronous, streamable executions.
-6. Re-run ingestion, retrieval, agent, and workflow integration tests after an
-   upgrade.
-
-## Breaking Migration Priorities
-
-### Replace removed configuration abstractions
-
-Do not construct `ServiceContext` or `LLMPredictor`. Set process-wide defaults
-through `Settings`, or pass LLMs, embedding models, and transformations directly
-when multiple configurations must coexist.
+v0.11 removes `ServiceContext` and `LLMPredictor`;
+`ServiceContext.from_defaults()` raises an error. Assign the LLM instance itself
+to `Settings.llm` for a process default, or pass LLM and embedding instances
+directly to components that need their own configuration.
 
 ```python
 from llama_index.core import Settings
@@ -57,167 +38,157 @@ Settings.llm = llm
 Settings.embed_model = embed_model
 ```
 
-Audit custom readers, nodes, parsers, tools, models, validators, serialization,
-and integrations for Pydantic v2 behavior.
+### Check custom components and dependencies
 
-### Coordinate package upgrades
+Core moves to Pydantic v2 in v0.11. Check custom components and event models for
+Pydantic v1 validator and serialization APIs, and verify integration support.
+Resolve all installed distributions together when upgrading to v0.11 or v0.12:
+each integration has its own version and core constraints.
 
-Upgrade a coherent dependency set rather than changing core alone or forcing
-every distribution to the same version. Respect each distribution's metadata,
-including its Python floor, and preserve the resolved environment.
+`pandas` becomes optional in v0.11. Declare it as an application dependency if
+your code or the features it uses require it. Core removes its NumPy version pin
+in v0.12; resolve NumPy against the full environment's constraints.
 
-```python
-from importlib.metadata import version
+### Check runtime and removed integrations
 
-core_version = version("llama-index-core")
-starter_version = version("llama-index")
-```
+v0.12 drops Python 3.8 support. Check the Python requirement of the release you
+install. Several later packages raise their minimum Python versions; the
+migration reference identifies the affected packages and releases.
 
-### Redesign obsolete agent code
+Core 0.14.25 removes the deprecated `ipex-llm` and `optimum-intel` IPEX
+integrations. Migrate code that uses either integration before upgrading.
 
-Use the workflow-based agent imports. Older agent, runner, and worker examples
-do not describe the current execution model.
+### Use the recommended agent memory
 
-```python
-from llama_index.core.agent.workflow import (
-    AgentWorkflow,
-    FunctionAgent,
-    ReActAgent,
-)
-```
+Later documentation recommends `Memory` for new agents and deprecates
+`ChatMemoryBuffer`, `ChatSummaryMemoryBuffer`, and `VectorMemory`.
+`Memory` accepts any `AsyncDBChatStore` implementation, including custom stores.
 
-Choose `FunctionAgent` only when the configured LLM provides compatible native
-tool calling. Use `ReActAgent` for text-based reasoning and action parsing, or
-`CodeActAgent` for code-action scenarios.
+### Handle failed tools explicitly
 
-### Redesign pipelines as workflows
+Core 0.14.25 skips automatic retries when a function tool fails. Handle transient
+failures explicitly if a tool needs retries. Generated tool schemas exclude
+`*args` and `**kwargs` from the list of required inputs.
 
-A workflow is not a renamed `QueryPipeline`. Model the control flow with typed
-events, asynchronous `@step` methods, branches, loops, `Context`, streaming, and
-checkpoint-aware execution.
+### Account for AG-UI history behavior
 
-Use `llama_index.core.workflow` inside core applications. Standalone workflow
-applications may use the `llama-index-workflows` distribution and import from
-`workflows`.
+`llama-index-protocols-ag-ui` 0.5.0 excludes frontend tool results from server-side
+conversation history. Applications that need those results must store them
+separately. The agents reference records the conflicting earlier history claim.
 
-## Agent and Workflow Quick Reference
+Supply the matching `tool_call_id` on tool result messages; AG-UI raises
+`ValueError` if the ID is missing. Version 0.6.0 of the integration converts
+producer content using AG-UI 1.0; consuming clients should handle that format.
 
-### Keep and await the handler
+## Ingestion and indexing
 
-`agent.run(...)` and `workflow.run(...)` return awaitable handlers. Keep the
-handler, consume its event stream if needed, and await that same object for the
-final result.
+### Match deletion strategy to source inventory
 
-```python
-handler = agent.run("What is 12 times 34?")
-async for event in handler.stream_events():
-    ...
-result = await handler
-```
+Use a deletion-enabled `DocstoreStrategy` only when the run includes every source
+document that should remain indexed. On a partial crawl, the strategy can treat
+documents outside the batch as removed.
 
-### Create memory explicitly
+### Invalidate caches when transformation behavior changes
 
-Create `Memory` with `Memory.from_defaults` and pass it to `run`. Conversation
-history and memory blocks are distinct from workflow `Context`, which carries
-per-run execution state and events.
+`IngestionPipeline` caches by node input and transformation configuration.
+When a custom transformation changes behavior without changing its serialized
+configuration, invalidate the cache, including local caches saved with
+`pipeline.persist()` and restored with `pipeline.load()`.
+
+### Use process workers with picklable transformations
+
+`IngestionPipeline.run()` can execute transformations in separate processes with
+`num_workers`. Use transformations that can be pickled when enabling workers.
 
 ```python
-from llama_index.core.memory import Memory
-
-memory = Memory.from_defaults(session_id="session-123", token_limit=40000)
-response = await agent.run("...", memory=memory)
+nodes = pipeline.run(documents=documents, num_workers=2)
 ```
 
-### Separate state from resources
+### Preserve chunks and inspect size limits
 
-Store serializable per-run state through the asynchronous `ctx.store`
-get/set/edit interface. Supply clients, indexes, models, and configuration as
-workflow resources so dependency injection and validation do not mistake live
-objects for checkpointable state.
+Ingestion upserts retain every node produced for a document. Upsert a document
+that splits into multiple chunks and expect all of its chunks in the updated
+index. `CodeSplitter` preserves an oversized leaf node; check returned chunk sizes
+if a downstream component enforces a hard limit.
 
-### Validate event graphs
+`HTMLNodeParser` filters empty nodes. Set `raise_on_error=True` on an LLM path
+extractor to propagate extraction failures to the caller.
 
-Call `workflow.validate()` in tests or during startup to detect missing
-start/stop paths, events without consumers or producers, and dead ends.
+## Workflow execution and memory
+
+### Configure standalone workflows and structured output
+
+Install `llama-index-workflows` for `import workflows`. `llama-index-core`
+includes a compatible dependency and keeps `llama_index.core.workflow` available.
+`AgentWorkflow` honors `output_cls` and `structured_output_fn` set on the agent.
+
+### Coordinate events and shared run state
+
+A step can return a list of typed events to dispatch a finite batch; a downstream
+step can consume collected results together. Steps in the same run share an
+asynchronous key/value store at `ctx.store`. Use the store's edit pattern for
+coordinated updates when steps run concurrently.
 
 ```python
-workflow = RagFlow(timeout=60)
-workflow.validate()
+await ctx.store.set("attempt", 1)
+attempt = await ctx.store.get("attempt")
 ```
 
-For dynamic fan-out, emit work with `Context.send_event` and join it with
-`Context.collect_events`. Do not assume results arrive in input order.
+Workflow resources inject dependencies such as clients, indexes, or models.
+Resource factories support dependency validation and test replacements; the
+context store holds serializable run state.
 
-## Ingestion and Persistence Quick Reference
+### Validate routing and retain memory content
 
-### Own updates through an ingestion pipeline
+Workflows validate the event graph inferred from step annotations before
+execution. Call `workflow.validate()` in tests or at startup to catch routing
+issues such as events with no producer or consumer.
 
-`VectorStoreIndex.from_documents` is convenient, but use `IngestionPipeline`
-when the application needs transformation caching, document update strategy,
-or direct vector-store insertion.
+Chat history writes retain all message blocks. The streaming chat response
+exposes its accumulated text when written to memory. The
+`FactExtractionMemoryBlock` condense prompt requests a full snapshot of retained
+facts; use its condensed result as a replacement snapshot.
 
-Stable `document.doc_id` and `node.ref_doc_id` values drive hash-based duplicate,
-update, and deletion detection. A deletion strategy that removes absent
-documents is safe only when the run is an authoritative inventory.
+## Retrieval and response synthesis
 
-### Treat caches and document state separately
+### Respect zero and null settings
 
-An ingestion cache keys reuse by the node-plus-transformation combination.
-Persisted cache state is separate from docstore state; saving one does not save
-the other.
+MMR embedding search honors `mmr_threshold=0`. `MetadataFilters` treats
+`condition=None` as AND, so a match must satisfy every supplied filter.
+`MetadataReplacementPostProcessor` keeps original node content when the target
+metadata key has a `None` value.
+
+### Rerank asynchronously and stream synthesis
+
+`LLMRerank` supports asynchronous postprocessing. `StructuredLLMRerank` supports
+native async postprocessing; given a configured reranker:
 
 ```python
-pipeline.persist("./pipeline-state")
-pipeline.load("./pipeline-state")
+ranked_nodes = await reranker.apostprocess_nodes(nodes, query_str=query)
 ```
 
-Ensure custom transformations expose stable serialized settings or hashes so a
-behavior change cannot silently reuse stale output.
+Query engines with `streaming=True` can stream synthesized responses with either
+`response_mode="compact"` or `response_mode="refine"`. Each citation node from
+`CitationQueryEngine` has its own ID and offsets, including when multiple
+citations split from one source node.
 
-### Choose the correct execution path
+## Provider request defaults
 
-Use `pipeline.arun()` in asynchronous code. `num_workers` enables process-based
-parallelism for suitable synchronous transformations; provider clients and
-non-picklable transformations may make it invalid or slower.
+### Preserve model choice and generation defaults
 
-```python
-nodes = await pipeline.arun(documents=documents, num_workers=4)
-```
+`llama-index-llms-google-genai` 0.10.0 changes the model selected when none is
+specified. Set `model` explicitly to preserve your choice across the upgrade.
+The integration leaves unspecified generation parameters out of requests so
+service defaults apply. In 0.11.3, its default `temperature` is supplied only for
+models older than generation 3; generation 3 and later use the service default
+when the caller leaves `temperature` unset.
 
-### Verify the whole persistence boundary
+### Check Converse configuration and asynchronous SDK paths
 
-`index.storage_context.persist()` saves local stores, not necessarily the
-external vector collection. A remote collection alone can also omit node text,
-mappings, or document state. Confirm that both sides exist, use a compatible
-embedding configuration, and select the expected index ID when a directory
-contains multiple indexes.
+`llama-index-llms-bedrock-converse` accepts `"type": "disabled"` in thinking
+configuration. Version 0.15.5 supports `block_binding` for compatible models,
+stops forcing `toolChoice` for the newly supported model that rejects forced
+selection, and omits `temperature` for newly supported models that reject it.
 
-```python
-from llama_index.core import StorageContext, load_index_from_storage
-
-index.storage_context.persist(persist_dir="./storage")
-storage_context = StorageContext.from_defaults(persist_dir="./storage")
-index = load_index_from_storage(storage_context)
-```
-
-Rebuild or explicitly verify persisted vector indexes whenever the embedding
-model or its configuration changes.
-
-## Upgrade Regression Checklist
-
-After changing packages or configuration, verify:
-
-- all derived nodes for a re-ingested document are present;
-- zero-valued retrieval thresholds remain effective;
-- omitted metadata-filter conjunctions behave as AND;
-- tool schemas exclude variadic parameters from required fields;
-- structured agent outputs honor the configured callback and output class;
-- streaming memory writes retain every block and populate response text;
-- citation fragments have distinct identities and usable offsets;
-- parser node counts and boundaries match the application's expectations;
-- remote metadata retains falsy values and pre-existing properties;
-- asynchronous reranking, graph extraction errors, and multimodal input follow
-  the application's chosen behavior.
-
-Consult the topic references for the exact package releases and edge cases
-behind these checks.
+`llama-index-embeddings-bedrock` and `llama-index-llms-bedrock-converse` make
+`aioboto3` optional. Install it separately when using their asynchronous SDK paths.

@@ -1,12 +1,25 @@
 # Adapters, compatibility, features, and limits
 
-## Requesting limits safely
+## Device lifetime and limits
 
-### Forward an unavailable limit as `undefined`
+### Successful device requests consume the adapter
 
-An unknown property in `requiredLimits` may have an `undefined` value
-(`chrome-133`). This lets code forward a limit that may have disappeared or
-may not be exposed without filtering the key first:
+(`chrome-140`)
+
+After `GPUAdapter.requestDevice()` succeeds, later calls on that adapter reject their promises. Call `navigator.gpu.requestAdapter()` again before requesting another device.
+
+### Inter-stage variable limits
+
+`maxInterStageShaderComponents` was deprecated in `chrome-133`, with removal
+targeted for Chrome 135, and was removed in `chrome-135`. Use
+`maxInterStageShaderVariables` and count inter-stage variables when checking
+shader interfaces against the device limit.
+
+### Undefined values for unknown required limits
+
+(`chrome-133`)
+
+`requestDevice()` now ignores unknown `requiredLimits` keys whose value is `undefined`. This lets you pass through an adapter limit that may be absent.
 
 ```js
 const adapter = await navigator.gpu.requestAdapter();
@@ -15,153 +28,105 @@ const device = await adapter.requestDevice({
 });
 ```
 
-For numeric requirements that are known, compare with `adapter.limits` before
-requesting them. A request above the supported value still fails.
+### Compatibility-mode vertex storage-buffer limit
 
-### Higher per-stage tiers
+(`chrome-146-guides`)
 
-Dawn can expose `maxStorageBuffersPerShaderStage` up to 16 and
-`maxSampledTexturesPerShaderStage` up to 48 (`chrome-146`). Request those
-values only after checking both:
+`maxStorageBuffersInVertexStage` limits storage-buffer bindings in vertex shaders and can be zero on compatibility devices. Check the device's limit before selecting a shader variant that uses these bindings.
 
 ```js
-if (
-  adapter.limits.maxStorageBuffersPerShaderStage >= 16 &&
-  adapter.limits.maxSampledTexturesPerShaderStage >= 48
-) {
-  const device = await adapter.requestDevice({
-    requiredLimits: {
-      maxStorageBuffersPerShaderStage: 16,
-      maxSampledTexturesPerShaderStage: 48,
-    },
-  });
-}
+const canUseVertexStorage = device.limits.maxStorageBuffersInVertexStage >= 1;
 ```
 
-### Retired inter-stage component limit
+## Compatibility selection and validation
 
-`maxInterStageShaderComponents` was deprecated in favor of
-`maxInterStageShaderVariables` and scheduled for removal (`chrome-133`).
-Do not request or branch on the component limit.
+### Experimental compatibility-mode selection
 
-## Compatibility mode
+(`chrome-133`)
 
-### Adapter request spelling
-
-Request a compatibility-defaulting adapter with
-`featureLevel: "compatibility"`; `"core"` is the default and only other
-allowed request value (`chrome-133`):
+`requestAdapter()` now takes `featureLevel: "compatibility"` in place of `compatibilityMode`, and the experimental `GPUAdapter.featureLevel` property replaces `isCompatibilityMode`. The supported levels are `"core"` (the default) and `"compatibility"`. Enable Unsafe WebGPU Support at `chrome://flags/#enable-unsafe-webgpu` to use compatibility mode in this release.
 
 ```js
 const adapter = await navigator.gpu.requestAdapter({
   featureLevel: "compatibility",
 });
-```
-
-At introduction, the adapter exposed the selected level through
-`featureLevel`, replacing the experimental `compatibilityMode` option and
-`isCompatibilityMode` attribute. That adapter attribute was removed later.
-
-### Determine restrictions from device features
-
-The adapter-level experimental `featureLevel` and `isCompatibilityMode`
-attributes were removed (`chrome-136`). The request can return a
-compatibility-defaulting adapter when possible and otherwise a core-defaulting
-adapter.
-
-Core-defaulting adapters automatically enable `"core-features-and-limits"`.
-A compatibility-defaulting adapter may expose that feature for explicit
-request, lifting compatibility restrictions when the experimental browser
-configuration permits it:
-
-```js
-const adapter = await navigator.gpu.requestAdapter({
-  featureLevel: "compatibility",
-});
-if (!adapter) throw new Error("WebGPU unavailable");
-
-const requiredFeatures = adapter.features.has("core-features-and-limits")
-  ? ["core-features-and-limits"]
-  : [];
-const device = await adapter.requestDevice({ requiredFeatures });
-
-if (!device.features.has("core-features-and-limits")) {
-  useCompatibilityRestrictedPath();
+if (adapter?.featureLevel === "compatibility") {
+  const device = await adapter.requestDevice();
 }
 ```
 
-Calling `requestDevice()` with neither `requiredFeatures` nor
-`requiredLimits` asks for the adapter's default capabilities.
+### Device feature for compatibility restrictions
 
-### Browser enablement history and Android
+(`chrome-136`)
 
-- The unsafe WebGPU flag was required for the early compatibility path
-  (`chrome-133`).
-- On Android, that single flag came to enable all capabilities needed by the
-  experimental path, including an OpenGL ES backend on devices without Vulkan
-  (`chrome-135`).
-- An origin trial could expose compatibility mode to visitors, while local
-  testing used the experimental web-platform-features flag; the trial was
-  scheduled through Chrome 145 and the mode was otherwise disabled by default
-  (`chrome-139`).
-- Android OpenGL ES 3.1 hardware gained the compatibility path without changing
-  the request or feature semantics (`chrome-146`).
+With Unsafe WebGPU Support enabled, `"core-features-and-limits"` on the device lifts compatibility-mode feature and limit restrictions. A compatibility request can return a core-defaulting adapter, which enables the feature on every device. A compatibility-defaulting adapter can enable it on request if it advertises support.
 
-These are deployment switches, not a substitute for runtime capability checks.
-
-### Vertex-stage storage buffers
-
-Compatibility adapters expose `maxStorageBuffersInVertexStage`, which may be
-zero (`chrome-146-guides`). Choose a vertex path with no storage-buffer
-bindings when needed:
+The experimental `GPUAdapter.featureLevel` and `GPUAdapter.isCompatibilityMode` properties were removed. Request core capabilities when the adapter supports them and check the resulting device to determine which validation rules apply.
 
 ```js
-if (adapter.limits.maxStorageBuffersInVertexStage === 0) {
-  useVertexPathWithoutStorageBuffers();
+async function requestDeviceWithOptionalCore(adapter) {
+  const requiredFeatures = [];
+  if (adapter.features.has("core-features-and-limits")) {
+    requiredFeatures.push("core-features-and-limits");
+  }
+  const device = await adapter.requestDevice({ requiredFeatures });
+  return {
+    device,
+    usesCoreFeaturesAndLimits: device.features.has("core-features-and-limits"),
+  };
 }
 ```
 
-## Adapter and device lifetime
+### Core feature availability
 
-### One successful device per adapter
+(`chrome-139`)
 
-A successful `GPUAdapter.requestDevice()` consumes the adapter
-(`chrome-140`). A second request now rejects:
+Core adapters and devices now expose `"core-features-and-limits"` in their `features` sets with the default browser configuration.
 
-```js
-const adapter = await navigator.gpu.requestAdapter();
-const device = await adapter.requestDevice();
-await adapter.requestDevice(); // Rejects.
-```
+### Compatibility applications on core-only browsers
 
-Native Dawn applications that really need more than one device can enable
-`wgpu::InstanceFeatureName::MultipleDevicesPerAdapter` on the instance.
+(`gpuweb-compatibility-mode`)
 
-### Fallback status
+Applications that stay within the compatibility subset run unchanged in browsers that implement only core WebGPU. Run tests that expect compatibility-specific validation errors on a device with compatibility restrictions active.
 
-`GPUAdapterInfo.isFallbackAdapter` describes an adapter chosen for
-compatibility, predictability, or privacy rather than performance, and is also
-available at `GPUDevice.adapterInfo` (`chrome-136`). At introduction, Chrome
-did not ship fallback adapters and the value was always `false`.
+## Compatibility availability on Android and the web
 
-The adapter-level `GPUAdapter.isFallbackAdapter` was deprecated
-(`chrome-138`) and then removed (`chrome-140`). Use:
+### Android compatibility mode with one flag
 
-```js
-const isFallback = adapter.info.isFallbackAdapter;
-```
+(`chrome-135`)
 
-## Experimental adapter metadata
+On Android, `chrome://flags/#enable-unsafe-webgpu` now enables all capabilities required for experimental compatibility mode. Compatibility mode can use the OpenGL ES backend on devices without Vulkan support.
 
-With the WebGPU developer-features flag enabled, the non-standard
-`GPUAdapterInfo.powerPreference` can report `"low-power"` or
-`"high-performance"` when supported (`chrome-137`). It reflects the preference
-used for adapter selection:
+### Compatibility-mode origin trial
 
-```js
-if (device.adapterInfo.powerPreference === "high-performance") {
-  enableEnhancedGraphics();
-}
-```
+(`chrome-139`)
 
-Feature-detect non-standard metadata and do not require it for correctness.
+Enable Experimental Web Platform Features at `chrome://flags/#enable-experimental-web-platform-features` for local testing. To enable compatibility mode for visitors, enroll your origin in the trial, which was scheduled to end in Chrome 145 on April 21, 2026.
+
+### Android OpenGL ES 3.1 compatibility mode
+
+(`chrome-146`)
+
+OpenGL ES 3.1 is now a supported backend for WebGPU compatibility mode on Android in the default browser configuration.
+
+## Adapter information
+
+### Fallback adapter status
+
+`GPUAdapter.isFallbackAdapter` was deprecated in `chrome-138` and removed in
+`chrome-140`. Read `adapter.info.isFallbackAdapter` on a `GPUAdapter` or
+`device.adapterInfo.isFallbackAdapter` when you only have a `GPUDevice`.
+In `chrome-136`, that value was always `false` because fallback adapter support
+had yet to ship.
+
+### Experimental adapter power preference
+
+(`chrome-137`)
+
+With WebGPU Developer Features enabled at `chrome://flags/#enable-webgpu-developer-features`, `GPUAdapterInfo.powerPreference` can report `"low-power"` or `"high-performance"` depending on the adapter request. Read it through `adapter.info.powerPreference` or `device.adapterInfo.powerPreference`.
+
+### GPU architecture strings
+
+(`chrome-138`)
+
+`GPUAdapterInfo.architecture` can now return `"blackwell"` or `"rdna4"` for GPUs in those families.

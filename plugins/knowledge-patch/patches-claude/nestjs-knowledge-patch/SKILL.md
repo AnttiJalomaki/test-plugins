@@ -8,213 +8,213 @@ metadata:
 ---
 
 
-# NestJS Compatibility Guide
+# NestJS compatibility guidance
 
-Use this skill when migrating, reviewing, or debugging NestJS applications whose
-behavior may depend on recent framework, platform-adapter, configuration, cache,
-health-check, or microservice changes.
+Use this skill when upgrading NestJS projects or working on module identity,
+lifecycle hooks, configuration, HTTP routing, validation, microservice transports,
+WebSocket gateways, logging, or instrumentation.
 
-Inspect the application's manifest before applying version-sensitive advice.
-Prefer the installed package versions, application code, and test results when
-they disagree with this guide.
-
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Modules, Lifecycle, and Configuration](references/modules-lifecycle-and-configuration.md) | Dynamic modules, exports, reflection, shutdown hooks, middleware ordering, cache stores, configuration precedence, and health indicators |
-| [Platform and Routing](references/platform-and-routing.md) | Runtime requirements, Express and Fastify migration, route matching, date parsing, WebDAV methods, and context selection |
-| [Transports and Operations](references/transports-and-operations.md) | Microservice observability and configuration, logging, NATS, TCP, RabbitMQ, and WebSocket extension points |
+| [Modules, Lifecycle, and Configuration](references/modules-lifecycle-and-configuration.md) | Runtime requirements; CLI upgrades, scaffolding, builds, and deployment; modules, injection, lifecycle, metadata, testing, configuration, and caching |
+| [Platform and Routing](references/platform-and-routing.md) | HTTP adapters, routes, middleware, versioning, errors, streams, SSE, validation, serialization, uploads, security, and GraphQL |
+| [Transports and Operations](references/transports-and-operations.md) | Transport options, patterns, requests, shutdown, resource limits, WebSockets, instrumentation, logging, and health indicators |
 
-## Breaking Changes and Deprecations
+## Breaking changes and deprecations
 
-### Confirm the Runtime and HTTP Platform
+### Runtime and upgrade commands
 
-- Require Node.js 20 or newer.
-- Treat the default Express integration as Express 5 when auditing middleware,
-  routing, error handling, and platform-specific dependencies.
-- Read [Platform and Routing](references/platform-and-routing.md) before an HTTP
-  platform upgrade.
+Core packages ship as ESM in NestJS 12 and require Node.js 20.19+ on the 20.x
+line or 22.12+. Existing CommonJS applications can load them through Node's
+`require(esm)`.
 
-### Configure Fastify CORS Methods Explicitly
+`nest new`, `nest generate`, and `nest upgrade` inherit the schematics runtime
+requirement: use Node.js 22.22.3+ on 22.x, 24.15+ on 24.x, or 26+.
 
-With the Fastify adapter and Fastify 5, the default CORS method set contains only
-safelisted methods. Explicitly include application methods such as `PUT`, `PATCH`,
-and `DELETE`:
+Install the current CLI with `npm i -g @nestjs/cli@latest`, then run `nest upgrade`
+(alias `nest update`) from the project root. For a project-local CLI, first run
+`npm i @nestjs/cli@latest @nestjs/schematics@latest`. The upgrade preserves the
+project's CommonJS or ESM format. Use `nest upgrade --dry-run` to preview changes
+and manual follow-up.
 
-```typescript
-app.enableCors({ methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] });
-```
+### Module identity, exports, and lifecycle
 
-Do not assume that a successful `GET` or `POST` preflight proves write methods
-are enabled.
+NestJS 11 deduplicates dynamic modules by object reference. Save the result of
+`TypeOrmModule.forFeature([User])` and import that same object wherever the module
+should share an instance. A module's `exports` array no longer supports promise
+entries; export the provider token or module directly.
 
-### Update Middleware Wildcards
+In NestJS 11, shutdown hooks traverse modules in reverse initialization order;
+global modules initialize first and shut down last. In NestJS 12, lifecycle hooks
+run by component hierarchy level. Review initialization and teardown code and
+tests that rely on the relative ordering of providers or modules.
 
-Middleware matching uses the newer `path-to-regexp` syntax. Replace anonymous
-`(.*)` patterns with named wildcards:
+### Cache stores and environment validation
 
-```typescript
-consumer.apply(ApiMiddleware).forRoutes('*splat');
-```
+Replace the singular `store` setting with a `stores` array of Keyv adapters for an
+external cache. Keyv stores an envelope with `value` and `expires` fields and
+unwraps `value` through its API. Account for the new format when reading the
+backend directly or needing entries written by the previous cache manager.
 
-This migration applies to middleware matching. Do not mechanically rewrite
-ordinary Fastify route wildcards.
+In `@nestjs/config` 4, `ConfigService.get()` checks internal configuration first,
+then validated environment values, then `process.env`. Set `skipProcessEnv: true`
+in `ConfigModule.forRoot()` to skip the direct `process.env` lookup.
 
-### Reuse Dynamic-Module Objects When Deduplication Matters
+Replace deprecated `ignoreEnvVars` with
+`ConfigModule.forRoot({ validatePredefined: false })` to exclude variables already
+in `process.env` when the module loads. Variables loaded from a `.env` file remain
+eligible for validation.
 
-Dynamic modules are compared by object identity. Construct the dynamic module
-once and reuse that object when multiple imports should identify one module:
+### Express and Fastify route patterns
 
-```typescript
-const usersFeature = TypeOrmModule.forFeature([User]);
+For Express 5, use `@Get('users/*splat')` for paths below `users` and
+`forRoutes('{*splat}')` for middleware that also runs on the root path. NestJS 11
+automatically converts legacy wildcard patterns.
 
-@Module({
-  imports: [usersFeature],
-})
-export class AppModule {}
-```
+Fastify controller routes keep their wildcard syntax. For middleware registered
+through `MiddlewareConsumer`, migrate `forRoutes('(.*)')` to `forRoutes('*splat')`.
+On Fastify 11.2.11, use `forRoutes('{*path}')` to include `/`; after the middie
+update, `*path` matches only subpaths.
 
-For tests that intentionally depend on metadata-based equivalence, use the
-testing module's `moduleIdGeneratorAlgorithm: 'deep-hash'` option. The detailed
-testing alternatives are in
-[Modules, Lifecycle, and Configuration](references/modules-lifecycle-and-configuration.md).
-
-### Export Resolved Nest Artifacts
-
-Do not put promise values in a module's `exports` list. Export resolved providers
-or module tokens instead.
-
-### Recheck Reflector Consumers
-
-- A single object-valued entry returned by `Reflector.getAllAndMerge()` is the
-  object itself, not a one-element array.
-- `getAllAndOverride()` returns `T | undefined`.
-- Transformed `ReflectableDecorator` types flow through Reflector method
-  inference.
-
-Remove array-unwrapping workarounds and handle the possible `undefined` result.
-
-### Recheck Lifecycle and Middleware Order
-
-Shutdown hooks run in reverse initialization order. For dependencies
-`A -> B -> C`, initialization is `C -> B -> A`, while `OnModuleDestroy`,
-`BeforeApplicationShutdown`, and `OnApplicationShutdown` run `A -> B -> C`.
-Global modules initialize first and are destroyed last.
-
-Middleware from global modules runs before middleware from imported modules,
-regardless of the global module's position in the dependency graph. Audit code
-whose correctness depends on side effects from the older ordering.
-
-### Migrate Cache Backends to Keyv Adapters
-
-Configure external cache backends as Keyv adapters in `stores`, rather than with
-the former `store` option:
+Fastify allows only CORS-safelisted methods by default. List the methods your app
+needs, including any safelisted methods clients use:
 
 ```typescript
-CacheModule.registerAsync({
-  useFactory: async () => ({
-    stores: [new KeyvRedis('redis://localhost:6379')],
-  }),
-});
+app.enableCors({ methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'] });
 ```
 
-Direct backend consumers must also account for raw cached records shaped as
-`{ value, expires }`, including data written before a migration.
+### NATS, GraphQL, and event-handler migrations
 
-### Apply the New Configuration Precedence
+For NATS v3, replace `nats` with `@nats-io/transport-node` in dependencies and
+direct imports. Packets are serialized as JSON strings; custom deserializers
+receive the full NATS message. Read the payload with `msg.json()`.
 
-`ConfigService#get()` checks sources in this order:
+Migrate GraphQL subscriptions from `subscriptions-transport-ws` to `graphql-ws`
+on both server and clients because the protocols are wire-incompatible. Review
+`onConnect` callbacks. GraphiQL is the default IDE; replace `playground` with
+`graphiql` and pass an options object to customize it.
 
-1. Internal configuration.
-2. Validated environment values.
-3. `process.env`.
+Starting in 12.2.0, TCP, Redis, NATS, MQTT, and RabbitMQ warn when an
+`@EventPattern()` handler replies to `ClientProxy#send()`. Switch request/reply
+handlers to `@MessagePattern()` before the next major version and use `emit()`
+for events.
 
-Internal configuration can therefore override environment variables. Replace
-deprecated `ignoreEnvVars` usage according to the intended behavior:
+### CLI bundling and health indicators
+
+Rspack is the default monorepo bundler. Migrate deprecated `--webpack` and
+`--webpackPath` flags and the `webpack` and `webpackConfigPath` config keys to
+`--builder rspack` and `--rspackPath` for a custom config path.
+
+Inject `HealthIndicatorService` from `TerminusModule` and return
+`check(key).up()` or `check(key).down()`. A down result accepts metadata or a
+message string. Legacy `HealthIndicator` and `HealthCheckError` are deprecated
+and scheduled for removal in the next major version.
+
+## Request validation and response serialization
+
+Pass a Standard Schema-compatible `schema` option to `@Body()`, `@Query()`,
+`@Param()`, or `@RawBody()`. Register `StandardSchemaValidationPipe` to validate
+and transform those arguments. OpenAPI generation can use the same metadata.
 
 ```typescript
-ConfigModule.forRoot({
-  validatePredefined: false,
-  skipProcessEnv: true,
-});
+app.useGlobalPipes(new StandardSchemaValidationPipe());
+
+@Get(':id')
+findOne(@Param('id', { schema: z.coerce.number().int().positive() }) id: number) {
+  return this.usersService.findOne(id);
+}
 ```
 
-Use `validatePredefined: false` to skip validation of variables that existed
-before module import. Use `skipProcessEnv: true` to prevent `get()` from
-consulting `process.env`.
+Apply `StandardSchemaSerializerInterceptor` and supply the response schema
+through `@SerializeOptions()` to validate and transform outgoing values.
+In 12.2.0, handler-level `@SerializeOptions({})` keeps the controller's schema.
+Starting in 12.5.0, `ClassSerializerInterceptor` and
+`StandardSchemaSerializerInterceptor` process each object yielded by a streamed
+HTTP response, applying exclusions and groups or schemas to each NDJSON record.
 
-### Replace Deprecated Terminus Indicator APIs
+`ConfigModule.forRoot()` also accepts a Standard Schema-compatible
+`validationSchema`. If using Joi, upgrade to Joi 18+ and move Joi-specific
+settings under `validationOptions.libraryOptions`. Those options merge over
+`allowUnknown: true` and `abortEarly: false`.
 
-Inject `HealthIndicatorService`, call `check(key)`, and return `up()` or `down()`.
-The former `HealthIndicator` and `HealthCheckError` classes are deprecated and
-scheduled for removal in the next major release. See the complete pattern in
-[Modules, Lifecycle, and Configuration](references/modules-lifecycle-and-configuration.md).
+In 12.2.0 and 11.2.8, `ValidationPipe` caps error messages at 1,000,000 characters
+by default and omits `error.target`. Configure `maxErrorMessagesLength` or pass
+`validationError: { target: true }` if a custom `exceptionFactory` needs the object.
 
-## High-Value Features
+## Routing and HTTP streams
 
-### Emit Structured Console Logs
-
-Use `ConsoleLogger` with JSON output when log consumers need structured events:
+Use `routeConflictPolicy` to report duplicate and shadowed routes. On
+order-sensitive adapters, `routeResolutionStrategy: 'specificity'` prioritizes
+static routes such as `me` over parameterized routes such as `:id`.
 
 ```typescript
 const app = await NestFactory.create(AppModule, {
-  logger: new ConsoleLogger({ json: true }),
+  routeConflictPolicy: { duplicate: 'error', shadow: 'warn' },
+  routeResolutionStrategy: 'specificity',
 });
 ```
 
-### Parse Date Parameters with a Built-In Pipe
+In 12.6.3, duplicate-route detection follows router case sensitivity. With
+default Express routing or Fastify `caseSensitive: false`, `GET /users` and
+`GET /Users` are duplicates, and the duplicate error policy stops bootstrap.
 
-`ParseDatePipe` is exported from `@nestjs/common` and transforms an incoming
-parameter into a `Date`:
+Starting in 12.1.0, `setGlobalPrefix()` accepts an array of prefixes. Fastify
+controller routes support HTTP `QUERY` through `RequestMethod.QUERY`.
+Starting in 12.4.0, HTTP handlers can return a Web `Response` or `ReadableStream`
+directly. The Node adapter provides `inject()` for HTTP tests without a listening
+socket starting in 12.4.1.
 
-```typescript
-find(@Query('since', ParseDatePipe) since: Date) {}
-```
+SSE handlers can use an abort signal to stop work on client disconnect; pass it
+to abort-aware operations started for the stream. Use
+`@Sse({ maxPendingDataLength: 100_000 })` to cap queued event-data characters.
+In 12.2.0 the default is 4 million characters, and Nest disconnects clients that
+exceed it. Set `0` or `Infinity` to disable the cap; it also landed in 11.2.8.
 
-### Observe and Extend Microservice Transports
+## Providers, startup, and testing
 
-- Use `status` to observe transport state.
-- Use `on` to subscribe to native-driver events.
-- Use `unwrap` when direct access to the underlying driver is necessary.
-- Configure NATS queues per message handler and opt into graceful shutdown.
-- Allow the operating system to select a TCP port and set a maximum packet-buffer
-  size when those deployment controls are needed.
-- Resolve microservice options through dependency injection when configuration
-  depends on registered providers.
-- Use RabbitMQ topic exchanges for topic-based RMQ routing.
+If repeated dynamic-module factory calls leave multiple provider instances in a
+test, retrieve all with `module.get(Target, { each: true })` for stubbing. Restore
+metadata-based test deduplication with
+`Test.createTestingModule(metadata, { moduleIdGeneratorAlgorithm: 'deep-hash' })`.
 
-Read [Transports and Operations](references/transports-and-operations.md) for the
-transport-specific boundaries.
+Lazy-loaded modules can reuse an existing singleton provider from an
+already-loaded module. Nest also scans already-registered dynamic modules listed
+in a lazy module's `imports`, making their exported providers injectable.
 
-### Extend WebSocket Handling
+In 12.5.0 and 11.2.10, a guard, interceptor, or pipe binding that cannot run fails
+bootstrap. An `@Optional()` dependency that is registered but fails to initialize
+at request time fails its consumer; transient providers with durable dependencies
+are built per request.
 
-WebSocket exceptions may retain a cause. The `ws` adapter also exposes a
-message-parser extension point for custom wire formats.
+In 12.6.3, pass `instrument` as part of the second argument to
+`Test.createTestingModule()`. Its `instanceDecorator` runs for providers, including
+overrides. Applications and microservices created from the testing module inherit
+the instrument unless they supply their own.
 
-### Route WebDAV Methods
+## Transports, logging, and instrumentation
 
-WebDAV HTTP methods are recognized by the common, core, and Fastify packages and
-can participate in Nest routing.
+Microservice clients and servers expose `status` to observe transport state,
+`unwrap()` to access the native driver, and `on()` to listen to driver events.
+Transport options can be resolved through Nest's dependency-injection container.
 
-### Control Selected-Context Error Policy
+In 12.5.0 and 11.2.10, a TCP microservice with an empty or omitted `host` binds to
+localhost. Set `options.host` to a specific interface for remote clients or use
+`0.0.0.0` or `::` for all interfaces. Set `options.port` to `0` for an OS-chosen port.
 
-Override `abortOnError` for a selected application context:
+In 12.6.1, a RabbitMQ server with
+`options: { noAck: false, nackOnInternalError: true }` negatively acknowledges
+internal handler exceptions, excluding `RpcException`, without requeueing; a
+configured dead-letter exchange receives the message.
 
-```typescript
-const featureContext = app.select(FeatureModule, { abortOnError: false });
-```
+`ConsoleLogger` puts a plain object after the message in the same log entry.
+JSON mode nests fields under `params`; use `flattenParams: true` for top-level
+fields or `structuredParams: false` for separate records. JSON mode disables
+colors by default; `colors: true` enables them for local development.
 
-### Suppress Automatic Logging for Expected Exceptions
-
-Use `IntrinsicException` for exceptions that Nest should not automatically log,
-avoiding duplicate or unwanted framework-level log output for expected failures.
-
-## Migration Review Order
-
-1. Confirm the Node.js runtime and HTTP platform adapter.
-2. Fix middleware patterns, CORS methods, and module exports.
-3. Audit dynamic-module identity, reflection result shapes, and lifecycle order.
-4. Migrate cache, configuration, and health-check integrations.
-5. Verify transport observability, queueing, shutdown, and buffer controls.
-6. Exercise routing, shutdown, and direct-backend data paths in tests.
+Pass the `@nestjs/observe` instrument to `NestFactory.create()` to opt in to
+instrumentation for HTTP, GraphQL, gRPC, microservices, queue consumers, and cron
+jobs. `nest new --observe` and `nest upgrade --observe` can configure it. Add
+`ObserveModule.forRoot()` to the application module's `imports` and supply the
+app key, secret, and service ID.

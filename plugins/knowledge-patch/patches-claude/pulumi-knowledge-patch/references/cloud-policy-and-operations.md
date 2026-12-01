@@ -1,124 +1,387 @@
 # Cloud, Policy, and Operations
 
-Use this reference for Pulumi Cloud, ESC, authentication, CI/CD integrations, policy enforcement, backends, credentials, and remote operations.
+## Deployment settings, schedules, and delivery
 
-## MCP integration (batch `release-notes-117`)
+### Local deployment settings removed
 
-Pulumi's MCP Server exposes CLI and Registry capabilities to compatible coding assistants, including resource lookup and infrastructure-management operations from editor workflows.
+Version 3.251.0 removes `Pulumi.<stack>.deploy.yaml`, its SDK helpers, and the deployment-settings `--config-file` flag. Replace workflows using `init`, `pull`, `configure`, `env`, or `push` (also called `update` and `up`) with direct management through `pulumi deployment settings get`, `edit`, and `destroy`.
 
-## GitLab integration (batch `release-notes-117`)
+*Attribution: 3.249.0-3.254.0.*
 
-The GitLab integration supports multiple Pulumi jobs running in parallel within one pipeline on GitLab SaaS and self-managed installations. Its CI/CD-variable authentication avoids personal access tokens.
+### Deployment settings and schedules
 
-## Kubernetes Operator 2.0 (batch `release-notes-117`)
+From 3.241.0, `pulumi deployment settings edit` preserves fields omitted from the patch, and `pulumi stack schedule new` can create raw, drift, or TTL schedules. Version 3.242.0 adds a dedicated flag for each deployment setting.
 
-Pulumi Kubernetes Operator 2.0 is generally available. It adds automatic retry for transient failures, fine-grained refresh control, idempotent updates, and revised reconciliation and CRD management.
+*Attribution: 3.229.0-3.248.0.*
 
-## ESC credential rotation (batch `release-notes-117`)
+### Deployment settings JSON shape
 
-ESC can rotate long-lived credentials such as AWS IAM user access keys on a schedule or on demand. Rotation is declared in ESC environments, uses two secrets for smooth consumer transitions, supports separate administrator and consumer roles, and can invoke downstream webhooks.
+From 3.260.0, `pulumi deployment settings get` renders every source kind and shows environment variable values. The `environmentVariables` field in `--output=json` changes from an array of names to an array of objects.
 
-## ESC GitHub Action (batch `release-notes-117`)
+*Attribution: cli-changelog-part-001.*
 
-The ESC GitHub Action injects secrets and configuration from ESC environments and can run ESC commands in a workflow. Pair it with `pulumi/auth-actions` for OIDC-based tokenless Pulumi Cloud authentication.
+### Deployment source and path filters
 
-## Policies for discovered resources (batch `release-notes-117`)
+From 3.262.0, `pulumi deployment settings edit` uses `--branch` and `--commit` to replace one another and rejects `=false` on `--oidc-*-clear` flags. From 3.263.0, pass `--path-filter` once per filter, as in `pulumi deployment settings edit --path-filter 'infra/**' --path-filter 'app/**'`.
 
-Pulumi Insights can apply existing Policy as Code rules to discovered resources, including infrastructure not managed by Pulumi IaC. Link Insights Accounts to Policy Groups alongside stacks to cover discovered AWS, Azure, OCI, and Kubernetes resources.
+*Attribution: 2026-09-pulumi-pulumi-release-notes.*
 
-## Native OIDC login (batch `native-oidc`)
+### Deployment settings and version control integration
 
-`pulumi login` exchanges an external identity provider's OIDC token for a short-lived Pulumi Cloud access token. The default lifetime is two hours; use `--oidc-expiration` to change it. The organization must trust the issuer and define authorization policies for claims and audience.
+From 3.264.0, `pulumi deployment settings edit` can switch a stack from a repository URL to a version control integration. It can also configure Git authentication, dependency caching, template sources, drift remediation, tag triggers, and review stack labels.
 
-`--oidc-token` accepts a raw token or a `file://` path. Use `--oidc-org` for the organization and optionally narrow the identity with `--oidc-team` or `--oidc-user`.
+*Attribution: 2026-09-pulumi-pulumi-release-notes.*
 
-## DIY backend stack tags (batch `3.199.0-3.214.0`)
+### Remote deployment scripts
 
-S3, Azure Blob, Google Cloud Storage, PostgreSQL, and local DIY backends support stack-tag CRUD, automatic system tags, and tag-filtered stack lists. Tags live as versioned JSON in separate `.pulumi-tags` files beside checkpoints. Existing untagged stacks remain valid, and deleting a stack removes its tag file.
+From 3.256.0, `pulumi up --remote` can run without a local `Pulumi.yaml`. Both it and `pulumi deployment run` exit nonzero when the remote deployment fails.
 
-```shell
-pulumi stack tag set environment production
-pulumi stack ls --tag-filter environment=production
+*Attribution: 3.255.0-3.258.0.*
+
+### Delivery pipeline registration
+
+From 3.277.0, the preview command `pulumi delivery register` registers the Delivery pipeline declared by the program.
+
+*Attribution: 2026-11-pulumi-pulumi-release-notes.*
+
+## Cloud API calls, search, audit, and drift
+
+### Direct Cloud API calls
+
+From 3.238.0, use `pulumi api <op-or-path>` and `--output` in place of the earlier `pulumi cloud api` and `--format`. Use `list` to discover operations, `describe` to inspect parameters and schemas, and `--dry-run` to check a request shaped with `--field`, `--header`, `--input`, or `--body`.
+
+```sh
+pulumi api list --output json
 ```
 
-## Policy severity overrides (batch `3.199.0-3.214.0`)
+*Attribution: 3.229.0-3.248.0.*
 
-The engine supports overriding policy-violation severity, and the CLI displays the effective severity for each violation.
+### API endpoint search
 
-## OIDC defaults and claim inference (batch `3.214.1-3.228.0`)
+From 3.262.0, use `pulumi api list --filter stacks` to filter the endpoint list by keyword.
 
-When given an OIDC token, login defaults to Pulumi Cloud and infers organization, team, and user from JWT claims. Explicit scoping flags remain available when inference should be constrained.
+*Attribution: 2026-09-pulumi-pulumi-release-notes.*
 
-## Policy installation (batch `3.214.1-3.228.0`)
+### API pagination and response formats
 
-`pulumi policy install` installs policy-pack dependencies. Policy operations also install missing policy analyzer plugins automatically.
+`--paginate` follows continuation cursors and collects results in one JSON envelope, and `--emit-events` sends progress to stderr. From 3.241.0, `--all` errors for endpoints without pagination support, and from 3.243.0 the CLI prefers Markdown when an endpoint offers both Markdown and JSON.
 
-## DIY backend storage and deprecation (batch `3.214.1-3.228.0`)
+*Attribution: 3.229.0-3.248.0.*
 
-DIY backends support zstd-compressed state. This batch began deprecating the legacy non-project operating mode; later behavior enforces that deprecation as an error.
+### Repeated API headers
 
-## Service backend recovery and secrets managers (batch `3.214.1-3.228.0`)
+From 3.257.0, repeated `-H` or `--header` flags for the same header name on `pulumi api` all reach the server.
 
-The service backend repairs snapshot-integrity problems automatically while emitting an error event for diagnosis. When imported state refers to the service-backed secrets manager, `pulumi stack import` reconfigures it for the target stack when necessary.
+*Attribution: 3.255.0-3.258.0.*
 
-Refreshing a stack's configuration includes the environments imported by the stack.
+### API query defaults
 
-## Direct Cloud API access (batch `3.229.0-3.248.0`)
+From 3.237.0, API calls made through the CLI fill in omitted `lang` and `os` query parameters for GET and HEAD requests when the matched OpenAPI operation declares them.
 
-Use `pulumi api` to invoke Pulumi Cloud OpenAPI operations or paths directly. Inspect the surface with `list` and `describe`; use `--paginate` for combined cursor results and `--emit-events` for progress on stderr. Authentication follows the active Pulumi Cloud login.
+*Attribution: cli-changelog-part-001.*
 
-## OAuth refresh and destructive logout (batch `3.229.0-3.248.0`)
+### Rate-limited API calls
 
-If `credentials.json` contains an OAuth refresh token, a 401 triggers an automatic access-token refresh and one retry.
+From 3.256.0, the CLI retries HTTP 429 responses for requests that are safe to retry and honors the server's `Retry-After` header.
 
-Logout now removes all backend configuration, shared temporary agent credentials, and the current tokenless backend. Treat it as a breaking, local-state-changing operation rather than only token deletion.
+*Attribution: cli-changelog-part-001.*
 
-## Existing-state policy analysis (batch `3.229.0-3.248.0`)
+### Searching organization resources from the CLI
 
-`pulumi policy analyze` evaluates a policy pack against existing stack state. Local policy packs can resolve ESC environments.
+From 3.82.0, run `pulumi org search -q "$QUERY" -o json` to query organization resources. JSON, CSV, and YAML output omit the table’s auxiliary text, and `--web` opens the results in a browser.
 
-## Automatic encrypted logs (batch `3.249.0-3.254.0`)
+*Attribution: cli-changelog-part-002.*
 
-Encrypted command logging is enabled by default. Property-value secrets are redacted, and `pulumi logs share` shares a selected capture with Pulumi. Review a log before sharing because command output can contain data that is not represented as a Pulumi property secret.
+### Insights scan logs
 
-## Stack migration between backends (batch `3.249.0-3.254.0`)
+From 3.242.0, `pulumi insights account scan list <account>` discovers scan IDs for `pulumi insights account scan log`. The log command follows the server's pagination cursor through the end with `--all` and emits structured lines in `--job` and `--step` mode.
 
-`pulumi stack migrate` moves a stack from another backend into the currently logged-in backend. It re-encrypts configuration secrets and stack state under the destination backend's secrets provider.
+*Attribution: cli-changelog-part-001.*
 
-Confirm the destination login, organization, stack identity, and secrets provider before migration. Validate the migrated stack before removing or abandoning the source.
+### Organization audit-log filters
 
-## File-based policy analysis (batch `3.249.0-3.254.0`)
+From 3.271.0, `pulumi org audit-log` uses the v2 audit-log API, applies `--user` and `--event-type` filters, and accepts `--end-time`.
 
-`pulumi policy analyze --file <stack-export>` evaluates exported state without selecting a stack or logging into a backend. `pulumi policy new --runtime-options` supplies policy runtime settings. Policy and policy-group lists support `--output <format>`.
+*Attribution: 2026-10-pulumi-pulumi-release-notes.*
 
-## ESC change requests (batch `3.249.0-3.254.0`)
+### Drift status before the first detection run
 
-`pulumi env open-request` submits a change request for approval instead of leaving it as a draft. Use `--reason` to give approvers context.
+From 3.270.0, `pulumi stack drift status` reports an unknown status for a stack whose drift detection has never run.
 
-## ESC file projection (batch `3.255.0-3.258.0`)
+*Attribution: 2026-10-pulumi-pulumi-release-notes.*
 
-Opening an ESC environment projects files to disk and exposes their paths through environment variables for every output format. Treat the projected paths and file lifetimes as secret-bearing runtime material.
+## ESC credentials, rotation, and environment editing
 
-## Provider-login environment exports (batch `3.255.0-3.258.0`)
+### Set up ESC cloud OIDC trust
 
-`pulumi env provider aws-login`, `azure-login`, and `gcp-login` accept `--export-env-vars`. This additionally populates the standard provider SDK environment variables with references to the login outputs.
+From 3.261.0, `pulumi env setup aws`, `pulumi env setup azure`, and `pulumi env setup gcp` configure cloud OIDC trust and create the ESC environments that use it.
 
-## Remote operation failures (batch `3.255.0-3.258.0`)
+*Attribution: cli-changelog-part-001.*
 
-Failed `pulumi up --remote` and `pulumi deployment run` operations return a nonzero process exit. Remote updates no longer require a local `Pulumi.yaml`, so automation should rely on the exit status and remote operation result rather than local-project presence.
+### Organization selection for ESC setup
 
-## Backend selection and compatibility (batch `3.255.0-3.258.0`)
+From 3.272.0, select the organization for `pulumi env setup` with `--organization` or `-o`.
 
-Current-stack selection is scoped to the active backend; switching backends does not reuse a stale selection from another backend. `pulumi login --insecure` is preserved in service secrets-manager state for self-signed backends. S3-compatible DIY backends using a custom endpoint default checksum calculation to `when_required`.
+*Attribution: 2026-10-pulumi-pulumi-release-notes.*
 
-## DIY backend deprecation enforcement (batch `3.255.0-3.258.0`)
+### Export SDK credentials from ESC provider login
 
-The legacy DIY-backend deprecation warning is now an error. The temporary bypass variable is `PULUMI_DIY_BACKEND_IGNORE_DEPRECATION_ERROR`; the older `_WARNING` name no longer applies.
+From 3.256.0, `pulumi env provider aws-login`, `azure-login`, and `gcp-login` accept `--export-env-vars` to set standard cloud SDK environment variables that reference the login outputs. These commands write a new environment revision only when the definition changes.
 
-## OS-protected credentials (batch `3.255.0-3.258.0`)
+*Attribution: 3.255.0-3.258.0.*
 
-Set `PULUMI_CREDENTIAL_STORE` to opt into stored Pulumi credentials encrypted with a key protected by the operating system.
+### ESC secret rotation and consumer access
 
-## Executable and full-stack policy checks (batch `3.255.0-3.258.0`)
+Configure rotation in an ESC environment definition to rotate AWS IAM user access keys on a schedule or on demand. Rotation uses two secrets to support the transition, and webhooks can automate credential updates in downstream systems.
 
-Policy packs can point directly to executable binaries rather than only script directories. The Go policy SDK adds `policyx.NewStackValidationPolicy` and supports the analyzer `AnalyzeStack` RPC for validating an entire stack.
+Grant consumers access to a rotated secret separately from permission to administer its rotation.
+
+*Attribution: release-notes-117; release-notes-117-update-2.*
+
+### ESC file exports
+
+From 3.255.0, opening an ESC environment writes its file exports to disk and exposes their paths as environment variables in every output format.
+
+*Attribution: 3.255.0-3.258.0.*
+
+### ESC environment revision output
+
+From 3.251.0, commands that change an environment definition report its new revision number, including `pulumi env edit`, `pulumi env provider`, and `pulumi env version rollback`.
+
+*Attribution: cli-changelog-part-001.*
+
+### Concurrent ESC environment edits
+
+From 3.270.0, `pulumi env edit`, `env set`, `env rm`, and `env provider` detect intervening edits before writing. On a conflict, `env edit` reopens the editor with your changes and the current definition, and the other commands fail.
+
+*Attribution: 2026-10-pulumi-pulumi-release-notes.*
+
+### ESC boolean schemas over JSON
+
+From 3.264.0, the Go SDK serializes ESC schemas for always and never as `{}` and `{"not":{}}`, respectively. Code consuming these schema payloads should handle the object forms.
+
+*Attribution: 2026-09-pulumi-pulumi-release-notes.*
+
+### Stack-managed ESC environments in Go
+
+From 3.273.0, `workspace.Environment.DefinitionNode` exposes the definition node for a stack-managed ESC environment.
+
+*Attribution: 2026-10-pulumi-pulumi-release-notes.*
+
+## ESC approvals and change requests
+
+### ESC environment approvals
+
+From 3.278.0, use `pulumi env approval` in place of the deprecated `pulumi env change-request` command group. The new group also handles environment open requests, and `pulumi env edit` offers to submit a change request when approval is required.
+
+*Attribution: 2026-11-pulumi-pulumi-release-notes.*
+
+### ESC change-request commands
+
+From 3.272.0, the CLI provides a `pulumi env change-request` command group for working with ESC change requests.
+
+*Attribution: 2026-10-pulumi-pulumi-release-notes.*
+
+### ESC change request submission
+
+From 3.252.0, `pulumi env open-request` submits the request so it is pending approval. Use `--reason` to explain the request to approvers.
+
+*Attribution: 3.249.0-3.254.0.*
+
+## Policy packs, analysis, and Go authoring
+
+### Policy pack installation
+
+Use `pulumi policy install` from 3.219.0 to install policy-pack dependencies. Policy commands automatically install missing analyzer plugins from 3.227.0.
+
+*Attribution: 3.214.1-3.228.0.*
+
+### Existing-state policy analysis
+
+Use `pulumi policy analyze` from 3.229.0 to evaluate a policy pack against existing state. Policy packs can resolve ESC environments from 3.230.0, with support for local packs from 3.231.0.
+
+*Attribution: 3.229.0-3.248.0.*
+
+### Policy analysis from an exported state file
+
+From 3.249.0, `pulumi policy analyze --file` accepts a file produced by `pulumi stack export` and needs neither a stack selection nor backend login.
+
+```sh
+pulumi policy analyze --file state.json
+```
+
+*Attribution: 3.249.0-3.254.0.*
+
+### Runtime options for new policy packs
+
+Pass `--runtime-options` to `pulumi policy new` to set language runtime options when creating a policy pack.
+
+*Attribution: 3.254.0.*
+
+### Executable policy packs
+
+From 3.255.0, a policy pack can point directly to an executable binary.
+
+*Attribution: 3.255.0-3.258.0.*
+
+### Go policy authoring
+
+Version 3.176.0 adds an experimental Go SDK for authoring policy packs.
+
+*Attribution: 3.160.0-3.181.0.*
+
+### Policy plugin context
+
+The engine supplies stack tags at policy plugin startup from 3.186.0. In 3.198.0, the experimental Go policy SDK gains access to a `pulumi.Context`.
+
+*Attribution: 3.182.0-3.198.0.*
+
+### Policy applicability
+
+From 3.196.0, analyzer plugins can use the protocol to indicate that a policy is inapplicable.
+
+*Attribution: 3.182.0-3.198.0.*
+
+### Stack-wide policy analysis during targeted deployments
+
+Stack-wide policy analysis receives resources outside the target set during targeted deployments.
+
+*Attribution: 3.181.0.*
+
+### Stack-wide Go policy validation
+
+From 3.258.0, Go policy packs can use `policyx.NewStackValidationPolicy` to validate the full stack through the analyzer's `AnalyzeStack` RPC.
+
+*Attribution: 3.255.0-3.258.0.*
+
+### Go policy remediation and validation arguments
+
+From 3.264.0, Go policy remediations run only at the `remediate` enforcement level. Update validators to remove references to `policyx.ResourceValidationArgs.DryRun`, which is removed in the same release.
+
+*Attribution: 2026-09-pulumi-pulumi-release-notes.*
+
+### Policy violation severity
+
+The CLI displays severity on policy violations from 3.203.0. From 3.204.0, individual violations can override the policy's severity.
+
+*Attribution: 3.199.0-3.214.0.*
+
+### Policy-pack configuration and exceptions
+
+For version 2 of `--policy-pack-config` in 3.271.0, put per-policy settings under `policies` and define exemptions in `exceptions`. From 3.272.0, `pulumi preview --show-policy-exceptions` and `pulumi up --show-policy-exceptions` list exempt violations with their exceptions in place of the default summary by policy.
+
+*Attribution: 2026-10-pulumi-pulumi-release-notes.*
+
+## Policy groups, issues, and exceptions
+
+### Policies for discovered resources
+
+Link Insights accounts to a Policy Group to evaluate discovered resources against that group's policies. Policy violations are reported centrally, including for resources created outside your IaC stacks.
+
+Discovered-resource policy evaluation supports AWS, Azure, OCI, and Kubernetes accounts.
+
+*Attribution: release-notes-117; release-notes-117-update-2.*
+
+### Policy group membership rules
+
+From 3.274.0, set match rules with `--stack-rule` and `--account-rule` on `pulumi policy group new` or `edit`, inspect the groups and packs that apply to a stack with `pulumi stack policy ls`, and read `mode` and `numAccounts` from the JSON output of `pulumi policy group ls`. From 3.275.0, `pulumi policy group get` accepts `--stacks` or `--accounts` to include rule-matched members and `--show-config` to list configured policies.
+
+*Attribution: 2026-11-pulumi-pulumi-release-notes.*
+
+### Policy pack inspection and configuration
+
+From 3.274.0, `pulumi policy get` shows a pack's policies, and `publish`, `enable`, `disable`, `rm`, and `validate-config` accept `--output json`. The console output for `enable` and `disable` shows the updated group, and from 3.274.1, `enable --config` attaches the ESC environments listed in the configuration file.
+
+*Attribution: 2026-11-pulumi-pulumi-release-notes.*
+
+### Policy issue management and JSON output
+
+From 3.274.0, `pulumi policy issue edit` can set status, priority, and assignee, `issue ls` supports filtering, sorting, and `--closed`, and `issue export` is available. The console view adds priority, assignee, group, and remediation details, and scripts can read the issue under `policyIssue` from `pulumi policy issue get --output json`.
+
+*Attribution: 2026-11-pulumi-pulumi-release-notes.*
+
+### Hosted policy exceptions
+
+From 3.274.1, set `PULUMI_EXPERIMENTAL=true` to use `pulumi policy exception new`, `list`, `get`, and `remove` for hosted policy exceptions.
+
+*Attribution: 2026-11-pulumi-pulumi-release-notes.*
+
+## GitLab and GitHub Actions integrations
+
+### Parallel GitLab jobs and CI/CD variable authentication
+
+The GitLab integration supports multiple parallel jobs in a single pipeline on both GitLab SaaS and self-managed GitLab. Authentication can use GitLab CI/CD variables without a GitLab personal access token.
+
+*Attribution: release-notes-117; release-notes-117-update-2.*
+
+### ESC in GitHub Actions
+
+The ESC action injects environment values into a workflow and can run ESC commands. Pair it with `pulumi/auth-actions` to authenticate to Pulumi Cloud through OIDC.
+
+*Attribution: release-notes-117.*
+
+## Kubernetes Operator 2.0
+
+### Kubernetes Operator 2.0 stack operations
+
+Version 2.0 automatically retries temporary failures. It also supports idempotent stack updates and finer control over when stacks refresh.
+
+*Attribution: release-notes-117.*
+
+### Per-Stack Workspace pods
+
+Each `Stack` runs in a dedicated pod whose lifecycle is managed by a `Workspace` custom resource. The operator coordinates stack operations through `Update` custom resources and retains `pulumi.com/v1` `Stack` as the primary API.
+
+*Attribution: kubernetes-operator-2.0.*
+
+### Workspace service account, image, and credentials
+
+Set `serviceAccountName` to select the Workspace pod's service account and `workspaceTemplate.spec.image` to select its CLI image. This Git-backed Stack assumes that the `random-yaml` service account has a ClusterRoleBinding to `system:auth-delegator` and that the `random-yaml` Secret in the Stack's namespace contains an `accessToken` key.
+
+```yaml
+apiVersion: pulumi.com/v1
+kind: Stack
+metadata:
+  name: random-yaml
+spec:
+  serviceAccountName: random-yaml
+  projectRepo: https://github.com/pulumi/examples
+  repoDir: random-yaml/
+  branch: master
+  shallow: true
+  stack: pulumi-ts
+  envRefs:
+    PULUMI_ACCESS_TOKEN:
+      type: Secret
+      secret:
+        name: random-yaml
+        key: accessToken
+  workspaceTemplate:
+    spec:
+      image: pulumi/pulumi:3.147.0-nonroot
+```
+
+*Attribution: kubernetes-operator-2.0.*
+
+### Workspace reclaim policy
+
+The default `Retain` keeps the Workspace and its resources after deployment. Set `spec.workspaceReclaimPolicy` to `Delete` on a Stack to remove its Workspace once the stack is fully deployed.
+
+```yaml
+spec:
+  workspaceReclaimPolicy: Delete
+```
+
+*Attribution: kubernetes-operator-2.0.*
+
+### CLI log verbosity
+
+The operator supports setting CLI log verbosity for an individual Stack or Workspace.
+
+*Attribution: kubernetes-operator-2.0.*
+
+### Controller event reasons
+
+During an initial deployment, watch the Stack for `StackUpdateDetected` and the Workspace for `Initialized`, which signals Workspace pod initialization. A successful operation emits `UpdateSucceeded` on the Update and `StackCreated` on the Stack.
+
+*Attribution: kubernetes-operator-2.0.*

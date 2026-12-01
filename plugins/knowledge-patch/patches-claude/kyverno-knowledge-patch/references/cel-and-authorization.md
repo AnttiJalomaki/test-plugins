@@ -1,98 +1,92 @@
 # CEL Libraries and Service Authorization
 
-## Extended Kyverno Libraries
+## Extended CEL libraries
 
-The specialized policy APIs add CEL integrations for live Kubernetes
-resources, external HTTP APIs, admission-user parsing, cached
-`GlobalContextEntry` data, parsed image references, and OCI registry metadata
-(since 1.14.0).
+(1.14.0)
 
-Representative calls include:
+- Read Kubernetes objects with `resource.Get("v1", "configmaps", "default", "my-config")` or `resource.List("apps/v1", "deployments", "default").items`.
+- Call external APIs with `http.Send("GET", "https://api.example.com/data", {}).body` or `http.Post("https://audit.api/log", {"kind": object.kind}, {"Content-Type": "application/json"})`.
+- Parse admission service account identities with `parseServiceAccount(request.userInfo.username)`.
+- Read cached `GlobalContextEntry` data with `globalcontext.Get("allowed-registries", "").registries`.
+- Parse image references with `image("nginx:latest").registry` or test for a digest with `image("ghcr.io/company/app:v1.2.3").containsDigest()`.
+- Inspect OCI registry metadata with `imagedata.Get("nginx:1.21").config.architecture` or `imagedata.Get("my-image:latest").manifest.layers`.
 
-```text
-resource.Get("v1", "configmaps", "default", "my-config")
-resource.List("apps/v1", "deployments", "default").items
-http.Send("GET", "https://api.example.com/data", {}).body
-http.Post("https://audit.api/log", {"kind": object.kind}, {"Content-Type": "application/json"}).logged == true
-parseServiceAccount(request.userInfo.username)
-globalcontext.Get("allowed-registries", "").registries
-image("ghcr.io/company/app:v1.2.3").containsDigest()
-imagedata.Get("nginx:1.21").config.architecture
-```
+## CEL utility functions
 
-These functions introduce dependencies that plain Kubernetes CEL does not
-have. Account for Kyverno RBAC, network access, registry reachability, cache
-contents, and the difference between admission and offline evaluation.
+(1.17.0)
 
-## Libraries in Match Conditions
+- Hash values with `md5('example')`, `sha1('example')`, or `sha256('example')`.
+- Round to a given precision with `math.round(3.14159, 2)`.
+- Decode a PEM certificate for inspection with `x509.decode(pem)`.
+- Generate a random string with `random()` or supply a regex pattern such as `random('[a-z]{8}')`.
+- Merge two object lists into a map with `listObjToMap(list1, list2, 'name', 'value')`, using `name` and `value` as the key and value fields.
+- Parse structured strings, including metadata embedded in attestations, with `json.unmarshal('{"enabled":true}').enabled` or `yaml.parse('enabled: true').enabled`.
+- Read the current time with `time.now()`, truncate it with `time.truncate(time.now(), duration('1h'))`, or convert a timestamp to a cron expression with `time.toCron(timestamp)`.
 
-Since 1.16.0, policy `matchConditions` may call Kyverno's extended CEL
-libraries. This allows context-aware selection before rule execution.
+## Gzip CEL library
 
-Kyverno evaluates these expressions itself. It does not translate them into
-admission webhook `matchConditions`, so using a custom function there does not
-alter which requests Kubernetes routes to the webhook.
+(1.18.0)
 
-## Utility Functions
+Policy expressions can use the gzip CEL library to work with gzip-compressed data.
 
-Kyverno 1.17.0 adds hashing, numeric rounding, X.509 decoding, random-string
-generation, list-to-map conversion, JSON and YAML parsing, and time helpers:
+## Kyverno CEL libraries in policy match conditions
 
-```cel
-md5(value)
-sha1(value)
-sha256(value)
-math.round(value, precision)
-x509.decode(pem)
-random()
-random(pattern)
-listObjToMap(list1, list2, keyField, valueField)
-json.unmarshal(jsonString)
-yaml.parse(yamlString)
-time.now()
-time.truncate(timestamp, duration)
-time.toCron(timestamp)
-```
+(1.16.0)
 
-Kyverno 1.18.0 also provides a gzip CEL library for expressions that need to
-work with gzip-compressed data.
+Use Kyverno CEL libraries such as `resource` in a policy's `spec.matchConditions` to control when it runs. For admission requests, Kyverno evaluates these expressions after the request reaches its webhook.
 
-Treat generated random values carefully in mutation or generation policies:
-consider whether reevaluation must be deterministic and idempotent. Treat
-parsers, certificate decoding, and decompression as error-producing operations
-and define the desired failure behavior.
+## Global context access in namespaced policies
 
-## Hardened HTTP Execution
+(2026-09-kyverno-kyverno-release-notes)
 
-Kyverno 1.18.0 hardens outbound HTTP calls from CEL:
+Namespaced policies can no longer read global context entries. Review policies that depend on those entries before upgrading.
 
-- configurable address allowlists and blocklists constrain destinations;
-- unsafe destinations such as loopback and metadata services are blocked by
-  default;
-- namespaced policies have HTTP disabled by default and require explicit
-  configuration flags to enable it;
-- outbound requests use a separately scoped token rather than a token capable
-  of impersonating Kyverno controllers.
+## CEL projections for global context
 
-Do not assume an expression that made arbitrary HTTP calls in an earlier
-configuration will continue to reach the same address. Configure only the
-required destinations, preserve the namespaced default unless the call is
-necessary, and test failure behavior when a destination is denied.
+(2026-11-kyverno-kyverno-release-notes)
 
-## Envoy and HTTP Authorization
+`GlobalContextEntry` projections accept CEL expressions. The `jmesPath` projection field is deprecated, and Kyverno records its use.
 
-The Kyverno Authz Server evaluates Kyverno policies at a service edge (since
-1.16.0). It can run as the authorization endpoint for Envoy's External
-Authorization filter or as a standalone HTTP authorization service.
+## HTTP destinations, blocklists, and scoped tokens
 
-The companion Go SDK can:
+(1.18.0)
 
-- load and compile policies;
-- evaluate incoming requests;
-- return structured allow/deny results;
-- integrate optional metrics or hooks.
+HTTP calls from namespaced policies are disabled by default and require explicit opt-in through configuration flags. Loopback and metadata service addresses are blocked by default, and destination allowlists and blocklists are configurable for both cluster-scoped and namespaced policies.
 
-This supports gateways, sidecars, and application middleware without forcing
-each integration to reproduce the policy evaluation engine. By 1.18.0,
-`kyverno apply` and `kyverno test` also support HTTP and Envoy authorization
-policies for pre-deployment evaluation.
+(2026-09-kyverno-kyverno-release-notes)
+
+The HTTP destination blocklist now also applies to legacy policy context calls made through `apiCall.service`.
+
+(1.18.0)
+
+Outbound HTTP CEL calls now carry a dedicated scoped token to prevent receiving services from impersonating controllers.
+
+## Kubernetes API call paths
+
+(2026-10-kyverno-kyverno-release-notes)
+
+Kyverno now validates Kubernetes API paths and canonicalizes `apiCall` paths.
+
+## Policy evaluation limits
+
+(2026-10-kyverno-kyverno-release-notes)
+
+Kyverno now caps CEL expression evaluation cost and bounds wildcard matching and variable substitution. Policies that exceed the new limits can fail evaluation.
+
+## Service request authorization
+
+(1.16.0)
+
+The Kyverno Authz Server evaluates policies to return allow or deny decisions for Envoy's External Authorization filter. It can also run as a standalone authorization server for HTTP services.
+
+## Go SDK for service authorization
+
+(1.16.0)
+
+Use the Kyverno SDK in Go middleware, gateways, or sidecars to load and compile policies and evaluate service requests. The SDK returns structured authorization results and supports optional metrics and hooks.
+
+## Go API and SDK repositories
+
+(1.17.0)
+
+The CEL policy API types and the Go SDK now have dedicated repositories. [kyverno/api](https://github.com/kyverno/api) · [kyverno/sdk](https://github.com/kyverno/sdk)

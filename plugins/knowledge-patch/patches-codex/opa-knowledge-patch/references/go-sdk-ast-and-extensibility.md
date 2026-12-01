@@ -1,141 +1,207 @@
 # Go SDK, AST, and Extensibility
 
-## Imports and evaluation options
+## Customize transports, caches, and result conversion
 
-### Move every OPA import to `/v1/` (`1.0-migration`)
+### Customize the Go transport for `http.send`
 
-OPA v1 packages insert `/v1/` into the import path. Migrate every dependency,
-including `rego`, `sdk`, `ast`, `bundle`, `compile`, `types`, and `topdown`.
-Legacy paths are deprecated but remain available for the lifetime of OPA 1.0.
+*Source batch: `1.0.0`.*
 
-```go
-import "github.com/open-policy-agent/opa/v1/rego"
-```
+Use `EvalHTTPRoundTrip` for an evaluation or `WithHTTPRoundTrip` for a query. The callback takes the transport configured by OPA and returns the `http.RoundTripper` that `http.send` uses.
 
-### Distinguish cancellation from timeout (`1.0.0`)
+### Per-decision SDK HTTP transport
 
-Evaluation errors identify a canceled context separately from a timeout. Branch
-on the actual cause when deciding whether to retry, report a deadline, or stop
-work permanently.
+*Source batch: `1.19.0`.*
 
-### Supply a caller-owned base cache (`1.2.0`)
+Go SDK callers can customize the `http.RoundTripper` for an individual `Decision`.
 
-The Rego and Topdown APIs accept a custom base cache. Use it when an embedded
-evaluator must control cache sharing, lifetime, or memory independently of the
-default.
+### Custom base-document caches in Go
 
-### Add map data directly (`1.13.0`)
+*Source batch: `1.2.0`.*
 
-Use `rego.Data` to provide a map without first creating a store.
+Go callers using the Rego or topdown APIs can supply a custom base-document cache to control how evaluation caches lookups of stored data.
 
-```go
-r := rego.New(
-	rego.Query("data.authz.allow"),
-	rego.Data(map[string]any{"roles": []any{"admin"}}),
-)
-```
+### Default caching for nondeterministic built-ins
 
-### Select JSON generation per evaluation (`1.17.0`)
+*Source batch: `1.9.0`.*
 
-Go integrations can provide the Rego `GenerateJSON` function per evaluation.
-Different calls through the same integration may choose different JSON
-generation behavior without rebuilding the shared evaluator.
+Go runtime integrations can enable the nondeterministic built-in cache by default starting in 1.7.0.
 
-## HTTP behavior in embedded evaluation
+### JSON conversion of Rego result bindings
 
-### Wrap `http.send` transports (`1.0.0`)
+*Source batch: `1.5.0`.*
 
-Use eval-level `EvalHTTPRoundTrip` or query-level `WithHTTPRoundTrip` to wrap the
-`http.Transport` configured by Topdown and return an `http.RoundTripper`. This
-customizes requests made by the `http.send` built-in.
+The Go Rego API skips JSON conversion for values bound to wildcard and generated keys when constructing a result set.
 
-### Customize SDK transport per decision (`1.19.0`)
+### Per-evaluation JSON conversion in Go
 
-The SDK can provide a distinct HTTP `RoundTripper` for every `Decision`, making
-request-specific transport behavior possible during decision evaluation.
+*Source batch: `1.17.0`.*
 
-### Register built-ins before concurrency (`1.6.0`)
+Go callers can supply a `GenerateJSON` function for an individual Rego evaluation starting in OPA 1.17.0.
 
-`RegisterBuiltin` is not thread-safe. Finish all custom built-in registration
-before evaluations or other callers access the registry concurrently.
+## Use AST values and extend compilation
 
-## AST conversion and source fidelity
+### Additional inputs to `ast.InterfaceToValue`
 
-### Convert existing values directly (`1.2.0`)
+*Source batch: `1.2.0`.*
 
-`ast.InterfaceToValue` accepts both `[]string` and an existing `ast.Value`, so
-embedders can avoid an intermediate conversion.
+`ast.InterfaceToValue` accepts `[]string` and existing `ast.Value` values directly. A string slice converts to a Rego array.
 
-### Expect less escaping in reference strings (`1.5.0`)
+### AST feature registration
 
-AST reference-to-string conversion emits a JSON-escaped literal only when it is
-needed. Tools that compare serialized references can observe fewer escapes.
+*Source batch: `1.9.0`.*
 
-### Keep `some` source locations (`1.5.0`)
+Go extensions can register features with the AST package in 1.7.0.
 
-Compiler reference resolution preserves `Location` on `SomeDecl` nodes. AST
-tools can keep source positions instead of reconstructing them.
+### Custom built-ins in module compilation
 
-### Do not expect generated wildcard JSON values (`1.5.0`)
+*Source batch: `1.12.0`.*
 
-Rego result sets no longer receive synthetic JSON values for wildcard or
-generated keys. Consumers must tolerate their absence.
+Go callers can compile modules that use custom built-ins with `ast.CompileModulesWithOpt` starting in 1.11.0.
 
-### Inspect definitions within negation (`1.18.0`)
+### Typed compiler stage identifiers
 
-Inner `ast.Not` expressions have source locations, and the policy oracle can
-find definitions inside those nodes. Editors and analyzers need not treat
-negated expressions as a source-location or definition blind spot.
+*Source batch: `1.15.0`.*
 
-## Capabilities and the policy oracle
+In OPA 1.14.0, `WithStageAfterID` takes an `ast.StageID` in both the module compiler and the query compiler. Update Go callers that pass a stage name held in a string variable.
 
-### Recognize `rego_v1` in v0 capabilities (`1.4.0`)
+### Typed rules in the AST rule tree
 
-Capabilities produced for `--v0-compatible` include the `rego_v1` feature.
-Metadata consumers must not infer that v0 compatibility excludes that feature.
+*Source batch: `1.15.0`.*
 
-### Use the public oracle with an existing compiler (`1.2.0`)
+Starting in OPA 1.14.0, the rule-tree node's `Values` field has type `[]*ast.Rule`.
 
-Import the oracle from
-`github.com/open-policy-agent/opa/v1/ast/oracle`. Callers may pass their existing
-compiler rather than relying on an internally created compiler.
+### Schema references in the Rego compiler
 
-### Resolve additional definitions (`1.6.0`)
+*Source batch: `1.17.0`.*
 
-The policy oracle supports `some` and `every`, while `FindDefinition` supports
-object references. Tooling can resolve those forms instead of reporting them as
-unsupported.
+The compiler supports recursive JSON Schemas starting in OPA 1.16.0. OPA 1.17.0 also allows `$ref` entries inside `allOf`.
 
-## Metadata and external rule sources
+### Escaped braces in template serialization
 
-### Carry custom API metadata (`1.17.0`)
+*Source batch: `1.12.0`.*
 
-Wrapping servers can read extra top-level request keys through
-`BuiltinContext.RequestMetadata`, and custom built-ins can populate
-`BuiltinContext.ResponseMetadata`. Request metadata is logged under
-`custom.request_metadata`; non-empty response metadata is returned and logged.
-The same plumbing applies to Data and Compile API handlers. Namespace keys to
-avoid collisions with future fields.
+OPA 1.12.2 fixes AST serialization of template strings containing escaped opening braces.
 
-```json
-{"input":{"user":"alice"},"com.example.opa/metadata":{"corp-id":"acme-42"}}
-```
+### Decode quantified expressions from AST JSON
 
-### Use prefix-aware external rule sources (`1.19.0`)
+*Source batch: `2026-11-open-policy-agent-opa-release-notes`.*
 
-External rule sources distinguish a missing rule from a rule whose value is
-unknown and can be parameterized by reference prefix. Model externally resolved
-namespaces without collapsing absence into unknown.
+In OPA 1.23.0, Go AST JSON decoding supports `some` declarations and `every` expressions. Type JSON decoding also accepts set types with no element type.
 
-## Embedding the server and runtime
+### External rule sources
 
-### Adapt direct routing integrations (`1.6.0`)
+*Source batch: `1.19.0`.*
 
-OPA's server routes through `http.ServeMux` rather than `gorilla/mux`. Go
-integrations that depend directly on router internals or route matching must be
-adapted and re-tested.
+External rule sources can resolve references under a prefix and distinguish absent rules from unknown ones.
 
-### Preserve custom build provenance (`1.5.0`)
+## Look up policy definitions
 
-The runtime does not overwrite caller-supplied `commit` and `timestamp` fields
-in version information. Custom builds can retain injected provenance.
+### Policy oracle imports and supported lookups
+
+*Source batch: `1.2.0`.*
+
+Go tools can import `github.com/open-policy-agent/opa/v1/ast/oracle` for policy definition lookups. Pass an existing compiler to reuse it for those lookups.
+
+*Source batch: `1.6.0`.*
+
+The Go policy oracle's `FindDefinition` now supports `some` declarations, `every` expressions, and object references.
+
+*Source batch: `1.18.0`.*
+
+The Go policy oracle's `FindDefinition` can now look up definitions referenced inside `ast.Not` nodes. The inner expressions also carry source locations.
+
+## Configure query evaluation and cleanup
+
+### Wall-clock time in `PartialRun`
+
+*Source batch: `1.4.0`.*
+
+The Go topdown API now initializes the evaluation's wall-clock time in `Query.PartialRun`.
+
+### Go partial-evaluation options
+
+*Source batch: `2026-09-open-policy-agent-opa-release-notes`.*
+
+In OPA 1.21.0, Go callers' `EvalDisableInlining` options take effect and `(*rego.Rego).Partial` propagates the configured time and random seed.
+
+### Evaluation options when preparing Go queries
+
+*Source batch: `2026-10-open-policy-agent-opa-release-notes`.*
+
+OPA 1.22.0 preserves Go evaluation options when preparing a query with partial evaluation.
+
+### Wasm cleanup for Go queries
+
+*Source batch: `2026-11-open-policy-agent-opa-release-notes`.*
+
+In OPA 1.23.0, `Rego.Eval` closes its Wasm engine after evaluation, and closing a prepared query closes the Wasm resolvers it loaded.
+
+### Query tracing and cancellation in Go
+
+*Source batch: `1.9.0`.*
+
+Go integrations can access `QueryTracers`, `tracing.Options`, and `Cancel` from `rego.QueryContext` in 1.7.0. Tracing options also propagate to `EvalContext`.
+
+## Embed the runtime and register extensions
+
+### Custom stores and bundle activation
+
+*Source batch: `1.9.0`.*
+
+OPA 1.7.0 adds extension points for custom stores in the Go runtime and supports plugins for bundle storage and activation.
+
+### Plugin HTTP routes and middleware
+
+*Source batch: `1.9.0`.*
+
+Embedded servers can register plugin handlers by name and path in 1.7.0. Plugins can also supply middleware for OPA's HTTP handlers.
+
+### Shared defaults for SDK instances
+
+*Source batch: `1.9.0`.*
+
+Go embedders can set default options that apply to all SDK instances starting in 1.7.0.
+
+### Discovery options and factory registration
+
+*Source batch: `1.9.0`.*
+
+Go embedders can pass additional discovery options through `runtime.Params.ExtraDiscoveryOpts` in 1.7.0. The discovery plugin's `Factories()` option merges factory registrations.
+
+### Embed the OPA CLI
+
+*Source batch: `1.9.0`.*
+
+In 1.7.0, CLI `Run` functions return control to the embedding application without calling `os.Exit()`. OPA 1.7.1 restores `cmd.RootCommand` for Go embedders and fixes a possible panic in embedded `opa parse`.
+
+### Custom Go logger compatibility
+
+*Source batch: `1.15.0`.*
+
+OPA 1.15.0 added a required `WithContext` method to the `v1/logging.Logger` interface, which can break builds that supply a custom logger. OPA 1.15.1 makes the method optional.
+
+## Load bundles and serialize test results
+
+### Default Rego version in the bundle API
+
+*Source batch: `1.5.0`.*
+
+The Go bundle API now supplies a default Rego version when no version is set.
+
+### Bundle paths in the Go API
+
+*Source batch: `2026-11-open-policy-agent-opa-release-notes`.*
+
+In OPA 1.23.0, `bundle.Reader` expects bundle-relative descriptor paths and rejects manifests from directory loaders using `SlashRooted` or `Passthrough` path formats. `Reader.WithBaseDir` includes the manifest's directory in module paths, so custom wrappers around directory loaders should forward `RootOffset() string`.
+
+### Callback errors from SDK bundle downloads
+
+*Source batch: `1.9.0`.*
+
+A bundle download manually triggered through the Go SDK returns errors from its callback to the caller.
+
+### JSON round trips for Go test results
+
+*Source batch: `1.19.0`.*
+
+Go tooling can marshal a `tester.Result` to JSON and unmarshal it back into that type.

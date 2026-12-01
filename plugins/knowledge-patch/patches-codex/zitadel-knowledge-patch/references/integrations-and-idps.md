@@ -1,140 +1,290 @@
 # Service integration and identity providers
 
-## Hosted organization bootstrap
+## Organization bootstrap and service credentials
 
-The hosted `${CUSTOM_DOMAIN}/ui/login/register/org` form creates an organization and its first user with `ORG_OWNER`; deployments that provision customers themselves can disable it through `AdminService.SetRestrictions`. A custom onboarding flow can instead call `POST /admin/v1/orgs/_setup` with the organization, one password-authenticated human, and optional roles, which default to `ORG_OWNER`.
+### Bootstrap an organization with its first owner
+
+The hosted organization registration form grants the first registrant `ORG_OWNER`. For a custom onboarding form using the legacy Admin API, `POST /admin/v1/orgs/_setup` creates an organization and its first password-based human administrator in one request. Supply `org` and `human` and omit `roles` to grant `ORG_OWNER`.
 
 ```json
 {
   "org": {"name": "Acme", "domain": "acme.example"},
   "human": {
     "userName": "owner",
-    "profile": {"firstName": "Ada", "lastName": "Lovelace"},
-    "email": {"email": "ada@acme.example", "isEmailVerified": true},
-    "password": "replace-me"
+    "profile": {"firstName": "Avery", "lastName": "Ng"},
+    "email": {"email": "owner@acme.example"},
+    "password": "<initial-password>"
   }
 }
 ```
 
-## External IdP placement and account controls
+### Service-account secrets and PAT expiry
 
-An external provider can be an instance default available to every organization or belong to one organization for tenant-specific SSO; the applicable login policy must enable **External IDP Allowed**. Provider settings independently control automatic creation and profile updates, manual account creation and linking, and automatic matching by username or email, so disabling the manual options is useful when an automatic flow must not expose an edit or link choice.
+In **Service Accounts → Actions → Generate Client Secret**, copy the returned client ID and secret for the `client_credentials` grant. The secret is shown once and must be regenerated if lost. Under **Personal Access Token → New**, leaving the expiry empty creates a non-expiring token, and the token value is shown once.
 
-## External-provider callback routes
+### Registering service-account public keys
 
-External OAuth and OIDC providers use `${CUSTOM_DOMAIN}/ui/login/login/externalidp/callback` with Login V1 and `${CUSTOM_DOMAIN}/idps/callback` with Login V2. Apple's form-post response needs the V1 callback's `/form` suffix, while the V2 callback already accepts POST.
+Upload your own public key with `zitadel.user.v2.UserService.AddKey`, or generate a key from the service account's **Keys** tab and download the one-time JSON containing `type: "serviceaccount"`, `keyId`, `key`, and `userId`. A generated key with an expiry date expires at midnight on that date.
 
-## Generic external-provider templates
+### Resource-server registration for introspection
 
-The Generic OIDC template takes an issuer, client ID and secret, and ensures `openid` is requested. The separate Generic OAuth template takes explicit authorization, token, and user-information endpoints plus the response field used as the external user ID, enabling providers such as LinkedIn whose user ID is `sub`.
+Register a backend that introspects incoming tokens as an **API** application in the receiving project, with **Basic** or **JWT** as its authentication method. A downloaded JWT key for this application has `type: "application"`, `keyId`, `key`, `appId`, and `clientId`.
 
-## Microsoft Entra OIDC template
+### Direct authentication to the self-hosted System API
 
-The Microsoft template always sends `openid` and `User.Read`; Entra should return `email`, `family_name`, `given_name`, and `preferred_username`, and ZITADEL's **Email Verified** option is what treats its email as verified because Entra does not send that claim. Its Common, Organizations, Consumers, or specific Tenant ID mode must match the account types configured on the Entra application.
+Define a lowercase system user ID under runtime `SystemAPIUsers`. Supply its public key with `Path` or base64-encoded `KeyData`. With `Memberships` omitted the user gets the `System` membership with `SYSTEM_OWNER`. Use `MemberType: IAM` or `MemberType: Organization` with `AggregateID` and `Roles` to scope memberships to a specific instance or organization.
 
-## External SAML provider endpoint roles
+Sign a JWT with the corresponding RSA private key. Set both `iss` and `sub` to the system user ID, `aud` to the System API origin including its scheme and any non-default port, and include `iat` and `exp`. Send the signed JWT itself as the bearer credential.
 
-When ZITADEL consumes an external SAML IdP, import that IdP's metadata and give the upstream provider ZITADEL's SP metadata at `/idps/{providerID}/saml/metadata`. Provider details expose distinct **ACS Login Form** for Login V1, **ACS Intent API** for Login V2 or programmatic flows, and **Single Logout** URLs; use the matching ACS as both consumer URL and recipient, and the metadata URL as the SP entity ID or audience.
-
-## JWT identity-provider relay
-
-A JWT IdP is configured with an issuer, header name, JWKS endpoint, JWT endpoint, and optional audience; ZITADEL validates the signature, `iss`, `exp`, and configured `aud` but does not re-authenticate the user. The JWT endpoint must recover the existing browser session, preserve every query parameter from ZITADEL, and proxy the token in the configured header to the matching callback.
-
-```text
-Login V1  https://${CUSTOM_DOMAIN}/ui/login/idps/jwt?<unchanged-query>  x-custom-tkn: <JWT>
-Login V2  https://${CUSTOM_DOMAIN}/idps/jwt?<unchanged-query>           x-custom-tkn: <JWT>
+```sh
+TOKEN=$(zitadel-tools key2jwt --audience="$SYSTEM_ORIGIN" --key=system-user-1.pem --issuer=system-user-1)
+curl -X POST "$SYSTEM_ORIGIN/system/v1/instances/_search" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json"
 ```
 
-## LDAP provider contract
+### System API certificate tokens
 
-An LDAP provider declares `schema://host:port` servers, `BaseDN`, search bind credentials, user base, attribute mappings, and a required ID attribute; login-name filters are OR-joined while required object classes are AND-joined. Prefer LDAPS or enable StartTLS, and note that a configured timeout of `0s` uses the 60-second default.
+*Source batch: `2026-04`.*
 
-```text
-filters [uid, email] + login user@example.com
-=> (|(uid=user@example.com)(email=user@example.com))
+v4.14.0 adds the option to use X.509 certificate-based tokens for System API users. [Certificate token support](https://github.com/zitadel/zitadel/issues/11876)
+
+### Public-key algorithms
+
+*Source batch: `2026-04`.*
+
+v4.14.0 accepts ECDSA and Ed25519 public keys. [Public-key support](https://github.com/zitadel/zitadel/issues/11819)
+
+## Audit integration and API clients
+
+### Admin Event API filters
+
+Grant the caller `IAM_OWNER_VIEWER` or `IAM_OWNER` and use `POST /admin/v1/events/_search`. Discover the filter names with `POST /admin/v1/events/types/_search` and `POST /admin/v1/aggregates/types/_search`. Searches can also restrict sequence, editor user ID, aggregate ID, resource owner, and creation date.
+
+```json
+{"asc": true, "limit": 1000, "aggregateTypes": ["saml_session"], "eventTypes": ["saml_session.saml_response.added"]}
 ```
 
-## Generic OIDC provider migration
+For OIDC audit queries, `oidc_session.added` catches ID-token-only sessions. Use `oidc_session.access_token.added` for access-token issuance and `oidc_session.refresh_token.added` and `oidc_session.refresh_token.renewed` to distinguish refresh-token issuance from renewal. Failed credential checks include `user.human.password.check.failed`, `user.mfa.otp.check.failed`, `user.human.mfa.u2f.token.check.failed`, and `user.human.passwordless.token.check.failed`.
 
-The instance Admin and organization Management `MigrateGenericOIDCProvider` operations convert an existing generic provider to the Google or Entra template without deleting its linked users. With Terraform, remove the old generic resource from state, call the migration API, then import the typed resource as `<provider-id>:<client-secret>` before applying again.
+### .NET API client authentication
+
+Install `Zitadel.Api`. Use `ITokenProvider.Static(pat)` for a PAT or `ITokenProvider.ServiceAccount` with a downloaded key. Passing `"zitadel"` as the API project requests the core API audience.
+
+```csharp
+using System.IO;
+using Zitadel.Api;
+using Zitadel.Credentials;
+
+var issuer = "https://login.example.com";
+var account = ServiceAccount.LoadFromJsonString(File.ReadAllText("service-account.json"));
+var auth = Clients.AuthService(new(issuer, ITokenProvider.ServiceAccount(account, issuer, "zitadel")));
+var me = await auth.GetMyUserAsync(new());
+```
+
+## Provider activation and profile matching
+
+### External provider activation and account options
+
+Create and activate a shared provider in the instance defaults, or create it in a tenant's organization settings for that organization alone. The applicable login policy must allow external providers. The template's manual account creation and linking switches control user-driven steps separately from automatic creation and automatic matching.
+
+### Case-insensitive external identity checks
+
+*Source batch: `2025-08`.*
+
+External identity provider ID checks ignore letter case in v3.3.6 and v4.0.2. [Release change](https://github.com/zitadel/zitadel/issues/10460)
+
+### Verified email for automatic account linking
+
+*Source batch: `2026-06`.*
+
+Starting in v4.15.3, automatic account linking requires the external identity provider to report the user’s email address as verified. [Account-linking change](https://github.com/zitadel/zitadel/commit/c97012f0c5dc2fe960ae6e940cbea23229f0557f)
+
+### Dedicated identity provider for another instance
+
+*Source batch: `2026-08`.*
+
+v4.17.0 adds the `Sign in with Zitadel` provider, including sign-in through Login V1 and synchronization of instance roles. `ManagementService` exposes `AddZitadelProvider` and `UpdateZitadelProvider`, updates are also supported at instance scope, and the provider works with get, list, delete, active-provider discovery, and identity-provider intents.
+
+## JWT identity providers
+
+### JWT identity-provider relay
+
+Set the provider's issuer, JWKS endpoint, and token header name. When the browser reaches the configured JWT endpoint on the upstream app's domain, retrieve its existing session JWT and proxy a GET to `/idps/jwt` for Login V2 or `/ui/login/idps/jwt` for Login V1. Preserve the incoming query parameters, send the JWT in the configured header, and relay the response and redirect headers back to the browser. The provider checks audience membership when **Audience** is configured.
+
+### JWT identity-provider intents
+
+*Source batch: `2025-06`.*
+
+v3.3.0 adds support for using an identity-provider intent to start sign-in with a configured JWT identity provider. [Release change](https://github.com/zitadel/zitadel/issues/9966)
+
+### JWT identity-provider claim validation
+
+*Source batch: `2026-06`.*
+
+v4.15.2 and v3.4.12 always validate the `exp` and `iat` claims on JWT identity-provider tokens. Both releases also support managing the expected audience and validating the token’s `aud` claim. [v4.15.2 release notes](https://github.com/zitadel/zitadel/releases/tag/v4.15.2) · [v3.4.12 release notes](https://github.com/zitadel/zitadel/releases/tag/v3.4.12)
+
+## LDAP lookup and transport
+
+### LDAP provider settings
+
+Configure server URLs, `BaseDN`, and a `BindDn` and `BindPassword` with permission to search for users. Object classes are combined with AND, and an LDAP attribute mapping for the user's ID is required. An OpenLDAP `inetOrgPerson` example uses `Userbase: dn`, `uid` as the user filter, and `uid` as the ID attribute. Enable **StartTLS** to upgrade an LDAP connection, or use `ldaps://`. A timeout of `0s` uses 60 seconds.
+
+### LDAP user-filter composition
+
+*Source batch: `2025-05`.*
+
+In v3.1.0 and v2.71.11, LDAP user filters are joined with OR, so matching any one of the configured user filters is sufficient for that part of the lookup.
+
+### LDAP special-character handling
+
+*Source batch: `2025-10`.*
+
+v4.4.0 fixes LDAP binding for distinguished names containing non-ASCII characters. v4.5.0 allows LDAP sign-in with special characters. [Distinguished names](https://github.com/zitadel/zitadel/issues/10578) · [Sign-in](https://github.com/zitadel/zitadel/issues/10798)
+
+### LDAP username filter escaping
+
+*Source batch: `2026-05`.*
+
+v4.15.0 and v3.4.10 escape usernames in LDAP search filters so filter metacharacters in a username are treated as literal characters during lookup. [v4.15.0 fix](https://github.com/zitadel/zitadel/commit/a56d4bf0bc9212a25f11ad073c0172d3124e5414) · [v3.4.10 fix](https://github.com/zitadel/zitadel/commit/59fa3018d68eb16c3b2ffe0c9d03dabfc3ab5749)
+
+## OAuth and OIDC provider templates
+
+### Migrate a Generic OIDC provider in place
+
+Migrate a Generic OIDC provider to the Google or Microsoft Entra template with `AdminService.MigrateGenericOIDCProvider` at instance scope or `ManagementService.MigrateGenericOIDCProvider` at organization scope. These calls preserve the provider's ID and user links. For Terraform, remove the old resource from state, migrate by API, and import the new resource type before the next apply.
 
 ```sh
 terraform state rm zitadel_idp_oidc.old
-terraform import zitadel_idp_google.google '<provider-id>:<client-secret>'
+# Run MigrateGenericOIDCProvider before importing the migrated provider.
+terraform import zitadel_idp_google.google "$IDP_ID:$CLIENT_SECRET"
 ```
 
-## Cloudflare Zero Trust OIDC
+### Sign in with Apple
 
-Cloudflare's application callback is `https://<team>.cloudflareaccess.com/cdn-cgi/access/callback`, and the ZITADEL application must enable **User Info inside ID Token** or Cloudflare reports that no email was returned. Configure `openid profile email` and disable PKCE because this integration cannot supply the client secret in the PKCE mode Cloudflare expects.
+Register a Services ID associated with the primary App ID and use the Services ID as the template's **Client ID**. Supply the Apple developer **Team ID**, **Key ID**, and downloaded private key. The template requests `name` and `email` by default, and Login V1 needs the form POST callback.
 
-```json
-{"scopes":["openid","profile","email"],"pkce_enabled":false}
+### Microsoft Entra OIDC template
+
+Match **Tenant Type** to the app registration's supported accounts. Use **Common** for organizational and personal accounts, **Organizations** for organizational accounts, **Consumers** for personal accounts, or **Tenant ID** with the directory ID to target a tenant. Configure delegated Graph `User.Read` and the optional ID token claims `email`, `given_name`, `family_name`, and `preferred_username`. The template always requests `openid` and `User.Read`, and its **Email Verified** switch determines whether to accept the supplied address as already verified.
+
+### LinkedIn via Generic OAuth
+
+Enable **Sign In with LinkedIn using OpenID Connect** on the LinkedIn app, then use **Generic OAuth** and request `openid profile email`. Use `https://www.linkedin.com/oauth/v2/authorization`, `https://www.linkedin.com/oauth/v2/accessToken`, and `https://api.linkedin.com/v2/userinfo` for the authorization, token, and user endpoints, respectively. Set the user ID attribute to `sub`.
+
+### GitHub identity-provider email lookup
+
+*Source batch: `2025-10`.*
+
+In v4.3.1, the GitHub identity provider performs a separate email lookup when the user profile contains no email address. [Release change](https://github.com/zitadel/zitadel/issues/10705)
+
+### PKCE for external OAuth and OIDC providers
+
+*Source batch: `2026-06`.*
+
+v4.15.2 applies PKCE to upstream authorization flows in the OAuth and OIDC identity-provider integrations. [PKCE change](https://github.com/zitadel/zitadel/issues/12247)
+
+### GitHub Enterprise Server in Login V1
+
+*Source batch: `2026-11-zitadel-zitadel-release-notes`.*
+
+Starting in v4.20.4, Login V1 uses the GitHub Enterprise Server template for that identity provider. [Template change](https://github.com/zitadel/zitadel/issues/13100)
+
+### PKCE defaults for built-in identity providers
+
+*Source batch: `2026-11-zitadel-zitadel-release-notes`.*
+
+Starting in v4.20.4, the Google, GitHub, GitLab, and Azure AD identity providers use PKCE by default for upstream sign-in. [Provider defaults](https://github.com/zitadel/zitadel/issues/13086)
+
+## Upstream SAML metadata and attribute mapping
+
+### SAML provider metadata and ACS selection
+
+For upstream SAML, import the IdP metadata into the **SAML** provider and use `/idps/<idp-id>/saml/metadata` as the SP metadata URL. Use that metadata URL for the upstream audience or SP entity ID. For hosted Login V2 with OneLogin or PingFederate, use the displayed **ACS Intent API URL** as the ACS, and as the recipient if OneLogin has a separate recipient field.
+
+For the Entra SAML setup, select `SAML_POST_BINDING` and **Signed Request**, and use the displayed **ACS Login Form URL** as Entra's Reply URL. Okta needs the provider's URLs before it can generate its metadata, so save the SAML provider with placeholder metadata XML and replace it with Okta's generated metadata URL.
+
+### SAML attribute arrays during account creation
+
+The SAML profile-mapping examples read assertion values from `idpInformation.rawInformation.attributes`, where each named attribute holds an array. Map the first value of a single-valued email attribute into `addHumanUser.email.email` and update the proposed user only when `addHumanUser` is present.
+
+### Federated logout for SAML identity providers
+
+*Source batch: `2025-05`.*
+
+v3.2.0 adds federated logout with upstream SAML identity providers.
+
+### SAML form POST data in identity-provider intents
+
+*Source batch: `4.0.0`.*
+
+The identity-provider intent API returns typed SAML form POST data so callers can handle the form submission from the structured response. [Release change](https://github.com/zitadel/zitadel/issues/10136)
+
+### SAML transient mapping fallback
+
+*Source batch: `2025-08`.*
+
+When an upstream SAML response omits `NameID`, v3.3.3 and v4.0.1 use the configured transient mapping attribute to identify the user. [Release change](https://github.com/zitadel/zitadel/issues/10353)
+
+### Configurable SAML signature method
+
+*Source batch: `2025-09`.*
+
+v4.1.0 adds a `SignatureMethod` configuration option for SAML identity-provider signing, allowing deployments to select a signature algorithm for their SAML integration. [Release change](https://github.com/zitadel/zitadel/issues/10520)
+
+### SAML provider binding for identity intents
+
+*Source batch: `2026-09-zitadel-zitadel-release-notes`.*
+
+Starting in v4.19.2, SAML assertions are accepted only from the identity provider associated with the authentication intent. [Provider binding](https://github.com/zitadel/zitadel/commit/450c0560bc832760e58ac9b1dee21bec1ae1d4e7)
+
+## Applications and external service integrations
+
+### Minimal service-provider metadata for SAML applications
+
+When the service provides an entity ID and ACS URL separately, as in the Atlassian and PingOne guides, create a **SAML** application and upload an SP metadata file with those values.
+
+```xml
+<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.com/saml">
+  <md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
+    <md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
+      Location="https://sp.example.com/saml/acs" index="0"/>
+  </md:SPSSODescriptor>
+</md:EntityDescriptor>
 ```
 
-## Google Cloud Workforce Identity Federation
+### Auth0 enterprise connections
 
-Google Cloud Workforce Identity Federation uses a ZITADEL Web application with the Implicit grant, ID-token response type, and no client authentication, plus Google's `auth.cloud.google` workforce-pool callback. Set the access-token type to JWT and enable both roles and user information in the ID token; map project roles into the Google group claim format when group-based IAM bindings are needed.
+For an Auth0 OIDC enterprise connection, give its issuer URL field the `/.well-known/openid-configuration` URL and register Auth0's `/login/callback` on a Web Code application. For an Auth0 SAML connection, obtain the SP metadata for the SAML application from `https://<auth0-domain>/samlp/metadata?connection=<connection-name>`.
 
-## Google Workspace SAML identity matching
+### GitLab single sign-on
 
-Google Workspace SSO requires the same domain to be verified and set as an organization domain in ZITADEL, and the Workspace username must equal the ZITADEL username rather than merely sharing its email address. The organization-wide profile uses entity ID `google.com/a/<domain>` and ACS `https://www.google.com/a/<domain>/acs`; Workspace super administrators cannot be used to test SSO.
+For GitLab SaaS group SAML, import the group's metadata URL into a SAML application and give GitLab the SHA-1 fingerprint of the instance's SAML certificate. For self-managed GitLab OmniAuth OIDC, register the GitLab `/users/auth/openid_connect/callback` on a Web Code application and set `discovery: true` with the instance issuer as `issuer`.
 
-## Apache `mod_auth_openidc`
+### Cloudflare Zero Trust OIDC
 
-Register Apache as a PKCE application and enable Development Mode when its redirect is non-HTTPS. `mod_auth_openidc` needs a protected vanity redirect path with no content and uses S256 PKCE without a client secret.
+Register `https://<team>.cloudflareaccess.com/cdn-cgi/access/callback` on a Web Code application and enable **User Info inside ID Token** so Cloudflare receives the email claim. Set Cloudflare's certificate URL to the discovery document's `jwks_uri`, request `openid email profile`, and disable its PKCE option for this client-secret setup.
+
+### Google Cloud Workforce Identity Federation
+
+For the ID-token-only setup, create a Web app with the **Implicit** grant, **ID Token** response type, and **None** for client authentication. Register `https://auth.cloud.google/signin-callback/locations/global/workforcePools/<pool-id>/providers/<provider-id>` and enable both user roles and user info inside the ID token. The guide prepares claims for Workforce attribute mapping by flattening role assignments into a `google.groups` array such as `["<project-id>:<role>"]` and putting the user's display name in `google.display_name`.
+
+### Google Workspace SAML profiles
+
+Verify the Workspace domain as an organization domain and match the user's Workspace address to the user's login name. For the organization-wide SSO profile, use SP entity ID `google.com/a/<domain>` and ACS `https://www.google.com/a/<domain>/acs`. For a third-party SAML profile, copy the per-profile entity ID and ACS from **SP details**, which use `accounts.google.com/samlrp/metadata?rpid=...` and `accounts.google.com/samlrp/acs?rpid=...`. Use a regular Workspace account to test SSO. Workspace can return HTTP 500 for a super admin.
+
+### Apache mod_auth_openidc with PKCE
+
+Use a PKCE application with `OIDCPKCEMethod S256`. Register the same callback URI in the application and `OIDCRedirectURI`. The callback must sit inside a location protected by the module without serving content itself.
 
 ```apache
-OIDCProviderMetadataURL https://${CUSTOM_DOMAIN}/.well-known/openid-configuration
-OIDCClientID <client-id>
-OIDCRedirectURI https://app.example/secure/callback
-OIDCCryptoPassphrase <random-secret>
+OIDCProviderMetadataURL https://login.example.com/.well-known/openid-configuration
+OIDCClientID YOUR_CLIENT_ID
+OIDCRedirectURI https://app.example.com/secure/callback
+OIDCCryptoPassphrase YOUR_RANDOM_PASSPHRASE
 OIDCScope "openid profile"
 OIDCPKCEMethod S256
-```
-
-## Service-account client credentials
-
-Generating a service-account client secret reveals the secret only once; exchange it with HTTP Basic authentication and the `client_credentials` grant, for which ZITADEL requires the `openid` scope. The resulting service-account access token is opaque by default, but its token type can be changed to JWT in the service-account settings.
-
-```sh
-curl -u "$CLIENT_ID:$CLIENT_SECRET" \
-  -H 'Content-Type: application/x-www-form-urlencoded' \
-  -d 'grant_type=client_credentials&scope=openid' \
-  "https://${CUSTOM_DOMAIN}/oauth/v2/token"
-```
-
-## Service-account personal access tokens
-
-Personal access tokens are available only for service accounts, may have an expiration or remain unexpired, and are displayed only once. They are sent directly as bearer tokens without a token exchange and remain usable until expiration or deletion.
-
-## Service-account public-key registration
-
-A service account can use a key generated and downloaded once by ZITADEL or register an existing public key through `UserService.AddKey`; the service-account JWT profile then uses the corresponding private key. A generated key with an expiration date expires at midnight on that date.
-
-## Introspection credentials belong to API applications
-
-A resource server that calls introspection is registered as an API application and authenticates that call with either an application JWT profile or Basic credentials; this identity is separate from the frontend that supplied the token. A service account represents an outbound machine identity and is not an application type in ZITADEL.
-
-## Direct System API authentication
-
-The self-hosted-only System API cannot be accessed by a service account: define a lowercase system-user ID and public key in runtime `SystemAPIUsers`, sign a JWT with `iss` and `sub` set to that ID and `aud` set to the exact public URL including scheme and port, and send it directly without an OAuth token exchange. Omitting memberships grants the default System membership with `SYSTEM_OWNER`; explicit System, IAM, or Organization memberships can narrow its roles and aggregate scope.
-
-```yaml
-SystemAPIUsers:
-  - system-user-1:
-      Path: /keys/system-user-1.pub
-      Memberships:
-        - MemberType: System
-          Roles: [SYSTEM_OWNER]
-```
-
-## Event API audit queries
-
-Reading the Event API requires `IAM_OWNER_VIEWER` or `IAM_OWNER`; `POST /admin/v1/events/_search` can filter by sequence, editor user, event or aggregate type and ID, resource owner, and creation date. `/admin/v1/events/types/_search` and `/admin/v1/aggregates/types/_search` enumerate the technical and localized values clients can put into those filters.
-
-```http
-POST /admin/v1/events/_search
-Content-Type: application/json
-
-{"asc":false,"limit":1000,"creation_date":"2026-07-01T00:00:00Z","aggregate_types":["user"]}
+<Location /secure/>
+    AuthType openid-connect
+    Require valid-user
+</Location>
 ```

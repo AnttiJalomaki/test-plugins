@@ -1,103 +1,92 @@
 # Components
 
-## Combined sign-in and sign-up
+## Authentication controls and redirect behavior
 
-`<SignIn withSignUp>` keeps an unknown user inside the prebuilt sign-in flow and
-prompts sign-up. `withSignUp` defaults to `true` only when
-`CLERK_SIGN_IN_URL` is set; otherwise it is `false`. `transferable={false}`
-separately prevents an unknown-email OAuth attempt from becoming an opaque
-sign-up transfer.
+### User button sign-out destinations
+
+Move `afterSignOutUrl` and `afterMultiSessionSingleSignOutUrl` from `<UserButton />` to `<ClerkProvider />`. Keep `afterSwitchSessionUrl` on `<UserButton />` to set the destination after switching between signed-in accounts.
+
+### Top-level sign-out button props
+
+Starting in `@clerk/react` 6.1.3 and `@clerk/vue` 2.0.7, pass `redirectUrl` and `sessionId` directly to `<SignOutButton />`. The nested `signOutOptions` prop still works and emits a deprecation warning.
 
 ```tsx
-<SignIn withSignUp transferable={false} />
+<SignOutButton redirectUrl="/" sessionId={sessionId} />
 ```
 
-## Waitlist wiring
+### Combined sign-in and sign-up
 
-`<Waitlist />` requires Waitlist mode and `waitlistUrl` on `<ClerkProvider>` or
-`<SignIn>`. Its `afterJoinWaitlistUrl` controls post-join navigation. The
-Next.js component requires `@clerk/nextjs` 6.2.0 or newer.
+The `<SignIn />` prop `withSignUp` defaults to `true` when `CLERK_SIGN_IN_URL` is set and to `false` otherwise. Set `<SignIn withSignUp />` to explicitly enable the combined flow.
+
+### OAuth behavior in the prebuilt forms
+
+`<SignIn />` and `<SignUp />` accept `oauthFlow="popup"` or `oauthFlow="redirect"`, and the default `"auto"` selects the presentation based on the current domain. Set `<SignIn transferable={false} />` to disable automatic sign-up for an unknown OAuth user.
+
+### Google One Tap credentials
+
+`<GoogleOneTap />` requires the Google social connection to use custom OAuth credentials. Use the regular Google OAuth flow when your application needs a provider access or refresh token for Google API calls.
+
+### Google One Tap browser settings
+
+`fedCmSupport`, `itpSupport`, and `cancelOnTapOutside` all default to `true`. If closing the prompt triggers a cooldown during development, clear the `g_state` cookie to test again.
+
+### Custom OAuth callback branches
+
+Place `<AuthenticateWithRedirectCallback />` on the `redirectUrl` used in `authenticateWithRedirect()`. Set `continueSignUpUrl` for missing sign-up fields, `firstFactorUrl` or `secondFactorUrl` for sign-in verification, `resetPasswordUrl` for a required reset, and `verifyEmailAddressUrl` or `verifyPhoneNumberUrl` for contact verification.
+
+### Authentication redirect history
+
+`<RedirectToSignIn />` and `<RedirectToSignUp />` replace the current history entry with the configured auth URL. In Chrome extensions, these components require React Router.
+
+## Profiles, organizations, and conditional rendering
+
+### Profile catch-all routes
+
+In path routing, mount `<UserProfile />` and `<OrganizationProfile />` on optional catch-all routes in Next.js, such as `app/user-profile/[[...user-profile]]/page.tsx`. In TanStack React Start, use a splat route such as `app/routes/user-profile.$.tsx` with `createFileRoute('/user-profile/$')`.
+
+### Organization list destinations
+
+`<OrganizationList />` substitutes `:slug` in organization destinations and `:id` in the personal-account destination. For a computed organization destination, `afterCreateOrganizationUrl` and `afterSelectOrganizationUrl` also accept a function from the organization to a URL.
 
 ```tsx
-<ClerkProvider waitlistUrl="/waitlist">
-  <Waitlist afterJoinWaitlistUrl="/thanks" />
-</ClerkProvider>
+<OrganizationList
+  afterCreateOrganizationUrl="/organizations/:slug"
+  afterSelectOrganizationUrl={(org) => `/organizations/${org.slug}`}
+  afterSelectPersonalUrl="/users/:id"
+/>
 ```
 
-## Google One Tap
+### Invitation screen after organization creation
 
-`<GoogleOneTap />` requires custom credentials for the Google social connection
-and does not render for an already signed-in Clerk user. It supplies neither a
-Google access token nor refresh token; use another flow when the application
-must call Google APIs. ITP and FedCM support default to enabled.
+`<CreateOrganization />` and `<OrganizationList />` accept `skipInvitationScreen` to hide the post-creation invitation step. Omit the prop to let the component hide the step automatically when the organization allows only one member.
 
-## Sign-out redirects
+### Conditional access in Show
 
-In `@clerk/react` 6.1.3 and `@clerk/vue` 2.0.7, `<SignOutButton />` deprecates
-`signOutOptions`. Pass `redirectUrl` and `sessionId` directly:
+Pass a callback to `<Show when={...}>` to compose multiple `has()` checks. On a task route, pass `treatPendingAsSignedOut={false}` to include pending sessions in the signed-in check.
 
 ```tsx
-<SignOutButton redirectUrl="/signed-out" sessionId={sessionId} />
-```
-
-`afterSignOutUrl` and `afterMultiSessionSingleSignOutUrl` are deprecated on
-`<UserButton />`; move both to `<ClerkProvider>`. Only
-`afterSwitchSessionUrl` stays on the button.
-
-```tsx
-<ClerkProvider afterSignOutUrl="/signed-out" afterMultiSessionSingleSignOutUrl="/accounts">
-  <UserButton afterSwitchSessionUrl="/dashboard" />
-</ClerkProvider>
-```
-
-## Unified authorization display
-
-`<Show>` accepts a Role, Permission, Feature, or Plan object in `when`, or a
-callback receiving `has` for compound logic. `fallback` renders when the check
-fails. This only hides client content; enforce sensitive authorization again on
-the server.
-
-```tsx
-<Show
-  when={(has) => has({ permission: 'org:invoices:create' }) || has({ plan: 'pro' })}
-  fallback={<Upgrade />}
->
-  <Invoices />
+<Show when={(has) => has({ role: 'org:admin' }) || has({ permission: 'org:invoices:read' })}>
+  <InvoiceLink />
 </Show>
 ```
 
-## Astro loading controls
+## Framework-specific components
 
-`<ClerkLoaded>` renders in both `ready` and `degraded` states. In Astro,
-`<ClerkLoaded>` and `<ClerkLoading>` are React islands from
-`@clerk/astro/react`, require React support, and are not imported from the
-ordinary Astro component entry point.
+### Loading controls in Astro
+
+Import `<ClerkLoading />` and `<ClerkLoaded />` from `@clerk/astro/react` in an Astro app with React and hydrate them with `client:load`.
 
 ```astro
 ---
-import { ClerkLoaded, ClerkLoading } from '@clerk/astro/react'
+import { ClerkLoaded } from '@clerk/astro/react'
 ---
-<ClerkLoading client:load>Loading...</ClerkLoading>
-<ClerkLoaded client:load>Ready or degraded</ClerkLoaded>
+<ClerkLoaded client:load><p>Authentication is ready.</p></ClerkLoaded>
 ```
 
-## Chrome extension redirects
+### Prebuilt components on Expo web
 
-Chrome extension `<RedirectToSignIn />` and `<RedirectToSignUp />` rely on
-React Router and replace the current history entry rather than pushing one.
+Use `@clerk/expo/web` on Expo web routes for prebuilt components such as `<SignUp />`, `<GoogleOneTap />`, `<UserButton />`, and `<OrganizationSwitcher />`.
 
-## Authenticated Billing drawers
+### Billing drawer buttons in Vue
 
-Experimental React, Next.js, and Vue `<CheckoutButton />` and
-`<SubscriptionDetailsButton />` throw unless nested in
-`<Show when="signed-in">`. They default to the current user. With
-`for="organization"`, they also require an Active Organization.
-
-```tsx
-import { CheckoutButton, SubscriptionDetailsButton } from '@clerk/nextjs/experimental'
-
-<Show when="signed-in">
-  <CheckoutButton planId="cplan_123" planPeriod="month" />
-  <SubscriptionDetailsButton />
-</Show>
-```
+Import `CheckoutButton`, `PlanDetailsButton`, and `SubscriptionDetailsButton` from `@clerk/vue/experimental` in Vue components.

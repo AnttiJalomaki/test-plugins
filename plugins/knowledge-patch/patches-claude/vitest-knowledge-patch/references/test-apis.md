@@ -1,227 +1,416 @@
 # Test APIs
 
-## Choose fixture scope
+## Assertions and matchers
 
-Since 3.2.0, fixtures declared with `test.extend` may use `scope: 'file'` or `scope: 'worker'`. File fixtures behave like lazy top-level `beforeAll` and `afterAll`; worker fixtures initialize once per worker. Default worker isolation recreates state, so disable isolation only when sharing worker-scoped work is intentional.
+### Unawaited assertions and polling deadlines
 
-```ts
-const test = baseTest.extend({
-  db: [async ({}, use) => {
-    await use(db)
-    await db.close()
-  }, { scope: 'worker' }],
-})
-```
+(2026-09-vitest-release-notes)
 
-## Build type-inferred fixtures
+Vitest fails a test if an asynchronous assertion is left unawaited. An `expect.poll` timeout now also fails when the callback is still pending at the deadline.
 
-Since 4.1.0, the builder form of `test.extend` infers fixtures from returned values and supplies `onCleanup` for teardown:
+### Type custom matchers in one interface
+
+(3.2.0)
+
+Augment `Matchers<T>` in `vitest` to type instance assertions, asymmetric matchers on `expect`, and implementations passed to `expect.extend` in one place.
 
 ```ts
-const test = baseTest
-  .extend('config', { port: 3000 })
-  .extend('server', async ({ config }, { onCleanup }) => {
-    const server = await startServer(config.port)
-    onCleanup(() => server.close())
-    return server
-  })
-```
+import { expect } from 'vitest'
 
-File and worker fixture contexts reach `beforeAll`, `afterAll`, and `aroundAll`. Suite hooks no longer receive the previously undocumented `Suite` argument.
+declare module 'vitest' {
+  interface Matchers<T = any> {
+    toBeFoo(expected: string): T
+  }
+}
 
-## Use context-aware and around hooks
-
-Since 4.0.0, an extended test exposes `beforeEach` and `afterEach` hooks typed with the extended context:
-
-```ts
-const test = baseTest.extend<{ todos: number[] }>({
-  todos: async ({}, use) => {
-    await use([])
+expect.extend({
+  toBeFoo(actual, expected) {
+    return { pass: actual === expected, message: () => `Compared with ${expected}` }
   },
 })
-
-test.beforeEach(({ todos }) => todos.push(1))
 ```
 
-Since 4.1.0, `test.aroundEach` wraps every test and `test.aroundAll` wraps suites. The callback must invoke the supplied runner. Use these for transactions, tracing spans, and `AsyncLocalStorage` contexts that must surround the code under test.
+### Standard Schema asymmetric matching
+
+(4.0.0)
+
+Pass a Standard Schema v1 schema to `expect.schemaMatching()` to validate a value anywhere an equality assertion accepts an asymmetric matcher.
 
 ```ts
-test.aroundEach(async (runTest, { db }) => {
-  await db.transaction(runTest)
+import { expect, test } from 'vitest'
+import { z } from 'zod'
+
+test('returns a valid email address', () => {
+  expect({ email: 'john@example.com' }).toEqual({
+    email: expect.schemaMatching(z.string().email()),
+  })
 })
 ```
 
-## Respond to cancellation
+### Chai-style mock assertions
 
-Since 3.2.0, the test context exposes an `AbortSignal`. It aborts on timeout, Ctrl+C, or when another test fails while `--bail` is active. Pass it to cancellable work so interruption stops the underlying resource.
+(4.1.0)
+
+Mocks work with Chai's `called`, `calledWith`, `returned`, and `callCount` assertions. For the Jest-style spelling, migrate the deprecated `toBeCalled*` spy aliases to `toHaveBeenCalled*`.
 
 ```ts
-it('stops on interruption', async ({ signal }) => {
+import { expect, vi } from 'vitest'
+
+const fn = vi.fn((value: string) => value)
+fn('example')
+expect(fn).to.have.been.calledWith('example')
+expect(fn).to.have.callCount(1)
+```
+
+### Assertion helper stack traces
+
+(4.1.0)
+
+`vi.defineHelper` also trims the helper's frames from assertion failures so the error points to the helper's call site.
+
+### Wait timeout messages
+
+(2026-11-vitest-release-notes)
+
+Pass `message` in the options object for `vi.waitFor()` or `vi.waitUntil()` to label a timeout, as in `await vi.waitUntil(() => service.ready, { timeout: 1_000, message: 'Service did not become ready' })`.
+
+## Fixtures, hooks, and cancellation
+
+### Scoped fixtures
+
+(3.2.0)
+
+In `test.extend`, use `[fixture, { scope: 'file' }]` to initialize a fixture once per file that uses it, or `{ scope: 'worker' }` to initialize it once per worker. Disable isolation to reuse a worker-scoped fixture across test files.
+
+```ts
+import { randomUUID } from 'node:crypto'
+import { test as baseTest } from 'vitest'
+
+const test = baseTest.extend<{ workerId: string }>({
+  workerId: [async ({}, use) => { await use(randomUUID()) }, { scope: 'worker' }],
+})
+```
+
+### Inferred fixture builders
+
+(4.1.0)
+
+Use `test.extend(name, value)` for a constant or `test.extend(name, options, factory)` for a scoped fixture. Vitest infers the type from the factory's return value and runs callbacks registered with `onCleanup` when the fixture's scope ends. Omit the options for a test-scoped factory.
+
+```ts
+import { expect, test as baseTest } from 'vitest'
+
+const test = baseTest
+  .extend('items', { scope: 'file' }, ({}, { onCleanup }) => {
+    const items = new Set(['widget'])
+    onCleanup(() => items.clear())
+    return items
+  })
+  .extend('count', ({ items }) => items.size)
+
+test('loads the initial item', ({ count }) => expect(count).toBe(1))
+```
+
+### Fixture-aware test hooks
+
+(4.0.0)
+
+Register `beforeEach` and `afterEach` on the test object returned by `test.extend()` to access its typed fixtures in the hook callbacks.
+
+```ts
+import { expect, test as baseTest } from 'vitest'
+
+const test = baseTest.extend<{ todos: number[] }>({
+  todos: async ({}, use) => { await use([]) },
+})
+
+test.beforeEach(({ todos }) => { todos.push(1) })
+
+test('starts with one item', ({ todos }) => { expect(todos).toHaveLength(1) })
+```
+
+### Fixture context in suite hooks
+
+(4.1.0)
+
+`beforeAll`, `afterAll`, and `aroundAll` can access file- and worker-scoped fixtures. The context replaces the former undocumented `Suite` argument to `beforeAll` and `afterAll`. For example, `test.beforeAll(({ items }) => { items.add('ready') })` uses the scoped fixture above.
+
+### Around hooks
+
+(4.1.0)
+
+Use `aroundEach` to run a test inside a context such as a transaction or `AsyncLocalStorage`. The hook must invoke its first argument to run the test. `aroundAll` uses the same callback pattern for a suite.
+
+```ts
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { aroundEach, expect, test } from 'vitest'
+
+const context = new AsyncLocalStorage<string>()
+aroundEach(async runTest => { await context.run('active', runTest) })
+test('runs in context', () => expect(context.getStore()).toBe('active'))
+```
+
+### Failed fixture setup can run again
+
+(2026-10-vitest-release-notes)
+
+Vitest no longer caches failed fixture setups. A later request for the fixture can attempt setup again.
+
+### Hook cleanup after a later failure
+
+(2026-10-vitest-release-notes)
+
+If a hook returns a cleanup and a later hook fails, Vitest still runs the registered cleanup.
+
+### Test context `signal`
+
+(3.2.0; 2026-10-vitest-release-notes)
+
+Pass the test context's `AbortSignal` to cancellable work. Vitest aborts it on timeout, when a failure triggers `--bail`, or when the user presses Ctrl+C.
+
+```ts
+test('loads the resource', async ({ signal }) => {
   await fetch('/heavy-resource', { signal })
+}, 2_000)
+```
+
+Cancelling a run aborts the context signals of all running tests, including concurrent tests.
+
+### Conditional skipping and undefined options
+
+(2026-10-vitest-release-notes)
+
+`test.skipIf(true)` sets the `skip` option explicitly. Vitest ignores option entries whose value is `undefined` when merging test options.
+
+## Mocks and fake timers
+
+### Mock history clears by default
+
+(2026-09-vitest-release-notes)
+
+Vitest clears mock call history before each test. Set `test.clearMocks: false` in the config if existing tests depend on calls recorded during suite setup or earlier tests.
+
+### Hoisted mocking calls outside module scope
+
+(4.1.0; 2026-09-vitest-release-notes)
+
+Place `vi.mock` and `vi.hoisted` directly at module top level. Vitest 4.1.0 warns about calls nested inside tests, hooks, and other blocks. Vitest 5 turns that warning into an error for hoistable calls in tests, hooks, or other nested scopes; move them to module scope (`2026-09-vitest-release-notes`).
+
+### Filesystem allowlist for redirect mocks
+
+(4.1.11)
+
+Vitest now requires redirect mock targets to be in Vite's filesystem allowlist. If a target is outside the allowed directories, move it into one or add its directory to `server.fs.allow` in the Vite config.
+
+### Manual mocks for linked packages
+
+(2026-11-vitest-release-notes)
+
+Put manual mocks for linked packages in the root `__mocks__` directory.
+
+### Block-scoped mock restoration
+
+(3.2.0)
+
+With explicit resource management support, `using mock = vi.fn()` calls `mockRestore()` on the mock when the enclosing block exits. The same disposal works with `vi.spyOn`.
+
+### Disposable dynamic mocks
+
+(4.1.0)
+
+`vi.doMock` returns a disposable that unregisters the mock for subsequent imports when a `using` declaration goes out of scope.
+
+```ts
+import { expect, test, vi } from 'vitest'
+
+test('uses a fixed hostname', async () => {
+  using mock = vi.doMock('node:os', () => ({ hostname: () => 'test-host' }))
+  expect((await import('node:os')).hostname()).toBe('test-host')
 })
 ```
 
-## Attach annotations
+### Conditional mock behavior
 
-Annotations were added in 3.2.0. Call the test context's asynchronous `annotate` with a message and an optional type or attachment object. The annotation belongs to the current test and reaches custom reporters through `onTestAnnotate`.
+(2026-09-vitest-release-notes)
+
+Vitest 5 adds `vi.when()` to configure conditional mock results. For promise-returning mocks, pass the resolved value to `thenResolve(value)`.
+
+### Fake-timer tick modes
+
+(4.1.0)
+
+After `vi.useFakeTimers()`, call `vi.setTimerTickMode('nextTimer')` to advance automatically to scheduled timers. Switch back to explicit clock advancement with `vi.setTimerTickMode('manual')`.
+
+### Temporal and fake-timer exclusions
+
+(2026-09-vitest-release-notes)
+
+Vitest 5 can mock `Temporal` with fake timers and can control its clock with `vi.setSystemTime()` without first enabling fake timers. Use `vi.useFakeTimers({ toNotFake: ['Date'] })` to leave a specific API real when enabling fake timers.
+
+### Temporal values for `vi.setSystemTime()`
+
+(2026-11-vitest-release-notes)
+
+`vi.setSystemTime()` accepts `Temporal.Instant` and `Temporal.ZonedDateTime` directly, as in `vi.setSystemTime(Temporal.Instant.from('2026-11-25T00:00:00Z'))`.
+
+### Fake timers for Node timer imports
+
+(2026-11-vitest-release-notes)
+
+`vi.useFakeTimers()` covers timers imported from `node:timers` and `node:timers/promises` as well as global timers.
+
+### Fake timer cleanup in VM pools
+
+(2026-11-vitest-release-notes)
+
+VM pools reset fake timers after each test file.
+
+## Snapshots, retries, and benchmarks
+
+### Snapshot update modes
+
+(4.1.0)
+
+Use `vitest --update=new` to write missing snapshots or `vitest --update=all` to refresh snapshots and remove obsolete ones. Set `test.update: 'none'` to disable snapshot writes.
+
+### Interactive snapshot review
+
+(2026-11-vitest-release-notes)
+
+Vitest can review failed snapshots interactively, so individual failures can be inspected before accepting updates. [Snapshot review](https://github.com/vitest-dev/vitest/issues/11325)
+
+### Expected failures and snapshots
+
+(2026-09-vitest-release-notes)
+
+Vitest 5 rejects snapshot assertions in `test.fails` tests. As of 5.0.3, a `test.fails` test that fails as expected skips retries.
+
+### Retry state
+
+(2026-11-vitest-release-notes)
+
+In 5.1.1, each attempt gets a fresh test context `signal`. Assertion counts for the context's local `expect.assertions()` and `expect.hasAssertions()` start over on each retry.
+
+### Snapshots from failed retries
+
+(2026-11-vitest-release-notes)
+
+As of 5.1.2, Vitest removes snapshots newly created by a failed retry attempt.
+
+### Benchmark API
+
+(2026-09-vitest-release-notes)
+
+Vitest 5 rewrites the public benchmark API and adds support for pluggable benchmark providers.
+
+## Annotation API
+
+### Test-context annotation API
+
+(test-annotations-and-tags)
+
+Use `annotate(message, type)` for a typed message or `annotate(message, { body: file })` for an attachment. Await the promise when later work depends on completion, and otherwise Vitest waits for pending annotations before the test finishes. Custom reporters receive annotations through `onTestAnnotate`.
 
 ```ts
 import { test } from 'vitest'
 
-test('creates a report', async ({ annotate }) => {
-  await annotate('starting export', 'notice')
-  const file = createTestSpecificFile()
-  await annotate('created report', { body: file })
+test('records the fallback', async ({ annotate }) => {
+  await annotate('Used the cached response', 'warning')
 })
 ```
 
-Vitest waits for unawaited annotation work before the test finishes, but explicitly await an annotation when later code depends on completion.
+## Tags and filters
 
-The default terminal reporter prints annotations only for failed tests; `verbose` is the only terminal reporter that also prints them for passing tests. HTML and UI annotations need a call site in a test file. JUnit, TAP, and TAP-flat discard attachments and retain type and message. GitHub Actions maps `notice`, `warning`, and `error`; other types become notices.
+### Test tags and filters
 
-## Attach independent test metadata
+(4.1.0)
 
-Since 4.1.0, the `meta` test option carries arbitrary machine-readable data independent of annotations:
-
-```ts
-test('query', { meta: { owner: 'database' } }, () => {})
-```
-
-## Declare and attach tags
-
-Tags were added in 4.1.0. Vitest has no built-in tags and normally throws if a test uses a name absent from `test.tags`; set `strictTags: false` to allow undeclared names.
+Declare tags under `test.tags` with a `name`, an optional `description`, and shared test options such as `timeout` or `retry`. A test can inherit options from several tags.
 
 ```ts
+// vitest.config.ts
+import { defineConfig } from 'vitest/config'
+
 export default defineConfig({
-  test: {
-    tags: [
-      { name: 'db', description: 'Database tests', timeout: 60_000 },
-      { name: 'flaky', retry: 3, timeout: 30_000, priority: 1 },
-    ],
-  },
+  test: { tags: [{ name: 'db', timeout: 60_000 }, { name: 'flaky', retry: 3 }] },
 })
-
-test('query', { tags: ['db', 'flaky'] }, () => {})
 ```
 
-When tag-provided options conflict, unprioritized tags merge first, lower numeric `priority` means higher priority, and test-local options win over every tag. Without priorities, tag order resolves conflicts.
+Apply the tags with `test('queries the database', { tags: ['db', 'flaky'] }, async () => { /* assertions */ })`. Filter with `vitest run --tags-filter='db and !flaky'`. Expressions support `and`/`&&`, `or`/`||`, `not`/`!`, parentheses, and `*` wildcards.
 
-Restrict tag names in TypeScript by augmenting `TestTags`:
+### Strict tag validation
+
+(test-annotations-and-tags)
+
+Vitest throws when a test uses a tag missing from the configuration. Set `test.strictTags: false` to allow unregistered tags.
+
+### Tag option precedence
+
+(test-annotations-and-tags)
+
+Vitest resolves conflicting tag options in the order the tags are specified, with unprioritized tags merging first and lower numeric `priority` values taking precedence over higher ones. Explicit test options override tag defaults.
+
+### Type-checking tag names
+
+(test-annotations-and-tags)
+
+Augment `TestTags` with a `tags` string union in a file included by your `tsconfig`.
 
 ```ts
 import 'vitest'
 
 declare module 'vitest' {
   interface TestTags {
-    tags: 'db' | 'flaky'
+    tags: 'frontend' | 'db'
   }
 }
 ```
 
-List the catalog with `vitest --list-tags` or emit JSON with `vitest --list-tags=json`.
+### Listing configured tags
 
-## Inherit and filter tags
+(test-annotations-and-tags)
 
-Tags on `describe` are inherited by nested tests and combine with tags on a child. A JSDoc `@module-tag` applies to every test in its file regardless of comment position; use test options for individual cases.
+Run `vitest --list-tags` to print the tag catalog or `vitest --list-tags=json` for JSON output with the configured options.
+
+### Suite and file-wide tags
+
+(test-annotations-and-tags)
+
+Tests inherit tags from their enclosing `describe` blocks and add any tags set in their own options. Each JSDoc `@module-tag` applies to every test in the file, even inside a suite or directly above an individual test.
 
 ```ts
-/** @module-tag flaky */
-describe('API', { tags: ['db'] }, () => {
-  test('queries records', () => {})
+/** @module-tag acceptance */
+import { describe, test } from 'vitest'
+
+describe('Dashboard', { tags: ['frontend'] }, () => {
+  test('loads records', { tags: 'db' }, () => { /* assertions */ })
 })
 ```
 
-`--tags-filter` accepts `and` or `&&`, `or` or `||`, `not` or `!`, `*` wildcards, and parentheses. Precedence is `not`, then `and`, then `or`; repeated flags combine with AND. Tag names cannot be `and`, `or`, or `not` in any case, and cannot contain whitespace or `()&|!*`.
+### Tag filter names and repeated flags
+
+(test-annotations-and-tags)
+
+Tag names cannot contain spaces or any of `(`, `)`, `&`, `|`, `!`, and `*`. The words `and`, `or`, and `not` are reserved regardless of case, and repeated `--tags-filter` flags are combined with AND.
 
 ```sh
-vitest --tags-filter="db && !flaky"
+vitest run --tags-filter='unit or e2e' --tags-filter='!slow'
 ```
 
-The UI accepts the same expression after `tag:`. Programmatic runs accept `tagsFilter` in `startVitest` or `createVitest`; `createSpecification` accepts `testTagsFilter`.
+### UI and programmatic tag filters
+
+(test-annotations-and-tags)
+
+Prefix a tag expression with `tag:` in the UI filter field. Pass an array of expressions as `tagsFilter` to `startVitest` or `createVitest`, or as `testTagsFilter` in the options passed to a project's `createSpecification`.
 
 ```ts
 import { startVitest } from 'vitest/node'
 
-await startVitest('test', [], {
-  tagsFilter: ['db && !flaky'],
-})
+await startVitest('test', [], { tagsFilter: ['frontend and backend'] })
 ```
 
-Since 4.1.1, `TestRunner.matchesTags(tags)` returns whether the active filter would include a test with those tags, or `true` when no filter is active. Use it to avoid expensive setup outside the selected tag set.
+### Checking tag filters at runtime
 
-```ts
-import { beforeAll, TestRunner } from 'vitest'
+(test-annotations-and-tags)
 
-beforeAll(async () => {
-  if (TestRunner.matchesTags(['db'])) await seedDatabase()
-})
-```
-
-## Type custom matchers once
-
-Since 3.2.0, augment `Matchers` once for instance assertions, static asymmetric matchers, and `expect.extend` implementations:
-
-```ts
-interface CustomMatchers<R = unknown> {
-  toBeFoo: (arg: string) => R
-}
-
-declare module 'vitest' {
-  interface Matchers<T = any> extends CustomMatchers<T> {}
-}
-```
-
-## Narrow types and match schemas
-
-Since 4.0.0, `expect.assert` exposes Chai's assertion function with an assertion signature, allowing TypeScript narrowing:
-
-```ts
-expect.assert(animal.__type === 'Dog')
-animal.bark()
-```
-
-Also since 4.0.0, `expect.schemaMatching` accepts any Standard Schema v1 schema, including Zod, Valibot, and ArkType, and nests inside equality assertions:
-
-```ts
-import { z } from 'zod'
-
-expect({ email: 'john@example.com' }).toEqual({
-  email: expect.schemaMatching(z.string().email()),
-})
-```
-
-## Restore and dispose mocks automatically
-
-Since 3.2.0, runtimes with Explicit Resource Management can bind mocks from `vi.spyOn` and `vi.fn` with `using`; Vitest calls `mockRestore` when the containing block exits.
-
-Since 4.1.0, `vi.doMock` returns a disposable, so a dynamic module mock can be removed at scope exit:
-
-```ts
-using mock = vi.doMock('./service', () => ({ value: 1 }))
-```
-
-Redirect-based mocks are constrained by the filesystem allowlist as of 4.1.11. A redirect outside the allowed boundary is rejected; keep intentional targets inside the configured filesystem scope.
-
-## Use current mock assertion names
-
-Since 4.1.0, Sinon-compatible Chai chains are available as an alternative to Vitest's matchers:
-
-```ts
-expect(fn).to.have.been.calledWith('value')
-expect(fn).to.have.callCount(1)
-```
-
-The old `toBe*` spy assertions are deprecated. Use the corresponding `toHaveBeen*` forms and `toThrowError`.
-
-## Control fake timers and snapshots
-
-Vitest 4.1.0 uses Sinon fake timers v15 and exposes `setTickMode` through its timer controls.
-
-Snapshot updates accept explicit modes:
-
-```sh
-vitest --update=new
-vitest --update=all
-```
-
-Snapshot configuration also accepts `update: 'none'`.
+Since 4.1.1, call `TestRunner.matchesTags(['db'])` with `TestRunner` imported from `vitest` to check whether the active filter would include a test with those tags. It returns `true` when no tag filter is active.

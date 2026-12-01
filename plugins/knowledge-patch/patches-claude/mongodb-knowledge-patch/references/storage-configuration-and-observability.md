@@ -1,112 +1,76 @@
 # Storage, configuration, and observability
 
-## Percentage-based WiredTiger cache sizing
+## Storage and concurrency configuration
 
-WiredTiger can size its cache as a percentage. Use the command-line option
-`--wiredTigerCacheSizePct` or the configuration key
-`storage.wiredTiger.engineConfig.cacheSizePct`.
+### WiredTiger cache percentage [^8.2]
 
-`storage.wiredTiger.engineConfig.zstdCompressionLevel` accepts values from `-7` through `22`.
-Negative levels trade compression ratio for faster compression and decompression.
+Use `storage.wiredTiger.engineConfig.cacheSizePct` to size the internal cache as a percentage of available memory, or pass `mongod --wiredTigerCacheSizePct 40` on the command line.
 
-```yaml
-storage:
-  wiredTiger:
-    engineConfig:
-      cacheSizePct: 50
-      zstdCompressionLevel: -3
-```
+### Fast zstd compression [^8.2]
 
-## Query-statistics coverage and ticket delinquency
+`storage.wiredTiger.engineConfig.zstdCompressionLevel` accepts levels from `-7` to `22`. Negative levels favor compression and decompression speed over compression ratio.
 
-From 8.1, `$queryStats` collects shapes for `count` and `distinct`. In 8.2, its output also
-reports execution-ticket waits that take too long through:
+### Concurrent multi-document transactions [^2026-09-mongodb-release-notes]
 
-- `metrics.delinquentAcquisitions`;
-- `metrics.totalAcquisitionDelinquencyMillis`; and
-- `metrics.maxAcquisitionDelinquencyMillis`.
+`maxConcurrentMultiDocumentTransactions` defaults to 10,000 open multi-document transactions for external clients. Once the server reaches the limit, attempts to start another transaction return `TooManyOpenTransactions`.
 
-Use all three to distinguish frequency, cumulative delay, and worst-case delay.
+### Session catalog partitions [^2026-09-mongodb-release-notes]
 
-## Disk-spill behavior and telemetry
+Starting in 9.0.1, set `sessionCatalogPartitions` to control how many partitions the session catalog uses for deployments with many concurrent sessions.
 
-From 8.1, MongoDB fails disk-spilling queries when disk space is low instead of continuing to
-consume the remaining space.
+## Query statistics and execution diagnostics
 
-Slow-query logs expose spill telemetry with an execution-part prefix:
+### Query statistics coverage [^8.2]
 
-- `<executionPart>Spills`;
-- `<executionPart>SpilledBytes`;
-- `<executionPart>SpilledDataStorageSize`; and
-- `<executionPart>SpilledRecords`.
+In 8.2, `$queryStats` reports slow execution-ticket acquisitions in `metrics.delinquentAcquisitions`, `metrics.totalAcquisitionDelinquencyMillis`, and `metrics.maxAcquisitionDelinquencyMillis`. The 8.1 changes also extend query statistics collection to `count` and `distinct`.
 
-In 8.2, explain output for spilling stages standardizes the corresponding unprefixed names:
+### Default query statistics sampling [^2026-09-mongodb-release-notes]
 
-- `spills`;
-- `spilledBytes`;
-- `spilledDataStorageSize`; and
-- `spilledRecords`.
+`$queryStats` now collects statistics for `insert`, `update`, and `delete` and samples both reads and writes by default. The read parameter `internalQueryStatsSampleRate` and the write parameter `internalQueryStatsWriteCmdSampleRate` both default to `0.01` (1%).
 
-Do not use one parser schema for both slow logs and explain output.
+### Query statistics output [^2026-09-mongodb-release-notes]
 
-MongoDB 8.2.0 also has a crash condition when more than 1000 memory-intensive queries are
-actively spilling. Raising `spillWiredTigerSessionMax` is the documented mitigation.
+Update consumers of `$queryStats` to read cursor and batch data from `metrics.cursor`, execution data from `metrics.queryExec`, planner data from `metrics.queryPlanner`, and write data from `metrics.writes`.
 
-## Slow-query duration semantics
+### Query memory diagnostics [^2026-09-mongodb-release-notes]
 
-From 8.1, slow-log `durationMillis` includes authorization and command-parsing time. It therefore
-measures more of the complete command duration than before. Revisit alert thresholds and
-comparisons with older logs.
+Use `serverStatus` fields `metrics.query.operationsFailedDueToMemoryLimit` and `metrics.query.peakMemoryUsageOperation` to monitor the operation limit. For supported stages such as `$project` and `$lookup`, classic-engine explain output at `executionStats` verbosity or higher includes `expressionEvaluationPeakMemoryBytes`.
 
-## Operation, connection, and validation inspection
+### Disk spilling diagnostics [^8.2]
 
-- `$currentOp` exposes operation FCV information in `versionContext`.
-- `connectionStatus.authInfo.UUID` identifies the current client connection.
-- From 8.1, `validate.indexDetails` includes index specifications.
-- In 8.2, `validate.repairMode` describes attempted inconsistency repairs.
+Explain output standardizes spill metrics as `spills`, `spilledBytes`, `spilledRecords`, and `spilledDataStorageSize`. Slow query logs use stage-prefixed fields for the same measurements, such as `sortSpills` for the sort stage.
 
-Update strict decoders before consuming these expanded result documents.
+### Operation feature compatibility [^8.2]
 
-## Expanded `serverStatus` metrics
+`$currentOp.versionContext` reports feature compatibility version information for the operation.
 
-The 8.2 output adds visibility into:
+## Auditing network addresses
 
-- range-deletion kills;
-- `$bucketAuto` spills;
-- cached-plan replanning;
-- WiredTiger spilling;
-- connection-establishment rate and queue outcomes; and
-- average TLS, `hello`, and authentication timing.
+### Auditing clients behind load balancers [^8.2]
 
-Inspect the corresponding areas under `metrics.operation`, `metrics.query.bucketAuto`,
-`planCache`, `spillWiredTiger`, `connections`, `queues.ingressSessionEstablishment`, and
-`metrics.network`.
+For a client connecting to `mongos` through a load balancer, audit events record the originating client and load balancer IP addresses and ports. This behavior was introduced in 8.1.
 
-The 8.1 additions include:
+### Audit log TCP peer [^2026-09-mongodb-release-notes]
 
-- `prepareUnique` index tracking;
-- pre-image purge and TTL-skip metrics;
-- replication timestamps;
-- express and idHack fast-path counters;
-- expired-transaction kill results; and
-- `wiredTiger.version`.
+For the literal TCP peer address of an audited session, read `directRemote` in the `mongo` audit schema or `direct_endpoint` in OCSF. These fields are independent of any client address asserted in a PROXY protocol header.
 
-Consumers that enforce a fixed schema should allow these fields before rolling out newer
-servers.
+## Change streams and server status compatibility
 
-## Additional server controls
+### Change stream field emission [^8.2]
 
-MongoDB 8.2 adds `ShardingTaskExecutorPoolMaxQueueDepth`.
+8.2.1 restores the pre-8.2 behavior for emitting `collectionUUID` and `updateDescription.disambiguatedPaths` in change stream events.
 
-MongoDB 8.1 adds:
+### Renamed server status fields [^2026-09-mongodb-release-notes]
 
-- `enableAutoCompaction`;
-- `upsertMaxRetryAttemptsOnDuplicateKeyError`;
-- `AbortExpiredTransactionsSessionCheckoutTimeout`;
-- `JWKSMinimumQuiescePeriodSecs`;
-- catalog-cache collection, database, and index entry limits; and
-- `wiredTigerSessionMax`.
+Read `metrics.changeStreams.option.showExpandedEvents` in place of `metrics.changeStreams.showExpandedEvents`. The `shardingStatistics.databaseVersionUpdateCounters` document moves to `shardingStatistics.databaseShardingMetadataStatistics` with a new set of fields.
 
-Treat these as explicit tuning controls. Preserve exact parameter spelling, validate support on
-the running binary, and measure the relevant queue, cache, storage, or transaction behavior
-after a change.
+### Pre-image purge counts [^2026-09-mongodb-release-notes]
+
+The `serverStatus` counters `changeStreamPreImages.purgingJob.docsDeleted` and `changeStreamPreImages.purgingJob.bytesDeleted` can report estimates when `config.system.preimages` lacks size and count information.
+
+### Change stream cursor diagnostics [^2026-09-mongodb-release-notes]
+
+On each `mongod` and `mongos`, `serverStatus.metrics.changeStreams.cursor` reports `open.total`, `open.pinned`, `totalOpened` (including cursors created on resume), and `lifespan` (closed cursor count and average lifetime in microseconds). Use `cursor.changeStreams.optime` from `currentOp` or `$currentOp` to see a cursor's oplog position.
+
+[^8.2]: Source batch: `8.2`.
+[^2026-09-mongodb-release-notes]: Source batch: `2026-09-mongodb-release-notes`.

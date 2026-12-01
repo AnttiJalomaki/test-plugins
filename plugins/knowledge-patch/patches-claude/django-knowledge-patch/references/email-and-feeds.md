@@ -1,91 +1,47 @@
 # Email and Feeds
 
-Load this reference for email message construction, attachments, connection
-selection, custom mail subclasses, administrator addresses, and syndication feeds.
+## Sending and configuring email
 
-## Treat alternatives and attachments as named records
+### Named email backends (6.1)
 
-`EmailMultiAlternatives.alternatives` contains named tuples, so access fields such
-as `content` rather than relying on tuple positions. (`5.2-guide`)
+Configure backend aliases and options in `MAILERS` and select an alias with `using=` when sending email. `EMAIL_BACKEND` and its related settings still work and are deprecated ahead of Django 7.0.
 
 ```python
-html = message.alternatives[0].content
-```
+from django.core.mail import send_mail
 
-`EmailMessage.attachments` and `EmailMultiAlternatives.attachments` also expose
-named tuples. Add alternatives only with `attach_alternative()`.
-`body_contains()` searches the main body and every attached `text/*`
-alternative. (`5.2`)
-
-## Build inline attachments with the modern email API (`6.0-guide`)
-
-Django's mail classes build messages with Python's modern email API.
-`EmailMessage.attach()` accepts `email.message.MIMEPart`, including inline
-parts whose content ID is referenced by an HTML alternative.
-
-```python
-from email.message import MIMEPart
-
-part = MIMEPart()
-part.set_content(
-    data,
-    maintype="image",
-    subtype="jpeg",
-    disposition="inline",
-    cid=cid,
+send_mail(
+    "Order shipped",
+    "Your order is on its way.",
+    "orders@example.com",
+    ["customer@example.com"],
+    using="transactional",
 )
-message.attach(part)
 ```
 
-## Pass optional arguments by keyword (`6.0-guide`)
+### Email positional arguments (6.0)
 
-For `get_connection()`, `mail_admins()`, `mail_managers()`, `send_mail()`,
-and `send_mass_mail()`, arguments from `fail_silently` onward are deprecated
-positionally.
+Pass optional parameters such as `fail_silently` and `connection` by keyword in the mail helpers. For `EmailMessage` and `EmailMultiAlternatives`, only `subject`, `body`, `from_email`, and `to` can remain positional without a deprecation warning.
 
-For `EmailMessage` and `EmailMultiAlternatives`, only `subject`, `body`,
-`from_email`, and `to` remain positional. Pass all later constructor arguments
-by keyword. These compatibility paths become hard errors at the Django 7.0
-boundary. (`deprecation-roadmap`)
+### Administrator and manager addresses (6.0)
 
-## Update custom message classes (`6.0`)
+Set `ADMINS` and `MANAGERS` to lists of email address strings. Replace `("Ops", "ops@example.com")` entries with strings such as `'"Ops" <ops@example.com>'` to include display names.
 
-`EmailMessage.message(policy=...)` defaults to `email.policy.default` and returns
-the standard-library `email.message.EmailMessage` rather than Django's deprecated
-safe MIME classes. Review subclasses that override private underscore methods.
+## Message content and serialization
 
-The undocumented subtype properties are removed, and `encoding` no longer accepts
-`email.charset.Charset`. Legacy `MIMEBase` attachments, `BadHeaderError`,
-`SafeMIMEText`, `SafeMIMEMultipart`, `forbid_multi_line_headers()`, and
-`sanitize_address()` are deprecated. Use the modern email API and handle its
-`ValueError` behavior.
+### Email serialization and attachments (6.0)
 
-Django 7.0 rejects legacy `MIMEBase` attachments and removes these deprecated
-helpers and classes. (`deprecation-roadmap`)
+Django’s `EmailMessage.message(policy=...)` returns Python’s `email.message.EmailMessage` and defaults to `email.policy.default`. Use Python’s `MIMEPart` for custom attachments and catch `ValueError` for prohibited header characters as `MIMEBase` and `BadHeaderError` are deprecated. Review subclasses that rely on private methods or the withdrawn support for `mixed_subtype`, `alternative_subtype`, and legacy `email.charset.Charset` values for `encoding`.
 
-## Configure multiple mail backends (`6.1`)
+### Legacy email helpers (deprecation-roadmap)
 
-`MAILERS` configures named email backends and their options. Email-sending
-functions select a mailer with `using=`, and configured mailers can be retrieved
-by alias.
+Django 7.0 removes `SafeMIMEText`, `SafeMIMEMultipart`, and `forbid_multi_line_headers()` from `django.core.mail`, along with `django.core.mail.message.sanitize_address()`.
 
-`EMAIL_BACKEND` and its related legacy settings continue to work in 6.1 but are
-deprecated ahead of Django 7.0. Plan an explicit alias migration instead of
-mixing old and new configuration indefinitely.
+### Email alternatives (5.2)
 
-## Format administrator addresses (`6.0`)
+Add alternatives with `message.attach_alternative(html, "text/html")` to store their named-tuple representation. `message.body_contains(text)` requires the text to appear in the main body and every `text/*` alternative.
 
-Tuple-form `ADMINS` and `MANAGERS` entries are deprecated. Use address strings
-and embed a display name when needed:
+## Syndication feeds
 
-```python
-ADMINS = ['"Operations" <ops@example.com>']
-```
+### Feed stylesheets (5.2)
 
-The tuple compatibility form is removed at the Django 7.0 boundary.
-(`deprecation-roadmap`)
-
-## Add feed stylesheets (`5.2`)
-
-`SyndicationFeed` classes accept a `stylesheets` list and emit one
-`<?xml-stylesheet?>` processing instruction for each entry.
+Pass a `stylesheets` list to a `SyndicationFeed` generator to emit one `xml-stylesheet` processing instruction per stylesheet at the top of the feed.

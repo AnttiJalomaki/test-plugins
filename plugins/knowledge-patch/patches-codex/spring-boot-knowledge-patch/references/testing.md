@@ -1,118 +1,53 @@
 # Testing
 
-## Contents
+## Container properties and test databases
 
-- [MVC and REST test clients](#mvc-and-rest-test-clients)
-- [Dynamic properties and Testcontainers](#dynamic-properties-and-testcontainers)
-- [JUnit extension and context caching](#junit-extension-and-context-caching)
-- [Bean overrides and scoped beans](#bean-overrides-and-scoped-beans)
-- [HtmlUnit migration](#htmlunit-migration)
-- [Spock and embedded web servers](#spock-and-embedded-web-servers)
+### Dynamic properties from container beans
 
-## MVC and REST test clients
+**3.4.0:** Injecting `DynamicPropertyRegistry` into a container `@Bean` method now fails by default. Declare a separate `@Bean` returning a `DynamicPropertyRegistrar` and inject the container into that method so it starts before its properties are used. For a temporary migration, set `spring.testcontainers.dynamic-property-registry-injection=warn` to allow registry injection with a warning or use `allow` to enable it silently.
 
-### AssertJ-based MockMvc
+### Container-backed test databases
 
-`MvcTester` supplies fluent AssertJ assertions and can be created from a
-`WebApplicationContext` or directly from controllers (since
-`3.4.0-framework-6.2`):
+**3.4.0:** `@AutoConfigureTestDatabase` now detects container-backed databases and can keep them without `replace = Replace.NONE`. Set `replace = Replace.AUTO_CONFIGURED` to explicitly replace auto-configured data sources.
 
-~~~java
-MvcTester mvc = MvcTester.from(webApplicationContext);
-assertThat(mvc.perform(get("/vehicle/{id}", "12"))).hasStatusOk();
-~~~
+## HTTP and embedded web server tests
 
-### Synchronous REST testing
+### Boot-configured RestTestClient
 
-`RestTestClient` is a non-reactive counterpart to `WebTestClient`. It can bind to:
+**4.0.0:** In mock servlet tests using `@AutoConfigureMockMvc`, an injected `RestTestClient` exercises the underlying `MockMvc` instance. When `@SpringBootTest` runs on a defined or random port, Boot's injected client targets the running server.
 
-- a live server;
-- one MVC controller; or
-- an application context.
+### Embedded web servers in tests
 
-The Framework client was introduced in `4.0.0-framework-7`.
+**4.1.0:** Add `@AutoConfigureWebServer` when a test needs the embedded web server factory bean.
 
-Boot can inject `RestTestClient` against MockMvc in a regular `@SpringBootTest` or a
-test using `@AutoConfigureMockMvc`. When a defined or random server port is active,
-the injected client targets the running server instead (since `4.0.0`).
+### HtmlUnit client class replacements
 
-## Dynamic properties and Testcontainers
+**4.0.0:** Use `UriBuilderFactoryWebClient` in place of `LocalHostWebClient` and `UriBuilderFactoryWebConnectionHtmlUnitDriver` in place of `LocalHostWebConnectionHtmlUnitDriver`.
 
-### Context-provided dynamic properties
+## Test contexts, injection, and overrides
 
-Register dynamic test properties from inside the `ApplicationContext` by declaring
-`DynamicPropertyRegistrar` beans (since `3.4.0-framework-6.2`).
+### SpringExtension context scope
 
-### Registry injection migration
+**4.0.0-framework-7:** JUnit Jupiter's `SpringExtension` now uses a method-scoped `ExtensionContext`, so constructor, field, and method injection in `@Nested` tests can use the same application context. If a custom `TestExecutionListener.prepareTestInstance` needs the current test class, use `testContext.getTestInstance().getClass()`. To recover class-scoped behavior for a hierarchy, put `@SpringExtensionConfig(useTestClassScopedExtensionContext = true)` on its top-level test class.
 
-Injecting `DynamicPropertyRegistry` into a `@Bean` method fails by default because
-the resulting container lifecycle is unsafe. During migration,
-`spring.testcontainers.dynamic-property-registry-injection=warn` or `allow` restores
-the former behavior (since `3.4.0`).
+### Test context pausing
 
-### Container-backed databases
+**4.0.0-framework-7:** Cached test application contexts can pause when idle and restart on reuse. In 7.0.0 they pause immediately. Starting in 7.0.3, the default is to pause only when the next cache lookup selects a different context. In 7.0.3 and later, set the JVM property `spring.test.context.cache.pause` to `always` for immediate pausing or `never` to disable it.
 
-`@AutoConfigureTestDatabase` detects databases sourced from containers.
-`replace=Replace.NONE` is generally unnecessary. Use
-`replace=Replace.AUTO_CONFIGURED` to preserve the previous replacement behavior
-(since `3.4.0`).
+### Scoped test bean overrides
 
-## JUnit extension and context caching
+**4.0.0-framework-7:** `@MockitoBean`, `@MockitoSpyBean`, and `@TestBean` can now target non-singleton beans, including prototypes and beans with custom scopes.
 
-### Extension context scope
+## Native tests, AOT, and Spock
 
-`SpringExtension` uses a test-method-scoped `ExtensionContext`. This makes
-constructor and field injection consistent through `@Nested` test hierarchies, but
-can break custom `TestExecutionListener` implementations (since
-`4.0.0-framework-7`).
+### Maven native tests
 
-Restore test-class scope with:
+**3.5.0:** The `nativeTest` profile now runs native tests only in modules that declare both the Spring Boot and GraalVM Native Build Tools Maven plugins.
 
-- `@SpringExtensionConfig(useTestClassScopedExtensionContext = true)`; or
-- from Framework 7.0.7,
-  `spring.test.extension.context.scope=test_class`.
+### Maven test AOT processing
 
-A listener running in `prepareTestInstance` should obtain the current class from
-`testContext.getTestInstance().getClass()`.
+**4.1.0:** Use `-Dmaven.test.skip=true` to skip the Spring Boot Maven plugin’s test AOT processing. Passing `-DskipTests` alone leaves test AOT processing enabled.
 
-### Pausable cached contexts
+### Spock support
 
-Cached application contexts pause background work while inactive and restart when
-reused (since `4.0.0-framework-7`). From Framework 7.0.3, the default pauses only
-when the next retrieved context is different.
-
-Configure `spring.test.context.cache.pause` as:
-
-- `spring.test.context.cache.pause=always` for the initial Framework 7 behavior;
-- `spring.test.context.cache.pause=never` to disable pausing; or
-- leave the current default to pause only across different contexts.
-
-## Bean overrides and scoped beans
-
-`@MockitoBean`, `@MockitoSpyBean`, and `@TestBean` can override prototype and
-custom-scoped beans as well as singletons (since `4.0.0-framework-7`).
-
-## HtmlUnit migration
-
-### Coordinates and packages
-
-Since `3.4.0`:
-
-- replace `net.sourceforge.htmlunit:htmlunit` with `org.htmlunit:htmlunit`;
-- replace `com.gargoylesoftware.htmlunit` packages with `org.htmlunit`; and
-- replace Selenium's older driver with
-  `org.seleniumhq.selenium:htmlunit3-driver`.
-
-### Test client classes
-
-`UriBuilderFactoryWebClient` and
-`UriBuilderFactoryWebConnectionHtmlUnitDriver` replace `LocalHostWebClient` and
-`LocalHostWebConnectionHtmlUnitDriver` (since `4.0.0`).
-
-## Spock and embedded web servers
-
-Spock support is restored now that Spock 2.4 works with Boot 4's Groovy 5 line
-(since `4.1.0`).
-
-Use `@AutoConfigureWebServer` to add an embedded web-server factory to a test without
-otherwise starting a full application (since `4.1.0`).
+**4.1.0:** Boot restores Spock support with the Groovy 5-compatible Spock 2.4 release.

@@ -1,132 +1,243 @@
 # Commissioning and Security
 
-## Setup flows and onboarding media
+## Setup payloads, consent, and onboarding
 
-Enhanced Setup Flow lets a commissioner present localized manufacturer terms,
-collect consent, and return the response to the device, which may alter its
-functionality. A commissioner that does not support this flow must retain the
-existing Custom Commissioning Flow through the manufacturer's application
-(since 1.4.1).
+### Enhanced Setup Flow (1.4.1)
 
-A single setup QR code can encode onboarding information for multiple devices.
-A compatible commissioner can therefore commission a multipack from one scan
-rather than scanning each product separately (since 1.4.1).
+The commissioner displays localized manufacturer terms and conditions and returns the user's consent decision to the device, which can adjust its functionality based on the response. Preserve the Custom Commissioning Flow through the manufacturer's app for commissioners without Enhanced Setup Flow support.
 
-Manufacturers can put the same onboarding payload used by Matter QR codes into
-an NFC tag. This makes the setup payload recoverable when a printed code becomes
-inaccessible after installation. The original NFC form carries onboarding data
-only and still needs another transport to complete commissioning (since 1.4.1).
+### Terms-and-conditions update deadline (1.4.2.0)
 
-The SDK later added concatenated-QR BLE commissioning APIs and Darwin BLE
-connections using multiple discriminators. A commissioner can request extra
-attributes during commissioning; Darwin exposes this with
-`MTRCommissioningParameters.readEndpointInformation` (since sdk-1.4.2.0).
+The General Commissioning cluster XML adds terms-and-conditions feature definitions and the provisional `TCUpdateDeadline` attribute.
 
-Wi-Fi-only products may commission through Wi-Fi Unsynchronized Service
-Discovery without a BLE radio, but only when the commissioner also supports
-USD commissioning (since 1.4.2).
+### Multi-device setup QR codes (1.4.1)
 
-User-directed commissioning messages contain a passcode-display-length field.
-The receiver should use it to size the commissioning UI rather than assuming a
-fixed number of characters (since sdk-1.5.0.0).
+A compatible commissioner can scan a single QR code containing onboarding information for several devices and use it to set up a multipack.
 
-The SDK's `SetupPayload`, `IsCommissioningWithoutPower`, and Android NFC
-commissioning manager provided an SDK-level NFC path beyond merely formatting
-an onboarding payload (since sdk-1.5.0.0).
+### BLE connection with multiple discriminators (1.4.2.0)
 
-The NFC delta briefly cherry-picked into the next SDK line was reverted before
-the release tag. It has no net released behavior and must not be treated as
-extra NFC support in sdk-1.5.1.0.
+The SDK adds a BLE connection API that takes multiple discriminators for commissioning from concatenated setup payloads. Darwin implements this API.
 
-Bidirectional NFC can carry the complete commissioning exchange, including
-before a device is fully powered. Unlike the onboarding-tag form, this mode
-does not need another transport and can provision fixtures or in-wall products
-before installation or power-up (since 1.6).
+### Concatenated QR payload inspection (1.5.0.0)
 
-## Terms, access, and privacy
+The `chip-tool` command `parse-setup-payload` accepts concatenated QR setup payloads. In Matter.framework, `MTRSetupPayload` exposes `concatenated` and `subPayloads` for detecting and inspecting a combined payload.
 
-General Commissioning includes the provisional `TCUpdateDeadline` attribute.
-Code that uses the attribute must retain provisional handling in
-sdk-1.4.2.0.
+### Android onboarding QR-code generation (sdk-v1.4.2.0)
 
-Access Restriction Lists let Network Infrastructure Manager products restrict
-sensitive settings and data to trusted, verified controllers (since 1.4.2).
+The Android SDK adds Matter onboarding QR-code generation, so Android apps can generate a setup QR code from an onboarding payload.
 
-The SDK checks Access Control before checking whether a write or command target
-exists. Preserve this ordering so an unauthorized caller cannot infer the
-existence of a protected target from the response (since sdk-1.5.0.0).
+### NFC onboarding tags (1.4.1)
 
-The Access Control cluster XML version is 2, correcting an erroneous value of
-3. Regenerate metadata and code with version 2 when using sdk-1.5.1.0.
+Manufacturers can store the same onboarding payload used by Matter QR codes on an NFC tag, giving users another way to retrieve setup information when the printed code is hard to reach. After reading the tag, the commissioner completes setup over the usual commissioning transport.
 
-## Attestation, credentials, and revocation
+### Certification scope (1.4.1)
 
-The crypto layer supports PSA-backed SPAKE2+ and storage of persistent ICD
-server keys in PSA storage (since sdk-1.4.2.0).
+Matter 1.4.1 brings Enhanced Setup Flow and NFC onboarding tags into the certification program.
 
-`CHIPCryptoPAL` can generate Vendor ID verification payloads and PEM-encode
-them. The Operational Credentials cluster implements Vendor ID verification
-and supports signer certificates (since sdk-1.4.2.0).
+### NFC commissioning in the SDK (1.5.0.0)
 
-During commissioning, ecosystems can consult Certificate Revocation Lists to
-detect revoked Device Attestation Certificates and warn about or block affected
-devices (since 1.4.2).
+`SetupPayload`, `SetUpCodePairer`, and `AutoCommissioner` support the NFC commissioning path. Android controllers can start it through the `CHIPDeviceController` JNI method `pairDeviceThroughNfc()`.
 
-Partitioned CRLs split revocation data into independently updated portions,
-allowing the revocation mechanism to scale (since 1.6).
+### NFC commissioning backport reverted (sdk-1.5.1.0)
 
-The crypto layer also supports single-part AEAD operations. A provider can
-perform an authenticated encrypt or decrypt as one operation rather than being
-forced through a multipart API (since sdk-1.5.0.0).
+The final tag reverts the NFC commissioning change cherry-picked in PR #71378. Check NFC commissioning behavior against the tagged SDK before relying on that cherry-pick.
 
-Correct operational-credential setup uses the fixed `AddNOC` ICAC behavior.
-The TC-SC-3.5 commissioner test also accepts a commissioner DUT without an ICAC
-in its chain where permitted; a harness must not impose an unconditional ICAC
-requirement (since sdk-1.5.1.0).
+### Full commissioning over NFC (1.6)
 
-## Fabrics and controller administration
+Matter 1.6 supports the full commissioning exchange over bidirectional NFC. Compatible fixtures and in-wall devices can be provisioned before mounting or full power-up.
 
-The initial Linux `fabric-admin` tool provides administration for Fabric
-Synchronization (since sdk-1.4.2.0).
+### Commissioning without power (sdk-1.5.0.0)
 
-A controller can be restored from an already stored fabric without supplying
-the NOC chain again (since sdk-1.4.2.0).
+Use the SDK's `IsCommissioningWithoutPower` predicate to identify the commissioning-without-power case.
 
-Joint commissioning groundwork includes:
+### Android commissioning entry points (1.4.2.0)
 
-- opening a Joint Commissioning Window through `CommissioningWindowManager`;
-- ICAC CSR generation and issuance;
-- Joint Commissioning Method cross-signing scaffolding;
-- Joint Fabric status and data-model support; and
-- Joint Fabric mode through `DeviceInstanceInfoProvider`.
+Android supports establishing PASE from a setup code. `commissionDevice` supports long idle time ICDs, and the commissioning flow supports `StayActive` for those devices.
 
-These implementation pieces arrive in sdk-1.5.0.0.
+## Commissioning progress and network selection
 
-Joint Fabric allows multiple controllers to share one fabric identity and a
-common datastore, consuming one device fabric-table slot instead of one per
-ecosystem. The controllers must coordinate their state and administration. The
-public description does not define the datastore protocol or its failure
-semantics, so implementation needs the normative material (since 1.6).
+### Endpoint information during commissioning (1.4.2.0)
 
-## Discovery and certification harnesses
+Commissioners can request additional attribute reads during commissioning. Darwin exposes the endpoint-information option as `MTRCommissioningParameters.readEndpointInformation`.
 
-The TC-SC-4.1 and TC-SC-4.3 scripts use updated TXT-record `T`-key verification
-and corrected discriminator-subtype lookup. Custom harnesses derived from older
-scripts need equivalent changes (since sdk-1.5.1.0).
+### Commissioning progress callbacks (1.5.0.0)
 
-Matter 1.4.1 moved Enhanced Setup Flow and NFC-tag functionality into the
-certification program. Public release material does not define cluster IDs,
-wire encodings, conformance language, or test vectors; use the authorized
-specification and test plan.
+`DevicePairingDelegate` can report the start of a commissioning stage, the rendezvous parameters that succeeded for PASE, and the setup payload used when available. Android exposes the stage-start notification as `onCommissioningStageStart`.
 
-An SDK implementation tag can precede the corresponding specification release.
-In particular, sdk-1.4.2.0 does not by itself establish normative conformance
-to the later specification; certification still depends on that specification
-and its test plan.
+### Network credentials without a scan (1.5.0.0)
 
-A Thread Border Router inside a Network Infrastructure Manager must support at
-least 150 devices and be certified for Thread 1.4. A Wi-Fi access point must
-support 100 simultaneous associations, Extended Sleep, and Proxy ARP/NDP. The
-corrected Wi-Fi requirement is Proxy ARP/NDP, not Target Wake Time (since
-1.4.2).
+The commissioner can request network credentials without scanning, and `CHIPDeviceController` allows commissioning parameters to be updated. Android JNI exposes `ContinueCommissioningAfterConnectNetworkRequest` to resume commissioning after a network-connect request.
 
+### Scan timing and early pairing cancellation (1.5.0.0)
+
+When the commissioner requests a network scan, it allows the commissionee at least `ScanMaxTimeSeconds`. Calling `StopPairing` before PASE is established now reports an error.
+
+### Darwin commissioning network data (1.5.0.0)
+
+`MTRCommissioneeInfo` exposes the Network Commissioning `FeatureMap` values, and `MTRCommissioningDelegate` is notified when a network scan starts.
+
+### POSIX commissioning credentials (1.5.0.0)
+
+Linux and Darwin can load commissioning passcode and verifier configuration from `PosixConfig`.
+
+### Wi-Fi-only commissioning (1.4.2)
+
+Wi-Fi Unsynchronized Service Discovery (USD) lets a device commission over Wi-Fi without a Bluetooth LE radio. This path requires a commissioner that supports USD commissioning.
+
+### Secondary network commissioning (1.4.2.0)
+
+The auto-commissioner can commission a secondary network interface. It removes the primary network configuration if secondary commissioning fails.
+
+### Network Commissioning handoff (1.4.2.0)
+
+Network Commissioning disconnects from the previous network when attempting a new one.
+
+### PASE verifier migration (1.5.0.0)
+
+`RendezvousParameters` no longer carries PASE verifier fields. Remove references to those fields when migrating code that constructs or inspects rendezvous parameters.
+
+### Commissioning revocation tears down PASE (1.5.0.1)
+
+`RevokeCommissioning` now tears down the PASE session. Establish a new PASE session before retrying commissioning after revocation.
+
+### FailSafe duration (2026-09-project-chip-connectedhomeip-release-notes)
+
+The default FailSafe duration increases from 1 second to 20 seconds. Set an explicit duration in commissioning flows or tests that rely on fast expiration.
+
+### Commissioning Proxy (2026-09-project-chip-connectedhomeip-release-notes)
+
+The SDK adds initial cluster and generated type definitions for `CommissioningProxy` (`0x0750`).
+
+### Commissioning time zone on Darwin (sdk-releases)
+
+Darwin commissioning in v1.2.0.1 sets the device's time zone and daylight-saving offsets.
+
+## Fabric administration and Joint Fabric
+
+### Controller restoration and fabric retention (1.4.2.0)
+
+A controller can initialize from a fabric in storage without being given a NOC chain again. Use `deleteFromFabricTableOnShutdown` on `DeviceController` to control whether shutdown removes its fabric-table entry.
+
+### Fabric Synchronization administration (1.4.2.0)
+
+Linux adds the `fabric-admin` implementation. The fabric bridge and administrator can pass commissioning-window parameters including a verifier, and `CommissioningWindowOpener` can target an endpoint.
+
+### Fabric Synchronization bits (sdk-1.4.2.0)
+
+The SDK removes the provisional designation from the Fabric Synchronization bits in its data model.
+
+### Joint Fabric commissioning and datastore (1.5.0.0)
+
+`CommissioningWindowManager` handles Open Joint Commissioning Window, and `DeviceInstanceInfoProvider::GetJointFabricMode()` reports Joint Fabric mode. This release adds ICAC CSR generation and issuance and implements Joint Fabric Datastore attributes and commands.
+
+### Joint Fabric status codes (sdk-1.5.0.0)
+
+The SDK implements Joint Fabric status codes that controllers can use to interpret Joint Fabric operation results.
+
+### Joint Fabric slot usage (1.6)
+
+Controllers from multiple ecosystems can share a fabric identity and coordinate administration and datastore state. The device uses one fabric-table slot for the joint fabric across the participating ecosystems.
+
+### Joint Fabric administrator membership (1.6-update-2)
+
+Administrators can be added to or removed from a Joint Fabric independently of device enrollment. Devices can belong to a Joint Fabric and traditional ecosystem fabrics at the same time.
+
+### Joint Fabric synchronization with bindings (2026-09-project-chip-connectedhomeip-release-notes)
+
+`jf-admin-app` can synchronize nodes with non-empty binding tables without aborting.
+
+## Access control and revision validation
+
+### Access Restriction Lists (1.4.2)
+
+Access Restriction Lists limit access to sensitive settings and data on Network Infrastructure Manager devices, such as routers and access points, to trusted, verified controllers.
+
+### Access and path-existence error ordering (1.5.0.0)
+
+The Interaction Model checks access before revealing path existence for reads, subscriptions, writes, and command invocations. Wildcard event reads omit unsupported event paths.
+
+### Fabric-sensitive attribute reads (2026-09-project-chip-connectedhomeip-release-notes)
+
+The SDK enforces fabric filtering on all fabric-sensitive attribute reads.
+
+### Access Control cluster revision (1.5.0.1)
+
+The SDK corrects the Access Control cluster revision on the 1.5 branch. Use the 1.5.0.1 definitions when checking the revision against this release.
+
+### Access Control XML revision (sdk-1.5.1.0)
+
+The Access Control cluster XML changes its declared revision from `3` to `2`. Use revision `2` when validating generated definitions against this tag.
+
+## Attestation, revocation, and certificate handling
+
+### Device attestation certificate revocation (1.4.2)
+
+Ecosystems can check Certificate Revocation Lists during commissioning to identify revoked Device Attestation Certificates and warn users or block commissioning.
+
+### Partitioned Certificate Revocation Lists (1.6)
+
+Matter 1.6 extends attestation-certificate revocation with partitioned Certificate Revocation Lists. Each partition can be updated independently.
+
+### Vendor ID verification credentials (1.4.2.0)
+
+The Operational Credentials cluster implements Vendor ID verification. `CHIPCryptoPAL` can generate the verification payload, and the SDK supports the `VendorIdVerificationSigner` certificate.
+
+### PAA certificate filenames (2026-09-project-chip-connectedhomeip-release-notes)
+
+Production PAA certificate filenames now include `SubjectKeyId`. Update trust-store import scripts that depend on the old names.
+
+### Certificate decode options (sdk-releases)
+
+In v1.2.0.1, `DecodeChipCert` accepts `CertDecodeFlags` to select certificate-decoding options.
+
+### Operational certificate signing request size (sdk-releases)
+
+The v1.2.0.0 SDK removes its previous NOCSR request-size limits.
+
+### Vendor-reserved NOCSR fields (2026-09-project-chip-connectedhomeip-release-notes)
+
+The NOCSR parser accepts `vendor_reserved` fields.
+
+## Cryptographic APIs and key storage
+
+### PSA-backed commissioning and ICD keys (1.4.2.0)
+
+The crypto abstraction supports PSA-backed SPAKE2+ and introduces `PSAKeyAllocator`. The ICD server can store persistent keys in PSA.
+
+### Raw P-256 keypair loading (1.5.0.0)
+
+`LoadKeypairFromRaw` has moved to `P256Keypair`. Update existing raw-key loading calls to use the class member.
+
+### Single-part authenticated encryption (1.5.0.0)
+
+The crypto abstraction supports single-part AEAD operations for applications that encrypt or decrypt a complete message in one operation.
+
+### PEM encoding (1.4.2.0)
+
+`CHIPCryptoPAL` supplies a PEM encoder.
+
+### SHA-256 initialization check (1.4.2.0)
+
+In SHA-256 backend code, `Hash_SHA256_stream::IsInitialized()` is a protected member in this release.
+
+### PSA Crypto on Linux (1.6.0.0)
+
+Linux builds can use the PSA Crypto backend.
+
+## Specification and certification checks
+
+### Commissioner certificate chains in TC-SC-3.5 (1.5.1.0)
+
+The `TC-SC-3.5` certification test now accepts a commissioner certificate chain without an intermediate CA certificate (ICAC).
+
+### Commissionable discovery verification (sdk-1.5.1.0)
+
+`TC-SC-4.1` and `TC-SC-4.3` use updated verification for the DNS-SD TXT record's `T` key. The same change corrects discriminator-subtype lookup.
+
+### Versioned Matter specification downloads (specification-download)
+
+For implementation and conformance checks, use the Core, Application Clusters, Device Type Library, and Standard Namespace documents from the same Matter release. The download page lists all four for 1.4, 1.4.1, 1.4.2, 1.5, 1.5.1, and 1.6. [Specification downloads](https://csa-iot.org/developer-resource/specifications-download-request/#main)
+
+### Suzi product certification (csa-newsroom)
+
+Product certification for Suzi, the long-range Zigbee technology, opened on September 2, 2026.

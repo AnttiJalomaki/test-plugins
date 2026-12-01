@@ -1,174 +1,231 @@
 # ubxtool
 
-### Protocol version is part of command selection
-`ubxtool` must be told the receiver's actual UBX protocol version with `-P`; its default is version 10, and a wrong value can make newer receivers fail silently or behave oddly. Poll `MON-VER` first and put the result in `UBXOPTS`, which is processed before command-line options.
+## Discover the receiver protocol version
+
+Poll `MON-VER` and use its `PROTVER` extension for `-P`, retaining the minor version when present. The tool defaults to protocol 10, and processes `UBXOPTS` before command-line options, so a command-line `-P` can override the environment when switching receivers.
 
 ```sh
 ubxtool -p MON-VER
-export UBXOPTS="-P 27 -v 2"  # replace 27 with the reported PROTVER
+ubxtool -P 27.11 -p NAV-SVIN
 ```
 
-### Daemon, device, file, and capture modes
-By default the tool uses the local GPSD, while `-f` opens a regular file read-only or a character device read/write unless `-r` is also set; direct serial access requires pyserial and device permission, but normal daemon use needs neither root nor `sudo`. `-s` selects the host-side serial speed, `-S` changes the receiver's speed, `-R` records received raw serial data, and `-w 0` keeps reading indefinitely.
+## Direct serial access and raw captures
+
+Use `-f` for direct access to an available serial port or for replaying a raw file. For serial devices, `-s` sets the local baud rate (default 9600), `-S` changes the receiver's rate, and `-i` selects a receiver interface ID for commands such as `CFG-PRT`.
 
 ```sh
-ubxtool -r -f ublox-neo-m8n.log
-ubxtool -S 230400 -f /dev/ttyAMA0
-ubxtool -R receiver.ubx -w 0
+ubxtool -r -f /dev/ttyACM0 -s 9600 -w 10 -R receiver.ubx
+ubxtool -r -f receiver.ubx -v 2
 ```
 
-### Raw commands, presets, and discoverability
-`-c` takes comma-separated hexadecimal class, ID, and payload bytes and adds the UBX header, length, and checksum; `-p` sends a named poll or preset, multiple presets can be queued, and `-e`/`-d` expose a smaller set of canned feature switches. Verbose help level 2 lists every preset and switch, while level 3 additionally dumps the configuration-item database.
+## ubxtool continuous waits
+
+Starting with 3.25, `ubxtool -w 0` waits indefinitely. Give it a finite wait when the caller expects the command to return on its own.
+
+## Raw commands and preset discovery
+
+`-c CLASS,ID[,PAYLOAD...]` takes comma-separated hexadecimal bytes and adds UBX framing, length, and checksum. Use `ubxtool -h -v 2` to list presets and enable or disable options, or `ubxtool -h -v 3` to include configuration-item names.
 
 ```sh
-ubxtool -p MON-VER -p CFG-GNSS -w 4 -v 2
-ubxtool -h -v 3
+ubxtool -c 06,93
 ```
 
-### Reset ordering and unreliable acknowledgements
-`-p RESET` may leave flash-backed configuration intact; after a reset, enable binary output before disabling NMEA so the receiver never goes silent, and enable informational messages when rejection details are needed. A NAK proves the request was invalid, but an ACK does not prove it took effect and some valid requests produce no ACK, so always poll or read back the changed setting.
+## ubxtool NED output and preset polls
+
+GPSD 3.20 adds `ubxtool -e NED` to enable north, east and down messages. GPSD 3.21 adds the `CONFIG` and `STATUS` poll presets.
 
 ```sh
-ubxtool -p RESET
-ubxtool -e BINARY
-ubxtool -d NMEA
-ubxtool -e INFMSG
+ubxtool -p CONFIG
 ```
 
-### Traditional versus configuration-item generations
-Pre-Gen9 receivers use compound `UBX-CFG-*` messages, Gen9 straddles both schemes with firmware-dependent and undocumented differences, and Gen10 onward uses configuration items only. The item interface requires protocol version 27 or later and avoids overwriting unrelated fields in a compound configuration message.
+## Decoded message timestamps
 
-### Configuration-item layers and deletion
-`-g ITEM,LAYER` uses layer indexes 0 RAM, 1 BBR, 2 flash, and 7 firmware default, whereas the optional layer operand to `-z`/`-x` is a bitmap with bits 1 RAM, 2 BBR, and 4 flash; use explicit masks when persistence matters. Deleting a BBR/flash override restores its default for a future load but does not alter the live RAM value, and a NAK while reading BBR or flash can simply mean that no override exists there.
+Use `-t` for seconds since the epoch or repeat it to include UTC time.
 
 ```sh
+ubxtool -r -t -t -v 2
+```
+
+## Reset and verify receiver settings
+
+`-p RESET` restores default configuration but can leave settings in flash, while `-p COLDBOOT` restarts acquisition. Poll the setting after any change because a receiver can ACK a command it ignored or omit the ACK for a valid command.
+
+## Configuration item layers
+
+Use configuration items with protocol 27 and newer: Gen9 retains some legacy commands depending on firmware, and Gen10 uses items for configuration. Reads with `-g ITEM[,LAYER]` take one layer index (0 RAM, 1 battery-backed RAM, 2 flash, 7 firmware defaults) and request all four when the index is omitted.
+
+Writes with `-z ITEM,VALUE,MASK` take a bitmask (1 RAM, 2 battery-backed RAM, 4 flash), so use `1` for a test change or `7` to write all three writable layers when supported. `-x ITEM[,MASK]` deletes stored overrides, by default from battery-backed RAM and flash, and the active RAM value can be reset separately by reading layer 7 and writing that value to layer 0 with mask 1.
+
+```sh
+ubxtool -z CFG-NAVSPG-DYNMODEL,2,1
 ubxtool -g CFG-NAVSPG-DYNMODEL,0
-ubxtool -z CFG-NAVSPG-DYNMODEL,6,7
-ubxtool -x CFG-NAVSPG-DYNMODEL,6
 ```
 
-### Group reads and paginated configuration dumps
-An item-group prefix such as `CFG-TP` retrieves the group's keys, and `-g ITEM,LAYER,POSITION,END` can walk large results that the receiver returns 64 pairs at a time; omitting the layer asks for RAM, BBR, flash, and default. A `CFG` group dump also reveals keys unknown to `ubxtool`, while `-h -v 3` lists the names it can decode.
+## Configuration group reads and pagination
+
+`-g` accepts a group such as `CFG-TP` to read all its items or `CFG` for the whole configuration, including items whose names the tool lacks. Append decimal start and end positions for a large dump, which is read in pages of up to 64 items.
 
 ```sh
 ubxtool -g CFG-TP,0
-ubxtool -g CFG,0,0,1200 | fgrep 'item CFG-'
+ubxtool -g CFG,7,0,1200
 ```
 
-### Message rates became explicitly port-specific
-On older receivers, `CFG-MSG,class,id[,rate]` polls all six port rates or sets the current port; newer receivers require a `CFG-MSGOUT-*_<port>` item, and `ubxtool` cannot discover the receiver-side current port or poll all ports at once. Choose the key matching the physical interface, such as `_USB`, `_UART1`, or `_SPI`, and use verbosity 2 when the output being tested is NMEA.
+## Receiver diagnostic messages
+
+Enable informational messages to see rejection reasons or receiver buffer overflows. On Gen8 use `-e INFMSG` and verify with `-p CFG-INF`, or on newer receivers set a `CFG-INFMSG-<protocol>_<port>` mask for each UBX or NMEA output of interest.
+
+```sh
+ubxtool -z CFG-INFMSG-UBX_USB,15,1 -z CFG-INFMSG-NMEA_USB,15,1
+ubxtool -g CFG-INFMSG,0
+```
+
+## Periodic output on a receiver port
+
+On Gen8, `-p CFG-MSG,class,id` reads per-port rates and appending `,rate` changes the current port, with `0` disabling output and `2` reporting every second navigation solution. Some Gen9 firmware accepts that command, while Gen9 and later support explicit `CFG-MSGOUT` items named for the port, so select USB, UART, SPI or I2C as appropriate.
 
 ```sh
 ubxtool -p CFG-MSG,1,6,2
+ubxtool -p CFG-MSG,1,6
+```
+
+```sh
+ubxtool -z CFG-MSGOUT-UBX_NAV_TIMELS_USB,10,1
 ubxtool -g CFG-MSGOUT-UBX_NAV_TIMELS_USB,0
-ubxtool -z CFG-MSGOUT-UBX_NAV_TIMELS_USB,1,7
 ```
 
-### Dynamic platform and navigation-rate controls
-The dynamic platform model changes the receiver's motion filtering, so the usual portable default can be unsuitable in a car or aircraft and supported model numbers must be checked against the exact firmware. Measurement rate is expressed in milliseconds and navigation rate in measurement cycles; not every receiver supports rates above 1 Hz.
+## Periodic NMEA output
+
+With `CFG-MSG`, use class `0xf0` and the sentence ID to control a periodic NMEA sentence, and use `-v 2` to display NMEA in ubxtool. This enables GNS on the current port for every navigation solution.
 
 ```sh
-# Compound-message receivers
-ubxtool -p CFG-NAV5
+ubxtool -p CFG-MSG,0xf0,0x0d,1 -v 2
+```
+
+## Dynamic platform model
+
+On receivers with `CFG-NAV5`, set the dynamics profile with `-p MODEL,model` and inspect the resulting `dynModel` with `-p CFG-NAV5`. On configuration-item receivers use `CFG-NAVSPG-DYNMODEL`, for example `2` for stationary or `4` for automotive where supported.
+
+```sh
 ubxtool -p MODEL,4
-ubxtool -p CFG-RATE,100
-
-# Configuration-item receivers
-ubxtool -z CFG-NAVSPG-DYNMODEL,4,7
-ubxtool -z CFG-RATE-MEAS,100,7 -z CFG-RATE-NAV,1,7
+ubxtool -p CFG-NAV5
 ```
 
-### Persistence differs by generation and hardware
-The live configuration is in RAM and disappears on power loss, reset, load, or replacement; legacy `-p SAVE` tries BBR, flash, EEPROM, and SPI flash, but `UBX-CFG-CFG` is deprecated from protocol 23.01 and newer receivers should write explicit configuration-item layers. `MON-VER` showing `EXT CORE` establishes that firmware was loaded from flash, while `ROM CORE` means no firmware flash; other storage types generally have to be tested directly.
+## Measurement and navigation rates
+
+On legacy receivers use `-p RATE,meas,nav` and read back with `-p CFG-RATE`. On item-based receivers, use `CFG-RATE-MEAS` for the time between measurements in milliseconds and `CFG-RATE-NAV` for the number of measurement cycles per fix, so 200 ms and 5 cycles yield one fix per second.
 
 ```sh
-ubxtool -p SAVE
-ubxtool -g CFG-NAVSPG-DYNMODEL,1
-ubxtool -g CFG-NAVSPG-DYNMODEL,2
+ubxtool -p RATE,200,5
 ```
 
-### Receiver-resident flash logging
-UBX logging needs protocol 15 or later plus external SQI flash with a valid Flash Information Structure; `LOG-INFO` returning no response means unsupported, while a zero `filestoreCapacity` means firmware support without usable storage. The destructive setup is erase, create, enable, then later disable and retrieve; erase and recreate the log before enabling it for another run.
+```sh
+ubxtool -z CFG-RATE-MEAS,200,1 -z CFG-RATE-NAV,5,1
+ubxtool -g CFG-RATE,0
+```
+
+## Persist legacy configuration
+
+`-p SAVE` uses `CFG-CFG` to save the current configuration to available storage, so verify a change again after a power cycle. `CFG-CFG` is deprecated from protocol 23.01, and receivers using configuration items should write the desired storage layers explicitly. A negative acknowledgement when reading a saved layer can mean the item has no saved value there.
+
+## Receiver flash logging
+
+Receiver-side fix logging requires protocol 15 or newer and external SQI flash with a valid Flash Information Structure. Check `filestoreCapacity` in `LOG-INFO` before creating a log and use `-p LOG-ERASE` if replacing an existing log.
 
 ```sh
-ubxtool -p LOG-INFO
-ubxtool -p LOG-ERASE
+ubxtool -p LOG-INFO -v 2
 ubxtool -p LOG-CREATE
 ubxtool -e LOG
+# Allow time for the receiver to record fixes.
 ubxtool -p LOG-INFO -v 2
 ubxtool -d LOG
 ubxtool -p LOG-RETRIEVE -v 2
 ```
 
-### RAM batching
-Batching stores fixes in receiver RAM rather than flash and requires a Gen8, Gen9, or Gen10 receiver at protocol 23.01 or later with batching memory; Gen20 does not support it. Probe with `MON-BATCH`, use the legacy switch on Gen8 or `CFG-BATCH` configuration items on Gen9/10, and retrieve accumulated fixes through `LOG-RETRIEVEBATCH`.
+## RAM batching
+
+On supported Gen8 through Gen10 receivers with protocol 23.01 or newer and batch RAM, poll `MON-BATCH` to check availability and inspect fill level and drops. Gen8 uses `-e BATCH` and `-d BATCH`, while Gen9 and Gen10 use the `CFG-BATCH` configuration items and retain the same retrieval command.
 
 ```sh
 ubxtool -p MON-BATCH
 ubxtool -e BATCH
+# Allow time for the receiver to collect fixes.
 ubxtool -p LOG-RETRIEVEBATCH -v 2
 ubxtool -d BATCH
 ```
 
-### Survey-in and fixed-base mode
-Timing and high-precision products expose survey state through `TIM-SVIN` or `NAV-SVIN`; `active 1` means convergence is in progress, `valid 1` means it completed, and an over-strict accuracy limit may prevent completion forever. Legacy-capable firmware uses `SURVEYIN`/`SURVEYIN3`, while configuration-item firmware sets the minimum duration, accuracy limit, and `CFG-TMODE-MODE=1`; the calculated position must be read from the SVIN report rather than polled from `CFG-TMODE-LAT_HP`.
+## Survey-in through legacy time-mode commands
+
+On base-capable receivers use `-e SURVEYIN3` for `CFG-TMODE3` with `NAV-SVIN`, or `-e SURVEYIN` for `CFG-TMODE2` with `TIM-SVIN`. The survey is complete when the report has `valid=1` and `active=0`, and `NAV-PVT` reports fix type 5 in fixed base mode.
 
 ```sh
-ubxtool -p NAV-SVIN -P 27
-ubxtool -e SURVEYIN3,60,200000 -P 27
-ubxtool -p NAV-SVIN -P 27
+ubxtool -e SURVEYIN3,60,200000
+ubxtool -p NAV-SVIN
+# To exit base mode, use the matching disable preset.
 ubxtool -d SURVEYIN3
-
-ubxtool -z CFG-TMODE-SVIN_MIN_DUR,30
-ubxtool -z CFG-TMODE-SVIN_ACC_LIMIT,1000000
-ubxtool -z CFG-TMODE-MODE,1
-ubxtool -z CFG-TMODE-MODE,0
 ```
 
-### RTCM3 correction output
-Some protocol-20-or-later timing and high-precision receivers can act as bases and emit RTCM3, but none emit RTCM2; the documented `RTCM3` preset targets the USB port of compatible Gen9 devices and enables a very high-volume set of messages. Disable it again before ordinary interactive work.
+## Survey-in through configuration items
+
+On compatible item-based receivers, set the minimum duration and accuracy limit before setting `CFG-TMODE-MODE` to `1`, then poll `NAV-SVIN` or `TIM-SVIN` for the calculated position. Set `CFG-TMODE-MODE` to `0` to return to normal navigation.
 
 ```sh
-ubxtool -e RTCM3 -P 27 -v 2
-ubxtool -d RTCM3 -P 27 -v 2
+ubxtool -z CFG-TMODE-SVIN_MIN_DUR,30,1 -z CFG-TMODE-SVIN_ACC_LIMIT,200000,1
+ubxtool -g CFG-TMODE,0
+ubxtool -z CFG-TMODE-MODE,1,1
+ubxtool -p NAV-SVIN
 ```
 
-### Constellation and signal constraints
-Older receivers expose capabilities and simultaneous-constellation limits through `MON-GNSS` and detailed enablement through `CFG-GNSS`; if a receiver permits only two constellations, disable one before enabling another because an illegal third choice may not be reported reliably. Later firmware drops those interfaces in favor of the per-constellation and per-band `CFG-SIGNAL` group, and some models require a saved configuration plus cold boot after a valid change.
+## RTCM3 output on USB
+
+On compatible Gen9 timing or high-precision receivers, the `RTCM3` preset enables RTCM3 on USB and sets correction-message rates such as type 1005. Check for decoded RTCM3 packets and use the matching disable option to stop the stream.
 
 ```sh
-ubxtool -p MON-GNSS -p CFG-GNSS -v 2
+ubxtool -e RTCM3 -v 2
+ubxtool -d RTCM3 -v 2
+```
+
+## Constellation and signal limits
+
+On Gen8 poll `MON-GNSS` for simultaneous constellation limits and disable an active constellation before enabling a replacement when the receiver is at capacity. On Gen9 and later, read the active `CFG-SIGNAL` group to see separate constellation and signal switches because `MON-GNSS` can omit newer constellations.
+
+```sh
 ubxtool -g CFG-SIGNAL,0
-ubxtool -z CFG-SIGNAL-BDS_B2_ENA,1,7
+ubxtool -z CFG-SIGNAL-BDS_B2_ENA,1,1
+ubxtool -g CFG-SIGNAL-BDS_B2_ENA,0
 ```
 
-### ADR/UDR inertial and high-rate output
-ADR/UDR firmware at protocol 19.20 or later adds `UBX-ESF-*` and `UBX-HNR-*`; the legacy ESF/HNR presets omit the flood-volume `ESF-MEAS` and `ESF-RAW` streams, whose `timeTag` can jump backward and whose `sTtag` uses a separate timebase. Gen9 cannot reliably use those presets because the required port discovery disappeared, so configure the desired `CFG-MSGOUT-*_<port>` item instead.
+## Dead-reckoning sensor output
+
+On Gen8 ADR or UDR firmware with protocol 19.20 or newer, `-e ESF` and `-e HNR` enable periodic sensor fusion and high-rate navigation output, while raw `ESF-MEAS` and `ESF-RAW` require explicit enablement and have fixed rates. On Gen9 and later, use a per-port configuration item such as `CFG-MSGOUT-UBX_ESF_MEAS_USB` for periodic output.
 
 ```sh
-ubxtool -P 19 -p CFG-MSG,0x10,2,1
-ubxtool -P 19 -p CFG-MSG,0x10,3,1
-ubxtool -P 27 -z CFG-MSGOUT-UBX_ESF_MEAS_USB,15,7
+ubxtool -p CFG-MSG,0x10,2,1
+ubxtool -p CFG-MSG,0x10,3,1
 ```
 
-### Timepulse syntax changed with configuration items
-Legacy `CFG-TP5` controls pulse period or frequency, unlocked/locked pulse length or duty cycle, polarity, and delays; periods and lengths are microseconds, while duty cycle in frequency form is a fraction of `2^32-1`, and `-e PPS`/`-d PPS` are shortcuts differing only in the enable flag. New-style receivers do not use `CFG-TP5`, so inspect and set the `CFG-TP` group instead.
+## Timepulse on legacy receivers
+
+Poll with `-p CFG-TP5,0` for TIMEPULSE or `-p CFG-TP5,1` for TIMEPULSE2. Empty positional fields take preset defaults, and flags `0x77` select period and length in microseconds while `0x6f` selects frequency in Hz and duty cycle scaled to 0 through 4294967295.
 
 ```sh
-# 1 Hz/100 ms unlocked, 4 Hz/25 ms locked, on TIMEPULSE 0
+# Pin 0, 1 Hz with a 100 ms pulse unlocked, 4 Hz with a 25 ms pulse locked.
 ubxtool -p CFG-TP5,0,,,1000000,250000,100000,25000,,0x77
-
-ubxtool -g CFG-TP,7
-ubxtool -z CFG-TP-PERIOD_TP1,1000000,7 \
-  -z CFG-TP-LEN_TP1,100000,7 \
-  -z CFG-TP-TP1_ENA,1,7
 ```
 
-### MON-SPAN antenna spectrum scans
-Gen9/Gen10 receivers around protocol 27 add `MON-SPAN`, which turns the receiver into a simple spectrum analyzer for checking whether an antenna passes the enabled GNSS bands; enable every signal band under test before scanning. It works through GPSD, or directly when GPSD is stopped, and verbosity 3 exposes the numeric scan data for plotting.
+## Timepulse through configuration items
+
+On Gen9 and later, read `CFG-TP` in the default layer to find supported keys and use `CFG-TP-TP1_ENA` to control the first output. The `PERIOD` and `LEN` items have separate locked versions such as `CFG-TP-PERIOD_LOCK_TP1`, selected by `CFG-TP-USE_LOCKED_TP1`.
 
 ```sh
-ubxtool -p MON-SPAN -P 27 -v 3 |
+ubxtool -g CFG-TP,7
+ubxtool -z CFG-TP-TP1_ENA,1,1
+```
+
+## Antenna passband scans
+
+On Gen9 and Gen10 receivers supporting `MON-SPAN`, enable the signals of interest first because that changes which receiver filters are in use. Verbosity 3 emits frequency and amplitude rows suitable for plotting the antenna response.
+
+```sh
+ubxtool -p MON-SPAN -v 3 |
   grep -E '^     1[[:digit:]]{9}, [[:digit:]]{1,3}' > ant.dat
 ```
-

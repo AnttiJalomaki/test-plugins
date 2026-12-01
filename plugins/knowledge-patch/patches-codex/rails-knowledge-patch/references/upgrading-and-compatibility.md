@@ -1,74 +1,115 @@
 # Upgrading and Compatibility
 
-## Controller and request compatibility
+## Configuration and removed interfaces
 
-Rails 7.2 (`7.2`) removes equality comparison between `ActionController::Parameters` and `Hash`. Remove reliance on `config.action_controller.allow_deprecated_parameters_hash_equality`, which is deprecated.
+### Configuration removals and transaction exits
 
-`config.action_dispatch.show_exceptions` no longer accepts boolean `true` or `false`; migrate to a supported symbolic value. Passing content to a void-element builder such as `tag.br` is deprecated.
+(7.2; 8.0)
 
-## Framework APIs removed in Rails 8
+In 7.2, Rails removed boolean values for `config.action_dispatch.show_exceptions` and removed `config.action_dispatch.return_only_request_media_type_on_content_type`. It also removed equality comparison between `ActionController::Parameters` and `Hash` and deprecated `config.action_controller.allow_deprecated_parameters_hash_equality`; delete that setting in 8.0.
 
-Rails 8.0 (`8.0`) removes:
+Leaving a transaction block with `return`, `break`, or `throw` commits the transaction in 7.2. The `config.active_record.commit_transaction_on_non_local_return` setting was deprecated in 7.2; delete it in 8.0.
 
-- console extension through `Rails::ConsoleMethods`
-- `form_with(model: nil)`
-- `ActiveSupport::ProxyObject`
-- an `attr_internal_naming_format` beginning with `@`
-- array arguments to `ActiveSupport::Deprecation#warn`
+In 7.2, Active Job removed the primitive `BigDecimal` serializer and deprecated `config.active_job.use_big_decimal_serializer`; delete that setting in 8.0.
 
-It also deprecates multiple-path route declarations; declare one route path at a time.
+Rails removed `config.active_storage.replace_on_assign_to_many` and `config.active_storage.silence_invalid_content_types_warning` in 7.2. Delete `config.read_encrypted_secrets` in 8.0.
 
-Rails 8.1 (`8.1`) removes `bin/rake stats` and `STATS_DIRECTORIES`.
+### Console, statistics, routing, and view compatibility
 
-## Deprecations needing replacement plans
+(8.0; 8.1)
 
-Rails 8.0 (`8.0`) deprecates:
+Rails removed `Rails::ConsoleMethods` as a console extension point and the `rails/console/app` and `rails/console/helpers` requires in 8.0. Requiring `rails/console/methods` was deprecated in 8.0; remove that require in 8.1.
 
-- the Active Storage Azure backend
-- `Benchmark.ms`
-- addition or `since` between `Time` and `ActiveSupport::TimeWithZone`
+Code statistics extensions should use `Rails::CodeStatistics.register_directory` and `bin/rails stats` in place of modifying `STATS_DIRECTORIES` and running `bin/rake stats` (8.0). Remove references to `STATS_DIRECTORIES` and invocations of `bin/rake stats` in 8.1.
 
-Rails 8.1 (`8.1`) makes `to_time` always preserve the receiver timezone and deprecates `config.active_support.to_time_preserves_timezone`. It also deprecates `String#mb_chars`, `ActiveSupport::Multibyte::Chars`, and `ActiveSupport::Configurable`.
+Drawing multiple paths in one route declaration was deprecated in 8.0; replace such declarations with separate declarations in 8.1. For URL-based `form_with` calls, omit `model:`, and omit content for void tags such as `tag.br`: 8.0 removed support for explicit `model: nil` and content on void elements.
 
-## Regular-expression timeout
+Remove the Azure Active Storage service in 8.1.
 
-Rails 8.0 sets Ruby's global `Regexp.timeout` to one second by default. Audit intentionally expensive regular expressions and override the timeout deliberately if they cannot complete within that limit.
+### Rails UJS removal
 
-## Cache-store removals
+(7.2)
 
-Rails 7.2 (`7.2`) removes cache-store options `:pool_size` and `:pool_timeout`, drops cache format version 6.1, and stops allowing an already-created `Dalli::Client` as a `MemCacheStore` argument.
+Action View removed the deprecated `@rails/ujs` in favor of Turbo.
 
-## Query-string compatibility
+### Action Mailer compatibility
 
-Rails 8.1 (`8.1`) treats a leading `[` in a root parameter name literally rather than stripping it, and semicolons no longer separate query pairs. Remove reliance on the deprecated `config.action_dispatch.ignore_leading_brackets` setting.
+(7.2)
 
-```ruby
-ActionDispatch::ParamBuilder.from_query_string("[foo]=bar")
-# => { "[foo]" => "bar" }
+Rails removed `config.action_mailer.preview_path` and support for passing mailer parameters through `args:` in `assert_enqueued_email_with`.
 
-ActionDispatch::QueryParser.each_pair("foo=bar;baz=quux").to_a
-# => [["foo", "bar;baz=quux"]]
-```
+### Cache store compatibility
 
-New applications enable verbose redirect logs in development. Existing applications can opt in:
+(7.2)
 
-```ruby
-config.action_dispatch.verbose_redirect_logs = true
-```
+Rails dropped support for `config.active_support.cache_format_version = 6.1` and the cache store options `:pool_size` and `:pool_timeout`. `MemCacheStore` no longer accepts a preconstructed `Dalli::Client`.
 
-## Active Record upgrade audit
+## Active Support extensions and runtime behavior
 
-Review these items in the detailed Active Record reference before an upgrade:
+### Explicit Active Support deprecators
 
-- transaction blocks exited with `return`, `break`, or `throw`
-- positional `serialize` arguments and keyword-style `enum`
-- obsolete connection cleanup and checkout methods
-- adapter minimum versions and renamed pool settings
-- finder calls that lack deterministic order
-- polymorphic associations with `class_name:`
-- bulk inserts on associations with unpersisted members
-- `update_all` relations using `WITH`, `WITH RECURSIVE`, or `DISTINCT`
+(7.2)
 
-## Active Job upgrade audit
+Supply a deprecator to `deprecate`, `deprecate_constant`, deprecation proxy constructors, and deprecation test helpers such as `assert_deprecated`. Rails also removed class-level delegation on `ActiveSupport::Deprecation`.
 
-Review the detailed Active Job reference for the transition from symbolic to boolean transactional enqueue configuration, removed argument and scheduling forms, public `klass` on custom serializers, and gem-supplied Sidekiq and SuckerPunch adapters.
+### Active Support extension compatibility
+
+(8.0)
+
+Rails removed `ActiveSupport::ProxyObject` and support for an `@` prefix in `attr_internal_naming_format`. Pass a single message string to `ActiveSupport::Deprecation#warn`.
+
+### Active Support time and extension changes
+
+(8.1)
+
+`to_time` preserves the receiver's time zone, and `config.active_support.to_time_preserves_timezone` is deprecated. Use subtraction to get the difference between two times, pass a duration to `Time#since`, and get `Benchmark.ms` from the `benchmark` gem. `String#mb_chars`, `ActiveSupport::Multibyte::Chars`, and `ActiveSupport::Configurable` are deprecated.
+
+### Default regular expression timeout
+
+(8.0)
+
+Rails sets `Regexp.timeout` to one second by default. Check patterns that legitimately take longer against the new default.
+
+## Formatting, JSON, and value conversions
+
+### Scientific notation in number formatting
+
+(7.2.3.1)
+
+Active Support's number converters no longer parse strings in scientific notation as numbers. Pass values in decimal notation when formatting them.
+
+### Larger storage units
+
+(2026-09-rails-rails-release-notes)
+
+Rails 8.1.4 extends `number_to_human_size` to petabytes, exabytes, and zettabytes.
+
+### Updated time zone identifiers
+
+(2026-09-rails-rails-release-notes)
+
+`ActiveSupport::TimeZone` now maps to `Europe/Kyiv` and `Asia/Yangon` in place of `Europe/Kiev` and `Asia/Rangoon`, respectively.
+
+### Parameterization without separators
+
+(2026-09-rails-rails-release-notes)
+
+`"Donald E. Knuth".parameterize(separator: nil)` returns `"donaldeknuth"`, the same result as with an empty separator.
+
+### JSON compatibility
+
+(2026-09-rails-rails-release-notes)
+
+`ActiveSupport::JSON.decode` supports the `json` 3.0 gem. Encoding a hash again calls `to_s` on non-string keys, which restores the earlier string representation for time keys.
+
+### Fractional duration conversions
+
+(2026-09-rails-rails-release-notes)
+
+`ActiveSupport::Duration#in_minutes` through `#in_years` preserve fractional seconds. For example, `90.5.seconds.in_minutes` returns about `1.5083333333333333`.
+
+### Integer string casting limits
+
+(2026-09-rails-rails-release-notes)
+
+`ActiveModel::Type::Integer` considers only the first four times the integer type’s byte limit when casting a string. That means 16 bytes for a default integer and 32 bytes for a bigint.

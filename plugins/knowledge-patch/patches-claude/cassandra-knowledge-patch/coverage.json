@@ -2,9 +2,9 @@
   "patch": "cassandra-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-20T22:21:45Z",
+  "built_at": "2026-12-01T01:27:17Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "5.0.3": {
@@ -37,8 +37,28 @@
       "codex": "gaps",
       "build": "included"
     },
+    "4.0.21": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.1.12": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "5.0.9-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "5.0.9": {
       "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "downloads": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     }

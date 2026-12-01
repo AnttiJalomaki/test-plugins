@@ -1,212 +1,287 @@
 # Phoenix and LiveView
 
-## Upgrade LiveView project wiring
+## Application setup and runtime requirements
 
-For `liveview-1.1.0`, place the LiveView compiler before the standard Mix
-compilers, add LazyHTML as a test dependency, and remove Floki only if no other
-dependency or test uses it:
+### Erlang/OTP requirement (phoenix-1.8.0)
+
+Phoenix 1.8 requires Erlang/OTP 25 or later.
+
+### Bootstrap Elixir and a Phoenix project (liveview-1.0.0)
+
+The Phoenix bootstrap endpoint installs Elixir and generates a project. On macOS or Linux, put the project name in the URL.
+
+```sh
+curl https://new.phoenixframework.org/myapp | sh
+```
+
+In Windows PowerShell, download and run the batch file.
+
+```powershell
+curl.exe -fsSO https://new.phoenixframework.org/app.bat; .\app.bat
+```
+
+### Development port override (phoenix-1.8)
+
+New projects read `PORT` for the development server, so `PORT=4001 mix phx.server` selects port 4001.
+
+### Git initialization (phoenix-1.8)
+
+`mix phx.new` initializes a repository when Git is installed.
+
+### Installer usage rules (phoenix-1.8)
+
+The installer includes a `usage_rules` folder for syncing generic Phoenix rules into new projects. The generated `AGENTS.md` is compatible with `usage_rules`.
+
+## Controller, routing, and endpoint migrations
+
+### Controller formats and view options (phoenix-1.8)
+
+`use Phoenix.Controller` requires `:formats`, which can be `[]` if formats are determined later. The `:namespace` and `:put_default_views` options now emit deprecation warnings.
 
 ```elixir
-# project/0
-compilers: [:phoenix_live_view] ++ Mix.compilers()
-
-# deps/0
-{:phoenix_live_view, "~> 1.1"},
-{:lazy_html, ">= 0.0.0", only: :test}
+use Phoenix.Controller, formats: [:html, :json]
 ```
 
-An Igniter-driven upgrade can start with:
+### Module-qualified layouts (phoenix-1.8)
 
-```console
-mix archive.install hex igniter_new
-mix igniter.upgrade phoenix_live_view
-```
-
-Applications enabling colocated code must also update esbuild, add
-`--alias:@=.`, and set `NODE_PATH` to the dependency and build paths.
-
-## Define colocated client code
-
-LiveView extracts a component's `<script>` at compile time in
-`liveview-1.1.0`. Use `Phoenix.LiveView.ColocatedHook` for a hook and
-`Phoenix.LiveView.ColocatedJS` for arbitrary JavaScript; a colocated-JS `name`
-may be omitted. Colocated hooks require Phoenix 1.8 or newer.
-
-A leading-dot hook name is module-prefixed to avoid collisions. Rename any
-pre-1.1 global hook that intentionally began with `.`.
-
-```heex
-<div id="status" phx-hook=".Status"></div>
-<script :type={Phoenix.LiveView.ColocatedHook} name=".Status">
-  export default { mounted() { this.el.textContent = "ready" } }
-</script>
-```
-
-Merge the extracted hooks into `LiveSocket`:
-
-```javascript
-import {hooks as colocatedHooks} from "phoenix-colocated/my_app"
-const liveSocket = new LiveSocket("/live", Socket, {hooks: {...colocatedHooks}})
-```
-
-## Preserve collection identity
-
-Comprehensions perform change tracking by default in `liveview-1.1.0`, using
-each entry's index when no key is supplied. Add `:key` to keep stable identity
-through insertions and moves:
-
-```heex
-<li :for={item <- @items} :key={item.id}>{item.name}</li>
-```
-
-Keys work on ordinary elements and components used with `:for`; they do not
-work on slot entries or `:for` on slots. Prefer streams for very large
-collections when retaining the collection in server memory is undesirable.
-
-Use `stream_insert/4` with `update_only: true` to update an existing entry
-without inserting it if absent:
+Pass the layout module and name together to `put_layout/2`. Bare layout names are deprecated, including inside per-format options.
 
 ```elixir
-stream_insert(socket, :items, item, update_only: true)
+put_layout(conn, html: {MyAppWeb.Layouts, :print})
 ```
 
-## Render through portals
+### Router trailing slash option (phoenix-1.8)
 
-`Phoenix.Component.portal/1` renders content elsewhere in the DOM while
-retaining event handling in the owning LiveView, including for LiveComponents
-and nested LiveViews (`liveview-1.1.0`):
+The `Phoenix.Router` option `:trailing_slash` is deprecated. Use `Phoenix.VerifiedRoutes` to generate paths.
 
-```heex
-<.portal id="tooltip" target="body">
-  <div role="tooltip">Saved</div>
-</.portal>
-```
+### Endpoint compile-time configuration (phoenix-1.8)
 
-## Preserve client-controlled state
-
-`JS.ignore_attributes/1` prevents LiveView patches from overwriting attributes
-controlled by the browser or client JavaScript (`liveview-1.1.0`):
-
-```heex
-<dialog id="modal" phx-mounted={JS.ignore_attributes(["open"])}>...</dialog>
-```
-
-Form-associated custom elements now participate in LiveView form handling like
-native controls.
-
-## Test rendered interfaces
-
-`LiveViewTest` uses LazyHTML in `liveview-1.1.0`, supporting selectors such as
-`:is()` and `:has()` and normalizing whitespace in text filters. Floki-only
-`fl-contains` and `fl-icontains` selectors do not work with `element/3`; use a
-text filter:
+`Phoenix.Endpoint` drops the injected `config` variable. Read endpoint configuration at compile time with `Application.compile_env/3`.
 
 ```elixir
-view |> element("main a", "Sign up") |> render_click()
+defmodule MyAppWeb.Endpoint do
+  use Phoenix.Endpoint, otp_app: :my_app
+  @endpoint_config Application.compile_env(:my_app, __MODULE__, [])
+end
 ```
 
-`live/3` and `live_isolated/3` raise by default when rendered DOM IDs or
-LiveComponent IDs are duplicated. Their `on_error` option can alter the
-behavior, but fixing duplicate IDs preserves correct patch targeting.
+## Layouts, browser headers, and themes
 
-## Inspect and annotate LiveViews
+### Generated layouts (phoenix-1.8)
 
-Enable `debug_heex_annotations` from `liveview-1.0.0` to annotate rendered
-markup with both component definition and caller file and line. A configured
-`Phoenix.LiveReloader` can use key-click navigation to open either location:
+The generated `root.html.heex` wraps the render pipeline. Templates call other layouts, such as `app.html.heex`, explicitly as function components.
+
+```heex
+<Layouts.app flash={@flash}>
+  <h1>Posts</h1>
+</Layouts.app>
+```
+
+### Secure browser headers (phoenix-1.8)
+
+`put_secure_browser_headers` adds `content-security-policy: base-uri 'self'; frame-ancestors 'self';` when the response has no CSP header, restricting the base URL and framing to the same origin. Set an explicit CSP if a third-party site needs to embed the app. The default header set drops `x-download-options` and `x-frame-options`.
+
+### Generated themes and controls
+
+(phoenix-1.8.0)
+
+New applications include light and dark daisyUI themes and a layout toggle, with theme settings in `app.css`. The `phx.gen.*` tasks also work with plain Tailwind.
+
+(phoenix-1.8)
+
+The generated root layout preserves an explicitly set theme. The theme selector and flash dismissal also work on pages without LiveView.
+
+## Authentication, scopes, and resource generators
+
+### Authentication defaults and sudo mode (phoenix-1.8.0)
+
+The generated magic-link flow handles both registration and sign-in, and users can enable passwords in their settings. Use the generated `require_sudo_mode` plug on sensitive routes to require recent authentication.
+
+### Default scopes and authentication scope configuration
+
+(phoenix-1.8.0)
+
+`phx.gen.auth` creates an application-owned `Accounts.Scope` and makes it the default if none is configured. Mark a scope with `default: true` in the application's `:scopes` configuration to have `phx.gen.live`, `phx.gen.html`, and `phx.gen.json` generate scope-filtered queries and a scope foreign key.
+
+(phoenix-1.8)
+
+`phx.gen.auth` supports configuring the scope's assign key. In umbrella projects it generates the scope for the context application (`context_app`).
+
+### Authenticated routes for scoped LiveViews (phoenix-1.8.0)
+
+Generated LiveViews pass `socket.assigns.current_scope` as the first argument to context functions such as `Blog.get_post!(scope, id)`. Place their routes in the authenticated `live_session` so the auth hook populates the assign.
+
+```elixir
+scope "/", MyAppWeb do
+  pipe_through [:browser, :require_authenticated_user]
+
+  live_session :require_authenticated_user,
+    on_mount: [{MyAppWeb.UserAuth, :ensure_authenticated}] do
+    live "/posts", PostLive.Index, :index
+  end
+end
+```
+
+### Scoped PubSub updates (phoenix-1.8.0)
+
+Generated resource LiveViews subscribe through a context function such as `Blog.subscribe_posts(scope)` and receive `{:created, post}`, `{:updated, post}`, and `{:deleted, post}` for the current scope. Reload the scoped query with `reset: true` to replace the streamed list.
+
+```elixir
+def mount(_params, _session, socket) do
+  scope = socket.assigns.current_scope
+  if connected?(socket), do: Blog.subscribe_posts(scope)
+  {:ok, stream(socket, :posts, Blog.list_posts(scope))}
+end
+
+def handle_info({event, %MyApp.Blog.Post{}}, socket)
+    when event in [:created, :updated, :deleted] do
+  posts = Blog.list_posts(socket.assigns.current_scope)
+  {:noreply, stream(socket, :posts, posts, reset: true)}
+end
+```
+
+### Generated authentication assets (phoenix-1.8)
+
+`phx.gen.auth` warns when esbuild is absent. Bundle `phoenix_html.js` when using a different asset pipeline because generated auth features depend on it.
+
+### Optional generator context (phoenix-1.8)
+
+Omit the context argument to `phx.gen.live`, `phx.gen.html`, or `phx.gen.json` to derive it from the plural name. This command uses the `Posts` context.
+
+```sh
+mix phx.gen.html Post posts title:string
+```
+
+### Generated repository transactions (phoenix-1.8)
+
+Generators now use Ecto 3.13's `Repo.transact/2` for repository transactions.
+
+## HEEx interpolation and diagnostics
+
+### HEEx body interpolation limits (liveview-1.0.0)
+
+Use `{expr}` for ordinary tag-body interpolation. Keep `<%= %>` for blocks that generate distinct markup and for interpolation inside `<script>` and `<style>`.
+
+```heex
+<p>Hello, {@name}</p>
+<style>.notice { color: <%= @color %>; }</style>
+```
+
+### HEEx source, slot, and tag annotations
+
+(liveview-1.0.0)
+
+Enable `debug_heex_annotations` in `config/dev.exs` to include the file and line for both function component calls and definitions in rendered HTML. `Phoenix.LiveReloader` can use configurable key-and-click shortcuts to open the nearest caller or definition in your editor.
 
 ```elixir
 config :phoenix_live_view, debug_heex_annotations: true
 ```
 
-In `liveview-1.1.0`, the same setting annotates slot boundaries.
-`debug_attributes` additionally adds each tag's source line as `data-phx-loc`
-and the LiveView PID as `data-phx-pid`:
+(liveview-1.1.0)
+
+`debug_heex_annotations: true` now marks slot boundaries, and custom `Phoenix.LiveView.TagEngine` implementations must provide `annotate_slot/4`. Enable `config :phoenix_live_view, debug_attributes: true` to get `data-phx-loc` on tags and `data-phx-pid` on each LiveView root element.
+
+### Custom inline tags in HEEx formatting (liveview-1.1.0)
+
+Set `inline_matcher` in `.formatter.exs` to a list of tag names and regular expressions that the HEEx formatter should treat as inline, such as `inline_matcher: ["app-icon", ~r/^ui-/]`.
+
+## Colocated scripts and JavaScript hooks
+
+### Upgrade and colocated script build setup (liveview-1.1.0)
+
+Run `mix igniter.upgrade phoenix_live_view` to upgrade from 1.0 automatically, or add `compilers: [:phoenix_live_view] ++ Mix.compilers()` in `project/0` when upgrading manually. Colocated scripts require Phoenix 1.8 or later. For an existing esbuild profile, run `mix deps.update esbuild`, add `--alias:@=.` to `args`, and set `env` in `config/config.exs` as follows.
 
 ```elixir
-config :phoenix_live_view,
-  debug_heex_annotations: true,
-  debug_attributes: true
+env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
 ```
 
-Custom `Phoenix.LiveView.TagEngine` implementations must implement the new
-`annotate_slot/4` callback.
+### Colocated hooks (liveview-1.1.0)
 
-`Phoenix.LiveView.Debug` inspects running LiveViews. Its `live_components/1`
-returns inspection failures as error tuples rather than raising.
-
-## Format custom tags
-
-`Phoenix.LiveView.HTMLFormatter` accepts `:inline_matcher` in
-`liveview-1.1.0`: pass strings and regular expressions identifying custom tag
-names that should be formatted as inline elements.
-
-## Type the JavaScript client
-
-The `liveview-1.1.0` JavaScript client ships declarations for every public API,
-replacing `@types/phoenix_live_view`. Hooks can use JSDoc or subclass
-`ViewHook`:
-
-```javascript
-/** @type {import("phoenix_live_view").Hook} */
-const Status = { mounted() { this.pushEvent("ready", {}) } }
-```
-
-If an editor cannot find the declarations, map TypeScript `paths` to both
-`node_modules/*` and `../deps/*`.
-
-## Install Phoenix and its generator
-
-Phoenix `phoenix-1.8.0` requires Erlang/OTP 25 or later. Existing environments
-must install the matching generator archive explicitly:
-
-```console
-mix archive.install hex phx_new 1.8.0 --force
-```
-
-New applications include an `AGENTS.md` with current Phoenix and Elixir
-syntax, idiom, and API guidance for coding tools.
-
-## Understand generated frontend defaults
-
-New `phx.new` applications in `phoenix-1.8.0` include Tailwind v4, daisyUI,
-light and dark themes, and a layout theme toggle. The `phx.gen.*` generators do
-not depend on daisyUI; removing it does not require rewriting generated
-features.
-
-## Use generated authentication boundaries
-
-`mix phx.gen.auth` defaults to magic-link registration and login in
-`phoenix-1.8.0`. Email/password authentication remains opt-in through user
-settings. The generated `require_sudo_mode` plug protects operations that
-require recent authentication.
-
-The auth generator creates an application-owned `%MyApp.Accounts.Scope{}` and
-uses it as the default scope when none exists. With that default configured,
-`phx.gen.live`, `phx.gen.html`, and `phx.gen.json`:
-
-- pass `current_scope` into context calls;
-- generate scoped queries and foreign keys;
-- isolate PubSub topics by scope; and
-- place generated LiveView routes in the authenticated `live_session`.
-
-Keep the scope intact across these boundaries:
-
-```elixir
-def list_posts(%Scope{} = scope) do
-  Repo.all(from post in Post, where: post.user_id == ^scope.user.id)
-end
-```
-
-## Call layouts explicitly
-
-In `phoenix-1.8.0`, the root layout is unchanged, but LiveViews no longer pick
-a fixed app layout through `use Phoenix.LiveView, layout: ...`. Rendered pages
-call a layout function component, allowing each layout to accept its own
-assigns and slots:
+A leading dot in `phx-hook` now qualifies the hook name with the template's module at compile time, so rename any legacy hooks whose literal names start with a dot. Use a dot-prefixed name for a colocated hook and merge the generated hooks for your OTP app into the `LiveSocket` options.
 
 ```heex
-<Layouts.app flash={@flash}>
-  <p>My LiveView page</p>
-</Layouts.app>
+<input id="search" phx-hook=".Focus" />
+<script :type={Phoenix.LiveView.ColocatedHook} name=".Focus">
+  export default { mounted() { this.el.focus() } }
+</script>
 ```
+
+```javascript
+import {hooks as colocatedHooks} from "phoenix-colocated/my_app"
+
+const liveSocket = new LiveSocket("/live", Socket, {
+  params: {_csrf_token: csrfToken},
+  hooks: {...colocatedHooks}
+})
+```
+
+### Colocated JavaScript (liveview-1.1.0)
+
+Use `Phoenix.LiveView.ColocatedJS` for scripts that should run when the generated module is imported, before any hook needs to mount. A script that only registers a listener can omit `name`.
+
+```heex
+<script :type={Phoenix.LiveView.ColocatedJS}>
+  window.addEventListener("app:scroll-top", () => window.scrollTo(0, 0))
+</script>
+```
+
+### Public JavaScript types and hook classes (liveview-1.1.0)
+
+Use the bundled `HooksOptions` type for a hook registry or `Hook` for a single hook object, for example `/** @type {import("phoenix_live_view").Hook} */` in JavaScript. Hooks can also extend `ViewHook` and register the class itself, as in `hooks: {Focus}`. For editor resolution in esbuild projects, set `baseUrl` to `"."` and map `"*"` to `["node_modules/*", "../deps/*"]` in `compilerOptions.paths` in `assets/tsconfig.json`.
+
+```javascript
+import {ViewHook} from "phoenix_live_view"
+
+class Focus extends ViewHook {
+  mounted() { this.el.focus() }
+}
+```
+
+## Rendering, DOM ownership, forms, and transport
+
+### Change tracking in comprehensions (liveview-1.1.0)
+
+LiveView tracks both `:for` and `<%= for %>` entries by their index by default. Use a stable `:key` with `:for` on HTML tags or components to track entries across reordering. Slot entries such as `<:item :for={item <- @items}>` still use the previous change-tracking behavior and cannot take `:key`.
+
+```heex
+<li :for={item <- @items} :key={item.id}>{item.name}</li>
+```
+
+### Portals (liveview-1.1.0)
+
+Use `Phoenix.Component.portal/1` with an `id` and a CSS selector in `target` to move rendered content once the LiveView connects. Events still reach the owning LiveView, including when the portal contains LiveComponents or nested LiveViews.
+
+```heex
+<.portal id="notice-portal" target="body">
+  <p role="status">Changes saved.</p>
+</.portal>
+```
+
+### Client-owned attributes (liveview-1.1.0)
+
+Run `JS.ignore_attributes/1` on `phx-mounted` to preserve attributes that the browser controls across LiveView patches.
+
+```heex
+<details phx-mounted={JS.ignore_attributes(["open"])}>
+  <summary>Details</summary>
+  <p>Additional information</p>
+</details>
+```
+
+### Form-associated custom elements (liveview-1.1.0)
+
+LiveView treats form-associated custom elements as form inputs, so their values can participate in LiveView form events.
+
+### LongPoll transport fallback (phoenix-1.8)
+
+The JavaScript LongPoll transport uses `fetch()` when `XMLHttpRequest` is unavailable.
+
+## LiveView tests
+
+### LiveViewTest HTML migration (liveview-1.1.0)
+
+Add `{:lazy_html, ">= 0.0.0", only: :test}` for the new parser, which supports selectors such as `:is()` and `:has()`. Replace Floki-specific `:fl-contains()` and `:fl-icontains()` selectors with `element/3` text filters, as in `element(view, "main a", "Sign up")` or `element(view, "main a", ~r/sign up/i)`.
+
+### LiveViewTest validation and input defaults (liveview-1.1.0)
+
+LiveViewTest now raises on duplicate DOM and LiveComponent IDs by default. The `on_error` option on `live/3` and `live_isolated/3` controls how those errors are handled. Text filters normalize whitespace, and checkboxes without a value use `"on"`.

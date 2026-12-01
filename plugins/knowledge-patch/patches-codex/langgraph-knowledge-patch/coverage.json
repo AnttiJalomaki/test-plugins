@@ -2,13 +2,33 @@
   "patch": "langgraph-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T12:28:05Z",
+  "built_at": "2026-12-01T00:59:42Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "langgraph-v1": {
       "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.2.11": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1-release-notes": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "agent-server": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "graph-api": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
@@ -22,17 +42,22 @@
       "codex": "gaps",
       "build": "included"
     },
-    "persistence-and-checkpointing": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "human-in-the-loop": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "subgraphs": {
+    "interrupts": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "persistence-and-checkpointers": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "persistence-and-checkpointing": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -42,7 +67,27 @@
       "codex": "gaps",
       "build": "included"
     },
-    "1.2.11": {
+    "subgraphs": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "subgraphs-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-09-langgraph-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-langgraph-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-langgraph-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

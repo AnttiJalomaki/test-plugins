@@ -1,72 +1,60 @@
 # Compatibility and Deployment
 
-This reference organizes build and hosting guidance from `current-reference`
-and `hosted-deployment`.
+## PostgreSQL server compatibility
 
-## Check PostgreSQL compatibility first
+pgvector 0.8.0 drops PostgreSQL 12 support. Upgrade the PostgreSQL server
+before installing this extension release on a PostgreSQL 12 deployment
+(batch `0.8-guide`).
 
-pgvector 0.8 does not support PostgreSQL 12. Upgrade the database server before
-adopting the pgvector 0.8 line.
+pgvector added support for PostgreSQL 18 RC1 in 0.8.1
+(batch `0.8.0-update-2`).
 
-On Windows, pgvector builds against PostgreSQL 17.0 through 17.2 can fail with
-an unresolved `float_to_shortest_decimal_bufn` symbol. Upgrade to PostgreSQL
-17.3 or newer before building.
+## Aurora PostgreSQL engine requirements
 
-## Select a published artifact
+The minimum Aurora PostgreSQL engine versions for pgvector 0.8.0 are 13.20,
+14.17, 15.12, 16.8, and 17.4 in their respective major series
+(batch `0.8-guide`).
 
-Source-build instructions pin pgvector 0.8.5. Versioned Docker tags support
-PostgreSQL 13 through 18 and offer Bookworm and Trixie variants.
+## Hosted extension version selection
 
-```shell
-docker pull pgvector/pgvector:0.8.5-pg18-trixie
-```
-
-Homebrew installs pgvector only for the `postgresql@17` and `postgresql@18`
-formulas. Check the local PostgreSQL formula before relying on that package.
-
-## Build a portable extension
-
-Some build platforms enable `-march=native`. An extension compiled this way
-can fail with `Illegal instruction` after it is moved to a processor with a
-different instruction set. Clear the optimization flags when the artifact
-must be portable:
-
-```shell
-make OPTFLAGS=""
-```
-
-## Allocate Docker shared memory for HNSW builds
-
-A parallel HNSW build can fail when a raised `maintenance_work_mem` exceeds
-the container's shared-memory allocation. Set `--shm-size` to at least the
-same size as `maintenance_work_mem`.
-
-```shell
-docker run --shm-size=1g ...
-```
-
-## Choose an extension version on Neon
-
-Neon provides its latest supported pgvector release and the immediately
-previous published release. To use the older release, first determine its
-actual version; do not simply decrement the latest version number because
-pgvector releases are not always sequential. Then request it explicitly:
+The hosted service offers the latest supported pgvector release and the
+immediately preceding published release. Check the
+[supported version](https://neon.com/docs/extensions/pg-extensions) and pin
+the predecessor explicitly, for example `0.7.4` when the latest supported
+release is `0.8.0` (batch `hosted-deployment`).
 
 ```sql
 CREATE EXTENSION vector VERSION '0.7.4';
 ```
 
-## Size approximate-index builds on Neon
+## Container image tags
 
-Neon's default `maintenance_work_mem` varies with compute size. For an HNSW or
-IVFFlat build, set the value for the session to approximately the vector-index
-working-set size while keeping it below about 50–60% of available RAM.
+The pgvector 0.8.6 images come in Bookworm and Trixie variants for PostgreSQL
+13 through 18. Tags without a distribution suffix, such as `0.8.6-pg18`,
+select Bookworm (batch `current-reference`).
 
-`max_parallel_maintenance_workers` defaults to `2`. It can be raised toward
-the compute's CPU count, but remains constrained by `max_parallel_workers` and
-`max_worker_processes`.
-
-```sql
-SET maintenance_work_mem = '10 GB';
-SET max_parallel_maintenance_workers = 7;
+```sh
+docker pull pgvector/pgvector:0.8.6-pg18-trixie
 ```
+
+## Homebrew PostgreSQL targets
+
+`brew install pgvector` installs the extension for the `postgresql@17` and
+`postgresql@18` formulas only (batch `current-reference`).
+
+## FreeBSD package for PostgreSQL 18
+
+Install the matching extension with `pkg install postgresql18-pgvector`
+(batch `current-reference`).
+
+## Portable source builds
+
+Some builds use `-march=native` by default. Compile with `make OPTFLAGS=""`
+when deploying the resulting extension to a machine with a different CPU to
+avoid illegal-instruction errors (batch `current-reference`).
+
+## Windows linker failure with PostgreSQL 17
+
+If building on Windows with PostgreSQL 17.0 through 17.2 fails to resolve
+`float_to_shortest_decimal_bufn`, upgrade PostgreSQL to 17.3 or later before
+rebuilding (batch `current-reference`).

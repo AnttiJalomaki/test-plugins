@@ -10,229 +10,191 @@ metadata:
 
 # Auth.js Knowledge Patch
 
-Use this patch when choosing an Auth.js maintenance path, changing providers or
-session handling, implementing an adapter, or diagnosing current compatibility
-and security behavior. Read the relevant topic reference before editing an
-authentication flow.
+Load this skill when working on Auth.js authentication, provider configuration,
+session handling, adapters, framework integration, or the Better Auth transition.
+Use the matching reference for configuration examples and detailed behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Better Auth transition](references/better-auth-transition.md) | Maintenance status, project choice, migration direction |
-| [Providers and authentication](references/providers-and-authentication.md) | Account linking, credentials errors, email, passkeys, OAuth customization |
-| [Sessions and frameworks](references/sessions-and-frameworks.md) | Session freshness and expiry, Qwik, SvelteKit, Express |
-| [v5 migration](references/v5-migration.md) | Next.js Pages Router limitations and Next.js 16 route protection |
-| [Adapters, operations, and security](references/adapters-operations-and-security.md) | Adapter contracts, logging, security upgrade floors, token and OAuth hardening |
+| [Adapters, Operations, and Security](references/adapters-operations-and-security.md) | Account fields, adapter contracts, dependency fixes, corporate proxies, logging, OAuth checks, host precedence, CommonJS |
+| [Better Auth Transition](references/better-auth-transition.md) | Maintenance, project choice, migration guide |
+| [Providers and Authentication](references/providers-and-authentication.md) | Credentials, email providers, magic links, OAuth configuration and linking, experimental Passkey setup and migration |
+| [Sessions and Framework Integrations](references/sessions-and-frameworks.md) | JWT and database sessions, provider token refresh, Qwik, SvelteKit, Express, integration scaffold |
+| [Auth.js v5 Migration and Next.js Integration](references/v5-migration.md) | Next.js 16 Proxy runtime and passkeys on custom Next.js pages |
 
-## Choose the maintained path
+## Maintenance and project choice
 
-- Start new applications with Better Auth unless a required feature is still
-  unavailable there, such as stateless sessions without a database.
-- Continue using Auth.js for an existing application that needs security
-  patches and urgent fixes.
-- Use the NextAuth migration guide when moving an existing application.
+Better Auth now maintains Auth.js (NextAuth.js), providing security patches and
+urgent fixes for existing installations. The transition announcement recommends
+Better Auth for new projects, with database-free stateless sessions as the main
+exception. The [transition reference](references/better-auth-transition.md)
+includes the NextAuth.js migration guide.
 
-See [Better Auth transition](references/better-auth-transition.md) before making
-an architecture choice.
+## Compatibility and security changes
 
-## Apply security and compatibility updates first
+### OAuth checks and malformed tokens
 
-Audit installed package versions before debugging a provider or adapter.
+OAuth state, nonce, and PKCE check cookies are bound to their creating provider.
+A callback handled by another provider rejects those cookies. Restart OAuth
+sign-ins in progress during an upgrade if their callbacks fail.
 
-| Package | Required action | Reason |
-| --- | --- | --- |
-| `@auth/sveltekit` | Upgrade to `1.11.1` or later | Includes the Nodemailer security fix. |
-| `next-auth` v4 | Upgrade to `4.24.14` or explicitly configure the GitHub issuer | Accepts GitHub callbacks whose `iss` parameter is now validated. |
-| `@auth/kysely-adapter` | Upgrade to `1.11.2` and install `kysely@^0.28.15` | Addresses CVE-2026-33468, an SQL-injection vulnerability. |
+`getToken()` returns `null` for a malformed Bearer value in the `Authorization`
+header. Handle this through the same path as a missing token.
 
-Read [Adapters, operations, and security](references/adapters-operations-and-security.md)
-for the full upgrade and runtime implications.
+### Host precedence and CommonJS
 
-## Account for hardened runtime behavior
+In trusted-host mode, an explicitly configured `NEXTAUTH_URL` takes precedence
+over the host auto-detected from forwarded headers.
 
-- Treat `null` from `getToken()` as an unauthenticated request; malformed
-  Bearer values no longer need exception-driven handling.
-- OAuth state, nonce, and PKCE cookies belong to the provider that created
-  them. A callback through another provider must fail.
-- Expect OAuth attempts already in flight during an upgrade to fail once and
-  then succeed after the user retries.
-- Keep an explicit `NEXTAUTH_URL` authoritative in trusted-host deployments;
-  it takes precedence over an auto-detected forwarded host.
-- Let the email sign-in path validate the NFKC-normalized address so Unicode
-  lookalikes cannot bypass the address checks.
-- On Node.js releases earlier than 20.19, retain a CommonJS-compatible `uuid`
-  dependency rather than an ESM-only release.
+The CommonJS compatibility fix uses `uuid@^11.1.1`, restoring loading of
+`next-auth` via `require()` on Node.js versions earlier than 20.19.
+See [operations and security](references/adapters-operations-and-security.md)
+for the release attribution of these changes.
 
-## Treat account linking as a security boundary
+### Package-specific fixes
 
-With a database and multiple authentication methods, a later sign-in can link
-to an existing user when email addresses match. Evaluate the email-verification
-guarantee of every enabled provider: the weakest provider can undermine the
-safety of cross-provider linking.
+- `@auth/kysely-adapter@1.11.2` requires `kysely@^0.28.15` to address
+  CVE-2026-33468. Update the application's `kysely` dependency and lockfile
+  when upgrading the adapter.
+- Upgrade to `@auth/sveltekit@1.11.1` or later for the Nodemailer security fix.
+- `next-auth@4.24.14` sets the built-in GitHub provider's default issuer to
+  `https://github.com/login/oauth`. Upgrade if GitHub sign-in on an older v4
+  release fails when `openid-client` validates the `iss` callback parameter.
 
-Do not treat matching email text alone as proof of common ownership. Review
-[database-backed account linking](references/providers-and-authentication.md#database-backed-account-linking)
-before enabling another provider.
+## Next.js Proxy
 
-## Handle credentials failures by invocation style
-
-Returning `null` from `authorize` has different observable results:
-
-- Built-in-page flows redirect with
-  `?error=CredentialsSignin&code=credentials`.
-- Form actions and custom server-side flows receive a thrown
-  `CredentialsSignin`; catch it there.
-- A `CredentialsSignin` subclass can replace the public, URL-visible `code`.
-  Keep that value generic enough not to reveal sensitive details.
-
-```ts
-class InvalidLoginError extends CredentialsSignin {
-  code = "invalid_credentials"
-}
-
-Credentials({
-  async authorize(credentials) {
-    const user = await authenticate(credentials)
-    if (!user) throw new InvalidLoginError()
-    return user
-  },
-})
-```
-
-## Configure experimental passkeys completely
-
-Passkeys remain experimental. Before enabling them:
-
-1. Use Node.js 20 or later.
-2. Select a compatible database adapter and run its migration for the
-   `Authenticator` table.
-3. Install `@simplewebauthn/server@9.0.3`.
-4. Add the singular `Passkey` provider.
-5. Set `experimental.enableWebAuthn` to `true`.
-6. For a custom page, install `@simplewebauthn/browser@9.0.1` and import
-   `signIn` from `next-auth/webauthn`.
-
-```ts
-export default {
-  adapter: PrismaAdapter(prisma),
-  providers: [Passkey],
-  experimental: { enableWebAuthn: true },
-}
-```
-
-Register only for an authenticated user; omit the action for ordinary sign-in.
-
-```ts
-import { signIn } from "next-auth/webauthn"
-
-await signIn("passkey", { action: "register" })
-await signIn("passkey")
-```
-
-Prefer the built-in sign-in page when possible because it exposes the
-configured passkey action automatically. See
-[experimental passkeys](references/providers-and-authentication.md#experimental-passkeys)
-for adapter and package floors.
-
-## Configure email authentication
-
-- Supply a database adapter for every email-type provider so verification
-  tokens can be stored and consumed.
-- For Loops, create the transactional template first, use the case-sensitive
-  `url` variable, and configure both the API key and transactional ID.
-- For another HTTP email service, define a raw provider with `type: "email"`,
-  implement `sendVerificationRequest`, and use its `id` to initiate sign-in.
-
-See [email providers](references/providers-and-authentication.md#email-providers)
-for working configuration shapes.
-
-## Customize OAuth providers narrowly
-
-- Return extra persisted `User` properties from `profile()`.
-- Add or omit persisted `Account` properties with `account()`.
-- Pass only the required nested overrides to a built-in provider; Auth.js
-  deep-merges them with the provider defaults.
-- Put a fetch-compatible transport on the symbol-keyed `[customFetch]` option
-  to proxy one provider without changing the others.
-- Do not combine Apple with `RedirectProxyUrl`; use another callback strategy.
-
-## Implement the adapter surface the deployment uses
-
-A local adapter may implement only the methods exercised by enabled flows. An
-officially distributed adapter must implement the complete `Adapter` interface.
-
-| Enabled flow | Required methods |
-| --- | --- |
-| User and account management | `createUser`, `getUser`, `getUserByAccount`, `updateUser`, `linkAccount` |
-| Database sessions | `createSession`, `getSessionAndUser`, `updateSession`, `deleteSession` |
-| Passwordless email | `getUserByEmail`, `createVerificationToken`, `useVerificationToken` |
-
-Do not design a local flow around `deleteUser` or `unlinkAccount`; Auth.js does
-not currently invoke them. Normalize database-native values to plain JavaScript
-objects in both directions, including arbitrary custom properties.
-
-## Preserve and access current session state
-
-- Rely on the session endpoint's cache-prevention headers for GET responses.
-- Expect an expired database-backed `Session` row to be deleted when read.
-- In Express, populate a request-local session once when several downstream
-  handlers need it.
-
-| Framework | Read session | Sign in or out |
-| --- | --- | --- |
-| Qwik server | `event.sharedMap.get("session")` | Use actions from `useSignIn()` and `useSignOut()` in `<Form>` or call `.submit()`. |
-| Qwik client | `useSession()` | Submit `providerId` and `options.redirectTo` for sign-in; submit `redirectTo` for sign-out. |
-| SvelteKit server | `event.locals.auth()` after installing the Auth.js `handle` | Connect `signIn` or `signOut` to matching default form actions. |
-| SvelteKit client | Return the server session in page data | Import handlers from `@auth/sveltekit/client`. |
-| Express | `getSession(req)` | Call `signIn(req, res)` or `signOut(req, res)` in application-owned routes. |
-
-## Protect Next.js routes with the right convention
-
-On Next.js 16, export Auth.js `auth` as `proxy` from `proxy.ts`. Older Next.js
-versions must retain `middleware.ts` and the `middleware` export. The proxy
-matcher selects routes, and the `authorized` callback decides whether each
-request proceeds.
+Next.js 16 moves `middleware.ts` to `proxy.ts` and runs Proxy on Node.js.
+Proxy can use the main Auth.js configuration with an adapter requiring Node.js.
 
 ```ts
 // proxy.ts
-export { auth as proxy } from "@/auth"
-
-// auth.ts
-export const { auth, handlers } = NextAuth({
-  callbacks: {
-    authorized: async ({ auth }) => !!auth,
-  },
-})
+export { auth as proxy } from "./auth"
 ```
 
-Pages Router API routes still lack the restored server-side session helpers;
-fetch the session REST endpoint there. Pages rendered with
-`getServerSideProps` can continue to call `auth(ctx)`.
+See [Next.js integration](references/v5-migration.md).
 
-## Configure custom logging deliberately
+## Credentials failures
 
-When `logger` handlers are supplied, the separate `debug` option is ignored.
-Route debug messages through `logger.debug` alongside warnings and errors.
+Returning `null` from `authorize` redirects built-in pages to sign-in with
+`?error=CredentialsSignin&code=credentials`. In server form actions, catch the
+thrown `CredentialsSignin`. For a custom public `code`, throw an instance of a
+subclass from `authorize`:
 
 ```ts
-NextAuth({
-  logger: {
-    error: (code, ...message) => log.error(code, message),
-    warn: (code, ...message) => log.warn(code, message),
-    debug: (code, ...message) => log.debug(code, message),
-  },
-})
+class InvalidLogin extends CredentialsSignin {
+  code = "invalid_credentials"
+}
 ```
 
-## Verify a change
+## Email and magic links
 
-1. Identify the provider, session strategy, adapter, framework, and runtime.
-2. Open the matching reference before changing configuration.
-3. Check security floors and experimental prerequisites.
-4. Trace the invocation path: built-in page, form action, server handler, or
-   client action.
-5. Test success, rejection, expiry, retry, redirect, and account-linking paths
-   as applicable.
-6. Verify that public errors and logs disclose no sensitive authentication
-   detail.
+Add `ForwardEmail`, `Sendgrid`, `Postmark`, or `Mailgun` to `providers` and set
+the matching environment key. Their sign-in IDs are `forwardemail`, `sendgrid`,
+`postmark`, and `mailgun`.
+
+```dotenv
+AUTH_FORWARDEMAIL_KEY=your-api-key
+AUTH_SENDGRID_KEY=your-api-key
+AUTH_POSTMARK_KEY=your-api-key
+AUTH_MAILGUN_KEY=your-api-key
+```
+
+- Loops receives the magic link as its only template data variable,
+  case-sensitive `url`. Pass its API key and Transactional ID in provider options.
+- For custom HTTP email delivery, configure an `email` provider with a database
+  adapter and implement `sendVerificationRequest` to send `url` to `identifier`.
+  Start the flow with `signIn("http-email", { email })`.
+- Email sign-in applies Unicode NFKC normalization before validating the address.
+- An address can have several outstanding `VerificationToken` rows. Each token
+  is single-use and expires after one day by default; the email provider's
+  `maxAge` configures this in seconds. Periodically remove expired rows from
+  unfinished sign-ins.
+
+See [providers and authentication](references/providers-and-authentication.md)
+for the Loops configuration, HTTP delivery example, and token lifetime example.
+
+## OAuth configuration and accounts
+
+- For Apple, register the application's callback URL directly and leave
+  `redirectProxyUrl` unset.
+- To link a second OAuth account with the same email, sign in to the existing
+  user first, then complete sign-in with the second provider. Manual unlinking
+  requires an adapter implementing `unlinkAccount`.
+- Use a provider's `account()` callback to choose persisted token fields; add
+  matching adapter schema columns for extra fields it returns.
+- Auth.js runs OAuth on the server as a confidential client. Native mobile and
+  desktop apps running OAuth directly need a public-client flow.
+- Route provider OAuth requests through a corporate proxy with `[customFetch]`.
+  With Undici, pass a `ProxyAgent` as the fetch dispatcher.
+
+The [provider reference](references/providers-and-authentication.md) covers
+account linking and provider configuration. The
+[adapter reference](references/adapters-operations-and-security.md) lists the
+default persisted fields and includes the `account()` and proxy examples.
+
+## Experimental Passkey
+
+Use Node.js 20 or later, `@simplewebauthn/server@9.0.3`, and a compatible database
+adapter. The provider guide lists minimum versions of `next-auth@5.0.0-beta.17`
+or `@auth/sveltekit@1.0.2`, with `@auth/prisma-adapter@1.3.3`,
+`@auth/unstorage-adapter@2.1.0`, or `@auth/drizzle-adapter@1.1.1`.
+
+Apply the adapter's authenticator migration before enabling Passkey. The
+[provider reference](references/providers-and-authentication.md) includes the
+Prisma model and configuration with `experimental: { enableWebAuthn: true }`.
+
+For custom Next.js pages, install `@simplewebauthn/browser@9.0.1` and import
+`signIn` from `next-auth/webauthn` in a client component. Use the registration
+handler for signed-in users adding a passkey and the sign-in handler for
+signed-out users. See the [handlers](references/v5-migration.md).
+
+## Session storage and provider token refresh
+
+An adapter can store users and accounts without a database `Session` model
+when JWT sessions are explicitly selected:
+
+```ts
+session: { strategy: "jwt" },
+```
+
+When reading database sessions, Auth.js checks `expires` and deletes expired
+session rows. Session cookies exceeding the roughly 4 KB per-cookie limit are
+split into chunks and reassembled on reads. Session endpoint GET requests
+include headers preventing caching by default.
+
+For provider token refresh with database sessions, use
+`callbacks.session({ session, user })` to look up the account using `user.id`.
+Compare its `expires_at` in Unix seconds with the current time. After a successful
+refresh, update the account identified by `(provider, providerAccountId)` with
+the new `access_token` and `expires_at`; preserve the stored `refresh_token`
+if the response omits a replacement.
+
+## Framework session access and actions
+
+- Qwik: export `onRequest` and `useSession` from `QwikAuth$` in
+  `src/routes/plugin@auth.ts`. Components read `useSession().value`; page and
+  layout request handlers read `event.sharedMap`. Pass `useSignIn` and
+  `useSignOut` return values to Qwik City's `<Form>`. Sign-in fields use
+  `providerId` and `options.redirectTo`; sign-out uses top-level `redirectTo`.
+- SvelteKit: re-export the `SvelteKitAuth` handle from `hooks.server.ts` for
+  `event.locals.auth()` in `+page.server.ts`, `+layout.server.ts`, and `+server.ts`.
+  Return `{ session: await locals.auth() }` from a server load for `data.session`.
+  `SignIn` and `SignOut` from `@auth/sveltekit/components` post to `/signin`
+  and `/signout` by default; the reference covers destination props and actions.
+- Express: mount `ExpressAuth(authConfig)` under `/auth`. Call `getSession` from
+  `@auth/express` with the incoming request and the same config; store the session
+  on `res.locals` if downstream handlers need it.
+
+See [sessions and frameworks](references/sessions-and-frameworks.md) for the Qwik
+expiry guard, form fields, SvelteKit actions and client helpers, Express error
+handling, and the `setup-fw-integration` scaffold command.
+
+## Adapter and logger contracts
+
+Return plain JavaScript objects from adapter methods and normalize ORM-specific
+values, including serialized timestamps to `Date` on reads. Official adapters
+must implement the full `Adapter` interface and pass the shared adapter test suite.
+
+Configuring `logger` makes Auth.js ignore the top-level `debug` option.

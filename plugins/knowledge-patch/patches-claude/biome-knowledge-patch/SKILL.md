@@ -1,224 +1,207 @@
 ---
 name: biome-knowledge-patch
 description: Biome
-version: "2.5.0"
+version: "2.6.9"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Biome Knowledge Patch
 
-Use this skill when selecting current Biome configuration, CLI, formatter,
-analyzer, language, editor, or plugin behavior. Read the reference matching the
-task before editing configuration or interpreting diagnostics.
+# Biome knowledge patch
 
-## Reference map
+Load this skill when migrating Biome configuration, selecting files and lint
+rules, configuring editors and CI, formatting framework components, or writing
+lint plugins. Use the topic references for rule-specific options and behavior.
+
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [CLI, editors, and reporters](references/cli-editors-and-reporters.md) | Command selection, reporters, exit behavior, watch mode, daemon logging, LSP, editor actions, JavaScript API |
-| [Configuration and migration](references/configuration-and-migration.md) | Configuration discovery and inheritance, monorepos, includes, overrides, VCS ignores, ESLint/Prettier migration |
-| [Formatting, assists, and suppressions](references/formatting-assists-and-suppressions.md) | Formatter settings, import organization, assists, safe/unsafe fixes, suppressions, sorting |
-| [GritQL search and plugins](references/gritql-search-and-plugins.md) | Structural search, custom definitions, lint plugins, languages, scoped plugins, rewrites |
-| [Languages and frameworks](references/languages-and-frameworks.md) | CSS, GraphQL, HTML, SVG, JSON dialects, JSX/TypeScript syntax, React, Vue, Svelte, Astro |
-| [Linting and project analysis](references/linting-and-project-analysis.md) | Domains, module graph and type inference, rule configuration, promotions, new rules, framework-aware analysis |
+| [Configuration and migration](references/configuration-and-migration.md) | Migration, deprecated settings, configuration discovery, shared configs, overrides, file selection, VCS ignores, EditorConfig |
+| [CLI, editors, and reporters](references/cli-editors-and-reporters.md) | Fixes, selectors, watch mode, profiling, diagnostic output, daemon controls, editor settings, navigation, JavaScript API |
+| [Formatting, Assists, and suppressions](references/formatting-assists-and-suppressions.md) | Import organization, sorting actions, formatter output, file-wide and ranged suppressions |
+| [GritQL search and plugins](references/gritql-search-and-plugins.md) | Structural search, syntax queries, plugin registration, path scopes, fixes, JavaScript plugin APIs |
+| [Languages and frameworks](references/languages-and-frameworks.md) | JSON, TypeScript, CSS, SCSS, GraphQL, HTML, SVG, Markdown, MDX, React, Vue, Svelte, Astro |
+| [Linting and project analysis](references/linting-and-project-analysis.md) | Rule renames and promotions, presets, domains, type inference, dependencies, CSS checks, test rules, TanStack Query |
 
-## Work from the effective configuration
+## Migration and breaking behavior
 
-1. Locate the configuration selected for the working directory or editor
-   workspace.
-2. Determine whether the file belongs to a nested package configuration.
-3. Resolve `extends`, ordered include patterns, the first matching override,
-   and any editor-only inline configuration.
-4. Determine which language tools, linter domains, individual rules, and
-   assist actions are active.
-5. Run the narrowest suitable command and inspect its exit status and reporter
-   output.
+### Replace deprecated fix flags and configuration settings
 
-## Handle configuration roots and inheritance
+For `lint` and `check`, use `--write` or `--fix` in place of `--apply`.
+Add `--unsafe` to include unsafe fixes, replacing `--apply-unsafe`.
+The `format` and `migrate` commands also accept `--fix` as an alias for `--write`.
 
-Every configuration is a root unless it explicitly opts out. A nested package
-must set `"root": false` or use `"extends": "//"`; the latter inherits the
-monorepo root and implies `root: false`.
+`files.experimentalScannerIgnores` is deprecated. Run `biome migrate --write`
+after upgrading to migrate it to force-ignore patterns in `files.includes`.
+
+The top-level `linter.rules.recommended` flag is deprecated. Run
+`biome migrate --write` to migrate it to `linter.rules.preset`.
+Use `"preset": "all"` to enable all rules outside the nursery.
 
 ```json
-{
-  "extends": "//",
-  "formatter": { "enabled": false }
-}
+{ "linter": { "rules": { "preset": "recommended" } } }
 ```
 
-Apply array-form `extends` entries from least to most relevant. An extended
-configuration cannot itself extend another configuration. Resolve paths from a
-shared configuration relative to the configuration that consumes it.
+When a lint rule is configured as an object, include its `level`.
+Rule objects with a missing level are rejected; a rule with no options accepts
+an object containing just `level`.
 
-Pass `--config-path` or `BIOME_CONFIG_PATH` either a directory or the exact
-configuration file. Remember that compatible editor clients can merge an
-LSP-only inline configuration over the project configuration without changing
-CLI behavior.
+Use `javascript.formatter.trailingCommas` and `--trailing-commas`; their singular
+forms are deprecated. Use `indentWidth` in `formatter`, `javascript.formatter`,
+and `json.formatter` in place of `indentSize`. The corresponding flags are
+`--indent-width`, `--javascript-formatter-indent-width`, and
+`--json-formatter-indent-width`.
 
-## Use ordered includes and overrides deliberately
+### Update renamed and promoted rules
 
-Apply `files.includes` in order. A later positive pattern can re-include a path
-excluded by an ordinary earlier `!`. Use `!!` only to stop the scanner from
-traversing or indexing a path; use `!` when project or type analysis may still
-need an excluded dependency.
+| Old rule | Replacement |
+| --- | --- |
+| `correctness/noInvalidNewBuiltin` | `correctness/noInvalidBuiltinInstantiation` |
+| `style/useSingleCaseStatement` | `correctness/noSwitchDeclarations` |
+| `suspicious/noConsoleLog` | `suspicious/noConsole` |
+| `nursery/useAnchorHref` | `a11y/useValidAnchor` |
+| `noFloatingClasses` | `noUnusedInstantiation` |
+| `noMultiStr` | `noMultilineString` |
+| `useFind` | `useArrayFind` |
+| `useSpread` | `useSpreadOverApply` |
+
+Update configuration keys and suppression categories to the stable groups for
+promoted rules. The linting reference contains the group mappings.
+Nursery rules are exempt from semantic versioning.
+
+### Migrate ESLint and Prettier configurations
+
+`biome migrate eslint` supports flat and legacy configurations, including
+legacy `extends` and `.eslintignore`. It needs Node.js to resolve plugins and
+extended configurations; YAML input is unsupported. `--write` can overwrite
+existing Biome settings, including setting `linter.rules.recommended` to `false`.
+Use `--include-inspired` for similar, rather than equivalent, rule counterparts.
+
+```sh
+biome migrate eslint --write --include-inspired
+```
+
+`biome migrate prettier --write` attempts to translate `.prettierignore` globs.
+JavaScript configurations require Node.js; JSON5, TOML, and YAML are unsupported.
+The configuration reference preserves the version-specific override mapping.
+
+## Configuration and file selection
+
+A nested package configuration needs `"root": false` unless it uses
+`"extends": "//"`, which inherits the monorepo root and implies `root: false`.
+Local file references in an `extends` array and paths inside shared configs
+resolve from the consuming configuration. Later entries override earlier ones,
+and local settings apply last. Shared files cannot extend other files in turn.
+
+Use `files.includes` for the overall file set. A leading `!` excludes matches
+after a positive pattern; a later positive pattern can add them back.
+`formatter.includes`, `linter.includes`, and `assist.includes` narrow that set.
+Use `!!` in `files.includes` to exclude a path from scanning as well.
 
 ```json
-{
-  "files": {
-    "includes": ["**", "!**/*.test.js", "**/special.test.js", "!!**/dist"]
-  }
-}
+{ "files": { "includes": ["**", "!**/generated", "!!**/dist"] } }
 ```
 
-Apply `linter.includes`, `formatter.includes`, and `assist.includes` after
-`files.includes`. These narrower scopes cannot add a file back. Only the first
-matching override applies, so put specific overrides before broad ones.
+For the first-matching `overrides[].includes` behavior in the configuration
+reference, place narrower entries first and include any shared settings they need.
+Both `--config-path` and `BIOME_CONFIG_PATH` accept a configuration file or directory.
+Enable `formatter.useEditorconfig` to read the project-root `.editorconfig`;
+explicit Biome settings take precedence.
 
-## Migrate deprecated configuration
+## Fixes, filters, and CI output
 
-Run `biome migrate --write` after an upgrade. In particular:
+`biome check --write` formats code after applying safe fixes, also when `--unsafe`
+is included. Set a rule's `fix` alongside `level` to `safe`, `unsafe`, or `none`
+to classify or suppress its code action. Severity `"info"` does not affect the
+exit status, including with `--error-on-warnings`.
 
-- Replace `files.experimentalScannerIgnores` with `!!` entries in
-  `files.includes`.
-- Replace `linter.rules.recommended` with `linter.rules.preset`; choose
-  `"recommended"` or `"all"`, noting that `"all"` still excludes nursery.
-- Replace `javascript.formatter.trailingComma` and `--trailing-comma` with
-  `trailingCommas` and `--trailing-commas`.
-- Replace removed, renamed, and promoted rule paths before adopting a new
-  preset.
+`biome lint --only` and `--skip` accept rule IDs, groups, domains, and configured
+lint plugins. `--skip` takes precedence. Selecting a disabled rule by ID enables
+it at `error` if recommended or `warn` otherwise. Selecting a group enables its
+recommended setting while preserving explicit rule disables.
 
-Read [Configuration and migration](references/configuration-and-migration.md)
-before migrating ESLint or Prettier. Those migrations have Node.js,
-configuration-format, ignore-pattern, and overwrite constraints.
+`biome check` and `biome ci` also accept selectors for lint rules, Assist actions,
+their groups, and lint domains.
 
-## Enable analysis by domain
-
-Use `linter.domains` for coherent framework, test, project, and type-aware rule
-sets:
-
-```json
-{
-  "linter": {
-    "domains": {
-      "project": "all",
-      "types": "all",
-      "react": "recommended",
-      "test": "all"
-    }
-  }
-}
+```sh
+biome check --only=source/useSortedKeys ./src
+biome ci --skip=project ./src
 ```
 
-Choose `"all"` when nursery rules are needed; `"recommended"` excludes them.
-Matching package dependencies can activate supported framework and test
-domains. Enabling an entire rule group does not enable domain-specific rules.
+`--staged` selects paths from Git's index and checks their working-tree contents,
+including unstaged edits. `--changed` filters Git's changed paths to files present
+under the current directory.
 
-Budget extra runtime for `project` and `types`. Both scan the project, and
-project analysis can trigger a full scan including `node_modules`. Use `!!`
-only when the analyzer must not read a subtree at all.
+Repeat `--reporter` to combine outputs. Place `--reporter-file` immediately after
+the reporter whose output should go to that file.
 
-## Configure assists independently
-
-Assists are source actions without diagnostics. Give them their own scope and
-action policy.
-
-```json
-{
-  "assist": {
-    "includes": ["src/**"],
-    "actions": { "source": { "recommended": true } }
-  }
-}
+```sh
+biome ci --reporter=default --reporter=sarif --reporter-file=biome-results.sarif
 ```
 
-Use assists for import/export organization and structural sorting. Remember
-that `source.fixAll.biome` does not organize imports when
-`source.organizeImports.biome` is disabled. Select lint rules and assist
-actions for `check` or `ci` with repeatable `--only` and `--skip` filters.
+Use `--reporter=concise` for one line per diagnostic. `--max-diagnostics=none`
+shows all diagnostics with the default reporter; nondefault reporters lift the
+cap regardless of that flag. `biome ci` automatically enables the GitHub reporter
+on GitHub Actions.
 
-## Control fixes and suppressions
+## Domains, type analysis, and editor navigation
 
-An object-form rule configuration must include `level`. Its optional `fix`
-field can be `none`, `safe`, or `unsafe` to override action applicability.
-Applying fixes through `biome check` also formats the result.
+Set a `linter.domains` entry to `"recommended"` for recommended non-nursery rules,
+`"all"` to include nursery rules, or `"none"` to disable the domain.
+Declared dependencies can activate domains automatically. React and Solid
+domain rules can conflict.
 
-Use dependency-specific suppression comments when only one hook dependency is
-wrong. Use `// biome-ignore-all` for a whole file, or pair
-`// biome-ignore-start` with `// biome-ignore-end` for a range. CSS and GraphQL
-diagnostics also provide suppression actions.
+The `project` domain enables module-graph analysis; `types` also enables type
+inference. JavaScript and TypeScript projects can run type-aware lint rules
+without installing the `typescript` package. With project rules enabled, the
+scanner covers the entire project. Lint rules that read `package.json` use the
+manifest of the package containing the file being linted.
 
-## Choose language coverage explicitly
+Go-to-definition is disabled by default. Enable it in the extension settings for
+your editor to let the language server scan the project and build its module
+graph for navigation. Inline editor settings override the project configuration;
+CLI runs still use the project configuration.
 
-CSS and GraphQL formatting and linting run by default and can be disabled per
-language. Enable full HTML-like parsing when Vue, Svelte, or Astro template
-analysis is required. Plain HTML interpolation, Vue syntax in `.html`,
-embedded JavaScript template snippets, and specialized CSS syntax have
-separate parser or experimental switches.
+Pass `--watch` to `lint`, `format`, or `check` to refresh diagnostics as files
+change. Watch mode is read-only and incompatible with `--fix` and `--write`.
+Use `--profile-rules` with `lint` or `check` for timing and invocation counts for
+lint rules, Assist actions, and GritQL plugins; execution time excludes syntax-tree queries.
 
-Expect `.module.css` to enable CSS Modules syntax automatically. Enable the
-Tailwind parser switch when its directives are present. Treat SVG as both a
-formatted and linted language.
+## Formatting and framework support
 
-Read [Languages and frameworks](references/languages-and-frameworks.md) before
-retaining old overrides that disable template linting; fuller framework
-analysis may make those workarounds unnecessary.
+`formatter.expand` controls array and object expansion: `"auto"` preserves an
+object's newline before its first property and keeps arrays on one line if they
+fit; `"always"` expands both; `"never"` keeps them on one line when they fit.
+`package.json` uses `"always"` by default. Language-specific settings can use
+`javascript.formatter.expand` or `json.formatter.expand`.
 
-## Run focused checks
+`formatter.trailingNewline` defaults to `true`; set it to `false` to remove the
+final newline. Language-specific settings can override it. Use
+`formatter.delimiterSpacing: true` for spaces inside supported delimiters in
+JavaScript, CSS, JSON, and GraphQL; affected delimiters depend on the language.
 
-Use repeatable `--only` and `--skip` selectors for rules, groups, domains,
-assist actions, and plugins. `--skip` wins when selectors overlap.
+Set `html.experimentalFullSupportEnabled` for experimental parsing, formatting,
+and linting of Vue, Svelte, and Astro components, including embedded languages.
+With it off, analysis extracts only JavaScript or TypeScript. Embedded scripts
+and styles use their language-specific formatter settings.
 
-```shell
-biome check --only=suspicious/noDebugger src
-biome ci --skip=project src
-```
+Enable `javascript.experimentalEmbeddedSnippetsEnabled` for embedded-language
+parsing and formatting, including CSS-in-JS and supported GraphQL templates.
+The language reference records template tags, framework syntax, and exceptions.
 
-Use `--staged` to select paths from the Git index, but remember that Biome
-reads the working-tree contents of every selected file. Use read-only `--watch`
-with `lint`, `format`, or `check`; do not combine watch mode with `--write` or
-`--fix`.
+## Suppressions and lint plugins
 
-## Select reporters and diagnostics
+Use `biome-ignore-all` to suppress a lint rule or the formatter for an entire
+file. Bound a suppression with `biome-ignore-start` and `biome-ignore-end`, or
+omit the end comment to extend it to EOF.
 
-Repeat `--reporter` to produce multiple outputs. Place `--reporter-file` next
-to the reporter whose output it should capture.
+List a `.grit` file in the top-level `plugins` array to run it with `biome lint`
+and `biome check`. Use an object with `path` and `includes` for path-scoped plugins.
+`register_diagnostic` takes a matched node as `span` and diagnostic text as
+`message`; optional `severity` defaults to `error`.
 
-```shell
-biome ci --reporter=default --reporter=rdjson \
-  --reporter-file=./reports/report.json
-```
-
-Choose among terminal, concise, summary, JSON, GitHub, GitLab, JUnit,
-Checkstyle, RDJSON, and SARIF formats. Any non-default reporter lifts the
-diagnostic cap; use `--max-diagnostics=none` to lift it for the default
-reporter.
-
-Do not infer success from visible warning counts alone. Diagnostic-level
-filtering, enforced assist violations, standard-input behavior, and
-`lint --write` or `--fix` have distinct exit semantics.
-
-## Add GritQL safely
-
-Single-quote shell queries containing GritQL backticks. Define reusable
-patterns, predicates, and functions where useful. Load lint plugins from
-top-level `plugins`, scope them with `includes`, and call
-`register_diagnostic(...)` to report findings.
-
-Plugin rewrites must be classified `safe` or `unsafe`; unclassified fixes are
-unsafe. Apply unsafe rewrites only with the unsafe CLI option. Select the
-plugin language explicitly for CSS or JSON instead of assuming JavaScript.
-
-Read [GritQL search and plugins](references/gritql-search-and-plugins.md) before
-authoring syntax-node patterns or cross-language transformations.
-
-## Validate changes
-
-Run the command used by CI after changing configuration. When analysis is
-slow, use `--profile-rules` to inspect lint-rule, assist, and per-plugin timing.
-When a daemon differs from the CLI, compare LSP-only configuration, workspace
-roots, watcher mode, logging, and configuration paths before changing project
-rules.
+Use `=>` for plugin rewrites. Plugin fixes default to `fix_kind = "unsafe"` and
+require `--write --unsafe`; mark a fix `"safe"` to apply it with `--write` alone.

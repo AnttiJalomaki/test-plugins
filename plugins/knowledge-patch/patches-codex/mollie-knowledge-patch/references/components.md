@@ -1,8 +1,11 @@
 # Mollie Components
 
-## Private-beta Mollie.js v2 component types
+## Wero online payments
 
-The old `ComponentType` values for Card and Express components in the
-private-beta Mollie.js v2 are deprecated.
+From `2026-12-mollie-documentation`:
 
-Those component types are being renamed ahead of public release.
+Components supports Wero for online payments in the Netherlands,
+Germany, Belgium, and Luxembourg.
+
+Existing Components integrations can offer it without additional
+integration work.

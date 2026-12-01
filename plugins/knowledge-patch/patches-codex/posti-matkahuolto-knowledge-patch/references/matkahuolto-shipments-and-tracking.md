@@ -1,236 +1,145 @@
 # Matkahuolto shipments and tracking
 
-## Shipment endpoint and envelope
+## Shipment interface removals
 
-Send `MHShipmentRequest` XML with `Content-Type: text/xml` to
-`https://extservices.matkahuolto.fi/mpaketti/mhshipmentxml`. Use the
-`extservicestest` host for testing. `UserId` is the supplied account number
-without leading zeroes.
+Version 2.24 removed cash-on-delivery fields, shipment-root ADR codes, and special handover fields. Earlier removals include special handling `K03` in 2.15 and obsolete products `10`, `70`, and `72` in 2.22.
 
-One request may contain multiple `Shipment` elements. Their labels are returned
-in one PDF.
+## Shipment submission and recipient contact data
+
+Shipment data can be sent by API call or by file transfer, and EDI messages can use XML or CSV. Include sender and recipient details and collect at least one recipient contact for arrival notifications, either a mobile phone number or an email address.
+
+## Shipment request and operations
+
+Post a raw `MHShipmentRequest` body as `text/xml` to `https://extservices.matkahuolto.fi/mpaketti/mhshipmentxml` or the test URL `https://extservicestest.matkahuolto.fi/mpaketti/mhshipmentxml`. Put `UserId` (the account number without leading zeros), `Password`, and `Version` at the root before the `Shipment` elements. The v2.24 specification's examples use wire `Version` `2.0`.
+
+Each `Shipment` uses `ShipmentType` `N` for normal (the documented default), `A` for activation-code shipments, or `R` for returns. `MessageType` is `N` to create, `C` to change, or `D` to delete. Leave `ShipmentNumber` blank on creation to have the service assign it. The required shipment fields also include `Weight` (kg), `Packages` (integer), `SenderId`, `ReceiverName1`, `ReceiverPostal`, `ReceiverCity`, and `ProductCode`. Use `DD.MM.YYYY` for `ShipmentDate` and a decimal point for `Weight` and shipment-level `Volume` (m³).
 
 ```xml
 <MHShipmentRequest>
-  <UserId>9430023</UserId>
-  <Password>456</Password>
+  <UserId>1234567</UserId>
+  <Password>YOUR_PASSWORD</Password>
   <Version>2.0</Version>
   <Shipment>
     <ShipmentType>N</ShipmentType>
     <MessageType>N</MessageType>
-    <Weight>1.23</Weight>
+    <Weight>1.25</Weight>
     <Packages>1</Packages>
-    <SenderId>9430023</SenderId>
-    <ReceiverName1>Receiver</ReceiverName1>
+    <SenderId>1234567</SenderId>
+    <ReceiverName1>Example Customer</ReceiverName1>
+    <ReceiverAddress>Hämeenkatu 1</ReceiverAddress>
     <ReceiverPostal>33100</ReceiverPostal>
-    <ReceiverCity>TAMPERE</ReceiverCity>
-    <ProductCode>80</ProductCode>
+    <ReceiverCity>Tampere</ReceiverCity>
+    <ReceiverContactNumber>0501234567</ReceiverContactNumber>
+    <PayerCode>S</PayerCode>
+    <ProductCode>34</ProductCode>
   </Shipment>
 </MHShipmentRequest>
 ```
 
-`ShipmentType` is `N` for normal/default, `A` for activated, or `R` for return.
-`MessageType` is `N` for new, `C` for change, or `D` for delete. An empty
-`ShipmentNumber` is allocated by the service. Dates use `DD.MM.YYYY`, counts
-are integers, and decimal values require a dot.
+## Shipment address and delivery routing
 
-## Required, routing, payer, and package fields
+Use `SenderAddress2` and `ReceiverAddress2` for details such as floor and door number, and country codes in `SenderCountry` and `ReceiverCountry`. Put notification contacts in `ReceiverContactNumber` and `ReceiverEmail`. `ReceiverLanguage` accepts `FI`, `SV`, or `EN`. For pickup-point delivery, send the selected office's `Id` and `Name` as `DestinationPlaceCode` and `DestinationPlaceName`.
 
-Mandatory shipment fields are:
+For post-box delivery, the request fields are `Terminal`, `RouteNumber`, `RouteName`, `DeliveryPointId`, `Transport`, `Location`, and `AddressSequence`. `DeliveryPinCode` carries a delivery PIN.
 
-- shipment type and message type;
-- weight and package count;
-- sender account;
-- receiver name, postal code, and city; and
-- product code.
+## Shipment, pickup, and delivery payers
 
-A payer account must always be represented by `SenderId`, `ReceiverId`, or
-`PayerId`. `PayerCode` is `S`, `R`, or `O`; `O` makes `PayerId` mandatory.
+`PayerCode` selects `S` (sender), `R` (receiver), or `O` (other). Always supply the corresponding payer account in `SenderId`, `ReceiverId`, or `PayerId`. `Pickup` and `Delivery` each take `Y` or `N` and default to `N`. Their separate `PickupPayer` and `DeliveryPayer` fields accept `S` or `R` and default to `S`. Use `PickupRemarks` and `DeliveryRemarks` for service-specific instructions.
 
-Pickup-point selection supplies `DestinationPlaceCode` and
-`DestinationPlaceName`. Receiver language is `FI`, `SV`, or `EN`.
+## Shipment products and checkout visibility
 
-`Pickup` and `Delivery` default to `N`. Their payer fields accept `S` or `R`
-and default to `S`. `PackageType` accepts `FIN`, `EUR`, `HP`, `RC`, or `SP`.
+Send the numeric code in `ProductCode`. Use these mappings for checkout and fulfillment.
 
-## Products, labels, and special handling
+- `34` Kotijakelu and `37` XXS-luukkujakelu use the checkout name “Matkahuolto kotiinkuljetus”. `57` Lavarahti uses “Matkahuollon kotiinkuljetus kotipihaan”.
+- `80` Lähellä-paketti and `84` XXS use “Matkahuolto pakettipiste tai -automaatti”.
+- `95` Ulkomaan Lähellä-paketti uses “Matkahuolto parcel point or parcel locker”. `97` Ulkomaan Kotijakelu uses “Matkahuolto home delivery”.
+- Keep `30` Jakopaketti (daytime business delivery), `58` Rahti, `81` Asiakaspalautus (domestic return), `91` Ulkomaan Asiakaspalautus (international return), and `96` Ulkomaan Jakopaketti (international daytime business delivery) out of consumer checkout.
 
-Product codes are:
+## Label format and shipment reply
 
-| Code | Product |
-| --- | --- |
-| `30` | Jakopaketti |
-| `34` | Kotijakelu |
-| `37` | XXS-luukkujakelu |
-| `57` | Lavarahti |
-| `58` | Rahti |
-| `80` | Lähellä-paketti |
-| `81` | Asiakaspalautus |
-| `84` | XXS |
-| `91` | Ulkomaan Asiakaspalautus |
-| `95` | Ulkomaan Lähellä-paketti |
-| `96` | Ulkomaan Jakopaketti |
-| `97` | Ulkomaan Kotijakelu |
+`DocumentType` defaults to an A5 label. Send `10X15` for a 100 × 150 mm label or `NO` to suppress the label. With multiple `Shipment` elements in one version-`2.0` request, `MHShipmentReply` puts all labels into a single Base64-encoded `ShipmentPdf`. The reply examples spell the filename element `PdfName`.
 
-`DocumentType=NO` suppresses a label. `10X15` returns a 100×150 mm label. The
-default is A5.
+Read `ShipmentNumber` and `SenderReference` from each reply `Shipment`. Activation-code shipments also return `ActivationCode` inside that element. The examples declare ISO-8859-1 for the reply XML.
 
-Comma-separate multiple `SpecialHandling` values:
+## Special handling codes
 
-| Code | Meaning |
-| --- | --- |
-| `K02` | Large |
-| `K04` | Handle with care |
-| `K06` | Delivery without signature |
-| `HL` | Hand over in person |
-| `SP1` | Postpone timeout return seven days |
-| `VA` | Dangerous goods with `DangerousGoodsRow` |
-| `LQ` | Limited quantity |
-| `SET` | Pre-delivery call |
+Use a comma-separated `SpecialHandling` value such as `<SpecialHandling>K04,K06</SpecialHandling>`. The v2.24 table lists `K02` for a large shipment, `K04` for handle with care, `K06` for delivery without signature, `HL` for handover in person, `SP1` to postpone timeout return for seven days, and `SET` for a pre-delivery call. Use `VA` with `DangerousGoodsRow` or `LQ` for limited quantities in place of legacy ADR code `E01`. The revision history records `JPL` for post-box delivery and `SD` for same-day delivery.
 
-`E01` is the old ADR code and should be replaced by `VA` or `LQ`. The version
-history also assigns `SD` to same-day delivery, although the current code table
-omits it.
+## Package types and parcel identifiers
 
-## Parcel, customs, and dangerous-goods nesting
-
-A shipment permits at most five `ShipmentRow` parcel records. If the caller
-supplies `ShipmentNumber`, add one row for every `PackageId`. Each row may carry
-dimensions, at most five customs `GoodsRow` records, and at most three
-`DangerousGoodsRow` records.
+Set shipment-level `PackageType` to `FIN` (FIN pallet), `EUR` (EUR pallet), `HP` (half pallet), `RC` (roller cage), or `SP` (special pallet). A shipment has a maximum of five parcels. If you supply `ShipmentNumber` yourself, add a `ShipmentRow` containing the corresponding `PackageId` for each parcel.
 
 ```xml
 <ShipmentRow>
   <PackageId>MA0183085940000000001</PackageId>
+  <Weight>1.25</Weight>
+  <Length>25</Length>
+  <Width>20</Width>
+  <Height>10</Height>
+</ShipmentRow>
+```
+
+Parcel `Weight` is in kilograms and `Length`, `Width`, and `Height` are in centimetres. The v2.24 table labels parcel-level `Volume` with `kg`, leaving that field's intended unit unclear. The shipment-level unit is m³.
+
+## Customs data
+
+Set `CurrencyCode` for customs value and use `CustomsType` `COMMODITY`, `DOCUMENT`, `SAMPLE`, or `GIFT` at shipment level. `CustomsStatus` accepts `UNCLEARED`, `TRANSIT`, `CLEARANCE`, or `CLEARED`. The parties have `SenderBusinessCode`, `SenderCustomsCode`, `ReceiverBusinessCode`, and `ReceiverCustomsCode` fields.
+
+For customs clearance, put up to five `GoodsRow` elements inside each parcel's `ShipmentRow`. `CustomsValue` and `NetWeight` use two decimal places, and `CountryOfOrigin` is a country code.
+
+```xml
+<ShipmentRow>
   <GoodsRow>
     <GoodsDescription>Goods 1</GoodsDescription>
-    <Quantity>1</Quantity>
-    <CustomsValue>15.00</CustomsValue>
+    <Quantity>5</Quantity>
+    <CustomsValue>185.00</CustomsValue>
     <NetWeight>2.65</NetWeight>
-    <CountryOfOrigin>FI</CountryOfOrigin>
+    <CountryOfOrigin>CN</CountryOfOrigin>
     <CommodityCode>1122334455</CommodityCode>
   </GoodsRow>
 </ShipmentRow>
 ```
 
-Customs values use `CurrencyCode`. `CustomsType` is `COMMODITY`, `DOCUMENT`,
-`SAMPLE`, or `GIFT`. `CustomsStatus` is `UNCLEARED`, `TRANSIT`, `CLEARANCE`, or
-`CLEARED`.
+## Dangerous-goods declarations per parcel
 
-Dangerous-goods rows contain:
+For each affected parcel, place up to three `DangerousGoodsRow` elements directly in its `ShipmentRow`. Supply `UNCode` without the `UN` prefix. The row fields include `AdrDescription`, `AdrTechnicalName`, `AdrClass`, `AdrType`, `AdrPackageGroup`, and subsidiary risks `AdrAdditionalClass1` and `AdrAdditionalClass2`. `AdrWeight` is in kilograms and `AdrVolume` is in litres, both with two decimal places.
 
-- a four-digit `UNCode` without the `UN` prefix;
-- description and technical name;
-- ADR class, type, and package group;
-- weight and volume in liters; and
-- up to two subsidiary-risk classes.
+## Shipment errors and deletion confirmation
 
-## Fields removed in shipment XML 2.24
+Read `ErrorNbr` and `ErrorMsg` at reply level and inside any `Shipment` element, where `ShipmentNumber` and `SenderReference` identify the affected entry. For a delete (`MessageType=D`), the error-shaped reply with `ErrorNbr=0` confirms success.
 
-Do not send COD fields, shipment- or root-level ADR codes, or special-handover
-fields. Dangerous-goods data belongs at parcel level in `DangerousGoodsRow`.
+- `1001` login failed, `1002` wrong user ID, `1003` missing required information, `1004` other request error, `1005` system error.
+- `1006` excessive weight, `1007` or `1016` excessive parcel count, `1008` invalid shipment number, `1009` invalid parcel number, `1010` invalid shipment type, `1011` invalid message type, `1012` invalid product, `1013` invalid destination, `1014` excessive volume, `1018` invalid decimal separator.
+- `1019` product unavailable to cash payer, `1021` additional service unavailable for product, `1022` customs clearance already defined, `1023` invalid dangerous-goods UN code, `1024` too many dangerous-goods rows on one parcel. The error list also includes legacy cash-on-delivery codes `1015` (amount exceeds limit), `1017` (product disallows COD), and `1020` (pickup point disallows COD).
 
-## Shipment replies
+## XML shipment requests and address labels
 
-`MHShipmentReply` correlates each result with `ShipmentNumber` and
-`SenderReference`. It includes `ActivationCode` for activated shipments and
-carries the base64 PDF in `ShipmentPdf` with `PdfName`.
+Send the XML request by HTTPS POST. A successful response is XML containing the PDF address label, which the sender prints and attaches to the consignment. [Shipment XML specification v2.24](https://assets.ctfassets.net/lt6mvg8ztynj/2OaL3fp2yKgDiO7c1PVldB/b81f579f6631aedefea1189d9c368ffe/MHShipmentXML_EngV2.24.pdf) · [Example XML response](https://assets.ctfassets.net/lt6mvg8ztynj/4HQB6wQfTrw5sn5k3xLeeb/fe254287798dbef3f45b3e6c72f1c8f4/malli_vastaus.xml) · [A5 sample label](https://assets.ctfassets.net/lt6mvg8ztynj/6UDDcOyFkMmbVHiz1R92kC/24b1e73e4637fb26df2a58edf6263709/testLabelA5.pdf) · [A6 sample label](https://assets.ctfassets.net/lt6mvg8ztynj/42D881XXl4H1AzvLtr663o/e9b0eb80a107c73d8b45baa6c35a9923/testLabelA6.pdf)
 
-A successful delete is represented unusually as an error-form reply whose
-`ErrorNbr` is `0`.
+## Storefront tracking
 
-Errors may be top-level or nested under a shipment:
+A merchant can display carrier-provided tracking information on its own storefront. [Tracking specification v1.3](https://assets.ctfassets.net/lt6mvg8ztynj/4q2klO2hq6XX3QvBDhmsAb/d919607de1c886788be4dc7c52d811b3/MHTracking_EngV1.3.pdf)
 
-| Code | Meaning |
-| --- | --- |
-| `1001` | Login |
-| `1002` | User ID |
-| `1003` | Mandatory data |
-| `1004` | Request |
-| `1005` | System |
-| `1006` | Weight |
-| `1007`, `1016` | Parcel count |
-| `1008` | Shipment number |
-| `1009` | Parcel number |
-| `1010` | Shipment type |
-| `1011` | Message type |
-| `1012` | Product |
-| `1013` | Destination |
-| `1014` | Volume |
-| `1015` | COD sum |
-| `1017` | COD/product |
-| `1018` | Decimal separator |
-| `1019` | Product/cash payer |
-| `1020` | COD/pickup point |
-| `1021` | Additional service/product |
-| `1022` | Customs already defined |
-| `1023` | Invalid `UNCode` |
-| `1024` | Too many dangerous-goods rows |
+## Tracking query parameters and formats
 
-## Tracking request and format
+Use HTTP Basic authentication with tracking credentials to GET `https://extservices.matkahuolto.fi/mpaketti/public/tracking` or `https://extservicestest.matkahuolto.fi/mpaketti/public/tracking` for your own shipments. Send up to ten comma-separated shipment or parcel identifiers in `ids`, or supply at least one of the time bounds `from` and `to` in date-time form such as `2018-01-11T11:47:30`. A request without any of these selectors fails with HTTP 400. XML is the default response. Send `Accept: application/json` for JSON.
 
-GET `https://extservices.matkahuolto.fi/mpaketti/public/tracking` with HTTP Basic
-authentication. The test host is `extservicestest.matkahuolto.fi`.
-
-`ids` is a comma-separated list of at most ten shipment or parcel IDs. `from`
-and `to` use date-time values such as `2018-01-11T11:47:30`. Supply IDs or
-time-range input.
-
-```http
-GET /mpaketti/public/tracking?ids=MH302164795FI&from=2018-01-11T11:47:30&to=2018-01-11T13:47:30
-Accept: application/json
+```sh
+curl --user 'USER:PASSWORD' --header 'Accept: application/json'   'https://extservices.matkahuolto.fi/mpaketti/public/tracking?ids=MH302164795FI,MH302164795F3'
 ```
 
-XML is the default response. `Accept: application/json` selects JSON.
+## Tracking event fields
+
+XML puts `Event` elements inside `MHTrackingEvents`. Each event has a unique `EventId` and can carry `ShipmentNumber`, `ParcelNumber`, `SenderReference`, `EventCode`, `EventTime` (the example includes a UTC offset), `EventPlace` (city), `OfficeCode` (office identifier), and `Remarks`. `Signature` is the receiving person's name for handover events `60` and `61`. `ReturnShipmentNumber` is populated for an uncollected return (`70`).
 
 ## Tracking event codes
 
-| Code | Meaning |
-| --- | --- |
-| `02` | Advance notice |
-| `08` | Picked up from sender |
-| `10` | Received at departing parcel point |
-| `12` | Consolidated |
-| `15` | Received for carriage |
-| `25` | Loaded for main transport |
-| `35` | Received at destination terminal |
-| `40` | Waiting for delivery loading |
-| `41` | Waiting for parcel-point loading |
-| `45` | Loaded for delivery |
-| `46` | Loaded for parcel-point delivery |
-| `47` | Delivered to parcel point |
-| `48` | Received at parcel point |
-| `50` | Ready for collection |
-| `55` | First notification |
-| `56` | Second notification |
-| `57` | Manual notification |
-| `60` | Handed to recipient |
-| `61` | Handed to proxy |
-| `62` | Handover cancelled |
-| `65` | COD paid to sender |
-| `70` | Returned uncollected |
-| `97` | Unsuccessful delivery attempt |
-| `104` | Deviation added |
+Preserve the leading zeroes in `02` and `08` when mapping event codes. In particular, distinguish delivery to the point (`47`), receipt at the point (`48`), and readiness for customer collection (`50`).
 
-## Tracking replies and errors
+- `02` electronic advance notice received, `08` picked up from sender, `10` received at departing parcel point, `12` consolidated, `15` received for carriage, `25` loaded for main transport, `35` received at destination terminal.
+- `40` waiting to be loaded for delivery, `41` waiting to be loaded for parcel point, `45` loaded for delivery, `46` loaded for delivery to parcel point, `47` delivered to parcel point, `48` received at parcel point, `50` ready for collection.
+- `55` first arrival notification, `56` second arrival notification, `57` manual arrival notification, `60` handed to recipient, `61` handed to proxy, `62` handover cancelled, `65` COD paid to sender, `70` returned uncollected, `97` delivery attempt unsuccessful, `104` deviation added (introduced in tracking v1.3).
 
-Each event contains `EventId`, shipment and parcel numbers, sender reference,
-code, timestamp, place, office code, and remarks. `Signature` appears only for
-codes `60` and `61`; `ReturnShipmentNumber` appears only for code `70`.
+## Tracking errors and empty results
 
-A valid query with no matching events returns an empty message rather than an
-error.
-
-Tracking errors combine HTTP status and application code:
-
-| HTTP / code | Meaning |
-| --- | --- |
-| `400/10` | Missing parameter |
-| `400/11` | Invalid date |
-| `400/12` | More than ten IDs |
-| `400/13` | Excessive time range |
-| `401/50` | Authentication failure |
-| `405/60` | Non-GET method |
-
-XML error payloads use an `Error` group containing `EventId`, `ErrorCode`, and
-`ErrorText`.
+An XML error response uses `MHTrackingEvents/Error` entries with `EventId`, `ErrorCode`, and `ErrorText`. HTTP `400` maps to `10` for a missing selector, `11` for invalid date format, `12` for more than ten identifiers, or `13` for too large a time range. HTTP `401` maps to `50` for failed authentication and `405` to `60` for a method other than GET. A valid query with no matching events returns an empty result.

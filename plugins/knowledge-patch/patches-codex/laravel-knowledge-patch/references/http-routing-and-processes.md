@@ -1,187 +1,344 @@
 # HTTP, Routing, Requests, and Processes
 
-HTTP client behavior, requests and responses, routing, rate limits, URLs, pagination, and processes.
+## Route matching, bindings, and listings
 
-## Carbon intervals for process timeouts (13.0.0)
+### Duplicate route names
 
-Pending process timeouts accept `CarbonInterval` values in addition to numeric durations.
+(`12.0-upgrade`)
 
-```php
-Process::timeout(CarbonInterval::seconds(30))->run('php artisan report:build');
-```
+When multiple routes share a name, uncached name lookup now selects the first registered route, matching cached routing. This changes which route calls such as `route('dashboard')` resolve to if they relied on a later registration.
 
-## Conditional CORS bypasses (2026-01)
+### Domain route priority
 
-`HandleCors::skipWhen()` accepts a callback for exempting selected requests from CORS handling.
+(`13.0-upgrade`)
 
-## Controller middleware exclusions (2026-07)
+Routes with an explicit domain take matching precedence over routes without a domain, even if the non-domain routes were registered first.
 
-Controllers can use the `WithoutMiddleware` attribute to declare middleware exclusions.
+### Filtering route listings by middleware
 
-## Current-page URLs in paginator output (2025-05)
+(`2025-11`)
 
-Serialized paginator data now includes `current_page_url`, so API consumers no longer need to reconstruct the URL from `path` and `current_page`.
+Run `php artisan route:list --middleware=auth` to list routes that use the specified middleware.
 
-## Custom server-sent events (2025-03)
+### Source locations for closure routes
 
-`response()->eventStream()` now supports custom event names and start messages, allowing a stream to identify event types and send an initial message.
+(`2026-03-laravel-12`)
 
-## Defaults for fluent request data (2025-11)
+`php artisan route:list` shows the source file and line number for closure routes.
 
-`Request::fluent()` accepts a default value for a missing input key.
+### Route binding fields in Artisan
 
-```php
-$filters = $request->fluent('filters', ['sort' => 'created_at']);
-```
+(`13.0.0`)
 
-## Defaults when retrieving enum input (2025-05)
+`php artisan route:list` displays custom binding fields for routes with parameters such as `{post:slug}`.
 
-Enum retrieval from request data accepts a default enum value when the key is absent or does not yield an enum: `$request->enum('status', Status::class, Status::Draft)`.
+### Route metadata
 
-## Deferred HTTP batches (2025-10)
+(`2026-06`)
 
-HTTP client batches provide `defer()`, allowing a batch to be scheduled for deferred execution instead of being sent immediately.
+Routes can carry application-defined metadata that code handling the route can read.
 
-## Deprecated request getter (2026-02)
+### EncodedParameter backport
 
-`Illuminate\Http\Request::get()` is deprecated; use an accessor for the intended input source, such as `input()` or `query()`.
+(`2026-10-laravel-framework-release-notes`)
 
-## Domain route precedence (13.0-upgrade)
+Laravel 12.70 backports `EncodedParameter`, making it available to applications that also support Laravel 12.
 
-Routes with explicit domains are now matched before routes without domains, regardless of their registration order. Applications relying on the previous precedence should review overlapping domain and non-domain routes.
+## Controller and application middleware
 
-## Duplicate route-name precedence (12.0-upgrade)
+### Controller middleware and authorization attributes
 
-Cached and uncached routing now agree when routes share a name: the first registered route wins. Uncached routing previously selected the last registered route.
+(`13.0.0`)
 
-## Fluent asynchronous HTTP requests (2025-12)
-
-`PendingRequest` HTTP methods may now return promises, and pools use `FluentPromise` for cleaner chaining. `Pool` and `Batch` also expose `newRequest()` for constructing requests within those coordinators.
-
-## HTTP client lifecycle hooks (2025-12)
-
-`PendingRequest` adds `withRequestContext()`, and the HTTP client can run callbacks after building a response, providing explicit request-context and post-construction extension points.
-
-## HTTP pool and batch concurrency (2025-10)
-
-`Http::pool()` and `Http::batch()` support concurrency control, allowing callers to bound the number of simultaneous outgoing requests.
-
-## HTTP pool default concurrency (13.0.0)
-
-Pools created from `PendingRequest` now default to a concurrency of two; specify concurrency explicitly when a different limit is required.
-
-## HTTP query helpers (2026-07)
-
-The HTTP client provides `Http::query()`, while HTTP tests provide `query()` and `queryJson()` helpers for working with request query data.
-
-## HTTP request batches (2025-09)
-
-`Http::batch()` provides first-class batching for multiple outgoing HTTP requests, avoiding manual coordination when a set of client calls should be managed together.
-
-## HTTP response JSON flags (2026-01)
-
-HTTP client responses accept JSON decoding flags through `Response::json()`, including flags such as `JSON_BIGINT_AS_STRING` for preserving large integer values.
+Apply `#[Middleware]` to a controller or action. An action's `#[Authorize]` policy check can reference a route parameter by name.
 
 ```php
-$data = Http::get($url)->json(flags: JSON_BIGINT_AS_STRING);
+use App\Models\Comment;
+use App\Models\Post;
+use Illuminate\Routing\Attributes\Controllers\Authorize;
+use Illuminate\Routing\Attributes\Controllers\Middleware;
+
+#[Middleware('auth')]
+class CommentController
+{
+    #[Middleware('subscribed')]
+    #[Authorize('create', [Comment::class, 'post'])]
+    public function store(Post $post)
+    {
+        // Store the comment.
+    }
+}
 ```
 
-## HTTP response override signatures (13.0-upgrade)
+(`laravel-13-framework-changelog-part-002`)
 
-Custom HTTP client response classes must keep overrides compatible with the newly declared callback parameters.
+Use `middleware` as the named argument to the controller attribute, for example `#[Middleware(middleware: 'auth')]`.
+
+(`2026-04`)
+
+Child controllers inherit middleware declared with `#[Middleware]` on their parent controller.
+
+(`2026-05`)
+
+Middleware declared with `#[Middleware]` now combines with existing controller middleware, so existing declarations still apply when you add attributes.
+
+### Controller middleware exclusions
+
+(`2026-07`)
+
+Use `#[WithoutMiddleware]` on a controller action to remove route middleware that would otherwise apply to that action.
 
 ```php
-public function throw($callback = null);
-public function throwIf($condition, $callback = null);
+#[\Illuminate\Routing\Attributes\Controllers\WithoutMiddleware('throttle:api')]
+public function index(): array
+{
+    return ['reports' => []];
+}
 ```
 
-## JSON-preferred health responses (2026-04)
+### Disabling guest redirects
 
-The built-in health route supports JSON responses, and the application builder provides `prefersJsonResponses()` for selecting JSON-preferred response behavior.
+(`2026-04`)
 
-## JSON-serializable URIs (2025-07)
+Pass `$middleware->redirectGuestsTo(null)` in middleware configuration to disable redirects for unauthenticated requests.
 
-`Illuminate\Support\Uri` now implements `JsonSerializable`, so URI instances can be passed directly to JSON encoders and JSON responses.
+### Conditional CORS handling
 
-## Macroable invoked processes (2026-06)
+(`2026-01`)
 
-`InvokedProcess` is now macroable, allowing applications to add project-specific helpers to invoked process instances.
+Register `HandleCors::skipWhen(fn ($request) => $request->is('internal/*'))` to bypass the middleware for matching requests.
 
-## Macroable rate limiting (2026-07)
+### JSON response preference during bootstrap
 
-`RateLimiter` is macroable, allowing applications to add project-specific rate-limiter helpers.
+(`2026-04`)
 
-## Macroable URIs (2025-04)
+Call `->prefersJsonResponses()` on the application builder in `bootstrap/app.php` to prefer JSON responses.
 
-`Illuminate\Support\Uri` now supports the `Macroable` extension mechanism, so applications may register custom URI operations with `Uri::macro()`.
+### Middleware for stale database reads
 
-## Nested request merging (12.0-upgrade)
+(`2026-10-laravel-framework-release-notes`)
 
-`Request::mergeIfMissing()` now interprets dot notation as a nested array path. A key such as `'user.last_name'` therefore populates nested `user` data instead of creating a literal top-level dotted key.
+In 13.38, apply `PreventStaleDatabaseReads` middleware where reads need protection from replica lag in a read/write database setup.
 
-## Normalized HTTP connection exceptions (2025-06)
+### Middleware replacement and relative placement
 
-SSL certificate and connection failures from the HTTP client no longer leak as Guzzle exceptions; they are exposed through Laravel's HTTP client exception abstraction.
+(`2026-11-laravel-framework-release-notes`)
 
-## Page numbers in paginator links (2025-08)
+In 13.40, the application middleware configurator's `$middleware->replace()` accepts an array of replacements.
 
-Serialized paginator link entries now include a `page` field, giving API clients a numeric page value without having to parse it from each link URL.
+(`2026-11-laravel-framework-release-notes`)
 
-## Parameter-name route injection (2026-06)
+In 13.40, use `$middleware->insertBefore()` or `$middleware->insertAfter()` to place middleware relative to an existing entry.
 
-`RouteParameter` can use the name of its attributed parameter, so route injection does not always need a separately repeated parameter name.
+## Input access and merging
 
-## Per-request HTTP exception truncation (2025-06)
+### Nested keys in request merging
 
-An individual pending HTTP request can set its `RequestException` message truncation limit instead of relying only on the shared default.
+(`12.0-upgrade`)
+
+`mergeIfMissing()` now treats dotted keys as nested paths. The following fills `last_name` inside `user` only when that field is missing.
 
 ```php
-Http::truncateExceptionsAt(240)->get($url)->throw();
+$request->mergeIfMissing(['user.last_name' => 'Otwell']);
 ```
 
-## PSR-compatible HTTP client (2026-06)
+### Default enum values for request input
 
-Laravel 13's HTTP client can be used directly as a PSR client, allowing integrations that require the PSR client contract to accept Laravel's client.
+(`2025-05`)
 
-## Recording non-faked HTTP requests (2025-03)
+Pass the fallback enum case as the third argument to `enum()`. For example, `$request->enum('status', OrderStatus::class, OrderStatus::Pending)` falls back to `Pending` when the input cannot resolve to a case.
 
-The HTTP client can record real requests without faking their responses, so tests and diagnostics can inspect traffic while it is still sent normally.
+### Defaults for fluent request input
+
+(`2025-11`)
+
+Pass a default as the second argument to `Request::fluent()`. For example, `$request->fluent('filters', ['sort' => 'created_at'])` wraps the default array in a `Fluent` object when `filters` is absent.
+
+### Wildcard exclusions from input trimming
+
+(`2025-12`)
+
+Pass wildcard field paths to the `TrimStrings` exclusions. In the middleware configuration callback in `bootstrap/app.php`, `$middleware->trimStrings(except: ['lines.*.text']);` preserves whitespace in every line's `text` field.
+
+### Request::get() deprecation
+
+(`2026-02`)
+
+Use `$request->input('status')` for submitted input or `$request->query('status')` for query parameters. `Request::get()` is deprecated.
+
+### Reading intervals from request data
+
+(`2026-03-laravel-12`)
+
+Use `$request->interval('duration')` to read duration input as a `CarbonInterval`.
+
+### Literal asterisks in merged input
+
+(`laravel-13-framework-changelog-part-001`)
+
+Starting in 13.27, asterisks in keys are literal when merging request input or URI query parameters. Merging a key containing `*` updates that literal key.
+
+### Strict input access
+
+(`2026-11-laravel-framework-release-notes`)
+
+In 13.40, `InteractsWithData` adds a `strict` flag for callers that need stricter type handling when retrieving input.
+
+## Responses and redirects
+
+### Named server-sent events
+
+(`2025-03`)
+
+Yield an `Illuminate\Http\StreamedEvent` from the `eventStream()` callback to set the event name that the client listens for. Yield it first to send an initial event.
 
 ```php
-Http::record();
-Http::get('https://example.test');
-$recorded = Http::recorded();
+return response()->eventStream(function () {
+    yield new \Illuminate\Http\StreamedEvent(event: 'ready', data: 'Import started');
+});
 ```
 
-## Request-aware after-response callbacks (2026-04)
+### Response factory contract
 
-After-response callbacks now receive the current request as an argument.
+(`13.0-upgrade`)
 
-## Response-aware rate limiting (2025-09)
+Custom implementations of `Illuminate\Contracts\Routing\ResponseFactory` must now provide the `eventStream` method.
 
-Rate limits can use an `after` callback to inspect the response and decide whether the completed request should count against the limit.
+### Same-origin redirects
+
+(`2025-10`)
+
+Call `redirect($destination)->enforceSameOrigin()` to restrict the redirect to the current request's origin.
+
+## HTTP methods and transport compatibility
+
+### PSR-18 HTTP client
+
+(`2026-06`)
+
+Laravel's HTTP client can serve as a `Psr\Http\Client\ClientInterface` for libraries that accept a PSR-18 client.
+
+### Outbound, test, and inbound HTTP QUERY requests
+
+(`2026-07`)
+
+Laravel 13.19 supports the HTTP `QUERY` method with a request body. Use `Http::query($url, ['status' => 'ready'])` for an outbound request and `$this->queryJson('/reports/search', ['status' => 'ready'])->assertOk()` in a feature test expecting JSON. The HTTP test client also provides `query()`.
+
+(`2026-10-laravel-framework-release-notes`)
+
+In 13.35, the router accepts the HTTP `QUERY` method. For example, `Route::match(['QUERY'], '/reports/search', SearchReportsController::class)` registers a search endpoint that accepts `QUERY` requests.
+
+### HTTP connection exceptions
+
+(`2025-06`)
+
+The HTTP client surfaces SSL certificate and connection failures as `Illuminate\Http\Client\ConnectionException`. Catch that type when handling transport failures from `Http`.
+
+### HTTP response override signatures
+
+(`13.0-upgrade`)
+
+Custom subclasses of `Illuminate\Http\Client\Response` must keep their overrides compatible with `throw($callback = null)` and `throwIf($condition, $callback = null)`.
+
+## HTTP callbacks, errors, and retries
+
+### Retries for HTTP middleware exceptions
+
+(`2025-04`)
+
+When using `Http::retry()`, exceptions thrown by HTTP middleware can now trigger another attempt under the configured retry policy.
+
+### Per-request HTTP exception truncation
+
+(`2025-06`)
+
+Set the response-body excerpt length for one request with `Http::truncateExceptionsAt(300)->get($url)->throw()`. This controls the message of the resulting `Illuminate\Http\Client\RequestException`.
+
+### Outgoing HTTP response callbacks and request access
+
+(`2025-12`)
+
+Register an `afterResponse()` callback on a pending HTTP client request to inspect its response after Laravel constructs it.
 
 ```php
-Limit::perMinute(60)
-    ->after(fn (Response $response) => $response->successful());
+Http::afterResponse(function ($response) {
+    logger()->info('Upstream response', ['status' => $response->status()]);
+
+    return $response;
+})->get('https://status.example.test');
 ```
 
-## Restricted route unserialization (2026-06)
+(`2026-04`)
 
-Routing unserialization now restricts the classes it may instantiate; custom serialized route values can no longer assume arbitrary classes will be restored.
+An HTTP client's `afterResponse()` callback receives the original request as its second argument. The request is available for logging or inspecting what was sent.
 
-## Retrying HTTP middleware exceptions (2025-04)
+### HTTP response JSON decoding flags
 
-HTTP client requests configured with `retry()` now retry when client middleware throws an exception instead of limiting retries to response and connection failures.
+(`2026-01`)
 
-## Route metadata (2026-06)
+Pass PHP JSON decoding flags to `$response->json(flags: JSON_BIGINT_AS_STRING)` to preserve integers outside PHP's integer range as strings.
 
-Routes can carry metadata, allowing application or tooling annotations to be associated with route definitions.
+### HTTP method in asynchronous retry callbacks
 
-## Safe malformed cursor decoding (2026-04)
+(`laravel-13-framework-changelog-part-001`)
 
-`Cursor::fromEncoded()` returns `null` for a malformed payload, so callers handling untrusted cursor input should null-check the result.
+In 13.25, asynchronous HTTP requests pass the HTTP method to the `retry()` callback. Retry policies can use the verb when deciding whether to repeat the request.
 
-## Wildcard trim exclusions (2025-12)
+## HTTP pools and batches
 
-`TrimStrings` middleware exclusions accept wildcard patterns, allowing one pattern to preserve matching nested inputs instead of enumerating every field.
+### HTTP batch dispatch, deferral, and result ordering
+
+(`2025-09`)
+
+`Http::batch()` groups concurrent HTTP requests and supports callbacks for batch outcomes. Schedule requests in the callback and call `send()` to dispatch the batch and get its responses.
+
+```php
+$responses = Http::batch(fn ($batch) => [
+    $batch->as('orders')->get('https://api.example.test/orders'),
+    $batch->as('inventory')->get('https://api.example.test/inventory'),
+])->send();
+```
+
+(`2025-10`)
+
+Call `->defer()` on a configured HTTP batch to dispatch it after the response is sent. Use the batch callbacks to handle its results.
+
+(`2025-10`)
+
+HTTP batch results now follow the order in which the requests were added. Positional results can be matched to the input order even if requests finish in a different order.
+
+### HTTP pool and batch concurrency
+
+(`2025-10`)
+
+Pass `concurrency: 5` to `Http::pool($requests, concurrency: 5)` or call `Http::batch($requests)->concurrency(5)->send()` to keep at most five requests in flight. In both calls, `$requests` is the callback that defines the requests.
+
+(`13.0.0`)
+
+HTTP pools default to two simultaneous requests when the `concurrency` argument is omitted.
+
+### Fluent HTTP pool promises
+
+(`2025-12`)
+
+The HTTP client's asynchronous request methods return promises. Inside an `Http::pool()` callback, `FluentPromise` lets you chain response methods before the request completes. For example, `$pool->get('https://status.example.test')->throw()` applies the HTTP error check when the response arrives.
+
+### Unnamed HTTP pool and batch requests
+
+(`2025-12`)
+
+Call `newRequest()` inside a pool or batch callback to configure an unnamed pending request before choosing the HTTP method. For example, `$pool->newRequest()->acceptJson()->get('https://status.example.test')` sets headers on that request.
+
+### HTTP batch failure handling
+
+(`2026-10-laravel-framework-release-notes`)
+
+In 13.39, `Http::batch()` counts request failures from `retry()` and `throw()` as failures in the batch, so they reach batch failure handling.
+
+## Processes and timeouts
+
+### Carbon interval process timeouts
+
+(`laravel-13-framework-changelog-part-002`)
+
+Pass a `CarbonInterval` to set a process timeout, for example `Process::timeout(\Carbon\CarbonInterval::minutes(2))->run('php -v')`.

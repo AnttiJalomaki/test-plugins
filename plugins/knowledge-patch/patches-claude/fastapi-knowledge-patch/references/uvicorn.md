@@ -1,82 +1,117 @@
 # Uvicorn
 
-## Runtime support
+## Runtime, application targets, and reload
 
-Uvicorn 0.38 adds Python 3.14 support. Uvicorn 0.40 drops Python 3.9, so the
-current release line requires Python 3.10 or newer.
+### Python version requirements
 
-## Worker health and staggered restarts
+Uvicorn 0.34.0 drops Python 3.8, 0.38.0 adds support for Python 3.14, and 0.40.0 raises the minimum to Python 3.10. [Python 3.8](https://github.com/Kludex/uvicorn/pull/2543) · [Python 3.14](https://github.com/Kludex/uvicorn/pull/2723) · [Python 3.9](https://github.com/Kludex/uvicorn/pull/2772)
 
-Uvicorn 0.37 adds `--timeout-worker-healthcheck`. Uvicorn 0.41 adds
-`--limit-max-requests-jitter`, which staggers worker restarts triggered by
-maximum-request limits and reduces simultaneous recycling.
+### Application target from the environment
 
-## Pluggable protocols and loops
+Starting in 0.24.0, `UVICORN_APP=package.main:app uvicorn` supplies the app import string through the environment and lets you omit the positional app argument. [Release change](https://github.com/Kludex/uvicorn/pull/2106)
 
-Uvicorn 0.36 supports custom I/O loops and accepts importable strings in
-`--http`, `--ws`, and `--loop`. Deployments can supply implementations beyond
-the built-in choices.
+### Removal of programmatic event-loop setup
 
-`Config.setup_event_loop()` was removed. Calling it raises an exception from
-Uvicorn 0.36.1; programmatic startup code must stop invoking it.
+Uvicorn 0.36.1 raises an exception on calls to the removed `Config.setup_event_loop()`. Drop that call from embedded launchers and use `await server.serve()` when running inside an existing event loop. [Release change](https://github.com/Kludex/uvicorn/pull/2709)
 
-## Declare every reload root
+### Reload backend and directory selection
 
-Uvicorn 0.33 removes WatchGod support for `--reload`. From Uvicorn 0.34.3, a
-non-empty configured set of reload directories no longer implicitly includes
-the current working directory. Declare every directory that should trigger a
-reload.
+Uvicorn 0.33.0 removes WatchGod support, so use Watchfiles for glob-based reloading. Starting in 0.34.3, explicit directories such as `--reload-dir src` are used without automatically adding the working directory. [WatchGod removal](https://github.com/Kludex/uvicorn/pull/2536) · [Reload directory handling](https://github.com/Kludex/uvicorn/pull/2598)
 
-## ASGI scope changes
+### Programmatic reload delay
 
-Uvicorn 0.32.1 advertises ASGI spec version 2.3 in HTTP scopes. Code inspecting
-`scope["asgi"]["spec_version"]` must not infer support for later HTTP features.
+Since 0.18.3, `uvicorn.run()` and `Config` default to `reload_delay=0.25` and require a numeric delay when explicitly set. [Release change](https://github.com/Kludex/uvicorn/pull/1545)
 
-From Uvicorn 0.41, the path of a Unix-domain socket appears in
-`scope["server"]`, allowing applications and middleware to identify a
-socket-bound server.
+*Batch attribution: `uvicorn-release-history`.*
 
-Since Uvicorn 0.26, the prefix supplied with `--root-path` is included in the
-complete `scope["path"]`. Middleware written for the previous relative path
-must account for the prefix.
+## Workers, startup, and shutdown
 
-## Trust proxy networks
+### Staggered worker recycling
 
-From Uvicorn 0.31, `ProxyHeadersMiddleware` accepts IPv4 and IPv6 networks as
-trusted hosts. Use network ranges when reverse proxies have dynamic addresses,
-and keep the ranges no broader than the deployment requires.
+Uvicorn 0.41.0 adds `--limit-max-requests-jitter` to vary the request count at which each worker recycles. [Release change](https://github.com/Kludex/uvicorn/pull/2707)
 
-## Shutdown and WebSocket events
-
-Since Uvicorn 0.30.3, both CLI and programmatic runs suppress
-`KeyboardInterrupt`. Wrappers around `uvicorn.run()` should not depend on
-catching that exception during shutdown.
-
-Uvicorn 0.30.2 supports the `reason` field on `websocket.disconnect` events.
-Read it defensively because senders may omit it:
-
-```python
-event = await receive()
-if event["type"] == "websocket.disconnect":
-    reason = event.get("reason", "")
+```sh
+uvicorn app:app --workers 4 --limit-max-requests 10000 --limit-max-requests-jitter 1000
 ```
 
-## Worker imports
+### Worker health-check timeout
 
-The `uvicorn.workers` module is deprecated from Uvicorn 0.30.0. Avoid new
-integrations that import worker classes from it and migrate existing imports.
+Since 0.37.0, use `uvicorn app:app --workers 4 --timeout-worker-healthcheck 10` to give each worker 10 seconds to answer a supervisor health check. [Release change](https://github.com/Kludex/uvicorn/pull/2711)
 
-## Log configuration inputs
+### Lifespan shutdown on early exit
 
-From Uvicorn 0.30.0, `log_config` accepts a `ConfigParser` instance or an
-`io.IO[Any]` stream in addition to existing configuration forms. Programmatic
-launchers can pass an already parsed configuration or open stream directly.
+Uvicorn 0.41.0 runs lifespan shutdown when `should_exit` is set during startup, so lifespan cleanup can run when an embedded server is stopped while starting. [Release change](https://github.com/Kludex/uvicorn/pull/2812)
 
-## Configure the application target through the environment
+### Keyboard interrupts in programmatic runs
 
-Uvicorn 0.24 adds `UVICORN_APP`, allowing the import target to be configured
-without a positional command-line argument:
+Uvicorn 0.30.3 suppresses `KeyboardInterrupt` in the CLI and `uvicorn.run()`. Put cleanup that wraps `uvicorn.run()` in `finally` so it runs when the server exits after an interrupt. [Release change](https://github.com/Kludex/uvicorn/pull/2384)
 
-```console
-UVICORN_APP=package.main:app uvicorn
+*Batch attribution: `uvicorn-release-history`.*
+
+## ASGI state, request context, and addresses
+
+### Lifespan state in request scopes
+
+Uvicorn adds support for ASGI lifespan state in 0.21.0. Use 0.21.1 or later to get fresh request state initialized from the lifespan state on every request. [Lifespan state](https://github.com/Kludex/uvicorn/pull/1818) · [Per-request reset](https://github.com/Kludex/uvicorn/pull/1903)
+
+### Context variables in ASGI request tasks
+
+Starting in 0.39.0, Uvicorn starts ASGI request handling with an empty `contextvars.Context`. Set request-local variables during request handling and use lifespan state for resources shared from startup. [Release change](https://github.com/Kludex/uvicorn/pull/2742)
+
+### Unix socket addresses in ASGI scopes
+
+Since 0.41.0, `scope["server"]` includes the Unix socket path for connections accepted over `--uds`. Middleware that formats server addresses needs to handle socket paths alongside TCP addresses. [Release change](https://github.com/Kludex/uvicorn/pull/2561)
+
+### Root prefix in the ASGI path
+
+Since 0.26.0, `--root-path /api` contributes `/api` to the full ASGI `scope["path"]`. Middleware that needs the full path can read that field directly. [Release change](https://github.com/Kludex/uvicorn/pull/2213)
+
+### Trusted proxy networks
+
+Since 0.31.0, `ProxyHeadersMiddleware` accepts IPv4 and IPv6 CIDR ranges in its trusted-host list, for example `--forwarded-allow-ips '10.0.0.0/8,2001:db8::/32'`. An empty `X-Forwarded-For` header preserves the client address already in the scope. [Release notes](https://uvicorn.dev/release-notes/#0310-september-27-2024)
+
+*Batch attribution: `uvicorn-release-history`.*
+
+## Protocol backends and disconnect handling
+
+### Importable HTTP, WebSocket, and loop implementations
+
+Starting in 0.36.0, `--http` and `--ws` accept import strings for protocol classes, and `--loop` accepts an import string for a custom event-loop implementation. [Custom loops](https://github.com/Kludex/uvicorn/pull/2435) · [Import strings](https://github.com/Kludex/uvicorn/pull/2658)
+
+```sh
+uvicorn app:app --http mypackage.http:Protocol --ws mypackage.ws:Protocol --loop mypackage.loops:loop_factory
 ```
+
+### WebSockets Sans-I/O protocol
+
+Uvicorn 0.35.0 adds a WebSocket backend based on the WebSockets Sans-I/O API. Select it with `uvicorn app:app --ws websockets-sansio`. [Release change](https://github.com/Kludex/uvicorn/pull/2540)
+
+### ASGI HTTP spec version and disconnect handling
+
+Uvicorn 0.32.1 advertises ASGI spec version `"2.3"` in HTTP scopes, while 0.27.0 moved WebSocket scopes to `"2.4"`. Uvicorn 0.28.1 reverted raising from HTTP `send()` after disconnection, so watch for `http.disconnect` on `receive()` when you need to detect it. [HTTP spec version](https://github.com/Kludex/uvicorn/pull/2513) · [WebSocket spec version](https://github.com/Kludex/uvicorn/pull/2221) · [HTTP disconnect](https://github.com/Kludex/uvicorn/pull/2276)
+
+### Closing a WebSocket when the app returns
+
+Starting in 0.39.0, Uvicorn sends a close frame when the ASGI app returns from an accepted WebSocket connection. [Release change](https://github.com/Kludex/uvicorn/pull/2769)
+
+### WebSocket disconnect reasons
+
+Starting in 0.30.2, ASGI `websocket.disconnect` events can carry `reason`. Use `event.get("reason", "")` when the app also runs on older versions. [Release change](https://github.com/Kludex/uvicorn/pull/2324)
+
+### Server support for WebSocket denials
+
+Uvicorn supports the WebSocket Denial Response ASGI extension starting in 0.25.0. Apps that send an HTTP response before accepting the socket can check for `websocket.http.response` in `scope.get("extensions", {})`. [Release change](https://github.com/Kludex/uvicorn/pull/1916)
+
+### h11 buffer size for incomplete events
+
+Uvicorn 0.18.0 adds a byte limit for buffering an incomplete h11 event. For example, use `uvicorn app:app --http h11 --h11-max-incomplete-event-size 32768` to allow up to 32 KiB. [Release change](https://github.com/Kludex/uvicorn/pull/1514)
+
+*Batch attribution: `uvicorn-release-history`.*
+
+## Logging configuration
+
+### In-memory logging configuration
+
+Starting in 0.30.0, `uvicorn.run("app:app", log_config=config)` accepts a `ConfigParser` or a file-like object for INI logging configuration. [Release change](https://github.com/Kludex/uvicorn/pull/1976)
+
+*Batch attribution: `uvicorn-release-history`.*

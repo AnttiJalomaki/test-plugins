@@ -1,7 +1,7 @@
 ---
 name: timescaledb-knowledge-patch
 description: TimescaleDB
-version: "2.28.0"
+version: "2.32.1"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,219 +10,203 @@ metadata:
 
 # TimescaleDB Knowledge Patch
 
-Use this skill when writing, reviewing, debugging, upgrading, or operating
-TimescaleDB. Determine the installed TimescaleDB and PostgreSQL versions before
-applying version-sensitive advice. Prefer public APIs and informational views
-over private catalog objects.
+Load this skill when upgrading TimescaleDB, configuring hypertables or columnstore
+storage, maintaining continuous aggregates, or diagnosing queries and background jobs.
+Use the topic references for the detailed conditions, examples, and version attribution.
 
 ## Reference index
 
 | Reference | Topics |
-|---|---|
-| [Columnstore and Compression](references/columnstore-and-compression.md) | Columnstore APIs, compression, sparse indexes, Direct Compress, recompression |
-| [Continuous Aggregates](references/continuous-aggregates.md) | Refresh, invalidation, definitions, GapFill, maintenance |
-| [Hypertables, Chunks, and DDL](references/hypertables-chunks-and-ddl.md) | Declarative hypertables, chunk operations, constraints, UUIDv7, triggers |
-| [Operations, Jobs, and Query Behavior](references/operations-jobs-and-query-behavior.md) | Jobs, configuration, publications, planner behavior, correctness fixes |
-| [Upgrades and Compatibility](references/upgrades-and-compatibility.md) | Breaking changes, removals, PostgreSQL support, required migrations |
+| --- | --- |
+| [Upgrades and compatibility](references/upgrades-and-compatibility.md) | PostgreSQL compatibility, upgrade order, packages, Hypercore migration, bloom migrations, removed APIs, catalogs |
+| [Columnstore and compression](references/columnstore-and-compression.md) | API replacements, layout defaults, compression algorithms, sparse indexes, Direct Compress, recompression, compaction |
+| [Continuous aggregates](references/continuous-aggregates.md) | Refresh batching, concurrency, invalidation, granular refresh, query functions, rewrites, added columns, maintenance, statistics |
+| [Hypertables, chunks, and DDL](references/hypertables-chunks-and-ddl.md) | Declarative creation, table options, UUIDv7, chunk operations, constraints, triggers, publications, ownership |
+| [Operations, jobs, and query behavior](references/operations-jobs-and-query-behavior.md) | Job configuration and permissions, scheduling, telemetry, scans, GapFill, time buckets, DML correctness |
 
-## Upgrade blockers and removals
+## Upgrade blockers and compatibility changes
 
-### Remove the Hypercore access method before a 2.22+ upgrade
+### PostgreSQL minor upgrades
 
-The experimental `hypercore` table access method was deprecated in 2.21 and
-removed in 2.22. The upgrade is blocked while any relation still uses it.
-Convert every such relation back to `heap` first:
+Upgrade to TimescaleDB 2.32.1 before installing PostgreSQL 18.7, 17.12, 16.16,
+or a later minor in those major versions. TimescaleDB 2.32.0 supports PostgreSQL
+through 18.6, 17.11, and 16.15, respectively; scheduled jobs fail on newer minors.
+TimescaleDB 2.32.1 also supports older PostgreSQL minor releases.
 
-```sql
-DO $$
-DECLARE
-    relid regclass;
-BEGIN
-    FOR relid IN
-        SELECT cl.oid
-        FROM pg_class AS cl
-        JOIN pg_am AS am ON am.oid = cl.relam
-        WHERE am.amname = 'hypercore'
-    LOOP
-        EXECUTE format('ALTER TABLE %s SET ACCESS METHOD heap', relid);
-    END LOOP;
-END
-$$;
-```
+### Hypercore table access method
 
-Do not confuse the removed table access method with the supported columnstore
-feature. See the upgrade and columnstore references for their separate
-lifecycle.
-
-### Respect PostgreSQL support boundaries
-
-- TimescaleDB 2.19 is the last minor release supporting PostgreSQL 14.
-- TimescaleDB 2.23 supports PostgreSQL 15, 16, 17, and 18.
-- TimescaleDB 2.28.x is the final minor series supporting PostgreSQL 15;
-  TimescaleDB 2.29 supports PostgreSQL 16, 17, and 18 only.
-
-Upgrade PostgreSQL before crossing either support boundary.
-
-### Handle sparse-index upgrade hazards
-
-Before upgrading to 2.27, drop bloom sparse indexes on compressed `int2`
-columns; affected indexes can omit matching rows and block the upgrade. After
-moving from 2.26 to 2.27, run the timescaledb-extras
-`utils/2.27.x-fix-composite-bloom-columns.sql` migration so 2.27 can use 2.26
-composite bloom metadata. This catalog-only migration needs no recompression.
-
-Bloom indexes created before 2.24 use a build-dependent hash format and are
-disabled after upgrade. Decompress and recompress affected chunks, except that
-official APT AMD64 installations whose hash scheme did not change may enable
-`timescaledb.read_legacy_bloom1_v1 = on` for reads.
-
-### Replace removed APIs and behavior
-
-- Adaptive chunking is removed as a backward-incompatible change in 2.28.
-- WAL-based continuous-aggregate invalidation is removed in 2.25; return to
-  trigger-based invalidation.
-- `time_bucket_ng` and `_timescaledb_debug` are removed in 2.25.
-- `_timescaledb_functions.create_chunk_table` is removed in 2.20.
-- The deprecated partial continuous-aggregate format and experimental policy
-  helpers were scheduled for removal after 2.24; migrate with `cagg_migrate`
-  and use the Jobs API.
-- `_timescaledb_catalog.chunk_constraint` became a temporary compatibility view
-  in 2.28 and will itself disappear; move integrations to informational views.
-
-## Columnstore quick reference
-
-### Use columnstore names
-
-Prefer `convert_to_rowstore`, `convert_to_columnstore`,
-`add_columnstore_policy`, and `remove_columnstore_policy`. Prefer
-`hypertable_columnstore_stats`, `chunk_columnstore_stats`, the corresponding
-`*_columnstore_settings` views, and `columnstore_settings`. Use the reloptions
-`timescaledb.enable_columnstore`, `timescaledb.segmentby`, and
-`timescaledb.orderby`. Their compression-named predecessors are deprecated for
-removal in the next major release.
-
-The `tsdb` reloption prefix aliases `timescaledb`, and `columnstore` aliases
-`enable_columnstore` where supported:
+The `hypercore` table access method was deprecated in 2.21.0 and removed in 2.22.0.
+Upgrades to 2.22.0 or later are blocked while any relation uses it.
+Convert each affected relation to `heap` before upgrading:
 
 ```sql
-ALTER TABLE metrics SET (tsdb.enable_columnstore = true);
-ALTER TABLE metrics SET (timescaledb.chunk_time_interval = '1 day');
+ALTER TABLE metrics SET ACCESS METHOD heap;
 ```
 
-### Choose current compression behavior deliberately
+### Bloom indexes and extension updates
 
-Recompression is nonblocking by default. Set
-`timescaledb.enable_exclusive_locking_recompression = on` only to restore
-legacy exclusive locking. Boolean compression became enabled by default in
-2.20; data created with the early 2.19 format must be prepared with the
-timescaledb-extras `utils/2.19.0-downgrade_new_compression_algorithms.sql`
-script before downgrading below 2.19.
+- Upgrading to 2.24 disables bloom sparse indexes on chunks compressed before the
+  upgrade. Decompress and compress those chunks to rebuild the indexes in the new
+  format. The reference describes the official AMD64 APT legacy-hashing exception.
+- To retain composite bloom indexes built in 2.26, run the supplied migration script
+  when upgrading to 2.27; see the migration link in the upgrade reference.
+- The 2.27.0 upgrade blocks affected bloom sparse indexes on compressed `int2`
+  columns; manually drop them first. Starting with 2.28.2, extension upgrades
+  automatically drop incompatible bloom indexes on compressed `smallint` columns.
+- Use 2.29.0 or later for `rebuild_sparse_index()` on compressed chunks;
+  earlier versions could leave stale index entries.
 
-Composite bloom indexes are created by default where supported. Use
-`timescaledb.enable_composite_bloom_indexes` to control them and inspect
-`EXPLAIN` for batch-pruning and false-positive statistics.
+Connect with `psql -X` to skip `.psqlrc` commands that could load the old extension:
 
-### Recompress after layout changes
+```sh
+psql -X -d metrics -c 'ALTER EXTENSION timescaledb UPDATE;'
+```
 
-`convert_to_columnstore(..., recompress := true)` can recompress in memory when
-`timescaledb.enable_in_memory_recompression` is enabled. Later behavior also
-supports unordered chunks and changes to `orderby` or index settings.
-`VACUUM FULL` can therefore include recompression work.
+### Removed and renamed interfaces
 
-## Continuous-aggregate quick reference
+- The 2.24.0 guidance announces removal of the deprecated partial continuous-aggregate
+  format in the next release. Run `cagg_migrate` on each affected aggregate before upgrading.
+- The WAL-based invalidation preview was removed in 2.25.0. Use trigger-based
+  invalidation and remove configuration that enabled the preview.
+- `time_bucket_ng` was removed in 2.25.0. Adaptive chunking was removed in 2.28.0;
+  use a fixed chunk interval for hypertables that relied on it.
+- From 2.30.2, update granular refresh overrides to `timescaledb.cagg_granular_refresh_*`.
+- For 2.31.0 columnar scan debugging, replace `timescaledb.enable_columnarscan`
+  overrides with `timescaledb.debug_enable_columnarscan`.
+- In 2.31.0, `timescaledb.enable_direct_compress_copy_sort_batches` and
+  `timescaledb.enable_direct_compress_insert_sort_batches` are available only in debug
+  builds. Remove their overrides when upgrading a non-debug build.
+- In 2.32.0, `bloom1_contains()` is removed and `bloom1_contains_any()` rejects
+  anonymous record arrays.
 
-### Batch refresh work
+## Compression API deprecations
 
-Refresh policies process recent data first and can split work into smaller
-batches. The policy default `buckets_per_batch` is `10` as of 2.25. Manual
-refresh also accepts batching controls:
+The compression APIs deprecated in 2.18.0 are slated for removal in the next major
+release. Use these replacements:
+
+| Deprecated interface | Replacement |
+| --- | --- |
+| `decompress_chunk` | `CALL convert_to_rowstore(...)` |
+| `compress_chunk` | `CALL convert_to_columnstore(...)` |
+| `add_compression_policy` / `remove_compression_policy` | `add_columnstore_policy` / `remove_columnstore_policy` |
+| `hypertable_compression_stats` / `chunk_compression_stats` | `hypertable_columnstore_stats` / `chunk_columnstore_stats` |
+| `timescaledb.compress` | `timescaledb.enable_columnstore` |
+| `timescaledb.compress_segmentby` / `timescaledb.compress_orderby` | `timescaledb.segmentby` / `timescaledb.orderby` |
+
+The columnstore reference also gives the deprecated view mappings and the
+`timescaledb_information.hypertable_columnstore_settings` inspection view.
+
+## Create and configure hypertables
+
+Declarative creation can enable the columnstore. From 2.23.0, `partition_column`
+is optional; enabling the columnstore also creates a columnstore policy and sets
+the job's `next_start`.
+
+```sql
+CREATE TABLE readings (time timestamptz NOT NULL, value double precision)
+WITH (tsdb.hypertable, tsdb.columnstore = true);
+```
+
+`tsdb` aliases `timescaledb` in reloption `WITH` and `SET` clauses.
+Use `ALTER TABLE ONLY ... SET` to apply option changes only to future chunks.
+Hypertable creation is blocked for tables implicitly included in a logical replication
+publication. The Apache 2 Edition accepts declarative creation with `columnstore` omitted.
+
+A UUIDv7 column can be the time partitioning column; chunk boundaries use its encoded
+timestamp. `uuid_timestamp()` extracts that timestamp. `time_bucket` accepts UUIDv7
+values and returns `timestamptz`; use the UUIDv7 partition column as the bucket input
+for a continuous aggregate on a UUIDv7-partitioned hypertable.
+
+## Columnstore writes and maintenance
+
+Explicit `orderby` suppresses automatic `segmentby` selection. Date and time columns
+are excluded from automatic `segmentby` selection. A `NULL` `orderby` blocks downgrading.
+
+Columnstore chunk recompression allows concurrent `INSERT`, `UPDATE`, and `DELETE`
+by default. Set `timescaledb.enable_exclusive_locking_recompression = on` to restore
+exclusive locking. Pass `recompress => true` to `convert_to_columnstore` for in-memory
+recompression, controlled by `timescaledb.enable_in_memory_recompression`.
+
+`move_to_columnstore()` compresses chunk rows while allowing concurrent DML.
+`timescaledb.move_to_columnstore_tuple_sort_limit` caps tuples sorted at once;
+the default `0` leaves that count uncapped. `compact_chunk()` supports manual
+compaction with a `max_batches` limit. A columnstore policy's `recompress_unordered`
+option recompresses unordered chunks.
+
+Enable Direct Compress for one hypertable independently of global settings:
+
+```sql
+ALTER TABLE metrics SET (tsdb.direct_compress = true);
+```
+
+The `COPY` Direct Compress feature was introduced as experimental and off by default.
+Enable `timescaledb.enable_direct_compress_copy_client_sorted` only for correctly
+sorted client input. Direct Compress bypasses inserts into tables with exclusion
+constraints so those constraints are enforced. The columnstore reference gives the
+sorting controls, constraint checks, and fixes for potential data loss.
+
+## Refresh and extend continuous aggregates
+
+Refresh policies use incremental refresh by default from 2.21.0 and default to
+`buckets_per_batch => 10` from 2.25.0. Use `refresh_newest_first => false` to process
+older batches first. Manual refresh batching is supported from 2.28.0:
 
 ```sql
 CALL refresh_continuous_aggregate(
-    'hourly_metrics',
-    '2026-01-01'::timestamptz,
-    '2026-06-01'::timestamptz,
+    'metrics_hourly',
+    TIMESTAMPTZ '2026-06-01 00:00+00',
+    TIMESTAMPTZ '2026-06-08 00:00+00',
     buckets_per_batch => 24,
-    max_batches_per_execution => 5,
-    refresh_newest_first => true
+    max_batches_per_execution => 3,
+    refresh_newest_first => false
 );
 ```
 
-Non-overlapping ranges can refresh concurrently, and forced refreshes consume
-their invalidations. Use `force => true` for an explicit historical backfill.
+Refreshes can run concurrently over non-overlapping time ranges; policies can cover
+separate windows. Concurrent policies also work on hierarchical continuous aggregates.
+Set `include_tiered_data => true` in `add_continuous_aggregate_policy` to read tiered data.
 
-### Add an aggregate without rebuilding
+For bulk loads, enable `timescaledb.skip_cagg_invalidation` for the load transaction
+to suppress DML and DDL invalidations, then force a refresh of the affected window.
+The setting defaults to `off`. A refresh with `force => true` consumes pending
+invalidations for the refreshed window.
 
-An aggregate can be added as a stored generated column. Existing materialized
-rows start as `NULL`; new rows populate it. Force-refresh the historical range
-to backfill:
+Add a stored generated column to materialize another aggregate over source data.
+Existing rows initially contain `NULL` in the added column; a forced refresh backfills
+the requested window. `ANALYZE` and `VACUUM` accept the continuous aggregate directly.
 
-```sql
-ALTER MATERIALIZED VIEW hourly_metrics
-ADD COLUMN max_value double precision
-GENERATED ALWAYS AS (max(value)) STORED;
-```
+Non-immutable and window functions in continuous aggregates are experimental.
+Window functions require `timescaledb.enable_cagg_window_functions`, default `off`.
+Direct compression during refresh is also experimental and off by default, controlled
+by `timescaledb.enable_direct_compress_on_cagg_refresh`.
 
-`VACUUM` and `ANALYZE` on the continuous aggregate redirect to its
-materialization hypertable.
+Disable granular refresh before altering or dropping its tracking column.
+Materialization hypertables reject granular refresh. Use
+`timescaledb.cagg_refresh_stats_level = 'summary'` or `verbose_log` to collect refresh
+statistics, including rows materialized and deleted; its default is `off`.
 
-### Suppress invalidations only with a refresh plan
+## Jobs, permissions, and query diagnostics
 
-`timescaledb.skip_cagg_invalidation` skips DML and DDL invalidation tracking in
-the current session or transaction and defaults to off. It can reduce bulk-load
-overhead, but changes made while it is enabled require an explicit refresh.
-
-```sql
-BEGIN;
-SET LOCAL timescaledb.skip_cagg_invalidation = on;
-INSERT INTO metrics SELECT * FROM staging_metrics;
-COMMIT;
-```
-
-## Hypertable and DDL quick reference
-
-### Prefer declarative creation
-
-Create a hypertable and enable columnstore through reloptions. The partition
-column may be inferred where supported, and enabling columnstore declaratively
-also creates its policy:
+Pass a JSONB object as `config_merge` to `alter_job()` to update selected settings
+while retaining other existing keys:
 
 ```sql
-CREATE TABLE metrics (
-    time timestamptz NOT NULL,
-    device_id bigint,
-    value double precision
-) WITH (
-    tsdb.hypertable,
-    tsdb.columnstore
-);
+SELECT alter_job(1000, config_merge => '{"drop_after": "90 days"}'::jsonb);
 ```
 
-Use `ALTER TABLE ONLY` when reloption changes should affect future chunks only.
-PostgreSQL and TimescaleDB reloptions can coexist in one `ALTER TABLE SET`.
+From 2.32.0, the scheduler and telemetry job run as the database owner. The database
+owner can start, stop, and restart background workers without superuser privileges;
+a PostgreSQL restart applies the loader changes. Changing a job's configuration
+check function requires job ownership. Chunk operations require chunk ownership.
 
-### Treat Direct Compress as an explicit path
+In 2.32.1, a job invoked with `CALL run_job(...)` can commit when PostgreSQL permits
+transaction control, such as in a top-level call.
 
-Direct Compress can write `COPY`, `INSERT`, and continuous-aggregate refresh
-input directly in compressed form. Its primary enablement GUCs default off.
-Batch sorting is safer than declaring client-sorted input; only enable a
-`*_client_sorted` mode when the source order is guaranteed. Earlier releases
-had a data-loss path for client-ordered `INSERT ... SELECT` from a compressed
-hypertable, fixed in 2.26.
+`ColumnarScan` is the plan-node name replacing `DecompressChunk`. `ColumnarIndexScan`
+is enabled by default from 2.26.0 for eligible queries using `COUNT`, `MIN`, `MAX`, or
+supported forms of `FIRST` and `LAST`. Grouping expressions, `GROUPING SETS`, `ROLLUP`,
+and `CUBE` are excluded from `ColumnarIndexScan` from 2.27.1.
 
-## Query correctness quick reference
-
-- Require 2.29.2 before relying on compressed SkipScan for affected `DISTINCT`
-  queries over mixed compressed and uncompressed data.
-- Require the fixed sparse-index behavior before relying on `IS NULL` min/max
-  pushdown over compressed data.
-- Keep columnar filter pushdown enabled by default; disable it only for targeted
-  diagnosis with `timescaledb.enable_columnar_scan_filter_pushdown = off`.
-- `time_bucket_gapfill` requires a constant timezone argument as of 2.26,
-  although other GapFill arguments can later arrive as executor parameters.
-- `compressed_data_column_size` returns `bigint`; update casts and clients that
-  assumed a narrower integer.
-
-Consult the topic references before implementing migrations or enabling
-experimental paths; they retain all version-specific defaults, limitations,
-and operational caveats.
+The `timezone` argument to `time_bucket_gapfill` must be constant from 2.26.0.
+With `date` input, `time_bucket` rejects sub-day offsets; negative whole-day offsets
+are accepted from 2.31.0. See the operations reference for query correctness fixes.

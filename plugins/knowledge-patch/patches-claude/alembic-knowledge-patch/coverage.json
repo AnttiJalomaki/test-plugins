@@ -2,9 +2,9 @@
   "patch": "alembic-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-20T19:10:14Z",
+  "built_at": "2026-12-01T01:09:54Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.15.0": {
@@ -27,11 +27,64 @@
       "codex": "gaps",
       "build": "included"
     },
+    "1.18.3": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "1.19.0": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "1.19.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "alembic-1.15.0-changelog-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "alembic-1.15.0-changelog-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "alembic-1.15.0-changelog-part-003": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "changelog-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "changelog-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "pypi": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-alembic-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-alembic-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "1.18.3",
+    "1.19.0"
+  ]
 }

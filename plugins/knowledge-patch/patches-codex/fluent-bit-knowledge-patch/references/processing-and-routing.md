@@ -1,44 +1,50 @@
 # Processing and Routing
 
-## Conditional log processors
+## Direct and input-scoped routing
 
-Log processors can run conditionally (since 4.0.0). Put `condition` on the
-processor and compose rules with operators including `and`, `or`, `in`, `gt`,
-`lt`, and `regex`. The following inserts `priority=high` only for error logs:
+### Direct routing (4.2.0)
+
+YAML configurations can route inputs directly to selected outputs. Log routes can evaluate conditions using context variables, and route matching can use labels and plugin names from chunk metadata. Direct routes survive chunk restores and configuration reloads.
+
+### Input-scoped routes (5.0.4)
+
+A route applies to the specific input section that defines it. This prevents cross-routing when several inputs use the same plugin name or omit aliases.
+
+### Input routes in single-input, single-output pipelines in 5.1.5 [^october-notes]
+
+Configured input routes are applied even when the pipeline contains only one input and one output.
+
+## Conditional log and label processing
+
+### Conditional log processing (4.0.0)
+
+A log processor can use `condition` to decide which records it acts on. Combine rules with `AND` or `OR` and use field operators such as `eq`, `in`, `gt`, `lt`, and `regex`. This block attaches to a YAML input and adds `priority: high` to error records.
 
 ```yaml
-pipeline:
-  processors:
-    logs:
-      - name: content_modifier
-        match: "*"
-        condition:
-          operator: AND
-          rules:
-            - field: "$log[\"level\"]"
-              operator: eq
-              value: error
-        action: insert
-        context: log_body
-        key: priority
-        value: high
+processors:
+  logs:
+    - name: content_modifier
+      condition:
+        operator: AND
+        rules:
+          - field: '$log["level"]'
+            operator: eq
+            value: error
+      action: insert
+      context: log_body
+      key: priority
+      value: high
 ```
 
-Make record-accessor quoting and the chosen context part of tests; a valid rule
-against the wrong context will not implement the intended policy.
+### Record accessors in the Labels processor (4.0.0)
+
+The `labels` processor accepts record accessor patterns so label processing can reference fields by path.
 
 ## Trace sampling
 
-The `sampling` trace processor supports probabilistic head sampling and
-conditional tail sampling (since 4.0.0). Tail decisions can inspect:
+### Trace sampling processor (4.0.0)
 
-- status code;
-- latency;
-- string, numeric, and boolean attributes;
-- span count;
-- trace state.
-
-Example:
+Under an input's `processors.traces`, configure `sampling` with `type: head` for probabilistic sampling by percentage or `type: tail` to evaluate collected spans. Tail sampling supports conditions on status code, latency, string, numeric, and boolean attributes, span count, and trace state.
 
 ```yaml
 pipeline:
@@ -57,49 +63,75 @@ pipeline:
                 value: false
 ```
 
-Tail sampling holds traces until a decision, so align `decision_wait` with trace
-duration and capacity. The processor also provides `legacy_reconcile`
-(5.0-guide), which lets an upgrade compare the optimized tail-sampling
-reconciler with the earlier behavior before migration.
+### Tail sampling reconciliation (5.0-guide)
 
-## Metric processors
+The `sampling` processor's `legacy_reconcile` option lets tail-sampling users compare the previous reconciliation behavior with the optimized reconciler during upgrades.
 
-The cumulative-to-delta processor converts cumulative monotonic metrics, such
-as Prometheus-style samples, into deltas for destinations that expect delta
-temporality (5.0-guide). Do not apply it indiscriminately to gauges or metrics
-already expressed as deltas.
+## Metric transformations and analysis
 
-A metrics processor also supports topology-based analysis workflows
-(5.0-guide). Treat its output as a processor result that must be routed and
-validated like other derived metrics.
+### Cumulative-to-delta metrics processor (5.0-guide)
 
-## Labels and JSON encoding
+Use the cumulative-to-delta processor to convert cumulative monotonic metrics into delta values before sending them to a backend that expects deltas.
 
-The Labels processor accepts record-accessor patterns when selecting label
-values (since 4.0.0). Use accessors when labels must come from nested record
-content, and test missing or non-scalar values.
+### OpenTelemetry profiles and exponential histograms (5.0.0)
 
-`escape_unicode` is honored consistently by all JSON-outputting plugins (since
-4.1.0). Existing plugins that previously ignored it can emit different bytes
-after an upgrade. Recheck downstream parsing, signatures, snapshots, and any
-byte-level comparisons.
+OpenTelemetry profile compatibility expands, and metrics support includes exponential histograms. The cumulative-to-delta processor also supports exponential histograms.
 
-## Direct routing
+### Topological data analysis processor (5.0-guide)
 
-Inputs can route directly to outputs, bypassing traditional routing (since
-4.2.0). Direct routes:
+A topological data analysis processor is available for topology-based analysis of metrics.
 
-- support conditions and context variables;
-- can match output labels and plugin names from chunk metadata;
-- are configurable in YAML;
-- survive restored chunks and reloads.
+## SQL, typed policies, and journald conversion
 
-Test ordinary ingestion, restored chunks, and reloads. The `/metrics` endpoint
-reports routing performance and matched, unmatched, and dropped event counts
-(since 4.2.0); use those signals to catch overly narrow or unexpectedly broad
-conditions.
+### Stream processor logical precedence in 5.1.4 [^october-notes]
 
-Route definitions are bound to the exact input section that owns them (since
-5.0.4). This prevents accidental cross-routing between multiple instances of
-the same input plugin, including instances without aliases. Declare each route
-under its intended input and test each instance independently.
+The stream processor corrects logical operator precedence in SQL expressions. Review queries that combine `AND` and `OR` and use parentheses to make the intended grouping explicit.
+
+### SQL log filtering in 5.2.0 [^november-notes]
+
+The `sql` processor preserves resource and scope groups when it filters logs.
+
+### Fluent Typed Scripting processor in 5.2.0 [^november-notes]
+
+The `fts` processor supports reusable typed policy packs, decoding JSON fields, and unpacking log bodies. LuaLS definitions and a JSON API export are available for policy authoring and tooling.
+
+### Journald to OpenTelemetry logs in 5.2.0 [^november-notes]
+
+Use the `journald_otel` processor to turn journald entries into OpenTelemetry log records.
+
+## Retagging and record retention
+
+### Record retention on failed retagging (5.0.9)
+
+The `rewrite_tag` filter keeps the original record when emitter backpressure or an enqueue error prevents retagging.
+
+### Record metadata on retagging in 5.1.4 [^october-notes]
+
+The `rewrite_tag` filter preserves record metadata when it re-emits a record with a new tag.
+
+### Input processor batching for retagged records in 5.2.0 [^november-notes]
+
+The `rewrite_tag` filter supports opt-in input processor batching when it re-emits records.
+
+## Filter validation and error handling
+
+### Empty batches in the Record Modifier filter in 5.2.0 [^november-notes]
+
+The `record_modifier` filter drops a batch when its rules remove all fields.
+
+### Modify rule argument validation in 5.2.0 [^november-notes]
+
+The `modify` filter rejects rules that supply more arguments than the operation accepts.
+
+### Protected Lua callback errors in 5.2.0 [^november-notes]
+
+With protected callbacks enabled, the `lua` filter isolates a callback error to the record that triggered it and continues processing the rest of the batch.
+
+## Experimental browser processing
+
+### Experimental browser SDK in 5.2.0 and 5.2.1 [^november-notes]
+
+The experimental WebAssembly SDK runs Fluent Bit pipelines in the browser, supports Fluent Typed Scripting, and can drain the local pipeline. In 5.2.1, the SDK can also accept OTLP metrics and traces and report routing decisions.
+
+[^october-notes]: Source batch: `2026-10-fluent-fluent-bit-release-notes`.
+[^november-notes]: Source batch: `2026-11-fluent-fluent-bit-release-notes`.

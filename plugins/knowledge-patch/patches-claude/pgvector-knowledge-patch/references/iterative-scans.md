@@ -1,78 +1,81 @@
 # Iterative Scans and Filtered Search
 
-This reference organizes filtered-search guidance from `0.8-guide` and
-`0.8.0` by query task.
+## Iterative scans when filters leave too few matches
 
-## Why filters can leave a short result set
+When filters leave too few matches in the initial index scan,
+`hnsw.iterative_scan` and `ivfflat.iterative_scan` let their respective indexes
+search for more candidates (batch `0.8.0`).
 
-Approximate HNSW and IVFFlat indexes gather candidates before PostgreSQL
-applies ordinary filters. If a filter is selective, too few candidates may
-survive to satisfy `LIMIT`. Iterative scanning lets the index continue looking
-until enough matching rows are found or its configured limit is reached.
-
-## Configure HNSW iterative scans
-
-HNSW iterative scanning is opt-in and defaults to `off`. Set
-`hnsw.iterative_scan` to one of these modes:
-
-| Mode | Ordering behavior |
-| --- | --- |
-| `strict_order` | Exact distance order |
-| `relaxed_order` | Approximate order with faster scanning |
+The search can still return fewer rows than the query's `LIMIT` if it reaches
+`hnsw.max_scan_tuples` for HNSW or `ivfflat.max_probes` for IVFFlat
+(batch `0.8.0`).
 
 ```sql
-SET hnsw.iterative_scan = 'strict_order';
-
-SELECT id, embedding <=> '[1,2,3]' AS distance
-FROM filtest
-WHERE category = 1
-ORDER BY embedding <=> '[1,2,3]'
-LIMIT 3;
+SET ivfflat.iterative_scan = relaxed_order;
+SET ivfflat.max_probes = 20;
 ```
 
-The distance `ORDER BY` must appear immediately before `LIMIT` for iterative
-scanning to apply.
+The HNSW tuple budget is approximate and applies only after the initial scan.
+For IVFFlat, `ivfflat.probes` is the minimum effective value of
+`ivfflat.max_probes` (batch `current-reference`).
 
-## Tune HNSW scan limits
+## Diagnose filtered queries that switch to an exact plan
 
-`hnsw.max_scan_tuples` defaults to `20000` and limits the tuples an iterative
-scan visits. `hnsw.scan_mem_multiplier` defaults to `1` and limits scan memory
-as a multiple of `work_mem`.
+The revised index costing in 0.8.0 can change which plan serves a filtered
+nearest-neighbor query even when `hnsw.iterative_scan` is `off`. If a query
+returns more rows after upgrading, use `EXPLAIN` to check whether the planner
+switched from an HNSW index scan to an exact scan followed by a sort
+(batch `0.8-guide`).
 
-If a selective filter still leaves fewer rows than requested, increase the
-tuple limit, the memory multiplier, or both.
+## Sort the results of a relaxed scan
 
-## Re-establish exact order after `relaxed_order`
-
-First bound the candidate set in a subquery. Then sort the candidates by a
-derived expression such as `distance * 1`, which forces PostgreSQL to perform
-the final exact sort.
+Keep the nearest-neighbor `ORDER BY` and `LIMIT` inside a subquery, then order
+by `distance * 1` outside it to force a final sort of the returned candidates
+(batch `0.8-guide`).
 
 ```sql
-SELECT *
+SET hnsw.iterative_scan = relaxed_order;
+
+SELECT id, distance
 FROM (
-  SELECT id, embedding <=> '[1,2,3]' AS distance
-  FROM filtest
-  WHERE category = 1
-  ORDER BY embedding <=> '[1,2,3]'
-  LIMIT 20
+    SELECT id, embedding <=> '[1,2,3]'::vector AS distance
+    FROM filtest
+    WHERE category = 1
+    ORDER BY distance
+    LIMIT 3
 ) AS candidates
-ORDER BY distance * 1;
+ORDER BY candidates.distance * 1;
 ```
 
-The inner `LIMIT` controls how many approximate candidates are reconsidered.
+## Tenant-local approximate indexes
 
-## Configure IVFFlat iterative scans
+With a shared approximate index, other tenants' vectors can reduce recall for
+a tenant-filtered search. List-partition by tenant so each partition has its
+own vector index, and constrain the query by tenant to prune the other
+partitions (batch `current-reference`).
 
-Set `ivfflat.iterative_scan` to enable iterative behavior for an IVFFlat
-index. When the initial scan yields too few filtered rows, the index continues
-searching until it finds enough or reaches `ivfflat.max_probes`.
+```sql
+CREATE TABLE items (customer_id int, embedding vector(3))
+    PARTITION BY LIST (customer_id);
+CREATE TABLE items_42 PARTITION OF items FOR VALUES IN (42);
+CREATE INDEX ON items USING hnsw (embedding vector_l2_ops);
+SELECT * FROM items WHERE customer_id = 42
+ORDER BY embedding <-> '[1,2,3]' LIMIT 5;
+```
 
-## Inspect filter-aware plans
+## Distance cutoffs on nearest-neighbor results
 
-Vector-operation costing for filtered searches can lead PostgreSQL to prefer a
-sequential scan or a conventional index over HNSW. That choice can be correct;
-the mere presence of a vector index does not require the planner to use it.
+To bound the nearest-neighbor result before applying a distance cutoff, place
+the cutoff outside a materialized CTE. Keep ordinary filters, the distance
+ordering, and the limit inside the CTE (batch `current-reference`).
 
-Run `EXPLAIN` on the real filtered query and verify the selected plan before
-changing scan-depth controls or forcing a different access path.
+```sql
+WITH nearest AS MATERIALIZED (
+    SELECT id, embedding <-> '[1,2,3]' AS distance
+    FROM items
+    WHERE category_id = 123
+    ORDER BY distance
+    LIMIT 5
+)
+SELECT id, distance FROM nearest WHERE distance < 5;
+```

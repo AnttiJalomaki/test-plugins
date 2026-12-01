@@ -1,242 +1,219 @@
 # Loaders, Exporters, and Asset Pipelines
 
-Use this reference when loading, exporting, serializing, transcoding, or packaging external assets and interchange formats.
+## Requests, caching, dependencies, and deprecated loaders
 
-## AnimationClip metadata in glTF workflows
+### Custom loading managers in ObjectLoader
 
-**Batch:** `r180`
+(r185) Pass a custom manager to `new ObjectLoader(manager)` to apply its URL handling to images loaded during synchronous scene parsing. [#33669](https://github.com/mrdoob/three.js/pull/33669)
 
-`AnimationClip` adds `userData`, and `GLTFLoader` and `GLTFExporter` now honor it. Custom animation metadata can therefore survive glTF import and export instead of requiring a separate mapping.
+### File and image-bitmap load results
 
-## Async loading and export migrations
+(r184) Read the result of `FileLoader.load()` or `ImageBitmapLoader.load()` through the `onLoad` callback. Both `load()` methods now return `undefined`. [#33380](https://github.com/mrdoob/three.js/pull/33380)
 
-**Batch:** `migration-guide-r173-r185`
+### Loader caches and blobs
 
-`DRACOExporter.parse()` was replaced by `parseAsync()`, while `FileLoader.load()` and `ImageBitmapLoader.load()` no longer return a value and require their `onLoad` callbacks. `KTX2Loader.detectSupportAsync()` is deprecated; initialize the renderer with `await renderer.init()` and then call `detectSupport()`.
+(r178) Loader cache keys are scoped by loader type. Loading the same URL with different loader types can now cache each result separately.
 
-## Blender MaterialX imports
+(r183) `Cache` skips `Blob` values. If an application needs to reuse a loaded blob, retain it in application code.
 
-**Batch:** `r179`
+### Loader cancellation
 
-`MaterialXNodes` import support now aligns with Blender's MaterialX exporter, improving compatibility with materials exported from Blender.
+(r179) The `Loader` API exposes `abort()`. Whether a pending load can be canceled depends on the loader implementation.
 
-## Blob cache behavior
+### Loader request controls
 
-**Batch:** `r183`
+(2026-10-three-release-notes) Loaders expose request priority and HTTP cache controls. `GLTFLoader` forwards credentials to buffer and bitmap-texture loads, and `3DMLoader` forwards authentication and custom headers to internal asset loaders.
 
-`Cache` no longer caches `Blob` values. Applications that relied on repeated Blob loads being served from the three.js cache must provide their own caching layer.
+### LottieLoader deprecation
 
-## Collada polygon and joint instances
+(r176) The `LottieLoader` addon is deprecated. Use the Lottie library directly for new integrations.
 
-**Batch:** `r184`
+### LWOLoader deprecation
 
-`ColladaLoader` now supports the `polygons` primitive and `instance_joint`.
+(r185) `LWOLoader` is deprecated.
 
-## ColladaLoader capabilities
+### Package dependencies and decoder URLs
 
-**Batch:** `r183`
+(r185) The npm package omits `examples/fonts`. Serve any fonts your application uses as separate assets. `DRACOExporter`, `LottieLoader`, and `TTFLoader` use CDN dependencies in place of their bundled libraries.
 
-`ColladaLoader` was split into modular components, improves animation support, and now applies falloff angles to spot lights.
+(r185) `DRACOLoader` and `KTX2Loader` use relative file URLs by default for the decoder and transcoder assets. `DRACOLoader` exports URLs for the glTF decoder and deprecates `setDecoderConfig()`.
 
-## Decoder and transcoder URL defaults
+### RGBMLoader removal
 
-**Batch:** `r185`
+(r180) The `RGBMLoader` addon was removed. Assets that relied on it need a separate RGBM decoding path or conversion to a supported format.
 
-`DRACOLoader` and `KTX2Loader` now use relative file URLs by default. `DRACOLoader.setDecoderConfig()` is deprecated, and decoder URLs for glTF use are now exported.
+### VTKLoader deprecation
 
-## Expanded EXR decoding
+(r184) The `VTKLoader` addon is deprecated.
 
-**Batch:** `r184`
+## glTF, Draco, and scene JSON
 
-`EXRLoader` adds YCbCr, B44/B44A, multipart, and deep-scanline support.
+### Asynchronous Draco export
 
-## Expanded KTX2 formats and mipmap generation
+(r185) Replace `DRACOExporter.parse()` with `await exporter.parseAsync(object, options)`. [#33789](https://github.com/mrdoob/three.js/pull/33789)
 
-**Batch:** `r180`
+### glTF associations on cloned nodes
 
-`KTX2Loader` adds `VK_FORMAT_ASTC_6x6_SFLOAT_BLOCK_EXT`, RGB9E5, R11G11B10, BC4, BC5, and PVRTC1 RGBA support. It also supports `generateMipmaps = true`; renderer support is included for R11G11B10, BC4, and BC5.
+(r177) `GLTFLoader` copies node associations when it clones nodes. Use `gltf.parser.associations` to look up the source glTF record for those loader-created clones. [#31051](https://github.com/mrdoob/three.js/pull/31051)
 
-## Expanded USD composition and loading
+### glTF export node order
 
-**Batch:** `r184`
+(r177) `GLTFExporter` writes parents before their children in the glTF node array. Resolve nodes through the file's references when consuming or comparing exports across versions. [#31125](https://github.com/mrdoob/three.js/pull/31125)
 
-`USDComposer` adds camera and light parsing. `USDLoader` adds Cube, Sphere, Cylinder, Cone, and Capsule primitives, MaterialX `UsdPreviewSurface` materials, and `metersPerUnit` handling.
+### glTF meshopt compression
 
-## Expanded USD loading
+(r183) `GLTFLoader` supports `KHR_meshopt_compression`. Register a meshopt decoder with `loader.setMeshoptDecoder(MeshoptDecoder)` before loading assets that require it.
 
-**Batch:** `r183`
+### Multi-scene glTF animations
 
-`USDLoader` now handles USDC and unified `.usd` input and is refactored around `USDComposer` with animation support. It also adds OpenPBR Surface materials, polygon holes, external textures, and broader material, UV, transform, skinning, variant, and display-opacity support.
+(r185) `GLTFExporter` improves handling of animation tracks that target objects across multiple exported scenes.
 
-## EXR output formats and lossy DCT channels
+### WebGPU-aligned Draco attributes
 
-**Batch:** `r179`
+(r181) `DRACOLoader` aligns the decoded attribute data for WebGPU, so geometry from the loader can be used without repacking its attributes for alignment.
 
-`EXRLoader` adds an output-format API and lossy DCT channel decoding. Loaded EXR data now uses the linear-sRGB color space.
+### WebP and AVIF textures in glTF
 
-## FBX custom texture handlers and WebP
+(r176) `GLTFLoader` no longer checks whether the runtime can decode WebP or AVIF before loading textures in those formats.
 
-**Batch:** `r177`
+### WebP in glTF exports
 
-`FBXLoader` now uses `getHandler()` for custom texture loaders and recognizes the WebP MIME type.
+(r184) `GLTFExporter` can write WebP textures using `EXT_texture_webp`.
 
-## FontLoader text direction
+## Images, textures, and fonts
 
-**Batch:** `r181`
+### EXR export compression and attachment selection
 
-`FontLoader` adds text-direction support for directional text workflows.
+(2026-10-three-release-notes) `EXRExporter` supports RLE and PIZ compression. Set the `textureIndex` option, for example `{ textureIndex: 1 }`, to export a specific color attachment from a multiple-render-target pass.
 
-## GCodeLoader extrusion modes
+### EXR texture inputs and output format
 
-**Batch:** `r183`
+(r179) `EXRLoader` offers an API for selecting the decoded texture's output format. It marks decoded textures as Linear sRGB.
 
-`GCodeLoader` now supports the `M82` and `M83` commands.
+(r184) `EXRLoader` accepts YCbCr data, B44 and B44A compression, multipart files, and deep scanline data.
 
-## glTF material and compression extensions
+### FontLoader text direction
 
-**Batch:** `r183`
+(r181) Fonts loaded with `FontLoader` support text direction when generating shapes, including for right-to-left text.
 
-`GLTFLoader` adds support for `KHR_meshopt_compression` and exposes `getMaterialExtension()` for material-extension handling.
+### HDR JPEG XL loading
 
-## GLTFLoader image-format detection removal
+(2026-10-three-release-notes) `JXLLoader` supports native HDR image loading.
 
-**Batch:** `r176`
+### HDRLoader rename
 
-`GLTFLoader` no longer performs WebP or AVIF support detection. Applications targeting environments that may not support those formats must handle compatibility before loading such assets.
-
-## ISO gain-map metadata
-
-**Batch:** `r183`
-
-`UltraHDRLoader` now supports ISO 21496-1 gain-map metadata.
-
-## KTX2 request headers
-
-**Batch:** `r181`
-
-`KTX2Loader` now honors headers configured with `setRequestHeader()`.
-
-## KTX2 sRGB formats
-
-**Batch:** `r177`
-
-`KTX2Loader` adds support for ETC2, BCn, and ASTC 4x4 sRGB textures.
-
-## Loader cancellation
-
-**Batch:** `r179`
-
-`Loader` now exposes `abort()`, providing a common cancellation entry point for loader operations.
-
-## Loader-specific cache keys
-
-**Batch:** `r178`
-
-Loader cache keys are now unique per loader type. Loading the same resource key through different loader classes no longer aliases the same cached entry.
-
-## LottieLoader deprecation
-
-**Batch:** `r176`
-
-`LottieLoader` is deprecated; migrate to using the underlying library inline.
-
-## MTL displacement maps
-
-**Batch:** `r174`
-
-`MTLLoader` now supports displacement maps declared by MTL assets.
-
-## Multi-scene glTF animations
-
-**Batch:** `r185`
-
-`GLTFExporter` now supports animations associated with multiple scenes.
-
-## Package and addon assets no longer bundled
-
-**Batch:** `r185`
-
-The npm package no longer includes `examples/fonts`. `DRACOExporter` encoders and the libraries used by `LottieLoader` and `TTFLoader` also move from bundled copies to CDN delivery, so code that resolved those assets from the installed package must adjust.
-
-## PCD binary parsing
-
-**Batch:** `r177`
-
-`PCDLoader` can parse headers without `TextDecoder` and now parses binary data according to each field's data type.
-
-## PLY attribute fidelity
-
-**Batch:** `r185`
-
-`PLYLoader` now uses declared PLY data types when creating buffer attributes. `PLYExporter` preserves buffer-attribute data types and supports custom attributes.
-
-## PNG output from ImageUtils
-
-**Batch:** `r173`
-
-`ImageUtils.getDataURL()` now always uses the `image/png` MIME type. Consumers must no longer assume that the returned data URL preserves another source image format.
-
-## RGBELoader renamed to HDRLoader
-
-**Batch:** `r180`
-
-`RGBELoader` was renamed to `HDRLoader`; update addon imports and constructor names when migrating to r180.
-
-## RGBMLoader removal
-
-**Batch:** `r180`
-
-`RGBMLoader` was removed. Applications that still import it must replace or vendor the loader before upgrading.
-
-## Selectable ImageUtils output type
-
-**Batch:** `r175`
-
-`ImageUtils.getDataURL()` now accepts an optional `type` argument, allowing callers to select an encoded data-URL type instead of being limited to PNG output.
+(r180) Update imports and constructor calls from `RGBELoader` to `HDRLoader`.
 
 ```js
-const url = THREE.ImageUtils.getDataURL(image, 'image/jpeg');
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
+
+const loader = new HDRLoader();
 ```
 
-## USD animation and export expansion
+### ISO gain maps
 
-**Batch:** `r185`
+(r183) `UltraHDRLoader` reads ISO 21496-1 gain-map metadata.
 
-`USDLoader` now preserves USDA animation-timing metadata. `USDZExporter` adds animation and multi-material support, basic normal-scale support, and a `mimeType` setting through `Texture.userData`.
+### KTX2 formats, requests, and feature detection
 
-## USDZ export visibility and hierarchy
+(r177) `KTX2Loader` supports sRGB variants of ETC2, BCn, and ASTC 4×4.
 
-**Batch:** `r179`
+(r180) `KTX2Loader` adds `VK_FORMAT_ASTC_6x6_SFLOAT_BLOCK_EXT`, RGB9E5, R11G11B10, PVRTC1 RGBA, and BC4/BC5, with BC4/BC5 support also added to the WebGPU backend. The loader also supports `generateMipmaps = true`.
 
-`USDZExporter` adds the `onlyVisible` option and now exports scene hierarchy and object names.
+(r181) `KTX2Loader` now sends the headers configured with `setRequestHeader()` when fetching a KTX2 texture.
 
-## VOXLoader format and API changes
+(r181) Replace `KTX2Loader.detectSupportAsync()` with `detectSupport()` after WebGPU initialization. For setup outside the animation loop, use `await renderer.init()` followed by `loader.detectSupport(renderer)`. [r181](https://github.com/mrdoob/three.js/wiki/Migration-Guide#180--181)
 
-**Batch:** `r182`
+### LUT image flipping
 
-`VOXLoader` now accepts version 200 files, supports scene graphs, and uses greedy meshing. The former `VOXMesh` and `VOXData3DTexture` classes were replaced with functions, so code that instantiated those classes must update its construction pattern.
+(r175) `LUTImageLoader` takes only the loading manager in its constructor. Set `loader.flip = true` before loading a LUT that needs a vertical flip. [r175](https://github.com/mrdoob/three.js/wiki/Migration-Guide#174--175)
 
-## VRML cameras
+## USD and MaterialX
 
-**Batch:** `r183`
+### MaterialX graph loading
 
-`VRMLLoader` now imports cameras from VRML assets.
+(r179) The MaterialX node importer handles more of the graphs produced by Blender's MaterialX exporter. Retry Blender exports that failed to import on an earlier release. [#31439](https://github.com/mrdoob/three.js/pull/31439)
 
-## VTKLoader deprecation
+(2026-10-three-release-notes) `MaterialXLoader` waits for subresources before resolving and exposes `setNodeResolver()` for custom node resolution. It supports scalar and vector displacement, `surface_unlit`, node-graph implementations, and the `hsvadjust`, `facingratio`, `triplanarprojection`, `randomfloat`, and `randomcolor` nodes.
 
-**Batch:** `r184`
+### USD animation and materials
 
-`VTKLoader` is deprecated in r184; applications should plan to migrate away from it.
+(r185) `USDLoader` preserves USDA animation timing metadata. `USDZExporter` supports animation, meshes with multiple materials, and basic normal scaling. Set `texture.userData.mimeType = 'image/png'` to request PNG for an exported texture.
 
-## WebGPU-aligned Draco data
+### USD loading and deprecated USDZLoader
 
-**Batch:** `r181`
+(r183) `USDLoader` loads `.usd` and `.usdc` files and supports animation, OpenPBR Surface materials, polygon holes, and external textures.
 
-`DRACOLoader` now aligns decoded data for use with WebGPU.
+(r184) `USDLoader` honors `metersPerUnit` and supports Cube, Sphere, Cylinder, Cone, and Capsule prims, plus MaterialX `UsdPreviewSurface` materials. USD composition also supports camera and light prims.
 
-## WebP glTF export and 16-bit KTX2 textures
+(r179) Migrate `.usdz` loads from the deprecated `USDZLoader` to `USDLoader`.
 
-**Batch:** `r184`
+(r185) `USDZLoader.parse()` accepts `onLoad` and `onError` callbacks.
 
-`GLTFExporter` supports `EXT_texture_webp`, and `KTX2Loader` supports 16-bit unsigned-normalized RGBA formats.
+### USDZ hierarchy and names
 
+(r179) `USDZExporter` preserves the scene hierarchy in the export and uses object names.
+
+### USDZ visibility filter
+
+(r179) Set `onlyVisible` to `false` when a USDZ export should include hidden objects.
+
+```js
+const usdz = await exporter.parseAsync(scene, { onlyVisible: false });
+```
+
+## Mesh, CAD, vector, and other asset formats
+
+### Absolute and relative G-code extrusion
+
+(r183) `GCodeLoader` recognizes `M82` for absolute extrusion and `M83` for relative extrusion. The selected mode controls how subsequent `E` values are interpreted.
+
+### Collada polygons and joint instances
+
+(r184) `ColladaLoader` reads `polygons` primitives and resolves `instance_joint` elements.
+
+### FBX texture loading and Z-up conversion
+
+(r177) `FBXLoader` looks up custom texture loaders through its `LoadingManager`. Register these loaders with `manager.addHandler()` for the file names they handle.
+
+(r177) `FBXLoader` recognizes the WebP MIME type for embedded images.
+
+(r184) `FBXLoader` applies a coordinate-system correction when importing Z-up assets. Existing application-level orientation corrections can change the result after upgrading.
+
+### LDraw material reuse and conditional lines
+
+(r177) `LDrawLoader` retains previously loaded materials when loading a model, so later loads can reuse them.
+
+(r170) Remove `LDrawLoader.setConditionalLineMaterial()` setup calls before loading LDraw assets. [r170](https://github.com/mrdoob/three.js/wiki/Migration-Guide#169--170)
+
+### MTL displacement textures
+
+(r174) `MTLLoader` recognizes `disp` entries and uses the referenced texture as the material's displacement map.
+
+### PCD binary field types
+
+(r177) `PCDLoader` decodes binary point data according to the field types in the PCD header.
+
+### PLY attributes and rendering
+
+(r185) `PLYLoader` uses the file's declared types when constructing buffer attributes. `PLYExporter` honors buffer attribute types and can export custom attributes.
+
+(r185) Convert PLY `float64` or `double` attributes to `Float32BufferAttribute` before rendering. For exports that need `uchar` vertex colors, store the color attribute in a `Uint8Array`. [#33622](https://github.com/mrdoob/three.js/pull/33622) · [#33625](https://github.com/mrdoob/three.js/pull/33625)
+
+### SVG loading and shape conversion
+
+(r185) `SVGLoader` adds material helpers and basic gradient support. Stroke widths now account for SVG scale transforms.
+
+(r185) Replace `SVGLoader.createShapes(path)` with `path.toShapes()` on each `ShapePath` loaded from the SVG. [#33503](https://github.com/mrdoob/three.js/pull/33503)
+
+(2026-10-three-release-notes) `SVGLoader` supports plain `href` on SVG reuse elements, as in `<use href="#symbol" />`.
+
+### VOX scene graphs and callback results
+
+(r182) `VOXLoader` accepts version 200 files and supports scene graphs. The `VOXMesh` and `VOXData3DTexture` classes were replaced by factory functions, so update code that constructs or subclasses those types.
+
+(r182) `VOXLoader.load()` now passes a result object containing a scene of parsed meshes to its `onLoad` callback.
+
+### VRML cameras
+
+(r183) `VRMLLoader` supports importing cameras from VRML scenes.

@@ -1,68 +1,53 @@
 # Subscriptions, Members, and Benefits
 
-## Subscription creation
+## Customer State during trials
 
-Subscriptions can be created through the API without Checkout.
+Customer State combines active subscriptions and granted benefits in one response and is also available as a webhook. The API includes trialing subscriptions, so an entitlement check based on Customer State must account for the trial period.
 
-## Existing subscription mutation
+## Flexible subscription intervals
 
-An existing subscription can move from an archived price to the current price
-of the same product with proration.
+Subscription products can bill daily or weekly as well as monthly or yearly. Set the interval count on the product in the dashboard or API for periods such as every two weeks or every three months.
 
-Its discount can be added, changed, or removed. Its current billing-period end
-can be changed unless the subscription is already canceled.
+## Direct subscription creation and discount changes
 
-## Scheduled product, price, and seat changes
+Use the subscription creation endpoint to provision a subscription directly without a checkout. An existing subscription's discount can be added, replaced, or removed in the dashboard or through Update Subscription. [Create Subscription](https://polar.sh/docs/api-reference/subscriptions/create-subscription)
 
-Product, price, and seat changes can use the `next_period` proration behavior.
-The pending update is returned on subscription objects and webhooks.
+## Migrating grandfathered prices
 
-## Pause and resume
+Update a subscription to its existing product to move it from archived pricing to the product's current pricing. The dashboard identifies this operation with **Upgrade pricing**, and proration uses the active subscription prices.
 
-Pausing takes effect at period end. It stops billing and revokes benefits
-without deleting the subscription or payment method.
+## Billing-period end changes
 
-Resuming starts a new period and charges immediately. An automatic resume date
-is optional.
+The API can change the current billing period's end date and computes the resulting proration automatically. Make the change before the subscription is canceled.
 
-The transitions emit `subscription.paused` and `subscription.resumed`.
+## Scheduled subscription changes
 
-## B2B member listing and roles
+Use the `next_period` proration behavior to defer product swaps, price updates, or seat-count changes to the next billing cycle. Pending changes appear on subscription objects and webhooks as well as in the merchant dashboard and customer portal.
 
-The paginated `GET /v1/members` endpoint supports customer filtering. Polar
-automatically creates an owner member.
+## Pausing and resuming subscriptions
 
-Roles are:
+Use Update Subscription to schedule a pause at period end, optionally with an automatic resume date. At the pause, billing stops and benefits are revoked while the payment method stays on file. Resuming starts a new billing period and charges immediately. Enable **Enable subscription pause** under **Settings → Customer portal** for self-service and handle `subscription.paused` and `subscription.resumed` to track transitions.
 
-- `owner`.
-- `billing_manager`.
-- `member`.
+## B2B members and member sessions
 
-Ownership transfer demotes the former owner to billing manager.
+List members with the paginated `GET /v1/members` endpoint, which supports filtering by customer. Customer creation automatically creates the owner member, whose details can be overridden through the API. Member sessions use the `polar_mst_` prefix and preserve the member's identity and permissions. Owners and billing managers can manage the team, and benefit grants can target individual members.
 
-## Member sessions, benefits, and events
+## Team ownership transfer
 
-Member sessions use the `polar_mst_` prefix. Benefits can be member-specific.
-Events accept `member_id` or `external_member_id`.
+The current owner can transfer ownership in the customer portal, and an admin can do so through the API. The previous owner becomes a `billing_manager`, leaving one owner.
 
-## Seat assignment and proration
+## Seat pricing and management
 
-Seats can be assigned by API. Customer seat changes are automatically
-prorated.
+Seat-based pricing works for both subscriptions and one-time purchases. Assign seats through the API, use zero-priced tiers where needed, and set checkout bounds with fields such as `{"min_seats":3,"max_seats":20}`. Customers can adjust subscription seat counts in the portal with automatic proration.
 
 ## Feature Flag benefits
 
-The Feature Flag benefit exposes entitlement state through the API and
-webhooks while hiding its JSON metadata from customers.
+Grant a Feature Flag benefit to represent an application entitlement and read the grant from the API or webhooks. Its JSON metadata is private to the integration.
 
-## Benefit revocation
+## License-key status and expiration
 
-Cancellation automatically revokes subscription benefits.
+The benefit detail page filters keys and grants by status, and the license-key status filter is also available through the API. Key activation now enforces `expires_at`.
 
-Failed-payment revocation can be immediate or follow the payment-retry grace
-window.
+## Benefit revocation after failed payment
 
-## License keys
-
-License-key lists can filter by status. Activation rejects keys past
-`expires_at`.
+The default is immediate revocation. A configurable grace period can keep ordinary benefits and seat benefits active through the payment retry window.

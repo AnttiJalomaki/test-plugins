@@ -1,54 +1,101 @@
 # Authorization, Roles, Groups, and Feature Flags
 
-Use this reference for authorization resources, scoped roles, assignments,
-groups, permissions, API keys, and feature evaluation.
+SDK release numbers in this reference refer to the WorkOS Node SDK.
 
-## Authorization resources and roles
+## Authorization resources and migration
 
-The SDK includes environment and organization roles, authorization resources,
-and resource-scoped custom roles. Permissions and role objects expose
-`resourceTypeSlug`. Pass `resource_type_slug` to
-`createOrganizationRole`; use `CreateAuthorizationResourceOptions` for typed
-resource creation.
+### Legacy FGA removal
 
-The legacy FGA package was deprecated in Node SDK v8.4 and removed in v9.
-Migrate FGA integrations to authorization resources and role APIs.
+v8.4.0 adds Authorization resources and deprecates FGA. Migrate legacy FGA integrations before upgrading to v9, which removes the package. [v9 migration guide](https://github.com/workos/workos-node/blob/main/docs/V9_MIGRATION_GUIDE.md)
 
-## Role assignments
+### Authorization resource search
 
-Resource and group role-assignment endpoints are available. Filter lists with
-`resource` and `role_slug`. Returned assignments include `source`, which
-distinguishes a direct grant from a grant inherited through a group.
+Remove `search` from calls to Authorization's `listResources()` when upgrading to v10.
 
-Invitations accept `role_slug`. `listEffectivePermissionsByExternalId` uses the
-corrected endpoint as of v9.1.1; the same patch restored the established
-Authorization method names after generated renames.
+### Authorization list pagination
 
-## Multiple roles and group provisioning
+v9 standardizes pagination across Authorization list endpoints. Review existing list calls when upgrading. [v9 migration guide](https://github.com/workos/workos-node/blob/main/docs/V9_MIGRATION_GUIDE.md)
 
-An organization membership may hold multiple roles provisioned through
-AuthKit, SSO, or Directory Sync. During SSO setup, IT administrators can map
-identity-provider groups to roles in Admin Portal.
+### Authorization resource creation type
 
-The SDK exposes Groups endpoints and group event types. Typed events also cover
-organization roles and permissions, feature flags, and groups; deserialized
-role events expose `resourceTypeSlug`.
+Use `CreateAuthorizationResourceOptions` for Authorization resource creation options in v8.10.0.
 
-## Feature Flags
+## Groups, roles, and memberships
 
-Use the Feature Flags runtime client to evaluate flags locally when an API call
-per decision is undesirable.
+### Groups API and timestamps
 
-The control plane supports organization rollouts, per-user targeting, an API
-for fetching flags for an organization, and a management API. Flag updates can
-be delivered to Slack. AuthKit authentication surfaces can return active
-feature flags alongside the rest of the user's state.
+v9.0.0 adds Groups endpoints and group event types. From v10.0.0, treat `Group.createdAt` and `Group.updatedAt` as `Date` objects when formatting or comparing timestamps.
 
-## Organization and user API keys
+### Group role assignments (since 10.10.0)
 
-Organization-owned API keys can be managed through an API. Handle key deletion
-with the `api_key.revoked` event; `api_key.deleted` is obsolete.
+The Authorization API exposes group role assignment endpoints. Role assignments include `source`, which identifies grants that come from groups.
 
-Under the SDK contracts attributed to `10.10.0`, user API-key methods are also
-available, `ApiKey.owner` includes a user variant and `organizationId`, and
-API-key validation results can include an agent registration ID.
+### Resource role assignment filters
+
+SDK v9.2.0 adds resource role assignment methods. v9.3.0 adds resource and `role_slug` filters to role assignment listing. [Filter change](https://github.com/workos/workos-node/issues/1585)
+
+### Resource-scoped authorization models
+
+From v8.7.0, permissions, environment roles, and organization roles expose `resourceTypeSlug`. From v8.13.0, `createOrganizationRole()` supports the `resource_type_slug` request field for creating a resource-scoped custom role. [Role creation change](https://github.com/workos/workos-node/issues/1549)
+
+### Resource type on role events (since 10.10.0)
+
+Deserialized `RoleEvent` values expose `resourceTypeSlug`.
+
+### Organization role and permission events
+
+v8.3.0 adds organization role and permission events. From v8.5.0, use dedicated deserialized organization role event types.
+
+### Multiple roles and identity-provider mapping
+
+Assign multiple roles to an AuthKit organization membership. Identity-provider assignment supports multiple roles through SSO and Directory Sync, and IT admins can map identity-provider groups to roles during SSO setup in the Admin Portal.
+
+### Nested organization membership user
+
+Starting in v12.0.0, `OrganizationMembership` exposes a nested `user` field. [Release change](https://github.com/workos/workos-node/issues/1732)
+
+### Optional organization name on memberships
+
+From v12.3.0, `OrganizationMembership.organizationName` can be `undefined`. Use a fallback such as `membership.organizationName ?? fallbackName` where a string is required. [Release change](https://github.com/workos/workos-node/issues/1757)
+
+## Feature flag evaluation and management
+
+### Local feature flag evaluation
+
+Use the feature flags runtime client for local evaluation starting in v8.11.0. Upgrade to v10.11.0 or later to evaluate custom targets in that client.
+
+### Ordered feature flag targeting
+
+In v12.0.0, the feature flag client evaluates targeting rules in order. Review the configured order when targets overlap. [Release change](https://github.com/workos/workos-node/issues/1717)
+
+### Feature flag rule and target contracts
+
+When upgrading to v12.3.0, check feature flag rule and target management calls against the updated SDK contracts, which now follow the API definitions. [Release change](https://github.com/workos/workos-node/issues/1719)
+
+### Feature flag management and targeting
+
+Manage flags through the Feature Flag Management API and fetch flags for an organization through the API. Target flags at individual users as well as organizations.
+
+### Feature flag polling after errors
+
+Starting in v12.0.0, the feature flag client continues polling after an error even if it has no error listener. [Release change](https://github.com/workos/workos-node/issues/1728)
+
+### Feature flag polling timeouts
+
+Starting in v12.3.0, the feature flag client reports polling timeouts and cancels abandoned requests. [Release change](https://github.com/workos/workos-node/issues/1754)
+
+### Feature flag events
+
+From v8.7.0, the SDK deserializes feature flag events.
+
+### Feature flag notifications
+
+Use the Slack app to receive notifications about flag updates in a workspace.
+
+## Legacy FGA schema development
+
+### Legacy FGA schema development
+
+Legacy FGA supports schema-based policies and the `jwt_claim` helper to read a claim from the access token used in a check. Use its development Docker image for local or test environments and the CLI's FGA test command to validate schema changes.
+
+Source batches: `node-sdk-releases`, `10.10.0`, `product-changelog`, `2026-10-workos-workos-node-release-notes`, `2026-11-workos-workos-node-release-notes`.

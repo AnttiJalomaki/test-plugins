@@ -1,74 +1,111 @@
 # Operations and Observability
 
-## Repository-server contention
+## Upgrade support and repo-server availability
 
-Large monorepos can cause repo-server lock contention severe enough to require
-pod restarts in 3.2.0. The release notes defer the fix to a later patch. Monitor
-queueing, responsiveness, and restart frequency, and plan the patch-level
-upgrade instead of treating restarts as a complete mitigation.
+### Argo CD 3.3 end of life
 
-## Kubernetes compatibility
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-1.*
 
-Argo CD 3.0.0 supports Kubernetes 1.32. Validate CRDs, admission policies,
-extensions, and operational tooling in addition to basic cluster connectivity.
+Argo CD 3.3.19 is the final 3.3 release. Bug fixes and security updates for the series end on November 3, 2026. The release notice lists 3.4.13, 3.5.7, and 3.6.0 as upgrade targets. [Release notice](https://github.com/argoproj/argo-cd/releases/tag/v3.3.19)
 
-## Redis state and compression
+### Large monorepo upgrade issue
 
-Application health is stored in Redis by default starting in 3.0.0. Redis
-compression is selected globally with `--redis-compress` (3.0.0). Include both
-the stored health state and compression setting when diagnosing read failures,
-staleness, or mixed-component behavior.
+*Source batch: 3.2.0.*
 
-## Health probes and profiling
+In 3.2.0, large monorepos can trigger repo-server lock contention that requires restarting repo-server pods. The release notes identify the next patch as the target for the fix. [Change #25127](https://github.com/argoproj/argo-cd/pull/25127)
 
-`argocd-server` exposes a gRPC health check in 3.2.0. Use it for operational
-probing where the probe stack supports gRPC semantics.
+## Redis storage and access
 
-Repo-server mounts `argocd-cmd-params-cm` and registers pprof endpoints from
-the parameters ConfigMap in 3.3.13. This allows pprof to be enabled through
-that configuration; restrict profiling endpoints according to their
-operational sensitivity.
+### Resource health in Redis
 
-## OpenTelemetry
+*Source batch: 3.0.0.*
 
-The shipped manifests include environment-reference objects for `otlp.attrs`
-(3.0.0). Preserve those references when composing deployment overlays.
+The application controller stores managed resource health in Redis by default. Integrations that read per-resource health from Application status can get it from the application resource tree.
 
-OpenTelemetry trace context propagates across HTTP requests (3.2.0). Ensure
-proxies and extensions preserve trace headers so traces remain connected.
+### Redis compression CLI flag
 
-Repo-server honors `ARGOCD_REPO_SERVER_OTLP_HEADERS` when exporting telemetry
-(3.5.0). Use it where exporter authentication or routing requires headers and
-keep sensitive values out of rendered logs.
+*Source batch: 3.0.0.*
 
-## Metrics
+Use the global `--redis-compress` flag to match the cache compression used by the controller. For a cache using gzip, run `argocd --core --redis-compress gzip app resources storefront`.
 
-Cluster metrics can include the cluster name and labels (3.0.0). GitHub API
-rate-limit and sync-duration metrics are available (3.1.0). In 3.5.0, metrics
-also expose the repo-server parallelism limit and webhook-handler failures.
+### Redis Sentinel and key prefixes
 
-Select cluster labels deliberately to control cardinality. Use the rate-limit,
-duration, parallelism, and webhook metrics together when distinguishing source
-provider limits, repository saturation, and event handling failures.
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
 
-## Logs and pod view
+Configure Redis Sentinel with `REDIS_SENTINEL` and `REDIS_SENTINELMASTER`. Redis keys can also be given a configurable prefix, allowing deployments to use distinct key spaces on a shared Redis instance. [Sentinel #28391](https://github.com/argoproj/argo-cd/pull/28391) · [Key prefixes #26169](https://github.com/argoproj/argo-cd/pull/26169)
 
-Log timestamp formatting is configurable, and klog follows the selected log
-format (3.0.0). Keep parsers aligned with the configured timestamp and format.
+## WebSockets and server health probes
 
-Node labels can be propagated to the Application pod view (3.1.0). Expose only
-labels operators use; broad propagation can add noise and cardinality.
+### WebSocket transport for port forwarding and exec
 
-## Webhook refresh behavior
+*Source batch: 3.0.0.*
 
-Webhook-triggered Application refresh supports configurable jitter and GitHub
-Container Registry events (3.5.0). Balance jitter against acceptable refresh
-latency and monitor webhook-handler failures when expected refreshes do not
-occur.
+Argo CD uses WebSockets for Kubernetes port forwarding and pod exec. Proxies on those paths need to pass WebSocket upgrades.
 
-## ApplicationSet concurrency
+### gRPC server health checks
 
-ApplicationSets can manage generated Applications concurrently (3.5.0), and
-manifest hydration queue concurrency is configurable. Tune each concurrency
-control against API-server, repository, and controller capacity rather than
-raising both without observing contention.
+*Source batch: 3.2.0.*
+
+`argocd-server` supports gRPC health checks, so gRPC clients and load balancers can probe server health over gRPC. [Change #24276](https://github.com/argoproj/argo-cd/pull/24276)
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-1.*
+
+The Argo CD server's gRPC health check accepts unauthenticated probes in 3.3.19, 3.4.13, and 3.5.7. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.7)
+
+## Profiling and tracing
+
+### Repo-server pprof configuration
+
+*Source batch: 3.3.13.*
+
+Repo-server now mounts `argocd-cmd-params-cm`. Registering pprof endpoints from that ConfigMap requires the follow-up fix in 3.3.14.
+
+### ApplicationSet controller profiling
+
+*Source batch: 3.2.0.*
+
+The ApplicationSet controller supports pprof endpoints for collecting runtime profiles. [Change #25051](https://github.com/argoproj/argo-cd/pull/25051)
+
+### HTTP trace propagation
+
+*Source batch: 3.2.0.*
+
+HTTP requests propagate OpenTelemetry trace context so their spans can be correlated with the originating trace. [Change #23029](https://github.com/argoproj/argo-cd/pull/23029)
+
+### OpenTelemetry exporter configuration
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+Argo CD honors standard OTLP TLS and header environment settings and supports using certificates from `argocd-tls-certs-cm`. Repo-server also honors `ARGOCD_REPO_SERVER_OTLP_HEADERS`, and span sampling is configurable. [OTLP settings #30334](https://github.com/argoproj/argo-cd/pull/30334) · [Repo-server headers #28698](https://github.com/argoproj/argo-cd/pull/28698) · [Sampling #28396](https://github.com/argoproj/argo-cd/pull/28396)
+
+## Metrics and Application observability
+
+### GitHub API rate limit metrics
+
+*Source batch: 3.1.0.*
+
+Argo CD exposes GitHub API rate-limit metrics, so operators can monitor quota consumption through their metrics collection. [Change #22864](https://github.com/argoproj/argo-cd/pull/22864)
+
+### User-count metrics
+
+*Source batch: 3.2.0.*
+
+Argo CD exports metrics that track the number of users. [Change #23343](https://github.com/argoproj/argo-cd/pull/23343)
+
+### Application operation phase in metrics
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+The `argocd_app_info` metric exposes the Application operation phase for queries and alerts. [Change #28719](https://github.com/argoproj/argo-cd/pull/28719)
+
+### Application health transitions
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+Argo CD reports which resources caused an Application's health to change. [Change #28455](https://github.com/argoproj/argo-cd/pull/28455)
+
+### Node labels in the Application pod view
+
+*Source batch: 3.1.0.*
+
+Argo CD can optionally propagate node labels to the Application pod view so operators can see labels of the nodes hosting its pods. [Change #23260](https://github.com/argoproj/argo-cd/pull/23260)

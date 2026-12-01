@@ -1,157 +1,212 @@
 ---
 name: grafana-knowledge-patch
 description: Grafana
-version: "13.1.0"
+version: "13.3.2"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Grafana Knowledge Patch
+# Grafana compatibility guidance
 
-Load this skill when upgrading, configuring, extending, or integrating with modern Grafana. Inspect the deployed Grafana version, edition, database, enabled features, provisioning mode, installed plugins, and API consumers before applying guidance.
-
-Prefer the deployment's manifests, configuration, API discovery, and observed behavior when they differ from this compatibility guidance. Treat feature flags as release-specific: a flag can become default, be promoted, or be removed entirely.
+Load this skill when upgrading Grafana, adapting integrations, configuring
+alerting or Git Sync, or developing dashboards and plugins. Use the topic
+references for complete guidance and the release-specific conditions.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Alerting](references/alerting.md) | Rules, recording rules, state, notification routing, contact points, Alertmanager, provisioning, and alerting APIs |
-| [Authentication and access](references/authentication-and-access.md) | OAuth, JWT, SAML, LDAP, SCIM, service accounts, RBAC, permissions, and identity behavior |
-| [Dashboards and provisioning](references/dashboards-and-provisioning.md) | Dashboard APIs, Git Sync, file provisioning, unified storage, folders, annotations, and reporting |
-| [Data sources and observability](references/data-sources-and-observability.md) | Prometheus, Loki, Tempo, traces, profiles, cloud and SQL sources, expressions, transformations, and visualizations |
-| [Plugins, frontend, and runtime](references/plugins-frontend-and-runtime.md) | Plugin installation, manifests, frontend APIs, renderer, containers, server defaults, and process isolation |
-| [Upgrading and breaking changes](references/upgrading-and-breaking-changes.md) | Major upgrade sequencing, migrations, removed APIs and commands, defaults, feature gates, and deprecations |
+| [Upgrading and breaking changes](references/upgrading-and-breaking-changes.md) | Upgrade recovery, database migration, API and CLI changes, feature toggles, container images, security fixes |
+| [Authentication and access](references/authentication-and-access.md) | Service accounts, login protection, OAuth, SAML, JWT, RBAC, SCIM, Enterprise audit logging |
+| [Alerting](references/alerting.md) | Evaluation, rule APIs, recording rules, imports, contact points, templates, routing, Alertmanager, enrichment |
+| [Dashboards and provisioning](references/dashboards-and-provisioning.md) | Dashboard APIs, variables, panels, transformations, Git Sync, folder metadata, migration, Enterprise reporting |
+| [Data sources and observability](references/data-sources-and-observability.md) | Query configuration, metrics, logs, traces, profiles, SQL Expressions, Explore, Drilldown |
+| [Plugins, frontend APIs, and runtime](references/plugins-frontend-and-runtime.md) | Plugin installation, manifests, extensions, UI components, build toolchains, runtime configuration, Unified Storage |
 
-## Critical upgrade decisions
+## Upgrade recovery and database migration
 
-### Skip the withdrawn Git Sync release
+Upgrading self-managed 12.x instances with the Git Sync flags `provisioning`,
+`kubernetesClientDashboardsFolders`, `kubernetesDashboards`, and
+`grafanaAPIServerEnsureKubectlAccess` enabled to 13.0.0 can delete or revert
+dashboards and folders. Use 13.0.1 because 13.0.0 was withdrawn.
 
-Do not take a self-managed Git Sync deployment from 12.x to Grafana 13.0.0. Upgrade directly to 13.0.1 or later. If local and Git-managed resources were mixed, restore the pre-upgrade database before retrying; merely upgrading an affected 13.0.0 database does not restore lost dashboards or folders.
+If you already upgraded to 13.0.0 and used a mix of local and Git-synced content,
+or are unsure, restore the pre-upgrade database backup before upgrading to
+13.0.1. For full-instance Git Sync, upgrade to 13.0.1 and resync from Git.
 
-### Treat unified-storage migration as one-way
+The first 13.0 startup migrates dashboards and folders to Unified Storage and
+records completion in `unifiedstorage_migration_log`. For rollback, restore the
+pre-upgrade database backup: older servers read stale legacy tables, and a
+later re-upgrade skips dashboard and folder changes made during the downgrade.
 
-The first 13.0 startup migrates dashboards and folders from legacy SQL tables and records completion. Those tables cease to be authoritative. Rollback requires restoring the pre-upgrade database; a binary downgrade reads stale tables, and later changes are not automatically migrated again.
+If SQLite lock errors persist after the temporary Parquet-buffer retry,
+increase `[unified_storage] migration_cache_size_kb` above its default `1000000`
+or set `migration_parquet_buffer = true` in the same section.
 
-For SQLite lock failures, increase `[unified_storage] migration_cache_size_kb` or stage the migration with:
+The annotation migration from 11.x to 12.x rewrites the table and rebuilds its
+indexes. Back up the database and reserve free space on the database volume of
+at least two to three times the current table and index size. The upgrade
+reference includes sizing queries and post-upgrade maintenance commands that
+acquire locks and need a planned maintenance window.
 
-```ini
-[unified_storage]
-migration_parquet_buffer = true
-```
+## Removed commands, authentication, and API routes
 
-### Prepare plugins before the React transition
+For Grafana 13, replace `grafana-cli` with `grafana cli` and `grafana-server`
+with `grafana server` in scripts, service units, and container entrypoints.
+The legacy `/api` layer is deprecated in favor of versioned Kubernetes-style
+`/apis` endpoints; general removal is planned for a future major release.
 
-Update the current Grafana line to its latest patch, update and validate every plugin, and then move to Grafana 13. Plugin-mode rendering is removed, Angular plugins no longer run, and frontend compatibility depends on current plugin releases.
+Numeric-ID data source endpoints are disabled by default in Grafana 13.
+Switch integrations to UID-based endpoints, or temporarily enable
+`datasourceLegacyIdApi`. The dashboard and folder APIs graduate to `v1`, and
+the dashboard API adds `v2` with updated transformation and preference schemas.
 
-### Move rendering to a service
+API key authentication and endpoints were removed in 12.1.0. Use service
+account tokens for API clients. Passwordless sign-in through emailed magic
+links was removed in 13.0.0.
 
-Run Image Renderer as a separate service. JWT renderer authentication is on by default; configure the same nonempty token on both sides and restart Grafana:
+From 12.0, REST and provisioning reject data source creates and updates with
+invalid UIDs. Use 1–40 ASCII letters, digits, or hyphens for new UIDs. Check `/api/datasources` or
+`Invalid datasource uid` in server logs. The data source reference preserves
+the supplied audit command, whose validation pattern also accepts underscores.
+Create replacements for affected data sources and update dashboard and alert
+rule references. From 12.2.10, `PUT /api/datasources/uid/:uid` returns HTTP 400
+when the payload UID differs from the URL UID.
 
-```ini
-[rendering]
-renderer_token = replace-with-a-shared-secret
-```
+## Plugin, renderer, and configuration migrations
 
-Temporarily restore opaque database-backed tokens only when required:
+Before upgrading to Grafana 13 and React 19, bring your current Grafana release
+line up to date, then update and test all installed plugins.
+
+The Image Renderer plugin was removed in Grafana 13. Deploy the renderer as a
+separate service before upgrading if you use it for screenshots or scheduled reports.
+`renderAuthJWT` is enabled by default. Set `[rendering] renderer_token` to a
+nonempty value other than `-`, configure the service with the same token, and
+restart Grafana. The upgrade reference includes the opaque-token fallback.
+
+The `[feature_toggles] enable` list and `GF_FEATURE_TOGGLES_ENABLE` are
+deprecated in 13.0.0. Set toggles individually in configuration or through
+their own environment variables. For example:
 
 ```ini
 [feature_toggles]
-renderAuthJWT = false
+alertingUIUseBackendFilters = false
 ```
 
-### Audit the annotation migration
+In 13.3.0, move `[marketplace]` settings to `[plugins_marketplace]` in
+`config.ini`. The Alpine image drops Bash; install Bash in derived images
+that run scripts requiring it. The `grafana/grafana-oss` image repository is
+deprecated; use `grafana/grafana` for the open-source image.
 
-Before an 11.x-to-12.x database upgrade, back up the database and reserve at least two to three times the `annotation` table size. The migration rewrites the table and rebuilds its indexes. Reclaim space only in a low-traffic window because the database-specific maintenance commands lock the table.
+Every `plugin.json` entry under `routes` must specify `path` from 12.4.0;
+every entry under `includes` must specify `type` from 13.0.0. Backend plugins
+stop inheriting host environment variables by default in 12.4.0. The plugin
+reference records the later AWS credential-chain and SSL certificate exceptions.
 
-### Retire numeric IDs and legacy routes
+The core Prometheus data source removes Azure authentication and AWS SigV4
+support in 13.1.0. Check existing configurations before upgrading. Elasticsearch
+was removed from core data sources in 13.0.0; Zipkin is no longer bundled as a
+core data source plugin in 13.1.0.
 
-Use dashboard and data-source UIDs in HTTP clients, configuration, analytics, preferences, annotations, and usage events. Move integrations toward versioned Kubernetes-style `/apis` resources. Numeric-ID data-source endpoints are disabled by default, many internal-ID routes are removed, and the compatibility flag is temporary.
+## Access control and alerting compatibility
 
-Update command invocations from `grafana-cli` and `grafana-server` to `grafana cli` and `grafana server`.
+Enterprise data source queries require the **Query** permission from 11.6.0;
+grant it explicitly to users or roles that need it. Drilldown access requires
+`datasources:explore`. The Enterprise plugin role seeder no longer grants app
+access through basic roles. Grant app access explicitly where users need it.
 
-## High-value configuration changes
+Deprecated custom-role permissions can block role creation, updates, deletion,
+or assignment in Grafana 13. The access reference gives the exact replacements
+for global roles with data source UID scopes and deprecated annotation scopes.
+In 13.3.0, global role creation is rejected in single-organization mode; scope
+new roles to the organization.
 
-### Alerting
+The alert rule pending period also applies to No Data and Error alerts from
+12.4.0. The default notification configuration starts with an empty receiver:
+add an integration to a contact point and route alerts to it to enable delivery.
 
-- Expect API keys to have become service accounts before authorizing alerting automation.
-- Account for `max_attempts = 3`, compressed alert-state persistence, retry with backoff, state-write batching, and optional jitter when sizing alerting database load.
-- Recording rules are enabled by default; set their default or per-rule write destinations deliberately and verify remote-write headers.
-- Use UIDs for rule identity. Titles need not be unique, rules can be matched by position, and deleted-rule versions can remain recoverable.
-- Configure missing-series resolution and `keep_firing_for` explicitly where notification timing matters.
-- Move notification resources to App Platform APIs and grant dedicated permissions for status, enrichment, template testing, provenance, and protected fields.
-- Review the exact current routing-tree, provenance, and contact-point behavior before automating imports or deletes.
+The legacy alert rule provisioning endpoints are deprecated in 13.0.0, and
+legacy notification provisioning endpoints are deprecated in 13.1.0. The
+notification API migration was reverted in 13.1.0 and controlled by a toggle;
+13.2.0 migrates the notifications API to `v1beta1`. In 13.3.0, `AlertRule`,
+`RecordingRule`, and `RuleSequence` resources are promoted to `v1beta1`.
 
-### Authentication and authorization
+The alerting reference contains the removed Alertmanager routes, routes that
+now require Admin access, replacement resource suffixes, and the dedicated
+`alert.notifications.system-status:read` permission for status requests.
+OpsGenie contact points are deprecated.
 
-- Validate OAuth refresh-token requirements, ID-token signature checks, token-exchange authentication, and failure behavior rather than relying on former defaults.
-- Audit JWT TLS settings, inline keys, organization-role mapping, and any bearer-token file or client-CA configuration.
-- Replace API-key clients with service accounts; the old endpoints and authentication implementation are removed.
-- Use concrete organization IDs and UID scopes. Review custom roles for deprecated annotation actions, invalid global data-source scopes, and changed action-set writes.
-- Keep data-source `query` permission distinct from `read`, and grant the dedicated Grafana Live push and Alertmanager status actions where needed.
-- Treat SCIM DELETE as deletion, not disabling, and test group membership, `externalId`, and unprovisioned-login policies.
+## Alert evaluation, routing, and imports
 
-### Dashboards and provisioning
+Use `keep_firing_for` to delay resolution after the firing condition clears;
+the instance enters **Recovering** and stays active during that period.
+`missing_series_evals_to_resolve` controls consecutive missing evaluations
+before resolution; the alerting APIs expose `MissingSeriesEvalsToResolve`.
+File provisioning supports the following on a rule under `groups[].rules`:
 
-- Back up before storage or Git Sync migrations and verify whether resources are local, file-managed, or repository-managed.
-- Do not override unmanaged resources or mutate ownership fields on repository-managed folders.
-- Expect file provisioning to watch for changes, and remember that Git-synced folders reject directly saved alert rules.
-- Validate webhook method, token rotation, replay protection, `ref` parameters, external URL construction, and sync write timeouts.
-- Use UID-based home-dashboard, annotation, star, analytics, and resource APIs; do not infer identity from names, titles, or numeric IDs.
-- For scripted dashboards, verify the active release's default explicitly; they were restored and later deprecated and disabled by default.
+```yaml
+keepFiringFor: 5m
+missing_series_evals_to_resolve: 3
+```
 
-### Data sources and observability
+Choose a write destination separately for each recording rule. Writes strip
+private labels and include headers configured on the destination data source.
+Provisioning accepts recording rules without an alert condition.
 
-- Audit data-source UIDs for the required character set and 40-character limit before provisioning or REST writes.
-- Match payload and path UIDs on data-source PUT requests.
-- Allow Elasticsearch `_field_caps`; do not assume Elasticsearch or Zipkin remains bundled in core.
-- Check server-side reachability and authentication for backend-routed Zipkin, Jaeger, Tempo, and other `CallResource` traffic.
-- Review header forwarding per data source and release. Tempo streaming forwarding changed twice, while OAuth pass-through disables Enterprise query caching.
-- Update Loki label lookup consumers for `/labels?query=...` and review removed query-editor and cache options.
-- Account for core Prometheus authentication removals, incremental-query exclusions, parallel execution, and type-migration advice.
-- Verify changed logs, trace, profile, expression, histogram, and visualization data shapes before relying on panel output.
+Webhook contact points support HMAC signing, payload templates, and OAuth2.
+Regenerate affected HCL exports before applying them with Terraform to use
+the corrected HMAC and TLS field names.
 
-### Plugins and runtime
+In 13.3.0, the Grafana-managed Alerting import wizard stages imports
+automatically, accepts Mimir `alertmanager_config` files, and locks the data
+source picker while an import is staged. External Alertmanager auto-sync uses
+the Config API and retires `admin_config`; selecting auto-sync leaves the
+Rules step available, and Alerting settings show sync health.
 
-- Declare `type` for every plugin `includes` entry and `path` for every route.
-- Do not depend on host environment variables in plugin processes. Pass required configuration explicitly; use `PLUGIN_UNIX_SOCKET_DIR` for restricted temporary directories.
-- Let the plugin CLI enforce `grafanaDependency`; ZIP installation is the only deliberate incompatible-version path.
-- Migrate removed extension APIs and UI components, and adopt asynchronous data-source access instead of `datasourceSrv`.
-- Recheck derived images against glibc and base-image changes, and move image references from `grafana/grafana-oss` to `grafana/grafana`.
-- Decide explicitly whether upstream or Grafana handles gzip; server compression is enabled by default.
+## Dashboards and Git Sync
 
-## Safe upgrade workflow
+Auto grid is the default for new dashboards in 13.3.0. Dashboards support four
+levels of nesting, including tabs within tabs. Variables can be scoped to a
+dashboard section; `$__namespace` exposes the dashboard's namespace.
 
-1. Record the Grafana build, edition, database engine, container base, provisioning and Git Sync flags, renderer mode, installed plugins, feature toggles, and external API consumers.
-2. Back up the database and repository-managed resources. Measure the annotation table and reserve migration space before crossing into 12.x.
-3. Replace invalid data-source UIDs, numeric-ID APIs, old commands, API keys, removed Alertmanager endpoints, and deprecated role actions.
-4. Update all plugins while still on the current Grafana patch line; test frontend APIs, manifests, routes, backend environment requirements, and renderer connectivity.
-5. For a 13.x move, verify the target is not 13.0.0 and classify every dashboard and folder as local, file-provisioned, or Git-managed.
-6. Upgrade in a maintenance window. Watch schema and unified-storage migrations, alert-state writes, repository sync, authentication migrations, and startup failures.
-7. Exercise dashboard reads and writes, folder moves, alert evaluation and delivery, contact-point tests, data-source queries, renderer authentication, SCIM, and custom roles.
-8. Compare metrics and logs with existing dashboards and alerts; update removed metrics, renamed prefixes, labels, histogram modes, and log-level assumptions.
-9. Roll back a failed unified-storage migration only by restoring the matching pre-upgrade database backup.
+Scripted dashboards are deprecated and disabled by default from 13.2.0;
+instances still using them need to opt in. Datagrid was removed in 13.0.0.
+The dashboard DTO drops `isStarred` in 13.1.0; obtain star status separately.
 
-## API integration rules
+Git Sync repository identity combines URL, branch, and path. Supply a new
+token when changing a repository URL. Git Sync configuration uses inline
+secrets. Configure GPG, SSH, or S/MIME commit signing through the provisioning UI.
 
-- Discover the API resource version and permission model used by the deployed release.
-- Prefer UIDs in paths and payloads, and keep them identical when both are required.
-- Handle 400, 403, and 404 responses according to the resource contract; several formerly generic failures now express validation, provenance, or missing-group semantics.
-- Do not write internal Alertmanager configuration or protected provisioning fields through removed legacy endpoints.
-- Preserve provenance, action-set references, Git author/origin metadata, and resource ownership when round-tripping configuration.
-- Treat default changes as configuration changes: pin behavior explicitly when retry counts, compression, recording, garbage collection, gzip, short-URL expiry, or dashboard recovery affect operations.
+In 13.3.0, folder metadata is always interpreted during listing and sync and
+protected from direct file writes. Removing `_folder.json` preserves the folder
+when its resulting UID is the same. Provisioned folder permissions can be updated.
 
-## Verification focus
+Use the Resources tab to filter out-of-sync resources, or force a full pull to
+reconcile the entire repository. Git Sync conventions are enabled by default
+in public preview. The GitOps migration wizard lets you choose a target branch
+and migrate playlists. It exports v0 dashboards as v1 and skips SLO-managed dashboards.
 
-After any change, verify:
+## Querying and plugin development
 
-- Grafana starts with the expected schema and authoritative storage.
-- Dashboard, folder, annotation, library-panel, and home-dashboard identity is UID-based.
-- Alert evaluations, missing-series handling, recovery windows, state persistence, routing, and notification authentication behave as configured.
-- OAuth, SAML, JWT, LDAP, SCIM, service-account, and custom-role paths retain the intended access.
-- Every data source can reach its backend with the intended headers, TLS, query mode, and credential flow.
-- Plugins load with valid manifests and compatible frontend/runtime dependencies.
-- Renderer tokens, certificates, and service connectivity work without plugin mode.
-- Dashboards and alerts that consume Grafana's own metrics tolerate removed series, new labels, native histograms, and renamed prefixes.
+Loki scoped label enumeration defaults to `/labels` with a `query` parameter
+instead of `/series`. Elasticsearch field discovery uses `_field_caps` instead
+of `_mapping`. Include the field capabilities endpoint when configuring access.
+Jaeger uses its gRPC endpoint; ensure the server can reach it behind a proxy or firewall.
+
+All transformations support dashboard variables in their settings. SQL
+Expressions interpolate dashboard variables in schema queries; in 13.3.0 they
+read enum fields as text and rename label columns that collide with generated
+columns. Server-side expression pipelines can return partial results when an
+individual node fails.
+
+Use public clients from `@grafana/api-clients` in plugins and integrations;
+the legacy clients are internal. Asynchronous data source APIs and hooks are
+available as replacements for `datasourceSrv`. The asynchronous data source
+APIs and plugin settings APIs are stable in 13.3.0.
+
+`@grafana/ui` deprecates `Select` in favor of `Combobox`. `Slider` requires
+`inputId`; a `ToolbarButton` without children requires `tooltip` or `aria-label`.
+`Gauge` and the legacy Graph implementation have been removed from the package,
+and `SeriesIcon` drops `noMargin` and omits the margin by default.

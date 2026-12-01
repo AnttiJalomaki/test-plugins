@@ -1,95 +1,131 @@
 # Compatibility, Builds, and Administration
 
-## Platform and boot compatibility
+## System V migration and optional compatibility
 
-### Cgroup hierarchy migration (256, 258)
+### System V runlevel control was removed (258)
 
-Version 256 refuses legacy or hybrid cgroup v1 unless the kernel command line
-contains `SYSTEMD_CGROUP_ENABLE_LEGACY_FORCE=1`; its `default-hierarchy` build
-option can select only v2. Version 258 removes cgroup v1 support entirely for
-both boot and nspawn, so remove the transitional override.
+Replace `init 3` and dependencies on `runlevel3.target` with native target operations such as `systemctl isolate multi-user.target`. V258 removes `/dev/initctl`, `initctl`, `telinit`, `runlevel`, and the numbered runlevel targets, and stops recording runlevel transitions in utmp and wtmp.
 
-Version 258 requires Linux 5.4 (5.7 recommended), makes OpenSSL mandatory for
-resolved and importd, and requires ukify 257.9 or newer with its stub.
+### System V script support is scheduled for removal (259)
 
-### Removed legacy state interfaces (258, 260)
+V259 deprecates System V service scripts ahead of the announced v260 removal of `systemd-sysv-generator`, `systemd-sysv-install`, and `systemd-rc-local-generator`. Migrate init scripts and `rc.local` jobs to native unit files before upgrading to v260.
 
-Version 258 removes `initctl`, `runlevel`, `telinit`, `/dev/initctl`,
-`runlevel[0-6].target`, `init 3`-style changes, runlevel utmp/wtmp records,
-plus `/forcefsck`, `/fastboot`, and
-`/forcequotacheck`. Use `fsck.mode=`, `fsck.repair=`, and `quotacheck.mode=` as
-kernel arguments or credentials.
+### Optional System V compatibility units (260)
 
-Version 260 also removes `systemd-sysv-generator`, `systemd-sysv-install`,
-`systemd-rc-local-generator`, and `rc-local.service`. Convert scripts to native
-units. `-Dcompat-sysv-interfaces=yes` restores runlevel targets and
-`legacy.conf`, not script loading.
+The packaged `rc-local.service` is gone. Build with `-Dcompat-sysv-interfaces=yes` to install the restored numbered runlevel targets and the `legacy.conf` tmpfiles rules.
 
-### Announced v260 dependency floor (259)
+## Kernel and dependency requirements
 
-Version 259 announced Linux 5.10, glibc 2.34, libxcrypt 4.4, util-linux 2.37,
-elfutils 0.177, OpenSSL 3.0, cryptsetup 2.4, libseccomp 2.4, and Python 3.9 as
-the planned next-release baselines. Confirm downstream build requirements
-instead of assuming an older platform remains supported.
+### Recommended kernel baseline is 5.4 (257-release-notes)
 
-## Configuration and metadata
+V257 sets the `old-kernel` taint on kernels older than 5.4. Expect reduced testing on those kernels while they remain supported.
 
-### Main-file and drop-in search (256, 259)
+### Planned v260 dependency minimums (259-release-notes)
 
-Main configuration is selected from `/etc`, `/run`, `/usr/local/lib`, then
-`/usr/lib`; this applies to programs such as logind. `kernel-install` follows
-the expanded search and supports drop-ins, and `systemd-udevd` supports
-`udev.conf` drop-ins.
-Most configuration loaders ignore installed drop-ins ending in `.ignore`.
+V259 announces planned v260 minimums of Linux 5.10 (5.14 recommended), glibc 2.34, libxcrypt 4.4.0, util-linux 2.37, elfutils 0.177, OpenSSL 3.0.0, cryptsetup 2.4.0, libseccomp 2.4.0, and Python 3.9.0. Builds that use glibc's `libcrypt` need to switch to libxcrypt for v260.
 
-### OS lifecycle and display fields (257, 260)
+### Build and runtime requirements (260)
 
-`os-release` supports `RELEASE_TYPE=` (`development`, `stable`, `lts`, or
-`experimental`) plus `EXPERIMENT=` and `EXPERIMENT_URL=`. Version 260 adds
-version-free `FANCY_NAME=`; the manager, hostnamed, and `hostnamectl` prefer it
-over `PRETTY_NAME=`. `FANCY_NAME=` may contain ANSI and non-ASCII text.
+Builds with IDN support now need libidn2. Remove the deleted `-Dintegration-tests=` and `-Dcryptolib=` switches from build recipes and retire the deprecated `-Dlibidn=`, `-Drc-local=`, `-Dsysvinit-path=`, and `-Dsysvrcnd-path=` switches. Linux 6.6 is the baseline for full functionality.
 
-### Automatic nscd flushing is gone (257)
+## Build option migrations
 
-Systemd no longer flushes nscd user and group caches. Arrange invalidation in
-the identity-management workflow if it depended on that side effect.
+### Obsolete build options were removed (258-release-notes)
 
-## Build and packaging
+Remove `-Dsplit-usr=`, `-Drootlibdir=`, `-Drootprefix=`, `-Ddefault-hierarchy=`, and `-Dnscd=` from distribution build recipes for v258.
 
-### Runtime-loaded libraries (256, 259)
+### Resolved and importd require OpenSSL for cryptography (258-release-notes)
 
-Compression and crypto libraries (`liblz4`, `libzstd`, `liblzma`, `libgcrypt`)
-and libkmod became `dlopen()` dependencies; missing libkmod can prevent boot.
-Audit, PAM, ACL, blkid, seccomp, SELinux, and most libmount integration are
-also weakly loaded by 259, although the service manager still requires
-libmount. Systemd no longer links libcap. Declare package feature dependencies
-and inspect ELF notes with:
+OpenSSL is now the sole supported cryptographic backend for `systemd-resolved` and `systemd-importd`. Update builds that select GnuTLS for `-Ddns-over-tls=` or another backend through `-Dcryptolib=`. Both selectors are deprecated in the affected forms.
 
-```sh
-systemd-analyze dlopen-metadata /usr/lib/systemd/systemd
-```
+### Meson options for multicall and standalone builds (2026-09-systemd-systemd-release-notes)
 
-### Executor upgrade safety (257)
+Replace `-Dbuild-executor-shared=single` with `-Dsystemd-multicall-binary=true` and recreate build directories configured with the old options. `-Dstandalone-binaries=` now takes a comma-separated list of patterns selecting the `.standalone` binaries to install.
 
-Use `-Dlink-executor-shared=false` when the pinned `systemd-executor` must keep
-working while an upgrade replaces the versioned shared systemd library before
-PID 1 reexecutes.
+## Runtime libraries and package dependencies
 
-### Removed build options and IDN provider (260)
+### Initrd packaging must account for dlopen dependencies (256)
 
-`-Dintegration-tests=` and `-Dcryptolib=` no longer exist. Libidn is
-unsupported; use libidn2. The obsolete `-Dlibidn=` option is deprecated for
-later removal.
+Systemd now loads libkmod, liblz4, libzstd, liblzma, and libgcrypt at runtime. Use its ELF dlopen metadata when resolving package dependencies, especially when building an initrd that needs libkmod.
 
-### Experimental musl build (259)
+### More systemd dependencies are loaded on demand (259)
 
-Meson's `libc=musl` mode is experimental. Without NSS equivalents it disables
-nss-systemd, nss-resolve, `DynamicUser=`, homed, userdbd, foreign-UID
-allocation, unprivileged nspawn, and nsresourced; normal memory-pressure
-behavior for long-running services is also unavailable.
+Audit, PAM, libacl, libblkid, libseccomp, libselinux, and libmount now use runtime loading. PAM modules still need PAM, PID 1 still needs libmount, and systemd drops its libcap dependency entirely. Inspect weak dependencies with `systemd-analyze dlopen-metadata /usr/lib/systemd/systemd`.
 
-### Standalone administrative builds (260)
+### Standalone sysusers and tmpfiles can use libmount (260-release-notes)
 
-Standalone `systemd-tmpfiles` and `systemd-sysusers` now provide full
-functionality. Features requiring libmount are selected at installation time
-according to whether the runtime-loaded library is present.
+Install libmount alongside the standalone `systemd-sysusers` and `systemd-tmpfiles` binaries to enable functionality that depends on it. The standalone builds can now load libmount at runtime.
+
+### Importd uses libarchive for tar extraction (259-release-notes)
+
+`systemd-importd` now uses libarchive for tar extraction as well as tar creation, replacing the GNU tar dependency for its tar handling.
+
+## Executor packaging and static builds
+
+### Package upgrades can keep the pinned executor usable (257-release-notes)
+
+Build with `-Dlink-executor-shared=false` if live package upgrades can remove the old `libsystemd-shared` before PID 1 is reexecuted. The partially static executor that PID 1 still holds can then start without that versioned library.
+
+### Static PID 1 and built-in unit files (2026-09-systemd-systemd-release-notes)
+
+Build a single statically linked PID 1 and executor with `--default-library=static --prefer-static -Dbuild-static=true -Dsystemd-multicall-binary=true`. Static builds read passwd and group files directly, and PID 1 can boot a minimal container using built-in units when unit files are absent, with on-disk files and masks taking precedence.
+
+## Experimental musl builds
+
+### Musl builds have limited feature support (259)
+
+Use `-Dlibc=musl` to build experimental musl support. This build lacks NSS-dependent features such as `nss-systemd`, `nss-resolve`, `DynamicUser=`, homed, userdbd, nsresourced, and unprivileged nspawn.
+
+## Configuration lookup and disabling drop-ins
+
+### Main configuration files use layered lookup (256)
+
+For daemons such as logind, the first main file found wins. The search order is `/etc/systemd/`, `/run/systemd/`, `/usr/local/lib/systemd/`, then `/usr/lib/systemd/`. Kernel-install uses the corresponding `kernel/` paths and now supports drop-ins, as does `udev.conf`.
+
+### A drop-in can be disabled with an .ignore suffix (259)
+
+Most systemd configuration loaders ignore drop-ins ending in `.ignore`. For example, rename `90-local.conf` to `90-local.conf.ignore` to disable the file.
+
+## OS release descriptions
+
+### OS releases can identify experimental builds (257-release-notes)
+
+Set `RELEASE_TYPE=experimental` in `/etc/os-release` and use `EXPERIMENT=` and `EXPERIMENT_URL=` to describe and link to the experiment. Other release types include `development`, `stable`, and `lts`.
+
+### Display names can use FANCY_NAME (260)
+
+Set `FANCY_NAME=` in `os-release` for a versionless display name that may contain ANSI sequences and non-ASCII glyphs. The service manager, hostnamed, and `hostnamectl` prefer it over `PRETTY_NAME=`.
+
+## Machine identity, hostname templates, and tags
+
+### Firmware can supply the machine ID (257)
+
+Pass `systemd.machine_id=firmware` on the kernel command line to initialize the machine ID from the SMBIOS or Device Tree system UUID, including on physical machines.
+
+### Hostname templates use the machine ID (258-release-notes)
+
+Put `worker-????-????` in `/etc/hostname` to expand the question marks to stable hexadecimal digits derived from the machine ID. This allows a common image to assign different hostnames to machines with different IDs.
+
+### Hostname templates can use a stable word (2026-09-systemd-systemd-release-notes)
+
+A `$` wildcard in `/etc/hostname`, as in `node-$`, selects a word from a word list by hashing, giving the machine a stable, readable hostname.
+
+### Machine tags can drive unit and network configuration (2026-09-systemd-systemd-release-notes)
+
+Tags can be `key=value` pairs with one value per key. Use `[Match]` with `MachineTag=role=edge` in `.link`, `.network`, or `.netdev` files, or `ConditionMachineTag=role=*` in a unit to match any value for `role`. Add or remove tags atomically with `hostnamectl tags +role=edge -old-tag`, or set `SYSTEMD_MACHINE_TAG=` from udev to tag systems based on detected hardware early in boot.
+
+## Clock initialization and NTP resolution
+
+### Boot time uses a shared clock floor (257)
+
+PID 1 and systemd-timesyncd use the latest of the compiled-in epoch, the timestamp from `/usr/lib/clock-epoch`, and the saved clock in `/var/lib/systemd/timesync/clock` as the minimum system time.
+
+### Timesyncd uses resolved after DNSSEC bootstrap (2026-09-systemd-systemd-release-notes)
+
+When resolved is available, timesyncd looks up NTP servers through its Varlink API and suppresses DNSSEC validation only until the clock synchronizes. It falls back to `getaddrinfo()` if resolved is unavailable.
+
+## CLI introspection
+
+### CLI metadata is available as JSON (2026-09-systemd-systemd-release-notes)
+
+Tools with `--help` also accept `--introspect-cli` to emit machine-readable verbs and options. The JSON schema is experimental.

@@ -1,161 +1,26 @@
 # Keys, Budgets, and Governance
 
-## Spend enforcement
+## Ownership and permissions
 
-### Spend-limit enforcement now throttles keys
+### Virtual key ownership
 
-Since 1.93.0, a key that exceeds its budget is rate-limited rather than
-revoked. This breaks workflows that treated the spend limit as an immediate
-hard block or revocation event. Explicitly revoke or rotate a key when policy
-requires invalidating its credential.
+`user_id` identifies the key's owner. For callers without the proxy admin role, `POST /key/generate` fills in the caller's user ID automatically, while proxy admins must supply `user_id` explicitly to assign an owner.
 
-### Tag-scoped budgets
+### Management routes for owned keys
 
-Tag budgets require PostgreSQL and are created separately with `/tag/new`.
-Attach tags to a virtual key through top-level `tags` or `metadata.tags`, or
-send `metadata.tags` or `x-litellm-tags` on a request. A multi-tag request is
-charged to every tag and is rejected if any attached tag is over budget.
+Management routes such as `/key/*`, `/user/*`, and `/team/*` use the owner's role, so a key owned by a `proxy_admin` can call admin endpoints. Set `allowed_routes` on the key to restrict routes for any role, including `proxy_admin`.
 
-```http
-POST /tag/new
-Authorization: Bearer <master-key>
-Content-Type: application/json
+### Model access for personal and team keys
 
-{"name":"engineering","max_budget":500,"soft_budget":400,"budget_duration":"30d"}
+For a key without a team, the proxy applies the owner's `models` list alongside the key's list, and `no-default-models` on the owner denies model access. Team keys use their own model permissions and can set `{"models": ["all-team-models"]}` to use the team's list.
 
-POST /key/generate
-Authorization: Bearer <master-key>
-Content-Type: application/json
+### Owner budgets and rate limits
 
-{"tags":["engineering","project-alpha"]}
-```
+A key inherits the owner's `tpm_limit` and `rpm_limit` when set, and inherits the owner's `max_budget` when it has no team. Set those fields on the key to override them, or use a service account key (whose `user_id` is always `null`) to apply team limits only.
 
-### Team defaults and wall-clock budget resets
+### Role restrictions for key generation
 
-`default_team_params` fills only values omitted from `/team/new`, including
-teams created through SSO. Its `models` field applies only to SSO-created
-teams. In releases after v1.94.0rc1, a quoted `budget_reset_time` selects the
-reset wall-clock time in the configured timezone. A malformed value stops
-startup, and a budget shorter than one day ignores this setting.
-
-```yaml
-litellm_settings:
-  default_team_params:
-    max_budget: 100
-    budget_duration: 30d
-    models: [chat]
-  budget_reset_time: "09:00"
-```
-
-### Temporary key-budget increases
-
-`/key/update` can raise a budget temporarily without modifying the permanent
-base budget. Supply both `temp_budget_increase` and `temp_budget_expiry`.
-
-```json
-{
-  "key": "sk-existing",
-  "temp_budget_increase": 100,
-  "temp_budget_expiry": "10d"
-}
-```
-
-## Key identity and access
-
-### Per-key model aliases
-
-A virtual key can expose a client-facing model name while allowing only a
-configured model group. Include both `models` and the key-specific `aliases`
-map when generating it.
-
-```json
-{
-  "models": ["free-tier"],
-  "aliases": {"legacy-chat": "free-tier"},
-  "duration": "30min"
-}
-```
-
-### Alternate virtual-key header
-
-`general_settings.litellm_key_header_name` moves virtual-key authentication
-out of `Authorization`, leaving that header available for an upstream gateway.
-The custom header value still has the form `Bearer <key>`.
-
-```yaml
-general_settings:
-  master_key: sk-admin
-  litellm_key_header_name: X-Litellm-Key
-```
-
-### Key-derived upstream user identity
-
-From v1.95.0-rc.1, `overwrite_user_with_key_hash: true` replaces an outgoing
-chat-completions `user` with the virtual key's SHA-256 hash, or a fixed alias
-for the master key, even if the caller supplied a value. It does not change
-custom-auth or JWT requests.
-
-### JWT team-membership fallback
-
-Since 1.93.0, if a JWT has no team claims, proxy authentication falls back to
-the user's database-backed team memberships.
-
-### Tenant-isolation defaults
-
-Responses IDs are tied to user information by default;
-`disable_responses_id_security` removes this cross-user protection. Non-admin
-`/spend/keys` and `/spend/users` results are caller-scoped by default;
-`legacy_unscoped_spend_list_endpoints` restores the old global view.
-`reject_clientside_metadata_tags` prevents callers from changing budget
-attribution through request-supplied tags.
-
-## Key generation and rotation
-
-### Custom key-generation veto
-
-`general_settings.custom_key_generate` loads an async callback before
-`/key/generate`. It receives a `GenerateKeyRequest`. Return
-`{"decision": true}` to allow creation, or
-`{"decision": false, "message": "..."}` to deny it.
-
-```python
-async def custom_generate_key_fn(data: GenerateKeyRequest) -> dict:
-    if data.team_id is None:
-        return {"decision": False, "message": "team_id is required"}
-    return {"decision": True}
-```
-
-```yaml
-general_settings:
-  custom_key_generate: custom_auth.custom_generate_key_fn
-```
-
-### Key-generation defaults and upper bounds
-
-`default_key_generate_params` fills omitted `/key/generate` values.
-`upperbound_key_generate_params` clamps requested values to administrative
-ceilings rather than rejecting the request.
-
-```yaml
-litellm_settings:
-  default_key_generate_params:
-    max_budget: 1.5
-    models: [standard-chat]
-    team_id: core-infra
-  upperbound_key_generate_params:
-    max_budget: 100
-    budget_duration: 10d
-    duration: 30d
-    max_parallel_requests: 1000
-    tpm_limit: 1000
-    rpm_limit: 1000
-```
-
-### Role and parameter restrictions for key generation
-
-`key_generation_settings` separately governs team and personal key creation.
-Each scope can allow roles and require fields such as `tags`, enforcing cost
-attribution on user-created keys.
+Use `team_key_generation` for `/key/generate` requests with a `team_id` and `personal_key_generation` for requests without one. Either policy can require request fields with `required_params`.
 
 ```yaml
 litellm_settings:
@@ -165,67 +30,206 @@ litellm_settings:
       required_params: [tags]
     personal_key_generation:
       allowed_user_roles: [proxy_admin]
-      required_params: [tags]
 ```
 
-### Manual key regeneration with cutover
+### Budget field permissions
 
-The enterprise `POST /key/{key}/regenerate` endpoint rotates a key and can
-change its parameters. `grace_period` keeps the old and new strings valid
-during cutover. Omitting it or sending an empty value immediately revokes the
-old string.
+Source batch: `2026-11-litellm-release-notes-1`.
 
-```http
-POST /key/sk-old/regenerate
-Authorization: Bearer <master-key>
-Content-Type: application/json
+In v1.109.0, `budget_duration` and `budget_id` on `/key/update` require admin rights. An opt-in allows key owners to edit `max_budget` and `budget_limits`.
 
-{"models":["standard-chat"],"max_budget":100,"grace_period":"48h"}
+### Removing a virtual key's spend cap
+
+Source batch: `2026-11-litellm-release-notes-2`.
+
+In v1.108.17, a non-admin key owner who tries to clear `max_budget` through `/key/update` receives HTTP `403`. An administrator must remove the cap.
+
+### Assign a project to an existing key
+
+Source batch: `2026-11-litellm-release-notes-1`.
+
+In v1.109.0, a key with no project can be assigned a `project_id` through `/key/update` without rotating the key.
+
+### Team key access to batches
+
+Source batch: `2026-10-litellm-release-notes`.
+
+Team keys can retrieve, cancel, and download their own batches in v1.104.4, v1.105.2, and v1.106.1. Earlier patches could return HTTP `403` for these operations.
+
+### Customer list pagination
+
+Source batch: `2026-11-litellm-release-notes-1`.
+
+In v1.109.0, customer list routes return 50 customers per page by default and accept page sizes from 1 to 100. Clients that need all customers must fetch subsequent pages.
+
+## Key creation, updates, and rotation
+
+### Key generation defaults and caps
+
+`default_key_generate_params` fills omitted `/key/generate` fields, and `upperbound_key_generate_params` clamps values above the configured caps. This example defaults the budget to $10 and clamps a requested $200 budget to $100.
+
+```yaml
+litellm_settings:
+  default_key_generate_params:
+    max_budget: 10
+  upperbound_key_generate_params:
+    max_budget: 100
+    duration: 30d
 ```
 
-### Automatic virtual-key rotation
+On `/key/generate`, `default_key_generate_params` fills explicit `null` values other than `budget_duration`. An explicit `{"budget_duration": null}` gives the key the reset interval set by `upperbound_key_generate_params.budget_duration` if configured and creates a budget that never resets otherwise.
 
-`LITELLM_KEY_ROTATION_ENABLED` is off by default. When enabled, the job checks
-every 86,400 seconds and uses a 600-second distributed lock by default.
-`LITELLM_KEY_ROTATION_GRACE_PERIOD` accepts a duration such as `24h`; an empty
-value revokes the old key immediately.
+### Aliases set at key creation
 
-## Authentication and policy checks
+In `POST /key/generate`, map the name clients send to a configured model group with `aliases` and allow that group in `models`.
 
-### Shared virtual-key auth cache
+```json
+{"models": ["free-tier"], "aliases": {"chat": "free-tier"}}
+```
 
-`litellm_settings.enable_redis_auth_cache` shares virtual-key authentication
-payloads between workers through the response-cache Redis client. It requires
-`cache: true` and `cache_params.type: redis`.
-`general_settings.user_api_key_cache_ttl` can align memory and Redis TTLs.
+### Key and team model aliases
 
-### Fail-closed authentication and budget checks
+Source batch: `1.97.0`.
 
-`custom_auth_run_common_checks` defaults to `false`. Enable it to apply model
-allowlists, budgets, and rate limits after custom authentication.
-`fail_closed_budget_enforcement` also defaults off; when enabled, each
-budgeted request is checked against the database and returns 503 when neither
-Redis nor the database can establish spend. `allow_requests_on_db_unavailable`
-deliberately permits a request whose virtual key cannot be checked and is
-intended only for private-network deployments.
+The proxy applies `router_settings.model_group_alias` from key and team settings when resolving model groups.
 
-## Teams and administration
+### Custom key creation checks
 
-### Team, key, and CLI management additions
+Set `general_settings.custom_key_generate: custom_auth.custom_generate_key_fn` for a `custom_auth.py` alongside the proxy config. The async function receives one `GenerateKeyRequest` and returns a dictionary with a Boolean `decision` and an optional rejection `message`.
 
-Since 1.93.0, organization administrators can update a team with
-`PATCH /team/{team_id}` using JSON merge-patch semantics, and `GET /key/list`
-accepts an `expires` filter. `lite auth print-token` produces a token suitable
-for Claude Code's `apiKeyHelper`. The Microsoft Graph endpoint can be changed
-for GCC High deployments.
+```python
+async def custom_generate_key_fn(data):
+    if data.team_id:
+        return {"decision": True}
+    return {"decision": False, "message": "A team ID is required."}
+```
 
-### Team lifecycle hooks
+### Custom key update checks
 
-Since 1.97.0, a custom metadata-validation hook can run during team creation
-and update. Calling `disable_logging` from a team callback now stops logging as
-requested.
+Set `general_settings.custom_key_update` to validate edits through `/key/update` (including dashboard edits), `/key/bulk_update`, and `/team/key/bulk_update`. The async hook receives an `UpdateKeyRequest` and can use `data.model_fields_set` to detect an explicit `duration: null`, returning a false `decision` and an optional `message` to reject the update with HTTP `403`.
 
-### Spend reports
+```yaml
+general_settings:
+  custom_key_update: custom_auth.custom_update_key_fn
+```
 
-Since 1.97.0, caller-scoped spend-report endpoints cover keys, users, teams,
-and organizations.
+```python
+async def custom_update_key_fn(data):
+    if "duration" in data.model_fields_set and data.duration is None:
+        return {"decision": False, "message": "Keys must keep an expiration date."}
+    return {"decision": True}
+```
+
+### Block and unblock a key
+
+With master-key authentication, send `{"key": "sk-example"}` to `POST /key/block` to disable a key or `POST /key/unblock` to re-enable it. The response includes the resulting `blocked` state.
+
+### Manual key rotation with a grace period
+
+The Enterprise endpoint `POST /key/{key}/regenerate` rotates an existing key and can update its settings in the same request. For example, send `{"grace_period": "48h", "max_budget": 100}` to keep both credentials valid during cutover. An omitted or empty `grace_period` revokes the old credential immediately.
+
+### Scheduled key rotation
+
+With a connected database, set `LITELLM_KEY_ROTATION_ENABLED=true` and send `{"auto_rotate": true, "rotation_interval": "30d"}` on `/key/generate` or with the key on `/key/update`. `LITELLM_KEY_ROTATION_CHECK_INTERVAL_SECONDS` controls how often the worker checks for due keys and defaults to `86400`. Set `LITELLM_KEY_ROTATION_GRACE_PERIOD=48h` to keep old credentials valid for 48 hours after scheduled rotation. The default is immediate revocation.
+
+### Virtual key expiry filter
+
+Source batch: `1.93.0`.
+
+`GET /key/list` accepts an `expires` query filter.
+
+### Virtual key list filters
+
+Source batch: `1.97.0`.
+
+`/key/list` applies `key_alias` and `key_hash` filters across all caller visibility scopes.
+
+## Budgets, tags, and accounting policy
+
+### Spend-limit throttling
+
+Source batch: `1.93.0`.
+
+A virtual key remains active after it exceeds its spend limit. The gateway throttles subsequent requests from that key.
+
+### Tag spend budgets
+
+With Postgres configured, create a tag with `POST /tag/new`. Set `max_budget` in USD, `budget_duration` to a reset interval, and optionally `soft_budget` for warnings.
+
+```json
+{"name": "engineering", "max_budget": 500, "budget_duration": "30d"}
+```
+
+Attach it with `{"tags": ["engineering"]}` in `/key/generate` or `/key/update`. Key `metadata.tags` also works. Requests inherit the key's tags automatically. To tag individual requests, use `metadata.tags` or the `x-litellm-tags` header. The proxy rejects a request with `budget_exceeded` if any of its tags is over budget.
+
+`POST /tag/info` with `{"names": ["engineering"]}` returns `spend` and `budget_reset_at`. Use `POST /tag/update` with the tag's `name` and new limits, or `POST /tag/delete` with `{"name": "engineering"}`.
+
+### Per-tag request limits
+
+Source batch: `1.93.0`.
+
+A virtual key can enforce separate requests-per-minute limits by tag.
+
+### Server-assigned budget tags
+
+Set `general_settings.reject_clientside_metadata_tags: true` to reject requests with `metadata.tags` in the client input. This keeps those requests from choosing their own budget tags while allowing tags inherited from virtual-key metadata.
+
+### Temporary key budget increase
+
+Send `{"key": "sk-example", "temp_budget_increase": 100, "temp_budget_expiry": "10d"}` to `POST /key/update` to add $100 to an existing key's budget for ten days.
+
+### Wall-clock budget resets
+
+Set `litellm_settings.budget_reset_time: "09:00"` to reset day, week, and month budgets at 09:00 in the configured `timezone`. The proxy accepts quoted 24-hour `HH:MM` or `HH:MM:SS`, defaults to midnight, ignores this setting for sub-day durations, and fails to load invalid values at startup.
+
+### Cost reservation before requests
+
+The proxy reserves estimated cost before each request by default. `general_settings.disable_budget_reservation: true` turns off that reservation and logs a warning. Concurrent requests can overspend a budget with room left, and an already exhausted budget continues to reject requests.
+
+## Teams and user attribution
+
+### Team updates through JSON Merge Patch
+
+Source batch: `1.93.0`.
+
+Organization admins can update individual team fields with `PATCH /team/{team_id}` and a JSON merge patch body.
+
+### Team creation defaults
+
+Set `litellm_settings.default_team_params` to fill omitted `max_budget`, `budget_duration`, `tpm_limit`, `rpm_limit`, or `team_member_permissions` when `/team/new` or SSO creates a team. Its `models` list applies only to teams created automatically by SSO.
+
+### Default organization for new teams
+
+Source batch: `1.97.0`.
+
+The proxy applies the organization from the default team settings when creating new teams.
+
+### Team creator membership
+
+Set `general_settings.disable_auto_add_proxy_admin_to_teams: true` to make `/team/new` add a proxy admin caller to the team only if that admin appears in `members_with_roles`. Non-admin creators continue to be added automatically.
+
+### Team metadata validation
+
+Source batch: `1.97.0`.
+
+Register a custom metadata validation hook to check team metadata on both create and update.
+
+### JWT team membership fallback
+
+Source batch: `1.93.0`.
+
+When an authenticated JWT contains no team claims, the proxy looks up the user's team memberships in the database.
+
+### JWT email attribution
+
+Source batch: `1.97.0`.
+
+JWT authentication fills in a missing `user_email` for an existing user and carries `user_email` through JWT attribution.
+
+### Key-derived upstream user identity
+
+Set `litellm_settings.overwrite_user_with_key_hash: true` to set outgoing Chat Completions `user` values from proxy-validated keys, including when the client omits `user`. Virtual keys use their SHA-256 hash, which matches `user_api_key_hash` in spend logs, and master-key calls use `litellm_proxy_master_key`. The setting defaults to off and applies only to virtual-key and master-key authentication. Forwarding the field depends on the provider.
+
+### Management audit logging
+
+Enterprise deployments record audit entries for creates, updates, and deletes of management objects such as keys, teams, and users by default. Set `litellm_settings.store_audit_logs` to control it, or use `LITELLM_STORE_AUDIT_LOGS` when the YAML setting is unset.

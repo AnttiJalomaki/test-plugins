@@ -1,87 +1,87 @@
 # OpenAPI
 
-## Contents
+Release-note attribution: `2026-11-trpc-server-release-notes`; individual release versions are stated with the affected behavior.
 
-- [Generate a static document](#generate-a-static-document)
-- [Operation mapping and coverage](#operation-mapping-and-coverage)
-- [Router and schema support](#router-and-schema-support)
-- [Document quality and server URLs](#document-quality-and-server-urls)
-- [Generate a tRPC-aware Hey API client](#generate-a-trpc-aware-hey-api-client)
+## Document generation
 
-## Generate a static document
+### Static OpenAPI generation
 
-The alpha `@trpc/openapi` package statically analyzes the type of an exported
-router. It does not execute the application and does not require route
-annotations or `.output()` schemas.
+Generate an OpenAPI JSON document from any tRPC application router (`appRouter`). (Since 11.13.2.)
 
-Generate from the command line:
+The alpha `@trpc/openapi` package statically analyzes an exported TypeScript router type to emit OpenAPI 3.1 and infers return types when `.output()` is omitted. It carries Zod `.describe()` text and JSDoc on routers and procedures into the spec. [Generation options](https://trpc.io/docs/openapi#generate-the-spec)
 
 ```sh
-pnpm exec trpc-openapi ./src/server/router.ts \
-  --output openapi.json --title "My API" --version 1.0.0
+pnpm add @trpc/openapi
+pnpm exec trpc-openapi ./src/server/router.ts -e AppRouter -o openapi.json
 ```
-
-Or call the generator:
 
 ```ts
 import { generateOpenAPIDocument } from '@trpc/openapi';
 
-const document = generateOpenAPIDocument('./src/server/router.ts', {
+const doc = generateOpenAPIDocument('./src/server/router.ts', {
   exportName: 'AppRouter',
   title: 'My API',
   version: '1.0.0',
 });
 ```
 
-OpenAPI JSON generation accepts any tRPC application router (since 11.13.2),
-rather than requiring a special router construction.
+### OpenAPI server URLs (since 11.18.0)
 
-## Operation mapping and coverage
+The OpenAPI generator can now include a server URL in the generated document's `servers` list, so OpenAPI clients can use it as the base URL for requests. [#7411](https://github.com/trpc/trpc/pull/7411)
 
-The generator emits:
+### OpenAPI document types (since 11.16.0)
 
-- a query as `GET /procedure.path`;
-- a mutation as `POST /procedure.path`;
-- Zod and application JSDoc descriptions in the resulting document.
+The generator now uses the official OpenAPI document types with local patches, giving TypeScript consumers more complete document typings.
 
-Subscriptions are currently omitted. Do not advertise a subscription endpoint
-from the generated document without defining its separate transport contract.
+## Schema generation
 
-## Router and schema support
+### Recursive OpenAPI schemas (since 11.16.0)
 
-The 11.16.0-alpha OpenAPI package removes the previous type-depth limit of 20.
-It supports recursive and cyclic types during both type inference and Zod
-schema processing. A `z.lazy` schema is handled through a Standard Schema
-fallback.
+`@trpc/openapi@11.16.0-alpha` removes the previous type-depth limit of 20 and improves support for cyclic types in both inferred TypeScript types and Zod schemas.
 
-Keep recursive schemas in their natural form instead of manually flattening
-them merely to satisfy generation.
+### Lazy Zod schemas (since 11.16.0)
 
-## Document quality and server URLs
+The OpenAPI generator now supports `z.lazy()` through its Standard Schema fallback.
 
-Generated output at 11.16.0:
+### Symbol properties in generated OpenAPI (since 11.16.0)
 
-- omits symbol keys such as `__@asyncIterator@5456`;
-- uses more complete official OpenAPI document types;
-- avoids deriving schema descriptions from JSDoc comments on types in
-  `node_modules`.
+Generated documents omit symbol properties, including keys such as `__@asyncIterator@5456`.
 
-The last behavior does not remove descriptions authored for the application's
-own schemas. It prevents dependency-internal comments from leaking into schema
-documentation.
+### Schema descriptions from dependencies (since 11.16.0)
 
-Add hosted endpoint URLs to the generated OpenAPI document through server URL
-support (since 11.18.0). Use this when the document must describe one or more
-deployment endpoints rather than leaving server selection implicit.
+The generator can now use JSDoc on types declared in `node_modules` to populate OpenAPI schema descriptions.
 
-## Generate a tRPC-aware Hey API client
+### OpenAPI tuple schemas
 
-A generic generated client does not know two tRPC wire conventions:
+The OpenAPI generator preserves optional tuple elements starting in 11.29.7 and describes tuple rest elements as repeated items starting in 11.29.8. [#8141](https://github.com/trpc/trpc/pull/8141) [#8152](https://github.com/trpc/trpc/pull/8152)
 
-1. Query input is encoded as `?input=<JSON>`.
-2. Responses and errors use tRPC envelopes and transformer semantics.
+### Omittable OpenAPI inputs and properties
 
-For Hey API, install the tRPC type resolvers in the generation configuration.
+As of 11.31.5, generated OpenAPI documents allow omission of procedure inputs that accept `undefined` and object properties whose types include `undefined`. As of 11.32.1, procedure inputs that accept `void` can be omitted too. [#8205](https://github.com/trpc/trpc/pull/8205) [#8208](https://github.com/trpc/trpc/pull/8208) [#8219](https://github.com/trpc/trpc/pull/8219)
+
+## Generated clients and transformers
+
+### Procedure mapping in the OpenAPI spec
+
+Queries map to `GET /procedure.path`, mutations to `POST /procedure.path`, and subscriptions are omitted. For a custom client generator, encode GET input as a single `input` query parameter containing JSON and use the server's transformer for input and output when configured. [Client generation](https://trpc.io/docs/openapi#generate-a-client-from-the-spec) [Other generators](https://trpc.io/docs/openapi#using-a-different-generator-or-language)
+
+### Generated Hey API client setup
+
+After generating the SDK with `pnpm exec openapi-ts -i openapi.json -o ./generated`, call `configureTRPCHeyApiClient` for tRPC request serialization, response parsing, and error deserialization even with plain JSON. Queries take `{ query: { input } }` and mutations take `{ body }`. [Runtime setup](https://trpc.io/docs/openapi#without-a-transformer)
+
+```ts
+import { configureTRPCHeyApiClient } from '@trpc/openapi/heyapi';
+import { client } from './generated/client.gen';
+import { Sdk } from './generated/sdk.gen';
+
+configureTRPCHeyApiClient(client, { baseUrl: 'http://localhost:3000/trpc' });
+const sdk = new Sdk({ client });
+const result = await sdk.greeting({ query: { input: { name: 'World' } } });
+```
+
+### Transformer-aware generated types
+
+Pass the server's transformer in the runtime options, for example `configureTRPCHeyApiClient(client, { baseUrl, transformer: superjson })`. For native types such as `Date` in the generated SDK, configure the TypeScript plugin's `~resolvers` with `createTRPCHeyApiTypeResolvers()`. [Transformer setup](https://trpc.io/docs/openapi#with-a-transformer-superjson-devalue-etc)
 
 ```ts
 import { createClient } from '@hey-api/openapi-ts';
@@ -91,27 +91,8 @@ await createClient({
   input: './openapi.json',
   output: './generated',
   plugins: [
-    {
-      name: '@hey-api/typescript',
-      '~resolvers': createTRPCHeyApiTypeResolvers(),
-    },
+    { name: '@hey-api/typescript', '~resolvers': createTRPCHeyApiTypeResolvers() },
     { name: '@hey-api/sdk', operations: { strategy: 'single' } },
   ],
 });
 ```
-
-Then configure the generated runtime client with tRPC response handling.
-
-```ts
-import { configureTRPCHeyApiClient } from '@trpc/openapi/heyapi';
-import superjson from 'superjson';
-import { client } from './generated/client.gen';
-
-configureTRPCHeyApiClient(client, {
-  baseUrl: 'http://localhost:3000',
-  transformer: superjson,
-});
-```
-
-Pass the same transformer used by the server. Omitting it can silently turn
-rich values such as dates into the wrong runtime representation.

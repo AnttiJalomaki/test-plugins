@@ -1,81 +1,76 @@
 # Platform upgrades and services
 
-## Adobe Commerce runtime and dependency floor
+## Runtime, libraries, and extension dependencies
 
-For Adobe Commerce 2.4.8 (`2.4.8-adobe-commerce`):
+### PHP and extension dependencies (2.4.8-adobe-commerce)
 
-- PHP 8.4 and 8.3 are supported.
-- PHP 8.2 is compatible only for upgrading.
-- PHP 8.1 support is removed. An installation on PHP 8.1 must move to PHP 8.3
-  before the Commerce upgrade.
-- Custom test suites should move from PHPUnit 9 to PHPUnit 10.
-- Notable dependency changes include Composer 2.8.x and Monolog 3.x.
-- TinyMCE moves to 6.8.5, and TinyMCE 5 is removed.
-- `laminas-file`, `laminas-mail`, `laminas-mime`, and `laminas-oauth` are
-  replaced.
+PHP 8.4 is supported alongside 8.3. PHP 8.2 is compatible for upgrades only, and sites on 8.1 must move to 8.3 before upgrading. Composer moves to 2.8.x and the test suite moves from PHPUnit 9 to 10. Composer now declares `ext-ftp`, which is used for CSV imports over FTP.
 
-## Adobe Commerce service compatibility
+### Bundled library changes (2.4.8-adobe-commerce)
 
-Adobe Commerce 2.4.8 adds support for:
+Extensions must account for Monolog 3.x, `wikimedia/less.php` 5.x and Uppy 4.4.0. TinyMCE 5 is removed, and `laminas/laminas-file`, `laminas/laminas-mail`, `laminas/laminas-mime` and `laminas/laminas-oauth` are replaced by other packages or native PHP functionality.
 
-- Valkey 8.x
-- MariaDB 11.4 LTS
-- MySQL 8.4 LTS
-- RabbitMQ 4.x
+### Flysystem storage adapters (2.4.8-magento-open-source)
 
-MariaDB 10.6 and MySQL 8.0 remain supported.
+`league/flysystem` moves from 2.x to 3.x. Extensions that install their own storage adapter must use one compatible with Flysystem 3.
 
-RabbitMQ 4 does not support classic mirrored queues. Both cloud and on-premises
-deployments must migrate them to quorum queues first.
+### AMQP client dependency (2.4.8-magento-open-source)
 
-OpenSearch 2.19 is the search target. Elasticsearch is no longer compatible,
-even though its Admin options and code remain deprecated.
+The bundled `php-amqplib/php-amqplib` dependency moves to 3.x. Queue extensions must allow that major version in their Composer constraints.
 
-## MySQL schema requirements
+### Admin JavaScript libraries (2.4.8-magento-open-source)
 
-Adobe Commerce MySQL schemas now default to `utf8mb4` instead of deprecated
-`utf8mb3`.
+The legacy jQuery File Uploader library and ExtJS directory are removed. Admin customizations that reference them can use Uppy for uploads and jsTree for tree widgets. RequireJS is updated to 2.3.7.
 
-MySQL 8.4 enables `restrict_fk_on_non_standard_key` by default. Existing
-Commerce schemas require one of the following during the upgrade:
+### TinyMCE plugins and editor settings (2.4.8-magento-open-source)
+
+The WYSIWYG editor and Page Builder use TinyMCE 7. Plugins can again return widget objects with methods callable by their consumers, and the editor exposes font family and pixel font sizes.
+
+## Databases and declarative schema
+
+### Database compatibility and MySQL foreign keys (2.4.8-adobe-commerce)
+
+MariaDB 11.4 LTS and MySQL 8.4 LTS are supported alongside MariaDB 10.6 and MySQL 8.0. MySQL defaults to `utf8mb4`. When upgrading from MySQL 8.0 to 8.4, disable `restrict_fk_on_non_standard_key` to keep foreign keys that reference a non-unique or partial key usable. The equivalent server flag is `--skip-restrict-fk-on-non-standard-key`.
 
 ```ini
+[mysqld]
 restrict_fk_on_non_standard_key=OFF
 ```
 
-```text
---skip-restrict-fk-on-non-standard-key
-```
+### MariaDB declarative schema changes (2.4.8-magento-open-source)
 
-## Magento Open Source dependency migrations
+On MariaDB, declarative schema patches can change the length of a column referenced by a foreign key through `db_schema.xml`.
 
-For Magento Open Source 2.4.8 (`2.4.8-magento-open-source`):
+## Search and queue services
 
-- `league/flysystem` moves from 2.x to 3.x.
-- `wikimedia/less.php` moves to 5.x.
-- `php-amqplib` moves to `^3`.
-- jQuery Validate moves to 1.20.0.
-- Moment.js moves to 2.30.1.
-- RequireJS moves to 2.3.7.
-- `colinmollenhour/php-redis-session-abstract` moves to 2.0.0 and gains Redis
-  session connection retries.
-- Composer declares the PHP FTP extension needed for CSV imports over FTP.
+### Search engine migration (2.4.8-adobe-commerce)
 
-The jQuery/fileUploader and ExtJS folders are removed following migration to
-Uppy and jsTree. Extensions must stop importing those legacy assets.
+Use OpenSearch 2.19 for on-premises and cloud infrastructure deployments. Elasticsearch 7 and 8 are unsupported, although their deprecated entries still appear in Admin and their modules and classes remain in the codebase.
 
-## Magento Open Source editor integration
+### RabbitMQ 4 queue migration (2.4.8-adobe-commerce)
 
-Magento Open Source migrates TinyMCE 5.10.2 to 7.3.0, including its Page Builder
-integration. Custom editor integrations must target TinyMCE 7. Plugin widget
-functions are again callable through the returned widget object for backward
-compatibility.
+RabbitMQ 4.x is supported. Cloud infrastructure and on-premises installations using classic mirrored queues must migrate them to quorum queues before upgrading RabbitMQ.
 
-## Magento Open Source extension compatibility
+## Cache services, sessions, and cache keys
 
-`Magento\Catalog\Model\ProductRepository` restores the Initialization Helper as
-its second constructor parameter so existing subclasses retain their prior
-contract.
+### Cache services and defaults (2.4.8-adobe-commerce)
 
-`setup:di:compile` generates interceptor methods correctly for plugins
-configured through virtual types, matching runtime compilation behavior.
+Valkey 8.x is supported, and Lua mode is enabled by default for Redis cache garbage collection. Varnish 7.6.x is supported, with an **Export VCL for Varnish 7** action in Admin.
+
+### Redis session connections (2.4.8-magento-open-source)
+
+Redis session connections can be retried. The session handler supports `colinmollenhour/php-redis-session-abstract` 2.0.0.
+
+### Marketing parameters and page-cache keys (2.4.8-magento-open-source)
+
+The built-in full-page cache ignores marketing query parameters when computing cache keys. The Varnish configuration also ignores tracking parameters such as `gad_source`, `srsltid` and `msclkid`.
+
+## Release and support dates
+
+### Commerce 2.4.9 support deadline (2026-12-magento-open-source-adobe-commerce-documentation)
+
+Commerce 2.4.9 was released May 12, 2026. Regular support for the 2.4.9 release line ends May 31, 2029.
+
+### Commerce 2.4.10 prerelease (2026-12-magento-open-source-adobe-commerce-documentation)
+
+Commerce 2.4.10-alpha1 was released October 13, 2026. As of December 1, 2026, the support end date for the 2.4.10 release line is pending.

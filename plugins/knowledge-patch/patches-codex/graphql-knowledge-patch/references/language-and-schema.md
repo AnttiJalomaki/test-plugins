@@ -1,133 +1,214 @@
 # GraphQL Language and Schema
 
-This reference is organized around source parsing, schema-element addressing,
-and schema validation.
+## Descriptions in documents and schemas
 
-## Unicode Source Text and Escapes
+### Descriptions on operations
 
-GraphQL source text is defined in Unicode scalar values through U+10FFFF.
-
-- A valid UTF-16 surrogate pair represents one source character.
-- An unpaired surrogate is invalid source text.
-- Quoted strings accept variable-width brace-form Unicode escapes.
-- A brace-form escape must encode a Unicode scalar value.
-
-For example:
+Executable documents support descriptions. Put a string immediately before a
+named operation to document its purpose (`september-2025`).
 
 ```graphql
-mutation {
-  send(message: "\u{1F4A9}")
+"""Fetch the root query type name."""
+query RootType {
+  __typename
 }
 ```
 
-Fixed-width escapes and valid surrogate-pair escapes remain accepted.
-Brace-form escapes are preferred for supplementary characters because they
-express the scalar directly.
+### Description placement in executable documents
 
-Escape processing differs by string form:
+Write the explicit `query` keyword to describe an anonymous query. Place a
+variable description immediately before its `$name` in the variable list and
+a fragment description immediately before `fragment` (`september-2025-language`).
 
-- Interpret escapes in quoted strings.
-- Do not interpret escape sequences in block strings.
+```graphql
+"Find a user."
+query("The user ID." $id: ID!) {
+  user(id: $id) {
+    ...Identity
+  }
+}
 
-Parsers and printers should test the boundary cases explicitly:
-
-1. A literal scalar at U+10FFFF.
-2. A supplementary character represented by a valid surrogate pair.
-3. The same character represented by a brace-form escape.
-4. Isolated high and low surrogates, which must fail.
-5. Escape-looking text in a block string, which remains literal text.
-
-Attribution: `september-2025-language` (2025-09-03).
-
-## Schema Coordinates
-
-Schema coordinates use a standalone, whitespace-free grammar to identify
-schema elements uniquely. Supported forms include:
-
-```text
-Business
-Business.name
-Query.searchBusiness(criteria:)
-@private
-@private(scope:)
+"The user's public identifier."
+fragment Identity on User {
+  id
+}
 ```
 
-Interpret the forms as follows:
+### Executable descriptions and comments
 
-| Form | Identified element |
-| --- | --- |
-| `Type` | A type |
-| `Type.member` | A field, input field, or enum value |
-| `Type.field(argument:)` | A field argument |
-| `@directive` | A directive |
-| `@directive(argument:)` | A directive argument |
+Descriptions and comments on operation, fragment, and variable definitions
+have no effect on validation, execution, or the response. Tooling may still
+use them for logging or documentation (`september-2025-execution`).
 
-Coordinates may name built-in schema elements. The grammar intentionally does
-not provide coordinates for every GraphQL concept:
+### Explicit schema definitions with descriptions
 
-- There is no coordinate for union membership.
-- Meta-fields are not schema elements.
-- Introspection types are not schema elements.
+Keep the explicit `schema` definition when the schema itself has a description,
+even with conventional root type names (`september-2025`).
 
-Do not parse coordinates as GraphQL executable documents or schema-definition
-language snippets. Their standalone grammar rejects whitespace and identifies
-the element by the coordinate's complete shape.
+```graphql
+"""Public API."""
+schema {
+  query: Query
+}
 
-Useful parser tests include fields and input fields with the same member form,
-enum values, field arguments, directive arguments, built-ins, whitespace
-rejection, and attempts to express union membership.
+type Query {
+  status: String
+}
+```
 
-Attribution: `september-2025-language` (2025-09-03).
+## String syntax and serialization
 
-## Deprecation Control Arguments
+### Unicode scalar escapes
 
-The built-in `@deprecated` directive's `reason` argument is non-null and keeps
-its default. Introspection's `includeDeprecated` arguments follow the same
-pattern: they are non-null and retain defaults.
+Use `"\u{1F680}"` to escape a supplementary character in a quoted string. The
+legacy fixed-width pair `"\uD83D\uDE80"` also parses. The parser rejects unpaired
+surrogates in raw source or escapes, as well as escapes above U+10FFFF
+(`september-2025-language`).
 
-This creates an important distinction:
+### Control characters in quoted strings
 
-- Omitting the argument is valid and selects its default.
-- Explicitly supplying `null` is invalid.
+LF and CR require escapes in quoted strings. Other raw control characters are
+accepted by the grammar, and serializers should escape U+0000–U+001F and
+U+007F–U+009F when emitting quoted strings (`september-2025-language`).
 
-Schema generators should omit an unspecified deprecation reason rather than
-serialize it as `reason: null`. Introspection clients should likewise omit
-`includeDeprecated` rather than bind it to `null`.
+## Schema coordinates
 
-Attribution: `september-2025` (2025-09-03).
+### Schema coordinate syntax
 
-## Interface Field Deprecation Consistency
+A coordinate identifies a type, a member (field, input field, or enum value),
+a field argument, a directive, or a directive argument. The standalone grammar
+rejects whitespace, commas, comments, and other ignored tokens
+(`september-2025-language`).
 
-An implementing object may not deprecate a field unless the corresponding
-interface field is also deprecated. A schema with object-only deprecation of
-an interface field must be rejected.
+```text
+Query
+Query.user
+Query.user(id:)
+@deprecated
+@deprecated(reason:)
+```
 
-For schema validation:
+### Schema coordinate resolution
 
-1. Find each object field that implements an interface field.
-2. If the object field is deprecated, require the interface field to be
-   deprecated.
-3. Report object-only deprecation as a schema validation failure.
+A missing final element yields no value. A missing containing type, field, or
+directive, or a containing type of the wrong kind, raises an error.
 
-This rule permits the interface field and object field to be deprecated
-together; it forbids presenting the interface contract as active while an
-implementation declares the corresponding field deprecated.
+Resolution is undefined for meta-fields and introspection types. Refer to a
+union member by its own type coordinate (`september-2025-language`).
 
-Attribution: `september-2025` (2025-09-03).
+## Operation and selection validation
 
-## Stable Ordering
+### Operation root type validation
 
-Implementations are encouraged to preserve the order of semantically unordered
-collections when practical. Stable output reduces irrelevant reordering in
-schema tools, generated artifacts, diffs, and human-facing displays.
+Validation rejects an operation when the schema lacks its corresponding root
+type. For example, a mutation document fails validation against a query-only
+schema (`september-2025`).
 
-Ordering remains non-semantic:
+### Subscription root directives
 
-- Producers should preserve it where possible.
-- Consumers must not assign meaning to it.
-- Validation and execution must not depend on the observed order.
+`@skip` and `@include` are forbidden in a subscription's root selection set.
+Put conditional selections below the root field (`september-2025`).
 
-Treat ordering as a stability and presentation property, never as an implicit
-priority or tie-break rule.
+```graphql
+subscription Events($withText: Boolean!) {
+  event {
+    id
+    text @include(if: $withText)
+  }
+}
+```
 
-Attribution: `september-2025` (2025-09-03).
+### Fragment spreads across interface inheritance
+
+A fragment on a child interface can be spread in a selection on an interface
+it implements, even if the child has no concrete implementors. For example,
+`node { ... on Resource { url } }` is valid for a `node` field of type `Node`
+when `Resource implements Node` and defines `url` (`september-2025-execution`).
+
+## Deprecation and directive validation
+
+### Non-null deprecation reasons
+
+`@deprecated` now takes a non-null `reason`. Omit the argument for the default
+or pass a string. An explicit `reason: null` is invalid (`september-2025`).
+
+### Interface field deprecation
+
+An implementing type may deprecate a field only if the corresponding interface
+field is also deprecated (`september-2025`).
+
+### Indirect directive-definition cycles
+
+Validate directive definitions for self-references through other directives
+or types as well as direct uses. For example, `@a` cannot annotate an argument
+definition of `@b` if `@b` also annotates an argument definition of `@a`
+(`september-2025-language`).
+
+## Input objects and defaults
+
+### Cycles in input-field defaults
+
+Schema validation rejects defaults that recursively reapply themselves through
+omitted input fields, including inside list items. For example, `next: Node = {}`
+on `Node` reuses its own default indefinitely, so use a terminating default such
+as `null` (`september-2025-language`).
+
+```graphql
+input Node {
+  next: Node = null
+}
+```
+
+### OneOf coercion checks
+
+Check for exactly one entry with a non-null value both before input-object
+coercion and in the resulting map. The OneOf coercion rule classifies failure
+of the initial check as a request error and failure of the final check as an
+execution error (`september-2025-language`).
+
+For failures during field argument evaluation, see
+[Field argument coercion errors](execution.md#field-argument-coercion-errors).
+
+### Variables in OneOf literals
+
+Declare a variable used directly as a OneOf field value with a non-null type,
+such as `$cat: CatInput!` for `pet: { cat: $cat }`, even though the schema field
+is nullable. Count variable-supplied fields when validating that the literal
+contains exactly one field (`september-2025-execution`).
+
+### OneOf input extensions
+
+Apply `@oneOf` in the original input definition. An extension of a OneOf input
+can add nullable fields without defaults (`september-2025-language`).
+
+```graphql
+input UserLookup @oneOf {
+  id: ID
+}
+
+extend input UserLookup {
+  email: String
+}
+```
+
+### OneOf introspection
+
+`__Type.isOneOf` returns `true` for OneOf input objects, `false` for ordinary
+input objects, and `null` for other type kinds (`graphql-september-2025-spec`).
+
+## Introspection flags and collection order
+
+### Non-null introspection flags
+
+Introspection's `includeDeprecated` arguments are non-null. Omit the argument
+for the default or pass `true` or `false`. An explicit `includeDeprecated: null`
+is invalid (`september-2025`).
+
+### Order preservation and introspection source order
+
+Implementations should preserve the existing order of semantically unordered
+collections when possible so that output stays stable (`september-2025`).
+
+When a schema is built from a type system document, introspection should return
+object fields, input fields, arguments, enum values, directives, union members,
+and implemented interfaces in their source order (`september-2025-execution`).

@@ -8,226 +8,208 @@ metadata:
 ---
 
 
-# LangGraph Knowledge Patch
+# LangGraph compatibility guidance
 
-Use this skill when implementing, migrating, debugging, or deploying LangGraph
-graphs in Python or JavaScript. Start with the quick rules below, then read only
-the reference file that matches the work at hand.
+Load this skill when migrating LangGraph code or working with state schemas,
+node execution, interrupts, streaming, checkpointing, subgraphs, or Agent Server.
+Use the quick reference below and load the topic file for full details and examples.
 
 ## Reference index
 
-| Reference | Read when working on |
+| Reference | Topics |
 | --- | --- |
-| [references/migration-and-state.md](references/migration-and-state.md) | Agent migration, runtime requirements, schemas, state, context, and graph migration |
-| [references/execution-and-routing.md](references/execution-and-routing.md) | Routing, replay, recursion, caching, retries, timeouts, recovery, fan-in, and tracing |
-| [references/persistence-and-subgraphs.md](references/persistence-and-subgraphs.md) | Checkpoints, savers, serialization, delta channels, and subgraph lifetime or inspection |
-| [references/streaming-and-interrupts.md](references/streaming-and-interrupts.md) | Event streams, transports, typed interrupts, privacy, and resume flows |
-| [references/deployment.md](references/deployment.md) | Agent Server loading, storage, runtime layouts, queues, and remote streaming |
+| [Migration and state](references/migration-and-state.md) | Package exports, deprecated types, state schemas, reducers, validation, graph changes |
+| [Execution and routing](references/execution-and-routing.md) | Node typing, context, tracing, retries, timeouts, recovery, caching, tools, fan-in, recursion |
+| [Streaming and interrupts](references/streaming-and-interrupts.md) | SSE, transports, event projections, interrupt IDs, resume, breakpoints, nested streams |
+| [Persistence and subgraphs](references/persistence-and-subgraphs.md) | Durability, checkpoint namespaces, delta channels, custom savers, retention, child persistence and inspection |
+| [Deployment](references/deployment.md) | Graph exports, storage backends, queues, workers, deployment targets, threadless runs |
 
-## Migration priorities
+## Breaking changes and deprecations
 
-### Construct agents through LangChain
+### Imports and agent types
 
-Use `create_agent` from `langchain.agents` in Python or `createAgent` from
-`langchain` in JavaScript. These factories still run on LangGraph and add
-middleware support.
+LangGraph JavaScript packages ship bundled output. Migrate imports that reach
+into a package's `dist/` directory to its public package exports.
 
-Rename the prompt option while migrating:
+Replace the deprecated `AgentState`, `AgentStatePydantic`,
+`AgentStateWithStructuredResponse`, and `AgentStateWithStructuredResponsePydantic`
+from `langgraph.prebuilt` with `langchain.agents.AgentState`.
+The replacement uses `TypedDict` state.
 
-- Python: `prompt` becomes `system_prompt`.
-- JavaScript: `prompt` becomes `systemPrompt`.
+`HumanInterruptConfig`, `ActionRequest`, and `HumanInterrupt` are deprecated.
+In `langchain.agents.middleware.human_in_the_loop`, use `InterruptOnConfig`
+for per-tool approval settings and `HITLRequest` for the interrupt payload.
 
-```python
-from langchain.agents import create_agent
+### JavaScript HTTP streaming
 
-agent = create_agent(model, tools, system_prompt="Be helpful.")
-```
-
-### Replace deprecated Python prebuilt APIs
-
-- Import `AgentState` from `langchain.agents` and use it in place of the
-  Pydantic and structured-response state variants.
-- Replace `HumanInterruptConfig` and `ActionRequest` with `InterruptOnConfig`.
-- Replace `HumanInterrupt` with `HITLRequest`.
-- Let `create_agent` validate tool input instead of using `ValidationNode`.
-- Replace `MessageGraph` with `StateGraph` and a `messages` channel.
-
-### Respect runtime and package boundaries
-
-Use Node.js 22 or newer for JavaScript packages and Python 3.10 or newer for
-Python-side LangChain packages. JavaScript packages ship bundled output; remove
-private imports from `dist/` and import only public modules.
-
-## State and schema rules
-
-### Prefer current schema APIs
-
-In JavaScript, prefer `StateSchema` with standard field schemas and LangGraph
-value types. Use `MessagesValue` for message-aware reduction and `ReducedValue`
-for a schema, default, and custom reducer. Treat `Annotation.Root` and direct
-Zod v3/v4 integrations as legacy alternatives.
+The low-level `toLangGraphEventStream` helper was removed. For an HTTP handler
+that previously used `toLangGraphEventStreamResponse`, select SSE directly on
+`graph.stream` and use the returned stream as the response body.
 
 ```typescript
+const stream = await graph.stream(input, {
+  encoding: "text/event-stream",
+  streamMode: ["values", "messages"],
+});
+return new Response(stream, {
+  headers: { "Content-Type": "text/event-stream" },
+});
+```
+
+## State schemas and updates
+
+Pass `{ state, input, output }` to JavaScript's `StateGraph` to separate internal
+channels from invocation input and returned output. A node can write to graph
+channels outside its input schema, and a node schema can declare more channels.
+
+Use `ReducedValue` with `inputSchema` when updates differ from the accumulated
+value's type. `typeof State.State` extracts full state; `typeof State.Update`
+extracts partial updates using the reducer's input type.
+
+```ts
+import { ReducedValue, StateSchema } from "@langchain/langgraph";
+import { z } from "zod/v4";
+
 const State = new StateSchema({
-  messages: MessagesValue,
-  total: new ReducedValue(z.number().default(0), {
-    reducer: (current, update) => current + update,
+  steps: new ReducedValue(z.array(z.string()).default(() => []), {
+    inputSchema: z.string(),
+    reducer: (steps, step) => [...steps, step],
   }),
 });
 ```
 
-Python `BaseModel` state validates only the input to the first node. Later
-updates and graph output are not automatically validated, and `invoke` returns
-a dictionary. Use `AnyMessage` for message fields that cross the wire.
+Use `MessagesValue` directly as a `StateSchema` field to convert plain message
+objects to message instances, append messages, replace by ID, and handle deletions.
+For plain Zod schemas, v3 attaches reducers through `.langgraph`; v4 uses
+`.register()` with the registry from `@langchain/langgraph/zod`.
 
-### Keep runtime context outside state
+Declare `UntrackedValue` for execution state that starts fresh on resume.
+Its default `guard: true` rejects multiple writes in one super-step;
+`guard: false` keeps the last write.
 
-Declare Python `context_schema`, read values from `Runtime.context`, and pass
-them with `context=`. In JavaScript, pass the context schema to `StateGraph`,
-read `runtime.context`, and invoke with `{ context: ... }`.
+In Python, `Overwrite(value)` from `langgraph.types` replaces a reducer-backed
+value; the serialized form is `{"__overwrite__": []}` for an empty list.
+A second overwrite of the same key in one super-step raises `InvalidUpdateError`.
+Pydantic runtime state validation covers input to the first node. Validate later
+updates explicitly and construct a model from the result for validated output.
 
-Use `UntrackedValue` for JavaScript objects that must exist only during one
-execution and never enter a checkpoint. Its default `guard: true` rejects
-multiple same-step writes; `guard: false` accepts them and keeps the last.
+Completed threads support node renaming and removal. Interrupted threads need
+existing nodes and names preserved to resume. State fields can be added or
+removed; renaming loses the saved value, and incompatible types can break threads.
 
-### Understand channel visibility and replacement
+## Interrupts and resuming
 
-A node input schema restricts reads, not writes. Node schemas may also add
-private channels to the graph-state union. `values` streams do not redact
-private channels; apply v3 `output_keys` or `outputKeys` filtering when emitted
-snapshots must exclude them.
+For typed JavaScript interrupts, pass an `interrupts` map as the second argument
+to `StateGraph`. Each entry's types describe the outgoing payload, then the resume
+value. Nodes call the named interrupt through `runtime.interrupt`.
+Python's `interrupt()` accepts `response_schema=` in 1.2.12 to describe the
+expected resume value.
 
-In Python, wrap a value in `Overwrite` to replace a channel for one update
-without invoking its reducer.
+For parallel pauses, pass an interrupt-ID-to-answer map as `Command(resume=answers)`
+in Python or `new Command({ resume: answers })` in JavaScript. For JavaScript
+invocation results, narrow with `isInterrupted(result)` and read `result[INTERRUPT]`.
 
-## Execution and routing rules
+Starting in Python LangGraph 1.2.20, each `interrupt()` call within a task has its
+own ID. Use the ID from the new pause when answering a later call. Its opt-in
+strict resume mode rejects stale answers; use it when separate clients can
+answer the same paused run.
 
-### Choose one routing mechanism per node
+An input `Command` can supply both `resume` and `update` in one call:
 
-`Command(goto=...)` adds a dynamic destination; it does not suppress static
-outgoing edges. If both exist, both routes run. Use either commands or static
-edges for the node, including nodes that return commands from tools.
+```python
+graph.invoke(Command(resume=True, update={"status": "reviewed"}), config)
+```
 
-To begin a new turn on an existing thread, invoke with a plain state mapping.
-Passing any `Command` resumes the latest checkpoint; use
-`Command(resume=..., update=...)` only for a resume.
+Starting in 1.2.16, this state update is applied once, which matters for reducers
+that append or accumulate values. Pass plain input for a new turn on an existing
+thread to start from `START`.
 
-### Design for replay
+For invalid input, call `interrupt()` once per node invocation, store a revised
+prompt in state, and route back to the node. An in-node loop replays earlier
+iterations each time the node resumes. Keep task and interrupt calls in the same
+order before the resume point so replay retrieves the intended values.
 
-An interrupted or retried node starts again from its beginning. Make earlier
-side effects idempotent. Completed task results inside a node can be reused,
-but do not reorder tasks or interrupts before a stored resume point.
+With a checkpointer, set per-invocation breakpoints using `interrupt_before` /
+`interrupt_after` in Python or `interruptBefore` / `interruptAfter` in JavaScript.
+Continue on the same thread with `None` in Python or `null` in JavaScript.
 
-### Configure recursion at invocation scope
+## Event streams and output selection
 
-Set Python `recursion_limit` or JavaScript `recursionLimit` at the top level of
-invocation config, never inside `configurable`. Python defaults to 1000
-super-steps and JavaScript to 25. Inspect `metadata.langgraph_step`; Python can
-also expose `RemainingSteps` in managed state for proactive routing.
+Values streaming includes private state channels by default even if the output
+schema omits them. Select snapshot channels with Python's `output_keys` or
+JavaScript's `outputKeys`.
 
-### Configure resilience deliberately
+In Python, reading `stream.output` drives `graph.stream_events(..., version="v3")`
+to the end and returns its output. Check `stream.interrupted` and `stream.interrupts`
+afterward; open a new stream with `Command(resume=...)` on the same thread per pause.
 
-Default retry filters exclude several programming and runtime errors. Supply
-`retry_on` or `retryOn` when a particular exception is intentionally retryable.
+In both languages, v3 streams expose snapshots through `stream.values` and token
+deltas through each streamed message's `text` projection. Read nested messages
+from each `stream.subgraphs` entry's `messages` projection. In JavaScript, enable
+`subgraphs: true` on `streamEvents` to include nested output.
 
-Python async nodes can use `timeout=`. A timeout raises `NodeTimeoutError`,
-discards buffered writes and child-task scheduling, and starts a fresh timer on
-retry. A timeout on a synchronous node is a compile error.
+## Persistence and subgraphs
 
-Use `error_handler=` for recovery only after retries are exhausted. The handler
-receives state and `NodeError` and may return a routing `Command`.
+Agent Server's default `async` durability writes checkpoints after each graph
+step. Use `exit` to persist only the final state; in both languages it also
+persists when a run exits with an error or pauses at a human-in-the-loop interrupt.
+In JavaScript, `durability: "sync"` finishes each checkpoint before the next
+super-step starts.
 
-Use `set_node_defaults()` for graph-wide Python retry, timeout, cache, and
-error-handler defaults. Per-node settings win; defaults do not enter subgraphs,
-and cache or error-handler defaults apply only to regular nodes.
+Compile the parent with a checkpointer to enable child persistence. On the child:
 
-## Persistence rules
+- Omit the checkpointer option or use `None` / `null` for fresh child state per
+  invocation, inheriting the parent's checkpointer for interrupts and durable
+  execution within that call.
+- Use `True` / `true` for child state accumulated across calls on the same thread.
+- Use `False` / `false` for stateless execution. Interrupts and durable execution
+  require a checkpointed mode.
 
-### Select durability by loss and latency tolerance
+Use per-invocation persistence when one node calls the same child multiple times.
+Repeated per-thread child calls can collide in their checkpoint namespace,
+including parallel calls through tools. Cap calls per run on the outer agent for
+a tool backed by a per-thread child. Give distinct per-thread children unique,
+stable node names; a wrapper graph provides that named node for function calls.
 
-- `exit` writes when execution completes, errors, or interrupts.
-- `async` writes while the next step runs and can lose the newest checkpoint
-  on a crash.
-- `sync` persists before execution advances.
+Python's beta `DeltaChannel` requires `langgraph>=1.2` and reconstructs accumulated
+state by replaying ancestor checkpoint writes. When pruning, preserve required
+ancestors and writes or save a reconstructed `_DeltaSnapshot` before removing
+history. Copy the necessary ancestor chain and writes when copying a thread.
 
-Custom savers must support exact-ID and latest reads, newest-first history,
-bounded history with `before` and `limit`, complete deletion, and serialization
-of checkpoints, writes, and metadata through `self.serde`. Run the checkpointer
-conformance package in CI.
+Custom saver implementations must preserve checkpoint metadata, parent IDs, and
+reserved write indices. See the persistence reference for the full contract,
+optional Agent Server methods, serializers, and conformance testing.
 
-Use `pickle_fallback=True` only for values unsupported by msgpack and JSON.
-Encrypt saver data with `EncryptedSerializer` when stored state needs
-encryption. PostgreSQL saver thread IDs must remain under 255 characters.
+## Node execution and routing
 
-### Treat delta channels as chains
+For Python async nodes in LangGraph 1.2+, `timeout=` sets per-attempt limits.
+`TimeoutPolicy` supports run and idle limits. Timed-out attempts discard buffered
+writes and raise `NodeTimeoutError` for the retry policy to handle.
+Register `error_handler=` to handle failure after retries are exhausted.
 
-`DeltaChannel` stores incremental writes and reconstructs from a prior
-`_DeltaSnapshot`. Exact checkpoint lookup is mandatory. Pruning or thread-copy
-logic must retain every required ancestor or first materialize a snapshot.
+In LangGraph 1.2+, `StateGraph.set_node_defaults()` supplies `retry_policy`,
+`timeout`, `cache_policy`, and `error_handler` at compile time. Per-node settings
+take precedence, and each subgraph needs its own defaults. Error-handler nodes get
+retry and timeout defaults; cache and handler defaults apply only to regular nodes.
 
-## Interrupt and streaming rules
+For JavaScript node caching, set `cachePolicy` on registration and supply a cache
+at compile time. Optional `keyFunc` derives the key from node input; `ttl` is in
+seconds and defaults to no expiration.
 
-Use one `interrupt()` call per node invocation. A resume replays the node, so a
-loop around `interrupt()` replays prior iterations and grows work rapidly.
-Persist the next prompt in state and route back through a conditional edge.
+A tool's `goto` schedules its destination alongside static outgoing edges from
+the calling node. Use tool-driven routing alone when the tool should choose the
+next node. A subgraph's `Command.PARENT` update requires a reducer in the closest
+parent for each updated key declared in both schemas.
 
-When parallel branches interrupt, map every interrupt ID to its answer and pass
-the complete mapping as the resume value.
+## Agent Server deployment
 
-For Python typed v3 event streams, inspect `stream.interrupted` and
-`stream.interrupts`, then create another stream with `Command(resume=...)` until
-execution completes. Use `messages`, `values`, and nested subgraph projections
-for the corresponding stream data.
+Agent Server loads an exported `CompiledGraph` once per container at startup and
+calls an exported factory each time it needs the graph for per-run customization.
+Leave the graph's checkpointer and store unset so the server can inject its
+configured backends at runtime.
 
-For low-level JavaScript SSE, request `encoding: "text/event-stream"` from
-`graph.stream` and return the stream directly. Use a custom `transport` with
-React `useStream` when the network layer differs from the default.
-
-## Subgraph rules
-
-Choose subgraph checkpoint mode from the required lifetime:
-
-- Default `None`: new state per call, while inheriting the parent saver for
-  interrupts and durability during that call.
-- `True`: persistent state across calls on one thread.
-- `False`: no checkpointing, interrupts, durable execution, or inspection.
-
-The parent needs a checkpointer for either stateful mode. Serialize concurrent
-calls to the same `checkpointer=True` child because they share a namespace.
-Give persistent children stable, name-based namespaces so call reordering does
-not load another child's state.
-
-State inspection discovers only statically visible children. A subgraph hidden
-behind a tool or other indirection has no discoverable child snapshot.
-
-## Deployment rules
-
-Export a compiled graph when Agent Server can load and reuse it at startup. Use
-a factory only for per-run customization. Do not configure a checkpointer or
-Store in graph code when the server owns and injects them.
-
-PostgreSQL persists assistants, threads, runs, and cron jobs. Redis is only for
-ephemeral signaling, cancellation, and stream pub/sub. Keep those roles distinct
-when designing backups or recovery.
-
-Single-host mode runs the task queue in the API server. Split mode uses
-`queue.enabled: true` and separately scaled API and worker pools; keep at least
-one worker listening. The queue allows one executing run per thread, while
-`N_JOBS_PER_WORKER` controls worker job concurrency rather than API concurrency.
-
-For a deployed threadless stream, pass `None` as the thread identifier and the
-deployed graph name as the next argument. JavaScript agents may also implement
-the Agent Streaming Protocol on supported web and edge runtimes.
-
-## Implementation workflow
-
-1. Inspect the project's Python and JavaScript package versions and runtime
-   versions before choosing APIs.
-2. Read the reference that matches the requested change.
-3. Separate graph state, runtime context, and untracked execution objects.
-4. Decide whether routing is static or command-driven for each node.
-5. Make side effects safe under retry and interrupt replay.
-6. Choose checkpoint mode, durability, and subgraph lifetime explicitly.
-7. Filter stream outputs when graph state contains private channels.
-8. Test normal completion, retry exhaustion, interrupt/resume, and checkpoint
-   recovery paths that the graph actually uses.
+PostgreSQL holds pending runs in the durable queue; Redis handles ephemeral
+signaling, cancellation, and streaming pub/sub. In single-host and split
+deployments, each worker executes up to `N_JOBS_PER_WORKER` concurrent runs
+(default `10`), with at most one executing run per thread. Keep at least one
+worker listening so pending runs can execute.

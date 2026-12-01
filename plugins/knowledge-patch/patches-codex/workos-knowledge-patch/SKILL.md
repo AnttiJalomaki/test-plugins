@@ -1,205 +1,234 @@
 ---
 name: workos-knowledge-patch
 description: WorkOS
-version: "8.10"
+version: "12.4.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
+
 # WorkOS Knowledge Patch
 
-Use this skill when implementing, upgrading, or reviewing a WorkOS
-integration. Identify the SDK language and version, framework version, and
-WorkOS products in use before changing code. Apply migration hazards first,
-then open only the references needed for the task.
+Load this skill when implementing or upgrading WorkOS SDK integrations,
+AuthKit authentication, authorization, SSO, Directory Sync, or platform products.
+Use the topic references for task-specific details and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Node SDK migrations and contracts](references/node-sdk-migrations.md) | Runtime requirements, v9/v10 migrations, pagination, events, errors, webhooks, Vault, request behavior |
-| [AuthKit for Next.js](references/authkit-nextjs.md) | App Router setup, callbacks, cookies, proxy or middleware, response headers, sessions, tokens, PKCE |
-| [AuthKit for React](references/authkit-react.md) | Provider configuration, hosted redirects, auth state, organization switching, refresh hooks, token helpers |
-| [API and SDK contracts](references/api-and-sdk-contracts.md) | Public-client PKCE, Python async client, Go v6 packages, OpenAPI contract |
-| [Authentication and sessions](references/authentication-and-sessions.md) | Users, identity data, applications, sessions, invitations, email, OAuth configuration, authentication methods |
-| [Authorization and features](references/authorization-and-features.md) | Authorization resources, roles, assignments, permissions, groups, API keys, Feature Flags |
-| [SSO, Directory Sync, domains, and widgets](references/sso-directory-and-widgets.md) | SSO lifecycle and providers, directory attributes, Entra groups, domains, embedded administration |
-| [Platform products and operations](references/platform-products.md) | Connect, MCP, CLI, Pipes, Radar, Vault BYOK, Audit Logs, email delivery, analytics, Stripe, Agents |
+| [API and SDK contracts](references/api-and-sdk-contracts.md) | Runtime requirements, Python and Go clients, backend and mobile SDKs, framework integrations, CLI, OpenAPI |
+| [Authentication and sessions](references/authentication-and-sessions.md) | PKCE, authorization URL options, session cookies, token verification, authentication data, user lifecycle |
+| [AuthKit for Next.js](references/authkit-nextjs.md) | Callback setup, PKCE cookies, proxy composition, caching, server sessions, client tokens, impersonation |
+| [AuthKit for React](references/authkit-react.md) | Browser setup, redirect state, token storage and refresh, claims, organization switching |
+| [Authorization and features](references/authorization-and-features.md) | Resources, groups, roles, memberships, feature flags, legacy FGA |
+| [Node SDK migrations](references/node-sdk-migrations.md) | API types, event unions, HTTP behavior, errors, pagination, webhooks |
+| [Platform products](references/platform-products.md) | Agents, Pipes, Connect, API keys, Audit Logs, Vault, Radar, delivery and operations |
+| [SSO, directories, and widgets](references/sso-directory-and-widgets.md) | SSO lifecycle, Directory Sync, Admin Portal, IT contacts, domain verification, embedded widgets |
 
-## Triage the integration
+## Breaking changes and upgrade checks
 
-1. Read the package manifest for the exact SDK and framework versions.
-2. Inventory the WorkOS products and dashboard configuration used by the app.
-3. Apply breaking migrations and removed contracts before adding features.
-4. Preserve raw payloads, OAuth state, cookies, and framework-internal response
-   headers exactly where the selected integration requires them.
-5. Verify redirect and logout URIs, allowed origins, cookie domains,
-   authentication endpoints, providers, and organization settings in the
-   dashboard.
+### API values and exhaustive handlers
 
-## Breaking changes and deprecations
+In Node SDK v12.0.0, API timestamps deserialize as JavaScript `Date` objects.
+Update consumers that parse or compare those fields as strings. Nullable SSO
+`Profile` fields are required properties that can hold `null`; handle `null`
+and supply it for missing values in typed fixtures.
 
-### Migrate Node SDK v9
+The same release aligns enums and nullable types with the API spec, adds
+`UnknownEvent` to the `Event` union, and adds 28 typed events from the spec.
+Check exhaustive enum branches and nullable fields, and include a fallback for
+unrecognized events in exhaustive handlers.
 
-- Run Node.js 22.11 or newer; v9 no longer supports Node.js 20.
-- Replace the removed legacy FGA package with authorization resources,
-  organization roles, and role-assignment APIs. FGA was deprecated in v8.4.
-- Rename client access from `portal` to `adminPortal`.
-- Keep the established Authorization method names. v9.1.1 reverted generated
-  renames and fixed the endpoint used by
-  `listEffectivePermissionsByExternalId`.
+### Removed and renamed options
 
-### Migrate Node SDK v10
+- When upgrading to v12.2.0, drop `order` from `listEvents()` calls because
+  the endpoint does not support it.
+- In v12.0.0, replace the Admin Portal option `adminEmails` with `itContactEmails`.
+- When upgrading to v10, remove `search` from Authorization's `listResources()`.
+- When upgrading to v9, change `sdk.portal` to `sdk.adminPortal`.
+- Migrate legacy FGA integrations before upgrading to v9, which removes the
+  package. Authorization resources and FGA deprecation arrived in v8.4.0.
+- From v8.3.1, match `api_key.revoked` in handlers that matched `api_key.deleted`.
 
-- Treat `Group.createdAt` and `Group.updatedAt` as `Date` objects rather than
-  strings.
-- Construct webhooks with the WorkOS client: `new Webhooks(workos)`.
-- Remove `search` from `listResources` calls.
-- Consume `vault.listObjects` as an auto-paginatable collection of object
-  summaries. Generated Vault key and object fields are camel-cased.
+### Product-specific SDK contracts
 
-### Enforce AuthKit Next.js v3 callback state
+In Node SDK v11.0.0, Pipes support for organization-owned and multiple
+connections is a breaking change. Review assumptions that every connection is
+user-owned or that only one connection is available.
 
-- Remove `WORKOS_ENABLE_PKCE`; PKCE and sealed OAuth state are always enabled.
-- Preserve the short-lived `wos-auth-verifier` cookie through the callback.
-- Treat a missing verifier as `Auth cookie missing` and a mismatch as
-  `OAuth state mismatch`. Do not restore the removed URL-state-only fallback.
+Node SDK v12.0.0 moves Directory Sync to code generated from the API spec;
+check calls and response types against its definitions. It also removes
+duplicate Vault object interfaces; use the remaining Vault object types for
+affected imports. In v12.3.0, check feature flag rule and target management
+calls against the updated contracts that follow the API definitions.
 
-### Select the Next.js request hook
+### Session and verification requirements
 
-- On Next.js 16 or newer, define root-level `proxy.ts` with `authkitProxy`.
-- On Next.js 15 or earlier, define `middleware.ts` with `authkitMiddleware`.
-- Exclude `/_next/static`, `/_next/image`, `favicon.ico`, and other static
-  paths from broad matchers.
+From v12.2.0, session-cookie authentication requires a user access token.
+`totp` is optional on listed `AuthenticationFactor` values; check its presence
+before reading its contents.
 
-## AuthKit Next.js quick reference
+From v9.3.1, pass raw request bytes to webhook signature verification and
+preserve the body before JSON parsing if the framework would discard it.
+In v12.0.0, verification rejects malformed and future webhook timestamps.
+From v12.4.1, JWT verification rejects algorithms outside the explicit allowlist.
 
-### Configure the App Router flow
+### Runtime and framework migration
 
-Provide a client ID, API key, public redirect URI, and a session-cookie password
-of at least 32 characters. Implement the callback as an App Router route
-handler:
+The Node SDK README specifies Node.js 20 or later. Before installing the v9
+SDK, upgrade the runtime to Node.js 22.11 or later.
 
-```ts
-// app/callback/route.ts
-import { handleAuth } from '@workos-inc/authkit-nextjs';
+AuthKit for Next.js v3 enables PKCE on every authorization request: remove
+`WORKOS_ENABLE_PKCE`, preserve `Set-Cookie` through redirects, and return
+`wos-auth-verifier` on the callback. A missing cookie fails with
+`Auth cookie missing`; a cookie differing from URL `state` fails with
+`OAuth state mismatch`. The callback clears the verifier cookie after use.
 
-export const GET = handleAuth({ returnPathname: '/dashboard' });
-```
+Use `authkitProxy()` in `proxy.ts` for Next.js 16+ and `authkitMiddleware()`
+in `middleware.ts` for Next.js 15 and earlier.
 
-Set a default Logout URI in the WorkOS dashboard before using sign-out. For
-reverse proxies or dynamic deployments, review `baseURL` and the proxy or
-middleware `redirectUri` override.
+## PKCE and authorization URLs
 
-### Preserve proxy response semantics
-
-When composing custom proxy logic, call `authkit(request)`, then pass every
-response through `handleAuthkitHeaders(request, headers, options)`. For
-rewrites, use `partitionAuthkitHeaders` and `applyResponseHeaders`. Never expose
-or forward injected `x-workos-*` request values.
-
-Enable route protection with `middlewareAuth.enabled`; place public routes in
-`unauthenticatedPaths`, and use `signUpPaths` for protected routes that should
-show the sign-up screen.
-
-### Read and refresh authentication
-
-- Use `withAuth()` in server components.
-- Import `AuthKitProvider` and `useAuth` from
-  `@workos-inc/authkit-nextjs/components` in client components.
-- Pass `ensureSignedIn: true` when authentication is mandatory.
-- Remove the access token from server `initialAuth` before passing it to the
-  provider.
-- Use `refreshSession` on the server and
-  `refreshAuth({ organizationId })` on the client.
-- Use `useAccessToken` for expiry-aware access and explicit refresh state.
-
-Use `eagerAuth: true` only when an access token must exist on the first client
-render. It transfers the token through a 30-second, initial-page-load-only
-cookie that client JavaScript consumes and deletes; apply normal XSS controls.
-
-## AuthKit React quick reference
-
-Configure `AuthKitProvider` with the public client ID, dashboard redirect URI,
-and allowed application origin. In production, set `apiHostname` to an owned
-Authentication API domain. `devMode` stores tokens in local storage and is
-automatic only on `localhost` and `127.0.0.1`.
-
-Use `useAuth()` for the user, organization, roles, permissions, feature flags,
-impersonator, authentication method, tokens, and organization switching. Catch
-`LoginRequiredError` when `getAccessToken()` is called while signed out.
-
-## Public-client PKCE quick reference
-
-Browser, mobile, and CLI applications can construct the Node client with only a
-client ID. Generate the authorization URL and verifier together, retain the
-verifier in secure platform storage across restarts, and supply it during code
-exchange:
+For a browser, mobile app, or CLI, initialize with only a client ID. Open the
+returned `url` for sign-in and keep `codeVerifier` in secure on-device storage
+until the callback, including across app restarts.
 
 ```ts
-const workos = new WorkOS({ clientId: 'client_...' });
-const { url, codeVerifier } =
-  await workos.userManagement.getAuthorizationUrlWithPKCE({
+import { WorkOS } from '@workos-inc/node';
+
+const clientId = 'client_...';
+const sdk = new WorkOS({ clientId });
+
+function beginSignIn() {
+  return sdk.userManagement.getAuthorizationUrlWithPKCE({
     provider: 'authkit',
     redirectUri: 'myapp://callback',
-    clientId: 'client_...',
+    clientId,
   });
+}
 
-const tokens = await workos.userManagement.authenticateWithCode({
-  code: authorizationCode,
-  codeVerifier,
-  clientId: 'client_...',
-});
+function exchangeCode(code: string, codeVerifier: string) {
+  return sdk.userManagement.authenticateWithCode({ clientId, code, codeVerifier });
+}
 ```
 
-Confidential clients may use the same flow with an API key; the exchange then
-sends both the client secret and verifier.
+For a confidential client, use the same flow with `new WorkOS('sk_...')` on the
+server. With `codeVerifier`, `authenticateWithCode()` sends both
+`client_secret` and `code_verifier`.
 
-## Authorization quick reference
+User Management's `getAuthorizationUrl()` supports `max_age` and
+`invitationToken`. Forward an agent claim nonce with
+`sdk.userManagement.getAuthorizationUrl({ ...options, claimNonce })`;
+`options` contains the other authorization URL settings.
 
-- Model scoped access with authorization resources and resource-scoped custom
-  roles; pass `resource_type_slug` when creating an organization role.
-- Pass `role_slug` on invitations.
-- Filter assignment lists by `resource` and `role_slug`.
-- Inspect assignment `source` to distinguish direct grants from group grants.
-- Expect organization memberships to hold multiple roles from AuthKit, SSO, or
-  Directory Sync.
-- Use the Feature Flags runtime client for local evaluation when an API request
-  per decision is undesirable.
+## Next.js AuthKit
 
-## Webhook and data-integrity checklist
+### Callback and session configuration
 
-- Verify webhook signatures against raw request bytes. Do not decode,
-  normalize, or reserialize the payload first.
-- Handle API-key deletion as `api_key.revoked`, not `api_key.deleted`.
-- Accept typed organization-role, permission, feature-flag, Vault, group, and
-  domain-verification-failure events, including
-  `vault.byok_key.verification_completed`.
-- Read `resourceTypeSlug` from deserialized role events.
-- Preserve SSO context on authentication events and `verification_prefix` on
-  organization domains.
-- Preserve typed server and authentication error data.
-- Use exported `ConflictException.code` and the complete
-  `isAuthenticationErrorData` guard.
-- Treat the normalized provider value as `GitHubOAuth`, not `GithubOAuth`.
+Configure `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, and a `WORKOS_COOKIE_PASSWORD`
+of at least 32 characters. Set `NEXT_PUBLIC_WORKOS_REDIRECT_URI` to the
+registered callback URL and export `handleAuth()` as that route's `GET` handler.
+The proxy's `redirectUri` overrides the environment callback URL.
+`handleAuth({ baseURL: 'https://app.example.com' })` sets the public redirect
+origin when requests arrive with an internal hostname.
 
-## Product selection quick reference
+`WORKOS_COOKIE_NAME` defaults to `wos-session`; `WORKOS_COOKIE_MAX_AGE` defaults
+to `34560000` seconds (400 days). An unset `WORKOS_COOKIE_DOMAIN` scopes the
+cookie to the current host. Parent-domain sharing needs the same cookie password.
+`WORKOS_COOKIE_SAMESITE` defaults to `lax`, accepts `strict` or `none`, and
+forces Secure with `none`.
 
-- Use AuthKit for hosted user authentication, including MCP authorization.
-- Use Standalone OAuth to add OAuth while retaining an existing authentication
-  system.
-- Use Connect for delegated application authorization and organization
-  selection.
-- Use Pipes for end-user third-party connections or a deployable MCP server
-  that grants time-limited connection access.
-- Use Radar for signup risk controls and SMS challenges.
-- Use Vault BYOK with AWS KMS or Azure Key Vault for customer-managed keys.
+### Route protection and response handling
 
-## Final verification
+`middlewareAuth.enabled` requires sign-in for matched routes except
+`unauthenticatedPaths`, which uses Next.js matcher syntax. `signUpPaths`
+requests the sign-up screen for selected paths redirecting to AuthKit.
 
-Before shipping, verify runtime compatibility, SDK response types, dashboard
-configuration, callback cookies and state, redirect behavior, session refresh,
-raw-body webhook verification, pagination shapes, retry behavior, and the exact
-event names consumed by the application.
+When composing a proxy, `authkit(request)` returns `session`, `headers`, and
+`authorizationUrl`. Use `handleAuthkitHeaders(request, headers, { redirect: authorizationUrl })`
+to redirect or `handleAuthkitHeaders(request, headers)` to continue.
+For rewrites, use `partitionAuthkitHeaders(request, headers).requestHeaders`
+with `NextResponse.rewrite()` and apply `responseHeaders` with
+`applyResponseHeaders(response, responseHeaders)`.
+
+A session cookie, an `Authorization` header, or an active authenticated session
+triggers cache protection. Preserve `Cache-Control` with `private` and
+`no-store`, `Vary: Cookie`, and `x-middleware-cache: no-cache` through custom
+response logic and the CDN.
+
+### State, hydration, and tokens
+
+Next.js `getSignInUrl()` and `getSignUpUrl()` accept application `state` as a
+string. `handleAuth({ onSuccess })` receives it with the authentication payload;
+the Next.js reference lists required and optional fields.
+
+Seed `AuthKitProvider`'s `initialAuth` with the session from server-side `withAuth()`,
+excluding the access token, to avoid an auth server action on mount.
+`useAccessToken()` refreshes tokens before expiry; its `refresh()` resolves to
+`string | undefined` and updates the auth session. `useAuth().refreshAuth()`
+also updates the hook's token.
+
+Switch organization using server-side `refreshSession({ organizationId })`
+in a server action or route handler, or client-side
+`useAuth().refreshAuth({ organizationId })`. This refreshes roles and permissions.
+An unauthorized switch produces an authentication error, exposed by the client
+method on `result?.error`.
+
+## Browser React AuthKit
+
+Configure the callback Redirect URI and the app origin under allowed origins.
+For dashboard impersonation and other external login flows, register `/login`
+as the sign-in endpoint and have that route call `signIn()` inside `AuthKitProvider`.
+
+Pass state as an object with `signIn({ state: { returnTo: '/dashboard' } })`
+and read it in `onRedirectCallback(({ state }) => …)`.
+Switch organization with `await switchToOrganization({ organizationId, signInOpts })`;
+`signInOpts` is optional.
+
+`getAccessToken()` refreshes as needed and throws `LoginRequiredError` when
+no user is authenticated. `getClaims(accessToken)` decodes claims such as
+`org_id` and `permissions`. `devMode` uses `localStorage` and is enabled
+automatically on `localhost` and `127.0.0.1`. Return `false` from
+`onBeforeAutoRefresh` to skip automatic refresh.
+
+## Authorization and feature flags
+
+Group role assignments include `source` to identify grants from groups.
+AuthKit organization memberships support multiple roles, including identity-provider role
+assignment through SSO and Directory Sync. IT admins can map identity-provider
+groups to roles during SSO setup in the Admin Portal.
+
+Use the feature flags runtime client for local evaluation from v8.11.0 and
+custom target evaluation from v10.11.0. In v12.0.0, targeting rules are evaluated
+in order; review the order when targets overlap. Polling continues after an
+error even without an error listener. From v12.3.0, polling timeouts are reported
+and abandoned requests are canceled.
+
+## Requests, sessions, and platform APIs
+
+From v10.14.0, pass raw path parameter values to legacy modules so the SDK
+URL-encodes them once. Request timeouts also cover reading the response body.
+From v12.3.0, SDK API requests stop at HTTP redirect responses.
+
+From v12.0.0, automatic pagination drops the initial `before` cursor on follow-up
+requests. From v12.2.0, `autoPagination()` starts with the page already returned
+by the list call and fetches subsequent pages as needed.
+
+`CookieSession.refresh()` distinguishes transient from terminal failures so
+callers can decide whether to retry. From v10.14.0, successful refresh returns
+the refreshed `user` and `impersonator`; use them to update the application session.
+From v12.3.0, `getLogoutUrl()` works after the session access token expires.
+
+Use `connect.exchangeToken()` for RFC 8693 OAuth token exchange from v12.2.0.
+Pipes supports API-key installations and Data Integration operations;
+`finishConnection()` completes a connection from v12.1.0, and
+`authorizeDataIntegration()` results include `state` from v12.2.0.
+
+From v12.3.0, `createOrganizationApiKey()` accepts `expiresAt`, and
+`adminPortal.generateLink()` accepts `externalUserId`. Use
+`adminPortal.revokeLink()` to invalidate a generated link.
+From v12.4.0, use `sso.authorizeLogout()` for RP-initiated Single Logout and
+`sso.listConnections({ state })` to filter connections by state.

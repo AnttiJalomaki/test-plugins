@@ -1,78 +1,109 @@
 # Native extension migrations
 
-## Android signature migrations
+## Android extension APIs and lifecycle
 
-Recompile native overrides against the exact React Native version instead of
-carrying old signatures forward with casts.
+### Android native signature changes
 
-- In 0.77, non-primitive `ReadableArray` getters become nullable,
-  `ReactHost.createSurface()` becomes non-null, and
-  `DevSupportManagerBase.getCurrentContext()` is renamed to
-  `getCurrentReactContext()`.
-- The 0.78 Kotlin migration makes `RootView` parameters non-null.
-- The 0.80 Java-to-Kotlin migrations can change nullability and parameter types
-  in `devsupport`, `ColorPropConverter`, `ReactEditText`, and
-  `ReactTextInputManager`.
-- React Native 0.80 removes its deprecated `StandardCharsets`; use
-  `java.nio.charset.StandardCharsets`.
+*Source batch: `0.77-0.81`.*
 
-These migrations are part of batch `0.77-0.81`.
+In 0.77, Android `ReadableArray` reference-type getters are nullable, `ReactHost.createSurface()` is non-null, and `DevSupportManagerBase.getCurrentContext()` becomes `getCurrentReactContext()`. In 0.78, `RootView` parameters become non-null after the Kotlin migration, so update overrides accordingly.
 
-## Custom New Architecture C++ builds
+### Android native extension changes
 
-Libraries with a custom `CMakeLists.txt` must use the 0.81 helper that supplies
-`RN_SERIALIZABLE_STATE` and required React Native C++ flags:
+*Source batch: `0.82-0.85`.*
 
-```cmake
-target_compile_reactnative_options(myLibraryName PRIVATE)
+0.82 removes `JSONArguments` and stubs `MessageQueueThreadPerfStats`. 0.84 removes legacy classes including `LazyReactPackage`, `CxxModuleWrapper`, `BridgeDevSupportManager` and `LayoutAnimationController`. In 0.85, `ReactTextUpdate` becomes internal, `UIManagerHelper` and `ReactZIndexedViewGroup` are deprecated, `CatalystInstanceImpl` is removed, and `NativeViewHierarchyManager` is stubbed out. Libraries that still implement `RCTEventEmitter` can compile against `receiveTouches` again in 0.85, where its default implementation is a no-op. [0.84 Android removals](https://reactnative.dev/blog/2026/02/11/react-native-0.84#android)
+
+### ReactFragment Fabric option
+
+*Source batch: `2026-10-react-react-native-release-notes`.*
+
+`ReactFragment.fabricEnabled` is deprecated on Android.
+
+### Android extra-window lifecycle
+
+*Source batch: `0.86.0`.*
+
+Android native modules can use `ExtraWindowEventListener` to react when extra windows, such as `Modal` dialogs, are created or destroyed. [Listener API](https://github.com/facebook/react-native/commit/58fec1fa8d351c40a68cb0da807c49c7c2c96a80)
+
+## TurboModule registration, Codegen, and calls
+
+### TurboModules through NativeModules
+
+*Source batch: `0.77-0.81`.*
+
+Starting in 0.77, JavaScript code using `NativeModules` can also load TurboModules through that object, easing migration of existing native modules.
+
+### Swift-compatible iOS TurboModule registration
+
+*Source batch: `0.77-0.81`.*
+
+From 0.79, map each module's JavaScript name to its native class in `package.json` under `codegenConfig.ios.modulesProvider`. For a pure C++ TurboModule, name an Objective-C++ class conforming to `RCTModuleProvider` that constructs the C++ module in `getTurboModule:` using `params.jsInvoker`, which allows registration with a Swift app delegate.
+
+```json
+{"codegenConfig":{"ios":{"modulesProvider":{"SampleModule":"SampleModuleProvider"}}}}
 ```
 
-Codegen libraries without custom CMake are unaffected. Custom Fabric text
-integrations must treat `textAlignVertical` as a paragraph attribute rather
-than a text attribute.
+### C++ TurboModule enum values
 
-## Removed and deprecated native APIs
+*Source batch: `0.86.0`.*
 
-In 0.82, `ReactNativeFeatureFlags` moves to private source, Android
-`JSONArguments` is removed, and `MessageQueueThreadPerfStats` becomes a stub.
-C++ code must include `CallbackWrapper.h` and `LongLivedObject.h` from
-`<react/bridging/...>` rather than `<ReactCommon/...>`.
+Codegen now preserves the enum values declared in TurboModule specs when generating C++ bindings. Review native code that relies on the previously generated values.
 
-In 0.84, `JSBigString` implements `jsi::Buffer` directly and the
-`BigStringBuffer` indirection is removed. iOS `RCTImage` observer declarations
-change to reference-counted pointers. `XHRInterceptor` and
-`WebSocketInterceptor` are deprecated in favor of the CDP `Network` domain,
-and `TurboModuleProviderFunctionType` is deprecated.
+### Async native calls during startup
 
-React Native 0.85 removes `ShadowNode::Shared`, `ShadowNode::Weak`,
-`ShadowNode::Unshared`, `SharedImageManager`, and `ContextContainer::Shared`.
-On iOS, `RCTHostRuntimeDelegate` is deprecated and merged into
-`RCTHostDelegate`. Android networking's `sendRequestInternal` and animation's
-`startOperationBatch` and `finishOperationBatch` were already deprecated in
-0.83. These changes are from batch `0.82-0.85`.
+*Source batch: `2026-10-react-react-native-release-notes`.*
 
-## View-transition runtime integration
+Async `CallInvoker` work queued during startup now runs after the JavaScript bundle finishes evaluating.
 
-React Native 0.86.0 adds `ViewTransitionModule`,
-`UIManagerViewTransitionDelegate`, UIManager view-transition APIs, and
-`unstable_getViewTransitionInstance`. The explicitly unstable entry point is
-an integration surface, not a compatibility promise.
+### iOS Codegen discovery
 
-## Android window lifecycle
+*Source batch: `2026-10-react-react-native-release-notes`.*
 
-Native Android modules in 0.86.0 can implement `ExtraWindowEventListener` to
-react when windows such as modal dialogs are created or destroyed.
+Codegen now discovers third-party component libraries without an iOS-specific configuration. Component discovery skips `node_modules` and symlink traversal.
 
-## iOS request interception
+## ArrayBuffer ownership and bindings
 
-React Native 0.86.0 adds selective request hooks:
+### ArrayBuffer in Java TurboModules
 
-- `RCTHTTPRequestInterceptor` can modify selected HTTP requests.
-- `RCTSetCustomMultipartDataTaskRequestInterceptor` handles multipart
-  data-task requests.
-- `SRWebSocketProvider` can inject headers into selected WebSocket requests.
+*Source batch: `2026-10-react-react-native-release-notes`.*
 
-## iOS required-reason declarations
+Borrowed `ArrayBuffer` bytes are valid only during the synchronous call that receives them. Copy them inside that call with `ArrayBuffer.arrayBufferWithCopiedBytes` for later use, since subsequent `bytes` or `size` access throws `IllegalStateException` and a previously obtained `ByteBuffer` can read freed memory. [Ownership contract](https://github.com/react/react-native/commit/d84c13d5111eef037a196e8e9d5393cfb0d17982)
 
-The React-timing module in 0.86.0 includes a privacy manifest declaring its use
-of the required-reason API `mach_absolute_time()`.
+### ArrayBuffer in Objective-C and C++ TurboModules
+
+*Source batch: `2026-10-react-react-native-release-notes`.*
+
+Use `NSMutableData *` in Objective-C TurboModule methods that take or return a JavaScript `ArrayBuffer`. Codegen accepts `EventEmitter<ArrayBuffer>` for C++ TurboModules.
+
+## C++ and iOS headers, types, and build flags
+
+### C++ native extension changes
+
+*Source batch: `0.82-0.85`.*
+
+In 0.82, use `<react/bridging/CallbackWrapper.h>` and `<react/bridging/LongLivedObject.h>` for those headers. In 0.84, `JSBigString` implements `jsi::Buffer` directly in place of `BigStringBuffer`. In 0.85, use the underlying types directly for the removed `ShadowNode` pointer and list aliases, `SharedImageManager` and `ContextContainer::Shared`.
+
+### Public C++ headers
+
+*Source batch: `2026-10-react-react-native-release-notes`.*
+
+Use the umbrella headers `<React/FeatureFlags.h>`, `<React/RendererBridging.h>` and `<React/Timing.h>` as public entry points for their respective APIs.
+
+### iOS native extension changes
+
+*Source batch: `0.82-0.85`.*
+
+0.84 changes the `RCTImage` response observer declarations to use reference-counted pointers. In 0.85, migrate host runtime delegate methods from the deprecated `RCTHostRuntimeDelegate` to `RCTHostDelegate`.
+
+### New Architecture C++ build flags
+
+*Source batch: `0.77-0.81`.*
+
+In 0.81, libraries with custom CMake files need `RN_SERIALIZABLE_STATE` and the matching React Native C++ flags. After declaring the library target, apply them with `target_compile_reactnative_options(myLibraryName PRIVATE)`.
+
+### Android Fabric text alignment
+
+*Source batch: `0.77-0.81`.*
+
+In 0.81, Android Fabric components that use the C++ text API set `textAlignVertical` on paragraph attributes from `ParagraphAttributes.h` because the setting applies to the outer text view.

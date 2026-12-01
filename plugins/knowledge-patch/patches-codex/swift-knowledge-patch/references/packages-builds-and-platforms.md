@@ -1,125 +1,121 @@
 # Packages, builds, and platforms
 
-Package, build, and platform additions from batches `6.1-guide`, `6.1`, `6.2-language`, `6.2`, `6.3-embedded-and-c`, and `6.3`.
+## Package traits and conditional dependencies
 
-## Contents
+### Choosing SwiftPM dependency traits (6.1)
 
-- [SwiftPM package traits](#swiftpm-package-traits)
-- [Diagnostic severity](#diagnostic-severity)
-- [Build systems and generated inputs](#build-systems-and-generated-inputs)
-- [Package libraries and macros](#package-libraries-and-macros)
-- [Installation and platform SDKs](#installation-and-platform-sdks)
-
-## SwiftPM package traits
-
-With `// swift-tools-version: 6.1`, declare feature-like traits, select defaults, and compose a trait by enabling other local traits. Enabled local traits become compilation conditions such as `#if Bar`.
+Package traits can control conditional compilation and optional dependencies. In `Package.swift`, include `.default` alongside any named traits to keep the dependency's default traits enabled.
 
 ```swift
+.package(url: "https://example.org/SomePackage.git",
+         from: "1.0.0", traits: [.default, "Embedded"])
+```
+
+### Declaring and forwarding SwiftPM traits (6.1-guide)
+
+With Swift tools 6.1, declare package defaults with `.default(enabledTraits:)` and let one trait activate others through its `enabledTraits` list. Use `.when(traits:)` to forward a local trait to a dependency, and use `#if Animation` in your own targets because the dependency's trait name is scoped to its package.
+
+```swift
+// swift-tools-version: 6.1
+import PackageDescription
+
 let package = Package(
-    name: "FooLib",
+    name: "Gallery",
     traits: [
-        .default(enabledTraits: ["Bar"]),
-        .init(name: "Bar", description: "Bar support"),
-        .init(name: "Baz", enabledTraits: ["Bar"]),
+        .default(enabledTraits: ["Images"]),
+        .init(name: "Images"),
+        .init(name: "Animation", enabledTraits: ["Images"]),
     ],
-    targets: [.target(name: "FooLib")]
+    dependencies: [
+        .package(path: "../image-tools", traits: [
+            .init(name: "Animated", condition: .when(traits: ["Animation"])),
+        ]),
+    ],
+    targets: [
+        .target(name: "Gallery", dependencies: [
+            .product(name: "ImageTools", package: "image-tools",
+                     condition: .when(traits: ["Images"])),
+        ]),
+    ]
 )
-
-#if Bar
-public func bar() -> String { "bar" }
-#endif
 ```
 
-Consumers get default traits when they omit `traits`, can request them explicitly with `.defaults`, or can replace them with named selections. Enable dependency traits conditionally from local traits. A target product dependency can use `.when(platforms:traits:)`.
+### Conditional SwiftPM products (6.1-guide)
 
-```swift
-.package(path: "../foo-lib", traits: [
-    .init(name: "Baz", condition: .when(traits: ["MyBazFlag"]))
-])
-```
+A target dependency's `.product` condition can use `traits:` to make that product available only when the local trait is enabled, as `Images` does above. To restrict it by platform as well, use `.when(platforms: [.macOS], traits: ["Images"])`.
 
-Only a package's own traits can be tested with `#if`. Mirror a dependency trait into a local trait when consuming source also needs conditional compilation. Trait names are namespaced per package. Avoid mutually exclusive traits because they can disrupt package-graph resolution.
+### Listing package traits (6.3)
 
-Select trait configurations for `swift build`, `swift test`, or `swift run`:
+Run `swift package show-traits` to list the traits a package supports before choosing which to enable.
+
+### Selecting root-package traits from the command line (6.1-guide)
+
+`swift build`, `swift run`, and `swift test` accept comma-separated trait names with `--traits`, or can enable all traits or disable the package defaults.
 
 ```sh
-swift build --traits Bar,Baz
+swift test --traits Images,Animation
 swift test --enable-all-traits
-swift run --disable-default-traits
+swift test --disable-default-traits
 ```
 
-Since SwiftPM 6.3, run `swift package show-traits` to list a package's supported traits.
+## Build engines, macros, and generated C inputs
 
-## Diagnostic severity
+### Swift Build preview in SwiftPM (6.3)
 
-### Compiler controls
+SwiftPM offers Swift Build as a preview build engine across its supported platforms. [Preview setup](https://docs.swift.org/swiftpm/documentation/packagemanagerdocs/swiftbuildpreview)
 
-Since 6.1, pass `-print-diagnostic-groups` to display names such as `DeprecatedDeclaration`. Promote one group with `-Werror DeprecatedDeclaration` or retain warning severity with `-Wwarning DeprecatedDeclaration`.
+### Shared macro implementation libraries (6.3)
 
-Flag order is significant. Place `-warnings-as-errors` relative to group-specific overrides deliberately. In Xcode custom flags, enter the option and group name as separate arguments.
+A library target used exclusively by macro targets can use prebuilt Swift Syntax binaries, so macro implementations can share code in a separate library target.
 
-### SwiftPM controls
+### SwiftPM build plugins that generate C inputs (6.3-embedded-and-c)
 
-Since 6.2, a package manifest can configure diagnostic-group warning and error levels directly rather than relying on raw compiler flags. For example, Embedded Swift restrictions can be checked in a normal build:
-
-```swift
-swiftSettings: [
-    .treatWarning("EmbeddedRestrictions", as: .warning),
-]
-```
-
-## Build systems and generated inputs
-
-### SwiftBuild preview
-
-SwiftPM 6.3 can preview its next-generation build system with `--build-system swiftbuild`. The native build system remains the default. The option works with build, test, and run without manifest changes.
-
-```sh
-swift build --build-system swiftbuild
-swift test --build-system swiftbuild
-swift run --build-system swiftbuild MyExecutable
-```
-
-### Generated C-module inputs
-
-SwiftPM 6.3 can experimentally accept plugin-generated C sources, module maps, headers, and API notes for a C module target. Opt in on the consuming package's tools-version line. The feature works with the native build system and SwiftBuild.
+Opt into experimental generation of C sources, headers, a module map, or API Notes for a C target with this tools-version line in the manifest of the package using the build plugin. Both the native build system and Swift Build support the feature.
 
 ```swift
 // swift-tools-version: 6.3;(experimentalCGen)
 ```
 
-A target can have only one generated module map and cannot also provide a module map in its public headers path. Headers and API notes referenced by the generated map must share its directory. Generated public headers are found under the fixed `include` directory in the plugin output; that directory is also added for transitive dependents.
+A target can have one generated module map, and its referenced headers and API Notes must be beside it. Remove any module map in the target's public headers path when generating one. The build system adds the plugin output's fixed `include` directory to the C target's include paths and those of its transitive dependents.
 
-## Package libraries and macros
+## Library interfaces and optimization
 
-### Concurrency-friendly subprocesses
+### Module selectors in generated interfaces
 
-The `Subprocess` package provides async APIs for launching and managing external processes, including arguments, captured output, and platform-specific configuration. Its initial API is version 0.1 and can change before 1.0.
+Swift 6.3 lets library-evolution builds opt in to module selectors in interface files with `-enable-module-selectors-in-module-interface` in `OTHER_SWIFT_FLAGS`. Swift 6.4 enables this by default and lets you opt out with `-Xfrontend -disable-module-selectors-in-module-interface`.
+
+### Optimization attributes for library APIs (6.3)
+
+Use `@specialize` to provide concrete specializations of a generic API and `@inline(always)` to require inlining at direct call sites. In an ABI-stable library, use `@export(implementation)` to make a function body available for client-side optimization.
 
 ```swift
-import Subprocess
-
-let result = try await run(
-    .path(FilePath("/usr/bin/swift")),
-    arguments: ["--version"]
-)
-let swiftVersion = result.standardOutput
+@export(implementation)
+public func doubled(_ value: Int) -> Int { value * 2 }
 ```
 
-### Shared macro implementation libraries
+## Platform deployment and availability
 
-Since 6.3, SwiftPM supports factoring common macro implementation code into a library used only by macros. That shared library can use prebuilt `swift-syntax` binaries.
+### WebAssembly deployment (6.2)
 
-## Installation and platform SDKs
+Swift 6.2 supports building client and server applications for WebAssembly, with deployment to browsers or other Wasm runtimes.
 
-### Swift 6.1 installation
+### Swift SDK for Android (6.3)
 
-Swift 6.1 ships with Xcode 16.3. For a standalone toolchain on macOS or Linux, use `swiftly`; the Swift installation documentation covers other supported methods, including Windows.
+Swift 6.3 ships the first official Swift SDK for Android for building native programs and Swift packages. Use `swift-java` and `swift-java-jni-core` to integrate Swift into Kotlin or Java apps. [Android SDK setup](https://www.swift.org/documentation/articles/swift-sdk-for-android-getting-started.html)
 
-### WebAssembly
+### Shared platform availability from version 26
 
-Swift 6.2 supports WebAssembly builds for client and server applications targeting browsers or other Wasm runtimes.
+Swift 6.4 supports `anyAppleOS` in `@available` and `#available` for macOS, iOS, tvOS, watchOS, and visionOS starting at 26.0. A specific platform entry takes precedence over the shared version for that platform.
 
-### Android
+```swift
+@available(anyAppleOS 26.0, *)
+func useNewAPI() {}
 
-Swift 6.3 ships the first official Swift SDK for Android for native Swift programs and Android-compatible package builds. Existing Kotlin or Java applications can integrate Swift through Swift Java and Swift Java JNI Core.
+if #available(anyAppleOS 26.0, macOS 26.4, *) {
+    useNewAPI()
+}
+```
+
+### Availability checks inside unavailable code
+
+From Swift 6.2, if an enclosing declaration is unavailable on a platform, that platform's minimum-version checks are skipped inside it. If this exposes another overload and makes a call ambiguous, use an explicit argument type to select the intended overload.

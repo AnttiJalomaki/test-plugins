@@ -1,110 +1,110 @@
 # Migration and Platform Notes
 
-## Contents
+## Checking library compatibility
 
-- Fedora 41 command handoff
-- DNF4/DNF5 state and CLI migration
-- API and packaging compatibility
-- Fedora plugin and configuration transition
-- RHEL 10 repository and plugin behavior
-- RHEL 10 update safety boundaries
+### libdnf5 5.2 compatibility
 
-## Fedora 41 command handoff
+The move from libdnf5 5.1 to 5.2 breaks API and ABI compatibility. Port and rebuild applications that target 5.1. [libdnf5 5.2 migration guide](https://dnf5.readthedocs.io/en/latest/api/changes_dnf5.2.html)
 
-On Fedora 41, package `dnf5` obsoletes `dnf`. `/usr/bin/dnf` and compatibility path `/usr/bin/yum` invoke DNF5. DNF4 remains available as `/usr/bin/dnf-3` and `/usr/bin/dnf4`.
+### libdnf5 ABI in 5.4.3.0[^v5400]
 
-The Fedora 40-to-41 upgrade itself runs under DNF4. Afterward, invoke `dnf4` explicitly for callers not yet ported and use DNF5 for later release upgrades.
+Skip 5.4.3.0 when upgrading. It can crash applications built against 5.4.2.1 or earlier, including PackageKit, and 5.4.4.0 restores compatibility by removing `libdnf5::base::Transaction::persistence`.
 
-## DNF4/DNF5 state and CLI migration
+### libdnf5-cli library version[^v5300]
 
-DNF4 and DNF5 share the RPM database but keep transaction history and installed-package reasons in different formats. Neither sees the other's history. A dependency installed with one can appear user-installed to the other and escape autoremove.
+The `libdnf5-cli` RPM and shared-library version were bumped in 5.3.0.0.
 
-The first DNF5 transaction attempts to import DNF4 reason state, but it does not migrate history. Avoid alternating tools for package-changing operations.
+## Operating across Fedora and DNF generations
 
-Command migrations include:
+### Install reason migration
 
-| DNF4 form | DNF5 form or status |
-| --- | --- |
-| `updateinfo` | `advisory`; `updateinfo` remains a compatibility spelling |
-| `list-updateinfo` | Removed; use structured `advisory` subcommands |
-| `whatprovides` | Removed; use `provides` |
-| `check-update` | Retained alias; prefer `check-upgrade` |
-| `groupinstall`, `grouplist`, `groupremove` | Removed; use `group install/list/remove` |
-| `shell` | Use `do` |
-| `--releasever=/` | Use `--use-host-config` |
+DNF4 and DNF5 share the RPM database and keep separate transaction histories. DNF5 attempts to import DNF4's install reasons on its first transaction, but if you keep using both tools, one can treat the other's dependencies as user-installed and keep them during autoremove.
 
-`info` and `list` no longer accept `--all` because all results are already the default.
+### DNF4 plugin compatibility
 
-~~~console
-dnf5 advisory summary
-dnf5 advisory list
-dnf5 advisory info FEDORA-2024-24fbd327e3
-dnf5 provides /usr/bin/example
-dnf5 check-upgrade
-dnf5 group install 'Development Tools'
-~~~
+On Fedora 41, `python3-dnf` provides `dnf4` as a symlink to `dnf-3`. Use `dnf4` to run existing `dnf-plugins-core` and `dnf-plugins-extras` plugins that still target DNF4.
 
-General DNF5 does not carry over DNF4 `config-manager --dump` or `config-manager --dump-variables`. Use `dnf5 --dump-main-config` and `dnf5 --dump-variables`. Also, `makecache` is not guaranteed to refresh metadata each time; request `--refresh` when required.
+### RPM scriptlet output
 
-## API and packaging compatibility
+DNF5 records RPM scriptlet output in its log files, identified by scriptlet and package. When a transaction fails, scriptlet output also appears on stdout.
 
-Fedora 41's libdnf5 5.2 intentionally breaks the 5.1 API and ABI. Rebuild consumers and port them from 5.1 to 5.2; do not assume source or binary compatibility.
+### Progress on redirected stderr
 
-Direct `RepoDownloader` users also need the newer `Add`/`Download` API described in the automation reference.
+On Fedora 41, `dnf5 install` can write download and transaction progress with terminal escape sequences to redirected stderr even on success. Use the command's exit status to detect failures when capturing diagnostics with `2>>install.log`.
 
-DNF5 5.4.0 requires RPM 4.19 or newer for sysusers and transaction-scriptlet tags. DNF5 5.4.1 raises the `rpm-libs` requirement to 5.99.90. Systemd service files are installed only when the build enables `WITH_SYSTEMD`.
+### Group commands in Fedora buildroots
 
-## Fedora plugin and configuration transition
+Mock and Koji use DNF5 for Fedora 40 and later buildroots. Use `group install`, `group list`, and `group remove` in build scripts, since Koji added its own `groupinstall` compatibility alias.
 
-Fedora 41 upgrades replace `dnf-automatic` with `dnf5-plugin-automatic`. Installed DNF4 plugins remain usable through `dnf4` when no DNF5 port exists. DNF5 replaces the Snapper plugin with the Actions plugin.
+### Position-sensitive build dependencies
 
-DNF5 supports distribution-specific default drop-ins, and Fedora supplies them to retain downstream defaults. Diagnose effective settings across the drop-in layers instead of inspecting only `/etc/dnf/dnf.conf`.
+`builddep --spec` and `--srpm` apply to arguments that follow them. Use `dnf5 builddep --spec pkg1.spec.in --srpm pkg2.src.rpm` to mix inputs in one invocation.
 
-Fresh Fedora 41 installations can omit `python3-libdnf5`, which breaks Ansible DNF5 tasks until bootstrapped; upgraded Fedora 40 systems install the binding.
+### Build dependency source repositories
 
-~~~console
-sudo dnf5 install python3-libdnf5
-~~~
+Starting in 5.2.17.0, `builddep` accepts `--from-repo` to select the repositories for the requested source packages.
 
-DNF5 does not reserve stderr for failures. Successful transaction progress and scriptlet messages can appear there. Use exit status, not a nonempty stderr capture, as the automation failure signal.
+```sh
+sudo dnf5 builddep --from-repo=fedora-source bash
+```
 
-## RHEL 10 repository and plugin behavior
+### Bootc deployment detection
 
-RHEL 10 documentation exposes these `dnf config-manager` forms:
+In 5.4.1.0, DNF5 uses `bootc status` to distinguish a bootc deployment from another system with a read-only `/usr`. It checks whether `/usr` is mounted read-only.
 
-~~~console
-dnf config-manager --dump
-dnf config-manager --add-repo https://packages.example.com/example.repo
-dnf config-manager --disable example
-dnf config-manager --enable example
-~~~
+## Managing RHEL systems
 
-`--dump` includes effective global defaults omitted from `/etc/dnf/dnf.conf`. `--add-repo URL` is the documented custom-repository form, and a newly added repository is enabled by default. These distribution forms are distinct from the general DNF5 commands described above.
+### Application Stream installation
 
-The `product-id` and `subscription-manager` plugins are required to install or update from the RHEL content network. Disable all plugins only for diagnosis. Disable one persistently in `/etc/dnf/plugins/<plugin_name>.conf`:
+RHEL 10 ships initial Application Stream versions as RPMs installable with `dnf install`. Each stream has its own lifecycle, which can end before the RHEL 10 lifecycle does.
 
-~~~ini
-[main]
-enabled=False
-~~~
+### Subscription CDN plugins
 
-Or disable it for one command:
+Keep both `product-id` and `subscription-manager` enabled for installs and updates from the RHEL 10 subscription CDN. Per-plugin configuration lives in `/etc/dnf/plugins/<plugin-name>.conf`, where `enabled=False` under `[main]` disables that plugin.
 
-~~~console
-dnf update --disableplugin=<plugin_name>
-~~~
+### GRUB updates on BIOS and IBM Power
 
-## RHEL 10 update safety boundaries
+Reinstall GRUB after upgrading its packages on RHEL 10 systems that boot with BIOS or run on IBM Power.
 
-After updating GRUB boot-loader packages on BIOS or IBM Power, reinstall GRUB. This applies to ordinary and security-focused upgrades.
+### History downgrade support
 
-RHEL does not support downgrading system packages through `dnf history undo` or `rollback`, especially:
+RHEL 10 excludes system package downgrades through `dnf history undo` or `dnf history rollback` from support, including downgrades of `kernel`, `selinux-policy-*`, `glibc`, and `gcc`. Using these commands to return to an earlier RHEL 10 minor release can leave the system inconsistent.
 
-- `selinux` and `selinux-policy-*`
-- `kernel`
-- `glibc`
-- `glibc` dependencies such as `gcc`
+## Building and packaging DNF5
 
-Do not use history reversal to move to an earlier RHEL minor release. Undo also fails when the required older package is no longer available.
+### RPM packaging requirements[^v5400]
 
-For RHEL 10 automatic-update timer overrides and security-only configuration, read [Security Advisories and Automatic Updates](security-and-automatic-updates.md).
+RPM 4.19.0 or later is required for `sysusers`, `%preuntrans`, and `%postuntrans`. The 5.4.1.0 RPM spec requires `rpm-libs >= 5.99.90` for `rpmteSetVfyLevel()`.
+
+### Build-dependent platform support[^v5400]
+
+DNF5 supports musl builds. From 5.4.1.0, systemd service files are installed only with `WITH_SYSTEMD`, and from 5.4.3.0, builds without modulemd disable modularity.
+
+### RPM configuration file upgrades[^september-notes]
+
+The 5.4.5.0 RPM spec marks configuration files under `/etc` as `%config(noreplace)`. When the packaged version of a locally modified file changes, RPM preserves the local file and writes the new version as `.rpmnew`.
+
+### Versioned RPM provides[^september-notes]
+
+The 5.4.5.0 RPM spec adds versions to its `Provides` capabilities so dependent packages can match them by version.
+
+### Systemd inhibitor RPM build default[^september-notes]
+
+The 5.4.5.0 RPM spec enables the `plugin_systemd_inhibit` build condition by default.
+
+### Build tool requirements[^september-notes]
+
+Building the language bindings in 5.4.5.0 requires SWIG 4.3 or later. The 5.4.6.0 RPM spec requires GCC 14.1 or later.
+
+### HTML documentation builds[^november-notes]
+
+Starting in 5.4.7.0, HTML documentation is disabled by default and has separate dependencies from the man pages. Set `-DWITH_HTML=ON` when configuring the build to generate HTML.
+
+### Warnings in CMake builds[^november-notes]
+
+Starting in 5.4.8.0, pass `--compile-no-warning-as-error` to CMake when configuring a build to stop compiler warnings from failing it.
+
+[^v5300]: Source batch: 5.3.0.0. Specific release qualifications are retained in the guidance.
+[^v5400]: Source batch: 5.4.0.0. Specific release qualifications are retained in the guidance.
+[^september-notes]: Source batch: 2026-09-rpm-software-management-dnf5-release-notes. Specific release qualifications are retained in the guidance.
+[^november-notes]: Source batch: 2026-11-rpm-software-management-dnf5-release-notes. Specific release qualifications are retained in the guidance.

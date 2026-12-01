@@ -1,57 +1,66 @@
 # Operations and Release Behavior
 
-## Listener failures
+## Installation and support policy
 
-`app.listen()` reports server error events through its callback in
-5.0-migration behavior instead of throwing them as Express 4 did. Distinguish
-the error callback from successful listening:
+### Initial npm distribution tag
+
+(Source batch: `5.0.0`.)
+
+Express 5.0.0 was published under npm’s `next` dist-tag. To install this specific release, pin the version explicitly.
+
+```sh
+npm install express@5.0.0
+```
+
+### Default npm install and v4 maintenance
+
+(Source batch: `5.1.0`.)
+
+Express 5.1.0 moved to npm’s `latest` tag, so `npm install express` began installing v5 and `npm install express@4` selects the v4 line. The release plan moved v4 into `MAINTENANCE` on April 1, 2025, with end of life proposed for no earlier than October 1, 2026.
+
+### Major-version support phases
+
+(Source batch: `5.1.0`.)
+
+Under the proposed support policy, a new major spends at least three months in `CURRENT` before it can move to `ACTIVE` and hold npm’s `latest` tag for at least 12 months. When a new major becomes `ACTIVE`, the previous major enters `MAINTENANCE` for 12 months of security patches and high-priority fixes.
+
+## Startup and diagnostics
+
+### Listen errors reach the callback
+
+(Source batch: `5.0-migration`.)
+
+Express 5 passes server startup errors such as `EADDRINUSE` to the supplied `app.listen()` callback. Check the error before reporting that the server is listening.
 
 ```js
-const server = app.listen(8080, '0.0.0.0', (error) => {
-  if (error) throw error
-  console.log(server.address())
+app.listen(8080, (error) => {
+  if (error) {
+    console.error(error)
+    process.exitCode = 1
+    return
+  }
+  console.log('Listening on port 8080')
 })
 ```
 
-Exercise a bind failure, such as a port conflict, in startup tests.
+### Router debug namespaces
 
-## Router debug namespaces
+(Source batch: `5.0-migration`.)
 
-Router traces moved out of `express:*`. In Express 5.1 and later, their
-namespaces are `router`, `router:layer`, and `router:route`
-(5.0-migration). Enable both families to retain the detail formerly available
-through the Express 4 wildcard:
+The router logs leave the `express:*` namespace in Express 5. In 5.1 and later, enable `router` for the base logger and `router:*` for its layer and route loggers.
 
 ```sh
 DEBUG=express:*,router,router:* node index.js
 ```
 
-## Default npm install and lifecycle phases
+### Default error logging (unreleased)
 
-Express 5.1.0 moved v5 to npm's `latest` tag. An unversioned install therefore
-selects v5, while v4 entered maintenance:
+The default error handler logs the full error object, preserving details such as `Error.cause` and custom error properties in the logs.
 
-```sh
-npm install express
-npm install "express@4" # explicitly remain on v4
-```
+## Package contents
 
-The lifecycle policy is:
+### Release history omitted from the npm package
 
-- A major remains `CURRENT` and off `latest` for at least three months.
-- It remains `ACTIVE` and on `latest` for at least twelve months.
-- It then receives only security and high-priority fixes during
-  `MAINTENANCE`.
+(Source batch: `5.2.0`.)
 
-Pin the desired major when a deployment must not follow a change to the
-default npm tag.
-
-## Extended query-parser reversion
-
-Express 5.2.1 fully reverts the breaking extended-query-parser change that
-shipped in 5.2.0 (5.2.x). CVE-2024-51999 was rejected, and there is no
-vulnerability associated with that behavior.
-
-Upgrade deployments pinned to 5.2.0 instead of relying on its short-lived
-parser behavior. Verify the application's parser configuration and query
-semantics after the upgrade.
+The published npm package no longer includes `History.md`. Use the release notes if you previously read the history from the installed package.

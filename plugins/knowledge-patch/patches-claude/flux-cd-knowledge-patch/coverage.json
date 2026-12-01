@@ -2,9 +2,9 @@
   "patch": "flux-cd-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T05:33:01Z",
+  "built_at": "2026-12-01T01:02:21Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "2.5.0": {
@@ -33,6 +33,41 @@
       "build": "included"
     },
     "2.9.4": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.5.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.6.0-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2.7.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.8.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.9.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-fluxcd-flux2-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-fluxcd-flux2-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

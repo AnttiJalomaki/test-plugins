@@ -2,9 +2,9 @@
   "patch": "zitadel-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-22T09:44:58Z",
+  "built_at": "2026-12-01T01:25:49Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "2025-05": {
@@ -82,8 +82,8 @@
       "codex": "gaps",
       "build": "included"
     },
-    "api-protocols": {
-      "kind": "unversioned",
+    "2026-08": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
@@ -92,12 +92,17 @@
       "codex": "gaps",
       "build": "included"
     },
-    "service-integration-and-idps": {
+    "api-protocols": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "login-and-management": {
+    "api-v1-to-v2-migration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "application-examples": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -107,10 +112,15 @@
       "codex": "gaps",
       "build": "included"
     },
-    "application-examples": {
+    "login-and-management": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "product-news-and-help": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "sdk-examples-and-clients": {
       "kind": "unversioned",
@@ -122,12 +132,47 @@
       "codex": "gaps",
       "build": "included"
     },
-    "product-news-and-help": {
+    "service-integration-and-idps": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "2026-08": {
+    "zitadel-releases-page-1-current": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "zitadel-releases-page-2-current": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "zitadel-releases-page-3-current": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "zitadel-releases-page-4-current": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "zitadel-releases-page-5-current": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-09-zitadel-zitadel-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-zitadel-zitadel-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-zitadel-zitadel-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

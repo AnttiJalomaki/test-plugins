@@ -1,332 +1,505 @@
 # Type Checking, Tasks, CLI, and Editor Tooling
 
-Configure checking, TypeScript, tasks, watch mode, project discovery, the language server, and CLI workflows.
+Use the batch attributions beside each topic for version-specific behavior.
 
-## `rootDirs` support in the checker (2.5.0)
+## Type checking and compiler configuration
 
-`deno check` now honors `compilerOptions.rootDirs` from `tsconfig.json`, extending the option beyond its earlier language-server support.
+### Brotli types in DOM and worker projects
 
-```json
-{
-  "compilerOptions": {
-    "rootDirs": ["src", "generated"]
-  }
-}
-```
+(2.8.1) The `dom` and `webworker` libraries include `"brotli"` in their `CompressionFormat` type.
 
-## Additional task controls (2.9-guide)
+### Bundled TypeScript and V8
 
-`--if-present` makes a missing task succeed, `--env-file` loads dotenv values without forwarding the flag into the task command, and `!(...)` groups exclude matching task names from a wildcard selection.
+(2.8.0) Deno bundles TypeScript 6.0.3 and V8 14.9. Its type declarations include `Math.sumPrecise()` and `Intl.Locale.prototype.variants`.
 
-```sh
-deno task --if-present optional
-deno task --env-file=.env build
-deno task "test:*(!e2e|interactive)"
-```
+### Bundler-style TypeScript resolution
 
-## Argument-free project checking (2.3-guide)
+(2.5-guide) Deno honors `"compilerOptions": {"moduleResolution": "bundler"}` in `tsconfig.json` for framework projects using `deno check` and the language server.
 
-Running `deno check` without file arguments now behaves like `deno check .`, checking the current directory rather than requiring an explicit target.
+### CommonJS npm declarations
 
-## Automatic `deno eval` module detection (2.8-guide)
+(2.9.0-update-2) The type checker uses an npm package’s `package.json` to determine whether its `.d.ts` files describe CommonJS modules. This affects how those declarations are interpreted when checking imports from the package. [Release change](https://github.com/denoland/deno/pull/35166)
 
-`deno eval` now detects CommonJS versus ES module syntax in the supplied snippet without requiring the caller to select a mode.
+### Cross-cell notebook type checking
 
-## Bare configured entry points (2.4-guide)
+(2.3-guide) In VS Code Jupyter notebooks, Deno's type checker now resolves variables, imports, and type declarations from other cells.
 
-`deno run` resolves bare entry-point specifiers through the project's `imports` map, including npm, JSR, and prefix mappings. The `run` subcommand itself may still be omitted.
+### Default Node type declarations
 
-```json
-{
-  "imports": {
-    "file-server": "jsr:@std/http/file-server"
-  }
-}
-```
+(2.8-guide) `deno check` and the language server include `lib.node` by default, so ambient types such as `NodeJS.Timeout` and `Buffer` resolve without extra configuration. The default `@types/node` major matches `process.versions.node`, which reports Node 24 in this release.
 
-```sh
-deno run file-server
-```
+### Desktop type checking
 
-## Broader editor auto-import discovery (2.4-guide)
+(2.9.1-update-2) Run `deno check --desktop main.ts` to type-check an entry point with the Deno desktop APIs. [Release change](https://github.com/denoland/deno/pull/35644)
 
-The language server can now find auto-imports through bare workspace specifiers, mapped npm resolutions, and locally patched JSR packages.
+### Directory-wide type checking
 
-## Bundler-style TypeScript resolution (2.5-guide)
+(2.3-guide) `deno check` with no arguments behaves like `deno check .` and checks the current directory.
 
-`deno check` now supports `compilerOptions.moduleResolution: "bundler"`, completing more of the configuration expected by standard SvelteKit and Next.js project templates.
+### Editor diagnostics for type-only npm imports
+
+(2.4.0-update-2) Type-only npm imports are exempt from the language server’s missing-export diagnostic. [Release change](https://github.com/denoland/deno/pull/29888)
+
+### Editor support for npm type augmentations
+
+(2.2.0-update-2) The language server handles triple-slash type reference directives and picks up `ImportMeta` augmentations declared by npm packages. [Language server changes](https://github.com/denoland/deno/pull/27690)
+
+### Erasable TypeScript syntax
+
+(2.3.0) Deno's checker uses TypeScript 5.8 and supports `erasableSyntaxOnly`. Set it in `deno.json` to flag syntax that requires a runtime transform, such as enums and parameter properties.
 
 ```json
-{ "compilerOptions": { "moduleResolution": "bundler" } }
+{"compilerOptions": {"erasableSyntaxOnly": true}}
 ```
 
-## Delta runtime upgrades (2.8-guide)
+### Experimental TypeScript checker
 
-`deno upgrade` uses checksum-verified binary deltas when available and falls back to a full archive automatically; `--no-delta` forces a full download.
+(2.6-guide) Use `deno check --unstable-tsgo main.ts` or `DENO_UNSTABLE_TSGO=1 deno check main.ts` to opt into `tsgo`.
 
-```sh
-deno upgrade --no-delta
-```
+### Inferred types in the language server
 
-## Dynamic task completions (2.6-guide)
+(2.9.0-update-2) The Deno language server exposes an inferred-type request for editor integrations. [Release change](https://github.com/denoland/deno/pull/35099)
 
-Regenerate shell completions with `deno completions --dynamic` to make task suggestions follow the current `deno.json`.
+### JSDoc import tags
 
-## Emit-cache and V8 controls (2.3.0)
-
-Deno recognizes `DENO_EMIT_CACHE_MODE` for selecting its emit-cache mode, and the V8 flag pass-through now accepts `--single-threaded`.
-
-```sh
-deno run --v8-flags=--single-threaded main.ts
-```
-
-## Empty project initialization (2.6-guide)
-
-`deno init --empty` creates only an empty `deno.json` for projects that do not want generated starter files.
-
-## Escaped non-BMP characters in configuration (2.6.0)
-
-JSON configuration now correctly decodes UTF-16 surrogate pairs in Unicode escape sequences, so generated `deno.json` files can represent non-BMP characters this way.
-
-```json
-{ "tasks": { "rocket": "echo \uD83D\uDE80" } }
-```
-
-## Expanded `tsconfig.json` project support (2.4-guide)
-
-`tsconfig.json` handling now honors `references`, `extends`, `files`, `include`, and `exclude`, so referenced projects and configured file boundaries participate in Deno tooling.
-
-## Experimental `tsgo` and type-tooling support (2.6-guide)
-
-`deno check` can use the experimental Go-based checker through `--unstable-tsgo` or `DENO_UNSTABLE_TSGO=1`. Checking now supports `compilerOptions.paths` and `isolatedDeclarations` and applies `skipLibCheck` to graph errors; the language server adds `source.organizeImports` and recognizes individual `describe`/`it` tests.
-
-```sh
-deno check --unstable-tsgo main.ts
-```
-
-## Forced terminal color (2.3-guide)
-
-Deno now honors `FORCE_COLOR`, allowing color output to be enabled even when automatic terminal detection would disable it.
-
-## Frozen task execution (2.2.0)
-
-`deno task` now accepts `--frozen`, allowing CI tasks to require an up-to-date lockfile without modifying it.
-
-```sh
-deno task --frozen build
-```
-
-## Full CLI help (2.3.0)
-
-`--help=full` exposes the expanded command help when the normal help view omits advanced options.
-
-## Graceful watch restarts (2.8-guide)
-
-Before replacing a watched process, Deno sends `SIGTERM` and dispatches `unload` and `process.exit` so cleanup handlers can run; the hard-kill grace period is 500 milliseconds. `--watch-exclude` now applies to every change event.
-
-## Input-based task caching (2.9-guide)
-
-Object-form tasks can declare `files` inputs and `output` artifacts; after a successful run, Deno fingerprints the command, matched contents, listed environment variables, dependency results, arguments, host, and runtime version, then skips matching work and restores outputs. Empty input matches, npm scripts, and tasks without commands remain uncacheable, and a dependency rerun invalidates its dependents.
-
-```json
-{
-  "tasks": {
-    "build": {
-      "command": "deno run -A build.ts",
-      "files": ["src/**/*.ts"],
-      "output": ["dist/**"]
-    }
-  }
-}
-```
-
-## JavaScript checking from the CLI (2.7-guide)
-
-`deno check --check-js` type-checks JavaScript without per-file `@ts-check` comments or a persistent `compilerOptions.checkJs` setting.
-
-```sh
-deno check --check-js main.js
-```
-
-## JSDoc imports during checking (2.2-guide)
-
-`deno check` now respects JSDoc `@import` tags, allowing JavaScript files to import types inline without a runtime import.
+(2.2-guide) `deno check` resolves JSDoc `@import` references in JavaScript as type-only dependencies. For example, given an exported function `add` in `add.ts`:
 
 ```js
 /** @import { add } from "./add.ts" */
 /** @param {typeof add} fn */
-export const callAdd = (fn) => fn(1, 2);
+export function addHere(fn) {
+  return fn(1, 2);
+}
 ```
 
-## Language-server configuration behavior (2.1-guide)
+### npm declaration resolution
 
-Project-local `deno.json` formatting settings take precedence over editor settings. The language server also completes relative manifest dependencies, npm dependencies, and `@deno-types` directives.
+(2.3.0) Deno's type checker understands `typesVersions` and version-qualified export conditions such as `"types@>=5.8"` in npm packages' `package.json`.
 
-## Language-server framework support (2.2-guide)
+### Performance observer types
 
-The language server now understands `compilerOptions.rootDirs` and `compilerOptions.types`, ambient imports, wildcard module augmentation, and npm `<reference types>` augmentation. It also completes `.wasm` imports, uses `node:` for Node built-in auto-imports, improves npm auto-imports, and formats SCSS, Sass, Less, SQL, Svelte, Vue, and other component files.
+(2.9.1-update-2) Deno's built-in TypeScript declarations include `PerformanceObserver` and `PerformanceObserverEntryList`. [Release change](https://github.com/denoland/deno/pull/35640)
 
-## Parallel task output and shell behavior (2.8-guide)
+### TypeScript 5.7
 
-Concurrent task output is automatically prefixed and color-coded by task name, including subprocess output. The task shell adds `set -e` / `set -o errexit`, `set +e`, and the `:` null command.
+(2.2.0) Deno's built-in type checker now uses TypeScript 5.7.
 
-## Per-member compiler options (2.2-guide)
+### TypeScript configuration and editor support
 
-Each workspace member may define its own `compilerOptions` in its local `deno.json`, so browser and server packages can use different libraries while inheriting unrelated root settings.
+(2.6-guide) `compilerOptions.paths` participates in module resolution, `isolatedDeclarations` is supported, and `skipLibCheck` applies to module graph errors in declarations. If the project installs its own `@types/node`, Deno uses that version. The language server supports `source.organizeImports`, recognizes `describe` and `it` test cases, and leaves the lockfile alone during cache on save.
+
+### TypeScript configuration discovery
+
+(2.3.0) Deno's type checker now detects a `tsconfig.json` at the workspace root.
+
+(2.4-guide) Deno discovers `tsconfig.json` alongside `deno.json` or `package.json`. It reads `references`, `extends`, `files`, `include`, and `exclude` from these configurations.
+
+(2.4.0) Automatic `tsconfig.json` discovery requires a `deno.json` or `package.json`. Use `deno check --no-config main.ts` to turn off config discovery.
+
+### TypeScript configuration reloads in the editor
+
+(2.6.0-update-2) The language server picks up changes to `tsconfig.json` as soon as the file changes. [Release notes](https://deno.com/blog/v2.6#faster-type-checking-with-tsgo-and-language-server-improvements)
+
+### TypeScript source in npm packages
+
+(2.2.0-update-2) Deno can use TypeScript source in npm packages during type checking. Use JavaScript entry points for runtime imports from npm packages. [Type checking change](https://github.com/denoland/deno/pull/27853)
+
+### TypeScript version and byte buffer types
+
+(2.5.0) Deno's built-in checker uses TypeScript 5.9.2. Its declarations specify `Uint8Array<ArrayBuffer>` for `TextEncoder.encode()`, the awaited result of `Response.bytes()`, and the chunks read from `Response.body`.
+
+### Unresolved imports in declaration entry points
+
+(2.9.0-update-2) The Deno language server reports `TS2307` for unresolved imports in `.d.ts` entry points. [Release change](https://github.com/denoland/deno/pull/35469)
+
+### Virtual roots for type checking
+
+(2.2.0) `deno check` supports `compilerOptions.rootDirs`, including when sloppy imports are enabled. Set `"compilerOptions": {"rootDirs": ["./src", "./generated"]}` in `deno.json` to resolve relative imports during type checking as if both directories formed one tree.
+
+(2.5.0) Deno now reads `compilerOptions.rootDirs` from `tsconfig.json`. This lets relative imports type-check across separate source and generated directories as though they shared one root.
 
 ```json
-{ "compilerOptions": { "lib": ["dom", "esnext"] } }
+{"compilerOptions": {"rootDirs": ["./src", "./generated"]}}
 ```
 
-## Project-scoped `tsconfig.json` discovery (2.4.0)
+### Watched type checking
 
-Automatic `tsconfig.json` discovery is disabled when a project has neither `deno.json` nor `package.json`, and `--no-config` suppresses that discovery explicitly.
+(2.8.0) Run `deno check --watch main.ts` to repeat type checking when the entry point or its dependencies change.
 
-## Pull-request runtime builds (2.8-guide)
+### Workspace compiler options
 
-`deno upgrade pr <number>` installs the matching-platform binary built by a pull request through an installed and authenticated `gh` CLI. `--output` preserves the current installation and `--dry-run` previews the selection.
+(2.2-guide) Set `compilerOptions` in a member’s own `deno.json`, for example `{"compilerOptions": {"lib": ["dom", "esnext"]}}` in `client/deno.json`. This lets the client use DOM types while inheriting root settings such as `checkJs`.
 
-```sh
-deno upgrade --output ./deno-pr pr 34227
+## Editor and language server integration
+
+### Dependency path completions
+
+(2.1.0-update-2) The language server suggests relative dependency paths in `deno.json` and `package.json`. [Release change](https://github.com/denoland/deno/pull/26137)
+
+### Dependency specifier completions
+
+(2.8.2) The language server completes `jsr:`, `npm:`, and `node:` specifiers in `imports` in `deno.json` and `deno.jsonc`. It also completes npm package export subpaths.
+
+### Documentation and JSR editor lint diagnostics
+
+(2.8.3) The language server reports `deno doc --lint` diagnostics and flags `no-slow-types` violations in JSR packages.
+
+(2.9.3) The language server honors `lint.rules.exclude` for `no-slow-types` diagnostics. To suppress the rule in the editor, add it to the exclusions in `deno.json`. [Release change](https://github.com/denoland/deno/pull/35924)
+
+```json
+{ "lint": { "rules": { "exclude": ["no-slow-types"] } } }
 ```
 
-## Runtime baseline (2.6-guide)
+### Dynamic task completions
 
-Deno 2.6 embeds V8 14.2, establishing the JavaScript-language compatibility baseline for the release.
+(2.6-guide) Regenerate shell completions with `deno completions --dynamic bash`, substituting your shell, to complete `deno task` with names from the current project's `deno.json`.
 
-## Selective cache cleaning (2.3.0)
+### Editor auto-imports
 
-`deno clean --except <paths>` removes cached data except what is required to run the named paths, making it possible to reclaim cache space without evicting a selected application.
+(2.4-guide) Deno’s language server suggests bare workspace specifiers, mapped npm specifiers, and patched JSR packages when adding imports.
 
-```sh
-deno clean --except main.ts
-```
+### Editor configuration outside a workspace
 
-## Structured tasks and dependencies (2.1-guide)
+(2.4.0-update-2) The language server honors the `deno.config` editor setting when working outside a workspace. [Release change](https://github.com/denoland/deno/pull/29420)
 
-A task may be an object with `command`, `description`, and `dependencies`; descriptions replace the removed use of JSONC comments as task descriptions. Dependencies run in parallel before the task, cycles are rejected, and a shared dependency in a diamond is run only once.
+### Editor requests for npm dependency files
+
+(2.9.0-update-2) The Deno language server handles requests for files opened directly from `node_modules`. [Release change](https://github.com/denoland/deno/pull/35176)
+
+### Environment files for editor tests
+
+(2.9.0) The Deno language server's test runner honors `--env-file` from the `test` task in `deno.json`. [Release change](https://github.com/denoland/deno/pull/34905)
+
+### Import maps in the editor
+
+(2.8.3) The language server reports diagnostics on import map files and shows the resolved mapping when you hover over an import.
+
+### Interactive inlay hints
+
+(2.1.0-update-2) The language server supports interactive inlay hints in compatible editors. [Release change](https://github.com/denoland/deno/pull/26382)
+
+### JSR packages with only prereleases in the editor
+
+(2026-09-denoland-deno-release-notes) The language server resolves the newest prerelease when a JSR package has no stable release. [Release change](https://github.com/denoland/deno/pull/36655)
+
+### Language server project support
+
+(2.2-guide) The language server understands `compilerOptions.rootDirs`, `compilerOptions.types`, ambient imports, and wildcard module augmentations. It completes `.wasm` imports, adds `node:` to builtin auto-imports, and supports editor formatting for Sass, Less, SQL, Svelte, and Vue files.
+
+### Language server settings and auto-imports
+
+(2.1-guide) `deno.json` formatting settings take precedence over editor settings, and the language server honors `unstable`. Auto-import quick fixes support type imports and honor `typescript.preferences.preferTypeOnlyAutoImports`, and completions cover npm dependencies and `@deno-types` directives.
+
+### Lint rule completions
+
+(2.1.0-update-2) The editor can complete lint rule names in `deno.json`. [Release change](https://github.com/denoland/deno/pull/26515)
+
+### Pull-based language server diagnostics
+
+(2.5.0-update-2) LSP clients can request diagnostics from Deno’s language server through the pull diagnostics protocol. [Release change](https://github.com/denoland/deno/pull/30325)
+
+### WebAssembly changes in the editor
+
+(2.9.1-update-2) The Deno language server watches `.wasm` files for changes, so it can pick up rebuilt WebAssembly modules. [Release change](https://github.com/denoland/deno/pull/35560)
+
+## Tasks and shell behavior
+
+### Ad hoc task shell commands
+
+(2.1-guide) `deno task --eval "echo hello"` executes a command through the cross-platform task shell without a task entry in `deno.json`.
+
+### Colon-delimited task names
+
+(2.0.0) `deno run` can resolve configured task names containing a colon, such as `deno run dev:api`.
+
+### Frozen task execution
+
+(2.2.0) Run `deno task --frozen build` to make the task command fail if its dependency resolution would need to update the lockfile.
+
+### Optional tasks
+
+(2.9-guide) `deno task --if-present build` exits successfully if the task is missing.
+
+### Parallel task output
+
+(2.8-guide) Output lines from concurrent `deno task` tasks carry their task names as prefixes, including output from subprocesses.
+
+### Task and script discovery
+
+(2.5-guide) Running `deno run` without arguments lists the available tasks from `deno.json` and scripts from `package.json`.
+
+### Task arguments and termination
+
+(2.2-guide) `deno task` passes command-line arguments only to the requested root task. On Unix it forwards OS signals to subtasks, and on Windows terminating a task also terminates its subprocess.
+
+### Task binaries in ancestor directories
+
+(2.8.1) In bring-your-own-`node_modules` mode, `deno task` searches ancestor `node_modules/.bin` directories. Tasks in workspace members can use executables installed at the workspace root.
+
+### Task dependencies and commandless tasks
+
+(2.1-guide) Use `description` for text in the task listing, replacing the former `deno.jsonc` comment convention. `dependencies` names prerequisites in the same package, and the runner parallelizes independent tasks, runs shared prerequisites once, and rejects cycles.
 
 ```json
 {
   "tasks": {
-    "build": "deno run -RW build.ts",
-    "generate": "deno run -RW generate.ts",
-    "serve": {
-      "description": "Start the dev server",
-      "command": "deno run -RN server.ts",
+    "build": "echo build",
+    "generate": "echo generate",
+    "release": {
+      "description": "Prepare the release",
+      "command": "echo ready",
       "dependencies": ["build", "generate"]
     }
   }
 }
 ```
 
-## Task and script discovery (2.5-guide)
+(2.2-guide) A task can omit `command` and run only its dependencies. Use `"tasks": {"dev": {"dependencies": ["dev-client", "dev-server"]}}` alongside the definitions for `dev-client` and `dev-server`.
 
-Invoking `deno run` without an argument now lists available `deno.json` tasks and `package.json` scripts instead of only reporting a missing script argument.
+### Task environment files
 
-## Task concurrency control (2.9-guide)
+(2.1-guide) Repeat the flag to load multiple files, as in `deno run --env-file=.env --env-file=.env.local main.ts`.
 
-For workspace runs, `deno task --jobs` (`-j`, also `--concurrency`) caps parallel tasks, overrides `DENO_JOBS`, and defaults to the available CPU count.
+(2.5-guide) Run `deno run --watch --env-file=.env main.ts` to reload environment variables when `.env` changes.
 
-```sh
-deno task --recursive --jobs 1 build
-```
+(2.8.2) Use `deno task --env-file=.env dev` to load a dotenv file for a task run.
 
-## Task patterns and dependency-only groups (2.2-guide)
+### Task input and output caching
 
-A quoted `*` may appear anywhere in a task-name argument; every matching task runs in parallel. A task object may also omit `command` and exist only to group dependencies.
+(2.9-guide) For a Deno task with a command, declare `files` and optional `output` globs to skip unchanged runs and restore cached outputs when at least one input file matches. The cache key includes input contents, the command and arguments, listed `env` values, dependency fingerprints, and the host OS, architecture, and Deno version.
 
 ```json
 {
   "tasks": {
-    "dev-client": "deno run --watch client.ts",
-    "dev-server": "deno run --watch server.ts",
-    "dev": { "dependencies": ["dev-client", "dev-server"] }
+    "build": {
+      "command": "deno run --allow-read=src --allow-write=dist build.ts",
+      "files": ["build.ts", "src/**/*.ts"],
+      "output": ["dist/**"]
+    }
   }
 }
 ```
 
-```sh
-deno task "dev-*"
-```
+### Task shell controls and expansions
 
-Signals are forwarded to subtasks on Unix and child processes are terminated with their task on Windows. Command-line arguments are passed only to the root task, not to its dependencies.
-
-## Task-shell controls and glob default (2.7-guide)
-
-The task shell supports `set -o pipefail` and configurable `shopt` behavior for `nullglob`, `failglob`, and `globstar`. `failglob` is now off by default, matching Bash and preventing unmatched wildcard-like URL characters from failing a task.
-
-## Task-shell expansion (2.3.0)
-
-The `deno task` shell now supports backtick command substitution and basic tilde expansion, so task commands can use forms such as `` `command` `` and `~/path`.
-
-## Toolchain baseline (2.5-guide)
-
-Deno 2.5 embeds V8 14.0 and TypeScript 5.9.2. Its Temporal implementation was substantially overhauled but remains behind `--unstable-temporal`.
-
-## TypeScript 5.7 typed arrays (2.2-guide)
-
-Deno 2.2 uses TypeScript 5.7, where typed arrays are generic over their backing `ArrayBufferLike`. Code can distinguish `Uint8Array<ArrayBuffer>` from `Uint8Array<SharedArrayBuffer>`; Buffer-related assignability errors after upgrading may require a newer `@types/node`.
-
-```ts
-const shared: Uint8Array<SharedArrayBuffer> =
-  new Uint8Array(new SharedArrayBuffer(8));
-```
-
-## TypeScript and V8 versions (2.3-guide)
-
-Deno 2.3 embeds TypeScript 5.8 and V8 13.5, which sets the checker, language-feature, and JavaScript-runtime compatibility baseline for this release.
-
-## Verified runtime upgrades (2.7-guide)
-
-`deno upgrade --checksum=<sha256>` verifies the downloaded runtime against the supplied SHA-256 checksum; per-platform checksum files are published beside release archives.
-
-```sh
-deno upgrade --checksum=<sha256-hash> 2.7.0
-```
-
-## Watch trigger logging (2.1.0)
-
-Watch and HMR logs now identify the file whose change triggered the reload or restart.
-
-## Watch-mode type checking (2.8.0)
-
-`deno check --watch` keeps the checker running and rechecks when its inputs change.
-
-```sh
-deno check --watch src/main.ts
-```
-
-## Watched environment files (2.5-guide)
-
-When `--watch` and `--env-file` are used together, edits to the environment file now reload its environment variables automatically.
-
-## Web Cache location reporting (2.1.0)
-
-`deno info` now reports the Web Cache location, making its on-disk storage discoverable from the CLI.
-
-## Workspace and ad-hoc task execution (2.1-guide)
-
-`deno task --recursive` runs a task across workspace members, `--filter` selects members, and `--eval` executes the task shell without a configured task. Workspace member declarations also accept wildcard package patterns, although task dependencies cannot yet cross packages.
-
-```sh
-deno task --recursive dev
-deno task --filter "client/" dev
-deno task --eval 'echo $(pwd)'
-```
-
-## Workspace TypeScript configuration (2.3.0)
-
-`deno check` detects a `tsconfig.json` at the workspace root and supports TypeScript's `erasableSyntaxOnly` compiler option, allowing that restriction to participate in Deno type checking.
+(2.3.0) The `deno task` shell supports backtick command substitution and basic tilde expansion. This task prints the working directory and the home directory.
 
 ```json
-{ "compilerOptions": { "erasableSyntaxOnly": true } }
+{"tasks": {"dirs": "echo `pwd` ~"}}
 ```
 
-## XDG cache placement on macOS (2.2.0)
+(2.7-guide) Start a piped task with `set -o pipefail`, for example `set -o pipefail && deno lint **/*.ts | tee lint-output.txt`, so a lint failure fails the pipeline. `shopt` controls `nullglob`, `failglob`, and `globstar`, and `failglob` now defaults to off, so an unmatched glob no longer fails the task by default.
 
-Deno now honors `XDG_CACHE_HOME` for its Deno directory on macOS, so cache placement can follow XDG conventions.
+(2.8-guide) Use `set -e` or `set -o errexit` in a task command to abort the surrounding sequential list on the first nonzero exit, and `set +e` to disable it. The shell also supports the POSIX null command `:`.
+
+### Task wildcard selection
+
+(2.2-guide) `deno task "start-*"` runs matching tasks in parallel. Quote the pattern so the task runner receives the literal `*`, which can appear anywhere in the pattern.
+
+(2.8.2) Task-name wildcard patterns support exclusion groups so a single task run can select a family of tasks while omitting some matches. [Task exclusion groups](https://github.com/denoland/deno/pull/34506)
+
+### Workspace task selection and concurrency
+
+(2.1-guide) `deno task --recursive dev` runs `dev` across workspace members. Use `deno task --filter "client/" dev` to select a member by path.
+
+(2.8.2) `deno task --recursive build` now runs the selected workspace members’ tasks concurrently.
+
+(2.9-guide) Run `deno task --recursive --jobs 1 build` to run workspace tasks sequentially. `--jobs` (also `-j` or `--concurrency`) overrides `DENO_JOBS`, with the number of available CPUs as the default.
+
+(2.9.5) Run `deno task --members build` from the workspace root to run `build` only in workspace members. [Release change](https://github.com/denoland/deno/pull/35748)
+
+## Jupyter notebooks
+
+### CodeMirror mode in Jupyter kernel metadata
+
+(2.9.4) Deno's Jupyter kernel reports `codemirror_mode` as a string in its language metadata. [Release change](https://github.com/denoland/deno/pull/36241)
+
+### Jupyter cell syntax
+
+(2.4.0-update-2) Jupyter cells support `for await...of` loops and honor the `tsx` media type when parsing cells. [Async iteration](https://github.com/denoland/deno/pull/29114) [TSX parsing](https://github.com/denoland/deno/pull/29712)
+
+### Jupyter kernel names
+
+(2.4-guide) `deno jupyter --install --name=deno_kernel --display="Deno 2.4"` sets the kernelspec identifier and the label shown in the kernel selector. Add `--force` to replace an existing kernelspec with the same name.
+
+### Notebook image inputs
+
+(2.1-guide) `Deno.jupyter.image()` accepts a local path or bytes for a JPEG or PNG image, as in `Deno.jupyter.image("./logo.png")`.
+
+### Rich Jupyter cell output
+
+(2.0-guide) Notebooks running with `deno jupyter` can display images, plots, and HTML in cell output.
+
+### WebGPU notebook output
+
+(2.2-guide) Deno notebooks can display a `GPUTexture` as an image and a `GPUBuffer` as text.
+
+## Watch mode, preloads, and entry points
+
+### CLI option separator before the entry point
+
+(2026-09-denoland-deno-release-notes) The CLI preserves an explicit `--` before the entry point. Use `deno run -- main.ts` to end option parsing before the script path. [Release change](https://github.com/denoland/deno/pull/36835)
+
+### Config discovery for JSR entry points
+
+(2.9.4) Deno discovers the local project configuration when launching a `jsr:` entry point. [Release change](https://github.com/denoland/deno/pull/35838)
+
+### Graceful watch restarts
+
+(2.8-guide) `--watch` sends `SIGTERM` and dispatches unload and Node exit events before restarting, with a 500 ms grace period before a hard kill. `--watch-exclude` applies to subsequent file-change events as well as the initial scan.
+
+### Import map entry points
+
+(2.4-guide) `deno run` resolves bare entry points through the import map, including exact aliases and prefix mappings to JSR, npm, or HTTP modules. With this `deno.json`, run `deno run file-server`.
+
+```json
+{"imports": {"file-server": "jsr:@std/http/file-server"}}
+```
+
+### Preload modules
+
+(2.4-guide) `deno run --preload ./setup.ts ./main.ts` evaluates `setup.ts` before the entry point, so setup code can initialize globals before application code loads. `deno test` and `deno bench` also accept `--preload`.
+
+(2.4.0) `--import` is an alias for `--preload`. For example, `deno run --import ./setup.ts ./main.ts` loads the setup module before the entry point.
+
+(2.5.0) `--preload` accepts a `data:` URL, preserving the comma that separates the media type from the module body.
 
 ```sh
-XDG_CACHE_HOME="$HOME/.cache" deno info
+deno run --preload='data:text/javascript,console.log(%22preloaded%22)' ./main.ts
 ```
+
+(2.6-guide) Run `deno run --require ./setup.cjs main.ts` to execute a CommonJS setup module before the entry point.
+
+(2.8.1) Both `--preload` and `--import` accept `npm:` specifiers. For example, `deno run --import npm:reflect-metadata/lite main.ts` loads the npm module before the entry point.
+
+(2.9.2) Use `deno run --watch --preload ./setup.ts ./main.ts` to run a setup module before the entry point on each watched run. [Release change](https://github.com/denoland/deno/pull/35792)
+
+### Standalone file watching
+
+(2.9.0) Use `deno watch --help` for the new standalone file-watching command's arguments. [Release change](https://github.com/denoland/deno/pull/35301)
+
+### Watch and hot-reload logs
+
+(2.1.0) Watch and hot-reload logs identify which file changed.
+
+### Watch restarts and raw imports
+
+(2.8.2) Watch mode tracks files imported dynamically as text or bytes and restores the original working directory before a restart.
+
+## Debugging, profiling, and diagnostics
+
+### CLI logging
+
+(2.0.0) Set `DENO_LOG=debug` to enable debug logging from the Deno CLI.
+
+### CPU profiling
+
+(2.8-guide) `deno run --cpu-prof --cpu-prof-flamegraph --cpu-prof-md main.ts` writes a V8 `.cpuprofile`, an interactive SVG flame graph, and a Markdown report at exit. Use `--cpu-prof` alone to collect the V8 profile.
+
+### Heap snapshots near the V8 heap limit
+
+(2.9.2) Call `setHeapSnapshotNearHeapLimit(2)` from `node:v8` to let V8 write up to two heap snapshots as it approaches its heap limit. [Release change](https://github.com/denoland/deno/pull/35694)
+
+### Inspector addresses and workers
+
+(2.7-guide) Web Workers appear in Chrome DevTools and VS Code when attached to Deno’s inspector. `--inspect=9229` selects the local port, `--inspect=192.168.0.1` uses port 9229 on that host, and `--inspect=:0` asks the OS to assign a port. Use `--inspect-publish-uid` for compatible debugger launch configurations.
+
+(2.8.1) Inspector clients receive `NodeWorker.attachedToWorker` for workers that start after worker inspection is enabled.
+
+(2.8.1) Use `deno run --inspect=localhost:0 main.ts` to resolve `localhost` and let the OS choose the inspector port.
+
+### On-demand inspector sessions
+
+(2.9.2) On systems with `SIGUSR1`, send that signal to a running Deno process to start the inspector server, for example with `kill -s USR1 "$DENO_PID"`. [Release change](https://github.com/denoland/deno/pull/35738)
+
+(2.9.4) Console output is forwarded to inspector sessions even when Deno started without `--inspect`. [Release change](https://github.com/denoland/deno/pull/35795)
+
+### Source maps at runtime
+
+(2.6-guide) Deno uses `//# sourceMappingURL=...` comments at runtime to map exception stack frames back to their original source.
+
+## CLI setup, caches, and upgrades
+
+### Ambient modules and custom import schemes
+
+(2.6.0-update-2) Deno's type checker handles bare ambient module declarations and is more tolerant of nonstandard import schemes used by framework tooling and custom loaders. [Release notes](https://deno.com/blog/v2.6#faster-type-checking-with-tsgo-and-language-server-improvements)
+
+### Cache management
+
+(2.1.0) Run `deno info` to see the filesystem location of Deno's Web Cache.
+
+(2.2.0) When `DENO_DIR` is unset, Deno on macOS honors `XDG_CACHE_HOME` and uses its `deno` subdirectory as the cache directory.
+
+(2.3.0) Run `deno clean --except ./main.ts` to clear cached data while keeping what Deno needs to run `main.ts`.
+
+(2.3.0) `DENO_EMIT_CACHE_MODE` controls caching of Deno's emitted JavaScript.
+
+(2.8.3) `deno clean --dry-run` now previews a full cache clean. It also works without an `--except` entry point.
+
+(2.9.4) `deno clean` rejects a `node_modules` cleanup root that is itself a symlink. [Release change](https://github.com/denoland/deno/pull/36190)
+
+### JavaScript checking from the CLI
+
+(2.7-guide) `deno check --check-js main.js` enables JavaScript type checking without adding `// @ts-check` or setting `compilerOptions.checkJs`.
+
+### LTS release cadence
+
+(2.0-guide) The first LTS branch starts with version 2.1 and receives critical fixes backported for six months. The next LTS branch is cut from the latest stable release.
+
+### Native Windows on Arm builds
+
+(2.7-guide) Deno ships native Windows Arm64 binaries for `aarch64-pc-windows-msvc`. The PowerShell installer supports this target.
+
+### npm script environment variables
+
+(2.9.0) Scripts from `package.json` run by `deno task` receive npm lifecycle environment variables, along with `npm_execpath`, `npm_node_execpath`, and `npm_command`. [Lifecycle variables](https://github.com/denoland/deno/pull/35252) [Executable and command variables](https://github.com/denoland/deno/pull/35317)
+
+### Project initialization
+
+(2.1-guide) `deno init --npm vite` runs the npm project initializer and prompts before granting its script full permissions.
+
+(2.2.0) When `deno init` runs an npm or JSR package initializer, it forces a reload so it fetches the initializer again.
+
+(2.6-guide) `deno init --empty` creates a `deno.json` containing `{}` without generating starter code.
+
+(2.6.0) Use `deno init --yes --npm vite` to skip Deno’s permission prompt for the npm initializer.
+
+(2.7-guide) `deno create npm:vite -- my-project` runs npm’s `create-vite` initializer with `my-project` as an argument. For JSR templates, `deno create jsr:@std/http` uses the package’s `./create` export.
+
+(2.7.0) Select a JSR initializer explicitly with `deno init --jsr <package>`.
+
+### REPL arguments
+
+(2.0.0) `deno repl -- alpha beta` makes `alpha` and `beta` available as `Deno.args` in the REPL.
+
+### Run package binaries with `deno x`
+
+(2.6-guide) Run `deno x cowsay "Hello"` or install the `dx` alias with `deno x --install-alias`. Bare package names default to npm, JSR packages need an explicit `jsr:` prefix, and local files are rejected. The command defaults to `--allow-all` when no permission flags are passed. Accepting a package download prompt also lets its lifecycle scripts run.
+
+### Runtime upgrades
+
+(2.0.0) Use `deno upgrade --lts` to select the LTS release channel.
+
+(2.7-guide) `deno upgrade` reuses downloaded release archives in `$DENO_DIR/dl/` and keeps the ten most recent canary archives. `deno clean` also removes the upgrade cache.
+
+(2.7-guide) Pass the SHA-256 digest from the platform archive’s `.sha256sum` file as `deno upgrade --checksum="$archive_sha256" 2.7.0` to verify the upgrade archive.
+
+(2.8-guide) `deno upgrade` uses verified deltas when available and falls back to the full archive if a delta step fails. Use `deno upgrade --no-delta` to force the full download.
+
+(2.8-guide) `deno upgrade pr 34227` downloads and installs the CI build for that pull request, using an installed and authenticated `gh` CLI. Save the binary separately with `deno upgrade --output ./deno-pr pr 34227` or preview with `deno upgrade --dry-run pr 34227`.
+
+### Script path completion in zsh
+
+(2026-10-deno-release-notes) Deno's zsh completions now suggest script paths after `deno run` with no flags or arguments. [Release change](https://github.com/denoland/deno/pull/36976)
+
+### Signed Windows runtime
+
+(2.3.0-update-2) The distributed `deno.exe` is code-signed on Windows. You can verify its publisher before deploying the runtime. [Release notes](https://deno.com/blog/v2.3#code-signing-on-windows)
+
+### Terminal color override
+
+(2.3-guide) Set `FORCE_COLOR` to force colored terminal output.
+
+### Verbatim module syntax in emitted JavaScript
+
+(2.8.2) Deno’s emit pipeline honors `compilerOptions.verbatimModuleSyntax`. With this setting enabled, use `import type` for imports that should disappear from the emitted JavaScript.

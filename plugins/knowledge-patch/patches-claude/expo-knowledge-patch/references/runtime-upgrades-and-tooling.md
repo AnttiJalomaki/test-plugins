@@ -1,116 +1,85 @@
 # Runtime Upgrades and Tooling
 
-## Runtime and architecture
+## Runtime and native build requirements
 
-### SDK 55 runtime floor
+### Build and runtime requirements (SDK 55)
 
-Batch `55` pairs React Native 0.83 with React 19.2. Legacy Architecture support and the `newArchEnabled` app-config option are removed.
+SDK 55 requires the New Architecture, so remove `newArchEnabled` from your app config. Supported Node.js ranges are `^20.19.4`, `^22.13.0`, `^24.3.0`, and `^25.0.0`, and iOS builds require Xcode 26 or newer (26.2 by default on EAS) with an iOS deployment minimum of 15.1.
 
-Native iOS builds require Xcode 26, while EAS Build defaults to Xcode 26.2. The iOS minimum remains 15.1. Supported Node.js ranges are:
+### SDK-aligned package versions (SDK 55)
 
-- `^20.19.4`
-- `^22.13.0`
-- `^24.3.0`
-- `^25.0.0`
+Expo SDK packages now share the SDK major version. For example, `expo-camera@^55.0.0` is the release line for SDK 55.
 
-Expo SDK packages share the SDK major, so align packages to versions such as `expo-camera@^55.0.0` rather than carrying an older independent major.
+### Runtime and native build requirements (SDK 56)
 
-The default template uses Native Tabs and places routes in `/src/app` rather than `/app`. Create that template explicitly with:
+SDK 56 uses React Native 0.85 and React 19.2. Native iOS builds require Xcode 26.4, which is also the default for EAS Build and Workflows profiles with no `image` specified. The minimum deployment targets are iOS and tvOS 16.4 and macOS 13.4. Set `s.platforms = { :ios => '16.4' }` in custom Expo module podspecs.
 
-```sh
-npx create-expo-app@latest --template default@sdk-55
-```
+### SDK 58 runtime and iOS build target (SDK 58; 2026-10-expo-release-notes)
 
-### SDK 56 runtime floor
+SDK 58 includes React Native 0.88 and is built for iOS 27. [SDK 58 release notes](https://expo.dev/changelog/sdk-58)
 
-Batch `56` pairs React Native 0.85 with React 19.2 and makes Hermes v1 the default. Native builds require Xcode 26.4. Minimum targets are iOS/tvOS 16.4 and macOS 13.4; custom Expo module podspecs must also target iOS 16.4.
+## Hermes configuration
 
-New templates use TypeScript 6.0.3. Metro can serve development bundles over HTTPS when TLS is configured.
+### Hermes v1 opt-in (SDK 55)
 
-## Hermes v1
-
-### Opt in on SDK 55
-
-Hermes v1 requires a React Native source build and a matching compiler override:
+To opt into Hermes v1, build React Native from source with the `app.json` settings below and pin the compiler in `package.json` with `"overrides": {"hermes-compiler": "250829098.0.4"}` for npm or the corresponding `resolutions` entry for Yarn. Defer the opt-in for Android monorepos until the React Native issue is resolved. [React Native issue #1235](https://github.com/reactwg/react-native-releases/issues/1235)
 
 ```json
-{
-  "expo": {
-    "plugins": [["expo-build-properties", {
-      "buildReactNativeFromSource": true,
-      "useHermesV1": true
-    }]]
-  }
-}
+{"expo":{"plugins":[["expo-build-properties",{"buildReactNativeFromSource":true,"useHermesV1":true}]]}}
 ```
 
-For npm, pnpm, or Bun, use:
+### Hermes v1 is on by default (SDK 56)
+
+Set `useHermesV1: false` in `expo-build-properties` to opt out of Hermes v1. With Hermes v1, importing `react-native-reanimated` can increase memory use even if the app never calls it. Enable worklets bundle mode to work around that regression. [Worklets bundle mode](https://docs.swmansion.com/react-native-worklets/docs/bundleMode/)
+
+## Precompiled native builds
+
+### Precompiled iOS modules (SDK 56)
+
+Supported Expo modules now use prebuilt XCFrameworks by default in local and EAS iOS builds. Set `EXPO_USE_PRECOMPILED_MODULES=0` in the relevant build environment to build them from source. EAS Build also provides prebuilt iOS artifacts for some community libraries, including `react-native-reanimated` and `react-native-screens`.
+
+### Experimental precompiled headers for Android codegen (SDK 56)
+
+Set `android.usePrecompiledHeaders` in `expo-build-properties` to enable CMake precompiled headers for the C++ code generated for autolinked native modules.
 
 ```json
-{
-  "overrides": {
-    "hermes-compiler": "250829098.0.4"
-  }
-}
+{"expo":{"plugins":[["expo-build-properties",{"android":{"usePrecompiledHeaders":true}}]]}}
 ```
 
-Use `resolutions` with Yarn. Expect substantially longer native builds, and avoid this opt-in for Android monorepos unless its limitations have been evaluated.
+## App config, plugins, and package selection
 
-### Default and rollback on SDK 56
+### Dynamic app config loading (SDK 55)
 
-Hermes v1 is enabled by default. To opt out, set `useHermesV1: false` in `expo-build-properties`.
+`app.config.ts` now uses the project's TypeScript installation for transpilation. Dynamic config loading follows Node.js module loading and experimentally accepts `.mjs`, `.cjs`, `.cts`, and `.mts`.
 
-Merely importing `react-native-reanimated` under Hermes v1 can increase memory use by 25–30%. Enable worklets bundle mode as the documented workaround.
+### Typed config plugins (SDK 56)
 
-## CLI and configuration loading
+Import an Expo package's typed config plugin from `expo-<name>/plugin` in `app.config.ts`. The `plugins` list now accepts paths to local `.ts` plugins, and Expo can load `.mjs` and `.cjs` plugins.
 
-### Dynamic config and local development on SDK 55
+### TypeScript version selected by Expo (SDK 56)
 
-Dynamic app config experimentally accepts `.mjs`, `.cjs`, `.cts`, and `.mts`. `app.config.ts` is transpiled with the project's own TypeScript version.
+New templates and `npx expo install --fix` select TypeScript 6.0.3. To retain a different version, add `typescript` to `expo.install.exclude` in `package.json`.
 
-`expo start --localhost` accepts only localhost connections. The experimental native LogBox requires `EXPO_UNSTABLE_LOG_BOX=1` and a rebuilt native application. `eas update` requires `--environment <name>`, including in CI.
+### Vector icon dependencies (SDK 56)
 
-### Config plugins and Metro on SDK 56
+The `expo` package dropped its dependency on `@expo/vector-icons`. Add it explicitly to keep using it, or run `npx @react-native-vector-icons/codemod` to migrate to scoped packages such as `@react-native-vector-icons/material-design-icons`.
 
-Every Expo package config plugin exports typed options from `expo-<name>/plugin` for use in `app.config.ts`. Config plugins now use the same loader as app config, so plugin lists can reference local `.ts` files and `.mjs` or `.cjs` plugins.
+## Metro resolution and file discovery
 
-The on-demand filesystem and native Node.js watcher replace `watchFolders` and Watchman as defaults. To opt out or restore the previous watcher:
+### Metro resolution defaults (SDK 55)
 
-```js
-// app config
-export default { expo: { experiment: { onDemandFilesystem: false } } };
+`expo.experiments.autolinkingModuleResolution` now defaults to `true` in monorepos so Metro resolves autolinked native modules consistently. `EXPO_USE_FAST_RESOLVER` is obsolete because Metro now has a single resolver implementation.
 
-// metro.config.js
-config.resolver.useWatchman = true;
-```
+### Metro filesystem and watcher defaults (SDK 56)
 
-`import.meta` is enabled automatically.
+On-demand filesystem discovery is enabled by default, so Metro can resolve files beyond `watchFolders`, including packages in Bun or pnpm global virtual stores. Use `onDemandFilesystem: false` to opt out. Metro defaults to the Node.js watcher and crawler. Set `resolver.useWatchman: true` in Metro config to use Watchman. `import.meta` support is enabled automatically. [On-demand filesystem](https://github.com/expo/expo/pull/45391)
 
-## Scaffolding and icon packages
+## Development builds and debugging
 
-`create-expo-module` supports non-interactive scaffolding. It also provides `addPlatformSupport` with selectable platforms and features. Local modules no longer receive an `index.ts` barrel by default; pass `--barrel` to create one.
+### Experimental native Log Box (SDK 55)
 
-New application scaffolds include `AGENTS.md` plus additional project-level agent guidance and settings files.
+Set `EXPO_UNSTABLE_LOG_BOX=1` and rebuild your native development app to enable the experimental Log Box. Web enables the new UI by default, and native support requires a development build.
 
-`@expo/vector-icons` is deprecated in favor of per-set `@react-native-vector-icons/*` packages and is no longer installed transitively by `expo`. Either add `@expo/vector-icons` explicitly or migrate:
+### Dev launcher config (SDK 56)
 
-```sh
-npx @react-native-vector-icons/codemod
-```
-
-## Removed configuration and compatibility switches
-
-- Remove `newArchEnabled`; the Legacy Architecture is unavailable.
-- Remove `edgeToEdgeEnabled`; Android edge-to-edge is mandatory.
-- Remove `experiments.reactCanary`.
-- Do not use `EXPO_USE_FAST_RESOLVER` or the removed alternate resolver implementation.
-- In monorepos, `expo.experiments.autolinkingModuleResolution` defaults on.
-- Remove the top-level `notification` app-config field because prebuild rejects it; configure notifications with the `expo-notifications` config plugin.
-
-## General API deprecations
-
-Event listeners should keep the returned subscription and invoke `subscription.remove()`; module-level `removeSubscription` is deprecated.
-
-Android edge-to-edge makes most imperative `expo-navigation-bar` methods and several `expo-status-bar` props and setters deprecated no-ops. Their old app-config fields are deprecated; use each package's config plugin.
-
-Deprecated cellular carrier constants are removed, and the affected iOS methods return `null`.
+The dev launcher plugin accepts `defaultLaunchURL`, `skipOnboarding`, and `showMenuAtLaunch` to configure the initial development build experience.

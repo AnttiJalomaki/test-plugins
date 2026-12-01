@@ -1,180 +1,122 @@
 # Observability, Logging, Actuator, and Operations
 
-## Contents
+## Actuator endpoint access and extension APIs
 
-- [Actuator access and operational endpoints](#actuator-access-and-operational-endpoints)
-- [SSL health, info, and metrics](#ssl-health-info-and-metrics)
-- [OpenTelemetry and context propagation](#opentelemetry-and-context-propagation)
-- [Prometheus and structured logging](#prometheus-and-structured-logging)
-- [Application and runtime information](#application-and-runtime-information)
+### Actuator endpoint access
 
-## Actuator access and operational endpoints
+(3.4.0) Use `management.endpoints.access.default` and `management.endpoint.<id>.access` with `none`, `read-only`, or `unrestricted`, and use `defaultAccess` on custom `@Endpoint` declarations. `management.endpoints.access.max-permitted=read-only` caps even explicitly unrestricted endpoints, and the deprecated `management.endpoints.enabled-by-default` now also applies to endpoints without `@ConditionalOnEnabledEndpoint`.
 
-### Endpoint access levels
+### Heapdump endpoint access
 
-Endpoint enablement is replaced by the access levels `none`, `read-only`, and
-`unrestricted`. Configure the default with `management.endpoints.access.default`
-and one endpoint with `management.endpoint.<id>.access`. Cap every endpoint with
-`management.endpoints.access.max-permitted` (since `3.4.0`).
+(3.5.0) The heapdump endpoint now defaults to `none`. To enable it over HTTP, configure both web exposure and endpoint access.
 
-The older `enabled-by-default`, per-endpoint `enabled`, and
-`@Endpoint(enableByDefault=...)` forms are deprecated. Web exposure and endpoint
-access are separate decisions.
+```properties
+management.endpoints.web.exposure.include=heapdump
+management.endpoint.heapdump.access=unrestricted
+```
 
-### Heapdump
+### Actuator exposure conditions
 
-The `heapdump` endpoint defaults to `access=none`. Merely exposing it over HTTP is
-insufficient (since `3.5.0`):
+(3.4.0) Use `EndpointExposure.WEB` in custom `@ConditionalOnAvailableEndpoint` conditions that used `EndpointExposure.CLOUD_FOUNDRY`. An `EndpointExposureOutcomeContributor` implementation can influence those conditions for a custom platform integration.
 
-~~~yaml
-management:
-  endpoints:
-    web:
-      exposure:
-        include: heapdump
-  endpoint:
-    heapdump:
-      access: unrestricted
-~~~
+### Non-null sanitization keys
 
-### Quartz, mappings, SSL operations, and matchers
+(4.0.0) Supply a non-null key when constructing `SanitizableData`. Construction now fails for a null key, so `getKey()` and `getLowerCaseKey()` return non-null values.
 
-Since `3.5.0`:
+### Optional parameters for Actuator operations
 
-- trigger a Quartz job with
-  `POST /actuator/quartz/jobs/{groupName}/{jobName}`;
-- `ssl.chains` and `ssl.chain.expiry` report SSL-bundle validity and time to
-  expiry;
-- the mappings endpoint includes WebMvc functional routes; and
-- servlet and reactive `EndpointRequest` matchers can restrict by HTTP method.
+(4.0.0) Replace the deprecated two-argument `OperationMethod(Method, OperationType)` constructor with the overload that takes a third argument, a `Predicate<Parameter>` identifying optional parameters.
 
-## SSL health, info, and metrics
+### Triggering Quartz jobs through Actuator
 
-### Certificate reporting
+(3.5.0) Send `POST /actuator/quartz/jobs/{groupName}/{jobName}` to trigger an existing Quartz job.
 
-Since `3.4.0`, `/actuator/info` reports SSL-bundle certificate validity, issuer,
-and subject. The SSL health indicator marks invalid certificates
-`OUT_OF_SERVICE`. Configure the expiry-warning window with
-`management.health.ssl.certificate-validity-warning-threshold`.
+## Health, certificates, and process information
 
-### Revised expiry semantics
+### SSL certificate health and expiry reporting
 
-Since `4.0.0`, SSL info does not apply the warning threshold: a certificate near
-expiry remains `VALID` rather than `WILL_EXPIRE_SOON`. SSL health also keeps the
-status `VALID` while listing affected chains in `expiringChains`. The warning
-threshold still determines which chains enter that list.
+(3.4.0) Actuator reports SSL bundle certificate information and upcoming expirations in `/actuator/info`. Set `management.health.ssl.certificate-validity-warning-threshold` to control the warning window, and check the SSL health contributor for `OUT_OF_SERVICE` when a certificate is invalid.
 
-Since `4.1.0`, certificate-expiry metrics include truststores as well as other SSL
-material. The info endpoint also reports truststore certificates.
+(4.0.0) Read upcoming expirations in `details.expiringChains` of the SSL health response. Otherwise-valid certificates within that window now show `VALID` in both SSL info and health, replacing `WILL_EXPIRE_SOON`.
 
-## OpenTelemetry and context propagation
+### SSL bundle metrics
 
-### Application grouping
+(3.5.0) Use `ssl.chains` to count certificate chains by validity status and `ssl.chain.expiry` to measure seconds until each chain expires.
 
-`spring.application.group` groups related applications and appears in log messages
-and the OpenTelemetry `Resource`. Suppress it from logs with
-`logging.include-application.group=false` (since `3.4.0`).
+### Actuator process and truststore information
 
-Since `3.5.0`, the group supplies the OpenTelemetry `service.namespace` resource
-attribute instead of the deprecated `service.group`.
+(4.1.0) The `info` endpoint adds `process.uptime`, `process.startTime`, `process.currentTime`, `process.timezone`, `process.locale`, and `process.workingDirectory`. It also reports truststore certificates, whose expiry times are now available as metrics.
 
-### OTLP transport, logs, and switches
+### MongoDB health checks with the Java driver
 
-Since `3.4.0`:
+(4.0.0) Actuator can report MongoDB health when the application uses the MongoDB Java driver directly. Update imports of the health indicator classes, which moved from `spring-boot-data-mongodb` to `spring-boot-mongodb` and changed packages.
 
-- `management.otlp.tracing.transport=grpc` sends spans over gRPC rather than HTTP;
-- `management.otlp.logs.*` auto-configures the OTLP log exporter and logger
-  provider;
-- logging and tracing support `management.otlp.logging.connect-timeout` and
-  `management.otlp.tracing.connect-timeout`;
-- export controls include `management.logging.export.enabled`,
-  `management.otlp.logging.export.enabled`, and
-  `management.otlp.tracing.export.enabled`; and
-- OTLP log shipping also supports gRPC.
+### LDAP health without a protocol version
 
-When virtual threads are enabled, the OTLP meter registry uses them (since
-`3.4.0`).
+(2026-10-spring-projects-spring-boot-release-notes) In 4.1.2, `LdapHealthIndicator` can report `UP` when a reachable LDAP server does not expose a protocol version.
 
-### Environment and exporter configuration
+## Metrics and observation conventions
 
-Since `3.5.0`, Boot reads `OTEL_RESOURCE_ATTRIBUTES` and `OTEL_SERVICE_NAME`;
-configuration properties take precedence. Custom `BatchSpanProcessor` beans and
-settings under `management.tracing.opentelemetry.export` are supported.
+### Prometheus Pushgateway migration
 
-### Starter and tracing property migration
+(3.5.0) Switch to `io.prometheus:prometheus-metrics-exporter-pushgateway`. Replace `management.prometheus.metrics.export.pushgateway.base-url` with `management.prometheus.metrics.export.pushgateway.address` in `host:port` form, using `scheme=https` for TLS, `token` for token authentication, or `format=text` for text under the same prefix.
 
-`spring-boot-starter-opentelemetry` includes OTLP metrics and tracing dependencies
-and auto-configures the OpenTelemetry SDK (since `4.0.0`).
+### Scheduled task observation class rename
 
-The tracing export switch is `management.tracing.export.enabled`, replacing
-`management.tracing.enabled`. `ConditionalOnEnabledTracing` was renamed to
-`ConditionalOnEnabledTracingExport`. Boot also supports `@MeterTag` with a SpEL
-`ValueExpressionResolver` and `@ObservationKeyValue`.
+(4.0.0) Update imports and auto-configuration exclusions from `ScheduledTasksObservabilityAutoConfiguration` to `ScheduledTasksObservationAutoConfiguration`.
 
-### Expanded SDK controls
+### Spring Security observation key
 
-`management.opentelemetry.enabled=false` installs no-op SDK providers, retains
-propagators, and omits unnecessary tracing and logging beans (since `4.1.0`).
-Boot also configures:
+(3.5.0) Update reports that reference `security.security.reached.filter.section` to use `spring.security.reached.filter.section`.
 
-- batch log processing;
-- samplers;
-- span and log limits;
-- most standard OpenTelemetry environment variables;
-- SSL bundles for OTLP exporters;
-- OTLP metric compression and exemplars; and
-- truststore-certificate expiry metrics.
+### Redis command observations
 
-### Context propagation and observation conventions
+(4.0.0) Boot configures Lettuce's `MicrometerTracing` in place of `MicrometerCommandLatencyRecorder`. Redis command observations can now produce both metrics and spans.
 
-Framework tracing context propagates automatically into Kotlin coroutines through
-`PropagationContextElement` (since `4.0.0-framework-7`).
+### Metric tags on annotated methods
 
-Since `4.1.0`, observability context also propagates automatically into `@Async`
-methods. Custom Kafka and Rabbit listener/template observation conventions and JVM
-memory, thread, class-loading, and CPU meter conventions are applied automatically
-to auto-configured components.
+(4.0.0) Boot's metrics aspects resolve `@MeterTag` on `@Counted` and `@Timed` methods using a SpEL-backed `ValueExpressionResolver`.
 
-## Prometheus and structured logging
+### Messaging and JVM observation conventions
 
-### Pushgateway migration
+(4.1.0) Register `KafkaListenerObservationConvention`, `KafkaTemplateObservationConvention`, `RabbitListenerObservationConvention`, `RabbitTemplateObservationConvention`, `RabbitStreamListenerObservationConvention`, or `RabbitStreamTemplateObservationConvention` beans to customize the corresponding auto-configured components. Boot also applies `JvmMemoryMeterConventions`, `JvmThreadMeterConventions`, `JvmClassLoadingMeterConventions`, and `JvmCpuMeterConventions` beans to the corresponding JVM meter binders.
 
-Pushgateway export requires
-`io.prometheus:prometheus-metrics-exporter-pushgateway`. Replace `base-url` with the
-host-and-port `address` property. The current client also supports HTTPS, token
-authentication, and text output instead of protobuf (since `3.5.0`):
+## OpenTelemetry and tracing
 
-~~~properties
-management.prometheus.metrics.export.pushgateway.address=pushgateway:9091
-management.prometheus.metrics.export.pushgateway.scheme=https
-management.prometheus.metrics.export.pushgateway.token=${PUSHGATEWAY_TOKEN}
-management.prometheus.metrics.export.pushgateway.format=text
-~~~
+### Tracing export switch
 
-### Structured JSON
+(4.0.0) Replace `management.tracing.enabled` with `management.tracing.export.enabled`. In custom configuration, replace `@ConditionalOnEnabledTracing` with `@ConditionalOnEnabledTracingExport`.
 
-ECS JSON uses the nested representation and stores Logback and Log4j markers in
-`tags`. Configure stack traces and context placement under
-`logging.structured.json.stacktrace.*` and `logging.structured.json.context.*`.
-More than one JSON customizer may be configured (since `3.5.0`).
+### OTLP transport, exporter switches, TLS, and exemplars
 
-### Log4j rotation
+(3.4.0) Set `management.otlp.tracing.transport=grpc` to export spans over gRPC. The default is HTTP, and `management.otlp.tracing.export.enabled=false` disables the OTLP trace exporter independently of other exporters. OTLP log export can be disabled with `management.otlp.logging.export.enabled=false`, or disable log export globally with `management.logging.export.enabled=false`.
 
-Boot's Log4j setup supports `size` (the default), `time`, `size-and-time`, and
-`cron` file-rotation strategies (since `4.1.0`).
+(4.1.0) OTLP log, metric, and trace exporters support SSL bundles, and OTLP metric export supports `management.otlp.metrics.export.compression-mode=gzip`. OTLP metrics automatically include exemplar support when Micrometer Tracing is in use, with selection configurable via `management.tracing.exemplars.filter`.
 
-## Application and runtime information
+### OpenTelemetry resource attributes
 
-### Info endpoint additions
+(3.5.0) Boot reads `OTEL_RESOURCE_ATTRIBUTES` and `OTEL_SERVICE_NAME`, with resource attributes configured through Boot properties taking precedence. `spring.application.group` supplies `service.namespace`, and the old `service.group` attribute is deprecated.
 
-Since `4.1.0`, the info endpoint can report process timing, locale, timezone,
-working directory, and truststore certificates.
+### OpenTelemetry SDK settings
 
-### Console logging
+(4.1.0) Set `management.opentelemetry.enabled=false` to use no-op SDK providers while keeping propagation. Boot reads a wider set of standard `OTEL_*` environment variables and supports `management.opentelemetry.tracing.sampler`, span and log limits under `management.opentelemetry.tracing.limits.*` and `management.opentelemetry.logging.limits.*`, and settings for the batch log record processor. [Environment variable mappings](https://docs.spring.io/spring-boot/4.1-SNAPSHOT/reference/actuator/observability.html#actuator.observability.opentelemetry.environment-variables)
 
-Disable console output with `logging.console.enabled=false` (since `4.0.0`).
+### Async context propagation
 
-### Dynatrace migration
+(4.1.0) Boot supports propagating observation context across the executor boundary for `@Async` methods. [Context propagation configuration](https://docs.spring.io/spring-boot/4.1/reference/actuator/observability.html#actuator.observability.context-propagation)
 
-Dynatrace V1 configuration is deprecated in favor of Dynatrace V2 (since
-`4.1.0`).
+### Coroutine context propagation
+
+(4.0.0-framework-7) Use `PropagationContextElement` for automatic context propagation into Kotlin coroutines, including tracing context. [Coroutine context propagation](https://docs.spring.io/spring-framework/reference/languages/kotlin/coroutines.html#coroutines.propagation)
+
+## Logging
+
+### ECS structure, stack traces, and empty service fields
+
+(3.5.0) ECS JSON now uses nested objects, and Logback and Log4j markers appear in `tags`. Configure structured stack trace output under `logging.structured.json.stacktrace.*`.
+
+(2026-11-spring-projects-spring-boot-release-notes) In 4.0.10 and 4.1.3, ECS structured log records omit empty `service` and `service.node` objects. [ECS output change](https://github.com/spring-projects/spring-boot/pull/52495)
+
+### Log4j file rotation
+
+(4.1.0) Boot’s Log4j file logging supports `size`, `time`, `size-and-time`, and `cron` rotation strategies. The default is `size`.

@@ -1,60 +1,54 @@
 # MySQL, MariaDB, and SQLite
 
-## Async SQLite pooling default
+For PostgreSQL and SQLite upsert bind parameters, see
+[Engine, SQL, and Schema](engine-sql-and-schema.md#bound-parameters-in-postgresql-and-sqlite-upserts).
 
-In 2.0.51, the `aiosqlite` dialect defaults to `AsyncAdaptedQueuePool` instead
-of `NullPool`. Code requiring a new connection per checkout must select
-`NullPool` explicitly:
+## MySQL and MariaDB driver configuration
 
-```python
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
+### MySQL-Connector/Python support
 
-engine = create_async_engine(url, poolclass=NullPool)
-```
+*Source batch: `2.0.51`.*
 
-## Limited deletes and locking reads
+The `mysql+mysqlconnector://` URL works again with modern MySQL and with MariaDB. For MariaDB, provide both `charset` and `collation` explicitly in the connection options. Server-side cursors are disabled for this driver.
 
-MySQL and MariaDB `DELETE` statements accept integer-only `mysql_limit` and
-`mariadb_limit` through `Delete.with_dialect_options()` in 2.0.51:
+## MySQL and MariaDB DML and locking
 
-```python
-stmt = delete(t).with_dialect_options(mysql_limit=100)
-```
+### MySQL and MariaDB DELETE limits
 
-On MySQL 8.0.1 and later, a locking read such as
-`select(t).with_for_update(read=True, skip_locked=True)` can render `FOR SHARE`
-with `NOWAIT` or `SKIP LOCKED`.
+*Source batch: `2.0.51`.*
 
-## MariaDB-specific DDL option names
+Use `table.delete().with_dialect_options(mysql_limit=100)` for MySQL or `mariadb_limit=100` for the MariaDB dialect. Both limit options require an integer for `UPDATE` and `DELETE` and raise `ValueError` for other values.
 
-With a `mariadb://` URL in 2.0.51, `mysql_with_parser` and `mysql_using` emit
-deprecation warnings. Replace them with `mariadb_with_parser` and
-`mariadb_using`. Supply both the `mysql_` and `mariadb_` variants when the same
-metadata definition must work with both dialects.
+### MySQL shared locking reads
 
-## MySQL-Connector/Python
+*Source batch: `2.0.51`.*
 
-The `mysql+mysqlconnector://` dialect supports modern MySQL and MariaDB again
-in 2.0.51. MariaDB connections require explicit charset and collation
-settings. Server-side cursors remain disabled for this driver.
+On MySQL 8.0.1 and later, `stmt.with_for_update(read=True, skip_locked=True)` emits `FOR SHARE SKIP LOCKED`. Use `nowait=True` with `read=True` for `FOR SHARE NOWAIT`.
 
-## MariaDB network types
+## MySQL and MariaDB index and type DDL
 
-The MariaDB dialect supports the `INET4` and `INET6` SQL types as of 2.0.51.
+### MariaDB index option prefixes
 
-## SQLite strict tables
+*Source batch: `2.0.51`.*
 
-Use `sqlite_strict=True` in 2.0.51 to create a SQLite `STRICT` table:
+For the `mariadb://` dialect, set `mariadb_using` and `mariadb_with_parser` on indexes. Code targeting both dialects can pass both prefixes, since supplying only the corresponding `mysql_` options on MariaDB is deprecated.
 
-```python
-event = Table(
-    "event",
-    metadata,
-    Column("id", Integer),
-    sqlite_strict=True,
-)
-```
+### Backslashes in MySQL ENUM and SET values
 
-This composes with `sqlite_with_rowid=False`; both options can be set on the
-same `Table`.
+*Source batch: `2026-10-sqlalchemy-sqlalchemy-release-notes`.*
+
+In 2.1.6, MySQL `ENUM` and `SET` values with backslashes are escaped in emitted DDL under the default SQL mode. With `NO_BACKSLASH_ESCAPES` in effect, the dialect emits backslashes literally.
+
+## SQLite reflection
+
+### SQLite table options on reflection
+
+*Source batch: `2026-09-sqlalchemy-sqlalchemy-release-notes`.*
+
+`inspect(engine).get_table_options("events")` now reports `sqlite_with_rowid=False` for `WITHOUT ROWID` and `sqlite_strict=True` for `STRICT`. Autoloaded tables also retain these options in `Table.kwargs`, so recreating a table from its reflection preserves them.
+
+### SQLite constraint names in multiline DDL
+
+*Source batch: `2026-09-sqlalchemy-sqlalchemy-release-notes`.*
+
+SQLite reflection now recovers `PRIMARY KEY`, `UNIQUE`, and `FOREIGN KEY` constraint names when a newline follows `CONSTRAINT <name>`. It also accepts line breaks between tokens in foreign-key `ON UPDATE`, `ON DELETE`, `DEFERRABLE`, and `INITIALLY` clauses.

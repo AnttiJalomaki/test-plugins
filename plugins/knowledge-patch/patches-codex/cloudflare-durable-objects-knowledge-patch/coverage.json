@@ -2,9 +2,9 @@
   "patch": "cloudflare-durable-objects-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-20T23:23:27Z",
+  "built_at": "2026-12-01T01:37:00Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "2025": {
@@ -17,17 +17,32 @@
       "codex": "gaps",
       "build": "included"
     },
+    "0.16.20": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-07-09-2026-07-31": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.116.0": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "4.126.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "class-exports": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "class-lifecycle": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "storage-and-state": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "identity-and-placement": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -37,7 +52,57 @@
       "codex": "gaps",
       "build": "included"
     },
-    "websocket-hibernation": {
+    "data-location": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "identity-and-placement": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "known-issues": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "legacy-migrations": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "lifecycle": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "namespace-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "product-changelog": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rules": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "sqlite-storage-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "state-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "storage-and-state": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -47,13 +112,39 @@
       "codex": "gaps",
       "build": "included"
     },
-    "2026-07-09-2026-07-31": {
-      "kind": "versioned",
+    "testing-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "websocket-hibernation": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "websockets": {
+      "kind": "unversioned",
       "codex": "fully-known",
       "build": "omitted"
+    },
+    "2026-09-cloudflare-durable-objects-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-cloudflare-durable-objects-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-cloudflare-durable-objects-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
   "retire_candidates": [
-    "2026-07-09-2026-07-31"
+    "0.16.20",
+    "4.116.0"
   ]
 }

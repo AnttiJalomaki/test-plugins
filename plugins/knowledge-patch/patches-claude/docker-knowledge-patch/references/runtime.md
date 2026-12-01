@@ -1,221 +1,313 @@
 # Engine Runtime, Daemon, and Platform
 
-## Daemon startup, reload, and process model
+## Daemon migrations, TLS, and service management
 
-### Transactional reload and early validation
+### Debian Upstart support removed (Engine/CLI 25.0.0 notes)
 
-Since 25.0.0, a failed daemon configuration reload is atomic: none of the new
-settings apply if any reload step fails. An invalid `userland-proxy-path` is
-also rejected at daemon startup rather than on the first published port.
+Deployments that start the daemon through Debian Upstart need a supported service manager.
 
-Engine 29 extends `dockerd --validate` to check host requirements as well as
-configuration. Engine 29.3 implements systemd 253 `Type=notify-reload` with
-synchronous `RELOADING`, `READY`, and `STOPPING` notifications. Validate first,
-then let systemd's completion notification delimit a reload.
+### Daemon OOM-score option removed (Engine/CLI 25.0.0 notes)
 
-### Live restore
+Remove `--oom-score-adjust` from daemon startup arguments before upgrading.
 
-Since 25.0.0, live-restored `--rm` containers survive an Engine restart instead
-of being forcibly deleted. They also begin a new health-check start period.
-Automation must not infer either removal or immediate health failure after a
-live-restore restart.
+### Daemon CORS migration (Engine/CLI 27.0.1 notes)
 
-### Containerd layouts and installation state
+Engine 27.0.1 deprecates `--api-cors-header` and its `daemon.json` counterpart for removal in the next major release. In Engine v27, `api-cors-header` takes effect only when the daemon has a nonempty `DOCKERD_DEPRECATED_CORS_HEADER` environment variable. A browser integration can set its CORS policy through a reverse proxy after upgrading.
 
-Windows Engine 28.0.0 can manage containerd as a daemon child rather than
-requiring a separately installed system service. Fresh Engine 29 installations
-default to the containerd image store; upgrades preserve their existing store,
-and `userns-remap` prevents use of that store. Detect the store rather than
-inferring it from the Engine version.
+Before upgrading to Engine 28.0.0, remove `--api-cors-header` from daemon arguments and `api-cors-header` from `daemon.json`.
 
-Engine 29.7.0 adds an experimental mode that embeds containerd inside the
-daemon process. Monitoring and process supervision must account for the chosen
-layout.
+### External graph-driver plugin retirement (Engine/CLI 27.0.1 notes)
 
-### Proxy compatibility
+Engine 27.0.1 deprecates experimental GraphDriver plugins. Engine 28.0.0 no longer loads external graph-driver plugins.
 
-Engine 28.0.0 requires its matching `docker-proxy`; older proxy binaries are
-incompatible. `rootlesskit-docker-proxy` is removed from the distribution.
+### Remote TCP without TLS (Engine/CLI 26.0.0 notes)
 
-### OpenTelemetry
+Remote TCP connections without TLS are deprecated. The CLI and daemon emit warnings when this configuration is used.
 
-Engine 25.0.0 adds daemon OpenTelemetry tracing. Configure it when daemon
-activity needs to join an existing OpenTelemetry trace pipeline.
+### TLS verification for remote daemon listeners
 
-### Containerd store metrics
+Engine v27.0 and later reject explicit `--tls=false` or `--tlsverify=false` alongside a remote TCP listener, including equivalent `daemon.json` settings. Configure TLS verification for remote TCP, with `tcp://localhost` excepted from the mandatory verification requirement.
 
-Since 26.0.0, the containerd image store exposes Prometheus metrics. Include
-that backend in Prometheus collection and alerting instead of assuming only the
-classic store contributes daemon image metrics.
+### Encrypted TLS private keys
 
-## Resource controls and host integration
+Engine v23.0 removes support for password-encrypted legacy PEM keys. Use an unencrypted private key for daemon TLS.
 
-### File-descriptor defaults
+### cgroup v1 support window
 
-Engine 29's bundled static containerd 2.1.5 follows systemd's default
-`LimitNOFILE`, reducing a container's default `nofile` limit from 1048576 to
-1024. Request a limit per container or configure a daemon default:
+Engine v29.0 deprecates cgroup v1, and at least one maintained branch will support it through May 2029. Check `Cgroup Version` in `docker info` before planning an upgrade.
 
-```json
-{
-  "default-ulimits": {
-    "nofile": {"Name": "nofile", "Soft": 1048576, "Hard": 1048576}
-  }
-}
-```
+### Legacy links on the default bridge
 
-### Writable cgroups and cgroup generations
+Engine v29 disables link-generated environment variables by default and temporarily restores them with `DOCKER_KEEP_DEPRECATED_LEGACY_LINKS_ENV_VARS=1` in the daemon environment. Both the variables and the default-bridge use of `--link` are targeted for removal in v30.0, and v29.6 warns when `--link` is used on that bridge.
 
-Engine 28.0.0 accepts `writable-cgroups=true` in `HostConfig.SecurityOpt`,
-providing writable cgroup mounts without full privileged mode.
+### Atomic daemon configuration reloads (Engine/CLI 25.0.0 notes)
+
+If a reload encounters an error, the daemon applies none of the configuration changes in that reload.
+
+### Daemon preflight checks
+
+Use `dockerd --validate --config-file=/etc/docker/daemon.json` as a preflight. From Engine 29.2.0 it checks system requirements as well as configuration.
+
+### systemd reload notifications
+
+Engine 29.3.0 supports the systemd 253 reload protocol. Set `Type=notify-reload` in the service unit's `[Service]` section to use the daemon's reload notifications.
+
+### Windows service removal (2026-10-docker-release-notes)
+
+Starting with Engine 29.9.0, `dockerd --unregister-service` is idempotent and can be repeated after the service has already been removed.
+
+## Containerd configuration and daemon-managed jobs
+
+### Experimental embedded containerd (Engine/CLI 29.7.0 notes)
+
+Enable the `embedded-containerd` feature in `daemon.json` to run containerd inside the `dockerd` process.
 
 ```json
-{"HostConfig": {"SecurityOpt": ["writable-cgroups=true"]}}
+{"features":{"embedded-containerd":true}}
 ```
 
-Cgroup v1 is deprecated in Engine 29, though support is promised until at least
-May 2029. Plan host migration to cgroup v2.
+### Automatic embedded containerd fallback (2026-09-docker-release-notes)
 
-### Stop and swap controls
+In Engine 29.8.0, `dockerd` uses its embedded containerd when no system containerd service is configured and containerd is absent.
 
-Engine 29.7.0 adds daemon option `default-stop-timeout`, inherited by containers
-that do not set their own timeout. Engine 28.0.0 renamed the CLI flags on
-`docker stop` and `docker restart` from `--time` to `--timeout`.
+### Embedded containerd configuration files (2026-11-docker-release-notes)
 
-Engine 29 adds `--memory-swap` and `--memory-swappiness` to `docker service
-create` and `docker service update`; service and task resources expose
-`SwapBytes` and `MemorySwappiness`.
+Engine 29.10.0 reads configuration files in `/etc/docker/containerd.d/` when running its embedded containerd.
 
-### Build-cache storage policy
+### Experimental daemon-managed jobs (2026-11-docker-release-notes)
 
-Since 28.0.0, `docker buildx prune` supports `reserved-space`,
-`max-used-space`, and `min-free-space` in addition to `keep-bytes`. The prune
-API renames `keep-bytes` to `reserved-space` and exposes the other limits.
+Engine 29.10.0 can run one-shot and cron-scheduled workloads through an opt-in extension. Enable it when starting the daemon.
 
-## Mount and filesystem behavior
-
-### Image mounts
-
-Engine 28.0.0 introduces `type=image` mounts and `image-subpath`. The mount type
-graduates from experimental in Engine 29.7.0.
-
-```console
-docker run --rm --mount type=image,source=alpine:latest,target=/mnt,image-subpath=etc alpine ls /mnt
+```sh
+dockerd --enable-extension org.mobyproject.jobs.v0
 ```
 
-### Volume and bind subpaths
+## Mounts, cgroups, and container copies
 
-Engine 26.0.0 adds `VolumeOptions.Subpath`, exposed as `volume-subpath`. Engine
-28.0.0 extends it to Swarm services.
+### Image mounts and subdirectories (Engine/CLI 28.0.0 notes)
 
-```console
-docker run --mount type=volume,src=data,dst=/mnt,volume-subpath=logs IMAGE
+Use `type=image` to mount the filesystem of an image inside a container. Set `image-subpath` to mount only a directory within that image. The Engine API also accepts `image` as a mount type in `POST /containers/create`.
+
+```sh
+docker run --rm --mount type=image,source=alpine,target=/image-etc,image-subpath=etc alpine ls /image-etc
 ```
 
-Engine 29.2 allows anonymous read-only volumes. Engine 29.3 adds
-`bind-create-src` and removes `bind-nonrecursive`.
+In Engine 29.7.0, `type=image` mounts are generally available and work with experimental features disabled.
 
-### Extended attributes
+### Recursive read-only bind mounts and older clients (Engine/CLI 26.0.0 notes)
 
-Since 25.0.0, unpacking an image layer onto a filesystem that cannot store its
-extended attributes fails rather than silently losing them. Separately, since
-26.0.0 Dockerfile `ADD` archive extraction tolerates an xattr-incapable
-destination rather than failing with `lsetxattr ... operation not supported`.
-Test the exact extraction path; these behaviors address different operations.
+On Linux 5.12 or newer with a supporting runtime, API v1.44 makes read-only bind mounts recursively read-only. Set `BindOptions.ReadOnlyNonRecursive` to keep submounts' own access modes or `BindOptions.ReadOnlyForceRecursive` to require recursive read-only support.
 
-## Container lifecycle and security
+For clients using an API version below v1.44, read-only mounts default to non-recursive, so their submounts retain their own access modes.
 
-### MAC persistence repair
+### Create a missing bind mount source
 
-Engine 26.0.0 stops restoring generated MAC addresses across restart while
-preserving explicitly configured values. Re-create containers created by
-25.0.0 that may have duplicate MACs. Also re-create 25.0.0/25.0.1 containers
-with configured MACs if 25.0.2 started them with generated addresses.
+From API v1.42, set `BindOptions.CreateMountpoint` on a `type=bind` mount in `POST /containers/create` to create a missing source path. The endpoint rejects option objects whose type does not match the mount.
 
-### Seccomp with privileged containers
+CLI 29.3.0 adds `bind-create-src` to `--mount` for bind mounts. For example, `docker run --rm --mount "type=bind,source=$PWD/cache,target=/cache,bind-create-src" alpine ls /cache` creates the source directory on the daemon host if it is missing.
 
-Since 27.0.1, an explicitly supplied custom seccomp profile remains active
-with `--privileged`; it is no longer silently ignored.
+### Mount a subdirectory of a named volume
 
-```console
-docker run --privileged --security-opt seccomp=profile.json IMAGE
+API v1.45 accepts `VolumeOptions.Subpath` in a `HostConfig.Mounts` entry on `POST /containers/create`, for example `{"Type":"volume","Source":"appdata","Target":"/data","VolumeOptions":{"Subpath":"logs"}}`.
+
+### Additional tmpfs mount options (Engine/CLI 27.0.1 notes)
+
+Mounts in `POST /containers/create` and `POST /services/create` accept `TmpfsOptions.Options` for additional tmpfs options. On container creation this is under `HostConfig.Mounts`.
+
+### Anonymous read-only volumes
+
+Engine 29.2.0 permits read-only volume mounts with an automatically assigned volume name, for example `docker run --rm --mount type=volume,target=/data,readonly alpine ls /data`.
+
+### Bind mounts without submounts
+
+CLI v29.0 rejects `bind-nonrecursive`. Use `docker run --rm --mount type=bind,source="$PWD",target=/work,bind-recursive=disabled alpine ls /work` to exclude submounts.
+
+### Volume subpaths in Swarm stacks (Engine/CLI 28.0.0 notes)
+
+`docker stack deploy` now honors `volume.subpath` in long-form volume mounts.
+
+### Writable container cgroups (Engine/CLI 28.0.0 notes)
+
+Set `"HostConfig":{"SecurityOpt":["writable-cgroups=true"]}` in a `POST /containers/create` request to mount that container’s cgroups writable.
+
+### Cgroup mounts with rootless host networking (Engine/CLI 29.7.0 notes)
+
+Rootless containers started with `--net=host` retain their cgroup mount.
+
+### Copy ownership with user namespace remapping (Engine/CLI 29.7.0 notes)
+
+When user namespace remapping is enabled, `docker cp -a` preserves file ownership when copying into a container.
+
+### Trailing separators in Windows copy paths (Engine/CLI 29.7.0 notes)
+
+When copying out of a Windows container with `docker cp`, a source path ending in a separator must refer to a directory. The command returns an error if the path resolves to a file.
+
+### Copies through absolute symlinks in 29.7.1 (Engine/CLI 29.7.0 notes)
+
+29.7.1 restores copying into a container through absolute symlinks with `docker cp` and `CopyToContainer`, including paths through `/var/run` when it points to `/run`.
+
+## Lifecycle, health checks, stats, and Swarm tasks
+
+### Live restore and container health checks (Engine/CLI 25.0.0 notes)
+
+Containers started with `--rm` survive a daemon restart under live restore. Live-restored containers get a fresh health-check start period when the daemon restarts.
+
+### Health-check start interval (Engine/CLI 27.0.1 notes)
+
+The default `Healthcheck.StartInterval` is now `5s`. A Swarm service update through an API version below v1.44 ignores this field.
+
+### Container start and finish timestamps (Engine/CLI 27.0.1 notes)
+
+The daemon records `StartedAt` before launching the container, so `StartedAt` precedes `FinishedAt` even for containers that exit immediately.
+
+### Default container stop timeout (Engine/CLI 29.7.0 notes)
+
+Set `default-stop-timeout` in `daemon.json` to supply a stop timeout for containers without an explicit one. This example sets the default to 30 seconds.
+
+```json
+{"default-stop-timeout":30}
 ```
 
-### Health and timestamps
+### Force-removing absent containers (Engine/CLI 29.7.0 notes)
 
-Engine 27.0.1 corrects the default health-check `StartInterval` to five seconds.
-Swarm updates through APIs older than v1.44 still ignore that field. Container
-`StartedAt` is recorded before startup and therefore precedes `FinishedAt`.
+For an absent container, `docker rm --force` treats `No such container` as a silent success.
 
-### OCI hook ordering
+### Local image fallback for Swarm tasks (Engine/CLI 29.7.0 notes)
 
-In 28.0.0, the deprecated OCI `prestart` hook remains only for build
-containers. For other containers Engine creates the task, attaches network
-interfaces to its namespace, then starts it. Hooks depending on the previous
-network/task order must be migrated.
+A Swarm task can start using an image already on its node if the registry pull fails.
 
-## Rootless and devices
+### Statistics for Windows containers using containerd (Engine/CLI 29.7.0 notes)
 
-### Rootless host loopback
+`docker stats` reports resource usage and network statistics for running Windows containers using the containerd runtime.
 
-Since 26.0.0, rootless containers can reach the host at `10.0.2.2` when
-`DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=false`; the default remains
-`true`.
+### Swarm OOM score in the CLI and stacks (Engine/CLI 28.0.0 notes)
 
-```console
-export DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=false
+Set the OOM score adjustment with `docker service create --oom-score-adj` or `oom_score_adj` in a stack service definition.
+
+### Mount order on forced Swarm updates (2026-09-docker-release-notes)
+
+Docker 29.8.0 preserves service mount order during a forced service update so that a subsequent stack deploy does not roll out tasks because of mount reordering.
+
+### Checkpoint ID validation (2026-09-docker-release-notes)
+
+Engine 29.8.0 rejects checkpoint IDs containing path separators. Use a simple name for the checkpoint ID.
+
+### Container listings with partial size failures (2026-10-docker-release-notes)
+
+In Engine 29.9.1, `docker ps -s` and `GET /containers/json?size=true` still return the container list if the daemon cannot calculate one container's size.
+
+### Umask from the CLI (2026-09-docker-release-notes)
+
+Docker 29.8.0 adds the octal `--umask` flag to `docker create` and `docker run`.
+
+```sh
+docker run --rm --umask 027 alpine sh -c 'umask'
 ```
 
-### NRI, CDI, and networking fallback
+### Filter `docker ps` by annotation (2026-09-docker-release-notes)
 
-Engine 29.2 adds experimental NRI and reports it in `docker info`. NVIDIA GPU
-requests use CDI when possible; Engine 29.3 adds AMD CDI handling, and builder
-configuration accepts the `device` entitlement. Rootless mode searches
-`$XDG_CONFIG_HOME/cdi` and `$XDG_RUNTIME_DIR/cdi`, and falls back to pasta when
-slirp4netns is unavailable.
+Docker 29.8.0 accepts the `annotation` filter in `docker ps`.
 
-## Logging
+```sh
+docker ps --filter 'annotation=com.example.team=ops'
+```
 
-Engine 25.0.0 removes the `logentries` driver. Engine 28.0.0 removes Fluentd
-option `fluentd-async-connect`. Engine 29 adds `fluentd-read-timeout` so a
-daemon can bound its wait for Fluentd acknowledgements.
+## Security profiles, devices, and namespaces
 
-## Windows and platform support
+### Seccomp profiles for privileged containers (Engine/CLI 27.0.1 notes)
 
-### Windows behavior
+An explicitly selected seccomp profile takes effect with `--privileged`, so `--privileged --security-opt seccomp=./profile.json` still enforces the supplied profile.
 
-Engine 27.0.1 makes the Windows container DNS resolver forward to external DNS
-by default and permits BuildKit when the daemon advertises support. The
-temporary `"windows-dns-proxy": false` escape hatch is removed in 28.0.0.
+### Custom default AppArmor template (2026-09-docker-release-notes)
 
-Engine 29 supports `docker run --runtime` for Windows containers and `--dns` on
-the Windows overlay driver. The CLI stops discovering plugins under
-`%PROGRAMDATA%\Docker\cli-plugins`; use `%ProgramFiles%\Docker\cli-plugins`.
+Engine 29.8.0 lets administrators configure the daemon's default AppArmor profile template for containers. [Configure the default profile](https://docker.docker.com/engine/security/apparmor/#customize-the-default-profile)
 
-### ARM packages
+### Container policy for 32-bit vsock (2026-09-docker-release-notes)
 
-Engine 29 Debian `armhf` packages require ARMv7, official 32-bit Raspbian
-packages are removed, and ARMv6 is unsupported by those packages.
+Engine 29.8.0 tightens the AppArmor and SELinux container policies to block 32-bit `AF_VSOCK` socket creation.
 
-## Removed and inert daemon features
+### Obsolete socket families in default profiles (2026-11-docker-release-notes)
 
-- Engine 25.0.0 removes daemon option `--oom-score-adjust`.
-- Engine 27.0.1 deprecates experimental GraphDriver plugins and API CORS.
-- Engine 28.0.0 removes external graph-driver plugins and the daemon API CORS
-  option.
-- Engine 28.0.0 makes `--allow-nondistributable-artifacts` inert and warns;
-  related registry fields are `null` through API v1.48 and omitted from v1.49.
-- Engine 28.0.0 removes the SCTP checksum mangle rule but temporarily accepts
-  daemon environment `DOCKER_IPTABLES_SCTP_CHECKSUM=1`; Engine 29 removes the
-  behavior entirely, so the switch then has no effect.
-- Engine 29 hides unsupported `--kernel-memory` and deprecates `docker commit
-  --pause` in favor of `--no-pause`.
+The default AppArmor and seccomp profiles in Engine 29.10.0 block obsolete socket families.
 
-## Operational checks
+### Same-container signaling and tracing under AppArmor (2026-11-docker-release-notes)
 
-1. Run `dockerd --validate --config-file ...` before reload or restart.
-2. Inspect the image store, containerd layout, firewall backend, cgroups, CDI,
-   and resource defaults with host configuration and `docker info`.
-3. Re-test hooks, health timing, logging acknowledgements, and live restore.
-4. Treat fresh installs, in-place upgrades, and downgrades as different state
-   transitions.
+On hosts with `kernel.apparmor_restrict_unprivileged_unconfined=1`, such as recent Ubuntu releases, the default AppArmor profile in Engine 29.10.1 lets processes in the same container signal and trace each other.
+
+### CDI for GPU requests
+
+Engine 29.2.0 uses CDI injection for `--gpus` requests for NVIDIA devices when possible. Engine 29.3.0 adds CDI-based injection for AMD GPUs.
+
+### Rootless CDI search directories
+
+Engine 29.2.0 looks in `$XDG_CONFIG_HOME/cdi` and `$XDG_RUNTIME_DIR/cdi` for CDI specifications in rootless mode.
+
+### Duplicate GPU counts (2026-11-docker-release-notes)
+
+CLI 29.10.0 rejects mixed shorthand and explicit counts in a single GPU request, such as `--gpus '2,count=2'`. Use `--gpus 2` or `--gpus count=2`.
+
+### NRI process arguments (2026-09-docker-release-notes)
+
+In Engine 29.8.0, NRI plugins receive the resolved executable at `Container.Args[0]`, followed by the process arguments.
+
+### Domain names in user namespaces (2026-10-docker-release-notes)
+
+Engine 29.9.1 honors `--domainname` with user namespaces and in rootless mode when the OCI runtime supports the `domainname` field, as runc 1.2.0 and later do.
+
+### Rootless overlay2 with SELinux (2026-11-docker-release-notes)
+
+Engine 29.10.0 lets rootless daemons select `--storage-driver=overlay2` on hosts with SELinux enabled.
+
+## Logging drivers
+
+### Logentries logging driver removed (Engine/CLI 25.0.0 notes)
+
+Containers configured with `logentries` need a different logging driver.
+
+### Fluentd async connection option removed (Engine/CLI 28.0.0 notes)
+
+Remove `fluentd-async-connect` from Fluentd log options before upgrading.
+
+### Fluentd acknowledgement timeout
+
+Set `--log-opt fluentd-read-timeout=5s` with the `fluentd` driver in Engine 29.0 to bound reads of acknowledgements from Fluentd.
+
+### CloudWatch entities for container logs (2026-09-docker-release-notes)
+
+In Engine 29.8.0, the `awslogs` driver can attach service names, environments, and custom CloudWatch entity attributes to container logs. [Driver change](https://github.com/moby/moby/pull/52632)
+
+## Platform runtime and package installation
+
+### Runtime selection on Windows
+
+Engine 29.0 supports `docker run --runtime RUNTIME` on Windows, so containers can select a configured runtime at launch.
+
+### Debian ARM packages
+
+Engine 29.0's Debian `armhf` packages require ARMv7, and the 32-bit Raspbian packages end. Use Debian `arm64` packages on supported 64-bit systems or Debian `armhf` on 32-bit ARMv7.
+
+### Packages for AlmaLinux, Oracle Linux, and Rocky Linux (2026-11-docker-release-notes)
+
+Engine packages are available for [AlmaLinux](https://docs.docker.com/engine/install/almalinux/), [Oracle Linux](https://docs.docker.com/engine/install/oraclelinux/), and [Rocky Linux](https://docs.docker.com/engine/install/rockylinux/) starting with 29.10.0.
+
+## Security fixes and bundled dependencies
+
+### Docker 29.8.2 security upgrade (2026-09-docker-release-notes)
+
+Upgrade Engine to 29.8.2 for fixes to registry TLS verification, encrypted Swarm overlay isolation, and resource limits when pulling OCI indexes. This release bundles BuildKit v0.33.1 with fixes for source policy enforcement, cache integrity, and build input handling.
+
+### Engine 29.9.0 runtime security fixes (2026-10-docker-release-notes)
+
+Engine 29.9.0 ships Go 1.26.9 with fixes for HTTP/2 denial of service and a Windows data-root containment issue. Its `golang.org/x/net` v0.60.0 update also applies the HTTP/2 fixes to the deprecated `/grpc` endpoint and the BuildKit frontend gRPC server.
+
+### Containerd pull security fixes (2026-10-docker-release-notes)
+
+The Engine 29.9.1 static binaries ship containerd v2.4.2 with fixes for crashes during pulls and imports and for disk exhaustion during pulls.
+
+### Engine 29.9.3 security fixes (2026-11-docker-release-notes)
+
+Engine 29.9.3 restores Swarm overlay encryption and spoofing protections after firewalld flushes iptables rules and fixes Swarm worker-to-manager certificate isolation. It also fixes resource-handling issues in RSA key parsing and zstd decompression and bundles BuildKit v0.34.2 with fixes for Git source resolution and host filesystem isolation. [Security release notes](https://docs.docker.com/engine/release-notes/29/#security-1)
+
+### Engine 29.10.1 security fixes (2026-11-docker-release-notes)
+
+Engine 29.10.1 bounds reads when parsing user, group, and ID mapping files and preserves read-only bind mount protection during `docker cp` into a running container. [Security release notes](https://docs.docker.com/engine/release-notes/29/#security)

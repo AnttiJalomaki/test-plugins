@@ -10,155 +10,204 @@ metadata:
 
 # RHEL Knowledge Patch
 
-Identify the exact minor release, architecture, installation mode, repositories, and support level before changing a RHEL host. Many interfaces evolved across adjacent minor releases, and later entries explicitly correct earlier caveats.
-
-Start with the breaking changes and corrections below. Then load every reference relevant to the task; cross-cutting work commonly needs installation, security, networking, packages, storage, and virtualization guidance together.
+Load this skill when installing, upgrading, administering, developing for,
+or troubleshooting RHEL. Start with the relevant topic reference for full
+commands, configuration details, exceptions, and support status.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [compatibility-lifecycle-and-support.md](references/compatibility-lifecycle-and-support.md) | Hardware and upgrade eligibility, support boundaries, deprecations, EUS, and errata dates |
-| [installation-and-image-mode.md](references/installation-and-image-mode.md) | Anaconda, Kickstart, Image Builder, bootc, image mode, recovery, and installer caveats |
-| [security-and-compliance.md](references/security-and-compliance.md) | Crypto policies, SSH, FIPS, PKCS #11, Keylime, Clevis, SELinux, Audit, and fapolicyd |
-| [networking.md](references/networking.md) | DNS, DHCP, NetworkManager, Nmstate, nftables, routing, transport, and device controls |
-| [kernel-storage-and-hardware.md](references/kernel-storage-and-hardware.md) | Kernel controls, Secure Boot, kpatch, BPF, filesystems, LVM, multipath, VDO, and NVMe |
-| [packages-runtimes-and-development.md](references/packages-runtimes-and-development.md) | DNF, RPM, repositories, runtimes, databases, toolchains, libraries, and debugging |
-| [identity-and-directory-services.md](references/identity-and-directory-services.md) | Authselect, SSSD, IdM, Directory Server, Samba, AD, passkeys, and migration |
-| [clustering-and-system-roles.md](references/clustering-and-system-roles.md) | pcs, Pacemaker, fencing, resource agents, cluster exports, and RHEL system roles |
-| [system-services-and-operations.md](references/system-services-and-operations.md) | systemd, polkit, reboot, ReaR, Sos, Cockpit, desktop, printing, time, and metrics |
-| [virtualization-and-cloud.md](references/virtualization-and-cloud.md) | VM hardware, firmware, migration, cloud images, confidential computing, and caveats |
-| [containers.md](references/containers.md) | Podman, Netavark, pasta, Quadlet, artifacts, signatures, builds, and image lifecycle |
+| [Compatibility, lifecycle, and support](references/compatibility-lifecycle-and-support.md) | Leapp paths, hardware requirements, registration, EUS, Satellite, release dates and kernels |
+| [Installation and image mode](references/installation-and-image-mode.md) | Anaconda, Kickstart, RDP, Flatpak, Image Builder, bootc, partitioning and staged updates |
+| [Packages, runtimes, and development](references/packages-runtimes-and-development.md) | DNF, RPM, repositories, compilers, language stacks and database upgrades |
+| [Security and compliance](references/security-and-compliance.md) | FIPS, crypto policies, post-quantum migration, PKCS #11, SSH, SELinux, Audit, attestation and compliance |
+| [Networking](references/networking.md) | DNS over TLS, NetworkManager, Nmstate, nftables, IPsec, routing and socket namespaces |
+| [Kernel, storage, and hardware](references/kernel-storage-and-hardware.md) | Kernel options, crash dumps, multipath, NVMe, LVM, RAID, filesystems and snapshots |
+| [Clustering and system roles](references/clustering-and-system-roles.md) | Pacemaker, pcs, fencing, resource agents and system-role configuration |
+| [Identity and directory services](references/identity-and-directory-services.md) | authselect, SSSD, IdM, Active Directory, Directory Server, Kerberos and Samba |
+| [System services and operations](references/system-services-and-operations.md) | Service replacements, Postfix, printing, time, ReaR, logs, metrics, sos and Cockpit |
+| [Virtualization and cloud](references/virtualization-and-cloud.md) | Cloud networking, guest boot, migration, confidential guests, libvirt and passt |
+| [Containers](references/containers.md) | Podman migrations, Containerfiles, Quadlet, image pulls, signatures and API compatibility |
 
-## Apply the guidance safely
+## Upgrade and installation migrations
 
-1. Determine the target minor release and architecture before choosing an upgrade path or feature.
-2. Distinguish supported, Technology Preview, and Developer Preview interfaces; do not design production dependencies around previews.
-3. Treat image-mode and package-mode hosts as different deployment models, especially for writes to `/usr`, package transactions, service initialization, and rollback.
-4. Check later corrected-behavior entries before applying an earlier workaround.
-5. Preserve system-wide crypto policy unless the task explicitly requires a scoped exception and the support consequences are understood.
-6. Validate generated Kickstart, NetworkManager, Nmstate, Quadlet, libvirt XML, and Ansible role data on the exact target release.
+For a RHEL 8 system, perform two major-version upgrades with RHEL 9 as the
+intermediate release. The Leapp path from 9.8 to 10.2 supports x86-64-v3,
+ARMv8.0-A, POWER10 or later, and IBM z15 or LinuxONE III or later.
+The `analysis`, `remediate`, and `upgrade` Ansible roles automate upgrade phases.
 
-## Breaking changes and removals
+On RHEL 9.6, convert legacy `ifcfg` profiles created by `cloud-init` to
+NetworkManager keyfiles before upgrading. Before rebooting an ESXi guest
+during the 9.6 to 10.0 upgrade, remove `disable_vmware_customization` from
+`/etc/cloud/cloud.cfg` to work around network configuration being rewritten.
 
-### Upgrade and architecture gates
+RHEL 10 distributes no modular AppStream content. Use `dnf install` with
+RPM package names and replace module references in Kickstart `%packages`.
+Convert existing `teamd` configurations to bonds before upgrading;
+`teamd` and `libteam` were removed.
 
-- Verify the source-to-target pair exactly. A direct upgrade to 10.2 starts from 9.8; older major releases require an intermediate major-version upgrade.
-- Require x86-64-v3 on AMD64/Intel hosts. Use ARMv8.0-A, POWER10 or later, or IBM z15 or later for the corresponding 10.2 targets.
-- On ARM64 upgrades to 10.1, boot the 4-KB-page kernel; Leapp rejects a system running the 64-KB-page kernel.
-- Do not assume that a platform listed in an upgrade matrix is the distribution-wide minimum for a fresh deployment.
+Use `inst.rdp`, `inst.rdp.username`, and `inst.rdp.password` for remote
+graphical installation. The `inst.vnc`, `inst.vncpassword`, and
+`inst.vncconnect` boot options were removed.
 
-### Installation and image mode
+In Kickstart, replace `auth` and `authconfig` with `authselect`,
+`timezone --isUtc` with `timezone --utc`, and move NTP configuration to
+`timesource --ntp-server` or `timesource --ntp-disable`.
+Put `iscsi` before an `ignoredisk` command that references the attached disk.
+Use `parted` for GPT operations from the RHEL 10.1 `boot.iso`, which no
+longer includes `gdisk`.
 
-- Replace removed VNC installer boot options with RDP. Use `inst.rdp*` boot options or the Kickstart `rdp` command supported by the target release.
-- Replace removed Kickstart `auth`/`authconfig` with `authselect`, team options with bonds, and camel-case `%packages` options with their current dashed forms.
-- Use `fips=1` during installation; `fips-mode-setup` and `/etc/system-fips` are gone.
-- Keep an EFI System Partition and a separate `/boot` for the new UEFI `bootc` installation path. The old `ostreecontainer` separate-`/boot` defect is fixed in 10.2.
-- Prefer RHEL image builder over deprecated `bootc-image-builder`; the latter remains supported through RHEL 10.
-- Treat writes and package transactions on image-mode hosts deliberately. Use transient DNF transactions only for ephemeral changes.
+## Security migrations and compatibility failures
 
-### Packages, services, and development
+Set `fips=1` on the kernel command line during installation and read
+`/proc/sys/crypto/fips_enabled` for runtime status. The `fips-mode-setup`
+command and `/etc/system-fips` indicator were removed.
 
-- Remove dependencies on modular Application Streams and the deprecated DNF and Kickstart `module` commands. Initial streams are ordinary RPMs; fast-moving tools use Rolling Streams without parallel versions.
-- Expect DNF filelists metadata to load only when needed. Enable `optional_metadata_types=filelists` for filepath-dependency workflows that require it.
-- Find the RPM database under `/usr/lib/sysimage/rpm`; expect `createrepo_c` to use zstd and omit SQLite metadata unless `--database` is requested.
-- Put vendor systemd defaults under `/usr/lib/systemd` and local overrides under `/etc/systemd`; cgroup v2 is mandatory and SysV scripts are deprecated.
-- Spell RPM patch application as `%patch 0` or `%patch -P 0`; numberless `%patch` no longer means patch zero.
-- Replace Redis with Valkey, ISC DHCP with Kea, Sendmail with Postfix, and removed Berkeley DB mail maps with LMDB equivalents.
-- Rebuild software affected by the x86-64-v3 baseline, the IBM Power IEEE128 `long double` ABI, or the TBB 2021.11 incompatibility.
+Install `pkcs11-provider` in place of `openssl-pkcs11`. OpenSSL retains
+ENGINE symbols for existing binaries but removes `engine.h` and defines
+`OPENSSL_NO_ENGINE` for builds. Nginx lacks provider-based PKCS #11 and TPM
+support in 10.0; `wpa_supplicant` restores PKCS #11 EAP-TLS through the
+provider in 10.1.
 
-### Security and identity
+For direct truststore consumers on 10.0, use `/etc/pki/ca-trust/extracted`.
+The PEM bundles under `/etc/pki/tls` and `/etc/ssl` are available again on 10.2.
+Set private SSH host keys to mode `0600` and remove dependencies on the
+deleted `ssh_keys` group.
 
-- Replace the removed OpenSSL PKCS #11 engine with `pkcs11-provider`; use provider-aware applications and PKCS #11 URIs.
-- Do not rely on DSA SSH keys, `pam-ssh-agent`, Kerberos RSA PKINIT, the IdM NIS emulator, or SSSD's files provider and AD/IdM enumeration.
-- Expect Ed25519 SSH keys by default outside FIPS and RSA in FIPS. Keep host private keys at mode `0600`.
-- Move custom SELinux equivalence paths from `/var/run` to `/run`, and place EPEL-related policy in the current CRB extra-policy packages.
-- Use authselect profiles or `authselect opt-out`; authselect owns core PAM files and `/etc/nsswitch.conf` and overwrites unmanaged edits.
-- Migrate new Directory Server deployments to LMDB. Export/import or replicate BDB instances into a new instance before removing the old backend.
-- Account for FIPS TLS 1.2 EMS requirements when interoperating with legacy peers.
-- Do not use the 10.2 `FUTURE` crypto policy where non-PQ key exchange is required; it permits only hybrid ML-KEM key exchange.
+In 10.2, `FUTURE` permits only hybrid ML-KEM key exchange. Hosts using this
+policy cannot reach the RHEL CDN, and Java clients cannot connect to TLS
+servers using it. In 10.1, predefined policies enable post-quantum algorithms;
+`update-crypto-policies --set DEFAULT:NO-PQ` opts out under the default policy.
 
-### Networking, storage, and virtualization
+Apply `RHBA-2026:3809` before changing an NSS database password when the
+database contains ML-DSA keys. Seeds lost during earlier password changes
+are unrecoverable. For OpenSSL private keys generated in the old pre-standard
+format, use the conversion command in the security reference.
 
-- Replace network teams with bonds and `dhclient` with NetworkManager's internal DHCP client.
-- Use nftables sets instead of deprecated ipset workflows. Native NVMe multipath is permanently enabled; DM multipath for NVMe is unsupported.
-- Do not plan to mount XFS V4, use GFS2/Resilient Storage, or use removed `md-faulty` and `md-multipath` personalities.
-- Replace `kexec_load` integrations with `kexec_file_load` and VDO sysfs tooling with `dmsetup` interfaces.
-- Replace Pacemaker legacy master/slave terms, old CIB forms, and removed `show`/`list` commands before moving to the `pacemaker-4.0` schema.
-- Do not use removed RHEL 5 Xen or RHV `virt-v2v` paths, RDMA migration, persistent-memory passthrough, or bundled iPXE ROMs.
-- Prefer modular libvirt daemons and supported machine models; `virt-manager`, monolithic `libvirtd`, i440fx, legacy vCPU models, and qcow2-v2 are deprecated.
+In 10.1, Ansible `rpm_key` fails on the OpenPGP v6 release key because its
+GnuPG backend cannot read that key. In 10.2, RPM and DNF accept a package
+with at least one valid, trusted signature and zero invalid signatures,
+even when another signature is reported as `NOTTRUSTED`.
 
-### Containers and desktop
+## Storage, kernel, and service removals
 
-- Migrate existing containers to `crun` with `podman system migrate --new-runtime=crun` and replace CNI with Netavark.
-- Replace supported rootless `slirp4netns` workflows with `pasta`; cgroup v1 and `runc` are not the RHEL 10 runtime path.
-- Move connection and farm state out of `containers.conf`; Podman persists it in `podman.connections.json`.
-- Treat Podman 6 preparation explicitly: use `podman system migrate --migrate-db` to move BoltDB state to SQLite.
-- Replace Xorg-server assumptions with Wayland/Xwayland, TigerVNC with GNOME Remote Desktop RDP, PulseAudio with PipeWire, and Qt 5 with Qt 6.
-- Install `tzdata` rather than attempting to reinstall it in `ubi10-minimal`, where it is omitted.
+RHEL 10 cannot mount XFS V4 filesystems. Back up files, create an XFS V5
+filesystem, and restore them. Avoid XFS `zoned` for RHEL deployments:
+the kernel lacks the required realtime subvolume support, so mounts might fail.
 
-## Corrected behavior and high-risk caveats
+Native NVMe multipathing is always enabled and `nvme_core.multipath` was
+removed. Migrate NVMe over RDMA or Fibre Channel from DM Multipath to
+native multipathing before an upgrade. Use `multipathd reconfigure all`
+when every device needs reloading; normal reloads update only changed devices.
 
-- Do not carry forward the 10.0 SR-IOV warning: reducing VF counts no longer panics IOMMU/page-pool hosts as of 10.1.
-- Keep `discard_granularity` aligned when possible, although misaligned guest discards no longer pause a VM under `werror=stop` as of 10.1.
-- Expect `virtiofsd` to survive open-file-limit errors in 10.1 and to use inode handles by default in 10.2, avoiding large-tree descriptor exhaustion.
-- Treat IBM Z live dumps and snapshots as fixed in 10.2; the earlier guest-hang caveat no longer applies.
-- Let Kickstart resolve iSCSI and zFCP devices regardless of `ignoredisk` ordering in 10.2, and expect `inst.dd` console input to be visible again.
-- In 10.2 image mode, PostgreSQL initializes and BIND installs after its state move; MySQL still cannot initialize and has no workaround.
-- Treat `io_uring` as a regular 10.2 feature. Earlier releases exposed it as a restricted preview controlled by `kernel.io_uring_disabled` and `kernel.io_uring_group`.
-- Re-provision preview NVMe/TLS PSKs after target upgrades when `--compat` cannot bridge pre-2.16 `nvme-cli` or pre-1.16 `libnvme` derivation.
-- Do not expect DNF versionlock to block a local RPM path. Create a repository and install the locked package by name.
-- On ARM64, disable Secure Boot if kdump is required; no other workaround is documented.
-- Do not relax SELinux to work around MariaDB 11.8 Galera replication after upgrade; no secure enforcing-mode workaround is documented.
-- Export IdM user and ID-override SSH keys separately before `ipa-migrate`; restore them after migration.
+Use `kexec_file_load` in place of the removed `kexec_load` on all architectures.
+For vmcore kernel-log extraction on kernels 5.10 and later, use
+`makedumpfile --dump-dmesg vmcore dmesg.txt` in place of `crash --log`.
+Replace `microcode.force_minrev=` with the `force_minrev` option of `microcode=`.
 
-## Frequently used new interfaces
+Migrate ISC DHCP servers to Kea and use NetworkManager's internal DHCP
+client in place of `dhclient`. Convert Postfix Berkeley DB maps to LMDB.
+RHEL 10 deprecates `ftp`, `lftp`, and `vsftpd` for a future major-release
+removal; migrate file transfers to OpenSSH `sftp` or WebDAV.
 
-### Installation, image building, and bootc
+## Identity and automation migrations
 
-- Stage without deploying with `bootc upgrade --download-only`; deploy that exact image later with `bootc upgrade --from-downloaded`.
-- Use `bcvk` to run a boot-container image as an ephemeral VM or convert it to a persistent disk image.
-- Use RHEL image builder for first-boot subscription images, stateless PXE artifacts, and network-installer ISOs with embedded activation keys.
-- Use Anaconda Flatpak preinstallation controls when choosing between default Firefox/Thunderbird Flatpaks and supported RPMs.
-- Use rescue mode for image-based systems at `/mnt/sysroot`; meaningful manual changes are limited to `/etc` and `/var`.
+On an authselect-managed system, the next `authselect` call can overwrite
+manual edits to `/etc/nsswitch.conf` and the shared PAM profiles without a
+force flag. Move site changes into a custom profile or run `authselect opt-out`.
+The SSSD `files` provider was
+removed; use its proxy provider for local accounts requiring SSSD-managed
+authentication or session recording.
 
-### Cryptography and secure access
+New Directory Server instances require LMDB. Migrate BDB instances through
+LDIF export/import into a new LMDB instance or through replication.
+Export and reapply SSH public keys for users and ID overrides separately
+from `ipa-migrate`; use `ipa user-mod --sshpubkey` for user entries.
 
-- Expect post-quantum algorithms under `LEGACY`, `DEFAULT`, `FUTURE`, and `FIPS`; apply `NO-PQ` only when interoperability requires disabling them.
-- Convert private ML-KEM or ML-DSA keys created by the older provider with `openssl pkcs8 -in OLD -nocrypt -topk8 -out NEW`.
-- Use `GSSAPIDelegatedCredentials no` to reject forwarded Kerberos credentials and `CanonicalMatchUser` to match the canonical account name.
-- Use `clevis-pin-trustee` for attestation-gated LUKS unlocking, and validate TPM2 pin JSON because unknown fields are now rejected.
-- Use Keylime push attestation for agents behind NAT or inbound firewalls.
-- Restrict NetworkManager's system-profile polkit permission when non-wheel console users must not create root-read certificate paths.
+Move the deprecated `sshd` system-role variable to `sshd_config`.
+For Ansible SSH password authentication, install `sshpass` explicitly on
+the control node; the `ansible-core` RPM does not pull it in.
 
-### Packages, runtimes, and databases
+In 10.2, stop running unmanaged resources before `pcs resource delete`.
+Use `--no-stop` in place of the deprecated `--force` usage for skipping
+resource stops. Inspect `validate-with` using `pcs cluster cib` before a
+Pacemaker upgrade; the clustering reference details schema conversion.
 
-- Query whole-package digests with `rpm -q --qf "[%{packagedigestalgos:hashalgo} %{packagedigests}\n]" PACKAGE`.
-- Use spec-local dependency generators through `%_local_file_attrs` and matching `%__NAME_*` macros.
-- Plan PostgreSQL 18 upgrades around default data-page checksums; enable them first or explicitly disable them during upgrade.
-- Remove MariaDB's unsupported `innodb_defragment`; prefer the `mariadb-*` commands over deprecated MySQL-named symlinks.
-- Use `gcc-toolset-15-env COMMAND`, not `scl enable`, for GCC Toolset 15.
-- Account for LLVM 21 IR changes, including `captures(none)` and `callbr`, before rebuilding generated IR.
+## Container, runtime, and image-tool migrations
 
-### Networking and storage
+RHEL 10 uses `crun` and removes `runc`. Change Podman's configured
+`network_backend = "cni"` to `"netavark"` or unset it, then recreate CNI-backed
+containers and networks. Rootless Podman defaults to `pasta`;
+`slirp4netns` is deprecated.
 
-- Use NetworkManager and Nmstate `ipv4.forwarding`; `auto` enables forwarding for shared connections and otherwise follows the kernel default.
-- Use Nmstate PCI or MAC-bound selection instead of volatile interface names, and configure route `mtu`, `quickack`, FEC, bond, VLAN priority, and delegated-prefix settings as needed.
-- Bind nftables hooks and flowtables to absent interfaces by exact name or suffix wildcard; inspect activation with `nft list hooks`.
-- Use `TCP_RTO_MAX_MS` or `tcp_rto_max_ms` to lower the 120000-ms retransmission ceiling.
-- Use `kdumpctl setup-crypttab` on x86_64 to write crash dumps to encrypted storage.
-- Use `snapset mount|umount|exec|shell`, `lvmpersist`, and `vdocalculatesize` for snapshot, shared-LVM, and VDO workflows.
+Podman 5.8 attempts to migrate BoltDB state to SQLite on reboot. If it
+cannot complete, use `podman system migrate --migrate-db` before moving
+to Podman 6, which drops BoltDB support.
 
-### Identity, containers, virtualization, and operations
+`podman pod inspect` returns a JSON array even for one pod; update scripts
+to read `.[0]` for a single pod. `RUN` changes under Containerfile `VOLUME`
+paths persist by default. Use `--compat-volumes` with `podman build`,
+`buildah build`, or `podman farm build` for the former behavior.
 
-- Refresh Directory Server certificates online with `dsconf INSTANCE config refresh-certs`; new connections use the replacement without a restart.
-- Scope dynamic groups and MemberOf processing explicitly, and pass a backend to `dsctl db2index --attr`.
-- Use passkey authentication in supported IdM Ansible modules and control user verification with `ipapasskeyconfig`.
-- Use `podman quadlet install|list|print|rm`; multi-document installs require `---` separators and `# FileName=NAME` at the start of each document.
-- Enable `podman-restart.service` when rootless or rootful containers using `unless-stopped` must restart after reboot.
-- Use `virt-secrets-init-encryption` and `/etc/libvirt/secret.conf` to seal or configure libvirt secrets.
-- Use `<hyperv mode='host-model'/>` for host-supported Hyper-V enlightenments and passt backend identity attributes for guest DHCP naming.
-- Prefer `auto_shutdown` in `virtqemud.conf`; do not enable it together with `libvirt-guests.service`.
-- Use `pcs` JSON or replayable `cmd` output for automation, and retain the last fencing mechanism unless an explicit safety override is justified.
-- Quote YAML-looking string values such as `on`, `off`, `yes`, and `no` in bootloader role data.
-- Use PCP/OpenTelemetry bridges for OTLP ingestion, export, and JSON `resourceMetrics`; use the push archive model when local retention is undesirable.
+The `nodejs22` and `nodejs24` builds inherit host FIPS mode and crypto policy
+through system OpenSSL. Remove `--enable-fips` and `--force-fips` from
+launchers because either flag causes an error exit.
+Match PostgreSQL source and target checksum settings before `pg_upgrade`:
+new PostgreSQL 18 clusters enable data-page checksums by default.
+
+In 10.2, the Image Builder web console app and `image-builder-cli` can
+create bootable containers and disk images. `bootc-image-builder` is
+deprecated and remains supported for the RHEL 10 lifecycle.
+
+## Package and image operations
+
+If DNF cannot resolve a package's file-path dependency, retry with
+`--setopt=optional_metadata_types=filelists` or add `filelists` to
+`optional_metadata_types` in `/etc/dnf/dnf.conf`.
+Include `/usr/lib/sysimage/rpm` when snapshotting package state.
+
+For bootc, `dnf install --transient make` performs a temporary transaction
+without first unlocking `/usr`. Its `/usr` changes disappear at reboot,
+and `/usr` remains read-only to other processes during the transaction.
+
+Use `bootc upgrade --download-only` to stage an update that remains
+inactive across reboots. Use `bootc upgrade --from-downloaded` to select
+that exact update without checking the registry again.
+A soft reboot can switch to a staged image-mode deployment; use a full
+reboot for kernel, kpatch, or firmware initialization changes.
+
+## Networking, observability, and guest operations
+
+Set `StrictForwardPorts=yes` in `firewalld.conf` to require authorization
+of forwarded ports; the default is `no`. In strict mode, container-published
+ports require explicit firewalld forwarding.
+Migrate IP sets to native nftables sets: `ipset` receives only critical
+fixes during the RHEL 10 lifecycle.
+
+On x86_64, `kdumpctl setup-crypttab` passes the LUKS volume key to the
+crash kernel so it can write `vmcore` to encrypted storage.
+After renewing Directory Server certificates, run
+`dsconf <instance> config refresh-certs` to activate them for new TLS
+connections. Existing connections are generally kept open, but clients
+may close them if the CA changed.
+
+`pmdaopentelemetry` ingests OTLP JSON from HTTP endpoints, files, or scripts;
+`pcp2opentelemetry` exports live or archived metrics. Request `/metrics`
+from `pmproxy` with `Accept: application/json` for `resourceMetrics` JSON.
+Set `migrate_tls_priority` in `/etc/libvirt/qemu.conf` if the default TLS
+priority causes live migration compatibility problems.
+
+## Preview support boundaries
+
+Host and installation DNS over TLS is generally available in 10.1;
+IdM-integrated DoT retains its own Technology Preview status.
+The `io_uring` interface is supported in 10.2 after its Technology Preview
+status in 10.0. General-purpose kernel TLS and NVMe/TCP encryption with
+TLS pre-shared keys have Technology Preview guidance in the references.
+
+The bootc Kickstart command is a Technology Preview limited to standard
+mount layouts on one storage device. Podman OCI artifacts and partial
+pulls of `zstd:chunked` images are Technology Previews.
+The RHEL MCP server is a Developer Preview exposing system troubleshooting
+context, including logs and performance data, to MCP clients.

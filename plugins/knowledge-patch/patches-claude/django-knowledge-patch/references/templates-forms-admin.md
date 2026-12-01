@@ -1,111 +1,104 @@
 # Templates, Forms, and Admin
 
-Load this reference for template extensions and fragments, form rendering,
-accessible errors, form assets, and admin customizations.
+## Admin overrides, logging, and rendering
 
-## Extend template parsing and checks
+### Request argument in admin lookup overrides (deprecation-roadmap)
 
-Custom template tags can attach data to a `Parser` and later retrieve it from the
-resulting `Template`. Template engines implement `check()` and register it with
-Django's system-check framework. (`5.1`)
+Django 6.0 requires `request` in `ModelAdmin.lookup_allowed()` overrides. Use the signature `lookup_allowed(self, lookup, value, request)`.
 
-Use `Library.simple_block_tag()` for paired tags when the implementation only
-needs the rendered body. The decorated function receives the block as its first
-`content` argument. (`5.2-guide`)
+### Admin bulk deletion logging (5.1)
+
+When `delete_selected` removes multiple objects, it bulk-creates `LogEntry` rows and skips their `pre_save` and `post_save` signals. For custom logging, migrate the deprecated `ModelAdmin.log_deletion()` and `LogEntryManager.log_action()` overrides to `log_deletions()` and `log_actions()`.
+
+### Collapsible admin fieldsets (5.1)
+
+Named fieldsets with the `collapse` class now render using `<details>` and `<summary>`, including on inlines. Update custom admin templates that load the removed `collapse.js` asset.
+
+### Related fields in admin lists (5.1)
+
+`ModelAdmin.list_display` accepts related-field paths, so a book admin can use `list_display = ("title", "author__name")` to show the author’s name.
+
+### Admin URL field rendering (5.2.17)
+
+On admin changelists and read-only fields, `display_for_field()` links `URLField` values that pass `URLValidator` and renders values that fail validation as plain text.
+
+### Admin body-extension block (5.2)
+
+Override `{% block extrabody %}` in an admin template that extends `admin/base.html` to insert markup immediately before `</body>`.
+
+### Admindocs model permissions (5.2)
+
+Admindocs model pages require the corresponding model’s view or change permission.
+
+### Admindocs link labels (5.2)
+
+Use an explicit label in a docstring cross-reference, for example `` :model:`customer records <customers.Customer>` ``.
+
+## Form binding, errors, and media
+
+### Custom bound fields (5.2)
+
+Set `BaseRenderer.bound_field_class` on the project’s renderer, `Form.bound_field_class` on a form class, or `bound_field_class` on an individual field to customize how that scope binds fields for rendering.
+
+### Accessible form errors (5.2)
+
+`BoundField.aria_describedby` exposes the description IDs to custom templates. `ErrorList(field_id=...)` lets the error template emit an ID that the field’s `aria-describedby` can reference.
+
+### Script attributes in form media (5.2)
+
+Use `Script` in a `Media` JavaScript list to add HTML attributes to the script tag.
 
 ```python
+from django.forms import Media, Script
+
+media = Media(js=[Script("widgets/editor.js", defer=True)])
+```
+
+### Composite primary keys in model forms (5.2-guide)
+
+Include editable component fields in a `ModelForm` to accept their values. Listing the virtual `pk` in `Meta.fields` raises `FieldError`.
+
+## Template tags, filters, and HTML
+
+### Simple block template tags (5.2-guide)
+
+A function registered with `simple_block_tag()` takes the rendered block as its first argument. Close the block with `end` followed by the tag name.
+
+```python
+from django import template
+from django.utils.html import format_html
+
+register = template.Library()
+
+
 @register.simple_block_tag
-def button(content, colour="primary"):
-    return format_html('<button class="{}">{}</button>', colour, content)
+def panel(content):
+    return format_html("<section>{}</section>", content)
 ```
 
 ```django
-{% button colour="secondary" %}Cancel{% endbutton %}
+{% load panel_tags %}
+{% panel %}Hello {{ name }}{% endpanel %}
 ```
 
-`format_html_join()` accepts an iterable of mappings and passes each mapping to
-`format_html()` as keyword arguments, enabling named placeholders.
-(`5.2-guide`)
+### Template query string mappings (6.0)
 
-```python
-format_html_join(
-    "\n",
-    "<h2>{name}</h2>",
-    ({"name": nebula.name} for nebula in nebulae),
-)
-```
+Pass multiple mappings to `{% querystring %}`, for example `{% querystring request.GET filters page=2 %}` with a `filters` dictionary. The tag supplies the leading `?` for the generated query string.
 
-## Render template partials (`6.0-guide`)
+### HTTPS for URL template filters (6.0)
 
-`partialdef` names a fragment, `partial` renders it, and `inline` renders the
-definition at its declaration site as well.
+Set `URLIZE_ASSUME_HTTPS = True` during the 6.x series to make `urlize` and `urlizetrunc` assume HTTPS for scheme-less URLs. This transitional setting is deprecated, and HTTPS becomes the default in Django 7.0.
 
-```django
-{% partialdef filter_controls inline %}
-  <form>{{ filter_form }}</form>
-{% endpartialdef %}
+### Named arguments in HTML joins (5.2)
 
-{% partial filter_controls %}
-```
+`format_html_join()` accepts an iterable of mappings to fill named placeholders, for example `format_html_join("", "<li>{name}</li>", [{"name": "Ada"}])`.
 
-Append `#<partial-name>` to the template name to render only the fragment:
+### Template engine system checks (5.1)
 
-```python
-return render(request, "video.html#view_count", context)
-```
+A custom template engine can implement `check()` to report configuration problems through the system check framework, which already invokes the hook.
 
-Within a template `for` loop, `forloop.length` exposes the total iteration
-count. (`6.0-guide`)
+## Pagination
 
-The `querystring` tag always prefixes output with `?`, including the empty result
-used to clear a query string. It accepts multiple positional mappings and merges
-them left-to-right; later mappings win. (`6.0-guide`)
+### Paginator orphan limits (deprecation-roadmap)
 
-```django
-{% querystring request.GET extra_params %}
-```
-
-## Select custom bound fields (`5.2-guide`)
-
-Choose a `BoundField` subclass at the project/rendering, form, or field level
-with `BaseRenderer.bound_field_class`, `Form.bound_field_class`, or
-`Field.bound_field_class`. A custom field class is no longer necessary solely to
-override `get_bound_field()`.
-
-```python
-class SearchForm(forms.Form):
-    query = forms.CharField(bound_field_class=CustomBoundField)
-```
-
-## Preserve accessible form relationships (`5.2`)
-
-Rendered forms use `aria-describedby` to associate fields with their errors.
-`BoundField.aria_describedby` exposes the relationship, and
-`ErrorList(field_id=...)` emits a matching ID.
-
-Use the `Script` form-media asset object when JavaScript includes need custom HTML
-attributes.
-
-## Customize the admin
-
-- `admin/base.html` provides an `extrabody` block immediately before
-  `</body>`. (`5.2`)
-- Admin `URLField` values render as links. (`5.2`)
-- Admindocs accepts `:role:\`link text <link>\`` in docstrings and limits model
-  pages to users with the corresponding view or change permission. (`5.2`)
-- `AdminSite.password_change_form` selects the password-change form used by the
-  admin site. (`6.0`)
-- Admin changelists and read-only fields validate `URLField` values with
-  `URLValidator` before linking them; invalid values render as plain text.
-  (`5.2.17`)
-
-When admin `delete_selected` creates multiple `LogEntry` rows, it uses
-`bulk_create()`. Those entries do not emit `pre_save` or `post_save`.
-(`5.1`)
-
-## Update removed customization points
-
-`ModelAdmin.lookup_allowed()` overrides must accept `request`, and
-`format_html()` must receive arguments or keyword arguments.
-`DjangoDivFormRenderer`, `Jinja2DivFormRenderer`, and `ChoicesMeta` are
-removed. (`6.0`)
+In Django 7.0, `orphans` must be strictly less than `per_page` for both `Paginator` and `AsyncPaginator`.

@@ -1,242 +1,230 @@
 ---
 name: astro-knowledge-patch
 description: Astro
-version: "7.0.0"
+version: "7.4.13"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Astro Knowledge Patch
+# Astro compatibility guidance
 
-Use this skill before creating, upgrading, or debugging an Astro project. Check
-the breaking changes first, then open the reference matching the task.
+Load this skill when upgrading Astro or working on its content collections,
+request pipelines, adapters, assets, security, configuration, or tooling.
+Use the topic references for complete guidance, examples, and version-specific
+experimental settings and migrations.
 
-## Index
+## Reference index
 
 | Reference | Topics |
-|---|---|
-| [Upgrading and breaking changes](references/upgrading-and-breaking-changes.md) | Runtime and dependency baselines, promoted flags, changed defaults, removed APIs |
-| [Routing, rendering, and caching](references/routing-rendering-and-caching.md) | Server islands, redirects, endpoints, prerendering, advanced routing, response caching |
-| [Content, data, and Actions](references/content-data-and-actions.md) | Content loaders, live collections, generated schemas, Astro DB, Actions, incremental content |
-| [Markdown and MDX](references/markdown-and-mdx.md) | TOML, remote images, highlighting, heading IDs, SmartyPants, unified and Sätteri |
-| [Images, fonts, and styles](references/images-fonts-and-styles.md) | Responsive images, Sharp, SVG components and optimization, Fonts API |
-| [Security, sessions, and environment](references/security-sessions-and-environment.md) | Typed environment variables, CSP, sessions, cookies |
-| [Adapters and integrations](references/adapters-and-integrations.md) | Netlify, Node, Cloudflare, Vercel, React, Svelte, sitemap, Adapter API |
-| [Configuration, tooling, and APIs](references/configuration-tooling-and-apis.md) | Typed config, programmatic build, host allowlists, logging, background servers |
-| [Starlight](references/starlight.md) | Sidebar generation, locale fallback links, CJK spacing |
+| --- | --- |
+| [Upgrading and breaking changes](references/upgrading-and-breaking-changes.md) | Node.js, Vite, dependencies, compiler validation, whitespace, queued rendering |
+| [Content, data, and Actions](references/content-data-and-actions.md) | Collection loaders, IDs, schemas, live data, storage, Action types, React state, Astro DB |
+| [Images, fonts, and styles](references/images-fonts-and-styles.md) | Responsive images, Sharp, SVG, APNG, image services, fonts, script and style output |
+| [Markdown and MDX](references/markdown-and-mdx.md) | Processors, plugins, highlighting, punctuation, heading IDs, frontmatter, dynamic markup |
+| [Routing, rendering, and caching](references/routing-rendering-and-caching.md) | Redirects, static paths, composable routing, cache providers, incremental builds, i18n, navigation |
+| [Security, sessions, and environment](references/security-sessions-and-environment.md) | CSP, cookies, session storage, environment values, host and origin validation |
+| [Adapters and integrations](references/adapters-and-integrations.md) | Cloudflare, Netlify, Vercel, Node, adapter hooks, prerenderers, frameworks, sitemaps |
+| [Configuration, tooling, and APIs](references/configuration-tooling-and-apis.md) | Configuration helpers, servers, CLI, logging, builds, checking, container rendering |
+| [Starlight](references/starlight.md) | Sidebar autogeneration, default-locale links, Chinese and Japanese spacing |
 
-## Breaking changes first
+## Breaking changes and deprecations
 
-### Astro 7 project checks
+### Runtime and compiler
 
-- Markdown and MDX use Sätteri by default with GFM enabled. Select `unified()`
-  explicitly if the project depends on remark or rehype plugins.
-- Queued rendering is stable and automatic. Remove
-  `experimental.queuedRendering`.
-- Move `cache`, `routeRules`, and `logger` out of `experimental`.
-- Replace `--experimentalJson` with `--json`.
-- Put a custom standard-pipeline handler at `src/fetch.ts`; without that file,
-  Astro uses the normal request pipeline.
+- Astro 7.4.2 requires Node.js 22.23.4 or later. Starting with 7.4.3,
+  the CLI allows Node.js 22.22.0 or later inside WebContainers.
+- Astro 7 uses Vite 8 with Rolldown. Update Vite 7 pins or overrides carried
+  forward from Astro 6; Vite translates `esbuild` and `rollupOptions` settings.
+- The Rust compiler is the default for `.astro` files. Unclosed tags and
+  unterminated attributes are errors. JSX whitespace rules apply by default;
+  insert `{' '}` where a line break between inline elements needs a space.
+- For string dynamic tag names in `.astro`, JSX, and MDX, only the leading valid
+  element name renders. A string starting with no valid name, including an
+  empty string, throws.
+- `astro check` rejects TypeScript 7; its error points to the experimental
+  TypeScript 7.1 workflow using `@astrojs/ts-content-mapper` for `.astro` files.
 
-### Astro 6 project checks
+### Markdown processor migration
 
-- Use Node.js 22 or later.
-- Align pinned dependencies with Vite 7, Shiki 4, and Zod 4. Astro 6.1 warns
-  when top-level Vite 8 is installed.
-- Import Zod from `astro/zod`, not `astro:content`.
-- Move `experimental.csp` to `security.csp`.
-- Move `experimental.fonts` to top-level `fonts`.
-- Replace `experimental.svgo` with `experimental.svgOptimizer` and an
-  optimizer implementation such as `svgoOptimizer()`.
-- Remove `experimental.rustCompiler` when moving to the Astro 7 toolchain,
-  where the Rust compiler is the only compiler.
+Sätteri is the default for Markdown and MDX. Explicitly select `unified()` in
+`markdown.processor` to retain remark or rehype plugins, or port those plugins
+to Sätteri's MDAST or HAST plugin API.
 
-### Removed, deprecated, or superseded forms
+Pass `remarkPlugins`, `rehypePlugins`, `remarkRehype`, `gfm`, and `smartypants`
+to `unified()`. Their top-level `markdown` options are deprecated and will be
+removed in Astro 8.0. Sätteri enables GFM by default; use
+`satteri({ features: { math: true, headingAttributes: true } })` for math and
+heading attributes.
 
-| Avoid | Use |
-|---|---|
-| `output: 'hybrid'` | Default static output and `prerender = false` on runtime routes |
-| `experimental.session` | Stable top-level `session` configuration |
-| `experimental.serializeConfig` | Stable `astro:config/client` and `astro:config/server` |
-| `experimental.responsiveImages` | Stable `image.responsiveStyles` and `image.layout` |
-| `experimental.csp` | `security.csp` |
-| `experimental.fonts` | Top-level `fonts` |
-| `experimental.svgo` | `experimental.svgOptimizer` |
-| `experimental.rawEnvValues` | `experimental.staticImportMetaEnv` |
-| top-level Markdown plugin options | `markdown.processor: unified({ ... })` |
-| `AstroCookies.consume(cookies)` | `cookies.consume()` |
-| SVG `title`, `size`, or `mode` props | `aria-label`, explicit dimensions, inline SVG |
-| React `experimental_withState` helpers | Stable helpers from `@astrojs/react/actions` |
+Dynamic children of MDX `<script>` and `<style>` tags are escaped. Literal
+markup, including markup inserted by remark or rehype plugins, remains raw.
+Use `set:html` to render a trusted dynamic value as raw markup.
 
-## Markdown processor quick reference
+### Configuration migrations
 
-Use unified when existing plugins must keep running:
+| Earlier configuration or API | Migration |
+| --- | --- |
+| `experimental.session` | Remove the flag for stable sessions; configure storage in top-level `session`. |
+| `experimental.svg` | Remove the flag for stable SVG components. |
+| `experimental.serializeConfig` | Configuration imports work without the flag. |
+| `experimental.responsiveImages`, `image.experimentalDefaultStyles` | Remove the flag; use `image.responsiveStyles` and `image.layout`. |
+| `experimental.liveContentCollections` | Remove the opt-in flag for stable live collections. |
+| `experimental.csp` | Move the policy to `security.csp`. |
+| `experimental.cache`, `experimental.routeRules` | Move both settings to the top level. |
+| `experimental.logger` | Move to top-level `logger`; `astro dev --json` selects JSON for one run. |
+| `experimental.queuedRendering.enabled` | Drop the opt-in; queued rendering is stable and enabled by default. |
+| `experimental.svgo` | Replace with experimental `experimental.svgOptimizer`. |
+| `experimental_withState`, `experimental_getActionState` | Use `withState` and `getActionState` from `@astrojs/react/actions`. |
+| Static `AstroCookies.consume(cookies)` | Use instance `cookies.consume()`; the static method remains supported but deprecated. |
 
-```js
-import { defineConfig } from 'astro/config';
-import { unified } from '@astrojs/markdown-remark';
-import remarkToc from 'remark-toc';
+### Asset and adapter contracts
 
-export default defineConfig({
-  markdown: {
-    processor: unified({ remarkPlugins: [remarkToc] }),
-  },
-});
-```
+- The Sharp service throws when rasterizing SVG unless
+  `image.dangerouslyProcessSVG: true` enables it for trusted SVG sources.
+- `getImage()` options require choosing between `widths` and `densities` for
+  responsive variants; remove one from calls passing both.
+- When wrapping `getStaticPaths()` in a custom prerenderer, return
+  `{ paths, metadata }` and preserve `metadata` even if you filter `paths`.
+  Astro uses this and render-result metadata to generate prerendered images;
+  bare paths arrays and bare `Response` results are deprecated and omit that data.
+- A custom `FontProvider` can implement `getFontProperties({ familyName })`
+  returning `{ weights, styles, subsets, formats }`. Astro warns on unavailable
+  configured values; Astro 8 will require the callback for custom providers.
 
-Use Sätteri for its Rust pipeline and native features:
+## Content collections and Actions
 
-```js
-import { defineConfig } from 'astro/config';
-import { satteri } from '@astrojs/markdown-satteri';
+With Astro's base TypeScript template or a custom config, set both
+`compilerOptions.strictNullChecks` and `compilerOptions.allowJs` to `true`.
 
-export default defineConfig({
-  markdown: {
-    processor: satteri({ features: { directive: true } }),
-  },
-});
-```
+For `glob()`, `slug` in frontmatter or JSON overrides the filename-derived ID,
+including IDs with slashes; `generateId` changes generation across a collection.
+`file()` uses an array item's `id` or a top-level object key, treats each
+top-level TOML table as an entry, and accepts an optionally async `parser`.
 
-Sätteri does not execute remark or rehype plugins.
+`retainBody: false` leaves `entry.body` undefined while preserving `entry.filePath`
+and, for Markdown, `entry.rendered.html`. `deferRender: true` renders entries
+when a page renders them; its default is `false`, rendering during content sync.
+`prerenderConflictBehavior` also controls duplicate `glob()` and `file()` IDs:
+`'error'` fails content sync and `'ignore'` suppresses the warning.
 
-## Route caching quick reference
+Define live collections in `src/live.config.ts` with `defineLiveCollection()`.
+Loaders return data at request time through `loadCollection` and `loadEntry`.
+A supplied Zod schema validates and transforms at runtime, and its inferred
+type takes precedence over the loader's type.
 
-Configure the provider and route policies at the top level:
+Configure an adapter and render live-query pages on demand; in static output
+mode, set `export const prerender = false`. Queries return `{ entries, error }`
+or `{ entry, error }`. Use build-time collections for MDX or image optimization.
 
-```js
-import { defineConfig, memoryCache } from 'astro/config';
+Use `ActionInputSchema` from `astro:actions` with `z.input` to infer form inputs.
+Malformed Action JSON returns `400 BAD_REQUEST`; invalid percent-encoding in
+an action name returns `404 NOT_FOUND`.
 
-export default defineConfig({
-  cache: { provider: memoryCache() },
-  routeRules: {
-    '/blog/[...path]': { maxAge: 300, swr: 60 },
-  },
-});
-```
+## Routing, caching, and prerendering
 
-Set a page policy with `Astro.cache.set()` and an endpoint policy with
-`context.cache.set()`. Use `maxAge`, `swr`, and `tags`; invalidate later by tag
-or path. Passing a live content entry to `set()` records an automatic
-invalidation dependency. The memory provider mainly suits the Node adapter;
-platform adapters also expose experimental CDN providers.
+Create `src/fetch.ts` with a default-exported fetch handler or Hono app to
+control the pipeline. Register `astro()` from `astro/hono` after Hono middleware
+that should run before Astro's built-in pipeline.
 
-## Advanced routing quick reference
+For a custom pipeline, register `notFound` before `pages()` to render a custom
+404 page for unmatched routes. The built-in `astro()` handler already does this.
+Propagate the `400 Bad Request` responses from `redirects()` and `actions()`
+for over-encoded paths.
 
-Compose the request pipeline only when the application needs a proxy or
-explicit stage ordering:
+Configure `cache.provider`; use `Astro.cache.set()` in on-demand pages or
+`context.cache.set()` in endpoints for lifetimes and tags. `Astro.cache.set(entry)`
+associates the response with a content entry for invalidation. In an endpoint,
+await `context.cache.invalidate()` with `tags` or `path` to purge responses.
 
-```ts
-import { FetchState, astro } from 'astro/fetch';
+`memoryCache()` skips responses that set cookies through `Astro.cookies` or
+`Astro.session`, and responses with `Vary: Cookie` or `Vary: *`. An empty 404 or
+500 response lets Astro render the corresponding error page on every request.
 
-export default {
-  fetch(request: Request) {
-    const state = new FetchState(request);
-    if (state.url.pathname.startsWith('/api')) {
-      return fetch(new URL(state.url.pathname, 'https://api.example.com'));
-    }
-    return astro(state);
-  },
-};
-```
+For experimental incremental builds, enable `experimental.incrementalBuild`
+and return a data-sensitive `cacheKey` from `getStaticPaths()`. Reuse requires
+both the key and module dependencies to match. Persist `node_modules/.astro/`
+(the default cache directory) between CI builds. A collection entry's optional
+`digest` is an opaque loader token; provide a separate data key if it is absent
+and the page needs caching. Incremental reuse also works with
+`build.concurrency` greater than `1`, including on Cloudflare.
 
-`astro/fetch` and `astro/hono` expose rendering, redirect, session, Action,
-middleware, page, cache, and i18n stages. Cloudflare handlers should also apply
-the adapter's `cf()` helper for bindings, assets, context, and error pages.
+For locales configured as `{ path, codes }`, use `path` in `i18n.defaultLocale`,
+`i18n.fallback`, and `i18n.domains`. On-demand fallbacks use
+`i18n.routing.fallbackType` and preserve query strings; explicit page statuses
+and redirects take precedence.
 
-## Live collections quick reference
+## Security, sessions, and environment values
 
-Define live collections in `src/live.config.ts`. They require an on-demand
-adapter and a custom loader with `loadCollection` and `loadEntry`:
+`security.csp` accepts `true` or a policy object and covers responsive image
+styles. `'unsafe-inline'` suppresses generated hashes for its directive.
+With `security.csp.scriptDirective.strictDynamic`, Astro adds bundled script
+hashes to `script-src` and an import map with integrity data to the page head.
 
-```ts
-import { defineLiveCollection } from 'astro:content';
-import { apiLoader } from './loaders/api-loader';
+Astro validates forwarded host, protocol, and port together against one
+`security.allowedDomains` entry. Forwarded protocols are limited to HTTP(S),
+and applying a forwarded port requires an explicit port match. The Node adapter
+also validates `Host` against `security.allowedDomains`.
 
-const products = defineLiveCollection({
-  loader: apiLoader({ endpoint: process.env.API_URL }),
-});
+For unsafe requests, `security.checkOrigin` applies when `Content-Type` is
+absent or is `application/x-www-form-urlencoded`, `multipart/form-data`, or
+`text/plain`. For Actions and on-demand endpoints it applies regardless of
+whether or where composable `middleware()` is registered.
 
-export const collections = { products };
-```
+Set `session: false` to opt out. Astro excludes session runtime and dependencies
+from the SSR bundle when no driver is wired. A session cookie must contain a
+UUID before its value is used as a storage key. Partitioned cookies require
+`secure: true`; cross-site iframe use typically also sets `sameSite: 'none'`.
 
-Query with `getLiveCollection()` or `getLiveEntry()` and inspect the returned
-`error`. Live collections are not persisted by the Content Layer and do not
-support runtime MDX or image optimization. `render(entry)` requires a loader-
-supplied `rendered` property.
+An `astro:env` server secret stays out of client bundles and the generated
+server build. With `experimental.staticImportMetaEnv`, private `import.meta.env`
+values are inlined as strings; use `process.env` for runtime reads.
 
-## Fonts quick reference
+## Images and fonts
 
-Configure fonts at the top level. Provider assets are downloaded and served
-locally:
+Set `image.layout` to `'constrained'`, `'fixed'`, or `'full-width'`; override it
+with the `layout` prop on `<Image>` or `<Picture>`. `priority` sets eager loading,
+synchronous decoding, and high fetch priority. Responsive styles use
+`@layer astro.images`, so unlayered or higher-priority declarations can override.
 
-```js
-import { defineConfig, fontProviders } from 'astro/config';
+Remote image optimization follows up to 10 redirects, with every URL checked
+against `image.domains` or `image.remotePatterns`. Render `.apng` imports with a
+native `<img>` to preserve animation; Astro image components reject APNG sources.
 
-export default defineConfig({
-  fonts: [{
-    provider: fontProviders.google(),
-    name: 'Roboto',
-    cssVariable: '--font-roboto',
-    weights: [400, 700],
-  }],
-});
-```
+Use `image.service.build` for dev and prerendered pages, and
+`image.service.runtime` for deployed on-demand pages and the image endpoint.
+The minimum supported Sharp version is `0.35.4`.
 
-Use `<Font>` to apply or preload a family. Read generated URLs from `fontData`
-in `astro:assets`. Repeat a matching family declaration to merge selected
-non-Cartesian weight and style combinations.
+Register fonts in top-level `fonts`. Render `Font` from `astro:assets` in the
+head with the configured `cssVariable`, then use that variable in CSS.
+With `fontProviders.local()`, supply faces through `options.variants` and `src`;
+Astro tries to infer omitted weight and style. `<Font preload>` filters match
+every field in at least one filter and can select a narrower variable-weight range.
 
-## Security and session quick reference
+## Adapters, CLI, and diagnostics
 
-Enable stable CSP with:
+Cloudflare uses `workerd` for dev, prerendering, and production. Use
+`cloudflare:workers` for bindings when migrating from `Astro.locals.runtime`.
+In custom Worker fetch handlers, return any asset response from `cf()` before
+the Astro pipeline, then call `finalize(state, response)` to apply cookies and
+Cloudflare CDN cache defaults. Cloudflare's Hono middleware applies these headers.
 
-```js
-import { defineConfig } from 'astro/config';
+Use `astro dev --background` or `astro preview --background` to detach after
+readiness; manage the server with the corresponding `status`, `logs`, and `stop`
+subcommands. `--ignore-lock` starts untracked foreground instances even when
+agent detection would select background mode; explicit `--background` still
+conflicts. Detected agents on Windows default to foreground mode.
 
-export default defineConfig({
-  security: { csp: true },
-});
-```
+Use top-level `logger` for logging destinations, `logHandlers.compose()` for
+combined console and JSON output, and `AstroRuntimeLogger` for runtime types.
+Errors after streaming begins reach the configured logger as one `error` record.
 
-Astro hashes managed inline scripts and styles. Runtime pages use response
-headers; prerendered pages need adapter static-header support for directives a
-meta element cannot represent.
+`astro build --timings` prints integration, Markdown, highlighting, and image
+work timings. Experimental `parallelPrerender` uses all CPU cores minus one
+or a configured worker count; each worker honors `build.concurrency` separately.
+Adapters with their own prerenderer, including Cloudflare, ignore this flag.
 
-Import declared secrets from `astro:env/server`. Prefer `astro:env` to direct
-`import.meta.env` access when validation, client/server separation, or bundle
-secrecy matters.
-
-Sessions are available through `Astro.session` or context `session`. Type known
-keys by augmenting `App.SessionData`. For cookie-less clients, call
-`session.load(id)` and return `session.sessionId`; set `session: false` when the
-application does not use sessions.
-
-## Image and SVG checks
-
-- Configure responsive layouts through `image.layout` and
-  `image.responsiveStyles`; component values override global defaults.
-- `priority` applies eager loading, synchronous decoding, and high fetch
-  priority.
-- Remote image redirects stop after ten hops, and every hop must be allowlisted.
-- SVG rasterization is disabled by default. Enable `dangerouslyProcessSVG`
-  only for trusted sources.
-- Imported SVG components are inline. Use `SvgComponent` from `astro/types`
-  when passing them through typed APIs.
-- Use `experimental.svgOptimizer` with `svgoOptimizer()` for build-time SVG
-  component optimization.
-
-## Tooling checks
-
-- Protect dev and preview servers with `server.allowedHosts` or
-  `--allowed-hosts`.
-- Use `mergeConfig()` and `validateConfig()` for integration-style
-  programmatic configuration.
-- `build(config, options)` accepts `devOutput` and `teardownCompiler`.
-- `astro dev --background` and `astro preview --background` detach after
-  readiness; manage them with `status`, `logs`, and `stop` subcommands.
-- Use `astro dev --ignore-lock` only for an unmanaged parallel foreground
-  server; it cannot combine with background or forced mode.
-- Configure top-level `logger` with JSON, console, composed, or custom
-  entrypoint handlers.
+`astro check` exits with code `1` for missing `@astrojs/check` or `typescript`
+and reports the original error if the installed checker fails to load. Piped
+output retains the result summary; an early pipe close exits with code `1`.

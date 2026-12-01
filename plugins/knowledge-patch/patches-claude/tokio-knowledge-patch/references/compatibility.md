@@ -1,60 +1,96 @@
 # Compatibility and upgrade floors
 
-## Rust and dependency floors
+## Toolchain and dependency requirements
 
-- Tokio 1.39.0 raises the minimum supported Rust version to 1.70.
-- Tokio 1.48.0 raises it to Rust 1.71.
-- Tokio 1.53.0 still targets Rust 1.71, but its Windows signal implementation
-  accidentally used a newer `OnceLock::wait`. Use 1.53.1 when building signal
-  support on Windows with the minimum toolchain.
-- `tokio-util` and `tokio-stream` have independent floors; see
-  [tokio-util-and-stream.md](tokio-util-and-stream.md).
+### Tokio compiler and platform dependency floors
 
-## Patch-release selection
+*Tokio; batch `2026-10-tokio-rs-tokio-release-notes`.*
 
-- Tokio 1.42.0 unsafely clones `Send` but `!Sync` broadcast values without
-  synchronization. Require at least 1.42.1 for channels carrying such values.
-- Tokio 1.43.2 fixes a process panic after a spurious pidfd wakeup. Version
-  1.43.3 makes a `broadcast::Sender` constructed without receivers report
-  closed, and 1.43.4 corrects drained `mpsc::Receiver::try_recv` behavior after
-  explicit closure.
-- Tokio 1.45.1 disables time-based metrics on `wasm32-unknown-unknown`, fixing a
-  1.45.0 regression that could make valid `Instant::now()` calls panic.
-- Require Tokio 1.46.1 if hooks read `TaskMeta::spawned_at` for tasks made with
-  `tokio::spawn`; 1.46.0 records the wrong location for that path.
-- Tokio 1.47.2 fixes `join!` and `try_join!` macro hygiene. Version 1.47.4 fixes
-  `recv_many` panicking with a nonempty destination on a closed channel.
-  Version 1.47.5 fixes mpsc length underflow, receiver wakeups after permit
-  release, closed-channel results with outstanding permits, and zero-reader
-  `RwLock` limits.
-- Tokio 1.51.1 fixes semaphore reopening after forgotten permits, surfaces
-  Linux UDP pending errors, and closes a descriptor leak when a cancellable
-  io_uring open is cancelled.
-- Tokio 1.52.0 can hang `spawn_blocking` through its sharded blocking queue.
-  Require at least 1.52.1, which reverts that queue.
-- Tokio 1.53.1 restores minimum-toolchain Windows signal builds and fixes a
-  cancellation-versus-insertion race in the unstable alternate timer.
-- When a `before_park` callback can schedule work, use at least 1.51.4 on the
-  1.51 line or 1.52.4 on the 1.52 line so the runtime does not skip the driver.
+Tokio 1.54 raises its minimum supported Rust version to 1.85. Upgrade the toolchain before moving to the 1.54 line.
 
-## Target support
+*Tokio; batch `1.39.0`.*
 
-- Filesystem configuration is enabled for WASI from 1.41.0.
-- Networking supports Haiku from 1.43.0 and Cygwin from 1.46.0. Android pipe
-  options gain `read_write` in 1.46.0.
-- Networking supports `wasm32-wasip2`, and Hurd gains `get_peer_cred`, from
-  1.51.0.
-- Tokio 1.53.0 adds NuttX networking, FreeBSD `UCred::pid`, QNX peer
-  credentials through `getpeereid`, and unstable task dumps on s390x.
+Tokio 1.39 requires Rust 1.70 or later. It also moves to Mio 1 and `windows-sys` 0.52.
 
-## Unstable configuration and compatibility
+*Tokio; batch `1.48.0`.*
 
-- The unstable H2 metrics-histogram option and histogram API renames in 1.41.0
-  require affected configuration code to be updated.
-- The experimental alternate multi-threaded runtime is removed in 1.45.0.
-- `runtime::Builder::build_local` takes `LocalOptions` by value from 1.46.0.
-- From 1.48.0, select `taskdump` and `io_uring` with Cargo features instead of
-  the former custom `--cfg` flags.
-- io_uring is opportunistic: from 1.49.0 Tokio disables the backend after
-  `EPERM`, and each filesystem operation still needs support in the pinned
-  Tokio release.
+Tokio 1.48 requires Rust 1.71 or later. Its Windows dependency moves to `windows-sys` 0.61.
+
+### tokio-util compiler and Tokio dependency floors
+
+The minimum Rust version rose to 1.56 in `tokio-util` 0.7.8, 1.63 in 0.7.11, 1.70 in 0.7.12, and 1.71 in 0.7.17. Version 0.7.18 requires Tokio 1.44.0 or later.
+
+*tokio-util; batch `2026-10-tokio-release-notes`.*
+
+`tokio-util` 0.7.20 requires Rust 1.85 or later.
+
+### Minimum Rust versions
+
+`tokio-stream` 0.1.13 requires Rust 1.56, 0.1.15 requires Rust 1.63, and 0.1.16 requires Rust 1.70.
+
+## Cargo features
+
+### Cargo features when migrating from 0.2
+
+Tokio 0.3 consolidates `rt-core` and `rt-util` into `rt`, renames `rt-threaded` to `rt-multi-thread`, and consolidates `tcp`, `udp`, `uds`, and `dns` into `net`. Use those feature names when moving a 0.2 manifest to 1.x.
+
+### Cargo features for unstable subsystems
+
+*Tokio; batch `1.48.0`.*
+
+Select the unstable task dump and io_uring support with the `taskdump` and `io-uring` Cargo features. Continue building with `RUSTFLAGS="--cfg tokio_unstable"`.
+
+```toml
+[dependencies]
+tokio = { version = "1.48", features = ["rt", "taskdump", "io-uring"] }
+```
+
+### All-features builds
+
+*Tokio; batch `2026-10-tokio-rs-tokio-release-notes`.*
+
+Tokio 1.54 can build with `--all-features` while `tokio_unstable` is unset.
+
+## Upgrade fixes
+
+### Upgrading within the 1.39 line
+
+*Tokio; batch `1.39.0`.*
+
+Tokio 1.39.0 was yanked, and 1.39.1 reverted its buggy timer-wheel change. Use 1.39.3 to also pick up the fix for `select!` expressions that rely on temporary lifetime extension in 1.39.2 and the restoration of Unix abstract-namespace socket support in 1.39.3.
+
+### WebAssembly regression fixed in 1.45.1
+
+*Tokio; batch `1.45.0`.*
+
+Use 1.45.1 or later on `wasm32-unknown-unknown`. The patch disables time-based metrics on that target to prevent the `Instant::now()` panics introduced in 1.45.0.
+
+### Blocking-pool hang fixed in 1.52.1
+
+*Tokio; batch `1.52.0`.*
+
+Tokio 1.52.0 can hang in `spawn_blocking` because of its sharded blocking queue. Use 1.52.1 or later on the 1.52 line for the fix.
+
+### Windows minimum Rust version restored in 1.53.1
+
+*Tokio; batch `1.53.0`.*
+
+Use 1.53.1 when building Windows signal support with Tokio’s minimum supported Rust version. The 1.53.0 Windows signal handler used `OnceLock::wait`, which requires a newer compiler.
+
+## WebAssembly targets and features
+
+### WebAssembly runtime features
+
+Tokio 1.21 stabilizes `sync`, `macros`, `io-util`, `rt`, and `time` on WebAssembly. Tokio 1.38 adds `rt-multi-thread` support for the threaded WASI Preview 1 target then named `wasm32-wasi-preview1-threads`.
+
+### Filesystem support on WASI
+
+*Tokio; batch `1.41.0`.*
+
+The filesystem target gate now includes WASI. In a WASI build with `--cfg tokio_unstable`, enable Tokio's `fs` feature to compile `tokio::fs`.
+
+### Emscripten support
+
+*Tokio; batch `2026-10-tokio-rs-tokio-release-notes`.*
+
+Tokio 1.54 supports the `wasm32-unknown-emscripten` target, including JavaScript Promise Integration (JSPI).

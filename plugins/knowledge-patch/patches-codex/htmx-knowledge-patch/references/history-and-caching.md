@@ -1,74 +1,17 @@
 # History and Caching
 
-Use this reference when pushing URLs, restoring history, controlling snapshots,
-or serving both complete pages and fragments from one URL.
+## Full-page history restoration
 
-## History restoration
+On a history cache miss, the restoration request carries `HX-History-Restore-Request: true` and expects a full page. If the server uses `HX-Request` to choose between a full page and a fragment, set `htmx.config.historyRestoreAsHxRequest = false` to omit `HX-Request` from restoration requests. [History support](https://htmx.org/docs/#history)
 
-### Serve a complete document after a cache miss
+## Separate GET cache entries
 
-Every pushed URL must be able to return a complete document. When the local
-history cache misses, htmx sends `HX-History-Restore-Request: true` and expects
-the response needed to restore the page.
+When you cannot set `Vary: HX-Request`, set `htmx.config.getCacheBusterParam = true` to make htmx GETs use separate cache entries from browser navigations to the same URL. htmx appends `org.htmx.cache-buster=<target-id>` to the GET URL. [Caching](https://htmx.org/docs/#caching) · [Configuration reference](https://htmx.org/reference/#config)
 
-Ordinary fragment negotiation based on `HX-Request` can interfere with that
-restore. Disable that request identity during restoration with:
+## Client and server cache bypass
 
-```js
-htmx.config.historyRestoreAsHxRequest = false;
-```
+The `no-cache` extension bypasses client caches and sends an `hx-no-cache` request header that the server can use to bypass its cache. [no-cache](https://github.com/craigharman/htmx-ext-no-cache/blob/master/README.md)
 
-Use `refreshOnHistoryMiss` instead when the desired fallback is a hard browser
-refresh.
+## Server-backed history restoration (November 2025 roadmap)
 
-## Snapshot safety
-
-### Keep sensitive or unsuitable pages out of history storage
-
-Place `hx-history="false"` anywhere in the current document or in a loaded
-fragment to keep that URL out of the `localStorage` history cache. A later
-restoration fetches the URL from the server rather than using a stored
-snapshot.
-
-### Keep a custom history element stable
-
-When using a custom `hx-history-elt`, include it on every page involved in
-history navigation. Restoration depends on that element remaining available
-across pages.
-
-### Undo temporary DOM mutations before saving
-
-Third-party code can leave transient DOM changes that should not be preserved
-in a snapshot. Handle `htmx:beforeHistorySave` to undo those mutations before
-an allowed snapshot is stored.
-
-## Full-page and fragment cache variants
-
-### Vary on `HX-Request`
-
-If a URL returns complete HTML when `HX-Request` is absent and a fragment when
-it is present, responses represent distinct cache variants. Send:
-
-```http
-Vary: HX-Request
-```
-
-Generate distinct ETags for the complete-document and fragment variants as
-well.
-
-### Use a cache-buster when varying is unavailable
-
-If an intermediary cache cannot vary on `HX-Request`, enable:
-
-```js
-htmx.config.getCacheBusterParam = true;
-```
-
-htmx GET requests then carry an `org.htmx.cache-buster` target parameter,
-separating them from ordinary browser requests to the same URL.
-
-## Related extension
-
-The `no-cache` extension addresses a different cache-control need: forcing a
-fresh request and signaling a cooperating server. See
-[Extensions and security](extensions-and-security.md#client-and-server-cache-bypass).
+The roadmap replaces default DOM snapshots with a network request on history restoration, so pushed URLs must serve restorable content. Local snapshot caching is planned as an opt-in extension. [History restoration](https://htmx.org/essays/the-fetchening/#no-locally-cached-history)

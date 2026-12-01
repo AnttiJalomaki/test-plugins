@@ -10,215 +10,208 @@ metadata:
 
 # Posti / Matkahuolto merchant shipping
 
-Load this skill when implementing or reviewing Posti or Matkahuolto merchant
-shipping integrations, including pickup-point discovery, shipment creation,
-labels, delivery estimates, labelless sending, tracking, or authentication.
-
-Keep the two providers and their API families distinct. In particular, Posti's
-versioned merchant gateway, Posti's separate service-account OAuth flow, Posti
-Tracking API v7, and Matkahuolto's XML interfaces use different hosts,
-credentials, payloads, and response conventions.
+Load this skill when integrating merchant access, pickup-point selection,
+Matkahuolto shipments and labels, carrier tracking, or Posti delivery estimates
+and labelless sending. Use the references for request examples, field mappings,
+product codes, event codes, and error handling.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Interface Hub and access](references/interface-hub-and-access.md) | Matkahuolto agreements, credentials, XML labels, EDI, test behavior, pickup-point data, and embedded tracking |
-| [Matkahuolto pickup points](references/matkahuolto-pickup-points.md) | Office-search endpoint, request defaults, filters, reply fields, CSV behavior, and errors |
-| [Matkahuolto shipments and tracking](references/matkahuolto-shipments-and-tracking.md) | Shipment XML, routing, products, labels, customs, dangerous goods, replies, errors, and tracking |
-| [Posti merchant services](references/posti-merchant-services.md) | Gateway authentication, pickup points, delivery estimates, labelless sending, and API errors |
-| [Posti Tracking API v7](references/posti-tracking-v7.md) | Authentication, lookup aliases, generic search, paging, response schemas, events, and reservations |
+| [Matkahuolto Interface Hub and access](references/interface-hub-and-access.md) | Agreement, credentials, customer ID, support, test and production behavior |
+| [Matkahuolto pickup points](references/matkahuolto-pickup-points.md) | Live or periodic lookup, XML requests, filters, returned types, CSV layout, errors |
+| [Matkahuolto shipments and tracking](references/matkahuolto-shipments-and-tracking.md) | Removals, shipment operations, routing, payers, products, labels, parcels, customs, dangerous goods, tracking |
+| [Posti merchant services](references/posti-merchant-services.md) | TLS change, gateway and service-account access, pickup points, estimates, occupancy, labelless codes |
+| [Posti Tracking API v7](references/posti-tracking-v7.md) | Lookup, search keys, pagination, restrictions, localization, statuses, units, events, freight, reservations |
 
-## Critical compatibility rules
+## Removals and compatibility changes
 
-### Keep Posti credential profiles separate
+Matkahuolto shipment version 2.24 removed cash-on-delivery fields,
+shipment-root ADR codes, and special handover fields. Earlier removals include
+special handling `K03` in 2.15 and obsolete products `10`, `70`, and `72` in 2.22.
+Use `VA` with `DangerousGoodsRow` or `LQ` for limited quantities in place of
+legacy ADR code `E01`.
 
-For the versioned Posti gateway, exchange `client_id` and `client_secret` as
-form fields at `https://gateway-auth.posti.fi/api/v1/token`, then send the
-bearer token on all operations.
+The Posti TLS certificate replacement covers `oauth.posti.com` and
+`oauth.posti.fi`. Deployments using those hosts should review their TLS
+configuration. `oauth2.posti.com` is unaffected.
 
-The separate Posti service-account flow requires a Posti contract and an
-account obtained through customer service. It uses HTTP Basic authentication
-with `accountname:secret` at `https://oauth2.posti.com/oauth/token`; QA and UAT
-use `oauth2.barium.posti.com`.
+Posti Tracking API v7 has documented schema and prose discrepancies:
 
-Service-account tokens expire after one hour by default. Five invalid logins
-lock the account for one hour. Installations using `oauth.posti.com` or
-`oauth.posti.fi` must account for the replaced TLS certificate;
-`oauth2.posti.com` needs no certificate-related change.
+- Both `keys` schemas encode the entire selector list as one enum value.
+  Generated validators may reject the documented selector syntax.
+- The schema permits `limit` values from 1 to 1000, while the prose states
+  a hard cap of 100 shipments. Use limits of at most 100 when testing for
+  the end of results.
+- `combined=true` merges records for the same logical shipment; the spec
+  warns that combining can produce incorrect results when paginating.
 
-### Do not send fields removed from Matkahuolto shipment XML 2.24
+## Matkahuolto access and test behavior
 
-Do not send COD fields, shipment- or root-level ADR codes, or special-handover
-fields. Place dangerous-goods data at parcel level in `DangerousGoodsRow`.
+A valid parcel-services agreement is required to integrate. Merchants with
+an agreement request free testing and production API credentials through the
+online form, which is also the route for requesting a customer ID.
+Merchants with an agreement and customer ID can contact technical support
+for user-interface or XML-interface questions; the access reference has the links.
 
-Replace the old `E01` ADR special-handling code with `VA` or `LQ`.
+The test endpoint returns replies in the expected format and leaves submitted
+consignments unprocessed. Move to production by changing the endpoint URL.
 
-### Account for Posti Tracking API schema defects
+Shipment data can be sent by API call or file transfer; EDI messages can use
+XML or CSV. Include sender and recipient details and collect at least one
+recipient contact for arrival notifications: a mobile phone number or email.
 
-The generic `keys` parameter's OpenAPI schema encodes its entire choice list as
-one enum string, and the path form contains malformed
-`!delivery_groupsequence`. Generated clients may need this parameter corrected
-to follow the prose contract.
+## Matkahuolto pickup-point selection
 
-The tracking specification declares error statuses without bodies and places
-the typed success payload under `default`, rather than an explicit 2xx status.
-Status-based client generators may need an override for `SearchResponseDto` or
-`ReservationStatusesResponseDto`.
+Query the pickup-point API live or download its data periodically, for example
+daily, into the store database for customer-facing selection.
+POST an `MHSearchOfficesRequest` XML body to
+`https://extservices.matkahuolto.fi/noutopistehaku/public/v2/searchoffices`.
+Use `Content-Type: application/xml` or `text/xml`; the customer number in
+`Login` must be enabled for the service.
 
-None of the 48 component schemas declares required properties. Consumers must
-tolerate absent fields.
+An address search requires `PostalCode` or `City` and accepts `StreetAddress`.
+`Country` defaults to `FI`; the other defaults are `ResponseType=XML`,
+`MaxResults=5`, and `Coordinates=N`. Set `Coordinates` to `Y` for coordinates.
+For a known point, the documented ID-only request uses `<Id>8002</Id>` in the
+same envelope, omits address fields, and returns a single office.
 
-### Treat tracking pagination conservatively
+`OfficeType` supports locker, outdoor-locker, terminal, parcel-point,
+safe-delivery, and limited-quantity dangerous-goods filters. An unrecognized
+value returns all types. The reference gives every filter and returned type.
+The office `Id` is used for shipment routing; `ShopId` is its internal code.
+CSV samples preserve empty columns and use semicolon-delimited rows;
+distance and coordinate examples use decimal commas.
 
-Posti Tracking API v7 declares `limit` as 1–1000 with a default of `100`, while
-the operation text separately warns of a hard 100-shipment return limit.
-Follow returned counts and test paging semantics. `combined=true` is typed as a
-string and is explicitly warned not to work reliably with pagination.
+## Matkahuolto shipment creation and routing
 
-## Matkahuolto quick reference
+Post a raw `MHShipmentRequest` body as `text/xml` to
+`https://extservices.matkahuolto.fi/mpaketti/mhshipmentxml`, or use the test URL
+`https://extservicestest.matkahuolto.fi/mpaketti/mhshipmentxml`.
+Put `UserId`, `Password`, and `Version` at the root before `Shipment` elements.
+`UserId` is the account number without leading zeros. The v2.24 specification's
+examples use wire `Version` `2.0`.
 
-### Choose the integration surface
+`ShipmentType` is `N` for normal (the documented default), `A` for activation-code
+shipments, or `R` for returns. `MessageType` is `N` to create, `C` to change,
+or `D` to delete. Leave `ShipmentNumber` blank on creation for service assignment.
+Required shipment fields also include `Weight`, `Packages`, `SenderId`,
+`ReceiverName1`, `ReceiverPostal`, `ReceiverCity`, and `ProductCode`.
 
-- Submit XML label requests with HTTP POST over HTTPS; unencrypted HTTP is
-  rejected. A successful XML response contains the reply and an address-label
-  PDF.
-- Integrate pickup points through the real-time API or periodically download
-  the dataset into the store's database, such as once daily.
-- Send shipment information by API or file transfer. EDI messages may be XML
-  or CSV.
-- Display Matkahuolto tracking data directly in the store, in addition to the
-  recipient-facing Track & Trace service.
+Use `DD.MM.YYYY` for `ShipmentDate` and a decimal point for `Weight` in kg
+and shipment-level `Volume` in m³. A shipment has a maximum of five parcels.
+If supplying `ShipmentNumber`, add a `ShipmentRow` with the corresponding
+`PackageId` for each parcel. The v2.24 table labels parcel-level `Volume`
+with `kg`, leaving that field's intended unit unclear.
 
-The test environment returns correctly formatted responses but does not
-process consignments. Production activation only requires changing the contact
-address.
+For pickup-point delivery, send the selected office's `Id` and `Name` as
+`DestinationPlaceCode` and `DestinationPlaceName`. Put notification contacts
+in `ReceiverContactNumber` and `ReceiverEmail`.
+`PayerCode` selects `S`, `R`, or `O`; always supply the corresponding payer
+account in `SenderId`, `ReceiverId`, or `PayerId`.
 
-### Search pickup points
+Send the numeric product code in `ProductCode`. Keep products `30`, `58`,
+`81`, `91`, and `96` out of consumer checkout. The shipment reference provides
+all product mappings and checkout names, plus separate pickup and delivery
+payers, post-box routing, special handling, customs, and dangerous-goods rows.
 
-POST `MHSearchOfficesRequest` to:
+## Matkahuolto labels and shipment replies
 
-```text
-https://extservices.matkahuolto.fi/noutopistehaku/public/v2/searchoffices
-```
+`DocumentType` defaults to an A5 label. Send `10X15` for a 100 × 150 mm label
+or `NO` to suppress the label. With multiple `Shipment` elements in one
+version-`2.0` request, `MHShipmentReply` puts all labels into a single
+Base64-encoded `ShipmentPdf`. The reply examples spell the filename `PdfName`.
 
-Use `Content-Type: application/xml` or `text/xml`. `Login` is the registered
-customer number. Address search requires `PostalCode` or `City`; use `Id` to
-look up one known office.
+Read `ShipmentNumber` and `SenderReference` from each reply `Shipment`;
+activation-code shipments also return `ActivationCode` inside that element.
+Read `ErrorNbr` and `ErrorMsg` at reply level and inside any `Shipment` element.
+For a delete (`MessageType=D`), the error-shaped reply with `ErrorNbr=0`
+confirms success.
 
-Defaults are `Country=FI`, `ResponseType=XML`, `MaxResults=5`, and
-`Coordinates=N`. The legacy `/noutopistehaku/public/searchoffices` address runs
-the same search but URL-encodes the response.
+## Matkahuolto storefront tracking
 
-### Submit shipments
+A merchant can display carrier-provided tracking on its storefront.
+Use HTTP Basic authentication with tracking credentials to GET
+`https://extservices.matkahuolto.fi/mpaketti/public/tracking` for your own
+shipments; the reference also gives the test URL.
+Send up to ten comma-separated shipment or parcel identifiers in `ids`,
+or supply at least one date-time bound, `from` or `to`.
+A request without these selectors fails with HTTP 400.
+XML is the default response; send `Accept: application/json` for JSON.
 
-Send `MHShipmentRequest` XML with `Content-Type: text/xml` to:
+Preserve leading zeroes in event codes `02` and `08`. Distinguish delivery
+to the point (`47`), receipt at the point (`48`), and readiness for customer
+collection (`50`). A valid query with no matching events returns an empty result.
 
-```text
-https://extservices.matkahuolto.fi/mpaketti/mhshipmentxml
-```
+## Posti authentication
 
-Use the `extservicestest` host for testing. `UserId` is the supplied account
-number without leading zeroes. A request may contain multiple `Shipment`
-elements, and their labels are returned in one PDF.
+For API version 2026-04.0, use `https://gateway.posti.fi/2026-04`; support runs
+through 2029-04-30. POST gateway credentials as form fields to
+`https://gateway-auth.posti.fi/api/v1/token`, then send the returned token as
+`Authorization: Bearer <access_token>` on gateway requests.
 
-The mandatory shipment fields are shipment/message type, weight, package
-count, sender account, receiver name/postal code/city, and product code. Empty
-`ShipmentNumber` asks the service to allocate one. Dates use `DD.MM.YYYY`,
-counts are integers, and decimal values use a dot.
+A service account requires a carrier contract. Its token endpoint takes the
+account username and password via HTTP Basic, plus `grant_type=client_credentials`.
+Use `https://oauth2.posti.com/oauth/token` in production and
+`https://oauth2.barium.posti.com/oauth/token` for both QA and UAT.
+A token can cover multiple services authorized for the account and defaults
+to a one-hour lifetime. Five invalid login attempts trigger a one-hour lockout.
+Incorrect credentials or an account lockout return HTTP `401` with `Bad credentials`.
 
-Always represent the payer account with `SenderId`, `ReceiverId`, or `PayerId`.
-`PayerCode` is `S`, `R`, or `O`; `O` makes `PayerId` mandatory.
+## Posti pickup points, estimates, and labelless sending
 
-### Query tracking
+POST JSON to `/pickuppoints` with `searchCriteria` and an optional top-level
+integer `limit`. Search supports address, free text, bounding box, and radius.
+The radius example puts `coordinates` and `radius` inside `searchCriteria.location`;
+the schema also declares both directly under `searchCriteria`.
+Set `searchCriteria.parcelLocker` to `true` for lockers. To exclude outdoor
+lockers, put `"serviceFilters": {"outdoorLocker": false}` inside `searchCriteria`.
 
-GET `https://extservices.matkahuolto.fi/mpaketti/public/tracking` with HTTP Basic
-authentication. Supply either `ids`, a comma-separated list of at most ten
-shipment or parcel IDs, or `from`/`to` date-time input. XML is the default;
-`Accept: application/json` selects JSON.
+Search, listing, and single-point lookup all return a `pickupPoints` array.
+For country-list pagination, pass the returned `pagingContinuationToken`
+as a query parameter of the same name to fetch the next page.
+Use `availability.openingHours` and `availability.exceptions` for hours,
+or `availability.humanReadableOpeningHours` when supplied.
 
-A valid query with no matching events returns an empty message rather than an
-error.
+Add top-level `extensions.estimate` to search for each point's delivery estimate;
+it requires `time`, `origin` with `postcode` and `countryCode`, and `product`
+with a string `code`. Add `"extensions": {"averageLockerOccupancyRate": true}`
+to request average locker occupancy; returned rate and description can be null.
 
-## Posti merchant quick reference
+For standalone estimates, POST JSON to `/estimate` with an `estimate` object
+containing `time`, `origin`, `destination`, and `product`. Both locations require
+`countryCode`; the product requires a string `code`. Read the nullable date-time
+from `estimates[].time`.
 
-### Authenticate to the versioned gateway
+POST `/labelless` with `searchCriteria.trackingNumber` to request a sending code.
+Optional `validation.noEdiCheck` is a nullable boolean with declared default `false`.
+Use `GET /labelless/{trackingNumber}` for an existing code, or
+`GET /labelless/shipment/{sendingCode}` to look up a shipment by code.
 
-The merchant specification identifies API version `2026-04.0`, with production
-base URL `https://gateway.posti.fi/2026-04` and LTS support through 2029-04-30.
-Every operation requires a bearer token.
+## Posti tracking lookup and response handling
 
-```http
-POST /api/v1/token HTTP/1.1
-Host: gateway-auth.posti.fi
-Content-Type: application/x-www-form-urlencoded
+Tracking uses `https://api.posti.fi` with shipment lookups under
+`/tracking/7/shipments`. The tracking spec declares OAuth 2.0 client credentials
+with token URL `/tracking/oauth/token` on that host.
+GET lookups support tracking numbers, references, order numbers, freight
+waybills and goods-item IDs, parcel errand codes, and consignment numbers.
 
-grant_type=client_credentials&client_id=CLIENT_ID&client_secret=CLIENT_SECRET
-```
+Use `GET /find/{keyword}` under the shipment prefix for one 3–60-character
+keyword, or `GET /find` with the required `keywords` query array of 1–100 unique
+strings. `keys` defaults to `all`; `!` excludes a key or group.
+Pagination uses `start` (default `0`) and `limit` (default `100`). According
+to the prose, a page shorter than the requested limit indicates exhaustion;
+a full page can have more results.
 
-### Search and retrieve pickup points
+Results have separate `parcelShipments` and `freightShipments` arrays, including
+single-identifier lookups. Select localized text by language key and allow
+missing translations. Response properties have no required-field lists;
+some are explicitly marked `access: internal`.
+For parcels, read primary state from `status.code`, return or customs progress
+from `additionalStatus.code`, and classification from `expeditionType`.
 
-POST `/pickuppoints` with required `searchCriteria`. Supported searches are
-street/postcode location, coordinate and radius, rectangle, free text, and
-parcel locker. `Accept-Language` defaults to `fi` and accepts `fi`, `sv`, `da`,
-`en`, `et`, `lv`, or `lt`; `X-Posti-LogisticsId` is optional.
-
-Use GET `/pickuppoints/{id}` or
-`/pickuppoints/{countryCode}/{pupCode}` for targeted lookup. GET
-`/pickuppoints/{countryCode}` lists points and returns a reusable
-`pagingContinuationToken`.
-
-### Request estimates and labelless codes
-
-POST `/estimate` with required `time`, origin, destination, and product inside
-an `estimate` object. The response is an `estimates` array whose delivery
-`time` may be null.
-
-POST `/labelless` with a tracking number to obtain a sending code;
-`validation.noEdiCheck` is optional and defaults to `false`. GET
-`/labelless/{trackingNumber}` performs the same lookup, and GET
-`/labelless/shipment/{sendingCode}` resolves the code back to shipment data.
-
-Request objects declare `additionalProperties: false`; omit undeclared JSON
-fields. Error objects always require `errorCode`, `message`, and `details`, even
-when `details` is null.
-
-## Posti Tracking API v7 quick reference
-
-Use base URL `https://api.posti.fi/tracking/7`. Every operation inherits an
-OAuth 2.0 client-credentials scheme with token URL `/tracking/oauth/token`.
-Send the bearer token and request either ordinary JSON or
-`application/vnd.tracking.api.v1+json`.
-
-Use dedicated identifier paths when appropriate, or GET
-`/tracking/7/shipments/find` with a required `keywords` array of 1–100 unique
-strings. GET `/tracking/7/shipments/find/{keyword}` accepts one value of 3–60
-characters.
-
-All shipment searches support `lastModified`, `type=ANY|FREIGHT|PARCEL`,
-`order=ASC|DESC`, response-unit selectors, `start`, and `limit`. Restricted GET
-`/tracking/7/shipments/event/date` searches events in an interval where `from`
-is inclusive and `to` is exclusive.
-
-`SearchResponseDto` has independent `freightShipments` and `parcelShipments`
-arrays. Quantity query selectors use long unit names, while response objects
-use abbreviated units.
-
-Restricted GET `/tracking/7/reservations/status` requires delivery-window
-`from`/`to`, destination `country`, and a `postcode` array. Array examples are
-comma-separated strings even though the schemas do not declare custom
-serialization; verify serialization when bypassing a generated client.
-
-## Review checklist
-
-- Verify the provider, API family, base host, credential profile, and content
-  type before comparing request fields.
-- For Matkahuolto, keep pickup-point defaults, shipment XML conventions, and
-  tracking response selection explicit.
-- For Posti merchant APIs, reject undeclared JSON properties and preserve
-  required error fields even when `details` is null.
-- For Posti Tracking API v7, tolerate absent response fields and review
-  generated handling of `keys`, success responses, array serialization, and
-  pagination.
-- Consult the topic references for complete field values, nested limits,
-  statuses, event codes, and error-code mappings.
+Phone and event-date searches are marked restricted. The tracking reference
+also covers restricted reservation statistics, measurement units, parcel and
+freight statuses, event details, pickup and service points, monetary data,
+and proof and advice of delivery links.

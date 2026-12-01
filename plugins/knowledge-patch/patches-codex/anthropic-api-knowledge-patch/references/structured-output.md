@@ -1,118 +1,118 @@
 # Structured Output and Schema Contracts
 
-This reference consolidates the `structured-outputs` batch.
+## Configure structured output
 
-## Raw JSON output
+### Format field and beta-header migration
 
-The generally available request needs no beta header. Set
-`output_config.format.type` to `json_schema` and provide `schema`. The matching
-JSON is returned as a string in a text content block, so raw callers must select
-that block and decode its text.
+Attribution: `claude-5-migration`; `structured-outputs`.
 
-```python
-response = client.messages.create(
-    model=model_id,
-    max_tokens=256,
-    messages=[{"role": "user", "content": "Extract the order number."}],
-    output_config={"format": {
-        "type": "json_schema",
-        "schema": {
-            "type": "object",
-            "properties": {"order_number": {"type": "string"}},
-            "required": ["order_number"],
-            "additionalProperties": False,
-        },
-    }},
-)
-data = json.loads(next(b.text for b in response.content if b.type == "text"))
-```
-
-## Python parse-helper exception
-
-Python's convenience API still accepts `output_format=SomePydanticModel`,
-translates it internally, and exposes the validated value through
-`response.parsed_output`. Other SDKs require `output_config` directly.
+Move the existing format specification from the deprecated `output_format` field to `output_config.format`.
 
 ```python
-response = client.messages.parse(
-    model=model_id,
-    max_tokens=256,
-    messages=[{"role": "user", "content": "Extract the order number."}],
-    output_format=Order,
-)
-order = response.parsed_output
+output_config = {"format": format_spec}
 ```
 
-Do not confuse this Python helper parameter with the deprecated top-level raw
-request parameter. The helper is intentionally retained.
+Generally available structured-output requests can omit the `structured-outputs-2025-11-13` beta header. The API still accepts it during the transition.
 
-## SDK schema simplification
+### Bedrock endpoint for 4.7
 
-Python, TypeScript, Ruby, and PHP helpers remove unsupported constraints such
-as `minimum`, `maximum`, `minLength`, and `maxLength`, move their intent into
-descriptions, add `additionalProperties: false`, and filter unsupported string
-formats before sending a schema. C# and Go do the same when deriving schemas
-from native types.
+Attribution: `structured-outputs`.
 
-The helpers validate the response against the original schema locally. The
-server itself is constrained by the simplified schema, not every constraint in
-the source model. Do not rely on the server to enforce a stripped constraint.
+On Bedrock, use the Messages API endpoint for structured-output requests to the 4.7 release.
 
-## Strict tool schemas
+### Schema scope, citations, and assistant prefills
 
-Set `strict: true` on each tool whose selected name and input must be grammar
-constrained to its `input_schema`. Strict and non-strict tools may coexist, and
-strict tools can be combined with a final JSON output schema.
+Attribution: `structured-outputs`; `structured-outputs-update-2`.
 
-```python
-tools=[{
-    "name": "lookup_order",
-    "strict": True,
-    "input_schema": {
-        "type": "object",
-        "properties": {"order_number": {"type": "string"}},
-        "required": ["order_number"],
-        "additionalProperties": False,
-    },
-}]
+The final-output schema constrains direct response text. Enabling citations with `output_config.format` returns HTTP 400.
+
+Remove assistant-message prefills when sending `output_config.format`, including on targets that otherwise accept prefills.
+
+### SDK schema helpers
+
+Attribution: `structured-outputs`.
+
+For typed JSON Schema literals in TypeScript, use `jsonSchemaOutputFormat(schema)`. Java derives a schema with `outputConfig(Invoice.class)`, C# does so with the generic `Create<Invoice>` overload, and Go supports struct-derived schemas on the beta API.
+
+Ruby accepts an SDK `BaseModel` subclass as `output_config: {format: Invoice}`. PHP accepts a `StructuredOutputModel` implementation's class string as `outputConfig: ['format' => Invoice::class]`.
+
+### Decode structured JSON in the CLI
+
+Attribution: `structured-outputs`.
+
+Pass the request as YAML on standard input and use the GJSON `@fromstr` modifier to decode the text block before selecting object fields.
+
+```sh
+ant messages create --format yaml   --transform 'content.#(type=="text").text|@fromstr|{name,email}'   < request.yaml
 ```
 
-The final-output grammar constrains only direct output. It does not constrain
-tool calls, tool results, or thinking, so tool arguments need their own
-`strict: true` schema.
+## Author and validate schemas
 
-## Combined complexity ceilings
+### SDK schema simplification
 
-Counts apply across every strict tool and the final output schema together:
+Attribution: `structured-outputs`.
 
-- At most 20 strict tools.
-- At most 24 optional parameters.
-- At most 16 parameters using `anyOf` or a type array.
+Python, TypeScript, Ruby, and PHP simplify schemas for the API, as do C# and Go when deriving schemas from native types. The helpers remove unsupported constraints such as `minimum`, `maximum`, `minLength`, and `maxLength`, carry constraint information into descriptions where applicable, set `additionalProperties: false` on objects, and filter unsupported string formats before validating the response against the original schema.
 
-Interactions among unions, nesting, optional fields, and tool count can still
-return HTTP 400 `Schema is too complex for compilation`. Grammar compilation
-has a 180-second timeout.
+### Raw JSON Schema constraints
 
-## Parse only after stop inspection
+Attribution: `structured-outputs-update-2`.
 
-Refusals and `max_tokens` truncation may produce output outside or short of the
-schema. Inspect `stop_reason` before parsing. Even a normally completed `enum`
-or `const` can differ from the declared value in capitalization; avoid values
-distinguished only by case and compare case-insensitively.
+For JSON outputs and strict tool inputs, set `additionalProperties: false` on every object and use `minItems` with `0` or `1` as the only array size constraint. Use primitive values in `enum` and local, nonrecursive `$ref` references outside `allOf` to avoid HTTP 400.
 
-Object output orders required properties first in schema order, followed by
-optional properties in schema order.
+### String formats and patterns
 
-## Feature boundaries
+Attribution: `structured-outputs-update-2`.
 
-Citations combined with `output_config.format` return HTTP 400. Message
-prefilling is incompatible with JSON outputs. Use system instructions and the
-schema instead of an assistant prefill.
+The supported string formats are `date-time`, `time`, `date`, `duration`, `email`, `hostname`, `uri`, `ipv4`, `ipv6`, and `uuid`. For `pattern`, use anchored or partial matching with groups, character classes, and simple quantifiers, and avoid backreferences, lookaround, word boundaries, and large repetition ranges.
 
-## Keep sensitive data out of schema grammar
+```json
+{
+  "type": "object",
+  "properties": {
+    "code": {"type": "string", "pattern": "^[A-Z]{2}\\d{4}$"}
+  },
+  "required": ["code"],
+  "additionalProperties": false
+}
+```
 
-Prompts and responses can retain zero-data-retention treatment, but the
-schema-derived grammar is cached separately for up to 24 hours and does not
-receive the same protected-health-information safeguards. Keep PHI out of
-property names, `enum` and `const` values, and regex patterns. Put sensitive
-values only in message content.
+### Property order
+
+Attribution: `structured-outputs`.
+
+Required properties appear before optional properties in structured JSON objects. Each group follows the order of the schema's `properties` entries.
+
+### String enum and const casing
+
+Attribution: `structured-outputs`.
+
+Both JSON outputs and strict tool inputs can vary the capitalization of string `enum` and `const` values and finish with an ordinary stop reason. Compare values case-insensitively and use allowed values that remain distinct after case folding.
+
+### Request-wide limits and compilation failures
+
+Attribution: `structured-outputs`.
+
+One request can contain up to 20 strict tools, 24 optional parameters, and 16 parameters using `anyOf` or a `type` array such as `["string", "null"]`. Count optional parameters and unions across the final-output schema and all strict tool schemas, with every field omitted from `required` counted as optional.
+
+The combined complexity of nested objects, optional fields, unions, and tools can trigger HTTP 400 with `Schema is too complex for compilation.` even within the explicit limits. Compilation also has a 180-second timeout.
+
+## Token accounting, caching, and retention
+
+### Structured-output token counting
+
+Attribution: `structured-outputs-update-2`.
+
+JSON output adds a system prompt that counts toward billed input tokens. Use the token-counting endpoint with structured outputs to count input tokens without compiling the schema.
+
+### Prompt cache invalidation
+
+Attribution: `structured-outputs`.
+
+Changing `output_config.format` invalidates the conversation's prompt cache.
+
+### Schema retention
+
+Attribution: `structured-outputs`.
+
+On requests eligible for zero data retention, the API can still cache schemas for up to 24 hours after their last use. Keep protected health information in message content and out of schema definitions, including property names and `enum`, `const`, and `pattern` values.

@@ -2,9 +2,9 @@
   "patch": "gleam-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T05:44:43Z",
+  "built_at": "2026-12-01T02:25:16Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.7.0": {
@@ -62,7 +62,17 @@
       "codex": "gaps",
       "build": "included"
     },
-    "language-tour": {
+    "1.18.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.18.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "conventions-and-patterns": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -72,12 +82,7 @@
       "codex": "gaps",
       "build": "included"
     },
-    "conventions-and-patterns": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "tooling-and-configuration": {
+    "language-tour": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -87,7 +92,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "1.18.0": {
+    "tooling-and-configuration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-gleam-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

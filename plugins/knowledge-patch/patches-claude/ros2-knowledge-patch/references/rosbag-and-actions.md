@@ -1,78 +1,54 @@
 # Rosbag and Actions
 
-Coverage attribution: `kilted-kaiju`.
+These items come from `kilted-kaiju`.
 
-## Action introspection and generic clients
+## Action introspection and recording
 
-The action CLI can introspect a running action:
+Use `ros2 action echo /fibonacci` to inspect the `/fibonacci` action. Rosbag2
+can record and replay action data using the generic action-client support
+added to `rclcpp`.
 
-```sh
-ros2 action echo <action_name>
-```
+## Multiple-bag playback
 
-Rosbag2 can record and replay action data. This makes action traffic part of
-bag-based inspection and reproduction workflows, rather than requiring a
-separate capture mechanism.
-
-`rclcpp` provides generic action client support. It underpins action tooling
-and clients that need to operate without a compile-time-specific action client
-shape.
-
-## Playing several bags together
-
-`ros2 bag play` accepts repeated `-i` or `--input` options and merges the given
-bags during playback:
+Repeat `-i` or `--input` to play several bags together:
 
 ```sh
-ros2 bag play -i bag1 -i bag2 -i bag3
+ros2 bag play -i bag1 -i bag2
 ```
 
-Use one input option per bag. A positional single-bag invocation remains useful
-when no merge is needed.
+## Playback by publication timestamp
 
-## Choosing replay order
-
-The default message order is `received`, which preserves reception order. To
-order messages by their publication timestamps, select `sent`:
+Use the following command to play messages in publication order:
 
 ```sh
-ros2 bag play <bag> --message-order sent
+ros2 bag play bag1 --message-order sent
 ```
 
-Choose the ordering rule explicitly when diagnosing timing behavior: reception
-order describes arrival at the recorder, while `sent` uses publication time.
+The default `received` orders playback by reception timestamp.
 
-## Sorting bag information
+## Snapshot output files
 
-`ros2 bag info --sort` can sort topics, services, and actions. Supported sort
-dimensions are name, type, and recorded-message count. Supply the criterion
-appropriate to the inspection task:
+Each snapshot trigger writes a new bag file. Code that collects snapshots
+should expect a separate file for each trigger.
+
+## Sorting bag contents
+
+`ros2 bag info --sort` can sort topics, services, and actions by name, type,
+or recorded message count.
+
+## Per-topic bag size
+
+Combine the size contribution option with verbose output to see how much each
+topic contributes to the bag size:
 
 ```sh
-ros2 bag info --sort <criterion> <bag>
+ros2 bag info -v --size-contribution bag1
 ```
 
-For detailed storage analysis, verbose output and `--size-contribution` report
-each topic's share of the bag size:
+## Rosbag2 log level
+
+`ros2 bag play` and `ros2 bag record` accept `--log-level`, for example:
 
 ```sh
-ros2 bag info -v --sort <criterion> --size-contribution <bag>
+ros2 bag play bag1 --log-level debug
 ```
-
-## Rosbag command logging
-
-Both playback and recording accept `--log-level`:
-
-```sh
-ros2 bag play <bag> --log-level debug
-ros2 bag record <topics...> --log-level debug
-```
-
-Set the option on the rosbag command whose diagnostics are needed rather than
-assuming a single playback-only logging switch.
-
-## Snapshot recording files
-
-Each trigger during snapshot-mode recording writes a new bag file. A later
-trigger does not reuse the earlier snapshot file. Consumers and cleanup jobs
-must therefore handle a sequence of snapshot bags.

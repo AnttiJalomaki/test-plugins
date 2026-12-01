@@ -1,77 +1,85 @@
 # Serialization, Data, and Diagnostics
 
-Compatibility notes are attributed to `10.0-guides`; new APIs and behaviors are from
-`10.0`.
+## JSON, XML, and CBOR contracts
 
-## Serialization Validation
+### Obsolete XML members (`10.0-guides`)
 
-`System.Text.Json` checks for property-name conflicts. Models whose CLR members map
-to the same JSON name can now fail contract creation or serialization. Include naming
-policies, attributes, inheritance, and generated metadata when auditing collisions.
+`XmlSerializer` now includes properties marked with `ObsoleteAttribute` in its normal member selection. Use `[XmlIgnore]` when a property must stay out of the XML contract.
 
-`XmlSerializer` no longer ignores properties marked with `ObsoleteAttribute`. Such
-properties can enter the serialized contract. Marking a property obsolete is not a
-wire-contract exclusion mechanism; use the serializer's supported ignore controls
-when exclusion is required.
+### Strict JSON and duplicate properties (`10.0`)
 
-## Source-Generated JSON Reference Handling
+`JsonSerializerOptions.Strict` rejects unmapped and duplicate properties, binds property names case-sensitively, and honors nullable annotations and required constructor parameters. To reject duplicates alone, set `AllowDuplicateProperties = false` on `JsonSerializerOptions` or on `JsonDocumentOptions` when parsing with `JsonDocument`.
 
-In `10.0`, `JsonSourceGenerationOptionsAttribute.ReferenceHandler` can select a
-`JsonKnownReferenceHandler`. This allows generated contexts to preserve references
-instead of throwing when the object graph contains cycles.
+### JSON contract overrides
 
-```csharp
-[JsonSourceGenerationOptions(ReferenceHandler = JsonKnownReferenceHandler.Preserve)]
-[JsonSerializable(typeof(Node))]
-partial class AppJsonContext : JsonSerializerContext;
-```
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-Choose the generated reference policy as part of the wire contract; preserved output
-contains reference metadata that consumers must understand.
+`System.Text.Json` supports naming-policy overrides on individual members and ignore conditions on whole types.
 
-## Strict and Duplicate-Safe JSON
+### JSON union serialization
 
-In `10.0`, setting `AllowDuplicateProperties = false` makes serializers,
-`JsonObject`, dictionaries, and `JsonDocument` reject duplicate names with
-`JsonException`.
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-```csharp
-var options = new JsonSerializerOptions { AllowDuplicateProperties = false };
-var value = JsonSerializer.Deserialize<Model>(json, options);
-```
+`System.Text.Json` supports serializing C# union types and F# discriminated unions.
 
-The `JsonSerializerOptions.Strict` preset additionally:
+### Streaming JSON values
 
-- disallows unmapped members;
-- retains case-sensitive property binding;
-- enforces nullable annotations; and
-- enforces required constructor parameters.
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-Adopt strictness with contract tests because inputs previously accepted by permissive
-settings can fail.
+`SerializeAsyncEnumerable` can write to a `PipeWriter` and emit top-level newline-delimited JSON values.
 
-## Diagnostics Schema and Rate-Limited Sampling
+### Incremental CBOR reading
 
-In `10.0`, `ActivitySource` and `Meter` can carry a telemetry schema URL.
-`ActivitySourceOptions` provides the constructor path when multiple options must be
-set together. Keep the schema URL aligned with the emitted attribute/event contract.
+`CborReader` supports reading CBOR incrementally as data arrives.
 
-Out-of-process `Activity` serialization includes events and links. Update collectors,
-payload-size assumptions, and tests that previously expected only core activity data.
+## Validation and startup options
 
-EventSource trace aggregators can cap root activities per second with a filter such
-as:
+### AOT-safe validation contexts (`10.0`)
 
-```text
-[AS]*/-ParentRateLimitingSampler(100)
-```
+Supply the display name to construct a `ValidationContext` for Native AOT. For example, use `new ValidationContext(instance, "Options", null, null)`.
 
-Select a limit appropriate for expected root-activity volume and verify the effect on
-trace completeness.
+### Validation message formatting
 
-## Named EF Core Query Filters
+Use `ValidationAttribute.FormatMessage` to format a validation message with the arguments supplied by the attribute.
 
-EF Core 10 supports multiple named query filters per entity type and selective
-disabling of individual filters. Use names when a request must bypass one concern,
-such as soft deletion, while retaining another, such as tenant isolation. Do not use
-the all-filters disable path when only one filter should be removed.
+### Asynchronous data validation
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+Use `AsyncValidationAttribute` for asynchronous attribute validators and `IAsyncValidatableObject` for object-level validation. Invoke validation through `Validator.ValidateObjectAsync`.
+
+### Asynchronous options validation at startup
+
+Use `IAsyncStartupValidator` for asynchronous `Microsoft.Extensions.Options` validation during startup.
+
+## Trace propagation, schemas, and collection
+
+### Default trace propagation (`10.0-guides`)
+
+The default trace context propagator now follows the W3C Trace Context standard. Use W3C headers when relying on that default to propagate traces across services.
+
+### Telemetry schema URLs (`10.0`)
+
+Set `ActivitySourceOptions.TelemetrySchemaUrl` when constructing an `ActivitySource` to associate an OpenTelemetry schema with its data. `ActivitySource.TelemetrySchemaUrl` and `Meter.TelemetrySchemaUrl` expose the URLs configured at construction.
+
+### Out-of-process activity traces (`10.0`)
+
+The `Microsoft-Diagnostics-DiagnosticSource` provider now serializes activity events and links. Set its `FilterAndPayloadSpecs` to `[AS]*/-ParentRateLimitingSampler(100)` to limit serialization to 100 root activities per second across all activity sources.
+
+### Declarative activity tracing
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+`Microsoft.Extensions.Diagnostics` supports rules that configure which activities to trace without registering `ActivityListener` instances yourself.
+
+## Cache metrics and console output
+
+### MemoryCache telemetry
+
+`MemoryCache` exposes built-in OpenTelemetry metrics. The release also renames metric attributes, which affects queries and dashboards that filter on the old names.
+
+### Console color override
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+Set `FORCE_COLOR` to request colored console output.

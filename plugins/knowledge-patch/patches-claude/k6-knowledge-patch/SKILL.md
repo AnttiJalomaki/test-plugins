@@ -1,7 +1,7 @@
 ---
 name: k6-knowledge-patch
 description: Grafana k6
-version: "2.1.0"
+version: "2.4.0"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,179 +10,215 @@ metadata:
 
 # Grafana k6 Knowledge Patch
 
-Load this skill when writing, reviewing, upgrading, or troubleshooting Grafana
-k6 tests, extensions, browser automation, Cloud workflows, or output pipelines.
-Use the quick references for common migration decisions, then open the relevant
-topic file for complete behavior and examples.
+Load this skill when updating k6 scripts, browser tests, Cloud commands,
+metric outputs, or Go extensions, or investigating changed runtime behavior.
+The references contain API details, examples, and release-specific behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Browser testing](references/browser-testing.md) | Locators, frames, routing, request lifecycle, proxies, CDP, and headers |
-| [CLI, Cloud, and configuration](references/cli-cloud-and-configuration.md) | Cloud commands, summaries, feature flags, secrets, API server, tags, and Docker tags |
-| [Extensions and dependencies](references/extensions-and-dependencies.md) | Automatic resolution, dependency manifests, `k6 x`, Go modules, DNS, and usage reporting |
-| [Migrations and compatibility](references/migrations-and-compatibility.md) | Breaking changes, removals, runtime requirements, containers, HTTP, and stable APIs |
-| [Outputs and observability](references/outputs-and-observability.md) | OpenTelemetry, Prometheus, Rate and Gauge shapes, logs, dashboards, and metrics |
-| [Scripting, security, and protocols](references/scripting-security-and-protocols.md) | TypeScript, assertions, crypto, TOTP, WebSockets, gRPC, encoding, streams, and secrets |
+| [Migrations and compatibility](references/migrations-and-compatibility.md) | Removed commands, Cloud configuration, module imports, output deprecations, container compatibility |
+| [Browser testing](references/browser-testing.md) | Locators, frames, waits, events, routing, headers, contexts, screenshots, browser metrics |
+| [CLI, Cloud, and configuration](references/cli-cloud-and-configuration.md) | Scenarios, feature flags, stacks, listings, local execution, credentials, status, installation |
+| [Extensions and dependencies](references/extensions-and-dependencies.md) | Provisioning, manifests, archives, extension commands, Go APIs, build requirements, dependency updates |
+| [Outputs and observability](references/outputs-and-observability.md) | Summaries, OpenTelemetry, Prometheus, InfluxDB, metric shapes, thresholds, logs, dashboard, tracing |
+| [Scripting, security, and protocols](references/scripting-security-and-protocols.md) | Assertions, JavaScript, streams, async groups, HTTP, HTML, gRPC, WebSockets, TLS, cryptography, secrets |
 
-## Upgrade to k6 v2
+## Breaking changes and deprecations
 
-Treat a major upgrade as a code and operations migration:
+### Execution and Cloud commands
 
-1. Replace Go imports such as `go.k6.io/k6/js/modules` with
-   `go.k6.io/k6/v2/js/modules`.
-2. Replace `options.ext.loadimpact` with `options.cloud`.
-3. Replace removed Cloud syntax with `k6 cloud login`, `k6 cloud run`, or
-   `k6 cloud upload`.
-4. Remove the `externally-controlled` executor and the `pause`, `resume`,
-   `scale`, and `status` commands; choose a supported executor.
-5. Move legacy configuration to `{USER_CONFIG_DIR}/k6/config.json`.
-6. Remove `K6_BINARY_PROVISIONING`, `K6_ENABLE_COMMUNITY_EXTENSIONS`, and
-   `K6_OTEL_SINGLE_COUNTER_FOR_RATE`.
-7. Enable the local HTTP API explicitly with `--address` or `K6_ADDRESS`.
-8. Update CI to treat Cloud exit status `97` as failure.
+The `externally-controlled` executor and `k6 pause`, `k6 resume`, `k6 scale`,
+and `k6 status` commands were removed. Switch to an executor matching the
+load profile, such as `ramping-vus` or `constant-arrival-rate`.
 
-See [Migrations and compatibility](references/migrations-and-compatibility.md),
-[CLI, Cloud, and configuration](references/cli-cloud-and-configuration.md), and
-[Extensions and dependencies](references/extensions-and-dependencies.md) for
-the complete migration surface.
+| Previous usage | Replacement |
+| --- | --- |
+| `k6 login cloud` | `k6 cloud login` |
+| `k6 login influxdb` | Direct InfluxDB output configuration through `K6_INFLUXDB_*` |
+| `k6 cloud script.js` | `k6 cloud run script.js` |
+| Old `--upload-only` invocation | `k6 cloud upload script.js` |
+| `options.ext.loadimpact` | `options.cloud` |
 
-## Deprecation checklist
+All `k6 cloud` commands require a configured stack, including upload.
+For noninteractive `k6 cloud login`, pass `--token` and `--stack` together.
+Run flags such as `--vus` directly on `k6 cloud` produce `unknown flag`
+and a nonzero exit status.
 
-- Use `--summary-mode=disabled` instead of `--no-summary` or
-  `K6_NO_SUMMARY`.
-- Use `compact` or `full` summaries instead of the deprecated `legacy` mode.
-- Use `--out opentelemetry` and `K6_OTEL_EXPORTER_PROTOCOL`; the
-  `experimental-opentelemetry` name and `K6_OTEL_EXPORTER_TYPE` are deprecated.
-- Replace `k6/experimental/redis` with the official Redis extension.
-- Import WebSockets from `k6/websockets`, not
-  `k6/experimental/websockets`.
-- Replace First Input Delay thresholds with Interaction to Next Paint, such
-  as `browser_web_vital_inp: ['p(95)<200']`.
+Move `{USER_CONFIG_DIR}/loadimpact/config.json` to
+`{USER_CONFIG_DIR}/k6/config.json` before upgrading; automatic migration
+of that file was removed.
 
-## Browser synchronization
+### Module imports and Go extensions
 
-Arm a network wait before triggering the action, so fast requests cannot be
-missed:
+Remove `k6/experimental/webcrypto` imports and use global `crypto`.
+Migrate deprecated `k6/experimental/redis` to `k6/x/redis`.
+Change `k6/experimental/websockets` to stable `k6/websockets`, which has
+the same API; the experimental import path is scheduled for removal.
 
-```javascript
-const [response] = await Promise.all([
-  page.waitForResponse(/\/api\/.*\.json$/),
-  page.click('button[data-testid="load-data"]'),
-]);
-```
+When targeting k6 v2, update `go.k6.io/k6` dependencies and imports to
+`go.k6.io/k6/v2`, such as `go.k6.io/k6/v2/js/modules`.
+For affected public Go types, replace removed easyjson-generated
+`MarshalJSON` and `UnmarshalJSON` methods with `encoding/json` through
+`json.Marshal(value)` and `json.Unmarshal(data, &value)`.
 
-The same pattern applies to `page.waitForRequest()`. For general page events,
-create the `page.waitForEvent()` promise before the action. Use
-`page.route()` to intercept traffic, `page.unroute()` with the identical
-matcher to remove one route, or `page.unrouteAll()` to clear all routes.
+Sobek converts nil slices to `null` or `undefined`; return a non-nil empty
+slice when the JavaScript API should return `[]`. `Runtime.ToValue()`
+dereferences one pointer level; dereference additional levels before conversion.
 
-For nested frames, prefer chainable frame locators:
+### Output, summary, and browser metric migrations
 
-```javascript
-const frame = page.frameLocator('#payment-iframe');
-await frame.frameLocator('#nested-frame').locator('#submit').click();
-```
+The built-in `influxdb` and `experimental-prometheus-rw` outputs log a
+deprecation warning and are scheduled for removal in k6 v3.
+Use `--out opentelemetry` to migrate. `experimental-opentelemetry`
+remains a deprecated alias for the stable OpenTelemetry output.
 
-See [Browser testing](references/browser-testing.md) for locator selection,
-visibility retries, request events, redirect semantics, per-context proxies,
-and CDP attachment.
+Use `K6_OTEL_EXPORTER_PROTOCOL=grpc` or
+`K6_OTEL_EXPORTER_PROTOCOL=http/protobuf` in place of `K6_OTEL_EXPORTER_TYPE`.
+The `exporterType` configuration option was removed.
+Remove `K6_OTEL_SINGLE_COUNTER_FOR_RATE` and migrate queries using
+`<metric>.occurred` or `<metric>.total`: Rate exports always use one counter
+with a `condition` attribute of `zero` or `nonzero`.
 
-## Automatic extension resolution
+Use `--summary-mode=disabled` or `K6_SUMMARY_MODE=disabled` instead of
+deprecated `--no-summary` or `K6_NO_SUMMARY`.
+Switch `--summary-mode=legacy` configurations to `compact` or `full`;
+removal of `legacy` was planned for v2.0.
+Replace `browser_web_vital_fid` with `browser_web_vital_inp` in thresholds
+and downstream integrations; FID removal was planned for v2.0.
 
-k6 discovers extensions from static ES module imports and provisions a
-matching binary automatically. It does not discover dynamic CommonJS
-`require()` calls. For CommonJS, put a directive at the beginning of each
-relevant file:
+### Runtime and data compatibility
+
+gRPC marshals `NaN` and `Infinity` as strings `"NaN"` and `"Infinity"`;
+update checks expecting `null`. Percentile thresholds such as `p(95)`
+require a value from `0` through `100`; out-of-range values and `NaN` fail parsing.
+
+A script function returning a pending promise errors when the event loop
+has no work that could settle it. Normal scenario and test shutdowns retain
+the usual interruption handling. Unhandled promise rejections are script
+exceptions with the script-error abort reason and an `unhandled script exception` hint.
+
+## Extension provisioning and dependency constraints
+
+Automatic resolution includes community extensions by default in k6 v2.
+Drop `K6_BINARY_PROVISIONING` and `K6_ENABLE_COMMUNITY_EXTENSIONS`;
+set `K6_AUTO_EXTENSION_RESOLUTION=false` to disable automatic resolution.
+Earlier provisioning switches and their scope are documented in the references.
+
+Discovery uses ES module imports and leading `"use k6 with …"` directives.
+For CommonJS `require()`, declare the extension in a directive at the start
+of the entry script or an imported module, after any shebang, whitespace, or comments.
 
 ```javascript
 "use k6 with k6/x/redis"
 const redis = require('k6/x/redis');
 ```
 
-Use `k6 deps --json script.js` to inspect dependencies and
-`K6_DEPENDENCIES_MANIFEST` to constrain dependencies without a version pragma.
-Run `k6 x` to discover extension subcommands; missing subcommand extensions can
-be provisioned on demand.
+Use `k6 deps` to inspect script or archive dependencies, with `--json`
+for machine-readable output. `K6_DEPENDENCIES_MANIFEST` supplies version
+constraints for dependencies already declared without an explicit version.
+Archives record script-declared constraints before manifest defaults are applied.
 
-## Cloud command patterns
+`k6 x` lists built-in and registry-advertised extension subcommands and caches
+the catalog for network-free completion. Supported missing subcommands trigger
+binary provisioning. k6 forwards the provisioned binary process's exit code to the caller.
 
-Use explicit Cloud subcommands:
+## Scenario selection and feature flags
 
-```sh
-k6 cloud login --token "$MY_TOKEN" --stack my-stack-slug
-k6 cloud run script.js
-k6 cloud upload script.js
-k6 cloud project list --format=json
-k6 cloud test list --json
+Use `--scenario` with comma-separated configured names on `k6 run`,
+`k6 cloud run`, or `k6 archive`. Selected scenarios keep their settings,
+and archives retain the selection. Leave `--vus` and `--duration` unset.
+Thresholds scoped to excluded scenarios are warned about and skipped;
+global thresholds and other filters remain.
+
+```bash
+k6 run --scenario homepage,contacts script.js
+k6 run --once --scenario homepage,contacts script.js
 ```
 
-For local execution, `K6_CLOUD_PUSH_REF_ID` reuses an existing run. On the 1.8
-maintenance line, Cloud secret sources must be configured explicitly. Cloud
-logs are streamed for locally executed Cloud tests unless `--no-cloud-logs` is
-passed.
+`--once` runs one iteration with one VU using `shared-iterations`, preserving
+the scenario's function and browser settings. By default it accepts scripts
+with at most one scenario; combining it with `--scenario` runs each selection once.
+It also works with `k6 cloud run` and `k6 archive`.
 
-## Summaries and machine-readable output
+Enable flags on `k6 run` or `k6 cloud run` through comma-separated or repeated
+`--features`, `K6_FEATURES`, or `features` in `config.json`.
+`k6 features` lists flags and lifecycle stages.
+Enabled flags appear as metric tags and carry over to archives and Cloud workers.
+Experimental flags include `native-histograms`, `merge-run-tags`, and `freeze-env`.
 
-Select the end-of-test presentation with `--summary-mode=compact`, `full`, or
-`disabled`. A structured shape for `--summary-export` and `handleSummary()` is
-available with `--new-machine-readable-summary` or
-`K6_NEW_MACHINE_READABLE_SUMMARY`. Configure long summary callbacks with
-`handleSummaryTimeout` or `K6_HANDLE_SUMMARY_TIMEOUT`.
+## Browser testing quick reference
 
-## Feature flags
+Use `getByRole()` for ARIA roles and `getByLabel()` for HTML and ARIA labels.
+Semantic `getBy*()` locators also work within frames, locators, and `FrameLocator`.
+`locator.filter()` accepts `hasText` and `hasNotText` strings or regular expressions.
+`locator.count()` returns immediately and includes hidden matches.
+`nth(index)`, `first()`, and `last()` select a match by position.
 
-Enable experimental behavior with repeated or comma-separated `--features`,
-with `K6_FEATURES`, or with `features` in `config.json`. Inspect flags and their
-lifecycle with `k6 features --json`.
+Use an iframe locator's `contentFrame()` to get a `FrameLocator`, or chain
+`frameLocator(selector)` calls for nested iframes.
+`locator.boundingBox()` auto-waits and returns `null` for invisible elements.
+`locator.isInViewport({ ratio, timeout })` waits for attachment, then measures
+intersection once; the default ratio of `0` matches any visible pixel.
 
-```sh
-k6 run --features native-histograms,merge-run-tags,freeze-env script.js
-```
+Start `page.waitForRequest()`, `page.waitForResponse()`, and `page.waitForEvent()`
+before the action that triggers the request, response, or event.
+`waitForURL()` on pages and frames accepts string patterns or regular expressions.
+It waits for load state if the URL already matches, or matching navigation otherwise.
+Waiting for `hidden` or `detached` succeeds when the element is already absent.
 
-`native-histograms` changes trend storage. `merge-run-tags` merges tags per
-key across configuration layers. `freeze-env` makes `__ENV` immutable.
-Feature selections are included in metric tags and preserved in archives and
-Cloud workers.
+`page.route(pattern, handler)` accepts a glob string or regular expression.
+Handlers can abort, continue with request overrides, or fulfill with a mock response.
+Use the same pattern with `page.unroute()`; `page.unrouteAll()` removes every page route.
+`route.continue()` and `route.fulfill()` omit headers whose values are `undefined`.
 
-## Output migration
+`chromium.connectOverCDP()` accepts a runtime WebSocket endpoint, including a
+session URL obtained in `setup()`. k6 closes the connection at iteration end;
+`browser.close()` releases it earlier.
+`browser.newContext()` accepts `proxy` with required `server` and optional
+comma-separated `bypass`. `browserContext.pages()` preserves attachment order.
 
-Use the stable OpenTelemetry output:
+In v2.4.0, `browser_data_received` uses DevTools' encoded transfer size when each
+response finishes, including redirects. Recheck thresholds and baselines,
+especially for compressed responses. Browser results include Web Vitals from
+intermediate pages during multiple navigations in the same tab.
 
-```sh
-k6 run --out opentelemetry script.js
-```
+## Summaries, logs, and tracing
 
-Exported Rate metrics use one counter labeled with `zero` and `nonzero`.
-Consumers must accept this labeled representation. The OpenTelemetry HTTP
-exporter supports Basic Auth through `K6_OTEL_HTTP_EXPORTER_USERNAME` and
-`K6_OTEL_HTTP_EXPORTER_PASSWORD`. Prometheus remote write defaults to TLS 1.3
-and exposes `K6_PROMETHEUS_RW_TLS_MIN_VERSION` for its minimum.
+End-of-test summaries group metrics by scenario, group, and category.
+`compact` is the default; `full` adds detail, retains script group order,
+and indents nested groups. Set `handleSummaryTimeout` or
+`K6_HANDLE_SUMMARY_TIMEOUT` to change the `handleSummary()` time limit.
+The opt-in machine-readable format and its planned default change are in the references.
 
-## Script APIs
+The OpenTelemetry HTTP exporter accepts `K6_OTEL_HTTP_EXPORTER_USERNAME` and
+`K6_OTEL_HTTP_EXPORTER_PASSWORD`, or output-config `username` and `password`.
+OTLP/HTTP exporters cap response bodies from receiving endpoints at 4 MiB.
 
-k6 runs `.ts` files directly. `k6/browser`, `k6/net/grpc`, and `k6/crypto` are
-stable modules, and WebSockets are stable at `k6/websockets`. The global
-`TextEncoder` and `TextDecoder` work in init and VU contexts. PBKDF2 is
-available in the crypto module, and the TOTP jslib package supports RFC 6238
-generation and verification.
+Experimental `native-tracing`, with a traces output, emits
+`k6.run` → `scenario` → `vu` → `iteration` spans, with browser spans nested
+under the iteration. Failed iterations record errors; iterations cut short
+at scenario end are marked interrupted.
 
-Use `k6/secrets` for asynchronous secret retrieval and log redaction. Configure
-sources explicitly for the execution environment; environment configuration
-uses `K6_SECRET_SOURCE` with the same syntax as `--secret-source`.
+## Security and asynchronous scripting
 
-## Verification habits
+`tlsAIAFetch: true` opts into fetching missing intermediate certificates for
+HTTP and gRPC while still verifying server identity. It supports intermediates
+in PKCS#7/CMS bundles, including PEM-armored bundles.
 
-- Pin Docker image tags when reproducibility matters; floating `:vN` tags
-  follow a major line.
-- Run `k6 deps --json` and archive inspection before moving an extension-heavy
-  test between hosts.
-- Inspect provisioning logs for resolution, cache, download, retry, and pruning
-  behavior.
-- Check downstream output schemas after Rate, Gauge, redirect, or histogram
-  changes.
-- Exercise browser redirect chains when relying on events, response headers,
-  or sent/received byte metrics.
-- Treat warnings about extra `http.get()` or `http.head()` arguments as a call
-  signature bug even though the extra values are still ignored.
+Enable `--http-debug-redact` with `--http-debug`, or set
+`K6_HTTP_DEBUG_REDACT=true` or `httpDebugRedact: true`.
+Redaction defaults to off and masks specified credential headers and gRPC
+metadata while preserving schemes, cookie names, and cookie attributes.
+Full debug logs can still expose secrets in query strings and bodies;
+the complete masked-header list is in the security reference.
+
+Experimental `async-metric-context` allows async `group()` callbacks and keeps
+group tags across `await`; `group_duration` lasts until the promise settles.
+Custom tags and metadata propagate through promises, timers, WebSocket listeners,
+and gRPC stream listeners. Changes stay local to the callback and its async descendants.
+
+The preview `k6-testing` library exports `expect()` for protocol values and
+browser locators. Await browser assertions such as
+`await expect(page.locator('button')).toBeVisible()`.

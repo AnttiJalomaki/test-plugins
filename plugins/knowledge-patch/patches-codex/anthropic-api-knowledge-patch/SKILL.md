@@ -8,215 +8,203 @@ metadata:
 ---
 
 
-# Anthropic API Compatibility and Operations
 
-Use this skill when implementing or reviewing Messages API requests, model
-migrations, tool use, streaming, structured output, prompt caching, platform
-deployment, rate-limit handling, or Managed Agents integrations.
+# Anthropic API Compatibility
+
+Load this skill when implementing or migrating Anthropic API requests, SDK clients,
+tool integrations, Managed Agents, or organization administration.
+Use the topic references for model-specific behavior, provider differences, and
+the full request, response, and lifecycle details.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Models and migrations](references/models-and-migrations.md) | Model IDs, Claude 5 migration, thinking, sampling, token budgets, lifecycle, retirement, context, and tool contracts |
-| [Tools and streaming](references/tools-and-streaming.md) | Eager tool input, invalid JSON, beta headers, stream aggregation, fallbacks, interrupted streams, hosted tools, and advisor use |
-| [Structured output](references/structured-output.md) | JSON schemas, parse helpers, strict tools, complexity ceilings, parsing edge cases, and schema-data safety |
-| [Prompt caching](references/prompt-caching.md) | Automatic and explicit breakpoints, TTLs, invalidation, thinking, pre-warming, diagnosis, and isolation |
-| [Platforms and limits](references/platforms-and-limits.md) | Hosted API surfaces, identity, inference location, model discovery, rate limits, compliance, workspaces, and Admin APIs |
-| [Managed Agents](references/managed-agents.md) | Agents, sessions, events, memory, execution, secrets, schedules, webhooks, budgets, advisors, and repository skills |
+| [Models and migrations](references/models-and-migrations.md) | Request migrations, thinking, replay, context, model IDs, pricing, refusals, fallback, fast mode, retirement |
+| [Platforms and limits](references/platforms-and-limits.md) | Capability discovery, hosted APIs, budgets, quotas, spend errors, SDK migration, observability, provenance |
+| [Prompt caching](references/prompt-caching.md) | Breakpoints, minimum prefixes, TTLs, invalidation, diagnostics, warming, cache pricing |
+| [Structured output](references/structured-output.md) | Format migration, SDK helpers, raw schemas, limits, casing, citations, retention |
+| [Tools and streaming](references/tools-and-streaming.md) | Beta headers, eager input, tool choice, toolsets, advisors, web tools, stream assembly and recovery |
+| [Managed Agents and administration](references/managed-agents.md) | Sessions, deployments, memory, Dreams, web restrictions, Files, Skills, keys, compliance, analytics |
 
-## Breaking migration checks
+## Breaking changes and deprecations
 
-### Replace removed Claude 5 request fields
+- Replace manual thinking budgets with adaptive thinking on `claude-opus-5`,
+  `claude-sonnet-5`, `claude-opus-4-7`, `claude-opus-4-8`, `claude-fable-5`, and
+  `claude-mythos-5`; legacy enabled-thinking requests return HTTP 400.
+  Revisit `max_tokens` because thinking shares the output limit with response text.
+- Omit `temperature`, `top_p`, and `top_k` when migrating to those 5 targets.
+  Non-default values return HTTP 400, including on `claude-opus-4-7`.
+  Python SDK v1.0 and later raises `TypeError` for these keyword arguments.
+- Assistant prefills return HTTP 400 starting with `claude-opus-4-6` and
+  `claude-sonnet-4-6`, and on `claude-opus-5`, `claude-sonnet-5`, `claude-fable-5`,
+  and `claude-mythos-5`. Move formatting instructions to `system` or use
+  `output_config.format`. JSON outputs also reject prefills on other targets.
+- Move deprecated `output_format` specifications to `output_config.format`.
+  Adaptive thinking and effort use `client.messages.create`; remove the retired
+  headers described in the models reference.
+- `claude-fable-5-1`, `claude-mythos-5-1`, `claude-opus-5-5`, and
+  `claude-sonnet-5-5` reject `tool_choice` types `any` and `tool`.
+  Use `auto` with `strict: true` when schema-valid tool arguments are needed.
+- The direct API rejects the `claude-sonnet-4-5` alias. Its dated snapshot was
+  scheduled to retire November 30, 2026; migrate to `claude-sonnet-5-5`.
+  Opus 4.5 retirement is scheduled for January 22, 2027; migrate to `claude-opus-5-5`.
+- After the November 30, 2026 fast-mode removal, `claude-opus-4-8` requests with
+  `speed: "fast"` error. Move that traffic to `claude-opus-5-5`.
+  To keep a managed agent on Opus 4.8, replace its `model` object without `speed`,
+  repeat the settings to retain, and use the new agent version.
+- The experimental generate, improve, and templatize prompt endpoints retired
+  August 17, 2026 and return errors. Playground replaced the legacy Workbench
+  without its saved prompts, variables, or evals.
 
-Fable 5, Mythos 5, Opus 5, and Sonnet 5 reject assistant prefills and
-non-default `temperature`, `top_p`, and `top_k`. Use system instructions or a
-JSON schema for output shaping, use effort for behavioral control, and move the
-top-level `output_format` request field to `output_config.format`.
+## Thinking controls and history
 
-All Claude 5 targets default to adaptive thinking and reject manual
-`budget_tokens`. Keep `max_tokens` large enough for thinking plus visible
-output. Request readable reasoning only with `display: "summarized"`.
+| Target | Thinking control |
+| --- | --- |
+| `claude-opus-5` | Adaptive by default; disabled thinking works at `high` or below and errors at `xhigh` or `max` |
+| `claude-sonnet-5` | Adaptive by default; disabled thinking works at any supported effort |
+| `claude-fable-5`, `claude-mythos-5` | Always adaptive; disabling thinking errors at every effort |
+| `claude-opus-5-5` | Always adaptive; `enabled` and `disabled` both error; control depth with `output_config.effort` |
+| `claude-sonnet-5-5` | `between_tools` at `high` or below skips up-front thinking |
+| `claude-fable-5-2`, `claude-mythos-5-2` | Always-on adaptive thinking |
 
-```python
-response = client.messages.create(
-    model=model_id,
-    max_tokens=65536,
-    thinking={"type": "adaptive", "display": "summarized"},
-    output_config={"effort": "high", "format": output_format},
-    messages=messages,
-)
-```
+Set `thinking.display` to `"summarized"` for visible summaries on targets whose
+default is `"omitted"`. With omitted display, streamed thinking contains a single
+`signature_delta`; preserve its `signature` when assembling the block for replay.
 
-Fable 5 and Mythos 5 cannot disable thinking. Sonnet 5 can disable it at any
-effort. Opus 5 can disable it only at `high`, `medium`, or `low`; `xhigh` and
-`max` return 400. Disabling it on Opus 5 risks visible tool-call text or
-internal XML, so do not treat it as a transparent optimization.
+For ordinary cross-model replay, strip `thinking` and `redacted_thinking` blocks.
+Fable 5.1 accepts earlier thinking; replay to earlier targets drops its blocks,
+excluding them from input tokens and billing. The two 5.2 targets accept other
+models' thinking on the direct API and the Google-managed Google Cloud service;
+switching from either to a model outside the pair succeeds and drops their blocks.
 
-### Preserve or remove thinking blocks deliberately
+Fable 5.1 prefix checks are enforced by default for accounts created on or after
+August 31, 2026. Editing earlier messages, `system`, `tools`, or attachment bytes
+invalidates later thinking. The `thinking-binding-controls-2026-08-01` beta supports
+`thinking.block_binding.prefix_mismatch_behavior: "drop_block"` and reports
+transformations. Both 5.2 targets enforce prefix checks for every account.
 
-When continuing on the same model, replay `thinking` blocks unchanged. Before
-switching models, remove both `thinking` and `redacted_thinking` blocks.
-Foreign-model blocks are ignored, but waste request capacity.
+Use on-demand compaction with `compact-2026-09-04` and top-level `compaction` on
+direct Messages requests. Replay the signed summary first, replacing compacted
+messages, followed by recent turns kept verbatim. See the models reference for
+automatic compaction, context editing, and mid-conversation instruction changes.
 
-### Update old tool contracts
+## Refusals, fallback, and retention
 
-Direct migrations from Claude 3.x to Opus 5 or Sonnet 5 require
-`text_editor_20250728` with `str_replace_based_edit_tool` and
-`code_execution_20260521`; remove `undo_edit`. Parse tool arguments with a JSON
-library and preserve trailing newlines in string arguments.
+Handle `stop_reason: "refusal"` even when the response is HTTP 200. Read
+`stop_details.category` and `stop_details.explanation`; the category can be `null`.
+For a classifier-stopped Fable 5 stream, discard partial output and count input
+and already-streamed output as billable.
 
-Haiku 4.5 is different: it rejects adaptive thinking, retains optional manual
-extended thinking, accepts only one of `temperature` and `top_p` during a 3.x
-migration, and uses `text_editor_20250728` plus
-`code_execution_20250825` without `undo_edit`.
+Across platforms, pre-output refusals with categories `bio`, `frontier_llm`, or
+`reasoning_extraction` are billed at the serving model's normal rates. Other
+pre-output refusals are free; mid-stream refusals are billed. Fallback credit
+refunds prompt-cache switching costs when retrying on another model.
 
-### Remove retired beta headers
+On direct Messages requests, pair `"fallbacks": "default"` with
+`server-side-fallback-2026-07-01`. The IAM-authenticated AWS platform also supports
+server-side fallback. Use client handling for Message Batches and providers
+where the parameter is unavailable; default selection depends on refusal category.
 
-Effort is generally available and adaptive thinking enables interleaved
-thinking. Remove `effort-2025-11-24` and
-`interleaved-thinking-2025-05-14`. The older
-`token-efficient-tools-2025-02-19` and `output-128k-2025-02-19` headers do
-nothing on Claude 4 and later.
+Fable 5 and Mythos 5 require 30-day retention. Their 5.1 and 5.2 targets require
+explicit authorization for zero data retention. The Enterprise Frontier Safeguards
+beta supports zero retention for eligible organizations using customer-owned
+storage; see the platforms reference for the supported offerings and setup link.
 
-## Handle refusals and stops before parsing
+## Prompt caching
 
-Fable 5 and Opus 5 classifier refusals are HTTP 200 responses with
-`stop_reason: "refusal"` and a category in `stop_details`. Discard partial
-output from a mid-stream Fable refusal. A pre-output Fable refusal is not billed
-for input tokens.
+- A top-level `cache_control` advances an automatic breakpoint as context grows.
+  It uses one of four slots. On Bedrock, use explicit breakpoints.
+- Breakpoint lookup checks up to 20 positions including itself. On the direct
+  API, consecutive `tool_use` blocks occupy one position, as do consecutive
+  `tool_result` blocks. Keep a shared-prefix breakpoint within lookup range.
+- Prefixes below a model's minimum silently run uncached. The minimum is 512
+  tokens for Opus 5, Fable 5, Mythos 5, and both 5.1 targets; other minimums are
+  listed in the reference. Use Bedrock's own minimums and usage fields there.
+- Put one-hour breakpoints before five-minute breakpoints. TTL starts when the
+  request starts, and a new entry becomes readable once its first response begins.
+- Place nested-content controls on the parent of `tool_result.content` or
+  `document.source.content`. Only a last-nested-block marker is promoted.
+- Changing thinking mode, budget, or top-level effort invalidates the message
+  cache and can also invalidate tool and system caches, depending on the target.
+  An explicit default effort matches omitted effort.
+- Direct API diagnostics require `diagnostics` on each compared turn, with
+  `previous_message_id: null` first and the previous response ID thereafter.
+  Referencing a turn without a fingerprint reports `previous_message_not_found`.
+- For zero-output warming, use `max_tokens: 0`, an explicit shared-prefix
+  breakpoint, a nonblank user placeholder, and matching thinking and effort.
+  Streaming, enabled manual thinking, JSON output, forced tool choice, and
+  Message Batches reject this mode; see the reference for batch warming.
 
-Also distinguish `model_context_window_exceeded` from `max_tokens`. For schema
-outputs, inspect `stop_reason` before decoding because refusals and truncation
-can violate or stop short of the requested schema.
+## Tools and streamed input
 
-Server-side fallback emits a `fallback` content block with start and stop
-events but no deltas. Stream consumers must accept that empty lifecycle.
+Set `eager_input_streaming: true` per user-defined tool in a streaming request
+for unbuffered input without JSON validation. Explicit `false` overrides the
+legacy streaming header. That header conflicts with computer and browser toolsets;
+remove it and use the per-tool setting.
 
-## Stream tool input safely
+If assembled input is malformed or truncated at `max_tokens`, return an error
+`tool_result` for the same `tool_use_id`, serializing the raw input under
+`INVALID_JSON` as string `content`. Decode tool arguments with a JSON parser before
+matching them; tool strings preserve trailing newlines starting with 4.5.
 
-Enable unbuffered input per custom tool with `eager_input_streaming: true`.
-Omission remains buffered and server-validated; explicit `false` always forces
-buffering even if the legacy beta header is present.
+Use `computer_toolset_20260801` for the supported direct and Google Cloud routes;
+older computer versions have model-specific HTTP 400 failures and Bedrock
+exceptions. The tools reference lists exact model/provider combinations, browser
+toolsets, SDK callbacks, code-execution versions, and advisor compatibility.
 
-```python
-tools = [{
-    "name": "make_file",
-    "eager_input_streaming": True,
-    "input_schema": {"type": "object", "properties": {
-        "text": {"type": "string"},
-    }},
-}]
-```
+Streamed web search results arrive in `content_block_start`; match `tool_use_id`
+to the call's `id`. Use final `message_delta.usage` for updated input tokens and
+search counts. Interrupted-stream recovery on 4.6 and later is limited to text:
+send the received text and a continuation instruction in a new user message.
 
-A streamed `tool_use` starts with `input: {}`. Concatenate
-`input_json_delta.partial_json` by content-block index, parse only after
-`content_block_stop`, and never execute malformed or truncated input. Return an
-error tool result that preserves the raw input inside a JSON-serialized
-`INVALID_JSON` wrapper.
+## Structured JSON contracts
 
-## Use structured output as a parsing contract
+- Set `additionalProperties: false` on every object. The only array size
+  constraint is `minItems` with `0` or `1`; use primitive enums and local,
+  nonrecursive `$ref` references outside `allOf`.
+- Count schema limits across the final output and all strict tools: up to 20
+  strict tools, 24 optional parameters, and 16 union parameters per request.
+  Combined complexity can still fail compilation, which also has a 180-second timeout.
+- String `enum` and `const` capitalization can vary with an ordinary stop reason.
+  Compare case-insensitively and keep allowed values distinct after case folding.
+- Required properties precede optional properties, preserving schema order within
+  each group. Python, TypeScript, Ruby, PHP, and native-type C#/Go schema helpers
+  simplify schemas and validate responses against the original schema.
+- Citations with `output_config.format` return HTTP 400; changing the format
+  invalidates the conversation's prompt cache. Schemas can be retained for up to
+  24 hours after last use even on requests eligible for zero data retention.
 
-The generally available raw request shape is
-`output_config.format = {"type": "json_schema", "schema": ...}`. The result
-is still a JSON string inside a text content block; select it and decode it.
-Python's `messages.parse(..., output_format=Model)` is the exception and
-returns the validated object as `response.parsed_output`.
+## Limits, SDKs, and operational errors
 
-Set `strict: true` independently on each tool that needs grammar-constrained
-arguments. Strict and non-strict tools can coexist with a final output schema.
-The final-output grammar does not constrain tool calls, tool results, or
-thinking.
+Read `max_input_tokens`, `max_tokens`, `line`, and `capabilities` from the Models
+API. Distinguish `capabilities.server_tools.code_execution` availability from
+`capabilities.code_execution`, which indicates whether executed code can call
+the request's other tools. The direct Messages and Token Counting limit is 128 MB.
 
-Budget schema complexity across the whole request: no more than 20 strict
-tools, 24 optional parameters, and 16 `anyOf` or type-array parameters.
-Compilation can still reject interacting unions and nesting, and times out
-after 180 seconds.
+Monthly tier caps return HTTP 429 without `retry-after`; on Messages inspect
+`error.details.error_code` for `enforced_spend_limit_reached` and suspend retries
+until the next month's first day at 00:00 UTC or restored access. User-configured
+spend limits usually return HTTP 400; the coding CLI has a documented 429 exception.
 
-## Make prompt caching observable
+Python SDK v1 requires Python 3.10 or later and uses `httpx2`; async raw responses require
+`await response.parse()`, and Bedrock requires an explicitly configured AWS region.
+The platforms reference lists SDK releases defaulting to API version `2026-10-21`
+and the migration guide for their independent breaking changes.
 
-A request-level `cache_control` consumes one of four breakpoint slots and
-targets the last eligible block. A same-TTL explicit control on that block
-makes it a no-op; a different TTL or four explicit breakpoints produces 400.
-Amazon Bedrock does not support automatic caching.
+## Managed Agents and organization APIs
 
-Keep one-hour breakpoints before five-minute breakpoints. Check
-`usage.cache_creation`, `cache_creation_input_tokens`, and
-`cache_read_input_tokens` instead of assuming a marked prefix was eligible.
-Changing tools, thinking mode, manual budget, or effective effort can
-invalidate more of the prefix than changing message content alone.
+Set session or deployment budgets to pause at `budget_reached` before another
+model request. Update agents with `version` for optimistic concurrency and handle
+HTTP 409; omit it for unconditional updates. Use the managed reference for session
+overrides, event previews, scheduling, dynamic workflows, and memory migration.
 
-For a zero-output warm-up, use `max_tokens: 0`, an explicit breakpoint on
-shared system text or tools, and a non-whitespace user placeholder. Match the
-real request's thinking and effort; do not stream or request structured output.
+In limited cloud networking, web tools require an `allowed_hosts` match even when
+package-manager or MCP allowances are enabled. Managed fetch also requires prior
+eligible URL context; pass URLs from attachments, system prompts, agent output,
+or sandbox/MCP results in the text of a `user.message` event.
 
-## Aggregate long streams
-
-Use streaming for large output limits even when only the final message is
-needed. Prefer the SDK accumulator: Python `get_final_message()`, TypeScript
-`finalMessage()`, Go `message.Accumulate(event)`, Java `MessageAccumulator`,
-C# `Aggregate()` or `CollectAsync()`, or Ruby `accumulated_message`. PHP needs
-manual accumulation.
-
-With `display: "omitted"`, a thinking block still emits one `signature_delta`
-between its start and stop. For interrupted output on 4.6 and later, send the
-captured final text block in a new user message and ask the model to continue;
-tool-use and thinking fragments cannot be resumed.
-
-## Design for rate limits
-
-Treat RPM, input TPM, and output TPM as independent continuously replenished
-buckets. Limits can be enforced over sub-minute windows, and rapid ramps can
-trigger acceleration `429` responses. Honor `retry-after` and ramp gradually.
-
-Input-token charging normally counts fresh input plus cache writes, excluding
-cache reads; Haiku 3.5 also counts cache reads. Output TPM is charged as tokens
-are generated, so `max_tokens` does not reserve the full amount.
-
-Model-family pools can be shared, workspace ceilings may be lower than the
-organization's, fast mode has its own pool, and Message Batches and Managed
-Agents have separate pools. Use the `anthropic-ratelimit-*` and
-`anthropic-fast-*` headers rather than a hard-coded retry model.
-
-## Keep platform surfaces distinct
-
-Claude Platform on AWS is Anthropic-managed with AWS billing and IAM. Amazon
-Bedrock's `/anthropic/v1/messages` uses the first-party request shape on
-AWS-managed infrastructure. Their model IDs, caching behavior, limits, and
-feature availability are not interchangeable.
-
-Discover `max_input_tokens`, `max_tokens`, and capabilities through
-`GET /v1/models` or `GET /v1/models/{model_id}`. Treat an ID as a fixed weights
-and configuration snapshot, while allowing serving infrastructure and safety
-classifiers to evolve.
-
-## Operate Managed Agents defensively
-
-Use `managed-agents-2026-04-01` for the core beta surface. Put `effort` and
-`inference_geo` inside the agent's `model` object. Supply an agent `version` on
-updates when optimistic concurrency is required; a mismatch returns 409.
-
-Session creation accepts up to 50 initial user-message or outcome events and
-can start the loop immediately. Session and thread streams can request delta
-previews. Tool output above 100,000 characters spills into a sandbox file, so
-preserve the returned path.
-
-Memory listing uses `agent-memory-2026-07-22` instead of the core beta header;
-sending both returns 400 and old cursors cannot be reused. Hard session spend
-budgets pause with `budget_reached` and resume after the budget changes or is
-removed.
-
-## Implementation workflow
-
-1. Resolve the exact model ID and platform before composing request fields.
-2. Audit removed sampling, prefill, thinking, tool, and beta-header behavior.
-3. Size context and output using discovered limits and current token counts.
-4. Treat stop reasons, stream block lifecycles, and tool JSON as untrusted
-   control flow.
-5. Add explicit parsing, retry, cache, and rate-limit telemetry.
-6. Test platform-specific feature boundaries and workspace-level safeguards.
-7. For Managed Agents, test concurrency, event replay, memory-header cutover,
-   budget pauses, and oversized tool output.
-
-Use the topic references for complete constraints, exact request shapes, and
-edge conditions before shipping changes.
+Use stable `client.organization` and `ant organization` namespaces where supported.
+Compliance retrieval uses a Compliance Access Key with `read:compliance_user_data`.
+The administration reference preserves exact scopes, endpoint paths, beta status,
+webhook events, transcript surfaces, and analytics counting and re-fetch rules.

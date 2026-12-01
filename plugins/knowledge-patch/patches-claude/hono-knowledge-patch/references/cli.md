@@ -1,49 +1,77 @@
 # Hono CLI
 
-Install `@hono/cli` to provide the `hono` command.
+## Installation and documentation
+
+### CLI installation
+
+(hono-cli)
+
+The `@hono/cli` package provides the `hono` executable.
 
 ```sh
 npm i @hono/cli
 ```
 
-## Discover documentation
+### Documentation search
 
-`hono docs [path]` prints a `hono.dev` page as Markdown. `hono search <query>`
-prints matching documentation URLs and paths as JSON, so a selected search
-result path can be passed directly to `docs`.
+(hono-cli)
+
+`hono search <query>` writes matching documentation URLs and site paths to stdout as JSON.
 
 ```sh
 hono search "basic auth"
+```
+
+### Documentation as Markdown
+
+(hono-cli)
+
+Pass a Hono website path, including a path returned by `hono search`, to `hono docs` to write the page's Markdown to stdout.
+
+```sh
 hono docs /docs/middleware/builtin/basic-auth
 ```
 
-## Make an in-process request
+## Requests and development servers
 
-`hono request [file]` imports an application, invokes `app.request()` without
-starting a server, and prints the response as JSON. The file defaults to
-`src/index.ts` and the method defaults to `GET`. Use `-P`, `-X`, and `-d` for
-the path, method, and body.
+### In-process app requests
+
+(hono-cli)
+
+`hono request [file]` sends a request to a default-exported Hono app and writes the response status and body as JSON to stdout. The defaults are `src/index.ts` and `GET /`. Set the path with `-P`, the method with `-X`, and the body with `-d`.
 
 ```sh
 hono request -P /api/users -X POST -d '{"name":"Alice"}' src/index.ts
 ```
 
-## Serve with injected middleware
+### Serving with injected middleware
 
-`hono serve [entry]` starts the application at `http://localhost:7070` and
-accepts repeatable `--use` expressions for middleware or helpers. With no
-entry, it uses an empty application, so the server can be assembled entirely
-from injected middleware.
+(hono-cli)
+
+`hono serve [entry]` serves the app at `http://localhost:7070` by default. Repeat `--use` to apply multiple quoted middleware expressions at startup.
 
 ```sh
-hono serve --use 'logger()' --use "serveStatic({root:'./'})" src/index.ts
+hono serve --use 'logger()' --use "serveStatic({ root: './public' })" src/index.ts
 ```
 
-## Build a precomputed router
+### Middleware-only servers
 
-`hono optimize [entry]` writes `dist/index.js` with route data precomputed for
-`PreparedRegExpRouter`. Deploy the generated entry rather than the original
-source entry.
+(hono-cli)
+
+Omit the entry to serve an empty app that returns 404 unless middleware handles the request. `--use` also accepts functions that call helpers such as `proxy()`.
+
+```sh
+hono serve --use "serveStatic({ root: './public' })"
+hono serve --use '(c) => proxy(`https://api.example.com${new URL(c.req.url).pathname}`)'
+```
+
+## Route builds
+
+### App-specific route builds
+
+(hono-cli)
+
+`hono optimize src/index.ts` writes a deployable bundle to `dist/index.js` with a `PreparedRegExpRouter` precomputed for the app's routes.
 
 ```sh
 hono optimize src/index.ts

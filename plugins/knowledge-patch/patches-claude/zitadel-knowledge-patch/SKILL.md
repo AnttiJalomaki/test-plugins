@@ -1,188 +1,213 @@
 ---
 name: zitadel-knowledge-patch
 description: Zitadel
-version: "4.15.3"
+version: "4.20.7"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# ZITADEL Knowledge Patch
+# Zitadel knowledge patch
 
-Use this skill when designing, upgrading, integrating, or operating ZITADEL. Start with the breaking changes for upgrades, API migrations, custom Login work, Actions migration, and self-hosted deployments, then load only the topic reference needed for the task.
+Load this skill when upgrading Zitadel, migrating APIs or Actions, implementing a
+custom Login UI, configuring identity providers, or operating a self-hosted instance.
+Use the topic references for complete request shapes, configuration, examples, and
+the release context of behavior changes.
 
 ## Reference index
 
 | Reference | Topics |
-|---|---|
-| [release-changes-by-topic.md](references/release-changes-by-topic.md) | Upgrade hazards, security and authorization corrections, Login behavior, API transitions, identity providers, Console, telemetry, setup, and maintenance changes |
-| [api-and-protocols.md](references/api-and-protocols.md) | Legacy and resource-based APIs, ConnectRPC, SCIM, OIDC, OAuth, JWT assertions, claims, logout, SAML, and probes |
-| [actions.md](references/actions.md) | Actions V2 targets and executions, payload verification, mutation contracts, V1 migration, and session-concurrency policy |
-| [integrations-and-idps.md](references/integrations-and-idps.md) | Organization bootstrap, external identity providers, LDAP, service accounts, System API authentication, and audit events |
-| [login-and-management.md](references/login-and-management.md) | Login selection, settings, organizations, projects, notifications, SCIM, Web Keys, custom Login, sessions, MFA, and passkeys |
-| [concepts-and-migrations.md](references/concepts-and-migrations.md) | Secret boundaries, password migration, event sourcing, instances, terminology, cross-organization access, and rolling upgrades |
-| [application-examples.md](references/application-examples.md) | Iframe embedding, guest users, and restricting Management Console access |
-| [sdk-and-clients.md](references/sdk-and-clients.md) | Management clients, Go SDK and OIDC library, Buf generation, and PKCE framework integrations |
-| [self-hosting-and-operations.md](references/self-hosting-and-operations.md) | Containers, Compose, configuration, init/setup/start, PostgreSQL, proxies, cache, Helm, telemetry, mirror, blocking, and quotas |
+| --- | --- |
+| [Actions](references/actions.md) | V1 migration, V2 targets and executions, payload signing, hooks and metadata |
+| [APIs and protocols](references/api-and-protocols.md) | Resource APIs, deprecations, SCIM preview, OAuth/OIDC, SAML, web keys |
+| [Application examples](references/application-examples.md) | Tenant sign-in, project grants, branding, application frameworks, guest identities |
+| [Concepts and migrations](references/concepts-and-migrations.md) | Password imports, consistency, rolling updates, audit access, delegation |
+| [Integrations and identity providers](references/integrations-and-idps.md) | Service credentials, System API, provider templates, external applications |
+| [Login and management](references/login-and-management.md) | Login deployment, sessions, protocol completion, MFA, notifications, policies |
+| [Release changes by topic](references/release-changes-by-topic.md) | Console and Login fixes, authorization, localization, metrics and tracing |
+| [SDKs and clients](references/sdk-and-clients.md) | Go, management clients, Auth.js, generated gRPC clients, Terraform |
+| [Self-hosting and operations](references/self-hosting-and-operations.md) | Setup, Compose, Helm, PostgreSQL, proxies, mirroring, caches, quotas |
 
-## Breaking changes and deprecations
+## Upgrade and deprecation checks
 
-### Review licensing before upgrading
+Use v4.19.2 or later for 4.x deployments and skip v4.18.0, which fails during setup.
+v4.19.1 batches the unique-constraint owner backfill in setup step 79;
+v4.19.4 skips that backfill once finalized.
 
-- Treat the server repository as AGPLv3-licensed from version 3.
-- Include license obligations in the upgrade assessment before deploying a newer server.
+CockroachDB support is removed in v3.0.0. Migrate to PostgreSQL with `mirror`
+before upgrading. The operations reference preserves the affected releases and
+technical advisory 10016 for decimal event positions and mirror fixes.
 
-### Migrate CockroachDB before upgrading
+Use v2 where it provides the required resource and retain v1 for capabilities
+that have yet to migrate. Review the deprecated V1 calls and v2beta services in
+the API reference. New v2 endpoints use gRPC with ConnectRPC and ship without
+OpenAPI 2.0 definitions; existing APIs retain their interfaces.
 
-- Current storage is PostgreSQL-only; do not attempt an in-place upgrade from CockroachDB.
-- Use `mirror` to transfer event history and required static data.
-- Preserve the source encryption keys, keep the selected mirror scope consistent across runs, rerun setup at the destination, and verify the result.
-- Read [concepts-and-migrations.md](references/concepts-and-migrations.md) and [self-hosting-and-operations.md](references/self-hosting-and-operations.md) before planning the migration.
+Actions V1 is scheduled for API removal in v5. Move embedded JavaScript to an
+HTTP endpoint and translate registration and login hooks to V2 request or response
+executions. V1 and V2 can both run for the same operation: disable the corresponding
+V1 hook when its V2 execution takes over to avoid duplicate side effects.
 
-### Prefer resource-based APIs
+The Actions runtime blocks filesystem access through `require` in v4.16.1 and
+v3.4.13. Remove dependencies on loading local files through `require` before upgrading.
 
-- Replace deprecated V1 organization, user, project, member, machine-key, PAT, metadata, and instance operations with resource-based services.
-- Expect current services under `v2` or, where documented, `v3`; a version-looking path does not by itself guarantee stability.
-- Use ConnectRPC or gRPC for new services. New APIs do not add OpenAPI 2.0 endpoints.
-- Move organization context from `x-zitadel-orgid` into the request's `organization_id` field.
-- Branch on `zitadel.error.v2.ErrorDetail.slug` only for stable, relational-backed V2 methods.
+v4.19.5 enforces default and maximum query limits on v1 and v2 list endpoints.
+Paginate clients that need more results than one request can return.
 
-### Migrate new automation to Actions V2
+## Login secrets and upgrade interruptions
 
-- Actions V1 is frozen and planned for removal in version 5.
-- Host V2 handlers as HTTP endpoints, create a target, and bind its ID to request, response, function, or event conditions.
-- Enabling V2 does not disable V1; prevent duplicate side effects during a staged migration.
-- Verify HMAC, JWT, or JWE payloads according to the target payload type.
-- Legacy embedded Actions cannot rely on access to server files through `require`.
+Starting in v4.19.2, set `ZITADEL_SESSION_COOKIE_SECRET` on every Login V2 replica
+to the same secret of at least 32 characters. Shorter values leave Login unready.
+For Docker Compose, use `LOGIN_SESSION_COOKIE_SECRET`. A comma-separated list
+of secrets permits rotation without signing users out.
 
-### Design custom Login around sessions
+Generate the secret once and distribute the resulting value to every replica:
 
-- Use Login V2 and the Session API for new custom Login implementations.
-- Treat every returned session token as a replacement and persist only the newest token.
-- Complete OIDC, SAML, or device requests with an `IAM_LOGIN_CLIENT` credential and the authenticated session.
-- Redirect or form-post using returned callback data; do not construct the protocol callback yourself.
-- Keep a passkey Login UI on the relying-party domain where credentials were enrolled.
+```sh
+export ZITADEL_SESSION_COOKIE_SECRET="$(openssl rand -base64 32)"
+```
 
-### Deploy the server as containers
+If unset, Login derives the signing key from its API credential and logs a startup
+deprecation warning. Rotating that credential then signs users out of the Login UI.
+The upgrade discards old unsigned cookies, requiring Login UI sign-in again,
+potentially more than once during a rolling deployment.
 
-- Use the container path for current self-hosting; direct Linux installation is not the version 4 deployment path.
-- Treat Docker Compose as development-oriented unless the topology has been deliberately production-hardened.
-- Run `init` once per installation, `setup` for every deployed binary, and `start` only after setup succeeds.
-- Route traffic to a new replica only after readiness succeeds.
+v4.19.5 extends signing to email and invite verification, passkey registration,
+and identity-provider linking. Replace example secrets with a random secret and
+expect users to repeat steps in progress. v4.20.0 also signs the device-code check;
+users in the middle of device authorization must enter the user code again.
 
-## API and protocol quick reference
+Starting in v4.20.3, external provider sign-in must finish in the browser that
+started it; sign-ins in progress at the upgrade must restart.
+For custom Login V2 builds, update imports for modules moved to `src/lib/server/`
+and `src/lib/actions/`, and list Server Actions in `checks/server-actions.allowlist.json`.
 
-### Keep legacy scopes distinct
+## Permissions and authentication policy changes
 
-| Legacy service | Effective scope | REST prefix | gRPC prefix |
-|---|---|---|---|
-| Auth | Access-token subject | `/auth/v1/` | `/zitadel.auth.v1.AuthService/` |
-| Management | `x-zitadel-orgid`, otherwise subject organization | `/management/v1/` | `/zitadel.management.v1.ManagementService/` |
-| Admin | One virtual instance | `/admin/v1/` | `/zitadel.admin.v1.AdminService/` |
-| System | Multiple self-hosted instances | `/system/v1/` | `/zitadel.system.v1.SystemService/` |
+In v4.20.3, completing or failing OIDC or SAML through `CreateCallback` or
+`CreateResponse` requires `session.link` regardless of request headers.
+Calls without it return `PERMISSION_DENIED`; grant `IAM_LOGIN_CLIENT` before
+upgrading if the custom Login service user lacks that permission.
 
-### Discover OIDC endpoints
+Session API password checks follow the user's organization login policy in
+v4.20.3. When that policy disables username/password sign-in, route the user to
+their identity provider; password-based password changes are also blocked.
+The Login reference preserves the precise `FAILED_PRECONDITION` error identifiers.
 
-- Load `/.well-known/openid-configuration`; paths intentionally span `/oauth/v2/` and `/oidc/v1/`.
-- Use authorization code with PKCE for browser applications.
-- Do not implement Resource Owner Password Credentials or the SAML OAuth assertion profile; they are unsupported.
-- Enable **User Info inside ID Token** only when the ID token itself must contain profile, email, phone, or address claims alongside an access token.
-- Validate logout redirects against the client selected by `id_token_hint` or `client_id`.
+Custom Login UIs need `session.read` for `GetDeviceAuthorizationRequest` starting
+in v4.19.5. Device sign-in requires a grant when the project requires one, and
+users confirm the device on a consent screen.
 
-### Choose machine authentication by caller
+OIDC administrator impersonation requires `admin.impersonation` starting in
+v4.19.2. Automatic account linking requires the external provider to report a
+verified email starting in v4.15.3.
 
-| Caller | Credential flow | Critical identity values |
-|---|---|---|
-| API application | Basic or `private_key_jwt` | Application `clientId`; application key |
-| Service account | Client credentials, PAT, or JWT bearer | Service-account user ID; service-account key |
-| Self-hosted System API user | Direct signed JWT | Lowercase configured system-user ID; no OAuth exchange |
-| Custom Login backend | PAT or service credential | Membership containing `IAM_LOGIN_CLIENT` |
+In v4.20.3, `/oauth/v2/token` returns `invalid_grant` for a Login V1 code if the user
+is unauthenticated or differs from the user authenticated at issuance. Users with
+codes outstanding at the upgrade must sign in again.
 
-For JWT profiles, set `iss` and `sub` to the same required identifier, use the exact public origin as `aud`, and send the downloaded key ID as `kid`.
+## Reverse proxies and outbound connections
 
-## Login and session quick reference
+Send a single plain host with an optional port in `x-zitadel-public-host`, for
+example `x-zitadel-public-host: login.example.com:8443`. In v4.20.3, an invalid value
+returns HTTP 400 with `invalid public host` (`HTTP-Rk7pX`). Notification links fall
+back to the instance's primary domain when the triggering host is invalid,
+including notifications queued before the upgrade.
 
-### Complete an OIDC request
+v4.20.0 rejects outbound TLS chains through compromised eMudhra intermediates.
+Replace affected certificates on SMTP servers, external identity providers,
+Action and webhook targets, or HTTP SMS providers; this check is mandatory.
 
-1. Proxy the authorization request and capture its request ID.
-2. Read `/v2/oidc/auth_requests/{id}`.
-3. Build or update a Session API session until policy requirements are met.
-4. Save the latest opaque session token after every response.
-5. POST the session ID and latest token to the auth-request resource.
-6. Redirect the browser to the returned `callbackUrl`.
+v4.20.0 rejects URLs with invalid colons in the host and offers post-quantum hybrid
+TLS key exchanges by default. If a configured URL or outbound connection breaks,
+use `GODEBUG=urlstrictcolons=0` for the URL change or `GODEBUG=tlssecpmlkem=0`
+for the TLS key-exchange change.
 
-Use the equivalent `/v2/saml/saml_requests/{id}` bridge for SAML. For HTTP-POST binding, submit the returned `RelayState` and `SAMLResponse` to the returned ACS URL.
+## Resource APIs and token handling
 
-### Apply authentication policy deliberately
+Legacy Management calls select the organization with `x-zitadel-orgid` and
+default to the caller's organization. For v2 requests that take organization
+context, send it in the request body, such as `{"organization_id":"1234567890"}`.
 
-- Read Login and password-complexity settings instead of hard-coding enabled methods.
-- Distinguish password-check, external-login, MFA-initialization, second-factor, and multifactor lifetimes.
-- A zero lockout maximum disables lockout; a zero MFA-initialization lifetime suppresses the setup prompt.
-- Require verified contact data before SMS or email OTP enrollment.
-- Recovery codes are a supported MFA method and become active when added.
-- A user-verified passkey satisfies MFA during session-validity checks.
-- Do not expose browser flows that request OTP values through `returnCode`.
+Use `UserService.CreateUser` for human users and service accounts, selecting the
+type in the payload. New users are active immediately; use invitation codes for
+human authentication-method setup. `ListProjects` covers owned and granted projects.
 
-### Rotate Web Keys safely
+Access tokens are opaque by default; validate them by introspection.
+For opaque and JWT access tokens, `active: true` requires a live token and audience
+membership for the introspecting client. Use
+`urn:zitadel:iam:org:project:id:zitadel:aud` for the core APIs.
+Keep the replacement refresh token returned by each successful refresh.
 
-1. Create the next key without activating it.
-2. Wait at least the JWKS cache age plus client refresh time.
-3. Activate the next key; activation deactivates the old key.
-4. Retain the old public key through token and `id_token_hint` lifetimes.
-5. Delete it only after those signatures no longer need validation.
+SCIM remains documented as a preview at `/scim/v2/<org-id>`. Its query and bulk
+limits, supported filters, mappings, and provisioning domains are in the API reference.
+Token exchange and OIDC back-channel logout are generally available since v4.11.0.
 
 ## Actions V2 quick reference
 
-### Wire a target
+Create targets with `POST /v2/actions/targets` and configure executions with
+`PUT /v2/actions/executions`. Request and response matching selects the most
+specific condition: full gRPC `method`, then `service`, then `all`.
+Put all required targets in the winning execution's ordered `targets` array.
 
-```json
-{"name":"enrich create-user","restCall":{"interruptOnError":true},"endpoint":"https://actions.example.com/create-user","timeout":"10s"}
-```
+`restWebhook` checks status and discards the body; `restCall` also consumes the body.
+Async targets can run in parallel and discard both status and body.
+For synchronous targets, `interruptOnError: true` stops subsequent targets on failure.
+For request or response mutation, return the modified message itself at the top level
+using protobuf JSON encoding.
 
-Create it at `POST /v2/actions/targets`, retain its target ID and signing key, then bind it:
+Use `preaccesstoken` and `preuserinfo` for token and OIDC UserInfo changes,
+`presamlresponse` for SAML attributes, and `user.human.added` for post-creation work.
+The SAML result uses singular `append_attribute`; metadata values in
+`set_user_metadata` are base64-encoded bytes.
 
-```json
-{"condition":{"request":{"method":"/zitadel.user.v2.UserService/CreateUser"}},"targets":["target-id"]}
-```
+For JSON payloads, verify `ZITADEL-Signature` over the timestamp and original body
+bytes and check freshness. For JWT, verify against the instance's web keys.
+For JWE, decrypt with the target's private key, then verify the inner JWT.
 
-### Return the correct shape
+## Custom Login and MFA
 
-- Decode request and response bodies with protobuf-aware JSON.
-- For a Call, return only the modified protobuf request or response, not the surrounding context envelope.
-- For a deliberate client error, return HTTP 200 from an interrupting target with `forwardedStatusCode` and `forwardedErrorMessage`.
-- Only the best matching condition runs: method over service over all, or event over group over all.
-- Event executions are post-storage reactions, never pre-operation guards.
+Register the HTTPS Login hostname as an instance Trusted Domain. Set
+`x-zitadel-public-host` to the Login hostname and `x-zitadel-instance-host` to the
+backend hostname. Configure `ZITADEL_API_URL` without a trailing slash and use an
+`IAM_LOGIN_CLIENT` service account's PAT in `ZITADEL_SERVICE_USER_TOKEN`.
 
-## Self-hosting quick reference
+Check credentials in stages with the Session API and keep the latest `sessionToken`
+after every update. Read `factors.*.verifiedAt` and `expirationDate` to enforce the
+required factors and freshness. A session with no configured lifetime does not expire.
+Session tokens cannot be introspected at the OAuth endpoint; complete OIDC and redeem
+the authorization code to obtain an OAuth access token.
 
-### Preserve the public identity
+Register `/idps/callback` for Login V2 upstream providers. Identity-provider intent
+tokens are single-use and expire; start a new intent after expiration or consumption.
+The Login reference contains the exact OIDC, SAML, device, and enrollment requests.
 
-- Set `ExternalDomain`, `ExternalPort`, and `ExternalSecure` to the exact browser-visible endpoint.
-- Preserve the original host through the proxy; rerun setup after changing an external endpoint value.
-- Send the core API hop over HTTP/2 or h2c. HTTP/1.1 upstream transport is insufficient.
-- Route `/ui/v2/login` to the Login container and other traffic to the core container.
+Browser flows should use configured OTP delivery channels: Login rejects browser
+requests to receive OTP values through `returnCode` starting in v4.17.1.
+A successfully verified TOTP cannot be reused starting in v4.17.2.
+Recovery codes are active as soon as added in v4.13.1.
 
-### Preserve secrets and database state
+Login V2 requires a confirmation click to add email or SMS OTP in v4.20.3.
+Starting in v4.20.5, users must pass their configured second-factor check before
+adding an authenticator. Configure the authentication domain before passkey enrollment,
+because credentials bind to that domain.
 
-- Supply a master key of exactly 32 bytes and keep it outside the database it decrypts.
-- Back up PostgreSQL, especially `eventstore.events`; application containers are stateless.
-- Pre-provisioned roles and databases still need the ZITADEL schemas.
-- Propagate database credential changes everywhere and manually reassign ownership when changing users.
+## Operations and client selection
 
-### Expect eventual consistency
+Supply a database `masterkey` of exactly 32 bytes, keep it outside the database,
+and make the same key available when restoring a backup.
+For an initialized database, run `zitadel start-from-setup`, or run `zitadel setup`
+once per new version before rolling out replicas with `zitadel start`.
 
-- Treat a successful command as durable even when a list query briefly returns stale projection data.
-- Prefer reads by ID when immediate projection catch-up is needed.
-- Inspect projection sequence and failed-event tables before replaying or manipulating event state.
-- Never infer that event sequences are contiguous.
+Keep the old version serving while the new version applies schema changes and
+switch traffic after readiness. List and search results can lag writes;
+`projections.current_sequences` and `projections.failed_events` support diagnostics.
 
-## Security-sensitive defaults
+Reserve Redis indexes for Zitadel: it issues `FLUSHDB` on its cache databases.
+Select cache connectors separately for each object; each object defaults to disabled.
+Use the operations reference for mirror preparation, scopes, verification, and reruns.
 
-- Validate JWT identity-provider `exp`, `iat`, audience, issuer, and signature claims.
-- Bind authorization codes, refresh tokens, and token exchanges to the correct client and permitted scopes.
-- Require a verified external email before identity-provider auto-linking.
-- Protect outbound Action, identity-provider, and HTTP-provider connections with target restrictions and the protected HTTP client.
-- Escape usernames before embedding them in LDAP filters.
-- Use exact HTTPS redirects outside Development Mode and understand its glob syntax before enabling it.
-- Review [release-changes-by-topic.md](references/release-changes-by-topic.md) for maintenance releases that change authorization, login, proxy, projection, or token validation behavior.
+The Go SDK maintains only v3 after breaking security updates. Match a management
+client's major version to the server's major version; the SDK reference preserves
+the documented package versions, runtime requirements, and request models.

@@ -1,309 +1,322 @@
 # Schema Validation and Automation
 
-Use these rules when validating SPDX or CycloneDX, interpreting schema
-success, selecting exact enum spellings, or wiring validators into automation.
+## Check structural and semantic constraints
 
-## Interpret the SPDX 2 JSON Schema (spdx-2.3-json-schema)
+### JSON Schema reference implementation (`cyclonedx-specification`)
 
-### Draft-07 schema closes modeled JSON objects
+The CycloneDX schemas are the official interpretations of ECMA-424, and the JSON Schema is the reference implementation. Use the JSON Schema for the CycloneDX version you support as the reference when implementing a BOM reader or writer.
 
-The official schema declares JSON Schema draft-07 with `$id`
-`http://spdx.org/rdf/terms/2.3`. The root and every explicitly modeled nested
-object set `additionalProperties` to `false`. Accepted properties therefore
-must use their exact camel-case names, and arbitrary extension keys are
-rejected. The unstructured objects in `artifactOfs` are the notable exception.
+### Document and element validation minimums (`spdx-2.3-json-schema`)
 
-### The schema minimum is weaker than SPDX conformance
+The Draft-07 schema requires root `SPDXID`, `creationInfo`, `dataLicense`, `name`, and `spdxVersion`, and treats `documentNamespace` as optional. Inside `creationInfo`, supply `created` and at least one string in `creators`.
 
-The only required root properties are `SPDXID`, `creationInfo`, `dataLicense`,
-`name`, and `spdxVersion`. `creationInfo` in turn requires `created` and at
-least one string in `creators`.
+- Package items require `SPDXID`, `name`, and `downloadLocation`.
+- File items require `SPDXID`, `fileName`, and a nonempty `checksums` array. The package `checksums` array is optional and may be empty.
+- Snippet items require `SPDXID`, `snippetFromFile`, and a nonempty `ranges` array.
 
-The schema does not require `documentNamespace` or any package, file, snippet,
-or relationship array. Passing schema validation alone therefore does not
-establish SPDX 2.3 conformance.
+### Checks beyond the schema (`spdx-2.3-json-schema`)
 
-```json
-{
-  "SPDXID": "SPDXRef-DOCUMENT",
-  "creationInfo": {
-    "created": "2022-11-03T00:00:00Z",
-    "creators": ["Tool: example-1.0"]
-  },
-  "dataLicense": "CC0-1.0",
-  "name": "example",
-  "spdxVersion": "SPDX-2.3"
-}
-```
+Modeled objects reject extra keys, while items in `files[].artifactOfs` are open objects. Check namespace presence, identifier syntax and uniqueness, reference resolution, timestamp syntax, license expressions, and file membership when `filesAnalyzed` is false separately from schema validation.
 
-### Array members have their own required shapes
+### Structural validation limits (`spdx-3.0.1-json-schema`)
 
-- A package requires `SPDXID`, `downloadLocation`, and `name`.
-- A file requires `SPDXID`, `fileName`, and a nonempty `checksums` array whose
-  objects contain `algorithm` and `checksumValue`.
-- A snippet requires `SPDXID`, `snippetFromFile`, and nonempty `ranges`.
-- A relationship requires `spdxElementId`, `relatedSpdxElement`, and
-  `relationshipType`.
+The schema accepts an empty `@graph`, duplicate IDs, unresolved references, and a `SpdxDocument` with only its type, ID, and creation info. Check document and profile requirements, ID uniqueness, reference targets, and URI validity separately. The IRI check chiefly requires a colon with text on each side and excludes the blank-node prefix `_:`, while fields such as `software_downloadLocation` and `externalSpdxId` use a plain string check.
 
-### Snippet ranges use reference-bearing pointer objects
+Use UTC timestamps with whole seconds and a literal `Z` for `created`, relationship times, and other modeled timestamp fields. Calendar validity needs its own check, and `specVersion` and `simplelicensing_licenseListVersion` are checked against SemVer syntax, so verify their intended versions separately.
 
-Every snippet range requires both `startPointer` and `endPointer`. Each pointer
-requires a `reference` to a file SPDX ID and may carry `offset`, `lineNumber`,
-or both. The schema does not require either coordinate, so it accepts
-reference-only pointers and leaves coordinate validity to semantic checks.
+### JSON-LD names and array cardinality (`spdx-3.0.1-model`)
+
+Use the lowercase defining profile as the prefix for classes and properties, as in `expandedlicensing_CustomLicense` and `dataset_datasetType`, and leave Core terms such as `Person` unprefixed. Use a JSON array for any property that allows multiple values, even when supplying one value.
+
+### Decimal strings for measurements (SPDX 3.0.1; `3.0.1`)
+
+When serializing `ai_energyQuantity`, a CVSS `security_score`, or an EPSS probability or percentile as a string, use fixed-point notation with a digit before the decimal point, such as `"0.002"`. Scientific notation such as `2e-3` is accepted as a JSON number.
+
+### Duplicate keys in the schema (SPDX 3.0.1; `3.0.1`)
+
+The schema repeats the `extension` property and its `prop_Element_extension` definition with identical values. If a strict JSON loader rejects duplicate keys, keep one copy of each in the local schema used for validation.
+
+## Carry custom properties and extensions
+
+### Repeatable custom properties (`cyclonedx-1.6`)
+
+Use `properties` on objects that support it. Each entry requires a `name`, accepts an optional string `value`, and can share its name with other entries.
 
 ```json
-{
-  "SPDXID": "SPDXRef-Snippet",
-  "snippetFromFile": "SPDXRef-File",
-  "ranges": [{
-    "startPointer": {
-      "reference": "SPDXRef-File",
-      "lineNumber": 10
-    },
-    "endPointer": {
-      "reference": "SPDXRef-File",
-      "lineNumber": 20
-    }
-  }]
-}
+{"properties":[{"name":"example:channel","value":"stable"},{"name":"example:channel","value":"lts"}]}
 ```
 
-### Nested records can be stricter than their containing arrays
+### Inline extensions and CycloneDX properties (`spdx-3.0.1-json-schema`)
 
-Every annotation object requires `annotationDate`, `annotationType`,
-`annotator`, and `comment`, even when the comment is empty.
-
-Extracted license definitions live under the root property
-`hasExtractedLicensingInfos`; each requires both `licenseId` and
-`extractedText`. Each item in an optional `crossRefs` array requires `url`.
+Root objects and graph nodes reject unknown fields. Put custom extension fields in an inline `extension` object with an IRI-valued `type`, since a direct graph node must match a class accepted by the schema. For `extension_CdxPropertiesExtension`, emit a nonempty `extension_cdxProperty` array of `extension_CdxPropertyEntry` objects, each with a required `extension_cdxPropName` and optional string `extension_cdxPropValue`. Validate this payload separately when reading an inline extension, where the broader schema branch can accept malformed entries.
 
 ```json
-{
-  "hasExtractedLicensingInfos": [{
-    "licenseId": "LicenseRef-Example",
-    "extractedText": "Example license text"
-  }]
-}
+{"type":"software_Package","spdxId":"urn:example:pkg","creationInfo":"_:ci",
+ "extension":[{"type":"extension_CdxPropertiesExtension","extension_cdxProperty":[
+   {"type":"extension_CdxPropertyEntry","extension_cdxPropName":"example:channel",
+    "extension_cdxPropValue":"stable"}]}]}
 ```
 
-### Package-purpose spelling differs in JSON
+## Validate SPDX JSON-LD from the CLI or editor
 
-The JSON `primaryPackagePurpose` enum spells the operating-system value
-`OPERATING_SYSTEM` with an underscore rather than the `OPERATING-SYSTEM`
-spelling used by `tag:value`.
+### Structural validation commands (`spdx-3.0.1-model`)
 
-```json
-{
-  "primaryPackagePurpose": "OPERATING_SYSTEM"
-}
-```
+Use the versioned 3.0.1 schema with either the `ajv-cli` package and a local schema file or `check-jsonschema` and the schema URL directly.
 
-### Lexical and cross-field constraints are not schema-validated
-
-The schema supplies no `format`, `pattern`, `const`, union, or conditional
-constraints. Consequently:
-
-- identifiers, namespaces, version and data-license strings, dates, and
-  digest text receive no lexical validation;
-- references are not checked for existence; and
-- cross-field requirements must be enforced outside the JSON Schema
-  validator.
-
-## Run local SPDX 3 validation (spdx-3.0.1-model)
-
-### Local JSON-LD validation commands
-
-For structural validation, `ajv-cli` requires a local schema and draft-2020
-mode. `check-jsonschema` can instead consume the schema URL directly.
-
-```shell
+```sh
 wget -O spdx-3-schema.json https://spdx.org/schema/3.0.1/spdx-json-schema.json
-ajv validate --spec=draft2020 -s spdx-3-schema.json -d document.spdx3.json
-check-jsonschema -v --schemafile https://spdx.org/schema/3.0.1/spdx-json-schema.json document.spdx3.json
+ajv validate --spec=draft2020 -s spdx-3-schema.json -d inventory.jsonld
 ```
 
-Run the semantic pass with the SPDX model supplied as both the SHACL and
-ontology graph:
+```sh
+check-jsonschema --schemafile https://spdx.org/schema/3.0.1/spdx-json-schema.json inventory.jsonld
+```
 
-```shell
+### Semantic validation with SHACL (`spdx-3.0.1-model`)
+
+Pass the 3.0.1 Turtle model to pySHACL as both the shapes graph and the ontology graph. Verify external SPDX IDs manually when pySHACL flags them, since it treats references described by `SpdxDocument.import` as unresolved.
+
+```sh
 pyshacl \
   --shacl https://spdx.org/rdf/3.0.1/spdx-model.ttl \
   --ont-graph https://spdx.org/rdf/3.0.1/spdx-model.ttl \
-  document.spdx3.json
+  inventory.jsonld
 ```
 
-`pyshacl` warns about external SPDX IDs referenced through an `SpdxDocument`
-import because it cannot interpret that import. Check those references
-manually rather than treating the warnings as definitive failures.
+### Schema validation while editing (`spdx-3.0.1-model`)
 
-## Interpret the SPDX 3 JSON Schema (spdx-3.0.1-json-schema)
+With JSON validation enabled in Visual Studio Code, associate your SPDX JSON filenames with the 3.0.1 schema in `settings.json`.
 
-### Structural validation permits semantically incomplete data
-
-An empty `@graph` passes. `SpdxDocument` structurally adds no required
-`dataLicense`, `element`, `rootElement`, `import`, or `namespaceMap`. The
-element/root dependency and the semantically required package `name` are also
-absent.
-
-`CreationInfo.specVersion` accepts any semantic-version string rather than
-requiring 3.0.1 or even 3.0.x.
-
-### Timestamp and lexical validation quirks
-
-All modeled timestamps must have whole-second
-`YYYY-MM-DDThh:mm:ssZ` spelling, so offsets and fractional seconds are
-rejected. The regex still admits impossible calendar and clock values such as
-`2024-19-39T29:69:69Z`.
-
-The `anyURI` definition is any string. An IRI merely needs nonempty text on
-both sides of a colon and must not start `_:`. Hash values and CVSS vectors
-are unchecked strings. CVSS/EPSS numbers accept a JSON number or decimal
-string without range bounds.
-
-### Core supporting-record minima
-
-Beyond each object's class discriminator:
-
-- `DictionaryEntry` requires only `key`;
-- `ExternalIdentifier` requires `externalIdentifierType` and `identifier`;
-- `ExternalMap` requires only `externalSpdxId`;
-- `NamespaceMap` requires `namespace` and `prefix`; and
-- `Hash` and `PackageVerificationCode` require `algorithm` and `hashValue`.
-
-`ExternalRef` has no record-specific required properties. `Annotation`
-additionally requires its Element identity and creation data plus
-`annotationType` (`other` or `review`) and `subject`, but not `statement`.
-
-### Identifier and hash vocabularies
-
-The exact external-identifier types are:
-
-```text
-cpe22, cpe23, cve, email, gitoid, other, packageUrl, securityOther, swhid,
-swid, urlScheme
+```json
+{
+  "json.schemas": [
+    {
+      "fileMatch": ["*.spdx3.json"],
+      "url": "https://spdx.org/schema/3.0.1/spdx-json-schema.json"
+    }
+  ]
+}
 ```
 
-Hash algorithms are:
+## Install and build sbom-utility
 
-```text
-adler32, blake2b256, blake2b384, blake2b512, blake3,
-crystalsDilithium, crystalsKyber, falcon, md2, md4, md5, md6, other,
-sha1, sha224, sha256, sha384, sha3_224, sha3_256, sha3_384, sha3_512,
-sha512
+### Alpine Linux compatibility (`sbom-utility`)
+
+The prebuilt Linux binaries link against glibc. On Alpine, install the compatibility layer if the binary fails to launch with `not found` or a missing shared-library error.
+
+```sh
+apk add gcompat
 ```
 
-### External-reference vocabulary
+### Building the CLI from source (`sbom-utility`)
 
-When present, `externalRefType` is limited to the values below. `locator` is
-an array of unconstrained strings; `contentType` only checks for one nonempty
-segment on each side of `/`.
+The documented CLI build requires Go 1.20.1 or later. Run `make build` from the checkout for the host binary at `release/sbom-utility`, or `make release` for the supported platform binaries named `sbom-utility-${GOOS}-${GOARCH}` in `release/`.
 
-```text
-altDownloadLocation, altWebPage, binaryArtifact, bower, buildMeta, buildSystem,
-certificationReport, chat, componentAnalysisReport, cwe, documentation,
-dynamicAnalysisReport, eolNotice, exportControlAssessment, funding, issueTracker,
-license, mailingList, mavenCentral, metrics, npm, nuget, other, privacyAssessment,
-productMetadata, purchaseOrder, qualityAssessmentReport, releaseHistory,
-releaseNotes, riskAssessment, runtimeAnalysisReport, secureSoftwareAttestation,
-securityAdversaryModel, securityAdvisory, securityFix, securityOther,
-securityPenTestReport, securityPolicy, securityThreatModel, socialMedia,
-sourceArtifact, staticAnalysisReport, support, vcs, vulnerabilityDisclosureReport,
-vulnerabilityExploitabilityAssessment
-```
+### Experimental desktop application (`sbom-utility`)
 
-### Relationship and profile enum spellings
+The native desktop application lives in the `gui/` subproject. It can open CycloneDX or SPDX BOMs for raw inspection and validation and display component, license, resource, and vulnerability reports.
 
-`profileConformance` is an array limited to:
+## Select schemas and registry variants in sbom-utility
 
-```text
-ai, build, core, dataset, expandedLicensing, extension, lite, security,
-simpleLicensing, software
-```
+### Offline schema selection in sbom-utility (`conformance-and-interoperability`)
 
-Relationship `completeness` is `complete`, `incomplete`, or `noAssertion`.
-The schema's complete `relationshipType` vocabulary is:
+`validate` selects a JSON schema from the BOM's top-level fields, using `bomFormat` and `specVersion` for CycloneDX and `SPDXID` and `spdxVersion` for SPDX. The utility lists support for CycloneDX 1.2–1.7 and SPDX 2.1–2.3 and embeds built-in schemas and their dependencies for offline validation.
 
-```text
-affects, amendedBy, ancestorOf, availableFrom, configures, contains, coordinatedBy,
-copiedTo, delegatedTo, dependsOn, descendantOf, describes, doesNotAffect, expandsTo,
-exploitCreatedBy, fixedBy, fixedIn, foundBy, generates, hasAddedFile,
-hasAssessmentFor, hasAssociatedVulnerability, hasConcludedLicense, hasDataFile,
-hasDeclaredLicense, hasDeletedFile, hasDependencyManifest, hasDistributionArtifact,
-hasDocumentation, hasDynamicLink, hasEvidence, hasExample, hasHost, hasInput,
-hasMetadata, hasOptionalComponent, hasOptionalDependency, hasOutput, hasPrerequisite,
-hasProvidedDependency, hasRequirement, hasSpecification, hasStaticLink, hasTest,
-hasTestCase, hasVariant, invokedBy, modifiedBy, other, packagedBy, patchedBy,
-publishedBy, reportedBy, republishedBy, serializedInArtifact, testedOn, trainedOn,
-underInvestigationFor, usesTool
-```
-
-## Validate with `sbom-utility` (conformance-and-interoperability)
-
-### `sbom-utility` selects versioned schemas from BOM metadata
-
-`validate` detects a JSON BOM's declared format and version and uses the
-matching embedded schema, including imported schemas. Supported CycloneDX and
-SPDX 2.x documents can therefore be checked offline. The built-ins currently
-reach CycloneDX 1.7 and SPDX 2.3. Inspect the exact versions and variants in a
-binary with `schema list`.
-
-```shell
+```sh
 sbom-utility schema list -q
 sbom-utility validate -i bom.json
 ```
 
-### `sbom-utility` has an automation-specific result contract
+### Schema registry format entries (`sbom-utility`)
 
-All commands return:
+A format entry uses `propertyKeyFormat` and `propertyValueFormat` to match a top-level JSON field and its literal value. The field named by `propertyKeyVersion` supplies the version to look up in the entry's `schemas` array.
 
-- `0` for success;
-- `1` for an application error; or
-- `2` for a validation failure.
-
-Validation errors can be emitted as JSON. Only ten are formatted by default,
-and `--error-value=false` omits potentially large failing values.
-
-```shell
-sbom-utility validate -i bom.json --format json \
-  --error-limit 100 --error-value=false -q
+```json
+{
+  "canonicalName": "SPDX",
+  "propertyKeyFormat": "SPDXID",
+  "propertyValueFormat": "SPDXRef-DOCUMENT",
+  "propertyKeyVersion": "spdxVersion",
+  "schemas": [
+    {
+      "version": "SPDX-2.3",
+      "variant": "",
+      "name": "SPDX v2.3",
+      "file": "schema/spdx/2.3/spdx-schema.json",
+      "development": "https://github.com/spdx/spdx-spec/blob/development/v2.3/schemas/spdx-schema.json",
+      "url": "https://raw.githubusercontent.com/spdx/spdx-spec/development/v2.3/schemas/spdx-schema.json",
+      "default": true
+    }
+  ]
+}
 ```
 
-### Alternate schemas and custom checks are separate mechanisms
+### Schema overrides and variants (`conformance-and-interoperability`)
 
-`--force` validates with a schema at an `https://` or `file://` URI. A schema
-registered through `--config-schema` can instead be selected by its
-`--variant` name.
+Use `validate --force` with an HTTPS or `file://` URI to select an alternate schema. Use `--variant` to select a named schema for the BOM's declared format and version, and `--config-schema` to provide a registry with additional entries whose local schema paths are relative to the executable.
 
-The experimental `--custom` path is different and CycloneDX-specific. Its
-rule file currently supports `isUnique` and `hasProperties` checks.
-
-```shell
-sbom-utility validate -i bom.json --force file:///opt/schemas/bom.json
+```sh
+sbom-utility validate -i bom.json --force file:///absolute/path/bom.schema.json
 sbom-utility validate -i bom.json --config-schema config.json --variant corporate
-sbom-utility validate -i bom.cdx.json --custom rules.json
 ```
 
-## Check minimum elements (conformance-and-interoperability)
+### Bundled schema variants (`sbom-utility`)
 
-### Minimum-element checking covers SPDX 3 and CISA FSCT3
+The bundled registry maps CycloneDX `specVersion` `1.6` to the v1.6.1 schema and offers a `strict` variant for CycloneDX 1.2 and 1.3. For an SPDX document declaring `SPDX-2.3`, select the bundled 2.3.1 development schema with `--variant development`.
 
-`ntia-conformance-checker` checks SPDX 2.2, 2.3, and 3.0 documents against
-either the 2021 NTIA minimum elements or the 2024 CISA FSCT3 minimum
-expectation. FSCT3 additionally requires license and copyright-holder
-information.
+```sh
+sbom-utility validate -i bom.spdx.json --variant development
+```
 
-Although SPDX 3 permits multiple SBOMs in one document, this checker currently
-handles only one.
+## Automate sbom-utility validation
 
-### `sbomcheck` defaults to SPDX 2 and NTIA
+### Additional CycloneDX validation checks (`conformance-and-interoperability`)
 
-The package requires Python 3.10 or newer and validates input unless
-`--skip-validation` is supplied. Select `spdx3` and `fsct3-min` explicitly
-when needed. Reports can be `print`, `quiet`, `json`, or `html`.
+The experimental `validate --custom checks.json` runs configured checks alongside CycloneDX schema validation. Use `isUnique` to check array item uniqueness by a named property and `hasProperties` to require named properties on selected elements, with optional regex matching on their values.
 
-```shell
+### Validation output for automation (`conformance-and-interoperability`)
+
+`sbom-utility` returns exit code 0 for success, 1 for an application error, and 2 for a validation error. Use `-q` to suppress logging on stdout and `--format json` to get an array of schema errors with `type`, `field`, `context`, `description`, and `value`. The output is capped at ten errors by default, `--error-limit` changes the cap, and `--error-value=false` omits failing values.
+
+```sh
+sbom-utility validate -i - -q --format json --error-limit 25 --error-value=false < bom.json
+```
+
+## Normalize, patch, and compare BOMs with sbom-utility
+
+### Trimming and normalizing JSON BOMs (`conformance-and-interoperability`)
+
+Pass comma-separated property names to `trim --keys` and scope removal with `--from`, which accepts comma-separated document paths such as `metadata.component`. Both `trim` and `patch` accept `--normalize` to sort component, service, license, property, and other BOM arrays on output. Use `trim --keys="" --normalize` for sorting alone.
+
+```sh
+sbom-utility trim -i bom.json --keys=properties --from components --normalize -q -o trimmed.json
+```
+
+### JSON Patch operations (`conformance-and-interoperability`)
+
+Pass an RFC 6902 document to `patch --patch-file`. The experimental command supports `add`, `replace`, `remove`, and `test`, and a failed `test` stops the command. For a BOM with a top-level `version` field, save the following as `patch.json`.
+
+```json
+[{"op":"replace","path":"/version","value":2}]
+```
+
+```sh
+sbom-utility patch -i bom.json --patch-file patch.json -q -o revised.json
+```
+
+### Comparing BOM revisions (`conformance-and-interoperability`)
+
+The experimental `diff` compares the base BOM from `-i` with the revised BOM from `-r` and emits a JSON Patch delta with `--format json`. Normalize both BOMs first to reduce array-order differences, and inspect deltas involving moved objects because move detection can misidentify them.
+
+```sh
+sbom-utility diff -i original.json -r revised.json --format json -q
+```
+
+### Replaying deltas with move or copy operations (`sbom-utility`)
+
+To replay a delta with `patch`, rewrite any RFC 6902 `move` operation as a removal followed by an addition, and any `copy` operation as an addition containing the copied value.
+
+## Query and filter sbom-utility reports
+
+### JSON and tabular output formats (`sbom-utility`)
+
+`query`, `trim`, and `patch` produce JSON only, and `--indent N` changes the default four spaces per level. `component list`, `resource list`, `schema list`, `vulnerability list`, and `license policy` document `txt` (the default), `csv`, and `md` as report formats.
+
+### Querying BOM fields (`conformance-and-interoperability`)
+
+`query --from` takes a dot-delimited JSON path, `--select` projects comma-separated fields and defaults to all fields, and `--where` filters array entries by field regex. Results retain their object or array shape, with JSON `null` for an empty result.
+
+```sh
+sbom-utility query -i bom.json --from metadata.properties --select value --where 'name=^example:channel$' -q
+```
+
+### Filtering tabular BOM reports (`conformance-and-interoperability`)
+
+The `list` subcommands accept comma-separated `--where column=regex` filters using the report's column names. Use `resource list --type service` or `--type component` to select a resource type, and filter CycloneDX vulnerability or standalone VEX reports by columns such as `analysis-state` or `analysis-justification`.
+
+```sh
+sbom-utility vulnerability list -i bom.json --where 'analysis-state=^not_affected$' --format csv -q
+```
+
+### Component and resource report fields (`sbom-utility`)
+
+`component list` includes the BOM's `metadata.component` alongside listed components, and `--summary` retains counts such as `number-licenses` and `number-hashes` while dropping the `has-*` columns. An unfiltered `resource list` includes both components and services, with their kind in the `resource-type` column.
+
+```sh
+sbom-utility component list -i bom.json --summary --where 'number-licenses=^0$' --format csv -q
+```
+
+## Run ntia-conformance-checker
+
+### SPDX 3.0 conformance checks (ntia-conformance-checker `4.0.0`)
+
+`ntia-conformance-checker` accepts SPDX 3.0 documents for minimum-element conformance checks.
+
+### Python 3.9 minimum (ntia-conformance-checker `4.0.0`)
+
+Running the checker now requires Python 3.9 or later because its SPDX 3 parser, `spdx-python-model`, requires Python 3.9 or later.
+
+### SPDX minimum-element checks from the CLI (`conformance-and-interoperability`)
+
+Install `ntia-conformance-checker` with Python 3.10 or newer. `sbomcheck` defaults to `--sbom-spec spdx2` and `--comply ntia`, supports `--skip-validation`, and checks one SBOM per SPDX 3 document. Select `print` (the default), `quiet`, `json`, or `html` with `--output` and use `--output-file` to save a report.
+
+```sh
 pip install ntia-conformance-checker
-sbomcheck -s spdx3 -c fsct3-min --output json \
-  --output-file report.json bom.spdx3.json
+sbomcheck --sbom-spec spdx3 --comply fsct3-min --output json --output-file report.json sbom.json
 ```
+
+### SPDX 2 version support (`ntia-conformance-checker`)
+
+The checker's `spdx2` mode supports SPDX 2.2 and 2.3 documents.
+
+### BSI TR-03183-2 content checks (`ntia-conformance-checker`)
+
+Select `--comply bsi` to check the BSI TR-03183-2 v2.1.0 content requirements. These include SHA-512 hashes for deployable components, structured component properties such as container or firmware, concluded licensing targets, and explicit dependency completeness.
+
+```sh
+sbomcheck --sbom-spec spdx3 --comply bsi sbom.json
+```
+
+### BSI artifact URIs in SPDX 3.0.1 (`ntia-conformance-checker`)
+
+For a deployable artifact URI, place `binaryArtifact` in an `externalRef` entry as the external reference type. Model source code artifacts with a concrete class such as `software_File`, `software_Package`, or `software_Snippet` because `software_SoftwareArtifact` is abstract.
+
+### Report suppression and quiet logging (`ntia-conformance-checker`)
+
+Use `--output none` to suppress the report. The separate `-q` or `--quiet` flag limits logging to errors.
+
+```sh
+sbomcheck --output none --quiet sbom.spdx
+```
+
+### Browser-based checks (`ntia-conformance-checker`)
+
+Run a conformance check without a local installation through the [SPDX Online Tool](https://tools.spdx.org/app/ntia_checker/).
+
+## Consume ntia-conformance-checker diagnostics and APIs
+
+### Validation context in printed diagnostics (ntia-conformance-checker `4.0.0`)
+
+Printed validation messages now include their associated validation context. Account for the context when parsing the checker's text output.
+
+### Missing licensing and copyright in FSCTv3 reports (ntia-conformance-checker `4.0.0`)
+
+The FSCTv3 report now lists components missing copyright text and components missing a concluded license.
+
+### Python validation result types (ntia-conformance-checker `4.0.0`)
+
+`BaseChecker.validation_messages` is annotated as `List[ValidationMessage]`. The return annotations for `get_components_without_concluded_licenses`, `get_components_without_copyright_texts`, `get_components_without_suppliers`, and `get_components_without_versions` now account for `return_tuples`, which selects tuple results when enabled.
+
+### SPDX conformance reports from Python and HTML (`conformance-and-interoperability`)
+
+Import `SbomChecker` for a programmatic compliance result. For HTML reports, target `conformance-err` for errors, `conformance-res` for results, `conformance-mis` for components missing information, and `conformance-val` for validation details.
+
+```python
+from ntia_conformance_checker import SbomChecker
+
+print(SbomChecker("sbom.spdx").compliant)
+```
+
+### Graph diagnostics in HTML (`ntia-conformance-checker`)
+
+The HTML report puts structural graph issues in a `div` with the `conformance-graph` class. Use that selector to extract or style graph diagnostics.

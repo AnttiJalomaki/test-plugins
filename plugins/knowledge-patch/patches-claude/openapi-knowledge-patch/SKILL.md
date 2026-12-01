@@ -1,7 +1,7 @@
 ---
 name: openapi-knowledge-patch
 description: OpenAPI
-version: "3.2.0"
+version: "3.2.1"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,238 +10,182 @@ metadata:
 
 # OpenAPI Knowledge Patch
 
-Load this skill when authoring, reviewing, validating, or generating from an
-OpenAPI document. Start with the behavior changes and deprecations below, then
-open the topic reference that matches the part of the document being changed.
+Load this skill when authoring or reviewing OpenAPI document structure,
+operations, payloads, serialization, security schemes, server URLs, or
+discriminator fallbacks. Use the references for detailed guidance and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Document structure and operations](references/document-structure-and-operations.md) | Document identity, nested tags, QUERY and extension methods, responses, reusable media types |
-| [Payloads and serialization](references/payloads-and-serialization.md) | Sequential and multipart media, whole-query-string parameters, parameter and header serialization, XML, examples, discriminators |
-| [Security, servers, and validation](references/security-servers-and-validation.md) | OAuth device authorization, security-scheme metadata and references, named servers, template grammar, JSON Schema and HTTP references |
+| [Document structure and operations](references/document-structure-and-operations.md) | Nested tags, HTTP methods, response metadata |
+| [Payloads and serialization](references/payloads-and-serialization.md) | Form-style restrictions, XML nodes, parameters, headers, streams, multipart encodings, examples, reusable media types |
+| [Security, servers, and validation](references/security-servers-and-validation.md) | Device authorization, security scheme metadata and requirements, server names and URL templates, discriminator fallbacks |
 
-## Behavior changes and deprecations
+## Serialization restrictions and deprecations
 
-### Prefer `xml.nodeType`
+### Form-style serialization
 
-Use `nodeType` to say how a schema maps to XML. The available values are
-`element`, `attribute`, `text`, `cdata`, and `none`.
+OpenAPI 3.2.1 prohibits these combinations for array or object values:
+
+| Context | Prohibited combination |
+| --- | --- |
+| Cookie parameter (`in: cookie`) | `style: form` with `explode: false` |
+| Encoding Object applying to the value | `style: form` with `explode: true` |
+
+The Encoding Object restriction includes `application/x-www-form-urlencoded`
+and `multipart/*` content.
+
+### XML node mapping
+
+Use `xml.nodeType` to map nodes to `element`, `attribute`, `text`, `cdata`,
+or `none`.
+
+- Use `attribute` in place of deprecated `attribute: true`.
+- For arrays, use `element` in place of deprecated `wrapped: true`.
+- The node type for arrays defaults to `none`.
 
 ```yaml
-type: string
-xml:
-  nodeType: attribute
+type: array
+xml: {name: books, nodeType: element}
+items: {type: string, xml: {name: book, nodeType: element}}
 ```
 
-Do not introduce `attribute: true` or `wrapped: true`; both are deprecated.
-Arrays default to `nodeType: none` for compatibility. The `xml` keyword is
-valid on any Schema Object, namespace values may be IRIs, and a root XML
-schema should use its component name.
+## Parameters, headers, and request methods
 
-### Apply serialization rules by location and style
+### Entire query strings
 
-`allowReserved` is valid on Header Objects and on parameters at any `in`
-location. It matters only when the chosen location and style would otherwise
-percent-encode a value. Header serialization itself does not use
-percent-encoding.
+Use `in: querystring` with `content` to parse and validate the entire query
+string as one value.
 
-Cookie parameters can select `style: cookie`. That style separates values
-with semicolons and leaves data values unencoded.
+```yaml
+parameters:
+  - name: filters
+    in: querystring
+    content:
+      application/x-www-form-urlencoded:
+        schema:
+          type: object
+          properties: {q: {type: string}}
+```
+
+### Header and cookie serialization
+
+`allowReserved` is available on Header Objects and parameters at any location.
+It affects serialization only where the location and style automatically
+percent-encode values. Header serialization leaves values unencoded.
+
+`style: cookie` separates cookie pairs with semicolons and leaves their data
+values unencoded.
 
 ```yaml
 parameters:
   - name: preferences
     in: cookie
     style: cookie
-    schema:
-      type: object
+    explode: true
+    schema: {type: object}
 ```
 
-### Respect the tightened Server Object rules
+### QUERY and other HTTP methods
 
-A Server Object may have `name`. Keep its `url` free of query and fragment
-components, and do not repeat a server variable in the URL.
-
-```yaml
-servers:
-  - name: production
-    url: https://{region}.example.com
-    variables:
-      region:
-        default: eu
-```
-
-Server substitution, path templating, and Link Object runtime expressions now
-have formal ABNF grammars. Follow those grammars when implementing a parser,
-validator, renderer, or generator.
-
-### Update validators and HTTP handling
-
-Use `draft-bhutton-json-schema-01` for JSON Schema core,
-`draft-bhutton-json-schema-validation-01` for JSON Schema validation, and RFC
-9110 for HTTP semantics. Do not validate these documents against older
-referenced drafts merely because an earlier toolchain did so.
-
-## Document identity and navigation
-
-### Set an explicit base URI with `$self`
-
-Top-level `$self` gives the document an identity and supplies the base URI for
-relative reference resolution.
-
-```yaml
-openapi: 3.2.0
-$self: https://api.example.com/openapi.yaml
-```
-
-Use this identity when resolving relative references rather than assuming the
-retrieval location is always the intended base.
-
-### Build nested, purpose-specific tag structures
-
-Tag Objects accept `summary`, `parent`, and free-form `kind`. A `parent` value
-names the containing tag. `kind` lets tooling recognize a conventional
-purpose, such as `nav`, without restricting other values.
-
-```yaml
-tags:
-  - name: products
-    summary: Products
-    kind: nav
-  - name: books
-    parent: products
-    kind: nav
-```
-
-## Operations and responses
-
-### Represent QUERY and extension methods correctly
-
-Use the lowercase `query` Path Item field for a QUERY operation. Put other
-extension HTTP methods in `additionalOperations`, keyed by their correctly
-capitalized method names.
+Use the Path Item field `query` for HTTP QUERY operations, which can accept a
+request body. Put methods without a dedicated Path Item field in
+`additionalOperations`, using the actual method capitalization.
 
 ```yaml
 paths:
   /items:
     query:
-      operationId: queryItems
+      responses: {'200': {description: Matching items}}
     additionalOperations:
       LINK:
-        operationId: linkItems
+        responses: {'204': {description: Linked}}
 ```
 
-First-class methods remain ordinary lowercase sibling fields. For example,
-use `head`, not a `HEAD` entry in `additionalOperations`.
+## Payload descriptions
 
-### Use concise responses when appropriate
+### Sequential media types
 
-A Response Object no longer requires `description`, and it can carry a short
-`summary`.
-
-```yaml
-responses:
-  "204":
-    summary: Deleted
-```
-
-Keep a description when it adds useful detail; do not synthesize one solely
-to satisfy an outdated validator.
-
-## Media types and parameters
-
-### Describe sequential representations with `itemSchema`
-
-Media Type Objects use `itemSchema` for each repeated item in a sequential
-representation, including `text/event-stream`, `application/jsonl`,
-`application/json-seq`, and `multipart/mixed`.
+Put `itemSchema` on a Media Type Object to describe each item in a stream such
+as `text/event-stream`, `application/jsonl`, `application/json-seq`, or
+`multipart/mixed`.
 
 ```yaml
 content:
-  text/event-stream:
-    itemSchema:
-      $ref: "#/components/schemas/Event"
+  application/jsonl:
+    itemSchema: {type: object}
 ```
 
-For multipart media types, use `prefixEncoding` and `itemEncoding` in place
-of the older `encoding` field.
+### Multipart part encodings
 
-### Reuse complete Media Type Objects
-
-Define reusable Media Type Objects under `components.mediaTypes`, then
-reference them from content entries.
+Multipart Media Type Objects can use `prefixEncoding` for leading parts and
+`itemEncoding` for subsequent parts as an alternative to `encoding`.
 
 ```yaml
-components:
-  mediaTypes:
-    event:
-      itemSchema:
-        $ref: "#/components/schemas/Event"
+content:
+  multipart/mixed:
+    schema:
+      type: array
+      prefixItems: [{type: string}]
+      items: {type: object}
+    prefixEncoding: [{contentType: text/plain}]
+    itemEncoding: {contentType: application/json}
 ```
 
-### Model the whole query string as one value
+### Structured and serialized examples
 
-Use `in: querystring` when one Parameter Object represents the entire query
-string. Describe its representation with `content`, rather than splitting it
-into separate query parameters.
-
-```yaml
-parameters:
-  - name: filter
-    in: querystring
-    content:
-      application/json:
-        schema:
-          type: object
-```
-
-## Examples and schema selection
-
-### Separate structured and wire examples
-
-Example Objects use `dataValue` for structured data and `serializedValue` for
-the wire representation. An existing `externalValue` also denotes a
-serialized value.
+In an Example Object, use `dataValue` for structured data and `serializedValue`
+for its wire representation. An `externalValue` URL points to a serialized
+example.
 
 ```yaml
 examples:
-  structured:
-    dataValue:
-      id: 42
-  onTheWire:
+  result:
+    dataValue: {id: 42}
     serializedValue: '{"id":42}'
 ```
 
-Choose the field that matches whether consumers need data to process or bytes
-to send.
+### Reusable media types
 
-### Provide a discriminator fallback
+Define common Media Type Objects under `components.mediaTypes`. Use a reference
+such as `$ref: '#/components/mediaTypes/Result'` as the value of a media type key
+in `content`.
 
-`Discriminator.propertyName` is optional. Use `defaultMapping` to select a
-schema when the property is missing or its value is unrecognized.
+## Security, servers, and schema selection
+
+### Device authorization and security metadata
+
+OAuth 2.0 Device Authorization uses `flows.deviceAuthorization` with
+`deviceAuthorizationUrl` and `tokenUrl`. Security Scheme Objects also accept
+`oauth2MetadataUrl` and `deprecated`.
+
+A Security Requirement Object can use a scheme URI as its key.
+
+### Server names and URL templates
+
+Server Objects accept a `name`. Keep query strings and fragments out of `url`
+and use each template variable once per URL.
+
+### Discriminator fallbacks
+
+`discriminator.defaultMapping` selects a fallback schema when the discriminator
+property is missing or its value is unrecognized. The discriminator can also
+omit `propertyName`.
+
+## Document navigation and response metadata
+
+### Nested tags
+
+Tag Objects can name another tag in `parent` and provide a short `summary` for
+display. The free-form `kind` field lets tools select tags by purpose, with
+`nav` as the convention for navigation.
+
+### Response metadata
+
+A Response Object can use a short `summary` and omit `description`.
 
 ```yaml
-discriminator:
-  defaultMapping: "#/components/schemas/Unknown"
+responses:
+  '204': {summary: Deleted}
 ```
-
-## Security quick reference
-
-OAuth 2.0 flows can use `deviceAuthorization` with
-`deviceAuthorizationUrl`, `tokenUrl`, and `scopes`. Security Scheme Objects
-also support `oauth2MetadataUrl` and `deprecated`.
-
-```yaml
-type: oauth2
-oauth2MetadataUrl: https://auth.example.com/.well-known/oauth-authorization-server
-flows:
-  deviceAuthorization:
-    deviceAuthorizationUrl: https://auth.example.com/device
-    tokenUrl: https://auth.example.com/token
-    scopes: {}
-```
-
-A security scheme may be referenced by URI instead of being declared under
-components. Preserve that form in resolvers and generators.

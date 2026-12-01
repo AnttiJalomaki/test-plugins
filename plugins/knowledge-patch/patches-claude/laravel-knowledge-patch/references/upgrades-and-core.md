@@ -1,240 +1,223 @@
 # Upgrades and Core Lifecycle
 
-## `DatePeriod` range queries (2026-02)
+## Application base path from server variables
 
-`whereBetween()` accepts `DatePeriod` boundaries and handles periods that do not have an end date.
+Source: `2025-09`.
 
-## Allowed URLs while preventing stray requests (2025-08)
+When `Application::configure()` infers the base path, it can read `$_SERVER['APP_BASE_PATH']`. Set that server variable before bootstrap when the entry point leaves `basePath` implicit.
 
-`Http::preventStrayRequests()` accepts allowed URL patterns, so tests may block all unexpected outbound traffic while permitting selected real endpoints.
+## Beanstalkd client compatibility
 
-```php
-Http::preventStrayRequests(allowedUrls: [
-    'https://telemetry.example/*',
-]);
-```
+Source: `2025-04`.
 
-## Associative eager-loading keys (2026-02)
+The Beanstalkd queue driver supports version 7 of `pda/pheanstalk`.
 
-Eager-loaded relationships now retain associative keys instead of reindexing their related results.
+## brick/math compatibility
 
-## Callback-aware single-item checks (2025-05)
+Source: `2025-06`.
 
-`Collection::containsOneItem()` accepts a callback and returns whether exactly one item satisfies it, such as `$users->containsOneItem(fn (User $user) => $user->isAdmin())`.
+Laravel accepts `brick/math` 0.13.x, allowing applications that require that release line to upgrade the dependency.
 
-## Callback-based exception report suppression (2025-07)
+Source: `laravel-13-framework-changelog-part-002`.
 
-`dontReportUsing()` registers a callback that filters exceptions from reporting when a class-only `dontReport` list is not expressive enough.
+Laravel 13 accepts the 0.16 and 0.17 release lines of `brick/math`.
 
-## Callback-based signed URL exclusions (12.0.0)
+Source: `2026-06`.
 
-Signed URL validation can use a closure to choose which query-string parameters to ignore.
+Laravel 13.17 accepts `brick/math` 0.18.
 
-## Core contract additions (13.0-upgrade)
+Source: `2026-09-laravel-framework-release-notes`.
 
-Custom contract implementations must add `Dispatcher::dispatchAfterResponse($command, $handler = null)`, the `ResponseFactory::eventStream` signature, and `MustVerifyEmail::markEmailAsUnverified()`.
+Laravel 13.33 accepts `brick/math` 0.20 and 1.0.
 
-## Current-page URLs in paginator output (2025-05)
+## Bus dispatcher contract
 
-Serialized paginator data now includes `current_page_url`, so API consumers no longer need to reconstruct the URL from `path` and `current_page`.
+Source: `13.0-upgrade`.
 
-## Custom environment adapters (12.0.0)
+Custom implementations of `Illuminate\Contracts\Bus\Dispatcher` must add `dispatchAfterResponse($command, $handler = null)`.
 
-`Env::extend()` provides an extension point for registering custom adapters used to load environment variables.
+## Composer constraints
 
-## Defaults when retrieving enum input (2025-05)
+Source: `13.0-upgrade`.
 
-Enum retrieval from request data accepts a default enum value when the key is absent or does not yield an enum: `$request->enum('status', Status::class, Status::Draft)`.
+Set `laravel/framework` to `^13.0` in `composer.json`. For packages in use, set `laravel/boost` to `^2.0`, `laravel/tinker` to `^3.0`, `phpunit/phpunit` to `^12.0`, and `pestphp/pest` to `^4.0`.
 
-## Dependency requirements (12.0-upgrade)
+## Custom environment adapters
 
-Laravel 12 applications use `laravel/framework:^12.0`, PHPUnit 11, or Pest 3. Carbon 2 support is removed, so Carbon 3 is required.
+Source: `12.0.0`.
 
-## Dependency requirements (13.0-upgrade)
+Register a custom phpdotenv adapter factory with `Illuminate\Support\Env::extend()` before the environment is loaded. For example, use `Env::extend(fn () => new CustomEnvironmentAdapter())` during bootstrap.
 
-Laravel 13 applications use `laravel/framework:^13.0` and `laravel/tinker:^3.0`; update optional constraints to `laravel/boost:^2.0`, `phpunit/phpunit:^12.0`, or `pestphp/pest:^4.0` where applicable.
+## Custom maintenance mode drivers
 
-## Depth-limited array flattening (2026-03-laravel-12)
+Source: `2025-07`.
 
-`Arr::dot()` accepts a depth argument for limiting how deeply nested arrays are flattened.
+Register a driver in a service provider with `MaintenanceMode::extend('custom', fn ($app) => $app->make(CustomMaintenanceMode::class))`. The driver implements `Illuminate\Contracts\Foundation\MaintenanceMode`. Select it with `APP_MAINTENANCE_DRIVER=custom` if `config/app.php` reads that environment variable.
 
-```php
-$flattened = Arr::dot($data, depth: 2);
-```
+## Datetime maintenance retries
 
-## Enum selectors across managers (2026-04)
+Source: `2026-01`.
 
-Manager methods now accept enum selectors across queue, logging, cache, mail, authentication, password broker, broadcasting, notification, and concurrency drivers. Enum support also covers default-driver setters for queue, logging, and sessions, Redis purging, `RateLimitedWithRedis` limiter names, and cache `touch()` keys.
+`php artisan down --retry="2026-02-01 03:00:00 UTC"` sets the maintenance response's `Retry-After` using an absolute time.
 
-## Enum-aware integration points (2025-12)
+## Dependency compatibility
 
-Translator replacement values may be enums, and `Storage::fake()` accepts an enum as its disk name, avoiding manual scalar conversion at those call sites.
+Source: `2025-11`.
 
-## Expanded enum integration (2026-01)
+Laravel 12 supports Symfony 7.4 components and the `^1.0` line of `resend/resend-php` for the Resend mail transport.
 
-Session and cache APIs accept enum keys more broadly, including session `now()` / `flash()` and cache `flexible()` / `withoutOverlapping()`. Authorization ability checks accept `UnitEnum`, while `PendingBatch::onConnection()` and `Storage::persistentFake()` accept enum selectors.
+## Email verification contract
 
-## Expanded framework contracts (12.0.0)
+Source: `13.0-upgrade`.
 
-The response factory contract now declares `streamJson()`, the cursor paginator contract declares `hasMorePages()`, the paginator contract declares `withQueryString()`, and the session contract declares `flash()`; custom implementations must provide these methods.
+Custom implementations of `Illuminate\Contracts\Auth\MustVerifyEmail` must add `markEmailAsUnverified()`.
 
-## Expanded PHP attributes (13.0.0)
+## Enumerable contract
 
-Controllers can declare middleware and authorization checks with `#[Middleware]` and `#[Authorize]`. Queue jobs also support `#[Tries]`, `#[Backoff]`, `#[Timeout]`, and `#[FailOnTimeout]` for colocated execution policy.
+Source: `laravel-13-framework-changelog-part-002`.
 
-```php
-#[Middleware('auth')]
-class CommentController
-{
-    #[Middleware('subscribed')]
-    #[Authorize('create', [Comment::class, 'post'])]
-    public function store(Post $post) {}
-}
-```
+Custom implementations of `Illuminate\Support\Enumerable` must provide `hasSole()` and `hasMany()`.
 
-## Filled bulk inserts (2025-04)
+## Framework contract methods
 
-`Model::fillAndInsert()` merges model attributes before inserting multiple records, allowing bulk inserts to use filled model data.
+Source: `12.0.0`.
 
-```php
-Flight::fillAndInsert([
-    ['number' => 'AC100'],
-    ['number' => 'AC200'],
-]);
-```
+Custom implementations of the framework contracts must now provide `ResponseFactory::streamJson()`, `CursorPaginator::hasMorePages()`, `Paginator::withQueryString()`, or `Session::flash()` for the contract they implement.
 
-## First-party AI SDK (13.0.0)
+## Guided upgrade with Laravel Boost
 
-Laravel's AI SDK provides provider-independent agents, tool calling, embeddings, image and audio generation, and vector-store integration through Laravel-native APIs.
+Source: `laravel-13-upgrade-guide`.
 
-```php
-use App\Ai\Agents\SalesCoach;
+With `laravel/boost` at `^2.0` installed in a Laravel 12 application, run `/upgrade-laravel-v13` in a supported coding assistant to start the guided upgrade.
 
-$response = SalesCoach::make()->prompt('Analyze this sales transcript...');
-```
+## Guzzle 8 compatibility
 
-## Guided Boost upgrades (13.0-upgrade)
+Source: `laravel-13-framework-changelog-part-001`.
 
-Laravel Boost 2 can guide an installed Laravel 12 application through the upgrade with the `/upgrade-laravel-v13` command.
+Laravel 13.26 supports Guzzle 8, so applications can adopt that major version when their other dependencies allow it.
 
-## Inherited framework attributes (2026-04)
+## Horizon version requirement
 
-Model `CollectedBy` attributes, including those on abstract parents, controller `Middleware` attributes, and queued `WithoutRelations` attributes are inherited. A child model's `Table` attribute overrides its parent's.
+Source: `2026-11-laravel-framework-release-notes`.
 
-## Lazy creation values (2026-02)
+Laravel 13.43 requires Horizon 5.47.0 or later when Horizon is installed. Update the Composer constraint if it pins an older version.
 
-`firstOrCreate()` and `createOrFirst()` accept a closure for their values payload, allowing creation attributes to be computed only when an insert is needed.
+## In-memory maintenance mode for tests
 
-## Local temporary upload URLs (2026-02)
+Source: `2026-06`.
 
-The local filesystem driver supports `temporaryUploadUrl()`, extending temporary upload URL generation beyond remote object-store disks.
+Set `app.maintenance.driver` to `array` to keep maintenance mode state in memory and isolate it in parallel tests.
 
-## Named event arguments (2026-02)
+## JSON maintenance responses
 
-Event classes can be dispatched or broadcast with named constructor arguments, so callers no longer have to supply every event argument positionally.
+Source: `2026-07`.
 
-```php
-OrderShipped::dispatch(order: $order, notify: true);
-```
+Laravel 13.18.1 extends `php artisan down` maintenance response handling to API and JSON requests.
 
-## Nested array notation in `loadMissing` (2025-08)
+## Laravel 13 support window
 
-`loadMissing()` accepts nested relationship arrays in addition to flattened relationship paths.
+Source: `2026-03`.
 
-```php
-$post->loadMissing([
-    'comments' => ['author'],
-]);
-```
+The Laravel 13 support matrix lists PHP 8.5 as the highest supported version. Bug fixes are scheduled through Q3 2027 and security fixes through March 17, 2028.
 
-## New macro extension points (2025-09)
+## Laravel installer compatibility
 
-`RouteRegistrar` and `Illuminate\Support\Benchmark` are now macroable, so applications may add project-specific route-registration and benchmark helpers with their usual `macro()` APIs.
+Source: `laravel-13-upgrade-guide`.
 
-## Nullable defaults in method injection (13.0-upgrade)
+Update the installer before using it to create Laravel 13 applications. Run `composer global update laravel/installer` for a Composer global installation, or update Laravel Herd if you use its bundled installer.
 
-`Container::call()` now honors a nullable class parameter's default when no binding exists, matching constructor injection behavior. A parameter such as `?Carbon $date = null` now receives `null` rather than an automatically resolved `Carbon` instance.
+## Lazy objects and proxies
 
-## Opting listeners out of discovery (2026-05)
+Source: `2025-12`.
 
-Auto-discovered event listeners can opt out of discovery when they should only be registered explicitly.
+The `lazy()` helper defers initializing an object until it is used. The `proxy()` helper defers constructing the underlying object through a factory, which lets the factory choose the implementation.
 
-## Optional normalization before case conversion (2026-05)
+## Mailer contract
 
-`Str::studly()` and `Str::pascal()` accept a `normalize` parameter for normalizing input before case conversion.
+Source: `laravel-13-framework-changelog-part-002`.
 
-```php
-Str::studly($value, normalize: true);
-```
+Custom implementations of `Illuminate\Contracts\Mail\Mailer` must provide `cc()`.
 
-## PHP 8.5 polyfill helper conflicts (13.0-upgrade)
+## Manager extension closure binding
 
-Laravel 13 depends on `symfony/polyfill-php85`, which may define globals such as `array_first()` and `array_last()` below PHP 8.5. Remove conflicting legacy helpers and use `Arr::first()` or related `Arr` methods when callback-based behavior is required.
+Source: `13.0-upgrade`.
 
-## PHP support window (12.0.0)
+Custom driver closures registered with a manager's `extend()` now receive the manager as `$this`. Capture dependencies from the original object with `use (...)`.
 
-Laravel 12 supports PHP 8.2 through 8.5. Bug fixes are scheduled through August 13, 2026, and security fixes through February 24, 2027.
+## Passport installer version
 
-## PHP support window (13.0.0)
+Source: `2025-05`.
 
-Laravel 13 requires PHP 8.3 and supports PHP 8.3 through 8.5. Bug fixes are scheduled through Q3 2027 and security fixes through March 17, 2028.
+`php artisan install:api --passport` installs Passport 13.x.
 
-## Readable encrypted environment files (2026-01)
+## PHP support window
 
-`env:encrypt --readable` keeps environment key names visible in the encrypted output.
+Source: `12.0.0`.
 
-```shell
-php artisan env:encrypt --readable
-```
+The Laravel 12 support matrix lists PHP 8.2 through 8.5. Bug fixes run through August 13, 2026, and security fixes through February 24, 2027.
 
-## Remember-cookie payloads (2026-01)
+## PHPUnit 10.5 compatibility
 
-Remember cookies now store a MAC of the user's password hash instead of the hash itself. Custom code that reads or creates these cookies must not expect the raw password hash.
+Source: `12.0.0`.
 
-## Request-aware after-response callbacks (2026-04)
+The Laravel 12 framework supports PHPUnit 10.5, so existing test suites can keep that PHPUnit release line during the framework upgrade.
 
-After-response callbacks now receive the current request as an argument.
+## PHPUnit 12.1 compatibility
 
-## Safe malformed cursor decoding (2026-04)
+Source: `2025-04`.
 
-`Cursor::fromEncoded()` returns `null` for a malformed payload, so callers handling untrusted cursor input should null-check the result.
+Laravel 12.8.0 temporarily excludes PHPUnit 12.1 from dependency resolution.
 
-## Semantic vector queries (13.0.0)
+## PHPUnit 12.2 compatibility
 
-The query builder supports semantic similarity searches backed by PostgreSQL and `pgvector`, including embedding plain-language query strings through `whereVectorSimilarTo()`.
+Source: `2025-06`.
 
-```php
-$documents = DB::table('documents')
-    ->whereVectorSimilarTo('embedding', 'Best wineries in Napa Valley')
-    ->limit(10)
-    ->get();
-```
+Laravel supports PHPUnit 12.2, so compatible test suites can upgrade to that release line.
 
-## Stepped lazy ranges (12.0.0)
+## PHPUnit 12.4 compatibility
 
-`LazyCollection::range()` accepts a step argument.
+Source: `2025-10`.
 
-```php
-LazyCollection::range(1, 5, 2)->all(); // [1, 3, 5]
-```
+Laravel supports PHPUnit 12.4, allowing compatible test suites to install that release line.
 
-## Subqueries as range bounds (2026-01)
+## PHPUnit 12.5 compatibility
 
-Query-builder `between` conditions now accept subqueries in their boundary values and in the column-bound variant, allowing ranges whose limits are computed by another query.
+Source: `2025-12`.
 
-## Typed array accessors (2025-04)
+Laravel 12.42 supports PHPUnit 12.5.
 
-`Arr` provides typed getters for string, integer, float, boolean, and array values, allowing callers to require the expected type while reading a key.
+## Prohibiting key generation
 
-```php
-$port = Arr::integer($config, 'port');
-$debug = Arr::boolean($config, 'debug');
-```
+Source: `2026-05`.
 
-## Updated dependency compatibility (2025-11)
+Call `\Illuminate\Foundation\Console\KeyGenerateCommand::prohibit($this->app->isProduction())` in a service provider's `boot()` method to block `key:generate` in production.
 
-Laravel 12 now allows Resend 1.x and supports Symfony 7.4.
+## Queue monitor contract
 
-## Wildcard trim exclusions (2025-12)
+Source: `laravel-13-framework-changelog-part-002`.
 
-`TrimStrings` middleware exclusions accept wildcard patterns, allowing one pattern to preserve matching nested inputs instead of enumerating every field.
+Custom implementations of `Illuminate\Contracts\Queue\Monitor` must provide `starting()` to register worker-start callbacks.
+
+## Refreshing maintenance mode options
+
+Source: `2026-02`.
+
+Run `php artisan down` again to update maintenance settings while the app is already down. For example, `php artisan down --retry=60` refreshes the retry interval.
+
+## Reloading long-running services
+
+Source: `2025-12`.
+
+Run `php artisan reload` after deploying to signal registered long-running services to reload. Services can register their own reload commands, and a process monitor can restart services that exit.
+
+## Response factory contract
+
+Source: `13.0-upgrade`.
+
+Custom implementations of `Illuminate\Contracts\Routing\ResponseFactory` must now provide the `eventStream` method.
+
+## Runtime and dependency compatibility
+
+Source: `13.0.0`.
+
+Laravel 13 requires PHP 8.3 or later and supports Symfony 7.4 and 8.0 components and PHPUnit 13. The Beanstalkd driver adds support for `pda/pheanstalk` 8.0 and drops 5.x, and the framework drops `laravel/serializable-closure` 1.x.

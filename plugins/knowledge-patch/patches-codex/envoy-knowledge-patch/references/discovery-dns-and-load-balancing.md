@@ -1,108 +1,212 @@
 # Discovery, DNS, and load balancing
 
-Use this reference for xDS updates, DNS behavior, dynamic forward proxying, clusters, load balancing, and endpoint selection.
+Batch attributions qualify the guidance below. Later changes to defaults, APIs, and runtime controls are recorded alongside the related topics. Retired controls are also collected in [Upgrade and compatibility](upgrade-and-compatibility.md).
 
-## xDS and dynamic configuration
+## DNS cluster configuration
 
-### Delta-xDS node emission (since 1.38.0)
+### DNS cluster migration (1.33.0)
 
-Delta-xDS adds `set_node_on_first_message_only`; its compatibility behavior is guarded by `envoy.reloadable_features.xds_legacy_delta_skip_subsequent_node`.
+DNS-related `Cluster` fields for strict and logical DNS clusters are deprecated. Configure `cluster_type.typed_config` with a `DnsCluster`.
 
-### Dynamic discovery sources (since 1.33.0)
+### DNS cluster implementation default (1.39.0)
 
-An SDS backing cluster may now itself be dynamic; set `envoy.restart_features.skip_backing_cluster_check_for_sds=false` to restore the primary-cluster restriction. SRDS-delivered `ScopedRouteConfiguration` resources may contain `route_configuration`, and ADS can be replaced programmatically with `xdsManager().setAdsConfigSource()`.
+`envoy.reloadable_features.enable_new_dns_implementation` now defaults to `true` and selects the shared implementation of strict and logical DNS clusters. Set it to `false` for temporary compatibility with the earlier implementations.
 
-### Dynamic-update behavior corrections (since 1.39.0)
+### Minimum TTL-based DNS refresh interval (1.39.0)
 
-An EDS-only change to an endpoint's `hostname` or `health_check_config.hostname` now recreates the host and drains its connection pools, so settings such as `auto_host_sni` see the update. Removing an RTDS override now actually returns a process-wide reloadable guard to its underlying value, and static-route VHDS now sends subscriptions and supports on-demand operation.
+Set `DnsCluster.dns_min_refresh_rate` with `respect_dns_ttl: true` to impose a floor on the TTL-derived refresh interval.
 
-### On-demand CDS stream handling (since 1.38.0)
+```yaml
+respect_dns_ttl: true
+dns_min_refresh_rate: 5s
+```
 
-After an on-demand CDS lookup succeeds, the on-demand filter no longer recreates the stream through an internal redirect, so earlier filters run only once. Set `envoy.reloadable_features.on_demand_cluster_no_recreate_stream=false` to restore the prior behavior temporarily.
+### Hickory DNS resolver (1.38.0)
 
-### xDS ingestion and RDS provider reuse (since 1.33.0)
+Use `HickoryDnsResolverConfig` to select the Hickory-based DNS resolver.
 
-Delta-xDS ingestion no longer copies resources by default, which can reorder elements passed to custom validators or config trackers; revert with `envoy.reloadable_features.xds_prevent_resource_copy=false`. An RDS update that changes only `initial_fetch_timeout` now reuses the provider without requesting routes again; `envoy.reloadable_features.normalize_rds_provider_config=false` restores the prior behavior.
+## Resolver configuration and inheritance
 
-## DNS and dynamic forward proxy
+### c-ares query settings (1.33.0)
 
-### DNS resolver and filter controls (since 1.37.0)
+Set `query_timeout_seconds` and `query_tries` in the c-ares resolver configuration to configure DNS query timeouts and tries. `rotate_nameservers` selects among configured nameservers in round-robin order for each resolution.
 
-The c-ares resolver adds `reinit_channel_on_timeout` to recreate its channel after a DNS timeout. The DNS filter can now emit access logs.
+```yaml
+query_timeout_seconds: 2
+query_tries: 3
+rotate_nameservers: true
+```
 
-### DNS resolver controls (since 1.33.0)
+### getaddrinfo resolver threads (1.35.0)
 
-The c-ares resolver adds `query_timeout_seconds`, `query_tries`, and `rotate_nameservers`; rotation round-robins configured nameservers per resolution. After a successful lookup followed by a failed one, DNS cache refresh now uses `dns_refresh_rate` or `dns_failure_refresh_rate` rather than the prior TTL.
+Set `num_resolver_threads` in the getaddrinfo resolver configuration to run lookups in a configurable thread pool.
 
-### DNS resolver execution and inheritance (since 1.35.0)
+### DNS filter resolver inheritance (1.36.0)
 
-The `getaddrinfo` resolver can run through a thread pool sized by `num_resolver_threads`. An HTTP dynamic-forward-proxy DNS cache with an empty `dns_cache_config` now inherits the bootstrap `typed_dns_resolver_config`.
+When the DNS filter’s `client_config` is empty, the filter uses the bootstrap `typed_dns_resolver_config`.
 
-### Dynamic forward proxy DNS controls (since 1.34.0)
+### c-ares UDP channel lifetime (1.36.0)
 
-Setting `dns_query_timeout` to `0` disables Envoy's timeout in favor of the underlying DNS implementation; `disable_dns_refresh_on_failure=true` suppresses refreshes after failures and treats failed hosts as cache misses. Null-host resolution uses the async lookup path unless `envoy.reloadable_features.dfp_cluster_resolves_hosts=false`, and empty authority or host entries now fail unless `envoy.reloadable_features.dfp_fail_on_empty_host_header=false`.
+Set `max_udp_channel_duration` in the c-ares resolver configuration to periodically refresh its UDP channel.
 
-### Dynamic-forward-proxy DNS and SSRF controls (since 1.39.0)
+### c-ares timeout recovery (1.37.0)
 
-`DnsCacheConfig.resolved_address_filter` removes addresses in configured CIDR ranges from DNS results, providing DNS-layer SSRF protection. Dynamic forward-proxy subclusters can also use `sub_clusters_config.dns_cluster_config` to create `envoy.cluster.dns` clusters with explicit TTL, refresh, failure-backoff, lookup-family, and resolver controls, while `DnsCluster.dns_min_refresh_rate` floors refresh intervals derived from very short DNS TTLs.
+Set `reinit_channel_on_timeout: true` in the c-ares resolver configuration to reinitialize the channel after a DNS timeout. The DNS filter also supports its own `access_log` configuration.
 
-### Hickory DNS resolver (since 1.38.0)
+### Shared c-ares query caching (1.39.0)
 
-`HickoryDnsResolverConfig` provides a DNS resolver backed by the Hickory DNS library.
+Clusters with identical c-ares resolver configurations share a resolver by default. A positive `CaresDnsResolverConfig.qcache_max_ttl` enables query caching, and setting `envoy.restart_features.shared_cares_dns_resolver` to `false` gives clusters separate resolvers.
 
-### New DNS-cluster implementation and resolver sharing (since 1.39.0)
+## Dynamic forward proxy DNS and destination selection
 
-`envoy.reloadable_features.enable_new_dns_implementation` now defaults to enabled, activating the merged strict/logical DNS-cluster implementation; set it to `false` for temporary rollback. Identical c-ares configurations also share a resolver by default under `envoy.restart_features.shared_cares_dns_resolver`, and `CaresDnsResolverConfig.qcache_max_ttl` can cap qcache entries while its default `0` keeps qcache disabled.
+### Dynamic forward proxy DNS resolution (1.34.0)
 
-### Resolver inheritance and streamed gRPC limits (since 1.36.0)
+Set `dns_query_timeout: 0s` to use the underlying resolver’s timeout, or `disable_dns_refresh_on_failure: true` to stop refreshing failures and treat failed hosts as cache misses. The cluster now resolves hosts asynchronously when it has no host object, with `envoy.reloadable_features.dfp_cluster_resolves_hosts: false` available as a temporary fallback.
 
-An empty DNS-filter `client_config` now inherits bootstrap `typed_dns_resolver_config`. The gRPC JSON transcoder caps streamed gRPC frames at `1MB`, preventing frames that common upstream defaults reject once they exceed `4MB`.
+### Empty authority in dynamic forward proxy (1.34.0)
 
-## Clusters and load balancing
+The dynamic forward proxy rejects an empty authority or Host header when loading from the DNS cache. The temporary fallback is `envoy.reloadable_features.dfp_fail_on_empty_host_header: false`.
 
-### Cluster refresh during retries (since 1.39.0)
+### Dynamic forward proxy resolver inheritance (1.35.0)
 
-Retry policies add `refresh_cluster_on_retry` so each attempt can refresh a dynamically selected route cluster. `refreshRouteCluster()` now works for weighted-cluster routes, choosing an untried weighted entry until the pool is exhausted and then resetting the pool.
+The dynamic forward proxy filter’s DNS cache inherits the bootstrap `typed_dns_resolver_config` when its `dns_cache_config` leaves the resolver unspecified.
 
-### Cluster-level routing policies (since 1.37.0)
+### Dynamic forward proxy host from filter state (1.35.0)
 
-`HttpProtocolOptions` can define `request_mirror_policies`, `retry_policy`, and `hash_policy` at cluster scope; cluster mirror policies override route mirror policies. An on-demand route can opt into body-aware stream recreation with `envoy.reloadable_features.on_demand_track_end_stream` instead of rejecting every request with a body.
+Set `allow_dynamic_host_from_filter_state: true` on the HTTP dynamic forward proxy filter to check `envoy.upstream.dynamic_host` and `envoy.upstream.dynamic_port` before the HTTP Host header. The setting defaults to false.
 
-### Connection metadata in subset load balancing (since 1.36.0)
+### Resolved address from SNI dynamic forward proxy (1.33.0)
 
-Subset load-balancing matches now include connection-level metadata in the `envoy.lb` namespace.
+The SNI dynamic forward proxy can publish the resolved upstream address as `envoy.stream.upstream_address` in filter state.
 
-### Load-balancing policies (since 1.35.0)
+### Dynamic forward proxy DNS subclusters (1.39.0)
 
-Envoy adds the Override Host load-balancing policy. Ring-hash and Maglev policies also accept a load-balancer hash policy; when configured there, it supersedes the route-level hash policy.
+Set `sub_clusters_config.dns_cluster_config` to use the `envoy.cluster.dns` extension and configure subcluster refresh, failure backoff, TTL handling, address family, and resolver selection. Subclusters use legacy `STRICT_DNS` discovery and inherit parent DNS settings by default.
 
-### Router cluster selection APIs (since 1.35.0)
+### Dynamic forward proxy DNS address filtering (1.39.0)
 
-A matcher-based router cluster-specifier plugin selects clusters through a matcher tree. Stream-filter callbacks add `refreshRouteCluster()` to refresh the selected cluster without invalidating the route cache.
+Set `resolved_address_filter` in the DNS cache to drop resolved addresses in configured CIDR ranges. The cache counts dropped addresses in `dns_cache.<dns_cache_name>.dns_address_filter_out`.
 
-### Upstream HTTP filters and asynchronous load balancing (since 1.34.0)
+### DNS timeout response details (1.39.0)
 
-The Lua and credential-injector HTTP filters can now run as upstream filters. Alpha asynchronous load balancing is enabled unless `envoy.reloadable_features.async_host_selection=false`.
+Set `envoy.reloadable_features.dns_cache_distinguish_resolution_timeout` to `true` to report dynamic forward proxy query timeouts as `dns_resolution_timeout`.
 
-### Weighted-cluster hash selection (since 1.36.0)
+## xDS, scoped routing, and cluster identity
 
-`WeightedCluster.use_hash_policy=true` applies the route's existing `hash_policy` while selecting among weighted clusters, giving equal hash values stable weighted-cluster selection for session affinity.
+### Inline routes in SRDS (1.33.0)
 
-## Endpoints, health, outliers, and retries
+An SRDS-delivered `ScopedRouteConfiguration` can now carry its routes inline in `route_configuration`.
 
-### Endpoint names and default-tag overrides (since 1.39.0)
+### RDS provider reuse (1.33.0)
 
-`Endpoint.observability_name` distinguishes per-endpoint statistics for duplicate addresses. `allow_default_tag_overrides` lets a custom extractor in `stats_tags` replace a built-in extractor with the same tag name while retaining the other default tags.
+An xDS update that changes only `initial_fetch_timeout` reuses the existing RDS provider and loaded routes. The temporary fallback is `envoy.reloadable_features.normalize_rds_provider_config: false`.
 
-### HTTP health-check request bodies (since 1.36.0)
+### Custom cluster type resolution (1.33.0)
 
-`HttpHealthCheck.send` can now carry hex-encoded text or binary bodies for `POST`, `PUT`, `PATCH`, and `OPTIONS`; configuration is rejected when a payload is combined with `GET`, `HEAD`, `DELETE`, or `TRACE`.
+Custom cluster factories are looked up by the configuration type in `cluster_type` when that type is available. The extension type must be registered.
 
-### Matcher-driven outlier classification (since 1.36.0)
+### Delta-xDS node messages (1.38.0)
 
-Cluster HTTP protocol options can configure `outlier_detection` with an HTTP matcher that classifies a response as success or error for outlier detection.
+Delta-xDS now honors `set_node_on_first_message_only`, which sends the node only in the first message of the stream. The runtime guard is `envoy.reloadable_features.xds_legacy_delta_skip_subsequent_node`.
 
-### Retry budgets and unconditional local limits (since 1.39.0)
+### Scoped routes on dynamic listeners (1.38.0)
 
-Retry-budget circuit breakers add `budget_interval`, which includes new requests from the configured interval in budget calculation and defaults to `0ms` for old behavior. A local-rate-limit token bucket with `max_tokens: 0` now intentionally rejects every matching request, including default, per-descriptor, and wildcard buckets, without requiring a fill interval.
+Listeners added after startup can now start their scoped RDS subscriptions.
 
+### Dynamic updates to endpoint hostnames (1.39.0)
+
+An EDS change to `hostname` or `health_check_config.hostname` now recreates the host and its connection pools even when its address stays the same. This also updates the hostname used by `auto_host_sni`.
+
+## Host selection and retry budgets
+
+### Asynchronous HTTP load balancing (1.34.0)
+
+HTTP routing has alpha support for load-balancing policies that select hosts asynchronously. Set `envoy.reloadable_features.async_host_selection: false` to disable the new support.
+
+### Override Host load balancing (1.35.0)
+
+The Override Host load-balancing policy can select an explicitly overridden upstream host.
+
+### Ring Hash and Maglev hash policy precedence (1.35.0)
+
+Ring Hash and Maglev can define a hash policy in the load-balancer configuration. When one is configured, the load balancer ignores the route-level hash policy.
+
+### Connection metadata in subset load balancing (1.36.0)
+
+Subset selection now considers connection-level metadata in the `envoy.lb` namespace.
+
+### Composite clusters (1.37.0)
+
+The composite cluster extension chooses a sub-cluster according to the retry attempt. A request fails if it runs out of configured sub-clusters.
+
+### Transport socket selection (1.37.0)
+
+Cluster `transport_socket_matcher` uses an xDS matcher to select a named entry in `transport_socket_matches`. It can match on endpoint metadata, locality metadata, and downstream connection filter state.
+
+### Retry budget window (1.39.0)
+
+Set the retry budget's `budget_interval` to include newly started requests in the budget for the duration of the interval. The default is `0ms`.
+
+### Pending work in least-request balancing (1.39.0)
+
+Enable `envoy.reloadable_features.least_request_lb_count_pending_requests` to include streams waiting for a connection in each host's load. The per-endpoint gauge is `cluster.<name>.endpoint.<addr>.rq_pending_active`.
+
+### Worker subsets and load-aware localities (2026-10-envoyproxy-envoy-release-notes)
+
+Use `per_worker_subset` to size each worker's host pool independently of the cluster size. Use `load_aware_locality` to select localities by available capacity derived from ORCA reports.
+
+## ORCA and load reporting
+
+### Native HTTP ORCA report format (1.33.0)
+
+Use `=` between keys and values in native HTTP ORCA reports. The parser still accepts `:` for compatibility.
+
+### Load reporting for issued requests (1.34.0)
+
+Load Reporting Service includes locality statistics when `rq_issued > 0`. Set `envoy.reloadable_features.report_load_with_rq_issued: false` to restore the previous reporting behavior.
+
+### Endpoint load reports (1.36.0)
+
+Locality load reports can include per-endpoint statistics and metrics. Only endpoints with updated statistics are included.
+
+### Load reports with active requests (1.37.0)
+
+Enable `envoy.reloadable_features.report_load_when_rq_active_is_non_zero` to keep sending locality load statistics while requests remain active, even in a reporting interval with no newly issued requests.
+
+### ORCA weight calculation (1.38.0)
+
+ORCA weight calculation now prefers named metrics over application utilization. Set `envoy.reloadable_features.orca_weight_manager_use_named_metrics_first` to `false` to restore the previous precedence.
+
+### Out-of-band ORCA reporting (1.39.0)
+
+On `client_side_weighted_round_robin`, `enable_oob_load_report: true` opens a gRPC `OpenRcaService.StreamCoreMetrics` stream. Set `oob_reporting_config` to override its port, `:authority`, or `transport_socket_match_criteria`, and inspect cluster stats under `lb_orca_oob.`.
+
+## Outlier detection and health checks
+
+### Matcher-based outlier detection (1.36.0)
+
+Set `outlier_detection` in a cluster’s HTTP protocol options to classify responses as errors or successes with an HTTP matcher.
+
+### Passive degraded-host detection (1.38.0)
+
+Set `detect_degraded_hosts: true` in outlier detection to deprioritize hosts that return `x-envoy-degraded` while keeping them in rotation. The degraded state uses the ejection backoff to determine when to clear.
+
+### HTTP health-check request bodies (1.36.0)
+
+`HttpHealthCheck.send` accepts a hex-encoded text or binary payload. With a payload, choose `POST`, `PUT`, `PATCH`, or `OPTIONS`.
+
+```yaml
+http_health_check:
+  path: /health
+  method: POST
+  send:
+    text: "7b7d"
+```
+
+### Health-check startup with upstream SDS (1.38.0)
+
+Active health checks wait for cluster warming, including fetching the upstream TLS secrets they need from SDS. Set `envoy.reloadable_features.health_check_after_cluster_warming` to `false` to restore the earlier startup timing.
+
+### Health-check configuration (2026-10-envoyproxy-envoy-release-notes)
+
+Envoy adds a UDP health checker and support for running multiple health checkers.

@@ -2,13 +2,28 @@
   "patch": "vendure-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-25T00:37:03Z",
+  "built_at": "2026-12-01T02:25:19Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r3"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "official-changelog-2025-current": {
       "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-vendure-core-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-vendure-core-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-vendure-core-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }

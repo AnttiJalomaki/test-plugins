@@ -1,105 +1,124 @@
 # GritQL Search and Plugins
 
-## Structural search
+- [Structural search and syntax patterns](#structural-search-and-syntax-patterns)
+- [GritQL lint plugins and fixes](#gritql-lint-plugins-and-fixes)
+- [JavaScript plugins](#javascript-plugins)
 
-`biome search` runs experimental GritQL structural queries. Matches ignore
-trivia such as whitespace and quote style. Because code fragments use
-backticks, single-quote the complete query in shells that interpret backticks
-as command substitution (1.9-guide).
+## Structural search and syntax patterns
 
-```shell
+### Experimental structural search
+
+(1.9-guide) `biome search` matches GritQL code patterns across whitespace and quote styles. Enclose the query in shell single quotes to preserve its backticks and metavariables.
+
+```sh
 biome search '`console.$method($args)` where { $method <: or { `log`, `info` } }' ./
 ```
 
-Search supports JSON and JavaScript with optional TypeScript or JSX flavors. It
-also accepts direct Biome syntax-node patterns selected with
-`engine biome(1.0)` (2.0-guides).
+### GritQL definitions and async matches
 
-## Reusable definitions and async matching
+(1.9.0) Search queries can define their own patterns, predicates, and functions starting in 1.9.2. In 1.9.3, statement patterns can omit the trailing semicolon, and function and method patterns also match async declarations. Capture `async` and test for an empty match to limit the query to synchronous declarations.
 
-GritQL supports custom pattern, predicate, and function definitions. Function
-and method patterns match async declarations by default. Capture the optional
-`async` token and require it to be empty to match only synchronous declarations
-(1.9.0).
-
-```grit
-$async function foo() {} where $async <: .
+```sh
+biome search '`$async function foo() {}` where $async <: .' .
 ```
 
-## Linter plugins
+### GritQL syntax node queries
 
-### Loading and registering diagnostics (2.0-guides)
-
-Top-level `plugins` entries load `.grit` files and run their patterns on files
-handled by the linter.
-
-```json
-{ "plugins": ["./lint/no-object-assign.grit"] }
-```
-
-Register a match with `register_diagnostic(span, message, severity)`. Severity
-is optional, defaults to `error`, and accepts `hint`, `info`, `warn`, or
-`error`.
-
-```grit
-`$fn($args)` where {
-  $fn <: `Object.assign`,
-  register_diagnostic(span = $fn, message = "Prefer object spread")
-}
-```
-
-Plugins default to JavaScript and may target CSS with `language css;`. At this
-stage plugin targets are limited to JavaScript and CSS.
-
-### JSON targets (2.4-guide)
-
-GritQL can target JSON for searches, transformations, and custom lint rules.
-Patterns can use native nodes such as `JsonMember` or TreeSitter-compatible
-names such as `pair`, `object`, and `array`.
+(2.0-guides) With `language js(typescript,jsx)`, a query can match a Biome syntax node by its PascalCase name, such as `JsIfStatement()`. For JSON searches, use `language json` with a snippet or node pattern. JSON patterns recognize `pair`, `object`, and `array` as aliases for `JsonMember`, `JsonObjectValue`, and `JsonArrayValue`.
 
 ```grit
 language json
-pair(key = $k, value = $v)
+
+JsonMember(name = JsonMemberName(value = `"version"`))
 ```
 
-### Path-scoped execution (2.5-guide)
+### GritQL named re-exports in 2.4.9
 
-A plugin entry can be an object with `path` and `includes`. Positive and
-negative globs restrict the files where that plugin runs.
+(2.4.0) GritQL can match named re-exports in JavaScript and TypeScript using `export { $foo } from $source`.
+
+```sh
+biome search '`export { $foo } from $source`' ./src
+```
+
+### GritQL function node arguments
+
+(2026-09-biomejs-biome-release-notes) GritQL plugin node patterns can use a named argument such as `function = $value` to match a node's function field.
+
+## GritQL lint plugins and fixes
+
+### Plugin registration and languages
+
+(2.0-guides) List a `.grit` file in the top-level `plugins` array to run its pattern in `biome lint` and `biome check`. In the pattern's `where` clause, `register_diagnostic` takes a matched node as `span` and diagnostic text as `message`. The optional `severity` accepts `hint`, `info`, `warn`, or `error` and defaults to `error`. Plugins target JavaScript and its variants by default. Use `language css;` for a CSS plugin. Opt in to formatting `.grit` files with `grit.formatter.enabled`.
+
+```json
+{ "plugins": ["./no-object-assign.grit"] }
+```
+
+```grit
+`$fn($args)` where {
+    $fn <: `Object.assign`,
+    register_diagnostic(span = $fn, message = "Prefer object spread", severity = "warn")
+}
+```
+
+(2.4-guide) A `.grit` file that declares `language json` can now run as a linter plugin against JSON files such as `package.json`. Add it to the top-level `plugins` array and use `register_diagnostic` to report a match.
+
+### Path-scoped GritQL plugins
+
+(2.5-guide) Use an object with `path` and `includes` in the top-level `plugins` array. The list supports positive and negative globs.
 
 ```json
 {
   "plugins": [
-    {
-      "path": "./ts-only-plugin.grit",
-      "includes": ["src/**/*.ts", "!src/**/*.test.ts"]
-    }
+    { "path": "./ts-only.grit", "includes": ["src/**/*.ts", "!src/**/*.test.ts"] }
   ]
 }
 ```
 
-### Code fixes (2.5-guide)
+### Plugin fixes and earlier limits
 
-Attach a rewrite with `=>` and classify it through
-`register_diagnostic(fix_kind = "safe" | "unsafe")`. Fixes default to unsafe
-and require `lint` or `check --write --unsafe`; safe fixes run with `--write`
-alone.
+(2.5-guide) Use `=>` to rewrite a matched node. Plugin fixes default to `fix_kind = "unsafe"` and require `--write --unsafe` with `lint` or `check`. Mark a fix `"safe"` to apply it with `--write` alone.
 
 ```grit
 `console.log($msg)` as $call where {
-  register_diagnostic(
-    span = $call,
-    message = "Use console.info instead.",
-    fix_kind = "safe"
-  ),
-  $call => `console.info($msg)`
+    register_diagnostic(
+        span = $call,
+        message = "Use console.info instead of console.log.",
+        fix_kind = "safe"
+    ),
+    $call => `console.info($msg)`
 }
 ```
 
-### Filtering and profiling
+(2.0.0) In 2.0, linter plugins are limited to matching code and reporting diagnostics. Plugin authors distribute the `.grit` files themselves.
 
-`--profile-rules` covers GritQL plugins along with lint rules and assist actions
-(2.4-guide). Each plugin is reported separately as `plugin/<pluginName>`, which
-matches plugin-suppression names (2.5.0).
+## JavaScript plugins
 
-Plugin diagnostics obey `--only` and `--skip` filters (2.5.1).
+### JavaScript plugin trivia and diagnostic spans
+
+(2026-11-biomejs-biome-release-notes) Nodes and tokens expose `leadingTrivia()` and `trailingTrivia()` for whitespace, line breaks, and comments. Each trivia piece has `isComment()`, tokens also expose `leadingComments()` and `trailingComments()`, and `registerDiagnostic()` can highlight an individual token or trivia piece.
+
+```js
+const keyword = statement.declaration.token("kindToken");
+for (const comment of keyword.leadingComments()) {
+  if (comment.text.includes("TODO")) {
+    registerDiagnostic(comment, "warning", "Resolve this TODO.");
+  }
+}
+```
+
+### JavaScript plugin lint domain
+
+(2026-11-biomejs-biome-release-notes) The `biomePlugin` lint domain requires explicit activation in a plugin project. Use `"all"` to include its nursery rules.
+
+```json
+{ "linter": { "domains": { "biomePlugin": "all" } } }
+```
+
+### Syntax kind checks in JavaScript plugins
+
+(2026-11-biomejs-biome-release-notes) `nursery/useBiomeKindSets` flags tests that compare a node or token's `kind` against multiple strings. For nodes, create a matcher such as `nodeKinds("JS_CALL_EXPRESSION", "JS_NEW_EXPRESSION")` from `@biomejs/runtime/plugin` and use its `.has(node)` method. For tokens, use `tokenKinds()`.
+
+### Top-level type matchers in JavaScript plugins
+
+(2026-11-biomejs-biome-release-notes) `nursery/useBiomeTopLevelTypes` flags calls to `nodeKinds()`, `tokenKinds()`, and `union()` inside functions, including a rule's `run()` method. Create those matchers at module scope.

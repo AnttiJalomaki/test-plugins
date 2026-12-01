@@ -1,43 +1,45 @@
 # Deno 2 Migration
 
-Use this reference for the following topic-specific compatibility details.
+## Configuration and command-line migration
 
-## Configuration validation (2.0.0)
+### `node_modules` mode selection (2.0.0)
 
-Supported `compilerOptions` are now an allowlist and unsupported options produce errors. Remote import maps and the deprecated `files` configuration are no longer supported in `deno.json`.
+Deno only selects the default bring-your-own-`node_modules` mode from a `package.json` at the workspace root. Passing the bare `--node-modules-dir` flag selects `auto` mode, as in `deno run --node-modules-dir main.ts`.
 
-## Removed commands and broad flags (2.0.0)
+### Cached remote modules (2.0.0)
 
-Deno 2 removes `deno bundle` and `deno vendor`. It also removes `--allow-hrtime`, `--allow-none`, `--jobs`, `--trace-ops`, `--ts`, the generic `--unstable` flag, and `--lock-write`, so 1.x automation using them must be revised.
+The remote-module cache directory under `DENO_DIR` is named `remote`. Update tooling that looks for the former `deps` directory.
 
-## Required 2.3.1 follow-up (2.3.0)
+### Compiler option validation (2.0.0)
 
-The 2.3.0 release was produced with incorrect version metadata and can report the wrong version. Upgrade to 2.3.1 rather than remaining on this build.
+Deno rejects unsupported `compilerOptions`. Type checking now enables `noImplicitOverride` by default, so methods that override a base class method need the `override` modifier. The override check is skipped for remote modules.
 
-```sh
-deno upgrade 2.3.1
-```
+### Extensionless files (2.0.0)
 
-## Resource-oriented API removals (2.0.0)
+Deno treats an extensionless entry point as TypeScript by default. Use `deno run --ext=js ./script` to run it as JavaScript. Automatic `deno lint` and `deno fmt` discovery skips extensionless files.
 
-`Deno.File`, `Deno.Buffer`, the reader, writer, closer, and seeker interfaces, direct `new Deno.FsFile()` construction, and resource `.rid` properties are gone. The removed free functions include `close`, `copy`, `iter`, `read`, `readAll`, `seek`, `shutdown`, `write`, `writeAll`, and the `fdatasync`, `flock`, `fstat`, `fsync`, `ftruncate`, `funlock`, and `futime` families, including their synchronous forms.
+### Local and global uninstall (2.0.0)
 
-## Runtime baseline (2.6-guide)
+`deno uninstall` without `-g` acts as `deno remove` and removes a project dependency. Use `deno uninstall -g my-tool` to remove a globally installed command.
 
-Deno 2.6 embeds V8 14.2, establishing the JavaScript-language compatibility baseline for the release.
+### Local import maps (2.0.0)
 
-## Soft-removed legacy runtime APIs (2.0.0)
+The `importMap` field in `deno.json` accepts local files only. Save a remote map alongside the config and set `"importMap": "./import_map.json"`.
 
-`Deno.run()`, `Deno.isatty()`, and `Deno.serveHttp()` are soft-removed, while `Deno.run()` no longer supports `clearEnv`, `gid`, or `uid`. `Deno.customInspect` is removed outright.
+### Placement of CLI flags (2.0.0)
 
-## Toolchain baseline (2.5-guide)
+Put subcommand flags after the subcommand. For example, `deno run --allow-read main.ts` is accepted. Putting `--allow-read` before `run` produces an error.
 
-Deno 2.5 embeds V8 14.0 and TypeScript 5.9.2. Its Temporal implementation was substantially overhauled but remains behind `--unstable-temporal`.
+### Versioned CLI JSON output (2.0.0)
 
-## Type-checking defaults (2.0.0)
+CLI `--json` output includes a `version` field. In `deno info --json` it is a top-level field, and the old `emit` and `map` fields are gone.
 
-Deno 2 uses TypeScript 5.6 and `npm:@types/node@22`, and enables `noImplicitOverride` and `useUnknownInCatchVariables` during checking. Overrides therefore need the `override` modifier, and caught values are `unknown` unless narrowed.
+## Changed runtime declarations
 
-## TypeScript and V8 versions (2.3-guide)
+### Stack trace limit type (2.3.0)
 
-Deno 2.3 embeds TypeScript 5.8 and V8 13.5, which sets the checker, language-feature, and JavaScript-runtime compatibility baseline for this release.
+`Error.stackTraceLimit` is declared on `ErrorConstructor`. Code that used the removed `ErrorWithStackTraceLimit` interface can use the built-in declaration.
+
+### Typed FFI pointers (2.0.0)
+
+The `Deno.UnsafeFnPointer` constructor no longer accepts an untyped `Deno.PointerObject` through its deprecated overload. Use a pointer typed for the native function signature.

@@ -1,179 +1,167 @@
 # Cryptography, TLS, and X.509
 
-## FIPS selection and timing policy
+## Signing, key encodings, and encryption
 
-### Build-time and runtime FIPS selection (`1.24.0`)
+### AES block methods
 
-`GOFIPS140` selects the Go Cryptographic Module used in a build. The `fips140`
-`GODEBUG` setting enables FIPS 140-3 mode at runtime, and approved
-standard-library algorithms use the module transparently.
+(1.24.0)
 
-### Data-independent timing mode (`1.24.0`)
+`aes.NewCipher` now returns blocks that lack the previously available `NewCTR`, `NewGCM`, `NewCBCEncrypter`, and `NewCBCDecrypter` methods. Pass the block directly to package functions such as `cipher.NewGCM(block)`.
 
-`subtle.WithDataIndependentTiming` runs a callback with architecture support
-for data-value-independent instruction timing. It initially enables PSTATE.DIT
-on arm64 and is a no-op elsewhere. `GODEBUG=dataindependenttiming=1` enables
-the mode process-wide.
+### Deterministic ECDSA signatures
 
-### FIPS enforcement controls (`1.26.0`)
+(1.24.0)
 
-`crypto/fips140.WithoutEnforcement` and `Enforced` support selective strict
-checks under `GODEBUG=fips140=only`. `Version` reports the resolved frozen
-module version selected with `GOFIPS140`.
+Pass a nil random reader to `(*ecdsa.PrivateKey).Sign` to use RFC 6979 deterministic signing, for example `key.Sign(nil, digest, crypto.SHA256)` for a SHA-256 digest.
 
-### Data-independent timing propagation (`1.26.0`)
+### Raw ECDSA key encodings
 
-`subtle.WithDataIndependentTiming` no longer pins the caller to an OS thread.
-Goroutines spawned inside it and descendants inherit the mode for their
-lifetimes. The mode propagates into cgo calls, and timing state established by
-C is preserved when C calls Go.
+(1.25.0)
 
-## Randomness, ciphers, and signing
+Use `ecdsa.ParseRawPrivateKey` and `(*ecdsa.PrivateKey).Bytes` for raw private keys. Use `ecdsa.ParseUncompressedPublicKey` and `(*ecdsa.PublicKey).Bytes` for uncompressed public keys.
 
-### Cipher API compatibility (`1.24.0`)
+### Message-oriented signing
 
-The concrete AES block from `aes.NewCipher` no longer exposes undocumented
-CTR, GCM, or CBC constructors; pass it to `crypto/cipher` functions.
-`NewOFB`, `NewCFBEncrypter`, and `NewCFBDecrypter` are deprecated in favor of
-authenticated `AEAD` modes, or `NewCTR` when unauthenticated streaming is
-unavoidable.
+(1.25.0)
 
-### Deterministic ECDSA signing (`1.24.0`)
+`crypto.SignMessage` passes the original message to a `crypto.MessageSigner` when available and falls back to `crypto.Signer.Sign` otherwise. `x509.CreateCertificate`, `CreateCertificateRequest`, and `CreateRevocationList` can now use signers that hash the message as part of the signing operation.
 
-`ecdsa.PrivateKey.Sign` produces an RFC 6979 deterministic signature when its
-random source is nil.
+(1.26.0)
 
-### Fatal `crypto/rand.Read` failures (`1.24.0`)
+For TLS 1.2 and later, a `tls.Certificate.PrivateKey` implementing `crypto.MessageSigner` receives the original message via `SignMessage`.
 
-`crypto/rand.Read` returns a nil error; a failure of its `Reader` irrecoverably
-crashes the process. This chiefly affects programs replacing the package-level
-`Reader`.
+### CSR and CRL signing
 
-### Message-level signing (`1.25.0`)
+(1.23.0)
 
-`crypto.MessageSigner` lets a signer hash an entire message, and
-`crypto.SignMessage` uses it when available while falling back to
-`crypto.Signer`. X.509 certificate, request, and revocation-list creation
-accepts either interface.
+`x509.CreateCertificateRequest` and `x509.CreateRevocationList` return an error if a signature produced by the signer fails verification against its public key. `CreateCertificateRequest` now correctly supports RSA-PSS signature algorithms.
 
-### Non-injectable cryptographic randomness (`1.26.0`)
+### RSA private key validation
 
-Randomness arguments are ignored by DSA, ECDH, and RSA key generation, ECDSA
-key generation and signing, `rand.Prime`, and RSA PKCS #1 v1.5 encryption.
-`ed25519.GenerateKey(nil)` also bypasses replaceable `crypto/rand.Reader`. Use
-`testing/cryptotest.SetGlobalRandom` for deterministic tests, or temporarily
-restore the former behavior with `GODEBUG=cryptocustomrand=1`.
+(1.24.0)
 
-### Cryptographic known-answer tests (`1.26.0`)
+`rsa.PrivateKey.Precompute` can run before `Validate`, and `x509.MarshalPKCS8PrivateKey` returns an error for an invalid RSA key. `x509.ParsePKCS1PrivateKey` and `x509.ParsePKCS8PrivateKey` now validate and use the encoded CRT values. Set `GODEBUG=x509rsacrt=0` to recompute those values when parsing.
 
-`crypto/mlkem/mlkemtest` provides deterministic `Encapsulate768` and
-`Encapsulate1024` operations for ML-KEM known-answer tests.
+### Hybrid public-key encryption
 
-### ML-DSA signatures (`1.27.0`)
+(1.26.0)
 
-`crypto/mldsa` implements the FIPS 204 post-quantum signature scheme. X.509
-supports ML-DSA keys and signatures, and TLS 1.3 supports ML-DSA signature
-algorithms.
+The standard-library package `crypto/hpke` implements RFC 9180 and supports post-quantum hybrid KEMs.
 
-## RSA, KEM, HPKE, and hash state
+### ML-DSA signatures
 
-### Minimum RSA key size (`1.24.0`)
+(1.27)
 
-RSA key generation and all signing, verification, encryption, and decryption
-operations reject keys smaller than 1024 bits.
-`GODEBUG=rsa1024min=0` temporarily restores the old behavior, principally for
-tests.
+The new `crypto/mldsa` package implements the FIPS 204 post-quantum signature scheme. ML-DSA is supported by `crypto/x509` and `crypto/tls`.
 
-### Hybrid public-key encryption (`1.26.0`)
+## TLS negotiation and configuration
 
-`crypto/hpke` implements RFC 9180 Hybrid Public Key Encryption, including
-post-quantum hybrid KEM support.
+### Key exchange selection, defaults, and overrides
 
-### Abstract key exchange interfaces (`1.26.0`)
+(1.24.0)
 
-`crypto.Encapsulator` and `crypto.Decapsulator` let APIs accept abstract KEM
-keys. `ecdh.KeyExchanger` permits abstract ECDH private keys such as
-hardware-backed keys. ML-KEM decapsulation keys implement the decapsulation
-interface.
+`tls.Config.CurvePreferences` selects the enabled key exchanges when set. The TLS package determines their order.
 
-### RSA padding and key validation (`1.26.0`)
+(1.26.0)
 
-`rsa.EncryptOAEPWithOptions` can select different hashes for OAEP and MGF1.
-`PrivateKey.Validate` rejects fields changed after `Precompute` and checks `D`
-against precomputed values. PKCS #1 v1.5 encryption and direct use of ECDSA
-key `big.Int` fields are deprecated.
+TLS now enables `tls.SecP256r1MLKEM768` and `tls.SecP384r1MLKEM1024` by default. To disable them, set `GODEBUG=tlssecpmlkem=0` or select the allowed groups explicitly in `tls.Config.CurvePreferences`.
 
-### Usable SHA-3 zero values (`1.26.0`)
+(1.27.0)
 
-The zero value of `sha3.SHA3` is a usable SHA3-256 instance, and the zero value
-of `sha3.SHAKE` is a usable SHAKE256 instance.
+An explicit `tls.Config.CurvePreferences` list can enable hybrid key exchanges even when `GODEBUG=tlsmlkem=0` or `GODEBUG=tlssecpmlkem=0` is set. Those switches now affect only the default list used when `CurvePreferences` is nil.
 
-## TLS negotiation and compatibility
+### TLS negotiation defaults
 
-### TLS negotiation changes (`1.24.0`)
+(1.25.0)
 
-Servers can enable ECH with `Config.EncryptedClientHelloKeys`. With nil
-`CurvePreferences`, `X25519MLKEM768` is enabled by default;
-`GODEBUG=tlsmlkem=0` is a temporary escape hatch. A populated
-`CurvePreferences` selects enabled exchanges, but its ordering is ignored.
+TLS servers now select the highest mutually supported protocol version, independent of the client's ordering. TLS 1.2 handshakes reject SHA-1 signatures by default (`GODEBUG=tlssha1=1` restores them), and FIPS 140-3 mode requires Extended Master Secret in TLS 1.2 and now allows Ed25519 and X25519MLKEM768.
 
-### TLS negotiation and ECH controls (`1.25.0`)
+### TLS handshake inspection and server ECH keys
 
-`ConnectionState.CurveID` reports the negotiated exchange, and
-`Config.GetEncryptedClientHelloKeys` selects server ECH keys dynamically. TLS
-1.2 rejects SHA-1 signatures unless `GODEBUG=tlssha1=1`; servers prefer their
-highest mutually supported protocol version, and off-spec peers are rejected
-more strictly.
+(1.25.0)
 
-### TLS post-quantum defaults (`1.26.0`)
+Read `tls.ConnectionState.CurveID` to identify the negotiated key exchange. Set `tls.Config.GetEncryptedClientHelloKeys` to select server keys when a client sends an Encrypted Client Hello extension.
 
-Hybrid `SecP256r1MLKEM768` and `SecP384r1MLKEM1024` exchanges are enabled by
-default. Set `Config.CurvePreferences` or `GODEBUG=tlssecpmlkem=0` to disable
-them.
+### Removed TLS compatibility settings
 
-### TLS handshake state and signing (`1.26.0`)
+(1.27.0)
 
-`ClientHelloInfo.HelloRetryRequest` and
-`ConnectionState.HelloRetryRequest` expose retry state. `QUICConn` has an event
-for TLS handshake errors. TLS 1.2 and later uses
-`Certificate.PrivateKey.SignMessage` when the key implements
-`crypto.MessageSigner`.
+The `tlsunsafeekm`, `tlsrsakex`, `tls3des`, `tls10server`, and `x509keypairleaf` GODEBUG settings were removed.
 
-### Compatibility switches approaching removal (`1.26.0`)
+## Certificates, policies, and trust roots
 
-Go 1.27 removes `tlsunsafeekm`, `tlsrsakex`, `tls10server`, `tls3des`, and
-`x509keypairleaf`, making the stricter exporter, RSA key-exchange, minimum TLS
-version, cipher, and populated-`Certificate.Leaf` behaviors unconditional. It
-ignores `gotypesalias` and `asynctimerchan`, so `go/types` always represents
-aliases with `Alias` and timers always use synchronous channels.
+### X.509 OID encoding
 
-## Certificates and verification
+(1.23.0)
 
-### X.509 policy semantics (`1.24.0`)
+`x509.OID` now implements `encoding.BinaryMarshaler`, `encoding.BinaryUnmarshaler`, `encoding.TextMarshaler`, and `encoding.TextUnmarshaler`. Use `x509.ParseOID` to construct one from a dotted string.
 
-Certificate creation reads policies from `Certificate.Policies` rather than
-`PolicyIdentifiers`, though parsing fills both.
-`GODEBUG=x509usepolicies=0` temporarily restores old creation behavior.
-`VerifyOptions.CertificatePolicies` can require policy OIDs and makes
-`Certificate.Verify` validate the policy graph.
+### X.509 certificate policies
 
-### Stricter RSA certificate handling (`1.24.0`)
+(1.24.0)
 
-X.509 verification rejects SHA-1 signatures, and the former `x509sha1` escape
-hatch is gone. PKCS #1 and PKCS #8 parsing validates encoded RSA CRT values and
-may reject previously accepted keys; `GODEBUG=x509rsacrt=0` restores
-recomputation temporarily.
+`x509.CreateCertificate` now reads policies from `Certificate.Policies` by default, and `GODEBUG=x509usepolicies=0` restores `Certificate.PolicyIdentifiers` as the input field. To constrain chain verification by acceptable policy OIDs, set `x509.VerifyOptions.CertificatePolicies`.
 
-### X.509 identifiers and parsing (`1.25.0`)
+### Generated certificate key identifiers
 
-`CreateCertificate` derives a missing subject key identifier from truncated
-SHA-256 rather than SHA-1; `GODEBUG=x509sha256skid=0` is a fallback. ASN.1 and
-certificate parsing is stricter for malformed T61 or BMP strings and rejects
-negative basic-constraints path lengths.
+(1.25.0)
 
-### Platform certificate-file overrides (`1.27.0`)
+When `x509.CreateCertificate` generates a missing `SubjectKeyId`, it now uses truncated SHA-256. Set `GODEBUG=x509sha256skid=0` to select SHA-1.
 
-On Windows and Darwin, X.509 root loading honors `SSL_CERT_FILE` and
-`SSL_CERT_DIR`. Setting either loads roots from disk and uses the native Go
-verifier instead of platform verification APIs.
-`GODEBUG=x509sslcertoverrideplatform=0` disables this behavior.
+### Stricter ASN.1 and certificate parsing
+
+(1.25.0)
+
+`x509.ParseCertificate` rejects a negative `pathLenConstraint` in a Basic Constraints extension. It and `asn1.Unmarshal` and `asn1.UnmarshalWithParams` may also reject previously accepted malformed T61String and BMPString values.
+
+### X.509 root overrides on Windows and macOS
+
+(1.27.0)
+
+Setting `SSL_CERT_FILE` or `SSL_CERT_DIR` on Windows or macOS now loads roots from disk and selects Go's certificate verifier. Set `GODEBUG=x509sslcertoverrideplatform=0` to retain platform verification.
+
+### X.509 distinguished name formatting
+
+(1.27.0)
+
+The `crypto/x509/pkix` name format now renders string-valued attributes as text even for unrecognized OIDs. Code comparing rendered names can see different strings for attributes previously displayed as DER hex.
+
+## Randomness, FIPS, and sensitive data
+
+### Randomness in cryptographic tests
+
+(1.26.0)
+
+Supplied readers are ignored by `dsa.GenerateKey`, `ecdh.Curve.GenerateKey`, `ecdsa.GenerateKey` and the randomized ECDSA signing APIs, `rand.Prime`, and RSA’s `GenerateKey`, `GenerateMultiPrimeKey`, and `EncryptPKCS1v15`. A nil reader in `ed25519.GenerateKey` now selects the built-in secure source even if `crypto/rand.Reader` was overridden. Use `testing/cryptotest.SetGlobalRandom` to make implicit cryptographic randomness deterministic for a test, or `GODEBUG=cryptocustomrand=1` for temporary compatibility.
+
+### Selecting and inspecting a FIPS module
+
+(1.26.0)
+
+Set `GOFIPS140=v1.26.0` at build time to select that frozen module, and use `fips140.Version()` to report the resolved version. Under `GODEBUG=fips140=only`, `fips140.WithoutEnforcement` can suspend strict checks for selected code, and `fips140.Enforced` reports whether they apply.
+
+### Data-independent timing and inheritance
+
+(1.24.0)
+
+Call `subtle.WithDataIndependentTiming(f)` to enable data-independent timing for supported instructions on ARM64 while `f` runs. Set `GODEBUG=dataindependenttiming=1` to enable the mode for the whole program.
+
+(1.26.0)
+
+Goroutines started inside a `subtle.WithDataIndependentTiming` callback and their descendants inherit the mode for their lifetimes. C calls from that scope also inherit it, while calls from C into Go preserve the timing mode set by C for the duration of the Go call.
+
+### Experimental secret cleanup and inheritance
+
+(1.26.0)
+
+Build with `GOEXPERIMENT=runtimesecret` to use `runtime/secret` on Linux amd64 or arm64. The package can erase secret temporaries in registers, on the stack, and in new heap allocations.
+
+(1.27.0)
+
+Goroutines started inside a `runtime/secret` scope now execute in secret mode themselves.
+
+### Hash state and extendable output
+
+(1.25.0)
+
+All standard-library hash implementations now implement `hash.Cloner`, which copies the current state so subsequent writes can diverge. Use the `hash.XOF` interface for extendable-output functions such as SHAKE.

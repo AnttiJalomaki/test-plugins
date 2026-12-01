@@ -1,94 +1,57 @@
 # Tasks
 
-## Declare and enqueue tasks
+## Execution and test backends
 
-The Tasks API introduced in the 6.0-guide turns a decorated function into an immutable `Task`.
-Queue it with `enqueue()` or `aenqueue()`; do not call the decorated object as though it were the
-original function.
+### Task execution backends (6.0-guide)
 
-```python
-from django.tasks import task
-
-@task(priority=2, queue_name="emails")
-def email_users(user_ids):
-    ...
-
-result = email_users.enqueue([1, 2])
-```
-
-Configure aliases in `TASKS`, retrieve one through `task_backends[alias]`, and use
-`default_task_backend` for the default alias.
+The default `django.tasks.backends.immediate.ImmediateBackend` runs each task during enqueue. For durable background execution, one option is to install `django-tasks`, add `django_tasks` and `django_tasks.backends.database` to `INSTALLED_APPS`, then run `python manage.py migrate` and start `python manage.py db_worker` as a separate process.
 
 ```python
 TASKS = {
-    "default": {"BACKEND": "path.to.backend"},
+    "default": {"BACKEND": "django_tasks.backends.database.DatabaseBackend"},
 }
 ```
 
-## Select an execution backend
+### Inspecting enqueued tasks in tests (6.0-guide)
 
-- `ImmediateBackend` executes a task synchronously.
-- `DummyBackend` records the enqueue operation without executing the task.
-- Both built-ins are development and testing facilities. Production execution requires a
-  third-party backend and worker.
+Set `TASKS["default"]["BACKEND"]` to `"django.tasks.backends.dummy.DummyBackend"` to record enqueued tasks without executing them. Import `default_task_backend` from `django.tasks`, inspect its `results` list in enqueue order, and call `clear()` to reset it between tests.
 
-Backend capabilities vary. Delayed execution, priorities, queues, and stored-result lookup work
-only when the selected backend supports them.
+## Arguments, transactions, and scheduling
 
-## Override task options immutably
+### Task arguments and transaction timing (6.0-guide)
 
-`Task.using()` returns a modified copy rather than mutating the task. It can override `priority`,
-`backend`, `queue_name`, or `run_after` for an enqueue operation.
-
-Use `aenqueue()` in async code. Preserve the same serialization and transaction rules as for a
-synchronous enqueue.
-
-## Pass JSON-round-trippable data
-
-Arguments and return values must survive JSON encoding and decoding. Pass identifiers and simple
-data structures rather than model instances, datetimes, or tuples. Reconstruct richer objects
-inside the task.
-
-When task work depends on rows changed by the current transaction, defer the enqueue until commit
-so a worker cannot race uncommitted state:
+Use `@task` on a module-level function and call `enqueue()` or await `aenqueue()` with arguments that preserve their types through a JSON round trip, even with the immediate backend. Return JSON-serializable values, and register the enqueue call with `transaction.on_commit()` when a worker on another connection needs rows written by the transaction.
 
 ```python
 from functools import partial
+
 from django.db import transaction
+from django.tasks import task
 
-transaction.on_commit(partial(process_thing.enqueue, thing_id=thing.pk))
+
+@task
+def count_characters(text):
+    return len(text)
+
+
+with transaction.atomic():
+    transaction.on_commit(partial(count_characters.enqueue, "hello"))
 ```
 
-## Use task context
+### Task scheduling and queue validation (6.0-guide)
 
-Set `takes_context=True` when the function needs execution metadata. Django passes an immutable
-`TaskContext` as the first argument. It exposes the current `attempt` and `task_result`.
+Set `run_after` with `Task.using()`, which returns a new task, and pass an aware datetime or a relative `timedelta` to a backend with `supports_defer`, for example `count_characters.using(run_after=timedelta(minutes=5)).enqueue("hello")`. Priorities range from -100 to 100 with higher values first on backends that order by priority, and `queue_name` must be listed in the backend's `QUEUES` unless that list is empty.
 
-```python
-@task(takes_context=True)
-def process_batch(context, batch_id):
-    attempt = context.attempt
-    ...
-```
+## Execution context and results
 
-Do not attempt to mutate the context or treat it as application payload.
+### Task execution context (6.0-guide)
 
-## Observe results
+Use `@task(takes_context=True)` to receive a `TaskContext` as the function's first argument. `context.task_result` identifies the current execution, and `context.attempt` gives the current attempt number starting at 1.
 
-Enqueueing returns a snapshot-like `TaskResult`. Call `refresh()` or `arefresh()` before relying on
-later state, inspect `status` and `errors`, and read `return_value` only after successful
-completion.
+### Retrieving and refreshing task results (6.0-guide)
 
-For lookup outside the enqueueing request, call `Task.get_result(id)` or the backend's
-`get_result(id)`. Stored lookup is capability-dependent; code must not assume every backend keeps
-results.
+On a backend with `supports_get_result`, update the result snapshot with `result.refresh()` or `await result.arefresh()`, or retrieve it by ID with `task.get_result(result_id)` or `await task.aget_result(result_id)`. Both built-in backends raise `NotImplementedError` on lookup, and task-level lookup raises `TaskResultMismatch` for another task's ID, so use `task_backends[alias].get_result(result_id)` from `django.tasks` when the task function is unknown.
 
-## Test task code
+### Reading task return values and failures (6.0-guide)
 
-- Use `ImmediateBackend` when a test needs the task body to run in-process.
-- Use `DummyBackend` when asserting enqueue arguments and options independently of execution.
-- Test enqueueing inside `transaction.on_commit()` with a transaction-aware test strategy.
-- Exercise both sync and async enqueue paths when application code supports both.
-- Validate payloads through an actual JSON round trip, including return values.
-- Test delayed execution, priority ordering, and result retrieval against the production backend,
-  because the core API does not guarantee those capabilities.
+Check for `TaskResultStatus.SUCCESSFUL` before reading `result.return_value`, which raises `ValueError` for unfinished or failed tasks. For failures, inspect the `TaskError` entries in `result.errors` for the `exception_class` and formatted `traceback`.

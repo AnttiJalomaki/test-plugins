@@ -1,42 +1,30 @@
 # Payment Methods and Processing
 
-## Card funding-source responses
+Source batch: `web-merchant-integration`.
 
-`CardInfo.cardFundingSource` reports the selected card as one of:
+## Card funding source
 
-- `UNKNOWN`
-- `CREDIT`
-- `DEBIT`
-- `PREPAID`
+For a card payment, `paymentData.paymentMethodData.info.cardFundingSource` can
+be `UNKNOWN`, `CREDIT`, `DEBIT`, or `PREPAID`. Handle `UNKNOWN` when using this
+value for funding-source-specific pricing.
 
-This lets pricing, discount, or surcharge logic distinguish the underlying
-funding type.
+## Brazilian credit and debit combo cards
 
-## INTERAC card-network requests
+Configure Brazilian credit and debit combo card support through
+`CardParameters.allowedCardNetworks`.
 
-`CardParameters.allowedCardNetworks` supports `INTERAC`.
+[Card parameters](https://developers.google.com/pay/api/web/reference/request-objects#CardParameters)
 
-```js
-const cardParameters = {
-  allowedCardNetworks: ["INTERAC"],
-};
-```
+## PayPal payment method
 
-## PayPal payment-method requests
+The April 2019 release added PayPal as a supported value for the
+`PaymentMethod.type` request field.
 
-The `type` property of a `PaymentMethod` request supports PayPal as a payment
-method.
+[Payment method reference](https://developers.google.com/pay/api/web/reference/request-objects#PaymentMethod)
 
-## Callback-integration feature parity
+## ECv2 signing key for direct integrations
 
-Web integrations using `authorizePayments` or Dynamic Price Updates callback
-intents receive the non-callback payment-sheet UX except where incompatible,
-such as `OFFER` callbacks.
+ECv2 lets `DIRECT` integrations use a long-lived signing key from the payment
+service that only needs updating every ten years.
 
-Liability shift and processor test cards are also available to these callback
-integrations.
-
-## ECv2 direct-integration keys
-
-For `DIRECT` integrations, ECv2 permits a static, long-lived Google signing
-key that only needs updating every ten years.
+[Payment data cryptography](https://developers.google.com/pay/api/web/guides/resources/payment-data-cryptography)

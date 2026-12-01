@@ -1,100 +1,69 @@
 # Providers, Telemetry, and Observability
 
-## Provider capabilities added in 4.0
+## Telemetry setup and tracing channels
 
-Provider support includes these additions from 4.0.0:
+### Global telemetry and selective context recording (2026-07)
 
-- Cohere v2 and tool calling.
-- OpenAI predicted outputs and prompt caching.
-- Google Generative AI and Google Vertex AI fine-tuned models, schemas, tool choice,
-  and frequency penalty.
-- Google Vertex AI text embeddings.
-- Amazon Titan embeddings through Bedrock.
+Register `new OpenTelemetry()` from `@ai-sdk/otel` at startup with `registerTelemetry` from `ai`. Move custom tracers into the integration constructor. Set `telemetry: { functionId: 'draft', includeRuntimeContext: { feature: true } }` on a call to record a selected context field.
 
-## Provider integrations added in 4.1
+### Node.js tracing channel (2026-07)
 
-Version 4.1.0 adds a dedicated OpenAI-compatible provider and first-party integrations
-for Replicate, Fireworks, Together AI, DeepInfra, DeepSeek, and Cerebras. Google Vertex
-AI 2.0 adds search grounding, and the OpenAI provider supports the then-latest reasoning
-models.
+Subscribe to `tracingChannel(AI_SDK_TELEMETRY_TRACING_CHANNEL)` using `node:diagnostics_channel` and the constant exported by `ai` for structured generation, tool, embedding, and reranking events. Handlers such as `start` and `asyncEnd` receive a `TelemetryTracingChannelMessage`.
 
-## Anthropic computer-use tools
+### Durable workflow tracing (2026-11-ai-release-notes)
 
-The Anthropic provider supplies versioned Computer, Text Editor, and Bash tools for
-Claude 3.5 Sonnet. The application must implement each tool's `execute` behavior.
-Convert results to text or image content with `experimental_toToolResultContent`, use
-`maxSteps` for multi-action runs, and isolate this beta capability from sensitive data,
-preferably in a virtual machine. (since 4.0.0)
+Use the same `OpenTelemetryIdGenerator` instance for the tracer provider's `idGenerator` and `sampler` and for the integration's `durable` option in `new OpenTelemetry({ durable })`. This carries parent context and sampling across workflow steps and assembles the agent trace from recorded events using their original timestamps.
 
-```ts
-const computer = anthropic.tools.computer_20241022({
-  displayWidthPx: 1920,
-  displayHeightPx: 1080,
-  execute: async ({ action, coordinate, text }) =>
-    action === 'screenshot'
-      ? { type: 'image', data: getScreenshot() }
-      : executeComputerAction(action, coordinate, text),
-  experimental_toToolResultContent: result =>
-    typeof result === 'string'
-      ? [{ type: 'text', text: result }]
-      : [{ type: 'image', data: result.data, mimeType: 'image/png' }],
-});
+## Recorded content, metadata, and package versions
 
-await generateText({
-  model: anthropic('claude-3-5-sonnet-20241022'),
-  prompt: 'Move the cursor to the center and take a screenshot.',
-  tools: { computer },
-  maxSteps: 10,
-});
-```
+### Telemetry content recording (2026-11-ai-release-notes)
 
-## Portable and provider-native reasoning controls
+`recordInputs` and `recordOutputs` now govern nested content and raw span results sent to telemetry integrations and the `ai:telemetry` channel. Transcription word timings are treated as recorded output, and extraction telemetry omits provider options from text and file parts while retaining JSON state.
 
-`generateText` and `streamText` accept top-level `reasoning`, which maps to native
-provider reasoning controls. Keep `providerOptions` when the application needs a
-provider-specific setting that the portable option does not expose. (since 2026-07)
+### Provider metadata (2026-08)
 
-```ts
-await generateText({ model, prompt, reasoning: 'high' });
-```
+Language-model-call end callbacks and telemetry spans expose provider metadata. `streamText` also preserves metadata carried by empty text deltas.
 
-## Global telemetry
+### Speech and transcription telemetry (2026-09-ai-release-notes)
 
-Register one global integration with `registerTelemetry` for model calls, steps, tools,
-embeddings, reranking, and agents. OpenTelemetry support lives in `@ai-sdk/otel`.
-Runtime and tool context is excluded unless explicitly selected; export only safe
-fields. (since 2026-07)
+Speech generation and transcription support telemetry with provider usage propagation and experimental streaming lifecycle callbacks.
 
-```ts
-registerTelemetry(new OpenTelemetry());
+### Telemetry package version (2026-10-ai-release-notes)
 
-await generateText({
-  model,
-  prompt,
-  runtimeContext: { userId: 'user_123' },
-  telemetry: {
-    functionId: 'research-agent',
-    includeRuntimeContext: { userId: true },
-  },
-});
-```
+Read `aiVersion` from telemetry events to identify the emitting package version when multiple versions share a telemetry collector.
 
-## Lifecycle and tracing events
+## Lifecycle observers, warnings, and errors
 
-Use portable `onStart`, `onStepEnd`, and `onEnd` hooks for call lifecycle handling.
-Instrumentation packages can instead subscribe to structured events on the Node.js
-`ai:telemetry` tracing channel. Telemetry covers model, step, tool, embedding,
-reranking, and agent operations. (since 2026-07)
+### Typed agent model-call callbacks (2026-09)
 
-Language-model-call end callbacks and their telemetry spans expose provider metadata.
-(since 2026-08)
+`ToolLoopAgentSettings` in `ai@7.0.93` declares `onLanguageModelCallStart` and `onLanguageModelCallEnd`. Pass these callbacks in the `ToolLoopAgent` constructor to observe individual model calls with TypeScript checking.
 
-## Cartesia audio models
+### Constructor and per-call lifecycle callbacks
 
-The Cartesia provider supports Sonic 3.5 speech generation, Ink-Whisper batch
-transcription, and Ink 2 realtime transcription. (since 2026-08)
+When the `ToolLoopAgent` constructor and a `generate()` or `stream()` call both supply a handler for the same lifecycle event, the constructor handler runs first and the per-call handler runs next.
 
-## Batch APIs
+### Step and agent error callbacks (2026-10-ai-release-notes)
 
-Batch APIs are available across the core, provider, gateway, and provider-utility
-layers. (since 2026-08)
+Register `onStepError` with `generateText`, `streamText`, `ToolLoopAgent`, or a telemetry integration to observe step failures. `ToolLoopAgent` also accepts `onError` and `onAbort`.
+
+### Experimental lifecycle callback errors
+
+In AI SDK 6, `generateText` and `streamText` catch exceptions from `experimental_onStart`, `experimental_onStepStart`, `experimental_onToolCallStart`, and `experimental_onToolCallFinish`, so generation continues if an observer fails.
+
+### Per-call warnings (2026-11-ai-release-notes)
+
+Use `onWarning` to handle generation warnings for an individual call. Step warnings now include warnings from prompt conversion.
+
+## Provider-specific results and typing
+
+### Responses web-search results (2026-08-2)
+
+Responses API tool results preserve `web_search` action data, including `query`, `sources`, and `open_page` where present, in `@ai-sdk/xai` versions `2.0.91`, `3.0.129`, and `4.0.48`.
+
+### Provider metadata on failed tool calls (2026-09)
+
+In `ai@7.0.93`, conversion preserves the provider metadata attached to failed tool calls.
+
+### Provider typing (2026-08)
+
+A provider without a reranking model can satisfy the `Provider` type.

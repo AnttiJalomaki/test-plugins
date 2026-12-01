@@ -1,159 +1,195 @@
 # Configuration and CLI
 
-Use this reference for test discovery, configuration composition, multi-project
-settings, coverage, output files, custom runners, and integration result data.
+## Configuration files and public types
 
-## Default extensions and test matching
+### Config-file paths in package.json
 
-`.mts` and `.cts` are in the default `moduleFileExtensions`. Default test
-matching recognizes `.mjs`, `.cjs`, `.mts`, and `.cts` as well.
+Source: `30.0.0`.
 
-A project that previously kept non-test files under names matching the default
-patterns can discover extra tests after upgrading. Set an explicit `testMatch`
-or `testRegex` rather than removing useful module extensions.
-
-## Configuration file paths
-
-The `jest` field in `package.json` can point to a configuration file instead of
-holding inline configuration:
+The `jest` field in `package.json` can point to a separate Jest configuration file.
 
 ```json
 {
-  "jest": "./config/jest.config.js"
+  "jest": "./config/jest.config.cjs"
 }
 ```
 
-Resolve the path from the package containing the field and keep only one
-authoritative configuration.
+### TypeScript config loading
 
-## Type-safe configuration
+Source: `30.0.0`.
 
-`jest-config` exports `defineConfig` and `mergeConfig` helpers for typed
-declaration and composition. Use them instead of local casts when merging base
-and project configuration.
+Jest recognizes `jest.config.cts`. If Node is running with native TypeScript type stripping enabled, Jest can load a TypeScript config without a separate TypeScript loader.
 
-The `jest` package publicly exports `GlobalConfig` and `ProjectConfig`:
+### MTS configuration files
+
+Source: `30.4.0`.
+
+Jest recognizes `jest.config.mts` as a configuration file.
+
+### TypeScript config module resolution
+
+Source: `30.0.0`.
+
+Jest can load its TypeScript config when the project's `tsconfig.json` uses `Node16`, `NodeNext`, or `Bundler` for `moduleResolution`.
+
+### Configuration type exports
+
+Source: `30.4.0`.
+
+Import the configuration types from the public `jest` package.
 
 ```ts
 import type {GlobalConfig, ProjectConfig} from 'jest';
 ```
 
-Use these public types for integrations rather than recreating internal
-configuration shapes.
+## Project settings
 
-## Project configuration
+### Project configuration options
 
-Individual project configurations accept:
+Source: `30.0.0`.
 
-- `testTimeout`
-- `coverageReporters`
-- `reporters`
-- `verbose`
-- `silent`
-- `collectCoverage`
-- `coverageProvider`
+Project configuration accepts `testTimeout` in milliseconds, along with `coverageReporters` and `reporters`.
 
-For example:
+### Global settings in multi-project runs (30.5.1)
+
+Source: `changelog`.
+
+Jest warns if an individual project config sets `reporters`, `coverageReporters`, `workerIdleMemoryLimit`, `cwd`, `runnerOptions`, `maxWorkers`, or `coverageThreshold`. Put these settings in the root config (`--config` when supplied alongside `--projects`) or in the first `--projects` entry when there is no root config.
+
+### Per-project output settings
+
+Source: `30.4.0`.
+
+Set `verbose` or `silent` in an entry under `projects` to override the corresponding global setting for that project's tests.
+
+### Project coverage configuration validation
+
+Source: `30.4.0`.
+
+Project configs can contain `collectCoverage` and `coverageProvider` without triggering a validation warning.
+
+## Test selection and file discovery
+
+### Required CLI flag values
+
+Source: `30-guide`.
+
+Jest rejects value-taking flags when their arguments are missing. For example, use `--maxWorkers=50%` or `--selectProjects unit`.
+
+### CLI test-path patterns
+
+Source: `30.0.0`.
+
+The CLI flag is now `--testPathPatterns` and can be repeated to supply multiple patterns. Jest matches relative CLI patterns against test paths relative to the project root.
+
+```sh
+npx jest --testPathPatterns=unit --testPathPatterns=integration
+```
+
+### Programmatic watch path filters
+
+Source: `30-guide`.
+
+Programmatic watch callers that supplied `testPathPattern` now need to pass a `TestPathPatterns` instance.
+
+### Custom test file filters
+
+Source: `30-guide`.
+
+A module passed to `--filter` must return an object with a `filtered` array of test paths.
 
 ```js
-export default {
-  projects: [
-    {
-      testTimeout: 10_000,
-      reporters: ['default'],
-      coverageReporters: ['text'],
-      verbose: true,
-      collectCoverage: true,
-    },
-  ],
-};
+module.exports = testPaths => ({
+  filtered: testPaths.filter(path => path.endsWith('.unit.test.js')),
+});
 ```
 
-Project-level `verbose` and `silent` values override their global values for
-that project's tests. The first three project options were added in `30.0.0`;
-the remaining project options are available in `30.4.0`.
+### Default discovery for module-format test files
 
-## Test discovery without execution
+Source: `upgrade-guide`.
 
-Use `--collect-tests` to discover and list test cases without running them:
+Jest 30's default `testMatch` finds test files ending in `.mjs`, `.cjs`, `.mts`, and `.cts` when their names follow the usual test naming conventions, for example `smoke.test.mjs`.
 
-```bash
-jest --collect-tests
+### Single-string testMatch (30.0.5)
+
+Source: `30.0.0`.
+
+As of 30.0.5, `testMatch` accepts a single glob string, for example `testMatch: '**/*.unit.test.js'`.
+
+### Glob matching
+
+Source: `30-guide`.
+
+Jest's `glob` dependency is now v10. Check brace expansions and extglobs if a glob-based file pattern changes behavior after upgrading.
+
+### Rerunning files that failed to load or compile
+
+Source: `30.1-30.3`.
+
+`jest --onlyFailures` includes test files whose previous run failed during loading or compilation.
+
+## Listing and collecting tests
+
+### Saving the test list
+
+Source: `30.0.0`.
+
+Use `--outputFile` with `--listTests` to save the discovered test paths.
+
+```sh
+npx jest --listTests --json --outputFile=tests.json
 ```
 
-This differs from `--listTests`, which lists test files. `--listTests` can
-write its output to a file:
+### Discovering individual tests
 
-```bash
-jest --listTests --outputFile test-files.json
+Source: `30.4.0`.
+
+Use `--collect-tests` to discover and list individual tests without running their bodies.
+
+```sh
+npx jest --collect-tests
 ```
 
-Choose the command based on whether an integration needs individual test cases
-or only test-file paths.
+### Expanded test collection results
 
-## JSON, output files, and coverage
+Source: `changelog`.
 
-As of the `30.1-30.3` update, combining `--json` with `--outputFile` preserves
-coverage output on the CLI. A machine-readable result file no longer requires
-sacrificing the terminal coverage report.
+`--collectTests` expands `test.each` and `describe.each` and reports status counts that account for `--testNamePattern` and focused tests such as `.only` or `fdescribe`. The `wouldRun` flag identifies which collected tests would execute in a real run.
 
-Global coverage thresholds now continue to apply to files that do not match a
-more specific glob or path threshold. For example, when both `global` and a
-directory rule exist, unmatched files are still checked against `global`.
-Re-run threshold checks after changing path rules; do not assume unmatched
-files are exempt.
+## Coverage output and thresholds
 
-`babel-jest` can collect coverage from `.mts` and `.cts` files. If those files
-are missing from coverage, inspect transforms and collection patterns before
-adding a separate extension workaround.
+### Terminal coverage with JSON test results
 
-## Worker shutdown
+Source: `30.1-30.3`.
 
-`workerGracefulExitTimeout` controls how long workers may exit gracefully
-before Jest force-kills them. Increase it only when a worker legitimately needs
-more cleanup time; also investigate leaked handles and unfinished asynchronous
-work.
+Jest prints the terminal coverage report while writing JSON test results to the file specified by `--outputFile`.
 
-## Custom runners
+```sh
+npx jest --coverage --json --outputFile=results.json
+```
 
-A custom runner can receive configuration through tuple syntax:
+### Coverage thresholds for unmatched files
+
+Source: `30.4.0`.
+
+Jest applies the `global` coverage threshold to files outside the configured path and glob thresholds. Each path or glob threshold applies to its matching files.
+
+## CLI integrations and version reporting
+
+### Parsing CLI arguments from JavaScript
+
+Source: `30.0.0`.
+
+CLI integrations can import `buildArgv` from `jest-cli` to parse Jest arguments.
 
 ```js
-export default {
-  runner: ['./runner.js', {customOption: true}],
-};
+import {buildArgv} from 'jest-cli';
+
+const argv = await buildArgv(['--runInBand']);
 ```
 
-Read the options from the runner's supported configuration contract. Preserve
-the simple string form when no options are needed.
+### CLI version reporting (30.5.2)
 
-## Resolution through mapped paths
+Source: `2026-09-jest-release-notes`.
 
-`moduleNameMapper` now applies to `require.resolve()` calls that use the
-`paths` option. Test both direct resolution and `require.resolve(specifier,
-{paths})` when maintaining a resolver integration.
-
-## Test-case result timing
-
-`TestCaseResultObject` passed to `onTestCaseResult` includes `startedAt`.
-Reporters and integrations can retain the actual test-case start timestamp
-instead of deriving it from completion time or suite timing.
-
-Treat it as the test case's start value and keep existing duration handling
-separate.
-
-## Configuration checklist
-
-- Decide whether package configuration is inline or path-based.
-- Use public configuration helpers and types.
-- Validate every option placed inside `projects`.
-- Confirm project-level `verbose` and `silent` precedence.
-- Constrain default test matching when new extensions select extra files.
-- Distinguish `--collect-tests` from `--listTests`.
-- Verify JSON file output and terminal coverage together.
-- Exercise global coverage thresholds against unmatched files.
-- Include `.mts` and `.cts` in expected coverage.
-- Tune worker shutdown only after checking cleanup defects.
-- Pass custom runner options with tuple syntax.
-- Test mapped `require.resolve()` calls.
-- Store `startedAt` without changing duration semantics.
+`jest --version` now reports the installed Jest release. Earlier builds affected by this bug could report the previous release. [Jest change #16422](https://github.com/jestjs/jest/pull/16422)

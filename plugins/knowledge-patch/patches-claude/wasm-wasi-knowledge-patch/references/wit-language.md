@@ -1,125 +1,114 @@
 # WIT Language and Composition
 
-Use this reference when declaring interface types, resources, packages, and
-worlds. The core syntax guidance comes from `wasi-0.2-guide`; map and interface
-instance additions come from `wasi-0.3.1`.
+## Spell identifiers and escape keywords
 
-## Identifiers and documentation comments
-
-WIT identifiers are ASCII kebab-case. Every hyphen-delimited word must be
-entirely lowercase or entirely uppercase. Prefix a keyword with `%` when using
-it as a name.
-
-`///` and `/** ... */` document the item that follows. Ordinary `/* ... */`
-comments may be nested.
+From `wasi-0.2-guide`: WIT identifiers use ASCII letters and digits in words
+separated by single hyphens. The first word must start with a letter; later
+words may start with a digit. Letters within each word must all have the same
+case. Prefix a keyword with `%` to use it as a name.
 
 ```wit
-/// An interface whose escaped name would otherwise be a keyword.
-interface %interface {
-    HTTP-request: func();
+interface WIT-demo {
+    %interface: func();
+    mode-2d: func();
 }
 ```
 
-## Result shorthands
+## Nest comments and attach documentation
 
-Either payload in `result<T, E>` may be omitted:
-
-- `result<T>` has no error payload.
-- `result<_, E>` has no success payload.
-- Bare `result` has neither payload.
+From `wasi-0.2-guide`: ordinary `/* ... */` comments can nest. Both `///` and
+`/** ... */` attach documentation to the following item.
 
 ```wit
-interface results {
-    type print-result = result<_, u32>;
-    type signal-result = result;
+/// Operations for greeting callers.
+interface greetings {
+    /* Internal note /* nested note */ continued. */
+    /** Greets the caller. */
+    greet: func();
 }
 ```
 
-## Floating-point NaNs
+## Preserve exact NaN bits at boundaries
 
-Although `f32` and `f64` otherwise describe IEEE 754 values, WIT logically has
-one `nan` value. Do not rely on a NaN's bit-level payload surviving an interface
-crossing.
+From `wasi-0.2-guide`: WIT exposes a single logical NaN for `f32` and `f64`.
+Use an integer representation when the exact IEEE 754 NaN bits need to
+survive a component boundary.
 
-## Generic types
+## Include worlds from other packages
 
-User-defined records and variants cannot declare type parameters. Only WIT's
-built-in generic types, including `list<T>`, `option<T>`, and `result<T, E>`,
-can be parameterized.
-
-WIT also supports `map<K, V>` for dynamic key-value collections. Use it instead
-of encoding a map as `list<tuple<K, V>>` when targeting WASI 0.3.1-compatible
-runtimes and toolchains.
+From `wasi-0.2-guide`: a world can use `include` with a qualified world path to
+inherit both imports and exports from another package. Given a `base` world
+in `example:hardware`, this world also exports `glow`:
 
 ```wit
-type labels = map<string, string>;
-```
-
-## Resources, ownership, and members
-
-A resource may contain at most one `constructor`. An ordinary method receives
-an implicit borrowed `self`; a `static func` member has no `self`.
-
-`borrow<resource>` loans the handle only for the duration of the call. Passing
-an owned resource handle transfers responsibility for eventually destroying
-it.
-
-```wit
-interface storage {
-    resource blob {
-        constructor(init: list<u8>);
-        read: func(n: u32) -> list<u8>;
-        merge: static func(lhs: blob, rhs: blob) -> blob;
-    }
+world device {
+    include example:hardware/base;
+    export glow: func(brightness: u8);
 }
 ```
 
-## Reusing interface types
+## Share a package across files
 
-Import types from another interface with
-`use interface-name.{type-name, ...}`. Braces are mandatory even when importing
-one type. The same form works across `.wit` files in one package.
+From `wasi-0.2-guide`: a package can span `.wit` files in one directory. One
+file can declare the package ID for the entire directory. If several files
+declare it, their namespace, name, and version must agree. Interfaces can
+refer to types declared in peer files.
 
 ```wit
-interface types { type point = tuple<u32, u32>; }
-interface canvas {
-    use types.{point};
-    draw: func(at: point);
+// types.wit
+package example:geometry@1.0.0;
+
+interface types {
+    type distance = u32;
+}
+
+// measurement.wit
+interface measurement {
+    use types.{distance};
+    measure: func() -> distance;
 }
 ```
 
-## Composing worlds
+## Name multiple instances of an interface
 
-A world may import or export a complete interface or an individual function.
-It may declare an interface inline. `include` acquires all imports and exports
-from another world.
+From `wasi-0.3.1`: a component can use `implements` to import or export
+multiple instances of the same interface under distinct names. For example,
+it can import one instance of a key-value interface for remote storage and
+another for an in-memory cache.
 
-Name an external interface with `package/interface` syntax. Package resolution
-is deliberately delegated to tooling.
+## Express dictionaries with maps
+
+From `wasi-0.3.1`: use `map<K, V>` for an associative collection of keys and
+values. It replaces the `list<tuple<K, V>>` pattern for expressing a dictionary
+in WIT.
 
 ```wit
-world diagnostics { export report: func(message: string); }
-world proxy {
-    export wasi:http/incoming-handler;
-    import wasi:http/outgoing-handler;
-    include diagnostics;
+package example:config;
+
+interface settings {
+    get-all: func() -> map<string, string>;
 }
 ```
 
-## Multi-file packages
+## Check interface feature compatibility
 
-A package ID has the form `namespace:name`, optionally followed by `@semver`.
-A package may span peer `.wit` files in one directory. Only one file needs the
-package declaration; any repeated declarations must match.
+From `wasi-0.3.1`: WASI WIT interfaces can use `implements` and `map<K, V>`
+starting with 0.3.1. Both runtimes and toolchains must support both features
+to be compatible with WASI 0.3.1 or later.
 
-```wit
-package documentation:http@1.0.0;
-```
+From `wasi-releases`: runtimes and toolchains that implement a WASI version
+must support the ungated Component Model features and every feature adopted
+through that version, including features still unused by the WASI APIs.
+WASI 0.3.1 adds a requirement to support `external-id` on plain-named interface
+imports and exports.
 
-## Multiple instances of one interface
+See the [adoption record](https://github.com/WebAssembly/WASI/blob/main/docs/ComponentModelFeatures.md).
 
-WASI 0.3.1 interfaces may depend on the Component Model's `implements` feature.
-It lets a component import or export multiple instances of the same interface
-under different names, such as remote and in-memory stores implementing one
-key-value interface. Runtimes and toolchains must support `implements` to be
-compatible with WASI 0.3.1 or later.
+## Use gated features in stable WASI interfaces
+
+From `wasi-releases`: a stable WASI API marked `@since` can depend on a gated
+Component Model feature only after the WASI Subgroup adopts it. Use unadopted
+features in prerelease versions or in proposals that have yet to ship in a
+stable WASI release.
+
+See the [adoption process](https://github.com/WebAssembly/WASI/blob/main/CONTRIBUTING.md#adopting-component-model-features).

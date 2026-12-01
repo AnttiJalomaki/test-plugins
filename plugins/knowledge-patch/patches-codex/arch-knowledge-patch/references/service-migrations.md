@@ -1,93 +1,46 @@
 # Service Migrations
 
-Covered batches: `9.8p1`, `3.4.0`, `2025-h1-platform`, `2025-q3-operations`, `2.4`, and `2026-h1-platform`.
-
-## Immediate security upgrades
-
-### Restart OpenSSH after upgrading
-
-After upgrading Arch's `openssh` package to 9.8p1, the still-running daemon cannot accept new connections. Restart it immediately:
-
-```sh
-systemctl try-restart sshd
-```
-
-For a remote system, retain the current connection until a new connection through the restarted daemon succeeds.
-
-### Upgrade every rsync endpoint
-
-Upgrade all rsync servers and clients to Arch package `3.4.0-1` or newer, then reboot. Give public mirrors particular urgency.
-
-Anonymous read access to a vulnerable server can be sufficient for remote code execution. A compromised server can also read or overwrite arbitrary files on connected vulnerable clients, including SSH keys, OpenPGP keys, and shell startup files.
-
 ## Database and monitoring services
 
-### Migrate Redis to Valkey
+### Migrate from Redis to Valkey (2025-h1-platform)
 
-Valkey replaced `redis` in `[extra]` under batch `2025-h1-platform`. Redis remained in the repository for only about 14 days from 2025-04-17, then moved to the AUR, became deprecated, and stopped receiving Arch updates.
+Valkey replaces Redis in `[extra]`. The April 17 announcement deprecated and froze updates to the `redis` package and gave users roughly 14 days to migrate to Valkey before `redis` moved to the AUR.
 
-Migrate Arch-managed Redis deployments to Valkey rather than treating the AUR package as a maintained continuation.
+### Migrate custom Zabbix files to the shared account (2025-q3-operations)
 
-### Consolidate Zabbix accounts
+Starting with `7.4.1-2`, Arch's Zabbix packages automatically migrate their main configuration files and systemd units to the shared `zabbix` system user provided by the new `zabbix-common` dependency. Reassign custom files such as PSKs and metric or report scripts to `zabbix` where they were owned by `zabbix-server`, `zabbix-proxy`, `zabbix-agent` (also used by `zabbix-agent2`), or `zabbix-web-service`, and update references to those users in custom configuration such as sudoers rules before removing the obsolete accounts.
 
-Starting with `zabbix>=7.4.1-2`, every Zabbix component uses the shared `zabbix` account supplied by the new `zabbix-common` split package. The shared account replaces accounts previously supplied by `zabbix-server`, `zabbix-proxy`, `zabbix-agent`, and `zabbix-web-service`.
+## Dovecot configuration and replication
 
-Packaged configuration and systemd units migrate automatically. Manually update ownership and account references for custom:
+### Migrate the configuration before starting Dovecot 2.4 (2.4)
 
-- PSK files
-- metric and report scripts
-- sudoers rules
-- configuration and other service files
+Dovecot 2.4 cannot start with a configuration from 2.3 or earlier. Migrate the configuration before starting the service using the upstream guide *Upgrading Dovecot CE from 2.3 to 2.4*.
 
-Complete the changes before removing obsolete accounts. Otherwise, services and user parameters may fail.
+### Stay on Dovecot 2.3 for replication or a deferred migration (2.4)
 
-## Mail services
+If you rely on replication, which Dovecot 2.4 removes, or need to defer migration, use `dovecot23` from `[extra]` with the matching packages you need (`pigeonhole23`, `dovecot23-fts-elastic`, and `dovecot23-fts-xapian`). Arch announced continued upstream critical security fixes for the 2.3 branch until further notice.
 
-### Migrate Dovecot 2.3 configuration
+## Firewall, DHCP, and cache services
 
-Dovecot 2.4 cannot read any configuration from 2.3 or earlier and will not start until the configuration is migrated.
+### Preserve firewall rules when switching iptables packages (2026-h1-platform)
 
-If migration is not yet possible, or the deployment requires replication removed in 2.4, install Arch's `dovecot23` package. Add the applicable `pigeonhole23`, `dovecot23-fts-elastic`, or `dovecot23-fts-xapian` package from `[extra]`. The 2.3 branch continues to receive critical upstream security fixes.
+On Arch, `iptables` replaces `iptables-nft` and now uses the nft backend by default. When switching among `iptables-nft`, `iptables`, and `iptables-legacy`, check `/etc/iptables/iptables.rules.pacsave` and `/etc/iptables/ip6tables.rules.pacsave` and restore saved rules as needed. Test rules that use uncommon xtables extensions or legacy-only behavior and use `iptables-legacy` if required.
 
-## Firewall services
+### Update Kea runtime file ownership after upgrading (2026-h1-platform)
 
-### Select the intended iptables backend
+Starting with `kea` version `1:3.0.3-6`, all Kea services run as the dedicated `kea` user. On existing installations, run these commands as root after upgrading to update runtime file ownership and restart running services.
 
-Under batch `2026-h1-platform`, `iptables` replaces `iptables-nft` and provides the nft backend by default. The legacy backend moves to `iptables-legacy`.
-
-When switching among `iptables-nft`, `iptables`, and `iptables-legacy`:
-
-1. Inspect `/etc/iptables/iptables.rules.pacsave` and `/etc/iptables/ip6tables.rules.pacsave`.
-2. Restore saved IPv4 and IPv6 rules when required.
-3. Test uncommon xtables extensions and any behavior known to require the legacy backend.
-4. Retain `iptables-legacy` only where the nft-backed implementation is incompatible.
-
-## DHCP services
-
-### Move Kea from root to its service account
-
-Starting with `kea>=1:3.0.3-6`, all Kea services run as the dedicated `kea` user instead of root. Update ownership of existing runtime state and restart all Kea services after upgrading:
-
-```sh
+```bash
 chown kea: /var/lib/kea/* /var/log/kea/* /run/lock/kea/logger_lockfile
 systemctl try-restart kea-ctrl-agent.service kea-dhcp{4,6,-ddns}.service
 ```
 
-Add accounts to the `kea` group when they must interact with lease files under `/var/lib/kea`, logs under `/var/log/kea`, or configuration under `/etc/kea`.
+Add accounts that need access to Kea leases, logs, or configuration under `/var/lib/kea`, `/var/log/kea`, or `/etc/kea` to the `kea` group.
 
-## HTTP cache services
+### Migrate from Varnish to Vinyl Cache (2026-h1-platform)
 
-### Migrate Varnish to Vinyl Cache
+Arch replaces `varnish` with `vinyl-cache` and removes `varnish` from `[extra]`. Update references to renamed binaries from `varnish` to `vinyl` and make these changes before starting the new services.
 
-Arch replaces `varnish` with `vinyl-cache`. Every `varnish` reference in binaries and directories is renamed to `vinyl`.
-
-Perform the migration deliberately:
-
-1. Rename `/etc/varnish` to `/etc/vinyl-cache`.
-2. Rename `/var/lib/varnish` to `/var/lib/vinyl-cache`.
-3. Correct ownership of state files.
-4. Replace the `varnish` and `varnishlog` accounts with `vinyl` and `vinyllog`; leave `vcache` unchanged.
-5. Disable `varnish.service` and `varnishncsa.service`.
-6. Enable `vinyl-cache.service` and `vinylncsa.service`.
-
-The old `varnish` package has left `[extra]`. No Arch package for the now-separate upstream Varnish project is currently planned.
+- Move `/etc/varnish` to `/etc/vinyl-cache` and `/var/lib/varnish` to `/var/lib/vinyl-cache`. Fix ownership of the migrated state files.
+- Update references to the `varnish` user and group to `vinyl`, and to the `varnishlog` user to `vinyllog`. Keep the `vcache` account.
+- Disable `varnish.service` and `varnishncsa.service`. Enable `vinyl-cache.service` and `vinylncsa.service`.

@@ -1,218 +1,215 @@
 ---
 name: haproxy-knowledge-patch
 description: HAProxy
-version: "3.4.0"
+version: "3.4.9"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# HAProxy Knowledge Patch
+# HAProxy knowledge patch
 
-Load this skill when configuring, upgrading, debugging, or operating modern
-HAProxy deployments. Treat the project configuration, runtime behavior, and
-current maintenance branch as authoritative when they differ from general
-guidance.
+Load this skill when configuring, upgrading, operating, or debugging HAProxy,
+or working with its Enterprise, ALOHA, Fusion, Kubernetes Ingress Controller,
+and Unified Gateway integrations. Use the topic references for complete
+configuration examples, product-specific behavior, and version attributions.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Filters, Lua, and Performance](references/filters-lua-and-performance.md) | CPU placement, compression, filters, connection pools, Lua APIs, and throttling |
-| [Observability and Runtime APIs](references/observability-and-runtime.md) | Logs, traces, Runtime API, dynamic backends, statistics, samples, and diagnostics |
-| [QUIC, HTTP, and Networking](references/quic-http-and-networking.md) | HTTP/1–3, QUIC, QMux, DNS, socket tuning, glitches, and retries |
-| [Routing and Health Checks](references/routing-and-health.md) | Balancing, SPOP, server limits, reusable checks, retries, and backend switching |
-| [TLS and Certificates](references/tls-and-certificates.md) | Certificate policy, ACME, SNI, ECH, key handling, TLS tracing, and crypto converters |
-| [Upgrades and Maintenance](references/upgrades-and-maintenance.md) | Breaking changes, deprecations, branch policy, build requirements, and security hardening |
+| [Upgrades and maintenance](references/upgrades-and-maintenance.md) | Deprecations, configuration validation, builds, maintenance, controller installation, Enterprise API migration |
+| [Routing and health](references/routing-and-health.md) | Balancing, retries, timeouts, health checks, runtime backends, stick tables, Enterprise routing, Gateway and Fusion discovery |
+| [TLS and certificates](references/tls-and-certificates.md) | SNI, certificate stores, ACME, TLS libraries, kTLS, JWT and JWE |
+| [QUIC, HTTP, and networking](references/quic-http-and-networking.md) | QUIC, upstream HTTP/3, QMux, HTTP framing, stream limits, samples, DNS, TCP |
+| [Filters, Lua, and performance](references/filters-lua-and-performance.md) | Filter migration, compression, caching, Lua, CPUs, buffers, Enterprise and Fusion security |
+| [Observability and runtime](references/observability-and-runtime.md) | Logging, tracing, OpenTelemetry, Runtime API, statistics, Prometheus, profiling |
 
-## Upgrade hazards first
+## Breaking changes and deprecations
 
-Before validating an upgraded configuration, check these behavior changes:
+HAProxy 3.4.5 removes `filter-sequence`; remove it before upgrading.
+Use `filter comp-req` for request compression and `filter comp-res` for response
+compression. The legacy `compression direction` setting is deprecated.
+In 3.4.9, configured algorithms determine active compression directions, and
+implicit compression filters are installed independently for each direction.
 
-- Duplicate proxy-section names and duplicate server names only warned in
-  3.1.0 but became errors in 3.3.0. Rename them before upgrading.
-- An ACL can no longer combine multiple match types after `-m`; ambiguous
-  constructs such as `path_beg -m reg` also warn.
-- A backend without `balance` uses `random`, not `roundrobin`, from 3.3.0.
-  State the algorithm explicitly when distribution stability matters.
-- HTTP backends enable `option abortonclose` by default from 3.3.0. Disable it
-  explicitly only when abandoned client work must still reach the server.
-- `dns-accept-family` defaults to `auto`, conditionally enabling IPv6 after
-  connectivity probes.
-- `cpu-policy` defaults to `performance`; automatic placement uses all cores
-  and NUMA nodes rather than stopping at 64 threads.
-- Empty configuration arguments warn and are intended to become errors. Use
-  `${NAME[*]}` for a deliberately empty environment expansion.
-- `http-send-name-header` may not target `connection`, `content-length`,
-  `host`, or `transfer-encoding`.
+HAProxy 3.4.7 rejects the `none` algorithm by default in `jwt_verify`.
+Rules that use this converter to verify unsigned JWTs will reject them.
+In 3.4.9, register certificates used for JWT decryption with `jwt on`;
+verification and decryption both look up certificates in the JWT registry.
 
-Run a configuration check after every migration and resolve warnings rather
-than carrying them into the next feature branch.
+Move commands from `program` into a service manager. For the Data Plane API,
+the service manager can start it before HAProxy. Load `examples/lua/mailers.lua`
+to keep existing `mailers` configuration after the native implementation is removed.
+Migrate OpenTracing configurations before its scheduled removal in 3.5.
+OpenTelemetry is an experimental add-on that replaces the deprecated filter.
 
-## Replace deprecated configuration
+Use `-W` or `-Ws` to enable master-worker mode. The planned 3.5 removal applies
+to standalone `master-worker`; configurations can retain
+`master-worker no-exit-on-failure`, which requires `-W` or `-Ws` on startup.
+It keeps remaining workers running when a worker segfaults.
+Omit `daemon` when systemd starts HAProxy with `-Ws` and supervises it in the foreground.
 
-### Dispatch backends
+Replace `dispatch` with a `server` line at the same address before its planned
+3.5 removal; set `weight 0` on existing servers in that backend to preserve the
+dispatch destination as the default. For legacy `transparent` or
+`option transparent`, use a server at `0.0.0.0` to route to the original TPROXY
+destination before the directives' scheduled removal in 3.5.
 
-Replace a deprecated `dispatch <address>` with a regular server at that
-address. If legacy servers remain in the backend, give them weight zero to
-preserve dispatch behavior.
+Give every server a unique name within its backend even when numeric `id`
+values differ. Duplicate names across proxy families and duplicate server names
+trigger deprecation warnings in 3.1 and are scheduled to become errors in 3.3.
+For optional environment expansion, use `${NAME[*]}`. Unresolved `${NAME}`
+variables raise an error in 3.3, including at the end of a line.
 
-```haproxy
-backend legacy_dispatch
-    server dispatch 192.0.2.10:8080
-```
+Replace `no-quic` with global `tune.quic.listen off`.
+The `tune.quic.frontend` prefix is deprecated in favor of `tune.quic.fe`.
+Use the replacement named in the 3.3 startup warning before a legacy QUIC
+keyword's planned removal in 3.5.
 
-Replace `transparent` or `option transparent` with a zero-address server to
-retain routing to the original TPROXY destination.
+In 3.4.8, move cache rules out of `defaults` into the concrete proxies using them.
+Backend evaluation ignores length-based `capture` actions in `http-request`
+and `tcp-request` rules; declare those captures in the frontend.
 
-```haproxy
-backend original_destination
-    server tproxy 0.0.0.0
-```
+## Changed defaults and upgrade decisions
 
-### Filters and global directives
+From 3.3, a backend without `balance` uses `random`, drawing two servers and
+choosing the less loaded one. Set `balance roundrobin` to retain round-robin.
+With `hash-key id`, keep server IDs below `268435456`: consistent hashing and
+`balance random` use only the lowest 28 bits.
 
-- Replace the shared compression filter and `compression-direction` with
-  `filter comp-req` and `filter comp-res`.
-- Replace `tune.takeover-other-tg-connections` with
-  `tune.idle-pool.shared`.
-- Replace `tune.quic.frontend.*` spellings with `tune.quic.fe.*` and replace
-  global `no-quic` with `tune.quic.listen on|off`.
-- Start master-worker mode with `-W` or `-Ws` instead of the deprecated global
-  `master-worker` directive.
-- Move legacy C mailers to Lua. `program` sections and C mailers reached their
-  removal point in 3.3.0.
-- Move tracing integrations from the deprecated OpenTracing filter to the
-  OpenTelemetry add-on before the planned 3.5 removal.
+`option abortonclose` is on by default in HTTP backends from 3.3 and can stop
+processing before forwarding when the client disconnects. Setting it in a frontend
+can skip the TLS handshake for connections that have already closed.
 
-## Create and remove backends at runtime
+From 3.3, upstream TLS SNI derives from HTTP `Host` by default. Control it with
+`sni-auto` or `no-sni-auto`; health checks have separate `check-sni-auto` and
+`no-check-sni-auto` controls. `dns-accept-family` defaults to `auto` in 3.3.
+Under `auto`, IPv6 resolution depends on a connectivity check at startup and
+every 30 seconds. `-4` forces process-wide IPv4 DNS resolution.
 
-Create a backend, add and enable its servers, then publish it. Routing skips
-disabled or unpublished backends unless `force-be-switch` is set.
+Stay on the latest released patch for a supported branch and retest there before
+reporting a bug. A branch bug page's “known bugs” total counts fixes queued since
+the latest release; confirm the patch containing a fix in the release changelog.
+`MAJOR` issues warrant an upgrade as soon as possible; `CRITICAL` issues require
+an immediate upgrade for reliability or security.
 
-```text
-add backend test-backend from mydefaults mode http
-add server test-backend/server1 127.0.0.1:3000 check
-enable server test-backend/server1
-enable health test-backend/server1
-publish backend test-backend
-```
+## Routing, health checks, and runtime backends
 
-For safe removal:
+Use `set-retries` in `tcp-request` or `http-request` rules for runtime retry counts.
+Use `retry-on 421` in a backend for upstream 421 Misdirected Request responses.
+`http-request set-timeout` accepts `connect`, `queue`, and `tarpit`.
+In 3.4.3, stream timeouts and retry counts set before backend selection carry
+into the selected backend.
 
-1. Put every server into maintenance.
-2. Wait for each server to become `srv-removable`, then delete it.
-3. Unpublish the backend.
-4. Wait for `be-removable`, then delete the backend.
+`strict-maxconn` makes a server's `maxconn` apply to TCP connections.
+Use `init-state` to keep a server down at startup or after maintenance until
+its first successful health check. `check-reuse-pool` lets checks reuse idle
+server connections, including persistent reverse-HTTP connections.
 
-Named `defaults` sections stay in memory to support dynamic creation. Set
-`tune.defaults.purge` only when the deployment will not create backends at
-runtime.
+Define a reusable check in a named `healthcheck` section and select it with
+`check healthcheck <name>` on each server. Checks can be shared across backends
+and support the usual check types and `http-check` or `tcp-check` actions.
 
-## Make health checks reusable
+Create runtime backends from named defaults, publish when servers are ready,
+then add the route. During teardown, wait for servers and backends to become
+removable. A configured backend can start with `unpublished`.
+`default_backend` and `use_backend` skip disabled or unpublished targets by
+default; `force-be-switch` allows those targets. `tune.defaults.purge` frees
+named defaults retained for runtime backend creation.
 
-Define a named `healthcheck` section and select it on each server. A definition
-can be shared across backends, and servers in one backend may choose different
-checks.
+In 3.4.9, `set table` without a key leaves the table intact; specify the key
+when updating an entry. Newline-delimited `add map` and `add acl` payloads
+are split into separate keys.
 
-```haproxy
-healthcheck app_http
-    type httpchk
-    http-check connect alpn h2
-    http-check send meth HEAD uri /health ver HTTP/2 hdr Host www.example.com
+## Certificates, ACME, and token handling
 
-backend webservers
-    server web1 10.0.0.1:80 check healthcheck app_http
-```
+Use one `ssl-f-use` line per certificate for inline TLS limits, ALPN, ciphers,
+and signature algorithms. TCP and QUIC listeners can share these definitions.
+`add ssl crt-list` works with internal lists created by `ssl-f-use` and accepts
+in-memory `crt-store` aliases. When supplying a path instead of an alias,
+verify it: the command no longer checks that the path matches the in-memory name.
 
-Use `init-state` when a server must remain down after startup or maintenance
-until its first successful check. Use `check-reuse-pool` when checks should
-reuse idle connections, and `strict-maxconn` when a server limit counts open
-TCP connections rather than concurrent HTTP requests.
+The experimental HTTP-01 ACME setup is for a single instance: enable experimental
+directives, connect an `acme` section to a `crt-store` entry, and serve the token
+and map value over HTTP before HTTPS redirects. Certificates stay in memory by
+default; `dump ssl cert` exports them. The scheduler renews managed certificates
+seven days before expiration; global `acme.scheduler off` disables it.
 
-## Protect HTTP and QUIC listeners
+For first issuance in 3.2, seed the configured certificate path with a self-signed
+certificate and private key in a PEM file. In 3.3, a missing ACME-managed certificate
+is generated at startup. DNS-01 uses Data Plane API 3.3 to publish TXT records;
+the API can save issued certificates for single-instance deployments.
+Synchronize certificates separately across instances in a cluster.
 
-- Cap HTTP/2 frame batches with `tune.h2.fe.max-frames-at-once` and
-  `tune.h2.be.max-frames-at-once`.
-- Set `tune.h2.fe.max-rst-at-once` between 1 and 10 to mitigate RST floods;
-  very low values may add latency to interactive or gRPC traffic.
-- Recycle long-lived HTTP/2 connections with
-  `tune.h2.fe.max-total-streams`.
-- Configure HTTP/1 glitch thresholds with `tune.h1.fe.glitches-threshold` and
-  `tune.h1.be.glitches-threshold`.
-- Gate threshold-based termination by CPU with
-  `tune.glitches.kill.cpu-usage`; `0` means kill at the threshold regardless
-  of CPU load.
-- Filter abusive clients during the QUIC handshake with `quic-initial` rules.
-- Bound a QUIC connection's lifetime request count with
-  `tune.quic.fe.stream.max-total`.
-- Bound peer-triggered TLS 1.3 KeyUpdate work with
-  `tune.ssl.keyupdate-rate-limit`.
+Use `challenge-ready dns`, `cli`, `delay`, or `none` for DNS-01 readiness.
+In 3.4.9, readiness matching checks all returned TXT records, matches the exact
+domain, and distinguishes wildcard from ordinary challenges in Runtime API and Lua.
 
-## Automate certificates carefully
+Use `jwt_decrypt_cert`, `jwt_decrypt_secret`, or `jwt_decrypt_jwk` for JWT decryption.
+The secret form takes base64. In 3.4.9, JWE `alg` and `enc` names must match exactly;
+only `ALL` is the wildcard in `jwt.decrypt_alg_list` and `jwt.decrypt_enc_list`.
+The `dir` and `ECDH-ES` algorithms require an empty encrypted-key field.
 
-Use `ssl-f-use` with a `crt-store` when certificates need independent TLS
-versions, ALPN, cipher, or signature policy. For automatic server-side SNI,
-use `sni-auto` or `no-sni-auto`; health checks have separate
-`check-sni-auto` controls.
+## Protocol and performance controls
 
-Built-in ACME begins as a single-load-balancer workflow. HTTP-01 issuance
-requires the ACME challenge map to serve `/.well-known/acme-challenge/`.
-Certificates created by the early workflow exist only in memory until saved
-with `dump ssl cert`. DNS-01 automation uses the Data Plane API, writes issued
-certificates to disk, and still requires manual synchronization across
-multiple load balancers.
+`quic-initial` supports `accept`, `reject`, `dgram-drop`, and `send-retry`.
+From 3.2, `quic-cc-algo bbr` no longer requires experimental directives.
+Upstream HTTP/3 and QMux over TCP are experimental and require
+`expose-experimental-directives`. QMux advertises `h3` over a TCP TLS listener
+or server; `alpn h3,h2` offers HTTP/2 as a fallback.
 
-Protect passphrase scripts named by `ssl-passphrase-cmd`; HAProxy reuses
-previously obtained passphrases before invoking the script again. ECH and
-backend HTTP/3 remain experimental and require
-`expose-experimental-directives`.
+Use `tune.streams-elasticity` to reduce HTTP/2 and HTTP/3 per-connection stream
+concurrency as frontend connection load approaches `maxconn`.
+In 3.4.9, global `tune.h2.fe.enabled off` disables frontend HTTP/2;
+`h2_enabled` reports whether frontends may use it.
 
-## Debug with staged logs and traces
+Automatic CPU placement defaults to `performance` from 3.3 and can use all
+available NUMA nodes and more than 64 threads. Use `cpu-set` before `cpu-policy`
+to include or exclude CPUs. `max-threads-per-group` caps automatic group size,
+with a default cap of 16. The references detail affinity modes and core selection.
 
-Use `log profile` to assign formats independently at `accept`, `request`,
-`connect`, `response`, `close`, `error`, or `any`. `do-log` emits additional
-records during processing and can select a profile per invocation.
+Size small and large buffers with `tune.bufsize.small` and `tune.bufsize.large`.
+`option use-small-buffers` enables small buffers for queues, Layer 7 retries,
+and health checks; size the large buffer for `wait-for-body`.
 
-Add `term_events` to access logs when the final termination code is
-insufficient. It records the sequence of termination states and can be decoded
-with the supplied `term_events` utility. Use `when(condition)` to emit fields
-such as `bs.debug_str` or `fs.debug_str` only when useful; `last_entity` and
-`waiting_entity` locate the operation or rule behind an error or timeout.
+Use `core.get_patref` for loaded ACLs and maps, including bulk updates and
+whole-set replacement. Place `tune.lua.bool-sample-conversion` before `lua-load`;
+a later setting warns and is ignored. Create a fresh Lua HTTP client per request.
+In 3.4.9, Lua filter input-state APIs describe data visible to the current filter.
 
-Supported traces are configured in a dedicated `traces` section and controlled
-through the Runtime API. Select focused sources such as `h1`, `h2`, `h3`,
-`quic`, `qmux`, `ssl`, `acme`, `spop`, `peers`, or `check` instead of enabling
-broad diagnostics indefinitely.
+## Logging and operational inspection
 
-## Select a maintained branch
+Use log profiles for transaction-stage formats and `do-log` during rule processing.
+`do-log profile <name>` selects a profile for an individual rule.
+Log `term_events` and decode its values with the bundled utility.
+Use `when(condition)` with `bs.debug_str` or `fs.debug_str` for conditional diagnostics.
+`last_entity` and `waiting_entity` identify the last evaluated rule or interrupted work.
 
-Choose feature-branch policy separately from patch-level maintenance. Even
-feature branches are LTS releases maintained for five years; odd branches are
-short-lived stable releases for operators prepared to upgrade more often.
-Keep the final bug-fix component current and reproduce issues on the latest
-patch before reporting them.
+`show ssl sni` reports effective listener matches in tab-delimited fields;
+split on tabs because certificate dates contain spaces. `show sess` filters
+active streams by frontend, backend, or server. `show quic stream` lists streams.
+`show events -0` uses NUL delimiters; `show events -s` sanitizes ring output.
 
-Treat a pending-fixes queue as fixes already selected for that maintenance
-branch. A list of later development-branch fixes is only a candidate set, not
-proof that the maintained branch is affected. Use severity to prioritize:
-`MINOR` seldom justifies an update alone, `MEDIUM` normally warrants an update
-or disabling the feature, `MAJOR` calls for a prompt upgrade, and `CRITICAL`
-calls for an immediate release and upgrade.
+Compile the experimental OpenTelemetry add-on and configure `filter opentelemetry`.
+Its two configuration files specify event subscriptions and export destinations;
+gRPC, HTTP, and local files are supported. ACL conditions select events, which
+can carry key-value attributes and custom log messages.
 
-## Verification checklist
+## Controllers and Enterprise integrations
 
-1. Run the HAProxy configuration check and eliminate duplicate-name, empty
-   argument, ACL-type, deprecated-directive, and privilege warnings.
-2. State balancing, CPU, DNS-family, abort-on-close, and QUIC behavior
-   explicitly when defaults affect correctness.
-3. Test health checks, retry counts, custom timeouts, and backend selection
-   together; custom stream settings are applied after backend selection in
-   current 3.4 maintenance releases.
-4. Exercise reloads separately from process restarts when relying on shared
-   statistics or runtime-only certificate state.
-5. Protect the stats administration endpoint against CSRF, restrict it with
-   `stats scope`, and verify POST `Origin` handling.
-6. Confirm the deployed branch is maintained and update to its latest patch
-   before diagnosing a known defect.
+Before a Kubernetes Ingress Controller upgrade from 3.0 or earlier with
+`ingress.class` set, annotate existing TCP resources with the matching class.
+Otherwise the controller removes their generated frontends and backends unless
+`empty-ingress-class` is enabled. Certificate updates use Runtime API without reloads.
+
+Unified Gateway uses `HTTPRoute` for HTTP/HTTPS termination and `TLSRoute` for
+SNI-routed TLS passthrough. Install upstream Gateway API CRDs before its Helm chart.
+An explicit `image.tag` pins the controller across chart upgrades; update the tag
+or remove it to follow the chart's `appVersion`.
+
+Enterprise Data Plane API 3.3 certificate-load paths require the parent `crt-store`.
+Migrate `/services/git` and `/services/aloha` workflows before API 3.4.0 removes
+those endpoint groups. The references retain complete routes and product-specific
+WAF, CAPTCHA, SSO, route-health, Fusion policy, and deployment guidance.

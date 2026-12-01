@@ -1,77 +1,84 @@
 # Receivers and Antennas
 
-## Receiver changes and access
+## Receiver detection and configuration
 
-RTKBase 2.7.0 supports Septentrio Mosaic-X5 firmware 4.15. The receiver's default
-login is `basegnss` and its default password is `basegnss!`.
+### Receiver detection and setup
 
-The Settings GUI has a TCP host address field that controls receiver exposure.
-Choose the bind address deliberately: it determines whether the GNSS receiver is
-accessible externally or blocked from external access.
+Automatic setup supports the ZED-F9P over USB or UART, the Mosaic-X5 over USB, and the UM980/UM982. Run the detector with `--no-write-port` to inspect the result without updating `settings.conf`, or pair it with `--configure-gnss` to program a supported receiver.
 
-When configuring a U-Blox ZED-F9P, RTKBase now sets its dynamic model to static.
+```bash
+sudo ./install.sh --detect-gnss --no-write-port
+sudo ./install.sh --detect-gnss --configure-gnss
+```
 
-## Patch-antenna placement and ground plane
+### Manual receiver setup and remote configuration
 
-Mount a patch antenna level with the geographic horizon and give it an
-unobstructed sky view. If it lacks a large integrated ground plane, center it on
-a conductive surface at least 10 cm across and ideally 15 cm across. A vehicle
-roof is suitable. The ground plane improves skyward gain and reduces multipath.
+For other receivers, configure raw or RTCM3 output on the receiver and select the serial port and format on the RTKBase **Settings** page. To use a network-capable receiver configuration tool from another computer, expose the receiver's serial device temporarily with `socat` and connect the tool to the board on TCP port 128.
 
-## Receiver environment and baseline length
+```bash
+sudo socat tcp-listen:128,reuseaddr /dev/ttyS1,b115200,raw,echo=0
+```
 
-Keep the receiver board enclosed and out of direct sunlight or fan airflow;
-temperature disturbances can reduce thermal stability.
+### Receiver fields in `settings.conf`
 
-For reliable centimeter-level operation, design for a rover-to-base distance of
-about 10 km or less when possible and keep it below roughly 25 km.
+In `[main]`, `position` is a space-separated latitude, longitude, and height, and `com_port_settings` uses `baud:data_bits:parity:stop_bits` with a default of `38400:8:n:1`. Set `receiver_format` to the input format and use `antenna_info` for the antenna ID and serial number, with no spaces inside either value.
 
-## ZED-F9P raw observations
+```ini
+[main]
+position='47.0983869 -1.2655108 36.40'
+com_port='ttyS1'
+com_port_settings='115200:8:n:1'
+antenna_info='ADVNULLANTENNA'
+```
 
-For manual raw-data capture, enable `UBX-RXM-RAWX` on the active interface and
-verify it in u-center's packet viewer. Binary UBX messages do not appear in the
-text viewer.
+### Static dynamic model for ZED-F9P
 
-Record observations at 1 Hz. Many PPP services ignore or decimate faster data,
-while a 24-hour 1 Hz `.ubx` capture is already about 300 MB.
+RTKBase 2.7.0.
 
-For RTKLIB logging and later RINEX conversion, also enable `UBX-RXM-SFRBX`
-navigation data, verify enabled constellations and measurement rate, and save the
-configuration to flash with `CFG`. NMEA is not required for RINEX conversion, but
-a VRS correction service needs GGA positions from the rover.
+RTKBase sets the ZED-F9P receiver's dynamic model to Static during receiver configuration.
 
-Disable unused UARTs where practical. A low baud configured on an unused UART can
-constrain output bandwidth even when the active receiver connection is USB.
+### Mosaic-X5 firmware 4.15
 
-## U-Blox diagnostic recording
+RTKBase 2.7.0.
 
-For reception or correction failures, record logs from both base and rover with
-NMEA and these UBX messages enabled:
+RTKBase supports Mosaic-X5 receivers running firmware 4.15. The default login is `basegnss` and the default password is `basegnss!`.
 
-- `UBX-RXM-RTCM` for received corrections;
-- `UBX-MON-COMMS` for interface state;
-- `UBX-NAV-CLOCK` for receiver clock state; and
-- `UBX-NAV-PVT` for position and navigation state.
+### Raw TCP input and receiver web proxy
 
-This combination helps distinguish an antenna problem from a correction
-transport problem or receiver misconfiguration.
+The local raw stream defaults to `127.0.0.1:5015`, and changing `tcp_port` in `[main]` also requires updating the URL in gpsd's `DEVICES`. Set `ext_tcp_source` and `ext_tcp_port` to take raw input from another base for development, or use `gnss_rcv_web_ip` and `gnss_rcv_web_proxy_port` to configure the receiver's web proxy, whose defaults are `192.168.3.1` and `9090`.
 
-## Unicore RTCM fallback
+## UM980 input and native logging
 
-When a UM980-class receiver cannot provide a native stream that RTKLIB decodes,
-use RTCM3 as RTKBase's primary input. Configure the receiver's USB-connected port
-to emit MSM and constellation navigation messages plus `GPRMC`, then select
-`rtcm3` as the input format.
+### UM980 input with older RTKLIB builds
 
-Retain TCP port 5015 when gpsd/chrony depends on the default primary stream.
+For RTKLIB builds that lack a UM980 binary decoder, configure the receiver's `COM1` to emit RTCM3 MSM observations and constellation navigation messages, with position and antenna messages disabled in the receiver feed. The tested setup also sends `GPRMC` on `COM1` for gpsd and chrony and uses an FTDI adapter that appears as `ttyUSB0` on the host. [Receiver setup](https://github.com/Stefal/rtkbase/issues/351#issue-2060474636)
 
-Native Unicore raw observations can instead be logged from a second receiver
-port and converted to RINEX with Unicore Converter. The converter runs on Windows
-and also works through Wine.
+```ini
+[main]
+com_port='ttyUSB0'
+receiver_format='rtcm3'
+```
 
-## RTK2GO source credentials
+### UM980 native observation logs
 
-Do not start an RTK2GO source connection with the temporary registration
-password. Wait until the mount point and permanent password are confirmed.
-Repeated source connections with an expired temporary credential can cause the
-source IP to be temporarily banned.
+The `unicore` RTKBase fork configures the receiver with a startup command file and records native observations from `COM2` directly in the file service, using `ttyS0` in the documented Pi setup. Convert the resulting ASCII or binary logs to RINEX using `Converter` on Windows or under Wine. [Logging setup](https://github.com/Stefal/rtkbase/issues/351#issue-2060474636)
+
+## USB access, bandwidth, and receiver diagnostics
+
+### C099-F9P configuration over USB
+
+On Windows 10, select the COM port shown as **USB Serial Device** in Device Manager when connecting the C099-F9P to u-center. This connection works without matching the baud rate of a receiver UART. [USB setup](https://deepsouthrobotics.com/2019/06/03/the-taming-of-the-u-blox-zed-f9p/#wired-1)
+
+### USB bandwidth and unused UARTs
+
+An enabled UART with a low baud rate can throttle the receiver's USB output even when the UART is unwired. Disable unused UARTs in u-center under **Configuration View → PORT** and save the settings to flash with **CFG**.
+
+### ZED-F9P diagnostic logs
+
+To collect base and rover diagnostics in u-center, enable NMEA, `UBX-RXM-RTCM`, `UBX-MON-COMMS`, `UBX-NAV-CLOCK`, and `UBX-NAV-PVT` through **View → Message View**, then record each receiver with **Player → Record**. [Diagnostic message list](https://www.ardusimple.com/gps-gnss-antenna-installation-guide/)
+
+## Antenna placement
+
+### ANN-MB antenna ground plane
+
+Mount the ANN-MB patch antenna level with a clear view of the sky on a circular or square metal ground plane at least 10 cm across, ideally 15 cm. [Antenna installation guide](https://www.ardusimple.com/gps-gnss-antenna-installation-guide/)

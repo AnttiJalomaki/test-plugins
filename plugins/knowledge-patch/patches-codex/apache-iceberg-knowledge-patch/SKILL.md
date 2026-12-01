@@ -1,213 +1,236 @@
 ---
 name: apache-iceberg-knowledge-patch
 description: Apache Iceberg
-version: "1.11.0"
+version: "1.12.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Apache Iceberg Compatibility and Feature Guidance
+# Apache Iceberg
 
-Use this skill when upgrading Apache Iceberg, choosing an engine runtime,
-working with table format v3 or early v4 APIs, configuring a REST catalog,
-maintaining table metadata, or integrating cloud storage and authentication.
-
-Treat a project's dependency manifest, engine runtime, table format version,
-catalog implementation, and deployed behavior as authoritative. Apply only
-guidance that is available in the project's Iceberg version.
+Load this skill when upgrading Iceberg integrations or working on table formats,
+schemas, catalogs, storage, scans, streaming, or maintenance. Follow the topic
+references for implementation-specific guidance and release attribution.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [compatibility-and-upgrades](references/compatibility-and-upgrades.md) | Runtime support, removed and deprecated integrations, changed behavior, artifact and API caveats |
-| [table-format-schema-and-types](references/table-format-schema-and-types.md) | Row lineage, deletion vectors, Variant, geo types, defaults, encryption metadata, format-v4 foundations |
-| [maintenance-statistics-and-io](references/maintenance-statistics-and-io.md) | Snapshot expiration, rewrites, partition/content statistics, Parquet, Avro, file-format APIs |
-| [rest-and-catalogs](references/rest-and-catalogs.md) | REST contracts, retries, scan planning, ETags, idempotency, views, UDFs, Hive behavior |
-| [spark](references/spark.md) | Spark procedures, metadata columns, streaming, schema evolution, rewrites, runtime-specific features |
-| [flink-and-kafka](references/flink-and-kafka.md) | Flink sinks and maintenance, lineage and types, Kafka Connect transforms and safeguards |
-| [cloud-storage-and-security](references/cloud-storage-and-security.md) | AWS, Azure, GCP, Aliyun, credentials, KMS, endpoints, proxies, storage schemes |
+| [Compatibility and upgrades](references/compatibility-and-upgrades.md) | Runtime requirements, artifacts, Java API removals, Rust dependencies, C++ builds, Go migrations, Python installation |
+| [Table format, schema, and types](references/table-format-schema-and-types.md) | Formats, manifests, lineage, deletion vectors, defaults, Variant, geospatial types, schema evolution, row mutations across libraries |
+| [REST and catalogs](references/rest-and-catalogs.md) | Discovery, retries, remote planning, registration, views, functions, Hive, JDBC, BigQuery, Rust/DataFusion, C++, Go, PyIceberg |
+| [Cloud storage and security](references/cloud-storage-and-security.md) | Authentication, credential precedence and refresh, encryption, S3 signing, ADLS, GCP, storage backends across libraries |
+| [Maintenance, statistics, and I/O](references/maintenance-statistics-and-io.md) | Expiration, cleanup, compaction, statistics, file-format models, readers, writers, Rust/DataFusion scans, C++ scans, Go CLI, PyIceberg scans |
+| [Spark integration](references/spark.md) | Readers, SQL, streaming, scan planning, rewrites, migration, relocation, views, snapshot properties |
+| [Flink and Kafka integrations](references/flink-and-kafka.md) | Sources, dynamic sinks, SQL, watermarks, maintenance locks, lineage, Variant, CDC transforms, offsets and commit recovery |
 
-## Upgrade blockers and removals
+## Breaking changes and upgrade requirements
 
-Check runtime compatibility before changing dependencies:
+Iceberg 1.11.0 requires Java 17 or later. Iceberg 1.12.0 removes Spark 3.4
+support. Use JDK 17 or 21 when building Iceberg with Spark 4.0 support.
+Use Flink 1.20 if staying on Flink 1.x when upgrading to Iceberg 1.11.0.
 
-- Spark 3.3 support is removed; do not carry its runtime artifact into a newer
-  deployment. Spark 3.4 is deprecated where Spark 4.1 support is available.
-- Flink 1.18 and 1.19 support are removed in successive updates. Flink 2.0 and
-  2.1 integrations are available.
-- Java 17 is required by the newest guidance.
-- Hadoop 2 support and the Hive runtime are removed.
-- The Spark module no longer includes the Apache DataFusion Comet integration.
-  Earlier Comet vectorized reads are therefore not a portable upgrade target.
-- Deprecated AWS, core, Flink, and Parquet APIs removed at the 1.10 boundary
-  must be replaced before upgrading. Deprecated `DynConstructors` and
-  `DynMethods` methods are no longer public.
-- The Open API module no longer publishes a runtime JAR. Depend on the
-  appropriate API or implementation artifact instead.
+The OpenAPI runtime JAR is no longer built or published starting in 1.10.2.
+Applications relying on logging dependencies from the AWS bundle must supply
+them on the runtime classpath. The Spark Comet integration is removed in 1.11.0.
 
-Also account for changed behavior:
+Iceberg 1.9.0 rejects `write.folder-storage.path` and `write.object-storage.path`.
+Use the builder for nested schema fields; the older `of(...)` factory is deprecated.
+Declare `UnknownType` fields optional: the Java schema API rejects required ones.
 
-- Listing a missing Hive namespace throws `NoSuchNamespaceException`.
-- Spark explicitly rejects migration of bucketed tables.
-- Spark rejects `ADD COLUMN` with a default value even though Iceberg schema
-  evolution supports defaults.
-- Spark's `maxRecordPerMicrobatch` is a soft limit.
-- Default REST routes do not register namespace, table, or view `HEAD`
-  endpoints.
-- Iceberg 1.9.0 reports `unknown` through the version API because of a build
-  bug; do not treat that value as proof of an unknown deployed artifact.
+For the Java I/O removals in 1.12.0, migrate from `DataReader` to
+`PlannedDataReader`. `GenericAppenderFactory`, `BaseFileWriterFactory`, and
+`HadoopFileIO(SerializableSupplier)` have been removed.
+Use `GenericFileWriterFactory` for generic record writers.
 
-See [compatibility-and-upgrades](references/compatibility-and-upgrades.md) for
-the exact transition points and additional compatibility checks.
+Replace `SparkFilters` with `SparkV2Filters`. Check removals in `SparkReadConf`,
+`SparkWriteConf`, `SparkSchemaUtil`, and Spark 4.0/4.1 `SparkTableUtil` APIs.
+Flink removes `RewriteDataFiles.Builder.filter(Expression)` in Iceberg 1.12.0.
 
-## Format-v3 invariants
+Use the Snapshot Changes API in place of deprecated direct `Snapshot` methods
+for added and removed data and delete files. A non-vectorized file reader raises
+an exception if `recordsPerBatch` is set.
 
-For every format-v3 table, including an upgraded table:
+`RefreshingAuthManager` has been removed. Migrate custom REST integrations that
+reference it to the supported OAuth2 authentication manager. Construct
+`S3FileIO` and `GCSFileIO` without arguments, then call `initialize(properties)`
+instead of using their deprecated properties-map constructors.
 
-1. Treat row lineage as required and always enabled.
-2. Preserve `_row_id` and `_last_updated_sequence_number` through reads,
-   rewrites, and compaction where the engine supports them.
-3. Account for equality-delete interaction with lineage.
-4. Permit `source-id` in v3 metadata and expect a null
-   `current-snapshot-id` to be serialized for v3 or later metadata when there
-   is no current snapshot.
-5. Keep deletion vectors attached to their referenced data files throughout
-   rewrite and cleanup planning.
+## Delete-file and format constraints
 
-Do not emit a lineage-enabling update for a v3 table merely to turn lineage
-on. Older metadata introduced `EnableRowLineage` and `added-rows`, but the
-later REST contract removes that update for v3 because lineage is mandatory.
-Be careful with persisted field IDs because the lineage IDs were reassigned
-when the feature was introduced.
+Row lineage is required for every format-v3 table, including upgraded tables.
+Format v3 permits equality deletes on tables with row lineage. REST producers
+should rely on the format version to enable lineage; the separate enabling
+update has been removed.
 
-New position-delete files should not embed deleted row data; that form is
-deprecated. Prefer deletion vectors or position deletes without copied row
-values as appropriate for the writer and table format.
+Use `positionDeleteWriteBuilder` only for format-v2 tables. Writers targeting
+format v3 must use deletion vectors for positional deletes. Iceberg 1.12.0
+removes support for position deletes containing deleted row values. Scans fail
+when a position delete or deletion vector has a different partition from its
+referenced data file.
 
-See [table-format-schema-and-types](references/table-format-schema-and-types.md)
-for deletion-vector lifecycle rules and lineage support by engine.
+A v2 position-delete write can fail validation if the table upgrades to v3
+before commit. Refresh the table and rebuild the delete write for the current
+format before retrying. Rewrites must account for deletion vectors when removing
+their data files; needed vectors are carried forward and dangling ones removed.
 
-## Types, defaults, and nullability
+## Catalog retries and uncertain commits
 
-- `Variant` is a first-class type with serialized-buffer APIs, expression
-  extraction, file-format mappings, metrics, Spark/Flink support, and
-  shredding controls. Verify reader and writer support independently.
-- `UnknownType` and unknown values are supported in core and selected engine
-  and file-format paths.
-- Geometry, geography, native bounding boxes, and `INTERSECTS` enable spatial
-  pruning, but special geo objects have defined metrics-bound behavior.
-- Nanosecond timestamps require matching engine and Parquet, ORC, or Flink
-  support. Avro `timestamp-millis` reads remain accepted.
-- A required child below an optional struct can still materialize as null
-  when its parent is absent. Do not infer global non-nullability from the
-  child's required flag.
-- Readers can materialize Iceberg defaults, and `UpdateSchema` can assign
-  them. Validate engine-specific DDL restrictions before relying on this.
+The REST client stopped automatically retrying HTTP `502 Bad Gateway` and
+`504 Gateway Timeout` in Iceberg 1.9.2. The REST specification marks HTTP
+`503 Service Unavailable` as non-retryable; the Java client allows retries for
+idempotent requests on eligible response codes.
 
-## REST safety defaults
+Send an `Idempotency-Key` for a mutating REST request and reuse it for retries
+of that operation. Supporting servers can deduplicate commits, creates, and
+drops; `idempotency-key-lifetime` advertises the recognition period. In 1.12.0,
+the Java client retries requests carrying this header on eligible errors.
 
-For mutating REST catalog calls:
+If a CREATE transaction returns HTTP 503, its files remain because the commit
+outcome may be unknown. Check whether the table was created before retrying or
+removing files. Snapshot loading happens after commit so a loading failure does
+not put already-committed files into failed-commit cleanup.
 
-1. Send an `Idempotency-Key` for retryable commits, creates, and drops.
-2. Use table ETags to revalidate cached metadata and to detect concurrent
-   changes after commits.
-3. Retry only operations and status codes permitted by the configured policy.
-   In particular, do not assume 502, 503, or 504 will be retried.
-4. Treat storage credentials returned by scan planning as scoped response
-   data and refresh or replace them through the configured credential path.
+## REST discovery, loads, and scan planning
 
-Remote planning can cover ordinary, incremental, and metadata-table scans.
-Honor a table's planning-mode override instead of applying the catalog-wide
-setting blindly. Servers may also advertise namespace separators, return
-dependencies in `referenced-by`, support view registration, and expose
-partition-statistics updates.
+The default endpoint set omits namespace, table, and view `HEAD` endpoints.
+Servers can advertise them; Iceberg uses `GET` when the corresponding `HEAD`
+endpoint is omitted. REST clients must allow null `metadata-location` in a
+`LoadTableResult`. A conditional load returning HTTP 304 permits cached metadata.
 
-See [rest-and-catalogs](references/rest-and-catalogs.md) before implementing a
-client, server, or proxy.
+A catalog can advertise `scan-planning-mode` in `LoadTableResult` config;
+individual tables can override the catalog mode. Remote planning covers
+incremental Structured Streaming scans and metadata tables such as `history`
+and `snapshots`. PyIceberg 0.11.0 supports synchronous remote planning only.
 
-## Maintenance and rewrite checklist
+Set `include-credentials` to `true` to request storage credentials with a scan
+plan, and send the access-delegation header on planning calls requesting vended
+credentials. The credentials endpoint accepts `planId` to refresh credentials
+for the original plan. `min-rows-requested` is a minimum coverage hint; callers
+apply any upper limit to the results they read.
 
-Before running expiration, compaction, or rewrite work:
+`referenced-by` lists views and other objects that depend on the loaded table.
+REST table and view loads can return catalog metadata in `labels`; Java tables
+expose it through `SupportsLabels`. A dedicated REST unregistration endpoint
+removes a table registration while retaining its files.
 
-- Choose the requested snapshot-expiration cleanup behavior, including
-  `cleanExpiredMetadata`, core `cleanupMode`, or Spark
-  `cleanupLevel=None`.
-- Preserve or deliberately remove deletion vectors with their affected data
-  files; avoid orphaning vector files.
-- Decide whether partition statistics need incremental refresh or rewriting.
-- Apply file-count caps, snapshot filters, branch selection, partition order,
-  and executor-cache settings where relevant.
-- Validate source and destination locations for snapshot-table operations.
-- Stream orphan-removal results when collecting them centrally would be too
-  expensive.
-- Observe manifest rewrite events, commit metrics, and snapshot-manager
-  metrics through the configured reporter.
+## Schema and file-format APIs
 
-See [maintenance-statistics-and-io](references/maintenance-statistics-and-io.md)
-for core APIs and [spark](references/spark.md) or
-[flink-and-kafka](references/flink-and-kafka.md) for engine controls.
+Java `UpdateSchema` supports column defaults. Parquet and Avro readers support
+defaults for omitted columns. Spark rejects `ADD COLUMN` with a default value,
+while its schema conversion carries defaults through the conversion.
+An optional enclosing struct can make a required nested field return null.
 
-## Spark quick reference
+Java can write format-v4 manifests in Avro or Parquet and read them through
+`ManifestFile`; the v4 reader resolves relative paths using the table location.
+A v4 `TrackedFile` has an optional partition and stores its version in
+`format_version`. `DataFile` exposes its co-located deletion vector.
 
-Use the built-in actions and procedures instead of reconstructing metadata
-operations externally:
+Register custom `FormatModel` implementations with `FormatModelRegistry`.
+Engines request builders using file format, engine data class, and an Iceberg
+input or output file. See the I/O reference for the builder calls and models.
 
-- `RewriteTablePath` rewrites table paths and also handles partition-statistics
-  files in newer implementations.
-- `ComputeTableStats` computes table statistics; partition statistics have
-  their own action and procedure.
-- `rewrite_data_files` supports filters, branch targeting, format-v2 delete
-  migration, and configurable controls.
-- `rewrite_manifests` supports custom ordering through `sort_by`.
-- `expire_snapshots` and remove-orphan-files expose cleanup and result
-  streaming controls.
+Use normalized JSON paths for Variant fields in the Java API. Java Parquet
+writers can supply `Parquet.DataWriteBuilder.variantShreddingFunc()`.
+Parquet reads and writes geometry and geography as WKB with their logical types;
+Java also supports Avro I/O for them. Spark 4.1 geospatial reads use the row-based
+reader.
 
-Spark 4.x adds important format-v3, key-metadata, Variant, unknown-type, and
-schema-evolution behavior. Check the precise runtime-specific matrix in
-[spark](references/spark.md).
+## Statistics and snapshot maintenance
 
-## Flink and Kafka quick reference
+Pass a snapshot ID when computing partition statistics; `PartitionStats`
+consumers must allow absent `totalRecordCount`. Partition-statistics scans
+support `project()` and `filter()`. Metrics bounds preserve their original types.
 
-Flink's Dynamic Sink can evolve schemas and partitions, route records to
-multiple tables, create tables, write deletion vectors, drop columns, and run
-post-commit maintenance. Configure locks, branches, filters, operator
-identity, parallelism, distribution, and rewrite behavior deliberately.
+The Java `ExpireSnapshots` API exposes `cleanExpiredMetadata` to control unused
+metadata cleanup. Spark
+and Flink expose the same control, and unused metadata can be cleaned even when
+no snapshot expires. Java supports `cleanupMode`; Spark supports cleanup level
+`None`. Snapshot expiration can remove unused partition specs and schemas.
 
-Kafka Connect can normalize Debezium and AWS DMS records, configure control
-consumer-group and transactional-ID prefixes, ingest JSON into Variant, and
-validate table UUIDs at commit. UUID validation is a safety boundary against
-writing to a replaced table.
+Spark's `rewrite_data_files` can target a branch, cluster along a Hilbert curve,
+and cap input files per group with `max-file-group-input-files`. Its
+`RemoveDanglingDeleteFilesAction` drops delete-file references that no longer
+apply. `rewrite_manifests` defaults `use_caching` to `false`.
 
-## Cloud and encryption checklist
+## Spark operations and streaming
 
-- Configure table encryption with the required table master-key identity and
-  select the intended KMS through `encryption.kms-type`.
-- Keep manifest lists and metadata integrity in the encryption threat model,
-  and allow key-encryption-key rotation.
-- Prefer explicitly configured credential providers where precedence rules
-  allow them.
-- Plan scheduled refresh for long-running `S3FileIO` and `GCSFileIO`.
-- Validate cross-region S3, chunked encoding, proxy, KMS endpoint, Azure
-  token, GCP impersonation, BigQuery metastore, and Aliyun RRSA settings
-  against the deployed provider.
+After upgrading to format v3, Spark can rewrite v2 position deletes as deletion
+vectors and read the row-lineage metadata columns:
 
-See [cloud-storage-and-security](references/cloud-storage-and-security.md) for
-the provider-specific options.
+```sql
+SELECT _row_id, _last_updated_sequence_number FROM prod.db.events;
+```
 
-## Working method
+`maxRecordPerMicrobatch` is a soft limit. `Trigger.AvailableNow()` processes
+available input in one or more micro-batches and then stops. Configure checkpoint
+filesystem access independently of the table's `FileIO`.
 
-When applying this guidance:
+On Spark 3.5, 4.0, and 4.1, `migrate` and `snapshot` accept
+`ignore_missing_files => true`. Snapshot source and destination locations must
+not overlap. Spark rejects bucketed tables as migration input.
 
-1. Identify the exact Iceberg library, engine runtime, catalog, table format,
-   file formats, and cloud providers in use.
-2. Read the relevant topic references before editing configuration or code.
-3. Separate reader capability from writer capability; support is often
-   asymmetric.
-4. Preserve table-format invariants across every engine and maintenance job.
-5. Test REST retries, ETag conflicts, credential refresh, and interrupted
-   rewrites rather than checking only the successful path.
-6. Verify actual manifests, metadata tables, metrics, and engine results after
-   a migration.
+`rewrite_table_path` can skip its copy-file list with `create_file_list => false`.
+Spark rejects that procedure on encrypted tables; `rewrite_manifests` encrypts
+new manifests on encrypted tables. Set `rest.catalog-purge=true` to let a REST
+catalog perform `DROP TABLE PURGE`.
+
+## Flink and Kafka Connect operations
+
+The Flink dynamic sink routes a stream to multiple tables, creates destinations,
+and evolves schemas and partition specs. A `TableCreator` customizes properties
+and location. Use distinct `uid-suffix` values for sinks whose UIDs would collide.
+
+Iceberg 1.10.0 rejects Flink format-v3 rewrites because its rewrite path lacks
+row lineage; 1.11.0 adds lineage-preserving `RewriteDataFiles` maintenance.
+`ConvertEqualityDeletes` converts equality deletes to deletion vectors, resolves
+unpartitioned equality deletes across all partitions, and removes converted
+equality deletes during same-branch conversion.
+
+Flink SQL view operations require a backing catalog supporting views. SQL
+`LIKE` passes through only allow-listed catalog properties. A streaming source
+rejects `endTag` and `endSnapshotId`; use a bounded scan for those end bounds.
+
+Kafka Connect validates the target table UUID at commit. A drop and recreation
+under the same name can invalidate a pending write. It surfaces commit failures,
+retries transient commit exceptions a bounded number of times, and reports a
+partial-commit failure metric. The coordinator commits offsets only when they
+advance.
+
+## Storage authentication and encryption
+
+When properties contain a valid AWS or ADLS credential, that credential takes
+precedence over an endpoint request.
+An explicit AWS credential provider takes precedence over the default chain.
+`S3FileIO` and `GCSFileIO` can refresh storage credentials on a schedule;
+`ADLSFileIO` can refresh vended credentials.
+
+Set `encryption.kms-type` to `aws`, `azure`, or `gcp` for provider selection.
+Format-v1 and format-v2 tables reject encryption table properties; upgrade to
+format v3 first. Set `kms.endpoint` for a custom or private AWS KMS endpoint.
+The Rust library rejects encrypted-table writes in 0.10.0.
+
+## Other language integrations
+
+For Rust 0.10.0, build with Rust 1.94 or later and align direct dependencies with
+DataFusion 53 and Arrow 58 when passing types across integration APIs. Install
+`pyiceberg-core==0.10.1` for the 0.10 series: its 0.10.0 package was yanked after
+being built from the wrong repository ref. DataFusion rejects overwrite and
+replace inserts against Iceberg tables.
+
+Go registers only local filesystem I/O by default; the cloud-storage reference
+contains the blank import for cloud I/O. Use `gocloud.ParseAWSConfig` in place
+of `io.ParseAWSConfig`. Migrate `FetchEntries` callers to its iterator API.
+Use `Analyze` for a compaction dry run and `RewriteDataFiles` for bin-pack
+compaction; CLI counterparts are `compact analyze` and `compact run`.
+
+C++ supports Meson builds, REST and SQL catalogs, incremental append and
+changelog scans, and Arrow C Stream task output. Its snapshot expiration
+supports reachability-based and incremental file cleanup.
+
+Upgrade Python 3.9 environments to Python 3.10 or later for PyIceberg 0.11.0.
+PyIceberg can roll back by snapshot ID or time, set the current snapshot, update
+sort order, and read ORC through PyArrow I/O. Its relaxed `add_files` field-ID
+check allows some existing Parquet files with embedded IDs to be registered.

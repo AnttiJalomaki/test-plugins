@@ -1,156 +1,153 @@
 # Operations, Observability, and Packaging
 
-Use this reference for server settings, page-cache I/O, Fleet Manager, command
-line behavior, logs, metrics, packaging, and operational TLS defaults.
+## Graph naming, placement, and routing
 
-## Server and database settings
+### Dotted graph references (2025.06)
 
-### Wildcard database filters
+Cypher 25 uses a single symbolic name such as `compdb.constituent` across administration commands, parameters, procedures, and functions. The prefix identifies a composite when that database exists, and a composite name that itself contains dots can be passed directly as in `USE graph.byName("composite.with.dot.constituent")`.
 
-From 2025.12, Enterprise settings `initial.server.allowed_databases` and
-`initial.server.denied_databases` accept wildcard database-name patterns. The
-minimum value length is reduced from three characters to one.
+### Ambiguous graph names (2025.06)
 
-### Cypher language in packaged configuration
+Both Cypher versions reject colliding database, alias, and constituent names with `Graph reference already exists`. For example, a local alias named `comp.alias` collides with the constituent `alias` in the composite `comp`.
 
-Starting in 2026.02, distributed `neo4j.conf` explicitly sets:
+### Home databases and local constituents (2025.06)
 
-```properties
-db.query.default_language=CYPHER_25
+Both Cypher versions disallow local constituents as user home databases. Use the associated composite database to access a constituent that targets a database on the same DBMS.
+
+### Wildcard database placement filters
+
+In 2025.12 Enterprise Edition, `initial.server.allowed_databases` and `initial.server.denied_databases` accept wildcard database-name patterns and reduce their minimum length from three characters to one. For example, `initial.server.allowed_databases=sales*` allows names that start with `sales`.
+
+### Property-shard replica allocation
+
+In 2025.12 with Cypher 25, `dbms.setDefaultAllocationNumbers()` accepts a `propertyShardReplicas` argument. Read the setting from the `propertyShardReplicas` field returned by `dbms.showTopologyGraphConfig()`.
+
+### Routing load-balancing configuration
+
+The Enterprise setting `dbms.routing.load_balancing.plugin=server_policies` is deprecated as of 2025.05.
+
+## Memory and cache configuration
+
+### Per-database query cache size
+
+The `server.db.query_cache_size` setting is deprecated as of 5.7. Use `server.memory.query_cache.per_db_cache_num_entries` in its place to set the number of cached query entries per database.
+
+### Asynchronous page-cache I/O (2026.04.0)
+
+On Linux, this release adds early support for `io_uring` in the background page evictor and checkpointer. Enable it with `server.memory.pagecache.async=true`.
+
+## Administrative command results
+
+### Transaction inspection output (2025.06)
+
+In Cypher 25, `SHOW TRANSACTIONS` returns `startTime` and `currentQueryStartTime` as `ZONED DATETIME` values. Read unavailable values as `null` in `clientAddress`, `outerTransactionId`, `currentQuery`, `currentQueryId`, `parameters`, `planner`, `runtime`, `indexes`, `currentQueryStartTime`, `currentQueryElapsedTime`, `currentQueryCpuTime`, `currentQueryIdleTime`, and `currentQueryStatus`.
+
+### Cluster state from `WAIT` (2025.06)
+
+In Cypher 25, read the cluster state from result notifications when running an administration command with `WAIT`.
+
+## Metrics and monitoring
+
+### Metrics migrations
+
+Update dashboards and alerts for `<prefix>.causal_clustering.core.*` to use the Raft metrics, and update consumers of the `pull_updates`, `pull_update_highest_tx_id_requested`, and `pull_update_highest_tx_id_received` metrics under `<prefix>.causal_clustering.read_replica.*` to use the store-copy metrics. Rename `<prefix>.store.size.total` to `<prefix>.store.size.full`. [Raft metrics](https://neo4j.com/docs/operations-manual/5/monitoring/metrics/reference/#raft-metrics) · [Store-copy metrics](https://neo4j.com/docs/operations-manual/5/monitoring/metrics/reference/#store-copy-metrics)
+
+### Discovery v1 metrics removal
+
+Drop the old v1 series under `<prefix>.cluster.discovery.` from monitoring rules. The removed suffixes are `replicated_data`, `cluster.members`, `cluster.unreachable`, `cluster.converged`, `restart.success_count`, and `restart.failed_count`.
+
+### Graph counts and the default metrics filter
+
+For approximate graph size, move dashboards to `<prefix>.neo4j.count.node` and `<prefix>.neo4j.count.relationship`. The `<prefix>.ids_in_use.*` metrics for nodes, relationships, properties, and relationship types are deprecated as of 5.15.
+
+In 2025.03 Enterprise Edition, the default `server.metrics.filter` includes the `neo4j.count` metrics class in place of `ids_in_use`.
+
+### Internal and discovery metrics filters
+
+**2025.06:** The default metrics filter drops `cluster.internal.*`. Include that pattern explicitly if you collect those metrics.
+
+To restore specific discovery metrics omitted from the 2025.06 Enterprise default, add the names you collect to your existing `server.metrics.filter` entries.
+
+```text
+cluster.internal.discovery.memberset.left
+cluster.internal.discovery.crdt.gossip_id_data.size
+cluster.internal.discovery.crdt.server_data.size
+cluster.internal.discovery.crdt.database_data.size
+cluster.internal.discovery.crdt.leader_data.size
+cluster.internal.discovery.crdt.total_merge_operations
+cluster.internal.discovery.crdt.total_update_operations
+cluster.internal.discovery.gossip.incoming_queue_size
+cluster.internal.discovery.gossip.total_received_data
+cluster.internal.discovery.gossip.total_sent_data
+cluster.internal.discovery.gossip.uncontactable_members_exist
 ```
 
-New deployments using that file default newly created databases to Cypher 25.
-Retained configuration can preserve the earlier selection.
+### Raft status endpoint
 
-### Asynchronous page-cache I/O
+The status endpoint's `raftCommandsPerSecond` field is deprecated as of 5.4. Compare `<prefix>.cluster.raft.commit_index` across cluster members to detect divergence.
 
-Linux deployments can opt into initial `io_uring` support for the background
-page evictor and checkpointer (since `2026.04.0`):
+### Deprecated Raft cache settings (2026.07.0)
 
-```properties
-server.memory.pagecache.async=true
-```
+The settings `<prefix>.cluster.raft.in_flight_cache.max_elements` and `<prefix>.cluster.raft.in_flight_cache.max_bytes` are deprecated.
 
-## Fleet and deployment management
+### Raft metrics retirement
 
-### Security-log collection
+The `<prefix>.cluster.raft.in_flight_cache.max_bytes` and `<prefix>.cluster.raft.in_flight_cache.max_elements` metrics are scheduled for removal after the next LTS. The `<prefix>.cluster.raft.tx_retries` metric is deprecated as of 2025.02 and will be removed in a future release.
 
-Security logs from self-managed Enterprise deployments can be collected for
-the Aura console Security Log Analyzer. Register the deployment with Fleet
-Manager and explicitly opt into log collection.
+## Logging
 
-### Local discovery and registration
+### Log4j configuration paths
 
-The server includes a discovery service for finding running Neo4j deployments
-on the local network. `neo4j-admin fleet discover` lists the servers, and
-`neo4j-admin` can bulk-register them with Fleet Manager for display in the Aura
-Console (since `2026.05.0`).
+Relative paths in `server.logs.config` and `server.logs.user.config` are now resolved from `server.directories.configuration`. The shipped defaults are `server-logs.xml` and `user-logs.xml`, so remove the `conf/` prefix from custom values that pointed into the configuration directory from the installation root.
 
-### Packaging and upgrades
+### JSON debug logging
 
-Enterprise Fleet Management is no longer bundled as a separate DBMS package
-component because the capability is included in Neo4j. Neo4j Ops Manager
-1.15.1, included with Enterprise, supports any-to-any Neo4j upgrades.
+`debug.log` defaults to JSON in 2025.01. Add a separate appender if you need another format while keeping the default appender for support.
+
+### Upcoming query log default (2026.05.0)
+
+New installations will default to JSON query logs starting with the release after the next LTS. Upgrades that keep their existing `server-logs.xml` retain their configured format, and PLAIN remains supported.
+
+### JSON query-log error field
+
+Read `errorInfo` in JSON query-log consumers. The `failureReason` field is deprecated as of 2025.05.
 
 ## Cypher Shell
 
-Cypher Shell defaults `--error-format` to `gql`. Scripts that parse errors
-should set the flag explicitly when they require another format.
+### Error output formats
 
-From 2025.08, disable history for a session with:
+As of 2025.06, Cypher Shell defaults `--error-format` to `gql`. Run `cypher-shell --error-format legacy` to retain the pre-2025.06 error format for scripts that parse Cypher Shell diagnostics.
 
-```text
-cypher-shell --history disable
-```
+### Disabling Cypher Shell history
 
-The `:sysinfo` command supports Infinigraph deployments.
+Starting in 2025.08, run `cypher-shell --history disable` to disable command history.
 
-## Browser packaging
+### Cypher Shell debug flag
 
-From 2026.02.3, Community Edition has a `web/` directory containing Neo4j
-Browser as a ZIP. Enterprise Edition has no `web/` directory and continues to
-ship Browser as a JAR in `lib/`. Packaging automation must branch by edition.
+Starting in 2026.01, Cypher Shell accepts `--debug` as an alias for `--log`.
 
-## Query-log formats and fields
+### Infinigraph in Cypher Shell (2026.05.0)
 
-For new installations, the release after the next LTS will default query
-logging to JSON instead of PLAIN. Upgrades that retain `server-logs.xml` retain
-their current format. PLAIN remains supported; JSON provides more information
-but produces larger files.
+The `:sysinfo` command now supports Infinigraph.
 
-From 2025.05, JSON query-log `failureReason` is deprecated in favor of
-`errorInfo`. Update log schemas and field lookups.
+## Fleet management and application packaging
 
-Programmatic reliance on error-message text is deprecated from 2025.04 because
-messages may change. Parse and branch on GQLSTATUS codes instead.
+### Enterprise Fleet Management packaging (2026.04.0)
 
-The default `debug.log` format changes from text to JSON in the 2025.01
-breaking configuration. Keep the default appender for supportability and add a
-second appender if another format is required.
+Enterprise Fleet Management is included in the DBMS itself. Its separate bundle has been removed from the DBMS package.
 
-## Metrics defaults and migrations
+### Ops Manager upgrade support (2026.04.0)
 
-### Default filters
+The bundled Ops Manager 1.15.1 supports any-to-any DBMS upgrades.
 
-`cluster.internal.*` is no longer part of default metrics-setting values.
-Those internal series were not intended for customer use; monitoring must not
-depend on their implicit collection.
+### Fleet Manager discovery (2026.05.0)
 
-From 2025.03, default `server.metrics.filter` includes the `neo4j.count`
-metrics class instead of deprecated `ids_in_use`. Dashboards relying on the
-default filter should consume count metrics.
+Run `neo4j-admin fleet discover` to list running deployments on the local network. The fleet tooling can also bulk-register discovered servers with Fleet Manager so they appear in the Aura Console.
 
-### Raft health
+### Browser packaging and legacy removal
 
-The HTTP status field `raftCommandsPerSecond` is deprecated. Monitor
-`<prefix>.cluster.raft.commit_index` on every server and check for divergence.
+Starting in 2026.02.3, Community Edition packages Neo4j Browser as a ZIP file in the `web/` directory.
 
-`<prefix>.cluster.raft.in_flight_cache.max_bytes` and
-`<prefix>.cluster.raft.in_flight_cache.max_elements` are deprecated from
-2026.07 and will be removed after the next LTS.
-`<prefix>.cluster.raft.tx_retries` has been deprecated since 2025.02 and will
-also be removed.
+In 2026.02.3 Enterprise Edition, find the bundled Browser JAR in `lib/`.
 
-### Removed and renamed series
-
-The old `causal_clustering.core` Raft metrics for indexes, term, leadership,
-retries, in-flight cache, prefetch buffering, message processing, replication,
-and last-leader messages are removed in favor of Raft metrics. The three
-`causal_clustering.read_replica.pull_update*` series move to store-copy metrics,
-and six discovery-v1 series under `cluster.discovery` are removed without
-replacement.
-
-Rename `<prefix>.store.size.total` to `<prefix>.store.size.full` in dashboards
-and alerts.
-
-## Import and copy observability
-
-Import-progress files move during the server series:
-
-```text
-2026.03: server/logs/neo4j-admin-import-yyyy-MM-dd.HH.mm.ss.log
-       -> server/data/imports/dbname-yyyy-MM-dd.HH.mm.ss/import.log
-2026.04: generated import-information directory moves back under server/logs/
-```
-
-From 2025.01, `neo4j-admin database copy --from-pagecache=<size>` caps off-heap
-memory for the entire operation, including reads and writes. The clearer option
-name is `--max-off-heap-memory=<size>`.
-
-## TLS operations
-
-With OpenSSL provider 3.5 or later, TLS can use `X25519MLKEM768`, a hybrid key
-exchange combining X25519 with ML-KEM-768 for post-quantum protection.
-
-From 2025.10, four Java 21 CBC cipher suites are removed from defaults, though
-they remain available when explicitly configured:
-
-```text
-TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384
-TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256
-TLS_DHE_RSA_WITH_AES_256_CBC_SHA256
-TLS_DHE_RSA_WITH_AES_128_CBC_SHA256
-```
-
-The default for `dbms.ssl.policy.*.verify_hostname` changes from `false` to
-`true`; validate peer certificate hostnames before upgrade.
+**2026-11-neo4j-release-notes:** The new Browser has been the default since 2025.08. The 2026.10.2 release notes announce that 2026.11.0 will remove the legacy Browser from the distribution.

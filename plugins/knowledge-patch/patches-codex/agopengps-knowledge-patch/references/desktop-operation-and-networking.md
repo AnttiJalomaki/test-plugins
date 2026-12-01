@@ -1,59 +1,43 @@
 # Desktop Operation and Networking
 
-## Independent safety controls
+## Installation and operator setup
 
-AgOpenGPS is described as a demonstration and simulator system without
-built-in safety limits. Installers and operators must supply an independent
-way to stop automatic control and keep people clear of moving equipment.
+### Portable Windows installation
 
-GNSS reception, RTK fix, coverage painting, or a responsive steering loop
-shows that one technical layer works. None establishes safe operation.
+If Windows blocks the release ZIP, unblock it in the file's Properties dialog before extracting the full archive to a writable directory. Run `AgOpenGPS.exe` from the extracted directory. [Installation guide](https://docs.agopengps.com/software/02.-Install-AgOpenGPS-and-AgIO/)
 
-## Portable Windows releases
+### Vehicle and implement measurements
 
-Desktop releases are portable archives rather than installers:
+Enter the measured wheelbase, hitch length, and antenna offsets in the vehicle setup, and match the positioning and heading settings to the antenna arrangement. Match the implement hitch geometry, width, and section order to the attachment, since incorrect measurements can shift guidance or coverage even with an RTK-fixed position. [AgOpenGPS orientation](https://docs.agopengps.com/software/04.-AgOpenGPS-Orientation/)
 
-1. Unblock the downloaded ZIP when Windows requires it.
-2. Extract the complete archive to a normal writable directory.
-3. Run `AgOpenGPS.exe` from the extracted files, never from inside the archive.
+### Operator hotkeys
 
-AgIO can be launched independently to isolate communication failures from the
-guidance application.
+Source batch: `6.7.0-6.8.5`.
 
-## Section capacities
+6.8.0 provides hotkeys for operator actions.
 
-The 6.8.5 desktop application supports either:
+## Communications diagnostics
 
-- up to 16 individually sized sections; or
-- up to 64 equal sections.
+### Standalone AgIO diagnostics
 
-Its guidance uses pure pursuit. Do not infer 64 physical controller outputs
-from the application's 64-section representation.
+Launch AgIO on its own to isolate communications problems. First verify incoming NMEA and live position and fix indicators, then check for an active NTRIP connection and incoming correction bytes if using RTK, and finally verify the selected serial or UDP output and target module status. [Installation guide](https://docs.agopengps.com/software/02.-Install-AgOpenGPS-and-AgIO/) · [AgIO orientation](https://docs.agopengps.com/software/03.-AgIO-Orientation/)
 
-## Layered AgIO diagnosis
+### AgDiag
 
-Work outward from the source:
+Source batch: `6.7.0-6.8.5`.
 
-1. Check incoming NMEA and position/fix status.
-2. Check the NTRIP connection and received correction bytes.
-3. Check the selected serial or UDP correction outputs and module status.
-4. Then investigate guidance or steering inside AgOpenGPS.
+6.8.0 provides AgDiag for diagnostics.
 
-The AgIO serial monitor can display and log traffic. `115200` baud is common
-for Teensy modules, while `38400` is common for older Arduino modules. The UDP
-monitor can filter or log NTRIP, NMEA, and UDP traffic. Use those views to
-separate data reaching AgIO from data reaching a hardware module.
+### AgIO serial monitor and baud rates
 
-## Dedicated Ethernet subnet
+Use the serial monitor to display or log NMEA and module traffic. Match the port to the module firmware, which commonly uses `115200` baud on Teensy modules and `38400` on older Arduino modules. [Serial monitor](https://docs.agopengps.com/software/08.-Serial-Monitor/)
 
-Ethernet modules conventionally use `192.168.5.0/24`:
+### AgIO UDP monitor filters
 
-- put the Windows Ethernet adapter and every module on that subnet;
-- give every module a unique address;
-- enable UDP in AgIO;
-- do not assign two PC adapters to the same subnet.
+Use the UDP monitor to filter or log NTRIP, NMEA, and UDP traffic. Compare incoming traffic with the expected module traffic to narrow down where communication stops. [UDP monitor](https://docs.agopengps.com/software/07.-UDP-Monitor/)
 
-When the module path fails, verify physical link, adapter state and subnet
-mask, module addresses, monitored ports and messages, and board-specific
-network firmware. Working Wi-Fi or Internet access says nothing about this
-dedicated path.
+## Module networking
+
+### Dedicated Ethernet subnet for modules
+
+On the wired module network, assign the Windows Ethernet adapter an unused address on the conventional `192.168.5.0/24` subnet (mask `255.255.255.0`), give each module a unique address on the same subnet, and enable UDP in AgIO. Keep other PC adapters off that subnet, and use an Ethernet switch if several modules need connections. [Ethernet setup](https://docs.agopengps.com/software/05.-Ethernet-Setup/)

@@ -1,85 +1,128 @@
 # Migrating from pnpm 10 to pnpm 11
 
-## Run the codemod (migration-10-to-11)
+Guidance is grouped by task. Release-specific behavior is identified in the prose and source-batch attributions.
 
-From the project root, run the v10-to-v11 codemod to relocate supported settings and update the root `packageManager` declaration.
+## Migration codemod and runtime declarations
+
+*Source batch: `migration-10-to-11`.*
+
+Run the codemod from your project directory to migrate pnpm settings and update `packageManager` to the target pnpm 11 version. The codemod carries existing CVE IDs into `auditConfig.ignoreGhsas` for manual conversion.
 
 ```sh
 pnpx codemod run pnpm-v10-to-v11
 ```
 
-Review the result against the topic guides because some changes require manual work.
+*Source batch: `migration`.*
 
-## Configuration checklist (migration-10-to-11)
+Use the `pnpm-v10-to-v11` codemod when upgrading directly from pnpm 10 to pnpm 12. pnpm 12 retains the configuration changes introduced in pnpm 11.
 
-- Move non-authentication and non-registry settings to camelCase keys in `pnpm-workspace.yaml`; pnpm 11 does not read `package.json#pnpm`, and `.npmrc` is limited to authentication and registries. See [configuration-hooks.md](configuration-hooks.md).
-- Replace `managePackageManagerVersions`, `packageManagerStrict`, and `packageManagerStrictVersion` with `pmOnFail`.
-- Rename configuration environment variables from `npm_config_*` to `pnpm_config_*`.
-- Replace each `auditConfig.ignoreCves` entry manually with the matching GHSA from the **More info** column of `pnpm audit`; the codemod renames the key to `auditConfig.ignoreGhsas` but cannot translate values. See [security-audit-sbom.md](security-audit-sbom.md).
-- Fix or remove dependencies whose patches fail; `ignorePatchFailures` is gone and all failures throw.
-- The codemod converts root `useNodeVersion` to `devEngines.runtime`. In subpackages, manually replace `package.json#pnpm.executionEnv.nodeVersion` with that package's `devEngines.runtime`. See [runtimes-scripts-cli.md](runtimes-scripts-cli.md).
+*Source batch: `migration`.*
 
-## Command changes (migration-10-to-11)
+The codemod moves `useNodeVersion` to `devEngines.runtime` in the root `package.json`. If a workspace member used `executionEnv.nodeVersion`, declare `devEngines.runtime` in that member's `package.json` manually.
 
-`pnpm link <pkg-name>` no longer resolves through the global store. Pass a relative or absolute filesystem path.
+## Runtime requirements and standalone compatibility
 
-```sh
-pnpm link ./foo
-```
+*Source batch: `11.0.0`.*
 
-Argument-free `pnpm install -g` is unsupported; use `pnpm add -g <pkg>` for a named package. `pnpm server` is removed without a replacement.
+pnpm itself is now distributed as pure ESM and requires Node.js 22 or later. The Linux standalone executable requires glibc 2.27 or later.
 
-If a package defines `clean`, `setup`, `deploy`, or `rebuild`, `pnpm <name>` runs the package script. Use `pnpm pm <name>` to force the built-in command.
+*Source batch: `2025-08`.*
 
-```sh
-pnpm pm deploy
-```
+The standalone pnpm executable runs on Linux with glibc 2.26 again.
 
-## Runtime and executable requirements (11.0.0)
+## Configuration files and environment variables
 
-pnpm 11 requires Node.js 22 or newer and is pure ESM. Its standalone executable additionally requires glibc 2.27 or newer.
+*Source batch: `11.0.0`.*
 
-## Default policy changes (11.0.0)
+Move pnpm settings from the `package.json` `pnpm` field and `.npmrc` to `pnpm-workspace.yaml` or the global `~/.config/pnpm/config.yaml`. Keep registry and authentication settings in `.npmrc`, pnpm's global `rc`, or `~/.config/pnpm/auth.ini`. pnpm still reads legacy network settings such as proxies and `strictSsl` from `.npmrc` during migration and drops support for npm's global `$PREFIX/etc/npmrc`.
 
-The defaults are:
+*Source batch: `11.0.0`.*
+
+Set overrides with `pnpm_config_*` variables, such as `pnpm_config_registry`, in place of `npm_config_*`. Lifecycle scripts no longer receive `npm_config_*` variables derived from pnpm configuration.
+
+## Package manager mismatch policy
+
+*Source batch: `11.0.0`.*
+
+Use `pmOnFail: download` (the default) or `pmOnFail: ignore` to replace `managePackageManagerVersions: true` or `false`, respectively. Use `pmOnFail: warn` in place of `packageManagerStrict: false` or `COREPACK_ENABLE_STRICT=0`, and `pmOnFail: error` in place of `packageManagerStrictVersion: true`.
+
+## Removed build and patch settings
+
+*Source batch: `11.0.0`.*
+
+Migrate `onlyBuiltDependencies`, `onlyBuiltDependenciesFile`, `neverBuiltDependencies`, `ignoredBuiltDependencies`, and `ignoreDepScripts` to `allowBuilds` in `pnpm-workspace.yaml`.
+
+*Source batch: `11.0.0`.*
+
+Replace `allowNonAppliedPatches` with `allowUnusedPatches`. The `ignorePatchFailures` setting was removed and patch application failures now stop the install.
+
+## Install and build defaults
+
+*Source batch: `11.0.0`.*
+
+`minimumReleaseAge` now defaults to 1440 minutes and `minimumReleaseAgeStrict` defaults to `false`. `blockExoticSubdeps`, `strictDepBuilds`, and `optimisticRepeatInstall` now default to `true`, and `verifyDepsBeforeRun` defaults to `install`.
+
+## Removed commands and native registry commands
+
+*Source batch: `11.0.0`.*
+
+pnpm implements `publish`, `view`, `login`, `logout`, `deprecate`, `unpublish`, `dist-tag`, `version`, `search`, `star`, `unstar`, `stars`, `whoami`, `ping`, `docs`, and `home` directly. The former npm CLI passthroughs `access`, `bugs`, `edit`, `issues`, `owner`, `prefix`, `profile`, `pkg`, `repo`, `set-script`, `team`, `token`, and `xmas` now error.
+
+*Source batch: `11.0.0`.*
+
+`pnpm server` is no longer available.
+
+## Global binaries and path-based linking
+
+*Source batch: `11.0.0`.*
+
+Run `pnpm setup` after upgrading to put the new `bin` directory on your shell's `PATH`.
+
+*Source batch: `11.0.0`.*
+
+`pnpm link` now requires a relative or absolute path. Use `pnpm add -g .` to install the current directory globally in place of the old no-argument and `--global` forms of `pnpm link`.
+
+## Runtime installation and download mirror migration
+
+*Source batch: `11.0.0`.*
+
+`pnpm runtime set node` supersedes `pnpm env use`, and Node.js runtimes installed by pnpm omit the bundled `npm`, `npx`, and `corepack`. Replace `useNodeVersion` and `executionEnv.nodeVersion` with a runtime declaration in `devEngines.runtime` or `engines.runtime`.
+
+*Source batch: `11.0.0`.*
+
+Replace `node-mirror:<channel>` in `.npmrc` with `nodeDownloadMirrors` in `pnpm-workspace.yaml`.
 
 ```yaml
-minimumReleaseAge: 1440
-minimumReleaseAgeStrict: false
-blockExoticSubdeps: true
-strictDepBuilds: true
-optimisticRepeatInstall: true
-verifyDepsBeforeRun: install
+nodeDownloadMirrors:
+  release: https://my-mirror.example.com/download/release/
 ```
 
-Set `minimumReleaseAge: 0` to opt out of the one-day publication delay.
+## ESM pnpmfiles and fetcher migration
 
-## Removed legacy build settings (11.0.0)
+*Source batch: `11.0.0`.*
 
-`onlyBuiltDependencies`, `onlyBuiltDependenciesFile`, `neverBuiltDependencies`, `ignoredBuiltDependencies`, and `ignoreDepScripts` are unsupported. Replace them with `allowBuilds`; see [build-scripts.md](build-scripts.md).
+A default `.pnpmfile.mjs` takes precedence over `.pnpmfile.cjs` when both exist. Move `hooks.fetchers` to the pnpmfile's top-level `fetchers` field.
 
-## Registry command implementation changes (11.0.0)
+## Update and audit configuration renames
 
-`publish`, `view`, `login`, `logout`, `deprecate`, `unpublish`, `dist-tag`, `version`, `search`, `star`, and `whoami` are native rather than npm CLI passthroughs. `access`, `bugs`, `edit`, `issues`, `owner`, `prefix`, `profile`, `pkg`, `repo`, `set-script`, `team`, `token`, and `xmas` throw “not implemented” in this batch. Publishing reads OTPs from `PNPM_CONFIG_OTP`, prompts when required, and supports QR-code and URL web authentication.
+*Source batch: `11.10-11.17`.*
 
-## Global installation migration (11.0.0)
+In `pnpm-workspace.yaml`, migrate `updateConfig.ignoreDependencies` to `update.ignoreDeps`, `auditLevel` to `audit.level`, and `auditConfig.ignoreGhsas` to `audit.ignore`. The new keys take precedence when both forms are set, and the old keys work until the next major version.
 
-Each `pnpm add -g` installation group has its own manifest, lockfile, and `node_modules` under `{pnpmHomeDir}/global/v11/{hash}/`. Removing one package removes its group, and updating creates a new group. Global binaries moved to `PNPM_HOME/bin`, so run `pnpm setup` after upgrading. `pnpm link --global` and argument-free `pnpm link` are removed; use `pnpm add -g .` in place of the former.
+```yaml
+update:
+  ignoreDeps: ['@babel/*']
+audit:
+  level: high
+  ignore: [GHSA-xxxx-yyyy-zzzz]
+```
 
-## New command replacements and utilities (11.0.0)
+## Older lockfile conversion
 
-- `pnpm ci` cleans workspace `node_modules` and performs a frozen-lockfile install.
-- `pnpm clean --lockfile` also removes `pnpm-lock.yaml`.
-- `pnpm sbom` emits CycloneDX 1.7 or SPDX 2.3 JSON.
-- `pnpm peers check` inspects lockfile peer issues.
-- `pnpm runtime set` replaces `pnpm env use`.
-- `pnpm with` runs a one-off pnpm version and bypasses `packageManager` pins.
-- `pnpm pack-app` creates Node.js SEA executables.
+*Source batch: `2025-01`.*
 
-## Initialization and package-manager declarations (11.0.0)
+Use pnpm 9 to convert a v6 lockfile to v9 before upgrading to pnpm 10, which removed this conversion.
 
-With `init-package-manager` enabled, `pnpm init` writes `devEngines.packageManager` rather than `packageManager`. New packages default to `"type": "module"`. `devEngines.packageManager` accepts ranges; the resolved version is stored in `pnpm-lock.yaml` and reused while compatible.
+*Source batch: `2026-03`.*
 
-## Script and environment review (11.0.0)
-
-Command scripts print `$ command` to stderr so stdout remains pipe-friendly and show project identity only when running elsewhere. Lifecycle scripts no longer receive config-derived `npm_config_*` values, although well-known `npm_*` variables remain. See [runtimes-scripts-cli.md](runtimes-scripts-cli.md) for script invocation changes.
+When `pnpm-lock.yaml` contains two YAML documents, pnpm 10.33 reads the second and skips the first. pnpm 11 uses the first document for pnpm version integrity hashes and config dependency resolutions.

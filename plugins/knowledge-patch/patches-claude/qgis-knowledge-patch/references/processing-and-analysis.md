@@ -1,137 +1,197 @@
 # Processing and analysis
 
-Use this reference for Processing algorithms, their output contracts, NoData
-behavior, conditional library requirements, and replacements for deprecated
-algorithm families.
+## Geometry validation and correction
 
-## Layer-metadata Processing algorithms (since 3.42)
+### Geometry checks and fixes in Processing (3.42)
 
-The native toolbox can copy metadata between layers, apply metadata from QMD,
-export metadata to QMD, append history, update only non-empty fields, and set
-basic fields such as identifiers, title, language, CRS, abstract, and fees.
+**Check Geometry** algorithms output a layer of the erroneous features and a point layer with error locations and identifiers such as feature, part, and vertex. **Fix Geometry** algorithms output a corrected layer of the input geometry type and a point layer with the fix status and message at each error location.
 
-## Expression-driven scatterplot hover text (since 3.42)
+### Check Holes area threshold (4.2)
 
-Vector Layer Scatterplot can derive optional hover text from a QGIS expression.
+Set the area threshold in **Check Holes** to report holes whose area is at or below the threshold.
 
-## Merge Vector Layers provenance fields (since 3.42)
+### Polygon coverage cleaning (2026-11-qgis-release-notes)
 
-Merge Vector Layers can add source `layer` and `path` attributes. This option
-is enabled by default for backward compatibility.
+Use **Clean coverage** to remove polygon overlaps and close small gaps in an imperfect coverage. The operation is also exposed through `QgsGeometry` and requires a QGIS build with GEOS 3.14.0 or later.
 
-## Geometry checks and fixes in Processing (since 3.42)
+### Polygon orientation in Processing (4.0)
 
-Geometry Checker operations appear under Check Geometry and Fix Geometry.
-Checks return an error-only layer plus point error locations and identifiers.
-Fixes return a corrected layer, point locations, and a per-feature fix report.
+`native:forcecw` makes exterior rings clockwise and holes counterclockwise, matching **Force right-hand-rule**. `native:forceccw` assigns the opposite orientations.
 
-## Plot titles and logarithmic axes (since 3.42)
+### Saving duplicate geometries (4.0)
 
-Scatterplot, Barplot, and Boxplot accept plot and axis titles. An empty axis
-title falls back to the field name; a single space suppresses it. Scatterplots
-also support logarithmic scaling on either axis.
+Set the optional duplicate output in **Delete duplicate geometries** to save the removed features to a separate layer.
 
-## Raster-extrema extraction (since 3.42)
+### Filtering geometry parts by size (4.0)
 
-Raster Zonal Min/Max emits minimum and maximum pixel-center points for every
-polygon zone. Extract Min/Max Pixel emits extrema for a selected raster band
-and returns one point only when multiple pixels tie for an extreme.
+**Remove parts by length** and **Remove parts by area** apply the threshold to individual parts. A feature is omitted if none of its parts qualifies, including single-part geometries below the threshold.
 
-## Elevation-profile image generation (since 3.42)
+### Oriented Minimum Bounding Box inputs (3.44)
 
-A Processing algorithm renders elevation-profile images, allowing models to
-generate profiles for multiple curves.
+**Oriented Minimum Bounding Box** now rejects point layers as input.
 
-## Mesh surface export (since 3.42)
+## Geometry analysis and network operations
 
-Mesh: Surface to Polygon exports a mesh surface as a MultiPolygon layer.
+### Concave hulls of polygons (4.2)
 
-## Processing workflow additions (since 3.44)
+**Concave Hull by Feature** accepts polygon and line inputs, and the GEOS concave hull of polygons operation is exposed to PyQGIS. Use **Fill gaps between polygons** to bridge gaps while following the input polygons' outer boundaries and preserving their interiors.
 
-The native toolbox includes a clone of SAGA Fill Sinks (Wang & Liu), including
-the source implementation's existing behavior and bugs. Raster-creation
-options are exposed in both Raster Calculator interfaces. Batch Processing
-accepts temporary output layers.
+### SFCGAL approximate medial axis (4.0)
 
-## Raster rank (since 3.44)
+Use **Approximate Medial Axis** to produce a line skeleton from a shape. For 3D input it computes the skeleton from the 2D projection.
 
-Raster rank selects the requested rank from input raster values at each cell.
-For `[10, 20, 30, 40]`, ranks `2` and `-2` produce `20` and `30`. By default,
-NoData values are excluded and only an unavailable rank produces NoData. An
-alternate mode propagates NoData when any input cell is NoData.
+### Medial axis extension to the boundary (4.2)
 
-## Explicit Cloud Optimized GeoTIFF output (since 4.0)
+With SFCGAL 2.3, enable `extendToEdges` in **Approximate Medial Axis** to extend the endpoints to the input polygon boundary.
 
-With GDAL 3.13+, raster export and Save dialogs can request COG optimization
-and pyramids, and a Processing algorithm can bulk-convert a raster directory.
-Processing outputs must pass `-of COG` explicitly because the COG and GTiff
-drivers both use `.tif` or `.tiff`.
+### Unified Hub distance algorithm (4.0)
 
-## Named temporary Processing outputs (since 4.0)
+Use **Hub distance** for either or both optional point and line outputs. The separate **Distance to nearest hub (points)** and **Distance to nearest hub (line to hub)** algorithms are deprecated.
 
-Processing results can remain temporary while carrying a user-selected layer
-name. The memory-chip icon continues to identify them as temporary.
+### Network validation outputs (4.0)
 
-## Polygon orientation algorithms (since 4.0)
+**Validate network** checks non-NULL direction values against the configured forward, backward, and both values, and has optional node-to-node and unconnected node-to-segment distance checks. Its first output copies features with invalid directions, and its line output uses an `error` field and joins each problematic node to the closest violation for the corresponding check.
 
-`native:forcecw` makes exterior rings clockwise and interior rings
-counter-clockwise. `native:forceccw` applies the inverse. `native:forcecw`
-replicates the existing right-hand-rule operation.
+### Network endpoint definitions (4.0)
 
-## Network validation algorithms (since 4.0)
+**Extract network endpoints** can select directed sources and sinks with exclusively outgoing or incoming edges, or select topological dead ends with one distinct neighbor regardless of flow direction.
 
-Validate Network reports invalid direction values, near-but-unconnected nodes,
-and nodes too close to segments. Outputs include bad source features plus line
-features describing topology errors. Extract Network Endpoints identifies
-sources and sinks by edge direction or degree-one dead ends regardless of
-direction.
+## Layer metadata, merging, and packaging
 
-## Terrain-raster processing controls (since 4.0)
+### Layer metadata in Processing (3.42)
 
-Processing includes feature-preserving DEM smoothing, native Gaussian blur,
-and total-curvature algorithms. Slope, aspect, hillshade, and ruggedness expose
-output NoData and raster-creation options.
+Use **Copy layer metadata** to copy metadata to a target layer, **Apply layer metadata** and **Export layer metadata** to read and write `.qmd` files, and **Add history metadata** to append a history entry. **Update layer metadata** copies only populated fields to the target, and **Set metadata fields** sets the identifier, parent identifier, title, type, encoding, language, CRS, abstract, or fees.
 
-## GDAL dataset identification (since 4.0)
+### Optional merge provenance fields (3.42)
 
-GDAL Data Identification exposes automated dataset metadata extraction and
-requires GDAL 3.13 or later.
+**Merge Vector Layers** has a checkbox controlling whether the output receives the `layer` and `path` fields from the input layers. It is enabled by default.
 
-## Z-aware reprojection (since 4.0)
+### Reprojection of Z coordinates (4.0)
 
-Reproject Layer has an optional Boolean parameter to transform Z coordinates
-along with horizontal coordinates.
+Enable the optional Z transformation in **Reproject layer** to transform feature elevations along with the horizontal coordinates.
 
-## WMS-aware raster extraction (since 4.0)
+### Reprojection and extent filtering in Package Layers (4.0)
 
-Clip Raster by Extent and Clip Raster by Mask Layer can request WMS input at a
-reference scale and service resolution, preserving scale-dependent rendering.
-Service resolution defaults to 96 DPI. Supporting APIs are
-`QgsProcessingRasterLayerDefinition` and `QgsWmsUtils`.
+Set a destination CRS to reproject the packaged layers, or set **Extent** to include only features intersecting it. A selected layer with zero intersections is still created as an empty GeoPackage layer.
 
-## Vector audit, filtering, and packaging outputs (since 4.0)
+## Model Designer, batch outputs, and actions
 
-Delete Duplicate Geometries can emit removed duplicates. Remove Parts by
-Length/Area drops undersized parts or entire single-part features. Package
-Layers can transform to a destination CRS and filter every input by an extent;
-it still creates an empty packaged layer when no features intersect.
+### Graphical Modeler toolbox and connections (3.44)
 
-## Hub-distance algorithm replacement (since 4.0)
+Find inputs and algorithms together in the searchable **Toolbox**. Drag one node's output socket onto another node's input socket to wire the model.
 
-The C++ Hub Distance algorithm replaces Distance to Nearest Hub (Points) and
-Distance to Nearest Hub (Line to Hub), and provides both optional outputs. The
-two older algorithms are deprecated.
+### Compatible connections in Model Designer (2026-11-qgis-release-notes)
 
-## Geometry-check and medial-axis controls (since 4.2)
+Drag from a socket and release on the canvas to open a list of compatible algorithms or parameters. Selecting one connects it to the first suitable socket, and dragging from an input socket can suggest upstream parameters.
 
-Check Holes has an area threshold that excludes holes larger than the threshold
-from error results. With SFCGAL 2.3, Approximate Medial Axis accepts
-`extendToEdges` to extend skeleton endpoints to the input polygon boundary.
+### Model component configuration (4.0)
 
-## Concave hulls of polygons (since 4.2)
+Edit model components in the inline configuration panel, or double-click a component to open its configuration dialog.
 
-Concave Hull by Feature accepts polygon and line inputs directly, so polygon
-interiors participate without prior vertex extraction. Fill Gaps Between
-Polygons creates an outer, possibly non-convex hull without intersecting
-polygon interiors. The underlying GEOS concave-hull-of-polygons functionality
-is also exposed to PyQGIS.
+### Feature counts in the Model Designer (4.0)
+
+Run the model at least once to see counts along vector-layer connections. **View → Show Feature Count** controls their display.
+
+### Live Processing model outputs (4.2)
+
+Connections in the Model Designer show intermediate feature counts as supported steps run, and can display scalar outputs such as numbers or truncated strings. Steps without live reporting show their exact feature counts when the model finishes.
+
+### Temporary batch Processing outputs (3.44)
+
+Batch Processing accepts temporary layer destinations for outputs.
+
+### Naming temporary Processing outputs (4.0)
+
+Assign a layer name to a temporary output in the Processing dialog. The resulting layer keeps the temporary-layer indicator in the layer tree.
+
+### Processing actions in custom menus and toolbars (4.2)
+
+Add a Processing algorithm to a user-defined menu or toolbar to open its parameter and execution dialog directly.
+
+## Plots and profile image export
+
+### Expression-based scatterplot hover text (3.42)
+
+The **Vector layer scatterplot** algorithm accepts a QGIS expression that supplies the text displayed when hovering over a point.
+
+### Processing plot titles and logarithmic axes (3.42)
+
+Scatterplot, Barplot, and Boxplot accept a plot title and axis titles. An empty axis title uses the field name, a single space suppresses the title, and Scatterplot can use a logarithmic scale on either axis.
+
+### Elevation profile images in Processing (3.42)
+
+Generate elevation profile images with the Processing algorithm when building a model that exports plots for multiple profile curves.
+
+## Raster statistics, calculation, and interpolation
+
+### Zonal raster extrema (3.42)
+
+The raster zonal min/max algorithm outputs one point for the minimum pixel value and one for the maximum pixel value in each input polygon zone.
+
+### Raster band extrema and ties (3.42)
+
+The raster min/max extraction algorithm can output the selected extrema of a band as points at pixel centers. Tied pixels yield only one point per extremum.
+
+### Raster rank and NoData handling (3.44)
+
+**Raster rank** selects a value at each cell across input rasters, counting from the lowest value with positive ranks and from the highest with negative ranks. For values `10, 20, 30, 40`, rank `2` gives `20` and rank `-2` gives `30`. By default the algorithm skips NoData and outputs NoData if too few valid values remain, with an alternate mode that propagates NoData from any input.
+
+### Raster grid cell index (2026-11-qgis-release-notes)
+
+**Raster grid cell index** writes each valid cell's zero-based rank by value within a raster. `QgsSortedRasterBlockIndex` exposes the flat, value-sorted index for a `QgsRasterBlock`.
+
+### Raster Calculator creation options (3.44)
+
+Set output raster creation options in either the standalone **Raster Calculator** dialog or the Processing algorithm dialog.
+
+### Interpolation raster output formats (3.42)
+
+**TIN interpolation** and **IDW interpolation** honor the raster output file extension when selecting a format. For example, use a `.tif` output for GeoTIFF.
+
+### Thin plate spline interpolation (2026-11-qgis-release-notes)
+
+**Thin Plate Spline interpolation (global)** fits a single surface through all input points. **Thin Plate Spline interpolation (local)** fits each output cell using nearby points within a maximum search distance.
+
+## Terrain and hydrology
+
+### Native Wang & Liu sink filling (3.44)
+
+The Wang & Liu sink-filling algorithm is available in the native Processing provider and runs with QGIS out of the box.
+
+### Feature-preserving DEM smoothing (4.0)
+
+Use the feature-preserving raster smoothing algorithm on elevation models to reduce surface roughness while retaining sharp terrain features such as stream banks and breaks in slope.
+
+### Terrain analysis outputs (4.0)
+
+The native slope, aspect, hillshade, and ruggedness index algorithms accept output NoData values and raster creation options.
+
+### Channel networks and drainage basins (2026-11-qgis-release-notes)
+
+Use **Channel network and drainage basins from DEM** to start with just a DEM. Use **Channel network and drainage basins from multiple inputs** when flow direction and Strahler order rasters are already available.
+
+### D8 flow and Strahler order in Processing (2026-11-qgis-release-notes)
+
+The native provider includes standalone **Flow direction** and **Flow connectivity** algorithms. **Strahler order from DEM** computes its own flow directions, while **Strahler order from DEM and flow direction** accepts a precomputed flow-direction raster.
+
+### Upslope contributing areas (2026-11-qgis-release-notes)
+
+Use **Upslope area (from point)** for one target or **Upslope area (from layer)** for the combined contributing area of all targets in a point layer. The **Multiple Maximum Downslope Gradient Based Flow Direction** method in the native port can produce intermediate cell values between 1 and 100.
+
+## Raster extraction, conversion, and tiles
+
+### Scale-aware WMS raster extraction (4.0)
+
+When a WMS source is used in **Clip raster by extent** or **Clip raster by mask layer**, set **Reference scale** to preserve scale-dependent styling and labeling and **Service resolution** to match the server DPI, which defaults to 96. The related API adds `QgsProcessingRasterLayerDefinition` and `QgsWmsUtils`.
+
+### Bulk COG conversion (4.0)
+
+Use **Create Cloud Optimized GeoTIFF** with a directory of source rasters to convert the files in bulk.
+
+### GDAL dataset identification (4.0)
+
+Use **Dataset Identification** in the GDAL Processing provider to automate dataset identification and metadata extraction. It requires GDAL 3.13 or later.
+
+### XYZ tiles in GeoPackage (2026-11-qgis-release-notes)
+
+Processing can write XYZ raster tiles as a GeoPackage raster tile dataset. GeoPackage and directory tile outputs both support custom tile matrices for non-Web Mercator tilesets.

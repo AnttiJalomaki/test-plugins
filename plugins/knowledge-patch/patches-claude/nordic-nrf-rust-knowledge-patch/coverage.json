@@ -1,0 +1,17 @@
+{
+  "patch": "nordic-nrf-rust-knowledge-patch",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T02:15:07Z",
+  "streams": {
+    "codex": "codex-gpt-6.2-sol"
+  },
+  "batches": {
+    "hal-peripherals-and-traits": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    }
+  },
+  "retire_candidates": []
+}

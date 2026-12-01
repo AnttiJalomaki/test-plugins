@@ -1,7 +1,7 @@
 ---
 name: react-router-knowledge-patch
 description: React Router
-version: "8.2.0"
+version: "8.5.3"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,237 +10,208 @@ metadata:
 
 # React Router Knowledge Patch
 
-Use this skill before changing React Router applications, route modules, adapters,
-framework configuration, data APIs, middleware, generated types, or migrations.
-Determine the installed major and routing mode first: Framework, Data, Declarative,
-or RSC. Names, defaults, runtime floors, and entry points differ by major.
+Load this skill when migrating React Router apps, configuring Framework Mode,
+working with data requests or middleware, or integrating experimental React
+Server Components. Use the topic references for complete guidance and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Data loading and rendering](references/data-loading-and-rendering.md) | Loaders, actions, hydration, Single Fetch, fetchers, revalidation, navigation |
-| [Framework routing and configuration](references/framework-routing-and-config.md) | Route config, discovery, splitting, SPA/SSR, prerendering, server bundles, masks |
-| [Middleware and context](references/middleware-and-context.md) | Context providers, server/client middleware, `next()`, errors, request scope |
-| [Migration, packages, and tooling](references/migration-and-tooling.md) | Imports, runtime floors, Vite, adapters, removed APIs, scaffolding, upgrades |
-| [React Server Components](references/rsc.md) | Data and Framework Mode RSC APIs, exports, responses, entrypoints |
-| [Security, observability, and CSP](references/security-observability-and-csp.md) | Action origins, patched vulnerabilities, nonces, SRI, reporting, instrumentation |
-| [Type safety and APIs](references/type-safety-and-apis.md) | Typegen, `href`, route props, serialization, meta/matches, public types |
+| [Migration, packages, and tooling](references/migration-and-tooling.md) | Runtime requirements, imports, adapters, CLI, Vite, builds, streams |
+| [Framework routing and configuration](references/framework-routing-and-config.md) | Route helpers, splitting, discovery, bundles, matching, navigation, masking, transitions |
+| [Data loading and rendering](references/data-loading-and-rendering.md) | Hydration, SPA fallback, prerendering, revalidation, submissions, Single Fetch, errors |
+| [Middleware and context](references/middleware-and-context.md) | Registration, context migration, execution, boundaries, lazy middleware, data strategies |
+| [React Server Components](references/rsc.md) | Experimental APIs, route exports, custom entries, actions, builds, CSP, integrity |
+| [Security, observability, and CSP](references/security-observability-and-csp.md) | Action origins, sessions, security updates, nonces, error reporting, instrumentation |
+| [Type safety and APIs](references/type-safety-and-apis.md) | Generated types, route data, metadata, URL helpers, route stubs, router state |
 
-## Working method
+## Breaking changes and deprecations
 
-1. Inspect `package.json`, the lockfile, and imports to identify the installed major.
-2. Identify the routing mode and whether the framework Vite plugin is active.
-3. Read the migration reference before changing imports, flags, runtime versions,
-   adapters, or custom server entry points.
-4. Read the topical references for the subsystem being changed.
-5. Prefer the stable spelling supported by the installed version; several APIs
-   passed through provisional names before stabilizing.
-6. Run route type generation before standalone TypeScript checks.
-7. Test document requests, browser navigations, submissions, and hydration as
-   distinct paths when the change can affect them.
+### Runtime and package migration
 
-## Breaking changes first
+React Router 8.0 requires Node 22.22.0+, React 19.2.7+, and Vite 7+ for
+Framework Mode. It supports all Active LTS Node versions and only the latest
+minor branch of each Maintenance LTS version; minor releases can raise that
+Maintenance LTS Node minimum. Published packages are ESM-only and use ES2022
+for their TypeScript `target` and `lib`.
 
-### Choose imports by major
+Remove `react-router-dom` in v8. Move its `RouterProvider` and `HydratedRouter`
+imports to `react-router/dom`, and its other imports to `react-router`.
+Replace `@react-router/dev/vite/cloudflare` with `@cloudflare/vite-plugin`.
+`@react-router/dev` drops Wrangler 3 peer support, and `@react-router/express`
+requires `express` in the range `^4.22.2 || ^5`.
 
-For current-major projects, import shared APIs such as `Link`, `redirect`, cookie
-helpers, and hooks from `react-router`. Import DOM renderers from
-`react-router/dom`.
+### Framework configuration migration
 
-```ts
-import { Link, redirect } from "react-router";
-import { HydratedRouter, RouterProvider } from "react-router/dom";
-```
+Apply these changes when moving to v8:
 
-The v7 `react-router-dom` compatibility shim is absent in v8. Runtime-neutral APIs
-do not belong in adapter packages.
+| Previous setting | Required change or resulting behavior |
+| --- | --- |
+| `future.v8_middleware` | Remove it; middleware is always enabled |
+| `future.v8_splitRouteModules` | Move to top-level `splitRouteModules`, default `true`; `false` keeps each route in one chunk and `"enforce"` requires splittable routes |
+| `future.v8_viteEnvironmentApi` | Remove it; Framework Mode always uses the Vite Environment API |
+| `future.unstable_previewServerPrerendering` | Remove it; builds prerender through the Vite preview server |
+| `future.v8_passThroughRequests` | Remove it; loaders and actions receive raw `request` alongside normalized `url` |
+| `future.v8_trailingSlashAwareDataRequests` | Remove it; trailing-slash-aware data URLs are mandatory |
 
-### Respect runtime and module floors
+In v8, remove the Data Mode `Future.v8_middleware` augmentation and references
+to `UNSAFE_MiddlewareEnabled` (`MiddlewareEnabled`). Loaders, actions, and
+middleware always receive a `RouterContextProvider`; a custom server's
+`getLoadContext` must return a provider instance. The obsolete `AppLoadContext`
+export is removed in 8.0.1.
 
-Before a major upgrade, verify Node, React, Vite, ESM, and output-target
-requirements. The current major requires Node 22.22.0 or newer, React 19.2.7 or
-newer, Vite 7 or newer, ESM packages, and an ES2022 target.
+Remove `useRequestContextDomainName` from the Architect request-handler
+options in v8: the adapter uses API Gateway's `requestContext.domainName`
+by default.
 
-### Remove obsolete response and deferred helpers
+### Route data and boundary declarations
 
-Do not use removed `json()`, `defer()`, deferred-data symbols, or removed multipart
-upload helpers. Return serializable values and promises directly; use
-`Response.json()` only when an actual response is needed. Loaders and actions may
-return `undefined`.
+Use `loaderData` instead of `data` in `MetaArgs`, `MetaMatch`, generated
+`Route.*` equivalents, `Route.ComponentProps.matches`, and `UIMatch` values
+from `useMatches()`. The old fields are deprecated in 7.8.0 and removed in v8.
+A match's `loaderData` can be `undefined` when its loader throws to a boundary.
 
-```ts
-export function loader() {
-  return { report: loadReport() };
-}
-```
+In v8, remove `hasErrorBoundary` from route objects, `<Route>` props, and lazy
+definitions. React Router infers it from `ErrorBoundary` or `errorElement`;
+`MapRoutePropertiesFunction` no longer requires that return field.
 
-### Replace flags with current config
+### Stable names and remaining deprecations
 
-Do not retain v6 `v7_*`, Remix `v3_*`, old `unstable_*`, or adopted `v8_*` flags
-without checking the installed major. In v8, middleware, raw pass-through requests,
-trailing-slash-aware data requests, and the Vite Environment API are unconditional.
-Route splitting is top-level and defaults on.
+| Previous API | Replacement |
+| --- | --- |
+| `unstable_createContext`, `unstable_RouterContextProvider`, `unstable_getContext` | `createContext`, `RouterContextProvider`, `getContext` |
+| `fetcher.unstable_reset()` | `fetcher.reset()` |
+| `match.unstable_shouldCallHandler()`, `match.unstable_shouldRevalidateArgs` | `match.shouldCallHandler()`, `match.shouldRevalidateArgs` |
+| `unstable_onError` | `onError` on `<RouterProvider>` and `<HydratedRouter>` |
+| `unstable_instrumentations`, `unstable_pattern` in loader, action, middleware, and instrumentation arguments | `instrumentations`, `pattern` |
+| `unstable_mask`, `Location.unstable_mask` | `mask`, `Location.mask` |
+| `unstable_useTransitions` | `useTransitions` |
+| `unstable_defaultShouldRevalidate` | `defaultShouldRevalidate` |
+| `prerender.unstable_concurrency` | `prerender.concurrency` |
+| `future.unstable_subResourceIntegrity` | Top-level `subResourceIntegrity` |
 
-```ts
-export default {
-  splitRouteModules: true,
-  subResourceIntegrity: true,
-};
-```
+`match.shouldLoad` is deprecated; use
+`matches.filter((match) => match.shouldCallHandler())` in a custom `dataStrategy`.
+Include a result keyed by route ID for every handler the strategy runs;
+omitting a required result produces a route error.
 
-Use `splitRouteModules: false` for one chunk per route module or `"enforce"` to
-require splittability. Stable names include `instrumentations`, `pattern`, `url`,
-`mask`, `normalizePath`, `defaultShouldRevalidate`, and `useTransitions`.
+`react-router reveal --no-typescript` uses prebuilt JavaScript entries without
+requiring Prettier at runtime; the flag is deprecated and slated for removal
+in v9. The scaffolding CLI's move to native `fetch` removes its previous
+`HTTPS_PROXY` support.
 
-### Use provider-based context
+## Data requests, hydration, and revalidation
 
-Middleware context is a typed `RouterContextProvider`, not an arbitrary object or
-`Map`. In v8, custom `getLoadContext` functions must always return a provider.
+### Raw requests and normalized URLs
 
-```ts
-import { createContext, RouterContextProvider } from "react-router";
+With pass-through requests, `request` is the original HTTP request. The
+normalized `url` removes the `.data` suffix and internal `index` and `_routes`
+query parameters. Custom servers using `staticHandler.query()` or
+`staticHandler.queryRoute()` should rename `unstable_normalizePath` to
+`normalizePath` when adopting the stable API.
 
-const userContext = createContext<User>();
-const context = new RouterContextProvider();
-context.set(userContext, user);
-```
+Trailing-slash-aware data requests use `/a/b/c/_.data` for `/a/b/c/`,
+`/_.data` for `/`, and `/a/b/c.data` for `/a/b/c`. Check cache rules and logic
+that matches data paths when enabling this behavior.
 
-The provider is request-scoped on the server. Do not expect it to persist across an
-SPA submission's POST and subsequent GET.
+### Hydration and SPA fallback
 
-### Use `loaderData`, not match `data`
+Move `<RouterProvider fallbackElement>` to the root route's `HydrateFallback`
+or `hydrateFallbackElement`. Initial `state.navigation.state` stays `"idle"`.
+For SSR with `clientLoader.hydrate = true` and no `HydrateFallback`, return the
+same data as the server loader to avoid a hydration mismatch. To prime a
+client cache, store and return the result of `await serverLoader()`.
 
-The old match-level `data` fields are removed. Read `loaderData` from meta arguments,
-route component matches, and `UIMatch`. Guard it where an error boundary can render
-without a completed loader.
+With `ssr: false`, serve prerendered files first. Rewrite other document
+requests to `__spa-fallback.html` if `/` was prerendered; otherwise `index.html`
+is the SPA fallback. Routes cannot export `action` or `headers`. A build-time
+`loader` is allowed on the SPA root, or on a route matched by a prerendered path.
 
-### Treat route modules as split units
+A prerendered parent with a `loader` and SPA-fallback children requires a
+`clientLoader`, or prerendered child paths. Have that client loader supply data
+directly: `serverLoader()` throws a 404 on SPA fallback paths. Keep the root
+route compatible with server rendering because it renders at build time.
 
-Framework route modules split automatically. A declaration shared by multiple
-exports inside one route can prevent isolation; move it to another module. The root
-route may remain a single chunk even when enforced splitting is enabled.
+### Awaitable operations and revalidation defaults
 
-## Framework quick reference
+The function from `useSubmit()`, fetcher `load()` and `submit()`, and
+`useRevalidator().revalidate()` return promises. In Framework and Data Mode,
+`await navigate(-1)` tracks completion of the resulting navigation.
 
-### Configure routes explicitly
+Framework Mode with SSR revalidates still-matched server loaders on navigations
+and form submissions by default; `shouldRevalidate` can opt out. SPA Mode uses
+Data Mode defaults. In Framework Mode, `defaultShouldRevalidate` is `false`
+after an action returns a 4xx or 5xx response.
 
-Export a `RouteConfig` from `app/routes.ts`. Use `index`, `route`, `layout`, and
-`prefix` from `@react-router/dev/routes`; spread the routes returned by `prefix`.
+Per-call `defaultShouldRevalidate: false` supplies an overridable default.
+For a new child route's Single Fetch data request, this skips already matched
+parent loaders on routes without a `shouldRevalidate` export. With `ssr: false`,
+a route with a `loader` and no `clientLoader` skips revalidation by default;
+use a `clientLoader` when its data needs to update after the build.
 
-```ts
-import { index, layout, prefix, route, type RouteConfig } from "@react-router/dev/routes";
+## Middleware, errors, and security
 
-export default [
-  index("./home.tsx"),
-  layout("./auth/layout.tsx", [route("login", "./auth/login.tsx")]),
-  ...prefix("products", [route(":id", "./product.tsx")]),
-] satisfies RouteConfig;
-```
+In Framework Mode, server middleware runs on document requests even without
+loaders. After hydration it runs only for `.data` requests; add a server loader to the route
+with the middleware if navigation would otherwise call no server handler.
+A document POST shares context between its action and following loaders;
+hydrated action POST and revalidation GET requests have separate server contexts.
+Client actions and loaders can share the browser context for that submission.
 
-Use `flatRoutes()` only when file-route discovery is desired. Route ID `root` is
-reserved.
+Calling `next()` twice in one invocation throws. Server middleware can return
+a `Response` or `data()` before `next()` to end the chain. After a downstream
+middleware error is handled at an `ErrorBoundary`, ancestor server middleware
+receives the resulting response from `await next()`.
 
-### Wire generated types
+Use `allowedActionOrigins` to permit UI-route submissions from trusted external
+origins. Failed origin checks return HTTP 400. Validation uses the host in the
+adapter-constructed request URL; check that host and the configured allowed
+origins if legitimate mutations fail behind a reverse proxy.
 
-Generated sibling modules live under `.react-router/types`; include that tree and
-configure TypeScript `rootDirs`. Import `Route` from each route's
-`./+types/<route>` module.
+Set `nonce` on `<ServerRouter>` to supply a default to nonce-aware SSR
+components; an explicit component nonce takes precedence. Enable top-level
+`subResourceIntegrity` to generate browser-script integrity entries.
 
-```tsx
-import type { Route } from "./+types/product";
+## Routing, types, and observability
 
-export async function loader({ params }: Route.LoaderArgs) {
-  return { id: params.id };
-}
+In Framework Mode, `href()` checks configured patterns and parameter names.
+Choose concrete optional static segments and keep `?` on optional dynamic
+segments. Splat values preserve slash separators and encode each segment.
+`href()` and `generatePath()` leave `$ & + , ; = : @` literal but escape
+`/ ? # %`, whitespace, and non-ASCII characters in named parameters.
 
-export default function Product({ loaderData }: Route.ComponentProps) {
-  return <h1>{loaderData.id}</h1>;
-}
-```
+In Framework and Data Mode, `mask` selects the address displayed for a client
+navigation while `to` selects its route; a direct visit to the displayed URL
+loads that route on its own.
+`discover` and `prefetch` on `<Link>` and `<NavLink>` are Framework Mode only.
+`matchPath()` rejects patterns with more than 12 optional (`?`) markers.
 
-Run `react-router typegen && tsc` in CI and standalone checks. A fetcher generic is
-the producing function type, for example `useFetcher<typeof loader>()`.
+Await `flatRoutes()` before spreading it alongside explicit route entries.
+Custom dev servers calling Vite's `createServer()` with the React Router plugin
+keep route types current; use `react-router typegen --watch` for a standalone
+watcher. Check `navigation.state` to narrow the fields from `useNavigation()`.
 
-### Combine server and client data deliberately
+Use `onError` on `<RouterProvider>` or `<HydratedRouter>` for client errors.
+After awaiting server request, client navigation, or client fetcher
+instrumentation, read `result.meta?.url`, `result.meta?.pattern`, and
+`result.meta?.params`; server request results also expose `result.statusCode`
+when known.
 
-Under SSR, `loader` supplies server or prerender data and `clientLoader` handles
-later browser navigations. Call `serverLoader()` to combine them. Set
-`clientLoader.hydrate = true as const` when it must run before hydration and export
-`HydrateFallback` when the UI should wait.
+## Experimental React Server Components
 
-Client-only loaders hydrate implicitly. If a hydrating client loader has no fallback,
-its first value must match server-rendered data to avoid a hydration mismatch. A
-`clientAction` can wrap the server mutation through `serverAction()`.
+RSC support is experimental. In custom integrations, migrate
+`unstable_routeRSCServerRequest` from `fetchServer` to `serverResponse`.
+Pass the generated `clientVersion` to `unstable_matchRSCServerRequest` in a
+custom `entry.rsc.tsx` so lazy discovery can detect older clients and reload.
 
-### Understand prerender and SPA output
+Choose one export per client/server route pair: `default` or `ServerComponent`,
+`ErrorBoundary` or `ServerErrorBoundary`, `Layout` or `ServerLayout`, and
+`HydrateFallback` or `ServerHydrateFallback`. A Server Component can throw
+`data()`, a `Response`, or `redirect()` while rendering; a thrown response's
+body is omitted, so use `data()` when the boundary needs a payload.
 
-Use `prerender: true` for every static route or provide paths/a callback for selected
-routes. Parameterized routes need explicit values. With `ssr: false`, including `/`
-changes which file is the generic fallback; inspect generated `index.html` and
-`__spa-fallback.html`. SPA fallback paths require `clientLoader` rather than later
-server-loader revalidation.
-
-### Await router work
-
-Navigation, submission, fetcher load/submit, and revalidation APIs expose completion
-promises. POP navigations can also be awaited.
-
-```ts
-await navigate(-1);
-await fetcher.submit(formData, { method: "post" });
-```
-
-Use `fetcher.reset()` to return a fetcher to its initial idle state. Prefer
-`shouldCallHandler()` and `shouldRevalidateArgs` in custom `dataStrategy`
-implementations; `shouldLoad` is deprecated.
-
-## Middleware quick reference
-
-Route `middleware` wraps server document/data work; `clientMiddleware` wraps browser
-work. A middleware may call `next()` at most once. Omitting it automatically
-continues, which is useful for pre-handler setup. A server middleware that
-short-circuits may return `Response` or `data()`.
-
-Do not assume server middleware runs on every hydrated navigation: without a loader
-or action, no `.data` request is made. Add a loader returning `null` when the server
-middleware must run. Client middleware can run even without loaders.
-
-Errors after `next()` retain loader progress; errors before it may force selection of
-a higher error boundary whose loader data is available. Do not rely on catching
-downstream route errors around `next()` because boundary responses flow back through
-the middleware chain.
-
-## Security and observability quick reference
-
-Cross-origin UI-route actions are rejected by default. Configure only trusted
-`allowedActionOrigins`; `**` allows every domain. With reverse proxies, validate the
-host on the adapter-constructed request because that host drives origin checks.
-
-Pass a CSP nonce through `ServerRouter`, `Links`, `PrefetchPageLinks`, and `Scripts`
-as needed. Generated critical CSS, import maps, scripts, and module-preload links can
-inherit or receive it. Enable top-level `subResourceIntegrity` when SRI is required.
-
-Use stable `onError` on `RouterProvider` or `HydratedRouter` for client reporting.
-Group telemetry by normalized `url` and route `pattern`, and use outer
-instrumentation `result.meta` after matching completes.
-
-## RSC caution
-
-RSC support spans distinct Data Mode and Framework Mode APIs, with provisional
-surfaces. Confirm entry-point placement and route export semantics before adoption.
-In Framework Mode, client exports and `Server*` exports are independent; a
-`ServerComponent` does not implicitly make the error boundary, layout, or hydrate
-fallback server components.
-
-## Verification checklist
-
-- Confirm imports resolve from the intended package entry points.
-- Confirm config keys match the installed major and no removed flag remains.
-- Regenerate route types and run TypeScript with the generated tree included.
-- Exercise direct document loads, client navigation, actions, fetchers, and POPs.
-- Exercise hydration, prerendering, and SPA fallback paths when applicable.
-- Exercise middleware before and after `next()`, including error boundaries.
-- Exercise mutation requests behind the production proxy or adapter.
-- Verify CSP output in rendered HTML when nonces or SRI are enabled.
-- Treat provisional RSC and router-state APIs as version-sensitive.
+For custom RSC document rendering, generate a fresh nonce per request, pass it
+to `unstable_routeRSCServerRequest`, forward `renderHTML` options to the HTML
+renderer, pass `options.nonce` to `unstable_RSCStaticRouter`, and use the same
+nonce in the CSP header. See the RSC reference for complete entry examples.

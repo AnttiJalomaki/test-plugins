@@ -1,44 +1,73 @@
 # Vertical Datums and Geoids
 
-## EGM2008 height semantics
+## EGM2008 definitions, coefficients, and grid formats
 
-`EPSG:3855` identifies EGM2008 gravity-related height `H` in metres with an up axis. Its zero surface approximates mean sea level from EGM2008 applied to the WGS 84 ellipsoid, and it replaces EGM96 height `EPSG:5773`.
+### EGM2008 vertical CRS and export
 
-For WGS 84 ellipsoidal height `h` and EGM2008 geoid undulation `N`, preserve the sign convention:
+Use `EPSG:3855` for the gravity-related height axis, positive up in metres, with EGM2008 geoid datum `EPSG:1027`. Keep the CRS identifier or WKT when exchanging the definition because the PROJ.4 export `+vunits=m +no_defs +type=crs` drops the datum. [CRS definition](https://epsg.io/3855) · [PROJ.4 export](https://epsg.io/3855.proj4)
 
-```text
-H_EGM2008 = h_WGS84 - N
-h_WGS84 = H_EGM2008 + N
-```
+### EGM2008 coefficient limits
 
-The legacy PROJ.4 export for `EPSG:3855` is only `+vunits=m +no_defs +type=crs`. It identifies the vertical CRS but provides neither a geoid grid nor a height-correction operation.
+A coefficient reader for EGM2008 must handle the complete expansion through degree and order 2159, plus terms through degree 2190 with order capped at 2159. [EGM2008 coefficients](https://vdatum.noaa.gov/docs/datums.html#egm2008)
 
-Do not treat the EGM2008 zero surface as local tide-gauge mean sea level. Local mean sea level can differ from an equipotential surface by a metre or more.
+### EGM2008 raster formats
 
-## EGM2008 grid contract
+EGM2008 is available on 2.5′ and 1′ grids. The little-endian 1′ WGS 84 tide-free grid has 10,801 rows by 21,600 columns of four-byte IEEE floating-point undulations, and GeographicLib's PGM grids store quantized 16-bit integer samples. [Floating-point grid](https://www.eye4software.com/hydromagic/documentation/manual/utilities/egm2008-geoid/) · [PGM grids](https://en.wikipedia.org/wiki/Earth_Gravitational_Model#EGM2008)
 
-The 1-minute WGS 84 tide-free, small-endian grid `Und_min1x1_egm2008_isw=82_WGS84_TideFree_SE` has `10801` rows by `21600` columns of 4-byte IEEE floating-point undulations. Resolution, byte order, ellipsoid, and tide system are part of the contract, not interchangeable implementation details.
+### Regional EGM2008 files for Hydromagic
 
-EGM2008 is complete through spherical-harmonic degree and order 2159, with extra coefficients through degree 2190 and order 2159. Both 2.5-minute and 1-minute grids are available. A 16-bit PGM representation introduces up to about `0.3 mm` of quantization relative to floating-point grid data.
+Decompress `Und_min1x1_egm2008_isw=82_WGS84_TideFree_SE.gz` before opening the grid in `EGM2008Util`. Export up to 2° × 2° using negative coordinates for south and west, save the file under `/ProgramData/Hydromagic/Geoids/`, and add it in Manage Geoids. [EGM2008 utility](https://www.eye4software.com/hydromagic/documentation/manual/utilities/egm2008-geoid/)
 
-## Distinct EGM releases
+### EGM2008 operations for WGS 84 realizations
 
-- EGM84 is degree and order 180 with a 30-minute raster.
-- EGM96 is degree and order 360 with a 15-minute raster.
-- EGM2008 uses the higher-resolution model and grids described above.
+PROJ 9.6 adds EGM2008 grid operation records for individual WGS 84 realizations, so operation discovery can use the realization specified by the source CRS. [9.6.0 release notes](https://proj.org/en/stable/news.html#id96)
 
-Each release has its own EPSG vertical datum. Do not relabel EGM84 or EGM96 height as EGM2008 height merely because all are WGS 84 gravitational models.
+## Legacy global geoid models
 
-## NAVD 88 and NGVD 29
+### EGM96 grid in VDatum
 
-NAVD 88 is anchored by an adopted elevation at Point Rimouski and reports Helmert orthometric heights. NGVD 29 held 26 tide gauges fixed and reports normal orthometric heights.
+The documented VDatum transformation between EGM96 height and WGS 84 ellipsoidal height uses a worldwide 15′ geoid-height grid. [EGM96 transformation](https://vdatum.noaa.gov/docs/datums.html#egm1996)
 
-Their discrepancy is a gravity-related complex surface, not a constant offset or tilt. Neither datum is exactly local mean sea level or the idealized global geoid. Use an appropriate surface transformation.
+### Legacy EGM84 coefficients and grid
 
-## Tidal datums
+To reproduce heights tied to EGM84, use its normalized geopotential coefficients through degree and order 180 or its worldwide 30′ geoid-height interpolation grid. [EGM84 data](https://earth-info.nga.mil/index.php?dir=wgs84&action=wgs84#egm84-data-apps-wrap)
 
-Tidal datums such as MLLW, MLW, MHW, and MHHW are local surfaces tied to nearby monuments and reduced over a designated 19-year National Tidal Datum Epoch. They describe different statistics of the daily tide. Do not infer them from a horizontal datum or convert them to ellipsoidal or geoid height with a universal offset.
+## Ellipsoidal and regional physical heights
 
-## IGLD 85 and NAVD 88
+### Ellipsoidal heights in VDatum
 
-IGLD 85 and NAVD 88 share the Father’s Point reference zero and the same benchmark geopotential numbers. IGLD 85 publishes dynamic heights, while NAVD 88 publishes Helmert orthometric heights. The common reference does not make their reported values interchangeable.
+VDatum treats a 3D reference frame as the vertical datum for ellipsoidal heights. Its tutorial specifies the GRS 80 ellipsoid for 3D transformations. [Ellipsoidal datums](https://vdatum.noaa.gov/docs/datums.html#ellipsoidal) · [ITRF convention](https://vdatum.noaa.gov/docs/datums.html#itrf)
+
+### NAD83 ellipsoidal height to NAVD 88
+
+Use the applicable regional `GEOIDxx` model for the NAD83-to-NAVD 88 conversion and subtract its undulation from the NAD83 ellipsoidal height. The legacy GEOID06 model covers Alaska only. [Regional geoid models](https://vdatum.noaa.gov/docs/datums.html#geoid)
+
+### NGVD 29 to NAVD 88
+
+Use a location-dependent correction surface to convert NGVD 29 elevations to NAVD 88. The datum difference includes gravity-field variation beyond an offset and tilt, with normal orthometric heights in NGVD 29 and Helmert orthometric heights in NAVD 88. [Datum comparison](https://vdatum.noaa.gov/docs/datums.html#navd88)
+
+### IGLD 85 and NAVD 88 benchmark heights
+
+A benchmark has the same geopotential number in IGLD 85 and NAVD 88, which share the reference at Father's Point, Rimouski. IGLD 85 reports dynamic height and NAVD 88 reports Helmert orthometric height, so preserve the height type when exchanging values. [Great Lakes datum](https://vdatum.noaa.gov/docs/datums.html#igld85)
+
+### Canadian vertical references by epoch
+
+PROJ 9.8.0 adds support for MTM with CGVD2013 and UTM with CGVD28 at epochs 1997, 2002, and 2010. Select the epoch-specific vertical reference that matches the dataset. [9.8.0 release notes](https://proj.org/en/stable/news.html#id9)
+
+## Tidal chart references and epochs
+
+### Tidal references on U.S. charts
+
+U.S. nautical chart depths typically use Mean Lower Low Water (MLLW), and bridge clearances typically use Mean High Water (MHW). Check the reference for each measurement when combining chart data. [Chart datum guidance](https://vdatum.noaa.gov/docs/datums.html#whatdatum)
+
+### Tidal datum epochs
+
+The U.S. National Tidal Datum Epoch is a 19-year observation period identified by its start and end years. For a shorter station record, use simultaneous observations from a control tide station to derive equivalent datum values for that epoch. [Tidal epoch](https://vdatum.noaa.gov/docs/datums.html#tidal) · [Short-record adjustment](https://vdatum.noaa.gov/docs/datums.html#mllw)
+
+### Mean sea, tide, and diurnal levels
+
+Local Mean Sea Level averages hourly water heights over the epoch. Mean Tide Level is `(MHW + MLW) / 2` and Diurnal Tide Level is `(MHHW + MLLW) / 2`. [Local mean sea level](https://vdatum.noaa.gov/docs/datums.html#lmsl) · [Mean tide level](https://vdatum.noaa.gov/docs/datums.html#mtl) · [Diurnal tide level](https://vdatum.noaa.gov/docs/datums.html#dtl)
+
+### Low Water Datum for negligible tides
+
+Where periodic tide is negligible or its mean range is below 0.5 ft, the VDatum tutorial defines Low Water Datum as the observed local Mean Water Level minus 0.5 ft. [Low Water Datum](https://vdatum.noaa.gov/docs/datums.html#lwd)

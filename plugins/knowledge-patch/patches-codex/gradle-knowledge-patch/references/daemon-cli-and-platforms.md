@@ -1,10 +1,42 @@
 # Daemon, CLI, Wrapper, and Platforms
 
-## Daemon JVM selection
+## Security and runtime support
 
-### Auto-provision missing JVMs
+### Gradle 9.8 security update (2026-10-gradle-gradle-release-notes)
 
-Since `8.13.0`, Gradle can download a JDK when no installed JDK matches the Daemon JVM criteria. Apply Foojay resolver plugin 0.9.0 or a custom resolver, then run `updateDaemonJvm`:
+Upgrade from Gradle 9.8.0 to at least 9.8.1 for fixes to unauthenticated deserialization in worker-to-daemon and client-to-daemon communication. Gradle 9.8.1 also fixes repository disabling when an SSL connection cannot be established. [Gradle 9.8.1 release](https://github.com/gradle/gradle/releases/tag/v9.8.1)
+
+### Java 26 support (9.4.0)
+
+Gradle supports Java 26 for both the daemon JVM and Java toolchains.
+
+### Java 27 support (2026-09-gradle-gradle-release-notes)
+
+Gradle 9.8.0 adds support for Java 27.
+
+### Windows on ARM (9.2.0)
+
+Gradle supports running builds on Windows ARM64 (AArch64), including in virtual machines. Both the default console mode and `--console=rich` use plain output on this platform.
+
+### Startup on `arm32v7`, `ppc64le`, and `s390x` (9.2.1)
+
+Gradle 9.2.1 restores startup on these architectures after a console regression in 9.2.0. [Gradle issue #35521](https://github.com/gradle/gradle/issues/35521)
+
+### Packaged Java toolchains on Debian and Ubuntu (2026-10-gradle-gradle-release-notes)
+
+Gradle 9.8.1 fixes a regression in 9.8.0 that reported valid Java toolchains as invalid on Debian and Ubuntu systems using packaged JDKs. [Gradle issue #39358](https://github.com/gradle/gradle/issues/39358)
+
+### Out-of-memory regression after upgrading (9.5.1)
+
+Gradle 9.5.1 fixes an out-of-memory regression that could affect builds upgraded from 9.4.1 to 9.5.0. [Gradle issue #37753](https://github.com/gradle/gradle/issues/37753)
+
+## Daemon criteria and Java toolchains
+
+### Daemon JVM provisioning and stable criteria
+
+(8.13.0)
+
+With a toolchain resolver configured in `settings.gradle.kts`, `updateDaemonJvm` records per-platform `toolchainUrl.<OS>.<ARCH>` entries in `gradle/gradle-daemon-jvm.properties`. Gradle uses those URLs to download a daemon JDK when no local installation matches the criteria.
 
 ```kotlin
 plugins {
@@ -12,17 +44,21 @@ plugins {
 }
 ```
 
-```text
-./gradlew updateDaemonJvm --jvm-version=17 --jvm-vendor=adoptium
+```sh
+./gradlew updateDaemonJvm --jvm-version=17
 ```
 
-The resulting `gradle/gradle-daemon-jvm.properties` records requested vendor and version criteria plus per-platform download URLs.
+(9.2.0)
 
-### Native Image-capable toolchains
+Daemon JVM criteria are now stable, and using them no longer emits an incubation warning.
 
-Since `8.14.0`, Java and Daemon JVM toolchain selection can require a JDK that provides GraalVM Native Image:
+### Native Image-capable Java toolchains (8.14)
 
-```kotlin
+Set `nativeImageCapable` to require a JDK with GraalVM Native Image support. Daemon toolchain selection also supports this criterion.
+
+```groovy
+plugins { id 'java' }
+
 java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(21)
@@ -31,167 +67,181 @@ java {
 }
 ```
 
-### Stable daemon toolchains
+### `JAVA_HOME` in toolchain auto-detection (9.0.0-update-2)
 
-Since `9.2.0`, daemon toolchains are stable and covered by Gradle's backward-compatibility guarantees. Daemon JVM criteria no longer emit an incubation warning.
+The JDK at `JAVA_HOME` is now a candidate for Java toolchain auto-detection, including in IDE builds. Toolchain detection also honors environment variables supplied through the Tooling API’s `LongRunningOperation.setEnvironmentVariables(...)`.
 
-### Runtime compatibility
+### Daemon JVM mismatch diagnostics (9.5.0)
 
-The Gradle 9 daemon needs Java 17 or newer. Compilation, tests, and workers may still use older target toolchains. Since `9.0.0`, Java toolchain auto-detection includes the JDK referenced by `JAVA_HOME`.
+Run the build with `--info` to see why Gradle rejected an existing daemon with an incompatible JVM. The log shows the requested and actual JVM contexts.
 
-Gradle `9.1.0` can run its daemon on Java 25 and use Java 25 toolchains. Tooling API clients on Java 25 must enable native access at startup because the API uses JNI; third-party tool compatibility can lag.
+### Daemon bind address (9.5.0)
 
-Gradle `9.4.0` adds Java 26 support for both the daemon and toolchains. Check third-party tools separately.
+Set `GRADLE_DAEMON_BIND_ADDRESS` to bypass address auto-detection for client-to-daemon and daemon-to-daemon communication.
 
-## Daemon networking and cleanup
-
-### Bind a specific address
-
-Since `9.5.0`, `GRADLE_DAEMON_BIND_ADDRESS` bypasses address auto-detection and selects the address used for client-daemon and cross-daemon communication:
-
-```text
+```sh
 GRADLE_DAEMON_BIND_ADDRESS=192.168.1.10 ./gradlew build
 ```
 
-Use it on multi-interface hosts and networks where automatic selection is unsuitable.
+### Daemon log retention (9.4.0)
 
-### Log retention
+On shutdown, the daemon automatically deletes daemon logs older than 14 days.
 
-Since `9.4.0`, daemon logs older than 14 days are removed automatically when the daemon shuts down.
+## Wrapper upgrades, downloads, and release lookup
 
-## Wrapper version selection
+### Partial Wrapper versions (9.0.0-update-2)
 
-Since `9.0.0`, the Wrapper accepts major and major/minor selectors and resolves the latest matching release:
+Run the `wrapper` task with Gradle 9.0.0 or later to resolve a partial version to the latest release on that line. A major version selects across minor and patch releases, and a major-minor version selects within that minor line.
 
-```text
+```sh
 ./gradlew wrapper --gradle-version=9
 ./gradlew wrapper --gradle-version=9.1
 ```
 
-This interpretation applies to Gradle 9 or newer. Pre-9 values such as `8.12` are already exact historical versions.
+The `--gradle-version` option also accepts the `milestone` label.
 
-## Wrapper network behavior
+### Wrapper settings on upgrade (2026-11-gradle-gradle-release-notes)
 
-### Bearer authentication
+Starting with Gradle 9.9, the `wrapper` task preserves existing Wrapper settings when updating the Gradle version.
 
-Since `9.4.0`, Wrapper distribution downloads accept bearer tokens supplied through system properties. Bearer credentials take priority over Basic credentials. Restrict both authentication types per host so credentials are not sent to unintended servers.
+### Wrapper download retries (9.5.0)
 
-### Retries and backoff
-
-Since `9.5.0`, retries remain disabled by default but can be enabled in `gradle-wrapper.properties`. `retryBackOffMs` is the initial delay and doubles after each failed attempt:
+Distribution download retries are disabled by default. In `gradle/wrapper/gradle-wrapper.properties`, set `retries` to the maximum number of retry attempts and `retryBackOffMs` to the initial delay in milliseconds. The delay doubles on successive failures.
 
 ```properties
 retries=3
 retryBackOffMs=1000
 ```
 
-### Network timeout API
+### Wrapper download authentication (9.4.0)
 
-Since `9.6.1`, `Wrapper.getNetworkTimeout()` is stable rather than incubating and is covered by Gradle's backward-compatibility guarantees.
+The Wrapper accepts Bearer tokens from system properties for distribution downloads and gives them precedence over Basic credentials. Both authentication methods support host-specific credentials.
 
-## Console and unattended execution
+### Stable Wrapper network timeout API (9.6.0)
 
-### Colored plain console
+`Wrapper.getNetworkTimeout()` is now stable and covered by Gradle's backward compatibility policy.
 
-Since `9.1.0`, `--console=colored` adds color without rich-console features such as progress bars:
+### Distribution ZIP signatures (9.3.0)
 
-```text
-./gradlew build --console=colored
+Every distribution ZIP now has a detached ASCII-armored PGP signature (`.asc`) alongside its `.sha256` checksum. Use the published signing key to verify the downloaded ZIP against its signature. [Gradle signing keys](https://gradle.org/keys/)
+
+### Gradle source downloads from mirrors (9.4.1)
+
+Gradle 9.4.1 fixes the hardcoded `services.gradle.org` URL in `SourceDistributionProvider` that could send Gradle source downloads to the public host in builds using a distribution mirror. [Gradle issue #27863](https://github.com/gradle/gradle/issues/27863)
+
+### Semantic Versioning and compatibility (9.0.0)
+
+Gradle uses `MAJOR.MINOR.PATCH` from 9.0.0 onward. Version parsers that also consume older releases or their backports still need to accept legacy identifiers such as `8.5`. Internal APIs and `@Incubating` features can change in minor releases.
+
+### Major-version release lookup (9.0.0)
+
+Release automation can query Gradle’s version service for all versions on a major line.
+
+```sh
+curl https://services.gradle.org/versions/9
 ```
 
-### Disable color only
+## Task and project inspection
 
-Since `9.6.1`, a non-empty `NO_COLOR` environment variable suppresses color but retains other styling and rich-console behavior such as progress bars and animations:
+### Task graph inspection and stability
 
-```text
-NO_COLOR=1 ./gradlew build
+(9.1.0)
+
+Run `./gradlew build --task-graph` to print a dependency tree and skip task execution. This incubating option identifies disabled tasks, finalizers, and tasks from included builds.
+
+(9.4.0)
+
+`--task-graph` is now stable and covered by Gradle's backward compatibility policy.
+
+### Task provenance (9.5.0)
+
+`help --task` shows the build script, settings script, or plugin that registered the task. Use `tasks --provenance` to see registration sources in the task list. Gradle also includes provenance in task failure messages where the failure is outside verification.
+
+```sh
+./gradlew help --task assemble
+./gradlew tasks --provenance
 ```
 
-### Disable all prompts
+### Project directories in the `projects` report (9.1.0)
 
-Since `9.6.1`, use `--non-interactive` for unattended builds or persist the setting with a Gradle property:
+Run `./gradlew projects` to see the root project directory and how subproject paths map to directories relative to that root, including subprojects with custom locations.
 
-```text
-./gradlew --non-interactive build
+### Project report lifecycle (9.4.1)
+
+Gradle 9.4.1 fixes the `Incorrect lifecycle state` failure that could occur when running `./gradlew projects`. [Gradle issue #37045](https://github.com/gradle/gradle/issues/37045)
+
+### Composite build dry runs (9.1.0)
+
+`--dry-run` now skips scheduled tasks in included builds. Included builds can still run tasks as part of configuration.
+
+## Console, file watching, and Build Scans
+
+### Non-interactive execution (9.6.0)
+
+Pass `--non-interactive` to disable all interactive console prompts in CI or scripts.
+
+```sh
+./gradlew build --non-interactive
 ```
+
+### Persistent non-interactive mode (9.6.1)
+
+Set `org.gradle.console.interactive=false` in `gradle.properties` to disable interactive console prompts for builds that use that file. [Gradle issue #38270](https://github.com/gradle/gradle/issues/38270)
 
 ```properties
 org.gradle.console.interactive=false
 ```
 
-## Inspection and dry runs
+### Colored plain console (9.1.0)
 
-### Task graph
+Run `./gradlew build --console=colored` for plain logs with color highlighting.
 
-Since `9.1.0`, the incubating `--task-graph` option prints requested tasks and dependencies without executing them:
+### `NO_COLOR` support (9.6.0)
 
-```text
-./gradlew root r2 --task-graph
+Set `NO_COLOR` to any non-empty value to suppress console colors while retaining other styling and rich console features such as progress bars.
+
+```sh
+NO_COLOR=1 ./gradlew build
 ```
 
-### Composite builds
+### Terminal progress after interruption (9.4.1)
 
-Since `9.1.0`, `--dry-run` also prevents execution-phase tasks in included builds from running. Tasks invoked by included-build configuration logic may still execute during configuration.
+Gradle clears the native terminal progress bar when interrupted with `SIGINT`. [Gradle issue #37022](https://github.com/gradle/gradle/issues/37022)
 
-### Project locations
+### File watching with a custom project cache (9.7.1)
 
-Since `9.1.0`, the Project Report prints each project's physical filesystem location beside its logical build path. Use it to diagnose non-standard project layouts.
+File system watching works with `--project-cache-dir` or `org.gradle.projectcachedir`, even when the cache directory is on a file system that cannot be watched.
 
-### Task provenance
-
-Since `9.5.0`, failures from non-verification tasks identify the build script, settings script, or plugin that registered the task. `help --task` includes the same provenance, and task listings expose it on request:
-
-```text
-./gradlew tasks --provenance
-```
-
-## Project creation and Build Scans
-
-### Initialize into a target directory
-
-Since `9.5.0`, `init --into` creates the target directory when necessary and generates the project there:
-
-```text
-gradle init --type java-application --into my-new-project
-```
-
-### Publish without project configuration
-
-Since `9.5.0`, `--develocity-url` publishes a Build Scan to a selected Develocity server without project configuration:
-
-```text
-./gradlew --develocity-url https://develocity.example.com build
-```
-
-## Platform behavior
-
-### Windows ARM64
-
-Since `9.2.0`, Gradle runs on Windows ARM64/AArch64, including Windows virtual machines hosted on ARM. The rich console is unavailable, so default console selection and `--console=rich` fall back to plain output.
-
-### File watching with a custom project cache
-
-Since `9.7.0`, file system watching works when `--project-cache-dir` or `org.gradle.projectcachedir` moves project state elsewhere, even if the target file system does not itself support watching:
-
-```text
+```sh
 ./gradlew build --watch-fs --project-cache-dir /custom/path
 ```
 
-## Patch-level guard for the 9.7 line
+### Build Scan server from the command line (9.5.0)
 
-If upgrading into the Gradle 9.7 line, use `9.7.1` rather than `9.7.0`. It restores compatibility for:
+Pass `--develocity-url` to publish a Build Scan to a specified Develocity server for that invocation.
 
-- `BaseExecSpec` streams
-- Failed-test diff formatting
-- KAPT classpath isolation from bundled ANTLR
-- Existing `Transformer` implementations
-- Explicit-classpath Ant tasks
-- Kotlin DSL `@Option` annotation arguments
+```sh
+./gradlew --develocity-url https://develocity.example.com build
+```
 
-## Operational checklist
+## Project initialization
 
-- Keep launcher JVM, daemon JVM, and compile/test toolchains conceptually separate.
-- Commit daemon criteria generated by `updateDaemonJvm` when builds need repeatable cross-platform selection.
-- Scope Wrapper credentials by host and test retry behavior against transient failures.
-- Use `--non-interactive` in automation that must never wait for input.
-- Verify console fallback on Windows ARM64 and file watching when relocating project cache state.
+### Target directory for `gradle init` (9.5.0)
+
+Pass `--into` to initialize a project in a target directory. Gradle creates the directory if needed.
+
+```sh
+gradle init --type java-application --into my-new-project
+```
+
+### Maven conversion dependency scope (7.6.5)
+
+When `init` converts a Maven build, it maps Maven compile-time dependencies to Gradle's `api` configuration so those dependencies are available when downstream projects compile.
+
+### Generated convention plugin location (7.6.5)
+
+When you opt into incubating features in `gradle init`, the generated convention plugins live in `build-logic`.
+
+### Test dependency in generated Kotlin projects (9.1.0)
+
+`gradle init` now uses `org.jetbrains.kotlin:kotlin-test` in generated Kotlin builds. The configured test runner selects the framework variant, such as JUnit 5, JUnit 4, or TestNG.

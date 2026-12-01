@@ -1,147 +1,245 @@
 # Web, Assets, and Storage
 
-## Browser version guards
+## Requests, routing, and controller responses
 
-Rails 7.2 (`7.2`) provides `allow_browser`. It blocks matched browser families below the requested versions while allowing unknown browsers and clients without a user-agent. A blocked request receives `public/406-unsupported-browser.html` with status 406.
+### Browser version guards
 
-New applications place the guard in `ApplicationController`. Scope it with `only:` or `except:` when needed:
+(7.2)
 
-```ruby
-allow_browser versions: :modern
-allow_browser versions: { safari: 16.4, firefox: 121, ie: false }
-allow_browser versions: { chrome: 119 }, only: :show
-```
-
-## Query parsing and redirects
-
-Rails 8.1 (`8.1`) preserves a leading `[` in a root query key and no longer treats semicolons as pair separators. Remove reliance on `config.action_dispatch.ignore_leading_brackets`.
+New applications set `allow_browser versions: :modern` in `ApplicationController`, and custom guards accept a hash of per-browser minimum versions or `false` to block a browser. The guard allows unknown browsers and requests without a User-Agent header and serves `public/406-unsupported-browser.html` with HTTP 406 for blocked requests.
 
 ```ruby
-ActionDispatch::ParamBuilder.from_query_string("[foo]=bar")
-# => { "[foo]" => "bar" }
-
-ActionDispatch::QueryParser.each_pair("foo=bar;baz=quux").to_a
-# => [["foo", "bar;baz=quux"]]
-```
-
-New applications enable verbose redirect logs in development. Existing applications can set `config.action_dispatch.verbose_redirect_logs = true`.
-
-## Markdown responses
-
-Controllers can negotiate `.md` and render an object through its `to_markdown` method with `render markdown:` (`8.1-guide`):
-
-```ruby
-respond_to do |format|
-  format.html
-  format.md { render markdown: @page }
+class MessagesController < ApplicationController
+  allow_browser versions: { safari: 16.4, ie: false }, only: :show
 end
 ```
 
-## Propshaft load paths and digests
+### Query-string parsing and redirects
 
-Propshaft copies every asset under `config.assets.paths` into `public/assets` during precompilation (`8.0-guide`), not only assets referenced by bundles. Exclude compiler-only input directories by full path:
+(8.1)
+
+Leading brackets are preserved in parameter names (`[foo][bar]=baz` becomes `{ "[foo]" => { "bar" => "baz" } }`). Only `&` separates query parameters, and `config.action_dispatch.ignore_leading_brackets` is deprecated. New apps enable verbose development redirect logs, which existing apps can enable with `config.action_dispatch.verbose_redirect_logs = true` in `config/environments/development.rb`.
+
+### Unknown HTTP methods
+
+(2026-09-rails-rails-release-notes)
+
+Rails 7.2.4 maps `ActionController::UnknownHttpMethod` to HTTP 405 Method Not Allowed.
+
+### Controller actions with leading underscores
+
+(8.1.1)
+
+Public controller methods whose names begin with `_` can serve as actions again. For example, `get "/reports/preview", to: "reports#_preview"` can route to `ReportsController#_preview`.
+
+### Blank optional route segments
+
+(2026-09-rails-rails-release-notes)
+
+`url_for` omits optional route segments whose value is a blank string, just as it does for `nil`. Required segments retain their existing handling.
+
+### Lazy loading of mounted route helpers
+
+(2026-09-rails-rails-release-notes)
+
+Calling `main_app` or an engine’s mounted route proxy triggers route drawing on first use. Check `Rails.application.routes_reloader.loaded` to see whether routes have been loaded.
+
+### Markdown responses
+
+(8.1-guide)
+
+Use `format.md` in `respond_to` to handle Markdown requests. `render markdown:` can take an object whose `to_markdown` method returns the response body.
 
 ```ruby
-config.assets.excluded_paths << Rails.root.join("app/assets/stylesheets")
+class Page < ApplicationRecord
+  def to_markdown
+    body
+  end
+end
+
+class PagesController < ApplicationController
+  def show
+    page = Page.find(params[:id])
+    respond_to do |format|
+      format.md { render markdown: page }
+    end
+  end
+end
 ```
 
-Name a file that must retain its existing digest with the `-[digest].digested.<extension>` suffix.
+## Streaming responses and Action Cable
 
-## Propshaft Subresource Integrity
+### Live streaming execution state
 
-Configure SHA-256, SHA-384, or SHA-512 and opt individual helpers into SRI with `integrity: true`:
+(8.1)
 
-```ruby
-config.assets.integrity_hash_algorithm = "sha384"
-```
+Since 8.1.2, set `config.action_controller.live_streaming_excluded_keys = [:active_record_connected_to_stack]` to give the `ActionController::Live` streaming thread its own database role and shard context. By default the streaming thread shares all execution-state keys from the parent thread.
+
+### Action Controller Live load hook
+
+(2026-09-rails-rails-release-notes)
+
+Register streaming extensions with `ActiveSupport.on_load(:action_controller_live) { ... }` to apply them when `ActionController::Live` loads.
+
+### Copying IO to a response stream
+
+(2026-09-rails-rails-release-notes)
+
+`IO.copy_stream(source_io, response.stream)` works with both ordinary response buffers and `ActionController::Live` streams. Their `write` methods return the number of bytes accepted.
+
+### Redis 6 client support in Action Cable
+
+(2026-09-rails-rails-release-notes)
+
+The Action Cable Redis subscription adapter supports version 6 of the `redis` gem.
+
+## Templates, forms, and HTML safety
+
+### Multiline strict locals
+
+(2026-09-rails-rails-release-notes)
+
+Rails 7.2.4 accepts a strict-locals declaration split across lines in an ERB template.
 
 ```erb
-<%= stylesheet_link_tag "application", integrity: true %>
-<%= javascript_include_tag "application", integrity: true %>
+<%# locals: (title:,
+              subtitle: nil) %>
 ```
 
-Production helpers omit integrity hashes over plain HTTP. `stylesheet_link_tag :all` selects every stylesheet; `:app` selects only stylesheets under `app/assets`.
+### Autocomplete on hidden form-builder fields
 
-## Declarative Turbo morph refreshes
+(8.1.1)
 
-Turbo recognizes rendering the current page again as a page refresh (`hotwire-morphing`). By default it replaces the body and resets scrolling. Page directives can morph only changed DOM and preserve both horizontal and vertical scroll:
+With `config.action_view.remove_hidden_field_autocomplete = true`, calls such as `form.hidden_field :draft_id` now omit Rails’ default `autocomplete="off"` attribute.
+
+### HTML safety of `SafeBuffer#%`
+
+(7.2.3.1)
+
+Formatting an unsafe `ActiveSupport::SafeBuffer` with `%` now preserves its unsafe status. The result still reports `html_safe?` as `false`.
+
+### Blank names in tag attributes
+
+(7.2.3.1)
+
+Action View tag helpers now omit attributes with blank names when rendering HTML.
+
+### Generated PWA templates
+
+(7.2)
+
+New applications generate manifest and service worker templates under `app/views/pwa` that can render dynamically with ERB. The generated routes file defines their routes at the application root.
+
+## Propshaft assets and integrity
+
+### Propshaft asset URLs in JavaScript
+
+(8.0-guide)
+
+Use `RAILS_ASSET_URL` inside JavaScript processed by Propshaft to resolve a logical asset path to its digested URL.
+
+```js
+const iconUrl = RAILS_ASSET_URL("/icons/trash.svg");
+```
+
+### Propshaft pre-digested filenames
+
+(8.0-guide)
+
+Name an already fingerprinted file `bundle-abc12345.digested.js` to keep its filename through precompilation. This lets a bundle and its source map preserve their references to each other.
+
+### Propshaft subresource integrity
+
+(8.0-guide)
+
+Set `config.assets.integrity_hash_algorithm = "sha384"` and pass `integrity: true` to `stylesheet_link_tag` or `javascript_include_tag`. Propshaft also accepts `sha256` and `sha512`, and omits the generated hashes on production HTTP responses.
+
+```erb
+<%= stylesheet_link_tag :app, integrity: true %>
+```
+
+`:app` includes stylesheets under `app/assets`. Use `:all` to include stylesheets across the load path.
+
+## Turbo morphing and refresh broadcasts
+
+### Morphing source-backed frames
+
+(hotwire-morphing)
+
+During a morphing page refresh, Turbo reloads a frame marked `refresh="morph"` from its `src` and morphs the frame contents. This lets content fetched after the initial page render, such as a paginated list, refresh from its own endpoint.
 
 ```html
-<meta name="turbo-refresh-method" content="morph">
-<meta name="turbo-refresh-scroll" content="preserve">
+<turbo-frame id="results" src="/results?page=2" refresh="morph"></turbo-frame>
 ```
 
-## Morph-refreshable frames
+### Per-stream refresh settings
 
-A `src`-backed frame with `refresh="morph"` reloads on page refresh. It retains its current content until the response arrives, then morphs in the result. This keeps independently loaded regions such as pagination through a page morph.
+(hotwire-morphing)
 
-```html
-<turbo-frame id="results" src="/results?page=2" refresh="morph">
-</turbo-frame>
-```
-
-## Refresh streams and model broadcasts
-
-The `refresh` stream action reloads the page and may override the page's refresh method and scroll behavior. Consecutive broadcast refreshes are automatically debounced.
+A Turbo Stream with `action="refresh"` triggers a refresh of the current page. Set `method` to `morph` or `replace` and `scroll` to `preserve` or `reset` to control how that refresh renders and handles scroll position.
 
 ```html
 <turbo-stream action="refresh" method="morph" scroll="preserve"></turbo-stream>
 ```
 
-In Rails, pair `broadcasts_refreshes` with a normal stream subscription instead of broadcasting a DOM operation for every change:
+### Debounced refresh broadcasts
+
+(hotwire-morphing)
+
+Declare `broadcasts_refreshes` on a model and subscribe to the record with `turbo_stream_from`. Changes to an associated record can trigger the parent's refresh broadcast through `touch: true`, and consecutive refresh broadcasts are debounced so that only the last signal in a burst reaches subscribers.
 
 ```ruby
-class Calendar < ApplicationRecord
+class Board < ApplicationRecord
   broadcasts_refreshes
+end
+
+class Card < ApplicationRecord
+  belongs_to :board, touch: true
 end
 ```
 
 ```erb
-<%= turbo_stream_from @calendar %>
+<%= turbo_stream_from @board %>
 ```
 
-## Isolated execution state for live streams
+## Active Storage uploads, serving, and credentials
 
-`ActionController::Live` shares execution state with its worker thread by default (`8.1`). Exclude selected keys when streaming work must establish independent state, such as its own Active Record connection context:
+### Direct-upload metadata filtering
 
-```ruby
-config.action_controller.live_streaming_excluded_keys = [
-  :active_record_connected_to_stack
-]
-```
+(7.2.3.1)
 
-## Active Storage range and disk-key hardening
+Active Storage filters client-supplied blob metadata when creating direct uploads. Set application-controlled metadata on the server.
 
-Active Storage accepts one byte range per request and limits a requested range to 100 MB by default (`8.1`). `DiskService#path_for` consistently raises `InvalidKeyError` for dot segments, invalid keys, and paths outside the service root. `delete_prefixed` treats glob metacharacters literally rather than expanding them.
+### Blob byte ranges and disk storage keys
 
-## GCS IAM authorization
+(7.2.3.1; 8.1)
 
-GCS URL signing through IAM again uses application default credentials (`8.1`). Set authorization on Active Storage's memoized IAM client when impersonation is required without altering other Google API clients:
+Applications can configure the maximum size of a byte range that Active Storage streams for a blob (7.2.3.1). Rails 8.1.2.1 accepts a single byte range per request and defaults to a 100 MB limit on blob ranges (8.1).
 
-```ruby
-ActiveStorage::Blob.service.iam_client.authorization =
-  Google::Auth::ImpersonatedServiceAccountCredentials.new(options)
-```
+Disk storage keys containing null bytes or incompatible encodings consistently raise `InvalidKeyError`. `DiskController` catches that exception and returns an HTTP error response (7.2.3.1).
 
-## Active Storage libvips security hardening
+Disk keys containing dot segments or resolving outside the storage root raise `InvalidKeyError`, and `DiskService#delete_prefixed` treats glob characters literally (Rails 8.1.2.1; batch 8.1).
 
-The security batch `7.2.3.2-8.1.3.1-security` applies to Rails 7.2.3.2, 8.0.5.1, and 8.1.3.1. These releases call `Vips.block_untrusted(true)` at boot, disabling loaders and savers that libvips marks unfuzzed or untrusted.
+### GCS IAM authorization
 
-When ruby-vips is installed, Active Storage requires libvips 8.13 or newer and ruby-vips 2.2.1 or newer. Older versions raise `RuntimeError` during boot.
+(8.1)
 
-The block changes image handling as follows:
+Rails 8.1.2 restores Application Default Credentials for GCS IAM URL signing. Set `ActiveStorage::Blob.service.iam_client.authorization = credentials` to supply credentials scoped to Active Storage's GCS IAM client.
 
-- Variant transformation of BMP, ICO, and PSD inputs raises `Vips::Error`.
-- Output to unfuzzed formats such as FITS or JXL, or to any format delegated to ImageMagick, raises `Vips::Error`.
-- Analysis of those inputs, plus SVG, JPEG XL, JPEG 2000, and Netpbm, no longer records dimensions.
-- Attaching, storing, and downloading remain unchanged.
+### Attachment proxy JSON
 
-If affected attachments should never be transformed, remove their MIME types from the variable-content list:
+(2026-09-rails-rails-release-notes)
 
-```ruby
-Rails.application.config.active_storage.variable_content_types -= %w[
-  image/bmp image/vnd.microsoft.icon image/vnd.adobe.photoshop
-]
-```
+A `has_one_attached` proxy’s `as_json` returns the attachment record’s JSON or `nil` when empty. A `has_many_attached` proxy returns an array of attachment records’ JSON.
 
-MiniMagick attachment processing itself is unchanged. However, the restrictions and version checks apply process-wide whenever ruby-vips is installed. A MiniMagick-only application can remove ruby-vips to avoid both.
+## Image processing formats and dependencies
+
+### libvips restrictions and backend dependencies
+
+(8.1; 7.2.3.2-8.1.3.1-security; 2026-09-rails-rails-release-notes)
+
+Rails 8.1.3.1 blocks libvips loaders and savers marked untrusted, so variants of BMP, ICO, and PSD attachments can raise `Vips::Error`. Remove the affected MIME types from `config.active_storage.variable_content_types` to skip variant generation for them. If ruby-vips is installed, boot requires libvips 8.13+ and ruby-vips 2.2.1+ (8.1).
+
+Rails 7.2.3.2 and 8.0.5.1 also apply the libvips restrictions process-wide at boot whenever `ruby-vips` is installed, even when `:mini_magick` handles variants. With libvips, image analysis omits `width` and `height` for formats such as BMP, ICO, PSD, SVG, JPEG XL, JPEG 2000, and Netpbm, and variant output that needs a blocked saver, such as FITS, JXL, or a format delegated to ImageMagick, raises `Vips::Error` (7.2.3.2-8.1.3.1-security).
+
+With `image_processing` 2.x, install `ruby-vips` for Vips or `mini_magick` for MiniMagick. These dependencies are optional in the gem, and Rails 8.1.4 warns at boot if the configured backend gem is missing (2026-09-rails-rails-release-notes).

@@ -1,59 +1,61 @@
 # EAS Updates and Distribution
 
-## Hermes bytecode diffs
+## Publishing updates and bytecode patches
 
-EAS Update and `expo-updates` can send binary diffs instead of full Hermes bytecode.
+### EAS Update environment is required (SDK 55)
 
-In batch `55`, this behavior is opt-in:
+Pass `--environment` on every `eas update` invocation, including CI. For example, `eas update --environment production` selects the production environment.
 
-```json
-{
-  "expo": {
-    "updates": {
-      "enableBsdiffPatchSupport": true
-    }
-  }
-}
-```
+### Hermes bytecode patches (SDK 55)
 
-Equivalent native configuration is supported.
+Set `expo.updates.enableBsdiffPatchSupport` to `true` in the app config to let `expo-updates` apply bytecode patches to the installed Hermes bundle. The EAS Update Details page shows patch availability for each platform in a published update group.
 
-In batch `56`, bytecode diffs are enabled by default. Opt out with:
+### Bytecode patches are on by default (SDK 56)
 
-```json
-{
-  "expo": {
-    "updates": {
-      "enableBsdiffPatchSupport": false
-    }
-  }
-}
-```
+EAS Update bytecode diffing is now enabled by default. To opt out, set `expo.updates.enableBsdiffPatchSupport` to `false` in app config.
 
-Pin the setting when deterministic rollout behavior across SDK upgrades matters.
+## Project templates and Expo Go distribution
 
-## EAS Build behavior
+### SDK 55 project template and Expo Go (SDK 55)
 
-SDK 55 EAS Build defaults to Xcode 26.2. SDK 56 requires Xcode 26.4 and uses prebuilt iOS XCFrameworks for complex Expo modules. Put `EXPO_USE_PRECOMPILED_MODULES=0` in the EAS environment when source builds are required.
+At release, the default template and store versions of Expo Go stayed on SDK 54, so use `npx create-expo-app@latest --template default@sdk-55` for the template with `src/app` routes and native tabs. During the rollout, get SDK 55 Expo Go from Expo CLI on Android or TestFlight on iOS, where `eas go` can build and upload a copy to your own TestFlight team.
 
-EAS prebuilds major community libraries and reports per-step `xcodebuild` and Gradle timings. Use those timings to distinguish dependency compilation from application compilation.
+### Expo Go availability (SDK 56)
 
-`eas update` requires `--environment <name>`, including in CI.
+At release, install the SDK 56 Expo Go build through Expo CLI on Android or through the external TestFlight beta on iOS. [SDK 56 Expo Go for iOS](https://testflight.apple.com/join/GZJxxfUU)
 
-## Convex integration
+### Expo Go availability (SDK 58; 2026-10-expo-release-notes)
 
-Run:
+At launch, the SDK 58 Expo Go builds for the App Store and Google Play were scheduled to arrive within a few weeks. [Expo Go release notes](https://expo.dev/changelog/sdk-58#expo-go)
 
-```sh
-eas integrations:convex:connect
-```
+## Build services and backend integration
 
-The command installs and provisions Convex, links a development deployment, writes `CONVEX_DEPLOY_KEY` and `EXPO_PUBLIC_CONVEX_URL` to `.env.local`, and creates `EXPO_PUBLIC_CONVEX_URL` in the Production, Preview, and Development EAS environments.
+### EAS integration with Convex (SDK 56)
 
-Review generated secrets and environment selection before deploying.
+Run `eas integrations:convex:connect` to install `convex` and provision or link a Convex project with a development deployment. The command writes `CONVEX_DEPLOY_KEY` and `EXPO_PUBLIC_CONVEX_URL` to `.env.local` and sets `EXPO_PUBLIC_CONVEX_URL` in the Production, Preview, and Development EAS environments.
 
-## Expo Go distribution and native limitations
+### EAS native build diagnostics (SDK 56)
 
-SDK 56 Expo Go is not distributed through the mobile app stores. Expo CLI can install it directly on Android. On iOS, use the external TestFlight beta or create an `eas go` build and upload it to the application's TestFlight team.
+The EAS Build dashboard shows per-step timings for `xcodebuild` and Gradle, including Xcode compile metrics by module and Gradle task execution times.
 
-Do not treat Expo Go as a complete native-integration test. Android push notifications require a development build, and `expo-av` is absent from Expo Go.
+## Expo MCP authorization and actions
+
+### Expo MCP connector setup (2026-08-13)
+
+Choose **Connect** in the [Expo connector directory entry](https://claude.ai/directory/connectors/expo) and sign in once with your Expo account. The same authorization works across the linked platform's Desktop, web, mobile, Cowork, and Code clients.
+
+### Team approval and plan limits (2026-08-13)
+
+If a Team plan shows **Request** in place of **Connect**, use it to ask an admin to enable the connector for the organization. Expo includes MCP usage on the Free plan and gives paid plans higher limits, with one shared allowance per billing account.
+
+### Remote EAS and app store actions (2026-08-13)
+
+From the connector, including on mobile, you can start a production iOS build and check its status, submit the latest iOS build to TestFlight, or run a deploy workflow and inspect its logs. You can also read App Store reviews and Google Play ANRs, and preview an App Store review reply before it is posted publicly.
+
+### Expo MCP access to module actions and EAS diagnostics (SDK 55)
+
+Expo MCP can install module commands exposed in Expo CLI's `Shift+M` menu and query EAS build diagnostics. It can also retrieve TestFlight crashes and feedback when an App Store Connect key is associated with the Expo account.
+
+### Project and simulator tools (2026-08-13)
+
+With an Expo project open in a coding agent, the connector can search Expo docs and install version-compatible packages. Screenshots, tap automation, React Native DevTools, and the Expo Router sitemap require a dev server running alongside the simulator.

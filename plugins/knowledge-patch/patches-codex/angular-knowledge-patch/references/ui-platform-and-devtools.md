@@ -1,80 +1,108 @@
 # UI Libraries, Platform Data, and DevTools
 
-## Angular Aria
+Parenthetical labels identify source batches; version conditions in the text govern the guidance.
 
-`@angular/aria` supplies unstyled directives for keyboard interaction, ARIA
-attributes, focus management, screen-reader behavior, and right-to-left
-navigation while the application owns markup, styling, and business logic. It
-covers autocomplete, listbox, select, multiselect, combobox, menu, menubar,
-toolbar, accordion, tabs, tree, and grid. Install it with
-`npm install @angular/aria`. (`21-platform-guides`)
+## Platform compatibility
 
-```ts
-import {Component} from '@angular/core';
-import {Toolbar, ToolbarWidget} from '@angular/aria/toolbar';
+### Hammer.js integration removal (22.0.0)
 
-@Component({
-  selector: 'editor-toolbar',
-  imports: [Toolbar, ToolbarWidget],
-  template: `<div ngToolbar aria-label="Formatting">
-    <button ngToolbarWidget value="bold" #bold="ngToolbarWidget"
-            [aria-pressed]="bold.selected()">Bold</button>
-  </div>`,
-})
-export class EditorToolbar {}
-```
+Angular removed its Hammer.js integration. Applications that depended on Angular's Hammer-backed gesture events need to handle those gestures themselves. [Platform browser breaking change](https://github.com/angular/angular/releases/tag/v22.0.0-next.5)
 
-Angular Aria is stable in Angular 22, integrates with Signal Forms, and provides
-test harnesses for its interaction patterns (`22.0.0`).
+### Updated locale data (21.0.0)
 
-## Material theming and controls
+Angular updates its CLDR data from v41 to v47, so locale-sensitive date and currency formatting can change after the upgrade.
 
-Material 3 themes can be emitted with one `mat.theme` Sass mixin rather than
-separate core and component theme mixins. Component-specific `*-overrides`
-mixins replace selected design tokens without changing the rest of the theme.
-(`19.0.0`)
+### AngularJS compilation of downgraded components (2026-10-angular-core-release-notes)
 
-```scss
-html { @include mat.theme((color: (primary: mat.$violet-palette), density: 0)); }
-@include mat.sidenav-overrides(('content-background-color': purple));
-```
+In 22.2.4, AngularJS compilation for a downgraded component is limited to the template contents inside the component element. [Downgrade integration change](https://github.com/angular/angular/commit/ecaec13db4fde7ceb0104105ee356bf00596f3d6)
 
-Angular Material v19 includes an accessible time picker (`19.0.0`). `MatMenu`
-can serve as a right-click context menu through `matContextMenuTriggerFor`
-(`20.0.0`):
+## Accessible controls with Angular Aria
+
+### Angular Aria availability and patterns
+
+**Angular Aria preview patterns (21.0.0).**
+
+The developer preview of `@angular/aria` also includes directives for accordions, comboboxes, grids, listboxes, menus, tabs, and trees.
+
+**Stable Angular Aria (22).**
+
+`@angular/aria` is stable in v22 and supports Signal Forms. Test harnesses are available for the accessibility patterns. [Accordion testing](https://angular.dev/guide/aria/accordion#testing)
+
+### Angular Aria toolbar directives (21-platform-guides)
+
+Install `@angular/aria` and add `Toolbar`, `ToolbarWidget`, and `ToolbarWidgetGroup` from `@angular/aria/toolbar` to the component's `imports`. The directives handle keyboard navigation and focus in your markup. Export a widget as `ngToolbarWidget` and bind its `selected()` signal to `aria-pressed` for a toggle or `aria-checked` for a radio widget.
 
 ```html
-<div [matContextMenuTriggerFor]="menu">Right-click here</div>
-<mat-menu #menu="matMenu">...</mat-menu>
+<div ngToolbar aria-label="Text formatting">
+  <button type="button" ngToolbarWidget value="bold" #bold="ngToolbarWidget"
+          [aria-pressed]="bold.selected()">Bold</button>
+  <div ngToolbarWidgetGroup role="radiogroup" aria-label="Alignment">
+    <button type="button" ngToolbarWidget role="radio" value="left"
+            #left="ngToolbarWidget" [aria-checked]="left.selected()">Left</button>
+    <button type="button" ngToolbarWidget role="radio" value="center"
+            #center="ngToolbarWidget" [aria-checked]="center.selected()">Center</button>
+  </div>
+</div>
 ```
 
-Material honors `prefers-reduced-motion` automatically and exposes dependency
-injection control for disabling animations. `MatButton` and `MatAnchor` are
-combined, so consumers do not need both imports. (`20.0.0`)
+## Material and CDK theming, menus, and overlays
 
-Material system-token utility classes can apply Material Design tokens directly
-in templates instead of through CSS variables (`21.0.0`).
+### Scoped Material token overrides (19.0.0)
 
-`MatBottomSheetConfig` accepts an injector so content resolves dependencies from
-a caller-selected provider scope (`21.0.0`). Signal Forms integrates with
-Angular Material in Angular 22 (`22.0.0`).
+Include a component’s Sass override mixin in a selector to change specific tokens within that scope while inheriting the theme values for the rest.
 
-## CDK behavior
+```scss
+@use '@angular/material' as mat;
 
-CDK Drag and Drop can copy items between lists, not only move them
-(`21.0.0`). CDK overlays accept a distinct viewport margin for each side
-instead of one shared margin (`21.0.0`).
+.admin-shell {
+  @include mat.sidenav-overrides((
+    'content-background-color': purple,
+    'container-divider-color': orange,
+  ));
+}
+```
 
-## Profiling and debugging
+### Material system-token utility classes (21.0.0)
 
-Run `ng.enableProfiling()` before recording a Chrome performance profile to add
-an Angular track for component and provider creation, change detection, and
-event-listener execution alongside the browser timeline (`20.0.0`).
+Apply Material Design system tokens directly in templates with the Material utility classes. [Theming guide](http://material.angular.dev/guide/theming-your-components)
 
-Angular's built-in Signals debugger formatter displays signal values more
-clearly. Enable custom formatters in Chrome or Firefox to activate it
-(`21.0.0`).
+### Material context menus (20.0.0)
 
-Angular DevTools includes a route visualization and signal graph for routing and
-reactive dependency inspection. Its Transfer State tab shows the
-`TransferState` passed from SSR to the client. (`21.0.0`)
+The v20 minor updates let a right-click open a `mat-menu` through `matContextMenuTriggerFor`.
+
+```html
+<div [matContextMenuTriggerFor]="menu">Right-click for actions</div>
+<mat-menu #menu="matMenu">
+  <button mat-menu-item>Rename</button>
+</mat-menu>
+```
+
+### Native popovers for CDK overlays (21.0.0)
+
+CDK overlays use the browser's native popover API where supported, so those overlays can render in the browser's top layer.
+
+### Per-side CDK overlay viewport margins (21.0.0)
+
+Configure viewport margins independently for each side of a CDK overlay, for example to leave room for a fixed toolbar at the top.
+
+### Custom injectors for Material bottom sheets (21.0.0)
+
+Pass `injector` in the options to `MatBottomSheet.open()` to supply providers to the sheet component, for example `bottomSheet.open(DetailsSheet, {injector: detailsInjector})`.
+
+## Images and developer inspection
+
+### Custom srcset with NgOptimizedImage (2026-09-angular-core-release-notes)
+
+With `disableOptimizedSrcset` set, `NgOptimizedImage` passes a bound `srcset` through to the image in 22.2.1. Use `<img ngSrc="hero.jpg" width="800" height="450" disableOptimizedSrcset [srcset]="heroSrcset">` to supply your own native srcset. [Image directive change](https://github.com/angular/angular/commit/ad2f291ba06a7d6807f1fde6641502f455f248e5)
+
+### Angular track in Chrome DevTools (20.0.0)
+
+Run `ng.enableProfiling()` in the DevTools console before recording in the Performance panel. The Angular track shows events such as component creation, change detection, and listener execution in the browser's timeline.
+
+### Signal values in browser DevTools (21.0.0)
+
+Enable custom formatters in Chrome or Firefox DevTools to see the current value when inspecting a signal.
+
+### Transfer State inspection (21.0.0)
+
+Open the Transfer State tab in Angular DevTools to inspect the data passed from the server to the client.

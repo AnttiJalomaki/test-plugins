@@ -1,97 +1,69 @@
 # Data Structures and Commands
 
-## Array data structure
+## Strings and bounded counters
 
-Redis 8.8 adds Array as a data structure. This item comes from batch `8.8.1`.
+### Atomic string comparisons (batch `8.0-8.6`)
 
-## Compact hashes and bulk import
+Redis 8.4 adds `DIGEST` to retrieve a string value's digest, conditional `SET` variants for atomic compare-and-set, and `DELEX` for atomic compare-and-delete.
 
-Redis 8.10 adds a compact hash encoding that stores shared field names once for
-keys with the same schema. Use it to reduce memory for repeated hash shapes.
-`HIMPORT` supplies high-throughput bulk insertion for compact hashes.
+### Atomic multi-key writes with expiration (batch `8.0-8.6`)
 
-## Atomic string operations
+Redis 8.4 adds `MSETEX` to set multiple string keys with expiration in one atomic operation. Redis 8.4.4 fixes a key-pattern ACL bypass in the command.
 
-Redis 8.4 adds `DIGEST`, `DELEX`, and `SET` extensions for atomic
-compare-and-set and compare-and-delete operations on string keys.
+### Bounded window counters (batch `8.8.1`)
 
-`MSETEX` atomically sets multiple string keys and updates their expiration.
-When using it on older 8.4 deployments, account for the ACL key-pattern bypass
-fixed in 8.4.4.
+`INCREX` combines integer or floating-point increments, bounds, and expiration in one command for rate-limit counters.
 
-## Window counters
+## Arrays, hashes, lists, and sets
 
-Redis 8.8 adds `INCREX`. It combines the behavior of `INCR`, `INCRBY`, and
-`INCRBYFLOAT` with bounds and expiration, making an atomic window-counter
-primitive for rate limiting.
+### Array data type (batch `8.8.1`)
 
-## Multi-element list moves
+Redis 8.8 adds an array data type for storing and accessing values by index.
 
-Redis 8.10 adds `LMOVEM` and `BLMOVEM` to move multiple elements between
-lists. `BLMOVEM` is the blocking form.
+### Compact hashes and `HIMPORT` (batch `8.10.0`)
 
-## Set-operation cardinality
+Compact hashes share field names across keys with the same schema. Use `HIMPORT` to bulk-insert compact hashes.
 
-Redis 8.10 adds `SUNIONCARD` for the cardinality of a union across multiple
-sets and `SDIFFCARD` for the cardinality of their difference.
+### Moving multiple list elements (batch `8.10.0`)
 
-## Stream deletion references
+Use `LMOVEM` to move multiple elements between lists with one command. `BLMOVEM` is the blocking variant.
 
-Redis 8.2 adds `XDELEX` and `XACKDEL` and extends `XADD` and `XTRIM`. The new
-deletion controls include `DELREF` and `ACKED` reference strategies.
+### Counting set unions and differences (batch `8.10.0`)
 
-## Claim while reading
+Use `SUNIONCARD` to count members in a set union and `SDIFFCARD` to count members in a set difference. Both return the count directly.
 
-Redis 8.4 adds `CLAIM min-idle-time` to `XREADGROUP`. One read can return both
-sufficiently idle pending entries and incoming entries.
+### Sorted-set input counts (batch `8.8.1`)
 
-## Idempotent stream production
+`ZUNION`, `ZINTER`, `ZUNIONSTORE`, and `ZINTERSTORE` accept `AGGREGATE COUNT` to score each result by how many input sets contain it. For example, `ZUNION 2 first second AGGREGATE COUNT` scores shared members 2 and members found in one input 1.
 
-Redis 8.6 adds `IDMPAUTO` and `IDMP` to `XADD` for at-most-once production.
-`stream-idmp-duration` and `stream-idmp-maxsize` provide defaults.
+### Bitmap operators (batch `8.0-8.6`)
 
-Do not overlook persistence history:
+Redis 8.2 adds `DIFF`, `DIFF1`, `ANDOR`, and `ONE` to `BITOP`. For example, `BITOP DIFF out first second` stores bits set in `first` and clear in `second`.
 
-- Redis 8.6.0 warns against using the options with `appendonly yes` and
-  `aof-use-rdb-preamble no`.
-- Redis 8.6.2 fixes AOF rewrite and state restoration for idempotency state.
+## Stream production, consumption, and deletion
 
-## Explicitly releasing pending messages
+### Idempotent stream production (batch `8.0-8.6`)
 
-Redis 8.8 adds `XNACK`, which lets a stream consumer explicitly release
-pending messages.
+Redis 8.6 adds `IDMP` and `IDMPAUTO` to `XADD` for at-most-once production, with defaults set by `stream-idmp-duration` and `stream-idmp-maxsize`. Avoid these options in 8.6.0 with `appendonly yes` and `aof-use-rdb-preamble no`, since 8.6.2 fixes restoration of idempotency state after AOF rewrite and expiration of that state after RDB load.
 
-## Bounded stream reads
+### Claiming idle entries during group reads (batch `8.0-8.6`)
 
-Redis 8.10 extends `XREAD` and `XREADGROUP` with:
+Redis 8.4 lets `XREADGROUP` return both idle pending entries and new entries in one read. For example, `XREADGROUP GROUP workers reader CLAIM 60000 STREAMS jobs >` can reclaim entries idle for at least 60 seconds.
 
-- `MAXCOUNT`, which caps the cumulative number of returned entries; and
-- `MAXSIZE`, which caps the cumulative reply size.
+### Releasing pending stream messages (batch `8.8.1`)
 
-These limits apply to the overall reply rather than independently to each
-stream.
+A stream consumer can use `XNACK` to explicitly release a pending message for redelivery.
 
-## Additional bit operations
+### Cumulative stream reply limits (batch `8.10.0`)
 
-Redis 8.2 extends `BITOP` with `DIFF`, `DIFF1`, `ANDOR`, and `ONE`.
+`XREAD` and `XREADGROUP` accept `MAXCOUNT` to cap the total number of entries in a reply and `MAXSIZE` to cap its total size across the requested streams.
 
-## Sorted-set `COUNT` aggregation
+### Stream deletion and group references (batch `8.0-8.6`)
 
-Redis 8.8 adds the `COUNT` aggregator to `ZUNION`, `ZINTER`, `ZUNIONSTORE`, and
-`ZINTERSTORE`.
+Redis 8.2 adds `XDELEX` and `XACKDEL` and extends trimming in `XADD` and `XTRIM` with reference strategies such as `DELREF` and `ACKED`. Redis 8.2.7 and 8.4.4 fix approximate trimming (`~`) with either strategy and fix `XDELEX` with `ACKED` after `XGROUP DESTROY`.
 
-## Keyspace and hash-field notifications
+## Vector-set queries
 
-Redis 8.2 adds `OVERWRITTEN` for complete value replacement and `TYPE_CHANGED`
-for a key type change.
+### Vector-set result and distance options (batch `8.0-8.6`)
 
-Redis 8.8 adds hash subkey notifications, allowing field-level events rather
-than only whole-key notifications.
-
-## Cuckoo Filter failover durability
-
-In Redis 8.2.8, 8.4.5, and 8.6.5, `CF.LOADCHUNK` chunks are replicated. These
-maintenance fixes prevent silent loss of Cuckoo Filter data after failover.
-
-This reference includes command work from the `8.0-8.6` batch as well as the
-later structures and commands described above.
+`VSIM` gains `WITHATTRIBS` in 8.0.3 to return each element's JSON attribute, and `EPSILON` in 8.0.4 and 8.2.2 to cap distance. For an existing element, use `VSIM vectors ELE item WITHATTRIBS EPSILON 0.2`.

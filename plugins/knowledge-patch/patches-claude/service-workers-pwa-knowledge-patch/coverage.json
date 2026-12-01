@@ -2,9 +2,9 @@
   "patch": "service-workers-pwa-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-07-29T13:10:38Z",
+  "built_at": "2026-12-01T02:17:18Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "chrome-139-pwa-navigation": {
@@ -22,12 +22,42 @@
       "codex": "gaps",
       "build": "included"
     },
-    "static-routing-api": {
+    "20260804": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "20260812": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "20260813": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "mdn-service-worker-api": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
     "pwa-installation-detection": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "service-workers-spec": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "static-routing-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "web-app-manifest-spec": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -38,5 +68,7 @@
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "20260812"
+  ]
 }

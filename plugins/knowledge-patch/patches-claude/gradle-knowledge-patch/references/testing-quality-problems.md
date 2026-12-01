@@ -1,139 +1,231 @@
 # Testing, Quality, and Problems
 
-## Test report formats and structure
+## Test tasks, dependency declarations, and discovery
 
-### Accept millisecond XML timestamps (8.13.0)
+### Additional test tasks (9.0.0-upgrade)
 
-JUnit XML test-event timestamps have millisecond precision. Report consumers
-must parse values such as:
+A separately registered `Test` task can skip execution if it relied on inheriting the default test source set. Set its `testClassesDirs` and `classpath` explicitly or register another target of the existing JVM test suite.
 
-```xml
-<testsuite timestamp="2024-02-03T12:34:56.789">
-```
-
-### Preserve skipped-test reasons (8.14.0)
-
-When an assumption violation skips a JUnit 4, JUnit Platform, or TestNG test,
-Gradle includes the reason in both HTML and JUnit XML.
-
-### Interpret hierarchical HTML and XML reports (9.3.0)
-
-HTML mirrors framework structure: nested classes live under the enclosing
-class, parameterized methods own their invocations, suites own their classes,
-and synthetic package containers are removed. Output stays with the individual
-test that emitted it. Nested-class XML filenames remain
-`TEST-OuterClass$InnerClass.xml`, and suite XML emits only class reports.
-
-`TestReport` and the Test Report Aggregation Plugin preserve each report input
-as a separate HTML tab instead of merging overlapping structures. This keeps
-identically named suites and classes attributable to their source project.
-
-### Capture JUnit data and attachments (9.4.0)
-
-JUnit Platform `TestReporter` entries and files emitted during construction,
-setup, test execution, or teardown appear in reports. HTML has Data and
-Attachments tabs. XML maps key-values to `<properties/>` and files to
-`[[ATTACHMENT|/path/to/file]]`.
-
-### Sort HTML reports (9.6.1)
-
-Click report columns to sort, reverse, and restore their original order. Tests,
-Failures, Skipped, and Duration initially sort descending; Success rate
-initially sorts ascending.
-
-## Custom test execution and metadata
-
-### Emit Gradle reports for externally executed tests (8.13.0)
-
-Plugin and platform authors can inject `TestEventReporterFactory` to produce
-Gradle binary results and HTML for tests outside the built-in test machinery.
-Reporters support timestamped `metadata(...)`, nested
-`reportTestGroup(...)`, and `reportTest(...)` events. Close reporters after
-recording their terminal event.
-
-```java
-try (TestEventReporter test = testEventReporterFactory.createTestEventReporter(
-        "custom-test", binaryResultsDirectory, htmlReportDirectory)) {
-    test.started(Instant.now());
-    test.metadata(Instant.now(), "engine", "custom");
-    test.succeeded(Instant.now());
+```kotlin
+testing.suites.named<JvmTestSuite>("test") {
+    targets.register("otherTest")
 }
 ```
 
-### Discover non-class JUnit Platform definitions (9.4.0)
+### Failure when no tests are discovered (9.0.0-upgrade)
 
-Custom `TestEngine` definitions need not have a test class. Configure
-`testDefinitionDirs`; Cucumber can then execute feature files directly without
-an empty suite class or JUnit extension:
+If a test task runs with test sources and discovers zero tests, it fails when no filters were applied. Set `failOnNoDiscoveredTests = false` on that task to allow zero discoveries. Filtered runs use `failOnNoMatchingTests`.
+
+### Typed dependencies in JVM test suites (7.6.5)
+
+In a `JvmTestSuite` dependency block, the notation determines the configuration action's receiver type. A project gives a `ProjectDependency`, a string gives an `ExternalModuleDependency`, and a `FileCollection` gives a `FileCollectionDependency`. Use `module(...)` for named coordinates in Kotlin DSL.
+
+```kotlin
+dependencies {
+    implementation(module(group = "com.google.guava", name = "guava", version = "32.1.3-jre"))
+}
+```
+
+### Non-class-based JUnit Platform tests (9.4.0)
+
+Set `Test.testDefinitionDirs` to let a JUnit Platform engine discover test definitions even when the task has no test classes. For Cucumber features under `src/test/resources`, configure the Java project's test suite with the engine and that directory.
+
+```kotlin
+testing.suites.named<JvmTestSuite>("test") {
+    useJUnitJupiter()
+    dependencies {
+        implementation("io.cucumber:cucumber-java:7.15.0")
+        runtimeOnly("io.cucumber:cucumber-junit-platform-engine:7.15.0")
+    }
+    targets.all {
+        testTask.configure { testDefinitionDirs.from("src/test/resources") }
+    }
+}
+```
+
+### Filtering non-method JUnit Platform tests (2026-11-gradle-gradle-release-notes)
+
+Gradle 9.9 can filter JUnit Platform tests that have no backing test method, so you can run a subset of those tests.
+
+### TestNG thread-pool factories (9.7.1)
+
+The class named by `threadPoolFactoryClass` must implement `org.testng.IExecutorServiceFactory` on TestNG 7.10 or later and `org.testng.thread.IExecutorFactory` on 7.0 through 7.9.
 
 ```kotlin
 tasks.named<Test>("test") {
-    testDefinitionDirs.from("src/test/definitions")
+    useTestNG { threadPoolFactoryClass = "com.example.MyExecutorServiceFactory" }
 }
 ```
 
-### Consume structured test metadata (9.4.0)
+### Test framework startup failures (9.7.1)
 
-`Test.addTestMetadataListener(TestMetadataListener)` exposes attachment and
-other reported-data events to build logic without parsing standard output.
+TestNG, JUnit 4, and JUnit Platform startup failures bypass the test logging granularity filter and surface in the console by default, subject to the `testLogging.events` filter for `FAILED` events. Tooling API clients can identify these failures through `TestFailureDetails.isFrameworkFailure()`.
 
-### Surface framework initialization failures (9.7.0)
+## Test reports, output, and metadata
 
-TestNG, JUnit 4, and JUnit Platform initialization failures bypass the default
-granularity filter and appear in console output. Explicitly omitting `FAILED`
-from `testLogging.events` still silences them. Tooling API and Build Scan
-consumers can identify these failures through
-`TestFailureDetails.isFrameworkFailure()`.
+### Millisecond timestamps in JUnit XML (8.13.0)
 
-### Match TestNG's thread-pool factory interface (9.7.0)
+The JUnit XML report's `<testsuite>` timestamp now includes fractional seconds to millisecond precision, for example `timestamp="2024-02-03T12:34:56.789"`. Parsers that assumed whole-second timestamps need to accept the fractional part.
 
-`threadPoolFactoryClass` supports TestNG 7.10+, where the class must implement
-`org.testng.IExecutorServiceFactory`. With TestNG 7.0 through 7.9, it must
-implement `org.testng.thread.IExecutorFactory`.
+### Assumption reasons in skipped-test reports (8.14)
 
-## Problems API and diagnostics
+Gradle records the reason for an assumption-based skip in both HTML and JUnit XML reports for JUnit 4, JUnit Platform, and TestNG. The message passed to JUnit Jupiter's `assumeTrue(condition, message)` is an example of a reason now visible in the reports.
 
-### Attach arbitrary structured problem data (8.14.0)
+### HTML test report hierarchy (9.3.0)
 
-`ProblemSpec.additionalData(...)` accepts a typed interface extending
-`AdditionalData`. Its model may contain Provider API properties, bean-style
-fields, collections, and nested objects:
+HTML reports from `Test`, `TestReport`, and other `AbstractTestTask` implementations now nest JUnit 4 and JUnit Jupiter inner test classes under their enclosing class, group parameterized cases by method, and show the classes each framework suite runs under that suite. Fully qualified class names appear as individual entries in place of package groups, and JUnit XML retains per-class files such as `TEST-OuterClass$InnerClass.xml`.
+
+### Test output attribution (9.3.0)
+
+Open an individual test in the HTML report to see the stdout and stderr it produced. On supported versions of JUnit 4, JUnit Jupiter, and TestNG, class and suite lifecycle output appears on the class, suite, or container that produced it.
+
+### Overlapping tests in aggregate reports (9.3.0)
+
+When multiple test tasks report overlapping suites or classes, select the tab for a particular report source to see its results. This applies to reports from the `test-report-aggregation` plugin and standalone `TestReport` tasks.
+
+### Sortable HTML test reports (9.6.0)
+
+Click a column header in the HTML report generated by `Test` to sort it. The first click on Tests, Failures, Skipped, or Duration sorts descending, while Success rate starts ascending. The second click reverses the sort and the third restores the original order.
+
+### Custom test report metadata and nesting (8.13.0)
+
+Inject `TestEventReporterFactory` and `ProjectLayout` into a custom test task to generate Gradle HTML reports for tests it runs. Call `reportTestGroup` on the parent reporter to nest suites, and call `metadata` on the reporter whose entry should display it.
 
 ```java
-public interface SomeData extends AdditionalData {
-    Property<String> getSome();
-    List<String> getNames();
-    void setNames(List<String> names);
+try (GroupTestEventReporter root = getTestEventReporterFactory().createTestEventReporter(
+        "custom-tests",
+        getLayout().getBuildDirectory().dir("test-results/custom-tests").get(),
+        getLayout().getBuildDirectory().dir("reports/tests/custom-tests").get())) {
+    root.started(Instant.now());
+    try (GroupTestEventReporter suite = root.reportTestGroup("Smoke tests")) {
+        suite.started(Instant.now());
+        try (TestEventReporter test = suite.reportTest("startup", "Startup")) {
+            test.started(Instant.now());
+            test.metadata(Instant.now(), "framework", "custom");
+            test.succeeded(Instant.now());
+        }
+        suite.succeeded(Instant.now());
+    }
+    root.succeeded(Instant.now());
 }
-
-problem.additionalData(SomeData.class, data -> {
-    data.getSome().set("some");
-    data.setNames(Collections.singletonList("moreData"));
-});
 ```
 
-Tooling API consumers call `CustomAdditionalData.get(Class)` with a view
-interface mirroring the producer model. This returns typed structured data
-without parsing a serialized representation.
+### JUnit test data and attachments (9.4.0)
 
-### Render structured problems in the console (9.3.0)
+Gradle captures JUnit Platform data published via `TestReporter.publishEntry` and `publishFile`, including during test construction, setup, and teardown, in the HTML report's Data and Attachments tabs. JUnit XML stores entries in `<properties>` and formats file references as `[[ATTACHMENT|/path/to/file]]`.
 
-`--warning-mode=all` renders relevant Problems API entries and their build
-location in the console while preserving the link to the HTML Problems report.
+### Test metadata listeners (9.4.0)
 
-### Understand source-location limits (9.7.0)
+Register a `TestMetadataListener` on a `Test` task to receive a `TestDescriptor` and `TestMetadataEvent` as the test framework publishes metadata.
 
-Gradle captures source locations for up to 2,050 problems per build. The first
-50 retain full stack traces; the next 2,000 use cheaper capture and stop at the
-originating script. `--warning-mode=all` removes the count limit, but locations
-after the first 50 still do not retain the full call chain.
+```kotlin
+tasks.named<Test>("test") {
+    addTestMetadataListener { descriptor, event ->
+        logger.lifecycle("Metadata for ${descriptor.name} - $event")
+    }
+}
+```
 
-## Plugin validation and quality reports
+## Test execution and report compatibility fixes
 
-### Configure additional PMD formats per task (9.4.0)
+### JUnit 3 execution (9.3.1)
 
-`Pmd` tasks can emit CSV, Code Climate, and SARIF. They are disabled by default
-and must be set on the task rather than the `pmd` extension:
+Gradle 9.3.1 restores execution of JUnit 3 tests after a regression in 9.3.0. [Gradle issue #36451](https://github.com/gradle/gradle/issues/36451)
+
+### JUnit 4 with test class scanning disabled (9.3.1)
+
+JUnit 4 test tasks configured with `scanForTestClasses = false` can run tests again. Gradle 9.3.0 skipped all tests with this setting. [Gradle issue #36508](https://github.com/gradle/gradle/issues/36508)
+
+### Android Screenshot Test discovery (9.3.1)
+
+Gradle 9.3.1 restores discovery of test cases from the Android Screenshot Test plugin. [Gradle issue #36320](https://github.com/gradle/gradle/issues/36320)
+
+### JUnit XML result filenames (9.3.1)
+
+Gradle 9.3.1 corrects the JUnit XML result filenames generated by 9.3.0. This affects tools that look up result files by name. [Gradle issue #36379](https://github.com/gradle/gradle/issues/36379)
+
+### Reports for nested tests (9.4.1)
+
+Gradle 9.4.1 fixes the `File name too long` error that could prevent report generation for nested tests. [Gradle issue #36996](https://github.com/gradle/gradle/issues/36996)
+
+### Emoji in test names (9.3.1)
+
+Emoji in test names no longer break build caching. [Gradle issue #36395](https://github.com/gradle/gradle/issues/36395)
+
+### Failed-test diff formatting (9.7.1)
+
+Gradle 9.7.1 restores the "Click to see difference" format for failed unit tests. [Gradle issue #38788](https://github.com/gradle/gradle/issues/38788)
+
+### Custom Java logging during tests (2026-10-gradle-gradle-release-notes)
+
+Gradle 9.8.1 preserves root `java.util.logging` handlers installed by a custom `LogManager`. Gradle 9.8.0 removed these handlers, breaking Quarkus test log capture. [Gradle issue #39359](https://github.com/gradle/gradle/issues/39359)
+
+## Tooling API test selection and TestKit output
+
+### Tooling API assertion and framework failures (7.6.5)
+
+A test progress listener can distinguish `TestAssertionFailure` and `TestFrameworkFailure` in `FailureResult.getFailures()`. If the test framework supplies expected and actual values, `TestAssertionFailure` exposes them.
+
+### Selecting tests within a task through the Tooling API (7.6.5)
+
+Call `TestLauncher.withTestsFor` and select a test task with `forTaskPath`. The task's selection supports classes, methods, packages, and patterns.
+
+```java
+connection.newTestLauncher()
+    .withTestsFor(specs -> specs.forTaskPath(":test").includePackage("org.example"))
+    .run();
+```
+
+### Running additional tasks with selected tests (7.6.5)
+
+Use `TestLauncher.forTasks(...)` to run regular tasks in the same invocation as selected tests.
+
+```java
+connection.newTestLauncher()
+    .withTaskAndTestClasses(":integTest", java.util.Collections.singletonList("org.MyTest"))
+    .forTasks(":startDB")
+    .run();
+```
+
+### Reading TestKit output incrementally (9.3.0)
+
+After a TestKit build finishes, `BuildResult.getOutputReader()` returns a `BufferedReader` for reading the console output incrementally. Close it after use.
+
+```java
+import java.io.BufferedReader;
+import java.io.IOException;
+import org.gradle.testkit.runner.BuildResult;
+
+class BuildOutput {
+    static boolean containsLine(BuildResult result, String expected) throws IOException {
+        try (BufferedReader output = result.getOutputReader()) {
+            return output.lines().anyMatch(expected::equals);
+        }
+    }
+}
+```
+
+## Quality tools and framework defaults
+
+### JaCoCo default version (8.14)
+
+The JaCoCo plugin defaults to version `0.8.13`.
+
+### Android Gradle Plugin code coverage (8.14)
+
+Gradle 8.14.1 restores Android Gradle Plugin code coverage, which breaks on 8.14.
+
+### PMD 7 default (9.0.0-update-2)
+
+The `pmd` plugin now defaults to PMD 7. Check custom PMD 6 rulesets for compatibility when upgrading.
+
+### Tool and test suite defaults (9.0.0-upgrade)
+
+Checkstyle defaults to `10.24.0` and CodeNarc to `3.6.0`. JVM test suites default to JUnit Jupiter `5.12.2`, TestNG `7.11.0`, or Spock `2.3` when the corresponding framework is selected.
+
+### Additional PMD report formats (9.4.0)
+
+Opt into CSV, Code Climate, or SARIF output in the `reports` block of a `Pmd` task. Each report accepts a custom `outputLocation`.
 
 ```kotlin
 tasks.pmdMain {
@@ -145,8 +237,64 @@ tasks.pmdMain {
 }
 ```
 
-### Correct `@Optional` misuse (9.6.1)
+## Structured problems and console diagnostics
 
-`validatePlugins` reports targeted errors when `@Optional` lacks an input or
-output annotation or is combined with `@Internal`. Add the appropriate
-input/output annotation, or use `@Internal` alone for an ignored property.
+### Structured data in the Problems API (8.14)
+
+Attach a typed payload with `ProblemSpec.additionalData(Data.class, action)`, where `Data` is an interface extending `org.gradle.api.problems.AdditionalData`. The payload can include Gradle properties, ordinary bean properties, collections, and nested objects created with `ObjectFactory.newInstance(...)`.
+
+```java
+import org.gradle.api.problems.AdditionalData;
+import org.gradle.api.problems.ProblemId;
+import org.gradle.api.problems.Problems;
+import org.gradle.api.provider.Property;
+
+public final class Diagnostics {
+    public interface Data extends AdditionalData {
+        Property<String> getRule();
+    }
+
+    public static void report(Problems problems, ProblemId id) {
+        problems.getReporter().report(id, spec ->
+            spec.additionalData(Data.class, data -> data.getRule().set("missing-input")));
+    }
+}
+```
+
+### Typed problem data in Tooling API clients (8.14)
+
+Read structured payloads with `CustomAdditionalData.get(View.class)`. Define a client-side getter interface matching the reported fields. A build-side `Property<String>` is exposed as a `String`, and nested payloads can use nested view types.
+
+```java
+interface DiagnosticView {
+    String getRule();
+}
+
+// In the client, for a problem carrying the payload:
+var data = (CustomAdditionalData) problem.getAdditionalData();
+String rule = data.get(DiagnosticView.class).getRule();
+```
+
+### Predefined Problems API groups (2026-11-gradle-gradle-release-notes)
+
+Gradle 9.9 provides predefined Problems API groups that plugins can reuse to categorize the problems they report.
+
+### Problems API entries in the console (9.3.0)
+
+Use `--warning-mode=all` to show relevant Problems API entries in the console alongside the link to the HTML report.
+
+```sh
+./gradlew test --warning-mode=all
+```
+
+### Suppressing the Problems report link (9.4.0)
+
+Set `org.gradle.warning.mode=none` in `gradle.properties` to omit the Problems HTML report link from console output. Gradle still generates the report.
+
+### Source locations for large problem sets (9.7.1)
+
+Gradle captures full traces for the first 50 problems and source locations for up to 2,000 more by default. Use `--warning-mode=all` to capture a location for every problem, with shortened traces after the first 50.
+
+### Linked problem locations in build output (2026-09-gradle-gradle-release-notes)
+
+Gradle can link problem locations in build output so you can jump to the location associated with a diagnostic.

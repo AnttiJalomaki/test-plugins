@@ -1,159 +1,279 @@
 # Promtool, UI, and Feature Flags
 
-## Automatic reload begins experimental (`3.0.0`)
+## Configuration checks and rule tests
 
-The initial automatic-reload capability was enabled with:
+### Scrape interval lint
 
-```text
---enable-feature=auto-reload-config
+(3.2.0)
+
+Use `too-long-scrape-interval` to have `promtool` flag overly long scrape intervals when checking a configuration.
+
+```sh
+promtool check config --lint=too-long-scrape-interval prometheus.yml
 ```
 
-It later expands to referenced files and becomes stable; prefer the stable
-configuration behavior on versions that provide it. The example console
-JavaScript and templates are no longer bundled, so console users supply them.
+### Unknown fields in rule files
 
-## Lint and parser controls (`3.2.0`)
+(3.2.0)
 
-`promtool` adds the `too-long-scrape-interval` lint option. Use
-`--ignore-unknown-fields` when a newer configuration contains fields the local
-tool does not recognize and ignoring them is intentional.
+Use `--ignore-unknown-fields` when checking rule files that contain extra fields.
 
-## Piped block creation (`3.3.0`)
-
-`promtool tsdb create-blocks-from openmetrics` accepts OpenMetrics input from a
-pipe.
-
-## Feature-aware PromQL checks (`3.4.0`)
-
-`promtool` accepts PromQL feature flags, allowing offline validation to parse
-the same gated syntax as the server.
-
-## Fuzzy rule tests (`3.5.0`)
-
-Rule-unit tests can opt into tolerant float64 comparisons:
-
-```yaml
-fuzzy_compare: true
+```sh
+promtool check rules --ignore-unknown-fields rules.yml
 ```
 
-## Target relabel traces and Remote Write 2 (`3.8.0`)
+### Configuration checks with lint disabled
 
-The target UI displays each relabeling step for a discovered target, explaining
-how labels change and why a target is dropped.
+(3.7.0)
 
-`promtool push metrics` sends Remote Write 2 messages when the desired message
-type is selected with `--protobuf_message`.
+Upgrade to 3.7.3 if `promtool check config --lint=none prometheus.yml` fails because linting is disabled.
 
-## Time-stable tests and compact dumps (`3.9.0`)
+### Rule unit test debug output
 
-Rule-unit tests accept `start_timestamp`, making time-sensitive tests start at
-an explicit instant. Emit labels-only JSON from a TSDB with:
+(3.0.0)
 
-```text
-promtool tsdb dump --format seriesjson
+Promtool can emit debug output when running `promtool test rules`, helping diagnose failing rule expectations.
+
+### PromQL features in rule checks and tests
+
+(3.4.0; 3.10.0; 3.13.2-3.14.0; 2026-11-prometheus-prometheus-release-notes)
+
+Enable the relevant PromQL features in `promtool` when testing rules that use gated syntax (3.4.0).
+
+Promtool supports `promql-duration-expr` and `promql-extended-range-selectors`. Enable the corresponding feature in promtool when checking rules that use calculated durations or `anchored` and `smoothed` selectors (3.10.0).
+
+Pass `--enable-feature=promql-binop-fill-modifiers` to `promtool check rules` to validate rules using `fill()`, `fill_left()`, or `fill_right()` (3.13.2-3.14.0).
+
+`promtool test rules` now honors `--enable-feature` during rule evaluation (2026-11-prometheus-prometheus-release-notes).
+
+### Fuzzy rule-test comparisons
+
+(3.5.0)
+
+Set `fuzzy_compare: true` at the top level of a `promtool test rules` YAML file to tolerate differences in the last bit of the floating-point mantissa.
+
+### Rule test start timestamps
+
+(3.9.0)
+
+Set `start_timestamp` in a `promtool test rules` test to control when it starts. This lets you test rules that depend on the date or time of day.
+
+### Per-sample start timestamps in PromQL tests
+
+(3.12.0)
+
+Use `@st` in `promqltest` `load` blocks to attach start timestamps to individual samples.
+
+### Promtool debug output
+
+(3.11.0)
+
+Promtool sends debug output to stderr. Scripts can parse command output from stdout and capture diagnostics separately.
+
+### Relative paths in promtool HTTP configuration
+
+(3.13.0)
+
+Promtool resolves relative paths inside the file passed to `--http.config.file` from that file’s directory. With `--http.config.file=config/http.yml`, a CA path of `ca.pem` resolves to `config/ca.pem`.
+
+## Data tools and installation
+
+### Piped OpenMetrics block creation
+
+(3.3.0)
+
+`promtool tsdb create-blocks-from openmetrics` can read from a pipe, allowing a producer to stream input directly into block creation.
+
+```sh
+cat metrics.openmetrics | promtool tsdb create-blocks-from openmetrics /dev/stdin ./data
 ```
 
-## Previously gated syntax (`3.10.0`)
+### Remote Write 2.0 in promtool
 
-`promtool` understands `promql-duration-expr` and
-`promql-extended-range-selectors`, so checks can parse queries using those
-feature gates.
+(3.8.0)
 
-## Stable stdout for pipelines (`3.11.0`)
+Select the Remote Write 2.0 protobuf message when pushing metrics with `promtool`.
 
-`promtool` sends debug diagnostics to stderr. Keep stderr separate when stdout
-is parsed as command output.
+```sh
+promtool push metrics --protobuf_message=io.prometheus.write.v2.Request http://localhost:9090/api/v1/write metrics.prom
+```
 
-## Stable reload, maintenance UI, and query headers (`3.12.0`)
+### Custom remote-write paths in promtool
 
-Automatic configuration reload is stable. The Status menu includes a UI for
-deleting time series and cleaning tombstones.
+(3.13.2-3.14.0)
 
-`promtool query instant` accepts `--header`, matching range-query support.
-PromQL test `load` blocks accept `@st` annotations for sample start timestamps.
+Set `--remote-write.path` on `promtool push metrics` when the receiver uses a custom endpoint path.
 
-## HTTP configuration paths (`3.13.0`)
+```sh
+promtool push metrics --remote-write.path=/custom/write http://localhost:9090 metrics.prom
+```
 
-Relative paths inside a `--http.config.file` file resolve from that file's own
-directory rather than its parent. The binary serves third-party licenses at
-`/assets/third-party-licenses.txt`; release assets no longer include
-`npm_licenses.tar.bz2`.
+### Series labels in promtool dumps
 
-## Current feature-gate behavior (`feature-flags`)
+(3.9.0)
 
-### Prefer configuration for extra scrape metrics
+Use the `seriesjson` format to export series label sets as JSON without sample values.
 
-`extra-scrape-metrics` is deprecated. Use `extra_scrape_metrics: true` globally
-or per scrape configuration. Stored metrics include `scrape_timeout_seconds`,
-`scrape_sample_limit`, and `scrape_body_size_bytes`; zero sample limit means
-unlimited, and failed body size is `-1` for a size-limit failure or `0` for
-other failures.
+```sh
+promtool tsdb dump --format=seriesjson ./data
+```
 
-### Use the current experimental-function spelling
+### Native histograms in TSDB dumps
 
-Use `--enable-feature=promql-experimental-functions`. Experimental function
-names, syntax, and semantics can change.
+(2026-09-prometheus-prometheus-release-notes)
 
-### Pin scrape protocol order with zero injection
+`promtool tsdb dump` now includes native histogram samples.
 
-Without explicit `scrape_protocols`, `created-timestamp-zero-ingestion` prefers
-`PrometheusProto`, `OpenMetricsText1.0.0`, `OpenMetricsText0.0.1`, then
-`PrometheusText0.0.4`.
+### HTTP headers for promtool instant queries
 
-### Satisfy start-timestamp encoding prerequisites
+(3.12.0)
 
-`st-storage` requires float chunks to resolve to XOR2 and needs
-`histograms-st-encoding` for native- and float-histogram start timestamps.
-`SamplesV2` WAL records need Prometheus 3.11 or later. These block formats can
-break downgrade and downstream compatibility.
+Use `--header` with `promtool query instant` to send custom HTTP headers, using the same flag as `promtool query range`.
 
-`use-start-timestamps` enables `start_timestamp()` but is incompatible with
-extended selectors. `st-synthesis` rewrites scraped cumulative streams, does
-not support remote write or OTLP, and has strict out-of-order and append-failure
-state behavior; review the storage reference before enabling it.
+### Promtool block durations
 
-### Bound concurrent rule evaluation
+(2026-11-prometheus-prometheus-release-notes)
 
-`concurrent-rule-eval` applies only to dependency-free rules in a group. Cap
-the resulting query load with `--rules.max-concurrent-evals` (default `4`).
+Pass `--allow-incompatible-block-duration` with `--max-block-duration` to generate blocks using a duration outside Prometheus's default set.
 
-### Pick exactly one OTLP delta strategy
+### Versioned promtool installation
 
-`otlp-native-delta-ingestion` and `otlp-deltatocumulative` are mutually
-exclusive. Raw deltas need aligned `sum_over_time()` queries and an explicit
-label when mixed with cumulative data.
+(2026-11-prometheus-prometheus-release-notes)
 
-### Protect reserved metadata labels
+`promtool` can now be installed with a version-suffixed `go install` command.
 
-With `type-and-unit-labels`, ingestion metadata wins over input values for
-`__type__` and `__unit__`. Operations that drop `__name__` also drop them.
+## Query editor, results, and diagnostics
 
-### Linux direct I/O
+### Legacy UI for exemplars and heatmaps
 
-`--enable-feature=use-uncached-io` uses direct I/O for chunk writes on Linux,
-bypassing the page cache.
+(3.0.0)
 
-### Respect extended-selector limits
+The default UI adds a query tree and an Explain tab. In 3.0.0, use `--enable-feature=old-ui` to view exemplars or heatmaps in the legacy UI.
 
-`anchored` is limited to `resets`, `changes`, `rate`, `increase`, and `delta`;
-`smoothed` is limited to `rate`, `increase`, and `delta`. Neither supports
-subqueries. Rules using `smoothed` need `query_offset` of at least one scrape
-interval.
+### Range modifiers in the query UI
 
-### Cap search requests
+(3.8.0-update-2)
 
-With `search-api`, `--web.search.max-limit` defaults to `10000`. Larger limits
-return HTTP 400; `0` means unbounded and is unsafe on an untrusted endpoint.
+The PromQL editor supports `anchored` and `smoothed`. The Explain tab shows these modifiers when you inspect a query that uses them.
 
-## Current promtool compatibility (`3.13.2-3.14.0`)
+### Duplicate a query panel
 
-Duration expressions are enabled by default, so `promql-duration-expr` is a
-no-op, and stable `first_over_time` no longer needs the experimental-functions
-gate.
+(3.9.0-update-2)
 
-`promtool push metrics --remote-write.path` supports backends with a
-non-default remote-write endpoint. Validate fill modifiers in rules with
-`promtool check rules --enable-feature=promql-binop-fill-modifiers`.
+Use the query panel’s dropdown menu to duplicate the panel. Edit the copy to compare a variation of the query alongside the original.
 
-`promtool check config` does not contact AWS IMDS when a supported AWS discovery
-configuration omits `region`.
+### Start the graph’s Y axis at zero
+
+(3.9.0-update-2)
+
+Enable the graph option that starts the Y axis at zero to display values against a zero baseline.
+
+### Query statistics in the Table tab
+
+(3.5.0-update-2)
+
+Hover over the Table tab to see query statistics.
+
+### Query annotations in the Graph view
+
+(3.5.0-update-2)
+
+The Graph view displays query warnings and informational messages alongside the results.
+
+### Query diagnostic display
+
+(3.6.0)
+
+Use **Query page settings** to hide informational messages and warnings for queries in the UI.
+
+### Metric family metadata in the UI
+
+(3.6.0-update-2)
+
+The UI accounts for the `_count`, `_sum`, and `_bucket` suffixes when looking up metric metadata for histogram and summary series.
+
+### OpenMetrics counter metadata in autocomplete
+
+(3.9.0-update-2)
+
+PromQL autocomplete shows the metric type and `HELP` text for OpenMetrics counter samples whose names end in `_total`.
+
+### Autocomplete for first-sample functions
+
+(3.11.0-update-2)
+
+The Prometheus query editor now suggests the experimental `first_over_time()` and `ts_of_first_over_time()` functions.
+
+### Escaped label values in autocomplete
+
+(3.12.0-update-2)
+
+The PromQL editor escapes label values inserted by autocomplete, so values containing quotes or backslashes can be used in label matchers.
+
+## Rules, targets, discovery, and administration
+
+### Rules page pagination
+
+(3.1.0)
+
+The Rules page paginates rule groups. Scroll within a group to load more rules from that group.
+
+### Persistent empty-rule filtering
+
+(3.2.0-update-2)
+
+The Prometheus UI keeps the **Hide empty rules** setting across page reloads.
+
+### Rules page filtering
+
+(3.5.0-update-2)
+
+Use the filter on `/rules` to narrow the list of displayed rules.
+
+### Collapsed alert annotations
+
+(3.10.0)
+
+The `/alerts` page starts with alert annotations collapsed. Expand them to view the annotation text.
+
+### Alertmanager discovery navigation
+
+(3.0.0)
+
+Find the Alertmanager discovery page under **Server status** in the new UI.
+
+### Scrape timing on the Targets page
+
+(3.7.0)
+
+The Targets page shows the scrape interval and scrape timeout for each target.
+
+### Target relabeling details
+
+(3.8.0)
+
+Inspect the relabeling steps for an individual target in the service discovery UI to see where its labels changed or why the target was dropped.
+
+### Effective scrape-pool configuration
+
+(2026-09-prometheus-prometheus-release-notes)
+
+The Targets and Service Discovery pages show the effective configuration for each scrape pool.
+
+### Time-series maintenance in the web UI
+
+(3.12.0)
+
+Open the **Status** menu to access the interface for deleting time series and cleaning tombstones.
+
+### Delete-series form in the web UI
+
+(3.13.2-3.14.0)
+
+With `--web.enable-admin-api` enabled, the delete-series form appears on the **TSDB Status** page.
+
+### Built-in console examples removed
+
+(3.0.0)
+
+Prometheus no longer ships example consoles. Supply your own JavaScript and templates to continue using the console feature.

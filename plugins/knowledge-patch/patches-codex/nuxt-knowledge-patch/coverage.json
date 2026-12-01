@@ -2,9 +2,9 @@
   "patch": "nuxt-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T16:41:36Z",
+  "built_at": "2026-12-01T01:37:11Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "3.10.0": {
@@ -32,7 +32,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "3.15-announcement": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "3.15.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "3.16-announcement": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -42,7 +52,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "3.17-announcement": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "3.17.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.0-announcement": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -67,7 +87,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "4.1-announcement": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "4.1.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.2-announcement": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -87,7 +117,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "4.3-announcement": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "4.3.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.4-announcement": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -97,7 +137,27 @@
       "codex": "gaps",
       "build": "included"
     },
-    "release-catalogs": {
+    "nitro-2.13.2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "3.21.9": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.5": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.5.2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "module-major-launches": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -107,7 +167,7 @@
       "codex": "gaps",
       "build": "included"
     },
-    "module-major-launches": {
+    "nuxt-image": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -117,12 +177,17 @@
       "codex": "gaps",
       "build": "included"
     },
-    "nuxt-image": {
+    "release-catalogs": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "4.5.2": {
+    "2026-10-nuxt-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-nuxt-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

@@ -1,57 +1,40 @@
 # Address creation and verification
 
-## Presence-based controls on creation
+## Creating and verifying addresses
 
-On `POST /v2/addresses`, the presence of `verify` or `verify_strict` triggers
-delivery and ZIP verification even when the supplied value is `false`. Omit
-both keys to avoid verification.
+### Address verification flags
 
-`verify` returns the Address with per-check results. `verify_strict` takes
-precedence and returns an error for an unverified address, although a
-correctable address is corrected and returned.
+On `POST /v2/addresses`, the presence of either top-level flag `verify` or `verify_strict` triggers verification even when its value is `false`. Omit both flags to skip verification. With `verify`, a failed check appears on the returned address in `verifications`. If both flags are present, `verify_strict` takes precedence. Strict checks still return correctable addresses and fail with `ADDRESS.VERIFY.FAILURE` for unverifiable addresses, as does `POST /v2/addresses/create_and_verify`.
+
+### Carrier address verification
+
+Set top-level `verify_carrier` to `"ups"` or `"fedex"` and set either `verify` or `verify_strict` to `true` to use that carrier's verification service. Read the selected carrier from `verifications.verify_carrier`. Omitting `verify_carrier` or setting it to `null` uses standard verification.
 
 ```json
 {
   "address": {
     "street1": "417 Montgomery St",
+    "street2": "Floor 5",
     "city": "San Francisco",
     "state": "CA",
     "zip": "94104",
     "country": "US"
   },
-  "verify_strict": true
+  "verify": true,
+  "verify_carrier": "fedex"
 }
 ```
 
-## Carrier-grade verification
+### Existing address verification
 
-Set `verify_carrier` to `ups` or `fedex` alongside `verify` or
-`verify_strict` to use that carrier's Address Verification Service instead of
-standard EasyPost verification. The response includes a
-`verifications.verify_carrier` key naming the service used.
+Address fields are fixed at creation. Use `GET /v2/addresses/:id/verify` to verify a stored address and read the verified object from the response's top-level `address` key.
 
-```json
-{"verify": true, "verify_carrier": "fedex"}
-```
+## Reading verification results and normalized lines
 
-## Verifying an existing Address
+### Address verification results
 
-Addresses are immutable. Verify an existing Address with:
+`verifications.zip4` applies only to US addresses, where the `delivery` check also sets the `residential` flag. Each check has `success`, `errors`, and `details` fields. When available, `verifications.delivery.details` contains `latitude`, `longitude`, and an IANA `time_zone` such as `America/Los_Angeles`.
 
-```text
-GET /v2/addresses/:id/verify
-```
+### Address line normalization
 
-The response wraps a normalized replacement in `address`.
-`verifications.zip4` and `verifications.delivery` contain `success`, field
-errors, and details. Delivery details can include latitude, longitude, and an
-IANA time zone.
-
-## Address-line normalization
-
-For US and Canadian addresses, verification can move a recognized trailing
-unit from `street1` into an empty `street2` when `street1` exceeds 35
-characters.
-
-Street-name abbreviation occurs only for USPS verification and only when the
-validated `street1` exceeds 40 characters.
+For US and Canadian addresses, a recognized trailing unit moves from `street1` to an empty `street2` when `street1` exceeds 35 characters. Since August 25, 2025, USPS verification abbreviates street names only when the validated `street1` exceeds 40 characters.

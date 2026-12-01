@@ -1,130 +1,182 @@
 # Policy APIs and Exceptions
 
-## API Promotion
+## Stable CEL policy APIs
 
-The specialized CEL policy family began with
-`policies.kyverno.io/v1alpha1` in 1.14.0 for `ValidatingPolicy`,
-`ImageValidatingPolicy`, and `PolicyException`. Version 1.15.0 added
-`MutatingPolicy`, `GeneratingPolicy`, and `DeletingPolicy` in that API group.
+(1.17.0)
 
-In 1.16.0, the cluster-scoped CEL policy kinds moved to
-`policies.kyverno.io/v1beta1`; `PolicyException` and `GlobalContextEntry`
-advanced with them. The published promotion plan at that point targeted `v1`
-in 1.17 and GA in 1.18.
+Set `apiVersion: policies.kyverno.io/v1` for `ValidatingPolicy`, `MutatingPolicy`, `GeneratingPolicy`, `ImageValidatingPolicy`, `DeletingPolicy`, their namespaced variants, and CEL `PolicyException`. `policies.kyverno.io/v1beta1` remains supported during the transition.
 
-In 1.17.0, the CEL policy APIs became stable under
-`policies.kyverno.io/v1`. This includes cluster-scoped and namespaced variants
-of validating, mutating, generating, image-validating, and deleting policies,
-plus `PolicyException`. Migrate manifests from `v1beta1`; that version remains
-served during a transition period.
+## Beta API compatibility
 
-Always inspect the target cluster's served CRD versions before applying a
-manifest. Existing `ClusterPolicy` resources continue to work during migration.
+(1.16.0)
 
-## Validation
+In 1.16.0, use `apiVersion: policies.kyverno.io/v1beta1` for `ValidatingPolicy`, `MutatingPolicy`, `GeneratingPolicy`, `DeletingPolicy`, `ImageValidatingPolicy`, and the CEL `PolicyException`. In that release, these beta kinds can run alongside existing `ClusterPolicy` resources.
 
-`ValidatingPolicy` expresses validation as CEL and selects requests with
-Kubernetes-style `matchConstraints` (since 1.14.0):
+## Namespaced mutation and generation
+
+(1.17.0)
+
+Set `metadata.namespace` on a `NamespacedMutatingPolicy` or `NamespacedGeneratingPolicy` to let namespace owners define mutation or generation scoped to that namespace.
+
+## Namespaced policy scope in 1.16.0
+
+(1.16.0)
+
+Use `NamespacedValidatingPolicy`, `NamespacedDeletingPolicy`, or `NamespacedImageValidatingPolicy` with `apiVersion: policies.kyverno.io/v1beta1` and set `metadata.namespace` to the namespace you want the policy to govern. In 1.16, use the cluster-scoped kinds for mutation and generation.
+
+## Mutation and cleanup namespace confinement
+
+(2026-10-kyverno-kyverno-release-notes)
+
+Namespaced mutation and cleanup policies can only target resources in their own namespace.
+
+## ValidatingPolicy matching, evaluation, and background scans
+
+(1.14.0)
+
+The `policies.kyverno.io/v1alpha1` `ValidatingPolicy` selects resources with `spec.matchConstraints` and evaluates CEL in `spec.validations` during admission and background scans. It can autogenerate rules for Pod controllers and generate a Kubernetes `ValidatingAdmissionPolicy` for enforcement by the API server.
 
 ```yaml
-apiVersion: policies.kyverno.io/v1
+apiVersion: policies.kyverno.io/v1alpha1
 kind: ValidatingPolicy
 metadata:
-  name: check-deployment-replicas
+  name: limit-deployment-replicas
 spec:
-  validations:
-    - expression: object.spec.replicas <= 5
-      message: The number of replicas must not exceed 5
   matchConstraints:
     resourceRules:
       - apiGroups: [apps]
         apiVersions: [v1]
+        operations: [CREATE]
         resources: [deployments]
+  validations:
+    - expression: object.spec.replicas <= 5
+      message: Deployments may have at most five replicas
 ```
 
-It can generate a native Kubernetes `ValidatingAdmissionPolicy`, allowing
-compatible admission checks to execute inside the API server.
+(1.14.0-update-2)
 
-## Mutation
+Creating or updating a `ValidatingPolicy` triggers a background scan of existing matching resources in addition to the periodic scans.
 
-`MutatingPolicy` provides CEL-based mutation, supports Kyverno's extended CEL
-libraries and offline CLI mutation, and can generate a native Kubernetes
-`MutatingAdmissionPolicy` (since 1.15.0).
+## Runtime errors in validating policies
+
+(2026-11-kyverno-kyverno-release-notes)
+
+The `ValidatingPolicy` admission handler honors `failurePolicy: Ignore` when evaluation raises a runtime error.
+
+## MutatingPolicy patches, autogeneration, and background scans
+
+(1.15.0)
+
+Return an apply-configuration patch from CEL in `spec.mutations`. The policy can mutate existing resources in the background, run offline through the CLI, or generate a Kubernetes `MutatingAdmissionPolicy` with automatic bindings for API server enforcement.
 
 ```yaml
-apiVersion: policies.kyverno.io/v1
+apiVersion: policies.kyverno.io/v1alpha1
 kind: MutatingPolicy
 metadata:
-  name: add-default-label
+  name: label-deployments
 spec:
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
   mutations:
     - patchType: ApplyConfiguration
       applyConfiguration:
-        expression: >
-          Object{
-            metadata: Object.metadata{
-              labels: Object.metadata.labels{
-                environment: "production"
-              }
-            }
-          }
-  matchConstraints:
-    resourceRules:
-      - apiGroups: [apps]
-        apiVersions: [v1]
-        resources: [deployments]
-        operations: [CREATE, UPDATE]
+        expression: >-
+          Object{metadata: Object.metadata{labels: Object.metadata.labels{environment: "production"}}}
 ```
 
-Kyverno 1.18.0 CLI support includes `mutateExisting` rules in
-`MutatingPolicy`.
+(1.15.0-update-2)
 
-## Generation
+`MutatingPolicy` can autogenerate rules for Pod controllers from rules that match Pods.
 
-`GeneratingPolicy` expresses generation using CEL, including loops and custom
-Kyverno libraries (since 1.15.0). `generator.Apply` can create resources in a
-target namespace. This example retrieves a source Secret and clones it when a
-Namespace is created:
+(1.15.0-update-2)
+
+Background scans for a `MutatingPolicy` can run when the policy is created or updated as well as on a periodic schedule.
+
+## Background mutation match conditions
+
+(2026-10-kyverno-kyverno-release-notes)
+
+Background `mutateExisting` evaluation now checks the `MutatingPolicy`'s `matchConditions` and skips mutation when those conditions fail.
+
+## Mutation reinvocation
+
+(2026-10-kyverno-kyverno-release-notes)
+
+Kyverno now preserves a `MutatingPolicy`'s configured reinvocation policy.
+
+## Subresource matching
+
+(2026-11-kyverno-kyverno-release-notes)
+
+`MutatingPolicy` resolves subresource triggers declared in `matchConstraints`. The CLI passes the resolved subresource to CEL policy evaluation.
+
+## GeneratingPolicy resources and loops
+
+(1.15.0)
+
+Use `generator.Apply(namespace, resources)` in `spec.generate[].expression` to apply a list of Kubernetes objects to a target namespace. This policy copies the existing `default/regcred` Secret into each newly created namespace.
 
 ```yaml
-apiVersion: policies.kyverno.io/v1
+apiVersion: policies.kyverno.io/v1alpha1
 kind: GeneratingPolicy
 metadata:
   name: clone-image-pull-secret
 spec:
   matchConstraints:
     resourceRules:
-      - apiGroups: [""]
+      - apiGroups: ['']
         apiVersions: [v1]
         operations: [CREATE]
         resources: [namespaces]
   variables:
-    - name: targetNs
-      expression: object.metadata.name
     - name: sourceSecret
       expression: resource.Get("v1", "secrets", "default", "regcred")
   generate:
-    - expression: generator.Apply(variables.targetNs, [variables.sourceSecret])
+    - expression: generator.Apply(object.metadata.name, [variables.sourceSecret])
 ```
 
-## Scheduled Deletion
+(1.15.0-update-2)
 
-`DeletingPolicy` is the CEL counterpart to `CleanupPolicy` (since 1.15.0).
-On its cron schedule, it evaluates existing resources and deletes those
-matching its constraints and conditions.
+Use CEL loops in `spec.generate[].expression` to generate resources for multiple items or target namespaces from a single policy.
+
+## Generation synchronization and trigger associations
+
+(2026-09-kyverno-kyverno-release-notes)
+
+The `GeneratingPolicy` synchronization setting now carries through to its `UpdateRequest` resources. When synchronization is enabled, generated resources are recreated after repeated deletions.
+
+(2026-11-kyverno-kyverno-release-notes)
+
+`GeneratingPolicy` synchronization now handles custom resources and multiple triggers, so downstream resources stay associated with the trigger that generated them.
+
+## Existing-resource generation exclusions
+
+(2026-11-kyverno-kyverno-release-notes)
+
+`GeneratingPolicy` honors wildcard entries in `excludeResourceRules` when `generateExisting` evaluates existing triggers.
+
+## DeletingPolicy schedules and reusable conditions
+
+(1.15.0)
+
+Set a cron schedule in `spec.schedule` and use CEL conditions to select which existing resources to delete. This policy runs daily at 01:00 and deletes Pods older than 72 hours in namespaces labeled `environment: test`.
 
 ```yaml
-apiVersion: policies.kyverno.io/v1
+apiVersion: policies.kyverno.io/v1alpha1
 kind: DeletingPolicy
 metadata:
   name: cleanup-old-test-pods
 spec:
-  schedule: "0 1 * * *"
+  schedule: '0 1 * * *'
   matchConstraints:
     resourceRules:
-      - apiGroups: [""]
+      - apiGroups: ['']
         apiVersions: [v1]
-        operations: ["*"]
+        operations: ['*']
         resources: [pods]
         scope: Namespaced
     namespaceSelector:
@@ -132,82 +184,159 @@ spec:
         environment: test
   conditions:
     - name: isOld
-      expression: now() - object.metadata.creationTimestamp > duration("72h")
+      expression: now() - object.metadata.creationTimestamp > duration('72h')
 ```
 
-## Namespaced Policy Kinds
+(1.15.0-update-2)
 
-Version 1.16.0 added `NamespacedValidatingPolicy`,
-`NamespacedDeletingPolicy`, and `NamespacedImageValidatingPolicy`. They mirror
-their cluster-scoped counterparts but apply only in the namespace containing
-the policy, enabling team-owned enforcement with narrower RBAC.
-
-Namespaced mutating and generating kinds were not part of 1.16. Version
-1.17.0 added `NamespacedMutatingPolicy` and
-`NamespacedGeneratingPolicy`, completing the namespaced CEL policy family.
-Use them when namespace owners should not have cluster-wide permissions or
-effects outside their namespace.
-
-## Policy Exceptions
-
-The CEL-era `PolicyException` identifies target policies through
-`spec.policyRefs` and selects exempt resources through CEL
-`matchConditions` (since 1.14.0):
+Define reusable CEL expressions in `spec.variables` and reference them as `variables.<name>` in `spec.conditions`. This condition selects resources labeled `ephemeral: "true"`.
 
 ```yaml
-apiVersion: policies.kyverno.io/v1
+spec:
+  variables:
+    - name: isEphemeral
+      expression: >-
+        has(object.metadata.labels) &&
+        has(object.metadata.labels.ephemeral) &&
+        object.metadata.labels.ephemeral == 'true'
+  conditions:
+    - name: ephemeral-only
+      expression: variables.isEphemeral
+```
+
+## Cleanup across paginated results
+
+(2026-10-kyverno-kyverno-release-notes)
+
+Deletion policies now process all pages when listing namespaced resources for cleanup.
+
+## Resource filters for scheduled deletion
+
+(2026-11-kyverno-kyverno-release-notes)
+
+The cleanup and deleting controllers honor the configured `resourceFilters` when selecting resources.
+
+## Custom workload autogeneration and its toggle
+
+(2026-09-kyverno-kyverno-release-notes)
+
+CEL policy autogeneration can now extend Pod rules to custom workload CRDs such as JobSet by extracting embedded Pod templates from the resource structure.
+
+(2026-11-kyverno-kyverno-release-notes)
+
+Pod-controller autogeneration can now be explicitly enabled or disabled in policy configuration.
+
+## Autogenerated admission rules for `NamespacedValidatingPolicy`
+
+(2026-09-kyverno-kyverno-release-notes)
+
+The admission webhook now covers workloads matched by autogenerated `NamespacedValidatingPolicy` rules as well as the resources matched by the original rules.
+
+## CEL `PolicyException`
+
+(1.14.0)
+
+Use `policies.kyverno.io/v1alpha1` `PolicyException` to exempt resources from a `ValidatingPolicy` or `ImageValidatingPolicy`. Identify the policy by `kind` and `name` in `spec.policyRefs` and scope the exception with CEL in `spec.matchConditions`.
+
+```yaml
+apiVersion: policies.kyverno.io/v1alpha1
 kind: PolicyException
 metadata:
-  name: exclude-skipped-deployment
+  name: exempt-approved-pod
 spec:
   policyRefs:
-    - name: ivpol-report-background-sample
-      kind: ImageValidatingPolicy
+    - kind: ImageValidatingPolicy
+      name: verify-ghcr-images
   matchConditions:
-    - name: check-name
-      expression: object.metadata.name == 'skipped-deployment'
+    - name: pod-name
+      expression: "object.metadata.name == 'approved-pod'"
 ```
 
-Since 1.16.0, an exception can carry image patterns in `spec.images` and
-arbitrary values in `spec.allowedValues`. Referenced policies consume this data
-as `exceptions.allowedImages` and `exceptions.allowedValues`:
+## Image-specific policy exceptions
+
+(1.16.0)
+
+Provide image references or patterns in `PolicyException.spec.images`. A `ValidatingPolicy` can use `exceptions.allowedImages` to exempt individual images from a check for an explicit `:latest` tag.
 
 ```yaml
-apiVersion: policies.kyverno.io/v1
-kind: PolicyException
-metadata:
-  name: allow-ci-latest-images
-  namespace: ci
 spec:
-  policyRefs:
-    - name: restrict-image-tag
-      kind: ValidatingPolicy
   images:
-    - ghcr.io/kyverno/*:latest
-  matchConditions:
+    - ghcr.io/example/worker:latest
+```
+
+```yaml
+spec:
+  validations:
     - expression: >-
-        has(object.metadata.labels.team) &&
-        object.metadata.labels.team == 'platform'
+        object.spec.containers.all(c,
+          !c.image.endsWith(':latest') ||
+          string(c.image) in exceptions.allowedImages)
+      message: An explicit latest tag requires an image exception
 ```
 
-```cel
-string(container.image) in exceptions.allowedImages
-capability in exceptions.allowedValues
+## Policy exceptions for specific values
+
+(1.16.0)
+
+A matching `PolicyException` supplies `spec.allowedValues` to the policy as `exceptions.allowedValues`. This Pod validation allows the container name `app` and any additional names from the exception.
+
+```yaml
+spec:
+  allowedValues: [metrics-sidecar]
 ```
 
-This supports a narrow bypass for a listed image or value rather than exempting
-the entire resource. `spec.reportResult` controls the outcome recorded when an
-exception matches. Its default is `skip`; use `pass` to record a pass:
+```yaml
+spec:
+  validations:
+    - expression: >-
+        object.spec.containers.all(c,
+          c.name == 'app' || c.name in exceptions.allowedValues)
+      message: Container name is outside the allowlist
+```
+
+## Policy exception report status
+
+(1.16.0)
+
+A matching exception defaults to `skip` in policy reports. Set `spec.reportResult` on the `PolicyException` to report it as a pass.
 
 ```yaml
 spec:
   reportResult: pass
 ```
 
-## Legacy Migration
+## CEL validation for policy exceptions
 
-`ClusterPolicy` and `CleanupPolicy` are deprecated in 1.17.0 but remain
-functional. The schedule limits them to critical fixes in 1.18 and 1.19 and
-plans removal in 1.20. New policy development should use the specialized CEL
-`v1` kinds. Migrate legacy `validate.pattern` rules to `ValidatingPolicy`
-expressions.
+(2026-09-kyverno-kyverno-release-notes)
+
+Kyverno now validates CEL expressions in `PolicyException.spec.matchConditions`.
+
+## Exception namespace enforcement for CEL policies
+
+(2026-10-kyverno-kyverno-release-notes)
+
+The admission webhook now applies the configured `exceptionNamespace` restriction to CEL `PolicyException` resources. Keep exceptions in the configured namespace when that restriction is set.
+
+## Exceptions in generated admission policies
+
+(2026-10-kyverno-kyverno-release-notes)
+
+Generated Kubernetes `ValidatingAdmissionPolicy` resources now honor the same `PolicyException` eligibility checks as Kyverno's runtime.
+
+## Compensating controls in policy exceptions
+
+(2026-11-kyverno-kyverno-release-notes)
+
+A CEL `PolicyException` can specify compensating controls for the resources it exempts.
+
+## Kubernetes resource lookups in exceptions
+
+(2026-11-kyverno-kyverno-release-notes)
+
+CEL expressions in `PolicyException` can use the `resource` library to look up Kubernetes objects when deciding whether the exception applies.
+
+## Exceptions on autogenerated rules
+
+(2026-11-kyverno-kyverno-release-notes)
+
+Pod-controller autogeneration rewrites Pod field paths in `PolicyException` match conditions so the exception can match the embedded Pod template. Conditions targeting controller metadata keep their original paths.

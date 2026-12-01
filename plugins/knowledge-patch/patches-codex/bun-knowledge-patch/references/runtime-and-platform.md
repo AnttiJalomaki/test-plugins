@@ -1,958 +1,1120 @@
 # Runtime APIs and platforms
 
-Use this reference for Bun-native runtime APIs, JavaScript and Web APIs, shell and subprocess behavior, data formats, profiling, operating systems, and deployment environments.
+Read version-attributed behavior in its stated release context.
 
-## `Bun.$` as a TypeScript type
+## Topics
 
-*Batch: `1.2.11`.*
+- [CLI, environment, and module loading](#cli-environment-and-module-loading)
+- [Files, globs, archives, and streams](#files-globs-archives-and-streams)
+- [Subprocesses and terminals](#subprocesses-and-terminals)
+- [C compilation and FFI](#c-compilation-and-ffi)
+- [Data formats and Markdown](#data-formats-and-markdown)
+- [Images and browser automation](#images-and-browser-automation)
+- [Cron and resource cleanup](#cron-and-resource-cleanup)
+- [JavaScript and WebAssembly](#javascript-and-webassembly)
+- [Profiling and diagnostics](#profiling-and-diagnostics)
+- [Platforms and TypeScript declarations](#platforms-and-typescript-declarations)
+- [Hashing, credentials, and identifiers](#hashing-credentials-and-identifiers)
+- [Text and console output](#text-and-console-output)
 
-The shell API can now be named directly as the type of a configured shell instance.
+## CLI, environment, and module loading
 
-```ts
-class Wrapper {
-  shell: Bun.$ = Bun.$.nothrow();
-}
+### Bun Shell echo flags (1.3.10)
+
+The built-in `echo` accepts `-e` to interpret escapes, `-E` to disable escape processing, and combined flags such as `-ne` to interpret escapes without adding a trailing newline.
+
+### Catchable HTMLRewriter handler errors (1.2.22)
+
+Exceptions thrown inside `HTMLRewriter` handlers now propagate as catchable JavaScript errors.
+
+### Code generation policies
+
+**2026-10-bun-release-notes-2 — Strict code generation policy.**
+
+`--disallow-code-generation-from-strings=strict` now limits execution to Bun built-ins and the program's own files, which for a compiled executable blocks external code imports and `BUN_OPTIONS` preloads. It also blocks macros and plugin-returned `contents` for any loader, so plugins can return an `exports` object.
+
+**2026-10-bun-release-notes-1 — Disable code generation from strings.**
+
+`bun --disallow-code-generation-from-strings app.js` makes `eval()` and `new Function()` throw throughout the process, including in workers. Use `--disallow-code-generation-from-strings=strict` to also block string compilation through `node:vm`, `data:` imports, eval workers, `module._compile()`, plugin-returned source, `napi_run_script()`, and the inspector.
+
+### Custom package export conditions (release-index)
+
+Use `--conditions` to activate a custom package export condition in both the runtime and bundler.
+
+```sh
+bun --conditions=development ./app.ts
+bun build ./app.ts --conditions=development --outdir=dist
 ```
 
-## `Bun.write()` destination behavior
+### Dot imports (1.4-2)
 
-*Batch: `1.2.8`.*
+`"."` and `".."` in `import` and `require()` resolve through the directory's `package.json` `main` or index file. Inside `lib/run.ts`, use `"../lib.ts"` explicitly if you mean the sibling file named `lib.ts`.
 
-`Bun.write(path, "")` now creates missing parent directories even when the content is empty. Conversely, a `Blob` backed by a `Buffer` or `TypedArray` is read-only as a destination, and attempting to write to it throws.
+### Dynamic imports after failed loads
 
-```ts
+**1.4.1 — Retry failed dynamic imports.**
+
+If a dynamic `import()` fails to load a module, a subsequent call retries the load.
+
+**1.3.2 — Importing after a failed synchronous load.**
+
+If `require()` or `import.meta.require()` throws while loading an ES module with top-level `await`, Bun evicts the failed load from the cache. A later `import()` can evaluate the module normally.
+
+### Environment file loading
+
+**1.4.1 — Read environment files from pipes.**
+
+An explicit `--env-file` accepts stdin, process substitution, and FIFOs, which block until a writer opens them. Automatic `.env*` discovery still requires regular files.
+
+```sh
+echo A=1 | bun --env-file=/dev/stdin -e 'console.log(process.env.A)'
+```
+
+**1.4-4 — Nested environment defaults.**
+
+A `.env` fallback can contain another variable expansion, as in `SERVICE_URL=${OVERRIDE_URL:-${DEFAULT_URL}}`.
+
+**1.4-2 — Environment files in Node mode.**
+
+When Bun runs as `node` through `bun --bun`, `bunx --bun`, or a `node` symlink, it skips automatic loading of `.env`, `.env.local`, and mode-specific env files. Pass `node --env-file=.env ./app.js` to load a file explicitly.
+
+**1.3.3 — Disable automatic environment file loading.**
+
+Use `bun run --no-env-file index.ts` or set the top-level `env = false` in `bunfig.toml` to skip automatic `.env` loading. Files passed explicitly with `--env-file` are still loaded.
+
+**1.2.20 — Long values in environment files.**
+
+Bun loads `.env` values longer than 4096 characters without truncating them.
+
+### Experimental module graphs (2026-10-bun-release-notes-1)
+
+`Bun.ModuleGraph` runs trusted app instances in one process with separate module state, `require.cache`, timers, and I/O. Use `graph.run(fn, ...args)` to run a callback in the graph's context and make its resources belong to the graph, then tear down the graph with `dispose()` or `using`.
+
+```js
+using graph = new Bun.ModuleGraph();
+console.log(await graph.run(() => Bun.ModuleGraph.current === graph));
+```
+
+### Import attributes for Bun loaders (1.2-guide)
+
+`import source from "./index.html" with { type: "text" }` loads the raw HTML as a string. Bun also accepts `type: "toml"` for parsed TOML and `type: "file"` for a file path. For dynamic imports, pass `{ with: { type: "text" } }` as the second argument to `import()`.
+
+### Interactive REPL (1.3.10)
+
+The built-in REPL runs without downloading a package and accepts both ESM imports and `require()`. Use `.help` for commands such as `.copy`, `.load`, `.save`, and `.editor`, and read the last value and error via `_` and `_error`, with history persisted in `~/.bun_repl_history`.
+
+### JSON directory entrypoints (1.2.1)
+
+When resolving `bun .`, Bun skips `index.json` as a runnable entrypoint.
+
+### Late rejection handlers (1.2.17)
+
+`process.on("rejectionHandled", handler)` now observes promises that acquire a rejection handler after being reported as unhandled.
+
+### Module lookup through `NODE_PATH` (1.2.2)
+
+Set `NODE_PATH` to make packages outside the normal `node_modules` lookup tree available to Bun's module resolver.
+
+```sh
+NODE_PATH=/path/to/global/modules bun run my-script.js
+```
+
+### Module resolution errors (1.2.20)
+
+Resolution failures from `Bun.resolve()` and `Bun.resolveSync()` now surface as `Error` objects.
+
+### Named exports from dynamic `bun` imports (1.2.2)
+
+Dynamic imports of `bun` now expose named exports in Vite 6, including when Vite bypasses Bun's transpiler.
+
+```js
+const { SQL, serve } = await import("bun");
+```
+
+### Options for `DOMException` (1.2.13)
+
+Set `name` and `cause` through an options object in the second constructor argument.
+
+```js
+const cause = new Error("Request timed out");
+const error = new DOMException("Request failed", { name: "NetworkError", cause });
+console.log(error.name, error.cause === cause); // NetworkError true
+```
+
+### Persistent compile cache (1.4-3)
+
+Run `NODE_COMPILE_CACHE=~/.cache/bun bun app.js` or call `enableCompileCache()` from `node:module` to cache bytecode on disk across runs.
+
+### Preloading from the environment (1.2.11)
+
+Set `BUN_INSPECT_PRELOAD` to load a setup file before the entry point, just as with `--preload`.
+
+```sh
+BUN_INSPECT_PRELOAD=./setup.js bun run index.js
+```
+
+### Prepending CLI arguments with `BUN_OPTIONS` (1.2.15)
+
+Bun parses `BUN_OPTIONS` with shell-like quoting and prepends those arguments to the ones supplied on the command line.
+
+```sh
+BUN_OPTIONS="--config='./my config.toml' --silent" bun run dev.ts
+```
+
+### Preserving symlinks during module resolution (1.2.9)
+
+Run `bun --preserve-symlinks app.js` or set `NODE_PRESERVE_SYMLINKS=1` to resolve dependencies relative to symlinked module paths. A package linked into an application's `node_modules` can then resolve dependencies from that directory.
+
+### Print, eval, and stdin execution
+
+**release-index — Execute source from standard input.**
+
+Use `bun run -` to read program source from stdin, as in `printf 'console.log(42)\n' | bun run -`.
+
+**1.2.17 — Source passed to eval mode.**
+
+`process._eval` contains the code string passed to `bun -e` or `bun --eval`.
+
+**1.2.4 — Arguments in print and eval mode.**
+
+With `bun --print` and `bun --eval` (short forms `-p` and `-e`), `process.argv[1]` is now the first argument after the expression. Use `process.argv.slice(1)` to collect those arguments.
+
+```sh
+bun --print 'process.argv.slice(1)' arg1 arg2
+```
+
+**1.2-guide — Short print flag.**
+
+`bun -p '1 + 2'` evaluates the expression and prints its result. Use `--port` to set the server port from the CLI.
+
+### Runtime plugin modules and resolution
+
+**2026-10-bun-release-notes-1 — Runtime plugin resolution.**
+
+Runtime `onResolve` runs once when the import or require executes. For dynamic `import()`, a relative `path` returned by that hook resolves against the importing module.
+
+**1.2.22 — Runtime plugin resolution for dynamic imports.**
+
+Runtime `Bun.plugin()` resolvers registered with `onResolve` can resolve dynamic `import()` calls.
+
+### Temporary directory selection (1.3.6)
+
+Bun checks `TMPDIR`, `TMP`, and `TEMP` in that order when selecting the temporary directory.
+
+### Unhandled rejection modes (1.2.17)
+
+Run `bun --unhandled-rejections=warn app.js` to print warnings and continue, or use `none` to ignore unhandled rejections. `throw` terminates the process with an uncaught exception, and `strict` exits nonzero even if the rejection is handled late.
+
+### Unicode and nested shell brace expansions (1.2.20)
+
+`$.braces()` accepts Unicode characters and supports more deeply nested brace patterns.
+
+### Watch restart signals (1.4-3)
+
+Run `bun --watch --watch-kill-signal=SIGTERM app.js` to deliver `SIGTERM` to JavaScript listeners before restarting.
+
+### Wildcard package exports and imports (1.4-update-2)
+
+When a wildcard `exports` or `imports` target misses, Bun tries known extensions and can substitute `.ts` for `.js`. A target such as `"./src/*.js"` can therefore resolve to a matching TypeScript source file.
+
+## Files, globs, archives, and streams
+
+### Blob writes and file permissions
+
+**1.3.6 — File permissions on copies.**
+
+`Bun.write(dest, Bun.file(src), { mode: 0o600 })` applies the explicit `mode` to the destination.
+
+**1.2.20 — Read-only Blob methods.**
+
+Calling `.write()`, `.writer()`, `.unlink()`, or `.delete()` on a bytes-backed `Blob` throws a read-only error.
+
+**1.2.8 — Empty file writes and read-only blobs.**
+
+`Bun.write()` creates missing parent directories even when the data is empty. It throws if the destination is a read-only `Blob` created from a `Buffer` or typed array.
+
+```js
 await Bun.write("./new/directory/empty.txt", "");
 ```
 
-## `DOMException` options
+### Bun glob patterns and symlinks
 
-*Batch: `1.2.13`.*
+**2026-10-bun-release-notes-2 — Glob alternatives and ranges.**
 
-`DOMException` accepts an options object containing `name` and `cause`, making the causal error available on the resulting exception.
+`Bun.Glob` now understands extglobs such as `@(a|b)` and `!(a|b)`, along with numeric or letter brace ranges such as `{01..10}` and stepped ranges such as `{1..9..2}`. For example, `new Bun.Glob("report-{01..12}.@(csv|tsv)").match("report-03.csv")` returns `true`.
+
+**1.4-4 — Literal symlink segments in globs.**
+
+`Bun.Glob` follows symlinked directories named by literal pattern segments even with `followSymlinks: false`. For example, `new Bun.Glob("linked/*.js").scan({ followSymlinks: false })` can yield files inside the `linked` directory symlink.
+
+**1.3.4 — Hidden paths in glob scans.**
+
+`new Bun.Glob(".*/*").scan({ cwd })` matches hidden entries within the specified directory. The same applies to recursive patterns such as `.*/**/*.ts`.
+
+**1.2.4 — Nested braces in glob patterns.**
+
+`Bun.Glob` now expands nested brace alternatives. For example, `new Bun.Glob("{a,{d,e}b}/c").match("a/c")` returns `true`.
+
+### Compile cache file permissions (1.4-4)
+
+Files written to `NODE_COMPILE_CACHE` have mode `0600`.
+
+### Consume a ReadableStream directly (1.2.18)
+
+Await `.text()`, `.json()`, `.bytes()`, or `.blob()` on a `ReadableStream` to consume it in one call.
 
 ```js
-const error = new DOMException("Request failed", {
-  name: "CustomError",
-  cause: new Error("Connection closed"),
+const { stdout } = Bun.spawn(["echo", '{"ready":true}'], { stdout: "pipe" });
+console.log(await stdout.json()); // { ready: true }
+```
+
+### Direct stream backpressure and cancellation
+
+**2026-10-bun-release-notes-1 — Direct stream readers.**
+
+For direct streams consumed through `getReader()`, `for await`, or `pipeTo()`, `controller.write()` returns a promise once unread bytes reach `highWaterMark` (64 KiB by default). Await it to resume on the next read. Cancelling the reader or stream, or breaking out of iteration, invokes the underlying `cancel(reason)` hook.
+
+**1.4-4 — Direct stream backpressure.**
+
+A direct `ReadableStream` controller's `write()` returns a negative number under backpressure. Use `await controller.flush(true)` to wait for the sink to drain.
+
+```js
+Bun.serve({
+  fetch: () => new Response(new ReadableStream({
+    type: "direct",
+    async pull(controller) {
+      if (controller.write("hello\n") < 0) await controller.flush(true);
+      controller.close();
+    },
+  })),
 });
 ```
 
-## `TextDecoder` compatibility
+### File writers and descriptor ownership
 
-*Batch: `1.2.12`.*
+**1.3.6 — Asynchronous `FileSink.write()` results.**
 
-Encoding labels now follow WHATWG behavior: labels containing null bytes throw, and `encoding` returns the normalized name for every supported encoding. The `fatal` option also uses normal boolean coercion instead of requiring a literal boolean.
+The TypeScript return type of `FileSink.write()` includes `Promise<number>` for pending asynchronous writes.
+
+**1.2.3 — File writer descriptor ownership.**
+
+`await Bun.file(handle.fd).writer().end()` leaves a caller-owned descriptor open. Close it through its original owner, such as `await handle.close()` for a `FileHandle` from `node:fs/promises`.
+
+**1.2.2 — File writer flushing on exit.**
+
+Bun flushes pending filesystem writes before normal process exit, including writes buffered by `Bun.file(path).writer()`.
+
+### Memory-mapped file offsets (1.4-2)
+
+With `Bun.mmap("data.bin", { offset: 100 })`, index zero now refers to file byte 100, including writes through a shared mapping. Remove manual page-offset adjustments.
+
+### Slow filesystem notice (1.4-4)
+
+Set `BUN_DISABLE_SLOW_FILESYSTEM_WARNING=1` to suppress the slow filesystem notice.
+
+### Stream bodies to disk with `Bun.write()` (1.4.1)
+
+Use `await Bun.write("./out.bin", response)` to stream a `Response`, `Request`, or `ReadableStream` to a file and get the byte count. Fetch and S3 downloads pause at 256 KiB of unread data, and discarding an unread response closes its connection.
+
+### Streaming compression and decompression (1.3.3)
+
+`CompressionStream` and `DecompressionStream` support `"gzip"`, `"deflate"`, `"deflate-raw"`, `"brotli"`, and `"zstd"`.
 
 ```js
-new TextDecoder("utf-8\0"); // throws RangeError
-new TextDecoder("utf-16be").encoding; // "utf-16be"
-new TextDecoder("utf-8", { fatal: 1 }).fatal; // true
+const decoded = new Blob(["hello"]).stream()
+  .pipeThrough(new CompressionStream("zstd"))
+  .pipeThrough(new DecompressionStream("zstd"));
+console.log(await new Response(decoded).text());
 ```
 
-## Abort controllers as promise-timer options
+### Tar archives with `Bun.Archive` (1.3.6)
 
-*Batch: `1.2.16`.*
-
-The promise-based timers accept an `AbortController` itself as their options object, using its `signal` property to cancel the timer.
-
-```js
-import { setTimeout } from "node:timers/promises";
-
-const controller = new AbortController();
-const pending = setTimeout(100, undefined, controller);
-controller.abort();
-await pending; // rejects with AbortError
-```
-
-## Additional libuv symbols for native add-ons
-
-*Batch: `1.2.9`.*
-
-N-API modules can now use `uv_mutex_destroy`, `uv_mutex_init`, `uv_mutex_init_recursive`, `uv_mutex_lock`, `uv_mutex_trylock`, `uv_mutex_unlock`, `uv_hrtime`, and `uv_once`.
-
-## ANSI Markdown rendering
-
-*Batch: `1.3.12`.*
-
-Running `bun ./file.md` renders a Markdown file directly to terminal-friendly ANSI output. `Bun.markdown.ansi()` provides the same rendering programmatically, with controls for colors, hyperlinks, wrapping width, and Kitty-protocol inline images.
+Pass a map of archive paths to file contents to create a tarball, or pass existing tar data as a `Blob`, `TypedArray`, or `ArrayBuffer` to open one. Use `files(glob?)` to read entries, `blob()` or `bytes()` to get the serialized archive, and `extract(directory)` to unpack it and get the file count.
 
 ```ts
-const output = Bun.markdown.ansi("# Status\n\n[Details](https://example.com)", {
-  columns: 60,
-  hyperlinks: true,
+const archive = new Bun.Archive({ "hello.txt": "Hello\n" }, { compress: "gzip", level: 6 });
+await Bun.write("hello.tar.gz", archive);
+const saved = new Bun.Archive(await Bun.file("hello.tar.gz").bytes());
+await saved.extract("./output");
+```
+
+`Bun.write()` accepts archives for local and S3 destinations. Gzip compression levels range from 1 to 12.
+
+### Zstandard compression APIs (1.2.14)
+
+Use `Bun.zstdCompressSync()` with an optional `level` and pass the result to `Bun.zstdDecompressSync()`. The asynchronous equivalents are `Bun.zstdCompress()` and `Bun.zstdDecompress()`.
+
+```js
+const compressed = Bun.zstdCompressSync("hello world", { level: 5 });
+const decompressed = Bun.zstdDecompressSync(compressed);
+```
+
+## Subprocesses and terminals
+
+### Cancellation before spawn (1.4-2)
+
+An already-aborted `signal` makes `Bun.spawn()` and `Bun.spawnSync()` throw `AbortError` with `cause` set to `signal.reason`. No child is started.
+
+### Globs and redirects in Bun Shell (1.4-2)
+
+Only unquoted `*`, `**`, and braces written directly in the template expand. Interpolated values, shell variables, command substitutions, quoted text, `?`, and bracket expressions are literal for globbing. A redirect target that expands to multiple words fails with `ambiguous redirect`.
+
+### NUL bytes in subprocess inputs (1.3.6)
+
+`Bun.spawn()`, `Bun.spawnSync()`, and Bun Shell reject NUL bytes in subprocess arguments, environment variables, and shell template literals.
+
+### Output elision without a terminal (1.3.12)
+
+`--elide-lines` is ignored when stdout is not a TTY, so commands using the flag can also run in CI and Git hooks.
+
+### Parent-death cleanup
+
+**1.4 — Windows orphan cleanup.**
+
+`--no-orphans` now supports Windows, where Bun exits if its parent dies and terminates descendants on exit.
+
+**1.3.14 — Exit when the parent process dies.**
+
+On Linux and macOS, `bun --no-orphans run my-script` makes Bun exit when its original parent dies. Bun kills its descendants on clean exit, and nested Bun processes inherit the mode. To enable it through configuration, set `noOrphans = true` under `[run]` in `bunfig.toml` or set `BUN_FEATURE_FLAG_NO_ORPHANS=1`.
+
+### Piped stdio for Python asyncio subprocesses (1.3.10)
+
+`Bun.spawn()` keeps the child's piped stdout transport open during initialization, so Python `asyncio` MCP servers can start even when initialization takes several seconds.
+
+### Process replacement
+
+**1.4-2 — Process replacement failures.**
+
+A failed `process.execve()` system call now throws a catchable error with `code`, `syscall`, `errno`, and `path`.
+
+**1.3.14 — Replace the current process.**
+
+Experimental `process.execve(path, argv, env)` replaces the current process on POSIX. It preserves standard I/O, closes other file descriptors on successful replacement, and resets the signal mask. The call throws in workers or on Windows and aborts the process if the underlying exec call fails.
+
+```js
+process.execve("/usr/bin/echo", ["echo", "hello"], { PATH: "/usr/bin:/bin" });
+```
+
+### Pseudo-terminals and buffered writes
+
+**1.4-2 — Queued terminal writes.**
+
+`Bun.Terminal#write()` returns the full buffered input length. Avoid resending bytes based on how much the terminal has flushed. On POSIX, use the `drain` event to observe draining.
+
+**1.3.14 — Windows pseudo-terminals.**
+
+`Bun.Terminal` and the `terminal` option in `Bun.spawn()` now work on Windows through ConPTY. Termios flags read as zero and ignore writes, input sent before a child attaches is buffered without echo, and ConPTY can re-encode ANSI output.
+
+**1.3.5 — Pseudo-terminals for subprocesses.**
+
+On Linux and macOS, pass `terminal: { cols, rows, data }` to `Bun.spawn()` to attach a PTY, or pass a `Bun.Terminal` instance to reuse a PTY across subprocesses. Use `write()` for input and `resize()` to change dimensions, then close the terminal when finished or let `await using` dispose of a standalone terminal.
+
+```ts
+await using terminal = new Bun.Terminal({
+  cols: 80,
+  rows: 24,
+  data(_terminal, bytes) {
+    process.stdout.write(bytes);
+  },
 });
-process.stdout.write(output);
+const child = Bun.spawn(["sh", "-c", "test -t 1 && echo 'PTY attached'"], { terminal });
+await child.exited;
 ```
 
-## ANSI- and grapheme-aware string slicing
+### Raw terminal input on Windows (1.2.23)
 
-*Batch: `1.3.11`.*
+On Windows, `process.stdin.setRawMode(true)` now handles virtual terminal control sequences, including bracketed paste.
 
-`Bun.sliceAnsi()` slices by terminal columns while preserving SGR styles, OSC 8 hyperlinks, and whole grapheme clusters. It supports negative indices, an optional truncation marker, and `{ ambiguousIsNarrow }` width handling consistent with `Bun.stringWidth()` and `Bun.wrapAnsi()`.
+### Relative `PATH` entries when spawning (1.4-4)
 
-```ts
-Bun.sliceAnsi("\x1b[31mhello\x1b[39m", 1, 4); // styled "ell"
-Bun.sliceAnsi("unicorn", 0, 4, "…");           // "uni…"
-Bun.sliceAnsi("unicorn", -4, undefined, "…"); // "…orn"
+`Bun.spawn()` resolves relative `PATH` entries against the child working directory supplied in `cwd`.
+
+### Runtime flags for forked processes (1.2.17)
+
+Pass Bun runtime flags in the `execArgv` option to `fork()` from `node:child_process`. The child can read them through `process.execArgv`.
+
+```js
+import { fork } from "node:child_process";
+
+fork("./child.js", { execArgv: ["--smol"] });
 ```
 
-## Array-buffer heap snapshots
+### Stream data into subprocess stdin (1.2.18)
 
-*Batch: `1.3.10`.*
+Pass a `ReadableStream` as `Bun.spawn()`'s `stdin` to feed the child as data becomes available.
 
-`Bun.generateHeapSnapshot("v8", "arraybuffer")` returns the snapshot's UTF-8 JSON as an `ArrayBuffer`, avoiding the size and conversion costs of the string result and allowing it to be written directly.
-
-```ts
-const snapshot = Bun.generateHeapSnapshot("v8", "arraybuffer");
-await Bun.write("heap.heapsnapshot", snapshot);
+```js
+const stdin = new Blob(["hello\n"]).stream();
+const child = Bun.spawn(["cat"], { stdin, stdout: "inherit" });
+await child.exited;
 ```
 
-## Async line iteration from file handles
+### Subprocess cgroups
 
-*Batch: `1.3.1`.*
+**1.4-2 — Cgroup paths and descriptors.**
 
-`FileHandle.readLines()` from `node:fs/promises` provides backpressure-aware async iteration, handles empty and CRLF lines, and accepts `createReadStream` options such as `encoding`.
+The Linux `cgroup` option accepts the path or an open descriptor of an existing cgroup directory. `Bun.spawnSync()` and `node:child_process` accept it too. Configure limits before spawning. A frozen cgroup fails with `EBUSY`, and other platforms ignore the option.
 
-```ts
-import { open } from "node:fs/promises";
-const file = await open("file.txt");
-try {
-  for await (const line of file.readLines({ encoding: "utf8" })) console.log(line);
-} finally {
-  await file.close();
-}
+**1.4 — Cgroups for subprocesses.**
+
+Pass the `cgroup` option to `Bun.spawn()` on Linux to place a child in a cgroup before it starts running.
+
+### Subprocess descriptors and identity
+
+**1.4-4 — Files on extra subprocess descriptors.**
+
+`Bun.spawn()` accepts `Bun.file(path)` and `Bun.file(fd)` at `stdio` indices 3 and higher. For example, `Bun.spawn(["./worker"], { stdio: ["ignore", "inherit", "inherit", Bun.file("input.dat")] })` gives the child the file on descriptor 3.
+
+**1.4-3 — Child process user and group IDs.**
+
+Set numeric `uid` and `gid` in `Bun.spawn()`, `Bun.spawnSync()`, or `node:child_process` options to run a child under another identity. POSIX drops supplementary groups when switching identity, insufficient privileges surface `EPERM` synchronously, and Windows reports `ENOTSUP`.
+
+**1.3.14 — Extra subprocess file descriptors.**
+
+`Bun.spawn()` returns caller-supplied file descriptor numbers at their corresponding `proc.stdio` indices from index 3 onward. The caller retains responsibility for closing those descriptors.
+
+### Subprocess limits and synchronous execution
+
+**1.3.2 — Timers during synchronous subprocesses.**
+
+JavaScript timers and microtasks now wait until `Bun.spawnSync()` or `node:child_process.spawnSync()` returns. Synchronous subprocess timeouts also work on Windows.
+
+**1.2.9 — Subprocess output limits.**
+
+Set `maxBuffer` in bytes to terminate a child that exceeds the output limit. Bun supports it in `Bun.spawn()`, `Bun.spawnSync()`, and both `spawn()` and `spawnSync()` from `node:child_process`.
+
+```js
+Bun.spawnSync({ cmd: ["yes"], maxBuffer: 100 });
 ```
 
-## Async stack traces
+**1.2.6 — Subprocess timeouts.**
 
-*Batch: `1.2.22`.*
+Pass `timeout` in milliseconds to `Bun.spawn()` or `Bun.spawnSync()` to terminate a child process that exceeds the limit. The synchronous result reports this through `exitedDueToTimeout`.
 
-Error stack traces now retain the asynchronous `await` call chain leading to a throw instead of showing only the final synchronous frame. This makes the originating path visible without changing application code.
-
-## Async stacks from native APIs
-
-*Batch: `1.3.12`.*
-
-Failures from native APIs such as `node:fs`, `node:http`, `node:dns`, and `Bun.write()` now retain the asynchronous JavaScript call chain. `Error.captureStackTrace()` also includes async frames.
-
-## Automatic file-writer flushing
-
-*Batch: `1.2.2`.*
-
-Pending writes from `Bun.file(path).writer()` are now flushed automatically before the process exits. An explicit `flush()` is no longer required solely to ensure queued writes reach the filesystem at shutdown.
-
-## Broader deployment baselines
-
-*Batch: `1.4-2`.*
-
-Linux builds now run with glibc 2.17 and kernels as old as 3.10. On Windows, Bun can run inside an AppContainer and from read-only directories or shares, including package installation, subprocesses, and terminals.
-
-## Built-in image processing
-
-*Batch: `1.3.14`.*
-
-`Bun.Image` is a chainable image pipeline accepting paths, typed buffers, blobs, `BunFile`/`S3File`, and data URLs; it can resize, rotate, flip, modulate, encode, inspect metadata, generate thumbhash placeholders, and write or return body-compatible output. JPEG, PNG, WebP, GIF, and BMP work on every platform, while TIFF, HEIC, and AVIF rely on macOS or Windows system codecs, with AVIF encoding on macOS limited to Apple Silicon.
-
-```ts
-return new Response(
-  Bun.file("photo.jpg").image().resize(200).webp({ quality: 85 }),
-);
+```js
+const result = Bun.spawnSync({ cmd: ["sleep", "10"], timeout: 1000 });
+console.log(result.exitedDueToTimeout); // true
 ```
 
-## Built-in Markdown-to-HTML rendering
+### Subprocess option types (1.3.2)
 
-*Batch: `1.3.8`.*
+Use `Bun.Spawn.BaseOptions` or the specific `spawn` or `spawnSync` option type in place of the deprecated `Bun.Spawn.OptionsObject`. The definitions now include `detached`, `onDisconnect` for IPC channel closure, and `lazy` to defer reading stdout and stderr until access.
 
-`Bun.markdown.html()` parses CommonMark and returns HTML. GFM tables, strikethrough, task lists, and permissive autolinks are enabled by default; additional options include `wikiLinks`, `latexMath`, `headingIds`, and `autolinkHeadings`.
+## C compilation and FFI
+
+### C compilation and loading restrictions
+
+**1.4.1 — Disable runtime C compilation.**
+
+Run `bun --no-ffi-cc app.ts` to make `cc()` from `bun:ffi` throw `ERR_FFI_CC_DISABLED`. The broader `--no-addons` flag also disables `cc()`, and workers inherit both flags and cannot override them.
+
+**1.3.7 — C compiler search paths.**
+
+`cc()` from `bun:ffi` reads `C_INCLUDE_PATH` for headers and `LIBRARY_PATH` for libraries. Run `C_INCLUDE_PATH=/opt/deps/include LIBRARY_PATH=/opt/deps/lib bun run app.ts` to point it at dependencies outside the standard search paths.
+
+**1.2-guide — Runtime C compilation.**
+
+The experimental `cc()` API in `bun:ffi` compiles C on demand. With `int answer(void) { return 42; }` saved in `answer.c`, describe the C signature to expose the function to JavaScript.
 
 ```ts
-const html = Bun.markdown.html("## Hello", { headingIds: true });
-// '<h2 id="hello">Hello</h2>\n'
+import { cc } from "bun:ffi";
+
+const { symbols } = cc({
+  source: "./answer.c",
+  symbols: { answer: { returns: "int", args: [] } },
+});
+console.log(symbols.answer());
 ```
 
-## Bun Shell behavior and controls
+### Embedded native libraries and platform support
 
-*Batch: `1.4-4`.*
+**1.4-4 — FFI on Windows ARM64.**
 
-`new $.Shell()` inherits the environment, working-directory, and throw defaults, while `.quiet(boolean)` can toggle quiet mode. The built-in `ls` now has a real `-l` listing, `echo` supports `-e`/`-E`, empty arguments are preserved, and bare `cd` changes to `$HOME`.
+`bun:ffi` works on Windows ARM64. On Windows, `dlopen()` also accepts DLL paths containing non-ASCII characters.
 
-## Callback-driven Markdown rendering
+**1.4-3 — Embedded native libraries.**
 
-*Batch: `1.3.8`.*
+`dlopen()` from `bun:ffi` can load a shared library embedded by `bun build --compile`.
 
-`Bun.markdown.render()` invokes callbacks for Markdown elements, passing rendered children and element metadata such as a heading's level. Callbacks can produce custom markup or terminal text, and returning `null` omits an element.
+### FFI string ownership and buffer lengths
 
-```ts
-const output = Bun.markdown.render("# Title\n\nHello **world**", {
-  heading: (children, { level }) => `<h${level}>${children}</h${level}>`,
-  paragraph: (children) => `<p>${children}</p>`,
-  strong: (children) => `<b>${children}</b>`,
+**1.4-2 — CString ownership and FFI restrictions.**
+
+`new CString(ptr)` returns a string without pointer or byte-buffer accessors. Retain the C pointer separately if the caller owns the allocation. A callback argument declared as `cstring` is a plain string or `null` for a C null pointer. `napi_env` and `napi_value` arguments are restricted to `cc()`, and disabling the JIT makes FFI entry points throw `TypeError`.
+
+**1.4 — FFI buffer lengths and string returns.**
+
+In a `bun:ffi` signature, use `buffer_length` to derive a length argument from the same typed array passed as `buffer`. A `cstring` return now gives a JavaScript string or `null` for a C `NULL` pointer.
+
+```js
+import { dlopen } from "bun:ffi";
+const { symbols } = dlopen("libhash.so", {
+  hash: { args: ["buffer", "buffer_length"], returns: "cstring" },
+});
+const bytes = new TextEncoder().encode("hello");
+const digest = symbols.hash(bytes, bytes);
+```
+
+**1.2.16 — CString offsets without a length.**
+
+`new CString(pointer, byteOffset)` from `bun:ffi` now applies the offset even when the byte length is omitted.
+
+## Data formats and Markdown
+
+### Custom Markdown callbacks
+
+**1.3.11 — Markdown list callback metadata.**
+
+`Bun.markdown.render()` always passes `listItem` a metadata object with zero-based `index` and `depth`, an `ordered` flag, the parent list's `start` for ordered lists, and `checked` for task items. Use `checked !== undefined` to detect task items, and read `depth` from `list` metadata to determine the list's nesting level.
+
+```js
+Bun.markdown.render("3. first\n4. second", {
+  listItem: (children, { index, start }) => `${(start ?? 1) + index}. ${children}\n`,
+  list: (children) => children,
+});
+```
+
+**1.3.8 — Custom Markdown rendering callbacks.**
+
+`Bun.markdown.render()` takes callbacks keyed by Markdown element. Use the rendered children and element metadata to build custom output, or return `null` to omit the element.
+
+```js
+const html = Bun.markdown.render("## Title\n\n![logo](img.png)", {
+  heading: (children, { level }) =>
+    `<h${level} class="title">${children}</h${level}>`,
   image: () => null,
 });
 ```
 
-## Cgroup-aware concurrency values
+### Incremental JSON Lines parsing (1.3.7)
 
-*Batch: `1.3.12`.*
+`Bun.JSONL.parse(input)` returns an array from a complete string or UTF-8 `Uint8Array` and skips a UTF-8 BOM on byte input. For streamed text, `parseChunk()` returns `values`, a consumed offset `read`, a completion flag `done`, and a parse `error`, which is `null` for an incomplete record without a syntax error.
 
-On Linux, `availableParallelism` and `hardwareConcurrency` now reflect cgroup CPU limits rather than physical core count. Bun's thread pool and JIT worker counts honor the same limits in containers.
+```js
+const input = '{"id":1}\n{"id":';
+const { values, read, done, error } = Bun.JSONL.parseChunk(input);
+if (error) throw error;
+const remainder = input.slice(read); // Prepend this to the next chunk.
+```
 
-## Compile C through `bun:ffi`
+### JSON body parse errors (2026-09-bun-release-notes)
 
-*Batch: `1.2-guide`.*
+In Bun 1.4.2, invalid JSON makes `.json()` on a `Response`, `Blob`, `Bun.file()`, or `proc.stdout` reject with a `SyntaxError` whose message matches `JSON.parse()` for the same input.
 
-The experimental `cc()` API compiles C on demand with Bun's embedded compiler and exposes declared symbols without a separate build step. Its symbol descriptors specify argument and return FFI types, including N-API types.
+### JSONC parsing and errors
 
-```ts
-import { cc } from "bun:ffi";
-const { symbols: { random } } = cc({
-  source: "./random.c",
-  symbols: { random: { args: [], returns: "int" } },
+**1.4-2 — JSONC parse errors.**
+
+Handle `SyntaxError` from `Bun.JSONC.parse()` for invalid input, including an empty string. Supply `"{}"` for an empty object.
+
+**1.3.6 — Parse JSONC configuration.**
+
+`Bun.JSONC.parse('{/* preview */ "enabled": true,}')` returns `{ enabled: true }`. It accepts line and block comments and trailing commas in objects and arrays.
+
+### Markdown as React elements (1.3.8)
+
+`Bun.markdown.react()` returns a React Fragment and accepts component overrides keyed by tag name. It defaults to React 19's element format. Set `reactVersion: 18` for React 18 or older.
+
+```jsx
+const fragment = Bun.markdown.react("# Hello", {
+  h1: ({ children }) => <h1 className="title">{children}</h1>,
 });
 ```
 
-## Complete and streaming JSONL parsing
+### Markdown HTML and sanitization
 
-*Batch: `1.3.7`.*
+**1.4 — Markdown HTML sanitization.**
 
-`Bun.JSONL.parse()` parses a complete JSONL string or `Uint8Array`. `parseChunk()` returns complete `values`, the consumed `read` offset, a `done` flag, and any `error`, so callers can retain an incomplete suffix between chunks.
+`Bun.markdown.html()` passes raw HTML, event-handler attributes, and `javascript:` links through verbatim. Rendering untrusted Markdown requires sanitizing the resulting HTML.
 
-```ts
-const values = Bun.JSONL.parse('{"id":1}\n{"id":2}\n');
-let buffer = '{"id":3}\n{"id":4';
-const { values: ready, read, done, error } = Bun.JSONL.parseChunk(buffer);
-buffer = buffer.slice(read);
+**1.3.8 — Markdown HTML and parser options.**
+
+`Bun.markdown.html()` renders CommonMark with GitHub Flavored Markdown tables, strikethrough, task lists, and permissive autolinks enabled by default. Options include `wikiLinks`, `latexMath`, `headingIds`, and `autolinkHeadings`.
+
+```js
+Bun.markdown.html("## Hello", { headingIds: true });
+// '<h2 id="hello">Hello</h2>\n'
 ```
 
-## Complete WHATWG text decoding
+### Markdown in the terminal (1.3.12)
 
-*Batch: `1.4-3`.*
+Run `bun ./README.md` to print rendered Markdown to stdout. `Bun.markdown.ansi()` returns the rendered string and accepts `colors: false` for plain text, `columns` for wrapping, `hyperlinks: true` for clickable links, and `kittyGraphics: true` for inline images in compatible terminals.
 
-`TextDecoder` now recognizes all 228 Encoding Standard labels and implements every required encoding, including the previously missing single-byte families and correct streaming behavior for EUC-JP, Big5, and ISO-2022-JP.
+```js
+process.stdout.write(Bun.markdown.ansi("# Hello", { colors: false, columns: 60 }));
+```
 
-## Compression dictionaries
+### Native JSON5 (1.3.7)
 
-*Batch: `1.4-3`.*
+Use `Bun.JSON5.parse("{ port: 8080, }")` to read JSON5 text and `Bun.JSON5.stringify(value)` to serialize it. The module loader also accepts `import config from "./config.json5"`.
 
-`node:zlib` accepts Brotli and Zstandard dictionaries, and its `reset()` behavior now matches Node. Asynchronous writes also accept growable `SharedArrayBuffer` inputs.
+### TOML parsing and serialization
 
-## Concrete DOM-free global typings
+**1.4-2 — Strict TOML parsing.**
 
-*Batch: `1.2.19`.*
+`Bun.TOML.parse()` throws `SyntaxError` for unquoted string values, missing newlines between key-value pairs, and integers outside JavaScript's safe integer range. The same rules apply to `bunfig.toml` at startup. For example, write `linker = "isolated"`.
 
-When TypeScript's `dom` library is absent, the global `EventSource` and `Performance` declarations now extend their concrete Node-compatible types instead of becoming empty interfaces.
+**1.4 — TOML 1.1 and serialization.**
 
-## Configurable console inspection depth
+`Bun.TOML` supports TOML 1.1.0 and adds `Bun.TOML.stringify({ port: 3000 })` to serialize an object as TOML.
 
-*Batch: `1.2.19`.*
+### XML imports and document shape
 
-`--console-depth=N` controls how deeply `console.log` inspects nested objects; `[run] console.depth` persists the setting in `bunfig.toml`, while the CLI flag takes precedence. The default remains `2`.
+**1.4-2 — XML loader and document shape.**
+
+Use `bun --loader .xml:file ./app.ts` to keep receiving file paths from XML imports. `Bun.XML.parse('<item id="1"/>')` puts attributes under `@`-prefixed keys by default. Pass `{ compact: false }` for nodes with `name`, `attributes`, and `children` fields.
+
+**1.4 — XML imports.**
+
+Bun can import `.xml` files directly, as in `import document from "./config.xml"`. `Bun.XML` provides XML parsing and serialization.
+
+### YAML parsing and serialization
+
+**1.3.5 — YAML 1.2 boolean parsing.**
+
+`Bun.YAML.parse("enabled: on")` now returns `{ enabled: "on" }`. YAML 1.1 boolean spellings such as `yes`, `no`, `on`, `off`, and `y` are parsed as strings.
+
+**1.3.3 — Preserve leading zeros in YAML strings.**
+
+`Bun.YAML.stringify()` preserves values such as `"00123"` as strings so they round-trip without losing leading zeros.
+
+**1.3-guide — YAML formatting and parser limits.**
+
+Pass the indentation width as the third argument to `Bun.YAML.stringify()`. Use YAML without literal chomping indicators (`|+`, `|-`) or cyclic references with the 1.3 parser.
+
+```js
+const yaml = Bun.YAML.stringify({ server: { port: 3000 } }, 0, 2);
+```
+
+**1.2.23 — Invalid YAML errors.**
+
+`Bun.YAML.parse()` now throws `SyntaxError` on invalid input.
+
+**1.2.22 — YAML parsing from binary inputs.**
+
+Pass a `Buffer`, `ArrayBuffer`, typed array, `DataView`, or `Blob` directly to `Bun.YAML.parse()`.
+
+## Images and browser automation
+
+### Browser automation
+
+**1.4 — WebView browser support.**
+
+`Bun.WebView` can drive an installed Edge browser as well as Chrome or Chromium. Use `view.cdp(method, params?)` for raw Chrome DevTools Protocol commands.
+
+**1.3.12 — Headless browser automation.**
+
+`Bun.WebView` defaults to the system WebKit on macOS and can use Chrome or Chromium across platforms with `backend: "chrome"` or a custom `backend: { type: "chrome", path, argv }`. Selector actions wait for an attached, visible, stable, and unobscured element, and Chrome DevTools events arrive as `MessageEvent`s with their parameters in `event.data`.
+
+```js
+await using view = new Bun.WebView({ backend: "chrome", width: 800, height: 600 });
+await view.navigate("https://example.com");
+console.log(await view.evaluate("document.title"));
+await Bun.write("page.jpg", await view.screenshot({ format: "jpeg", quality: 90 }));
+```
+
+### Image pipelines and formats
+
+**2026-09-bun-release-notes — CMYK and YCCK JPEGs.**
+
+`Bun.Image` in Bun 1.4.2 decodes four-component CMYK and YCCK JPEGs and converts them to RGB on decode. All supported transforms and output formats work with these inputs.
+
+**1.4-update-2 — Image format support.**
+
+`Bun.Image` supports JPEG, PNG, WebP, GIF, and BMP across platforms. HEIC, AVIF, and TIFF support is limited to macOS and Windows.
+
+In `1.3.14`, BMP support was described as simple BMP; HEIC, AVIF, and TIFF decoding require macOS or Windows, and AVIF encoding requires Windows or Apple Silicon.
+
+**1.3.14 — Built-in image processing.**
+
+Start a `Bun.Image` pipeline from a path, data URL, array buffer, typed array, or blob (including local and S3 files), or call `.image()` on a blob. Chain `.resize()`, `.rotate()`, `.flip()`, `.flop()`, or `.modulate({ brightness, saturation })`, then call `.write()` to save it or `.bytes()` to get encoded bytes. Use `.metadata()` to inspect the image and `.placeholder()` to generate a ThumbHash data URL. Passing the pipeline as a request or response body sets its content type automatically.
+
+```js
+const thumbnail = new Bun.Image("photo.jpg")
+  .resize(200, 200, { fit: "inside", withoutEnlargement: true })
+  .webp({ quality: 85 });
+const response = new Response(thumbnail);
+```
+
+## Cron and resource cleanup
+
+### Cron schedules, defaults, and time zones
+
+**1.4 — Cron time zones.**
+
+`Bun.cron` schedules use local time by default and accept `{ tz }` to select an explicit time zone. `Bun.cron.parse()` rejects `from` timestamps outside the ECMAScript `Date` range.
+
+**1.3.12 — In-process cron jobs.**
+
+`Bun.cron(expression, callback)` runs on a UTC schedule and waits for each callback to settle before scheduling the next run. Jobs keep the process alive by default, support `.unref()`, and are stopped on scope exit with `using` or cleared before a `--hot` reload.
+
+```js
+using job = Bun.cron("0 9 * * *", () => {
+  console.log("Daily job");
+});
+```
+
+**1.3.11 — Find the next cron occurrence.**
+
+`Bun.cron.parse(expression, from?)` returns the next matching `Date` in UTC, or `null` if there is no match within about four years. Five-field expressions accept `*`, `,`, `-`, `/`, case-insensitive day and month names, and both `0` and `7` for Sunday, with OR matching when both day fields are restricted and nicknames such as `@yearly`, `@monthly`, `@weekly`, `@daily`, and `@hourly`.
+
+```js
+const next = Bun.cron.parse("0 9 * * MON-FRI", new Date());
+```
+
+### Referencing event-loop resources (1.2.11)
+
+Use `process.unref(resource)` to let the process exit while the resource is still active and `process.ref(resource)` to make it keep the process alive again. The functions accept timers and custom objects with `ref()` and `unref()` methods or `Symbol.for("nodejs.ref")` and `Symbol.for("nodejs.unref")` hooks.
+
+```js
+const interval = setInterval(() => {}, 1000);
+process.unref(interval);
+```
+
+### Register and remove OS cron jobs (1.3.11)
+
+`await Bun.cron(script, expression, title)` registers a job with `crontab` on Linux, `launchd` on macOS, or Task Scheduler on Windows. The scheduler runs the script's default export's `scheduled(controller)` handler with `controller.cron` and `controller.scheduledTime` (epoch milliseconds), and registering the same title replaces the job until you remove it with `await Bun.cron.remove(title)`.
+
+```js
+await Bun.cron("./worker.ts", "30 2 * * MON", "weekly-report");
+```
+
+```ts
+// worker.ts
+export default {
+  scheduled({ cron, scheduledTime }: { cron: string; scheduledTime: number }) {
+    console.log(cron, new Date(scheduledTime).toISOString());
+  },
+};
+```
+
+### Resource disposal and stacks
+
+**1.3.14 — Native resource-management syntax.**
+
+Bun preserves `using` and `await using` declarations when running code, transpiling with target `bun`, or building for Bun, including compiled and bytecode output. The `browser` and `node` targets emit disposal helpers.
+
+**1.3-guide — Disposable resource stacks.**
+
+Bun provides `DisposableStack` for resources with `Symbol.dispose` and `AsyncDisposableStack` for asynchronous cleanup with `Symbol.asyncDispose`. Disposal attempts every registered cleanup before propagating an error.
+
+```js
+const stack = new DisposableStack();
+stack.use({ [Symbol.dispose]() { console.log("Closed"); } });
+stack.dispose();
+```
+
+**1.2-guide — Scope-based resource cleanup.**
+
+Use `using` to dispose Bun servers, spawned processes, TCP sockets and listeners, and `bun:sqlite` databases and statements on scope exit. For example, inside a block, `using server = Bun.serve({ port: 0, fetch: () => new Response("OK") })` closes the server when the block ends.
+
+## JavaScript and WebAssembly
+
+### Cyclic array string conversion
+
+**1.4.1 — Cyclic array string conversion.**
+
+`Array.prototype.join()` and `Array.prototype.toString()` treat a self-reference as an empty element again. For example, `const a = [1]; a.push(a); a.join(",")` returns `"1,"`.
+
+**1.4-4 — Cyclic array string conversion.**
+
+`Array.prototype.join()` and `Array.prototype.toString()` now throw `RangeError` on cyclic arrays.
+
+### Deep equality across object types (1.2.2)
+
+`Bun.deepEquals()` and `expect(...).toEqual()` now distinguish a real `Date` from an object that merely inherits `Date.prototype`. Likewise, `Bun.deepEquals({ 0: 5 }, new Uint8Array([5]))` now returns `false`.
+
+### Iterator membership (1.4-4)
+
+`Iterator.prototype.includes()` is enabled by default. For example, `Iterator.from([1, 2]).includes(2)` returns `true`.
+
+### Precise floating-point summation (1.2.18)
+
+`Math.sumPrecise()` is available for summing an iterable of numbers with a single rounding of the exact sum. For example, `Math.sumPrecise([0.1, 0.2, 0.3, -0.5, 0.1])` returns `0.2`.
+
+### Temporal and equality (1.4-2)
+
+`Temporal` and `Date.prototype.toTemporalInstant()` are available by default. `BUN_JSC_useTemporal=0` disables them. `Bun.deepEquals()`, `toEqual()`, `toStrictEqual()`, and `util.isDeepStrictEqual()` compare Temporal instances by value.
+
+### WebAssembly compilation and memory
+
+**nodejs-compatibility — Enabling WebAssembly Memory64.**
+
+Memory64 is disabled by default. Enable it with `BUN_JSC_useWasmMemory64=1 bun app.js`.
+
+**1.4-3 — WebAssembly memory and compile options.**
+
+Wasm modules can declare multiple memories and run SIMD instructions with the JIT disabled. `WebAssembly.compileStreaming()` and `instantiateStreaming()` accept `compileOptions`.
+
+**1.3.14 — WebAssembly relaxed SIMD and Memory64.**
+
+Bun runs WebAssembly modules using relaxed SIMD instructions such as `f32x4.relaxed_madd` and `i8x16.relaxed_swizzle`. Support for 64-bit Wasm memory now covers atomic and bulk-memory operations and memory growth and size instructions in the optimizing compiler.
+
+**1.2.20 — Streaming WebAssembly.**
+
+Bun supports `WebAssembly.compileStreaming()` and `WebAssembly.instantiateStreaming()` with a fetch response or its promise. For example, `await WebAssembly.instantiateStreaming(fetch("http://localhost:3000/add.wasm"))` returns the module and its instance.
+
+### WebAssembly descriptor fields (1.4.1)
+
+Descriptors returned by `WebAssembly.Module.imports()` and `WebAssembly.Module.exports()` now omit Bun's former `type` field.
+
+### WebAssembly Promise integration (1.4-3)
+
+`WebAssembly.Suspending` and `WebAssembly.promising` are enabled by default. Wrap an async JavaScript import with the former and the calling Wasm export with the latter.
+
+```js
+// app.wasm imports env.lookup as (i32) -> i32 and exports run.
+const bytes = await Bun.file("app.wasm").arrayBuffer();
+const { instance } = await WebAssembly.instantiate(bytes, {
+  env: { lookup: new WebAssembly.Suspending(async (id) => id * 2) },
+});
+await WebAssembly.promising(instance.exports.run)();
+```
+
+### WebAssembly wide arithmetic (2026-10-bun-release-notes-1)
+
+WebAssembly wide-arithmetic instructions such as `i64.add128` and `i64.mul_wide_u` are enabled by default.
+
+## Profiling and diagnostics
+
+### Asynchronous stack frames
+
+**1.3.12 — Async stack frames in native errors.**
+
+Errors from native APIs such as `Bun.write()`, `node:fs`, `node:http`, and `node:dns` can now include asynchronous caller frames. `Error.captureStackTrace()` also includes async frames.
+
+**1.2.22 — Async stack traces.**
+
+Error stacks now include asynchronous caller frames across `await` boundaries. For `Error` subclasses, the first frame points to where the error was thrown.
+
+### CPU profiles and sampling
+
+**1.4 — CPU profiling through the environment.**
+
+Set `BUN_CPU_PROFILE=1` to enable profiling in processes whose command-line arguments you do not control, such as framework workers.
+
+**1.3.9 — CPU profiler sampling interval.**
+
+Use `--cpu-prof-interval` with `--cpu-prof` or `--cpu-prof-md` to set the sampling interval in microseconds. The default is 1,000 µs, and Bun warns if neither profiling flag is set.
+
+```sh
+bun --cpu-prof --cpu-prof-interval 500 index.js
+```
+
+**1.3.7 — Markdown CPU profiles.**
+
+Run `bun --cpu-prof-md app.ts` for a Markdown profile, or `bun --cpu-prof --cpu-prof-md app.ts` to also emit the JSON profile. The Markdown output honors `--cpu-prof-name` and `--cpu-prof-dir`.
+
+**1.3.2 — CPU profile output.**
+
+Run a script with `bun --cpu-prof` to produce a `.cpuprofile` that Chrome DevTools or VS Code can open. Set the filename with `--cpu-prof-name` and the output directory with `--cpu-prof-dir`.
+
+```sh
+bun --cpu-prof --cpu-prof-name app.cpuprofile --cpu-prof-dir ./profiles app.js
+```
+
+### Heap snapshots and reports
+
+**1.3.10 — ArrayBuffer heap snapshots.**
+
+Pass `"arraybuffer"` as the second argument to `Bun.generateHeapSnapshot("v8", ...)` to get UTF-8 JSON bytes that can go straight to disk.
+
+```js
+await Bun.write("heap.heapsnapshot", Bun.generateHeapSnapshot("v8", "arraybuffer"));
+```
+
+**1.3.7 — Heap profiling.**
+
+Run `bun --heap-prof app.ts` for a `.heapsnapshot` that opens in Chrome DevTools, or `bun --heap-prof-md app.ts` for a Markdown report with retained sizes and retainer chains. Set the destination with `--heap-prof-dir` and `--heap-prof-name`.
+
+## Platforms and TypeScript declarations
+
+### Alpine Docker base (1.3.2)
+
+Official Alpine Docker images now use Alpine 3.22 on both x64 and arm64 musl builds.
+
+### ARMv8.0 Linux support (1.3.9)
+
+Linux aarch64 builds run on ARMv8.0 processors such as the Cortex-A53. Earlier builds could exit with `SIGILL` on these processors.
+
+### Baseline x64 binaries (1.4-2)
+
+Bun now ships one x64 build for each platform. Existing `-baseline` download URLs and npm packages serve the same binary as their regular counterparts.
+
+### Bash profile selection during installation (1.2.23)
+
+When updating `PATH`, the shell installer now looks for `~/.bash_profile` before `~/.bashrc`.
+
+### Debian Bookworm Docker base (1.2.10)
+
+The standard `oven/bun` Docker image uses Debian Bookworm starting with `oven/bun:1.2.10`.
+
+### FreeBSD and Android builds (1.3.14)
+
+Bun provides first-party native builds for FreeBSD and Android.
+
+### FreeBSD profiling downloads (release-index)
+
+Bun 1.4.1 publishes `bun-freebsd-aarch64-profile.zip` for ARM64 and `bun-freebsd-x64-baseline-profile.zip` for x64.
+
+### Linux glibc requirement (1.4-2)
+
+Bun's glibc builds now require glibc 2.17 or newer. This makes them usable on RHEL and CentOS 7 without a separate compatibility build.
+
+### Linux signal handling (1.2.2)
+
+Bun now uses `SIGPWR` to suspend threads during garbage collection on Linux. Applications can use `SIGUSR1` for their own signal handlers.
+
+### Long paths on Windows (1.2.20)
+
+Bun's executable opts into Win32 long-path support, allowing file operations on Windows paths longer than 260 characters.
+
+### Shell completion command on Windows (1.3.3)
+
+`bun getcompletes` now works on Windows.
+
+### TypeScript and dependency compatibility
+
+**1.3.5 — Node.js 25 types.**
+
+`@types/bun` supports `@types/node@25`, including the `process.noDeprecation` declaration in `@types/node@25.0.2`.
+
+**1.3.3 — React type dependency.**
+
+`@types/bun` no longer depends on `@types/react`.
+
+**1.2.20 — TypeScript 5.9 compatibility.**
+
+`@types/bun` works with TypeScript 5.9 with `skipLibCheck` disabled. The `ArrayBuffer` declaration conflict has been resolved.
+
+### TypeScript loader names (1.3.3)
+
+The `Loader` type now includes `"css"`, `"jsonc"`, `"yaml"`, and `"html"`.
+
+### TypeScript shared globals and environment types
+
+**1.3-guide — TypeScript environment detection.**
+
+`@types/bun` selects environment types based on the project. Enabling TypeScript's DOM library gives DOM declarations precedence, so Bun-specific `WebSocket` options can produce type errors.
+
+**1.2.19 — Global types without the DOM library.**
+
+When the TypeScript DOM library is omitted, Bun's declarations supply Node-compatible types for shared globals such as `EventSource` and `Performance`.
+
+**1.2.8 — Types without the DOM library.**
+
+Bun's declarations support `AbortSignal.abort()`, `AbortSignal.timeout()`, `AbortSignal.any()`, and `BroadcastChannel` when the TypeScript DOM library is omitted. `URLSearchParams` works with `@types/node` whether the DOM library is enabled or omitted.
+
+**1.2.8 — Environment variable types.**
+
+Declarations added to `Bun.Env` now apply to both `Bun.env` and `process.env`.
+
+**1.2.7 — TypeScript declaration compatibility.**
+
+Bun's rewritten declarations resolve conflicts with the Node.js and DOM types, including incompatible iterator types that could make `Buffer.from("a").equals(Buffer.from("b"))` fail to type-check.
+
+### TypeScript type for shell instances (1.2.11)
+
+Use `Bun.$` as a type when storing or passing a configured shell instance.
+
+```ts
+const shell: Bun.$ = Bun.$.nothrow();
+```
+
+### TypeScript types from import attributes (1.4.1)
+
+With TypeScript 7.1 or later, `bun-types` uses the `with { type }` attribute for `text`, `file`, `md`, `markdown`, `toml`, `yaml`, `jsonc`, `json5`, `xml`, `sqlite`, and `html` imports. Older TypeScript releases continue using the file extension.
+
+```ts
+import html from "./index.html" with { type: "text" }; // string
+```
+
+### Windows AppContainer support (1.4-2)
+
+Bun can run inside a Windows AppContainer under a lowbox token. `bun install`, `bun run`, `Bun.spawn()`, `child_process.fork()`, and `Bun.Terminal` work inside it.
+
+### Windows console signals (1.3.14)
+
+On Windows, `process.on("SIGHUP", handler)` handles console-window closure and `process.on("SIGBREAK", handler)` handles Ctrl+Break.
+
+### Writable `require.main` type (1.2.20)
+
+Bun's TypeScript declarations allow assignment to `require.main`.
+
+## Hashing, credentials, and identifiers
+
+### Argon2 memory cost (1.4-update-2)
+
+`Bun.password.hash()` requires `memoryCost` of at least `8` for Argon2. `Bun.password.verify()` still accepts hashes generated by Bun 1.3 with a lower value.
+
+### Full-width xxHash64 seeds (1.2.21)
+
+`Bun.hash.xxHash64()` now uses the full seed when it is a `bigint` larger than 32 bits.
+
+### OS credential storage (1.2.21)
+
+`Bun.secrets` stores credentials in macOS Keychain, Linux's keyring via `libsecret`, or Windows Credential Manager. Its asynchronous `set`, `get`, and `delete` methods identify records by `service` and `name`.
+
+```js
+import { secrets } from "bun";
+
+const entry = { service: "my-cli", name: "api-token" };
+await secrets.set({ ...entry, value: "example-token" });
+const token = await secrets.get(entry);
+await secrets.delete(entry);
+```
+
+### Rapidhash (1.2.16)
+
+`Bun.hash.rapidhash("hello world")` returns a `bigint` non-cryptographic hash.
+
+### UUIDv7 timestamp validation (1.4-update-2)
+
+`Bun.randomUUIDv7()` throws for timestamps at or above `2 ** 48`, `NaN`, invalid `Date` objects, and dates before 1970. Validate supplied timestamps before generating an ID.
+
+## Text and console output
+
+### Arabic numeral formatting (1.4-4)
+
+The `ar` locale now defaults to Latin digits. Pass `{ numberingSystem: "arab" }` to `Intl.NumberFormat` to request Arabic-Indic digits explicitly.
+
+### Color conversion (1.2-guide)
+
+`Bun.color("#f00", "ansi-16m")` returns a true-color ANSI escape sequence. Use `"{rgba}"` as the output format for an object with `r`, `g`, `b`, and `a` fields.
+
+### Console inspection depth (1.2.19)
+
+`console.log()` inspects objects to depth 2 by default. Change it in `bunfig.toml` or override the setting for one run with `bun --console-depth=4 app.js`.
 
 ```toml
 [run]
 console.depth = 4
 ```
 
-## Configurable CPU profiling interval
+### JSON formatting in console output (1.3.4)
 
-*Batch: `1.3.9`.*
+`console.log()` and related console methods support `%j` for JSON output. For example, `console.log("%j", { status: "ok" })` prints `{"status":"ok"}`.
 
-`--cpu-prof-interval` sets the CPU profiler sampling interval in microseconds; it defaults to 1000 and warns unless `--cpu-prof` or `--cpu-prof-md` is also enabled.
+### Terminal widths, wrapping, and slicing
 
-```sh
-bun --cpu-prof --cpu-prof-interval 500 index.js
-```
+**1.3.11 — Slice styled terminal text.**
 
-## Configurable unhandled rejections
-
-*Batch: `1.2.17`.*
-
-The Node-compatible `--unhandled-rejections` flag accepts `throw`, `strict`, `warn`, and `none`; Bun also emits the `process` `rejectionHandled` event when a previously unhandled promise later gains a handler.
-
-```sh
-bun --unhandled-rejections=warn app.ts
-```
-
-## CPU profiling
-
-*Batch: `1.3.2`.*
-
-`--cpu-prof` writes a Chrome DevTools-compatible `.cpuprofile` that can also be opened in VS Code. `--cpu-prof-name` selects its filename and `--cpu-prof-dir` selects its output directory.
-
-```sh
-bun --cpu-prof --cpu-prof-dir ./profiles --cpu-prof-name app.cpuprofile app.ts
-```
-
-## Debian Bookworm Docker base
-
-*Batch: `1.2.10`.*
-
-The `oven/bun:latest` and versioned `oven/bun:1.2.10` images now use Debian Bookworm instead of Debian Bullseye. Container builds therefore inherit Bookworm's system packages and compatibility baseline.
-
-## Direct-stream backpressure contract
-
-*Batch: `1.4-4`.*
-
-For `ReadableStream({ type: "direct" })`, `controller.write()` returns a negative value under backpressure and `await controller.flush(true)` waits for the sink to drain. `FileSink.write()` now has the matching `number | Promise<number>` return type.
-
-```ts
-const body = new ReadableStream({
-  type: "direct",
-  async pull(controller) {
-    if (controller.write(new TextEncoder().encode("data")) < 0) {
-      await controller.flush(true);
-    }
-    controller.close();
-  },
-});
-```
-
-## Disabling automatic `.env` loading
-
-*Batch: `1.3.3`.*
-
-`bun run --no-env-file` skips Bun's default `.env` discovery, and root-level `env = false` in `bunfig.toml` makes that behavior persistent. Files explicitly supplied with `--env-file` are still loaded.
-
-```sh
-bun run --no-env-file index.ts
-```
-
-```toml
-env = false
-```
-
-## Disabling native addons
-
-*Batch: `1.2.13`.*
-
-The `--no-addons` flag prevents native addon loading: `process.dlopen()` throws `ERR_DLOPEN_DISABLED`, and package resolution disables the `"node-addons"` export condition so packages can select a non-native fallback.
-
-```sh
-bun --no-addons app.js
-```
-
-## Disposable stack globals
-
-*Batch: `1.3-guide`.*
-
-`DisposableStack` and `AsyncDisposableStack` collect multiple disposable resources and clean all of them up together. Cleanup continues through failures, with collected errors rethrown after every resource has been attempted.
+`Bun.sliceAnsi()` slices by terminal columns at grapheme boundaries, preserves SGR styles and OSC 8 hyperlinks, and accepts negative offsets from the end. An optional fourth argument supplies an ellipsis that inherits active styles and stays outside hyperlinks, and the `ambiguousIsNarrow` option controls the width of East Asian ambiguous characters.
 
 ```js
-const stack = new DisposableStack();
-stack.use({
-  [Symbol.dispose]() {
-    console.log("cleanup");
-  },
-});
-stack.dispose();
+Bun.sliceAnsi("\x1b[31mhello\x1b[39m", 1, 4); // "\x1b[31mell\x1b[39m"
+Bun.sliceAnsi("unicorn", 0, 4, "…"); // "uni…"
+Bun.sliceAnsi("unicorn", -4, undefined, "…"); // "…orn"
 ```
 
-## Embedded native libraries
+**1.3.9 — Thai and Lao terminal display widths.**
 
-*Batch: `1.4-3`.*
+`Bun.stringWidth()` counts Thai SARA AA and SARA AM (U+0E32 and U+0E33) and their Lao equivalents (U+0EB2 and U+0EB3) as one column each. For example, `Bun.stringWidth("คำ")` returns `2`.
 
-Native libraries embedded by `bun build --compile` can be opened with `dlopen()`, allowing compiled applications to ship FFI dependencies inside the executable.
+**1.3.7 — ANSI-aware text wrapping.**
 
-## Environment and DOM-free TypeScript declarations
+`Bun.wrapAnsi(text, columns)` wraps by terminal display width and preserves styles and OSC 8 hyperlinks. It wraps at word boundaries and trims whitespace by default. Use `Bun.wrapAnsi(text, 80, { hard: true, ambiguousIsNarrow: false })` to break overlong words and treat ambiguous-width characters as wide.
 
-*Batch: `1.2.8`.*
+**1.3.5 — Terminal display widths.**
 
-An augmentation of `Bun.Env` now applies to `process.env` as well, keeping custom environment-variable types consistent across both access paths. The ambient definitions for `AbortSignal`, `BroadcastChannel`, and `URLSearchParams` also work when `lib.dom` is omitted.
-
-## Eval and print argument layout
-
-*Batch: `1.2.4`.*
-
-`bun --eval` and `bun --print` no longer insert a synthetic `[eval]` path into `process.argv`. The executable is followed directly by user arguments, matching Node.js.
-
-```sh
-bun --print "process.argv" arg1 arg2
-# ["/path/to/bun", "arg1", "arg2"]
-```
-
-## Event-loop delay histograms
-
-*Batch: `1.2.22`.*
-
-`monitorEventLoopDelay()` from `node:perf_hooks` returns an `IntervalHistogram` that samples event-loop delay in nanoseconds and supports `enable()`, `disable()`, percentile queries, and `reset()`.
-
-```ts
-import { monitorEventLoopDelay } from "node:perf_hooks";
-const delay = monitorEventLoopDelay({ resolution: 20 });
-delay.enable();
-await Bun.sleep(100);
-delay.disable();
-console.log(delay.percentile(99));
-```
-
-## Expanded WebAssembly proposals
-
-*Batch: `1.3.14`.*
-
-The runtime now supports Relaxed SIMD instructions, and Memory64 support extends to atomics, bulk-memory operations, memory growth, and memory-size queries.
-
-## Experimental global virtual store
-
-*Batch: `1.3.14`.*
-
-The isolated package linker can share eligible immutable packages through one global `<cache>/links/` store instead of materializing them separately per project; the feature is off by default, and packages with patches, trusted lifecycle scripts, or an ineligible dependency closure fall back to project-local copies. Enable it in `bunfig.toml` and install with the isolated linker, or set `BUN_INSTALL_GLOBAL_STORE=1`.
-
-```toml
-[install]
-globalStore = true
-```
-
-## Experimental stream iterators
-
-*Batch: `1.4-3`.*
-
-The `node:stream/iter` and `node:zlib/iter` modules provide iterator-oriented helpers such as `map()` and `filter()` when Bun is started with `--experimental-stream-iter`.
-
-## Explicit resource management
-
-*Batch: `1.2-guide`.*
-
-Bun supports `using`/`await using` and implements disposal for APIs including `Bun.spawn()`, `Bun.serve()`, `Bun.connect()`, `Bun.listen()`, and `bun:sqlite`. Those resources are closed at scope exit even when an exception is thrown.
-
-## FFI C-string migration
-
-*Batch: `1.4-2`.*
-
-In `bun:ffi`, a `cstring` return or callback argument is now a JavaScript string, with a null pointer represented as `null`; `new CString(ptr)` likewise returns a string without `.ptr`, `.byteLength`, or `.arrayBuffer`. Keep the original pointer separately when native code must free it.
-
-## FFI compiler search paths
-
-*Batch: `1.3.7`.*
-
-The C compiler used by `bun:ffi` now honors `C_INCLUDE_PATH` and `LIBRARY_PATH`, enabling headers and libraries in nonstandard layouts such as Nix store paths.
-
-## Fluent `BroadcastChannel.unref()`
-
-*Batch: `1.2.14`.*
-
-`BroadcastChannel.prototype.unref()` now returns the channel instance rather than `undefined`, so it can be used in a method chain.
-
-## FreeBSD and Android builds
-
-*Batch: `1.3.14`.*
-
-Bun now provides first-party native builds for FreeBSD and Android.
-
-## Glob literal-segment behavior
-
-*Batch: `1.4-4`.*
-
-An explicitly named dotfile segment matches without `dot: true`, and literal path segments traverse symlinked directories without `followSymlinks: true`.
-
-## Heap profiling
-
-*Batch: `1.3.7`.*
-
-`--heap-prof` writes a V8-compatible `.heapsnapshot`, while `--heap-prof-md` emits a searchable Markdown report with retained sizes, object listings, and retainer chains. Use `--heap-prof-name` and `--heap-prof-dir` to control the output.
-
-## Import attributes
-
-*Batch: `1.2-guide`.*
-
-Static and dynamic imports support `with { type: ... }`; Bun-specific useful types include `json`, `text`, `toml`, and `file`. Dynamic import places the same object under an options object's `with` key.
-
-```ts
-import config from "./bunfig.toml" with { type: "toml" };
-const { default: text } = await import("./note.txt", { with: { type: "text" } });
-```
-
-## In-process cron scheduling
-
-*Batch: `1.3.12`.*
-
-`Bun.cron(expression, callback)` runs non-overlapping callbacks in-process on a UTC schedule; the next invocation is not scheduled until a returned promise settles. Jobs are disposable, support `ref()`/`unref()`, and are cleared during `--hot` reevaluation; thrown errors and rejections follow `setTimeout`-style process error handling.
-
-```ts
-Bun.cron("0 9 * * *", async () => {
-  await sendDailyReport();
-});
-```
-
-## IPv6 interface scope identifiers
-
-*Batch: `1.2.19`.*
-
-`os.networkInterfaces()` now exposes the Node-compatible IPv6 property `scopeid`; the previous `scope_id` property is no longer present.
-
-## Iterator membership helper
-
-*Batch: `1.4-4`.*
-
-`Iterator.prototype.includes()` is enabled by default, so iterator membership can be tested without first collecting its values.
-
-```js
-["a", "b"].values().includes("b"); // true
-```
-
-## JSON console formatting
-
-*Batch: `1.3.4`.*
-
-`console.log()` and related console methods now support Node-compatible `%j` formatting, which JSON-stringifies the corresponding value.
-
-```js
-console.log("%j", { status: "ok" }); // {"status":"ok"}
-```
-
-## Linux garbage-collection signal
-
-*Batch: `1.2.2`.*
-
-Bun now uses `SIGPWR` instead of `SIGUSR1` to suspend threads for garbage collection on Linux. Applications can use `SIGUSR1` for reload or other logic without colliding with the runtime; `SIGPWR` is now used internally.
-
-## Local-time cron and literal shell globs
-
-*Batch: `1.4-2`.*
-
-`Bun.cron.parse()` and in-process `Bun.cron()` now interpret schedules in local time; pass `{ tz: "UTC" }` as the final argument to retain UTC. `Bun.$` expands only `*`, `**`, and braces written literally in the template, not patterns supplied through interpolation, variables, command substitution, or quotes, and a redirect expanding to multiple words now fails as ambiguous.
-
-## Low-memory notifications
-
-*Batch: `1.4`.*
-
-The cross-platform `memoryPressure` process event lets applications shed caches, idle connections, or workers before the operating system kills them. Its level is `"warning"` or `"critical"` on macOS and `"critical"` on Linux and Windows.
-
-```ts
-process.on("memoryPressure", (level) => {
-  cache.clear();
-  pool.drainIdle();
-});
-```
-
-## Markdown CPU profiles
-
-*Batch: `1.3.7`.*
-
-`--cpu-prof-md` writes a Markdown CPU profile with hot functions, call trees, caller/callee details, and per-file time. It can be used alone or alongside `--cpu-prof`, and honors `--cpu-prof-name` and `--cpu-prof-dir`.
-
-## Markdown list callback metadata
-
-*Batch: `1.3.11`.*
-
-`Bun.markdown.render()` now always passes `listItem` callbacks metadata containing zero-based `index`, `depth`, `ordered`, `start`, and `checked`; `list` callbacks now receive `depth`. Always passing the `listItem` metadata object is a breaking change for callbacks that depended on it being absent outside task lists.
-
-```ts
-Bun.markdown.render(markdown, {
-  listItem: (children, { index, depth, ordered, start, checked }) => children,
-  list: (children, { depth }) => children,
-});
-```
-
-## musl Linux builds
-
-*Batch: `1.2-guide`.*
-
-Bun now ships x64 and aarch64 musl builds for distributions such as Alpine, including the `oven/bun:alpine` container image. The glibc build remains recommended unless musl compatibility or a smaller image is specifically needed.
-
-## Native headless browser automation
-
-*Batch: `1.3.12`.*
-
-`Bun.WebView` drives the system WebKit view on macOS or Chrome/Chromium through CDP cross-platform. Selector actions wait for visible, stable, unobscured elements and dispatch trusted OS-level input; the API also covers navigation, evaluation, screenshots, scrolling, page state, events, and raw CDP calls.
-
-```ts
-await using view = new Bun.WebView({ width: 800, height: 600 });
-await view.navigate("https://example.com");
-await view.click("a.docs");
-const title = await view.evaluate("document.title");
-await Bun.write("page.png", await view.screenshot({ format: "png" }));
-```
-
-## Native JSON5 parsing and imports
-
-*Batch: `1.3.7`.*
-
-`Bun.JSON5` provides `parse()` and `stringify()`, and `.json5` files can be imported directly.
-
-```ts
-const config = Bun.JSON5.parse(`{ host: 'localhost', port: 5432, }`);
-import settings from "./config.json5";
-```
-
-## Native JSONC parsing
-
-*Batch: `1.3.6`.*
-
-`Bun.JSONC.parse()` accepts line and block comments plus trailing commas, so JSONC configuration files no longer need a third-party parser.
-
-```ts
-const config = Bun.JSONC.parse(`{
-  // Local service
-  "port": 3000,
-}`);
-```
-
-## Native REPL interface
-
-*Batch: `1.3.10`.*
-
-Bun's REPL is now built in rather than downloaded as a third-party package. Its terminal UI adds persistent history in `~/.bun_repl_history`, tab completion, multiline editing, syntax highlighting, Emacs-style line editing, `.copy`/`.load`/`.save`/`.editor` commands, and `_`/`_error` values for the last result and error.
-
-## Native resource-management syntax in Bun output
-
-*Batch: `1.3.14`.*
-
-`bun run`, `Bun.Transpiler({ target: "bun" })`, and `bun build --target=bun` now preserve `using` and `await using` instead of lowering them to helper calls. Browser and Node targets continue to lower the syntax.
-
-## Native XML and TOML
-
-*Batch: `1.4-2`.*
-
-`Bun.XML.parse()`/`stringify()` provide native XML conversion, and importing `.xml` now returns the parsed document at runtime and during builds; use `--loader .xml:file` to retain path imports. `Bun.TOML` now implements TOML 1.1 parsing and stringification, with invalid syntax reported as `SyntaxError`.
-
-## Native YAML imports and parsing
-
-*Batch: `1.2.21`.*
-
-`.yaml` and `.yml` files can be default-imported as parsed data, while `Bun.YAML.parse()` parses YAML strings at runtime.
-
-```ts
-import config from "./config.yaml";
-import { YAML } from "bun";
-const items = YAML.parse("- one\n- two");
-```
-
-## Nested `.env` defaults
-
-*Batch: `1.4-4`.*
-
-Bun's `.env` parser now handles nested expansions inside the `${VAR:-default}` form.
-
-```dotenv
-ORIGIN=${PUBLIC_ORIGIN:-https://${HOST}:${PORT}}
-```
-
-## New JavaScript built-ins
-
-*Batch: `1.2-guide`.*
-
-Bun now implements `Promise.withResolvers()`, `Promise.try()`, `Error.isError()`, `Float16Array`, and iterator helpers `map`, `flatMap`, `filter`, `take`, `drop`, `reduce`, `toArray`, `forEach`, and `find`. `Uint8Array` also gains static `fromBase64()`/`fromHex()` and instance `toBase64()`/`toHex()` conversions.
-
-## New Web API coverage
-
-*Batch: `1.2-guide`.*
-
-Newly supported APIs include `TextDecoderStream`, `TextEncoderStream`, streaming `TextDecoder.decode(..., { stream: true })`, `URL.createObjectURL()` for blobs, `AbortSignal.any()`, and functional `console.group()`/`groupEnd()`. `Response`, `Blob`, and `Bun.file()` gain `bytes()` returning `Uint8Array`, while `fetch()` request bodies can be async iterables for streaming uploads.
-
-## Official Alpine image baseline
-
-*Batch: `1.3.2`.*
-
-The official Alpine images for x64 and arm64 musl now use Alpine 3.22, changing the base packages and compatibility environment inherited by container builds.
-
-## OpenTelemetry and Datadog instrumentation
-
-*Batch: `1.4`.*
-
-OpenTelemetry's HTTP and filesystem instrumentations now export spans, while `shimmer` and `require-in-the-middle` can patch bundled code. `dd-trace` can trace applications and `@datadog/pprof` can profile them continuously.
-
-## OS-level cron jobs and expression parsing
-
-*Batch: `1.3.11`.*
-
-`Bun.cron(path, expression, title)` registers a persistent job through `crontab` on Linux, `launchd` on macOS, or Task Scheduler on Windows; registering the same title replaces the existing job. When it fires, Bun imports the module and calls its default export's `scheduled(controller)` method, whose controller includes the normalized `cron` expression and `scheduledTime` in milliseconds.
-
-```ts
-// scheduler.ts
-await Bun.cron("./worker.ts", "30 2 * * MON", "weekly-report");
-const next = Bun.cron.parse("*/15 * * * *"); // Date or null
-await Bun.cron.remove("weekly-report"); // remove it later by title
-
-// worker.ts
-export default {
-  async scheduled({ cron, scheduledTime }) {
-    console.log({ cron, scheduledTime });
-  },
-};
-```
-
-`Bun.cron.parse(expression, from?)` searches roughly four years ahead and supports standard five-field expressions, named days and months, `@yearly` through `@hourly`, Sunday as `0` or `7`, and POSIX OR semantics for restricted day-of-month and day-of-week fields.
-
-## Performance histograms
-
-*Batch: `1.2.15`.*
-
-`createHistogram()` from `node:perf_hooks` records sampled integer distributions with configured bounds and precision, exposing statistics such as minimum, maximum, mean, standard deviation, count, and percentiles.
-
-```js
-import { createHistogram } from "perf_hooks";
-
-const histogram = createHistogram({ lowest: 1, highest: 1_000_000, figures: 3 });
-histogram.record(100);
-histogram.record(200);
-console.log(histogram.percentile(50), histogram.totalCount);
-```
-
-## Precise numeric summation
-
-*Batch: `1.2.18`.*
-
-Bun now implements the Stage 3 `Math.sumPrecise()` API, which sums numeric iterables with substantially better floating-point accuracy than a naive reduction.
-
-```js
-Math.sumPrecise([0.1, 0.2, 0.3, -0.5, 0.1]); // 0.2
-```
-
-## Preloading through the environment
-
-*Batch: `1.2.11`.*
-
-`BUN_INSPECT_PRELOAD` specifies a module to load before the entry script and is equivalent to passing `--preload`.
-
-```sh
-BUN_INSPECT_PRELOAD=./setup.js bun run index.js
-```
-
-## React elements from Markdown
-
-*Batch: `1.3.8`.*
-
-`Bun.markdown.react()` returns a React Fragment and accepts element overrides such as `h1`. Its default element format targets React 19; pass `reactVersion: 18` when using React 18 or older.
-
-```tsx
-function Markdown({ text }: { text: string }) {
-  return Bun.markdown.react(text, {
-    h1: ({ children }) => <h1 className="title">{children}</h1>,
-  });
-}
-```
-
-## Recursive Linux file watching
-
-*Batch: `1.3.14`.*
-
-On Linux, `fs.watch(path, { recursive: true })` now begins watching directories created after the watcher starts. Deleting and recreating a watched file also re-establishes its watch, so later modifications emit `change` events again.
-
-## REPL transforms with `Bun.Transpiler`
-
-*Batch: `1.3.7`.*
-
-`replMode: true` transforms input for persistent interactive evaluation: declarations are hoisted, `const` becomes redeclarable, the final expression is captured, object literals are recognized, and top-level await is wrapped appropriately.
-
-```ts
-const transpiler = new Bun.Transpiler({ loader: "tsx", replMode: true });
-const transformed = transpiler.transformSync("await Promise.resolve(42)");
-```
-
-## Scoped async context
-
-*Batch: `1.4-3`.*
-
-`AsyncLocalStorage` accepts the Node 26 `name` and `defaultValue` constructor options, while `withScope(value)` returns a disposable scope that restores the prior store when it is disposed.
-
-## Slow-filesystem warning control
-
-*Batch: `1.4-4`.*
-
-Set `BUN_DISABLE_SLOW_FILESYSTEM_WARNING=1` to suppress Bun's slow-filesystem notice.
-
-## Spawn timeouts
-
-*Batch: `1.2.6`.*
-
-The `timeout` option for spawned processes terminates a command after the specified milliseconds; synchronous results expose `exitedDueToTimeout` so callers can distinguish this exit path.
-
-```ts
-const result = Bun.spawnSync({ cmd: ["sleep", "1000"], timeout: 1_000 });
-console.log(result.exitedDueToTimeout); // true
-```
-
-## Streaming compression Web APIs
-
-*Batches: `1.3.3`, `1.4`.*
-
-Bun now implements `CompressionStream` and `DecompressionStream`, allowing data to be compressed through `ReadableStream` pipelines without buffering the full payload. In addition to `gzip`, `deflate`, and `deflate-raw`, Bun accepts `brotli` and `zstd`.
-
-The streams compress or decompress incrementally and interoperate with fetch, file, and subprocess streams.
-
-```ts
-const input = new Blob(["payload"]).stream();
-const compressed = input.pipeThrough(new CompressionStream("zstd"));
-const output = compressed.pipeThrough(new DecompressionStream("zstd"));
-console.log(await new Response(output).text()); // "payload"
-```
-
-```ts
-const decoded = response.body!
-  .pipeThrough(new DecompressionStream("gzip"))
-  .pipeThrough(new TextDecoderStream());
-```
-
-## Streaming decoded text
-
-*Batch: `1.4-2`.*
-
-`Request.textStream()` and `Response.textStream()` return `ReadableStream<string>` values decoded as UTF-8, preserving split multibyte characters, stripping a leading BOM, and replacing invalid sequences. This avoids manually piping a byte body through `TextDecoderStream`.
-
-## Streaming WebAssembly compilation
-
-*Batch: `1.2.20`.*
-
-`WebAssembly.compileStreaming()` and `WebAssembly.instantiateStreaming()` now compile directly from a response body instead of first buffering the complete Wasm module.
-
-```js
-const { instance } = await WebAssembly.instantiateStreaming(
-  fetch("http://localhost:3000/add.wasm"),
-);
-```
-
-## Stricter deep equality
-
-*Batch: `1.2.2`.*
-
-`Bun.deepEquals()` no longer treats objects as equal merely because their indexed properties or prototypes match when their internal types differ. Because `bun:test`'s `toEqual()` uses the same comparison, tests that depended on the looser behavior may now fail.
-
-```ts
-Bun.deepEquals({ 0: 5, 1: 6, 2: 7 }, new Uint8Array([5, 6, 7])); // false
-```
-
-## Structured-clone identity
-
-*Batch: `1.4-2`.*
-
-`structuredClone()` now preserves repeated identity for special objects including dates, regular expressions, errors, DOM exceptions, crypto keys, certificates, blobs, and files. Two references to the same such source object therefore become two references to one cloned object.
-
-## Structured-data parser changes
-
-*Batch: `1.4-2`.*
-
-`Bun.YAML` follows YAML 1.2, so `yes`, `no`, `on`, and `off` are strings while only `true` and `false` spellings are booleans; parsing also supports cyclic aliases. `Bun.JSONC.parse()` now throws `SyntaxError` for invalid or empty input, and TOML rejects unquoted strings, adjacent key/value pairs without a newline, and integers beyond `Number.MAX_SAFE_INTEGER`.
-
-## Temporal enabled by default
-
-*Batch: `1.4-2`.*
-
-`Temporal` and `Date.prototype.toTemporalInstant` are defined by default, and Bun's deep-equality and test matchers compare Temporal values rather than treating all instances of one Temporal class as equal. Set `BUN_JSC_useTemporal=0` to disable the globals.
-
-## Timer cancellation boundaries
-
-*Batch: `1.2.18`.*
-
-`clearImmediate()` no longer clears timeouts or intervals. `clearTimeout()` and `clearInterval()` continue to clear either kind of timer.
-
-## Type environment auto-detection
-
-*Batch: `1.3-guide`.*
-
-`@types/bun` now selects Node.js or DOM types from the project's enabled libraries to reduce conflicts. When DOM types are enabled they take precedence, so Bun-specific extensions such as extra `WebSocket` constructor options may still produce type errors.
-
-## TypeScript 7 and transform semantics
-
-*Batch: `1.4-2`.*
-
-New `bun init` projects use TypeScript 7-compatible configuration and install `typescript@^7`. Bun now honors `useDefineForClassFields: false`, while `"jsx": "react-jsx"` selects the production `jsx`/`jsxs` runtime and `"react-jsxdev"` explicitly selects `jsxDEV`.
-
-## Unicode-accurate terminal widths
-
-*Batch: `1.3.5`.*
-
-`Bun.stringWidth()` now treats additional Unicode formatting and combining characters as zero-width, ignores complete CSI and OSC escape sequences, and measures emoji by grapheme rather than code point. Flags, skin-tone sequences, ZWJ emoji, keycaps, and variation selectors therefore produce terminal-cell widths rather than inflated component totals.
-
-```ts
-Bun.stringWidth("🇺🇸"); // 2
-Bun.stringWidth("👋🏽"); // 2
-Bun.stringWidth("👨‍👩‍👧"); // 2
-Bun.stringWidth("\u2060"); // 0
-```
-
-## Vercel Functions runtime
-
-*Batch: `release-index`.*
-
-Vercel Functions can now run on the Bun Runtime with full access to Bun APIs. This makes Vercel a deployment target for functions that depend on Bun-specific runtime features.
-
-## Watch-mode restart signals
-
-*Batch: `1.4-3`.*
-
-`--watch-kill-signal` delivers the configured signal to JavaScript signal listeners before watch mode restarts the process.
-
-## Web-stream interoperability and typings
-
-*Batch: `1.4-4`.*
-
-`stream.finished()` now accepts WHATWG `ReadableStream` and `WritableStream` instances. Bun's `ReadableStream` types no longer advertise the nonexistent `.formData()` and `.arrayBuffer()` methods; use a `Response` wrapper for those conversions.
-
-## WebAssembly promise integration
-
-*Batch: `1.4-3`.*
-
-JavaScript Promise Integration is enabled by default through `WebAssembly.Suspending` and `WebAssembly.promising`, allowing Wasm calls to suspend directly on JavaScript promises. Bun also supports multi-memory and accepts `compileOptions` in `WebAssembly.compileStreaming()` and `instantiateStreaming()`.
-
-## Windows long-path support
-
-*Batch: `1.2.20`.*
-
-Bun now consistently supports Windows file paths longer than 260 characters through its application manifest, so deeply nested paths work without special path namespacing.
-
-## Windows native-library compatibility
-
-*Batch: `1.4-4`.*
-
-`bun:ffi` now works on Windows ARM64, and `dlopen()` accepts library paths containing non-ASCII characters on Windows.
-
-## Windows pseudo-terminals
-
-*Batch: `1.3.14`.*
-
-`Bun.Terminal` and `Bun.spawn({ terminal })` now work on Windows through ConPTY, including TTY detection, input, output callbacks, and resizing. POSIX termios flags remain zero-valued no-ops there, and ConPTY output may use escape sequences that are semantically equivalent but not byte-identical to the child's output.
-
-## Windows recursive-mkdir return paths
-
-*Batch: `1.2.13`.*
-
-On Windows, recursive `fs.mkdirSync()` with an absolute path now returns the first created directory with its NT path prefix, such as `\\?\C:\path`, matching newer Node.js versions. Code comparing or reusing that return value must account for the prefixed form.
-
-## Windows terminal resize events
-
-*Batch: `1.3.3`.*
-
-On Windows, `process.stdout` now emits `resize` events and Bun delivers `SIGWINCH`, allowing terminal applications to use the same resize handling as on other platforms.
-
-```ts
-process.stdout.on("resize", () => console.log(process.stdout.columns));
-```
-
-## X25519 key generation
-
-*Batch: `1.2.1`.*
-
-`node:crypto` key-pair generation now supports X25519 for Diffie-Hellman key exchange; both encoded keys can be requested with the usual Node options.
-
-```ts
-import crypto from "node:crypto";
-
-const keys = crypto.generateKeyPairSync("x25519", {
-  publicKeyEncoding: { type: "spki", format: "der" },
-  privateKeyEncoding: { type: "pkcs8", format: "der" },
-});
-```
-
-## YAML serialization and binary parsing
-
-*Batch: `1.2.22`.*
-
-`Bun.YAML.stringify()` serializes JavaScript values to YAML. `Bun.YAML.parse()` now also accepts `Buffer`, `ArrayBuffer`, typed arrays, `DataView`, and `Blob` input.
-
-```ts
-const text = Bun.YAML.stringify({ enabled: true });
-const value = Bun.YAML.parse(new TextEncoder().encode(text));
-```
-
-## Zstandard compression
-
-*Batch: `1.2.14`.*
-
-`fetch()` now advertises `gzip, deflate, br, zstd` by default and transparently decompresses `Content-Encoding: zstd` responses. Bun also provides synchronous and asynchronous Zstandard helpers.
-
-```ts
-const compressed = Bun.zstdCompressSync("hello world", { level: 5 });
-const restored = Bun.zstdDecompressSync(compressed);
-const asyncCompressed = await Bun.zstdCompress("hello world");
-const asyncRestored = await Bun.zstdDecompress(asyncCompressed);
-```
+`Bun.stringWidth()` measures emoji clusters such as flags, skin-tone sequences, and joined family emoji as two columns. It excludes zero-width characters such as U+2060, CSI control sequences, and OSC sequences such as hyperlink markers terminated by BEL or ST.

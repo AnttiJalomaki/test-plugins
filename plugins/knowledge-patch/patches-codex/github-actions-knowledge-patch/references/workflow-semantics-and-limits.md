@@ -1,70 +1,66 @@
 # Workflow Semantics and Limits
 
-## Self-repository `$/` references (2026-07-30)
+## Self-repository references
 
-A `uses:` value beginning with `$/` resolves an action or reusable workflow in
-the same repository at the exact commit being run. It does not require a
-checkout and is accepted anywhere a `./` reference is accepted.
-
-The syntax is available on github.com and requires runner `2.336.0` or later.
-Gate self-hosted runner versions before adopting it.
+On the hosted service, `uses: $/<path>` resolves an action or reusable
+workflow in the same repository at the exact commit being run, so
+internal references follow a caller's pinned SHA without a checkout.
+The syntax works in workflow steps, composite action steps, nested
+composition, and reusable workflow calls, and requires runner version
+2.336.0 or later. (2026-07-30)
 
 ```yaml
+on: workflow_dispatch
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: $/.github/actions/build
   test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: $/.github/actions/setup
-      - run: ./test
+    uses: $/.github/workflows/test.yml
 ```
 
-Because resolution follows the exact commit for the run, the reference avoids
-hard-coding a branch or tag for same-repository dependencies.
+## Reusable workflow limits
 
-## Concurrent steps within a job
+A single workflow run can now use up to 10 nested reusable workflows
+and call up to 50 workflows in total. (platform-hardening-2025-2026)
 
-Set `background: true` on a step to start it asynchronously while retaining a
-separate log. Coordinate lifecycle explicitly:
+## Concurrent steps in a job
 
-- `wait` joins a named earlier background step.
-- `wait-all` joins all earlier background steps.
-- `cancel` gracefully terminates a background step.
-- `parallel` starts a group as background steps and then waits for the group.
+Set `background: true` to start a step asynchronously and continue to
+the next step while keeping separate logs. Use `wait` to join selected
+background steps, `wait-all` to join all prior background steps,
+`cancel` to stop a background step gracefully, or `parallel` to run a
+group concurrently and wait for it. (platform-hardening-2025-2026)
 
 ```yaml
+on: workflow_dispatch
 jobs:
-  integration:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - name: Start service
-        run: ./serve
+      - name: Background work
+        run: sleep 5
         background: true
-      - name: Exercise service
-        run: ./test
+      - run: echo "Foreground work"
 ```
 
-Do not assume a background service is ready merely because its step has
-started. Add an application-level readiness check before dependent work.
+### Canceled background steps
 
-## Canceled background-step results
+In runner 2.336.0, canceling a background step leaves the overall job
+result unaffected. (platform-2026)
 
-With runner `2.336.0`, canceled background steps no longer affect the job
-result. Cancellation waits for the worker to finish. Pin or gate the runner
-version when the final result or cleanup order depends on these semantics.
+## Manual dispatch input limit
 
-## Reusable-workflow limits
+`workflow_dispatch` accepts up to 25 inputs for manual and API-triggered
+runs, up from 10. (platform-hardening-2025-2026)
 
-A workflow run can:
+## Artifact environment file
 
-- nest up to 10 reusable workflows; and
-- call up to 50 reusable workflows in total.
+Runner 2.336.0 adds support for the `$GITHUB_ARTIFACTS` environment file.
+(platform-2026)
 
-These are separate limits. The earlier ceilings were four nested reusable
-workflows and 20 total reusable-workflow calls.
+## Lockfile reporting during job setup
 
-## Manual-dispatch inputs
-
-`workflow_dispatch` accepts up to 25 top-level inputs, including when the
-workflow is started through the API. The earlier ceiling was 10. Keep input
-validation in the workflow or called tooling; a larger schema does not make
-user-supplied values trusted.
+Runner 2.336.0 reports lockfile use in the job setup log when running
+with locked dependencies. (platform-2026)

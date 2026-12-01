@@ -1,119 +1,158 @@
 # Reverse proxy
 
-## Upstream request identity
+Source-batch footnotes preserve attribution; versions in the guidance identify specific behavior changes.
 
-### HTTPS upstream `Host`
+## Forwarding identity and authorization headers
 
-Since 2.11.1, `reverse_proxy` automatically sets `Host` to `{upstream_hostport}` for HTTPS upstreams. The formerly common line `header_up Host {upstream_hostport}` is redundant.
+### Reverse-proxy identity header[^source-1]
 
-```caddyfile
-reverse_proxy https://backend.example.com
-```
+The reverse proxy identifies itself through `Via`. Update any checks that relied on its extra `Server` header.
 
-If an upstream intentionally requires a different virtual host, override `Host` explicitly. Do not assume that the downstream request's original host is preserved for an HTTPS upstream.
+### HTTPS upstream Host header[^source-2]
 
-### Standard proxy metadata
-
-Since 2.10.0, Caddy sets the standard `Via` request header instead of adding a duplicate `Server` header. Update upstream routing, loop detection, tests, and log parsing that previously inspected the duplicate `Server` value.
-
-## Active health checks
-
-Since 2.9.0, active checks can use:
-
-- an HTTP method, exposed in the Caddyfile as `health_method`;
-- a distinct health-check destination, exposed as `health_upstream`;
-- a request body;
-- headers containing placeholders for the target host and network address; and
-- an HTTP transport bound to a chosen outbound source address.
+`reverse_proxy` now sets `Host` to `{upstream_hostport}` by default for HTTPS upstreams. If the backend routes on the original incoming host and port, preserve them explicitly.
 
 ```caddyfile
-reverse_proxy app:8080 {
-	health_uri /healthz
-	health_method HEAD
-	health_upstream health.internal:8081
+reverse_proxy https://backend.example.net {
+    header_up Host {http.request.hostport}
 }
 ```
 
-In the 2.11 line, `health_port` is honored by active checks. This matters when service traffic and health probes use different ports.
+### Forward-auth header behavior on upgrade[^source-3][^source-4]
 
-## Dynamic upstream health
+In 2.9.0, a `forward_auth` `copy_headers` entry leaves the original request header alone when the authorization response omits the source header.
 
-As of 2.11.2, dynamic upstreams are tracked and can participate in passive health checking. Later 2.11 releases can also clear the dynamic-upstream cache while retrying, allowing a retry to rediscover destinations rather than repeatedly using a stale result.
+In 2.11.2, `forward_auth` clears client-supplied values for the destination headers named in `copy_headers`. If the authorization response omits a configured source header, the corresponding destination header is absent from the downstream request.
 
-When combining dynamic discovery with health checks, align discovery TTLs, failure windows, and retry duration so an unhealthy cached destination does not occupy the entire retry budget.
+## Selecting backends and checking health
 
-## Load balancing and stickiness
+### Zero-weight upstreams[^source-3]
 
-- Sticky-cookie load balancing gains a cookie `Max-Age` setting (since 2.9.0).
-- `weighted_round_robin` accepts zero weights (since 2.9.0). A zero-weight upstream remains in configuration but is not selected, which supports temporarily parked destinations.
-- `{http.reverse_proxy.retries}` exposes the number of retries to downstream handlers and logs (since 2.9.0).
-- The 2.11 line adds `lb_retry_match`, which can decide retry eligibility from a response status.
+`lb_policy weighted_round_robin 5 0` excludes the second configured upstream from selection by that policy. The weights follow the configured upstream order.
 
-Do not give every upstream weight zero. Use response-based retries only for requests whose semantics and body can safely be repeated.
+### Active checks through a separate endpoint[^source-3]
 
-## Retry behavior and request bodies
-
-The 2.11 line preserves request bodies across dial-failure retries. Later releases in the line can refresh dynamic upstreams during retry and configure the stream-copy buffer size.
-
-Fully buffered proxy request bodies receive `Content-Length` since 2.9.0. If a handler replaces the body with `request_body set`, Caddy also recalculates the length.
-
-Retries can amplify writes. Constrain them with request matchers, idempotency guarantees, upstream-aware retry eligibility, and a finite duration or attempt policy.
-
-## HTTP transports and protocol behavior
-
-### TLS server names with placeholders
-
-Since 2.10.0, an HTTP transport correctly establishes TLS when its configured server name contains a runtime placeholder. Ensure the expanded name is both the intended verification name and covered by the upstream certificate.
-
-### TCP keepalive
-
-As of 2.10.1, reverse-proxy transports use Go's keepalive configuration for their probe interval. A negative interval disables TCP keepalives. The same keepalive mechanism applies to accepted server sockets; server-side controls are described in [Server operations](server-operations.md).
-
-### WebSockets over HTTP/2
-
-Since 2.9.0, WebSocket requests and responses are rewritten for WebSockets carried by HTTP/2 extended CONNECT. Avoid header rewrites that undo the protocol conversion.
-
-### Stream-copy buffering
-
-Later 2.11 releases make the stream-copy buffer size configurable. Treat it as a per-active-stream memory tradeoff: increasing it may improve throughput but multiplies memory use with concurrency.
-
-## FastCGI behavior and hardening
-
-FastCGI requests are buffered by default as of the 2.9.1 fixes accompanying the 2.9.0 line. Security-sensitive changes then tighten execution and path handling:
-
-- 2.11.1 split-path handling accounts for Unicode case-fold length changes.
-- 2.11.3 tightens which FastCGI files may be executed.
-
-Do not use permissive path splitting as the only guard around script execution. Resolve the intended script root, use restrictive file matching, and test Unicode and encoded-path cases.
-
-## Forwarded client identity
-
-### Trusted Unix-socket proxies
-
-The 2.11 line adds `trusted_proxies_unix`, allowing `X-Forwarded-*` values to be trusted when a request arrives through a Unix socket. The same line corrects forwarded-header processing for these connections.
-
-### Strict proxy-chain parsing
-
-With trusted network proxies, normal parsing scans forwarded IPs from left to right. `trusted_proxies_strict` scans right to left and selects the first untrusted hop, which is safer for proxies that append to `X-Forwarded-For`.
+`health_upstream` sends active checks to a separate endpoint while preserving the original backend address in `{http.reverse_proxy.active.target_upstream}`. Active probes can also specify a `health_method` and `health_body`.
 
 ```caddyfile
-{
-	servers {
-		trusted_proxies static private_ranges
-		trusted_proxies_strict
-		client_ip_headers X-Forwarded-For X-Real-IP
-	}
+reverse_proxy app1:8080 app2:8080 {
+    health_uri /ready
+    health_upstream health-agent:9000
+    health_headers {
+        X-Backend {http.reverse_proxy.active.target_upstream}
+    }
 }
 ```
 
-When multiple `client_ip_headers` are configured, the first non-empty header wins. The `private_ranges` shortcut includes IPv4 and IPv6 loopback ranges as well as private networks.
+### Active health-check port[^source-4]
 
-Only trust a socket path or address range when untrusted processes cannot inject traffic through it. Listener-level PROXY protocol handling has a separate trust boundary covered in [Server operations](server-operations.md).
+Active reverse-proxy probes now honor the configured `health_port`.
 
-## Early data reaching an upstream
+### Active health-check isolation[^source-5]
 
-Since 2.9.0, a proxied QUIC 0-RTT request includes `Early-Data`. Upstreams should reject or specially handle replayable non-idempotent requests. IP matchers refuse early data, and server configuration in the 2.11 line can disable 0-RTT entirely.
+Active reverse-proxy health is tracked per distinct check configuration. Handlers that share an upstream can use different probes without sharing failing health state.
 
-## Transport extension points
+### Passive health checks for dynamic upstreams[^source-4]
 
-The 2.11 line adds interfaces through which reverse-proxy transport modules can modify transport behavior. Core also gains modular `network_proxy` support since 2.10.0. These are extension APIs, not Caddyfile directives; custom modules should provision and validate their behavior explicitly.
+With passive health checks enabled, the reverse proxy tracks failures for dynamically discovered backends.
+
+### Upstream request counts[^source-4]
+
+The admin API's `GET /reverse_proxy/upstreams` includes all in-flight upstream requests in its counts.
+
+## Retrying requests
+
+### Request bodies on dial retries[^source-4]
+
+An upstream dial failure leaves the request body open for the reverse proxy to send on the next attempt.
+
+### Response-based proxy retries in 2.11.3[^source-6]
+
+`lb_retry_match` can use the upstream response status when deciding whether to retry a request.
+
+### Dynamic upstream refresh on retries in 2.11.3[^source-6]
+
+The reverse proxy can clear a dynamic upstream cache during retries so it can resolve current backends before trying again.
+
+### Reverse-proxy retries[^source-7]
+
+Request-only CEL expressions in `lb_retry_match` no longer retry successful upstream responses. Reference response data in the expression to enable response-based retries. Dial failures to FastCGI backends or through a forward proxy now follow the normal dial retry rules.
+
+## Configuring transport, streaming, and upgraded connections
+
+### Upstream TLS server-name placeholders[^source-8]
+
+When the reverse proxy's HTTP transport opens an upstream TLS connection, it now uses the expanded value of a placeholder in `tls_server_name`.
+
+### HTTP transport version validation[^source-8]
+
+The reverse proxy rejects unsupported values in the HTTP transport's `versions` setting.
+
+### TLS verification for HTTP/3 upstreams[^source-5]
+
+With `versions 3`, the proxy's HTTP transport honors the configured `tls_trust_pool` and expands placeholders in `tls_server_name`.
+
+### Upstream keepalive defaults[^source-2]
+
+The reverse proxy fills in defaults for omitted keepalive parameters when only some are configured. Enabling upstream PROXY protocol now leaves keepalive enabled according to the transport settings.
+
+### HTTP/2 WebSocket proxying[^source-3]
+
+`reverse_proxy` accepts WebSockets over HTTP/2 extended CONNECT and translates them for upstream WebSocket upgrade handling. Extended CONNECT handling is specific to WebSockets.
+
+### HTTP/3 WebSocket proxying[^source-2]
+
+`reverse_proxy` accepts WebSockets over HTTP/3 extended CONNECT and converts them to HTTP/1.1 WebSocket upgrades for the upstream.
+
+### Proxy stream buffer in 2.11.3[^source-6]
+
+The reverse proxy exposes a setting for the buffer used to copy streamed data.
+
+### Incremental HTTP forwarding in 2.11.7[^source-5]
+
+An upstream response with `Incremental: ?1` makes `reverse_proxy` forward it immediately, as with `flush_interval -1`, and makes `encode` stream it. If `request_buffers` or `response_buffers` prevents incremental forwarding, the proxy returns 501. Set `proxy_status_name edge` in the `reverse_proxy` block to include a `Proxy-Status` header explaining the refusal.
+
+### TCP half-close on upgraded proxy streams[^source-5]
+
+`reverse_proxy` propagates a TCP half-close on an upgraded stream, allowing the other side to finish sending.
+
+### Proxy trailers and interim headers[^source-7]
+
+The proxy forwards request trailer values and preserves configured response headers across upstream 1xx responses. It strips hop-by-hop fields from 1xx responses and when `copy_response_headers` copies upstream headers.
+
+## Forwarding requests to FastCGI and PHP
+
+### FastCGI request buffering in 2.9.1[^source-3]
+
+The FastCGI transport buffers request bodies by default so it can determine a content length before forwarding the request.
+
+### FastCGI environment[^source-5]
+
+The FastCGI transport populates `SERVER_ADDR` by default. It excludes the incoming `Proxy` header from the backend's `HTTP_PROXY` environment variable.
+
+### PHP front-controller fallback[^source-7]
+
+The default `php_fastcgi` fallback sends missing paths to PHP as `index.php` even when that file is absent. If the site relies on the file server's 404 for such paths, review its FastCGI try policy.
+
+### FastCGI script path validation[^source-7]
+
+FastCGI derives `SCRIPT_FILENAME`, `PATH_INFO`, and `DOCUMENT_URI` from the normalized request path. In 2.11.9, requests return HTTP 400 if their escaped and decoded paths select different scripts or if a Windows script path uses an 8.3 alias or an NTFS alternate data stream.
+
+### FastCGI environment precedence[^source-7]
+
+In 2.11.9, `HTTP_HOST` comes from the host Caddy routed. Explicit FastCGI `env` settings take precedence over `HTTP_*` environment values derived from request headers.
+
+### FastCGI response status and length[^source-7]
+
+A FastCGI response with `Location` and no explicit `Status` becomes a 302. Caddy stops forwarding a FastCGI response body at its declared `Content-Length`.
+
+---
+
+[^source-1]: Source batch: `2.10.0`.
+[^source-2]: Source batch: `2.11.1`.
+[^source-3]: Source batch: `2.9.0`.
+[^source-4]: Source batch: `2.11.2`.
+[^source-5]: Source batch: `2026-10-caddyserver-caddy-release-notes`.
+[^source-6]: Source batch: `releases`.
+[^source-7]: Source batch: `2026-11-caddyserver-caddy-release-notes`.
+[^source-8]: Source batch: `2.10.1`.

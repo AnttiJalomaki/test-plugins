@@ -8,183 +8,184 @@ metadata:
 ---
 
 
-# Fedora Linux Knowledge Patch
+# Fedora Linux compatibility guidance
 
-Use this skill when changing Fedora provisioning, package installation, RPM
-specs, installer automation, boot and image workflows, networking, security,
-desktop configuration, containers, virtualization, or distribution-provided
-application stacks.
+Load this skill when upgrading Fedora systems, maintaining RPM specs,
+provisioning images, or adapting services and automation to Fedora changes.
+Use the topic references for complete guidance and release-specific conditions.
 
-Read the breaking-change sections first. Then open every indexed reference
-whose topic overlaps the task; the references contain the complete operational
-details and release-specific transitions.
+> [!CAUTION]
+> Prerelease guidance may change before stable release. The proposed Podman
+> migration concerns Podman 6.0, targeted for Fedora Linux 45.
+>
+> **Prerelease (`future-podman-6`):** This guidance may change before stable release.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [packages-rpm-dnf.md](references/packages-rpm-dnf.md) | DNF5 and DNF4 state, automation, PackageKit, RPM 4.20 and 6, keys, signatures, macros, package layout, base-system paths |
-| [installation-boot-images.md](references/installation-boot-images.md) | Anaconda, RDP and Kickstart, partitioning, boot loaders, initramfs, live media, FIPS installation, architecture changes |
-| [networking-security-identity.md](references/networking-security-identity.md) | NetworkManager, firewalls, crypto policy, CA trust, SSSD, PAM, login records, Secure Boot, polkit |
-| [atomic-cloud-containers.md](references/atomic-cloud-containers.md) | bootc, rpm-ostree, composefs, Atomic Desktops, CoreOS, IoT, Cloud images, OCI metadata, Podman and Netavark |
-| [storage-databases-services.md](references/storage-databases-services.md) | VDO, Stratis, Redis and Valkey, PostgreSQL, MySQL, MariaDB, directory, mail, web, and application servers |
-| [languages-toolchains-packaging.md](references/languages-toolchains-packaging.md) | Language runtimes, compilers, build tools, RPM language macros, dependency transitions, Fedora packaging workflows |
-| [desktop-hardware-apps.md](references/desktop-hardware-apps.md) | Wayland desktops, display and power management, input, multimedia, GPUs, printing, desktop applications |
-| [orchestration-virtualization-observability.md](references/orchestration-virtualization-observability.md) | Kubernetes, Helm, libvirt, confidential guests, QEMU, eBPF, Koji, Packit, debuginfo verification, runtime monitors |
+| [Package management](references/packages-rpm-dnf.md) | DNF state and plugins, RPM formats, keys, signing, scriptlets, filesystem layout |
+| [Networking and security](references/networking-security-identity.md) | Network profiles, SHA-1, CA trust, FIPS, SSSD, SSH, PAM |
+| [Languages and packaging](references/languages-toolchains-packaging.md) | Build macros, CMake, toolchains, runtimes, bindings, testing, dependency declarations |
+| [Storage and services](references/storage-databases-services.md) | Database streams, Valkey, Directory Server, Traffic Server, OpenDMARC, VDO, Stratis |
+| [Installation and boot](references/installation-boot-images.md) | Anaconda, Kickstart, disk labels, live media, boot loaders, initramfs |
+| [Atomic, Cloud, and containers](references/atomic-cloud-containers.md) | Image builds, composefs, OCI updates, authorization, Cloud provisioning, proposed Podman migration |
+| [Orchestration and observability](references/orchestration-virtualization-observability.md) | Kubernetes, Helm, Ansible, virtualization, eBPF, runtime monitors, debugging, CI |
+| [Desktops and hardware](references/desktop-hardware-apps.md) | Wayland sessions, desktop defaults, input, cameras, compute hardware, printing, gaming |
 
-## Breaking changes quick reference
+## Removed interfaces and upgrade prerequisites
 
-### Use DNF5 state consistently
+- Fedora 41 removes the legacy NetworkManager ifcfg components. If automatic
+  migration was disabled on Fedora 39 or 40, convert remaining profiles in
+  `/etc/sysconfig/network-scripts` to NetworkManager keyfiles before upgrading.
+- Removing `network-scripts` removes `network.service`, `ifup`, and `ifdown`.
+  Use `nmcli connection up PROFILE` / `nmcli connection down PROFILE` for
+  NetworkManager, or `networkctl up IFACE` / `networkctl down IFACE` for systemd-networkd.
+- Replace SSH configurations invoking `sss_ssh_knownhostsproxy` with
+  `sss_ssh_knownhosts` through `KnownHostsCommand`.
+- Fedora 42 removes `pam_ssh_agent_auth`; review PAM and sudo references to
+  `pam_ssh_agent_auth.so` before upgrading.
+- Fedora 43 removes `gnome-session-xsession` and `gnome-classic-session-xsession`;
+  upgrades move those users to GNOME on Wayland. GDM can still launch X11 sessions
+  for other desktops.
+- Migrate Berkeley DB instances to LMDB before upgrading to Fedora 43's
+  `389-ds-base` 3.1.3.
+- Before updating an Atomic Desktop that relies on `.pkla`, migrate local
+  policies to JavaScript `.rules` files. Fedora 44 also removes FUSE 2 from the
+  Atomic Desktop base image; check AppImages and other dependent applications.
 
-`dnf` and `yum` invoke DNF5. Use `dnf4` or `dnf-3` only for a plugin or
-workflow that has not been ported, and do not alternate implementations for
-system transactions: transaction history and installed-package reasons are
-separate after DNF5's one-time import.
+## Crypto policy, trust paths, and FIPS
 
-Replace `dnf-automatic` with `dnf5-plugin-automatic`. Use the DNF5 Actions
-plugin for transaction hooks previously handled by the Snapper plugin.
+The OpenSSL default policy blocks both creation and verification of SHA-1
+signatures. For legacy interoperability, the Copr `crypto-policies-extra` tool's
+`runcp FEDORA40 command args` applies the older policy to one process;
+`sudo update-crypto-policies --set FEDORA40` selects it system-wide.
 
-### Replace removed networking interfaces
+Fedora 44 removes legacy CA trust paths, including `/etc/pki/tls/cert.pem`
+and the old bundle files under `/etc/pki/tls/certs/`, with their `/etc/ssl` aliases.
+Use the TLS library's default trust store or
+`/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem` when a PEM path is required.
+An administrator can temporarily restore old paths with
+`sudo update-ca-trust extract --rhbz2387674`; restoration lasts until the next
+`ca-certificates` update or reinstall.
 
-Do not create or manage ifcfg files under
-`/etc/sysconfig/network-scripts`. NetworkManager accepts native keyfiles, and
-the legacy `network-scripts` package, `network.service`, `ifup`, and `ifdown`
-are gone. Use `nmcli` or systemd-networkd interfaces.
+Fedora 42 removes `fips-mode-setup`. Provision a new system with `fips=1` on
+the Anaconda kernel command line, or use the Image Builder customization in
+the security reference. For bootc builds, install `crypto-policies-scripts`,
+run `update-crypto-policies --no-reload --set FIPS`, and put
+`kargs = ["fips=1"]` in a TOML file under `/usr/lib/bootc/kargs.d/`.
+Booting with `fips=1` applies the FIPS policy, including on upgraded systems.
+For test systems switched after installation, a separate `/boot` also requires
+`boot=UUID=<boot-partition-uuid>`; existing LUKS and SSH keys can retain earlier choices.
 
-Discover predictable interface names in Fedora Cloud rather than assuming
-`eth0`. Do not expect Anaconda to create a NetworkManager profile for a wired
-device that the installer did not configure.
+## DNF state and RPM compatibility
 
-### Treat image-mode systems as deployments
+DNF5 shares the RPM database with DNF4 but keeps separate history and install
+reasons. Its first transaction attempts to import reasons from DNF4. Use one
+version for routine package changes to keep autoremove accurate; invoke `dnf4`
+explicitly for an old plugin. `dnf5-plugin-automatic` replaces `dnf-automatic`.
+Use the DNF5 Actions plugin for external commands before or after transactions,
+including hooks previously handled by the DNF4 Snapper plugin.
 
-On a booted Atomic, CoreOS, or IoT system, do not expect DNF to mutate the
-deployment. Use `rpm-ostree` or `bootc` as appropriate. composefs makes the
-deployed root genuinely read-only, and CoreOS updates are delivered as OCI
-images.
+Fedora 43's RPM 6 defaults to v4 package generation and legacy signature
+verification. Opt in to v6 for 64-bit file sizes and test older consumers:
+verification and installation require RPM 4.14 or newer and have limitations.
+RPM 6 can query and extract v3 packages but cannot install them.
 
-Atomic images do not guarantee FUSE 2, legacy `.pkla` polkit rules, or the old
-Sericea and Onyx image names. Use `sway-atomic` and `budgie-atomic` for those
-image families.
+Use `rpmkeys --list`, `--export`, and `--delete` with full fingerprints where a
+selector is required. `rpmkeys --import KEYFILE` refreshes existing keys and
+their stored handles, accepts piped input, and replaces manipulating
+`gpg-pubkey` pseudo-packages. `rpmsign --addsign` retains existing signatures;
+`rpmsign --resign` replaces all signatures with one. See the package reference
+for v4/v6 multiple-signature options and signing configuration.
 
-### Prepare explicitly for Podman 6
+RPM 6 scriptlet errors affect transaction results; failures in `%triggerprein`
+or `%triggerun` fail the associated install or erase operation. Replace the
+Lua `posix.fork()` family before rebuilding scriptlets, since RPM 6 disables
+those calls in newly built packages.
 
-Before installing Podman 6, upgrade through Podman 5.8 and reboot so BoltDB
-state migrates to SQLite. Ensure the host uses cgroups v2 and move rootless
-networking from slirp4netns to Pasta with Netavark.
+## Build-system and dependency migrations
 
-Netavark no longer supports iptables in Podman 6. Migrate custom container
-firewall integration to nftables and review remote-client `containers.conf`
-and `storage.conf` ownership and parsing.
+- Fedora 44's `%cmake` generates Ninja build files by default; update spec steps
+  that invoke `make` directly. Use `cmake` and `%cmake*`; `/usr/bin/cmake3` is
+  removed, while `cmake3` remains an RPM provide and `%cmake3` aliases remain.
+  `/usr/bin/cmake4` is a symlink with no corresponding RPM provide or macro family.
+- For projects relying on pre-3.5 CMake policy compatibility, update affected
+  declarations, including CMake files shipped in development packages.
+  `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` can temporarily unblock a build.
+- Move deprecated `%py3_build`, `%py3_install`, `%py3_build_wheel`, and `%py_*`
+  equivalents to `%pyproject_*` build and install macros. Drop `pytest-runner`
+  from `setup_requires`, declare RPM test dependencies, and invoke `pytest`
+  directly in `%check` after the removal of `setup.py test` in setuptools 74.
+- Port external `python-mock` dependencies to `unittest.mock`; port test suites
+  that depend on the retired `python-nose`, which has no drop-in replacement.
+- Java library RPMs may omit a runtime dependency. Declare it explicitly when
+  an RPM launches Java. Fedora 44 removes `java-21-openjdk`; update build
+  requirements and provision a separate Java 21 distribution if still needed.
+- When generating bindings with LLVM 22, Fedora Rust packages need bindgen
+  0.72.1 or later. Update crate constraints that pin an older release.
+- Fedora 42 fresh installs link `/usr/sbin` to `/usr/bin`; RPM maps `%{_sbindir}` to
+  `%{_bindir}`. Fix specs installing to hard-coded `/usr/sbin` while using
+  `%{_sbindir}` in `%files`; check unconverted files if an upgrade reports a pending merge.
 
-### Account for RPM 6 without assuming v6 packages
+## Database streams and service upgrades
 
-Fedora's RPM 6 still builds v4 packages by default. Opt into v6 only for
-deliberate testing with `_rpmformat 6`; v3 packages can be queried or unpacked
-but not installed.
+Fedora 44's unversioned `mariadb-server` selects 11.8. The OS upgrade preserves
+the installed MariaDB stream: an existing 10.11 installation stays on 10.11.
+Keep `mariadb10.11-server` to stay on that stream and perform the database
+upgrade explicitly when switching streams.
 
-Use full fingerprints for RPM keys. `rpmsign --addsign` preserves existing
-signatures and `--resign` replaces them. Stop using removed ID switches,
-`rpmbuild --nodirtokens`, `brp-elfperms`, or custom `%__gpg_sign_cmd`
-overrides. Treat scriptlet and trigger failures as transaction failures.
+Fedora 43 moves the PostgreSQL server and `libpq` default from 16 to 18;
+plan a major-version data migration when switching an existing server.
+Select MySQL streams explicitly with names such as `mysql8.0-server` or
+`mysql8.4-server`. Replace removed `community-mysql*` names with current names
+such as `mysql-server`.
 
-### Migrate security and identity assumptions
+`valkey-compat` replaces `redis` and migrates common configurations and data.
+Valkey units provide Redis aliases such as `redis.service`; check custom
+configurations and unit overrides when verifying the migration.
 
-The default crypto policy rejects creating and verifying SHA-1 signatures.
-Use a weaker compatibility policy only as a scoped, temporary bridge.
+## Installation, boot, and image operations
 
-Create FIPS systems at installation or image-build time; do not depend on the
-removed `fips-mode-setup` post-install conversion. Let TLS libraries discover
-their trust store or use
-`/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`, because the legacy CA
-bundle paths are removed.
+Anaconda's remote graphical installer uses RDP. Use
+`inst.rdp inst.rdp.username=USER inst.rdp.password=PASSWORD` and remove
+`inst.vnc`, `inst.vncpassword`, `inst.vncconnect`, and the `vnc` Kickstart command.
+Remove module-stream selections from Kickstarts used with Fedora 43.
+New x86 UEFI installs require GPT. On fresh Fedora 44 installations, explicitly
+configure wired interfaces that need persistent NetworkManager profiles.
 
-Do not assume the main SSSD daemon is privileged, use `sss_ssh_knownhosts`
-instead of `sss_ssh_knownhostsproxy`, replace `pam_ssh_agent_auth`, and update
-direct login-database integrations for `lastlog2` and `pam_lastlog2`.
+Use DNF5 during bootable container builds and `rpm-ostree` for local package
+changes on a running OSTree system. CoreOS and IoT use read-only composefs
+roots from Fedora 41; Atomic Desktops use them from Fedora 42. Move root-image
+customizations into the image build.
 
-### Update installer and boot automation
+The legacy CoreOS endpoint `ostree.fedoraproject.org` stops receiving updates
+with Fedora 43; complete the OCI transition on nodes still tracking it.
+New Fedora 42-based CoreOS installations pull from `quay.io/fedora/fedora-coreos`
+and continue using `rpm-ostree` to apply updates.
 
-Use Anaconda's web interface and RDP boot options for remote graphical
-installation; the VNC interfaces are removed. Expect GPT broadly, including
-for x86 UEFI, and reserve 2 GiB for the default `/boot` layout.
+Fedora 44 begins decoupling GRUB and shim transactions from deployed boot-loader
+files. Check the deployed boot loader separately from its installed RPM version.
+For `zipl` or `systemd-boot`, continue using that boot loader's update procedure.
+New Fedora Cloud images place `/boot` in a Btrfs subvolume; update tooling that
+expects a separate block partition.
 
-Support EROFS when inspecting live media and zstd when handling dracut
-initramfs images. Do not assume GRUB and shim RPM transactions write boot
-partitions directly; boot-loader updates are moving to a unified updater.
+## Orchestration and everyday package selection
 
-### Audit distribution package migrations
-
-Use Valkey names instead of relying indefinitely on `valkey-compat`. Select
-versioned Kubernetes and CRI packages explicitly. Plan major migrations for
-PostgreSQL, MySQL or MariaDB, Dovecot, 389 Directory Server, Tomcat, Django,
-Ruby, Tcl/Tk, CMake, LLVM, Java, Node.js, and Ansible before a system upgrade.
-
-Do not assume Java library RPMs install a runtime. Do not request removed
-`community-mysql*`, `python-nose`, Python 3.8, old Fedora OpenJDK, deprecated
-GTK Rust binding, or LibreOffice KF5 packages.
-
-## Common new workflows
-
-### Switch a bootc deployment
-
-```console
-sudo bootc switch quay.io/fedora/fedora-iot
-```
-
-Use DNF during container-image construction; use the deployment-aware tooling
-after booting the image.
-
-### Keep Helm 3 automation working
-
-The unversioned `helm` command is Helm 4. Install the parallel compatibility
-command when workflows still require Helm 3:
-
-```console
-sudo dnf install helm3
-helm3 version
-```
-
-### Build modern Fedora packages
-
-Expect `%cmake` to generate Ninja builds. Use `%pyproject` macros rather than
-legacy Python `setup.py` macros, Fedora's Go vendor tooling for Go
-applications, and the standardized R macros for R packages. Extend Fedora's
-compiler flags with `_pkg_extra_*flags` instead of replacing the defaults.
-
-RPM can consume packaged `sysusers.d` metadata directly, preserve static
-library debuginfo, and hardlink identical files under `/usr`; write package
-checks that tolerate shared inodes.
-
-### Select parallel toolchain streams deliberately
-
-Compatibility and parallel packages are part of several migrations: LLVM,
-Tcl/Tk, Maven, Django, MySQL, MariaDB, Kubernetes, Helm, Node.js, and some Java
-stacks. Depend on the exact package and executable required by the workload;
-do not infer it from an unversioned command or from a library dependency.
-
-### Use current storage and confidential-computing features
-
-Manage dm-vdo through LVM2 and verify migration requirements before converting
-kvdo volumes. Use Stratis token slots when a pool has multiple encryption
-bindings, and remember that a scheduled snapshot revert occurs only when the
-pool next starts.
-
-On supported hardware, Fedora virtualization hosts can run AMD SEV-SNP and
-Intel TDX confidential guests. Validate firmware, kernel, QEMU, and libvirt
-support together rather than treating the guest definition alone as enough.
-
-## Working method
-
-1. Identify whether the target is package-mode, image-mode, live media, a
-   container build, or a Fedora-hosted service.
-2. Open the relevant references from the index before choosing package names,
-   commands, paths, defaults, or compatibility packages.
-3. Prefer native current interfaces; use compatibility packages and weakened
-   policies only when a migration requirement justifies them.
-4. For upgrades, inspect existing state before changing packages: DNF history,
-   Podman database backend, disk labels, encryption bindings, database major
-   versions, network profiles, and authentication policy can all require
-   staged migration.
-5. Test automation non-interactively and verify exit status. New DNF key
-   handling, stricter Ansible templating, and RPM scriptlet error propagation
-   can expose workflows that previously appeared successful.
+- Choose the Kubernetes minor series required by the cluster, with matching
+  CRI-O and CRI-Tools choices. For example, `kubernetes1.30-client` supplies the
+  Kubernetes 1.30 client.
+- Fedora 44's `helm` installs Helm 4. If charts or automation still require
+  Helm 3 behavior, install `helm3` and call `helm3` explicitly.
+- Ansible 13 includes ansible-core 2.20 and the stricter Jinja templating from
+  2.19, which can expose previously ignored errors. Core 2.20 deprecates
+  `INJECT_FACTS_AS_VARS` and drops Python 3.8 support on managed nodes.
+- Select default `/usr/bin/node` and `/usr/bin/npm` commands through the
+  corresponding `nodejsXX-bin` and `nodejsXX-npm-bin` RPMs.
+- Install `fedora-repoquery` to query Fedora, EPEL, ELN, and CentOS Stream;
+  use `fedora-repoquery --help` for supported targets.
+- Use `stratis filesystem schedule-revert` to queue a snapshot to replace its
+  originating filesystem, or `stratis filesystem cancel-revert` to cancel.
+  Reversion takes effect the next time the pool starts.
+- If weak dependencies were skipped, install `ntsync-autoload` and reboot to
+  load the NTSYNC module automatically.

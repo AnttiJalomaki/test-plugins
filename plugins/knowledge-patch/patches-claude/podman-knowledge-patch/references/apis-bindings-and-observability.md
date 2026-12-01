@@ -1,129 +1,253 @@
 # APIs, bindings, and observability
 
-## Remote connections and transport coverage
+Attributions identify the source batch; explicit patch-release and design qualifiers in the guidance apply.
 
-### TLS and connection URLs
+## Go imports and REST bindings
 
-Remote clients and `podman system service` support TLS and mutual TLS, including certificate-based
-client authentication (since 5.7.0). Register protected TCP endpoints with
-`podman system connection add`. TCP connection URLs retain and use an HTTP path prefix rather than
-discarding it (since 5.3.0).
+### Go module and artifact binding (6.0.0)
 
-Commands that establish TLS connections can expose `--tls-details` for loading custom tuning from
-a `containers-tls-details.yaml(5)` profile (6.0.0).
+Change Podman Go imports from `github.com/containers/podman/v5` to `go.podman.io/podman/v6`. Remove the `nameOrID` argument from calls to the REST binding `artifacts.Remove()`.
 
-On Windows, machine VMs expose a Unix socket on the host filesystem that forwards API traffic into
-the VM (since 5.3.0).
+### Go REST bindings (5.5.0)
 
-### Features that differ between local and remote clients
+`containers.Commit()` returns `types.IDResponse` with the same fields. Code constructing the `handlers.ExecCreateConfig` argument to `containers.ExecCreate` may need to change its initialization because the embedded struct type changed.
 
-The remote client supports volume import/export, `podman build --build-context`, artifact commands,
-and artifact REST bindings (since 5.6.0). Early `podman quadlet install`, `list`, `print`, and `rm`
-commands were deliberately local-only; do not infer remote coverage from local CLI availability.
+## Remote connections and API conventions
 
-## API baselines and request handling
+### HTTP paths in saved connections (5.3.0)
 
-### Compat baseline and empty JSON bodies
+`podman system connection add` preserves path prefixes in `tcp://` URLs, such as `tcp://127.0.0.1:8080/podman`.
 
-The Docker-compatible API baseline is 1.44 (since 6.0.0). Endpoints that accept JSON also accept an
-empty request body rather than rejecting it.
+### TLS for remote TCP connections (5.7.0)
 
-### Build and Kubernetes request bodies
+The remote client and `podman system service` support TLS over TCP, including mutual TLS with client-certificate authentication. Use `podman system connection add` to save a TLS or mTLS connection.
 
-- The Images Build API `Platform` query parameter accepts comma-separated platforms such as
-  `linux/amd64,linux/arm64`, enabling one multi-platform request (since 5.2.0).
-- Compat and Libpod Images Build accept `nohosts=true` to suppress `/etc/hosts` creation during a
-  build (since 5.4.0).
-- The Kubernetes YAML Play API accepts compressed context directories with content type
-  `application/x-tar` (since 5.3.0).
+### Docker-compatible API baseline (6.0.0)
 
-### Local artifact, image, and pull endpoints
+The supported Docker-compatible API version is v1.44. Endpoints that accept JSON body parameters now tolerate an empty request body.
 
-`POST /libpod/local/artifacts/add` loads an artifact from the service host instead of receiving a
-tar archive (since 6.0.0). `POST /libpod/local/images` requires an absolute `path` query parameter.
+### API response content type (5.7.0)
 
-The Libpod image Pull endpoint streams progress when `pullProgress=true` and returns an error HTTP
-status on pull failure rather than always returning 200.
+Container Stats and Commit and Image Push and Pull now include `Content-Type` in both the Compat and Libpod APIs. Libpod Manifest Push also includes it.
 
-## Container, image, and secret API contracts
+### Streaming API response status (5.3.0)
 
-### Go binding source compatibility
+The container Events and Logs endpoints send the HTTP status as soon as the response opens, even if the stream has yet to produce an event or log line.
 
-In the REST Go bindings, `containers.Commit()` returns `types.IDResponse`, replacing the previous
-identically shaped type (since 5.5.0). `containers.ExecCreate()` also takes a
-`handlers.ExecCreateConfig` whose embedded struct differs from the earlier definition; update code
-that relied on assignment through the old embedding.
+### Compatible system and image API (5.6.0)
 
-For the v6 Go module, import `go.podman.io/podman/v6`. The artifact remove binding no longer takes a
-redundant `nameOrID` argument (6.0.0).
+System Info includes `DefaultAddressPools`, System DF drops `BuilderSize`, and Ping sends `Builder-Version: 1`. Image List always reports the shared size, with `-1` unless requested via `shared-size=true`. Image Inspect omits `VirtualSize` for API version 1.44 and later. JSON responses emit literal HTML-sensitive characters such as `<` and `>`.
 
-### Compat create and exec inputs
+## Container creation and update APIs
 
-Compat Container Create accepts `HostConfig.CgroupnsMode` and honors `base_hosts_file` from
-`containers.conf` (since 5.6.0). Container creation also honors a volume `subpath` and the Libpod
-`OCIRuntime` field (6.0.0).
+### Container API input handling (6.0.0)
 
-Compat and Libpod exec-session creation at `/containers/$CID/exec` honors `ConsoleSize`
-(5.8.6-6.1.0).
+Libpod Container Create now honors `OCIRuntime`, and volume mounts honor `subpath`. Compat Container Create accepts CDI-qualified `HostConfig.Devices` entries and returns HTTP 409 for a duplicate name. Container Update in both APIs preserves existing rlimits when the request omits them.
 
-### Compat response shape changes
+### Compatible container API (5.6.0)
 
-- System Info adds `DefaultAddressPools`, and Ping reports `Builder-Version: 1` (since 5.6.0).
-- System DF removes `BuilderSize`; image lists always include `shared-size`, using `-1` when it was
-  not requested; image inspect omits `VirtualSize` at Docker API 1.44 and newer (since 5.6.0).
-- Forced container deletion removes only stopped containers, and container list/inspect status
-  strings are translated to Docker-compatible values (since 5.6.0).
-- Compat Image Inspect no longer returns `ContainerConfig`; read `Config`, matching Docker API 1.45
-  behavior (since 5.7.0).
-- Compat container-list entries include health-check data in `Health` and include `HostConfig`
-  (6.0.0).
-- Compat image Push ends with a JSON object containing the pushed tag, digest, and size (6.0.0).
+Container Create accepts `HostConfig.CgroupnsMode` and honors `base_hosts_file` in `containers.conf`. Container List and Inspect return Docker-compatible status values. An uppercase `FORCE=true` query parameter on Container Delete no longer permits removal of a running container.
 
-### Secret and Quadlet routes
+### Container Create API resource limits (5.5.0)
 
-The Compat secret-removal route is plural: `DELETE /secrets/{name}`. It replaces the incorrectly
-named `/secret/{name}` path (since 5.8.0).
+The Docker-compatible Create API now honors requested ulimits in rootless mode. In 5.5.1, the Libpod Create API interprets an rlimit value of `-1` as the maximum possible value.
 
-The Libpod API exposes Quadlet discovery and management:
+### Empty entrypoints in the Compat Create API (5.5.0)
 
-- `GET /libpod/quadlets/json` lists units (since 5.7.0).
-- `GET /libpod/quadlets/{name}/file` returns a unit file and
-  `GET /libpod/quadlets/{name}/exists` checks existence (since 5.8.0).
-- `POST /libpod/quadlets` installs one or more units.
-- `DELETE /libpod/quadlets` removes one or more units, while
-  `DELETE /libpod/quadlets/{name}` removes one.
+In 5.5.1, passing `"Entrypoint": []` explicitly clears the entrypoint on the new container.
 
-## Inspection and machine-readable output
+### Health check log defaults in the Libpod API (5.4.0)
 
-### Inspect fields
+In 5.4.2, the Libpod container Create API applies defaults that limit health check log growth when the caller omits the corresponding fields.
 
-Manifest inspection includes annotations (since 5.3.0). Container inspection adds
-`HostConfig.AutoRemoveImage`, `Config.ExposedPorts`, `Config.StartupHealthCheck`, and `SubPath` in
-applicable `Mounts` entries. Environment-variable secrets are omitted from inspect output rather
-than disclosed.
+### Additional tmpfs options through the API [^november-notes]
 
-Container inspection includes each joined network's ID, and remote-API-created containers no
-longer report a synthetic create command (since 5.4.0). For a one-element container command,
-inspect can put that element only in `Path`; parsers must accept an empty `Args`
-(5.8.6-6.1.0).
+The Docker-compatible Container Create endpoint accepts extra tmpfs mount options in `HostConfig.Mounts[].TmpfsOptions.Options`.
 
-### List and info output
+### Inline seccomp profiles through the API [^november-notes]
 
-- `podman image list --format json` adds `Repository` and `Tag` (6.0.0).
-- An unset inspected `MemorySwappiness` is `nil`, not `-1` (6.0.0).
-- `{{json .Labels}}` for container, pod, and volume lists emits comma-separated `key=value` text,
-  not a JSON object (6.0.0).
-- `podman info` reports every configured image store rather than only one (since 5.4.0).
-- `podman info` reports CDI spec directories and discovered CDI devices (6.0.0).
-- `podman info` adds free host memory alongside used and total memory (5.8.6-6.1.0).
+Pass the full seccomp profile through `HostConfig.SecurityOpt` when creating a container through the Docker-compatible API.
 
-## Events and operational visibility
+### Image health checks through the API [^november-notes]
 
-Network create/remove events are emitted (since 5.4.0), and secret create/remove events are
-emitted (since 5.5.0). Event consumers can use a key-only `label=KEY` filter (since 5.7.0).
+Send `"Healthcheck": {}` in a Docker-compatible Container Create request to inherit the image's health check.
 
-Container `died` events add `OOMKilled`; artifact events cover create, pull, push, and remove; pod
-and volume events include labels as attributes (6.0.0).
+### Restart policy on API updates [^november-notes]
 
-Quadlet generator errors are written to standard error as well as `/dev/kmsg`, allowing tools such
-as `systemd-analyze --generators verify` to display them (5.8.6-6.1.0).
+The Libpod and Docker-compatible Container Update endpoints preserve the existing restart policy when the request omits it.
+
+## Container exec, wait, logs, and attachment APIs
+
+### Exec session console sizing (5.8.6-6.1.0)
+
+The Compat and Libpod exec creation endpoints (`POST /containers/{id}/exec`) now honor `ConsoleSize` in the request body.
+
+### Compatible container API responses (6.0.0)
+
+Compat Container List includes `Health` and `HostConfig`. Compat Container Wait now completes for `next-exit` when the container next exits, and Compat Info reports the seccomp profile path when a custom profile is active.
+
+### Container log timestamps (5.8.0)
+
+The Compat and Libpod container Logs endpoints now report timestamps with nanosecond precision.
+
+### Logs-only container attachment [^november-notes]
+
+For both APIs, attaching with `stream=0&logs=1` retrieves logs without reinitializing the container or changing its status or exit code.
+
+## Image, build, and Kubernetes APIs
+
+### Multi-platform image builds through the API (5.2.0)
+
+The image Build API accepts a comma-separated `Platform` query value such as `linux/amd64,linux/arm64` to build for multiple platforms in one request.
+
+### Suppressing the hosts file in API builds (5.4.0)
+
+Pass `?nohosts=true` to either the Compat or Libpod image Build API to skip creating `/etc/hosts` during the build.
+
+### Kubernetes Play API build contexts (5.3.0)
+
+The Kubernetes Play API accepts compressed build context archives with the `application/x-tar` content type.
+
+### Compatible image inspection (5.7.0)
+
+Read image configuration from `Config` in the Docker-compatible Image Inspect response. Podman removed `ContainerConfig`, matching Docker API v1.45.
+
+### Image pull progress and push results (6.0.0)
+
+Add `?pullProgress=true` to a Libpod image pull request to receive progress reports, and handle HTTP errors from failed pulls. A successful Compat image push now ends with a JSON object containing the tag, digest, and size.
+
+### Registry manifest inspection API [^november-notes]
+
+Call `GET /distribution/{name}/json` on the Docker-compatible API to inspect an image in a registry.
+
+## Artifact, Quadlet, secret, and storage APIs
+
+### Libpod artifact API (5.6.0)
+
+Under `/libpod/artifacts`, use `GET /json` to list artifacts, `GET /{name}/json` to inspect one, and `GET /{name}/extract` to retrieve its contents. Use `POST /add` with a tar request body to add or append files, `POST /pull` to pull from a registry, `/{name}/push` to push, and `DELETE /{name}` to remove an artifact.
+
+### Local artifact and image APIs (6.0.0)
+
+Use `POST /libpod/local/artifacts/add` to load an artifact directly from the server filesystem without uploading a tarball. For `POST /libpod/local/images`, supply an absolute path in the `path` query parameter.
+
+### Quadlet management routes
+
+(5.7.0)
+
+Use `GET /libpod/quadlets/json` to list Quadlets through the Libpod API.
+
+(5.8.0)
+
+Under `/libpod/quadlets`, use `GET /{name}/file` to read a Quadlet's source and `GET /{name}/exists` to check for it. Use `POST /libpod/quadlets` to install one or more units, `DELETE /libpod/quadlets` to remove one or more, or `DELETE /libpod/quadlets/{name}` to remove a single unit.
+
+### Compat secret removal (5.8.0)
+
+Use `DELETE /secrets/{name}` to remove a secret through the Docker-compatible API. The route now uses the plural `secrets`.
+
+### API secret creation with the shell driver in 5.8.2 (5.8.0)
+
+The Secret Create API now creates usable secrets with the `shell` driver. Default-driver options previously interfered with those secrets.
+
+### Secret inspection through the API [^november-notes]
+
+Use the Libpod Secret Inspect endpoint when you need the `showsecret` query parameter. The Docker-compatible Secret Inspect endpoint no longer accepts it.
+
+### API validation for storage checks in 5.8.2 (5.8.0)
+
+A Libpod System Check request that receives HTTP 400 is rejected before the server proceeds with the invalid input.
+
+## Inspecting containers and scripting output
+
+### Container inspection fields
+
+(5.3.0)
+
+`podman inspect` exposes `HostConfig.AutoRemoveImage` to show whether the container was created with `--rmi`, `Config.ExposedPorts` for exposed ports, and `Config.StartupHealthCheck` for startup health checks. `Mounts[].SubPath` reports the configured subpath for image and named volume mounts.
+
+(5.4.0)
+
+`podman inspect` reports the IDs of networks a container has joined.
+
+(5.8.6-6.1.0)
+
+When a container's command has one element, `podman inspect` reports that element in `Path` and leaves `Args` empty.
+
+(5.8.6-6.1.0)
+
+Container inspection templates now accept the Docker-compatible `HostIp` field spelling.
+
+[^november-notes]
+
+In `podman inspect` output, read `DNSNames` for all reachable names and `Aliases` for user-added DNS aliases. Use `IsInitCtr` and `InitContainerType` to identify init containers, and `ConsoleSize` to read the console dimensions of a running container.
+
+### Secrets in container inspection (5.3.0)
+
+`podman inspect` omits secrets injected as environment variables.
+
+### Labels and swappiness in inspection scripts (6.0.0)
+
+In `podman ps`, `podman pod ps`, and `podman volume ls`, `--format '{{json .Labels}}'` now represents labels as comma-separated `key=value` pairs. In container inspect output, treat unset `MemorySwappiness` as nullable.
+
+## Filtering containers and consuming events
+
+### Container selection by command (5.5.0)
+
+Use `podman ps --filter command=/usr/bin/my-app` to match the first argument of the container's command (`argv[0]`). The same filter works with `pause`, `restart`, `rm`, `start`, `stop`, and `unpause`.
+
+### Container and event filters (5.7.0)
+
+`podman ps --filter ancestor=alpine` now matches image names by substring. `podman events --filter label=app` matches the label key regardless of its value.
+
+### Container status filtering [^november-notes]
+
+Use `podman ps --all --filter 'status!=running'` to select containers outside the specified state, or `podman ps --sort pod` to order the output by pod.
+
+### Annotation filters and events (6.0.0)
+
+Use `--filter annotation=org.example.role=worker` with `podman ps` or `podman container prune`. Events now report artifact `create`, `pull`, `push`, and `remove`, include labels for pod and volume events, and expose `OOMKilled` on container `died` events.
+
+### Resource lifecycle and export events
+
+(5.4.0)
+
+`podman events` now reports network creation and removal.
+
+(5.5.0)
+
+`podman events` now reports secret creation and removal.
+
+(5.8.0)
+
+`podman export` now emits an `Export` event. Event consumers that watched for a `Mount` event from this command can switch to `Export`.
+
+### Network events and journal timestamps [^november-notes]
+
+Use `podman events --filter network=app-net` to select a network's events. When reading events stored by the `journald` event driver, take the timestamp from the journal entry because the logged event payload now omits it.
+
+### JSON event decode failures (5.8.6-6.1.0)
+
+`podman events --format=json` reports an error when it cannot decode an event sent by the server.
+
+## Host information and diagnostics
+
+### CDI discovery output (6.0.0)
+
+Use `podman info` to see the CDI specification directories and the discovered devices.
+
+### Host free memory (5.8.6-6.1.0)
+
+`podman info` reports host free memory alongside used and total memory.
+
+### OCI runtime reporting [^november-notes]
+
+`podman info` reports OCI runtime capabilities. The Docker-compatible Info endpoint includes the status of active OCI runtimes.
+
+### Remote version output (6.0.0)
+
+`podman version` on a remote client now prints the client version even when the server is unreachable.
+
+### OCI runtime errors in debug logs (6.0.1)
+
+With `--log-level=debug`, Podman now displays OCI runtime errors that could previously be omitted.
+
+[^november-notes]: Source batch: 2026-11-podman-container-tools-podman-release-notes.

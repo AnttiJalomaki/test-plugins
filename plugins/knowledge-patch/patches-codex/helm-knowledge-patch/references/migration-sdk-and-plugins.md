@@ -1,107 +1,62 @@
 # Migration, SDK, Plugins, and Compatibility
 
-## Embedded SDK migration
-
-### Review public API changes
-
-Helm 4 changes public SDK APIs (since 4.2.3). Code that embeds Helm should be
-compiled and tested against the v4 API rather than relying on Helm 3 method
-signatures or behaviors. This SDK migration surface does not imply that every
-Helm 3 chart needs changes.
-
-The Helm 4 SDK can handle multiple chart API versions. Preserve that ability
-when host code loads, creates, or processes charts instead of assuming a
-single chart API version.
-
-### Integrate logging with `slog`
-
-Helm 4 uses Go `slog` (since 4.2.3), allowing embedded Helm logging to connect
-to modern host loggers. Exercise the logging path when migrating an embedded
-integration, including any handler or context behavior supplied by the host.
-
 ## Plugins and post-renderers
 
-### Adopt the Helm 4 plugin model
+### WebAssembly plugins and migration
 
-Helm 4 redesigns the plugin system to support WebAssembly-based plugins
-(since 4.2.3). Inventory and test every extension when moving a CLI or an
-embedded integration to Helm 4.
+Helm 4 supports WebAssembly-based plugins and runs post-renderers through the
+plugin system. Migrate Helm 3 post-renderer integrations to Helm 4 plugins
+(4.2.3 batch).
 
-Post-renderers are plugins in Helm 4. Treat post-renderer commands and
-ordinary extensions as one migration surface rather than reviewing only the
-integrations already labeled as plugins.
+### Plugin verification
 
-### Require hardened plugin validation
+Helm 4.2 enforces the presence of provenance when plugin verification applies
+and hardens plugin version path handling (4.2.3 batch).
 
-Helm 4.2 fixes a missing-provenance bypass and version path traversal in
-plugin handling (since 4.2.3). Upgrade older Helm 4 clients that install
-plugins, especially when their plugin sources are not fully trusted.
+## Go SDK integration
 
-After upgrading, retest plugin installation as well as execution. Installation
-is the path directly affected by provenance and version-path validation.
+Helm 4 changes public Go SDK APIs and adds support for multiple chart API
+versions. The SDK uses Go's `slog` for structured logging in applications that
+embed Helm (4.2.3 batch).
+
+Helm 4 supports Kubernetes server-side apply. In Helm 4.2, SDK actions use the
+same server-side apply defaults as their CLI counterparts (4.2.3 batch).
+
+## Platform binaries
+
+Helm 4.2 publishes official Linux `loong64` binaries. The 4.2.3 archive is
+`helm-v4.2.3-linux-loong64.tar.gz`.
 
 ## Kubernetes compatibility
 
-### Apply the `n-3` policy
+Helm 4 supports the minor version it was compiled against and the preceding
+three minors. Newer Kubernetes minors fall outside the compatibility guarantee
+(4.2.3 batch).
 
-Helm 4 follows an `n-3` Kubernetes compatibility policy (since 4.2.3). It does
-not promise forward compatibility beyond the Kubernetes client version with
-which the Helm client was built.
+| Helm | Kubernetes client libraries | Supported cluster window |
+| --- | --- | --- |
+| Helm 4.2.x | Kubernetes 1.36 | Kubernetes 1.33.x through 1.36.x |
+| Helm 4.3.x | Helm 4.3.0 uses Kubernetes 1.37 | Kubernetes 1.34.x through 1.37.x |
 
-Helm 4.2.x uses Kubernetes 1.36 client libraries. Its supported Kubernetes
-window is 1.33.x through 1.36.x. Check both the Helm line and the target
-cluster version before diagnosing behavior or claiming that a combination is
-supported.
+Helm 3.22.0 also uses Kubernetes 1.37 client libraries. The Helm 4.3.0 and
+3.22.0 client-library updates and the Helm 4.3.x window are from batch
+`2026-09-helm-helm-release-notes`.
 
-## Helm 3 maintenance
+## Maintenance and the Helm 3 transition
 
-### Plan around support dates
+### Helm 4 patch maintenance
 
-Helm 3 receives bug fixes through July 8, 2026 and security fixes through
-November 11, 2026 (since 4.2.3). During this transition, features are not
-backported. The exception is Kubernetes client-library updates required to
-support newer Kubernetes versions.
+The project maintains a release branch for the latest minor release and
+cherry-picks applicable fixes based on severity and feasibility (4.2.3 batch).
 
-Use the support window to decide whether a maintained product still needs a
-Helm 3 path or should finish its Helm 4 migration. Do not plan on new Helm 4
-features appearing in Helm 3.
+### Helm 3 support cutoffs
 
-### Pick up security dependency updates
+The Helm 3 transition policy set July 8, 2026 as the bug-fix cutoff and
+November 11, 2026 as the security-fix cutoff. Feature backports during the
+transition are limited to Kubernetes client updates that enable support for
+newer Kubernetes versions (4.2.3 batch).
 
-Helm 3.21.4 includes the following dependency changes:
+### Final Helm 3 minor series
 
-- Provenance cryptography migrates to `ProtonMail/go-crypto` for
-  GO-2026-5932.
-- OpenTelemetry updates to 1.44.0.
-- gRPC updates to 1.82.1.
-- `x/crypto` updates to 0.54.0.
-- `x/text` updates to 0.40.0.
-
-The dependency updates address GO-2026-5158, GO-2026-6061, and GO-2026-5970
-in addition to the provenance change. Upgrade maintained Helm 3 clients that
-need these fixes.
-
-## Platform artifacts
-
-### Use official Linux `loong64` builds
-
-Helm 4.2 supplies official Linux `loong64` release artifacts (since 4.2.3).
-Prefer those artifacts over an ad hoc build when deploying the Helm CLI on
-that platform.
-
-## Migration review
-
-For an SDK, plugin, or compatibility migration:
-
-1. Identify whether the integration embeds the SDK, invokes the CLI, installs
-   a plugin, or runs a post-renderer.
-2. Compile embedded code against Helm 4 and test the chart API versions it
-   actually consumes.
-3. Connect and test `slog` output when the host owns logging.
-4. Test all plugins and post-renderers through the Helm 4 plugin model.
-5. Confirm plugin-installing clients include provenance and path hardening.
-6. Compare the target cluster with the Kubernetes client version and `n-3`
-   window.
-7. Apply the Helm 3 support dates and dependency fixes to maintained legacy
-   clients.
-8. Choose the official Linux `loong64` artifact where applicable.
+Helm 3.22 is the final Helm 3 minor release series
+(batch `2026-09-helm-helm-release-notes`).

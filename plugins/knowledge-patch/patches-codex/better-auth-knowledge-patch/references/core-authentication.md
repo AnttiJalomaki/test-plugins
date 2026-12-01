@@ -1,85 +1,124 @@
 # Core Authentication
 
-## Email/password and verification
+[Return to the skill index](../SKILL.md).
 
-### Verification mail on sign-in
+## Email, passwords, and account lifecycle
 
-Since 1.3.0, `emailVerification.sendOnSignIn` sends a verification message when an unverified user attempts to sign in.
+### Email form data and enumeration-protected responses (1.5-guide)
 
-```ts
-emailVerification: {
-  sendOnSignIn: true,
-  afterEmailVerification: async (user) => recordVerification(user.id),
-}
-```
+Email sign-in and sign-up accept form data in addition to JSON. With required email verification, sign-up conceals existing accounts. Use `customSyntheticUser` to include plugin fields in the synthetic response. `/change-email` returns `{ status: true }` on the enumeration-protected path, so the response cannot confirm that a verification message was sent.
 
-`afterEmailVerification` is the post-verification callback. Sign-up accepts `rememberMe`, and account linking may proceed for an account that has no email address.
-
-### Existing-user sign-up notifications
-
-`emailAndPassword.onExistingUserSignUp` runs when registration targets an existing address, but only while enumeration-protected responses are active through `requireEmailVerification: true` or `autoSignIn: false`. It can notify the existing owner without changing the indistinguishable response.
+`emailAndPassword.autoSignIn: false` also enables the indistinguishable `200` response for duplicate sign-ups. On this path, `onExistingUserSignUp({ user }, request)` can notify the account owner, and the synthetic response should match the database field order.
 
 ```ts
-emailAndPassword: {
-  enabled: true,
-  autoSignIn: false,
-  onExistingUserSignUp: async ({ user }) => {
-    void notifyExistingUser(user.email);
-  },
-}
+// Inside emailAndPassword, with the admin plugin enabled
+customSyntheticUser: ({ coreFields, additionalFields, id }) => ({
+  ...coreFields,
+  role: "user",
+  banned: false,
+  banReason: null,
+  banExpires: null,
+  ...additionalFields,
+  id,
+})
 ```
 
-### Email changes
+### Server-side password verification (1.5.0)
 
-`user.changeEmail.sendChangeEmailConfirmation` can require approval through the current address before sending verification to the new address. New-address verification uses `emailVerification.sendVerificationEmail`; the former change-flow `sendChangeEmailVerification` callback is removed.
+Use `verifyPassword` on the server to check the signed-in user's password before a sensitive operation.
 
-```ts
-user: {
-  changeEmail: {
-    enabled: true,
-    sendChangeEmailConfirmation: async ({ user, newEmail, url }) =>
-      sendEmail({ to: user.email, text: `Approve ${newEmail}: ${url}` }),
-  },
-}
-```
+### Verification for social and password sign-in
 
-The `/change-email` endpoint is enumeration-safe: it always returns `{ status: true }` and simulates token generation when needed. Treat that response as request acceptance, not proof that an address existed or changed.
+`emailVerification.sendOnSignIn: true` can resend verification on a blocked password sign-in when required verification and a mail callback are configured. With `sendOnSignUp: true`, a social provider that reports an unverified email can trigger verification mail while still allowing sign-in.
 
-### Current-password checks
+### Immediate email changes for unverified users
 
-The server-side `verifyPassword` endpoint checks the current user's password without starting a new sign-in. Use it before sensitive account operations when password proof is appropriate.
+Set `user.changeEmail.updateEmailWithoutVerification: true` only if users whose current email is unverified should be able to change it immediately.
 
-## Password reset and account information
+### Account deletion confirmation
 
-Use `authClient.requestPasswordReset`, not the removed `forgotPassword` name. Account information is a `GET /account-info` operation and receives parameters under `query`, not a `POST` body.
+With `user.deleteUser.sendDeleteAccountVerification` configured, the emailed deletion URL still requires a session for the account being deleted. A custom confirmation page can complete deletion with `await authClient.deleteUser({ token })` while that user is signed in.
 
-```ts
-await authClient.requestPasswordReset({ email });
-await auth.api.accountInfo({ query: { /* parameters */ } });
-```
+### Linking and unlinking credentials
 
-The obsolete `/forget-password/email-otp` endpoint is gone; use the standard password-reset flow.
+Use `authClient.linkSocial({ provider: "google", idToken: { token } })` for providers that support direct ID-token verification. To add a password credential for a signed-in social user, call `auth.api.setPassword({ headers: request.headers, body: { newPassword } })` on the server. `unlinkAccount({ providerId, accountId })` can target a specific provider account and preserves the last login method unless `account.accountLinking.allowUnlinkingAll` is enabled.
 
-## Usernames
+### Verification error responses
 
-The username plugin supports availability checks and custom normalization, and `signInUsername` accepts a `callbackURL`. Canonical `username` is lowercased by default while `displayUsername` retains the pre-normalized spelling. Both validators normally run before normalization; change `validationOrder` when canonical-value validation is required.
+An invalid email verification link redirects to its `callbackURL` with `?error=invalid_token`. A password sign-in blocked by required email verification returns HTTP `403`.
 
-```ts
-betterAuth({
-  disabledPaths: ["/is-username-available"],
-  plugins: [username({
-    validationOrder: { username: "post-normalization" },
-  })],
-});
-```
+### Password reset redirects and sessions
 
-Disable `/is-username-available` if publishing availability would enable enumeration.
+Pass `redirectTo` to `requestPasswordReset({ email, redirectTo })`. On that page, pass the `token` query parameter to `resetPassword({ newPassword, token })`, or handle `?error=INVALID_TOKEN` if the reset link was invalid or expired.
+
+Under `emailAndPassword`, `resetPasswordTokenExpiresIn` defaults to 3,600 seconds, `revokeSessionsOnPasswordReset: true` opts in to session revocation, and `onPasswordReset({ user }, request)` runs after a successful reset.
+
+### Verification email at signup
+
+`emailVerification.sendOnSignUp` has three states. `true` sends at signup, `false` suppresses the signup message, and the default `undefined` follows `emailAndPassword.requireEmailVerification`. Set `emailVerification.expiresIn` in seconds to override the one-hour token lifetime.
+
+### Password length enforcement (2026-09-better-auth-release-notes)
+
+In 1.7.6, a password longer than `maxPasswordLength` returns `PASSWORD_TOO_LONG` before hashing or verification, including when a user signs in.
+
+### Sign-up policy for social ID tokens (2026-09-better-auth-release-notes)
+
+As of 1.7.7, sign-in with a provider ID token honors the provider's `disableSignUp` option.
+
+### Password reset retries and session revocation (2026-10-better-auth-release-notes)
+
+In 1.7.8, password reset links and OTPs survive a failed password save. If database session revocation fails during a password reset or change, the new password is rolled back. [Reset credential consumption](https://github.com/better-auth/better-auth/pull/11646) · [Password rollback](https://github.com/better-auth/better-auth/pull/11626)
+
+### Verification email errors during sign-up (2026-11-better-auth-release-notes)
+
+As of 1.7.21, a thrown `sendVerificationEmail` error is logged and sign-up succeeds. To reject a sign-up, enforce the condition in `databaseHooks.user.create.before`. [Sign-up and email delivery](https://github.com/better-auth/better-auth/pull/12052)
+
+### Failed user deletion (2026-11-better-auth-release-notes)
+
+In 1.7.28, deletion returns `FAILED_TO_DELETE_USER` if a hook vetoes the delete or the database skips it. Check the result before treating the user as deleted. [Deletion result](https://github.com/better-auth/better-auth/pull/12858)
 
 ## Social providers and account linking
 
-### Incremental Google permissions
+### Built-in social providers (1.3.0)
 
-Call `linkSocial` with extra scopes for an already-linked Google account. A successful OAuth flow replaces the stored scopes and access token.
+Use `notion`, `slack`, `linear`, or `faceit` as keys under `socialProviders`.
+
+### Account linking without email (1.3.0)
+
+Account linking can proceed when the provider omits the email address.
+
+### Application data in OAuth state (1.4.0)
+
+Pass `additionalData` when starting social sign-in. Read the data in server hooks, middleware, or endpoints with `getOAuthState<T>()` from `better-auth/api`.
+
+```ts
+await authClient.signIn.social({
+  provider: "google",
+  additionalData: { referralCode: "ABC123" },
+})
+```
+
+On the server, call `await getOAuthState<{ referralCode: string }>()` to retrieve it.
+
+### OAuth provider and account-linking options (1.5-guide)
+
+Railway is available as a social provider. Social-provider configuration can be asynchronous. Trusted providers can be resolved by a callback, and email matching during social account linking is case-insensitive.
+
+### Social-provider profile callbacks
+
+`getUserInfo(tokens)` returns `{ user, data }`, where `user` is the normalized profile and `data` can carry the original provider payload. Declare custom fields populated by `mapProfileToUser` in `user.additionalFields`, including for stateless setups, and set `overrideUserInfoOnSignIn: true` when existing profiles should be refreshed at sign-in.
+
+### Explicit social sign-up
+
+With a provider's `disableImplicitSignUp: true`, ordinary sign-in only admits existing users. Use `await authClient.signIn.social({ provider: "google", requestSignUp: true })` on the explicit registration path.
+
+### GitHub email access
+
+Request the `user:email` scope for a GitHub OAuth app. For a GitHub App, set **Permissions and Events → Account Permissions → Email Addresses** to **Read-only** to avoid `email_not_found`.
+
+### Incremental Google scopes
+
+On Better Auth 1.2.7 or later, a signed-in user can request more scopes for an already linked Google account. The OAuth flow saves the granted scopes on the account.
 
 ```ts
 await authClient.linkSocial({
@@ -88,55 +127,52 @@ await authClient.linkSocial({
 });
 ```
 
-Social-provider configuration can be asynchronous, trusted providers can be resolved dynamically, and social-link email comparison is case-insensitive. Railway is available as a provider. The 1.3 additions were Notion, Slack, Linear, and Faceit; Polar and Paybin were added later. Last-login-method tracking recognizes SIWE and passkeys.
+### Apple web and native sign-in
 
-### Apple identifiers
-
-Apple must be a trusted origin. If `clientId` is a web Service ID but native sign-in sends a token whose audience is the app bundle ID, configure `appBundleIdentifier` or token validation fails.
-
-```ts
-socialProviders: {
-  apple: {
-    clientId: process.env.APPLE_CLIENT_ID!,
-    clientSecret: appleClientSecret,
-    appBundleIdentifier: "com.example.app",
-  },
-},
-trustedOrigins: ["https://appleid.apple.com"],
-```
+Add `https://appleid.apple.com` to `trustedOrigins` and use the registered Services ID for `socialProviders.apple.clientId` on the web. Set `socialProviders.apple.appBundleIdentifier` to the native iOS bundle ID when accepting native ID tokens so their `aud` claim validates.
 
 ### Discord bot permissions
 
-`socialProviders.discord.permissions` sets the bot permission bitfield. Discord applies it only when the OAuth request also includes the `bot` scope.
+When the Discord authorization request includes the `bot` scope, set `socialProviders.discord.permissions` to a numeric permission bitmask, for example `2048 | 16384` for Send Messages and Embed Links.
 
-```ts
-socialProviders: {
-  discord: {
-    clientId,
-    clientSecret,
-    permissions: 2048 | 16384,
-  },
-}
-```
+### Twitter email access
 
-## Form and session-related auth additions
+Request the `user.email` scope in the Twitter app to retrieve email addresses through API v2.
 
-Email sign-in/sign-up accepts form data. Custom additional session fields can be changed without reauthentication through `authClient.updateSession()`. Other auth-flow facilities include read-replica-aware deferred refresh, per-request refresh skipping, and enumeration-safe synthetic users that include plugin-defined fields.
+### Manual Generic OAuth configuration
 
-```ts
-await authClient.updateSession({ theme: "dark", language: "en" });
-```
+A `genericOAuth` config entry can use an OIDC `discoveryUrl` or specify `authorizationUrl`, `tokenUrl`, and `scopes` explicitly. With `genericOAuthClient()` from `better-auth/client/plugins` registered, start the flow with `await authClient.signIn.oauth2({ providerId: "my-provider", callbackURL: "/dashboard" })`, using the same `providerId` as the server entry.
 
-## Account deletion
+### Cloudflare social sign-in (2026-09-better-auth-release-notes)
 
-User deletion is disabled by default. Once enabled, authorize it with a valid password, a fresh session, or configured email verification for passwordless users. A custom verification page completes deletion by sending its token to `deleteUser`.
+Cloudflare is a built-in social provider in 1.7.3 and supports client-secret authentication and PKCE. [Provider configuration](https://github.com/better-auth/better-auth/pull/9908)
 
-```ts
-user: {
-  deleteUser: {
-    enabled: true,
-    sendDeleteAccountVerification: async ({ user, url }) =>
-      void sendEmail(user.email, url),
-  },
-}
-```
+### Vercel OAuth token endpoint authentication (2026-10-better-auth-release-notes)
+
+In 1.7.13, the built-in Vercel provider supports token endpoint authentication with dynamic OIDC tokens and private-key JWT client assertions while retaining its normal sign-in flow. [Vercel provider options](https://github.com/better-auth/better-auth/pull/11948)
+
+### Social sign-in account fields (2026-11-better-auth-release-notes)
+
+In 1.7.26, configure `getAccountFields` on a social provider to store custom values on the provider account during sign-in. [Account field option](https://github.com/better-auth/better-auth/pull/12734)
+
+### Kakao native ID tokens (2026-11-better-auth-release-notes)
+
+In 1.7.26, pass an ID token from Kakao's native SDK to `await authClient.signIn.social({ provider: "kakao", idToken: { token } })`. [Kakao ID-token support](https://github.com/better-auth/better-auth/pull/12316)
+
+## Generic OAuth and token requests
+
+### OAuth token options (1.3.0)
+
+Generic OAuth supports extra query parameters on the token URL and configurable OAuth token encryption. OAuth2 token responses can include `refresh_token_expires_in`.
+
+### Generic OAuth provider presets (1.4.0)
+
+Register preset helpers in `genericOAuth({ config: [...] })`. For example, import `keycloak` from `better-auth/plugins/generic-oauth` and pass `keycloak({ clientId, clientSecret, issuer })` as a config entry.
+
+### Custom OAuth token endpoint authentication (2026-09-better-auth-release-notes)
+
+Core OAuth providers can supply a custom token endpoint authentication strategy when a provider requires nonstandard request parameters. [Strategy support](https://github.com/better-auth/better-auth/pull/11101)
+
+### Generic OAuth discovery and refresh headers (2026-11-better-auth-release-notes)
+
+In 1.7.21, `discoveryHeaders` also go to same-origin `jwks_uri` endpoints, and discovery redirects must stay on the `discoveryUrl` origin. Configure `discoveryUrl` with the final URL if a deployment redirects across origins. Refreshes also send `authorizationHeaders`, and `refreshAccessToken` and `refreshAccessTokenRequest` accept an optional `headers` input. [Discovery headers](https://github.com/better-auth/better-auth/pull/12179) · [Refresh headers](https://github.com/better-auth/better-auth/pull/12401)

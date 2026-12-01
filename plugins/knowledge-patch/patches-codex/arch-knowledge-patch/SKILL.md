@@ -8,151 +8,188 @@ metadata:
 ---
 
 
-# Arch Linux Knowledge Patch
+# Arch Linux Compatibility Guidance
+
+Load this skill for Arch Linux upgrades, pacman and PKGBUILD maintenance,
+service migrations, desktop transitions, security updates, and Arch service outages.
+Use the topic references for complete conditions and migration instructions.
 
 ## Reference index
 
 | Reference | Topics |
-|---|---|
-| [Package management](references/package-management.md) | pacman 7.0.0 and 7.1.0 sandboxing and signatures, makepkg and PKGBUILD changes, repositories, repo-add, firmware packaging, package-source licensing |
-| [Service migrations](references/service-migrations.md) | OpenSSH and rsync interventions, Redis to Valkey, Zabbix accounts, Dovecot 2.4, nft-backed iptables, Kea ownership, Vinyl Cache |
-| [Runtime and desktop transitions](references/runtime-and-desktop-transitions.md) | glibc and Discord, Wine WoW64, Plasma X11, Waydroid, .NET 10, NVIDIA 590 |
-| [Operations and security](references/operations-and-security.md) | Arch service outage fallbacks, AUR package auditing |
+| --- | --- |
+| [Operations and Security](references/operations-and-security.md) | Urgent security updates, SSH, TPM2 unlocking, AUR review, outage workarounds, package-source licensing |
+| [Package Management](references/package-management.md) | Pacman repositories, signatures, downloader sandbox, diagnostics, makepkg configuration, package metadata, repository databases |
+| [Runtime and Desktop Transitions](references/runtime-and-desktop-transitions.md) | Firmware, NVIDIA, Plasma X11, Wine, Discord, .NET, Waydroid, VirtualBox VNC |
+| [Service Migrations](references/service-migrations.md) | Redis and Valkey, Zabbix, Dovecot, iptables, Kea, Varnish and Vinyl Cache |
 
-## Use this patch
+## Breaking changes and upgrade interventions
 
-1. Read the package-management reference before changing `pacman.conf`, maintaining PKGBUILDs, running private repositories, or automating pacman 7.0.0 or 7.1.0.
-2. Check the intervention tables before a full system upgrade, especially on remote hosts, servers, and graphical workstations.
-3. Read the relevant migration reference before accepting renamed packages, accounts, directories, units, or configuration formats.
-4. Review `.pacnew` and `.pacsave` files instead of assuming package upgrades preserve local configuration.
-5. Perform Arch upgrades as full upgrades; do not turn an intervention into a partial-upgrade workflow.
+### Restore SSH access after the OpenSSH upgrade
 
-## Breaking changes and required interventions
-
-### Restart OpenSSH after the 9.8p1 upgrade
-
-Restart the daemon immediately after upgrading `openssh` to 9.8p1 because the old daemon cannot accept new connections:
+After upgrading to `openssh-9.8p1`, the existing daemon cannot accept new
+connections. On remote hosts, restart it immediately after the upgrade:
 
 ```sh
 systemctl try-restart sshd
 ```
 
-On a remote host, preserve an existing session until the restarted daemon accepts a new connection.
+### Update pacman configuration and local repository access
 
-### Upgrade rsync everywhere
+Remove the retired `[community]`, `[community-testing]`, `[testing]`,
+`[testing-debug]`, `[staging]`, and `[staging-debug]` entries from
+`/etc/pacman.conf` to avoid database sync errors. Use the `.pacnew` shipped
+with `pacman>=6.0.2-7` as a reference.
 
-Upgrade every rsync daemon and client to Arch package `3.4.0-1` or newer, then reboot. Treat public mirrors as urgent: vulnerable anonymous servers can permit remote code execution, and hostile servers can attack connecting clients and sensitive files.
+Pacman now defaults to `SigLevel = Required` for both repository databases and
+packages; leaving `SigLevel` unset requires valid signatures for both.
 
-### Remove retired pacman repositories
+Merge the pacman configuration `.pacnew` to apply Arch's new download-user
+default. For local repositories, set the tree's group to `alpm` and ensure
+the download user can read files and traverse every directory in the path (`+x`).
 
-Remove `[community]`, `[community-testing]`, `[testing]`, `[testing-debug]`, `[staging]`, and `[staging-debug]` from `/etc/pacman.conf`. Merge the `.pacnew` from `pacman>=6.0.2-7`; stale entries cause database synchronization to fail.
+```sh
+chown -R :alpm /path/to/local/repo
+```
 
-### Resolve the split linux-firmware upgrade
+### Adjust makepkg configuration and source handling
 
-For upgrades from `linux-firmware` `20250508.788aadc8-2` or earlier to `20250613.12fe085f-5` or newer, remove the old package without dependency checks and reinstall it during the full upgrade:
+- Makepkg removes `GITFLAGS` support. Review workflows that use it to pass Git fetch flags.
+- Set `BUILDENV` and global `OPTIONS` in `makepkg.conf`; PKGBUILDs cannot override them.
+- `options=(!buildenv)` now leaves `MAKEFLAGS` and `CHOST` active. Review builds that relied on suppressing either setting.
+- Put required Git settings in `/etc/makepkg.d/gitconfig`, the only Git configuration makepkg now uses.
+- Git checksums are stabilized for repositories using `.gitattributes` and no longer depend on the user's Git configuration. If an existing PKGBUILD's Git source checksum changes, regenerate and verify it once.
+- If a build relies on makepkg's `PYTHON_HASHSEED` handling, use the corresponding `libmakepkg-dropins` drop-in.
+- Keep each value in the PKGBUILD `arch` array unique; makepkg prevents repeated values.
+
+### Migrate Dovecot configuration or retain the older branch
+
+Dovecot 2.4 cannot start with a configuration from 2.3 or earlier. Migrate
+before starting it using *Upgrading Dovecot CE from 2.3 to 2.4*.
+
+Dovecot 2.4 removes replication. If replication is required or migration must
+be deferred, use `dovecot23` from `[extra]` and the matching packages needed:
+`pigeonhole23`, `dovecot23-fts-elastic`, and `dovecot23-fts-xapian`.
+Arch announced upstream critical security fixes for 2.3 until further notice.
+
+### Resolve firmware conflicts and select the NVIDIA driver
+
+Starting with `20250613.12fe085f-5`, `linux-firmware` is a metapackage pulling
+in the default vendor firmware packages. Upgrades from `20250508.788aadc8-2`
+or earlier can hit NVIDIA symlink `exists in filesystem` errors under
+`/usr/lib/firmware/nvidia/`. Remove the old package and reinstall it in the
+full upgrade, as root:
 
 ```sh
 pacman -Rdd linux-firmware
 pacman -Syu linux-firmware
 ```
 
-Expect `linux-firmware` to become an empty dependency package backed by hardware-specific firmware packages.
+Driver 590 drops Pascal (GTX 10xx) and older GPU support and can leave the
+graphical environment unusable. On affected systems, uninstall the installed
+`nvidia`, `nvidia-dkms`, or `nvidia-lts` package and install `nvidia-580xx-dkms`
+from the AUR. Turing, including GTX 1650, and newer GPUs automatically switch
+to the open kernel modules on upgrade.
 
-### Prepare Plasma X11 before Plasma 6.4
+### Preserve desktop sessions and application runtimes
 
-Install `plasma-x11-session` before upgrading an X11 workstation. Plasma 6.4 installs only the Wayland session by default after `kwin` splits into `kwin-wayland` and `kwin-x11`.
+- Plasma 6.4 installs only Wayland by default. Install `plasma-x11-session` when upgrading an X11 setup to retain the X11 login session.
+- Pure WoW64 `wine` and `wine-staging` no longer require `[multilib]`. Recreate existing 32-bit prefixes and reinstall their applications after upgrading.
+- After updating to glibc 2.41, upgrade Discord to `0.0.84-1` to fix the corrupt-installation warning. Arch received no reports of text chat failures and recommended Discord Canary, the browser client, or Flatpak for audio until the fix could be installed.
+- The .NET 9.0 to 10.0 upgrade can fail with unsatisfied dependencies. If a 9.0 package is still needed, install its `-9.0` variant during the full upgrade, then remove the unversioned package.
 
-### Rebuild 32-bit Wine prefixes
+For affected .NET package names and the conditional Waydroid and VirtualBox
+VNC file-conflict remedies, use [Runtime and Desktop Transitions](references/runtime-and-desktop-transitions.md).
 
-Recreate existing 32-bit prefixes and reinstall their applications after `wine` and `wine-staging` move to pure WoW64. Do not expect `[multilib]` to remain a dependency; anticipate slower direct OpenGL from some 32-bit applications.
+### Migrate services and custom account references
 
-### Migrate Dovecot or pin the maintained 2.3 branch
+Valkey replaces Redis in `[extra]`. The Redis deprecation froze package
+updates and gave users roughly 14 days to migrate before its move to the AUR.
 
-Do not start Dovecot 2.4 with a 2.3-or-earlier configuration. Migrate it first, or install `dovecot23` and the matching `pigeonhole23` or `dovecot23-fts-*` packages when replication or delayed migration is required.
+Starting with `7.4.1-2`, Zabbix's main configurations and systemd units migrate
+automatically to the shared `zabbix` user supplied by `zabbix-common`.
+Reassign custom files and update custom configuration references to obsolete
+per-service users before removing those accounts.
 
-### Handle transition-specific package conflicts
+Starting with Kea `1:3.0.3-6`, all Kea services run as `kea`. On existing
+installations, update runtime file ownership as root after upgrading and
+restart running services. Add accounts needing access to leases, logs, or
+configuration under `/var/lib/kea`, `/var/log/kea`, or `/etc/kea` to the `kea` group.
 
-- Overwrite stale Waydroid `.pyc` files below `/usr/lib/waydroid/tools/` when upgrading from before `1.5.4-3`.
-- Install the required `-9.0` .NET package during the .NET 10 full upgrade, then remove its unversioned counterpart if version 9 must remain.
-- Move Pascal, Maxwell, and older NVIDIA GPUs to AUR package `nvidia-580xx-dkms` before NVIDIA 590 replaces the closed modules with open kernel-module packages.
-- Let Turing and newer GPUs transition automatically; do not apply the legacy-driver intervention to them.
+Arch replaces `varnish` with `vinyl-cache`. Before starting the new services,
+update binary references from `varnish` to `vinyl`, move configuration and
+state directories, fix state ownership, and update user, group, and service
+references. Keep the `vcache` account.
 
-### Switch iptables backends deliberately
+Use [Service Migrations](references/service-migrations.md) for the exact
+Zabbix account mappings, Kea commands, and Vinyl Cache paths and service names.
 
-Treat `iptables` as the nft-backed package. Use `iptables-legacy` only for legacy-only behavior, inspect both rules `.pacsave` files when switching packages, restore rules as needed, and test uncommon xtables extensions.
+### Preserve firewall rules and TPM2 unlocking
 
-### Re-own Kea runtime state
+`iptables` replaces `iptables-nft` and uses the nft backend by default.
+When switching among `iptables-nft`, `iptables`, and `iptables-legacy`, check
+`/etc/iptables/iptables.rules.pacsave` and `/etc/iptables/ip6tables.rules.pacsave`
+and restore saved rules as needed. Test uncommon xtables extensions or
+legacy-only behavior and use `iptables-legacy` if required.
 
-After upgrading to `kea>=1:3.0.3-6`, assign existing state to the dedicated `kea` account and restart the services:
+Starting with `mkinitcpio` `42-1`, the `systemd` hook includes
+`systemd-pcrosseparator.service`, changing measurements for PCRs 0–7, 9,
+and 12–14. Re-enroll TPM2 for a LUKS volume if its unlocking uses this hook
+and depends on any of those PCRs. See [Operations and Security](references/operations-and-security.md)
+for the pinned-PCR and custom-policy guidance links.
 
-```sh
-chown kea: /var/lib/kea/* /var/log/kea/* /run/lock/kea/logger_lockfile
-systemctl try-restart kea-ctrl-agent.service kea-dhcp{4,6,-ddns}.service
+## Urgent security actions
+
+- On every Arch system running an rsync daemon or client, including signed-package mirrors, upgrade `rsync` to `3.4.0-1` or newer and reboot immediately. Anonymous read access to a vulnerable daemon can allow remote code execution; a compromised server can read or overwrite arbitrary files on connected vulnerable clients.
+- Upgrade all Arch systems immediately to `ca-certificates-mozilla` `3.131.1-1` or later. It removes or invalidates compromised eMudhra intermediate CA certificates that could otherwise enable man-in-the-middle attacks.
+- For publicly exposed PHP applications, immediately upgrade `php` to `8.5.12` or later, `php-legacy` to `8.3.36` or later, or both as applicable. Earlier versions in these branches are vulnerable to remote code execution through `CVE-2026-109618` and `CVE-2026-109619`.
+- During the June 2026 malicious AUR adoption and update incident, Arch advised reviewing all PKGBUILD and install-script changes before updating. Report suspicious package commits to Arch staff through `aur-general`.
+
+## Package-management quick reference
+
+### Downloader sandbox and diagnostics
+
+On Linux, pacman confines downloader writes to the download directory.
+`DisableSandbox` in `[options]` of `pacman.conf`, or `--disable-sandbox`,
+disables this write restriction. The sandbox now also restricts system calls
+and exposes finer-grained controls in `pacman.conf` and on the command line.
+
+Repository databases and their signatures now download from the same
+location, also fixing database signature downloads with `XferCommand`.
+Add `--debug` to see dependency-cycle messages. `pacman -Sg group-name`
+now reports an error for an unknown group.
+
+### Makepkg parallelism and architecture-specific packaging
+
+Set `NPROC` in `makepkg.conf` to control makepkg's own parallel operations,
+such as stripping files:
+
+```bash
+NPROC=4
 ```
 
-Add interactive or service accounts to the `kea` group only when they require access to Kea leases, logs, or configuration.
+Use PKGBUILD `xdata` for generic package metadata and `options_$arch` for
+architecture-specific packaging options. To disable stripping on x86-64:
 
-### Rename Varnish installations to Vinyl Cache
-
-Migrate directories, accounts, commands, and systemd units from `varnish` names to `vinyl` names. Disable `varnish.service` and `varnishncsa.service`; enable `vinyl-cache.service` and `vinylncsa.service` after correcting state ownership.
-
-## Deprecations and platform migrations
-
-### Replace Redis with Valkey
-
-Plan to move Arch-managed deployments from `redis` to Valkey. The Redis package was deprecated after its brief April 2025 transition in `[extra]`, moved to the AUR, and stopped receiving Arch updates.
-
-### Move custom Zabbix files to the shared account
-
-Change ownership and embedded account names in custom PSK files, scripts, sudoers rules, and configuration to the shared `zabbix` account introduced by `zabbix-common`. Complete this before deleting the old component-specific accounts.
-
-### Audit AUR changes before every update
-
-During the ongoing malicious-package incident, inspect every change to each AUR package's `PKGBUILD` and install scripts before updating. Report suspicious commits for packages in use through the `aur-general` mailing list.
-
-## Pacman 7.0.0 and 7.1.0 defaults and sandboxing
-
-### Apply privilege-separated downloads
-
-Merge pacman's `.pacnew` so Arch's `DownloadUser` default can take effect. Make each local repository traversable by the `alpm` group:
-
-```sh
-chown :alpm -R /path/to/local/repo
-find /path/to/local/repo -type d -exec chmod g+x {} +
+```bash
+options_x86_64=(!strip)
 ```
 
-On Linux, expect the downloader to be unable to write outside its download directory. Prefer the fine-grained pacman 7.1.0 sandbox controls when one restriction is incompatible; use `DisableSandbox` or `--disable-sandbox` only when wholesale disablement is necessary.
+A split PKGBUILD can build different subpackages for different architectures.
 
-### Require signatures explicitly
+### Repository database creation and locking
 
-Expect pacman 7.1.0's default `SigLevel` to be `Required` for packages and databases. Configure an intentional exception for unsigned local content; do not rely on the previous permissive default.
+Run `repo-add` with only the database filename to initialize an empty database.
+Use `--wait-for-lock` to wait for the repository database lock before updating:
 
-## makepkg and PKGBUILD quick reference
+```sh
+repo-add local.db.tar.gz
+repo-add --wait-for-lock local.db.tar.gz example-1.0-1-x86_64.pkg.tar.zst
+```
 
-### Remove obsolete overrides
+## Arch service outages
 
-- Remove `GITFLAGS`; makepkg no longer supports it.
-- Do not override `BUILDENV` or `OPTIONS` from a PKGBUILD.
-- Do not use `options=(!buildenv)` to suppress `MAKEFLAGS` or `CHOST`.
-- Expect Git operations to use `/etc/makepkg.d/gitconfig` while ignoring system Git configuration.
-
-### Use new packaging controls
-
-- Set makepkg's own parallel-operation limit with `NPROC`; keep build-system parallelism separate.
-- Store generic tracked data in `xdata`.
-- Set per-architecture options with `options_$arch`.
-- Use architecture-specific split packages where appropriate.
-- Update Git-source checksums once when the stable, configuration-independent checksum logic changes an existing value, including for repositories using `.gitattributes`.
-
-### Serialize repository maintenance
-
-Use `repo-add --wait-for-lock` when multiple writers may update a repository. Use `repo-add --remove` when the update should also delete old package files.
-
-## Detailed guidance
-
-Load only the reference that matches the task:
-
-- Read [Package management](references/package-management.md) for complete pacman, makepkg, repository, licensing, and firmware details.
-- Read [Service migrations](references/service-migrations.md) for service-specific impact, package alternatives, account changes, directories, and unit names.
-- Read [Runtime and desktop transitions](references/runtime-and-desktop-transitions.md) before upgrading affected graphical applications or language runtimes.
-- Read [Operations and security](references/operations-and-security.md) during Arch infrastructure outages or before any AUR update.
+- If Reflector's mirror list endpoint is unavailable, use mirrors in `pacman-mirrorlist`.
+- During a main-site outage, obtain the ISO from a mirror carrying it, such as a geomirror. Verify integrity and confirm its signature comes from `0x3E80CA1A8B89F69CBA57D98A76A5EF9054449A5C` or another trusted Arch installation-image signing key.
+- If `aur.archlinux.org` is down, clone the package's branch from Arch's GitHub mirror using the command in [Operations and Security](references/operations-and-security.md).
+- If `wiki.archlinux.org` is down, use recent article snapshots in `arch-wiki-docs` or `arch-wiki-lite`.

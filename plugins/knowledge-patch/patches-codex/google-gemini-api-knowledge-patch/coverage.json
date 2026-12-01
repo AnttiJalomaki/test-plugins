@@ -2,12 +2,462 @@
   "patch": "google-gemini-api-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T06:13:56Z",
+  "built_at": "2026-12-01T01:49:14Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
+    "rolling-2025-01-21": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-02-05": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-02-06": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-02-11": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-02-18": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-02-19": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-02-25": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-02-28": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-03-07": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-03-11": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-03-12": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-03-25": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-04-04": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-04-09": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-04-16": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-04-17": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-05-06": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-05-07": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-05-20": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-05-27": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-06-05": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-06-17": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-06-24": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-06-26": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-07-07": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-07-14": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-07-17": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-07-22": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-07-31": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-08-07": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-08-14": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-08-18": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-08-26": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-09-09": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-09-10": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-09-16": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-09-23": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-09-25": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-09-29": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-10-02": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-10-07": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-10-15": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-10-17": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-10-20": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-10-29": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-11-04": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-11-06": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-11-10": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-11-11": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "gemini-3-thought-signatures": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-11-18": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-11-20": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-12-03": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-12-04": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-12-05": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-12-09": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-12-10": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-12-11": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-12-12": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2025-12-17": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2025-12-19": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-01-08": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-01-12": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-01-13": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-01-14": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2026-01-15": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-01-21": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-01-29": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-02-17": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2026-02-18": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-02-19": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-02-26": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-03-03": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-03-09": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-03-10": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-03-12": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-03-16": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-03-18": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-03-23": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-03-25": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-03-26": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-03-31": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-04-01": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-04-02": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-04-14": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-04-15": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-04-21": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-04-22": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-04-30": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2026-05-04": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-05-05": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -17,17 +467,117 @@
       "codex": "gaps",
       "build": "included"
     },
+    "rolling-2026-05-06": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2026-05-07": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-05-19": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-05-25": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2026-05-28": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-06-01": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-06-15": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-06-17": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-06-24": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-06-30": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-07-06": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "gemini-3.6": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "release-lifecycle": {
+    "rolling-2026-07-21": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2026-07-30": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-08-13": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-08-19": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-2026-08-26": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-08-27": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-09-01": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-09-02": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rolling-2026-09-03": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "api-changelog": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "genai-sdk-migration": {
+    "billing": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -37,7 +587,32 @@
       "codex": "gaps",
       "build": "included"
     },
-    "structured-outputs": {
+    "function-calling-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gemini-3.7": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "genai-sdk-migration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "genai-sdk-migration-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "interactions-2026-migration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "latest-model": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -47,11 +622,73 @@
       "codex": "gaps",
       "build": "included"
     },
-    "rolling-2026-08-19": {
-      "kind": "versioned",
+    "model-deprecations": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "rate-limits": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-lifecycle": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "streaming-interactions": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "structured-outputs": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "structured-outputs-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "thought-signatures": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-09-google-gemini-api-release-notes": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "rolling-2025-01-21",
+    "rolling-2025-02-11",
+    "rolling-2025-02-25",
+    "rolling-2025-03-07",
+    "rolling-2025-03-25",
+    "rolling-2025-04-17",
+    "rolling-2025-05-07",
+    "rolling-2025-07-07",
+    "rolling-2025-07-22",
+    "rolling-2025-08-26",
+    "rolling-2025-10-02",
+    "rolling-2025-10-07",
+    "rolling-2025-11-18",
+    "rolling-2025-11-20",
+    "rolling-2025-12-09",
+    "rolling-2025-12-10",
+    "rolling-2025-12-11",
+    "rolling-2025-12-12",
+    "rolling-2026-01-14",
+    "rolling-2026-02-17",
+    "rolling-2026-04-30",
+    "rolling-2026-05-06",
+    "rolling-2026-05-25",
+    "rolling-2026-07-21",
+    "rolling-2026-08-19",
+    "2026-09-google-gemini-api-release-notes"
+  ]
 }

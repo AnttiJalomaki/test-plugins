@@ -1,7 +1,7 @@
 ---
 name: redis-knowledge-patch
 description: Redis
-version: "8.8.1"
+version: "8.8.2"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,179 +10,187 @@ metadata:
 
 # Redis Knowledge Patch
 
-Use this skill when upgrading, securing, configuring, or developing against
-Redis Open Source. Determine the deployed release and topology first, check the
-security floors, and then open the topic reference that matches the task.
+Load this skill when working on Redis upgrades, access control, commands,
+Search, JSON, time series, cluster operations, or module integrations.
+Use the quick reference for behavior changes and common features; load the
+relevant topic reference for complete guidance and version-specific details.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [security-and-upgrades.md](references/security-and-upgrades.md) | Security patch floors, integrated components, upgrade paths, ACL scope, TLS authentication, tested platforms |
-| [data-structures-and-commands.md](references/data-structures-and-commands.md) | Arrays, hashes, strings, lists, sets, streams, bit operations, notifications, Cuckoo Filter durability |
-| [search-json-and-timeseries.md](references/search-json-and-timeseries.md) | Vector indexes, hybrid search, scoring, profiling, JSON arrays, Time Series querying and aggregation |
-| [operations-cluster-and-modules.md](references/operations-cluster-and-modules.md) | Memory controls, key and slot telemetry, eviction, atomic slot migration, backup, module hooks |
+| [Data Structures and Commands](references/data-structures-and-commands.md) | Strings, counters, arrays, compact hashes, lists, sets, sorted sets, bitmaps, streams, vector sets |
+| [Operations, Cluster, and Modules](references/operations-cluster-and-modules.md) | Slot migration, resource statistics, memory tracking, eviction, hot keys, backup, failover, notifications, module APIs |
+| [Search, JSON, and Time Series](references/search-json-and-timeseries.md) | Search schemas and defaults, vector indexes, hybrid queries, JSON arrays, time-series samples, queries, labels |
+| [Security, Upgrades, and Access Control](references/security-and-upgrades.md) | Security fixes, ACL categories and key permissions, TLS authentication, startup, upgrades |
 
-## Working method
+## Security and behavior changes
 
-1. Identify the exact Redis release, standalone or clustered topology,
-   persistence mode, and whether the deployment came from Redis Stack or
-   standalone modules.
-2. Apply the security floor for the deployed minor line. Do not substitute a
-   similarly numbered patch from a different minor line.
-3. Re-audit ACL categories and key patterns when moving to integrated Search,
-   JSON, Time Series, or probabilistic components.
-4. Check persistence and migration caveats before using stream idempotency,
-   slot migration, or node-side backup and restore.
-5. Open the relevant reference before implementing an affected command; the
-   quick reference deliberately compresses restrictions and maintenance floors.
+### Security upgrades
 
-## Breaking, security, and compatibility checks
+Upgrade Redis 8.8 deployments to 8.8.2 for fixes to ACL key permissions, TLS client
+certificate authentication, and RDB loading, including CVE-2026-62356. The ACL fix
+covers `SORT`, `GEORADIUS`, `GEORADIUSBYMEMBER`, `XREAD`, and `XREADGROUP`.
 
-### Patch security-sensitive deployments first
+Upgrade 8.10 deployments to 8.10.1 for fixes to a TLS certificate authentication
+bypass, potential remote code execution during RDB loading, and other memory-safety
+issues including CVE-2026-62356 in Count-Min Sketch loading.
 
-Use at least the fixed release shown for the deployed minor line.
+### Expanded ACL categories
 
-| Issue area | Fixed release or releases |
-| --- | --- |
-| `redis-check-aof` stack overflow with RCE impact | 8.0.2 |
-| HyperLogLog out-of-bounds writes | 8.0.3 |
-| Four Lua memory and isolation CVEs | 8.0.4 |
-| Probabilistic-filter memory-safety failures | 8.0.5 |
-| CRLF error-reply injection | 8.0.6 |
-| `XACKDEL` stack overflow with RCE impact | 8.2.3 |
-| Response injection | 8.2.5, 8.4.2, or 8.6.1 |
-| Five RCE-capable use-after-free or invalid-memory paths | 8.2.6, 8.4.3, or 8.6.3 |
-| Module-string reply-copy use-after-free | 8.6.2 |
-| Stream consumer-group `RESTORE` use-after-free with RCE impact | 8.2.8, 8.4.5, or 8.6.5 |
-| `MSETEX` ACL key-pattern bypass | 8.4.4 |
-| `SENTINEL SET` configuration injection | 8.6.4 |
-| Crafted RedisBloom or TDigest `RESTORE` writes with RCE impact | 8.8.1 |
-| Memory-safety and certificate-authentication issues on the 8.10 line | 8.10.1 |
+Redis 8 includes Search, JSON, time-series, and probabilistic commands in existing
+ACL categories, so `+@read` now grants `FT.SEARCH` and `+@all -@write` excludes
+`JSON.SET`. Custom rules can target `@search`, `@json`, `@timeseries`, `@bloom`,
+`@cuckoo`, `@cms`, `@topk`, and `@tdigest`.
 
-The five-path RCE group spans client unblock, `RESTORE`, Lua, Time Series, and
-probabilistic structures. The 8.10.1 fixes span CMSketch, TopK, TLS,
-`SLOT_INFO`, Vector Set, and blocked-client paths; a crafted `SLOT_INFO` case
-may allow RCE. Read the security reference for the full scope.
+### Search and time-series key permissions
 
-### Re-audit ACLs after component integration
+A user's ACL key patterns must cover every key that matches the index prefixes to
+create, modify, or read a Search index. `TS.MGET`, `TS.MRANGE`, and `TS.MREVRANGE`
+fail if any matching key is unreadable, while `TS.QUERYINDEX` can read matching
+metadata without sample read permission.
 
-Search, JSON, Time Series, Bloom, Cuckoo, Count-min sketch, Top-k, and t-digest
-are integral components. Broad categories such as `@read` and `@write` include
-their commands. Use `@search`, `@json`, `@timeseries`, `@bloom`, `@cuckoo`,
-`@cms`, `@topk`, and `@tdigest` where narrower access is intended.
+### Search schemas and defaults
 
-Search index access additionally requires key patterns that cover a superset
-of the index prefixes. Multi-key Time Series reads fail if any matching key is
-unreadable, while `TS.QUERYINDEX` reads metadata without requiring access to
-the matched keys.
+`FT.CREATE` and `FT.ALTER` reject empty field names. Use nonempty names in index schemas.
+Redis 8.0.1 restores `RETURN` as the default for `search-on-timeout`, so a query may
+return partial results when it times out. Redis 8.2.4 and 8.4.1 document a default
+scorer setting for text and tag queries: use `search-default-scorer` to choose the
+scorer, with `BM25STD` as the new default.
 
-### Plan module-era upgrades explicitly
+### Hybrid Search constraints
 
-Binary distributions include the integrated components, and `redis-full.conf`
-loads all of them; Vector Set remains preview in the integration guidance.
-Replication or persistence upgrades are supported from module-free Redis,
-deployments using the former standalone modules, and Redis Stack 7.2 or 7.4.
-Account for packaging and ACL expansion in the migration plan.
+Redis 8.4 adds `FT.HYBRID` to combine results with RRF or LINEAR, and 8.4.1 requires
+passing vector blobs as query parameters. In 8.4.0 the default reply contains
+`key_id` and `score`, and post-`COMBINE` filtering, `WITHCURSOR`, `EXPLAINSCORE`,
+`SHARD_K_RATIO`, and `YIELD_DISTANCE_AS` are unavailable.
 
-### Remove obsolete vector assumptions
+### Cluster migration results
 
-Redis Open Source no longer has proprietary LeanVec or LVQ Intel optimizations
-from 8.2.1 onward. Use the compressed `SVS-VAMANA` index introduced in 8.2;
-8.2.2 permits `BUILD_INTEL_SVS_OPT` for Intel optimizations.
+Redis 8.4 adds `CLUSTER MIGRATION` for atomic slot migration. During a migration in
+8.4.0, `FT.SEARCH`, `FT.AGGREGATE`, `FT.CURSOR`, `FT.HYBRID`, `TS.MGET`, `TS.MRANGE`,
+`TS.MREVRANGE`, and `TS.QUERYINDEX` may return partial or duplicate results.
 
-### Respect stream persistence and cluster-query caveats
+### Stream idempotency and recovery
 
-`XADD IDMPAUTO` and `IDMP` provide at-most-once production. On 8.6.0, do not
-combine them with `appendonly yes` and `aof-use-rdb-preamble no`; 8.6.2 fixes
-AOF rewrite and restoration of idempotency state.
+Redis 8.6 adds `IDMP` and `IDMPAUTO` to `XADD` for at-most-once production, with
+defaults set by `stream-idmp-duration` and `stream-idmp-maxsize`. Avoid these options
+in 8.6.0 with `appendonly yes` and `aof-use-rdb-preamble no`, since 8.6.2 fixes
+restoration of idempotency state after AOF rewrite and expiration of that state
+after RDB load.
 
-`CLUSTER MIGRATION` moves slots atomically, but affected Search and Time Series
-multi-key queries can still return partial or duplicate results during the
-migration. Atomic slot movement does not make those query results atomic.
+### Stream deletion and group references
 
-## High-value command changes
+Redis 8.2 adds `XDELEX` and `XACKDEL` and extends trimming in `XADD` and `XTRIM` with
+reference strategies such as `DELREF` and `ACKED`. Redis 8.2.7 and 8.4.4 fix
+approximate trimming (`~`) with either strategy and fix `XDELEX` with `ACKED` after
+`XGROUP DESTROY`.
 
-### Strings, hashes, and counters
+### Compressed vector index compatibility
 
-- `DIGEST`, `DELEX`, and `SET` extensions support atomic compare-and-set and
-  compare-and-delete flows on string keys.
-- `MSETEX` atomically sets multiple string keys and updates their expiration.
-- `INCREX` combines integer or floating-point increments, bounds, and
-  expiration for window-counter rate limiting.
-- Compact hashes store shared field names once for repeated schemas, and
-  `HIMPORT` provides high-throughput bulk insertion for them.
+Redis 8.2 adds `SVS-VAMANA` as a vector index type with compression. Redis 8.2.1
+removes the proprietary LeanVec and LVQ optimizations, 8.2.2 allows the
+`BUILD_INTEL_SVS_OPT` build flag, and 8.2.4 and 8.4.1 accept LeanVec parameters on
+previously rejected architectures.
 
-### Lists, sets, and bit operations
+## Strings and collections
 
-- `LMOVEM` and blocking `BLMOVEM` move multiple list elements.
-- `SUNIONCARD` and `SDIFFCARD` return union and difference cardinality.
-- `BITOP` accepts `DIFF`, `DIFF1`, `ANDOR`, and `ONE`.
-- `ZUNION`, `ZINTER`, `ZUNIONSTORE`, and `ZINTERSTORE` accept the `COUNT`
-  aggregator.
+### Atomic comparisons and expiring writes
 
-### Streams
+Redis 8.4 adds `DIGEST` to retrieve a string value's digest, conditional `SET`
+variants for atomic compare-and-set, and `DELEX` for atomic compare-and-delete.
+It also adds `MSETEX` to set multiple string keys with expiration in one atomic
+operation. Redis 8.4.4 fixes a key-pattern ACL bypass in `MSETEX`.
 
-- `XDELEX`, `XACKDEL`, and extensions to `XADD` and `XTRIM` add `DELREF` and
-  `ACKED` reference strategies.
-- `XREADGROUP CLAIM min-idle-time` can return sufficiently idle pending entries
-  and incoming entries in one read.
-- `XNACK` lets a consumer explicitly release pending messages.
-- `XREAD` and `XREADGROUP` accept `MAXCOUNT` and `MAXSIZE` to cap cumulative
-  reply entry count and size.
+### Bounded counters, arrays, and compact hashes
 
-### Core structures and notifications
+`INCREX` combines integer or floating-point increments, bounds, and expiration in
+one command for rate-limit counters. Redis 8.8 adds an array data type for storing
+and accessing values by index. Compact hashes share field names across keys with
+the same schema. Use `HIMPORT` to bulk-insert compact hashes.
 
-- Array is a data structure.
-- `OVERWRITTEN` reports complete value replacement, `TYPE_CHANGED` reports a
-  key type change, and hash subkey notifications provide field-level events.
-- Replicated `CF.LOADCHUNK` chunks prevent silent Cuckoo Filter loss after
-  failover on the fixed maintenance releases.
+### Moving list elements and counting set members
 
-## Search, JSON, and Time Series
+Use `LMOVEM` to move multiple elements between lists with one command. `BLMOVEM` is
+the blocking variant. Use `SUNIONCARD` to count members in a set union and
+`SDIFFCARD` to count members in a set difference. Both return the count directly.
 
-### Vector and hybrid search
+### Sorted-set input counts
 
-- `VSIM WITHATTRIBS` returns an element's JSON attribute, while `EPSILON` sets
-  a maximum distance.
-- `FT.HYBRID` combines results with RRF or LINEAR scoring. In its original
-  behavior, post-`COMBINE` filtering is unavailable; default output contains
-  only `key_id` and `score`; and `EXPLAINSCORE`, `YIELD_DISTANCE_AS`, and
-  `WITHCURSOR` are unsupported.
-- The `KNN` clause can request fewer candidates per shard, and
-  `FT.PROFILE HYBRID` profiles hybrid queries.
-- `search-default-scorer` sets the default text and tag scorer; `BM25STD` is
-  the new default.
-- `FT.ALIASLIST` enumerates aliases, Malay and Tagalog stemming is available,
-  and `FT.CREATE` and `FT.ALTER` reject empty field names.
+`ZUNION`, `ZINTER`, `ZUNIONSTORE`, and `ZINTERSTORE` accept `AGGREGATE COUNT` to score
+each result by how many input sets contain it. For example,
+`ZUNION 2 first second AGGREGATE COUNT` scores shared members 2 and members found
+in one input 1.
 
-### JSON and Time Series
+## Stream reads and redelivery
 
-- `JSON.SET FPHA` selects the floating-point type for a homogeneous
-  floating-point array.
-- Range commands can apply multiple aggregators in one request. Time Series
-  accepts NaN values and provides `COUNTNAN` and `COUNTALL`.
-- `TS.NRANGE` and `TS.NREVRANGE` group multi-series results by timestamp;
-  `TS.READ` supports optional blocking reads; and `TS.QUERYLABELS` discovers
-  labels and their values.
-- `TS.MRANGE` and `TS.MREVRANGE` accept `EXCLUDEEMPTY` to omit series with no
-  samples.
+### Claiming idle entries
 
-## Operations quick reference
+Redis 8.4 lets `XREADGROUP` return both idle pending entries and new entries in one
+read. This example can reclaim entries idle for at least 60 seconds:
 
-- Runtime memory tracking can be enabled only in non-clustered mode.
-- `volatile-lrm` and `allkeys-lrm` select least-recently-modified eviction.
-- `HOTKEYS` detects hot keys; `HOTKEYS HELP` is available from 8.6.1.
-- `INFO KEYSIZES` reports size distributions for basic types, while
-  `CLUSTER SLOT-STATS` reports per-slot key count, CPU time, and network I/O.
-- `key-memory-histograms` collects per-type memory histograms and exposes
-  database distribution metrics for lists, sets, hashes, and sorted sets.
-- `BACKUP` provides node-side backup and restore based on multi-part AOF.
-- Modules can read and write Redis configuration and selectively unsubscribe
-  from keyspace notifications.
-- `tls-auth-clients-user` enables client certificate authentication; failed
-  attempts increment `acl_access_denied_tls_cert`. Server-to-server TLS can
-  also authenticate peers by certificate.
+```text
+XREADGROUP GROUP workers reader CLAIM 60000 STREAMS jobs >
+```
 
-Read the indexed reference before implementing an affected feature. It records
-the exact command scope, maintenance floors, and topology-specific constraints.
+### Releasing messages and limiting replies
+
+A stream consumer can use `XNACK` to explicitly release a pending message for
+redelivery. `XREAD` and `XREADGROUP` accept `MAXCOUNT` to cap the total number of
+entries in a reply and `MAXSIZE` to cap its total size across the requested streams.
+
+## Search, JSON, and time-series queries
+
+### Search query tools
+
+Redis 8.2.4 and 8.4.1 add `WITHCOUNT` support to `FT.AGGREGATE`.
+The `KNN` clause of `FT.HYBRID` can request fewer candidates from each shard,
+reducing the number of candidates returned for merging. `FT.PROFILE` accepts the
+`HYBRID` query type to profile an `FT.HYBRID` query. Use `FT.ALIASLIST` to list the
+aliases for a Search index.
+
+### JSON arrays and time-series aggregations
+
+Use the `FPHA` option on `JSON.SET` to specify the floating-point type for a
+homogeneous array. `TS.RANGE`, `TS.REVRANGE`, `TS.MRANGE`, and `TS.MREVRANGE` can
+compute multiple aggregations in one request. Redis 8.6 accepts samples such as
+`TS.ADD sensor:temp * NaN`. `COUNTNAN` counts NaN samples and `COUNTALL` includes them
+in the total.
+
+### Time-series ranges, reads, and labels
+
+Use `TS.NRANGE` or `TS.NREVRANGE` to query a range across multiple time series and
+group the returned samples by timestamp. Use `TS.READ` for time-series reads that
+can optionally block. Use `TS.QUERYLABELS` to list time-series label names and their
+values. Pass `EXCLUDEEMPTY` to `TS.MRANGE` or `TS.MREVRANGE` to omit series with no
+samples in the query result.
+
+## Operations and authentication
+
+### Full-component startup and backup
+
+Start Redis 8 with `redis-server redis-full.conf` to load all integrated components
+and use their configuration settings. `BACKUP` provides node-side backup and
+restore based on multi-part AOF.
+
+### Resource statistics and hot keys
+
+`CLUSTER SLOT-STATS` reports per-slot key count, CPU time, and network I/O, and Redis
+8.6 uses `cluster-slot-stats-enabled` to select which resource statistics to collect.
+`INFO KEYSIZES` reports key-size distributions, and 8.6 adds `key-memory-histograms`
+for memory consumption per data type. Memory tracking can be enabled at runtime
+in non-clustered mode. Redis 8.6 adds `HOTKEYS` to detect and report hot keys.
+Run `HOTKEYS HELP` for command syntax starting in 8.6.1.
+
+### Least-recently-modified eviction
+
+Redis 8.6 adds `volatile-lrm` for keys with expiration and `allkeys-lrm` for all
+keys. For example, `CONFIG SET maxmemory-policy allkeys-lrm` evicts based on least
+recent modification.
+
+### Certificate authentication
+
+Redis 8.6 adds `tls-auth-clients-user` for automatic client authentication from TLS
+certificates. Monitor the `acl_access_denied_tls_cert` counter for failed
+certificate-based authentication attempts. Redis servers can authenticate one
+another using TLS peer certificates.

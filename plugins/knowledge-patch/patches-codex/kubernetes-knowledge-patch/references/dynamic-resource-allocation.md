@@ -1,192 +1,415 @@
 # Dynamic Resource Allocation
 
-## API and driver migrations
+## API, storage, and driver upgrade boundaries
 
-### DRA adds a simpler beta API and device status (1.33-guide)
+### Core DRA APIs, storage, and downgrade boundaries
 
-`resource.k8s.io/v1beta2` is the simplified beta API. Driver-owned per-device
-ResourceClaim status, including standardized network-interface data, is beta.
-Namespaced users with cluster `edit` may use DRA, and kubelet supports rolling
-driver upgrades without recreating ResourceSlices.
+*Attribution: 1.33-guide, kubernetes-1.33.0-changelog-1.33-part-001.*
 
-### DRA claim limits and `All` semantics changed (1.33.0)
+V1.33 adds `resource.k8s.io/v1beta2`; migrate clients from `resource.k8s.io/v1beta1`, deprecated in v1.33 and slated for removal in v1.36. Users with the namespaced `edit` role can use DRA. With `DynamicResourceAllocation` enabled, drivers deployed as DaemonSets can roll out updates while retaining their ResourceSlices, and kubelet gives unregistered drivers a 30-second cleanup grace period.
 
-`v1beta1` is deprecated in favor of `v1beta2`. A claim can reserve up to 256
-Pods, but a claim using the larger limit cannot downgrade to 1.32.0. An `All`
-request selects only nodes with at least one device; preserve a zero-device
-fallback with a prioritized alternative having `count: 0`.
+*Attribution: 1.34-guide.*
 
-### The stable DRA API is `resource.k8s.io/v1` (1.34-guide)
+The API server serves `resource.k8s.io/v1` by default for `DeviceClass`, `ResourceClaim`, `ResourceClaimTemplate`, and `ResourceSlice`.
 
-Use `resource.k8s.io/v1` for `ResourceClaim`, `DeviceClass`,
-`ResourceClaimTemplate`, and `ResourceSlice`. Pods reference claims through
-`spec.resourceClaims`.
+*Attribution: 1.35-guide, kubernetes-1.35.0-changelog-1.35-part-001.*
 
-### The DRA kubelet plugin protocol reaches v1 (1.34.0)
+V1.35 locks the core `DynamicResourceAllocation` feature on after its v1.34 graduation and uses `resource.k8s.io/v1` as the DRA storage version. A cluster using the v1.35 storage version cannot downgrade to v1.33.
 
-Drivers should support stable kubelet gRPC v1. v1beta1 is deprecated and
-v1alpha4 removed. The 1.34
-`k8s.io/dynamic-resource-allocation/kubeletplugin` helper serves v1 and v1beta1
-for rolling upgrades.
+### DRA objects stored before v1.32
 
-### Alpha DRA users need upgrade migrations (1.34.0)
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-001.*
 
-`resource.k8s.io/v1alpha3` retains only `DeviceTaintRule`. Delete and recreate
-claims, templates, classes, or slices stored by pre-1.32 clusters on 1.32 or
-newer before upgrading. The admin-access namespace label changes from
-`resource.k8s.io/admin-access` to `resource.kubernetes.io/admin-access`; set both
-during a 1.33-to-1.34 transition, then remove the old label when downgrade is no
-longer required.
+Before upgrading to v1.34, delete DRA ResourceClaims, ResourceClaimTemplates, DeviceClasses, and ResourceSlices that may have been stored by Kubernetes older than v1.32. Recreate them as needed on v1.32 or later. `DeviceTaintRule` is the only type left in `resource.k8s.io/v1alpha3`.
 
-### Core DRA can no longer be disabled (1.35-guide)
+### DRA kubelet plugin protocol
 
-Stable `resource.k8s.io/v1` DRA is always enabled; the 1.34 off switch is gone.
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-001.*
 
-### Alpha partitionable-device data needs upgrade cleanup (1.35.0)
+The kubelet DRA gRPC API graduates to `v1`, deprecates `v1beta1`, and removes `v1alpha4`. Build drivers with the v1.34 `k8s.io/dynamic-resource-allocation/kubeletplugin` helper to support both `v1` and `v1beta1` during node upgrades.
 
-The 1.35 partitionable-device schema is incompatible with 1.34. Delete slices
-using it before upgrade or downgrade. Devices in incomplete pools are not
-allocation candidates.
+### DRA partitionable device upgrade cleanup
 
-## Claims, lifetime, placement, and quota
+*Attribution: kubernetes-1.35.0-changelog-1.35-part-001.*
 
-### DRA claim choice controls sharing and lifetime (1.35-guide)
+Delete ResourceSlices using alpha partitionable devices before upgrading or downgrading between v1.34 and v1.35. V1.35 also excludes devices from incomplete pools when allocating claims.
 
-A direct claim must already exist in the Pod namespace, may be shared among
-Pods, and is manually managed. A template creates a distinct claim per Pod and
-Kubernetes deletes it when the Pod terminates.
+### DRA plugin protobuf bindings
 
-### Avoid prebinding DRA Pods with `nodeName` (1.35-guide)
+> **Prerelease (`kubernetes-1.35.0-changelog-1.35-part-002`):** This guidance may change before stable release.
 
-`spec.nodeName` bypasses allocation and can leave a Pod consuming ordinary node
-resources while kubelet waits for an unallocated or unreserved claim. Preserve
-scheduler allocation with an exact selector:
+*Attribution: kubernetes-1.35.0-changelog-1.35-part-002.*
+
+The Go package `k8s.io/kubelet/pkg/apis/dra` removes its deprecated gogo protobuf definitions. Use its bindings generated for `google.golang.org/protobuf`.
+
+## Authorization, admin access, and status
+
+### Admin-access authorization and namespace labels
+
+*Attribution: 1.33-guide, kubernetes-1.33.0-changelog-1.33-part-001.*
+
+In v1.33, enable `DynamicResourceAllocation` and alpha `DRAAdminAccess`. Setting `adminAccess` on a ResourceClaim or ResourceClaimTemplate requires permission to create the object and the namespace label `resource.k8s.io/admin-access: "true"`. This access can manage devices that are already allocated.
+
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-001, 1.35-guide.*
+
+`DRAAdminAccess` defaults to enabled in v1.34. From v1.34, including v1.35, use `resource.kubernetes.io/admin-access: "true"` to allow users with claim creation permissions to request `adminAccess`. During a rolling upgrade, keep the old alpha namespace label alongside the v1.34 label until the rollback window closes.
+
+### DRA admission for static and mirror Pods
+
+*Attribution: 1.33.0.*
+
+Kube-apiserver v1.33.2 fixes CVE-2025-4563 by validating DRA authorization at mirror Pod creation when `DynamicResourceAllocation` is enabled. The v1.33.2 kubelet also disallows ResourceClaim references in static Pod specs.
+
+### ResourceClaim status permissions
+
+*Attribution: 1.36.0.*
+
+With `DRAResourceClaimGranularStatusAuthorization` enabled, give schedulers and controllers `update` or `patch` on `resourceclaims/binding`. Give drivers the appropriate `associated-node:update`, `arbitrary-node:update`, or corresponding patch verb on `resourceclaims/driver`, with `resourceNames` limited to the specific driver.
+
+### DRA configuration references in claim status
+
+*Attribution: 1.34.0.*
+
+Starting in v1.34.2, `FromClass` configuration entries in ResourceClaim status identify the device requests they apply to.
+
+### DRA claim config status for all requests
+
+*Attribution: 2026-08-kubernetes-release-notes-2.*
+
+An empty `requests` list in a ResourceClaim's allocation configuration status now means the configuration applies to every request.
+
+### Driver-reported device status
+
+*Attribution: 1.33-guide.*
+
+DRA drivers can report status for each allocated device in its ResourceClaim, including standardized network interface data. This reporting is beta in v1.33.
+
+### Declarative validation for DRA
+
+> **Prerelease (`kubernetes-1.35.0-changelog-1.35-part-002`):** This guidance may change before stable release.
+
+*Attribution: kubernetes-1.35.0-changelog-1.35-part-002.*
+
+The `resource.k8s.io` API now participates in `DeclarativeValidation` and `DeclarativeValidationTakeover`.
+
+## Requests, allocation limits, and extended resources
+
+### Prioritized device requests and gate lifecycle
+
+*Attribution: 1.33-guide.*
+
+Enable `DynamicResourceAllocation` and alpha `DRAPrioritizedList` to set `firstAvailable` on a device request. The scheduler tries the alternatives in order, for example one high-end GPU followed by a request for two smaller GPUs.
+
+*Attribution: 1.34-guide.*
+
+`DRAPrioritizedList` is enabled by default in v1.34. ResourceClaims and ResourceClaimTemplates can use `firstAvailable` without enabling the gate explicitly.
+
+*Attribution: 2026-08-kubernetes-release-notes-2.*
+
+Remove any `DRAPrioritizedList=false` override before upgrading. The gate is locked on.
+
+### Per-claim device limits and oversized alternatives
+
+*Attribution: 1.33.0.*
+
+The v1.33.0 scheduler caps allocations at 16 devices per ResourceClaim. V1.33.1 restores the limit to 32, so upgrade the scheduler before deploying workloads that require 17 to 32 devices in a single claim.
+
+*Attribution: 2026-09-kubernetes-release-notes.*
+
+Kube-scheduler v1.37.1 names the offending request when rejecting a `ResourceClaim` request that exceeds the per-claim device limit. An oversized `firstAvailable` alternative can fall through to a smaller one.
+
+### DRA claim sharing and downgrade
+
+*Attribution: kubernetes-1.33.0-changelog-1.33-part-001.*
+
+V1.33 raises the number of Pods that can share a ResourceClaim from 32 to 256. Before downgrading to v1.32.0, reduce affected claims to at most 32 entries in `status.reservedFor` so they can still be updated.
+
+### DRA requests for all devices
+
+*Attribution: kubernetes-1.33.0-changelog-1.33-part-001.*
+
+A DRA request with allocation mode `All` now requires at least one matching device on the node. Nodes with zero matches are ineligible.
+
+### DeviceClasses through extended resources
+
+*Attribution: 1.34-guide, 1.35-guide.*
+
+Alpha DRA integration lets administrators expose DRA-managed devices as extended resources so existing manifests can request them through container resources. With `DRAExtendedResource` enabled on the API server, scheduler, and kubelet in v1.35, use `deviceclass.resource.kubernetes.io/<class-name>` as a container extended resource to request a count of devices from any DeviceClass. A DeviceClass can also set `spec.extendedResourceName` to map an existing resource name, which lets a cluster use a device plugin on some nodes and DRA on others.
+
+### Quotas for DRA device requests
+
+*Attribution: kubernetes-1.35.0-changelog-1.35-part-001.*
+
+With `DRAExtendedResource` enabled, set `requests.deviceclass.resource.k8s.io/<class>` in `ResourceQuota.spec.hard` to cap a class's worst-case device count. A class mapped to an extended resource also consumes `requests.<extended-resource-name>` quota.
+
+### Exclusive DRA device allocation
+
+*Attribution: 1.34.0.*
+
+Kube-scheduler v1.34.4 fixes a race that could allocate the same exclusive device to two ResourceClaims. DRA drivers should check for conflicting allocations during `NodePrepareResources`.
+
+### DRA Pods with partially prepared claims
+
+*Attribution: 1.35.0.*
+
+On v1.35.1, the kubelet can start Pods that reference multiple ResourceClaims even if one claim has already been prepared.
+
+### DRA beta features enabled by default
+
+*Attribution: 1.36.*
+
+V1.36 enables partitionable devices, consumable capacity, device taints and tolerations, device binding conditions, and DRA integration with extended resources by default.
+
+## Partitioning, capacity, selectors, and pool accounting
+
+### Overlapping partitions and shared-counter publication
+
+*Attribution: 1.33-guide.*
+
+With `DynamicResourceAllocation` and alpha `DRAPartitionableDevices` enabled, drivers can advertise overlapping logical partitions of a physical device. The scheduler prevents simultaneous allocation of conflicting partitions, allowing the driver to partition the device on demand.
+
+*Attribution: 1.35-guide.*
+
+Publish `spec.sharedCounters` in a separate ResourceSlice from the devices, then reference each shared counter set by name in the devices' `consumesCounters` entries. V1.35 permits devices in multiple slices of the same pool to consume the same counters.
+
+### DRA consumable device capacity (alpha)
+
+*Attribution: 1.34-guide.*
+
+With `DRAConsumableCapacity` enabled, drivers can advertise capacity that the scheduler divides across multiple device requests or ResourceClaims.
+
+### Shared-counter allocation fixes
+
+*Attribution: 1.36.0.*
+
+Use kube-scheduler v1.36.2 or later when combining partitionable devices that use shared counters with consumable device capacity. Earlier v1.36 schedulers could assign mutually exclusive partitions to different Pods in this configuration.
+
+*Attribution: 1.36.3.*
+
+Kube-scheduler v1.36.3 fixes shared-counter accounting that could leave Pods pending even when a node had enough capacity. This affected the default feature configuration, including cases where the scheduler rejected a candidate device or allocated another share of a device.
+
+*Attribution: changelog-1.36-part-001.*
+
+Upgrade kube-scheduler to v1.36.4 if two DRA drivers on a node publish a pool with the same name. The allocator now keeps their shared-counter definitions independent, preventing incorrect allocation decisions for those pools.
+
+### DRA workload claims and device attributes (alpha)
+
+*Attribution: 1.36.*
+
+Alpha DRA adds native ResourceClaim support at workload level and support for list-valued device attributes. Containers can receive resource attributes through the downward API.
+
+### DRA selectors and constraints for list-valued attributes
+
+*Attribution: changelog-1.36-part-001.*
+
+With the alpha `DRAListTypeAttributes` gate, a device can publish up to 48 attribute values across its scalar and list attributes. Scalars act as singleton sets. `matchAttribute` requires a value common to all selected devices, and `distinctAttribute` also requires the consumable-capacity feature and checks for pairwise disjoint sets.
+
+Use `device.attributes["dra.example.com"].model.includes("model-a")` in a CEL device selector that needs to work with either scalar or list values.
+
+### Querying device pool availability
+
+*Attribution: changelog-1.36-part-001.*
+
+Enable the alpha `DRAResourcePoolStatus` gate to use the `v1alpha1` `ResourcePoolStatusRequest` API. External schedulers can query available devices across pools before submitting workloads.
+
+*Attribution: 2026-08-kubernetes-release-notes-1.*
+
+`ResourcePoolStatusRequest` now counts each device once, excludes admin access from its accounting, and treats tainted devices as unavailable. Optional fields describe partition and shareable availability.
+
+### DRA drivers must explicitly publish to all nodes
+
+*Attribution: changelog-1.36-part-001.*
+
+The ResourceSlice controller supports `ReconcilePoolWithName` for node-owned pools that need wider visibility. Use a node selector for a subset of nodes or explicitly set `allNodes: true` for cluster-wide availability because the implicit all-nodes default has been removed.
+
+### DRA pool names influence allocation order
+
+*Attribution: changelog-1.36-part-001.*
+
+The allocator sorts ResourceSlices and pools lexicographically. Choose pool names in the order you want the scheduler to consider them.
+
+### DRA shared-counter compatibility groups
+
+*Attribution: 2026-08-kubernetes-release-notes-1.*
+
+With the default-off alpha `DRADeviceCompatibilityGroups` gate enabled, declare matching `compatibilityGroups` on ResourceSlice `consumesCounters` entries. The scheduler only co-allocates devices drawing from the same counter set if their groups intersect.
+
+### DRA derived device attributes
+
+*Attribution: 2026-08-kubernetes-release-notes-1.*
+
+ResourceClaims can define virtual device attributes using CEL expressions and use them in device constraints. This lets a claim match devices across drivers whose published attribute names or formats differ.
+
+### Filter DRA ResourceSlices by pool
+
+*Attribution: 2026-08-kubernetes-release-notes-1.*
+
+Use `kubectl get resourceslices --field-selector spec.pool.name=worker-1` to list ResourceSlices for a given pool.
+
+### Node resources consumed by DRA allocations
+
+*Attribution: 1.36.0.*
+
+Enable `DRANodeAllocatableResources` to let a driver declare CPU or memory consumption alongside device allocation through `ResourceSlice.spec.devices[].nodeAllocatableResourceMappings`.
+
+*Attribution: 2026-08-kubernetes-release-notes-1.*
+
+The alpha `DRANodeAllocatableResources` API distinguishes direct allocations of CPU, memory, or hugepages from host overhead allocations. Overhead claims can be shared across Pods, and Pods using DRA claims can resize ordinary resource requests and limits in place.
+
+## Device taints, eviction, and binding readiness
+
+### DRA device taints
+
+*Attribution: 1.33-guide.*
+
+Enable `DynamicResourceAllocation` and alpha `DRADeviceTaints` to mark individual devices unavailable. Depending on the taint effect and tolerations, this can block new allocations or evict Pods using the device.
+
+### Preview DRA device taint evictions (alpha)
+
+*Attribution: 1.35-guide.*
+
+Create an alpha `DeviceTaintRule` with `effect: None` and use `kubectl describe devicetaintrules preview-device-eviction` to see how many Pods a `NoExecute` taint would evict. Switch the effect to `NoExecute` to start eviction, or recreate the dry-run rule to refresh the estimate.
+
+```yaml
+apiVersion: resource.k8s.io/v1alpha3
+kind: DeviceTaintRule
+metadata:
+  name: preview-device-eviction
+spec:
+  deviceSelector:
+    driver: dra.example.com
+    pool: worker-1
+    device: gpu-0
+  taint:
+    key: dra.example.com/maintenance
+    effect: None
+```
+
+### DeviceTaintRule enablement and eviction status
+
+*Attribution: kubernetes-1.35.0-changelog-1.35-part-001.*
+
+`DRADeviceTaintRules` controls `DeviceTaintRule` support independently of `DRADeviceTaints`, which still permits taints on ResourceSlices. Check the rule's `EvictionInProgress` condition to see whether Pods still need to be evicted.
+
+> **Prerelease (`changelog-1.36-part-002`):** This guidance may change before stable release.
+
+*Attribution: changelog-1.36-part-002.*
+
+For `DeviceTaintRule` in `resource.k8s.io/v1beta2`, configure kube-apiserver with `--runtime-config=resource.k8s.io/v1beta2=true` and enable `DRADeviceTaintRules`.
+
+### DRA device taint rule updates
+
+*Attribution: 1.36.3.*
+
+With `DRADeviceTaintRules` enabled, kube-scheduler v1.36.3 applies updates to `DeviceTaintRule` objects reliably and fixes a panic when `ResourceSlice` objects change while rules exist.
+
+### Changing a device taint effect renews its timestamp
+
+*Attribution: changelog-1.36-part-001.*
+
+Changing the effect in a `DeviceTaintRule` now updates the taint's `timeAdded`. This applies when switching a preview rule from `None` to `NoExecute`.
+
+### DRA request tolerations
+
+> **Prerelease (`kubernetes-1.35.0-changelog-1.35-part-002`):** This guidance may change before stable release.
+
+*Attribution: kubernetes-1.35.0-changelog-1.35-part-002.*
+
+With `DRADeviceTaints` disabled, the API server drops tolerations from both exact requests and `firstAvailable` alternatives. With the feature enabled, a Pod that tolerates a device's `NoExecute` taint is no longer immediately evicted because its toleration was lost during scheduling.
+
+### DeviceTaintRule selector scope
+
+*Attribution: 2026-09-kubernetes-release-notes.*
+
+In v1.37.1, a `DeviceTaintRule` with `spec.deviceSelector` omitted matches zero devices. To target every DRA device in the cluster, set an explicit empty selector in the rule.
 
 ```yaml
 spec:
-  nodeSelector:
-    kubernetes.io/hostname: worker-1
+  deviceSelector: {}
 ```
 
-### DRA device requests consume additional quota keys (1.35.0)
+### DRA device taint eviction for extended resources
 
-With extended-resource integration, charge a claim's worst-case device count to
-`requests.deviceclass.resource.k8s.io/<deviceclass>`. A class mapped to an
-extended resource also consumes `requests.<extended-resource-name>`.
+*Attribution: 2026-10-kubernetes-release-notes.*
 
-### DRA status writes require granular RBAC (1.36.0)
+A `DeviceTaintRule` with effect `NoExecute` now evicts affected Pods that use DRA-backed extended resources through `status.extendedResourceClaimStatus`.
 
-With `DRAResourceClaimGranularStatusAuthorization`, schedulers and controllers
-need `update` or `patch` on `resourceclaims/binding`. Drivers need
-`associated-node:update`, `arbitrary-node:update`, or patch equivalents on
-`resourceclaims/driver`, restricted to their driver `resourceNames`.
+### Device readiness and binding timeouts
 
-## Selection, sharing, and capacity
+*Attribution: 1.34-guide.*
 
-### DRA gains alpha device-selection controls (1.33-guide)
+Device binding conditions let external controllers report when devices are ready. The scheduler waits for the required conditions in PreBind before binding the Pod to the node.
 
-With core DRA enabled, `DRADeviceTaints`, `DRAPrioritizedList`, and
-`DRAPartitionableDevices` add taints/tolerations, ordered `firstAvailable`
-alternatives, and overlapping partitions. `DRAAdminAccess` permits
-`adminAccess` claims only in namespaces labeled
-`resource.k8s.io/admin-access: "true"` at this stage.
+*Attribution: kubernetes-1.35.0-changelog-1.35-part-001.*
 
-### More DRA integrations are beta and default-on (1.34-guide)
+Set `bindingTimeout` in the scheduler's `DynamicResources` plugin configuration to bound the PreBind wait for device readiness. The default is 10 minutes when both `DRADeviceBindingConditions` and `DRAResourceClaimDeviceStatus` are enabled.
 
-Administrative access and prioritized `firstAvailable` requests are beta;
-`DRAPrioritizedList` is enabled by default. The kubelet PodResources API reports
-allocated DRA resources by default for node-local discovery.
+### DRA scheduler filter timeout
 
-### DRA gains alpha health, sharing, and compatibility controls (1.34-guide)
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-001.*
 
-`ResourceHealthStatus` exposes allocated-device health when the driver serves
-`DRAResourceHealth`. Extended-resource mapping lets existing workloads request
-DRA devices through container resources. `DRAConsumableCapacity` shares a
-device's advertised capacity across claims or requests, and binding conditions
-can hold Pod binding until external resources are ready.
+The DRA scheduler plugin stops a filter attempt after 10 seconds by default. Override `FilterTimeout` in its plugin configuration or set it to `0` to disable the timeout.
 
-### DRA can back ordinary extended-resource requests (1.35-guide)
+### DRA allocation timeouts surface as scheduling failures
 
-`DRAExtendedResource` lets `DeviceClass.spec.extendedResourceName` map an
-existing extended resource to devices. Any class is also requestable as
-`deviceclass.resource.kubernetes.io/<class-name>`, creating an implicit
-exact-count claim.
+*Attribution: changelog-1.36-part-001.*
 
-```yaml
-resources:
-  limits:
-    deviceclass.resource.kubernetes.io/gpu.example.com: "2"
-```
+The scheduler reports DRA allocation timeouts as Pod scheduling failures and retries with per-Pod exponential backoff.
 
-### Partitionable DRA devices use shared counters (1.35-guide)
+## Workload claims, health, and node integration
 
-Put `sharedCounters` in a separate ResourceSlice from devices. Devices may refer
-through `consumesCounters` to counters in any slice in the same pool. Allocation
-requires sufficient remaining quantity in every referenced counter.
+### PodGroup reservations and workload claims
 
-### DRA capacity can be consumed across claims (1.35-guide)
+*Attribution: changelog-1.36-part-001.*
 
-A device with `allowMultipleAllocations: true` can expose consumable capacity
-and `requestPolicy`. Claims request quantities with
-`devices.requests[*].exactly.capacity.requests`; allocation status records the
-amount and a `shareID`. CEL may require
-`device.allowMultipleAllocations == true` to prevent whole-device fallback.
+One PodGroup reservation lets more than 256 Pods share a ResourceClaim. A ResourceClaimTemplate referenced by the group creates a single claim shared by that group's Pods.
 
-### Advanced DRA sharing features are beta and default-on (1.36-guide)
+*Attribution: 2026-08-kubernetes-release-notes-1.*
 
-Partitionable devices, consumable capacity, taints/tolerations, claim device
-status, pre-binding attachment checks, and extended-resource integration are
-beta with their gates enabled by default.
+Workload ResourceClaims are beta and still require explicit opt-in via `DRAWorkloadResourceClaims`.
 
-### DRA selection gains list and ordering controls (1.36.0)
+*Attribution: 2026-08-kubernetes-release-notes-2.*
 
-DRA CEL supports `.includes` across scalar and list attributes, for example
-`device.attributes["dra.example.com"].model.includes("model-a")`.
-ResourceSlice controllers sort slices and pools lexicographically before
-allocation, so names can determine priority.
+For a Pod that belongs to a PodGroup, the ResourceClaim controller now creates claims from templates referenced by that Pod only if `DRAWorkloadResourceClaims` is enabled.
 
-### DRA shared-capacity allocation no longer leaves schedulable Pods pending (1.36.3)
+### Allocated device health and driver APIs
 
-The structured allocator now releases shared-counter reservations when a
-candidate is rejected or backtracked and preserves in-use markers when devices
-are shared. This avoids leaked or double-charged capacity that could leave a Pod
-pending despite sufficient device capacity.
+*Attribution: 1.34-guide.*
 
-## Taints, health, and binding
+Enable `ResourceHealthStatus` and use a DRA driver that implements the `DRAResourceHealth` gRPC service to see the health of allocated devices in the Pod's status.
 
-### Device taint rules support dry runs (1.35-guide)
+*Attribution: 1.36.*
 
-`resource.k8s.io/v1alpha3` `DeviceTaintRule` selects by class, driver, pool,
-device, or CEL. `effect: None` reports affected devices, allocations, and Pods
-without scheduling or eviction effects; after review, `NoExecute` evicts them.
+`kubectl describe pod my-pod` can now show `Unhealthy` or `Unknown` for allocated devices from either device plugins or DRA. The beta field for automated readers is `.status.containerStatuses[].allocatedResourcesStatus`.
 
-### DeviceTaintRule has a separate feature gate (1.35.0)
+*Attribution: 2026-08-kubernetes-release-notes-1.*
 
-`DRADeviceTaintRules` independently controls rule objects. Disabling it while
-leaving `DRADeviceTaints` enabled preserves driver-supplied ResourceSlice taints.
+Implement `WatchHealthStatus` on `k8s.io/dynamic-resource-allocation/kubeletplugin.DRAPlugin` for the stable `v1` health API. Drivers without health support can return `ErrHealthNotSupported` or configure `HealthService(false)`. The helper serves both versions by default for older kubelets, and v1.40 is slated to remove `v1alpha1`.
 
-### DRA binding has explicit readiness fields and a timeout (1.35-guide)
+### PodResources reports DRA allocations by default
 
-Devices publish `bindingConditions`, `bindingFailureConditions`, and
-`bindsToNode`; the scheduler waits for preparation or abandons a failed
-allocation. The default wait is 600 seconds and is configurable as
-`DynamicResources.bindingTimeout` in `KubeSchedulerConfiguration`.
+*Attribution: 1.34-guide.*
 
-### Device health reporting now spans device plugins and DRA (1.36-guide)
+Node agents can use the kubelet's PodResources API to discover devices allocated to local Pods through DRA.
 
-Beta Pod `allocatedResourcesStatus` reports `Unhealthy` or `Unknown` devices
-from classic plugins or DRA. `kubectl describe pod` surfaces the state during
-container-failure diagnosis.
+### Device metadata through CDI
 
-## Workload and node integration
+*Attribution: changelog-1.36-part-001.*
 
-### DRA gains alpha workload and metadata integrations (1.36-guide)
+The DRA `kubeletplugin` framework can opt in to publishing device metadata through Pod CDI mounts using CDI spec v0.5.0. In v1.36.1 the metadata reader skips unrecognized versions and reports a decode error for malformed objects or files.
 
-Alpha capabilities add native claims to higher-level workloads, expose device
-attributes through the downward API, report resource availability, support
-list-valued attributes, and integrate DRA-native resources with CPU management.
+*Attribution: 2026-08-kubernetes-release-notes-1.*
 
-### Static Pods cannot reference API objects (1.34.0)
+Drivers that enable beta DRA metadata must explicitly select which API versions to write. CDI spec selection is now dynamic.
 
-Kubelet rejects static Pods referencing API objects, including arbitrary
-ResourceClaims, rather than running after mirror-Pod creation fails.
+### DRA optional node operations
+
+*Attribution: 2026-08-kubernetes-release-notes-1.*
+
+Enable alpha `DRAOptionalNodeOperations` to use the `SkipNodeOperations` field on ResourceSlice and ResourceClaim when an allocation needs no node-side preparation or cleanup.
+
+### DRA ResourceSlice publishing signature
+
+*Attribution: kubernetes-1.33.0-changelog-1.33-part-001.*
+
+Pass `resourceslice.DriverResources` to `resourceslice.PublishResources()` in code built against the v1.33 library. The helper previously accepted `Resources`.

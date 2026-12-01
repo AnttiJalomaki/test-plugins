@@ -1,36 +1,64 @@
 # Operations and Security
 
-Covered batches: `2025-q3-operations` and `unversioned`.
+## Urgent service and security updates
 
-## Arch service outages
+### Restart sshd immediately after upgrading (`9.8p1`)
 
-### Use configured package mirrors
-
-If `archlinux.org` is unavailable, use mirrors already listed by `pacman-mirrorlist` instead of depending on the unavailable mirror-list endpoint.
-
-Obtain installation images from an Arch mirror, and continue to verify image integrity and signatures.
-
-### Use service-specific fallbacks
-
-For AUR downtime, retrieve a package from Arch's GitHub mirror:
+After upgrading Arch Linux to `openssh-9.8p1`, the existing SSH daemon cannot accept new connections. On remote hosts, restart the service immediately after the upgrade:
 
 ```sh
-git clone --branch <package_name> --single-branch https://github.com/archlinux/aur.git <package_name>
+systemctl try-restart sshd
 ```
 
-For wiki downtime, use recent snapshots from `arch-wiki-docs` or `arch-wiki-lite`.
+### Upgrade rsync daemons and clients immediately (`3.4.0`)
 
-During the documented hosting mitigation, treat one initial connection reset as a possible result of TCP SYN authentication and retry the request once.
+Upgrade `rsync` to `3.4.0-1` or newer and reboot immediately on every Arch Linux system running an rsync daemon or client, including mirrors that serve signed packages. Anonymous read access to a vulnerable daemon can allow remote code execution, and a compromised server can read or overwrite arbitrary files on connected vulnerable clients.
 
-## AUR incident response
+### Update the system CA bundle immediately (`2026-10-arch-linux-release-notes`)
 
-### Audit every package update
+Upgrade all Arch systems immediately to `ca-certificates-mozilla` version `3.131.1-1` or later. The update removes or invalidates compromised eMudhra intermediate CA certificates that could otherwise enable man-in-the-middle attacks.
 
-The AUR is experiencing a high volume of malicious package adoptions and updates. Before updating any AUR package:
+### Upgrade PHP on systems with publicly exposed applications (`2026-10-arch-linux-release-notes`)
 
-1. Review every change to its `PKGBUILD`.
-2. Review every change to its install scripts.
-3. Stop when a new maintainer, source, download, or install action is suspicious.
-4. Report suspicious commits for packages in use to Arch staff through the `aur-general` mailing list.
+If a system publicly exposes a PHP application, immediately upgrade `php` to `8.5.12` or later, `php-legacy` to `8.3.36` or later, or both as applicable. Earlier versions in these branches are vulnerable to remote code execution through `CVE-2026-109618` and `CVE-2026-109619`. [ASA-202610-1](https://security.archlinux.org/ASA-202610-1) and [ASA-202610-2](https://security.archlinux.org/ASA-202610-2)
 
-Do not delegate trust to an AUR helper during this incident; inspect the source changes that the helper proposes to build.
+## Firewall rules and encrypted-volume unlocking
+
+### Preserve firewall rules when switching iptables packages (`2026-h1-platform`)
+
+On Arch, `iptables` replaces `iptables-nft` and now uses the nft backend by default. When switching among `iptables-nft`, `iptables`, and `iptables-legacy`, check `/etc/iptables/iptables.rules.pacsave` and `/etc/iptables/ip6tables.rules.pacsave` and restore saved rules as needed. Test rules that use uncommon xtables extensions or legacy-only behavior and use `iptables-legacy` if required.
+
+### Re-enroll TPM2 for LUKS unlocking after upgrading mkinitcpio (`2026-09-arch-linux-release-notes`)
+
+Starting with `mkinitcpio` package version `42-1`, the `systemd` hook includes `systemd-pcrosseparator.service`, which changes measurements for PCRs 0–7, 9, and 12–14. If TPM2 unlocking for a LUKS volume uses this hook and depends on any of those PCRs, re-enroll TPM2 for that volume.
+
+- For pinned PCR values, see [systemd-cryptenroll(1)](https://man.archlinux.org/man/systemd-cryptenroll.1) or the [ArchWiki guide](https://wiki.archlinux.org/title/Systemd-cryptenroll).
+- For a custom policy with `systemd-pcrlock-make-policy.service` disabled, see [systemd-pcrlock(8)](https://man.archlinux.org/man/core/systemd/systemd-pcrlock.8).
+
+## Recover access during Arch service outages
+
+### Use packaged mirrors when archlinux.org is down (`2025-q3-operations`)
+
+If the mirror list endpoint that Reflector uses is unavailable, use the mirrors listed in `pacman-mirrorlist`.
+
+### Verify installation images obtained from mirrors (`2025-q3-operations`)
+
+During a main-site outage, download the ISO from an Arch mirror that carries it, such as a geomirror. Verify its integrity and confirm that the signature comes from `0x3E80CA1A8B89F69CBA57D98A76A5EF9054449A5C` or another trusted Arch installation-image signing key.
+
+### Retrieve AUR build files from GitHub (`2025-q3-operations`)
+
+If `aur.archlinux.org` is down, clone the package's branch from Arch's GitHub mirror. Set `pkgname` to the package name.
+
+```sh
+git clone --branch "$pkgname" --single-branch https://github.com/archlinux/aur.git "$pkgname"
+```
+
+### Read packaged ArchWiki snapshots (`2025-q3-operations`)
+
+If `wiki.archlinux.org` is down, use the recent article snapshots in `arch-wiki-docs` or `arch-wiki-lite`.
+
+## Review AUR updates
+
+### Review AUR changes before updating (`2026-h1-platform`)
+
+During the June 2026 incident involving malicious AUR package adoptions and updates, Arch advised reviewing all changes to PKGBUILD files and install scripts before updating. Report suspicious package commits to Arch staff via the `aur-general` mailing list.

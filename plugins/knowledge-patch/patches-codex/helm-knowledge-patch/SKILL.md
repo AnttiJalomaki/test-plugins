@@ -1,7 +1,7 @@
 ---
 name: helm-knowledge-patch
 description: Helm
-version: "4.2.3"
+version: "4.3.2"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,221 +10,174 @@ metadata:
 
 # Helm Knowledge Patch
 
-## Use this patch
-
-Load this patch for work involving:
-
-- Helm 4 migrations, especially applications that embed the Go SDK.
-- Plugins, post-renderers, registry authentication, or chart dependencies.
-- Install, upgrade, apply, wait, test, and server-side dry-run behavior.
-- Chart creation, values coalescing, packaging, caching, or `.Files.Lines`.
-- Kubernetes compatibility and maintained Helm 3 clients.
-
-Start by identifying whether the task concerns a chart, the CLI, an SDK
-integration, or a plugin. A Helm 4 migration does not imply that every Helm 3
-chart needs changes; focus review on affected integration points and changed
-behaviors.
+Load this skill when migrating Helm integrations, working with chart templates
+and values, or using release operations, chart packaging, and OCI delivery.
+Use the references for SDK, plugin, and Kubernetes compatibility details.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [migration-sdk-and-plugins.md](references/migration-sdk-and-plugins.md) | Public SDK APIs, `slog`, plugins, post-renderers, validation, security updates, support, platform and Kubernetes compatibility |
-| [operations-and-delivery.md](references/operations-and-delivery.md) | Server-side apply, waiting, atomic installs, dry-runs, tests, registries, caching, dependencies, and reproducible archives |
-| [charts-and-values.md](references/charts-and-values.md) | Chart API v3, `helm create`, template flags, nil-value coalescing, and empty chart files |
+| [Charts, Templates, and Values](references/charts-and-values.md) | Chart APIs, template functions, lookups, values, version constraints, archive limits |
+| [Migration, SDK, Plugins, and Compatibility](references/migration-sdk-and-plugins.md) | Post-renderers, Go SDK, plugin verification, binaries, Kubernetes compatibility, maintenance |
+| [Operations and Chart Delivery](references/operations-and-delivery.md) | Install, apply, wait, uninstall, rollback, tests, packaging, verification, OCI, registry output |
 
-## Breaking changes and migration priorities
+## Migration and deprecations
 
-### Review embedded SDK code
+### Post-renderer integrations
 
-Helm 4 changes public SDK APIs, supports multiple chart API versions, and uses
-Go `slog`. For applications that embed Helm:
+Helm 4 supports WebAssembly-based plugins and runs post-renderers through the
+plugin system. Migrate Helm 3 post-renderer integrations to Helm 4 plugins.
 
-1. Review calls against the Helm 4 API instead of assuming Helm 3 signatures.
-2. Account for SDK handling of multiple chart API versions.
-3. Connect Helm logging to the host logger through `slog` where needed.
-4. Exercise the SDK paths used for apply and wait behavior.
+### Deprecated template flags
 
-Read
-[migration-sdk-and-plugins.md](references/migration-sdk-and-plugins.md)
-before changing an embedded integration.
+The unused `helm template` flags `--hide-notes` and `--render-subchart-notes`
+are deprecated. Remove them from template invocations.
 
-### Recheck plugins and post-renderers
+### Embedded Go applications
 
-Helm 4 redesigns the plugin system around support for WebAssembly-based
-plugins. Post-renderers are plugins in Helm 4 as well. During migration:
+Helm 4 changes public Go SDK APIs and adds support for multiple chart API
+versions. The SDK uses Go's `slog` for structured logging in applications that
+embed Helm.
 
-- Inventory ordinary extensions and post-renderers together.
-- Validate each integration against the Helm 4 plugin model.
-- Upgrade older Helm 4 clients that install plugins, especially when plugin
-  sources are not fully trusted.
+## Installation, apply, and resource lifecycle
 
-The client upgrade matters because plugin handling was hardened against both
-a missing-provenance bypass and version path traversal.
+### Clean up failed installations
 
-### Stop passing deprecated template note flags
-
-Helm 4.2 deprecates these unused `helm template` flags:
-
-- `--hide-notes`
-- `--render-subchart-notes`
-
-Remove them from scripts and wrappers rather than preserving them as required
-compatibility options.
-
-### Retest values coalescing
-
-Helm 4.2 changes nil handling during values coalescing:
-
-- Chart-default `nil` values are no longer copied into coalesced values.
-- `nil` is preserved when the chart default is an empty map.
-
-Retest charts whose overrides depend on nil cleanup or subchart coalescing.
-Inspect final coalesced values instead of relying on the previous cleanup
-behavior.
-
-## High-use operations
-
-### Restore atomic installs
-
-Helm 4.2 restores `--atomic` on `helm install`. Use it when an unsuccessful
-installation should roll back automatically:
+Helm 4.2 restores `helm install --atomic` to clean up a failed installation
+automatically.
 
 ```sh
 helm install my-release ./chart --atomic
 ```
 
-### Align server-side apply behavior
+### Server-side apply
 
-Helm 4 supports server-side apply. Its SDK defaults are aligned with the CLI
-defaults in Helm 4.2, so do not compensate for a default difference that no
-longer exists. Keep explicit settings only when the application deliberately
-overrides the shared defaults.
+Helm 4 supports Kubernetes server-side apply. In Helm 4.2, SDK actions use
+the same server-side apply defaults as their CLI counterparts.
+Helm 4.2.4 retries conflicts during server-side apply.
 
-Server-side apply also retries Kubernetes conflicts in 4.2.4. Prefer a client
-with that fix when concurrent resource updates otherwise abort operations on
-the first conflict.
+### Resource waiting
 
-### Bound and diagnose waits
+Helm 4 uses kstatus to watch resources while waiting. Helm 4.2 adds finer-grained
+wait context options and ends the wait when a resource reports failure.
+Helm 4.3.1 waits for newly installed CustomResourceDefinitions (CRDs) to become
+established under `HookOnlyStrategy` before continuing with chart installation.
 
-Helm 4 improves resource watching and waiting with kstatus. Fine-grained
-context options can bound or cancel waits, and failed resources no longer
-leave Helm waiting forever.
+### Generated names in dry runs
 
-For wait-related work:
+`--dry-run=server` accepts manifests that rely on `metadata.generateName`
+for resource names.
 
-1. Use context controls to bound or cancel the operation.
-2. Preserve failed-resource information for diagnosis.
-3. Do not add an outer infinite wait to reproduce older behavior.
+### Uninstall ownership checks
 
-### Accept server-generated names in dry-runs
-
-`--dry-run=server` accepts rendered resources that set
-`metadata.generateName` instead of `metadata.name`. Validation and test
-harnesses should allow that shape when the API server will generate the final
-name.
-
-### Collect all test-container logs
-
-As of 4.2.4, `helm test` fetches logs from every container in each test pod.
-Use those diagnostics when failures originate in a sidecar or another
-secondary container.
-
-### Keep registry clients and scopes available
-
-For token-authenticated registry pushes, Helm 4.2.4 requests both `pull` and
-`push` scopes. Upgrade when a registry rejects a token exchange that lacks the
-complete scope set.
-
-During `helm upgrade`, the registry client is also passed to
-`downloader.Manager`, making credentials and client configuration available
-while chart dependencies are downloaded.
-
-## Chart creation and delivery
-
-### Create an experimental chart API v3 chart
-
-The SDK handles multiple chart API versions. When the experimental v3 gate is
-enabled, Helm 4.2 exposes `helm create --chart-api-version`:
+Helm 4.3.0 checks that resources belong to the release before deleting them
+during `helm uninstall`. Inspect the checks without deleting resources:
 
 ```sh
-HELM_EXPERIMENTAL_CHART_V3=1 helm create demo --chart-api-version v3
+helm uninstall my-release --dry-run --debug
 ```
 
-Treat the environment gate and the explicit version option as a pair; the
-option alone does not enable experimental v3.
+## Charts, templates, and values
 
-### Use content-based caching
+### Experimental chart API v3
 
-Helm 4 adds local content-based caching, including for charts. Identical
-content can share cached data independently of source location. Compare
-content when reasoning about cache reuse instead of assuming each path creates
-distinct cached data.
+Set `HELM_EXPERIMENTAL_CHART_V3` to enable `helm create --chart-api-version`
+for creating experimental v3 charts.
 
-### Expect reproducible archives
+```sh
+HELM_EXPERIMENTAL_CHART_V3=1 helm create demo --chart-api-version=v3
+```
 
-Chart archive builds are reproducible and idempotent in Helm 4. Repeated
-packaging can support deterministic build and verification workflows. If
-builds differ, investigate their inputs and surrounding workflow rather than
-accepting archive nondeterminism as expected.
+### TOML with error propagation
 
-### Allow empty files in `.Files.Lines`
+Helm 4.2 adds `mustToToml`: it renders a value as TOML and fails template
+execution if encoding fails.
 
-Helm 3.21.4 prevents `.Files.Lines` from panicking for an empty requested
-chart file. Charts that iterate optional or generated files no longer need to
-insert content solely to avoid that crash.
+```gotemplate
+{{ dict "port" 8080 | mustToToml }}
+```
 
-## Compatibility and maintained clients
+### Values handling
 
-### Match the Kubernetes window
+Helm 4.2 preserves an explicit `null` override when the chart default is an
+empty map (`{}`). It omits chart-default `null` values when copying defaults
+into the coalesced result.
+Helm 4.3.0 reads values files whose size is an exact multiple of 4096 bytes;
+earlier code could silently drop these values.
 
-Helm 4 follows an `n-3` Kubernetes compatibility policy and makes no
-forward-compatibility guarantee beyond its compiled client version. Helm
-4.2.x uses Kubernetes 1.36 client libraries and supports Kubernetes 1.33.x
-through 1.36.x.
+### Template diagnostics and functions
 
-Check the Helm client line and target Kubernetes version before treating an
-out-of-window pairing as supported.
+Helm 4.3.0 logs when `lookup` returns an empty result. Enable `--debug` when
+troubleshooting a template that depends on a cluster lookup.
+Helm 4.3.0 also adds functions for working with durations in chart templates.
+In Helm 3.21.4, `.Files.Lines` accepts an empty chart file without panicking
+during template rendering.
 
-### Plan for the Helm 3 support sunset
+## Rollbacks and test logs
 
-Helm 3 receives bug fixes through July 8, 2026 and security fixes through
-November 11, 2026. Features are not backported during this transition except
-for Kubernetes client-library updates needed to support newer Kubernetes
-versions.
+### Record a rollback reason
 
-Use those dates when deciding whether to maintain a Helm 3 path or complete a
-Helm 4 migration.
+In Helm 4.3.0, `helm rollback --description` records a reason for the rollback.
+The limit is 256 Unicode code points.
 
-### Upgrade maintained Helm 3 clients for security fixes
+```sh
+helm rollback my-release 3 --description "Restore the last working configuration"
+```
 
-Helm 3.21.4 changes provenance cryptography and updates OpenTelemetry, gRPC,
-`x/crypto`, and `x/text` to address the listed Go advisories. Upgrade
-maintained Helm 3 clients that need those dependency fixes; see the migration
-reference for the exact packages and advisory identifiers.
+### Show rollback targets in history
 
-### Select supported release artifacts
+Helm 4.3.0 adds an opt-in column showing the target revision for rollback
+entries in `helm history`.
 
-Helm 4.2 provides official Linux `loong64` release artifacts. Prefer those
-artifacts when targeting that platform.
+```sh
+helm history my-release --show-rollback-revision
+```
 
-## Verification checklist
+### Collect test logs
 
-Before completing a Helm migration or behavior change:
+In Helm 4.2.4, `helm test --logs` collects logs from every container in a test
+pod. In Helm 4.3.0, it skips non-Pod test hooks during log collection.
 
-- Compile and test embedded code against the Helm 4 public SDK APIs.
-- Verify `slog` integration when Helm logging connects to a host logger.
-- Exercise every plugin and post-renderer through the Helm 4 plugin system.
-- Update plugin-installing clients where validation hardening is absent.
-- Compare explicit server-side apply settings with aligned CLI and SDK
-  defaults; test conflict retries where concurrent updates occur.
-- Test successful, failed, canceled, and context-bounded wait paths.
-- Test install rollback with `--atomic` where atomicity is required.
-- Include a server dry-run fixture that uses `metadata.generateName`.
-- Confirm `helm test` diagnostics include secondary containers.
-- Exercise token-authenticated pushes and registry-backed dependency downloads.
-- Remove deprecated template note flags from automation.
-- Retest nil overrides, subchart values coalescing, and empty chart files.
-- Package the same chart repeatedly when deterministic archives matter.
-- Verify Helm and Kubernetes versions against the compatibility window.
-- Read the relevant full reference before changing compatibility logic.
+## Packaging, verification, and OCI delivery
+
+### Reproducible archives
+
+Helm 4 produces reproducible chart archives. Repeated packaging with the same
+inputs can be verified by comparing archive checksums.
+Helm 4.3.0 honors `SOURCE_DATE_EPOCH`; set it to a Unix timestamp in seconds
+to fix the archive timestamp across builds.
+
+```sh
+SOURCE_DATE_EPOCH=1700000000 helm package ./chart
+```
+
+### GnuPG keyboxes
+
+Helm 4.3.0 accepts GnuPG keybox files as keyrings for chart provenance
+verification. Pass `pubring.kbx` directly when verifying a signed chart:
+
+```sh
+helm verify ./chart-1.0.0.tgz --keyring ~/.gnupg/pubring.kbx
+```
+
+### OCI authentication and transport
+
+When `helm push` uses token authentication, Helm 4.2.4 requests both `pull`
+and `push` permissions on the target OCI repository.
+The dependency downloader uses the `helm upgrade` registry client, so OCI
+chart dependencies can be fetched with the configured registry authentication.
+Helm 4.3.2 consistently uses a configurable HTTP transport for OCI registry
+connections so it can apply its connection settings.
+
+### Registry output in scripts
+
+Helm 4.3.0 sends registry messages from `helm template` and `helm show` to
+stderr, so scripts can read command output from stdout separately.
+
+## Compatibility and maintenance
+
+Helm 4 supports the Kubernetes minor version it was compiled against and the
+preceding three minors. Newer Kubernetes minors fall outside the compatibility
+guarantee. See the migration reference for the concrete compatibility windows,
+Helm 3 transition cutoffs, and release-branch maintenance policy.

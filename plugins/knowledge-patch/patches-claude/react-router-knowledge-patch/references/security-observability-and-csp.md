@@ -1,187 +1,184 @@
 # Security, Observability, and CSP
 
-## Action-origin protection
+## Action origins and reverse proxies
 
-### Default cross-origin rejection
+### Cross-origin action submissions (batch 7.12.0)
 
-Since 7.12.0, submissions from external origins to UI routes are rejected by
-default. List intentionally trusted origins in `allowedActionOrigins`.
+React Router checks the origin of submissions to UI routes to protect against CSRF. Use the `allowedActionOrigins` field in `react-router.config.ts` to permit submissions from trusted external origins. [Action-origin checks](https://github.com/remix-run/react-router/pull/14708) · [CSRF advisory](https://github.com/remix-run/react-router/security/advisories/GHSA-h5cw-625j-3rxh)
+
+### Action-origin rejection and wildcard matching (batch 7.13.0)
+
+Failed action-origin checks now return HTTP 400, and `**` in `allowedActionOrigins` matches every domain. Starting in 7.13.1, failed RSC origin checks also return HTTP 400 and render the corresponding error UI. [HTTP status](https://github.com/remix-run/react-router/pull/14737) · [Wildcard matching](https://github.com/remix-run/react-router/pull/14722) · [RSC origin checks](https://github.com/remix-run/react-router/pull/14755)
+
+### Action origins behind reverse proxies (batch 7.18.0)
+
+Action-origin validation now uses the `host` in the `Request` URL constructed by the server adapter. If legitimate mutations fail behind a reverse proxy, check whether the adapter supplies an internal host and review `allowedActionOrigins` in `react-router.config.ts`. [Action-origin validation](https://github.com/remix-run/react-router/pull/15185)
+
+### Runtime action-origin configuration
+
+To configure allowed action origins at runtime, pass a build factory to your custom server's request handler and set `allowedActionOrigins` on the returned build. [Allowed action origins](https://reactrouter.com/api/framework-conventions/react-router.config.ts#allowedactionorigins)
+
+```ts
+import express from "express";
+import { createRequestHandler } from "@react-router/express";
+
+export const app = express();
+
+app.use(
+  createRequestHandler({
+    build: async () => {
+      const build = await import("virtual:react-router/server-build");
+      const host = process.env.ACTION_ORIGIN_HOST;
+      return host ? { ...build, allowedActionOrigins: [host] } : build;
+    },
+  }),
+);
+```
+
+## Cookies and sessions
+
+### Cookie and session factories (batch 7.0.0)
+
+Cookie and session APIs now require the global Web Crypto `crypto` API. Import `createCookie`, `createSessionStorage`, `createCookieSessionStorage`, and `createMemorySessionStorage` from `react-router` when migrating code that used the corresponding platform-specific `*Factory` exports, which have been removed.
+
+### In-memory session IDs (8.3.0)
+
+`createMemorySessionStorage()` generates UUIDs for new sessions. Treat the ID as an opaque string in development tools and test fixtures. [Session ID change](https://github.com/remix-run/react-router/pull/15302)
+
+### Removing flashed session values (batch 2026-11-react-router-release-notes)
+
+`session.unset(key)` clears both the regular and flashed values for that key. In typed sessions, `key` can be a flash-only key. [Session unset](https://github.com/remix-run/react-router/pull/15811)
+
+### Invalid session cookie payloads (batch 2026-11-react-router-release-notes)
+
+An invalid cookie payload produces an empty session. Storage adapters receive only nonempty string session IDs, and cookie-backed sessions accept only non-array objects as session data. [Session cookie validation](https://github.com/remix-run/react-router/pull/15809)
+
+## Security fixes and dependency updates
+
+### Host-header security update in 7.4.1 (batch 7.4.0)
+
+Upgrade to 7.4.1 for the host-header validation fix. [CVE-2025-31137](https://github.com/remix-run/react-router/security/advisories/GHSA-4q56-crqp-v477)
+
+### Prerendering and SPA Mode security update in 7.5.2 (batch 7.5.0)
+
+Upgrade to 7.5.2 for the fixes to cache poisoning involving SPA Mode and prerendering. [GHSA-f46r-rw29-r322](https://github.com/remix-run/react-router/security/advisories/GHSA-f46r-rw29-r322), [GHSA-cpj6-fhp6-mr6j](https://github.com/remix-run/react-router/security/advisories/GHSA-cpj6-fhp6-mr6j)
+
+### Security updates (batch 7.9.0)
+
+Upgrade to 7.9.6 for the cumulative 7.9 security fixes. Version 7.9.0 escapes HTML in `meta()` JSON-LD, 7.9.4 validates file-session IDs in `@react-router/node`, and 7.9.6 fixes unexpected external redirects from untrusted paths. [JSON-LD advisory](https://github.com/remix-run/react-router/security/advisories/GHSA-3cgp-3xvw-98x8) · [File-session advisory](https://github.com/remix-run/react-router/security/advisories/GHSA-9583-h5hc-x8cw) · [Redirect advisory](https://github.com/remix-run/react-router/security/advisories/GHSA-9jcx-v3wj-wh4m)
+
+### Valibot security update in 7.10.1 (batch 7.10.0)
+
+Upgrade `@react-router/dev` to 7.10.1 to get its Valibot dependency update to `^1.2.0`. [GHSA-vqpr-j7v3-hqw9](https://github.com/advisories/GHSA-vqpr-j7v3-hqw9)
+
+### Serve dependency security update (batch 7.11.0)
+
+Upgrade `@react-router/serve` to 7.11.0 for the `compression` and `morgan` dependency updates addressing the `on-headers` advisory. [GHSA-76c9-3jph-rj3q](https://github.com/advisories/GHSA-76c9-3jph-rj3q)
+
+### Redirect and scroll restoration security update (batch 7.12.0)
+
+Upgrade to 7.12.0 for redirect-location validation and HTML escaping of server-rendered `ScrollRestoration` keys. [Open redirect XSS advisory](https://github.com/remix-run/react-router/security/advisories/GHSA-2w69-qvjg-hvjx) · [Scroll restoration XSS advisory](https://github.com/remix-run/react-router/security/advisories/GHSA-8v8x-cx79-35w7)
+
+## CSP nonces and subresource integrity
+
+### Subresource integrity for browser scripts (unstable) (batch 7.5.0)
+
+Enable `future.unstable_subResourceIntegrity` in `react-router.config.ts` to generate an import map with `integrity` entries for scripts loaded by the browser.
 
 ```ts
 export default {
-  allowedActionOrigins: ["https://trusted.example"],
+  future: { unstable_subResourceIntegrity: true },
 };
 ```
 
-The same release validated redirect locations and escaped scroll-restoration keys,
-addressing its CSRF and two XSS advisories.
+### Top-level subresource integrity setting (batch 7.15.0)
 
-In 7.13.0, the `**` glob began matching every domain. Use it only to deliberately
-allow every origin. A failed check returns a client-error 400 rather than 500;
-7.13.1 also renders the appropriate error UI for RSC flows.
-
-### Dynamic allowlists for custom servers
-
-A custom server may replace `allowedActionOrigins` on the imported server build
-before passing it to `createRequestHandler`, allowing deployment-specific hosts.
+Move `future.unstable_subResourceIntegrity` to the top-level `subResourceIntegrity` option in `react-router.config.ts`. The old flag is also removed from the runtime `FutureConfig` type. [SRI configuration](https://github.com/remix-run/react-router/pull/14999)
 
 ```ts
-import { createRequestHandler } from "@react-router/express";
-import type { ServerBuild } from "react-router";
-
-async function getBuild() {
-  const build: ServerBuild = await import("virtual:react-router/server-build");
-  return {
-    ...build,
-    allowedActionOrigins:
-      process.env.NODE_ENV === "development"
-        ? undefined
-        : ["staging.example.com", "www.example.com"],
-  };
-}
-
-app.use(createRequestHandler({ build: getBuild }));
+// react-router.config.ts
+export default { subResourceIntegrity: true };
 ```
 
-### Proxy and adapter host behavior
+### CSP nonces on framework links (batch 7.8.0)
 
-As of 7.18.0, action-origin validation compares against the host in the
-adapter-constructed `Request` URL rather than reading request headers directly.
-Test mutations behind the real reverse proxy. `@react-router/serve` and Express
-without `trust proxy` may need the internal host in `allowedActionOrigins` if that is
-what the adapter puts in the request URL.
+Pass a CSP nonce to `<Links nonce={nonce} />` or `<PrefetchPageLinks page="/settings" nonce={nonce} />`.
 
-`@react-router/architect` can set `useRequestContextDomainName` on
-`createRequestHandler` to derive the request host from API Gateway request context.
-This becomes the default in v8; enable it when that context matches the
-deployment architecture.
+### CSP nonce on the SRI import map (unstable) (batch 7.12.0)
 
-## Security patch levels
+With `future.unstable_subResourceIntegrity` enabled, `<Scripts nonce={nonce} />` applies the nonce to the generated `<script type="importmap">` as well. [Import-map nonce](https://github.com/remix-run/react-router/pull/14675)
 
-### Host-header sanitization
+### CSP nonces on inline critical CSS (batch 7.13.0)
 
-React Router 7.4.1 fixes CVE-2025-31137, where insufficient port sanitization in
-`Host` and `X-Forwarded-Host` could manipulate URLs and pollute caches. Upgrade from
-7.4.0 rather than relying on proxy behavior.
+In 7.13.0, `<Links nonce={nonce} />` also applies the nonce to the inline `<style>` element for critical CSS. [Critical CSS nonce](https://github.com/remix-run/react-router/pull/14691)
 
-### The 7.9 patch line
+### CSP nonces on script module preloads (batch 7.15.0)
 
-Applications on the 7.9 line should use at least 7.9.6. The line includes:
+`<Scripts nonce={nonce} />` also applies the nonce to the `<link rel="modulepreload">` elements it generates. [Module preload nonce](https://github.com/remix-run/react-router/commit/af5d49b)
 
-- 7.9.0: JSON-LD XSS through `Meta`.
-- 7.9.4: unauthorized file access through unsigned
-  `createFileSessionStorage` cookies.
-- 7.9.6: unexpected external redirects from untrusted paths.
+### Default CSP nonce during server rendering (batch 7.18.0)
 
-### Generated and dependency output
+Set `nonce` on `<ServerRouter>` in the server entry to supply a default CSP nonce to nonce-aware SSR components. A component's explicit `nonce` takes precedence. [ServerRouter nonce propagation](https://github.com/remix-run/react-router/pull/15170)
 
-Version 7.13.2 escapes redirect locations embedded in prerendered redirect HTML.
-For dependency-only fixes, 7.10.1 updates `valibot` for
-GHSA-vqpr-j7v3-hqw9, and `@react-router/serve` 7.11.0 updates `compression` and
-`morgan` for GHSA-76c9-3jph-rj3q.
+## Client and server error reporting
 
-## Content Security Policy
+### Client error reporting in 7.8.2 (unstable) (batch 7.8.0)
 
-### Nonce propagation
+Pass `unstable_onError={reportError}` to `<RouterProvider>` or `<HydratedRouter>` to report client-side errors.
 
-Nonce coverage expanded across releases:
+### Client error callback arguments (unstable) (batch 7.9.0)
 
-- In 7.8.0, `Links` and `PrefetchPageLinks` gained `nonce`, applying it to their
-  generated link elements.
-- In 7.12.0, `<Scripts nonce>` also applied the nonce to the SRI-generated import-map
-  script.
-- In 7.13.0, the nonce passed to `Links` reached inline critical CSS.
-- In 7.15.0, the nonce passed to `Scripts` reached generated
-  `<link rel="modulepreload">` elements.
-- In 7.18.0, nonce-aware SSR components inherited `ServerRouter`'s nonce when they
-  did not receive one directly.
+In 7.9.6, the second argument to `unstable_onError` on `<RouterProvider>` and `<HydratedRouter>` becomes an object with `location`, `params`, and optional React `errorInfo`. Move code that reads the component stack to `info.errorInfo?.componentStack`.
+
+### Route patterns in client error reports (unstable) (batch 7.10.0)
+
+Read `info.unstable_pattern` from the second argument to `unstable_onError` on `<RouterProvider>` or `<HydratedRouter>` to group client errors by route pattern.
+
+### Stable client error reporting (batch 7.11.0)
+
+Rename `unstable_onError` to `onError` on both `<RouterProvider>` and `<HydratedRouter>`. [Error reporting](https://reactrouter.com/7.11.0/how-to/error-reporting#client-errors)
 
 ```tsx
-<ServerRouter nonce={nonce} />
-<Links nonce={nonce} />
-<PrefetchPageLinks page="/account" nonce={nonce} />
-<Scripts nonce={nonce} />
+<HydratedRouter onError={reportError} />
 ```
 
-Inspect actual rendered HTML under the production CSP. Explicit component values can
-still override inherited server values.
+### Initial SPA loader errors in 7.15.1 (batch 7.15.0)
 
-### Subresource integrity and link attributes
+`<RouterProvider onError={reportError} />` now reports synchronous errors from loaders during initial SPA startup. [Initial error reporting](https://github.com/remix-run/react-router/pull/15039)
 
-SRI began behind `future.unstable_subResourceIntegrity` in 7.5.0 and generated an
-import map whose browser scripts carried `integrity` metadata. The top-level stable
-name is `subResourceIntegrity` as of 7.15.0.
+### Error reporting parameters on Single Fetch requests (7.6.0)
 
-`Links` accepts `crossOrigin` as of 7.13.0 and forwards it to generated links.
+When a route ends in a dynamic segment, the Framework Mode server's `handleError` gets the correct route parameter value in `params` for a Single Fetch `.data` request. [Error handler parameters](https://github.com/remix-run/react-router/pull/13481)
 
-```tsx
-<Links crossOrigin="anonymous" nonce={nonce} />
-```
+## Runtime instrumentation and route patterns
 
-## Client error reporting
+### Runtime instrumentation (unstable) (batch 7.9.0)
 
-`RouterProvider` and `HydratedRouter` gained provisional `unstable_onError` in
-7.8.0. In 7.9.0, its second argument became an object containing `location`,
-`params`, and optional React `errorInfo`, a breaking change for initial adopters.
+Starting in 7.9.5, pass an `unstable_instrumentations` array to `createBrowserRouter` in Data Mode. In Framework Mode, export the array from `entry.server.tsx` or pass it as a prop to `<HydratedRouter>` in `entry.client.tsx` to instrument server requests, client navigations and fetches, loaders, actions, middleware, and lazy routes. [Instrumentation guide](https://reactrouter.com/7.9.5/how-to/instrumentation)
+
+### Uninterpolated route patterns (unstable) (batch 7.9.0)
+
+Starting in 7.9.5, read `unstable_pattern` from the arguments to a loader, action, or middleware to group logs by a route pattern such as `/blog/:slug`.
+
+### Stable instrumentation APIs (batch 7.15.0)
+
+Rename `unstable_instrumentations` to `instrumentations` and read `pattern` in place of `unstable_pattern` in loader, action, middleware, and instrumentation arguments. Drop the `unstable_` prefix from the types `ServerInstrumentation`, `ClientInstrumentation`, `InstrumentRequestHandlerFunction`, `InstrumentRouterFunction`, `InstrumentRouteFunction`, and `InstrumentationHandlerResult`. [Instrumentation API changes](https://github.com/remix-run/react-router/pull/14999)
+
+### Route metadata in instrumentation results (batch 8.1.0)
+
+After awaiting a server request, client navigation, or client fetcher instrumentation callback, read the normalized URL, matched route pattern, and route params from `result.meta?.url`, `result.meta?.pattern`, and `result.meta?.params`. Server request instrumentation also exposes the HTTP response status as `result.statusCode` when known.
 
 ```ts
-function onError(
-  error: unknown,
-  info: {
-    location: Location;
-    params: Params;
-    errorInfo?: React.ErrorInfo;
+export const instrumentations = [
+  {
+    handler(handler) {
+      handler.instrument({
+        async request(handleRequest) {
+          const result = await handleRequest();
+          console.log(result.meta?.pattern, result.statusCode);
+        },
+      });
+    },
   },
-) {
-  report(error, info);
-}
-```
-
-The context added the uninterpolated route `unstable_pattern` in 7.10.0. The callback
-stabilized as `onError` in 7.11.0, and `pattern` lost its prefix in 7.15.0. Group
-reports by pattern as well as concrete location to prevent high-cardinality route
-parameters.
-
-SPA Mode reports synchronous initial-loader errors through `RouterProvider.onError`
-as of 7.15.0.
-
-## Instrumentation
-
-### Registration and coverage
-
-The 7.9.0 `unstable_instrumentations` API can wrap server handlers, browser
-navigations and fetches, loaders, actions, middleware, and `route.lazy`. Register it
-through an `entry.server.tsx` export, `HydratedRouter` in `entry.client.tsx`, or
-`createBrowserRouter` in Data Mode.
-
-Loaders, actions, and middleware received `unstable_pattern`, the uninterpolated
-route pattern such as `/blog/:slug`. In 7.15.0, these stabilized as
-`instrumentations` and `pattern`; instrumentation type names also lost
-`unstable_`. Handler and instrumentation arguments use normalized `url` and
-`pattern`.
-
-### Outer result metadata
-
-Since 8.1.0, completed server `handler` and router `navigate` or `fetch`
-instrumentations expose matched metadata at `result.meta`: normalized `url`, route
-`pattern`, and `params`. Server handler results additionally expose
-`result.statusCode`. This lets an outer layer aggregate by route even though it runs
-before matching.
-
-```ts
-export const instrumentations = [{
-  handler(handler) {
-    handler.instrument({
-      async request(next) {
-        const result = await next();
-        report({
-          url: result.meta?.url,
-          pattern: result.meta?.pattern,
-          params: result.meta?.params,
-          statusCode: result.statusCode,
-        });
-      },
-    });
-  },
-}];
+];
 ```

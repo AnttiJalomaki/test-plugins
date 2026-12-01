@@ -1,149 +1,106 @@
 # Ellipsoidal Geodesics
 
-## Contents
+## Vincenty calculations and convergence
 
-- [Choose spherical or ellipsoidal calculations](#choose-spherical-or-ellipsoidal-calculations)
-- [GeographicLib algorithms and tools](#geographiclib-algorithms-and-tools)
-- [Vincenty shared series](#vincenty-shared-series)
-- [Vincenty inverse](#vincenty-inverse)
-- [Vincenty direct](#vincenty-direct)
-- [Vincenty convergence and degeneracies](#vincenty-convergence-and-degeneracies)
-- [Spherical path and polygon caveats](#spherical-path-and-polygon-caveats)
+### Shared distance and longitude corrections
 
-## Choose spherical or ellipsoidal calculations
-
-`LatLonSpherical` uses one Earth radius and ignores ellipsoidal effects. Error is generally below `0.3%` but can reach about `0.55%` on equator-crossing routes. Its default mean radius is `6371 km`. For metre-level accuracy, use an ellipsoidal solver; the documented Vincenty alternative targets results within `1 mm`.
-
-Spherical rhumb code uses `psi = asinh(tan(phi))`. Ellipsoidal Mercator isometric latitude must include eccentricity `e`:
+Use reduced latitude `U = atan((1 - f) * tan(phi))`, with angles in radians and ellipsoid axes `a` and `b = a * (1 - f)` in the desired distance units. The corrections use `c2 = cos(alpha)**2` for the azimuth at the auxiliary equator and `m = cos(2 * sigma_m)` for the auxiliary arc midpoint. [Formulae](https://en.wikipedia.org/wiki/Vincenty%27s_formulae)
 
 ```text
-psi = asinh(tan(phi)) - e*atanh(e*sin(phi))
-    = ln(tan(pi/4 + phi/2) * ((1-e*sin(phi))/(1+e*sin(phi)))^(e/2))
+u2 = c2 * (a*a - b*b) / (b*b)
+A = 1 + u2/16384 * (4096 + u2*(-768 + u2*(320 - 175*u2)))
+B = u2/1024 * (256 + u2*(-128 + u2*(74 - 47*u2)))
+delta_sigma = B*sin(sigma) * (m + B/4 * (
+    cos(sigma)*(2*m*m - 1) - B/6*m*(4*sin(sigma)**2 - 3)*(4*m*m - 3)))
+C = f/16 * c2 * (4 + f*(4 - 3*c2))
+delta_lon = (1 - C)*f*sin_alpha * (sigma + C*sin(sigma)*(m + C*cos(sigma)*(2*m*m - 1)))
 ```
 
-Rhumb distance, bearing, destination, and midpoint implementations that omit this correction remain spherical even when their inputs are geodetic latitudes.
+### Inverse iteration
 
-## GeographicLib algorithms and tools
-
-The published GeographicLib geodesic algorithm uses sixth-order series, with separate material for tenth- and thirtieth-order expansions. `GeodesicExact` and `GeodesicLineExact` are distinct elliptic-integral implementations for direct/inverse calculations and repeated points along a geodesic. Exact evaluation is not an option implied by the ordinary `Geodesic` class name.
-
-GeographicLib also provides ellipsoidal `AzimuthalEquidistant`, `CassiniSoldner`, and `Gnomonic` projection classes and the `GeodesicProj` command-line tool. `GeodSolve` handles direct and inverse geodesics; `Planimeter` measures areas of geodesic polygons.
-
-## Vincenty shared series
-
-Vincenty maps geodetic latitude `phi` to auxiliary-sphere reduced latitude `U`. Direct and inverse solutions share the following series. Angles are radians; distance has the same unit as ellipsoid axes `a` and `b`.
+Start with `lambda = L`, where `L = lon2 - lon1`. Update the auxiliary longitude `lambda` until its change is at most `1e-12` radians, then recompute the geometry for the distance and forward bearings. [Inverse formulae](https://en.wikipedia.org/wiki/Vincenty%27s_formulae#Inverse_problem)
 
 ```text
-U = atan((1-f)*tan(phi))
-u2 = cos2Alpha * (a*a-b*b)/(b*b)
-A = 1 + u2/16384*(4096 + u2*(-768 + u2*(320-175*u2)))
-B = u2/1024*(256 + u2*(-128 + u2*(74-47*u2)))
-q = cos(2*sigmaM)
-deltaSigma = B*sinSigma*(q + B/4*(cosSigma*(-1+2*q*q)
-             - B*q/6*(-3+4*sinSigma*sinSigma)*(-3+4*q*q)))
+x = cos(U2)*sin(lambda)
+y = cos(U1)*sin(U2) - sin(U1)*cos(U2)*cos(lambda)
+sin_sigma = hypot(x, y)
+cos_sigma = sin(U1)*sin(U2) + cos(U1)*cos(U2)*cos(lambda)
+sigma = atan2(sin_sigma, cos_sigma)
+sin_alpha = cos(U1)*x / sin_sigma
+c2 = 1 - sin_alpha**2
+m = 0 if c2 == 0 else cos_sigma - 2*sin(U1)*sin(U2)/c2  # equatorial geodesic: c2 == 0
+lambda_next = L + delta_lon
+
+distance = b*A*(sigma - delta_sigma)
+initial_bearing = atan2(x, y)
+final_bearing = atan2(cos(U1)*sin(lambda), cos(U1)*sin(U2)*cos(lambda) - sin(U1)*cos(U2))
 ```
 
-Vincenty’s 1976 replacement coefficients use Helmert’s expansion parameter and can replace the original `A/B` polynomials wherever the shared coefficients are evaluated:
+### Inverse singularities and convergence
+
+Handle `sin_sigma = 0` before dividing. A positive `cos_sigma` indicates coincidence and a negative one indicates antipodes. [Formula notes](https://en.wikipedia.org/wiki/Vincenty%27s_formulae#cite_note-opposite-3)
+
+Cap the iterations even when `abs(lambda)` stays below π. On WGS 84, `(0°, 0°) → (0.5°, 179.5°)` converges slowly to `19,936,288.579 m`, while `(0°, 0°) → (0.5°, 179.7°)` fails to converge with the standard iteration. Use a Karney inverse solver for global coverage. [Antipodal examples](https://en.wikipedia.org/wiki/Vincenty%27s_formulae#Nearly_antipodal_points)
+
+### Direct iteration
+
+For surface distance `s` and initial bearing `alpha1`, start with `sigma = s/(b*A)` and iterate the auxiliary arc length `sigma` to a change of at most `1e-12` radians. Subtract the longitude correction from the auxiliary longitude difference when recovering the destination. [Direct formulae](https://en.wikipedia.org/wiki/Vincenty%27s_formulae#Direct_problem)
 
 ```text
-k1 = (sqrt(1+u2)-1)/(sqrt(1+u2)+1)
-A = (1+k1*k1/4)/(1-k1)
-B = k1*(1-3*k1*k1/8)
+sigma1 = atan2(tan(U1), cos(alpha1))
+sin_alpha = cos(U1)*sin(alpha1)
+c2 = 1 - sin_alpha**2
+m = cos(2*sigma1 + sigma)
+sigma_next = s/(b*A) + delta_sigma
+
+t = sin(U1)*sin(sigma) - cos(U1)*cos(sigma)*cos(alpha1)
+phi2 = atan2(sin(U1)*cos(sigma) + cos(U1)*sin(sigma)*cos(alpha1), (1 - f)*hypot(sin_alpha, t))
+lambda = atan2(sin(sigma)*sin(alpha1), cos(U1)*cos(sigma) - sin(U1)*sin(sigma)*cos(alpha1))
+lon2 = lon1 + lambda - delta_lon
+final_bearing = atan2(sin_alpha, -t)
 ```
 
-## Vincenty inverse
+### Vincenty's 1976 coefficient substitution
 
-For two points, set `L=lambda2-lambda1`, compute `U1/U2`, and initialize the auxiliary-sphere longitude `lambda=L`. Iterate the recurrence below. Use `atan2(sinSigma, cosSigma)`, not a one-argument arctangent, to preserve the quadrant and accuracy near poles and the equator.
+Substitute these expressions for `A` and `B` in either solution while keeping the same correction formulas. [Coefficient substitution](https://en.wikipedia.org/wiki/Vincenty%27s_formulae#Vincenty%27s_modification)
 
 ```text
-sinSigma = hypot(cosU2*sin(lambda),
-                 cosU1*sinU2 - sinU1*cosU2*cos(lambda))
-cosSigma = sinU1*sinU2 + cosU1*cosU2*cos(lambda)
-sigma = atan2(sinSigma, cosSigma)
-sinAlpha = cosU1*cosU2*sin(lambda)/sinSigma
-cos2Alpha = 1-sinAlpha*sinAlpha
-q = cosSigma - 2*sinU1*sinU2/cos2Alpha
-C = f*cos2Alpha*(4 + f*(4-3*cos2Alpha))/16
-lambda = L + (1-C)*f*sinAlpha*(sigma + C*sinSigma*(q
-         + C*cosSigma*(-1+2*q*q)))
+r = sqrt(1 + u2)
+k1 = (r - 1) / (r + 1)
+A = (1 + k1*k1/4) / (1 - k1)
+B = k1*(1 - 3*k1*k1/8)
 ```
 
-Stop when the change in `lambda` is at most `1e-12` radians. Then evaluate the shared `u2/A/B/deltaSigma` series and outputs:
+## JavaScript surface geodesics
 
-```text
-s = b*A*(sigma-deltaSigma)
-alpha1 = atan2(cosU2*sin(lambda), cosU1*sinU2-sinU1*cosU2*cos(lambda))
-alpha2 = atan2(cosU1*sin(lambda), -sinU1*cosU2+cosU1*sinU2*cos(lambda))
+### JavaScript ellipsoid and height requirements
+
+`latlon-ellipsoidal-vincenty.js` takes the ellipsoid from the starting point's `datum.ellipsoid` and defaults to WGS 84 when the datum is absent. Supply both inputs in the starting point's datum and set their ellipsoidal height to zero for the surface calculation. The inverse throws `RangeError` if either height is nonzero, and the direct method checks the starting height for nonzero distances. [JavaScript source](https://www.movable-type.co.uk/scripts/latlong-vincenty.html)
+
+```js
+import LatLon from 'geodesy/latlon-ellipsoidal-vincenty.js';
+import { datums } from 'geodesy/latlon-ellipsoidal-datum.js';
+
+const start = new LatLon(50.065716, -5.713824);
+const end = new LatLon(58.644399, -3.068521);
+start.datum = datums.OSGB36;
+start.distanceTo(end); // 969982.014 m
 ```
 
-`alpha2` is the forward azimuth at point 2 while continuing in the point-1-to-point-2 direction. Normalize both azimuths to the caller’s bearing range, commonly `[0, 2*pi)`.
+### JavaScript result precision and convergence failures
 
-## Vincenty direct
+`distanceTo()` rounds to 0.001 m, and `initialBearingTo()`, `finalBearingTo()`, and `finalBearingOn()` round to seven decimal places in degrees. The three inverse wrappers return `NaN` on `EvalError` and propagate input errors. `intermediatePointTo()` calls the inverse directly and propagates its convergence error. [JavaScript source](https://www.movable-type.co.uk/scripts/latlong-vincenty.html)
 
-Given point 1, initial azimuth `alpha1`, and ellipsoidal distance `s`, derive the equatorial azimuth and initialize `sigma=s/(b*A)`. Iterate `sigma`, then recover the destination longitude correction and final forward azimuth.
+### JavaScript bearings for very short baselines and antipodes
 
-```text
-sigma1 = atan2(tanU1, cos(alpha1))
-sinAlpha = cosU1*sin(alpha1); cos2Alpha = 1-sinAlpha*sinAlpha
-u2, A, B = shared_series(cos2Alpha)
-sigma = s/(b*A)
-repeat:
-    q = cos(2*sigma1 + sigma)
-    deltaSigma = shared_delta(B, sin(sigma), cos(sigma), q)
-    sigma = s/(b*A) + deltaSigma
-until change(sigma) <= 1e-12
-x = sinU1*sin(sigma) - cosU1*cos(sigma)*cos(alpha1)
-phi2 = atan2(sinU1*cos(sigma)+cosU1*sin(sigma)*cos(alpha1),
-             (1-f)*hypot(sinAlpha, x))
-lambdaAux = atan2(sin(sigma)*sin(alpha1),
-                  cosU1*cos(sigma)-sinU1*sin(sigma)*cos(alpha1))
-C = f*cos2Alpha*(4 + f*(4-3*cos2Alpha))/16
-L = lambdaAux - (1-C)*f*sinAlpha*(sigma + C*sin(sigma)*(q
-    + C*cos(sigma)*(-1+2*q*q)))
-lambda2 = lambda1 + L; alpha2 = atan2(sinAlpha, -x)
-```
+The inverse assigns initial and final bearings of `0°` and `180°` when `sin(sigma)**2 < Number.EPSILON` and the computed distance is nonzero. For example, the eastbound baseline from `(0°, 0°)` to `(0°, 0.0000005°)` reports those meridional bearings and a distance of 0.056 m. At coincidence the distance is zero and both bearings are `NaN`. [JavaScript source](https://www.movable-type.co.uk/scripts/latlong-vincenty.html)
 
-## Vincenty convergence and degeneracies
+### JavaScript zero-distance and interpolation results
 
-### Coincident, antipodal, and equatorial cases
+`destinationPoint(0, bearing)` returns the original start object and `finalBearingOn(0, bearing)` returns `NaN`. `intermediatePointTo(other, fraction)` returns the start object at fraction 0, the supplied endpoint at fraction 1, and the start when an intermediate fraction has a `NaN` inverse bearing. [JavaScript source](https://www.movable-type.co.uk/scripts/latlong-vincenty.html)
 
-If `sinSigma` is zero, `sinAlpha` is indeterminate and the points may be coincident or exactly opposite. Distinguish them before dividing:
+## PROJ direct geodesics
 
-- A coincident pair has zero distance and undefined bearings.
-- An exact antipode has no unique geodesic or azimuth.
+### Direct geodesic C API
 
-On an equatorial geodesic, `cos2Alpha` is zero. Avoid the division used to form `q`. `C` is also zero, so `q` is unused; a finite sentinel such as `0` is safe, while the equatorial limiting value is `-1`.
-
-### Nearly antipodal inverse failure
-
-The ordinary inverse iteration can become slow, fail, or return a bad result near an antipode. On WGS 84, the cited implementation observed trouble above roughly `19,936 km`, within about `75 km` of the antipodal point. Always bound and verify convergence, then fall back to a globally convergent inverse solver instead of returning the last iterate.
-
-Regression cases:
-
-- `(0°,0°)` to `(0.5°,179.5°)` needs about 130 iterations for `19,936,288.579 m`.
-- `(0°,0°)` to `(0.5°,179.7°)` makes the ordinary recurrence fail.
-
-A 100-iteration cap can reject a valid slow case; merely raising the cap does not solve the failure region.
-
-### Movable Type wrapper semantics
-
-`latlon-ellipsoidal-vincenty.js` defaults to WGS 84 and selects an alternative ellipsoid only from the source point’s `datum`. Both points must already share a datum and must have zero height because these are ellipsoid-surface, not 3D or terrain, distances.
-
-`distanceTo()`, `initialBearingTo()`, and `finalBearingTo()` convert inverse-convergence errors to `NaN` and round to `0.001 m` or seven decimal degrees. Direct and intermediate operations can propagate convergence errors. Handle both failure forms.
-
-## Spherical path and polygon caveats
-
-### Bearing-defined intersections
-
-For the spherical-trigonometry construction:
-
-```text
-alpha1 = theta13 - theta12
-alpha2 = theta21 - theta23
-```
-
-There are infinitely many solutions when both `sin(alpha1)` and `sin(alpha2)` are zero, and an ambiguous antipodal/360-degree solution when their product is negative. The implementation returns no unique point in either case. It can also be ill-conditioned for meridional or equatorial paths; do not assume every two start-point/bearing pairs yield one usable intersection.
-
-### Pole-crossing polygon area
-
-`LatLonSpherical.areaOf()` computes an area bounded by great-circle arcs and applies a special spherical-excess correction when its course-delta heuristic indicates an enclosed pole. That heuristic has an intermittent recorded failure for pole-crossing edges, including `(85,90), (85,0), (85,-90)`. Do not use it for such polygons without an independent pole-enclosure check.
+PROJ 9.7.0 adds `proj_geod_direct()` for a `PJ` transformation object. Use it for the direct geodesic problem when starting from a point with an azimuth and distance. [C API reference](https://proj.org/en/stable/development/reference/functions.html#c.proj_geod_direct)

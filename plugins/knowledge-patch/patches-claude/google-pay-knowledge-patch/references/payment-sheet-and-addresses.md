@@ -1,61 +1,34 @@
 # Payment sheet and addresses
 
-Use this reference for address formatting and payment-sheet behavior in web
-merchant integrations.
+## ISO 3166 administrative areas
 
-## ISO 3166 administrative-area formatting
-
-`BillingAddressParameters.format` accepts `FULL-ISO3166`.
+Set `BillingAddressParameters.format` to `FULL-ISO3166` to request a standardized
+billing address.
 
 ```js
-const billingAddressParameters = {
-  format: "FULL-ISO3166",
-};
+cardParameters.billingAddressRequired = true;
+cardParameters.billingAddressParameters = { format: "FULL-ISO3166" };
 ```
 
-`ShippingAddressParameters` also has a `format` property.
+`ShippingAddressParameters` also has a `format` property, and both `Address`
+and `IntermediateAddress` can return `iso3166AdministrativeArea`.
 
-Returned `Address` and `IntermediateAddress` objects include
-`iso3166AdministrativeArea`.
+## Payment-sheet action labels
 
-## Checkout labels
+`TransactionInfo.checkoutOption` determines the payment-sheet button label.
 
-Set `TransactionInfo.checkoutOption` to control the payment-sheet checkout
-label.
-
-| `checkoutOption` value | Displayed label |
+| Value | Button label |
 | --- | --- |
-| `DEFAULT` | “Continue” |
-| `CONTINUE_TO_REVIEW` | “Review Order” |
-| `COMPLETE_IMMEDIATE_PURCHASE` | “Pay” |
+| `CONTINUE_TO_REVIEW` | Review Order |
+| `DEFAULT` | Continue |
+| `COMPLETE_IMMEDIATE_PURCHASE` | Pay |
 
 ```js
-const transactionInfo = {
-  checkoutOption: "CONTINUE_TO_REVIEW",
-};
+paymentDataRequest.transactionInfo.checkoutOption = "CONTINUE_TO_REVIEW";
 ```
 
-## Promo codes
+## Payment-sheet promo codes
 
-The `OfferInfo` API lets merchants update and display promo codes on the
-payment sheet.
+Use `OfferInfo` to update and display promo codes on the payment sheet.
 
-## Callback-integration feature parity
-
-Web integrations using `authorizePayments` or Dynamic Price Updates callback
-intents receive the non-callback payment-sheet UX except where incompatible.
-`OFFER` callbacks are an example of an incompatibility.
-
-Liability shift and processor test cards are also available to these callback
-integrations.
-
-## Implementation checklist
-
-- For billing administrative areas, set `format` to `FULL-ISO3166`.
-- Account for the `format` property on `ShippingAddressParameters`.
-- Read `iso3166AdministrativeArea` from `Address` and `IntermediateAddress`.
-- Select `DEFAULT`, `CONTINUE_TO_REVIEW`, or
-  `COMPLETE_IMMEDIATE_PURCHASE` according to the required checkout label.
-- Use `OfferInfo` when updating and displaying payment-sheet promo codes.
-- When using `authorizePayments` or Dynamic Price Updates callback intents,
-  preserve the documented incompatibility exception.
+[Promo code tutorial](https://developers.google.com/pay/api/web/guides/tutorial#promo-codes)

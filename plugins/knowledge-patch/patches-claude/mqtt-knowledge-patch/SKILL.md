@@ -8,177 +8,209 @@ metadata:
 ---
 
 
-# MQTT Knowledge Patch
+# MQTT Compatibility Guidance
 
-Use this skill when implementing, reviewing, testing, or operating MQTT 5 or
-MQTT-SN. Start with the protocol family and packet flow involved, then open the
-matching reference before changing encoders, state machines, or broker policy.
+> [!CAUTION]
+> The current prerelease version is **MQTT-SN 2.0 CSD01**.
+> Prerelease guidance may change before stable release.
+
+Load this skill when implementing, reviewing, or debugging MQTT or MQTT-SN
+packet encoding, sessions, delivery, subscriptions, authentication, or transports.
+Use the quick reference below for common compatibility decisions and open the
+relevant topic reference for complete packet fields, examples, and exceptions.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [MQTT-SN migration and wire format](references/mqtt-sn-migration-and-wire.md) | 1.2 migration, framing, packet types, identifiers, CONNECT, publish and subscription packets, reason codes |
-| [MQTT-SN sessions and delivery](references/mqtt-sn-sessions-and-delivery.md) | Virtual Connections, retries, aliases, retained messages, client states, sleep, discovery |
-| [MQTT-SN authentication and protection](references/mqtt-sn-authentication-and-protection.md) | Enhanced authentication, payload profiles, transport security, Protection and prefix encapsulation |
-| [MQTT 5 framing and properties](references/mqtt5-framing-and-properties.md) | Canonical VBI encoding, property registry, omission defaults, failure-code scopes |
-| [MQTT 5 publish and subscriptions](references/mqtt5-publish-and-subscriptions.md) | QoS flow, Will Delay, aliases, expiry, identifiers, shared subscriptions, retransmission |
-| [MQTT 5 operations and transports](references/mqtt5-operations-and-transports.md) | Request/response, re-authentication, error scope, redirection, WebSocket framing |
+| [MQTT-SN migration and wire format](references/mqtt-sn-migration-and-wire.md) | Native packet changes, optional compatibility, framing, flags, topic fields, Unicode, Reason Codes, encapsulation, discovery |
+| [MQTT-SN sessions and delivery](references/mqtt-sn-sessions-and-delivery.md) | Virtual Connections, Wills, alias lifetime, request limits, retries, sessionless publication, sleep and wake cycles, errors |
+| [MQTT-SN authentication and protection](references/mqtt-sn-authentication-and-protection.md) | Authentication exchanges, credential methods, authorization, DTLS, duplicate suppression, protection encoding and schemes |
+| [MQTT 5 framing and properties](references/mqtt5-framing-and-properties.md) | Minimal encodings, fixed-header validation, compact acknowledgements, property placement, Reason Code scopes |
+| [MQTT 5 operations and transports](references/mqtt5-operations-and-transports.md) | Connection establishment, Session State, Will lifecycle, authentication, redirection, errors, SOCKSv5, WebSocket, conformance |
+| [MQTT 5 publish and subscriptions](references/mqtt5-publish-and-subscriptions.md) | Expiry, forwarding, QoS progress, send quota, subscription options and identifiers, shared delivery, request and response metadata |
 
-## Choose the protocol family first
+## Migration and packet compatibility
 
-- Do not reuse MQTT 5 packet layouts for MQTT-SN. MQTT-SN has its own Length
-  encoding, packet registry, flags, identifier matrix, aliases, and reason-code
-  scopes.
-- Treat MQTT-SN Sessions and Virtual Connections separately. A Session belongs
-  to a Client Identifier and may outlive or span Virtual Connections.
-- Treat MQTT 5 Session state separately from Network Connection state. Topic
-  Alias mappings and Receive Maximum windows belong to one connection.
-- Validate packet-specific legality, not just the numeric validity of a reason
-  code or property identifier.
+### MQTT-SN native packet changes
 
-## Breaking MQTT-SN migration checks
+> **Prerelease (`2.0-csd01`):** This guidance may change before stable release.
 
-When moving from MQTT-SN 1.2 behavior:
+Carry the Will in `CONNECT` and drop the MQTT-SN 1.2 Will-message exchange.
+Request sleep with `SLEEPREQ` and handle `SLEEPRESP`; `DISCONNECT` is a one-way
+notification. Native publish packets use a full Topic Name or a two-byte Topic
+Alias, with Session and Predefined aliases supported. The native format removes
+the Short Topic Name. Packet Type assignments also change from MQTT-SN 1.2;
+use the registry in the migration and wire reference.
 
-1. Rename Topic Id, Message Id, and Message Type concepts to Topic Alias,
-   Packet Identifier, and Packet Type.
-2. Carry Will data in CONNECT; do not implement the old Will control-packet
-   exchange.
-3. Do not expect a response to DISCONNECT.
-4. Do not use a two-byte Short Topic Name for ordinary publishing.
-5. Use the new contiguous Packet Type registry and reject reserved types.
-6. Accept both short and extended Length forms.
-7. Use protocol version byte `0x02` in CONNECT.
-8. Implement QoS −1 PUBLISH only as the optional legacy PUBWOS-compatible form.
+### MQTT-SN Length and Packet Identifier handling
 
-See [MQTT-SN migration and wire format](references/mqtt-sn-migration-and-wire.md)
-for the exact encodings.
+> **Prerelease (`2.0-csd01`):** This guidance may change before stable release.
 
-## MQTT-SN decoder invariants
+Clients and Servers MUST accept both Length forms. An initial `0x01` introduces
+a two-byte big-endian total length; any other first byte is the total length.
+Length includes the Length field itself. Use the underlying network's packet
+limit when sending because MQTT-SN has no fragmentation or reassembly.
+`PUBLISH` carries a Packet Identifier at QoS 1 or 2 and MUST omit it at QoS 0.
 
-- Length includes its own encoding and the Packet Type. Extended Length is
-  `0x01` followed by an unsigned big-endian `u16`.
-- Topic Type is `00` Session Alias, `01` Predefined Alias, `10` reserved, and
-  `11` Topic Name or Filter.
-- A QoS 0 PUBLISH has no Packet Identifier; QoS 1 and 2 PUBLISH packets do.
-- PUBWOS has no Packet Identifier, response, or retry and is accepted as QoS 0.
-- Reject malformed UTF-8, surrogate code points, and U+0000. Preserve U+FEFF.
-- Interpret every optional field from its packet's flags and remaining length;
-  do not infer one packet's layout from another.
-- MQTT-SN has no fragmentation layer. Enforce the underlying network limit and
-  the peer's negotiated Maximum Packet Size.
+### MQTT-SN negotiated connection values
 
-## MQTT-SN state-machine invariants
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
 
-- Except for CONNECT, PUBWOS, optional legacy QoS −1 PUBLISH, and discovery
-  packets, require an existing Virtual Connection.
-- Permit only one outstanding request per direction across the controlled
-  request classes. A different identifier while one is pending is reason
-  `0x93` and deletes the Virtual Connection.
-- Do not retry CONNECT or AUTH. Retry only allowed packets, byte-identically,
-  and delete the Virtual Connection after the retry budget expires.
-- On session resume, resend unfinished QoS 1/2 PUBLISH and PUBREL with their
-  original identifiers; do not resend QoS 0.
-- Enforce the None, Disconnected, Active, Asleep, and Awake send/receive
-  restrictions.
-- A new CONNECT always replaces the Client's current Virtual Connection.
+Set Protocol Version to `0x02`. CONNECT bit 6 lets the Server replace Keep Alive
+and Session Expiry in CONNACK and Sleep Duration in SLEEPRESP. With bit 6 clear,
+the Server MUST omit those fields. Both peers use supplied replacements;
+omitted replacements fall back to the Client's values.
+Use a positive two-byte Keep Alive in seconds; zero is a Protocol Error.
 
-## MQTT-SN alias and subscription checks
+### MQTT 5 framing and compact acknowledgements
 
-- Keep Predefined and Session Topic Alias namespaces independent.
-- Let only the Server allocate Session Topic Aliases.
-- Require a SUBACK alias for a non-wildcard filter and forbid one for a wildcard
-  filter.
-- Expand an alias before routing, matching, or unsubscribe processing.
-- Replace, rather than duplicate, a Session's subscription for the same filter.
-- Fan out identical subscriptions in different Sessions; they are not a shared
-  load-balancing group.
-- Complete started QoS 1/2 delivery after UNSUBSCRIBE, even after new matching
-  messages stop being added.
-- Apply Retain Handling and Retain As Published independently.
+Variable Byte Integers MUST use the fewest bytes for Remaining Length,
+Property Length, Property Identifiers, and Subscription Identifier values.
+Wrong reserved fixed-header flags are a Malformed Packet (`0x81`).
+For PUBACK, PUBREC, PUBREL, and PUBCOMP, Remaining Length `2` means implicit
+success; `3` permits an explicit Reason Code with an omitted zero Property Length.
+DISCONNECT uses lengths `0` and `1` for the corresponding compact forms.
 
-## MQTT-SN sleep and wake checks
+## Sessions, delivery, and sleep
 
-- Successful SLEEPREQ suspends Keep Alive without deleting the Virtual
-  Connection.
-- Buffer QoS 1/2 while asleep; QoS 0 buffering is optional.
-- Limit each PINGREQ wake cycle to Default Awake Messages and finish full QoS
-  exchanges before PINGRESP.
-- Report the exact remaining queue count, or `0xFFFF` when only a positive
-  unknown count is available.
-- Delete the Virtual Connection after 1.5 times the sleep duration without
-  activity, or when awake delivery exhausts retries.
-- Discard Session Topic Aliases when SLEEPREQ does not request retention.
+### MQTT-SN request limits and retries
 
-## MQTT-SN security checks
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
 
-- If a shared protection key exists for a peer, protect every packet exchanged
-  with that peer.
-- The originator identified by Sender Identifier performs protection; a
-  Forwarder does not substitute for it.
-- Increment the optional monotonic counter across Sessions and destinations.
-- Authenticate the complete Protection envelope prefix.
-- Derive AEAD nonces from SHA-256 over the complete prefix before the protected
-  packet, using the scheme-specific leftmost bit count.
-- Treat Connection Encapsulation as insecure addressing metadata, not as an
-  authorization mechanism.
+Each endpoint MUST wait for acknowledgement before starting another listed
+request: QoS 1 or 2 `PUBLISH`, `PUBREC`, `PUBREL`, `REGISTER`, `SUBSCRIBE`,
+`UNSUBSCRIBE`, `PINGREQ`, `SLEEPREQ`, or `AUTH`. A different Packet Identifier
+on a listed request while one from that peer is outstanding requires
+`DISCONNECT` `0x93` and deletion of the Virtual Connection.
+`CONNECT` and `AUTH` MUST NOT be retried. Consult the sessions reference for
+the permitted retry packets, timers, protection requirements, and replay rules.
 
-## MQTT 5 encoder and decoder invariants
+### MQTT-SN sessionless publication
 
-- Encode every Variable Byte Integer in its shortest form and reject overlong
-  encodings.
-- Parse Property Length before property entries, and validate each property's
-  type and packet scope.
-- Apply omission defaults property-by-property. Topic Alias Maximum defaults to
-  zero; several advertised capability flags default to one.
-- Only omit publish-acknowledgment Reason Code and Property Length for success
-  with no properties.
-- Use failure Reason Codes only in their permitted Control Packets.
-- Decode MQTT packets as a byte stream over WebSocket binary frames; frame and
-  packet boundaries are unrelated.
+> **Prerelease (`2.0-csd01`):** This guidance may change before stable release.
 
-## MQTT 5 connection and publish checks
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
 
-- Maximum QoS limits Client-to-Server PUBLISH, not requested subscription QoS.
-- With enhanced authentication, allow only AUTH or DISCONNECT between CONNECT
-  and successful CONNACK. Without it, ordinary packets may be pipelined.
-- Never send DISCONNECT before a successful CONNACK; report connection-attempt
-  failure in CONNACK.
-- Keep Topic Alias mappings directional and connection-local. Alias zero,
-  out-of-range aliases, and unknown aliases with empty topic names are errors.
-- Decrement Message Expiry by broker residence time and delete expired queued
-  copies.
-- Count Receive Maximum slots only for unfinished QoS 1/2 PUBLISH flows. A
-  successful PUBREC does not release a QoS 2 slot.
-- Do not use acknowledgment timers to retransmit on an established connection.
-  Resume unfinished flows only after Session reconnection with Clean Start 0.
+Use `PUBWOS` (`0x12`) without a Session at the receiver and omit the Packet
+Identifier. A receiver MAY accept ownership and MUST treat an accepted message
+as QoS 0. It sends no response, and the sender performs no retry.
+An accepted message with `RETAIN=1` replaces the retained message for its topic;
+an empty payload still receives normal processing and MUST clear that message.
 
-## MQTT 5 subscription checks
+### MQTT-SN sleep and wake completion
 
-- A SUBSCRIBE carries at most one nonzero Subscription Identifier, which is
-  stored on every created or modified subscription.
-- On a delivered publication, include only identifiers from subscriptions that
-  caused that delivery; preserve duplicates for overlapping matches.
-- No Local is invalid on a Shared Subscription.
-- Joining or creating a Shared Subscription never triggers retained delivery.
-- Shared-subscription membership follows Session lifetime; the last detachment
-  removes the shared subscription and its undelivered messages.
-- QoS 2 shared delivery remains bound to the selected Session. QoS 1 may be
-  rerouted under its distinct failure rules.
-- Preserve the specified client-side ordering of resent PUBLISH, PUBACK/PUBREC,
-  and PUBREL flows.
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
 
-## Final review
+SLEEPREQ bit 0 preserves Session Topic Aliases when set; clear it to release
+them and renegotiate when Awake or Active. A granted request suspends Keep Alive
+and starts the Sleep Duration timer while keeping the Virtual Connection.
+A sleeping Client wakes with `PINGREQ`. `PINGRESP` ends the Awake period and can
+append a queue count: `0` means empty, `1`–`254` is exact, and `0xFF` is an
+unspecified positive count. See the sessions reference for permitted state traffic.
 
-Before shipping:
+### MQTT 5 Session State and Will takeover
 
-1. Confirm protocol family, direction, connection/session state, and packet
-   scope for every field.
-2. Test omitted fields as well as explicit values.
-3. Test reconnect, takeover, expiry, and duplicate behavior—not only the happy
-   path on one connection.
-4. Test malformed lengths, reserved bits, illegal properties, bad aliases, and
-   out-of-scope reason codes.
-5. For datagram MQTT-SN, test reordering, loss, duplication, and MTU limits.
-6. For WebSocket MQTT, split and coalesce MQTT packets across binary frames.
+A Client with no local Session State receiving Session Present `1` MUST close
+the Network Connection and can reconnect with Clean Start `1`. With Session
+Present `0`, it MUST discard old local Session State if it continues.
+Resuming the same Session before Will Delay expires suppresses the old Will.
+The Will is published when the old connection closes with delay zero or when
+the old Session ends, including takeover with Clean Start `1` or old expiry zero.
+
+### MQTT 5 QoS completion and retransmission
+
+Both peers MUST resend unacknowledged QoS 1 and 2 `PUBLISH` and outstanding
+`PUBREL` with original Packet Identifiers only on reconnect with Clean Start `0`
+and a present Session. A `PUBACK` or `PUBREC` Reason Code of `0x80` or greater
+completes that `PUBLISH` for retry purposes. Sending `PUBREL` also ends `PUBLISH`
+retransmission for that QoS 2 exchange. Once QoS 2 PUBLISH is sent, its sender
+MUST NOT apply Message Expiry to the in-flight exchange; a receiver applying
+expiry MUST still complete the QoS 2 acknowledgement sequence.
+
+### MQTT 5 send quota
+
+Initialize send quota on each Network Connection to a nonzero value at or below
+the peer's Receive Maximum. Keep processing and responding to other control
+packets at zero quota. Zero blocks outgoing QoS 1 and 2 `PUBLISH`; either peer
+MAY continue or pause QoS 0. Every PUBACK and PUBCOMP restores one slot, as does
+each PUBREC with Reason Code `0x80` or greater, capped at the initial quota.
+
+## Subscriptions and request metadata
+
+### MQTT 5 subscription capabilities and replay
+
+A Server advertising Maximum QoS `0` or `1` MUST still accept Requested QoS
+`0`, `1`, and `2` in SUBSCRIBE. Setting No Local on a Shared Subscription is a
+Protocol Error; nonzero reserved Subscription Options bits 6 or 7 are malformed.
+Retained messages replayed on subscription always carry `RETAIN=1`, including
+with Retain As Published `0`. Retain Handling controls only subscription-time
+replay. A Server can deliver matching PUBLISH before SUBACK.
+
+### MQTT 5 Subscription Identifiers and shared recovery
+
+Client-to-Server `PUBLISH` MUST omit Subscription Identifiers. For one PUBLISH
+covering overlapping matches, the Server MUST include every matching
+subscription's identifier when present, including repeated values.
+Shared QoS 1 delivery MAY be reassigned after a broken connection and SHOULD
+be reassigned if that Session expires. Shared QoS 2 delivery MUST complete when
+the chosen Client reconnects and MUST NOT be reassigned if that Session ends.
+At either QoS, a failure PUBACK or PUBREC (`0x80` or greater) requires discarding
+the message without reassignment.
+
+### MQTT 5 response metadata
+
+The Server MUST forward `Response Topic` and `Correlation Data` unchanged.
+For the informative request and response pattern, publish the reply to the
+request's `Response Topic`, copy any `Correlation Data`, and omit `Response Topic`
+on the reply itself. A Will can carry both properties in its Will Properties block.
+
+## Authentication and transports
+
+### MQTT-SN authentication flow
+
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
+
+Wait for CONNACK `0x00` before sending traffic that needs a Virtual Connection.
+During establishment the Server MUST process only AUTH packets from the Client
+after CONNECT.
+A Server's AUTH or CONNACK echoes the Packet Identifier of the specific CONNECT
+or Client AUTH it answers. The authentication reference gives the block encoding.
+
+### MQTT-SN re-authentication
+
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
+
+After successful CONNACK, a Client that supplied an Authentication Method can
+start with `AUTH` `0x19` and MUST reuse that method. Pause other packet flow.
+Exchange `AUTH` `0x18` while more data is needed; finish on Server `AUTH` `0x00`.
+On failure the endpoint MUST send DISCONNECT with an appropriate Reason Code
+and delete the Virtual Connection.
+
+### MQTT-SN protection scope
+
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
+
+An endpoint supporting Protection Encapsulation with the peer's shared key MUST
+protect every MQTT-SN packet exchanged with that peer. The originator applies
+protection. A Forwarder can wrap a protected packet; Forwarder Encapsulation is
+prohibited as Protection Encapsulation's payload.
+
+### MQTT 5 authentication and pipelining
+
+Without enhanced authentication, a Client can send control packets immediately
+after CONNECT. With Authentication Method in CONNECT, it MUST restrict sends
+to AUTH or DISCONNECT until CONNACK. Both peers MUST repeat that method in every
+AUTH and any successful CONNACK. If CONNECT omits the method, both peers MUST
+omit AUTH, and the Server MUST omit Authentication Method from CONNACK.
+During re-authentication, ordinary traffic can continue under the previous
+authentication until Server AUTH `0x00` or failure. On failure, close the Network
+Connection (MUST) and first send an appropriate DISCONNECT (SHOULD).
+
+### MQTT 5 WebSocket transport
+
+The Client MUST offer `mqtt` and the Server MUST select and return `mqtt` as the
+WebSocket subprotocol. The URI is deployment-specific. Send Control Packets in
+binary data frames; close the Network Connection on any other type of data frame.
+Parse binary data as a byte stream: a frame can contain part of a Control Packet
+or several Control Packets.

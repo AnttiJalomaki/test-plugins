@@ -1,77 +1,136 @@
 # Workers and Shutdown
 
-## Soft shutdown before cold shutdown
+## Concurrency and worker processes
 
-A worker can enter soft shutdown before cold shutdown, giving active tasks a
-bounded interval to finish before cancellation (`5.5-guide`). Configure the
-interval in seconds:
+### Cgroup-aware worker concurrency (2026-11-celery-release-notes)
+
+Pass `--concurrency=auto` to size the worker pool automatically using cgroup limits.
+
+```sh
+celery -A proj worker --concurrency=auto
+```
+
+### Spawn start method for prefork (2026-11-celery-release-notes)
+
+The asynchronous prefork pool supports the `spawn` process start method.
+
+### Worker hostname in process initialization signals (2026-11-celery-release-notes)
+
+Handlers for `worker_process_init` receive the worker hostname as `sender`.
+
+### Daemonization settings (changelog)
+
+Starting in Celery 5.4, daemonization options can be read from the Celery application’s configuration. Deployments can put these options in shared application settings.
+
+## Acknowledgements, requeueing, and task termination
+
+### Rejection after a hard task timeout (5.5.0)
+
+With late acknowledgments enabled, exceeding the hard time limit now rejects the task when `task_acks_on_failure_or_timeout = False`.
+
+### Separate failure and timeout acknowledgements (2026-11-celery-release-notes)
+
+Configure `acks_on_failure` and `acks_on_timeout` independently for tasks with late acknowledgements.
 
 ```python
-worker_soft_shutdown_timeout = 30.0
+@app.task(acks_late=True, acks_on_failure=True, acks_on_timeout=False)
+def divide(a, b):
+    return a / b
+```
+
+### Requeue control after worker process loss (2026-11-celery-release-notes)
+
+Set `task_retry_on_worker_lost` to control whether a task is requeued when the worker process executing it is lost.
+
+```python
+app.conf.task_retry_on_worker_lost = True
+```
+
+### Task termination in gevent workers (5.5.0)
+
+A gevent worker can terminate a running task when the caller uses `result.revoke(terminate=True)`.
+
+## Shutdown behavior
+
+### Time-limited soft shutdown (5.5-guide)
+
+Before a cold shutdown cancels running tasks, a positive `worker_soft_shutdown_timeout` gives them that many seconds to finish (default `0.0`, disabled). Set `worker_enable_soft_shutdown_on_idle = True` to apply the grace period even when no tasks are executing (default `False`).
+
+```python
+worker_soft_shutdown_timeout = 10.0
 worker_enable_soft_shutdown_on_idle = True
 ```
 
-`worker_soft_shutdown_timeout` defaults to `0.0`, so soft shutdown is disabled
-until a positive timeout is configured. Idle-worker soft shutdown defaults to
-`False`; enable it explicitly with
-`worker_enable_soft_shutdown_on_idle`.
+### SIGTERM remapping (5.5-guide)
 
-This is particularly useful with visibility-timeout brokers such as Redis and
-SQS. Coordinate the value with the service manager or container runtime's
-termination grace period.
+Set `REMAP_SIGTERM=SIGQUIT` in the worker environment to make TERM request cold shutdown, preceded by soft shutdown if enabled.
 
-## Remapping SIGTERM
-
-Set the supported `REMAP_SIGTERM` environment variable to make `SIGTERM`
-follow the `SIGQUIT` shutdown path (`5.5-guide`):
-
-```bash
-export REMAP_SIGTERM="SIGQUIT"
+```sh
+export REMAP_SIGTERM=SIGQUIT
 ```
 
-This is useful when a container runtime sends TERM by default but the worker
-must take the QUIT path. Test the complete stop sequence because the remapping
-changes operational signal semantics.
+### Broker heartbeats during warm shutdown (5.6-5)
 
-## Gevent task termination
+Workers keep sending configured broker heartbeats during warm shutdown while active tasks finish.
 
-The gevent concurrency pool implements request and job termination (`5.5.0`).
-A revoke with `terminate=True` can stop a running gevent task:
+### Task timeouts during cold shutdown (5.6-4)
+
+> **Prerelease (`5.6-4`):** This guidance may change before stable release.
+
+During a worker's cold shutdown, Celery skips marking a task as `FAILURE` when the task times out.
+
+## ETA task memory and prefetch
+
+### ETA task memory limit (5.6.0b1)
+
+> **Prerelease (`5.6.0b1`):** This guidance may change before stable release.
+
+`worker_eta_task_limit` caps the number of ETA or countdown tasks a worker holds in memory. Set it to bound the number of scheduled tasks the worker can accumulate before they are due.
 
 ```python
-result = slow_task.delay()
-result.revoke(terminate=True)
+app.conf.worker_eta_task_limit = 1000
 ```
 
-Forced termination can bypass task cleanup, so reserve it for cases where the
-task is safe to interrupt.
+### ETA task limit default (5.6-guide)
 
-## Hard-timeout rejection
+`worker_eta_task_limit` defaults to `None`, so the number of ETA and countdown tasks a worker can hold is unlimited unless you set a cap.
 
-When a task exceeds its hard time limit while
-`task_acks_on_failure_or_timeout` is `False`, the worker rejects the task
-(`5.5.0`):
+### Disabling worker prefetch (5.6.0b2)
 
-```python
-task_acks_on_failure_or_timeout = False
+> **Prerelease (`5.6.0b2`):** This guidance may change before stable release.
+
+The worker option `--disable-prefetch` is supported only with a Redis broker.
+
+```sh
+celery -A proj worker --disable-prefetch
 ```
 
-Verify broker redelivery, dead-lettering, and idempotency before relying on
-this behavior in production.
+## Django startup and database connections
 
-## Fork-safe Django connection pools
+### Skipping Django system checks (5.5-guide)
 
-Celery closes Django psycopg3 connection pools before worker forks
-(`5.6-guide`). This prevents inherited pools from causing
-`psycopg_pool.PoolTimeout` errors. Application-created pools should follow the
-same lifecycle principle: close or avoid them before fork, then initialize
-usable connections in the child process.
+Pass the global `--skip-checks` option before the subcommand to bypass Django's system checks at worker startup.
 
-## Cold-shutdown timeout handling
+```sh
+celery -A proj --skip-checks worker
+```
 
-Workers skip timeout-failure handling during cold shutdown (`5.6-guide`).
-Tasks therefore no longer fail with a spurious timeout merely because cold
-shutdown is in progress; they can finish or be requeued as appropriate.
-Operational tooling should distinguish shutdown interruption from a genuine
-task time-limit failure.
+### Django connection age (5.6.0b1)
 
+> **Prerelease (`5.6.0b1`):** This guidance may change before stable release.
+
+This beta reverts the change that used Django's `CONN_MAX_AGE` to manage worker database connections.
+
+### Django database connection pools (5.6-3)
+
+> **Prerelease (`5.6-3`):** This guidance may change before stable release.
+
+Celery workers running Django can use Django-managed database connection pools.
+
+### Django pools in prefork workers (5.6-guide)
+
+Celery closes Django's psycopg3 connection pools before forking to avoid `psycopg_pool.PoolTimeout` from inherited pools.
+
+### Django database cleanup (5.6-5)
+
+Celery closes Django database pools only in prefork mode. Worker cleanup skips unopened database connections.

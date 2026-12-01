@@ -1,139 +1,304 @@
 # Components and CLI
 
-## Authoring Components
+## Project installation, scaffolding, and environments
 
-### Components as the project default (since 1.11.0)
+### Installing dg per project
 
-Components are the recommended starting point for new projects. Declare them
-in `defs.yaml` or implement typed Python `Component` subclasses. Decorate
-Python helpers with `@template_var` to expose them to YAML.
+From 1.10.18, add `dagster-dg-cli` to each existing project's dependencies. Remove the former global installation with `uv tool uninstall dagster-dg` or `pip uninstall dagster-dg`, according to how it was installed.
 
-`build_defs_for_component` builds definitions outside a `defs` folder.
-Templates can compose components with `load_component_at_path` and
-`build_defs_at_path` on the 1.11 surface.
+*Source: `1.10.0`.*
+
+### Project scaffolding and command migrations
+
+From 1.10.18, use `create-dagster` for project and workspace scaffolding. From 1.10.19, both commands require a path argument.
+
+```sh
+uvx create-dagster project my-project
+uvx create-dagster workspace my-workspace
+```
+
+*Source: `1.10.0`.*
+
+From 1.12.6, use `create-dagster` in place of the removed `dagster project` commands. From 1.12.7, use `dg utils integrations` in place of `dg docs integrations`.
+
+*Source: `1.12.0`.*
+
+The `dg utils integrations` command was removed in 1.13.2.
+
+*Source: `1.13.0`.*
+
+From 1.13.23, `dagster project from-example` creates a component-layout project. Run `uv sync` in the generated project to install it outside the Dagster repository.
+
+*Source: `2026-09-dagster-io-dagster-release-notes`.*
+
+### dg configuration files and Python environments
+
+Place project or workspace settings under `tool.dg` in `pyproject.toml`, or at the root of `dg.toml`. From 1.10.12, Unix user settings live at `$XDG_CONFIG_HOME/dg.toml` (default `~/.config/dg.toml`), and the scaffolded project environment defaults to `{active = true}`, using the active Python environment.
+
+```toml
+# pyproject.toml
+[tool.dg.project]
+python_environment = { uv_managed = true }
+```
+
+*Source: `1.10.0`.*
+
+### Active virtual environment
+
+From 1.12.3, supported `dg` commands take `--use-active-venv` to use the active virtual environment for that invocation.
+
+*Source: `1.12.0`.*
+
+### Project Python executable in .env files
+
+From 1.13.9, `dg` accepts dotenv syntax when reading `DG_PROJECT_PYTHON_EXECUTABLE` from a project's `.env`, including `export`, quoted values, and trailing comments.
+
+*Source: `1.13.0`.*
+
+### CLI help with Typer 0.26
+
+From 1.13.29, `dg --help` lists commands and options with `typer` 0.26 or later installed.
+
+*Source: `2026-11-dagster-io-dagster-release-notes`.*
+
+## Definition inspection, run launch, and environment commands
+
+### dg command changes
+
+Use `dg scaffold component` for a component class and `dg scaffold defs <scaffolder>` for definitions or an instance. Use `dg list component` for component types, `dg list registry-modules` for registered modules from 1.10.19, and `dg list env` or `dg plus pull env` for environment management.
+
+*Source: `1.10.0`.*
+
+### dg project scope
+
+From 1.10.19, running `dg check defs` or `dg dev` from a workspace's project directory targets that project. Use `dg list defs --assets <selection>` to filter assets or `dg list defs --path <path>` to limit the displayed definition files.
+
+*Source: `1.10.0`.*
+
+### Component CLI inspection and validation
+
+Use `dg list component-tree` from 1.11.3 to inspect a project's component hierarchy and `dg check toml` from 1.11.8 to validate TOML files. From 1.11.7, `dg check yaml` validates `requirements.env` only when explicitly requested.
+
+*Source: `1.11.0`.*
+
+### Code location component inventory
+
+A code location's **Components** tab now lists every component instance in that location, including instances managed outside the app.
+
+*Source: `1.13.16`.*
+
+### Definition queries from the CLI
+
+Use `dg api schedule list` and `dg api schedule get` from 1.12.2. From 1.12.22, use `dg api job list` or `dg api job get` for job metadata, and use `dg api asset-check list`, `dg api asset-check get-executions`, and `dg api asset get-partition-status` for check and partition status queries.
+
+*Source: `1.12.0`.*
+
+### Launching runs through dg
+
+From 1.13.6, use `dg api run launch` to launch a run through the Dagster+ API.
+
+*Source: `1.13.0`.*
+
+### Selecting a deployment for environment commands
+
+From 1.13.26, `dg list envs`, `dg plus create env`, and `dg plus pull env` accept `--deployment` or `DAGSTER_CLOUD_DEPLOYMENT` to target a specific deployment.
+
+```sh
+dg list envs --deployment staging
+```
+
+*Source: `2026-10-dagster-io-dagster-release-notes`.*
+
+### Deployment CLI configuration
+
+From 1.12.19, `dg plus config view` shows the current CLI configuration. `dg plus pull env` now merges pulled secrets into the local `.env` and preserves local variables that are absent from the deployment.
+
+*Source: `1.12.0`.*
+
+## Component imports, discovery, and loading
+
+### Component package and imports
+
+The standalone `dagster-components` package was folded into `dagster`. Import from `dagster.components` or use the top-level exports added in 1.10.18, and import the integration components from `dagster_dbt.DbtProjectComponent` and `dagster_sling.SlingReplicationCollectionComponent`.
+
+*Source: `1.10.0`.*
+
+### Component discovery
+
+From 1.10.19, shared libraries register modules with the `dagster_dg_cli.registry_modules` entry-point group. A project's own components can live anywhere in its module hierarchy and use `project.registry_modules`, which accepts patterns such as `"my_project.components.*"` from 1.10.20.
+
+*Source: `1.10.0`.*
+
+### Component files and loading API migration
+
+From 1.10.18, use `defs.yaml` for a YAML component instance. In 1.10.21, replace `load_defs` with `load_from_defs_folder` and pass a path to the folder.
+
+*Source: `1.10.0`.*
+
+Use `build_defs_for_component` to build definitions from a component instance outside a `defs` folder. From 1.11.3, use `load_component_at_path` to reference another component in the same project from YAML or `build_defs_at_path` to build its definitions.
 
 ```yaml
-deps:
-  - "{{ load_component_at_path('dbt_ingest').asset_key_for_model('customers') }}"
+type: dagster.PythonScriptComponent
+attributes:
+  execution:
+    path: my_script.py
+  assets:
+    - key: customers_export
+      deps:
+        - "{{ load_component_at_path('dbt_ingest').asset_key_for_model('customers') }}"
 ```
 
-### Loading and configuration migration (since 1.11.0)
+*Source: `1.11.0`.*
 
-`load_defs` is deprecated and no longer public; use
-`load_from_defs_folder(path)`. Sling and Airflow Components replaced
-`asset_post_processors` with top-level `post_processors`.
-`SlingReplicationCollectionComponent` takes `connections` directly rather
-than the deprecated `sling` YAML field or Python `resource` argument.
+From 1.12.3, use `ComponentLoadContext.build_defs` and `ComponentLoadContext.load_component` in place of `build_defs_at_path` and `load_component_at_path`.
 
-### State-backed Components (since 1.12.0)
+*Source: `1.12.0`.*
 
-`StateBackedComponent` separates persisted discovery state from YAML or Python
-configuration. It supports local state, versioned storage, and code-server
-snapshots. Airbyte, Fivetran, Power BI, Airflow, and dbt project Components use
-this model. Generated GitHub Actions deployment workflows refresh their state.
+`ComponentLoadContext.load_component_at_path` and `ComponentLoadContext.build_defs_at_path` were removed in 1.13.
 
-### Local state default (since 1.13.0)
+*Source: `1.13-upgrade`.*
 
-State-backed integrations such as Airbyte and Fivetran now default to
-`LOCAL_FILESYSTEM` storage rather than `legacy_code_server_snapshots`.
-Configure storage when local persistence does not match the deployment model.
+### Multiple definitions and instances in Python
 
-## Template scope and configuration
+Use `@component_instance` in place of `@component` to define multiple instances in a file. From 1.10.19, multiple `@definitions` functions in one module under the `defs` hierarchy are merged into the project.
 
-### Current loading helpers (since 1.12.0)
+*Source: `1.10.0`.*
 
-`ComponentLoadContext.build_defs_at_path` and `load_component_at_path` were
-renamed to `build_defs` and `load_component`, with the old forms retained only
-for compatibility before their 1.13 removal.
+### Source-relative paths in components
 
-Component templates expose:
+From 1.10.14, component loading preserves the process working directory, so use `context.resolve_source_relative_path("config.yaml")` for files alongside the component. `ComponentLoadContext` is frozen from 1.10.21.
 
-- automation conditions, partition definitions, and `FreshnessPolicy` through
-  `dg`;
-- loading helpers and `project_root` through `context`;
-- `datetime` and `timedelta` through `datetime`.
+*Source: `1.10.0`.*
 
-```jinja
-{{ dg.AutomationCondition.on_missing() & dg.AutomationCondition.in_latest_time_window() }}
-{{ dg.DailyPartitionsDefinition("2025-01-01") }}
-{{ context.load_component("warehouse") }}
+## Schemas, templates, and YAML
+
+### Component schemas and scaffold requests
+
+Use `Resolvable` to derive a YAML model from class annotations, or override `Component.get_model_cls` to customize the model exposed by a component. From 1.10.15, custom `Scaffolder.scaffold` implementations read the parameter object from `ScaffoldRequest.params`.
+
+*Source: `1.10.0`.*
+
+### Mapping fields in component schemas
+
+From 1.11.9, subclasses of `Resolved` support fields annotated as `dict[str, T]`.
+
+*Source: `1.11.0`.*
+
+### Context-aware component templates
+
+Use `@template_var` to make values or helpers available in component YAML. From 1.11.5, static template helpers on a class can accept a `ComponentLoadContext` argument.
+
+*Source: `1.11.0`.*
+
+### Component template scope
+
+From 1.12.3, templates can access `context.project_root`, `context.build_defs(...)`, `context.load_component(...)`, and the automation condition and partition definition constructors under `dg`. From 1.12.7, use `dg.FreshnessPolicy`, `datetime.datetime`, and `datetime.timedelta` in templates.
+
+```yaml
+partitions_def: "{{ dg.DailyPartitionsDefinition('2025-01-01') }}"
+automation_condition: "{{ dg.AutomationCondition.on_missing() & dg.AutomationCondition.in_latest_time_window() }}"
 ```
 
-### Resource typing and secret fields (since 1.11.0 and 1.12.0)
+*Source: `1.12.0`.*
 
-Configurable resource fields accept union annotations such as `Foo | Bar`.
-Hide a resource parameter in the UI by adding
-`json_schema_extra={"dagster__is_secret": True}` to its Pydantic field.
+### Required environment variables in component YAML
 
-### YAML scalar behavior (since 1.13.0)
+From 1.10.20, the YAML `env` helper errors for an unset variable. Supply a fallback as a second argument when the variable is optional.
 
-Date-like YAML strings such as `"2021-10-30"` stay strings rather than being
-converted to datetimes.
+```yaml
+value: "{{ env('MY_ENV_VAR', 'default') }}"
+```
 
-## Project creation and local development
+*Source: `1.10.0`.*
 
-### Stable `dg` workflow (since 1.11.0)
+### Folder-level customization and partitions
 
-The `dg` CLI groups project work under:
+`DefsFolderComponent` replaces `DefsModuleComponent` and applies asset attributes at or below its folder in the `defs/` hierarchy. From 1.10.21, component asset customization can set `partitions_def`, including weekly and arbitrary time-window definitions.
 
-- `dg scaffold` for scaffolding;
-- `dg dev` for the local UI;
-- `dg launch` for launches;
-- `dg list` for definitions;
-- `dg check` for validation;
-- `dg utils` for utilities.
+*Source: `1.10.0`.*
 
-`create-dagster project` supersedes `dagster project scaffold`. It creates the
-modern `src/` plus `defs/` layout, includes local `dg` setup, and does not
-require an active Python environment.
+### Date-like YAML values
 
-### Additional development tools (since 1.11.0)
+From 1.13.9, date-like YAML config values such as `2021-10-30` arrive as strings. Convert them explicitly in code that needs a date or datetime.
 
-Available commands include `dg list component-tree`, `dg check toml`,
-`dg mcp`, `dg api secret list`, and `dg api secret get`.
-`requirements.env` validation is opt-in for `dg check yaml`. MCP dependencies
-live in the `dagster-dg-cli` `ai` extra rather than the base CLI.
+*Source: `1.13.0`.*
 
-## Scaffolding and deployment commands
+### YAML filename extensions
 
-### Deployment artifacts (since 1.12.0)
+From 1.13.23, component definitions can use `defs.yml`, and instance and workspace files can use `dagster.yml` and `workspace.yml`. If both extensions exist for a file, Dagster loads the `.yaml` version.
 
-`dg scaffold build-artifacts` generates Docker and deployment configuration
-for ECR, DockerHub, GHCR, ACR, or GCR. `dg scaffold github-actions` generates
-Serverless- or Hybrid-aware CI. `dg plus deploy configure` prepares an existing
-project for Dagster+ and can also scaffold GitLab CI workflows.
+*Source: `2026-09-dagster-io-dagster-release-notes`.*
 
-### Removed and replacement commands (since 1.12.0)
+## Persisted component state
 
-All `dagster project` commands were removed in favor of `create-dagster`.
-`dg docs integrations` became `dg utils integrations`.
-`dagster-cloud ci check` is deprecated; use `dg plus deploy start`, which also
-performs deployment validation.
+### State storage and integration defaults
 
-### Definition-querying API (since 1.12.0)
+Subclass `StateBackedComponent` to persist state separately from YAML or Python configuration. It supports local state, versioned storage, or code-server snapshots, and is now the base for `AirbyteWorkspaceComponent`, `FivetranAccountComponent`, `PowerBIWorkspaceComponent`, `AirflowInstanceComponent`, and `DbtProjectComponent`.
 
-The `dg api` surface includes:
+*Source: `1.12.0`.*
 
-- `schedule list` and `schedule get`;
-- `job list` and `job get`;
-- `asset-check list` and `asset-check get-executions`;
-- `asset get-partition-status`.
+From 1.13.1, state-backed integration components default to `LOCAL_FILESYSTEM` storage for their persisted metadata. This changes the default state source for integrations that previously used `legacy_code_server_snapshots`.
 
-These commands cover schedule, job, check-execution, and partition-status
-metadata.
+*Source: `1.13.0`.*
 
-### Dagster+ authentication and project configuration (since 1.12.0)
+## Deployment configuration and workflows
 
-- Authenticate in the EU region with `dg plus login --region eu`.
-- Inspect active CLI configuration with `dg plus config view`.
-- Set `agent_queue` and `image` under `[tool.dg.project]` for generated
-  `dagster_cloud.yaml`.
-- `dg plus pull env` merges secrets into an existing `.env` without replacing
-  locally defined entries.
+### Deployment scaffolding
 
-### CLI changes (since 1.13.0)
+Use `dg scaffold build-artifacts` to generate container build and deployment files and `dg scaffold github-actions` to generate a workflow with Serverless or Hybrid detection and guided secret setup. Generated workflows include component state refresh from 1.12.1, and `dg plus deploy configure` prepares existing projects for deployment from 1.12.2, with GitLab workflows from 1.12.4.
 
-`dg utils integrations` was removed. Use `dg api run launch` to launch through
-the Dagster+ API. Values for `DG_PROJECT_PYTHON_EXECUTABLE` in a project
-`.env` follow `python-dotenv` rules, including `export`, quoting, and trailing
-comments.
+*Source: `1.12.0`.*
+
+### Deployment CLI migrations
+
+Use `dg plus deploy start` in place of the deprecated `dagster-cloud ci check` to validate configuration during deployment initialization. From 1.12.9, EU users can run `dg plus login --region eu`.
+
+*Source: `1.12.0`.*
+
+### Deployment metadata in project configuration
+
+From 1.12.22, `dg plus deploy` copies the project's `agent_queue` and `image` settings from `pyproject.toml` into the generated `dagster_cloud.yaml`.
+
+```toml
+[tool.dg.project]
+agent_queue = "analytics"
+image = "registry.example.com/analytics:1.0"
+```
+
+*Source: `1.12.0`.*
+
+### Runner image for scaffolded GitHub Actions workflows
+
+From 1.13.31, `dg plus deploy configure` and `dg scaffold github-actions` generate GitHub Actions workflows that run on `ubuntu-24.04`.
+
+*Source: `2026-11-dagster-io-dagster-release-notes`.*
+
+## MCP commands and Dagster+ endpoints
+
+### dg MCP server
+
+From 1.11.5, use the `dg mcp` command group to expose CLI capabilities to MCP clients. From 1.11.11, install `dagster-dg-cli[ai]` to include the optional MCP and AI dependencies.
+
+*Source: `1.11.0`.*
+
+### Dagster+ MCP run launch arguments
+
+From 1.13.22, callers of `launch_job_run` and `launch_asset_run` can omit the code location and repository name. Dagster+ looks up both from the job being launched.
+
+*Source: `2026-09-dagster-io-dagster-release-notes`.*
+
+### Schedules, sensors, and partitions over MCP
+
+From 1.13.30, the Dagster+ MCP server can read schedules, sensors, and their ticks, and start or stop schedules and sensors. It also provides tools for asset partitions, including adding and deleting dynamic partitions.
+
+*Source: `2026-11-dagster-io-dagster-release-notes`.*
+
+### Dagster+ MCP setup for the EU region
+
+From 1.13.31, the `dagster` plugin ignores `DAGSTER_CLOUD_MCP_URL`. EU organizations must register the EU MCP endpoint directly to avoid authentication failures against the default US server.
+
+```sh
+claude mcp add --transport http dagster-plus https://mcp.agent.eu.dagster.cloud/mcp
+```
+
+*Source: `2026-11-dagster-io-dagster-release-notes`.*

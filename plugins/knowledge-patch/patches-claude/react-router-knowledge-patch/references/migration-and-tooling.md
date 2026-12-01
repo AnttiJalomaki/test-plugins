@@ -1,124 +1,313 @@
 # Migration, Packages, and Tooling
 
-## Package consolidation and imports
+## Runtime requirements and package imports
 
-### Consolidated packages in 7.0.0
+### Runtime and Vite minimums (batch 8.0.0)
 
-`react-router-dom`, `@remix-run/react`, `@remix-run/server-runtime`,
-`@remix-run/router`, and `@remix-run/testing` were consolidated into
-`react-router`. In v7, `react-router-dom` remained only as a re-export shim;
-`react-router-native` and `react-router-dom-v5-compat` were removed. Cloudflare
-Pages and Workers adapters converged on `@react-router/cloudflare`.
+React Router 8.0 requires Node 22.22.0+, React 19.2.7+, and Vite 7+ for Framework Mode. It supports all Active LTS Node versions and only the latest minor branch of each Maintenance LTS version, so React Router minor releases can raise the Node minimum for Maintenance LTS.
 
-Import runtime-neutral APIs from `react-router`, not from an adapter. Cookie and
-session helpers such as `createCookieSessionStorage` also moved there, while their
-low-level `*Factory` APIs were removed.
+### ESM-only packages (batch 8.0.0)
+
+React Router's published packages are ESM-only and use ES2022 for their TypeScript `target` and `lib`.
+
+### Removed `react-router-dom` (batch 8.0.0)
+
+Remove `react-router-dom` from your dependencies. Move `RouterProvider` and `HydratedRouter` imports to `react-router/dom` and all other imports from that package to `react-router`.
+
+### Removed Node install entry points (batch 7.6.0)
+
+`@react-router/node` removes its old `install` package exports in 7.6.3. Remove imports of those entry points when upgrading.
+
+### React 19 environment initialization (batch 7.1.0)
+
+`@react-router/dev` and `@react-router/serve` initialize `NODE_ENV` when it is unset for compatibility with React 19.
+
+### Router context on Node 22 (batch 7.1.0)
+
+Starting in 7.1.2, `@react-router/dev` uses Node's `module-sync` server condition when the runtime enables it. This fixes development-time router context errors on Node 22.10.0 and later when a library declares React Router as a peer dependency.
+
+### Router context in CommonJS (7.6.0)
+
+The CommonJS entry `react-router/dom` shares its copy of React Router with `react-router`. Upgrade to 7.6.0 or later within v7 if hooks imported from `react-router` fail to see the context from the CommonJS DOM `RouterProvider`. [CommonJS export](https://github.com/remix-run/react-router/pull/13497)
+
+## Vite and TypeScript compatibility
+
+### Stable Vite support in Remix v2 (batch 7.0-guide)
+
+Remix v2.7 is the first release with stable Vite support, so you can switch to Vite while still on Remix v2.
+
+### Vite 6 support (batch 7.1.0)
+
+Framework Mode supports Vite 6 starting in React Router 7.1.0.
+
+### Vite 7 support (batch 7.6.0)
+
+`@react-router/dev` supports Vite 7 starting in 7.6.3.
+
+### Vite 8 support (batch 7.14.0)
+
+Framework Mode supports Vite 8 starting in React Router 7.14.0. [Vite 8 support](https://github.com/remix-run/react-router/pull/14876)
+
+### TypeScript module resolution in 7.0.2 (batch 7.0.0)
+
+`@react-router/dev` 7.0.2 supports the TypeScript `moduleResolution` settings `Node16` and `NodeNext`.
+
+### TypeScript 6 support in 7.14.1 (batch 7.14.0)
+
+The `@react-router/dev` peer dependency range includes TypeScript 6 starting in 7.14.1. [TypeScript peer range](https://github.com/remix-run/react-router/pull/14935)
+
+### TypeScript 7 compatibility (8.3.0)
+
+`@react-router/dev`, `@react-router/fs-routes`, `@react-router/remix-routes-option-adapter`, and the Architect, Cloudflare, Express, and Node adapters accept TypeScript 7 in their peer dependency ranges. [TypeScript peer ranges](https://github.com/remix-run/react-router/pull/15317)
+
+## Server adapters and deployment
+
+### Cloudflare development proxy import (batch 7.0.0)
+
+Replace Remix's `cloudflareDevProxyVitePlugin` with `cloudflareDevProxy` from `@react-router/dev/vite/cloudflare`.
+
+### Cloudflare development plugin (batch 8.0.0)
+
+Replace `@react-router/dev/vite/cloudflare` with `@cloudflare/vite-plugin`. `@react-router/dev` dropped Wrangler 3 peer support. [Cloudflare Vite plugin](https://developers.cloudflare.com/workers/vite-plugin/)
+
+### Wrangler 4 compatibility (batch 7.5.0)
+
+The optional `wrangler` peer dependency of `@react-router/dev` now accepts Wrangler 4.
+
+### Cloudflare adapter peer dependency (7.6.3)
+
+`@react-router/cloudflare` removes `tsup` from its peer dependencies, so apps only need to keep it if their own tooling uses it. [Cloudflare peer dependencies](https://github.com/remix-run/react-router/pull/13757)
+
+### Express 5 adapter support (batch 7.3.0)
+
+The `@react-router/express` peer dependency range now includes Express 5.
+
+### Express adapter peer range (batch 8.0.0)
+
+`@react-router/express` requires `express` in the range `^4.22.2 || ^5`.
+
+### API Gateway request hosts in Architect (batch 7.18.0)
+
+Set `useRequestContextDomainName: true` in `@react-router/architect`'s `createRequestHandler` to derive the request URL host from API Gateway's `requestContext.domainName`. This behavior is slated to become the default in v8. [Architect adapter option](https://github.com/remix-run/react-router/pull/15185)
 
 ```ts
-import { createCookieSessionStorage, redirect, useLoaderData } from "react-router";
-import { createFileSessionStorage } from "@react-router/node";
+import { createRequestHandler } from "@react-router/architect";
+import * as build from "./build/server/index.js";
+
+export const handler = createRequestHandler({
+  build,
+  useRequestContextDomainName: true,
+});
 ```
 
-Framework browser entries use `HydratedRouter` from `react-router/dom`. Manual
-browser and hash routers use that entry point's `RouterProvider` to enable
-`ReactDOM.flushSync()`; memory and other non-DOM routers import `RouterProvider`
-from `react-router`.
+### Architect request host (batch 8.0.0)
 
-### Removed DOM compatibility package in 8.0.0
+Remove `useRequestContextDomainName` from `@react-router/architect`'s `createRequestHandler` options. The adapter now uses API Gateway's `requestContext.domainName` by default.
 
-The `react-router-dom` shim is gone. Import `RouterProvider` and `HydratedRouter`
-from `react-router/dom`, and all other former DOM-package APIs from `react-router`.
+### Forwarded host ports in Express (batch 7.18.0)
 
-```ts
-import { Link } from "react-router";
-import { RouterProvider } from "react-router/dom";
+When Express trusts the upstream proxy through its `trust proxy` setting, `@react-router/express` can use the port from `X-Forwarded-Host` when constructing the request URL. [Express request host handling](https://github.com/remix-run/react-router/pull/15185)
+
+### Cloudflare Workers starter template (batch 7.0-announcement)
+
+The `cloudflare-d1` starter for new Framework Mode apps includes a deployment pipeline for Cloudflare Workers. [Template](https://github.com/remix-run/react-router-templates/tree/main/cloudflare-d1)
+
+## Scaffolding and CLI
+
+### Scaffolding behind a proxy (batch 8.0.0)
+
+`create-react-router` now uses native `fetch`, which removes the CLI's previous `HTTPS_PROXY` support.
+
+### Deno package manager for scaffolding (batch 7.7.0)
+
+`create-react-router` can detect Deno 2.0.5 and later as the package manager. With older versions of Deno, select it explicitly with `--package-manager deno`.
+
+```sh
+deno run -A npm:create-react-router@7.7.0 my-app --package-manager deno
 ```
 
-### Public API renames and removals in 7.0.0
+### `nub` package manager support (batch 8.2.0)
 
-- `createRemixStub` became `createRoutesStub`.
-- `RemixContext` became `FrameworkContext`.
-- `PrefetchPageDescriptor` became `PageLinkDescriptor`.
-- `Action` became `NavigationType`.
-- The internal router type became `RemixRouter`.
-- `detectErrorBoundary` was replaced by `mapRouteProperties`.
-- `unstable_dataStrategy` and `unstable_patchRoutesOnNavigation` stabilized as
-  `dataStrategy` and `patchRoutesOnNavigation`.
-- Low-level `createBrowserHistory`, `createHashHistory`, and
-  `createMemoryHistory` were removed in favor of `create*Router` APIs.
+`create-react-router` and `@react-router/dev` detect `nub` for dependency installation during project scaffolding and framework setup, respectively.
 
-For migration-only `unstable_HistoryRouter` code, 7.12.0 exports
-`UNSAFE_createBrowserHistory`, `UNSAFE_createHashHistory`, and
-`UNSAFE_createMemoryHistory`. Do not use these constructors in new applications.
+### Agent skill installation during scaffolding (batch 8.1.0)
 
-### Adopted v7 behavior
+`create-react-router` offers to copy the React Router agent skill to `.agents/skills/react-router`. The interactive prompt defaults to yes, and `--yes` and non-interactive runs include the skill by default. Pass `--no-agent-skills` to skip it.
 
-The v6 `v7_*` and Remix v2 `v3_*` flags became unconditional in 7.0.0. Remove the
-settings for relative splats, transitions, fetcher persistence, normalized form
-methods, partial hydration, action revalidation, Single Fetch, lazy route discovery,
-abort reasons, and dependency optimization rather than carrying them into v7.
+```sh
+npx create-react-router@8.1.0 my-app --no-agent-skills
+```
 
-## Runtime baselines
+### JavaScript entry file generation (8.3.1)
 
-### v7 baseline and globals
+`react-router reveal --no-typescript` uses prebuilt JavaScript entry files and no longer requires Prettier at runtime. The flag is deprecated and slated for removal in v9. [Reveal CLI change](https://github.com/remix-run/react-router/pull/15373)
 
-Framework packages in 7.0.0 require Node 20 and React/React DOM 18. The removed
-`installGlobals()` helper is unnecessary because native Fetch and Web Crypto globals
-are expected. Apps that pinned `isbot@3` while using the default server entry needed
-to upgrade to `isbot@5`.
+### CLI project root and mode (batch 7.6.0)
 
-### v8 baseline and module format
+With `--config` or `-c`, the CLI defaults the project root to the Vite config's directory when no root is explicitly supplied. The root can use a `package.json` in an ancestor directory. `--mode` now sets `import.meta.env.MODE` in `routes.ts`, overriding the default of `"development"` for `dev` and `typegen --watch`, or `"production"` for other commands.
 
-As of 8.0.0, packages are ESM-only, target ES2022, and require Node 22.22.0 or
-newer, React 19.2.7 or newer, and Vite 7 or newer. On Maintenance LTS Node lines,
-only the latest minor branch is supported, so a minor React Router release may
-raise the minimum Node minor.
+### Node development export condition (8.3.0)
 
-The Express adapter accepts Express 5. Its 8.0.0 v4 peer range begins at Express
-4.22.2, while `@react-router/serve` uses Express 5.2.1. Express 5 first entered the
-adapter's peer range in 7.3.0.
+`react-router dev` restarts under Node with `--conditions=development` if that condition is missing, enabling resolution of packages' `development` conditional exports. [Dev CLI change](https://github.com/remix-run/react-router/pull/15291)
 
-## Compiler and Vite migration
+### Bundled Markdown documentation (batch 7.17.0)
 
-### Vite-only framework compiler in 7.0.0
+The `react-router` package ships Markdown docs in `node_modules/react-router/docs` for offline use. The bundle excludes generated API reference docs (`api/`), community content (`community/`), and tutorials (`tutorials/`). [Bundled docs](https://github.com/remix-run/react-router/pull/15121)
 
-The old esbuild compiler was removed. Use the renamed Vite entry points:
+## Build manifests, hooks, and server formats
+
+### Build manifest migration (batch 7.0.0)
+
+Replace the Remix Vite plugin's `manifest` option with `buildEnd({ buildManifest })` in `react-router.config.ts`. The hook's `reactRouterConfig` argument drops `publicPath`, and Vite manifests, when enabled, are written to `build/client/.vite/manifest.json` and `build/server/.vite/manifest.json`.
 
 ```ts
+import type { Config } from "@react-router/dev/config";
+import { writeFile } from "node:fs/promises";
+
+export default {
+  async buildEnd({ buildManifest }) {
+    await writeFile("build/manifest.json", JSON.stringify(buildManifest, null, 2));
+  },
+} satisfies Config;
+```
+
+### Vite config in the build hook
+
+Read the resolved Vite configuration from the `viteConfig` property of the `buildEnd` callback's argument, for example to locate the project with `viteConfig.root`. [Build hook](https://reactrouter.com/api/framework-conventions/react-router.config.ts#buildend)
+
+### Build completion after prerendering (batch 8.1.0)
+
+The `buildEnd` hook in `react-router.config.ts` runs after prerendering completes, so it can process the generated files.
+
+### CommonJS server build output in v7.14
+
+In React Router 7.14, set `serverModuleFormat: "cjs"` in `react-router.config.ts` to emit a CommonJS server build. The default build format is `"esm"`. [Server module format](https://reactrouter.com/api/framework-conventions/react-router.config.ts#servermoduleformat)
+
+### Types for the virtual server build (batch 7.4.0)
+
+`@react-router/dev` generates types for `virtual:react-router/server-build`, so a custom server can import the virtual build with TypeScript checking. Use 7.4.1 if your TypeScript config sets `moduleDetection` to `"force"`.
+
+## Vite environments and dependency resolution
+
+### Vite Environment API opt-in (batch 7.2.0)
+
+Set `future.unstable_viteEnvironmentApi: true` in `react-router.config.ts` to opt in to experimental Vite Environment API support.
+
+### Stable Vite Environment API flag (batch 7.10.0)
+
+In `react-router.config.ts`, replace `future.unstable_viteEnvironmentApi` with `future.v8_viteEnvironmentApi`.
+
+### Vite Environment API and prerendering (batch 8.0.0)
+
+Remove `future.v8_viteEnvironmentApi` and `future.unstable_previewServerPrerendering`. Framework Mode always uses the Vite Environment API, and builds prerender through the Vite preview server.
+
+### Custom Vite SSR environments (batch 7.3.0)
+
+With `future.unstable_viteEnvironmentApi` enabled, another Vite plugin can provide a custom `Vite.DevEnvironment` for `ssr`.
+
+### Vite SSR environment plugin order (unstable) (batch 7.4.0)
+
+With `future.unstable_viteEnvironmentApi` enabled, a Vite plugin that overrides the default SSR environment can appear before or after the React Router plugin.
+
+### External Vite server environments (batch 7.18.0)
+
+With `future.v8_viteEnvironmentApi: true`, the Framework Mode build hooks process only the app's own server build. Additional server environments registered by plugins such as Nitro are skipped. [Vite environment build hooks](https://github.com/remix-run/react-router/pull/14883)
+
+### Vite server resolution condition (batch 8.1.0)
+
+Framework Mode adds the `"node"` Vite server condition only when the app declares a Node server adapter dependency. This keeps Node-specific package exports from being selected by default on other SSR runtimes.
+
+### Vite resolution for external SSR packages (7.7.0)
+
+`@react-router/dev` stops enabling the `module` condition in Vite's `externalConditions` for external SSR dependencies. This affects which exports are selected for packages such as Emotion. [External resolution conditions](https://github.com/remix-run/react-router/pull/13871)
+
+### Package resolution with a custom server entry (7.6.3)
+
+`@react-router/dev` skips its `package.json` resolution checks when the app provides a custom `entry.server.jsx` or `entry.server.tsx`. [Custom server entry resolution](https://github.com/remix-run/react-router/pull/13744)
+
+### SSR dependency discovery in Vite (7.3.0, unstable)
+
+With `future.unstable_viteEnvironmentApi` enabled, React Router populates `optimizeDeps.entries` and `optimizeDeps.include` for the SSR environment when `environments.ssr.optimizeDeps.noDiscovery` is set to `false` in the Vite config. [SSR dependency optimization](https://github.com/remix-run/react-router/pull/13007)
+
+### Vite watch settings in development (batch 7.18.0)
+
+`@react-router/dev` now applies Vite's `server.watch` settings to the child compiler in development, so configured watch exclusions apply there too. [Vite watch settings](https://github.com/remix-run/react-router/pull/15178)
+
+### Vite Rolldown options (batch 8.2.0)
+
+On Vite 8 and later, `@react-router/dev` detects user-supplied `rolldownOptions` in the Vite config.
+
+### Critical CSS transforms in development (7.6.0)
+
+React Router extracts critical CSS through Vite's client environment during development. Apply any Vite plugin transforms needed for the inline styles in that environment. [Critical CSS extraction](https://github.com/remix-run/react-router/pull/13503)
+
+## Build assets and serving files
+
+### Custom Vite client output (7.3.0)
+
+Framework Mode honors a custom Vite `build.assetsDir` and client `build.rollupOptions.output.entryFileNames`. For example, put the browser entry files under `static/`. [Asset directory](https://github.com/remix-run/react-router/pull/13077) · [Client entry names](https://github.com/remix-run/react-router/pull/13098)
+
+```ts
+// vite.config.ts
 import { reactRouter } from "@react-router/dev/vite";
-import { cloudflareDevProxy } from "@react-router/dev/vite/cloudflare";
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  plugins: [reactRouter()],
+  build: {
+    assetsDir: "static",
+    rollupOptions: {
+      output: { entryFileNames: "static/[name]-[hash].js" },
+    },
+  },
+});
 ```
 
-The plugin `manifest` option was replaced by `buildEnd({ buildManifest })`;
-`reactRouterConfig.publicPath` was removed. Enabled Vite manifests are written
-inside each build, such as `build/client/.vite/manifest.json`.
+### Vite client asset directory fallback (7.6.0, unstable)
 
-Framework tooling added Vite 6 support in 7.1.0, Vite 7 in 7.6.3 within the
-7.6.0 line, and Vite 8 in 7.14.0.
+With `future.unstable_viteEnvironmentApi` enabled, React Router uses Vite's `environments.client.build.assetsDir` for the client build and falls back to `build.assetsDir` when the client environment has no override. [Asset directory resolution](https://github.com/remix-run/react-router/pull/13491)
 
-The Vite Environment API initially required
-`future.unstable_viteEnvironmentApi` in 7.2.0. It was experimental and unsuitable
-for production at that stage.
+### Server build assets (batch 7.6.0)
 
-Under the experimental Vite Environment API in 7.4.0, a plugin replacing the
-default SSR environment, such as `@cloudflare/vite-plugin`, could appear before or
-after the React Router plugin. The Environment API is mandatory in v8.
+Starting in 7.6.1, React Router retains assets in the server build when `build.ssrEmitAssets` is enabled in the Vite config.
 
-In 8.0.0, `@react-router/dev/vite/cloudflare` was removed. Use
-`@cloudflare/vite-plugin`; Wrangler 3 is no longer supported. Earlier compatibility
-expanded to Wrangler 4 in 7.5.0.
+### Static files in `@react-router/serve` (batch 7.0.0)
 
-### Preview and server rendering tools
+`@react-router/serve` sends prerendered `.data` files with `Content-Type: text/x-turbo`. Its one-year immutable cache policy applies to `build/client/assets`, while prerendered HTML and data use the ordinary static-file policy.
 
-Framework production builds can be served with `vite preview` since 7.11.0. In
-8.0.0, preview-server prerendering became the only implementation and
-`future.unstable_previewServerPrerendering` was removed.
+### Serving Windows builds on Linux (batch 7.16.0)
 
-Framework apps without a custom `entry.server.tsx` use
-`renderToReadableStream` by default in 8.2.0 unless they depend on
-`@react-router/node`, `@react-router/express`, or `@react-router/serve`; those Node
-adapters retain `renderToPipeableStream`. A Node app without a custom entry can opt
-into Web Streams with `future.unstable_enableNodeReadableStream`.
+`react-router-serve` normalizes path separators in `assetsBuildDirectory`, allowing a server build produced on Windows to serve `/assets/*` when deployed to Linux. [Asset directory normalization](https://github.com/remix-run/react-router/pull/14982)
+
+### Static well-known URLs (8.3.1)
+
+The bundled `@react-router/serve` server moved to Express 5 in v8. Starting in 8.3.1, it serves `/.well-known/*` directly from the client build directory, so a file at `build/client/.well-known/assetlinks.json` is available at `/.well-known/assetlinks.json`. [Static serving change](https://github.com/remix-run/react-router/pull/15340)
+
+### Framework Mode production preview (batch 7.11.0)
+
+After building a Framework Mode app, run `npx vite preview` to preview the production build locally. [Vite preview](https://vite.dev/guide/cli#vite-preview)
+
+### Production preview with SSR disabled (7.12.0)
+
+For a Framework Mode app with `ssr: false`, `vite preview` skips the React Router SSR middleware and serves the SPA build through Vite. [SPA preview behavior](https://github.com/remix-run/react-router/pull/14673)
+
+## Default server entries and streams
+
+### Bot detection in the default server entry (batch 7.0.0)
+
+Upgrade `isbot@3` to `isbot@5` when relying on the built-in server entry. Existing `isbot@4` or `isbot@5` installations and custom `entry.server.tsx` files can keep their current version.
+
+### Default server handling of HEAD requests (batch 7.9.0)
+
+In 7.9.6, the default `entry.server.tsx` short-circuits document `HEAD` requests before React renders the response stream.
+
+### Web Streams default server entry (batch 8.2.0)
+
+When a Framework Mode app has no custom `entry.server.tsx`, its default entry uses `renderToPipeableStream` if the app depends on `@react-router/node`, `@react-router/express`, or `@react-router/serve`, and `renderToReadableStream` otherwise. Apps without those dependencies can remove a custom entry that exists solely to enable Web Streams.
+
+### Web Streams opt-in for Node (unstable) (batch 8.2.0)
+
+Set `future.unstable_enableNodeReadableStream` in `react-router.config.ts` to select `renderToReadableStream` for the default Node server entry. The flag applies only when the app has no custom `entry.server.tsx`.
 
 ```ts
 import type { Config } from "@react-router/dev/config";
@@ -128,41 +317,6 @@ export default {
 } satisfies Config;
 ```
 
-## Tooling and scaffolding
+### Node stream write failures (batch 7.16.0)
 
-### Route-config and generated-module support
-
-The virtual `virtual:react-router/server-build` module gained generated declarations
-in 7.4.0; 7.4.1 also supports `moduleDetection: "force"`. Route config accepts
-`.mts` and `.mjs` files since 7.7.0.
-
-`@react-router/remix-config-routes-adapter` exports both `DefineRoutesFunction` and,
-since 7.7.0, `DefineRouteFunction` for typing one route callback.
-
-### Package-manager and project generation behavior
-
-- `create-react-router` detects Deno 2.0.5 or newer since 7.7.0. With older Deno,
-  pass `--package-manager deno` explicitly.
-- `@react-router/dev` and `create-react-router` recognize `nub` since 8.2.0.
-- Since 8.1.0, generated projects can include the official skill at
-  `.agents/skills/react-router`. Interactive runs default to yes, and `--yes` or
-  non-interactive runs include it; pass `--no-agent-skills` to opt out.
-- Since 8.0.0, scaffolding uses native `fetch`; the former implicit `HTTPS_PROXY`
-  support is therefore gone.
-
-The `react-router` package has shipped a subset of version-matched Markdown docs in
-`node_modules/react-router/docs` since 7.17.0. Generated API docs, tutorials, and
-community content are not part of that local subset.
-
-## Dependency security upgrades
-
-Upgrade `@react-router/dev` to 7.10.1 or later on that line; it raises `valibot` to
-`^1.2.0` for GHSA-vqpr-j7v3-hqw9. `@react-router/serve` 7.11.0 updates
-`compression` and `morgan` to address the `on-headers` advisory
-GHSA-76c9-3jph-rj3q. See the security reference for application-facing fixes.
-
-## Project direction
-
-Remix 3 is a separate, ground-up modular toolkit with its own component model and
-no React dependency. It was announced without a preview and is not a drop-in Remix
-v2 or React Router upgrade.
+In `@react-router/node`, `writeReadableStreamToWritable` and `writeAsyncIterableToWritable` now wait for `drain` when the destination signals backpressure. Their promises reject if the writable errors or closes mid-stream. [Writable stream handling](https://github.com/remix-run/react-router/pull/15071)

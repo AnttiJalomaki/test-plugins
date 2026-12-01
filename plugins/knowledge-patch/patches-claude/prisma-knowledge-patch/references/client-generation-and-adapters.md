@@ -1,160 +1,307 @@
 # Client generation and driver adapters
 
-## Choose the current generated-client architecture
+## TypeScript output and runtime selection
 
-The application-owned `prisma-client` generator reached Preview in 6.12.0 and
-GA in 6.16.0. It requires an explicit output directory, emits ESM-compatible
-code by default, splits output across files to keep large schemas responsive,
-and can select the runtime, module format, generated-file extension, and import
-extension. The split-file output originated in 6.7.0.
+### TypeScript client generation and output
+
+**TypeScript client generation with ESM support (Early Access) (6.6.0).**
+
+The `prisma-client` generator requires an explicit `output` path and emits TypeScript you build with your application. Set `moduleFormat` to `"esm"` or `"cjs"` to match your app.
 
 ```prisma
+// prisma/schema.prisma
 generator client {
-  provider               = "prisma-client"
-  output                 = "../src/generated/prisma"
-  runtime                = "nodejs"
-  moduleFormat           = "esm"
-  generatedFileExtension = "ts"
-  importFileExtension    = "ts"
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
 }
 ```
 
-Deno moved off the `deno` flag on `prisma-client-js` in 6.8.0; use
-`provider = "prisma-client"`, an explicit output, and `runtime = "deno"`.
-Generation also works under Bun without a separate Node.js installation
-(6.6.0). The CLI's Bun-aware initialization is covered in the tooling
-reference.
-
-Runtime names were consolidated in 6.15.0: use `nodejs` instead of `node`,
-`deno` instead of `deno-deploy`, and `vercel-edge` instead of `vercel`.
-Supported aliases include `cloudflare` for `workerd` and `edge-light` for
-`vercel-edge`. Prisma 7 removed `generator.runtime = "react-native"`.
-
-Use `compilerBuild = "fast"` for the default, speed-oriented compiler or
-`compilerBuild = "small"` for a smaller, slower compiler (7.3.0).
-
-## Follow the Query Compiler transition
-
-The Rust-free architecture began in Early Access in 6.7.0 with both
-`queryCompiler` and `driverAdapters` preview flags. It reached Preview for
-PostgreSQL and SQLite in 6.9.0, SQL Server and PlanetScale in 6.10.0, and
-MySQL/MariaDB, Neon, and CockroachDB in 6.11.0.
-
-In 6.16.0 the TypeScript Query Compiler and driver adapters became GA, including
-use with Prisma Accelerate and Prisma Postgres. With `prisma-client`, that
-release selected the architecture using `engineType = "client"`; the old
-preview flags were no longer required. Prisma 7 then removed the legacy
-library, binary, Data Proxy, Accelerate, and React Native client engines and
-their engine-selection controls. Use a current generated client and adapter
-rather than retaining old engine configuration.
-
-## Construct a client with an explicit connection
-
-Since 7.0.0, the generated client cannot be constructed with
-`new PrismaClient()` or `new PrismaClient({})`. Pass a driver adapter, or pass
-`accelerateUrl` for Prisma Accelerate. The old `datasources` and
-`datasourceUrl` constructor options are removed.
-
 ```ts
-import { PrismaPg } from '@prisma/adapter-pg'
+// src/index.ts
 import { PrismaClient } from './generated/prisma/client'
-
-const adapter = new PrismaPg(process.env.DATABASE_URL!)
-const prisma = new PrismaClient({ adapter })
 ```
 
-`@prisma/adapter-pg` accepts a connection string directly as of 7.6.0. It also
-supports `statementNameGenerator` for custom prepared-statement names and
-`pg` statement caching. Its package has included `@types/pg` directly since
-7.5.0.
+**`prisma-client` splits generated output (Preview) (6.7.0).**
 
-If `prisma-client-js` is temporarily retained with a custom `output`, install
-`@prisma/client-runtime-utils` (7.0.0). The old `/wasm` entry point for that
-generator became `/edge`; it targets edge JavaScript runtimes, not Accelerate.
+The `prisma-client` generator now emits the generated library across multiple files by default. [Generated files and type imports](https://www.prisma.io/docs/orm/prisma-schema/overview/generators#output-splitting-and-importing-types)
 
-## Import adapter exports with current casing
+**`prisma-client` generator enters Preview (6.12.0).**
 
-Prisma 7 normalized these export names (7.0.0):
+The `prisma-client` generator moves from Early Access to Preview. Set `generatedFileExtension = "ts"` to emit `.ts` files and `importFileExtension = "ts"` to include `.ts` in their generated import specifiers.
 
-| Old | Current |
-| --- | --- |
-| `PrismaBetterSQLite3` | `PrismaBetterSqlite3` |
-| `PrismaD1HTTP` | `PrismaD1Http` |
-| `PrismaLibSQL` | `PrismaLibSql` |
-| `PrismaNeonHTTP` | `PrismaNeonHttp` |
+**`prisma-client` generator is generally available (6.16.0).**
 
-The `better-sqlite3` adapter first appeared in Preview in 6.7.0. Current code
-should use the normalized export:
+The `prisma-client` generator is ready for production and emits ESM-compatible code by default.
 
-```ts
-import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3'
-import { PrismaClient } from './generated/prisma/client'
+### Deno support moves to `prisma-client` (Preview) (6.8.0)
 
-const adapter = new PrismaBetterSqlite3({ url: 'file:./prisma/dev.db' })
-const prisma = new PrismaClient({ adapter })
+The `deno` Preview flag was removed from `prisma-client-js`. For Deno projects, switch to the `prisma-client` generator and set `runtime = "deno"`.
+
+```prisma
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+  runtime  = "deno"
+}
 ```
 
-## Configure database-specific behavior
+### `prisma-client` runtime names changed (6.15.0)
 
-### SQL Server authentication
+In your generator block, replace `node` with `nodejs`, `deno-deploy` with `deno`, and `vercel` with `vercel-edge`. Supported values are `nodejs`, `deno`, `bun`, `workerd` (alias `cloudflare`), `vercel-edge` (alias `edge-light`), and `react-native`.
 
-`@prisma/adapter-mssql` accepts Microsoft Entra ID authentication, including
-the default Azure credential chain with
-`type: 'azure-active-directory-default'` (6.17.0).
-
-```ts
-const adapter = new PrismaMssql({
-  server: 'localhost',
-  port: 1433,
-  database: 'mydb',
-  authentication: { type: 'azure-active-directory-default' },
-  options: { encrypt: true },
-})
+```prisma
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+  runtime  = "vercel-edge"
+}
 ```
 
-### MariaDB protocols and caching
+### Removed client engines and React Native runtime (7.0.0)
 
-The MariaDB adapter switched to the binary MySQL protocol in 7.5.0 to preserve
-number fidelity. Since 7.6.0, `useTextProtocol` can select the text protocol;
-statement caching is disabled by default to avoid a reported leak.
+Remove `engineType = "library"` and `engineType = "binary"` from generator blocks when upgrading to the Rust-free client. The `runtime = "react-native"` target was also removed.
 
-### D1 transaction limits
+### Module format inference with Node.js TypeScript modes (7.10.0)
 
-The D1 adapter treats top-level transactions as non-transactional and, since
-7.8.0, logs `createSavepoint`, `rollbackToSavepoint`, and
-`releaseSavepoint` as no-ops instead of issuing SQL. Never rely on D1 nested
-transactions for rollback semantics.
+With TypeScript's `module` set to `"node16"` or `"nodenext"`, the `prisma-client` generator infers `moduleFormat` from the nearest `package.json` `type` and defaults to CommonJS when `type` is absent.
 
-## Size and protect the query-plan cache
+### Custom output with the legacy generator (7.0.0)
 
-`PrismaClient` accepts `queryPlanCacheMaxSize` as of 7.8.0. Omit it for the
-default, set it to `0` to disable caching, raise it for many distinct query
-shapes, or lower it to save memory.
+Install `@prisma/client-runtime-utils` if you keep `prisma-client-js` with a custom `output` path.
+
+### Legacy edge client import (7.0.0)
+
+With `prisma-client-js`, switch edge-runtime imports from `/wasm` to `/edge`. The latter now targets edge runtimes such as Cloudflare Workers and Vercel Edge.
+
+## Query Compiler and cache settings
+
+### Rust-free client and driver-adapter availability
+
+**Query Compiler without the Rust query engine (Early Access) (6.7.0).**
+
+Enable both `queryCompiler` and `driverAdapters` in the client generator to replace the Rust query engine. Generate the client and pass a driver adapter for your database to its constructor.
+
+```prisma
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["queryCompiler", "driverAdapters"]
+  output          = "../generated/prisma"
+}
+```
+
+**Rust-free PostgreSQL and SQLite enter Preview (6.9.0).**
+
+The Rust-free Prisma Client moves from Early Access to Preview for PostgreSQL and SQLite.
+
+**Rust-free SQL Server and PlanetScale enter Preview (6.10.0).**
+
+The Rust-free Query Compiler now supports SQL Server through the new `@prisma/adapter-mssql` driver adapter and PlanetScale through `@prisma/adapter-planetscale`.
+
+**Rust-free ORM Preview adds four databases (6.11.0).**
+
+The Rust-free Prisma ORM Preview now supports MySQL, MariaDB, Neon, and CockroachDB. [Rust-free setup](https://www.prisma.io/docs/orm/prisma-client/setup-and-configuration/no-rust-engine)
+
+**Rust-free Prisma ORM and driver adapters are generally available (6.16.0).**
+
+Replace the `queryCompiler` and `driverAdapters` Preview flags with `engineType = "client"` in the generator block to opt into the Rust-free client.
+
+```prisma
+generator client {
+  provider   = "prisma-client"
+  output     = "../src/generated/prisma"
+  engineType = "client"
+}
+```
+
+### Rust-free support for Prisma Postgres and Accelerate (6.16.0)
+
+Set `engineType = "client"` to use the Rust-free client with Prisma Postgres or Prisma Accelerate, including connection pooling and caching. Support for these integrations is available ahead of general availability.
+
+### Query compiler build selection (7.3.0)
+
+Set `compilerBuild` in the `prisma-client` generator block in `schema.prisma`. The default, `"fast"`, favors query speed, while `"small"` uses a smaller compiler build.
+
+```prisma
+generator client {
+  provider      = "prisma-client"
+  output        = "../src/generated/prisma"
+  compilerBuild = "small"
+}
+```
+
+### Query plan cache size (7.8.0)
+
+Set `queryPlanCacheMaxSize` on the `PrismaClient` constructor to cap the query plan cache. Set it to `0` to disable the cache or omit it to keep the default size.
 
 ```ts
 const prisma = new PrismaClient({ adapter, queryPlanCacheMaxSize: 0 })
 ```
 
-`createMany` queries no longer enter the query cache as of 7.6.0, preventing
-bulk operations from filling it and exhausting Node.js memory.
+## Adapter construction and renamed exports
 
-## Account for adapter and generated-client correctness fixes
+### Driver adapters accept driver options (6.6.0)
 
-- Relation joins preserve `BigInt` values above `Number.MAX_SAFE_INTEGER` by
-  casting them to text inside JSON aggregation: PostgreSQL since 7.3.0, and
-  MySQL and CockroachDB since 7.4.0.
-- PlanetScale adapter transactions propagate commit failures (7.4.0).
-- `Prisma.DbNull` survives bundling, `unixepoch-ms` timestamps produce valid
-  dates, and cursor pagination works with `@db.Date` columns (7.5.0).
-- Generated current timestamps are evaluated lazily, avoiding dynamic-usage
-  errors in cached Next.js components, and group-by payload types are exported
-  again by `prisma-client` (7.6.0).
-- Query parameter handling uses mapped enum database names, reports parameter
-  overflow as `P2029` without rejecting valid queries, and applies required
-  `VARCHAR` casts for SQL Server strings (7.8.0).
-- A transaction that exceeds `maxWait` during startup explicitly rolls back
-  before its adapter connection returns to the pool (7.9.0).
-- Generated `Bytes` types select the correct `Uint8Array` shape for the active
-  TypeScript version (6.18.0).
-- Generator DMMF includes referential-action `onUpdate` data for custom
-  generators (6.3.0).
+Pass the driver's connection options directly to the adapter constructor. For LibSQL, pass the resulting adapter to `new PrismaClient({ adapter })`.
+
+```ts
+import { PrismaLibSQL } from '@prisma/adapter-libsql'
+
+const adapter = new PrismaLibSQL({
+  url: process.env.LIBSQL_DATABASE_URL!,
+  authToken: process.env.LIBSQL_DATABASE_TOKEN,
+})
+```
+
+### Driver adapter export names (7.0.0)
+
+Update imports from `PrismaBetterSQLite3` to `PrismaBetterSqlite3`, `PrismaD1HTTP` to `PrismaD1Http`, `PrismaLibSQL` to `PrismaLibSql`, and `PrismaNeonHTTP` to `PrismaNeonHttp`.
+
+## PostgreSQL connections and adapter types
+
+### PostgreSQL adapter accepts a connection string (7.6.0)
+
+Pass the database URL directly to the `PrismaPg` constructor.
+
+```ts
+import { PrismaPg } from '@prisma/adapter-pg'
+
+const adapter = new PrismaPg(process.env.DATABASE_URL!)
+```
+
+### PostgreSQL connection timeout (7.0.0-guide)
+
+Driver adapters inherit the driver's connection pool defaults. The `pg` pool defaults to `0` for its connection timeout, so set a five-second timeout in the adapter's pool options to retain the Prisma 6 default.
+
+### PostgreSQL certificate validation (7.0.0-guide)
+
+The `pg` adapter validates TLS certificates by default. A certificate trust failure can surface as `P1010` (access denied). Set `NODE_EXTRA_CA_CERTS` to the database CA certificate file or launch Node with `--use-openssl-ca` to use the OpenSSL trust store.
+
+### PostgreSQL prepared statement names (7.6.0)
+
+Set `statementNameGenerator` in the PostgreSQL adapter options to supply custom prepared statement names for `pg` statement caching. [Adapter option](https://github.com/prisma/prisma/pull/29395)
+
+### PostgreSQL adapter type dependency
+
+**PostgreSQL adapter type dependency (7.5.0).**
+
+`@prisma/adapter-pg` now installs `@types/pg` as a direct dependency, so a separate install is unnecessary for the adapter's types.
+
+**PostgreSQL adapter type dependency range (7.6.0).**
+
+`@prisma/adapter-pg` now allows `@types/pg` versions in the `^8.16.0` range.
+
+### PostgreSQL missing-column errors (7.6.0)
+
+The PostgreSQL adapter extracts the column name for `ColumnNotFound` errors from both quoted and unquoted database messages.
+
+## MariaDB connections and protocol settings
+
+### Numeric conversions, protocol selection, and statement caching
+
+**MariaDB adapter numeric conversions (7.5.0).**
+
+`@prisma/adapter-mariadb` now uses the binary MySQL protocol to avoid lossy numeric conversions.
+
+**MariaDB protocol and statement caching (7.6.0).**
+
+Set `useTextProtocol: true` in the MariaDB adapter options to use the text protocol. The binary protocol is the default, and MariaDB statement caching is now disabled by default. [Adapter settings](https://github.com/prisma/prisma/pull/29392)
+
+### Existing MariaDB connection pools (7.10.0)
+
+Pass an existing `mariadb` pool to the adapter, as in `new PrismaMariaDb(pool)`. The caller owns the pool by default. Set the adapter option `disposeExternalPool: true` to let Prisma close it.
+
+### IPv6 in MariaDB connection URLs (7.10.0)
+
+Both `mysql://` and `mariadb://` URLs accepted by the MariaDB adapter support bracketed IPv6 hosts, as in `mariadb://user:password@[::1]:3306/app`.
+
+## SQL Server authentication and parameters
+
+### Entra ID authentication for SQL Server (6.17.0)
+
+The SQL Server driver adapter accepts Entra ID authentication parameters. Set `authentication.type` to `'azure-active-directory-default'` to use `DefaultAzureCredential`.
+
+```ts
+import { PrismaMssql } from '@prisma/adapter-mssql'
+import { PrismaClient } from '@prisma/client'
+
+const adapter = new PrismaMssql({
+  server: process.env.SQL_SERVER_HOST!,
+  port: 1433,
+  database: 'mydb',
+  authentication: { type: 'azure-active-directory-default' },
+  options: { encrypt: true },
+})
+
+const prisma = new PrismaClient({ adapter })
+```
+
+### Brace-escaped SQL Server passwords (7.4.0)
+
+The SQL Server adapter accepts brace-escaped passwords containing special characters in connection strings.
+
+### SQL Server `VARCHAR` parameters (7.8.0)
+
+Prisma restores the missing `VARCHAR` casts for affected parameterized SQL Server queries.
+
+### Nullable binary fields on SQL Server (7.9.0)
+
+`@prisma/adapter-mssql` accepts `null` for optional `Bytes` fields backed by `@db.VarBinary` and sends it as a `VarBinary` parameter.
+
+## SQLite adapter installation and errors
+
+### `better-sqlite3` driver adapter (Preview) (6.7.0)
+
+Use `PrismaBetterSQLite3` from `@prisma/adapter-better-sqlite3` with a SQLite file URL to connect Prisma Client through `better-sqlite3`.
+
+```ts
+import { PrismaBetterSQLite3 } from '@prisma/adapter-better-sqlite3'
+import { PrismaClient } from './generated/prisma'
+
+const adapter = new PrismaBetterSQLite3({ url: 'file:./prisma/dev.db' })
+const prisma = new PrismaClient({ adapter })
+```
+
+### SQLite adapter upgrade (7.3.0)
+
+Upgrade the `better-sqlite3` driver adapter to 7.3.0. This release pins its `better-sqlite3` dependency to avoid a bug in SQLite 3.51.0.
+
+### SQLite busy errors (7.10.0)
+
+With `@prisma/adapter-better-sqlite3`, previously unmapped SQLite result codes surface as typed database errors. The full `SQLITE_BUSY` family maps to socket timeout errors, with numeric extended result codes preserved when available.
+
+## Connection URL handling and database errors
+
+### Non-ASCII database names in connection URLs (7.4.0)
+
+Connection URLs now decode percent-encoded database names, so a name such as `café` can be passed as `caf%C3%A9` in the URL.
+
+### Unmapped driver errors use `P2039` (7.9.0)
+
+Unmapped database errors from driver adapters surface as `PrismaClientKnownRequestError` with code `P2039`. The error carries the original database error code and message.
+
+### Unique constraint error metadata (7.10.0)
+
+For nested writes, `P2002` reports the Prisma model that violated the constraint in `meta.modelName`, including models with `@@map` or `@@schema`. The PostgreSQL adapter preserves the database constraint name, and Prisma Postgres Serverless prefers that name with parsed field names as a fallback.
+
+### PostgreSQL deadlock and RESTRICT error codes (7.10.0)
+
+Handle SQLSTATE `40P01` deadlocks as Prisma `P2034` transaction conflicts. SQLSTATE `23001` RESTRICT violations surface as `P2003` and carry the field or constraint name when available.
+
+## Generated types and application integration
+
+### TypeScript-sensitive `Bytes` mapping (6.18.0)
+
+Prisma Client now adapts the generated `Uint8Array` type for schema `Bytes` fields to the TypeScript version.
+
+### Group-by payload type exports (7.6.0)
+
+The `prisma-client` generator exports model-specific group-by payload types such as `GetUserGroupByPayload` for a `User` model. Regenerate the client after upgrading to use these types.
+
+### Generated input types reject primitives (7.9.0)
+
+The generated `XOR` helper rejects primitive inputs such as `data: 5` at TypeScript compile time, matching runtime validation.
+
+### Next.js cached components (7.6.0)
+
+Prisma Client now defers reading the current time, fixing Next.js dynamic-usage errors in cached components.

@@ -1,83 +1,119 @@
 # Package Management
 
-Covered batches: `7.0.0`, `2024-11`, `2025-h1-platform`, and `7.1.0`.
-
 ## Pacman configuration and downloads
 
-### Configure privilege-separated downloads
+### Remove retired repositories from pacman.conf (2025-h1-platform)
 
-Pacman 7.0.0 can use `DownloadUser` to download into a temporary directory as a less-privileged user. Merge pacman's `.pacnew` files to apply Arch's default.
+Arch removed the empty `[community]`, `[community-testing]`, `[testing]`, `[testing-debug]`, `[staging]`, and `[staging-debug]` repositories on 2025-03-01. Remove their entries from `/etc/pacman.conf` to avoid database sync errors, using the `.pacnew` shipped with `pacman>=6.0.2-7` as a reference.
 
-Grant the `alpm` group access to local repositories, including traversal permission on every directory:
+### Require signatures by default (7.1.0)
 
-```sh
-chown :alpm -R /path/to/local/repo
-find /path/to/local/repo -type d -exec chmod g+x {} +
-```
+Pacman now defaults to `SigLevel = Required` for both repository databases and packages. If you leave `SigLevel` unset, both must have valid signatures.
 
-Without that access, privilege-separated downloads cannot read a local repository.
+### Give the download user access to local repositories (7.0.0)
 
-### Account for the Linux download sandbox
-
-Since 7.0.0, the Linux downloader is restricted from writing outside its download directory. Use `DisableSandbox` in `pacman.conf` or `--disable-sandbox` on the command line only when the restriction must be disabled.
-
-Since 7.1.0, the sandbox also restricts system calls and sets `NO_NEW_PRIVS`. Control individual restrictions with the new configuration and command-line options when possible instead of disabling the complete sandbox.
-
-### Enforce signature policy
-
-Since 7.1.0, pacman's default `SigLevel` is `Required` for both databases and packages. Add an explicit configuration exception when an unsigned repository or package is intentional; the default no longer accepts it.
-
-## Repository changes
-
-### Remove retired official repositories
-
-Arch removed `[community]`, `[community-testing]`, `[testing]`, `[testing-debug]`, `[staging]`, and `[staging-debug]` on 2025-03-01 as part of batch `2025-h1-platform`. Leaving any of these in `/etc/pacman.conf` causes `pacman -Sy` to fail while synchronizing metadata.
-
-Merge the `.pacnew` shipped with `pacman>=6.0.2-7`, or remove every reference to the retired repositories manually.
-
-### Maintain repositories with repo-add
-
-Since 7.1.0, use `repo-add --wait-for-lock` to wait for a repository lock and serialize concurrent updates. Use `repo-add --remove` to delete old package files while updating repository metadata.
-
-## makepkg and PKGBUILD behavior
-
-### Refresh Git source checksums once
-
-Since 7.0.0, makepkg creates stable checksums for Git sources independently of user configuration, including repositories that use `.gitattributes`. Update affected PKGBUILD checksums once when the new calculation differs.
-
-### Remove GITFLAGS
-
-Since 7.0.0, makepkg no longer supports `GITFLAGS`. Remove any PKGBUILD or makepkg configuration that relies on those flags for Git source handling.
-
-### Stop overriding protected build configuration
-
-Since 7.0.0, a PKGBUILD cannot override `BUILDENV`, and `options=(!buildenv)` no longer disables `MAKEFLAGS` or `CHOST`. Adjust PKGBUILDs that depend on either behavior.
-
-Since 7.1.0, makepkg uses `/etc/makepkg.d/gitconfig` for Git operations and ignores system Git configuration. A PKGBUILD can no longer alter `OPTIONS`.
-
-### Separate makepkg parallelism from build parallelism
-
-Since 7.1.0, set `NPROC` in makepkg configuration to control parallel operations performed by makepkg itself. Do not use it as a substitute for the build system's own job or parallelism setting.
-
-### Add tracked and architecture-specific data
-
-Since 7.1.0, use `xdata` for generic tracked PKGBUILD data and `options_$arch` for architecture-specific options. Architecture-specific split packages are also supported.
-
-## Package layout interventions
-
-### Complete the linux-firmware split
-
-In `linux-firmware>=20250613.12fe085f-5`, firmware is divided into hardware-specific packages. `linux-firmware` becomes an empty package that depends on the default set.
-
-When upgrading from `20250508.788aadc8-2` or earlier, remove the old aggregate package without dependency checks, then reinstall it as part of the full system upgrade:
+Pacman can drop privileges for downloads using the `DownloadUser` setting and places downloads in a temporary directory owned by that account. Merge the pacman configuration `.pacnew` to apply Arch's new default. For local repositories, set the repository tree's group to `alpm` and ensure the download user can read the repository files and traverse every directory in the path (`+x`).
 
 ```sh
-pacman -Rdd linux-firmware
-pacman -Syu linux-firmware
+chown -R :alpm /path/to/local/repo
 ```
 
-Do not stop after `pacman -Rdd`; complete the full upgrade immediately.
+### Control the Linux download sandbox (7.0.0)
 
-## Package-source licensing
+On Linux, pacman confines downloader writes to the download directory. Set `DisableSandbox` in the `[options]` section of `pacman.conf` or pass `--disable-sandbox` to pacman to disable this write restriction.
 
-Under batch `2024-11`, Arch agreed to license all package sources, including PKGBUILD files, under the permissive 0BSD license. Treat those package sources as reusable under 0BSD rather than as material with uncertain reuse terms.
+### Control the downloader sandbox more precisely (7.1.0)
+
+The download sandbox now restricts system calls, and pacman exposes finer-grained sandbox controls in `pacman.conf` and on the command line.
+
+### Fetch repository databases and signatures from the same location (7.0.0)
+
+Pacman now downloads a repository database and its signature from the same location. This also fixes database signature downloads when using `XferCommand`.
+
+## Pacman diagnostics
+
+### See dependency cycles in debug output (7.1.0)
+
+Pacman now logs dependency-cycle messages at debug level. Add `--debug` to the affected command to see them.
+
+### Detect unknown sync groups (7.1.0)
+
+`pacman -Sg group-name` now prints an error when the requested group is unknown.
+
+## Makepkg environment and source handling
+
+### Remove reliance on GITFLAGS (7.0.0)
+
+Makepkg 7.0 removes `GITFLAGS` support. Review packaging workflows that rely on it to pass flags to Git when fetching sources.
+
+### Configure Git for makepkg (7.1.0)
+
+Put Git settings that makepkg needs in `/etc/makepkg.d/gitconfig`, the only Git configuration file it now uses.
+
+### Refresh affected Git source checksums (7.0.0)
+
+Makepkg stabilizes Git source checksums for repositories that use `.gitattributes` and removes dependence on the user's Git configuration. If an existing PKGBUILD's Git source checksum changes, regenerate and verify the checksum once.
+
+### Set BUILDENV in makepkg configuration (7.0.0)
+
+Makepkg prevents PKGBUILDs from overriding `BUILDENV`. Set it in `makepkg.conf`.
+
+### Set OPTIONS in makepkg configuration (7.1.0)
+
+Set global `OPTIONS` in `makepkg.conf`. Makepkg now prevents a PKGBUILD from changing that variable.
+
+### Update packages that use !buildenv (7.0.0)
+
+`options=(!buildenv)` in a PKGBUILD now leaves `MAKEFLAGS` and `CHOST` active. Review builds that relied on this option to suppress either setting.
+
+### Use the drop-in for PYTHON_HASHSEED handling (7.1.0)
+
+Makepkg's handling of `PYTHON_HASHSEED` moves to the `libmakepkg-dropins` project. If your build relies on that handling, use the corresponding drop-in.
+
+## Package metadata, architectures, and parallelism
+
+### Set makepkg parallelism with NPROC (7.1.0)
+
+Set `NPROC` in `makepkg.conf` to control parallel operations performed by makepkg itself, such as stripping package files.
+
+```bash
+NPROC=4
+```
+
+### Attach generic package metadata (7.1.0)
+
+Use the `xdata` field in a PKGBUILD to attach generic package metadata.
+
+### Set architecture-specific packaging options (7.1.0)
+
+Use `options_$arch` in a PKGBUILD to set packaging options for a specific architecture. For example, disable stripping on x86-64.
+
+```bash
+options_x86_64=(!strip)
+```
+
+### Define architecture-specific split packages (7.1.0)
+
+A split PKGBUILD can now build different subpackages for different architectures.
+
+### Keep PKGBUILD architecture values unique (7.1.0)
+
+List each architecture only once in the PKGBUILD's `arch` array. Makepkg now prevents repeated values.
+
+## Repository database maintenance
+
+### Initialize an empty repository database (7.0.0)
+
+Run `repo-add` with only the database filename to create a repository database before you have packages to add.
+
+```sh
+repo-add local.db.tar.gz
+```
+
+### Wait for the repository database lock (7.1.0)
+
+Pass `--wait-for-lock` to `repo-add` to wait for the repository database lock before updating the database.
+
+```sh
+repo-add --wait-for-lock local.db.tar.gz example-1.0-1-x86_64.pkg.tar.zst
+```

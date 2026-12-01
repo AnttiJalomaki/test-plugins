@@ -1,67 +1,61 @@
 # Subscriptions and Portal
 
+## Paid subscription trials
+
+Set a lower trial-period charge and the full recurring charge on the same price. The subscription renews at the full price after the trial.
+
+## Cardless trials
+
+Cardless trials are available in developer preview and let customers start a subscription trial without supplying a payment method.
+
+## Changes to subscriptions scheduled to pause or cancel
+
+Update a subscription while its pause or cancellation is still scheduled.
+
+## Pause and resume billing
+
+Pausing cancels past-due renewal transactions for unfinished billing periods, and trialing subscriptions can pause at trial end and leave trial when resumed. When resuming a paused subscription, choose whether to start a new billing period or continue the existing one.
+
+## Subscription updates after payment failure
+
+Updates such as item changes, one-time charges, and billing date changes can be applied to automatically collected subscriptions even when payment fails. Failed subscription payments on saved methods are retried by default, including on accounts without Retain enabled.
+
+## Billing frequency changes without a charge
+
+A billing frequency change, such as monthly to annual, can be applied without proration or billing.
+
+## Past-due invoiced subscriptions
+
+Manually collected subscriptions become past due when a renewal invoice's payment terms elapse.
+
+## Immediate subscription charge limits
+
+Each subscription is limited to 20 chargeable updates per hour and 100 per day when those updates generate an immediate charge.
+
 ## Subscription history
 
-The subscription history API provides a chronological record of changes over a
-subscription's lifetime. Each recorded change includes:
+Use subscription history to retrieve a chronological record of changes, including when and why they happened and who made them.
 
-- when it occurred;
-- why it occurred;
-- who made it.
+## Customer portal sessions and management links
 
-## Paid and cardless trials
+Create a customer portal session to generate an authenticated link for a customer. Subscription management links for payment updates and cancellation now point to the portal.
 
-Paid trials can charge a reduced amount for the trial period while keeping both
-the trial amount and recurring amount on the same price.
+## Direct subscription links in the customer portal (2026-09-paddle-release-notes)
 
-Cardless trials allow a customer to start without supplying a payment method.
+Subscription and customer portal session responses include a link that opens the subscription details directly in the portal.
 
-## Scheduled changes, retries, and resumption
+## Cancellation Flows
 
-A subscription with a scheduled pause or cancellation can still be updated.
+Cancellation Flows can run without passing a customer to Retain first. They are also available when customers cancel from the customer portal.
 
-When a paused subscription resumes, it can either start a new billing period or
-continue the existing one.
+## Multiple cancellation flows (2026-11-paddle-release-notes)
 
-Failed automatically collected subscription payments are retried even if
-Paddle Retain is not enabled.
+Create multiple cancellation flows and prepare new ones as drafts before showing them to customers. Set a default flow for the customer portal and pass a flow ID to the JavaScript SDK to select the flow shown on your site.
 
-## Chargeable updates and proration
+## Cancellation Flows in sandbox (2026-09-paddle-release-notes)
 
-A subscription allows no more than 20 chargeable updates per hour and 100 per
-day.
+Set up, preview, and test Cancellation Flows in a sandbox account before enabling them on a live account.
 
-Proration appears on a transaction rather than in separate adjustments.
-Transaction quantities, amounts, and totals may consequently be negative.
+## Classic subscription migration
 
-Pausing a subscription cancels past-due renewal transactions. Those
-transactions are not collected when the subscription resumes.
-
-## Subscription checkout consent
-
-Subscription checkout requires explicit consent before saving a payment
-method.
-
-California customers see a confirmation for subsequent recurring charges.
-
-For South Korean subscriptions, API and webhook data expose renewal consent
-state through `consent_requirements`.
-
-## Customer portal sessions and cancellation
-
-Customer portal sessions generate authenticated links that automatically log a
-customer in.
-
-Legacy subscription management-link responses now return customer portal
-links. Cancellation Flows can run inside the portal as the subscription
-offboarding experience.
-
-## Recurring non-catalog items and snapshots
-
-Recurring non-catalog items can be added when updating a subscription.
-
-Subscription items contain complete price and product snapshots from the time
-each item was added.
-
-For non-catalog transactions and one-time subscription charges, see
-[Catalog, transactions, and tax](catalog-transactions-and-tax.md#non-catalog-transactions-and-charges).
+In early access, use the dashboard to map catalog entries and migrate Classic subscriptions to Billing.

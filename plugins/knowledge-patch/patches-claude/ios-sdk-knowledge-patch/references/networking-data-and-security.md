@@ -1,11 +1,28 @@
 # Networking, Data, and Security
 
-## HTTP loading and transport security
+## Core Data stores and concurrency
 
-### New URLSession loading mode (18.4)
+### Removed Core Data ubiquity options (26.0)
 
-Set `usesClassicLoadingMode` to `false` to opt a configuration into the new HTTP
-loading mode. It is planned to become the default in a future release.
+Remove `NSPersistentStoreUbiquitousContentNameKey`, `NSPersistentStoreUbiquitousContentURLKey`, `NSPersistentStoreUbiquitousPeerTokenOption`, `NSPersistentStoreRemoveUbiquitousMetadataOption`, `NSPersistentStoreUbiquitousContainerIdentifierKey`, and `NSPersistentStoreRebuildFromUbiquitousContentOption` from persistent-store options. Opening a store with these keys produces errors for apps rebuilt with the iOS or macOS 26 SDK and warnings for older builds. Removing the options preserves access to the local store and ends legacy sync.
+
+### Core Data concurrency annotations (26.0)
+
+The 26 SDK imports `NSManagedObject` as nonisolated and non-Sendable, and `NSManagedObjectContext` as nonisolated and Sendable. Context `perform` methods now require Sendable closures, so keep managed objects on their context's queue and use the context to schedule work there.
+
+## Network protocols and HTTP loading
+
+### IKEv2 cryptography removals (26.0)
+
+Update IKEv2 client and server proposals to drop DES, 3DES, SHA1-96, SHA1-160, and Diffie–Hellman groups below 14. These choices are unsupported on version 26.
+
+### SDK-linked TLS minimum (26.0)
+
+For apps linked with the iOS or macOS 26 SDK, the default minimum for URLSession and Network framework connections rises from TLS 1.0 to 1.2. For a legacy endpoint that cannot be updated, configure the minimum explicitly with `URLSessionConfiguration.tlsMinimumSupportedProtocolVersion` or `sec_protocol_options_set_min_tls_protocol_version`.
+
+### URLSession HTTP loading mode (18.4)
+
+Opt in to the new HTTP loading mode on the configuration before creating the session. A future release will make this mode the default.
 
 ```swift
 let configuration = URLSessionConfiguration.default
@@ -13,79 +30,18 @@ configuration.usesClassicLoadingMode = false
 let session = URLSession(configuration: configuration)
 ```
 
-Test redirects, authentication, proxies, caching, uploads, and cancellation
-before changing a shared session configuration.
+## Push services and certificate trust
 
-### iOS 18.3 Simulator request recovery (18.5)
+### Push to Talk entitlement removal (26.0)
 
-Xcode 16.4 fixes an iOS 18.3 Simulator runtime defect that caused
-`NSURLSession` requests to time out and fail consistently. When reproducing that
-specific failure, confirm both the Xcode version and selected Simulator runtime.
+Apps built with the iOS 26 SDK or later must replace `com.apple.developer.pushkit.unrestricted-voip.ptt` with the Push to Talk framework introduced in iOS 16.
 
-### TLS 1.2 default minimum (26.0)
+### APNs server certificate trust
 
-For apps linked on or after iOS 26 or macOS 26, `URLSession` and Network
-framework connections default to TLS 1.2 instead of TLS 1.0. Upgrade legacy
-servers where possible. To make a deliberate transitional exception, configure
-one of:
+Add the SHA-2 `USERTrust RSA Certification Authority` root to the trust store used by your APNs provider. The APNs server certificate changed in sandbox on January 20, 2025 and in production on February 24, 2025.
 
-- `URLSessionConfiguration.tlsMinimumSupportedProtocolVersion`
-- `sec_protocol_options_set_min_tls_protocol_version`
+## Team-scoped system resources
 
-Keep the exception scoped and test the actual negotiated protocol.
+### Team-scoped named semaphores (26.0)
 
-### IKEv2 algorithm removals (26.0)
-
-IKEv2 VPNs no longer support DES, 3DES, SHA1-96, SHA1-160, or Diffie-Hellman
-groups below 14. Update both the client profile and VPN server; changing only one
-side leaves negotiation incompatible.
-
-## Core Data migration and isolation
-
-### Removed ubiquity options (26.0)
-
-Apps built with the iOS or macOS 26 SDK receive errors for these obsolete Core
-Data options:
-
-- `NSPersistentStoreUbiquitousContentNameKey`
-- `NSPersistentStoreUbiquitousContentURLKey`
-- `NSPersistentStoreUbiquitousPeerTokenOption`
-- `NSPersistentStoreRemoveUbiquitousMetadataOption`
-- `NSPersistentStoreUbiquitousContainerIdentifierKey`
-- `NSPersistentStoreRebuildFromUbiquitousContentOption`
-
-Older builds log warnings instead. Removing the options preserves the local
-store but stops synchronization. Migrate synchronization to
-`NSPersistentCloudKitContainer` or SwiftData.
-
-### Concurrency-safe access (26.0)
-
-The SDK's newer concurrency annotations make contexts transferable but not the
-managed objects they contain. Keep `NSManagedObject` use scoped to its context's
-`perform` work, and use `-com.apple.CoreData.ConcurrencyDebug 1` to diagnose
-violations. See the language reference for the exact imported annotations.
-
-## XML allocation
-
-### libxml2 custom allocators are deprecated (18.4)
-
-On iOS 18.4, replace the libxml2 allocation functions as follows:
-
-| Deprecated call | Replacement |
-| --- | --- |
-| `xmlMalloc()`, `xmlMallocAtomic()` | `malloc()` |
-| `xmlRealloc()` | `realloc()` |
-| `xmlFree()` | `free()` |
-| `xmlMemStrdup()` | `strdup()` |
-
-Stop configuring allocators through `xmlMemSetup()`, `xmlMemGet()`,
-`xmlGcMemSetup()`, `xmlGcMemGet()`, or their corresponding global variables.
-libxml2 and libxslt now use the system allocator internally.
-
-## GPU resource residency
-
-### Metal 4 indirect command buffers (26.0)
-
-When using Metal 4 command encoders, add render and compute pipelines that
-support indirect command buffers to the residency set. Do this even though the
-Metal driver does not currently enforce the requirement.
+For processes with a Team ID entitlement, `sem_open` and `sem_unlink` restrict named semaphore lookup and removal to the signing team.

@@ -1,62 +1,57 @@
 # Compatibility, Lifecycle, and Support
 
-Consult this reference when selecting an upgrade path, checking support status, planning replacements, or managing minor-release repositories and lifecycle dates.
+## In-place upgrades and platform requirements
 
-## Contents
+### In-place upgrade entry point and Power Systems requirement (10.0; 10.0-update-2)
 
-- [Platform requirements and in-place upgrades](#platform-requirements-and-in-place-upgrades)
-- [Technology Preview and support boundaries](#technology-preview-and-support-boundaries)
-- [Deprecation and replacement planning](#deprecation-and-replacement-planning)
-- [Repositories and lifecycle dates](#repositories-and-lifecycle-dates)
+RHEL 10.0 requires POWER10 or later on little-endian `ppc64le`, including for the supported Leapp upgrade from RHEL 9.6. The supported Leapp path from RHEL 9.6 to 10.0 also supports x86-64-v3, ARMv8.0-A, and z14. For a RHEL 8 system, perform two major-version upgrades with RHEL 9 as the intermediate release.
 
-## Platform requirements and in-place upgrades
+### Leapp upgrade to 10.1 (10.1)
 
-### Platform and in-place-upgrade baseline (10.0)
+The supported in-place upgrade starts at RHEL 9.7 and requires the 4 KiB page-size kernel on `aarch64` and z15 or LinuxONE III or later on `s390x`. Leapp blocks upgrades using the deprecated `network-legacy` dracut module, and the LiveMode upgrade path is a Technology Preview.
 
-RHEL 10.0 uses kernel 6.12 and raises the AMD/Intel baseline to x86-64-v3; the other architecture baselines are ARMv8.0-A, little-endian IBM Power, and 64-bit IBM Z. The supported direct upgrade is RHEL 9.6 to 10.0; RHEL 8 must first be upgraded to RHEL 9.
+### Leapp on pay-as-you-go cloud instances (10.1-update-2)
 
-### Upgrade and architecture baseline (10.1)
+The 9.7 to 10.1 upgrade supports pay-as-you-go instances using RHUI on AWS, Azure, and Google Cloud. Leapp migrates SSSD configuration and temporarily disables DNF’s `localpkg_gpgcheck` to install its bundled dependency metapackages.
 
-The supported direct upgrade is RHEL 9.7 to 10.1; on ARM64 it requires the 4-KB-page kernel, while Leapp rejects systems booted with the 64-KB-page kernel. LiveMode upgrades are a Technology Preview, PAYG systems on AWS, Azure, and Google Cloud can use RHUI upgrades, and the distribution's minimum IBM Power baseline is POWER10 even though the upgrade matrix also lists POWER9.
+### In-place upgrade from RHEL 9.8 (10.2)
 
-### Upgrade and platform baseline (10.2)
+Leapp supports the 9.8 to 10.2 path on x86-64-v3, ARMv8.0-A, POWER10 or later, and IBM z15 or LinuxONE III or later. Use the `analysis`, `remediate`, and `upgrade` Ansible roles to automate the upgrade phases across multiple hosts.
 
-The supported direct in-place upgrade is RHEL 9.8 to 10.2 on x86-64-v3, ARMv8.0-A, POWER10-or-later, and IBM z15-or-later systems. RHEL 8 still requires a two-step upgrade through RHEL 9.
+## Registration and repository selection
 
+### Registration commands and feature selection (10.0)
 
-## Technology Preview and support boundaries
+`subscription-manager status` now reports registration status only. The `attach`, `auto-attach`, `remove`, `import`, `redeem`, `addons`, `role`, `usage`, `service-level`, and `syspurpose addons` subcommands were removed. With `rhc connect`, content access, analytics, and remote management default on. Use `--enable-feature` and `--disable-feature` to select features, and `--format json` to inspect their enablement.
 
-### Storage and network Technology Preview boundaries (10.0)
+### Cloud image registration (10.1)
 
-Preview storage interfaces include `ublk_drv`, TLS-PSK for NVMe/TCP, NBFT NVMe/TCP boot, online `xfs_scrub` without repair, limited last-allocation-group XFS shrinking, and XFS blocks larger than the system page. WireGuard, general kTLS, and NetworkManager-managed HSR/PRP are also Technology Previews.
+Eligible marketplace images automatically receive content and updates from the RHEL CDN, with RHUI repositories disabled by default.
 
-### Identity, virtualization, and container previews (10.0)
+### EUS repository version selection (10.2)
 
-IdM DNSSEC, DoT (`ipa-*-encrypted-dns` and `--dns-over-tls`), and `ipa-migrate` are previews; the default IdM DoT policy is `relaxed`, while `--dns-policy=enforced` forbids fallback. Nested KVM, SEV/SEV-ES/SEV-SNP, Trustee guest attestation, Podman VRF networks, and container partial pulls are likewise not fully supported.
+Set `/etc/dnf/vars/releasever` to the EUS minor release, such as `10.2`, so DNF resolves the correct repository paths. Disable the standard repositories and enable the corresponding EUS repositories.
 
+## Satellite channel cloning
 
-## Deprecation and replacement planning
+### Satellite channel cloning by date (release-lifecycle)
 
-### Newly deprecated administration interfaces (10.0)
+When cloning a minor-release channel in Satellite with `spacewalk-clone-by-date` or the web UI, use the next minor release’s `redhat-release` erratum date as the cutoff and include errata dated before it. For a RHEL 10.0 clone, the cutoff is 2025-11-10 (RHBA-2025:19954), one day before RHEL 10.1 became generally available.
 
-Use `cockpit-image-builder` instead of `cockpit-composer`, EROFS instead of SquashFS, `inst.disklabel=` instead of `inst.gpt`, nftables sets instead of ipset, and `sshd_config` instead of the system-role `sshd` variable. FTP clients/servers, glibc `utmp[x]`, `virt-manager`, monolithic `libvirtd`, i440fx/legacy vCPU models, and qcow2-v2 are deprecated.
+## Release dates, errata, and original kernels
 
-### Newly deprecated packages and interfaces (10.1)
+### RHEL 10.2 and 9.8 release baselines (rhel-release-dates-current)
 
-Additional package deprecations include `wget`, `daxio`, the `libpmem*`/NVML/pmempool tools, `gvisor-tap-vsock-gvforwarder`, `libslirp`, and `sdl2-compat`. Replace the MSSQL role's deprecated versioned EULA variable with `mssql_accept_microsoft_odbc_driver_for_sql_server_eula`; SHA-1 Secure Boot signatures, the `isa-fdc` virtual floppy, and IBM z16 `te`/`cte` VM features are also deprecated.
+Both reached general availability on 2026-05-19, the date of their respective `redhat-release` errata (RHBA-2026:18131 for 10.2 and RHBA-2026:18586 for 9.8). The original kernels were `6.12.0-211.7.1.el10_2` for 10.2 and `5.14.0-687.5.1.el9_8` for 9.8.
 
-### New deprecations (10.2)
+### RHEL 10.1 and 9.7 release baselines (rhel-release-dates-current)
 
-`bootc-image-builder` is deprecated in favor of RHEL image builder but remains supported through RHEL 10. Corosync deprecates SCTP for knet, the `vmac.ko` hash implementation is deprecated without a replacement, and the MySQL 8.0 and Python 3.11 container images should move to MySQL 8.4 and Python 3.12.
+RHEL 10.1 shipped with kernel `6.12.0-124.8.1.el10_1`, and RHEL 9.7 shipped with `5.14.0-611.5.1.el9_7`. The RHEL 9.7 `redhat-release` erratum (RHBA-2025:20949) was dated 2025-11-11.
 
+### RHEL 10.0 and 9.6 release baselines (rhel-release-dates-current)
 
-## Repositories and lifecycle dates
+RHEL 10.0 shipped with kernel `6.12.0-55.9.1.el10_0`, and RHEL 9.6 shipped with `5.14.0-570.12.1.el9_6`. Their `redhat-release` errata (RHBA-2025:6295 for 10.0 and RHBA-2025:6965 for 9.6) were dated 2025-05-13, one week before general availability.
 
-### EUS repository caveat (10.2)
+### RHEL 8.10 release erratum (rhel-release-dates-current)
 
-Container and image workflows do not enable EUS repositories automatically and major-only `releasever` produces invalid EUS URLs. Set `/etc/dnf/vars/releasever` to the intended minor release, disable standard repositories, and enable their EUS counterparts.
-
-### Errata-date cutoffs for Satellite cloning (release-lifecycle)
-
-The `redhat-release` errata date is the cutoff for cloning a minor-release channel plus all errata issued before the next minor release with `spacewalk-clone-by-date` or the Satellite web UI. Keep it distinct from general availability: RHEL 10.1 became generally available on 2025-11-11, but its release-package erratum is dated 2025-11-10.
-
+The RHEL 8.10 `redhat-release` erratum (RHBA-2024:3135) was dated 2024-05-22.

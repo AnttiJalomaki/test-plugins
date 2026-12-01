@@ -1,62 +1,85 @@
 # Media, Devices, and Platform Services
 
-## Audio
+## Audio and video migration and capabilities
 
-Batch `55` adds the following `expo-audio` capabilities:
+### Expo AV removal from Expo Go (SDK 55)
 
-- Lock-screen controls and background recording.
-- Cross-platform playlists and native preloading.
-- iOS earpiece routing.
-- Broader web recording and media support.
+Expo Go drops `expo-av`, so migrate playback and recording to `expo-video` and `expo-audio`.
 
-Batch `56` adds `useAudioStream` for live microphone buffers and live-stream status and control fields.
+### Video playback migration (SDK 55)
 
-`expo-av` is removed from Expo Go and no longer receives patches. Migrate supported media work to the dedicated audio and video packages, and test native behavior in a development build.
+Replace `allowsFullscreen` on `VideoView` with `fullscreenOptions={{ enable: true }}` and migrate thumbnail generation from `expo-video-thumbnails` to `generateThumbnailsAsync` in `expo-video`. For track bitrate, use `averageBitrate` and `peakBitrate` in place of deprecated `bitrate`.
 
-## Video and image
+### Audio playlists and background recording (SDK 55)
 
-`expo-video` adds `seekTolerance`, `scrubbingModeOptions`, multi-view Android picture-in-picture, richer track metadata, and Android `PlayerBuilderOptions` and `buttonOptions`.
+`expo-audio` adds playlists, native preloading, lock-screen controls, and background recording. iOS adds `shouldRouteThroughEarpiece`, and web now supports recording input selection, metering, media controls, and audio sampling.
 
-Migrate renamed and relocated video APIs:
+### Microphone streams and live audio (SDK 56)
 
-- Replace `expo-video-thumbnails` with `expo-video.generateThumbnailsAsync`.
-- Replace track `bitrate` with `averageBitrate` and `peakBitrate`.
-- Replace `allowsFullscreen` with `fullscreenOptions.enable`.
+Use `useAudioStream` in `expo-audio` for real-time microphone buffers. Live audio exposes `isLive`, `currentOffsetFromLive`, and `error` on `AudioStatus`, and iOS accepts the `isLiveStream` lock-screen option. `playsInSilentMode` now works on Android too.
 
-`expo-image` supports iOS HDR and SF Symbols. On Android it can send cookies with authenticated image requests.
+## Android edge-to-edge and system bars
 
-## Camera, browser, location, maps, and haptics
+### Android edge-to-edge and system bars (SDK 55)
 
-`expo-camera` adds recording stabilization, an Android front-camera screen flash, and an opt-out for the barcode API.
+Remove `edgeToEdgeEnabled` from app config because edge-to-edge is mandatory when targeting Android 16 or newer. Move bar configuration to the `expo-navigation-bar` and `expo-status-bar` config plugins and remove calls to the deprecated no-op navigation bar background, border, behavior, position, and button-style APIs and status bar `backgroundColor`, `translucent`, and `networkActivityIndicatorVisible` APIs.
 
-`expo-web-browser` supports universal-link callbacks for authentication.
+### Status and navigation bar controls (SDK 56)
 
-iOS location permission responses distinguish full from reduced accuracy. Apple Maps can force light or dark appearance.
+Use the new `NavigationBar` component from `expo-navigation-bar`, for example `<NavigationBar style="auto" hidden={false} />`. Both bar components merge instances in mount order and expose `setStyle()` and `setHidden()` for imperative use. Both config plugins accept options such as `{ "style": "light", "hidden": false }`.
 
-`expo-haptics` supports Safari in SDK 56. `expo-asset` accepts GLB models.
+## Notifications, clipboard, cellular, and sharing
 
-Android push notifications error in Expo Go and require a development build.
+### Notification migration (SDK 55)
 
-## Widgets and Live Activities
+Move the removed `notification` app config field to the `expo-notifications` config plugin to avoid a prebuild error. Android push notification calls now throw in Expo Go and require a development build.
 
-The alpha `expo-widgets` package initially builds iOS home-screen widgets and Live Activities with `@expo/ui`. Shared objects manage timelines, Live Activity lifecycle, and push-to-start tokens.
+### Clipboard listener payloads (SDK 55)
 
-In SDK 56, `expo-widgets` is stable. Widgets and Live Activities can access the full environment without pre-rendering.
+Read clipboard text with `getStringAsync()` after a change event. The listener payload's deprecated `content` property has been removed.
 
-## Inbound sharing
+### Carrier data removal on iOS (SDK 55)
 
-Experimental inbound support in `expo-sharing` adds an iOS share-extension target and Android intent filters through a config plugin. Shared data is delivered through deep links, so validate both native target generation and route handling.
+`expo-cellular` removes deprecated carrier constants. Carrier methods on iOS now return `null`.
 
-## Android blur
+### Experimental inbound sharing (SDK 55)
 
-`expo-blur` is stable on Android 12+ using `RenderNode`. Wrap background content in `BlurTargetView` for Android-capable blur layouts. Rename `experimentalBlurMethod` to `blurMethod`; the older implementations remain usable on their previously supported platforms.
+The `expo-sharing` config plugin adds a share extension target on iOS and intent filters on Android for receiving content from other apps. JavaScript receives sharing requests through deep links.
 
-## Clipboard and cellular migration
+## iOS widgets and Live Activities
 
-Clipboard listener events no longer contain `content`; call `getStringAsync()` to read current text after the event.
+### Alpha iOS widgets and Live Activities (SDK 55)
 
-Deprecated cellular carrier constants are removed. Affected iOS methods return `null`.
+`expo-widgets` builds iOS widgets and Live Activities with `@expo/ui` SwiftUI layouts. Its shared objects let JavaScript update widget timelines, manage Live Activities, and listen for push-to-start tokens.
 
-## Development launcher
+### Stable iOS widgets and Live Activities (SDK 56)
 
-The `expo-dev-launcher` config plugin adds `defaultLaunchURL`, `skipOnboarding`, and `showMenuAtLaunch` options.
+`expo-widgets` is stable. Widgets and Live Activities now have full access to the environment and can render without pre-rendering.
+
+## Device resizing, hinge state, haptics, and assets
+
+### iPhone resizing and orientation locks (SDK 58; 2026-10-expo-release-notes)
+
+The iOS 27 SDK makes iPhone apps resizable, including apps with `requireFullScreen` enabled. iOS 27 may ignore `ScreenOrientation.lockAsync()` while the app is resizable. [Orientation locks on iOS 27 and later](https://docs.expo.dev/versions/v58.0.0/sdk/screen-orientation/#orientation-locks-on-ios-27-and-later)
+
+### Foldable hinge state (SDK 58; 2026-10-expo-release-notes)
+
+`expo-hinge` exposes the hinge angle and closed, partially open, or fully open state through `useHinge()`, `getHinge()`, and `addHingeListener()` on iOS 27.1 or later and Android 11 or later on foldables. Use hinge state for interactions such as enabling a tabletop camera shutter. [Hinge API](https://docs.expo.dev/versions/v58.0.0/sdk/hinge/)
+
+```tsx
+import { useHinge } from 'expo-hinge'
+import { Text } from 'react-native'
+
+export default function HingeStatus() {
+  const hinge = useHinge()
+  return <Text>{JSON.stringify(hinge)}</Text>
+}
+```
+
+### Safari haptics (SDK 56)
+
+`expo-haptics` now supports Safari on web.
+
+### GLB assets (SDK 56)
+
+`expo-asset` now supports GLB model assets for 3D and AR.

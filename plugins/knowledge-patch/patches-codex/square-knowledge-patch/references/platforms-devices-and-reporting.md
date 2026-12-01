@@ -1,43 +1,57 @@
 # Platforms, devices, and reporting
 
-## App Marketplace eligibility
+## Authentication and account access
 
-Since March 27, 2025, an application needs at least five active Square sellers
-before it is eligible for Square App Marketplace listing.
+### JWT access tokens (connect-api-2026)
 
-## GraphQL Labor and device entry points
+Include `"use_jwt": true` in an OAuth token request to obtain a JWT access token. Use it for authentication the same way as a standard access token. [JWT access tokens](https://developer.squareup.com/docs/oauth-api/receive-and-manage-tokens#jwt-access-tokens)
 
-Square GraphQL provides `scheduledShifts` and `timecards` for Labor data, with
-`timecards` replacing deprecated `shifts`.
+### Account access through MCP (connect-api-2025)
 
-It also provides `devices` for retrieving a seller's POS and peripheral
-devices.
+An MCP client can use the MCP Server to interact with a seller account. [MCP Server setup](https://developer.squareup.com/docs/mcp)
 
-## Devices API hardware details
+## Webhook delivery
 
-Devices API adds `DeviceType.HANDHELD` for Square Handheld and a `mac_address`
-field to both `WifiDetails` and `EthernetDetails`.
+### Webhook retries (connect-api-2025)
 
-## Square MCP server
+The April release caps delivery at 11 retry attempts within 24 hours of the event. The schedule applies to subscriptions on every API version. [Notification retries](https://developer.squareup.com/docs/webhooks/overview#notification-retries)
 
-Square provides an MCP server through which compatible AI assistants can
-control and interact with a Square account.
+## Locations and devices
 
-## Customer bank accounts
+### Location address validation (connect-api-2025)
 
-The Bank Accounts API provides `CreateBankAccount` to store a new customer bank
-account and `DisableBankAccount` to disable one.
+`Location` address fields reject emojis, control characters, and special symbols. [Address validation](https://developer.squareup.com/docs/build-basics/common-data-types/working-with-addresses#address-validation)
 
-## JWT OAuth access tokens
+### Location receipt text (Beta) (connect-api-2026)
 
-The OAuth API adds a `use_jwt` parameter for authenticating with a JSON Web
-Token. It behaves like a standard access token.
+Read `Location.custom_receipt_text` and `Location.return_policy` with `RetrieveLocation` or `ListLocations`, and set or clear them with `UpdateLocation`. Each field accepts up to 1,000 characters. [Receipt fields](https://developer.squareup.com/docs/locations-api#receipt-fields)
 
-## Reporting API
+### Device discovery and hardware fields (connect-api-2025)
 
-The Beta, cube-based Reporting API uses `GET /v1/meta` to discover views,
-cubes, measures, dimensions, and segments. Use `POST /v1/load` to run
-analytical queries. The API supports automatic joins across cubes.
+Use the GraphQL `devices` entry point to retrieve a seller's POS and peripheral devices. The Devices API recognizes `DeviceType.HANDHELD` and exposes `mac_address` on both `WifiDetails` and `EthernetDetails`.
 
-Authenticate with a personal access token or an OAuth token carrying
-`REPORTING_READ`.
+## Mobile wallets
+
+### In-app wallets in Japan (connect-api-2025)
+
+The In-App Payments SDK supports Apple Pay and Google Pay for sellers in Japan, extending both wallet methods to every supported seller region. [Digital wallet support](https://developer.squareup.com/docs/payment-card-support-by-country#digital-wallet-payments)
+
+## Team scheduling
+
+### Labor scheduling (connect-api-2025)
+
+The beta `ScheduledShift` endpoints and webhook events manage draft and published team schedules. Use `CreateScheduledShift`, `UpdateScheduledShift`, `RetrieveScheduledShift`, and `SearchScheduledShifts` to manage shifts, `PublishScheduledShift` or `BulkPublishScheduledShifts` to publish them, and GraphQL `scheduledShifts` to query drafts and scheduled shifts. [Labor scheduling](https://developer.squareup.com/docs/labor-api/scheduling)
+
+## Analytics, channels, and distribution
+
+### Reporting API (Beta) (connect-api-2026)
+
+Use `GET /v1/meta` to discover available cubes, views, measures, dimensions, and segments, then send analytical queries to `POST /v1/load` with a personal access token or an OAuth access token with `REPORTING_READ`. Views such as `Sales`, `ItemSales`, and `ModifierSales` pre-join data and filter to closed orders, while queries can combine measures from multiple cubes with automatic joins. [Reporting API](https://developer.squareup.com/docs/reporting-api)
+
+### Channels API (connect-api-2025)
+
+Use the Channels API to look up the marketing, sales, and fulfillment channels through which a seller's catalog items are sold and delivered. [Channels API reference](https://developer.squareup.com/reference/square/channels-api)
+
+### App Marketplace eligibility (connect-api-2025)
+
+As of March 27, 2025, an application needs at least five active sellers to qualify for listing in the App Marketplace. [App Marketplace](https://developer.squareup.com/docs/app-marketplace)

@@ -1,81 +1,70 @@
 # Verification and security
 
-## Legacy bundle with trusted-root verification
+## Legacy bundle verification upgrades
 
-Do not rely on the pre-v3.0.4 legacy-bundle plus trusted-root verification
-path. GHSA-whqx-f9j3-ch6m allowed an unrelated valid Rekor entry to satisfy
-verification under some conditions.
+Use v3.0.4 or newer in the v3 series when verifying legacy bundles.
+v3.0.4 fixes the legacy bundle verification path affected by
+GHSA-whqx-f9j3-ch6m. (Batch `3.1.2`.)
 
-For policy enforcement:
+Use v2.6.5 or later on the v2.6 line and v3.1.3 or later on the v3.1 line
+when verifying legacy bundles. These releases fix GHSA-fx35-mq7g-6g98.
+Verification commands in v3.1.x try to detect the bundle format
+automatically. (Batch `2.6.5-3.1.3`.)
 
-1. Detect the installed release before verification.
-2. Reject the vulnerable path instead of compensating with assumptions about
-   the Rekor entry.
-3. Upgrade the verifier and rerun verification with the intended trust
-   material.
+## Signing predicate required by verification
 
-## Unexpected public keys in legacy bundles
+In v3.1.6, a signing attestation checked by `cosign verify` must use
+`https://sigstore.dev/cosign/sign/v1` as its `predicateType`.
+(Batch `2026-11-sigstore-cosign-release-notes`.)
 
-The `2.6.5-3.1.3` batch addresses GHSA-fx35-mq7g-6g98, a verification bypass
-involving an unexpected public key in a legacy bundle. Cosign 3.1.3 fixes the
-v3 line, and 2.6.5 contains the v2 backport. Where legacy bundles remain
-accepted, use at least 3.1.3 or 2.6.5 respectively.
+## Local manifest digest verification
 
-Do not infer that a newer standardized-bundle workflow makes an unpatched
-legacy acceptance path safe. Remove legacy acceptance when possible; otherwise
-enforce the fixed release before evaluating the bundle.
+Cosign v3.1.6 checks that each local manifest it reads matches its claimed
+digest. A digest mismatch causes verification to fail.
+(Batch `2026-11-sigstore-cosign-release-notes`.)
 
-## Certificate-chain validation
+## Attestation timestamp verification
 
-Cosign 3.0.5 validates the certificate chain rather than validating only the
-leaf certificate. Wrappers and alternate verification implementations must not
-reintroduce leaf-only validation.
+In v3.1.6, Cosign gets the bytes for timestamp verification from the
+attestation payload. (Batch `2026-11-sigstore-cosign-release-notes`.)
 
-## Explicit-key offline verification
+## Case-sensitive JSON fields in legacy verification
 
-Offline verification with an explicit key does not require a trusted root.
-Keep the explicit key as the trust input for that mode rather than adding a
-trusted-root prerequisite copied from another verification path.
+The legacy verifier in v3.1.6 matches JSON field names case-sensitively.
+Use the exact field names when supplying JSON to that verifier.
+(Batch `2026-11-sigstore-cosign-release-notes`.)
 
-The deprecation of the `--offline` flag is a CLI migration concern and does not
-make all verification modes equivalent. Review the actual invocation and trust
-material together.
+## Verification key selection and identity validation
 
-## Security-key identity behavior
+Choose either a supplied verification key or a hardware security key.
+Verification rejects commands that specify both.
+(Batch `2026-10-sigstore-cosign-release-notes`.)
 
-Security-key verification skips identity validation. A successful security-key
-verification therefore does not establish that certificate identity checks
-ran. If identity is part of policy, select a verification mode that performs
-the required identity validation.
+Verification with a hardware security key skips certificate identity
+validation. (Batch `3.1.2`.)
 
-## Multiple container identities
+## Offline verification
 
-Verification can accept multiple container identities. Express the complete
-accepted set directly, confirm every identity is intended, and confirm that the
-chosen verification mode actually validates identity. Avoid composing
-independent commands whose combined acceptance semantics are unclear.
+Since v3.0.4, an explicit verification key makes the trusted root file
+optional for offline verification. The `--offline` flag was deprecated in
+v3.0.3. (Batch `3.1.2`.)
 
-## Blob-attestation parse failures
+Offline verification includes annotations when reconstructing the implied
+signature payload. (Batch `2026-10-sigstore-cosign-release-notes`.)
 
-On releases affected by GHSA-w6c6-c85g-mmv6,
-`verify-blob-attestation` can report a false positive when payload parsing
-fails. Treat every parse failure as a verification failure. Do not use an
-affected release as a policy gate even if the command reports success after a
-payload parse error.
+## Public-key digests and blob checksums
 
-## Blob checksum casing
+Cosign v3.1.3 auto-detects the default digest algorithm for public keys when
+the algorithm is left unspecified. (Batch `2.6.5-3.1.3`.)
 
-Cosign 3.1.3 compares blob file checksums without regard to letter case.
-Equivalent upper- and lower-case encodings are accepted; surrounding code
-should not reject a checksum solely because hexadecimal letter casing differs.
+`cosign verify-blob` honors a key's non-default hash algorithm when
+verifying a blob. (Batch `2026-10-sigstore-cosign-release-notes`.)
 
-## Trust-boundary checklist
+Blob checksum comparisons in v3.1.3 treat checksum strings that differ
+only in letter case as equal. (Batch `2.6.5-3.1.3`.)
 
-- Determine whether the input is a standardized or legacy bundle.
-- Enforce the fixed release when legacy bundles remain accepted.
-- Validate the full certificate chain.
-- Keep trusted-root, explicit-key, and security-key modes distinct.
-- Do not claim identity validation for security-key verification.
-- Review every accepted container identity.
-- Fail closed on blob-attestation payload parse errors.
-- Compare blob checksums independently of letter case.
+## Multi-stage Dockerfile verification
+
+Dockerfile verification skips `FROM` references to earlier build stages,
+such as `FROM build AS final` when `build` is a stage in the same Dockerfile.
+(Batch `3.1.2`.)

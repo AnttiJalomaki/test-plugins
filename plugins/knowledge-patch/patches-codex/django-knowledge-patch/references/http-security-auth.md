@@ -1,136 +1,95 @@
 # HTTP, Security, and Authentication
 
-## Negotiate response content
+## Authentication and login redirects
 
-`HttpRequest.get_preferred_type()` compares the request's `Accept` header with the media types a
-view can produce (5.2-guide). Supply candidates in server-preference order and handle `None` when
-the header permits none of them.
+### Per-view redirects with login middleware (5.1)
 
-```python
-media_type = request.get_preferred_type([
-    "text/html",
-    "application/json",
-])
-if media_type is None:
-    ...  # Return an appropriate not-acceptable response.
-```
+With `django.contrib.auth.middleware.LoginRequiredMiddleware` in `MIDDLEWARE`, set a view’s `login_url` and `redirect_field_name` through the `login_required()` decorator. The middleware runs before `LoginRequiredMixin` can apply its redirect settings.
 
-`HttpRequest.accepted_types` is ordered by client preference (since 5.2). Keep the distinction
-clear: `accepted_types` represents client ordering, while the argument order passed to
-`get_preferred_type()` expresses server preference.
+### Explicit users for login (deprecation-roadmap)
 
-## Build URLs and redirects
+Django 6.1 removes the fallback to `request.user` in `login()` and to `request.auser()` in `alogin()` when `user` is `None`. Pass the authenticated user explicitly with `login(request, user)` or `await alogin(request, user)`.
 
-`reverse()` and `reverse_lazy()` accept `query` and `fragment` (5.2-guide). Mappings supplied to
-`query` are URL-encoded, and the fragment follows the query string.
+### Remote-user middleware overrides (5.2)
+
+A `RemoteUserMiddleware` subclass with a custom `process_request()` should also override `aprocess_request()`. A synchronous-only override is deprecated.
+
+### Async authentication backend hooks (5.2)
+
+Custom authentication backends can implement `aauthenticate()` for callers of Django’s async authentication API. `RemoteUserBackend` provides `aconfigure_user()` for user configuration on its async path, and `UserManager` provides `acreate_user()` and `acreate_superuser()`.
+
+### Request-preserving redirect views (6.1)
+
+Set `RedirectView.preserve_request` to keep the request method and body when the client follows the redirect.
 
 ```python
-reverse("nebulae", query={"q": "crab neb"}, fragment="facts")
-# "/nebulae/?q=crab+neb#facts"
+from django.views.generic import RedirectView
+
+redirect_view = RedirectView.as_view(url="/orders/new/", preserve_request=True)
 ```
 
-`HttpResponseRedirect`, `HttpResponsePermanentRedirect`, and `redirect()` accept
-`preserve_request=True` (since 5.2). This selects 307 instead of 302, or 308 instead of 301, so a
-user agent reuses the request method and body.
+## Password hashing and validation
 
-`forms.URLField` assumes HTTPS for a schemeless value (since 6.0), and the transitional
-`FORMS_URLFIELD_ASSUME_HTTPS` setting is removed. `urlize` and `urlizetrunc` still assume HTTP in
-6.0; set `URLIZE_ASSUME_HTTPS = True` to opt into their later behavior, while recognizing that
-this transition setting is itself deprecated before the 7.0 switch.
+### Scrypt parallelism (5.1)
 
-## Configure Content Security Policy
+`ScryptPasswordHasher.parallelism` defaults to 5, up from 1.
 
-The 6.0-guide adds built-in CSP support. Install `ContentSecurityPolicyMiddleware` and configure
-an enforced mapping in `SECURE_CSP`, a report-only mapping in `SECURE_CSP_REPORT_ONLY`, or both.
-Use `django.utils.csp.CSP` constants for source values requiring correct quoting.
+### Password validation messages (5.2)
+
+Override `get_error_message()` in a subclass of a built-in password validator to customize its validation error.
+
+## Content Security Policy
+
+### Built-in Content Security Policy (6.0)
+
+Add `django.middleware.csp.ContentSecurityPolicyMiddleware` and configure directives in `SECURE_CSP` or `SECURE_CSP_REPORT_ONLY` for enforcement or monitoring, respectively. To use nonces in templates, enable the `django.template.context_processors.csp` context processor and include `CSP.NONCE` in the directive.
 
 ```python
 from django.utils.csp import CSP
 
 MIDDLEWARE += ["django.middleware.csp.ContentSecurityPolicyMiddleware"]
-SECURE_CSP_REPORT_ONLY = {
-    "script-src": [CSP.SELF, CSP.NONCE, CSP.STRICT_DYNAMIC],
-    "report-uri": "/csp-reports/",
-}
+SECURE_CSP = {"default-src": [CSP.SELF], "script-src": [CSP.SELF, CSP.NONCE]}
 ```
 
-Report-only mode does not collect reports by itself. Include a reporting directive and implement
-a receiver; Django does not supply one.
+### Per-view CSP overrides (6.0-guide)
 
-## Use CSP nonces safely
-
-Include `CSP.NONCE` in `script-src` or `style-src` and enable
-`django.template.context_processors.csp` to expose the lazily generated `csp_nonce`. Render it as
-`nonce="{{ csp_nonce }}"`.
-
-- Do not full-page-cache a nonce-bearing response; reuse breaks its per-request guarantee.
-- `csp_override()` and `csp_report_only_override()` replace the global policy instead of merging.
-- Passing an empty mapping to an override disables that header for the view.
-
-## Use async authentication and sessions
-
-Since 5.1, `login_required()`, `permission_required()`, and `user_passes_test()` can wrap async
-views. All built-in session engines expose `a`-prefixed async methods such as `aget()`, `akeys()`,
-and `acycle_key()`.
-
-Since 5.2, native async APIs also cover user creation, natural-key lookup, user permission checks,
-and built-in model and remote-user authentication backends. Async auth helpers use a backend's
-native async implementation when present, and `method_decorator()` can wrap async view methods.
-
-Async-capable `RemoteUserMiddleware` subclasses must implement `aprocess_request()` as well as
-`process_request()` before the 6.1 removal boundary. Pass a non-`None` user explicitly to
-`login()` and `alogin()`.
-
-## Update password administration and hashing
-
-`AdminUserCreationForm` supports creating an account with an unusable password, as does
-`AdminPasswordChangeForm` (since 5.1). `AdminSite.password_change_form` can select a custom form
-for the site's password-change view (since 6.0).
-
-PBKDF2's default iteration count progresses from 720,000 to 870,000 in 5.1, to 1,000,000 in 5.2,
-and to 1,200,000 in 6.0. `ScryptPasswordHasher.parallelism` rises from 1 to 5 in 5.1. Preserve a
-valid hasher order so successful authentication can upgrade older hashes.
-
-Exception reporting treats setting names containing `AUTH` as sensitive (since 5.2).
-
-## Integrate Django REST framework 3.16
-
-DRF 3.16 supports Django 5.1 and 5.2 and Python 3.13; its minimums are Django 4.2 and Python 3.9
-(5.2-guide). It improves generated validation for `UniqueConstraint`, including nullable fields
-and conditional constraints.
-
-`LoginRequiredMiddleware` intentionally does not enforce login on DRF API views. Configure the
-equivalent requirement through DRF's authentication and permission policy.
-
-## Construct test requests
-
-`RequestFactory`, `AsyncRequestFactory`, `Client`, and `AsyncClient` accept `query_params` for any
-HTTP method (since 5.1):
+Import `csp_override` and `csp_report_only_override` from `django.views.decorators.csp` to control a view's enforced and report-only policies, respectively. Supply a complete directive mapping to replace the corresponding global policy, or pass an empty mapping to suppress that header.
 
 ```python
-self.client.post("/items/1", query_params={"action": "delete"})
+from django.http import HttpResponse
+from django.utils.csp import CSP
+from django.views.decorators.csp import csp_override
+
+
+@csp_override({"default-src": [CSP.SELF], "img-src": [CSP.SELF, "data:"]})
+def preview(request):
+    return HttpResponse("Image preview")
 ```
 
-Use this parameter instead of manually appending an encoded query string, especially for methods
-whose request body is independent of the URL query.
+### CSP nonce generation and caching (6.0-guide)
 
-## Validate language codes and admin URLs
+Use `nonce="{{ csp_nonce }}"` on the intended script or style element to trigger Django's lazy nonce generation. Generate the HTML and CSP header together for each request and keep nonce-bearing responses out of full-page caches.
 
-As of 5.2.17, `check_for_language()` rejects language codes longer than 500 characters before its
-cached lookup. This includes codes passed through the optional `set_language()` view. Validate or
-bound user-controlled language values before relying on the view.
+### CSP violation reports (6.0-guide)
 
-Admin changelists and read-only fields validate `URLField` values with `URLValidator` before
-rendering them as links (5.2.17). Invalid values render as plain text.
+Add a reporting directive such as `"report-uri": "/csp-reports/"` to the report-only policy to have browsers send violations to that endpoint. Supply a report receiver in your application or use a monitoring service.
 
-## Account for protocol and signing changes
+## Sessions, cookies, and error reports
 
-ASGI accepts multiple `Cookie` headers in HTTP/2 requests (since 6.0). Do not write middleware
-that assumes an HTTP/2 request arrived with only one physical cookie header.
+### Cached database session writes (5.1)
 
-The 6.1 development behavior derives signed-cookie salts unambiguously by default, changing the
-framework's default signing behavior. Test existing signed-cookie workflows explicitly when
-evaluating that series rather than reproducing the former derivation in application code.
+The `cached_db` session backend catches cache write exceptions after database persistence and logs their tracebacks through the sessions logger.
 
-Multipart parser classes are customizable in the 6.1 development API. Keep custom parsing behind
-the parser extension point and test size, malformed-input, and async request behavior.
+### Signed-cookie salt derivation (6.1)
+
+Django uses an unambiguous salt derivation by default when signing and verifying cookies.
+
+### Error-report redaction (5.2)
+
+`SafeExceptionReporterFilter.hidden_settings` now treats names containing `AUTH` as sensitive and redacts their values in error reports.
+
+## Language selection
+
+### Language-code length limit (5.2.17)
+
+`check_for_language()` rejects language codes longer than 500 characters before the cached lookup, including codes submitted to `django.views.i18n.set_language()`.

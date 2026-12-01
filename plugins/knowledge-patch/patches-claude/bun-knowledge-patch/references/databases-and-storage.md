@@ -1,259 +1,496 @@
 # Databases and storage
 
-## `Bun.SQL`
+Each item identifies its source batch; version-specific behavior is kept with the relevant API.
 
-### Tagged templates and Postgres (`1.2-guide`)
+## SQL connections, authentication, and adapters
 
-`Bun.sql` began as a Postgres tagged-template client modeled on `postgres.js`.
-Interpolated values are parameterized; `sql(arrayOfObjects)` expands a multi-row
-`VALUES` list.
+### Database password environment variables (2026-10-bun-release-notes-2)
+
+`Bun.SQL` stops reading the generic `PASSWORD` variable. Use `PGPASSWORD`, `MYSQL_PASSWORD`, the connection URL, or the `password` option.
+
+### Disabling prepared statements (1.2.3)
+
+Set `prepare: false` in PostgreSQL connection options, as in `new Bun.SQL({ url: databaseUrl, prepare: false })`. This is useful with PgBouncer in transaction mode.
+
+### MySQL connections on Windows (1.2.23)
+
+The MySQL adapter in `Bun.SQL` now works on Windows.
+
+### MySQL native password authentication (1.2.22)
+
+The MySQL adapter supports `mysql_native_password`, including when the server switches authentication methods during the handshake.
+
+### MySQL TLS connections (1.2.22)
+
+Set `tls: true` in the `Bun.SQL` constructor options to connect to MySQL over TLS.
+
+### MySQL, MariaDB, and SQLite in `Bun.SQL` (1.2.21)
+
+Use a `mysql://` URL or an options object with `adapter: "mysql"`, `hostname`, `username`, `password`, and `database` for MySQL or MariaDB. For SQLite, pass `":memory:"` or a file URL such as `sqlite://path/to/db.sqlite` to the same constructor.
+
+```js
+import { SQL } from "bun";
+
+const mysql = new SQL("mysql://user:password@127.0.0.1:3306/app");
+const sqlite = new SQL(":memory:");
+console.log(await sqlite`SELECT 1 AS ok`);
+```
+
+### PostgreSQL connection retries and infinite dates (1.4-2)
+
+`Bun.sql` bounds the whole handshake with `connectionTimeout` and retries pooled connections that close before the handshake completes until that timeout elapses. PostgreSQL `date`, `timestamp`, and `timestamptz` can now decode to numeric `Infinity` or `-Infinity`, so check the type before calling `Date` methods.
+
+### PostgreSQL connections over Unix sockets (1.2.6)
+
+Set `path` in `Bun.SQL` options to a PostgreSQL socket file or its directory. For a directory, Bun appends `/.s.PGSQL.{port}`.
+
+```ts
+import { SQL } from "bun";
+
+await using sql = new SQL({
+  path: "/tmp/.s.PGSQL.5432",
+  user: "postgres",
+  database: "mydb",
+});
+await sql`SELECT 1`;
+```
+
+### PostgreSQL session settings (1.2.6)
+
+Set PostgreSQL runtime parameters such as `search_path` in the connection URL's query string or in the `connection` options object.
+
+```ts
+import { SQL } from "bun";
+
+const url = "postgres://user:pass@localhost:5432/mydb";
+await using fromUrl = new SQL(`${url}?search_path=information_schema`);
+await using fromOptions = new SQL(url, {
+  connection: { search_path: "information_schema" },
+});
+```
+
+### PostgreSQL TLS configuration (1.4-2)
+
+`Bun.sql` honors `PGSSLMODE`, with the URL's `sslmode` overriding the environment. `PGSSLMODE=require` refuses a plaintext-only server. The URL aliases `ssl` and `ssl-mode` are accepted, and `tls: { caFile }` enables certificate verification as `ca` does.
+
+### Preconnect to PostgreSQL at startup (1.2.19)
+
+Run `bun --sql-preconnect app.js` with `DATABASE_URL` set to start connecting before application code runs. If the startup attempt fails, Bun retries on the first query.
+
+### SQL authentication options (2026-10-bun-release-notes-2)
+
+PostgreSQL accepts `channelBinding: "disable" | "prefer" | "require"` for SCRAM-SHA-256-PLUS, with `"disable"` as the default and `?channel_binding=` and `PGCHANNELBINDING` as alternatives to the constructor option. PostgreSQL, MySQL, and MariaDB accept `tls.checkServerIdentity(hostname, cert)` to replace the hostname check, upgrading modes weaker than `verify-ca` to `verify-full`.
+
+### SQL connection reuse on hot reload (2026-10-bun-release-notes-2)
+
+With `bun --hot`, creating a PostgreSQL or MySQL `SQL` client with the same settings after a reload reuses the existing connections.
+
+### SQL connection URL parameters (2026-10-bun-release-notes-2)
+
+PostgreSQL and MySQL accept `connect_timeout`, `idle_timeout`, `max_lifetime`, and `max` in the connection URL. PostgreSQL also reads libpq URL parameters `host`, `port`, `user`, `password`, `dbname`, `sslrootcert`, `sslcert`, `sslkey`, and `sslpassword` and the environment variables `PGAPPNAME`, `PGOPTIONS`, and `PGCONNECT_TIMEOUT`.
+
+### SQL error types (1.2.21)
+
+Use `instanceof Bun.SQL.SQLError` to catch errors across adapters, or check `Bun.SQL.PostgresError`, `Bun.SQL.SQLiteError`, or `Bun.SQL.MySQLError` for a specific adapter.
+
+## SQL queries, parameters, and results
+
+### Binary MySQL column values (1.3.6)
+
+The `Bun.SQL` MySQL driver returns `Buffer` values for `BINARY`, `VARBINARY`, and `BLOB` columns.
+
+### Binary PostgreSQL results (1.2.4)
+
+Bun's PostgreSQL client now handles `bytea` columns and recognizes custom type OIDs when decoding binary query results.
+
+### Bind typed PostgreSQL arrays (1.2.23)
+
+Bind `sql.array(values, elementType)` in a tagged query or use it as a field value in a `sql({...})` update. Pass the PostgreSQL element type, such as `TEXT` or `JSONB`.
+
+```js
+import { sql } from "bun";
+
+await sql`SELECT ${sql.array(["admin", "user"], "TEXT")} AS roles`;
+```
+
+### Bulk inserts with the built-in PostgreSQL client (1.2-guide)
+
+The `sql` export from `bun` accepts an array of row objects as a helper inside a tagged query. For example, ``await sql`INSERT INTO users (name, age) VALUES ${sql([{ name: "Alice", age: 25 }])}` `` inserts a row with bound values.
+
+### Columns in bulk SQL inserts (1.3.6)
+
+The bulk `INSERT` helper takes columns from all input rows. In `sql([{ name: "a" }, { name: "b", note: "second" }])`, the insert includes `note` even though the first row omits it.
+
+### Composable SQL fragments (1.2.3)
+
+Interpolate a tagged query fragment into another tagged query to compose clauses and preserve parameter bindings. Use `sql(column)` inside a fragment to quote a dynamic identifier.
 
 ```ts
 import { sql } from "bun";
 
-await sql`INSERT INTO users (name, age) VALUES ${sql([{ name: "Alice", age: 25 }])}`;
-const rows = await sql`SELECT * FROM users WHERE age >= ${65}`;
+const orderBy = (column: string) => sql`ORDER BY ${sql(column)} DESC`;
+const posts = await sql`SELECT * FROM posts WHERE author_id = ${42} ${orderBy("created_at")}`;
 ```
 
-### Safe composition and query modes (`1.2.3`)
+### Direct PostgreSQL array bindings (2026-10-bun-release-notes-2)
 
-- Calling `sql("query")` as a plain function throws
-  `ERR_POSTGRES_NOT_TAGGED_CALL`; use a tagged template or
-  `sql.unsafe(query)`.
-- `.simple()` uses the simple query protocol for multiple statements and does
-  not allow parameters.
-- `new SQL({ prepare: false })` disables prepared statements for PgBouncer
-  transaction mode.
-- Nested template fragments compose for conditional clauses.
-- Postgres array columns decode to JavaScript arrays with `null` elements.
-- Binary-format `numeric` always decodes as a string.
+Interpolate a JavaScript array or `Int32Array` directly when a PostgreSQL parameter expects a built-in array type. Plain arrays may contain `null` elements or be multidimensional, as in `` await Bun.sql`SELECT ${[[1, null], [2, 3]]}::int[][]` ``.
 
-### Object and array helpers (`1.2.5`, `1.2.23`, `1.3-guide`)
+### Dynamic SQL columns and `IN` lists (1.2.5)
 
-`sql(obj, ...columns)` builds insert column lists or update `SET` clauses.
-Passing an array builds `WHERE IN`; passing objects plus a column plucks that
-field. `sql.array(values, type)` binds a typed Postgres array and composes inside
-object notation.
+Pass column names as rest arguments to `sql(row, ...columns)` to build an `INSERT` or `UPDATE` fragment from selected fields. In an update, `sql(row)` uses every key in the object. For `IN`, pass an array of values or select a key from an array of objects.
 
 ```ts
+import { sql } from "bun";
+
+const user = { id: 1, name: "Alice", email: "alice@example.com" };
 await sql`INSERT INTO users ${sql(user, "name", "email")}`;
-await sql`UPDATE users SET ${sql(user)} WHERE id = ${user.id}`;
+await sql`UPDATE users SET ${sql(user, "name", "email")} WHERE id = ${user.id}`;
 await sql`SELECT * FROM users WHERE id IN ${sql([1, 2, 3])}`;
-await sql`UPDATE users SET ${sql({ roles: sql.array(["mod"], "TEXT") })}`;
+await sql`SELECT * FROM users WHERE id IN ${sql([user], "id")}`;
 ```
 
-Keys whose value is `undefined` are omitted rather than inserted as `NULL`.
-If every value is `undefined`, the helper throws `SyntaxError`.
+### Explicit JSON SQL parameters (2026-10-bun-release-notes-2)
 
-### Connections and pipelining (`1.2.6`, `1.2.11`, `1.2.19`)
+Use `sql.json(value)` to bind a JSON value, including scalar values. For example, `sql.json(null)` binds JSON `null`.
 
-- `new SQL({ path })` accepts a Unix socket file or directory; a directory gets
-  `/.s.PGSQL.{port}` appended.
-- Postgres runtime settings can come from URL query parameters or a
-  `connection` object.
-- `sql.flush()` pushes pending pipelined queries.
-- Pipelining is automatic. `.execute()` eagerly starts a query so several can
-  be awaited together.
-- `--sql-preconnect` reads `DATABASE_URL` and opens during startup. Failure is
-  non-fatal and is retried on the first query.
+### Explicit PostgreSQL flush (1.2.11)
 
-### MySQL/MariaDB and SQLite adapters (`1.2.21`)
+Bun's PostgreSQL client now exposes `sql.flush()` to explicitly flush the connection.
 
-`Bun.SQL` selects Postgres, MySQL/MariaDB, or SQLite from `adapter` or the URL.
-SQLite accepts `:memory:` and `sqlite://...`; `.all()` is available, and
-`SQL.values(rowArrays)` expands a multi-row list. Errors support `instanceof`
-through `PostgresError`, `SQLiteError`, `MySQLError`, and shared `SQLError`.
+### Invalid JSON in SQL results (1.3.6)
 
-```ts
-const mysql = new Bun.SQL("mysql://user:pass@127.0.0.1:3306/db");
-const sqlite = new Bun.SQL(":memory:");
-await sqlite`INSERT INTO users (name) VALUES ${Bun.SQL.values([["A"], ["B"]])}`;
+A JSON parsing failure in a SQL column such as PostgreSQL `JSON` or `JSONB` raises `SyntaxError`.
+
+### Multi-statement PostgreSQL queries (1.2.3)
+
+Call `.simple()` on a tagged query to execute multiple parameter-free statements in one round trip, as in ``await sql`SELECT 1; SELECT 2;`.simple()``.
+
+### MySQL column types (1.2.22)
+
+`INT`, `TINYINT`, and `MEDIUMINT` decode to JavaScript numbers, while `BIT(1)` decodes to a boolean. With the binary protocol, wider `BIT` columns decode to numbers.
+
+### MySQL matched row counts (2026-10-bun-release-notes-2)
+
+Set `foundRows: true` or add `?foundRows=true` to a MySQL or MariaDB URL to make `affectedRows` count rows matched by an `UPDATE`, including rows whose values stayed the same.
+
+### MySQL write result metadata (1.2.22)
+
+MySQL write results expose `affectedRows`. An `INSERT` result also exposes the generated ID as `lastInsertRowid`.
+
+### PostgreSQL array results (1.2.3)
+
+PostgreSQL arrays of integers, text, dates, and timestamps are returned as JavaScript arrays that preserve SQL `NULL` elements as `null`. For example, `SELECT ARRAY[1, NULL]::integer[]` yields `[1, null]` as the column value.
+
+### PostgreSQL binary numeric results (1.2.3)
+
+Binary PostgreSQL `numeric` values are decoded as strings. For example, `SELECT 1.23::numeric` yields `"1.23"` as the column value.
+
+### PostgreSQL binary time columns (1.2.22)
+
+The PostgreSQL adapter now decodes `TIME` and `TIMETZ` columns when using the binary protocol.
+
+### PostgreSQL COPY streams (2026-10-bun-release-notes-2)
+
+Use `query.writable()` with `COPY ... FROM STDIN` and `query.readable()` with `COPY ... TO STDOUT` to transfer data as Web Streams with backpressure. Executing these statements as plain queries rejects with `ERR_POSTGRES_COPY_NOT_SUPPORTED`.
+
+```js
+const stream = await Bun.sql`COPY (SELECT 1) TO STDOUT`.readable();
+await Bun.write(Bun.stdout, stream);
 ```
 
-### Adapter result and binary changes (`1.2.22`, `1.3.6`)
+### PostgreSQL date style (1.4-4)
 
-- MySQL results expose `affectedRows` and `lastInsertRowid`, and the adapter
-  accepts the same `tls` option as Postgres.
-- MySQL `TINYINT` decodes to `number`; `BIT(1)` decodes to `boolean`.
-- MySQL `BINARY`, `VARBINARY`, and `BLOB` decode to `Buffer`, not UTF-8 text.
-- Bulk `sql([...])` collects columns from every object, preventing later-only
-  keys from being dropped.
+`Bun.sql` sets `DateStyle=ISO` on PostgreSQL connections so date decoding is consistent across servers with different defaults.
 
-### Errors and parameter limits (`1.3.11`)
+### PostgreSQL parameter and decoding errors (2026-10-bun-release-notes-1)
 
-A Postgres query over 65,535 parameters throws `PostgresError` with code
-`ERR_POSTGRES_TOO_MANY_PARAMETERS` instead of panicking.
+In `Bun.SQL`, PostgreSQL `bytea` bindings now reject arrays of numbers, plain objects, and dates with a `TypeError`. A parameter encoding or result decoding error rejects only the affected query.
 
-### Decoding and named parameters (`1.4-2`)
+### PostgreSQL parameter limit (1.3.11)
 
-- MySQL `DATETIME`/`TIMESTAMP` and Postgres timestamps read through `.simple()`
-  decode as UTC; remove manual timezone correction.
-- MariaDB 10.5+ JSON columns and JSON function results decode to parsed values.
-- Postgres `date`/`timestamp` infinity becomes numeric `Infinity`.
-- `PGSSLMODE` is honored unless URL `sslmode` overrides it.
-- `connectionTimeout` covers the whole handshake.
-- SQLite `sql.unsafe()` and `sql.file()` accept named parameter objects for
-  `:name`, `$name`, or `@name`. Keys retain prefixes unless the connection is
-  `strict: true`.
+Queries with more than 65,535 bound parameters now throw `PostgresError` with code `ERR_POSTGRES_TOO_MANY_PARAMETERS`. Split bulk writes into batches that fit the limit.
 
-## `bun:sqlite`
+### PostgreSQL query cancellation (2026-10-bun-release-notes-2)
 
-### Strictness, integers, iteration, and disposal (`1.2-guide`)
+On PostgreSQL, `query.cancel()` asks the server to cancel an in-flight query, and the query promise rejects with the server error. In-flight MySQL and MariaDB queries still run to completion, and cancelling an unsent query rejects with `ERR_POSTGRES_QUERY_CANCELLED`, `ERR_MYSQL_QUERY_CANCELLED`, or `ERR_SQLITE_QUERY_CANCELLED`.
 
-```ts
-const db = new Database(":memory:", { strict: true, safeIntegers: true });
-const q = db.query("SELECT * FROM tweets").as(Tweet);
-for (const row of q.iterate()) {}
-const { changes, lastInsertRowid } = db.run("INSERT INTO users VALUES (1,'a')");
+### PostgreSQL transaction rollback (2026-10-bun-release-notes-1)
+
+If a `sql.begin()` callback catches a failed query and PostgreSQL rolls back the transaction when Bun tries to commit, `sql.begin()` now rejects with `ERR_POSTGRES_COMMIT_ROLLED_BACK`.
+
+### SQL column name transforms (2026-10-bun-release-notes-2)
+
+Pass `{ column: Bun.SQL.camel }` as a connection option to map result names and names supplied to `sql()` helpers in both directions. Use `SQL.toCamel` for results alone, `SQL.fromCamel` for helper inputs alone, the equivalent Pascal or kebab variants, or custom functions in `{ column: { from, to } }`.
+
+### SQL result metadata (2026-10-bun-release-notes-2)
+
+On PostgreSQL, MySQL, and MariaDB, results expose `result.columns` and `result.statement`, and the server-reported column type can distinguish values that decode to the same JavaScript shape. On PostgreSQL and SQLite, `affectedRows` now counts written rows and is zero for a `SELECT`.
+
+### SQL template literal transpilation (2026-10-bun-release-notes-2)
+
+Babel and SWC loose-mode output for `sql` tagged templates now throws `TypeError`. Disable loose mode for template literals when compiling those queries.
+
+### SQL timestamp and JSON decoding (1.4-2)
+
+`Bun.sql` interprets MySQL `DATETIME` and `TIMESTAMP` and PostgreSQL `timestamp` read via `.simple()` as UTC. Remove manual time-zone corrections. On MariaDB 10.5 and newer, `JSON` columns and JSON function results are decoded, so remove manual `JSON.parse()` calls on them.
+
+### Tagged SQL and raw queries (1.2.3)
+
+Calling `sql(query)` with a plain query string throws `ERR_POSTGRES_NOT_TAGGED_CALL`. Use a tagged template for bound values or call `sql.unsafe(query)` explicitly for raw SQL.
+
+### TypeScript overloads for SQL column selection (1.2.13)
+
+The `sql()` helper's TypeScript declarations now accept explicit column names for both a single row object and an array of row objects.
+
+### Undefined fields in SQL object helpers (1.3-guide)
+
+`sql({...})` omits fields whose value is `undefined` and throws a `SyntaxError` if every field is omitted. Pass `null` to write SQL `NULL`.
+
+```js
+await sql`UPDATE users SET ${sql({ nickname: null, display_name: undefined })} WHERE id = ${userId}`;
 ```
 
-- `strict` lets parameters omit `$`/`@`/`:` and errors on missing values.
-- `safeIntegers` returns 64-bit integers as `BigInt`; statements can enable it
-  per query.
-- `.as(Class)` sets the prototype with `Object.create()` semantics; it does not
-  run constructors, field initializers, or private fields.
-- Statements are iterable and both statements and databases support `using`.
+## SQLite statements, functions, and compatibility
 
-### Construction and introspection (`1.2.6`, `1.2.10`, `1.2.17`)
+### Closing SQLite statements (1.4-2)
 
-- `Database.deserialize(data, options)` accepts constructor settings such as
-  `readonly`, `strict`, and `safeIntegers`.
-- `customSQLiteBinary` selects a shared SQLite library per database.
-- After execution, `Statement.declaredTypes` reports schema types and
-  `columnTypes` reports types derived from the first result row. Expressions or
-  computed columns have `null` declared type.
+`bun:sqlite` `db.close()` finalizes all statements created by `db.query()`, including uncached statements. Statements from `db.prepare()` remain usable until finalized. Pass `db.close(true)` to finalize those too.
 
-### Versions, typing, and failure behavior (`1.2.18`, `1.2.20`, `1.3.2`, `1.3.14`, `1.4-2`, `1.4-4`)
+### Lossless SQLite integers (1.2-guide)
 
-- The bundled engine moved to SQLite 3.50.2 and later 3.53.0.
-- `db.transaction()` infers its callback return type.
-- Importing `better-sqlite3` fails with a readable recommendation to use
-  `bun:sqlite` instead of crashing in `dlopen`.
-- `db.close()` finalizes all `db.query()` statements; `db.close(true)` also
-  finalizes statements from `db.prepare()`.
-- Syntax errors and unknown tables/columns set `error.code` to
-  `SQLITE_ERROR`.
+Use `new Database(":memory:", { safeIntegers: true })` or `db.query("SELECT id FROM users").safeIntegers(true)` to return SQLite integers as `bigint` and preserve 64-bit values.
 
-## S3
+### SQLite authorizer callbacks for defaults (2026-11-bun-release-notes)
 
-### Client and file handles (`1.2-guide`)
+With SQLite 3.54, `setAuthorizer()` also receives authorization requests for function calls in column `DEFAULT` expressions.
 
-`Bun.s3` is a default `S3Client` configured from `AWS_ACCESS_KEY_ID` and
-`AWS_SECRET_ACCESS_KEY`. `s3.file()` is a lazy Blob-compatible handle supporting
-`text`, `json`, `arrayBuffer`, `stream`, stat, delete, and presigned URLs.
-Writes accept strings, typed arrays, Blob, or Response. `writer()` performs
-multipart upload for large files.
+### SQLite backups and native libraries (nodejs-compatibility)
 
-```ts
-const file = Bun.s3.file("folder/data.json");
-await file.write('{"ok":true}');
-await file.text();
-const url = Bun.s3.presign("key", { expiresIn: 3600, acl: "public-read" });
+`node:sqlite`'s `backup()` blocks the event loop, and binary database paths must be valid UTF-8. On macOS, call `require("bun:sqlite").Database.setCustomSQLite(path)` before opening the database if you need extension loading or the system library lacks the session and changeset APIs.
+
+### SQLite class mapping (1.2-guide)
+
+`db.query("SELECT * FROM users").as(User)` assigns each row to an object with `User.prototype`. Getters and methods are available, while constructors, field initializers, and private fields are bypassed. Iterate over the statement directly to consume rows one at a time.
+
+### SQLite column names in schema migrations (2026-11-bun-release-notes)
+
+Bun 1.4.5 upgrades its bundled SQLite to 3.54.1. With SQLite 3.54, `ALTER TABLE` rejects attempts to add, rename, or drop columns named `rowid`, `oid`, or `_rowid_`.
+
+### SQLite compatibility APIs (1.4-3)
+
+`node:sqlite` supports sessions and changesets, user-defined scalar, aggregate, and window functions, and an authorizer callback. Read `process.versions.sqlite` for the runtime version. On macOS, feature availability depends on the system SQLite library.
+
+### SQLite deserialization options (1.2.6)
+
+`Database.deserialize(bytes, { readonly: true, strict: true, safeIntegers: true })` applies database options when opening serialized bytes in `bun:sqlite`.
+
+### SQLite library versions and platform selection (1.2.4, 1.3.3, 1.3.4, 1.3.6, 1.3.14)
+
+Bun uses the system-provided SQLite by default on macOS. Run `SELECT sqlite_version()` through `bun:sqlite` to check the version your application uses.
+
+Bundled SQLite versions: 3.49.1 (1.2.4), 3.51.0 (1.3.3), 3.51.1 (1.3.4), 3.51.2 (1.3.6), and 3.53.0 (1.3.14).
+
+### SQLite named parameters (1.4-2)
+
+On a SQLite connection, pass an object to `sql.unsafe()` or `sql.file()` for `:name`, `$name`, or `@name` placeholders. In the default mode, keep the prefix as in `await sql.unsafe("SELECT :id AS id", { ":id": 1 })`. With `strict: true`, use `{ id: 1 }`.
+
+### SQLite statement column types (1.2.17)
+
+After `stmt.get()` populates a `bun:sqlite` statement, `stmt.declaredTypes` reports schema types and uses `null` for computed columns. `stmt.columnTypes` reports the types of the values in the first result row.
+
+```js
+import { Database } from "bun:sqlite";
+
+const db = new Database(":memory:");
+db.run("CREATE TABLE users (id INTEGER)");
+db.run("INSERT INTO users VALUES (1)");
+const stmt = db.query("SELECT id, id + 1 AS next_id FROM users");
+stmt.get();
+console.log(stmt.declaredTypes); // ["INTEGER", null]
+console.log(stmt.columnTypes); // ["INTEGER", "INTEGER"]
 ```
 
-`Bun.file("s3://...")` and S3 URL `fetch()` PUT/DELETE work. Returning
-`new Response(s3.file(...))` from `Bun.serve` produces a 302 presigned redirect
-rather than proxying bytes. A custom `S3Client` can set credentials, region,
-endpoint, and bucket.
+### SQLite transaction type inference (1.2.20)
 
-### Storage class and addressing (`1.2.1`, `1.2.3`)
+In `bun:sqlite`, `db.transaction()` infers the returned function's parameter and return types from the transaction callback.
 
-- S3 operations accept `storageClass`, which is signed into a presigned URL as
-  `x-amz-storage-class`; one supported value is `GLACIER_IR`.
-- `virtualHostedStyle: true` places the bucket in the hostname for compatible
-  services.
+### SQLite update hooks and statement metadata (2026-10-bun-release-notes-2)
 
-### Listing and multipart backpressure (`1.2.9`, `1.2.18`)
+`bun:sqlite` adds update hooks, `stmt.reader` for statements that return rows, and `stmt.readonly` for statements that make no direct changes. Libraries can check `db[Symbol.for("sqlite-type")] === "bun:sqlite"` to identify a Bun database.
 
-`client.list()` exposes ListObjectsV2 with camel-cased options/results and
-continuation tokens. Multipart writer `flush()` returns a promise that resolves
-when the current part uploads and therefore provides backpressure.
+### SQLite user-defined functions (2026-10-bun-release-notes-2)
 
-### Request and response metadata (`1.3.6`, `1.3.7`, `1.4-2`)
+`bun:sqlite` supports scalar and aggregate functions with `varargs`, `deterministic`, `directOnly`, and `safeIntegers` options, and supplying `inverse` makes an aggregate usable as a window function. Errors thrown by a function reach the `get()`, `all()`, or `run()` that invoked it.
 
-- Operations accept `requestPayer: true` for Requester Pays buckets.
-- `presign()` applies `contentDisposition` and `type` via the corresponding
-  response query parameters.
-- Upload methods accept `contentEncoding`; `S3Client` accepts `requestPayer`
-  globally or per operation, and write/writer accept both
-  `contentDisposition` and `contentEncoding`.
+### Strict SQLite bindings (1.2-guide)
+
+With `new Database(":memory:", { strict: true })` from `bun:sqlite`, bind `$message` with `db.query("SELECT $message").get({ message: "hello" })`. Missing named parameters throw.
 
 ## Redis and Valkey
 
-### Built-in client (`1.2.9`, `1.2.10`)
+### Binary Redis values (1.2.13)
 
-`Bun.redis` is the default `RedisClient` configured by `REDIS_URL`. It was
-experimental when introduced, exposed about 66 commands as methods, and routes
-others through `send(command, args)`. Idle timeout defaults to `0`, meaning no
-idle close.
+Use `RedisClient#getBuffer()` to read a Redis value as a `Uint8Array`. A missing key returns `null`.
 
-```ts
-await Bun.redis.set("foo", "bar", "EX", 10);
-const value = await Bun.redis.get("foo");
+```js
+import { redis } from "bun";
+const bytes = await redis.getBuffer("avatar");
 ```
 
-### Binary values and URL handling (`1.2.13`, `1.2.22`, `1.3.1`)
+### Built-in Redis and Valkey client (1.2.9)
 
-- `getBuffer()` returns `Uint8Array | null` without string decoding.
-- A database number in `redis://host:port/2` is honored.
-- Constructing with an invalid URL throws instead of silently falling back to
-  localhost.
+The experimental `redis` export from `bun` reads `REDIS_URL`. Construct a `RedisClient` to specify another connection URL, and use `send(command, args)` for commands without a dedicated method.
 
-### Pub/sub and connection duplication (`1.2.23`, `1.3-guide`)
+```js
+import { redis, RedisClient } from "bun";
 
-Use `connect()`, `subscribe(channel, callback)`, and `publish()`. Subscriber
-callbacks receive `(message, channel)`, in that order. A subscribed connection
-cannot publish; use `RedisClient.duplicate()` for a separate connection.
+await redis.set("greeting", "hello", "EX", 10);
+console.log(await redis.send("TTL", ["greeting"]));
 
-### TLS (`1.4-2`)
-
-A `rediss://` client verifies the certificate against the URL host and rejects
-the first command on mismatch.
-
-## Credentials, archives, and media
-
-### OS credential storage (`1.2.21`)
-
-`Bun.secrets.set/get/delete` are async and use macOS Keychain Services, Linux
-`libsecret`, or Windows Credential Manager.
-
-```ts
-await Bun.secrets.set({ service: "my-cli", name: "token", value: "secret" });
-const token = await Bun.secrets.get({ service: "my-cli", name: "token" });
-await Bun.secrets.delete({ service: "my-cli", name: "token" });
+const cache = new RedisClient("redis://localhost:6379");
+console.log(await cache.get("greeting"));
 ```
 
-### Tar archives (`1.3.6`)
+### Redis database selection (1.2.22)
 
-`Bun.Archive` builds a tar from a path-to-content map or reads archive bytes.
-It supports `blob()`, `bytes()`, filtered `files()`, extraction, gzip levels
-1–12, worker-pool processing, direct `Bun.write()`, and S3 destinations.
+Put the database number in the connection URL path, as in `new Bun.RedisClient("redis://localhost:6379/2")`, to select that database automatically.
 
-```ts
-const archive = new Bun.Archive({ "hello.txt": "hello" }, {
-  compress: "gzip",
-  level: 12,
+### Redis database URL validation (1.4-update-2)
+
+`new Bun.RedisClient(url)` throws when the path is present and contains an invalid database number. Check configuration that previously relied on a malformed path falling back to database `0`.
+
+### Redis deletion types for multiple keys (1.2.16)
+
+The TypeScript declaration for `RedisClient#del()` accepts one or more keys, as in `await client.del("key1", "key2")`.
+
+### Redis idle timeout (1.2.10)
+
+The Redis client now defaults to an idle timeout of `0`, which disables automatic closure due to inactivity.
+
+### Redis Pub/Sub (1.2.23)
+
+Subscribe to a channel with `subscribe(channel, (message, channel) => ...)` and send messages with `publish(channel, message)` from a separate client.
+
+```js
+import { RedisClient } from "bun";
+
+const subscriber = new RedisClient("redis://localhost:6379");
+const publisher = new RedisClient("redis://localhost:6379");
+await subscriber.connect();
+await publisher.connect();
+await subscriber.subscribe("events", (message, channel) => console.log(channel, message));
+await publisher.publish("events", "ready");
+```
+
+### Redis reconnection (1.3.14)
+
+Call `client.connect()` on an existing `Bun.RedisClient` to reconnect after `close()`, a fatal socket error, or exhausted retries.
+
+### Redis TLS hostname verification (1.3.14)
+
+With `rejectUnauthorized: true`, `Bun.RedisClient` rejects untrusted certificates and reports hostname mismatches as `ERR_TLS_CERT_ALTNAME_INVALID`.
+
+## S3 objects and transfers
+
+### Listing S3 objects (1.2.9)
+
+With S3 credentials configured, use `S3Client.list()` for `ListObjectsV2`. Filter keys with `prefix`, set the page size with `maxKeys`, and pass `nextContinuationToken` as `continuationToken` to fetch the next page.
+
+```js
+const client = new Bun.S3Client({ region: "us-west-2" });
+const options = { bucket: "my-bucket", prefix: "uploads/", maxKeys: 100 };
+let continuationToken;
+
+do {
+  const page = await client.list({ ...options, continuationToken });
+  for (const { key, size } of page.contents ?? []) {
+    console.log(key, size);
+  }
+  continuationToken = page.nextContinuationToken;
+} while (continuationToken);
+```
+
+### Multipart S3 uploads (1.2-guide)
+
+Use `const writer = s3.file("logs/archive.txt").writer()` to start a multipart upload. Write chunks with `writer.write(chunk)` and await `writer.end()` to complete the upload.
+
+### Presigned S3 download headers (1.3.7)
+
+`S3File.presign()` includes `contentDisposition` and `type` as `response-content-disposition` and `response-content-type` query parameters for the download response.
+
+```js
+const url = Bun.s3.file("report.pdf").presign({
+  method: "GET",
+  contentDisposition: 'attachment; filename="report.pdf"',
+  type: "application/pdf",
 });
-await Bun.write("s3://bucket/archive.tar.gz", archive);
 ```
 
-### Image processing (`1.3.14`)
+### S3 listing checksum field (1.4-update-2)
 
-`Bun.Image`, `Bun.file(path).image()`, and `blob.image()` form a chainable
-decode/transform/encode pipeline. Inputs include paths, buffers, typed arrays,
-Blob/BunFile/S3File, and data URLs. Transforms include resize, rotate, flip,
-flop, and modulation; outputs include JPEG, PNG, WebP, HEIC, AVIF, bytes,
-buffers, blobs, Base64/data URLs, placeholders, metadata, and file writes.
+Read `checksumAlgorithm` on `S3Client.list()` entries. The old `checksumAlgorithme` spelling remains readable, but it no longer appears in `Object.keys()` or serialized JSON.
 
-Image objects are valid response bodies with automatic content type. Work other
-than metadata runs off the main thread. JPEG/PNG/WebP/GIF/BMP work everywhere;
-TIFF, HEIC and AVIF are unavailable on Linux. Resize filters include sharp's
-named filters plus `mks2013` and `mks2021`.
+### S3 Requester Pays (1.3.6)
 
-## Data formats tied to storage
+Set `requestPayer: true` for a Requester Pays bucket to accept the requester charges. The option applies to reads, writes, stat calls, and multipart uploads.
 
-Native YAML import and `Bun.YAML.parse()` arrived in `1.2.21`; stringify and
-binary/Blob parsing followed in `1.2.22`. YAML parsing throws `SyntaxError` on
-invalid input (`1.2.23`), follows YAML 1.2 boolean rules and quotes strings
-ending in a colon (`1.3.5`), and rejects NUL input (`1.4-2`). For the full set
-of JSONC, JSON5, JSONL, XML and TOML behavior, see the runtime reference.
+```ts
+import { s3 } from "bun";
+const file = s3.file("data.csv", { bucket: "requester-pays-bucket", requestPayer: true });
+const text = await file.text();
+```
+
+### S3 response redirects (1.2-guide)
+
+Returning `new Response(s3.file("assets/logo.png"))` from `Bun.serve()` sends a 302 redirect to a presigned object URL. For direct object operations, `Bun.file("s3://folder/logo.png")` returns a file handle and `fetch()` accepts `s3://` URLs with `GET`, `PUT`, and `DELETE`.
+
+### S3 storage classes (1.2.1)
+
+Pass `storageClass` when presigning an object URL to include its class as the `x-amz-storage-class` query parameter.
+
+```ts
+const url = Bun.s3.file("archive.tar").presign({
+  expiresIn: 10,
+  storageClass: "GLACIER_IR",
+});
+```
+
+### S3 upload content disposition (1.3.5)
+
+Set `contentDisposition` in `s3.file()` or `s3.write()` options to store the `Content-Disposition` header with an S3 upload. This also applies to multipart and streaming uploads.
+
+```ts
+import { s3 } from "bun";
+
+await s3.write("report.txt", "Quarterly report", {
+  contentDisposition: 'attachment; filename="quarterly-report.txt"',
+});
+```
+
+### S3 upload content encoding (1.3.7)
+
+Pass `contentEncoding` to an S3 file's `write()` or `writer()` when uploading bytes that are already compressed, as in `await file.write(compressedBytes, { contentEncoding: "gzip" })`. The option sets the object's `Content-Encoding` metadata.
+
+### Trailing slashes in S3 presigned URLs (1.2.6)
+
+`Bun.s3` presigning now removes trailing slashes from paths when generating signed URLs.
+
+### Virtual-hosted S3 endpoints (1.2.3)
+
+Set `virtualHostedStyle: true` on `S3Client` to address a bucket by hostname. Supply `bucket: "my-bucket"` or an explicit bucket hostname such as `endpoint: "https://my-bucket.s3.us-east-1.amazonaws.com"` together with the flag.
+
+## Native databases and credential storage
+
+### OS credential storage (1.2.21)
+
+`Bun.secrets` stores credentials in macOS Keychain, Linux's keyring via `libsecret`, or Windows Credential Manager. Its asynchronous `set`, `get`, and `delete` methods identify records by `service` and `name`.
+
+```js
+import { secrets } from "bun";
+
+const entry = { service: "my-cli", name: "api-token" };
+await secrets.set({ ...entry, value: "example-token" });
+const token = await secrets.get(entry);
+await secrets.delete(entry);
+```

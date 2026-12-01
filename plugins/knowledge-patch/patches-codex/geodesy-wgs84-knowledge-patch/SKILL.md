@@ -8,172 +8,195 @@ metadata:
 ---
 
 
-# Geodesy / WGS 84 Knowledge Patch
+# Geodesy / WGS 84
 
-## Use this patch
-
-Before transforming or comparing coordinates, identify all of the following:
-
-- Reference frame or datum realization, not only the label “WGS 84”, “ITRF”, or “ETRS89”.
-- Coordinate epoch and parameter reference epoch for dynamic frames.
-- Coordinate type, axis order, units, and dimensionality.
-- Ellipsoidal, orthometric, dynamic, normal-orthometric, or tidal height semantics.
-- Required accuracy, area of use, grid availability, and acceptable fallback behavior.
-
-Then load the relevant reference below. Preserve explicit directions, signs, epochs, and units when transcribing transformation parameters.
+Load this skill for coordinate conversions, reference-frame and datum transforms,
+geodesic calculations, projections, grid references, or vertical heights involving
+WGS 84, PROJ, pyproj, GeographicLib, JavaScript geodesy, or GEOTRANS.
+Use the topic references for complete formulas, examples, and product conditions.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Reference frames and datums](references/reference-frames-and-datums.md) | WGS 84 (G2296), ITRF2020-u2024, ETRS89, GPS, GLONASS, Galileo, BeiDou |
-| [Helmert and datum transformations](references/helmert-and-datum-transformations.md) | PROJ Helmert conventions, kinematic parameters, NGS/HTDP parameters, Molodensky, Molodensky-Badekas, regression transforms |
-| [Cartesian and local coordinates](references/cartesian-and-local-coordinates.md) | ECEF inverse conversion, fixed-origin ENU, PROJ topocentric operations |
-| [Ellipsoidal geodesics](references/ellipsoidal-geodesics.md) | Vincenty direct/inverse methods, antipodal failures, GeographicLib, spherical and rhumb caveats |
-| [Projections and grid references](references/projections-and-grid-references.md) | UTM and Transverse Mercator, Krüger series, convergence and scale, MGRS, South African Lo, OS grid |
-| [Vertical datums and geoids](references/vertical-datums-and-geoids.md) | EGM2008, geoid grids, NAVD 88, NGVD 29, tidal datums, IGLD 85 |
-| [PROJ pipelines and operation selection](references/proj-pipelines-and-operations.md) | Pipelines, grids, 4D operations, CRS operation selection, coordinate metadata, projection and deformation operations |
-| [PROJ deployment and compatibility](references/proj-deployment-and-compatibility.md) | EPSG database rollback, resource embedding and lookup, networking, CLI/API changes, build breaks |
-| [pyproj CRS and transformers](references/pyproj-crs-and-transformers.md) | CF/WKT/PROJJSON, dimensional promotion, compound and bound CRSs, transformer selection, errors and streaming |
-| [Library-specific behavior](references/library-specific-behavior.md) | GeographicLib C++/Python scope and Movable Type modules, reference frames, n-vectors, DMS formatting |
+| [Cartesian and Local Coordinates](references/cartesian-and-local-coordinates.md) | Olson, Bowring, Ferrari, polar height, fixed ENU, NED, topocentric conversion |
+| [Ellipsoidal Geodesics](references/ellipsoidal-geodesics.md) | Vincenty formulas, convergence, singularities, JavaScript height and result behavior |
+| [Helmert and Datum Transformations](references/helmert-and-datum-transformations.md) | Parameter units, rotation conventions, NGS tables, regional operations, regression shifts |
+| [Library-Specific Behavior](references/library-specific-behavior.md) | DMS, spherical paths and polygons, n-vectors, GeographicLib language support, GEOTRANS builds |
+| [PROJ Deployment and Compatibility](references/proj-deployment-and-compatibility.md) | Database rollback, WKT parsing, embedded resources, certificates, build requirements, C APIs |
+| [PROJ Pipelines and Operation Selection](references/proj-pipelines-and-operations.md) | Pipeline direction, grid order, time, strict selection, compound CRS, deformation |
+| [Projections and Grid References](references/projections-and-grid-references.md) | Transverse Mercator series, UTM, MGRS, Lo and OS grids, cell conventions |
+| [pyproj CRS and Transformers](references/pyproj-crs-and-transformers.md) | CRS inspection and export, dimensions, operation selection, threading, arrays, bounds |
+| [Reference Frames and Datums](references/reference-frames-and-datums.md) | GNSS frames, realizations, epochs, ITRF station products, motion, receiver output |
+| [Vertical Datums and Geoids](references/vertical-datums-and-geoids.md) | EGM grids, VDatum, regional height transformations, tidal epochs and levels |
 
-## Breaking changes and deprecations
+## Compatibility changes and deprecations
 
-### Respect PROJ compatibility boundaries
+- PROJ 9.8.1 restores EPSG 12.029 after 9.8.0 shipped EPSG 12.049.
+  Check whether EPSG datum or CRS identifiers introduced in 9.8.0 still resolve;
+  the newer national ETRS89 realizations disrupted some transformations.
+- PROJ 9.7.0 recognizes and discards WKT2 `DEFININGTRANSFORMATION`.
+  Supply an explicit coordinate operation if the workflow depends on it.
+- PROJ 5.2 and later reject `+transpose`. Set `+convention` when supplying
+  any rotation or rotation rate; negate both when changing conventions.
+- PROJ 6.0 removes `+t_obs` from Helmert and deformation steps and adds `+dt`
+  for an explicit interval in a deformation step. From 5.2, `deformation`
+  uses `+t_epoch` when coordinate time is absent.
+- Pyproj 2 ignores the pipeline `radians` argument in `transform()` and
+  `itransform()`; pyproj 3 honors it. Migrating calls with `radians=True`
+  can therefore change their angular units.
+- PROJ 7.0 rejects NTv2 files whose `GS_TYPE` is not `SECONDS`.
+  Check grid units before migrating older NTv2 files.
+- In PROJ 9.4, include `proj.h` for declarations formerly in
+  `proj_experimental.h`, and build with CMake 3.16 or later.
+  PROJ 9.6 requires C++17 to build the library.
+- Since pyproj 3.7, inspect `crs.is_deprecated` and the candidates from
+  `crs.get_non_deprecated()` before choosing a replacement CRS.
 
-- PROJ 7 requires C99 and rejects NTv2 grids whose `GS_TYPE` is not `SECONDS`.
-- PROJ 8 removes `proj_api.h`.
-- PROJ 9 removes Autotools; use CMake. PROJ 9.4 requires CMake 3.16 or newer, and PROJ 9.6 requires C++17 to build.
-- Use `PROJ_DATA`, introduced in 9.1, instead of deprecated `PROJ_LIB`.
-- Do not use the Helmert `transpose` switch; it has been forbidden since PROJ 5.2. State `coordinate_frame` or `position_vector` explicitly whenever rotations are present.
-- Do not use removed deformation `+t_obs`; use `+dt` and supply coordinate time when appropriate.
+## Select and inspect coordinate operations
 
-### Pin behavior-sensitive PROJ versions
+- In PROJ 9.2, `ONLY_BEST=YES` or `cs2cs --only-best` requests failure when
+  the best operation needs an unavailable grid. PROJ 9.2.1 restores older
+  fallback behavior when strict selection is disabled and reports
+  `PROJ_ERR_COORD_TRANSFM_NO_OPERATION` on strict-selection failure.
+- With pyproj 3.5 and PROJ 9.2 or later, pass `only_best=True` to
+  `Transformer.from_crs()`. An explicit Boolean overrides
+  `PROJ_ONLY_BEST_DEFAULT` or `only_best_default` in `proj.ini`.
+- `Transformer.from_crs()` and `TransformerGroup()` normally follow database
+  authority preferences. `authority="any"` removes those preferences;
+  `authority="EPSG"` restricts the search to EPSG operations.
+- `TransformerGroup` ranks known-accuracy operations by decreasing overlap,
+  then smaller reported accuracy for equal overlap. Unknown accuracy comes last.
+- After a transform, inspect `get_last_used_operation()` with pyproj 3.4 and
+  PROJ 9.1 or later. Its returned `Transformer` exposes the operation's
+  `definition` and `description`.
 
-- PROJ 9.8.1 deliberately rolls its EPSG database back from 12.049 to 12.029, removing national `ETRS89-XXX` records introduced in 9.8.0. Do not assume the newer patch contains every record from 9.8.0.
-- Require at least 9.3.1 for corrected ITRF2008 `dry` values for `EURA` and `EURA_T`, 9.6.0 for the corrected ITRF97 parameter in the ITRF2014 file, and 9.6.1 to prevent NAD83(CSRS) realizations from routing through generic NAD83.
-- Expect exact auxiliary-latitude changes in PROJ 9.7.0 to alter results from `aea`, `cea`, `laea`, `eqearth`, `healpix`, and `rhealpix` relative to 9.6 and earlier.
-- Treat a WKT2 `DEFININGTRANSFORMATION` node as parsed but ignored by PROJ 9.7; it does not instantiate the transformation.
+## Preserve height, time, and grid order
 
-### Make operation fallback intentional
+- Since PROJ 9.1, a compound source and 2D target skip the vertical transform.
+  Use `--3d` to promote an otherwise 2D target when converting height.
+- With PROJ 6 or later, pyproj 3.1's `to_3d()` promotes 2D endpoints when
+  ellipsoidal height must be accounted for. The added axis is up in metres.
+  Pyproj 3.6's `to_2d()` recovers the horizontal CRS before constructing a
+  compound CRS with a separate vertical datum.
+- From PROJ 9.5, check `proj_coordoperation_requires_per_coordinate_input_time()`
+  and handle `PROJ_ERR_COORD_TRANSFM_MISSING_TIME` when required time is absent.
+- For a fourth ordinate in GPS weeks, use
+  `+proj=unitconvert +t_in=gps_week +t_out=decimalyear` before a time-dependent
+  Helmert step. A subsequent unit conversion can return time to GPS weeks.
+- `itransform()` treats triples as `(x, y, z)` by default;
+  `time_3rd=True` sends `(x, y, t)`.
+- For a vertical grid in another interpolation CRS, save longitude and latitude
+  with `push`, shift horizontally before the vertical grid in either direction,
+  and restore them with `pop` while retaining the adjusted height.
+- In `+nadgrids`, the first covering grid wins, even in overlaps. A leading `@`
+  permits a missing file; a final `null` gives a zero shift outside coverage.
 
-By default, `proj_trans()` may retry a lower-ranked candidate when the preferred operation fails for a coordinate. Use `ONLY_BEST=YES`, `cs2cs --only-best`, `allow_ballpark=False`, explicit authority and accuracy constraints, and error checking when silent fallback is unacceptable. Verify the operation actually used rather than trusting only the initial candidate description.
+## Match reference frames and Helmert parameters
 
-When a target CRS is 2D, PROJ 9.1 and newer do not perform a vertical transformation merely because the source is compound. Keep the workflow 3D, or use `cs2cs --3d`, when height must participate.
+- Aligned WGS 84 and ITRF realizations at the same coordinate epoch have seven
+  zero Helmert parameters by design and alignment within 1 cm per Cartesian
+  component. Archived WGS 84 realizations have different accuracy and alignment.
+- A `BESTUTMA` datum field can report `WGS84` for augmented ITRF2005 or a
+  network RTK solution expected in ETRF2000. Confirm the realization with the
+  correction provider before choosing a transform.
+- In `latlon-ellipsoidal-referenceframe.js`, supply the actual observation epoch
+  as a decimal year. `convertReferenceFrame()` evaluates its 14-parameter
+  transform at that epoch and carries the epoch into the result.
+- EPSG 1032 and 9607 use `coordinate_frame`; 1033 and 9606 use `position_vector`.
+  With `+exact`, the column-vector product `Rz @ Ry @ Rx` acts on x, then y, then z.
+- Published NGS ITRF/IGS-to-NAD83 parameters use `+convention=coordinate_frame`.
+  Divide rotations and their rates by 1,000 for mas to arcseconds, and scale
+  and its rate by 1,000 for ppb to ppm.
+- Planar Helmert `+s` is a dimensionless multiplier: a two-ppm expansion is
+  `+s=1.000002`. `+theta` is in arcseconds, translations are in metres,
+  and the planar step leaves height untouched.
+- ITRF2020-u2024 has zero Helmert parameters and rates relative to ITRF2020;
+  reuse the frame transforms and take station estimates from the update.
 
-## Frame and epoch discipline
+## Convert Cartesian and local coordinates
 
-### Name the WGS 84 realization
+- Olson's inverse takes ECEF metres and returns latitude and longitude in
+  radians and ellipsoidal height in metres. It selects the latitude estimate
+  using the squared horizontal radius fraction against `0.3`, then corrects
+  latitude and height. Earth's center is undefined.
+- Bowring's κ iteration starts at `1 / (1 - e2)`; one step is usually enough
+  near the ellipsoid. Ferrari's algebraic κ solution is for the ordinary
+  Earth-surface and exterior branch and shares the latitude/height recovery.
+- `GpsUtils.EcefToGeodetic` returns degrees, but its ordinary height formula
+  fails on the polar axis. For `x = y = 0`, `z ≠ 0`, use latitude `±90°`
+  with the sign of `z`, arbitrary longitude, and height `abs(z) - b`,
+  where `b` is the ellipsoid semiminor axis.
+- For Vision-RTK2 ENU0, reuse the origin's rotation for every sample.
+  `FP_A-ODOMETRY` uses scalar-first `[w, x, y, z]`, body-to-ECEF quaternions.
+  Subtract the origin for position; rotate velocity without that subtraction.
+- PROJ `topocentric`, available from 8.0, takes ECEF metres to ENU metres.
+  Precede it with `cart` for geographic input; set `+ellps` explicitly for
+  WGS 84 because `topocentric` defaults to GRS80.
 
-WGS 84 (G2296) became current on 7 January 2024, superseding G2139. It is aligned to ITRF2020 and IGS20. For precision work, record G2296 explicitly instead of treating “WGS 84” as timeless.
+## Solve geodesics and handle result edge cases
 
-The aligned operational WGS 84 and ITRF frames have a zero seven-parameter transformation by design. Do not insert another Helmert step solely because the frame names differ.
+- For Vincenty's inverse, handle `sin_sigma = 0` before dividing: positive
+  `cos_sigma` means coincidence, negative means antipodes. Cap iterations even
+  when `abs(lambda)` stays below π. Use a Karney inverse solver for global coverage.
+- In `latlon-ellipsoidal-vincenty.js`, supply both inputs in the starting point's
+  datum with zero ellipsoidal height for surface calculations. The inverse
+  rejects nonzero heights; the direct method checks height for nonzero distance.
+- JavaScript inverse wrappers return `NaN` on `EvalError` and propagate input
+  errors. `intermediatePointTo()` directly propagates inverse convergence errors.
+- Very short nonzero baselines can report bearings `0°` and `180°` when
+  `sin(sigma)**2 < Number.EPSILON`. Coincidence has zero distance and `NaN` bearings.
+- `destinationPoint(0, bearing)` returns the original start object;
+  `finalBearingOn(0, bearing)` returns `NaN`.
 
-### Treat ITRF2020-u2024 as updated station data
+## Project coordinates and interpret grid references
 
-ITRF2020-u2024 preserves the ITRF2020 origin, scale, and orientation; all transformation parameters between them are zero. Use its updated positions, velocities, discontinuities, post-seismic deformation, and seasonal station-motion products for propagation. Keep an actual observation epoch with every dynamic-frame coordinate.
+- PROJ `tmerc` and `utm` accept `+algo=auto|evenden_snyder|poder_engsager` from
+  7.1. The default is `poder_engsager`. `+approx`, available from 6.0, selects
+  Evenden–Snyder and cannot be combined with `+algo`; it diverges beyond 3°
+  from the central meridian.
+- Bare `+proj=tmerc` and `+proj=utm` with a zone default to GRS80. Spherical
+  transverse Mercator uses `+proj=tmerc +R=6371000`; `+R` overrides `+ellps`.
+  UTM supports only the ellipsoidal form.
+- In `geodesy/utm.js`, Norway and Svalbard adjustments run after the requested
+  zone is selected by `toUtm(zoneOverride)`.
+- `Mgrs.parse()` expects a two-digit zone. Validate equal axis digit counts:
+  its compact parser silently drops the middle digit of an odd-length suffix.
+- JavaScript `Mgrs.toUtm()` returns the southwest cell corner. GEOTRANS 3.10
+  converts 100 km MGRS squares to their centers; 3.8 already did so for finer cells.
+- JavaScript `Utm.toMgrs()` uses the default WGS 84 datum even for input on
+  another datum. For a known non-default datum, supply it as the seventh
+  argument to `new Mgrs(zone, band, column, row, easting, northing, datum)`.
 
-### Keep broadcast GNSS frames distinct
+## Preserve vertical definitions and height types
 
-- GPS broadcast positions are WGS 84.
-- GLONASS broadcasts PZ-90.11.
-- Galileo broadcasts GTRF.
-- BeiDou broadcasts BDC.
+- EGM2008 vertical CRS `EPSG:3855` has a positive-up gravity-related height
+  axis in metres and datum `EPSG:1027`. Retain the CRS identifier or WKT:
+  its PROJ.4 export drops the datum.
+- EGM2008 coefficient readers must handle degree and order 2159 completely,
+  plus degrees through 2190 with order capped at 2159.
+- Use the applicable regional `GEOIDxx` model for NAD83-to-NAVD 88 and subtract
+  its undulation from NAD83 ellipsoidal height. GEOID06 covers Alaska only.
+- Use a location-dependent correction surface for NGVD 29-to-NAVD 88; the
+  datum difference includes gravity-field variation beyond an offset and tilt.
+- IGLD 85 and NAVD 88 share benchmark geopotential numbers but report dynamic
+  and Helmert orthometric heights, respectively. Preserve the height type.
+- U.S. nautical chart depths typically use MLLW and bridge clearances MHW.
+  Check the reference for each measurement when combining chart data.
 
-Apply realization-appropriate transformations; do not relabel every GNSS result as WGS 84.
+## Parse points and manage Python objects
 
-## Transformation quick reference
-
-### Use Cartesian coordinates for Helmert operations
-
-For a 3D geographic workflow, convert longitude, latitude, and ellipsoidal height to geocentric coordinates, apply `+proj=helmert`, then convert back. PROJ uses metres for `x/y/z`, arcseconds for `rx/ry/rz`, ppm for `s`, and corresponding per-year units for rates.
-
-```text
-P(t) = P(t_epoch) + dP * (t - t_epoch)
-```
-
-Supply observation time as the coordinate’s fourth component in decimal years. Negating rotations converts between coordinate-frame and position-vector conventions; it does not invert source and target.
-
-### Keep local frames fixed
-
-For ECEF odometry in a stable ENU frame, choose one origin and reuse its basis for position, velocity, and orientation:
-
-```text
-p_enu0 = R_ecef_to_enu0 * (p_ecef - p0_ecef)
-v_enu0 = R_ecef_to_enu0 * v_ecef
-R_body_to_enu0 = R_ecef_to_enu0 * R_body_to_ecef
-```
-
-Do not rebuild the ENU basis at each current position unless a moving local frame is intended.
-
-### Build valid PROJ pipelines
-
-Use at least one `+step`; keep adjacent step units compatible. Use `+inv` to reverse one step and `+omit_fwd` or `+omit_inv` to skip it by whole-pipeline direction. Convert geographic coordinates through `+proj=cart` before `+proj=topocentric`.
-
-```text
-+proj=pipeline +ellps=WGS84
-+step +proj=cart
-+step +proj=topocentric +lon_0=5 +lat_0=55 +h_0=200
-```
-
-For grid lists, the first grid covering the point wins. Prefix an optional missing grid with `@`; use a final `null` only when a worldwide zero-shift fallback is intentional.
-
-## Height quick reference
-
-### Distinguish ellipsoidal and gravity-related height
-
-For EGM2008 (`EPSG:3855`):
-
-```text
-H_EGM2008 = h_WGS84 - N
-h_WGS84 = H_EGM2008 + N
-```
-
-`CRS.to_3d()` adds ellipsoidal height; it does not add EGM2008, another geoid model, or an orthometric datum. A vertical CRS identifier alone also does not provide a correction grid.
-
-Do not substitute constant offsets between NAVD 88 and NGVD 29, between tidal and geodetic datums, or between different EGM releases. These are distinct surfaces and, in some cases, distinct height types and epochs.
-
-## Geodesic quick reference
-
-### Prefer globally robust ellipsoidal solvers
-
-Spherical calculations can err by roughly `0.3%`, and about `0.55%` on some equator-crossing routes. Vincenty normally gives high accuracy but its inverse iteration can be slow or fail near antipodes. Bound the iteration, test convergence, handle coincident/equatorial/antipodal degeneracies, and fall back to a globally convergent solver such as GeographicLib.
-
-Do not use spherical Mercator isometric latitude for an ellipsoidal rhumb calculation:
-
-```text
-psi = asinh(tan(phi)) - e * atanh(e * sin(phi))
-```
-
-## Projection quick reference
-
-### Configure UTM explicitly
-
-`+proj=utm` requires `+zone=1..60`; use `+south` for southern false northing and state `+ellps=WGS84` when needed because a bare projection string defaults to GRS80. The default sixth-order `poder_engsager` algorithm is the safe general choice; `+algo=auto` may select the faster approximation within its error threshold, while `+approx` can diverge beyond about 3° from the central meridian.
-
-Carry zone and hemisphere with every UTM coordinate. Easting/northing alone does not reliably determine the hemisphere. Account for both meridian convergence and point scale in ground-to-grid work, plus elevation reduction for ground distances.
-
-MGRS denotes a cell, not its centre. Conversion routines documented here return the south-west corner, and MGRS text formatting truncates while UTM formatting rounds.
-
-## Python API quick reference
-
-### Preserve CRS structure
-
-Use WKT2:2019 or PROJJSON when lossless structure matters; PROJ strings and parameter dictionaries can discard CRS information. Treat bound and compound CRSs recursively, and do not replace a bound CRS with the authority code of only its source CRS.
-
-### Make transformer behavior explicit
-
-```python
-transformer = Transformer.from_crs(
-    source_crs,
-    target_crs,
-    authority="EPSG",
-    allow_ballpark=False,
-)
-x2, y2 = transformer.transform(x, y, errcheck=True)
-used = transformer.get_last_used_operation()
-```
-
-Omitting `authority` applies configured authority-to-authority preferences; `authority="any"` removes those restrictions. Transformation errors otherwise return `inf` by default. For streamed three-component time coordinates, set `time_3rd=True`; otherwise the third ordinate is height.
-
-Do not share `TransformerGroup`-returned operations or transformers concurrently. For `inplace=True`, provide C-contiguous double-precision arrays.
+- In `geodesy/latlon-spherical.js`, GeoJSON Point coordinates are
+  `[longitude, latitude]` and height is discarded. The constructor normalizes
+  axes independently, without a longitude rotation when latitude crosses a pole.
+- Give `Dms.parse()` separated fields. For locale-matching decimal commas,
+  apply `Dms.fromLocale()` separately to each coordinate: it replaces only
+  the first decimal separator in its input.
+- Pyproj 3.1 makes `CRS` objects safe to share across threads. Create each
+  `TransformerGroup` in the thread using its results; its returned
+  `Transformer` and `CoordinateOperation` objects are unsafe to share.
+- From pyproj 3.2, `transform(..., inplace=True)` can overwrite inputs.
+  For NumPy inputs, use writable, C-contiguous `float64` arrays.
+- For geographic bounds output in longitude–latitude order and degrees,
+  `right < left` indicates an antimeridian crossing. Split into
+  `(left, bottom, 180, top)` and `(-180, bottom, right, top)`.

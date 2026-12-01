@@ -1,89 +1,91 @@
 # CRAN Package Policy
 
-This topic reference is attributed to `cran-policy`.
+## Licensing, ownership, and source availability
 
-## Complete redistributable source
+### Third-party copyright and authorship (cran-policy)
 
-- An open-source package must provide source, or material easily converted
-  back to source, for every component.
-- This requirement includes generated `configure` files, PDF documentation,
-  and Java bytecode.
-- Java sources should be in a top-level `java` directory. If they are not,
-  that directory should explain how to obtain them.
-- Direct and indirect dependencies cannot restrict users or usage.
-- The package license must permit CRAN to distribute it in perpetuity.
-- Highlight any license change when submitting the package.
+Preserve copyright and license statements for copied or derived code, including code from R itself, and credit its authors as contributors, preferably with `ctb` in `Authors@R`. Identify copyright holders other than the package authors with `cph` or a `Copyright` field that can refer to `inst/COPYRIGHTS`, and account for components downloaded at installation or during use.
 
-## Persistent package names
+### Redistributable licenses (cran-policy)
 
-- A proposed name must not conflict case-insensitively with any current or
-  past CRAN package or any current Bioconductor package.
-- CRAN package names persist and ordinarily cannot be changed.
-- A takeover requires the previous maintainer's written agreement unless the
-  package is formally orphaned.
+The package license must allow CRAN to distribute it in perpetuity, and updates must flag any license change. Open-source packages must keep their direct and indirect requirements free of restrictions on users or usage, including requirements on external software.
 
-## Repository and orphan dependency constraints
+### Source for generated files (cran-policy)
 
-- Strong dependencies listed in `Depends`, `Imports`, or `LinkingTo` should
-  come from CRAN or the Bioconductor software repository.
-- For a nonstandard `Suggests` or `Enhances` dependency, provide its
-  repository URL in `Additional_repositories` or give other access
-  instructions in `Description`.
-- Use such a dependency conditionally when it is not readily installable on
-  major platforms.
-- An orphaned CRAN package should not be a direct or indirect strong
-  dependency.
-- Conditional use of an orphaned package from `Suggests` is allowed but
-  discouraged.
+Open-source packages must supply source or material readily convertible back to source for all components, including generated PDFs and Autoconf-generated `configure` scripts. For Java `.class` and `.jar` files, put the sources or instructions for obtaining them in a top-level `java/` directory.
 
-## External libraries and installation downloads
+### SPDX license analysis (r-4.6.0)
 
-- Installation should first look for a suitable installed external library.
-- If none is suitable, preferably compile bundled source.
-- Any downloaded source must have a fixed version.
-- Downloading precompiled software is a last resort and requires agreement
-  from the CRAN team.
-- Windows and macOS builds must use static libraries.
-- Installation and startup downloads must be secure.
-- Set a sufficiently large timeout when downloading more than a few
-  megabytes.
+`tools::analyze_license()` now computes SPDX license identifiers.
 
-## Shared Internet resources
+### Package names and transfers (cran-policy)
 
-- An Internet-dependent package must fail informatively if a resource is
-  unavailable or has changed.
-- That failure must not produce an `R CMD check` warning or error.
-- Minimize use of external resources because multiple packages may share a
-  service.
-- In particular, avoid rate-limit responses such as HTTP 429 and 403.
+Check proposed names case-insensitively against current and archived CRAN packages and current Bioconductor packages. CRAN names are normally permanent, and transferring a package requires written agreement from the previous maintainer unless CRAN has formally orphaned it.
 
-## Compatibility with released dependencies
+## Dependencies and external components
 
-- The CRAN version of a package should work with current CRAN and
-  Bioconductor releases.
-- Do not anticipate or recommend development versions.
-- A package that errors under `R CMD check` when a new R *x.y.0* is released
-  is liable to archival unless the maintainer sets a firm update deadline
-  and meets it.
+### Dependency repositories (cran-policy)
 
-## Disruptive and API changes
+Strong dependencies (`Depends`, `Imports`, `LinkingTo`) should be available on CRAN or in Bioconductor's software repository. For `Suggests` or `Enhances` outside those repositories and Bioconductor's annotation and experiment data repositories, list repository URLs comma-separated in `Additional_repositories` or describe other access in `Description`, and use the dependency conditionally in examples and tests if it is difficult to install on the major R platforms.
 
-- Changes that significantly disrupt other packages require agreement with
-  CRAN maintainers well before publicity.
-- A new package must not provide a back-compatibility version of a package
-  that is already available.
-- Before an API-changing update, notify affected reverse-dependency
-  maintainers.
-- Allow at least two weeks, and ideally longer, for those maintainers to
-  update.
+### Orphaned dependencies (cran-policy)
 
-## Update and resubmission timing
+Keep orphaned CRAN packages out of direct and transitive strong dependencies. CRAN permits conditional use via `Suggests` but discourages it.
 
-- An update to a published package requires a higher version.
-- Increasing the version after each unsuccessful submission is preferred.
-- Established packages should normally be updated no more often than every
-  one to two months.
-- Do not submit a replacement while another submission is pending.
-- After publication, wait until the CRAN check page has finished updating
-  before submitting corrections. This can take at least 48 hours.
-- For `macos-arm64` or `M1mac` issues, use macbuilder first.
+### Data, documentation, and tarball sizes (cran-policy)
+
+Keep data and documentation within 5 MB each as a general rule and aim for a source tarball of at most 10 MB. When bundling third-party source would push the tarball over 10 MB, request a modest increase at submission so the source can ship with the package.
+
+### External library installation (cran-policy)
+
+Look for a suitably versioned installed library first, then prefer compiling bundled source and use a fixed source version if it is too large to bundle and must be downloaded. Use static libraries on Windows and macOS, and obtain CRAN's agreement before downloading precompiled software as a last resort.
+
+### Installation and startup downloads (cran-policy)
+
+Use secure transport for software or data downloads during installation or startup and set a sufficiently long timeout for downloads larger than a few MB.
+
+## Installed files, diagnostics, and binary eligibility
+
+### Persistent per-user files (cran-policy)
+
+On R 4.0 or later, store user-specific data, configuration, and cache files in their respective `tools::R_user_dir()` directories, with an R version requirement or conditional use. Keep default storage small and actively manage the files, including removing outdated material.
+
+### Compiler diagnostics (cran-policy)
+
+Preserve compiler diagnostics and diagnostic information such as shared-object symbols, and keep R's stack checking enabled.
+
+### Binary platform eligibility (cran-policy)
+
+Windows and macOS binaries require CRAN dependencies to be available for the target platform and external software to be readily installable across the sub-architectures without pinning specific versions at build time or runtime. Checks must pass without errors across the available sub-architectures unless CRAN accepts results for the most important subset.
+
+## Submissions, updates, and maintenance
+
+### R versions for submission checks (cran-policy)
+
+Create the source tarball using current R-patched or the current R release, then run `R CMD check --as-cran` on that exact tarball with current R-devel. If R-devel is unavailable, use current R-patched or the current release and explain the fallback in the submission.
+
+### Maintainer confirmation (cran-policy)
+
+If someone else submits a package, explain why and have the designated maintainer confirm the submission. Explain changes to the maintainer's email address and send a separate confirmation from the prior address to `CRAN-submissions@R-project.org` when possible, or explain why that address cannot send it.
+
+### Reverse-dependency coverage (cran-policy)
+
+Before an update, check reverse strong dependencies and reverse suggests, plus the recursive strong dependencies of those packages where possible. Use `tools::check_packages_in_dir()` with `reverse = list()` to run reverse-dependency checks and `tools::check_packages_in_dir_changes()` to compare check status.
+
+```r
+tools::package_dependencies(
+  "ggplot2", reverse = TRUE, which = "most", recursive = "strong"
+)
+```
+
+### Breaking updates (cran-policy)
+
+Agree on significantly disruptive changes with CRAN well before publicizing them. For an API change that affects dependent packages, suggest changes to their maintainers at least two weeks before submission and identify the affected packages and the outreach in the submission.
+
+### Resubmission timing and Apple Silicon checks (cran-policy)
+
+For established packages, aim to submit updates at most once every one to two months and wait until the CRAN check page is fully updated after publication before submitting corrections, which can take at least 48 hours. Use macbuilder before resubmission if the check page shows a `macos-arm64` issue or an `M1mac` additional issue. [macbuilder](https://mac.r-project.org/macbuilder/submit.html)
+
+### Archival at an R release (cran-policy)
+
+A package with `R CMD check` errors when a new R `x.y.0` is released is normally archived unless the maintainer commits to and meets a firm update deadline. Check-result snapshots are available for packages archived since February 2018, with working links typically limited to listed additional issues. [Archived CRAN check results](https://cran-archive.r-project.org/web/checks/)

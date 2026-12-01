@@ -1,139 +1,168 @@
 # Textures, formats, and external images
 
-## Texture-format capability tiers
+## Storage and render-target capabilities
 
-### Tier 1
+### Read-only BGRA storage bindings
 
-The optional `"texture-formats-tier1"` feature adds these formats
-(`chrome-142`):
+Read-only storage bindings using `"bgra8unorm"` were deprecated in chrome-140 and fail validation as of chrome-143. Use write-only storage access with this format (chrome-140).
 
-- `"r16unorm"` and `"r16snorm"`
-- `"rg16unorm"` and `"rg16snorm"`
-- `"rgba16unorm"` and `"rgba16snorm"`
+### Blending on 32-bit float targets (chrome-134)
 
-They gain render-attachment, blending, multisampling, and read-only or
-write-only storage access. Tier 1 also adds render-attachment, blending,
-multisampling, and resolve support to `"r8snorm"`, `"rg8snorm"`, and
-`"rgba8snorm"`.
+The `"float32-filterable"` feature no longer makes 32-bit float render targets blendable. Enable `"float32-blendable"` on the device before creating a pipeline that blends into those targets.
 
-### Tier 2
+### Texture format capability tiers (chrome-142)
 
-`"texture-formats-tier2"` enables read-write storage access for supported
-formats and automatically enables tier 1 (`chrome-142`). Prefer tier 2 when
-available and fall back to tier 1:
+`"texture-formats-tier1"` adds `"r16unorm"`, `"r16snorm"`, `"rg16unorm"`, `"rg16snorm"`, `"rgba16unorm"`, and `"rgba16snorm"` as blendable render attachments with multisampling and `"read-only"` or `"write-only"` storage access, and adds render attachment, blending, multisampling, and resolve support to `"r8snorm"`, `"rg8snorm"`, and `"rgba8snorm"`.
+Requesting `"texture-formats-tier2"` enables tier 1 as well and adds `"read-write"` storage access for selected formats, including `"r8unorm"`, which gains `"read-only"` and `"write-only"` access in tier 1.
 
 ```js
-const feature = adapter.features.has("texture-formats-tier2")
-  ? "texture-formats-tier2"
-  : adapter.features.has("texture-formats-tier1")
-    ? "texture-formats-tier1"
-    : null;
+const adapter = await navigator.gpu.requestAdapter();
+if (!adapter) throw new Error("WebGPU adapter unavailable");
 
-const device = await adapter.requestDevice({
-  requiredFeatures: feature ? [feature] : [],
-});
+const tier = ["texture-formats-tier2", "texture-formats-tier1"]
+  .find((feature) => adapter.features.has(feature));
+const device = await adapter.requestDevice({ requiredFeatures: tier ? [tier] : [] });
 ```
 
-### Native feature migration
+## Texture views and external images
 
-The removed Dawn `wgpu::FeatureName::R8UnormStorage` is superseded by
-`wgpu::FeatureName::TextureFormatTier1` (`chrome-145`).
-`wgpu::FeatureName::Snorm16TextureFormats` was also removed; most of its
-capabilities are covered by `wgpu::FeatureName::TextureFormatsTier1`, but
-resolve support is not an exact replacement. Audit any resolve dependency.
+### Direct texture bindings and render attachments (chrome-140)
 
-## Blending and storage access
-
-### Float filterability does not imply blendability
-
-A filterable floating-point texture is not automatically blendable
-(`chrome-134`). Blending to 32-bit float textures requires a device created
-with `"float32-blendable"`.
-
-### Read-only `bgra8unorm` storage is gone
-
-Read-only storage use of `"bgra8unorm"` was deprecated because the
-specification disallows the non-portable combination (`chrome-140`) and then
-removed (`chrome-143`). Use a portable readable format. `"bgra8unorm"`
-remains intended for write-only storage access.
-
-## Sliced 3D compression
-
-Compressed BC and ASTC formats can be used for 3D textures when their
-sliced-3D features are exposed (`chrome-139`). Request both the base and
-companion feature:
-
-```js
-const device = await adapter.requestDevice({
-  requiredFeatures: [
-    "texture-compression-bc",
-    "texture-compression-bc-sliced-3d",
-  ],
-});
-```
-
-For ASTC, request `"texture-compression-astc"` and
-`"texture-compression-astc-sliced-3d"`.
-
-## Component swizzles
-
-The optional `"texture-component-swizzle"` feature enables a four-character
-`GPUTextureView` `swizzle` (`chrome-143`). Each output component can select
-`"r"`, `"g"`, `"b"`, `"a"`, `"0"`, or `"1"`. Request the feature before
-creating a mapped view:
-
-```js
-if (!adapter.features.has("texture-component-swizzle")) {
-  throw new Error("Texture swizzle unavailable");
-}
-const device = await adapter.requestDevice({
-  requiredFeatures: ["texture-component-swizzle"],
-});
-const grayscaleView = texture.createView({ swizzle: "rrr1" });
-```
-
-## External textures
-
-### Display dimensions
-
-Importing a `VideoFrame` as a `GPUExternalTexture` uses `displayWidth` and
-`displayHeight` as the apparent size rather than its visible size
-(`chrome-133`). Dimension-dependent `textureLoad()` access therefore follows
-the displayed frame dimensions.
-
-### Texture views as external bindings
-
-A two-dimensional, single-subresource `GPUTextureView` can satisfy a
-`GPUExternalTexture` bind-group binding (`chrome-137`). A video pipeline can
-use one `texture_external` shader and layout for both imported frames and
-intermediate textures:
+Pass a `GPUTexture` directly to use its default view. This works for bind group entry `resource`, color attachment `view` and `resolveTarget`, and depth/stencil attachment `view`.
 
 ```js
 const bindGroup = device.createBindGroup({
   layout: pipeline.getBindGroupLayout(0),
-  entries: [{
-    binding: 0,
-    resource: intermediateTexture.createView(),
-  }],
+  entries: [{ binding: 0, resource: texture }],
 });
 ```
 
-### Emdawnwebgpu import boundary
+### Texture views in external texture bindings (chrome-137)
 
-Emdawnwebgpu supports `wgpu::ExternalTexture`, but the object must be imported
-from JavaScript (`chrome-145`). C or C++ cannot construct it directly because
-the import requires an `HTMLVideoElement`, `VideoFrame`, or another JavaScript
-object. Use a bridge such as `EM_ASM`.
+A bind group entry for an `externalTexture` layout can now take a compatible 2D `GPUTextureView` of a single subresource. A shader can keep the same `texture_external` declaration for imported video and intermediate textures.
 
-## External-image copies
+```js
+const bindGroup = device.createBindGroup({
+  layout: externalTextureLayout,
+  entries: [{ binding: 0, resource: texture.createView() }],
+});
+```
 
-`GPUQueue.copyExternalImageToTexture()` honors non-default source orientation
-(`chrome-133`). This includes an `ImageBitmap` created with
-`imageOrientation: "from-image"` and images carrying non-default orientation.
-Do not add the compensation that older behavior required.
+### External texture dimensions for `VideoFrame` (chrome-133)
 
-## Backend clearing behavior
+An external texture imported from a `VideoFrame` now uses `displayWidth` and `displayHeight` as its apparent size. Use those dimensions when computing `textureLoad()` coordinates for the imported texture.
 
-Dawn no longer reports a validation error when clearing a 3D texture on
-Vulkan (`chrome-143`). Backend-specific workarounds for the former failure can
-be removed.
+### Orientation in external-image copies (chrome-133)
+
+`GPUQueue.copyExternalImageToTexture()` now respects non-default source orientations, including when the source is an `ImageBitmap` created with `imageOrientation: "from-image"`.
+
+### Texture component swizzle (chrome-143)
+
+Request the adapter's `"texture-component-swizzle"` feature, then pass `swizzle` to `GPUTexture.createView()` to remap the channels a shader reads. The four characters specify output red, green, blue, and alpha in order. Each character selects a source channel (`r`, `g`, `b`, or `a`) or a constant (`0` or `1`).
+
+```js
+const adapter = await navigator.gpu.requestAdapter();
+if (!adapter?.features.has("texture-component-swizzle")) {
+  throw new Error("Texture component swizzle unavailable");
+}
+const device = await adapter.requestDevice({
+  requiredFeatures: ["texture-component-swizzle"],
+});
+const texture = device.createTexture({
+  size: [1, 1],
+  format: "r8unorm",
+  usage: GPUTextureUsage.TEXTURE_BINDING,
+});
+const grayscaleView = texture.createView({ swizzle: "rrr1" });
+```
+
+## Compressed textures
+
+### Sliced 3D texture compression (chrome-139)
+
+BC and ASTC formats can now be used in 3D textures. Check for the sliced-3D feature on the adapter and request it together with the matching base compression feature.
+
+```js
+const adapter = await navigator.gpu.requestAdapter();
+if (!adapter) throw new Error("WebGPU adapter unavailable");
+
+const requiredFeatures = [];
+if (adapter.features.has("texture-compression-bc-sliced-3d")) {
+  requiredFeatures.push("texture-compression-bc", "texture-compression-bc-sliced-3d");
+}
+if (adapter.features.has("texture-compression-astc-sliced-3d")) {
+  requiredFeatures.push("texture-compression-astc", "texture-compression-astc-sliced-3d");
+}
+const device = await adapter.requestDevice({ requiredFeatures });
+```
+
+### Compressed textures with unaligned dimensions (2026-12-chrome-webgpu-documentation)
+
+Request `"texture-compression-unaligned"` alongside the feature for the chosen compression family to create textures whose dimensions are not multiples of the format's block dimensions. This example creates a 7 by 5 BC1 texture.
+
+```js
+const adapter = await navigator.gpu.requestAdapter();
+const requiredFeatures = ["texture-compression-bc", "texture-compression-unaligned"];
+if (!adapter || !requiredFeatures.every((feature) => adapter.features.has(feature))) {
+  throw new Error("Unaligned BC textures unavailable");
+}
+
+const device = await adapter.requestDevice({ requiredFeatures });
+const texture = device.createTexture({
+  size: [7, 5],
+  format: "bc1-rgba-unorm",
+  usage: GPUTextureUsage.TEXTURE_BINDING,
+});
+```
+
+## Transient render attachments
+
+### Transient render attachments (chrome-146)
+
+Combine `GPUTextureUsage.TRANSIENT_ATTACHMENT` with `GPUTextureUsage.RENDER_ATTACHMENT` for textures whose contents are needed only within one render pass. Clear the attachment at the start of the pass and discard its contents at the end.
+
+```js
+if ("TRANSIENT_ATTACHMENT" in GPUTextureUsage) {
+  const texture = device.createTexture({
+    size: [width, height],
+    format: "rgba8unorm",
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TRANSIENT_ATTACHMENT,
+  });
+  const pass = encoder.beginRenderPass({
+    colorAttachments: [{
+      view: texture.createView(),
+      loadOp: "clear",
+      storeOp: "discard",
+    }],
+  });
+  pass.end();
+}
+```
+
+### Transient texture and view validation (chrome-146-guides)
+
+A transient texture must be 2D with one mip level and one array layer, and both the texture and its views must use exactly `GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TRANSIENT_ATTACHMENT`. Passing `TRANSIENT_ATTACHMENT` in the `usage` of `GPUCanvasContext.configure()` throws a `TypeError`.
+
+### Transient depth/stencil attachments and multisample resolves (chrome-146-guides)
+
+Use `"clear"` and `"discard"` for the load and store operations of each depth or stencil aspect present in a transient attachment. A multisample `resolveTarget` must use a texture created without the transient usage bit.
+
+```js
+const pass = encoder.beginRenderPass({
+  colorAttachments: [],
+  depthStencilAttachment: {
+    view: transientDepthStencilTexture.createView(), // depth24plus-stencil8
+    depthLoadOp: "clear",
+    depthStoreOp: "discard",
+    depthClearValue: 1,
+    stencilLoadOp: "clear",
+    stencilStoreOp: "discard",
+    stencilClearValue: 0,
+  },
+});
+pass.end();
+```
+
+### Transient texture view formats (chrome-149-150)
+
+When creating a texture with `GPUTextureUsage.TRANSIENT_ATTACHMENT`, omit `viewFormats` or pass `viewFormats: []`. A nonempty list fails validation.

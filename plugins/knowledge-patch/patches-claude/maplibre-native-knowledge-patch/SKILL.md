@@ -8,224 +8,210 @@ metadata:
 ---
 
 
-# MapLibre Native Compatibility Guide
+# MapLibre Native compatibility guidance
 
-Use this skill when changing MapLibre Native applications, styles, renderers,
-offline storage, platform bindings, or source builds. First identify the target
-product and its pinned release: Android, iOS/Darwin, Node, and Qt advance on
-independent release lines and do not share one public core version.
+Load this skill when upgrading or integrating MapLibre Native, authoring shared
+styles, working with native rendering and offline data, or using Node and Qt
+bindings. Use the topic references for API details, examples, and platform-specific
+behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Android](references/android.md) | SDK migrations, renderer artifacts, sources, offline storage, camera, and style behavior |
-| [iOS and Darwin](references/ios.md) | Distribution, sources, networking, camera, snapshots, observers, offline packs, and Metal layers |
-| [Architecture and rendering](references/architecture-and-rendering.md) | Core ownership, actors, tile preparation, drawables, backends, Linux builds, and render tests |
-| [Desktop bindings](references/desktop-bindings.md) | Node rendering and resource hooks; Qt libraries, QML, deployment, and Android ABIs |
-| [Style and interoperability](references/style-and-interop.md) | Style-spec differences, expressions, typed mutation, and Native/GL JS boundaries |
+| [Android](references/android.md) | Artifacts, migrations, GeoJSON updates, assets, offline regions, camera, Vulkan, diagnostics |
+| [iOS and Darwin](references/ios.md) | Frameworks, style lifecycle, camera, offline storage, custom drawing, observers |
+| [Architecture and rendering](references/architecture-and-rendering.md) | C++ migration, builds, backends, threading, plug-in API, resource requests, rendering statistics |
+| [Desktop bindings](references/desktop-bindings.md) | Node runtimes and rendering, resource callbacks, Qt integration, Linux tools |
+| [Style and interoperability](references/style-and-interop.md) | SDK compatibility, state, expressions, layers, fonts, source updates, typed iOS properties |
 
-## Working rules
+## Breaking changes and deprecations
 
-1. Read the platform dependency declaration before recommending an API or
-   renderer. Do not infer Android support from iOS, Node, Qt, or the shared
-   style specification.
-2. Distinguish packaged artifact defaults from source-build defaults. An
-   Android Maven coordinate, a Gradle source-build flavor, and a runtime
-   backend choice are separate decisions.
-3. Check Native Android and Native iOS support tables property by property.
-   Valid version 8 style JSON does not imply complete feature parity.
-4. Wait for the style-load callback before mutating typed sources, layers,
-   images, light, or transitions.
-5. Treat platform wrappers and the renderer as one build-time composition.
-   Shared style assets and fixtures do not create shared runtime APIs.
+### Android integration
 
-## Breaking changes and migrations
+- Android 12.0.0 raises the minimum SDK from API 21 to API 23. Set the app's
+  `minSdk` to at least `23` before upgrading.
+- Starting in Android 13.0.0, `org.maplibre.gl:android-sdk` uses Vulkan.
+  To retain OpenGL ES, depend on `android-sdk-opengl`.
+- Android 13.0.0 replaces separate synchronous GeoJSON update methods with
+  a source-level option; see the GeoJSON quick reference below.
+- Starting in Android 13.5.1, the AAR's Prefab package supplies headers only.
+  Native builds that obtained a binary through Prefab need to link it separately.
+- Android 13.4.0 narrows the SDK's enum ProGuard keep rule. If app code relied on
+  it for reflected enums, add app keep rules for those enums.
+- The core `org.maplibre.android.annotations` API has been deprecated since
+  7.0.0; the API reference directs new annotation code to the Android Annotation
+  Plugin.
+- `org.maplibre.android.http` is reserved for SDK-internal use. The modular HTTP
+  API is under `org.maplibre.android.module.http`.
 
-### Android minimum SDK
+### iOS integration
 
-Android 12.0 raises `minSdk` from 21 to 23. Set the application to at least 23
-before upgrading.
+- Set the app's deployment target to iOS 15.5 or later for iOS SDK 7.0.0.
+- In iOS 7.0.0, replace Objective-C imports of `Mapbox.h` with `MapLibre.h`;
+  Swift uses `import MapLibre`. Read `CFBundleShortVersionString` from the
+  framework bundle for the SDK version at runtime.
+- iOS 7.0.0 packages device and simulator debug symbols in the dynamic
+  XCFramework. Update upload jobs that fetched the former standalone ZIP.
+- iOS 6.31.0 removes `CustomDrawableLayer`. Apps using it need to update their
+  custom layer code before upgrading.
+- iOS 6.30.0 renames the `OpenGL` event to `GraphicsBackend`; update matching
+  event filters.
+- Starting in iOS 6.26.1, Apple builds hide vendored HarfBuzz symbols. Apps that
+  call HarfBuzz directly need to link HarfBuzz themselves.
 
-### Android renderer artifacts
+### Native C++ integration
 
-Android 13.0 makes `org.maplibre.gl:android-sdk` the Vulkan artifact. Keep
-OpenGL ES explicitly with:
+Use `mln::` instead of `mbgl::` when building against Android 13.5.1 or
+iOS 6.29.0. Update core include paths from `mbgl/` to `mln/` when building
+against Android 13.6.0 or iOS 6.29.0.
+
+### Node and Qt integration
+
+The stable `@maplibre/maplibre-gl-native` 6.4.1 package supports Node.js 20,
+22, and 24. Node binding 6.5.0-pre.1 is a prerelease: it adds Node.js 26,
+drops Node.js 20, and uses NAN 2.27.0. Node binding 5.0.0 removes the installer's
+source-compilation fallback; installs on that release require a compatible
+prebuilt binary.
+
+Stable MapLibre Native Qt 3.0 requires OpenGL. Qt 4.0 requires Qt 6.5 or newer,
+drops Qt 5 support, and has rendering backend changes that break 3.x
+compatibility. Its development branch API may change before stable 4.0.
+
+## Source updates and packaged tiles
+
+### Synchronous GeoJSON updates
+
+Android 11.11.0 exposes synchronous `GeoJsonSource` update methods. Android
+13.0.0 replaces them with `withSynchronousUpdate(true)` on `GeoJsonOptions`
+at construction, followed by regular source update methods:
 
 ```kotlin
-implementation("org.maplibre.gl:android-sdk-opengl:13.4.0")
+val source = GeoJsonSource("my-source", GeoJsonOptions().withSynchronousUpdate(true))
 ```
 
-Vulkan surface snapshots require 13.3 or later and Vulkan custom layers
-require 13.4 or later. Android 13.5 adds the `multiBackend` Gradle flavor for
-runtime OpenGL/Vulkan selection. For a source checkout, `opengl` and `vulkan`
-remain build flavors and the broad-compatibility default is OpenGL.
+Android 13.5.0 exposes `setOverrideSynchronousUpdate` for an existing source.
+iOS 6.22.0 supports synchronous GeoJSON updates when subsequent code needs
+to wait for the update to finish.
 
-### Android synchronous GeoJSON
+### PMTiles and Android assets
 
-Android 12.3 introduced synchronous GeoJSON setters, but Android 13.0 removed
-the individual setters. Configure new sources and then use the ordinary update
-API:
+Android 11.8.0 and iOS 6.10.0 support PMTiles archives; iOS uses `pmtiles://`.
+PMTiles metadata always reports XYZ starting in Android 11.8.8 and iOS 6.14.0.
+Android 13.3.0 allows PMTiles sources to use the ambient cache.
 
-```kotlin
-GeoJsonOptions().withSynchronousUpdate(true)
-```
-
-For a source already attached to a style, Android 13.5 adds
-`setOverrideSynchronousUpdate`.
-
-### Node runtime and renderer
-
-Node.js 16 is unsupported from the Node 6.1 package line; the packaging path
-requires Node.js 18 or newer. The stable 6.4.1 binding explicitly supports
-Node.js 20, 22, and 24. Do not assume Node.js 26 support from the stable line.
-Linux and Windows use the drawable renderer; the legacy renderer is gone.
-
-### Deprecated Android annotations
-
-The core `Annotation` family (`Marker`, `Polyline`, `Polygon`, their option
-types, and `IconFactory`) has been deprecated since 7.0.0. Use the separate
-MapLibre Annotation Plugin for new overlay work.
-
-### Style and request behavior to recheck
-
-- Android 13.1 stops scaling icons when offsets are used on pitched maps;
-  visually retest affected symbol styles.
-- iOS 6.22 cancels an in-flight style request when style JSON is loaded.
-- A native-library load failure throws from Android 12.1 onward instead of
-  failing silently.
-- When adopting the iOS 6.14 dynamic texture atlas, verify glyph loading in
-  existing styles.
-
-## Renderer selection
-
-| Target | Practical choice |
-| --- | --- |
-| Android packaged SDK | Vulkan through `android-sdk`; OpenGL ES through `android-sdk-opengl`; `multiBackend` when runtime switching is required |
-| Android source build | `opengl` or `vulkan` Gradle flavor, setting the matching CMake option |
-| iOS | Metal is stable, recommended, and selected by the CMake or Bazel configuration |
-| Linux | OpenGL ES 3 and Vulkan are stable; WebGPU remains experimental |
-| Windows | OpenGL ES 3 is stable |
-| Node | Drawable renderer on Linux/Windows; Metal on macOS |
-| Qt 3 | OpenGL is the only stable backend; `QSG_RHI_BACKEND=opengl` can force it |
-
-Do not treat the shader-registry and named-render-pass design as proof that a
-platform SDK publicly exposes every operation. Consult the architecture
-reference before changing renderer internals.
-
-## Sources, tiles, and runtime state
-
-### PMTiles and MLT
-
-PMTiles is available in Android, iOS through `pmtiles://`, and Node. iOS 6.14
-always treats PMTiles metadata as XYZ; Android 13.3 includes PMTiles resources
-in the ambient cache. MLT parsing arrives in Android 12.1 and iOS 6.20, while
-Android 13.4 also accepts FastPFOR-encoded MLT tiles.
-
-### Feature state and custom vector data
-
-Android 13.4 exposes per-feature state. Android 13.5 repaints symbol paint
-properties that depend on changed feature state and adds `CustomVectorSource`
-for binary vector-tile delivery. Complete vector-tile feature-state updates are
-applied on the iOS 6.15 line.
-
-### Camera and visual capabilities
-
-Both mobile SDKs support camera roll on their newer lines. Frustum offsets can
-omit screen edges. Color-relief layers and updated hillshade algorithms are
-available on both; Android 13.0.1 fixes Vulkan color-relief and hillshade
-layers becoming invisible above fill layers.
-
-## Style and expressions
-
-Native pitch is limited to 0–60 degrees. Root `centerAltitude`, `roll`, and
-`state`/global-state are unsupported on Android and iOS. A `glyphs` URL works,
-but omitting it for local fonts does not; root `font-faces` support begins in
-Android 11.13.0 and iOS 6.18.0.
-
-`get` returns the generic `value` type. Assert a concrete type when the
-consumer requires one:
+On Android 13.7.1, place an archive in the APK's `assets/` directory:
 
 ```json
-["string", ["get", "feature_property"]]
+{
+  "type": "vector",
+  "url": "pmtiles://asset://offline/tiles.pmtiles"
+}
 ```
 
-Use a `to-*` coercion when conversion and a fallback are desired:
+Android 13.7.1 also accepts `file:///android_asset/styles/offline.json`,
+including asset URIs returned by Compose Multiplatform's `Res.getUri()`.
 
-```json
-["to-number", ["get", "feature_property"], 0]
-```
+### Style and tile changes
 
-Android and iOS builders feed the shared C++ expression evaluator. Check the
-platform's typed names rather than mechanically converting style JSON keys.
-Android 13.5 adds `split` and `join`, Unicode-correct string expressions, and
-alpha-bearing HSL color parsing.
+Loading style JSON cancels a pending style request in Android 12.3.0 and
+iOS 6.22.0. On iOS, setting `MLNMapView.styleURL` replaces the style graph;
+reinstall sources, style images, and layers in
+`MLNMapViewDelegate.mapView(_:didFinishLoading:)` on each load.
 
-## Offline storage
+Android 13.8.0 and iOS 7.1.0 display replacement images under the same name,
+including with synchronous GeoJSON updates. They also pick up sources added
+after a layer references them, and update the renderer when a source or style
+image is removed without another style change.
 
-Keep explicit offline regions separate from the ambient cache. Pausing an
-explicit region does not make downloaded resources unavailable. Clearing the
-ambient cache retains resources required by offline regions. Database packing,
-resetting, and cache maintenance are asynchronous storage work and must stay
-off the frame-rendering path.
+## State, expressions, and layer styling
 
-On iOS, call `reloadPacks` after importing a database before reading
-`MLNOfflineStorage.sharedOfflineStorage.packs`. Newer `MLNOfflinePack` objects
-also expose the underlying region identifier.
+### Feature state and global state
 
-## Node rendering checklist
+Android 13.4.0 and iOS 6.30.0 expose feature state for styling individual
+features without replacing source data.
 
-- `Map.render` returns an asynchronous four-channel raw pixel buffer.
-- Constructor `ratio` controls high-density scale.
-- A custom `request` hook must handle every style resource and custom scheme;
-  successful data must be uncompressed bytes.
-- Listen to module `message` events for native style and resource failures.
-- `release()` permanently disables rendering but is safe in the render
-  callback because that callback retains its returned buffer.
+Android 13.7.1 and iOS 7.0.0 support root `state` and `global-state`.
+Android provides `setGlobalStateProperty()` and `getGlobalState()` on `Style`
+and `MapSnapshotter`, plus `Expression.globalState()`. iOS provides
+`-[MLNStyle setGlobalStateValue:forProperty:]` and `MLNStyle.globalState`.
+Android layer visibility accepts `PropertyFactory.visibility(Expression)`;
+read it with `Layer.getVisibilityExpression()`.
 
-## Qt deployment checklist
+The shared-style reference preserves the style specification's support-column
+statements separately from the release-specific SDK capabilities.
 
-- Use `QMapLibre::Core`, `QMapLibre::Location`, or `QMapLibre::Widgets` CMake
-  targets rather than legacy names.
-- QML uses `import MapLibre 3.0`.
-- Deploy both `plugins/geoservices` and `qml/MapLibre` for Location/QML apps.
-- Include both `QMapLibre` and `QMapLibreWidgets` libraries for Widgets apps.
-- For Android multi-ABI builds, resolve `QMapLibre_DIR` below the common
-  `QMapLibre_Android_DIR` using `ANDROID_ABI`.
+### Color, polygon, and line styling
 
-## Linux rendering workflow
+- Android 13.7.1 and iOS 7.0.0 support `interpolate-lab` and `interpolate-hcl`.
+  On Android, use style JSON or pass the JSON expression to `Expression.raw()`.
+- On Android 13.7.1 and iOS 7.0.0, an SDF `fill-pattern` can be tinted with
+  `fill-color`; Android supports data-driven tinting.
+- Android 13.8.0 and iOS 7.1.0 add `fill-rounded-corner-distance` to `fill`
+  layers. It measures meters along each edge from the corner to the curve start.
+- Android 13.7.1 and iOS 7.0.0 match MapLibre GL JS's `line-pattern` image
+  sizing. Recheck sprite dimensions if they compensated for prior enlargement
+  and stretching along the line.
+- iOS 7.0.0 and Android 13.8.0 render dashed lines with the gradient when both
+  `line-gradient` and `line-dasharray` are set.
+- In Android 13.8.0 and iOS 7.1.0, background, raster, hillshade, color-relief,
+  and custom layers are hidden at the exact upper zoom limit.
 
-Use the `linux-opengl` preset with cloned submodules. It builds the GLFW tools
-and static libraries; current Wayland defaults also require
-`libegl1-mesa-dev`. Render local styles with `mbgl-render`; use `xvfb-run -a`
-on hosts without an X display. Render-fixture tests write actual and diff PNGs
-plus an HTML summary and can be narrowed with `--filter`.
+### Fonts and glyph requests
 
-## Architecture guardrails
+Android 11.13.0 and iOS 6.18.0 support `font-faces` with HarfBuzz shaping and
+font fallback. Node supports the root property starting in 6.2.0. Supply a
+`glyphs` URL for Native Android and iOS labels: selecting local fonts by omitting
+the URL is documented as unsupported.
 
-- A platform Map View owns configuration and viewport state, not rendering.
-- Immutable actor messages cross threads; only one thread processes a worker
-  instance at a time.
-- The tile pyramid comes from viewport tile cover. Dirty state is refreshed
-  while unchanged tiles remain reusable.
-- Workers parse and lay out source data; backend builders upload prepared
-  buckets and emit drawables.
-- Shared drawable state owns cross-backend concerns. Backend subclasses own
-  resource binding, drawing, per-frame updates, and teardown.
-- Offscreen snapshots are callback-driven after drawing; do not force a
-  synchronous GPU stall into backend-neutral code.
+If a glyph range request fails, Android 13.8.0 and iOS 7.1.0 render with available
+glyphs and retry the range when another tile needs it.
 
-## Release and backport work
+## Custom rendering and diagnostics
 
-Android and iOS follow semantic versioning but have no fixed cadence or LTS
-line. For an older-series fix, request the platform release branch, submit the
-fix and changelog update to a branch such as `android-10.x.x`, and account for
-release-workflow changes that may also need backporting.
+Android 13.7.1 and iOS 7.0.0 offer an **experimental** C API in `plugin_api.h`
+for registering custom style layer types via `mln_plugin_register_v1`. On Android,
+choose the matching artifact with `-with-plugin-api`; iOS uses the `MapLibre`
+product from the separate `maplibre/maplibre-ios-with-plugin-api` Swift package.
+See the architecture reference for exact Android artifact names.
 
-## Final verification
+The Android OpenGL render loop runs on a dedicated thread. For custom layers
+drawing from Android view state, pass an immutable snapshot to the render thread.
 
-Before shipping a change, verify the exact platform dependency, backend,
-style-property support, thread or callback contract, resource URL schemes,
-offline-store semantics, and visual render fixtures. When application behavior
-or the checked-out source differs from this guide, prefer the manifest, code,
-tests, and observed behavior for that concrete build.
+Android 13.7.1 enables per-frame feature data through
+`MapLibreMapOptions.featureInfoEnabled(true)`. Read
+`RenderingStats.getRenderedFeatures()` in
+`OnDidFinishRenderingFrameWithStatsListener`, or use
+`MapLibreMap.getRenderedFeatureCount()` for counts. On iOS 7.0.0, set
+`MLNMapOptions.featureInfoEnabled` and read `MLNRenderingStats.frameRenderedFeatures`.
+
+Android 13.8.0 and iOS 7.1.0 disable symbol guard checks by default. Enable them
+with `MLN_SYMBOL_GUARDS=1` before the first map loads.
+
+Use Android SDK debug artifacts with a `-debug` suffix for diagnostic logs.
+For native crash symbols in Android 13.6.0, match the archive to the SDK flavor
+and build type, including release builds. Android 13.8.0 adds
+`MapView.OnRenderErrorListener.onRenderError(String message)`; listeners
+implementing only `onRenderError()` still receive callbacks.
+
+## Offline data and rendering tools
+
+Call Android `OfflineManager` on the UI thread and handle asynchronous results
+in its main-thread callbacks. An inactive region can still serve downloaded
+resources. `OfflineRegion.invalidate` revalidates with the server and can reuse
+unchanged data; `OfflineRegion.delete` makes resources eligible for eviction.
+
+After importing an iOS offline database from a file or URL, call `reloadPacks`
+and use the refreshed `packs` collection. iOS 7.0.0 `invalidatePack` completes
+after its database operation and propagates database errors. In iOS 7.1.0,
+`source.isVolatile = true` keeps an `MLNSource`'s tiles out of the disk ambient cache.
+
+Node `map.render` delivers raw four-channel pixels, defaulting to 512 × 512
+at pixel ratio 1. `map.release()` ends rendering lifetime; the callback can
+still use its pixel buffer. For individual tiles, use
+`new mbgl.Map({ mode: "tile" })` so symbols match across tile boundaries.
+
+The desktop reference includes Linux build commands, MBTiles rendering,
+headless `xvfb-run -a` usage, render fixtures, and Qt deployment commands.
+The architecture reference includes the Bazel iOS project-generation command,
+offline Google Test dependency requirements, and external `wgpu` linking.

@@ -1,0 +1,32 @@
+{
+  "patch": "raspberry-pi-rp-rust-knowledge-patch",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T01:54:59Z",
+  "streams": {
+    "codex": "codex-gpt-6.2-sol"
+  },
+  "batches": {
+    "rp2350-a2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.3.0-rp235x": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rp2350-a4": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.12.0-rp2040": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    }
+  },
+  "retire_candidates": []
+}

@@ -1,137 +1,113 @@
 # AuthKit for Next.js
 
-Use this reference for App Router integration, cookies, callbacks, proxy or
-middleware behavior, route protection, session refresh, and client token state.
+## PKCE, callbacks, and cookie configuration
 
-## App Router setup
+### Next.js v3 PKCE verifier cookie
 
-`@workos-inc/authkit-nextjs` targets the App Router. Configure a client ID, API
-key, public redirect URI, and session-cookie password of at least 32
-characters. Define the callback as a route handler:
+v3 enables PKCE on every authorization request, so remove `WORKOS_ENABLE_PKCE`. Preserve `Set-Cookie` through redirects and return `wos-auth-verifier` on the callback. A missing cookie fails with `Auth cookie missing`, and a cookie that differs from the URL `state` fails with `OAuth state mismatch`. The callback clears the verifier cookie after use.
+
+### Next.js App Router callback configuration
+
+In the App Router, use `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, and a `WORKOS_COOKIE_PASSWORD` of at least 32 characters to configure the server and encrypt the session cookie. Set `NEXT_PUBLIC_WORKOS_REDIRECT_URI` to the registered callback URL, then export `handleAuth()` as the `GET` handler at that path.
 
 ```ts
-// app/callback/route.ts
+// app/auth/callback/route.ts
 import { handleAuth } from '@workos-inc/authkit-nextjs';
 
 export const GET = handleAuth({ returnPathname: '/dashboard' });
 ```
 
-Signing out requires a default Logout URI in the WorkOS dashboard.
+### Next.js redirect overrides
 
-## Cookie configuration
+The proxy's `redirectUri` option overrides the callback URL from the environment, for example on a preview deployment. In the callback handler, `handleAuth({ baseURL: 'https://app.example.com' })` sets the public origin for redirects when the incoming request uses an internal hostname.
 
-The encrypted session cookie defaults to:
+### Next.js session cookie settings
 
-- name `wos-session`;
-- `SameSite=Lax`; and
-- a 400-day maximum age.
+`WORKOS_COOKIE_NAME` defaults to `wos-session`, `WORKOS_COOKIE_MAX_AGE` defaults to `34560000` seconds (400 days), and leaving `WORKOS_COOKIE_DOMAIN` unset scopes the cookie to the current host. Apps sharing a session cookie through a parent domain need the same `WORKOS_COOKIE_PASSWORD`. `WORKOS_COOKIE_SAMESITE` defaults to `lax`, accepts `strict` or `none`, and forces Secure with `none`.
 
-Override these with `WORKOS_COOKIE_NAME`, `WORKOS_COOKIE_MAX_AGE`,
-`WORKOS_COOKIE_DOMAIN`, and `WORKOS_COOKIE_SAMESITE`. `SameSite=None` forces a
-secure cookie. Apps sharing sessions through `WORKOS_COOKIE_DOMAIN` must also
-use the same cookie password.
+### Next.js callback payload and custom state
 
-## Callback data and deployment overrides
-
-`handleAuth` accepts `returnPathname`, `baseURL`, `onSuccess`, and `onError`.
-Successful callbacks receive the user, access and refresh tokens, impersonator,
-upstream OAuth tokens, organization ID, authentication method, and opaque
-string `state`. `authenticationMethod` is present only at initial login.
-
-Set `baseURL` when the request host visible inside a container or reverse proxy
-differs from the public host. A proxy or middleware `redirectUri` option can
-override the environment value for dynamic deployments.
-
-## Next.js 16 proxy migration
-
-Next.js 16 or newer uses root-level `proxy.ts` and `authkitProxy`. Next.js 15 or
-earlier uses `middleware.ts` and `authkitMiddleware`.
+`getSignInUrl()` and `getSignUpUrl()` accept application `state` as a string, and `handleAuth({ onSuccess })` receives it with `user`, `accessToken`, `refreshToken`, and optional `oauthTokens`, `impersonator`, `organizationId`, and initial-login `authenticationMethod`. Use `handleAuth({ onError })` to handle the callback error and request.
 
 ```ts
-import { authkitProxy } from '@workos-inc/authkit-nextjs';
+import { getSignInUrl } from '@workos-inc/authkit-nextjs';
 
-export default authkitProxy();
-export const config = { matcher: ['/', '/admin/:path*'] };
+export async function getPricingSignInUrl() {
+  return getSignInUrl({ state: JSON.stringify({ referrer: 'pricing' }) });
+}
 ```
 
-Exclude static assets such as `/_next/static`, `/_next/image`, and
-`favicon.ico` from broad matchers.
+## Route protection, proxy composition, and caching
 
-## Compose custom proxy responses safely
+### Next.js proxy and route protection
 
-`authkit(request)` returns `session`, internal `headers`, and
-`authorizationUrl`. Pass every resulting response through
-`handleAuthkitHeaders(request, headers, options)`. The helper:
-
-- propagates server authentication state without leaking internal values;
-- normalizes relative redirects;
-- uses HTTP 303 for redirects after POST or PUT;
-- strips injected `x-workos-*` request values; and
-- merges safe cookie and cache headers.
-
-For rewrites, partition the internal values with `partitionAuthkitHeaders`, then
-apply them with `applyResponseHeaders`. Authenticated contexts receive private
-or no-cache directives without disabling caching for public requests.
-
-## Protect routes at the proxy
-
-Enable `middlewareAuth.enabled` to require authentication for every matched
-path except entries in `unauthenticatedPaths`, which uses Next.js matcher-style
-globs. `signUpPaths` independently marks protected paths that should redirect
-with the sign-up screen hint.
+Use `authkitProxy()` in `proxy.ts` on Next.js 16+ and `authkitMiddleware()` in `middleware.ts` on Next.js 15 and earlier. `middlewareAuth.enabled` requires sign-in for matched routes except those listed in `unauthenticatedPaths`, which uses Next.js matcher syntax. `signUpPaths` requests the sign-up screen for selected paths that redirect to AuthKit.
 
 ```ts
+// proxy.ts
 import { authkitProxy } from '@workos-inc/authkit-nextjs';
 
 export default authkitProxy({
-  middlewareAuth: { enabled: true, unauthenticatedPaths: ['/', '/about'] },
+  middlewareAuth: { enabled: true, unauthenticatedPaths: ['/'] },
   signUpPaths: ['/account/sign-up'],
 });
+
+export const config = { matcher: ['/', '/admin/:path*', '/account/sign-up'] };
 ```
 
-## Server and client authentication
+### Composing AuthKit with another Next.js proxy
 
-Server components call `withAuth()`. Client components import
-`AuthKitProvider` and `useAuth` from
-`@workos-inc/authkit-nextjs/components`. Both auth readers accept
-`ensureSignedIn: true`; `withAuth` also returns the access token and active
-feature flags.
+`authkit(request)` returns `session`, `headers`, and `authorizationUrl`. Return `handleAuthkitHeaders(request, headers, { redirect: authorizationUrl })` when redirecting and `handleAuthkitHeaders(request, headers)` to continue. The helper keeps session headers on the downstream request, preserves allowlisted response headers such as `Set-Cookie`, and sets `Cache-Control: no-store` when cookies are present. For a rewrite, pass `partitionAuthkitHeaders(request, headers).requestHeaders` to `NextResponse.rewrite()` as the request headers, then apply the returned `responseHeaders` with `applyResponseHeaders(response, responseHeaders)`.
 
-When hydrating the provider with server `initialAuth`, omit the access token so
-it is not serialized into client state.
+### Next.js authenticated caching
 
-## Refresh sessions and tokens
+A session cookie, an `Authorization` request header, or an active authenticated session triggers cache protection. Preserve the proxy's `Cache-Control` with `private` and `no-store`, `Vary: Cookie`, and `x-middleware-cache: no-cache` through any custom response logic and CDN.
 
-`refreshSession` updates server-side user, role, and permission data and can
-switch organization context. Client code calls
-`refreshAuth({ organizationId })`. `useAccessToken` refreshes before expiry,
-supports explicit refresh with loading and error state, and stays synchronized
-with `refreshAuth`.
+## Server sessions and API keys
 
-Code calling `authkit` directly can observe refreshes with
-`onSessionRefreshSuccess` and `onSessionRefreshError`.
+### Saving a custom Next.js session
 
-## Eager client authentication
+After authenticating through a custom flow, pass `{ accessToken, refreshToken, user, impersonator }` to `saveSession(session, requestOrUrl)` to write the session cookie. The second argument accepts a `NextRequest` or a URL string.
 
-Set `eagerAuth: true` only when the access token must exist on initial client
-render. It places the token in a 30-second cookie only for initial page loads,
-not API or prefetch requests. Client JavaScript immediately consumes and
-deletes it. Use `useAccessToken().getAccessToken()` for services that cannot
-wait for normal asynchronous token retrieval, and account for the brief
-JavaScript exposure with standard XSS defenses.
+### Next.js bearer API-key validation
 
-## API keys and custom sessions
+In an App Router handler, `const { apiKey } = await validateApiKey()` reads and validates the incoming bearer API key. Return a 401 when `apiKey` is absent.
 
-`validateApiKey()` parses the Bearer header and validates an AuthKit API key for
-public endpoints. For a self-hosted or custom authentication flow,
-`saveSession(session, requestOrUrl)` stores an access token, refresh token,
-user, and optional impersonator in the encrypted cookie after direct User
-Management authentication.
+### Next.js session refresh and organization switching
 
-## PKCE and CSRF callback behavior
+Call `refreshSession({ organizationId })` in a server action or route handler, or `useAuth().refreshAuth({ organizationId })` in a client component, to switch organization and refresh roles and permissions. An unauthorized organization switch results in an authentication error, which the client method exposes on `result?.error`.
 
-AuthKit Next.js v3 always uses PKCE and sealed OAuth state. Remove
-`WORKOS_ENABLE_PKCE`. The short-lived `wos-auth-verifier` cookie must match the
-callback `state`; the URL-state-only fallback no longer exists. A missing cookie
-fails with `Auth cookie missing`, while a mismatch fails with
-`OAuth state mismatch`.
+### Next.js proxy refresh callbacks
+
+When calling `authkit(request, options)` directly, pass `onSessionRefreshSuccess: ({ accessToken, user, impersonator }) => …` or `onSessionRefreshError: ({ error, request }) => …` for side effects during proxy-driven session refresh.
+
+## Client hydration, tokens, and impersonation
+
+### Hydrating the Next.js client provider
+
+Seed the provider from server-side `withAuth()` to avoid an auth server action on mount. Pass the session without the access token to `initialAuth`.
+
+```tsx
+// app/admin/layout.tsx
+import { withAuth } from '@workos-inc/authkit-nextjs';
+import { AuthKitProvider } from '@workos-inc/authkit-nextjs/components';
+
+export default async function Layout({ children }: { children: React.ReactNode }) {
+  const { accessToken, ...initialAuth } = await withAuth();
+  return <AuthKitProvider initialAuth={initialAuth}>{children}</AuthKitProvider>;
+}
+```
+
+### Next.js client token lifecycle
+
+`useAccessToken()` from `@workos-inc/authkit-nextjs/components` automatically refreshes tokens before expiry and exposes `accessToken`, `loading`, `error`, and `refresh()`, which resolves to `string | undefined`. Calling `refresh()` updates the auth session, and `useAuth().refreshAuth()` updates the hook's token.
+
+### Next.js eager client tokens
+
+Set `eagerAuth: true` in the proxy configuration when a browser integration needs the access token on first render. On initial page loads, the proxy sets a JavaScript-readable, 30-second cookie that the client consumes and deletes immediately.
+
+### Next.js impersonation controls
+
+Render `Impersonation` from `@workos-inc/authkit-nextjs/components` inside `AuthKitProvider` to show who is being impersonated and provide a control to end impersonation.
+
+Source batches: `authkit-frameworks`.

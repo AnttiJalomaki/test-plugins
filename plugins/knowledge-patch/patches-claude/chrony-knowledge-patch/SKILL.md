@@ -8,203 +8,212 @@ metadata:
 ---
 
 
-# chrony 4.7–4.8 Knowledge Patch
+# chrony Knowledge Patch
+
+Use this skill when configuring, upgrading, monitoring, or troubleshooting chrony,
+including NTS, hardware timestamping, and reference clocks. Load the relevant
+reference for complete options, conditions, and deployment examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [core-configuration.md](references/core-configuration.md) | Upgrade requirements, daemon and client behavior, source options, packet controls, logging, service integration |
-| [reference-clocks.md](references/reference-clocks.md) | RTC, PHC, PPS, GPS, gpsd, reachability, locking, startup, and time scales |
-| [hardware-timestamping-and-ptp.md](references/hardware-timestamping-and-ptp.md) | Hardware timestamping, interleaved NTP, NTP-over-PTP, transparent clocks, PHCs, and virtualization |
-| [network-time-security.md](references/network-time-security.md) | NTS client state, authentication diagnostics, server setup, policy compatibility, and verification |
-| [monitoring-and-troubleshooting.md](references/monitoring-and-troubleshooting.md) | `chronyc`, exporter metrics, source selection, transport errors, client records, and network recovery |
+| [Core configuration](references/core-configuration.md) | Upgrade constraints, source polling, DNS, configuration reloads, local reference, drift, leap handling, daemon startup, distribution integration |
+| [Hardware timestamping and PTP](references/hardware-timestamping-and-ptp.md) | NIC capabilities, timestamp corrections, interleaved NTP, experimental and RFC 10030 transports, receive filters, tunnels, PTP bridges |
+| [Monitoring and troubleshooting](references/monitoring-and-troubleshooting.md) | UDP command compatibility, command sockets, selection, sample rejection, logging, rate limits, counters, exporter |
+| [Network Time Security](references/network-time-security.md) | Shared-key compatibility, authentication policy, AEAD algorithms, certificates, key establishment, persistence, distribution defaults, verification |
+| [Reference clocks](references/reference-clocks.md) | SHM deprecation, RTC, PHC, SENSOR, PPS filtering, gpsd sockets, serial calibration, RTC tracking |
 
-## Using this patch
+## Upgrade changes and deprecations
 
-- Check the upgrade notes before carrying an older configuration or build setup forward.
-- Use the quick references below for common decisions, then load the indexed topic file for constraints and edge cases.
-- Treat examples as fragments: retain the access controls, source diversity, measured offsets, and platform-specific paths required by the deployment.
+The SHM driver is deprecated in favor of SOCK. Chronyd attaches to an existing SHM
+segment regardless of its owner or mode; `perm` applies only at creation and defaults
+to `0600`. Verify existing segments with `ipcs -m`.
 
-## Breaking changes and upgrade checks
+Chrony 4.0 removes `RMD128`, `RMD160`, `RMD256`, and `RMD320` key types; update shared
+keys on both ends before upgrading an affected association. It also removes
+non-standard long authentication MACs in NTPv4. On a chrony 2.x client using a
+non-MD5/SHA1 key, set `version 3` on the source. GNU Readline support is also removed.
 
-### Configuration and build compatibility
+Chrony 4.7 checks integer configuration values more strictly and can reject values
+accepted by older releases. Builds require POSIX threads; the minimum supported
+NTS library versions are Nettle 3.6 and GnuTLS 3.6.14.
 
-- Since 4.7, integer configuration values receive sanity checks. Values that were accepted despite being nonsensical can now fail validation.
-- NTS builds require Nettle 3.6 or newer and GnuTLS 3.6.14 or newer.
-- Building without POSIX threads is no longer supported.
-- On RHEL, the FIPS and OSPP profiles are incompatible with NTS and can make an NTS-configured daemon exit fatally. A service-only exception can be set in `/etc/sysconfig/chronyd`:
+Chrony 4.9 uses RFC 10030 NTP-over-PTP, which is wire-incompatible with the
+experimental transport in 4.2–4.8. For one-step transparent-clock corrections, use
+`extfield 10A` with hardware timestamps and a server supporting the Network
+Correction extension field; `F324` now selects `10A`.
 
-```sh
-GNUTLS_FORCE_FIPS_MODE=0
-```
+## Monitoring access and command compatibility
 
-### Security and compatibility behavior
+`opencommands` chooses network monitoring commands for callers permitted by
+`cmdallow`. In chrony 4.7, the default set is `activity`, `manual`, `rtcdata`,
+`serverstats`, `smoothing`, `sourcename`, `sources`, and `tracking`. Opt-in `authdata`,
+`clients`, `ntpdata`, `selectdata`, and `sourcestats` can produce `Invalid command` or
+`Bad reply from daemon` when chronyc and chronyd use different protocol versions.
 
-- In 4.8, root-run `chronyc -u` drops privileges to the configured client user.
-- The `chronyc` socket is hidden to prevent unsafe permission changes against it.
-- Keep both endpoints of an NTP-over-PTP connection on the same chrony version.
-- Do not discipline the physical PHC used for hardware-timestamped NTP-over-PTP; use a virtual clock if PTP must share the interface.
+Chrony 4.9 enables `sourcestats` by default over UDP and makes `serverstats` opt-in;
+`serverstats` can fail when chronyc and chronyd use different protocol versions.
 
-## Core 4.7–4.8 configuration
+`cmdport 0` closes UDP monitoring, including loopback for unprivileged local callers.
+`bindcmdaddress /` disables the Unix socket. Remote UDP monitoring needs both a
+non-loopback bind address and a matching `cmdallow` rule. For commands that return
+`Not authorised` over UDP even locally, pass a single Unix socket path with
+`-h /var/run/chrony/chronyd.sock`.
 
-### Source retention and identity
-
-The `maxunreach` source option, added in batch `4.8-configuration`, limits the number of polls for which an unreachable NTP source or refclock can remain selected. It defaults to 100000, and retention also requires a sample newer than the oldest sample from any reachable source.
-
-```conf
-server ntp.example.net maxunreach 8
-refclock PPS /dev/pps0 maxunreach 4
-```
-
-The `copy` option lets a closely related client assume an upstream server's reference ID and stratum. It is useful when one daemon disciplines the system clock and a second `chronyd -x` serves it. Prevent synchronization loops; `peer` does not support `copy`.
-
-```conf
-server 127.0.0.1 copy
-```
-
-### Traffic and remote-command controls
-
-- `opencommands` selects which monitoring commands are remotely available. Expose only the required command surface.
-- `dscp` marks transmitted NTP packets with a DSCP value from 0 through 63; the default is 0. For example, `dscp 46` selects Expedited Forwarding.
-- `ptpdomain` filters NTP-over-PTP traffic by PTP domain. Its range is 0 through 255 and its default is 123.
-
-```conf
-dscp 46
-ptpdomain 42
-```
-
-### Persistence and lifecycle
-
-- `driftfile` accepts an `interval` option to control drift-data write frequency.
-- `local` accepts `waitsynced` and `waitunsynced` for explicit synchronized and unsynchronized wait behavior.
-- `chronyd` supports systemd `Type=notify` readiness signaling.
-- `cyclelogs` attempts to reopen the message log selected by `-l`.
-
-## Selection and reachability
-
-`chronyc sources` prints `Reach` as an eight-bit poll history in octal. A set bit records a valid response or refclock sample; it does not prove the measurement passed every synchronization test.
-
-In `chronyc selectdata`, uppercase `S` means that the source has only measurements older than reachable sources or has exceeded its `maxunreach` limit.
+Use `-e` to terminate each response with a single-dot line, including with `-m`:
 
 ```sh
-chronyc sources -v
-chronyc selectdata -v
+chronyc -c -e -m tracking 'sources -a'
 ```
 
-For a persistent network-delay increase, NTP test C can reject measurements for hours while older low-delay samples define its expectation. Inspect with `ntpdata`; if the change is permanent, clear retained samples.
+In chrony 4.8, `chronyc -u` drops root privileges to the specified account; the
+configure script sets the build's default account.
+
+## Source selection, polling, and DNS
+
+`maxunreach` limits selection after a source becomes unreachable. It applies to
+`server`, `pool`, `peer`, and `refclock`, defaulting to 100000 polls after eight NTP
+requests without a valid reply or eight refclock polls without a valid sample.
+If any sources are reachable, an unreachable source can stay selected only with a
+sample newer than the oldest sample across the reachable sources.
+
+`maxsamples 1` makes a source eligible after one measurement and disables frequency
+tracking. Set it globally or per source; this can shorten `chronyd -q` or `chronyd -Q` runs.
+Passing directives on the command line bypasses the configuration file; `-Q` prints
+the offset without changing the system clock and disables server ports:
 
 ```sh
-chronyc ntpdata
-chronyc reset sources
+chronyd -Q -t 10 'pool pool.ntp.org iburst'
 ```
 
-Repeated cases can be mitigated with a larger `maxclockerror`, or a very large `maxdelaydevratio` that effectively disables the test at the cost of weaker delay filtering.
+Negative poll exponents permit intervals down to `minpoll -7` (1/128 s); chronyd uses
+subsecond intervals only while the server is reachable and round-trip delay is
+below 10 ms. `maxdelayquant 0.2` replaces the source's `maxdelaydevratio` test with
+a long-term 20th-percentile delay estimate; allow it time to converge on a stable,
+frequently polled LAN.
 
-## Reference clocks and PPS/GPS
+`refresh` re-resolves source hostnames one at a time, defaults to 1,209,600 seconds,
+and can replace a healthy server whose address disappears from DNS. `refresh 0`
+disables periodic refresh; `chronyc refresh` refreshes all sources immediately.
+Run `chronyc online` when DNS becomes available to trigger an immediate lookup of
+unresolved source names.
 
-### New and changed drivers
+## Configuration reloads and restarts
 
-- Batch `4.7` adds an RTC refclock driver.
-- A PHC refclock can use a network-interface name instead of a `/dev/ptpN` path.
-- Refclocks no longer need multiple samples per poll and remain reachable when excessive-delay samples are discarded.
-- In batch `4.8`, `extpps` works on Linux 6.15 and newer.
-- Refclock samples are validated before updating reachability, so invalid samples no longer make a source appear reachable.
+`confdir` reads `.conf` files lexicographically; the first directory wins for
+duplicate filenames across directories on the same directive. `sourcedir` applies
+the same precedence to `.sources` files containing only `server`, `pool`, or `peer`
+directives. Every line needs a terminating newline. Changing an existing source's
+options and running `chronyc reload sources` removes and re-adds it, losing its
+measurement history and resetting selection state.
 
-### Lock a precise PPS to coarse time of day
-
-For one GPS receiver providing NMEA through gpsd SHM and PPS through `/dev/pps0`, lock PPS to the NMEA refid and mark PPS trusted. This allows PPS selection even when the much less accurate correlated NMEA source is a falseticker.
-
-```conf
-refclock SHM 0 refid NMEA offset 0.000 precision 1e-3 poll 0 filter 3
-refclock PPS /dev/pps0 refid PPS lock NMEA poll 3 trust
-```
-
-Measure late NMEA delivery using statistics logs. A message arriving 900–1000 ms after its pulse can lock PPS to the wrong whole second; apply the opposite of the measured NMEA estimated offset and improve or reduce serial output if needed.
-
-### gpsd socket choice
-
-- gpsd 3.25 adds `/run/chrony.clk.ttyX.sock` for serial date-time; the older `/run/chrony.ttyX.sock` carries PPS only.
-- Use the `.clk.` socket as a non-selected lock source, or use `SHM 0` with older gpsd.
-- For a gpsd-backed SOCK refclock, start gpsd after `chronyd` creates the socket and pass `-n` so gpsd polls without waiting for a client.
-
-## Hardware timestamping and NTP-over-PTP
-
-Check `ethtool -T` before enabling hardware timestamps. The interface needs hardware transmit and receive timestamping, a matching `/dev/ptpN`, and `HWTSTAMP_FILTER_ALL` for ordinary NTP packets.
+Validate and print the expanded configuration, including `include` and `confdir`:
 
 ```sh
-ethtool -T eth2
+chronyd -p -f /etc/chrony.conf
 ```
 
-A local hardware-timestamped client can poll both NTP and the hardware clock at 16 Hz. F323 is experimental and improves stability when both endpoints support it.
+`dumpdir` saves histories on exit or with `chronyc dump`; `chronyd -r` loads them.
+Startup removes dump files even without `-r`. `chronyd -R -r` reloads saved
+measurements while ignoring `initstepslew` and `makestep` with a positive update limit.
+
+## Local reference and holdover
+
+`local activate` requires root distance to fall below its threshold at least once
+before local time becomes eligible. After synchronization is lost, `distance`
+controls takeover; `distance 0` bypasses that threshold. Among mutually polling
+servers using `orphan`, the smallest reference ID takes priority.
+
+`waitsynced` defaults to 0 seconds from the last clock update; set it at least as
+long as the longest expected poll interval to avoid activation between updates.
+`waitunsynced` defaults to 300 seconds with `orphan`, otherwise 0, and also applies
+when source selection fails for lack of a majority.
 
 ```conf
-server 192.168.123.1 minpoll -4 maxpoll -4 xleave extfield F323 filter 5
-hwtimestamp * minpoll -4
+local stratum 10 orphan distance 0.0 waitsynced 7200 waitunsynced 300
 ```
 
-For one-step end-to-end transparent switches, put NTP in PTP event messages on port 319 and request F324 at the client. Two-step, peer-to-peer, and boundary PTP clocks do not provide useful corrections for this mode.
+`fallbackdrift 16 19` applies progressively longer-term drift estimates after
+2^16 through 2^19 seconds without a clock update. The first fallback marks the
+clock unsynchronized; setting either exponent to zero disables fallbacks.
+
+## NTS authentication and trust
+
+With default `authselectmode mix` and both authenticated and unauthenticated NTP
+sources, authenticated NTP sources and refclocks gain effective `trust` and
+`require`. `authselectmode require` excludes unauthenticated NTP sources from selection.
+
+`ntsaeads` defaults to `30 15` (AES-128-GCM-SIV, then AES-SIV-CMAC-256), skipping
+algorithms unsupported by the crypto library. Servers should include `15` for
+RFC 8915 compliance. Clients offer algorithms in list order; servers choose the
+first enabled ID in the client's offer. `chronyc authdata` reports the ID in use.
+
+Use `certset` to select a numbered trust set; system CAs are in set 0 unless
+`nosystemcert` is configured. Client trust-file changes need no restart; renewed
+server certificates from `ntsservercert` load on restart.
 
 ```conf
-server 192.168.123.1 xleave extfield F324 port 319
-ptpport 319
+ntstrustedcerts 1 /etc/chrony/private-nts-ca.pem
+server ntp1.example.net nts certset 1
 ```
 
-At nanosecond precision, set a smaller `clockprecision`, at least on the server. Cross timestamping is automatic when the kernel provides it; `nocrossts` disables it. Transparent-clock corrections do not remove asymmetric PCIe latency between the NIC and system clock.
+`nocerttimecheck 1` skips certificate activation and expiration checks until the
+first clock update; the default 0 keeps checks enabled. A bootstrap exception is
+best paired with narrowly scoped trusted certificates. Keep `ntsrefresh`, in
+seconds and defaulting to four weeks, longer than every NTS source's poll interval.
 
-Limit `hwtimestamp` to interfaces not used by another timestamping application. Large interleaved-mode servers also need enough `clientloglimit` space for per-client transmit timestamps.
-
-## Network Time Security
-
-Require NTS on a source with `nts`, and persist established state with `ntsdumpdir` to avoid a fresh NTS-KE exchange after every reboot.
-
-```conf
-server time.example.com iburst nts
-ntsdumpdir /var/lib/chrony
-```
-
-Check authentication with `chronyc -N authdata`. A working NTS source reports mode `NTS`, nonzero `KeyID`, `Type`, and `KLen`, no NAKs, and at least one stored cookie. Packet reachability alone does not establish authentication, and failed negotiation does not downgrade silently.
-
-An NTS server needs a readable PEM key, a PEM certificate file containing required intermediates, TCP 4460 for NTS-KE, and UDP 123 for NTP.
-
-```conf
-ntsserverkey /etc/pki/tls/private/time.example.com.key
-ntsservercert /etc/pki/tls/certs/time.example.com.crt
-ntsdumpdir /var/lib/chrony
-```
-
-Verify from another host without changing its clock, then inspect server counters:
+An offset from this probe confirms NTS key establishment and an authenticated NTP reply:
 
 ```sh
-chronyd -Q -t 3 'server time.example.com iburst nts maxsamples 1'
-chronyc serverstats
+chronyd -Q -t 3 'server ntp.example.net iburst nts maxsamples 1'
 ```
 
-## Monitoring and first-response diagnostics
+## Hardware timestamping and PPS
 
-With `cmdport 0`, the exporter can use `unix:///run/chrony/chronyd.sock` instead of `[::1]:323`. The extended `ntpdata` source collector requires the socket; run the exporter as root or the chrony user, and add `--collector.chmod-socket` when running as root.
+`hwtimestamp` assumes the physical NIC clock is free-running. On Linux 5.14 or newer,
+create a virtual PHC through `/sys/class/ptp/ptpX/n_vclocks` for applications needing
+a synchronized clock, such as a PTP daemon. Match hardware-clock polling to NTP
+polling for a hardware-timestamped LAN client.
 
-```sh
-chrony_exporter --chrony.address=unix:///run/chrony/chronyd.sock \
-  --collector.sources.with-ntpdata --collector.chmod-socket
-```
+`txcomp` adds seconds to transmit timestamps; `rxcomp` subtracts seconds from receive
+timestamps. The Linux `igb` driver already compensates I210 timestamp errors, so
+leave those options unset for that built-in correction.
 
-An absolute clock-error bound is:
+Use `rxfilter ptp` only if `ethtool -T` lists `ptpv2-event`; omit it on an I226 listing
+only `none` and `all`. On a NIC with an `all` filter, select it for ordinary NTP on a
+nonstandard UDP port or for both NTP and PTP traffic.
 
-```promql
-abs(chrony_tracking_last_offset_seconds) + chrony_tracking_root_dispersion_seconds + (0.5 * chrony_tracking_root_delay_seconds)
-```
+In chrony 4.6, refclock filters of length four or more need at least four samples
+per source poll; shorter filters must fill. Chrony 4.7 permits a filtered measurement
+from one sample. Chrony 4.8 validates refclock samples before counting reachability
+and restores PHC `:extpps` support on Linux 6.15 and later.
 
-- `506 Cannot talk to daemon`: check daemon availability, UDP 323, firewall rules, and `cmdallow`/`bindcmdaddress`.
-- `501 Not authorised`: the command needs the privileged Unix socket, or the socket directory ownership or permissions prevented its creation.
-- `activity` reporting unknown addresses means DNS resolution is incomplete; `chronyc -N sources -a` still shows configured names.
-- Windows NTP sources can advertise several seconds of root dispersion. Confirm with `ntpdata`, then raise `maxdistance` only as far as required.
-- After an unannounced disconnection, `chronyc online` triggers immediate measurements when connectivity returns; pair it with `offline` handling.
+For SOCK refclocks, start chronyd before gpsd; chronyd creates the socket at startup.
+For serial time-of-day samples, use `/run/chrony.clk.<device-basename>.sock` and
+restart gpsd after restarting chronyd. On Alpine with direct `refclock PPS /dev/pps0`,
+adjust service ordering so gpsd initializes the PPS device before chronyd opens it.
 
-## Platform deployment checks
+## Diagnostic interpretation
 
-- A KVM guest needs `CONFIG_PTP_1588_CLOCK_KVM` for a virtual PHC.
-- On RHEL, mask `20-chrony-onoffline` if routes managed outside NetworkManager must not leave sources offline.
-- On Gentoo, direct Linux PPS is a separate non-default `pps` USE flag; verify the other required time, security, and refclock feature gates.
-- Gentoo OpenRC reads `/etc/conf.d/chronyd`; `-u ntp -F 2` selects the account and level-two seccomp, while `-s -r` restores RTC-derived time and saved samples when configured.
-- VMware Tools immediately steps a resumed guest to repair the lifecycle-induced offset created while the guest clock and synchronizer were suspended.
+Even `Reach` at `377` does not ensure fresh accepted samples: `LastRx` measures time
+since the last accepted sample. In `ntpdata`, `Total valid RX` counts packets passing
+the first two test groups; `Total good RX` counts measurements passing all three.
+
+In `chronyc selectdata -v`, `S` means measurements are too old relative to reachable
+sources or `maxunreach` was exceeded; `s` means unsynchronized; `D` means root distance
+is or recently was too large to combine. Raising `minsamples` can make `tracking`
+and `sourcestats` offsets substantially smaller than actual offsets.
+
+`chronyc reset sources` drops all source measurements and marks the daemon
+unsynchronized. Use it for invalid old measurements after a network move or an
+unexpected clock jump chronyd missed.
+
+The system-clock error bound is the absolute tracking `System time` correction plus
+root dispersion and half root delay, assuming the stratum-1 clock is correct. The
+exporter README's `chrony_tracking_last_offset_seconds` example uses the last-update
+estimate, which can differ from the remaining correction during a slew.
+
+`rtcfile` and `rtcsync` are mutually exclusive. When tracking RTC drift with `rtcfile`,
+disable shutdown jobs that set the RTC with `hwclock`: they invalidate the saved
+estimates used by `chronyd -s` on the next boot.

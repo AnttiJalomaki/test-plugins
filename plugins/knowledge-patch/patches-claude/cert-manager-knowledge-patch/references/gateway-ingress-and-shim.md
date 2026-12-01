@@ -1,24 +1,12 @@
 # Gateway, Ingress, and Shim Controllers
 
-## Generated Certificate metadata and names
+## Gateway and ListenerSet configuration
 
-`--extra-certificate-annotations` copies selected annotation keys from an
-Ingress or Gateway to its generated Certificate (`1.18`). In 1.21, shim
-controllers also process `cert-manager.io/alt-names` and
-`cert-manager.io/ip-sans` from ingress-like resources.
+### Gateway API controller settings
 
-Changing a Duration or `RenewBefore` annotation on an Ingress or Gateway
-immediately reconciles the generated Certificate (`1.20`).
+*Attribution: 1.21.*
 
-## Gateway listener handling
-
-Passthrough TLS listeners are ignored rather than treated as certificate
-issuance listeners (`1.18`). In 1.21,
-`cert-manager.io/ignore-tls-listeners` can exclude selected Gateway TLS
-listeners, and Gateway integration can consider protocols beyond its default
-listener set.
-
-Prefer the nested controller configuration keys introduced in 1.21:
+`ControllerConfiguration` deprecates `enableGatewayAPI` and `enableGatewayAPIListenerSet` in favor of `gatewayAPI.enabled` and `gatewayAPI.enableListenerSet`. To enable both integrations in the controller config, use the nested fields. [Configuration change](https://github.com/cert-manager/cert-manager/pull/8732)
 
 ```yaml
 gatewayAPI:
@@ -26,41 +14,92 @@ gatewayAPI:
   enableListenerSet: true
 ```
 
-The old `enableGatewayAPI` and `enableGatewayAPIListenerSet` fields still work
-but are deprecated.
+### Certificates from Gateway API ListenerSets
 
-## ListenerSet certificate generation
+*Attribution: 1.20.*
 
-Annotated ListenerSet resources can generate Certificates (`1.20`). This is an
-alpha feature, disabled by default, and requires the `ListenerSet` gate.
+With Gateway API 1.5, annotate a ListenerSet to generate a Certificate. ListenerSet integration is alpha and disabled by default. Enable it with these controller Helm values. [Release notes](https://cert-manager.io/docs/releases/release-notes/release-notes-1.20/#listenerset-and-parentref-override)
 
-For ACME Gateway configuration, empty issuer `parentRefs` can be inferred and
-Certificate annotations can override configured references. Use 1.20.1 or
-later when combining issuer configuration with annotation overrides; 1.20.0
-can emit duplicate `parentRef` entries.
+```yaml
+config:
+  featureGates:
+    ListenerSet: true
+```
 
-For a TLS-only ListenerSet, this annotation makes the solver HTTPRoute use the
-parent Gateway's HTTP listener (`1.21`):
+## Selecting Gateway listeners
+
+### Gateway TLS passthrough listeners are skipped
+
+*Attribution: 1.18.*
+
+Gateway certificate generation skips TLS listeners in `Passthrough` mode. Use a listener that terminates TLS for Gateway-managed Certificates.
+
+### Gateway listeners excluded from certificate generation
+
+*Attribution: 1.21.*
+
+Use the `cert-manager.io/ignore-tls-listeners` annotation to exclude selected Gateway TLS listeners from cert-manager’s certificate management. [Gateway annotation](https://github.com/cert-manager/cert-manager/pull/8727)
+
+### Additional Gateway listener protocols
+
+*Attribution: 1.21.*
+
+The Gateway API integration can consider additional listener protocols when generating Certificates for a Gateway. [Controller option](https://github.com/cert-manager/cert-manager/pull/8683)
+
+## HTTP-01 routes and parent selection
+
+### Gateway HTTP-01 parent references
+
+*Attribution: 1.20.*
+
+Leave `spec.acme.solvers[].http01.gatewayHTTPRoute.parentRefs` empty on an Issuer or ClusterIssuer to let cert-manager infer the parents. Certificate annotations can override parent references. Use v1.20.1 or later if you combine issuer configuration with annotation overrides, since v1.20.0 could generate duplicate references. [Annotation support](https://github.com/cert-manager/cert-manager/pull/8518) · [Deduplication fix](https://github.com/cert-manager/cert-manager/pull/8658)
+
+### Gateway parent fallback for ListenerSet HTTP-01
+
+*Attribution: 1.21.*
+
+For HTTP-01 with a TLS-only ListenerSet, set `acme.cert-manager.io/http01-parentreffallback: "true"` to attach the solver HTTPRoute to the parent Gateway. The challenge can then use a shared HTTP listener on that Gateway. [Solver change](https://github.com/cert-manager/cert-manager/pull/8749)
+
+### Gateway HTTP-01 for IP addresses
+
+*Attribution: 1.20.*
+
+For an IP address challenge, the Gateway solver leaves `spec.hostnames` unset on the generated HTTPRoute so the route is valid. [Solver fix](https://github.com/cert-manager/cert-manager/pull/8443)
+
+### Per-Ingress HTTP-01 ingress class
+
+*Attribution: 1.20.*
+
+This annotation overrides `http01.ingress.ingressClassName` for the Ingress's HTTP-01 challenges. [Annotation change](https://github.com/cert-manager/cert-manager/pull/8244)
 
 ```yaml
 metadata:
   annotations:
-    acme.cert-manager.io/http01-parentreffallback: "true"
+    acme.cert-manager.io/http01-ingress-ingressclassname: public
 ```
 
-## Gateway HTTP-01 with IP subjects
+## Generated Certificate annotations and names
 
-From 1.20, the Gateway solver sets `HTTPRoute.spec.hostnames` when an ACME
-challenge DNS name is an IP address. This prevents invalid HTTPRoutes for
-IP-address Certificates.
+### Copy annotations to generated Certificates
 
-## Per-Ingress HTTP-01 class
+*Attribution: 1.18.*
 
-An Ingress can override the solver's `http01.ingress.ingressClassName` with
-the 1.20 annotation below:
+Pass `--extra-certificate-annotations=policy.example.com/name` to the cert-manager controller to copy that annotation from an Ingress or Gateway to the Certificate it generates.
 
-```yaml
-metadata:
-  annotations:
-    acme.cert-manager.io/http01-ingress-ingressclassname: nginx
-```
+### Certificate timing annotations trigger updates
+
+*Attribution: 1.20.*
+
+Changing `cert-manager.io/duration` or `cert-manager.io/renew-before` on an Ingress or Gateway API resource now updates the generated Certificate. [Reconciliation fix](https://github.com/cert-manager/cert-manager/pull/8232)
+
+### SAN annotations on Certificate sources
+
+*Attribution: 1.21.*
+
+Cert-shim controllers use `cert-manager.io/alt-names` and `cert-manager.io/ip-sans` annotations on Ingress-like resources to set DNS and IP SANs on generated Certificates. [Annotation support](https://github.com/cert-manager/cert-manager/pull/8927)
+
+### DNS names on Certificates for shared Gateway Secrets
+
+*Attribution: 2026-09-cert-manager-cert-manager-release-notes.*
+
+In v1.21.2, Gateway and ListenerSet listeners that share a Secret produce deduplicated `dnsNames` on the generated Certificate. [v1.21.2 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.2)

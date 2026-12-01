@@ -1,77 +1,78 @@
 # Persistence, Foundation, and Commerce
 
-## Core Data
+## Core Data stores and concurrency
 
-### Follow the Imported Concurrency Contract
+### Removed Core Data ubiquity options (26.0)
 
-In the iOS 26.0 SDK, `NSManagedObject` imports as nonisolated and non-`Sendable`,
-while `NSManagedObjectContext` imports as nonisolated and `Sendable`. The
-`perform` and `performBlock` families import with `Sendable` closures. Rebuilding
-can therefore expose new concurrency diagnostics.
+Remove `NSPersistentStoreUbiquitousContentNameKey`, `NSPersistentStoreUbiquitousContentURLKey`, `NSPersistentStoreUbiquitousPeerTokenOption`, `NSPersistentStoreRemoveUbiquitousMetadataOption`, `NSPersistentStoreUbiquitousContainerIdentifierKey`, and `NSPersistentStoreRebuildFromUbiquitousContentOption` from persistent-store options. Opening a store with these keys produces errors for apps rebuilt with the iOS or macOS 26 SDK and warnings for older builds. Removing the options preserves access to the local store and ends legacy sync.
 
-Keep managed objects within the scope of their context. During diagnosis, add
-the launch argument below to catch context violations:
+### Core Data concurrency annotations (26.0)
 
-```text
--com.apple.CoreData.ConcurrencyDebug 1
+The 26 SDK imports `NSManagedObject` as nonisolated and non-Sendable, and `NSManagedObjectContext` as nonisolated and Sendable. Context `perform` methods now require Sendable closures, so keep managed objects on their context's queue and use the context to schedule work there.
+
+## Foundation strings and dates
+
+### Localized string interpolation (26.0)
+
+Interpolating nonlocalized types into `LocalizedStringResource`, `String(localized:)`, or `AttributedString(localized:)` now produces a deprecation warning. Interpolate a localized value, or use `String(describing: value)` when the nonlocalized representation is intentional.
+
+### ISO 8601 fractional seconds (26.0)
+
+`Date.ISO8601FormatStyle` parsing now accepts timestamps with or without fractional seconds regardless of the `includingFractionalSeconds` setting.
+
+### UTF-16 byte counts (26.0)
+
+`lengthOfBytes(using: .utf16)` can return an incorrect length for Swift strings on this release. The issue also affects `lengthOfBytesUsingEncoding:` with `NSUTF16StringEncoding` or `NSUnicodeStringEncoding` on bridged strings.
+
+## Age range requests
+
+### Declared Age Range onboarding (26.0)
+
+If a parent's Always or Never choice during onboarding leaves `requestAgeRange` pending, requesting the age range again can return a result. On iOS, if the call incorrectly returns `notAvailable`, sign out and back in or retry after 24 hours.
+
+## StoreKit entitlements, platforms, and offers
+
+### StoreKit product entitlement enumeration (18.4)
+
+Replace the deprecated `Transaction.currentEntitlement(for:)` with `Transaction.currentEntitlements(for:)` to get all transactions that entitle the user to the product, including Family Sharing transactions the single-result API can miss.
+
+```swift
+var verifiedEntitlements: [Transaction] = []
+for await result in Transaction.currentEntitlements(for: product.id) {
+    if case .verified(let transaction) = result {
+        verifiedEntitlements.append(transaction)
+    }
+}
 ```
 
-### Remove Ubiquity Store Options
+### StoreKit platform type (18.4)
 
-The iOS and macOS 26 SDKs make these options compile-time errors:
+`AppTransaction.originalPlatform` uses `AppStore.Platform`. Handle watchOS under the `iOS` case because the separate `watchOS` case was removed.
 
-- `NSPersistentStoreUbiquitousContentNameKey`
-- `NSPersistentStoreUbiquitousContentURLKey`
-- `NSPersistentStoreUbiquitousPeerTokenOption`
-- `NSPersistentStoreRemoveUbiquitousMetadataOption`
-- `NSPersistentStoreUbiquitousContainerIdentifierKey`
-- `NSPersistentStoreRebuildFromUbiquitousContentOption`
+### StoreKit transaction metadata (18.4)
 
-Older builds only log warnings. Removing the options retains the local store but
-stops synchronization. Migrate synchronized persistence to
-`NSPersistentCloudKitContainer` or SwiftData.
+StoreKit adds `appTransactionID`, `originalPlatform`, and `period` metadata across `AppTransaction`, `Transaction`, `Transaction.Offer`, and `Product.SubscriptionInfo.RenewalInfo`.
 
-## StoreKit
+### StoreKit introductory-offer overrides (18.4)
 
-### Use Advanced Commerce and Signed Introductory-Offer Control
+Pass a compact JWS signed by your server in `Product.PurchaseOption.introductoryOfferEligibility(compactJWS:)`. The signed payload can block redemption or apply the offer even when the customer would otherwise be ineligible.
 
-The iOS 18.4 SDK adds Advanced Commerce API purchase support and the purchase
-option `introductoryOfferEligibility(compactJWS:)`. The server-signed compact JWS
-can request that an introductory offer apply even when the customer would
-otherwise be ineligible, or prevent redemption.
+```swift
+let result = try await product.purchase(options: [
+    .introductoryOfferEligibility(compactJWS: signedEligibility)
+])
+```
 
-### Read Expanded Transaction Metadata
+### StoreKit introductory-offer eligibility without sign-in (18.4)
 
-New StoreKit metadata includes `appTransactionID`, `originalPlatform`, and
-`period` across `AppTransaction`, `Transaction`, `Transaction.Offer`, and
-`Product.SubscriptionInfo.RenewalInfo`. The type used by `originalPlatform`
-moved to `AppStore.Platform`; its `watchOS` case was removed and folded into
-`iOS`.
+`isEligibleForIntroOffer(for:)` returns `false` when the user has no signed-in App Store account. Have the user sign in before requesting eligibility again.
 
-### Preserve Family-Shared Entitlements
+## Ad attribution and postback testing
 
-`Transaction.currentEntitlement(for:)` is deprecated in iOS 18.4. Use
-`Transaction.currentEntitlements(for:)`, which does not omit family-shared
-transactions. `isEligibleForIntroOffer(for:)` returns `false` when no App Store
-account is signed in, so require a signed-in account before interpreting the
-result as the customer's eligibility.
+### AdAttributionKit overlapping re-engagement conversions (18.4)
 
-## Foundation and POSIX
+Multiple re-engagement conversions can run concurrently. Pass the conversion tag from the re-engagement URL parameter to `updateConversionValue` to update the matching conversion.
 
-### Accept ISO-8601 Fractional Seconds Independently
+### AdAttributionKit development postbacks (18.4)
 
-With the iOS 26.0 SDK, `ISO8601FormatStyle` permits fractional seconds whether
-or not `includingFractionalSeconds` is set. Do not use that setting as a strict
-input-rejection rule.
-
-### Use the Public Fileport Calls
-
-The iOS 18.4 SDK makes `fileport_makeport(2)` and `fileport_makefd(2)` public
-APIs and supplies manual pages for both.
-
-### Treat POSIX Named Semaphores as Team-Scoped
-
-On iOS 26, processes signed with a Team ID entitlement cannot use `sem_open`
-or `sem_unlink` to observe a named semaphore created by a different development
-team. Do not design cross-team process coordination around a shared semaphore
-name.
+Use Settings → Developer → Ad Attribution Testing to create and inspect development postbacks for an Xcode-built advertised app. The test can run before marketplace distribution and without a separate publisher app to sign and display ads.

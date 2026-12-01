@@ -2,13 +2,18 @@
   "patch": "github-actions-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T05:53:06Z",
+  "built_at": "2026-12-01T01:57:23Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "platform-hardening-2025-2026": {
-      "kind": "unversioned",
+    "2026-07-28": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-07-30": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
@@ -17,12 +22,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "2026-07-28": {
-      "kind": "versioned",
+    "platform-hardening-2025-2026": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "2026-07-30": {
+    "2026-10-actions-runner-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

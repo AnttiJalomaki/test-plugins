@@ -1,92 +1,45 @@
 # Concurrency and Ractors
 
-## Structured backtraces and exception causes
+## Migrating Ractor communication and lifecycle
 
-Since 3.4.0, `Exception#set_backtrace`, `Kernel#raise`, `Thread#raise`, and
-`Fiber#raise` accept arrays of `Thread::Backtrace::Location`. This avoids
-converting structured locations through backtrace strings.
+### Ractor ports (4.0.0)
 
-```ruby
-error.set_backtrace(caller_locations)
-```
-
-Since 4.0.0, `Thread#raise` and `Fiber#raise` also accept the `cause:` keyword
-in the same way as `Kernel#raise`.
-
-## Fiber scheduler protocol
-
-### Offloading blocking work
-
-A custom scheduler may implement the optional
-`Fiber::Scheduler#blocking_operation_wait` hook (since 3.4.0) to move blocking
-work out of its event loop.
-
-### Interrupt, yield, close, and write behavior
-
-Since 4.0.0, schedulers may implement:
-
-- `fiber_interrupt` to interrupt a fiber with an exception.
-- `yield` to continue processing while signal exceptions are disabled.
-
-The asynchronous `io_close` hook is restored. Flushing an IO write buffer now
-invokes the scheduler's `io_write` hook.
-
-## Loading and local Ractor state
-
-Since 3.4.0, `require` is allowed inside a Ractor and performs the load on the
-main Ractor. `Ractor._require` exposes the same behavior directly.
-
-The following facilities are also available:
-
-- `Ractor.main?` tests whether execution is on the main Ractor.
-- `Ractor.[]` and `Ractor.[]=` manage Ractor-local state.
-- `Ractor.store_if_absent` initializes Ractor-local state atomically.
+Replace `Ractor.yield` and `Ractor#take` with sends and receives on `Ractor::Port`. The port accepts `send` or `<<` and provides `receive`, `close`, and `closed?`. Each Ractor's `default_port` backs its existing send and receive operations, and `close_incoming` and `close_outgoing` are removed.
 
 ```ruby
-Ractor.new do
-  require "json"
-  Ractor.store_if_absent(:parser) { JSON }
-end
+reply = Ractor::Port.new
+Ractor.new(reply) { |port| port << :done }
+reply.receive # => :done
 ```
 
-## Ports and lifecycle
+### Ractor termination and selection (4.0.0)
 
-Since 4.0.0, `Ractor::Port` provides:
+Use `ractor.join` to wait for termination and `ractor.value` to retrieve the result. `Ractor.select` accepts only Ractors and ports, and selecting a Ractor waits for termination. The lower-level lifecycle API is `monitor` and `unmonitor`.
 
-- `receive`
-- `send` and `<<`
-- `close`
-- `closed?`
+### Shareable Ractor callables (4.0.0)
 
-Ports replace `Ractor.yield` and `Ractor#take`, which are removed together with
-`Ractor#close_incoming` and `Ractor#close_outgoing`.
+`Ractor.shareable_proc` and `Ractor.shareable_lambda` create callables that can be shared across Ractors.
 
-```ruby
-port = Ractor::Port.new
-Ractor.new(port) { |out| out << 1 }
-port.receive # => 1
-```
+## Loading and storing data in Ractors
 
-Ractors gain `join` and `value`. Each Ractor has a `default_port` backing
-`Ractor.send` and `Ractor.receive`. `Ractor.select` accepts only Ractors and
-Ports and treats Ractor termination as a selectable event.
+### Loading libraries from Ractors (3.4.0)
 
-Use `Ractor.shareable_proc` and `Ractor.shareable_lambda` to create callable
-objects that can be shared between Ractors.
+`require` can run from a non-main Ractor, with loading performed on the main Ractor. `Ractor._require(feature)` is available to route loading to the main Ractor, and `Ractor.main?` checks whether the caller is already there.
 
-## Ruby Box isolation
+### Ractor-local storage (3.4.0)
 
-The experimental `Ruby::Box` (since 4.0.0) isolates definitions loaded into one
-box from other boxes. The isolated state includes:
+`Ractor[key]` and `Ractor[key] = value` access the current Ractor's storage. Use `Ractor.store_if_absent(:cache) { {} }` for thread-safe initialization.
 
-- monkey patches
-- global and class variables
-- class and module definitions
-- loaded Ruby libraries
-- loaded native libraries
+## Implementing fiber schedulers and delivering exceptions
 
-Enable the feature through the environment:
+### Fiber scheduler offloading (3.4.0)
 
-```sh
-RUBY_BOX=1 ruby app.rb
-```
+Schedulers can implement the optional `blocking_operation_wait` hook to move blocking operations out of the event loop.
+
+### Fiber scheduler hooks (4.0.0)
+
+The scheduler can implement `fiber_interrupt` to deliver an exception to a fiber, such as when its pending IO is closed, and `yield` to keep processing with signal exceptions disabled. Asynchronous `IO#close` can use the restored `io_close` hook, and flushing an IO write buffer now invokes `io_write`.
+
+### Exception causes across threads and fibers (4.0.0)
+
+`Thread#raise` and `Fiber#raise` now accept the `cause:` keyword to set the delivered exception's cause.

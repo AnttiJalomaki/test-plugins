@@ -1,7 +1,7 @@
 ---
 name: openssh-knowledge-patch
 description: OpenSSH
-version: "10.4"
+version: "10.6"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,238 +10,202 @@ metadata:
 
 # OpenSSH Knowledge Patch
 
-## Use this patch
+Load this skill when upgrading OpenSSH or working on SSH configuration,
+authentication, forwarding, agents, keys, certificates, or file transfers.
+Use the quick reference for upgrade decisions and common operations; use the
+topic references for complete guidance and the version applicable to each item.
 
-1. Identify the exact client, server, and agent versions before changing
-   algorithms, authentication, forwarding, multiplexing, or file-transfer
-   automation.
-2. Keep client and server behavior separate. Several defaults and validations
-   changed on only one side.
-3. Read the matching topic reference before editing `ssh_config`,
-   `sshd_config`, packages, output parsers, or automation.
-4. Preserve compatibility exceptions only for peers that require them. Do not
-   restore removed algorithms as broad defaults.
-5. Treat memory-safety, authentication, containment, and agent-binding fixes as
-   upgrade requirements.
-6. Test effective configuration, rekey, multiplexing, and transfers against the
-   actual peer implementations used in production.
-
-## Reference index
+## Topic index
 
 | Reference | Topics |
 | --- | --- |
-| [cryptography-and-keys.md](references/cryptography-and-keys.md) | Algorithm removal and defaults, composite signatures, certificates, revocation, FIDO, and key formats |
-| [configuration-and-authentication.md](references/configuration-and-authentication.md) | Packaging, sandboxing, effective configuration, matching, identity validation, authorization, forwarding, GSSAPI, and penalties |
-| [connections-and-agents.md](references/connections-and-agents.md) | Rekey, QoS, timeouts, multiplexing, agent sockets, key lifetime, extensions, and forwarding boundaries |
-| [file-transfer.md](references/file-transfer.md) | `scp`, `sftp`, destination containment, `internal-sftp`, listings, control masters, and mode preservation |
+| [Configuration and Authentication](references/configuration-and-authentication.md) | Server packaging and platforms; configuration expansion, matching and dumps; authorization files; authentication limits; GSSAPI and PAM |
+| [Connections and Agents](references/connections-and-agents.md) | Forwarding restrictions; rekeying; timeouts; IPQoS; compression; multiplexing diagnostics; agent sockets, cleanup and key lifetime |
+| [Cryptography, Certificates, and Keys](references/cryptography-and-keys.md) | Hybrid signatures; key exchange; cipher preferences; token keys; certificate checks; signing, export and private-key storage |
+| [File Transfer](references/file-transfer.md) | Transfer multiplexing; remote copies; destination containment; permissions; SFTP restrictions, directories and listings |
 
-## Breaking changes and deprecations
+## Breaking changes and upgrade checks
 
-### Remove legacy cryptography assumptions
+### Password authentication without PAM
 
-- Treat DSA signatures as unavailable from OpenSSH 10.0.
-- Do not assume a server offers finite-field `diffie-hellman-group*` or
-  `diffie-hellman-group-exchange-*` methods by default. The corresponding
-  client default was not removed at the same time.
-- Do not expect compiled-in groups to rescue a present moduli file that has no
-  suitable groups.
-- Remove experimental XMSS keys before deploying 10.1 or later.
-- Upgrade or replace peers that cannot rekey before using 10.3 or later.
+Upgrade Portable OpenSSH servers built and run without PAM support on musl-based
+Linux to 10.6p2 for the password authentication bypass fix.
 
-### Install the authentication executable
+### Hybrid signature migration
 
-OpenSSH 10.0 moves per-connection user authentication from `sshd-session` to
-`sshd-auth`.
+10.4 adds an experimental composite signature scheme combining ML-DSA 44 and
+Ed25519. It requires explicitly adding the algorithm to the relevant allow-lists,
+such as `HostKeyAlgorithms` and `PubkeyAcceptedAlgorithms`.
+10.6 enables `ssh-mldsa44-ed25519` by default. Regenerate or remove keys from the
+10.4 experimental implementation and replace the old `@openssh.com` algorithm
+spelling in explicit allow-lists.
+In 10.6p2, `ssh` accepts these CA signatures on host certificates by default,
+and `sshd` does the same for user certificates.
 
-- Include `sshd-auth` in portable packages, images, custom install manifests,
-  executable allowlists, and integrity policies.
-- Expect authentication-phase log messages to be attributed to `sshd-auth`.
-- Diagnose a missing `sshd-auth` as a packaging defect rather than an
-  authentication-policy failure.
+### Server packaging and sandbox support
 
-### Make Linux sandbox support explicit
+Server packages for 10.0 must install `sshd-auth`. Some messages previously logged
+under `sshd-session` now appear under `sshd-auth`.
+In 10.4 Linux builds with the seccomp sandbox enabled, failure to enable seccomp
+or `NO_NEW_PRIVS` is fatal. For targets lacking these facilities, disable the
+sandbox at configure time.
+For 10.6, `sshd` builds against macOS SDK 27 or later lack sandbox support because
+the SDK removed the sandboxing API OpenSSH used.
 
-On OpenSSH 10.4 Linux builds that use the seccomp sandbox, failure to enable
-seccomp or `NO_NEW_PRIVS` prevents `sshd` from continuing.
+### Legacy platform support
 
-- Confirm both facilities work in the deployed runtime.
-- Disable the sandbox at configure time if the platform cannot provide them.
-- Do not depend on the former log-and-continue behavior.
+In 10.6, on platforms that lack file descriptor passing and require root for PTY
+allocation, such as QNX 6 and SCO OpenServer 5, `sshd` forcibly disables
+`GatewayPorts` and `StreamLocalForwarding`. Support for these platforms will be
+dropped in a future release. Portable OpenSSH 10.6 removes the
+`--disable-fd-passing` configure option.
 
-### Enforce rekey interoperability
+### Forwarding restrictions
 
-OpenSSH 10.4 disconnects a peer that sends a non-key-exchange message during a
-post-authentication rekey.
+In 10.0, `DisableForwarding yes` also blocks agent and X11 forwarding, including
+on servers configured to permit them. In 10.4 it overrides `PermitTunnel yes`.
+In 10.6, the `restrict` option in `authorized_keys` blocks tunnel forwarding even
+when `sshd_config` enables it with `PermitTunnel`.
+In 10.5, `ssh-agent` records forwarded sessions even while locked, preserving
+local-only PKCS#11 token-loading restrictions and key destination constraints.
+10.5 also fixes a client memory-safety issue during concurrent remote-forward
+setup on a multiplexed connection.
 
-- Fix peers that violate RFC 4253 section 7.1 instead of suppressing the
-  disconnect.
-- Upgrade clients to receive the fix for a use-after-free triggered when a
-  server changes its host key during rekey.
-- Treat peers that cannot rekey as incompatible with OpenSSH 10.3 and later.
+### Rekeying compatibility
 
-### Upgrade agents used through forwarding
+From 10.3, peers lacking rekeying support can connect initially but lose the
+connection when the transport next needs to rekey.
+In 10.4, both `ssh` and `sshd` disconnect peers that send non-key-exchange messages
+during post-authentication rekeying. Check peer implementations for compliance
+with RFC 4253 section 7.1 if connections start dropping during rekeying.
 
-Upgrade forwarded agents to OpenSSH 10.5. Earlier agents could refuse
-`session-bind@openssh.com` while locked, allowing a remote user of the
-forwarded agent to perform operations that should have remained local-only.
-Prioritize agents that can add PKCS#11 tokens or hold destination-restricted
-keys.
+### Remote-to-remote copy deprecation
 
-### Upgrade concurrent multiplexing clients
+`scp -R` still performs the transfer from the source host in 10.6 and emits a
+deprecation warning on standard error. A future release will ignore `-R` and
+route the transfer through the machine running `scp`, which is already the default.
 
-OpenSSH 10.5 fixes a potential realloc use-after-free when automation adds a
-remote forwarding through the local multiplexing socket while another
-remote-forward open request is pending. Upgrade clients that mutate remote
-forwards concurrently over a shared control connection.
+### Transfer containment and server restrictions
 
-### Upgrade for transfer containment
+10.4 fixes destination containment for command-line downloads such as
+`sftp host:/path .`. Update clients that use this form against untrusted servers.
+For remote-to-remote copies, 10.4 prevents a malicious server from writing files
+into the parent of the intended target directory.
+10.6 validates server-returned paths more strictly for recursive SFTP copies to
+keep downloads inside the selected destination directory.
+10.4 honors options after the ninth argument to `internal-sftp`; review long
+invocations on upgrade because previously ignored restrictions can take effect.
 
-- Upgrade clients that download from untrusted servers. `sftp host:/path .`
-  now prevents the server from selecting an unexpected local destination.
-- Upgrade remote-to-remote `scp` clients so a malicious server cannot write
-  into the parent of the intended target directory.
-- Audit `internal-sftp` invocations with ten or more arguments. Older releases
-  discard the tenth and later arguments and can silently lose a security
-  option.
+### Configuration parsing and destination usernames
 
-### Avoid the `ControlPersist` terminal regression
+`sshd -G` emits mixed-case directive names in 10.4; 10.6 corrects option casing in
+`ssh -G`. Match directive names case-insensitively in scripts parsing either output.
+In 10.6, `ssh` rejects command-line destination usernames containing a dollar sign
+or backslash. Set such usernames with `User` in the client configuration file.
+10.4 rejects invalid cipher or MAC lists in configuration files or on the command
+line in both `ssh` and `sshd`.
 
-Do not leave interactive users on OpenSSH 10.1 when `ControlPersist` is active.
-OpenSSH 10.2 fixes the regression that could leave terminal sessions unusable.
+### Key storage and transport compression
 
-## High-use cryptography and key changes
+In 10.6, `ssh-keygen` defaults to 32 KDF rounds, up from 24. Reading and writing
+OpenSSH-format private keys is subject to a 1M-round limit.
+10.6 disables LZ77 dictionary coding in `ssh` and `sshd` to mitigate a compression
+side channel. `Compression yes` still works with reduced effectiveness.
+Applications can compress their data before sending it over SSH.
 
-### Account for new negotiation defaults
+## Common configuration and operations
 
-- Expect `mlkem768x25519-sha256` to be the default key exchange from 10.0.
-- Expect cipher preference to be ChaCha20/Poly1305, AES-GCM 128/256, then
-  AES-CTR 128/192/256.
-- From 10.1, expect a default-on warning when negotiation selects a
-  non-post-quantum key exchange; configure it with `WarnWeakCrypto`.
-- Plan to remove dependencies on SHA1 SSHFP records. The client warns that they
-  will eventually be ignored, and `ssh-keygen -r` emits only SHA256 records.
+### Multiplexed file transfers and terminal sessions
 
-### Opt in to composite signatures
+In 10.0, `scp` and `sftp` pass `ControlMaster no` to `ssh`. To multiplex transfers,
+start the master with `ssh` first and point the transfer clients at its `ControlPath`.
+10.2 fixes the 10.1 regression that could make terminal sessions unusable with
+`ControlPersist` enabled. In 10.3, `ControlMaster ask` and `autoask` confirmation
+also apply to `ssh -O proxy`.
 
-OpenSSH 10.4 supports an experimental ML-DSA 44 and Ed25519 composite key type.
-It remains disabled by default.
+### Client expansion and matching
 
-```sh
-ssh-keygen -t mldsa44-ed25519
-```
-
-Add the type explicitly to applicable lists such as `HostKeyAlgorithms` and
-`PubkeyAcceptedAlgorithms`; generating a key does not enable negotiation.
-
-### Keep algorithm and key policy exact
-
-- Expect invalid cipher and MAC lists to fail while configuration is processed
-  instead of later at runtime.
-- On 10.3 or later, an ECDSA name in `PubkeyAcceptedAlgorithms` or
-  `HostbasedAcceptedAlgorithms` admits only that exact ECDSA algorithm.
-- Read [cryptography-and-keys.md](references/cryptography-and-keys.md) before
-  changing certificate principals, revocation files, resident-key downloads,
-  or PKCS#8 workflows.
-
-## High-use configuration and authentication changes
-
-### Match new connection properties
-
-Use `Match version` in client or server configuration. Client configuration can
-also match `sessiontype` and `command`; session types are `shell`, `exec`,
-`subsystem`, and `none`.
+10.0 expands environment variables and percent tokens in `User` and `SetEnv`.
+In `User`, choose tokens other than the self-referential `%r` and `%C`.
 
 ```sshconfig
-Match version OpenSSH_10.*
-    SetEnv GENERATION=10
+Host work
+    User ${WORK_SSH_USER}
+    SetEnv SSH_TARGET=%h
 ```
 
-Use `Match tagged ""` or `Match command ""` when the empty value must match
-explicitly.
+10.0 adds `Match version` to both configuration files. The client also supports
+`Match sessiontype` with `shell`, `exec`, `subsystem`, or `none`, and `Match command`
+for the remote command supplied on the command line. Use `Match tagged ""` or
+`Match command ""` to match an empty tag or command.
 
-### Refuse destinations from configuration
+### Agent socket placement and cleanup
 
-Use `RefuseConnection` inside an active client `Host` or `Match` block to abort
-configuration processing with a useful error.
+10.1 puts local agent sockets and server-side forwarded sockets under `~/.ssh/agent`.
+By default, `ssh-agent` cleans stale sockets for the local hostname on startup.
+Use `-U` to skip cleanup, `-u` to clean and exit, `-uu` to include other hostnames,
+or `-T` to place the local agent socket under `/tmp`.
+In 10.6, the default `AgentSocketPath user:.ssh/agent` in `sshd_config` uses a
+directory under the user's home for the forwarded `SSH_AUTH_SOCK`.
+`AgentSocketPath shared:/tmp` uses a randomly named subdirectory under `/tmp`.
+For a local agent, use `ssh-agent -A user:.ssh/agent` or `ssh-agent -A shared:/tmp`.
+Portable OpenSSH 10.6p2 fixes local and forwarded agent socket creation on
+platforms without `openat(2)`.
 
-```sshconfig
-Match host old.example
-    RefuseConnection "old.example is retired; use new.example"
-```
+### Agent key lifetime and inspection
 
-### Apply expansion and authorization globs deliberately
+From 10.1, certificates added with `ssh-add` are removed from the agent five
+minutes after expiry.
+Use `ssh-add -N ~/.ssh/id_ed25519` to omit the automatic certificate lifetime when
+loading the identity and its certificate.
+In 10.0, `kill -USR1 "$agent_pid"` clears all keys from that `ssh-agent` process
+without socket access. In 10.3, `ssh-add -Q` lists extensions reported by the
+connected agent through the `query` extension.
 
-- Client `SetEnv` and `User` values expand percent tokens and environment
-  variables, but `User` excludes the self-referential `%r` and `%C` tokens.
-- Server `AuthorizedKeysFile` and `AuthorizedPrincipalsFile` accept `glob(3)`
-  patterns.
+### Authentication probes and source penalties
 
-```sshconfig
-AuthorizedKeysFile .ssh/authorized_keys .ssh/authorized_keys.d/*
-```
+In 10.6, the first six queries about whether a public key is acceptable are
+exempt from `MaxAuthTries` by default. Set `PubkeyAuthOptions max-pk-ok:10` in
+`sshd_config` to allow ten exempt probes before further probes count as failures.
+10.3 adds `invaliduser` to `PerSourcePenalties`, defaulting to five seconds for
+attempts against nonexistent accounts. Fractional penalties are accepted, as in
+`PerSourcePenalties invaliduser:10s authfail:0.5s`.
 
-### Re-check forwarding and GSSAPI policy
+### Keepalives, timeouts, and traffic marking
 
-- On 10.4, `DisableForwarding=yes` overrides `PermitTunnel=yes`. On older
-  servers, set `PermitTunnel=no` explicitly when tunnels must be prohibited.
-- Do not depend on `GSSAPIStrictAcceptorCheck` for a server joined to Windows
-  Active Directory; it is ineffective there.
-- Upgrade GSSAPI-enabled servers for the pre-authentication denial-of-service
-  fix and restored minimum authentication delays.
-- Use `PerSourcePenalties`, not `MaxAuthTries`, to mitigate the older GSSAPI
-  denial-of-service path.
+In 10.6, `TCPKeepAlive all` in `ssh_config` and `sshd_config` enables keepalives on
+the SSH connection and forwarding sockets; `yes` and `transport` enable them on
+the SSH connection alone. Both `ssh` and `sshd` accept fractional channel timeouts such
+as `ChannelTimeout session=1.5s`; a general `session` rule applies to shell channels.
+For a connection that has opened channels, 10.3 starts `UnusedConnectionTimeout`
+after the final channel closes, including when `ChannelTimeout` closes it.
+10.1 defaults `IPQoS` to `ef` for interactive traffic and the OS default for
+noninteractive traffic. A connection carrying both a shell and SFTP uses the
+noninteractive marking while the SFTP channel is open. The old `lowdelay`,
+`reliability`, and `throughput` keywords select the OS default.
+10.3 adds `va`, as in `IPQoS ef va`, and makes the first applicable `IPQoS` setting
+in `sshd_config` win.
 
-## High-use agent and connection changes
+### Inspecting live connections
 
-### Handle the agent socket migration
+10.3 adds `~I` and `ssh -O conninfo user@host` for connection details, plus
+`ssh -O channels user@host` to list open channels on a multiplexed connection.
+In 10.6, `~I` includes both local and remote SSH version strings.
+Starting in 10.1, `ssh` and `sshd` log active channel and session information on
+`SIGINFO` where that signal is available.
 
-From 10.1, local and forwarded agent sockets use hostname-hashed paths under
-`~/.ssh/agent` instead of `/tmp`.
+### Token keys and exports
 
-- Use `ssh-agent -T` only when the legacy `/tmp` layout is required.
-- Use `-U` to suppress stale-socket cleanup, `-u` to perform cleanup only, and
-  `-uu` to ignore the hostname during cleanup.
-- Remove tooling assumptions that agent sockets always live under `/tmp`.
+In 10.6, use `ssh-add -P` to skip PIN entry when loading from FIDO or PKCS#11 tokens
+that permit it, for example `ssh-add -P -K` for FIDO resident keys.
+When importing resident keys, `ssh-keygen` and `ssh-add` check `credProtect` and
+preserve any requirement for PIN or biometric verification.
+Use `ssh-keygen -e -m hexdump -f ~/.ssh/id_ed25519.pub` to print the SSH wire-format
+key blob in hexadecimal in 10.6.
 
-### Control key lifetime and agent operations
+### SFTP directory creation and listings
 
-- Send `SIGUSR1` to a 10.0-or-later agent to clear all keys.
-- Use systemd-style socket activation only when `LISTEN_PID` and `LISTEN_FDS`
-  are set and `ssh-agent` runs with `-d` or `-D` without an explicit path.
-- Expect certificates loaded from 10.1 onward to be removed five minutes after
-  their certificate expiry. Pass `ssh-add -N` to disable that lifetime.
-- Use `ssh-add -Q` on 10.3 or later to query supported agent extensions.
-
-### Re-test transport behavior
-
-- Interactive-only traffic defaults to EF; non-interactive traffic uses the
-  operating-system default, and selection changes as channel types change.
-- Remove legacy `lowdelay`, `reliability`, and `throughput` values because they
-  are ignored.
-- On 10.3 servers, expect first-match-wins `IPQoS` precedence and support for
-  the VA codepoint.
-- Expect `UnusedConnectionTimeout` to begin only after the final channel closes
-  on 10.3 or later.
-
-## High-use file-transfer changes
-
-- Expect `scp` and `sftp` to invoke `ssh` with `ControlMaster no`. They reuse an
-  existing master but do not create one implicitly.
-- Expect `sftp ls -ln` on 10.4 to print numeric user and group IDs; remove
-  workarounds for the earlier name output.
-- For root downloads using legacy `scp -O`, pass `-p` only when preserving
-  setuid or setgid bits is intentional. From 10.3, those bits are otherwise
-  cleared.
-
-## Validation checklist
-
-- Confirm packages and images install and can execute `sshd-auth`.
-- Exercise seccomp and `NO_NEW_PRIVS` initialization in the deployment runtime.
-- Validate algorithm lists and exact ECDSA allowlists before rollout.
-- Exercise post-authentication rekey against every non-OpenSSH peer.
-- Make `sshd -G` consumers accept mixed-case directive names.
-- Audit long `internal-sftp` commands and transfers from untrusted servers.
-- Test agent discovery, cleanup, certificate expiry, locking, and forwarding.
-- Reproduce concurrent remote-forward changes over multiplexed connections.
-- Review GSSAPI, forwarding, principal, and per-source penalty policy in the
-  detailed references.
+In 10.6, `mkdir -p path/to/dir` inside `sftp` creates missing remote parent
+directories; `lmkdir -p path/to/dir` does the same locally. Existing directories
+are accepted. In 10.4, `ls -ln` inside `sftp` displays numeric user and group IDs;
+scripts parsing these listings should expect numbers in the owner and group columns.

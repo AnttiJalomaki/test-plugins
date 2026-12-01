@@ -1,7 +1,7 @@
 ---
 name: ansible-knowledge-patch
 description: Ansible Core
-version: "2.21.2"
+version: "2.21.7"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,203 +10,198 @@ metadata:
 
 # Ansible Core Knowledge Patch
 
-Use this skill when changing Ansible playbooks, inventories, controller plugins,
-connection settings, test targets, or modules that depend on current
-`ansible-core` behavior.
+Load this skill when migrating Ansible playbooks, templates, plugins, modules,
+connections, Galaxy workflows, or test environments. Use the topic references
+for complete guidance and the version-specific scope of each change.
 
-## Working Method
-
-1. Determine the installed or pinned `ansible-core` version from dependency
-   manifests, execution-environment definitions, or lockfiles.
-2. Inspect the affected playbooks and plugins for the migration points below.
-3. Open the topic reference before changing behavior that depends on an exact
-   configuration name, default, result type, or plugin API.
-4. Prefer project tests and observed runtime behavior when a project carries
-   compatibility shims or backports.
-
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [templating.md](references/templating.md) | Trust, single-pass evaluation, native values, strict conditionals, lazy templating, `omit`, sandboxing, and JSON profiles |
-| [plugins-and-extensions.md](references/plugins-and-extensions.md) | Controller-side I/O, callback and strategy migrations, Jinja plugins, markers, builtin names, vars plugins, and collection packages |
-| [connections-and-privilege.md](references/connections-and-privilege.md) | SSH agents and askpass, Paramiko migration, connection verbosity, local become, and `sudo_chdir` |
-| [playbooks-cli-and-inventory.md](references/playbooks-cli-and-inventory.md) | CLI flags, inventory parsing, diagnostics, deprecated play syntax, argument-spec validation, and Galaxy behavior |
-| [modules-facts-and-windows.md](references/modules-facts-and-windows.md) | Fact access, file and package modules, result types, UTF-8 enforcement, Windows execution, and module patch behavior |
-| [testing-runtime-and-security.md](references/testing-runtime-and-security.md) | `ansible-test` environments and timeout diagnostics, supported runtimes, maintenance dates, and security fixes |
+| [Templating, values, and conditionals](references/templating.md) | Trust, conditional errors, null and omitted values, undefined markers, mutation, JSON, vaulted YAML, managed text |
+| [Connections and privilege escalation](references/connections-and-privilege.md) | SSH, PSRP, Windows output, local escalation, sudo, persistent connections, terminal access, tracebacks |
+| [Modules, facts, results, and Windows](references/modules-facts-and-windows.md) | Facts, result fields, packages, repositories, file handling, user accounts, PowerShell |
+| [Playbooks, CLI, inventory, and Galaxy](references/playbooks-cli-and-inventory.md) | Task syntax, play argument validation, registration, role loading, inventory, collection and role installation |
+| [Plugins and extensions](references/plugins-and-extensions.md) | Removed APIs, vars and lookup plugins, action plugins, pipelining, callbacks, plugin configuration and secrets |
+| [Testing, runtime support, and security](references/testing-runtime-and-security.md) | Runtime requirements, maintenance, integration and sanity tests, managed remotes, URL masking, password hashing |
 
-## Highest-Priority Migration Checks
+## Breaking changes and deprecations
 
-### Treat templating as trusted and single-pass
+### Runtime prerequisites
 
-- Jinja expressions in untrusted strings, including facts and module results,
-  are not evaluated merely because the strings contain delimiters.
-- Preserve trust when a plugin transforms a value that is intended to remain a
-  template. Apply trust explicitly when a plugin creates such a value.
-- Remove designs that depend on one template producing another template for a
-  later pass.
-- Do not wrap ordinary conditionals in `{{ ... }}`. A whole trusted string
-  expression is the narrow exception.
+2.19 requires Jinja2 3.1 or later on the controller and enforces the PowerShell
+5.1 minimum at runtime. 2.20 adds Python 3.14 support and raises the minimums
+to Python 3.12 on controllers and Python 3.9 on targets. The 2.21 line requires
+setuptools 77.0.3 or later.
 
-```yaml
-# Preferred
-when: service_enabled | bool
+### Template trust and conditional types
 
-# Avoid
-when: "{{ service_enabled | bool }}"
-```
+2.19 evaluates template strings only when tagged as trusted. Plugins must apply
+or preserve trust; `allow_unsafe_lookups` is ignored. Rewrite nested templates
+as single expressions. Remove delimiters from conditions unless a whole-value
+template resolves to a trusted literal expression string.
 
-### Expect native values and boolean conditionals
+Non-boolean conditions are errors by default in 2.19.
+`ALLOW_BROKEN_CONDITIONALS` downgrades those errors to deprecation warnings
+and treats literal null or empty-string conditions as true.
 
-- Template results retain native types; do not assume automatic string
-  conversion.
-- Do not assume `None` becomes an empty string.
-- `set_fact` preserves the literal strings `yes`, `no`, `true`, and `false`
-  when they are supplied as strings.
-- A conditional must produce a boolean. Use an explicit comparison or a
-  suitable conversion instead of relying on truthiness.
-- Treat `ALLOW_BROKEN_CONDITIONALS` as a short-lived migration aid, not a
-  permanent compatibility mode.
+### Null, omitted, and undefined values
+
+A single native expression can produce `None` in 2.19;
+`DEFAULT_NULL_REPRESENTATION` is ignored. From 2.19.1, null nodes within a
+multi-node template render as empty text, and a module argument declared as
+`str` receives an empty string for `None`.
+
+2.19 removes `omit` from parent containers as soon as they are templated.
+Reapply it at the task argument:
 
 ```yaml
-- name: Use an explicit boolean conversion
-  ansible.builtin.debug:
-    msg: enabled
-  when: feature_flag | bool
+mode: "{{ item.mode | default(omit) }}"
 ```
 
-### Audit lazy values and `omit`
+Plugins calling `Templar.template()` must catch `AnsibleValueOmittedError`
+when the entire result is omitted. Serialization fails if unresolved `omit`
+sentinels remain. `DEFAULT_UNDEFINED_VAR_BEHAVIOR` is ignored; the templating
+reference covers undefined propagation and custom plugin marker handling.
 
-- Only accessed portions of a structure are templated, so errors may surface
-  later than structure construction.
-- `omit` is removed from its parent container during templating.
-- In loops, use `default(omit)` on the value that should disappear from module
-  arguments.
-- Code calling `Templar.template()` must handle
-  `AnsibleValueOmittedError` when the complete result is omitted.
+### Removed connection and extension interfaces
+
+In 2.20, replace `DEFAULT_TRANSPORT=smart` with an explicit transport such as
+`ssh`, and remove `PARAMIKO_HOST_KEY_AUTO_ADD` and `PARAMIKO_LOOK_FOR_KEYS`.
+By 2.21.2, the Paramiko plugin and `ansible.module_utils.compat.paramiko` have
+been removed; `connection: smart` and `connection: persistent` no longer
+fall back to Paramiko.
+
+2.20 removes the legacy `get_host_vars` and `get_group_vars` fallback.
+In custom vars plugins, inherit from `BaseVarsPlugin` and implement
+`get_vars`. Use the `vars` and `varnames` lookups for playbook access, as the
+internal variable cache is scheduled for removal in 2.24.
+
+Remove the `required` argument to `get_bin_path`, imports of `safe_eval` from
+module utilities, the `auto_legacy` interpreter modes, and the `git` module's
+`gpg_whitelist` alias. See the plugins reference for module utility migrations.
+
+### Task syntax and managed text
+
+2.19 deprecates empty task `args:`, combining `key=value` arguments with
+`args` on the same task, and mapping-valued `action`. Explicit command
+arguments can use `ansible.builtin.command: {cmd: /usr/bin/true}`.
+
+Set a regular `ansible_managed` variable in inventory or play variables to
+migrate off deprecated `DEFAULT_MANAGED_STR`. It controls the text used by
+both the template action and lookup.
+
+### Fact injection and repository migration
+
+2.20 deprecates the true default for `INJECT_FACTS_AS_VARS` and schedules a
+switch to false by 2.24. Migrate `ansible_os_family` to
+`ansible_facts['os_family']`.
+
+`apt_key` and `apt_repository` are deprecated in favor of `deb822_repository`,
+which accepts `include` and `exclude`. In 2.20, remove `install_repoquery`
+from `dnf` and `dnf5` tasks and `keepcache` from `yum_repository` tasks.
+
+### Vaulted YAML and explicit failure
+
+`to_yaml` and `to_nice_yaml` again decrypt vaulted values when rendering by
+default, so output can contain plaintext secrets. Use `vault_behavior` to
+control rendering.
+
+Use `fail_json()` in modules or return `failed: true` from actions to report
+failure explicitly. Inferring failure from a nonzero `rc` when `failed` is
+absent is scheduled for deprecation in 2.22.
+
+### Strategy and callback deprecations
+
+2.19 deprecates strategy plugins outside `ansible.builtin`, ends their
+backward-compatibility guarantees, and plans to remove support in a future
+release. The `tree` and `oneline` callback documentation marks both plugins
+as deprecated.
+
+## Frequently used features and behavior
+
+### Register projections and current results
+
+In 2.21, `register` can map variable names to Jinja expressions. Projections
+can reference other projections in the same task regardless of declaration order.
 
 ```yaml
-- ansible.builtin.user:
-    name: "{{ item.name }}"
-    shell: "{{ item.shell | default(omit) }}"
-  loop: "{{ users }}"
+- ansible.builtin.command: /usr/bin/uptime
+  register:
+    uptime_line: _task.result.stdout
 ```
 
-## Plugin and Extension Quick Reference
+Use `_task.result` in `register` or a task conditional such as `failed_when`.
+In loops it refers to the latest completed item; `_task.loop_result` exposes
+accumulated results. `_task.polymorphic_result` switches from the latest item
+to the final aggregate once the loop completes.
 
-### Controller-side code
+### Conditional and role-loading failures
 
-- Task forks do not provide functional standard input, output, or error
-  streams. Use `Display` for controller-side messages.
-- Convert Ansible-provided subclasses of Python builtins to plain native types
-  before passing them to strict third-party libraries.
-- Builtin Jinja filters and tests may be addressed with the
-  `ansible.builtin.<name>` form.
-- Python packages below `module_utils` may contain `__init__.py`.
+Errors evaluating task conditions such as `when`, `until`, or `failed_when`
+produce descriptive task failures, preserve the task result, and can be handled
+with `ignore_errors`. A failure in `break_when` also preserves the loop
+structure and completed item results.
 
-### Callback, strategy, vars, and Jinja migration
+A templated `ignore_errors` or `ignore_unreachable` that evaluates to true
+for any loop item applies to the whole task. Invalid `ignore_errors` values
+are treated as false.
 
-- Callback plugins must derive from `CallbackBase`.
-- Replace the v1 callback API and `v2_on_any` with the specific `v2_`
-  callbacks.
-- Third-party strategy plugins are deprecated without a planned replacement.
-- Replace custom Jinja extensions with filter, test, or lookup plugins.
-- A Jinja plugin must explicitly opt in before accepting an undefined
-  top-level argument.
-- Code using `environment.getitem` must handle `MarkerError` and return a
-  marker, or explicitly opt in to marker values.
-- Vars plugins must inherit `BaseVarsPlugin` and implement `get_vars`.
+`include_role` has a `rescuable` option to choose between task failure and a
+syntax error for role-loading failures. Missing `tasks_from` reports a task
+failure that can be handled in the play.
 
-## Connection and Privilege Quick Reference
+### Play argument validation: tech preview
 
-### SSH authentication
+2.20 adds the tech-preview play keyword `validate_argspec`. It accepts a spec
+name or `true` to use the play's name. Starting in 2.20.5, the validation task
+receives the `always` tag only when the play has no tags. The playbooks reference
+contains the paired play and argument specification example.
 
-- The SSH connection uses `SSH_ASKPASS` by default for password prompting.
-- `ansible`, `ansible-playbook`, and `ansible-console` can create or reuse an
-  SSH agent.
-- `ansible_ssh_private_key` and
-  `ansible_ssh_private_key_passphrase` can load a key from variables.
-- Set `SSH_AGENT_EXECUTABLE` to choose the agent binary.
-- Use `ANSIBLE_SSH_VERBOSITY` or `ansible_ssh_verbosity` for SSH-only
-  verbosity.
+### SSH authentication and PSRP settings
 
-### Deprecated transports and removed settings
+2.19 defaults to `SSH_ASKPASS` for passwords and still allows selecting
+`sshpass` explicitly. The controller can start or reuse an agent and load key
+contents from `ansible_ssh_private_key`, using
+`ansible_ssh_private_key_passphrase` for encrypted keys.
 
-- Migrate Paramiko connection use to the SSH connection.
-- Remove `DEFAULT_TRANSPORT=smart`, `PARAMIKO_HOST_KEY_AUTO_ADD`, and
-  `PARAMIKO_LOOK_FOR_KEYS`.
-- For the local connection, account for `become_strip_preamble` defaulting to
-  true and `become_success_timeout` defaulting to 10 seconds.
-- `sudo_chdir` changes directory before invoking `sudo`.
+`psrp` defaults to `host` as the Kerberos SPN service component. Set
+`ansible_psrp_negotiate_service: WSMAN` in host variables when the target
+requires the previous SPN. A PSRP read timeout marks the host unreachable,
+so `ignore_unreachable` applies.
 
-## Playbook, CLI, and Inventory Quick Reference
+### Module options and file handling
 
-- Use `--flush-cache` where cache invalidation is needed with `ansible`,
-  `ansible-console`, or `ansible-pull`.
-- Inventory files ending in `.ini` are parsed by default unless `ini` is put
-  back into `INVENTORY_IGNORE_EXTS`.
-- Use `DISPLAY_TRACEBACK` to control tracebacks; `-vvv` is not the traceback
-  switch.
-- Consume task-result `warnings` and `deprecations` when building diagnostic
-  tooling.
-- Prefer `--inventory` over the deprecated `--inventory-file` alias.
-- Replace `play_hosts` with `ansible_play_batch`.
-- Remove empty `args`, mapping-form `action`, and combinations of
-  `key=value` arguments with `args`.
-- Set `ansible_managed` as a regular variable instead of using
-  `DEFAULT_MANAGED_STR`.
+2.19 adds `auto_install_module_deps` to `apt` and `dnf5`. In 2.20, set
+`install_python_debian: true` on `deb822_repository` to install
+`python3-debian` when missing.
 
-### Validate play arguments
+Set `armor: false` on `ansible.builtin.slurp` to read a text file without
+Base64 encoding and use the returned content directly. `file` and `stat`
+report `disk_usage_bytes` for disk space used by the file.
 
-Set `validate_argspec: true` to select the required play `name`, or use a
-string to select another entry from `<playbook_name>.meta.yml`.
+In 2.20, `blockinfile` and `lineinfile` accept an explicit file encoding,
+such as `encoding: windows-1252`. `replace` matches decoded Unicode text;
+review patterns that depended on byte matching.
 
-```yaml
-# deploy.yml
-- name: deploy
-  hosts: all
-  validate_argspec: true
-```
+### Galaxy installation compatibility
 
-```yaml
-# deploy.meta.yml
-argument_specs:
-  deploy:
-    options:
-      environment:
-        type: str
-        required: true
-```
+`ansible-galaxy install` and `ansible-galaxy collection install` or `download`
+exclude collection versions whose `requires_ansible` is incompatible with the running
+core by default. Set `COLLECTIONS_ON_ANSIBLE_VERSION_MISMATCH` to `ignore`
+to allow those versions. 2.20 removes the v2 Galaxy server API; collection
+servers must support v3.
 
-## Modules, Facts, and Results Quick Reference
+The playbooks reference includes collection name and path checks, truncated
+download retries, and collection and role installation path validation.
 
-- Migrate injected top-level facts such as `ansible_os_distribution` to
-  `ansible_facts['os_distribution']`.
-- Prefer the `vars` and `varnames` lookups over the internal variable cache.
-- Read per-volume-group logical volumes from each
-  `ansible_facts['vgs']` entry's `lvs` subkey when completeness matters.
-- `async_status.started` and `async_status.finished` are booleans, not integer
-  flags.
-- Pass lists to `include_vars.extensions` and `include_vars.ignore_files`.
-- Use `encoding` with `blockinfile` and `lineinfile` for non-UTF-8 files.
-- Expect `replace` to read, match, and write Unicode text.
-- Review automatic dependency installation in `apt`, `dnf5`, and
-  `deb822_repository` before relying on minimal target images.
-- Treat non-UTF-8 module response strings as errors; disabling strict checking
-  is a compatibility escape hatch.
+### Secret masking and test diagnostics
 
-## Test and Upgrade Checklist
+In 2.21.5, `ansible-test sanity --test validate-modules` accepts `secret` in
+plugin option documentation. Masking the option value in output takes effect
+in ansible-core 2.22 and later.
 
-- Exercise templates with facts and module-result strings containing literal
-  Jinja delimiters.
-- Test conditionals for genuine boolean results.
-- Cover loop arguments that can resolve to `omit`.
-- Run custom plugins without functional standard streams.
-- Test SSH agent creation, key loading, and local become timeout behavior.
-- Verify inventory discovery for `.ini` files.
-- Assert boolean async-status fields in integrations.
-- Run Windows automation under the intended PowerShell host and application
-  control policy.
-- Give `ansible-test` enough deadline headroom to emit pre-timeout thread
-  diagnostics.
-- Check the detailed references before removing compatibility workarounds.
+In 2.21.2, a deadline configured with `ansible-test env --timeout` causes
+thread stacks to be dumped as the deadline approaches. The testing reference
+also covers managed remotes, target filtering, URL credential masking, and
+system password hashing fixes.

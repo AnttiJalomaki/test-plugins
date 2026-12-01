@@ -1,208 +1,215 @@
 ---
 name: postgis-knowledge-patch
 description: PostGIS
-version: "3.6.1"
+version: "3.7.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# PostGIS Knowledge Patch
+# PostGIS knowledge patch
 
-Use this skill before changing PostGIS schemas, extension versions, spatial SQL,
-loaders, or build configuration. Start with the upgrade checks below, then open
-the topic reference that matches the work.
+Use this skill when upgrading PostGIS extensions, adapting geometry or raster
+SQL, managing topology, loading spatial data, or using the TIGER geocoder.
+The references contain version-specific requirements, behavior, and examples.
+
+> [!CAUTION]
+> Guidance marked `3.7.0alpha1` is prerelease guidance and may change before stable release.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Compatibility and upgrades](references/compatibility-and-upgrades.md) | PostgreSQL, GEOS, PROJ, SFCGAL, and GDAL requirements; build changes; replaced SQL signatures; supported patch lines |
-| [Geometry and processing](references/geometry-and-processing.md) | Operators, predicates, RelateNG, accessors, coverage cleaning, display simplification, and SFCGAL operations |
-| [Loaders, CLI, and Tiger](references/loaders-cli-and-tiger.md) | Database-wide `postgis` commands, Tiger packaging and upgrades, loader behavior, and address parsing |
-| [Raster and GDAL](references/raster-and-gdal.md) | Touched-pixel clipping, raster aggregates and remapping, intersection fractions, and GDAL diagnostics |
-| [Topology](references/topology.md) | TopoGeometry comparison, shared sequences, bigint identifiers, corruption repair, precision, size, and import administration |
+| [Compatibility and upgrades](references/compatibility-and-upgrades.md) | Runtime requirements, SQL upgrades, packaging, metadata, source and documentation builds, maintenance status |
+| [Geometry and processing](references/geometry-and-processing.md) | Changed predicates and result types, coverages, rendering, curves, measures, SFCGAL, geometry input and output |
+| [Loaders, CLI, and TIGER](references/loaders-cli-and-tiger.md) | Database commands, spatial loaders, shapefile exports, standalone geocoder installation, address handling |
+| [Raster and GDAL](references/raster-and-gdal.md) | Clipping, removed overload, rasterization, remapping, pixel types, map algebra, debugging and cancellation |
+| [Topology](references/topology.md) | Identifier signatures, column repair, loading, tolerance, precision, storage, import and build errors |
 
-## Handle upgrade-sensitive changes first
+## Breaking changes and upgrade work
 
-### Rebuild objects that depend on replaced SQL functions
+### Upgrade extension SQL
 
-Treat a function replacement as an object-identity change, even when familiar
-calls still parse.
-
-- Rebuild views and materialized views that call the record overload of
-  `ST_AsGeoJSON`; its signature changed so a column can supply the feature ID.
-- Rebuild materialized views that call any `ST_Clip` overload; all variants
-  were replaced.
-- Check other stored expressions and prepared deployment SQL for overload
-  assumptions before completing the extension upgrade.
-
-See [Compatibility and upgrades](references/compatibility-and-upgrades.md) for
-the associated build, packaging, and metadata-discovery changes.
-
-### Repair TopoGeometry columns after the affected upgrade
-
-An upgrade of `postgis_topology` through the initial affected release can
-corrupt registered TopoGeometry columns. After installing a release that
-contains the repair routine, repair every registered column:
+For the upgrade to PostGIS 3.5.0, after installing the new binaries or running
+`pg_upgrade`, call `postgis_extensions_upgrade()` once for PostGIS 3.0–3.4.
+For PostGIS 2.5 and earlier, use this sequence in each affected database:
 
 ```sql
-SELECT topology.FixCorruptTopoGeometryColumn(
-         schema_name, table_name, feature_column
-       )
+ALTER EXTENSION postgis UPDATE;
+SELECT postgis_extensions_upgrade();
+SELECT postgis_extensions_upgrade();
+```
+
+### Rebuild dependent views
+
+Rebuild views and materialized views using the record overload of `ST_AsGeoJSON`
+when upgrading to its new signature. All raster `ST_Clip` overloads were
+replaced; rebuild materialized views that call any of them.
+
+### Repair topology columns
+
+The 3.6.0 topology upgrade can corrupt existing `TopoGeometry` columns. After
+upgrading `postgis_topology` to 3.6.1, run the repair for registered layers:
+
+```sql
+SELECT topology.FixCorruptTopoGeometryColumn(schema_name, table_name, feature_column)
 FROM topology.layer;
 ```
 
-Run this deliberately as a repair step; do not assume that updating the
-extension alone repairs existing column metadata. Read
-[Topology](references/topology.md) before changing topology domains or
-identifier types.
+Many topology functions now declare identifier parameters as `bigint` and accept
+both `integer` and `bigint`. Update references using their old exact signatures.
 
-### Use patch accessors for TIN and PolyhedralSurface
+### Adjust geometry expectations
 
-`ST_NumGeometries` and `ST_GeometryN` now treat a TIN or
-`PolyhedralSurface` as one geometry. Do not use those functions to enumerate
-patches. Use:
+`ST_NumGeometries` and `ST_GeometryN` treat TINs and polyhedral surfaces as single
+geometries. Use `ST_NumPatches` and `ST_PatchN` to count or extract their faces.
+`ST_Length` returns zero for a `CurvePolygon`.
 
-```sql
-SELECT ST_NumPatches(surface);
-SELECT ST_PatchN(surface, patch_number);
-```
+`ST_GeneratePoints` can return a different point set for the same seed.
+Regenerate stored point sets or test fixtures that need to match the 3.5.0 output.
+`ST_DFullyWithin(A, B, R)` follows `ST_Contains(ST_Buffer(A, R), B)`.
 
-Audit code that inferred patch counts or extracted patches through generic
-collection accessors.
+Geometry inequality resolves ambiguity for `<>` and `!=`, but `<>` between two
+`TopoGeometry` values is ambiguous. The geometry reference gives the fieldwise
+comparison that recovers the previous behavior.
 
-### Account for geometry-column metadata discovery
+### Removed and renamed interfaces
 
-The initial 3.6.0 release stopped parsing constraints in the
-`geometry_columns` view. Constraint parsing returned in 3.6.1. If tooling was
-built or tested against unpatched 3.6.0, recheck its discovery results after
-updating rather than treating the temporary behavior as stable.
+The optional `WFS_locks` package was removed. The raster overload
+`ST_ApproxQuantile(raster, double precision)` was removed because it caused
+ambiguous calls; check SQL referring to that exact signature.
+Functions from `postgis_sfcgal` use the `CG_` prefix; their old `ST_` names are
+deprecated. C code can no longer get geometry or geography typmod bit helpers
+from the public `liblwgeom` header.
 
-### Migrate the Tiger geocoder explicitly
+### Collection aggregate replacement
 
-The standalone Tiger extension no longer adds `tiger` to the database search
-path. Schema-qualify geocoder objects or set the path in the calling context.
-Upgrade normally:
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
 
-```sql
-ALTER EXTENSION postgis_tiger_geocoder UPDATE;
-```
+`ST_MemCollect` was removed. Use the `ST_Collect(geom)` aggregate.
 
-If PostgreSQL reports that no update path exists, or the installed extension
-is a development build, bridge through the special version first:
+### Alpha shape result type
+
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+
+`CG_AlphaShape` returns a `MultiPolygon`. Update callers expecting a `Polygon`,
+including columns with a polygon-only typmod.
+
+### Topology insertion tolerance
+
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+
+Topology-building functions default to `-1` to use the topology's precision.
+An explicit tolerance of `0` means zero tolerance. `TopoGeo_AddLinestring` accepts
+`max_edges` to limit the number of edges.
+
+### Geometry metadata
+
+On 3.6.0, `geometry_columns` stopped deriving metadata from table constraints.
+Use a typmod such as `geometry(Point, 4326)` to expose type and SRID on 3.6.0;
+3.6.1 restored constraint parsing. Metadata views now account for column-level
+`SELECT` grants when deciding which columns to show.
+
+### Standalone geocoder installation
+
+PostGIS 3.6 is the last series to bundle `postgis_tiger_geocoder`; install it
+separately with PostGIS 3.7. Standalone geocoder 2025.1 requires PostgreSQL 16 or
+later and is expected to work with any supported PostGIS version.
+The extension no longer adds `tiger` to the database search path. Add it to the
+applicable `search_path` for unqualified calls, or use qualified function names.
+
+Start with `ALTER EXTENSION postgis_tiger_geocoder UPDATE`. If PostgreSQL reports
+no update path to 2025.1, or when upgrading from a development version, use:
 
 ```sql
 ALTER EXTENSION postgis_tiger_geocoder UPDATE TO "ANY";
 ALTER EXTENSION postgis_tiger_geocoder UPDATE;
 ```
 
-Read [Loaders, CLI, and Tiger](references/loaders-cli-and-tiger.md) for version
-requirements, packaging, schema, indexing, and parser changes.
+### Standalone address standardizer
 
-## Adjust for changed geometry behavior
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
 
-### Compare geometry and TopoGeometry deliberately
+Install `address_standardizer` separately when moving to PostGIS 3.7.
 
-Geometry has an explicit `<>` operator, eliminating the former non-unique
-operator failure for `<>` and `!=`. TopoGeometry inequality is now ambiguous.
-To reproduce its former structural comparison, compare all components:
+## Frequently used features
 
-```sql
-id(tg1) <> id(tg2)
-OR topology_id(tg1) <> topology_id(tg2)
-OR layer_id(tg1) <> layer_id(tg2)
-OR type(tg1) <> type(tg2)
-```
+### GeoJSON feature identifiers
 
-### Recheck predicates and measurements
-
-- Interpret `ST_DFullyWithin(A, B, R)` as
-  `ST_Contains(ST_Buffer(A, R), B)`.
-- Expect `ST_Length` to return `0` for a `CurvePolygon`.
-- With GEOS 3.13, expect relate matrices to differ for the multi-valent
-  endpoint boundary-node rule.
-- Make invalid `MultiPolygon` inputs with shared boundaries valid before
-  relating them.
-- Expect a zero-length `LineString` to relate like its equivalent `Point`.
-
-### Do not assume old deterministic or out-of-plane results
-
-- Regenerate fixtures whose exact seeded `ST_GeneratePoints` sequence matters;
-  the optimized implementation changed the pseudorandom output.
-- Starting with 3.5.1, expect `ST_TileEnvelope` to clip envelopes to the tile
-  plane instead of returning bounds outside it.
-
-## Use the new processing APIs
-
-### Clean polygon coverages as a window operation
-
-Use `ST_CoverageClean` with GEOS 3.14 or newer to turn a dirty polygonal
-coverage into edge-matched, non-overlapping polygons:
+The record overload of `ST_AsGeoJSON` can promote a column to the feature's
+top-level `id`:
 
 ```sql
-SELECT id,
-       ST_CoverageClean(
-         geom, 0.5, -1, 'MERGE_LONGEST_BORDER'
-       ) OVER () AS geom
-FROM parcels;
+SELECT ST_AsGeoJSON(f, id_column => 'id')
+FROM (VALUES (7, 'POINT(1 2)'::geometry)) AS f(id, geom);
 ```
 
-Interpret `gapMaximumWidth` as the largest gap to close. Leave
-`snappingDistance` at `-1` to choose it automatically, or use `0` to disable
-snapping. Choose overlap assignment from `MERGE_LONGEST_BORDER` (default),
-`MERGE_MAX_AREA`, `MERGE_MIN_AREA`, or `MERGE_MIN_INDEX`.
+### Polygon coverage cleaning
 
-### Prefer purpose-built geometry utilities
+`ST_CoverageClean` resolves overlaps, closes small gaps, and aligns shared edges.
+It requires GEOS 3.14 or later. Use `OVER ()` for one coverage or partition the
+window by coverage ID. `gapMaximumWidth` defaults to `0`; it closes gaps narrower
+than the supplied width. `snappingDistance` defaults to `-1` for automatic
+snapping; `0` disables snapping.
 
-- Use `ST_CurveN` and `ST_NumCurves` for consistent curved-geometry access.
-- Use `ST_RemoveIrrelevantPointsForView` and `ST_RemoveSmallParts` to reduce
-  geometries intended for display.
-- Use patch-specific accessors for TIN and polyhedral surfaces.
+The default `MERGE_LONGEST_BORDER` assigns overlap to the neighbor with the
+longest common border. Alternatives are `MERGE_MAX_AREA`, `MERGE_MIN_AREA`, and
+`MERGE_MIN_INDEX` for largest area, smallest area, or smallest input index.
 
-### Move SFCGAL calls to the CG namespace
+### Rendering reduction
 
-Prefer the `CG_` names; the old SFCGAL-backed `ST_` names are deprecated. For
-example, replace `ST_StraightSkeleton` with `CG_StraightSkeleton`. Its optional
-parameter uses M as distance in the result. Review the complete operation list
-and library requirements in
-[Geometry and processing](references/geometry-and-processing.md).
+`ST_RemoveIrrelevantPointsForView(geom, bounds, cartesian_hint)` takes `box2d`
+bounds. Its optional `cartesian_hint` defaults to `false`; `true` can remove more
+vertices, but projecting the result before rendering can introduce artifacts.
+Polygon results can self-intersect. Check with `ST_IsValid` and use `ST_MakeValid`
+if they need repair.
 
-### Select the new raster operation by intent
+`ST_RemoveSmallParts(geom, minSizeX, minSizeY)` removes polygon rings or line
+strings when either dimension is strictly below its positive threshold, in the
+geometry's coordinate units. Zero or negative thresholds disable that dimension's
+test. Removing an exterior ring drops its polygon; removing all parts can yield
+an empty geometry. Both functions also handle the corresponding multi types.
 
-- Pass the `touched` option to raster `ST_Clip` when every pixel touched by the
-  input geometry should participate.
-- Use `ST_AsRasterAgg` to aggregate geometries into raster output.
-- Use `ST_ReclassExact` for fast exact-value remapping.
-- Use `ST_IntersectionFractions` only with GEOS 3.14 or newer.
-- Remove calls that depended on the deleted ambiguous
-  `ST_ApproxQuantile(raster, double precision)` signature.
+### Raster operations
 
-See [Raster and GDAL](references/raster-and-gdal.md) for details.
+Pass `touched => true` to `ST_Clip` to include pixels touched by the clip geometry.
+`ST_AsRasterAgg` rasterizes a set of geometries into one raster. `ST_ReclassExact`
+maps individual pixel values to new values. `ST_IntersectionFractions` computes
+the fraction of each raster cell covered by the intersecting geometry and
+requires GEOS 3.14 or later.
 
-## Operate and diagnose installations
-
-Use the `postgis` script for database-wide discovery and upgrades:
-
-```text
-postgis list-enabled
-postgis list-all
-postgis status
-postgis upgrade
-```
-
-`status` reports across databases, and `upgrade` upgrades every database that
-needs it. Do not assume either command is limited to the current database.
-
-Enable GDAL CPL diagnostics through PostgreSQL logging when investigating
-raster-driver behavior:
+Enable GDAL debug messages in PostgreSQL logs with:
 
 ```sql
-SET postgis.gdal_cpl_debug = ON;
+SET postgis.gdal_cpl_debug = on;
 ```
 
-Confirm runtime and build dependencies before enabling features. In
-particular, GEOS 3.14 is required for the complete current feature set, while
-some SFCGAL and raster capabilities have their own minimum library versions.
-Use the compatibility reference as the authoritative checklist.
+### Measures and coordinate spans
+
+`ST_MMin` and `ST_MMax` read a geometry's minimum and maximum M values.
+`ST_XSize`, `ST_YSize`, `ST_ZSize`, and `ST_MSize` return the span of the
+corresponding ordinate.
+
+### Database-wide administration
+
+Use `postgis list-enabled` to list databases with PostGIS and `postgis list-all`
+to list all databases. `postgis status` reports across all databases, and
+`postgis upgrade` upgrades every database that needs it.
+
+### Raster loader reprojection
+
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+
+Use `raster2pgsql -s FROM_SRID:SRID` to reproject from the source to target SRID:
+
+```sh
+raster2pgsql -s 3857:4326 input.tif public.imagery
+```
+
+### Feature-specific library requirements
+
+GEOS 3.15 or later enables GEOS-backed splitting, `ST_CoverageEdges`, and
+`ST_MinimumSpanningTree`. `ST_IsSimpleDetail` requires GEOS 3.16 or later.
+The compatibility reference gives the runtime and full-feature requirements
+for each documented release.

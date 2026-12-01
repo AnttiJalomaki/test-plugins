@@ -1,80 +1,61 @@
 # Ingestion and storage
 
-## Understand what persistence contains
+Source batches: `llamaindex-core-rag`, `0.14.24`.
 
-`index.storage_context.persist()` writes local stores. When the index uses an
-external vector store, the persist directory may hold only auxiliary state;
-the vectors generally remain remote. Conversely, the remote collection may
-not contain node text, mappings, or document state held locally.
+## Cache and run ingestion transformations
 
-```python
-from llama_index.core import StorageContext, load_index_from_storage
+### Ingestion cache invalidation
 
-index.storage_context.persist(persist_dir="./storage")
-storage_context = StorageContext.from_defaults(persist_dir="./storage")
-index = load_index_from_storage(storage_context)
-```
+`IngestionPipeline` caches results by node input and transformation configuration. When a custom transformation changes behavior without changing its serialized configuration, invalidate the cache, including any local cache saved with `pipeline.persist()` and restored with `pipeline.load()`.
 
-Loading local state does not prove that the external collection still exists
-or that its vectors use a compatible embedding model. When a directory stores
-multiple indexes, select and verify the expected index ID.
+### Process workers for ingestion
 
-## Treat cache and docstore state separately
-
-Ingestion cache reuse is keyed by the node-plus-transformation combination. A
-custom transformation can therefore reuse stale output when its behavior
-changes without a corresponding change to stable serialized settings or
-hashes.
+`IngestionPipeline.run()` can execute transformations in separate processes with `num_workers`. Use transformations that can be pickled when enabling workers.
 
 ```python
-pipeline.persist("./pipeline-state")
-pipeline.load("./pipeline-state")
+nodes = pipeline.run(documents=documents, num_workers=2)
 ```
 
-Persisted pipeline cache state is separate from docstore state used to detect
-duplicate, updated, and deleted documents.
+## Upsert and delete source documents
 
-## Choose the appropriate execution path
+### Ingestion upserts preserve all document nodes (0.14.24)
 
-Use `pipeline.arun()` for asynchronous ingestion. Setting `num_workers` enables
-process-based parallelism for suitable synchronous transformations.
+`IngestionPipeline` upserts retain every node produced for a document. Upsert a document that splits into multiple chunks and expect all of its chunks in the updated index.
 
-```python
-nodes = await pipeline.arun(documents=documents, num_workers=4)
-```
+### Deletion requires a full source inventory
 
-Provider clients and non-picklable transformations may make process workers
-invalid or slower than the non-worker path.
+Use a deletion-enabled `DocstoreStrategy` only when the run includes every source document that should remain indexed. On a partial crawl, the strategy can treat documents outside the batch as removed.
 
-## Apply deletion strategies only to complete inventories
+## Split, parse, and extract nodes
 
-When a docstore and vector store are attached, stable `document.doc_id` or
-`node.ref_doc_id` values and their hashes drive duplicate and update detection.
-A `DocstoreStrategy` mode that deletes documents missing from a run assumes the
-run is authoritative and complete. On a partial crawl, it can delete unrelated
-documents as though they were removed.
+### Oversized code leaves survive splitting (0.14.24)
 
-## Preserve all derived nodes during upserts
+`CodeSplitter` preserves an oversized leaf node. Check the returned chunk sizes if a downstream component enforces a hard limit.
 
-In `0.14.24`, `IngestionPipeline` upserts retain every node associated with a
-document rather than dropping siblings from a multi-node transformation.
-Re-ingestion can replace the document's complete derived-node set; test and
-remove any compensating duplication logic.
+### HTML parsing omits empty nodes (0.14.24)
 
-## Propagate property-graph extraction failures
+`HTMLNodeParser` filters empty nodes out of its result.
 
-LLM-based property-graph path extractors accept `raise_on_error`. Enable it
-when an extraction failure must abort processing instead of being silently
-tolerated.
+### Property-graph extraction errors (0.14.24)
 
-## Rebaseline parser edge cases
+Set `raise_on_error=True` on an LLM path extractor to propagate extraction failures to the caller.
 
-Parser corrections can change node counts and boundaries:
+## Load source documents
 
-- `CodeSplitter` preserves oversized leaf nodes.
-- `HTMLNodeParser` omits empty nodes.
-- `SemanticDoubleMergingSplitterNodeParser` removes stopwords using word
-  tokenization.
+### Drive reader return type on suppressed errors (0.14.24)
 
-Re-run ingestion and retrieval checks against documents that exercise these
-edge cases before accepting a stored-index migration.
+`GoogleDriveReader` returns a list even when it suppresses a load error.
+
+### S3 TLS verification (0.14.24)
+
+`BotoMinioReader` now uses the S3 client's normal TLS certificate verification.
+
+## Index metadata and use vector-store APIs
+
+### Falsy indexing metadata (0.14.24)
+
+`llama-index-vector-stores-azureaisearch` preserves falsy node metadata such as `0` and `False` during indexing.
+
+### Vector search V2 support (0.14.24)
+
+`llama-index-vector-stores-vertexaivectorsearch` 0.5.0 expands V2 API support in `VertexAIVectorStore`.

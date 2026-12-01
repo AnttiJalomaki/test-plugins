@@ -1,156 +1,133 @@
 # Brokers, KRaft, and storage
 
-## Removed settings and changed defaults
+## Controller membership, configuration, and requests
 
-Remove `log.message.format.version`, `message.format.version`,
-`offsets.commit.required.acks`, and
-`log.message.timestamp.difference.max.ms`. Replace the last setting with:
+### Automatic KRaft controller joining (4.2-upgrade)
 
-- `log.message.timestamp.before.max.ms`
-- `log.message.timestamp.after.max.ms`
+Set `controller.quorum.auto.join.enable=true` to let a controller join the voter set automatically. The setting defaults to `false`, and when enabled you must shut down a controller before removing it from the voter set to prevent it from rejoining. [KIP-853](https://cwiki.apache.org/confluence/x/nyH1D)
 
-The after-limit defaults to one hour. With
-`message.timestamp.type=CreateTime`, records more than one hour in the future
-are rejected.
+### Configuration updates for dynamic KRaft controllers (4.3-upgrade)
 
-The minimum for `segment.bytes` and `log.segment.bytes` is 1 MB.
-`num.recovery.threads.per.data.dir` defaults to `2` rather than `1`.
+Controllers in a dynamic quorum now support dynamic configuration updates. [KAFKA-18928](https://issues.apache.org/jira/browse/KAFKA-18928)
 
-The remote log manager copier and expiration pools default to `10` and reject
-values below `1`. The older `remote.log.manager.thread.pool.size` default
-changed from `10` to `2`, but that property is now deprecated; configure
-follower work through `remote.log.manager.follower.thread.pool.size`.
+### KRaft controller registration (2026-12-apache-kafka-documentation)
 
-`log.cleaner.enable` is deprecated and should not be set to `false`. Its
-eventual removal also makes `1` the lower bound for `log.cleaner.threads`.
+KRaft supports unregistering controllers, so operators can remove a controller's registration when decommissioning it. [KAFKA-20395](https://issues.apache.org/jira/browse/KAFKA-20395)
 
-## Eligible Leader Replicas
+### KRaft fetch response limits (4.3.0)
 
-Eligible Leader Replicas let the KRaft controller elect replicas known to be
-safe even when they are outside the ISR. New clusters enable ELR by default.
-Enabling it removes an existing broker-level `min.insync.replicas`; preserve
-that policy by setting the value at cluster level.
+Set `controller.quorum.fetch.max.bytes` and `controller.quorum.fetch.snapshot.max.bytes` to limit the data returned for KRaft `Fetch` and `FetchSnapshot` requests, respectively. [KIP-1219](https://cwiki.apache.org/confluence/x/yQkGFw)
 
-## Configuration validation and retention
+### Broker ID configuration (2026-12-apache-kafka-documentation)
 
-Most LIST-typed settings reject null unless their default is null. Where
-duplicates are unsupported, Kafka ignores configured duplicates with a
-warning. Empty lists are rejected when they would prevent correct operation.
-Several comma-separated STRING settings are now typed as LIST. The minimum for
-`num.replica.fetchers` is `1`.
+Kafka 4.4 deprecates the `broker.id` configuration. [KAFKA-18628](https://issues.apache.org/jira/browse/KAFKA-18628)
 
-An empty `cleanup.policy` means infinite retention, equivalent to both
-`retention.ms=-1` and `retention.bytes=-1`.
+## Replication and broker configuration constraints
 
-With remote storage, local segments continue to follow
-`log.local.retention.ms` and `log.local.retention.bytes`. Without remote
-storage, those local segments are not deleted automatically, although
-`deleteRecords` can remove them.
+### Eligible Leader Replicas and minimum ISR (4.1-upgrade)
 
-## KRaft controller operation
+New clusters enable Eligible Leader Replicas (ELR) by default. Enabling ELR removes existing per-broker `min.insync.replicas` overrides, so set the value at cluster level if you need to customize the default.
 
-### Automatic voter joining
+### Replica fetcher minimum (4.2-upgrade)
 
-`controller.quorum.auto.join.enable` allows a controller to join the voter set
-automatically and defaults to `false`:
+`num.replica.fetchers` now requires a value of at least `1`.
 
-```properties
-controller.quorum.auto.join.enable=true
-```
+### List configuration validation (4.2-upgrade)
 
-When enabled, stop a controller before removing it from the voter set;
-otherwise it immediately joins again.
+Some settings formerly typed as strings are now lists, and list settings reject empty lists where a value is required and permit null defaults only for keys that already default to null. For settings that require unique entries, Kafka ignores duplicates and logs a warning. [KIP-1161](https://cwiki.apache.org/confluence/x/HArXF)
 
-### Dynamic controller configuration
+### Offset-commit acknowledgements (upgrade-guide)
 
-`kafka-configs.sh --alter --delete-config` treats a missing key as a no-op
-instead of raising `InvalidConfigurationException`. This also applies while
-managing an offline broker through `--bootstrap-controller`.
+Remove `offsets.commit.required.acks` from broker configuration when moving to 4.0. [KIP-1041](https://cwiki.apache.org/confluence/x/9YobEg)
 
-Dynamic quorum controllers can receive dynamic configuration changes. Earlier
-support was limited to brokers and static quorum controllers.
+## Record timestamps, local logs, and retention
 
-### Fetch response limits
+### Broker record timestamp limits (upgrade-guide)
 
-Use `controller.quorum.fetch.max.bytes` to cap data returned by KRaft Fetch
-requests and `controller.quorum.fetch.snapshot.max.bytes` to cap data returned
-by FetchSnapshot requests.
+Replace `log.message.timestamp.difference.max.ms` with `log.message.timestamp.before.max.ms` and `log.message.timestamp.after.max.ms` in 4.0. Set the two bounds separately to control how far behind or ahead of the broker clock a record timestamp may be. [KIP-937](https://cwiki.apache.org/confluence/x/thQ0Dw)
 
-## Group and share coordinators
+### Future record timestamps (4.0-upgrade)
 
-### Small-cluster share state
+With `message.timestamp.type=CreateTime`, Kafka now rejects record timestamps more than one hour ahead by default. Change the budget with `message.timestamp.after.max.ms` on a topic or `log.message.timestamp.after.max.ms` on a broker.
 
-Share groups are production-ready. On clusters with fewer than three brokers,
-set the internal-topic values before creating the first share group:
+### Broker log sizing and recovery (4.0-upgrade)
 
-```properties
-share.coordinator.state.topic.replication.factor=1
-share.coordinator.state.topic.min.isr=1
-```
+The minimum for `segment.bytes` and `log.segment.bytes` is now 1 MB. `num.recovery.threads.per.data.dir` defaults to `2`, up from `1`, which can increase disk I/O during recovery from an unclean shutdown.
 
-`__share_group_state` is created automatically, and its normal defaults require
-three brokers.
+### Log cleaner enablement (4.1-upgrade)
 
-### Cached resources and assignment work
+`log.cleaner.enable` is deprecated. Keep the cleaner enabled and plan for a minimum of one `log.cleaner.threads` when the deprecated setting is removed. [KIP-1148](https://cwiki.apache.org/confluence/x/XAyWF)
 
-`group.coordinator.cached.buffer.max.bytes` and
-`share.coordinator.cached.buffer.max.bytes` bound coordinator buffers retained
-for reuse.
+### Indefinite topic retention (4.2-upgrade)
 
-`group.coordinator.background.threads` controls regular-expression
-subscription updates and defaults to two threads instead of the former fixed
-single thread.
+Set `cleanup.policy=` for indefinite retention. With `remote.storage.enable=true`, local segments still follow `log.local.retention.ms` and `log.local.retention.bytes`, while on topics without tiered storage you can still explicitly advance the log start offset with `deleteRecords`. [KIP-1161](https://cwiki.apache.org/confluence/x/HArXF)
 
-These settings control assignment update intervals:
+### Cordoning log directories for partition placement (4.3-upgrade; 4.3.0)
 
-- `group.consumer.assignment.interval.ms`
-- `group.share.assignment.interval.ms`
-- `group.streams.assignment.interval.ms`
+Kafka 4.3 supports cordoning individual broker log directories. [KIP-1066](https://cwiki.apache.org/confluence/x/Lg_TEg)
 
-Each defaults to one second, replacing the former effective value of zero.
-Corresponding broker bounds and group-level settings are available.
+Set `cordoned.log.dirs` to prevent Kafka from placing new partitions in those directories when draining storage. [KIP-1066](https://cwiki.apache.org/confluence/x/Lg_TEg)
 
-### Append buffers
+### Explicit assignments and cordoned log directories (2026-12-apache-kafka-documentation)
 
-`group.coordinator.append.max.buffer.size` and
-`share.coordinator.append.max.buffer.size` cap each coordinator's maximum
-append buffer. Monitor the corresponding buffer-usage metrics when tuning
-these limits.
+Kafka honors log-directory cordons when creating topics or partitions with explicit replica assignments. [KAFKA-20832](https://issues.apache.org/jira/browse/KAFKA-20832)
 
-## Remote logs and tiered storage
+## Tiered-storage worker pools and metadata
 
-### Metadata implementation contract
+### Tiered storage worker settings (4.0-upgrade)
 
-Custom `RemoteLogMetadataManager` implementations must implement
-`nextSegmentWithTxnIndex`. It returns next-segment metadata carrying a
-transaction index for `READ_COMMITTED` consumers.
+Replace any explicit `-1` for `remote.log.manager.copier.thread.pool.size` or `remote.log.manager.expiration.thread.pool.size` with a positive value, or use the new default of `10` for each. The default for `remote.log.manager.thread.pool.size` drops from `10` to `2`.
 
-`TopicBasedRemoteLogMetadataManager` can defer initialization with the
-`BrokerReadyCallback` interface until the broker is fully ready. Custom
-remote-log integrations should use this to avoid premature initialization
-failure.
+### Tiered-storage follower pool configuration (4.2-upgrade; 4.2.0)
 
-### Metadata topic and Admin client
+Replace the deprecated `remote.log.manager.thread.pool.size` broker setting with `remote.log.manager.follower.thread.pool.size`.
 
-`remote.log.metadata.topic.min.isr` controls the minimum ISR for
-`__remote_log_metadata` and defaults to `2`. Existing topics do not
-automatically acquire the intended value; inspect and, if necessary, correct
-their `min.insync.replicas` with `kafka-configs.sh`.
+Update `remote.log.manager.follower.thread.pool.size` dynamically to resize the follower partition thread pool while the broker is running. [KIP-1179](https://cwiki.apache.org/confluence/x/xAlWFQ)
 
-Settings under `remote.log.metadata.admin.` independently configure the Admin
-client used by `TopicBasedRemoteLogMetadataManager`.
+### Remote log metadata startup hook (4.2.0)
 
-### Follower bootstrap
+Implement `BrokerReadyCallback` when a remote log metadata manager needs to wait for the broker before initializing. `TopicBasedRemoteLogMetadataManager` uses this hook to defer its initialization. [KIP-1197](https://cwiki.apache.org/confluence/x/Hg9JFg)
 
-`follower.fetch.last.tiered.offset.enable` is dynamic and defaults to `false`.
-When enabled with tiered storage, a new follower with no local data begins at
-the leader's earliest pending-upload offset instead of downloading data that
-already exists remotely.
+### Remote log metadata minimum ISR (4.3-upgrade)
 
-`ListOffsets` version 11 provides
-`EARLIEST_PENDING_UPLOAD_TIMESTAMP` (`-6`) so clients can query that offset.
+`remote.log.metadata.topic.min.isr` defaults to `2`. For an existing `__remote_log_metadata` topic, update its `min.insync.replicas` with `kafka-configs.sh` if needed. [KIP-1235](https://cwiki.apache.org/confluence/x/yommFw)
 
-## Log-directory maintenance
+### Remote log metadata Admin client (4.3-upgrade)
 
-Kafka supports cordoning log directories. Cordon a directory to take it out of
-normal placement workflows while performing operational maintenance.
+Prefix Admin client settings with `remote.log.metadata.admin.` to configure the Admin client used by `TopicBasedRemoteLogMetadataManager` independently. [KIP-1208](https://cwiki.apache.org/confluence/x/vYqhFg)
+
+### Remote transaction index lookup (upgrade-guide)
+
+Kafka 4.0 adds `RemoteLogMetadataManager.nextSegmentWithTxnIndex` for custom tiered-storage metadata managers. The broker uses it to find the next segment with a transaction index for consumers using `isolation.level=read_committed`. [KIP-1058](https://cwiki.apache.org/confluence/x/BwuTEg)
+
+## Tiered-storage follower bootstrap and offsets
+
+### Tiered storage replica bootstrap (4.3-upgrade)
+
+Set the dynamic broker property `follower.fetch.last.tiered.offset.enable=true` to let a new follower with no local data start fetching at the leader's earliest pending upload offset. The setting defaults to `false`. [KIP-1023](https://cwiki.apache.org/confluence/x/8op3EQ)
+
+### Earliest pending tiered upload offset (4.3-upgrade)
+
+Send `EARLIEST_PENDING_UPLOAD_TIMESTAMP` (`-6`) in a version 11 `ListOffsets` request to find the leader's earliest offset pending upload to tiered storage. [KIP-1023](https://cwiki.apache.org/confluence/x/8op3EQ)
+
+## Coordinator buffers and assignment scheduling
+
+### Coordinator buffer caps (4.3-upgrade)
+
+Set `group.coordinator.cached.buffer.max.bytes` and `share.coordinator.cached.buffer.max.bytes` to cap the buffer size each coordinator retains for reuse. [KIP-1196](https://cwiki.apache.org/confluence/x/hA5JFg)
+
+### Coordinator append-buffer limits (4.3.0)
+
+Set `group.coordinator.append.max.buffer.size` and `share.coordinator.append.max.buffer.size` to cap the buffers the group and share coordinators use for appends. Kafka also exposes metrics for buffer usage. [KIP-1196](https://cwiki.apache.org/confluence/x/hA5JFg)
+
+### Group coordinator background threads (4.3-upgrade)
+
+`group.coordinator.background.threads` controls the pool that updates regular expression subscriptions. It defaults to two threads, up from one. [KIP-1263](https://cwiki.apache.org/confluence/x/DIE8G)
+
+### Group assignment intervals (4.3-upgrade)
+
+Assignment updates now default to an interval of 1,000 ms, up from an effective value of zero. Tune the intervals for consumer, share, and Streams groups with `group.consumer.assignment.interval.ms`, `group.share.assignment.interval.ms`, and `group.streams.assignment.interval.ms`, with per-group overrides and broker-controlled bounds. [KIP-1263](https://cwiki.apache.org/confluence/x/DIE8G)
+
+### Group protocol configuration (4.3-upgrade)
+
+`group.coordinator.rebalance.protocols` is deprecated and will be removed in 5.0. In 5.0 all group protocols are enabled, with availability controlled by `group.version`, `streams.version`, and `share.version` through `kafka-features.sh`. [KIP-1237](https://cwiki.apache.org/confluence/x/jIqmFw)

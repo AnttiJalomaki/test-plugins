@@ -1,7 +1,7 @@
 ---
 name: opensearch-knowledge-patch
 description: OpenSearch
-version: "3.7.0"
+version: "3.10.1"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,161 +10,202 @@ metadata:
 
 # OpenSearch Knowledge Patch
 
-Use this skill when designing, upgrading, configuring, or debugging OpenSearch clusters, OpenSearch Dashboards, search pipelines, vector and semantic search, ML Commons, agents, Query Insights, Alerting, Anomaly Detection, Security, SQL, or PPL.
-
-## How to use this skill
-
-1. Determine the deployed OpenSearch and Dashboards versions from manifests or cluster APIs.
-2. Identify the affected subsystem and read its topic reference below.
-3. Apply guidance only when the referenced version is at or below the deployed version.
-4. Treat disabled-by-default and experimental features as opt-in; verify their settings before relying on them.
-5. For upgrades, inventory indexes, node roles, plugins, clients, settings, and saved Dashboards workflows before changing the cluster.
-6. Prefer explicit engines, query options, and compatibility settings when behavior changed between releases.
-7. Validate migrations on representative documents and queries, including security-filtered and multi-tenant paths.
+Load this skill when upgrading OpenSearch or working on its search, agents,
+query languages, security, ingestion, storage, or operational integrations.
+Use the topic references for complete guidance and the version-specific
+context behind the quick reference below.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [upgrades-and-core.md](references/upgrades-and-core.md) | Upgrade blockers, runtime and artifact requirements, core settings, index lifecycle, replication, schedulers, and codecs |
-| [vector-hybrid-and-relevance.md](references/vector-hybrid-and-relevance.md) | k-NN, vector engines, semantic and hybrid search, star-tree, Learning to Rank, and Search Relevance Workbench |
-| [agents-ml-and-flows.md](references/agents-ml-and-flows.md) | ML Commons, connectors, agents, memory, tools, MCP, Flow Framework, and Launchpad |
-| [operations-observability-and-alerting.md](references/operations-observability-and-alerting.md) | Query Insights, workload management, observability, Discover, Alerting, Anomaly Detection, and notifications |
-| [ppl-sql-and-transport.md](references/ppl-sql-and-transport.md) | PPL, SQL, unified query APIs, gRPC, Arrow, and pull-based ingestion |
-| [security-and-multitenancy.md](references/security-and-multitenancy.md) | Authentication, authorization, audit, resource sharing, remote metadata, and multi-tenancy |
+| [Upgrades and core](references/upgrades-and-core.md) | Upgrade prerequisites, distributions, Java clients, plugin APIs, mappings, analysis, request limits, snapshots, remote storage, tiering, pull-based ingestion |
+| [Vector, hybrid, and relevance](references/vector-hybrid-and-relevance.md) | Vector engines and compression, GPU builds, k-NN retrieval, hybrid pipelines, semantic and sparse search, relevance evaluation, star-tree, Learning to Rank |
+| [PPL, SQL, and transport](references/ppl-sql-and-transport.md) | Query compatibility, Calcite, PPL commands and expressions, SQL, analytics engine, gRPC, HTTP, Arrow Flight |
+| [Agents, ML, and flows](references/agents-ml-and-flows.md) | Models, connectors, inference, agent tools and memory, MCP, streaming, Flow Framework, AI Search Flows, Assistant, Launchpad |
+| [Security and multitenancy](references/security-and-multitenancy.md) | Authentication, TLS, authorization, system indexes, resource sharing, tenant metadata, audit logging, FIPS, Security Analytics |
+| [Operations, observability, and alerting](references/operations-observability-and-alerting.md) | Cluster controls, Workload Management, Query Insights, anomaly detection, forecasting, alerts, scheduling, ISM, replication, Dashboards |
 
-## Upgrade blockers and breaking changes
+## Upgrade and deprecation quick reference
 
-### Prepare for the 3.x runtime and index boundary
+### Server, indexes, and clients
 
-- Run the cluster on JDK 21 or later and account for the Lucene 10.1.0 baseline.
-- Reindex every index created before 2.x, including system indexes, before a 3.0 upgrade.
-- Verify 3.x artifacts with `release@opensearch.org`; the older signing key applies to 2.x artifacts.
-- Replace removed system-index REST access with supported plugin APIs.
-- Audit documents for JSON nesting beyond 1,000 levels, oversized property names, and `_id` values beyond 512 bytes.
-- Remove `_bulk` `batch_size`, `mmap.extensions`, the `transport-nio` plugin, and the main-response compatibility override.
+- Before upgrading to 3.0, reindex all indexes created before OpenSearch 2.x,
+  including system indexes. OpenSearch 3.0 requires Java 21 or later.
+- Remove `compatibility.override_main_response_version` before that upgrade.
+  Remove `mmap.extensions`, `index.store.hybrid.mmap.extensions`,
+  `thread_pool.test.max_queue_size`, and `thread_pool.test.min_queue_size`
+  from configurations for 3.0; drop `transport-nio` from plugin installation.
+- Before upgrading to 3.0, assign `warm` to nodes hosting searchable snapshot
+  shards: searchable snapshot support moves from `search` to `warm`.
+- Bulk document IDs are limited to 512 bytes in 3.0. Remove deprecated
+  `batch_size` from `/_bulk` calls.
+- The 3.0 default similarity changes from `LegacyBM25Similarity` to
+  `BM25Similarity`; recheck score thresholds when upgrading.
+- Java client transports move to Apache HttpClient and HttpCore 5.x in 3.0.
+  Server plugins using the internal client need updated imports such as
+  `import org.opensearch.transport.client.Client;`.
+- `RestHighLevelClient` is deprecated in 3.9.0. Use `opensearch-java` for Java
+  integrations. Extensions using Jackson 2.x directly should declare their
+  own dependencies after core removes its Jackson 2.x dependencies.
+- OpenSearch 3.10.0 removes experimental Views; deployments using it must
+  migrate those workloads before upgrading. It also drops macOS x64 archives.
 
-### Review node and storage roles
+### SQL, Dashboards, and plugin compatibility
 
-- Configure coordinating-only nodes with an empty role list:
+- OpenSearch 3.0 removes SQL `DELETE`, `plugins.sql.delete.enabled`, and the
+  OpenSearch Query DSL response format. SQL scroll API usage is deprecated.
+  SQL pagination defaults to Point in Time; `plugins.sql.pagination.api`
+  is removed. Use `async-query-core` for Spark connectivity after the legacy
+  Spark Connector module's deprecation.
+- Before upgrading to 3.0, migrate notebooks in `.opensearch-observability`
+  to the `.kibana`-backed format introduced in 2.17.
+- Dashboards 3.0 removes Discover DataGrid and its `newExperience` table
+  option. Extensions must remove `CssDistFilename`,
+  `HttpFetchOptions.withLongNumerals`, and the bundled `@elastic/filesaver`.
+- In 3.0, switch `wlm/query_group` to `wlm/workload_group`, read
+  `workloadGroupID` instead of `queryGroupID`, and use the
+  `wlm.workload_group` cluster-setting prefix.
+- Update agent definitions to `ListIndexTool`: 3.0 removes `CatIndexTool`.
+  The index-listing tool uses `/_list/indices` for discovery.
+- In 3.8.0, core and Learning to Rank search templates no longer resolve
+  Mustache partial includes. Inline the content of required partials.
 
-```yaml
-node.roles: []
-```
+### Vector and security migration
 
-- Assign `warm` rather than `search` to every node that serves searchable-snapshot shards.
-- For remote-store indexes, use `_scale` and the search-only lifecycle only after verifying reader/writer separation and recovery procedures.
+- In 3.0, put `m` and `ef_construction` in the vector field's HNSW method
+  parameters and `space_type` in the vector mapping. Their legacy index
+  settings and the global k-NN plugin enable setting are removed.
+- Creation of new NMSLIB k-NN indexes is blocked in 3.0; choose another engine.
+  Vector derived source is production-ready for Faiss, Lucene, and NMSLIB in
+  3.0; enabling it requires `index.knn` to be `true` in 3.1.
+- In 2.19.0, `text_embedding` stops resolving `_ingest._value` in `field_map`.
+  Map the nested input path directly to its embedding field.
+- In 3.0, replace Security `whitelist` settings with `allowlist` equivalents.
+  The OpenSSL provider and direct REST access to system indexes are removed.
+  Roles calling `/_cat/shards` need `cluster:monitor/shards`.
+- Security 3.8.0 removes the default `own_index` role mapping; grant the role
+  explicitly where needed. System indexes marked with
+  `UnrestrictedSystemIndexDescriptor` allow read access.
 
-### Update renamed and removed behavior
+## Vector and hybrid search quick reference
 
-- Replace query-group API paths, response fields, and `wlm.query_group` settings with workload-group equivalents.
-- Replace `CatIndexTool` with `ListIndexTool`.
-- Use `path_hierarchy`, not the deprecated `PathHierarchy` tokenizer name.
-- Replace Security whitelist settings with allowlist settings and grant `cluster:monitor/shards` where `_cat/shards` requires it.
-- Move SQL pagination to Point in Time; legacy Scroll pagination and OpenDistro endpoints/settings are obsolete.
-- Remove dependencies on the old Discover experience setting and DataGrid table.
-- Reindex Romanian text after the analyzer's cedilla-to-comma Unicode normalization change.
-- Revalidate Blake2b hash fixtures after the Security salt-handling correction.
+### Mapping, indexing, and retrieval
 
-### Check platform and plugin dependencies
+- Set `index.knn` at index creation. It cannot change later or be overridden
+  or removed during snapshot restore. A mapping using `model_id` inherits
+  its trained dimension and rejects a separate `dimension`.
+- Starting in 2.18.0, omitting the engine selects Faiss. With
+  `space_type: "cosinesimil"`, indexing normalizes vectors to unit length,
+  so retrieved values can differ from input. For self-normalized vectors,
+  use `space_type: "innerproduct"` for equivalent similarity ranking.
+- Faiss and Lucene support 32x scalar quantization for approximate and exact
+  search in 3.6.0. Faiss defaults to one-bit scalar quantization for `32x`;
+  Lucene supports one-bit BBQ Flat storage. Remote builds support one-bit
+  scalar quantization in 3.7.0.
+- GPU vector builds are production-ready in 3.1; per-index
+  `index.knn.remote_index_build.enabled` defaults to `true`. A terminal
+  remote build error fails the build instead of triggering a CPU rebuild
+  in 3.2.0.
+- From 3.7.0, retrieve float, byte, or binary vectors on Lucene and Faiss at
+  any compression level without reindexing using
+  `{"_source": false, "docvalue_fields": ["embedding"]}` for a field named
+  `embedding`. Returned vector values are base64-encoded by default.
+- In 3.8.0, vector ingestion accepts base64 strings alongside JSON arrays.
+  Memory Optimized Search falls back to exact search when Lucene exhausts
+  its search budget.
 
-- OpenSearch 2.0 Alerting notification actions require `notifications-core` and `notifications`; Dashboards management also requires `notificationsDashboards`.
-- Plan migrations away from retired or announced-for-deprecation operating-system baselines, including Ubuntu 20.04 and Amazon Linux 2 where applicable.
-- Review Dashboards plugins against the Node.js 22 and Rspack transition; Node.js 20 is deprecated.
+### Hybrid requests and score inspection
 
-## Search and vector quick reference
+- Set `pagination_depth` on `hybrid` and keep it fixed between pages while
+  changing `from`. Place the `hybrid` clause at the top level and component
+  queries under `hybrid.queries`; unsupported nesting fails validation.
+- Hybrid queries cannot use `search_type=dfs_query_then_fetch` in 3.8.0.
+  Use `query_then_fetch`.
+- Hybrid pipelines support reciprocal rank fusion, custom subquery weights,
+  z-score normalization, and lower and upper bounds for min-max normalization.
+- Use top-level `collapse` for the top hit per group and `collapse.inner_hits`
+  to expand returned groups. Hybrid search accepts `min_score` in 3.5.0.
+- Add `hybrid_score_explanation` to the response pipeline and request
+  `explain=true` to inspect score normalization and combination. Set
+  `verbose_pipeline=true` to inspect each processor's transformations.
+- A neural sparse query accepts an analyzer or a model ID; supplying both
+  fails validation in 3.1.0. A `semantic` field with an ML model ID can use
+  model metadata to create its embedding field automatically.
+- `HYBRID_OPTIMIZER` can evaluate 82 variants per query, including `z_score`
+  and reciprocal rank fusion with different `rank_constant` values. Select
+  specific techniques to restrict an experiment.
 
-### Make engine and rescore choices explicit
+## Agents, models, and query languages
 
-- The implicit k-NN engine changed to Faiss in 2.18. Explicitly choose Faiss, Lucene, or a supported legacy engine when index behavior must be stable.
-- With Faiss cosine space, indexing normalizes vectors; use inner product for already-normalized vectors when equivalent scoring is desired without implicit normalization.
-- A mapping backed by a trained vector artifact must not declare both its identifier and `dimension`.
-- `index.knn` is immutable after index creation, and derived vector source cannot be enabled when it is false.
-- New OnDisk 4x-compressed indexes rescore by default; specify `rescore: false` when preserving the prior behavior.
-- A terminal remote-vector-build failure does not fall back to a CPU build.
+### Agents and inference
 
-### Respect hybrid-query constraints
+- Agentic search is generally available in 3.3.0. `QueryPlanningTool` accepts
+  aliases, wildcard index patterns, and a fallback query in 3.6.0. Set an
+  embedding model ID in the agentic query translator to generate neural queries.
+- Unified registration and `conversational_v2` become production-ready in
+  3.7.0. Unified input accepts text, multimodal content, and conversation history.
+- Agentic memory is enabled by default in 3.3.0. Use `_semantic_search` or
+  `_hybrid_search` with plain text and the container's embedding model to
+  query long-term memory in 3.7.0; scope retrieval by namespace, tags, or filters.
+- Memory retention policies in 3.8.0 are experimental and disabled by default.
+  They can delete expired sessions, long-term memories, and history by age or
+  count; use `pinned` for entries that should be retained.
+- MCP Streamable HTTP supports OpenSearch role-based access control and
+  deprecates standalone SSE transport in 3.3.0. External MCP connectors also
+  support Streamable HTTP.
+- Set `ignore_failure` to `true` on `ml_inference` search processors to continue
+  after a processor failure. ML connector `connection_timeout` and
+  `read_timeout` default to 30 seconds in 3.6.0.
+- All outbound connector paths enforce `trusted_connector_endpoints_regex`
+  in 3.7.0. Model and local-regex guardrails fail closed in 3.8.0.
 
-- Do not nest `hybrid` under compound queries such as `function_score`, `constant_score`, or `script_score`.
-- Do not use `dfs_query_then_fetch` with a hybrid query.
-- Invalid nested hybrid structures are rejected; test parent-join, collapse, and `inner_hits` combinations explicitly.
-- Choose normalization deliberately: min-max supports lower and upper bounds, Z-score is available, and RRF supports rank-based fusion and custom weights.
+### PPL, SQL, and transport
 
-### Control vector payloads
+- Calcite is enabled by default for PPL in 3.0. `join`, `lookup`, and subsearch
+  features require it. Query settings use `/_plugins/_query/settings`.
+- PPL and SQL date and time functions default to UTC in 3.2.0.
+  Automatic V2 fallback after a failed PPL query is disabled by default then;
+  3.3.0 implicitly falls back for commands unsupported by Calcite.
+- In 3.6.0, set `fetch_size` to page PPL results and use
+  `POST /_tasks/<task_id>/_cancel` to cancel an in-flight query.
+- When `plugins.ppl.syntax.legacy.preferred=false`, `join` defaults to `max=1`.
+  `lookup` accepts `OUTPUT` as an alias for `REPLACE`.
+- The unified SQL path supports derived tables, window functions, joins,
+  `LIMIT`, `OFFSET`, `IN`, and `EXISTS`; it rejects DML and DDL in 3.7.0.
+  Use `vectorSearch()` for SQL vector search with k-NN pushdown and filtering.
+- The analytics engine supports distributed joins and aggregations,
+  asynchronous PPL, and index-level authorization. Use
+  `/_analytics/ppl/_explain` for stage-level profiling.
+- gRPC APIs reach general availability in 3.2.0. Use the corresponding
+  `opensearch-protobufs` schema: 0.24.0 for 3.4.0, 1.0.0 for 3.5.0.
+- Server-side HTTP/3 is experimental, opt-in, and disabled by default in
+  3.5.0. Arrow Flight streaming is experimental and opt-in in 3.3.0.
 
-- Derived vector source removes vectors from stored `_source` and reconstructs them on reads; validate supported flat, object, and single-level nested mappings.
-- Use `docvalue_fields` when retrieving float, byte, or binary vectors without reindexing; the default representation is Base64 binary.
-- Base64 vector ingestion avoids JSON arrays, and a search request processor can exclude vector fields from `_source` responses.
+## Security, storage, and operations
 
-### Validate semantic and sparse retrieval
-
-- A neural sparse query cannot specify both an analyzer and a model identifier.
-- Semantic fields expose chunking, analyzers, generated dense-vector parameters, ingest batching, prune strategies, embedding reuse, and sparse output format controls.
-- SEISMIC supports sparse approximate retrieval, nested fields, explanation, and optional method parameters.
-- Batch semantic highlighting of nested `inner_hits` requires request-level opt-in.
-
-## Query language and transport quick reference
-
-### Account for Calcite routing
-
-- Calcite is the default PPL path. Unsupported commands may route to the v2 path, but general Calcite query failures do not fall back by default.
-- `query.size_limit` limits final results, not intermediate processing.
-- With `plugins.ppl.syntax.legacy.preferred=false`, `join` defaults to `max=1`.
-- Zero or negative `subsearch.maxout` means unlimited; set an intentional positive ceiling when resource bounds matter.
-- PPL final structs are maps, missing or null `JSON_EXTRACT` paths return null, and overflow to double infinity returns null.
-
-### Treat pagination and cancellation as protocol choices
-
-- SQL pagination defaults to Point in Time.
-- PPL accepts `fetch_size` and can be cancelled through `_tasks/_cancel`.
-- The query-only unified V2 SQL path blocks DML and DDL.
-- SQL cursor continuation remains confined to the original query indexes under fine-grained access control.
-
-### Gate optional transports
-
-- Protobuf-over-gRPC bulk ingestion and search are production-ready, with encryption and Security authentication options.
-- Apache Arrow Flight streaming remains disabled by default.
-- Pull-based Kafka and Kinesis ingestion is production-ready only after its later lifecycle transition; configure warmup and adaptive shard selection.
-
-## Agents and ML quick reference
-
-### Select current agent protocols
-
-- Agentic search and persistent agentic memory are production-ready; preserve memory identifiers and session metadata when building multi-turn experiences.
-- Unified registration and `conversational_v2` are production-ready and honor `inferenceConfig.model_parameters`.
-- Use Streamable HTTP for MCP; SSE transport is deprecated for MCP even though separate prediction and agent streaming APIs may still use SSE.
-- Treat AG-UI, retention policies, and other explicitly experimental capabilities as disabled unless enabled.
-
-### Validate connectors and guardrails
-
-- Connector actions can use custom names plus PUT and DELETE, and headers can substitute per-request parameters.
-- Enforce trusted endpoint patterns and private-IP/ReDoS protections on outbound connector paths.
-- `ModelGuardrail` and `LocalRegexGuardrail` fail closed when evaluation fails; design error handling accordingly.
-- Inline connectors need no name, but schema-declared strings must remain strings during validation.
-
-## Operations and security quick reference
-
-### Preserve observability and alert semantics
-
-- Query Insights spans historical top-N, live queries, profiling, recommendations, identities, workloads, and remote export; apply authorization filters to its records.
-- Alerting's temporary list-of-findings publication was reverted; consumers should expect individual findings.
-- Multi-tenant Alerting disables unsupported email, findings, chained actions, scheduler-index, and other paths, returning 501 where specified.
-- PPL Alerting assets and API routes changed during their transition; do not assume the experimental assets remain installed.
-
-### Apply access controls deliberately
-
-- Scoped API keys carry their own cluster and index permissions and support expiration and synchronous revocation.
-- `plugins.security.dls.write_blocked` can block all writes under document-level restrictions.
-- Security configuration supports dynamic resource settings, versioned views and rollback, resource sharing, and explicit protected resources.
-- Resource-access configuration uses `resource-access-levels.yml`; review notification prefixes and multi-tenancy settings during upgrade.
-- Security plugin PUT and PATCH requests limit every text input to 256 characters.
-
-## Verification checklist
-
-- Confirm cluster, Dashboards, plugin, Java, and index-creation versions.
-- Run representative full-text, hybrid, vector, semantic, PPL, SQL, and gRPC requests.
-- Compare scores, rescoring, collapse, `inner_hits`, pagination, and null behavior before and after upgrade.
-- Exercise DLS, FLS, field masking, tenant isolation, API keys, JWT, certificate, and audit paths.
-- Test Alerting, Anomaly Detection, Query Insights, workload groups, schedulers, and replication under failure.
-- Verify experimental flags and disabled-by-default settings explicitly.
-- Read all relevant topic references before shipping a migration or compatibility-sensitive change.
+- Set dynamic `plugins.security.dls.write_blocked` to `true` to block all writes
+  when document-level security restrictions apply.
+- Set `OPENSEARCH_FIPS_MODE` to enable enforced FIPS mode independently of
+  the presence of Bouncy Castle FIPS JARs. TLS certificate hot reload also
+  applies to Arrow Flight and stream transports in 3.6.0.
+- Set `timeout` in a workload group's `search_settings` to apply a search timeout.
+  Use `override_request_values` to control precedence over explicit request
+  values. Workload Management supports per-node request throttling and a
+  shared cluster-wide request limit in 3.10.0.
+- Query Insights filter mode shows users their own queries and those of
+  users sharing a backend role; administrators retain full visibility.
+  Historical `source` consumers should accept both strings and JSON objects.
+- Pull-based ingestion is a public API in 3.6.0, with a warmup phase before
+  serving searches. It can read object-store sources in 3.10.0.
+- If a 3.8.0 S3-compatible upload fails with
+  `Server side encryption specified but KMS is not configured`, set repository
+  `server_side_encryption_type` to `bucket_default` to omit the encryption
+  header. The default becomes `bucket_default` in 3.9.0.
+- In 3.10.0, `s3.client.<name>.api_call_timeout` caps total S3 API-call duration.
+  `GET /_cluster/settings/_describe` reports setting defaults, validation bounds,
+  descriptions, and whether settings are dynamic, with wildcard prefix filtering.
+- CAT APIs in 3.10.0 accept `limit`, reject invalid values, and can combine it
+  with sorting: `GET /_cat/indices?s=docs.count:desc&limit=5`.
+- OpenSearch 3.10.1 restores scripted source reads on compound segments when
+  the Java agent is active.

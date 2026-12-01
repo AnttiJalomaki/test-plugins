@@ -1,205 +1,231 @@
 ---
 name: gradle-knowledge-patch
 description: Gradle
-version: "9.6.1"
+version: "9.9.3"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Gradle Knowledge Patch
+# Gradle compatibility guidance
 
-Load this skill when writing, reviewing, debugging, or upgrading Gradle builds,
-plugins, Tooling API clients, or test infrastructure. Inspect the project's
-wrapper, build scripts, settings, plugin versions, JVM selection, and tests
-before applying guidance.
+Use this skill when upgrading Gradle builds, maintaining build logic or plugins,
+or diagnosing toolchains, caches, dependencies, tests, and Tooling API behavior.
+Load the topic reference for detailed conditions, examples, and version attribution.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [CLI, tooling, and platforms](references/cli-tooling-platforms.md) | Wrapper, console, daemon, reports, Tooling API, TestKit, platforms |
-| [Configuration Cache and modeling](references/configuration-cache-modeling.md) | Configuration Cache, Isolated Projects, lazy configuration, providers, collections |
-| [Dependencies, publishing, and distributions](references/dependencies-publishing-distributions.md) | Dependency resolution, verification, publications, signing, archives, distributions |
-| [JVM, languages, and build logic](references/jvm-languages-build-logic.md) | JVM toolchains, Kotlin, Groovy, Scala, ANTLR, native builds, plugin authoring |
-| [Gradle 9 migration](references/migration-gradle-9.md) | Runtime floors, removed APIs and options, changed defaults, migration replacements |
-| [Testing, quality, and problems](references/testing-quality-problems.md) | Test discovery, reports, metadata, Problems API, validation, PMD |
+| [CLI, Tooling API, and platforms](references/cli-tooling-platforms.md) | Security fixes, Wrapper, console controls, task diagnostics, daemon operation, Tooling API models, platform fixes |
+| [Configuration Cache and lazy modeling](references/configuration-cache-modeling.md) | Cache failures and reuse, property tracking, Isolated Projects, lazy configurations, task inputs, Build Cache streams |
+| [Dependencies, publishing, and distributions](references/dependencies-publishing-distributions.md) | Resolution, variants, repositories, verification, publication metadata, archive permissions and assembly |
+| [JVM, languages, and build logic](references/jvm-languages-build-logic.md) | Java toolchains, Scala, Kotlin DSL, ANTLR, Groovydoc, plugin validation, settings files, compatibility fixes |
+| [Gradle 9 migration](references/migration-gradle-9.md) | Runtime requirements, removed APIs, Kotlin and Groovy migration, project directories, cleanup, deprecations |
+| [Testing, quality, and problems](references/testing-quality-problems.md) | Test discovery, reports and metadata, test selection, TestKit, quality tools, Problems API |
 
-## First-pass compatibility audit
+## Security update
 
-1. Read `gradle/wrapper/gradle-wrapper.properties`; do not infer the Gradle
-   version from a locally installed executable.
-2. Identify the daemon JVM separately from Java compilation and test
-   toolchains. A build can target an older JVM than the one running Gradle.
-3. Inventory Kotlin, Groovy, Android, Develocity, Plugin Publishing, quality,
-   and test-framework plugin versions before changing the wrapper.
-4. Search build logic for removed conventions, process helpers, Kotlin DSL
-   shortcuts, custom archive behavior, and implicit test inputs.
-5. Run representative builds with Configuration Cache and review its report;
-   warning mode does not preserve entries for incompatible tasks.
-6. Inspect publications, archive contents and metadata, dependency verification,
-   test discovery, and included-project directories after an upgrade.
+Upgrade from Gradle 9.8.0 to at least 9.8.1 for fixes to unauthenticated
+deserialization in worker-to-daemon and client-to-daemon communication.
+Gradle 9.8.1 also fixes repository disabling when an SSL connection cannot be established.
 
-## Breaking changes and required migrations
+## Breaking changes and migration
 
-### Run the daemon on a supported JVM
+### Runtime and plugin requirements
 
-- Gradle 9 daemons require Java 17 or newer. Launchers and clients may start on
-  Java 8 only if they can locate a Java 17+ daemon.
-- Keep compilation, tests, and workers on their intended Java toolchains; do
-  not raise target compatibility merely to satisfy the daemon.
-- Apply `jvm-toolchains` when using `ValidatePlugins` without another JVM
-  plugin, and enable native access when starting Tooling API clients on Java 25.
+The Gradle 9 daemon requires JVM 17 or newer. The Wrapper, command-line launcher,
+Tooling API client, and TestKit can still run on JVM 8 and start a build using a newer JVM.
+Gradle 9.0.0 raises the minimum supported Kotlin Gradle Plugin to `2.0.0`,
+Android Gradle Plugin to `8.4.0`, and Gradle Enterprise plugin to `3.13.1`.
 
-### Update Kotlin and Groovy build logic
+Plugins built with Gradle 9 using the Kotlin DSL require Gradle 8.11 or later by default
+because they publish Kotlin 2 metadata. Target an earlier Kotlin 1.x version to support
+older Gradle releases. Plugins built with the Groovy DSL require Gradle 7.0 or later.
 
-- Gradle 9 embeds Kotlin 2.2 and Groovy 4. Recompile plugins and fix changed
-  Kotlin nullability bounds, Groovy package or module changes, and dynamic
-  delegate lookup assumptions.
-- Replace Kotlin script-instance labels with `project`, `settings`, or `gradle`.
-  Remove `"name"()` domain-object shortcuts, eager provider access, catalog
-  library or bundle access in `plugins {}`, and `kotlinDslPluginOptions.jvmTarget`.
-- Do not rely on Groovy child projects finding missing properties or methods in
-  a parent. Qualify access and use the rejection preview during migration.
-- Add explicit dependencies for `groovy-test`, `groovy-console`, and
-  `groovy-sql`; `localGroovy` no longer supplies them.
+### Project directories and Kotlin build logic
 
-### Replace removed Gradle APIs
+Gradle fails during configuration if an included project's directory is missing,
+read-only, or points to a file. Create the directory before configuration or set
+`project(":child").projectDir = file("modules/child")` in settings to an existing writable directory.
 
-- Remove `-c`/`--settings-file`, `-b`/`--build-file`, and
-  `GradleBuild.buildFile`; use standard settings and build layouts.
-- Replace convention APIs with extensions. Configure `war` and `ear` tasks
-  directly and use the `base` extension for base-plugin properties.
-- Replace `Project.exec` and `Project.javaexec` and their script helpers with
-  injected execution services or task types.
-- Replace integer Unix modes with `FilePermissions`, `IBM_SEMERU` with `IBM`,
-  legacy IDEA test directories with `testSources` and `testResources`, and
-  `WriteProperties.outputFile` with `destinationFile`.
-- Replace `GroovySourceSet` and `ScalaSourceSet` with their source-directory-set
-  counterparts. Expose `Action` methods instead of removed `org.gradle.util`
-  closure helpers.
+Replace `this@Build_gradle`, `this@Settings_gradle`, and `this@Init_gradle` with
+`project`, `settings`, and `gradle`, respectively. Rename or capture top-level
+declarations that those labels were used to disambiguate.
 
-### Make test tasks explicit
+JSpecify annotations enforce non-null type arguments on APIs such as `Provider<T>`
+and `Property<T>`. Use an `Any` bound on generic Kotlin extensions; represent optional
+values with an unset `Property<String>`, which callers can read with `orNull`.
 
-- Custom `Test` tasks no longer inherit classes or runtime classpaths from the
-  built-in `test` task. Configure both or create a JVM test suite.
-- A test task fails when sources exist but no tests are discovered and no
-  filters apply. Set `failOnNoDiscoveredTests = false` only for an intentionally
-  empty result.
-- For non-class JUnit Platform engines, configure `testDefinitionDirs`; do not
-  create dummy suite classes merely to trigger discovery.
+```kotlin
+fun <T : Any> Provider<T>.isConfigured(): Boolean = isPresent
+```
 
-### Recheck archives and publications
+### Removed APIs
 
-- Archive tasks are reproducible by default: sorted entries, fixed timestamps,
-  and normalized directory and file permissions. Opt back into filesystem
-  metadata only for consumers that require it.
-- A visible outgoing configuration does not join `assemble` or `archives`
-  automatically. Wire its artifact into both lifecycles explicitly.
-- Do not mutate Gradle Module Metadata after an eagerly created publication has
-  been populated from the same component. Signing follows the key's OpenPGP
-  signature version.
+| Removed API or behavior | Supported migration |
+| --- | --- |
+| `Convention`, `Project.getConvention()`, `Task.getConvention()` | Move base plugin settings to `base`; move WAR, EAR, and project-report convention settings onto their tasks. |
+| `Project.exec`, `Project.javaexec`, and script counterparts | Inject `ExecOperations` in task actions, or use `providers.exec` and `providers.javaexec` for lazy process output as a build input. |
+| `kotlinDslPluginOptions.jvmTarget` | Set a Java toolchain in the build applying `kotlin-dsl`. |
+| `"name"()` object lookup | Use `named("name")`, such as `tasks.named("check")` in a project applying `base`. |
+| `WriteProperties.outputFile` | Use `destinationFile`. |
+| `fileMode` and `dirMode` assignments | Use `filePermissions { ... }` and `dirPermissions { ... }`. |
+| `incrementalScalaAnalysisFor` configurations | Remove custom build logic that looks for them by name. |
 
-### Enforce stricter project and plugin contracts
+The migration reference also covers source directory sets, collection utilities,
+Groovy closure configuration, API subclassing, IDEA directories, and cache cleanup.
 
-- Every included project directory must exist, be writable, and be a directory.
-- Make Gradle-derived classes abstract when they expose `@Inject` getters.
-- Treat `ConfigurationVariant.description` as `Property<String>` and handle
-  `RootComponentIdentifier` plus future component-identifier implementations.
-- Give every `@Optional` plugin property an input or output annotation; use
-  `@Internal` alone for ignored properties.
+### Test discovery and custom tasks
 
-## Configuration Cache and isolation
+A separately registered `Test` task can skip execution if it relied on inheriting
+the default test source set. Set `testClassesDirs` and `classpath` explicitly or
+register another target of the existing JVM test suite.
 
-### Understand fallback and failure behavior
+```kotlin
+testing.suites.named<JvmTestSuite>("test") {
+    targets.register("otherTest")
+}
+```
 
-- Configuration Cache is preferred but optional. Known unsupported features
-  can trigger a documented non-cache fallback; a task-execution cache problem
-  aborts immediately.
-- Incompatible tasks discard the entry even with
-  `org.gradle.configuration-cache.problems=warn`.
-- Task-completion listeners must be providers from registered build services.
-  Use the unsupported-listener escape hatch only as temporary migration aid.
+If a test task runs with test sources and discovers zero tests, it fails when no
+filters were applied. Set `failOnNoDiscoveredTests = false` to allow zero discoveries.
+Filtered runs use `failOnNoMatchingTests`.
 
-### Diagnose cache behavior deliberately
+### Archives and publication setup
 
-- Enable `org.gradle.configuration-cache.integrity-check=true` only while
-  troubleshooting because it increases entry size and slows cache I/O.
-- Read-only mode can consume an existing entry without writing one, which suits
-  untrusted or ephemeral CI jobs.
-- Environment-backed project properties invalidate an entry only when read
-  during configuration. Providers consumed solely during execution can observe
-  a changed value while the entry is reused.
+Archive tasks use deterministic entry order and fixed timestamps and permissions.
+Set executable permissions explicitly for packaged scripts that need them.
+Use `useFileSystemPermissions()` to preserve source permissions, or set
+`org.gradle.archives.use-file-system-permissions=true` for all archive tasks.
 
-### Keep configuration lazy
+Custom artifacts that relied on implicit attachment to `assemble` need explicit wiring.
+For an existing `packageDocs` task:
 
-- Prefer `register` and role-based configuration factories to `create`.
-- Pass providers to configuration inheritance and publishing variant APIs.
-- Use `AttributeContainer.addAllLater` when source attributes must remain lazy;
-  imported values track the source, but later destination values win.
-- Use `DomainObjectCollection.elements` to carry collection values and task
-  dependencies without forcing realization; use `disallowChanges()` to freeze
-  membership without freezing contained objects.
+```kotlin
+tasks.named("assemble") {
+    dependsOn("packageDocs")
+}
+```
 
-### Treat Isolated Projects as a migration mode
+The `archives` configuration stops collecting artifacts from other configurations
+based on visibility. Configure a component before creating its publication: modifying
+Gradle Module Metadata after eagerly populating a publication from that component fails.
 
-- Enable with `--isolated-projects` or `org.gradle.isolated-projects=true`.
-  The `org.gradle.unsafe` names are deprecated aliases.
-- Remove mutable cross-project and build access. Use diagnostics to find
-  violations; dangerous-ignore mode is experimental migration scaffolding,
-  not a production setting.
+## Deprecations and upcoming removals
 
-## High-value current capabilities
+Gradle warns when property or method lookup resolves through a parent project,
+including `findProperty()`, `property()`, and `hasProperty()`. Gradle 10 removes this
+fallback. Migrate shared values to `gradle.properties`, move shared logic into convention
+plugins, or use explicit references, then enable the removal early in settings:
 
-### Provision and select JVMs
+```kotlin
+enableFeaturePreview("NO_IMPLICIT_LOOKUP_IN_PARENT_PROJECTS")
+```
 
-- Daemon JVM criteria can auto-provision a matching JDK when a resolver is
-  installed; `updateDaemonJvm` records per-platform URLs and criteria.
-- Toolchains can require GraalVM Native Image, and `JAVA_HOME` participates in
-  Java toolchain auto-detection.
-- Daemon toolchains are stable. Java 25 and Java 26 can run the daemon and serve
-  as toolchains, subject to third-party tool compatibility.
+- For ANTLR 4, use `AntlrTask.packageName`; passing `-package` directly is deprecated and becomes an error in Gradle 10.0.0.
+- `ReportingExtension.file(String)` is deprecated.
+- The `JavaForkOptions.setAllJvmArgs(...)` overloads that replace the full forked JVM argument list are deprecated.
+- `ResolvedArtifactResult.getAttributes()` and `getCapabilities()` expose metadata directly. Gradle plans to deprecate `ResolvedArtifactResult.getVariant()` in a future release.
 
-### Improve unattended command-line builds
+## Configuration Cache and lazy modeling
 
-- Use `--non-interactive` or `org.gradle.console.interactive=false` to disable
-  prompts. Use `NO_COLOR` to suppress color without disabling rich-console
-  progress and animation.
-- Use `--console=colored` for color without rich rendering, `--task-graph` to
-  visualize dependencies without execution, and `tasks --provenance` to find
-  task registration sites.
-- Configure Wrapper retries and bearer authentication carefully, restrict
-  credentials by host, and prefer signed distributions for authenticity.
+### Failure handling and diagnostics
 
-### Build richer test and problem integrations
+Gradle can automatically run without the Configuration Cache for known unsupported
+features, such as source dependencies or incompatible Eclipse or IDEA tasks.
+Check the Configuration Cache report for the reason.
 
-- Test-event reporters can emit nested Gradle binary and HTML results with
-  timestamped metadata for externally run tests.
-- JUnit Platform data and attachments flow into HTML and XML, and metadata
-  listeners expose the structured events to build logic.
-- Problems can carry typed structured additional data that Tooling API clients
-  retrieve through matching view interfaces.
-- Stream large TestKit output through `BuildResult.getOutputReader()` and close
-  the reader after processing.
+An execution-time Configuration Cache problem aborts the task immediately and prevents
+up-to-date marking or output caching. In warning mode, tasks marked incompatible prevent
+reuse of the Configuration Cache entry. Check the report for unsafe concurrent access
+and Groovy DSL closures capturing script state.
 
-### Use lazy publishing and distributions
+Enable integrity checks when diagnosing Configuration Cache serialization or loading failures.
+They can identify the task field and codec involved and increase cache size and read/write time.
 
-- `distribution-base` provides distribution support without creating `main`.
-- Create ad hoc components from the publishing extension and pass
-  `Provider<ConsumableConfiguration>` to variant methods to avoid realization
-  until publication.
-- Configure Maven POM distribution management directly on `MavenPublication`.
+```properties
+org.gradle.configuration-cache.integrity-check=true
+```
 
-## Verification checklist
+### Property inputs and reuse
 
-- Run `./gradlew help`, the relevant build and verification tasks, and at least
-  one representative Configuration Cache reuse cycle.
-- Confirm the daemon JVM and each Java toolchain with diagnostic output.
-- Check that custom tests execute, framework initialization failures are
-  visible, and HTML/XML report consumers accept the current schema and timing.
-- Inspect `artifactTransforms`, task provenance, publication metadata, archive
-  entry order and timestamps, and dependency-verification diagnostics where
-  relevant.
-- Re-run composite and included builds, especially those with custom project
-  directories or configuration-time task execution.
+- Changing a `-P` property can reuse the cache entry when its provider is read only during task execution. Direct configuration-time reads through `gradle.startParameter.projectProperties` are tracked and can invalidate it.
+- A changed project property in `gradle.properties` can reuse the entry when unused during configuration; a task reading its provider during execution sees the updated value.
+- Changes via `-Dorg.gradle.project.<name>=<value>` or `ORG_GRADLE_PROJECT_<name>` can reuse the entry if configuration never reads that property. Execution-time reads through `providers.gradleProperty(...)` get the current value, even when switching between those sources.
+
+Read-only mode reuses existing entries and skips storing new entries on a miss:
+
+```sh
+./gradlew build --configuration-cache -Dorg.gradle.configuration-cache.read-only=true
+```
+
+### Isolated Projects and task inputs
+
+Enable incubating Isolated Projects with `--isolated-projects` or
+`org.gradle.isolated-projects=true` in a Configuration Cache-compatible build.
+Access to mutable state such as `project(":other").tasks` or `gradle.extensions`
+fails by default. Legacy `org.gradle.unsafe.isolated-projects` names are deprecated aliases.
+
+Use `Property<ResolutionResult>` as a task input with the Configuration Cache to
+analyze `allComponents` and `allDependencies` without downloading artifacts.
+`DomainObjectCollection.getElements()` exposes a provider whose wiring into task inputs
+carries producer task dependencies from providers registered with `addLater` or `addAllLater`.
+
+## JVM toolchains and build logic
+
+With a toolchain resolver configured in `settings.gradle.kts`, `updateDaemonJvm`
+records per-platform `toolchainUrl.<OS>.<ARCH>` entries in
+`gradle/gradle-daemon-jvm.properties`. Gradle downloads a daemon JDK from those URLs
+when no local installation matches the criteria.
+
+```sh
+./gradlew updateDaemonJvm --jvm-version=17
+```
+
+Use `nativeImageCapable` to require a JDK with GraalVM Native Image support;
+daemon toolchain selection also supports this criterion.
+The `scala` and `scala-base` plugins accept Scala 2 or 3 through `scala.scalaVersion`.
+With `scala`, this removes the need to declare the Scala standard library explicitly.
+
+Plugin projects using `com.gradle.plugin-publish`, `ivy-publish`, or `maven-publish`
+enable stricter validation by default, including missing task input annotation checks.
+A property annotated only with `@Optional` needs an input/output annotation, or
+`@Internal` if ignored. Combining `@Internal` and `@Optional` produces a dedicated error;
+remove `@Optional` from such properties.
+
+## CLI and diagnostics
+
+| Task | Command or setting |
+| --- | --- |
+| Print the dependency tree and skip task execution | `./gradlew build --task-graph` |
+| Show task registration sources | `./gradlew tasks --provenance` or `./gradlew help --task assemble` |
+| Diagnose ambiguous transform selection | `./gradlew :app:artifactTransforms` |
+| Inspect attribute disambiguation precedence | `./gradlew resolvableConfigurations` |
+| Disable all interactive prompts for an invocation | `./gradlew build --non-interactive` |
+| Disable interactive prompts for builds using a properties file | `org.gradle.console.interactive=false` in `gradle.properties` |
+| Suppress colors while retaining other styling and rich console features | Set `NO_COLOR` to any non-empty value. |
+
+Wrapper distribution download retries are disabled by default. Configure `retries`
+and `retryBackOffMs` in `gradle/wrapper/gradle-wrapper.properties`; the initial delay
+is in milliseconds and doubles on successive failures.
+Starting with Gradle 9.9, the `wrapper` task preserves existing Wrapper settings
+when updating the Gradle version.
+
+## Tests and problem reports
+
+Set `Test.testDefinitionDirs` for JUnit Platform test definitions when a task has no
+test classes. Gradle 9.9 can filter JUnit Platform tests with no backing test method.
+HTML reports capture JUnit Platform `TestReporter.publishEntry` and `publishFile`
+data in Data and Attachments tabs, including construction, setup, and teardown.
+
+Attach typed Problems API payloads with `ProblemSpec.additionalData(Data.class, action)`;
+`Data` extends `org.gradle.api.problems.AdditionalData`. Tooling API clients read them
+through `CustomAdditionalData.get(View.class)` with matching getter interfaces.
+
+Use `--warning-mode=all` to show relevant Problems API entries in the console.
+Gradle captures full traces for the first 50 problems and source locations for up to
+2,000 more by default; this option captures a location for every problem, with shortened
+traces after the first 50. Setting `org.gradle.warning.mode=none` suppresses the Problems
+HTML report link while Gradle still generates the report.

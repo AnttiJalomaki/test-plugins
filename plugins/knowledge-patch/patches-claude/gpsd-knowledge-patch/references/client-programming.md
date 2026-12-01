@@ -1,57 +1,93 @@
 # Client Programming
 
-### C build and API-version contract
-C clients include `<gps.h>` and link with `-lgps`; adding `-lm` is always safe and is required on systems that do not propagate libgps's math-library dependency. Guard builds with `GPSD_API_MAJOR_VERSION` and `GPSD_API_MINOR_VERSION`, and fail compilation on an unrecognized major version rather than assuming `gps_data_t` and its APIs are compatible.
+## Connections and watch policies
 
-### Socket session lifecycle and current read API
-`gps_open(server, port, &gpsdata)` initializes caller-owned storage and accepts a DNS name, IPv4 or IPv6 address; it returns 0 on success and -1 with `errno` on failure, and `gps_close()` is valid only after a successful open. The current streaming entry point is `gps_read()`—pre-v5 bindings called it `poll()`, while the old request/response-oriented `gps_query()` has been removed.
+### Socket startup and cached polling
 
-`gps_stream()` may be called repeatedly to change policy. To select one source, pass its path as the third argument together with `WATCH_DEVICE`:
+A socket starts with a `VERSION` banner. `WATCH` returns `DEVICES` followed by the effective `WATCH` policy. A later `DEVICE` notification can identify the driver once the daemon synchronizes with the receiver, before the receiver has a fix. An unrestricted watch also picks up devices added by hotplug.
+
+For cached polling, enable watching with `?WATCH={"enable":true};` and omit `json:true`. Once the daemon has had time to collect reports, send `?POLL;` to fetch its cached readings.
+
+### C watch flags and device selection
+
+`gps_stream()` can update an existing watch. `WATCH_ENABLE` alone defaults to JSON, `WATCH_RARE` requests hex-encoded binary packets, and `WATCH_RAW` requests literal binary. `WATCH_NMEA` requests generated NMEA for binary devices, and `WATCH_SCALED` asks for scaled AIS or subframe values.
 
 ```c
-gps_stream(&gpsdata, WATCH_ENABLE | WATCH_JSON | WATCH_DEVICE,
-           "/dev/ttyUSB0");
+gps_stream(&session, WATCH_ENABLE | WATCH_JSON | WATCH_DEVICE, "/dev/ttyUSB0");
 ```
 
-### Buffered reads and accumulated state
-A socket `gps_read()` may obtain part of one JSON object, one object, or several objects plus a fragment; libgps retains an incomplete tail and unpacks every complete object into the same `gps_data_t` blackboard. `PACKET_SET` means at least one complete response arrived on that read, but data and validity state accumulate across reads, so clients that need per-read state must clear it deliberately and must compare the fix and sentence timestamps; replacement TPV data is written atomically rather than field by field.
+### Explicit command replies
 
-### Waiting, return values, and drain cadence
-`gps_waiting()` takes a maximum wait in microseconds, clears `errno` on entry, and returns false for either timeout or error, so inspect `errno` when the distinction matters. Use a wait of at least twice the receiver cycle to avoid treating a normal reporting gap as failure, while still draining the socket more often than one report cycle; AIS consumers should read more often than every two seconds so a later message of the same type cannot overwrite an earlier one in the blackboard.
+Use `gps_stream()` for watch changes. When using `gps_send()` for an explicit protocol command, identify the reply by class because streaming reports can arrive first. In C, `VERSION`, `DEVICELIST`, `RTCM2`, `RTCM3`, `SUBFRAME`, `AIS`, `GST` and `ERROR` may share union storage, so copy needed fields before another report can overwrite them.
 
-On success `gps_read()` returns the byte count, returns 0 when no data is available, and returns -1 with `errno` set for a Unix read error. A -1 without a newly set `errno` denotes a daemon-side socket close or an unavailable shared-memory segment.
+## Reading and retaining reports
 
-### Raw buffers and caller-managed I/O
-Passing a buffer and size to `gps_read()` exposes the raw daemon response, while `gps_data()` returns the library's client buffer; under `WATCH_RAW`, neither is guaranteed to be NUL-terminated. `gps_unpack()` parses JSON supplied by the caller for applications that manage their own socket I/O, and `gps_mainloop()` instead drives a callback until its microsecond timeout or an error produces a negative return.
+### C read results and report freshness
 
-### Shared-memory client mode
-Passing `GPSD_SHARED_MEMORY` as the `gps_open()` host selects the local shared-memory export. It supplies immediate snapshots with `gps_fd == -1` and `PACKET_SET` asserted, but cannot filter by device or deliver activation, deactivation, or packet-traffic notices; `gps_stream()` is unavailable, `gps_send()` does nothing, and `gps_data()` returns NULL. Because `gps_waiting()` has a race with the following nonblocking shared-memory read, prefer a simple `gps_read()` loop in this mode.
+`gps_read(&session, NULL, 0)` returns a byte count on success, `0` when no data is available, and `-1` on failure. Clear `errno` before the read if you need to distinguish a system read error, which sets it, from socket closure or an unavailable shared-memory segment, which can leave it clear.
 
-### Explicit-command union hazard
-If legacy `gps_send()` is unavoidable, account for response fields that share union storage inside `gps_data_t`: closely sequenced VERSION, DEVICELIST, RTCM2, RTCM3, SUBFRAME, AIS, GST, or ERROR responses can overwrite one another, and that list is not guaranteed exhaustive.
+For JSON, a read may receive a fragment or several complete reports. libgps retains fragments for the next read and sets `PACKET_SET` when it decodes a complete report. The session accumulates values and validity bits, so clear `session.set` before a read when tracking updates and use report timestamps to check freshness. Check floating-point values with `isfinite()`.
 
-### C++ binding ownership model
-`gpsmm` is a thin RAII wrapper over libgps: constructing `gpsmm(host, port)` opens the session, destruction closes it, and `read()` returns access to the underlying C `gps_data_t` blackboard rather than an independent value. It has no `unpack()` method; `libQgpsmm` supplies the related Qt wrapper.
+### Wait timeouts and stream consumption
 
-### Python session model
-The `gps.gps` constructor opens a session and the other C operations become methods. Iteration is a shim over `read()` and cannot pass its options; after an explicit read, `session.response` holds the received text and JSON is decoded into `session.data`, which supports both key and attribute access, while `session.bresponse` exposes bytes.
+`gps_waiting()` takes a timeout in microseconds. In socket mode it clears `errno` on entry, so `false` with a clear `errno` indicates a timeout. `gps_mainloop(&session, timeout_us, hook)` calls the hook with the session as reports arrive and returns `-1` on timeout.
+
+Allow at least two receiver cycles for the wait timeout, and service the stream more often than one cycle to avoid backlog and eventual disconnect. C reads can merge several AIS reports into the same session storage, so consume individual wire reports when every AIS message matters.
+
+### Raw buffers and application-managed I/O
+
+Pass a buffer and its size to `gps_read()` to inspect daemon data, or call `gps_data()` for the library's client buffer. With `WATCH_RAW`, treat the data as bytes since a NUL terminator may be absent. If the application owns the socket, frame the JSON before passing it to `gps_unpack(buffer, &session)`.
+
+### C++ session ownership
+
+`gpsmm` opens the connection on construction and closes it on destruction. `gpsmm::read()` returns a pointer to the session's reused `gps_data_t` on success. Copy values that must survive a later read or destruction of the wrapper.
+
+### Python read status and report access
+
+`session.read()` returns `0` while reading succeeds and a nonzero status at termination. `session.response` holds text and `session.bresponse` holds bytes. For a JSON response, `session.data` exposes decoded fields by key or attribute, with `session.data["class"]` identifying the type. Iterating over the session uses `read()` and yields reports.
 
 ```python
 import gps
 
 session = gps.gps(host="localhost", port="2947")
-session.stream(flags=gps.WATCH_JSON)
-for report in session:
-    print(report)
+try:
+    session.stream(flags=gps.WATCH_ENABLE | gps.WATCH_JSON)
+    while session.read() == 0:
+        if hasattr(session, "data") and session.data["class"] == "TPV":
+            print(session.data)
+finally:
+    session.close()
 ```
 
-### Common client endpoint and unit conventions
-Daemon-connected command-line clients default to `localhost:2947` and accept `[server[:port[:device]]]`; bracket an IPv6 literal before adding port or device suffixes, and use an empty port field to select a device on the default port, as in `localhost::/dev/ttyS1`.
+### Client API version checks
 
-When no command-line unit system is selected, `GPSD_UNITS` accepts `i`/`imperial`, `m`/`metric`, or `n`/`nautical`. Otherwise clients consult `LC_MEASUREMENT` and then `LANG`; `C`, `POSIX`, and `en_US...` select imperial, with metric as the final default.
+Use `GPSD_API_MAJOR_VERSION` and `GPSD_API_MINOR_VERSION` from `gps.h` to guard the interfaces a client supports. When porting pre-5 examples, use caller-owned storage with `gps_open(host, port, &session)` and the current `read()` interface in place of `poll()`. Link C clients with `-lgps` and add `-lm` where required.
 
-### Bundled conversion and administration clients
-Purpose-built data clients include `gpscsv` for JSON-to-CSV conversion, `gpspipe` for retrieving sentences, `gpsrinex` for RINEX3 output, `gpssubframe` for subframe dumps, `gpxlogger` for GPX output, and `gps2udp` for forwarding data to aggregation sites; `gegps` and `lcdgps` provide Google Earth and LCD front ends.
+## Local exports
 
-Additional helpers include `gpscat` for dumping a receiver's output, `gpsdctl` for control-socket operations, `gpsdebuginfo` for a host debug dump, and `gpsinit` for initializing the CAN kernel modules used by GPSD.
+### Shared-memory snapshots
 
+Open the local export with `gps_open(GPSD_SHARED_MEMORY, NULL, &session)` and use a direct read loop. A successful snapshot returns `sizeof(struct gps_data_t)`, has `gps_fd == -1` and asserts `PACKET_SET`, so inspect field bits and timestamps for updates. The daemon writes the latest snapshot from whichever device reported. Use socket export for device filtering, activation notifications, raw traffic or Python.
+
+Set `GPSD_SHM_KEY` in the test daemon and its clients to isolate their shared-memory segment from production.
+
+### D-Bus position reports
+
+Subscribe to member `fix` on interface `org.gpsd` at object path `/org/gpsd`. The D-Bus export emits the signal on position reports from attached devices.
+
+The `fix` signal starts with Unix time (double) and mode (int32), followed by doubles for time uncertainty, latitude, longitude, horizontal uncertainty, MSL altitude, altitude uncertainty, true course, course uncertainty, speed, speed uncertainty, climb and climb uncertainty, in that order. The last field is the device name (string).
+
+## Command-line clients
+
+### Command-line endpoint syntax
+
+The shared positional argument is `server[:port[:device]]`. A double colon keeps the default port `2947` when selecting a device, while IPv6 literals take brackets before port and device suffixes.
+
+```sh
+cgps localhost::/dev/ttyS1
+cgps '[2001:db8::1]:2317:/dev/ttyS5'
+```
+
+### Command-line unit precedence
+
+Clients that honor unit preferences check the command line, then `GPSD_UNITS` (`i` or `imperial`, `m` or `metric`, `n` or `nautical`), `LC_MEASUREMENT`, and `LANG`. Locale values `C`, `POSIX`, and those beginning with `en_US` select imperial units. The fallback is metric.

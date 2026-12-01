@@ -1,236 +1,227 @@
 ---
 name: nuxt-knowledge-patch
 description: Nuxt
-version: "4.4.0"
+version: "4.7.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Nuxt Knowledge Patch
+# Nuxt compatibility guidance
 
-Use this skill when choosing current Nuxt APIs, defaults, migration paths, or
-ecosystem patterns. Read the topic reference that matches the task before
-changing code: behavior can differ by compatibility mode, builder, deployment
-preset, Nitro channel, or module major.
+Load this skill when upgrading Nuxt or working on its routing, data fetching,
+rendering, modules, build configuration, server deployment, or ecosystem modules.
+Use the quick reference below, then open the relevant topic for examples and
+the version-specific conditions attached to the guidance.
+
+> [!CAUTION]
+> The Nitro 3 guidance is prerelease and may change before stable release.
+> Individual items in the Nitro reference carry prerelease notices.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [upgrading.md](references/upgrading.md) | Major migrations, release channels, compatibility settings, removed options, dependency changes, and upgrade commands |
-| [data-fetching-and-state.md](references/data-fetching-and-state.md) | `useAsyncData`, `useFetch`, payloads, caching, preview mode, cookies, `callOnce`, and state reset behavior |
-| [routing-and-navigation.md](references/routing-and-navigation.md) | Pages, route rules, middleware, layouts, links, transitions, scrolling, and announcements |
-| [rendering-and-components.md](references/rendering-and-components.md) | Hydration, server components, islands, head APIs, built-ins, errors, and runtime hooks |
-| [modules-and-layers.md](references/modules-and-layers.md) | Nuxt Kit, module dependencies, layers, aliases, templates, imports, and build-time configuration |
-| [build-and-types.md](references/build-and-types.md) | Builders, TypeScript projects, source maps, debugging, profiling, HMR, CSS, and client bundles |
-| [nitro-and-deployment.md](references/nitro-and-deployment.md) | Nitro runtime, beta migration, routing, assets, caching, security, tasks, and deployment presets |
-| [ecosystem-modules.md](references/ecosystem-modules.md) | Nuxt Scripts, Icon, Content, UI, and Image package majors |
-
-## Start with the compatibility boundary
-
-1. Inspect `package.json`, the lockfile, `nuxt.config`, and generated type
-   configuration.
-2. Identify the Nuxt major, compatibility version, builder, Nitro major, and
-   relevant ecosystem-module majors independently.
-3. Keep Nuxt 3 applications on the v3 release channel when upgrading, using
-   the deduplicating upgrade command.
-4. Treat compatibility version 5 as an experimental preview, not a bounded
-   migration target.
-5. Treat Nitro 3 as an explicitly pinned beta unless the project already opts
-   into it; do not infer Nitro's major from Nuxt's major.
-6. Re-run type checking after changing source layout, compatibility defaults,
-   modules, builders, or generated aliases.
+| [Upgrading](references/upgrading.md) | Compatibility flags, app layout, removals, migration, security upgrades |
+| [Data fetching and state](references/data-fetching-and-state.md) | Async-data keys, cancellation, caching, payloads, cookies, state, preview |
+| [Rendering and components](references/rendering-and-components.md) | Streaming, islands, hydration, head metadata, errors, time, loading indicators |
+| [Routing and navigation](references/routing-and-navigation.md) | Page discovery, metadata, layouts, route rules, links, transitions, accessibility |
+| [Modules and layers](references/modules-and-layers.md) | Layer precedence, lifecycle, dependencies, Kit resolution, types, auto-imports |
+| [Build systems, tooling, and types](references/build-and-types.md) | Builders, styles, environments, diagnostics, profiling, TypeScript, tests |
+| [Nitro and deployment](references/nitro-and-deployment.md) | Server integration, requests, caching, prerendering, Nitro 3, deployment presets |
+| [Ecosystem modules](references/ecosystem-modules.md) | Scripts, Icon, Content, Image, UI |
 
 ## Breaking changes and deprecations
 
-### Source layout and context boundaries
+Remove `experimental.treeshakeClientOnly`, `experimental.configSchema`,
+`experimental.polyfillVueUseHead`, and `experimental.respectNoSSRHeader`.
+Use an application plugin for VueUse head compatibility and server middleware
+for the no-SSR header if you relied on those options.
 
-- Expect application code under `app/` in new Nuxt 4 projects; keep `server/`,
-  `shared/`, `content/`, `public/`, and configuration at the project root.
-- Preserve a detected Nuxt 3 layout unless the task explicitly includes a
-  migration.
-- Respect separate application, server, shared, and builder TypeScript
-  projects. Do not import `#server` from client or shared code.
-- Keep `shared/` context-independent and use `#shared` for explicit imports.
-- Account for path-prefixed component names under v4 defaults, especially in
-  name-based `<KeepAlive>` filters.
+For dependencies between Nuxt modules, replace deprecated `installModule()`
+calls with `moduleDependencies`. Nuxt 4 removes Nuxt 2 compatibility from
+`@nuxt/kit`. Code calling `mergeModels` directly must import it from `vue`.
 
-### Removed and changed APIs
+In app code, use `createError({ status: 404, statusText: 'Not Found' })`.
+The older `statusCode` and `statusMessage` names are deprecated.
+In Nuxt 4.6.4, production SSR error messages and data reach the error page and
+payload only for errors from `createError()`; use it for details intended for clients.
 
-- Remove obsolete experimental configuration rather than retaining inert
-  flags.
-- Import `mergeModels` explicitly; it is no longer auto-imported.
-- Prefer `status` and `statusText` over deprecated `statusCode` and
-  `statusMessage` in new error code.
-- Import head composables from Nuxt auto-imports or
-  `#app/composables/head`, not directly from `@unhead/vue`, to preserve async
-  context.
-- Augment Vue through `vue`; bridge legacy `@vue/runtime-core` augmentation
-  only as a temporary compatibility measure.
-- Replace deprecated Vite extension hooks in module and builder integrations.
-- Check ESM-only dependency majors before relying on transitive Nuxt packages
-  from CommonJS module code.
+Use Nuxt's auto-imported head composables or `#app/composables/head` imports.
+Direct `@unhead/vue` imports can lose Nuxt's async context.
+Unhead 3 narrows `useHead` inputs and removes promise input: resolve asynchronous
+values first. Nuxt 4.4.8 uses Unhead v2; match a direct dependency to that major.
 
-### Nitro beta migration
+Nuxt 4.5 uses Vite 8 with Rolldown; check custom Vite plugins and configuration
+for compatibility. Its Rspack builder uses Rspack 2 with an Rsbuild middleware
+dev server, which can affect custom Rspack configuration.
+The `vite:extend`, `vite:extendConfig`, and `vite:configResolved` hooks are deprecated.
+The shared `vite.optimizeDeps.include` list opts packages into client prebundling
+only; Nuxt clears it for Vite's server environment.
 
-- Pin the intended beta explicitly before adopting Nitro 3 behavior.
-- Expect production dependencies to be bundled by default; trace only native
-  or incompatible exceptions.
-- Remove `nodeModulesDirs`, `nitro/deps/*`, custom `moduleSideEffects`, and the
-  temporary TypeScript-paths option.
-- Import configuration, runtime, and HTTP utilities from the root `nitro`
-  package; import `ServerRequest` from `nitro/types`.
-- Opt into filesystem routing with `serverDir`, and configure routes, renderer
-  behavior, entries, and builders explicitly where needed.
-- Review Cloudflare binding access and bundling defaults before deployment.
-- Upgrade past the proxy and redirect security fixes when those route rules
-  are in use.
+For testing future defaults, set `future.compatibilityVersion` to `5`.
+It enables the Vite Environment API and opts into future Nuxt 5 breaking changes,
+including Nitro v3 once its integration ships.
+From Nuxt 4.5.1, `vue.optionsApi` defaults to `false` at compatibility version 5
+and later; explicitly enable it if the app or a dependency uses the Options API.
 
-### Ecosystem package majors
+Nuxt 4 detects an existing Nuxt 3 layout. In the `app/` layout, place
+`app.config.ts` and `error.vue` alongside `app.vue`; keep `nuxt.config.ts`,
+`content/`, and `public/` at the project root.
+The optional migration recipe automates common migration steps; review its changes
+for remaining manual work. See the upgrading reference for its version-specific command.
 
-- Define Content collections in `content.config.ts`; migrate queries to
-  collection utilities and replace removed document-driven and `ContentSlot`
-  APIs.
-- Define Image custom providers with a default-exported `defineProvider`;
-  remove retired providers and update operation formatting.
-- Account for UI's Reka UI and Tailwind CSS integration before applying old
-  Headless UI or styling assumptions.
-- Use the unified UI package for components that were previously separate Pro
-  offerings.
+## Security upgrades and request boundaries
 
-## Data fetching and state
+For the security fixes shipped in 4.5.1, run `npx nuxt upgrade --dedupe`.
+If routes use `cache`, `swr`, or `isr`, purge CDN or edge caches after upgrading:
+earlier `_payload.json` responses may still be cached.
+The security release accompanying 4.5.1 and 3.21.10 also fixes `@nuxt/devtools`
+in 3.3.1; refresh the lockfile and check its resolved version.
+Upgrade to 4.6.3 for Vite dev-server and Nitro request-path security fixes.
 
-### Key identity and shared state
+With Nitropack 2.13.6 in Nuxt 4.6.4, `cache`, `swr`, and `isr` rules cache only
+`GET` and `HEAD`. Responses with `Set-Cookie`, `Cache-Control: private`, or
+`no-store` are excluded from storage. Nitro trusts `X-Forwarded-Proto` only
+when explicitly opted in; set up that opt-in for deployments relying on a trusted proxy.
 
-- Give each explicit async-data key one stable meaning.
-- Expect callers with the same key to share refs, refreshes, cached-data
-  lookup, and in-flight work.
-- Use reactive keys when data identity follows a ref, computed ref, or getter;
-  expect old data to remain while a changed key loads.
-- Keep handlers side-effect-safe because prerendering, payload reuse, preview
-  mode, refresh, and deduplication can change when they run.
-- Narrow absent data as `undefined`, not `null`.
+In 4.6.4, webpack and Rspack reject unexpected `Host` headers, matching Vite.
+Add custom or tunnel hostnames to `devServer.allowedHosts`.
+During SSR, `useRequestFetch()` forwards request headers even to absolute URLs.
 
-### Cancellation and cache lifetime
+## Async data and state
 
-- Accept the handler abort signal and pass it to downstream requests.
-- Pass a caller-owned signal to `refresh()` or `execute()` when the caller
-  controls cancellation.
-- Expect `clear()` and cancel-deduplicated refreshes to abort pending work.
-- Expect cached data to be purged after its consumers unmount unless legacy
-  compatibility is explicitly retained.
-- Use payload extraction for cacheable routes when client navigation should
-  consume `_payload.json` instead of refetching.
-- Enable client-mode payload extraction only after evaluating its opt-in
-  compatibility behavior.
+Calls to `useAsyncData` or `useFetch` with the same key share state refs.
+Multiple consumers watching the same dependency trigger a single fetch on change.
+`useAsyncData` accepts a ref, computed ref, or getter as its key.
+When a computed key changes, the previous result can remain while the new fetch runs.
+From 4.4.6, a reactive `useFetch` key can change even with `watch: false`;
+pass a fixed string as `key` to keep the same cache entry.
 
-### State helpers
+Forward the async-data handler's `signal` to `$fetch` so `clear()` or a refresh
+with `dedupe: 'cancel'` aborts the pending request. A signal passed to `refresh()`
+or `execute()` lets an `AbortController` cancel that run.
 
-- Expect a failed `callOnce` callback to be retryable; use navigation mode for
-  once-per-navigation work.
-- Expect `clearNuxtState` to restore the initializer value.
-- Set `useCookie({ refresh: true })` when assigning the same value should renew
-  expiration.
-- Disable Cookie Store synchronization explicitly when the browser integration
-  is unwanted.
+```ts
+const { refresh } = await useAsyncData('users', (_nuxtApp, { signal }) =>
+  $fetch('/api/users', { signal }),
+)
 
-## Routing and rendering
+const controller = new AbortController()
+refresh({ signal: controller.signal })
+controller.abort()
+```
 
-### Pages, middleware, and layouts
+The reactive `enabled` option gates initial, watched, and manual executions.
+Switching it to `false` cancels an in-flight execution and preserves existing data.
+Return `undefined` from `getCachedData` to run the handler; `null` counts as cached data.
+Use `createUseFetch` or `createUseAsyncData` for reusable defaults with automatic
+SSR key injection. Call-site options override object defaults; a factory controls merging.
 
-- Use parenthesized directories for pathless route groups and inspect
-  `route.meta.groups` in middleware.
-- Attach named page middleware and layouts through `routeRules` when behavior
-  applies to a route family.
-- Use a layout object in page metadata for type-checked props; pass runtime
-  props as the second argument to `setPageLayout`.
-- Render `<NuxtPage>` when router integration is enabled; a bare
-  `<RouterView>` is not a supported replacement.
-- Keep one `definePageMeta` call per file.
+Experimental `extractAsyncDataHandlers` puts `useAsyncData` and `useLazyAsyncData`
+handlers into chunks loaded on demand. A prerendered payload can provide data without
+loading the handler on the client.
+Preview mode reruns `useAsyncData` and `useFetch`, bypassing cached payload data.
 
-### Navigation behavior
+Payload extraction requires SSR. For ISR and SWR routes, `'client'` mode inlines
+the full payload in initial HTML while retaining `_payload.json` for navigation;
+it becomes the default with compatibility version `5`.
+From 4.5.1, Nuxt's in-memory payload cache is confined to prerendering; use route
+caching configuration for payload responses cached across runtime requests.
 
-- Configure `NuxtLink` prefetch triggers for visibility, interaction, or both.
-- Use per-link trailing-slash formatting and object route locations through
-  either `to` or `href` as appropriate.
-- Rely on navigation APIs to reject script-capable protocols and unsafe open
-  redirects; do not bypass their checks.
-- Include `<NuxtRouteAnnouncer>` in a custom `app.vue` and mount
-  `<NuxtAnnouncer>` for non-navigation status messages.
-- Apply smooth-scroll configuration to hash scrolling and preserve focus
-  behavior after hash navigation.
+`clearNuxtState` restores the initial value for state created with a `useState` initializer.
+With cookie `refresh: true`, assigning the same value restarts `maxAge`.
+In 4.6.3, Cookie Store updates leave expiration intact with that option enabled.
+In 4.7.1, same-cookie `useCookie()` calls outside components share a ref.
 
-### Hydration and islands
+## Routing, layouts, and navigation
 
-- Choose lazy hydration by visibility, idle time, interaction, media query, or
-  delay; use `defineLazyHydrationComponent` for explicit imports.
-- Use `onPrehydrate` only for browser work immediately before hydration.
-- Treat server-island props as URL data: keep them non-secret, serializable,
-  object-shaped, and small.
-- Verify whether a server component is present during prerender or first
-  appears after client navigation before promising static-host support.
-- Current island links navigate client-side; do not retain an obsolete wrapper
-  whose only job was preventing full-page navigation.
+Use one `definePageMeta` call per file. Build-time metadata scanning lets modules
+inspect page metadata; `pages:resolved` exposes augmented pages.
+List custom keys in `experimental.extraPageMetaExtractionKeys`.
+With `experimental.inlineRouteRules`, modules can read `page.rules` and assign
+rules in `pages:extend`. If an inline rule cannot map to an equivalent URL pattern,
+Nuxt 4.5.1 warns and drops it; configure that pattern in top-level `routeRules`.
 
-## Modules, layers, and builds
+Route rules support named `appMiddleware` and `appLayout`.
+Pass layout props as the second argument to `setPageLayout`, or use a
+`definePageMeta` layout object with `name` and typed `props`.
+`useLayout()` returns a readonly computed ref to the resolved layout.
+File-based named views pair `child.vue` and `child@sidebar.vue`; metadata comes
+from the default file, and rendering mode is a page-level setting.
 
-### Modules and layers
+From 4.6.2, server route rules follow the router's case sensitivity setting.
+In 4.6.3, constrained rules cover only a subset of a dynamic page's URLs;
+use an unconstrained pattern for settings applying to every URL it matches.
+A `noScripts` rule `/docs/*` matches one segment; `/docs/**` covers nested paths.
+From 4.6.4, encoded slashes can separate segments: `/api/**` also covers `/api%2Fadmin`.
 
-- Let Nuxt auto-register local `layers/` and `modules/` directories.
-- Resolve layer paths with `getLayerDirectories`; use named
-  `#layers/<name>` aliases in imports and stylesheets.
-- Apply precedence deliberately: project files override layers, local layers
-  use reverse alphabetical priority, and earlier `extends` entries override
-  later ones.
-- Authenticate private remote layers through per-layer options and pin their
-  branch or tag.
-- Declare module dependencies and compatibility in metadata; use async
-  dependency calculation only when necessary.
-- Use install and upgrade hooks for lifecycle-specific module work.
-- Use `addServerTemplate`, Nitro type templates, server imports, and async
-  builder-plugin factories instead of private internals.
-- Expect `.env` loading before schema resolution.
+In 4.6.3, `navigateTo` returns a redirect target only during route middleware.
+Return `navigateTo(...)` from middleware and await it in ordinary app code.
+Use `prefetch-on="interaction"` for hover/focus prefetching; visibility-triggered
+`NuxtLink` prefetching is disabled in development.
+Custom links expose `prefetch()`, `prefetched`, and `shouldPrefetch(trigger)`.
 
-### Build and diagnostics
+Use `<NuxtRouteAnnouncer />` for navigation announcements, or `useRouteAnnouncer()`
+for a custom announcer. For in-page updates, render `<NuxtAnnouncer />` and call
+`polite` or `assertive` from `useAnnouncer()` while focus remains where it is.
 
-- Verify plugins against the selected Vite, webpack, Rspack, or
-  Rolldown-backed builder rather than assuming Vite-only behavior.
-- Keep Node built-ins in client code as explicit `node:` imports; install
-  globals only in a client plugin when a dependency truly requires them.
-- Expect hashed-only client chunk names unless readable names are configured
-  intentionally.
-- Use selective debug categories for focused diagnostics and build profiling
-  for timing, RSS, heap, and plugin costs.
-- Expect virtual files, page metadata, and server-file watch events to update
-  through HMR.
-- Use generated source maps and the development error overlay before adding
-  custom error instrumentation.
-- Recheck generated TypeScript defaults, module resolution, arbitrary
-  extensions, and server indexed access after upgrades.
+## Rendering and hydration
 
-## Task routing
+Experimental `ssrStreaming` flushes the shell first and commits status and headers
+before rendering finishes. Use `streaming: false` on routes setting status,
+headers, or cookies during rendering. Responses are buffered for crawlers and routes
+with `redirect`, `cache`, `isr`, `swr`, `noScripts`, or `ssr: false`.
 
-| If the task involves... | Read first |
-| --- | --- |
-| An upgrade, warning, removed option, or compatibility flag | [upgrading.md](references/upgrading.md) |
-| A stale request, duplicate fetch, cache miss, or payload issue | [data-fetching-and-state.md](references/data-fetching-and-state.md) |
-| Page discovery, middleware, layouts, links, or navigation accessibility | [routing-and-navigation.md](references/routing-and-navigation.md) |
-| Hydration, islands, server components, head state, or built-ins | [rendering-and-components.md](references/rendering-and-components.md) |
-| A module, layer, auto-import, generated template, or hook | [modules-and-layers.md](references/modules-and-layers.md) |
-| Builder behavior, typing, source maps, HMR, CSS, or performance | [build-and-types.md](references/build-and-types.md) |
-| Server runtime, route handlers, deployment, caching, tasks, or Nitro | [nitro-and-deployment.md](references/nitro-and-deployment.md) |
-| Scripts, Content, UI, Icon, or Image | [ecosystem-modules.md](references/ecosystem-modules.md) |
+Server components are experimental and automatically enabled when a project or layer
+contains a server-only component or page. For static hosting, crawl every page using
+them, render the components during generation, and keep their props fixed at runtime.
+App plugins run during island rendering; account for their side effects.
+Island props must be objects. Rename reserved top-level `as` props, and `template`
+props when the Vue runtime compiler is enabled.
 
-## Verification
+Use `onPrehydrate` for browser code before Vue hydrates.
+Lazy components support idle, interaction, media-query, and delay triggers;
+listen for `@hydrated` on completion. `defineLazyHydrationComponent` supports
+dynamic imports even with `components: false` or `imports.autoImport` set to `false`.
+`<NuxtErrorBoundary>` exposes `error` and `clearError()` through its component instance.
+Use loading-indicator methods to update its readonly state.
 
-1. Run the project's formatter, type checker, and focused tests.
-2. Regenerate Nuxt types after changing modules, layers, aliases, source
-   layout, or TypeScript configuration.
-3. Exercise initial SSR and client navigation for routing, payload, hydration,
-   island, or head changes.
-4. Exercise the actual deployment preset for Nitro, asset, cache, WebSocket,
-   queue, or scheduled-task changes.
-5. Reinspect generated output when changing builders, chunk naming, source
-   maps, payload extraction, or dependency tracing.
+## Modules, layers, and tooling
+
+Project files override auto-scanned layers, which override `extends` layers.
+Later alphabetical auto-scanned names win; the first `extends` entry has highest priority.
+Use `getLayerDirectories()` for resolved project and layer directories.
+`shared/` must avoid Vue and Nitro imports; `#server` is blocked in client and shared code.
+
+`moduleDependencies` loads dependencies before the declaring module.
+`optional: true` limits an entry to projects already using that dependency.
+Option precedence is `overrides`, project configuration, `defaults`, then dependency defaults.
+Use `onInstall(nuxt)` and `onUpgrade(inlineOptions, nuxt, previousVersion)`;
+commit `.nuxtrc` for module-version tracking.
+
+`nuxt build --profile` records build timings and memory changes; `--profile=verbose`
+prints timing breakdowns. `nuxt typecheck` detects Golar or accepts explicit
+`--checker=golar` and `--checker=vue-tsc` choices.
+Keep `defineVitestProject` out of Nuxt end-to-end test configuration.
+See the build reference for generated TypeScript contexts, diagnostics, and editor setup.
+
+## Ecosystem integration
+
+Nuxt Scripts' typed `proxy` is safe during SSR and queues early client calls until
+the script loads. Use `trigger` for consent or interaction and `bundle: true`
+to serve a remote script from the site's own `/_scripts/{hash}` URL.
+
+Content v3 replaces `ContentSlot` with `Slot`. Its collection schemas drive query types.
+For serverless hosting, select a persistent adapter through Content database configuration;
+development, server hosting, and static generation work without database setup.
+
+Nuxt Image v2 requires Nuxt 3.1 or later. Replace named provider `getImage` exports
+with a default `defineProvider` export, replace `joinWith` with `formatter`, and
+switch away from removed `layer0` or `edgio` providers.
+Restore `xs` and `xxl` breakpoints if existing `sizes` values rely on them.
+
+Nuxt UI v4 includes former Pro components in `@nuxt/ui` and supports AI SDK v5
+chat messages through `message.parts`. See the ecosystem reference for theming,
+installation, templates, documentation integrations, and Icon rendering behavior.

@@ -1,111 +1,214 @@
 # Configuration, Policies, and Plugins
 
-## Contents
+## Loading configuration and variables
 
-- Inspecting effective configuration
-- Main and repository precedence
-- Runtime overrides and variables
-- Cache, metadata, and solver controls
-- Signature and transaction safety
-- Plugin loading and packaged plugins
-- Vendor-change policies
+### Main configuration drop-in order
 
-## Inspecting effective configuration
+DNF5 merges `/usr/share/dnf5/libdnf.conf.d/*.conf` and `/etc/dnf/libdnf5.conf.d/*.conf` in filename order. An identical filename under `/etc` masks the packaged file, later files take precedence, and `/etc/dnf/dnf.conf` is read last.
 
-Use global options to inspect DNF5 state:
+### Main configuration deprecation[^v5300]
 
-~~~console
-dnf5 --dump-main-config
-dnf5 --dump-variables
-dnf5 --dump-repo-config REPO_ID
-~~~
+`enabled` is deprecated in `ConfigMain`.
 
-`--dump-main-config` prints effective main options and `--dump-variables` prints variable values.
+### List-valued command-line overrides
 
-## Main and repository precedence
+`--setopt` appends values for `excludepkgs`, `includepkgs`, `installonlypkgs`, and `tsflags`. Assign an empty value before adding entries to replace the configured list.
 
-Main drop-ins from `/usr/share/dnf5/libdnf.conf.d/` and `/etc/dnf/libdnf5.conf.d/` are merged by filename and applied alphabetically. A same-named `/etc` file masks its distribution counterpart. `/etc/dnf/dnf.conf` is applied after every drop-in and has the final word.
+```sh
+dnf5 --setopt=excludepkgs= --setopt='excludepkgs=kernel*' repoquery bash
+```
 
-The default `reposdir` search order is:
+### Host configuration for an installroot
 
-1. `/etc/yum.repos.d`
-2. `/etc/distro.repos.d`
-3. `/usr/share/dnf5/repos.d`
+`--installroot` requires an absolute path. Pass `--use-host-config` to read configuration and variable definitions from the host when operating on that root.
 
-These directories define repositories; they are not an override stack. If an ID appears more than once, DNF5 keeps the first definition and logs an error for later definitions.
+### COPR installroot diagnostic[^september-notes]
 
-Repository override files are a separate layer. An `/etc/dnf/repos.override.d` file masks a same-named `/usr/share/dnf5/repos.override.d` file; other files apply alphabetically with the last setting winning.
+In 5.4.5.0, COPR prints a `--use-host-config` hint when no repositories are configured for an installroot.
 
-## Runtime overrides and variables
+### Custom repository variables
 
-`--repo=ID_OR_GLOB` enables only the selected repositories for one run. `--repofrompath=ID,PATH` creates a temporary repository after expanding variables in both fields. Adjust it with `--setopt=ID.option=value`; combine it with `--repo=ID` to exclude all other repositories.
+Define variables in files such as `/etc/dnf/vars/channel` or with a `DNF_VAR_` environment variable such as `DNF_VAR_channel=testing`, then reference `$channel` in repository options. Use `--setvar=channel=testing` for a one-run override. DNF5 also reads `/etc/yum/vars` for compatibility and reserves `arch` and `basearch` against file and environment overrides.
 
-~~~console
-dnf5 --repofrompath=staging,https://repo.example/rpms --repo=staging list
-~~~
+### Release version components and option order[^v5300]
 
-`--setopt` appends to the list-valued `excludepkgs`, `includepkgs`, `installonlypkgs`, and `tsflags`. Assign an empty value first when the configured list must be replaced.
+`releasever_major` and `releasever_minor` are writable variables, and RPM `Provides` can override their detected values. Use `--releasever-major` and `--releasever-minor` to set the components for one invocation.
 
-~~~console
-dnf5 --setopt=excludepkgs= --setopt=excludepkgs='*.i686' upgrade
-~~~
+```sh
+dnf5 --releasever-major=43 --releasever-minor=0 repo info
+```
 
-When combining `--releasever` with `--releasever-major` or `--releasever-minor`, place component overrides after `--releasever`; otherwise splitting the full release value overwrites them.
+`--releasever` splits its value on the first dot and resets both release components. Put component overrides after it.
 
-`releasever_major` and `releasever_minor` are writable variables, have matching command-line overrides, and can be supplied by package provides. Setting `releasever` through `config-manager setvar` derives both components automatically. COPR base URLs may substitute `$distname`.
+```sh
+dnf5 --releasever=43.0 --releasever-minor=1 --dump-variables
+```
 
-`config-manager setvar` writes to the last configured `varsdir`, normally `/etc/dnf/vars`. `unsetvar` removes only that highest-priority copy and may expose a value from an earlier directory.
+### Architecture overrides
 
-~~~console
-dnf5 config-manager setvar --create-missing-dir myvar1=value1
-~~~
+Use `dnf5 --forcearch=aarch64 repoquery bash` to override the detected architecture for a run. DNF5 no longer accepts `arch` and `basearch` overrides in configuration files.
 
-Environment variables named `DNF_VAR_NAME` define repository variable `$NAME`; legacy `DNF0` through `DNF9` are retained. Variable files come from `/etc/dnf/vars`, `/etc/yum/vars`, and `/usr/share/dnf5/vars.d`. Filenames must contain only lowercase alphanumerics or underscores. Neither files nor environment values can override `arch` or `basearch`.
+### State and history paths
 
-## Cache, metadata, and solver controls
+`system_state_dir` defaults to `/usr/lib/sysimage/libdnf5`. The history database follows this path by default, and `transaction_history_dir` can set its location independently.
 
-`cacheonly` is tri-state. `all` uses only system cache data, accepts expired entries, and performs no refresh; `metadata` limits cache-only behavior to metadata.
+## Selecting vendor changes
 
-With default `keepcache=False`, downloaded RPMs nevertheless remain cached until the next successful DNF transaction, even a transaction that installs nothing.
+### Vendor-change policies[^v5300]
 
-`primary` and `modules` metadata are always loaded. `optional_metadata_types` defaults to `comps,updateinfo`; commands can add types at runtime, and `all` includes repository metadata types unknown to DNF5. Noncritical commands such as `group list` may reuse local metadata without checking expiry, so use `--refresh` when freshness matters. `makecache` is not guaranteed to refresh on every invocation.
+DNF5 loads vendor-change policies from TOML files in the packaged configuration directories. These policies control which package vendor changes are allowed.
 
-`max_downloads_per_mirror` is configurable. `max_parallel_downloads` governs repository downloads as well as package downloads.
+### Vendor-change setting coverage
 
-`exclude_from_weak` blocks matching names or globs from being pulled solely by recommends or supplements. Default `exclude_from_weak_autodetect=True` detects unmet weak dependencies of installed packages so their providers are not later added merely as weak dependencies.
+The `allow_vendor_change` setting applies to upgrades. The `downgrade` and `distro-sync` commands do not support it.
 
-`excludeenvs` and `excludegroups` filter comps IDs or globs. Group installation defaults to `mandatory`, `default`, and `conditional` package types, excluding `optional`. For `disable_excludes`, a repository glob bypasses that repository's package excludes, `main` bypasses main-config excludes, and `*` disables package, group, and environment filtering.
+### Command-line vendor controls[^v5400]
 
-The documented `best` default is true but a distribution drop-in may replace it. Even `--best` guarantees the newest version only for directly requested packages, not every solver-selected dependency.
+Commands that support vendor selection accept `--from-vendor=<vendor>` to filter by the package's RPM vendor. In 5.4.3.0, use `--allow-vendor-change` or `--no-allow-vendor-change` to override the vendor-change setting for a run.
 
-`skip_broken` skips uninstallable packages during dependency resolution. `skip_unavailable` skips unavailable packages later while preparing the RPM transaction. Both default to false.
+### Vendor-change policy formats[^v5400]
 
-## Signature and transaction safety
+Vendor policy format `1.1` adds package-based filtering. The `1.2` format in 5.4.4.0 adds comparators.
 
-`--no-gpgchecks` overrides `localpkg_gpgcheck`. Both `localpkg_gpgcheck` and the `nocrypto` transaction flag are enforced per transaction element. A repository setting `pgp_gpgcheck=0` is honored even when RPM signature mode is enforcing. Package objects expose `is_pkg_gpgcheck_enabled()` to inspect effective policy.
+### Compact vendor policies[^september-notes]
 
-`tsflags=test` downloads packages, checks OpenPGP keys and may import new keys permanently, then runs RPM checks such as file-conflict detection without applying the transaction. Treat it as a transaction dry run, not as side-effect-free inspection.
+5.4.5.0 adds a compact policy format and preserves vendor entry order in `VendorChangePolicy`. Starting in 5.4.6.0, the compact format also accepts empty policies.
 
-~~~console
-dnf5 --setopt=tsflags=test install PACKAGE
-~~~
+### Persistent vendor policy management[^november-notes]
 
-`--skip-file-locks` skips file locks including the system-repository lock. The narrower `skip_system_repo_lock` setting bypasses the RPM-database-corresponding lock. Both remove protection against reads concurrent with a transaction; use only when deliberately accepting that risk.
+5.4.7.0 adds vendor-policy management subcommands to `config-manager`. Pass `--create-missing-dir` to `dnf5 config-manager add-vendor-policy` to let it create a missing policy directory.
 
-`DNF5_FORCE_INTERACTIVE=0` treats standard I/O as noninteractive and suppresses questions; `1` forces prompts even without a terminal.
+### Per-run vendor policy selection[^november-notes]
 
-## Plugin loading and packaged plugins
+Starting in 5.4.7.0, the global `--with-vendor-policy=…` option supplies a policy for the current run. Use `--clear-vendor-policies` to clear the policies for that run or `--disable-vendor-policy-source=…` to disable a particular source.
 
-Core supports multiple plugin configuration directories. `LIBDNF_PLUGINS_CONFIG_DIR` replaces the libdnf5 plugin-configuration directory.
+### Per-run vendor change exceptions[^november-notes]
 
-The Python loader requires configuration files, scans `python_plugins_loader.d`, and imports the library as `libdnf5`. `DNF5_PLUGINS_DIR` replaces the application-plugin directory; an empty value disables those plugins.
+In 5.4.7.0, use `--allow-vendor-change-to=…` to allow changes to a specified vendor and `--allow-vendor-change-from=…` to allow changes away from one.
 
-`Base` has a separate plugin-configuration loading API, and `ConfigMain::load_from_config()` is available. `ConfigMain`'s `enabled` option is deprecated. `dnf5 --version` lists libdnf5 plugins.
+### Inspecting loaded vendor policies[^november-notes]
 
-Packaged plugins include `local` and `repomanage`. The local plugin separates packages sourced from repositories with GPG checking disabled, and it is not built on RHEL 10 or newer. Transaction-flag configuration accepts `--noplugins` to suppress RPM transaction plugins.
+In 5.4.7.0, run `dnf5 --dump-vendor-policies` to inspect the loaded vendor-change policies.
 
-DNF5's Actions plugin replaces the DNF4 Snapper plugin. It can run external programs before or after transactions and interact with DNF5 configuration.
+### Repository matching in vendor policies[^november-notes]
 
-## Vendor-change policies
+In 5.4.7.0, a vendor policy's `repoid` filter checks the candidate's repository for an incoming package and the recorded installation repository for an outgoing package.
 
-Vendor-change policies load from TOML configuration directories instead of existing only in memory. Configuration version `1.1` adds package-based filters and more flexible matching. The policy manager no longer limits the number of policies.
+## Exclusions and dependency policy
+
+### Bypassing configured exclusions
+
+Replace `--disableexcludes=all` with `dnf5 --setopt='disable_excludes=*' upgrade`. DNF5 uses the quoted glob `*` to bypass all configuration-file excludes.
+
+### Selective exclusion bypasses
+
+`excludegroups` and `excludeenvs` accept comma-separated IDs or globs and filter comps objects in all operations. Set `disable_excludes=main` to bypass filters from the main configuration or supply repository IDs or globs to bypass package filters for those repositories.
+
+### Weak dependency exclusions
+
+`exclude_from_weak` takes comma-separated package names or globs. With `exclude_from_weak_autodetect=true` (the default), DNF5 also skips providers of unmet recommends or supplements on the installed system when they would be pulled in as weak dependencies. A regular dependency can still pull them in.
+
+## Configuring library, command, and RPM plugins
+
+### Plugin configuration directories and option naming[^v5400][^november-notes]
+
+DNF5 supports loading plugin configuration from multiple directories.
+
+In 5.4.7.0, use `plugin_conf_dir` for plugin configuration directories. The `pluginconfpath` spelling is deprecated.
+
+### Separate plugin configuration loading[^v5300]
+
+Applications using `libdnf5::Base` can load plugin configuration separately from loading the plugins.
+
+### Disabling library and command plugins
+
+`--disable-plugin` and `--enable-plugin` accept repeatable lists of libdnf5 plugin names or quoted globs, and `--no-plugins` disables all library plugins. To suppress loading DNF5 command plugins, run `DNF5_PLUGINS_DIR= dnf5 --help`.
+
+### RPM transaction plugins[^v5400]
+
+In 5.4.1.0, set `tsflags=noplugins` to disable RPM transaction plugins for a run, as in `sudo dnf5 --setopt=tsflags=noplugins upgrade`.
+
+### Plugin listing in version output
+
+Starting in 5.2.17.0, `dnf5 --version` also lists libdnf5 plugins.
+
+### RHSM container plugin name[^november-notes]
+
+5.4.7.0 renames the libdnf5 plugin `rhsm` to `rhsm-container`. Use the new name when selecting the plugin.
+
+### Local plugin availability and restrictions[^v5300][^v5400]
+
+The `local` plugin is available for DNF5 starting with 5.3.0.0.
+
+The RPM spec disables the build of `libdnf5-plugin-local` on RHEL 10 and newer. In 5.4.1.0, the plugin uses a separate local repository for packages fetched from repositories with GPG checking disabled.
+
+### Systemd inhibitor plugin[^v5400]
+
+5.4.4.0 adds a plugin that acquires a systemd inhibitor lock during DNF5 transactions.
+
+## Actions and Python plugins
+
+### Actions plugin communication[^v5300]
+
+The Actions plugin supports `json` communication mode. After a configuration write, the plugin replies with the actual configuration value.
+
+### Snapper hooks
+
+To retain Snapper snapshots around DNF5 transactions, configure the Actions plugin to invoke Snapper before and after each transaction. The plugin documentation includes a Snapper example. [Actions plugin documentation](https://dnf5.readthedocs.io/en/latest/libdnf5_plugins/actions.8.html)
+
+### Python plugin configuration[^v5300]
+
+`python_plugins_loader` is enabled by its default configuration. Each Python plugin requires a configuration file in `python_plugins_loader.d/`, which the loader reads.
+
+### Python plugin bindings and native extensions[^v5300]
+
+The Python library module is named `libdnf5`. The loader passes wrapped `libdnf5::plugin::IPluginData` to Python plugins.
+
+In 5.4.2.0, the Python plugin loader exports `libpython` symbols globally so native extensions imported by plugins can resolve them.
+
+## Command parsing and terminal output
+
+### Short option values
+
+With a short option, an equals sign becomes part of the value. Use `dnf5 -x bash upgrade` or `dnf5 --exclude=bash upgrade`, since `-x=bash` passes the pattern `=bash`.
+
+### Configuration replacements for global flags
+
+Use the `ip_resolve`, `obsoletes`, and `rpmverbosity` configuration settings via `--setopt` in place of `-4`/`-6`, the global `--obsoletes`, and `--rpmverbosity`, respectively. `--noautoremove` applies only to `remove`, so for other commands use `--setopt=clean_requirements_on_remove=False`.
+
+### End of option parsing
+
+Starting in 5.4.3.0, the libdnf5-cli parser treats arguments after `--` as positional arguments, including those that start with a hyphen.
+
+```sh
+dnf5 search -- --example
+```
+
+### Argument parsing exit status
+
+DNF5 returns `2` for argument parsing errors and generally returns `1` for errors while processing a command. Individual commands can define additional statuses.
+
+### Terminal interactivity override
+
+Set `DNF5_FORCE_INTERACTIVE=0` to suppress questions even on a terminal. Set it to `1` to allow prompts with redirected input or output.
+
+### Terminal and transaction table width[^v5400][^september-notes]
+
+In 5.4.4.0, set `DNF5_FORCE_COLUMNS` in place of `FORCE_COLUMNS` to override terminal output width, as in `DNF5_FORCE_COLUMNS=100 dnf5 list --installed`.
+
+5.4.5.0 removes the `FORCE_COLUMNS` fallback. 5.4.6.0 fixes how the transaction table handles `DNF5_FORCE_COLUMNS` and non-TTY output width.
+
+### Terminal taskbar progress[^september-notes][^november-notes]
+
+5.4.6.0 reports progress to compatible terminal taskbars using the OSC `9;4` sequence.
+
+5.4.8.0 extends terminal taskbar progress reporting to the RPM transaction itself.
+
+### Zsh completion
+
+DNF5 5.4.1.0 adds native zsh completion.
+
+[^v5300]: Source batch: 5.3.0.0. Specific release qualifications are retained in the guidance.
+[^v5400]: Source batch: 5.4.0.0. Specific release qualifications are retained in the guidance.
+[^september-notes]: Source batch: 2026-09-rpm-software-management-dnf5-release-notes. Specific release qualifications are retained in the guidance.
+[^november-notes]: Source batch: 2026-11-rpm-software-management-dnf5-release-notes. Specific release qualifications are retained in the guidance.

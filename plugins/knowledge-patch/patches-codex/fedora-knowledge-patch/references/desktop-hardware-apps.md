@@ -1,118 +1,113 @@
 # Desktop, Hardware, and Applications
 
-## Contents
+## Desktop sessions and login managers
 
-- Desktop sessions and shells
-- Power, graphics, and application compatibility
-- Input, multimedia, and printing
-- Desktop application and plugin transitions
+### GNOME X11 availability and Wayland migration
 
-## Desktop sessions and shells
+**41:**
 
-### GNOME installation media is Wayland-only (41)
+Fedora 41 Workstation media and Silverblue default to a Wayland-only GNOME session. Install the GNOME X11 session packages from the repositories if required, layering them on Silverblue.
 
-Workstation and Silverblue installation media do not preinstall the GNOME X11
-session. At this stage the session packages remain in repositories and can be
-installed, or overlaid on Silverblue, when required.
+**43:**
 
-### GNOME removes its X11 sessions (43)
+Fedora 43 removes `gnome-session-xsession` and `gnome-classic-session-xsession`, and upgrades move users of those sessions to GNOME on Wayland. GDM itself runs on Wayland and can still launch X11 sessions for other desktops. [GNOME change](https://fedoraproject.org/wiki/Changes/WaylandOnlyGNOME)
 
-The GNOME X11 session packages are now removed, not merely absent from media.
-Upgrades move existing GNOME-on-X11 users to Wayland. X11 applications remain
-supported, but **GNOME on Xorg** is no longer a login option.
+### Budgie moves to Wayland (44)
 
-### MiracleWM changes its desktop shell (44)
+Fedora's Budgie 10.10 desktop moves from X11 to Wayland. Check session scripts and desktop tools that assume an X11 session. [Budgie change](https://fedoraproject.org/wiki/Changes/Budgie_10.10)
 
-The MiracleWM Spin replaces `nwg-shell` with Dank Material Shell, built on
-QuickShell. Do not carry `nwg-shell` configuration assumptions into a fresh
-installation.
+### Plasma Login Manager replaces SDDM (44)
 
-### Games Lab moves from Xfce to KDE Plasma (44)
+Fedora KDE variants now default to Plasma Login Manager. Review login-screen customizations that depended on SDDM. [Login manager change](https://fedoraproject.org/wiki/Changes/PlasmaLoginManager)
 
-The Games Lab image uses KDE Plasma and its Wayland stack instead of Xfce.
-Image customization and session automation must target the new desktop.
+## Desktop defaults and mobile installation
 
-### KDE variants replace SDDM with Plasma Login Manager (44)
+### Ptyxis is the Workstation terminal default (41-update-2)
 
-All Fedora KDE variants use Plasma Login Manager by default. SDDM-specific
-configuration does not control a fresh installation's login screen.
+Fedora Workstation 41 uses Ptyxis as its default terminal emulator. GNOME Terminal remains available. [Release announcement](https://fedoramagazine.org/announcing-fedora-linux-41/#:~:text=Ptyxis)
 
-### Budgie moves from X11 to Wayland (44)
+### KDE Plasma Mobile installation options (41-update-2)
 
-Budgie 10.10 changes Fedora's Budgie session from X11 to Wayland. Review
-X11-specific startup, input, capture, display, and automation integrations.
+Fedora 41 adds an installable KDE Plasma Mobile Spin and a Kinoite Mobile bootable container image. [Change set](https://fedoraproject.org/wiki/Releases/41/ChangeSet#KDE_Plasma_Mobile_Spin_and_Fedora_Kinoite_Mobile)
 
-## Power, graphics, and application compatibility
+### MiracleWM changes its default shell (44)
 
-### TuneD replaces power-profiles-daemon (41)
+The MiracleWM Spin now uses Dank Material Shell in place of nwg-shell. [MiracleWM change](https://fedoraproject.org/wiki/Changes/DankFedoraMiracleWM)
 
-TuneD backs Fedora's desktop power profiles. `tuned-ppd` preserves the
-power-profiles-daemon interface used by applications. Administrators can map
-the desktop-exposed profiles in `/etc/tuned/ppd.conf`.
+### Games Lab uses KDE Plasma (44)
 
-### FEX is integrated on AArch64 (42)
+New Games Lab images use KDE Plasma in place of Xfce. [Games Lab desktop](https://fedoraproject.org/wiki/Changes/Rework_Games_Lab)
 
-Fedora supplies FEX and root-filesystem integration to run x86 and x86-64
-Linux binaries on AArch64. Integration with `muvm` supports hosts using 16 KiB
-pages.
+## Input methods and local dictation
 
-### Older Intel GPUs lose compute support (42)
+### IBus Chewing is the default for zh_TW (41-update-2)
 
-Rebased `intel-compute-runtime` and `intel-igc` add current hardware but drop
-compute support for broadly pre-2020 Intel GPUs. Video support is unaffected:
-`intel-media-driver` continues to support older generations.
+Fedora 41 desktops use `ibus-chewing` in place of `ibus-libzhuyin` as the default input method for Traditional Chinese (Taiwan). [Change set](https://fedoraproject.org/wiki/Releases/41/ChangeSet#IBus_Chewing_for_Traditional_Chinese_(Taiwan)_Desktop_by_Default)
 
-### Wine and Steam enable NTSYNC through package recommendations (44)
+### IBus local voice dictation engines
 
-Packages including Wine and Steam recommend the NTSYNC kernel module to
-improve Windows-application compatibility. Fedora does not impose it as an
-unconditional system-wide dependency.
+**42:**
 
-## Input, multimedia, and printing
+Install `ibus-speech-to-text` to dictate into IBus-aware applications. It runs Vosk recognition locally using downloadable language models.
 
-### Traditional Chinese input-method default (41)
+**44:**
 
-For the `zh_TW` desktop locale, `ibus-chewing` replaces `ibus-libzhuyin` as the
-default input method. Automation or documentation that still requires the
-former engine must name it explicitly.
+`ibus-speech-to-text` 0.7.0 adds local recognition through `pywhispercpp` alongside Vosk. [Speech recognition change](https://fedoraproject.org/wiki/Changes/ibus-speech-to-text_pywhispercpp)
 
-### Offline IBus speech-to-text (42)
+### IBus Wayland input protocol (42)
 
-`ibus-speech-to-text` provides voice dictation in any IBus-aware application
-using local Vosk recognition and downloadable language models, without a
-remote transcription service.
+IBus 1.5.32 supports version 2 of the Wayland input-method protocol for compositors that provide it.
 
-### Offline speech input gains WhisperCpp (44)
+## Power profiles, graphics, cameras, and compute hardware
 
-`ibus-speech-to-text` 0.7 adds a Whisper engine through `pywhispercpp` alongside
-the existing Vosk engine.
+### TuneD desktop power profiles (41)
 
-### Foomatic command values are allowlisted (43)
+`tuned-ppd` exposes the existing power-profiles-daemon interface on desktops that switched to TuneD. Edit `/etc/tuned/ppd.conf` to customize the TuneD profiles offered through that interface.
 
-`foomatic-rip` rejects unknown values in `FoomaticRIPCommandLine`,
-`FoomaticRIPCommandLinePDF`, and `FoomaticRIPOptionSetting`. Run
-`foomatic-hash` to scan installed printer drivers and generate the file that
-allows their known values.
+### Secure Boot driver enrollment through GNOME Software (41)
 
-## Desktop application and plugin transitions
+When installing the proprietary graphics driver through GNOME Software with Secure Boot enabled, set the requested password and use it on the next reboot to enroll the generated Machine Owner Key. [Machine Owner Key enrollment](https://docs.fedoraproject.org/en-US/quick-docs/mok-enrollment/)
 
-### GNOME Shell extension dependencies are generated (42)
+### IPU6 cameras in Firefox (41)
 
-Use the `gnome-shell-extension-rpm-macros` generator to derive supported GNOME
-Shell versions from an extension's `metadata.json`. Extension RPMs no longer
-need manually synchronized shell-version dependencies.
+Fedora 41 enables PipeWire camera capture by default in Firefox. This is the supported browser path for IPU6-attached MIPI cameras using libcamera's software image processing.
 
-### Showtime replaces Totem (43)
+### Intel Compute Runtime hardware support (42)
 
-Workstation uses the GTK 4 and Libadwaita-based Showtime application as its
-default video player instead of Totem.
+`intel-compute-runtime` and `intel-igc` drop compute support for older GPUs released before 2020. Check the upstream legacy platform list before upgrading a compute host with older hardware. [Legacy platforms](https://web.archive.org/web/20260203010849/https://github.com/intel/compute-runtime/blob/master/LEGACY_PLATFORMS.md)
 
-### GNOME applications move to Peas 2 (43)
+### ROCm support in Fedora's PyTorch (41-update-2)
 
-Workstation carries `libpeas` version 2. Applications and plugins tied to the
-1.x interfaces must follow the Peas 1-to-2 migration path.
+Fedora 41 integrates ROCm 6.2 with its packaged PyTorch 2.4, enabling GPU workloads on supported hardware with the distribution packages. [Change set](https://fedoraproject.org/wiki/Releases/41/ChangeSet#ROCm_6.2)
 
-### LibreOffice's KF5 integration package is removed (44)
+### FEX on AArch64 (42)
 
-`libreoffice-KF5` is dropped because Fedora KDE and LXQt use Qt 6. Remove
-dependencies on the old Qt 5 integration subpackage.
+Fedora 42 integrates FEX and its root filesystem to run x86 and x86-64 binaries on AArch64, using `muvm` on hosts with 16 KiB pages. The AArch64 KDE image also includes the integration. [Change set](https://fedoraproject.org/wiki/Releases/42/ChangeSet#Integrate_FEX_in_Fedora_Linux)
+
+## Applications, printing, and gaming support
+
+### Cockpit Files replaces Navigator (42)
+
+`cockpit-files` replaces `cockpit-navigator` and puts the File browser under Tools. Creating symlinks still requires another tool.
+
+### LibreOffice drops its Qt 5 integration package (44)
+
+Fedora removes `libreoffice-KF5`, which supplied LibreOffice integration with Qt 5. Update package lists that explicitly install it. [LibreOffice packaging](https://fedoraproject.org/wiki/Changes/Drop_Libreoffice_KF5)
+
+### Foomatic PPD command allowlist (43)
+
+`foomatic-rip` rejects unrecognized values for `FoomaticRIPCommandLine`, `FoomaticRIPCommandLinePDF`, and `FoomaticRIPOptionSetting`. Use `foomatic-hash` to scan installed printer drivers and generate the allowlist file for trusted values. [Printer filter change](https://fedoraproject.org/wiki/Changes/FoomaticRipRejectsUnknownValues)
+
+### NTSYNC recommendations and explicit autoloading
+
+**44:**
+
+Fedora enables the NTSYNC kernel module for selected packages such as Wine and Steam through RPM recommendations. Check module enablement on installs that skip weak dependencies. [NTSYNC change](https://fedoraproject.org/wiki/Changes/NTSYNC-Contained)
+
+**44-ga-release:**
+
+If weak dependencies were skipped, install `ntsync-autoload` and reboot to load the NTSYNC kernel module automatically. [Package installation](https://fedoramagazine.org/announcing-fedora-linux-44/#comment-564991)
+
+```sh
+sudo dnf install ntsync-autoload
+```

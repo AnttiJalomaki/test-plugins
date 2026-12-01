@@ -1,124 +1,105 @@
 # Variants and States
 
-Use this reference for data attributes, ancestor state, negation, device capabilities, validation timing, disclosure content, and CSS-authored variant composition.
+## Negating capabilities and container queries
 
-## Match boolean data attributes directly
+### Negated capability queries (4.0)
 
-Since `4.0.0`, a present boolean data attribute can be targeted without arbitrary-variant brackets.
-
-```html
-<div data-current class="opacity-75 data-current:opacity-100"></div>
-```
-
-Use bracket notation only when matching a value or a selector that the named boolean form does not express.
-
-## Negate states and conditions
-
-The `not-*` variant negates ordinary states as well as media and `@supports` conditions (`4.0.0`).
+`not-hover:` applies outside `:hover` and also applies when `@media not (hover: hover)` matches. For a property-support fallback, `not-supports-hanging-punctuation:` generates `@supports not (hanging-punctuation: var(--tw))`.
 
 ```html
-<div class="not-hover:opacity-75"></div>
-<div class="not-supports-hanging-punctuation:px-4"></div>
+<div class="not-hover:opacity-75 not-supports-hanging-punctuation:px-4">Text</div>
 ```
 
-Keep the positive condition in the variant name after `not-`; do not manually invert the generated selector.
+### Selector expressions in supports variants (2026-11-tailwindcss-release-notes)
 
-## React to an implicit ancestor
+Use `supports-[selector(a:not(.foo))]:flex` to apply `flex` when the browser supports the selector. Tailwind preserves `and`, `or`, and `not` inside the selector expression.
 
-The `in-*` variant responds to a matching ancestor like `group-*`, but the ancestor does not need a `group` class.
+### Negated container queries (4.3.1)
 
-```html
-<div tabindex="0">
-  <span class="opacity-50 in-focus:opacity-100">Visible on ancestor focus</span>
-</div>
-```
-
-Use `group-*` when a named or explicitly marked ancestor boundary is important. Use `in-*` when any matching ancestor should activate the style.
-
-## Style open popovers and disclosures
-
-The `open` variant also targets `:popover-open` (`4.0.0`), so it can style an open popover directly as well as other open elements.
-
-```html
-<div popover class="opacity-0 open:opacity-100">Popover content</div>
-```
-
-## Distinguish primary and available pointers
-
-The `4.1.0` pointing-device variants separate the primary pointer from every available pointer:
-
-| Variant | Matches |
-|---|---|
-| `pointer-fine:` | The primary pointer is precise. |
-| `pointer-coarse:` | The primary pointer is coarse. |
-| `any-pointer-fine:` | At least one connected pointer is precise. |
-| `any-pointer-coarse:` | At least one connected pointer is coarse. |
-
-```html
-<button class="p-2 pointer-coarse:p-4">Select</button>
-```
-
-A mouse-driven laptop with a touchscreen can match both `pointer-fine:` and `any-pointer-coarse:`. Choose based on whether the primary interaction or any possible interaction should control the design.
-
-## Target the details content box
-
-`details-content:` styles the content container created by a `<details>` element instead of merely selecting its child elements (`4.1.0`).
-
-```html
-<details class="details-content:mt-3">
-  <summary>Question</summary>
-  <div>Answer</div>
-</details>
-```
-
-## Adapt to inverted colors
-
-`inverted-colors:` applies styles when the operating system uses an inverted color scheme. It is useful for removing or changing visual effects that invert poorly (`4.1.0`).
-
-```html
-<div class="shadow-xl inverted-colors:shadow-none">...</div>
-```
-
-## Supply a no-JavaScript fallback
-
-`noscript:` applies CSS while JavaScript is disabled without requiring a `<noscript>` wrapper (`4.1.0`).
-
-```html
-<div class="hidden noscript:block">Please enable JavaScript.</div>
-```
-
-Use it for presentation changes; preserve semantic fallback content and server behavior independently.
-
-## Delay validation styling until interaction
-
-`user-valid:` and `user-invalid:` style controls after user interaction, avoiding the initial error appearance that `:invalid` can produce on untouched required fields (`4.1.0`).
-
-```html
-<input
-  required
-  class="border user-valid:border-green-500 user-invalid:border-red-500"
-/>
-```
-
-These variants control timing, not the browser's validity rules. Keep labels, messages, and programmatic error state accessible.
-
-## Stack or branch variants in authored CSS
-
-Inside CSS, the `4.3.0` variant syntax distinguishes stacked conditions from alternatives:
-
-- `@variant hover:focus` stacks variants and requires both conditions.
-- `@variant hover, focus` applies one declaration block to either condition.
+`not-*` can negate container queries, including `style()` queries. With this variant, `not-compact:p-4` applies when the container query for `--density: compact` is false.
 
 ```css
-.button {
-  @variant hover:focus {
-    background: var(--color-sky-600);
-  }
+@custom-variant compact (@container style(--density: compact));
+```
 
-  @variant active, disabled {
-    opacity: 50%;
+## Composing and scoping variants
+
+### Variants inside custom variants (4.2.0)
+
+Use `@variant` inside a block-form `@custom-variant` to reuse an existing variant. This definition makes `hocus:underline` apply on hover or focus.
+
+```css
+@custom-variant hocus {
+  @variant hover {
+    @slot;
+  }
+  @variant focus {
+    @slot;
   }
 }
 ```
 
-Use a colon for conjunction and a comma for alternatives; they are not interchangeable.
+### Stacked and comma-separated `@variant` rules (4.3.0)
+
+In CSS, `@variant hover:focus` requires both variants to match. `@variant hover, focus` applies the declarations for each variant independently.
+
+```css
+.menu-link {
+  @variant hover:focus { color: rebeccapurple; }
+  @variant hover, focus { text-decoration: underline; }
+}
+```
+
+### Scoped variants (2026-11-tailwindcss-release-notes)
+
+A custom variant with `@scope` wraps its generated utility rules in the scope. Tailwind preserves nested scope boundaries and wraps declarations directly inside a scope in `:where(:scope)`.
+
+```css
+@custom-variant in-card {
+  @scope (.card) {
+    @slot;
+  }
+}
+```
+
+Use `in-card:flex` to apply `flex` within the card scope.
+
+## Using variants in plugin base styles
+
+### Variants in plugin base styles (4.3.1)
+
+Use `@variant` in a plugin's `addBase()` styles to apply a Tailwind variant to a base selector.
+
+```js
+import plugin from "tailwindcss/plugin"
+
+export default plugin(({ addBase }) => {
+  addBase({
+    h1: {
+      "@variant print": { fontSize: "16pt" },
+    },
+  })
+})
+```
+
+### Custom variants declared after plugin base styles (4.3.2)
+
+An `@variant` in a plugin's `addBase()` styles can use a custom variant declared later in the stylesheet.
+
+```css
+@import "tailwindcss";
+@plugin "./headings.js";
+@custom-variant compact (&:where(.compact *));
+```
+
+```js
+import plugin from "tailwindcss/plugin"
+
+export default plugin(({ addBase }) => {
+  addBase({
+    h2: {
+      "@variant compact": { fontWeight: "600" },
+    },
+  })
+})
+```

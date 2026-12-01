@@ -2,17 +2,32 @@
   "patch": "dbt-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T00:12:18Z",
+  "built_at": "2026-12-01T02:30:41Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
+    "1.9": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "1.9-guides": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
     "1.9.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.9.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.10": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -27,6 +42,16 @@
       "codex": "gaps",
       "build": "included"
     },
+    "1.10.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.11": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "1.11-udfs": {
       "kind": "versioned",
       "codex": "gaps",
@@ -37,12 +62,62 @@
       "codex": "gaps",
       "build": "included"
     },
+    "1.11.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.12": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "1.12.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
+    "1.12.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "1.12.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "behavior-changes": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "microbatch": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "snapshot-hard-deletes": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "udfs": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-dbt-labs-dbt-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-dbt-labs-dbt-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-dbt-labs-dbt-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

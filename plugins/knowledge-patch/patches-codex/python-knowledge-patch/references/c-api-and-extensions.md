@@ -1,197 +1,206 @@
 # C API and extensions
 
-## Extension structure, layout, and ownership
+## Building extensions and selecting an ABI
 
-### ctypes metaclasses and alignment
+### Building free-threaded Windows extensions (3.13.0)
 
-Projects subclassing ctypes internal metaclasses must move setup performed after
-`super().__new__()` into `__init__` and create classes by calling the metaclass
-rather than its `__new__` directly. `ctypes.Structure` adds `_align_` for
-explicit packed-memory alignment.
+When compiling against a standard Windows installation of free-threaded CPython 3.13, pass `/DPy_GIL_DISABLED` to MSVC so `Python.h` exposes the matching configuration.
 
-Python 3.14 adds `Structure._layout_` to choose a nondefault ABI, and platform
-bit-field layouts no longer overlap. Depending on `_pack_` alone for MSVC
-layout outside Windows is deprecated. `memoryview_at()` exposes pointer-backed
-memory without copying, and public `CField` metadata supports layout inspection.
+### Windows extension linking (3.14.0)
 
-### Reference ownership (`whatsnew-3.13`)
+Define `Py_NO_LINK_LIB` before including `Python.h` to disable the Windows header's automatic `python3*.lib` linking directives when supplying the import library explicitly.
 
-`PyModule_Add()` always steals its value reference, including on failure.
-`PyDict_GetItemRef()`, `PyList_GetItemRef()`, `PyImport_AddModuleRef()`, and
-`PyWeakref_GetRef()` return strong rather than borrowed references; callers own
-and must release them.
+### Stable ABI for free-threaded extensions (3.15.0b3)
 
-### Lookups that preserve errors
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-`PyObject_HasAttrWithError()` and `PyMapping_HasKeyWithError()`, including their
-string variants, return `-1` on error rather than clearing it. The older
-error-suppressing lookup helpers report suppressed failures through
-`sys.unraisablehook()`.
+Python 3.15 introduces the `abi3t` stable ABI for free-threaded builds. On non-Windows free-threaded builds, using `Py_LIMITED_API` no longer requires separately defining `Py_GIL_DISABLED`.
 
-### Direct source migrations
+### Targeting the free-threaded Stable ABI (whatsnew-3.15)
 
-`Python.h` no longer supplies `<ieeefp.h>`, `<time.h>`, `<sys/select.h>`,
-`<sys/time.h>`, or, on Windows, `<stddef.h>` transitively. Include each owning
-header directly. Replace removed `Py_TRASHCAN_SAFE_BEGIN` and `END` with
-`Py_TRASHCAN_BEGIN(object, deallocator)` and `Py_TRASHCAN_END`.
+To target `abi3t` directly, set `Py_TARGET_ABI3T`, use a `PyModExport_*` entry point, and migrate extension instance storage to the type-data API using a negative `basicsize` and `PyObject_GetTypeData()`. Build a separate `cp315t` extension if the extension or its build tooling cannot target `abi3t`.
 
-Python 3.14 `Py_DECREF()` protects against deallocation stack overflow, so
-third-party extension objects no longer need the trashcan mechanism. The `k`
-and `K` `PyArg_Parse()` formats accept `__index__()`, and `Py_BuildValue()` adds
-`p` to convert a C integer to `bool`.
+### Stable ABI extension filenames (changelog-3-15)
 
-## Free-threading and synchronization
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-### Declaring no-GIL support
+CPython recognizes stable ABI extension filenames that include a multiarch tuple, such as `foo.abi3-x86-64-linux-gnu.so`. On Windows, standard builds with the GIL can also load extensions linked to `python3t.dll`.
 
-Multi-phase extensions declare support with `Py_mod_gil`; single-phase
-extensions use `PyUnstable_Module_SetGIL()`. Importing an undeclared extension
-normally re-enables the GIL unless it was explicitly forced off. Installing
-extension packages into a free-threaded build requires pip 24.1 or newer.
+### Additional Stable and Limited API functions (changelog-3-15)
 
-Windows build backends targeting free-threaded extensions must define
-`Py_GIL_DISABLED` themselves.
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-### Dictionary iteration
+The Stable ABI now includes `PyCriticalSection` and its related functions, plus `Py_SIZE()`, `Py_IS_TYPE()`, and `Py_SET_SIZE()`. The integer digit APIs, including `PyLong_Export()` and the `PyLongWriter` functions, are available in the Limited API.
 
-`PyDict_Next()` does not lock a dictionary in free-threaded builds. Hold one
-critical section around the entire iteration rather than locking each step.
+### Fast sequence macros in the Limited API (whatsnew-3.14)
 
-### Safe uniqueness checks
+The Limited API drops `PySequence_Fast_GET_SIZE`, `PySequence_Fast_GET_ITEM`, and `PySequence_Fast_ITEMS`. Use public sequence operations such as `PySequence_Size()` and `PySequence_GetItem()`, and account for the new reference returned by `PySequence_GetItem()`.
 
-In Limited API 3.14, `Py_TYPE()` and `Py_REFCNT()` become opaque calls and the
-broken `PySequence_Fast_GET_*` macros disappear. Borrowed operand-stack
-references make `Py_REFCNT(obj) == 1` unsafe for uniqueness. Use the applicable
-`PyUnstable_Object_Is*Referenced()` helper.
+## Exporting modules and defining types
 
-## Public construction and iteration APIs
+### Slot-based C extension exports (3.15.0b3)
 
-### Unambiguous iteration and integer interchange
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-`PyIter_NextItem()` replaces the ambiguous end/error result of `PyIter_Next()`.
-Fixed-width `PyLong_As*` and `PyLong_From*` functions, plus `PyLong_Export()`
-and `PyLongWriter_*()`, provide native integer interchange without private
-representation access.
+Extensions can expose a `PyModExport_<modulename>` entry point using `PyMODEXPORT_FUNC`. Include the mandatory `Py_mod_abi` slot when using this export hook or constructing a module with `PyModule_FromSlotsAndSpec()`.
 
-### Unicode and type construction
+### Qualified names for single-phase C submodules (2026-10-python-release-notes-1)
 
-`PyUnicodeWriter` is a public incremental string builder. `PyType_Freeze()`
-makes a type immutable, and `Py_tp_token` with `PyType_GetBaseByToken()`
-identifies extension-defined bases without brittle pointer comparisons.
+`PyImport_CreateModuleFromInitfunc()` now sets the package context while invoking the init function. A single-phase extension submodule defined with its short name receives the fully qualified name from the spec.
 
-### Public bytes construction
+### Slot-defined C types (whatsnew-3.15)
 
-Python 3.15 `PyBytesWriter` creates, grows, resizes, writes, formats, finishes,
-or discards incremental `bytes`. `PyBytes_FromStringAndSize(NULL, len)` and
-`_PyBytes_Resize()` are soft-deprecated in its favor.
+Use `PyType_FromSlots()` with `PySlot` entries such as `Py_tp_name` and a `PySlot_END` terminator. `Py_tp_bases` and `Py_tp_base` each accept a type or tuple of types, and `Py_tp_bases` takes precedence when both are supplied.
 
-### Unified definition slots and exports
+### Accessing static type dictionaries from C (3.13.0)
 
-`PySlot` and `PyType_FromSlots()` unify type and module definitions, including
-nested slots, explicit name, size, flags, metaclass, and module slots, and typed
-convenience macros. `PyModule_FromSlotsAndSpec()` and `PyModExport_*` consume the
-same structure. Older `PyType_FromSpec*()` and `PyModule_FromDefAndSpec*()`
-constructors are soft-deprecated.
+Use `PyType_GetDict(type)` to look up a type’s internal dictionary. Static built-in types now keep `tp_dict` set to `NULL`.
 
-### Additional public APIs
+### Garbage collection in C extension types (whatsnew-3.15)
 
-Python 3.15 adds APIs to parse `METH_FASTCALL` arrays, create and recognize
-`frozendict`, access `sys` attributes without `PySys_GetObject()`, declare and
-check module ABI compatibility, and use `PyCriticalSection` through the Stable
-ABI. Dedicated `*_DuringGC()` accessors are safe from `tp_traverse` handlers.
+Types that set `Py_TPFLAGS_MANAGED_DICT` or `Py_TPFLAGS_MANAGED_WEAKREF` must also set `Py_TPFLAGS_HAVE_GC`. Use the `_DuringGC` accessors, such as `PyObject_GetTypeData_DuringGC()` and `PyType_GetModuleState_DuringGC()`, when accessing type data or module state in `tp_traverse`.
 
-In 3.15.0b3, `PyDict_SetDefaultRef()` joins the Stable ABI and
-`PyObject_CallFinalizerFromDealloc()` joins the Limited API.
-`PyMutex_IsLocked()` is public, and Windows
-`PyThread_acquire_lock_timed()` honors its interrupt flag.
+## Managing references and dictionary access
 
-## Embedding and interpreter lifecycle
+### Dictionary defaults with strong references (3.13.0)
 
-### ABI-flexible configuration
+`PyDict_SetDefaultRef(dict, key, fallback, &value)` returns `1` for an existing key and `0` for a new entry, with a strong reference in `value` in either case. A return of `-1` indicates an error.
 
-Opaque `PyInitConfig` configures initialization without coupling embedders to C
-structure layouts, including adding built-in modules with
-`PyInitConfig_AddModule()`. `PyConfig_Get()`, `PyConfig_Set()`, and related APIs
-inspect or change the active runtime configuration.
+### Module attribute ownership in C (3.13.0)
 
-### Interned strings across reinitialization
+`PyModule_Add(module, name, value)` consumes the caller’s reference to `value` even when the call fails.
 
-`Py_Finalize()` deletes all interned strings in Python 3.14. An embedder that
-later calls `Py_Initialize()` must release extension-held interned references
-during shutdown or risk use-after-free.
+### Free-threaded C dictionary iteration (3.14.0)
 
-### Finalization-safe interpreter access
+Hold a dictionary's critical section from `Py_BEGIN_CRITICAL_SECTION(dict)` through `Py_END_CRITICAL_SECTION()` around the entire `PyDict_Next()` loop on a free-threaded build. Acquire strong references to keys or values before releasing the section if they need to outlive it.
 
-Python 3.15 interpreter guards, interpreter views, and attach/detach APIs let
-native threads use interpreters that can be finalizing or concurrently deleted.
-The `PyGILState` family is soft-deprecated without a removal plan and should not
-be expanded in new code.
+### Object uniqueness checks in C (whatsnew-3.14)
 
-### Embedding lifecycle semantics
+On free-threaded builds, use `PyUnstable_Object_IsUniquelyReferenced()` in place of `Py_REFCNT(obj) == 1` to test for a unique reference. When checking whether an incoming Python argument is a unique temporary on the interpreter stack, use `PyUnstable_Object_IsUniqueReferencedTemporary()`.
 
-In Python 3.15.0b3, `Py_IsInitialized()` stays false until initialization,
-including `site` import, is complete. `Py_RunMain()` returns an exit code rather
-than calling `Py_Exit()`. `PyConfig_Set()` synchronizes legacy global flags and
-replaces `sys.flags` rather than mutating the existing object.
+### Deferred reference counting (3.15.0b3)
 
-## Stable ABI and module compatibility
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-### Free-threaded Stable ABI
+`PyUnstable_Object_EnableDeferredRefcount()` returns `0` for an object outside garbage collector tracking. Check its return value before assuming deferred reference counting is active.
 
-Python 3.15 extensions can target `abi3t`, normally through a build backend or
-directly with `Py_TARGET_ABI3T`. Unsupported surfaces still require separate
-`abi3` and `cp315t` builds. `abi3t` code uses opaque type data and the
-`PyModExport_*` hook instead of a traditional `PyInit_*` entry point.
+## Accessing frame locals and checking lookup errors
 
-### Module ABI enforcement
+### Frame locals in C extensions (whatsnew-3.13)
 
-In Python 3.15.0b3, `Py_mod_abi` is mandatory for modules built from slot arrays
-or `PyModExport_*`. Importing a non-free-threaded extension into a free-threaded
-interpreter raises an exception. On non-Windows free-threaded builds,
-`Py_LIMITED_API` no longer also requires `Py_GIL_DISABLED`.
+In optimized scopes, `PyFrame_GetLocals(frame)` now returns a write-through proxy. Use `PyEval_GetFrameLocals()` for a snapshot of the current optimized frame, and remove calls to `PyFrame_FastToLocals()`, `PyFrame_FastToLocalsWithError()`, or `PyFrame_LocalsToFast()`, which now have no effect.
 
-## Invariants, hooks, and events
+### Checking C attribute and mapping lookup failures (whatsnew-3.13)
 
-### Allocation and monitoring hooks
+Legacy C helpers such as `PyObject_HasAttr()` and `PyMapping_HasKey()` now report suppressed exceptions through `sys.unraisablehook()`. Use `PyObject_HasAttrWithError()` or `PyMapping_HasKeyWithError()` to handle the error in the caller, checking for `-1` before using the `0` or `1` result.
 
-`PyRefTracer_SetTracer()` and `PyRefTracer_GetTracer()` let native tools observe
-object creation and destruction. Extensions can fire `sys.monitoring` events
-through a C API.
+## Working with buffers and writers
 
-### Managed state and datetime
+### Buffer flags for C extensions (3.13.0)
 
-Python 3.15 types using managed dictionaries or weak references must also set
-`Py_TPFLAGS_HAVE_GC`. `PyDateTime_IMPORT` is thread-safe; call it rather than
-testing `PyDateTimeAPI` directly.
+`PyObject_GetBuffer()` and `PyBuffer_FillInfo()` raise `SystemError` for `PyBUF_READ` and `PyBUF_WRITE`. Reserve those flags for memoryview APIs and use `PyBUF_WRITABLE` when requesting a writable buffer.
 
-### Watchers and signals
+### Building bytes in C (3.15.0b3)
 
-In Python 3.15.0b3, type watchers are notified when watched heap types are
-deallocated, and function watchers add
-`PyFunction_PYFUNC_EVENT_MODIFY_QUALNAME`. `PyErr_CheckSignals()` raises an
-exception scheduled through `PyThreadState_SetAsyncExc()`.
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-## Removed and deprecated C APIs
+Create a `PyBytesWriter` with `PyBytesWriter_Create()`, append with `PyBytesWriter_WriteBytes()`, and produce a `bytes` object with `PyBytesWriter_Finish()`. If you abandon the write before finishing, release the writer with `PyBytesWriter_Discard()`.
 
-### Replacements for removed APIs
+### C bytes writer allocation failures (2026-10-python-release-notes-1)
 
-Removed Unicode encode/decode helpers migrate to `PyCodec_Encode()` and
-`PyCodec_Decode()`. Removed weak-reference accessors migrate to
-`PyWeakref_GetRef()`, and `PyImport_ImportModuleNoBlock()` becomes
-`PyImport_ImportModule()`. Removed `Py_Get*()` initialization queries become
-the corresponding `PyConfig_Get()` keys.
+`PyBytesWriter_Resize()` preserves the writer's previous state if allocation fails.
 
-### Argument, representation, and portability migrations
+### Public Unicode writer in C (whatsnew-3.14)
 
-Out-of-range unsigned values accepted by `PyArg_ParseTuple()` formats are
-deprecated. Replace direct `PyComplexObject.cval` access with conversion
-functions, and private identifier-caching helpers with an interned string in
-module state. Legacy portability macros for alignment, integer types and
-limits, varargs, infinity, and long-double constants are deprecated in favor of
-C99 or C11 facilities.
+Migrate `_PyUnicodeWriter_Init()` to `PyUnicodeWriter_Create()` and `_PyUnicodeWriter_Dealloc()` to `PyUnicodeWriter_Discard()`. Append with public functions such as `PyUnicodeWriter_WriteStr()` and produce the `str` with `PyUnicodeWriter_Finish()`.
 
-### Additional 3.15.0b3 migrations
+### C file handles from Python paths (3.14.0)
 
-`PyConfig.bytes_warning` is deprecated for removal in 3.17,
-`PySys_ResetWarnOptions()` is removed, and nullable `PyArg_Parse()` arguments
-are unsupported.
+Open a C stream from a Python path object with `Py_fopen(path, mode)`, which sets a Python exception on failure. Pair it with `Py_fclose()` so the stream is closed by the matching runtime on Windows.
+
+## Parsing arguments and converting numbers
+
+### Keyword arrays for C and C++ argument parsers (whatsnew-3.13)
+
+`PyArg_ParseTupleAndKeywords()` and `PyArg_VaParseTupleAndKeywords()` now take `char *const *` in C and `const char *const *` in C++. In C++ a declaration such as `static const char *const keywords[] = {"value", nullptr};` now works without a cast.
+
+### C argument parsing (3.14.0)
+
+The `k` and `K` formats in `PyArg_Parse()` now accept objects implementing `__index__()`. Pass a tuple to a grouped `(items)` format when its members yield borrowed references or buffers, since other sequence types are deprecated in that case.
+
+### Parsing fast-call arguments from C (whatsnew-3.15)
+
+`PyArg_ParseArray()` and `PyArg_ParseArrayAndKeywords()` parse arguments from the array used by `METH_FASTCALL`.
+
+### Index conversion for C native-byte integers (3.14.0)
+
+Pass `Py_ASNATIVEBYTES_ALLOW_INDEX` to `PyLong_AsNativeBytes()` when the caller should accept an object that converts to an integer through `__index__()`. The default flags require an integer object.
+
+### Importing and exporting integer digits from C (whatsnew-3.14)
+
+Use `PyLong_GetNativeLayout()` to obtain the digit layout, `PyLong_Export()` to export an integer, and `PyLong_FreeExport()` to release the export. For the reverse direction, write digits through `PyLongWriter_Create()` and finish with `PyLongWriter_Finish()`, or use `PyLongWriter_Discard()` to abandon the conversion.
+
+### Float packing failure in C (changelog-3-15)
+
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+
+Check `PyFloat_Pack8()` and the `PyFloat_Unpack*()` functions for errors. For unpacking, use `PyErr_Occurred()` to distinguish a failure from the valid result `-1.0`.
+
+## Embedding, configuration, and finalization
+
+### Embedding configuration API (3.14.0)
+
+Create a `PyInitConfig` with `PyInitConfig_Create()`, set named options with `PyInitConfig_SetInt()`, `PyInitConfig_SetStr()` or `PyInitConfig_SetStrList()`, then call `Py_InitializeFromInitConfig()`. Read failures with `PyInitConfig_GetError()` before freeing the configuration with `PyInitConfig_Free()`. An initialized interpreter exposes configuration through `PyConfig_Get()` and `PyConfig_Set()`.
+
+### Legacy globals in embedding configuration (changelog-3-15)
+
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+
+`PyConfig_Set()` also updates corresponding global configuration variables. For example, setting `"inspect"` updates `Py_InspectFlag`.
+
+### Replacing removed C initialization getters (whatsnew-3.15)
+
+Use `PyConfig_Get("module_search_paths")` for `Py_GetPath()` and `PyConfig_Get("executable")` for `Py_GetProgramFullPath()` or `Py_GetProgramName()`. Replace `Py_GetPrefix()` and `Py_GetExecPrefix()` with `base_prefix` and `base_exec_prefix` lookups (`prefix` and `exec_prefix` for virtual environments), and replace `Py_GetPythonHome()` with a `home` lookup.
+
+### C interpreter initialization status (3.15.0b3)
+
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+
+`Py_IsInitialized()` becomes true only after initialization finishes, including the import of `site`. Startup callbacks can run while it still returns false.
+
+### Exit status from embedded execution (changelog-3-15)
+
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+
+`Py_RunMain()` now returns an exit status to the embedder when running a script, command, or REPL. Use that result to decide the host process's exit status.
+
+### Finalization-safe C interpreter access (whatsnew-3.15)
+
+Interpreter guards prevent finalization while held, and interpreter views let native code access an interpreter safely when it might be finalizing or deleted. New thread-state attachment APIs provide finalization protection, and the `PyGILState_*` family is soft-deprecated.
+
+## Defining ctypes types and accessing memory
+
+### Initialization of ctypes metaclasses (whatsnew-3.13)
+
+For subclasses of ctypes’ internal metaclasses, move setup that depends on ctypes initialization from after `super().__new__()` into `__init__()` after `super().__init__()`. Call the metaclass itself when constructing a class so both hooks run.
+
+### Explicit ctypes structure layout (3.14.0)
+
+On non-Windows platforms, using `_pack_` alone to request the Microsoft layout is deprecated. Set `_layout_ = "ms"` before assigning `_fields_` when the structure must match the Microsoft ABI.
+
+### Forward declarations for ctypes pointers (whatsnew-3.14)
+
+Passing a string to `ctypes.POINTER()` is deprecated. Define the structure first, then assign `_fields_` using the class itself for any self-referential pointer.
+
+```python
+import ctypes
+
+class Node(ctypes.Structure):
+    pass
+
+Node._fields_ = [("next", ctypes.POINTER(Node))]
+```
+
+### Views over ctypes pointers (whatsnew-3.14)
+
+Use `ctypes.memoryview_at(ptr, size)` to access an existing C buffer through a zero-copy view. Keep the pointed-to storage alive for as long as the view is in use.

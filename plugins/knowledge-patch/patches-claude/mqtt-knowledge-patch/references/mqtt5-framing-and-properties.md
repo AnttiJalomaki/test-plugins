@@ -1,122 +1,74 @@
 # MQTT 5 Framing and Properties
 
-Use this reference when implementing MQTT 5 Variable Byte Integers, property
-sets, connection defaults, and failure-code validation.
+## Packet framing
 
-## Canonical Variable Byte Integers
+### Variable Byte Integer encodings must be minimal
 
-Remaining Length, Property Length, Property Identifiers, and Subscription
-Identifiers use base-128 Variable Byte Integers. The low seven-bit group comes
-first and bit seven indicates continuation. The range is `0..268435455` in at
-most four bytes.
-
-Encoding must use the fewest bytes. Thus `128` is `80 01`; `80 00` is illegal.
+Variable Byte Integers MUST use the fewest bytes that encode the value. Apply the check to Remaining Length, Property Length, Property Identifiers, and Subscription Identifier values [MQTT-1.5.5-1, §§2.1.4, 2.2.2, Table 2-4].
 
 ```text
-00..7F             0..127
-80 01..FF 7F       128..16,383
-80 80 01..FF FF 7F 16,384..2,097,151
-80 80 80 01..FF FF FF 7F
-                    2,097,152..268,435,455
+00       # Canonical encoding of zero
+80 00    # Overlong encoding of zero
 ```
 
-## Property set encoding
+### Invalid fixed-header flags
 
-A set is `property_length:VBI` followed by zero or more
-`property_id:VBI | typed_value` entries. Encode an empty set as Property Length
-zero. Identifier ordering has no significance. An identifier illegal for its
-packet or a wrongly typed value makes the packet Malformed. MQTT 5 identifiers
-fit in one byte but remain VBI fields.
+Reserved fixed-header flags MUST have the values assigned to their packet type. A mismatch is a Malformed Packet (`0x81`) [MQTT-2.1.3-1, §2.1.3, Table 2-6].
+
+### Compact acknowledgements with an explicit Reason Code
+
+For PUBACK, PUBREC, PUBREL, and PUBCOMP, Remaining Length `2` means implicit success, and `3` means an explicit Reason Code with an omitted zero Property Length. DISCONNECT uses Remaining Length `0` for implicit normal disconnection and `1` for an explicit Reason Code with an omitted zero Property Length (§§3.4.2–3.7.2, 3.14.2).
 
 ```text
-Hex  Property                          Type       Legal packet / set
-01   Payload Format Indicator          Byte       PUBLISH, Will
-02   Message Expiry Interval           U32        PUBLISH, Will
-03   Content Type                      UTF-8      PUBLISH, Will
-08   Response Topic                    UTF-8      PUBLISH, Will
-09   Correlation Data                  Binary     PUBLISH, Will
-0B   Subscription Identifier           VBI        PUBLISH, SUBSCRIBE
-11   Session Expiry Interval           U32        CONNECT, CONNACK, DISCONNECT
-12   Assigned Client Identifier        UTF-8      CONNACK
-13   Server Keep Alive                 U16        CONNACK
-15   Authentication Method             UTF-8      CONNECT, CONNACK, AUTH
-16   Authentication Data               Binary     CONNECT, CONNACK, AUTH
-17   Request Problem Information       Byte       CONNECT
-18   Will Delay Interval               U32        Will
-19   Request Response Information      Byte       CONNECT
-1A   Response Information              UTF-8      CONNACK
-1C   Server Reference                  UTF-8      CONNACK, DISCONNECT
-1F   Reason String                     UTF-8      CONNACK, PUBACK, PUBREC,
-                                                  PUBREL, PUBCOMP, SUBACK,
-                                                  UNSUBACK, DISCONNECT, AUTH
-21   Receive Maximum                   U16        CONNECT, CONNACK
-22   Topic Alias Maximum               U16        CONNECT, CONNACK
-23   Topic Alias                       U16        PUBLISH
-24   Maximum QoS                       Byte       CONNACK
-25   Retain Available                  Byte       CONNACK
-26   User Property                     UTF-8 pair every property packet, Will
-27   Maximum Packet Size               U32        CONNECT, CONNACK
-28   Wildcard Subscription Available   Byte       CONNACK
-29   Subscription Identifier Available Byte       CONNACK
-2A   Shared Subscription Available     Byte       CONNACK
+40 02 00 2A       # PUBACK, Packet Identifier 42, implicit success
+40 03 00 2A 10    # Server PUBACK, Packet Identifier 42, no matching subscribers
+E0 01 04          # Client DISCONNECT with Will Message
 ```
 
-Examples:
+## Property encoding and diagnostics
+
+### Property placement and wire types
+
+A property identifier disallowed in its packet or property block, or a value with the wrong wire type, makes the packet malformed. Report `0x81` in CONNACK or DISCONNECT as applicable under the error-handling rules (§2.2.2.2, Table 2-4).
+
+### Response Topic and Correlation Data in Will Properties
+
+A Will can carry Response Topic (`0x08`, UTF-8 Encoded String) and Correlation Data (`0x09`, Binary Data). Encode them in the Will Properties block in the CONNECT payload (§2.2.2, Table 2-4).
 
 ```text
-no properties:         00
-User Property k=v:     07 26 00 01 6B 00 01 76
+08 08 00 01 72 09 00 01 00    # Will Properties length 8, topic "r", correlation byte 0x00
 ```
 
-## Omission defaults
+### Reason String packet scope
 
-Defaults differ by property:
+Reason String (`0x1F`) is a UTF-8 Encoded String valid on CONNACK, PUBACK, PUBREC, PUBREL, PUBCOMP, SUBACK, UNSUBACK, DISCONNECT, and AUTH (Table 2-4).
 
-```text
-CONNECT absent:
-  Session Expiry=0
-  Receive Maximum=65535
-  Topic Alias Maximum=0
-  no additional Maximum Packet Size
-  Request Response Information=0
-  Request Problem Information=1
+### Request Problem Information exceptions
 
-CONNACK absent:
-  Session Expiry=CONNECT value
-  Receive Maximum=65535
-  Maximum QoS=2
-  Topic Alias Maximum=0
-  no additional Maximum Packet Size
-  Retain Available=1
-  Wildcard Subscription Available=1
-  Subscription Identifier Available=1
-  Shared Subscription Available=1
-  Server Keep Alive=CONNECT Keep Alive
-```
+With CONNECT Request Problem Information set to `0`, the Server MUST omit Reason String and User Properties from packets other than PUBLISH, CONNACK, and DISCONNECT, where the normal property rules still apply. If the Client receives either property on another packet, it uses DISCONNECT `0x82` under §4.13 [MQTT-3.1.2-29, §3.1.2.11.7].
 
-## Failure Reason Code scopes
+## Reason Code scopes
 
-```text
-80 Unspecified error              CONNACK PUBACK PUBREC SUBACK UNSUBACK DISCONNECT
-81 Malformed Packet               CONNACK DISCONNECT
-82 Protocol Error                 CONNACK DISCONNECT
-83 Implementation specific error CONNACK PUBACK PUBREC SUBACK UNSUBACK DISCONNECT
-84 Unsupported Protocol Version   CONNACK
-85 Client Identifier not valid    CONNACK
-86 Bad User Name or Password      CONNACK
-88 Server unavailable             CONNACK
-89 Server busy                    CONNACK DISCONNECT
-8A Banned                         CONNACK
-8B Server shutting down           DISCONNECT
-8D Keep Alive timeout             DISCONNECT
-8F Topic Filter invalid           SUBACK UNSUBACK DISCONNECT
-90 Topic Name invalid             CONNACK PUBACK PUBREC DISCONNECT
-96 Message rate too high          DISCONNECT
-97 Quota exceeded                 CONNACK PUBACK PUBREC SUBACK DISCONNECT
-98 Administrative action         DISCONNECT
-9F Connection rate exceeded       CONNACK DISCONNECT
-A0 Maximum connect time           DISCONNECT
-```
+### Packet Identifier Reason Codes
 
-Validate the receiving packet's allowed set; a known numeric value is not
-automatically legal everywhere.
+Packet Identifier in use (`0x91`) is valid on PUBACK, PUBREC, SUBACK, and UNSUBACK. Packet Identifier not found (`0x92`) is valid on PUBREL and PUBCOMP (Table 2-6).
+
+### Topic and payload Reason Codes
+
+Topic Filter invalid (`0x8F`) is valid on SUBACK, UNSUBACK, and DISCONNECT. Topic Name invalid (`0x90`) and Payload format invalid (`0x99`) are valid on CONNACK, PUBACK, PUBREC, and DISCONNECT (Table 2-6).
+
+### Quota and rate Reason Codes
+
+Quota exceeded (`0x97`) is valid on CONNACK, PUBACK, PUBREC, SUBACK, and DISCONNECT. Message rate too high (`0x96`) is valid only on DISCONNECT, and Connection rate exceeded (`0x9F`) is valid on CONNACK and DISCONNECT (Table 2-6).
+
+### Server availability Reason Codes
+
+Server unavailable (`0x88`) is valid only on CONNACK, Server busy (`0x89`) is valid on CONNACK and DISCONNECT, and Server shutting down (`0x8B`) is valid only on DISCONNECT (Table 2-6).
+
+### Topic Alias error codes
+
+A PUBLISH with alias zero or above the advertised Topic Alias Maximum uses DISCONNECT `0x94` (Topic Alias invalid). An in-range alias with no mapping and an empty Topic Name uses DISCONNECT `0x82` (Protocol Error) (§3.3.4).
+
+### Authorization failures in DISCONNECT
+
+The `0x87` (Not authorized) DISCONNECT Reason Code is reserved for the Server (Table 3-10).

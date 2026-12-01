@@ -1,11 +1,12 @@
 # API migrations
 
-## Configuration after the v0.11 removals
+Source batches: `llamaindex-v0.11-v0.12-api`, `2026-09-llamaindex-python-release-notes`, `2026-11-llamaindex-python-release-notes`.
 
-`ServiceContext` and `LLMPredictor` are removed. Use `Settings` for shared
-process defaults, or pass LLM, embedding, and transformation objects directly
-to the component that owns them. Direct injection is safer when multiple
-configurations coexist in one process.
+## Configure components and update custom models
+
+### v0.11 removes `ServiceContext` and `LLMPredictor`
+
+`ServiceContext.from_defaults()` raises an error in v0.11. Assign the LLM instance itself to `Settings.llm` for a process default, or pass the LLM and embedding instances directly to components that need their own configuration.
 
 ```python
 from llama_index.core import Settings
@@ -14,58 +15,53 @@ Settings.llm = llm
 Settings.embed_model = embed_model
 ```
 
-Core officially uses Pydantic v2. Audit custom readers, nodes, output parsers,
-tools, models, validators, serialization code, and integrations that depend on
-v1 behavior instead of assuming a configuration-only migration.
+### v0.11 adopts Pydantic v2
 
-## Coordinated v0.12 dependency upgrade
+Core moves to Pydantic v2. Check custom components and event models for Pydantic v1 validator and serialization APIs, and verify that integrations support v2.
 
-Every `llama-index-*` package received a release bump for this transition, but
-integration distributions retain independent version numbers and core
-constraints. Do not upgrade core alone, and do not force every distribution to
-`0.12.0`. Resolve a coherent environment, run integration tests, and preserve
-the resulting lockfile.
+## Remove deprecated integrations
 
-```python
-from importlib.metadata import version
+### IPEX integrations removed
 
-core_version = version("llama-index-core")
-starter_version = version("llama-index")
-```
+Core 0.14.25 removes the deprecated `ipex-llm` and `optimum-intel` IPEX integrations. Migrate code that uses either integration before upgrading.
 
-Python 3.8 is no longer supported by the v0.12 family. Selected newer packages
-may set a higher floor, so use their installed or index metadata as the source
-of truth.
+## Resolve application and integration dependencies
 
-## Workflow migration boundary
+### Integrations upgrade alongside core
 
-Current workflow agents come from `llama_index.core.agent.workflow` and execute
-through asynchronous handlers and events.
+The v0.11 and v0.12 releases both bumped the `llama-index-*` packages alongside core. Resolve the upgrade for all installed distributions together because each integration has its own version and core constraints.
 
-```python
-from llama_index.core.agent.workflow import (
-    AgentWorkflow,
-    FunctionAgent,
-    ReActAgent,
-)
-```
+### v0.11 makes `pandas` optional
 
-Legacy provider-specific agents and runner/worker examples are stale. Current
-conversation-memory guidance favors `Memory`; `ChatMemoryBuffer`,
-`ChatSummaryMemoryBuffer`, and `VectorMemory` are deprecated.
+Declare `pandas` as an application dependency if your code or the features it uses require it.
 
-A workflow is not a mechanical rename of `QueryPipeline`. Redesign the graph
-around typed Pydantic events, asynchronous `@step` methods, event branches and
-loops, `Context` state, streaming, and checkpointed durable execution. Core
-applications use `llama_index.core.workflow`; standalone applications may
-install `llama-index-workflows` and import from `workflows`.
+### v0.12 unpins NumPy
 
-## Upgrade test boundary
+Core removes its NumPy version pin in v0.12. Resolve NumPy against the constraints of the full environment.
 
-Treat `IngestionPipeline` as the maintainable update surface when an application
-needs transformation caching, document strategies, or direct vector-store
-insertion. After an embedding model or configuration change, rebuild or verify
-persisted vector indexes. An upgrade test should cross ingestion, retrieval,
-agent, and workflow integration paths rather than testing imports alone.
+## Check interpreter requirements
 
-Batch attribution: `llamaindex-v0.11-v0.12-api`.
+### v0.12 drops Python 3.8 support
+
+Check the Python requirement of the release you install. The later `llama-index==0.14.23` starter distribution declares Python `>=3.10,<4.0`.
+
+### Higher minimum Python versions for three integrations
+
+`llama-index-readers-zep` 0.5.1, `llama-index-retrievers-vectorize` 0.3.1, and `llama-index-tools-hive` 0.3.1 raise their minimum Python versions. Check each package's `Requires-Python` metadata when upgrading on an older interpreter.
+
+### Higher minimum Python versions
+
+The 0.14.26 release set raises the minimum Python version for `llama-index-core`, `llama-index-agent-agentmesh`, and the packages listed below. On older interpreters, check the target package version's `Requires-Python` before upgrading. [Release notes](https://github.com/run-llama/llama_index/releases/tag/v0.14.26)
+
+- `llama-index-callbacks-` packages ending in `argilla`, `arize-phoenix`, `honeyhive`, `langfuse`, `literalai`, `openinference`, `opik`, `promptlayer`, `uptrain`, and `wandb`.
+- `llama-index-embeddings-` packages ending in `adapter`, `alephalpha`, `alibabacloud-aisearch`, `anyscale`, `autoembeddings`, `azure-inference`, `azure-openai`, `baseten`, `bedrock`, `clarifai`, `clip`, `cloudflare-workersai`, `cohere`, `dashscope`, `databricks`, `deepinfra`, `elasticsearch`, `fastembed`, `fireworks`, `gaudi`, `gigachat`, `google-genai`, `heroku`, `huggingface`, `huggingface-api`, `huggingface-openvino`, `ibm`, `instructor`, `isaacus`, `jinaai`, `langchain`, `litellm`, `llamafile`, `llm-rails`, and `mistralai`.
+
+### Python 3.14 support for the Qdrant integration
+
+`llama-index-vector-stores-qdrant` 0.10.4 relaxes its `Requires-Python` upper bound to allow installation on Python 3.14.
+
+## Use LangChain bridges
+
+### LangChain bridge imports
+
+`llama-index-core` 0.14.26 and `llama-index-llms-langchain` 0.9.0 restore bridge imports affected by the `langchain-community` deprecation.

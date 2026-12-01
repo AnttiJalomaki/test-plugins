@@ -1,67 +1,81 @@
 # Client Libraries and Execution
 
-## Generic Static Typing in `rclpy`
+## Generic annotations in rclpy
 
-Publishers, subscriptions, services, actions, tasks, futures, and parameters
-support generic type annotations. Preserve concrete ROS interface types in
-annotations so static analysis can follow values across entity boundaries.
-
-Clients take request and response types:
+In Kilted (`kilted-kaiju`), annotate service clients with request and response
+types, action clients with goal, result, and feedback types, and futures with
+their result type.
 
 ```python
-client: Client[GetParameters.Request, GetParameters.Response]
-```
-
-Action clients take goal, result, and feedback types:
-
-```python
-action: ActionClient[
-    Fibonacci.Goal,
-    Fibonacci.Result,
-    Fibonacci.Feedback,
-]
-```
-
-Futures take the completed value type:
-
-```python
+client: Client[GetParameters.Request, GetParameters.Response] = node.create_client(
+    GetParameters, '/get_parameters'
+)
+action: ActionClient[Fibonacci.Goal, Fibonacci.Result, Fibonacci.Feedback] = ActionClient(
+    node, Fibonacci, 'fibonacci'
+)
 future: Future[bool] = Future()
 ```
 
-Apply the same generic-annotation approach to publishers, subscriptions,
-services, actions, tasks, and parameters rather than leaving those entities
-unparameterized.
+## Subordinate-node behavior
 
-## Experimental Python Events Executor
+In Kilted (`kilted-kaiju`), generic clients created from an `rclcpp` subordinate
+node now use its sub-namespace. Parameter access through that node uses the
+parent node's `rclcpp::node_interfaces::NodeParametersInterface`.
 
-`rclpy` includes an experimental `EventsExecutor`. It ports the event-driven
-executor concept from `rclcpp` to Python.
+## Experimental Python EventsExecutor
 
-Treat it as an experimental option when comparing executor architectures.
-Keep that status visible in API choices, testing expectations, and deployment
-decisions rather than assuming the same stability as established executors.
+In Kilted (`kilted-kaiju`), `rclpy` offers an experimental `EventsExecutor`
+based on the event-driven C++ executor.
 
-## Subordinate Nodes
+## Callback Group Events Executor
 
-Generic clients created from an `rclcpp` subordinate node now honor the
-subordinate node's sub-namespace. Client names should therefore resolve in the
-same namespace context as the subordinate node.
+Lyrical adds `rclcpp::executors::EventsCBGExecutor`, an event-driven C++
+executor with support for multiple threads and multiple ROS time sources
+(`2026-12-ros-2-documentation`). Add your node to the executor before spinning it.
 
-Parameters accessed through a subordinate node now use the parent node's
-`rclcpp::node_interfaces::NodeParametersInterface`. Code that wraps subordinate
-nodes should preserve this ownership model instead of assuming an independent
-parameters interface.
+```cpp
+#include <rclcpp/rclcpp.hpp>
 
-When migrating existing code, test both resolved generic-client names and
-parameter reads or writes. These two changes affect different node interfaces
-but often appear in the same component composition code.
+int main(int argc, char ** argv)
+{
+  rclcpp::init(argc, argv);
+  auto node = std::make_shared<rclcpp::Node>("example");
+  rclcpp::executors::EventsCBGExecutor executor;
+  executor.add_node(node);
+  executor.spin();
+  rclcpp::shutdown();
+}
+```
 
-## DDS Topic Instances
+For composable nodes, select the executor with `--executor-type events-cbg`
+on `component_container`.
 
-ROS 2 supports DDS topic instances. Multiple objects of one logical kind can
-share a topic while their updates remain associated with distinct instances.
+```sh
+ros2 run rclcpp_components component_container --executor-type events-cbg
+```
 
-Use topic instances when the data model naturally has several keyed objects
-that publish the same kind of update. Account for instance identity in the
-publisher and subscriber design rather than creating a separate topic solely
-to distinguish each object.
+Pass the same option through `args` in an XML launch file.
+
+```xml
+<launch>
+  <node_container pkg="rclcpp_components" exec="component_container"
+                  name="my_node_container" namespace="" args="--executor-type events-cbg" />
+</launch>
+```
+
+## Range validation for numeric array parameters
+
+In Lyrical, `rclcpp` applies parameter descriptor range constraints to each
+element of integer and double array parameters (`2026-12-ros-2-documentation`).
+The following declaration accepts only even integers from 2 through 10 in
+`my_integer_array`.
+
+```cpp
+rcl_interfaces::msg::ParameterDescriptor descriptor;
+descriptor.integer_range.resize(1);
+auto & range = descriptor.integer_range.at(0);
+range.from_value = 2;
+range.to_value = 10;
+range.step = 2;
+node->declare_parameter("my_integer_array", std::vector<int64_t>{2, 4, 6, 8, 10}, descriptor);
+```

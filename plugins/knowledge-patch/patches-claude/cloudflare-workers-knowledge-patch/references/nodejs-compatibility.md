@@ -1,14 +1,10 @@
 # Node.js compatibility
 
-This reference consolidates date-gated Node.js behavior from batches `2025`
-and `2026` with the module-focused `nodejs-runtime` guidance.
+## Compatibility defaults and module coverage
 
-## Default enablement
+### Node.js compatibility enabled by default (batch `2026-07-30-2026-08-14`)
 
-Compatibility dates from `2026-08-04` enable `nodejs_compat` and
-`nodejs_compat_v2` behavior without flags. Earlier dates are unchanged.
-Explicit positive flags remain accepted on new dates but local tooling treats
-them as redundant. Fully opting out requires both negative flags:
+Starting with compatibility date `2026-08-04`, Workers enable `nodejs_compat` and `nodejs_compat_v2` behavior by default and tooling ignores either explicit enable flag as redundant. For older dates, opt in with `nodejs_compat`. To turn Node.js compatibility off entirely, remove both enable flags and add both opt-out flags.
 
 ```jsonc
 {
@@ -17,110 +13,95 @@ them as redundant. Fully opting out requires both negative flags:
 }
 ```
 
-Use `nodejs_als` when the only needed feature is `AsyncLocalStorage` and the
-full Node.js compatibility surface is unnecessary:
+### Bundled Node.js polyfills
+
+With Node.js compatibility enabled, Wrangler injects `unenv` polyfills from compatibility date `2024-09-23` onward. A package can import a shim successfully even when its mocked methods silently do nothing or throw `[unenv] <method name> is not implemented yet!`.
+
+### Native Node.js API coverage
+
+Workers provide partial native support for `node:test` and list the deprecated `node:punycode` as natively supported. The `enable_nodejs_punycode_module` flag is enabled automatically on compatibility dates of 2025-12-04 or later with `nodejs_compat`. Native implementations target the Node.js Current release unless a documented API difference applies.
+
+### Native networking and partial module coverage
+
+Workers provide native `node:net` support. The native implementations of `node:console`, `node:dns`, `node:module`, `node:os`, and `node:perf_hooks` cover only part of each module's Node.js API.
+
+### Node.js HTTP support (batch `2025`)
+
+`enable_nodejs_http_modules` (2025-08-15) enables `node:http` and `node:https` clients. With `nodejs_compat`, 2025-09-01 also enables `enable_nodejs_http_server_modules` for `http.createServer()` and related server classes, which need both flags, and `enable_nodejs_http2_module` for the HTTP/2 stub.
+
+### Node.js modules and process (batch `2025`)
+
+With `nodejs_compat`, 2025-09-15 enables `node:fs`, `node:os`, and the expanded `process` implementation, which exposes unsupported features as `undefined` and can be reverted with `disable_nodejs_process_v2`. `node:console` is enabled from 2025-09-21, with a `node:vm` stub from 2025-10-01 and stubs for `node:cluster`, `node:domain`, `node:trace_events`, and `node:wasi` from 2025-12-04.
+
+### Node.js module stubs (batch `2026`)
+
+With `nodejs_compat`, 2026-01-29 adds importable stubs for `node:_stream_wrap`, `node:dgram`, `node:inspector`, and `node:sqlite`. The 2026-03-17 date adds stubs for `node:child_process`, `node:readline`, `node:repl`, `node:tty`, `node:v8`, and `node:worker_threads`. The per-module flags follow `enable_nodejs_<module>_module` and `disable_nodejs_<module>_module`, with `stream_wrap` for `node:_stream_wrap`.
+
+### Overrides for 2025 Node.js stubs
+
+The per-module overrides also cover `node:http2`, `node:vm`, `node:cluster`, `node:domain`, `node:trace_events`, and `node:wasi`. This configuration enables the VM stub before its default date and disables the runtime HTTP/2 stub.
 
 ```jsonc
 {
-  "compatibility_flags": ["nodejs_als"]
+  "compatibility_date": "2025-09-15",
+  "compatibility_flags": ["nodejs_compat", "enable_nodejs_vm_module", "disable_nodejs_http2_module"]
 }
 ```
 
-## Environment and process behavior
+### End-of-life Node.js APIs (batch `2025`)
 
-### Binding values in `process.env`
+With `nodejs_compat`, 2025-09-01 enables `remove_nodejs_compat_eol`, which rolls up version-specific API removals as their dates take effect, including APIs removed in Node.js 23. Use `add_nodejs_compat_eol` or a targeted opt-out such as `add_nodejs_compat_eol_v23` to restore availability when a dependency imports an old API. Restored APIs may still be stubs.
 
-With `nodejs_compat`, compatibility date `2025-04-01` populates `process.env`
-from text and JSON bindings, including variables, secrets, and version
-metadata. Use `nodejs_compat_do_not_populate_process_env` to opt out.
+With `remove_nodejs_compat_eol` enabled, the Node.js 22.x removals take effect at compatibility date 2027-04-30 and the 24.x removals at 2028-04-30. Use `add_nodejs_compat_eol_v22` or `add_nodejs_compat_eol_v24` to retain the corresponding APIs, or `remove_nodejs_compat_eol_v22` or `remove_nodejs_compat_eol_v24` to opt in early.
 
-The undated `disallow_importable_env` flag both prevents environment imports
-from `cloudflare:workers` and blocks `process.env` population.
+## Environment, module loading, and globals
 
-### Process v2
+### Binding values in imported environments (batch `2025`)
 
-From `2025-09-15`, process v2 replaces the small `nextTick`, `env`, and
-`exit`-oriented shim with a broader implementation. Unsupported exports are
-`undefined`. Use `disable_nodejs_process_v2` to retain the old shim.
+With `nodejs_compat`, the 2025-04-01 flag `nodejs_compat_populate_process_env` makes text and JSON bindings, including secrets and version metadata, available in `process.env`. Use `nodejs_compat_do_not_populate_process_env` to opt out of population alone, or explicitly set `disallow_importable_env` to also block importing `env` from `cloudflare:workers`.
 
-### End-of-life API removal
+### Module exports from require() (batch `2026`)
 
-From `2025-09-01`, Node.js compatibility enables roll-up removal of APIs that
-have reached end of life, including version-specific removals such as Node.js
-23 APIs. `add_nodejs_compat_eol` is a temporary escape hatch, not a permanent
-compatibility setting.
+`require_returns_default_export` (2026-01-22) makes `require()` return the default export if present or a mutable copy of the module namespace otherwise. Use `require_returns_namespace` to keep receiving the namespace object.
 
-## Module behavior
+### Top-level await in required modules
 
-### Native and partial coverage
+`disable_top_level_await_in_require` (2024-12-02) makes `require()` fail when the required module uses top-level `await`. Set `enable_top_level_await_in_require` to retain historical Workers behavior.
 
-Native runtime coverage includes assertions, Buffer, Crypto, Events, Net,
-Path, query strings, String Decoder, URL, Utilities, and Zlib. Debugging uses
-Chrome DevTools. DNS, Module, the test runner, and TLS/SSL are only partially
-supported.
+### JavaScript module registry enabled by default (batch `2026-11-cloudflare-workers-release-notes`)
 
-The 2025 compatibility-date rollouts add client `node:http` and `node:https`,
-`node:http2` stubs and HTTP server APIs, `node:fs` plus the Web File System
-APIs, `node:os`, `node:console`, a `node:vm` stub, and `node:cluster`,
-`node:domain`, `node:punycode`, `node:trace_events`, and `node:wasi` modules or
-stubs.
+JavaScript Workers switch to the new module registry at compatibility date `2026-11-17`, while Python Workers use the legacy registry. Set `new_module_registry` to opt in on an earlier date or `legacy_module_registry` to opt out. With `nodejs_compat`, `require()` can load ES modules whose dependency graph has no top-level `await`. In unbundled code, `import.meta.url` identifies the current module, `import.meta.main` identifies the entrypoint, and `import.meta.resolve("./helper.js")` returns the bundle URL without loading the target or checking that it exists.
 
-### Import-only stubs
+### Node.js global timers (batch `2026`)
 
-With `nodejs_compat`, `2026-01-29` enables import-compatible stubs for
-`node:_stream_wrap`, `node:dgram`, `node:inspector`, and `node:sqlite`.
-`2026-03-17` adds stubs for `node:child_process`, `node:readline`, `node:repl`,
-`node:tty`, `node:v8`, and `node:worker_threads`, plus an implemented
-`node:perf_hooks`.
+With `nodejs_compat`, `enable_nodejs_global_timers` (2026-02-10) makes global `setTimeout()` and `setInterval()` return Node-compatible timeout handles with methods such as `refresh()` and `unref()`. Use `no_nodejs_global_timers` for numeric timer IDs.
 
-Stub modules make imports succeed but do not provide the underlying host
-facilities. Each rollout can be enabled early or disabled after its automatic
-date with `enable_nodejs_<name>_module` or
-`disable_nodejs_<name>_module`. Omit the leading underscore in the
-`node:_stream_wrap` flag name:
+### Global setImmediate
 
-```jsonc
-{
-  "compatibility_flags": ["nodejs_compat", "enable_nodejs_sqlite_module"]
-}
-```
+`nodejs_compat_v2` exposes Node.js's `setImmediate(fn)` as a global in Workers.
 
-For example, the rollback flag for `_stream_wrap` is
-`disable_nodejs_stream_wrap_module`.
+### Node.js performance APIs (batch `2026`)
 
-### `require()` interoperability
+With `nodejs_compat`, 2026-03-17 enables `node:perf_hooks` through `enable_nodejs_perf_hooks_module` and exposes global classes including `PerformanceObserver` and `PerformanceEntry` through `enable_global_performance_classes`. The module flag also enables those globals. The opt-outs are `disable_nodejs_perf_hooks_module` and `disable_global_performance_classes`, respectively.
 
-From `2026-01-22`, `require()` returns a module's default export when present;
-otherwise it returns a mutable copy of the namespace object. Use
-`require_returns_namespace` to restore the former always-namespace result.
+### Node-compatible bundle modules
 
-## Timers, performance, diagnostics, and TLS
+The `nodeJsCompatModule` bundle module type exposes Node.js globals such as `process` and `Buffer`. It supports loading built-ins through unprefixed calls such as `require("path")`.
 
-With `nodejs_compat` from `2026-02-10`, global timer functions return
-Node-compatible `Timeout` objects with `refresh()`, `ref()`, `unref()`, and
-`hasRef()`.
+## Diagnostics, networking, and cryptography
 
-From `2026-03-17`, the global scope exposes `PerformanceEntry`,
-`PerformanceMark`, `PerformanceMeasure`, `PerformanceResourceTiming`,
-`PerformanceObserver`, and `PerformanceObserverEntryList`. Enabling
-`node:perf_hooks` also enables those globals.
+### Diagnostics channel subscriptions (batch `2026`)
 
-From `2026-05-19`, `Channel.hasSubscribers` and
-`TracingChannel.hasSubscribers` in `node:diagnostics_channel` are read-only
-boolean properties, not methods.
+With `nodejs_compat`, `diagnostics_channel_has_subscribers_getter` (2026-05-19) makes `hasSubscribers` a read-only boolean property on `Channel` and `TracingChannel`, so change `channel.hasSubscribers()` to `channel.hasSubscribers`. Opt out with `no_diagnostics_channel_has_subscribers_getter`.
 
-From `2026-06-16`, unsupported TLS options such as `checkServerIdentity`
-passed to `tls.connect()` or `new TLSSocket()` throw
-`ERR_OPTION_NOT_IMPLEMENTED` instead of being ignored.
+### Unsupported TLS options (batch `2026`)
 
-## Configuration-derived types
+`throw_on_not_implemented_tls_options` (2026-06-16) makes `tls.connect()` and `new TLSSocket()` throw `ERR_OPTION_NOT_IMPLEMENTED` for unsupported options such as `checkServerIdentity`. Opt out with `no_throw_on_not_implemented_tls_options`.
 
-Run `wrangler types` to derive `worker-configuration.d.ts` from the Worker's
-compatibility date, flags, bindings, and module rules. Include the generated
-file through `compilerOptions.types`, and add `@types/node` when using Node.js
-compatibility. Use `wrangler types --check` in CI to detect stale committed
-output.
+### Node.js scrypt support
 
-`@cloudflare/workers-types` v5 exposes current stable declarations from its
-root and experimental APIs from `/experimental`; dated package entrypoints
-have been removed.
+The Workers implementation of `node:crypto` supports both `scrypt()` and `scryptSync()`.
+
+### Hyperdrive binding IP resolution (batch `2026-10-cloudflare-workers-release-notes`)
+
+A Hyperdrive binding exposes its IP as `env.HYPERDRIVE.ip` when the binding is named `HYPERDRIVE`. The runtime's `node:dns` resolves that binding's `host` to the same IP.

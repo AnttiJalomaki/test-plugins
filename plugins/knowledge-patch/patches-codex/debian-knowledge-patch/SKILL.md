@@ -1,7 +1,7 @@
 ---
 name: debian-knowledge-patch
 description: Debian
-version: "13.0"
+version: "13.8"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,193 +10,211 @@ metadata:
 
 # Debian knowledge patch
 
-Use this skill when planning Debian upgrades, reconciling package or service
-changes, or checking platform behavior that differs from older installations.
-Resolve upgrade hazards before recommending an in-place upgrade, especially for
-remote or stateful systems.
+Load this skill when planning Debian upgrades, maintaining package builds,
+or diagnosing changed installer, service, network, or desktop behavior.
+Use the topic references for package-specific conditions and update attribution.
 
-## Navigate the references
-
-Read every reference relevant to the host before changing an upgrade plan,
-package set, boot configuration, network configuration, or stateful service.
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [packages-toolchains-desktops.md](references/packages-toolchains-desktops.md) | Core package versions, desktop stacks, compatibility packages, package splits, removals, and replacements |
-| [release-platform.md](references/release-platform.md) | Architecture support, ABI changes, filesystems, boot media, hardware hardening, virtual machines, and support dates |
-| [security-networking.md](references/security-networking.md) | Remote access, OpenSSH, encrypted storage, sysctl, ping, interface naming, TLS, IPsec, firmware, and udev properties |
-| [services-data.md](references/services-data.md) | RabbitMQ, MariaDB, Dovecot, Bacula, WirePlumber, and legacy timezone data |
-| [upgrade-foundations.md](references/upgrade-foundations.md) | Preflight checks, upgrade sequencing, usrmerge warnings, and migrations needed before the next release |
+| [Upgrade foundations](references/upgrade-foundations.md) | Remote upgrades, encrypted volumes, temporary files, boot, firmware, login accounting, timezones |
+| [Release and platform](references/release-platform.md) | Support, architecture eligibility, ABI changes, installer and netboot, cloud images, Debian Edu |
+| [Security and networking](references/security-networking.md) | SSH, LDAP, sudo, VPNs, TLS, cryptography, DHCP, routing, HTTP, transfers, GeoIP |
+| [Services and data migrations](references/services-data.md) | Databases, mail, messaging, file sharing, virtualization, OpenStack, audit and service management |
+| [Packages, toolchains, and desktops](references/packages-toolchains-desktops.md) | Removals, package relationships, builds, mirrors, runtimes, desktop applications, locales |
 
-## Triage breaking upgrade risks first
+## Before upgrading or rebooting
 
-Before approving an in-place upgrade, determine whether the host is:
+Before upgrading Bookworm over SSH, update its OpenSSH packages to
+`1:9.2p1-2+deb12u7` or later via `bookworm-updates`. Earlier versions can leave
+the host unreachable over SSH if the upgrade session is interrupted.
 
-- reached only through SSH;
-- using a separate `/boot`;
-- mounting encrypted filesystems, especially plain-mode dm-crypt;
-- running RabbitMQ, MariaDB, Dovecot, or Bacula;
-- dependent on stable network-interface names or `/etc/sysctl.conf`;
-- using a retired architecture or third-party `armel` or `armhf` binaries;
-- relying on custom WirePlumber, strongSwan, OpenLDAP, Samba, or libvirt setup;
-- carrying packages or commands that no longer exist.
+Check that a separate `/boot` is at least 768 MB in size and has about 300 MB
+free for the larger kernel and firmware packages.
 
-Treat every matching condition as a required migration, verification, or
-rollback-planning step. Do not defer it to post-upgrade cleanup.
+Automatic discovery and mounting of encrypted filesystems moved to
+`systemd-cryptsetup`. Verify it is installed before rebooting, especially on
+hosts configured to skip APT recommendations.
 
-## Protect remote access and bootability
+Interfaces using `i40e` or firmware exposing ACPI `_SUN` can receive new names.
+Pin names that must stay fixed with `systemd.link` files before the upgrade.
+After `apt full-upgrade`, run the following and inspect `ID_NET_NAME` before
+rebooting:
 
-### Prepare SSH before a remote upgrade
-
-- Install `openssh-server` version `1:9.2p1-2+deb12u7` or later from
-  `stable-updates` before starting an SSH-supervised upgrade.
-- Do not expect a new SSH session to read `~/.pam_environment`; relocate needed
-  variables to shell startup files or another appropriate mechanism.
-- Replace DSA keys. OpenSSH 9.8p1 and later cannot re-enable them.
-- Reserve the `ssh1` command from `openssh-client-ssh1` for devices that offer
-  no other key type.
-
-### Check `/boot`
-
-- Require a separate `/boot` to be at least 768 MB with about 300 MB free.
-- Pay particular attention to systems originally installed with Debian 10 or
-  earlier.
-- Enlarge an LVM-backed `/boot` with `lvextend` when necessary.
-
-Read [security-networking.md](references/security-networking.md) and
-[upgrade-foundations.md](references/upgrade-foundations.md) before finalizing a
-remote-upgrade procedure.
-
-## Preserve encrypted storage
-
-- Verify that `systemd-cryptsetup` is installed before rebooting an upgraded
-  encrypted system; automatic discovery and mounting moved into that package.
-- Never let new plain-mode dm-crypt defaults silently replace the parameters
-  that created existing data.
-- For a device made with the previous defaults, pin
-  `cipher=aes-cbc-essiv:sha256,size=256,hash=ripemd160` in `/etc/crypttab`.
-- Recognize the new plain-mode defaults as `cipher=aes-xts-plain64` and
-  `hash=sha256`.
-
-Plain mode stores no parameters. A mismatch can make valid old data appear
-random, so verify configuration before attempting repair or reinitialization.
-
-## Stage stateful-service migrations
-
-### RabbitMQ
-
-- Convert classic HA queues to quorum queues before upgrading.
-- Do not plan a direct broker upgrade from the preceding stable release.
-- Preserve or recreate required state before applying Debian's reset procedure,
-  which removes `/var/lib/rabbitmq/mnesia` after the OS upgrade and restarts
-  the service.
-
-### MariaDB
-
-- Stop MariaDB cleanly before its major upgrade and confirm `Shutdown complete`
-  in the logs.
-- If the stop was unclean, recover with 10.11, then stop cleanly again before
-  moving to 11.8. MariaDB 11.8 cannot crash-recover a crashed 10.11 data
-  directory.
-
-### Dovecot and Bacula
-
-- Port and test the incompatible Dovecot 2.4 configuration before the OS
-  upgrade; the `replicator` feature is gone.
-- Budget hours or days and roughly twice the current database space for a
-  Bacula schema migration, plus dump space under
-  `/var/cache/dbconfig-common/backups`.
-- Prevent Bacula from exhausting disk space because that can corrupt its
-  database.
-
-Read [services-data.md](references/services-data.md) for the complete
-service-specific requirements.
-
-## Reconcile system and network behavior
-
-- Move local sysctl settings from `/etc/sysctl.conf` to
-  `/etc/sysctl.d/*.conf`; `systemd-sysctl` no longer reads the former file.
-- Review `/usr/lib/sysctl.d/50-default.conf` from `linux-sysctl-defaults`.
-- Account for `iputils-ping` using ICMP datagram sockets instead of
-  `CAP_NET_RAW`. Unprivileged ping now depends on
-  `net.ipv4.ping_group_range`.
-- After `apt full-upgrade` and before reboot, test interface naming with:
-
-```bash
-udevadm test-builtin net_setup_link /sys/class/net/<interface>
+```sh
+udevadm test-builtin net_setup_link /sys/class/net/enp1s0
 ```
 
-- Pin an old interface name with a `systemd.link` file if `i40e` behavior or
-  newly honored ACPI `_SUN` data would rename it.
-- Rework custom strongSwan deployment toward `charon-systemd`, `swanctl`, and
-  `/etc/swanctl/conf.d`.
-- Review OpenLDAP TLS settings because `libldap2` and `slapd` now use OpenSSL
-  and may load the system trust store when no CA certificates are configured.
+Trixie’s in-place upgrade path excludes standalone Bookworm `i386` systems.
+Trixie supports `armel` only for upgrades of existing installations. Its
+packaged armel kernels support only the Raspberry Pi 1, Zero and Zero W;
+other armel upgrades require a third-party kernel.
 
-## Reconcile package and configuration splits
+Trixie uses a 64-bit `time_t` ABI on every architecture except `i386`. On
+`armel` and `armhf`, many libraries kept their SONAME across the ABI change,
+so rebuild third-party binaries and packages and test them for silent data loss.
 
-- Review libvirt drivers and storage backends after upgrade; each is now a
-  separate binary package.
-- Install `samba-ad-dc` for Active Directory domain-controller support.
-- Install `samba-vfs-ceph` or `samba-vfs-glusterfs` for those backends; most
-  other VFS modules are included in `samba`.
-- Keep `tzdata-legacy` where a database or service still uses names such as
-  `US/*`.
-- Port custom WirePlumber setup to its new configuration system; defaults need
-  no action.
+## Storage, temporary files, and system settings
 
-Consult
-[packages-toolchains-desktops.md](references/packages-toolchains-desktops.md)
-before substituting a removed package or command. Some removals have targeted
-replacements, while others do not.
+Plain-mode dm-crypt now defaults to `aes-xts-plain64` and `sha256`. Record an
+older volume’s original `cipher`, `size`, and `hash` in `/etc/crypttab`. For
+volumes created with Bookworm’s defaults, use this options field:
 
-## Account for architecture and ABI boundaries
+```text
+cipher=aes-cbc-essiv:sha256,size=256,hash=ripemd160
+```
 
-- Do not plan an upgrade of an existing `i386` installation. Use `i386` only
-  for legacy roles such as chroots and multiarch on `amd64`.
-- Treat `mipsel` and `mips64el` as removed.
-- Treat `armel` as installer-less and limited to Raspberry Pi 1, Zero, and Zero
-  W with Debian kernels, while allowing supported existing systems to upgrade.
-- Rebuild and audit third-party software for `armel` and `armhf`: the 64-bit
-  `time_t` transition changes many library ABIs without changing sonames and
-  can cause silent data loss.
-- Keep the legacy time ABI expectation only for `i386`.
-- Match ppc64el guest page-size needs to the host kernel and QEMU machine
-  setting.
+The default `/tmp` tmpfs mounts on the first reboot after upgrading and can
+use up to 50% of memory. To recover hidden files, run `mount --bind / /mnt`,
+recover them from `/mnt/tmp`, then run `umount /mnt`.
 
-Read [release-platform.md](references/release-platform.md) for exact platform
-and virtual-machine constraints.
+Use `/etc/fstab` to select a different filesystem or mask `tmp.mount` and
+reboot to keep `/tmp` on the root filesystem. To set a different maximum,
+run `systemctl edit tmp.mount` and add a mount override:
 
-## Use new platform capabilities deliberately
+```ini
+[Mount]
+Options=mode=1777,nosuid,nodev,size=2G
+```
 
-- Expect systemd to mount `/tmp` as tmpfs by default.
-- Distinguish fresh installations, which enable cleanup of `/tmp` and
-  `/var/tmp`, from upgraded systems, which must opt in.
-- Use firmware HTTP Boot to start installer or live media directly from a full
-  ISO URL on supported UEFI and U-Boot systems.
-- Expect automatic Pointer Authentication and Branch Target Identification
-  hardening on supported arm64 hardware.
-- Expect Hunspell language packages to provide compiled `.bdic` dictionaries
-  for supporting Qt WebEngine browsers.
-- Allow Plasma 6 applications to coexist with retained Qt 5 and KDE Frameworks
-  5 compatibility libraries, while treating Frameworks 5 as deprecated.
+The systemd upgrade workaround for `/tmp` now defers to a local `tmp.mount`
+unit or an `/etc/fstab` entry for `/tmp`.
 
-## Prepare migrations that become urgent next
+New installations reap files in `/tmp` after 10 days of disuse and in
+`/var/tmp` after 30 days. Upgrades create `/etc/tmpfiles.d/tmp.conf` to preserve
+the previous cleanup policy. Review it before removing it to opt in or editing
+it to set a custom policy.
 
-- Move `sudo-ldap` rules to `libsss-sudo` so privilege policy survives its
-  removal.
-- Install the transitional OpenSSH GSS-API client or server package now when
-  relying on `GSSAPI*` options.
-- Replace fcitx 4 with `fcitx5` and move Debian LXD deployments to Incus with
-  tools from `incus-extra`.
-- Replace `sbuild-debian-developer-setup` with
-  `sbuild --chroot-mode=unshare`.
-- Remove dependency on `libnss-docker`, whose required Docker API disappears
-  after Engine 26.
-- Select DHCP software by network stack: NetworkManager and systemd-networkd
-  need no ISC client, `ifupdown` can use `dhcpcd-base`, and servers should move
-  to Kea.
+Move local settings from `/etc/sysctl.conf` to `/etc/sysctl.d/*.conf` for
+`systemd-sysctl`. Check that `linux-sysctl-defaults` is installed or set
+`net.ipv4.ping_group_range` locally for the groups that need ping;
+`iputils-ping` now uses that setting for access to ICMP datagram sockets.
 
-Use [upgrade-foundations.md](references/upgrade-foundations.md) as the final
-migration checklist rather than assuming a successful reboot completes the
-work.
+`System is tainted: unmerged-bin` reports that `/usr/bin` and `/usr/sbin` are
+separate. Keep the directories separate for future Debian upgrades.
+
+## Service and data migrations
+
+The documented RabbitMQ upgrade path from Bookworm clears
+`/var/lib/rabbitmq/mnesia` before restarting the upgraded service. Plan for
+the loss of stored messages and definitions. Switch OpenStack deployments
+that rely on HA queues to quorum queues before upgrading.
+
+Port and test Dovecot configuration in staging before upgrading production.
+Dovecot 2.4 removes the replicator; deployments using it need a replacement
+before the upgrade.
+
+For Bacula’s schema upgrade, allow about twice the database’s current disk
+usage on the database server, plus backup dump space under
+`/var/cache/dbconfig-common/backups`. Running out of space during the schema
+upgrade can corrupt the database.
+
+Libvirt ships drivers and storage backends in separate packages. Check that
+required components are still installed after upgrading; for obsolete
+conffiles, see `/usr/share/doc/libvirt-common/NEWS.Debian.gz`.
+
+When building extension packages, `postgresql-common` now sets minimum
+PostgreSQL server versions in their dependencies. Deploying a rebuilt
+extension package can therefore require a server update.
+
+## Removed packages and deprecations
+
+- Replace `libnss-gw-name` with `libnss-myhostname` and `pcregrep` with
+  `pcre2grep` from `pcre2-utils` or `grep -P`.
+- Keep Bookworm’s `request-tracker4` installed while following the data
+  migration instructions in `request-tracker5`.
+- After the removal of `deborphan`, use `apt-mark minimize-manual` followed
+  by `apt autoremove` to clean up unused dependencies.
+- Replace `tldr` with `tealdeer` or `tldr-py`, and `tpp` with `lookatme` or `patat`.
+- Update provisioning that expects `git-daemon-run`, `git-daemon-sysvinit`,
+  or `nvidia-graphics-drivers-tesla-470`, all removed from Trixie.
+- Migrate `sudo-ldap` setups to `libsss-sudo` while still on Trixie to retain
+  LDAP-based privileges when `sudo-ldap` is removed in Forky.
+- Replace configurations depending on `libnss-docker` before moving to Forky.
+  It requires API 1.21, available in Trixie’s Docker Engine 26 and being
+  removed from the Docker Engine in Forky.
+- `sbuild-debian-developer-setup` is deprecated. Run the build directly:
+
+```sh
+sbuild --chroot-mode=unshare --dist=unstable hello
+```
+
+## Authentication and networking changes
+
+`openssh-server` skips `~/.pam_environment` by default for new sessions. Move
+dependent settings into the appropriate shell startup file or another session
+setup mechanism.
+
+If SSH uses `GSSAPI*` configuration options, install `openssh-client-gssapi`
+or `openssh-server-gssapi` as appropriate on Trixie. They depend on the main
+OpenSSH packages in Trixie and become separate builds in Forky, where the main
+packages drop GSS-API support.
+
+OpenSSH fully applies `PubkeyAcceptedAlgorithms` and
+`HostbasedAcceptedAlgorithms` to ECDSA keys. Check those allowlists if ECDSA
+authentication stops working after the update. Proxy-mode sessions require
+confirmation if the SSH master requires it.
+
+The TLS settings for `libldap2` and `slapd` use OpenSSL semantics. With no CA
+certificates configured, OpenLDAP loads the system trust store. Configure
+trusted CAs explicitly if the deployment needs its own trust set and review
+`/usr/share/doc/libldap2/NEWS.Debian.gz` for option changes.
+
+Use `dhcpcd-base` as a replacement for `isc-dhcp-client` on ifupdown systems.
+NetworkManager and systemd-networkd already provide their own DHCP clients.
+
+`libwww-perl` strips `Authorization` on cross-origin redirects and refuses
+HTTPS-to-HTTP redirects by default. Python 3.13’s `http.client` rejects
+carriage returns and line feeds in HTTP proxy tunnel hosts and headers.
+
+## Commands and build tools
+
+Use `run0 apt update` to run a command with elevated privileges. With Debian’s
+default policy, members of the `sudo` group authenticate with their own password.
+
+Trixie’s curl and libcurl support HTTP/3. Use `curl --http3 URL` to allow a
+fallback or `curl --http3-only URL` to require HTTP/3.
+
+Use SSHFS symlink containment to prevent symlinks in a mount from resolving
+outside it:
+
+```sh
+sshfs -o contain_symlinks user@example.org:/srv/share ~/mnt
+```
+
+Install `debian-repro-status` to check reproducibility for installed packages.
+Use `rebuilderd` to run an independent rebuilder and verify published results.
+
+`mmdebstrap` and `sbuild` accept numeric user IDs in the owner field of both
+`/etc/subuid` and `/etc/subgid`. For UID 1001 and an available range starting
+at 100000, each file can use:
+
+```text
+1001:100000:65536
+```
+
+`sbuild` accepts an explicitly empty `BUILD_PATH`:
+
+```sh
+sbuild --build-path= hello
+```
+
+`sbuild` preserves `TMPDIR` when invoking autopkgtest and piuparts and honors
+it when creating the temporary directory for the autopkgtest `.dsc` file.
+
+## Installer and firmware operations
+
+Supported UEFI and U-Boot firmware can boot Debian Installer and Debian Live
+images over HTTP. On TianoCore, open **Device Manager → Network Device List**,
+select the interface, open **HTTP Boot Configuration**, and enter the full
+URL to the Debian ISO.
+
+The installer defaults to GB when entering partition sizes; the previous
+default was MB. Rescue mode has limited support for Debian installations on
+Btrfs subvolumes. The installer supports Secure Boot with `systemd-boot`.
+
+`shim-signed` supports the 2023 Microsoft UEFI CA and checks for likely boot
+problems before installation. `shim` sets the SBAT revocation level to
+`2025021800`. Apply the system manufacturer’s Secure Boot CA, KEK, and DBX
+updates to prepare for the certificate transition.

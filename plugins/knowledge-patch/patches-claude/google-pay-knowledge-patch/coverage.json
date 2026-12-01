@@ -2,9 +2,9 @@
   "patch": "google-pay-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-25T01:02:45Z",
+  "built_at": "2026-12-01T02:16:16Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r3"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "web-merchant-integration": {

@@ -1,0 +1,27 @@
+{
+  "patch": "embedded-test-knowledge-patch",
+  "target": "codex",
+  "source": "codex",
+  "built_at": "2026-12-01T02:18:57Z",
+  "streams": {
+    "codex": "codex-gpt-6.2-sol"
+  },
+  "batches": {
+    "on-target-harness-and-runner": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-probe-rs-embedded-test-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-12-embedded-test-documentation": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    }
+  },
+  "retire_candidates": []
+}

@@ -1,126 +1,135 @@
 # JSON and JSONB
 
-Use this reference for JSON/JSONB validation, JSON5 input, extraction, array
-operations, traversal, aggregation, and compatibility with legacy storage.
+## Input compatibility and structural validation
 
-## Validation and stored representations
+### Legacy JSON text stored as BLOBs
 
-### Validation modes (json-and-jsonb-functions)
-
-One-argument `json_valid(X)` accepts canonical RFC-8259 text only. The optional
-flags are `1` for canonical text, `2` for JSON5 text, `4` for a quick
-superficial JSONB check, and `8` for a slower linear-time deep JSONB check.
-Flag value `6` is the usual choice for JSON5 text or plausible JSONB.
+SQLite 3.45.1 restored interpreting JSON-looking BLOBs as text when they cannot be interpreted as JSONB. A BLOB can have different values under the two interpretations, so convert values known to contain legacy JSON text to `TEXT`. [BLOB compatibility](https://www.sqlite.org/json1.html#the_json_blob_input_bug)
 
 ```sql
-SELECT json_valid(value, 6), json_valid(value, 8);
+SELECT json(x'33343535') <> json(CAST(x'33343535' AS TEXT)); -- 1
 ```
 
-`jsonb(X)` checks only the outermost element when `X` already resembles JSONB.
-Malformed JSONB may raise an error or return unreliable answers, but will not
-cause memory-safety failures.
+### Validating the full JSONB structure
 
-### Legacy text JSON in BLOBs (json-and-jsonb-functions)
-
-Since 3.45.1, a BLOB rejected as JSONB may still be interpreted as text JSON
-when its bytes form valid JSON in the database encoding. Some BLOBs are valid
-both ways: `x'33343535'` can mean JSONB integer `456` or text JSON integer
-`3456`. Convert legacy text JSON to `TEXT` to remove the ambiguity:
+`jsonb(X)` can return a BLOB after checking only its outermost element. Use `json_valid(X, 8)` to check the full JSONB structure, since flag `4` checks only the outer wrapper. [JSONB conversion](https://www.sqlite.org/json1.html#the_jsonb_function) · [Validation flags](https://www.sqlite.org/json1.html#the_json_valid_function)
 
 ```sql
-UPDATE documents
-SET payload = CAST(payload AS TEXT)
-WHERE typeof(payload) = 'blob';
+SELECT json_valid(jsonb('{"a":1}'), 8); -- 1
 ```
 
-## JSON5 input
+### Validation flags and SQL NULL
 
-### Control characters and object labels (3.46.0)
+`json_valid(X, flags)` raises an error for flags outside the range `1` through `15`. It returns SQL `NULL` if either argument is SQL `NULL`. [Validation reference](https://www.sqlite.org/json1.html#the_json_valid_function)
 
-JSON5 string literals may contain ASCII control characters. For `->` and
-`->>`, a text right operand that looks numeric remains an object label rather
-than becoming an integer array index:
+### Error positions in JSONB
+
+`json_error_position(X)` returns `0` for valid input and a 1-based position for the first detected error. For text this is a character position, and for JSONB it is an approximate byte position. [Error position reference](https://www.sqlite.org/json1.html#the_json_error_position_function)
+
+## JSON5 syntax and escapes
+
+### SQLite-specific JSON5 syntax
+
+SQLite accepts `Inf` and `Infinity` in any letter case, and reads case-insensitive `NaN`, `QNaN`, and `SNaN` as JSON `null`. It also permits non-whitespace characters above U+007F in unquoted object keys. [JSON5 extensions](https://www.sqlite.org/json1.html#json5_extensions)
 
 ```sql
-SELECT '{"0":"zero"}' -> '0';
+SELECT json('[qNaN,sNaN]'); -- [null,null]
 ```
 
-### SQLite-specific spellings (json-and-jsonb-functions)
+### Literal control characters in JSON5 strings (batch `3.46.0`)
 
-SQLite accepts `Inf` and `Infinity` in any letter case, plus `QNaN` and `SNaN`.
-All NaN spellings become JSON `null`. Unquoted object keys may contain any
-non-whitespace character above U+007F.
+SQLite accepts unescaped ASCII control characters inside JSON5 string literals.
+```sql
+SELECT json_valid('["a' || char(1) || 'b"]', 2); -- 1
+```
 
-### Escape and aggregate edge cases (3.50.0)
+### JSON5 validation of `\0` escapes (batch `3.50.0`)
 
-JSON5 rejects a `\0` escape followed by a digit. `json_group_object()` omits
-entries whose label is SQL `NULL`:
+SQLite now rejects a JSON5 `\0` escape immediately followed by a digit.
 
 ```sql
-WITH input(label, value) AS (VALUES(NULL, 1), ('kept', 2))
-SELECT json_group_object(label, value) FROM input; -- {"kept":2}
+SELECT json_valid('["\01"]', 2); -- 0
 ```
 
-Version 3.50.1 repairs a long-standing `jsonb_set()`-family bug exposed by the
-3.50.0 JSONB update optimization.
+## Object labels and lookup
 
-## Extraction and traversal
+### Duplicate object labels
 
-### Negative array indexes (3.47.0)
+`json()` currently preserves duplicate labels, but preservation is undefined. `json_object()` currently accepts duplicate labels, so ensure labels are unique when the output needs to behave consistently across versions. [JSON normalization](https://www.sqlite.org/json1.html#the_json_function) · [Object construction](https://www.sqlite.org/json1.html#the_json_object_function)
 
-A negative integer on the right of `->>` selects from the end of an array:
+### NULL labels in `json_group_object()` (batch `3.50.0`)
+
+`json_group_object()` skips rows whose label is SQL `NULL`. [JSON aggregate reference](https://www.sqlite.org/json1.html#jgroupobject)
 
 ```sql
-SELECT '["first","middle","last"]' ->> -1; -- last
+WITH entries(label, value) AS (VALUES ('a', 1), (NULL, 2))
+SELECT json_group_object(label, value) FROM entries; -- {"a":1}
 ```
 
-### JSONB-preserving table traversal (3.51.0)
+### Numeric-looking JSON object keys (batch `3.46.0`)
 
-`jsonb_each()` and `jsonb_tree()` mirror `json_each()` and `json_tree()` but
-retain array and object rows as JSONB in the `value` column.
+The `->` and `->>` operators treat a right-hand SQL string that looks like an integer as an object key.
+```sql
+SELECT '{"0":"zero"}' ->> '0'; -- zero
+```
 
-### Traversal columns and identifiers (json-and-jsonb-functions)
+## Editing and removing values
 
-`json_tree()` and `json_each()` expose `key`, `value`, `type`, `atom`, `id`,
-`parent`, `fullkey`, and `path`. Treat `id` as internal: only uniqueness within
-one result is guaranteed, and values can change between releases. `fullkey`
-is the absolute path in the original document even when traversal begins at a
-root argument; `path` identifies the containing array or object.
+### Order of JSON path edits
 
-## Array and path operations
-
-### Array length result states (json-and-jsonb-functions)
-
-`json_array_length(X,P)` returns an array's length, `0` for an existing
-non-array, and SQL `NULL` for a missing path. Malformed JSON or path syntax
-raises an error.
-
-### Sequential removal and root deletion (json-and-jsonb-functions)
-
-`json_remove()` applies paths left to right, so an early array removal can
-change what a later index selects. With no paths it only minifies input;
-removing `$` returns SQL `NULL`.
+`json_insert()`, `json_replace()`, and `json_set()` apply path/value pairs from left to right. A later path can refer to an object created by an earlier pair. [JSON editing reference](https://www.sqlite.org/json1.html#the_json_insert_json_replace_and_json_set_functions)
 
 ```sql
-SELECT json_remove('[0,1,2,3,4]', '$[0]', '$[2]'); -- [1,2,4]
-SELECT json_remove('{"x":1}', '$') IS NULL;         -- 1
+SELECT json_set('{}', '$.a', json_object(), '$.a.b', 1); -- {"a":{"b":1}}
 ```
 
-### Array insertion (3.53.0)
+### Inserting JSON array elements (batch `3.53.0`)
 
-Use `json_array_insert()` for text JSON and `jsonb_array_insert()` for JSONB
-when inserting array elements.
+`json_array_insert()` inserts an element at an array index and shifts subsequent elements. `jsonb_array_insert()` returns JSONB. [JSON function reference](https://www.sqlite.org/json1.html#jarrayins)
 
-## Object and presentation behavior
+```sql
+SELECT json_array_insert('[10,30]', '$[1]', 20); -- [10,20,30]
+```
 
-### Duplicate labels (json-and-jsonb-functions)
+### JSON removal with no paths
 
-`json()` currently preserves duplicate object labels and `json_object()`
-currently permits them, but neither behavior is guaranteed. Reject or
-normalize duplicates when deterministic lookup or round-tripping matters.
+`json_remove(X)` with no path arguments returns minified JSON, which matters when a generated call has an empty list of removals. [Removal reference](https://www.sqlite.org/json1.html#the_json_remove_function)
 
-### Configurable pretty printing (json-and-jsonb-functions)
+```sql
+SELECT json_remove('[ 1, 2 ]'); -- [1,2]
+```
 
-`json_pretty(X, indentation)` accepts text JSON or JSONB and uses its second
-argument as the indentation unit. Omitting it or passing `NULL` selects four
-spaces per level.
+### JSONB update correctness (batch `3.50.1`)
+
+SQLite 3.50.1 fixes a long-standing bug in `jsonb_set()` and related functions that surfaced with the 3.50.0 optimization for edits inside large JSONB objects.
+
+## Traversal and presentation
+
+### JSONB table-valued traversal (batch `3.51.0-update-2`)
+
+Use `jsonb_each()` to walk immediate children and `jsonb_tree()` to walk recursively. The `value` column returns JSONB blobs for arrays and objects and the usual SQL values for scalars. [JSONB traversal reference](https://www.sqlite.org/json1.html#jbeach)
+
+```sql
+SELECT type, typeof(value)
+FROM jsonb_each('[{"x":1},2]');
+-- object | blob
+-- integer | integer
+```
+
+### Paths when traversing a subtree
+
+In `json_tree(X, P)`, the row at `P` has a SQL `NULL` parent, and `fullkey` still gives each row's path from the original document root. `path` gives the container path, or the value's own path when the walk starts on a primitive. [Traversal reference](https://www.sqlite.org/json1.html#jtree)
+
+```sql
+SELECT fullkey, parent
+FROM json_tree('{"a":{"b":1}}', '$.a')
+WHERE parent IS NULL; -- $.a | NULL
+```
+
+### Custom indentation with `json_pretty()`
+
+`json_pretty(X, indent)` accepts JSON text or JSONB and uses the supplied string for each indentation level. Omitting `indent` or passing SQL `NULL` uses four spaces per level. [Pretty-printing reference](https://www.sqlite.org/json1.html#the_json_pretty_function)
+
+```sql
+SELECT json_pretty(jsonb('{"a":1}'), '  ');
+```

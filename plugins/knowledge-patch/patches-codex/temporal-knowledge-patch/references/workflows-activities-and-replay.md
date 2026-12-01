@@ -1,187 +1,234 @@
 # Workflows, Activities, and Replay
 
-## Classify Workflow edits by history compatibility
+## Workflow replay and code evolution
 
-Temporal replays Event History to rebuild Workflow state. Source changes are
-safe only when the new code can consume existing histories and produce the
-expected Commands.
+### Retiring a Workflow patch
 
-### Replay-compatible edits
+Once histories that took the old path have left retention, replace `workflow.patched(id)` in Python or `patched(id)` in TypeScript with `workflow.deprecate_patch(id)` or `deprecatePatch(id)` at the same point, using the same ID and running the new path unconditionally. Replay requires a matching call for an original patch marker and can skip a deprecated marker, so keep the deprecation call until histories with the original marker have aged out.
 
-Existing histories can tolerate:
+```ts
+import { deprecatePatch, sleep } from '@temporalio/workflow'
 
-- changes to Activity or Child Workflow inputs and return values;
-- changes to Activity or Child Workflow execution timeouts;
-- changes to external Signal inputs;
-- Timer duration changes, subject to the zero/infinite boundaries below; and
-- calls to Workflow APIs that do not emit Commands.
-
-The Activity Type, Child Workflow Type, and their IDs must remain unchanged.
-Moving a Timer between `0` and a nonzero duration is nondeterministic in Java,
-Python, and Go. .NET has the corresponding boundary between `-1` (infinite)
-and another value. Adding a Signal Handler is safe only when a Signal of that
-type has not already been received by executions whose histories will replay.
-
-### Command-producing edits
-
-Adding, removing, or reordering the following can make replay nondeterministic:
-
-- Timer scheduling or cancellation;
-- Activity scheduling or cancellation;
-- Child Workflow scheduling or cancellation;
-- external Signals;
-- Nexus operations;
-- termination calls;
-- patch or version calls;
-- Search Attribute changes;
-- Memo changes;
-- Side Effect calls; and
-- Mutable Side Effect calls.
-
-Protect these changes with Worker Versioning or patching. Worker Versioning is
-the preferred rollout mechanism, and patching can be used alone or with it.
-The experimental Worker Versioning method that predates 2025 was scheduled for
-removal from Temporal Server in March 2026; use the current deployment-based
-model.
-
-## Activity execution and idempotency
-
-A Retry Policy makes Activity completion observable exactly once, but it does
-not make the Activity code execute exactly once. For example:
-
-1. An Activity performs an external side effect.
-2. Its Worker crashes before reporting completion.
-3. Temporal retries the Activity.
-4. The code may perform the same side effect again.
-
-Make external operations idempotent. A useful attempt-independent key combines
-Workflow Run ID with Activity ID. Do not include an attempt number when the key
-must remain stable across retries.
-
-## Heartbeats, recovery, and cancellation
-
-A retried Activity starts from its initial state unless it established
-recoverable progress through Heartbeats. Configure at least one timeout,
-normally Start-to-Close. Operations longer than a few minutes should Heartbeat
-or poll so the Workflow can distinguish ongoing progress from failure.
-
-A running Activity must allow Heartbeating for cancellation to be delivered.
-Design Heartbeat details as resumable checkpoints when retrying from the
-beginning would be unsafe or expensive.
-
-## Python Workflow initialization
-
-Decorate a Workflow constructor with `@workflow.init` when Signal, Query, or
-Update handlers need state initialized from Workflow inputs. The constructor's
-parameters and type annotations must match the `@workflow.run` method, which
-still receives the same inputs.
-
-```python
-from temporalio import workflow
-
-@workflow.defn
-class Greeting:
-    @workflow.init
-    def __init__(self, name: str) -> None:
-        self.name = name
-
-    @workflow.run
-    async def run(self, name: str) -> str:
-        return f"Hello, {self.name}"
-```
-
-## Python replay-safe values
-
-Within Workflow code:
-
-- use `workflow.logger` so replay does not duplicate log entries;
-- use `workflow.random()` for deterministic randomness;
-- use `workflow.uuid4()` for deterministic UUIDs; and
-- use `workflow.now()` for the last Workflow Task time.
-
-Standard logging, random, UUID, and wall-clock APIs are not replay-safe.
-
-```python
-from temporalio import workflow
-
-@workflow.defn
-class ReplaySafeValues:
-    @workflow.run
-    async def run(self) -> str:
-        workflow.logger.info("Generating value")
-        value = workflow.random().randint(1, 100)
-        identifier = workflow.uuid4()
-        current_time = workflow.now()
-        return f"{value}:{identifier}:{current_time.isoformat()}"
-```
-
-## Replay guards are observability-only
-
-Python's `workflow.unsafe.is_replaying()` and TypeScript's
-`workflowInfo().unsafe.isReplaying` can suppress custom interceptor metrics or
-notifications while replaying. Do not branch Workflow business logic on these
-values; doing so breaks determinism.
-
-For semantics matching built-in logging and tracing, use:
-
-- Python `workflow.unsafe.is_replaying_history_events()`; or
-- TypeScript `workflowInfo().unsafe.isReplayingHistoryEvents`.
-
-These history-event variants return false during read-only Queries and Update
-validators.
-
-## TypeScript sandbox imports
-
-TypeScript Workflows are bundled with Webpack into a deterministic sandbox.
-Imported packages may not reference Node.js or DOM APIs. If a forbidden module
-reference is provably unused at runtime, list it in
-`BundleOptions.ignoreModules`.
-
-Import Activity types to obtain type-safe calls, but never import Activity
-implementations into Workflow code. `WeakRef` and `FinalizationRegistry` are
-unavailable because garbage collection timing is nondeterministic.
-
-## TypeScript deterministic globals
-
-The sandbox replaces `Math.random()`, `Date`, and `setTimeout()` with
-deterministic implementations. A UUID library backed by `Math.random()` is
-safe, while `crypto.randomUUID()` is unavailable.
-
-`Date.now()` and `new Date()` return the last Workflow Task completion time.
-That time advances only after the Workflow crosses an `await`.
-
-```typescript
-import { sleep } from '@temporalio/workflow';
-import { v4 as uuid4 } from 'uuid';
-
-export async function timestampedId() {
-  const id = uuid4();
-  const before = Date.now();
-  await sleep('1 second');
-  return { id, before, after: Date.now() };
+export async function order(): Promise<void> {
+  deprecatePatch('order-delay')
+  await sleep('1 minute')
 }
 ```
 
-## Pre-deployment replay gate
+### Infinite timers in .NET replay
 
-Before a rollout polls its production Task Queue, run one instance of the new
-Worker code in verification mode:
+Changing a timer's duration normally preserves replay compatibility. In .NET, changing the duration from or to `-1` (infinite) requires Workflow versioning for histories that reached the timer.
 
-1. Select representative recent executions.
-2. Convert the result iterator to histories with `map_histories()`.
-3. Pass those histories to `Replayer.replay_workflows()`.
-4. Fail the deployment on any replay error.
-5. Start the remaining Worker instances only after a clean replay.
+### Adding a Signal Handler during replay
+
+Adding a handler for a Signal Type is replay-compatible for a Workflow Execution that has yet to receive a Signal of that Type.
+
+### Workflow Memo and Search Attribute upserts
+
+Upserting a Workflow Memo or Search Attributes can emit a Command. Version changes that add, remove, or reorder those calls so existing histories can still replay.
+
+### Python deployment-time replay check
+
+Run the candidate Workflow code in verification mode before the new Workers begin polling. Pass recent histories from `client.list_workflows(...).map_histories()` to `Replayer.replay_workflows()` and let replay errors fail the rollout.
 
 ```python
-executions = client.list_workflows(
-    f"TaskQueue={task_queue} and StartTime > '{start_time}'",
-    limit=100,
-)
-histories = executions.map_histories()
-await Replayer(workflows=my_workflows).replay_workflows(histories)
+from datetime import datetime, timedelta, timezone
+
+from temporalio.worker import Replayer
+
+
+async def verify(client, workflows):
+    since = (datetime.now(timezone.utc) - timedelta(hours=10)).isoformat(
+        timespec="seconds"
+    )
+    executions = client.list_workflows(
+        f"TaskQueue = 'orders' AND StartTime > '{since}'",
+        limit=100,
+    )
+    await Replayer(workflows=workflows).replay_workflows(executions.map_histories())
 ```
 
-Production histories with encrypted Payloads cannot be used where the replay
-environment lacks decryption capability. Histories containing PII must be
-scrubbed or excluded from pre-deployment and CI replay paths.
+### Workflow reset after an Update
+
+Server 1.31.0 fixes a case where a Workflow could get stuck after a reset if it had used Workflow Update. [Server 1.31.0 release notes](https://github.com/temporalio/temporal/releases/tag/v1.31.0)
+
+## SDK definitions and Workflow sandbox behavior
+
+### Rust SDK crate and SDK support
+
+The Rust SDK is published as the `temporalio-sdk` crate and is referenced in Rust code as `temporalio_sdk`. [Rust SDK API reference](https://docs.rs/temporalio-sdk/latest/temporalio_sdk/)
+
+Rust is listed among the officially supported SDKs. Community SDKs are available for the following languages. [Swift](https://github.com/apple/swift-temporal-sdk) · [Haskell](https://github.com/MercuryTechnologies/hs-temporal-sdk) · [Clojure](https://github.com/manetu/temporal-clojure-sdk) · [Scala](https://github.com/vitaliihonta/zio-temporal)
+
+### Rust Workflow definitions
+
+Mark the state struct with `#[workflow]` and its implementation with `#[workflow_methods]`. The `#[init]` method receives the Workflow input and a `&WorkflowContextView`, and the async `#[run]` method receives a `&mut WorkflowContext<Self>` and returns `WorkflowResult<T>`.
+
+```rust
+use temporalio_macros::{workflow, workflow_methods};
+use temporalio_sdk::{WorkflowContext, WorkflowContextView, WorkflowResult};
+
+#[workflow]
+pub struct OrderWorkflow {
+    _order_id: String,
+}
+
+#[workflow_methods]
+impl OrderWorkflow {
+    #[init]
+    fn new(_ctx: &WorkflowContextView, order_id: String) -> Self {
+        Self { _order_id: order_id }
+    }
+
+    #[run]
+    async fn run(_ctx: &mut WorkflowContext<Self>) -> WorkflowResult<String> {
+        Ok(String::from("accepted"))
+    }
+}
+```
+
+### Rust Activity definitions
+
+Put `#[activities]` on the implementation block and `#[activity]` on each Activity method. An async Activity can take `ActivityContext` by value before its input and return `Result<T, ActivityError>`.
+
+```rust
+use temporalio_macros::activities;
+use temporalio_sdk::activities::{ActivityContext, ActivityError};
+
+pub struct GreetingActivities;
+
+#[activities]
+impl GreetingActivities {
+    #[activity]
+    pub async fn greet(_ctx: ActivityContext, name: String) -> Result<String, ActivityError> {
+        Ok(format!("Hello, {}!", name))
+    }
+}
+```
+
+### Python Workflow constructor inputs
+
+Use `@workflow.init` to initialize state from Workflow inputs before message handlers run. The constructor and the `@workflow.run` method must have matching parameters and type annotations, and both receive the inputs.
+
+```python
+from temporalio import workflow
+
+@workflow.defn
+class OrderWorkflow:
+    @workflow.init
+    def __init__(self, order_id: str) -> None:
+        self.order_id = order_id
+
+    @workflow.query
+    def get_order_id(self) -> str:
+        return self.order_id
+
+    @workflow.run
+    async def run(self, order_id: str) -> str:
+        return self.order_id
+```
+
+### Python sandbox import passthrough
+
+Use `workflow.unsafe.imports_passed_through()` for imports such as data types and Activity definitions whose use from the Workflow is deterministic. To configure passthrough for the whole Worker, set the Workflow runner's restrictions with `SandboxRestrictions.with_passthrough_modules()`.
+
+```python
+from temporalio import workflow
+
+with workflow.unsafe.imports_passed_through():
+    from order_types import Order
+```
+
+### Replay checks in Queries and Update validators
+
+For logging or metrics that should also run in read-only handlers, use `workflow.unsafe.is_replaying_history_events()` in Python or `workflowInfo().unsafe.isReplayingHistoryEvents` in TypeScript as the replay guard. Both flags report `false` during Queries and Update validators. Keep replay checks confined to observability code so Workflow commands remain deterministic.
+
+### TypeScript Workflow bundle exclusions
+
+Use `BundleOptions.ignoreModules` if a Workflow dependency references a disallowed module that is never used at Workflow runtime. [BundleOptions.ignoreModules](https://typescript.temporal.io/api/interfaces/worker.BundleOptions#ignoremodules)
+
+```ts
+import { Worker } from '@temporalio/worker'
+
+const worker = await Worker.create({
+  taskQueue: 'orders',
+  workflowsPath: require.resolve('./workflows'),
+  bundlerOptions: { ignoreModules: ['fs'] },
+})
+```
+
+### TypeScript Workflow sandbox globals
+
+Keep code that needs `WeakRef`, `FinalizationRegistry`, or `crypto.randomUUID()` in Activities. The Workflow sandbox provides a deterministic `Math.random()` for random values that must replay.
+
+## Activity execution and lifecycle
+
+### Activity idempotency keys
+
+Use the Workflow Run ID and Activity ID together as a downstream idempotency key. The pair stays the same across retry attempts of the Activity, so the receiving service can deduplicate repeated requests.
+
+### Standalone Activities: enablement and lifecycle
+
+**Server 1.31.0.** Standalone Activities can run without a parent Workflow and are disabled by default. This release removes the one-day retention limit, adds `DeleteStandaloneActivity`, and exposes `currentAttemptScheduledTime` and `namespace` on `PollActivityTaskQueueResponse` for workers handling these Activities.
+
+```yaml
+activity.enableStandalone:
+  - value: true
+```
+
+(Source batch: `1.31.0`.)
+
+**Server 1.32.** Server 1.32 enables Standalone Activities and delayed starts by default through `activity.enableStandalone` and `activity.startDelayEnabled`. Enable the namespace-scoped `history.enableStandaloneActivityOperatorCommands` to pause or resume an Activity, reset attempts with optional heartbeat cleanup or option restoration, or update selected options or restore the original options.
+
+(Source batch: `2026-09-temporalio-temporal-release-notes`.)
+
+### Standalone Activity request IDs and cancellation identity
+
+**Server 1.31.0.** Server-generated request IDs survive restarts. Standalone Activity failure info carries the cancellation or termination identity.
+
+(Source batch: `1.31.0`.)
+
+### Standalone Activity batch operations
+
+**Server 1.32.** Enable the namespace-scoped `frontend.enableBatchOperationsForStandaloneActivities` to batch cancel, terminate, or delete Standalone Activities selected by a Visibility query or explicit executions. Update clients that compare deprecated Workflow batch operation enums, since Describe and List now return explicit `*_WORKFLOW` values.
+
+(Source batch: `2026-09-temporalio-temporal-release-notes`.)
+
+### Eager Activity execution default
+
+**Server 1.32.** `system.enableActivityEagerExecution` now defaults to `true`.
+
+(Source batch: `2026-09-temporalio-temporal-release-notes`.)
+
+### Proactive Activity cancellation
+
+**Server 1.32.** Enable both namespace-scoped flags to have the server send cancellation commands for in-flight Workflow Activities when their Workflow closes or Continues-as-New, without waiting for heartbeats.
+
+```yaml
+frontend.WorkerCommandsEnabled:
+  - value: true
+system.enableCancelActivityWorkerCommand:
+  - value: true
+```
+
+(Source batch: `2026-09-temporalio-temporal-release-notes`.)
+
+## Standalone Nexus Operations
+
+### Standalone Nexus Operations preview
+
+**Server 1.32.** Start a durable Nexus Operation directly from a Client using existing Nexus handlers and Endpoints, with retries, cancellation, results, and Visibility in the caller Namespace. Enable the namespace-scoped `nexusoperation.enableStandalone` and keep `history.enableChasm` enabled.
+
+The experimental `temporal nexus operation` command group requires CLI 1.9.0. UI Server 2.54.1 or later requires the `EnableStandaloneNexusOperations` feature flag. Minimum SDK versions are Go 1.46.0, Java 1.36.1, .NET 1.16.0, Python 1.30.0, and TypeScript 1.20.2.
+
+(Source batch: `2026-09-temporalio-temporal-release-notes`.)
+
+## Workflow Task completion pagination
+
+### Workflow Task completion pagination preview
+
+**Server 1.32.** Enable `history.enableWorkflowTaskCompletionPagination` and set `history.maximumEventBatchSizeInBytes` to a positive value below `system.transactionSizeLimit` so Workers can split oversized `RespondWorkflowTaskCompleted` requests into pages. Check for the `workflow_task_completion_pagination` capability in `DescribeNamespace`.
+
+`history.workflowTaskCompletionBufferSizeLimit` defaults to 40 MiB per Workflow Task, failing larger completions with `REQUEST_TOO_LARGE`. The process budget is 1 GiB by default (`history.workflowTaskCompletionBufferTotalSizeLimit`), with each Namespace limited to half (`history.workflowTaskCompletionBufferNamespaceRatio`).
+
+(Source batch: `2026-09-temporalio-temporal-release-notes`.)

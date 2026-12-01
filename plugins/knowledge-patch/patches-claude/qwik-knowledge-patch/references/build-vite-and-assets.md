@@ -1,136 +1,132 @@
 # Build, Vite, and Assets
 
-## Optimizer syntax and transform ordering
+Source batches: `core-changelog`, `v1.14-1.19`, `v1.8-1.13`, `router-changelog`.
 
-Since 1.8, the optimizer understands `import ... with` and replaces enums
-with numbers when possible. QRL grouping is delegated to Rollup, so other
-Rollup or Vite plugins, including CSS-in-JS transforms, can process code
-before Qwik applies its transform.
+## Bundler requirements and transforms
 
-When plugin ordering matters, preserve the ordering required by the upstream
-transform rather than assuming Qwik groups QRLs first.
+### Vite 8 and Rolldown chunk groups (v2 beta.40)
 
-## Default build asset paths
+Qwik requires Vite 8 and Rolldown. Migrate custom `output.manualChunks` rules to `output.codeSplitting.groups`. The plugin uses Rolldown’s `codeSplitting.includeDependenciesRecursively` setting for its chunking behavior.
 
-Default built assets use `assets/hash-name.ext`. Deployment rules, CDN paths,
-and cache matchers that assume earlier output locations must be updated.
+### Vite 7 (v1.16)
 
-## Library QRL file processing
+Qwik updates its Vite integration to Vite 7.
 
-`qwikVite()` always processes library QRL files named `*.qwik.js`,
-`*.qwik.mjs`, or `*.qwik.cjs`. A custom `fileFilter` cannot exclude them.
+### Vite peer dependency (v1.10)
 
-## Experimental Vite features
+Qwik, Qwik City, Qwik React, and Qwik Labs declare Vite as a peer dependency. Declare `vite` directly in the app so these packages share the app's Vite installation.
 
-`qwikVite()` accepts an `experimental` array:
+### Import attributes (v1.8)
 
-```ts
-qwikVite({ experimental: ['noSPA', 'valibot', 'preventNavigate'] });
-```
+The optimizer accepts `import ... with` syntax, such as `import data from './data.json' with { type: 'json' }`.
 
-- `noSPA` is for MPA-only applications that do not use `Link`.
-- `valibot` enables the experimental `valibot$` validator.
-- `preventNavigate` enables `usePreventNavigate`. It can asynchronously block
-  SPA navigation and falls back to browser dialogs for other unsaved-state
-  navigation.
+### Plugin transform ordering (v1.8)
 
-## Module-preload fetch priority
+Qwik splits code during the transform phase and lets Rollup group the resulting QRL segments. Other Vite or Rollup plugins, such as CSS-in-JS plugins, can transform source code before Qwik runs.
 
-Prefetch strategies accept `linkFetchPriority` for generated
-`modulepreload` links. Set it when route-critical preloads need an explicit
-browser fetch priority.
+### Library files and `fileFilter` (v1.8)
 
-## Monorepo-aware integrations
+`qwikVite()` always processes `.qwik.js`, `.qwik.mjs`, and `.qwik.cjs` files, even when a custom `fileFilter` excludes them. This lets the optimizer process QRLs shipped by libraries.
 
-`qwik add` accepts `projectDir`, allowing an integration to target a package
-or subproject instead of the repository root:
+### Server-only modules (v2 beta.37)
 
-```sh
-qwik add --projectDir=packages/my-package
-```
+The client build rejects server-only modules. Keep imports of those modules in server code.
 
-## Lint default
+### SSR dependency bundling (v2 beta.9–33)
 
-The `lint` option defaults to `false`. Enable it explicitly when the build is
-expected to lint.
+When the Vite plugin reports a Qwik library as external, add it to `ssr.noExternal`, for example `ssr: { noExternal: ['my-qwik-library'] }`. The plugin checks this during build. Its dependency auto-detection reads `package.json` files upward from the Vite root, including workspace-root dependencies in a monorepo.
 
-## Automatic bundle preloading
+## Asset locations and build output
 
-Since 1.14, Qwik uses `modulepreload` links and a bundle graph rather than its
-service workers for prefetching. The graph includes dynamic imports and
-path-to-bundle mappings, and the server has built-in manifest support.
+### Built asset paths (v2 beta.38)
 
-The built-in service-worker components are deprecated. For an uncustomized
-worker, remove `service-worker.ts` but keep `ServiceWorkerRegister`
-temporarily so already-deployed workers and caches are removed. Automatic
-unregistration does not occur when the worker contains custom logic.
+Set the bundler’s `output.assetFileNames` to relocate built assets. Qwik’s handling of Vite’s `build.assetsDir` was removed.
 
-Only add the service-worker integration when a legacy application still
-needs a customizable worker:
+### Built asset filenames (v1.8)
 
-```sh
-qwik add service-worker
-```
+Builds emit assets under `assets/hash-name.ext` by default. Use that directory when configuring static asset hosting.
 
-## Preload configuration
+### Output directories and the public base URL (v2 beta.6–12)
 
-SSR preload options include `debug` and the stable `maxIdlePreloads`, which
-limits concurrent idle preloads. `preloadProbability` is deprecated since
-1.16.1.
+The Vite `base` setting leaves the default client output at `dist/`. Set Vite’s `build.outDir` or `qwikVite({ client: { outDir: 'dist/client' }, ssr: { outDir: 'dist/server' } })` to move it. Server chunks are emitted under their own `build/` subdirectory.
 
-```ts
-renderToStream(<Root />, {
+### Multi-environment Vite builds (v2 beta.28)
+
+Use `vite build --app` to build multiple Vite environments together. Router adapters with a separate Vite configuration still need their own `build.server` run.
+
+## Client manifests and build checks
+
+### Client build manifest (v2 beta.12 and beta.35–36)
+
+Import `getClientManifest` from `@qwik.dev/core` to read the client manifest, replacing imports from `@qwik-client-manifest`. When an SSR build needs a nonstandard manifest location, set it with `qwikVite({ ssr: { manifestInputPath: 'dist/client/q-manifest.json' } })`.
+
+### Build manifests and assets (v1.14–1.15)
+
+The server has built-in client manifest support from v1.14, so you can drop manual `manifest` plumbing from the SSR entry. In v1.15, `q-manifest.json` lists generated assets and the preload bundle graph is emitted as a build asset.
+
+### Checking client build freshness (v1.16.1)
+
+Run `qwik check-client` to verify that the client bundle is up to date.
+
+## Preloading and service workers
+
+### Removed SSR preload options (v2 beta.33)
+
+Remove `preloads.ssrPreloadProbability`, `preloads.preloadProbability`, `preloads.debug`, and the legacy service worker `prefetchStrategy` from `renderToStream` options.
+
+### Removed service worker export (v2 beta.41)
+
+Remove imports from `@qwik.dev/router/service-worker`. `setupServiceWorker` has no effect in v2.
+
+### Module preloading and service worker retirement (v1.14–1.16)
+
+Qwik preloads bundles with `modulepreload`. Keep an existing `<ServiceWorkerRegister />` or `<PrefetchServiceWorker />` in the app so it unregisters the legacy worker and, from v1.16, removes the associated caches. Serve content-hashed files under `build/` and `assets/` with `Cache-Control: public, max-age=31536000, immutable` and adapt the cache rule if you customize filenames.
+
+### Custom service workers (v1.14–1.16.1)
+
+From v1.16.1, Qwik City preserves a service worker with custom logic. To retire a prefetch-only worker, remove the `service-worker.ts` files and keep `<ServiceWorkerRegister />` mounted while returning users still need the old worker removed. To scaffold a worker for offline support or custom caching, run `npm run qwik add service-worker`.
+
+### Idle preload limits (v1.14–1.16)
+
+Set `preload: { maxIdlePreloads: 5 }` in the v1 SSR render options to limit simultaneous idle preload links. The limit is constant in v1.16.1, which deprecates the preload probability threshold.
+
+### Module preload fetch priority (v1.10)
+
+The SSR prefetch strategy accepts `linkFetchPriority` to control the fetch priority of the `modulepreload` links it emits.
+
+### Preload debug logging (v1.14)
+
+Enable preload diagnostics in the SSR entry with `preload.debug`.
+
+```tsx
+return renderToStream(<Root />, {
   ...opts,
-  preload: { debug: true, maxIdlePreloads: 5 },
+  preload: { ...opts.preload, debug: true },
 });
 ```
 
-## Cache headers
+### Inline loader option (v1.15–1.17)
 
-Content-hashed files under `build/` and `assets/` should normally use:
+SSR loads the Qwik loader as a separate bundle by default starting in v1.15. From v1.17, pass `qwikLoader: 'inline'` to `renderToStream` to embed it in the document.
 
-```http
-Cache-Control: public, max-age=31536000, immutable
-```
+## Development tooling and integrations
 
-Do not apply that policy blindly when Rollup output naming has been
-customized and URLs are no longer content-addressed.
+### State-preserving HMR (v2 beta.28)
 
-Qwik City navigation honors the cache headers of `q-data.json` instead of
-forcing a fresh download. Its default cache duration is one hour.
+Vite dev updates can preserve component state, so development SSR sends component state for HMR. Use `qwikVite({ devTools: { hmr: false } })` for full-page reloads.
 
-## Qwikloader delivery
+### Vite lint default (v1.13)
 
-Since 1.15, SSR loads Qwikloader from a separate bundle rather than embedding
-it. Since 1.17, tests or unusual network setups can opt back into embedding
-it:
+The Qwik Vite plugin defaults `lint` to `false`. To run linting through the plugin, set `qwikVite({ lint: true })`.
 
-```ts
-renderToStream(<Root />, {
-  ...opts,
-  qwikLoader: 'inline',
-});
-```
+### Client-only setup (v2 beta.10)
 
-## Manifest and preloader artifacts
+Run `qwik add csr` to configure a client-only Qwik app.
 
-The preloader bundle graph is emitted as an asset. `q-manifest.json` includes
-generated assets. By 1.19, `core.js` and `preloader.js` references are
-filtered from both the manifest and bundle graph.
+### CLI integrations in monorepos (v1.11)
 
-## Client bundle freshness
+Run `qwik add --projectDir=packages/my-package` to target that project directory. For compiled internationalization, v1.18 adds `qwik add compiled-i18`.
 
-Use the CLI's `check-client` command to verify that the client bundle is
-fresh:
+### Tailwind integrations (v1.12.1–1.13)
 
-```sh
-qwik check-client
-```
-
-## Compiled i18n integration
-
-Scaffold compiled-i18 support directly:
-
-```sh
-qwik add compiled-i18
-```
+The Tailwind CSS integration adds v4 support in v1.12.1. The `qwik add` CLI offers a Tailwind CSS v3 integration in v1.13.

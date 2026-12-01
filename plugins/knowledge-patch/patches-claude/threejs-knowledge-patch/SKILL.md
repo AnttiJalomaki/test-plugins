@@ -1,232 +1,206 @@
 ---
 name: threejs-knowledge-patch
 description: three.js
-version: "r185"
+version: "r187"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# three.js Knowledge Patch
+# three.js Compatibility and API Guidance
 
-## When to load this skill
-
-Load this skill when a task involves:
-
-- upgrading a three.js application or addon;
-- choosing between WebGLRenderer and WebGPURenderer APIs;
-- migrating TSL, NodeMaterial, shader-node, or compute code;
-- diagnosing changed lighting, blending, shadows, depth, or color output;
-- updating loaders, exporters, decoder paths, or packaged assets;
-- maintaining post-processing, controls, XR, physics, or editor integrations.
-
-Start with the quick reference below for migration hazards. Open the matching
-topic reference before editing code; the references retain API details,
-behavior changes, defaults, and batch attribution.
+Use this skill when migrating three.js code or working with renderer backends,
+TSL shaders, node materials, lighting, textures, asset loading, or addons.
+Read the relevant topic reference for detailed conditions, examples, and
+version-specific behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Core, animation, and geometry](references/core-animation-and-geometry.md) | Object and scene behavior, animation, serialization, geometry, math, timing |
-| [Materials, lighting, and textures](references/materials-lighting-and-textures.md) | Materials, PBR, lights, shadows, texture behavior, color and blending |
-| [TSL and node APIs](references/tsl-and-node-apis.md) | TSL migrations, NodeMaterial, shader helpers, node events, compute and transpilation |
-| [Renderers, GPU backends, and XR](references/renderers-gpu-and-xr.md) | WebGL, WebGPU, render targets, MRT, GPU resources, depth, WebXR |
-| [Loaders, exporters, and assets](references/loaders-exporters-and-assets.md) | Asset formats, loading, export, serialization, codecs, package layout |
-| [Addons, controls, and post-processing](references/addons-controls-and-post-processing.md) | Effects, controls, post-processing, browser addons, physics, inspector, editor |
+| [Renderers, GPU, and XR](references/renderers-gpu-and-xr.md) | Initialization, output buffers, blending, render targets, depth, compute, WebXR, Inspector |
+| [TSL and node APIs](references/tsl-and-node-apis.md) | Renames, types, control flow, sampling, storage, coordinates, compute, transpilers |
+| [Materials, lighting, and textures](references/materials-lighting-and-textures.md) | Material changes, PMREM, probes, shadows, texture formats, mipmaps |
+| [Loaders, exporters, and assets](references/loaders-exporters-and-assets.md) | Requests, dependencies, glTF, Draco, KTX2, USD, MaterialX, other formats |
+| [Core, animation, and geometry](references/core-animation-and-geometry.md) | Timing, animation, geometry utilities, transforms, JSON, bounds, instances |
+| [Addons, controls, and post-processing](references/addons-controls-and-post-processing.md) | Pass setup, reflections, AO, upscaling, controls, physics, generators, editor |
 
-## Breaking changes and removals
+## Breaking changes and deprecations
 
-Audit these before attempting an upgrade:
-
-- Replace `InstancedPointsNodeMaterial` with `PointsNodeMaterial`.
-- Replace `RGBELoader` with `HDRLoader`; `RGBMLoader` is removed.
-- Replace `Clock` with core `Timer`; update imports from the former addon path.
-- Remove uses of `LightProbe.fromJSON()`.
-- Replace legacy `LuminanceFormat` and `LuminanceAlphaFormat`.
-- Replace `PeppersGhostEffect`, `AnamorphicNode`, and `TiledLighting`.
-- Replace `MeshPostProcessingMaterial`.
-- Stop using removed `Line2NodeMaterial.lineWidth`.
-- Replace `Line2NodeMaterial.useColor` with `.vertexColors`.
-- Replace the scriptable node and `ScriptableNodeResources`.
-- Replace `VOXMesh` and `VOXData3DTexture` construction with their function APIs.
-- Do not use `WebGLCubeRenderTarget` with `WebGPURenderer`; use
-  `CubeRenderTarget`.
-- Stop depending on `renderAsync()`, `computeAsync()`, or removed
-  `waitForGPU()`.
-- Stop expecting `FileLoader.load()` or `ImageBitmapLoader.load()` to return
-  a value; use `onLoad`.
-- Replace `DRACOExporter.parse()` with `parseAsync()`.
-- Stop passing width and height to `SMAAPass` and `HalftonePass`.
-- Stop passing `flipVertical` to `LUTImageLoader`; set `loader.flip = true`.
-- Stop resolving example fonts, DRACO exporter encoders, or the LottieLoader
-  and TTFLoader libraries from bundled package copies.
-
-## Deprecations to remove from new code
-
-- `AnimationClip.parseAnimation()`
-- `MeshGouraudMaterial`
-- `LottieLoader`
-- `premultipliedGaussianBlur()`
-- `SkyMesh.isSky`; use `isSkyMesh`
-- `VTKLoader`
-- `LWOLoader`
-- `Matrix3.scale()`, `.rotate()`, and `.translate()`
-- `DRACOLoader.setDecoderConfig()`
-- `SVGLoader.createShapes()`; use `shapePath.toShapes()`
-- `KTX2Loader.detectSupportAsync()`; initialize the renderer, then call
-  `detectSupport()`
-- `USDZLoader`; use `USDLoader`
-- `PCFSoftShadowMap`; use `PCFShadowMap`
-
-## Final API names
-
-Use final names rather than intermediate or historical spellings.
-
-| Replace | With |
+| Existing code or behavior | Migration |
 | --- | --- |
-| `NodeBuilder.monitor` | `NodeBuilder.observer` |
-| `timeStampQuerySet` | `timestampQuerySet` |
-| `varying()` | `toVarying()` |
-| `vertexStage()` | `toVertexStage()` |
-| `premult()` | `premultiplyAlpha()` |
-| `label()` | `setName()` |
-| `TriplanarTexturesNode` | `triplanarTextures()` |
-| `EquirectUVNode` | `equirectUV()` |
-| `MatcapUVNode` | `matcapUV` |
-| `DFGApprox` | `DFGLUT` |
-| `directionToFaceDirection` | `negateOnBackSide` |
-| `PI2` | `TWO_PI` |
-| `directionToColor()` | `packNormalToRGB()` |
-| `colorToDirection()` | `unpackRGBToNormal()` |
-| `HemisphereLightNode.normalView` | `normalWorld` |
-| WebGPU `getColorBufferType()` | `getOutputBufferType()` |
-| WebGPU `Nodes` | `NodeManager` |
-| WebGPU `RenderPipeline` | `RenderObjectPipeline` |
-| WebGPU `PostProcessing` | `RenderPipeline` |
-| `AnaglyphEffect.screenDistance` | `planeDistance` |
-| `PassNode.setResolution()` | `setResolutionScale()` |
-| `PassNode.getResolution()` | `getResolutionScale()` |
-| `WaterMesh.resolution` | `resolutionScale` |
-| `reverseDepthBuffer` constructor option | `reversedDepthBuffer` |
-| `USE_REVERSEDEPTHBUF` | `USE_REVERSED_DEPTH_BUFFER` |
-| `USE_LOGDEPTHBUF` | `USE_LOGARITHMIC_DEPTH_BUFFER` |
-| `ColorManagement.fromWorkingColorSpace()` | `workingToColorSpace()` |
-| `ColorManagement.toWorkingColorSpace()` | `colorSpaceToWorking()` |
-| `ParametricGeometries` | `ParametricFunctions` |
+| `PostProcessing` | Use `RenderPipeline` from `three/webgpu`. |
+| `WebGPURenderer` option `colorBufferType` | Replace with `outputBufferType`; replace `getColorBufferType()` with `getOutputBufferType()`. |
+| `renderAsync()`, `computeAsync()`, `waitForGPU()` | The first two are deprecated and the last was removed. Initialize once, then use `render()` or `compute()`. |
+| `Clock` | Use `Timer`; call `timer.update()` once per frame before `timer.getDelta()`. |
+| `InstancedPointsNodeMaterial` | Use `PointsNodeMaterial` for WebGPU code. |
+| `MeshGouraudMaterial` | Deprecated; use `MeshLambertMaterial`. |
+| `Line2NodeMaterial` option `useColor` | Use `vertexColors`; remove references to its unused `lineWidth` property. |
+| `MeshPostProcessingMaterial` | Removed; update materials that import or extend it. |
+| `LuminanceFormat`, `LuminanceAlphaFormat` | Removed; update texture creation and shader reads that depend on the legacy channel layout. |
+| `Source` | Replace imports and instantiations with `TextureSource`. |
+| `CapsuleGeometry` parameter `length` | Use `height`; `heightSegments` subdivides the straight section. |
+| `LightProbe.fromJSON()` | Use `ObjectLoader.parse()`. |
+| `Matrix3.scale()`, `.rotate()`, `.translate()` | Deprecated; a translation can use `matrix.premultiply(new Matrix3().makeTranslation(x, y))`. |
+| `RGBELoader` | Use `HDRLoader`. |
+| `RGBMLoader` | Removed; use a separate RGBM decoding path or convert assets to a supported format. |
+| `USDZLoader` | Deprecated; migrate `.usdz` loads to `USDLoader`. |
+| `SVGLoader.createShapes(path)` | Call `path.toShapes()` on each loaded `ShapePath`. |
+| `DRACOExporter.parse()` | Use `await exporter.parseAsync(object, options)`. |
+| `FileLoader.load()`, `ImageBitmapLoader.load()` return values | Both return `undefined`; read results through `onLoad`. |
+| `AnamorphicNode` | Removed; use `BloomNode` with the migration example's setup. |
+| `TRAAPassNode` | Use `TRAANode` and the updated temporal antialiasing example. |
+| `TiledLighting` | Removed; update code to use `ClusteredLighting`. |
 
-The renderer shadow transmission switch is
-`shadowMap.transmitted`; do not use the interim `color` or `colored` names.
+`AnimationClip.parseAnimation()`, `VTKLoader`, and `LWOLoader` are deprecated.
+`LottieLoader` is deprecated; use the Lottie library directly for new integrations.
+Set minimum and maximum iridescence thickness separately on
+`MeshPhysicalMaterial`; `iridescenceThicknessRange` is deprecated.
 
-## Renderer and backend migration
+## Renderer initialization and output
 
-Initialize asynchronous renderers explicitly:
+Initialize once before using the synchronous rendering and compute methods:
 
 ```js
-const renderer = await new THREE.WebGPURenderer(parameters).init();
+await renderer.init();
+renderer.render(scene, camera);
 ```
 
-After initialization, use the synchronous renderer surface unless a specific
-API is documented as asynchronous. `compileAsync()` is genuinely non-blocking.
+- `await renderer.init()` evaluates to the initialized renderer.
+- After initialization, replace `clearAsync()`, `initTextureAsync()`, and
+  `hasFeatureAsync()` with `clear()`, `initTexture()`, and `hasFeature()`.
+  `renderer.setAnimationLoop()` initializes before running its callback.
+- Await initialization before WebGPU PMREM generation or
+  `loader.detectSupport(renderer)`; replace `KTX2Loader.detectSupportAsync()`.
+- `renderer.setOutputRenderTarget(target)` includes output color conversion
+  and tone mapping. The output pass disables `autoClear`; clear explicitly
+  when the destination must start empty.
+- `WebGLRenderer` accepts `outputBufferType` and `renderer.setEffects()`.
+  An output effect can request scene depth with `needsDepthTexture`.
+- Use `CanvasTarget` for another canvas with the same `WebGPURenderer`.
+  Dispose a target to release its cached renderer resources.
+- Start `WebGPURenderer.compileAsync()` ahead of rendering and await its promise
+  before relying on compiled pipelines.
 
-For backend-sensitive code:
+## Depth, blending, and GPU resources
 
-- `WebGPURenderer` can negotiate compatibility mode and upgrade to core mode.
-- Antialiasing is disabled if compatibility mode remains active.
-- Render targets cannot be resized during XR rendering.
-- A zero `object.count` suppresses a WebGPU draw.
-- Render bundles support transparent objects, MRT, and instanced meshes.
-- MRT supports per-attachment blending and material output nodes.
-- WebGL MRT supports pixel readback, 2D array textures, and MSAA through the
-  WebGL backend used by WebGPURenderer.
-- Use `initRenderTarget()` when explicit WebGPU target initialization is
-  required.
-- Use `renderer.state.pixelStorei()` for raw WebGL pixel-store changes.
+- Use `reversedDepthBuffer` in `WebGLRenderer` from r179 onward. From r180,
+  custom GLSL uses `USE_REVERSED_DEPTH_BUFFER` and `USE_LOGARITHMIC_DEPTH_BUFFER`.
+- When both depth modes are enabled, the renderers use reversed depth and
+  ignore logarithmic depth. WebGPU reversed depth uses `depth32float` by default.
+- Set `renderer.shadowMap.type = PCFShadowMap` to keep soft PCF shadows.
+  `PCFSoftShadowMap` was deprecated for WebGL and removed for WebGPU.
+- Set `material.premultipliedAlpha = true` for `MultiplyBlending` or
+  `SubtractiveBlending`. Corrected blending formulas can change composited colors.
+- If WebGPU compositing changes after upgrading, use an opaque background or
+  `renderer.setClearColor(0x000000, 1)`. Use a transparent background or clear
+  alpha when the canvas needs to composite with surrounding HTML.
+- WebGPU supports separate blend modes per MRT attachment; configure secondary
+  attachments when they need to composite their outputs.
+- Use `CubeRenderTarget` in WebGPU cube passes; support for
+  `WebGLCubeRenderTarget` in those passes was removed.
+- WebGPU can render depth-only targets with zero color attachments.
+  Choose either `count` or `dispatchSize` for compute; supplying both throws.
+- Call `attribute.dispose()` to release WebGPU buffer attribute resources,
+  including both storage and ordinary attributes.
+- Set target dimensions before entering XR; resizing while XR is active is disallowed.
 
-For reversed depth, use the final constructor and shader identifiers in the
-table above. Viewport-depth view-Z helpers and `ReversedDepthFuncs` also support
-reversed depth.
+## TSL migration quick reference
 
-For a premultiplied-alpha WebGPU canvas, use an opaque `Scene.background` or
-opaque `renderer.setClearColor()` unless HTML-background compositing is
-required.
+| Old API | Supported change |
+| --- | --- |
+| `builder.monitor` | `builder.observer` |
+| `node.varying()`, `node.vertexStage()` | `node.toVarying()`, `node.toVertexStage()` |
+| `node.label('name')` | `node.setName('name')` for affected calls |
+| `premult(color)` | `premultiplyAlpha(color)` |
+| `directionToColor()`, `colorToDirection()` | `packNormalToRGB()`, `unpackRGBToNormal()` |
+| `directionToFaceDirection` | `negateOnBackSide` |
+| `getProjectionDepth()` | `projectionDepth()` |
+| `PI2` | `TWO_PI` |
+| `DFGApprox` | `DFGLUT` |
+| `nodeObject()` wrappers around `Node` instances | Use the instances directly. |
+| `storageObject()` | `storage(attribute, type, count).setPBO(true)` |
+| `string`, `arrayBuffer`, `modInt` exports | Remove uses; these exports were removed. |
 
-## TSL and NodeMaterial migration
+- In chained `step`, the value is the receiver: `value.step(edge)` matches
+  `step(edge, value)`.
+- TSL no longer creates missing tangents automatically. Supply `tangent`, or
+  call `geometry.computeTangents()` on indexed geometry with positions, normals, and UVs.
+- Use `positionGeometry` in `material.positionNode` for original vertices before
+  internal transforms such as skinning. Set `material.shadowPositionNode`
+  explicitly when custom vertex positioning needs to apply in the shadow pass.
+- `DebugNode` callbacks receive raw debug data; update callbacks expecting a
+  plain shader-code string. The detailed reference retains the callback changes.
 
-Apply these rules before debugging generated shader code:
+## TSL construction, sampling, and compute
 
-- `assign()` performs `toVar()` automatically.
-- Use `positionGeometry`, not `positionLocal`, when `material.positionNode`
-  needs vertices before internal transforms such as skinning.
-- Geometry must provide tangents when the node graph needs them; TSL no longer
-  creates tangent attributes automatically.
-- Geometry without normals is forced to flat shading.
-- `DebugNode` callbacks receive raw data.
-- The earlier `debug()` callback form changed to `( builder, code )`.
-- `AfterImageNode.damp` is a `Node<float>`; pass a node constant or uniform.
-- `SpriteNodeMaterial.transparent` defaults to `true`.
-- `SpriteNodeMaterial.sizeAttenuation` applies only to perspective cameras.
-- `NodeMaterial` honors `premultipliedAlpha`, supports `compute()`, and exposes
-  masking controls.
-- `bufferAttribute()` accepts `mat3` and `mat4`.
-- `uniform()` accepts booleans.
-- Texture nodes support `load()`, offsets, 3D reads, storage reads and writes,
-  and gather operations.
+- Use `array()` for shader arrays and `struct()` for named, typed members.
+  `Const(node)` or `node.toConst()` creates a read-only value; `Var(node)` is mutable.
+- A boolean-node `Loop()` repeats while its condition is true. TSL also supports
+  switch/case, expression-valued loop updates, `increment()`, and `decrement()`.
+- Pass a `Fn` to another `Fn`; explicit layouts support member parameter types.
+  Use `isolate()` to build separately from cached nodes in a conditional branch.
+- Use `uniformFlow()` for operations requiring uniform control flow.
+  Mixed numeric types can promote where supported by the operator.
+- `.load()` on a `texture()` node reads integer texel coordinates.
+  Use `texture3DLoad()` for unfiltered 3D reads and `texture3DLevel()` for an explicit mip level.
+- `textureGather` reads one component from four neighboring texels;
+  `textureGatherCompare` returns four depth comparison results.
+- Use `storageTexture3D` for writable volume textures and `StorageTextureNode.store()`
+  for writes. Storage coordinates bypass the UV matrix; supply intended coordinates.
+- `atomicLoad()` reads an atomic value. Read-modify-write nodes such as
+  `atomicAdd()` can return the pre-update value to another expression.
+- `computeKernel()` separates a kernel from dispatch size. WebGPU compute supports
+  reductions across subgroup invocations and indirect workgroup counts from a GPU buffer.
 
-Open the TSL reference for control-flow, event, layout, scope, bit operation,
-transpiler, compute-kernel, and helper additions.
+## Materials, lighting, and textures
 
-## Asset pipeline migration
+- Set `material.allowOverride = false` to retain it under `scene.overrideMaterial`.
+  `Material.copy()` preserves this flag. `material.maskNode` discards fragments
+  where its boolean expression is false.
+- `SpriteNodeMaterial.transparent` defaults to `true`; set `transparent: false`
+  for opaque rendering. Size attenuation applies only with perspective cameras.
+- PBR lighting and material shading changes can alter the appearance of existing assets.
+  `MeshLambertMaterial` and `MeshPhongMaterial` respond to `scene.environment`,
+  which can change their appearance.
+- `LightProbeGrid` provides spatially varying diffuse indirect lighting. Its bake
+  supports indirect bounces; probes sit at cell centers and the last matching grid is sampled.
+- `ClusteredLighting` supports spot lights and the WebGL2 fallback. Shadow-casting
+  point lights continue through the material lighting path.
+- WebGPU PMREM results use cube render targets; update sampling code expecting CubeUV.
+- Use `updateRanges` for partial texture uploads and `layerUpdates` for changed
+  array layers. Set `texture.mipmapsAutoUpdate = false` when managing mipmap updates yourself.
+- `Texture.generateMipmaps = true` generates mipmaps regardless of filters;
+  set `generateMipmaps = false` when mipmap generation should be skipped.
 
-- `ImageUtils.getDataURL()` accepts an optional output MIME type; without an
-  override, do not assume it preserves the source format.
-- Loader cache keys are loader-specific, and `Cache` no longer stores `Blob`
-  values.
-- `Loader.abort()` is the common cancellation entry point.
-- `GLTFLoader` no longer detects WebP or AVIF support for the application.
-- `DRACOLoader` and `KTX2Loader` use relative file URLs by default.
-- Decoder URLs for glTF use are exported.
-- `FBXLoader` converts +Z-up assets to +Y-up; remove duplicate corrective
-  rotations.
-- EXR output is linear-sRGB and supports expanded compression and multipart
-  forms.
-- `GLTFExporter` preserves animation metadata and supports animations spanning
-  multiple scenes.
-- `MaterialLoader.registerMaterial()` and `Material.fromJSON()` support custom
-  material deserialization.
-- `RenderTarget.clone()` creates independent texture resources.
+## Assets and geometry
 
-## Visual-output changes to review
+- Serve application fonts separately; the npm package omits `examples/fonts`.
+  Draco and KTX2 decoder/transcoder assets use relative file URLs by default.
+- `Loader.abort()` cancellation depends on the loader implementation. Cache keys
+  are scoped by loader type; `Cache` skips `Blob` values, so retain needed blobs in application code.
+- Register meshopt decoding with `loader.setMeshoptDecoder(MeshoptDecoder)` for
+  glTF assets requiring `KHR_meshopt_compression`.
+- Convert PLY `float64` or `double` attributes to `Float32BufferAttribute` for rendering;
+  use `Uint8Array` colors when exports need `uchar` vertex colors.
+- `BufferGeometryUtils.toTrianglesDrawMode()` changes the input index in place;
+  clone first when the original index is needed. `SimplifyModifier.modify()` is asynchronous.
+- Camera view matrices exclude scale; use zoom or projection settings for framing.
+  Call `super.dispose()` inside disposal overrides in custom `Object3D` subclasses.
+- `Controls.connect()` requires the input DOM element. Use `controls.lock(true)`
+  with `PointerLockControls` to request unadjusted movement.
 
-Create comparison renders when an upgrade touches:
+## Post-processing and diagnostic entry points
 
-- corrected blending formulas;
-- GGX VNDF PMREM sampling;
-- direct-light multi-scattering energy compensation;
-- rough-reflection mixing and the WebGL DFG LUT;
-- intermediate-metalness, iridescence, or sheen energy conservation;
-- shadow filtering and alpha-to-coverage;
-- environment or background rotation;
-- `RoomEnvironment`-generated PMREMs;
-- Neutral tone mapping in editor projects;
-- GTAO radius and scale;
-- additive SSR compositing and its optional denoiser;
-- the rebuilt depth-of-field and temporal-AA nodes.
-
-## Safe upgrade workflow
-
-1. Search imports, constructors, direct property access, and shader defines for
-   the removed and renamed surfaces above.
-2. Open every reference matching the application’s renderer, node system,
-   post-processing stack, and asset formats.
-3. Update renderer initialization and loader callbacks before chasing runtime
-   errors.
-4. Rebuild TSL graphs around final helper names and position semantics.
-5. Confirm required normals, tangents, update ranges, and storage-backed
-   attributes on geometry.
-6. Revalidate serialized assets, material copies, pivots, and render-target
-   cloning.
-7. Compare WebGL and WebGPU output where both backends are supported.
-8. Capture visual regressions in blending, PBR, shadows, depth, post-processing,
-   and color-space handling.
+- `RenderPipeline` follows later changes to renderer tone mapping and output color space.
+- Add `SSRNode` reflections to the scene pass with additive blending; the revised
+  setup offers an optional denoiser. `SSRNode` defaults to sampling the full GGX lobe.
+- Composite GTAO from `.r` while preserving scene alpha. External `GTAOPass` buffers
+  require separate depth and normal textures; packed depth and normals are unsupported.
+- `SSGINode` adds visible-scene indirect lighting and supports resolution scaling.
+  `SSSNode` adds shadows computed from the current view.
+- `FSR1Node` provides spatial upscaling; `TAAUNode` combines temporal antialiasing
+  and upsampling. `TRAANode` accepts a velocity node and supports orthographic cameras.
+- Use Inspector for WebGPU debugging: Timeline records and exports commands,
+  Memory exposes memory information, and Settings can enable stack trace capture.

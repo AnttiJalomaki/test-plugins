@@ -1,118 +1,211 @@
 # Packages, toolchains, and desktops
 
-## Replace retired commands and packages
+## Package removals, replacements, and co-installation
 
-These replacements are from `13-whats-new` and `13-known-issues`.
+### Removed packages and migration options (13-known-issues)
 
-### Replace utmp and wtmp tools
+- Replace `libnss-gw-name` with `libnss-myhostname` and `pcregrep` with `pcre2grep` from `pcre2-utils` or `grep -P`.
+- Keep Bookworm’s `request-tracker4` installed while following the data migration instructions in `request-tracker5`.
+- Use `apt-mark minimize-manual` followed by `apt autoremove` to clean up unused dependencies after the removal of `deborphan`.
+- Replace `tldr` with `tealdeer` or `tldr-py`, and `tpp` with `lookatme` or `patat`.
+- Update provisioning that expects `git-daemon-run`, `git-daemon-sysvinit` or `nvidia-graphics-drivers-tesla-470`, all removed from Trixie.
 
-The Y2038-unsafe utmp/wtmp databases are being displaced. Use the `lastlog2` package
-instead of `lastlog`, `wtmpd` instead of `last`, and util-linux's `lslogins` where it
-fits the query.
+### `util-linux-extra` command changes (13-whats-new)
 
-`util-linux-extra` removes `mesg` and `write` while adding tools including `exch` and
-`waitpid`. Audit scripts for the removed commands and select alternatives rather than
-assuming a compatible alias exists.
+`util-linux-extra` drops `mesg` and `write` and adds `exch` and `waitpid`.
 
-### Map removed packages deliberately
+### RTMP tools move out of flvstreamer (13.1)
 
-Use `libnss-myhostname` for `libnss-gw-name`, `grep -P` or `pcre2grep` for `pcregrep`,
-and `request-tracker5` for `request-tracker4`.
+`flvstreamer` no longer installs `rtmpsrv` or `rtmpsuck`. Install `rtmpdump` for those commands.
 
-The `git-daemon-run`, `git-daemon-sysvinit`, Tesla 470 NVIDIA driver, `deborphan`,
-`tldr`, and `tpp` packages are also gone. Where applicable:
+### Guix removed from stable (13.1)
 
-- replace `deborphan` workflows with `apt-mark minimize-manual` followed by
-  `apt autoremove`;
-- replace `tldr` with `tealdeer` or `tldr-py`;
-- replace `tpp` with `lookatme` or `patat`.
+The `guix` package was removed from Trixie stable for security and supportability reasons.
 
-## Review component and feature package splits
+### rust-profiling-procmacros removal (13.2)
 
-### libvirt
+The `rust-profiling-procmacros` source package was removed from Trixie stable as unused.
 
-Every libvirt driver and storage backend has its own binary package. The upgrade tries
-to preserve installed components, but review the resulting package set and read
-`/usr/share/doc/libvirt-common/NEWS.Debian.gz` for obsolete conffile handling.
+### dav4tbsync removed from stable (13.5)
 
-### Samba
+The point release removes `dav4tbsync` because Thunderbird 140 supersedes it.
 
-Active Directory domain-controller support moved from `samba` to `samba-ad-dc`. Most
-VFS modules moved into `samba`, while Ceph and GlusterFS support require
-`samba-vfs-ceph` and `samba-vfs-glusterfs`, respectively.
+### 7zip upgrades from Bookworm (13.5)
 
-### Legacy timezone names
+The `7zip` package relaxes the version constraints on its `Breaks` and `Replaces` relationships to ease upgrades from Bookworm.
 
-Names outside the region/city scheme, including `US/*`, moved to `tzdata-legacy`.
-The system timezone is converted automatically, but keep `tzdata-legacy` installed
-when databases or services copied an old name.
+### Multi-Arch co-installation
 
-## Reconcile configuration-system changes
+The `nautilus-wipe` and `python-mapbox-earcut` updates drop `Multi-Arch: same`. APT can no longer co-install builds of the affected packages for different architectures. (13.5)
 
-### WirePlumber
+The `gnustep-sqlclient` update drops `Multi-Arch: same`. Builds of the affected packages can no longer be co-installed across architectures. (13.6-update-2)
 
-Defaults need no action, but custom WirePlumber setups must be ported to the new
-configuration system. Use `/usr/share/doc/wireplumber/NEWS.Debian.gz` as the migration
-guide.
+## Builds, reproducibility, and package tooling
 
-### sg3-utils udev data
+### Native sbuild unshare mode (13-known-issues)
 
-A Trixie `sg3-utils` bug prevents SCSI devices from receiving all properties normally
-injected by `sg3-utils-udev`. Migrate consumers away from those properties or prepare
-for failures after reboot.
+`sbuild-debian-developer-setup` is deprecated. Run the build directly with `sbuild --chroot-mode=unshare --dist=unstable hello`.
 
-### usrmerge warnings
+### Numeric owners in subordinate ID mappings (13.1)
 
-During upgrade, `dpkg` may warn that it cannot delete old nonempty directories under
-paths such as `/lib/firmware`. These warnings are a consequence of usrmerge
-finalization and can be ignored.
+`mmdebstrap` and `sbuild` now accept a numeric user ID in the owner field of both `/etc/subuid` and `/etc/subgid`. For example, each file can use this entry for a build user with UID 1001 and an available range starting at 100000.
 
-## Desktop and application compatibility
+```text
+1001:100000:65536
+```
 
-These desktop changes are from `13-whats-new`.
+### Empty sbuild build paths (13.1)
 
-### Plasma compatibility stack
+`sbuild` now accepts an explicitly empty `BUILD_PATH` in its command-line options.
 
-Plasma 6.3 uses Qt 6.8.2 and KDE Frameworks 6.13. Debian retains Qt 5.15.15 and KDE
-Frameworks 5.116 for older applications. Existing Plasma profiles generally upgrade
-in place, although quirks remain. Frameworks 5 is deprecated and planned for removal
-during the Forky development cycle.
+```sh
+sbuild --build-path= hello
+```
 
-### Qt WebEngine spelling dictionaries
+### sbuild temporary directories for tests (13.3)
 
-Hunspell language packages include compiled `.bdic` dictionaries. Supporting Qt
-WebEngine browsers, including Falkon and Privacy Browser, can use them for spell
-checking.
+`sbuild` preserves `TMPDIR` when invoking autopkgtest and piuparts. It also honors `TMPDIR` when creating the temporary directory for the autopkgtest `.dsc` file.
 
-## Complete migrations before the next release
+### Reproducible-build checks (13-whats-new)
 
-The pending removals in this section are from `13-known-issues`.
+Install `debian-repro-status` to check reproducibility for packages installed on the system. Use `rebuilderd` to run an independent rebuilder and verify published results. [Debian reproducibility results](https://reproduce.debian.net/)
 
-### sudo and OpenSSH features
+### LLVM and Clang version selection (13-whats-new)
 
-Move `sudo-ldap` policy to `libsss-sudo`; otherwise privilege-escalation rules may
-disappear when `sudo-ldap` is removed. `sudo_logsrvd` input/output logging may also be
-removed unless it gains a maintainer.
+LLVM and Clang default to version 19, with versions 17 and 18 also packaged for builds that need them.
 
-The main OpenSSH packages will drop GSS-API authentication and key exchange. When
-using `GSSAPI*` options, install the currently transitional `openssh-client-gssapi` or
-`openssh-server-gssapi` package so the separately built implementation remains
-installed.
+### debos requires systemd-resolved (13.3)
 
-### Build, input-method, container, and DHCP tooling
+`debos` now depends on `systemd-resolved`, so APT installs it even when configured to skip recommended packages.
 
-- Replace `sbuild-debian-developer-setup` with
-  `sbuild --chroot-mode=unshare`.
-- Replace fcitx 4 with `fcitx5`.
-- Move Debian LXD deployments to Incus using tools in `incus-extra`.
-- Remove `libnss-docker`; it depends on a Docker API removed after Engine 26.
-- Do not add an ISC DHCP client for NetworkManager or systemd-networkd. With
-  `ifupdown`, use `dhcpcd-base`; for servers, move from ISC DHCP to Kea.
+### debmirror HTTP user agent (13.5)
 
-## Account for stale GeoIP allocation data
+`debmirror` now sends its own `User-Agent` header. Update mirror rules that identify the client by that header if they rely on the previous value.
 
-This Bookworm package change is from `12.15`.
+### Debusine upload permissions and metadata validation (13.6-update-2)
 
-For licensing reasons, `geoip-database` contains allocation data from approximately
-December 2019. Treat location or ownership results from applications consuming it as
-potentially outdated.
+Debusine enforces file upload permissions and restricts who can create or delete artifact relations. It rejects unsafe paths in the checksum entries of `.dsc` and `.changes` files.
+
+### Composer GitHub token compatibility (13.6-update-2)
+
+The packaged Composer now accepts the newer GitHub token format for GitHub authentication.
+
+### Composer lock validation and verbose output (2026-11-debian-release-notes)
+
+Composer validates resolved packages before writing the lockfile and sanitizes usernames and tokens embedded in URLs in verbose output.
+
+### Patch output confined to the target tree (2026-11-debian-release-notes)
+
+A patch can no longer direct `patch` to create a file outside the target tree.
+
+## Runtime and library compatibility
+
+### Python runtime compatibility (13.5)
+
+The updated `feed2toot` and `python3-lxc` packages work with Python 3.13. The `python-bottle-sqlite` update fixes compatibility with Python 3.11 and later.
+
+### Flask-SocketIO compatibility with patched Flask (2026-11-debian-release-notes)
+
+The updated `flask-socketio` works with Flask builds that have the CVE-2026-27205 fix applied.
+
+### glibc `wordexp()` append errors (2026-11-debian-release-notes)
+
+With `WRDE_APPEND`, `wordexp()` now preserves the existing expansion state on errors other than `WRDE_NOSPACE`.
+
+### MATLAB bundled library filenames (13.3)
+
+`matlab-support` leaves the filenames of MATLAB's bundled Vulkan and FreeType libraries intact.
+
+## Desktop sessions, display, and accessibility
+
+### Plasma 6 profile and application compatibility (13-whats-new)
+
+Plasma 5 user profiles generally upgrade in place. Trixie retains Qt 5 and KDE Frameworks 5 for applications such as Krita, with KDE Frameworks 5 slated for removal during Forky development. [Plasma 6 upgrade quirks](https://wiki.debian.org/Plasma%206#Upgrade_Quirks)
+
+### Qt fallback logical DPI on X11 (13.4)
+
+Qt uses 96 as the fallback logical DPI on X11.
+
+### qiv uses the X11 backend (13.3)
+
+`qiv` forces the GDK X11 backend. On a Wayland session it needs X11 compatibility, such as Xwayland.
+
+### Xwayland environment under Lomiri (13.6-update-2)
+
+The `qtmir` update passes `DISPLAY` to Xwayland applications so they can find the X server.
+
+### Lomiri global UI scaling (2026-11-debian-release-notes)
+
+Lomiri now reads its global UI scale from GSettings. `lomiri-session` disables Qt 6’s native HiDPI scaling and applies the configured Lomiri scale.
+
+### Btrfs Assistant runtime directory under Wayland (2026-11-debian-release-notes)
+
+`btrfs-assistant` preserves the user’s `XDG_RUNTIME_DIR` when running under Wayland.
+
+### SLiM under runit (13.4)
+
+The packaged SLiM runit service now passes `-n` to keep the display manager in the foreground.
+
+### BRLTTY localhost connections (2026-11-debian-release-notes)
+
+`brltty` now uses a short timeout for localhost connections and fixes localhost connections over IPv6.
+
+### Remmina phone-home functionality (13.5)
+
+The packaged Remmina client now disables its phone-home functionality.
+
+### Debian Edu configuration defaults (13.2)
+
+`debian-edu-config` uses `SERVER_ADDRESS` in its `RewriteRule` in place of a hard-coded `www`. Its default `bundlesequence` drops the desktop bundle.
+
+## Applications, dictionaries, and media
+
+### Qt WebEngine spell-checking dictionaries (13-whats-new)
+
+Install the Hunspell language package for the desired language to get its compiled `.bdic` dictionary. Qt WebEngine browsers with spell-checking support, including Falkon and Privacy Browser, can use these dictionaries.
+
+### StarDict network dictionary packaging (13.2)
+
+Install `stardict-plugin-network-dictionary` for the network dictionary plugin. The `stardict_dictdotcn.so` plugin is disabled.
+
+### TexMaths rendering dependencies (13.5)
+
+`libreoffice-texmaths` adds a package dependency for its DVI rendering tools, `dvipng` and `dvisvgm`.
+
+### OSD Lyrics runtime dependency (13.5)
+
+`osdlyrics` now depends on `python3-pycurl`, so APT installs it with the application.
+
+### Thunderbird 153 extension compatibility (2026-11-debian-release-notes)
+
+The updated `allow-html-temp`, `mailmindr`, and `xnote` packages work with Thunderbird 153.
+
+### FluidSynth service audio defaults (13.2)
+
+The packaged FluidSynth service now defaults to a 48,000 Hz sample rate and a 512-frame buffer.
+
+### Unicode 17.0 emoji (13.2)
+
+`fonts-noto-color-emoji` adds emoji coverage for Unicode 17.0.
+
+## Keyboard, numeric, and currency locales
+
+### Console keyboard variants (13.2)
+
+`console-setup` replaces `dz(la)` with `dz(azerty-oss)`, maps the old `dz(azerty-oss/deadkeys)` entry to plain `dz`, and uses `ca(multix)` in place of `ca(multi)`.
+
+### LibreOffice euro support for Bulgaria (13.1)
+
+LibreOffice adds EUR support for Bulgarian locale settings.
+
+### LibreOffice default currency for Bulgaria (13.3)
+
+LibreOffice now defaults to EUR when formatting currency in the Bulgarian locale.
+
+### Bulgarian locale currency symbol in glibc (13.4)
+
+Programs using glibc's `bg_BG` locale for monetary formatting now get the euro currency symbol.
+
+### Fldigi numeric locale (13.6-update-2)
+
+`fldigi` forces `LC_NUMERIC=C.UTF-8` so its API and ADIF logs use a decimal point even when the desktop locale uses a decimal comma.

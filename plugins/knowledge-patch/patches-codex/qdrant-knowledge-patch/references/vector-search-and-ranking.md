@@ -1,120 +1,125 @@
 # Vector Search and Ranking
 
-Use this reference for vector storage, HNSW indexing, quantization, Query API
-composition, ranking, sparse relevance, filtering, and compatibility-sensitive
-result behavior.
+## Quantization and vector storage
 
-## HNSW construction and storage
+### 1.5-bit and 2-bit binary quantization
 
-### Vulkan GPU HNSW indexing (since 1.13.0)
+*Source: 1.15.0.*
 
-Qdrant can build HNSW indexes on modern Vulkan-capable GPUs from major hardware
-vendors. It supports concurrent segment indexing across multiple GPUs and all
-Qdrant quantization choices and data types.
+Binary quantization supports 1.5-bit and 2-bit encodings per vector dimension. The 2-bit encoding represents values near zero explicitly, improving precision for lower-dimensional vectors, while 1.5-bit encoding offers a middle ground between 1-bit and 2-bit storage.
 
-For on-premises deployment, use a preconfigured GPU container image. Confirm
-GPU detection and actual use in the logs; the presence of hardware alone does
-not prove that indexing took the GPU path.
+### Asymmetric quantization
 
-### Incremental HNSW indexing (since 1.14.0)
+*Source: 1.15.0.*
 
-When new points are upserted, Qdrant can extend an existing HNSW graph rather
-than rebuild the whole graph. The incremental path applies only to new-point
-upserts in this implementation. Deletes and updates still trigger a full
-rebuild, so size maintenance windows and optimizer load accordingly.
+Nearest-vector search can use binary encoding for stored vectors and 8-bit scalar encoding for queries. This can improve scoring precision while retaining the storage footprint of binary quantization.
 
-### Inline vector storage (since 1.16.0)
+### TurboQuant
 
-Set collection HNSW `inline_storage` to `true` to keep vector data in HNSW
-nodes and reduce random disk reads. Quantization must also be enabled. The
-layout consumes additional storage but can implicitly rescore from the original
-vector stored with each node.
+*Source: 1.18.0.*
+
+TurboQuant is available in 1-bit, 1.5-bit, 2-bit, and 4-bit configurations. It supports cosine, dot-product, and L2 distance metrics.
+
+### 4-bit TurboQuant primary storage
+
+*Source: 1.19.0-update-2.*
+
+Use 4-bit TurboQuant as a vector field's primary storage datatype to store only the quantized representation and save the disk space used by original vectors. [Turbo4 vector storage](https://qdrant.tech/documentation/manage-data/vectors/#turbo4)
+
+### Higher-precision TurboQuant vector storage
+
+*Source: 2026-10-qdrant-qdrant-release-notes.*
+
+Version 1.20.0 adds `turbo8` and `turbo16` as vector datatypes. Set `datatype` on the vector definition when creating the collection. [TurboQuant datatypes](https://qdrant.tech/documentation/manage-data/vectors/#turboquant-datatypes)
 
 ```json
-{
-  "hnsw_config": {
-    "inline_storage": true
-  }
-}
+{"vectors": {"size": 768, "distance": "Cosine", "datatype": "turbo8"}}
 ```
 
-Measure disk growth, cache behavior, and latency before enabling it on a large
-collection.
+### Inline HNSW vector storage
 
-### Per-field HNSW participation (since 1.17.0)
+*Source: 1.16.0.*
 
-Configure individual payload field indexes not to be reflected in the HNSW
-index when those fields are never used to filter dense-vector queries. This
-avoids extra graph edges and their build and storage cost while retaining the
-payload index for other access paths.
+Enable quantization and set `inline_storage` to `true` in the collection's HNSW configuration. Inline storage reduces random reads during disk-based search and increases index storage requirements.
 
-## Quantization
+*Source: 2026-10-qdrant-qdrant-release-notes.*
 
-### 1.5-bit and 2-bit binary modes (since 1.15.0)
+In 1.20.0, with `hnsw_config.inline_storage` enabled, the graph file holds the sole stored copy of the vectors. [Inline storage](https://github.com/qdrant/qdrant/milestone/58?closed=1)
 
-The binary storage modes provide these compression tradeoffs relative to
-32-bit vectors:
+### Immutable segment mmap storage
 
-| Mode | Approximate compression | Characteristic |
-|---|---:|---|
-| 1-bit | 32× | Maximum binary compression |
-| 1.5-bit | 24× | Intermediate space/accuracy choice |
-| 2-bit | 16× | Represents zero explicitly |
+*Source: 1.19.0-update-2.*
 
-Two-bit quantization can preserve accuracy better for vectors below roughly
-1,000 dimensions. Benchmark with the deployed embedding distribution rather
-than selecting solely by dimension.
+Immutable segments use single-file memory-mapped vector storage by default.
 
-### Asymmetric quantization (since 1.15.0)
+## HNSW graphs and GPU indexing
 
-Stored vectors and query vectors may use different algorithms. A notable setup
-stores binary vectors while scalar-quantizing queries. It keeps disk and RAM
-near binary quantization while improving precision and reducing the need for
-rescoring.
+### ACORN for filtered vector search
 
-### TurboQuant (since 1.18.0)
+*Source: 1.16.0.*
 
-TurboQuant rotates vectors before compression, so it does not require the
-centered vector distribution expected by binary quantization. It supports
-cosine, dot-product, and L2 distance.
+Enable ACORN with the optional query-time `acorn` parameter when combined filters are hurting HNSW recall. It works with the existing index.
 
-Compared with scalar quantization, it offers about twice the compression with
-similar recall and speed. At storage sizes comparable to binary quantization,
-it favors recall over speed. Benchmark against the distance metric and latency
-budget of the real workload.
+*Source: 2026-10-qdrant-qdrant-release-notes.*
 
-### Four-bit TurboQuant as primary storage (since 1.19.0)
+ACORN can search an HNSW graph configured with `m: 0` using its payload-block links. [ACORN on payload links](https://github.com/qdrant/qdrant/pull/10907)
 
-TurboQuant's 4-bit representation can be the primary vector-storage datatype.
-Qdrant can retain only quantized vectors instead of originals, reducing disk
-use. Because originals are absent, confirm that accuracy and any rescoring
-workflow remain acceptable before making it primary storage.
+### Payload index participation in HNSW
 
-## Formula scoring
+*Source: 1.17.0.*
 
-### Rescore prefetched results (since 1.14.0)
+Choose whether each payload field index adds extra HNSW edges. Disable these edges for fields used only in standalone payload filters.
 
-The points Query API accepts a `formula` that combines `$score` with payload
-conditions and numeric expressions. Conditions can contribute score inputs;
-decay expressions can use datetime values or geographic distance. Supply
-`defaults` for missing payload values when the expression requires them.
+*Source: 2026-10-qdrant-qdrant-release-notes.*
+
+Changing `enable_hnsw` updates the payload index in place and leaves its existing data intact. [In-place payload index update](https://github.com/qdrant/qdrant/pull/10790)
+
+### Default HNSW graph construction
+
+*Source: 2026-11-qdrant-qdrant-release-notes.*
+
+Version 1.20.2 restores classic HNSW construction as the default, so `ef_construct` again tunes graph quality on large segments. [HNSW construction default](https://github.com/qdrant/qdrant/pull/11553)
+
+### Vulkan GPU indexing
+
+*Source: 1.13.0.*
+
+Self-hosted deployments can build HNSW indexes on Vulkan-capable GPUs, including compatible integrated GPUs. For Docker deployments, use a preconfigured GPU image and check the service logs to confirm that the GPU was detected and used.
+
+### GPU indexing without an HNSW main graph
+
+*Source: 1.18.0-update-2.*
+
+GPU indexing now works for HNSW configurations that omit the main graph.
+
+### GPU Docker base image
+
+*Source: 2026-11-qdrant-qdrant-release-notes.*
+
+GPU Docker images use Debian 13 starting in 1.20.1. [GPU Docker image](https://github.com/qdrant/qdrant/pull/11471)
+
+## Ranking formulas and relevance
+
+### Reranking by recency
+
+*Source: 1.14.0.*
+
+Add a `gauss_decay` term to `$score` in a query formula to boost prefetched results whose timestamps are closer to the target time. Set `target.datetime` to the current time, `x.datetime_key` to the datetime payload field, and `scale` in seconds.
 
 ```http
 POST /collections/{collection_name}/points/query
 {
-  "prefetch": {
-    "query": [0.2, 0.8],
-    "limit": 50
-  },
+  "prefetch": {"query": [0.2, 0.8], "limit": 50},
   "query": {
     "formula": {
       "sum": [
         "$score",
         {
-          "mult": [
-            0.5,
-            {"key": "tag", "match": {"any": ["h1", "h2"]}}
-          ]
+          "gauss_decay": {
+            "target": {"datetime": "2025-04-22T00:00:00Z"},
+            "x": {"datetime_key": "published_at"},
+            "scale": 604800
+          }
         }
       ]
     }
@@ -122,119 +127,117 @@ POST /collections/{collection_name}/points/query
 }
 ```
 
-Keep prefetch large enough to contain candidates that business boosting could
-promote. Formula scoring cannot recover a candidate omitted from prefetch.
+### Formula query expressions
 
-## Diversity, fusion, and feedback
+*Source: 2026-10-qdrant-qdrant-release-notes.*
 
-### Maximal Marginal Relevance (since 1.15.0)
+Score formulas support `max` and `min` for selecting an extremum and `acosh` for inverse hyperbolic cosine. [Max and min](https://qdrant.tech/documentation/search/search-relevance/#max-and-min) · [Hyperbolic distance](https://qdrant.tech/documentation/search/search-relevance/#hyperbolic-distance)
 
-MMR reranks nearest-neighbor candidates to trade relevance for diversity.
-`diversity` ranges from `0.0` for relevance to `1.0` for diversity.
-`candidates_limit` controls the initial candidate pool.
+### Distance formulas for multiple geo points
+
+*Source: 2026-11-qdrant-qdrant-release-notes.*
+
+In 1.20.1, when a payload field holds multiple geo points, the `geo_distance` formula uses the point closest to the formula's origin. [Geo distance formulas](https://github.com/qdrant/qdrant/pull/11329)
+
+### Maximal Marginal Relevance reranking
+
+*Source: 1.15.0.*
+
+Add `mmr` beside `nearest` to diversify search results. Set `candidates_limit` to size the candidate pool and `diversity` to tune the trade-off from `0.0` for relevance to `1.0` for diversity.
 
 ```http
 POST /collections/{collection_name}/points/query
 {
   "query": {
     "nearest": [0.01, 0.45, 0.67, 0.12],
-    "mmr": {
-      "diversity": 0.5,
-      "candidates_limit": 100
-    }
+    "mmr": {"diversity": 0.5, "candidates_limit": 100}
   },
   "limit": 10
 }
 ```
 
-Tune diversity and candidate count together; a tiny pool limits how much the
-reranker can diversify.
+### Relevance Feedback Query
 
-### Configurable RRF constant (since 1.16.0)
+*Source: 1.17.0.*
 
-The `k` constant in Reciprocal Rank Fusion is configurable. It controls how
-quickly contribution declines with rank. Validate the setting using relevance
-judgments from all fused result sources.
+Use feedback on a few top results to refine a second retrieval pass. Pairs of more- and less-relevant examples adjust similarity scoring across the vector space.
 
-### Relevance Feedback Query (since 1.17.0)
+### Reciprocal Rank Fusion controls
 
-Provide context pairs with more- and less-relevant examples to refine vector
-retrieval. Feedback changes similarity scoring across the vector space without
-requiring a large separate rescoring pass or retraining the embedding model.
-Use representative positive and negative examples; misleading context can
-shift retrieval in the wrong direction.
+*Source: 1.16.0.*
 
-### Weighted RRF (since 1.17.0)
+Set the Reciprocal Rank Fusion constant `k` to tune how heavily higher-ranked results influence the fused ranking.
 
-Assign a weight to each query contributing to RRF. This prevents a weak ranker
-from diluting stronger result sets through equal weighting. Calibrate weights
-and `k` together against end-to-end metrics.
+*Source: 1.17.0.*
 
-## Filtered and sparse retrieval
+Assign weights to individual input queries to control how much each ranked list contributes to the fused results.
 
-### Per-query ACORN (since 1.16.0)
+## Score thresholds and recommendation validation
 
-ACORN improves HNSW recall when multiple low-selectivity filters remove direct
-graph neighbors. It also explores neighbors of those neighbors. Enable it with
-the optional query-time `acorn` parameter; no index-time change is required.
+### Score thresholds in score-boosting queries
 
-Reserve ACORN for affected filtered queries because the extra traversal adds
-runtime overhead. Compare recall and latency with representative filters.
+*Source: 1.17.0-update-2.*
 
-### Per-query IDF corpus (since 1.19.0)
+Score-boosting queries now apply `score_threshold` when selecting results.
 
-Sparse-vector search can receive an IDF corpus with the individual query. Use
-it when IDF-based relevance must be scoped to a query-specific corpus rather
-than the collection's broader statistics. Keep the supplied corpus consistent
-with the sparse vector construction used for that request.
+### Scalar-quantized L2 scores
 
-### Slice filtering (since 1.19.0)
+*Source: 1.19.0-update-2.*
 
-A slice filter condition supports sliced scrolling and deterministic sampling.
-Use stable slice configuration when parallel workers must partition a scroll or
-when a reproducible sample is required.
+Scalar-quantized L2 scores use a corrected offset, which can change which results pass a fixed `score_threshold`.
 
-## Corrected query behavior
+### Missing point IDs in recommendation queries
 
-### Empty `min_should` (since 1.19.0)
+*Source: 1.19.0-update-2.*
 
-An empty `min_should` with nonzero `min_count` no longer incorrectly matches
-every point. Remove tests or application logic that used the old match-all bug;
-construct an explicit match-all condition when that is the desired behavior.
+Recommendation queries in the Query API return an error if a referenced point ID is missing.
 
-### Scalar-quantized L2 scores (since 1.19.0)
+### Dimensions in average-vector recommendations
 
-Scalar-quantized L2 search no longer applies the erroneous score shift. Scores
-can change after upgrade even when result identity is similar. Recalibrate
-absolute score thresholds and compare rankings, not just raw score snapshots.
+*Source: 1.19.1.*
 
-### Zero-limit batch result shape (since 1.19.0)
+Average-vector recommendations now require all positive and negative vector examples to have the same number of dimensions.
 
-Batch queries with a limit of zero preserve the empty-result response shape.
-Update serializers and fixtures that encoded the earlier inconsistent shape.
+### Best-score recommendation thresholds with Euclid distance
 
-### Missing recommend point IDs (since 1.19.0)
+*Source: 2026-11-qdrant-qdrant-release-notes.*
 
-Recommend operations through the Query API return an error when a referenced
-point ID is missing. Validate IDs or handle this request error; do not assume a
-missing positive or negative example will be silently ignored.
+Version 1.20.1 corrects how `score_threshold` is applied to recommendations that use the best-score strategy with Euclid distance. [Recommendation score thresholds](https://github.com/qdrant/qdrant/pull/11350)
 
-### Legacy search endpoints (since 1.19.0)
+## Query execution and grouping
 
-Deprecated search endpoints are removed from the OpenAPI specification and
-marked deprecated in gRPC. Migrate retrieval implementations to the Query API.
-Regenerate OpenAPI clients and remove dependencies on paths that no longer
-appear in the specification.
+### Search and point retrieval timeouts
 
-## Retrieval validation checklist
+*Source: 1.16.3.*
 
-- Confirm GPU HNSW use in logs and account for full rebuilds on delete/update.
-- Compare quantization choices on recall, score stability, RAM, disk, and
-  latency.
-- Size formula prefetch and MMR candidates for the reranking opportunity.
-- Calibrate RRF `k`, weights, and feedback examples with labeled queries.
-- Enable ACORN only for filter shapes that benefit from it.
-- Test sparse IDF inputs and slice partitioning for determinism.
-- Revisit score thresholds, empty filters, zero limits, and missing IDs after
-  upgrading.
-- Generate clients from the current API specification and use Query API paths.
+Search and point retrieval honor the request timeout while trying to access segments.
+
+*Source: 2026-10-qdrant-qdrant-release-notes.*
+
+The get points API accepts a `timeout` parameter in 1.20.0. [Get points timeout](https://github.com/qdrant/qdrant/pull/10235)
+
+### Zero-limit queries and batch result positions
+
+*Source: 1.17.0-update-2.*
+
+Search aggregation now handles `limit: 0`.
+
+*Source: 1.19.0-update-2.*
+
+A zero-limit batch preserves an empty result list for each query, keeping response positions aligned with the input queries.
+
+### Grouping by payload values
+
+*Source: 2026-10-qdrant-qdrant-release-notes.*
+
+In 1.19.2, `group_by` handles a payload path with an explicit array index, such as `items[0].category`. [Array-index grouping](https://github.com/qdrant/qdrant/pull/10897)
+
+*Source: 2026-11-qdrant-qdrant-release-notes.*
+
+In 1.20.1, a `group_by` query can still return groups for supported values when many matching points have unsupported values in the grouping field. [Grouped query results](https://github.com/qdrant/qdrant/pull/11370)
+
+### Web UI point search
+
+*Source: 1.17.0.*
+
+Use the collection's point search to find points similar to an existing point, filter by payload values, or look up a point by ID.

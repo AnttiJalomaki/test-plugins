@@ -2,9 +2,9 @@
   "patch": "unbound-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-22T04:48:29Z",
+  "built_at": "2026-12-01T01:43:42Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.21.0": {
@@ -33,6 +33,41 @@
       "build": "included"
     },
     "1.26.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-index-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-index-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-index-part-003": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "security-advisories": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "unbound-1.26.0-release-index-capture": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-09-nlnetlabs-unbound-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-nlnetlabs-unbound-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

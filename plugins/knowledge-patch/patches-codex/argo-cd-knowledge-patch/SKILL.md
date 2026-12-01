@@ -1,249 +1,245 @@
 ---
 name: argo-cd-knowledge-patch
 description: Argo CD
-version: "3.2.0"
+version: "3.6.3"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Argo CD Knowledge Patch
+# Argo CD compatibility guidance
 
-Use this skill when upgrading or configuring Argo CD, authoring Applications or
-ApplicationSets, extending the CLI or API, configuring repositories and Source
-Hydrator, or updating health, security, and observability integrations. Start
-with the behavior changes below, then open the reference for the task at hand.
+Load this skill when upgrading Argo CD, configuring Applications and
+ApplicationSets, changing repository rendering or hydration, integrating the
+CLI or API, or diagnosing authorization, sync, and resource health behavior.
+Use the quick reference below for common changes and the topic references for
+the complete guidance, examples, and release-specific qualifications.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Applications, projects, and sync](references/applications-projects-and-sync.md) | Comparison, reconciliation, automated sync, sync windows, dry runs, server-side apply |
-| [ApplicationSets and generators](references/applicationsets-and-generators.md) | Progressive Sync, deletion order, Pull Request and Git generators, generator values and status |
-| [Repositories, rendering, and hydration](references/repositories-rendering-and-hydration.md) | Repository identity, Helm and OCI, config-management plugins, Kustomize, Source Hydrator |
-| [CLI, API, and extensions](references/cli-api-and-extensions.md) | Server-side diff, resource retrieval, plugins, password input, logs, exec, extensions |
-| [Security, identity, and RBAC](references/security-identity-and-rbac.md) | Log permissions, fine-grained RBAC, tokens, bearer auth, SSO, impersonation |
-| [Operations and observability](references/operations-and-observability.md) | Repo-server contention, Redis, probes, OpenTelemetry, metrics, logs, webhooks |
-| [Resource health and actions](references/resource-health-and-actions.md) | Built-in health coverage, scaling, rollout controls, Job and database actions |
+| [Applications, Projects, and Sync](references/applications-projects-and-sync.md) | Diff, apply, exclusions, sync windows, retries, rollback, destinations, hooks, and Application UI |
+| [ApplicationSets and Generators](references/applicationsets-and-generators.md) | Generator inputs, Go templates, repository and pull request selection, OCI, Progressive Sync, namespaces, and controller settings |
+| [CLI, API, and Extensions](references/cli-api-and-extensions.md) | Commands, authentication, proxies, API responses, extensions, and web endpoints |
+| [Operations and Observability](references/operations-and-observability.md) | Support lifecycle, repo-server availability, Redis, health probes, profiling, tracing, and metrics |
+| [Repositories, Rendering, and Hydration](references/repositories-rendering-and-hydration.md) | Helm, Kustomize, plugins, Git, OCI sources, integrity verification, Source Hydrator, and webhooks |
+| [Resource Health and Actions](references/resource-health-and-actions.md) | Built-in checks, readiness and generation handling, operator resources, and workload actions |
+| [Security, Identity, and RBAC](references/security-identity-and-rbac.md) | Permissions, Azure credentials, OIDC, Dex, TLS, and endpoint protections |
 
-## Upgrade-critical behavior changes
+## Breaking changes and deprecations
 
-### Audit log and resource RBAC
+### Application logs and managed-resource permissions
 
-- Log access now enforces RBAC by default. Grant explicit log permissions to
-  every role that must read pod logs.
-- Fine-grained RBAC inheritance is disabled by default. Recheck policies that
-  expected an Application permission to flow to its resources.
-- User-defined roles and policies receive referential-integrity checks. Fix
-  dangling role or policy references instead of relying on permissive loading.
+Argo CD enforces log RBAC by default. Grant roles that need Application logs
+the `logs, get` permission for the relevant applications. Application-level
+`update` and `delete` grants apply to the Application object itself by default;
+grant actions on managed resources explicitly.
 
-Treat these as authorization changes, not UI-only changes. Test both the CLI
-and API with representative project roles after an upgrade.
+```csv
+p, role:team-a, logs, get, team-a/*, allow
+p, role:team-a, applications, update/apps/Deployment/team-a/storefront, team-a/*, allow
+```
 
-### Recheck comparison and reconciliation assumptions
+Application rollback has a dedicated RBAC permission, allowing rollback
+access to be granted separately from sync access. In 3.4.15, 3.5.9, and 3.6.3,
+a repository create request using upsert to overwrite an existing repository
+requires `update` permission on that repository.
 
-- Comparison-option defaults changed. Make behavior-critical options explicit
-  rather than carrying forward assumptions from an older installation.
-- Known interim resources are excluded by default, changing which transient
-  resources participate in comparison and reconciliation.
-- Application health is stored in Redis by default. Include Redis state and
-  compression configuration when diagnosing stale or missing health.
-- A failed sync retry may use a newer revision instead of staying pinned to
-  the revision selected by the original attempt. Automation must not assume
-  that every retry deploys identical Git content.
+### Helm renderer and literal release names
 
-### Validate newer rendering and API behavior
+Argo CD 3.5.0 moves the bundled renderer from Helm 3 to Helm 4, changing the
+Helm major version used to render Application charts.
 
-- Manifest generation uses Helm 4. Regression-test charts and plugins that
-  depended on Helm 3 output or command behavior.
-- Event-listing APIs return Argo CD's typed `EventList`. Update clients that
-  assumed an untyped Kubernetes list.
-- Objects in disallowed namespaces are filtered before entering the server
-  cache, so they are absent from cache-backed retrieval as well as responses.
-- Setting `timeout.reconciliation=0` disables soft expiry while retaining use
-  of the diff cache; do not interpret zero as disabling that cache.
-
-### Check transport and repository scale
-
-- Pod exec and port forwarding use WebSockets instead of SPDY. Proxies and
-  ingress layers must pass the WebSocket upgrade correctly.
-- Large monorepos can trigger repo-server lock contention severe enough to
-  require pod restarts. Monitor repo-server health and plan a patch-level
-  upgrade that contains the deferred fix.
-- Repo-server connections can use mutual TLS. Coordinate certificates and
-  trust configuration before enabling it.
-- Kubernetes 1.32 is supported, but cluster compatibility does not remove the
-  need to validate Argo CD CRDs, admission policies, and extensions.
-
-## Application and sync quick reference
-
-### Enable automated sync explicitly
-
-`SyncPolicy.automated.enabled` makes automation intent explicit:
+Argo CD 3.4.15, 3.5.9, and 3.6.3 pass `spec.source.helm.releaseName` to Helm
+literally, including values from `.argocd-source.yaml`. To avoid manifest
+generation failures, replace template expressions with valid Helm release
+names of at most 53 characters, using lowercase letters, digits, hyphens, or
+dots and starting and ending with a letter or digit.
 
 ```yaml
 spec:
-  syncPolicy:
-    automated:
-      enabled: true
+  source:
+    helm:
+      releaseName: storefront-prod
 ```
 
-Review generated manifests and overlays for an omitted `enabled` field when
-the desired state depends on unambiguous automated-sync behavior.
+Argo CD 3.3.15, 3.4.10, and 3.5.4 ignore `helmGlobals.configHome` when
+Kustomize renders Helm charts. If a build relies on a Helm plugin registered
+through that directory, move the chart to a standard `http`, `https`, or `oci`
+repository before upgrading.
 
-### Configure missing-resource dry runs at Application scope
+### Comparison defaults and project destinations
 
-`SkipDryRunOnMissingResource` can be declared once for the Application:
+Argo CD 3.6.0 defaults to Server-Side Diff for Applications using Server-Side
+Apply and removes Structured Merge Diff. Server-Side Diff honors configured
+impersonation. Argo CD 3.0 changes the built-in comparison defaults; check diff
+output after upgrading installations that rely on implicit
+`resource.compareoptions` settings.
+
+Known interim resources are excluded by default. Check effective
+`resource.exclusions` rules if a previously tracked resource disappears from
+the Application view after upgrading. Managed resources can also be excluded
+using a label selector.
+
+In 3.4.14 and 3.5.8, a matching negated AppProject destination name or server
+vetoes an allow rule. The reference includes destination rules that allow all
+clusters except a specified sandbox API endpoint.
+
+### CLI, API, and template compatibility
+
+`argocd proj list` shows `SOURCE-INTEGRITY` in place of `SIGNATURE-KEYS`.
+Using `--signature-keys` emits a deprecation warning.
+
+Event-listing APIs return Argo CD's typed `EventList`; generated clients need
+to account for the response type change. The web UI moves to React 19,
+changing the runtime into which UI extensions load.
+
+Argo CD 3.3.19, 3.4.13, and 3.5.7 exclude reserved cluster annotations from
+ApplicationSet generator parameters. Use non-reserved annotations for values
+consumed by ApplicationSet templates.
+
+## Repository rendering quick reference
+
+### OCI manifest bundles
+
+Applications can pull manifest bundles using beta OCI source support. Put
+the artifact tag in `targetRevision`; use `path: .` for manifests at its root.
+Argo CD 3.3.15, 3.4.10, and 3.5.4 reject OCI manifests larger than 4 MiB.
 
 ```yaml
 spec:
-  syncPolicy:
-    syncOptions:
-      - SkipDryRunOnMissingResource=true
+  source:
+    repoURL: oci://registry.example.com/platform/storefront
+    targetRevision: "1.2.3"
+    path: .
 ```
 
-Use it when a sync creates a type before applying instances of that type. Keep
-the scope deliberate: skipping a dry run also removes an early validation
-signal for genuinely missing APIs.
+### Helm values and Kustomize components
 
-### Review server-side apply and replace paths
+A Helm `valueFiles` entry can use a wildcard glob to load matching files.
 
-Server-side apply has controls for field-manager migration. Before changing
-them, identify the existing manager, the intended Argo CD manager, and fields
-shared with other controllers. Current server-side-apply syncs no longer also
-run auth reconcile, and replace sync no longer clobbers non-ignored fields.
+```yaml
+spec:
+  source:
+    helm:
+      valueFiles:
+        - 'values/*.yaml'
+```
 
-Webhook-diff filtering preserves manager-owned descendants, while annotation
-backfill leaves an existing live annotation untouched. Include ownership and
-live-value cases in diff regression tests.
+Set `ignoreMissingComponents: true` under `spec.source.kustomize` when a
+shared Application template lists a component absent from some source paths.
+Argo CD 3.6.2 fixes incomplete renders with that setting by including every
+listed component that exists.
 
-### Make sync-window intent visible
+Argo CD supports adding Kustomize common labels to pod templates while preserving
+selectors with `labelWithoutSelector: true` and `labelIncludeTemplates: true`.
+The rendering reference contains the complete example.
 
-- AppProject sync windows accept a `description`; use it to record purpose and
-  ownership.
-- Sync-window matching has an opt-in AND operator for requiring every selector
-  to match.
-- An overrun option lets a sync already in progress continue past the window's
-  end. Decide explicitly whether completion or strict cutoff is desired.
+### Plugin and generator inputs
 
-### Inspect what actually synced
+Config Management Plugins receive variables configured with an empty value,
+so scripts can distinguish an explicitly empty setting from an unset variable.
+Manifest generators can read the Application project from
+`ARGOCD_APP_PROJECT_NAME`. Directory sources support custom file extensions.
 
-Sync-result resource records include container images. Use them when checking
-which image accompanied a successful or failed deployment. Resource
-customization also applies to `CustomResourceDefinition` objects, so audit CRD
-customizations when comparison or health behavior changes cluster-wide.
+## ApplicationSets and sync quick reference
 
-## ApplicationSet quick reference
+Pull request generators can supply custom `values` to Application templates
+and filter pull requests by title. Git file generators can exclude files
+matching an include pattern with `exclude: true`. The SCM provider generator
+can filter repositories by archive status.
 
-### Treat Progressive Sync as lifecycle control
+With Go templating enabled, `tpl` evaluates a string as a Go template.
+Generators can expose `repository_id`, referenced as `{{ .repository_id }}`.
+The OCI generator can generate Applications from a registry and supports GitHub
+Container Registry webhooks.
 
-Progressive Sync is available in the UI, and generated Applications can be
-deleted in order when it is enabled. Design deletion stages as carefully as
-creation and update stages; downstream teardown can depend on upstream
-resources remaining available.
+A repository-not-found response can yield zero generated Applications for
+that repository. An ApplicationSet that allows deletions can then remove its
+previously generated Applications for that repository.
 
-### Handle generator results explicitly
+Progressive Sync supports ordered deletion for Applications with teardown
+dependencies. It requests reconciliation through Application annotations;
+ApplicationSet condition reasons and messages explain its current state.
+The parent finalizer remains while child Applications are still terminating.
 
-Pull Request generators can expose values to generated templates. Filters are
-provider-specific: Bitbucket Cloud supports target-branch filtering, Gitea
-supports label filtering, and Pull Request generation can filter by title. A
-missing repository yields zero results rather than an ApplicationSet error, so
-alert on an unexpected empty set.
+Sync windows can opt into AND matching across selector types and control
+whether a running sync may continue past the permitted window. A failed sync
+can pick up a newer revision on retry. The rollback dialog's prune option
+removes resources absent from the revision being restored.
 
-Git file generators can exclude files, and generators provide `repository_id`.
-Prefer repository identity over parsing a clone URL when templates need a
-stable repository key. Repository discovery can also filter archived entries.
+Server-side apply field-manager migration options control how Argo CD takes
+over field ownership. Syncs using `ServerSideApply=true` skip
+`kubectl auth reconcile` for Kubernetes RBAC resources. With `Replace=true` and
+`RespectIgnoreDifferences=true`, desired values outside ignore rules are kept.
 
-### Plan concurrent management and deletion
+Read `status.resourcesCount` for the total ApplicationSet resource count when
+the status resource list is capped. Use **Preview Apps** to inspect generated
+Applications. ApplicationSets outside the Argo CD namespace are stable.
 
-Generated Applications can be managed concurrently. During ApplicationSet
-deletion, the controller retains its finalizer while children terminate and
-checks terminating Applications against the API server. Account for that wait
-in deletion automation instead of forcibly stripping the finalizer.
+## Hydration and integrity quick reference
 
-### Bound status growth
+Set `spec.sourceHydrator.syncSource.repoURL` to use a separate repository for
+hydrated manifests. The UI supports the input repository field at
+`spec.sourceHydrator.drySource.repoURL`. Repository credential templates can
+supply Git credentials to Source Hydrator.
 
-ApplicationSet status includes `status.resourcesCount`, and the default limit
-for status resources changed. Use the count to distinguish intentional
-truncation from missing generator output, and configure limits explicitly when
-status consumers require predictable cardinality.
+Source Hydrator supports commit-message templates, records commit provenance,
+and can preserve destination files it did not generate. Its README template
+is managed through `argocd-cm`; hydration queue concurrency is configurable.
 
-## Repository and rendering quick reference
+Argo CD can verify source integrity, with CLI configuration support. Source
+Hydrator dry-source verification is an alpha feature requiring opt-in.
+Signing generated hydration commits is an alpha feature in 3.6.
 
-### Preserve Source Hydrator intent
+Git webhooks consider `sourceHydrator` fields when matching repository changes.
+Bitbucket Server webhooks honor `argocd.argoproj.io/manifest-generate-paths`.
+Harbor and Docker Hub webhooks can trigger refreshes; Helm OCI Applications
+are matched to registry events using both `repoURL` and `chart`.
 
-- Webhooks recognize `sourceHydrator` fields.
-- Commit messages can be templated.
-- The source repository can authenticate through a credential template.
-- Hydration preserves files it did not generate and places `.gitattributes` at
-  the hydrated repository root.
-- Dry and sync sources can use separate repository URLs; diff and manifest
-  commands follow the dry source revision.
+## CLI and operations quick reference
 
-Do not implement hydration cleanup by deleting unknown files. Review generated
-commit messages for useful, non-secret provenance, and size hydration queue
-concurrency for repository capacity.
+| Task | Supported command or behavior |
+| --- | --- |
+| Compare using server-side dry runs | `argocd app diff` supports server-side diff |
+| Retrieve one managed resource | `argocd app get-resource` |
+| Prompt for a password to hash | Run `argocd account bcrypt` without `--password` |
+| Select an ApplicationSet namespace | `argocd appset get storefront --appset-namespace team-a` |
+| Configure the local OAuth2 callback host | `argocd login argocd.example.com --sso --sso-host localhost` |
+| Register a cluster API proxy | `argocd cluster add staging --server-proxy-url http://proxy.example.com:3128` |
+| Match gzip cache compression | `argocd --core --redis-compress gzip app resources storefront` |
+| Run a CLI plugin | Put executable `argocd-report` on `PATH`, then run `argocd report` |
+| Export without resource status | `argocd admin export` can omit resource `status` fields |
 
-### Update manifest-generation inputs
+Kubernetes port forwarding and pod exec use WebSockets; proxies on those
+paths need to pass WebSocket upgrades. The terminal WebSocket endpoint
+accepts bearer-token authentication.
 
-- Config-management plugins receive environment variables whose values are
-  empty. Distinguish an empty value from an absent variable in plugin code.
-- Manifest generation exposes the project as `ARGOCD_APP_PROJECT_NAME`.
-- Kustomize label handling supports `--include-templates`, and integrations can
-  ignore missing components.
-- Git and OCI repositories can use Azure workload identity.
-- Helm `valueFiles` supports wildcard globs; dependency builds honor the
-  repository `insecure` setting.
+Configure Redis Sentinel with `REDIS_SENTINEL` and `REDIS_SENTINELMASTER`.
+Redis keys can have a configurable prefix for distinct key spaces on a shared
+instance. Managed resource health is stored in Redis by default; integrations
+can read per-resource health from the Application resource tree.
 
-## Access and CLI quick reference
+Argo CD honors standard OTLP TLS and header environment settings and
+supports certificates from `argocd-tls-certs-cm`. Repo-server also honors
+`ARGOCD_REPO_SERVER_OTLP_HEADERS`; span sampling is configurable.
+`argocd_app_info` exposes the Application operation phase for queries and alerts.
 
-### Use the current CLI capabilities
+## Identity and health quick reference
 
-- Server-side diff is stable in CLI workflows.
-- `get-resource` retrieves one resource belonging to an Application.
-- CLI plugins can add commands.
-- `bcrypt` prompts when `--password` is omitted; Argo CD and Helm registry
-  passwords can be supplied through standard input. Avoid secrets in argv.
-- Pod-log search can perform case matching.
-- Namespace-aware Application and ApplicationSet commands accept their
-  respective namespace controls.
+Impersonation is beta and covers API server operations such as reading logs
+and deleting resources. Strict enforcement can be disabled. Argo CD can use
+Azure Workload Identity to authenticate to Git and OCI repositories. Entra
+single sign-on can use it for OIDC client authentication.
 
-### Propagate caller identity safely
+Argo CD can renew an expired OIDC session when it has an identity-provider
+refresh token. With `DEX_EXPAND_ENV` disabled, 3.3.19, 3.4.13, and 3.5.7
+preserve literal dollar signs in Dex configuration. Redirecting sign-in to a
+selected Dex connector is alpha in 3.6.
 
-The server forwards the authenticated user ID to extensions in a request
-header. Extensions should use it only inside the authenticated server trust
-boundary and must not treat a direct-client copy as equivalent evidence.
-
-Bearer-token authentication is supported. OAuth2 login accepts `--sso-host`
-to choose the SSO callback host; align it with externally reachable routing and
-registered redirect URLs.
-
-## Operations, health, and observability
-
-### Keep traces connected
-
-OpenTelemetry trace context propagates across HTTP requests. Preserve trace
-headers in proxies and extensions, use the manifest environment references for
-`otlp.attrs`, and pass `ARGOCD_REPO_SERVER_OTLP_HEADERS` where repo-server
-export authentication requires headers.
-
-### Expand probes and metrics deliberately
-
-- `argocd-server` exposes a gRPC health check suitable for operational probes.
-- Cluster metrics can add cluster names and labels.
-- GitHub API rate-limit and sync-duration metrics are available.
-- Repo-server parallelism and webhook-handler failures are observable.
-- Log timestamp formatting is configurable, and klog follows that format.
-- Node labels can be propagated into the Application pod view.
-
-High-cardinality cluster and node labels can increase storage or UI costs.
-Select only labels used by dashboards, alerts, or operators.
-
-### Use built-in health and actions before custom code
-
-Built-in health coverage has expanded across common operators, Gateway API,
-policy, database, telemetry, and rollout resources. Resource actions cover
-parameterized scaling, rollout flow control, Job lifecycle operations, database
-suspension, pipeline recycling, restart, and Application auto-sync. Check the
-health-and-actions reference before maintaining overlapping custom behavior.
+The resource-health reference lists built-in checks and workload actions,
+including Job suspend, resume, and terminate actions. A Pod annotation can
+make its health check ignore restart policy; this override is alpha in 3.6.
+Argo CD reports which resources caused an Application's health to change.

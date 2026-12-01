@@ -2,9 +2,9 @@
   "patch": "vitest-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-22T05:03:25Z",
+  "built_at": "2026-12-01T01:48:40Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "3.0.0": {
@@ -32,7 +32,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "4.1.11": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "browser-mode": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "experimental-features": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -47,12 +57,17 @@
       "codex": "gaps",
       "build": "included"
     },
-    "experimental-features": {
-      "kind": "unversioned",
+    "2026-09-vitest-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "4.1.11": {
+    "2026-10-vitest-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-vitest-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

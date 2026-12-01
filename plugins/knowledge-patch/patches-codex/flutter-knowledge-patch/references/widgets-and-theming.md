@@ -1,158 +1,289 @@
 # Widgets and theming
 
-## Material visual defaults and themes
+## Theme and decoration migration
 
-- In 3.29.0, set `year2023: false` on progress indicators or `Slider`, or on
-  `ProgressIndicatorThemeData.year2023`/`SliderThemeData.year2023`, to opt into the refreshed
-  Material 3 appearance. `FadeForwardsPageTransitionsBuilder` supplies the newer
-  navigation transition.
-- Replace `ThemeData.dialogBackgroundColor` with
-  `DialogThemeData.backgroundColor`, and move button icon alignment to
-  `ButtonStyle.iconAlignment` or `styleFrom` (3.29.0).
-- Replace `ThemeData.indicatorColor` with `TabBarThemeData.indicatorColor` and use
-  `CardThemeData`, `DialogThemeData`, and `TabBarThemeData` values
-  for `ThemeData.cardTheme`, `dialogTheme`, and `tabBarTheme` (`3.32-guide`).
-  Remaining component themes, including `AppBarTheme`,
-  `BottomAppBarTheme`, and `InputDecorationTheme`, likewise use `...ThemeData`
-  forms (`3.35-guide`).
-- Move deprecated `Switch.activeColor` to `activeThumbColor`, and app-bar theme
-  `color` to `backgroundColor` (3.35.0).
-- `FloatingActionButtonTheme` and `SnackBarTheme` widgets provide subtree-scoped
-  overrides without changing root `ThemeData` (3.41.0).
-- Material and Cupertino libraries reached their final in-framework feature set in
-  `3.44-guide` and are moving to independently versioned `material_ui` and
-  `cupertino_ui` packages; in-framework versions were scheduled for deprecation.
+### Material component theme migration
 
-## Menus and anchored controls
+(3.32-guide)
 
-- `RawMenuAnchor` is the unstyled primitive under Material `MenuAnchor`
-  (`3.32-guide`). `MenuController` can be subclassed in 3.38.0.
-- Material 3 `MenuAnchor` animations are off by default; set `animated: true`.
-  `SubmenuButton.hoverOpenDelay` controls pointer-hover opening (`3.44-guide`).
-- Audit custom `RawMenuAnchor` behavior because close callback ordering changed
-  (`3.44-guide`).
-- `CupertinoMenuAnchor` and `CupertinoMenuItem` provide Cupertino anchored menus
-  without Material (3.44.0).
+Use `CardThemeData`, `DialogThemeData`, and `TabBarThemeData` for `ThemeData.cardTheme`, `dialogTheme`, and `tabBarTheme`. Move the deprecated `ThemeData.indicatorColor` to `ThemeData(tabBarTheme: const TabBarThemeData(indicatorColor: Colors.blue))`.
 
-## Forms, fields, and validation
+### Material component theme data
 
-- `FormField` error output can be any widget, and `onTapUpOutside` customizes field
-  behavior (`3.32-guide`). `InputDecoration.hint` accepts a widget when `hintText`
-  is too restrictive (3.32.0).
-- `FormField.onReset` handles field-specific clearing. `DropdownMenuFormField`
-  integrates Material 3 dropdowns with forms (`3.35-guide`).
-- Do not use `Form` directly as a sliver; wrap it in `SliverToBoxAdapter`. Replace
-  `DropdownButtonFormField.value` with `initialValue` (`3.35-guide`).
-- `AutovalidateMode.onUserInteractionIfError` enables interaction validation when
-  a field has an error (3.41.0).
-- `DropdownMenu` also adds `cursorHeight`, an external `menuController`, and a
-  `focusNode` hook for its trailing-icon button; `MenuController` is subclassable
-  (3.38.0).
-- `DropdownMenu<T>` requires non-nullable `T`; `DropdownMenu.selectOnly` adds selection-only
-  behavior. `DropdownMenu` and its form-field variant accept `decorationBuilder`,
-  and the form field accepts `errorBuilder` (3.41.0).
-- `DropdownButton.enabled` expresses enabled state separately from `onChanged`
-  (`breaking-change-guides`).
-- Form state exposes registered `fields`; `clearError` clears form or individual
-  `FormFieldState` errors without resetting values (3.44.0).
-- Replace `InputDecoration.maintainHintHeight` with `maintainHintSize`; use
-  `ShapedInputBorder` to adapt a `ShapeBorder` (`breaking-change-guides`,
-  `3.44-guide`).
+(3.35-guide)
 
-## Selection and editing controls
+For the `ThemeData` slots `appBarTheme`, `bottomAppBarTheme`, and `inputDecorationTheme`, use `AppBarThemeData`, `BottomAppBarThemeData`, and `InputDecorationThemeData`, respectively.
 
-- `SelectionListener` reports selection details and
-  `SelectableRegionSelectionStatusScope` reports changing/final state (3.29.0).
-- Material `Autocomplete` supports keyboard navigation (3.32.0). It accepts an
-  external `focusNode` and `textEditingController` in 3.35.0.
-- Text input accepts Android `hintLocales` and `selectAllOnFocus` controls automatic
-  full selection (3.35.0). iOS inline prediction is an opt-in experimental
-  `enableInlinePrediction` behavior (`3.44-guide`).
-- Web `SelectableRegion` preserves constraints and multiline copy line breaks
-  (`3.44-guide`).
+### Local input decoration themes
 
-## Expansion, radio, and external state
+(3.41.0)
 
-- `Expansible` is the widget-layer expand/collapse primitive; migrate
-  `ExpansionTileController` to `ExpansibleController` (`3.32-guide`). Move its
-  animation settings into `AnimationStyle` (3.41.0).
-- `CupertinoExpansionTile` provides the Cupertino counterpart (`3.35-guide`).
-- Move `Radio`, `CupertinoRadio`, and `RadioListTile` group value/change state into
-  `RadioGroup` (`3.35-guide`).
-- Style radios through `RadioListTile.radioInnerRadius`,
-  `RadioThemeData.innerRadius`, and `RadioThemeData.side`. A chip delete icon can
-  use `WidgetStateColor` through `ChipThemeData.deleteIconColor` (3.38.0).
-- `ExpansionTile`, `RadioListTile`, and `SwitchListTile` accept
-  `WidgetStatesController`; `TabBar` accepts `TabBarScrollController` (3.44.0).
+`TextField` and `DropdownButtonFormField` now inherit a local `InputDecorationTheme`. The same applies to `DateRangePickerDialog` and `InputDatePickerFormField`. [Text field](https://github.com/flutter/flutter/pull/176300) · [Dropdown field](https://github.com/flutter/flutter/pull/176564) · [Date range dialog](https://github.com/flutter/flutter/pull/177086) · [Date field](https://github.com/flutter/flutter/pull/177090)
 
-## Material interaction controls
+### Input decoration hint sizing
 
-- `TabBar` reports `onHover` and `onFocusChange`. `SearchAnchor` adds `viewOnOpen`
-  and `SearchAnchor.bar` adds `onOpen`. `CalendarDatePicker.calendarDelegate`
-  supports non-Gregorian logic (`3.32-guide`).
-- `NavigationRail` can scroll, `NavigationDrawer` accepts header/footer, and slider
-  value indicators can remain visible (`3.35-guide`).
-- `IconButton.statesController` drives programmatic widget states
-  (`3.38-guide`).
-- `Badge.count(maxCount: ...)` caps counts; `InkWell.onLongPressUp` and
-  `TableRowInkWell.onHover` report interactions. `ExpansionTile.splashColor`,
-  `AppBar.automaticallyImplyActions`, and `CarouselView.itemClipBehavior` control
-  splash, inferred actions, and clipping (3.38.0).
-- `CircularProgressIndicator` and `LinearProgressIndicator` accept an
-  `AnimationController` for externally synchronized animation (3.38.0).
-- Non-web Material buttons default to the basic arrow cursor, not the click cursor
-  (3.41.0).
-- `CarouselView` adds infinite looping and `onIndexChanged`;
-  `CarouselController.leadingItem` reports the leading item (`3.44-guide`).
+(breaking-change-guides)
+
+Move `InputDecoration(maintainHintHeight: ...)` to `InputDecoration(maintainHintSize: ...)` in Flutter 3.32 and later. [Hint sizing migration](https://docs.flutter.dev/release/breaking-changes/deprecate-inputdecoration-maintainhintheight)
+
+### Shape-based Material input borders
+
+(3.44-guide)
+
+Use `ShapedInputBorder` in an input decoration to draw the border from a `ShapeBorder`, such as `RoundedSuperellipseBorder`. [ShapedInputBorder](https://main-api.flutter.dev/flutter/material/ShapedInputBorder-class.html)
+
+### Colored `ListTile` wrappers
+
+(breaking-change-guides)
+
+Flutter 3.44 reports a debug error when a colored widget wraps a `ListTile`. Remove the colored wrapper if this diagnostic appears. [ListTile color guide](https://docs.flutter.dev/release/breaking-changes/list-tile-color-warning)
+
+### Wide-gamut Cupertino colors
+
+(breaking-change-guides)
+
+Flutter 3.38 adds wide-gamut support to `CupertinoDynamicColor`, so appearance-dependent colors can use a wide gamut. [Cupertino color guide](https://docs.flutter.dev/release/breaking-changes/wide-gamut-cupertino-dynamic-color)
+
+## Forms, dropdowns, and autocomplete
+
+### Dropdown form field initial value
+
+(breaking-change-guides)
+
+On `DropdownButtonFormField`, change `value: selected` to `initialValue: selected` when supplying the field's starting selection. Flutter 3.35 deprecates `value`. [Dropdown form field migration](https://docs.flutter.dev/release/breaking-changes/deprecate-dropdownbuttonformfield-value)
+
+### Dropdown option nullability
+
+(3.41.0)
+
+`DropdownMenu` now requires a non-nullable type argument. Migrate `DropdownMenu<String?>` to `DropdownMenu<String>` and give any explicit empty choice a non-null value. [DropdownMenu type bound](https://github.com/flutter/flutter/pull/176711)
+
+(3.44.0)
+
+`DropdownMenu` accepts nullable type arguments again, reverting the 3.41 restriction. Existing menus can use `DropdownMenu<String?>` for nullable option values. [DropdownMenu type-bound revert](https://github.com/flutter/flutter/pull/181074)
+
+### `DropdownButton` enabled state
+
+(breaking-change-guides)
+
+The guide catalog lists an upcoming `DropdownButton` API that adds `enabled` and makes `onChanged` optional. Set `enabled: false` to disable the button. [DropdownButton migration](https://docs.flutter.dev/release/breaking-changes/dropdownbutton-enabled-property)
+
+### Custom form error widgets
+
+(3.32-guide)
+
+Supply a `FormField.errorBuilder` to render validation errors with your own widget. The validator continues to supply the error text.
+
+### Form-field reset callbacks
+
+(3.35-guide)
+
+Set `FormField.onReset` to clear field-specific state when the field resets, including during `FormState.reset()`.
+
+### Revalidation after an error
+
+(3.41.0)
+
+Set `autovalidateMode: AutovalidateMode.onUserInteractionIfError` to revalidate on user interaction once a field has an error. [Form revalidation mode](https://github.com/flutter/flutter/pull/175515)
+
+### Clearing form validation errors
+
+(3.44.0)
+
+Call `formKey.currentState?.clearError()` to clear validation errors while keeping field values, or call `fieldKey.currentState?.clearError()` for one field. Use `FormState.fields` to inspect the registered field states. [Clearing errors](https://github.com/flutter/flutter/pull/180752) · [Registered fields](https://github.com/flutter/flutter/pull/180815)
+
+### Programmatic DropdownMenu opening
+
+(3.38.0)
+
+Pass a `MenuController` to `DropdownMenu.menuController` to open or close the menu from another control. [Dropdown menu controller](https://github.com/flutter/flutter/pull/175039)
+
+### Selection-only dropdowns
+
+(3.41.0)
+
+Use `DropdownMenu.selectOnly` when the field should take values exclusively from the menu entries. [Selection-only dropdown](https://github.com/flutter/flutter/pull/179189)
+
+### Space-aware autocomplete placement
+
+(3.41-guide)
+
+Set `RawAutocomplete.optionsViewOpenDirection` to `OptionsViewOpenDirection.mostSpace` to open the options above or below the field according to the space available.
+
+### Autocomplete with an existing selection
+
+(3.41.0)
+
+`RawAutocomplete` can show options with a value already selected, so users can choose a replacement directly. [Autocomplete selection behavior](https://github.com/flutter/flutter/pull/177705)
+
+## Menus, tooltips, and search
+
+### Unstyled anchored menus
+
+(3.32-guide)
+
+Use the widgets-layer `RawMenuAnchor`, the primitive behind Material's `MenuAnchor`, to give an anchored menu its own styling.
+
+### RawMenuAnchor close callback order
+
+(3.44-guide)
+
+`RawMenuAnchor` invokes close callbacks in a different order. Check custom close logic that depends on callback sequencing against the migration guide. [RawMenuAnchor close order](https://docs.flutter.dev/release/breaking-changes/raw-menu-anchor-close-order)
+
+### Cupertino anchored menus
+
+(3.44-guide)
+
+Use `CupertinoMenuAnchor` to attach a Cupertino-style menu to a widget. [CupertinoMenuAnchor](https://main-api.flutter.dev/flutter/cupertino/CupertinoMenuAnchor-class.html)
+
+### Material menu animations and hover delay
+
+(3.44-guide)
+
+Set `animated: true` on `MenuAnchor` to opt in to Material 3 menu transitions. Set `SubmenuButton.hoverOpenDelay` to control how long a pointer must hover before its submenu opens. [Menu animations](https://github.com/flutter/flutter/pull/176494)
+
+### Search view open callbacks
+
+(3.32-guide)
+
+Use `viewOnOpen` on `SearchAnchor` or `onOpen` on `SearchAnchor.bar` to react when the search view opens.
+
+### Tooltip constraints and custom presentation
+
+(3.32.0)
+
+Replace `Tooltip(height: 32, ...)` with `Tooltip(constraints: const BoxConstraints(minHeight: 32), ...)` to preserve the minimum height. The constraints can also bound the tooltip's width.
+
+(3.41.0)
+
+Use `RawTooltip` to supply a tooltip widget with your own styling. Material `Tooltip` also supports custom placement. [Raw tooltip](https://github.com/flutter/flutter/pull/177678) · [Tooltip placement](https://github.com/flutter/flutter/pull/175047)
+
+## Widget interaction and appearance
+
+### Material hover cursors
+
+(3.29.0)
+
+`Chip`, `Tooltip`, and `ReorderableListView` now accept a `mouseCursor` to customize the pointer shown on hover.
+
+### Material button cursors
+
+(3.41.0)
+
+Material buttons use the basic arrow cursor by default on native platforms and the click cursor on the web. Use a button style such as `TextButton.styleFrom(enabledMouseCursor: SystemMouseCursors.click)` to restore the pointing hand on native platforms. [Button cursor defaults](https://github.com/flutter/flutter/pull/171796)
+
+### Icon button visual states
+
+(3.38-guide)
+
+Pass a `WidgetStatesController` to `IconButton.statesController` to control visual states programmatically. [Icon button state controller](https://github.com/flutter/flutter/pull/169821)
+
+### State controllers for Material list tiles
+
+(3.44-guide)
+
+`RadioListTile`, `CheckboxListTile`, and `SwitchListTile` accept a `WidgetStatesController` for programmatic control of visual states. [List tile state controllers](https://github.com/flutter/flutter/pull/180367)
+
+### Badge count limit
+
+(3.38-guide)
+
+Set `Badge.count(count: 100, maxCount: 99)` to display `99+` when the count exceeds the configured maximum. [Badge count limit](https://github.com/flutter/flutter/pull/171054)
+
+### InkWell long-press release
+
+(3.38-guide)
+
+Set `InkWell.onLongPressUp` to trigger an action when the user lifts their finger after a recognized long press. [Long-press release callback](https://github.com/flutter/flutter/pull/173221)
+
+### SnackBar action timeout
+
+(3.38-guide)
+
+A `SnackBar` with an action now stays visible until it is dismissed or the action is used. Code that needs timed dismissal for an actionable snackbar must manage dismissal explicitly. [SnackBar dismissal change](https://github.com/flutter/flutter/pull/173084)
+
+### Material progress animation controllers
+
+(3.38.0)
+
+Pass an `AnimationController` via `controller` on `CircularProgressIndicator` or `LinearProgressIndicator` to control its indeterminate animation. [Progress animation controller](https://github.com/flutter/flutter/pull/174605)
 
 ## Cupertino controls
 
-- `CupertinoButton.minSize` is deprecated; use independent `minWidth` and
-  `minHeight` (3.32.0).
-- `CupertinoAlertDialog` and `CupertinoActionSheet` use the rounded-superellipse
-  shape introduced in `3.32-guide`.
-- `CupertinoSlidingSegmentedControl.isMomentary` triggers without retaining
-  selection (`3.38-guide`).
-- `CupertinoLinearActivityIndicator` is a linear activity control.
-  `CupertinoDatePicker.selectableDayPredicate` rejects dates, full-height sheets
-  stretch upward, and `CupertinoCheckbox` has an adjusted desktop default size
-  (3.38.0).
-- Standard `Color` methods replace deprecated `CupertinoDynamicColor`-specific
-  `withAlpha` and `withOpacity` (`3.38-guide`).
-- `CupertinoActionSheetAction` can receive keyboard focus (3.41.0), and
-  `CupertinoSheet.showDragHandle` supplies a native-styled handle
-  (`3.41-guide`).
+### Cupertino navigation-bar bottom widgets
 
-## Dialogs, tooltips, and temporary UI
+(3.29.0)
 
-- `showDialog`, `showAdaptiveDialog`, and `DialogRoute` accept `animationStyle`
-  (`3.32-guide`). Material dialogs default to
-  maximum width 560 dp; override through `AlertDialog.constraints` or
-  `SimpleDialog.constraints` (3.35.0).
-- Replace `Tooltip.height` with `Tooltip.constraints` (3.32.0). Tooltip placement
-  is customizable; `RawTooltip` exposes its widget, and `PlatformMenu`/
-  `PlatformMenuItem` support tooltip text (3.41.0).
-- A `SnackBar` with an action no longer auto-dismisses (`3.38-guide`).
-- `showTimePicker` accepts `initialTime: null` when opened directly in text-input
-  mode (3.38.0).
+Both Cupertino navigation bars accept a `bottom` widget, such as a search field. The sliver bar snaps between expanded and collapsed states, and its `bottomMode` controls whether the bottom widget scrolls away or stays visible.
 
-## Shapes, alignment, and paint
+```dart
+const CupertinoSliverNavigationBar(
+  largeTitle: Text('Inbox'),
+  bottom: PreferredSize(
+    preferredSize: Size.fromHeight(44),
+    child: CupertinoSearchTextField(),
+  ),
+)
+```
 
-- Use `RoundedSuperellipseBorder`, `ClipRSuperellipse`, and matching canvas/path
-  APIs for continuous corners (`3.32-guide`). Web gained native support in 3.35.0.
-- `AlignmentGeometry` exposes directional members such as `.centerStart`
-  instead of requiring `AlignmentDirectional` (3.41.0).
-- `ColorFilter.saturation` provides direct saturation adjustment (3.41.0).
-- Variable-font weight axes now follow the `fontWeight`/`FontWeight` setting
-  starting in Flutter 3.41
-  (`breaking-change-guides`).
+### Momentary Cupertino segments
 
-## Callback and type migrations
+(3.38-guide)
 
-- Replace separated-list `findChildIndexCallback` with `findItemIndexCallback` and
-  `ReorderableListView.onReorder` with `onReorderItem`; the new reorder index is
-  already adjusted (`breaking-change-guides`, `3.44-guide`).
-- `IconData` and `TextDecoration` are final; do not subclass them.
-  `ExtendSelectionByPageIntent` is removed (3.44.0).
-- Colored wrappers around `ListTile` trigger a Flutter 3.44 debug error; restructure
-  that coloring (`breaking-change-guides`).
+Set `isMomentary: true` on `CupertinoSlidingSegmentedControl` when tapping a segment should trigger an action without persisting the selection. [Momentary selection](https://github.com/flutter/flutter/pull/164262)
+
+### Selectable Cupertino dates
+
+(3.38.0)
+
+Use `CupertinoDatePicker.selectableDayPredicate` to restrict the dates a user can select. Pass `selectableDayPredicate: (day) => day.weekday != DateTime.sunday` to exclude Sundays. [Cupertino date predicate](https://github.com/flutter/flutter/pull/171334)
+
+### Superellipse focus halos
+
+(3.44)
+
+`CupertinoFocusHalo` supports superellipse outlines for focus indicators on superellipse-shaped controls. [Superellipse halo support](https://github.com/flutter/flutter/pull/180724)
+
+### Custom calendar systems
+
+(3.32-guide)
+
+Pass a custom `calendarDelegate` to `CalendarDatePicker` to supply date calculations and calendar navigation for another calendar system.
+
+## Expandable content and carousels
+
+### Expansion widgets, controllers, and animation style
+
+(3.32-guide)
+
+Use the widgets-layer `Expansible` to build a custom-styled expandable section. Replace the deprecated `ExpansionTileController` with `ExpansibleController` for both `ExpansionTile` and custom expansions.
+
+(3.41.0)
+
+Replace separate `Expansible` animation settings with an `AnimationStyle`. For example, `AnimationStyle(duration: const Duration(milliseconds: 200), curve: Curves.easeOut, reverseCurve: Curves.easeIn)` configures the timing and curves together. [Expansible animation migration](https://github.com/flutter/flutter/pull/177966)
+
+### Carousel looping and item tracking
+
+(3.44-guide)
+
+`CarouselView` supports infinite scrolling and provides an `onIndexChanged` callback. Use `CarouselController.leadingItem` to read the current leading item. [CarouselView](https://main-api.flutter.dev/flutter/material/CarouselView-class.html)
+
+### Scrollable tab bar controller
+
+(3.44.0)
+
+Supply a `TabBarScrollController` via `TabBar.scrollController` to observe or control the scroll position of a scrollable tab bar. The `TabController` continues to manage tab selection. [Tab bar scroll controller](https://github.com/flutter/flutter/pull/180389)
+
+## Fonts
+
+### Variable font weights
+
+(3.41.0)
+
+`TextStyle.fontWeight` now sets the `wght` axis of variable fonts. Review text styles that also set the weight through `fontVariations`. [Variable-font weight resolution](https://github.com/flutter/flutter/pull/175771)
+
+### Font registration order
+
+(3.38.0)
+
+`FontLoader.load()` registers fonts in the order you pass them to `addFont()`, even when the font-data futures finish in a different order. [Font loading order](https://github.com/flutter/flutter/pull/174253)

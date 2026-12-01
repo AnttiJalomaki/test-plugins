@@ -1,158 +1,113 @@
 # Payloads and Serialization
 
-These media-type, parameter, XML, example, and discriminator rules apply to
-OpenAPI 3.2.0.
+## Form-style serialization restrictions
 
-## Sequential media representations
+For array or object cookie parameters (`in: cookie`), OpenAPI 3.2.1 prohibits
+combining `style: form` with `explode: false`.
 
-A Media Type Object can use `itemSchema` to describe each repeated item in a
-sequential representation. Relevant media types include:
+When an Encoding Object applies to an array or object value, it prohibits
+combining `style: form` with `explode: true`, including in
+`application/x-www-form-urlencoded` and `multipart/*` content.
 
-- `text/event-stream`
-- `application/jsonl`
-- `application/json-seq`
-- `multipart/mixed`
+Source batch: `2026-09-oai-openapi-specification-release-notes`.
+
+## XML node types
+
+Schemas can map XML nodes with `xml.nodeType` set to `element`, `attribute`,
+`text`, `cdata`, or `none`. Use `attribute` in place of deprecated
+`attribute: true` and `element` in place of deprecated `wrapped: true` for
+arrays, whose node type defaults to `none`. (Since 3.2.0.)
 
 ```yaml
-content:
-  text/event-stream:
-    itemSchema:
-      $ref: "#/components/schemas/Event"
+type: array
+xml: {name: books, nodeType: element}
+items: {type: string, xml: {name: book, nodeType: element}}
 ```
-
-`itemSchema` describes one item, not an array containing the whole stream.
-Parsers and generators should keep the representation's sequential nature
-instead of coercing it to a single JSON array.
-
-## Multipart encoding
-
-Multipart media types can use `prefixEncoding` and `itemEncoding` instead of
-`encoding`.
-
-Recognize both new fields when validating or transforming multipart Media
-Type Objects. Do not require the older `encoding` field for this form.
 
 ## Whole-query-string parameters
 
-The Parameter Object location `in: querystring` represents the entire query
-string as one field. Use `content` to describe that field's media type and
-schema.
+Use `in: querystring` with `content` to parse and validate the entire query
+string as one value. (Since 3.2.0.)
 
 ```yaml
 parameters:
-  - name: filter
+  - name: filters
     in: querystring
     content:
-      application/json:
+      application/x-www-form-urlencoded:
         schema:
           type: object
-          properties:
-            status:
-              type: string
+          properties: {q: {type: string}}
 ```
 
-This is distinct from an ordinary `in: query` parameter. Do not expand it
-into separate query parameters unless an application-specific transform
-explicitly requires that loss of representation.
+## Parameter and header serialization
 
-## `allowReserved` across parameter locations
-
-`allowReserved` is allowed on Header Objects and on Parameter Objects at any
-`in` location. It takes effect where the location and style combination
-would otherwise percent-encode the value.
-
-Do not interpret the field as a universal instruction to alter every
-serialization path. First determine whether the selected location and style
-would perform percent-encoding.
-
-## Header serialization
-
-Header serialization does not use percent-encoding. This applies even though
-Header Objects may carry `allowReserved`; the field does not create
-percent-encoding where the header rules omit it.
-
-Keep URI encoding helpers out of the header path unless another protocol
-layer specifically calls for them.
-
-## Cookie style
-
-Cookie parameters support `style: cookie`. This style uses semicolon
-separators and leaves data values unencoded.
+`allowReserved` is available on Header Objects and parameters at any location,
+and affects serialization only where the location and style automatically
+percent-encode values. Header serialization leaves values unencoded, and
+`style: cookie` separates cookie pairs with semicolons and leaves their data
+values unencoded. (Since 3.2.0.)
 
 ```yaml
 parameters:
   - name: preferences
     in: cookie
     style: cookie
-    schema:
-      type: object
+    explode: true
+    schema: {type: object}
 ```
 
-A serializer that routes cookies through ordinary query-string encoding will
-produce the wrong delimiters and may incorrectly encode the values.
+## Sequential media types
 
-## XML node types
-
-XML mappings use `nodeType` with one of these values:
-
-| Value | XML mapping |
-| --- | --- |
-| `element` | Element node |
-| `attribute` | Attribute node |
-| `text` | Text node |
-| `cdata` | CDATA node |
-| `none` | No node mapping |
+Put `itemSchema` on a Media Type Object to describe each item in a stream such
+as `text/event-stream`, `application/jsonl`, `application/json-seq`, or
+`multipart/mixed`. (Since 3.2.0.)
 
 ```yaml
-type: string
-xml:
-  nodeType: attribute
+content:
+  application/jsonl:
+    itemSchema: {type: object}
 ```
 
-Use `nodeType` instead of the deprecated `attribute: true` and `wrapped:
-true` fields. Arrays default to `none` for compatibility.
+## Multipart part encodings
 
-The `xml` keyword may occur in any Schema Object. Namespace values may be
-IRIs, not only URLs in a narrower URI-shaped form. A root XML schema should
-use its component name.
+Multipart Media Type Objects can use `prefixEncoding` for leading parts and
+`itemEncoding` for subsequent parts as an alternative to `encoding`.
+(Since 3.2.0.)
 
-Schema walkers must therefore accept `xml` wherever a Schema Object is
-valid, rather than only on a subset of schema types.
+```yaml
+content:
+  multipart/mixed:
+    schema:
+      type: array
+      prefixItems: [{type: string}]
+      items: {type: object}
+    prefixEncoding: [{contentType: text/plain}]
+    itemEncoding: {contentType: application/json}
+```
 
 ## Structured and serialized examples
 
-Example Objects distinguish a structured value from its wire form:
-
-- `dataValue` contains a structured example.
-- `serializedValue` contains its serialized representation.
-- `externalValue` explicitly points to a serialized value.
+In an Example Object, use `dataValue` for structured data and `serializedValue`
+for its wire representation. An `externalValue` URL points to a serialized
+example. (Since 3.2.0.)
 
 ```yaml
 examples:
-  structured:
-    dataValue:
-      id: 42
-  onTheWire:
+  result:
+    dataValue: {id: 42}
     serializedValue: '{"id":42}'
 ```
 
-Do not parse or normalize `serializedValue` merely because it resembles JSON.
-It represents what goes on the wire. Conversely, preserve the data model of
-`dataValue` for tooling that validates or transforms structured examples.
+## Reusable media types
 
-## Discriminator fallbacks
-
-`Discriminator.propertyName` is optional. `defaultMapping` chooses a schema
-when the discriminator property is absent or when its value has no recognized
-mapping.
+Define common Media Type Objects under `components.mediaTypes` and use a
+reference such as `$ref: '#/components/mediaTypes/Result'` as the value of a
+media type key in `content`. (Since 3.2.0.)
 
 ```yaml
-discriminator:
-  mapping:
-    book: "#/components/schemas/Book"
-  defaultMapping: "#/components/schemas/Unknown"
+components:
+  mediaTypes:
+    Result:
+      schema: {type: object}
 ```
-
-Consumers must be able to apply `defaultMapping` without first reading a
-`propertyName`. It handles both the missing-property case and the
-unrecognized-value case.

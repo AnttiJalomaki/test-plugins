@@ -1,46 +1,52 @@
 # Matching and Parameters
 
-## Expect deterministic segment-priority matching
+## Router state and subscriptions
 
-Matching traverses a segment trie rather than sorting and scanning a flat route
-list. It explores ambiguous static, dynamic, optional, and wildcard branches
-by priority. A fully static branch can win immediately, and wildcard branches
-are considered last. Matching therefore does not depend on browser sorting
-behavior.
+### Removed match state fields
 
-## Break candidate ties with parameter priority
+Router state no longer exposes `pendingMatches` or `cachedMatches`. Remove reads of these fields from `useRouterState` selectors when upgrading.
 
-Set `params.priority` when otherwise competing route candidates need an
-explicit tie-breaker. It complements the segment-priority matcher; it is not a
-replacement for designing unambiguous paths.
+### Atom reads in subscription observers
 
-## Reject candidates from parameter parsing
+*Source batch: `2026-09-tanstack-react-router-release-notes`.*
 
-`params.parse` may experimentally return `false` to skip an incoming route
-candidate. Throwing from the parser still surfaces a parse error on the route
-that is selected. Outgoing typed route-template links continue to resolve the
-exact route and then call `params.stringify`.
+React Router 1.170.41 uses TanStack Store 0.11.2, which removes extra subscription notifications caused by changes to unrelated atoms read inside a subscription observer.
+
+## Route ranking and path normalization
+
+### Consistent route matching precedence
+
+Overlapping routes follow the same segment priority across browsers. At a given segment, precedence goes from static text to required parameters (`$id`), optional parameters (`{-$id}`), and wildcards (`$`). For example, `/users/123` selects `/users/$id` over `/users/{-$id}` or `/users/$` when all three routes are defined.
+
+### Optional segment depth limit
+
+Keep optional parameters that callers may omit within the first 32 segments of the full route path. Beyond that depth, the matcher requires the segment to be present.
+
+### Parameter matching priority
+
+Set `params.priority` on a route to break ties between otherwise equally ranked path candidates. Segment precedence still applies.
+
+### Percent-encoded path characters
+
+Path normalization preserves percent encoding for URL-unsafe characters such as braces and ASCII control characters. An incoming URL such as `/%7B%7Btemplate%7D%7D` can now match without triggering a 307 redirect loop.
+
+## Parameter parsing and types
+
+### Rejecting candidates in `params.parse`
+
+Returning `false` from `params.parse` is an experimental way to skip a candidate during incoming path matching, while throwing surfaces the error on the selected match. Typed links to a route template still resolve that exact route and use `params.stringify` to generate the URL.
 
 ```tsx
-const reportRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/reports/$id',
+import { createFileRoute } from '@tanstack/react-router'
+
+export const Route = createFileRoute('/items/$id')({
   params: {
-    parse: (raw) =>
-      /^\d+$/.test(raw.id) ? { id: Number(raw.id) } : false,
+    parse: ({ id }) => (/^\d+$/.test(id) ? { id: Number(id) } : false),
     stringify: ({ id }) => ({ id: String(id) }),
   },
 })
 ```
 
-## Throw not-found results from components
+### Discriminated unions in path params
 
-A component may throw `notFound()` without an explicit `routeId`. The route's
-`notFoundComponent` handles it, and framework error boundaries preserve the
-not-found error.
-
-## Preserve primitive `beforeLoad` failures
-
-Primitive values thrown from `beforeLoad` remain intact as they pass through
-router error handling. Code consuming route errors should not assume every
-failure is an `Error` instance.
+`params.parse` can infer a discriminated union as its result while retaining validation of the route's parameter keys.

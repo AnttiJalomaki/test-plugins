@@ -1,89 +1,137 @@
 # Expressions and APIs
 
-Use this reference for expression syntax and semantics, PyQGIS geometry and GPS
-access, GeoPandas conversion, SFCGAL wrappers, 3D plugin extension points, and
-CRS construction.
+## Geometry engines and dimensional operations
 
-## `QgsGeos` in PyQGIS (since 3.42)
+### Direct GEOS access from PyQGIS (3.42)
 
-PyQGIS exposes `QgsGeos` directly, making GEOS-specific functionality that is
-not available through the base `QgsGeometryEngine` accessible to Python code.
+Use `from qgis.core import QgsGeos` to access GEOS-specific functionality beyond the base `QgsGeometryEngine` interface.
 
-## Dimensional `QgsGeometry.as_numpy()` output (since 3.42)
+### Dimensional NumPy geometry coordinates (3.42)
 
-`QgsGeometry.as_numpy()` preserves dimensionality. Geometries carrying Z
-and/or M values return XYZ, XYM, or XYZM coordinates instead of always
-returning XY.
+`QgsGeometry.as_numpy()` can return XYZ, XYM, or XYZM coordinates according to the input geometry. Code that unpacks or reshapes the coordinates must account for the extra ordinates.
 
-## String and CRS expression functions (since 3.44)
+### Three-dimensional geometry area (4.0)
 
-Expressions include string forms of `repeat` and `reverse`, `crs_from_text`
-for authority codes, WKT, or PROJ definitions, and `crs_to_authid` for an
-`authority:id` result:
+`QgsGeometry.area3D()` subtracts polygon holes from the exterior surface area and sums areas for collections, polyhedral surfaces, and TIN patches. Points and line strings return zero.
+
+```python
+from qgis.core import QgsGeometry
+
+surface = QgsGeometry.fromWkt("POLYGON Z ((0 0 0, 3 0 4, 3 5 4, 0 5 0, 0 0 0))")
+area = surface.area3D()  # 25.0
+```
+
+### Three-dimensional collinearity (4.0)
+
+`QgsGeometryUtilsBase::pointsAreCollinear()` supports 2D and 3D points. Use `QgsGeometryUtilsBase::points3DAreCollinear()` for an explicitly 3D test.
+
+### Native SFCGAL geometry API (4.0)
+
+`QgsSfcgalEngine` exposes SFCGAL geometry operations in QGIS and handles memory and errors. `QgsSfcgalGeometry` holds the SFCGAL representation for reuse across operations.
+
+### NURBS curves in geometry collections (4.2)
+
+Keep NURBS curves outside `MultiCurve` geometries, which now reject them.
+
+## Geometry and dataframe interoperability
+
+### Shapely geometry conversion (3.44)
+
+Use `QgsGeometry.from_shapely()` to convert a Shapely geometry into a `QgsGeometry`.
+
+```python
+from qgis.core import QgsGeometry
+from shapely.geometry import Point
+
+geometry = QgsGeometry.from_shapely(Point(12, 34))
+```
+
+### Vector layers as GeoPandas dataframes (4.0)
+
+Use `layer.as_geopandas()` on a `QgsVectorLayer` to convert geometries and attributes to a GeoDataFrame. GeoPandas must be installed in QGIS's Python environment.
+
+## Spatial, CRS, and layer expressions
+
+### Spatial equality in expressions (4.0)
+
+Use `equals(geometry1, geometry2)` to compare two geometries directly using the same spatial equality test as `overlay_equals`.
 
 ```qgis
-repeat('ab', 3)
-reverse('abc')
+equals(geom_from_wkt('LINESTRING (0 0, 1 1)'), geom_from_wkt('LINESTRING (1 1, 0 0)'))
+```
+
+### CRS expression functions (3.44)
+
+`crs_from_text()` accepts an authority identifier, WKT, or a PROJ string and returns a CRS. `crs_to_authid()` returns the authority identifier for a CRS.
+
+```qgis
 crs_to_authid(crs_from_text('EPSG:4326'))
 ```
 
-## GPS controls for plugins (since 3.44)
+### Locale-independent layer type expressions (4.2)
 
-PyQGIS exposes `QgsAppGpsTools` through `iface.gpsTools()`. Plugins can create
-a feature from the current track or replace the track's line symbol:
+`layer_property(layer, 'type')` returns a language-independent type value, so type comparisons can use the same expression across UI languages.
 
-```python
-iface.gpsTools().createFeatureFromGpsTrack()
-iface.gpsTools().setGpsTrackLineSymbol(line_symbol)
-```
+## Magnetic fields and angular components
 
-The symbol setter also updates the track geometry.
+### Magnetic field expressions (4.0)
 
-## Magnetic-model expressions (since 4.0)
+`magnetic_declination` reports degrees east of north, and `magnetic_inclination` reports degrees down from horizontal. `magnetic_declination_rate_of_change` and `magnetic_inclination_rate_of_change` report degrees per year.
 
-Use `magnetic_declination`, `magnetic_inclination`,
-`magnetic_declination_rate_of_change`, and
-`magnetic_inclination_rate_of_change` for angles or annual rates at a point.
+### Decimal degree components (4.0)
 
-## Time-zone expressions (since 4.0)
+`extract_degrees()` truncates toward zero, `extract_minutes()` returns unsigned whole minutes, and `extract_seconds()` returns unsigned, potentially fractional seconds. For example, `array(extract_degrees(-73.375), extract_minutes(-73.375), extract_seconds(-73.375))` returns the components `[-73, 22, 30]`.
 
-`timezone_from_id`, `timezone_id`, and `get_timezone` create or inspect IANA
-time zones. `convert_timezone` changes a datetime to the equivalent time in
-another zone. `set_timezone` replaces the zone without changing the date or
-time components.
+## Time zones
 
-## Native SFCGAL integration (since 4.0)
+### Time zone objects in expressions (4.0)
 
-QGIS can use SFCGAL via `QgsSfcgalEngine` and the conversion-reducing
-`QgsSfcgalGeometry` wrapper. Approximate Medial Axis creates a simplified line
-skeleton from a shape's 2D projection and ignores Z.
-
-## Geometry and GeoPandas APIs (since 4.0)
-
-`QgsGeometry.area3D()` returns surface area for polygons, polyhedral surfaces,
-TINs, and collections, and zero for points and lines.
-`QgsGeometryUtilsBase::pointsAreCollinear` handles 2D and 3D points, alongside
-the new `QgsGeometryUtilsBase::points3DAreCollinear`.
-`QgsVectorLayer.as_geopandas()` converts a layer and its attributes to a
-GeoPandas dataframe when GeoPandas is installed.
-
-## PyQGIS 3D extension points (since 4.0)
-
-Plugins can derive canvas tools from `Qgs3DMapTool`, apply the cross-section
-tool's four clipping planes, and call `Qgs3DMapCanvas.castRay()`. Ray hits are
-obtained and managed through `QgsRay3D`.
-
-## Cubic Bézier scaling and joined concatenation (since 4.2)
-
-`scale_cubic_bezier` performs cubic Bézier interpolation and can convert
-MapBox `cubic-bezier` styles. `concat_ws(separator, ...)` ignores NULL
-arguments:
+Create an IANA time zone with `timezone_from_id()`, retrieve a datetime's zone with `get_timezone()`, and get its IANA ID with `timezone_id()`. `convert_timezone()` preserves the instant when changing zones, while `set_timezone()` preserves the displayed date and time components.
 
 ```qgis
-concat_ws('-', 'a', NULL, 'b')  -- a-b
+convert_timezone(now(), timezone_from_id('Europe/Paris'))
 ```
 
-## Topocentric CRS support (since 4.2)
+## Interpolation, strings, and template escaping
 
-QGIS supports topocentric coordinate reference systems. The CRS chooser shows
-an origin-point widget when Topocentric CRS is explicitly selected.
+### Cubic Bézier expression scaling (4.2)
+
+Use `scale_cubic_bezier()` for cubic Bézier interpolation. QGIS also uses it when converting Mapbox styles with `cubic-bezier` interpolation.
+
+### Separator-aware concatenation (4.2)
+
+`concat_ws()` uses its first argument as the separator and skips NULL values, so `concat_ws(' / ', 'A', NULL, 'B')` returns `'A / B'`. The existing `concat(NULL, NULL)` now returns an empty string.
+
+### HTML escaping in inja templates (4.2)
+
+Wrap text in `escape()` to HTML-escape it when rendering an inja template, for example `{{ escape(name) }}`.
+
+## Application interfaces and developer tools
+
+### Open a named Message Log tab (3.44)
+
+Use `iface.openMessageLog("My Plugin")` to open the Message Log on a plugin or provider tab. An unknown tab name opens the panel on its current tab.
+
+### Python console API help (3.42)
+
+Press **F1** to open API help in the **Debugging and Development** panel. It looks up selected text first, then the word under the pointer if enabled in settings, then the word at the text cursor.
+
+### GPS tracking in PyQGIS (3.44)
+
+`iface.gpsTools()` exposes `QgsAppGpsTools`, which can create a vector feature from the current GPS track. Setting the GPS track line symbol updates the application setting and the current track's appearance.
+
+```python
+from qgis.core import QgsLineSymbol
+
+gps_tools = iface.gpsTools()
+gps_tools.setGpsTrackLineSymbol(QgsLineSymbol.createSimple({"line_color": "255,0,0,255"}))
+gps_tools.createFeatureFromGpsTrack()
+```
+
+### Custom layer tree nodes (4.0)
+
+Use `QgsLayerTreeCustomNode` to represent application objects such as elevation profile sources in a layer tree that also contains layers and groups.
+
+### Raster calculator CRS keyword (3.42)
+
+The PyQGIS `QgsRasterCalculator` constructor accepts the `outputCrs` keyword argument.

@@ -1,8 +1,10 @@
 {
   "patch": "ratatui-knowledge-patch",
-  "merged_at": "2026-07-12T22:13:53Z",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T01:21:01Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "0.29-guide": {
@@ -25,6 +27,31 @@
       "codex": "gaps",
       "build": "included"
     },
+    "0.1.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.3.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.30.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.7.2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "api-and-breaking-changes": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "architecture-and-fundamentals": {
       "kind": "unversioned",
       "codex": "gaps",
@@ -35,12 +62,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "layout-and-styling": {
+    "examples-and-testing": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "widgets-and-data-visualization": {
+    "layout-and-styling": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -50,22 +77,17 @@
       "codex": "gaps",
       "build": "included"
     },
-    "widget-reference": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "terminal-and-events": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "examples-and-testing": {
+    "widget-reference": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "api-and-breaking-changes": {
+    "widgets-and-data-visualization": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"

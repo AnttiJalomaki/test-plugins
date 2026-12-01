@@ -1,126 +1,135 @@
 # Operations and Chart Delivery
 
-## Server-side apply
+## Installation and resource lifecycle
 
-### Keep CLI and SDK defaults aligned
+### Atomic installs
 
-Helm 4 supports server-side apply. In Helm 4.2, the SDK defaults for
-server-side apply are kept consistent with the CLI defaults (since 4.2.3).
-
-When CLI and embedded behavior are compared, do not add a compensating SDK
-setting for a default mismatch that no longer exists. Retain explicit values
-only when the application intentionally overrides the common default.
-
-### Retry Kubernetes conflicts
-
-Server-side apply retries Kubernetes conflicts as of 4.2.4 instead of failing
-on the first conflict. This reduces avoidable operation failures when another
-actor updates a resource concurrently.
-
-Use a client with this behavior where transient conflicts occur, while still
-surfacing a final conflict if retries cannot complete the operation.
-
-## Waiting and failure handling
-
-### Use kstatus-based waiting
-
-Helm 4 bases improved resource watching and waiting on kstatus (since 4.2.3).
-Helm 4.2 adds fine-grained context options for waiting and stops waiting
-forever after a resource has failed.
-
-Use the available context controls to bound or cancel operations. Preserve
-the failed-resource result for diagnosis, and do not wrap the Helm call in an
-unbounded wait to compensate for earlier behavior.
-
-Test successful, failed, timed-out, and canceled paths in SDK integrations and
-deployment automation.
-
-## Install and dry-run behavior
-
-### Roll back failed installs atomically
-
-Helm 4.2 restores `--atomic` on `helm install` (since 4.2.3). When an
-unsuccessful installation must roll back automatically, run:
+Helm 4.2 restores `helm install --atomic` to clean up a failed installation
+automatically (4.2.3 batch).
 
 ```sh
 helm install my-release ./chart --atomic
 ```
 
-Include a failed-install case in automation tests so the rollback contract is
-verified rather than inferred from the flag being accepted.
+### Server-side apply defaults and conflicts
 
-### Permit server-generated names
+Helm 4 supports Kubernetes server-side apply. In Helm 4.2, SDK actions use
+the same server-side apply defaults as their CLI counterparts (4.2.3 batch).
+Helm 4.2.4 retries conflicts during server-side apply.
 
-`--dry-run=server` accepts rendered resources with `metadata.generateName`
-instead of `metadata.name` (since 4.2.3). The API server will generate the
-final name, so validators and server dry-run fixtures must allow this resource
-shape.
+### Resource waiting with kstatus
 
-## Test diagnostics
+Helm 4 uses kstatus to watch resources while waiting. Helm 4.2 adds finer-grained
+wait context options and ends the wait when a resource reports failure
+(4.2.3 batch).
 
-### Read logs from every test container
+### CRD establishment under the hook-only wait strategy
 
-`helm test` fetches logs from every container in every test pod as of 4.2.4.
-Diagnostics therefore include sidecars and other secondary containers, not
-only one primary container.
+Helm 4.3.1 waits for newly installed CustomResourceDefinitions (CRDs) to become
+established under `HookOnlyStrategy` before continuing with chart installation
+(batch `2026-10-helm-helm-release-notes`).
 
-When a test fails, inspect the complete per-container output. Wrappers that
-parse test output should tolerate and retain logs from multiple containers.
+### Generated resource names in server-side dry runs
 
-## Registry authentication and dependencies
+`--dry-run=server` accepts manifests that rely on `metadata.generateName`
+for resource names (4.2.3 batch).
 
-### Request complete push scopes
+### Ownership checks during uninstall
 
-For token-authenticated registry pushes, `helm push` requests both `pull` and
-`push` scopes as of 4.2.4. Upgrade when pushes fail because a registry expects
-the full scope set during token exchange.
+Helm 4.3.0 checks that resources belong to the release before deleting them
+during `helm uninstall`. Use the following command to inspect ownership checks
+without deleting resources (batch `2026-09-helm-helm-release-notes`):
 
-Do not work around the failure by weakening registry authorization. Confirm
-that the upgraded client requests both required scopes.
+```sh
+helm uninstall my-release --dry-run --debug
+```
 
-### Pass registry configuration to dependency downloads
+## Rollback records and release history
 
-During `helm upgrade`, Helm passes its registry client to
-`downloader.Manager` as of 4.2.4. Registry credentials and other client
-configuration are therefore available while chart dependencies are
-downloaded.
+### Rollback descriptions
 
-Exercise an upgrade whose dependency comes from an authenticated registry.
-The download should use the same registry client configuration available to
-the upgrade operation.
+In Helm 4.3.0, `helm rollback --description` records a reason for the rollback.
+The limit is 256 Unicode code points.
 
-## Caching and packaging
+```sh
+helm rollback my-release 3 --description "Restore the last working configuration"
+```
 
-### Reason about cache identity by content
+### Rollback revisions in history
 
-Helm 4 adds local content-based caching, including for charts (since 4.2.3).
-Identical content can share cached data even when it originates from different
-locations.
+Helm 4.3.0 adds an opt-in column to `helm history` that shows the target
+revision for rollback entries.
 
-When investigating cache hits or reuse, compare content rather than treating
-the source path as the cache identity. Conversely, a familiar location does
-not make changed content identical.
+```sh
+helm history my-release --show-rollback-revision
+```
 
-### Build reproducible chart archives
+## Test log collection
 
-Chart archive builds are reproducible and idempotent in Helm 4 (since 4.2.3).
-Repeated packaging can be used for deterministic build and verification
-workflows.
+In Helm 4.2.4, `helm test --logs` collects logs from every container in a test
+pod. In Helm 4.3.0, `helm test --logs` skips non-Pod test hooks during log
+collection.
 
-If two builds differ, inspect their chart inputs and surrounding workflow.
-Archive nondeterminism is not expected behavior to accept without diagnosis.
+## Chart caching and packaging
 
-## Operations verification
+### Local content caching
 
-Before completing an operational change:
+Helm 4 caches chart data locally by content, so references to identical chart
+content can share cached data (4.2.3 batch).
 
-1. Compare explicit SDK server-side apply settings with the CLI defaults.
-2. Exercise conflict retries under a concurrent resource update.
-3. Test successful, failed, canceled, and bounded wait paths.
-4. Verify rollback after a failed `helm install --atomic`.
-5. Include a server dry-run resource that uses `metadata.generateName`.
-6. Confirm `helm test` captures logs from every container.
-7. Test a token-authenticated push with both registry scopes.
-8. Test an upgrade that downloads an authenticated registry dependency.
-9. Compare repeated packages when deterministic artifacts matter.
-10. Evaluate cache reuse using content rather than source location.
+### Reproducible chart archives
+
+Helm 4 produces reproducible chart archives. Repeated packaging with the same
+inputs can be verified by comparing archive checksums (4.2.3 batch).
+
+### Fixed archive timestamps
+
+Helm 4.3.0 honors `SOURCE_DATE_EPOCH` when packaging charts. Set it to a Unix
+timestamp in seconds to fix the archive timestamp across builds.
+
+```sh
+SOURCE_DATE_EPOCH=1700000000 helm package ./chart
+```
+
+## Chart provenance verification
+
+Helm 4.3.0 accepts GnuPG keybox files as keyrings for chart provenance
+verification. You can pass `pubring.kbx` directly when verifying a signed chart.
+
+```sh
+helm verify ./chart-1.0.0.tgz --keyring ~/.gnupg/pubring.kbx
+```
+
+## OCI downloads, authentication, and transport
+
+### Chart downloads and digest prefixes
+
+Helm 4.2 can pull charts through OCI image indices. The chart downloader also
+handles the algorithm prefix in OCI digests, such as `sha256:` (4.2.3 batch).
+
+### Token scopes for pushes
+
+When `helm push` uses token authentication, Helm 4.2.4 requests both `pull`
+and `push` permissions on the target OCI repository.
+
+### Dependency downloads during upgrades
+
+In Helm 4.2.4, the dependency downloader uses the `helm upgrade` registry
+client, so OCI chart dependencies can be fetched with the configured registry
+authentication.
+
+### Credentials on plain HTTP fallback
+
+Helm 3.22.0 keeps registry credentials when its OCI client falls back to
+plain HTTP (batch `2026-09-helm-helm-release-notes`).
+
+### Registry transport configuration
+
+Helm 4.3.2 consistently uses a configurable HTTP transport for OCI registry
+connections so it can apply its connection settings
+(batch `2026-11-helm-helm-release-notes`).
+
+## Registry diagnostics and command output
+
+Helm 4.3.0 sends registry messages from `helm template` and `helm show` to
+stderr, so scripts can read the command output from stdout separately.

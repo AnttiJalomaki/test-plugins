@@ -1,210 +1,266 @@
 # WGSL language and shader behavior
 
-## Validation and layout
+## Layout and memory access
 
-### Explicit member alignment cannot be undersized
+### WGSL member alignment validation (chrome-133)
 
-An `@align(n)` annotation must satisfy the member's required-alignment rule
-for every structure (`chrome-133`). An explicit value smaller than the
-required alignment now fails shader validation:
+WGSL now rejects an explicit `@align(n)` that is smaller than the struct member’s required alignment. For a `vec4f` member, `@align(16)` satisfies the alignment requirement.
 
 ```wgsl
-struct Invalid {
-  @align(4) value: vec4<f32>,
+struct Params {
+  @align(16) value: vec4f,
 }
 ```
 
-Remove the annotation or raise it to a valid alignment.
+### Standard layout for uniform buffers (chrome-144)
 
-### Standard uniform-buffer layout
-
-The `uniform_buffer_standard_layout` language extension gives uniform buffers
-the same layout constraints as storage buffers (`chrome-144`). It removes the
-special 16-byte alignment requirement for array elements and nested-structure
-offsets.
-
-Detect it through `navigator.gpu.wgslLanguageFeatures`, then declare:
+With `uniform_buffer_standard_layout`, uniform buffers follow the same layout constraints as storage buffers, including natural array strides and nested-struct member offsets. Check `navigator.gpu.wgslLanguageFeatures.has("uniform_buffer_standard_layout")` and declare the requirement in shaders that depend on this layout.
 
 ```wgsl
 requires uniform_buffer_standard_layout;
 
 struct Inner {
-  x: f32,
+  value: f32,
 }
+
 struct Uniforms {
-  inner: Inner,
-  y: f32, // Offset 4 is valid with the extension.
+  inner: Inner,            // Byte offset 0.
+  scale: f32,              // Byte offset 4.
+  weights: array<f32, 2>,  // Byte offset 8, stride 4.
+}
+
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+@fragment
+fn main() -> @location(0) vec4f {
+  return vec4f(u.inner.value, u.scale, u.weights[0], u.weights[1]);
 }
 ```
 
-Host-side layouts must match the shader path actually selected.
+### WGSL buffer views (2026-09-chrome-webgpu-release-notes)
 
-## Subgroups
+Check `navigator.gpu.wgslLanguageFeatures.has("buffer_view")` and declare `requires buffer_view;` to reinterpret uniform, storage, or workgroup memory. `bufferView<T>()` returns a typed pointer at a byte offset, `bufferArrayView<array<T>>()` bounds an array view by an explicit element count, and `bufferLength()` returns the size in bytes.
 
-### Current feature names and enablement
+```wgsl
+requires buffer_view;
 
-The removed `"chromium-experimental-subgroups"` and
-`"chromium-experimental-subgroup-uniform-control-flow"` names must not be
-requested (`chrome-133`). Request `"subgroups"` instead. `"subgroups-f16"` is
-deprecated; subgroup operations on `f16` require both `"shader-f16"` and
-`"subgroups"`.
+// Bind at least 12 bytes at group 0, binding 0.
+@group(0) @binding(0) var<storage> data: buffer;
 
-Shaders using subgroup built-ins and operations must declare
-`enable subgroups;` (`chrome-134`). Compute and fragment shaders can then use
-`subgroup_invocation_id`, `subgroup_size`, and operations such as
-`subgroupAdd()`, `subgroupBallot()`, `subgroupBroadcast()`, and
-`subgroupShuffle()`.
+@fragment
+fn main() -> @location(0) vec4f {
+  let first = *bufferView<f32>(&data, 0);
+  let rest = bufferArrayView<array<f32>>(&data, 4, 2);
+  return vec4f(first, (*rest)[0], (*rest)[1], 1.0);
+}
+```
+
+### Uniform loads from workgroup atomics (chrome-137)
+
+WGSL's `workgroupUniformLoad()` now accepts a pointer to an atomic in workgroup memory. It loads the value atomically and returns the same value to every invocation in the workgroup.
+
+```wgsl
+@group(0) @binding(0) var<storage, read_write> result: array<u32, 4>;
+var<workgroup> counter: atomic<u32>;
+
+@compute @workgroup_size(4)
+fn main(@builtin(local_invocation_index) index: u32) {
+  if (index == 0u) {
+    atomicStore(&counter, 42u);
+  }
+  result[index] = workgroupUniformLoad(&counter);
+}
+```
+
+## Subgroups and invocation indexing
+
+### Subgroup migration and stable support
+
+**chrome-133:**
+
+Request `"subgroups"` for experimental subgroup support. `"chromium-experimental-subgroups"` and `"chromium-experimental-subgroup-uniform-control-flow"` were removed, and `"subgroups-f16"` was deprecated. To use `f16` values in subgroup operations, request both `"subgroups"` and `"shader-f16"` in `requiredFeatures`.
+
+**chrome-134:**
+
+Subgroups are now stable, and `adapter.info.subgroupMinSize` and `adapter.info.subgroupMaxSize` give the size bounds for an adapter that exposes `"subgroups"`. In compute and fragment shaders, `enable subgroups;` makes collective operations and the `subgroup_invocation_id` and `subgroup_size` built-ins available.
 
 ```wgsl
 enable subgroups;
 
-@compute @workgroup_size(64)
-fn main(
-  @builtin(subgroup_invocation_id) lane: u32,
-  @builtin(subgroup_size) width: u32,
-) {
+@group(0) @binding(0) var<storage, read_write> products: array<u32>;
+
+@compute @workgroup_size(32)
+fn main(@builtin(local_invocation_index) index: u32,
+        @builtin(subgroup_invocation_id) lane: u32) {
+  products[index] = subgroupExclusiveMul(lane + 1u);
 }
 ```
 
-Do not hard-code a width. Check `GPUAdapterInfo.subgroupMinSize` and
-`subgroupMaxSize`.
+### WGSL subgroup ID and count (chrome-144)
 
-### Subgroup identity
+In compute shaders, `@builtin(subgroup_id)` identifies the invocation’s subgroup within its workgroup, and `@builtin(num_subgroups)` gives the workgroup’s subgroup count. For fixed-width subgroup slots, use `subgroup_id * subgroup_size + subgroup_invocation_id` and allow for gaps when a subgroup is partially filled.
 
-The `subgroup_id` language extension adds `@builtin(subgroup_id)` and
-`@builtin(num_subgroups)` (`chrome-144`). Check the WGSL extension separately,
-request the adapter's `"subgroups"` device feature, use `enable subgroups;`,
-and declare `requires subgroup_id;`.
+```js
+if (!navigator.gpu?.wgslLanguageFeatures.has("subgroup_id")) {
+  throw new Error("WGSL subgroup ID and count unavailable");
+}
+const adapter = await navigator.gpu.requestAdapter();
+if (!adapter?.features.has("subgroups")) {
+  throw new Error("Subgroups unavailable");
+}
+const device = await adapter.requestDevice({ requiredFeatures: ["subgroups"] });
+
+const module = device.createShaderModule({ code: `
+  enable subgroups;
+  requires subgroup_id;
+
+  @group(0) @binding(0) var<storage, read_write> groups: array<vec2u, 64>;
+
+  @compute @workgroup_size(64)
+  fn main(@builtin(local_invocation_index) i: u32,
+          @builtin(subgroup_id) id: u32,
+          @builtin(num_subgroups) count: u32) {
+    groups[i] = vec2u(id, count);
+  }
+` });
+```
+
+### WGSL subgroup uniformity (chrome-145)
+
+With `subgroup_uniformity`, WGSL checks uniform control flow for subgroup and quad built-ins at subgroup scope. Check `navigator.gpu.wgslLanguageFeatures.has("subgroup_uniformity")` before using subgroup-uniform conditions, such as a branch on `subgroup_id`, to guard these calls.
 
 ```wgsl
 enable subgroups;
 requires subgroup_id;
 
+@group(0) @binding(0) var<storage, read_write> elected: atomic<u32>;
+
 @compute @workgroup_size(64)
-fn main(
-  @builtin(subgroup_id) group: u32,
-  @builtin(num_subgroups) groupCount: u32,
-  @builtin(subgroup_invocation_id) lane: u32,
-  @builtin(subgroup_size) width: u32,
-) {
-  let localIndex = lane + width * group;
+fn main(@builtin(subgroup_id) id: u32) {
+  if (id == 0u) {
+    if (subgroupElect()) {
+      atomicAdd(&elected, 1u);
+    }
+  }
 }
 ```
 
-Subgroups need not always be full, so use the reported width for index math.
+### Implicit subgroup enablement (2026-09-chrome-webgpu-release-notes)
 
-### Subgroup-scoped uniformity
+`enable subgroup_size_control;` now also enables `subgroups` in WGSL.
 
-When `navigator.gpu.wgslLanguageFeatures` contains
-`"subgroup_uniformity"`, uniformity analysis for subgroup and quad built-ins
-operates at subgroup scope rather than workgroup scope (`chrome-145`).
-`@builtin(subgroup_id)` can then satisfy uniform-control-flow requirements;
-invocation-varying branches remain invalid.
+### WGSL linear indexing (chrome-147-148)
 
-## Compute-shader data and indexing
-
-### Uniform workgroup loads from atomics
-
-`workgroupUniformLoad()` accepts a pointer to an atomic value in workgroup
-memory (`chrome-137`). It performs an atomic load and returns the value to
-every invocation in the workgroup:
-
-```wgsl
-var<workgroup> counter: atomic<u32>;
-
-@compute @workgroup_size(1)
-fn main() {
-  atomicStore(&counter, 42u);
-  let value = workgroupUniformLoad(&counter);
-}
-```
-
-### Linear invocation and workgroup indices
-
-The `linear_indexing` extension adds two `u32` compute built-ins
-(`chrome-147-148`):
-
-- `global_invocation_index` flattens the invocation position across the
-  complete dispatch.
-- `workgroup_index` flattens the workgroup position and is shared by all of
-  that workgroup's invocations.
-
-Detect the extension, then use:
+Check `navigator.gpu.wgslLanguageFeatures.has("linear_indexing")` before declaring `requires linear_indexing;` in WGSL. The extension adds two `u32` compute inputs that flatten the dispatch grid with X varying fastest: `global_invocation_index` for each invocation and `workgroup_index` shared by all invocations in a workgroup.
 
 ```wgsl
 requires linear_indexing;
 
-@compute @workgroup_size(64)
-fn main(
-  @builtin(workgroup_index) groupIndex: u32,
-  @builtin(global_invocation_index) invocationIndex: u32,
-) {
+@group(0) @binding(0) var<storage, read_write> workgroupForInvocation: array<u32>;
+
+@compute @workgroup_size(4, 2)
+fn main(@builtin(global_invocation_index) invocation: u32,
+        @builtin(workgroup_index) workgroupIndex: u32) {
+  workgroupForInvocation[invocation] = workgroupIndex;
 }
 ```
 
-## Resource handles and sampling
+## Fragment output and primitive inputs
 
-### Local texture and sampler aliases
+### WGSL primitive index (chrome-142)
 
-The `texture_and_sampler_let` language extension permits texture and sampler
-handles in local `let` bindings (`chrome-146`):
+Request the adapter's `"primitive-index"` feature and declare `enable primitive_index;` in WGSL to read `@builtin(primitive_index)` as a `u32` fragment input. The index starts at zero, advances once per primitive, and resets for each drawn instance.
+
+```js
+const adapter = await navigator.gpu.requestAdapter();
+if (!adapter?.features.has("primitive-index")) {
+  throw new Error("Primitive index unavailable");
+}
+const device = await adapter.requestDevice({ requiredFeatures: ["primitive-index"] });
+const fragmentModule = device.createShaderModule({ code: `
+  enable primitive_index;
+
+  @fragment
+  fn main(@builtin(primitive_index) index: u32) -> @location(0) vec4f {
+    if (index == 1u) {
+      return vec4f(1, 0, 0, 1);
+    }
+    return vec4f(0, 0, 1, 1);
+  }
+` });
+```
+
+### WGSL conservative fragment depth (2026-12-chrome-webgpu-documentation)
+
+Check `navigator.gpu.wgslLanguageFeatures.has("fragment_depth")` and declare `requires fragment_depth;`. Use `@builtin(frag_depth, less)` or `@builtin(frag_depth, greater)` to constrain the output relative to the rasterizer's interpolated depth and allow early depth testing.
 
 ```wgsl
-@group(0) @binding(0) var source: texture_2d<f32>;
+requires fragment_depth;
+
+@fragment
+fn main() -> @builtin(frag_depth, less) f32 {
+  return 0.0f;
+}
+```
+
+## Textures, samplers, and vector assignment
+
+### Explicit-level sampling of 1D textures (chrome-140)
+
+WGSL's `textureSampleLevel()` now accepts a `texture_1d<f32>` with a scalar coordinate and an explicit mip level. This lets vertex shaders sample 1D textures with a sampler.
+
+```wgsl
+@group(0) @binding(0) var tex: texture_1d<f32>;
+@group(0) @binding(1) var texSampler: sampler;
+
+@vertex
+fn main(@location(0) coord: f32) -> @builtin(position) vec4f {
+  let height = textureSampleLevel(tex, texSampler, coord, 0.0).r;
+  return vec4f(coord * 2.0 - 1.0, height, 0.0, 1.0);
+}
+```
+
+### WGSL texture and sampler `let` bindings (chrome-146)
+
+The WGSL language feature `texture_and_sampler_let` allows function-local `let` bindings for textures and samplers. Check `navigator.gpu.wgslLanguageFeatures.has("texture_and_sampler_let")` before using it.
+
+```wgsl
+@group(0) @binding(0) var tex: texture_2d<f32>;
+@group(0) @binding(1) var texSampler: sampler;
+
+@fragment
+fn main(@location(0) uv: vec2f) -> @location(0) vec4f {
+  let image = tex;
+  let filter = texSampler;
+  return textureSample(image, filter, uv);
+}
+```
+
+### Texture format tier 1 detection in WGSL (2026-09-chrome-webgpu-release-notes)
+
+`navigator.gpu.wgslLanguageFeatures.has("texture_formats_tier1")` now reports support for the WGSL extension. Use the underscore spelling for this check.
+
+### WGSL swizzle assignment (2026-09-chrome-webgpu-release-notes)
+
+Check `navigator.gpu.wgslLanguageFeatures.has("swizzle_assignment")` and declare `requires swizzle_assignment;` to assign several components of a mutable vector in one statement.
+
+```wgsl
+requires swizzle_assignment;
 
 @fragment
 fn main() -> @location(0) vec4f {
-  let localSource = source;
-  return textureLoad(localSource, vec2i(1, 1), 0);
+  var color = vec4f(0.0, 0.0, 0.0, 1.0);
+  color.rb = vec2f(1.0, 0.5);
+  return color;
 }
 ```
 
-Without the extension, continue referring to module-scope handle variables.
+## Shader conversion
 
-### Explicit-level sampling of 1D textures
+### Float16 in SPIR-V-to-WGSL conversion (chrome-141)
 
-`textureSampleLevel()` accepts 1D textures (`chrome-140`). Vertex shaders can
-therefore sample a 1D lookup texture at an explicit mip level:
+Tint’s SPIR-V frontend now supports 16-bit floating-point types when converting SPIR-V shaders to WGSL.
 
-```wgsl
-let color = textureSampleLevel(lutTexture, lutSampler, coordinate, 0.0);
-```
+## Immediate data
 
-## Fragment primitive indices
-
-The optional adapter feature `"primitive-index"` enables the fragment-shader
-`@builtin(primitive_index)` value as `u32` (`chrome-142`). Request the device
-feature and explicitly enable the WGSL extension:
-
-```wgsl
-enable primitive_index;
-
-@fragment
-fn main(@builtin(primitive_index) index: u32)
-    -> @location(0) vec4f {
-  return select(vec4f(0, 0, 1, 1), vec4f(1, 0, 0, 1), index == 1);
-}
-```
-
-Indices start at zero, advance per primitive, and reset for each drawn
-instance.
-
-## Inter-stage limits
-
-`maxInterStageShaderComponents` was deprecated in favor of
-`maxInterStageShaderVariables` and scheduled for removal in Chrome 135
-(`chrome-133`). Stop requesting or branching on the component limit.
-
-## Immediate address space
-
-Immediate shader inputs use a module-scope `var<immediate>` declaration. The
-shipped language gate is `immediate_address_space` (`chrome-149-150`):
-
-```wgsl
-requires immediate_address_space;
-var<immediate> color: vec4f;
-```
-
-Each entry point may statically use at most one immediate variable. Its type
-must be concrete, constructible, host-shareable, and contain no arrays. See
-the browser API reference for layout sizing, pass writes, and bundle state.
+See [Immediate data and encoder state](browser-api-and-passes.md#immediate-data-and-encoder-state) for WGSL declarations, pipeline layouts, partial writes, and render bundles.

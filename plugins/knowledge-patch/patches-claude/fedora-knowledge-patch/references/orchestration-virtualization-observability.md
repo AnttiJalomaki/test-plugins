@@ -1,82 +1,68 @@
 # Orchestration, Virtualization, CI, and Observability
 
-## Contents
+## Kubernetes, CRI, and Helm package selection
 
-- Kubernetes and Helm
-- Virtualization and confidential guests
-- eBPF, verification, and monitoring
-- Fedora build and test infrastructure
+### Versioned Kubernetes and CRI packages (Fedora 41)
 
-## Kubernetes and Helm
+Fedora 41 repositories offer several supported Kubernetes minor versions, with matching CRI-O and CRI-Tools choices. On upgrade from Fedora 39 or 40, explicitly choose the minor series needed by the cluster, for example `kubernetes1.30-client` for the Kubernetes 1.30 client.
 
-### Concurrent Kubernetes and CRI versions (41)
+### Helm 4 and the parallel Helm 3 package (Fedora 44)
 
-Fedora ships supported Kubernetes releases concurrently in versioned packages
-such as `kubernetes1.29`, `kubernetes1.30`, and `kubernetes1.31`, with matching
-versioned CRI-O and CRI-Tools packages. When upgrading from the old
-unversioned stack, manually select the desired versioned package; it is not
-chosen automatically.
+`helm` now installs Helm 4. For charts or automation that still require Helm 3 behavior, install the parallel `helm3` package and call `helm3` explicitly. [Helm packaging](https://fedoraproject.org/wiki/Changes/Helm4)
 
-### Helm 4 becomes the default with a parallel Helm 3 package (44)
-
-The `helm` package and command provide Helm 4, whose workflows are not fully
-compatible with Helm 3. Existing automation can use the parallel `helm3`
-package and command:
-
-```console
+```sh
 sudo dnf install helm3
 helm3 version
 ```
 
-## Virtualization and confidential guests
+## Ansible Python support and templating
 
-### AMD SEV-SNP virtualization hosts (42)
+### Ansible managed-node and controller Python (Fedora 42)
 
-Fedora virtualization hosts can launch AMD SEV-SNP confidential guests. The
-facility protects guest memory from the host software stack and enables
-components such as a secure virtual TPM.
+Fedora 42 ships Ansible 11 with `ansible-core` 2.18. Use Python 3.11 or newer on controllers and Python 3.8 or newer on managed nodes, including EL 7 and EL 8 hosts that previously relied on an older system Python.
 
-### Intel TDX confidential guests are supported (43)
+### Ansible 13 templating and managed-node Python (Fedora 44)
 
-Suitable Intel TDX hosts can run confidential guests, extending Fedora's host
-support beyond the AMD SEV-SNP facility. Validate hardware, firmware, kernel,
-QEMU, and libvirt support as one stack.
+Ansible 13 ships ansible-core 2.20 and picks up the stricter Jinja templating behavior introduced in 2.19, which can expose errors previously ignored in playbooks. Core 2.20 deprecates `INJECT_FACTS_AS_VARS` and drops support for Python 3.8 on managed nodes. [Ansible 12 porting guide](https://docs.ansible.com/projects/ansible/devel/porting_guides/porting_guide_12.html) · [Ansible 13 porting guide](https://docs.ansible.com/projects/ansible/devel/porting_guides/porting_guide_13.html)
 
-### QEMU drops 32-bit host builds (44)
+## Virtualization hosts and network firewalls
 
-Fedora no longer builds QEMU for 32-bit hosts, following upstream's
-requirement for host support for 64-bit atomic operations. Move virtualization
-hosts to a supported 64-bit architecture.
+### QEMU requires a 64-bit host (Fedora 44)
 
-## eBPF, verification, and monitoring
+Fedora stops building QEMU for 32-bit hosts. Move workloads that use Fedora's QEMU packages to a supported 64-bit host. [QEMU host support](https://fedoraproject.org/wiki/Changes/DropQEMU32bitHostBuilds)
 
-### `bpfman` is packaged (42)
+### SEV-SNP confidential virtualization hosts (Fedora 42)
 
-Fedora packages the `bpfman` daemon together with its agent, operator, and
-Kubernetes CRDs. Use it to load and inspect eBPF programs centrally instead of
-granting every workload direct program-loading privileges.
+Fedora 42 can host SEV-SNP confidential guests on supported hardware, with secure virtual TPM support. [Change set](https://fedoraproject.org/wiki/Releases/42/ChangeSet#Confidential_Virtualization_Host_with_AMD_SEV-SNP)
 
-### Copilot runtime verification is available (42)
+### Libvirt virtual network firewall (Fedora 41)
 
-The `ghc-copilot` package provides the Copilot stream language and C99 backend
-for generating constant-memory, constant-time monitors suitable for hard
-real-time programs.
+Libvirt prefers nftables for virtual networks when its userspace tools are installed, and puts its rules in the `libvirt_network` table. If Docker's iptables forwarding policy blocks guest traffic, set `firewall_backend = "iptables"` in `/etc/libvirt/network.conf` and run `sudo systemctl restart virtnetworkd`.
 
-### Debuginfod verifies downloads by default (43)
+## Fedora CI and image build jobs
 
-Debuginfod clients cryptographically verify automatically downloaded
-debuginfo and source through IMA by default instead of accepting those
-artifacts without client-side integrity checks.
+### Standard Test Interface retirement (Fedora 43)
 
-## Fedora build and test infrastructure
+Fedora CI and Zuul CI stop running Standard Test Interface jobs for Fedora 43 and later. Migrate existing STI definitions to a supported test format to retain those checks. [CI change](https://fedoraproject.org/wiki/Changes/DisableSTI)
 
-### Koji image builds become worker-local only (44)
+### Packit runs dist-git pull-request CI (Fedora 44)
 
-Koji removes its external Image Builder service integration. Image builds
-performed locally on Koji workers remain supported.
+Packit replaces the Fedora CI and Zuul integrations for builds and Testing Farm tests triggered by dist-git pull requests. [Dist-git CI](https://fedoraproject.org/wiki/Changes/PackitDistgitCI)
 
-### Packit replaces Fedora CI and Zuul for dist-git pull requests (44)
+### Koji Image Builder jobs (Fedora 44)
 
-Packit now launches dist-git pull-request builds and Testing Farm tests,
-replacing the former Fedora CI and Zuul paths. Update status-check and job
-trigger assumptions accordingly.
+Koji drops the external Image Builder service integration. Use the local Image Builder job path that runs on Koji workers. [Koji change](https://fedoraproject.org/wiki/Changes/KojiServiceImageBuilderRemoval)
+
+## Debugging, eBPF, and runtime verification
+
+### Debuginfod verifies downloads (Fedora 43)
+
+Fedora enables client-side IMA verification by default for debugging information and sources fetched through Debuginfod. This applies to automatic downloads by tools that use the client. [Debuginfod verification](https://fedoraproject.org/wiki/Changes/Debuginfod_IMA_Verification)
+
+### `bpfman` for eBPF program management (Fedora 42)
+
+Fedora 42 packages `bpfman` for managing eBPF programs on individual hosts or through its Kubernetes operator and CRDs.
+
+### Copilot runtime verification package (Fedora 42)
+
+Install `ghc-copilot` to write and test stream-based runtime monitors and generate C99 code for embedding them in real-time applications.

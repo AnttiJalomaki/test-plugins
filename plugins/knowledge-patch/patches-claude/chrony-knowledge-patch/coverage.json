@@ -1,11 +1,33 @@
 {
   "patch": "chrony-knowledge-patch",
-  "merged_at": "2026-07-12T19:46:25Z",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T01:21:02Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
+    "chrony-4.6-configuration-reference": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "chrony-4.6.1-configuration-reference": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "4.7": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "chrony-4.7-configuration-reference": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.8": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -15,7 +37,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "4.8": {
+    "chrony-4.8-configuration-reference": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "chrony-4.9-configuration-reference": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -30,11 +57,6 @@
       "codex": "gaps",
       "build": "included"
     },
-    "pps-gps-reference-clocks": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "hardware-timestamping-and-virtualization": {
       "kind": "unversioned",
       "codex": "gaps",
@@ -45,7 +67,22 @@
       "codex": "gaps",
       "build": "included"
     },
+    "news": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "pps-gps-reference-clocks": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "selection-and-troubleshooting": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "upstream-news": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"

@@ -1,96 +1,217 @@
 # Routing and Requests
 
-## Inspect matched routes and mounted paths
+## Mounting and custom paths
 
-Since `4.8.0`, `hono/route` exports `matchedRoutes(c)`, `routePath(c)`,
-`baseRoutePath(c)`, and `basePath(c)`. They expose the matched handler chain,
-the current route pattern, the mounted base pattern, and the resolved base path.
+### Mount middleware migration
 
-`routePath(c, index)` and `baseRoutePath(c, index)` also accept an
-`Array.prototype.at()`-style index, including negative indices, so middleware can
-inspect a particular match rather than only the last one.
+(2026-10-hono-release-notes batch.) Starting in 4.13.13, replace `app.mount('/legacy', handler)` with `app.all('/legacy/*', mount(handler))` using `mount` from `hono/mount`. The `app.mount()` method is deprecated in v4 and scheduled for removal in v5. [4.13.13 release](https://github.com/honojs/hono/releases/tag/v4.13.13)
 
 ```ts
-app.all('/api/*', (_c, next) => next())
-app.get('/api/users/:id', (c) => c.json({
-  first: routePath(c, 0),
-  last: routePath(c, -1),
-}))
+import { Hono } from 'hono'
+import { mount } from 'hono/mount'
+
+const app = new Hono()
+const handler = (request: Request) => new Response(new URL(request.url).pathname)
+app.all('/legacy/*', mount(handler))
 ```
 
-Inside a mounted sub-application, `baseRoutePath(c)` returns the registered
-mount pattern, while `basePath(c)` substitutes request parameters. `routePath(c)`
-remains the sub-application-local pattern.
+### Custom path resolution requires strict routing
+
+(2026-10-hono-release-notes batch.) Starting in 4.13.14, Hono disallows combining a custom `getPath` with `strict: false`. Use strict routing when supplying a custom path resolver. [#5563](https://github.com/honojs/hono/pull/5563)
+
+### Mount path restrictions and forwarding
+
+(2026-11-hono-release-notes batch.) Starting in 4.13.16, mount paths reject suffix wildcards such as `/assets*` and duplicate parameter names, and 4.13.18 also rejects optional regex parameters. Use 4.13.22 or later for corrected forwarding when a custom `getPath` prepends a prefix and for the `400` response if forwarding would change the path’s meaning. [4.13.16 release](https://github.com/honojs/hono/releases/tag/v4.13.16) · [4.13.18 release](https://github.com/honojs/hono/releases/tag/v4.13.18) · [#5675](https://github.com/honojs/hono/pull/5675)
+
+### Percent-encoded mount paths
+
+Starting in 4.12.21, `app.mount()` strips the prefix at the correct position when the mount prefix or request path contains percent-encoded characters, so the mounted app receives the intended path. [GHSA-2gcr-mfcq-wcc3](https://github.com/advisories/GHSA-2gcr-mfcq-wcc3)
+
+## Trailing-slash handling
+
+### Trailing-slash redirects on wildcard routes
+
+(4.12.0 batch.) Pass `trimTrailingSlash({ alwaysRedirect: true })` to redirect before a matching handler runs, including a wildcard handler that would otherwise serve the URL with the slash. Starting in 4.12.13, the trailing-slash middleware also accepts a `skip` option for exempting requests. [#4658](https://github.com/honojs/hono/pull/4658) · [#4862](https://github.com/honojs/hono/pull/4862)
+
+## Inspecting route matches
+
+### Route introspection via `hono/route`
+
+(4.8.0 batch.) Use `matchedRoutes(c)` for the matched handlers and `routePath(c)` for the current route pattern. In a mounted app, `baseRoutePath(c)` gives the base route pattern and `basePath(c)` gives the app's base path.
+
+### Indexed route matches
+
+Pass an index to `routePath(c, index)` or `baseRoutePath(c, index)` to inspect a specific match, including middleware. The index follows `Array.prototype.at()` conventions, so `0` selects the first match and `-1` selects the last. [Route helper](https://hono.dev/docs/helpers/route#routepath)
 
 ```ts
-const subApp = new Hono()
-subApp.get('/posts/:id', (c) => c.json({
-  route: routePath(c),
-  baseRoute: baseRoutePath(c),
-  base: basePath(c),
+import { Hono } from 'hono'
+import { baseRoutePath, routePath } from 'hono/route'
+
+const app = new Hono()
+const api = new Hono()
+
+app.use('/api/*', (c, next) => next())
+api.get('/users/:id', (c) => c.json({
+  firstPattern: routePath(c, 0), // '/api/*'
+  lastBasePattern: baseRoutePath(c, -1), // '/api'
 }))
-app.route('/:sub', subApp)
+app.route('/api', api)
 ```
 
-## Parse queries and bodies defensively
+### Parameters in mounted paths
 
-As of `4.8.0`, invalid query parameters no longer make request query parsing
-throw. `parseBody()` also normalizes its returned field names instead of exposing
-inconsistent key forms. Do not reintroduce error handling or key-shape
-assumptions based on older behavior.
-
-When `parseBody({ dot: true })` is used on a patched 4.12 release, `__proto__`
-path segments are ignored. Keep the framework on the security floor described in
-[Security and authentication](security-and-auth.md), and do not merge
-user-controlled nested input into privileged objects without validation.
-
-## Reconstruct a consumed request
-
-Since `4.10.0`, import `cloneRawRequest` from `hono/request` when middleware or a
-validator has consumed the request body but another integration still needs a
-raw `Request`.
+In a mounted handler, `routePath(c)` returns the sub-app's local pattern. Use `basePath(c)` to get the mount prefix with parameters filled in from the request. [Mounted route helpers](https://hono.dev/docs/helpers/route#working-with-sub-applications)
 
 ```ts
-import { cloneRawRequest } from 'hono/request'
+import { Hono } from 'hono'
+import { basePath, routePath } from 'hono/route'
 
-app.post('/api', async (c) => {
-  await c.req.json()
-  const request = cloneRawRequest(c.req)
-  await externalLibrary.process(request)
+const app = new Hono()
+const posts = new Hono()
+
+// For GET /acme/posts/123
+posts.get('/posts/:id', (c) => c.json({
+  pattern: routePath(c), // '/posts/:id'
+  prefix: basePath(c), // '/acme'
+}))
+app.route('/:tenant', posts)
+```
+
+(2026-10-hono-release-notes batch.) Starting in 4.13.14, the `basePath(c)` route helper follows the router’s matching rules when resolving regex-constrained parameters in a mounted path. [#5498](https://github.com/honojs/hono/pull/5498)
+
+## HTTP methods and dispatch
+
+### QUERY handlers
+
+(4.13.0 batch.) Register a safe, idempotent request with a body using `app.query()`. Read the body through the usual request methods, such as `c.req.json()`. [#5070](https://github.com/honojs/hono/pull/5070)
+
+```ts
+import { Hono } from 'hono'
+
+const app = new Hono()
+app.query('/search', async (c) => {
+  const { term } = await c.req.json<{ term: string }>()
+  return c.json(['Ada', 'Grace'].filter((name) => name.includes(term)))
 })
 ```
 
-## Respect proxy header semantics
+### Method Not Allowed middleware
 
-Since `4.10.0`, proxy handling processes or strips hop-by-hop headers according
-to RFC 9110. Do not depend on those headers being forwarded unchanged, and test
-proxy behavior at the deployment boundary.
+(4.13.0 batch.) Register `methodNotAllowed({ app })` from `hono/method-not-allowed` to return 405 when the path matches a registered route but the method does not. The default `Allow` header includes `HEAD` for `GET` routes, and `onMethodNotAllowed(c, methods)` lets you supply a custom response. [#5132](https://github.com/honojs/hono/pull/5132)
 
-## Control trailing slashes and locale fallback
+```ts
+import { Hono } from 'hono'
+import { methodNotAllowed } from 'hono/method-not-allowed'
 
-Since `4.12.0`, `trimTrailingSlash({ alwaysRedirect: true })` redirects before
-route handlers run, including for wildcard routes. A later 4.12 patch adds
-`skip` for requests that must be exempt.
+const app = new Hono()
+app.use(methodNotAllowed({
+  app,
+  onMethodNotAllowed: (c, methods) =>
+    c.json({ error: 'Method not allowed' }, 405, { Allow: methods.join(', ') }),
+}))
+app.get('/hello', (c) => c.text('Hello'))
+```
 
-Language normalization now uses RFC 4647-style progressive truncation. For
-example, `ja-JP` can match supported locale `ja` before the configured fallback.
+### HEAD dispatch through GET routes
 
-## Address HTTP services through Unix sockets
+Hono matches HEAD requests against GET routes, bypassing dedicated registrations such as `app.on('HEAD', ...)` and dropping the response body. The GET handler and its middleware still see `c.req.method === 'HEAD'` for method-specific behavior. [HEAD request handling](https://hono.dev/docs/guides/best-practices#understanding-hono-s-head-handling)
 
-Since `4.8.0`, Hono recognizes the `http+unix` scheme for HTTP endpoints reached
-through Unix domain sockets. Preserve that scheme when constructing adapter or
-proxy URLs; do not treat the socket path as an ordinary HTTP host.
+```ts
+import { Hono } from 'hono'
 
-## Retest wildcard routing after router fixes
+const app = new Hono()
+app.get('/report', (c) => {
+  c.header('Content-Type', 'text/plain; charset=UTF-8')
+  return c.req.method === 'HEAD' ? c.body(null) : c.text('Report')
+})
+```
 
-In `4.13.3`, `TrieRouter` correctly matches suffix-wildcard routes, while
-`PatternRouter` and `LinearRouter` stop wildcard routes from overmatching path
-prefixes. Add boundary cases for a path that should match, a neighboring prefix
-that must not match, and mounted or fallback routes that might compete.
+## Router patterns and restrictions
 
-## Expand embedded IPv4 addresses in IPv6 input
+### Unsupported route patterns
 
-The `4.13.3` `expandIPv6` fix preserves embedded IPv4 addresses instead of
-truncating them during expansion. If access control, connection metadata, or
-logging normalizes IPv4-mapped IPv6 input, test the complete address rather than
-only pure-IPv6 forms.
+(4.13.0 batch.) When a route combination is unsupported, `RegExpRouter` can now throw `UnsupportedPathError` during registration. [#5171](https://github.com/honojs/hono/pull/5171)
+
+### Wildcard route matching
+
+(4.13.0 batch.) In 4.13.3, `TrieRouter` correctly matches suffix wildcards, and `PatternRouter` and `LinearRouter` respect path boundaries when matching wildcard prefixes. In 4.13.4, `RegExpRouter` attaches wildcard middleware to the matching routes. [#5236](https://github.com/honojs/hono/pull/5236) · [#5252](https://github.com/honojs/hono/pull/5252) · [#5266](https://github.com/honojs/hono/pull/5266)
+
+### RegExpRouter pattern restrictions
+
+(2026-11-hono-release-notes batch.) After upgrading to 4.13.16, regenerate any `PreparedRegExpRouter` data to pick up the wildcard middleware fix. Custom route patterns that match an empty string now throw `UnsupportedPathError`. [4.13.16 release](https://github.com/honojs/hono/releases/tag/v4.13.16)
+
+### Empty LinearRouter path parameters
+
+(2026-09-hono-release-notes batch.) Starting in 4.13.9, `LinearRouter` requires a nonempty path segment for a path parameter. [#5373](https://github.com/honojs/hono/pull/5373)
+
+### Duplicate TrieRouter parameters
+
+(2026-10-hono-release-notes batch.) Starting in 4.13.14, `TrieRouter` keeps the first captured value when a route has repeated parameter names. [#5423](https://github.com/honojs/hono/pull/5423)
+
+### Routing security update
+
+(2026-11-hono-release-notes batch.) Use 4.13.23 or later for TrieRouter with arbitrary HTTP method names, Bun behind a path-filtering reverse proxy, or `except()` with alternation in a route parameter constraint. In this release, each alternative must match the complete parameter in both `except()` and TrieRouter constraints. [4.13.23 release](https://github.com/honojs/hono/releases/tag/v4.13.23)
+
+## Reading, cloning, and parsing requests
+
+### Cloning a consumed request
+
+(4.10.0 batch.) Use `cloneRawRequest` from `hono/request` with `c.req` to obtain a raw `Request` with a readable body after a validator or middleware has consumed the body through Hono. [#4382](https://github.com/honojs/hono/pull/4382)
+
+```ts
+import { Hono } from 'hono'
+import { cloneRawRequest } from 'hono/request'
+
+const app = new Hono()
+app.post('/api', async (c) => {
+  await c.req.json()
+  const clonedRequest = await cloneRawRequest(c.req)
+  return c.text(await clonedRequest.text())
+})
+```
+
+(4.13.0 batch.) Starting in 4.13.4, `cloneRawRequest()` serializes cached JSON into the cloned body and drops the stale `Content-Length` when reconstructing `FormData`. [#5288](https://github.com/honojs/hono/pull/5288) · [#5282](https://github.com/honojs/hono/pull/5282)
+
+(2026-09-hono-release-notes batch.) Starting in 4.13.8, Hono preserves the original request media type when a body reader reuses a cached request body. [#5366](https://github.com/honojs/hono/pull/5366)
+
+### Dot-notation body parsing
+
+(4.13.0 batch.) Use 4.13.5 or later with `parseBody({ dot: true })` to bound the expansion of dot-separated field names. [4.13.5 release](https://github.com/honojs/hono/releases/tag/v4.13.5)
+
+### Invalid query parameters
+
+(4.8.0 batch.) Request query parsing now tolerates invalid parameters without raising an exception.
+
+### Query parsing at URL fragments
+
+(4.13.0 batch.) Use 4.13.5 or later when using the cache middleware or a proxy or WAF that inspects query strings. Hono's query parser now stops at the URL fragment. [4.13.5 release](https://github.com/honojs/hono/releases/tag/v4.13.5)
+
+### Order of encoded duplicate query parameters
+
+(2026-10-hono-release-notes batch.) Starting in 4.13.14, query parsing preserves the original order of repeated parameters when percent-encoding is involved. [#5495](https://github.com/honojs/hono/pull/5495)
+
+### Request maps without prototypes
+
+(4.12.0 batch.) Starting in 4.12.32, parsed query, header, and route parameter maps have a null prototype. Use `Object.hasOwn(c.req.query(), 'page')` to check for a key. [#5161](https://github.com/honojs/hono/pull/5161)
+
+### Unix-socket URLs
+
+(4.8.0 batch.) Hono recognizes the `http+unix:` scheme for HTTP URLs over Unix-domain sockets.
+
+## Context and response APIs
+
+### Public Context class
+
+(4.12.0 batch.) Starting in 4.12.23, `import { Context } from 'hono'` gives you the runtime class, including for `instanceof Context` checks. [#4543](https://github.com/honojs/hono/pull/4543)
+
+### Symbol context keys
+
+(4.13.0 batch.) Starting in 4.13.6, the fallback overloads for `c.set()` and `c.get()` accept symbol keys. For example, with `const key = Symbol('traceId')`, store and retrieve a value with `c.set(key, traceId)` and `c.get(key)`. [#5300](https://github.com/honojs/hono/pull/5300)
+
+### Blob response bodies
+
+(2026-09-hono-release-notes batch.) Starting in 4.13.10, TypeScript accepts a `Blob` passed to `c.body()`, as in `c.body(new Blob(['hello'], { type: 'text/plain' }))`. [#5446](https://github.com/honojs/hono/pull/5446)
+
+### Response headers after body consumption
+
+(2026-11-hono-release-notes batch.) Starting in 4.13.15, middleware can call `c.header()` after the response body has already been consumed. [#5587](https://github.com/honojs/hono/pull/5587)

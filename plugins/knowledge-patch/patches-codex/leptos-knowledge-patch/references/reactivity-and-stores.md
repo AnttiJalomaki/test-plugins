@@ -1,80 +1,85 @@
 # Reactivity, Resources, and Stores
 
-## Reference-counted signals
+## Signal calls on stable Rust
 
-`ArcRwSignal`, `ArcReadSignal`, and related `Arc*` primitives are `Clone`, not
-`Copy` (since 0.7.0). Their storage is released through reference counting,
-which makes them suitable for dynamically nested state that cannot be disposed
-explicitly. Convert them to arena-backed `RwSignal` and related types when a
-copyable handle is more useful.
-
-## Read and write guards
-
-Use `.read()` and `.write()` guards to access a signal without cloning the
-value or wrapping work in `.with()` or `.update()` (since 0.7.0).
+In 0.9.0-beta, signals dereference to callable values on stable and nightly Rust.
+Change props that accept both signals and closures from `impl Fn() -> T` to
+`impl SignalOrFn<Output = T>` because signals no longer implement the `Fn` traits
+directly on nightly.
 
 ```rust
-let values = RwSignal::new(vec![1, 2, 3]);
-let len = values.read().len();
-values.write().push(4);
-```
+use leptos::prelude::*;
 
-Keep guards short-lived. Accessing the same reactive value again while one of
-its guards is retained can deadlock or panic.
+let (count, set_count) = signal(42);
+set_count(13);
+assert_eq!(count(), 13);
+```
 
 ## Automatic batching
 
-All reactive updates are automatically batched as of 0.7.0. The `batch`
-function was removed, so delete explicit `batch(...)` wrappers during
-migration.
+For Leptos 0.7.0, remove `batch` calls and run their bodies directly. Reactive
+updates now batch automatically.
 
-## Awaitable resources
+## Synchronous effect batching
 
-Await a `Resource` directly, including from inside another resource, instead
-of always treating its value as `Option<T>` (since 0.7.0). Keep explicit
-dependency tracking where hydration depends on it. Wrap asynchronous Suspense
-children in `Suspend::new(...)`.
+Starting in 0.8.11, use
+`effect::immediate::batch(|| { /* signal writes */ })` to defer immediate effects
+until the batch finishes.
 
-```rust
-let user = Resource::new(|| (), |_| async { 42 });
-let posts = Resource::new(
-    move || user.get(),
-    move |_| async move { user.await + 1 },
-);
+## Local resource and action values
 
-view! {
-    <Suspense>
-        {move || Suspend::new(async move { posts.await.to_string() })}
-    </Suspense>
-}
-```
+In Leptos 0.8.0, `LocalResource` exposes its values directly, so remove dereferences
+that existed solely to unwrap `SendWrapper`. Update action code that explicitly
+uses the former `SendOption` wrapper to work with an ordinary `Option`.
 
-`Resource` also has `.write()` and related guarded mutation methods (since
-0.8.0), so stored values can be mutated without replacing the full resource.
+## Borrowed selector keys
 
-## Signal conversions
+For Leptos 0.8.0, pass keys to `Selector::selected` by reference, as in
+`selector.selected(&key)`.
 
-During the initial 0.7.0 migration, `Signal<T>` stopped implementing
-`From<Fn() -> T>` and `Signal::derive(...)` was required. Conversion from a
-compatible `Fn() -> T` was restored in 0.8.0 for `Signal<T>`, `ArcSignal<T>`,
-`Callback<T, _>`, and similar types; `.into()` works again, while
-`Signal::derive(...)` remains an explicit option.
+## Resource writes
 
-```rust
-let doubled: Signal<i32> = (move || count.get() * 2).into();
-```
+Starting in 0.8.3, use `Resource::write()` to mutate a resource's stored value
+directly.
 
-`Signal<T>` also implements `From<T>`, so it can carry either a plain or a
-reactive value in places that previously used `MaybeSignal<T>` (since 0.7.0).
-When `T` is deserializable, `Signal<T>` implements Serde `Deserialize` (since
-0.8.0), allowing serialized application data to decode directly into a
-signal.
+## Resource fetcher dependencies
 
-## Deeply reactive stores
+Starting in 0.8.3, put reactive reads that should trigger a refetch in the source
+closure passed to `Resource::new`. Reads inside the fetcher's `async` block are
+untracked.
 
-`#[derive(Store)]` builds field-level getters and setters for ordinary nested
-data (since 0.7.0). Mutating one field does not notify effects that only track
-a sibling, avoiding the need to place signals inside signals.
+## Error boundaries with local resources
 
-Variable keyed collections are supported as of 0.8.0, extending keyed
-reactivity beyond fixed collection shapes.
+In 0.8.21 (`2026-09-leptos-rs-leptos-release-notes`), errors from inside a
+`<Suspense>` that tracks only `LocalResource` values reach the enclosing
+`<ErrorBoundary>`. [#4827](https://github.com/leptos-rs/leptos/pull/4827)
+
+## Resource reads in reactive attributes
+
+In 0.8.21 (`2026-09-leptos-rs-leptos-release-notes`), resource-read checks also
+apply when an HTML attribute gets its value from a `Signal` or `Memo` that reads
+a resource. [#4859](https://github.com/leptos-rs/leptos/pull/4859)
+
+## Closure conversions
+
+Starting in 0.8.14, closure-to-wrapper `From` conversions are available again for
+types including `Signal`, `ArcSignal`, and `Callback`. For example,
+`let label: Signal<&str> = (|| "Ready").into();`.
+
+## Deserializing signals
+
+Starting in 0.8.16, deserialize directly into `Signal<T>` when `T` implements
+Serde's `Deserialize`.
+
+## Store subfields as optional props
+
+Starting in 0.8.21 (`2026-09-leptos-rs-leptos-release-notes`), convert a reactive
+store subfield directly into a `MaybeProp`. For example,
+`let tooltip: MaybeProp<String> = store.tooltip().into();` converts a tooltip
+subfield for use as a component prop.
+[#4867](https://github.com/leptos-rs/leptos/pull/4867)
+
+## Keyed store patch notifications
+
+Starting in 0.8.19, a patch that changes the structure of a keyed collection
+notifies subscribers of the structural change.

@@ -1,376 +1,984 @@
 # Apollo Client and React
 
-## Migration and package boundaries
+## Migration, construction, and build configuration
 
-### Public package boundaries and migration codemod (client-v4-migration)
+### Migration codemod
 
-Apollo Client 4 adds `rxjs` as a peer dependency. Import React APIs from
-`@apollo/client/react`, `MockedProvider` from `@apollo/client/testing/react`,
-and everything through public entry points rather than direct `.js` or `.cjs`
-paths. Install dependencies and run the migration codemod:
+*Apollo Client; source batch: client-v4-migration.*
+
+The codemod requires a Node.js release that can load ES modules through `require()`. Run the TypeScript and TSX parsers separately, and repeat `--codemod` to select individual passes. Imports redirected to `@apollo/client/v4-migration` carry migration instructions in their type declarations and throw if used at runtime.
 
 ```sh
-npm install @apollo/client@latest graphql rxjs
-npx @apollo/client-codemod-migrate-3-to-4 src
+npx @apollo/client-codemod-migrate-3-to-4 --parser ts --extensions ts src
+npx @apollo/client-codemod-migrate-3-to-4 --parser tsx --extensions tsx src
+npx @apollo/client-codemod-migrate-3-to-4 --codemod imports --codemod links src
 ```
 
-### Client transport and renamed options are explicit (client-v4-migration)
+### Constructor options
 
-The `ApolloClient` constructor no longer accepts `uri`, `headers`, or
-`credentials` shortcuts. Pass an `HttpLink`; move `name` and `version` under
-`clientAwareness`, rename `connectToDevTools` to `devtools.enabled`, and rename
-`disableNetworkFetches` to `prioritizeCacheValues`.
+*Apollo Client; source batch: client-v4-migration.*
 
-### Runtime target and development bundles (client-v4-migration)
+Move the top-level `name` and `version` to `clientAwareness: { name, version }`, and replace `connectToDevTools: true` with `devtools: { enabled: true }`. A custom transport needs a `ClientAwarenessLink` paired with a compatible terminating link to send the client name and version.
 
-The package targets environments available since 2023 and Node.js 20+, ships no
-polyfills, and selects development behavior primarily through package export
-conditions. Transpile or polyfill for older targets.
+### Type parameters on clients and caches
 
-### React and GraphQL compatibility (4.0.0)
+*Apollo Client; source batch: client-v4-migration.*
 
-React 16 and `graphql` 15 are unsupported. `Query`, `Mutation`, and
-`Subscription` render-prop components, React HOCs, and `ApolloConsumer` are
-removed; use hooks and `useApolloClient`.
+Drop `TCacheShape` from `ApolloClient` and `TSerialized` from `ApolloCache`. APIs that used those parameters now use `unknown`.
 
-### Apollo Client 4 migration deprecations (3.14.0)
+### Build targets and development mode
 
-Client 3.14 warns about Client 4 removals throughout `ApolloClient` and React
-APIs. `InMemoryCache`/`MockedProvider` `addTypename`, `canonizeResults`, and use
-of `standby` with `client.query` are deprecated.
+*Apollo Client; source batch: client-v4-migration.*
 
-## Query and hook lifecycle
+The build targets `since 2023, node >= 20, not dead` and ships no polyfills. Build tools select development code via the `development` export condition, with the global `__DEV__` flag as a fallback for tools without export-condition support.
 
-### Query lifecycle callbacks deprecated (3.13.0)
+### Codemod templates for TypeScript augmentation
 
-Avoid `onCompleted` and `onError` on `useQuery` and `useLazyQuery`; both options
-are deprecated. Derive effects from result state or handle the execution
-promise as appropriate.
+*Apollo Client; source batch: client-v4-migration-update-2.*
 
-### `useLazyQuery` is execute-driven (client-v4-migration)
+The `clientSetup` pass emits commented `TypeOverrides` templates for incremental response types and, when `dataMasking: true` is present, masking types. Copy the applicable declarations into a project `.d.ts` file to activate them.
 
-Changing hook options does not execute a query. Put `variables` and `context`
-on `execute`, all other options on the hook, and never execute during render or
-SSR. Unmount or a newer execution aborts in-flight work with `AbortError`; call
-`.retain()` on the returned promise only when it must finish.
+### GraphQL 17 peer dependency
+
+*Apollo Client; source batch: 4.2.0.*
+
+Starting in 4.2.3, `graphql` v17 is a supported peer dependency.
+
+## Errors, observables, and result contracts
+
+### Error classes and result fields
+
+*Apollo Client; source batch: client-v4-migration.*
+
+Operation results use one `error` field, and `ApolloError` is removed. Use `CombinedGraphQLErrors.is(error)` or `CombinedProtocolErrors.is(error)` before reading the matching class's `error.errors` array, and read ordinary network errors directly. `ServerError` and `ServerParseError` also provide static `.is()` guards.
+
+### Normalization of thrown values
+
+*Apollo Client; source batch: client-v4-migration.*
+
+Error-like values with `name` and `message` pass through, strings become `Error` messages, and other thrown values become `UnconventionalError` instances carrying the original value in `cause`.
+
+### Error policy and watched query recovery
+
+*Apollo Client; source batch: client-v4-migration.*
+
+Network failures now follow `errorPolicy` for promise APIs, and `useLazyQuery` execution applies the same policy to GraphQL and network failures. `"none"` rejects, `"all"` resolves with `result.error`, and `"ignore"` resolves with the error suppressed. Network failures yield `data: undefined` when the promise resolves. A watched query delivers errors through `next(result)` and stays subscribed so it can recover on refetch.
+
+### Network status with `errorPolicy: "all"`
+
+*Apollo Client; source batch: 3.13.0.*
+
+Starting in 3.13.3, a result containing errors has `networkStatus: NetworkStatus.error` under `errorPolicy: "all"`. This applies to `ObservableQuery.getCurrentResult()`, `useQuery`, and `useLazyQuery`, including when the result also has data.
+
+### Promise-based query results
+
+*Apollo Client; source batch: 4.0.0.*
+
+Read `loading`, `networkStatus`, and `partial` from the watched query result. Promise results from `client.query`, `refetch`, `reobserve`, `fetchMore`, and `useLazyQuery` execution no longer include those fields.
+
+### ObservableQuery and RxJS
+
+*Apollo Client; source batch: client-v4-migration.*
+
+`ObservableQuery` supports `subscribe` and `pipe` but no longer extends `Observable`. Adapt it with `from(observableQuery)` from `rxjs` for helpers that require an RxJS observable, such as `firstValueFrom`.
+
+### Removed observable helpers
+
+*Apollo Client; source batch: client-v4-migration-update-2.*
+
+Replace the old `fromError(err)`, `fromPromise(promise)`, and `toPromise(observable)` utilities with `throwError(() => err)`, `from(promise)`, and `firstValueFrom(observable)` from `rxjs`, respectively.
+
+### Parsing the response from `ServerError`
+
+*Apollo Client; source batch: client-v4-migration-update-2.*
+
+Replace reads of the removed `ServerError.result` with `JSON.parse(error.bodyText)` when you need the response JSON. Handle parse failures because the response can contain non-JSON text.
+
+### Result properties deprecated for 4.0
+
+*Apollo Client; source batch: 3.14.0.*
+
+Check TypeScript's `@deprecated` annotations on properties returned by query APIs such as `client.query` and `ObservableQuery.refetch`, as well as by `client.mutate` and `client.subscribe`. The annotations identify result properties removed in 4.0.
+
+## Watched queries, refetching, and pagination
+
+### Type-safe previous data in `ObservableQuery.updateQuery`
+
+*Apollo Client; source batch: 3.13.0.*
+
+Read `previousData` and `complete` from the callback’s second argument. `complete` narrows `previousData` to `TData` when true and to `DeepPartial<TData> | undefined` when false. The deprecated first argument can contain partial data despite its type, and returning `undefined` now type-checks as a way to skip the update.
 
 ```ts
-const [execute] = useLazyQuery(QUERY, { fetchPolicy: "no-cache" });
-const result = await execute({ variables, context }).retain();
+observableQuery.updateQuery((_previous, { complete, previousData }) => {
+  if (!complete) return;
+  return { ...previousData, todos: [] };
+});
 ```
 
-### Watched-query lifecycle and refetch semantics changed (client-v4-migration)
+### Refetch fetch policy
 
-`notifyOnNetworkStatusChange` defaults to `true`, and an uncached
-`ObservableQuery` immediately emits loading. Queries are tracked only while
-subscribed: `active`/`all` refetches omit unobserved queries, named standby
-queries are included, and from 4.0.11 a `skipToken` query remains excluded until
-its first execution supplies variables.
+*Apollo Client; source batch: 3.13.0.*
 
-### Result completeness and streaming state (4.0.0)
+Starting in 3.13.1, `ObservableQuery.refetch()` uses `network-only` for queries configured with `cache-and-network`.
 
-Query-returning React hooks and `ObservableQuery` expose `dataState`: `empty`
-means undefined data, `partial` requires partial-return behavior, `streaming`
-means `@defer` work remains, and `complete` means fully satisfied. During
-streaming, `loading` stays true and `networkStatus` is
-`NetworkStatus.streaming`.
+### Active queries before subscription
 
-### `fetchMore` options no longer inherit uniformly (4.0.0)
+*Apollo Client; source batch: 3.13.0.*
 
-`fetchMore` has its own default `errorPolicy: "none"`. Variables shallow-merge
-without a replacement query; with a replacement query, supplied variables are
-used as-is. Calling it for `cache-only` throws.
+Starting in 3.13.6, an `ObservableQuery` created by `useQuery` becomes eligible for active-query operations only after its first subscription.
 
-### `ObservableQuery` method replacements (4.0.0)
+### `standby` with `client.query`
 
-Replace `ObservableQuery.setOptions()` with public `reobserve()`. Replace
-`ObservableQuery.result()` with RxJS conversion and
-`firstValueFrom(from(observable))`.
+*Apollo Client; source batch: 3.14.0.*
 
-### Event-driven query refetching (4.2.0)
+`client.query` now warns when called with `fetchPolicy: "standby"`. Use a different fetch policy for one-shot queries.
 
-Automatic focus/online refetching is opt-in through `RefetchEventManager` and
-the built-in `windowFocusSource` and `onlineSource`. `refetchOn` accepts a
-boolean, per-event map, or predicate. Per-query maps merge with
-`defaultOptions.watchQuery.refetchOn`; omitted events continue to follow a
-default boolean or predicate.
+### Rerendering with changed `useQuery` options
 
-### Custom refetch events and handlers (4.2.0)
+*Apollo Client; source batch: 4.0.0.*
 
-Augment `RefetchEvents` with custom payload types and provide an Observable
-source, or register `true` and call `emit()` imperatively. Per-event handlers
-can replace active-query refetching and receive `matchesRefetchOn`;
-`defaultHandler`/`setDefaultEventHandler` changes the fallback. Return a
-`RefetchQueriesResult`, or `void` to skip.
+Only a change to `query`, `variables`, `skip`, or a transition into or out of `fetchPolicy: "standby"` triggers `reobserve` on rerender. Other option changes take effect on the next cache update or fetch.
 
-### Preloaded query refs honor watch-query defaults (4.2.0)
+### Refetch eligibility for watched queries
 
-`preloadQuery` incorporates declared `DeclareDefaultOptions.WatchQuery` values.
-For example, `errorPolicy: "all"` yields a ref type whose states include
-`"complete" | "streaming" | "empty"`.
+*Apollo Client; source batch: 4.0.0.*
 
-### Fully skipped queries return an empty object (4.1.0)
+Subscribed queries that are skipped or in `standby` are classified as inactive, and a query with an in-flight request initiated through `reobserve` is temporarily tracked even without subscribers. Starting in 4.0.11, `client.refetchQueries` excludes queries initialized with `skipToken` or `useLazyQuery` until they first execute, with that exclusion also applying when `defaultOptions.watchQuery` is configured starting in 4.0.13.
 
-When all fields are skipped, result data is `{}` rather than `null`. This also
-prevents `useSuspenseQuery` from suspending forever.
+### Refetching a query created with `skip: true`
 
-## Mutations and error policy
+*Apollo Client; source batch: client-v4-migration-update-2.*
 
-### `useMutation` completion errors reject (3.13.0)
+A query created with `skip: true` already has its options, so `client.refetchQueries({ include: [GET_ITEM] })` can fetch it by document before its first hook execution. Supply any required variables in the hook options if you intend to use this behavior.
 
-If `onCompleted` throws, the mutation promise rejects; the thrown callback
-error is not passed to `onError`. Handle it from the returned promise.
+### Cache-only watched queries
 
-### `useMutation.ignoreResults` deprecated (3.13.0)
+*Apollo Client; source batch: 4.0.0.*
 
-Use `useApolloClient()` and `client.mutate()` when a mutation result should not
-synchronize into component state. Leaving deprecated `ignoreResults` in place
-after removal can add rerenders.
+A `cache-only` cache miss starts at `loading: false` and `NetworkStatus.ready`. Cache-only queries cannot poll, are skipped by automatic refetches, and throw if you call `fetchMore` on them.
 
-### Mutation contexts can derive from hook defaults (4.1.0)
+### Pagination options passed to `fetchMore`
 
-The mutate function's `context` can be a callback receiving hook-level context,
-so execution-specific fields can extend rather than replace defaults.
+*Apollo Client; source batch: 4.0.0.*
+
+`fetchMore` inherits the watched query's options even when you supply a different `query`, with variables shallowly merged only when you omit `query`. Its `errorPolicy` defaults independently to `"none"`, so pass `errorPolicy: "all"` to `fetchMore` itself if it should accept partial data alongside errors.
+
+### Variables set to `undefined`
+
+*Apollo Client; source batch: 4.0.0.*
+
+A variable whose value is `undefined` now uses its GraphQL document default if one is declared. Pass `variables: undefined` to `reobserve` to clear the previous variable values and return to the document defaults.
+
+### Watched query loading notifications
+
+*Apollo Client; source batch: client-v4-migration.*
+
+`notifyOnNetworkStatusChange` now defaults to `true`, and `watchQuery` can emit an initial `loading: true` result when the cache cannot fulfill the query. Set `defaultOptions: { watchQuery: { notifyOnNetworkStatusChange: false } }` on the client to restore the previous notification default.
+
+### Explicit refetches of standby queries
+
+*Apollo Client; source batch: client-v4-migration.*
+
+`client.refetchQueries({ include: ["GetTodos"] })` can now refetch a subscribed standby query. To skip it, pass `onQueryUpdated: (query) => query.options.fetchPolicy !== "standby"`.
+
+### Masked data identity on refetch
+
+*Apollo Client; source batch: 4.2.0.*
+
+Starting in 4.2.2, refetching preserves the masked data reference when the new result is deeply equal to the previous one.
+
+## Lazy queries and retained requests
+
+### Keeping a lazy query running
+
+*Apollo Client; source batch: 4.0.0.*
+
+Starting another execution of the same `useLazyQuery` rejects the earlier execution with `AbortError` unless it was retained. `ObservableQuery.refetch` and `reobserve` also return promises with `.retain()` to keep their requests running when the observable stops needing them.
 
 ```ts
-await mutate({ context: defaults => ({ ...defaults, urgent: true }) });
+const pending = execute({ variables: { id } }).retain();
+const result = await pending;
 ```
 
-### `client.query` data follows `errorPolicy` (4.2.0)
+### Lazy query execution options
 
-With effective `errorPolicy: "none"`, `client.query` types `data` as
-non-nullable.
+*Apollo Client; source batch: client-v4-migration.*
 
-### Mutation results follow `errorPolicy` (4.2.0)
+Pass `variables` and `context` only to `execute({ variables, context })`, and pass options such as `fetchPolicy` to `useLazyQuery`. Rerendering with new options takes effect on the next execution, and a policy applied by `nextFetchPolicy` carries over to subsequent executions. Calling `execute()` during render throws, so use `useQuery` for queries that run during render or SSR.
 
-`ApolloClient.MutateResult<TData, TErrorPolicy>` maps `none` to guaranteed data
-and no error, `all` to optional data and error, and `ignore` to optional data
-without error. `client.mutate` and `useMutation` use declared mutation defaults
-unless the call overrides them; `useMutation.Result.error` is undefined under
-`ignore`.
+### Lazy query unmounts and retained results
 
-### Mutation typing survives optimistic responses (4.2.10)
+*Apollo Client; source batch: client-v4-migration.*
 
-Adding `optimisticResponse` to `client.mutate` no longer widens the
-error-policy-aware return type.
+Unmounting the component aborts an in-flight execution with `AbortError` unless its promise was retained. The hook result reflects only the most recent execution, even if an earlier retained promise later resolves.
 
-### Imperative query results follow their error policy (4.2.10)
+### Updated lazy-query polling
 
-`refetch`, `fetchMore`, and the `useLazyQuery` execute function specialize
-their results from the supplied `errorPolicy`, instead of always exposing
-optional data and error.
+*Apollo Client; source batch: 4.2.0.*
 
-## Errors and observables
+Starting in 4.2.1, `useLazyQuery` applies changes to `pollInterval` between renders.
 
-### RxJS and subscription behavior (client-v4-migration)
+### Updated variables during an in-flight lazy query
 
-Apollo moved from `zen-observable` to RxJS. `ObservableQuery` is only a
-`Subscribable`; wrap it in `from()` for RxJS APIs and replace instance operators
-with `pipe` operators. Subscriptions deduplicate by default, and a late joiner
-does not receive the connection's first server value. Set
-`context.queryDeduplication: false` to opt out per subscription.
+*Apollo Client; source batch: 2026-09-apollo-client-release-notes.*
 
-### Unified error model (client-v4-migration)
+Starting in 4.3.1, if you call `execute({ variables })` with different variables while a `useLazyQuery` request is in flight, the hook rerenders with the new `variables` before the new request completes.
 
-Results expose only `error`; `ApolloError` is removed. Use guards such as
-`CombinedGraphQLErrors.is(error)`, `CombinedProtocolErrors.is(error)`, `ServerError.is`, and
-`ServerParseError.is`. Network errors pass through, unusual thrown values
-become `UnconventionalError`, and `ServerError.bodyText` replaces parsed
-`result`.
+## Fragments, Suspense, and preloading
 
-### Error policies govern every error source (client-v4-migration)
+### Suspense-aware fragment reads
 
-Network errors follow `errorPolicy`: `none` rejects, `all` resolves with
-`result.error`, and `ignore` resolves without it. `ObservableQuery` reports
-failures in `next` rather than terminating through observer `error`.
-Subscription GraphQL errors behave likewise, though unrecoverable network
-failure may terminate a subscription.
+*Apollo Client; source batch: 3.13.0.*
 
-### Link errors use one callback value (4.0.0)
+Use `useSuspenseFragment` in place of `useFragment` to let a React `<Suspense>` boundary handle incomplete fragment data. The hook suspends until all requested fragment fields are available in the cache. The `UseSuspenseFragmentOptions` type is publicly exported starting in 3.13.1.
 
-`ErrorLink` callbacks receive one `error` property. Use combined-error guards
-to classify it and `LinkError.is(error)` for failures originating in the link chain.
+```tsx
+import { gql, useSuspenseFragment } from "@apollo/client";
+import { Suspense } from "react";
 
-## Types and signatures
+const todoTitle = gql`
+  fragment TodoTitle on Todo {
+    title
+  }
+`;
 
-### Types are namespaced and context uses declaration merging (client-v4-migration)
+function TodoTitle({ id }: { id: string }) {
+  const { data } = useSuspenseFragment({
+    fragment: todoTitle,
+    from: { __typename: "Todo", id },
+  });
+  return <span>{data.title}</span>;
+}
 
-Use API-owned names such as `ApolloLink.Result`, `ApolloClient.Options`,
-`ObservableQuery.Result`, and `useQuery.Options`. The `TContext` generic is
-removed; augment `DefaultContext`. Client cache-shape and cache serialization
-generics are also removed.
+function TodoRow({ id }: { id: string }) {
+  return (
+    <Suspense fallback={<span>Loading…</span>}>
+      <TodoTitle id={id} />
+    </Suspense>
+  );
+}
+```
 
-### Default-option types require declarations from 4.2 (client-v4-migration)
+### Waiting for a preloaded query
 
-Declare `defaultOptions` values such as `errorPolicy` and `returnPartialData`
-under `ApolloClient.DeclareDefaultOptions` so result types reflect them. A
-required declaration selects document-inferred modern signatures, which reject
-manual result generics.
+*Apollo Client; source batch: 3.14.0.*
 
-### Explicit signature-style overrides (4.2.0)
+Use `preloadQuery.toPromise(queryRef)` to wait for a preloaded query. The instance method `queryRef.toPromise()` is deprecated in 3.14.0 and removed in 4.0.
 
-Set `TypeOverrides.signatureStyle` to `"modern"` for document-inferred,
-default-aware signatures without a required default declaration. `"classic"`
-temporarily preserves generic-taking signatures, but declared defaults then no
-longer affect return types.
+```ts
+const queryRef = preloadQuery(GET_TODOS);
+await preloadQuery.toPromise(queryRef);
+```
 
-### Default declarations for multiple clients (4.2.0)
+### Fragment sources
 
-For clients with conflicting defaults, declare a narrow union. Optional
-properties include the runtime default—`"none"` for `errorPolicy`—in inferred
-results.
+*Apollo Client; source batch: 4.1.0.*
 
-### Literal-variable queries retain precise option types (4.2.10)
+Use `from` to select the source entity in `readFragment`, `watchFragment`, and `updateFragment`. Pass an array as `from` to `useFragment`, `useSuspenseFragment`, or `client.watchFragment` to apply the same fragment to several entities. The resulting `data` array follows the input order.
 
-Modern signatures preserve literal `errorPolicy` and `returnPartialData` when
-document variables include constant types, keeping precise `data`/`dataState`.
-They also reject unknown options even when another option is valid.
+```ts
+const { data } = useFragment({ fragment: ITEM_DETAILS, from: [item1, item2] });
+```
 
-### Correct `subscribeToMore` callback variable type (3.13.0)
+### Nullable fragment watches
 
-The second callback argument's `variables` are typed as the parent query's
-variables, not the subscription's variables.
+*Apollo Client; source batch: 4.1.0.*
 
-### Type-safe previous data in `ObservableQuery.updateQuery` (3.13.0)
+With `from: null`, `client.watchFragment` and `cache.watchFragment` emit `{ data: null, dataState: "complete", complete: true }`.
 
-The first previous-data argument is deprecated because it may be partial while
-typed as complete. Use `previousData` and `complete` from the second argument;
-returning `undefined` is explicitly supported to skip an update.
+### Synchronous fragment watch results
 
-## Links, HTTP, and incremental delivery
+*Apollo Client; source batch: 4.1.0.*
 
-### Links are class-based (client-v4-migration)
+Call `getCurrentResult()` on the observable from `client.watchFragment` or `cache.watchFragment` to read the current fragment result synchronously.
 
-Prefer link classes over creator functions. `SetContextLink` uses
-`(previousContext, operation)`. Use `ApolloLink` static composition; static
-`concat` is deprecated in favor of `from`, and `from`/`concat`/`split` require
-`ApolloLink` instances rather than bare handlers.
+### Queries with all fields skipped
 
-### Custom-link operation context changed (client-v4-migration)
+*Apollo Client; source batch: 4.1.0.*
 
-`operation.getContext()` is frozen; mutate via `setContext()`. Use
-`operation.client.cache` instead of context `cache`/`getCacheKey`, inspect
-`operation.operationType`, and call `execute(link, request, { client })`.
+When directives skip every field, the query returns `{}` in place of `null`. `useSuspenseQuery` can now complete in this case.
 
-### GraphQL-over-HTTP response handling is stricter (client-v4-migration)
+### Required variables in `useFragment` (4.3.5)
 
-HTTP links advertise `application/graphql-response+json,application/json;q=0.9`
-and interpret status using the response media type. A non-200
-`application/json` response becomes `ServerError`; mocks should use production
-content types.
+*Apollo Client; source batch: 2026-10-apollo-client-release-notes.*
 
-### Incremental delivery and masking types are opt-in (client-v4-migration)
+Pass `variables` to `useFragment` when the fragment has required variables. The hook now enforces the same requirement as `useSuspenseFragment`.
 
-`@defer` requires `incrementalHandler: new Defer20220824Handler()`. Enable
-custom-link incremental and code-generator masking types through `TypeOverrides`
-declaration merging; Client 4 initially supports the 2022-08-24 protocol.
+### Remounting a reader for a skipped background query (4.3.7)
 
-### Multipart query deduplication lasts through completion (3.13.0)
+*Apollo Client; source batch: 2026-11-apollo-client-release-notes.*
 
-For multipart queries such as `@defer`, query deduplication remains active until
-the final response chunk.
+When a skipped `useBackgroundQuery` is re-enabled in the same render that remounts its `useReadQuery` consumer, the reader resumes normally. This sequence previously could throw `AbortError`.
 
-### GraphQL.js alpha 9 incremental delivery (4.1.0)
+### Chained pagination in React transitions (4.3.7)
 
-Use `GraphQL17Alpha9Handler` for the GraphQL.js 17 alpha-9 format. Older formats
-still need `Defer20220824Handler`; mismatches can produce malformed results.
+*Apollo Client; source batch: 2026-11-apollo-client-release-notes.*
 
-### `@stream` support is handler-dependent (4.1.0)
+With `useSuspenseQuery`, chain `fetchMore()` from the promise returned by `refetch()` or another `fetchMore()` inside a React transition. The transition's `isPending` stays true until the next page is available.
 
-`Defer20220824Handler` and `GraphQL17Alpha2Handler` support `@stream`; using it
-without a handler throws. The older defer protocol has no stream metadata and
-truncates on the first chunk, while the stream-aware default merge truncates on
-the final chunk.
+## Mutations and custom scalars
 
-### Enhanced client awareness is sent by default (4.0.0)
+### Exceptions in mutation completion callbacks
 
-`HttpLink` and `BatchHttpLink` default `includeExtensions` to true and add
-`extensions.clientLibrary`. Disable transport metadata with
-`enhancedClientAwareness.transport: false` when needed.
+*Apollo Client; source batch: 3.13.0.*
 
-### Enhanced client awareness can use headers (4.1.0)
+Exceptions thrown by `useMutation`’s `onCompleted` reject the promise returned by the mutate function and bypass the hook’s `onError`. Handle them where you await the mutation.
 
-Enhanced awareness supports header transport as well as request extensions.
+### `useMutation` result tracking without `ignoreResults`
 
-### Client subscriptions are lazy and restartable (4.0.0)
+*Apollo Client; source batch: 3.13.0.*
 
-`client.subscribe()` connects only after subscription. The returned observable
-has `restart()` to tear down and recreate its link request.
+The `ignoreResults` option is deprecated. To trigger a mutation without synchronizing its result with component state, get the client from `useApolloClient()` and call `client.mutate({ mutation, variables })` directly.
 
-## Cache, fragments, and local state
+### Per-call mutation context
 
-### Suspense-aware fragment reads (3.13.0)
+*Apollo Client; source batch: 4.1.0.*
 
-`useSuspenseFragment` replaces `useFragment` when a Suspense boundary should own
-loading and waits until requested fragment data is complete.
+The mutate function from `useMutation` accepts a `context` callback that receives the hook's configured context and returns the context for that call.
 
-### Preloaded-query promise conversion moved (3.14.0)
+```ts
+function useSaveItem() {
+  const [mutate] = useMutation(SAVE_ITEM, { context: { source: "editor" } });
+  return () => mutate({ context: (context) => ({ ...context, audit: true }) });
+}
+```
 
-Replace removed `queryRef.toPromise()` with
-`preloadQuery.toPromise(queryRef)`.
+### Custom scalars in variables and cache keys (4.3.5)
 
-### Supertype field policies stay isolated (3.14.0)
+*Apollo Client; source batch: 2026-10-apollo-client-release-notes.*
 
-Subtype field policies no longer overwrite or merge into the declared field
-policy of a supertype.
+Custom scalar values that need serialization before they can be represented as JSON work in operation `variables` and cache key fields. The client handles serialization for cache writes and `cache.identify`.
 
-### Fragment APIs accept richer sources (4.1.0)
+### Custom scalars in mutation callbacks (4.3.6)
 
-`useFragment`, `useSuspenseFragment`, and `client.watchFragment` accept arrays in
-`from` and return index-aligned arrays. Watches accept `from: null` and emit a
-complete null result. `readFragment`, `watchFragment`, and `updateFragment`
-expose `from`.
+*Apollo Client; source batch: 2026-11-apollo-client-release-notes.*
 
-### Cache writes carry extensions into merge functions (4.1.0)
+Mutation callbacks supplied as `refetchQueries`, `updateQueries`, and `update` receive mutation results with custom scalar values already coerced.
 
-`cache.write`, `cache.writeQuery`, and `client.writeQuery` accept `extensions`,
-which reaches field-policy merge options. Operation extensions are forwarded
-during normal cache writes too.
+### Custom scalars in uncached mutations (4.3.6)
 
-### Partial array reads preserve `undefined` entries (4.1.0)
+*Apollo Client; source batch: 2026-11-apollo-client-release-notes.*
 
-`InMemoryCache` preserves explicit `undefined` array items returned by field
-`read`, allowing partial arrays to trigger a network fetch.
+Mutations with `fetchPolicy: "no-cache"` coerce custom scalar fields in their results.
 
-### Local state is an opt-in subsystem (client-v4-migration)
+## Type inference and data masking
 
-`@client` requires `new LocalState({ resolvers })` in `localState`. Resolver
-context is `{ requestContext, client, phase }`; undefined becomes null with a
-warning, nonscalar objects need `__typename`, thrown errors become GraphQL
-errors, and `@export` needs a matching variable definition and non-null values
-for required variables.
+### Allowed data states in query types
 
-### Custom caches require fragment matching (client-v4-migration)
+*Apollo Client; source batch: 4.0.0.*
 
-Custom caches must implement `fragmentMatches`; `LocalState` throws otherwise.
-`InMemoryCache` already implements it.
+Pass the original data type and specify allowed states separately. For example, `QueryRef<TData, TVariables, "complete" | "streaming" | "partial">` allows partial data, while the default `QueryRef` only allows complete and streaming data.
 
-### Custom caches coordinate `@client` resolution (4.1.0)
+### GraphQL Codegen masking types
 
-Cache reads for `@client` receive undefined rather than forced null. A custom
-cache can return true from `resolvesClientField`; otherwise unresolved local
-fields warn and fall back to null.
+*Apollo Client; source batch: 4.0.0.*
 
-## SSR and testing
+Opt into GraphQL Codegen's masking types through `TypeOverrides`. Without this opt-in, masking type helpers default to identity types.
 
-### Static SSR uses `prerenderStatic` (4.0.0)
+```ts
+import { GraphQLCodegenDataMasking } from "@apollo/client/masking";
 
-Replace `getDataFromTree`, `getMarkupFromTree`, and `renderToStringWithData`
-with `prerenderStatic`, which supports Suspense-enabled hooks and React 19
-static rendering.
+declare module "@apollo/client" {
+  interface TypeOverrides extends GraphQLCodegenDataMasking.TypeOverrides {}
+}
+```
 
-### Static rendering exposes the renderer result (4.1.0)
+### Declared default options, constructors, and result types
 
-`prerenderStatic` returns its `renderFunction` value and reports `aborted`
-correctly, supporting React 19.2 `resumeAndPrerender` flows.
+*Apollo Client; source batches: client-v4-migration, client-v4-migration-update-2.*
 
-### Mocked responses have realistic latency (client-v4-migration)
+Starting in 4.2, declare defaults for `errorPolicy` and `returnPartialData` when setting them in `defaultOptions`. Augment `ApolloClient.DeclareDefaultOptions.WatchQuery` for watched queries and React hooks, and use its `Query` and `Mutate` interfaces for the corresponding one-shot methods. A required declared property opts into modern signatures, which infer generics from the document.
 
-Mocks without explicit delay wait a random 20–50 ms. Set
-`MockLink.defaultOptions = { delay: 0 }` only when immediate global behavior is
-required.
+```ts
+import "@apollo/client";
 
-### Mock variables are matched in `request.variables` (4.0.0)
+declare module "@apollo/client" {
+  namespace ApolloClient {
+    namespace DeclareDefaultOptions {
+      interface WatchQuery {
+        errorPolicy: "all";
+      }
+    }
+  }
+}
+```
 
-`variableMatcher` is removed. Put a predicate in `request.variables` to match
-multiple variable values.
+In 4.2, a required property in `DeclareDefaultOptions` also requires the corresponding value in the constructor’s `defaultOptions`. If the declaration contains only optional properties, hooks and methods still use classic signatures by default.
+
+### Signature style overrides
+
+*Apollo Client; source batch: 4.2.0.*
+
+Set `TypeOverrides.signatureStyle` to `"modern"` to opt in without declaring a required default. Modern signatures reject explicit type arguments, while forcing `"classic"` keeps those deprecated overloads available and leaves declared defaults out of result types.
+
+```ts
+import "@apollo/client";
+
+declare module "@apollo/client" {
+  export interface TypeOverrides {
+    signatureStyle: "modern";
+  }
+}
+```
+
+### Default options across multiple clients
+
+*Apollo Client; source batch: 4.2.0.*
+
+Declare a union of the defaults your clients actually use. Make a property optional if some clients omit it, in which case modern result types also account for the built-in default (for example, `errorPolicy?: "all" | "ignore"` includes the `"none"` result case).
+
+### Query data under `errorPolicy: "none"`
+
+*Apollo Client; source batch: 4.2.0.*
+
+A successful `client.query` result types `data` as `TData` when the effective error policy is `"none"`, removing the extra `undefined` case.
+
+### Mutation results by error policy
+
+*Apollo Client; source batch: 4.2.0.*
+
+Modern `client.mutate` and `useMutation` account for the declared mutation default and explicit policy overrides in their result types. In the resolved `ApolloClient.MutateResult<TData, TErrorPolicy>`, `"none"` has `data: TData`, `"all"` allows `data: TData | undefined` and `error?: ErrorLike`, and `"ignore"` allows undefined data and suppresses the error, including in the hook result.
+
+### Preloaded query data states
+
+*Apollo Client; source batch: 4.2.0.*
+
+`preloadQuery` from `createQueryPreloader` uses the declared watch-query defaults when inferring its `PreloadedQueryRef` data states. A declared `errorPolicy: "all"`, for example, allows `"empty"` alongside `"complete"` and `"streaming"`.
+
+### Types from typed GraphQL documents
+
+*Apollo Client; source batch: 4.1.0.*
+
+Use `FragmentType<typeof ITEM_DETAILS>` to type a masked fragment value directly from its typed document. Use `QueryRef.ForQuery<typeof GET_ITEMS>` to derive a query reference type from its typed query document.
+
+### Partial array element types
+
+*Apollo Client; source batch: 4.1.0.*
+
+`DeepPartial<T[]>` now evaluates to `DeepPartial<T>[]`, replacing the previous `DeepPartial<T | undefined>[]` element typing.
+
+### Public cache policy types
+
+*Apollo Client; source batch: 4.2.0.*
+
+Starting in 4.2.5, `KeyArgsFunction` and `RelayFieldPolicy` are publicly exported types.
+
+### Mutation return types with optimistic responses
+
+*Apollo Client; source batch: 4.2.10.*
+
+Passing `optimisticResponse` to `client.mutate` now preserves the return type inferred from the mutation and its effective `errorPolicy`.
+
+### Query result inference with literal variable types
+
+*Apollo Client; source batch: 4.2.10.*
+
+A query typed as `TypedDocumentNode<Data, { type: "main" }>` now retains the literal values passed for `returnPartialData` and `errorPolicy` during inference, so `data` and `dataState` reflect those options.
+
+### Unknown options in modern TypeScript signatures
+
+*Apollo Client; source batch: 4.2.10.*
+
+TypeScript now rejects an unrecognized option name in an options object passed to a modern signature, even when the object also contains a recognized option.
+
+### Error policy in refetch, pagination, and lazy query promises
+
+*Apollo Client; source batch: 4.2.10.*
+
+The resolved `data` and `error` types of `refetch`, `fetchMore`, and `useLazyQuery`’s `execute` now reflect the applicable `errorPolicy`.
+
+### Generated React hooks
+
+*Apollo Client; source batch: client-v4-migration-update-2.*
+
+Hooks generated by `@graphql-codegen/typescript-react-apollo` omit the overloads needed for v4’s more precise typing. Generate typed operation documents and pass them to the library hooks directly, for example `useQuery(GetItemDocument)` with `useQuery` imported from `@apollo/client/react`.
+
+### Data state for uncached queries (4.3.6)
+
+*Apollo Client; source batch: 2026-11-apollo-client-release-notes.*
+
+With `fetchPolicy: "no-cache"`, the `dataState` type excludes `"partial"` even when `returnPartialData` is `true`. This applies to `useQuery`, `useLazyQuery`, `useSuspenseQuery`, `useBackgroundQuery`, `useLoadableQuery`, and `preloadQuery` from `createQueryPreloader`.
+
+## Links and HTTP transport
+
+### HTTP response media type
+
+*Apollo Client; source batch: 4.0.0.*
+
+`HttpLink` and `BatchHttpLink` default to `Accept: application/graphql-response+json,application/json;q=0.9`. For HTTP error statuses, `application/graphql-response+json` can still carry a GraphQL result, while `application/json` or an absent content type produces a `ServerError` whose `bodyText` holds the raw response.
+
+### Client library identification on HTTP requests
+
+*Apollo Client; source batch: 4.0.0.*
+
+`HttpLink` and `BatchHttpLink` send `extensions.clientLibrary` with the library name and version by default, and `includeExtensions` now defaults to `true`. Pass `enhancedClientAwareness: { transport: false }` to the client or HTTP link to disable this metadata.
+
+### Enhanced client awareness over HTTP headers
+
+*Apollo Client; source batch: 4.1.0.*
+
+Set `enhancedClientAwareness: { transport: "headers" }` in the client or HTTP link options to send enhanced client awareness metadata as HTTP headers.
+
+### Multipart HTTP response bodies
+
+*Apollo Client; source batch: 4.0.0.*
+
+Custom `fetch` implementations must return a WHATWG `ReadableStream` as `Response.body` for multipart responses. A connection that closes before the final multipart boundary now produces an error.
+
+### Direct link execution and operation context
+
+*Apollo Client; source batch: 4.0.0.*
+
+Pass the initiating client as the third argument to `ApolloLink.execute`. The operation derives `operationName` and `operationType` from the document, exposes the cache through `operation.client.cache`, and returns a frozen context from `getContext()` that you can update through `setContext()`.
+
+```ts
+ApolloLink.execute(link, { query, context }, { client });
+```
+
+### Typed context across links
+
+*Apollo Client; source batch: 4.0.0.*
+
+Replace `TContext` type arguments by augmenting `DefaultContext` for the application. Extend a link's `ContextOptions` to include the fields that link reads.
+
+```ts
+import { HttpLink } from "@apollo/client";
+
+declare module "@apollo/client" {
+  interface DefaultContext extends HttpLink.ContextOptions {
+    requestId?: string;
+  }
+}
+```
+
+### Persisted query retry and disable callbacks
+
+*Apollo Client; source batch: 4.0.0.*
+
+`PersistedQueryLink` passes `error` and `result` to both `retry` and `disable`. Migrate checks for `graphQLErrors` and `networkError` to checks on `error`, and read the GraphQL response from `result`.
+
+### Detecting link errors
+
+*Apollo Client; source batch: 4.0.0.*
+
+Use `LinkError.is(error)` from `@apollo/client` to detect errors that originated in the link chain, including custom errors.
+
+### Link composition
+
+*Apollo Client; source batch: client-v4-migration.*
+
+`from`, `concat`, and `split` take `ApolloLink` instances, so wrap bare request handlers with `new ApolloLink(handler)`. Use `ApolloLink.from([firstLink, secondLink])` in place of the deprecated static `concat`; instance `firstLink.concat(secondLink, thirdLink)` accepts multiple links.
+
+### Context link callback
+
+*Apollo Client; source batch: client-v4-migration.*
+
+When replacing `setContext` with `SetContextLink` from `@apollo/client/link/context`, swap the callback arguments to `new SetContextLink((prevContext, operation) => ({ /* context updates */ }))`. The codemod leaves this change to you.
+
+### Error link callback
+
+*Apollo Client; source batch: client-v4-migration.*
+
+Construct `new ErrorLink(({ error, result }) => { /* handle error */ })` using `ErrorLink` from `@apollo/client/link/error`. The callback receives the unified `error` and the GraphQL response under `result`, formerly `response`.
+
+### Link operation metadata
+
+*Apollo Client; source batch: client-v4-migration.*
+
+Anonymous operations now have `operation.operationName === undefined`. Replace the removed `operation.getContext().getCacheKey(object)` with `operation.client.cache.identify(object)`.
+
+### UTF-8 across multipart response chunks (4.2.12)
+
+*Apollo Client; source batch: 4.2.10.*
+
+Multipart responses now preserve multibyte UTF-8 characters when a character’s bytes arrive in different chunks.
+
+### Batching persisted and non-persisted queries (4.3.8)
+
+*Apollo Client; source batch: 2026-11-apollo-client-release-notes.*
+
+Set `batchHybridRequests: true` on `BatchHttpLink` to send persisted and non-persisted queries in the same HTTP batch.
+
+```ts
+import { BatchHttpLink } from "@apollo/client/link/batch-http";
+
+const link = new BatchHttpLink({ uri: "/graphql", batchHybridRequests: true });
+```
+
+## Incremental delivery and streaming
+
+### Multipart query deduplication
+
+*Apollo Client; source batch: 3.13.0.*
+
+Identical queries remain eligible for in-flight deduplication until the final chunk of a multipart response arrives. That includes queries that start after the initial payload of a response using `@defer`.
+
+### Incremental delivery setup
+
+*Apollo Client; source batch: client-v4-migration.*
+
+For the `@defer` wire format used in v3, import `Defer20220824Handler` from `@apollo/client/incremental` and configure `new ApolloClient({ cache, link, incrementalHandler: new Defer20220824Handler() })` to enable it at runtime.
+
+### Loading during deferred delivery
+
+*Apollo Client; source batch: 4.0.0.*
+
+A query receiving `@defer` payloads reports `NetworkStatus.streaming` and keeps `loading: true` until delivery finishes. Use `dataState === "streaming"` to detect the phase in which some data is already available.
+
+### Incremental payload types for links
+
+*Apollo Client; source batch: 4.0.0.*
+
+When using `Defer20220824Handler` (also exported as `GraphQL17Alpha2Handler`), opt in to its chunk types if your links need to type incremental payloads in `ApolloLink.Result`.
+
+```ts
+import { Defer20220824Handler } from "@apollo/client/incremental";
+
+declare module "@apollo/client" {
+  interface TypeOverrides extends Defer20220824Handler.TypeOverrides {}
+}
+```
+
+### Incremental link type imports
+
+*Apollo Client; source batch: client-v4-migration-update-2.*
+
+Replace `ExecutionPatchInitialResult`, `ExecutionPatchIncrementalResult`, `ExecutionPatchResult`, and `IncrementalPayload` with `Defer20220824Handler.InitialResult`, `.SubsequentResult`, `.Chunk`, and `.IncrementalDeferPayload`, respectively. Import `Defer20220824Handler` and the replacement for `Path`, `Incremental.Path`, through `@apollo/client/incremental`.
+
+### GraphQL.js alpha 9 client handler
+
+*Apollo Client; source batch: 4.1.0.*
+
+Use `GraphQL17Alpha9Handler` for `@defer` with a server that implements the GraphQL.js 17 alpha 9 wire format. Keep `Defer20220824Handler` for Router.
+
+```ts
+import { GraphQL17Alpha9Handler } from "@apollo/client/incremental";
+
+const client = new ApolloClient({
+  cache,
+  link,
+  incrementalHandler: new GraphQL17Alpha9Handler(),
+});
+```
+
+### Stream support in legacy handlers
+
+*Apollo Client; source batch: 4.1.0.*
+
+`Defer20220824Handler` and its alias `GraphQL17Alpha2Handler` now handle `@stream`. A query that uses `@stream` throws if no incremental handler is configured. With the legacy handler, an error that bubbles to a streamed field's boundary stops subsequent chunks from updating that field.
+
+### Incremental array replacement
+
+*Apollo Client; source batch: 4.1.0.*
+
+A shorter array from a deferred payload replaces the cached array without retaining trailing items. For `@stream`, the default merge truncates the array on the last chunk when stream metadata is available. The legacy handler truncates on the first chunk.
+
+### Repeated list selections during deferred delivery (4.3.4)
+
+*Apollo Client; source batch: 2026-10-apollo-client-release-notes.*
+
+`GraphQL17Alpha9Handler` merges the results of repeated selections of the same list field while an unrelated `@defer` boundary is pending. This preserves fields requested by only one selection.
+
+### Stream metadata on aliased paths (4.3.4)
+
+*Apollo Client; source batch: 2026-10-apollo-client-release-notes.*
+
+Custom field-policy `merge` functions receive `streamFieldInfo` for `@stream` payloads even when a field in the path has an alias.
+
+### Missing-field diagnostics for deferred selections (4.3.4)
+
+*Apollo Client; source batch: 2026-10-apollo-client-release-notes.*
+
+When a parent field is selected both inside and outside a deferred fragment, cache writes suppress `Missing field` logs for fields whose `@defer` boundary is still pending.
+
+### Data state after incremental errors (4.3.4)
+
+*Apollo Client; source batch: 2026-10-apollo-client-release-notes.*
+
+With `Defer20220824Handler`, `dataState` stays `"streaming"` when an incremental error arrives during ongoing delivery.
+
+## Cache policies and local state
+
+### Resetting document caches during garbage collection
+
+*Apollo Client; source batch: 3.14.0.*
+
+`cache.gc()` now clears the `addTypenameTransform` and fragment caches only when you opt into a result cache reset.
+
+```ts
+cache.gc({ resetResultCache: true });
+```
+
+### `addTypename` deprecation warnings
+
+*Apollo Client; source batch: 3.14.0.*
+
+The `InMemoryCache` option and `MockedProvider` prop named `addTypename` now have deprecation warnings.
+
+### Canonicalized result deprecation and removal
+
+*Apollo Client; source batches: 3.14.0, client-v4-migration-update-2.*
+
+Apollo Client 3.14.0 adds a runtime deprecation warning for `canonizeResults`.
+
+Drop `canonizeResults` from query and cache options when upgrading to 4.0. Equal result objects that were previously canonicalized can now have different references.
+
+### Field policies inherited from supertypes
+
+*Apollo Client; source batch: 3.14.0.*
+
+A subtype's field policy override now leaves the supertype's field policy intact.
+
+### Local resolver context
+
+*Apollo Client; source batch: 4.0.0.*
+
+Install `LocalState` to use `@client` fields, including fields backed by cache policies. Resolver context now contains `requestContext`, `client` for access to `client.cache`, and `phase` (`"exports"` or `"resolve"`).
+
+```js
+import { LocalState } from "@apollo/client/local-state";
+
+const localState = new LocalState({
+  resolvers: {
+    Query: {
+      viewerLabel: (_parent, _args, { requestContext }) => requestContext.viewerLabel,
+    },
+  },
+});
+const client = new ApolloClient({ cache, link, localState });
+```
+
+### Local schema declarations on the constructor
+
+*Apollo Client; source batch: client-v4-migration-update-2.*
+
+Remove `typeDefs` from the client constructor. The codemod’s `clientSetup` pass drops that option when migrating local state.
+
+### Document transforms on cache reads
+
+*Apollo Client; source batch: 4.0.0.*
+
+`client.readQuery`, `client.readFragment`, `client.watchFragment`, `useFragment`, and `useSuspenseFragment` now apply document transforms. Use the corresponding `cache` methods to read the document directly.
+
+### Empty results from `cache.diff`
+
+*Apollo Client; source batch: 4.0.0.*
+
+Check `diff.result` for `null` when the cache can fulfill none of the requested fields with `returnPartialData: true`, or when it cannot fulfill the entire document with `returnPartialData: false`. Custom cache implementations need to return `null` in these cases as well.
+
+### Local resolver registration
+
+*Apollo Client; source batch: client-v4-migration.*
+
+Call `client.localState.addResolvers(resolvers)` to register resolvers after startup. The old client methods `getResolvers` and `setResolvers` are removed.
+
+### Local resolver results
+
+*Apollo Client; source batch: client-v4-migration.*
+
+A thrown field resolver error sets the field to `null` and adds a GraphQL error whose `extensions.localState` contains the resolver name and original cause. Return `null` explicitly to avoid the warning for `undefined`, and include `__typename` in objects returned for non-scalar selections, including objects in arrays.
+
+### Local exports
+
+*Apollo Client; source batch: client-v4-migration.*
+
+Each `@export(as: "...")` must name a variable declared in the operation. In the resolver's `"exports"` phase, returning `undefined` omits an optional variable, while a nullish value for a required variable or a thrown resolver error causes a `LocalStateError`. Use `LocalStateError.is(error)` to narrow the error and inspect its `path`.
+
+### Fragment matching for local fields
+
+*Apollo Client; source batch: client-v4-migration.*
+
+Replace client-side `fragmentMatcher` and `setLocalStateFragmentMatcher` with cache fragment matching. Configure `possibleTypes` for `InMemoryCache` and implement `fragmentMatches` on custom caches.
+
+### Cache merge extensions
+
+*Apollo Client; source batch: 4.1.0.*
+
+Field policy `merge` functions receive GraphQL response extensions through their third argument's `extensions` field. Pass `extensions` to `cache.write`, `cache.writeQuery`, or `client.writeQuery` to supply that metadata for a manual write.
+
+### Stream metadata for custom caches
+
+*Apollo Client; source batch: 4.1.0.*
+
+Custom caches can use the exposed `ExtensionsWithStreamInfo` type for the extensions on `Cache.writeQuery`, `Cache.write`, and `Cache.update`. Stream metadata is carried as a `WeakRef`, so dereference it before use.
+
+### Cache-backed local fields
+
+*Apollo Client; source batch: 4.1.0.*
+
+A field policy's `read` function receives `undefined` for an uncached `@client` field, so it can supply a default argument. Custom caches can return `true` from `resolvesClientField` to let the cache supply the field value. Without a local resolver or a cache that can resolve the field, `LocalState` warns and falls back to `null`.
+
+### Local fields with `no-cache`
+
+*Apollo Client; source batch: 4.1.0.*
+
+Use a local resolver for `@client` fields in queries with `fetchPolicy: "no-cache"`. `LocalState` skips cache reads for these queries and warns when the field has no local resolver.
+
+### Partial array field reads
+
+*Apollo Client; source batch: 4.1.0.*
+
+`InMemoryCache` preserves explicit `undefined` entries returned by an array field's `read` function. Return those entries to mark missing items as partial data and allow a fetch for the full list.
+
+### Optimistic client cache reads
+
+*Apollo Client; source batch: 4.2.0.*
+
+Starting in 4.2.4, `client.readQuery` and `client.readFragment` honor `optimistic: true` in the options object.
+
+### Partial cache readback warning (4.2.11)
+
+*Apollo Client; source batch: 4.2.10.*
+
+In development, the client warns when it writes a network result to the cache and reads back a partial result. Check field-policy `merge` and `read` functions for missing fields, since a partial readback prevents the client from applying the cache result to the network data.
+
+### Cache watch cleanup after an immediate broadcast error (4.3.4)
+
+*Apollo Client; source batch: 2026-10-apollo-client-release-notes.*
+
+If the first broadcast from `cache.watch` with `immediate: true` throws, the cache unregisters the watch. Later broadcasts skip the failed registration.
+
+### Missing possible types warning (4.3.6)
+
+*Apollo Client; source batch: 2026-11-apollo-client-release-notes.*
+
+The cache warns when missing `possibleTypes` configuration could cause data loss.
+
+## Subscriptions and shared connections
+
+### `subscribeToMore` callback variable types
+
+*Apollo Client; source batch: 3.13.0.*
+
+In `subscribeToMore({ updateQuery })`, the `variables` property of the callback’s second argument is now typed as the variables of the watched query. The top-level `subscribeToMore` option `variables` still supplies the subscription variables.
+
+### Core subscription lifecycle
+
+*Apollo Client; source batch: 4.0.0.*
+
+`client.subscribe()` starts the transport when you subscribe to its observable, and errors now arrive on `result.error` in `next`. A transport failure that ends the connection emits the error result before `complete`.
+
+### Restarting a shared subscription
+
+*Apollo Client; source batch: 4.0.0.*
+
+Identical subscriptions can share a connection even after results have arrived. `observable.restart()` restarts that shared connection for all subscribers, and `context: { queryDeduplication: false }` requests a separate connection.
+
+### Initial values on shared subscriptions
+
+*Apollo Client; source batch: client-v4-migration.*
+
+A subscriber joining an existing deduplicated subscription waits for the next server emission. If the operation relies on the server sending an initial value upon connection, opt out of deduplication for that operation.
+
+### Custom scalars in uncached subscriptions (4.3.5)
+
+*Apollo Client; source batch: 2026-10-apollo-client-release-notes.*
+
+Subscription results parse custom scalar fields even with `fetchPolicy: "no-cache"`, so subscribers receive the parsed values when bypassing the cache.
+
+## Event-driven refetching
+
+### Event-driven refetching
+
+*Apollo Client; source batch: 4.2.0.*
+
+Pass a `RefetchEventManager` with registered sources to the client to refetch active queries on events such as window focus or network reconnect.
+
+```ts
+import { ApolloClient, RefetchEventManager, onlineSource, windowFocusSource } from "@apollo/client";
+
+const client = new ApolloClient({
+  cache,
+  link,
+  refetchEventManager: new RefetchEventManager({
+    sources: { windowFocus: windowFocusSource, online: onlineSource },
+  }),
+});
+```
+
+### Per-query refetch policies
+
+*Apollo Client; source batch: 4.2.0.*
+
+Set `refetchOn` to a boolean for all events, a predicate receiving `{ source, payload }`, or an event map of booleans and predicates. A per-query map inherits the watch-query default for omitted events, including when that default is a boolean or predicate.
+
+```ts
+// With defaultOptions.watchQuery.refetchOn set to false, opt in only to focus.
+useQuery(QUERY, { refetchOn: { windowFocus: true } });
+```
+
+### Custom and manual refetch events
+
+*Apollo Client; source batch: 4.2.0.*
+
+Augment `RefetchEvents` with the event's payload type and register a source function that returns an Observable whose emissions supply the payload. For a manual event, register its source as `true` and call `emit(event, payload)`, omitting the payload for a `void` event.
+
+```ts
+declare module "@apollo/client" {
+  interface RefetchEvents {
+    refresh: void;
+  }
+}
+
+const manager = new RefetchEventManager({ sources: { refresh: true } });
+manager.emit("refresh"); // Call after configuring the client with this manager.
+```
+
+### Refetch event handlers
+
+*Apollo Client; source batch: 4.2.0.*
+
+Use `handlers[event]` for a source-specific handler, or pass `defaultHandler` (also settable via `setDefaultEventHandler`) for events without one. A handler can pass `matchesRefetchOn` as `onQueryUpdated` to preserve the query's event policy, or return `void` to skip refetching.
+
+```ts
+new RefetchEventManager({
+  sources: { windowFocus: windowFocusSource },
+  defaultHandler: ({ client, matchesRefetchOn }) =>
+    client.refetchQueries({ include: "all", onQueryUpdated: matchesRefetchOn }),
+});
+```
+
+## Testing and server rendering
+
+### Mock request variable matching
+
+*Apollo Client; source batch: 4.0.0.*
+
+Move `variableMatcher` to a predicate on `request.variables`.
+
+```ts
+const link = new MockLink([{
+  request: { query: GET_USER, variables: ({ id }) => id === "1" },
+  result: { data: { user: { __typename: "User", id: "1" } } },
+}]);
+```
+
+### Mock response delays
+
+*Apollo Client; source batch: 4.0.0.*
+
+`MockLink` now uses a random delay of 20–50 ms by default. Override it globally with `MockLink.defaultOptions = { delay: 0 }`, per link with the constructor's `defaultOptions.delay`, or on a single mock with `delay`, which can also be a function of the operation.
+
+### Removed mock-client helpers
+
+*Apollo Client; source batch: client-v4-migration-update-2.*
+
+Replace `createMockClient` and `mockSingleLink` with `new ApolloClient({ cache, link: new MockLink(mocks) })`. Import `MockLink` from `@apollo/client/testing`.
+
+### Experimental schema testing imports
+
+*Apollo Client; source batch: client-v4-migration-update-2.*
+
+Move imports from `@apollo/client/testing/experimental` to the separate `@apollo/graphql-testing-library` package.
+
+### SSR fetch policy overrides
+
+*Apollo Client; source batch: 4.0.0.*
+
+`ssrMode` and `ssrForceFetchDelay` temporarily apply `cache-first` to requests configured with `network-only` or `cache-and-network`. The watched query keeps its configured policy, and the client flag for this behavior is now `prioritizeCacheValues`.
+
+### Resumable static prerendering
+
+*Apollo Client; source batch: 4.1.0.*
+
+`prerenderStatic` now exposes the return value of `renderFunction` and reports `aborted` correctly, enabling React 19.2's `resumeAndPrerender`.

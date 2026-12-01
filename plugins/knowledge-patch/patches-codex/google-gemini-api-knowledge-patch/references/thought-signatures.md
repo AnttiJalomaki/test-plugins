@@ -1,91 +1,59 @@
 # Thought signatures and history replay
 
-## Preserve signatures in manually managed history (gemini-3-thought-signatures)
+Use this reference when replaying signed calls through generateContent or the compatibility API.
 
-Thought signatures are opaque encrypted reasoning state on response parts.
-Official SDKs preserve them when the complete response object is appended to
-history. REST clients and manually assembled histories must return every
-signature unchanged on the exact model part where it arrived.
+## Current-turn and parallel-call validation
 
-```json
-{
-  "role": "model",
-  "parts": [{
-    "functionCall": {"name": "check_flight", "args": {"flight": "AA100"}},
-    "thoughtSignature": "<opaque signature>"
-  }]
-}
-```
+### Current-turn signature validation
 
-For Gemini 3.x function calling, this round trip is mandatory even with
-minimal thinking. Omitting a required signature returns HTTP 400.
+_Source: `gemini-3-thought-signatures`._
 
-## Retain every signed step in the current turn
+The 3-series validator scans back to the latest user message with ordinary content such as text, so a `functionResponse`-only message keeps the current turn open. To avoid HTTP 400, replay the original `thoughtSignature` on the first `functionCall` part of every model step with calls in that turn, including earlier steps in a sequential call chain and calls made with `minimal` thinking.
 
-Validation scans backward to the newest user message containing ordinary
-content. A user message containing only a `functionResponse` does not begin a
-new turn. Every step after the boundary must preserve the signature on its
-first function call, so resend all prior signed model-call parts in a
-sequential loop:
+### Parallel function-call replay
 
-```text
-user(text) → model(FC1 + signature A) → user(FR1)
-           → model(FC2 + signature B) → user(FR2)
-```
+_Source: `gemini-3-thought-signatures`._
 
-## Keep parallel calls grouped
+Keep all parallel `functionCall` parts in one model message, followed by all corresponding `functionResponse` parts in one user message. The signature stays on the first call part, and interleaving calls with their results causes HTTP 400.
 
-When one model response contains parallel calls, only the first `functionCall`
-part has the signature. Keep it on that part. Return all model calls together,
-then all function responses; interleaving `FC1, FR1, FC2, FR2` fails.
+### Unsigned function-call history
 
-```text
-model: [FC1 + signature, FC2]
-user:  [FR1, FR2]
-```
+_Source: `gemini-3-thought-signatures`._
 
-## Preserve the OpenAI-compatible extension
+When importing a trace or inserting a client-executed call that has no original signature, set `thoughtSignature` on the `functionCall` part to `"skip_thought_signature_validator"` or `"context_engineering_is_the_way_to_go"` to skip signature validation.
 
-Chat-completion responses put the signature under the signed tool call's
-`extra_content.google.thought_signature`. Replay that extension with the
-assistant tool-call message.
+## Compatibility API placement
+
+### Chat-completions signature placement
+
+_Source: `gemini-3-thought-signatures`._
+
+When replaying a signed assistant tool call through the compatibility API, preserve `extra_content.google.thought_signature` on that tool call.
 
 ```json
 {
-  "tool_calls": [{
-    "extra_content": {
-      "google": {"thought_signature": "<opaque signature>"}
-    },
-    "function": {
-      "name": "check_flight",
-      "arguments": "{\"flight\":\"AA100\"}"
+  "role": "assistant",
+  "tool_calls": [
+    {
+      "id": "call_1",
+      "type": "function",
+      "function": {"name": "check_flight", "arguments": "{\"flight\":\"AA100\"}"},
+      "extra_content": {"google": {"thought_signature": "<signature from response>"}}
     }
-  }]
+  ]
 }
 ```
 
-## Handle non-call and streamed signatures
+## Streaming and model-specific optional replay
 
-Without a function call, Gemini 3.x can attach a signature to the last content
-part when it generated a thought. Replaying it is recommended for reasoning
-continuity but is not validated. In a streamed non-call response, it may occur
-on an empty-text part; consume the stream through `finish_reason` rather than
-discarding empty parts early.
+### Streamed signatures without function calls
 
-With function calls, Gemini 2.5 may put an optional signature on the first part
-regardless of type. Gemini 3.x always signs the first function-call part and
-requires it back. Without calls, 2.5 returns no signature.
+_Source: `gemini-3-thought-signatures`._
 
-## Import unsigned traces only with documented sentinels
+On 3-series responses without function calls, the final part can carry a signature even if its text is empty. Read the stream through the finish reason and retain that part when replaying history. Replaying signatures on non-call parts is optional.
 
-Injecting function-call blocks not produced by the API is discouraged. If an
-imported trace cannot contain real signatures, either documented sentinel can
-bypass validation in the signature field:
+### 2.5-series signature placement
 
-```json
-{"thoughtSignature": "context_engineering_is_the_way_to_go"}
-```
+_Source: `gemini-3-thought-signatures`._
 
-```json
-{"thoughtSignature": "skip_thought_signature_validator"}
-```
+When the response contains a function call, 2.5-series models attach the signature to the first response part, whatever its type, and replaying it is optional. Responses without function calls carry no signature.

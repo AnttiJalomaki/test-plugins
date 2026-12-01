@@ -10,179 +10,207 @@ metadata:
 
 # Shopify Knowledge Patch
 
-Use this skill for Shopify API integrations, upgrades, app migrations, storefront work,
-Functions, extensions, inventory, fulfillment, payments, subscriptions, and developer
-tooling. Read the topic reference that matches the work before changing an integration.
+Load this skill when updating Shopify API integrations, app access, Functions,
+UI extensions, or storefront behavior. Use the topic references for complete
+migration details, examples, limits, and preview-specific guidance.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [api-versioning-and-access.md](references/api-versioning-and-access.md) | API lifecycle, access deadlines, versioned surfaces, enforcement, tokens, and mTLS |
-| [custom-data-and-events.md](references/custom-data-and-events.md) | Customer webhooks, metafields, custom IDs, capabilities, Events, and consent |
-| [catalog-inventory-and-fulfillment.md](references/catalog-inventory-and-fulfillment.md) | Products, collections, inventory, fulfillment, bundles, and REST image IDs |
-| [orders-customers-and-subscriptions.md](references/orders-customers-and-subscriptions.md) | Orders, drafts, exchanges, companies, customers, subscriptions, and tax behavior |
-| [payments-discounts-and-delivery.md](references/payments-discounts-and-delivery.md) | Vaulting, gift cards, discounts, delivery promises, profiles, labels, and pickup |
-| [storefront-checkout-and-markets.md](references/storefront-checkout-and-markets.md) | Storefront carts, checkout, markets, Hydrogen, UCP, branding, and script tags |
-| [functions-extensions-and-tooling.md](references/functions-extensions-and-tooling.md) | Functions, POS, UI extensions, Liquid, analytics, App Home, and Partner API tooling |
+| [API Versioning and Access](references/api-versioning-and-access.md) | API lifecycle, tokens, IP allowlists, network declarations, permissions, app distribution |
+| [Catalog, Inventory, and Fulfillment](references/catalog-inventory-and-fulfillment.md) | Product queries, barcodes, inventory, transfers, holds, Catalog MCP |
+| [Custom Data and Events](references/custom-data-and-events.md) | Metafields, metaobjects, analytics, ShopifyQL, Events, webhooks, Rollouts |
+| [Functions, Extensions, and Tooling](references/functions-extensions-and-tooling.md) | Function inputs, UI extension configuration, POS, Polaris, App Home, Sidekick, CLI, Flow |
+| [Orders, Customers, and Subscriptions](references/orders-customers-and-subscriptions.md) | Draft orders, order edits, customer consent, B2B access, subscription calculations |
+| [Payments, Discounts, and Delivery](references/payments-discounts-and-delivery.md) | Discount migrations, POS amounts, payment authentication, gift cards, taxes, shipping, app pricing |
+| [Storefront, Checkout, and Markets](references/storefront-checkout-and-markets.md) | Cart and checkout, branding, markets, Hydrogen, Oxygen, themes, UCP |
 
-## Breaking changes and migrations
+## Access requirements and enforcement
 
-### Confirm the effective API version
+All public apps must use expiring offline access tokens starting January 1, 2027.
+Noncompliant existing public apps are delisted and blocked from new installs that
+day, trigger merchant warnings on January 15, and receive Admin API HTTP `403`
+on affected requests starting April 1. Migrate background jobs using non-expiring
+tokens and ensure they can refresh credentials. Partner-created and merchant-created custom apps created from
+December 1, 2026 must also use expiring offline tokens; earlier custom apps can
+keep their existing offline tokens.
 
-- Stable versions release quarterly at 17:00 UTC and remain supported for at least
-  12 months, with at least nine months of overlap between consecutive versions.
-- An inaccessible requested version falls forward to the oldest accessible stable
-  version.
-- Read `X-Shopify-API-Version` on responses and versioned webhooks to learn the
-  version Shopify actually used.
-- A deprecation explicitly applied to every supported stable version is not deferred
-  by pinning an older version.
+For new custom apps, send `expiring=1` with the authorization code grant or token
+exchange and store the refresh token, or use client credentials or application-only
+access, which already issue expiring tokens. To recover a lost migration response,
+retry the same sessionless exchange within seven days using the original
+non-expiring token and client credentials;
+recovery ends early if the issued pair is refreshed or replaced.
 
-### Track published version deadlines
+Enable an Admin API IP allowlist in the Dev Dashboard. Requests using the app's
+tokens that do not match its IP/CIDR or ASN entries return HTTP `403`. Allowlists support
+up to 250 IP addresses or CIDR ranges and 10 ASNs; the optional country restriction
+applies only to ASN matches. The access reference gives the separate public-app
+and external-custom-app enforcement deadlines.
 
-| Version | Access ends |
-| --- | --- |
-| `2025-07` | `2026-07-16 15:00 UTC` |
-| `2025-10` | `2026-10-16 15:00 UTC` |
-| `2026-01` | `2027-01-16 15:00 UTC` |
-| `2026-04` | `2027-04-16 15:00 UTC` |
-| `2026-07` | `2027-07-16 15:00 UTC` |
-| `2026-10` | `2027-10-16 15:00 UTC` |
-| `2027-01` | `2028-01-16 15:00 UTC` |
+Public apps and custom apps installed outside the owning organization must declare
+`[network_access].allowed_sources` when using theme app blocks or embeds, Online
+Store script tags, an app proxy, `write_themes`, or a web pixel with
+`write_open_pixels`. Use `allowed_sources = []` if no external servers are contacted.
+Missing declarations block deploys and public App Store submissions on December 8,
+2026. Starting January 1, 2027, they cause public app delisting and block new public
+installs; all external custom app installs are blocked until every in-scope app complies.
 
-Continued use of an unsupported resource after its deadline can delist an app and
-block installs for at least seven days. Admin warnings remain until seven days after
-the last detected use.
+Partner-built public and custom apps must enable `bulkOperationRunQuery` and
+`bulkOperationRunMutation` separately under the Partner Dashboard's API access
+requests and re-enable a type after 31 days without use. Merchant-created custom
+apps also have to enable each type in their Dev Dashboard Settings as of November 19.
 
-### Migrate customer webhooks
+Abandoned checkout recovery URLs require level 2 approval for name, email, phone,
+and address across supported Admin API versions and `unstable`. The approval
+deadlines are before December 1, 2026 for public apps and January 1, 2027 for
+partner custom apps that use the URL.
 
-In `2025-01`, embedded customer payloads omit `tags`,
-`email_marketing_consent`, `sms_marketing_consent`, `last_order_id`,
-`last_order_name`, `total_spent`, and `orders_count`.
+## Schema removals and deprecated integrations
 
-Consume the corresponding topics instead:
+- Replace `DraftOrderLineItem.grams` with `weight { value unit }` in Admin GraphQL
+  `2026-07`; interpret the value using the returned unit.
+- In Admin GraphQL `2026-10`, replace `DraftOrderDiscountNotAppliedWarning.priceRule`
+  selections with `discountTitle` and `discountCode`. The legacy `PriceRule` object
+  and related types leave the public schema.
+- Customer Account API `2026-10` removes `Customer.lastIncompleteCheckout` and
+  the `Checkout` types. Remove these query and generated-type references.
+- Admin GraphQL `2027-01` removes `automaticDiscounts` and its connection and edge
+  types. Use `discountNodes` with `method:automatic` and fragments under
+  `nodes.discount`; `automaticDiscountNodes` is also deprecated.
+- Replace `marketCurrencySettingsUpdate` with currency settings passed directly
+  to `marketCreate` or `marketUpdate` before upgrading to Admin GraphQL `2027-01`.
+- For collection source conditions, replace `metafieldInteger` writes with
+  `metafieldInt` using string values and read fragments with
+  `CollectionSourceInclusionConditionMetafieldInt`. Replacements are available in
+  `2026-10`; the old input, object, and relation enum are removed in `2027-01`.
+- Remove extensions targeting `purchase.discounts-allocator.run` before
+  `shopify app deploy`, which rejects the entire deployment if the target is present.
+  The preview ended; use the Discount Function API to create discounts.
+- Online Store script tags stop running on March 1, 2027. Replace storefront
+  behavior that still depends on them before that date.
+- Global Catalog REST stopped serving traffic on November 2, 2026. Migrate calls
+  to Global Catalog MCP over UCP.
+- Replace deprecated Storefront MCP cart calls with UCP Cart MCP. Replace
+  `search_shop_policies_and_faqs` with `ask_business` by January 15, 2027; the
+  storefront reference includes its profile, request, and response requirements.
 
-- `CUSTOMER_TAGS_ADDED` and `CUSTOMER_TAGS_REMOVED`
-- `CUSTOMERS_EMAIL_MARKETING_CONSENT_UPDATE`
-- `CUSTOMERS_MARKETING_CONSENT_UPDATE`
-- `CUSTOMERS_PURCHASING_SUMMARY`
+## UI extension and POS migrations
 
-### Replace removed customer payment-method creation
+The CLI blocks deployment of Admin, Checkout, Customer Account, and POS UI
+extensions targeting versions older than 12 months. Older deployed extensions
+continue to run. Checkout and Customer Account extensions can declare `owner_type`
+in metafield configuration on `2026-10`; deploys targeting `2027-01` or later require
+it on every declaration. Repeat a namespace and key for each owner type used.
 
-`customerPaymentMethodRemoteCreditCardCreate` is hidden in `2025-01`, requires
-`stripePaymentMethodId`, and was scheduled for removal after January 2026. Use
-`customerPaymentMethodRemoteCreate`; an invalid customer ID produces a user error.
+POS 11.5 applies custom fixed-amount line discounts per unit: $5.00 across three
+units rounds to $1.67 per unit, totaling $5.01. On POS UI extension API `2026-04`
+or earlier, extensions should pass the total line discount to `setLineItemDiscount` and
+`bulkSetLineItemDiscounts` for `FixedAmount`; POS converts it automatically.
+Starting with `2026-07`, pass the per-unit amount.
 
-### Replace removed metafield contracts
+POS 11.15 returns the percentage in `Discount.amount` for `type: 'Percentage'`
+on every POS extension API version. Branch on `Discount.type`; percentage-based
+codes exposed as `Code` follow the code path.
 
-- Replace public `PrivateMetafield` usage with app-data metafields for app storage or
-  app-reserved namespaces for per-resource data.
-- Replace removed `MetafieldStorefrontVisibility` queries, mutations, and
-  `visibleToStorefrontApi` fields with reads of `MetafieldDefinition.access` and
-  writes through `metafieldDefinitionUpdate`.
-- Replace `MetafieldDefinitionInput.useAsCollectionCondition` with
-  `capabilities.smartCollectionCondition`.
-- Replace removed `metafieldDelete(gid)` with `metafieldsDelete` entries containing
-  `ownerId`, `namespace`, and `key`; the mutation does not accept a metafield GID.
+In POS UI Extensions `2026-10`, cart mutations reject unconfirmed writes:
 
-### Update fulfillment-hold authorization and fields
+- On `POS refused the cart update. The cart was not changed.`, retry when cart
+  editing resumes.
+- On `POS could not confirm the cart update.`, reread the cart before retrying;
+  some changes may already have applied.
 
-`node` and `nodes` return `null` for holds outside the app's fulfillment-order scope.
-The required scopes are `read_merchant_managed_fulfillment_orders`,
-`read_assigned_fulfillment_orders`, `read_third_party_fulfillment_orders`, and
-`read_marketplace_fulfillment_orders` for the corresponding hold owners.
+In POS UI Extensions `2026-10`, replace removed `session.currentSession.staffMemberId` with
+`session.staffMember.value?.id` and subscribe to staff changes. Receipt targets
+expose their staff ID through `BaseData.session.staffMemberId`.
 
-Replace `FulfillmentHold.heldBy` with `heldByApp`, or with `heldByApp.title` when the
-former string value is needed.
+On `customer-account.page.render` and `customer-account.order.page.render` in
+`2027-01`, `currententrychange` supplies
+the previous entry in `event.from`. Read `shopify.navigation.currentEntry.url` for
+the destination; it is available on `2025-10` and later.
 
-### Move company-location tax data
+## Custom data, Events, and synchronization
 
-Move company-location tax exemptions and registration IDs to
-`CompanyLocationTaxSettings`. Replace the four assign/create/revoke mutations with
-`companyLocationTaxSettingsUpdate`; see the orders reference for the exact removed
-mutation names.
+- In `2025-01`, migrate `PrivateMetafield` to app-data metafields or use app-reserved
+  namespaces for data attached to individual resources. Read storefront visibility from `MetafieldDefinition.access` and
+  update it with `metafieldDefinitionUpdate`.
+- Replace removed `metafieldDelete` with `metafieldsDelete`, passing the resource
+  GID as `ownerId` with the metafield's `namespace` and `key`.
+- `metafieldsSet` costs 10 points plus each owner type's weight times its distinct
+  owner count. Multiple writes to the same owner count its weight once per request.
+- Malformed metafields used as Function input-query variables fail execution with
+  `InvalidVariableValueError` in `2025-01`. Validate stored values before execution.
+- Events is generally available with API `2026-10`. Use CLI `4.83` or later for new
+  setups; migrate preview configurations by setting `api_version = "2026-10"`
+  under `[events]` and updating subscription overrides.
+- Parse `fields_changed` as `added`, `updated`, and `removed` path arrays in an
+  object. Parent triggers need terminal wildcards; `update` subscriptions need at
+  least one trigger. Events subscription queries have a 100-point cost cap and
+  execute outside the app's ordinary API rate limit.
+- `carts/update` fires only when contents or properties change. Use the operation's
+  response when an acknowledgment is needed for every write.
+- EventBridge delivers payloads inline up to 1,000,000 UTF-8 bytes. Retain handling
+  for larger classic webhook `{"id": ...}` fallbacks and Events stubs with
+  `payload_url`, `payload_size_bytes`, and `expires_at`.
 
-### Prepare for script-tag shutdown
+Starting in Admin GraphQL `2026-10`, exclusive second-precision timestamp filters
+exclude the entire second. When syncing from a returned timestamp, use an inclusive
+bound such as `created_at:>='2026-09-15T12:00:02Z'` and deduplicate by ID.
 
-- `ScriptTagInput.displayScope` accepts only `ONLINE_STORE` and defaults to it.
-- Thank you and Order status page script tags were deprecated for August 28, 2025.
-- Move checkout UI changes to Checkout Extensions and analytics or conversion
-  tracking to Web Pixels.
-- Online Store script tags stop running on March 1, 2027.
+## Orders, inventory, and subscriptions
 
-### Meet access and transport deadlines
+`ProductVariant.barcodes` supports up to 20 barcodes per variant, each up to 255
+characters. Writes to `barcodes` replace the whole list. Supply only one of `barcode` and
+`barcodes`; the deprecated singular field reads or replaces the first entry.
 
-- All public apps must use expiring offline access tokens starting January 1, 2027.
-- The card-deposit endpoint requires an mTLS certificate.
+Inventory held for drafts and transfers or shipments is moving from `reserved`
+to `committed`. Update stock reconciliation accordingly. Use `includeInactive: true`
+with `inventoryLevels` or `inventoryLevel` to include inactive levels, and read
+`InventoryLevel.isActive`; `inventoryActivate` preserves existing `available` quantity.
 
-### Handle scheduled schema behavior
+In Admin GraphQL `2027-01`, `orderCreate` line items can use `variantIdentifier`
+with exactly one of a variant GID in `id` or a `customId` backed by a readable
+variant metafield of type `id`. Combining it with
+`variantId` or `productId` yields `INVALID`; an unmatched identifier prevents
+order creation with `VARIANT_IDENTIFIER_NOT_FOUND`.
 
-- Customer Account API removes `Customer.lastIncompleteCheckout` and Checkout types
-  in `2026-10`.
-- Beginning in `2026-10`, updating an order shipping address recalculates its taxes.
-- GraphQL Admin `2026-10` removes `DraftOrderDiscountNotAppliedWarning.priceRule`.
-- `2026-07` removes `DraftOrderLineItem.grams`.
-- In POS `2026-07`, bundle components expose discount allocations and fixed-amount
-  line-item discounts are per unit.
+Across supported Admin API versions, staff using `draftOrderCreate` or
+`draftOrderUpdate` to add discount codes or enable automatic discounts need
+`apply_discounts_to_draft_orders`. Staff can keep or remove existing discounts,
+and offline calls are exempt from the staff check. Refusal leaves the draft unsaved,
+returns `draftOrder: null`, and identifies rejected fields in `userErrors`.
 
-## High-value current contracts
+For subscription edits needing checkout Functions in Admin GraphQL `2026-10`,
+move from `SubscriptionDraft` to `SubscriptionContractCalculation`. Calculations
+run cart transforms and delivery customizations and preview totals, delivery
+options, and warnings before saving.
 
-### Use custom IDs with their present limits
+In Admin GraphQL `2027-01`, `paymentConfiguration: {allowStoreCredit: true}` enables credit-first
+subscription renewals after buyer opt-in at checkout, with the remainder charged
+to the saved method. It defaults to `false`. A contract must have at least one line,
+and every line must have no selling plan or a recurring plan allowing credit.
+Handle `INVALID` in calculations and on draft commit; verify the calculated value
+before committing. The subscription reference covers the writable inputs and
+read-only Customer Account field.
 
-Custom IDs, formerly external keys, are metafield-backed identifiers for any
-metafield-capable resource. Lookup by custom ID is limited to products and customers.
-`productSet` and unstable `customerSet` support matching-key upserts, but a custom ID
-cannot yet serve as the matching key.
+## Storefront and extension features
 
-### Account for product and inventory behavior
+Hydrogen `2026-10` can add commerce to an existing JavaScript framework and run
+on the chosen host. Use `npx @shopify/hydrogen@latest setup` to add it and
+`npx @shopify/hydrogen skills sync` after upgrades for version-matched skills.
 
-- `ProductInput.handle` is checked for uniqueness when supplied.
-- One Storefront `product` or `productByHandle` query can request up to 2,000
-  variants; that limit does not apply across multiple product queries in one request
-  or when variants are reached through another path.
-- `inventoryLevels` and `inventoryLevel` accept `includeInactive`, and
-  `InventoryLevel.isActive` reports the result.
-- `inventoryActivate` preserves the level's `available` quantity when reactivating it.
+Use `polaris-2.js` for stable 2.x or `polaris-2.0.js` to pin the minor release.
+With `@shopify/shopify-app-react-router` 2.1.0 or later, set the same `polarisUrl`
+on `AppProvider` and server `shopifyApp` configuration; use
+`@shopify/polaris-types@^2.0.0` for TypeScript.
 
-### Use the revised order and draft contracts
+Checkout and Customer Account UI Extensions `2027-01` can send analytics with
+`shopify.appEvents.emit(handle, attributes)`; keep billing events on the backend.
+Events wait for analytics consent and are dropped on refusal or page exit. The
+custom-data reference distinguishes extension and shared admin-tab rate limits.
 
-- `orderCreate` accepts `order.customer.toUpsert` and can attach multiple tracking
-  numbers to each fulfillment.
-- `DraftOrderLineItemInput.priceOverride` replaces catalog price, requires
-  caller-managed currency conversion, and is stripped from bundles and components.
-- `CalculateExchangeLineItemInput.variantId` selects the exchange variant.
-
-### Apply discount and delivery semantics precisely
-
-- App-discount inputs and objects distinguish one-time and subscription applicability,
-  support `recurringCycleLimit`, and reject both purchase modes set to false.
-- App-discount inputs now default `appliesOnSubscription` to `true`.
-- Multiple product discounts can apply to one cart line, and discounts can target
-  specific markets.
-- `deliveryPromiseSettings`, `deliveryPromiseParticipantsUpdate`, and
-  `delivery_promise_settings/update` form the read, write, and webhook contract for
-  delivery-promise configuration.
-
-### Follow Function response rules
-
-- Use `HttpResponse.header(name: ...)` for case-insensitive lookup of one header;
-  the all-header `headers` field remains but is deprecated.
-- For JSON responses, use `JSON_body` without `body`. If both are present, `body`
-  wins; absent `Content-Type` is filled as `application/json`.
-- Malformed metafield input-query variables raise `InvalidVariableValueError` rather
-  than behaving as empty input.
-
-## Preview and early-access checks
-
-Treat these items according to their stated availability:
-
-- Physical inventory is a feature preview.
-- Next Generation Events is a developer preview.
-- Liquid block and partial tags are a developer preview.
-- Market-driven shipping and its Admin API are a feature preview.
-- Mixed shipping and pickup within one order is a feature preview.
-- `SubscriptionContractCalculation` is early access.
-
-Read the topic references before implementing these surfaces; they preserve the
-available fields, mutations, and migration details without adding unstated behavior.
+Across API versions, Storefront API, Liquid, and Functions resolve shared
+metafields from equally specific matching markets using the lowest market handle.
+In Storefront API `2027-01`, `Market.metafields(identifiers: ...)` matches keys
+case-insensitively; use consistent casing across overlapping markets.

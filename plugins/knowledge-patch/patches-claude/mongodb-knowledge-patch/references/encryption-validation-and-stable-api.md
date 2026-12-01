@@ -1,61 +1,73 @@
 # Encryption, validation, and Stable API
 
-## Queryable Encryption string-query preview
+## Encrypted queries and query analysis
 
-MongoDB 8.2 can enable prefix, suffix, and substring queries on encrypted string fields. This is
-public preview functionality with three hard constraints:
+### Automatic encryption query analysis [^2026-09-mongodb-release-notes]
 
-- do not use it in production;
-- its data is incompatible with the future GA design; and
-- collections that enable it will have to be dropped.
+`mongocryptd` is deprecated in 9.0. Use the Automatic Encryption Shared Library for automatic encryption query analysis.
 
-Treat every collection used for the preview as disposable test data.
+### Encrypted string query preview [^8.2]
 
-Using this feature from `mongosh` also requires the Automatic Encryption Shared Library 8.2 or
-newer, supplied through `--cryptSharedLibPath`.
+Queryable Encryption can run prefix, suffix, and substring queries on encrypted string fields in preview. Use them only outside production and plan to drop the affected collections before adopting the generally available feature. For `mongosh`, install the Automatic Encryption Shared Library version 8.2 or later separately and pass its path with `--cryptSharedLibPath`.
 
-## `mongocryptd` maintenance-release hazards
+### Encrypted string queries are generally available [^2026-09-mongodb-release-notes]
 
-On Windows, `mongocryptd` 8.2.0 does not start with `--logpath NUL`. This affects the .NET/C#
-driver's default launch as well. Use a non-NUL log path, use the Automatic Encryption Shared
-Library, or upgrade to 8.2.1 or newer.
+Queryable Encryption prefix, suffix, and substring queries are generally available in 9.0. Using them in `mongosh` requires Automatic Encryption Shared Library 9.0 or later.
 
-Versions 8.2.4 and 8.2.5 limit `mongocryptd` messages to 16 KiB. Skip these versions or use the
-shared library when larger encrypted commands are possible.
+### Encrypted collections in `$lookup` [^8.2]
 
-## Lookups across encrypted collections
+The 8.1 changes allow a `$lookup` stage to reference multiple encrypted collections.
 
-From 8.1, a single `$lookup` stage can reference multiple encrypted collections under either
-Client-Side Field Level Encryption or Queryable Encryption. Encryption-aware pipeline planning
-no longer needs to assume one encrypted collection per lookup stage.
+## Authorization backend selection
 
-## Reject-and-log schema validation
+### X.509 authorization backend [^2026-09-mongodb-release-notes]
 
-The 8.1 validation action `errorAndLog` both rejects an invalid insert or update and records the
-violation in the `mongod` log. For a collection that already has a validator:
+Set `useInternalAuthzForX509` to `true` to use internal authorization for `MONGODB-X509` clients even when LDAP authorization is configured. Pass the optional `authenticatedMechanism` string to `usersInfo` to select an authorization backend for a lookup.
+
+## Ingestion and collection validation
+
+### BSON validation on ingestion [^2026-09-mongodb-release-notes]
+
+The server now validates all incoming BSON objects by default and rejects invalid data. The `net.wireObjectCheck` setting and its corresponding CLI flags are deprecated.
+
+### Collection-wide schema constraints [^2026-09-mongodb-release-notes]
+
+Set `validationLevel: "constraint"` to apply the validator to all inserts and updates and guarantee that every document in the collection satisfies it.
 
 ```javascript
-db.runCommand({
-  collMod: "orders",
-  validationAction: "errorAndLog"
+db.createCollection("orders", {
+  validator: { total: { $gte: 0 } },
+  validationLevel: "constraint"
 })
 ```
 
-This differs from warning-only validation because the write does not succeed.
+### Reject and log document validation failures [^8.2]
 
-## Validation inspection
+Use `validationAction: "errorAndLog"`, introduced in 8.1, to reject invalid writes and record the errors in the `mongod` log.
 
-From 8.1, `validate` includes index specifications in `indexDetails`. In 8.2, its `repairMode`
-field describes attempted inconsistency repairs. Consumers should tolerate and preserve both
-fields.
+```javascript
+db.runCommand({ collMod: "orders", validationAction: "errorAndLog" })
+```
 
-## Stable API V1
+### Validation diagnostics [^8.2]
 
-MongoDB 8.1 added both the `renameCollection` command and the
-`db.collection.renameCollection()` helper to Stable API V1. Stable-API clients may use the
-operation without treating it as outside API V1.
+`validate` and `db.collection.validate()` report `repairMode`, which identifies the types of inconsistencies validation attempted to repair. The 8.1 changes also add index specifications to `validate.indexDetails`.
 
-## Connection identity inspection
+## Geospatial error diagnostics
 
-`connectionStatus.authInfo.UUID` identifies the current client connection. Use it when an
-authorization-status report must be correlated with connection-level diagnostics.
+### Geospatial key extraction errors [^2026-09-mongodb-release-notes]
+
+Key extraction failures on `2dsphere` indexes report `GeoKeyExtractionFailed` (510) or `GeoKeyExtractionFailedTimeseries` (511). Failed inserts and index builds expose `failingPath`, `underlyingCode`, `underlyingReason`, and `failingElement` in `writeErrors[].errInfo`, with error reasons bounded to 256 characters.
+
+### Geospatial validation diagnostics [^2026-09-mongodb-release-notes]
+
+`validate.errors` groups identical geospatial key extraction failures on the same index and path into one message. Find full per-document details in the `mongod` log when log redaction is disabled.
+
+## Stable API commands
+
+### `renameCollection` in Stable API V1 [^8.2]
+
+Starting in 8.1, Stable API V1 covers the `renameCollection` command and `db.collection.renameCollection()`.
+
+[^2026-09-mongodb-release-notes]: Source batch: `2026-09-mongodb-release-notes`.
+[^8.2]: Source batch: `8.2`.

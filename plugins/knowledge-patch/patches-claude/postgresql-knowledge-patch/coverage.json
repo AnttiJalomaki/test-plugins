@@ -2,9 +2,9 @@
   "patch": "postgresql-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T20:49:25Z",
+  "built_at": "2026-12-01T01:51:17Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "17-json-guide": {
@@ -27,8 +27,18 @@
       "codex": "gaps",
       "build": "included"
     },
+    "14.24": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "release-catalog": {
       "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-postgresql-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }

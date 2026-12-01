@@ -1,71 +1,65 @@
 # Deployment
 
-Relevant source topic: `platform-and-deployment`.
+## Graph exports and Agent Server persistence
 
-## Server-owned graph loading and persistence
+### Graph exports and runtime persistence
 
-When a compiled graph is exported, Agent Server loads it once at container
-startup and reuses it. A graph factory runs for every invocation and is
-appropriate only when each run needs customization. In either case, the server
-injects the deployment's checkpointer and memory Store; graph code must not
-configure its own.
+Agent Server loads an exported `CompiledGraph` once per container at startup and calls an exported factory each time it needs the graph, allowing per-run customization. Leave the checkpointer and store unset in graph code so the server can inject the deployment's configured backends at runtime.
 
-## Adapting agents from other frameworks
+### Agents built with other frameworks
 
-An Agent Server graph does not need to be implemented directly in LangGraph.
-Adapt an agent from another framework for deployment with the LangGraph
-Functional API or the `deployments-wrap-sdk` package.
+Use the LangGraph Functional API or the `deployments-wrap-sdk` package to deploy agents built with other frameworks on Agent Server.
 
-## PostgreSQL and Redis roles
+### Persistence backends
 
-Assistants, threads, runs, and cron jobs always persist in PostgreSQL.
-Checkpoints default to PostgreSQL but may use MongoDB or a custom backend. The
-long-term Store defaults to PostgreSQL but is replaceable. Redis carries only
-ephemeral signaling, cancellation, and streaming pub/sub; it does not persist
-user or run data.
+PostgreSQL always stores assistants, threads, runs, and cron jobs, and is the default backend for checkpoints and cross-thread memory. You can move checkpoints to MongoDB or a custom checkpointer and use a custom store for cross-thread memory.
 
-## Runtime layouts
+### Checkpoint durability
 
-Self-hosting supports three layouts:
+The default `async` durability mode writes checkpoints after each graph step. Use `exit` to persist only the final state.
 
-- Single-host mode is the default; the API server manages the task queue
-  without separate workers.
-- Split mode creates independently scaled API and worker pools. Enable it with
-  `queue.enabled: true`.
-- Distributed runtime separates graph orchestration from execution.
+## Queues, processes, and worker capacity
+
+### Task queue storage
+
+PostgreSQL holds pending runs in the durable task queue. Redis handles ephemeral signaling, cancellation, and streaming pub/sub between API servers and workers.
+
+### Separate API and queue workers
+
+Self-hosted deployments default to single-host mode, where the API server manages the task queue. Enable a dedicated queue worker pool to scale API servers by request volume and workers by pending run count.
 
 ```yaml
 queue:
   enabled: true
 ```
 
-## Queue and concurrency boundaries
+### Distributed runtime
 
-A worker leases a queued run from the durable database. The queue permits at
-most one executing run per thread. Each worker runs at most
-`N_JOBS_PER_WORKER` jobs concurrently; the default is `10`. This setting does
-not limit API request concurrency. Split deployments must keep at least one
-queue worker listening.
+For high-concurrency deployments, the distributed runtime separates the API from the queue and runs graph orchestration and execution in separate processes.
 
-## Threadless deployment streaming
+### Worker concurrency
 
-Pass `None` as the thread identifier to stream a threadless run. The following
-argument is the deployed graph name from `langgraph.json`.
+In single-host and split deployments, each worker executes up to `N_JOBS_PER_WORKER` runs concurrently (default `10`), and the queue allows at most one executing run per thread. Keep at least one worker listening to the task queue so pending runs can execute.
 
-```python
-from langgraph_sdk import get_sync_client
+## Cloud deployment and JavaScript targets
 
-client = get_sync_client(url=deployment_url, api_key=langsmith_api_key)
-for chunk in client.runs.stream(
-    None,
-    "agent",
-    input={"messages": [{"role": "human", "content": "Hello"}]},
-    stream_mode="updates",
-):
-    print(chunk.event, chunk.data)
+### Repository-backed cloud deployment
+
+Under **Deployments → + New Deployment**, select the app's public or private repository. Use **Add new account** for the first connection or to link a previously unconnected private repository. After submitting, open **Deployment details** and copy **API URL** for SDK or REST calls. [Repository host](https://github.com/)
+
+### JavaScript deployment targets
+
+JavaScript agents can run on Next.js, SvelteKit, Nuxt, Workers, and Deno Deploy with the [Agent Streaming Protocol](https://github.com/langchain-ai/agent-protocol/tree/main/streaming).
+
+## Streaming without a thread
+
+### Threadless deployment streams
+
+Pass `None` in Python or `null` in JavaScript as the first argument to `client.runs.stream` to stream a run without creating a thread. For REST, send the graph name from `langgraph.json` as `assistant_id` to `POST /runs/stream` and authenticate with a LangSmith API key.
+
+```bash
+curl -N "${DEPLOYMENT_URL}/runs/stream" \
+  -H "X-Api-Key: ${LANGSMITH_API_KEY}" \
+  -H 'Content-Type: application/json' \
+  --data '{"assistant_id":"agent","input":{"messages":[{"role":"human","content":"Hello"}]},"stream_mode":"updates"}'
 ```
-
-## JavaScript deployment outside LangSmith
-
-JavaScript LangGraph agents can use the same Agent Streaming Protocol when
-deployed on Next.js, SvelteKit, Nuxt, Cloudflare Workers, or Deno Deploy.

@@ -2,53 +2,45 @@
 
 ## Feature Flag benefits
 
-The Feature Flag benefit exposes entitlement state through the API and
-webhooks. Its JSON metadata is hidden from customers.
+Grant a Feature Flag benefit to represent an application entitlement and read
+the grant from the API or webhooks. Its JSON metadata is private to the
+integration.
 
-## Benefit revocation
+## License-key status and expiration
 
-Canceling a subscription automatically revokes its benefits.
+The benefit detail page filters keys and grants by status, and the license-key
+status filter is also available through the API. Key activation now enforces
+`expires_at`.
 
-After a failed payment, benefit revocation can happen immediately or after the
-payment-retry grace window.
+## Benefit revocation after failed payment
 
-## License keys
+The default is immediate revocation. A configurable grace period can keep
+ordinary benefits and seat benefits active through the payment retry window.
 
-License-key list operations can filter keys by status. Activation rejects a
-license key after its `expires_at` value.
+## Event hierarchy and deduplication
 
-## Event hierarchy and idempotency
+Use `parent_id` to attach an event to a parent and `external_id` as the ingestion
+idempotency key. Event types are created by event name, support custom display
+labels, and have a statistics endpoint for aggregation.
 
-Events accept `parent_id` to create hierarchies. Use `external_id` as an
-idempotency key.
+## Member usage and event costs
 
-## Event types and metadata
+Send `member_id` or `external_member_id` for member-level usage attribution.
+Ingestion validates the member. Events can also carry costs at sub-cent
+precision for customer and product breakdowns, and the variance API surfaces
+cost spikes or drops on individual events.
 
-Event names create event types. Event types support display names and a
-statistics endpoint. Events can include cost metadata.
+## Automatic system events
 
-Built-in events cover:
+The event explorer receives system events for order payments and refunds,
+customer creation and updates, and subscription cycle, cancellation, and
+past-due transitions. Subscription events include product IDs, and a past-due
+event records a payment failure separately from revocation.
 
-- paid and refunded orders;
-- customer creation and updates; and
-- subscription cycling, cancellation, and past-due transitions.
+## Meter units, time zones, and lifecycle
 
-## Meter units
-
-A meter can define a unit label and a value multiplier. This allows raw tokens,
-requests, or bytes to be priced in larger units.
-
-## Meter time zones and archival
-
-Meter quantity queries accept `timezone` for grouping outside UTC.
-
-A meter cannot be archived while it is attached to an active product or
-referenced by an active benefit.
-
-## Webhook delivery
-
-Webhook payloads include a Standard Webhooks timestamp.
-
-By default, Polar automatically disables a webhook endpoint after 10
-consecutive failures and notifies organization members. After the receiver is
-fixed, the endpoint must be manually re-enabled.
+Set a display unit and value multiplier on a meter to price raw usage in
+billing units such as millions of tokens. Pass `timezone` to the meter
+quantities endpoint to group results by local date. Granting meter credits
+creates a customer meter when needed, and a meter can be archived once active
+products and benefits no longer reference it.

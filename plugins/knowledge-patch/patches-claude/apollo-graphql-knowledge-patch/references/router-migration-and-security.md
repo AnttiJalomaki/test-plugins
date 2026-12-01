@@ -1,221 +1,314 @@
 # Apollo Router Migration, Configuration, and Security
 
-Use this reference for Router major upgrades, deployment configuration, authentication, HTTP hardening, licensing, and schema/config reload behavior.
+## Configuration migration and validation
 
-## Router 2 upgrade invariants
+### Configuration upgrade and schema commands — router-v2-migration
 
-### Configuration upgrades are explicit
-
-For router-v2-migration, Router no longer applies major-version upgrade migrations while loading configuration. Preview and materialize changes before deployment. Replace removed `--schema` with `router config schema`.
+Router 2 no longer applies major-version configuration migrations at startup. Preview and write the upgrade explicitly, and replace the old `--schema` flag with `router config schema`.
 
 ```bash
 router config upgrade --diff router.yaml
 router config upgrade router.yaml > router.next.yaml
+mv router.next.yaml router.yaml
 router config schema
 ```
 
-### Automatic minor-version configuration migration
+### Automatic minor-version configuration migrations — 2.2.0
 
-Since 2.2.0, YAML migrations within the current major are automatic. Cross-major migrations still are not; regularly materialize and commit them with `router config upgrade` before the next major.
+The Router now applies YAML configuration migrations automatically within the same major version. Use `router config upgrade` to write the migrated configuration ahead of the next major upgrade.
 
-### Remote supergraph polling was removed
+### Configuration validation — 2.1.0
 
-For router-v2-migration, remove `--apollo-uplink-poll-interval` and `APOLLO_UPLINK_POLL_INTERVAL`. Schemas from `--supergraph-urls` or `APOLLO_ROUTER_SUPERGRAPH_URLS` no longer hot-reload; periodically download to a local file when reload is required.
+Validate a configuration file without starting the Router by passing the file as a positional argument.
 
-### Supergraph endpoint parameters use braces
-
-For router-v2-migration, change `:name` path parameters to `{name}` and use a named braced wildcard such as `{*rest}`.
-
-### Header propagation paths require a JSONPath root
-
-For router-v2-migration, body paths used for header propagation must start at `$`, for example `$.extensions.metadata[0].app_name`.
-
-### Request context keys were namespaced
-
-For router-v2-migration, update plugins, Rhai, coprocessors, and telemetry selectors to v2 names:
-
-```text
-apollo_authentication::JWT::claims            -> apollo::authentication::jwt_claims
-apollo_authorization::authenticated::required -> apollo::authorization::authentication_required
-apollo_authorization::scopes::required        -> apollo::authorization::required_scopes
-apollo_authorization::policies::required      -> apollo::authorization::required_policies
-apollo_operation_id                           -> apollo::supergraph::operation_id
-apollo_override::unresolved_labels            -> apollo::progressive_override::unresolved_labels
-apollo_override::labels_to_override           -> apollo::progressive_override::labels_to_override
-apollo_router::supergraph::first_event         -> apollo::supergraph::first_event
-apollo_telemetry::client_name                  -> apollo::telemetry::client_name
-apollo_telemetry::client_version               -> apollo::telemetry::client_version
-apollo_telemetry::studio::exclude              -> apollo::telemetry::studio_exclude
-apollo_telemetry::subgraph_ftv1                -> apollo::telemetry::subgraph_ftv1
-cost.actual                                    -> apollo::demand_control::actual_cost
-cost.estimated                                 -> apollo::demand_control::estimated_cost
-cost.result                                    -> apollo::demand_control::result
-cost.strategy                                  -> apollo::demand_control::strategy
-experimental::expose_query_plan.enabled        -> apollo::expose_query_plan::enabled
-experimental::expose_query_plan.formatted_plan -> apollo::expose_query_plan::formatted_plan
-experimental::expose_query_plan.plan           -> apollo::expose_query_plan::plan
-operation_kind                                 -> apollo::supergraph::operation_kind
-operation_name                                 -> apollo::supergraph::operation_name
-persisted_query_hit                            -> apollo::apq::cache_hit
-persisted_query_register                       -> apollo::apq::registered
+```sh
+router config validate router.yaml
 ```
 
-Coprocessors may request `context: deprecated` (`true` is a deprecated alias), `context: all`, `false`, or a `selective` list. Selective keys cannot be mixed with deprecated names.
+### Supergraph endpoint parameters and wildcards — router-v2-migration
 
-## Authentication and authorization
-
-### JWT failures can be nonfatal
-
-Since 2.1.0, `authentication.router.jwt.on_error` defaults to `Error`; `Continue` ignores processing failures and leaves claims unset. Inspect `apollo::authentication::jwt_status` for the outcome.
-
-### Multiple JWT issuers per JWKS
-
-Since 2.2.0, each `authentication.router.jwt.jwks` entry accepts `issuers`. Singular `issuer` is auto-migrated only for Router 2.x; update it before the next major.
-
-### JWT audience validation
-
-Since 2.4.0, a `jwks` entry may define `audiences`; reject a token when none matches.
-
-### JWT audience arrays and stricter claim types
-
-Since 2.11.0, `aud` may be a string or string array and succeeds if any configured audience matches; `null` and other types fail. `iss` must be a string or `null`, and a string must match configured issuers.
-
-### Per-JWKS missing-expiry policy
-
-Since 2.14.0, `allow_missing_exp: true` on an individual `jwks` entry permits a missing `exp`; a supplied expiration is still enforced.
-
-### Multiple matching JWKS candidates
-
-Since 2.14.0, issuer or audience failure on the first signature-matching JWKS entry does not stop validation. The Router tries other matching entries, supporting shared keys such as Azure AD B2C policies.
-
-### Fully unauthorized requests return null data
-
-Since 2.13.0, when all requested fields are unauthorized, the response has `data: null` and follows configured `errors.response` (`errors`, `extensions`, or `disabled`) and `errors.log`, matching partially unauthorized requests.
-
-### Root-type authorization directives are graph-wide
-
-Since 2.15.0, `@authenticated`, `@requiresScopes`, or `@policy` on a subgraph root `Query`, `Mutation`, or `Subscription` composes onto the shared supergraph root and affects every subgraph's root fields. Put directives on individual root fields for subgraph-local scope.
-
-## Request, schema, and transport hardening
-
-### Security validation is stricter
-
-For router-v2-migration, `limits.introspection_max_depth: true` is the default; set it to `false` only for legitimate deep introspection. Invalid CORS prevents startup. Empty `Content-Type` is rejected earlier as potential CSRF with 400 rather than 415.
-
-### Client batch-size limits
-
-Since 2.1.0, `batching.maximum_size` rejects an oversized whole client batch with 422 and `BATCH_LIMIT_EXCEEDED`. Unset means unlimited.
-
-### Resource-exhaustion query vulnerabilities
-
-Router 2.1.1 fixes query patterns that could exhaust resources. Earlier versions need persisted queries, safelisting, and required IDs all enabled as mitigation:
+In `supergraph.path`, write `{name}` for named parameters and `{*name}` for wildcards. For example, migrate `/api/:tenant/*` to the following.
 
 ```yaml
-persisted_queries:
-  enabled: true
-  safelist: { enabled: true, require_id: true }
+supergraph:
+  path: /api/{tenant}/{*rest}
 ```
 
-### Configurable HTTP header-read timeout
+### Trailing slashes on the supergraph endpoint — 2.14.0
 
-Since 2.2.0, `server.http.header_read_timeout` replaces the hard-coded 10-second wait while preserving 10 seconds as default.
+The Router strips trailing slashes from both `supergraph.path` and the incoming request path when matching the endpoint. Either `/graphql` or `/graphql/` in configuration accepts requests to both forms.
 
-### Fine-grained subgraph error inclusion
+### Disabling the health-check endpoint — 2.3.0
 
-Since 2.2.0, `include_subgraph_errors.all` defines global redaction/extension allowlists and `subgraphs` refines them. Per-subgraph rules can extend or exclude global keys; `deny_extensions_keys` wins over the allowlist; `false` redacts all; omission inherits `all`. Prefer allowlists to avoid exposing unknown sensitive extensions.
+Disabling the health check now prevents the Router from creating its HTTP endpoint.
 
-### Native planning rejects unknown execution or security links
+### MCP default port — 2.8.0
 
-Since 2.4.0, the native planner rejects unknown `@link` specifications with purpose `EXECUTION` or `SECURITY`. Remove or correct the unknown link.
+The MCP server now defaults to port `8000`. Update clients or deployment settings that relied on the previous default of `5000`.
 
-### Per-origin CORS policies
+### Variable deduplication configuration — 2.16.0
 
-Since 2.5.0, `cors.policies` can match literal `origins` or regex `match_origins` and apply credentials/headers per origin. Keep a restrictive catch-all after trusted policies.
+Remove `traffic_shaping.deduplicate_variables` from Router YAML. Variable deduplication is always enabled and setting the deprecated key emits a startup warning.
 
-### Private Network Access per CORS policy
+### Local manifest key deprecation — 2.16.0
 
-Since 2.9.0, each `cors.policies` entry may enable `private_network_access`; `access_id` and `access_name` are optional.
+Rename `persisted_queries.experimental_local_manifests` to `persisted_queries.local_manifests`. Router 2.x still migrates the old key and warns at startup, and 3.x removes it.
 
-### HTTP/2 header-list size limit
+### Hosted Router retirement — 2.16.0
 
-Since 2.9.0, `limits.http2_max_headers_list_bytes` caps total HTTP/2 request-header size, defaults to 16 KiB, and returns 431 when exceeded.
+The hosted serverless and dedicated Router services have been retired.
 
-### HTTP/2 header limits cover every listener
+## CORS and CSRF
 
-Since 2.10.0, `limits.http2_max_headers_list_bytes` applies to TLS, non-TLS TCP, and Unix-domain-socket listeners; earlier it covered TLS only.
+### CORS validation at startup — 2.0.0
 
-### Query-validation error redaction
+Invalid CORS values such as a malformed regular expression or an unknown entry in `allow_methods` now prevent the Router from starting.
 
-Since 2.12.0, `supergraph.redact_query_validation_errors: true` replaces all validation failures with one `invalid query` / `UNKNOWN_ERROR` response.
+### Per-origin CORS policies — 2.5.0
 
-### Strict input-object variable validation
+Use `cors.policies` to configure CORS rules per origin. Match literal origins with `origins`, regular expressions with `match_origins`, and set `origins: ["*"]` for a fallback policy.
 
-Since 2.12.0, fields inside input-object variables are validated against their GraphQL types, including unknown-field rejection. Use `supergraph.strict_variable_validation: measure` only to retain non-enforcing behavior during rollout.
+```yaml
+cors:
+  policies:
+    - origins: ["https://app.example.com"]
+    - match_origins: ['^https://(dev|staging)\.example\.com$']
+      allow_credentials: true
+      allow_headers: ["content-type", "authorization"]
+    - origins: ["*"]
+      allow_credentials: false
+      allow_headers: ["content-type"]
+```
 
-### GET request content-type hardening
+### Private Network Access for CORS — 2.9.0
 
-Router 2.12.1 rejects GraphQL GET requests with any `Content-Type` other than `application/json` plus optional parameters, returning 415. Omitting it remains valid subject to CSRF checks. Prioritize this for cookie or HTTP Basic authentication.
+Enable Private Network Access on a `cors.policies` entry with `private_network_access`. The `access_id` and `access_name` fields are optional.
 
-### Client-awareness metadata is validated
+```yaml
+cors:
+  policies:
+    - origins: ["https://app.example.com"]
+      private_network_access:
+        access_id: "01:23:45:67:89:0A"
+        access_name: "Example device"
+```
 
-Since 2.13.0, invalid client-library names or versions in headers or operation extensions are rejected; producers must send valid values.
+### Empty Content-Type response — router-v2-migration
 
-### Trailing-slash-tolerant supergraph paths
+An empty `Content-Type` header now triggers CSRF validation earlier and returns HTTP 400 where v1 returned 415. Clients can send `Content-Type: application/json` or supply `x-apollo-operation-name` or `apollo-require-preflight` as appropriate.
 
-Since 2.14.0, Router normalizes trailing slashes while matching `supergraph.path`; `/graphql` accepts both `/graphql` and `/graphql/`.
+## JWT validation and authentication
 
-### Recursive-selection limit
+### JWT failure handling — 2.1.0
 
-Since 2.16.0, `limits.router.max_recursive_selections` configures the fragment-expansion ceiling (default 10,000,000). `limits.router.warn_only: true` makes it warn; `APOLLO_ROUTER_DISABLE_SECURITY_RECURSIVE_SELECTIONS_CHECK` remains an escape hatch.
+Set `authentication.router.jwt.on_error` to `Continue` to let requests proceed without JWT claims after a JWT error. The default `Error` returns the failure to the client. Whenever JWT processing runs, the Router records the result in `apollo::authentication::jwt_status`.
 
-### Sensitive-header masking
+Starting in 2.1.3, malformed JWT header errors identify the header and the missing prefix or token without exposing the header value.
 
-Since 2.16.0, sensitive header values are masked in logs, telemetry, coprocessor messages, and Apollo trace-header forwarding even without a `masking` block. Built-in and configured global/per-subgraph lists are additive unless `replace_defaults: true`; Connectors inherit the parent subgraph rules.
+### Multiple JWT issuers per JWKS — 2.2.0
 
-Telemetry selectors may override with `redact: mask` or `redact: allow`. The shared `http_client` layer applies global rules only, and a secret copied into coprocessor body/context is not masked there.
+A JWKS entry now accepts an `issuers` list. The automatic configuration migration turns an existing `issuer` value into a one-element list.
 
-## Deployment, artifacts, and reloads
+```yaml
+authentication:
+  router:
+    jwt:
+      jwks:
+        - url: https://auth.example.com/.well-known/jwks.json
+          issuers:
+            - https://issuer-one.example.com
+            - https://issuer-two.example.com
+```
 
-### Proxied Router release downloads
+### JWT issuer requirement (2.16.1) — 2.16.0
 
-Since 2.1.0, release downloads may use a remote proxy mirror when GitHub is unreachable from the deployment.
+When a JWKS entry specifies an `issuers` allowlist, the Router requires a matching, non-null `iss` claim.
 
-### Health-check endpoints can be disabled again
+### JWT audience validation — 2.4.0
 
-Since 2.3.0, health-check endpoints can again be disabled after the Router 2.0 plugin conversion temporarily removed that behavior.
+Set the optional `audiences` list on a JWKS entry to require the JWT's `aud` claim to match at least one listed value. With the default JWT error policy, an audience mismatch rejects the request.
 
-### Helm deployment annotations
+```yaml
+authentication:
+  router:
+    jwt:
+      jwks:
+        - url: https://auth.example.com/.well-known/jwks.json
+          audiences:
+            - https://api.example.com
+            - https://partner-api.example.com
+```
 
-Since 2.7.0, Helm `deploymentAnnotations` applies to the Deployment; `podAnnotations` remains separate.
+### JWT audience arrays and claim types — 2.11.0
 
-### Bookworm builders for DIY Docker images
+A present `aud` claim must be a string or an array of strings, and a present `iss` claim must be a string or `null`. For an array of audiences, any element matching the JWKS entry's configured `audiences` list satisfies the audience check.
 
-Since 2.10.0, the DIY Dockerfile pins a Bookworm Rust builder (for example `rust:1.91.1-slim-bookworm`) to match the Bookworm runtime glibc. Generic builders may select a newer glibc and fail with `GLIBC_2.39 not found`.
+### JWTs with no expiration claim — 2.14.0
 
-### OCI tag references reload when their target changes
+Set `allow_missing_exp: true` on a JWKS entry to accept otherwise valid tokens that omit `exp`. The Router still checks the expiration of tokens carrying `exp`.
 
-Since 2.11.0, Router polls mutable OCI tag references, including generated variant and custom tags, and reloads when the tag points to a new artifact, for example `artifacts.apollographql.com/my-org/my-graph:prod`.
+```yaml
+authentication:
+  router:
+    jwt:
+      jwks:
+        - url: https://auth.example.com/.well-known/jwks.json
+          allow_missing_exp: true
+```
 
-### Warning-state licenses enforce restrictions
+### JWKS entries with shared signing keys — 2.14.0
 
-Since 2.11.0, restricted features are blocked even while a license is in warning state.
+If a JWKS entry verifies a token's signature but its configured issuer or audience fails to match, the Router continues validation against the other matching JWKS candidates. This supports configurations where issuers or policies share signing keys.
 
-### Self-hosted subscriptions are available on every GraphOS plan
+### JWKS key-ID matching (2.16.1) — 2.16.0
 
-Since 2.11.0, all GraphOS plans may use self-hosted Router subscriptions, but the Router must connect to GraphOS with an API key and graph ref because the feature remains licensed.
+When a JWT's `kid` matches one or more JWKS entries, the Router validates only those entries. It still tries all entries with that `kid`, including entries that share signing material but impose different issuer or audience constraints.
 
-### Helm `ServiceMonitor` names follow the Router fullname
+### JWT authentication failure log level — 2.3.0
 
-Since 2.13.0, the chart derives `ServiceMonitor.metadata.name` from `router.fullname`, honoring `nameOverride` and `fullnameOverride`; a default `my-release` changes to `my-release-router`.
+JWT authentication failures are logged at `info` again.
 
-### Insecure graph-artifact registries can be allowlisted
+### Subgraph SigV4 request scope — 2.15.0
 
-Since 2.13.0, trusted registry hostnames can be allowlisted for HTTP artifact pulls, supporting private registries and pull-through caches without broadly permitting insecure transport.
+An `aws_sig_v4` entry under `authentication.subgraph.subgraphs` now signs only HTTP requests to that configured subgraph, preventing its credentials from overwriting authorization on other requests in the operation.
 
-### Failed reloads retry automatically
+## Authorization and schema security
 
-Since 2.15.0, transient schema or related reload failure retries instead of permanently retaining the previous schema. `reload.max_retries` defaults to 5 (`0` disables, `null` is unlimited), `retry_delay` defaults to 10 seconds, and a new trigger resets the retry budget.
+### Authorization on federated operation roots — 2.15.0
 
-### Local persisted-query manifest key
+Applying `@authenticated`, `@requiresScopes`, or `@policy` to a root operation type in one subgraph applies that directive to every field on the merged supergraph root, including fields from other subgraphs. Apply directives to individual root fields to scope their effect.
 
-Since 2.16.0, replace deprecated `persisted_queries.experimental_local_manifests` with behavior-equivalent `persisted_queries.local_manifests`; the old key is scheduled for Router 3.x removal.
+### Fully unauthorized requests return null data — 2.13.0
+
+When all requested fields are unauthorized, the Router returns `data: null` and honors `errors.response` (`errors`, `extensions`, or `disabled`) and `errors.log`.
+
+### Warning-state license restrictions — 2.11.0
+
+The Router enforces feature entitlements even when the license is in a warning state. Deployments using restricted features return an error.
+
+### Query resource exhaustion — 2.1.0
+
+Upgrade to 2.1.1 or later for the query resource-exhaustion fixes. On affected releases, the documented mitigation is to set `persisted_queries.enabled`, `persisted_queries.safelist.enabled`, and `persisted_queries.safelist.require_id` all to `true`.
+
+### Query validation error redaction — 2.12.0
+
+Enable `supergraph.redact_query_validation_errors` to replace all query validation errors in the client response with a single `invalid query` error whose `extensions.code` is `UNKNOWN_ERROR`.
+
+```yaml
+supergraph:
+  redact_query_validation_errors: true
+```
+
+### Required supergraph link specifications — 2.4.0
+
+The native query planner now rejects supergraph schemas with an unknown `@link` specification when its `for` argument is `EXECUTION` or `SECURITY`.
+
+## Introspection, variables, and schema validation
+
+### Introspection depth limit and validation rule — router-v2-migration, router-v2-migration-update-2
+
+(router-v2-migration) With schema introspection enabled, the Router rejects introspection queries that nest list fields beyond its depth limit. The override `limits.introspection_max_depth: false` disables the limit.
+
+(router-v2-migration-update-2) To predict which introspection queries the Router rejects for list nesting, use the same criteria as GraphQL.js’s `MaxIntrospectionDepthRule`.
+
+### Variables in introspection queries — 2.12.0
+
+The Router now passes variables to introspection queries, so variable-driven `@include` and `@skip` work during introspection.
+
+### Strict input-object variable validation — 2.12.0
+
+The Router validates fields inside input-object variables against their declared types by default, rejecting undeclared fields. Set `supergraph.strict_variable_validation` to `measure` to disable enforcement.
+
+```yaml
+supergraph:
+  strict_variable_validation: measure
+```
+
+### API-schema variable coercion (2.16.1) — 2.16.0
+
+Input-object and enum variables are validated against the client-facing API schema, so they reject `@inaccessible` fields and enum values. For an unknown input field, `VALIDATION_INVALID_TYPE_VARIABLE` now reports the type name alone.
+
+### Schema and operation defaults (2.16.1) — 2.16.0
+
+Defaults now reject null for non-null types, unknown input-object fields, and invalid enum values, and the Router no longer auto-expands default values. Only operations get non-list-to-list coercion for defaults, and schema validation rejects `@deprecated` on required arguments and required input fields.
+
+### Unique defer labels (2.16.1) — 2.16.0
+
+The Router rejects operations that reuse an explicit `@defer` label within the same operation.
+
+### Subscription root directives — 2.2.0
+
+Starting in 2.2.1, the Router rejects `@skip` and `@include` on subscription root fields during validation.
+
+## Headers, masking, and metadata validation
+
+### Header insertion paths — router-v2-migration
+
+Start body selectors in header insertion rules with the JSONPath root `$`.
+
+```yaml
+headers:
+  all:
+    request:
+      - insert:
+          name: from_app_name
+          path: $.extensions.metadata[0].app_name
+```
+
+### Sensitive header masking — 2.16.0
+
+The Router masks header values as `***MASKED***` by default in logs, telemetry, coprocessor debug logs, and hosted trace reports, matching built-in names such as `authorization`, `cookie`, `set-cookie`, and `x-api-key` case-insensitively. Configure request and response masking independently under `headers.all` or `headers.subgraphs.<name>` with `enabled` and additive `sensitive_headers` lists, or set `replace_defaults: true` to replace the built-in list for that block.
+
+```yaml
+headers:
+  all:
+    request:
+      masking:
+        sensitive_headers: [x-custom-secret]
+  subgraphs:
+    products:
+      response:
+        masking:
+          sensitive_headers: [x-internal-trace-id]
+```
+
+Connectors inherit their parent subgraph's rules, and the shared `http_client` layer uses the global rules. A subgraph that enables masking still gets the built-in list when global masking is disabled, and any values copied into a coprocessor body or context remain visible in its debug logs.
+
+### Client library metadata validation — 2.13.0
+
+The Router validates client library names and versions for client awareness and telemetry and rejects invalid values from both HTTP headers and operation extensions.
+
+## Deployment, installation, and Helm
+
+### Release download proxy — 2.1.0
+
+The release installer accepts a remote proxy mirror for deployments without direct access to release downloads. [Installer change](https://github.com/apollographql/router/pull/6667)
+
+### Linux binary compatibility — 2.2.0
+
+The prebuilt Linux binaries for 2.2.1 require glibc 2.28 or newer, restoring support for distributions with older glibc releases.
+
+### Docker image on Cloud Run — 2.2.0
+
+The standard Router Docker image now starts on Cloud Run with its bundled entrypoint.
+
+### Bookworm builders for DIY Docker images — 2.10.0
+
+The DIY Dockerfile pins the Rust builder to Bookworm to match the runtime's glibc. For custom builds that also run on Bookworm, use a matching builder tag such as `rust:1.91.1-slim-bookworm`.
+
+### Helm Deployment annotations — 2.7.0
+
+Set `deploymentAnnotations` at the top level of the Helm values to annotate the Kubernetes Deployment. `podAnnotations` applies to the Pods.
+
+```yaml
+deploymentAnnotations:
+  example.com/owner: platform
+```
+
+### Helm ServiceMonitor names — 2.13.0
+
+The chart now names its `ServiceMonitor` with `router.fullname`, so a release named `my-release` can produce `my-release-router`. The resource also honors `nameOverride` and `fullnameOverride`.
+
+### Zero-valued Helm disruption budgets — 2.14.0
+
+The Helm chart renders `podDisruptionBudget.minAvailable: 0` and `podDisruptionBudget.maxUnavailable: 0` when explicitly set. If both fields are set, the chart renders `maxUnavailable`.

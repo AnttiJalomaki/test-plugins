@@ -1,65 +1,70 @@
 ---
 name: prisma-knowledge-patch
 description: Prisma
-version: "7.8.0"
+version: "7.10.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Prisma Knowledge Patch
 
-Use this skill to choose current Prisma ORM patterns, upgrade older projects,
-and avoid removed APIs. Read the reference file for every area touched by the
-task; several changes span configuration, generated code, and runtime
-construction.
+# Prisma compatibility guidance
+
+Load this skill when upgrading Prisma, configuring its CLI or generated client,
+working with schemas and migrations, or using Prisma's database products.
+Use the topic references for complete examples and version-specific behavior.
+Historical Early Access and Preview instructions retain their original scope.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [client-generation-and-adapters.md](references/client-generation-and-adapters.md) | `prisma-client`, Query Compiler, driver adapters, runtime targets, generated types, caching, and adapter correctness |
-| [extensions-and-observability.md](references/extensions-and-observability.md) | Client Extensions, events, tracing, SQL comments, read replicas, metrics, and driver errors |
-| [prisma-postgres-and-products.md](references/prisma-postgres-and-products.md) | Prisma Postgres, local development, direct connections, Console, Management API, MCP, Compute, and integrations |
-| [schema-migrations-and-queries.md](references/schema-migrations-and-queries.md) | Schema features, indexes, views, migrations, transactions, filters, bulk queries, raw SQL, and introspection |
-| [studio-and-tooling.md](references/studio-and-tooling.md) | Studio, editor integrations, bootstrap/init workflows, CLI behavior, credentials, and large schemas |
-| [upgrading-and-configuration.md](references/upgrading-and-configuration.md) | Breaking upgrades, Prisma Config, datasource ownership, removed CLI inputs, environment loading, and destructive-command guards |
+| [Upgrading and configuration](references/upgrading-and-configuration.md) | Runtime requirements, Prisma Config, CLI replacements, security updates, Prisma 7/8 coexistence, Prisma Next packages |
+| [Client generation and adapters](references/client-generation-and-adapters.md) | Generated TypeScript, runtimes, Rust-free client, connection options, adapter defaults and errors |
+| [Extensions and observability](references/extensions-and-observability.md) | Extension composition, computed fields, replicas, tracing, SQL comments |
+| [Schema, migrations, and queries](references/schema-migrations-and-queries.md) | Schema features, indexes, views, migration safeguards, transactions, query fixes, Prisma Next contracts |
+| [Studio and tooling](references/studio-and-tooling.md) | Studio, VS Code, MCP, bootstrap, shell completion, CLI diagnostics |
+| [Prisma Postgres and products](references/prisma-postgres-and-products.md) | Hosted/local databases, pooling, regions, Console, APIs, Accelerate, Optimize, Pulse, Compute, Object Store, integrations |
 
-## Start with the connection architecture
+## Upgrade requirements and removed behavior
 
-Treat generated client code and its database connection as separate choices:
+Prisma 7 requires Node.js 20.19.0 or later and, for TypeScript projects,
+TypeScript 5.4.0 or later. It ships as an ES module: set `"type": "module"`
+in `package.json`. The upgrade guide uses `module: "ESNext"`,
+`moduleResolution: "bundler"`, and `target: "ES2023"` for TypeScript.
 
-1. Generate application-owned code with `provider = "prisma-client"` and an
-   explicit `output`.
-2. Put CLI datasource details in `prisma.config.ts`.
-3. Construct `PrismaClient` with a driver adapter, or with `accelerateUrl` for
-   Prisma Accelerate.
-4. Run generation and seeding explicitly in installation, migration, and
-   deployment workflows.
+For Prisma 6 upgrades, check both Node.js and TypeScript against the upgrade
+requirements. Rename models named `async`, `await`, or `using` before upgrading.
+The first PostgreSQL migration replaces the unique index on `("A", "B")`
+with a composite primary key on implicit many-to-many join tables; create a
+dedicated migration to keep those changes together.
 
-```prisma
-generator client {
-  provider = "prisma-client"
-  output   = "../src/generated/prisma"
-}
+In Prisma 7, remove `engineType = "library"`, `engineType = "binary"`, and
+the removed `runtime = "react-native"` target. If keeping `prisma-client-js`
+with custom `output`, install `@prisma/client-runtime-utils`. For that
+generator's edge-runtime imports, replace `/wasm` with `/edge`.
 
-datasource db {
-  provider = "postgresql"
-}
-```
+The Metrics Preview feature is removed in Prisma 7. Use database-driver metrics
+where available, or count model queries with a Client Extension using
+`query.$allModels.$allOperations`.
+
+After the v7 enum reversion, generated TypeScript uses schema member names:
+`PENDING @map("pending")` produces `SuggestionStatus.PENDING` equal to
+`"PENDING"`, while the database stores `"pending"`.
+
+## Separate CLI and application connection settings
+
+For Prisma 7 introspection and migrations, keep the provider in `schema.prisma`
+and move `url` and any `shadowDatabaseUrl` to `prisma.config.ts`.
+If a separate migration connection used `directUrl`, use that URL in the config.
+CLI commands can also use the application's `prisma://` or `prisma+postgres://`
+URL; a separate direct URL for migrations is optional.
 
 ```ts
-// prisma.config.ts
-import 'dotenv/config'
 import { defineConfig, env } from 'prisma/config'
 
 export default defineConfig({
-  schema: 'prisma/schema.prisma',
-  migrations: {
-    path: 'prisma/migrations',
-    seed: 'tsx prisma/seed.ts',
-  },
   datasource: {
     url: env('DATABASE_URL'),
     shadowDatabaseUrl: env('SHADOW_DATABASE_URL'),
@@ -67,166 +72,154 @@ export default defineConfig({
 })
 ```
 
-```ts
-import { PrismaPg } from '@prisma/adapter-pg'
-import { PrismaClient } from './src/generated/prisma/client'
+Remove Prisma Config's legacy `engine` and `adapter` options for Prisma 7.
+Move `package.json`'s `prisma.schema` and `prisma.seed` to `schema` and
+`migrations.seed`. In Prisma 6.13.0, remove `earlyAccess` from stable configs;
+use `experimental` to opt into features such as CLI driver adapters.
+With Prisma Config present, the CLI skips automatic `.env` loading. If needed,
+install `dotenv` and add `import 'dotenv/config'` to the config.
 
-const adapter = new PrismaPg(process.env.DATABASE_URL!)
-const prisma = new PrismaClient({ adapter })
-```
+Prisma 7's `PrismaClient` requires `adapter` for direct connections or
+`accelerateUrl` for Accelerate. Migrate calls using `datasources` or
+`datasourceUrl`; pass an existing Accelerate URL directly to `accelerateUrl`.
 
-Do not rely on `new PrismaClient()` without a connection path, schema-level
-datasource URLs, automatic `.env` loading by the CLI, postinstall generation,
-or migration-triggered generation and seeding.
+## Explicit generation, seeding, and CLI flags
 
-## Apply the breaking-change checklist
+Prisma 7 package installation and migration commands no longer generate the
+client; migration commands no longer seed automatically. Run `prisma generate`
+as part of the build and `prisma db seed` when intending to seed.
 
-Before upgrading an existing application:
+- Remove `--data-proxy`, `--accelerate`, `--no-engine`, and `--allow-no-models`
+  from generation scripts.
+- Remove `--skip-generate` from `prisma migrate dev` and `prisma db push`, and
+  `--skip-seed` from `prisma migrate dev`.
+- Replace `prisma introspect` with `prisma db pull`.
+- Use `--from-schema` / `--to-schema` and `--from-config-datasource` /
+  `--to-config-datasource` for migration diffs. A diff reads only one configured
+  datasource and cannot directly compare two distinct database URLs.
+- For `prisma db execute`, replace `--schema` and `--url` with Prisma Config
+  settings. Replace `migrate diff --shadow-database-url` with
+  `datasource.shadowDatabaseUrl`.
 
-- Keep MongoDB applications on a supported Prisma major instead of upgrading
-  them blindly.
-- Replace `prisma-client-js` with `prisma-client` when practical and update
-  imports to the configured generated output.
-- Normalize adapter export casing, including `PrismaBetterSqlite3`,
-  `PrismaD1Http`, `PrismaLibSql`, and `PrismaNeonHttp`.
-- Remove legacy engine selections, engine environment variables, Data Proxy
-  controls, and removed generator flags.
-- Move CLI datasource, schema, migration, and seed configuration into
-  `prisma.config.ts`.
-- Load environment variables explicitly before calling `env()`.
-- Replace removed CLI options and deprecated `prisma introspect` invocations.
-- Add explicit `prisma generate` and `prisma db seed` steps where older
-  workflows depended on side effects.
-- Verify Node.js and TypeScript satisfy the installed Prisma release before
-  changing dependencies.
+From Prisma 7.2.0, `prisma db pull`, `prisma db push`, and `prisma migrate dev`
+accept `--url` for an individual invocation. `prisma generate` can run with an
+undefined `datasource.url`; pass `process.env.DATABASE_URL` directly to allow
+config loading when the variable is unset.
 
-Read [upgrading-and-configuration.md](references/upgrading-and-configuration.md)
-before changing package scripts, CI, migrations, or environment handling.
+## Migration safety and dependency updates
 
-## Configure generated output deliberately
+`prisma migrate dev` exits with an error on schema drift or a migration it
+cannot apply cleanly. Resetting and discarding development data requires an
+explicit `npx prisma migrate reset`. When Prisma detects an agent invoking
+destructive commands, it requires confirmation even with `--force`. Agent
+consent also applies to
+`prisma db push --accept-data-loss` and interactive data-loss confirmations.
 
-Use generator options only when the deployment target needs them:
+Prisma Migrate 7.10.1 rejects the main database as a shadow database with `P3025`.
+Use a separate shadow database for `prisma migrate diff --from-migrations`:
+earlier versions could drop and rebuild the main schema and report an empty diff
+when both URLs pointed to it. Prisma 8 removes reset and shadow databases from
+its migration workflow and verifies each migration step.
 
-```prisma
-generator client {
-  provider               = "prisma-client"
-  output                 = "../src/generated/prisma"
-  runtime                = "nodejs"
-  moduleFormat           = "esm"
-  generatedFileExtension = "ts"
-  importFileExtension    = "ts"
-  compilerBuild          = "small"
-}
-```
+On the 6.x line, upgrade to 6.19.3 for the `effect` security update.
+Upgrade to 7.10.1 for security updates to `mysql2`, `fast-uri`, `deepmerge-ts`,
+`mariadb`, and `source-map-js`; the MariaDB adapter's dependency becomes 3.5.4.
 
-`compilerBuild = "fast"` is the speed-oriented default; `small` trades speed
-for a smaller compiler. Runtime names are constrained and older aliases were
-removed. Deno uses `runtime = "deno"`; Bun is detected by relevant CLI setup
-commands.
+## Generated client and adapter choices
 
-Use the adapter matching the database. Read
-[client-generation-and-adapters.md](references/client-generation-and-adapters.md)
-for supported adapters, protocol switches, statement caching, Entra ID,
-transaction cleanup, and correctness fixes.
+`prisma-client` requires explicit `output` and emits TypeScript built with the
+application. Set `moduleFormat` to `"esm"` or `"cjs"` to match the app.
+With TypeScript `module` set to `"node16"` or `"nodenext"`, it infers module
+format from the nearest `package.json` `type`, defaulting to CommonJS if absent.
+`compilerBuild` defaults to `"fast"`; `"small"` uses a smaller compiler build.
 
-## Use migration and schema guardrails
+For the Rust-free setup in Prisma 6.16.0, replace `queryCompiler` and
+`driverAdapters` Preview flags with `engineType = "client"`.
+Prisma 7 renames adapter exports to `PrismaBetterSqlite3`, `PrismaD1Http`,
+`PrismaLibSql`, and `PrismaNeonHttp`.
 
-- Request destructive resets explicitly; do not expect `migrate dev` to offer
-  an interactive reset after drift or a failed migration.
-- Expect an additional confirmation guard when destructive commands run in
-  supported automated coding environments.
-- Manage PostgreSQL extensions in custom SQL migrations instead of
-  `postgresqlExtensions`.
-- Keep migrations beside the datasource schema file for multi-file schemas
-  unless Prisma Config declares independent paths.
-- Treat externally managed tables as queryable but migration-excluded through
-  `tables.external`.
-- Add uniqueness to a view only when its data truly guarantees it; client
-  operations and relationships depend on that declaration.
-- Remember that a partial unique index does not create a `findUnique` input.
-- Use `CREATE INDEX CONCURRENTLY` when a PostgreSQL index must be built without
-  blocking writes.
-- Treat a rolled-back migration still present on disk as unapplied.
+Driver adapters inherit driver pool defaults. The `pg` connection timeout
+defaults to `0`; set a five-second timeout in adapter pool options to retain
+the Prisma 6 default. The `pg` adapter validates TLS certificates by default;
+trust failures can surface as `P1010`. Use `NODE_EXTRA_CA_CERTS` for the database
+CA certificate or Node's `--use-openssl-ca` for the OpenSSL trust store.
 
-Read [schema-migrations-and-queries.md](references/schema-migrations-and-queries.md)
-before editing schema attributes or generated migrations.
+## Schema and index changes
 
-## Prefer current query capabilities
+Remove `prismaSchemaFolder` when using generally available multi-file schemas.
+For explicit schema folders, place migrations next to the file containing the
+`datasource` block. Multi-schema uses `schemas` and `@@schema("name")` without
+its Preview flag. SQLite supports `Json` fields and schema enums.
 
-```ts
-const changed = await prisma.user.updateManyAndReturn({
-  where: { status: 'pending' },
-  data: { status: 'active' },
-})
+Remove `fullTextIndex` from `previewFeatures` after its graduation. PostgreSQL
+full-text search stays in Preview in Prisma 6: replace `fullTextSearch` with
+`fullTextSearchPostgres`. The `postgresqlExtensions` Preview feature is
+deprecated; create a draft migration and add extension SQL to `migration.sql`.
 
-await prisma.session.deleteMany({
-  where: { expired: true },
-  limit: 500,
-})
-```
+Enable `partialIndexes` for `where` on `@@index` and `@@unique` on PostgreSQL,
+SQLite, SQL Server, or CockroachDB. Field-level `@unique(where: ...)` starts in
+7.4.1. A partial unique index alone does not qualify as a `findUnique` selector.
+PostgreSQL `CREATE INDEX CONCURRENTLY` belongs in a migration without an
+explicit transaction block; shadow database replay is supported in 7.8.0.
 
-- Use `omit` per query or globally to exclude fields.
-- Use `mode: 'insensitive'` with supported JSON string filters.
-- Use nested interactive transactions on SQL databases when savepoint
-  semantics are available.
-- Do not depend on rollback semantics from D1 savepoints; its adapter treats
-  them as no-ops.
-- Reject invalid `Date` inputs before raw queries and handle their validation
-  errors.
-- Size `queryPlanCacheMaxSize` for query diversity and memory use, or set it to
-  `0` to disable the cache.
-- Handle unmapped driver failures as catchable `P2039` errors.
+SQL views remain Preview. `@unique` on already-unique view results enables
+relationships and restores `findUnique`, cursor pagination, and implicit
+ordering. `tables.external` makes Migrate ignore listed tables while their
+models remain queryable through the client.
 
-Mapped enum members use their schema names in generated code while `@map`
-controls the database representation. Do not send the mapped database string
-merely because it appears in the schema.
+## Queries and transaction behavior
 
-## Compose extensions predictably
+Top-level `updateMany()` and `deleteMany()` accept `limit`. JSON string filters
+support `mode: 'insensitive'` with `string_contains`, `string_starts_with`, and
+`string_ends_with`; JSON string equality also honors that mode.
+`queryPlanCacheMaxSize` caps the plan cache; `0` disables it and omission keeps
+the default size.
 
-Register event listeners before extending a client:
+Awaited interactive transactions reject database commit errors, including
+trigger errors. Nested `$transaction()` callbacks use savepoints on SQL
+databases with savepoint support; an outer rollback undoes successful inner
+writes. The D1 adapter treats savepoint creation, rollback, and release as
+no-ops, so rollback to a savepoint leaves writes in place.
 
-```ts
-const prisma = new PrismaClient({
-  adapter,
-  log: [{ emit: 'event', level: 'query' }],
-})
-  .$on('query', (event) => console.log(event.query))
-  .$extends(extension)
-```
+In 7.10.1, nested transaction options stay unchanged and can be reused by a
+later top-level transaction. Parameter chunks execute in a transaction, and a
+later chunk's failure rolls back earlier writes. Invalid `Date` arguments to
+`$queryRaw` or `$executeRaw` raise validation errors; pass `null` for SQL `NULL`.
 
-For extension chains:
+## Extensions and observability
 
-- Keep separately derived clients behaviorally isolated while recognizing
-  that they share the base client's pool.
-- Expect the last extension to win a same-name member conflict.
-- Expect query extensions to begin in declaration order.
-- Check whether a client-level method exists before calling it on an extended
-  client.
-- Do not attempt to intercept nested reads or writes with a `query` extension.
+Register `$on()` listeners before `$extends()`. Conflicting methods use the last
+extension; query hooks run in registration order, with `query(args)` passing
+control to the next hook. Client-level methods may be absent on extended
+clients: check availability before calling methods such as `$connect()`.
+Use `Prisma.Result` with the extended delegate, arguments, and operation to
+include selected computed fields in the result type.
 
-Read [extensions-and-observability.md](references/extensions-and-observability.md)
-for tracing spans, instrumentation dependencies, SQL commenter plugins, and
-extension-version compatibility.
+Tracing is generally available: remove `tracing` from `previewFeatures` and
+install `@opentelemetry/api` directly if needed. It is a peer dependency of
+`@prisma/instrumentation`. Use `prisma:engine:query` in span-name filters.
+SQL commenter plugins go in `PrismaClient`'s `comments` list; `queryTags()` and
+`withMergedQueryTags` attach scoped tags, and `traceContext()` adds `traceparent`
+when instrumentation is configured and the active span is sampled.
 
-## Choose product and tooling surfaces intentionally
+## Database products and Prisma Next workflows
 
-- Use `prisma studio` for supported local or remote databases; Studio includes
-  relationship navigation, SQL workflows, search, filtering, and multi-cell
-  editing.
-- Use editor integrations for local and hosted database workflows when an
-  interactive UI is appropriate.
-- Use `prisma bootstrap` for state-aware Prisma Postgres setup and
-  `prisma postgres link` to link an existing project.
-- Use `prisma dev` for local Prisma Postgres and manage persisted instances
-  explicitly.
-- Use direct PostgreSQL URLs for standard PostgreSQL tools; add pooling only
-  when the direct Prisma Postgres connection should use it.
-- Treat Accelerate as the cache layer and Prisma Postgres as the pooled
-  database layer.
-- Configure shell completions according to whether Prisma is project-local or
-  globally installed; the invocation differs.
+Use `prisma init --db` to provision hosted Prisma Postgres, `prisma dev` for a
+local instance without Docker, and `prisma postgres link` for an existing
+project. `prisma bootstrap` prompts before changes and skips completed steps.
+Add `pool=true` to direct Prisma Postgres URLs for connection pooling.
+Accelerate supports on-demand cache invalidation and plan-dependent limits on
+query duration and response size.
 
-Read [prisma-postgres-and-products.md](references/prisma-postgres-and-products.md)
-for provisioning, regions, backups, metrics, APIs, MCP, integrations, and
-Compute. Read [studio-and-tooling.md](references/studio-and-tooling.md) for
-command and UI behavior.
+Compute supports production apps, long-lived Bun processes, GitHub repository
+imports, branch apps and databases, preview URLs, and custom-domain TLS.
+Configure deployments with `prisma.compute.ts`; automate apps and deployments
+through `/v1/apps` and `/v1/deployments`.
+
+For Prisma Next package upgrades, replace direct `@prisma-next/*` dependencies
+with a database facade plus any extension packs you use, then regenerate the contract.
+The package switch preserves `contractHash`; renaming `extensionPacks` to
+`extensions` changes contract hashes and requires re-emission and re-anchoring
+of migrations. Bare hexadecimal hashes replace `sha256:` prefixes: the digest
+is preserved but `migrationHash` changes. Shared snapshot layout conversion
+separately verifies that each `migrationHash` is preserved.

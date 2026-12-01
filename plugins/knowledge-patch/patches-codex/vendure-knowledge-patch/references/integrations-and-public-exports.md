@@ -1,46 +1,77 @@
 # Integrations and Public Exports
 
-## Email generation and transport
+## Email transport and templates
 
-Email generators may be asynchronous. `SMTPTransportOptions` accepts
-pooled-SMTP settings.
+### Email transport and generation [^o]
 
-In 3.7, the email plugin moves from MJML 4 to 5 and nodemailer 6 to 9, so
-custom templates and transports need compatibility review.
+The email plugin supports asynchronous generators from 3.6.0, and 3.6.5 adds pooled SMTP settings to `SMTPTransportOptions`. When upgrading to 3.7.0, check custom MJML templates and Nodemailer transport settings against MJML v5 and Nodemailer v9.
 
-## Mollie integration
+## Payment providers and transitions
 
-MolliePlugin moves to the Payments API and requires
-`@mollie/api-client@4.3.3` for the 3.4 upgrade. It supports Klarna and a
-plugin-level `immediateCapture` override.
+### Mollie Payments API [^o]
 
-## Stripe integration
+For `MolliePlugin` in 3.4.0, install `@mollie/api-client@4.3.3` for the move to the Payments API. Version 3.5.3 allows overriding `immediateCapture` at plugin level.
 
-`StripeService` is publicly exported for custom payment flows.
+### Stripe payment extensions [^o]
 
-## Sentry integration
+The payments plugin exports `StripeService` from 3.4.0 for custom payment flows, and the Stripe handler passes metadata to `createPayment` from 3.3.8.
 
-The Sentry plugin moves to `@sentry/nestjs`, changing its configuration, and
-can capture logs. A missing DSN is logged rather than thrown.
+### Payment state transitions [^o]
 
-## GraphiQL package
+From 3.4.0, payment state transitions use the channel-specific context with the default channel as a fallback. The payments plugin accounts for `ArrangingAdditionalPayment` from 3.5.1.
 
-`@vendure/graphiql-plugin` is available as a standalone package.
+## GraphiQL configuration
 
-## Public core exports
+### GraphiQL plugin [^o]
 
-Core publicly exports:
+GraphiQL is available through the `@vendure/graphiql-plugin` package from 3.3.0.
 
-- `OrderableAsset`.
-- FSM utility functions.
-- The `Province` entity.
-- `ProvinceService`.
+### GraphiQL request origin [^n]
 
-## Direct dependencies and validation packages
+The GraphiQL page sends API requests to the server origin that served the page, independent of `apiOptions.hostname`. The plugin also honors a custom `route`.
 
-From 3.7, `@nestjs/terminus` is no longer supplied transitively. Custom health
-checks must declare it directly.
+## Tracing, telemetry, and Sentry
 
-The Dashboard supports Zod 4 and re-exports Zod from `@vendure/dashboard`.
+### Tracing and usage telemetry [^o]
 
-_Source batch: `official-changelog-2025-current`._
+Version 3.3.0 introduces `@vendure/telemetry-plugin` for tracing. Core adds anonymous usage telemetry in 3.6.0, covering strategy, integration, and feature adoption, with a v2 schema and heartbeat in 3.7.2.
+
+### Sentry plugin configuration [^o]
+
+Version 3.5.0 migrates `@vendure/sentry-plugin` to `@sentry/nestjs` and changes its configuration. It adds log capture and logs an error for a missing DSN while allowing startup to continue.
+
+## Public service exports
+
+### Province entity and service [^o]
+
+From 3.7.1, plugins can import `Province` and `ProvinceService` from `@vendure/core` for province data and operations.
+
+```ts
+import { Province, ProvinceService } from '@vendure/core'
+```
+
+### API key service export [^t]
+
+In 3.7.4, plugins can import `ApiKeyService` from `@vendure/core`.
+
+## MCP tools and authentication
+
+### MCP stock adjustments [^n]
+
+The MCP `adjust_stock` tool locks stock levels during the read and update, preventing concurrent calls from overwriting one another.
+
+### MCP asset uploads [^n]
+
+The MCP `upload_asset` tool publishes a `created` `AssetEvent`, so asset creation handlers also receive uploads from MCP clients.
+
+### MCP OAuth sessions [^n]
+
+The MCP plugin accepts OAuth bearer tokens on PostgreSQL with `UuidIdStrategy`. MCP sessions record the caller's API type.
+
+### MCP SDK numeric IDs [^n]
+
+With the auto-increment ID strategy, the MCP SDK's `idSchema` converts digit-only string IDs such as `"9"` to numbers before passing them to tools.
+
+[^o]: Source: `official-changelog-2025-current`. Versions are stated in the individual guidance.
+[^t]: Source: `2026-10-vendure-core-release-notes`. Version-specific guidance identifies 3.7.4 or 3.8.1 where supplied.
+[^n]: Source: `2026-11-vendure-core-release-notes` (3.8.2).

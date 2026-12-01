@@ -1,58 +1,85 @@
 # Forms, Validation, Persistent State, and Identity
 
-Batch attribution: `10.0-migration` and `10.0`.
+> **Version scope:** Guidance attributed to `2026-12-asp.net-core-documentation` comes from Microsoft’s ASP.NET Core in .NET 11 development notes; preview behavior may change. Other explicitly versioned batches retain their own scope.
 
-## Use Recursive Source-Generated Validation
+Items without an explicit batch attribution come from `2026-12-asp.net-core-documentation`.
 
-Register validation services, place the model in a C# file rather than a Razor file, and mark the root model with `[ValidatableType]`:
+## Identity redirects, time, and passkeys
 
-```csharp
-builder.Services.AddValidation();
+### Blazor Identity redirects without navigation exceptions (10.0)
 
-[ValidatableType]
-public sealed class Order
-{
-    [Required]
-    public string? Number { get; set; }
-}
-```
+When enabling `BlazorDisableThrowNavigationException` in an existing app with Individual Accounts, remove the fallback `InvalidOperationException` and the `[DoesNotReturn]` annotations from `IdentityRedirectManager`. Execution continues after `NavigateTo` during static SSR with this setting, which the .NET 10 template enables by default.
 
-This validates nested objects and collections without reflection. Apply `[SkipValidation]` to a property or type that should be excluded.
+### TimeProvider in ASP.NET Core Identity
 
-When the model lives in a different assembly, that assembly and the application must both call `AddValidation()` so the required generated validation metadata exists.
+Identity uses a DI-provided `TimeProvider` for time-sensitive operations including token expiration, lockout, and security stamp validation. In tests, register `services.AddSingleton<TimeProvider>(fakeTimeProvider);` before `AddIdentity` to control the clock.
 
-## Bind Empty Nullable Form Values
+### Passkey names from authenticators
 
-For a complex `[FromForm]` parameter, an empty string posted to a nullable value-type property binds as `null`. It no longer produces a parse failure. Tests that asserted the old failure should be updated to assert successful null binding.
+Identity assigns friendly passkey names for known authenticator AAGUIDs and redirects users of unknown authenticators to a rename page. Extend the mappings in the project's `PasskeyAuthenticators` dictionary.
 
-## Declare Prerendered State
+## Blazor form models and validation
 
-Components and services can mark state with `[PersistentState]` rather than using the more involved `PersistentComponentState` service pattern for every value persisted during prerendering.
+### Recursive Blazor form validation (10.0)
 
-Register `PersistentComponentStateSerializer<T>` when a state type requires serialization other than the default JSON representation.
+Register `builder.Services.AddValidation()`, declare the models in `.cs` files, and mark the root model with `[ValidatableType]` to validate nested objects and collections through `DataAnnotationsValidator`. If models live in a referenced project, expose a method there that calls `AddValidation()` on the app's service collection, then call that method as well as the app's own `AddValidation()`.
 
-`[PersistentState]` supports the following controls:
+### Blazor display names from model metadata
 
-- `AllowUpdates = true` updates state across enhanced-navigation refreshes.
-- `RestoreBehavior.SkipInitialValue` suppresses restoration during prerendering.
-- `RestoreBehavior.SkipLastSnapshot` suppresses restoration during reconnection.
-- `RegisterOnRestoring` provides imperative restoration control.
+Render a property label with `<DisplayName For="@(() => Model.ProductionDate)" />`. The component prefers `[Display]` (which supports localized resources), then `[DisplayName]`, then the property name.
 
-## Add Passkeys to an Existing App
+### Client-side validation in static Blazor forms
 
-Existing Blazor Web Apps can adopt passkey authentication through the dedicated migration path. Treat this as an Identity migration rather than assuming that updating package references alone modifies an existing account UI and data flow.
+Static SSR forms with `DataAnnotationsValidator` get browser-side validation by default, with or without enhanced forms.
 
-## Update Identity Redirects
+### Asynchronous Blazor form validation
 
-The current Blazor Web App template enables:
+`EditForm` awaits `AsyncValidationAttribute` and `IAsyncValidatableObject` rules through `DataAnnotationsValidator`. Custom validators register form work with `ValidationRequestedEventArgs.AddAsyncValidator` or field work with `EditContext.RegisterAsyncFieldValidator(field, token => CheckAsync(token))`, and can query `IsValidationPending` and `IsValidationFaulted` on the edit context.
 
-```xml
-<BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
-```
+## Minimal API validation
 
-When an older Individual Accounts app opts into this behavior during upgrade, edit `Components/Account/IdentityRedirectManager.cs`:
+### Minimal API validation of positional records (10.0)
 
-1. Remove the `InvalidOperationException` thrown by `RedirectTo`.
-2. Remove all five `[DoesNotReturn]` attributes.
+With `AddValidation()` enabled, Minimal APIs recognize validation attributes on positional record parameters, as in `public record Product([Required] string Name, [Range(1, 1000)] int Quantity);`. The validation resolver APIs are experimental, while `AddValidation()` and the built-in endpoint filter are stable.
 
-Leaving those declarations in place misrepresents control flow now that static SSR navigation no longer uses the navigation exception.
+### Minimal API validation across assemblies (10.0.0)
+
+Call `AddValidation()` from the assembly that defines the endpoints so the source generator can discover its validatable types. Chain `.DisableValidation()` on an endpoint to opt it out, or register an `IProblemDetailsService` to customize the validation error response.
+
+### Asynchronous Minimal API validation
+
+With `AddValidation()`, Minimal APIs await `AsyncValidationAttribute.IsValidAsync(object?, ValidationContext, CancellationToken)` and `IAsyncValidatableObject.ValidateAsync`, which returns `IAsyncEnumerable<ValidationResult>`. Implement the synchronous `IsValid` or `Validate` too, and have it throw explicitly for async-only rules. Validators can run concurrently within a member or across collection items.
+
+## Shared validation attributes and localization
+
+### Stable validation attributes
+
+`[ValidatableType]` and `[SkipValidation]` are no longer experimental. Remove `ASP0029` suppressions added for those attributes.
+
+### Localized model validation
+
+Call `AddLocalization()` and then `AddValidation()` to localize generated validation messages and display names for Minimal APIs and Blazor. The declaring type's resources supply `[Display(Name = "CustomerName")]` and explicit `ErrorMessage` keys. With no explicit message, the lookup goes from `{DeclaringType}_{MemberName}_{AttributeType}_Error` to `{DeclaringType}_{AttributeType}_Error` to `{AttributeType}_Error`. To use shared resources, configure `AddValidation(o => o.LocalizerProvider = (_, factory) => factory.Create(typeof(ValidationMessages)))`.
+
+## Persistent component and service state
+
+### Custom serializers for persistent component state (10.0)
+
+Register a serializer for the persisted property type, for example `builder.Services.AddSingleton<PersistentComponentStateSerializer<User>, CustomUserSerializer>();`. Blazor uses it for persistence and restoration of that type, with JSON as the fallback when no custom serializer is registered.
+
+### Persistent component state restoration (10.0)
+
+An interactive component loads incoming persistent state on initial load by default, and `[PersistentState(AllowUpdates = true)]` allows subsequent enhanced navigations to update the value. Set `RestoreBehavior = RestoreBehavior.SkipInitialValue` on the attribute to skip restoring the prerendered value, or use `RestoreBehavior.SkipLastSnapshot` to skip restoring the last snapshot on reconnection.
+
+### Declarative persistence for Blazor services (10.0.0)
+
+Mark public service properties with `[PersistentState]` and register the service type and render mode on the builder returned by `AddRazorComponents()`, for example with `RegisterPersistentService<CartState>(RenderMode.InteractiveServer)`.
+
+## Static rendering data and sessions
+
+### TempData in static Blazor rendering
+
+`AddRazorComponents()` makes one-time data available between static SSR requests, such as a flash message after a form redirect. Declare `[CascadingParameter] public ITempData? TempData { get; set; }` for the store or `[SupplyParameterFromTempData] public string? Message { get; set; }` for an individual value.
+
+### Session parameters in static Blazor rendering
+
+Register a distributed cache and `AddSession()`, then add `app.UseSession()` to the pipeline. Declare `[SupplyParameterFromSession(Name = "cart_id")] public string? CartId { get; set; }` to read and write a session value across requests. During streaming SSR, a session subscription or session-backed TempData causes the session cookie to be issued before streaming begins, even if the request writes no value.

@@ -1,135 +1,165 @@
 # Serialization, Runtime, and Arrow
 
-Use this reference for persisted frames and plans, Python compatibility, NumPy
-conversion, Arrow import/export, and protocol boundaries.
+## Serialization formats, credentials, and compatibility
 
-## Frame, lazy-plan, and expression serialization
+### Binary serialization by default
 
-### Distinguish serialization from JSON I/O
+`serialize()` and `deserialize()` on `DataFrame`, `LazyFrame`, and `Expr` now default to binary. Wrap in-memory binary output in `io.BytesIO` for deserialization, or pass `format="json"` on both calls to use JSON.
 
-Since `1.0-upgrade`, `LazyFrame`, `DataFrame`, and `Expr` serialization defaults
-to binary bytes. Use `BytesIO` for the default format or pass `format="json"`.
+_Attribution: `1.0`._
 
-```python
-from io import BytesIO
+### Python versions for serialized UDFs
 
-buf = BytesIO()
-df.serialize(buf)
-buf.seek(0)
-restored = pl.DataFrame.deserialize(buf)
-```
+Deserializing a Python UDF now checks the Python version. Use the same Python version when serializing and deserializing a plan containing a UDF.
 
-Serialized frames must be read with `DataFrame.deserialize`, not `pl.read_json`.
+_Attribution: `1.10.0`._
 
-### Treat row JSON as a separate format
+### Pickle payloads across Python versions
 
-Since `1.0-upgrade`, `DataFrame.write_json` writes only row-oriented JSON. The
-`row_oriented` and `pretty` arguments were removed. Use serialization APIs when
-the output is a Polars persistence artifact rather than a row-data interchange
-file.
+Polars now attempts to load pickle payloads created with a different Python version.
 
-### Reject incompatible DSL representations
+_Attribution: `1.20.0`._
 
-Since `1.30.0`, deserialization rejects a DSL representation incompatible with
-the reader. Persisted expressions and lazy plans are compatibility-sensitive;
-do not assume a representation can be loaded by an arbitrary reader.
+### Credentials in serialized plans
 
-### Serialize byte-backed lazy frames
+Polars omits credential-provider objects when serializing a lazy plan. Configure credentials in the environment that will execute the deserialized plan.
 
-In `py-1.43.2-rs-0.55.1-0.55.2`, lazy frames backed by in-memory bytes became
-serializable instead of failing because of their source representation.
+_Attribution: `1.20.0`._
 
-### Reattach credential providers
+### Incompatible serialized query plans
 
-Since `1.20.0`, credential-provider objects are excluded from serialization.
-Serialized objects and plans do not carry provider state; supply it again in the
-loading environment.
+Deserialization rejects incompatible serialized DSL representations. For upgrades, retain the query-building code so you can regenerate a lazy plan in the target version.
 
-## Python runtime compatibility
+_Attribution: `1.30.0`._
 
-### Respect the supported Python floor
+### Serialization of byte-backed scans
 
-Polars `1.10.0` supports Python 3.9 and newer. Python 3.13 is officially
-supported as of `1.20.0`.
+Lazy frames backed by in-memory bytes can be serialized. For example, `pl.scan_csv(b"id\n1\n").serialize()` serializes a lazy CSV scan created from bytes.
 
-### Detect incompatible serialized UDFs
+_Attribution: `py-1.43.2-rs-0.55.1-0.55.2`._
 
-Since `1.10.0`, UDF deserialization checks the Python version. A UDF produced by
-an incompatible Python runtime is rejected rather than silently accepted.
+## Arrow interchange and conversion
 
-### Load pickle payloads across Python versions
+### Dataframe interchange protocol
 
-Since `1.20.0`, Polars pickle payloads can be loaded across Python versions.
-This is distinct from serialized UDF compatibility, which still validates the
-runtime version.
+Polars deprecates its `__dataframe__` interchange integration. For Arrow table exchange, export with `df.to_arrow()` and import with `pl.from_arrow(table)`.
 
-### Preserve Python exception identity
+_Attribution: `1.40.0`._
 
-Since `1.30.0`, Python exceptions that cross Polars execution retain their
-original type and traceback. Catch specific application exceptions and use the
-preserved traceback for diagnosis.
+### Arrow stream import warning
+
+Passing an `ArrowStreamExportable` object to `pl.from_arrow` emits a `FutureWarning`.
+
+_Attribution: `py-1.43.2-rs-0.55.1-0.55.2`._
+
+### Arrow decimal conversion
+
+`pl.from_arrow` now imports Arrow decimals as Polars `Decimal` values and `pl.Config.activate_decimals` has been removed. Cast the result explicitly if downstream code expects `Float64`.
+
+_Attribution: `1.0-upgrade`._
+
+### Chunked Arrow structs
+
+Constructing a Series from a chunked Arrow struct preserves rows from every chunk.
+
+_Attribution: `1.10.0`._
+
+### Duplicate Arrow column names
+
+Converting a PyArrow table with duplicate column names raises `pl.exceptions.DuplicateError`. Give the Arrow columns unique names before calling `pl.from_arrow`.
+
+_Attribution: `1.20.0`._
+
+### Ordered Arrow dictionaries for Enum export
+
+Exporting `Enum` data to Arrow produces an ordered dictionary, exposing the category ordering to Arrow consumers.
+
+_Attribution: `1.41.0`._
+
+### Null Arrow maps
+
+Importing Arrow map arrays preserves null map entries and keeps them distinct from empty maps.
+
+_Attribution: `py-1.43.2-rs-0.55.1-0.55.2`._
+
+### Arrow C stream decimal input
+
+Arrow C stream imports support Decimal32, Decimal64, and Decimal256 inputs.
+
+_Attribution: `2026-11-pola-rs-polars-release-notes`._
 
 ## NumPy interoperability
 
-### Use standard `__array__` signatures
+### NumPy array conversion signature
 
-Since `1.41.0`, `DataFrame.__array__` and `Series.__array__` match NumPy's
-signature, so NumPy callers can pass the standard conversion arguments.
+`DataFrame.__array__` and `Series.__array__` now match NumPy's `__array__(dtype=None, copy=None)` signature.
 
-### Expect fixed-size arrays from two-dimensional NumPy input
+_Attribution: `1.41.0`._
 
-Since `1.0-upgrade`, constructing a `Series` from a two-dimensional NumPy array
-creates fixed-size Polars `Array` values rather than `List` values.
+### NumPy masked arrays
 
-## Arrow imports
+NumPy conversion accepts `numpy.ma.MaskedArray` inputs, and `to_numpy` can return a masked array. This preserves missingness in a separate mask for NumPy consumers.
 
-### Preserve decimal dtype
+_Attribution: `2026-10-pola-rs-polars-release-notes`._
 
-Since `1.0-upgrade`, `pl.from_arrow` imports Arrow decimal arrays as Polars
-`Decimal` rather than `Float64`. Decimal support is always available, and
-`Config.activate_decimals` was removed.
+## Python runtime and package dependencies
 
-### Consume all chunks of Arrow structs
+### Python version requirement
 
-Since `1.10.0`, constructing a `Series` from a chunked Arrow struct consumes
-every chunk instead of omitting chunks after the first.
+Python 3.9 is the minimum version for installing Polars 1.10.0.
 
-### Reject duplicate table columns
+_Attribution: `1.10.0`._
 
-Since `1.20.0`, constructing from a PyArrow table with duplicate column names
-raises `DuplicateError`.
+### Python 3.13 support
 
-### Preserve Arrow map nulls
+Polars 1.20.0 officially supports Python 3.13.
 
-In `py-1.43.2-rs-0.55.1-0.55.2`, importing Arrow map arrays preserves their
-null values instead of losing them during conversion.
+_Attribution: `1.20.0`._
 
-### Account for Arrow stream conversion changes
+### Python version support
 
-In `py-1.43.2-rs-0.55.1-0.55.2`, `from_arrow` emits `FutureWarning` when its
-input implements `ArrowStreamExportable`. Treat that path as pending change and
-surface or test the warning where the conversion boundary matters.
+Polars 2.1 drops support for Python 3.10. Use Python 3.11 or later when upgrading.
 
-## Arrow exports
+_Attribution: `2026-10-pola-rs-polars-release-notes`._
 
-### Export Enum values as ordered dictionaries
+### Free-threaded Python wheels
 
-Since `1.41.0`, exporting Enum data to Arrow produces an ordered dictionary,
-preserving the Enum ordering marker for Arrow consumers.
+Free-threaded wheels use the stable ABI. This release has no Python 3.15t wheels.
 
-## Dataframe interchange protocol
+_Attribution: `2026-11-pola-rs-polars-release-notes`._
 
-Since `1.40.0`, Polars dataframe interchange protocol integration is
-deprecated. Treat integrations that currently depend on it as transitional.
+### Installation extras
 
-## Boundary checklist
+Update dependency specifications from `fastexcel`, `gevent`, and `matplotlib` to `calamine`, `async`, and `graph`, respectively.
 
-- Match `serialize` with `deserialize`; do not substitute a row JSON reader.
-- Treat DSL plans and UDFs as compatibility-sensitive even when ordinary pickle
-  payloads cross Python versions.
-- Recreate credentials and other runtime-only provider state after loading.
-- Reject duplicate Arrow names before relying on positional identity.
-- Check decimal, Enum ordering, fixed-size array, and map-null semantics at Arrow
-  boundaries.
-- Do not build new long-lived integrations around the deprecated dataframe
-  interchange protocol.
+```sh
+pip install 'polars[calamine,async,graph]'
+```
+
+_Attribution: `1.0`._
+
+### Nanook package rename
+
+The remote execution package is now `polars-nanook`. Update dependency specifications that use the deprecated `polars-cloud` package.
+
+_Attribution: `2026-11-pola-rs-polars-release-notes`._
+
+## Python exceptions and Rust expression plugins
+
+### Python exception propagation
+
+Polars preserves the original type and traceback when propagating a Python exception. Code that calls a query with a Python callback can catch the exception type raised by that callback.
+
+_Attribution: `1.30.0`._
+
+### Deterministic expression plugins
+
+Deterministic expression plugins can opt into common-subexpression and common-subplan elimination. Opt in when repeated calls can be reused without changing results or side effects.
+
+_Attribution: `2026-10-pola-rs-polars-release-notes`._
+
+### Rust expression plugin inputs
+
+Rust expression plugins can take a slice of columns (`&[Column]`) as their input signature.
+
+_Attribution: `2026-11-pola-rs-polars-release-notes`._

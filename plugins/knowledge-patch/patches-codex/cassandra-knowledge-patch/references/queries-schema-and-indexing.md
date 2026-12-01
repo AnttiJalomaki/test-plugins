@@ -1,142 +1,120 @@
 # Queries, Schema, and Indexing
 
-Use this reference for query correctness, schema rendering and compatibility,
-SAI, legacy secondary indexes, row filtering, and clustering order.
+## Schema definitions and type compatibility
 
-## CQL schema and query semantics
+### Descending UDT and vector clustering keys
 
-### Read partitions after column deletion (since 5.0.3)
+(5.0.3)
 
-Reading a partition whose column was deleted no longer fails with
-`IndexOutOfBoundsException`. Regression tests should retain the delete-then-read
-sequence when applications depend on it.
+User-defined types and vectors can be clustering columns with `DESC` ordering. In an existing keyspace, for example:
 
-### Use descending UDT and vector keys (since 5.0.3)
+```sql
+CREATE TYPE location (latitude double, longitude double);
 
-Frozen UDTs and vectors can be clustering keys ordered with `DESC`.
-
-```cql
-CREATE TYPE coordinates (x int, y int);
-CREATE TABLE samples (
-    sensor_id uuid,
-    position frozen<coordinates>,
+CREATE TABLE observations (
+    device_id int,
+    position frozen<location>,
     embedding vector<float, 3>,
-    PRIMARY KEY (sensor_id, position, embedding)
+    PRIMARY KEY (device_id, position, embedding)
 ) WITH CLUSTERING ORDER BY (position DESC, embedding DESC);
 ```
 
-### Render UDTs in snapshot schema CQL (since 5.0.3)
+### Materialized views in table descriptions
 
-Snapshot-generated schema CQL includes definitions for UDTs used as reverse
-clustering columns. Restore tooling should execute those definitions before the
-dependent table statement.
+(5.0.4)
 
-### Include views in `DESCRIBE TABLE` (since 5.0.4)
+`DESCRIBE TABLE` includes the definitions of materialized views based on the table.
 
-`DESCRIBE TABLE` includes the table's materialized views. Schema capture tools
-must avoid separately appending the same view definitions a second time.
+### Table-name length validation
 
-### Compute descending extrema correctly (since 5.0.4)
+(5.0.6)
 
-The built-in `min` and `max` functions return correct results for clustering
-columns ordered descending. Do not invert their results as a client-side
-workaround.
+Cassandra rejects table names that are too long to fit in the corresponding filenames.
 
-### Restrict `BytesType` compatibility (since 5.0.7)
+### Scalar-only `BytesType` compatibility
 
-`BytesType` is compatible only with scalar types. Schema evolution and schema
-inspection tools must reject compatibility with non-scalar types.
+(5.0.7)
 
-## Filtering and reconciliation
+`BytesType` (CQL `blob`) is considered compatible only with scalar types.
 
-### Keep unresolved static rows in RFP (since 5.0.4)
+## Query result resolution
 
-Replica filtering protection does not apply its fetch limit while a static row
-remains unresolved. This prevents the row from being prematurely excluded from
-distributed reconciliation.
+### Aggregates on descending clustering columns
 
-### Evaluate numeric range intersections (since 5.0.5)
+(5.0.4)
 
-`RowFilter.isMutableIntersection()` evaluates numeric ranges on one column
-correctly. Planning or extension code can use its result without compensating
-for the former same-column range error.
+The `min` and `max` aggregates return the correct extrema for clustering columns declared with `DESC` ordering.
 
-## Index selection and accepted values
+### Fetch limits for unresolved static rows
 
-### Prefer a legacy index when it coexists with SAI (since 5.0.4)
+(5.0.4)
 
-If one column has both a legacy secondary index and SAI, Cassandra prioritizes
-the legacy secondary index. Query plans and performance tests must account for
-that choice.
+Replica filtering protection can fetch beyond the query's row limit when resolving a static row.
 
-### Reject invalid empty values (since 5.0.4)
+## Index selection and values
 
-Indexes do not accept empty values for non-literal types or other types that
-forbid empty values. Validate such values before indexing rather than expecting
-the index to store them.
+### Legacy secondary index precedence
 
-### Notify indexes about fully expired rows (since 5.0.6)
+(5.0.4)
 
-During compaction, secondary index implementations receive notifications for
-rows in fully expired SSTables. Custom index implementations should handle the
-callback consistently with other row-removal paths.
+When a column has both a legacy secondary index (2i) and a Storage-Attached Indexing (SAI) index, Cassandra gives the legacy index priority.
 
-## SAI query correctness
+### Empty values in indexes
 
-### Preserve intersection consistency (since 5.0.4)
+(5.0.4)
 
-SAI intersection queries avoid consistency violations involving repaired index
-matches and matches on multiple non-indexed columns. Remove client-side query
-splitting that existed only to avoid those cases.
+Indexing skips empty values for non-literal types and for types that disallow empty values.
 
-### Query composite map filters (since 5.0.5)
+## SAI query correctness and component validation
 
-Multi-column SAI queries work when a non-indexed column is a composite that
-contains a map. The filter no longer fails merely because of that structure.
+### SAI intersection queries over repaired data
 
-### Query static columns on one node (since 5.0.5)
+(5.0.4)
 
-Single-node SAI queries involving static columns return correct results. Keep
-static and regular column expectations distinct in result validation.
+SAI fixes a consistency issue in intersection queries that combine repaired index matches with matches on multiple non-indexed columns.
 
-### Execute ANN in score order (since 5.0.7)
+### SAI queries with non-indexed composite columns containing maps
 
-SAI approximate-nearest-neighbor queries use score-ordered iterators. This
-corrects result execution and improves query speed; do not re-sort a truncated
-result set as a substitute for server-side score ordering.
+(5.0.5)
 
-### Reconcile distributed static tombstones (since 5.0.9)
+SAI queries now handle tables with multiple columns where a non-indexed composite column contains a map.
 
-For SAI queries on static columns, range tombstones are sent to the coordinator
-so deleted ranges can be reconciled. Distributed tests should cover deletion
-and replica divergence, not only single-node reads.
+### Range tombstones in SAI queries on static columns
 
-## SAI lifecycle and storage integration
+(5.0.9)
 
-### Mark indexes queryable after restart (since 5.0.5)
+Replicas send range tombstones to the coordinator for SAI queries on static columns, so the coordinator can account for range deletions when reconciling results.
 
-Already-built SAI indexes no longer have a gap between the node being marked
-`UP` and the indexes becoming queryable. Clients need not delay solely to cover
-that former state transition.
+### SAI component checksum validation
 
-### Mark state after repair flushes (since 5.0.5)
+(5.0.9)
 
-When repair flushes a partial partition or row modification, SAI marks the index
-as non-empty. Index state therefore reflects repair-produced data.
+Checksum validation accounts for segment boundaries when checking Storage-Attached Indexing (SAI) components.
 
-### Flush segments at writer switches (since 5.0.6)
+## Index availability, state, and metrics
 
-Switching the current SSTable writer flushes the active SAI segment builder.
-Index segment state is not left pending across the writer boundary.
+### SAI availability after restart
 
-### Force the optimized status format (since 5.0.7)
+(5.0.5)
 
-`IndexStatusManager` can be forced to use the optimized index-status format
-when automatic selection is undesirable. Apply the override consistently
-across nodes that exchange or consume index status.
+Already-built SAI indexes are queryable by the time a restarted node is marked `UP`.
 
-### Validate checksums per segment (since 5.0.9)
+### Forcing the optimized index status format
 
-SAI component checksum validation operates per segment. Segmented index
-components are checked against their own checksum boundaries rather than a
-whole-component assumption.
+(5.0.7)
+
+Cassandra can be configured to make `IndexStatusManager` always use the optimized index status format.
+
+### SAI metrics in `nodetool tablestats`
+
+(5.0.3)
+
+Run `nodetool tablestats` to see selected Storage-Attached Indexing (SAI) state and query-performance metrics alongside table statistics.
+
+## Prepared-statement invalidation
+
+### Prepared-statement invalidation through JMX
+
+(5.0.6)
+
+Invoke `dropPreparedStatements` on the `StorageService` MBean to invalidate prepared statements on the node.

@@ -1,85 +1,67 @@
 # Linux Kernel TLS
 
-## Contents
+## Transmit records and offload
 
-- [Transmit record construction](#transmit-record-construction)
-- [Receive semantics and errors](#receive-semantics-and-errors)
-- [Non-application record types](#non-application-record-types)
-- [TLS 1.3 key updates](#tls-13-key-updates)
-- [Zero-copy and receive optimizations](#zero-copy-and-receive-optimizations)
-- [Record-size limits](#record-size-limits)
-- [Observability](#observability)
+### Transmit record boundaries and allocation failure
 
-## Transmit record construction
+A `send()` normally closes the record, while `MSG_MORE` holds plaintext until a send without the flag or until the record fills. An `ENOMEM` failure rejects the entire call and preserves data buffered by earlier `MSG_MORE` calls.
 
-### Preserve record boundaries with `MSG_MORE`
+### Outgoing plaintext record limit
 
-After installing `TLS_TX`, each `send()` ends a TLS record unless it passes `MSG_MORE`. Data accumulated by calls with `MSG_MORE` is emitted when a later call omits the flag or the maximum record size is reached. `sendfile()` uses records of up to 2^14 bytes.
+Use `TLS_TX_MAX_PAYLOAD_LEN` to enforce the peer's advertised `record_size_limit` on outgoing plaintext fragments. For TLS 1.2 use `record_size_limit` (valid option range 64–16384 bytes), and for TLS 1.3 use `record_size_limit - 1` (63–16384 bytes) to allow for the inner content-type byte.
 
-The kernel reserves the encrypted output buffer during `send()`. If allocation cannot proceed, the call blocks for memory or fails wholly with `ENOMEM`; it does not partially accept that call's data. Data queued by an earlier `MSG_MORE` call remains queued after the failure.
+### Zero-copy file transmission with device offload
 
-## Receive semantics and errors
+With NIC offload, `TLS_TX_ZEROCOPY_RO` lets `sendfile()` transmit file data without a kernel copy. Keep the submitted file bytes immutable until transmission completes to preserve TLS authentication across TCP retransmissions.
 
-### Wait for complete records
+## Receive records and control messages
 
-`TLS_RX` waits for a complete record before decrypting. If the destination buffer is smaller than the record, the kernel decrypts into a kernel buffer and copies out the requested part rather than treating the buffer size as a protocol error.
+### Receive error codes
 
-### Distinguish receive failures
+The kernel waits for a complete TLS record before decrypting it. A read fails with `EINVAL` for a TLS version mismatch, `EMSGSIZE` for an oversized record, or `EBADMSG` for other decryption failures.
 
-- `EINVAL` means the record's TLS version differs from the configured version.
-- `EMSGSIZE` means the record is oversized.
-- `EBADMSG` covers other decryption failures.
+### Receiving TLS control records
 
-Use these codes to separate configuration mismatch, record framing, and authentication failures.
-
-## Non-application record types
-
-### Send record types through ancillary data
-
-Send a non-application record as plaintext through `sendmsg()` and attach a one-byte record type using a `SOL_TLS` / `TLS_SET_RECORD_TYPE` control message. The kernel encrypts the payload.
+Use `recvmsg()` with ancillary buffer space for the one-byte type in a `SOL_TLS` / `TLS_GET_RECORD_TYPE` message. A control record causes an error without an ancillary buffer, and a single receive returns bytes of only one record type.
 
 ```c
-cmsg->cmsg_level = SOL_TLS;
-cmsg->cmsg_type = TLS_SET_RECORD_TYPE;
-cmsg->cmsg_len = CMSG_LEN(sizeof(unsigned char));
-*(unsigned char *)CMSG_DATA(cmsg) = 21; /* alert */
+#include <linux/tls.h>
+#include <sys/socket.h>
+
+ssize_t recv_tls_record_data(int fd, void *buf, size_t len, unsigned char *type)
+{
+    _Alignas(struct cmsghdr) unsigned char control[CMSG_SPACE(sizeof(*type))];
+    struct iovec iov = { .iov_base = buf, .iov_len = len };
+    struct msghdr msg = {
+        .msg_iov = &iov,
+        .msg_iovlen = 1,
+        .msg_control = control,
+        .msg_controllen = sizeof(control),
+    };
+
+    ssize_t n = recvmsg(fd, &msg, 0);
+    if (n > 0) {
+        *type = 23; /* Application data */
+        struct cmsghdr *cmsg = CMSG_FIRSTHDR(&msg);
+        if (cmsg && cmsg->cmsg_level == SOL_TLS &&
+            cmsg->cmsg_type == TLS_GET_RECORD_TYPE) {
+            *type = *CMSG_DATA(cmsg);
+        }
+    }
+    return n;
+}
 ```
 
-### Receive record types through ancillary data
+### Direct receive with trusted TLS 1.3 peers
 
-`recvmsg()` reports the type through `SOL_TLS` / `TLS_GET_RECORD_TYPE` and never combines different record types in one return. Supply a control buffer whenever a control record can arrive. Application-data records can still be read without a control buffer.
+Use `TLS_RX_EXPECT_NO_PAD` to enable direct decryption into application buffers with trusted TLS 1.3 peers. A padded or control record triggers a second decryption into a kernel buffer and increments `TlsDecryptRetry` (`TlsRxNoPadViolation` counts retries on application records only).
 
-## TLS 1.3 key updates
+## Key updates and observability
 
-### Hand new traffic keys to the kernel
+### TLS 1.3 key-update handoff
 
-Install new TLS 1.3 traffic keys by applying `TLS_TX` or `TLS_RX` again without changing the configured version or cipher.
+Install new crypto state after a TLS 1.3 KeyUpdate with `setsockopt()` at `SOL_TLS`, retaining the existing version and cipher and preventing key/nonce reuse in userspace. Set `TLS_TX` after sending KeyUpdate and before the next outgoing record, and set `TLS_RX` after reading a peer KeyUpdate to clear `EKEYEXPIRED` on reads and restore `poll()` read readiness.
 
-After receiving KeyUpdate, the kernel pauses decryption until userspace installs the new RX key. Intervening reads fail with `EKEYEXPIRED`, and `poll()` does not report a read event. TX is not paused. Prevent key or nonce reuse in userspace because the kernel does not detect it.
+### Per-namespace kTLS counters
 
-## Zero-copy and receive optimizations
-
-### Keep zero-copy source data immutable
-
-`TLS_TX_ZEROCOPY_RO` lets device-offloaded `sendfile()` data reach the NIC without an in-kernel copy. Keep submitted bytes unchanged until transmission completes. Mutation can make the original transmission differ from a retransmission and cause the peer to reject record authentication.
-
-### Enable no-padding receive only for trusted peers
-
-For TLS 1.3, `TLS_RX_EXPECT_NO_PAD` allows direct decryption into userspace when the sender is expected not to pad records. Enable it only for a trusted peer. A padded or non-data record must be decrypted again into a kernel buffer, doubling work. Retries increment `TlsDecryptRetry`; data-record violations also increment `TlsRxNoPadViolation`.
-
-## Record-size limits
-
-### Set the outgoing plaintext cap correctly
-
-`TLS_TX_MAX_PAYLOAD_LEN` caps every outgoing plaintext fragment and can implement the TLS Record Size Limit extension.
-
-- For TLS 1.2, set it to the negotiated record-size limit; valid values are 64–16384.
-- For TLS 1.3, set it to `record_size_limit - 1` because the negotiated limit includes the ContentType byte; valid values are 63–16384.
-
-## Observability
-
-### Inspect socket and namespace state
-
-Read per-socket optimization state through `getsockopt()` and socket diagnostics such as `ss`. Read per-network-namespace counters from `/proc/net/tls_stat`.
-
-The counters distinguish current and cumulative software and device sessions, decryption failures and retries, device RX resynchronizations, successful and failed TX/RX rekeys, and received KeyUpdate messages that require a new RX key.
+Read `/proc/net/tls_stat` in the socket's network namespace, where `TlsCurrTxDevice` counts active device-offloaded transmit sessions and `TlsTxDevice` counts all such sessions opened. For key updates, `TlsTxRekeyOk` and `TlsRxRekeyOk` count successes, `TlsTxRekeyError` and `TlsRxRekeyError` count failures, and `TlsRxRekeyReceived` counts peer KeyUpdate messages that require a new receive key.

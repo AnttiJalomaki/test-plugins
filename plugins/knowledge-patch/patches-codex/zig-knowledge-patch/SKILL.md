@@ -1,209 +1,227 @@
 ---
 name: zig-knowledge-patch
 description: Zig
-version: "0.15.1"
+version: "0.17.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Zig Knowledge Patch
+# Zig knowledge patch
 
-Use this patch before writing or migrating Zig code in the covered range. Check the
-reference for the subsystem being changed; many old names were removed rather than
-soft-deprecated.
+Load this skill when migrating Zig code, standard-library APIs, build scripts,
+packages, or target configuration, or when using the tooling described below.
+Use the topic references for complete guidance, examples, and batch attributions.
 
 ## Reference index
 
 | Reference | Topics |
-|---|---|
-| [Language and builtins](references/language-and-builtins.md) | Removed syntax, switches, literals, reflection, atomics, pointers, assembly, type-system rules |
-| [Memory and containers](references/memory-and-containers.md) | Allocators, page size, `ArrayList`, queues, linked lists, fixed-capacity and ring buffers |
-| [I/O, formatting, compression, and networking](references/io-format-networking.md) | `std.Io`, file interfaces, formatting, flate, HTTP, TLS |
-| [Standard library and processes](references/stdlib-and-processes.md) | CRC, string maps, process children, progress, POSIX, ZON, renamed and removed APIs |
-| [Build, packages, and tools](references/build-packages-and-tools.md) | Build graph APIs, `LazyPath`, modules, packages, watch/fuzz workflows, CLI changes |
-| [Targets, platform, and toolchain](references/targets-platform-toolchain.md) | Target triples, OS floors, calling conventions, C interop, backends, sanitizers, libc, SPIR-V |
+| --- | --- |
+| [Language and builtins](references/language-and-builtins.md) | Mixins, removed keywords and builtins, atomics, calling conventions, assembly, switches, vectors, casts, comptime rules, type identity, reflection |
+| [I/O, formatting, and networking](references/io-format-networking.md) | Buffered interfaces, file I/O, stream wrappers, custom formatting, specifiers, flate, HTTP, TLS |
+| [Memory and containers](references/memory-and-containers.md) | Allocators, relocation, page sizes, fixed-capacity lists, hash maps, intrusive lists, removed buffers, string maps, priority queues |
+| [Standard library and processes](references/stdlib-and-processes.md) | ZON, CRC, Unicode, platform C declarations, process progress, status, child output |
+| [Build, packages, and tools](references/build-packages-and-tools.md) | Initialization, package fingerprints, dependencies, installation, build steps, watch mode, web interface, incremental builds, IDE protocol, tests, objcopy, color |
+| [Targets, platform, and toolchain](references/targets-platform-toolchain.md) | OS minimums, target triples, libc, compiler backends, frame pointers, sanitizers, linker scripts |
 
-## Breaking language removals
+## Breaking changes and deprecations
 
-### Remove `usingnamespace`, `async`, and `await`
+### Removed language constructs and changed declarations
 
-Zig 0.15.1 removes `usingnamespace`, the `async` and `await` keywords, and
-`@frameSize`. Replace namespace injection with explicit declarations. Represent an
-unsupported API as `void`/`{}` or a declaration that conditionally emits
-`@compileError`; replace mixins with a named zero-bit field and
-`@fieldParentPtr`. Async I/O is provided through library interfaces instead of the
-removed language feature.
+- Delete field-level `align(...)` attributes from packed unions; the compiler
+  rejects them. Removal of `async` and `await` also removes `@frameSize`.
+- For a namespaced mixin, embed `counter: CounterMixin(Foo) = .{}` and call
+  `foo.counter.increment()`. Recover the containing object with
+  `const parent: *Foo = @alignCast(@fieldParentPtr("counter", self));`.
+- For conditionally present declarations, use a `void` fallback such as
+  `pub const foo = if (have_foo) 123 else {};` and check
+  `@TypeOf(api.foo) != void` in place of `@hasDecl`.
+- Replace `@setCold(true)` with `@branchHint(.cold)` as the first statement of
+  the hinted function or conditional block. A comptime-dependent function hint
+  passes its condition in the argument: `@branchHint(if (fallback) .cold else .none);`.
+- `@fence` was removed. For a sequentially consistent store/load barrier, give
+  all participating stores and loads `.seq_cst` order. For reference counting,
+  use `refs.fetchSub(1, .acq_rel)` and destroy when the old count is 1, or use a
+  `.release` decrement followed by a `.acquire` load on the last-reference path.
+- `std.builtin.CallingConvention` is a tagged union; `.c` resolves to the target's
+  default C convention. Replace `@setAlignStack` with a convention specifying
+  caller-guaranteed stack alignment in bytes, such as `.withStackAlign(.c, 4)`.
+- Inline assembly clobbers use a struct literal with boolean register fields.
+  Run `zig fmt` to migrate legacy string clobber lists.
 
-```zig
-const have_feature = true;
-pub const feature = if (have_feature)
-    123
-else
-    @compileError("feature is unavailable");
-```
+### Comptime and reflection constraints
 
-### Replace removed atomics and branch annotations
+An operator that can cause Illegal Behavior rejects an `undefined` operand at
+comptime and causes Illegal Behavior at runtime, including checked integer
+addition such as `0 + value` when `value: u32` is undefined.
 
-`@fence` is gone in 0.14.0. Put the required ordering on the relevant atomic
-operation: for example, turn release decrement plus acquire fence into an
-`.acq_rel` decrement. Cross-variable sequential consistency requires `.seq_cst`
-on all related operations or an explicit atomic read-modify-write barrier.
+A comptime integer coerced to a float must be exactly representable. A float
+literal such as `const approx: f32 = 123_456_789.0;` allows rounding.
+`@memcpy` requires in-memory-compatible element types even at comptime and
+rejects aliasing comptime arguments; use an element-wise loop for conversion.
 
-`@branchHint` replaces `@setCold`. It must be the first statement of the affected
-conditional block or function and accepts `.likely`, `.unlikely`, `.cold`,
-`.unpredictable`, or `.none`.
+When constructing type metadata, use `sentinel_ptr` for arrays and pointers and
+`default_value_ptr` for struct fields. Read typed optionals with `sentinel()`
+and `defaultValue()`.
 
-```zig
-if (unlikely_condition) {
-    @branchHint(.unlikely);
-    handleSlowPath();
-}
-```
+### Buffered I/O and removed wrappers
 
-### Update reflection and export code
-
-`std.builtin.Type` and `Pointer.Size` tags are lowercase; keyword tags are quoted,
-for example `.int`, `.pointer`, `.one`, `.@"struct"`, and `.@"enum"`. Opaque
-reflection fields became `default_value_ptr` and `sentinel_ptr`; prefer typed
-accessors such as `StructField.defaultValue()` and `Pointer.sentinel()`.
-
-`@export` takes a pointer in 0.14.0:
-
-```zig
-const value: u32 = 123;
-comptime { @export(&value, .{ .name = "exported_value" }); }
-```
-
-Use `@FieldType(Container, "field")` instead of `std.meta.FieldType`.
-
-## Allocators and containers
-
-### Treat `ArrayList` as allocator-explicit
-
-The 0.14.0 transition deprecated managed containers in favor of unmanaged forms.
-In 0.15.1, `std.ArrayList` itself is unmanaged: initialize with `.empty` or static
-storage and pass the allocator to allocating operations and `deinit`. Use
-`std.array_list.Managed` only when allocator-owning behavior is required.
+The caller supplies the buffer for `std.Io.Reader` and `std.Io.Writer`; the
+implementation sets its minimum size. `reader.takeDelimiterExclusive('\n')`
+can report `error.StreamTooLong` when a line exceeds the buffer or
+`error.ReadFailed` when the implementation holds the underlying error details.
 
 ```zig
-var values: std.ArrayList(u8) = .empty;
-defer values.deinit(allocator);
-try values.append(allocator, 42);
+var adapter = old_writer.adaptToNewApi(&.{});
+const writer: *std.Io.Writer = &adapter.new_interface;
+try writer.print("{s}", .{"example"});
 ```
 
-The aligned managed spelling is `std.array_list.AlignedManaged`. Keep
-allocator-free calls such as `appendAssumeCapacity` allocator-free.
+The interfaces replace `std.io.GenericReader`, `GenericWriter`, `AnyReader`,
+and `AnyWriter`, incorporating `BufferedReader` and `BufferedWriter` buffering.
+For removed `CountingWriter`, use `std.Io.Writer.Discarding` and its count,
+`std.Io.Writer.Allocating` and its accumulated length, or `std.Io.Writer.fixed`
+and its `end` position, depending on where the bytes go.
 
-### Select current allocators
+Use `std.fs.File.Reader` and `Writer` for operations that previously sought on
+a raw handle or used `std.io.SeekableStream`; replace `std.posix.sendfile` with
+`File.Reader.sendFile`. `Dir.atomicFile` takes `write_buffer` and gives a
+`File.Writer`, which also replaces `File.writeFileAll` and `File.writeFileAllUnseekable`.
 
-`std.heap.DebugAllocator(options)` replaces `GeneralPurposeAllocator` and starts
-from `.init`. `std.heap.smp_allocator` is the fast process-wide allocator intended
-for multithreaded `ReleaseFast` programs.
+### Containers, allocation, and page sizes
 
-```zig
-var debug_allocator: std.heap.DebugAllocator(.{}) = .init;
-defer _ = debug_allocator.deinit();
-const allocator = debug_allocator.allocator();
-```
+- Replace `std.BoundedArray` with `std.ArrayList(T).initBuffer` and `Bounded`
+  methods. Capacity exhaustion is reported without allocating; backing storage
+  must outlive the list's use.
+- Replace deprecated managed `std.ArrayHashMap` with `std.ArrayHashMapUnmanaged`
+  and pass the allocator to methods that need it. Replace `popOrNull` with `pop`
+  on containers that used the old name for optional removal.
+- Initialize empty unmanaged lists and hash maps with `.empty` instead of their
+  deprecated field defaults.
+- Replace `std.DoublyLinkedList(T).Node` with an embedded `std.DoublyLinkedList.Node`;
+  recover its container with `const item: *Item = @fieldParentPtr("node", node);`.
+- `std.fifo.LinearFifo` and `std.RingBuffer` were removed. Use `std.Io.Reader`
+  or `std.Io.Writer` for buffered byte-stream use cases.
 
-Allocator vtables now include `remap`, which may return relocated storage;
-`resize` still promises not to relocate. Alignment parameters use
-`std.mem.Alignment`, not `u8`.
+Initialize the renamed allocator with `var gpa: std.heap.DebugAllocator(.{}) = .init;`,
+use `gpa.allocator()`, and call `gpa.deinit()` when finished.
+`std.heap.smp_allocator` is a process-wide multithreaded release allocator.
+Custom allocator vtables take `std.mem.Alignment` instead of `u8` and must
+provide `remap`. Success returns the resized allocation's possibly relocated
+pointer; `null` leaves allocation, copying, and freeing to the caller.
+Keep `resize` for in-place changes.
 
-## Concrete I/O interfaces
+Replace `std.mem.page_size` with `std.heap.pageSize()` for actual page-size
+calculations. Use `std.heap.page_size_min` for comptime pointer alignment,
+such as an `mmap` result, and `std.heap.page_size_max` for a comptime upper bound.
 
-### Migrate readers and writers
+### HTTP response ownership and flate
 
-Zig 0.15.1 replaces generic `std.io` stream types with non-generic
-`std.Io.Reader` and `std.Io.Writer`. Their buffers are caller-owned and live in
-the concrete interface. Old writers can temporarily bridge with
-`old_writer.adaptToNewApi(&.{})`.
+For an HTTP GET, use `request`, `sendBodiless`, and `receiveHead`. Read or copy
+needed `response.head` strings before `response.reader(buffer)` invalidates them.
+`std.http.Server.init` takes input and output interfaces, and
+`std.crypto.tls.Client` depends on those interfaces instead of file or network types.
 
-```zig
-var buffer: [1024]u8 = undefined;
-var file_writer = std.fs.File.stdout().writer(&buffer);
-const stdout: *std.Io.Writer = &file_writer.interface;
-try stdout.print("{s}\n", .{"hello"});
-try stdout.flush();
-```
+`std.compress.flate.Decompress` takes an explicit container and buffer and
+leaves checksum calculation to the caller. Standard-library flate compression
+was removed.
 
-Use `File.Reader` and `File.Writer` for seeking, position tracking, file transfer,
-and streaming versus positional access. `posix.sendfile` is replaced by
-`File.Reader.sendFile`.
+### Target and compiler compatibility
 
-### Make custom formatting explicit
+The standard library and compiler require at least DragonFly BSD 6.0,
+FreeBSD 14.0, Linux 5.10, NetBSD 10.1, OpenBSD 7.6, macOS 13.0, Solaris 11,
+or Windows 10 on the respective platforms.
+See the target reference for Windows and musl target-triple migrations.
 
-Use `{f}` to invoke a value's `format` method and `{any}` to bypass it. The method
-now accepts only the value and `*std.Io.Writer`, returning
-`std.Io.Writer.Error!void`.
+Debug builds for x86-64 default to the self-hosted backend except on NetBSD,
+OpenBSD, and Windows. Select LLVM with `-fllvm` or compile-step `.use_llvm = true`.
+Some previously supported `zig objcopy` operations return an `unimplemented` error.
 
-```zig
-pub fn format(value: Value, writer: *std.Io.Writer) std.Io.Writer.Error!void {
-    try writer.print("{d}", .{value.number});
-}
-```
+## Frequently used features and workflows
 
-## Build-system migrations
+### Formatting
 
-### Create artifacts from modules
+Custom `format` methods receive `*std.Io.Writer` and return `std.Io.Writer.Error!void`.
+For per-call state, return `std.fmt.Alt(Context, Context.render)` with `.data`
+initialized to the context and print it with `{f}`.
 
-`addExecutable`, `addTest`, and related APIs take `root_module`. Create a reusable
-module with `b.createModule(...)` rather than passing `root_source_file`, `target`,
-and `optimize` directly to each artifact.
+| Specifier | Use |
+| --- | --- |
+| `{t}` | Tag or error names |
+| `{b64}` | Standard base64 |
+| `{x}`, `{X}` | Slice hex |
+| `{B}`, `{Bi}` | Byte sizes |
+| `{D}` | Durations |
 
-Build APIs for header installation and removal increasingly require `LazyPath`.
-For a configured relative removal path use `.{ .cwd_relative = path }`.
+Integer specifiers such as `{d}` dispatch to a custom type's `formatNumber`;
+alignment widths count bytes.
 
-### Keep source mutation explicit
+### Casts, switches, and declaration literals
 
-`WriteFile` no longer updates source-tree files. Use `b.addUpdateSourceFiles()` for
-copy or update operations whose destination belongs to the source tree.
+`@ptrCast` can infer a slice length from the pointed-to value's byte size or
+change an existing slice's length to account for a different element size.
+A non-exhaustive enum switch may group `_` with explicit tags. With both `_`
+and `else`, `_` covers unnamed values and `else` the remaining named tags.
+Boolean vectors support element-wise `~`, `&`, `|`, `^`, and `!`.
+With a known result type, `try .initCapacity(...)` can resolve a fallible
+constructor declared on that type.
 
-For generated headers, assign
-`install_artifact.emitted_h = artifact.getEmittedH()` when installation needs the
-`-femit-h` output. `installConfigHeader` now gets its destination from
-`include_path` and no longer takes a subpath argument.
+### ZON and package ownership
 
-### Watch, fuzz, and incremental workflows
+A compile-time ZON import requires a known result type. For runtime input,
+parse with `std.zon.parse.fromSlice` and release parser-owned allocations with
+`std.zon.parse.free`. Use `std.zon.stringify.serialize` for whole values or
+`std.zon.stringify.serializer` for piece-by-piece emission.
 
-`zig build --watch` keeps the runner alive and reruns only dirty steps;
-`--debounce <ms>` overrides its 50 ms debounce. In 0.15.1 it works on macOS, and
-`--webui --time-report` exposes rebuild controls and timing.
+In `build.zig.zon`, names must be bare Zig identifiers; name and version are
+each limited to 32 bytes. Keep the toolchain-generated `fingerprint` across
+package releases. For a fork of a maintained upstream, remove that field and
+run `zig build` for a new fingerprint. Dependency URLs can point to ZIP archives.
 
-Register fuzz targets with `std.testing.fuzz(context, function, .{})`, then run
-`zig build test --fuzz`; `--port` selects the coverage UI port.
+### Build authoring and watch tools
 
-Incremental compilation is experimental and opt-in with `-fincremental`. It is not
-compatible with `usingnamespace`; prefer it with watch mode and a build option that
-skips binary emission:
+- `zig init --minimal` (or `-m`) creates `build.zig.zon` and adds a stub
+  `build.zig` if one is absent.
+- Expose a source or generated `LazyPath` with `b.addNamedLazyPath`; retrieve
+  it with `Dependency.namedLazyPath`.
+- Use `b.addUpdateSourceFiles()` for steps that write back to the source tree.
+  Directory removal takes a `LazyPath`, for example
+  `b.addRemoveDirTree(.{ .cwd_relative = tmp_path })`.
+- With `run_step.stdio = .inherit`, a global lock gives one subprocess at a time
+  ownership of stdout and stderr. The step always runs when in the graph and
+  fails on a crash or nonzero exit status.
+- `zig build --watch` works with typical macOS editors via File System Events.
+  Watch mode waits 50 ms by default after a file change; set `--debounce <ms>`
+  for a different delay.
+- `zig build --webui` keeps the process alive with build steps and a manual
+  rebuild control. Add `--time-report` for per-step timing and compile-step
+  breakdowns by phase, file, and declaration.
 
-```sh
-zig build -Dno-bin -fincremental --watch
-```
+### Incremental builds and IDE integration
 
-## Frequent standard-library migrations
+Incremental compilation remains experimental in Zig 0.15.1. For diagnostics-only
+builds, use `-fincremental -fno-emit-bin`, or
+`zig build --watch -fincremental -Dno-bin` if the build script exposes `-Dno-bin`.
+With ELF linker incremental support in Zig 0.17.0, most projects targeting
+`x86_64-linux` can use `zig build -fincremental --watch` to rebuild binaries
+incrementally as source files change.
 
-- Use `std.process.Child`, not `std.ChildProcess`; `collectOutput` takes the
-  allocator plus unmanaged output lists.
-- Use `std.StaticStringMap(T).initComptime(kvs)`, not `ComptimeStringMap`.
-- Use `std.heap.pageSize()` at runtime; use `page_size_min` or `page_size_max` for
-  comptime alignment bounds.
-- Use `std.Random`, `std.Target.Query`, and `std.DoublyLinkedList`; old aliases
-  including `std.rand`, `std.zig.CrossTarget`, and `std.TailQueue` are removed.
-- Initialize `std.posix.iovec` with `.base` and `.len`.
-- Use `CLICOLOR_FORCE` to force colored CLI output; the local cache is
-  `.zig-cache`.
+`zig build --listen=-` serves the configured build graph to IDEs and tools.
+Clients can inspect steps, options, and dependencies, request specific steps,
+and receive step start/completion events with errors and generated files.
+The list of exposed module names is still pending. The split of build
+configuration and execution into separate processes breaks ZLS compatibility
+with Zig 0.17.0.
 
-## Platform and backend checks
+### C sanitizers and test objects
 
-Zig 0.15.1 raises explicit supported OS floors; verify deployment targets before
-upgrading. Debug x86-64 builds default to the self-hosted backend except on
-NetBSD, OpenBSD, and Windows. Pass `-fllvm` or set `.use_llvm = true` when LLVM is
-required.
+`-fsanitize-c=full` links the UBSan runtime; `-fsanitize-c=trap` emits traps and
+is also available as `zig cc -fsanitize-trap=undefined`. The build field
+`sanitize_c` takes `?std.zig.SanitizeC`; migrate booleans to `.full` and `.off`.
+Debug C builds include the UBSan runtime by default. Override linkage with
+`-fubsan-rt` to include it or `-fno-ubsan-rt` to omit it.
 
-C undefined-behavior sanitization accepts `-fsanitize-c=full` or
-`-fsanitize-c=trap`; build configuration uses `?std.zig.SanitizeC`, with `.full`
-and `.off` replacing booleans. See the platform reference for target-triple,
-cross-libc, calling-convention, and SPIR-V details.
+Use `zig test-obj src/root.zig` or `.emit_object = true` in `b.addTest` for a
+linkable object. In this mode the build runner does not communicate with the
+test runner, and the default runner reports failures over stderr.

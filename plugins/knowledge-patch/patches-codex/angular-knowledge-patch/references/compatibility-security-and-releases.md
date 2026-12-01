@@ -1,117 +1,128 @@
 # Compatibility, Security, and Release Policy
 
-## Toolchain compatibility
+Parenthetical labels identify source batches; version conditions in the text govern the guidance.
 
-Match Node.js, TypeScript, and RxJS to the exact Angular minor line; the
-TypeScript ceiling can change within a major. (`release-policy-and-migrations`)
+## Runtime, compiler, and browser compatibility
 
-| Angular | Node.js alternatives | TypeScript | RxJS alternatives |
-| --- | --- | --- | --- |
-| `22.0.x` | `^22.22.3`, `^24.15.0`, or `^26.0.0` | `>=6.0.0 <6.1.0` | `^6.5.3` or `^7.4.0` |
-| `21.0.x`–`21.2.x` | `^20.19.0`, `^22.12.0`, or `^24.0.0` | `>=5.9.0 <6.0.0` | `^6.5.3` or `^7.4.0` |
-| `20.2.x`–`20.3.x` | `^20.19.0`, `^22.12.0`, or `^24.0.0` | `>=5.8.0 <6.0.0` | `^6.5.3` or `^7.4.0` |
-| `20.0.x`–`20.1.x` | `^20.19.0`, `^22.12.0`, or `^24.0.0` | `>=5.8.0 <5.9.0` | `^6.5.3` or `^7.4.0` |
+### Node.js, TypeScript, and RxJS version limits (release-policy-and-migrations; 22)
 
-Angular 20.2 added TypeScript 5.9 support (`20.0.0`). Angular 22 supports
-TypeScript 6 (`22.0.0`).
+Angular v22 supports TypeScript 6.
 
-## Browser policy
+Use the ranges for your exact Angular minor when choosing a runtime and compiler. All the releases listed here accept RxJS `^6.5.3` or `^7.4.0`. [Version compatibility](https://angular.dev/reference/versions)
 
-Starting with v20, each major pins a “widely available” Baseline date instead of
-promising a fixed count of latest browsers. The selected Baseline uses a
-30-month window across its core Chrome, Edge, Firefox, and Safari versions and
-targets about 95% of web users. The dates are 2025-04-30 for v20, 2025-10-20 for
-v21, and 2026-05-07 for v22. (`release-policy-and-migrations`)
+- Angular 22.0.x requires Node.js `^22.22.3`, `^24.15.0`, or `^26.0.0` and TypeScript `>=6.0.0 <6.1.0`.
+- Angular 21.0.x–21.2.x requires Node.js `^20.19.0`, `^22.12.0`, or `^24.0.0` and TypeScript `>=5.9.0 <6.0.0`.
+- Angular 20.0.x–20.3.x accepts the same Node.js ranges as 21. TypeScript starts at 5.8.0, with an exclusive upper bound of 5.9.0 in 20.0.x–20.1.x and 6.0.0 in 20.2.x–20.3.x.
+- For existing Angular 19 projects, the historical Node.js ranges are `^18.19.1`, `^20.11.1`, or `^22.0.0`. TypeScript starts at 5.5.0, with exclusive upper bounds of 5.7.0 in 19.0.x, 5.8.0 in 19.1.x, and 5.9.0 in 19.2.x.
 
-## Release and support lifecycle
+### Compiler source map dependency (2026-10-angular-core-release-notes)
 
-Angular targets a major every six months, one to three minors per major, and
-patch or prerelease builds almost weekly. A major is normally supported for 18
-months: six months active and 12 months LTS. As of 2026-07-14, v22 is active,
-v21 is in LTS, v20 is in LTS through 2026-11-28, and v2–v19 are unsupported.
-(`release-policy-and-migrations`)
+In 22.2.4, `@angular/compiler-cli` requires `@jridgewell/sourcemap-codec` 1.6.0 or later. Update any dependency override that pins an older version. [Compiler requirement](https://github.com/angular/angular/commit/4b82200c4e08f4100d202c25cac0039ff2543dbd)
 
-LTS accepts only newly identified security vulnerabilities or regressions
-introduced after LTS began by third-party changes such as a new browser version;
-it does not receive general bug fixes. (`release-policy-and-migrations`)
+### Browser support is tied to a Baseline date (release-policy-and-migrations)
 
-A deprecated API remains for at least the next two major releases—about one
-year—and can be removed only in a major. During that window it receives only
-critical and security fixes. npm dependency upgrades that force application
-changes also occur only in majors; minors may broaden peer ranges without
-requiring an update. (`release-policy-and-migrations`)
+From v20 onward, each Angular major fixes its supported Chrome, Edge, Firefox, and Safari versions to a Web Platform Baseline “widely available” snapshot, which covers browsers released within the preceding 30 months. The snapshot dates are April 30, 2025 for v20, October 20, 2025 for v21, and May 7, 2026 for v22. [Browser compatibility](https://angular.dev/reference/versions#browser-support)
 
-Developer Preview and Experimental APIs sit outside the normal versioning and
-deprecation guarantees and may change even in a patch. Experimental APIs might
-never stabilize; Developer Preview means functional and polished, but migration
-tooling or documentation can remain incomplete. (`release-policy-and-migrations`)
+### TypeScript polyfills in CLI targets (release-policy-and-migrations)
 
-## Upgrade paths
-
-The destination must still be supported and the source must be within one major
-of it. Cross-major upgrades proceed one major at a time; for example, v10 to v12
-must run v10 → v11 and then v11 → v12. (`release-policy-and-migrations`)
-
-Before v9, Angular and Angular CLI were not fully synchronized, although their
-major versions aligned starting with v7. Use explicit legacy pairings rather
-than deriving a CLI version mechanically. (`release-policy-and-migrations`)
-
-| Angular | Compatible Angular CLI |
-| --- | --- |
-| `8.2.x` | `8.2.x` or `8.3.x` |
-| `8.0.x`–`8.1.x` | `8.0.x` or `8.1.x` |
-| `7.2.x` | `7.2.x` or `7.3.x` |
-| `7.0.x`–`7.1.x` | `7.0.x` or `7.1.x` |
-| `6.1.x` | `6.1.x` or `6.2.x` |
-| `6.0.x` | `6.0.x` |
-| `5.2.x` | `1.6.x` or `1.7.x` |
-| `5.0.x`–`5.1.x` | `1.5.x` |
-| `4.2.x`–`4.4.x` | `1.3.x` or `1.4.x` |
-| `4.0.x`–`4.1.x` | `1.0.x`, `1.1.x`, or `1.2.x` |
-| `2.x` | not specified |
-
-## Content Security Policy and sanitization
-
-The application builder can generate a hash-based strict CSP for inline scripts
-with the developer-preview `security.autoCSP` option (`19.0.0`):
+Use `options.polyfills` on the build or test target to load workspace-relative files or module specifiers such as `zone.js`. For a TypeScript polyfill file, also list it under `files` in the target’s `tsconfig`. [CLI polyfills](https://angular.dev/reference/versions#enabling-polyfills-with-cli-projects)
 
 ```json
-{"security":{"autoCSP":true}}
+{
+  "polyfills": ["src/polyfills.ts"]
+}
 ```
 
-Angular 22 tightens URL and translation security (`22.0.0`):
+## Upgrade and support policy
 
-- SVG animation attributes use the URL security context, so unsafe bindings are
-  blocked.
-- `object[data]` uses the resource-URL context.
-- Translations cannot target `iframe src`.
-- Translated form attributes and translated interpolated bindings are sanitized.
+### Supported upgrade hops (release-policy-and-migrations)
 
-Concrete-host bindings now pass through the applicable sanitizer; do not depend
-on a host binding bypassing sanitization (`21.2.20`). Event attributes marked for
-i18n are rejected, so translated declarations must not contain event handling
-(`20.3.28`).
+Run `ng update` one major at a time for a multi-major upgrade. Each destination version must still be supported for the hop to qualify under Angular’s update policy. [Update policy](https://angular.dev/reference/releases#breaking-change-policy-and-update-paths)
 
-The compiler removes namespaced MathML `script` elements and rejects prefixed
-SVG `script` hosts (`22.1.2`).
+### Compatibility exceptions (release-policy-and-migrations)
 
-## HTTP behavior hardening
+Developer Preview and Experimental APIs can change even in patch releases, and Experimental APIs may never stabilize. Critical security fixes can also introduce breaking changes to public APIs, with explicit notice through Angular’s official channels. [Preview policy](https://angular.dev/reference/releases#developer-preview) · [Compatibility policy](https://angular.dev/reference/releases#compatibility-policy)
 
-`HttpHeaders.delete(name, value)` deletes only exact value matches; a partial
-match is retained. Materializing a cloned headers object does not compromise its
-immutability, so continue assigning the result of every later operation. Root
-HTTP interceptors also run in the terminal request chain. (`21.2.20`)
+### Deprecation and removal timing (release-policy-and-migrations)
 
-```ts
-const headers = new HttpHeaders({'X-Mode': ['prod', 'production']});
-const next = headers.delete('X-Mode', 'prod');
-// next.getAll('X-Mode') is ['production']
-```
+Angular can announce a deprecation in any release. The deprecated API remains available in at least the next major release for at least 12 months, receives only critical and security fixes, and can be removed only in a major release. [Deprecation policy](https://angular.dev/reference/releases#deprecation-policy)
 
-JSON responses are always decoded as UTF-8 regardless of other response
-metadata (`22.1.2`).
+### Peer dependency updates in minor releases (release-policy-and-migrations)
 
-## Locale data
+Angular minor releases can widen the supported npm peer dependency ranges. Angular can require npm dependency updates that force changes to an application or library only in a major release. [Dependency policy](https://angular.dev/reference/releases#deprecation-policy)
 
-The CLDR data changed from v41 to v47, so currency, date, and other
-locale-sensitive formatting can change after an Angular 21 upgrade (`21.0.0`).
+### Annual major releases (release-policy-and-migrations)
+
+Starting with v22, Angular targets one major release every 12 months and four to six minor releases per major. Patch releases and prerelease builds are still planned nearly every week. [Release frequency](https://angular.dev/reference/releases#release-frequency)
+
+### Support windows and end dates (release-policy-and-migrations)
+
+A major release now typically gets 12 months of active support followed by 12 months of long-term support (LTS). The published schedule ends v20 LTS on November 28, 2026, and v21 LTS in June 2027. For v22, active support ends in June 2027 and LTS ends in June 2028. [Support schedule](https://angular.dev/reference/releases#actively-supported-versions)
+
+### LTS fix eligibility (release-policy-and-migrations)
+
+Angular generally considers LTS fixes for newly identified security vulnerabilities and for regressions caused by third-party changes since LTS began, such as a new browser release. [LTS fixes](https://angular.dev/reference/releases#lts-fixes)
+
+## URL, DOM, and HTTP security
+
+### URL checks for object and SVG bindings (22.0.0)
+
+A bound `data` on `<object>` now requires a trusted resource URL. Angular applies URL security checks to SVG animation attributes and rejects unsafe bindings. [Security changes](https://github.com/angular/angular/pull/67797)
+
+### Translated iframe and form attributes (22.0.0)
+
+The compiler rejects translation of an iframe's `src` attribute. Angular also sanitizes translated form attributes. [Translation release notes](https://github.com/angular/angular/releases/tag/v22.0.0-next.3)
+
+### Host binding sanitization (21.2.20)
+
+Angular now sanitizes DOM host bindings using the security context of the concrete host element. [Core fix](https://github.com/angular/angular/commit/6afe6fa781c2f0931f0aedd729b9884a8fe212ee)
+
+### Namespaced script elements (22.1.2)
+
+The template compiler removes namespaced MathML `script` elements, and Angular rejects prefixed SVG `script` elements as hosts. [MathML fix](https://github.com/angular/angular/commit/6f9a64e6f5b1e3faada6514e8b090f9d61aa8e54) · [SVG fix](https://github.com/angular/angular/commit/7b404567924840aabdb955704a9bc04778b14f73)
+
+### URL sanitization for data URLs (2026-09-angular-core-release-notes)
+
+The 22.2.1 URL sanitizer blocks `vbscript:` and accepts `data:` URLs only for allowlisted MIME types. [URL sanitizer change](https://github.com/angular/angular/commit/7c634ecec442d71e023ad8ec1976c2791d547bf8) · [MIME allowlist update](https://github.com/angular/angular/commit/9aeef8df6f8c49270ff67aa7656419b65d4df993)
+
+### Nullish values in URL bindings (2026-11-angular-core-release-notes)
+
+In 22.2.5, `[attr.src]` on `<img>` and `<video>` removes the attribute when the bound value is `null` or `undefined`. In 22.2.6, resource URL property bindings also accept `null` and `undefined`. [Source attributes](https://github.com/angular/angular/commit/ca3afffbdc3378e8b5597aa04b6502d1b875db20) · [Resource URL properties](https://github.com/angular/angular/commit/7c883e02bdde46041b729906fec537ea4e57636b)
+
+### XSRF protection for same-origin absolute URLs (2026-10-angular-core-release-notes)
+
+In 20.3.34, `HttpClient` applies XSRF protection to eligible requests with absolute same-origin URLs. A `POST` to `https://app.example/api/orders` can therefore carry the XSRF header when the app is served from `https://app.example`. [XSRF change](https://github.com/angular/angular/commit/933ce817d53e25926844fa56af8230816763d08e)
+
+### Build-generated strict Content Security Policy (19.0.0)
+
+Set `"security": {"autoCsp": true}` in the application build target’s `options` in `angular.json` to opt into developer-preview generation of a hash-based strict CSP from the scripts in `index.html`.
+
+## HTTP request and response behavior
+
+### HTTP QUERY requests (2026-11-angular-core-release-notes)
+
+Angular 22.3.0 adds `HttpClient.query()` for sending an HTTP `QUERY` request with a body, for example `const matches$ = http.query('/api/books', {author: 'Octavia Butler'})`. [HTTP client method](https://github.com/angular/angular/commit/effbe56432499b961b0c8ad97e4777c310923cad)
+
+### Exact HTTP header value deletion (21.2.20)
+
+`HttpHeaders.delete(name, value)` now removes only exact value matches. For a header containing `alpha` and `alphabet`, deleting `alphabet` leaves `alpha`. [HTTP fix](https://github.com/angular/angular/commit/fec5977df4dda3a10d5ce2923e3e06d86ba11ee7)
+
+### Immutability of HTTP clones (21.2.20)
+
+Changes to a clone of an immutable HTTP value stay local to the clone when a read materializes it. [HTTP fix](https://github.com/angular/angular/commit/e33d69a71c5beb8fe5785b53fd6b37658334e8e0)
+
+### Root HTTP interceptor placement (21.2.20)
+
+Root interceptors now run in the terminal request chain. When a child `HttpClient` delegates with `withRequestsMadeViaParent()`, these interceptors run in the chain that sends the request to the backend. [HTTP fix](https://github.com/angular/angular/commit/caf616670fd20d528aa69e0131cc17d60f0cc27d)
+
+### UTF-8 decoding for JSON responses (22.1.2)
+
+`HttpClient` decodes JSON responses as UTF-8 even when the response's `Content-Type` declares another charset. [HTTP fix](https://github.com/angular/angular/commit/4f7e9987fa35888de43895bfd859382dfa436e51)
+
+### Multiple Cache-Control headers (2026-10-angular-core-release-notes)
+
+In 22.2.4, Angular's HTTP cache handling considers all `Cache-Control` header values when directives are split across multiple header fields. [Cache-Control handling](https://github.com/angular/angular/commit/2251098d520c8825965cecabe54792a0c9949fcc)
+
+### Empty arrays in HTTP parameters (2026-11-angular-core-release-notes)
+
+In 22.2.6, `new HttpParams({fromObject: {tag: []}})` omits the `tag` parameter. [HTTP parameter handling](https://github.com/angular/angular/commit/5cd5f0b76094eb6e1d456371d25371561f60b594)

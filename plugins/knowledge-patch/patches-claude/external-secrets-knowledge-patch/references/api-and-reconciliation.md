@@ -1,117 +1,150 @@
 # API Resources and Reconciliation
 
-Use this reference for resource semantics, status, validation, refresh behavior,
-selectors, and controller reconciliation. Provider-specific authentication and
-capabilities are covered in the provider references.
+## API transitions and validation
 
-## ExternalSecret refresh semantics
+### Stable API version in provider examples
 
-### Refresh policies (`api-v1`)
+Source batch: `0.17.0`.
 
-`Periodic` is the default policy. With `refreshInterval: 0`, the controller fetches
-and creates once but does not update later. `OnChange` ignores the interval and
-refreshes only after `ExternalSecret` metadata or spec changes.
+Use `apiVersion: external-secrets.io/v1` for the External Secrets resources shown in the updated provider examples.
 
-`CreatedOnce` stores its progress in status. It repairs a target Secret that is
-changed or deleted while the same `ExternalSecret` object survives, but deleting
-and recreating the `ExternalSecret` resets that status and can overwrite an
-existing target. Creation policies do not prevent this recreation-time rewrite.
-For a generated credential that must survive deletion and reject replacement, use
-an orphaned, immutable target:
+### Legacy beta API serving
+
+Source batch: `1.3.0`.
+
+External Secrets Operator can turn serving of the legacy beta API on or off during the transition to the stable API.
+
+### Legacy Secret template targets
+
+Source batch: `2026-10-external-secrets-external-secrets-release-notes`.
+
+v2.13.0 restricts which targets Secret templates can use through the `external-secrets.io/v1beta1` API. [Beta template target restriction](https://github.com/external-secrets/external-secrets/pull/7067)
+
+### ExternalSecret rewrite validation
+
+Source batch: `0.19.0`.
+
+ExternalSecret rewrite rules are subject to additional validation, so previously accepted rules may be rejected when reapplied.
+
+### Namespace validation for secret references
+
+Source batch: `0.20.0`.
+
+The operator validates the namespace in `secretRef`, so references with invalid namespaces can be rejected.
+
+### Generator reference type validation
+
+Source batch: `1.0.0`.
+
+ExternalSecret validation now checks the generator type in `generatorRef`. Use a supported generator type in the reference.
+
+### Secret validation before writes
+
+Source batch: `2026-10-external-secrets-external-secrets-release-notes`.
+
+The v2.12.0 controller validates candidate Secrets before writing them. v2.13.0 also validates Secret candidates rendered as manifests. [Secret write validation](https://github.com/external-secrets/external-secrets/pull/7065) · [Manifest validation](https://github.com/external-secrets/external-secrets/pull/7066)
+
+## Targets, creation, and source values
+
+### Dynamic ExternalSecret targets
+
+Source batch: `1.0.0`.
+
+An ExternalSecret can synchronize data to a dynamic resource target in addition to supporting Kubernetes Secret targets.
+
+### Metadata on dynamic targets
+
+Source batch: `2.3.0`.
+
+The operator now propagates object metadata and owner references to the resources an `ExternalSecret` targets.
+
+### Create or merge the target Secret
+
+Source batch: `2.8.0`.
+
+`CreateOrMerge` creates the target Secret if it is missing. If the Secret exists, the ExternalSecret merges its managed keys into it and preserves unrelated keys.
 
 ```yaml
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: bootstrap-credential
+spec:
+  target:
+    creationPolicy: CreateOrMerge
+```
+
+### Optional ExternalSecret strategy fields
+
+Source batch: `2.9.0-update-2`.
+
+The API leaves optional `ExternalSecret` strategy fields unset when you omit them. Set a strategy explicitly if clients need it to appear in the stored spec.
+
+### Preserve a generated Secret when recreating its ExternalSecret
+
+Source batch: `api-v1`.
+
+With `CreatedOnce`, the first reconcile of each new ExternalSecret can overwrite an existing target Secret, so deleting and recreating the ExternalSecret can regenerate credentials. Use `creationPolicy: Orphan` to keep the target Secret when its ExternalSecret is deleted and `immutable: true` to preserve the existing data on recreation.
+
+```yaml
 spec:
   refreshPolicy: CreatedOnce
-  secretStoreRef:
-    name: app-store
-    kind: SecretStore
   target:
-    name: bootstrap-credential
     creationPolicy: Orphan
     immutable: true
+```
+
+### Null bytes in source values
+
+Source batch: `2.3.0`.
+
+An `ExternalSecret` can apply a policy to source values containing null bytes during synchronization.
+
+## Store selection and namespace scope
+
+### Per-key store references
+
+Source batch: `api-v1`.
+
+Use `spec.data[].sourceRef.storeRef` to select a store for an individual key. Supply a store reference for each entry when omitting the top-level `spec.secretStoreRef`.
+
+```yaml
+spec:
   data:
     - secretKey: password
       remoteRef:
-        key: app/password
+        key: app-password
+      sourceRef:
+        storeRef:
+          name: app-store
+          kind: ClusterSecretStore
 ```
 
-### Manual refresh annotations (`api-v1`)
+### ClusterSecretStore namespace restrictions
 
-An `ExternalSecret` uses the unqualified `force-sync` annotation when its refresh
-policy permits manual refresh. A `ClusterExternalSecret` uses
-`external-secrets.io/force-sync`; setting, changing, or deleting it propagates to
-each owned `ExternalSecret`.
+Source batch: `api-v1`.
 
-```sh
-kubectl annotate es my-es force-sync=$(date +%s) --overwrite
-kubectl annotate ces my-ces external-secrets.io/force-sync=$(date +%s) --overwrite
-```
-
-### Sync windows (since 2.7.0)
-
-`ExternalSecret` supports sync windows that gate periodic refreshes. Account for
-the window when diagnosing a healthy object whose periodic update has not run.
-
-### Optional strategy fields (since 2.9.0)
-
-The API no longer materializes defaults for optional `ExternalSecret` strategy
-fields. Clients, diffs, and manifest pipelines must tolerate omitted fields not
-being written back.
-
-## Target construction and metadata
-
-### Template metadata replaces implicit copying (`api-v1`)
-
-Labels and annotations on an `ExternalSecret` normally copy to the target Secret.
-Once `target.template.metadata` is configured, its maps replace implicit copying;
-empty maps explicitly suppress copying.
+Restrict where an ExternalSecret can use a ClusterSecretStore with `spec.conditions`. A namespace is eligible if any condition matches by labels, exact name, or regular expression.
 
 ```yaml
 spec:
-  target:
-    template:
-      metadata:
-        labels: {}
-        annotations: {}
+  conditions:
+    - namespaceSelector:
+        matchLabels:
+          team: payments
+    - namespaces:
+        - finance
+    - namespaceRegexes:
+        - '^preview-.*'
 ```
 
-### Dynamic targets (since 1.0.0)
+### Namespace checks with ClusterSecretStore disabled
 
-ExternalSecret sources can choose a target dynamically instead of fixing it in
-advance. Validate the selected target and its ownership semantics just as for a
-static target.
+Source batch: `2026-11-external-secrets-external-secrets-release-notes`.
 
-### Ownership propagation (since 2.3.0)
+v2.15.0 corrects namespace checks for store resolution when ClusterSecretStore processing is disabled. [Namespace check fix](https://github.com/external-secrets/external-secrets/pull/7206)
 
-`objectMeta` and `ownerReferences` propagate to target resources. This matters for
-garbage collection and for generic targets whose lifecycle follows another
-resource.
+### ClusterExternalSecret namespace selectors
 
-### Creation policies (since 2.8.0)
+Source batch: `api-v1`.
 
-`ExternalSecret.spec.target.creationPolicy` accepts `CreateOrMerge` in addition to
-the earlier policies. Use it when the target may need to be created and then
-merged rather than wholly replaced.
-
-### Finalizers (since 0.20.0)
-
-Secret templates can add finalizers to generated Secrets. Separately, a
-`SecretStore` referenced by a `PushSecret` with `deletionPolicy: Delete` receives a
-finalizer so remote deletion can finish before store removal.
-
-## ClusterExternalSecret fan-out
-
-### Plural selectors (`api-v1`)
-
-`ClusterExternalSecret.spec.namespaceSelectors` is a list, and its selectors are
-ORed. The singular `namespaceSelector` and explicit `namespaces` fields are
-deprecated in favor of this list. If a selected namespace already contains a
-colliding `ExternalSecret`, the controller records a failed namespace instead of
-taking over the object.
+Replace the deprecated `spec.namespaceSelector` and `spec.namespaces` fields with `spec.namespaceSelectors`. The operator deploys a child ExternalSecret to a namespace if any selector matches.
 
 ```yaml
 spec:
@@ -122,96 +155,151 @@ spec:
         shared-credentials: "true"
 ```
 
-### Reduce upstream provider calls (`api-v1`)
+### Fan-out from one upstream reader
 
-Every generated `ExternalSecret` polls the upstream provider independently, so
-calls grow linearly with selected namespaces. At large scale, fetch once into a
-dedicated namespace, expose that Secret through a Kubernetes-provider
-`ClusterSecretStore`, and fan out from that store. Only the source object then
-calls the upstream provider.
+Source batch: `api-v1`.
 
-## Stores and access control
+Use one ExternalSecret to sync the upstream credential into a source namespace so the children of a ClusterExternalSecret can read the resulting Kubernetes Secret. Set the Kubernetes provider's `spec.provider.kubernetes.remoteNamespace` on the ClusterSecretStore to the source namespace, give its service account read access there, and set each child's `dataFrom[].extract.key` to the source Secret's name via `spec.externalSecretSpec`.
 
-### ClusterSecretStore namespace conditions (`api-v1`)
+### ClusterExternalSecret provisioning status
 
-`ClusterSecretStore.spec.conditions` can restrict referencing namespaces.
-Label-selector, explicit-name, and regular-expression conditions are ORed; any
-matching condition grants access.
+Source batch: `api-v1`.
+
+Check `status.failedNamespaces` for child provisioning failures such as a conflicting name and `status.provisionedNamespaces` for successful deployments. For Secret synchronization errors, inspect the child ExternalSecret's `Ready` condition.
+
+### ClusterExternalSecret namespace finalizers
+
+Source batch: `2026-10-external-secrets-external-secrets-release-notes`.
+
+v2.14.0 keeps generated namespace finalizer names within the Kubernetes length limit when a ClusterExternalSecret has a long name. [Namespace finalizer change](https://github.com/external-secrets/external-secrets/pull/7040)
+
+## Refreshes and controller classes
+
+### Failed reconciliation retries
+
+Source batch: `0.14.0`.
+
+The controller retries failed reconciliations less aggressively, so a failed reconciliation can take longer to retry.
+
+### Sync windows, refresh policies, and polling cadence
+
+Source batches: `2.7.0`, `api-v1`, `external-secret-api`.
+
+With `kind: allow`, refreshes can run only during an active window, and with `kind: deny`, any active window blocks refreshes. Each window uses a five-field UTC cron schedule and a duration, an invalid schedule counts as inactive, and the controller checks on its usual `refreshInterval`, which should be shorter than the shortest window to avoid missing it.
 
 ```yaml
 spec:
-  conditions:
-    - namespaceSelector:
-        matchLabels:
-          secrets-access: "true"
-    - namespaces:
-        - platform-system
-    - namespaceRegexes:
-        - "tenant-.*"
+  refreshInterval: 30m
+  syncWindows:
+    kind: allow
+    windows:
+      - schedule: "0 9 * * 1-5"
+        duration: 8h
 ```
 
-### SecretStore retries (`api-v1`)
+A configured `spec.syncWindows` applies when `spec.refreshPolicy` is omitted because the default policy is `Periodic`. The `OnChange` and `CreatedOnce` policies ignore sync windows.
 
-A namespaced `SecretStore` can define `retrySettings.maxRetries` and
-`retrySettings.retryInterval`. The v1 API documentation lists this support only
-for AWS, HashiCorp Vault, IBM, and Doppler.
+### Manual refresh annotations
+
+Source batch: `api-v1`.
+
+Adding, updating, or removing `external-secrets.io/force-sync` on a ClusterExternalSecret propagates the change to every child ExternalSecret. To refresh a single ExternalSecret, update its `force-sync` annotation when the refresh policy supports manual refresh.
+
+```sh
+kubectl annotate ces my-ces external-secrets.io/force-sync="$(date +%s)" --overwrite
+kubectl annotate es my-es force-sync="$(date +%s)" --overwrite
+```
+
+### Force-sync annotation constant
+
+Source batch: `0.20.0`.
+
+Go clients can use `esv1.AnnotationForceSync` when setting the force-sync annotation on an ExternalSecret or ClusterExternalSecret.
+
+### Reconciliation after controller-class updates
+
+Source batch: `2026-11-external-secrets-external-secrets-release-notes`.
+
+The operator requeues affected resources when their controller class changes. [Controller-class requeue](https://github.com/external-secrets/external-secrets/pull/7211)
+
+### Generator controller-class checks
+
+Source batch: `2026-11-external-secrets-external-secrets-release-notes`.
+
+The ExternalSecret controller rechecks the generator's controller class before generating values. [Generator class check](https://github.com/external-secrets/external-secrets/pull/7209)
+
+## Store readiness and retries
+
+### Unknown SecretStore status
+
+Source batch: `0.20.0`.
+
+A SecretStore can report an unknown status. Allow for this state when checking store readiness.
+
+### Store deprecation
+
+Source batch: `1.2.0`.
+
+Secret stores can be marked as deprecated to flag them for replacement.
+
+### Duration strings for SecretStore refresh intervals
+
+Source batch: `2.8.0`.
+
+`SecretStore.spec.refreshInterval` accepts duration strings such as `5m`.
+
+```yaml
+spec:
+  refreshInterval: 5m
+```
+
+### SecretStore HTTP retry settings
+
+Source batch: `api-v1`.
+
+The AWS, Vault, IBM, and Doppler providers support setting an HTTP retry limit and delay through `spec.retrySettings`.
 
 ```yaml
 spec:
   retrySettings:
     maxRetries: 5
-    retryInterval: 10s
+    retryInterval: "10s"
 ```
 
-### Status, deprecation, and refresh
+## Listings, logs, and error conditions
 
-- Since 0.20.0, a `SecretStore` can report unknown status rather than inventing a
-  known state when its condition cannot be determined.
-- Since 1.2.0, stores can be designated deprecated so consumers can identify and
-  migrate away from them.
-- Since 2.8.0, `SecretStore.refreshInterval` accepts duration strings.
-- Since 1.2.0, a controller flag can enable or disable SecretStore reconciliation.
-- Failed reconciliations retry much less aggressively from 0.14.0; do not rely on
-  the older rapid retry cadence.
+### Store type column
 
-### Unmaintained-provider warnings (`api-v1`)
+Source batch: `0.14.0`.
 
-Stores backed by a provider without an explicit maintainer emit controller and
-admission-webhook warning events. This annotation suppresses only the controller
-warning; the admission warning cannot be disabled:
+Use the `storeType` column in Kubernetes resource listings to see the kind of secret store a resource references.
 
-```yaml
-metadata:
-  annotations:
-    external-secrets.io/ignore-maintenance-checks: "true"
-```
+### Selectable CRD fields
 
-## Validation and API visibility
+Source batch: `0.20.0`.
 
-- `ExternalSecretRewrite` validation rejects invalid rewrite configurations from
-  0.19.0.
-- `generatorRef` validates `externalsecret_type` from 1.0.0.
-- Namespaces in `secretRef` are validated from 0.20.0 rather than accepted for a
-  later runtime failure.
-- CRDs declare supported fields selectable from 0.20.0, enabling Kubernetes field
-  selectors.
-- Tabular output includes `storeType` from 0.14.0.
-- `ExternalSecret` and `PushSecret` printers include Last Sync from 2.2.0.
-- Provider examples use stable `apiVersion: external-secrets.io/v1` from 0.17.0.
-- Serving the legacy beta API became configurable in 1.3.0 for migration periods.
+The operator's CRDs expose selectable fields for server-side filtering. Use `kubectl get --field-selector` with fields declared selectable by the resource's CRD.
 
-## Admission and webhook context
+### Last sync in Kubernetes listings
 
-- `ValidatingWebhookConfiguration` accepts annotations from 0.16.0.
-- Webhook provider calls include the `ExternalSecret` namespace from 0.20.0,
-  enabling namespace-aware webhook logic.
-- The SecretStore validating-webhook `failurePolicy` became dynamic in 2.0.0.
-- The chart applies `failurePolicy` to the `ClusterSecretStore` webhook from
-  2.4.0.
+Source batch: `2.2.0`.
 
-## Source processing details
+`kubectl get externalsecrets,pushsecrets` displays a `Last Sync` column for both resource kinds.
 
-- Secret metadata can request decoded-value representation from 0.15.0.
-- Source null-byte policy is configurable from 2.3.0.
-- Group-variable selection became environment-aware in 0.18.0.
-- ConfigMap access through `CAProvider` works correctly from 2.4.0.
+### Secret deletion and data-key logs
+
+Source batch: `2.7.0`.
+
+The controller now logs Secret deletions and changes to Secret data keys.
+
+### Reconciliation errors in status conditions
+
+Source batch: `github-releases`.
+
+The controller now surfaces reconciliation error details that are safe to expose in resource status conditions. Check those conditions when diagnosing a failed reconciliation.
+
+### Controller error messages
+
+Source batch: `2026-10-external-secrets-external-secrets-release-notes`.
+
+v2.12.0 handles strings used in errors as literal text. v2.14.0 sanitizes error text before publishing it in resource status and Kubernetes Events. [Literal error strings](https://github.com/external-secrets/external-secrets/pull/7021) · [Status and Event sanitization](https://github.com/external-secrets/external-secrets/pull/7149)

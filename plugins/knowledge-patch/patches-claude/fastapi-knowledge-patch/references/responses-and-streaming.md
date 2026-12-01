@@ -1,187 +1,244 @@
 # Responses and streaming
 
-## Bodiless responses can return `None`
+## JSON serialization and response model migration
 
-FastAPI 0.117.0 accepts `-> None` on operations whose status code forbids a
-body (`2025-09`):
+### Pydantic serialization replaces specialized JSON response classes
 
-```python
-from fastapi import FastAPI
-
-app = FastAPI()
-
-@app.delete("/items/{item_id}", status_code=204)
-def delete_item(item_id: int) -> None:
-    return None
-```
-
-This expresses the actual handler contract without producing a response-model
-error.
-
-## Prefer direct Pydantic JSON serialization
-
-From FastAPI 0.130, a Pydantic return annotation or `response_model` makes
-Pydantic serialize a standard JSON response directly to bytes (`2026-02`).
+FastAPI 0.131.0 deprecates `ORJSONResponse` and `UJSONResponse`. To migrate, remove the custom response class and declare a return type or `response_model` so the default response uses the Pydantic JSON serialization added in 0.130.0. [Serialization](https://fastapi.tiangolo.com/release-notes/#01300-2026-02-22) · [Deprecation](https://fastapi.tiangolo.com/release-notes/#01310-2026-02-22)
 
 ```python
 from fastapi import FastAPI
 from pydantic import BaseModel
 
 app = FastAPI()
+
 
 class Item(BaseModel):
     name: str
 
-@app.get("/items/{item_id}")
-def read_item(item_id: int) -> Item:
-    return Item(name=f"item-{item_id}")
+
+@app.get("/item")
+def read_item() -> Item:
+    return Item(name="Book")
 ```
 
-Declaring a JSON response class still applies Pydantic validation and
-filtering, but then passes the result through `jsonable_encoder` and lets the
-response class serialize bytes. Omit the response class for the direct path.
-`ORJSONResponse` and `UJSONResponse` are deprecated from FastAPI 0.131.
+### Response models with an explicit JSON response class
 
-FastAPI 0.140.9 propagates `exclude_defaults=True` recursively through mapping
-keys and values (`2026-08`):
+When a route declares `response_class=JSONResponse` and returns ordinary data, FastAPI applies the response model and passes JSON-compatible content to `JSONResponse`. The response class handles encoding that content to bytes. [JSON responses](https://fastapi.tiangolo.com/advanced/custom-response/#json-responses)
+
+### Renamed flags for excluding unset fields
+
+FastAPI 0.61.0 removes `response_model_skip_defaults` from route decorators and `skip_defaults` from `jsonable_encoder()`. Use `response_model_exclude_unset=True` on the decorator or `jsonable_encoder(item, exclude_unset=True)` when encoding directly. [Release notes](https://fastapi.tiangolo.com/release-notes/#0610-2020-08-09)
+
+### Response class decorator keyword
+
+FastAPI 0.19.0 renames the route decorator keyword `content_type` to `response_class`, as in `@app.get("/report", response_class=HTMLResponse)`. [Release notes](https://fastapi.tiangolo.com/release-notes/#0190-2019-04-26)
+
+### Response models validate None
+
+Starting in FastAPI 0.80.0, returning `None` from a route whose `response_model` excludes it causes an internal server error. Declare `response_model=Optional[Item]` if JSON `null` is a valid result. [Release notes](https://fastapi.tiangolo.com/release-notes/#0800-2022-08-23)
+
+### Explicit JSONResponse content
+
+FastAPI 0.77.0 upgrades Starlette to 0.19.0, which requires the `content` argument when constructing a `JSONResponse`. Pass `JSONResponse(content=None)` to return JSON `null`. [Release notes](https://fastapi.tiangolo.com/release-notes/#0770-2022-05-10)
+
+### Default exclusion inside dictionaries
+
+FastAPI 0.140.9 propagates `jsonable_encoder(..., exclude_defaults=True)` to dictionary keys and values. Default-valued fields are therefore omitted from Pydantic models encoded inside dictionaries.
+
+### Response-model options for returned iterables
+
+FastAPI 0.140.11 applies `response_model_*` options when an endpoint returns an `Iterable[T]` as a regular response. This route returns `[{"name":"Book"}]`.
 
 ```python
-from fastapi.encoders import jsonable_encoder
+from collections.abc import Iterable
+
+from fastapi import FastAPI
 from pydantic import BaseModel
 
-class Item(BaseModel):
-    count: int = 0
+app = FastAPI()
 
-assert jsonable_encoder(
-    {"item": Item(count=0)}, exclude_defaults=True
-) == {"item": {}}
+
+class Item(BaseModel):
+    name: str
+    in_stock: bool = True
+
+
+@app.get("/items", response_model_exclude_defaults=True)
+def list_items() -> Iterable[Item]:
+    return [Item(name="Book")]
 ```
 
-## Stream typed JSON Lines
+### Response subclass filtering with default exclusion
 
-FastAPI 0.134 supports generator path operations. Without a custom response
-class, annotate the generator as `Iterable[Item]` or `AsyncIterable[Item]` to
-validate, filter, document, and serialize every yielded item with Pydantic as
-`application/jsonl`. Without a return annotation, each item goes through
-`jsonable_encoder`.
+FastAPI 0.37.0 fixes a leak of fields from a returned subclass of the declared response model when the legacy `skip_defaults` option is enabled. [Release notes](https://fastapi.tiangolo.com/release-notes/#0370-2019-08-31)
+
+### Response validation for objects with attributes
+
+Starting in FastAPI 0.30.0, response-model validation receives the object returned by the handler directly. When upgrading a handler that returns an ORM record or another attribute-based object, set `orm_mode = True` in the response model's inner `Config` class. [Release notes](https://fastapi.tiangolo.com/release-notes/#0300-2019-06-20)
+
+### Default factories on Pydantic V1 response fields
+
+FastAPI 0.117.0 honors `Field(default_factory=...)` when a field is missing from data validated against a Pydantic V1 response model.
+
+### Encoder configuration on Pydantic V1 models
+
+FastAPI 0.117.0 preserves a Pydantic V1 model's configured `json_encoders` when calling `jsonable_encoder()`. Passing a per-call `custom_encoder` leaves subsequent encodes of the model unaffected.
+
+*Batch attribution: `2026-02`, `streaming-and-responses`, `fastapi-release-notes-part-004`, `fastapi-release-notes-part-005`, `2026-08`, `2025-09`.*
+
+## JSON Lines and raw generators
+
+### Generator routes and JSON Lines item schemas
+
+Starting in FastAPI 0.134.0, a path operation can yield items to send one JSON value per line. Set `response_class=StreamingResponse` on a generator route to send raw chunks. [Release notes](https://fastapi.tiangolo.com/release-notes/#01340-2026-02-27)
 
 ```python
 from collections.abc import AsyncIterable
-from fastapi import FastAPI
-from pydantic import BaseModel
 
-app = FastAPI()
-
-class Item(BaseModel):
-    value: int
-
-@app.get("/items/stream")
-async def stream_items() -> AsyncIterable[Item]:
-    yield Item(value=1)
-```
-
-FastAPI 0.140.8 preserves the streaming item type when the endpoint's router
-is attached with `include_router()`, keeping validation, serialization, and
-OpenAPI generation intact. FastAPI 0.140.13 honors a non-default `status_code`
-declared on JSON Lines and SSE generator endpoints (`2026-08`).
-
-For non-generator endpoints annotated with `Iterable[...]`, FastAPI 0.140.11
-applies `response_model_*` settings, including filtering such as
-`response_model_exclude_none`:
-
-```python
-from collections.abc import Iterable
-from fastapi import FastAPI
-from pydantic import BaseModel
-
-app = FastAPI()
-
-class Item(BaseModel):
-    name: str
-    note: str | None = None
-
-@app.get("/items", response_model_exclude_none=True)
-def read_items() -> Iterable[Item]:
-    return [Item(name="one")]
-```
-
-## Stream raw strings and bytes
-
-Set `response_class=StreamingResponse` for raw output. Yielded strings and
-bytes bypass Pydantic and structured serialization; the generator annotation
-is only for type checking. Provide an explicit media type, normally through a
-subclass:
-
-```python
-from collections.abc import Iterable
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
+
+app = FastAPI()
+
+
+@app.get("/items")
+async def stream_items() -> AsyncIterable[dict[str, int]]:
+    yield {"id": 1}
+    yield {"id": 2}
+
+
+@app.get("/data", response_class=StreamingResponse)
+async def stream_data() -> AsyncIterable[bytes]:
+    yield b"first chunk"
+    yield b"second chunk"
+```
+
+JSON Lines responses use `application/jsonl`. Annotate an async generator with `AsyncIterable[T]` or a sync generator with `Iterable[T]` to validate, filter, document, and serialize each item as `T`, or omit the annotation to use `jsonable_encoder()`. [JSON Lines tutorial](https://fastapi.tiangolo.com/tutorial/stream-json-lines/#stream-json-lines-with-fastapi)
+
+### Raw stream content types
+
+A raw generator route’s return annotation is optional and serves type checkers only. Set `media_type` on a `StreamingResponse` subclass and use it as the route’s `response_class` to supply a `Content-Type` header. [Raw streaming guide](https://fastapi.tiangolo.com/advanced/stream-data/#no-annotation) · [Media type example](https://fastapi.tiangolo.com/advanced/stream-data/#a-custom-pngstreamingresponse)
+
+```python
+from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
+
+app = FastAPI()
+
 
 class BinaryStream(StreamingResponse):
     media_type = "application/octet-stream"
 
-app = FastAPI()
 
-@app.get("/download", response_class=BinaryStream)
-def stream_bytes() -> Iterable[bytes]:
-    yield b"first chunk\n"
-    yield b"second chunk\n"
+@app.get("/data", response_class=BinaryStream)
+def stream_data():
+    yield b"first chunk"
 ```
 
-Prefer the decorator-and-`yield` form. A directly returned
-`StreamingResponse` relies on its async generator reaching an `await`
-cancellation point, while the path-operation form handles cancellation. For a
-blocking file-like source, use regular `def` and `Iterable[bytes]` so FastAPI
-runs the work without blocking the event loop.
+### Stream item types on included routers
 
-Starlette 0.42 and newer raises `ClientDisconnect` when the client drops a
-`StreamingResponse`. Middleware or code around response transmission should
-handle that outcome deliberately.
+FastAPI 0.140.8 preserves a streaming route's item type when the route is registered through `include_router()`.
 
-## Send Server-Sent Events
+*Batch attribution: `2026-02`, `streaming-and-responses`, `2026-08`.*
 
-FastAPI 0.135.0 adds native SSE support (`2026-03`). Set
-`response_class=EventSourceResponse` and yield ordinary values; each becomes
-JSON in the event's `data:` field. An iterable item annotation enables
-Pydantic validation, documentation, and serialization, while an unannotated
-generator uses `jsonable_encoder`.
+## Server-Sent Events
+
+### Built-in SSE and JSON payloads
+
+FastAPI 0.135.0 adds built-in Server-Sent Events (SSE) support for streaming updates from a path operation to clients over HTTP. [Release notes](https://fastapi.tiangolo.com/release-notes/#01350-2026-03-01) · [SSE tutorial](https://fastapi.tiangolo.com/tutorial/server-sent-events/)
+
+Use `response_class=EventSourceResponse` from `fastapi.sse` on a generator route, including POST routes, to send each yielded item as JSON in an SSE `data:` field. Annotate the generator with `AsyncIterable[T]` or `Iterable[T]` for item validation, serialization, and OpenAPI documentation, or omit the annotation to use `jsonable_encoder()`. [SSE tutorial](https://fastapi.tiangolo.com/tutorial/server-sent-events/#stream-sse-with-fastapi) · [SSE with POST](https://fastapi.tiangolo.com/tutorial/server-sent-events/#sse-with-post)
 
 ```python
 from collections.abc import AsyncIterable
+
 from fastapi import FastAPI
 from fastapi.sse import EventSourceResponse
 
 app = FastAPI()
 
-@app.get("/events", response_class=EventSourceResponse)
-async def events() -> AsyncIterable[dict[str, str]]:
-    yield {"status": "ready"}
+
+@app.post("/progress", response_class=EventSourceResponse)
+async def stream_progress() -> AsyncIterable[dict[str, int]]:
+    yield {"percent": 25}
 ```
 
-Yield `ServerSentEvent` to set `event`, `id`, `retry`, or `comment`. `data` is
-always JSON-encoded; use the mutually exclusive `raw_data` for preformatted
-text and sentinels.
+### SSE fields and literal payloads
+
+Yield `ServerSentEvent` from `fastapi.sse` to set `event`, `id`, `retry` in milliseconds, or `comment`. Use `data` for JSON encoding and `raw_data` for literal text, with at most one payload field per event. [Event fields](https://fastapi.tiangolo.com/tutorial/server-sent-events/#serversentevent) · [Raw data](https://fastapi.tiangolo.com/tutorial/server-sent-events/#raw-data)
 
 ```python
 from collections.abc import AsyncIterable
+
+from fastapi import FastAPI
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-@app.get("/status", response_class=EventSourceResponse)
-async def status() -> AsyncIterable[ServerSentEvent]:
-    yield ServerSentEvent(data={"ready": True}, event="status", id="1")
+app = FastAPI()
+
+
+@app.get("/updates", response_class=EventSourceResponse)
+async def stream_updates() -> AsyncIterable[ServerSentEvent]:
+    yield ServerSentEvent(data={"ready": True}, event="update", id="1", retry=5000)
     yield ServerSentEvent(raw_data="[DONE]", event="done")
 ```
 
-`EventSourceResponse` sends an idle keepalive comment every 15 seconds and
-defaults to `Cache-Control: no-cache` and `X-Accel-Buffering: no`.
+### SSE keepalive and proxy headers
 
-FastAPI 0.140.12 fixes `format_sse_event()` line splitting to follow the SSE
-wire format. Upgrade before relying on multiline event content instead of
-compensating in clients. FastAPI 0.140.13 also fixes SSE decorator status
-codes (`2026-08`).
+FastAPI sends a `ping` comment every 15 seconds while the stream is idle and sets `Cache-Control: no-cache` and `X-Accel-Buffering: no` to control caching and proxy buffering. [SSE defaults](https://fastapi.tiangolo.com/tutorial/server-sent-events/#technical-details)
 
-## Byte schema metadata
+### Validation of outgoing SSE fields
 
-From FastAPI 0.129.1, JSON Schema for `bytes` uses
-`contentMediaType: application/octet-stream`, not `format: binary`. Update
-schema snapshots, generators, and consumers that match the older form.
+FastAPI 0.136.2 validates outgoing Server-Sent Event fields. Applications that generate malformed field values need to correct them before upgrading. [Release notes](https://fastapi.tiangolo.com/release-notes/#01362-2026-05-23)
+
+### Status codes for SSE and JSON Lines streams
+
+FastAPI 0.140.13 honors the route decorator's `status_code` for Server-Sent Events and JSON Lines streaming responses.
+
+### Non-finite floats in streams
+
+FastAPI 0.143.3 fixes serialization of NaN and infinity in JSON Lines and Server-Sent Events payloads. [Release change](https://github.com/fastapi/fastapi/pull/16509)
+
+*Batch attribution: `2026-03`, `streaming-and-responses`, `fastapi-release-notes-part-001`, `2026-08`, `2026-10-fastapi-fastapi-release-notes`.*
+
+## Bodyless and file responses
+
+### None return annotations for bodyless responses
+
+FastAPI 0.117.0 accepts `-> None` on a route with a bodyless status such as `204 No Content`.
+
+```python
+from fastapi import FastAPI
+
+app = FastAPI()
+
+@app.post("/acknowledge", status_code=204)
+def acknowledge() -> None:
+    return None
+```
+
+### Bodyless HTTP 205 responses
+
+Starting in FastAPI 0.109.1, FastAPI treats `205 Reset Content` as bodyless. For routes declared with `status_code=205`, omit the response model and return no payload. [Release notes](https://fastapi.tiangolo.com/release-notes/#01091-2024-02-03)
+
+### Empty responses for 1xx, 204, and 304
+
+FastAPI 0.79.0 strips automatically generated response bodies for `1xx`, `204`, and `304` status codes. This release removes `fastapi.openapi.constants.STATUS_CODES_WITH_NO_BODY` and moves the check to a function in `fastapi.utils`. [Release notes](https://fastapi.tiangolo.com/release-notes/#0790-2022-07-14)
+
+### Returning a path for FileResponse
+
+FastAPI 0.66.0 lets a route declared with `response_class=FileResponse` return a filesystem path directly. [Release notes](https://fastapi.tiangolo.com/release-notes/#0660-2021-07-04)
+
+```python
+from fastapi import FastAPI
+from fastapi.responses import FileResponse
+
+app = FastAPI()
+
+
+@app.get("/report", response_class=FileResponse)
+def read_report():
+    return "report.pdf"
+```
+
+*Batch attribution: `2025-09`, `fastapi-release-notes-part-003`, `fastapi-release-notes-part-004`.*

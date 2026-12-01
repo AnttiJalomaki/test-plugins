@@ -1,246 +1,256 @@
 # Migration and Core API
 
-Use this reference when upgrading constructors, frame and series operations,
-exception handling, or deprecated interfaces.
+## Constructing frames and Series
 
-## Construction and schema-sensitive behavior
+### DataFrame row orientation
 
-### Construct `Series` values strictly by default
-
-In `1.0-upgrade`, strict construction began applying to inferred as well as
-declared dtypes. Incompatible mixed values therefore raise by default.
+The constructor now infers orientation from the dimensions of the input and schema. Inferred row orientation emits a warning. Pass `orient="row"` for row data, especially when both dimensions are the same.
 
 ```python
-import polars as pl
-
-s = pl.Series([1, 2, 3.5], strict=False)  # common Float64 dtype
+pl.DataFrame([[1, "a"], [2, "b"]], schema=["id", "label"], orient="row")
 ```
 
-With an explicit integer dtype and `strict=False`, a floating value is cast
-rather than replaced with null.
+_Attribution: `1.0-upgrade`._
 
-### Declare row-oriented frame input
+### Explicit dtype with non-strict Series construction
 
-Since `1.0-upgrade`, `DataFrame` infers orientation from the dimensions of the
-data and schema, not from the types of the values. It warns whenever it infers
-rows. Make heterogeneous row records explicit:
+With `strict=False`, the constructor infers a common type for mixed values when `dtype` is omitted and casts to the requested type when it is supplied. For example, `pl.Series([1, 2, 3.5], dtype=pl.Int8, strict=False)` contains `[1, 2, 3]`.
+
+_Attribution: `1.0`._
+
+### Time-zone conversion in constructors
+
+Column-wise construction now converts to the time zone in the declared dtype, matching row-wise construction. In this example the naive input is treated as UTC and the result is 01:00 CET.
 
 ```python
-df = pl.DataFrame([[1, "a"], [2, "b"]], orient="row")
+from datetime import datetime
+
+pl.Series([datetime(2020, 1, 1)], dtype=pl.Datetime("us", "Europe/Amsterdam"))
 ```
 
-### Expect constructor timezone conversion
+_Attribution: `1.0`._
 
-Since `1.0-upgrade`, constructing a datetime column with a zoned dtype always
-converts values to the requested zone. It does not merely replace timezone
-metadata. A naive midnight constructed with
-`pl.Datetime("us", "Europe/Amsterdam")` can therefore become `01:00 CET`.
+### Series construction from 2D NumPy arrays
 
-### Broadcast byte scalars
-
-Since `1.41.0`, the `DataFrame` constructor broadcasts byte scalars across rows
-instead of treating them as non-broadcast inputs.
-
-### Reject duplicate Arrow column names
-
-Since `1.20.0`, constructing from a PyArrow table with duplicate column names
-raises `DuplicateError`. Handle that exception as an invalid schema rather than
-as a generic conversion failure.
-
-### Preserve empty JSON schemas
-
-Since `1.30.0`, constructing a frame from empty JSON preserves the known schema
-instead of discarding it.
-
-## Replacement, selection, and equality
-
-### Distinguish `replace` from `replace_strict`
-
-As of `1.0-upgrade`, `replace` preserves the existing dtype, and its `default`
-and `return_dtype` parameters are deprecated. Use `replace_strict` for mappings
-that may change dtype:
+A two-dimensional NumPy input now becomes a Series of fixed-size arrays. Each row becomes one element, with its width set by the second dimension.
 
 ```python
-out = s.replace_strict(old, new, default=s)
+import numpy as np
+
+pl.Series(np.array([[1, 2], [3, 4]])).dtype  # Array with width 2
 ```
 
-Without `default`, `replace_strict` raises if a non-null input is not mapped.
-Since `1.40.0`, strict replacement also works correctly for Enum data.
+_Attribution: `1.0-upgrade`._
 
-### Pass only indices to `pl.nth`
+### Byte scalars in frame construction
 
-The `columns` behavior was removed in `1.0-upgrade`; every positional input to
-`pl.nth` is an index. Retrieve a row from a named expression with
-`pl.col("a").get(1)` rather than `pl.nth(1, "a")`.
+The DataFrame constructor broadcasts `bytes` values across rows. `pl.DataFrame({"id": [1, 2], "payload": b"x"})` creates two rows with the same binary payload.
 
-### Choose out-of-bounds behavior
+_Attribution: `1.41.0`._
 
-Since `1.0-upgrade`, all `get` and `gather` variants raise on an out-of-bounds
-index by default. Pass `null_on_oob=True` when null is the desired result, for
-example `s.list.get(1, null_on_oob=True)`.
+### Extra dictionary keys
 
-### Compare series names only when required
+Extra keys in records passed to `pl.from_dicts` can now raise. Normalize the record keys before construction when you need to discard extra fields.
 
-Since `1.0-upgrade`, `Series.equals` ignores names by default. Pass
-`check_names=True` when names are part of equality.
+_Attribution: `2026-11-pola-rs-polars-release-notes`._
 
-### Assign with any integer index dtype
+## Indexing, assignment, and row selection
 
-Since `1.40.0`, Series index assignment accepts every integer dtype.
+### Positional inputs to `nth`
 
-### Generate unique dummy names
+Each positional argument to `pl.nth` is a column index. To retrieve a row value from a named column, use `df.select(pl.col("a").get(1))` in place of `df.select(pl.nth(1, "a"))`.
 
-Since `1.10.0`, `Series.to_dummies` avoids duplicate output column names.
+_Attribution: `1.0`._
 
-## Reshaping and structural APIs
+### Out-of-bounds indexing defaults
 
-### Update `pivot` arguments and output names
+`get` and `gather` operations now raise by default on out-of-bounds indices. Use `null_on_oob=True` where null results are desired, as in `pl.Series([[0, 1], [0]]).list.get(1, null_on_oob=True)`.
 
-In `1.0-upgrade`, `DataFrame.pivot` renamed `columns` to `on`, made `on` the
-first positional argument, and made `index` and `values` optional. Unspecified
-columns are inferred. With multiple value columns, generated names omit the
-redundant pivot-column name: for example, `test_1_maths` replaces
-`test_1_subject_maths`.
+_Attribution: `1.0`._
 
-Since `1.40.0`, pivot retains rows whose `on` value is null.
+### Integer Series as assignment indices
 
-### Use the current run-length struct fields
+Series index assignment accepts index Series of any integer dtype. For example, `s[pl.Series([0, 2], dtype=pl.UInt8)] = 0` updates positions 0 and 2.
 
-Since `1.0-upgrade`, `rle` returns fields named `len` and `value`, replacing
-`lengths` and `values`. `len` uses the unsigned index dtype (`UInt32` by
-default), not `Int32`.
+_Attribution: `1.40.0`._
 
-### Annotate one sorted column at a time
+### Series scatter validation and coercion
 
-Since `1.0-upgrade`, `set_sorted` accepts one column because each annotation
-promises that column is independently sorted. Chain calls for several columns:
+When `Series.scatter` receives a sequence of replacement values, its length must match the number of indices. Both `scatter` and Series index assignment cast replacement values to the target column's dtype.
+
+_Attribution: `2026-11-pola-rs-polars-release-notes`._
+
+### First occurrence index
+
+`index_of` returns the position of the first match and is available on both Series and expressions. For example, `pl.Series([8, 3, 8]).index_of(8)` returns `0`.
+
+_Attribution: `1.20.0`._
+
+### Tied extrema indices
+
+`arg_min` and `arg_max` may return any index tied for the extremum. Code that needs the first occurrence must select it explicitly.
+
+_Attribution: `py-1.43.2-rs-0.55.1-0.55.2`._
+
+## Reshaping, pivots, and expanding nested data
+
+### Fixed-size output from `reshape`
+
+Reshaping a Series into two dimensions now produces a fixed-size `Array` column. Call `.arr.to_list()` if downstream code requires a `List` column.
 
 ```python
-df = df.set_sorted("a").set_sorted("b")
+pl.Series([1, 2, 3, 4, 5, 6]).reshape((2, 3)).arr.to_list()
 ```
 
-### Unnest applicable columns by default
+_Attribution: `1.0-upgrade`._
 
-Since `1.40.0`, calling `unnest()` without column arguments operates on every
-applicable column.
+### Column names in multi-value pivots
 
-### Update implicit line-reader names
-
-Since `1.40.0`, `scan_lines` and `read_lines` name their default column `line`,
-not `lines`. Select the new name or rename it explicitly.
-
-### Fill `Null`-typed columns
-
-Since `1.40.0`, `DataFrame.fill_null` operates on columns whose dtype is
-`Null`.
-
-## Validation and exceptions
-
-### Catch more specific failures
-
-Beginning with `1.0-upgrade`, many failures that previously raised
-`ComputeError` instead raise `InvalidOperationError` or `SchemaError`. Review
-handlers around casts and schema-dependent operations.
-
-Since `1.30.0`, Python exceptions crossing Polars execution retain their
-original type and traceback, so specific handlers and diagnostics survive.
-
-### Validate integer-range input
-
-Since `1.40.0`, `pl.int_ranges` raises for non-numeric input instead of accepting
-it.
-
-### Reject structurally invalid operations
-
-The `py-1.43.2-rs-0.55.1-0.55.2` changes make temporal/non-temporal addition or
-subtraction raise. Imploding an `Object` series also raises rather than creating
-an invalid `List(Object)`.
-
-## Dtype introspection and public aliases
-
-### Read parameters from dtype instances
-
-As of `1.0-upgrade`, attributes such as `time_unit` and `time_zone` exist only
-on dtype instances; `pl.Datetime.time_unit` raises. Class-aware code can use:
+With multiple value columns, pivoted names combine the value column name and the pivot key's value. The `on` column's name is dropped from the generated names.
 
 ```python
-time_unit = getattr(dtype, "time_unit", None)
+df = pl.DataFrame({"name": ["Cady"], "subject": ["math"], "test_1": [98], "test_2": [100]})
+df.pivot(on="subject", index="name")  # name, test_1_math, test_2_math
 ```
 
-Type aliases are no longer re-exported from `polars` or `polars.datatypes`.
-Define public aliases locally, for example:
+_Attribution: `1.0`._
+
+### Time-valued pivot keys
+
+`DataFrame.pivot` accepts a `Time` column as the pivot key. For example, `df.pivot(on="time", index="day", values="value")` makes a column for each distinct time.
+
+_Attribution: `1.30.0`._
+
+### Null pivot keys
+
+`DataFrame.pivot` preserves data from rows where the `on` value is null.
+
+_Attribution: `1.40.0`._
+
+### Explicit handling of empty lists in `explode`
+
+Pass `empty_as_null` explicitly. Use `df.explode("items", empty_as_null=True)` to emit a null row for an empty list, or pass `False` to emit zero rows for it.
+
+_Attribution: `py-1.43.2-rs-0.55.1-0.55.2`._
+
+### Unnesting without column arguments
+
+`df.unnest()` now selects every column, so a frame containing only Struct columns can expand all of them in one call. Pass column names to expand a subset, as in `df.unnest("payload")`.
+
+_Attribution: `1.40.0`._
+
+### Unique dummy-column names
+
+`Series.to_dummies()` now yields unique output column names even when dummy labels would collide.
+
+_Attribution: `1.10.0`._
+
+### Run-length encoding fields
+
+The struct returned by `rle()` has fields `len` and `value`, replacing `lengths` and `values`. The length now uses the Polars index type, typically `UInt32`.
+
+_Attribution: `1.0`._
+
+## Sorting and merging sorted frames
+
+### Marking sorted columns
+
+`set_sorted` accepts one column per call. If both columns are already sorted individually, use `df.set_sorted("a").set_sorted("b")`.
+
+_Attribution: `1.0-upgrade`._
+
+### Merging several sorted frames
+
+Use `pl.merge_sorted([first, second, third], key="ts")` to merge frames with the same schema that are already sorted by `ts`.
+
+_Attribution: `1.40.0`._
+
+### Multikey sorted merges
+
+Pass the sort keys to `merge_sorted` in priority order, as in `left.merge_sorted(right, key=["day", "id"])`. Both inputs must already be sorted by those keys with nulls first.
+
+_Attribution: `py-1.43.2-rs-0.55.1-0.55.2`._
+
+## Joining frames
+
+### Overlapping names in non-equi joins
+
+`join_where` can resolve predicates when only some column names overlap between the inputs. For a shared name such as `key`, refer to its right-hand counterpart by the suffixed name, such as `key_right` with the default suffix.
+
+_Attribution: `1.10.0`._
+
+### Full non-equi joins
+
+Use `left.join_where(right, pl.col("x") < pl.col("y"), how="full")` to retain unmatched rows from both inputs in a non-equi join.
+
+_Attribution: `2026-10-pola-rs-polars-release-notes`._
+
+### Selectors as join keys
+
+The `join` API accepts column selectors as keys. For example, `left.join(right, on=cs.starts_with("key_"))` uses matching key columns selected by `polars.selectors`.
+
+_Attribution: `2026-10-pola-rs-polars-release-notes`._
+
+### Strict matches in as-of joins
+
+By default, an as-of join can match equal keys. Pass `allow_exact_matches=False` to look for a strictly earlier key with the backward strategy or a strictly later key with the forward strategy.
 
 ```python
-PolarsDataType = pl.DataType | type[pl.DataType]
+left = pl.DataFrame({"ts": [2]})
+right = pl.DataFrame({"ts": [1, 2], "value": ["previous", "equal"]})
+left.join_asof(right, on="ts", strategy="backward", allow_exact_matches=False)
 ```
 
-## Runtime and installation migration
+_Attribution: `1.20.0`._
 
-### Update the Python floor and supported runtimes
+### Null keys in grouped as-of joins
 
-Polars `1.10.0` requires Python 3.9 or newer. Python 3.13 is officially
-supported as of `1.20.0`.
+Grouped `join_asof(..., by=...)` retains left-side rows with null as-of keys. Unmatched rows have nulls in the right-side result columns.
 
-### Rename installation extras
+_Attribution: `1.40.0`._
 
-The `1.0-upgrade` optional dependencies renamed extras used for `fastexcel`,
-`gevent`, `matplotlib`, and `async`. The documented replacement for
-`polars[fastexcel,gevent,matplotlib]` is `polars[calamine,async,graph]`.
+## Grouping, missing values, and sampling
 
-### Surface deprecated APIs to static tooling
+### Fixed-size Array group keys
 
-Since `1.30.0`, deprecated APIs participate in PEP 702, so compatible static
-analysis can identify deprecated use.
+`group_by` accepts fixed-size `Array` columns as keys. For example, `df.group_by("coords").len()` counts rows for each distinct array in `coords`.
 
-## Deprecation checklist
+_Attribution: `1.30.0`._
 
-### Avoid transitional dataframe interchange
+### Grouping without keys
 
-Since `1.40.0`, the dataframe interchange protocol integration is deprecated.
-Treat integrations that depend on it as transitional.
+`group_by()` accepts zero key expressions and aggregates the input as one group. For example, `df.group_by().agg(pl.len())` produces a single row count for a nonempty frame.
 
-### Remove `StringCache`
+_Attribution: `1.40.0`._
 
-Since `1.41.0`, `StringCache` is deprecated. Avoid it in new code and prepare
-existing uses for removal.
+### Empty subsets for null and NaN dropping
 
-### Pass graph and explode choices explicitly
+`df.drop_nulls(subset=[])` and `df.drop_nans(subset=[])` now retain every row because no columns are selected for checking.
 
-In `py-1.43.2-rs-0.55.1-0.55.2`, calling `show_graph()` without `plan_stage` and
-calling `.explode()` without `empty_as_null` became deprecated. Supply both
-choices explicitly.
+_Attribution: `1.30.0`._
 
-### Migrate categorical casts and helpers
+### Filling Null-typed columns
 
-In `py-1.43.2-rs-0.55.1-0.55.2`, the following became deprecated:
+`DataFrame.fill_null` can fill a column whose dtype is `Null`. For example, `pl.DataFrame({"value": [None]}).fill_null(0)` fills the missing value with zero.
 
-- casting `Categorical` values to integer dtypes;
-- casting numeric values to `Categorical`;
-- `cat.get_categories()`;
-- `cat.to_local()`.
+_Attribution: `1.40.0`._
 
-Use explicit categorical conversion expressions described in
-[Expressions and Data Types](expressions-and-data-types.md).
+### Global random seed for sampling
 
-### Replace deprecated casts and mixed operators
+`sample()` respects the global random seed. Set it with `pl.set_random_seed(42)` before sampling when leaving the call's `seed` unspecified.
 
-In `py-1.43.2-rs-0.55.1-0.55.2`, string-to-temporal casts, casts from
-non-nested dtypes to `List`, and bitwise operations between integer and Boolean
-values became deprecated. Convert the operands explicitly before applying the
-temporal, list, or bitwise operation.
+_Attribution: `1.40.0`._
 
-### Match struct field counts
+## Imports and deprecation tooling
 
-In `py-1.43.2-rs-0.55.1-0.55.2`, calling `struct.rename_fields()` with a number
-of names different from the number of fields became deprecated. Supply exactly
-one new name per field.
+### Type alias import paths
 
-### Remove `rolling_corr` degrees of freedom
+The top-level and `polars.datatypes` re-exports of type aliases were removed. Define application aliases locally or import them from the internal `polars.type_aliases` module, as in `from polars.type_aliases import PolarsDataType`.
 
-Since `1.40.0`, `rolling_corr` ignores and deprecates `ddof`; providing it no
-longer changes the result.
+_Attribution: `1.0`._
 
-## Reproducibility
+### Static detection of deprecated APIs
 
-Since `1.40.0`, `sample()` respects the global random seed. A global seed now
-makes sampling reproducible without a separate per-call seed.
+Polars supports PEP 702 deprecation annotations. Type checkers that support PEP 702 can flag calls to annotated APIs.
+
+_Attribution: `1.30.0`._

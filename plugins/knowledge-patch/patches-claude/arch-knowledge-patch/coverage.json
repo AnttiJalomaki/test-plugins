@@ -1,8 +1,10 @@
 {
   "patch": "arch-knowledge-patch",
-  "merged_at": "2026-07-12T22:22:59Z",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T00:33:53Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "9.8p1": {
@@ -24,6 +26,11 @@
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "3.4.0-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "2.41": {
       "kind": "versioned",
@@ -50,6 +57,11 @@
       "codex": "gaps",
       "build": "included"
     },
+    "7.1.0-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "2025-q4-interventions": {
       "kind": "versioned",
       "codex": "gaps",
@@ -60,11 +72,84 @@
       "codex": "gaps",
       "build": "included"
     },
+    "1.5.4": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "10.0": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2.4-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2.41-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "20250613": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "3.0.3": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "590": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "6.4.0": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "7.0.0-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "7.4.1": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "9.8p1-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "pacman-news": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "unversioned": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "2026-09-arch-linux-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-arch-linux-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "3.4.0-update-2",
+    "7.1.0-update-2"
+  ]
 }

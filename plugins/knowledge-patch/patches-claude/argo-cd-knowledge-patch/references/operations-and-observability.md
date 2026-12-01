@@ -1,91 +1,99 @@
 # Operations and Observability
 
-## Repo-server operations
+## Upgrade and availability guidance
 
-### Watch large-monorepo contention
+### Argo CD 3.3 end of life
 
-Argo CD 3.2.0 can encounter repo-server lock contention with large monorepos,
-severe enough to require pod restarts. The release notes defer the fix to a
-later patch. Monitor queueing, health, and restarts, and plan the applicable
-patch-level upgrade rather than normalizing recurring restarts.
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-1`.*
 
-### Configure pprof through parameters
+Argo CD 3.3.19 is the final 3.3 release. Bug fixes and security updates for the series end on November 3, 2026. The release notice lists 3.4.13, 3.5.7, and 3.6.0 as upgrade targets. [Release notice](https://github.com/argoproj/argo-cd/releases/tag/v3.3.19)
 
-As of 3.3.13, repo-server mounts `argocd-cmd-params-cm` and registers pprof
-endpoints from the parameters ConfigMap. Enable pprof there when profiling is
-needed, and keep the diagnostic endpoint within a restricted network and
-authorization boundary.
+### Large monorepo upgrade issue
 
-### Observe parallelism and export headers
+*Attribution: `3.2.0`.*
 
-In 3.5.0, metrics expose the repo-server parallelism limit and webhook-handler
-failures. Repo-server also honors `ARGOCD_REPO_SERVER_OTLP_HEADERS` for
-OpenTelemetry export. Alert on saturation relative to the configured limit,
-track webhook failures, and source export headers from a protected value.
+In 3.2.0, large monorepos can trigger repo-server lock contention that requires restarting repo-server pods. The release notes identify the next patch as the target for the fix. [Change #25127](https://github.com/argoproj/argo-cd/pull/25127)
 
-## Redis and cached application state
+## Redis and Kubernetes connections
 
-Application health is stored in Redis by default as of 3.0.0. The global
-`--redis-compress` flag selects Redis compression. When diagnosing health,
-memory, or decoding issues, examine the controller and Redis settings together
-and ensure all components agree on compression.
+### Resource health in Redis
 
-Setting `timeout.reconciliation=0` in 3.5.0 disables soft expiry while leaving
-the diff cache usable. A zero timeout therefore does not mean every result is
-recomputed without cache involvement.
+*Attribution: `3.0.0`.*
 
-## Transport and probes
+The application controller stores managed resource health in Redis by default. Integrations that read per-resource health from Application status can get it from the application resource tree.
 
-### Pass WebSocket upgrades
+### Redis Sentinel and key prefixes
 
-Port forwarding and pod exec use WebSockets rather than SPDY as of 3.0.0.
-Ingresses and proxies must pass the HTTP upgrade, preserve required headers,
-and allow appropriate idle durations.
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-2`.*
 
-### Probe the gRPC server
+Configure Redis Sentinel with `REDIS_SENTINEL` and `REDIS_SENTINELMASTER`. Redis keys can also be given a configurable prefix, allowing deployments to use distinct key spaces on a shared Redis instance. [Sentinel #28391](https://github.com/argoproj/argo-cd/pull/28391) · [Key prefixes #26169](https://github.com/argoproj/argo-cd/pull/26169)
 
-`argocd-server` provides a gRPC health check in 3.2.0. Use it for operational
-probes that need to exercise the gRPC endpoint, and tune failure thresholds to
-avoid restart loops during brief dependency stalls.
+### WebSocket transport for port forwarding and exec
 
-### Validate Kubernetes compatibility
+*Attribution: `3.0.0`.*
 
-Argo CD 3.0.0 supports Kubernetes 1.32. Cluster support does not replace
-testing of CRDs, admission policies, exec behavior, or installed extensions
-against the target cluster.
+Argo CD uses WebSockets for Kubernetes port forwarding and pod exec. Proxies on those paths need to pass WebSocket upgrades.
 
-### Pass cluster context to exec credential providers
+## Health probes and profiling
 
-Cluster `ExecProviderConfig` includes `ProvideClusterInfo` and `Config` in
-3.5.0. Enable cluster information only when the credential plugin needs it,
-and treat provider-specific configuration as part of the plugin's security and
-compatibility contract.
+### gRPC server health checks
 
-## Tracing and logs
+*Attribution: `3.2.0`.*
 
-### Propagate trace context
+`argocd-server` supports gRPC health checks, so gRPC clients and load balancers can probe server health over gRPC. [Change #24276](https://github.com/argoproj/argo-cd/pull/24276)
 
-OpenTelemetry trace context propagates across HTTP requests as of 3.2.0.
-Preserve trace headers in proxies and extensions so spans remain connected.
+### Unauthenticated gRPC health probes
 
-Shipped manifests include environment-reference objects for `otlp.attrs` since
-3.0.0. Use those references in overlays instead of duplicating attribute
-values, and use `ARGOCD_REPO_SERVER_OTLP_HEADERS` for repo-server exporter
-headers where needed.
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-1`.*
 
-### Configure log timestamps consistently
+The Argo CD server's gRPC health check accepts unauthenticated probes in 3.3.19, 3.4.13, and 3.5.7. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.7)
 
-Log timestamp format is configurable as of 3.0.0, and klog follows the chosen
-log format. Keep timestamps consistent across components and ensure parsers
-accept the configured representation.
+### Repo-server pprof configuration
 
-## Metrics and user interface context
+*Attribution: `3.3.13`.*
 
-Cluster metrics can include cluster names and labels (3.0.0). GitHub API
-rate-limit and sync-duration metrics are available since 3.1.0. Select only
-useful cluster labels to control cardinality, and alert before API quota
-exhaustion or abnormal sync latency becomes an outage.
+Repo-server now mounts `argocd-cmd-params-cm`. Registering pprof endpoints from that ConfigMap requires the follow-up fix in 3.3.14.
 
-Node labels can be propagated into the Application pod view as of 3.1.0.
-Expose only labels operators need; high-cardinality or sensitive scheduling
-labels can add UI and disclosure cost.
+## Tracing, metrics, and health transitions
+
+### HTTP trace propagation
+
+*Attribution: `3.2.0`.*
+
+HTTP requests propagate OpenTelemetry trace context so their spans can be correlated with the originating trace. [Change #23029](https://github.com/argoproj/argo-cd/pull/23029)
+
+### OpenTelemetry exporter configuration
+
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-2`.*
+
+Argo CD honors standard OTLP TLS and header environment settings and supports using certificates from `argocd-tls-certs-cm`. Repo-server also honors `ARGOCD_REPO_SERVER_OTLP_HEADERS`, and span sampling is configurable. [OTLP settings #30334](https://github.com/argoproj/argo-cd/pull/30334) · [Repo-server headers #28698](https://github.com/argoproj/argo-cd/pull/28698) · [Sampling #28396](https://github.com/argoproj/argo-cd/pull/28396)
+
+### GitHub API rate limit metrics
+
+*Attribution: `3.1.0`.*
+
+Argo CD exposes GitHub API rate-limit metrics, so operators can monitor quota consumption through their metrics collection. [Change #22864](https://github.com/argoproj/argo-cd/pull/22864)
+
+### User-count metrics
+
+*Attribution: `3.2.0`.*
+
+Argo CD exports metrics that track the number of users. [Change #23343](https://github.com/argoproj/argo-cd/pull/23343)
+
+### Application operation phase in metrics
+
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-2`.*
+
+The `argocd_app_info` metric exposes the Application operation phase for queries and alerts. [Change #28719](https://github.com/argoproj/argo-cd/pull/28719)
+
+### Application health transitions
+
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-2`.*
+
+Argo CD reports which resources caused an Application's health to change. [Change #28455](https://github.com/argoproj/argo-cd/pull/28455)
+
+### Usernames in login logs
+
+*Attribution: `2026-10-argoproj-argo-cd-release-notes`.*
+
+The Argo CD server logs the username on login attempts in 3.4.10 and 3.5.4. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.4.10)

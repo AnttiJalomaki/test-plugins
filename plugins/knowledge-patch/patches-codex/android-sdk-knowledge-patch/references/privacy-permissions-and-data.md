@@ -1,52 +1,54 @@
 # Privacy, Permissions, and App Data
 
-## Health sensors
+## Health permissions and session location
 
-Apps targeting API 36 on Android 16 (`api-36`) must replace `BODY_SENSORS`
-with granular health permissions such as `READ_HEART_RATE`, and replace
-`BODY_SENSORS_BACKGROUND` with `READ_HEALTH_DATA_IN_BACKGROUND`. This also
-affects Wear OS APIs and health foreground services. A mobile app must declare
-an activity that displays its privacy-policy rationale; otherwise the health
-permission is revoked.
+### Granular health sensor permissions (api-36)
 
-## MediaStore and selected-media access
+At target API 36, APIs that required `BODY_SENSORS` or `BODY_SENSORS_BACKGROUND`, including heart-rate sensors and health foreground services, require the corresponding `android.permission.health` permissions such as `READ_HEART_RATE` for while-in-use access and `READ_HEALTH_DATA_IN_BACKGROUND` for background access. Mobile apps must declare an activity that displays the privacy policy to retain the granular grants.
 
-For API 36-targeted apps, `MediaStore.getVersion()` returns an app-specific
-value. Treat it as an opaque change token. Do not parse it or infer device
-information from it.
+### Session location grant through a system button (api-37)
 
-When the user grants access only to selected photos and videos, the Android 16
-photo picker preselects app-owned media. The user can deselect those items,
-immediately revoking access despite app ownership.
+The system-rendered location button can be embedded through Jetpack and grants precise location for the current session when tapped. It requires `USE_LOCATION_BUTTON`.
 
-## SMS one-time passwords
+## Selected media, sharing, and capture grants
 
-On Android 17 (`api-37`), WebOTP messages are withheld for three hours from
-every app except the domain-verified recipient and exempt handlers, regardless
-of target SDK. API 37-targeted apps also lose immediate access to ordinary
-OTP-bearing SMS. During the delay, both `SMS_RECEIVED_ACTION` and SMS-provider
-queries are filtered. Use SMS Retriever or SMS User Consent for OTP flows.
+### Selected-media access can revoke app-owned media (api-36)
 
-## Contacts provider queries
+On Android 16, when users grant limited photo and video access to an app targeting API 36 or higher, the picker preselects app-owned media. Deselecting those items also revokes the app’s access to them.
 
-For API 37-targeted apps, `ContactsContract.Data` no longer exposes
-`ACCOUNT_NAME`, `ACCOUNT_TYPE`, or `ACCOUNT_TYPE_AND_DATA_SET`. Obtain them
-from `RawContacts` by joining on `RAW_CONTACT_ID`.
+### Explicit URI grants for sharing and image capture (api-37)
 
-Without `READ_CONTACTS`, `Data` queries also enforce `StrictColumns` and
-`StrictGrammar`; incompatible SQL is rejected with an exception.
+Android 17 can flag implicit URI permission grants ahead of their removal in Android 18. Add `FLAG_GRANT_READ_URI_PERMISSION` to `ACTION_SEND` and `ACTION_SEND_MULTIPLE`, and add both read and write grant flags to `ACTION_IMAGE_CAPTURE`.
 
-## Explicit URI grants
+```kotlin
+StrictMode.setVmPolicy(
+    StrictMode.VmPolicy.Builder()
+        .detectImplicitUriPermissionGrant()
+        .penaltyLog()
+        .build()
+)
+```
 
-Android 18 will stop implicitly granting URI access for `ACTION_SEND`,
-`ACTION_SEND_MULTIPLE`, and `ACTION_IMAGE_CAPTURE`. Android 17 provides
-`StrictMode.VmPolicy.Builder.detectImplicitUriPermissionGrant()` to locate
-dependencies before that change. Add `FLAG_GRANT_READ_URI_PERMISSION` to send
-intents. For image capture, add both read and write grant flags.
+### Photo picker portrait grid (api-37)
 
-## Session location access
+`PhotoPickerUiCustomizationParams` can change the picker grid from the default 1:1 square cells to a 9:16 portrait layout.
 
-Jetpack can embed a system-rendered location button that grants precise
-location for the current session without a permission dialog. Declare
-`USE_LOCATION_BUTTON`; do not treat its session grant as persistent location
-permission.
+## SMS codes and password visibility
+
+### SMS OTP access can be delayed by three hours (api-37)
+
+On Android 17, unverified recipients of WebOTP messages face a three-hour delay regardless of target SDK, and at target API 37 or higher the delay also applies to standard SMS OTPs for most apps. The system withholds `SMS_RECEIVED_ACTION` and filters SMS provider queries during the delay, so migrate code extraction to SMS Retriever or SMS User Consent.
+
+### Password visibility follows the input device (api-37)
+
+At target API 37 or higher, `show_passwords_physical` hides every password character by default for physical input, while touchscreen input follows `show_passwords_touch`. Standard fields handle the settings automatically, and custom password fields can use `ShowSecretsSetting`.
+
+## Contacts columns and SQL validation
+
+### Contact account columns move out of the data view (api-37)
+
+At target API 37 or higher, fetch `ACCOUNT_NAME`, `ACCOUNT_TYPE`, and `ACCOUNT_TYPE_AND_DATA_SET` from `ContactsContract.RawContacts`, joining on `ContactsContract.Data.RAW_CONTACT_ID`.
+
+### Contacts queries without permission use strict SQL checks (api-37)
+
+At target API 37 or higher, queries against `ContactsContract.Data` without `READ_CONTACTS` are subject to `StrictColumns` and `StrictGrammar`. Unsupported columns or query expressions cause the query to throw.

@@ -1,113 +1,161 @@
 # NGINX Plus operations and modules
 
-## Release and support lifecycle
+This reference covers NGINX Plus and explicitly commercial-edition features.
 
-A Plus release reaches end of software development when the next release
-ships. Critical fixes and security updates are applied only to the two most
-recent releases. Technical support lasts 24 months from the initial release
-and is not extended by patches.
+## Upgrade migrations and support
 
-Published support end dates are November 18, 2026 for R33; March 31, 2027 for
-R34; August 12, 2027 for R35; and November 30, 2027 for R36.
+### Release support windows
 
-## R36 platform matrix
+Routine fixes and feature development end when the next Plus release ships, and critical fixes and security patches go to the two most recent releases. Technical support lasts 24 months from the initial release date of the series, including when patch releases are installed.
 
-R36 supports:
+### JWT subscription licenses
 
-- AlmaLinux 8.1+, 9, and 10
-- Alpine 3.20 through 3.22
-- Amazon Linux 2 LTS and 2023
-- Debian 11 through 13
-- FreeBSD 13.5+ and 14.3+
-- Oracle Linux 8.1+ and 9
-- RHEL 8.1+, 9, and 10
-- Rocky Linux 8.1+, 9, and 10
-- SLES 15 SP6+ and 16
-- Ubuntu 22.04 LTS and 24.04 LTS
+Starting in R33, each Plus instance requires a JWT license from the subscription portal, located in `/etc/nginx/` on Linux or `/usr/local/etc/nginx/` on FreeBSD by default. Set `mgmt { license_token /run/secrets/nginx-plus.jwt; }` for a custom path, and use automatic license renewal starting in R35.
 
-Alpine 3.19 was removed in R36, and Alpine 3.20 is deprecated.
+### Usage reporting after installation or upgrade
 
-## Licensing and usage reporting
+R33 requires an initial usage report after starting a newly installed or upgraded instance and sends subsequent reports hourly over TLS, with traffic processing blocked if the initial report fails and the 180-day grace period (`mgmt { enforce_initial_report off; }`) is disabled. Restricted networks can relay reports through NGINX Instance Manager, and R34 adds a reporting `proxy` directive in `mgmt`.
 
-From R33, each instance requires a JWT license file at `/etc/nginx/` on Linux,
-`/usr/local/etc/nginx/` on FreeBSD, or the path given by `license_token`.
-Instances report usage hourly over a verified connection. A successful initial
-report is required after install or upgrade; otherwise traffic stops unless the
-optional 180-day `enforce_initial_report` grace period is enabled.
+### Tracing module migration
 
-Use Instance Manager as a relay on restricted networks. R34 adds report-proxy
-support, and R35 adds automatic license renewal.
+The `nginx-plus-module-otel` dynamic package is available from R29. Use it when upgrading a tracing deployment to R34 or later, where the OpenTracing dynamic module is unavailable.
 
-## Identity, authorization, and certificates
+### MQTT stream modules and buffer migration
 
-### Native OIDC progression
+R29 adds MQTT Preread and MQTT Filter for stream listeners. In R30, use `mqtt_buffers` to specify per-connection buffers in place of `mqtt_rewrite_buffer_size`. [MQTT Filter module](https://nginx.org/en/docs/stream/ngx_stream_mqtt_filter_module.html#mqtt_buffers)
 
-After earlier releases provided an OIDC reference implementation, R34
-introduces the native `ngx_http_oidc_module`. R35 adds
-relying-party-initiated logout and UserInfo. R36 adds PKCE, front-channel
-logout, and POST client authentication.
+### Package repository migration
 
-### Native ACME
+Before upgrading an older installation to R24, point its package manager at the repository for its distribution and subscription. [Installation instructions](https://docs.nginx.com/nginx/admin-guide/installing-nginx/installing-nginx-plus/)
 
-R35 adds `ngx_http_acme_module` for certificate management. R36 adds selectable
-ACME challenges and external-account-authorization keys.
+### Upgrade from the legacy upstream and status APIs
 
-### Variable-driven authorization
+R13 introduces `ngx_http_api_module` as the replacement for `upstream_conf` and Extended Status. R15 is the last release to include the legacy modules, so migrate their monitoring and management clients before upgrading to R16.
 
-R35 adds `auth_require`, which decides access from variables available at
-invocation time, including key-value and njs variables. It is particularly
-useful with OIDC.
+### Upgrade from the extras package
 
-## Data maps and certificate storage
+R10 is the last release with `nginx-plus-extras`. For R11 and later, migrate to `nginx-plus` and install the required dynamic modules individually.
 
-### Numeric range maps
+## Authentication, authorization, and certificates
 
-R36 adds `num_map` modules to HTTP and stream, selecting derived variables by
-numeric values or numeric ranges.
+### Native OpenID Connect authentication
 
-### Key-value matching and expiry
+R34 adds the native `ngx_http_oidc_module`, and R35 adds relying-party-initiated logout (`logout_uri`) and access to UserInfo (`userinfo`). R36 adds PKCE (`pkce`), front-channel logout (`frontchannel_logout_uri`), and POST client authentication at the token endpoint. [OIDC module](https://nginx.org/en/docs/http/ngx_http_oidc_module.html)
 
-Key-value zones add address and CIDR matching through `type=ip` in R19 and
-prefix matching through `type=prefix` in R20. Individual entries can override
-the zone's default expiration.
+### Access decisions from variables
 
-### Certificates from key-value storage
+R35 adds the `auth_require` module for access checks based on variables available when the check runs. This lets a deployment apply policy to OIDC-authenticated requests using values from a key-value zone or njs. [auth_require module](https://nginx.org/en/docs/http/ngx_http_auth_require_module.html)
 
-Since R18, dynamically selected TLS certificates can come from key-value
-storage or files. Prefix a variable with `data:` when its value contains the
-certificate data itself.
+### Native ACME certificate automation
 
-## Packaging and observability
+R35 adds native ACME as a dynamic HTTP module for managing certificates. R36 adds configurable challenges (`challenge`) and external account binding keys (`external_account_key`). [ACME module](https://nginx.org/en/docs/http/ngx_http_acme_module.html)
 
-### Official container images
+### Nested JWT validation
 
-R32 adds official Plus container images. By R36, module-inclusive images carry
-ACME, OpenTelemetry, and the Prometheus exporter.
+R25 adds `auth_jwt_type nested;` for tokens that are signed and then encrypted, and allows multiple `auth_jwt_key_file` and `auth_jwt_key_request` directives in a single context. For nested tokens `$jwt_payload` exposes the inner JWS, while for JWE it exposes JSON claims.
 
-### Observability module removals
+### Custom status for failed JWT claim checks
 
-The packaged OpenTelemetry tracing module arrives in R29. OpenTracing is
-deprecated in R31 and removed in R34; migrate to OpenTelemetry. The ModSecurity
-WAF dynamic module reached end of support and was removed in R32.
+R27 adds `error=` to `auth_jwt_require`. With JWT authentication enabled, `auth_jwt_require $jwt_claim_sub error=403;` returns 403 when that additional claim condition fails.
 
-### Plus API gates
+## Upstream policy, requests, and persistent state
 
-Legacy Upstream Conf and Extended Status modules are absent from R16 onward;
-use the Plus API. API v7 adds per-status-code statistics, v8 adds SSL statistics
-for HTTP and stream upstreams and server zones, and v9 adds per-worker
-connection and request statistics.
+### Upstream access conditions, retries, and failure counts
 
-## TLS session tickets
+R36 adds `proxy_allow_upstream` for deciding whether a selected peer can be contacted and `denied` in `proxy_next_upstream` for retrying after a refusal. For example, with a policy variable defined in the configuration, set `proxy_allow_upstream $backend_allowed;` and `proxy_next_upstream error timeout denied;`, with equivalent directives available for FastCGI, gRPC, memcached, tunnel, SCGI, and uwsgi.
 
-Since R28, TLS session-ticket encryption keys rotate automatically when
-sessions use a shared-memory `ssl_session_cache`.
+`proxy_allow_upstream` requires every argument to evaluate to a nonempty string other than `0`. A refusal counts toward the peer’s `max_fails` even when `proxy_next_upstream` omits `denied`.
 
-## Custom server identity
+### Dynamic upstream binds and requests
 
-With Plus, `server_tokens` accepts a variable-bearing custom string for the
-error-page signature and `Server` response header. An empty string suppresses
-the header; `build` emits the configured build name with the version.
+R36 adds `proxy_bind_dynamic on;` to evaluate the bind operation on each connection attempt and `proxy_request_dynamic on;` to build a separate request for each selected peer. The same suffixes are available with the `fastcgi_`, `grpc_`, `memcached_`, `tunnel_`, `scgi_`, and `uwsgi_` prefixes.
+
+### Upstream request queues
+
+In a commercial `upstream`, place `queue` after any load-balancing directive to hold requests while no peer can be selected. A full queue or an expired wait returns 502, and the default timeout is 60 seconds.
 
 ```nginx
-server_tokens "";
+queue 100 timeout=5s;
 ```
+
+### Persisting API-managed upstream membership
+
+In the commercial edition, use `state` in a shared-memory upstream to load and persist its API-managed server list and parameters, and omit static `server` entries. Updates made during a reload or binary upgrade can be lost.
+
+```nginx
+upstream app {
+    zone app 64k;
+    state /var/lib/nginx/state/servers.conf;
+}
+```
+
+### Last selected upstream endpoint
+
+The commercial edition exposes `$upstream_last_addr` for the last selected peer's IP address or UNIX socket path and `$upstream_last_server_name` for its name. Use the latter to send the selected peer's name in upstream TLS SNI.
+
+```nginx
+proxy_ssl_server_name on;
+proxy_ssl_name $upstream_last_server_name;
+```
+
+### Variable-driven SameSite for affinity cookies
+
+R28 lets `sticky cookie` take a variable for its `SameSite` attribute. For example, `sticky cookie srv_id samesite=$affinity_samesite;` uses the policy value configured in `$affinity_samesite`.
+
+### Response framing checks on upstreams
+
+Starting in R28, most recognized duplicate upstream response headers are ignored with a warning. A response is rejected if its `Content-Length` or `Transfer-Encoding` is invalid or duplicated, or if it contains both fields.
+
+## Health checks and session lifecycle
+
+### Keeping HTTP health-check connections open
+
+In R27, `health_check keepalive_time=60s;` allows HTTP probes to reuse a connection and caps the reuse window at 60 seconds.
+
+### Mandatory health checks across reloads
+
+`health_check mandatory;` holds new peers out of rotation until they pass a check. Use `health_check mandatory persistent;` to retain eligibility for healthy peers across reloads, starting in R24 for HTTP and R25 for stream.
+
+### Closing active sessions to removed stream peers
+
+In R18, `proxy_session_drop on;` closes sessions to a TCP or UDP upstream peer removed after a health-check failure, an API change, or DNS re-resolution.
+
+## Variables, signatures, and cache administration
+
+### Numeric maps in HTTP and stream
+
+R36 adds `num_map` to both `http` and `stream` for assigning variables by numeric value or range. For example, `num_map $remote_port $port_class { 443 tls; default other; }` selects a value by the numeric client port.
+
+### Key-value lookup modes and entry expiry
+
+R19 adds CIDR and address matching with `keyval_zone zone=networks:1m type=ip;` and API overrides of the zone timeout for individual entries, on creation or update. R20 adds string-prefix matching with `keyval_zone zone=paths:1m type=prefix;`.
+
+### Custom server signatures
+
+In the commercial edition, `server_tokens "edge-$hostname";` sets the signature on generated error pages and the `Server` response header. `server_tokens "";` suppresses the header.
+
+### Disk cleanup after wildcard cache purges
+
+In the commercial edition, a `proxy_cache_purge` request whose cache key ends in `*` invalidates all matching entries. Their files remain on disk until inactivity eviction, a subsequent access, or background removal with `purger=on`.
+
+```nginx
+proxy_cache_path /var/cache/nginx keys_zone=app:10m purger=on;
+```
+
+## Packaging, JavaScript, and observability
+
+### Official containers with bundled modules
+
+Official Plus container images first appear in R32. R36 adds images with bundled modules, including ACME, OpenTelemetry, and the Prometheus exporter.
+
+### QuickJS in the CLI and modules
+
+R32 adds QuickJS engine support to the njs CLI. The njs 0.8.7 shipped with R33 adds QuickJS runtime support to the modules. [njs engine documentation](https://nginx.org/en/docs/njs/engine.html)
+
+### TLS session key logging
+
+R33 adds `ssl_key_log logs/tls-keys.log;` for client-side TLS sessions in HTTP and stream. For backend TLS, use `proxy_ssl_key_log`, `grpc_ssl_key_log`, or `uwsgi_ssl_key_log` to write the same `SSLKEYLOGFILE` format.
+
+### Plus API metrics versions
+
+R25 adds per-status-code HTTP counters to API v7, and R27 introduces API v8 with TLS statistics for HTTP and stream upstreams and server zones. R28 expands those TLS statistics and the SSL endpoint, and R30 adds API v9 with per-worker connection and request counters supported by Prometheus-njs.

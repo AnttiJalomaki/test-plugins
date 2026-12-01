@@ -1,72 +1,157 @@
 # Cameras and Media
 
-Use this reference for camera device types, AV-stream lifecycle, WebRTC, Push
-AV, recording, snapshots, PTZ, chimes, and transport configuration.
+## Camera endpoints, streams, and snapshots
 
-## Camera device and WebRTC foundation
+### Camera and Doorbell device definitions (1.5.0.0)
 
-The generated data model includes all camera device types. A WebRTC abstraction
-layer and the required camera-device clusters provide the SDK foundation for
-camera-session implementations (sdk-1.5.0.0).
+The SDK provides the camera device-type XML definitions and adds the Doorbell device type for endpoint configuration.
 
-## Certifiable camera capability
+### Certifiable cameras and live media (1.5)
 
-Camera behavior includes two-way WebRTC audio and video, local and remote
-access, and STUN/TURN traversal. The standardized capability set includes
-multiple streams, pan/tilt/zoom, detection and privacy zones, and continuous or
-event-triggered recording to local or cloud storage (1.5).
+Matter 1.5 adds a certifiable camera device category. Cameras can use WebRTC for live audio and video, including two-way communication and both local and remote access with STUN/TURN traversal.
 
-## AV stream lifecycle
+### Camera streams, zones, and recording (1.5)
 
-Allocated Camera AV Stream Management streams are persistent. Reusing a stream
-updates its range parameters. Allocation and modification enforce audio/video
-usage constraints, and video starts with the allocated parameters.
-Modification and deallocation validation belongs in SDK cluster code. Video or
-snapshot modifications produce corrected subscription reports
-(sdk-1.5.0.0).
+The camera model supports multiple streams, detection and privacy zones, and continuous or event-triggered recording to local or cloud storage.
 
-## Push AV transport and overlays
+### Multiple camera streams in one session (1.5.1)
 
-The SDK implements Push AV transport with a delegate, updated transport
-options, and push events. Watermark and on-screen-display capabilities are
-optional. A modify command must reject use of either feature unless the
-implementation advertises the corresponding capability (sdk-1.5.0.0).
+A single structured camera session can carry multiple video and audio streams. It can carry a high-resolution recording stream, a lower-resolution mobile stream, and an analysis stream at the same time, and can include streams from multiple lenses.
 
-## Structured multi-stream sessions
+### HEIC snapshots (1.5.1)
 
-One structured camera session can carry multiple independently optimized audio
-and video streams. Separate streams can serve recording, mobile display,
-analysis, or different lenses without requiring unrelated sessions solely
-because consumers need different media quality (1.5.1).
+Camera snapshots can use HEIC alongside existing image formats, reducing bandwidth and storage use at comparable image quality.
 
-## Snapshots and recorded-video delivery
+## Stream allocation, modification, and launch settings
 
-Snapshot delivery supports HEIC. Recorded-video uploads can use HLS or DASH
-through the CMAF Interface-2 profile (1.5.1).
+### Camera stream allocation and startup (1.5.0.0)
 
-## PTZ home and recording validation
+Camera AV Stream Management persists allocated streams. On reuse, the allocation logic adjusts video and snapshot range parameters, and the camera starts video using the parameters of the allocated stream.
 
-Pan/tilt/zoom behavior represents installations whose home position lies at the
-edge of the rotation range. Recording configuration rejects additional invalid
-combinations, so configurations accepted earlier may require changes
-(1.5.1).
+### Camera stream command validation (sdk-1.5.0.0)
 
-## Chimes and intercom signaling
+Camera AV Stream Management enforces stream-usage constraints when allocating audio or video streams. The cluster validates modification and deallocation requests, including checks on the use of watermark and on-screen-display options in modify commands.
 
-A controller can request a particular chime sound instead of always triggering
-the default, allowing different sounds for different doorbells or contexts.
-Intercom requirements clarify signaling and support integrated chimes
-(1.5.1).
+### Camera stream modification reports (sdk-1.5.0.0)
 
-## SDK alignment after the initial camera release
+Camera AV Stream Management subscription reports now reflect modifications to video and snapshot streams.
 
-Audio/Video Stream Usage Management updates its minimum and maximum pan and
-tilt ranges. Push AV updates both XML/SDK behavior and the recorded-clip upload
-sequence. Regenerate camera integrations from the tag rather than retaining
-earlier range or upload-order assumptions (sdk-1.5.1.0).
+### Optional camera overlay fields (1.5.0.0)
 
-## ICE server configuration
+`WatermarkEnabled` and `OSDEnabled` are optional. Camera stream allocation and modification code must handle either field being absent.
 
-`PeerConnection` parses and installs ICE server configuration, providing an
-SDK-managed path for applying the WebRTC ICE server set
-(sdk-1.5.1.0).
+### Camera network bandwidth units (1.5.0.0)
+
+Pass `MaxNetworkBandwidth` in bits per second when initializing Camera AV Stream Management in the camera app. Convert existing values expressed in megabits per second before passing them to initialization.
+
+### Camera frame-rate override (1.6.0.0)
+
+Use `--camera-framerate` to override the camera frame rate at launch.
+
+## Privacy and physical pan, tilt, and zoom
+
+### Camera privacy checks (1.5.0.0)
+
+Replace the combined `IsPrivacyActive` check with the appropriate hard privacy, soft livestream privacy, or soft recording privacy check. The camera example also enables the optional `HardPrivacyModeOn` attribute.
+
+### Camera pan, tilt, and zoom responses (1.5.0.0)
+
+Camera AV Settings bases command responses on completion of the physical PTZ action. Controllers should account for that movement when choosing a command timeout.
+
+### PTZ home positions at rotation limits (1.5.1)
+
+Matter 1.5.1 covers pan, tilt, and zoom installations where the camera's home position is at the edge of its rotation range. Controller position handling needs to accommodate a home position at that limit.
+
+### Camera pan and tilt limits (1.5.1.0)
+
+The Camera AV Settings User Level Management implementation supports the updated 1.5.1 ranges for the minimum and maximum pan and tilt limits.
+
+## WebRTC signaling, connectivity, and data channels
+
+### WebRTC camera signaling (1.5.0.0)
+
+The Python camera controller supports WebRTC signaling over WebSocket. WebRTC session IDs start at zero, and `ICECandidates` and `ProvideICECandidates` populate `SDPMid` and `SDPMLineIndex`.
+
+### WebRTC delegate and stream usage (1.5.0.0)
+
+The WebRTC Requestor delegate is named `Delegate` in place of `WebRTCTransportRequestorDelegate`. On the Provider side, the requested `StreamUsage` must appear in `StreamUsagePriorities`.
+
+### WebRTC ICE server settings (1.5.1.0)
+
+The SDK parses ICE server settings and passes them to `PeerConnection`, so configured STUN and TURN servers can be used when establishing camera WebRTC sessions.
+
+### Deferred WebRTC offers (sdk-releases)
+
+The v1.6.0.0 camera WebRTC implementation handles deferred offers for battery-powered devices. Controller flows should allow the offer to arrive later for those cameras.
+
+### Camera WebRTC data channels (1.6.0.0)
+
+The camera WebRTC controller supports data channels alongside media streams.
+
+## Push AV recording, upload formats, and analytics
+
+### Push AV clip uploads (1.5.0.0)
+
+The camera example integrates the Push AV Stream Transport server with TLS certificate provisioning for clip uploads. Camera applications can use `PushAVStreamTransportDelegate` for transport integration and the SDK's session-management and validation APIs.
+
+### HLS and DASH recording uploads (1.5.1)
+
+Cameras can upload recorded video using HLS or DASH through the CMAF Interface-2 profile.
+
+### Recording configuration validation (1.5.1)
+
+Matter 1.5.1 rejects additional combinations of recording settings. Validate the full configuration against the 1.5.1 rules before submitting it.
+
+### Push AV recording uploads (sdk-1.5.1.0)
+
+The SDK updates both the Push AV Stream Transport XML and the recorded-clip upload sequence for 1.5.1. Use the XML and upload implementation from the same tag when integrating recorded-video delivery.
+
+### Push AV analytics and HLS validation (1.6.0.0)
+
+Push AV Stream Transport adds initial support for AV Analytics and includes validation for CMAF Interface 2 HLS uploads.
+
+### Nullable motion zones in Push AV (sdk-releases)
+
+Push AV Stream Transport in v1.6.0.0 handles a `null` value for `MotionZones`. Preserve that nullability when decoding transport options.
+
+### Push AV DASH manifests (2026-09-project-chip-connectedhomeip-release-notes)
+
+The SDK generates corrected DASH/CMAF MPD manifests for live playback of Push AV streams.
+
+## TLS management for media integration
+
+### TLS client-management persistence (1.5.0.0)
+
+`TlsClientManagementCommandDelegate` persists data in nonvolatile storage, so its state can survive a restart.
+
+### TLS Certificate Management cluster rename (1.5.1.0)
+
+Update SDK references from `TlsCertificateManagementCluster` to `TLSCertificateManagementCluster`. The new identifier capitalizes `TLS`.
+
+## Accounts, media files, and audio control
+
+### Account Login commands (sdk-v1.4.2.0)
+
+The SDK supports the `AccountLogin` cluster's `Login` and `Logout` commands for starting and ending an application account session.
+
+### Media File Management (2026-09-project-chip-connectedhomeip-release-notes)
+
+Cluster `0x0511` adds Media File Management XML, generated stubs, and a server delegate interface for applications implementing the cluster.
+
+### Audio Control (2026-09-project-chip-connectedhomeip-release-notes)
+
+The SDK adds generated Audio Control attribute definitions and command handlers.
+
+## Chime selection, intercoms, and automation triggers
+
+### Controller-selected chime sounds (1.5.1)
+
+A controller can request a specific chime sound, allowing different sounds for different doorbells or contexts.
+
+### Integrated intercom chimes (1.5.1)
+
+Intercom requirements clarify signaling and support chimes built into the intercom.
+
+### Chime playback triggers (1.5.1-update-2)
+
+Matter automations can use the start of chime playback as a trigger.

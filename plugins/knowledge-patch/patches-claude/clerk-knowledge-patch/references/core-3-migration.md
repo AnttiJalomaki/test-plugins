@@ -1,29 +1,64 @@
 # Core 3 migration
 
-## SDK requirements and native Expo UI
+## Custom-flow resources and completion
 
-`@clerk/expo` 3.1 requires Expo SDK 53 or newer. Its Expo config plugin installs
-the native iOS and Android SDKs used by the SwiftUI and Jetpack Compose exports
-from `@clerk/expo/native`.
+### Core 3 custom-flow hooks
+
+`useSignIn()` and `useSignUp()` expose `SignInFuture` and `SignUpFuture`. Include the attempt object in React dependency arrays because its identity can change as the flow progresses. With the legacy `SignIn` and `SignUp` objects, activate a completed attempt with `await clerk.setActive({ session: attempt.createdSessionId })`.
+
+### Core 3 password and OTP flow methods
+
+For password sign-in or sign-up, call `signIn.password({ emailAddress, password })` or `signUp.password({ emailAddress, password })`. Sign-in OTP uses `signIn.emailCode` or `signIn.phoneCode` with `sendCode()` and `verifyCode({ code })`. Sign-up OTP starts with `signUp.create({ emailAddress })` or `signUp.create({ phoneNumber })`, then uses `signUp.verifications.sendEmailCode()` and `verifyEmailCode({ code })`, or their phone equivalents. Call `finalize()` on the attempt once its status is `complete`. The minimum SDK versions are React 6, Next.js 7, Expo 3, React Router 3, and TanStack React Start 0.26.
+
+### Core 3 second-factor methods
+
+For `needs_second_factor`, use `signIn.mfa.sendPhoneCode()` and `verifyPhoneCode({ code })`, or submit a TOTP or backup code with `verifyTOTP({ code })` or `verifyBackupCode({ code })`. For `needs_client_trust` with an `email_code` in `supportedSecondFactors`, use `signIn.mfa.sendEmailCode()` and `verifyEmailCode({ code })`.
+
+### Passkey sign-in in Core 3
+
+Use `await signIn.passkey({ flow: 'discoverable' })` on `SignInFuture` and call `await signIn.finalize()` when the status is `complete`. Users enroll from an authenticated session with `user.createPasskey()`. Enable another method for initial sign-up and for MFA. Each account can enroll up to 10 passkeys.
+
+### OAuth redirects and transfer in Core 3
+
+Start with `await signIn.sso({ strategy, redirectCallbackUrl: '/sso-callback', redirectUrl: '/dashboard' })`. The callback handles additional requirements and attempt transfers. When `signIn.isTransferable` is true, call `signUp.create({ transfer: true })`. When `signUp.isTransferable` is true, call `signIn.create({ transfer: true })`. For an `existingSession`, activate its `sessionId` with `setActive()`.
+
+### Expo password sign-in in two steps
+
+With the Core 3 Expo hook, call `signIn.create({ identifier })` to collect the email first, then submit only the password. Pass a `navigate` callback to `finalize()` to route after the attempt completes.
 
 ```tsx
-import { AuthView, UserButton, UserProfileView } from '@clerk/expo/native'
+import { useSignIn } from '@clerk/expo'
 
-<AuthView mode="signInOrUp" />
+function usePasswordSignIn(goHome: () => void) {
+  const { signIn } = useSignIn()
+
+  return async (email: string, password: string) => {
+    await signIn.create({ identifier: email })
+    await signIn.password({ password })
+    if (signIn.status === 'complete') {
+      await signIn.finalize({ navigate: () => goHome() })
+    }
+  }
+}
 ```
 
-- `AuthView` renders native sign-in, sign-up, or combined UI and synchronizes
-  the resulting session to JavaScript.
-- `UserButton` fills its parent and opens the native profile modal.
-- `UserProfileView` embeds profile management inline.
+## Expo native setup and build compatibility
 
-Native Google sign-in uses `ASAuthorization` on iOS and Credential Manager on
-Android rather than browser OAuth. Once Google credentials are configured in
-the Dashboard, the config plugin supplies the native integration without an
-extra package.
+### Expo native UI setup
 
-In `@clerk/expo` 3.1.5, set the config plugin's `appleSignIn` option to `false`
-when Apple Sign-In is unused so the entitlement is not added:
+`@clerk/expo` 3.1 requires Expo SDK 53 or later. Add the `@clerk/expo` config plugin to include the iOS and Android SDKs required by the native UI.
+
+```json
+{
+  "expo": {
+    "plugins": ["@clerk/expo"]
+  }
+}
+```
+
+### Expo iOS sign-in entitlement opt-out
+
+In `@clerk/expo` 3.1.5, set `appleSignIn: false` in the config plugin options to omit the Sign in with Apple entitlement if your app has no Apple sign-in flow.
 
 ```json
 {
@@ -33,71 +68,36 @@ when Apple Sign-In is unused so the entitlement is not added:
 }
 ```
 
-## Replace first-factor attempts with named methods
+### Expo Android build compatibility
 
-The Signal API replaces `signIn.attemptFirstFactor()` with factor-specific
-methods and replaces activation via `signIn.createdSessionId` with
-`signIn.finalize()`.
+`@clerk/expo` 3.1.5 adds `-Xskip-metadata-version-check` to resolve `:app:compileDebugKotlin` failures with Expo SDK 54 and 55, which ship Kotlin 2.1.x while `clerk-android` is built with Kotlin 2.3.x. It also fixes the Android New Architecture codegen failure.
 
-```ts
-const { signIn } = useSignIn()
-await signIn.create({ identifier: email })
-await signIn.password({ password })
-// Email-code flows use signIn.emailCode.sendCode().
-if (signIn.status === 'complete') {
-  await signIn.finalize({ navigate: () => router.push('/') })
+### Expo config plugin in nested pnpm workspaces
+
+`@clerk/expo` 3.1.5 fixes the config plugin's lookup of `ClerkViewFactory.swift` for apps nested two or more levels deep in pnpm workspaces.
+
+## Expo native authentication, profiles, and session hooks
+
+### Expo native authentication
+
+Import `AuthView` from `@clerk/expo/native` and set `mode` to `"signIn"`, `"signUp"`, or `"signInOrUp"`. The native session syncs to JavaScript automatically, so observe changes with `useAuth()`.
+
+```tsx
+import { AuthView } from '@clerk/expo/native'
+
+export function SignInScreen() {
+  return <AuthView mode="signInOrUp" />
 }
 ```
 
-Errors are values on the attempt: use paths such as
-`errors.fields.identifier?.message` rather than making `try`/`catch` the normal
-control flow. `errors.fields` holds field failures, `errors.global` holds other
-handled failures, and `errors.raw` holds unparsed failures. A `ClerkError.code`
-is stable for branching and `longMessage` is user-facing; `message` is not a
-stable developer contract.
+### Expo native profile UI
 
-`SignInFuture` and `SignUpFuture` objects change identity as the attempt
-advances. Include the attempt object itself in React hook dependency arrays.
+Import `UserProfileView` from `@clerk/expo/native` for an inline profile, or use `UserButton` from the same entry point to open the native profile modal from an avatar that fills its parent. To open the modal from your own control, use `const { presentUserProfile, isAvailable } = useUserProfileModal()` from `@clerk/expo`.
 
-## Sign-up verification and MFA
+### Expo native session hooks
 
-The custom-flow surface requires `@clerk/react` 6, `@clerk/nextjs` 7,
-`@clerk/expo` 3, `@clerk/react-router` 3, or
-`@clerk/tanstack-react-start` 0.26. Sign-up verification is under
-`signUp.verifications`:
+Use `useNativeSession()` from `@clerk/expo` to read `isSignedIn`, `sessionId`, and `user` from the native SDK and call `refresh()`. The same entry point exports `useNativeAuthEvents()` for native `signedIn` and `signedOut` events.
 
-```ts
-await signUp.password({ emailAddress, password })
-await signUp.verifications.sendEmailCode()
-await signUp.verifications.verifyEmailCode({ code })
-```
+### Expo native Google Sign-In
 
-For `needs_second_factor`, use `signIn.mfa.sendPhoneCode()` and
-`verifyPhoneCode()`, `verifyTOTP()`, or `verifyBackupCode()` before finalizing.
-
-## SSO redirects, transfers, and activation
-
-Start browser OAuth with
-`signIn.sso({ strategy, redirectUrl, redirectCallbackUrl })`. The callback must
-resolve incomplete or misdirected sign-in and sign-up attempts.
-
-- If `signIn.isTransferable`, call `signUp.create({ transfer: true })`.
-- Transfer in the other direction with `signIn.create({ transfer: true })`.
-- Activate an `existingSession` with `clerk.setActive()`, not an attempt's
-  `finalize()`.
-- Use `finalize()` for a newly completed attempt.
-
-## Native state hooks
-
-`@clerk/expo` exposes:
-
-- `useUserProfileModal()` for `presentUserProfile` and `isAvailable`.
-- `useNativeSession()` for `isSignedIn`, `sessionId`, `user`, and `refresh()`.
-- `useNativeAuthEvents()` for native `signedIn` and `signedOut` events.
-
-## Legacy Client Trust
-
-The legacy `SignIn` object can enter `needs_client_trust` on an untrusted device.
-At that point `clientTrustState` is populated and the flow must establish trust
-with a second-factor verification. This legacy object is scheduled for removal
-in favor of `SignInFuture`.
+The Expo config plugin includes native Google Sign-In through ASAuthorization on iOS and Credential Manager on Android. Configure Google OAuth credentials in the Dashboard for this integration.

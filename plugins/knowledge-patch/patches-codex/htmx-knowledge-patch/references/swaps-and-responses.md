@@ -1,92 +1,86 @@
 # Swaps and Responses
 
-Use this reference when inserting literal text, returning out-of-band elements,
-or customizing handling by HTTP status.
+## `<hx-partial>` response elements
 
-## Literal-text swaps
+Release-note attribution: `2026-11-htmx.org-release-notes`.
 
-`textContent` is a core swap style. It assigns the response as literal text
-instead of parsing it as HTML:
+htmx 2.0.11 backports the released `<hx-partial>` tag from htmx 4. Set `hx-target` on each partial in the response to direct it to a separate element. [2.0.11 release notes](https://github.com/bigskysoftware/htmx/releases/tag/v2.0.11)
 
 ```html
-<button hx-get="/source" hx-target="#result" hx-swap="textContent">
-  Show source
-</button>
-<pre id="result"></pre>
+<hx-partial hx-target="#status">Saved</hx-partial>
 ```
 
-Choose this style when response markup must be displayed rather than applied to
-the document.
+In 4.0.1, responses containing only partials leave the main body intact, and partials honor `ignoreTitle`. [4.0.1 release notes](https://github.com/bigskysoftware/htmx/releases/tag/v4.0.1)
 
-## Out-of-band content
+## Partial response elements (November 2025 roadmap)
 
-### Preserve parsing context with `<template>`
-
-Some elements are invalid as free-standing response nodes and need their normal
-HTML parsing context. Wrap such out-of-band elements in `<template>`; table rows
-are a common example:
+The proposed `<htmx-partial>` is a template-like response element that uses standard `hx-target` and `hx-swap` attributes to update a secondary target. Move custom out-of-band swap styles to partials, since `hx-swap-oob` returns to whole-element replacement by matching ID. [Partial responses](https://htmx.org/essays/the-fetchening/#explicit-htmx-partial-tag-support)
 
 ```html
-<template>
-  <tr id="status-row" hx-swap-oob="outerHTML">
-    <td>Ready</td>
-  </tr>
-</template>
+<htmx-partial hx-target="#messages" hx-swap="beforeend">
+  <li>Message sent</li>
+</htmx-partial>
 ```
 
-The wrapper allows the response parser to retain the row until htmx applies the
-out-of-band swap.
+## Public swap API (2.0.0)
 
-### Process only top-level out-of-band fragments
-
-Nested out-of-band fragments are processed by default. Restrict processing to
-top-level fragments with:
+The public `htmx.swap()` replaces the internal `selectAndSwap()` and lets code insert HTML using an htmx swap style.
 
 ```js
-htmx.config.allowNestedOobSwaps = false;
-```
-
-## Response-status handling
-
-### First matching rule wins
-
-`htmx.config.responseHandling` is ordered. The first regular-expression match
-controls whether the response swaps and whether it is treated as an error.
-
-The defaults:
-
-- Skip `204` responses.
-- Swap `2xx` and `3xx` responses.
-- Treat `4xx` and `5xx` responses as unswapped errors.
-
-Prepend a specific case before the broad defaults. For example, swap a `422`
-response without treating it as an error:
-
-```js
-htmx.config.responseHandling.unshift({
-  code: "422",
-  swap: true,
-  error: false
+htmx.swap(document.getElementById("status"), "<strong>Saved</strong>", {
+  swapStyle: "innerHTML"
 });
 ```
 
-An entry can also override title handling, response selection, the target, or
-the swap style.
+## Morphing swaps in core (November 2025 roadmap)
 
-## Redirects and htmx response headers
+The roadmap introduces the idiomorph-based core swap styles `hx-swap="morphInner"` for morphing the target's children and `hx-swap="morphOuter"` for morphing the target itself. [Morphing swaps](https://htmx.org/essays/the-fetchening/#morphing-swap-in-core)
 
-The browser handles HTTP `3xx` redirects before htmx, so htmx-specific headers
-on the redirect response are hidden from htmx and are not processed.
+## Template-wrapped out-of-band swaps (2.0.0)
 
-Return a non-redirect response such as `200` when relying on headers including:
+Wrap a standalone table row in a response `<template>` so the HTML parser preserves the row for an out-of-band replacement.
 
-- `HX-Redirect`
-- `HX-Location`
-- `HX-Trigger`
+```html
+<template>
+  <tr id="result-row" hx-swap-oob="true"><td>Saved</td></tr>
+</template>
+```
 
-The header itself can then instruct htmx what to do.
+## Nested out-of-band swaps (2.0.0)
 
-## Related public API
+Set `htmx.config.allowNestedOobSwaps = false` to suppress out-of-band swaps nested within the main response fragment. This lets you reuse a fragment containing out-of-band markers as ordinary page content.
 
-Direct swap callers and extensions should use the public `htmx.swap()` API.
-See [Migration and configuration](migration-and-configuration.md#public-swap-api).
+## Plain-text template contents (2.0.1)
+
+htmx accepts template contents consisting entirely of plain text during swaps.
+
+## Ordered response status rules
+
+htmx uses the first matching `code` regex in `htmx.config.responseHandling`. Add a rule before the default `[45]..` rule to render a validation fragment returned with status 422 and treat it as a normal response. [Configuring response handling](https://htmx.org/docs/#response-handling)
+
+```js
+htmx.config.responseHandling.unshift({ code: "^422$", swap: true, error: false });
+```
+
+## Instant scrolling (2.0.0)
+
+htmx scrolls instantly by default. Restore the 1.x smooth scrolling behavior with `htmx.config.scrollBehavior = "smooth"`.
+
+## Scroll and show targets
+
+In 4.0.1, `scrollTarget` and `showTarget` accept `window`, `document`, and relative selectors. [Window and document targets](https://github.com/bigskysoftware/htmx/pull/4159) · [Relative targets](https://github.com/bigskysoftware/htmx/pull/4089)
+
+## JSON responses that update HTML
+
+Use the `htmx-json` extension to transform HTML directly from a JSON response. [htmx-json](https://github.com/mariusGundersen/htmx-json)
+
+## Mock responses in demos
+
+The htmx demo script serves the contents of `<template url="…">` as a mock response for that URL. Set `delay` in milliseconds to exercise loading states. [Creating demos](https://htmx.org/docs/#creating-demos)
+
+```html
+<script src="https://demo.htmx.org"></script>
+<button hx-post="/demo" hx-target="#result">Run demo</button>
+<output id="result"></output>
+<template url="/demo" delay="500">Saved</template>
+```

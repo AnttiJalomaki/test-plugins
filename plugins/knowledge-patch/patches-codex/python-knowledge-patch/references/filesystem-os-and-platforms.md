@@ -1,109 +1,121 @@
 # Filesystems, operating systems, and platforms
 
-## Paths and links
+## Probing and matching paths
 
-### Path probing and suffixes
+### Cached path type queries (3.14.0)
 
-`Path.exists()` and the `Path.is_*()` predicates suppress every `OSError` in
-Python 3.14; call `Path.stat()` when the failure must remain observable. A
-trailing dot is now a suffix, so `PurePath("foo.bar.").suffixes` is
-`[".bar", "."]`.
+`Path.info` caches file type queries and can already hold directory scan information on paths returned by `iterdir()`. Call `path.is_dir()` or `path.is_file()` directly when a fresh check matters.
 
-### Parent modes and missing-path resolution
+### Path probing errors (3.14.0)
 
-Python 3.15 adds `parent_mode` to `os.makedirs()` and
-`Path.mkdir(parents=True)` for intermediate directories. Linux exposes
-`os.statx()`. `os.path.realpath(strict=os.path.ALLOW_MISSING)` permits missing
-components, re-raises other failures, and guarantees the resolved portion is
-free of symlinks.
+`Path.exists()` and the file-type predicates now return `False` for any `OSError`. Use `Path.stat()` when callers need to distinguish a missing path from an access failure.
 
-### Hard-link symlink behavior
+### Directory-only recursive globs (whatsnew-3.13)
 
-`os.link()` follows symlinks by default on Linux. Windows rejects
-`follow_symlinks=True`; macOS can reject `follow_symlinks=False` when `linkat()`
-is unavailable.
+In `Path.glob()` and `Path.rglob()`, a pattern ending in `**` now matches files as well as directories. Use `root.glob("**/")` to retain directory-only results.
 
-### Time-zone search paths
+### Component-wise path prefixes (changelog-3-15)
 
-In Python 3.15.0b3, `zoneinfo.reset_tzpath()` accepts `PathLike` values after
-`os.fspath()` conversion and reports relative paths with `ValueError`.
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-## File descriptors and memory maps
+`os.path.commonprefix()` is deprecated. Use `os.path.commonpath()` for a shared prefix of whole path components.
 
-### Unix descriptor APIs
+## Creating, linking, moving, and deleting paths
 
-Linux builds expose `timerfd_create()`, floating-point and nanosecond timer get
-and set functions, and `TFD_NONBLOCK`, `TFD_CLOEXEC`, `TFD_TIMER_ABSTIME`, and
-`TFD_TIMER_CANCEL_ON_SET`. Unix `mmap.mmap(..., trackfd=False)` avoids
-duplicating the supplied descriptor.
+### Private directories on Windows (3.13.0)
 
-### File-like mappings
+`os.mkdir(path, mode=0o700)` now applies restricted permissions when creating a directory on Windows.
 
-`mmap.mmap` implements `seekable()`, and `seek()` returns the new absolute
-position instead of `None`.
+### Permissions for intermediate directories (whatsnew-3.15)
 
-### Nonblocking digest and descriptor I/O
+`os.makedirs()` and `Path.mkdir(parents=True)` accept `parent_mode=` for directories created along the way. For example, `Path('cache/reports').mkdir(mode=0o700, parents=True, parent_mode=0o750)` requests different modes for `reports` and a newly created `cache`.
 
-`hashlib.file_digest()` raises `BlockingIOError` when a nonblocking stream has
-no data instead of incorporating spurious null bytes. `fcntl.fcntl()` accepts
-any bytes-like object. `fcntl.ioctl()` retries `EINTR` and releases the GIL for
-large bytes-like arguments.
+### Hard links to symlinks (3.14.0)
 
-### Mapping labels, tracking, and resize availability
+On Linux, `os.link()` now follows a source symlink by default. Pass `follow_symlinks=False` to link the symlink itself. Windows raises an error for an explicit `follow_symlinks=True`, and macOS can reject `False` when the runtime lacks `linkat()`.
 
-Python 3.15 gives Windows `mmap.mmap()` a `trackfd=False` option. Linux mappings
-can be labeled with `set_name()` on supporting kernels. On platforms without a
-resize syscall, `mmap.resize` is absent instead of failing with `SystemError`.
+### Symlink resolution during moves (3.15.0b3)
 
-In 3.15.0b3, `mmap.flush(flags=...)` selects synchronization behavior. `size()`
-returns the size of anonymous mappings on Unix and Windows; a mapping created
-with `trackfd=False` raises `ValueError` when the backing size is unavailable.
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-## Resources, locale, and process state
+`shutil.move()` resolves symlinks before checking whether the destination is inside the source directory. A destination that resolves to a path inside the source is rejected even when its written path is outside it.
 
-### Resource limit behavior and constants
+### Exceptions from recursive deletion (3.13.0)
 
-`resource.RLIM_INFINITY` is always positive in Python 3.15, and old negative
-spellings are deprecated. In 3.15.0b3, supported systems can expose
-`RLIMIT_NTHR`, `RLIMIT_UMTXP`, `RLIMIT_PIPEBUF`, `RLIMIT_THREADS`,
-`RLIM_SAVED_CUR`, and `RLIM_SAVED_MAX`. Other low-level additions include
-`os.NODEV`, `os.RWF_DONTCACHE`, `os.RWF_ATOMIC`, `socket.IPV6_HDRINCL`, and
-additional ISO-TP socket constants.
+`shutil.rmtree()` applies its error handling to `OSError` subclasses. Exceptions of other types propagate even with `ignore_errors=True`.
 
-### Locale modifiers and discovery
+### Linux file status through `statx` (whatsnew-3.15)
 
-`setlocale()` accepts `@` modifiers, and `getlocale()` preserves them in the
-returned language code. `locale.getdefaultlocale()` is no longer deprecated.
-Remember that `locale.nl_langinfo()` can temporarily change process-wide
-`LC_CTYPE` and affect concurrent locale-sensitive threads.
+`os.statx()` exposes Linux extended file status on builds with glibc 2.28 or later running Linux 4.11 or later.
 
-### Timestamp semantics
+## Spawning processes and querying the environment
 
-Python 3.15.0b3 supports negative timestamps on Windows in `time.gmtime()`,
-`time.localtime()`, and relevant datetime functions. `datetime.now()` uses the
-same half-even rounding as `fromtimestamp()`.
+### Inherited environments and descriptor ranges with `posix_spawn()` (whatsnew-3.13)
 
-### Environment-clearing audit
+Pass `None` for `env` to inherit the current environment. On platforms with `os.POSIX_SPAWN_CLOSEFROM`, add a file action to close child descriptors starting at the specified number.
 
-`os.environ.clear()` emits the `os._clearenv` audit event in Python 3.15.0b3.
+```python
+import os
 
-## Platforms and environments
+actions = [(os.POSIX_SPAWN_CLOSEFROM, 3)]
+pid = os.posix_spawn("/bin/true", ["true"], None, file_actions=actions)
+os.waitpid(pid, 0)
+```
 
-### Platform identification
+### Environment clearing audit event (3.15.0b3)
 
-Python 3.14 requires Windows 10 and exposes every Windows code page as a
-`cpXXX` codec. On FreeBSD, `sys.platform` is always `"freebsd"` without a
-release suffix. `platform.libc_ver()` can identify musl on Alpine Linux.
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-### Virtual-environment directory separation
+Audit hooks can observe `os.environ.clear()` through the new `os._clearenv` event.
 
-On POSIX systems where `sys.platlibdir != "lib"`, Python 3.15 virtual
-environments create a real platform-library directory rather than a
-`lib64 -> lib` symlink. Purelib and platlib no longer share one directory.
+### Username lookup failures (whatsnew-3.13)
 
-### Capability-based curses APIs
+`getpass.getuser()` now raises `OSError` when it cannot retrieve the username. Update handlers that previously caught `ImportError` or `KeyError` for this failure.
 
-Python 3.15.0b3 exposes mouse APIs such as `getmouse()` and `BUTTON*`, plus
-`set_escdelay()`, `set_tabsize()`, `ESCDELAY`, and `TABSIZE`, according to actual
-curses capabilities rather than ncurses-only macros. They are available with
-NetBSD curses or PDCurses when those implementations support them.
+## Memory-mapped files
+
+### Memory-map seek results (whatsnew-3.13)
+
+`mmap.seek()` now returns the resulting absolute position. Memory maps also expose `seekable()` for file-like consumers that check this capability.
+
+### Memory-map handle ownership and resizing (whatsnew-3.15)
+
+`mmap.mmap(..., trackfd=False)` on Windows leaves the supplied file handle unduplicated. `mmap.mmap.resize()` is now absent on platforms that lack support for the underlying operation.
+
+## Locale queries
+
+### Locale eras and alternate digits (3.14.0)
+
+`locale.nl_langinfo(locale.ERA)` can now return several era definitions, and `locale.nl_langinfo(locale.ALT_DIGITS)` can return up to 100 digit symbols. Both use semicolon-delimited strings. Some lookups temporarily switch `LC_CTYPE` to the queried category's locale, which can affect other threads.
+
+### Locale modifiers and default-locale lookup (whatsnew-3.15)
+
+`locale.setlocale()` accepts language codes with `@` modifiers, which `locale.getlocale()` now preserves. The deprecation of `locale.getdefaultlocale()` has been reversed.
+
+## Windows encodings and MIME mappings
+
+### Legacy Windows standard stream encoding (2026-10-python-release-notes-1)
+
+With `PYTHONLEGACYWINDOWSSTDIO` enabled, Windows console standard streams use the console code page.
+
+### Encoding queries for Windows devices (2026-10-python-release-notes-1)
+
+`os.device_encoding(fd)` returns the console code page for any Windows console file descriptor and `None` for other character devices such as `NUL`. For the UTF-8 code page it returns `'utf-8'`.
+
+### Default MIME mappings on Windows (2026-10-python-release-notes-1)
+
+Starting in 3.15.1, `mimetypes` uses the Windows registry as its only external source of MIME mappings during default initialization. Load custom MIME maps explicitly if they were previously discovered via `mimetypes.knownfiles`.
+
+## Tkinter callbacks, counts, and signals
+
+### Typed Tkinter callback arguments (3.13.0)
+
+With the new default `tkinter.wantobjects = 2`, registered callbacks can receive integers, floats, bytes or tuples according to Tcl’s internal representation. Code that needs string callback arguments can set `tkinter.wantobjects = 1` before creating `Tk()`.
+
+### Integer counts in Tkinter text widgets (3.13.0)
+
+Use `text.count("1.0", "end", "chars", return_ints=True)` to get a single count as an integer, including `0` for an empty range.
+
+### Tkinter signal handlers on macOS (2026-10-python-release-notes-1)
+
+Creating a `tkinter.Tk()` instance on macOS now preserves Python's handlers for SIGINT, SIGHUP, and SIGTERM. With the default Python SIGINT handler, Ctrl-C raises `KeyboardInterrupt`.

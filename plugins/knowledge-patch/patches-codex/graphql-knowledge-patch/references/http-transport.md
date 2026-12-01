@@ -1,178 +1,127 @@
 # GraphQL over HTTP
 
-This reference covers request and response media negotiation, envelope
-handling, and status selection.
+## Response media negotiation
 
-## Response Content Negotiation
+### Required response media type
 
-A conforming client must include `application/graphql-response+json` in its
-`Accept` header. When server support is unknown, use a compatibility fallback:
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
+
+Clients must include `application/graphql-response+json` in `Accept`. Servers
+must support that type and choose the highest-priority supported type offered
+by the client.
 
 ```http
 Accept: application/graphql-response+json, application/json;q=0.9
 ```
 
-A conforming server must support `application/graphql-response+json` and honor
-the highest-priority response type it supports.
+This header is recommended when server support is unknown.
 
-If none of the client's acceptable types is supported, a server has two
-permitted choices:
+### Unacceptable response media types
 
-1. Return `406 Not Acceptable` and stop.
-2. Disregard the `Accept` header.
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-Returning `406` is recommended when the client offered neither a supported
-type nor `application/json`.
+If `Accept` offers no supported media type, the server must either return `406`
+and stop processing or disregard the header. The draft recommends `406` when
+the header also omits `application/json`.
 
-Attribution: `graphql-over-http-2026-07` (2026-07-17).
+### Legacy JSON fallback
 
-## Legacy JSON Responses
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-When a legacy client accepts `application/json` but does not accept a preferred
-response type, apply the same status rules used for
-`application/graphql-response+json`.
+If a legacy client accepts `application/json` but none of the server's preferred
+media types, the draft recommends applying the `application/graphql-response+json`
+status rules. Relabel only `2xx` responses as `application/json`.
 
-Change the response `Content-Type` to `application/json` only for `2xx`
-results. This distinction matters because only
-`application/graphql-response+json` tells the client that the body is a
-GraphQL response independently of HTTP status.
+## Response interpretation and status codes
 
-A client receiving legacy JSON on a non-`2xx` result cannot infer from that
-media type alone that the body has GraphQL response shape.
+### Interpreting GraphQL response bodies
 
-Attribution: `graphql-over-http-2026-07` (2026-07-17).
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-## Optional GET Parameters
+Clients should process `application/graphql-response+json` bodies as GraphQL
+responses regardless of the HTTP status. A server unable to generate a
+well-formed GraphQL response must omit that media type and should send an
+appropriate `4xx` or `5xx`.
 
-For a GraphQL GET URL:
+### Status codes for GraphQL results
 
-- A non-empty `variables` value is a JSON string.
-- A non-empty `extensions` value is a JSON string.
-- An empty optional parameter is equivalent to omitting it.
-- `operationName=null` names an operation literally called `null`.
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-To select no operation name, omit `operationName` or provide it with an empty
-value. Do not use the URL text `null` as an omission sentinel.
+Non-null `data` requires `2xx`, with `200` recommended when `errors` is absent,
+and an absent `data` entry requires an appropriate `4xx` or `5xx`. For responses
+containing both entries, including `data: null`, the status rules recommend
+custom `294 Partial Success` (the field-error example still uses `200`).
 
-Examples:
+### Request error status codes
 
-```text
-?query=query%20Q%7Bviewer%7Bid%7D%7D&operationName=Q
-?query=%7Bviewer%7Bid%7D%7D&variables=%7B%22limit%22%3A10%7D
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
+
+The draft recommends `400` for invalid JSON or an unparseable GraphQL document.
+It recommends `422` for a malformed request envelope, GraphQL validation failure,
+failure to determine the operation unambiguously, or variable coercion failure.
+
+## Request parameter encoding and envelopes
+
+### Optional request parameter values
+
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
+
+An empty optional GET parameter or a JSON `null` value for an optional POST
+parameter counts as omission. In GET, encode nonempty `variables` and
+`extensions` as JSON before URL encoding, and use `operationName=null` only
+to select an operation literally named `null`.
+
+```http
+GET /graphql?query=query+null+%7B+__typename+%7D&operationName=null&variables= HTTP/1.1
+Host: example.com
+Accept: application/graphql-response+json
 ```
 
-Decode the URL value first, then parse non-empty `variables` and `extensions`
-as JSON strings.
+### JSON POST envelopes
 
-Attribution: `graphql-over-http-2026-07` (2026-07-17).
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-## Optional POST Parameters
+Servers must ignore unrecognized top-level JSON properties. Envelope validation
+requires a string `query` and checks the types of known parameters independently
+of GraphQL parsing and validation.
 
-In a JSON POST body, an optional parameter whose JSON value is `null` is
-treated as omitted. This applies to optional members such as `operationName`,
-`variables`, and `extensions`.
+### JSON POST content type
 
-This POST rule differs from the GET URL text `operationName=null`, where
-`null` is the literal operation name rather than a JSON null value.
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-Attribution: `graphql-over-http-2026-07` (2026-07-17).
+Servers must support UTF-8 `application/json` requests and assume UTF-8 when a
+recognized GraphQL media type omits its encoding. The draft recommends rejecting
+POST requests that omit `Content-Type` with an appropriate `4xx`.
 
-## POST Envelope Handling
+### HTTP status for mutations over GET
 
-A server must support UTF-8 `application/json` POST bodies. It should reject a
-POST request that lacks `Content-Type` with an appropriate `4xx`.
+> **Prerelease (`graphql-over-http-draft`):** This guidance may change before stable release.
 
-Envelope parsing follows these rules:
+If `query` and `operationName` select a mutation over `GET`, stop before
+execution and return an appropriate `4xx`. The draft recommends
+`405 Method Not Allowed`, which requires an `Allow` header.
 
-- Ignore unknown JSON properties.
-- Treat a missing `query` as a malformed transport request.
-- Treat a parameter of the wrong JSON type as a malformed transport request.
-- Treat a string-valued `query` as transport-well-formed.
+## Access checks, validation, and schema selection
 
-The last rule holds even when the string does not contain a parseable or valid
-GraphQL document. Transport-envelope validation precedes GraphQL parsing and
-validation; failures in those phases receive their own classifications.
+### Authorization during execution
 
-Attribution: `graphql-over-http-2026-07` (2026-07-17).
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-## Response Shape and Status
+The draft permits HTTP-level access checks such as authentication or payment.
+It recommends applying authorization that depends on the contents of a
+well-formed request during GraphQL execution so the service can return partial
+results.
 
-With `application/graphql-response+json`, a client processes the body as a
-GraphQL response regardless of HTTP status.
+### Validation of persisted operations
 
-Select status according to response shape:
+> **Prerelease (`graphql-over-http-draft`):** This guidance may change before stable release.
 
-| Response shape | Requirement |
-| --- | --- |
-| `data` is non-null | Must use `2xx` |
-| `data` exists and `errors` is absent | Should use `200` |
-| `data` and `errors` both exist | Should use `294 Partial Success` |
-| `data` is absent | Must use an appropriate `4xx` or `5xx` |
+The draft notes that a server may attempt execution despite validation errors
+for a persisted operation that was previously known to be valid.
 
-The `294 Partial Success` recommendation includes responses with `data: null`
-plus `errors`. It is a custom, non-IETF status code recommended for use with
-`application/graphql-response+json`.
+### Schema selection at a shared URL
 
-A failure that prevents formation of a well-formed GraphQL response must:
+> **Prerelease (`graphql-over-http-draft`):** This guidance may change before stable release.
 
-1. Use an appropriate `4xx` or `5xx`.
-2. Not claim `application/graphql-response+json` as its media type.
-
-This keeps malformed transport error bodies distinct from GraphQL responses
-that legitimately contain errors.
-
-Attribution: `graphql-over-http-2026-07` (2026-07-17).
-
-## Request-Failure Statuses
-
-When a GraphQL response has no `data`, distinguish the phase and failure
-condition:
-
-| Status | Condition |
-| --- | --- |
-| `400` | Invalid JSON or an unparseable GraphQL document |
-| `405` | Mutation over GET; also recommended for an unsupported method |
-| `406` | No acceptable response media type |
-| `408` | Request production timeout |
-| `413` | POST body too large |
-| `414` | URI too large |
-| `415` | Unsupported request `Content-Type` |
-| `422` | Malformed GraphQL-over-HTTP envelope |
-| `422` | GraphQL validation failure |
-| `422` | Ambiguous operation selection |
-| `422` | Variable coercion failure |
-| `431` | Request headers too large |
-
-A mutation over GET requires `405`. For a different unsupported method, `405`
-is recommended.
-
-Use an appropriate permission status such as `401` or `403` for authorization
-or authentication failures. Use an appropriate `5xx` for server maintenance or
-load shedding, with `503` recommended.
-
-Attribution: `graphql-over-http-2026-07` (2026-07-17).
-
-## Server Implementation Checklist
-
-- Parse and prioritize the client's accepted response media types.
-- Support `application/graphql-response+json`.
-- Keep the legacy JSON path restricted to `2xx` content typing.
-- Apply omission rules after distinguishing URL strings from JSON values.
-- Ignore unknown POST properties but reject missing or mistyped required
-  envelope members.
-- Keep JSON parsing, GraphQL parsing, validation, operation selection,
-  variable coercion, and execution as distinct phases.
-- Select the status from response shape and failure phase.
-- Never label a non-GraphQL error body as
-  `application/graphql-response+json`.
-
-## Client Implementation Checklist
-
-- Offer the preferred GraphQL response media type in every conforming request.
-- Add the lower-priority JSON fallback when server support is uncertain.
-- Process the preferred media type as a GraphQL response at any status.
-- Do not assume legacy JSON at non-`2xx` has GraphQL response shape.
-- Serialize non-empty GET `variables` and `extensions` as JSON strings.
-- Omit an absent operation name instead of serializing URL text `null`.
-- Preserve response `data` and `errors` according to shape rather than
-  assuming status `200`.
+The same endpoint URL may expose different GraphQL schemas to different
+clients, for example a schema with additional fields for authenticated clients.

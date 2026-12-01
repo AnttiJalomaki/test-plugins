@@ -1,198 +1,220 @@
 ---
 name: react-native-knowledge-patch
 description: React Native
-version: "0.86.0"
+version: "0.88.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# React Native Knowledge Patch
+# React Native compatibility guidance
 
-## Use this patch
-
-- Inspect the app's exact `react-native` version before applying
-  version-dependent advice.
-- Treat the project's manifests, native projects, build configuration, code,
-  and tests as authoritative when they disagree with this patch.
-- Read the architecture and build notes before upgrading an app or native
-  library.
-- Read the matching reference before changing Metro, DevTools, native
-  extension points, styling, input, networking, or error reporting.
-- Treat explicitly experimental or unstable APIs as integration surfaces, not
-  compatibility promises.
-- For later releases, verify behavior against the project and current release
-  documentation.
+Load this skill for React Native upgrades, native extension migrations, build
+integration, platform behavior, and development tooling. The topic references
+contain the complete guidance, examples, and release-specific conditions.
 
 ## Reference index
 
 | Reference | Topics |
-|---|---|
-| [upgrades-and-architecture.md](references/upgrades-and-architecture.md) | New Architecture enforcement, Legacy removal, iOS bootstrap, Hermes V1, precompiled iOS builds, toolchains, Android targets, support policy |
-| [native-extension-migrations.md](references/native-extension-migrations.md) | Android and Kotlin signatures, C++ flags and headers, removed native APIs, view transitions, iOS request hooks, window lifecycle, privacy manifests |
-| [ui-components-and-styling.md](references/ui-components-and-styling.md) | CSS and parsing, images, `Modal`, DOM refs, React APIs, animations, accessibility, touch behavior |
-| [platform-behavior.md](references/platform-behavior.md) | Android hardware events, platform colors, autofill, system bars, modal windows, image dimensions |
-| [javascript-and-observability.md](references/javascript-and-observability.md) | Error semantics, promise rejections, Performance APIs, instrumentation hooks, JavaScript API changes, DevTools diagnostics |
-| [metro-networking-and-tooling.md](references/metro-networking-and-tooling.md) | Metro resolution and TLS, Community CLI hooks, bundle compression, WebSockets, network inspection, optimized debug builds, ESLint |
+| --- | --- |
+| [Upgrades and architecture](references/upgrades-and-architecture.md) | Build requirements, precompiled iOS core, legacy interoperability, JavaScript engines, symbolication, SwiftPM |
+| [Native extension migrations](references/native-extension-migrations.md) | App delegates, embedding, TurboModules, Codegen, ArrayBuffer ownership, Android and C++ API changes |
+| [JavaScript and observability](references/javascript-and-observability.md) | Environment setup, imports, types, errors, Performance APIs, DevTools |
+| [Metro, networking, and tooling](references/metro-networking-and-tooling.md) | Resolution, CLI, TLS, Babel, Jest, optimized debug builds, native networking |
+| [Platform behavior](references/platform-behavior.md) | Navigation, measurements, input, touch handling, status bars, privacy, accessibility |
+| [UI components and styling](references/ui-components-and-styling.md) | Layout, compositing, images, fonts, native refs, Pressable, Modal, animations |
 
-## Architecture upgrade essentials
+## Breaking changes and deprecations
 
-### New Architecture is mandatory from 0.82
+### JavaScript entry points and types
 
-From 0.82, the runtime ignores Android `newArchEnabled=false` and iOS
-`RCT_NEW_ARCH_ENABLED=0`. Test migration on 0.81 when an app still needs a
-Legacy Architecture comparison. Dual-architecture libraries may continue to
-use the interop layer.
+Replace imports of the deprecated `react-native/Libraries/Core/InitializeCore`
+with `import 'react-native/setup-env';`.
+Some internal modules converted to ES exports in 0.79: deep `require()` calls
+can return the default export under `.default`; named-only modules need a
+namespace or named import. In 0.80, deep imports trigger app-source warnings.
+Use root imports such as `import {ImageBackground} from 'react-native'` and
+opt into the generated, root-only Strict TypeScript API in `tsconfig.json`.
 
-iOS starts allowing Legacy implementation code to be compiled out in 0.83 and
-does so by default in 0.84. Restoring it requires a source build:
+### Removed and renamed UI APIs
 
-```sh
-RCT_USE_PREBUILT_RNCORE=0 RCT_REMOVE_LEGACY_ARCH=0 bundle exec pod install
-```
+0.85 removes `StyleSheet.absoluteFillObject`. Use `StyleSheet.absoluteFill`
+for the standard fill style, or define absolute positioning offsets directly
+for custom layouts. Migrate `experimental_backgroundSize`,
+`experimental_backgroundPosition`, and `experimental_backgroundRepeat` to
+`backgroundSize`, `backgroundPosition`, and `backgroundRepeat`.
+In 0.85, migrate from `AccessibilityInfo.setAccessibilityFocus` to
+`AccessibilityInfo.sendAccessibilityEvent`. `InputAccessoryView` is deprecated
+on Android, as is `ReactFragment.fabricEnabled`.
 
-Android removes or stubs several bridge and UIManager implementation types in
-0.84 and 0.85. Do not replace those types with similarly named internals;
-consult the native-extension migration reference and move to supported APIs.
+### Error reporting and instrumentation
 
-### Keep iOS bootstrap dependencies explicit
+In 0.81, check whether reporting that relies on `console.error` needs to account
+for errors now reported as uncaught. In 0.82, unhandled promise rejections
+surface through uncaught JavaScript error reporting and can appear in the
+console and existing error-reporting integrations after an upgrade.
+In 0.86.0, set `reportErrorsAsExceptions` to the boolean `false` to opt out;
+replace falsy placeholders such as `null` or `0` with `false`.
+The second argument passed to the hook registered with
+`AppRegistry.setComponentProviderInstrumentationHook` is deprecated and now
+warns when called. Remove calls to that argument from instrumentation hooks.
 
-The Swift Community Template does not make Objective-C++ invalid. Keep an
-Objective-C++ `AppDelegate` when pure C++ module registration requires it, but
-install `RCTAppDependencyProvider` on every `RCTAppDelegate`:
+### Native extension migration points
 
-```objc
-#import <ReactAppDependencyProvider/RCTAppDependencyProvider.h>
-self.dependencyProvider = [RCTAppDependencyProvider new];
-```
+In 0.85, `ReactTextUpdate` becomes internal, `UIManagerHelper` and
+`ReactZIndexedViewGroup` are deprecated, `CatalystInstanceImpl` is removed,
+and `NativeViewHierarchyManager` is stubbed out. Migrate host runtime delegate
+methods from the deprecated `RCTHostRuntimeDelegate` to `RCTHostDelegate`.
+For 0.81 libraries with custom CMake files, apply the matching React Native
+C++ flags, including `RN_SERIALIZABLE_STATE`, after declaring the library target:
+`target_compile_reactnative_options(myLibraryName PRIVATE)`.
+See the native extension reference for other removals and signature changes.
 
-For brownfield embedding, `RCTReactNativeFactory` can create a root view from a
-view controller without moving setup through the app delegate. For generated
-native modules, prefer `codegenConfig.ios.modulesProvider` over app-delegate
-registration edits.
+### Java TurboModule buffer ownership
 
-## Engine and iOS binary defaults
+Borrowed `ArrayBuffer` bytes are valid only during the synchronous call that
+receives them. Copy them inside that call with
+`ArrayBuffer.arrayBufferWithCopiedBytes` for later use. Subsequent `bytes` or
+`size` access throws `IllegalStateException`, and a previously obtained
+`ByteBuffer` can read freed memory.
+Objective-C TurboModule methods taking or returning a JavaScript `ArrayBuffer`
+use `NSMutableData *`; Codegen accepts `EventEmitter<ArrayBuffer>` for C++.
 
-Hermes V1 changes from an experimental source-build opt-in in 0.82 and 0.83 to
-the default engine in 0.84. Downloaded precompiled iOS frameworks also become
-the default in 0.84.
+### Networking interceptors
 
-Build React Native core from source when native debugging, Legacy restoration,
-or the selected Hermes mode requires it:
+Android's `sendRequestInternal` is deprecated in 0.83. In 0.84, tooling using
+`XHRInterceptor` or `WebSocketInterceptor` should migrate to the CDP `Network`
+domain. See the networking reference for native request customization APIs.
+
+## Build and engine choices
+
+### Build requirements and package compatibility
+
+0.81 requires Node.js 20.19.4 or newer and Xcode 16.1 or newer for iOS builds.
+0.84 requires Node.js 22.11 or later; 0.85 supports the 20.x line from 20.19.4,
+the 22.x line, and 24 or later. React Native 0.88.0 integrates React 19.3.0
+and raises the minimum Metro version to 0.87.1.
+React Native 0.86.1 was never published because of a Maven issue;
+upgrade directly from 0.86.0 to 0.86.2.
+
+### Precompiled iOS core and legacy code
+
+Starting in 0.84, pod installation uses the prebuilt React Native core
+`.xcframework` by default. To build core from source, run:
 
 ```sh
 RCT_USE_PREBUILT_RNCORE=0 bundle exec pod install
 ```
 
-Set `RCT_SYMBOLICATE_PREBUILT_FRAMEWORKS=1` when precompiled React Native code
-needs dSYMs. Hermes V1 opt-out is a coordinated dependency and build change:
-resolve `hermes-compiler` to `0.15.0`, disable V1, and use source builds on the
-applicable platform.
+In 0.84, iOS builds omit Legacy Architecture code by default and retain the
+interoperability layer. To restore compiled code for a native dependency,
+install pods with `RCT_USE_PREBUILT_RNCORE=0 RCT_REMOVE_LEGACY_ARCH=0`.
+CocoaPods and SwiftPM builds can set `RCT_REMOVE_LEGACY_MODULE_INTEROP` and
+`RCT_REMOVE_LEGACY_COMPONENT_INTEROP` to opt out of the corresponding legacy
+layers. Both default to off; enabling both removes `RCTGetModuleClasses`,
+`RCTRegisterModule`, and static module registration.
+The upgrades reference includes experimental precompiled-build setup and
+precompiled-core debugging instructions.
 
-## Android upgrade essentials
+### JavaScript engines and native crash symbols
 
-- With `targetSdk` 35, Android 15 forces edge-to-edge layout. Consume
-  system-bar insets; `react-native-safe-area-context` handles this case.
-- Framework support for 16 KB memory pages does not make every native
-  dependency compatible. Audit all app and third-party native binaries.
-- React Native 0.81 targets Android 16/API 36. Edge-to-edge is mandatory on
-  Android 16, and predictive back is enabled by default.
-- Use `edgeToEdgeEnabled` to extend edge-to-edge behavior to earlier Android
-  versions. Migrate custom native `onBackPressed()` handling or use only a
-  temporary opt-out during transition.
-- Check version-specific Node.js, Xcode, Kotlin, and Gradle requirements before
-  diagnosing build failures.
+JavaScriptCore apps require `@react-native-community/javascriptcore` in 0.81,
+when built-in JavaScriptCore is removed. Pod installation skips Hermes pods
+when `USE_THIRD_PARTY_JSC` is enabled.
+Hermes V1 is the default in 0.84. To use the previous Hermes release, pin
+`hermes-compiler` to `0.15.0`; Android needs `hermesV1Enabled=false` and a
+React Native source build. On iOS, use:
 
-## Metro and package resolution
-
-Metro 0.82, shipped with React Native 0.79, enables package `"exports"` and
-`"imports"` resolution by default. A temporary compatibility switch is:
-
-```js
-module.exports = {
-  resolver: {unstable_enablePackageExports: false},
-};
+```sh
+RCT_HERMES_V1_ENABLED=0 RCT_USE_PREBUILT_RNCORE=0 bundle exec pod install
 ```
 
-From 0.80, React Native itself has an `"exports"` map. For matched exports,
-Metro does not expand platform extensions, and Jest deep-import mocks may
-resolve differently. Fix package exports and test imports before relying on
-the compatibility switch.
+For Hermes V1 native crash symbolication, match the dSYM to Debug or Release
+and the app's Hermes version: `250829098.0.16` for React Native 0.86.2,
+`260318099.0.4` for 0.88.0, and `260318099.0.5` for 0.88.1.
 
-React Native 0.81 starts honoring Community CLI `resolveRequest` and
-`getModulesRunBeforeMainModule`. Remove stale settings if a project depended on
-them being ignored. Middleware integrations should make `serverBaseUrl`
-relative to the middleware host.
+### SwiftPM upgrades
 
-## Native library migration essentials
+In 0.88.1, `spm add` and `spm update` write build settings to
+`ReactNativeSPM/ReactNativeSPM.xcconfig` and build scripts to
+`ReactNativeSPM/Scripts/`. In a custom xcconfig beside that directory, add
+`#include "ReactNativeSPM/ReactNativeSPM.xcconfig"`; add `$(inherited)` to target
+settings that override React Native's values. After upgrading an existing
+SwiftPM project to 0.88.1, run `npx react-native spm update` once to regenerate
+the scheme's Sync SPM Autolinking pre-action.
 
-Custom New Architecture CMake projects should apply the supplied compiler
-helper so `RN_SERIALIZABLE_STATE` and the required C++ flags stay in sync:
+## Metro and development workflow
 
-```cmake
-target_compile_reactnative_options(myLibraryName PRIVATE)
-```
+### Resolution, launch, and tests
 
-Codegen libraries without a custom `CMakeLists.txt` do not need this call.
-Custom Fabric text integrations must model `textAlignVertical` as a paragraph
-attribute.
+React Native 0.79 enables `package.json` `"imports"` and `"exports"` resolution
+by default in Metro 0.82. If package export resolution breaks a dependency,
+set `resolver.unstable_enablePackageExports = false` in `metro.config.js`.
+0.77 drops Metro's `a` and `i` shortcuts and turns off JavaScript log streaming.
+Run `run-android` and `run-ios` directly; in 0.78, opt back into streaming with
+`npx @react-native-community/cli start --client-logs`.
+In 0.85, install `@react-native/jest-preset` as a development dependency and
+set `preset: '@react-native/jest-preset'` in the Jest configuration.
 
-Across these releases, Android Java-to-Kotlin migrations tighten nullability
-and sometimes parameter types. Recompile overrides against the pinned version;
-do not preserve an old signature with unsafe casts. C++ include roots and
-several shared-pointer aliases also change, so consult the native migration
-reference before patching compiler errors.
+### Optimized debugging and server transport
 
-## JavaScript behavior that can break upgrades
+Use `npx react-native run-android --mode debugOptimized` or
+`npx expo run:android --variant debugOptimized` for an optimized native build
+with JavaScript DevTools. Choose plain `debug` for C++ debugging. This build
+type was also backported to 0.81 and Expo SDK 54.
+In 0.85, set `server.tls` on the exported Metro configuration for HTTPS bundles
+and WSS Fast Refresh; set `reactNativeDevServerIp` in `android/gradle.properties`
+to specify the development server IP at build time.
 
-### Error reporting becomes more complete
+## UI and platform quick reference
 
-Uncaught JavaScript errors include their original message and stack, `cause`,
-and a component Owner Stack from 0.81. Unhandled promise rejections enter the
-`console.error` and JavaScript error-reporting path from 0.82. Expect previously
-hidden errors and possible ingestion-volume changes after an upgrade.
+### Native refs and layout animations
 
-Only the literal boolean `false` keeps the special behavior of
-`reportErrorsAsExceptions`; other falsey values do not. Normalize configuration
-before passing it.
+From 0.82, native component refs expose a subset of DOM node APIs, including
+`parentElement`, `childNodes`, `getBoundingClientRect()`, and
+`ownerDocument.getElementById()`. Existing helpers such as `measure()` continue
+to work. The 0.88 Canary release level supports `addEventListener`,
+`removeEventListener`, and `dispatchEvent` on native view refs.
+Starting with 0.85.1 on the experimental release level, the Shared Animation
+Backend lets `Animated` drive layout properties such as `width`, Flexbox,
+and position with `useNativeDriver: true`.
 
-### Stricter public values
+### Images, fonts, and containers
 
-- Reset `Appearance.setColorScheme()` with `'unspecified'`, not `null` or
-  `undefined`.
-- Replace removed `StyleSheet.absoluteFillObject` with
-  `StyleSheet.absoluteFill`.
-- Add units to CSS string lengths such as `box-shadow` and `filter` offsets.
-- Use space-separated `hwb()` syntax rather than comma-separated components.
+In 0.78, `Image` can load build-time Android vector or shape XML drawables.
+Set both dimensions explicitly, and rebuild the Android app when adding or
+moving a drawable because Metro cannot serve the XML over the network.
+For variable fonts, set axes by tag on Android and iOS `Text`, for example
+`<Text style={{fontVariationSettings: {wght: 650}}}>Title</Text>`.
+Android supports `fontVariationSettings` on `TextInput` too.
+In 0.86.0, `Modal` forwards `style` to its inner container `View`;
+`transparent` and `backdropColor` still control the backdrop.
 
-## UI and component behavior
+### Navigation, appearance, and touch handling
 
-New Architecture styling includes `display: 'contents'`,
-`boxSizing: 'content-box'`, blend modes with isolation, and outline properties.
-Outlines render outside the border box without affecting layout, and
-`boxSizing` still defaults to `border-box`.
+0.81 targets API 36 by default, with mandatory edge-to-edge and predictive
+back enabled by default. If custom native code overrides `onBackPressed()`,
+migrate or temporarily opt out of predictive back. Set `edgeToEdgeEnabled=true`
+in `gradle.properties` for edge-to-edge on supported older Android releases.
+In 0.82, call `Appearance.setColorScheme('unspecified')` to follow the system
+setting again. In 0.86.0, Android and iOS views with a non-invertible transform,
+such as `scaleX: 0` or `scaleY: 0`, are excluded from touch hit-testing.
 
-`Modal` forwards `style` to its inner container while `transparent` and
-`backdropColor` retain precedence. Views with non-invertible transforms such as
-`scaleX: 0` or `scaleY: 0` no longer receive touches on either mobile platform.
+## Performance and DevTools quick reference
 
-Native component refs expose a DOM-compatible subset, including traversal,
-document lookup, and `getBoundingClientRect()`, while retaining legacy methods
-such as `measure`. Do not assume browser-complete DOM support.
+Web Performance APIs become stable in 0.83 after 0.82 Canary support. Use
+`performance.mark()`, `performance.measure()`, and `performance.getEntries*()`
+for timings, and `PerformanceObserver` for entries such as `event` and
+`longtask`, including in production builds. In 0.86.0, event observations
+default to a 104 ms `durationThreshold`; observe shorter events with
+`observer.observe({type: 'event', durationThreshold: 16})`.
+0.83 Canary adds `IntersectionObserver` for asynchronous intersections between
+a native element and an ancestor.
 
-## Diagnostics quick reference
-
-- Use the stable Web Performance subset for marks, measures, entry queries,
-  Event Timing, long tasks, and production `PerformanceObserver` collection.
-- `PerformanceObserver.observe({type: 'event'})` defaults to a 104 ms duration
-  threshold. Set `durationThreshold` explicitly to capture shorter events.
-- DevTools network inspection covers `fetch`, `XMLHttpRequest`, and `<Image>`,
-  but not arbitrary custom networking libraries.
-- Performance traces combine JavaScript, React, network, and User Timing data;
-  0.86 adds a React Native Renderer operations track.
-- `debugOptimized` preserves JavaScript debugging with optimized C++, but is
-  unsuitable for native C++ debugging.
-- Treat `unstable_getViewTransitionInstance` and the experimental shared
-  animation backend as unstable surfaces that require version pinning and
-  release-channel checks.
+0.83 DevTools records `fetch`, `XMLHttpRequest`, and `Image` requests with
+initiators and Performance timeline integration. Expo-specific sources use
+the separate Expo Network panel, whose captures lack those features.
+On the experimental release level, `Page.captureScreenshot` captures an app
+screenshot, and the Performance panel supports screenshots in recordings.
+The Canary release level adds WebSocket events to the DevTools Network panel.

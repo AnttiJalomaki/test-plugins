@@ -1,67 +1,71 @@
 # Autosteer Hardware Compatibility
 
-## Separate hardware levels
+Release-source attribution: `6.7.0-6.8.5`.
 
-A Windows tablet plus GNSS can provide lightbar guidance without steering
-hardware. Standard autosteer additionally needs a controller, actuator,
-feedback and switching, and a suitable power or CAN interface. Section and rate
-control use a separate machine-control hardware and firmware path.
+## Controller and actuator selection
 
-## Reproducible AIO identity
+### Hardware for guidance and control
 
-All-In-One v4.5 is a board baseline, not a firmware tag. Standard v4 and Micro
-v4 PCB artifacts reside in separate repositories. The central `Boards`
-repository carries firmware and more layouts but has no release series.
+A Windows tablet with a GNSS receiver and antenna can run lightbar guidance on its own. Standard autosteer adds the controller, actuator, feedback, switches, and the matching power or CAN interface, while the quickstart adds implement section or rate control through a separate machine-control module and firmware. [Hardware quickstart](https://docs.agopengps.com/hardware/hardware-quickstart-guide/)
 
-Record exact PCB revision and population options, schematic or Gerber commit,
-`Boards` commit, and firmware folder. “AIO v4.5” or “latest firmware” alone does
-not identify a reproducible installation.
+### AIO board revision and form factor
 
-## Teensy and firmware families
+The hardware guide recommends AIO v4.5 as the PCB baseline. Use the repo for the corresponding Standard or Micro v4 board artifacts and record the exact revision, population options, and artifact commit for the build. [Hardware quickstart](https://docs.agopengps.com/hardware/hardware-quickstart-guide/) · [Standard v4 PCB](https://github.com/AgOpenGPS-Official/Board_Teensy_AiO-Standard-v4) · [Micro v4 PCB](https://github.com/AgOpenGPS-Official/Board_Teensy_AiO-Micro-v4)
 
-Current AIO designs specifically require Teensy 4.1, including its Ethernet
-hardware and pins. Teensy 3.2 and 4.0 are not drop-in substitutes.
+### AIO controller compatibility
 
-In the central repository, `TeensyModules` is the current AIO path.
-`ArduinoModules` holds older Nano steering and machine firmware and the retired
-external-IMU path. Preserve the Config-O-Matic-generated configuration with its
-source commit.
+Use a Teensy 4.1 for current AIO boards, which depend on its Ethernet hardware and pins. The controller reads the GNSS, IMU, and wheel-angle inputs and translates the requested steering angle into PWM or CAN output for the installed actuator. [Teensy 4.1 guide](https://docs.agopengps.com/hardware/Other-components/teensy-4.1/)
 
-## Steering output chains
+### Steer-ready CAN and PWM hardware
 
-Documented actuator paths include steer-ready CAN through a dedicated
-vehicle-specific board, Keya steering wheel, DIY electric wheel motor, added
-PWM hydraulic valve, and Danfoss integrated valve.
+Use the dedicated vehicle-specific CAN board and message set for a steer-ready CAN installation. DIY electric steering-wheel motors and add-on PWM hydraulic valves commonly use an AIO 4.x, a Cytron driver, a wheel-angle sensor, and a BNO085. [Steering options](https://docs.agopengps.com/hardware/steering-options/) · [Hardware quickstart](https://docs.agopengps.com/hardware/hardware-quickstart-guide/)
 
-PWM motor or valve installations commonly combine AIO 4.x, a Cytron driver,
-WAS, and BNO085. Keya does not require the separate Cytron. CAN installations
-must implement the vehicle-specific messages and must not borrow another
-actuator path's pinout or output mode.
+### Motorized wheel and integrated valve options
 
-## Receivers and antenna geometry
+The steering options also include a Keya motorized wheel and a Danfoss integrated steering valve. The Keya wheel can run without a separate Cytron driver. [Steering options](https://docs.agopengps.com/hardware/steering-options/) · [Hardware quickstart](https://docs.agopengps.com/hardware/hardware-quickstart-guide/)
 
-The SimpleRTK2B path calls for ZED-F9P rather than F9R. Standard and Micro
-receiver modules must match the PCB's physical interface.
+## Firmware selection and configuration
 
-For the documented dual-receiver arrangement, maintain at least 150 cm between
-antennas. Physical left/right or heading/position placement must agree with the
-receiver profiles and software settings. An ANN-MB-style antenna needs a metal
-ground plane.
+### Boards firmware paths
 
-## Attitude and wheel-angle setup
+Find current AIO firmware and layouts in `TeensyModules`, older Nano steering and machine-control firmware in `ArduinoModules`, and CAN and receiver projects in `CANBUS` and `Ublox F9P`. Identify installed firmware by its path and commit in `Boards`, which has no GitHub release series. [Boards repository](https://github.com/AgOpenGPS-Official/Boards)
 
-The usual single-antenna system uses a BNO085. The documented dual-antenna
-system derives attitude from the antennas and does not require a separate IMU.
-TM171 remains under testing rather than being the default replacement.
+### Config-O-Matic and manual firmware setup
 
-Mount BNO085 upright with X or Y aligned to vehicle travel. Select the matching
-0/90/180/270-degree orientation and inversion. Before enabling steering output,
-verify WAS sign, center, range, smoothness, and full mechanical travel.
+Use Config-O-Matic for guided Teensy configuration and retain the generated options with the source commit. For manual setup, select the latest applicable code from the support folder, since the filenames and versions in the guide's screenshots can lag. [Teensy 4.1 guide](https://docs.agopengps.com/hardware/Other-components/teensy-4.1/)
 
-## Revision-specific electrical limits
+## Receivers, antennas, and attitude sensors
 
-AIO v2 uses pins 18/19 for a second CAN channel. On v4, pin 18 is the Cytron
-supply input and pin 19 is unconnected. Fuse battery input and keep the board's
-12 V auxiliary output at or below 1 A. Direct Teensy A12-A14 connections are
-unprotected and are not generic 12 V I/O.
+### GNSS module and footprint selection
 
+Choose the ZED-F9P variant of SimpleRTK2B when following the F9P setup, or use the documented UM982 option. Match the receiver's Standard or Micro interface to the PCB footprint. [GNSS module guide](https://docs.agopengps.com/hardware/Other-components/gps-modules-standard-or-micro/)
+
+### Dual-antenna spacing and roles
+
+The dual-antenna setup derives heading and attitude from the antennas and can operate without a separate IMU. The guide recommends at least 150 cm of separation and requires the physical antenna positions and receiver roles to agree with the receiver profile and software settings. [GNSS module guide](https://docs.agopengps.com/hardware/Other-components/gps-modules-standard-or-micro/) · [IMU guide](https://docs.agopengps.com/hardware/Other-components/imu-inertial-measurement-unit/)
+
+### ANN-MB antenna mounting
+
+Mount an ANN-MB-style antenna on a metal ground plane. [Antenna guide](https://docs.agopengps.com/hardware/Other-components/Choosing-an-Antenna/)
+
+### Single-antenna IMU orientation
+
+The guide recommends the BNO085 for single-antenna setups and lists the TM171 as under test. Mount the BNO085 upright with X or Y aligned to vehicle travel, then match the software rotation (0°, 90°, 180°, or 270°) and inversion to the installation. [IMU guide](https://docs.agopengps.com/hardware/Other-components/imu-inertial-measurement-unit/)
+
+## Wiring, power, and steering checks
+
+### AIO pins 18 and 19
+
+On AIO v2, pins 18 and 19 carry a second CAN channel. On v4, pin 18 is the Cytron supply input and pin 19 is unconnected. [AIO pinout](https://docs.agopengps.com/hardware/boards/all-in-one-boards/AIO-Board-Pinout/)
+
+### AIO electrical limits
+
+Fuse the 12 V battery input and limit the 12 V auxiliary output to 1 A. Direct Teensy `A12`–`A14` connections are unprotected, so check the voltage domain and protection before connecting vehicle circuits. [AIO pinout](https://docs.agopengps.com/hardware/boards/all-in-one-boards/AIO-Board-Pinout/)
+
+### Independent steering disengagement
+
+AgOpenGPS automatic control has no built-in safety limits, so provide an independent physical disengagement path. Verify steering direction and limits at low energy with the actuator unloaded or the wheels safely clear. [Software warning](https://docs.agopengps.com/software/01.-What-is-AgOpenGPS/)
+
+### Smart WAS zero calibration
+
+Use Smart WAS to zero the wheel-angle sensor from 6.8.2 onward. 6.8.3 corrects its behavior with an inverted sensor.

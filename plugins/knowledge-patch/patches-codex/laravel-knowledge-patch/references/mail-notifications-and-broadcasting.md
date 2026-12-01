@@ -1,79 +1,139 @@
 # Mail, Notifications, and Broadcasting
 
-Mail transports, mailables, notification lifecycle, and broadcasting integrations.
+## Mail contracts, transports, and attachments
 
-## Broadcasting installs without lifecycle scripts (2026-04)
+### Mailer contract
 
-The `install:broadcasting` command now invokes Yarn with `--ignore-scripts`, so package `postinstall` scripts are not executed during installation.
+(`laravel-13-framework-changelog-part-002`)
 
-## Cloudflare email delivery (2026-04)
+Custom implementations of `Illuminate\Contracts\Mail\Mailer` must provide `cc()`.
 
-Laravel's mail system adds support for Cloudflare Email Service.
+### Raw and inline attachments with Resend
 
-## Configurable mail transport retry periods (2025-04)
+(`2025-05`)
 
-Round-robin and failover mail transports now allow their retry period to be configured, so applications can control when a temporarily failed transport becomes eligible again.
+The Resend mail transport accepts raw attachment bytes. For example, a mailable can use `Attachment::fromData(fn () => $pdfBytes, 'invoice.pdf')->withMime('application/pdf')`.
 
-## Custom Markdown extensions in mail (2026-03-laravel-12)
+(`2025-08`)
 
-Laravel's Markdown mail renderer now loads custom Markdown extensions, allowing mail rendering to use application-specific Markdown behavior.
+The `resend` mail transport supports embedded images. In an HTML mail view, reference the content ID returned by `embed()` to display an attached image inline.
 
-## Custom queued-notification jobs (2025-06)
+```blade
+<img src="{{ $message->embed(public_path('images/logo.png')) }}" alt="Logo">
+```
 
-Queued notification dispatch can override the default `SendQueuedNotifications` job class when job-level behavior needs customization.
+### Custom Markdown extensions in mail
 
-## Database notification read timestamps (12.0.0)
+(`2026-03-laravel-12`)
 
-The database notification channel now supports setting the read timestamp through `readAt()`.
+Markdown mail rendering can load custom CommonMark extensions for syntax used in mail templates.
 
-## Delayed mail dispatch (2026-02)
+### Mail attachment URL schemes
 
-`Mailable::later()` now applies its delay to the underlying `SendQueuedMailable` job.
+(`2026-05`)
 
-## Encoded HTML strings in Markdown mail (2025-05)
+Versions 12.59 and 13.9 restrict the URL schemes accepted by `Attachment::fromUrl()`. Use an HTTPS URL for a remote attachment and `Attachment::fromPath()` for a local file.
 
-`Illuminate\Support\EncodedHtmlString` represents text that should be HTML-encoded when rendered while leaving existing `HtmlString` values untouched; Markdown mail rendering can toggle this encoding behavior.
+### SES v2 tenant support
 
-## Inline attachments through Resend (2025-08)
+(`2026-07`)
 
-The Resend mail transport now supports inline attachments, allowing mail rendered with embedded or content-ID assets to retain them when sent through Resend.
+The SES v2 mail transport in 13.23 can send messages under a configured SES tenant.
 
-## Macroable notifications (2026-01)
+### Mail transport retry period
 
-`Notification` is now macroable, enabling application-specific extensions through the standard `macro()` API.
+(`laravel-12.0.0-framework-changelog-12-part-002`)
 
-## Missing models in queued notifications (13.0-upgrade)
+Starting in 12.5, set `'retry_after' => 30` on a `failover` or `roundrobin` mailer in `config/mail.php` to wait 30 seconds before a failed transport is eligible for another attempt.
 
-Queued notifications now honor the notification class's `#[DeleteWhenMissingModels]` attribute and `$deleteWhenMissingModels` property, deleting the job instead of failing when a serialized model is missing.
+## Notification storage and delivery
 
-## Notification failure events (2025-04)
+### Initial database notification read timestamps
 
-A failed notification send now dispatches `NotificationFailed`, allowing failure listeners to observe errors that occur while a channel sends a notification.
+(`12.0.0`)
 
-## Notification sending lifecycle (2026-02)
+Define `initialDatabaseReadAtValue()` on a notification to set the initial `read_at` value for the database channel. Return `now()` to store the notification as already read.
 
-`sendNow()` preserves mutations a notification makes inside `via()`, and notifications may define `afterSending()` logic to run after delivery.
+### Notification failures and transport exceptions
 
-## Optional mail configuration names (2026-07)
+(`2025-04`)
 
-Mail configuration options no longer require a `name` value.
+Listen for `Illuminate\Notifications\Events\NotificationFailed` to observe errors when sending notifications.
 
-## Raw Resend attachments (2025-06)
+(`2025-07`)
 
-The Resend mail transport can send raw, non-encoded attachment content, so callers do not have to pre-encode attachments for that transport.
+When a mail transport fails, a `NotificationFailed` listener can inspect the transport exception in `$event->data['exception']`.
 
-## Redis cluster broadcasting (2025-08)
+### Custom queued notification jobs
 
-Laravel's Redis broadcaster now supports clustered Redis connections, so a cluster-backed application no longer needs a separate non-clustered connection solely for broadcasting.
+(`2025-06`)
 
-## Scheduled output email default (12.0.0)
+Applications can replace `Illuminate\Notifications\SendQueuedNotifications`, the job class used to deliver notifications that implement `ShouldQueue`.
 
-Scheduled command `emailOutput()` now sends mail only when output exists by default.
+### Queued notification channel defaults
 
-## SES tenant support (2026-07)
+(`2025-11`)
 
-The SES v2 mail transport supports SES tenants.
+When `viaConnections()` or `viaQueues()` specifies overrides for only some channels, other channels fall back to the notification's configured connection or queue.
 
-## Transport exceptions on notification failures (2025-07)
+### Notification post-send hooks
 
-`NotificationFailed` events now receive the originating `TransportException`, allowing failure listeners to inspect the underlying mail transport error.
+(`2026-02`)
+
+Define `afterSending($notifiable, $channel, $response)` on a notification to act on the channel's response after sending.
+
+### Missing models in queued notifications
+
+(`13.0-upgrade`)
+
+Use `#[DeleteWhenMissingModels]` or set `$deleteWhenMissingModels = true` on a queued notification class to discard its job when a model is missing.
+
+## Queued mailables
+
+### Queue attributes on mailables
+
+(`2026-06`)
+
+`Mailable::queue()` and `Mailable::later()` honor the mailable's `#[Queue]` and `#[Connection]` attributes.
+
+### Queue failure attributes on mailables
+
+(`2026-10-laravel-framework-release-notes`)
+
+In 13.36, a queued mailable can use `#[DeleteWhenMissingModels]` to discard the job if a serialized model is missing and `#[FailOnTimeout]` to fail the job if it times out.
+
+## Broadcast drivers and event names
+
+### Redis Cluster broadcasting
+
+(`2025-08`)
+
+Laravel can broadcast events through a Redis Cluster connection. Use a named cluster from `database.redis.clusters` as the broadcaster's Redis backend.
+
+### Package scripts in broadcasting setup
+
+(`2026-04`)
+
+`php artisan install:broadcasting` suppresses package install scripts, including `postinstall`. This also applies when it uses Yarn.
+
+### Enum broadcast event names
+
+(`2026-06`)
+
+An event's `broadcastAs()` method can return an enum case, such as `BroadcastEvent::ReportReady`, as its broadcast name.
+
+### Mercure setup and synchronous broadcasting
+
+(`2026-09-laravel-framework-release-notes`)
+
+Laravel 13.32 adds a Mercure broadcasting driver and supports setting it up through `php artisan install:broadcasting`. Starting in 13.33, the Mercure hub URL can be relative.
+
+(`2026-10-laravel-framework-release-notes`)
+
+In 13.36, Mercure events broadcast synchronously by default, and the FrankenPHP Mercure hub works from the CLI.
+
+### Skipped unique broadcasts
+
+(`2026-10-laravel-framework-release-notes`)
+
+In 13.38, Laravel dispatches `UniqueJobSkipped` when a unique broadcast event is skipped. Existing listeners for skipped jobs can observe skipped broadcasts as well.

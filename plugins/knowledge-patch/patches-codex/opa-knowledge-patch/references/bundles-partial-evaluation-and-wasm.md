@@ -1,74 +1,300 @@
 # Bundles, Partial Evaluation, and Wasm
 
-## Rego versions in bundles
+## Select bundle Rego versions and capabilities
 
-### Upgrade producers before consumers (`1.0-migration`)
+### Bundle Rego versions during a rolling upgrade
 
-Upgrade bundle producers first so manifests carry their Rego version. Bundles
-built by OPA v0.64.0 or later contain `rego_version`, and that embedded value
-takes precedence over `--v1-compatible`.
+*Source batch: `1.0-migration`.*
 
-While v0 consumers remain, keep policies v0-compatible and run v1 producers
-with `--v0-compatible`, unless modules explicitly import `rego.v1`. Conversely,
-a v1 consumer loading a bundle from a v0 producer needs `--v0-compatible`
-because that producer cannot declare a Rego version.
-
-### Honor runtime mode for uploaded policy (`1.0.0`)
-
-Policy uploaded through the REST policy API uses the runtime's configured Rego
-version. Treat API-loaded modules and filesystem or bundle modules as governed
-by the same v0/v1 server setting.
-
-### Account for the bundle API default (`1.5.0`)
-
-The bundle API supplies a default Rego version when callers omit one. Embedded
-producers must not assume that an unspecified value remains unset in the
-resulting manifest metadata.
-
-### Resolve versions per module (`1.18.0`)
-
-Bundle handling corrects per-module Rego-version lookup and resolves overlapping
-`file_rego_versions` patterns deterministically. Recheck mixed-version bundles
-and manifests whose patterns overlap because a module's selected version can
-change.
-
-## Building and validating bundles
-
-### Use multi-term optimized entrypoints (`1.3.0`)
-
-Optimized builds reject single-term entrypoint paths. Specify at least a package
-and rule:
+Bundle manifests have supported `rego_version` since OPA 0.64.0, and consumers use the declared version ahead of their runtime compatibility mode. Upgrade producers first and build with `--v0-compatible` while v0.x consumers remain, using the same flag on v1.0 consumers that still load unversioned bundles containing legacy Rego.
 
 ```sh
-opa build -O=1 -e=authz/allow .
+opa build --v0-compatible ./policy
 ```
 
-### Detect base/virtual document conflicts (`1.6.0`)
+### Build Rego v1 bundles with OPA v0.x
 
-`opa check --bundle` rejects paths where JSON or YAML base documents overlap
-virtual documents produced by Rego rules. Resolve the ambiguous path before
-building or distributing the bundle.
+*Source batch: `1-upgrade-guide`.*
+
+On OPA v0.x releases that write versioned bundle manifests, use `opa build --v1-compatible` to build policies as Rego v1 and record `rego_version: 1` in the manifest.
 
 ```sh
-opa check --bundle ./bundle
+opa build --v1-compatible ./policy
 ```
 
-### Validate polling intervals (`1.12.0`)
+### Opt in to Rego v1 per module
 
-Bundle-plugin configuration validates polling intervals, preventing a malformed
-value from causing nanosecond-level polling.
+*Source batch: `1-upgrade-guide`.*
 
-### Select plan representation (`1.19.0`)
+When v0.x consumers support `rego.v1` and rely on module imports to select the syntax, add `import rego.v1` to each migrated module. OPA 1.0 producers can build those modules in their default mode.
 
-`opa build --format` selects protobuf or JSON for a plan bundle's plan
-representation.
+```rego
+package example
 
-## Compile API SQL filters
+import rego.v1
 
-### Compile Rego to PostgreSQL (`1.9.0`)
+allow if input.user == "alice"
+```
 
-Declare data references that must stay unknown in document-scoped compile
-metadata, then request the PostgreSQL response media type.
+### Rego v0 compatibility for custom bundles
+
+*Source batch: `1.2.0`.*
+
+OPA now honors `--v0-compatible` for custom bundles that rely on the flag for legacy policy syntax.
+
+### Rego v1 feature in v0-compatible capabilities
+
+*Source batch: `1.4.0`.*
+
+Capabilities generated in `--v0-compatible` mode now list `rego_v1` in `features`. This allows the v0-compatible profile to advertise support for modules that opt into Rego v1.
+
+### Rego versions during bundle deactivation in 1.0.1
+
+*Source batch: `1.0.0`.*
+
+OPA 1.0.1 preserves module Rego versions through bundle deactivation. This fixes reload failures for v0 bundles on runtimes configured for Rego v1.
+
+### Per-module Rego versions in bundles
+
+*Source batch: `1.18.0`.*
+
+OPA fixes per-module Rego version lookup and makes selection among overlapping `file_rego_versions` patterns more deterministic. Recheck which versions are selected for modules that match multiple patterns.
+
+### Select Rego v2 for bundles and Go callers
+
+*Source batch: `2026-10-open-policy-agent-opa-release-notes`.*
+
+With OPA 1.22.0, set the bundle manifest's `rego_version` to `2` or select versions per module with `file_rego_versions`. Go callers can select `ast.RegoV2` when parsing, compiling, or formatting modules.
+
+```json
+{"rego_version": 2}
+```
+
+The `rego_v2` capability also implies `template_strings` and `keywords_in_refs`.
+
+## Root, merge, and sign bundles
+
+### Local bundle roots and descriptor placement
+
+*Source batch: `2026-11-open-policy-agent-opa-release-notes`.*
+
+OPA 1.23.0 roots a local bundle directory at the directory containing its exact `.manifest` file, even when it is below the path passed to OPA. Files above that directory are excluded, with warnings from `opa build` and `opa sign`.
+
+For local tarballs, put `.manifest`, `.signatures.json`, and `patch.json` at the archive root. The bundle plugin still loads HTTP and OCI bundles and their persisted copies with misplaced descriptors, logging a warning at each load. Rebuild affected bundles with `opa build -b ./bundle`, using the extracted manifest directory, before a future release rejects them.
+
+### Bundle signature paths
+
+*Source batch: `2026-11-open-policy-agent-opa-release-notes`.*
+
+OPA 1.23.0 records file paths in `.signatures.json` relative to the bundle root, using `/` separators on every platform. Re-sign directory bundles signed with older versions of `opa sign` or `opa build -b` and update `--exclude-files-verify` patterns to match the new paths.
+
+### Building and signing multiple bundles
+
+*Source batch: `2026-11-open-policy-agent-opa-release-notes`.*
+
+When `opa build -b` merges bundles in OPA 1.23.0, it places each input's files under its supplied path and writes a new root manifest. Leading `..` segments become the directory names they refer to, and two bundles mapped to the same output path cause the build to fail.
+
+`opa sign` with multiple bundle paths uses the same path prefixes. Sign the merged build separately so its new manifest is covered.
+
+### Require signatures and control unsigned deltas
+
+*Source batch: `2026-10-open-policy-agent-opa-release-notes`.*
+
+In OPA 1.21.3, a bundle or discovery `signing` block requires a signature on snapshot bundles. `signing.keyid` selects the verification key, and OPA warns at startup about bundles configured with top-level `keys` alone.
+
+*Source batch: `2026-10-open-policy-agent-opa-release-notes`.*
+
+OPA 1.21.3 rejects delta bundles by default when signature verification is enabled. To keep accepting unsigned deltas, set `bundles.<name>.signing.allow_unsigned_delta_bundles` or `discovery.signing.allow_unsigned_delta_bundles` to `true`. Snapshot bundles still require signatures.
+
+### Bundle signature filenames
+
+*Source batch: `2026-10-open-policy-agent-opa-release-notes`.*
+
+OPA 1.22.0 requires the exact basename `.signatures.json` at any directory depth and rejects bundles with multiple such files. Re-sign affected bundles with 1.22.0 or later so the signature also covers ordinary files whose names end in `signatures.json`.
+
+### Canonical signing of YAML data
+
+*Source batch: `2026-10-open-policy-agent-opa-release-notes`.*
+
+OPA 1.22.0 canonicalizes `data.yml` for bundle signatures.
+
+## Download bundles
+
+### Bundle polling interval validation
+
+*Source batch: `1.12.0`.*
+
+OPA 1.12.0 validates configured bundle polling intervals to prevent accidental polling at nanosecond intervals.
+
+### OCI bundles behind an image index
+
+*Source batch: `2026-09-open-policy-agent-opa-release-notes`.*
+
+The OPA 1.21.0 OCI downloader can resolve bundles referenced through an OCI image index.
+
+### Conditional requests for superseded bundles
+
+*Source batch: `2026-10-open-policy-agent-opa-release-notes`.*
+
+OPA 1.22.0 can optionally include superseded bundle ETags in the download request's `If-None-Match` header.
+
+## Build optimized policies and plan artifacts
+
+### Multi-term entrypoints for optimized bundles
+
+*Source batch: `1.3.0`.*
+
+An optimized `opa build` requires each entrypoint path to contain at least two terms.
+
+```sh
+opa build -O 1 -e example/allow ./policy
+```
+
+### Package names in optimized bundles
+
+*Source batch: `1.15.0`.*
+
+Starting in OPA 1.14.0, optimized builds preserve original package names containing special characters.
+
+### Metadata comments in optimized bundles
+
+*Source batch: `1.15.0`.*
+
+OPA 1.15.0 corrects metadata comment filtering during bundle optimization.
+
+### Generated bundle manifests
+
+*Source batch: `2026-11-open-policy-agent-opa-release-notes`.*
+
+Set `"generated": true` in the OPA 1.23.0 bundle manifest to load generated policies without source locations while retaining annotations.
+
+```json
+{"roots": ["authz"], "generated": true}
+```
+
+### Published schemas for IR plans and bundle manifests
+
+*Source batch: `1.17.0`.*
+
+OPA 1.17.0 publishes JSON Schemas for IR plans and bundle manifests so tooling can validate either artifact.
+
+### Index field in serialized IR
+
+*Source batch: `1.17.0`.*
+
+OPA 1.17.0 serializes the `MakeNumberRefStmt` field as `index`. Readers of plans from older versions may also encounter `Index`.
+
+### Plan bundle formats
+
+*Source batch: `1.19.0`.*
+
+Use `opa build --target=plan --format` to choose between JSON and Protocol Buffers for a plan bundle.
+
+```sh
+opa build --target=plan --format=json --entrypoint=example/allow ./policy
+```
+
+### Rebuilding plan and Wasm bundles
+
+*Source batch: `2026-11-open-policy-agent-opa-release-notes`.*
+
+In OPA 1.23.0, `opa build -t plan` replaces the plan carried in from input bundles, and `opa build -t wasm` replaces their Wasm resolvers.
+
+## Build and evaluate Wasm policies
+
+### Preserve `print` statements in Wasm builds
+
+*Source batch: `1.0.0`.*
+
+Use the print-preservation option in `opa build` when compiling a Wasm bundle that needs Rego `print` statements for debugging.
+
+### Wasm evaluation of reference-head rules
+
+*Source batch: `1.3.0`.*
+
+Rebuild affected Wasm bundles with 1.3.0 to pick up a planner fix for reference-head rules that could yield different results in Wasm and native evaluation.
+
+### Pure-Go WebAssembly runtime
+
+*Source batch: `1.18.0`.*
+
+OPA's `wasm` evaluation target and Wasm SDK use the pure-Go `wazero` runtime, which removes their cgo build dependency. Wasm linear memory is now allocated on the Go heap and appears in Go heap profiles.
+
+### Package annotations in Wasm bundles
+
+*Source batch: `1.19.0`.*
+
+Wasm builds now preserve Rego package annotations in the bundle.
+
+### Wasm module paths in bundle manifests
+
+*Source batch: `2026-10-open-policy-agent-opa-release-notes`.*
+
+OPA 1.22.0 resolves manifest Wasm paths relative to the bundle base directory.
+
+### Wasm overrides of non-object values
+
+*Source batch: `2026-11-open-policy-agent-opa-release-notes`.*
+
+OPA 1.23.0 lets a Wasm policy apply `with input.user.active as true` when `input.user` is a scalar, replacing the intermediate value with an object during the override.
+
+## Partially evaluate policies
+
+### Evaluate nondeterministic built-ins and JSON Schema calls
+
+*Source batch: `1.1.0`.*
+
+The Go Rego API and the server's Compile API can opt in to evaluating nondeterministic built-ins during partial evaluation. With the option enabled, a built-in such as `http.send` can run while OPA specializes the policy if its arguments are known.
+
+*Source batch: `2026-09-open-policy-agent-opa-release-notes`.*
+
+OPA 1.21.0 treats `json.verify_schema` and `json.match_schema` as nondeterministic. Opt in to nondeterministic built-ins if those calls should run during partial evaluation.
+
+### Generate Rego v0 support modules during partial evaluation
+
+*Source batch: `1.1.0`.*
+
+`opa eval --partial` now honors `--v0-compatible` when generating support modules. Use the flag when the generated policy needs to run on a Rego v0 consumer.
+
+```sh
+opa eval --partial --v0-compatible --format=source -d legacy.rego 'data.example.allow'
+```
+
+### Default functions during partial evaluation
+
+*Source batch: `1.4.0`.*
+
+Partial evaluation now handles user-defined functions with a `default` definition. Regenerate residual policies produced by older releases if the partial evaluation query calls functions with defaults.
+
+### Partial evaluation of every
+
+*Source batch: `1.18.0`.*
+
+Partial evaluation now handles negation using `future.keywords.not` inside `every` and correctly namespaces variables in comprehensions nested inside `every`. Regenerate residual policies that use these patterns.
+
+*Source batch: `2026-10-open-policy-agent-opa-release-notes`.*
+
+OPA 1.22.0 unrolls `every` over a known collection when its body contains unknowns, with a 32-element limit counted across nested `every` expressions. The Compile API can translate the resulting conjunction of one condition per element for data filtering.
+
+```rego
+every role in ["reader", "editor"] {
+    input.roles[role] == true
+}
+```
+
+### Partial-evaluation results
+
+*Source batch: `1.19.0`.*
+
+OPA fixes cases where internal variables leaked into partial-evaluation results or copy propagation through calls introduced circular references. Regenerate affected residual policies after upgrading.
+
+## Translate decisions into data filters
+
+### Compile Rego decisions into SQL filters
+
+*Source batch: `1.9.0`.*
+
+POST to the decision-specific `/v1/compile/<path>` endpoint with a SQL media type in `Accept`. In this example, the `compile.unknowns` annotation leaves `input.fruits` for SQL translation and the request supplies the known value of `input.favorite`.
 
 ```rego
 package filters
@@ -80,80 +306,66 @@ package filters
 include if input.fruits.name == input.favorite
 ```
 
-```http
-POST /v1/compile/filters/include HTTP/1.1
-Content-Type: application/json
-Accept: application/vnd.opa.sql.postgresql+json
+Send the request to OPA on port 8181 with the policy loaded.
 
-{"input":{"favorite":"pineapple"}}
+```sh
+curl -sS http://localhost:8181/v1/compile/filters/include \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/vnd.opa.sql.postgresql+json' \
+  --data '{"input":{"favorite":"pineapple"}}'
 ```
 
-Read `result.query` from the response; it contains a filter such as
-`WHERE fruits.name = E'pineapple'`.
+The response contains `result.query` with the value `WHERE fruits.name = E'pineapple'`.
 
-### Upgrade SQL-filter encoders (`1.19.0`)
+### SQL filters for field presence
 
-The PostgreSQL encoder now quotes non-bare field-name segments and escapes
-embedded quotes in partially evaluated references. Earlier encoders could
-place caller-controlled dynamic keys such as `input.fruits[input.column]`
-verbatim in identifier positions, allowing SQL injection. Ordinary bare column
-names remain unquoted and case-insensitive.
+*Source batch: `1.12.0`.*
 
-## Partial evaluation
+Starting in 1.10.0, the SQL Compile API can translate checks for any value in a field into `IS NOT NULL`.
 
-### Opt in to nondeterministic built-ins (`1.1.0`)
+### Compile API SQL identifier quoting
 
-Partial evaluation can evaluate nondeterministic built-ins when explicitly
-enabled. The option is available through Topdown, the Rego API, and server
-evaluation; leave it disabled when reproducible residual policy is required.
+*Source batch: `1.19.0`.*
 
-### Keep support modules in v0 mode (`1.1.0`)
+Upgrade OPA instances that emit Compile API SQL filters to 1.19.0 or later for the SQL injection fix. OPA now quotes field-name segments that require SQL identifier delimiters and escapes embedded quote characters.
 
-`opa eval --v0-compatible` applies that mode to partial-evaluation support
-modules as well as the main query.
+### Compile API filter translation
 
-### Re-evaluate default functions (`1.4.0`)
+*Source batch: `2026-10-open-policy-agent-opa-release-notes`.*
 
-Partial evaluation now handles default functions correctly. Residual policy or
-results for rules depending on a default function can differ from older output.
+OPA 1.22.0 reports fragment errors for policies it cannot translate. When it moves an unknown from the right to the left of a comparison, it mirrors the operator, as in `5 < input.x` becoming `input.x > 5`.
 
-### Expect wall-clock time in `PartialRun` (`1.4.0`)
+### Lucene filters for Solr
 
-Topdown `PartialRun()` initializes wall-clock time. Embedded partial evaluation
-that invokes time-dependent built-ins can produce corrected results.
+*Source batch: `2026-11-open-policy-agent-opa-release-notes`.*
 
-### Re-run queries involving `every` (`1.18.0`)
+OPA 1.23.0 accepts `application/vnd.opa.lucene.solr+json` in the Compile API to produce a query for Solr's `fq` or `q`. Use the document being searched as the single unknown and request this target on its own.
 
-Partial evaluation correctly handles `future.keywords.not` negation inside
-`every` and namespaces variables in comprehensions nested in `every`. Regenerate
-and re-test affected residual policy.
+```rego
+# METADATA
+# scope: package
+# compile:
+#   unknowns: [input.doc]
+package filters
 
-### Re-run copy-propagation cases (`1.19.0`)
+include if {
+    input.doc.owner == input.user
+    input.doc.level >= 3
+    not input.doc.status == "draft"
+}
+```
 
-Partial evaluation no longer exposes internal variables in residual results or
-creates circular references when copy propagation crosses a call. Do not
-compare affected residual policy byte-for-byte with older output.
+```sh
+curl -sS http://localhost:8181/v1/compile/filters/include \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/vnd.opa.lucene.solr+json' \
+  --data '{"input":{"user":"alice"}}'
+```
 
-## Wasm compilation and evaluation
+This produces `(owner:"alice" AND level:[3 TO *] AND NOT status:"draft")`. Declare multivalued fields with `schemas` annotations and match their elements with expressions such as `"a" in input.doc.tags`. [Solr schema annotation generator](https://www.openpolicyagent.org/filtering/solr_schema.rego)
 
-### Preserve `print` when needed (`1.0.0`)
+### String predicates in MySQL filters
 
-Use the `opa build` option that retains `print` statements when targeting
-`wasm`; otherwise do not assume debugging output survives compilation.
+*Source batch: `2026-11-open-policy-agent-opa-release-notes`.*
 
-### Recheck reference-head results (`1.3.0`)
-
-The planner no longer applies an over-eager optimization to affected
-reference-head rules. Wasm and non-Wasm evaluation now agree, so upgrading may
-change Wasm results for policy that encountered the bug.
-
-### Build without a C toolchain (`1.18.0`)
-
-The `wasm` target and WASM SDK use the pure-Go wazero runtime instead of
-`wasmtime-go`. Wasm-enabled builds no longer require cgo or a C toolchain.
-
-### Preserve package annotations (`1.19.0`)
-
-Wasm bundle compilation retains package annotations. Metadata-dependent tooling
-can consume package-scoped annotations after `opa build` instead of losing
-them.
+OPA 1.23.0 rejects `startswith`, `endswith`, and `contains` for `application/vnd.opa.sql.mysql+json` and for multitarget requests that include `mysql`. These predicates previously translated to `LIKE`, whose matching under default MySQL collations is case- and accent-insensitive.

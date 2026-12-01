@@ -1,93 +1,77 @@
 # Clients, Observability, and Audit
 
-## mysql and mysqldump
+## Client commands and data export
 
-### Disabled mysql client commands (9.4-9.6)
+### Client command opt-in (9.4-9.6)
 
-Most **mysql** client commands require `--commands`, which is off by default.
-Enable commands explicitly when interactive workflows or scripts need them:
+9.4 turns off most `mysql` client commands by default. Launch scripts that need them with `mysql --commands=ON`.
 
-```console
-mysql --commands=ON
-```
+### Long interactive client passwords (2026-10-mysql-release-notes)
 
-### Dumping accounts (9.2-9.3)
+The `mysql -p` prompt accepts credentials longer than 79 bytes, including long token-style credentials.
 
-`mysqldump --users` emits `CREATE USER` and `GRANT`. Add `--add-drop-user` to
-prefix `DROP USER`; use `--include-user` and `--exclude-user` to select accounts.
+### Dumping user accounts (9.2-9.3)
 
-### Dump-option defaults (9.2-9.3)
+In 9.3, `mysqldump --users > accounts.sql` emits `CREATE USER` and `GRANT` statements. Use `--include-user` or `--exclude-user` to filter accounts and `--add-drop-user` to prepend a `DROP USER` for each included account.
 
-`--column-statistics` is disabled by default. `--compact` disables the
-otherwise-default `--tz-utc`, so it can extract values without UTC conversion and
-without a corresponding time-zone statement in the dump.
+### mysqldump defaults (9.2-9.3)
 
-## Configuration and usage tracking
+In 9.2, `--column-statistics` is off by default, and `--compact` turns off `--tz-utc`. For a compact dump, account for the session time zone when restoring `TIMESTAMP` data.
 
-### MySQL Configurator CLI (9.2-9.3)
+### Time zone import warnings (9.7.2)
 
-Windows MySQL Configurator added a CLI in 9.2. Initially only `configure` ran; in
-9.3, other `--action` operations execute too.
+When importing a zoneinfo directory, `mysql_tzinfo_to_sql` suppresses warnings for metadata files such as `zone.tab`, `tzdata.zi`, and `leap-seconds.list`.
+
+## Feature usage and diagnostics
 
 ### Option Tracker counters (9.2-9.3)
 
-Option Tracker covers binary logging, replicas, Group Replication, and both
-optimizer types. Each feature exposes a global
-`option_tracker_usage:<feature_name>` value. In JSON output, the Boolean `used`
-field is replaced by the counter `usedCounter`.
+In 9.3, `SHOW GLOBAL STATUS LIKE 'option_tracker_usage%';` exposes per-feature `option_tracker_usage:<feature_name>` counters even without the component installed. In `mysql_option.option_usage.USAGE_DATA`, read the new `usedCounter` field because the component stops writing or updating the Boolean `used` field.
 
-## Telemetry
+### Shell usage tracking (9.4-9.6)
 
-### Network namespaces (9.2-9.3)
+In 9.6, `component_option_tracker.mysql_shell_support` controls tracking for Shell and its VS Code extension. New status variables include `option_tracker_usage-MySQL_Shell_Dump` and `option_tracker_usage-MySQL_Shell_Upgrade_Checker`.
 
-Linux OTLP exporters can enter separate network namespaces through:
+### Diagnostic Monitor client (9.4-9.6)
 
-- `telemetry.otel_exporter_otlp_traces_network_namespace`
-- `telemetry.otel_exporter_otlp_metrics_network_namespace`
-- `telemetry.otel_exporter_otlp_logs_network_namespace`
+9.5 Enterprise Edition adds `mysqldm`, which runs a predefined set of diagnostic queries and writes JSON results. Its options control the output directory, iteration count, and delay between iterations.
 
-### Signal, endpoint, and credential configuration (9.4-9.6)
+### Health Monitor in Community Edition (2026-10-mysql-release-notes)
 
-`telemetry.log_enabled`, `telemetry.metrics_enabled`, and
-`telemetry.trace_enabled` default off. Their OTLP endpoint variables have no
-default. Secret-header and provider settings can supply externally decoded
-exporter credentials. The slow-query and general logs can feed Telemetry Logging.
+The Health Monitor component is available in Community Edition, with full metrics on Linux and basic memory, filesystem, and CPU metrics on macOS. Unavailable metrics appear as SQL `NULL` in Performance Schema, and Windows is unsupported in this release.
 
-## Account and server diagnostics
+### Temporary account-lock visibility (9.4-9.6)
 
-### Temporary account locks (9.4-9.6)
+In 9.6, query `performance_schema.temporary_account_locks` for temporary locks. In `performance_schema.host_cache`, `COUNT_ACCOUNT_LOCKED_ERRORS` counts permanent account lock errors and `COUNT_TEMPORARY_ACCOUNT_LOCKED_ERRORS` counts temporary ones.
 
-Performance Schema provides `TEMPORARY_ACCOUNT_LOCKS`. `HOST_CACHE` includes
-`COUNT_ACCOUNT_LOCKED_ERRORS` and `COUNT_TEMPORARY_ACCOUNT_LOCKED_ERRORS`.
+## Telemetry configuration
 
-### Diagnostic Monitor (9.4-9.6)
+### Linux telemetry network namespaces (9.2-9.3)
 
-Enterprise Edition includes `mysqldm`, which runs a predefined diagnostic query
-set and writes JSON for support analysis. Its output directory, iteration count,
-and delay are configurable.
+In 9.3, set a namespace per OTLP signal with `telemetry.otel_exporter_otlp_traces_network_namespace`, `telemetry.otel_exporter_otlp_metrics_network_namespace`, or `telemetry.otel_exporter_otlp_logs_network_namespace`.
 
-## Audit Log
+### Telemetry exporter defaults (9.4-9.6)
 
-### Component and size rotation (9.4-9.6)
+In 9.5, `telemetry.log_enabled`, `telemetry.metrics_enabled`, and `telemetry.trace_enabled` default to off, and the `telemetry.otel_exporter_otlp_{logs,metrics,traces}_endpoint` settings start unset. In 9.6, the general and slow query logs are available to log telemetry through `performance_schema.setup_loggers`.
 
-Enterprise Audit has a modular Audit Log component for component-based
-installation and configuration. Changing `audit_log_rotate_on_size` requires
-`AUDIT_ADMIN`.
+### Telemetry secret providers (9.4-9.6)
 
-### Time-based rotation (9.7.0)
+9.5 adds `telemetry.secret_provider` for a custom secret-decoding service and `telemetry.otel_exporter_otlp_{logs,metrics,traces}_secret_headers` for per-signal secret headers. It also exposes `telemetry.resource_provider` and the `telemetry.run_level` status variable.
 
-`audit_log.rotate_on_time` rotates logs after elapsed time. Validation of
-`audit_log_prune_seconds` accounts for both
-`log_offload.log_analytics_schedule` and `audit_log_rotate_on_time`.
+## Audit configuration and recovery
 
-### Invalid-filter recovery (9.7.0)
+### Audit Log component and rotation privilege (9.4-9.6)
 
-At startup, configure `audit_log.filter_recovery_mode` for the component or
-`audit_log_filter_recovery_mode` for the plugin. Available modes are:
+9.6 adds an Enterprise Audit Log component with configurable output location, format, and buffer size. Changes to `audit_log_rotate_on_size` require `AUDIT_ADMIN`.
 
-- `LOG_ALL_IF_INVALID_FILTER_DETECTED`
-- `LOG_NOTHING_IF_INVALID_FILTER_DETECTED`
-- `ABORT_IF_INVALID_FILTER_DETECTED`
+### Time-based audit log rotation (9.7.0)
 
-Choose explicitly according to whether audit continuity, restricted output, or
-startup refusal is safest for the deployment.
+Set `audit_log.rotate_on_time` to rotate the Audit Log component's file based on elapsed time.
+
+### Audit log retention validation (9.7.0)
+
+The server now accepts changes to `audit_log_prune_seconds` and checks its upper bound against settings including `log_offload.log_analytics_schedule` and `audit_log_rotate_on_time`.
+
+### Audit filter recovery at startup (9.7.0)
+
+Set the global `audit_log.filter_recovery_mode` for the component or `audit_log_filter_recovery_mode` for the plugin to control startup when a stored filter is invalid. The modes are `LOG_ALL_IF_INVALID_FILTER_DETECTED` (replace the invalid filter in memory and log all events), `LOG_NOTHING_IF_INVALID_FILTER_DETECTED` (log nothing), and `ABORT_IF_INVALID_FILTER_DETECTED` (abort startup).

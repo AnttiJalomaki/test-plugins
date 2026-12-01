@@ -1,76 +1,75 @@
 # Command-Line and Library Interfaces
 
-## `projinfo`
+## CRS inspection with projinfo
 
-`projinfo` displays whether an operation is time-dependent and installs a Bash
-completion script (since 9.6.0). Use the time-dependence indication when
-deciding whether coordinate epochs must be preserved.
+### CRS-only lookup in `projinfo` (9.7.1)
 
-The `-k crs` restriction is honored (since 9.7.1):
+`projinfo -k crs` restricts object lookup to coordinate reference systems.
 
 ```sh
-projinfo -k crs AUTHORITY:CODE
+projinfo -k crs EPSG:4326
 ```
 
-Requests limited to CRS objects no longer silently ignore that filter. Scripts
-that worked around the old behavior should remove their own post-filter only
-after verifying the installed command.
+### Time-dependent operations in `projinfo` (9.6.0)
 
-## Library Form of `projinfo`
+`projinfo` reports whether a coordinate operation is time-dependent.
 
-`projinfo` functionality is exposed through the library and the installed
-public header `projapps_lib.h` (since 9.8.0). This supports in-process use cases
-that previously parsed subprocess output.
+### Bash completion for `projinfo` (9.6.0)
 
-When adopting it:
+PROJ provides a Bash completion script for `projinfo`.
 
-- include only the installed public header;
-- link using the installation’s corrected pkg-config metadata;
-- preserve the calling application’s PROJ context and error policy; and
-- do not assume command-line formatting is a stable interchange format.
+### Calling `projinfo` from a library client (9.8.0)
 
-## Direct Geodesic API
+Applications can call `projinfo` as a library function. The installed declaration is in `projapps_lib.h`.
 
-`proj_geod_direct()` performs a direct geodesic calculation with a `PJ` object
-(since 9.7.0). It is useful when the application already owns the appropriate
-PROJ object and wants a public direct-geodesic entry point.
+### CRS extent option in projinfo (2026-09-osgeo-proj-release-notes)
 
-Validate object suitability, units, longitude behavior, and failure reporting
-in the same way as adjacent `PJ` operations.
+`projinfo --crs-extent-use none` now honors the command-line setting during coordinate operation lookup.
 
-## Object Cloning
+## Coordinate operation input and transformation tests
 
-`proj_clone()` carries `errorIfBestTransformationNotAvailable` and other source
-flags to the clone (since 9.6.0). It also preserves `FORCE_OVER=YES` (since
-9.7.1), so longitude-overrange behavior does not silently disappear.
+### Coordinate operation input to cct
 
-For code that caches or clones operations:
+Starting in PROJ 8.0.0, `cct` accepts an operation's database code or name. Use `cct @operation.proj` to read an operation definition from a file.
 
-1. Configure behavior on the source object.
-2. Clone it in the intended context.
-3. Exercise coordinates outside the conventional longitude range.
-4. Exercise a case where the best transformation is unavailable.
-5. Compare error state and pipeline behavior between original and clone.
+### CRS directives in `gie` (proj-9.8.1-tagged-news)
 
-Do not compensate for old clone behavior by setting flags twice unless support
-for an affected older release is an explicit requirement.
+PROJ 9.8.1 fixes how `gie` handles `crs_src` and `crs_dst`, which specify the source and destination CRS in transformation tests. The release adds EPSG transformation test cases with and without grids in `test/gie/epsg_grid.gie` and `test/gie/epsg_no_grid.gie`.
 
-## Context State After Downloads
+### Whitespace in operation definitions
 
-After `proj_download_file()` downloads a file, caches associated with the file
-are invalidated in the current context (since 9.6.0). A subsequent lookup in
-that context can discover the new resource without retaining stale file state.
+PROJ 5.0.0 accepts whitespace around the equals sign in operation definitions, as in `proj = merc lat_0 = 45`.
 
-Scope matters: this guarantee names the current context. Coordinate cache
-lifecycle explicitly across worker contexts or processes when a download is
-shared externally.
+## C API compatibility and object state
 
-## API Integration Checklist
+### C API header for formerly experimental declarations
 
-- Check return values and context error state.
-- Keep each `PJ` object associated with the intended lifecycle and context.
-- Verify behavioral flags after cloning.
-- Preserve coordinate epochs when `projinfo` reports time dependence.
-- Prefer `projapps_lib.h` to private declarations.
-- Treat CLI text as presentation, not a stable machine protocol.
-- Retest linking with `proj.pc` from the installed package.
+Starting in PROJ 9.4.0, include `proj.h` for declarations previously found in `proj_experimental.h`.
+
+### Formatting angles as degrees, minutes, and seconds
+
+PROJ 9.2.0 deprecates `proj_rtodms()` in favor of `proj_rtodms2()`. [C API reference](https://proj.org/en/stable/development/reference/functions.html#c.proj_rtodms2)
+
+### Cloned transformation settings
+
+(9.6.0) `proj_clone()` now preserves the source object's `errorIfBestTransformationNotAvailable` setting along with other flags.
+
+(9.7.1) `proj_clone()` preserves `FORCE_OVER=YES` from the original object.
+
+### Error reporting with the best transformation required
+
+In PROJ 9.2.1, `proj_trans()` sets `PROJ_ERR_COORD_TRANSFM_NO_OPERATION` when `ONLY_BEST=YES` prevents it from falling back after a required grid is unavailable.
+
+### Multiple domains of use
+
+Starting in PROJ 9.2.0, call `proj_get_domain_count()` to count an object's domains of use. Use `proj_get_area_of_use_ex()` and `proj_get_scope_ex()` to retrieve the area and scope for a particular domain.
+
+## Logging and date parsing
+
+### Debug log level aliases
+
+PROJ 9.3.0 interprets `PROJ_DEBUG=ON` as level 2 and `PROJ_DEBUG=OFF` as level 1. The default log level since PROJ 8.0.0 is `PJ_LOG_ERROR`.
+
+### Leap years in date parsing (2026-09-osgeo-proj-release-notes)
+
+Date parsing now handles leap years correctly.

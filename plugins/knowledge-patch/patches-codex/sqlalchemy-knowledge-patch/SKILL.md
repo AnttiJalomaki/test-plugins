@@ -1,7 +1,7 @@
 ---
 name: sqlalchemy-knowledge-patch
 description: SQLAlchemy
-version: "2.0.51"
+version: "2.1.9"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,200 +10,171 @@ metadata:
 
 # SQLAlchemy Knowledge Patch
 
-Use this skill when changing SQLAlchemy ORM mappings, annotations, dataclass
-integration, SQL expressions, engines, schema objects, async connections, or
-dialect-specific code. Before applying compatibility-sensitive guidance, check
-the installed SQLAlchemy and Python versions together with the database server
-and DBAPI driver versions.
+Use this skill when upgrading SQLAlchemy or working on Declarative mappings,
+relationship loading, SQL construction, connection lifecycles, or dialect-specific
+behavior. The quick reference highlights upgrade changes and frequently used APIs;
+open the topic references for complete guidance and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Python, ORM, and typing](references/python-orm-and-typing.md) | Python runtime support, annotation maps, dataclass fields, composites, loader options, and aliases |
-| [Engine, SQL, and schema](references/engine-sql-and-schema.md) | Autocommit rollback, constraints, window frames, numeric conversion, and metadata copies |
-| [PostgreSQL](references/postgresql.md) | asyncpg isolation, JSONB index migration, constraints, arrays, and reflection |
-| [MySQL, MariaDB, and SQLite](references/mysql-mariadb-and-sqlite.md) | Async pooling, limited deletes, locking reads, DDL names, drivers, network types, and strict tables |
-| [Oracle and SQL Server](references/oracle-and-sql-server.md) | Vectors, tablespaces, aioodbc batching, index drops, and ODBC connection quoting |
+| [Python, ORM, and Typing](references/python-orm-and-typing.md) | Runtime support, installation, annotations, dataclasses, composites, aliases, relationship loaders, ORM state, operator classes |
+| [Engine, SQL, and Schema](references/engine-sql-and-schema.md) | URLs, logging, transactions, pools, cancellation, results, SQL text, value conversion, upserts, defaults, schema copying, constraints |
+| [PostgreSQL](references/postgresql.md) | asyncpg isolation, JSONB indexes, constraint options, copied types, schema and index reflection |
+| [MySQL, MariaDB, and SQLite](references/mysql-mariadb-and-sqlite.md) | Driver configuration, DML limits, locking reads, index options, type DDL, SQLite reflection |
+| [Oracle and SQL Server](references/oracle-and-sql-server.md) | Vectors, async Oracle cleanup, ODBC configuration, bulk execution, decimals, datetimes, DDL, reflection |
 
-## Check migrations and deprecations first
+## Breaking changes and deprecations
 
-### Rebuild affected PostgreSQL JSONB expression indexes
+### Explicit subqueries for `aliased()`
 
-On PostgreSQL 14 and later, JSONB subscripting renders with square brackets:
+Passing a `Select` or `CompoundSelect` directly to `aliased()` now produces a
+deprecation warning and implicit subquery conversion in 2.0, and raises in 2.1. Call
+`.subquery()` explicitly, as in `aliased(select(User).subquery())` or `aliased(User,
+select(User).subquery())` for an ORM-mapped alias.
 
-```sql
-data['key']
-```
+### Declarative columns excluded from ORM mapping
 
-JSON expressions still use arrow syntax. PostgreSQL matches expression indexes
-by rendered text, so an index created from the older JSONB arrow expression is
-not selected for the newly rendered expression. Drop and recreate every
-affected expression index as part of the SQLAlchemy upgrade, and compare the
-generated SQL and query plans before and after the migration.
+In 2.1.5, use `Unmapped[T]` with `unmapped_column()` to declare a table column that the
+ORM excludes. Using `Mapper.include_properties` or `Mapper.exclude_properties` to
+exclude class-declared attributes is deprecated. For columns supplied only by the table,
+including reflected columns, use the mapper options.
 
-### Replace invalid loader-option strings
+### Loader-option wildcard validation
 
-A dotted loader-option string ending in `"*"`, such as
-`Load(A).joinedload("bs.*")`, now raises `ArgumentError`; string attribute names
-are rejected instead of silently matching nothing. The bare wildcard remains a
-special valid form:
+`Load(User).joinedload("addresses.*")` now raises `ArgumentError`. Use a mapped
+attribute to select a relationship (`Load(User).joinedload(User.addresses)`) or a bare
+`"*"` to apply a wildcard strategy (`Load(User).lazyload("*")`).
 
-```python
-Load(A).lazyload("*")
-```
+### Loading several subclasses through one relationship
 
-Use mapped class attributes for non-wildcard loader paths.
+In 2.0.56 and 2.1.7, applying multiple `of_type()` loader options with different
+subclass targets to the same relationship raises `InvalidRequestError`. Pass a single
+`with_polymorphic()` target that includes all the subclasses.
 
-### Build explicit subqueries before `aliased()`
+### Annotated Declarative type resolution
 
-Passing `select()` or `union()` directly to `aliased()` is deprecated and
-becomes an error in SQLAlchemy 2.1. Make the coercion explicit:
+Type-map unions match the full set of member types, and `A | B` and `Union[A, B]` are
+equivalent. A PEP 695 alias can resolve through an explicit map entry or its immediate
+target, while implicit lookup through multiple aliases or through `NewType` is
+deprecated in 2.0. Generic PEP 695 aliases can carry a reusable `mapped_column()`
+declaration.
 
-```python
-user_alias = aliased(User, select(User).subquery())
-```
+### PostgreSQL JSONB subscript indexes
 
-### Treat annotation-map unions as exact keys
+On PostgreSQL 14 and later, SQLAlchemy 2.0.42 emits `data['a']` for JSONB subscripts, so
+a query such as `data['a'] ->> 'b'` no longer matches an expression index built on
+`(data -> 'a') ->> 'b'`. Drop and recreate affected expression indexes with the new
+syntax during the upgrade.
 
-`registry.type_annotation_map` resolves a union entry only for that exact
-union. An entry keyed by `float | Decimal` does not also map `Mapped[float]`.
-PEP 604 and `typing.Union` spellings resolve consistently, so duplicate entries
-are unnecessary solely to cover both spellings.
+### MariaDB index option prefixes
 
-PEP 695 aliases can resolve through their own map entry, their immediate
-target, or a generic alias whose target wraps
-`Annotated[..., mapped_column(...)]`. Recursive alias-chain traversal and
-implicit `NewType` resolution are deprecated in the 2.0 line and disallowed in
-2.1. Add explicit map entries or flatten those aliases.
+For the `mariadb://` dialect, set `mariadb_using` and `mariadb_with_parser` on indexes.
+Code targeting both dialects can pass both prefixes, since supplying only the
+corresponding `mysql_` options on MariaDB is deprecated.
 
-### Rename MariaDB-specific DDL options
+### Equality and ordering operator classes
 
-Under a `mariadb://` URL, `mysql_with_parser` and `mysql_using` warn. Use
-`mariadb_with_parser` and `mariadb_using`, or supply both prefixes when one
-metadata definition must support MySQL and MariaDB.
+In 2.1.9, code declaring supported operators uses `OperatorClass.EQUALITY` and
+`OperatorClass.ORDERING` in place of `OperatorClass.COMPARISON`. `HSTORE` and the type
+produced by `FunctionElement.table_valued()` support `EQUALITY`. Since 2.1.7, `is_()`
+and `is_not()` belong to `OperatorClass.BASE` and work for every SQL datatype.
 
-### Recheck decimal conversion scale
+## Mapping and relationship loading
 
-For DBAPIs without native decimal support,
-`Numeric(decimal_return_scale=n)` now controls conversion scale rather than
-being ignored in favor of `Numeric.scale`. Tests that compare processed
-`Decimal` values may observe a different number of fractional digits.
+### Reusing dataclass composites with column name templates
 
-### Do not rely on shared defaults after `Table.to_metadata()`
+In 2.1, `composite(column_template=...)` generates column names for dataclass fields
+without explicit column names. The template must contain exactly one `%s`, which
+SQLAlchemy replaces with the field name.
 
-Copied tables now receive copies of column defaults and on-update objects,
-including sequences and server-side defaults. They are associated with the
-copied columns and metadata, so identity checks against the source objects must
-be removed.
+### Composite attribute loader options
 
-## Account for connection and pooling behavior
+`defer()`, `undefer()`, and `load_only()` now accept mapped composite attributes. For
+example, `select(Vertex).options(load_only(Vertex.start))` selects the component columns
+of the `start` composite.
 
-### Suppress rollback only for detected autocommit
+### Dataclass factories for custom relationship collections
 
-Use `skip_autocommit_rollback=True` when rollback calls are unwanted and the
-dialect can detect DBAPI autocommit:
+In 2.1.7, a mapped dataclass relationship accepts the plain `dict`, `list`, or `set`
+underlying a custom collection class as its `default_factory`. For example, use
+`relationship(collection_class=attribute_keyed_dict("name"), default_factory=dict)` for
+a dictionary keyed by each related object's name.
 
-```python
-engine = create_engine(
-    url,
-    isolation_level="AUTOCOMMIT",
-    skip_autocommit_rollback=True,
-)
-```
+### Expiration after ORM UPDATE
 
-This also suppresses rollback on pool return. It is not a general mechanism for
-skipping rollback during transactional operation.
+In 2.0.55 and 2.1.5, a synchronized ORM `update()` with WHERE criteria expires
+server-side `onupdate` attributes and attributes assigned SQL expressions on every
+matched object already in the session. Accessing those attributes reloads their database
+values.
 
-### Choose the async SQLite pool explicitly when needed
+## Connections, async results, and SQL
 
-The `aiosqlite` dialect defaults to `AsyncAdaptedQueuePool`. Applications that
-require a new connection per checkout must opt into `NullPool`:
+### Raw connection context managers
 
-```python
-engine = create_async_engine(url, poolclass=NullPool)
-```
+Use `with engine.raw_connection() as dbapi_connection:` to return the raw connection to
+the pool automatically at block exit.
 
-### Let asyncpg inherit server isolation deliberately
+### Inspecting acquired session connections
 
-When SQLAlchemy has no client isolation level configured, its asyncpg wrapper
-passes `None` to the driver and the server-level setting applies. Set a client
-isolation level only when the application intends to override the server.
+In 2.1.7, `SessionTransaction.connections` lists already acquired connections and
+`bound_connection()` looks up an existing connection without checking one out. The root
+transaction from `session.get_transaction()` reports all connections, while the
+transaction from `session.begin_nested()` reports only those used within its SAVEPOINT.
+`AsyncSessionTransaction` provides the same accessors with `AsyncConnection` objects.
 
-## Use the newer ORM and SQL capabilities
+### Async result filters and freezing
 
-### Add metadata to generated dataclass fields
+In 2.1.6, `AsyncResult.scalars()` and `.mappings()` carry forward `.unique()` and
+`.columns()`, so a collection joined eager load can use `(await
+session.stream(stmt)).unique().scalars()`. `await result.freeze()` consumes the async
+result with those filters applied and returns a callable `FrozenResult`.
 
-ORM attribute constructors that accept dataclass options also accept
-`dataclass_metadata`, forwarding it to the generated dataclass field:
+### Async cleanup on cancellation
 
-```python
-name: Mapped[str] = mapped_column(
-    dataclass_metadata={"ui": "label"},
-)
-```
+In 2.0.55, async session and connection context managers finish closing before
+propagating cancellation received during exit, so shutdown can await those tasks before
+disposing of the engine. In 2.0.55 and 2.1.5, the pool discards invalidated connections
+even if cancellation repeats during close and propagates `CancelledError` received while
+cleaning up after a failed `PoolEvents.connect` handler.
 
-Read it through `dataclasses.fields()`. This metadata belongs to the dataclass
-field rather than the SQLAlchemy schema object's `Column.info` mapping.
+### asyncpg isolation defaults
 
-### Apply loader options to composites
+With no client-side `isolation_level` setting, asyncpg now uses the server's transaction
+isolation default. Set `isolation_level="READ COMMITTED"` explicitly on the async engine
+if the application depends on that level regardless of the server setting.
 
-`defer()`, `undefer()`, and `load_only()` accept mapped composite attributes:
+### Bind parameters in SQL template strings
 
-```python
-stmt = select(Location).options(load_only(Location.point))
-```
+Starting in 2.1.2, `tstring()` preserves `:name` and `\:` verbatim in the literal
+portions of a Python template string. Interpolate `bindparam()` to add a bound
+parameter.
 
-Pass the composite attribute, not a string name.
+### Text SQL and parameter-like literals
 
-### Control standalone constraint isolation
+In 2.0.55, `text()` treats `:foo$bar` as bind `foo` followed by literal `$bar`, and
+treats `:val::int` as literal SQL. Use `text("SELECT CAST(:val AS int)")` to bind and
+cast a value. With positional paramstyles, literal `%(name)s` text is preserved in
+`text()`, `literal_column()`, and values rendered with `literal_binds`.
 
-`AddConstraint` and `DropConstraint` accept `isolate_from_table`, defaulting to
-`True`. Pass `False` when the constraint must remain eligible for inline
-creation in the table's `CREATE TABLE` sequence:
+## DML and vector search
 
-```python
-ddl = AddConstraint(constraint, isolate_from_table=False)
-```
+### Bound parameters in PostgreSQL and SQLite upserts
 
-Review DDL ordering when explicit constraint DDL and metadata-level creation
-are mixed.
+Executemany upserts can now supply per-row bind parameters in the `set_` mapping of
+`on_conflict_do_update()`. This also works with `RETURNING`, where SQLAlchemy runs those
+parameter sets one row at a time.
 
-### Express `GROUPS` window frames
+### MySQL and MariaDB DELETE limits
 
-`over()` and `FunctionElement.over()` accept `groups=` alongside the other
-frame styles:
+Use `table.delete().with_dialect_options(mysql_limit=100)` for MySQL or
+`mariadb_limit=100` for the MariaDB dialect. Both limit options require an integer for
+`UPDATE` and `DELETE` and raise `ValueError` for other values.
 
-```python
-running = func.sum(t.c.amount).over(
-    order_by=t.c.id,
-    groups=(None, 0),
-)
-```
+### Oracle vector columns and search
 
-This tuple means unbounded preceding through the current group. Confirm that
-the target database supports SQL `GROUPS` frames.
-
-## Verify runtime and dialect assumptions
-
-- Python 3.14 installs `greenlet` automatically and supports more deferred
-  annotation cases. Initial free-threaded runtime fixes do not imply that a
-  free-threaded 2.0 PyPI wheel exists; those wheels are a 2.1 feature.
-- Python 3.15 support is tested in the newer maintenance release represented
-  in the detailed runtime reference.
-- Empty PostgreSQL arrays can use `array([], type_=Integer)` to render the
-  required cast. PostgreSQL constraint and reflection metadata also gained
-  richer dialect-specific information.
-- MySQL and MariaDB support integer-only limited deletes. MySQL 8.0.1 and later
-  can render `FOR SHARE` with `NOWAIT` or `SKIP LOCKED` for locking reads.
-- Modern MySQL-Connector/Python is supported again, but MariaDB needs explicit
-  charset and collation settings and this driver does not use server-side
-  cursors.
-- SQLite supports `sqlite_strict=True`, including together with
-  `sqlite_with_rowid=False`.
-- Oracle supports dense and sparse vectors, vector distance operations,
-  vector indexes, approximate fetch, and table tablespaces.
-- The SQL Server aioodbc dialect honors `fast_executemany`; SQL Server 2016 and
-  later can emit `DROP INDEX IF EXISTS`.
-- pyodbc connection-string components receive safer brace quoting, including
-  parameter names containing semicolons or closing braces.
+Oracle's `VECTOR` type exposes `l2_distance()`, `cosine_distance()`, and
+`inner_product()`. Configure vector indexes through `Index(..., oracle_vector=...)`,
+request approximate results with `fetch(..., oracle_fetch_approximate=True)`, and use
+`VectorStorageType` and `SparseVector` for sparse storage and values.

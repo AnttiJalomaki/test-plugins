@@ -1,127 +1,149 @@
 # Runtime, Security, Routing, and Realtime Behavior
 
-## Runtime and generated-application defaults
+## Security fixes and upgrade selection
 
-Phoenix 1.8 requires Erlang/OTP 25 or later (`1.8.x`). Tailwind-enabled new
-applications use daisyUI-backed light, dark, and system themes. In development,
-generated configuration honors `PORT` and enables HEEx
-`:debug_tags_location`; generated `prod.exs` enables `force_ssl` by default.
+### Channel and Presence security upgrade
 
-Review these generated defaults when upgrading an existing project because
-generators do not rewrite its configuration.
+Source batch: `2026-11-phoenixframework-phoenix-release-notes`.
 
-## Render layouts as function components
+Upgrade to Phoenix 1.8.17 for fixes to topic-wide denial of service caused by channel serialization failures and a Presence tracker crash involving presence keys. [CVE-2026-129344](https://github.com/phoenixframework/phoenix/security/advisories/GHSA-5vmc-qgf8-rw36) · [CVE-2026-128361](https://github.com/phoenixframework/phoenix/security/advisories/GHSA-pvfx-rx4x-phrr)
 
-New applications use one `root.html.heex` around the render pipeline. Dynamic
-layouts such as `app.html.heex` are regular function components invoked from
-templates, not extra render-pipeline layouts:
+### Phoenix version selection from Hex vulnerability flags
 
-```heex
-<Layouts.app flash={@flash}>
-  ...
-</Layouts.app>
-```
+Hex flags Phoenix 1.8.0–1.8.6, 1.7.0–1.7.21, 1.6.0–1.6.16, 1.5.0–1.5.14, and 1.4.4–1.4.18, along with every release candidate in the status table. The status column is blank for 1.6.17 and 1.8.10–1.8.13. [Phoenix versions on Hex](https://hex.pm/packages/phoenix/versions)
 
-## Review secure browser headers
+### Choosing an upgrade from Phoenix 1.8.7 or 1.8.8
 
-When callers do not provide a Content Security Policy,
-`put_secure_browser_headers` now sets:
+Source batch: `1.8.0-2`.
 
-```text
-content-security-policy: base-uri 'self'; frame-ancestors 'self';
-```
+Hex flags Phoenix 1.8.7 and 1.8.8 for known vulnerabilities. Among 1.8.7 through 1.8.9, prefer 1.8.9 and check the affected version ranges before deploying. [Phoenix security advisories](https://hex.pm/packages/phoenix/advisories)
 
-Third-party embedding therefore requires an explicit policy. The function no
-longer sets the deprecated `x-download-options` or `x-frame-options` headers.
+### Choosing a 1.7-series upgrade
 
-## Update controllers, layouts, and trailing slashes
+Source batch: `1.7.22`.
 
-`use Phoenix.Controller` requires `:formats`; an empty list is valid. Its
-`:namespace` and `:put_default_views` options are deprecated. Module-less
-layouts are deprecated as well, so provide a module when setting one:
+Hex flags Phoenix 1.7.22 and 1.7.23 for known vulnerabilities. If you need to stay on the 1.7 series, prefer 1.7.24 and check the affected version ranges in the [Phoenix security advisories](https://hex.pm/packages/phoenix/advisories).
 
-```elixir
-use Phoenix.Controller, formats: [:html]
-put_layout(conn, html: {MyAppWeb.Layouts, :print})
-```
+### Choosing a 1.5-series upgrade
 
-The router's `:trailing_slash` option is deprecated. Configure trailing-slash
-URL generation through `Phoenix.VerifiedRoutes`.
+Source batch: `1.5.15`.
 
-## Read endpoint configuration at compile time
+Hex lists Phoenix 1.5.15 as the latest 1.5 release and flags it for known vulnerabilities. Check the affected version ranges before choosing an upgrade from 1.5. [Phoenix security advisories](https://hex.pm/packages/phoenix/advisories)
 
-The injected `config` variable is no longer available inside
-`Phoenix.Endpoint`. Use `Application.compile_env/3` for compile-time values:
+### Choosing a 1.6-series upgrade
 
-```elixir
-@value Application.compile_env(
-  :my_app,
-  [MyAppWeb.Endpoint, :some_setting],
-  :default
-)
-```
+Source batch: `1.6.17`.
 
-Audit endpoint configuration that existed only at runtime. An application may
-fail at boot after upgrading if endpoint code now reads such a value during
-compilation.
+For an application staying on Phoenix 1.6, the latest patch release listed on Hex is 1.6.17. [Phoenix 1.6.17 on Hex](https://hex.pm/packages/phoenix/1.6.17)
 
-## Apply parameterized plugs in router pipelines
+## Runtime and endpoint configuration
 
-As of `1.8.10`, `Phoenix.Router.pipe_through/1` accepts plug-and-option tuples
-alongside named pipelines. This lets a scope apply a configured plug directly:
+### Minimum Erlang runtime
+
+Source batch: `1.8.0`.
+
+Phoenix 1.8 requires Erlang/OTP 25 or later.
+
+### Boot with Mix available in 1.8.11
+
+Phoenix 1.8.11 can boot when Mix is available but the Mix application has yet to start.
+
+### Endpoint compile-time configuration
+
+Replace references to the injected endpoint `config` variable with `Application.compile_env/3` at module scope. Keep settings read this way consistent between compilation and boot.
 
 ```elixir
-scope "/admin", MyAppWeb.Admin do
-  pipe_through [:browser, {MyAppWeb.RequireRole, role: :admin}]
-end
+@endpoint_config Application.compile_env(:my_app, __MODULE__, [])
 ```
 
-## Limit channel processes per transport
+## Browser headers and log filtering
 
-Phoenix 1.8.9 adds `max_channels_per_transport`, defaulting to `100`. It bounds
-the channel processes a single client can create. Raise the option explicitly
-for an application that intentionally multiplexes more than 100 channels on
-one transport.
+### Secure browser headers
 
-## Track LongPoll activation and security changes
+`put_secure_browser_headers` defaults to the CSP `base-uri 'self'; frame-ancestors 'self';` when no policy is set. To embed the app on another origin, set your own `frame-ancestors` policy and account for the removal of the default `x-frame-options` and `x-download-options` headers.
 
-LongPoll behavior has several patch-level constraints:
+### Token filtering in 1.8.7
 
-- Phoenix 1.8.0 inadvertently enabled LongPoll by default.
-- Phoenix 1.8.2 restores it to opt-in.
-- Phoenix 1.8.6 fixes nd-JSON body-splitting memory exhaustion.
-- Phoenix 1.8.9 enforces the resulting 100-event batch limit.
+Phoenix filters parameters matching `token` in logs by default, alongside `password`, starting in 1.8.7.
 
-If a high-frequency LongPoll application can exceed 100 events in one request,
-upgrade to 1.8.7 before moving to 1.8.9.
+## Controllers and assigns
 
-## Use LongPoll transport headers and timeout recovery
+### Controller declarations and layouts
 
-Phoenix Channels allows a LongPoll transport token in a header as of 1.8.10.
-This mechanism is specific to the 1.8 line and is expected to change in
-Phoenix 1.9.
+Declare formats with `use Phoenix.Controller, formats: [:html]`, or use `formats: []` when they are determined later. Replace deprecated `:namespace` and `:put_default_views` options with explicit view configuration, and pass a module with the layout name, as in `put_layout(conn, html: {MyAppWeb.Layouts, :print})`.
 
-When a LongPoll batch `POST` times out, `phoenix.js` now closes and retries the
-transport rather than leaving it stalled. Transport errors emitted by
-`phoenix.js` are identifiable, allowing client handling to distinguish a
-connection-layer failure from other socket errors.
+### Functional and bulk assigns in 1.8.2
 
-## Harden Presence and logging
-
-Phoenix 1.8.9 prevents JavaScript Presence keys matching `Object.prototype`
-members from crashing the client. Starting in Phoenix 1.8.7, Phoenix masks a
-`token` request parameter in logs by default, alongside `password`.
-
-## Follow stricter verified-route rules
-
-Phoenix 1.8.6 raises in either of these cases:
-
-- `use Phoenix.VerifiedRoutes` appears more than once in a module.
-- A list is interpolated into a verified route.
-
-Tests may opt into deterministic query-parameter ordering with the top-level
-setting introduced in Phoenix 1.8.3:
+`Phoenix.Socket.assign/2` and `Phoenix.Controller.assign/2` accept a function that receives the existing assigns and returns updates to merge. The controller API also accepts a map or keyword list directly.
 
 ```elixir
-config :phoenix, sort_verified_routes_query_params: true
+Phoenix.Socket.assign(socket, fn assigns -> %{count: Map.get(assigns, :count, 0) + 1} end)
 ```
+
+## Routing and URL generation
+
+### Router trailing slashes
+
+The router's `:trailing_slash` option is deprecated. Use verified routes for URL generation, such as `~p"/posts/"` for a path that needs a trailing slash.
+
+### Compile-time router for verified routes
+
+Source batch: `2026-09-phoenixframework-phoenix-release-notes`.
+
+Phoenix 1.8.14 raises at compile time if the `:router` option to `use Phoenix.VerifiedRoutes` is anything other than a compile-time literal. Pass the router module directly. [PR #6806](https://github.com/phoenixframework/phoenix/pull/6806)
+
+```elixir
+use Phoenix.VerifiedRoutes,
+  endpoint: MyAppWeb.Endpoint,
+  router: MyAppWeb.Router
+```
+
+### Verified-route checks in 1.8.6
+
+From 1.8.6, using `Phoenix.VerifiedRoutes` more than once in a module or interpolating a list into a verified route raises.
+
+### Verified routes for static assets
+
+Starting in 1.8.2, verified routes omit configured path prefixes for static paths. A verified path such as `~p"/images/logo.svg"` keeps the asset path even when generated route URLs have a configured prefix.
+
+### Sorted verified-route query parameters in 1.8.3
+
+Enable deterministic query parameter order for verified routes in tests with `config :phoenix, :sort_verified_routes_query_params, true` in `config/test.exs`.
+
+### Router pipeline plug options in 1.8.10
+
+`pipe_through` accepts a plug and its options as a tuple, as in `pipe_through [:browser, {MyAppWeb.RequireRole, :admin}]`.
+
+### Relative paths in verified-route warnings
+
+Phoenix 1.8.17 stores source paths in verified-route warnings relative to the current working directory. [PR #6889](https://github.com/phoenixframework/phoenix/pull/6889)
+
+## Server transports, channels, and Presence
+
+### LongPoll activation and browser support
+
+LongPoll is active by default in 1.8.0 and 1.8.1 and returns to opt-in in 1.8.2, for example with `socket "/socket", MyAppWeb.UserSocket, longpoll: true`. The JavaScript transport can use `fetch()` when `XMLHttpRequest` is unavailable.
+
+### Channel limits
+
+The `max_channels_per_transport` option caps concurrent channels per transport, with a default of 100 in 1.8.9.
+
+Source batch: `2026-10-phoenixframework-phoenix-release-notes`.
+
+Starting in Phoenix 1.8.16, set `:max_channels_per_transport` in `Phoenix.Endpoint.socket/3` to configure the concurrent channel limit for that socket declaration. [Phoenix 1.8.16 release notes](https://github.com/phoenixframework/phoenix/releases/tag/v1.8.16)
+
+```elixir
+socket "/socket", MyAppWeb.UserSocket, max_channels_per_transport: 50
+```
+
+### LongPoll batch enforcement in 1.8.9
+
+Phoenix 1.8.9 enforces a limit of 100 events per LongPoll request. If your application may send larger batches, upgrade to 1.8.7 before deploying 1.8.9.
+
+### Presence dispatch in 1.8.2
+
+Presence supports a custom dispatcher for `presence_diff` broadcasts.
+
+### Endpoint broadcasts before startup
+
+In Phoenix 1.8.17, `MyAppWeb.Endpoint.broadcast/3` works before the endpoint starts if its configured PubSub server is running. [Issue #6846](https://github.com/phoenixframework/phoenix/issues/6846)

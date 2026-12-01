@@ -1,45 +1,14 @@
 # Plugins, projects, and migration
 
-Use this reference when declaring QGIS 4 compatibility, porting plugins to Qt
-6, extending application chrome, handling embedded project code, translating
-metadata, or migrating user profiles.
+## Plugin compatibility and removed interfaces
 
-## Plugin-delivered application themes (since 4.0)
+### Removal of `supportsQt6` (qgis4-plugin-migration)
 
-Plugins can ship themes and custom application styles. Installing a plugin can
-therefore change the QGIS application theme without a matching core theme.
+QGIS core dropped support for the temporary `supportsQt6=True` field. Remove it from `metadata.txt` and declare compatibility through the version fields.
 
-## User-defined menus and toolbars (since 4.0)
+### QGIS 4 Ready version ranges (qgis4-plugin-migration)
 
-Users can create menus and toolbars instead of being limited to customization
-of built-in ones. Plugins and Processing actions can integrate with these
-user-defined UI containers.
-
-## Project trust for embedded Python (since 4.0)
-
-Projects carry granular trust for macros, expression functions, actions, and
-attribute-form initialization code. The trust dialog can preview code. Global
-policy can allow or deny execution by project or path; do not treat trust in
-one embedded-code category as blanket authorization for the others.
-
-## Localized project and layer metadata (since 4.0)
-
-Key project and layer metadata participates in project translation. Translated
-values can feed layout labels, map decorations, and other metadata consumers.
-
-## Isolated QGIS 4 settings (since 4.2)
-
-QGIS 4 stores settings separately from QGIS 3. On first startup it performs a
-one-time, lossless copy of the loaded QGIS 3 user profile. Subsequent changes
-do not synchronize. Installation, profile-management, backup, and enterprise
-deployment scripts must target the new QGIS 4 location.
-
-## Advertise QGIS 4 compatibility with a version range
-
-Plugin compatibility is derived from `qgisMinimumVersion` and optional
-`qgisMaximumVersion`. Without a maximum, support is assumed only through the
-end of the minimum version's major line. To retain QGIS 3.22 support while
-joining the QGIS 4 Ready list, declare:
+The plugin repository lists a plugin as QGIS 4 Ready when either `qgisMinimumVersion` or `qgisMaximumVersion` is at least `4.0`. Omitting the maximum limits compatibility to the major version line of the minimum, so keep the existing minimum and set an explicit maximum to advertise both QGIS 3 and QGIS 4 support.
 
 ```ini
 [general]
@@ -47,18 +16,64 @@ qgisMinimumVersion=3.22
 qgisMaximumVersion=4.99
 ```
 
-The Ready list includes a plugin when either bound is at least 4.0.
+### Plugin upload compatibility report (qgis4-plugin-migration)
 
-## Remove the obsolete Qt 6 flag
+On upload, the plugin repository runs `pyqgis4-checker` and reports affected files and lines in the **Qt6 Check** tab. The report is advisory, and a plugin version with an eligible range appears in QGIS 4 Ready after approval.
 
-`supportsQt6=True` has been removed from QGIS core and is no longer recognized.
-It cannot advertise QGIS 4 compatibility; remove it and use the version range.
+### Removed Processing widget wrappers (2026-11-qgis-release-notes)
 
-## Check the Qt 6 migration before widening compatibility
+Plugins using the removed deprecated `WidgetWrapper` subclasses must migrate to the C++ Processing GUI API. [QEP 427](https://github.com/qgis/QGIS-Enhancement-Proposals/blob/master/qep-427-remove-deprecated-processing-gui-api.md)
 
-QGIS 4 plugins must replace Qt 5-only APIs and direct `PyQt5` imports with Qt 6
-equivalents, preferably through `qgis.PyQt`, and must be tested on QGIS 4
-before changing metadata. Repository uploads run `pyqgis4-checker`; its Qt6
-Check tab identifies affected files and lines, but findings do not block upload
-or approval. Treat a clean report as migration evidence, not a substitute for
-runtime tests.
+### DB Manager moved to a separate plugin (2026-11-qgis-release-notes)
+
+Install the **DB Manager Community Edition** plugin to use DB Manager in QGIS 4.4. The former built-in entry directs users to the replacement. [Plugin listing](https://plugins.qgis.org/plugins/db_manager_community)
+
+## Settings, startup, and templates
+
+### QGIS 4 settings and profile migration
+
+QGIS 4 uses a separate settings store (4.0). On first startup, QGIS 4 copies the loaded QGIS 3 profile once, and later changes to each profile are independent. Point automated installers, profile-management scripts, and enterprise deployments at the QGIS 4 settings directory (4.2).
+
+### Welcome page and startup projects (2026-11-qgis-release-notes)
+
+The startup settings control welcome-page visibility independently of opening a project template or reloading the last project.
+
+### Multiple project template directories (2026-11-qgis-release-notes)
+
+Configure multiple project template directories to combine local and shared templates. The welcome page shows them as separate sections, and the template submenu appears once any configured directory contains a template.
+
+### Selecting a qgis_process profile (2026-11-qgis-release-notes)
+
+Use `--profile NAME` to load an existing Desktop profile and `--profiles-path PATH` (or `-S PATH`) to set the parent of `profiles/`, overriding `QGIS_CUSTOM_CONFIG_PATH`. With only a profiles path, QGIS uses the default recorded in that root's `profiles.ini`, and an unknown explicit profile name exits with status 1.
+
+```sh
+qgis_process --profiles-path "/srv/qgis config" --profile batch --help
+```
+
+## Application integration and project execution
+
+### QGIS application lifecycle calls (3.42)
+
+The running QGIS application blocks `initQgis()` and `exitQgis()` calls. Plugins and console scripts can use the application's existing QGIS session.
+
+### Application themes from plugins (4.0)
+
+Plugins can supply application themes and custom application styles through the plugin API.
+
+### Project trust for embedded Python (4.0)
+
+Use the project trust dialog to preview and control execution of embedded macros, expression functions, actions, and attribute form initialization code. Settings can allow or deny execution by project or path.
+
+## Project display and metadata
+
+### Project scale calculation method (3.44)
+
+Choose the top, middle, bottom, or horizontal average of the map extent, or **Scale at equator** for a degree-based CRS. The project method supplies the default for new layout scale bars and affects `@map_scale`, scale-dependent visibility, and map rendering in Processing and QGIS Server. The equatorial method always uses the equator's latitude.
+
+### Nominatim country filter (3.44)
+
+To restrict results in the Nominatim Geocoder Locator, set the country filter to comma-separated two-letter codes such as `de,fr`.
+
+### Localized project and layer metadata (4.0)
+
+The project translation system can translate supported project and layer metadata values used in layout labels and map decorations.

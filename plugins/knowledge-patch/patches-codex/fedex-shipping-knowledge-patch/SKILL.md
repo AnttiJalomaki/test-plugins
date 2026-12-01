@@ -8,197 +8,171 @@ metadata:
 ---
 
 
-# FedEx Shipping Knowledge Patch
+# FedEx Shipping
 
-Use this skill when implementing or reviewing FedEx shipping integrations that
-touch tracking, rating, pickup charges, shipment creation, special services,
-customs, labels, trade documents, or migration from FedEx Web Services.
+Load this skill when working on FedEx shipping API integrations involving
+shipment creation, rates, pickups, locations, tracking, customs, or labels.
+Use the quick references below for changed requirements and common requests;
+the topic files retain the detailed conditions and regional limits.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [tracking-and-notifications.md](references/tracking-and-notifications.md) | Account webhooks, Basic Integrated Visibility, timestamps, and email notifications |
-| [rating-pickups-and-locations.md](references/rating-pickups-and-locations.md) | Hold at Location filtering, One Rate, pickup charges, surcharges, and U.S. rating rules |
-| [shipments-and-services.md](references/shipments-and-services.md) | Shipment fields, Authenticated Delivery, C.O.D., email returns, and EU services |
-| [customs-and-trade.md](references/customs-and-trade.md) | Regulatory data, European commodity shipping, trade-document images, and export/address requirements |
-| [labels-and-migration.md](references/labels-and-migration.md) | Thermal labels, German handling icons, and Web Services migration |
+| [Labels and Migration](references/labels-and-migration.md) | Web Services retirement, thermal labels, German handling icons, Mexican label terms |
+| [Customs and Trade](references/customs-and-trade.md) | Trade-document images, regulatory data, European commodities, sold-to party, U.S. imports, Irish addresses, Canadian exports |
+| [Rating, Pickups, and Locations](references/rating-pickups-and-locations.md) | One Rate, surcharges, pickup billing and quotes, cancellation and notifications, location search and acceptance |
+| [Shipments and Services](references/shipments-and-services.md) | Authenticated Delivery, shipper validation, C.O.D., email returns, EU domestic services |
+| [Tracking and Notifications](references/tracking-and-notifications.md) | Account webhooks, callback IPs, tracking fields and quota, GPS proof of delivery, shipment email recipients |
 
-## Critical compatibility changes
+## Retirements and changed requirements
 
-### Migrate away from FedEx Web Services
+### Web Services migration
 
-FedEx Web Services entered maintenance-only support on July 1, 2026 and is
-approaching retirement. Migrate integrations to FedEx APIs instead of expecting
-further Web Services development.
+Web Services moved to maintenance-only support on July 1, 2026.
+Migrate integrations that use Web Services to the current APIs.
+The Web Services test environment retires at the end of December 2026.
+Migrate tracking calls to the Track API before Web Services Track is disabled
+on February 1, 2027.
 
-See [labels-and-migration.md](references/labels-and-migration.md).
+### U.S.-destination C.O.D.
 
-### Do not offer retired U.S.-destination C.O.D.
+Express and Ground removed C.O.D. and electronic C.O.D. for U.S. destinations
+on July 31, 2023.
+Intra-Canada and Ground shipments from the U.S. to Canada retain those options
+where supported.
 
-Since July 31, 2023, C.O.D. and E.C.O.D. are unavailable for FedEx Express and
-Ground shipments destined for the U.S.
+### U.S. de minimis suspension
 
-The retirement does not affect:
+The suspension starts August 29, 2025, at 00:01 EDT for international shipments.
+From that cutoff, a low declared value alone no longer qualifies a U.S.-bound
+order for duty-free treatment under that exemption.
 
-- Intra-Canada shipments.
-- FedEx Ground U.S.-to-Canada shipments.
-- Other supported regions.
+### Irish shipping addresses
 
-See [shipments-and-services.md](references/shipments-and-services.md).
+The December 2025 postal code notice introduces an Eircode requirement for
+Ireland. Collect the Eircode in the postal code field for Irish addresses.
 
-### Enforce the Canadian export-reporting threshold
+### Webhook callback allowlists
 
-For Canadian exports, electronic reporting is required for goods valued at CAD
-2,000 or more. Customs workflows must not silently omit the declaration at that
-threshold.
+The July 27, 2026 update changed the outbound IPs used for Advanced Integrated
+Visibility callbacks. If the endpoint uses an allowlist, apply the updated
+callback ranges linked in [Tracking and Notifications](references/tracking-and-notifications.md).
 
-See [customs-and-trade.md](references/customs-and-trade.md).
+### Saturday Premium Processing
 
-### Treat date-only webhook timestamps as UTC
+Saturday Pickup became Saturday Premium Processing in the August 2025 Ship
+API update. Applicable services incur a new surcharge.
 
-Advanced Integrated Visibility events without a time component use
-`00:00:00+00:00`. Interpret that value as UTC midnight, not local time.
+## Shipment requests
 
-See [tracking-and-notifications.md](references/tracking-and-notifications.md).
+### Validate the shipper contact
 
-## Rating and pickup quick reference
-
-### One Rate result selection
-
-`rateDisplayOption` accepts:
-
-- `LOWER_RATE`.
-- `SELECTED_RATES_INCLUDING_F1R`.
-- `SELECTED_RATES_EXCLUDING_F1R`.
-
-`LOWER_RATE` compares One Rate with standard rates. It is also the fallback
-when the input is omitted or invalid. With `LOWER_RATE`, omitting dimensions
-returns only the customer-supplied-packaging rate.
-
-### Request pickup charges with the required fields
-
-Set:
-
-```text
-processingOptions=INCLUDE_PICKUPRATES
-```
-
-For a future-day quote, also set:
-
-```text
-pickupDetail.requestType=FUTURE_DAY
-requestedShipment.pickupDetail.readyPickupDateTime
-requestedShipment.pickupDetail.latestPickupDateTime
-```
-
-Single on-call pickup rates are charged per stop in the U.S. and Canada,
-excluding Puerto Rico and other U.S. territories. Regular automated pickup
-charges are weekly and based on the selected pickup days.
-
-### Pre-validate Hold at Location acceptance
-
-Locations Search can accept these optional inputs in addition to weight and
-dimensions:
-
-- Total Customs Value.
-- Declared Value.
-- Package Type.
-- Package Count.
-- Special Handling.
-- Duties and Taxes payor data.
-
-Weight and dimensions alone still work. Incomplete pre-validation can select a
-site that refuses the package or causes a Ship API error.
-
-See [rating-pickups-and-locations.md](references/rating-pickups-and-locations.md)
-for packaging, surcharge, and inbound-rating details.
-
-## Shipment quick reference
-
-### Validate party and contact fields
-
-Use `soldTo` to identify the purchaser when that party differs from the
-recipient or importer of record.
-
-Under `shipper/contacts`, provide at least one of `personName` or `companyName`.
-Leaving both blank returns an error.
+Provide at least one of `personName` and `companyName` for the shipper contact.
+The Ship API returns an error when both are blank or absent.
 
 ### Request Authenticated Delivery
 
-For eligible U.S. and Canadian shipments, place
-`FEDEX_AUTHENTICATED_DELIVERY` in
+In the Ship API, select `FEDEX_AUTHENTICATED_DELIVERY` for
 `shipmentSpecialServices.specialServiceType`.
+The August 2026 release lists availability in the U.S. and Canada.
 
 ### Cancel an email return shipment
 
-The Cancel Shipment endpoint requires `emailreturnshipment: true` to identify
+Set `"emailreturnshipment": true` in the Cancel Shipment request to identify
 and cancel an email return shipment.
 
+## Rates and package charges
+
+### Choose One Rate quotes
+
+In the Comprehensive Rate API, omitted or invalid `rateDisplayOption` values
+fall back to `LOWER_RATE`.
+This returns the lower of the applicable One Rate and standard rates, and
+returns only the customer-supplied packaging rate when dimensions are absent.
+
+- Set `SELECTED_RATES_INCLUDING_F1R` for all applicable quotes.
+- Set `SELECTED_RATES_EXCLUDING_F1R` for standard quotes only.
+
+### Use the Extra Small Box
+
+Use `FEDEX_EXTRA_SMALL_BOX` when quoting with the Comprehensive Rate API or
+creating a shipment with the Ship API for Express One Rate.
+It requires carrier-supplied packaging and has a 50 lb weight limit.
+
+### Reconcile package surcharges
+
+For eligible Express multi-piece shipments, including international shipments
+and supported domestic services in Canada and Mexico, Ship and Rate responses
+show additional handling, oversize, and non-stackable charges in individual
+package detail as well as aggregated shipment charges.
+Count the package charges once when reconciling totals.
+
+Packages qualifying for the dimensional Additional Handling Surcharge have a
+minimum billable weight of 40 lb (18 kg) for U.S. and international shipments.
+See [Rating, Pickups, and Locations](references/rating-pickups-and-locations.md)
+for the other surcharge conditions and regional exceptions.
+
+## Pickups and location acceptance
+
+### Quote an on-call pickup during shipment creation
+
+Add `INCLUDE_PICKUPRATES` to Create Shipment's `processingOptions` and supply
+`requestedShipment.pickupDetail` to get an on-call pickup quote in the response.
+For a future stop, set the detail's `requestType` to `FUTURE_DAY` and provide
+both ends of the pickup window:
+
 ```json
-{ "emailreturnshipment": true }
+{
+  "pickupDetail": {
+    "requestType": "FUTURE_DAY",
+    "readyPickupDateTime": "2026-12-03T09:00:00",
+    "latestPickupDateTime": "2026-12-03T16:00:00"
+  }
+}
 ```
 
-See [shipments-and-services.md](references/shipments-and-services.md) for the
-complete service and shipment-field guidance.
+### Cancel before the ready time
 
-## Tracking quick reference
+Cancel a scheduled pickup through the Pickup Request API before the requested
+package-ready time.
+The API rejects invalid values in `pickupNotificationDetail.emailDetails.locale`.
 
-### Push and pull tracking
+### Check Hold at Location acceptance
 
-The Tracking Account Number Webhook API pushes near-real-time events for every
-shipment associated with a subscribed account, including inbound, outbound,
-and third-party-billed shipments. A subscription can send either the full
-tracking history or only the current event and can push estimated-delivery date
-or time-window changes.
+In Finding Locations, provide weight and dimensions plus the applicable total
+customs value, declared value, package type, package count, special handling,
+and duties and taxes payor.
+These optional filters check whether the location can accept the shipment
+before a Ship API request can fail at the selected location.
 
-Basic Integrated Visibility, formerly the Track API, is pull-based and limited
-to 100,000 calls per day.
+## Customs and trade data
 
-### Read the current response fields
+Use the Regulatory API to store per-product compliance data.
+In the Ship API, send commodity-level data such as CPSC certification in the
+`regulatoryDetails` array alongside customs declarations.
 
-- `scanEvents.eventType` can report `AE` for early or `AO` for on-time.
-- `deliveryOptionEligibilityDetails.option` can include
-  `DISPUTE_DELIVERY`, `RETURN_TO_SHIPPER`, or `SUPPLEMENT_ADDRESS`.
-- The estimated window is under
-  `estimatedDeliveryTimeWindow.window.begins` and
-  `estimatedDeliveryTimeWindow.window.ends`.
+Use `soldTo` for the purchaser when the purchaser determines how customs
+regulations apply. The purchaser can differ from both the recipient and the
+importer of record.
 
-See [tracking-and-notifications.md](references/tracking-and-notifications.md) for
-notification-recipient and locale behavior.
+For goods in free circulation within European countries, the Ship API supports
+submitting the commodity description alone instead of full commodity details.
 
-## Customs and international quick reference
+## Tracking and delivery updates
 
-### Attach per-commodity regulatory data
+### Subscribe by account
 
-Ship accepts a `regulatoryDetails` array alongside customs declarations for
-per-commodity compliance data such as CPSC certification. The related
-Regulatory API can supply that data.
+Link account numbers to an Advanced Integrated Visibility webhook project for
+matching inbound, outbound, and third-party-billed shipment updates.
+Choose full tracking history or event-only payloads, and subscribe to changes
+in the estimated delivery date or time window.
+Date-only events use `00:00:00+00:00` (UTC) as the time component.
 
-### Apply destination and regional requirements
+### Read tracking responses
 
-- Merchant address data for Ireland must account for the announced Eircode
-  postal-code requirement instead of treating postal code as optional.
-- For goods already in free circulation between European countries,
-  Simplified Commodity Shipping permits a commodity description instead of
-  full commodity details in the ship request.
-- Ship supports the EU domestic services FedEx First, Priority Express,
-  Priority, Priority Express Freight, and Priority Freight.
-
-See [customs-and-trade.md](references/customs-and-trade.md) for trade-document
-upload and reporting details.
-
-## Label quick reference
-
-Ship supports 300 DPI thermal output without a label-format change. It also
-accepts these `labelStockType` values:
-
-- `STOCK_4X85_TRAILING_DOC_TAB`
-- `STOCK_4X105_TRAILING_DOC_TAB`
-
-For inbound-to-Germany and domestic German parcel and freight shipments,
-labels automatically include 10+ kg or 20+ kg handling icons. This applies to
-every automated label channel and replaces the former manual-sticker
-workaround.
-
-See [labels-and-migration.md](references/labels-and-migration.md).
+The Track API lists a limit of 100,000 calls per day.
+Read `scanEvents[].eventType` for `AE` (early) and `AO` (on time).
+Read `estimatedDeliveryTimeWindow.window` for the `begins` and `ends` timestamps.
+Check the eligibility associated with `deliveryOptionEligibilityDetails[].option`
+before offering `DISPUTE_DELIVERY`, `RETURN_TO_SHIPPER`, or `SUPPLEMENT_ADDRESS`.

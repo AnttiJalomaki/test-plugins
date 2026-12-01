@@ -1,201 +1,295 @@
 # Packages, Repositories, and Runtimes
 
-## Leap package transitions
+## Repositories, package discovery, and lifecycle
 
-### Python Podman API (`leap-15.6`)
+### Repository layout
 
-`python-podman` is now built from the `podman-py` project rather than the older
-project of the same package name. Validate consumers against the current
-`podman-py` API during upgrade.
+*SLES 16.0 (sles-16-migration).*
 
-### Find deprecated packages (`leap-15.6`)
+Remove SLE 15 module and separate pool or update channel assumptions from registration, mirroring, and provisioning scripts. SLES 16 uses separate repositories for each minor release.
 
-```sh
-zypper install lifecycle-data-openSUSE
-zypper lifecycle
-```
+### WSL package repository
 
-This reports installed packages that are unmaintained and scheduled for removal.
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
 
-### Leap 15.6 removals (`leap-15.6`)
+WSL images include the `SLE_BCI` RPM repository before registration. Registering the base product disables that repository.
 
-NVIDIA SUSE Prime supersedes `bbswitch`, `bumblebee`, `bumblebee-status`, and
-`primus`. The distribution also removes many unmaintained Python RPMs, including
-`python-Keras-Applications`, `python-Theano`, `python-pep517`, `python-pygeos`,
-`python-jupytext`, `python-moviepy`, `python-requests-html`, `python-torch`, and
-multiple legacy pytest, Jupyter, Dephell, and Spyder plug-ins. Audit RPM-level
-dependencies before upgrade.
+### Checking installed package lifecycles
 
-### Python interpreter strategy (`leap-16.0-guide`)
+*Leap 15.6 (leap-15.6).*
 
-`/usr/bin/python3` points to Python 3.13 in Leap 16.0 but may move during a
-future minor update. Distribution tools are being decoupled so a prior
-interpreter can coexist temporarily as a legacy version. Applications must not
-assume that `/usr/bin/python3` is permanently fixed to one minor version.
+Install `lifecycle-data-openSUSE`, then run `zypper lifecycle` to check which installed packages are no longer maintained. Deprecated packages still ship in Leap 15.6 and are scheduled for removal in the next Leap version.
 
-### IA32 applications, Steam, and Wine (`leap-16.0-guide`)
+### Parallel Zypper downloads
 
-Leap 16 supports only 64-bit binaries. Static 32-bit binaries and all 32-bit
-container images cannot run; x86-64 can enable 32-bit syscalls using
-`ia32_emulation`. Steam moves from Non-OSS to Flatpak and needs
-`grub2-compat-ia32` plus a reboot; SELinux systems may also need
-`selinux-policy-targeted-gaming`. Packaged Wine 10.10 is WoW64-only.
+*Leap 16.0 (leap-16.0).*
 
-### Removed Leap 16 compatibility packages (`leap-16.0-guide`)
+Zypper supports downloading multiple packages concurrently during installations and updates.
 
-Leap 16 removes SysV `init.d`, WSL1, `nscd`, `rc<service>` controls, `criu`, and
-`compat-libpthread-nonshared`; replace `crun` with `runc`. `/etc/services` is a
-dummy file, so software must not assume it exists before appending entries.
+### Cross-module package search with RMT
 
-HexChat is no longer packaged; use Polari or Flatpak. Leap 16 carries the last
-`nmap` under its former compatible license and plans a different replacement in
-a later release.
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
 
-`mcphost` (configured with no permissions by default) and `lklfuse` are
-unsupported technology previews. `lklfuse` lacks Btrfs support because it
-handles one device per mount and cannot handle Btrfs multi-device filesystems.
-
-### Parallel package downloads (`leap-16.0`)
-
-Zypper supports parallel downloads for faster installs and updates.
-
-## SLES 15 SP6 modules and support
-
-### Container registries and RPM NDB
-
-Docker Hub and the openSUSE Registry are no longer preconfigured; add them to
-`/etc/containers/registries.conf` when needed. Registering the base product
-disables a WSL image's free `SLE_BCI` repository.
-
-The `suse/sle15` image uses RPM's NDB backend. Host-side scanners, diff tools,
-and builders must use an RPM implementation capable of NDB, such as SLE 15 SP2
-or later.
-
-### PostgreSQL and pgAdmin
-
-PostgreSQL receives ordinary product support without an external contract.
-PostgreSQL 16 is added; PostgreSQL 15 is deprecated and moves to the Legacy
-Module. `pgadmin4` 8.5 moves to the Python 3 Module.
-
-### Development and automation boundaries
-
-`clang` and `llvm17` are dependency-only and unsupported. `ansible-core` is
-included, but support covers only playbooks and roles supplied by SLES or its
-management products, including dynamically generated integrated content.
-
-### Python, glibc, and Java placement
-
-`python311-base` and `libpython3_11-1_0` move to Basesystem but retain the
-Python 3 Module lifecycle. glibc 2.38 splits deprecated `libnsl1` into its own
-package. Java 8, 11, and 17 move to Legacy; Java 21 is in Base System. IBM Java
-was externally supported only through 2025-04-30 and was scheduled for removal
-in SP7.
-
-### Other package and module changes
-
-- `libapr1-devel` becomes `apr-devel`.
-- `libapr-util1-devel` becomes `apr-util-devel`.
-- The Systems Management Module carries packages such as Ansible.
-- `xorriso` becomes CLI-only; its GUI moves to `xorriso-tcltk`.
-- `sysctl-logger` adds BPF-based sysctl-change monitoring.
-- `rpm-imaevmsign` supplies the IMA/EVM RPM signing plug-in.
-
-### Technology previews
-
-The AMD Navi32 “Wheat Nas” driver remains a preview because matching firmware
-is unavailable. Intel IAA crypto-compression is also a preview. The disabled-by-
-default Confidential Computing Module is a preview whose host, secure-VM, and
-remote-attestation tooling is unsupported.
-
-### Search across SLE modules
-
-`zypper search-packages` searches enabled and disabled modules through SCC and
-also works through RMT:
+`zypper search-packages` searches SLE modules even when they are disabled on the client. SP6 also exposes the search to RMT-registered clients.
 
 ```sh
-zypper search-packages SEARCH_TERM
+zypper search-packages postgresql
 ```
 
-### Removed packages, drivers, and cloud dependencies
+### Source package version comparison
 
-`docker-runc` is replaced by `runc`; `timezone-java`, insecure `dpt_i2o`, and
-`openmpi2`/`openmpi3` are removed. The Public Cloud Module drops componentized
-Azure CLI packages, legacy Google cloud agents and SDK, packaged Terraform
-providers, `WALinuxAgent`, and related deployment helpers. Audit cloud-image
-and automation RPM dependencies.
+*Leap 16.1 (2026-11-suse-linux-opensuse-release-notes).*
 
-PHP 7.4 and `numad` were scheduled for SP7 removal. Replace `sev-tool` with
-`sevctl` and `gnote` with `bijiben`. OpenLDAP support ends with the SP6 lifecycle
-in favor of 389 Directory Server. SP7 removes `ceph-common`, `libcephfs-devel`,
-`python3-ceph-common`, `python3-rbd`, and `python3-rgw`; `intel-opencl` and
-`intel-graphics-compiler` move to Package Hub.
+Use `osdiff` to compare source package versions in Leap 16.1, Leap 16.0, and Tumbleweed with the latest upstream versions. Filter by status to see changes since Leap 16.0, or export the data as JSON or CSV. [Version diff tool](https://github.com/openSUSE/osdiff)
 
-## SLES 15 SP7 package turnover
+### Systems Management Module and Ansible
 
-### Languages and databases
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
 
-SP7 adds Ruby 3.4 beside Ruby 2.5, changes the `postgresql` meta-package from 16
-to 17, adds PostgreSQL 17.4, adds `pgvector` 0.8 for PostgreSQL 16 and 17, and
-adds `postgresql16-pgaudit`.
+The new Systems Management Module carries tools such as Ansible. Support for `ansible-core` covers playbooks and roles shipped with SLES or Multi-Linux Manager or generated by tools integrated into those products.
 
-It adds Python 3.13 tooling, Node.js 22, Go 1.23/1.24, GCC 14, and Rust
-1.78/1.85/1.86. The GA comparison removes Python 3.12, Node.js 20, Go
-1.20–1.22, GCC 11 and GCC 13 32-bit packages, LLVM 17, and several older
-Cargo/Rust lines. Audit versioned RPM dependencies.
+## Python and JavaScript selection
 
-### Conflicting database records
+### Python interpreter across minor releases
 
-The GA comparison records BIND 9.20.3 and MariaDB 11.4.5, while release prose
-describes BIND 9.18 and MariaDB 11.8 LTS. Query enabled repositories or installed
-RPMs before applying version-specific migration steps.
+*Leap 16.0 (leap-16.0-guide).*
 
-### Major user-space transitions
+`/usr/bin/python3` points to Python 3.13 in Leap 16.0 and may change to a newer interpreter in a later minor release. A legacy interpreter can coexist with its successor for a limited time.
 
-GA transitions include OpenSSL 3.1.4→3.2.3, Docker 24.0.7→27.5.1, ClamAV
-0.103→1.4, FreeRDP 2.11→3.10, FRR 8.4→10.2, `libfabric` 1.20→2.0, PHP
-8.2→8.3, and Wireshark 3.6→4.2. Compatibility packages such as
-`docker-stable` 24.0.9 and `freerdp2` are newly present; select them explicitly
-rather than assuming the unversioned name remains on the older major.
+### Python 3.11 base packages
 
-### HPC turnover
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
 
-`slurm` moves from 23.02 to 24.11, with `slurm_23_02` still available. Open MPI
-4.1.6 package names give way to 4.1.7. The comparison removes HDF5 1.10.11 and
-unversioned GNU/MPI HPC families without identifying replacement HDF5 packages;
-audit image and module specifications explicitly.
+Install `python311-base` and `libpython3_11-1_0` from Basesystem. Their maintenance lifecycle still follows the Python 3 Module.
 
-### Redis, time, and keyboard settings
+### Python 3.13 for pip workloads
 
-`redis` and `redis7` are removed; use Valkey 8.0.2. `ntp` moves to Legacy before
-SLES 16 removes it in favor of Chrony. `KBD_DISABLE_CAPS_LOCK` is removed from
-`/etc/sysconfig/keyboard`.
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
 
-## SLES 16 package model and compatibility
+SP7 adds Python 3.13 with an 18-month support window for workloads that install additional packages through `pip`. The GA package list drops `python312-base` and the Python 3.12 toolchain packages, so review provisioning that pins them.
 
-### Management stacks
+### Python 3.14 alongside Python 3.13
 
-SUSE Multi-Linux Manager can manage SLES 16 and still uses Salt internally, but
-SLES 16 does not ship Salt packages. WBEM through SBLIM packages is removed with
-no direct replacement. SLE 15 modules and pool/update channels are also gone;
-each SLES 16 minor still requires its own repository transition.
+*Leap 16.1 (2026-11-suse-linux-opensuse-release-notes).*
 
-### Supported Java lines
+Leap 16.1 makes Python 3.14 available alongside Python 3.13, which remains the default.
 
-All with L3 support, `java-17-openjdk` is supported through 2027-10-31,
-`java-21-openjdk` through 2031-10-31, and `java-25-openjdk` through 2033-10-31.
+### Node.js 24 default
 
-### Temporary `libnsl.so.1` stub
+*SLES 16.0 (16.0-rev-2026-08-04).*
 
-The real library is removed. `libnsl-stub1` temporarily provides an ABI-
-compatible but nonfunctional stub for installers that merely check for the
-file. Port applications that call it; the stub itself is scheduled for removal.
+Node.js 24 is now the default Node.js version.
 
-### Removed SLES 16 packages
+### Node.js support rotation
 
-SLES 16 removes `hplip`, `ansible-9`, and `ansible-core-2.16`. Prometheus is
-removed because its inclusion was accidental and unsupported.
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
 
-### Node.js default (`16.0-rev-2026-08-04`)
+SP7 GA ships `nodejs22` and drops `nodejs20`. The SP7 schedule supports up to three Node.js majors concurrently before LTSS and only the latest during LTSS, with support listed through the end of 2027 for 22.x and the end of 2028 for 24.x.
 
-Node.js 24 is the default; package selection and compatibility checks must not
-assume an earlier major line.
+## Java, Ruby, PHP, and Wine
+
+### Java packages by module
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+Basesystem provides `java-21-openjdk`. Enable Legacy for the 8, 11, and 17 OpenJDK packages or for `java-1_8_0-ibm`, which is slated for removal in SP7.
+
+### Java 8 GA package selection
+
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
+
+The GA package list drops `java-1_8_0-ibm` and its `-devel`, `-alsa`, and `-plugin` RPMs. Use `java-1_8_0-openjdk` from Legacy for Java 8 on GA media. GA package changes: `sources/_index-package-changes-15-sp7.md`
+
+### OpenJDK package selection
+
+*SLES 16.0 (sles-16-release-notes).*
+
+SLES 16.0 offers `java-17-openjdk`, `java-21-openjdk`, and `java-25-openjdk`. The release notes list L3 support through October 31 in 2027, 2031, and 2033, respectively.
+
+### Ruby 3.4 alongside Ruby 2.5
+
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
+
+Install `ruby3.4` to target Ruby 3.4 on SP7. Ruby 2.5 remains available for applications that still require it.
+
+### PHP 8.3 migration
+
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
+
+SP7 GA ships PHP 8.3 in `php8` and drops the PHP 7.4 CLI, FPM, and extension RPMs including `php7-mysql` and `php7-pgsql`. Update runtime and extension dependencies together when moving applications to PHP 8.3.
+
+### Wine packaging
+
+*Leap 16.0 (leap-16.0-guide).*
+
+Leap 16.0 ships Wine 10.10 only in the WoW64 flavor. The release notes point to Flatpak for workflows that need a different build for 32-bit execution.
+
+## Compilers, libraries, and build dependencies
+
+### Compiler for external kernel modules
+
+*Leap 16.0 (leap-16.0-guide).*
+
+Build the kernel and its modules with GCC 13, the compiler used for the shipped kernel. Install `gcc13` and invoke `gcc-13` explicitly because the default compiler differs.
+
+### Clang and LLVM support
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+The `clang` and `llvm17` packages are shipped as dependencies only and are outside the supported toolchain.
+
+### GCC package selection
+
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
+
+SP7 GA adds `gcc14` and `cross-nvptx-gcc14` and removes `gcc11`, `cpp11`, and `cross-nvptx-gcc13`. Update build environments that install the retired compiler RPMs by name.
+
+### x86-64-v3 libraries
+
+*SLES 16.0 (sles-16-migration).*
+
+On capable x86-64 systems, optimized shared libraries are installed automatically. Look for `x86-64-v3` in their package names.
+
+### Split `libnsl1` package
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+The glibc 2.38 update splits the deprecated `libnsl1` into a separate package. Include it explicitly in images that still depend on the old library.
+
+### Legacy `libnsl.so.1` dependencies
+
+*Leap 16.0 (leap-16.0-guide).*
+
+The `libnsl-stub1` package satisfies the old ABI dependency for programs that load `libnsl.so.1` without using its functionality. Programs that call the old library need an updated build.
+
+### OpenLDAP 2.4 compatibility and shim limits
+
+*SLES 16.0 (16.0-rev-2026-08-04); SLES 16.0 (sles-16-release-notes).*
+
+SLES 16.0 offers an OpenLDAP 2.4 compatibility package.
+
+The compatibility shims expose the OpenLDAP 2.4 `libldap` and `liblber` library names while linking to OpenLDAP 2.6. Applications must use the public API and avoid the two GSSAPI functions removed in 2.6.
+
+### APR development package names
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+Change build dependencies from `libapr1-devel` to `apr-devel` and from `libapr-util1-devel` to `apr-util-devel`.
+
+### Legacy pthread development package
+
+*SLES 16.0 (sles-16-release-notes).*
+
+SLES 16.0 removes `compat-libpthread-nonshared`. Remove dependencies on that RPM from build and provisioning manifests.
+
+## Databases and directory servers
+
+### PostgreSQL module and support changes
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+PostgreSQL 16 is available with full product support and requires no external support contract for PostgreSQL. PostgreSQL 15 is deprecated and moved to Legacy, and `pgadmin4` 8.5 is in the Python 3 Module.
+
+### PostgreSQL 17 and extension packages
+
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
+
+At SP7 GA the unversioned `postgresql` package selects PostgreSQL 17. Match pgvector to the server major version with `postgresql17-pgvector` or `postgresql16-pgvector`, and use `postgresql16-pgaudit` for audit logging on 16. GA package changes: `sources/_index-package-changes-15-sp7.md`
+
+### MariaDB release baselines
+
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
+
+SP7 GA shipped MariaDB 11.4.5, and the updated SP7 release notes report MariaDB 11.8 LTS. Use the installed package version when selecting the upgrade path for an SP7 host. GA package changes: `sources/_index-package-changes-15-sp7.md` · SP7 release notes: `sources/_index-release-notes-15-sp7.md`
+
+### Redis to Valkey
+
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
+
+SP7 GA drops `redis` and `redis7` and adds `valkey` 8.0.2. Update package dependencies and service provisioning to use Valkey.
+
+### OpenLDAP migration window
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+OpenLDAP is available again in SLE 15 SP5 and SP6 to give deployments time to migrate to 389 Directory Server.
+
+### OpenLDAP 2.5 package
+
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
+
+SP7 GA adds `openldap2_5` for installations that still need an OpenLDAP server during migration to `389-ds`.
+
+## Application packaging and removed dependencies
+
+### 32-bit applications and Steam from Flatpak
+
+*Leap 16.0 (leap-16.0); Leap 16.0 (leap-16.0-guide).*
+
+Leap 16.0 disables 32-bit x86 (`ia32`) support by default. Steam still depends on 32-bit libraries. The Steam RPM was removed from Non-OSS. Install Steam via Flatpak, install `grub2-compat-ia32`, and reboot to enable 32-bit execution. SELinux users may also need `selinux-policy-targeted-gaming`. [Steam documentation](https://en.opensuse.org/Steam)
+
+### 32-bit compatibility scope
+
+*SLES 16.0 (sles-16-migration).*
+
+`grub2-compat-ia32` is available from Package Hub for 32-bit x86 kernel system calls only. Migrate workloads that need the removed 32-bit x86 or POWER libraries to 64-bit builds.
+
+### Bumblebee and Python package removals
+
+*Leap 15.6 (leap-15.6).*
+
+NVIDIA SUSE Prime supersedes `bbswitch`, `bumblebee`, `bumblebee-status`, and `primus`, all of which were removed from the distribution. Check dependency lists for removed Python RPMs such as `python-torch`, `python-Theano`, `python-Keras-Applications`, `python-pep517`, and `python-jupytext`. Full package list: `sources/opensuse-leap-15.6-release-notes.md`
+
+### xorriso GUI package
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+Install `xorriso-tcltk` for the GUI frontend. The `xorriso` package now supplies the command-line tools only.
+
+### Removed runtime and automation packages
+
+*Leap 16.0 (leap-16.0-guide).*
+
+Use `runc` in place of the removed `crun`. Check deployment dependencies for the removed `nscd`, `criu`, `ansible-9`, and `ansible-core-2.16` packages.
+
+### Removed runtime packages and driver
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+Replace `docker-runc` with `runc`. SP6 removes `timezone-java`, `openmpi2`, `openmpi3`, and the `dpt_i2o` RAID driver.
+
+### Public Cloud module removals
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+Check image and provisioning dependencies for removed packages including `WALinuxAgent`, `google-cloud-sdk`, `google-compute-engine`, separately packaged `azure-cli-*` components, and many `terraform-provider-*` RPMs. [Full removals list](https://www.suse.com/releasenotes/x86_64/SUSE-SLES/15-SP6/index.html#jsc-PED-3806)
+
+### SP6 deprecations
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+Replace `sev-tool` with `sevctl` and `gnote` with `bijiben`. The SP6 notes mark PHP 7.4, `numad`, the listed Ceph client RPMs (`ceph-common`, `libcephfs-devel`, `python3-ceph-common`, `python3-rbd`, and `python3-rgw`), and the `intel-opencl` and `intel-graphics-compiler` packages for removal in SP7, with the last two moving to Package Hub.
+
+### Ceph client packages in Legacy
+
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
+
+Enable the Legacy Module to keep using `ceph-common`, `libcephfs-devel`, `python3-ceph-common`, `python3-rbd`, or `python3-rgw` on SP7.
+
+### HPLIP removal
+
+*SLES 16.0 (16.0-rev-2026-08-04).*
+
+SLES 16.0 removed HPLIP.
+
+### Prometheus removal
+
+*SLES 16.0 (16.0-rev-2026-08-04).*
+
+SLES 16.0 removed its previously shipped unsupported Prometheus package.
+
+### Nmap deprecation
+
+*Leap 16.0 (leap-16.0-guide).*
+
+Leap 16.0 ships the last Nmap version under the earlier license. A future release will replace it with a different tool.

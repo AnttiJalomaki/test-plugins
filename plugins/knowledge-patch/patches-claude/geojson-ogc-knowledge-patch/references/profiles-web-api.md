@@ -1,46 +1,52 @@
 # Profiles, media types, and Web APIs
 
-## Media type
+## Media type and profile identification
 
-Serve JSON-FG as `application/geo+json`. The older
-`application/fg+json` and `application/vnd.ogc.fg+json` media types exist only
-for backward compatibility.
+From batch `1.0.0`: serve JSON-FG as `application/geo+json`.
+Identify the profile through `rel="profile"` in a document link or HTTP `Link`
+header, using `http://www.opengis.net/def/profile/OGC/0/` followed by the profile
+name.
+The draft media types `application/fg+json` and `application/vnd.ogc.fg+json`
+can still be supported for backward compatibility.
 
-## Representation profiles
+## Profile requirements
 
-Use these OGC profile URI endings:
+From batch `1.0.0`:
 
-| Ending | Representation |
+| Profile | Requirements |
 | --- | --- |
-| `rfc7946` | Plain RFC 7946 GeoJSON |
-| `jsonfg` | Core JSON-FG |
-| `jsonfg-plus` | JSON-FG with a GeoJSON fallback for every non-null `place` |
+| `rfc7946` | Omits `place` and any JSON-FG conformance URIs. A prior arrangement permits alternate-CRS `geometry`, with optional legacy `crs` metadata. |
+| `jsonfg` | Satisfies JSON-FG Core. |
+| `jsonfg-plus` | Satisfies Core and provides a non-null `geometry` fallback for every feature with non-null `place`. |
 
-For `jsonfg-plus`, every non-null `place` is accompanied by a non-null RFC 7946
-geometry in `geometry`.
+## Web API profile negotiation
 
-Declare the selected full profile URI in a `Link` with `rel="profile"`:
+From batch `1.0.0`: a Web API conforming to the JSON-FG API class supports
+`profile` on GeoJSON-producing GET and HEAD operations, with at least `rfc7946`
+and `jsonfg` and a recommended default of `rfc7946`.
 
 ```http
-GET /collections/airports/items?profile=jsonfg
+GET /collections/airports/items?profile=jsonfg HTTP/1.1
 Accept: application/geo+json
+```
 
+```http
+Content-Type: application/geo+json
 Link: <http://www.opengis.net/def/profile/OGC/0/jsonfg>; rel="profile"
 ```
 
-## Web API negotiation
+## Web API conformance dependencies
 
-A conforming JSON-FG Web API supports a `profile` parameter on
-GeoJSON-producing `GET` and `HEAD` operations. It supports at least `rfc7946`
-and `jsonfg`, and should default to `rfc7946` when the client does not select a
-profile.
+From batch `1.0`: the JSON-FG in Web APIs class,
+`http://www.opengis.net/spec/json-fg-1/1.0/conf/api`, depends on the Profile
+Query Parameter class in OGC API Features Part 5 and indirectly on the
+GeoJSON Profiles class.
+See [Web API requirements](https://docs.ogc.org/is/21-045r1/21-045r1.html#rc_api).
 
-The `rfc7946` profile has no `place` member and no JSON-FG conformance URI.
-Non-WGS 84 coordinates in this profile are permitted only by prior arrangement
-between the parties.
+## Reader compatibility
 
-## Restrictive GeoJSON clients
-
-Some clients expose only `id`, `geometry`, `bbox`, and `properties`. When such
-clients must retain JSON-FG metadata, copy the JSON-FG members into
-`properties` as well as publishing them in their normal locations.
+From batch `1.0.0`: readers should ignore unknown JSON-FG members and time
+encodings, and map unknown `place` geometry types to null.
+For GeoJSON readers that expose only standard feature members, also include
+additional JSON-FG values such as `time`, `place`, `coordRefSys`, `measures`,
+and `featureType` in `properties`.

@@ -1,23 +1,28 @@
 # Replacements
 
-## Static replacement sources
+## Copy a literal string
 
-A replacement source can provide a static value. This allows a literal to be
-copied directly into selected target fields without first storing that value
-in another resource. (5.7.0)
+Since 5.7.0, set `sourceValue` on a replacement to copy a literal string into
+its target fields. This example sets the existing `data.LOG_LEVEL` field
+in the `app-settings` ConfigMap.
 
-Use this capability when the desired source is the literal itself rather than
-a field selected from an existing resource.
+```yaml
+replacements:
+- sourceValue: "info"
+  targets:
+  - select:
+      kind: ConfigMap
+      name: app-settings
+    fieldPaths:
+    - data.LOG_LEVEL
+```
 
-## Structured data embedded in manifest fields
+## Traverse embedded YAML or JSON
 
-Replacement target paths can traverse YAML or JSON stored inside a manifest
-field. This permits writing a replacement directly into a nested field of the
-embedded document. (5.8.0)
-
-For a target `ConfigMap` whose `data.config.json` value contains
-`{"config":{"hostname":"..."}}`, the nested hostname can be targeted as
-follows:
+Since 5.8.0, a replacement target field path can traverse YAML or JSON
+stored as a string in a manifest. This example copies a hostname into the
+nested `config.hostname` field of the JSON stored under the target
+ConfigMap's `config.json` data key.
 
 ```yaml
 replacements:
@@ -33,13 +38,8 @@ replacements:
     - data.config\\.json.config.hostname
 ```
 
-Here, `data.config\\.json.config.hostname` addresses the `config.json` data
-key and then traverses to the embedded document's `config.hostname` field.
+## Match names with a regular expression
 
-## Regular-expression selectors
-
-Replacement selectors support regular expressions. One target selector can
-therefore match resources using a pattern. (5.8.0)
-
-Use pattern selection when the same replacement should apply to a patterned
-set of resource matches.
+Since 5.8.0, replacement selectors support regular expressions. Set
+`name: "app-.*"` under a replacement target's `select` to match resources
+whose names start with `app-`.

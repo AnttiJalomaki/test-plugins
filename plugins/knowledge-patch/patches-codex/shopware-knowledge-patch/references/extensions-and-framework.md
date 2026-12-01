@@ -1,206 +1,213 @@
 # Extensions and framework
 
-## Plugin and app scaffolding
+## Plugin scaffolding, lifecycle and entities
 
-### Minimal plugin skeleton (since 6.7.13.0)
+### Failed plugin activation
 
-`plugin:create --no-scaffold` generates only the required plugin skeleton.
+(Source: `6.7.13.0`.)
 
-```bash
-bin/console plugin:create MyPlugin MyNamespace --no-scaffold
-```
+A failing post-activation subscriber now causes activation to restore the plugin's persisted `active` flag.
 
-### Formerly transitive packages (since 6.7.13.0)
+### Plugin entity definitions and migrations
 
-`doctrine/inflector`, `symfony/monolog-bridge`, and
-`symfony/proxy-manager-bridge` are deprecated as Shopware dependencies and
-will disappear in the next major. Extensions using them must add them to their
-own `composer.json`.
+(Source: `upgrade-guide-6.7`.)
 
-## Custom fields
+Replace plugin `Resources/config/entities.xml` definitions with PHP `EntityDefinition` classes or attribute-based entities. Implement `EntityExtension::getEntityName()` and add foreign-key fields to many-to-many mapping definitions. Keep `MigrationStep::getCreationTimestamp()` between 1 and 2147483647. When uninstalling with `keepUserData=false`, migration records are removed before `uninstall()` runs, so reinstall can replay them after a failed cleanup.
+When overriding Core classes, match their newly native-typed PHP properties. For named calls to `dropColumnIfExists()`, `dropForeignKeyIfExists()` and `dropIndexIfExists()` use `columnName`, `foreignKeyName` and `indexName` respectively.
 
-### File-based declarations (since 6.7.13.0)
+### Plugin metadata writes
 
-Apps and plugins can put definitions in `Resources/config/custom-fields.xml`.
-Shopware creates, updates, and removes them with the extension lifecycle. This
-file takes precedence over an app's deprecated inline manifest definition.
-`<include-in-search>true</include-in-search>` exposes a field to product search
-indexing and ranking configuration.
+(Source: `2026-09-shopware-shopware-release-notes-1`.)
+
+Omit `plugin.path` and `plugin.managedByComposer` from generic Admin API writes. Plugin discovery and extension management own both fields.
+
+### Plugin scaffolding options and attribute entities
+
+(Source: `6.7.13.0`.)
+
+Use `bin/console plugin:create MyPlugin MyNamespace --no-scaffold` to generate the required skeleton and skip optional generators.
+
+(Source: `2026-11-shopware-shopware-release-notes-3`.)
+
+Plugin scaffolding generates attribute-based entities. The scaffolder's `--entities` option now accepts a value.
+
+## Custom fields and extension configuration
+
+### Arrays in static system configuration
+
+(Source: `2026-11-shopware-shopware-release-notes-2`.)
+
+`shopware.system_config` in `config/packages` accepts array values. Set a sales-channel value to `[]` to clear the array inherited from the default scope. A more specific sales-channel value still overrides an empty default.
+
+### Declarative custom fields, search and supported targets
+
+(Source: `6.7.13.0`.)
+
+Put custom field sets for plugins or apps in `Resources/config/custom-fields.xml` to have them managed on install, update and uninstall. In apps the file takes precedence over inline `<custom-fields>` in `manifest.xml`, which is deprecated for removal in 6.8. The XML DTOs moved from `Shopware\Core\Framework\App\Manifest\Xml\CustomField` to `Shopware\Core\System\CustomField\Xml`.
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <custom-fields xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
-  xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/System/CustomField/Schema/custom-fields-1.0.xsd">
-  <custom-field-set>
-    <name>acme_fields</name>
-    <label>Acme fields</label>
-    <related-entities><product/></related-entities>
-    <fields>
-      <text name="acme_code"><label>Code</label><include-in-search>true</include-in-search></text>
-    </fields>
-  </custom-field-set>
+               xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/shopware/shopware/trunk/src/Core/System/CustomField/Schema/custom-fields-1.0.xsd">
+    <custom-field-set>
+        <name>my_plugin_fields</name>
+        <label>Product details</label>
+        <related-entities><product/></related-entities>
+        <fields>
+            <text name="my_plugin_material"><label>Material</label></text>
+        </fields>
+    </custom-field-set>
 </custom-fields>
 ```
 
-Inline `<custom-fields>` in `manifest.xml` is removed in 6.8. The XML DTO
-namespace moves from `Framework\App\Manifest\Xml\CustomField` to
-`System\CustomField\Xml`.
+(Source: `6.7.13.0`.)
 
-### Names and target entities
+Insert `<include-in-search>true</include-in-search>` inside the field element to set `includeInSearch` on creation. It defaults to `false` and works in both file-based and inline app XML. Searchable product fields are indexed and can be ranked under **Settings > Search**.
 
-An app's custom-field-set `name` must be unique per app. `unit` and
-`newsletter_recipient` are valid custom-field entities. New custom-field and
-field-set names cannot contain dots or hyphens and must be valid Twig variable
-names; existing definitions continue to work.
+(Source: `upgrade-guide-6.7`.)
 
-## Scheduled tasks and services
+Apps can declare custom field sets for `unit` and `newsletter_recipient`. Keep `custom-field-set` names unique within each app manifest.
 
-### Scheduled-task executor (since 6.7.13.0)
+(Source: `2026-09-shopware-shopware-release-notes-1`.)
 
-Container-registered handlers need no changes. Manually constructed
-`ScheduledTaskHandler` objects must receive a `ScheduledTaskExecutor` through
-`setScheduledTaskExecutor()`. Inline handler orchestration and
-`markTaskRunning()`, `markTaskFailed()`, and `rescheduleTask()` are deprecated.
-Implement `DynamicallyScheduledTaskHandler::getNextExecutionTime()` for a
-non-default next execution time.
+Add `<media_folder/>` or `<media_folder_configuration/>` under `<related-entities>` in an app's `Resources/config/custom-fields.xml`. Use the configuration entity for values that should be shared by folders with `useParentConfiguration`.
 
-### Constructor signature
+### Plugin configuration defaults
 
-Custom `ScheduledTaskHandler` constructors require `LoggerInterface` as their
-second dependency.
+(Source: `upgrade-guide-6.7`.)
 
-## Hooks, events, and media
+Plugin configuration defaults follow the declared field type. `checkbox` and `bool` yield booleans, `int` and `float` yield their respective numeric types, and other fields yield strings.
 
-### Per-thumbnail post-processing (since 6.7.13.0)
+### Shopware constraint constructors
 
-`Shopware\Core\Content\Media\Event\ThumbnailGeneratedEvent` fires after each
-thumbnail is written. It exposes the media and thumbnail IDs, path, MIME type,
-and `FilesystemOperator`, so a subscriber can read, optimize, and replace that
-file. JPEG thumbnails are progressive. Batch generation logs and cleans up an
-individual failure before continuing, while
-`ThumbnailService::updateThumbnails()` still exposes single-media failures.
+(Source: `upgrade-guide-6.7`.)
 
-### MIME-aware media path hooks
+Pass named constructor arguments where constraints previously took an options array, for example `new CustomerEmailUnique(salesChannelContext: $context)`.
 
-Set `ResolveRemoteThumbnailUrlExtension::$mediaEntity` instead of deprecated
-`mediaPath` and `mediaUpdatedAt`. Replace `MediaPathChangedEvent::media()` /
-`thumbnail()` with `mediaWithMimeType()` / `thumbnailWithMimeType()`.
+### Symfony XML configuration migration
 
-### Mail-template simulation form data (since 6.7.13.0)
+(Source: `2026-09-shopware-shopware-release-notes-1`.)
 
-Declare form variables as `FormDataObjectType` in the event's available data,
-then populate simulations through `MailDataSimulatorFormDataEvent`.
+Migrate Symfony service, route, and package XML in plugins, bundles, and project configuration before 6.8. Use `ContainerConfigurator` in `services.php`, `RoutingConfigurator` in `routes.php`, or YAML. App manifests, `config.xml`, and `custom-fields.xml` continue to use their existing XML formats.
+
+### System configuration exceptions and definition getters
+
+(Source: `upgrade-guide-6.7`.)
+
+Use the respective `SystemConfigException` factories in place of `InvalidDomainException`, `InvalidKeyException` and `InvalidSettingValueException` before their removal in 6.8. `SystemConfigService::trace()` and `getTrace()` are deprecated no-ops.
+
+(Source: `2026-11-shopware-shopware-release-notes-2`.)
+
+Replace `ConfigurationService::getConfiguration()` and `getResolvedConfiguration()` with `getSystemConfigDefinition()` and `getResolvedSystemConfigDefinition()` before 6.8.
+
+## Framework APIs, dependencies and feature flags
+
+### Core extension method signatures
+
+(Source: `upgrade-guide-6.7`.)
+
+Use `BuilderInterface` for `AbstractElasticsearchDefinition::buildTermQuery()` and `AbstractProductSearchQueryBuilder::build()` and `PromotionCollection` for the promotion gateway result. For sitemap factories accept the optional `string $domainId` argument in `create()`. Add `bool $recursive = false` to `TreeUpdater::batchUpdate()` overrides and forward it to the parent.
+`ScheduledTaskHandler` takes a `Psr\Log\LoggerInterface` as its second constructor argument.
+
+### Core namespace aliases
+
+(Source: `2026-11-shopware-shopware-release-notes-2`.)
+
+Update `Shopware\Core\Framework\Plugin\Util\AssetService` imports and service IDs to `Shopware\Core\Framework\Adapter\Asset\AssetService`, and `Shopware\Elasticsearch\Product\SearchConfigLoader` to `Shopware\Core\Framework\DataAbstractionLayer\Search\SearchConfigLoader`. Old class names are aliases through 6.7 and are removed in 6.8. `AssetService` becomes internal in 6.8.
+
+### Credential login extension
+
+(Source: `2026-11-shopware-shopware-release-notes-2`.)
+
+`AccountService::loginByCredentials()` publishes `LoginByCredentialsExtension`. To supply authentication from an external identity provider, subscribe to `onPre()`, assign the authenticated context token to `$extension->result` and call `stopPropagation()`.
+
+### Deprecated Composer dependencies
+
+(Source: `6.7.13.0`.)
+
+Declare `doctrine/inflector`, `symfony/monolog-bridge` or `symfony/proxy-manager-bridge` in your extension's `composer.json` if you use their classes. These packages will be dropped as core dependencies in the next major version.
+
+### Domain exception migration
+
+(Source: `upgrade-guide-6.7`.)
+
+Catch `DataAbstractionLayerException` for prohibited `Entity` property access and `PropertyNotFoundException` for a missing property read through `Entity::get()`. Use `SystemConfigException::configurationNotFound()` and the `SnippetException::filterNotFound()` and `invalidSnippetFile()` factories instead of the removed exception classes.
+
+### Event data collection inheritance
+
+(Source: `2026-09-shopware-shopware-release-notes-2`.)
+
+Use composition for extensions of `Shopware\Core\Framework\Event\EventData\EventDataCollection`. The class becomes `final` in 6.8.
+
+### Extension XML parser
+
+(Source: `2026-11-shopware-shopware-release-notes-3`.)
+
+Use the public `Shopware\Core\Framework\Util\XmlParser` for extension-supplied XML. It rejects document type declarations, and empty, missing or malformed extension XML now raises `UtilException` with `UTIL__XML_PARSING_FAILED` (HTTP 400). The core PHPStan rule `NoXmlUtilsParsingRule` flags direct calls to `XmlUtils::parse()` and `XmlUtils::loadFile()` outside tests.
+
+### Major feature flags and individual previews
+
+(Source: `2026-11-shopware-shopware-release-notes-2`.)
+
+`V6_8_0_0=1` enables its subfeatures, including `JSON_LD_DATA` and `CACHE_REWORK`. Preview encoded media URL paths with `MEDIA_URL_PATH_ENCODING=1`, proportional taxes on percentage prices and split line items with `PROPORTIONAL_CART_TAXES=1`, or earlier persisted-cart deletion with `DELETE_CART_AFTER_ORDER_CREATION=1`. An explicit per-feature value overrides the major flag, for example `CACHE_REWORK=0`. Set `major` only on a subfeature and name its version-shaped parent. Any truthy `FEATURE_ALL` now enables every registered feature.
+
+### Planned compatibility change attributes
+
+(Source: `2026-09-shopware-shopware-release-notes-1`.)
+
+Core uses attributes such as `ReturnTypeNarrowing`, `NewOptionalParameter`, and `BecomesFinal` under `Shopware\Core\Framework\Deprecation\BCChange` to identify upcoming API changes. Check `CallSiteCompatibilityChange` attributes for calls and `ExtenderCompatibilityChange` attributes for inheritance or overrides. Each supplies the target version and new declaration.
+
+### Removed Core extension points
+
+(Source: `upgrade-guide-6.7`.)
+
+Use `CreateMigrationCommand` and `MigrationQueryGenerator` in place of `CreateSchemaCommand` and `SchemaGenerator`. Replace `AccountService::login()` with `loginByCredentials()` or `loginById()`.
+Reference mail action and configuration constants on `SendMailAction`. `AttachmentLoader` and `AttachmentLoaderCriteriaEvent` were removed. Move `STATE_LOGGED_IN` and `STATE_CART_FILLED` references to `CacheStateSubscriber`, and `CURRENCY_COOKIE`, `CONTEXT_CACHE_COOKIE`, `SYSTEM_STATE_COOKIE` and `INVALIDATION_STATES_HEADER` references to `HttpCacheKeyGenerator`.
+
+### Scheduled task handler migration
+
+(Source: `6.7.13.0`.)
+
+Handlers tagged `messenger.message_handler` receive a `ScheduledTaskExecutor` from the container. Call `setScheduledTaskExecutor()` if you instantiate a handler manually, such as in tests. The inline fallback and the protected `markTaskRunning()`, `markTaskFailed()` and `rescheduleTask()` methods are deprecated for removal in 6.8. For custom timing, implement `Shopware\Core\Framework\MessageQueue\ScheduledTask\DynamicallyScheduledTaskHandler` with `getNextExecutionTime(ScheduledTask $task, ScheduledTaskEntity $taskEntity): ?\DateTimeInterface`. Return `null` to use the normal `now + runInterval` schedule.
 
 ```php
-public function provideFormData(MailDataSimulatorFormDataEvent $event): void
-{
-    if ($event->flowEventName === 'my_form.send' && $event->variableName === 'myFormData') {
-        $event->setData(['field' => 'value']);
-    }
-}
+$handler = new MyScheduledTaskHandler($scheduledTaskRepository, $logger);
+$handler->setScheduledTaskExecutor(new ScheduledTaskExecutor($scheduledTaskRepository, $logger, $clock));
+$handler($task);
 ```
 
-## Script hooks and response factories
+### Service definitions gated by a major flag
 
-`ScriptResponseFactoryFacade::render()` is deprecated for removal in 6.8.
-Admin API and Store API hooks should use the core
-`ScriptResponseFactoryFacade` without `render()`. Storefront hooks that render
-Twig must use
-`Shopware\Storefront\Framework\Script\Api\StorefrontScriptResponseFactoryFacade`
-(since 6.7.13.0).
+(Source: `2026-11-shopware-shopware-release-notes-2`.)
 
-## Configuration contracts
+Tag services scheduled for removal with `shopware.inactiveFeature` to remove them from the container when the flag is active. Deprecated aliases with an announced removal version are also removed in that mode. With a custom `APP_BUILD_DIR`, give each major mode its own directory. Restart workers or reboot the kernel after changing the flag.
 
-### Type-stable plugin defaults
-
-Plugin configuration defaults are parsed from the declared field type:
-`checkbox` and `bool` become booleans, `int` becomes an integer, `float`
-becomes a float, and every other field type remains a string. Code reading an
-unset plugin setting must not infer its type from the literal text.
-
-### System-config APIs
-
-Use factory methods on `SystemConfigException`, not
-`InvalidDomainException`, `InvalidKeyException`, or
-`InvalidSettingValueException`. `SystemConfigService::trace()` and
-`getTrace()` are deprecated no-ops.
-
-### Sales-channel maintenance terminology (since 6.7.13.0)
-
-Migrate:
-
-- `maintenanceIpWhitelist` → `maintenanceIpAllowlist`
-- entity accessors → `getMaintenanceIpAllowlist()` /
-  `setMaintenanceIpAllowlist()`
-- `SalesChannelRequest::ATTRIBUTE_SALES_CHANNEL_MAINTENANCE_IP_WHITLELIST` →
-  `ATTRIBUTE_SALES_CHANNEL_MAINTENANCE_IP_ALLOWLIST`
-- `HttpCacheKernel::MAINTENANCE_WHITELIST_HEADER` →
-  `MAINTENANCE_ALLOWLIST_HEADER`
-
-The old and new DAL fields and database columns remain synchronized in 6.7;
-deprecated variants are removed in 6.8.
-
-## Framework and validation
-
-### Symfony and reset contracts
-
-Shopware 6.7 moves to Symfony 7.3. Following the Symfony 7.3 convention, pass
-Shopware constraint options as named constructor arguments.
-
-```php
-new CustomerEmailUnique(salesChannelContext: $context)
+```xml
+<tag name="shopware.inactiveFeature" flag="v6.8.0.0"/>
 ```
 
-Long-running runtimes reset Symfony `ResetInterface` services between requests
-without extra configuration.
+## App scripts, packages and lifecycle
 
-### Filterable prices
+### App package file locations
 
-A custom price definition intended to be filterable must explicitly implement
-`Shopware\Core\Checkout\Cart\Price\Struct\FilterableInterface` and its
-`getFilter()` method.
+(Source: `2026-11-shopware-shopware-release-notes-3`.)
 
-### Deprecation introduction versions
+Keep app icons, payment, shipping and flow action icons, and rule condition scripts inside the app directory. Paths outside it are treated as missing. CMS blocks must resolve inside the app's `cms/blocks` directory or install and update fail. Catch `Shopware\Core\Framework\App\Exception\AppCmsExtensionException` on 6.7 and `Shopware\Core\Framework\App\AppException` starting with 6.8.
 
-`Feature::triggerDeprecationOrThrow()` accepts an optional third
-`introducedIn` argument, which prefixes the message with
-`Since shopware/core <version>:`. Omitting it produces a normal unprefixed
-message instead of a malformed empty-version prefix.
+### App translation fallback
 
-## Core API replacements
+(Source: `2026-11-shopware-shopware-release-notes-2`.)
 
-### Method signatures
+When an app lacks the shop's default locale, translated app texts fall back to the main region of the same language, another region of that language, `en-GB`, then the first supplied translation. This applies to flows, Administration modules, custom fields, rules and document types, so a missing default-language flow label no longer prevents installation.
 
-Preserve these parameters and types:
+### Failed app activation
 
-- `ImportExportFactory::create(..., bool $useBatchImport = ...)`; profiles use
-  `technicalName`, and the CLI uses `--profile-technical-name`.
-- `SitemapHandleFactoryInterface::create(..., string $domainId = ...)`.
-- `TreeUpdater::batchUpdate(..., bool $recursive = false)`.
-- Migration helper named arguments are `columnName`, `foreignKeyName`, and
-  `indexName`.
-- `PromotionGatewayInterface` returns `PromotionCollection`.
-- `AbstractCartOrderRoute::order()` gains a mandatory request in the next
-  major.
+(Source: `2026-11-shopware-shopware-release-notes-2`.)
 
-### Removed or replaced APIs
+When activation fails, Shopware rolls back the app lifecycle handlers.
 
-- Use `CreateMigrationCommand` instead of `CreateSchemaCommand`.
-- Use `MigrationQueryGenerator` instead of `SchemaGenerator`.
-- Use `AccountService::loginByCredentials()` / `loginById()` instead of
-  `login()`.
-- Mail-action constants move to `SendMailAction`.
-- `MailTemplateActions`, `AttachmentLoader`, the attachment criteria event,
-  and `CustomFieldRule::floatMatch()` / `arrayMatch()` have no replacement.
+### Script response factories by hook
 
-### Consolidated exception families
+(Source: `6.7.13.0`.)
 
-System-config and snippet failures use domain exception factory methods. DAL
-entity property access uses `DataAbstractionLayerException` or
-`PropertyNotFoundException`; update catches for removed specialized exceptions.
-
-### HTTP cache constant owners
-
-Cache-state constants move from `CacheResponseSubscriber` to
-`CacheStateSubscriber`. Cache-cookie and invalidation-header constants move to
-`HttpCacheKeyGenerator`.
+`Shopware\Core\Framework\Script\Api\ScriptResponseFactoryFacade::render()` is deprecated for removal in 6.8. Type `services.response` as the core facade for Admin API and Store API hooks. Use `Shopware\Storefront\Framework\Script\Api\StorefrontScriptResponseFactoryFacade` for Storefront hooks that render Twig. The deprecated method requires the Storefront bundle and a `SalesChannelContext` in 6.7.

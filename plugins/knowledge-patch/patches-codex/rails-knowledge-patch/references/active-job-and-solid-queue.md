@@ -1,28 +1,42 @@
 # Active Job and Solid Queue
 
-## Transaction-aware enqueueing
+## Job compatibility and transaction boundaries
 
-Rails 7.2 (`7.2`) defers jobs enqueued in an Active Record transaction until commit and drops them on rollback. This depends on adapter support, and adapters may disable it. At that release an individual job could opt out with the symbolic value `:never`.
+### Enqueueing after commit and queue connections
 
-Rails 8.0 (`8.0`) deprecated `enqueue_after_transaction_commit`. Rails 8.1 (`8.1`) then removed its symbolic `:never`, `:always`, and `:default` values and removed `config.active_job.enqueue_after_transaction_commit`, while retaining boolean job-level configuration. `perform_all_later` honors that boolean:
+(7.2; 8.0-guide; 8.1)
 
-```ruby
-class AuditJob < ApplicationJob
-  self.enqueue_after_transaction_commit = true
-end
-```
+Active Job defers enqueueing inside an Active Record transaction until it commits and drops the job on rollback (7.2). Queue adapters can disable deferral, and in 7.2 a job class can opt out with `self.enqueue_after_transaction_commit = :never`.
 
-Treat this as a versioned migration: old 7.2 code may show `:never`, but current code must use a boolean rather than preserving the old symbol.
+The default separate Solid Queue database makes queue writes independent of application transactions. When jobs and app records share a connection, an enqueue can participate in the app transaction. In Rails 8, set `self.enqueue_after_transaction_commit = true` in a job class to defer the enqueue until commit regardless of queue connection (8.0-guide).
 
-## Argument, scheduling, retry, and adapter compatibility
+In 8.1, set `self.enqueue_after_transaction_commit = true` or `false` on the job class. The application-wide setting and the symbolic values `:always`, `:never`, and `:default` have been removed. Since 8.1.2, `ActiveJob.perform_all_later` also defers jobs with this setting enabled until the transaction commits.
 
-Rails 7.2 (`7.2`) removes primitive `BigDecimal` serialization, numeric `scheduled_at`, and `retry_on wait: :exponentially_longer`; it deprecates `config.active_job.use_big_decimal_serializer`. Replace each removed form during the upgrade.
+### Deferred retry options
 
-Rails 8.0 (`8.0`) deprecates the internal SuckerPunch adapter; use the adapter supplied by the `sucker_punch` gem. Rails 8.1 (`8.1`) requires custom serializers to expose a public `klass` and deprecates the built-in Sidekiq adapter in favor of Sidekiq's adapter.
+(2026-09-rails-rails-release-notes)
 
-## Continuable jobs
+`retry_job` keeps `wait_until`, `queue`, and `priority` when `enqueue_after_transaction_commit` defers the enqueue.
 
-Active Job continuations (`8.1-guide`) make long work resumable. Include `ActiveJob::Continuable`, divide `perform` into named steps, and use `step.advance!` to persist a cursor only after successfully completing a unit of work. Completed steps are not repeated after an interruption.
+### Legacy Active Job timestamps and retry waits
+
+(7.2)
+
+Active Job removed numeric values for `scheduled_at` and `wait: :exponentially_longer` for `retry_on`.
+
+### Active Job adapters and serializers
+
+(8.1)
+
+Use the Sucker Punch adapter from the `sucker_punch` gem. The built-in Sidekiq adapter is deprecated in favor of the adapter from the `sidekiq` gem, and custom serializers must expose `klass` as a public method.
+
+## Resumable work
+
+### Active Job continuations
+
+(8.1-guide)
+
+Include `ActiveJob::Continuable` and break a long-running job into named steps so completed steps are skipped after a restart. A step can call a method by name or take a block. In a block, `advance! from:` updates the cursor that is saved on interruption and available as `step.cursor` on resumption.
 
 ```ruby
 class ProcessImportJob < ApplicationJob
@@ -30,9 +44,10 @@ class ProcessImportJob < ApplicationJob
 
   def perform(import_id)
     @import = Import.find(import_id)
-    step(:initialize) { @import.initialize }
     step :process do |step|
-      @import.records.find_each(start: step.cursor) do |record|
+      records = @import.records
+      records = records.where("id > ?", step.cursor) if step.cursor
+      records.find_each do |record|
         record.process
         step.advance! from: record.id
       end
@@ -41,116 +56,99 @@ class ProcessImportJob < ApplicationJob
   end
 
   private
-    def finalize = @import.finalize
+
+  def finalize
+    @import.finalize
+  end
 end
 ```
 
-## Solid Queue installation and databases
+## Queue installation and worker configuration
 
-The Solid Queue installer (`8.0-guide`) creates:
+### Solid Queue with one database
 
-- `config/queue.yml`
-- `config/recurring.yml`
-- `db/queue_schema.rb`
-- `bin/jobs`
+(8.0-guide)
 
-Production normally writes through a separate `queue` database:
+To install the queue tables in the main database, put the table definitions from `db/queue_schema.rb` into a normal migration, delete that schema file, and remove `config.solid_queue.connects_to` from the environment config. Run the migration before starting `bin/jobs`.
 
-```ruby
-config.active_job.queue_adapter = :solid_queue
-config.solid_queue.connects_to = { database: { writing: :queue } }
-```
+### Solid Queue supervisor modes
 
-For every additional environment, configure its adapter and database connection, run `db:prepare`, and run a supervisor. To use the primary database instead, move `db/queue_schema.rb` into a normal migration, delete the schema file, and remove `config.solid_queue.connects_to`.
+(8.0-guide)
 
-## Worker topology and ordering
+`bin/jobs --mode async` or `SOLID_QUEUE_SUPERVISOR_MODE=async` runs all supervised roles as threads in the supervisor process and ignores the worker `processes` setting. With Puma's `plugin :solid_queue`, use `solid_queue_mode :async` to select this mode. The plugin requires app preloading, which rules out phased restarts.
 
-With no explicit actor configuration, Solid Queue starts one dispatcher and one worker. Configuring only one actor section runs only that actor kind. Keep each worker's thread count at or below its queue database pool size minus two.
+### Solid Queue worker queues and pool sizing
 
-```yaml
-production:
-  workers:
-    - queues: [real_time, background]
-      threads: 5
-      processes: 3
-```
+(8.0-guide)
 
-Workers exhaust listed queues in order, so queue order takes precedence over job priority. Within one queue, smaller numeric priorities run first and `0` is the default.
+A worker polls a `queues:` list in order, and numeric job priority applies within each queue. A trailing wildcard such as `staging*` can appear in the list alongside exact names. A standalone `"*"` anywhere in the list makes that worker poll all queues. Size the queue database pool at least two connections above the worker's `threads` count to allow for polling and heartbeats.
 
-## Process modes and Puma
+### Solid Queue configuration files and scheduler switch
 
-`bin/jobs` and the Puma plugin use forked processes by default. Use `bin/jobs --mode async` or `SOLID_QUEUE_SUPERVISOR_MODE=async` to keep actors in supervisor threads; async mode ignores worker `processes`.
+(8.0-guide)
 
-```ruby
-plugin :solid_queue
-solid_queue_mode :async
-```
+Use `bin/jobs -c config/workers.yml` or `SOLID_QUEUE_CONFIG` to load a different worker configuration. Use `--recurring_schedule_file` or `SOLID_QUEUE_RECURRING_SCHEDULE` for the recurring schedule, and `--skip-recurring` or `SOLID_QUEUE_SKIP_RECURRING=true` to skip the scheduler.
 
-The Puma plugin requires preloading and does not support phased restarts.
+### Solid Queue locking compatibility
 
-## Lifecycle hooks
+(8.0-guide)
 
-Supervisor, worker, dispatcher, and scheduler start/stop hooks receive the actor instance. Register any number of hooks, but register them before Solid Queue starts.
+Set `config.solid_queue.use_skip_locked = false` on databases without `FOR UPDATE SKIP LOCKED`, including MySQL before 8, MariaDB before 10.6, and PostgreSQL before 9.5.
 
-```ruby
-SolidQueue.on_worker_start do |worker|
-  Rails.logger.info(worker.queues.join(","))
-end
-```
+## Failures, shutdown, and process hooks
 
-## Enqueue and process failures
+### Solid Queue enqueue and execution failures
 
-Active Record failures during enqueue raise `SolidQueue::Job::EnqueueError`, not `ActiveJob::EnqueueError`. Failed executions stay present until retried or discarded:
+(8.0-guide)
 
-```ruby
-failure = SolidQueue::FailedExecution.find(id)
-failure.error
-failure.retry # or failure.discard
-```
+Active Record enqueue errors raise `SolidQueue::Job::EnqueueError` to the caller. The recurring scheduler catches and logs this exception. For retained failures, look up the record with `SolidQueue::FailedExecution.find(id)`, inspect `error`, and call `retry` to re-enqueue or `discard` to delete the job.
 
-An immediate orderly shutdown returns in-flight work to its queue. A pruned or unexpectedly killed process leaves inspectable `SolidQueue::Processes::ProcessPrunedError` or `SolidQueue::Processes::ProcessExitError` failures.
+### Solid Queue fork-mode shutdown
 
-## Concurrency limits
+(8.0-guide)
 
-For `limits_concurrency`, only `key` is required. Defaults are `to: 1`, `duration: 3.minutes`, the job class as `group`, and `on_conflict: :block`. `:discard` rejects the conflicting enqueue.
+`TERM` and `INT` start graceful shutdown and escalate to `QUIT` after `config.solid_queue.shutdown_timeout` (five seconds by default). `QUIT` stops processes immediately and returns in-flight jobs to the queue when workers deregister. Jobs still claimed by a pruned process fail with `SolidQueue::Processes::ProcessPrunedError`, while an unexpectedly exited worker can leave failures with `SolidQueue::Processes::ProcessExitError`.
+
+### Solid Queue lifecycle hooks
+
+(8.0-guide)
+
+Register blocks before startup, for example in an initializer. `SolidQueue.on_start` and `SolidQueue.on_stop` yield the supervisor. The `on_worker_start`, `on_dispatcher_start`, and `on_scheduler_start` hooks and their corresponding `_stop` hooks yield the process instance.
+
+## Concurrency limits and scheduling
+
+### Solid Queue concurrency conflicts
+
+(8.0-guide)
+
+Set `on_conflict: :discard` to drop jobs that encounter a full concurrency limit. The default `:block` queues them until a slot opens. Share a `group:` across job classes to apply the same limit to matching keys. A key proc can return an Active Record object, which Solid Queue identifies by class and ID.
 
 ```ruby
-limits_concurrency to: 2,
-  key: ->(contact) { contact.account },
-  duration: 5.minutes,
-  group: "AccountDelivery",
-  on_conflict: :discard
+limits_concurrency key: ->(account) { account }, group: "AccountWrites",
+  duration: 5.minutes, on_conflict: :discard
 ```
 
-`duration` is a semaphore-expiry failsafe, not a maximum runtime. Delayed jobs claim concurrency when due. Controlled jobs enqueue individually instead of in bulk, and blocked jobs are released by priority without considering queue order.
+Scheduled jobs acquire their concurrency slot when they come due. For blocked jobs, dispatcher maintenance checks for expiry at `concurrency_maintenance_interval`, and job priority determines unblocking order independently of worker queue order. Jobs that run past `duration` can overlap with later jobs.
 
-## Recurring schedules
+### Solid Queue recurring command jobs
 
-The scheduler reads `config/recurring.yml`. Each task provides a Fugit-compatible `schedule` and either a job `class` or an evaluated `command`; `args`, `queue`, and `priority` are optional.
+(8.0-guide)
 
-```yaml
-production:
-  report:
-    class: ReportJob
-    args: [42, { format: "csv" }]
-    schedule: "0 7 * * *"
-```
+A recurring `command:` runs through `SolidQueue::RecurringJob` on `solid_queue_recurring` by default. Set `SolidQueue::RecurringTask.default_job_class = MyRecurringCommandJob` in `after_initialize` or `to_prepare` to use your own job class.
 
-Multiple schedulers may share one schedule. Duplicate prevention lasts only while finished jobs are preserved and does not apply when the recurring job uses another queue adapter.
+### Solid Queue recurring enqueue deduplication
 
-## Dynamic recurring tasks
+(8.0-guide)
 
-Database-backed recurring tasks require `dynamic_tasks_enabled: true`, persist across restarts, and can be managed at runtime. Only dynamically created tasks can be unscheduled through this API.
+Redundant schedulers must use the same schedule. They enqueue a Solid Queue job once per task key and scheduled time while `config.solid_queue.preserve_finished_jobs` is enabled and the job is retained. Tasks that use another Active Job adapter can enqueue duplicates.
 
-```yaml
-production:
-  scheduler:
-    dynamic_tasks_enabled: true
-```
+### Solid Queue dynamic recurring tasks
+
+(8.0-guide)
+
+Set `dynamic_tasks_enabled: true` under `scheduler:` in `config/queue.yml` to manage recurring tasks at runtime. Dynamic tasks survive restarts, and attempting to unschedule a YAML task raises `ActiveRecord::RecordNotFound`.
 
 ```ruby
-SolidQueue.schedule_recurring_task(
-  "refresh", class: "RefreshJob", args: [1, 2], schedule: "every 10 minutes"
-)
+SolidQueue.schedule_recurring_task("refresh", class: "RefreshJob", schedule: "every 10 minutes")
 SolidQueue.unschedule_recurring_task("refresh")
 ```

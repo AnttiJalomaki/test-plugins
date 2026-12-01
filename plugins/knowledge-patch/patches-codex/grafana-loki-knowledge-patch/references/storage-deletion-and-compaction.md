@@ -1,128 +1,77 @@
 # Storage, Deletion, and Compaction
 
-Use this reference for object-store clients, provider compatibility, index
-creation, caching, delete-request persistence, deletion workers, marker storage,
-and index-gateway routing.
+## Thanos clients and storage prefixes
 
-## Use the shared Thanos object-store clients
+### Thanos clients, named stores, and backends
 
-Loki moved object-store access to the shared Thanos client in 3.4.0 and added
-Swift support through `thanos.io/objstore`. Confirm whether a deployment uses
-the Thanos or legacy client before applying provider-specific workarounds.
+(3.4.0) Loki supports configuring Thanos-based object-storage clients, including Swift. [Storage configuration examples](https://grafana.com/docs/loki/3.4.x/configure/examples/thanos-storage-configs/)
 
-The storage configuration also gains:
+(3.4.0-update-2) The Thanos object-storage client supports named stores, so a Loki configuration can distinguish multiple store configurations by name.
 
-- a request timeout for Alibaba Cloud OSS;
-- age-based suppression of cache writeback for chunks fetched from storage;
-- an in-memory-only mode for TSDB index creation.
+(3.4.0-update-2) The Thanos object-storage client supports the OSS and BOS backends.
 
-Tune the OSS timeout to the deployment's request behavior. Use cache-writeback
-age suppression to avoid repopulating the cache with fetched chunks too old to
-be valuable. Treat in-memory TSDB index creation as a memory and durability
-choice rather than a generic default.
+### Thanos retries with congestion control (3.4.0-update-2)
 
-## Configure storage prefixes
+Enabling congestion control disables retries in the Thanos object-storage client.
 
-Helm object-store values use `object_store.storage_prefix` instead of
-`object_store.prefix` as of 3.5.0. The Thanos object-store configuration accepts
-dashes in `storage_prefix` as of 3.6.0. Rename the value and preserve legitimate
-dashed prefixes when validating configuration.
+### Hyphens in Thanos storage prefixes (3.6.0)
 
-## Use provider-specific endpoints and delimiters
+Thanos object storage accepts hyphens in `storage_prefix`. [Storage prefix validation](https://github.com/grafana/loki/issues/16934)
 
-As of 3.5.0, the S3 chunk delimiter can be configured for MinIO running on
-Windows. Choose a delimiter compatible with that filesystem and keep readers
-and writers consistent.
+## Provider configuration
 
-GCS storage can target a custom endpoint as of 3.5.0. Validate endpoint routing,
-TLS, authentication, and bucket behavior against the non-default service.
+### S3 chunk delimiters and index filenames
 
-The Operator can configure a TLS CA for Swift as of 3.5.0 and virtual-host-style
-S3 access from secrets as of 3.6.0. Inspect the generated client configuration
-rather than assuming chart and Operator values have identical shapes.
+(3.5.0) Configure the S3 chunk key delimiter when using MinIO on Windows so that Loki can write chunk keys compatible with the storage backend. [S3 delimiter configuration](https://github.com/grafana/loki/issues/16319)
 
-## Preserve S3 compatibility details
+(3.7.4) The legacy S3 client handles index filenames correctly when `chunk_delimiter` is set. [Index filename fix](https://github.com/grafana/loki/issues/23165)
 
-The S3 client preserves a region already supplied by its configuration chain in
-3.7.0. Do not overwrite a valid discovered or injected region with an empty or
-less-specific value.
+### S3 region precedence (3.7.0)
 
-Loki 3.7.2 adds a SHA-256 checksum to `PutObject` calls for S3 Object Lock
-buckets. Include checksum behavior when testing locked-object uploads against
-the target service or emulator.
+Loki preserves the S3 region selected by the configuration chain when initializing the client. [S3 region handling](https://github.com/grafana/loki/issues/20127)
 
-Loki 3.7.4 fixes index filenames when the legacy S3 client uses
-`chunk_delimiter`. Validate filenames and reads when maintaining a legacy-client
-deployment with a non-default delimiter.
+### Custom GCS endpoints (3.5.0)
 
-## Store delete requests in SQLite
+Configure a custom endpoint for the Google Cloud Storage client when the deployment needs to use a different service URL. [GCS endpoint configuration](https://github.com/grafana/loki/issues/16419)
 
-Delete requests can use SQLite storage as of 3.5.0. With this backend, Loki
-uses each request's stored completion time to reduce the set considered during
-query-time filtering. Preserve completion timestamps when operating on the
-database, because they affect query filtering work.
+### OSS request timeout (3.4.0)
 
-## Scale deletion processing horizontally
+The Alibaba Cloud OSS client has a configurable request timeout.
 
-The experimental 3.6.0 deletion path allows the Compactor to delegate queued
-delete work to workers. This helps large deletions and deep backlogs scale out.
+## Deletion requests and compactor workers
 
-Only deletion processing is delegated. Index compaction and retention remain in
-the main singleton Compactor. Size and monitor the singleton responsibilities
-separately from the worker pool, and do not deploy multiple primary Compactors
-on the assumption that all duties became horizontally scalable.
+### Horizontally scalable deletion (3.6.0)
 
-Operator sizing in 3.5.0 keeps delete workers nonzero. Inspect generated values,
-especially for small deployment sizes, so delete queues cannot stall through a
-zero-worker configuration.
+Use the experimental compactor workers to process large delete requests or clear a backlog. The main compactor delegates deletion jobs to the workers and performs index compaction and retention itself. [Compactor deployment](https://grafana.com/docs/loki/3.6.x/operations/storage/compactor-horizontal-scaling/) · [Experimental status](https://github.com/grafana/loki/issues/18539)
 
-## Put deletion markers in object storage
+### SQLite delete-request storage (3.5.0)
 
-As of 3.7.0, the Compactor can store chunk-deletion markers in object storage
-instead of local disk. Use object-backed markers where workers or restarts must
-share durable marker state, and grant the Compactor the required object-store
-permissions.
+The compactor can use SQLite as the database for log deletion requests. [SQLite support](https://github.com/grafana/loki/issues/16437)
 
-Loki 3.7.4 repairs delete requests made through the Thanos object-store client
-when using its filesystem backend. Include that maintenance fix when validating
-filesystem-backed Thanos deletion behavior.
+### Object-backed deletion markers (3.7.0)
 
-## Use index-gateway shuffle sharding
+The compactor can store chunk deletion markers in object storage so that pending chunk deletions can survive loss of the compactor's local disk. [Compactor marker storage](https://github.com/grafana/loki/issues/19689)
 
-Index-gateway clients support shuffle sharding as of 3.7.0. Configure the shard
-strategy with the deployment's tenancy and failure-domain goals, then verify
-client routing and gateway availability under partial failure.
+### Compactor deletion with the Thanos filesystem backend (3.7.4)
 
-## Supply chart storage configuration
+The compactor can process log deletion requests when the Thanos object-storage client uses the filesystem backend. [Delete request fix](https://github.com/grafana/loki/issues/22811)
 
-The 3.6.0 Helm chart exposes the full storage configuration, can bypass
-generated S3, GCS, and Azure settings, and supports separate ruler storage.
-When bypassing generated settings, supply every required client and schema
-field explicitly.
+### Structured metadata in delete requests (3.4.0-update-2)
 
-The 3.7.0 chart no longer requires chunk bucket names when an S3 URL, MinIO, or
-local disk is used. It also makes ruler bucket names optional for local ruler
-storage. Do not invent placeholder buckets to satisfy obsolete validation.
+Log deletion now has access to structured metadata when processing filter expressions in a delete request.
 
-## Coordinate CLI deletion with storage
+### Deletion request IDs, ingress, and Logcli
 
-`logcli` gains delete commands in 3.6.0. A submitted command creates deletion
-work; completion depends on the configured request store, Compactor, workers,
-and marker backend. Observe the full lifecycle instead of treating command
-acceptance as physical deletion.
+(3.6.0) Read the deletion request ID from the submission response header. The Helm chart's native ingress includes the log deletion endpoint. [Response header](https://github.com/grafana/loki/issues/19444) · [Native ingress](https://github.com/grafana/loki/issues/14390)
 
-## Storage validation checklist
+(3.6.0) Use Logcli's delete commands to manage log deletion requests from the command line. [Logcli deletion support](https://github.com/grafana/loki/issues/18375)
 
-- Identify Thanos versus legacy clients for every object-store path.
-- Test OSS timeouts, cache-writeback age, and in-memory index creation under
-  realistic load.
-- Render `storage_prefix`, endpoint, delimiter, Swift CA, and S3 addressing
-  configuration.
-- Verify S3 region-chain preservation, Object Lock checksums, and legacy index
-  filenames where applicable.
-- Preserve SQLite completion times and test query-time delete filtering.
-- Exercise deletion backlogs while monitoring both workers and singleton
-  Compactor duties.
-- Restart deletion components and confirm object-backed markers remain usable.
-- Test index-gateway shuffle sharding during gateway loss.
-- Follow a CLI delete from submission through completion and query filtering.
+## Chunk caches and index-gateway routing
+
+### Chunk cache writeback cutoff (3.4.0)
+
+Configure a duration cutoff to skip cache writeback for older chunks fetched by queriers.
+
+### Index-gateway client shuffle sharding (3.7.0)
+
+Index-gateway clients can route each tenant's requests to a shuffle-sharded subset of gateways. [Client shuffle sharding](https://github.com/grafana/loki/issues/20124)

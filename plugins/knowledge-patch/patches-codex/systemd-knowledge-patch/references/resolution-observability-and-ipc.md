@@ -1,118 +1,211 @@
 # Resolution, Observability, and IPC
 
-## Journal and coredump workflows
+## DNS routing and lookup policy
 
-### Journal socket forwarding (256)
+### Per-query single-label DNS (256-release-notes)
 
-`ForwardToSocket=` and `MaxLevelSocket=` emit Journal Export Format to
-AF_INET, AF_INET6, AF_UNIX, or AF_VSOCK; the destination may come from the
-`journald.forward_to_socket` credential. Journal-remote receives UNIX/VSOCK,
-and vmspawn `--forward-journal=` forwards guest logs over VSOCK.
+`resolvectl query --relax-single-label=yes printer` allows unicast DNS for the single-label name on that query.
 
-### Invocation queries (257)
+### DNS delegate zones and packet marks
 
-`journalctl --list-invocation` lists unit invocations; `--invocation=`/`-I`
-selects one invocation's records.
+(258) A `/etc/systemd/dns-delegate.d/*.dns-delegate` drop-in can associate one or more DNS servers with a search or routing domain. This gives queries for that domain a lookup scope independent of the interface configuration.
 
-### Container-aware coredumps (257)
+(260) Set `FirewallMark=42` in a resolved DNS delegate definition to mark that delegate's outgoing DNS traffic for Linux routing or firewall rules.
 
-`EnterNamespace=yes` lets coredump enter a crashed process's mount namespace
-to locate debug symbols. It improves container backtraces but remains off by
-default.
+### NSS resolution can be limited to one interface (260)
 
-### Reliable following (258)
+Set `SYSTEMD_NSS_RESOLVE_INTERFACE` in the environment of callers using `nss-resolve` to limit their lookups to a specific interface.
 
-`journalctl --follow` exits successfully on SIGINT, SIGTERM, or disconnected
-output. `--synchronize-on-exit=yes` waits after SIGINT until journald confirms
-all previously queued messages. Journal upload/remote negotiate compression
-and accept additional HTTP `Header=` values.
+### Resolved can refuse selected DNS record types (258-release-notes)
 
-### Journal retrieval through Varlink (260)
+Set `RefuseRecordTypes=AAAA` under `[Resolve]` in `resolved.conf` to refuse AAAA lookups. The setting accepts a list of record types.
 
-Journalctl exposes `GetEntries()` through Varlink for programmatic retrieval.
+### DNS over TLS verification per link (258.10-261.2)
 
-### Point-release journal restrictions (258.10-261.2)
+In v259.8, v260.4, and v261.2, resolved applies certificate verification when `DNSOverTLS=yes` is set on the link.
 
-All covered point releases reject match filters while listing field values;
-list with `journalctl --field=_SYSTEMD_UNIT` and no matches or use a normal
-filtered query. V260.4 and v261.2 journal-remote no longer create
-`/var/log/journal/remote`; packaging must provision it.
+### Resolved drops DNS0 from its default fallback list (259-release-notes)
 
-## DNS and local name resolution
+`systemd-resolved` removed DNS0 from its built-in fallback DNS server list following the DNS provider's shutdown.
 
-### Readiness, refusal, and delegate zones (258)
+## DNS hooks, service discovery, and JSON queries
 
-`systemd-networkd-wait-online --dns` waits for resolved configuration.
-`RefuseRecordTypes=` blocks RR types. Files in
-`/etc/systemd/dns-delegate.d/*.dns-delegate` define independent
-domain-specific servers and routing/search domains.
+### Resolved accepts local name resolution hooks (259)
 
-### Extensible local lookup (259)
+A privileged service can bind an AF_UNIX Varlink socket under `/run/systemd/resolve.hook/` and implement `io.systemd.Resolve.Hook` to answer, deny, or pass through resolution requests. Machined supplies names of local guests, and networkd's DHCP lease hostname hook is enabled by default on host-side networks for local nspawn and vmspawn guests.
 
-Machined resolves local VM/container names; networkd DHCP server supplies a
-leased-hostname resolver hook, on by default for host-side nspawn/vmspawn
-networks. A privileged service can bind below `/run/systemd/resolve.hook/` to
-answer, deny, or pass through lookups. `DumpDNSConfiguration()` and
-`resolvectl --json=` return the complete configuration.
+### Resolved can return its full DNS configuration as JSON (259)
 
-### Delegation marks and NSS interface scope (260)
+Use `resolvectl --json=pretty status` to fetch the full configuration in one reply through the `DumpDNSConfiguration()` Varlink method.
 
-DNS delegate files accept `FirewallMark=`. Set
-`SYSTEMD_NSS_RESOLVE_INTERFACE` to restrict nss-resolve to an interface.
-Passing ifindex 0 to `BrowseServices` browses every mDNS interface.
+### Browse mDNS services across interfaces (260-release-notes)
 
-## Public APIs and command-line IPC
+Pass `ifindex=0` to resolved's `BrowseServices()` IPC method to browse all mDNS interfaces in one call.
 
-### Public JSON, Varlink, and device monitor APIs (257)
+### DNS-SD registrations follow the bus connection (2026-09-systemd-systemd-release-notes)
 
-Libsystemd publicly exposes typed `sd-json` and `sd-varlink`. Sd-device monitor
-accessors expose fd, events, timeout, and receive so foreign event loops can
-drive monitoring; device-ID and driver-subsystem getters are public.
+Keep the D-Bus connection that called `org.freedesktop.resolve1.Manager.RegisterService()` open for the lifetime of the advertisement. A one-shot `busctl` or `gdbus` call loses the registration when it exits. Use a `.dnssd` file for a registration independent of the client.
 
-### Varlink over SSH (257)
+### Resolvectl can return authenticated cryptographic records as JSON (2026-09-systemd-systemd-release-notes)
 
-`ssh-exec:` starts a remote executable and speaks Varlink over SSH.
-`ssh-unix:` tunnels to a remote UNIX socket; old `ssh:` remains accepted.
+`resolvectl openpgp --json=pretty` and `resolvectl tlsa --json=pretty` emit only authenticated records of the implied type and reject a conflicting `--type=`. Lookup failures in JSON mode carry structured resolver error fields.
 
-### Descriptor passing from shell (258)
+## Journal storage, forwarding, and seals
 
-`varlinkctl --push-fd=` sends descriptors with AF_UNIX calls. `--exec` runs a
-command after reply, provides JSON on stdin, and exposes returned descriptors
-through `LISTEN_FDS`.
+### Journald defaults to persistent storage (259)
 
-### Manager APIs and transaction diagnostics (259)
+Journald now defaults to `Storage=persistent`. Set `Storage=auto` in `journald.conf` or build with `-Djournal-storage-default=auto` to retain selection based on the presence of `/var/log/journal`.
 
-Manager Varlink exposes execution settings, cgroup/invocation filtering for
-`Unit.List()`, and `Reload()`/`Reexecute()`. Activation transactions have
-logged 64-bit IDs; ordering-cycle transactions appear in D-Bus
-`TransactionsWithOrderingCycle`.
+### Journal storage can be set by credential (256-release-notes)
 
-### Varlink loop behavior (259)
+Journald reads the `journal.storage` credential when selecting its storage mode. For example, supply `volatile` as its contents to request in-memory journal storage.
 
-Passing zero to `sd_varlink_set_relative_timeout()` restores the default.
-`SD_VARLINK_SERVER_HANDLE_SIGTERM` and `_SIGINT` make
-`sd_varlink_server_loop_auto()` exit cleanly; `sd_varlink_is_connected()`
-reports state, and `varlinkctl --more` sends `READY=1` after its first reply.
+### Journald forwards Journal Export Format to sockets (256)
 
-### Sd-event child watches and idle exit (259)
+Set `ForwardToSocket=` in `journald.conf` or supply the `journald.forward_to_socket` credential with an IP, UNIX, or vsock address. Use `MaxLevelSocket=` to filter by severity. `systemd-journal-remote` can now receive over UNIX sockets and vsock.
 
-`sd_event_add_child()` and `_pidfd()` accept `WNOWAIT` to observe without
-reaping. `sd_event_set_exit_on_idle()`/`get_exit_on_idle()` control exit when
-no enabled non-exit sources remain.
+### Journal remote output directory (258.10-261.2)
 
-### Registry and pluggable transports (260)
+In v260.4 and v261.2, `systemd-journal-remote` no longer creates `/var/log/journal/remote` itself. Ensure the directory exists if launching the daemon directly with an output path there.
 
-Link public sockets below `/run/varlink/registry/` and enumerate with
-`varlinkctl list-registry`. `SD_VARLINK_ANY` represents wildcard-typed fields.
-For an unknown URL scheme, `sd_varlink_connect_url()` launches
-`/usr/lib/systemd/varlink-bridges/<scheme>` with a socket in `LISTEN_FDS`.
+### Journal seal verification uses OpenSSL (2026-09-systemd-systemd-release-notes)
 
-### System reports (260)
+Forward Secure Sealing moved from libgcrypt to OpenSSL. Without sealing support, readers can still open sealed files and skip seal verification.
 
-Publish endpoints below `/run/systemd/report/`; `systemd-report` combines
-them as JSON. The schema is experimental and may change incompatibly.
+## Journal filters, synchronization, and streaming
 
-### Interactive authorization (260)
+### Journal queries can select one service invocation (257-release-notes)
 
-Sysext and varlinkctl can request interactive Polkit authorization. Authorized
-unprivileged callers may also use systemd-ask-password.
+Use `journalctl -u demo.service -I` for the latest invocation of `demo.service`. Pass an invocation ID to `--invocation=` to select a specific run.
+
+### Journal Gateway time filters (256-release-notes)
+
+Add `realtime=<since>:<until>` to a `systemd-journal-gatewayd` request URL to bound the retrieved entries by realtime. Either bound may be omitted.
+
+### Journal field listing and namespace lookup (258.10-261.2)
+
+`journalctl --fields` rejects entry filters. When reading namespaced journals under an alternate root, journalctl uses that root's machine ID to select the namespace.
+
+### Journal field values reject entry filters (2026-09-systemd-systemd-release-notes)
+
+`journalctl -F FIELD` and `journalctl --field=FIELD` reject entry filters such as unit, boot, time, cursor, or grep. Query the matching entries and extract the field from those results when you need filtered values.
+
+### Journal followers can drain pending logs on interrupt (258)
+
+Run `journalctl --follow --synchronize-on-exit=yes` to print entries submitted before Ctrl-C before exiting. Follow mode now exits successfully on SIGINT, SIGTERM, and a disconnected output pipe.
+
+### Journald synchronization can finish while logging continues (258-release-notes)
+
+Unprivileged clients can call journald's Varlink `Synchronize()`. It waits for messages queued before the call to reach disk and can return while later messages are still arriving.
+
+### Varlink journal retrieval and following
+
+(260-release-notes) Use the `GetEntries()` method on journalctl's Varlink interface to retrieve journal entries programmatically.
+
+(2026-09-systemd-systemd-release-notes) Call `io.systemd.JournalAccess.GetEntries` with `{"follow": true}` to receive the requested backlog and then stream new matching entries until the client disconnects.
+
+## Coredump storage and processing
+
+### Core dumps have a longer default retention period (256-release-notes)
+
+The default core dump retention period is now two weeks, up from three days.
+
+### Coredump can look for debug symbols inside a container (257)
+
+Set `EnterNamespace=yes` under `[Coredump]` in `coredump.conf` to let the host look for symbols in the crashed process's mount namespace. This defaults to off and is useful when the container cannot process its own core dumps.
+
+### Coredumps can use a persistent kernel socket (2026-09-systemd-systemd-release-notes)
+
+On Linux 6.17 or newer, `systemd-coredump-register.service` registers the socket used by `systemd-coredumpd.service` via `kernel.core_pattern`. Reload `systemd-coredumpd.service` after changing `coredump.conf`, or stop and disable it if the deployment manages `kernel.core_pattern` itself.
+
+## Service execution timing
+
+### Execution handoff timestamps (256-release-notes)
+
+Service units expose `ExecMainHandoffTimestamp` and `ExecMainHandoffTimestampMonotonic` over D-Bus, recording the point just before control passes to the executable. For mount, swap, and socket units, inspect handoff timing in `systemd-analyze dump`.
+
+### Service exit messages include elapsed time (259-release-notes)
+
+The service manager's exit log message now includes wall-clock runtime alongside CPU time.
+
+## Varlink discovery and transports
+
+### Varlink service discovery (260)
+
+Publish a Varlink socket by symlinking it under `/run/varlink/registry/`. Use `varlinkctl list-registry` to enumerate registered endpoints, which a Varlink HTTP bridge can also expose.
+
+### Custom Varlink URL transports (260)
+
+For an otherwise unrecognized URL scheme, `sd_varlink_connect_url()` looks for an executable with the scheme's name in `/usr/lib/systemd/varlink-bridges/`. It starts the executable with one end of a UNIX socket pair passed through `LISTEN_FDS`.
+
+### Varlink streaming collection and SSH transports
+
+(256-release-notes) Pass `--collect` to `varlinkctl call` to collect the replies from a streaming method in a single JSON array. For remote calls, the new `ssh:` transport requires OpenSSH 9.4 or newer.
+
+(257) Use an `ssh-exec:` address with `varlinkctl` to launch a remote executable and speak Varlink to it. Use `ssh-unix:` for a remote UNIX socket, with the old `ssh:` prefix still accepted.
+
+## Varlink calls, descriptors, schemas, and lifecycle
+
+### Varlink scripts can accept specific errors (257-release-notes)
+
+Pass `--graceful=` with a Varlink error name to make `varlinkctl` treat that particular error as success.
+
+### Varlink calls can pass descriptors through the shell (258)
+
+Use `varlinkctl call --push-fd=` to send descriptors over a local UNIX socket. With `--exec`, the executed program receives the JSON reply on standard input and reply descriptors through the `LISTEN_FDS` protocol.
+
+### Varlink clients can reset the relative timeout (259)
+
+Call `sd_varlink_set_relative_timeout(link, 0)` to restore the default timeout.
+
+### Varlink servers can exit cleanly on termination signals (259)
+
+Pass `SD_VARLINK_SERVER_HANDLE_SIGTERM` or `SD_VARLINK_SERVER_HANDLE_SIGINT` to `sd_varlink_server_new()` to have `sd_varlink_server_loop_auto()` exit cleanly on the selected signal.
+
+### Streaming Varlink calls can signal readiness (259)
+
+`varlinkctl --more` sends `READY=1` through `NOTIFY_SOCKET` when the first reply arrives. A wrapper can use that notification to detect when the reply stream has started.
+
+### Varlink wildcard fields and v260-rc1 compatibility (260-release-notes)
+
+Use `SD_VARLINK_ANY` in a Varlink interface schema for a field that can hold values of different types. Rebuild sd-varlink clients compiled with v260-rc1 headers because v260-rc2 restored the previous numeric values of existing `sd_varlink_field_type_t` members.
+
+### Busctl wait can stop after a message count (260-release-notes)
+
+Pass `--limit-messages=2` to `busctl wait` to stop after two matching messages.
+
+## Device and child event loops
+
+### sd-device monitors can run in an external event loop (257-release-notes)
+
+Use `sd_device_monitor_get_fd()`, `sd_device_monitor_get_events()`, and `sd_device_monitor_get_timeout()` to configure the event loop, and call `sd_device_monitor_receive()` to read the device event.
+
+### sd-event child watchers can leave reaping to the caller (259)
+
+Pass `WNOWAIT` to `sd_event_add_child()` or `sd_event_add_child_pidfd()` to keep the child waitable after notification and reap it separately.
+
+### An sd-event loop can exit when its sources are idle (259)
+
+Call `sd_event_set_exit_on_idle(event, 1)` to exit the loop when all sources except exit sources are disabled or gone. Query the setting with `sd_event_get_exit_on_idle()`.
+
+### Event rate limits include time spent suspended (258.10-261.2)
+
+Libsystemd's sd-event rate limits use `CLOCK_BOOTTIME`, so time spent in suspend counts toward the rate-limit interval.
+
+## System reports and signatures
+
+### System reports and signed output
+
+(260) Run `systemd-report` to collect a combined JSON report from Varlink sockets under `/run/systemd/report/`. The system service manager and networkd provide endpoints, and the report schema is experimental.
+
+(2026-09-systemd-systemd-release-notes) Both `systemd-report generate` and `upload` accept `--sign=no`, `best-effort`, `require-one`, or `require-all`, using Varlink signers under `/run/systemd/report.sign/`. Signed output is JSON-SEQ with the report followed by signature objects, and Varlink `io.systemd.Report.GenerateSigned()` returns that stream Base64-encoded. Signers can use a local Ed25519 key, configfs TSM attestation, or TPM2 attestation.
+
+## Clock initialization and NTP resolution
+
+### Boot time uses a shared clock floor (257)
+
+PID 1 and systemd-timesyncd use the latest of the compiled-in epoch, the timestamp from `/usr/lib/clock-epoch`, and the saved clock in `/var/lib/systemd/timesync/clock` as the minimum system time.
+
+### Timesyncd uses resolved after DNSSEC bootstrap (2026-09-systemd-systemd-release-notes)
+
+When resolved is available, timesyncd looks up NTP servers through its Varlink API and suppresses DNSSEC validation only until the clock synchronizes. It falls back to `getaddrinfo()` if resolved is unavailable.

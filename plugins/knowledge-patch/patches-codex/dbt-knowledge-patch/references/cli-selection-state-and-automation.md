@@ -1,110 +1,159 @@
 # CLI, Selection, State, and Automation
 
-Use this reference for command behavior, selectors, state comparison, parsers, docs serving, and scripts that consume dbt output.
+## Select and inspect resources
 
-## Machine-readable quiet output (1.9.0)
+### CLI option deprecations (`1.10`)
 
-`dbt show` and `dbt compile` retain their JSON or text result under `--quiet`. Automation can suppress event logs without discarding the command result.
+Replace the deprecated model selection aliases `--models`, `--model`, and `-m` with `--select`. The `--output` and `-o` options for `dbt source freshness` are also deprecated.
 
-## Test and unit-test selection (1.9.0)
+### Test selection (`1.9`)
 
-Select unit tests with the `unit_test:` method:
+Use `dbt test --select unit_test:order_totals` to select a unit test by name. `dbt test` also accepts `--resource-type` and `--exclude-resource-type`, such as `dbt test --resource-type unit_test`.
 
-```bash
-dbt test --select "unit_test:test_order_total"
+### Named selectors in selection expressions (`1.12`)
+
+Use `selector:<name>` to compose a named selector with other selection methods. For example, `dbt build --select 'selector:nightly,tag:critical'` intersects the `nightly` selector with the `critical` tag.
+
+### Wildcard selection across model folders (`2026-10-dbt-labs-dbt-release-notes`)
+
+In Core 1.11.16 and 1.12.6, a bare wildcard selector matches models at any subfolder depth. For example, `dbt run --select 'f_*'` selects models whose names start with `f_`, including nested models.
+
+### Nested keys in JSON list output (`1.11`)
+
+Use dot-separated paths in `--output-keys` to include specific nested fields in `dbt ls` JSON output.
+
+```sh
+dbt ls --resource-type model --output json --output-keys name config.materialized
 ```
 
-`dbt test` also accepts `--resource-type` and `--exclude-resource-type`, with corresponding environment-variable flags.
+### Direct model lineage (`1.12`)
 
-## State selection and deferral (1.9.0)
+Read `direct_parents` from model records in `dbt ls --resource-type model --output json` to get the nearest public ancestors as graph edges. The field is available in the runtime and CLI output only.
 
-With `--favor-state`, dbt favors a deferred relation only when its node is not selected by the current command. The `state_modified_compare_more_unrendered_values` behavior flag makes `state:modified` compare additional unrendered database, schema, and source properties while ignoring rendered Jinja in configs.
+### Selection in show and compile output (`1.12.0`)
 
-```yaml
-flags:
-  state_modified_compare_more_unrendered_values: true
-```
+`dbt show` and `dbt compile` emit node events for the resolved selection, including graph expressions such as `+orders` and method expressions such as `tag:nightly`. Consumers can read the matching `ShowNode` or `CompiledNode` events for those selections.
 
-For managed functions, `state:modified` detects changes to bodies, configuration, arguments, and return types. With `--defer` and a state manifest, `function()` resolves to the deferred environment's function when it is unselected or has not yet been built in the target.
+## Execute inline SQL and operations
 
-## Hook-failure selection behavior (1.9.0)
+### Machine-readable quiet output (`1.9`)
 
-`skip_nodes_if_on_run_start_fails` changes a failed `on-run-start` hook into skipped selected nodes:
+Quiet mode provides parseable text and JSON for `dbt show` and `dbt compile`. For example, `dbt --quiet show --inline "select 1 as id" --output json` produces JSON suitable for a script to consume.
 
-```yaml
-flags:
-  skip_nodes_if_on_run_start_fails: true
-```
+### Direct inline SQL and row limits (`1.9.0`, `1.10.0`)
 
-## Docs-server binding (1.9.0)
+The `--inline-direct` option on `dbt show` requests direct execution of inline SQL, bypassing the preview query wrapper.
 
-`dbt docs serve` accepts `--host` and defaults to `127.0.0.1`. Bind to `0.0.0.0` only when the generated docs must be reachable beyond localhost:
+Use `dbt show --inline "select 1 as id" --inline-direct --limit -1` to execute inline SQL without a row limit.
 
-```bash
-dbt docs serve --host 0.0.0.0
-```
+### Quiet inline compilation (`2026-09-dbt-labs-dbt-release-notes`)
 
-## Exit status (1.9.0)
+In dbt 2.0.0, `dbt --quiet compile --inline 'select 1 as id'` still prints the compiled SQL, so scripts can capture it in quiet mode.
 
-From Core 1.9.1, a `PartialSuccess` result produces a nonzero exit status. Update CI and wrappers that previously interpreted partial success as a successful process.
+### Inline access to private models (`2026-11-dbt-labs-dbt-release-notes`)
 
-## Sample mode (1.10.0)
+In dbt 2.0.11, SQL passed to `dbt show --inline` or `dbt compile --inline` can `ref()` private and protected models.
 
-Sample mode is enabled for `dbt build`. The final interface folds the separate `--sample-window` parameter into `--sample`. Sampling also covers referenced seeds and traverses snapshot dependency graphs.
+### Ad hoc SQL operations (`1.12`)
 
-## Deprecated selection and freshness options (1.10.0)
+Use `dbt run-operation --sql 'select 1'` to execute inline SQL. The statement can include Jinja.
 
-Use `--select` instead of `--models`, `--model`, or `-m`. Stop using `dbt source freshness --output` or `-o`. The `include` and `exclude` terminology in warn-error options is deprecated as well.
+### Model access from operations (`1.12`)
 
-```bash
-dbt run --select my_model
-```
+A macro invoked by `dbt run-operation` can use `ref()` to resolve private and protected models.
 
-## Nested JSON output keys (1.11.0)
+### Missing macros in run-operation (`1.10.0`)
 
-`dbt ls --output json --output-keys` accepts nested paths:
+`dbt run-operation` raises `UndefinedMacroError` when the requested macro does not exist.
 
-```bash
-dbt ls --output json --output-keys name config.materialized
-```
+### Retrying run-operation (`1.11.0`)
 
-Model records from this command can also contain runtime-only `direct_parents`, identifying the nearest public ancestors. That field is not added to `manifest.json`.
+`dbt retry` skips a previous `dbt run-operation` invocation that succeeded.
 
-## Named-selector composition (1.12.0)
+## Compare state and configure State execution
 
-A selector definition can reference another named selector with the `selector` method:
+### State comparison before Jinja rendering (`1.9`)
 
-```yaml
-selectors:
-  - name: daily
-    definition: {method: tag, value: daily}
-  - name: daily_alias
-    definition: {method: selector, value: daily}
-```
+Set `flags: {state_modified_compare_more_unrendered_values: true}` in `dbt_project.yml` to compare unrendered config values and unrendered source `database` and `schema` properties in `state:modified`. A different Jinja rendering alone then does not mark those values as modified.
 
-## Ad-hoc SQL through run-operation (1.12.0)
+### State comparison across dbt versions (`1.10.0`)
 
-`dbt run-operation --sql` executes SQL or Jinja without a wrapper macro. A macro invoked through `run-operation` may call `ref()` on private or protected models.
+Starting in 1.10.13, dbt can account for changes to the manifest format when comparing against older manifests, reducing false positives from `state:modified`.
 
-```bash
-dbt run-operation --sql 'select count(*) from {{ ref("orders") }}'
-```
+### Removed tests in state-based runs (`1.12.0`)
 
-## Configurable parser limits (1.12.0)
+When using `--state`, a reference to a removed test raises an exception.
 
-Use `--sqlparse` to configure SQL-parser limits rather than pinning an older `sqlparse` release. `MAXIMUM_SEED_SIZE_MIB` controls the maximum accepted seed size.
+### State mode CLI flag (`2026-11-dbt-labs-dbt-release-notes`)
 
-## External V2 parser (1.12.0, updated in 1.12.1)
+Use `--state-mode` in dbt 2.0.11. The old name, `--run-cache-mode`, still works and emits a deprecation warning.
 
-`--use-v2-parser` bypasses the Core parser, invokes an external parser, and loads the resulting `manifest.json` into the runtime manifest. Select the command with `--v2-parser` or `DBT_ENGINE_V2_PARSER`; the default is `dbt-core-experimental-parser parse`. The command can also be configured under project `flags`.
+### External changes to model views (`2026-11-dbt-labs-dbt-release-notes`)
 
-```bash
-dbt parse --use-v2-parser \
-  --v2-parser "dbt-core-experimental-parser parse"
-```
+dbt 2.0.11 lets you configure dbt State to ignore external modifications to a model's target relation. This option currently applies only to views.
 
-The initial integration requires `dbt-core-experimental-parser>=2.0.0a4`; the later maintenance requirement raises that minimum to `2.0.0b1`.
+### Model types in dbt State (`2026-11-dbt-labs-dbt-release-notes`)
 
-## Compilation and status outputs (1.12.0)
+In dbt 2.0.11, materialized views submit as `VIEW` and full-refreshed snapshots as `FULL`. Adapter-specific materializations such as dynamic tables and metric views submit as `DBT_CUSTOM` and are ineligible for cloning. dbt omits semantic views from State submissions.
 
-`dbt compile` writes compiled snapshot SQL under `target/compiled/`. The Jinja `graph` includes unit tests, and Python-model parsing recognizes `config.meta_get`. `NodeStatus` and `RunStatus` add `Reused`.
+## Consume execution results and automate commands
+
+### Thread count on retry (`1.9.0-update-2`)
+
+Starting in Core 1.9.4, `dbt retry` honors `--threads` when rerunning failed work.
+
+### Runner callback errors (`1.11`)
+
+`dbtRunner` propagates exceptions raised by callbacks handling `NodeFinished` events.
+
+### Reused execution status (`1.12`)
+
+Execution result consumers can receive `Reused` in `NodeStatus` and `RunStatus`. Include it when handling result statuses or aggregating run summaries.
+
+### Execution after a parent error (`1.12.0`)
+
+A child node can continue running after its parent errors. Execution result consumers can receive a child result alongside the parent error.
+
+### Build progress with unit tests (`1.12.1`)
+
+When `dbt build` selects unit tests, it counts them once in the `Y` total shown in `X of Y` progress messages.
+
+### Cache only selected schemas (`2026-11-dbt-labs-dbt-release-notes`)
+
+In Core 1.12.7, `--cache-selected-only` also limits relation-cache population to schemas of selected nodes for `dbt compile`, `dbt show`, and `dbt docs generate`.
+
+## Initialize projects and serve documentation
+
+### Project initialization checks (`1.12.0`)
+
+After creating a project, `dbt init` runs the `dbt debug` checks and prints instructions for changing into the new project directory.
+
+### Docs server bind address (`1.9.0`)
+
+`dbt docs serve` binds to `127.0.0.1` by default. To expose the server on all interfaces, for example when running it in a container, use `dbt docs serve --host 0.0.0.0`.
+
+### Docs assets outside the project directory (`1.10.0`)
+
+`dbt docs generate` copies configured assets when you run it from outside the project directory with `--project-dir`.
+
+### Docs server Docker builds (`2026-09-dbt-labs-dbt-release-notes`)
+
+The `dbt-docs-server` image build selects the newest release with a Linux binary by default and verifies the download against the release's `SHA256SUMS`. Pin a release with `--build-arg DBT_VERSION=<version>` when building the image, which runs as an unprivileged user and has a health check.
+
+### Docs UI in Python wheels (`2026-09-dbt-labs-dbt-release-notes`)
+
+dbt 2.0.2 bundles the docs UI in its Python wheels, restoring a working site from `dbt docs generate` for pip installations.
+
+### v2 CLI branding (`2026-09-dbt-labs-dbt-release-notes`)
+
+The v2 CLI reports the proprietary edition as `dbt` and the open-source edition as `dbt-oss` in `--version` and `--help` output. Some diagnostics previously branded `Fusion` now say `dbt`.
+
+## Authenticate and enable unstable features
+
+### Account-host SSO login (`2026-11-dbt-labs-dbt-release-notes`)
+
+For SSO accounts that the registration page cannot route, set `DBT_CLOUD_LOGIN_HOST` and optionally `DBT_CLOUD_LOGIN_ACCOUNT_ID` before running `dbt login` in dbt 2.0.11. The CLI uses the account host's `/oauth/authorize` endpoint.
+
+### Unstable feature flags (`2026-11-dbt-labs-dbt-release-notes`)
+
+In dbt 2.0.11, set registered unstable features using `--feature NAME[=VALUE]` or the `DBT_ENGINE_FEATURES` environment variable.

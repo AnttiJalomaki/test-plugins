@@ -1,85 +1,102 @@
 # Charts, Templates, and Values
 
-Use this reference when creating charts, maintaining template automation,
-coalescing values, or reading optional and generated chart files.
+## Experimental chart API v3
 
-## Chart creation
-
-### Experimental chart API v3 *(since 4.2.3)*
-
-Helm 4's SDK supports multiple chart API versions. Helm 4.2 exposes
-`helm create --chart-api-version` when the experimental chart API v3 gate is
-enabled.
-
-Enable the gate and select v3 explicitly:
+Set `HELM_EXPERIMENTAL_CHART_V3` to enable `helm create --chart-api-version`
+for creating experimental v3 charts. (Batch `4.2.3`.)
 
 ```sh
-HELM_EXPERIMENTAL_CHART_V3=1 helm create demo --chart-api-version v3
+HELM_EXPERIMENTAL_CHART_V3=1 helm create demo --chart-api-version=v3
 ```
 
-Treat both inputs as required. `--chart-api-version v3` does not by itself
-enable the experimental feature. Code that consumes the created chart should
-also avoid assuming that only one chart API version can appear.
+## Template functions and diagnostics
 
-## Template automation
+### TOML rendering with error propagation
 
-### Deprecated note flags *(since 4.2.3)*
+Helm 4.2 adds the `mustToToml` template function. It renders a value as TOML
+and fails template execution if encoding fails. (Batch `4.2.3`.)
 
-Helm 4.2 deprecates these unused `helm template` flags:
+```gotemplate
+{{ dict "port" 8080 | mustToToml }}
+```
 
-- `--hide-notes`
-- `--render-subchart-notes`
+### Duration functions
 
-Remove them from scripts, wrappers, CI invocations, and command builders. Do
-not treat either flag as a required way to control rendered notes because the
-flags are unused.
+Helm 4.3.0 adds functions for working with durations in chart templates.
+[Upstream change](https://github.com/helm/helm/pull/31695).
+(Batch `2026-09-helm-helm-release-notes`.)
 
-## Values coalescing
+### Empty chart files
 
-### Chart-default `nil` behavior *(since 4.2.3)*
+In Helm 3.21.4, `.Files.Lines` accepts an empty chart file without panicking
+during template rendering. (Batch `3.21.4`.)
 
-Helm 4.2 changes two nil-handling cases during values coalescing:
+### Empty lookup results
 
-- chart-default `nil` values are no longer copied into coalesced values;
-- `nil` is preserved when the chart default is an empty map.
+Helm 4.3.0 logs when the `lookup` template function returns an empty result.
+Enable `--debug` when troubleshooting a template that depends on a cluster
+lookup. (Batch `2026-09-helm-helm-release-notes`.)
 
-Retest charts whose overrides depend on nil cleanup or subchart coalescing.
-Inspect the final coalesced values and rendered output rather than inferring
-behavior from the input values alone.
+### Deprecated template notes flags
 
-Useful fixtures include:
+The unused `helm template` flags `--hide-notes` and `--render-subchart-notes`
+are deprecated. Remove them from template invocations. (Batch `4.2.3`.)
 
-1. a default key whose value is explicitly `nil`;
-2. a default empty map with a `nil` override;
-3. the same shapes passed through a subchart boundary;
-4. templates that distinguish an absent key, `nil`, and an empty map.
+### Registry output streams
 
-## Chart files
+Helm 4.3.0 sends registry messages from `helm template` and `helm show` to
+stderr, so scripts can read the command output from stdout separately.
+(Batch `2026-09-helm-helm-release-notes`.)
 
-### Empty files with `.Files.Lines` *(since 3.21.4)*
+## Values and coalescing
 
-`.Files.Lines` no longer panics when the requested chart file is empty. Charts
-that iterate optional or generated files do not need to add content solely to
-avoid this crash.
+### Null overrides and defaults
 
-Keep explicit chart behavior for semantically required content. The absence of
-a panic means an empty file can be iterated safely; it does not mean every
-empty configuration file is valid for the application that consumes it.
+Helm 4.2 preserves an explicit `null` override when the chart default is an
+empty map (`{}`). It omits chart-default `null` values when copying defaults
+into the coalesced result. (Batch `4.2.3`.)
 
-Test at least these cases:
+### Values files ending at a block boundary
 
-- an empty file that is intentionally optional;
-- a generated file that occasionally has no lines;
-- a non-empty file to preserve normal line iteration;
-- any template fallback that should run when iteration produces no entries.
+Helm 4.3.0 reads values files whose size is an exact multiple of 4096 bytes.
+Earlier code could silently drop these values.
+(Batch `2026-09-helm-helm-release-notes`.)
 
-## Chart verification checklist
+## Packaging and loading chart archives
 
-- Enable the experimental gate before requesting chart API v3.
-- Pass `--chart-api-version v3` explicitly when v3 output is intended.
-- Make SDK consumers tolerate the selected chart API version.
-- Remove both deprecated note flags from template automation.
-- Inspect coalesced values for explicit `nil`, empty maps, and subcharts.
-- Render templates that distinguish missing, nil, and empty-map values.
-- Exercise `.Files.Lines` with both empty and non-empty files.
-- Preserve application validation for files that must not be empty.
+### Reproducible archives
+
+Helm 4 produces reproducible chart archives. Repeated packaging with the same
+inputs can be verified by comparing archive checksums. (Batch `4.2.3`.)
+
+### Fixed archive timestamps
+
+Helm 4.3.0 honors `SOURCE_DATE_EPOCH` when packaging charts. Set it to a Unix
+timestamp in seconds to fix the archive timestamp across builds.
+(Batch `2026-09-helm-helm-release-notes`.)
+
+```sh
+SOURCE_DATE_EPOCH=1700000000 helm package ./chart
+```
+
+### Per-file decompression limit
+
+Helm 4.3.0 removes the per-file decompression size limit for files in chart
+archives. (Batch `2026-09-helm-helm-release-notes`.)
+
+## Chart provenance verification
+
+Helm 4.3.0 accepts GnuPG keybox files as keyrings for chart provenance
+verification. You can pass `pubring.kbx` directly when verifying a signed chart.
+(Batch `2026-09-helm-helm-release-notes`.)
+
+```sh
+helm verify ./chart-1.0.0.tgz --keyring ~/.gnupg/pubring.kbx
+```
+
+## Chart version constraints
+
+Helm 4.3.0 accepts `||` without surrounding spaces in chart version
+constraints, as in `--version '1.2.3||2.0.0'`. When Helm resolves a range,
+`--debug` reports the version it selected.
+(Batch `2026-09-helm-helm-release-notes`.)

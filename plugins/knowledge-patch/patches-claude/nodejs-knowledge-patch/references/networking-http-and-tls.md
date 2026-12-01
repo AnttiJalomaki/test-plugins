@@ -1,340 +1,793 @@
 # Networking, HTTP, and TLS
 
-Use this reference for networking, http, and tls work.
+## Proxy configuration and connection reuse
 
-## Arbitrary informational HTTP responses (`24.18.0`)
+### Credentials in invalid proxy URL errors
 
-`ServerResponse.writeInformation()` sends arbitrary 1xx responses, extending the dedicated helpers for statuses such as 100, 102, and 103.
+*Source batch: `2026-11-node.js-release-notes`.*
 
-```js
-res.writeInformation(102);
-```
+HTTP client errors for invalid proxy URLs now redact embedded proxy credentials.
 
-## Broader idle-connection shutdown (`26.4.0`)
+### HTTP agent connection reuse
 
-`http.Server.closeIdleConnections()` now also closes sockets that were accepted but have not yet received a request, so pre-request connections no longer survive an idle-connection sweep.
+*Source batch: `26.3.1`.*
 
-## Caller-controlled HTTP default headers (`23.5.0`)
+`http.Agent` protects the response queue so that responses stay associated with the correct requests when HTTP/1 connections are reused. [Response queue fix](https://github.com/nodejs/node/commit/bc0b53813e)
 
-`http.request()` adds a `setDefaultHeaders` option, allowing callers to control whether Node automatically supplies the request's default headers.
+### HTTP client proxy configuration
 
-## Certificate signature algorithms (`24.9.0`)
+**Proxy configuration for fetch — `24.0.0`.**
 
-`X509Certificate.signatureAlgorithm` exposes the algorithm used to sign a certificate, avoiding separate certificate parsing for this metadata.
-
-## Client keep-alive timeout buffer (`24.7.0`)
-
-HTTP agents accept `agentKeepAliveTimeoutBuffer`, which shortens the server-provided keep-alive lifetime used when deciding whether a socket is still reusable. This is the client-side counterpart to the server timeout buffer and reduces reuse near the expiry boundary.
-
-```js
-import { Agent } from 'node:http';
-
-const agent = new Agent({ agentKeepAliveTimeoutBuffer: 1_000 });
-```
-
-## Conditional QUIC built-in visibility (`23.8.0`)
-
-`module.builtinModules` now omits `node:quic` when the QUIC flag is not in use, so feature detection no longer reports that disabled experimental module.
-
-## Configurable HTTP header-value validation (`24.19.0`)
-
-The HTTP implementation adds an `httpValidation` option for configuring header-value validation. Applications that intentionally need a non-default policy can select it without replacing Node's validation path.
-
-## Configurable HTTP/2 stream-reset rate limiting (`23.0.0`)
-
-HTTP/2 options now expose nghttp2's stream-reset rate limiter, allowing applications to configure how aggressively reset streams are limited.
-
-## Connection-level network block lists (`23.4.0`)
-
-`net.connect()` and `net.Server` now accept a `blockList` option, allowing a `net.BlockList` to reject outbound destinations and inbound peers during connection setup.
-
-```js
-import net from 'node:net';
-
-const blockList = new net.BlockList();
-blockList.addSubnet('10.0.0.0', 8);
-
-net.connect({ host: '10.1.2.3', port: 443, blockList });
-const server = net.createServer({ blockList });
-```
-
-## Custom HTTP/2 ALPN selection (`23.5.0`)
-
-HTTP/2 server options now support `ALPNCallback`, enabling application-defined protocol selection during TLS ALPN negotiation.
-
-## Early synchronous TCP binding (`26.4.0`)
-
-`node:net` adds `net.BoundSocket` for synchronously binding a TCP endpoint before the later asynchronous networking work begins.
-
-## Early-hints header validation (`24.18.0`)
-
-`writeEarlyHints()` now validates non-`link` headers as well as link values, so malformed auxiliary early-hints headers are rejected rather than sent unchecked.
-
-## Environment proxies for built-in fetch (`24.0.0`)
-
-Setting `NODE_USE_ENV_PROXY=1` makes built-in `fetch()` use the standard proxy environment variables.
+Set `NODE_USE_ENV_PROXY=1` at startup to make built-in `fetch()` honor `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`.
 
 ```sh
-NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://proxy.example:8080 node app.js
+NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://proxy.example:8080 node app.mjs
 ```
 
-## Expanded `BoundSocket` connections (`26.7.0`)
+**HTTP and HTTPS client proxies — `24.5.0`.**
 
-`net.BoundSocket` now supports synchronous connections and `AF_UNIX` paths, extending early synchronous setup to client connections and Unix-domain endpoints.
-
-## Full TCP keepalive tuning (`26.4.0`)
-
-`net.Socket.setKeepAlive()` now supports the `TCP_KEEPINTVL` and `TCP_KEEPCNT` controls, allowing callers to tune the probe interval and failure count as well as the initial delay.
-
-## Graceful HTTP/2 shutdown and raw request headers (`24.0.0`)
-
-HTTP/2 servers now track sessions for graceful server shutdown. `ClientHttp2Session.request()` also accepts a raw alternating name/value header array.
+Start Node.js with `--use-env-proxy` or `NODE_USE_ENV_PROXY=1` to make the default `node:http` and `node:https` agents honor `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` (or their lowercase forms). For requests that need their own proxy settings, pass a `proxyEnv` object to the agent.
 
 ```js
-const request = session.request([':method', 'GET', ':path', '/']);
+import { Agent, get } from 'node:https';
+
+const agent = new Agent({
+  proxyEnv: { HTTPS_PROXY: 'http://proxy.example.com:8080' },
+});
+get('https://example.com/', { agent }, (response) => response.resume());
 ```
 
-## Hostname and TLS validation hardening (`24.17.0`)
+**Global proxy configuration at runtime — `25.4.0`.**
 
-DNS and network APIs now reject hostnames containing embedded NUL bytes. TLS normalizes hostnames for server identity checks, matches SNI contexts without case sensitivity, and binds reusable sessions to the authenticated host.
+Call `setGlobalProxyFromEnv()` from `node:http` during application startup to apply `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` to requests made through the default HTTP and HTTPS agents and built-in `fetch()`. [Proxy configuration API](https://github.com/nodejs/node/pull/60953)
 
-## HTTP constructors require normal construction (`24.2.0`)
+**IPv6 with HTTP client proxies in 24.9.0 — `nodejs-24.20.0-changelog-part-003`.**
 
-Calling `node:http` classes without `new` is deprecated. Use their documented factory functions or construct the classes with `new`.
+The built-in proxy support in `node:http` and `node:https` now handles IPv6 addresses. [Proxy IPv6 support](https://github.com/nodejs/node/pull/59894)
 
-## HTTP header limits and HTTPS agent keys (`22.23.2`)
+**Leading dots in HTTP proxy exclusions — `nodejs-26.6.0-changelog-part-002`.**
 
-HTTP now rejects requests that exceed the maximum header count. HTTPS agents also distinguish object-array PFX keys, so different client-certificate configurations no longer share the same agent key.
+In 26.1.0, the built-in HTTP client matches leading-dot `NO_PROXY` entries as hostname suffixes. For example, `NO_PROXY=.example.com` bypasses the proxy for `api.example.com`. [Proxy exclusion matching](https://github.com/nodejs/node/pull/62333)
 
-## HTTP keep-alive timeout buffer (`24.6.0`)
+### HTTPS connection reuse with PFX arrays
 
-HTTP servers add `server.keepAliveTimeoutBuffer`, a grace interval added to `server.keepAliveTimeout` when calculating the socket timeout. It lets the socket remain open slightly beyond the advertised keep-alive limit, reducing boundary-time connection resets.
+*Source batch: `22.23.2`.*
+
+`https.Agent` now distinguishes credential configurations supplied as `pfx` arrays of objects when selecting connections to reuse. [PFX configuration matching](https://github.com/nodejs/node/commit/acaf4266b2)
+
+### Proxy tunnel errors
+
+*Source batch: `24.17.0`.*
+
+Proxy tunnel errors now redact proxy credentials. [Credential redaction](https://github.com/nodejs/node/commit/9224427b92)
+
+## TLS trust stores and root certificates
+
+### Bundled TLS root certificates
+
+**Bundled TLS root certificates — `23.2.0`.**
+
+The bundled trust store now uses NSS 3.104. It adds FIRMAPROFESIONAL CA ROOT-A WEB, TWCA CYBER Root CA, SecureSign Root CA12, SecureSign Root CA14, and SecureSign Root CA15.
+
+**Bundled TLS root certificates — `23.7.0`.**
+
+The bundled TLS trust store now uses the NSS 3.107 root certificates.
+
+**Bundled TLS root certificates — `23.10.0`.**
+
+The bundled root certificates now use the NSS 3.108 trust store.
+
+**Bundled TLS root certificates — `24.7.0`.**
+
+The NSS 3.114 bundle adds TrustAsia TLS ECC Root CA, TrustAsia TLS RSA Root CA, and SwissSign RSA TLS Root CA 2022 - 1. It removes GlobalSign Root CA, Entrust.net Premium 2048 Secure Server CA, Baltimore CyberTrust Root, Comodo AAA Services root, XRamp Global CA Root, Go Daddy Class 2 CA, and Starfield Class 2 CA.
+
+**Bundled TLS root certificates — `24.11.0`.**
+
+24.11.1 updates the bundled TLS trust store to the NSS 3.116 roots. [Root certificate update](https://github.com/nodejs/node/pull/59956)
+
+**Bundled TLS roots in 24.13.1 — `24.13.0`.**
+
+The bundled TLS trust store now uses the NSS 3.119 root certificates. [Root certificate update](https://github.com/nodejs/node/pull/61419)
+
+**Bundled TLS root certificates — `25.4.0`.**
+
+The bundled TLS trust store uses the NSS 3.117 root certificates. [Root certificate update](https://github.com/nodejs/node/pull/60741)
+
+**Bundled TLS root certificates — `25.9.0`.**
+
+The bundled TLS root store uses the NSS 3.121 certificates. [Root certificate update](https://github.com/nodejs/node/pull/62485)
+
+**Bundled TLS root certificates — `26.8.0`.**
+
+The bundled TLS trust store now uses the NSS 3.126 root certificates. [Bundled trust store update](https://github.com/nodejs/node/pull/65495)
+
+### Setting default TLS trust certificates
+
+*Source batch: `24.5.0`.*
+
+`tls.setDefaultCACertificates()` replaces the default CA list used by TLS clients that omit `ca`. To retain the current defaults and add roots from the system store, combine the two lists before setting them.
 
 ```js
-import { createServer } from 'node:http';
+import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 
-const server = createServer((request, response) => response.end('ok'));
-server.keepAliveTimeout = 5_000;
-server.keepAliveTimeoutBuffer = 1_000;
+setDefaultCACertificates([
+  ...getCACertificates('default'),
+  ...getCACertificates('system'),
+]);
 ```
 
-## HTTP limit validation (`25.5.0`)
+### System CA configuration
 
-HTTP `rawHeaders` now respects `maxHeadersCount`, and HTTP/2 validates `initialWindowSize` according to the protocol specification. Code that supplied an out-of-range HTTP/2 window size can now be rejected instead of proceeding with invalid configuration.
+**System CA certificates on macOS and Windows — `23.8.0`.**
 
-## HTTP/2 close-event ordering (`24.18.0`)
-
-An HTTP/2 session now emits its `close` event before its streams emit theirs. Cleanup code that observes both levels should account for the session already being closed during stream-close handlers.
-
-## HTTP/2 priority and padding removals (`24.2.0`)
-
-Node.js 24 removes HTTP/2 priority signaling after nghttp2 dropped the deprecated RFC 9113 feature. The obsolete `options.selectPadding` option is also removed, so applications must stop relying on either behavior.
-
-## Intermediate certificates from the system CA store (`23.10.0`)
-
-`--use-system-ca` now supports intermediate certificates supplied by the operating system trust store, allowing chains that depend on those intermediates to validate.
-
-## Longer network-family autoselection timeout (`25.2.0`)
-
-The default network-family autoselection timeout is increased to 500 ms. Connection fallback between candidate address families therefore waits longer unless callers configure the timeout explicitly.
-
-## Maximum DNS query timeouts (`24.5.0`)
-
-The DNS resolver now supports a maximum query timeout, allowing applications to cap how long resolution attempts can extend.
-
-## Negotiated TLS group reporting (`26.5.0`)
-
-TLS connections now report their negotiated group, allowing diagnostics and policy checks to observe the selected key-exchange group.
-
-## Network and crypto stability promotions (`26.4.0`)
-
-`net.BlockList` advances to release-candidate stability, while the Argon2 and key encapsulation/decapsulation APIs are now stable.
-
-## Network-facing legacy APIs (`25.0.0`)
-
-`response.writeHeader()` is deprecated in favor of `writeHead()`. Falsy hostnames passed to DNS lookup, IP addresses used as a TLS `servername`, and invalid ports in the legacy URL API have reached end-of-life and must be replaced with explicit valid inputs.
-
-## Opt-in system CA stores (`23.8.0`)
-
-The `--use-system-ca` flag lets Node use certificates from the operating system trust store. In this release it is available on macOS and Windows, alongside the existing bundled-CA and OpenSSL-CA choices.
+Pass `--use-system-ca` to add trusted certificates from the macOS or Windows system store to the CAs selected by `--use-bundled-ca` or `--use-openssl-ca`.
 
 ```sh
 node --use-system-ca app.js
 ```
 
-## Optimized empty HTTP requests (`25.1.0`)
+**System CA certificates on additional platforms — `23.9.0`.**
 
-HTTP server creation now accepts `optimizeEmptyRequests`, allowing servers to opt into optimized handling for requests with no body.
+`--use-system-ca` now also loads system trust certificates on Linux and other platforms outside macOS and Windows, using OpenSSL's default certificate locations.
+
+**System CA intermediates — `23.10.0`.**
+
+With `--use-system-ca`, TLS can now use intermediate certificates from the system store to build a certificate chain.
+
+**System CA certificates from the environment — `24.6.0`.**
+
+Set `NODE_USE_SYSTEM_CA=1` at startup for the same trust configuration as `--use-system-ca`.
+
+```sh
+NODE_USE_SYSTEM_CA=1 node app.mjs
+```
+
+**System CAs per Node environment — `24.20.0`.**
+
+The `--use-system-ca` setting now applies per Node environment, so worker environments can have their own system CA setting. [CA option scope](https://github.com/nodejs/node/pull/60678)
+
+### TLS CA inspection
+
+*Source batch: `23.10.0`.*
+
+Use `getCACertificates()` from `node:tls` to inspect the CA certificates used by default for Node.js TLS clients.
+
+## TLS handshakes, identity, and sessions
+
+### CA configuration on SNI contexts
+
+*Source batch: `2026-11-node.js-release-notes`.*
+
+TLS applies the CA configured on the selected SNI context even when that context supplies no certificate. This affects client certificate verification for virtual hosts with their own CA settings.
+
+### Case-insensitive TLS SNI matching
+
+*Source batch: `24.17.0`.*
+
+TLS servers match names registered with `server.addContext()` against the client's SNI name case-insensitively. [SNI matching](https://github.com/nodejs/node/commit/31beb4f707)
+
+### Exceptions in TLS `SNICallback`
+
+*Source batch: `25.8.2`.*
+
+Node.js now catches synchronous exceptions thrown by a TLS server’s `SNICallback` during certificate selection. [TLS change](https://github.com/nodejs/node/commit/4bfda307c0)
+
+### Invalid ALPN protocol options in 26.8.0
+
+*Source batch: `nodejs-26.6.0-changelog-part-001`.*
+
+TLS now throws on invalid `ALPNProtocols` input. Code that constructs TLS options dynamically can handle that configuration error without the process aborting. [TLS option validation](https://github.com/nodejs/node/pull/65076)
+
+### Legacy TLS APIs in 24.0.0
+
+*Source batch: `nodejs-24.20.0-changelog-part-004`.*
+
+`tls.createSecurePair()` was removed. Use `new tls.TLSSocket(socket, options)` to wrap an existing socket, and pass server options to `tls.createServer(options)` because `tls.Server.prototype.setOptions()` reached end of life. [Secure pair removal](https://github.com/nodejs/node/pull/57361) · [Server options removal](https://github.com/nodejs/node/pull/57339)
+
+### Negotiated TLS groups
+
+*Source batch: `26.5.0`.*
+
+TLS now reports the group selected during the handshake, which lets applications inspect the key exchange that was actually negotiated. [Negotiated group reporting](https://github.com/nodejs/node/pull/64119)
+
+### OpenSSL default security level
+
+*Source batch: `24.8.0`.*
+
+The TLS documentation now records OpenSSL's default security level as 2. At that level, RSA and finite-field Diffie–Hellman keys need at least 2048 bits.
+
+### Server identity checks on HTTPS session reuse
+
+*Source batch: `22.23.2`.*
+
+HTTPS now accounts for the configured `checkServerIdentity` callback when reusing cached TLS sessions. [TLS session identity checks](https://github.com/nodejs/node/commit/51123159fe)
+
+### SNI across TLS handshakes
+
+*Source batch: `2026-11-node.js-release-notes`.*
+
+The server name supplied via SNI must stay the same during TLS renegotiation, after a TLS 1.3 `HelloRetryRequest`, and when resuming a TLS session.
+
+### TLS certificate compression
+
+*Source batch: `26.4.0`.*
+
+The `certificateCompression` TLS option controls compression of certificate messages during the handshake. [Certificate compression](https://github.com/nodejs/node/pull/62217)
+
+### TLS certificate identity for IPv6 hosts
+
+*Source batch: `24.20.0`.*
+
+TLS certificate verification now matches IPv6 literal hosts against IP Address subject alternative names. Use an IP Address SAN for a certificate issued to an IPv6 literal. [IPv6 identity matching](https://github.com/nodejs/node/pull/64145)
+
+### TLS error handling
+
+*Source batch: `24.13.0`.*
+
+Exceptions thrown by TLS callbacks now go through TLS error handlers. `tls.TLSSocket` also provides a default error handler. [Callback exceptions](https://github.com/nodejs/node/commit/20591b0618) · [Default handler](https://github.com/nodejs/node/commit/4ba536a5a6)
+
+### TLS policy isolation in `https.Agent`
+
+*Source batch: `2026-11-node.js-release-notes`.*
+
+`https.Agent` now uses distinct reuse keys for different TLS policies. This isolates TLS configurations when requests share an agent.
+
+### TLS server identity checks
+
+*Source batch: `24.17.0`.*
+
+TLS normalizes the hostname used to verify the server certificate's identity. [Hostname normalization](https://github.com/nodejs/node/commit/8e75c73f91)
+
+### TLS session resumption with client certificates
+
+*Source batch: `2026-11-node.js-release-notes`.*
+
+Mutual TLS disables session resumption when the server has no `sessionIdContext`. Configure a session ID context on mTLS servers that need resumption.
+
+### TLS session reuse by host
+
+*Source batch: `24.17.0`.*
+
+TLS binds reusable sessions to the authenticated host. If you cache session data for `tls.connect()`, keep it keyed by that host. [Session host binding](https://github.com/nodejs/node/commit/a77af4867b)
+
+## HTTP/2 protocol and sessions
+
+### ALPN selection on HTTP/2 servers
+
+*Source batch: `23.5.0`.*
+
+Pass an `ALPNCallback` to `http2.createSecureServer()` to select a protocol from the client's ALPN offer. For example, `({ protocols }) => protocols.includes('h2') ? 'h2' : undefined` accepts clients that offer HTTP/2.
+
+### Graceful HTTP/2 server shutdown
+
+*Source batch: `24.0.0`.*
+
+`server.close()` on an HTTP/2 server initiates graceful shutdown of its tracked sessions. In-flight streams can finish as the sessions close.
+
+### HTTP/1 fallback options in 24.15.0
+
+*Source batch: `nodejs-24.20.0-changelog-part-002`.*
+
+When enabling HTTP/1 fallback on an HTTP/2 TLS server with `allowHTTP1: true`, pass fallback-specific settings in `http1Options`, such as `http1Options: { requestTimeout: 30_000 }`. [HTTP/1 fallback configuration](https://github.com/nodejs/node/pull/61713)
+
+### HTTP/2 Early Hints header validation
+
+*Source batch: `24.18.0`.*
+
+`writeEarlyHints()` on an HTTP/2 response now validates headers other than `link` as well. [Early Hints validation](https://github.com/nodejs/node/pull/62017)
+
+### HTTP/2 flow-control settings in 24.13.1
+
+*Source batch: `24.13.0`.*
+
+`initialWindowSize` in HTTP/2 settings must be an integer from 0 to 2,147,483,647 bytes. The setting is now validated against that protocol range. [Window size validation](https://github.com/nodejs/node/pull/61402)
+
+### HTTP/2 header whitespace validation in 24.2.0
+
+*Source batch: `nodejs-24.20.0-changelog-part-004`.*
+
+Set `strictFieldWhitespaceValidation: false` in HTTP/2 session options to accept header values with leading or trailing whitespace from peers that need that compatibility. [HTTP/2 leniency option](https://github.com/nodejs/node/pull/58116)
+
+### HTTP/2 incoming reset limits
+
+*Source batch: `23.0.0`.*
+
+HTTP/2 servers accept `streamResetRate` and `streamResetBurst` to configure the rate and burst of incoming stream resets the server tolerates.
+
+### HTTP/2 origin set limit
+
+*Source batch: `24.17.0`.*
+
+HTTP/2 now caps the size of `Http2Session.originSet`. When choosing a session for another origin, check that the origin appears in the set. [Origin set limit](https://github.com/nodejs/node/commit/cc7c11b4d1)
+
+### HTTP/2 padding callback removal in 24.2.0
+
+*Source batch: `nodejs-24.20.0-changelog-part-004`.*
+
+HTTP/2 no longer supports the `selectPadding` option. Remove that callback from session configuration. [Padding option removal](https://github.com/nodejs/node/pull/58373)
+
+### HTTP/2 priority signaling removed
+
+*Source batch: `24.2.0`.*
+
+Node.js 24 no longer supports HTTP/2 priority signaling. Remove calls to `Http2Stream.priority()` and stop relying on request priority options or `priority` events to control stream scheduling.
+
+### HTTP/2 session memory limits
+
+*Source batch: `22.23.2`.*
+
+Retained header memory now counts toward the HTTP/2 session's `maxSessionMemory` budget. [Header memory accounting](https://github.com/nodejs/node/commit/f14d78b9e0)
+
+### HTTP/2 shutdown event order
+
+*Source batch: `24.18.0`.*
+
+When shutdown closes associated streams, the HTTP/2 session's `'close'` event can now arrive before the streams' `'close'` events. [Session close ordering](https://github.com/nodejs/node/pull/63414)
+
+### HTTP/2 single-value header validation in 24.15.0
+
+*Source batch: `nodejs-24.20.0-changelog-part-002`.*
+
+Set `strictSingleValueFields: false` to relax checks on repeated values for HTTP/2 fields that are normally limited to one value. [Header validation option](https://github.com/nodejs/node/pull/59917)
+
+### Inbound data in the HTTP/2 session memory budget
+
+*Source batch: `2026-11-node.js-release-notes`.*
+
+HTTP/2 now counts inbound DATA retained by streams toward the session’s `maxSessionMemory` budget. Unread request or response data can use up more of the configured budget.
+
+### Raw headers on HTTP/2 push and trailer events
+
+*Source batch: `nodejs-26.6.0-changelog-part-002`.*
+
+The 26.2.0 documentation records `rawHeaders` as the third listener argument for the HTTP/2 `'push'` and `'trailers'` events. For example, `stream.on('trailers', (headers, flags, rawHeaders) => console.log(rawHeaders))` reads the raw trailer fields. [HTTP/2 event arguments](https://github.com/nodejs/node/pull/63259)
+
+### Raw HTTP/2 request headers
+
+*Source batch: `24.0.0`.*
+
+`ClientHttp2Session.request()` accepts a flat array of alternating header names and values. With a connected session, `session.request([':path', '/', 'x-tag', 'a', 'x-tag', 'b'])` sends both `x-tag` entries.
+
+### Raw HTTP/2 response headers
+
+*Source batch: `24.7.0`.*
+
+Pass alternating header names and values to `ServerHttp2Stream.respond()` to send repeated fields in a flat array, for example `stream.respond([':status', '200', 'set-cookie', 'a=1', 'set-cookie', 'b=2'])`.
+
+### Sent headers for raw HTTP/2 requests
+
+*Source batch: `24.6.0`.*
+
+`Http2Stream.sentHeaders` is populated when the request uses the flat array form of outbound headers.
+
+## QUIC and HTTP/3
+
+### Listing QUIC endpoints
+
+*Source batch: `26.4.0`.*
+
+The `node:quic` module exports `listEndpoints()` to enumerate its endpoints. [Endpoint listing](https://github.com/nodejs/node/pull/63536) · [Export fix](https://github.com/nodejs/node/pull/63874)
+
+### Numeric HTTP/3 status headers
+
+*Source batch: `26.8.0`.*
+
+The incoming HTTP/3 `:status` pseudo-header is now a number. For example, compare it with `200` in strict equality checks. [HTTP/3 status type](https://github.com/nodejs/node/pull/63589)
+
+### Per-context QUIC trust options
+
+*Source batch: `26.7.0-update-2`.*
+
+Omit `ca` and `crl` from per-context `QuicSession` options when configuring QUIC trust. [QUIC session options](https://github.com/nodejs/node/pull/64769)
+
+### QUIC certificate buffers
+
+*Source batch: `25.5.0`.*
+
+QUIC copies certificate buffers passed as `options.certs`, leaving the caller's buffers available for reuse. [Certificate buffer handling](https://github.com/nodejs/node/pull/61403)
+
+### QUIC certificate compression
+
+*Source batch: `26.6.0`.*
+
+QUIC now supports TLS certificate compression during the handshake. [QUIC certificate compression](https://github.com/nodejs/node/pull/64434)
+
+### QUIC certificate objects
+
+*Source batch: `26.4.0`.*
+
+QUIC exposes certificates as `X509Certificate` objects, so JavaScript can inspect properties such as `subject` and `issuer`. [Certificate objects](https://github.com/nodejs/node/pull/63191)
+
+### QUIC endpoint block lists
+
+*Source batch: `24.20.0`.*
+
+QUIC endpoints can now use a block list to restrict which peer addresses can use the endpoint. [Endpoint block list support](https://github.com/nodejs/node/pull/63483)
+
+### QUIC endpoint port reuse
+
+*Source batch: `24.18.0`.*
+
+Set `reusePort: true` in the `QuicEndpoint` options to let endpoints bind to the same local UDP address and port on supported platforms. [QUIC port reuse](https://github.com/nodejs/node/commit/c20aa4c47b)
+
+### QUIC hostname verification
+
+*Source batch: `nodejs-24.20.0-changelog-part-001`.*
+
+QUIC supports hostname verification against the peer certificate. Use the expected peer hostname when authenticating the connection. [Hostname verification](https://github.com/nodejs/node/commit/b68f8eadb9)
+
+### QUIC preferred addresses
+
+*Source batch: `24.20.0`.*
+
+The QUIC preferred address policy now defaults to `'ignore'`. Clients that need to use the server's advertised preferred address must opt in. [Preferred address default](https://github.com/nodejs/node/pull/63483)
+
+### QUIC server session event timing
+
+*Source batch: `26.6.0`.*
+
+QUIC servers now emit the session after processing the TLS ClientHello, so session handlers run after the client's initial handshake metadata has been processed. [QUIC session timing](https://github.com/nodejs/node/pull/64132)
+
+### QUIC session configuration
+
+*Source batch: `nodejs-24.20.0-changelog-part-001`.*
+
+Pass application-protocol settings in the session's `applicationOptions`. Session options can also set the initial round-trip time. [Application options](https://github.com/nodejs/node/commit/42aa3f6612) · [Initial RTT](https://github.com/nodejs/node/commit/84d3100256)
+
+### QUIC session creation rate limits
+
+*Source batch: `nodejs-24.20.0-changelog-part-001`.*
+
+QUIC can rate-limit new session creation. Account for throttling when opening many sessions in a burst. [Session creation rate limiting](https://github.com/nodejs/node/commit/11778a7925)
+
+### QUIC statistics after close
+
+*Source batch: `26.6.0`.*
+
+QUIC session statistics remain available after the session closes, so close handlers can collect the final counters. [QUIC session statistics](https://github.com/nodejs/node/pull/64489)
+
+### QUIC timeouts
+
+*Source batch: `nodejs-24.20.0-changelog-part-001`.*
+
+QUIC supports a handshake timeout and a separate idle timeout for individual streams. The stream timeout applies at stream granularity within a connection. [Handshake timeout](https://github.com/nodejs/node/commit/6b7185351b) · [Stream idle timeout](https://github.com/nodejs/node/commit/7652bd9c6d)
+
+### QUIC transport parameters
+
+*Source batch: `nodejs-24.20.0-changelog-part-001`.*
+
+QUIC sessions expose separate getters for local and remote transport parameters, so applications can inspect the parameters advertised by each side. [Transport parameter getters](https://github.com/nodejs/node/commit/4c00ab9d29)
+
+### Serialized QUIC reset codes
+
+*Source batch: `26.7.0-update-2`.*
+
+Serialized QUIC stream resets now represent the reset code as a string. [QUIC reset serialization](https://github.com/nodejs/node/pull/64577)
+
+## HTTP requests, responses, and servers
+
+### Absolute-form HTTP request paths
+
+*Source batch: `26.5.0`.*
+
+The HTTP client now validates `options.path` when it contains an absolute-form request target, such as a full URL sent to a forward proxy. [Absolute-form path validation](https://github.com/nodejs/node/pull/64108)
+
+### Closing idle HTTP sockets before the first request
+
+*Source batch: `26.4.0`.*
+
+`server.closeIdleConnections()` now also closes accepted sockets that have yet to start their first HTTP request. This covers idle connections opened before shutdown even when they have never sent a request. [Idle socket handling](https://github.com/nodejs/node/pull/63470)
+
+### Custom HTTP informational responses
+
+*Source batch: `24.18.0`.*
+
+An HTTP/1 server can use `response.writeInformation()` to send a 1xx response such as 102 Processing before the final response. [Informational responses](https://github.com/nodejs/node/pull/63155)
 
 ```js
 import { createServer } from 'node:http';
 
-const server = createServer({ optimizeEmptyRequests: true }, (request, response) => {
-  response.end('ok');
-});
-server.listen(3000);
+createServer((request, response) => {
+  response.writeInformation(102, {});
+  response.end('Done');
+}).listen(3000);
 ```
 
-## Persistent network block lists (`24.5.0`)
+### Default HTTP request headers
 
-`net.BlockList` can now save and manage its rules through files, allowing a rule set to persist across process runs instead of being rebuilt in code.
+*Source batch: `23.5.0`.*
 
-## Programmatic environment-proxy activation (`25.4.0`)
+Set `setDefaultHeaders: false` in `http.request()` options to disable automatic default headers. Supply any required headers explicitly.
 
-`http.setGlobalProxyFromEnv()` activates environment-proxy handling for the global core HTTP clients at runtime.
+### Deprecated HTTP and internal module entry points
 
-```js
-import { setGlobalProxyFromEnv } from 'node:http';
+*Source batch: `25.0.0`.*
 
-setGlobalProxyFromEnv();
-```
+Use `response.writeHead()` in place of the deprecated `writeHeader()` alias. Import from `node:stream` and `node:tls` in place of the deprecated `_stream_*`, `_tls_common`, and `_tls_wrap` modules. [HTTP alias](https://github.com/nodejs/node/pull/59060) · [Stream modules](https://github.com/nodejs/node/pull/58337) · [TLS modules](https://github.com/nodejs/node/pull/57643)
 
-## Proxies for core HTTP clients (`24.5.0`)
+### Deprecated HTTP constructor calls
 
-`http.request()`, `https.request()`, and their default global agents now support environment-configured proxies. Enable this globally with `NODE_USE_ENV_PROXY=1` or `--use-env-proxy`; the agents read `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` as well as their lowercase forms.
+*Source batch: `24.2.0`.*
 
-Custom `http.Agent` and `https.Agent` instances also accept a `proxyEnv` option:
+Calling `node:http` class constructors as functions is deprecated. Use `new` when constructing these classes directly.
 
-```js
-import https from 'node:https';
+### Deprecated private HTTP modules
 
-const agent = new https.Agent({
-  proxyEnv: {
-    HTTPS_PROXY: 'http://proxy.example.com:8080',
-    NO_PROXY: 'localhost,127.0.0.1',
-  },
-});
-```
+*Source batch: `24.6.0`.*
 
-## Proxy, HTTP, and WebCrypto security hardening (`24.17.0`)
+Direct imports of `_http_*` modules are documentation-deprecated. For example, get `Agent` from `node:http` in place of importing `_http_agent`.
 
-Tunnel errors now redact proxy credentials, HTTP/2 caps its origin set to prevent unbounded memory growth, and `http.Agent` prevents response-queue poisoning. WebCrypto cipher operations also guard their output length.
+### Empty HTTP request streams
 
-## QUIC endpoint and certificate surfaces (`26.4.0`)
+*Source batch: `25.1.0`.*
 
-`node:quic` adds `listEndpoints()`. QUIC certificates are now exposed as JavaScript `X509Certificate` objects rather than raw handles, so consumers must update type handling.
-
-## Raw HTTP/2 headers populate `sentHeaders` (`24.6.0`)
-
-When an HTTP/2 request is created from a raw alternating name/value header array, its `Http2Stream.sentHeaders` property is now populated rather than being left unset.
-
-## Raw HTTP/2 response header arrays (`24.7.0`)
-
-`Http2Stream.respond()` now accepts raw alternating header name/value arrays, extending raw-array support to server responses.
-
-```js
-stream.respond([':status', '200', 'content-type', 'text/plain']);
-```
-
-## Removed HTTP and private stream aliases (`26.0.0`)
-
-The deprecated `response.writeHeader()` alias is removed; use `response.writeHead()`. The `_stream_wrap`, `_stream_readable`, `_stream_writable`, `_stream_duplex`, `_stream_transform`, and `_stream_passthrough` modules are also removed in favor of public `node:stream` APIs.
-
-## Replacing the default TLS CA set (`24.5.0`)
-
-`tls.setDefaultCACertificates()` changes both the list returned by `tls.getCACertificates('default')` and the certificates used by TLS clients that do not supply their own `ca`. To extend rather than replace the bundled Mozilla roots, include the current default list in the new value.
-
-```js
-import tls from 'node:tls';
-
-tls.setDefaultCACertificates(
-  tls.getCACertificates('default').concat(
-    tls.getCACertificates('system'),
-  ),
-);
-```
-
-## Root certificate changes (`24.7.0`)
-
-The bundled trust store moves to NSS 3.114, adding the TrustAsia TLS ECC and RSA roots and SwissSign RSA TLS Root CA 2022 - 1. It removes the GlobalSign Root CA, Entrust.net Premium 2048 Secure Server CA, Baltimore CyberTrust Root, Comodo AAA Services root, XRamp Global CA Root, Go Daddy Class 2 CA, and Starfield Class 2 CA, which can change certificate-chain validation.
-
-## Selective HTTP upgrades (`24.9.0`)
-
-HTTP server creation options now accept `shouldUpgradeCallback(request)`, which decides which incoming requests enter upgrade handling. This lets a server reject unsupported upgrade protocols before its `'upgrade'` handler runs.
+Enable `optimizeEmptyRequests` on an HTTP server to end the request body stream early when a request has no body. [HTTP server option](https://github.com/nodejs/node/pull/59778)
 
 ```js
 import { createServer } from 'node:http';
 
-const server = createServer({
-  shouldUpgradeCallback: request => request.headers.upgrade === 'websocket',
-});
+createServer({ optimizeEmptyRequests: true }, (req, res) => {
+  res.end('OK');
+}).listen(3000);
 ```
 
-## Synchronous UDP setup (`24.19.0`)
+### HTTP abort signals on normal close
 
-`node:dgram` sockets add `bindSync()` and `connectSync()`, allowing address binding and peer selection to complete before subsequent code runs.
+*Source batch: `26.7.0`.*
+
+A normal HTTP message close now leaves `IncomingMessage.signal` un-aborted. Use the signal for cancellation when the message is interrupted. [HTTP abort behavior](https://github.com/nodejs/node/pull/64392)
+
+### HTTP client backpressure
+
+*Source batch: `26.7.0`.*
+
+The `highWaterMark` option passed to `http.request()` now applies to the outgoing `ClientRequest` as well. [Client request high-water mark](https://github.com/nodejs/node/pull/64653)
+
+### HTTP client keep-alive timeout buffer
+
+*Source batch: `24.7.0`.*
+
+Set `agentKeepAliveTimeoutBuffer` in milliseconds on an HTTP agent to expire idle sockets before the server's advertised keep-alive timeout. For example, `new Agent({ keepAlive: true, agentKeepAliveTimeoutBuffer: 1500 })` subtracts 1.5 seconds from the server's timeout hint.
+
+### HTTP completion after a write error
+
+*Source batch: `26.7.0`.*
+
+An HTTP write error now leaves `writableFinished` false and suppresses the outgoing message's `'finish'` event. [HTTP write completion](https://github.com/nodejs/node/pull/64847)
+
+### HTTP header value validation
+
+*Source batch: `24.19.0`.*
+
+`node:http` adds the `httpValidation` option to configure how HTTP header values are validated. [Header validation option](https://github.com/nodejs/node/pull/61597)
+
+### HTTP raw header count
+
+*Source batch: `25.5.0`.*
+
+HTTP/1 `rawHeaders` now honors the configured `maxHeadersCount` limit. [Header count enforcement](https://github.com/nodejs/node/pull/61285)
+
+### HTTP request header count limit
+
+*Source batch: `22.23.2`.*
+
+HTTP/1 servers now reject requests whose header count exceeds `server.maxHeadersCount`. [Header count enforcement](https://github.com/nodejs/node/commit/c8525ac3a6)
+
+### HTTP response alias removed
+
+*Source batch: `26.0.0`.*
+
+`http.ServerResponse` no longer exposes the `writeHeader()` alias. [Alias removal](https://github.com/nodejs/node/pull/60635)
+
+### HTTP server keep-alive timeout buffer
+
+*Source batch: `24.6.0`.*
+
+Set `keepAliveTimeoutBuffer` in `http.createServer()` options to keep newly accepted sockets open beyond the advertised `keepAliveTimeout`. The server adds this buffer, which defaults to 1,000 ms, to its internal socket timeout to reduce connection resets during reuse.
+
+### Null-prototype HTTP header collections in 24.14.1
+
+*Source batch: `24.14.0`.*
+
+In 24.14.1, `IncomingMessage.headersDistinct` and `IncomingMessage.trailersDistinct` have null prototypes. Use `Object.hasOwn(message.headersDistinct, 'content-type')` to check for a header. [24.14.1 release notes](https://nodejs.org/en/blog/release/v24.14.1#notable-changes)
+
+### Removed outgoing HTTP header accessors in 24.0.0
+
+*Source batch: `nodejs-24.20.0-changelog-part-004`.*
+
+The private `OutgoingMessage` header accessors were removed. Migrate reads of `_headers` to `message.getHeaders()` and use `message.getHeaderNames()` to enumerate header names. [Header accessor removal](https://github.com/nodejs/node/pull/57551)
+
+### Request bodies on HTTP upgrades
+
+*Source batch: `26.0.0`.*
+
+HTTP/1 upgrades now handle a request body separately from upgraded-protocol data. Read the body from the request and treat the upgrade handler’s `head` buffer as upgraded-protocol data. [Upgrade handling](https://github.com/nodejs/node/pull/60016)
+
+### Selective HTTP upgrades
+
+*Source batch: `24.9.0`.*
+
+Set `shouldUpgradeCallback` in the options to `http.createServer()`, for example `{ shouldUpgradeCallback: req => req.url === '/ws' }`. A rejected upgrade follows the normal `'request'` path, an accepted upgrade emits `'upgrade'`, and an accepted socket is destroyed if no upgrade listener is registered.
+
+## DNS, TCP, UDP, and address filtering
+
+### Default DNS resolver timeout
+
+*Source batch: `24.4.0`.*
+
+A negative resolver timeout, including the default `-1`, now sets the DNS query timeout to 1,000 ms. Set a positive `timeout` on `new Resolver({ timeout: 3000 })` to choose a different value.
+
+### DNS server port validation in 26.8.0
+
+*Source batch: `nodejs-26.6.0-changelog-part-001`.*
+
+`dns.setServers()` now validates the range of explicit port numbers. For example, `dns.setServers(['127.0.0.1:5353'])` selects a local resolver on port 5353. [DNS port validation](https://github.com/nodejs/node/pull/65021)
+
+### Hostname and port input changes
+
+*Source batch: `25.0.0`.*
+
+Pass a nonempty hostname to `dns.lookup()` and use a DNS name for the TLS `servername` option. Legacy URL parsing rejects invalid ports that used to be tolerated. [DNS lookup](https://github.com/nodejs/node/pull/58619) · [TLS server names](https://github.com/nodejs/node/pull/58533) · [Legacy URL ports](https://github.com/nodejs/node/pull/58617)
+
+### Hostnames with embedded NUL bytes
+
+*Source batch: `24.17.0`.*
+
+The `node:dns` and `node:net` modules now reject hostnames containing embedded NUL bytes. [Hostname validation](https://github.com/nodejs/node/commit/138c70294b)
+
+### IP Type of Service on TCP sockets in 24.15.0
+
+*Source batch: `nodejs-24.20.0-changelog-part-002`.*
+
+Use `socket.setTOS(value)` and `socket.getTOS()` on a `net.Socket` to set and read the connection's IP Type of Service field. [Socket Type of Service](https://github.com/nodejs/node/pull/61503)
+
+### Large DNS address replies
+
+*Source batch: `22.23.2`.*
+
+`dns.resolveAny()` now handles large replies containing address records. [DNS reply handling](https://github.com/nodejs/node/commit/22efc051a3)
+
+### Literal UDP addresses
+
+*Source batch: `26.5.0`.*
+
+`node:dgram` skips `dns.lookup()` for literal IP addresses. [Literal IP handling](https://github.com/nodejs/node/pull/64133)
+
+### Maximum DNS resolver timeout
+
+*Source batch: `24.5.0`.*
+
+DNS resolvers now support a configurable maximum timeout.
+
+### Network block list stability
+
+*Source batch: `26.4.0`.*
+
+The networking block list API is now marked release candidate. [Stability change](https://github.com/nodejs/node/pull/63050)
+
+### Network-family autoselection timeout
+
+*Source batch: `25.2.0`.*
+
+The default connection-attempt timeout used by network-family autoselection is now 500 ms. Set it explicitly if fallback attempts should start sooner. [Timeout change](https://github.com/nodejs/node/pull/60334)
+
+```sh
+node --network-family-autoselection-attempt-timeout=250 app.js
+```
+
+### Parsing IP socket addresses
+
+*Source batch: `23.4.0`.*
+
+`SocketAddress.parse()` from `node:net` parses an IP address with a port and returns `undefined` for invalid input. Enclose IPv6 addresses in brackets, as in `SocketAddress.parse('[::1]:8080')`.
+
+### Saving network block lists
+
+*Source batch: `24.5.0`.*
+
+`net.BlockList` now supports saving its rules to a file.
+
+### Synchronous connections from bound TCP sockets
+
+*Source batch: `26.6.0`.*
+
+A `net.BoundSocket` can now initiate an outbound TCP connection synchronously from its pre-bound local address. [Bound socket connection](https://github.com/nodejs/node/pull/64375)
+
+### Synchronous TCP binding
+
+*Source batch: `26.4.0`.*
+
+`net.BoundSocket` lets applications bind a local TCP address synchronously before beginning to listen. [Early TCP binding](https://github.com/nodejs/node/pull/63951)
+
+### Synchronous UDP binding and connection
+
+*Source batch: `26.4.0`.*
+
+UDP sockets can establish their local binding with `socket.bindSync()` or associate with a peer with `socket.connectSync()` before control returns to the caller. [Synchronous bind](https://github.com/nodejs/node/pull/63838) · [Synchronous connect](https://github.com/nodejs/node/pull/63932)
+
+### Synchronous Unix-domain socket binding
+
+*Source batch: `26.7.0`.*
+
+`net.BoundSocket` now supports AF_UNIX paths, extending synchronous binding to Unix-domain socket endpoints. [Unix-domain socket binding](https://github.com/nodejs/node/pull/64399)
+
+### TCP and UDP port reuse
+
+*Source batch: `23.1.0`.*
+
+Set `reusePort: true` in TCP `listen()` options or UDP socket creation options. On supported operating systems, independently bound sockets can share the same local address and port and receive a share of incoming traffic.
+
+```js
+import { createServer } from 'node:net';
+import { createSocket } from 'node:dgram';
+
+createServer().listen({ port: 8080, reusePort: true });
+createSocket({ type: 'udp4', reusePort: true }).bind(41234);
+```
+
+### TCP connection block lists
+
+*Source batch: `23.4.0`.*
+
+Pass a `net.BlockList` as `blockList` to `net.createServer()` to reject matching peer addresses, or to `net.connect()` to reject matching destination addresses.
+
+```js
+import { BlockList, createServer } from 'node:net';
+
+const blockList = new BlockList();
+blockList.addSubnet('192.0.2.0', 24);
+createServer({ blockList }).listen(8080);
+```
+
+### TCP handles in worker threads
+
+*Source batch: `26.6.0`.*
+
+TCP servers and sockets can now be transferred between worker threads. For an existing TCP socket, send it in the message and the transfer list with `worker.postMessage(socket, [socket])`. [TCP handle transfers](https://github.com/nodejs/node/pull/64225)
+
+### TCP keep-alive probe interval and count
+
+*Source batch: `26.4.0`.*
+
+`socket.setKeepAlive()` now supports setting the interval between probes (`TCP_KEEPINTVL`) and the number of unanswered probes (`TCP_KEEPCNT`) in addition to the initial delay. [Keep-alive settings](https://github.com/nodejs/node/pull/63825)
+
+### TLSA DNS queries
+
+*Source batch: `23.9.0`.*
+
+Use `resolveTlsa()` from `node:dns` or `node:dns/promises` to query TLSA records. For HTTPS on port 443, pass the DNS record name `_443._tcp.<hostname>`.
+
+```js
+import { resolveTlsa } from 'node:dns/promises';
+
+// Pass the hostname as the first command-line argument.
+const records = await resolveTlsa(`_443._tcp.${process.argv[2]}`);
+console.log(records);
+```
+
+### UDP bind errors with callbacks in 26.8.0
+
+*Source batch: `nodejs-26.6.0-changelog-part-001`.*
+
+`socket.bind()` now surfaces bind failures even when it receives a listening callback. Attach an `'error'` listener to the socket to handle asynchronous bind errors. [UDP bind errors](https://github.com/nodejs/node/pull/62602)
+
+### UDP block lists
+
+*Source batch: `23.5.0`.*
+
+Pass `net.BlockList` instances as `receiveBlockList` and `sendBlockList` in `dgram.createSocket()` options to filter incoming sources and outgoing destinations, respectively.
 
 ```js
 import { createSocket } from 'node:dgram';
+import { BlockList } from 'node:net';
 
-const socket = createSocket('udp4');
-socket.bindSync(0, '127.0.0.1');
-socket.connectSync(53, '127.0.0.1');
-socket.close();
+const blocked = new BlockList();
+blocked.addAddress('192.0.2.1');
+createSocket({ type: 'udp4', receiveBlockList: blocked }).bind(41234);
 ```
 
-## System CA support on additional platforms (`23.9.0`)
+### Windows worker TCP handle transfers
 
-`--use-system-ca` now works on platforms beyond macOS and Windows.
+*Source batch: `26.7.0`.*
 
-## TCP and UDP port-reuse modes (`23.1.0`)
-
-Networking now supports the `UV_TCP_REUSEPORT` and `UV_UDP_REUSEPORT` modes for TCP and UDP port reuse.
-
-## TLS CA certificate inspection (`23.10.0`)
-
-`tls.getCACertificates()` exposes the CA certificates available to TLS code.
-
-```js
-import { getCACertificates } from 'node:tls';
-
-const certificates = getCACertificates();
-```
-
-## TLS certificate compression (`26.4.0`)
-
-TLS accepts a `certificateCompression` option, and the OpenSSL build configuration includes compression support for negotiating compressed certificate chains.
-
-## TLS error delivery (`24.13.0`)
-
-`TLSSocket` now has a default error handler, and exceptions thrown by TLS callbacks are routed through error handlers. This fixes CVE-2025-59465 and CVE-2026-21637; applications should still attach explicit error listeners when they need logging or recovery.
-
-## TLS listener exception routing (`26.4.0`)
-
-Exceptions thrown by TLS event listeners now pass through TLS error handlers, changing which error path observes listener failures.
-
-## TLSA DNS records (`23.9.0`)
-
-`node:dns` can now query and parse TLSA records, so applications can consume this record type through the built-in DNS implementation.
-
-## Transferable TCP handles (`26.7.0`)
-
-TCP `Server` and `Socket` objects can be transferred across worker threads, with TCP handle transfer now supported on Windows as well.
-
-## UDP block lists (`23.5.0`)
-
-`node:dgram` now supports block lists for UDP traffic, extending address filtering beyond the TCP-side `net` APIs.
-
-## Unicode 17 URLs and updated root certificates (`24.13.0`)
-
-Node.js 24.13.1 adds Unicode 17 support to its URL implementation and updates its bundled root store to NSS 3.119. Internationalized URL handling and certificate-chain acceptance can therefore differ after upgrading.
-
-## Updated built-in root certificates (`23.2.0`)
-
-The bundled root store is updated to NSS 3.104, adding FIRMAPROFESIONAL CA ROOT-A WEB, TWCA CYBER Root CA, and SecureSign Root CA12, CA14, and CA15.
-
-## Updated bundled root certificates (`23.10.0`)
-
-The bundled CA set is updated to NSS 3.108, which can change which certificate chains validate when Node uses its bundled trust store.
-
-## Updated bundled root certificates (`24.18.0`)
-
-The bundled root certificate store is updated to NSS 3.123.1. Certificate chains accepted when using Node's bundled CA set can therefore change after upgrading.
-
-## Updated trust and time-zone data (`25.9.0`)
-
-The bundled root certificates are updated to NSS 3.121 and the bundled time-zone data to 2026a. Certificate-chain validation and civil-time calculations can therefore change after upgrading.
-
-## WebSocket inspection (`24.7.0`)
-
-The inspector gains initial support for inspecting WebSocket traffic, extending its network diagnostics beyond HTTP and Undici requests.
+Worker-to-worker TCP handle transfers now also work on Windows. [Windows TCP handle transfer](https://github.com/nodejs/node/pull/64460)

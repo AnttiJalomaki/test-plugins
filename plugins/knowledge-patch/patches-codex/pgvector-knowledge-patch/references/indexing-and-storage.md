@@ -1,65 +1,86 @@
 # Indexing and Storage
 
-## Cast arrays to sparse vectors
+## Recreate IVFFlat indexes after older upgrades
 
-PostgreSQL arrays can be cast directly to `sparsevec`.
+Source batch: `0.8.0-update-2`.
 
-```sql
-SELECT ARRAY[1, 0, 2]::sparsevec;
-```
+When upgrading from 0.2.7 or 0.3.0 to 0.3.1 or later, recreate every existing
+IVFFlat index after the upgrade to ensure all rows are indexed.
 
-Since 0.8.6, an array-to-`sparsevec` cast enforces the type's nonzero-element
-limit. Oversized arrays can no longer bypass the constraint through a cast.
-Validate or reduce sparse inputs before casting them.
+## IVFFlat index creation on 32-bit systems
 
-## Keep storage and HNSW limits separate
+Source batch: `0.8.6`.
 
-A stored `sparsevec` value may contain as many as 16,000 nonzero elements. An
-HNSW index supports no more than 1,000 nonzero elements, so a valid stored
-value may still be unindexable.
+Upgrade to pgvector 0.8.6 or later before building IVFFlat indexes on 32-bit
+systems. This release fixes a buffer overflow during index creation.
 
-HNSW supports sparse operator classes such as `sparsevec_l2_ops`:
+## Tenant-local approximate indexes
 
-```sql
-CREATE INDEX ON items USING hnsw (embedding sparsevec_l2_ops);
-```
+Source batch: `current-reference`.
 
-Use the operator class that matches the query's distance operation. IVFFlat
-does not support `sparsevec`.
-
-## Account for values omitted from approximate indexes
-
-HNSW and IVFFlat do not index `NULL` vectors. Their cosine-distance indexes
-also omit zero vectors.
-
-These omissions can make a nearest-neighbor query return fewer rows after an
-approximate index is added, even when the query's scan-depth settings are high
-enough. Inspect the column values and operator class before increasing scan
-limits.
-
-## Upgrade before IVFFlat builds on 32-bit systems
-
-pgvector 0.8.6 fixes a buffer overflow during IVFFlat index builds on 32-bit
-systems. Upgrade before creating, reindexing, or otherwise rebuilding an
-IVFFlat index on a 32-bit deployment.
-
-This fix concerns the build path. Query-time probe or iterative-scan settings
-do not make an affected build safe.
-
-## Reindex HNSW before vacuuming
-
-Vacuuming a table with an HNSW index can be slow. Reindex the HNSW index
-concurrently first, and then vacuum the table.
+With a shared approximate index, other tenants' vectors can reduce recall for
+a tenant-filtered search. List-partition by tenant so each partition has its
+own vector index, and constrain the query by tenant to prune the other
+partitions.
 
 ```sql
-REINDEX INDEX CONCURRENTLY index_name;
-VACUUM table_name;
+CREATE TABLE items (customer_id int, embedding vector(3))
+    PARTITION BY LIST (customer_id);
+CREATE TABLE items_42 PARTITION OF items FOR VALUES IN (42);
+CREATE INDEX ON items USING hnsw (embedding vector_l2_ops);
+SELECT * FROM items WHERE customer_id = 42
+ORDER BY embedding <-> '[1,2,3]' LIMIT 5;
 ```
 
-Run the commands separately and replace the placeholders with the actual index
-and table names. The concurrent reindex reduces blocking compared with a plain
-reindex, but it still consumes build resources; plan memory and worker limits
-for the deployment.
+## Numeric array casts to sparse vectors
 
-For container shared-memory sizing and hosted compute controls, see
-[deployment.md](deployment.md).
+pgvector 0.8.0 can cast a numeric array directly to `sparsevec`. The array
+length determines the vector dimension, and zero entries are omitted from
+storage (source batch: `0.8-guide`).
+
+```sql
+SELECT ARRAY[0, 1, 0, 2]::sparsevec;
+```
+
+Starting in 0.8.6, casting an array to `sparsevec` rejects inputs that exceed
+the type's limit on nonzero elements. An array that cast successfully on an
+older release can now raise an error (source batch: `0.8.0-update-2`).
+
+## Comparisons across vector dimensions
+
+Source batch: `0.8.0-update-2`.
+
+Starting in 0.7.0, comparison operators accept `vector` values with different
+dimensions.
+
+```sql
+SELECT '[1,2]'::vector = '[1,2,3]'::vector;
+```
+
+## Default storage for vector columns
+
+Source batch: `0.8.0-update-2`.
+
+pgvector 0.6.0 changed the default storage strategy for `vector` from
+`EXTENDED` to `EXTERNAL`. PostgreSQL can store large values out of line
+without compressing them.
+
+## Euclidean norm function names
+
+Source batch: `current-reference`.
+
+Use `vector_norm()` for `vector` and `l2_norm()` for `halfvec` and `sparsevec`.
+Both functions return `double precision`.
+
+```sql
+SELECT vector_norm('[3,4]'::vector),
+       l2_norm('[3,4]'::halfvec),
+       l2_norm('{1:3,2:4}/2'::sparsevec);
+```
+
+## Vector averages with no matching rows
+
+Source batch: `2026-10-pgvector-release-notes`.
+
+Starting in pgvector 0.8.7, an ungrouped `avg(embedding)` query returns SQL
+`NULL` when its filter matches no rows.

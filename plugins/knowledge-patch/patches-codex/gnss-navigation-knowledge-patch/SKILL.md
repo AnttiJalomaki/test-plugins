@@ -8,190 +8,198 @@ metadata:
 ---
 
 
-# GNSS Navigation Knowledge Patch
+# GNSS Navigation
 
-Baseline and covered range: GNSS navigation fundamentals through mid-2024, including GPS, Galileo, GLONASS, BeiDou, SBAS, RTK, and PPP; covers the included operational and specification updates through 2026-07-11.
-
-## Reference index
+Load this skill for GNSS signal tracking and navigation decoding, receiver setup,
+RTK and PPP corrections, raw-measurement analysis, authentication, and timing.
+Use the topic references for complete parameters, formulas, and procedures.
 
 | Reference | Topics |
 | --- | --- |
-| [constellation-signals.md](references/constellation-signals.md) | GPS L2C/L1C, Galileo E1/E5/E6, GLONASS FDMA/CDMA, BeiDou B1/B2/B3 signal structures |
-| [galileo-services-and-osnma.md](references/galileo-services-and-osnma.md) | Galileo HAS, time offsets, SAR return link, OSNMA trust bootstrap, transport, status, availability, TTFF, and events |
-| [augmentation-corrections-and-products.md](references/augmentation-corrections-and-products.md) | SBAS, GBAS, DGNSS, WARTK, RTCM, RTK bases, RINEX 4, SSR, SPARTN, and IGS products |
-| [atmosphere-and-multipath.md](references/atmosphere-and-multipath.md) | Ionosphere-free PPP, second-order ionosphere, troposphere states and mappings, multipath bounds and diagnostics |
-| [zed-f9p-operations.md](references/zed-f9p-operations.md) | ZED-F9P variants, ports, configuration, correction inputs, moving base, integrity, timing, OSNMA, raw data, and IMX integration |
-| [receiver-software-and-timing.md](references/receiver-software-and-timing.md) | Linux serial/PPS timing, Android raw GNSS, antenna corrections, SUPL, logging, GNSS Analysis, and GNSS-SDR |
+| [Atmosphere and multipath](references/atmosphere-and-multipath.md) | Clock-reference pairs, second-order ionosphere, SBAS troposphere, PPP wet delay, multipath diagnostics |
+| [Augmentation, corrections, and products](references/augmentation-corrections-and-products.md) | SBAS and GBAS services, DGNSS and network RTK, RTCM, SPARTN, RINEX, IGS products and archives |
+| [Constellation signals](references/constellation-signals.md) | GPS, BeiDou, Galileo, and GLONASS tracking, code generation, navigation decoding, ground-track repeats |
+| [Galileo services and OSNMA](references/galileo-services-and-osnma.md) | HAS, search and rescue, trust provisioning, authentication, navigation policy, service notices |
+| [Receiver software and timing](references/receiver-software-and-timing.md) | Android, GNSS Analysis, GNSS-SDR, classic u-center base setup, MPG20X and ntpd |
+| [ZED-F9P operations](references/zed-f9p-operations.md) | Variant and firmware constraints, configuration, correction streams, navigation validity, host ports, time pulses, OSNMA, board presets |
 
-## Breaking boundaries and deprecations
+## Compatibility changes and retired capabilities
 
-### Pin data formats to exact revisions
+- RTCM 2.3 uses 30-bit words. RTCM 3 has incompatible framing and requires a
+  separate decoder. Revision 3.1 adds GPS network corrections, GPS and GLONASS
+  orbital-parameter messages, and a Unicode text message.
+- The SPARTN version table marks releases before 2.0.3 as deprecated. Use 2.0.3
+  for Galileo E5 and E6 support. ZED-F9P implements a subset of SPARTN 2.0.1
+  from HPG 1.30; group and embedded authentication are unsupported.
+- HPG L1L5 1.40 omits legacy GPS and GLONASS RTCM observations `1001–1004`
+  and `1009–1012`, and moving-base messages. Check incoming message types with
+  `UBX-RXM-RTCM`.
+- GNSS Analysis 4.6.0.1 removes the Mission Planner tab; its release notes point
+  to external GNSS mission-planning tools. The GPS Measurement Tools repository
+  contains preliminary GNSSLogger source; the store build is distributed as a separate fork.
+- Maritime DGPS services ended in the US in June 2020, Australia on 1 July 2020,
+  the UK and Ireland in March 2022, and Canada on 15 December 2022.
+- RINEX 3.02 makes the GLONASS frequency-to-slot header mandatory and adds a
+  code-phase-bias header. Account for additional GLONASS navigation flags and
+  values when reading 3.05.
 
-- RTCM Version 3 is not wire-compatible with Version 2.x.
-- RINEX 4 is not one fixed capability set: 4.01 adds GPS Block IIIF and NavIC observation codes; 4.02 adds picosecond time tags and new NavIC, GLONASS CDMA, QZSS, and NavIC navigation records.
-- SPARTN 2.0.3, dated November 2025 in the included material, is the current available specification; all earlier listed versions are deprecated.
-- ZED-F9P firmware consumes a receiver-specific SPARTN 2.0.1 subset, even when the ecosystem supports newer SPARTN features.
-- Bias-SINEX 1.00 has two validity-interval encodings: the February 2016 definition uses two-digit years and the December 2016 definition uses four-digit years.
+## Configure ZED-F9P receivers and RTK bases
 
-### Update IGS product discovery
+- Enable both constellation and signal keys under `CFG-SIGNAL-*`, pairing the
+  bands except for the permitted GPS L1-only and BeiDou B1-only combinations.
+  QZSS requires GPS; SBAS requires GPS or Galileo. Unsupported combinations
+  return `UBX-ACK-NAK` and can emit `inv sig cfg`.
+- Use `UBX-CFG-VALSET`, `VALGET`, and `VALDEL` for the configuration database.
+  RAM lasts until reset or power-down, BBR while backup power is present, and
+  flash provides persistent settings. Wait for the response before the next write.
+- Enable both the port's message key and output protocol. For example,
+  `CFG-UART1OUTPROT-UBX=1` with `CFG-MSGOUT-UBX_NAV_PVT_UART1=2` emits PVT every
+  second navigation epoch. Nonperiodic `UBX-INF-*` and NMEA TXT output use `CFG-INFMSG-*`.
+- Both UARTs default to 38400 baud, 8N1. UART2 has no periodic output enabled;
+  configurable UBX input/output starts with HPG 1.30, and UBX input defaults to
+  enabled from HPG 1.32. Keep a full host interface for startup and firmware loading.
+- For a temporary ZED-F9P base, configure survey-in and monitor `UBX-NAV-SVIN`.
+  To establish corrected base coordinates, apply corrections in rover mode first,
+  then enter the result as a fixed base position.
+- In classic u-center base setup, survey-in needs both the minimum observation
+  time and accuracy threshold. RTCM `1005` starts after survey-in succeeds even
+  if observation messages appear earlier. Update fixed coordinates when the base moves.
+- Match the reference-station ID in `1005` or `1006` to the MSM observations.
+  Supply `1230` or `1033` for GLONASS ambiguity fixing, otherwise those ambiguities
+  remain float. Use one MSM type and the same observation rate across constellations.
+- Apply identical RTCM output settings on every enabled port to preserve correct
+  multiple-message bits. The reference-position message can have a slower cadence.
+- For a VRS mountpoint, return rover GGA to the caster. With the NTRIP client on
+  UART2, enable that port's NMEA and GGA output while retaining RTCM input.
+- Beyond roughly 10 km, a ZED-F9P rover can report
+  `WARNING: DGNSS baseline big: 10km` and retain an RTK fix with degraded accuracy.
 
-- Operational products from GPS week 2238 and repro3 products use long filenames.
-- Do not rely only on legacy constructors such as `igswwwwd.sp3.Z`, `igrwwwwd.clk.Z`, or `iguwwwwd_hh.sp3.Z`.
-- Combined long names encode producer/version/project, solution class, start epoch, span, sample interval, content, and exchange format.
-- Archived `igc`/`igt` real-time-derived products remain distinct from live caster corrections and have a separately postponed filename transition.
+## Moving bases and correction inputs
 
-### Respect receiver and firmware boundaries
+- Send `4072.0` every moving-base observation epoch and match measurement and
+  navigation rates. HPG 1.12 also requires MSM7 and `4072.1`; from HPG 1.13,
+  use MSM4 or MSM7 and omit `4072.1`.
+- Aim for latency below the navigation period minus 50 ms. The rover can reduce
+  its effective rate to 1 Hz to wait for matching observations. Gate heading on
+  `UBX-NAV-RELPOSNED.relPosValid` and `relPosHeadingValid`.
+- ZED-F9P SPARTN HPAC must carry a tropospheric model to reach RTK fixed. Select
+  one source with `CFG-SPARTN-USE_SOURCE`: `IP` for raw frames or `LBAND` for intact
+  `UBX-RXM-PMP`. The latter requires both UBX and SPARTN input on the port.
+- Poll `UBX-RXM-SPARTNKEY` at startup, load the current key followed by the next,
+  and replenish before the last expires. Check use and decryption in `UBX-RXM-COR`.
+- Pass CLAS `UBX-RXM-QZSSL6` through unchanged. The manual recommends a receiver
+  reset when changing correction type among CLAS, SPARTN, and RTCM.
+- RTCM older than `CFG-NAVSPG-CONSTR_DGNSSTO` is discarded; the default is 60 seconds.
+  Enabled, available SBAS can then take over. Corrected positions use the provider's
+  reference frame, so track correction mode when comparing fallback coordinates.
 
-- ZED-F9P `-15B` is the L1/L5 variant; the `-01B/-02B/-04B/-05B` family uses the documented L1/L2-oriented default set.
-- HPG L1L5 1.40 excludes moving base, legacy GPS/GLONASS RTCM observations, and proprietary message 4072.0.
-- Moving base on HPG 1.12 requires MSM7 plus 4072.1; HPG 1.13 and later use 4072.0 and may use MSM4.
-- HPG 1.13 supports navigation rates through 10 Hz, while the documented HPG 1.51 path is limited to 8 Hz and adds newer correction functionality.
-- Classic u-center with the Generation 9 configuration format is the documented path for F9 receivers.
+## Navigation validity and receiver integrity
 
-## Galileo OSNMA quick reference
+- Check `UBX-NAV-PVT.gnssFixOK` before consuming a position. Ordinary input and
+  position-output filters apply to ordinary fixes; RTK handles float/fixed validity
+  internally. HPG 1.50's `CFG-NAVHPG-DGNSSMODE=RTK_CAR` provides conservative fixing,
+  which can increase time to fix or leave more solutions float.
+- When `CFG-SBAS-USE_INTEGRITY` applies, every signal without integrity data is
+  excluded, including all non-GPS signals. The receiver needs integrity data for
+  at least five GPS satellites before applying it.
+- From HPG 1.30, interpret `UBX-NAV-PL.plPos1/2/3` only with `plPosValid=1` and
+  a valid `plPosFrame`. Exceedance probability is per axis and per epoch:
+  `tmirCoeff × 10^tmirExp` percent.
+- The spoofing detector relies on a transition from genuine signals. Absence
+  of alerts cannot establish signal authenticity at startup. `UBX-SEC-SIGLOG`
+  holds the last 16 events, which clear on restart.
+- On HPG 1.30 and later, test `CFG-SEC-CFG_LOCK=1` in RAM first. An active RAM
+  lock prevents writes to every configuration layer; a RAM-only lock clears on
+  power cycle. A flash lock is cleared by a firmware upload that erases flash.
 
-### Service boundary
+## OSNMA authentication and navigation policy
 
-- OSNMA Initial Service has been operational since 24 July 2025.
-- It authenticates the origin and integrity of Open Service I/NAV data after delayed key disclosure.
-- It does not authenticate the ranging signal and does not by itself prove that a PVT solution is authentic.
-- It is a free, worldwide, non-safety-critical service without a service guarantee.
-- Continue to apply ordinary Open Service signal health and status rules independently of OSNMA status.
+- Load the certified GSC Merkle root before relying on signal-delivered public
+  keys or authenticating an Alert Message. Provision the active public key with
+  its key ID and signature algorithm, and protect stored cryptographic material.
+- Synchronize to GST before processing OSNMA. Service guidance permits time error
+  from 30 to 300 seconds depending on mode. The ZED-F9P receiver specifies
+  fast MACs below 15 seconds, slow MACs from 15 to below 165 seconds, and suspension
+  from 165 seconds; supply independently trusted time and monitor its accuracy.
+- From each CRC-valid nominal E1-B odd page part, including Spare Words, take
+  8 OSNMA bits for HKROOT and 32 for MACK. Discard Dummy Message and Alert Page
+  fields; an all-zero field means the satellite carries no OSNMA data.
+- Initial Service needs at least 40 equivalent verified tag bits per navigation
+  data set. `COP=0` is a dummy tag and contributes no authentication.
+- `Operational` carries service commitments; `Test` has no operational guarantees;
+  `Don't use` prohibits authentication with the broadcast OSNMA data. Apply Open
+  Service health rules separately. After authenticating an OSNMA Alert Message,
+  stop using OSNMA and obtain GSC recovery instructions.
+- Keep the latest authenticated navigation data while valid under Open Service
+  rules and newer data await verification. Collect OSNMA as soon as tracking starts
+  above the horizon so it can be used in the position solution from 5° elevation.
+- On ZED-F9P `-05B` from HPG 1.50, enable `CFG-GAL-USE_OSNMA` and provision trust
+  material through the host. Select authenticated-data-only primary navigation
+  with `CFG-NAVSPG-ONLY_AUTHDATA`; the secondary solution has its own policy.
 
-### Trust and verification
+## Signal tracking and navigation decoding
 
-1. Provision the Merkle-tree root from the Galileo Service Centre Internet interface; it is never broadcast by the signal.
-2. Verify the TESLA root-key signature using an OSNMA public key.
-3. Verify each disclosed TESLA key against the root key.
-4. Recompute and compare the MAC over the navigation data.
-5. Protect stored cryptographic material from modification; confidentiality is not required.
-6. Maintain Galileo System Time synchronization within the applicable 30-to-300-second mode requirement.
+- GPS L1C pilot integration across primary-code periods needs the satellite's
+  `L1CO` secondary code. CHIMERA is a proposed L1C authentication enhancement.
+- GPS L2C's direct and convolutionally coded CM modes on Block IIR-M both transmit
+  50 symbols/s, so symbol timing alone cannot select the decoder. Check L5 service
+  status separately for safety-of-life use during its pre-operational rollout.
+- Resolve truncated GPS weeks nearest a trusted approximate date less than half
+  a rollover period away: 512 weeks for legacy 10-bit fields, 4,096 for 13-bit CNAV.
+- Open-service BeiDou B1C is limited to BDS-3 MEO and IGSO satellites. B3I covers MEO, IGSO,
+  and GEO in BDS-2 and BDS-3. BDS-3 GEO carries B2b PPP corrections and separate SBAS.
+- Galileo E1 uses stored ranging codes; include the E1-C pilot secondary code.
+  Full-band E5 uses AltBOC(15,10); either sideband can use a QPSK(10) replica.
+  For over-the-air HAS, decode E6-B at 448 bit/s per connected satellite.
+- GLONASS CDMA type-`20` header ID `j` identifies the satellite described by the
+  almanac. In the signal-status field, zero means the corresponding signal is
+  transmitted. Discard the navigation payload of anomalous leap-second strings.
 
-### Transport and page handling
+## Atmospheric corrections and multipath
 
-- Each nominal E1-B I/NAV odd page dedicates 40 reserved bits to OSNMA.
-- HKROOT uses 8 bits per page portion; MACK uses 32 bits.
-- Fifteen portions over a 30-second subframe form 120-bit HKROOT and 480-bit MACK messages.
-- Reject affected navigation data after a navigation-message CRC failure.
-- Discard OSNMA fields from I/NAV Dummy Messages and I/NAV Alert Pages.
-- Forty zero bits mean that the satellite is not currently distributing OSNMA.
-- Distributor satellites may cross-authenticate other satellites; E14 and E18 may distribute authentication data but are not authenticated themselves.
+- TGD cancels for an ionosphere-free code combination when its signal pair
+  defines the satellite clock. Check the clock reference before omitting TGD for
+  another pair. A second-order term remains, scaling with `1/f³` and depending on
+  the magnetic field along the ray.
+- For SBAS troposphere, interpolate mean and seasonal amplitude at absolute latitude,
+  using endpoint rows at or beyond 15° and 75°. Use mean-sea-level receiver height;
+  the same mapping factor applies to both zenith delays above 5° satellite elevation.
+- PPP without surface weather can use `2.3 * exp(-0.000116 * H)` metres for dry
+  zenith delay and `0.1 m + delta_wet` for wet delay, with separate elevation mappings.
+  Height `H` is in metres above sea level. Estimate `delta_wet` jointly with position
+  as a random walk with typical process noise `1 cm²/h`; it also absorbs dry-model error.
+- Plot `P2 - P1` and `L1 - L2` in metres so first-order ionosphere has the same sign.
+  Look for excess code fluctuations near rise/set. With constrained antenna placement,
+  receiver processing typically handles long-delay reflections and the antenna short-delay ones.
 
-### Status and alert actions
+## PPP products and analysis formats
 
-- `Operational` is the only global OSNMA status with the stated performance commitment.
-- `Test` has no operational guarantee.
-- `Don't use` forbids authentication with the broadcast data.
-- An authenticated OSNMA Alert Message requires stopping OSNMA use and retrieving recovery instructions.
-- Do not confuse an OSNMA Alert Message with an I/NAV Alert Page.
-- Monitor both NAGUs and registered-user Internet notifications because they cover different delivery paths.
+- HAS Initial Service provides orbit/clock corrections and code biases for Galileo
+  E1/E5a/E5b/E6 and GPS L1/L2C; phase biases are planned for Full Service. Use the
+  satellite antenna calibration in HAS metadata when applying corrections in PPP.
+- RINEX 4.02 observation epochs require picosecond resolution. Navigation handling
+  includes NavIC L1, GLONASS L1/L3 CDMA, and subtype dispatch for `ION` records.
+- IGS operational products from GPS week 2238 and `repro3` use long gzip names;
+  older operational products use short Unix-compressed names. Ultra-rapid orbit
+  files contain 24 observed hours followed by 24 predicted hours.
+- Use `SOL.SNX.gz` for covariance matrices; `CRD.SNX.gz` omits them. For long-term
+  station motion, select the applicable position/velocity segment and apply its
+  post-seismic deformation model where provided.
 
-### Availability and startup expectations
+## Raw measurements, logging, and timing
 
-- Initial Service requires at least 40 equivalent verified tag bits for a navigation data set.
-- ADKD0 covers I/NAV Word Types 1–5 and targets four satellites within 30 seconds at 95% minimum availability.
-- ADKD12 is the lower-time-synchronization mode and targets four satellites within 240 seconds at 95%.
-- ADKD4 authenticates GST-UTC and GST-GPS conversion parameters and targets one satellite within 60 seconds at 97%.
-- The stated 95% ADKD0 TTFF-AD values are 130 seconds hot, 300 seconds warm, and at most 6 hours cold.
-- ADKD12 values are 460 seconds hot, 520 seconds warm, and at most 6 hours cold.
-- The cold bound follows the six-hour public-key message schedule; the Merkle root still requires separate provisioning.
-
-## Galileo HAS quick reference
-
-- HAS Initial Service was declared on 24 January 2023.
-- It supplies real-time orbit, clock, and satellite-bias corrections to broadcast ephemerides.
-- Apply the corrections in a PPP algorithm; HAS corrections alone are not a position solution.
-- Supported signals include Galileo E1/E5a/E5b/E6 and GPS L1/L2C.
-- Receive the same correction service over E6-B or the registered Ntrip-based Internet Data Distribution interface.
-- Initial Service is Phase 1, Service Level 1, with reduced coverage and performance.
-- Do not assume phase-bias products or Service Level 2 availability yet.
-
-## Signal-selection quick reference
-
-### GPS
-
-- L2C time-division multiplexes CM and CL into a 1.023-Mchip/s composite.
-- CM carries navigation data; CL is dataless.
-- Block IIR-M may use either 50-bit/s uncoded data or 25-bit/s data convolutionally encoded to 50 symbols/s.
-- CHIMERA is a proposed L1C encrypted-watermark enhancement, not an inherent property of every L1C broadcast.
-
-### Galileo
-
-- E1-B carries I/NAV data and ranging; E1-C is the dataless pilot.
-- E5a-I carries F/NAV and E5b-I carries I/NAV; both Q channels are dataless pilots.
-- Full E5 uses AltBOC(15,10), while a narrowband receiver may correlate with a QPSK(10) replica.
-- E6-B carries 448-bit/s data, including HAS, and E6-C is the equal-power pilot.
-
-### GLONASS
-
-- Legacy FDMA broadcast ephemerides are ECEF position, velocity, and lunisolar acceleration, not GPS-style Keplerian elements.
-- L2OC is pilot-only.
-- L1OC and L3OC use different data/pilot structures and secondary codes.
-- CDMA availability depends on spacecraft generation; do not infer L1/L2 CDMA support from L3OC reception.
-- Broadcast coordinates use PZ-90.11 and require the defined transformation in precise mixed-constellation work.
-
-### BeiDou
-
-- Band names do not uniquely imply frequency or access class.
-- B1C uses a 1:3 data-to-pilot power ratio; B2a uses equal-power data and pilot.
-- BDS-3 services are orbit-dependent: GEO payloads include SBAS and B2b PPP, while selected MEO spacecraft carry MEOSAR.
-- Validate GEO/MEO/IGSO signal availability instead of assuming a uniform constellation payload.
-
-## Corrections and positioning quick reference
-
-### Integrity and geometry
-
-- SBAS provides orbit, clock, ionosphere, integrity, and possibly GEO ranging; it does not broadcast a troposphere correction.
-- Classical DGNSS improves accuracy but does not itself assure integrity.
-- Conventional/network RTK generally needs short baselines when differential ionosphere matters; the included rule of thumb is about 15 km.
-- WARTK supplies explicit ionosphere corrections and permits roughly 500–900 km reference spacing.
-- A base-coordinate error transfers directly into rover absolute position.
-- Fixed-base height is ellipsoidal height, not mean-sea-level height.
-
-### ZED-F9P base and rover essentials
-
-- A base typically emits 1005, one MSM4 or MSM7 family consistently across constellations, and GLONASS 1230 where needed.
-- Survey-in must satisfy both minimum duration and accuracy thresholds before time mode and message 1005 begin.
-- Rover ambiguity fixing needs matching MSM4/MSM7 observations and 1005/1006 with consistent station IDs.
-- GLONASS fixing also needs 1230 or 1033.
-- Corrections older than 60 seconds are rejected by default.
-- All observation messages must use one rate, one observation type per constellation, and the same MSM family.
-- Save persistent settings explicitly; interface message enablement and protocol enablement are separate controls.
-
-### PPP observation conventions
-
-- Use `X_IF = (f1² X1 - f2² X2) / (f1² - f2²)` for the first-order ionosphere-free combination.
-- If the satellite clock is referenced to that ionosphere-free code combination, Timing Group Delays cancel and must not be applied again.
-- Tropospheric delay is non-dispersive and must be modeled or estimated rather than removed by dual-frequency combination.
-- Estimate the fast-changing wet zenith delay as a filter state for precise positioning.
-
-## Time, frame, and integrity checks
-
-- Treat Galileo System Time, UTC, and GPS Time as distinct; use broadcast offsets.
-- Normalize signed `nano` before interpreting ZED-F9P UTC calendar fields.
-- Use `iTOW` only to group same-epoch messages unless time validity is established.
-- Check `gnssFixOK` or NMEA validity, not `fixType` alone.
-- Use protection levels only when their validity and frame indicators are set, then compare each axis with its application alert limit.
-- RTK/PPP-RTK coordinates remain in the correction provider's reference frame.
-- For precision height, use ellipsoidal height with an external high-resolution geoid rather than the receiver's limited-resolution EGM96 output.
-
-## Receiver data and software checks
-
-- Android raw-measurement support does not guarantee every field, dual frequency, or carrier phase; inspect actual measurement availability.
-- Android 11/API 30 exposes model-level phase-center and signal-gain corrections through `GnssAntennaInfo`.
-- Use `UBX-RXM-RAWX` and `UBX-RXM-SFRBX`, not the 1 Hz rounded flash log, for PPK observation logging.
-- `UBX-RXM-SFRBX` has already passed receiver parity checks; select framing by `gnssId` and `sigId` and ignore padding.
-- GNSS-SDR configuration defines the complete GNU Radio receiver graph and can consume live or recorded samples.
-- GNSS-SDR can write RINEX, stream RTCM 3.2, and store navigation results as KML and GeoJSON.
-- For Linux timing with `gpsd` and classic `ntpd`, use SHM unit 0 for coarse serial time and unit 1 for optional PPS.
-
-## Implementation checklist
-
-1. Identify constellation, signal, spacecraft generation, and access class.
-2. Pin the exact message, format, receiver firmware, and minor revision.
-3. Separate correction content from its transport and from the positioning algorithm that consumes it.
-4. Track coordinate frame, height datum, and time scale explicitly.
-5. Keep signal health, correction freshness, authentication status, and solution integrity as separate states.
-6. Validate interface protocol enablement, message rates, station IDs, and persistent configuration independently.
-7. Test cold/warm/hot startup and correction-loss behavior, not only steady state.
-8. Route to the indexed reference for full limits, formulas, message mappings, and firmware exceptions.
+- Check raw-measurement availability per Android device. From Android 11 (API 30),
+  `GnssAntennaInfo` supplies antenna corrections calibrated for the device model.
+  GNSS Analysis accepts GNSSLogger and GPSTest raw logs; use `android_rinex` when
+  passing the same raw-measurement CSV format to tools that expect RINEX.
+- For ZED-F9P PPK recording, capture `UBX-RXM-RAWX` and `UBX-RXM-SFRBX` on the host.
+  On-receiver fix logs round coordinates to millionths of a degree and time to seconds.
+- For ZED-F9P UTC, check `validDate`, `validTime`, and `fullyResolved`, and confirmation
+  flags when `confirmedAvai` is set. Add signed `nano` to whole-second UTC, allowing
+  date rollover: midnight with `nano=-700000` is the previous day's 23:59:59.999300000.
+- A positive antenna cable delay advances the ZED-F9P pulse; positive user delay
+  retards it. Keep high and low intervals at least 50 ns. Each `UBX-TIM-TP` describes
+  the next pulse; use the last report before an edge for its most accurate quantization error.
+- For MPG20X with classic `ntpd`, start `gpsd -n /dev/ttyACM0` using the actual device
+  path, use shared-memory unit 0 for serial time, add unit 1 when gpsd has PPS,
+  and inspect peers with `ntpq -p`.

@@ -1,16 +1,13 @@
 {
   "patch": "ntrip-rtklib-knowledge-patch",
-  "merged_at": "2026-07-12T23:41:22Z",
+  "target": "codex",
+  "source": "codex",
+  "built_at": "2026-12-01T02:29:51Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "ntrip-protocol-and-vrs": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "ntrip-casters": {
+    "ambiguity-resolution": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -20,12 +17,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "rtcm-standards": {
+    "build-and-platforms": {
       "kind": "unversioned",
-      "codex": "fully-known",
-      "build": "omitted"
+      "codex": "gaps",
+      "build": "included"
     },
-    "rinex-3.04": {
+    "command-line-streaming": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -35,12 +32,47 @@
       "codex": "gaps",
       "build": "included"
     },
-    "rtklib-architecture": {
+    "debugging": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "rtklib-support": {
+    "demo5": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "ntrip-casters": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "ntrip-protocol-and-vrs": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "positioning-configuration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "post-processing": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rinex-3.04": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rtcm-standards": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rtklib-architecture": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -55,38 +87,13 @@
       "codex": "gaps",
       "build": "included"
     },
-    "demo5": {
+    "rtklib-support": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "post-processing": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "positioning-configuration": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "ambiguity-resolution": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "debugging": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "build-and-platforms": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "command-line-streaming": {
-      "kind": "unversioned",
+    "2026-07-ntrip-rtklib-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }

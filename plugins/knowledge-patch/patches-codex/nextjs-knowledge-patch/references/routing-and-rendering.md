@@ -1,185 +1,136 @@
 # Routing and Rendering
 
-## Link navigation
+## Route matching and page metadata
 
-### Navigation-aware handlers (`15.3.0`)
+### Strict App Router matching
 
-`Link.onNavigate` runs only for client-side SPA navigations, rather than for
-every click. Its event supports `preventDefault()`, so use it for navigation
-guards and cancellation.
+**2026-10-next-release-notes:** Strict route matching is enabled by default. Give intercepted routes a canonical route, check for incompatible parallel route slots, and fix App Router pages that fail to match a route.
 
-```tsx
-<Link
-  href="/dashboard"
-  onNavigate={(event) => {
-    if (!window.confirm('Leave this page?')) event.preventDefault()
-  }}
->
-  Dashboard
-</Link>
-```
+### Dynamic Pages API routes with i18n
 
-### Local pending state (`15.3.0`)
+**16.3.1:** With built-in i18n configured, call dynamic Pages Router API routes at their unprefixed paths. For example, call `/api/posts/42` for `pages/api/posts/[id].ts`.
 
-The Client Component hook `useLinkStatus()` returns a `pending` boolean during
-navigation. Its caller must render as a descendant of the corresponding
-`Link`.
+### Global 404 metadata
 
-```tsx
-'use client'
-
-import Link, { useLinkStatus } from 'next/link'
-
-function Pending() {
-  const { pending } = useLinkStatus()
-  return pending ? <span>Loading...</span> : null
-}
-
-export function Navigation() {
-  return <Link href="/dashboard">Dashboard <Pending /></Link>
-}
-```
-
-### Prefetch control (`15.4.0`)
-
-`router.prefetch()` accepts `onInvalidate`, which runs when prefetched data
-becomes stale and can prefetch the route again. `Link` also accepts
-`prefetch="auto"` as an explicit alias for its default
-`prefetch={undefined}` behavior.
-
-```tsx
-router.prefetch('/dashboard', {
-  onInvalidate: () => router.prefetch('/dashboard'),
-})
-```
-
-### Link transition types (`16.2.0`)
-
-In the App Router, `transitionTypes` passes each string to
-`React.addTransitionType` during navigation:
-
-```tsx
-<Link href="/about" transitionTypes={['slide']}>About</Link>
-```
-
-Pages Router links ignore the prop, allowing a shared link component.
-
-## Missing routes and route fallbacks
-
-### Global not-found metadata (`15.4.0`)
-
-With `experimental.globalNotFound` enabled, `app/global-not-found.tsx` can
-export metadata as well as the global 404 UI.
+**15.4.0:** Enable `experimental.globalNotFound` in your Next.js configuration, then export `metadata` from `app/global-not-found.tsx` to set the global 404 page’s title and other metadata.
 
 ```tsx
 export const metadata = { title: 'Page not found' }
 
 export default function GlobalNotFound() {
-  return <html><body><h1>Page not found</h1></body></html>
+  return (
+    <html lang="en">
+      <body><h1>Page not found</h1></body>
+    </html>
+  )
 }
 ```
 
-### Intercepted-route prerendering (`15.4.0`)
+### Partial Prerendering for intercepted dynamic routes
 
-Partial prerendering supports intercepted dynamic routes; those route patterns
-do not need to forgo PPR.
+**15.4.0:** With Partial Prerendering enabled, intercepted routes with dynamic segments can be partially prerendered.
 
-### Required parallel-route defaults (`16.0.0`)
+## Navigation and rendering control
 
-Every parallel-route slot must contain `default.js`. A missing fallback fails
-the build. Call `notFound()` or return `null` to preserve the former fallback
-behavior when no visible UI is needed.
+### Instant Insights and blocking routes
+
+**16.3.0:** The 16.3 Preview (`npm install next@preview`) reports blocking navigations as development errors with Cache Components enabled, and the overlay’s **Copy prompt** button copies the selected fix for a coding agent. Stream the slow subtree behind `<Suspense>`, cache eligible work with `'use cache'`, or allow the route to block with `export const instant = false` in its page or layout.
+
+### Navigation Inspector
+
+**16.3.0:** In Next.js DevTools, pause a navigation at its shell and click **Resume** to reveal the completed page. In the preview, reading route params inside a partially prefetched shell can block without triggering an Instant Insight, so check that case with the inspector or `instant()`.
+
+### Experimental offline recovery
+
+**16.3:** With `experimental.useOffline` enabled, interrupted client navigations, data fetches, and Server Actions stay pending and retry when connectivity returns. With Partial Prefetching, a prefetched route can render its shell offline and stream its data after reconnection.
+
+```ts
+// next.config.ts
+export default { experimental: { useOffline: true } }
+```
 
 ```tsx
-import { notFound } from 'next/navigation'
+'use client'
 
-export default function Default() {
-  notFound()
+import { useOffline } from 'next/offline'
+
+export function OfflineBanner() {
+  return useOffline() ? <p>Offline. Retrying when you reconnect.</p> : null
 }
 ```
 
-### Root params remain server-only (`15.4.0`)
+### Smooth scrolling opt-in
 
-The former `unstable_rootParams` API was unsupported in Client Components and
-had to remain in Server Components. It was subsequently removed in Next.js 16.
+**16.0.0:** If your site sets `scroll-behavior: smooth`, add `data-scroll-behavior="smooth"` to the root `<html>` element to opt in to Next.js handling of smooth scrolling during navigation.
 
-## Error boundaries and retrying
+### App Router focus option and removal
 
-### Component-level framework boundaries (`16.2.0`)
+**2026-10-next-release-notes:** Remove `experimental.appNewScrollHandler` from your Next.js configuration when upgrading to 16.4.
 
-Client Components can wrap any subtree with `unstable_catchError()` from
-`next/error`. The fallback receives call-site props and `ErrorInfo`. Framework
-control-flow errors such as `redirect()` and `notFound()` pass through, and
-the captured state clears on navigation to a different route.
+**16.2.0:** Set `experimental.appNewScrollHandler: true` to have App Router navigations blur the active element, matching browser navigation.
+
+### View Transition types on links
+
+**16.2.0:** Pass an array of strings to `transitionTypes` on `next/link` to select animations for an App Router navigation. Next.js passes each type to `React.addTransitionType` during navigation, and the Pages Router silently ignores the prop.
+
+```tsx
+import Link from 'next/link'
+
+export default function AboutLink() {
+  return <Link href="/about" transitionTypes={['slide']}>About</Link>
+}
+```
+
+## Error boundaries and retries
+
+### Component-level error boundary APIs
+
+**16.3:** Import `catchError` from `next/error`. The fallback's `ErrorInfo` now provides `retry()` to refetch the boundary's children.
+
+```tsx
+'use client'
+
+import { catchError, type ErrorInfo } from 'next/error'
+
+export default catchError(function Fallback(
+  { title }: { title: string },
+  { retry }: ErrorInfo,
+) {
+  return <button onClick={() => retry()}>Retry {title}</button>
+})
+```
+
+**16.2.0:** In a Client Component module, pass a fallback to `unstable_catchError` from `next/error` and wrap the desired subtree with the resulting component. The fallback receives the caller’s props and an `ErrorInfo` argument, while the boundary lets `redirect()` and `notFound()` propagate and clears its error on client navigation to a different route.
 
 ```tsx
 'use client'
 
 import { unstable_catchError, type ErrorInfo } from 'next/error'
 
-function Fallback(
+export default unstable_catchError(function Fallback(
   { title }: { title: string },
   { error, unstable_retry }: ErrorInfo,
 ) {
-  return <button onClick={() => unstable_retry()}>{title}: {error.message}</button>
-}
-
-export default unstable_catchError(Fallback)
-```
-
-### Server-aware retries (`16.2.0`)
-
-An `error.tsx` component can receive `unstable_retry()`. It refreshes the
-router and resets the boundary inside a transition, re-fetching data and
-re-rendering the segment. Unlike `reset()`, it handles failures from data
-fetching and Server Component rendering and is preferred for most retries.
-
-## Scrolling and focus
-
-### Smooth scrolling (`16.0.0`)
-
-Automatic handling of `scroll-behavior: smooth` was removed. Opt in by
-rendering `<html data-scroll-behavior="smooth">`.
-
-### Browser-like focus handling (`16.2.0`)
-
-`experimental.appNewScrollHandler` opted into App Router scrolling and focus
-management based on React Fragment refs. After navigation it blurs the active
-element instead of focusing the first focusable descendant deep in the new
-segment, matching browser navigation behavior.
-
-The reworked fragment-scroll and focus handler became the default in the
-canary line described by `release-catalogs`, so remove assumptions that it is
-always gated by the experimental flag.
-
-## Instant navigation
-
-### Explicitly blocking routes (`16.3.0`)
-
-With Cache Components enabled, development and builds diagnose server work
-that delays navigation. Stream the work behind `Suspense`, cache it with
-`use cache`, or explicitly accept a server-bound page or layout:
-
-```ts
-export const instant = false
-```
-
-### Immediate-state tests (`16.3.0`)
-
-`@next/playwright` exports `instant()`, which scopes assertions to UI available
-immediately after an action rather than content arriving after a network round
-trip.
-
-```ts
-import { instant } from '@next/playwright'
-
-await instant(page, async () => {
-  await page.click('a[href="/products/hats"]')
-  await expect(page.getByText('Checking inventory...')).toBeVisible()
+  return (
+    <div>
+      <h2>{title}</h2>
+      <p>{error.message}</p>
+      <button onClick={() => unstable_retry()}>Try again</button>
+    </div>
+  )
 })
 ```
 
-## Development interaction (`15.4.0`)
+### Server-aware retry in error.tsx
 
-Restart the development server directly from either the error overlay or the
-development-indicator preferences.
+**16.2.0:** Call the `unstable_retry` prop to refresh the route and reset the boundary in a transition. This retries server rendering and data fetching for the failed segment.
+
+```tsx
+'use client'
+
+import type { ErrorInfo } from 'next/error'
+
+export default function Error({ unstable_retry }: ErrorInfo) {
+  return <button onClick={() => unstable_retry()}>Try again</button>
+}
+```

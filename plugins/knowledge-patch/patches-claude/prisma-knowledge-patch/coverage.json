@@ -2,12 +2,32 @@
   "patch": "prisma-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T21:41:41Z",
+  "built_at": "2026-12-01T00:42:27Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
+    "5.20.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "5.21.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "5.22.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "6.0.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "6.0.0-guide": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -112,6 +132,11 @@
       "codex": "gaps",
       "build": "included"
     },
+    "7.0.0-guide": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "7.1.0": {
       "kind": "versioned",
       "codex": "gaps",
@@ -152,6 +177,31 @@
       "codex": "gaps",
       "build": "included"
     },
+    "7.8.0-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "0.17.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "7.9.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "7.10.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "6.19.3": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "client-extensions": {
       "kind": "unversioned",
       "codex": "gaps",
@@ -162,11 +212,13 @@
       "codex": "gaps",
       "build": "included"
     },
-    "7.9.0": {
+    "2026-10-prisma-orm-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "7.8.0-update-2"
+  ]
 }

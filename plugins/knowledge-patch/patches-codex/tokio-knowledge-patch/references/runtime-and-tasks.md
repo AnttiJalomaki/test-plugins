@@ -1,217 +1,328 @@
 # Runtime, tasks, and scheduling
 
-## Runtime construction and identity
+## Runtime construction and entry
 
-### Local runtimes
+### Alternate multi-threaded runtime removed
 
-Tokio 1.41.0 introduces an unstable `LocalRuntime` for local task execution.
-Tokio 1.48.0 adds an unstable `local` flavor to runtime macros:
+(1.45.0) Tokio removes the unstable alternate multi-threaded runtime. Switch to the regular multi-threaded runtime if your code selected the alternate scheduler.
+
+### LocalRuntime availability and local tasks
+
+(1.51.0) `tokio::runtime::LocalRuntime` is now available in stable builds with the `rt` feature. Code that used `--cfg tokio_unstable` solely for `LocalRuntime` can drop that flag.
+
+(1.41.0) With the `rt` feature and `--cfg tokio_unstable`, `LocalRuntime` runs tasks on the current thread. Call `tokio::task::spawn_local` inside `block_on` to spawn a task that captures `!Send` state.
 
 ```rust
-#[tokio::main(flavor = "local")]
-async fn main() {
-    // Local task work.
+let runtime = tokio::runtime::LocalRuntime::new().unwrap();
+runtime.block_on(async {
+    let value = std::rc::Rc::new(42);
+    tokio::task::spawn_local(async move { assert_eq!(*value, 42) })
+        .await
+        .unwrap();
+});
+```
+
+### Unstable `build_local` takes options by value
+
+(1.46.0) With `--cfg tokio_unstable`, pass `LocalOptions` by value to `tokio::runtime::Builder::build_local`.
+
+```rust
+use tokio::runtime::{Builder, LocalOptions};
+
+let runtime = Builder::new_current_thread()
+    .build_local(LocalOptions::default())
+    .unwrap();
+```
+
+### Unwind-safe runtime handles
+
+(1.45.0) `tokio::runtime::Handle` is now `UnwindSafe`, so it can be moved into a `std::panic::catch_unwind` closure when the other captures also satisfy the unwind-safety bound.
+
+### Thread-bound runtime entry guards
+
+Starting in 1.29, `runtime::EnterGuard` is `!Send`. Drop guards on the thread that entered the runtime and in reverse order when entries are nested. Dropping them out of order panics.
+
+### Runtime names
+
+(1.51.0) Tokio runtimes can now be named so applications can identify individual instances in diagnostics.
+
+### Shorter default runtime thread name
+
+(1.50.0) The default runtime thread name now fits Linux's thread-name limit. Update log or profiler filters that match the old default.
+
+### Detecting runtime shutdown errors
+
+(1.50.0) Use `tokio::runtime::is_rt_shutdown_err(&err)` to identify an I/O error caused by the runtime shutting down.
+
+## Task sets, completion, and task-local values
+
+### Joining an entire task set
+
+(1.40.0) `set.join_all().await` consumes a `tokio::task::JoinSet` and collects outputs in completion order. A join error makes it panic and aborts the remaining tasks. Use a `join_next().await` loop to handle join errors individually.
+
+### Extending a join set
+
+(1.49.0) `tokio::task::JoinSet` implements `Extend` for spawnable futures. Call `extend` within a runtime to spawn the futures from an iterator into an existing set.
+
+```rust
+async fn run_batch() -> Vec<u32> {
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.extend((0..3).map(|n| async move { n }));
+    tasks.join_all().await
 }
 ```
 
-`tokio::runtime::LocalRuntime` becomes stable in 1.51.0, removing the unstable
-API requirement for direct local-runtime use.
+### Task destruction before join completion
 
-When using unstable construction APIs, note that
-`runtime::Builder::build_local` takes `LocalOptions` by value as of 1.46.0.
+(1.50.0) When awaiting a `JoinHandle` completes, Tokio has already dropped the task's future. This also applies when awaiting the handle after calling `abort()`.
 
-### Runtime and local-set identifiers
+### Panic messages in join errors
 
-- Task `Id` APIs become stable in 1.41.0.
-- `task::Id` implements `Ord` as of 1.48.0, allowing direct sorting and use in
-  ordered collections.
-- `runtime::id::Id` becomes stable in 1.49.0.
-- `LocalSet::id()` becomes stable in 1.49.0.
+(1.40.0) Formatting a task's `JoinError` now includes the panic message for string payloads.
 
-### Runtime names and workers
+### Must-use abort handles
 
-Tokio 1.51.0 lets a runtime carry a name and adds
-`tokio::runtime::worker_index()` for finding the current worker index. Use
-these values in diagnostics and per-worker context.
+(1.40.0) `JoinHandle::abort_handle()` now carries `#[must_use]`, so discarding its result triggers the `unused_must_use` lint.
 
-The default runtime thread name changes in 1.50.0 to fit Linux's thread-name
-limit. Set an explicit name when tests, filters, or logs depend on a stable
-value.
+### Fallible task-local access
 
-### Construction and shutdown errors
+(1.48.0) Use `LocalKey::try_get()` to clone a task-local value. It returns an access error when the value is outside its scope.
 
-- Tokio 1.50.0 adds `is_rt_shutdown_err` to distinguish errors caused by
-  runtime shutdown.
-- `runtime::Builder::event_interval(0)` panics as of 1.50.0; validate
-  configuration before passing it to the builder.
-- Tokio 1.53.0 fixes a stack overflow that could occur during runtime
-  construction.
+### Taking a task-local value back
 
-## Awaitables and task collections
+Since 1.37, the `TaskLocalFuture` returned by `LocalKey::scope` lets you recover its scoped value with `take_value`. Keep the future pinned and await it by mutable reference so you can take the value afterward.
 
-### `IntoFuture` inputs (1.39.0)
+```rust
+tokio::task_local! { static LABEL: String; }
 
-`time::timeout`, `join!`, and `select!` accept `IntoFuture` values. Custom
-awaitable types can be passed without first converting them into futures.
+async fn recover_label() -> Option<String> {
+    let scoped = LABEL.scope(String::from("worker"), async {});
+    tokio::pin!(scoped);
+    scoped.as_mut().await;
+    scoped.as_mut().take_value()
+}
+```
 
-### Join sets (1.49.0)
+### Configuring a blocking task in a join set
 
-`JoinSet<T>` implements `Extend`, so an iterator of tasks can be added with
-standard collection machinery.
+Since 1.38, code using the unstable task builder can configure a blocking task before adding it to a `JoinSet`. With `tracing` and `--cfg tokio_unstable`, use `set.build_task().name("index").spawn_blocking(build_index)?`.
 
-### Fallible task-local access (1.48.0)
+## Runtime and join macros
 
-`LocalKey::try_get()` reads task-local state without panicking when the key is
-not set in the current task.
+### `IntoFuture` support
 
-### Must-use abort handles (1.40.0)
+(1.39.0) `tokio::time::timeout`, `tokio::join!`, and `tokio::select!` now accept `IntoFuture` values directly, so callers can pass them without an explicit `.into_future()` conversion.
 
-`JoinHandle::abort_handle()` is `#[must_use]`. Retain the handle or explicitly
-discard it to avoid an unused-result warning.
+### Fixed branch order in join macros
 
-### Join completion and destruction (1.50.0)
+Since 1.46, put `biased;` before the branches in `tokio::join!` or `tokio::try_join!` to poll them in declaration order. For example, `tokio::join!(biased; shutdown(), process_messages())` polls shutdown first on each pass.
 
-A spawned task is dropped before its `JoinHandle` completes. When awaiting the
-handle returns, destructors for task-owned state have already run.
+### Unstable panic handling in runtime macros
 
-## Cooperative scheduling
+(1.39.0) The unstable `unhandled_panic` option can now be set in `#[tokio::main]` and `#[tokio::test]` to configure the runtime's response to an unhandled task panic.
 
-### Cooperative channels (1.41.0)
+### Unstable local runtime macro flavor
 
-`watch` receives and `broadcast::Receiver` participate in Tokio's cooperative
-scheduling. Loops over immediately ready channel values can no longer
-indefinitely monopolize an executor thread.
+(1.48.0) With the `rt` and `macros` features and `--cfg tokio_unstable`, set `flavor = "local"` on the runtime macro to run the annotated function on a `LocalRuntime`.
 
-### Immediate blocking-region yields (1.42.0)
+```rust
+#[tokio::main(flavor = "local")]
+async fn main() {}
+```
 
-`yield_now` is no longer deferred inside `block_in_place`; the yield takes
-effect immediately.
+### Paths in runtime macro crate overrides
 
-### Custom cooperative resources (1.44.0 and 1.47.0)
+Since 1.27, the `crate` argument to `#[tokio::main]` accepts a path to a re-export of Tokio. A crate that exposes Tokio through `compat::tokio` can use `#[tokio::main(crate = "crate::compat::tokio")]`.
 
-Tokio 1.44.0 adds `task::coop`, exposing cooperative scheduling utilities for
-custom asynchronous resources. Tokio 1.47.0 adds:
+### Clippy lint in `#[tokio::main]`
 
-- `cooperative`, which wraps a future so it consumes cooperative budget;
-- `poll_proceed`, which lets custom polling code check the task budget.
+(1.48.0-update-2) The runtime setup generated by `#[tokio::main]` now suppresses `clippy::unwrap_in_result`, so the macro can be used on a `Result`-returning entry point with that lint denied.
 
-### Budget-aware selection (1.44.0)
+## Cooperative polling and blocking regions
 
-`select!` participates in cooperative budgeting. A loop repeatedly selecting
-ready branches yields after its task budget is exhausted.
+### Stable cooperative budget consumption
 
-### Blocking restrictions in local sets (1.46.0)
+(1.39.0) `tokio::task::consume_budget().await` is available in stable builds. Use it in work loops to yield when the task exhausts its cooperative budget.
 
-Tokio disallows its in-place blocking operation while a `LocalSet` is being
-polled or dropped. Keep blocking work out of futures and destructors driven by
-the local set, or move it to `spawn_blocking`.
+### Cooperative scheduling for other futures
 
-### Blocking-pool patch floor (1.52.0)
+(1.44.0) Use `tokio::task::coop::cooperative(future).await` around a future that does its own polling without accounting for Tokio's cooperative budget. This lets a loop over frequently ready futures yield when its budget runs out.
 
-The sharded blocking queue introduced by 1.52.0 can make `spawn_blocking`
-hang. Use at least 1.52.1 on this line; it reverts the problematic queue.
+### Cooperative budget checks in custom polls
 
-### Work created by `before_park` (1.53.1)
+(1.47.0) Call `tokio::task::coop::poll_proceed(cx)` before attempting work in a custom poll. Propagate `Poll::Pending` when the budget is exhausted, and call `made_progress()` on the returned guard after making progress so that dropping the guard keeps the budget charge.
 
-Tokio 1.51.4 and 1.52.4 fix runtimes skipping the driver when a
-`before_park` callback schedules work. Select the appropriate patched line
-when the callback can make work ready.
+```rust
+use std::collections::VecDeque;
+use std::future::poll_fn;
+use std::task::{ready, Poll};
+use tokio::task::coop::poll_proceed;
 
-## Runtime metrics
+async fn pop_one<T>(queue: &mut VecDeque<T>) -> Option<T> {
+    poll_fn(|cx| {
+        let budget = ready!(poll_proceed(cx));
+        let item = queue.pop_front();
+        if item.is_some() {
+            budget.made_progress();
+        }
+        Poll::Ready(item)
+    })
+    .await
+}
+```
 
-### Unstable metrics (1.39.0)
+### Cooperative budget in `select!`
 
-The unstable metrics API adds:
+(1.44.0) `tokio::select!` can now yield before polling its branches when the task has exhausted its cooperative budget, even if a branch is ready.
 
-- `spawned_tasks_count`;
-- `worker_park_unpark_count`;
-- access to worker thread IDs.
+### Blocking restrictions during `LocalSet` polling and drop
 
-### Stable global queue depth (1.41.0)
+(1.46.0) `tokio::task::block_in_place` now panics while a `LocalSet` is being polled or dropped. Move blocking work that can run on another thread to `tokio::task::spawn_blocking`.
 
-`RuntimeMetrics::global_queue_depth` is stable and does not require unstable
-API configuration.
+### Immediate yielding in blocking regions
 
-### H2 histograms (1.41.0)
+(1.42.0) When `tokio::task::yield_now()` is polled in the blocking region of `tokio::task::block_in_place`, it wakes the polling task immediately. This lets a synchronous executor in the blocking region continue polling.
 
-Unstable runtime-metrics configuration adds an H2 histogram option for finer
-granularity and renames existing histogram APIs. Update unstable configuration
-code that used the former names.
+### Deferred wakeups in `block_in_place` on 1.44.1
 
-### Stable per-worker metrics (1.45.0)
+(1.44.0) Tokio 1.44.1 bypasses the deferred wakeup queue inside `block_in_place`, allowing an executor running inside that region to receive those wakeups immediately.
 
-These `RuntimeMetrics` methods become stable:
+### Deferred wakeups before `block_in_place`
 
-- `worker_total_busy_duration`;
-- `worker_park_count`;
-- `worker_unpark_count`.
+(1.50.0) Tokio now delivers pending deferred wakeups before entering a `block_in_place` closure.
 
-### Alive-task sampling (1.49.0)
+## Scheduler intervals, drivers, and timers
 
-`num_alive_tasks` is not strongly consistent. Concurrent task changes make a
-sample unsuitable as an exact invariant or synchronization condition.
+### Positive global queue interval
 
-### Task schedule latency (1.53.1)
+Starting in 1.38, `tokio::runtime::Builder::global_queue_interval(0)` panics. Pass a positive number of scheduler ticks between global queue checks.
 
-The runtime metrics API adds a task schedule-latency metric in 1.53.0. It lets
-instrumentation measure how long scheduled tasks wait before execution.
+### Positive runtime event intervals
 
-## Hooks, tracing, and task dumps
+(1.50.0) `tokio::runtime::Builder::event_interval(0)` now panics. Pass a positive interval when overriding the default.
 
-### Task lifecycle hooks (1.40.0)
+### I/O events per runtime tick
 
-The unstable runtime builder adds `on_task_spawn` and `on_task_terminate`
-callbacks for observing task lifecycle events.
+(2026-10-tokio-rs-tokio-release-notes) Tokio 1.54 adds `Builder::max_io_events_per_busy_tick` to limit the number of I/O events processed per tick while the scheduler is busy. Pass a positive value to the separate `Builder::max_io_events_per_tick` setting, which now panics on zero.
 
-### Task-poll callbacks and tracing (1.44.0)
+### Work scheduled by `before_park`
 
-The unstable runtime API adds callbacks immediately before and after every
-task poll. The task-tracing API is also publicly available as unstable for
-integrations that consume task-level tracing data.
+(1.50.0) The current-thread scheduler keeps running when a `Builder::before_park` callback defers a wakeup, allowing it to process the wakeup without parking first.
 
-### Spawn locations (1.46.0)
+### Driver polling after `before_park` in 1.52.4
 
-Unstable runtime metadata records where tasks are spawned. In 1.46.0,
-`TaskMeta::spawned_at` is wrong for tasks created with `tokio::spawn`; tasks
-created with `Runtime::spawn` and tracing event locations are unaffected. Use
-at least 1.46.1 when hooks consume this field.
+(1.52.0) Tokio 1.52.4 polls the runtime driver even when a `Builder::before_park` callback schedules work, so it can still service I/O and timers.
 
-### Task-dump configuration and output
+### Unstable eager driver handoff
 
-- Select the unstable `taskdump` subsystem with a Cargo feature as of 1.48.0,
-  replacing its former custom `--cfg` switch.
-- Tokio 1.52.0 adds `trace_with` for customized unstable task dumps. Its
-  callback is `FnMut()`, so it may carry mutable state.
-- Tokio 1.52.4 removes crate disambiguators from unstable task-dump output.
-  Update output parsers and snapshots that expected them.
-- Tokio 1.53.0 supports unstable task dumps on s390x.
+(1.52.0) Enable `tokio::runtime::Builder::enable_eager_driver_handoff` to hand off the I/O and timer drivers before polling tasks.
 
-### Eager driver handoff (1.52.0)
+### Paused time while blocking work runs
 
-With unstable APIs, `runtime::Builder::enable_eager_driver_handoff` hands off
-the I/O and time drivers eagerly before tasks are polled.
+Since 1.24, a running `spawn_blocking` task suppresses automatic clock advancement on a paused runtime. Finish the blocking work before relying on auto-advance to drive timers in tests.
 
-## Diagnostics and trait bounds
+### Paused time and I/O wakeups
 
-### Panic messages in join errors (1.40.0)
+(2026-10-tokio-rs-tokio-release-notes) Tokio 1.51.6 and 1.53.3 fix premature clock advancement on a paused current-thread runtime when I/O wakes a task. The fix is also in 1.54.
 
-Formatting a panicked task's `JoinError` includes the panic message. Logs and
-tests that inspect diagnostic text must account for it.
+### Unstable alternate timer resets
 
-### Unwind-safe runtime handles (1.45.0)
+(1.53.0) With the alternate timer enabled, `Sleep::reset()` keeps the timer on its original runtime. Tokio 1.53.1 also fixes a race between timer cancellation and insertion.
 
-`runtime::Handle` is unwind-safe and can satisfy unwind-safety bounds around
-panic-catching boundaries.
+## Identifiers, metrics, and tracing
 
-### Caller-aware timeouts (1.53.1)
+### Stable task identifiers
 
-`time::timeout_at` is `#[track_caller]` as of 1.53.0. Panic diagnostics point
-to the caller rather than an internal Tokio location.
+(1.41.0) Use `tokio::task::id()` inside a task and `JoinHandle::id()` from the spawning code to correlate activity for the same task. Use `tokio::task::try_id()` if the caller may be outside a task.
 
-## Unstable timer correctness (1.53.1)
+### Ordered task IDs
 
-For the unstable alternate timer:
+(1.48.0) `tokio::task::Id` now implements `Ord`, so it can be used as a key in a `BTreeMap` or stored in a `BTreeSet`.
 
-- Tokio 1.53.0 keeps a timer associated with its original runtime after
-  `Sleep::reset`;
-- Tokio 1.53.1 fixes a race between timer cancellation and insertion.
+### Stable runtime identifiers
+
+(1.49.0) `tokio::runtime::Id` is available on stable builds. Use `tokio::runtime::Handle::current().id()` inside a runtime to label logs or metrics by runtime instance.
+
+### Stable local-set identifiers
+
+(1.49.0) `tokio::task::LocalSet::id()` is available on stable builds. Use it to identify the local task set when tracing work across multiple sets.
+
+### Runtime worker index
+
+(1.51.0) Call `tokio::runtime::worker_index()` from a runtime worker to identify the worker running the current code. Use the index to correlate that work with per-worker metrics.
+
+(2026-10-tokio-rs-tokio-release-notes) Starting in Tokio 1.54, `tokio::runtime::worker_index()` is available without `--cfg tokio_unstable`.
+
+### Alive-task metric under concurrency
+
+(1.39.0) `RuntimeMetrics::num_alive_tasks()` is available in stable builds for monitoring how many tasks are still alive on a runtime.
+
+(1.49.0) Treat `RuntimeMetrics::num_alive_tasks()` as an estimate while tasks are being spawned or completed concurrently.
+
+### Stable global queue-depth metric
+
+(1.41.0) `runtime.metrics().global_queue_depth()` is now available in stable builds. It counts tasks queued in the runtime's global scheduler queue.
+
+### Stable per-worker metrics
+
+(1.45.0) `RuntimeMetrics` methods `worker_total_busy_duration(worker)`, `worker_park_count(worker)`, and `worker_unpark_count(worker)` are now available on stable builds. Pass the worker index to read that worker's cumulative busy time or park and unpark counts.
+
+### Unstable runtime metrics
+
+(1.39.0) The unstable metrics API adds `spawned_tasks_count()` for cumulative task spawns and `worker_park_unpark_count(worker)` for a worker's park and unpark count. It also exposes worker thread IDs.
+
+### Unstable poll-time histograms
+
+(1.41.0) With `--cfg tokio_unstable`, runtime poll-time histograms can use H2 buckets for finer granularity. On the 1.41 line, use 1.41.1 for the corrected bucket count.
+
+### Task scheduling latency
+
+(1.53.0) Tokio adds a task scheduling latency metric for measuring the delay between scheduling a task and polling it.
+
+### Task size in tracing
+
+(1.41.0) Task spawn traces now include the task size, which tracing subscribers can record with the other spawn fields.
+
+### Root spans for sleep and semaphore instrumentation
+
+(1.40.0) Tracing instrumentation for `Sleep` and `BatchSemaphore` now emits root spans. Look for them at the top level of the trace.
+
+## Unstable task hooks and dumps
+
+For task-dump Cargo feature and configuration requirements, see [Cargo features for unstable subsystems](compatibility.md#cargo-features-for-unstable-subsystems).
+
+### Unstable task lifecycle hooks
+
+(1.40.0) With `--cfg tokio_unstable`, use `tokio::runtime::Builder::on_task_spawn` and `on_task_terminate` to register callbacks for task creation and termination.
+
+### Unstable task poll callbacks
+
+(1.44.0) With `--cfg tokio_unstable`, use `tokio::runtime::Builder::on_before_task_poll` and `on_after_task_poll` to register callbacks around task polls, for example to measure time spent in each poll.
+
+### Unstable task spawn locations
+
+(1.46.0) With `--cfg tokio_unstable`, runtime task hooks can read the spawn site with `meta.spawn_location()` on `TaskMeta` in 1.46.0. Tokio 1.46.1 exposes the accessor as `meta.spawned_at()` and corrects the hook location for tasks launched with `tokio::spawn`.
+
+### Unstable task-hook scheduling latency
+
+(2026-10-tokio-rs-tokio-release-notes) Tokio 1.54 exposes task scheduling latency to unstable runtime task hooks.
+
+### Unstable task-dump backtraces
+
+(1.43.0) The unstable task-dump API now exposes backtrace accessors for diagnostics that inspect or format captured task backtraces.
+
+### Customizable unstable task dumps
+
+(1.52.0) The unstable task-dump API adds `trace_with` for custom task tracing. Its `impl FnMut()` argument can capture and mutate local state.
+
+### Unstable task-dump output in 1.52.4
+
+(1.52.0) Task dumps omit crate disambiguators in 1.52.4. Update text filters or snapshots that match those disambiguators.
+
+### Unstable task dumps on s390x
+
+(1.53.0) The unstable `taskdump` feature now supports `s390x`.
+
+### Unstable task dump coverage
+
+(2026-10-tokio-rs-tokio-release-notes) Tokio 1.54 skips non-idle tasks in unstable task dumps.

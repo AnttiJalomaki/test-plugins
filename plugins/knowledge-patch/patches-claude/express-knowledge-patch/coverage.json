@@ -2,9 +2,9 @@
   "patch": "express-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-07-29T04:45:54Z",
+  "built_at": "2026-12-01T00:48:38Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "5.0-migration": {
@@ -14,6 +14,16 @@
     },
     "5.0.0": {
       "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.21.0": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "5.0.1": {
+      "kind": "versioned",
       "codex": "fully-known",
       "build": "omitted"
     },
@@ -22,13 +32,56 @@
       "codex": "gaps",
       "build": "included"
     },
+    "5.1.0-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "4.22.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "5.2.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "5.2.x": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "blog": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "github-releases": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "history": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "migration-guide": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-express-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
   "retire_candidates": [
-    "5.0.0"
+    "4.21.0",
+    "5.0.1",
+    "5.1.0-update-2",
+    "5.2.x"
   ]
 }

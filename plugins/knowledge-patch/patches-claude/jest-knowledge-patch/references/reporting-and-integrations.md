@@ -1,64 +1,61 @@
 # Reporting and Integrations
 
-## Sequencers and runtime construction
+## Reporter callbacks and result data
 
-A custom `TestSequencer` receives `globalConfig` and project `contexts`. Update
-constructors and helpers to accept and use that configuration. (30-guide)
+### Test-case start timestamps — source batch 30.0.0
 
-Code that constructs Jest `Runtime` directly must provide the newly required
-`globalConfig` argument. This does not affect ordinary CLI use.
+A reporter's `onTestCaseResult` hook receives the test case's start timestamp in `testCaseResult.startedAt`.
 
-## Test-case start timestamps
+### Snapshot paths in custom reporters
 
-The `TestCaseResultObject` passed within `onTestCaseResult` contains a
-`startedAt` timestamp. Reporters and other integrations can retain the actual
-test-case start time rather than approximating it from surrounding events.
-(30.0.0)
+Failure details passed to custom reporters now include the path to an external snapshot file for external snapshot failures.
 
-## Public configuration types
+### Console logs in verbose reporter results
 
-The `jest` package exports the `GlobalConfig` and `ProjectConfig` TypeScript
-types: (30.4.0)
+Custom reporters can read buffered console output from `TestResult.console` with `verbose` enabled.
 
-```ts
-import type {GlobalConfig, ProjectConfig} from 'jest';
+### Error causes in JSON failures — source batch 30.4.0
+
+Both `jest-circus` and `jest-jasmine2` include `Error.cause` in the JSON test results' `failureMessages` output.
+
+### Structured retry and unhandled errors
+
+Reporter integrations can use `AssertionResult.retryMessages`, `Circus.RunResult.unhandledErrorsDetailed`, and `formatErrorStack` from `jest-message-util` to render nested causes and aggregate errors. The inner errors of an `AggregateError` also appear in `failureMessages`, `retryReasons`, and `unhandledErrors`.
+
+## Coverage output and thresholds
+
+### Terminal coverage with JSON test results — source batch 30.1-30.3
+
+Jest prints the terminal coverage report while writing JSON test results to the file specified by `--outputFile`.
+
+```sh
+npx jest --coverage --json --outputFile=results.json
 ```
 
-`babel-jest` exports `TransformerConfig` for integrations that type Babel
-transformer configuration. (30.1-30.3)
+### Coverage thresholds for unmatched files — source batch 30.4.0
 
-## Leak-detector heap snapshots
+Jest applies the `global` coverage threshold to files outside the configured path and glob thresholds. Each path or glob threshold applies to its matching files.
 
-`jest-leak-detector` allows callers to configure how aggressively garbage
-collection runs while generating V8 heap snapshots. Choose the aggressiveness
-appropriate to the diagnostic rather than assuming a fixed collection mode.
-(30.1-30.3)
+## Tooling APIs and source maps
 
-## Coverage reporting and output
+### Parsing CLI arguments from JavaScript — source batch 30.0.0
 
-Per-project configuration accepts `coverageReporters`, and later also accepts
-`collectCoverage` and `coverageProvider`. This allows projects in one Jest run
-to define their own collection and reporting behavior. (30.0.0; 30.4.0)
-
-When `--json` is combined with `--outputFile`, CLI coverage output remains
-visible as of 30.3. Integrations can write JSON results without losing that
-coverage output. (30.1-30.3)
-
-`babel-jest` collects coverage from `.mts` and `.cts` files. (30.4.0)
-
-## Coverage threshold interaction
-
-When global coverage thresholds are combined with glob-specific or
-path-specific thresholds, files unmatched by the specific rules are still
-checked against the global threshold. Do not assume the presence of any path
-rule exempts the remaining files. (30.4.0)
-
-## Custom runner configuration
-
-Pass custom runner options with the tuple form: (30.4.0)
+CLI integrations can import `buildArgv` from `jest-cli` to parse Jest arguments.
 
 ```js
-export default {
-  runner: ['./runner.js', {customOption: true}],
-};
+import {buildArgv} from 'jest-cli';
+
+const argv = await buildArgv(['--runInBand']);
 ```
+
+### Custom sequencer context — source batch 30-guide
+
+Jest supplies `globalConfig` and `contexts` to custom subclasses of `TestSequencer`.
+
+### Programmatic runtime construction — source batch 30-guide
+
+Pass `globalConfig` when constructing a Jest `Runtime`. The argument is required in Jest 30.
+
+### Absolute Windows paths in source maps (30.5.2) — source batch 2026-09-jest-release-notes
+
+Jest again honors absolute Windows paths in source-map `sources` entries and `sourceRoot`, so mapped locations can resolve to the original files. [Jest change #16439](https://github.com/jestjs/jest/pull/16439)

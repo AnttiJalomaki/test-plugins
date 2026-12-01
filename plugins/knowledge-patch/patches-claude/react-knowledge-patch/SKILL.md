@@ -10,218 +10,208 @@ metadata:
 
 # React Knowledge Patch
 
-Use the quick references below for implementation decisions, then open the
-linked topic file for complete constraints and edge cases.
+Load this skill for React migration and compatibility work, server rendering,
+Server Components, Activity, Effect Events, View Transitions, compiler and lint
+configuration, and platform tooling. Use the topic references for complete
+behavior, examples, and release-specific attribution.
 
-## Index
+## Reference index
 
 | Reference | Topics |
-|---|---|
-| [Activity and Effect Events](references/activity-and-effects.md) | Hidden UI, pre-rendering, hydration, DOM side effects, `useEffectEvent` |
-| [Compiler and lint](references/compiler-and-lint.md) | Compiler dependency tracking, Hooks ESLint v6, starter defaults, upgrade policy |
-| [React 19 migration](references/react-19-migration.md) | Generated IDs, CSP nonces, maintained patch levels |
-| [Security](references/security.md) | RSC request-decoding vulnerabilities, framework remediation, React Native exception |
-| [Server rendering](references/server-rendering.md) | `cacheSignal`, partial pre-rendering, resume APIs, streams, Suspense reveal batching |
-| [Tooling and platforms](references/tooling-and-platforms.md) | Performance Tracks, Fragment refs, React Native 0.82, Virtual View |
-| [View Transitions](references/view-transitions.md) | Canary activation, classes, types, shared elements, events, router integration |
+| --- | --- |
+| [React migration](references/react-19-migration.md) | Integration breaks, refs, hydration, DOM props, forms, and legacy React migration |
+| [Security](references/security.md) | RSC vulnerabilities, framework upgrades, Native patch scope, and Trusted Types |
+| [Compiler and lint](references/compiler-and-lint.md) | ESLint presets, compiler diagnostics, setup, dependencies, and upgrade pins |
+| [Activity and Effects](references/activity-and-effects.md) | Hidden UI, pre-rendering, hydration, Effect Events, Strict Mode, and suspended reads |
+| [Server rendering](references/server-rendering.md) | Cache cancellation, prerender/resume, streaming, resources, CSP, and RSC integrations |
+| [View Transitions](references/view-transitions.md) | Availability, activation, boundaries, pairing, classes, cleanup, and navigation |
+| [Tooling and platforms](references/tooling-and-platforms.md) | Performance tracks, renderer diagnostics, React Native, legacy JSX tools, and archives |
 
-## Critical: patch RSC deployments
+## Breaking changes and upgrade requirements
 
-Applications with an RSC-capable framework, bundler, or plugin can be
-vulnerable even if application code declares no Server Functions. Update
-React, React DOM, and the installed RSC transport together:
+### RSC security patches
 
-```sh
-npm install react@latest react-dom@latest \
-  react-server-dom-webpack@latest
-```
+Audit server deployments with RSC support even when the app defines no Server
+Functions or a framework supplies the affected package. Upgrade the installed
+integration to a current patched release even if the hosting provider has
+applied a mitigation. The updated guidance covers denial of service and source
+exposure as well as the original remote code execution vulnerability.
 
-Substitute the installed `react-server-dom-*` transport. Also update the
-framework or RSC plugin that integrates it. Initial remote-code-execution
-fixes were followed by denial-of-service and source-exposure fixes, so target
-the latest patched release rather than an initial fixed version. Hosting
-mitigations are not a substitute.
+A standalone React Native app without `react-dom` can keep its pinned `react`.
+In a React Native monorepo, patch only installed affected `react-server-dom-*`
+packages to preserve React Native's version pairing. See the security reference
+for affected versions and the framework-specific upgrade paths.
 
-Client-only applications with no RSC-capable integration are unaffected.
-React Native monorepos have narrower remediation rules; read
-[Security](references/security.md) before changing their React versions.
+### Server Action data and private entry points
 
-## Breaking configuration and output changes
+React 19.0.6, 19.1.7, and 19.2.6 can drop entries from Server Action `FormData`;
+the respective fixes are 19.0.7, 19.1.8, and 19.2.7.
 
-### Hooks ESLint v6
+React 19.1.3 and 19.2.2 remove `react-server-dom-webpack/*.unbundled` imports
+and move the implementation to private `react-server-dom-unbundled`. Use the
+supported entry point for the integration's bundler and runtime.
 
-The `recommended` preset is now an ESLint flat-config preset. Existing
-eslintrc projects must select the legacy preset explicitly:
+### Containers, custom renderers, and test builds
 
-```yaml
-extends:
-  - plugin:react-hooks/recommended-legacy
-```
+React DOM 19.1 removes HTML comment containers. Give integrations mounting at
+comment markers an element container at that location. React DOM warns when a
+React-owned node containing text is used as a container; use a dedicated empty
+element.
 
-Remove `eslint-plugin-react-compiler`; compiler linting lives in
-`eslint-plugin-react-hooks@latest` and does not require the compiler package
-to be installed.
+React 19.2 reorders positional parameters after the `on*` callbacks in
+`react-reconciler`'s `createContainer` and `createHydrationContainer`; check both
+call sites. React 19.1 removes `act` from production exports, so use a development
+build for test code importing it.
 
-### Generated IDs
+### Lint presets and compiler upgrades
 
-The default `useId` prefix is now `_r_`. It replaces the earlier `:r:` and
-`«r»` forms, making IDs valid as `view-transition-name` values and XML 1.0
-names. Update snapshots or logic that exposes generated IDs; do not depend on
-the exact generated text.
+Hooks ESLint v6 uses flat config for `recommended`. Existing eslintrc projects
+can retain the legacy configuration with `recommended-legacy`:
 
-### React Native 0.82
-
-React Native 0.82 supports only the New Architecture. An application
-upgrading to it cannot retain the legacy architecture. Hermes V1 support is
-experimental, not a stable runtime recommendation.
-
-## Activity: preserve and prepare hidden UI
-
-Use `<Activity>` when hidden content should retain component and DOM state or
-prepare a likely navigation target:
-
-```jsx
-<Activity mode={activeTab === "posts" ? "visible" : "hidden"}>
-  <Posts />
-</Activity>
-```
-
-Initially hidden children render at low priority without mounting Effects.
-They can warm Suspense-enabled data, `lazy` code, or a cached Promise consumed
-with `use`; fetching initiated inside an Effect does not run. Effects are
-cleaned up while hidden and recreated on reveal.
-
-During SSR, an initially hidden Activity is omitted from the response and
-client-rendered while visible content hydrates. A visible Activity stays in
-the HTML and forms a selective-hydration boundary, which can isolate slow
-hydration even if it never becomes hidden.
-
-Hidden content uses `display: none` and retains its DOM. Browser-owned
-behavior from `<video>`, `<audio>`, or `<iframe>` can continue after Effect
-cleanup, so cleanup must explicitly stop that behavior.
-
-## Effect Events: latest values without dependencies
-
-`useEffectEvent` callbacks read the latest committed props and state without
-adding those values to an Effect dependency list:
-
-```jsx
-const onConnected = useEffectEvent(() => {
-  showNotification("Connected", theme);
-});
-
-useEffect(() => {
-  const connection = connect(roomId, onConnected);
-  return () => connection.disconnect();
-}, [roomId]);
-```
-
-The callback intentionally changes identity on every render. Do not place it
-in a dependency array, call it during render or from an ordinary event
-handler, or pass it to another component or Hook. Call it only from an Effect
-or another Effect Event local to the same component.
-
-## Partial pre-rendering
-
-`prerender` can return a cacheable or immediately served `prelude` plus
-reusable `postponed` state. Persist that state and resume the same tree later:
-
-```jsx
-import { resume } from "react-dom/server";
-import { prerender } from "react-dom/static";
-
-const controller = new AbortController();
-const { prelude, postponed } = await prerender(<App />, {
-  signal: controller.signal,
-});
-
-await savePostponedState(postponed);
-const stream = await resume(
-  <App />,
-  await getPostponedState(request),
-);
-```
-
-Choose the continuation by output target:
-
-| Goal | Web Stream | Node stream |
-|---|---|---|
-| Resume dynamic output | `resume` | `resumeToPipeableStream` |
-| Finish as static HTML | `resumeAndPrerender` | `resumeAndPrerenderToNodeStream` |
-
-Prefer Node-stream variants on Node because they are faster. Web Streams do
-not provide compression by default.
-
-## Cancel work at the RSC cache boundary
-
-`cacheSignal()` is RSC-only. It returns a signal that aborts when the
-surrounding `cache()` lifetime ends because rendering completed, aborted, or
-failed:
-
-```jsx
-import { cache, cacheSignal } from "react";
-
-const dedupedFetch = cache(fetch);
-
-async function Component() {
-  await dedupedFetch(url, { signal: cacheSignal() });
-  return null;
+```json
+{
+  "extends": ["plugin:react-hooks/recommended-legacy"]
 }
 ```
 
-Pass the signal to cancellable work so a result that can no longer enter the
-cache stops consuming resources.
+Replace `eslint-plugin-react-compiler` with an updated
+`eslint-plugin-react-hooks`. Its `recommended` and `recommended-latest` presets
+include compiler diagnostics and can run without `babel-plugin-react-compiler`.
 
-## Adopt the compiler deliberately
-
-Compiler 1.0 tracks optional-chain accesses and indexed reads directly:
-
-```jsx
-const selectedName = users[selected]?.profile?.name;
-```
-
-New Expo projects on SDK 54 or newer enable the compiler by default. Vite and
-Next.js expose compiler-enabled starter choices instead. Compiler releases
-can change memoization boundaries and reveal latent Rules-of-React violations
-through changed Effect dependency behavior. Without strong end-to-end
-coverage, pin an exact version and test upgrades manually:
+A compiler upgrade can change memoized value identity and when dependent Effects
+run. If test coverage is limited, pin an exact version and check the app when
+upgrading manually:
 
 ```sh
 npm install --save-dev --save-exact babel-plugin-react-compiler@1.0.0
 ```
 
-## View Transitions are Canary and DOM-only
+### Native architecture and legacy migrations
 
-React owns `document.startViewTransition()`. A synchronous `setState` does not
-activate a `<ViewTransition>` boundary; use a Transition-driven update,
-`useDeferredValue`, or a Suspense reveal:
+Migrate apps on the Legacy Architecture before upgrading to React Native 0.82,
+which runs exclusively on the New Architecture.
 
-```jsx
-<ViewTransition enter="slide-in" exit="slide-out">
-  {show && <Panel />}
-</ViewTransition>
+For legacy React migrations, the migration reference covers removed top-level
+React DOM aliases, `react/addons`, `cloneWithProps`, DOM ref properties, and
+`getDOMNode()`, plus changes to DOM output, children, state, and events. The
+tooling reference covers deprecated `react-tools` and `JSXTransformer.js`, Babel
+transforms, JSX parsing, source maps, and ES3 targeting.
 
-startTransition(() => setShow(value => !value));
+## Activity and Effect Events
+
+An initially hidden `<Activity>` can pre-render lazy components and warm
+Suspense-enabled data on the client. Fetches started in Effects wait until the
+boundary is visible. Server HTML omits hidden boundary children; an always-visible
+Activity lets React hydrate its children separately and prioritize them when a
+user interacts.
+
+Hidden bare text produces no DOM output. Retained DOM such as `<video>` can
+continue playing while hidden; use a layout Effect cleanup when playback needs
+to stop as the UI hides.
+
+`useEffectEvent` returns a new function identity on every render; omit it from
+dependency arrays. Keep calls local to the defining component or custom Hook,
+inside `useEffect`, `useLayoutEffect`, `useInsertionEffect`, or another Effect
+Event. An Effect can register a listener that calls the event later and reads
+the latest committed values.
+
+For Activity portal, metadata, and error behavior, Strict Mode Effect replay,
+independent transitions, and conditional `use()` warnings, see the Activity and
+Effects reference.
+
+## Server rendering and cache lifetimes
+
+### Cancel cached work and resume deferred content
+
+`cacheSignal()` aborts when Server Components rendering finishes successfully,
+is aborted, or fails, letting cached work release resources when the render
+stops using them:
+
+```js
+import { cache, cacheSignal } from "react";
+
+export const loadData = cache(async (url) => {
+  const response = await fetch(url, { signal: cacheSignal() });
+  return response.json();
+});
 ```
 
-React classifies activation as `enter`, `exit`, `update`, or `share`. Shared
-elements require matching, unique `name` values across removed and inserted
-trees. Type-specific classes use `addTransitionType`; imperative event
-handlers must return cleanup that cancels interrupted animation work.
+Pass an abort signal to `prerender` to capture `prelude` and any `postponed` state.
+Serve the prelude as the shell, then pass the same tree and saved state to
+`resume` to stream deferred content. The server rendering reference includes
+the Web Streams and Node stream variants.
 
-Routers must unblock a pending Navigation in `useLayoutEffect`; waiting for
-`useEffect` deadlocks transition measurement. Animating browser back
-navigation requires the Navigation API because legacy `popstate` transitions
-must finish synchronously and are skipped.
+Node.js supports `renderToReadableStream` and `prerender` alongside Web Stream
+resume APIs. Configure compression explicitly when serving compressed Web
+Stream responses. `progressiveChunkSize` specifies streaming chunk size in bytes.
 
-## Diagnose rendering performance
+### Resources and hydration
 
-Chrome DevTools performance profiles now receive React Scheduler and
-Components tracks. Use them to correlate update priorities and scheduling
-delays with component render, mount, and Effect work before adding custom
-instrumentation.
+React groups stylesheet links in `<head>` by `precedence`, ordering groups by
+first appearance. It waits for external stylesheets before revealing dependent
+content, including stylesheets discovered after server streaming starts.
 
-Streaming SSR may briefly hold completed Suspense boundaries so nearby
-boundaries reveal together. React abandons the delay when it could harm
-metrics such as the 2.5-second LCP threshold, so never depend on every
-boundary being batched.
+External async scripts are emitted in `<head>` during server rendering even
+when declared in `<body>`; repeated declarations of the same script load and
+execute it once. Hoistable `<style>` elements accept a CSP `nonce`.
+
+React briefly batches nearby server-rendered Suspense reveals and can reveal
+immediately as page load approaches the 2.5-second Largest Contentful Paint
+threshold. If a dehydrated Suspense boundary suspends again, its server-rendered
+content is hidden until the boundary resolves.
+
+### Browser handoff and server integrations
+
+Call `use(browser())` inside `<Suspense>` to render its fallback on the server
+and run the gated component in the browser. The handoff is intentional;
+`react-dom/server` provides optional `onBrowserBailout` observation. See the
+server rendering reference for attribution and the complete example.
+
+The reference also covers `onHeaders`, bootstrap integrity and nonces, error
+metadata, shell-error handling, Bun exports, client context providers, partial
+Flight streams, error transport, and experimental RSC prerendering.
+
+## View Transitions
+
+React 19.3.0 makes `<ViewTransition>` and `addTransitionType` stable. The View
+Transitions reference also retains the Canary and Experimental guidance, which
+describes the following behavior.
+
+Eligible commits come from `startTransition`, `useDeferredValue`, or a Suspense
+reveal. An urgent update alone leaves the boundary inactive; `flushSync` during
+the transition can make React skip the animation.
+
+Place boundaries above the first DOM node of inserted or removed subtrees for
+enter and exit. For list reorders, preserve stable keys and place boundaries
+above item DOM wrappers. A boundary outside Suspense treats a reveal as an
+update; separate fallback and content boundaries give exit and enter.
+
+Shared elements need the same `name` in one replacement commit, unique among
+mounted boundaries across the app. A separating Suspense fallback or either
+side being outside the viewport prevents pairing.
+
+Animation props accept `"auto"`, `"none"`, classes, or maps keyed by strings
+registered with `addTransitionType`, with an inner `default` for unmatched
+types. Events receive `(instance, types)` and can return animation cleanup.
+
+Release navigation waiting on React in `useLayoutEffect`. React skips legacy
+`popstate` animations; use the Navigation API for animated back navigation.
+
+## DOM compatibility, compiler setup, and profiling
+
+Custom element server props emit strings, numbers, and `true` as attributes,
+omitting `false`, objects, symbols, and functions. Client rendering assigns a prop
+to the custom element's property if it exists and otherwise uses an attribute.
+
+Callback refs for class instances and `useImperativeHandle` handles can return
+cleanup that React runs on unmount. React 19.3.0 makes refs on explicit
+`<Fragment>` elements stable; the migration reference also covers Canary usage.
+
+New Expo SDK 54 and later apps scaffolded with `create-expo-app` enable React
+Compiler by default. With `create-vite` or `create-next-app`, select a
+compiler-enabled template. React Compiler 1.0 can track `item?.label` and
+`items[index]` as memoization dependencies.
+
+In Chrome DevTools' Performance panel, the Scheduler track distinguishes an
+update waiting on another priority's work from React waiting for paint. A
+`Blocked` entry in Components means rendering yielded to work outside React.

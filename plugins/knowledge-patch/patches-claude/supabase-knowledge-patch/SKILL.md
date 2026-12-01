@@ -10,149 +10,194 @@ metadata:
 
 # Supabase Knowledge Patch
 
-Use this skill for current Supabase implementation, migration, administration, and troubleshooting work. It covers hosted, local CLI, and Docker self-hosted behavior across Auth, Database, Data API, Edge Functions, Realtime, Storage, branching, queues, integrations, and platform controls.
-
-Choose the reference that matches the task before proposing code or operational steps. Keep hosted, local, and self-hosted contracts distinct, and preserve alpha, beta, feature-preview, and plan restrictions stated in the references.
-
-## Working method
-
-1. Identify whether the target is hosted Supabase, the local CLI stack, or Docker self-hosting.
-2. Read the relevant topic reference; read more than one when a workflow crosses service boundaries.
-3. Check the breaking changes and deprecations below before using a familiar API or migration path.
-4. Preserve exact option names, defaults, limits, security boundaries, and lifecycle conditions from the references.
-5. Do not infer a replacement, guarantee, or hosted/self-hosted equivalence that the references do not state.
+Load this skill when implementing, upgrading, or troubleshooting Supabase
+applications, hosted projects, local development stacks, or self-hosted services.
+Use the topic references for complete configuration, examples, limits, and
+product-specific behavior. The quick reference starts with compatibility changes.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Authentication, OAuth, Hooks, and Keys](references/auth-and-keys.md) | Auth flows, identity providers, hooks, signing keys, passkeys, MFA, and API-key lifecycle |
-| [Clients, Developer Tools, and MCP](references/clients-tools-and-mcp.md) | JavaScript client compatibility, project starters, hosted and local MCP, and server SDKs |
-| [Cron, Queues, and Platform Integrations](references/cron-queues-and-integrations.md) | Scheduled jobs, queue delivery, Management API workflows, ETL, and marketplaces |
-| [Database and Data API](references/database-and-data-api.md) | Connections, Postgres settings, extensions, migrations, replication, PostgREST, GraphQL, and types |
-| [Edge Functions](references/edge-functions.md) | Dependencies, invocation, filesystems, deployment, quotas, regions, WebSockets, and metrics |
-| [Local Development, CLI, Branching, and Deployment](references/local-cli-and-branching.md) | Local configuration, migrations, seeds, CLI compatibility, previews, and GitHub deployment |
-| [Platform Administration and Security](references/platform-administration-and-security.md) | Roles, billing, backups, networking, project lifecycle, observability, and compliance |
-| [Realtime](references/realtime.md) | Channels, authorization, Broadcast, Presence, Postgres Changes, protocol behavior, and limits |
-| [Self-hosting](references/self-hosting.md) | Docker configuration, key rotation, Auth, Functions, proxying, Storage, MCP, and restores |
-| [Storage, AI, and Vectors](references/storage-ai-and-vectors.md) | Uploads, S3, Analytics and Vector buckets, embeddings, CDN behavior, and encryption |
+| [Authentication, OAuth, Hooks, and Keys](references/auth-and-keys.md) | API keys, JWT signing, SSR, OAuth server and providers, passkeys, MFA, SAML, hooks, email |
+| [Clients, Developer Tools, and MCP](references/clients-tools-and-mcp.md) | Query types, SDK behavior, framework setup, SQL tools, MCP authentication and tool scope |
+| [Cron, Queues, and Platform Integrations](references/cron-queues-and-integrations.md) | Scheduling, queue RPCs, BigQuery pipelines, Management API, Marketplace, wrappers |
+| [Database and Data API](references/database-and-data-api.md) | Grants, RLS, schemas, pooling, request hooks, errors, extensions, upgrades, query tools |
+| [Edge Functions](references/edge-functions.md) | JWT checks, CORS, deployment, regions, background work, runtime limits, filesystems |
+| [Local Development, CLI, Branching, and Deployment](references/local-cli-and-branching.md) | CLI migration, config, schemas, tests, stacks, seeds, preview and production deployment |
+| [Platform Administration and Security](references/platform-administration-and-security.md) | Organizations, backups, networking, replicas, disks, audit logs, security and compliance |
+| [Realtime](references/realtime.md) | Policies, token refresh, Broadcast persistence and replay, Postgres Changes, Presence, protocol, limits |
+| [Self-hosting](references/self-hosting.md) | Docker upgrades, secrets, asymmetric keys, proxies, Auth, Storage, migration, service configuration |
+| [Storage, AI, and Vectors](references/storage-ai-and-vectors.md) | Object APIs, S3, TUS, CDN, Iceberg, vector buckets, embeddings, Python collections, permissions |
 
-## Breaking changes and migration traps
+## Breaking changes and deprecations
 
-- Supabase JavaScript libraries from 2.79.0 require Node.js 20 and native `fetch`; 2.78.0 is the last Node.js 18-compatible release.
-- The npm-distributed CLI also requires Node.js 20 and does not support global npm installation.
-- A joined Realtime channel rejects new `postgres_changes` listeners; register every binding before `subscribe()`.
-- Passing an async callback directly to `onAuthStateChange` is deprecated.
-- New projects disable Postgres Changes until the relevant tables are enabled in Realtime replication.
-- New projects require explicit grants before PostgREST or GraphQL can expose new `public` tables, and `pg_graphql` is opt-in.
-- Explicit extension versions in `CREATE EXTENSION` or `ALTER EXTENSION` are ignored from August 5; the default version is installed with a warning.
-- The `realtime` schema is protected from object creation, alteration, and deletion; existing `realtime.messages` RLS policies still work.
-- Do not begin new `pgsodium` or Transparent Column Encryption deployments; Vault remains available.
-- Before a Postgres 17 upgrade, migrate TimescaleDB hypertables and drop deprecated `pgjwt`.
-- New Storage ownership uses `owner_id`; the older `owner` field is deprecated, and ownership itself does not grant access.
-- Self-hosted Docker upgrades require matching Compose and mounted-configuration migrations, not image-tag changes alone.
-- `supabase migration squash` is schema-only and omits all DML, including cron jobs, Storage buckets, and Vault secrets.
-- Preview branches remember applied migrations and run their seed only at creation; recreating a preview reruns both and discards branch-local data.
-- Custom-domain activation immediately changes OAuth callback URLs and the SAML entity ID.
-- Opaque API keys are not bearer JWTs; Edge Functions using them need disabled built-in JWT verification plus explicit `apikey` validation.
+### CLI targets and hosted writes
 
-## Auth and keys quick reference
+In CLI v3, `db push`/`pull`/`dump`, `migration fetch`/`list`/`repair`/`squash`,
+`inspect db`, `inspect report`, `gen types`, and `storage ls`/`cp`/`mv`/`rm`
+default to local. Use `--remote` for the linked project or `SUPABASE_PROJECT_ID`,
+or `--remote=<value>` for a project ref, linked branch name, or Postgres URL.
+Migrate `--linked`, `--project-ref`, `--db-url`, and `gen types --project-id`
+to `--remote`; deprecated flags conflict with `--remote=<value>`.
 
-- A publishable key selects `anon` unless a user JWT selects `authenticated`; a secret key selects `service_role`, bypasses RLS, stays server-side, and is rejected in browsers.
-- Hosted opaque keys can rotate independently while legacy JWT keys remain active. Self-hosted deployments support only one opaque key per role.
-- The OAuth scopes `openid`, `email`, `profile`, and `phone` control identity fields, not database authorization; use RLS for database access.
-- OAuth access tokens carry `client_id`, while direct user sessions do not.
-- Asymmetric signing-key migration uses a standby, rotation, and later explicit revocation; move direct legacy-secret verification to `getClaims()` or JWKS before switching.
-- External JWKS verifiers should allow roughly twenty minutes for edge and client cache propagation; Supabase services honor revocation immediately.
-- Clerk, Firebase Auth, Auth0, Amazon Cognito, and WorkOS tokens need an asymmetric signature, a `kid`, and `role: "authenticated"` to avoid falling back to `anon`.
-- HTTP Auth Hooks use Standard Webhooks signatures, not JWT verification, and retry only `429` or `503` responses with a nonempty `retry-after`, within the stated budget.
-- With Secure Email Change and a Send Email Hook, send both messages and preserve the documented reversed token/hash pairing.
-- SAML identities do not automatically link by email; reference application data by user UUID.
-- Auth supports passkey authentication and administration, AWS KMS-backed RS256 signing keys, zero-downtime SAML SP key rotation, and per-provider custom OAuth claim allowlists.
-- For server-side Next.js authorization with `@supabase/ssr`, call `getClaims()` in root `proxy.ts` and copy refreshed cookies into the request and response; do not authorize from `getSession()`.
+Hosted writes prompt for confirmation. Pass `--yes` for unattended or structured
+output; piped input and `.env` values for `SUPABASE_YES` cannot confirm them.
+The prompt normally defaults to No; `bootstrap` and creation of projects,
+branches, organizations, and domains default to Yes.
 
-## Database and Data API quick reference
+```sh
+supabase db push --remote --yes
+```
 
-- Data API requests use nearest-read-replica routing by default on load-balancer endpoints.
-- Paid projects can choose direct connections, shared Supavisor, or a database-co-located dedicated PgBouncer pooler.
-- Supavisor and dedicated PgBouncer each receive the configured pool-size budget independently.
-- Dashboard and client statement timeouts top out at 60 seconds; role changes used by PostgREST need a config reload.
-- `.explain()` is opt-in because query plans expose database structure; protect plan media types from untrusted production callers.
-- HypoPG index creation and `EXPLAIN` must execute in one connection.
-- `pg_net` starts requests only after commit; its POST body is JSON and PATCH/PUT are unsupported.
-- Foreign tables from Wrappers do not enforce RLS; keep them in an unexposed schema and expose only deliberately secured functions.
-- A Data API pre-request function can inspect request settings and raise SQLSTATE `PGRST` to control response status, headers, and body.
-- Data API error logs split database failures into `postgres_logs` and API failures into `edge_logs`; PostgREST codes appear in logs only on version 14 or later.
-- Python database types generated by CLI 2.66.0 or later use Pydantic row models and `TypedDict` insert/update payloads.
-- Managed replication targets BigQuery and requires source primary keys. Restart after publication changes; downstream consumers must deduplicate when exactly-once behavior matters.
+Use `db pull --declarative` for the removed `db pull --use-pg-delta` or
+`db pull --experimental` flags. Rename `[inbucket]` to `[local_smtp]` and
+`INBUCKET_URL` to `MAILPIT_URL`. See the CLI reference for the complete removals,
+remote configuration, password rules, and maintenance-channel commands.
 
-## Edge Functions quick reference
+### Auth access and recovery behavior
 
-- Keep a separate `deno.json` and, when needed, `.npmrc` beside each deployed function; colocated `deno.json` wins over a legacy import map.
-- Publishable keys are not injected automatically; store one under an `SB_` secret name because `SUPABASE_` is reserved.
-- Mounted S3-compatible buckets appear under `/s3/<bucket>`; `/tmp` is invocation-scoped and limited by plan.
-- In request handlers and callbacks, use asynchronous filesystem calls; synchronous Deno and Node calls are blocklisted there.
-- Static bundled files require CLI 2.7.0 or later and Docker-based bundling, not `--use-api`.
-- A pinned region does not fail over during an outage; inspect `x-sb-edge-region` or `SB_REGION` to confirm placement.
-- Hosted workers have explicit memory, CPU, response-idle, wall-clock, bundle, log, and secret ceilings detailed in the reference.
-- Resource termination returns status `546` with `WORKER_LIMIT`.
-- Browser WebSockets require handler-level token validation when gateway JWT verification is disabled, and connections end at the worker wall-clock limit.
+Auth v2.198.0 limits OAuth-server access tokens to OAuth endpoints and read-only
+user access. Switch OAuth clients to `GET /oauth/userinfo`; `GET /user`, including
+`auth.getUser()`, is only temporarily allowed for compatibility. Account-changing
+endpoints reject these tokens with HTTP 403 and `no_authorization`.
+Perform account changes from a backend with a normal user session or service-role
+credentials where the endpoint supports them.
 
-## Realtime quick reference
+In Auth v2.198.0, verifying a password recovery link or OTP clears the old password.
+Prompt the user to set a new password from the recovery session. Legacy sessions
+whose `aal` is null are invalidated, and affected users must sign in again.
+Password minimum length and passkey `friendly_name` length use Unicode code points.
 
-- Private Broadcast and Presence require `private: true`, disabled public access, and `realtime.messages` RLS; `SELECT` receives and `INSERT` sends or tracks.
-- Those channel policies are cached at join and refreshed by a new access-token message; they do not govern Postgres Changes.
-- `realtime.broadcast_changes()` can publish trigger-formatted row changes to record-specific private topics.
-- `REPLICA IDENTITY FULL` exposes old values, but RLS delete payloads still retain only primary keys; delete events cannot be filtered.
-- Oversized Postgres Changes payloads retain only fields whose individual values are at most 64 bytes.
-- Realtime settings changes disconnect all clients.
-- Custom-JWT channels retain their token across resubscription and no longer require `setAuth()`.
-- Self-hosted authorization deployments should use Realtime 2.112.10 or later for the `apply_rls` role-leak fix.
+In supabase-js v2.119.0, a server logout error from
+`auth.signOut({ scope: 'global' })` leaves the local session active.
+`auth.admin.deleteUser()` no longer produces a placeholder `User` for an empty
+response; check the returned `error` to determine success.
 
-## Storage, AI, and vectors quick reference
+### API exposure and key migration
 
-- Analytics buckets are private-alpha Iceberg warehouses with separate catalog and S3 data credentials.
-- Vector index dimension, metric, and data type are immutable; current indexes use `float32`, up to 4,096 dimensions, and the documented distance choices.
-- Use 500 vectors as the conservative write batch while the alpha examples and limit table disagree.
-- Generated S3 keys bypass RLS; an RLS-scoped client instead uses project reference, anon key, and user JWT as session credentials.
-- Supabase S3 does not support versioning, lifecycle configuration, bucket CORS configuration, ACLs, object locking, or server-side-encryption controls.
-- Large TUS uploads use `/storage/v1/upload/resumable` and should use the direct Storage hostname with chunks of exactly `6 * 1024 * 1024` bytes.
-- Cross-bucket copy and move are limited to 5 GB and require the documented source/destination privileges.
-- `NoSuchBucket` or `NoSuchKey` may mean RLS hid an existing resource; lock, timeout, and throttle failures use `423`, `504`, and `503`.
-- Smart CDN invalidation can take up to 60 seconds and does not clear browser caches.
-- Queue-backed embedding workers delete only successful jobs and let failed or interrupted jobs become visible for retry.
-- `Supabase.ai.Session` currently supports only `gte-small`; keep it at module scope and use mean pooling plus normalization for dot-product sentence embeddings.
+New projects default to explicit grants for new `public` tables. Grant the API
+role the operations it needs, and enable RLS explicitly for SQL-created tables.
+New projects must enable `pg_graphql` explicitly. Fetch the Data API OpenAPI schema
+from server-side code with a secret key or legacy `service_role` key;
+the `anon` key receives `Access to schema is forbidden`.
 
-## Local development, branching, and self-hosting quick reference
+Send opaque publishable or secret keys in `apikey` and the signed-in user's JWT
+in `Authorization: Bearer ...`. Secret-key requests use `service_role` and bypass
+RLS; browsers sending secret keys receive HTTP 401. Legacy keys can remain active
+during migration. Check last-used indicators before disabling them.
 
-- `supabase config push` applies local `config.toml` to a linked hosted project.
-- Declarative schema diffs omit DML and several object classes; keep those changes in explicit versioned migrations.
-- Local Auth templates use relative `content_path` files and a restart; hosted templates require hosted project configuration.
-- Seed path globs are lexically sorted and deduplicated, making multi-file seed order deterministic.
-- `supabase test db` rolls each pgTAP file back; `supabase db lint` needs `--fail-on` to fail CI on findings.
-- Persistent branch configuration lives below `[remotes.<name>]` and applies only when the branch exists and its project ID matches.
-- Git-backed preview secrets use dotenvx encryption; literal `encrypted:` values work only in designated secret fields.
-- GitHub production deployment applies migrations, Edge Functions, and declared Storage buckets, but ignores API settings, Auth settings, and seeds by default.
-- Self-hosted opaque and ES256 keys must be enabled together across Auth, Realtime, and Storage; changing `JWT_SECRET` also requires regenerating JWKS.
-- Rotating only opaque self-hosted API keys preserves sessions; replacing the EC P-256 pair invalidates ES256 sessions.
-- Self-hosted Auth template settings must be reachable HTTP URLs, not mounted file paths.
-- The self-hosted MCP route is default-deny and has no OAuth 2.1; restrict it by IP and tunnel access rather than exposing it publicly.
-- Self-hosted Functions share `volumes/functions`, require a service restart for code changes, and use internal `SUPABASE_URL` for service calls.
-- Storage object migration must use S3-to-S3 transfer; copying into `volumes/storage` does not rebuild metadata.
+For an opaque key with an Edge Function's legacy gateway JWT check, deploy with
+`--no-verify-jwt` and implement authorization in the function. This also skips the
+gateway's `apikey` check. Validate bearer tokens with `auth.getClaims(token)` in
+the handler before using their claims.
 
-## Cron, queues, integrations, and platform controls
+### Database, Realtime, and Storage compatibility
 
-- Scheduling the same case-sensitive cron name replaces the job; unscheduling leaves run history, while disabling `pg_cron` deletes all jobs.
-- Client queue access is opt-in through `pgmq_public`; keep raw `pgmq` private and add RLS plus operation-specific grants to every exposed queue table.
-- `read_with_poll()` waits for work and leases messages; `pop()` deletes on read and is at-most-once if processing fails.
-- `detach_archive()` preserves an archive across extension removal without stopping later archive writes while the extension remains installed.
-- Management API OAuth apps configure scopes on the app, not in the authorization request; users must reauthorize after scope changes.
-- Poll project health until the required service is `ACTIVE_HEALTHY` before post-provision configuration.
-- Management API database migrations are transactional; restore-point undo does not restore configuration, secrets, stored objects, or deployed Functions.
-- Branch merge through the Management API promotes only database changes and deployed Edge Functions.
-- Supabase Pipelines is a public alpha on paid plans.
-- Developer and Read-Only role names do not imply secret isolation; consult the platform reference before delegating organization access.
-- Physical backups omit custom-role passwords and Storage objects; non-Realtime subscriptions and replication slots must be dropped and recreated for restore.
-- Network restrictions cover direct and pooled database routes, not HTTPS APIs, and direct database access from Edge Functions remains blocked.
-- Platform Audit Logs cover dashboard and Platform API member actions, not project Auth events.
-- High Compliance projects require the HIPAA prerequisites, continuous Security Advisor checks, PITR, at least Small compute, SSL enforcement, and network restrictions.
+Explicit versions in `CREATE EXTENSION` or `ALTER EXTENSION` emit a warning and
+select the default version. Before a hosted Postgres 17 upgrade, drop `pgjwt`,
+`plv8`, and `timescaledb`; migrate TimescaleDB hypertables to native partitions first.
+The planned `pgsodium` deprecation concerns direct usage; existing Vault callers
+can continue using the Vault SQL API.
+
+Creating, altering, or dropping objects in the `realtime` schema fails with a
+permission error; existing RLS policies on `realtime.messages` still apply.
+From Realtime v2.151.4, invalid persistence TTLs return `persistence_invalid_ttl`;
+update checks for `invalid_persist_ttl`.
+
+Use `storage.objects.owner_id` for ownership checks; `owner` is deprecated.
+Dashboard-created and service-key-created objects have an unset owner.
+In supabase-js v2.119.0, check `error` from `storage.from(bucket).exists(path)`
+before treating `data` as an existence result: invalid JWTs and missing buckets
+are distinguished from missing objects.
+
+## Authentication and authorization quick reference
+
+The OAuth 2.1 server is beta. Preserve the consent request's `authorization_id`
+through sign-in, read details with `auth.oauth.getAuthorizationDetails(id)`, and
+redirect to the `redirect_to` returned by approval or denial. OAuth scopes govern
+ID token and UserInfo claims; access tokens inherit the user's data permissions.
+Use `auth.jwt()->>'client_id'` in RLS to restrict OAuth client access, with a
+restrictive policy when permissive policies already grant access.
+
+Use `auth.getClaims()` for SSR access-token verification and `auth.getUser()` when
+the decision needs current server-side session state. With `@supabase/ssr` 0.10.0,
+forward `Cache-Control`, `Expires`, and `Pragma` from the second `cookies.setAll`
+argument on the same response as the refreshed cookies.
+
+Before rotating JWT signing keys, update legacy-secret verification and refresh
+custom JWKS consumers. Previous keys stay trusted until revocation. Allow for JWT
+expiry and JWKS caches: 10 minutes at the edge and potentially 10 more in the client.
+Revoking the legacy secret requires migrating API keys and disabling legacy keys.
+
+## Functions and Realtime quick reference
+
+Import SDK `corsHeaders` from the `/cors` export in supabase-js v2.95.0 or later,
+and include them in preflight, success, and error responses. From CLI v3.1, the
+experimental gateway no longer adds `Access-Control-Allow-Origin: *` for `/functions/v1`.
+
+`EdgeRuntime.waitUntil(promise)` keeps a worker eligible to run after the response,
+subject to worker limits. Set `[edge_runtime].policy = "per_worker"` locally for
+background work and WebSockets; restart `supabase functions serve` after edits.
+Hosted workers have 256 MB memory and 2 seconds of CPU per request excluding async
+I/O. Worker lifetimes are 150 seconds on Free and 400 seconds on paid plans.
+
+Register `postgres_changes` handlers before `.subscribe()`; joined channels reject
+new `postgres_changes` listeners. Private Broadcast and Presence use `SELECT` policies for receiving
+and `INSERT` policies for sending or tracking on `realtime.messages`.
+Postgres Changes instead uses the source table's RLS.
+
+Broadcast Replay is public alpha for database broadcasts on private channels.
+Use Unix milliseconds for `since`, check `meta.replayed`, and set
+`config.broadcast.replay.limit`; Realtime v2.176.0 raises the maximum to 200.
+Refresh the channel JWT before expiry; reconnect or send a fresh `access_token`
+message to pick up permission changes.
+
+## Local configuration and deployment quick reference
+
+CLI v3 resolves values from flags, shell environment, project env files, a matched
+`[remotes.<name>]` block, base config, then defaults. From v3.4, `supabase init`
+creates `config.jsonc`; project tooling should recognize TOML, JSON, and JSONC.
+`supabase config validate --resolve-env` checks interpolated environment values.
+
+For the experimental stack, remove fixed ports and set `[experimental].stack = true`.
+`supabase start --runtime native` starts without a container engine. CLI v3.2
+rejects `db.major_version = 13`; use 14, 15, or 17, with 17 the upgrade target.
+
+Preview branches start without production data, apply pending migrations in
+timestamp order, and seed once at creation. Recreating a preview discards its data.
+Default production deployment applies new migrations and declared Edge Functions
+and Storage buckets; deploy API settings, Auth settings, and seed data separately.
+
+## Storage, embeddings, and integration quick reference
+
+Use the public-alpha `storage.analytics` namespace for Iceberg-backed buckets and
+`storage.vectors` for Vector buckets. Populate Analytics buckets with your own
+ingestion pipeline following removal of managed replication into them.
+Vector index dimension, distance metric, or data type changes require a replacement
+index; batch vector writes in groups of 500.
+
+For embedding updates, enqueue from `AFTER INSERT` and `AFTER UPDATE OF` triggers.
+List every input column in `UPDATE OF` to leave the queue alone when the embedding
+column changes. Scheduled SQL needs its own worker credential. Delete each queue
+message only after writing its embedding. HTTP 200 can still contain failed jobs;
+inspect `x-failed-jobs` and `net._http_response`.
+
+Managed BigQuery Pipelines are public alpha on paid plans. Restart after publication
+changes. Stopped pipelines retain changes in WAL, and restarts can replay an
+interrupted transaction; consumers requiring exactly-once results need deduplication.
+
+## MCP and operations quick reference
+
+Scope hosted MCP with `project_ref`, `read_only=true`, and `features`. Storage tools
+are opt-in. Read-only mode also removes mutating tools from discovery. Use
+`apply_migration` for DDL and `execute_sql` for queries that leave the schema intact.
+Project and branch creation require `get_cost` and `confirm_cost` acknowledgment.
+The developer MCP server acts with the developer's permissions; application users
+can connect through `@supabase/mcp-server-postgrest` and the app's REST API.
+
+Database network restrictions cover direct and pooled Postgres, while HTTPS APIs
+remain accessible. Enabling restrictions blocks direct database connections from
+Edge Functions, which can use HTTPS instead. Remove read replicas before project
+upgrades or restores and redeploy afterward. See the platform and self-hosting
+references for backup scope, service configuration, and upgrade procedures.

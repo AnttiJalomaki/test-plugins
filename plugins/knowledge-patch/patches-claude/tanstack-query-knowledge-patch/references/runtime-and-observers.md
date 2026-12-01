@@ -1,91 +1,151 @@
 # Runtime and Observer Behavior
 
-## Runtime environment management
+## Environment and timers
 
-Query core and the React adapter provide `environmentManager` as a library-level
-runtime-environment facility (batch `5.101.4`). Use its `isServer()` method wherever
-behavior depends on TanStack Query's effective runtime classification.
+### Global server detection
 
-The direct `isServer` export is deprecated as that checking API. Batch
-`5.101-environment-manager` adds a global override for nontraditional environments,
-such as extension workers:
+The direct `isServer` export is deprecated in favor of `environmentManager.isServer()`. Pass a `() => boolean` callback to `setIsServer` to override detection globally, and restore the default with a callback that returns the original `isServer` value.
 
-```tsx
+```ts
 import { environmentManager, isServer } from '@tanstack/react-query'
 
+// Treat extension workers with a chrome global as client-side.
 environmentManager.setIsServer(
   () => typeof window === 'undefined' && !('chrome' in globalThis),
 )
 
-const server = environmentManager.isServer()
-
-// Restore query core's default result.
+// Restore default detection.
 environmentManager.setIsServer(() => isServer)
 ```
 
-`setIsServer` replaces detection globally with a `() => boolean` callback. Restoring
-the default means installing a callback that returns query core's exported `isServer`
-value; merely ceasing to call the override does not express that restoration.
+*Source batch: 5.101-environment-manager.*
 
-## Callback-based mount retries
+### Timer providers
 
-In batch `5.101.4`, `retryOnMount` accepts a callback. The callback decides
-dynamically whether an errored query retries when a new observer mounts.
+From 5.87.0, use `timeoutManager.setTimeoutProvider(provider)` to replace the timers used by Query. The provider supplies `setTimeout`, `clearTimeout`, `setInterval`, and `clearInterval`.
 
-```tsx
-const query = useQuery({
-  queryKey: ['answer'],
-  queryFn: async () => 42,
-  retryOnMount: () => true,
+*Source batch: 5.66-5.90.*
+
+## Mounting, retrying, and refetching
+
+### Callback support for `retryOnMount`
+
+Since 5.100.0, `retryOnMount` also accepts a `(query) => boolean` callback, so you can use the current error to decide whether to retry on mount. In React, mount retries are available when `throwOnError` is a function.
+
+```ts
+import { queryOptions } from '@tanstack/react-query'
+
+const todos = queryOptions({
+  queryKey: ['todos'],
+  queryFn: async () => {
+    const response = await fetch('/api/todos')
+    if (!response.ok) throw new Error(String(response.status))
+    return response.json()
+  },
+  retryOnMount: (query) => query.state.error?.message !== '404',
 })
 ```
 
-The React adapter also honors `retryOnMount` when `throwOnError` is a function. These
-two functional policies are independent: a functional error-throwing policy does not
-disable the mount retry decision.
+*Source batch: 5.101.4.*
 
-## Mutation `onMutate` ordering
+### Mount retries for falsy errors
 
-A mutation's local `onMutate` callback is invoked synchronously when there is no
-global `mutationCache.config.onMutate` callback (batch `5.101.4`). This makes the
-start of local optimistic work deterministic in that configuration.
+From `@tanstack/react-query` 5.104.4, a query with a falsy error value can retry on mount when its `throwOnError` callback returns `false`.
 
-The guarantee is conditional. When a global `onMutate` exists, do not extrapolate the
-same local-only ordering guarantee; account for the cache-level lifecycle hook.
+*Source batch: 2026-10-tanstack-react-query-release-notes.*
 
-## Observer enablement state
+### Initial data for empty cached queries
 
-`QueryObserver` results include `isEnabled` (batch `5.66-5.90`). It reports whether
-the observer's current options enable its query. Consumers that need to display or
-branch on effective enablement should use this result field instead of attempting to
-recompute the decision from a subset of options.
+From 5.87.1, mounting an observer with `initialData` can seed a query that already exists in the cache without data.
 
-## Scheduler and timer customization
+*Source batch: 5.66-5.90.*
 
-Query core exports `defaultScheduler` (batch `5.66-5.90`). It also provides
-`timeoutManager`, which lets a consumer replace the `setTimeout` and `setInterval`
-implementations used internally by TanStack Query.
+### Staleness after refetch errors
 
-Use the manager when an environment supplies custom timers. Keep the substitution at
-the library boundary so query operations share one coherent timer implementation.
+A failed refetch makes the existing data stale even while it remains available in the cache.
 
-## Error-state staleness
+*Source batch: 5.101.4.*
 
-Existing data is always considered stale after its query enters an error state (batch
-`5.101.4`). Do not infer freshness solely from the presence of data or a previous
-update timestamp when the current status is error.
+### Refetching static queries without data
 
-This matters for observer and retry logic: stale data can remain renderable while the
-query still qualifies for the error-state refetch behavior.
+From 5.105.3, `staleTime: 'static'` makes a query static only once it has data. A query with that setting and no data can fetch after reset, invalidation, or an explicit refetch.
 
-## Render-time promise semantics
+*Source batch: 2026-11-tanstack-query-core-release-notes.*
 
-With `experimental_prefetchInRender`, batch `5.101.4` aligns promise rejection with
-Suspense:
+## Infinite-query pages
 
-- rejection throws only when no data is available;
-- observing the result's `promise` implicitly observes `data`.
+### Null first-page parameters on refetch
 
-Code that reads `promise` must therefore account for data observation even if it does
-not separately access the `data` property. Existing data suppresses the no-data throw
-path, but it remains stale when the query is in an error state.
+From 5.104.4, an infinite query refetch passes `pageParam: null` to `queryFn` for the first page when the cached `pageParams[0]` is `null`, even if `initialPageParam` has a different value.
+
+*Source batch: 2026-10-tanstack-query-core-release-notes.*
+
+### Reducing the infinite-query page limit
+
+From 5.105.2, after you lower an infinite query's `maxPages`, fetching the next or previous page trims the cached pages to the new limit.
+
+*Source batch: 2026-11-tanstack-query-core-release-notes.*
+
+## Mutation execution and observer inputs
+
+### Synchronous mutation callback invocation
+
+A mutation's `onMutate` starts synchronously when the `MutationCache` has no global `onMutate` callback. A synchronous optimistic cache write in that callback therefore runs before `mutate` returns.
+
+*Source batch: 5.101.4.*
+
+### Queued scoped mutations in unfocused windows
+
+In `@tanstack/query-core` 5.104.2, a queued mutation can start when its turn in the scope arrives while the window is unfocused.
+
+*Source batch: 2026-10-tanstack-query-core-release-notes.*
+
+### Mutation hook updates when inputs change
+
+From 5.104.5, `useMutationState` and `useIsMutating` recompute when their filters or query client change, independently of mutation cache updates. Changing `useMutationState`'s `select` callback also triggers recomputation.
+
+*Source batch: 2026-10-tanstack-react-query-release-notes.*
+
+## React rendering and combined results
+
+### React queries without a subscription
+
+With `subscribed: false`, React Query reflects the cached fetch state without reporting an optimistic fetch on mount.
+
+*Source batch: 5.101.4.*
+
+### Combining React Suspense queries
+
+React's `useSuspenseQueries` defers `combine` until the queries can render without suspending.
+
+*Source batch: 5.101.4.*
+
+### Suspense fetches after cache entry recreation
+
+From 5.104.5, the optimistic fetch uses the supplied query options, so a Suspense query can fetch even if its recreated cache entry has no query function.
+
+*Source batch: 2026-10-tanstack-query-core-release-notes.*
+
+### Query key changes in hidden React Activity trees
+
+From 5.105.2, revealing a React `<Activity>` tree after its query key changed while hidden no longer starts a fetch for the previous key.
+
+*Source batch: 2026-11-tanstack-react-query-release-notes.*
+
+### Undefined selections from previous placeholder data
+
+From 5.108.3, `placeholderData: keepPreviousData` retains a memoized `undefined` result from `select`, preventing disabled or still-loading queries from cycling between `pending` and `success` for that result.
+
+*Source batch: 2026-11-tanstack-query-core-release-notes.*
+
+### Combined results after switching queries
+
+From `@tanstack/query-core` 5.108.3, `QueriesObserver` combines results from the new query list after `setQueries`, even if a query in the previous list updated just before the switch. This also applies to `useQueries` with `combine`.
+
+*Source batch: 2026-12-tanstack-query-documentation.*
+
+### Render loops with fresh placeholder or selected values
+
+From 5.108.3, a `placeholderData` callback or a `select` function that produces a fresh result on every render no longer triggers a render loop on its own.
+
+*Source batch: 2026-12-tanstack-query-documentation.*

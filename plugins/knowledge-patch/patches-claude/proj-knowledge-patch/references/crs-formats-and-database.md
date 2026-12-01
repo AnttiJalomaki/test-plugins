@@ -1,118 +1,141 @@
 # CRS Formats, Authority Data, and Identification
 
-## Database revision matrix
+## Authority database content and schema
 
-Treat the database revision as part of the runtime, not merely a property of
-the linked library:
+### Bundled authority data
 
-| PROJ release | Bundled authority content |
-| --- | --- |
-| 9.6.0 | EPSG 12.004, including engineering datum/CRS records |
-| 9.6.1 | EPSG 12.012 and ESRI definitions from ArcGIS Pro 3.5 |
-| 9.6.2 | EPSG 12.013 |
-| 9.7.0 | EPSG 12.022 |
-| 9.7.1 | EPSG 12.029 |
-| 9.8.0 | EPSG 12.049 and ArcGIS Pro 3.6 ESRI records |
-| 9.8.1 | EPSG 12.029 after rollback from 12.049 |
+(9.6.0) The bundled database uses EPSG 12.004 and includes deprecated ESRI names to improve import of older ESRI WKT. It also includes some EPSG engineering datums and CRSs.
 
-The 9.8.1 rollback avoids regressions in ETRS89 transformations affecting
-Austria, Belgium, Catalonia, the Netherlands, Romania, and Serbia. EPSG datum
-and CRS records introduced with 9.8.0—mostly `ETRS89-XXX` national
-realizations—are consequently unavailable in the bundled 9.8.1 database.
-Diagnose lookup and operation differences against this matrix before changing
-application code.
+(9.6.1) The bundled database uses EPSG 12.012 and ESRI definitions from ArcGIS Pro 3.5.
 
-## Schema and method coverage
+(9.6.2) The bundled authority database uses EPSG 12.013.
 
-The database adds these capabilities (since 9.6.0):
+(9.7.0) The bundled authority database uses EPSG 12.022.
 
-- Deprecated ESRI names are ingested to improve old ESRI WKT import.
-- `engineering_datum` and `engineering_crs` tables carry related EPSG records.
-- `concatenated_operation_step.step_direction` is optional and records a step's
-  direction when present.
-- EPSG “Vertical Offset by Grid Interpolation (asc)” maps to
-  `+proj=vgridshift`.
-- Full-matrix coordinate-frame rotation methods are recognized for geocentric
-  and geographic-2D coordinates.
-- JSON TIN interpolation methods are recognized for Cartesian-grid offsets and
-  vertical offsets.
+(9.7.1) The bundled authority database uses EPSG 12.029.
 
-Do not make schema consumers require `step_direction`; it is optional. When
-generating or inspecting pipelines, account for the newly recognized method
-families instead of treating them as unknown operations.
+(9.8.0) The bundled database uses EPSG 12.049 and ESRI records from ArcGIS Pro 3.6. It includes ESRI aliases for geodetic datums and geodetic CRSs even when their names match the EPSG names.
 
-## Authority status, aliases, and supplied grids
+(2026-09-osgeo-proj-release-notes) The bundled authority database uses EPSG 13.102.
 
-- ESRI records intended to be deprecated are marked deprecated again (since
-  9.6.2). Enumeration and filtering should use the corrected status.
-- Alias rows removed from newer EPSG releases are restored for older names
-  (since 9.7.0), improving WKT recognition.
-- The database references `nl_nsgi_nllat2018.tif` and
-  `nl_nsgi_bongeo2004.tif` for their Dutch NSGI operations (since 9.7.0).
-  Ensure those grids are installed, embedded, or downloadable when choosing
-  the corresponding operations.
-- IAU2015 North Polar and South Polar CRS coordinate-system codes are corrected
-  (since 9.7.0). Refresh fixtures that asserted the earlier codes.
-- Czechia operations defined in `transformations_czechia.sql` are enabled
-  (since 9.7.1) and are available to discovery.
-- ESRI aliases for geodetic datums and CRSs are created even when an ESRI name
-  matches its EPSG counterpart (since 9.8.0).
+### EPSG rollback and unavailable records
 
-## PROJJSON
+(9.8.1) PROJ rolls back the EPSG content of its bundled database from 12.049 to 12.029 to address transformation regressions between ETRS89 and national CRSs based on other datums in Austria, Belgium, Catalonia, the Netherlands, Romania, and Serbia. The EPSG datum and CRS records introduced in 9.8.0, mostly for national realizations of ETRS89, are unavailable in 9.8.1.
 
-Projected CRS export includes an explicit `type` member under `base_crs` (since
-9.6.0). Accept either:
+### Engineering objects and concatenated-operation schema
 
-```json
-{
-  "base_crs": {
-    "type": "GeographicCRS"
-  }
-}
-```
+(9.6.0) The database adds `engineering_datum` and `engineering_crs` tables and an optional `step_direction` column in `concatenated_operation_step`.
 
-or a `type` value of `GeodeticCRS`, according to the base CRS. Update strict
-schemas, canonical serializers, and structural test fixtures to retain or
-accept the member.
+### Deprecated ESRI records and legacy EPSG aliases
 
-WKT and PROJJSON import accept datum ensembles with no members (since 9.7.1).
-Allow the empty collection even if an application-level policy later rejects
-it for a particular operation.
+(9.6.2) The bundled database restores the deprecated status of deprecated ESRI records. Authority queries that exclude deprecated records now omit those entries.
 
-## WKT import
+(9.7.0) The bundled database restores previously removed EPSG `alias_name` entries to recognize older names in WKT input.
 
-- Interpret a South Orientated Transverse Mercator represented as regular TMerc
-  with `Scale_Factor=-1` (since 9.6.1). Do not normalize away the sign before
-  PROJ imports the definition.
-- Accept WKT2 `DEFININGTRANSFORMATION` syntax (since 9.7.0), but remember that
-  PROJ ignores its contents. If the transformation must be applied, construct
-  or select it separately rather than relying on parser acceptance.
-- Accept WKT1 vertical definitions beginning with
-  `VERT_CS["Geoid 2012A",` (since 9.8.0).
+### Auxiliary database duplicates
 
-## WKT export
+(9.6.1) PROJ fixes duplicate entries that could occur when using an auxiliary database.
 
-A Mercator (Spherical) CRS defined on a sphere exports to WKT1 as
-`Mercator_1SP` (since 9.7.0). Consumers comparing generated WKT text should
-allow that representation and compare semantic CRS content where possible.
+## Regional, vertical, and planetary definitions
 
-ESRI:54099 (`WGS_1984_Spilhaus_Ocean_Map_in_Square`) can export as a PROJ
-string (since 9.6.0).
+### WGS 84 and Finnish grid transformations
 
-## Name lookup and identification
+(9.6.0) The database includes EGM2008 grid transformations for WGS 84 realizations. Finnish NKG transformations now support EUREF-FIN.
 
-- `ProjectedCRS::identify()` recognizes old ESRI names ending in `_IntlFeet`
-  more robustly (since 9.6.2).
-- `createObjectsFromName()` tolerates `N`/`S` versus `North`/`South`, a missing
-  zone, and a missing height (since 9.6.0).
-- `BoundCRS::identify()` avoids constructing an invalid `BoundCRS` for an NTF
-  (Paris)-based CRS (since 9.7.1), preventing later crashes from that malformed
-  result.
-- `ProjectedCRS::identify()` rejects candidates whose ellipsoid differs
-  substantially from the input definition (since 9.8.0).
-- Identification again recognizes older EPSG WKT after newer national
-  ETRS89-datum definitions are added (since 9.8.0).
+### Dutch grids
 
-Prefer authority codes for stable storage. Use tolerant lookup for ingestion,
-then serialize the identified object rather than preserving an ambiguous input
-name as the only identity.
+(9.7.0) The bundled database references `nl_nsgi_nllat2018.tif` and `nl_nsgi_bongeo2004.tif` for grid-based transformations.
+
+### Czechia transformations
+
+(9.7.1) The bundled database enables the coordinate transformations defined in `transformations_czechia.sql`.
+
+### Canadian vertical references
+
+(9.8.0) PROJ supports Canadian MTM references with CGVD2013 and UTM references with CGVD28 for epochs 1997, 2002, and 2010.
+
+### IAU2015 polar coordinate systems
+
+(9.7.0) The IAU2015 North Polar and South Polar CRS records use corrected coordinate system codes.
+
+### Longitude-first NAD27 and NAD83
+
+PROJ 7.2.0 adds `OGC:CRS27` for NAD27 and `OGC:CRS83` for NAD83, both with longitude followed by latitude.
+
+## WKT and PROJJSON import and export
+
+### Coordinate metadata and epochs
+
+PROJ 9.2.0 supports ISO 19111 coordinate metadata in WKT2:2019 through `COORDINATEMETADATA[…]` and in PROJJSON 0.6. Coordinate metadata associates the coordinate epoch with its CRS.
+
+### WKT2 defining transformations
+
+(9.7.0) The WKT2 parser accepts `DEFININGTRANSFORMATION` and ignores the transformation it specifies.
+
+### WKT2 output consistency
+
+(2026-09-osgeo-proj-release-notes) PROJ produces the same WKT2 for a CRS whether it was imported from a PROJ.4 string or from WKT1.
+
+### Derived geodetic and geographic CRS WKT
+
+(proj-9.7.0-tagged-news) PROJ 9.7.0 fixes WKT import and export for derived geodetic and derived geographic CRSs.
+
+### Derived projected CRSs
+
+(proj-9.8.0-tagged-news) PROJ 9.8.0 improves handling of derived projected CRSs (`DerivedProjectedCRS`, #4667).
+
+(2026-09-osgeo-proj-release-notes) PROJ supports registering derived projected CRS definitions (`DerivedProjectedCRS`).
+
+### WKT1 spherical Mercator export
+
+(9.7.0) PROJ can export Mercator (Spherical) on a sphere as `Mercator_1SP` in WKT1.
+
+### Legacy ESRI WKT datum name
+
+(proj-9.6.2-tagged-news) PROJ 9.6.2 corrects handling of the ESRI WKT datum name `D_Unknown_based_on_WGS_84_ellipsoid` in CRS definitions.
+
+### WKT1 Geoid 2012A
+
+(9.8.0) The WKT1 importer recognizes vertical CRS definitions named `Geoid 2012A` in `VERT_CS`.
+
+### Empty datum ensembles
+
+(9.7.1) WKT and PROJJSON imports accept datum ensembles with zero members.
+
+### Projected CRS base type in PROJJSON
+
+(9.6.0) When exporting a projected CRS, PROJJSON now includes `base_crs.type` with the value `GeographicCRS` or `GeodeticCRS`.
+
+### Optional PROJJSON identifiers and geoid interpolation CRS
+
+PROJ 8.2.0 accepts `version`, `authority_citation`, and `uri` in PROJJSON `id` objects for parity with WKT2:2019.
+
+Starting in PROJ 6.3.0, a PROJJSON `geoid_model` can carry an `interpolation_crs` field that PROJ preserves on import and export.
+
+### Compound identifiers across authorities
+
+Starting in PROJ 8.1.0, CRS input can combine components from different authorities, as in `ESRI:103668+EPSG:5703`.
+
+### Cartesian axis units
+
+(2026-09-osgeo-proj-release-notes) By default, the C++ `CartesianCS::create()` checks that all axes use the same unit.
+
+## CRS identification and name lookup
+
+### Object names and missing components
+
+(9.6.0) `createObjectsFromName()` now tolerates `N` or `S` in place of `North` or `South`, and can match names with a missing zone or height.
+
+### Projected CRS identification
+
+(9.6.2) `ProjectedCRS::identify()` recognizes more projected CRSs whose older ESRI names use `_IntlFeet`.
+
+(9.8.0) `ProjectedCRS::identify()` excludes candidates whose ellipsoid differs substantially from the input ellipsoid.
+
+### Older EPSG WKT and ETRS89 national datums
+
+(9.8.0) CRS identification handles WKT from older EPSG releases when the installed EPSG database includes the newer ETRS89 national datums.
+
+### NTF (Paris) bound CRS identification
+
+(9.7.1) When identifying a CRS based on NTF (Paris), `BoundCRS::identify()` avoids constructing an invalid bound CRS that could cause a later crash.

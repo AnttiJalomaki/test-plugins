@@ -1,31 +1,41 @@
 # Migration and Packaging
 
-## Qwik library builds and V2 consumers
+## Package imports, module formats, and library compatibility
 
-As of 1.9, library builds no longer perform the Qwik transform. Library
-authors should publish a new build and extend the package's accepted Qwik
-range with `| ^2.0.0` when it should support V2 consumers.
+### Qwik Router package (v2)
 
-A V2 project can retain V1 libraries by installing both generations. This
-arrangement was supported as of 1.11:
+Qwik City becomes Qwik Router. Change v1 `@builder.io/qwik-city` imports to `@qwik.dev/router` when migrating.
 
-```json
-{
-  "dependencies": {
-    "@builder.io/qwik": "^1.11.0",
-    "@qwik.dev/core": "^2.0.0"
-  }
-}
+### ESM-only builds (v2 beta.14)
+
+Qwik drops its CommonJS and UMD builds. Switch tooling that loads Qwik with `require()` to ESM imports.
+
+### Building v1 libraries for v2 consumers (v1.9–1.11)
+
+Rebuild v1 libraries with v1.9 or later so the consumer’s build can apply the Qwik transform. v2 apps using those libraries can keep `@builder.io/qwik` at `^1.11.0` alongside `@qwik.dev/core` to resolve their v1 types.
+
+### Vite peer dependency (v1.10)
+
+Qwik, Qwik City, Qwik React, and Qwik Labs declare Vite as a peer dependency. Declare `vite` directly in the app so these packages share the app's Vite installation.
+
+### Direct build-constant imports (v1.12)
+
+Import the build constants directly from `@builder.io/qwik`.
+
+```ts
+import { isBrowser, isDev, isServer } from '@builder.io/qwik';
 ```
 
-Republish the library after adopting the current library-build behavior; do
-not rely on the earlier library transform being applied during its build.
+## CLI integrations and Insights
 
-## Vite dependency placement
+### CLI integrations in monorepos (v1.11)
 
-`vite` is a peer dependency of Qwik, Qwik City, Qwik React, and Qwik Labs.
-Applications are expected to depend on Vite directly. Keep it in the
-application manifest so package resolution does not create or depend on
-duplicate Vite imports.
+Run `qwik add --projectDir=packages/my-package` to target that project directory. For compiled internationalization, v1.18 adds `qwik add compiled-i18`.
 
-Source batch: `v1.8-1.13`.
+### Tailwind integrations (v1.12.1–1.13)
+
+The Tailwind CSS integration adds v4 support in v1.12.1. The `qwik add` CLI offers a Tailwind CSS v3 integration in v1.13.
+
+### Insights migration (v2)
+
+Replace `qwik-labs` with the experimental Insights integration. Set `qwikVite({ experimental: ['insights'] })`, add `qwikInsights()` from `@qwik.dev/core/insights/vite` to the Vite plugins, and render `<Insights publicApiKey="…" postUrl="…" />` from `@qwik.dev/core/insights` in the root.

@@ -10,222 +10,207 @@ metadata:
 
 # Vue.js Knowledge Patch
 
-Use this patch when changing Vue applications or ecosystem tooling, especially
-projects using Vue Router, Pinia, Pinia Colada, Nuxt, or Vite integrations.
-Check the installed package versions before applying version-specific migration
-advice.
+Load this skill when upgrading or debugging Vue SFC compilation, reactivity,
+rendering, hydration, Vue Router, Pinia, or Pinia Colada. Use the topic references
+for detailed behavior, examples, and version attribution.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [`references/vue-router-5.md`](references/vue-router-5.md) | Router package migration, file-based routes, typed routes, parameters, loaders, guards, scrolling, and distribution changes |
-| [`references/pinia-3.md`](references/pinia-3.md) | Pinia package requirements, ESM migration, Devtools, hydration, public APIs, and Nuxt compatibility |
-| [`references/pinia-colada-queries.md`](references/pinia-colada-queries.md) | Query setup, state, keys, cache operations, pagination, infinite queries, callbacks, and query plugins |
-| [`references/pinia-colada-mutations-and-integration.md`](references/pinia-colada-mutations-and-integration.md) | Mutations, optimistic updates, shared definitions, persistence, SSR, testing, migrations, and extension APIs |
-| [`references/vue-core-and-vapor.md`](references/vue-core-and-vapor.md) | Typed template refs, hydration and rendering fixes, custom elements, transitions, model typing, and release channels |
-| [`references/ecosystem-tooling.md`](references/ecosystem-tooling.md) | Nuxt custom fetchers, Vite's Rolldown transition, and Vite+ |
+| [Vue Core and Release Channels](references/vue-core-and-vapor.md) | SFC compilation, types, reactivity, DOM bindings, SSR, hydration, Suspense, KeepAlive, Teleport, transitions |
+| [Vue Router 5](references/vue-router-5.md) | Package migration, file-based routes, route types, experimental parameters and loaders, guards, scrolling |
+| [Pinia 3 and 4](references/pinia-3.md) | Packaging, TypeScript, Devtools, injection, store refs, subscriptions, hydration, hot updates, Nuxt |
+| [Pinia Colada Queries](references/pinia-colada-queries.md) | Query migration, defaults, keys, fetching, invalidation, pagination, hooks, metadata, types |
+| [Pinia Colada Mutations and Integration](references/pinia-colada-mutations-and-integration.md) | Shared definitions, mutations, optimistic updates, Nuxt, SSR, Devtools, tests, plugins, persistence |
+| [Vue Ecosystem Tooling](references/ecosystem-tooling.md) | Nuxt routing and data fetchers, Vite+ CLI and configuration, Void Cloud integration |
 
-## Breaking changes and upgrade gates
+## Breaking changes and migration
 
-### Move Pinia 4 consumers to ESM
+### Pinia package requirements
 
-Pinia 4 is ESM-only and requires `@vue/devtools-api` v8 as a separate
-dependency. Move CommonJS-only tooling to an ESM-capable path before upgrading:
+Pinia 4 ships as ESM only. Install `@vue/devtools-api` v8 alongside it.
 
 ```sh
-pnpm add pinia@^4 @vue/devtools-api@^8
+npm install pinia@4 @vue/devtools-api@8
 ```
 
-Pinia 3 remains usable from CommonJS distribution files despite declaring
-`"type": "module"`, but its declarations require TypeScript 4.5 or newer. The
-standalone IIFE builds in both Pinia 3 and Vue Router 5 no longer bundle their
-Devtools dependency.
+Pinia 3.0 requires TypeScript 4.5 or later because its declarations use the
+built-in `Awaited` utility type. Pinia 3 declares `"type": "module"` in
+`package.json` and continues to ship CommonJS builds in `dist`.
 
-### Move file-based routing imports into Vue Router
+### File-based routing migration
 
-Vue Router 5 incorporates the former `unplugin-vue-router` functionality.
-Remove that package, import the Vite plugin from `vue-router/vite`, and import
-other adapters, utilities, and types from `vue-router/unplugin`:
+Vue Router 5 incorporates `unplugin-vue-router`. When upgrading a file-based
+routing project, remove the standalone dependency and switch the Vite plugin
+import to `vue-router/vite`.
 
 ```ts
+import Vue from '@vitejs/plugin-vue'
+import { defineConfig } from 'vite'
 import VueRouter from 'vue-router/vite'
-import type { EditableTreeNode, Options } from 'vue-router/unplugin'
+
+export default defineConfig({
+  plugins: [VueRouter(), Vue()],
+})
 ```
 
-Remove the old `unplugin-vue-router/client` type reference. Prefer generating
-declarations inside `src` so normal TypeScript includes find them:
+Remove the `unplugin-vue-router/client` reference from `tsconfig.json` or
+`env.d.ts` and keep the generated declaration file in the TypeScript project.
+Set `VueRouter({ dts: 'src/routes.d.ts' })` if you want to place it under an
+existing `src` include.
 
-```ts
-VueRouter({ dts: 'src/routes.d.ts' })
-```
+`vue-router/experimental` is now ESM-only. Load it with an ES module import.
+With experimental routing, query parameters are optional by default. Code that
+reads them must handle omitted values.
 
-Applications that did not use the old plugin generally need no source changes.
+### Pinia Colada query overload migration
 
-### Treat the experimental router entry as ESM-only
-
-Do not load `vue-router/experimental` from CommonJS. Vite is an optional peer,
-so projects that do not use the Vite integration need not install it.
-
-Typed query parameters are optional. Invalid query formats warn and are
-filtered rather than failing route matching, and a query value may be
-`undefined`; do not assume a declared query key is present.
-
-### Apply Pinia Colada API migrations
-
-Current `useQuery()` accepts one options object. The old two-argument
-`useQuery` and `useQueryState` forms are removed, and global query defaults
-belong under `queryOptions`. Commit current work, then run the appropriate
-ast-grep rule shipped by the installed package against the source tree:
+Pinia Colada 1.0 takes one getter for dynamic options. Replace
+`useQuery(todoQuery, () => id.value)` with `useQuery(() => todoQuery(id.value))`,
+and pass a getter for the key to `useQueryState(() => todoQuery(id.value).key)`.
+To migrate call sites in `src`, run the supplied codemod.
 
 ```sh
-pnpm --package=@ast-grep/cli dlx ast-grep scan \
-  -r node_modules/@pinia/colada/codemods/rules/migration-0-21-to-1-0.yaml \
-  -i src
+pnpm --package=@ast-grep/cli dlx ast-grep scan -r node_modules/@pinia/colada/codemods/rules/migration-0-21-to-1-0.yaml -i src
 ```
 
-## Router data loaders
+### Destructured props in model options
 
-Install `DataLoaderPlugin` before the router so it participates in the initial
-navigation:
+Referencing a destructured `defineProps()` binding in the prop options of
+`defineModel()`, such as its `default`, now triggers a compile error. Apply a
+prop-dependent fallback when reading the model.
+
+```vue
+<script setup lang="ts">
+const { initialTitle } = defineProps<{ initialTitle: string }>()
+const title = defineModel<string>()
+</script>
+
+<template>{{ title ?? initialTitle }}</template>
+```
+
+## Vue core quick reference
+
+Import `TemplateRef<T>` from `vue` to type template refs passed to helpers or
+composables. TypeScript treats individual custom directive modifier keys as
+optional; use `binding.modifiers.foo ?? false` for a definite boolean.
+
+A root `render()` flushes the jobs it queued itself. Use `await nextTick()` when
+subsequent code needs updates that were already queued elsewhere.
+
+Reactive reads in a `watch()` callback are excluded from the enclosing effect's
+dependencies. A watcher configured with `{ once: true }` stops after its callback
+runs, including when the callback throws. If the current effect scope has already
+stopped, `onScopeDispose()` runs the supplied cleanup immediately.
+
+When a `<select multiple>` updates its `v-model`, Vue uses the current model type.
+Switching from an array to a `Set` after mount makes the next selection emit a
+`Set`; the reverse switch yields an array. With
+`<select multiple v-model.number="selected">`, numeric option strings such as
+`"42"` become numbers in the emitted `Set` when `selected` is a `Set`.
+
+Unhandled errors from async `setup()` propagate to the server-rendering caller.
+A caller awaiting `renderToString()` can handle the rejection.
+
+## Experimental router loaders
+
+Import `DataLoaderPlugin` from `vue-router/experimental` and pass it the router in
+`{ router }`. Install it before `app.use(router)` so it can handle the initial
+navigation.
 
 ```ts
 import { createApp } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import { routes } from 'vue-router/auto-routes'
 import { DataLoaderPlugin } from 'vue-router/experimental'
+import App from './App.vue'
 
 const router = createRouter({ history: createWebHistory(), routes })
-const app = createApp({})
+const app = createApp(App)
 app.use(DataLoaderPlugin, { router })
 app.use(router)
+app.mount('#app')
 ```
 
-Loaders run outside component setup, are collected and awaited during
-navigation, and support parallel deduplicated fetching, loading and error
-state, SSR, and prefetching. Basic loaders always rerun; the Colada
-implementation uses `@pinia/colada`.
+Export the loader from the page's ordinary `<script>`, re-exporting it there if
+it lives in a separate module. The router awaits the basic loader when navigating
+to the page, including between different parameter values on the same page.
+Components calling the composable share its state and can refetch with `reload()`
+without navigating.
 
-Export a loader from its page component. If it is defined elsewhere, re-export
-it from the page so the router can discover it:
+The experimental Pinia Colada loader uses its own entry point:
+`import { defineColadaLoader } from 'vue-router/experimental/pinia-colada'`.
 
-```vue
-<script lang="ts">
-import { defineBasicLoader } from 'vue-router/experimental'
+## Pinia Colada query quick reference
 
-export const useUserData = defineBasicLoader('/users/[id]', (route) =>
-  getUserById(route.params.id),
-)
-</script>
+Install `PiniaColada` after Pinia and put app-wide query settings under
+`queryOptions`. Queries are fresh for 5 seconds by default (`staleTime: 5_000`),
+and inactive entries are eligible for garbage collection after 5 minutes
+(`gcTime: 300_000`).
 
-<script setup lang="ts">
-const { data, isLoading, error, reload } = useUserData()
-</script>
-```
+Use a getter, ref, or computed for the whole `key` and put resolved values inside
+the serializable array. For example,
+`key: () => ['todos', { page: page.value }]` tracks `page` and keeps each page in
+its own cache entry.
 
-Navigation waits for the loader. Other callers share its fetching instance.
+`defineQueryOptions()` tags the key with the query result type for `getQueryData()`
+and `setQueryData()`. For reactive inputs, define a function that returns concrete
+options, then call it inside the getter passed to `useQuery()`. Spread its result
+in that getter to override options at the call site.
 
-## Typed file-based routing
+`refresh()` reuses an in-flight request or fresh cached data. `refetch()` forces
+a new fetch. Both resolve to `{ status, data, error }` by default, including on
+failure. Pass `true` to either method to reject on failure. A failed refetch sets
+the error while preserving the previous data.
 
-Use the bundled Volar plugins to infer a page's route from its file location,
-including the types returned by no-argument `useRoute()` and template `$route`:
+Invalidation marks matching active and inactive entries stale, and by default
+refetches only active entries. Pass `'all'` as the second argument to fetch
+inactive matches too: `queryCache.invalidateQueries({ key: ['todos'] }, 'all')`.
 
-```json
-{
-  "compilerOptions": { "rootDir": "." },
-  "vueCompilerOptions": {
-    "plugins": [
-      "vue-router/volar/sfc-typed-router",
-      "vue-router/volar/sfc-route-blocks"
-    ]
-  }
-}
-```
+A `useQuery()` inside a long-lived Pinia store keeps watching its key and can keep
+refetching after the page unmounts. Gate automatic requests with a reactive option
+such as `enabled: () => Boolean(route.params.id)`, or read existing data through
+`useQueryCache()` when the store only needs cache access.
 
-Validate generated routes and parameter parsers. Missing parsers throw, raw
-parser types are arrays, and malformed `[x+hh]` filename escapes are rejected.
-`definePage()` also checks `params.path` and parameter defaults.
+Use `placeholderData` to keep the previous page visible while a new key loads.
+The composable reports `state.status === 'success'` for the placeholder and
+`asyncStatus === 'loading'` during the request. The placeholder stays local to the
+result, so the SSR payload serializes the underlying cache state.
 
-## Pinia Colada essentials
+## Mutation completion and optimistic updates
 
-Register Pinia before Pinia Colada. Plugin factories run in array order:
+`mutate()` records failures in mutation state and runs the hooks. Use
+`mutateAsync()` to await the result and catch failures at the call site. The value
+returned by `onMutate` is available as context in
+`onError(error, variables, context)` and
+`onSettled(data, error, variables, context)`.
 
-```ts
-app.use(createPinia())
-app.use(PiniaColada, {
-  queryOptions: { staleTime: 5_000, gcTime: 300_000 },
-  mutationOptions: {},
-  plugins: [],
-})
-```
+Return the promise from
+`onSettled: () => queryCache.invalidateQueries({ key: ['todos'] })` to keep the
+mutation loading until the refetch completes. App-wide mutation hooks go in
+`mutationOptions`.
 
-A query needs a serializable array `key` and a `query` function. Every reactive
-input used by the query must also occur in a reactive key. Array order matters,
-object-property order does not, and `undefined` object properties are removed.
-Disable long-lived queries when route inputs are unavailable.
+`queryCache.cancelQueries({ key })` cancels matching in-flight queries without
+starting another fetch. When writing optimistic data, return the previous value
+and the optimistic value from `onMutate`. Roll back only if
+`queryCache.getQueryData(key) === optimisticValue` so a newer write survives.
+Use `setQueryData()` with a replacement object or array because cached data is
+held in shallow refs.
 
-Read the two state axes independently:
+## Hydration and test integration
 
-| Field | Values | Meaning |
-| --- | --- | --- |
-| `status` | `pending`, `success`, `error` | Data state |
-| `asyncStatus` | `idle`, `loading` | Request activity |
+Pinia's `shouldHydrate()` honors `skipHydrate()` on non-plain objects such as
+collection instances. A marked object keeps its client-side state during
+hydration. Hydrating a reactive `Set` or `Map` replaces its contents with the
+server state; entries present only in the client defaults are discarded.
 
-`refresh()` deduplicates and respects freshness. `refetch()` forces a request.
-Both resolve to state by default; pass `true` to rethrow an error. A refetch
-error preserves prior data, and `fetch()` must explicitly throw for non-2xx
-responses to become query errors.
+Enabled Pinia Colada `useQuery()` calls participate in SSR automatically via
+`onServerPrefetch`. For a client-only query, use
+`enabled: typeof document !== 'undefined'`. The Nuxt module handles cache
+serialization and hydration.
 
-Use `defineQueryOptions()` for reusable parameterized, type-tagged keys. Use
-`defineQuery()` only for once-instantiated shared composables; its extra state
-is not serialized for SSR. A query held by a long-lived Pinia store is
-effectively immortal.
-
-## Cache and mutation safety
-
-`invalidateQueries()` marks matches stale and refetches active entries by
-default. Pass `'all'` as its second argument to include inactive matches. Use
-`ensure()` before seeding when the cache entry must retain query options and
-freshness behavior.
-
-`mutate()` catches failures and returns nothing; `mutateAsync()` returns a
-rejecting promise. Awaited hooks keep loading active, and the value returned by
-`onMutate` becomes the context for later hooks.
-
-For an optimistic update:
-
-1. Snapshot and replace cached data in `onMutate`.
-2. Call `cancelQueries()` so stale results are discarded without refetching.
-3. Return the old and optimistic values as rollback context.
-4. Roll back only if the cache still contains this mutation's optimistic value.
-5. Invalidate the affected query on settlement.
-
-Queries intentionally have no local success, error, or settled callbacks.
-Watch state for component effects or install `PiniaColadaQueryHooksPlugin` for
-global fetch hooks. Query `meta` is fixed when its entry is created and must be
-serializable for SSR.
-
-## Core typing and runtime checks
-
-Use Vue's exported `TemplateRef` when a template ref needs an explicit type:
-
-```ts
-import { useTemplateRef, type TemplateRef } from 'vue'
-
-const input: TemplateRef<HTMLInputElement> =
-  useTemplateRef<HTMLInputElement>('input')
-```
-
-When upgrading Vue core, regression-test hydration of namespaced elements,
-pre-hydration text input, current-type changes in `<select v-model>`, SSR
-comments, Teleports inside Transitions, nullish slot-prop objects, custom
-elements with native-property collisions, and `defineModel()` factory defaults.
-
-## Verification checklist
-
-- Exercise kept-alive route reactivation; guards run when the route changes.
-- Test overlapping navigations so stale asynchronous scroll results are ignored.
-- Validate query loading separately from data status, including retained data after refetch errors.
-- Use real `createPinia()` in Pinia Colada component tests, then flush promises.
-- Await asynchronous cache restoration before mounting the application.
-- Verify Pinia hydration for skipped non-plain objects and reactive `Set` or `Map` state.
+Mount component tests with `createPinia()` followed by `PiniaColada` so the cache
+store actions execute. `createTestingPinia()` stubs those actions and breaks query
+and mutation execution. Call `flushPromises()` after triggering asynchronous
+query or mutation work.

@@ -1,88 +1,79 @@
 # Storage, SSTables, and Recovery
 
-## Cache and schema snapshots
+## Compaction validation and SSTable selection
 
-### Optional key-cache preservation
+### Unified Compaction size validation (5.0.5)
 
-A deletion flag allows SSTables to be removed without invalidating the key
-cache (since 5.0.3). Use the opt-out deliberately when the caller needs to
-preserve cached keys across deletion.
+Unified Compaction now correctly validates the minimum and target SSTable sizes configured for a table.
 
-### Snapshot schemas for descending UDT keys
+### Suspect SSTables during compaction (5.0.5)
 
-Snapshot-generated schema CQL includes definitions for UDTs used as reverse
-clustering columns (since 5.0.3), so restoring schemas with descending UDT keys
-retains their type definitions.
+Compaction marks an SSTable as suspect when it encounters a corrupt read from that SSTable.
 
-### Relaxed snapshot-name validation
+### Free-space checks for compaction (5.0.9)
 
-SSTable path validation accepts snapshot names that were unnecessarily
-rejected before (since 5.0.5).
+Cassandra uses the estimated compressed table size when checking whether enough disk space is available for a compaction.
 
-### Pre-2.1 snapshot schema loading
+### First-token matches in leveled scans (4.0.21)
 
-`SnapshotLoader` can load pre-2.1 schemas whose directory names do not contain
-a table ID (since 5.0.8).
+When selecting SSTables for a leveled scan over a token range, Cassandra accounts for matches at an SSTable’s first token.
 
-### Snapshot-name validation
+## SSTable reads and deletion
 
-Snapshot operations validate snapshot names (since 5.0.9). Automation should
-expect invalid names to be rejected.
+### Large memory-mapped trie indexes (5.0.5)
 
-## Commitlog and recovery
+Cassandra can read memory-mapped trie indexes larger than 2 GiB.
 
-### Safe Direct I/O commitlog flushes
+### Range queries on early-open BTI SSTables (5.0.6)
 
-Commitlog data is flushed safely with Direct I/O enabled (since 5.0.5).
+Range queries can read BTI SSTables that Cassandra opens before the writer finishes.
 
-### Commitlog recovery after CRC errors
+### Optional key-cache preservation (5.0.3)
 
-`CommitLogSegmentReader` skips sync blocks correctly after CRC errors (since
-5.0.5), allowing recovery to continue at the appropriate boundary.
+SSTable deletion supports a flag that skips key-cache invalidation.
 
-## Compaction and disk accounting
+## Generating SSTables
 
-### Unified Compaction size validation
+### SSTable production notifications (5.0.3)
 
-Unified Compaction validates minimum and target size settings (since 5.0.5),
-rejecting invalid size combinations.
+`CQLSSTableWriter` can notify its caller when it produces an SSTable.
 
-### Corrupt SSTables during compaction
+### SSTable format selection in `CQLSSTableWriter` (5.0.5)
 
-A corrupted SSTable encountered during compaction is marked suspected, and
-associated buffer-pool resources are released (since 5.0.5).
+When writing SSTables with `CQLSSTableWriter`, you can explicitly select BTI or Big as the output format.
 
-### Compressed-size compaction checks
+### Date and time vectors in `CQLSSTableWriter` (5.0.7)
 
-Compaction free-space checks use each table's estimated compressed size (since
-5.0.9). Admission decisions therefore reflect estimated compressed output
-rather than an incompatible size basis.
+When generating SSTables with `CQLSSTableWriter`, you can write vectors of CQL `date` or `time` values.
 
-### Leveled-scanner boundary intersections
+## Snapshots and schema restoration
 
-`LeveledScanner` includes an SSTable's first token when calculating
-intersections (since 5.0.9), preventing boundary SSTables from being omitted.
+### Snapshot names in SSTable paths (5.0.5)
 
-## SSTable formats and components
+SSTable file path validation applies less restrictive checks to the snapshot name in the path.
 
-### Large memory-mapped trie indexes
+### Snapshot name validation (4.0.21)
 
-Memory-mapped trie indexes larger than 2 GiB can be read correctly (since
-5.0.5).
+Cassandra validates snapshot names at creation, including tags supplied with `nodetool snapshot -t`. An invalid tag causes snapshot creation to fail.
 
-### TOC write exception classification
+### Snapshot schemas for descending UDT keys (5.0.3)
 
-A runtime exception from `FileUtils.write` while writing a `TOCComponent`
-remains a runtime exception instead of being reclassified as an `FSError`
-(since 5.0.6).
+Snapshot schema CQL includes the definitions of UDTs used as descending clustering columns, so those types can be recreated when restoring the schema.
 
-### Legacy-SSTable zero-copy streaming fallback
+### Legacy snapshot schema loading (5.0.8)
 
-Zero-copy streaming is automatically disabled for legacy SSTables using the
-old Bloom-filter format (since 5.0.7), allowing a compatible streaming fallback.
+`SnapshotLoader` can load schemas for tables created before Cassandra 2.1 whose snapshot directory paths omit the table ID.
 
-### Schema-disagreement SSTable corruption
+## Replay, startup, and schema disagreement
 
-Resetting `BTree.FastBuilder` clears its saved buffer and next-key state (since
-5.0.9), preventing the `ClassCastException` and SSTable-header corruption path
-that could occur during schema disagreement.
+### Commit log replay after CRC errors (5.0.5)
+
+When commit log replay skips a sync block because of a CRC error, it can continue with the following blocks.
+
+### Heartbeat writes for the data resurrection check (4.1.12)
+
+The data resurrection startup check writes its heartbeat file atomically when possible and has a fallback write path.
+
+### SSTable headers during schema disagreement (4.0.21)
+
+Cassandra fixes a failure during schema disagreement that could throw `ClassCastException` and corrupt SSTable headers.

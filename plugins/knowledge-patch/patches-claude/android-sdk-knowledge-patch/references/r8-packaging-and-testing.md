@@ -1,153 +1,119 @@
 # R8, Packaging, and Test Infrastructure
 
-## Strict shrinking defaults
+## Keep-rule validation and shrinking behavior
 
-### Missing files and constructors
+### Keep-file validation and default configuration (AGP 9.0.0)
 
-AGP 9.0 fails the build when a referenced keep file is missing and enables
-optimized resource shrinking. Strict full-mode keep semantics mean that:
+Missing keep files declared in the build DSL now fail the build. Use `getDefaultProguardFile("proguard-android-optimize.txt")` in place of `proguard-android.txt` and put app-specific overrides in a custom rules file.
 
-```proguard
--keep class A
-```
+### Global options in consumer keep rules (AGP 9.0.0)
 
-does not retain `A`'s default constructor. Name it when construction is
-required:
+Library and feature publishing rejects global options such as `-dontoptimize` and `-dontobfuscate` in consumer rules. Move required options into application rules. For prebuilt dependencies, check the app variant's `configuration.txt` for `# REMOVED CONSUMER RULE:` entries to see options stripped by AGP.
 
-```proguard
--keep class A { <init>(); }
-```
+### Keeping default constructors (AGP 9.0.0)
 
-Library and feature publication rejects global options such as
-`-dontoptimize` and `-dontobfuscate` in consumer rules. If precompiled
-dependency rules contain those global options, application builds silently
-ignore them.
-
-### Kotlin null-check rewriting
-
-R8's `-processkotlinnullchecks` accepts `keep`, `remove_message`, or `remove`.
-The default is `remove_message`. If the option appears more than once, the
-strongest value wins.
+R8 strict full-mode keep rules now require an explicit constructor member when a rule keeps a class whose no-argument constructor is accessed indirectly.
 
 ```proguard
--processkotlinnullchecks keep
+-keep class com.example.EntryPoint { <init>(); }
 ```
 
-Choose `keep` when stack traces or diagnostics must retain Kotlin-generated
-null-check messages.
+### Resource shrinking flags (AGP 9.0.0)
 
-### Runtime-invisible annotations
+Optimized resource shrinking is enabled by default when resource shrinking runs. Remove `android.r8.integratedResourceShrinking` and `android.enableNewResourceShrinker.preciseShrinking`, which now cause a build error.
 
-In AGP 9.2, wildcard `-keepattributes` patterns no longer match
-runtime-invisible annotation attributes. Preserve all required forms by naming
-them explicitly:
+### Kotlin null checks in R8 (AGP 9.0.0)
+
+`-processkotlinnullchecks remove_message` is the default for Kotlin compiler checks through `kotlin.jvm.internal.Intrinsics`. R8 rewrites those checks to `getClass()` calls, dropping the messages. Choose `keep` to preserve the original checks or `remove` to eliminate them. If multiple rules set the option, the strongest explicit value wins (`remove`, then `remove_message`, then `keep`).
+
+### Keep rules for desugared interface methods (AGP 9.0.0)
+
+For `minSdk < 24`, keep rules on interface methods lose their effect on synthesized companion methods. For separately compiled artifacts that relied on this, desugar the library to class files first and target the companion methods in the rules used to compile that artifact with R8 before merging it with the app.
+
+### R8 configuration debugging option (AGP 9.0.0)
+
+Remove `-addconfigurationdebugging` from R8 rules. The option now emits a warning and has lost its effect.
+
+### R8 runtime-invisible annotation attributes
+
+In AGP 9.2, wildcard `-keepattributes` patterns such as `*Annotation*` no longer match runtime-invisible annotations. Name each attribute explicitly if it needs to survive R8.
 
 ```proguard
--keepattributes RuntimeInvisibleAnnotations,
-                RuntimeInvisibleParameterAnnotations,
-                RuntimeInvisibleTypeAnnotations
+-keepattributes RuntimeInvisibleAnnotations,RuntimeInvisibleParameterAnnotations,RuntimeInvisibleTypeAnnotations
 ```
 
-### Negated member-name patterns
+### R8 negated member names
 
-AGP 9.2 allows negated member names, including in `-if` preconditions:
+AGP 9.2 R8 rules accept `!` before a member name pattern. The same syntax works in an `-if` precondition, where wildcards in a negated name are unavailable for backreferences in the consequent.
 
 ```proguard
--keepclassmembers class com.example.MyClass { *** !*ForTesting(...); }
+-keepclassmembers class com.example.MyClass {
+    *** !*ForTesting(...);
+}
 ```
 
-Wildcards inside a negated `-if` precondition cannot be back-referenced in its
-consequent.
+## Optimization DSL and keep-rule source sets
 
-## Desugaring and keep propagation
+### Optimization DSL for R8 keep rules (AGP 9.3.1)
 
-Keep information on interface methods is no longer propagated to synthesized
-companion methods. This breaks a former `minSdk < 24` library workflow that
-depended on `-applymapping`; explicitly keep companion methods in the artifact
-that is desugared separately.
+In an app module, put the `optimization` block inside a build type such as `release`. Library module tests also support this DSL, and enabling optimization through it turns on code optimization and optimized resource shrinking together without requiring an explicit default Android keep rules file.
 
-Direct D8/R8 integrations must replace removed L8 keep-rule generation APIs and
-`--desugared-lib-pg-conf-output` with `TraceReferences`.
-`-addconfigurationdebugging` is no longer supported.
+### Keep-rule source sets (AGP 9.3.1; 9.3.0)
 
-## Mapping and retracing
+Place `.keep` files under `src/<variant>/keepRules/`, for example `src/release/keepRules/app.keep`. App and library modules can use these source sets with either optimization DSL, and Kotlin Multiplatform modules can use them to define consumer keep rules.
 
-When retracing is needed, R8 puts `r8-map-id-<MAP_ID>` in `SourceFile`, using
-the full mapping hash. A custom `-renamesourcefileattribute` takes precedence.
+Kotlin Multiplatform modules pick up consumer keep rules from keep-rule source sets without an explicit `consumerKeepRules.publish = true` setting.
 
-In ProGuard compatibility mode, do not keep `SourceFile` if the embedded
-mapping ID is required; retaining it prevents the ID from being written.
+## Configuration reports, retracing, and desugaring
 
-## Optimization DSL and source-set rules
+### Standalone R8 Configuration Analyzer (AGP 9.3.1)
 
-AGP 9.3 adds an `optimization` block to application build types. Enabling the
-block turns on both code optimization and optimized resource shrinking without
-requiring the default Android keep-rules file. The legacy DSL remains valid.
+Run the variant-specific analyzer task to generate the R8 configuration report without completing APK or app bundle compilation.
 
-Place `.keep` files under `src/<variant>/keepRules/` for variant-specific app
-and library rules. These files work with either DSL and can also define KMP
-consumer rules.
-
-## Configuration analysis and reports
-
-### Analyze without assembling
-
-On AGP 9.3, run:
-
-```shell
+```sh
 ./gradlew :app:analyzeReleaseR8Config
 ```
 
-The task creates an R8 Configuration Analyzer report without completing an APK
-or app bundle build.
+### Mapping IDs in R8 stack traces
 
-### Aggregate tests and coverage
+Starting with AGP 8.12, when optimization or obfuscation requires retracing, R8 emits `r8-map-id-<MAP_ID>` as the source-file attribute, using the full mapping hash. A custom `-renamesourcefileattribute` takes precedence. If using compatibility mode (`android.enableR8.fullMode=false`), remove `-keepattributes SourceFile` to get the mapping ID.
 
-On AGP 9.2, set:
+### L8 mappings in the app mapping file (AGP 9.3.0)
+
+The app's `mapping.txt` includes L8 obfuscation mappings, so the same file can retrace frames from desugared libraries.
+
+### L8 keep-rule generation (AGP 9.0.0)
+
+Use `TraceReferences` to generate keep rules for L8 in direct D8 or R8 integrations. The `--desugared-lib-pg-conf-output` CLI flag and `setDesugaredLibraryKeepRuleConsumer` builder methods were removed.
+
+## Packaging and native-library diagnostics
+
+### Packaging and report removals (AGP 9.0.0)
+
+Remove embedded Wear OS `wearApp` configurations and `AndroidSourceSet.wearAppConfigurationName`. Use app bundles for screen-density splits. Update scripts that invoke the removed `androidDependencies` or `sourceSets` report tasks.
+
+### Native library merge blame file (AGP 9.3.0)
+
+AGP supports the `native_libs_merge_blame_file` output for tracing where merged native libraries came from.
+
+## Test variants, runners, and aggregate reports
+
+### AndroidX and instrumentation runner defaults (AGP 9.0.0)
+
+`android.useAndroidx` and `android.default.androidx.test.runner` now default to `true`. The default on-device runner is `androidx.test.runner.AndroidJUnitRunner`. Set `defaultConfig.testInstrumentationRunner` explicitly for a custom runner.
+
+### Unit-test variants (AGP 9.0.0)
+
+AGP creates unit-test components only for the tested build type, normally `debug`. Set `android.onlyEnableUnitTestForTheTestedBuildType=false` if the project needs unit-test components for other build types.
+
+### Dependency constraints (AGP 9.0.0)
+
+With the new `android.dependency.useConstraints=false` default, inter-configuration constraints apply only to application device tests. Set it to `true` to restore AGP 8.13 behavior.
+
+### Unified test and coverage reports
+
+AGP 9.2 can generate experimental HTML reports that aggregate unit and instrumentation results and coverage across modules and build variants. Enable the reporting tasks in `gradle.properties`.
 
 ```properties
 android.experimental.reportAggregationSupport=true
 ```
-
-This enables experimental HTML dashboards that combine unit-test,
-instrumentation-test, and coverage results across modules and variants.
-
-On-device tests default to `AndroidJUnitRunner` under AGP 9.0. Only the tested
-build type receives a unit-test component by default, normally debug rather
-than debug and release. Test any build logic that assumed both components.
-
-## Native and APK compatibility
-
-### Build native libraries for 16 KB pages
-
-On Android 16, some 4 KB-aligned apps can run in 16 KB page-size compatibility
-mode. Compiling with API 36 and enabling the manifest property below suppresses
-the user dialog, but it is not a substitute for rebuilding native code with
-16 KB alignment.
-
-```xml
-<property android:name="android:pageSizeCompat" android:value="true" />
-```
-
-This behavior comes from batch `api-36`.
-
-### Make dynamically loaded native code read-only
-
-For API 37 targets, dynamic-code-loading protection includes native libraries.
-Make a file read-only before passing it to `System.load()` or loading fails with
-`UnsatisfiedLinkError`. This behavior comes from batch `api-37`.
-
-### Hybrid post-quantum APK signing
-
-Android 17 adds APK Signature Scheme v3.2, combining RSA or elliptic-curve
-signatures with ML-DSA signatures. Validate that signing, verification,
-distribution, and rollback tooling all preserve the hybrid signature.
-
-## Profiling and notification tests
-
-Android 17 adds `ProfilingManager` triggers for `COLD_START`, `OOM`, and
-`KILL_EXCESSIVE_CPU_USAGE`. Use the relevant trigger when investigating startup,
-memory, or CPU termination behavior.
-
-Android 17 also strictly limits custom notification-view sizes. Test each
-custom layout at runtime rather than relying only on resource previews.

@@ -1,82 +1,86 @@
 # Typing and introspection
 
-## Syntax trees and compiler metadata
+## Constructing AST nodes
 
-### Strict and optimized AST construction
+### AST constructor defaults (whatsnew-3.13)
 
-Omitted optional, list, and expression-context fields default to `None`, `[]`,
-and `ast.Load()` respectively. Missing required fields and unknown constructor
-keywords warn now and become errors in Python 3.15. Custom `ast.AST` subclasses
-opt in with `_field_types`. Use `ast.parse(source, optimize=2)` or
-`ast.PyCF_OPTIMIZED_AST` to obtain optimized trees.
+AST node constructors now default omitted optional fields to `None`, list fields to `[]`, and expression contexts to `ast.Load()`. Omitting other required fields or supplying unknown keywords emits `DeprecationWarning`. Custom `ast.AST` subclasses opt into these rules by defining `_field_types`.
 
-### Compiler-generated class metadata
+### AST constructor validation (3.15.0b3)
 
-Classes expose `__static_attributes__`, a tuple of names assigned through
-`self.<name>` by functions in the class body, and `__firstlineno__`, the first
-line of the class definition. These expose static assignments and source
-location without disassembling methods.
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-## Annotations and type expressions
+AST constructors now raise `TypeError` when you omit a required field or supply an unknown keyword. Instantiating abstract nodes such as `ast.expr` is deprecated for removal in 3.20.
 
-### Forward-reference reevaluation
+## Inspecting annotations, signatures, and symbols
 
-`annotationlib.ForwardRef` no longer caches a successful evaluation. Repeated
-`evaluate()` calls can return different values, and equality and hashing now
-consider every forward-reference attribute.
+### Compiler-recorded instance attributes (whatsnew-3.13)
 
-### Type-alias introspection (`3.15.0b3`)
+`cls.__static_attributes__` is a tuple of names assigned via `self.name` in functions defined in the class body. Introspection tools can read it before any instance is created.
 
-`typing.TypeAliasType` gains `__qualname__` and a writable `__module__`.
-`inspect.signature()` accepts lazy evaluator callables attached to type aliases
-and type parameters.
+### Annotations in metaclasses (3.14.0)
 
-### Values representing type expressions
+Use `annotationlib.get_annotate_from_class_namespace(namespace)` to retrieve the annotation function from the namespace passed to a metaclass before the class exists. This helper supersedes the earlier `annotationlib.get_annotate_function()` name.
 
-Python 3.15 adds `typing.TypeForm[T]` for a runtime value that is itself a type
-expression describing `T`; `TypeForm(x)` returns `x`. This lets APIs precisely
-accept `int`, `str | None`, `list[int]`, or a `TypedDict` class.
+### Forward-reference reevaluation (3.14.0)
 
-### Closed and extensible typed dictionaries
+`annotationlib.ForwardRef.evaluate()` reevaluates the reference on each call, so a change in the namespace can change the result. Pass `format=annotationlib.Format.FORWARDREF` to preserve references that are still unresolved.
 
-`TypedDict` accepts `closed=True` to reject unspecified keys and
-`extra_items=T` to allow additional keys whose values have type `T`.
-`@typing.disjoint_base` describes bases that cannot be multiply inherited with
-unrelated disjoint bases. `TypeVarTuple` accepts bounds and variance keywords,
-although bound semantics remain unspecified.
+### Annotation formats in function signatures (whatsnew-3.14)
 
-## Frames, generators, signatures, and symbols
+Use `inspect.signature(func, annotation_format=annotationlib.Format.FORWARDREF)` to inspect a signature while retaining unresolved annotations as forward references. With `Format.STRING`, call `sig.format(unquote_annotations=True)` to display the annotation text without surrounding quotes.
 
-### Direct generator execution state
+### Signatures of type evaluators (3.15.0b3)
 
-Generators, coroutines, and async generators expose `gi_state`, `cr_state`,
-and `ag_state` in Python 3.15.0b3. The corresponding
-`inspect.get*state()` helpers return these attributes.
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-### Public frame-locals proxy type
+`inspect.signature()` now works on lazy evaluators for type aliases and type parameters. Introspection tools can obtain their signatures without evaluating the alias or type parameter.
 
-`types.FrameLocalsProxyType` exposes the runtime type of PEP 667 write-through
-frame-local proxies, enabling reliable type checks.
+### References inside inlined comprehensions (2026-10-python-release-notes-2)
 
-### Expanded inspection controls
+`symtable.Symbol.is_referenced()` now reports local and nonlocal symbols in function scopes as referenced when their only uses are in inlined comprehensions.
 
-In Python 3.15.0b3, `inspect.getdoc()` accepts `inherit_class_doc` and
-`fallback_to_class_doc`, and `getfullargspec()` accepts `annotation_format`.
-Symbol tables expose `Function.get_cells()` and `Symbol.is_cell()`.
-`python -m inspect --details` reports useful metadata for non-source targets
-instead of failing.
+### Dataclass annotations referring to lazy imports (2026-10-python-release-notes-1)
 
-## Structural I/O types and runtime metadata
+`@dataclass` can decorate a class whose string annotation names an unresolved lazy import, even when the import cannot be resolved during decoration.
 
-### Reader and writer protocols
+## Type relationships, dictionaries, and protocols
 
-`io.Reader` and `io.Writer` provide structural alternatives to `typing.IO`,
-`TextIO`, and `BinaryIO` for code that only needs simple read or write
-behavior.
+### Union identity and introspection (whatsnew-3.14)
 
-### Runtime ABI and monitoring inspection
+`typing.Union` and `types.UnionType` are aliases, so `isinstance(int | str, typing.Union)` works in 3.14. Compare unions with `==`, since repeated `typing.Union[int, str]` constructions can produce distinct objects, and use `typing.get_origin()` and `typing.get_args()` to inspect them.
 
-`sys.abi_info` exposes structured ABI information in Python 3.15.
-Exception-related `sys.monitoring` events can be enabled per code object, and
-returning `DISABLE` from a callback disables that event for the current tool
-and code object.
+### Disjoint bases for typing (3.15.0b3)
+
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+
+Decorate classes with `@typing.disjoint_base` so type checkers can rule out a common subclass of unrelated disjoint bases.
+
+### Type expressions as arguments (3.15.0b3)
+
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+
+Annotate a parameter with `typing.TypeForm[T]` when it accepts a runtime expression representing a type, such as `int | str`. It can express the relationship between that type expression and a result annotated with `T`.
+
+### Variance and bounds for type variable tuples (3.15.0b3)
+
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+
+`typing.TypeVarTuple()` now accepts `bound`, `covariant`, `contravariant`, and `infer_variance` keyword arguments.
+
+### Typed dictionaries with explicit extra-key policies (whatsnew-3.15)
+
+Use `closed=True` to forbid undeclared keys, or specify `extra_items` to give undeclared keys a value type.
+
+```python
+from typing import TypedDict
+
+class Metrics(TypedDict, extra_items=float):
+    name: str
+```
+
+### Runtime checks on derived protocols (changelog-3-15)
+
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+
+Apply `@typing.runtime_checkable` directly to a derived protocol used in `isinstance()` or `issubclass()`. Relying on the decorator from a parent protocol is deprecated and will raise `TypeError` in Python 3.20.

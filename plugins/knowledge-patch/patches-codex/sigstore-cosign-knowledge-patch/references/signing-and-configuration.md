@@ -1,75 +1,48 @@
 # Signing and service configuration
 
-## Default service discovery
+## Default signing services
 
-In the 3.1.2 batch, Cosign fetches service URLs from the TUF signing
-configuration by default. Trusted-root and signing-config creation can use
-default services. Prefer those defaults for standard configuration; make any
-endpoint override explicit and reviewable.
+Cosign v3 gets signing service URLs from the signing configuration
+distributed via TUF by default. Supply `--signing-config` for custom signing
+services and `--trusted-root` for custom verification roots. (Batch `3.1.2`.)
 
-Do not duplicate service URLs in a wrapper merely to reproduce the configured
-defaults. The effective signing configuration is the source to inspect when
-troubleshooting endpoint selection.
+## Signing configuration overrides
 
-## Base-configuration precedence
+When creating a signing configuration, pass `--base-config base.json` to
+start from an existing configuration and override selected services.
+Services you leave unspecified are inherited from the base. (Batch `3.1.2`.)
 
-`--base-config` can seed a signing configuration, but its service definitions
-are subsequently overridden. Do not assume the base file remains authoritative
-for endpoints. Generate the configuration, inspect the effective service
-definitions, and review them whenever endpoint choice is security-sensitive.
+## Rekor v2 timestamps
 
-## TSA mutual TLS
+Verification automatically requires a signed timestamp for Rekor v2 entries.
+Configure a timestamp authority when signing with Fulcio and Rekor v2.
+(Batch `3.1.2`.)
 
-TSA clients support mutual TLS when a signing configuration is used. Put the
-required client-authentication material in that configuration and validate the
-effective timestamp service setup before signing.
+## Mutual TLS for timestamping
 
-## Rekor v2 timestamp requirement
+Signing with a signing configuration supports mutual TLS connections to
+the timestamp authority. (Batch `3.1.2`.)
 
-Rekor v2 entries automatically require a signed timestamp. Rekor v2 signing
-with Fulcio enforces the TSA requirement. Before starting either workflow,
-verify that the effective service configuration provides a usable TSA and any
-required mTLS credentials. Missing TSA configuration is a signing prerequisite
-failure.
+## Signing certificates and certificate chains
 
-## Blob signing with a certificate
+`cosign sign-blob` can use a supplied signing certificate as of v3.0.3.
+(Batch `3.1.2`.)
 
-`sign-blob` can sign with a certificate. Keep certificate choice distinct from
-the selected service endpoints and signing algorithm; configuring services
-does not select the intended signing identity.
+Cosign v3.1.3 supports supplying an X.509 certificate chain when signing
+OCI artifacts. (Batch `2.6.5-3.1.3`.)
 
-## Explicit signing algorithm
+## PKCS#11 key selection errors
 
-Signing exposes `--signing-algorithm`. Use it when the workflow needs an
-explicit algorithm choice, and test consumers against the resulting signature.
+In v3.1.3, selecting a PKCS#11 key with no matching key pair returns an
+error that callers can handle. (Batch `2.6.5-3.1.3`.)
 
-## OCI X.509 certificate-chain signing
+## One artifact per bundle operation
 
-The `2.6.5-3.1.3` batch adds OCI signing with an X.509 certificate chain in
-Cosign 3.1.3. This supports certificate-chain-based signing workflows for OCI
-artifacts. Treat the chain and the signing certificate as deliberate inputs,
-then verify with the intended trust policy.
+Pass one artifact per invocation when signing or attesting in bundle mode.
+Run a separate invocation for each artifact.
+(Batch `2026-10-sigstore-cosign-release-notes`.)
 
-## Public-key digest defaults
+## Rekor privacy prompt
 
-Cosign 3.1.3 auto-detects the default digest algorithm for public keys. Callers
-should not assume a single default across key types. Allow Cosign to select the
-key-appropriate default unless policy requires an explicit supported choice.
-
-## Missing PKCS#11 key pairs
-
-When no PKCS#11 key pair matches, Cosign 3.1.3 returns an error instead of
-panicking. Handle the result as a normal signing failure: surface the lookup
-error, avoid emitting a partial success, and allow the caller's ordinary retry
-or failure policy to run.
-
-## Configuration review
-
-Before signing:
-
-1. Inspect the effective services after applying `--base-config`.
-2. Confirm TSA availability and mTLS material for Rekor v2.
-3. Select the intended certificate or certificate chain.
-4. Decide whether the signing algorithm must be explicit.
-5. Let public-key digest defaults be key-aware.
-6. Treat a missing PKCS#11 match as an ordinary error path.
+Cosign limits the public-instance privacy prompt to default public Rekor
+endpoints. (Batch `2026-10-sigstore-cosign-release-notes`.)

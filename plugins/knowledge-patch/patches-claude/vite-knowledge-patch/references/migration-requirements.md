@@ -1,51 +1,99 @@
 # Migration and Runtime Requirements
 
-## Check Node.js Support Before Upgrading
+## Removed options and API migrations
 
-Vite `6.0.0` supports Node.js 18, 20, and 22+, but no longer supports Node.js
-21.
+### Removed dependency optimizer option
 
-Vite `7.0.0` raises the minimum to Node.js 20.19+ or 22.12+ and drops Node.js
-18. Check the exact minor version in local development and CI; an arbitrary
-Node.js 20 or 22 build may still be too old.
+*Source batch: `2026-11-vite-release-notes`.*
 
-The Vite 7 minimums provide unflagged `require(esm)`. This permits Vite to ship
-as ESM-only while its JavaScript API remains loadable from CommonJS.
+`optimizeDeps.rollupOptions` has been removed. Move dependency optimizer bundler settings to `optimizeDeps.rolldownOptions`.
 
-## Revisit Browser Compatibility
+### Alias resolver migration
 
-In `7.0.0`, the default `build.target` changes from `'modules'` to
-`'baseline-widely-available'`. The baseline is fixed for each Vite major. For
-Vite 7, it means:
+Vite 8 deprecates `customResolver` on `resolve.alias` entries. Use a plugin with `enforce: 'pre'` and a `resolveId` hook for custom resolution.
 
-| Browser | Default minimum |
-| --- | --- |
-| Chrome | 107 |
-| Edge | 107 |
-| Firefox | 104 |
-| Safari | 16.0 |
+### Resolver API deprecation
 
-Set `build.target` explicitly if the product supports older browsers or has a
-different browser contract. An omitted target no longer preserves the
-previous compatibility profile.
+Vite 7 deprecates `ResolvedConfig.createResolver`. Use `createIdResolver` for environment-aware ID resolution.
 
-## Upgrade Vitest With Vite
+### Hot update hook type
 
-Support for Vite `7.0.0` begins with Vitest 3.2. Older Vitest releases are not
-the supported pairing, so include a Vitest upgrade when moving the project to
-Vite 7.
+Vite 6 names the options type for the environment-aware `hotUpdate` hook `HotUpdateOptions`. Update imports that still use `HotUpdateContext`.
 
-## Remove Deleted Interfaces
+### Default environment options type
 
-Vite `7.0.0` removes two deprecated interfaces:
+*Source batch: `6.3.0`.*
 
-- Sass legacy API support.
-- `splitVendorChunkPlugin`.
+Vite removed `keepProcessEnv` from the `DefaultEnvironmentOptions` type.
 
-Search the project and its build configuration for both before upgrading:
+### Removed filesystem cache option
 
-```sh
-rg "splitVendorChunkPlugin|legacy API" .
+Remove `server.fs.cachedChecks` when upgrading to Vite 6.
+
+### Dependency optimization commands
+
+*Source batch: `6.1.0`.*
+
+The standalone `vite optimize` command is deprecated. Use `vite --force` to start the dev server and re-run dependency optimization in all environments where it is enabled.
+
+## Migration warnings and configuration loading
+
+### Future deprecation warnings
+
+*Source batch: `7.1.0`.*
+
+Set `future: 'warn'` to enable all available migration warnings, including those for `server.pluginContainer`, `server.reloadModule`, `server.warmupRequest`, `server.hot`, and the SSR argument in plugin hooks. The `removeSsrLoadModule` warning also covers `server.ssrFixStacktrace` and `server.ssrRewriteStacktrace`.
+
+```ts
+export default {
+  future: 'warn',
+}
 ```
 
-Migrate any remaining use before expecting the Vite 7 build to succeed.
+### `envFile` deprecation warning
+
+*Source batch: `8.1`.*
+
+Vite now warns when you set the deprecated `envFile` option.
+
+### Config loader stabilization
+
+*Source batch: `2026-11-vite-release-notes`.*
+
+The `--configLoader` CLI option is stable, and its `runner` value is deprecated.
+
+### JSON imports in Vite configuration
+
+In 8.3.0-beta.0, the config loader warns about named imports from JSON. Import the whole JSON object as the default import and read the properties from it.
+
+## Bundler, plugin, and toolchain compatibility
+
+### Rolldown migration
+
+*Source batch: `8`.*
+
+Vite 8 translates existing `esbuild` and `rollupOptions` settings to their Oxc and Rolldown equivalents. To isolate bundler compatibility issues before upgrading Vite, try `rolldown-vite` on Vite 7 first.
+
+### React plugin v6
+
+*Source batch: `8`.*
+
+`@vitejs/plugin-react` v6 uses Oxc for React Refresh and drops its Babel dependency. To opt in to React Compiler, use the plugin's `reactCompilerPreset` helper with `@rolldown/plugin-babel`. The v5 plugin still works with Vite 8, so the two upgrades can be done separately.
+
+### Vitest compatibility
+
+*Source batch: `7`.*
+
+Vitest supports Vite 7 starting in Vitest 3.2.
+
+### esbuild dependency range
+
+*Source batch: `7.3.0`.*
+
+Vite now depends on esbuild `^0.27.0`, up from `^0.25.0`. Use the new range if you pin Vite's esbuild dependency through a package manager override.
+
+### nub support in create-vite
+
+*Source batch: `9.2.0`.*
+
+Use the nub package manager to scaffold Vite projects with `create-vite` 9.2.0.

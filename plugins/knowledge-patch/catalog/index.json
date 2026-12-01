@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-08-27T07:44:00Z",
+  "generated_at": "2026-12-01T06:01:26Z",
   "patches": [
     {
       "name": ".NET and C#",
@@ -159,6 +159,10 @@
       "id": "codex-knowledge-patch"
     },
     {
+      "name": "Cortex-M",
+      "id": "cortex-m-knowledge-patch"
+    },
+    {
       "name": "DHL Shipping",
       "id": "dhl-shipping-knowledge-patch"
     },
@@ -229,6 +233,10 @@
     {
       "name": "Elixir",
       "id": "elixir-knowledge-patch"
+    },
+    {
+      "name": "Embassy",
+      "id": "embassy-knowledge-patch"
     },
     {
       "name": "Envoy Proxy",
@@ -309,10 +317,6 @@
     {
       "name": "Go",
       "id": "go-knowledge-patch"
-    },
-    {
-      "name": "Google Cloud Platform",
-      "id": "gcp-knowledge-patch"
     },
     {
       "name": "Google Gemini API",
@@ -551,6 +555,10 @@
       "id": "nodejs-knowledge-patch"
     },
     {
+      "name": "Nordic nRF (Rust)",
+      "id": "nordic-nrf-rust-knowledge-patch"
+    },
+    {
       "name": "Nuxt",
       "id": "nuxt-knowledge-patch"
     },
@@ -647,6 +655,10 @@
       "id": "prestashop-knowledge-patch"
     },
     {
+      "name": "Prettier",
+      "id": "prettier-knowledge-patch"
+    },
+    {
       "name": "Prisma",
       "id": "prisma-knowledge-patch"
     },
@@ -691,12 +703,24 @@
       "id": "rhel-knowledge-patch"
     },
     {
+      "name": "RISC-V embedded (Rust)",
+      "id": "riscv-embedded-knowledge-patch"
+    },
+    {
       "name": "ROS 2",
       "id": "ros2-knowledge-patch"
     },
     {
+      "name": "RP2040 / RP235x (Rust)",
+      "id": "raspberry-pi-rp-rust-knowledge-patch"
+    },
+    {
       "name": "RTCM 3",
       "id": "rtcm3-knowledge-patch"
+    },
+    {
+      "name": "RTIC",
+      "id": "rtic-knowledge-patch"
     },
     {
       "name": "RTKBase",
@@ -769,6 +793,10 @@
     {
       "name": "SQLx",
       "id": "sqlx-knowledge-patch"
+    },
+    {
+      "name": "STM32 (Rust)",
+      "id": "stm32-rust-knowledge-patch"
     },
     {
       "name": "SUSE / openSUSE",
@@ -911,6 +939,10 @@
       "id": "unbound-knowledge-patch"
     },
     {
+      "name": "Valkey",
+      "id": "valkey-knowledge-patch"
+    },
+    {
       "name": "Vendure",
       "id": "vendure-knowledge-patch"
     },
@@ -987,8 +1019,28 @@
       "id": "cloud-init-knowledge-patch"
     },
     {
+      "name": "critical-section / portable-atomic",
+      "id": "critical-section-portable-atomic-knowledge-patch"
+    },
+    {
       "name": "dbt Core",
       "id": "dbt-knowledge-patch"
+    },
+    {
+      "name": "defmt",
+      "id": "defmt-knowledge-patch"
+    },
+    {
+      "name": "embedded-hal",
+      "id": "embedded-hal-knowledge-patch"
+    },
+    {
+      "name": "embedded-test",
+      "id": "embedded-test-knowledge-patch"
+    },
+    {
+      "name": "esp-hal",
+      "id": "esp-hal-knowledge-patch"
     },
     {
       "name": "gRPC",
@@ -997,6 +1049,10 @@
     {
       "name": "gpsd",
       "id": "gpsd-knowledge-patch"
+    },
+    {
+      "name": "heapless",
+      "id": "heapless-knowledge-patch"
     },
     {
       "name": "htmx",
@@ -1023,12 +1079,20 @@
       "id": "pnpm-knowledge-patch"
     },
     {
+      "name": "probe-rs",
+      "id": "probe-rs-knowledge-patch"
+    },
+    {
       "name": "pytest",
       "id": "pytest-knowledge-patch"
     },
     {
       "name": "shadcn/ui",
       "id": "shadcn-ui-knowledge-patch"
+    },
+    {
+      "name": "smoltcp",
+      "id": "smoltcp-knowledge-patch"
     },
     {
       "name": "systemd",

@@ -2,9 +2,9 @@
   "patch": "biome-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-20T22:17:02Z",
+  "built_at": "2026-12-01T02:10:11Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.7-guide": {
@@ -67,12 +67,47 @@
       "codex": "gaps",
       "build": "included"
     },
-    "2.5.0": {
+    "2.5.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "2.5.1": {
+    "2.5": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.5.3": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "biome-blog-current": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "biome-changelog-v1-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "biome-changelog-v1-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-biomejs-biome-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-biomejs-biome-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-biomejs-biome-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

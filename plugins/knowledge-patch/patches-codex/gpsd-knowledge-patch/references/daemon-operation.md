@@ -1,80 +1,96 @@
 # Daemon Operation
 
-### Passive and persistent receiver configuration
-`-p`/`--passive` suppresses automatic receiver configuration but still permits manual configuration changes. GPSD may change a receiver's sentence or packet emission settings and cannot generally restore their original values when it exits.
+## Passive receiver operation
 
-### Fixed serial framing and speed
-`-f`/`--framing` accepts `[78][ENO][012]` framing such as `8N1` or `8O1`; `-s`/`--speed` accepts 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, or 921600 baud. Both default to detection, but fixing the speed can avoid Trimble autobaud delays of 20 seconds or more, and integrated USB receivers may ignore the requested speed.
+`gpsd -p` (`--passive`) suppresses automatic receiver configuration while allowing manual configuration changes. In ordinary operation, receiver settings such as sentence rates can stay changed after gpsd exits.
 
-```sh
-gpsd -f 8O1 -s 115200 /dev/ttyUSB0
-```
+## Fixed serial settings
 
-### Runtime driver inventory
-`gpsd -l` lists the drivers compiled into that binary and exits; the letters printed to the left of each driver identify the GPSD control commands it supports.
-
-### Data-source forms
-Besides local serial/USB paths, GPSD accepts a `/dev/ppsN` source when a local serial/USB GPS is also present, outbound `tcp://host:port` feeds, listening `udp://address:port` feeds, authenticated `ntrip://user:password@caster:port/stream` correction feeds, `dgpsip://host[:port]` feeds whose port defaults to 2101, remote `gpsd://host[:port][:device]` feeds, and Linux SocketCAN `nmea2000://interface` feeds. A CAN interface must already be configured; if several units provide positions, GPSD selects the first one from which it sees a GPS message.
+`-f FRAME` takes a three-character frame matching `[78][ENO][012]`, and `-s SPEED` fixes the baud rate. The daemon manpage lists 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800 and 921600. See the higher serial rates below for the libc requirements. By default gpsd searches for framing and speed, and some receivers with integrated USB ignore the speed setting.
 
 ```sh
-gpsd tcp://data.example:4006
-gpsd udp://127.0.0.1:5000
-gpsd ntrip://user:password@caster.example:80/stream
-gpsd gpsd://remote.example:2947:/dev/ttyAMA0
-gpsd nmea2000://can0
+gpsd -f 8N1 -s 9600 /dev/ttyUSB0
 ```
 
-### MAGIC_HAT PPS aliases
-In a binary built with `MAGIC_HAT`, using `/dev/ttyAMA0` or `/dev/gpsd0` also opens `/dev/pps0` for RFC 2783 PPS; if that node is the fake `ktimer` PPS, GPSD uses `/dev/pps1` instead.
+## Higher serial rates and USB ACM
 
-### Hotplug-only startup and device hooks
-Startup fails when neither an initial source nor a `-F` control socket is supplied. A hotplug-only daemon that has seen devices later exits once it has neither connected devices nor subscribers, and `/etc/gpsd/device-hook` is invoked on demand-driven activation and deactivation with the device path followed by `ACTIVATE` or `DEACTIVATE`.
+GPSD 3.23.1 adds rates of 1,000,000, 1,152,000 and 1,500,000 baud and higher where libc supports them. It treats USB ACM as a distinct source type without configurable baud rates.
 
-```text
-/etc/gpsd/device-hook <device> ACTIVATE
-/etc/gpsd/device-hook <device> DEACTIVATE
-```
+## Compiled driver inventory
 
-### Binary control-socket writes
-The control socket's `&` operation sends binary data to a device, with the payload encoded as paired hexadecimal digits.
+Run `gpsd -l` (`--drivers`) to list the drivers in the installed daemon. The letters beside each driver name identify the receiver-control commands that driver supports.
 
-```text
-&/dev/ttyUSB0=<paired-hex-digits>
-```
+## TCP and UDP receiver feeds
 
-### SIGHUP reset semantics
-`SIGHUP` closes every GPS and client connection, then reconnects the devices still in the pool and resumes accepting clients; it can therefore reset a receiver that recovers when DTR is dropped, but connected clients must reconnect too.
+Use `tcp://host:port` to connect to a remote stream and `udp://address:port` to bind a local datagram listener. GPSD decodes both as receiver packets, including AIS feeds previously configured with the retired AIS-specific scheme.
 
-### D-Bus fix signal contract
-When D-Bus support is built in, each fix is emitted as signal `fix` on path `/org/gpsd` and interface `org.gpsd`. Its ordered payload is time, mode, time uncertainty, latitude, longitude, horizontal uncertainty, MSL altitude, altitude uncertainty, course, course uncertainty, speed, speed uncertainty, climb, climb uncertainty, and device name; all but the 32-bit mode and final string are doubles.
+## Upstream gpsd feeds
 
-### Host-clock dependence and no-fix time
-GPSD uses the daemon's startup time to disambiguate GPS week rollovers, and an NMEA-only receiver without an early GPZDA sentence relies on the host clock for the current century. `-r`/`--badtime` allows GPS time to be used without a current fix when the receiver has a trustworthy battery-backed RTC, but can otherwise publish bad time.
-
-### NTP and chrony channels
-Run with `-n`/`--nowait` when GPSD is a reference clock so it polls without a watching client. Local time sources consume NTP shared-memory pairs in command-line order (`NTP0`/`NTP1`, then `NTP2`/`NTP3`, through `NTP6`/`NTP7`), observable with `ntpshmmon`; GPSD also looks in its run directory for `chrony.<device>.sock` for PPS and `chrony.clk.<device>.sock` for serial-derived time.
-
-### Late-added PPS limitation
-On systems other than Linux, a PPS-capable device added through the control socket may be too late for GPSD to set its PPS line discipline because root privileges have already been dropped. Put such timing devices on the original command line; Linux retains the required capability after the drop.
-
-### Exact client timeout classes
-A client that has not requested a channel is timed out after 60 seconds, while an assigned device in polling mode has a 15-minute timeout. Watcher and raw-mode clients have no inactivity timeout, though they are still removed if they stop reading until the outbound socket buffer fills.
-
-### File capabilities for unprivileged startup
-A capabilities-enabled build can start as a normal user with reduced functionality when the executable has `CAP_FOWNER` for `chmod()`, `CAP_SETGID` for group changes, and `CAP_SETUID` for user changes.
+Register `gpsd://host[:port[:device]]` as a daemon input to relay JSON from another gpsd to local clients. The port defaults to 2947, and the optional final field selects an upstream receiver.
 
 ```sh
-export CAPS='cap_fowner=ep cap_setgid=ep cap_setuid=ep'
-setcap "$CAPS" /path/to/gpsd
-getcap /path/to/gpsd
+gpsd gpsd://gps.example.org:2947:/dev/ttyS0
 ```
 
-### Shared-memory test isolation
-Set `GPSD_SHM_KEY` to choose the key of the shared-memory segment used by client libraries, allowing a test daemon's segment to be isolated from production.
+## Correction-source URIs
 
-### Mixed NMEA talkers
-When several NMEA talkers feed one serial stream, a `TPV` report can combine altitude from one talker's GGA sentence with latitude and longitude from another talker's RMC or GLL sentence; do not treat such a multiplexed stream as source-isolated.
+An NTRIP source requires a mountpoint and accepts credentials in the form `ntrip://user:password@caster:port/mountpoint`. A `dgpsip://host[:port]` source reads RTCM2 corrections and defaults to port 2101.
 
-### RTCM2 decoding coverage
-GPSD fully recognizes RTCM 2.1 message types 1, 3-7, 9, and 16; of RTCM 2.3 it recognizes and reports types 13, 14, and 31, while the other listed RTCM2 message types are unsupported.
+GPSD 3.24 supports NTRIP 2.0 over HTTP and retries `ntrip://` and `tcp://` connections. The published 3.26.1 release also handles chunked NTRIP 2.0 responses.
 
+## NMEA 2000 receiver selection
+
+A source such as `nmea2000://can0` requires a Linux SocketCAN interface already configured to receive CAN traffic. On a shared bus, gpsd selects the unit that sends the first GPS message.
+
+## PPS device registration
+
+A local PPS source uses a path beginning with `/dev/pps` and requires a local serial or USB GNSS receiver. With `MAGIC_HAT` compiled in, `/dev/ttyAMA0` and `/dev/gpsd0` also open `/dev/pps0`, or `/dev/pps1` when `/dev/pps0` is the synthetic `ktimer` source.
+
+## PPS devices added after startup
+
+On systems that require privileges to set the PPS line discipline, put PPS devices on the original daemon command line so they can be initialized before the privilege drop. Linux gpsd can retain the capability needed to set the line discipline for later additions.
+
+## Hotplug-only startup
+
+Use `-F FILE` (`--sockfile`) to create the local Unix control socket used by root-run hotplug helpers. The socket is disabled by default and is required for a start with an empty device list, after which the daemon exits once it has seen devices and again has neither devices nor subscribers.
+
+```sh
+gpsd -F /run/gpsd.sock
+```
+
+## Device activation hook
+
+On activation, gpsd runs the optional hook as `/etc/gpsd/device-hook DEVICE ACTIVATE` and passes `DEACTIVATE` as the second argument on deactivation. The configuration directory defaults to `/etc/gpsd` and can vary by build.
+
+## Device removal and SIGHUP
+
+An end-of-file read can remove a receiver from the device pool. Sending `SIGHUP` closes all receiver and client connections, then gpsd attempts to reconnect to receivers still in its pool and resumes listening for clients.
+
+## Daemon diagnostics
+
+At debug level 2 or higher, gpsd logs incoming sentences and actions. With `-N`, those messages go to stderr, and a background daemon logs to syslog with ident `gpsd` and facility `LOG_USER`.
+
+```sh
+gpsd -N -D 2 /dev/ttyUSB0
+```
+
+## Device group for hotplug
+
+For a root-started daemon with no initial receiver path or a missing initial device, gpsd takes its runtime group from the owner group of `/dev/ttyS0`. Give the receiver ttys that group and group read/write access.
+
+## File capabilities for unprivileged startup
+
+A build with Linux capabilities support can retain some functionality when started as a normal user with `CAP_FOWNER`, `CAP_SETGID` and `CAP_SETUID` on the daemon binary. Set the capabilities as root and inspect them with `getcap`.
+
+```sh
+setcap 'cap_fowner,cap_setgid,cap_setuid=ep' /usr/sbin/gpsd
+getcap /usr/sbin/gpsd
+```
+
+## USB-serial hotplug contention
+
+Linux hotplug can trigger a probe of a non-GNSS adapter that shares USB identifiers with receivers. GPSD skips devices already open in another process, but an application attempting to open a device during the probe may need to retry.
+
+## Client timeouts
+
+An unassigned connection times out after 60 seconds, and a polling client with an assigned device times out after 15 minutes. Watch and raw streams have no idle timer and are dropped when the outbound socket buffer fills.

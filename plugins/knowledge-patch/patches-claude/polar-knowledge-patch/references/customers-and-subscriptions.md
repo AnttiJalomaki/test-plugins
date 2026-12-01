@@ -1,65 +1,88 @@
 # Customers and subscriptions
 
-## External customer IDs
+## Customer external IDs
 
-Customers have an `external_id` with dedicated get, update, and delete
-operations. Customer lists can be filtered by external ID.
+Use `external_id` to tie a customer to your own account ID and use the
+dedicated external-ID operations for `GET`, `PATCH`, and `DELETE`. The List
+Customers API also matches this ID in its `query` parameter. Set
+`external_customer_id` when creating a Checkout Session to assign the ID to
+the newly created customer after a successful checkout.
 
-When a checkout supplies `external_customer_id`, that value is copied to the
-customer created after payment.
+## Customer State during trials
 
-## Customer State
+Customer State combines active subscriptions and granted benefits in one
+response and is also available as a webhook. The API includes trialing
+subscriptions, so an entitlement check based on Customer State must account
+for the trial period.
 
-Customer State returns active subscriptions and granted benefits in one API
-call or webhook. It correctly represents trialing subscriptions.
+## Flexible subscription intervals
 
-## Creating and mutating subscriptions
+Subscription products can bill daily or weekly as well as monthly or yearly.
+Set the interval count on the product in the dashboard or API for periods
+such as every two weeks or every three months.
 
-Create a subscription through the API without using Checkout.
+## Direct subscription creation and discount changes
 
-For an existing subscription, Polar supports these changes:
+Use the subscription creation endpoint to provision a subscription directly
+without a checkout. An existing subscription's discount can be added,
+replaced, or removed in the dashboard or through Update Subscription.
 
-- move from an archived price to the current price of the same product with
-  proration;
-- add, change, or remove its discount; and
-- change its current billing-period end unless it is already canceled.
+[Create Subscription](https://polar.sh/docs/api-reference/subscriptions/create-subscription)
 
-## Scheduled updates
+## Migrating grandfathered prices
 
-Set the `next_period` proration behavior for a product, price, or seat change
-that should take effect in the next period. The pending update is returned on
-subscription objects and webhooks.
+Update a subscription to its existing product to move it from archived
+pricing to the product's current pricing. The dashboard identifies this
+operation with **Upgrade pricing**, and proration uses the active subscription
+prices.
 
-## Pause and resume
+## Billing-period end changes
 
-Pausing a subscription takes effect at the end of its period. It stops billing
-and revokes benefits, but does not delete the subscription or payment method.
+The API can change the current billing period's end date and computes the
+resulting proration automatically. Make the change before the subscription
+is canceled.
 
-Resuming starts a new period and charges immediately. An automatic resume date
-is optional.
+## Scheduled subscription changes
 
-Pause and resume transitions emit:
+Use the `next_period` proration behavior to defer product swaps, price updates,
+or seat-count changes to the next billing cycle. Pending changes appear on
+subscription objects and webhooks as well as in the merchant dashboard and
+customer portal.
 
-- `subscription.paused`
-- `subscription.resumed`
+## Pausing and resuming subscriptions
 
-## Members
+Use Update Subscription to schedule a pause at period end, optionally with an
+automatic resume date. At the pause, billing stops and benefits are revoked
+while the payment method stays on file. Resuming starts a new billing period
+and charges immediately. Enable **Enable subscription pause** under
+**Settings → Customer portal** for self-service and handle
+`subscription.paused` and `subscription.resumed` to track transitions.
 
-The paginated `GET /v1/members` endpoint supports filtering by customer. Polar
-automatically creates an owner member.
+## B2B members and member sessions
 
-Available roles are:
+List members with the paginated `GET /v1/members` endpoint, which supports
+filtering by customer. Customer creation automatically creates the owner
+member, whose details can be overridden through the API. Member sessions use
+the `polar_mst_` prefix and preserve the member's identity and permissions.
+Owners and billing managers can manage the team, and benefit grants can
+target individual members.
 
-- `owner`
-- `billing_manager`
-- `member`
+## Team ownership transfer
 
-Transferring ownership demotes the former owner to billing manager.
+The current owner can transfer ownership in the customer portal, and an admin
+can do so through the API. The previous owner becomes a `billing_manager`,
+leaving one owner.
 
-Member-session tokens use the `polar_mst_` prefix. Benefits can be scoped to a
-member, and events accept `member_id` or `external_member_id`.
+## Seat pricing and management
 
-## Seat assignment and proration
+Seat-based pricing works for both subscriptions and one-time purchases.
+Assign seats through the API, use zero-priced tiers where needed, and set
+checkout bounds with fields such as `{"min_seats":3,"max_seats":20}`.
+Customers can adjust subscription seat counts in the portal with automatic
+proration.
 
-Seats can be assigned through the API. Customer seat changes are automatically
-prorated.
+## Customer self-service
+
+Customers can edit their own email in the customer portal by verifying the
+new address. The portal's **Privacy** section also exports a JSON copy of
+personal data, subscriptions, orders, and benefit grants.

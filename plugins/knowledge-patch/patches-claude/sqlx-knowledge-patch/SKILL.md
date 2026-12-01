@@ -1,7 +1,7 @@
 ---
 name: sqlx-knowledge-patch
 description: SQLx
-version: "0.9.0"
+version: "0.9.1"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,195 +10,191 @@ metadata:
 
 # SQLx Knowledge Patch
 
-Use this skill before changing SQLx dependencies, features, queries, macros, migrations, connection options, or encoded types. Check the detailed references when a task touches backend-specific behavior.
-
-## Reference index
+Load this skill when configuring SQLx, adapting query and type integrations,
+working with database-specific behavior, or using migrations and CLI commands.
+Use the topic references for the detailed conditions and examples.
 
 | Reference | Topics |
 | --- | --- |
-| [installation-and-configuration.md](references/installation-and-configuration.md) | Rust and CLI requirements, runtime/TLS features, `sqlx.toml`, offline builds, SQLite linking and opt-in APIs |
-| [queries-macros-and-types.md](references/queries-macros-and-types.md) | `SqlSafeStr`, dynamic queries, macro inference, argument/API signature changes, derives, encoded types |
-| [database-specific-behavior.md](references/database-specific-behavior.md) | PostgreSQL `ipnet` and connection escaping, MySQL RSA/text/collations, SQLite value and extension safety |
-| [migrations-and-observability.md](references/migrations-and-observability.md) | Migration capabilities and API changes, tracing field correction |
+| [Installation and Configuration](references/installation-and-configuration.md) | Toolchain, CLI installation, runtimes, TLS providers and roots, per-crate configuration, offline support, dotenv handling |
+| [Queries, Macros, and Types](references/queries-macros-and-types.md) | SQL strings, arguments, `RawSql`, decoding, derives, PostgreSQL types, macro nullability and environment lookup |
+| [Database-Specific Behavior](references/database-specific-behavior.md) | PostgreSQL connection options and locks, MySQL authentication and row counts, SQLite linking, features, ownership, and decoding |
+| [Migrations and Observability](references/migrations-and-observability.md) | Migrator APIs, migration transactions, CLI targets, filename validation, transaction state |
 
-## Breaking changes and removals
+## Breaking changes and compatibility
 
-### Toolchain and CLI installation
+### Toolchain and installation
 
-SQLx 0.9 requires Rust 1.94.0. The repository no longer tracks `Cargo.lock`, so this old installation form no longer works:
+SQLx 0.9.0 supports Rust 1.94.0 for this release cycle. Install `sqlx-cli`
+without `--locked` after the removal of its tracked lockfile.
 
-```console
-cargo install --locked sqlx-cli
+```sh
+cargo install sqlx-cli --version 0.9.0
 ```
 
-Install without `--locked`, or maintain a lockfile yourself when reproducibility is required.
+### Runtime, TLS, and offline features
 
-### Runtime and TLS features
+SQLx 0.9 removes combined runtime and TLS flags. Replace
+`runtime-tokio-native-tls` with `runtime-tokio` and `tls-native-tls`.
+Runtime choices also include `runtime-smol` and `runtime-async-global-executor`.
 
-The combined runtime-and-TLS features were soft-deprecated in 0.8 and removed in 0.9. Select a runtime and TLS implementation independently.
+Offline support is an optional `offline` feature in 0.9 so builds can omit the
+Serde dependency from this functionality. The query macros give an
+environment-supplied `SQLX_OFFLINE_DIR` precedence.
 
-```toml
-[dependencies]
-sqlx = { version = "0.9", features = [
-  "runtime-tokio",
-  "postgres",
-  "tls-rustls-ring-native-roots",
-] }
-```
+### Runtime SQL and owned arguments
 
-Do not carry forward features such as:
-
-```toml
-features = ["runtime-tokio-native-tls"]
-```
-
-The Rustls choices include:
-
-- `tls-rustls-ring-native-roots`
-- `tls-rustls-ring-webpki`
-- `tls-rustls-aws-lc-rs`
-
-For runtimes, `runtime-smol` and `runtime-async-global-executor` replace deprecated async-std usage.
-
-### Dynamic query strings require an assertion
-
-All `query*()` functions accept `impl SqlSafeStr`. String literals and other static strings work directly. Wrap non-static or dynamically assembled SQL explicitly in `AssertSqlSafe`:
+In 0.9, the `query*()` functions accept `impl SqlSafeStr`. Static SQL strings
+still work directly. For dynamically assembled statements, wrap trusted SQL
+with `AssertSqlSafe` and bind values separately.
 
 ```rust
-let query = sqlx::query(sqlx::AssertSqlSafe(dynamic_sql));
+let sql = String::from("SELECT name FROM users WHERE id = $1");
+let query = sqlx::query::<sqlx::Postgres>(sqlx::AssertSqlSafe(sql)).bind(42_i64);
 ```
 
-This API also permits an owned query to be returned as `Query<'static, DB>`.
+Remove the lifetime parameter from `Arguments`, `SqliteArguments`, and
+`AnyArguments` in custom implementations and signatures for 0.9. Owned SQL
+and owned arguments allow a function to return a `Query<'static, DB>`.
 
-Treat the wrapper as an explicit trust boundary: parameterize values and assert only the SQL structure.
+### `RawSql` and advisory lock signatures
 
-### Public type signatures changed
+In 0.9, `RawSql` methods take a `DB` type parameter, which the compiler can
+usually infer from the executor. `fetch_optional()` returns
+`sqlx::Result<Option<DB::Row>>`.
 
-Update annotations, bounds, and manual trait implementations for these changes:
+Remove the lifetime argument from explicit `PgAdvisoryLockGuard` types in
+0.9. Advisory lock acquisition is now cancellation-safe.
 
-- `RawSql` methods now have a `DB` type parameter.
-- `Arguments`, `SqliteArguments`, and `AnyArguments` no longer have their former lifetime parameters.
-- `PgAdvisoryLockGuard` no longer has a lifetime parameter.
-- The `Migrate` trait changed significantly.
-- `resolve_blocking()` is hidden and SemVer-exempt; do not depend on it.
+### SQLite ownership and decoding
 
-### SQLite values have tighter thread boundaries
+In 0.9, `SqliteValue` is `!Sync` and `SqliteValueRef` is `!Send`. Clone an
+owned value or protect shared access with a `Mutex`; convert a value reference
+to owned before sending it across threads.
 
-`SqliteValue` is now `!Sync`, and `SqliteValueRef` is now `!Send`. Before crossing the respective thread boundary, clone the value, convert it to an owned representation, or put owned state behind appropriate synchronization.
+Once a value has been decoded as a borrowed `&str` or `&[u8]`, decoding that
+value as a different type returns an error.
 
-After decoding one SQLite value as borrowed `&[u8]` or `&str`, decoding that same value as another type now returns an error.
+In 0.8, SQLite integer decoding reports overflow instead of truncating values.
+Query macros can also infer `i64` for columns previously inferred as `i32`.
 
-### PostgreSQL newtype array derivation
+### Type derives and row conversion
 
-`#[derive(sqlx::Type)]` now generates `PgHasArrayType` for newtype structs. Remove a conflicting manual implementation or disable generation:
+In 0.9.1, deriving `sqlx::Type` on an enum with `#[repr(C)]` is a compile-time
+error. Use an explicit integer representation such as `#[repr(i32)]` for an
+integer-backed mapping.
 
-```rust
-#[derive(sqlx::Type)]
-#[sqlx(no_pg_array)]
-struct UserId(i64);
+In 0.8, failed `#[sqlx(try_from = "T")]` conversions return
+`Error::ColumnDecode`. A `#[sqlx(default)]` fallback therefore applies to a
+missing column and leaves conversion errors visible.
+
+### Query macro inference and environment lookup
+
+In 0.9, PostgreSQL query macros use generic plans for nullability inference.
+This can change which query fields are generated as `Option<T>`.
+
+In 0.9, MySQL text with a nonbinary collation can now infer as `String` where
+query macros previously inferred `Vec<u8>`. The MySQL-backed `Any` driver
+also distinguishes text from blobs in `AnyTypeInfo`.
+
+In 0.9.1, query macros look for `.env` only within the Cargo workspace.
+Put the file inside the workspace or export values such as `DATABASE_URL`
+in the build environment.
+
+### Migration API and filename checks
+
+In 0.9, `set_ignore_missing()` and `set_locking()` return `&mut Self`.
+Custom migration drivers need to update their `Migrate` implementations
+for the trait changes.
+
+SQLx 0.9.1 rejects `.sql` files in the migration directory whose filenames
+fail validation. Name migrations with a numeric version and a description,
+such as `20261117000000_create_users.sql`, and move unrelated SQL files
+out of the directory.
+
+## Configuration and connection quick reference
+
+### Per-crate configuration
+
+In 0.9, enable `sqlx-toml` in the library to read per-crate configuration;
+the CLI enables it by default. `sqlx::_config` documents custom database URL
+environment variables, macro type overrides, migration table names and
+schemas, characters to ignore when hashing migrations, and preferences such
+as choosing `chrono` when `time` is also enabled.
+
+### Rustls providers and certificate roots
+
+In 0.8.2, `tls-rustls-ring` selects `ring` and `tls-rustls-aws-lc-rs`
+selects `aws-lc-rs`. With 0.8.3, use `tls-rustls-ring-webpki` for `ring`
+with WebPKI CA certificates, or `tls-rustls-ring-native-roots` for platform
+CA certificates. `tls-rustls-aws-lc-rs-native-roots` uses platform CA
+certificates with the Rustls AWS-LC provider.
+
+### MySQL authentication and TLS names
+
+For MySQL connections without TLS, enable `mysql-rsa` alongside `mysql`
+when `caching_sha2_password` or `sha256_password` requires RSA password
+encryption.
+
+Use `MySqlConnectOptions::tls_sni_servername()` or the `tls-sni-servername`
+URL parameter to supply a TLS SNI name separately from the connection host.
+
+### PostgreSQL connection addresses and escaping
+
+In 0.9.1, `hostaddr` (`PGHOSTADDR`) supplies the connection IP address and
+bypasses DNS resolution. Set `host` (`PGHOST`) alongside it to supply the
+server name for TLS SNI when applicable.
+
+In 0.9, SQLx automatically escapes values passed to
+`PgConnectOptions::options()`; pass values without pre-escaping them.
+It also interprets backslash escapes in the password field of `.pgpass`.
+
+### SQLite linking and optional APIs
+
+In 0.8.3, `sqlite-unbundled` links a system SQLite library, which must be
+installed or supplied at build time. SQLx recommends SQLite 3.20.0 or newer
+to avoid link errors. In 0.8.4, enable `sqlite-preupdate-hook` for the
+preupdate API; with `sqlite-unbundled`, use a library built with preupdate
+support to avoid link errors.
+
+In 0.9, enable `sqlite-deserialize` for `SqliteConnection::serialize()` and
+`deserialize()`, or `sqlite-unlock-notify` for unlock notifications.
+Enable `sqlite-load-extension` for `SqliteConnectOptions::extension()` or
+`extension_with_entrypoint()`. Extension loading requires unsafe opt-in,
+including extension paths and entry points for macros or CLI in `sqlx.toml`.
+
+## Query and migration quick reference
+
+### Smart pointers and nullable JSON
+
+SQLx 0.9 adds `Type`, `Encode`, and `Decode` implementations for `Box`,
+`Arc`, `Rc`, and `Cow`, including `Arc<str>`, `Arc<[u8]>`, and the corresponding
+`Rc` types. Decoding a `Cow` now always produces `Cow::Owned`, with a lifetime
+independent of the row.
+
+Use `#[sqlx(json(nullable))]`, available in 0.8.5, to decode SQL `NULL` as
+`None` and a non-NULL JSON document as the inner type of an `Option<T>` field.
+
+### Explicit migrations and transaction control
+
+SQLx 0.9 adds `Migrator::with_migrations()` for an explicit migration set.
+Put `-- no-transaction` on the first line of a PostgreSQL migration in 0.8
+or a SQLite migration in 0.9 to run it outside a transaction.
+
+Since 0.7.2, use `--target-version` with `sqlx migrate run` or
+`sqlx migrate revert` to select the target migration version.
+
+```sh
+sqlx migrate run --target-version 3
 ```
 
-### Escaping and telemetry corrections
+In 0.8.5, use `Connection::begin_with()` to start a transaction with a
+database-specific command and `Connection::is_in_transaction()` to check
+the connection's transaction state.
 
-`PgConnectOptions::options()` escapes option values itself. Remove caller-side manual escaping to prevent double escaping.
+### CLI dotenv handling
 
-Backslash escapes in `.pgpass` passwords are decoded, which can change the password sent compared with earlier behavior.
-
-Rename tracing consumers that expect `aquired_after_secs`; the corrected field is `acquired_after_secs`.
-
-## Configuration quick reference
-
-### Per-crate `sqlx.toml`
-
-SQLx 0.9 adds per-crate `sqlx.toml` configuration. It can:
-
-- rename the crate's `DATABASE_URL` variable;
-- define global macro type overrides;
-- rename or relocate `_sqlx_migrations`;
-- exclude selected characters, including whitespace, from migration hashes.
-
-`sqlx-cli` enables this support by default. Library users must enable it:
-
-```toml
-[dependencies]
-sqlx = { version = "0.9", features = ["sqlx-toml"] }
-```
-
-An explicitly set `SQLX_OFFLINE_DIR` environment variable takes precedence when macros search for offline data.
-
-The `offline` feature is optional, allowing configurations that do not need it to build without `serde`.
-
-### SQLite linking choice
-
-Since 0.8, `sqlite` bundles and statically links SQLite. Select `sqlite-unbundled` when linking a system or custom library:
-
-```toml
-[dependencies]
-sqlx = { version = "0.9", features = ["runtime-tokio", "sqlite-unbundled"] }
-```
-
-The unbundled path requires SQLite at build time, recommends SQLite 3.20.0 or newer, and may invoke bindgen and increase build time.
-
-### SQLite opt-in features
-
-Enable only the APIs the application needs:
-
-| Feature | Capability / caveat |
-| --- | --- |
-| `sqlite-preupdate-hook` | Enables SQLite's normally disabled preupdate-hook API; with `sqlite-unbundled`, linking fails if the system library omits it. |
-| `sqlite-deserialize` | Gates SQLite serialize/deserialize APIs. |
-| `sqlite-load-extension` | Gates extension-loading APIs; loading is `unsafe`, including configuration through `sqlx.toml`. |
-| `sqlite-unlock-notify` | Gates SQLx's internal SQLite unlock notification support. |
-
-The compatible maximum `libsqlite3-sys` version may increase in a non-breaking SQLx release.
-
-## Query, macro, and type quick reference
-
-PostgreSQL `query!()` now forces a generic plan for nullability inference. Recheck generated output types when upgrading queries whose inferred nullability depends on planning.
-
-`Encode`, `Decode`, and `Type` support `Box`, `Arc`, `Rc`, and `Cow`. Decoding a `Cow` always yields `Cow::Owned`.
-
-PostgreSQL also supports nested domains. Transparent derives work for single-field named structs.
-
-## Database-specific quick reference
-
-### PostgreSQL
-
-Enable `ipnet` to map PostgreSQL `INET` and `CIDR` to types from the `ipnet` crate, as an alternative to `ipnetwork`:
-
-```toml
-sqlx = { version = "0.9", features = ["runtime-tokio", "postgres", "ipnet"] }
-```
-
-### MySQL
-
-Plaintext connections that need RSA password encryption fail unless `mysql-rsa` is enabled. TLS connections do not use this path.
-
-```toml
-sqlx = { version = "0.9", features = ["runtime-smol", "mysql", "mysql-rsa"] }
-```
-
-Non-binary text-like columns that previously inferred as `Vec<u8>` may infer as `String`. SQLx sends `SET NAMES utf8mb4` without forcing a collation. Calling `MySqlConnectOptions::charset()` or `.collation()` automatically enables `set_names`.
-
-## Migration quick reference
-
-The migration layer now supports:
-
-- `no_tx` migrations;
-- skipping migrations;
-- constructing a migrator with `Migrator::with_migrations()`.
-
-`set_ignore_missing()` and `set_locking()` now return `&mut Self`, so update code that expected ownership or a different builder return type.
-
-## Upgrade checklist
-
-1. Move to Rust 1.94.0 before adopting SQLx 0.9.
-2. Remove `--locked` from direct `sqlx-cli` installation unless supplying your own lockfile workflow.
-3. Replace combined runtime/TLS and deprecated async-std features.
-4. Decide whether library crates should enable `sqlx-toml` and `offline`.
-5. Wrap dynamic SQL with `AssertSqlSafe` and keep values parameterized.
-6. Update removed lifetimes, the `RawSql` database parameter, and migration trait usage.
-7. Audit derived PostgreSQL newtypes for duplicate `PgHasArrayType` implementations.
-8. Recheck `query!()` output nullability and MySQL text inference.
-9. Audit SQLite thread crossings, repeated borrowed decoding, and extension-loading safety.
-10. Remove manual PostgreSQL option escaping and update the corrected tracing field name.
+SQLx CLI 0.8.5 restores `.env` handling, so CLI commands can load
+`DATABASE_URL` from a local `.env` file again. Starting with 0.8.5,
+`--no-dotenv` is accepted in subcommand arguments, for example
+`sqlx migrate run --no-dotenv`.

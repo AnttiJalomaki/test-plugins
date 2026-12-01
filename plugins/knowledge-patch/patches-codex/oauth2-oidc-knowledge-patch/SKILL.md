@@ -10,240 +10,193 @@ metadata:
 
 # OAuth 2.0 and OpenID Connect
 
-Use this skill when implementing or reviewing OAuth authorization-code flows,
-OpenID Connect clients, protected-resource discovery, or authorization-server
-and resource-server metadata.
-
-Start by identifying which role the code implements: client, authorization
-server, or protected resource. Apply the security-critical rules before adding
-discovery conveniences. Keep exact identifiers and transaction state available
-until every binding check has completed.
+Load this skill when implementing or reviewing authorization-flow security,
+token handling, browser interactions, or protected-resource metadata discovery.
+Use the quick reference below for requirements and the topic references for
+the complete guidance, examples, and section attributions.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [references/authorization-security.md](references/authorization-security.md) | PKCE downgrade rejection, OIDC nonce constraints, client and user identity separation, endpoint CORS policy |
-| [references/protected-resource-metadata.md](references/protected-resource-metadata.md) | Metadata URL derivation, resource binding, capability members and defaults, localization, signed metadata, reciprocal association, challenge refresh, audience restriction, SSRF defense |
+| [Authorization-flow security](references/authorization-security.md) | PKCE, nonce validation, issuer binding, redirects, CORS, audience restriction, refresh tokens, identity claims, framing, and browser response origins |
+| [Protected-resource metadata and discovery](references/protected-resource-metadata.md) | Discovery URLs, resource matching, bearer transports, signing, token binding, localization, signed metadata, reciprocal metadata, and challenge refresh |
 
-## Security-critical behavior
+## Security checks and rejection requirements
 
-### Reject PKCE downgrade attempts
+### Reject PKCE downgrade requests
 
-Tie the token request to the stored authorization transaction. A token request
-that contains `code_verifier` is acceptable only when the corresponding
-authorization request contained `code_challenge`. Reject the request if the
-verifier appears without that stored challenge; otherwise an attacker can strip
-the challenge from the authorization request and downgrade the flow.
-
-Make PKCE support discoverable, preferably through authorization-server
-metadata:
+The token endpoint MUST reject a request containing `code_verifier` when the
+corresponding authorization request had no `code_challenge`.
+Clients MUST confirm server support before relying on PKCE for CSRF protection.
+Authorization servers MUST make support detectable, preferably through
+authorization-server metadata:
 
 ```json
-{
-  "code_challenge_methods_supported": ["S256"]
-}
+{"code_challenge_methods_supported":["S256"]}
 ```
 
-Do not infer that the presence of a verifier repairs missing authorization-time
-state. The server must correlate the verifier with the original challenge.
+### Validate the token-endpoint nonce before using tokens
 
-### Use an OIDC nonce alternative only in its narrow case
+Confidential OpenID Connect clients MAY use a transaction-specific `nonce`
+bound to the browser session to prevent code injection; public clients MUST
+use PKCE.
 
-Only a confidential OpenID Connect client may use a transaction-specific
-`nonce` instead of PKCE as an authorization-code injection defense. Public
-clients still require PKCE.
+The client MUST validate the nonce in the ID Token from the token endpoint,
+even if an ID Token arrived in the authorization response. The client MUST defer
+all use of ID Tokens and the access token until this check succeeds.
 
-For the confidential-client alternative:
+### Bind issuer checks to the browser transaction
 
-1. Bind a fresh nonce to the authorization transaction.
-2. Validate it in the ID Token returned by the token endpoint.
-3. Perform that token-endpoint validation even if the authorization response
-   also contained an ID Token.
-4. Do not use any returned token until nonce validation succeeds.
+For clients using multiple authorization servers, bind the expected issuer to
+each browser transaction. Require the response issuer to match before exchanging
+the code, using the authorization response's `iss` parameter or its equivalent
+in a JARM response or front-channel ID Token.
 
-### Keep client and resource-owner identities distinct
+If there is no issuer identifier, bind the authorization and token endpoint
+pair or a unique identifier for that pair. Use distinct redirect URIs as a
+fallback when response issuer checks are unavailable.
 
-If client identifiers and user subject identifiers share a namespace, prevent
-clients from influencing `client_id` or any other claim that could be mistaken
-for a genuine resource-owner identity.
+### Bind discovered metadata to its resource
 
-If that separation cannot be enforced, give the resource server another
-unambiguous way to distinguish client-only grants from grants involving a
-resource owner.
+The returned `resource` MUST match the original resource identifier for
+well-known discovery. For `WWW-Authenticate` discovery, it MUST match the exact
+URL of the request that elicited the challenge.
 
-### Preserve the browser CORS boundary
+After decoding any JSON escapes, compare Unicode code points as supplied.
+Discard the response on a mismatch.
 
-Browser clients navigate to the authorization endpoint. They do not call it as
-a cross-origin API, so the authorization endpoint must not support CORS.
+### Validate signed metadata before giving it precedence
 
-These endpoints may support CORS for direct browser access:
+`signed_metadata` is a JWT string signed or MACed with JWS. It MUST contain an
+`iss` identifying the attester. Consumers supporting it MUST validate it with a
+key belonging to that issuer before giving its claims precedence over
+corresponding plain JSON members.
 
-| Endpoint | CORS policy |
-| --- | --- |
-| Token | May support CORS |
-| Authorization-server or protected-resource metadata | May support CORS |
-| `jwks_uri` | May support CORS |
-| Dynamic client registration | May support CORS |
-| Authorization | Must not support CORS |
+Consumers SHOULD treat an invalid signature or untrusted issuer as an error,
+and SHOULD reject a JWT containing a nested `signed_metadata` claim.
 
-## Protected-resource discovery
+## Redirects and browser interactions
 
-### Derive the metadata URL by insertion
+### Apply redirect trust and authentication rules
 
-A protected resource identifier is an HTTPS URL with no fragment and normally
-no query. Insert `/.well-known/oauth-protected-resource` immediately after the
-authority; do not append it to the complete resource path.
+An authorization server MAY trust a `redirect_uri` without further checks when
+it can verify the origin and integrity of the authorization request carrying
+it, for example through JAR or PAR with client authentication.
 
-```text
-https://resource.example.com/resource1
-  -> https://resource.example.com/.well-known/oauth-protected-resource/resource1
-```
+The authorization server MUST authenticate the user before redirecting,
+prompting for credentials when required outside silent authentication. It
+SHOULD redirect automatically only if it trusts the callback, even when the
+URI is already registered, and MAY let the user decide whether to continue
+to an untrusted callback.
 
-Fetch that URL with `GET`. A successful response is a `200` response containing
-a JSON object.
-
-### Enforce exact resource binding
-
-The response's required `resource` member must exactly match its context:
-
-- For metadata-URL derivation, it equals the protected resource identifier from
-  which the metadata URL was derived.
-- For discovery through a `WWW-Authenticate` challenge, it equals the URL used
-  for the protected-resource request.
-
-Reject a mismatch. Compare the strings by Unicode code point after JSON
-unescaping, without Unicode or URL normalization. Ignore unknown members,
-encode multiple values as arrays, and omit parameters that have no values.
-
-### Interpret capability metadata precisely
-
-A resource can advertise authorization servers, scopes, token presentation
-methods, signing capabilities, display and policy information, token binding,
-Rich Authorization Request types, and DPoP requirements.
-
-```json
-{
-  "resource": "https://resource.example.com",
-  "authorization_servers": ["https://as1.example.com"],
-  "scopes_supported": ["profile", "email"],
-  "bearer_methods_supported": ["header"],
-  "dpop_bound_access_tokens_required": true
-}
-```
-
-Apply these absence and default rules exactly:
-
-- `bearer_methods_supported` accepts `header`, `body`, and `query`. An empty
-  array explicitly means none. Omission has no default and asserts neither
-  support nor lack of support.
-- `tls_client_certificate_bound_access_tokens` defaults to `false`.
-- `dpop_bound_access_tokens_required` defaults to `false`.
-- An omitted `resource_signing_alg_values_supported` has no default; `none` is
-  forbidden when the list is present.
-- `jwks_uri` is an HTTPS URL.
-
-See the protected-resource metadata reference for the complete member set.
-
-### Handle localized and signed metadata
-
-Human-readable members may use BCP 47 suffixes such as `resource_name#it`.
-An untagged value implies no language or script and should also be present as a
-broadly displayable fallback.
-
-```json
-{
-  "resource_name": "My Resource",
-  "resource_name#it": "La mia bella risorsa"
-}
-```
-
-`signed_metadata` is a signed or MACed JWT containing `iss`. Validate its
-signature and trusted issuer before using it. Validated signed claims override
-matching plain JSON members. Reject a signed metadata JWT that itself contains
-`signed_metadata`.
-
-### Refresh and cross-check associations
-
-Protected-resource metadata may list issuer identifiers in
-`authorization_servers`; authorization-server metadata may provide the inverse
-`protected_resources` list. Either side may be absent or may omit supported
-peers when the set is not enumerable. When a profile uses both, cross-check the
-lists, but still make an application-specific trust decision about the chosen
-authorization server.
-
-A `Bearer` or `DPoP` challenge may advertise a metadata URL with
-`resource_metadata`:
+A server issuing a redirect MAY add a fragment such as `#_` to the `Location`
+URL to keep the browser from reattaching a fragment from the original URL:
 
 ```http
-HTTP/1.1 401 Unauthorized
-WWW-Authenticate: Bearer resource_metadata="https://resource.example.com/.well-known/oauth-protected-resource"
+Location: https://client.example/continue#_
 ```
 
-If a later challenge contains `resource_metadata`, treat it as a signal that
-the metadata may have changed. Fetch and validate it again.
+### Configure CORS and framing
 
-### Constrain dynamically discovered trust
+The token, authorization-server metadata, `jwks_uri`, and dynamic client
+registration endpoints MAY support CORS for direct browser access. Keep CORS
+disabled at the authorization endpoint, which clients reach through browser
+navigation.
 
-For clients that access multiple resource servers, request
-audience-restricted tokens using Resource Indicators; the authorization server
-should support them. This prevents a malicious resource from replaying a
-broadly usable token at another resource.
+Authorization servers SHOULD use CSP level 2 or later across the authorization
+endpoint and applicable login, device authorization, consent, and error pages.
+They SHOULD support per-client configuration of allowed framing origins through
+administrator settings, dynamic registration, or both.
 
-Treat authorization-server locations learned from resource metadata as
-SSRF-capable input. Apply outbound-fetch controls such as blocking internal IP
-ranges, then make the application-specific issuer trust decision.
+### Match browser response origins exactly
 
-## Implementation checklist
+When sending an authorization response with `postMessage`, the authorization
+server MUST use an explicit, trusted `targetOrigin` and exact matching against
+registered receiver origins. The client MUST match `event.origin` exactly
+against the authorization server's origin.
+The protections for redirect-based authorization responses still apply.
 
-### Client
+## Access tokens and refresh tokens
 
-- Classify the client as public or confidential before choosing PKCE or the
-  narrow OIDC nonce alternative.
-- Keep transaction-specific challenge or nonce state through the token
-  response.
-- Withhold every returned token until the required binding validation passes.
-- Derive protected-resource metadata URLs by insertion after the authority.
-- Validate the exact `resource` value before trusting any capability member.
-- Distinguish omitted values from empty arrays and explicit `false` values.
-- Re-fetch metadata when a later challenge advertises `resource_metadata`.
-- Restrict token audiences and harden metadata-directed network fetches.
+### Restrict the audience to the actual destination
 
-### Authorization server
+For audience restriction to protect against a counterfeit resource server,
+use the actual resource server URL to which the client sends requests. Verify
+the audience at the resource server on every request.
+The client can identify the destination to the authorization server with the
+RFC 8707 `resource` parameter or a deployment-defined `scope`.
 
-- Reject `code_verifier` when the authorization transaction had no
-  `code_challenge`.
-- Publish supported PKCE methods so clients can detect support.
-- Keep client-only and resource-owner identities distinguishable to resource
-  servers.
-- Do not enable CORS on the authorization endpoint.
-- Cross-check reciprocal resource associations when the active profile uses
-  both directions.
+### Bind refresh tokens to consent and consider inactivity
 
-### Protected resource
+Bind each refresh token to the scopes and resource servers the resource owner
+consented to. Refresh tokens SHOULD expire after a period without use.
+The authorization server chooses the timeout globally or according to client
+or grant policy.
 
-- Return a `200` JSON object from the derived metadata endpoint.
-- Set `resource` to the exact identifier required by the discovery context.
-- Serialize multiple values as arrays and omit parameters with no values.
-- Use the specified defaults without inventing defaults for omitted lists.
-- Emit `resource_metadata` in `Bearer` or `DPoP` challenges when advertising
-  discovery or signaling a metadata refresh.
-- Give downstream authorization logic an unambiguous client-only versus
-  resource-owner signal when identifiers could otherwise collide.
+### Distinguish client-only grants from resource-owner grants
 
-## Review and test cases
+If clients and users share a subject namespace, the authorization server SHOULD
+prevent clients from influencing identifiers or claims that could be mistaken
+for a resource owner's identity. When it cannot prevent this, it MUST give the
+resource server another way to distinguish access tokens for client-only grants
+from tokens for grants involving a resource owner.
 
-- A verifier without a stored challenge is rejected.
-- A public client cannot replace PKCE with an OIDC nonce.
-- A confidential nonce flow blocks token use until the token-endpoint ID Token
-  validates, even when an ID Token arrived earlier.
-- The authorization endpoint has no CORS behavior while eligible API endpoints
-  may have it.
-- Metadata URL construction preserves the resource path after the inserted
-  well-known segment.
-- Exact resource binding rejects strings that become equal only after
-  normalization.
-- Empty and omitted bearer-method lists produce different states.
-- Signed claims override plain members only after signature and issuer checks.
-- Nested `signed_metadata` is rejected.
-- A repeated metadata challenge causes a fresh fetch and validation pass.
+## Protected-resource discovery and capabilities
+
+### Construct the well-known URL
+
+Fetch metadata with `GET`. Derive the URL from the fragment-free HTTPS resource
+identifier by removing a terminating path slash and inserting
+`/.well-known/oauth-protected-resource` after the authority and before the path
+and any query.
+
+```text
+Resource  https://api.example.com/orders?tenant=blue
+Metadata  https://api.example.com/.well-known/oauth-protected-resource/orders?tenant=blue
+```
+
+An application MUST specify its well-known suffix, which can be the default or
+another registered suffix. A resource MAY publish at multiple such locations.
+
+### Interpret bearer transport declarations
+
+The general response rule uses arrays for multivalued parameters, omits
+parameters with zero values, and requires consumers to ignore unknown members.
+The explicit meaning of `"bearer_methods_supported": []` is zero supported
+bearer transports; an absent member leaves support unspecified.
+The transport names are `header`, `body`, and `query`.
+
+### Read signing and token-binding capabilities
+
+The optional `jwks_uri` MUST be HTTPS. If the referenced JWK Set contains both
+signing and encryption keys, every key MUST have a `use` value.
+The optional `resource_signing_alg_values_supported` array advertises JWS `alg`
+values for signing resource responses, excludes `none`, and implies no default
+algorithms when omitted.
+
+`tls_client_certificate_bound_access_tokens` advertises support for mutual-TLS
+certificate-bound tokens. `dpop_bound_access_tokens_required` indicates whether
+the resource always requires DPoP-bound tokens. Both default to `false`.
+`dpop_signing_alg_values_supported` can list accepted DPoP proof JWS algorithms;
+`authorization_details_types_supported` can list supported
+`authorization_details` `type` values.
+
+### Use localized and reciprocal metadata
+
+Append `#<BCP47-tag>` to member names for human-readable values or URLs, and
+interpret language tags case-insensitively. Include an untagged fallback where
+possible and display it as supplied, with its language and script unspecified.
+
+An authorization server can advertise compatible resource identifiers with
+`protected_resources`, reciprocal to the resource's `authorization_servers`
+list of RFC 8414 issuer identifiers. Either list may be partial or absent.
+Profiles using both should cross-check them for consistency and apply their
+own rules for trusting an authorization server.
+
+### Refresh metadata after a challenge
+
+`WWW-Authenticate` can carry `resource_metadata` with schemes such as `DPoP`
+and extension parameters such as `max_age`. A new challenge containing
+`resource_metadata` signals a possible metadata change: the client SHOULD
+fetch, validate, and use the updated metadata.

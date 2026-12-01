@@ -8,208 +8,206 @@ metadata:
 ---
 
 
-# Ray Compatibility Guide
+# Ray Knowledge Patch
 
-Use this skill when implementing, migrating, or reviewing Ray Core, Data, Train,
-Tune, Serve, RLlib, or KubeRay code. Ray's components evolve independently, so
-inspect the project's package, image, chart, and custom-resource versions before
-applying guidance. Prefer the project's manifests, code, tests, and observed
-runtime behavior when they disagree with general compatibility advice.
+Load this skill for Ray API migration, tasks and actors, Data pipelines,
+Serve inference, Train and RLlib, Tune scheduling, and KubeRay operations.
+Use the topic references for complete behavior, configuration, and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Core tasks and actors](references/core-tasks-and-actors.md) | Typed actor handles, cancellation, task events, GCS storage, topology scheduling, lifecycle, actor extensions |
-| [Data execution](references/data-execution.md) | Streaming boundaries, batches, worker pools, ordering, placement groups, expressions, data sources, conversions, migrations |
-| [Train and API lifecycle](references/train-and-api-lifecycle.md) | Train V2, dataset sharding, labeled subclusters, checkpoint metadata, backpressure, logging, restore behavior, API stability, RLlib validation |
-| [Tune scheduling](references/tune-scheduling.md) | Result emission, open-ended sampling, scheduler constraints, changing resources, search integrations |
-| [Serve runtime and recovery](references/serve-runtime-and-recovery.md) | Deployment-response pipelining, recovery, controller outages, REST management, custom routing, direct ingress, LLM routing |
-| [KubeRay jobs and services](references/kuberay-jobs-and-services.md) | RayCluster bootstrap, RayJob modes, retries, deadlines, cleanup, RayService endpoints |
+| [Core Tasks and Actors](references/core-tasks-and-actors.md) | API migration, actor typing and cancellation, placement, isolation, direct transport, authentication, runtime environments, recovery, diagnostics, platform builds |
+| [Ray Data Execution](references/data-execution.md) | Data API migration, sources and catalogs, expressions, batching, shuffle, autoscaling, checkpointing, tensors, preprocessing, batch inference, metrics |
+| [KubeRay Jobs and Services](references/kuberay-jobs-and-services.md) | Submission modes, retry scopes, deadlines, suspension, deletion rules, service endpoints, Kubernetes authentication and scaling |
+| [Ray Serve Runtime and Recovery](references/serve-runtime-and-recovery.md) | Serve migration, handles, ingress, routing, autoscaling, batching, controller recovery, metrics, LLM engines and inference |
+| [Ray Train and API Lifecycle](references/train-and-api-lifecycle.md) | Public API lifecycle, Train migration, worker placement, ingestion, checkpoints, validation, preemption, RLlib algorithms and configuration |
+| [Ray Tune Scheduling](references/tune-scheduling.md) | Logging migration, function trainables, time budgets, scheduler checkpoint requirements, resource changes, search compatibility |
 
-## Compatibility hazards first
+## Breaking changes and deprecations
 
-### Migrate Train deliberately
+### Core and dependency migration
 
-- Train V2 is opt-in from Ray 2.43 with
-  `RAY_TRAIN_V2_ENABLED=1`; do not assume V1 imports or helpers have direct V2
-  equivalents.
-- The separate V1 reference is deprecated, and V1 `Predictor` is removed in
-  newer Ray releases.
-- `ray.train.report(checkpoint=...)` accepts only in-band checkpoints, and
-  `Result.from_path` is read-only.
-- A `DataParallelTrainer` function may return data; use `LoggingConfig` for
-  controller and worker `ray.train` logging.
+Ray removed `ray.init(local_mode=True)` and the experimental `_owner` argument
+to `ray.put()`. `DAGNode.execute()` is deprecated.
+Ray requires Pydantic V2 in 2.56.0. Python 3.9 support was dropped, and wheel
+metadata requires Python 3.10 or later.
+Use `STORAGE_ROOT_DIR` instead of `RAY_ROOT_DIR` for the History Server.
 
-### Update Ray Data migrations
+### Data migration
 
-- Ray 2.57 enables DataSource V2 by default for readers such as
-  `read_parquet`, changing listing and scanning to the V2 path.
-- Expression filters use `compute=`; `concurrency=` is deprecated.
-- Deprecated surfaces include `ConcurrencyCapBackpressurePolicy`,
-  `DataIterator.to_torch`, pandas UDF batches,
-  `DataContext.scheduling_strategy`, `actor_locality_enabled`,
-  `exclude_resources`, and `local://`.
-- `read_tfrecords` no longer supports `tfx-bsl`, and autoscaler v1 is removed.
-- `read_numpy` defaults to `allow_pickle=False`; `write_lance(mode=CREATE)`
-  now errors rather than overwriting.
+Replace `read_parquet_bulk()` with `ray.data.read_parquet()`.
+The deprecated `TENSOR_COLUMN_NAME`, `meta_provider`, and `locality_with_output`
+were removed. `read_tfrecords()` removed the `tfx-bsl` backend.
+`ConcurrencyCapBackpressurePolicy`, `DataIterator.to_torch()`, pandas UDF batches,
+`DataContext.scheduling_strategy`, `actor_locality_enabled`, `exclude_resources`,
+`local://` paths, `Dataset.zip()`, and `ray_remote_args_fn` are deprecated.
+Replace the subcluster label key `__subcluster__` with `ray-subcluster`.
 
-### Check Serve ingress compatibility
+### Serve configuration migration
 
-- Use `HTTPOptions.proxy_location` instead of deprecated `location`.
-- A nonzero `HTTPOptions.num_cpus` is an error.
-- Direct ingress rejects an ingress deployment that also uses a custom request
-  router or `serve.multiplexed`.
-- HAProxy ingress uses the separately distributed `ray-haproxy` package as its
-  default binary in Ray 2.57.
-- Full KV-cache-aware routing is deferred beyond Ray 2.57 even though
-  `KVAwareRouter` and `KVRouterActor` interfaces are present experimentally.
+Removed Serve environment settings for HTTP, gRPC, and logging are listed in
+the Serve reference; configure these through `http_options`, `grpc_options`,
+and `LoggingConfig`. The deprecated `DeploymentMode` API was removed.
+Use `proxy_location` instead of `HTTPOptions.location`.
+A nonzero `HTTPOptions.num_cpus` raises an error.
+Direct ingress rejects ingress deployments using a custom request router or
+`serve.multiplexed`. A subclass of an `@serve.ingress` class cannot define a
+synchronous `__init__` without raising an error.
 
-### Validate strict integrations
+### Training, tuning, and LLM migration
 
-- `OptunaSearch` requires `optuna>=3.0.0`.
-- `MultiRLModuleSpec.rl_module_specs` must be a dictionary.
-- KubeRay rules-based cleanup cannot be combined with
-  `shutdownAfterJobFinishes` or the global `ttlSecondsAfterFinished`; the older
-  `onSuccess` and `onFailure` cleanup style is deprecated.
+Train V1 removed `Predictor`. Tune removed `Logger` and `logger_creator`.
+`ray.train.report(..., checkpoint=...)` accepts only in-band checkpoints.
+RLlib deprecated `LearnerGroup.load_module_state()`;
+`MultiRLModuleSpec.rl_module_specs` must be a dictionary keyed by module ID.
+Ray LLM removed `guided_decoding`, `truncate_prompt_tokens`, and
+`build_llm_processor`; Serve LLM removed its config generator.
+Use `apply_chat_template_stage`, `tokenize_stage`, and `detokenize_stage`
+instead of the corresponding unsuffixed helpers.
+`PrepareImageStage` was removed, and the `image` row column is deprecated.
+Use `AcceleratorType` instead of `GPUType`.
+Ray Data LLM and Ray Serve LLM APIs are beta.
 
-## Core tasks and actors
+## Data execution and recovery
 
-### Preserve actor method types
+### Batch size, concurrency, and ordering
 
-Keep the implementation class undecorated, mark its remote methods with
-`@ray.method`, wrap the class with `ray.remote()`, and annotate the wrapper and
-handle as `ActorClass[T]` and `ActorProxy[T]`. A typed method returning `R`
-then exposes `.remote()` as `ObjectRef[R]`.
+Pass `batch_size=None` to `map_batches()` to give the UDF all rows of a block in one call.
+GPU batch transforms require an explicit integer batch size; CPU transforms
+can use `batch_size="auto"`.
+Function transforms choose task concurrency automatically; callable classes
+default to an autoscaling actor pool. A fixed `TaskPoolStrategy(size=2)` caps
+task concurrency, while `ActorPoolStrategy(size=2)` uses two actors.
+Set `ray.data.DataContext.get_current().execution_options.preserve_order = True`
+before creating the dataset to preserve input block order.
+`Dataset.sort()` and `Dataset.groupby()` introduce a materializing shuffle.
+An asynchronous callable-class transform requires `uvloop==0.21.0`.
 
-### Cancel according to execution model
+### Reader defaults and conversion
 
-- `ray.cancel()` is best-effort. Cancelling an unscheduled actor task causes
-  `ray.get()` to raise `TaskCancelledError`.
-- Running regular and threaded actor methods are not interrupted; they must
-  poll `ray.get_runtime_context().is_canceled()` and clean up cooperatively.
-- Async actor methods receive `asyncio.Task` cancellation at an `await`.
-  Calling `is_canceled()` inside one raises `RuntimeError`.
-- `recursive=True` also targets tracked child and actor tasks.
+DataSourceV2 is the default for supported readers such as `read_parquet()`
+starting in 2.57.0. Set the context before dataset creation to revert to V1:
 
-### Control task-event visibility
+```python
+import ray.data
 
-Set `enable_task_events=False` on a remote function or actor to suppress
-Dashboard and State API status and profiling events. Nested tasks do not inherit
-the parent's setting. A method-level setting overrides its actor's setting.
+ray.data.DataContext.get_current().use_datasource_v2 = False
+```
 
-## Ray Data execution
+NumPy pickle loading defaults to off. Use `allow_pickle=True` when loading a trusted
+NumPy file that requires pickle deserialization.
+Ray Data blocks pickled object columns in untrusted Parquet files;
+unsafe WebDataset deserialization requires opt-in.
+`Dataset.write_lance()` raises an error in `CREATE` mode if the destination exists.
+In Ray 2.60.1, Delta Lake reads and writes reject tables with column mapping enabled.
+For the previous pandas conversion behavior starting in 2.56.1, set
+`ray.data.DataContext.get_current().enable_arrow_backed_pandas_conversion = False`
+before conversion or disable `RAY_DATA_ENABLE_ARROW_BACKED_PANDAS_CONVERSION`.
 
-### Know the streaming boundary
+### Progress, retries, and autoscaling
 
-Lazy non-shuffle operators can overlap as a streaming pipeline after
-consumption begins. `sort()` and `groupby()` materialize their inputs, so
-streaming stops until the shuffle completes.
+Pipeline checkpoints support resuming interrupted processing, two-phase commits,
+and checkpoint loading during recovery. Ray Data can retry transient UDF
+exceptions and actor initialization failures.
+`max_consecutive_actor_init_deaths` controls tolerated consecutive initialization deaths.
+Execution fails if no operator makes progress within the timeout.
+The utilization-based cluster autoscaler became the default in 2.54.0;
+execution with `PlacementGroupSchedulingStrategy` disables it in 2.58.0.
 
-### Select batches and worker pools
+## Serve routing, scaling, and recovery
 
-- `map_batches(batch_size="auto")` enables automatic sizing, but a GPU
-  transform needs an explicit integer. Reduce it on worker out-of-memory errors.
-- Functions execute as tasks and can use `TaskPoolStrategy(size=n)`.
-- Callable classes execute as actors, run `__init__` once per worker, and use
-  an autoscaling actor pool unless a fixed `ActorPoolStrategy` is supplied.
-- `memory`, `num_cpus`, and `num_gpus` are logical scheduling resources, not
-  enforced physical limits.
+Pass a `DeploymentResponse` directly to another handle's `.remote()` and await
+the final response to chain calls. An unhandled deployment exception returns
+HTTP 500 with traceback information; the replica can serve later requests.
+Requests over HTTP, gRPC, and `DeploymentHandle` can continue during a controller
+outage. Autoscaling pauses until recovery, then resumes with fresh metrics.
+Serve restores controller configuration from GCS; a node failure can drop live
+connections and queued requests. Use KubeRay `RayService` for full-cluster recovery.
 
-### Preserve order only when required
+### Autoscaling and batching controls
 
-Transforms do not preserve block order by default. Sorting or setting
-`DataContext.get_current().execution_options.preserve_order = True` preserves
-order but can reduce throughput when workers finish unevenly.
+Set `lookback_period_s` strictly greater than `metrics_interval_s`.
+`external_scaler_enabled` lets an external autoscaler control application replicas.
+`apply_autoscaling_config` applies standard delays, factors, and replica bounds
+to custom policies. Class-based policies accept `policy_kwargs`.
+`TaskConsumer` deployments can scale from Redis or RabbitMQ pending tasks,
+with a `QueueMonitor` actor measuring queue length.
+A custom `@serve.batch` size function lets `max_batch_size` represent a token budget.
+Each batch contains requests for one multiplexed model ID.
 
-### Treat advanced transform APIs carefully
+### Routing and inference controls
 
-- Give every class-based distributed-model replica its own placement group via
-  `ray_remote_args_fn`; enable child-task capture to keep internally launched
-  tasks and actors in that group.
-- Async transforms must be callable classes with `async def __call__`; function
-  transforms are unsupported, and the feature requires `uvloop==0.21.0`.
-- Column expressions are alpha. Build them with `col()`, `lit()`, and
-  `with_column()`; vectorized expression UDFs operate on PyArrow arrays and must
-  declare `return_dtype`.
+`choose_replica()` and `dispatch()` separate selection from dispatch with
+replica-side slot reservation. Round-robin routing is experimental.
+Forwarding request bodies to custom ingress routers requires explicit opt-in.
+`RAY_SERVE_SESSION_ID_HEADER_KEY` selects the HTTP session-ID header for sticky routing.
+With `RAY_SERVE_LLM_ENABLE_DIRECT_STREAMING=1`, use 2.56.1 or later for body-aware
+routers such as `PrefixCacheAffinityRouter` to obtain the routing-hang fix.
+With token authentication enabled, replica `ASGIService` requests require a valid token.
 
-## Ray Train data flow
+## Train ingestion and checkpoints
 
-### Choose which datasets to shard
+`ScalingConfig.label_selector` places workers on matching nodes.
+`DataConfig.execution_options` can map dataset names to separate options.
+Train replaces dataset execution options during ingestion: set the subcluster
+selector both in the construction context and in the Trainer's `dataset_config`.
+A serializable `DataConfig` subclass can perform shared setup in `configure()`
+on the Trainer's main actor and return a dictionary of named iterators per worker.
+Pass object-store memory limits through `dataset_config` to apply them during ingestion.
 
-Train normally calls `Dataset.streaming_split()` for every dataset. Set
-`DataConfig(datasets_to_split=[...])` to shard only selected datasets. Each
-worker sees a full unlisted validation dataset; aggregate validation results
-across workers when that dataset is split.
+`get_all_reported_checkpoints()` supports `CheckpointConsistencyMode`; `timeout_s`
+bounds the metadata wait. A metrics-only report no longer blocks retrieval.
+`Result.get_best_checkpoint()` can rank by a nested metric.
+Asynchronous validation requires a checkpoint, accepts remote task arguments,
+and resumes when the training driver is restored.
+With `delete_local_checkpoint_after_upload=True`, a local checkpoint inside
+the experiment directory raises an error.
+`Result.from_path()` reads saved results without modifying the experiment directory.
+Ray Train validates that training function return values are serializable.
 
-### Pin construction and ingestion separately
+## Actor cancellation and task events
 
-To target a labeled subcluster, construct the Dataset under a copied
-`DataContext` with `execution_options.label_selector`, then repeat the selector
-in `DataConfig.execution_options`. Train replaces Dataset execution options for
-ingestion, so the construction-time selector alone is insufficient.
+Running synchronous actor methods can poll
+`ray.get_runtime_context().is_canceled()` for cooperative cancellation.
+For a running async actor method, `ray.cancel(ref)` requests cancellation of its
+`asyncio.Task`, which can take effect when the method yields at an `await`.
+Calling `is_canceled()` inside an async actor task raises `RuntimeError`.
+In-order actor tasks are sequenced within each concurrency group; ordering
+across groups requires explicit coordination.
+Method-level `enable_task_events` overrides the actor setting. Nested tasks use
+their own settings, so configure each task whose events should be suppressed.
 
-### Keep preprocessors with checkpoints
+## Tune scheduling and budgets
 
-Fit preprocessing before constructing the Trainer. Serialize the fitted
-preprocessor, encode the bytes for JSON-compatible Trainer `metadata`, and read
-it through `TrainContext.get_metadata()` or checkpoint metadata when restoring.
+Function trainables can yield metrics dictionaries; reserve `tune.report()`
+for function trainables. Use `num_samples=-1` with `time_budget_s` for an
+open-ended trial count bounded by total tuning time.
+`ResourceChangingScheduler` changes trial resources and can wrap any Tune scheduler.
+`TuneConfig.max_concurrent_trials` is honored with custom searchers.
 
-Set per-Dataset `ExecutionResources(object_store_memory=...)` limits to apply
-object-store backpressure when producers could outrun training consumers.
-
-## Tune trials and schedulers
-
-### Emit results correctly
-
-A function trainable may call `tune.report()` for intermediate metrics, return
-one final dictionary, or yield successive dictionaries. Do not call
-`tune.report()` from a class-based `Trainable`.
-
-For wall-clock-bounded open-ended sampling, combine `num_samples=-1` with
-`time_budget_s`; a finite sample count remains a hard trial cap.
-
-### Match scheduler requirements
-
-| Scheduler | Checkpointing | Search algorithm compatibility |
+| Scheduler | Checkpointing | Search compatibility |
 | --- | --- | --- |
-| ASHA, Median Stopping | Not required | Compatible |
-| HyperBand | Required | Compatible |
-| BOHB | Required | `TuneBOHB` only |
-| PBT, PB2 | Required | Incompatible |
+| ASHA, Median Stopping Rule | Optional | Search algorithms supported |
+| HyperBand | Required | Search algorithms supported |
+| BOHB | Required | Only `TuneBOHB` |
+| PBT, PB2 | Required | Default search |
 
-Wrap another scheduler with `ResourceChangingScheduler` when trial resource
-requirements must change during tuning.
+## KubeRay job lifecycle
 
-## Serve composition and recovery
-
-Pass a `DeploymentResponse` directly into another deployment-handle call to
-pipeline composed deployments without materializing intermediate values. Await
-the response only where the local value is needed.
-
-- Application exceptions return HTTP 500 with traceback information but do not
-  kill the replica.
-- Serve replaces failed replicas, proxies, and the controller, restoring routing
-  and deployment state from the GCS. Transient connections and internal request
-  queues are not restored.
-- HTTP, gRPC, and handle traffic can continue while the controller is down, but
-  autoscaling pauses and resumes without outage-period metrics.
-- Entire-cluster recovery is a KubeRay concern.
-
-## KubeRay operations
-
-- A `RayJob` can embed `rayClusterSpec` or select an existing cluster with
-  `clusterSelector`; its entrypoint is submitted after readiness.
-- `K8sJobMode` is the default. `HTTPMode`, alpha `InteractiveMode`, and
-  `SidecarMode` have distinct submitter behavior and constraints.
-- Top-level `backoffLimit` retries with a new RayCluster; the separately scoped
-  `submitterConfig.backoffLimit` retries the submitter Job.
-- `preRunningDeadlineSeconds` bounds reaching `Running`;
-  `activeDeadlineSeconds` bounds reaching a terminal job state.
-- `shutdownAfterJobFinishes` defaults to false, and
-  `ttlSecondsAfterFinished` applies only when shutdown is enabled.
-- A ready `RayService` exposes Dashboard access through its head service on
-  port 8265 and Serve HTTP traffic through its Serve service on port 8000.
-
-Use the linked references for exact examples, option interactions, lifecycle
-semantics, and the remaining component-specific guidance.
+`K8sJobMode` is the default. `HTTPMode` submits from the operator;
+alpha `InteractiveMode` waits for user submission.
+`SidecarMode` injects the submitter into the head Pod and requires
+`restartPolicy: Never`; it excludes `clusterSelector`, `submitterPodTemplate`,
+and `submitterConfig`. `submitterPodTemplate` applies only in `K8sJobMode`.
+`spec.backoffLimit` defaults to `0` and creates a new RayCluster per RayJob retry.
+`spec.submitterConfig.backoffLimit` defaults to `2` and retries the submitter Job.
+`spec.suspend: true` deletes the RayCluster and submitter created for the RayJob;
+let Kueue manage this field when it schedules the job.
+With the `RayJobDeletionPolicy` gate enabled, KubeRay 1.6.0 supports beta
+`spec.deletionStrategy.deletionRules`. Omit `shutdownAfterJobFinishes` and
+`ttlSecondsAfterFinished` when using rules, and put delays on individual rules.
+RayService readiness is a `Ready` condition of `True` with reason `NonZeroServeEndpoints`.
+Use `<rayservice>-serve-svc` for HTTP traffic and `<rayservice>-head-svc`
+for the active cluster's Dashboard.

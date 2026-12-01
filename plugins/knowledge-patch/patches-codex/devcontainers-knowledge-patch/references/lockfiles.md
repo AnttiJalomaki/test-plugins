@@ -1,72 +1,62 @@
 # Feature Lockfiles
 
-The lockfile schema guidance comes from `lockfile-stable`.
+## CLI lockfile behavior and commands
 
-## Current path and purpose
+### Inspecting locked Feature versions
 
-Use `.devcontainer-lock.json`, including the leading dot, beside
-`devcontainer.json`. Earlier guidance and older tooling may refer to
-`devcontainer-lock.json` without the leading dot; treat that as the superseded
-name rather than the current CLI filename.
+The CLI names the Feature lockfile `.devcontainer-lock.json`. Run `devcontainer outdated` to see which locked Features have newer versions. [CLI README](https://github.com/devcontainers/cli/blob/main/README.md#context)
 
-The file pins OCI and tarball Features for reproducible, cache-stable builds.
-Checksums also detect a release artifact whose contents changed.
+### Default Feature lockfiles (source batch: `cli-2026`)
 
-Do not record:
+Starting in CLI 0.87.0, `build` and `up` generate Feature lockfiles by default. Use `--no-lockfile` to skip generation or `--frozen-lockfile` to fail if the lockfile is missing or would change.
 
-- Local Features
-- Deprecated GitHub Releases Features
-- Features supplied through `--additional-features` on CLI 0.86.1 and later
+```sh
+devcontainer build --no-lockfile
+devcontainer up --frozen-lockfile
+```
 
-## Record schema
+The old `--experimental-lockfile` and `--experimental-frozen-lockfile` flags still work and emit deprecation warnings.
 
-The top-level `features` object uses lowercased Feature references as keys.
-Each record contains:
+### Additional Features and lockfiles
 
-- `version`: the complete resolved Feature version
-- `resolved`: a digest-qualified OCI Feature ID or a tarball HTTPS URL
-- `integrity`: an artifact checksum in `sha256:<hex>` form
-- `dependsOn`: optional lowercased dependency identifiers
+Starting in CLI 0.86.1, Features passed with `--additional-features` are excluded from the generated lockfile.
+
+### Upgrade dry run
+
+The `upgrade` command regenerates the Feature lockfile starting in CLI 0.52.0. Starting in 0.53.0, use `--dry-run` to preview the upgrade. [PR #645](https://github.com/devcontainers/cli/pull/645) · [PR #679](https://github.com/devcontainers/cli/pull/679)
+
+```sh
+devcontainer upgrade --dry-run
+```
+
+## Original proposal: records and artifact references
+
+### Feature lockfile records (source batch: `lockfile-stable`)
+
+The original proposal places `devcontainer-lock.json` alongside `devcontainer.json` and uses a top-level `features` object keyed by lowercased Feature references, including any tag or digest. Each entry stores the full package `version`, a `resolved` artifact reference, and `integrity` as `sha256:` followed by the hexadecimal SHA-256 checksum.
+
+### Artifact references in the lockfile
+
+OCI entries use a fully qualified `@sha256:` reference in `resolved`, while HTTPS tarball entries keep the download URL in `resolved` and pin its contents with `integrity`. The lockfile omits local Features and deprecated release-based Features.
+
+### Feature dependency records
+
+A record's optional `dependsOn` array contains the lowercased keys from the Feature's `dependsOn` map in `devcontainer-feature.json`, including any version or digest suffix. Every listed dependency has its own record in `features`, and an empty array can be omitted.
 
 ```json
 {
   "features": {
-    "ghcr.io/devcontainers/features/node:1": {
-      "version": "1.0.4",
-      "resolved": "ghcr.io/devcontainers/features/node@sha256:567d704b3f4d3eca3acee51ded7c460a8395436d135d53d1175fb565daff42b8",
-      "integrity": "sha256:567d704b3f4d3eca3acee51ded7c460a8395436d135d53d1175fb565daff42b8"
+    "ghcr.io/codspace/dependson/a": {
+      "version": "1.2.1",
+      "resolved": "ghcr.io/codspace/dependson/a@sha256:932027ef71da186210e6ceb3294c3459caaf6b548d2b547d5d26be3fc4b2264a",
+      "integrity": "sha256:932027ef71da186210e6ceb3294c3459caaf6b548d2b547d5d26be3fc4b2264a",
+      "dependsOn": ["ghcr.io/codspace/dependson/e:2"]
+    },
+    "ghcr.io/codspace/dependson/e:2": {
+      "version": "2.3.4",
+      "resolved": "ghcr.io/codspace/dependson/e@sha256:9f36f159c70f8bebff57f341904b030733adb17ef12a5d58d4b3d89b2a6c7d5a",
+      "integrity": "sha256:9f36f159c70f8bebff57f341904b030733adb17ef12a5d58d4b3d89b2a6c7d5a"
     }
   }
 }
 ```
-
-When present, `dependsOn` is an array. Preserve any version or checksum suffix
-on each lowercased Feature identifier. Every named dependency must have its own
-record in the lockfile. Omit `dependsOn` when the array would be empty.
-
-## Generation policy
-
-On CLI 0.87.0 and later, `devcontainer build` and `devcontainer up` generate
-the lockfile by default.
-
-```sh
-devcontainer build --frozen-lockfile
-devcontainer up --no-lockfile
-```
-
-- Use `--no-lockfile` to suppress lockfile generation.
-- Use `--frozen-lockfile` to require the file to exist and to reject any
-  proposed change.
-- Replace deprecated `--experimental-lockfile` and
-  `--experimental-frozen-lockfile` uses. They still parse but emit warnings.
-
-## Maintenance
-
-```sh
-devcontainer outdated
-devcontainer upgrade
-```
-
-Run `outdated` to report locked Features with newer releases. Run `upgrade` to
-update them. Review the resulting version, resolved artifact, integrity value,
-and dependency records together.

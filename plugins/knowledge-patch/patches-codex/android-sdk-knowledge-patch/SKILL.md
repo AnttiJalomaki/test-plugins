@@ -8,170 +8,222 @@ metadata:
 ---
 
 
-# Android SDK Knowledge Patch
+# Android SDK Compatibility Guidance
 
-Use this skill when upgrading an Android app's target SDK, adopting Android
-Gradle Plugin 9.x, preparing for the next Android platform behavior changes,
-or checking Google Play target-API requirements. Inspect the app manifest,
-module build files, Gradle wrapper, JDK, NDK, native libraries, and affected
-runtime flows before changing code.
+Load this skill when migrating Android app behavior, build logic, device
+integrations, or Google Play target API compliance. Use the topic references
+for complete conditions, migration details, and code examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [AGP build toolchain](references/agp-build-toolchain.md) | Toolchain floors, public DSL and Variant API, built-in Kotlin, KMP, defaults, R8, packaging, and staged future migration |
-| [Background work and lifecycle](references/background-work-and-lifecycle.md) | Job quotas, abandoned jobs, periodic scheduling, broadcasts, activity recreation, background launches and audio, alarms, and profiling |
-| [Devices, Bluetooth, camera, and media](references/devices-bluetooth-camera-and-media.md) | Companion devices, Bluetooth, photo picker UI, camera, codecs, Handoff, time-zone events, and NPU access |
-| [Networking, security, and native code](references/networking-security-and-native-code.md) | Intent hardening, LAN access, ECH, certificate transparency, cleartext, native loading, Keystore, signing, and HPKE |
-| [Platform, UI, and runtime](references/platform-ui-and-runtime.md) | Edge-to-edge, back navigation, large screens, text and IME behavior, runtime internals, touch input, notifications, and desktop windows |
-| [Play publishing policy](references/play-publishing-policy.md) | Submission floors, existing-app availability, extensions, and exemptions |
-| [Privacy, permissions, and app data](references/privacy-permissions-and-data.md) | Health and location permissions, SMS OTP, contacts, MediaStore, URI grants, and limited photo access |
+| [Build toolchain](references/agp-build-toolchain.md) | AGP requirements, Kotlin, public DSL, Variant API, defaults, R8, keep rules, desugaring, mappings |
+| [Background work](references/background-work-and-lifecycle.md) | Job quotas, completion, audio lifecycle, activity launches, memory limits, profiling, alarms |
+| [Devices and media](references/devices-bluetooth-camera-and-media.md) | Bluetooth, companion devices, handoff, ranging, camera sessions, codecs, audio routes |
+| [Networking and security](references/networking-security-and-native-code.md) | LAN access, TLS, cleartext, intents, native code, GPU/NPU access, Keystore, signing |
+| [Platform and UI](references/platform-ui-and-runtime.md) | Large screens, virtual displays, recreation, input, accessibility, reflection, widgets, windows |
+| [Play publishing](references/play-publishing-policy.md) | Submission floors, existing-app availability, TV caveat, extension deadline, exceptions |
+| [Privacy and data](references/privacy-permissions-and-data.md) | Health and location permissions, selected media, URI grants, SMS OTPs, passwords, contacts |
 
-## Breaking migration checks
+## Build migration and removed APIs
 
-### Target-SDK behavior
+### Public DSL and Kotlin modules
 
-- Treat edge-to-edge as mandatory at the newer target: remove the ignored
-  opt-out and make every screen consume or draw behind insets deliberately.
-- Replace legacy back dispatch with supported back APIs. Keep the manifest
-  opt-out only as a short migration aid.
-- Do not depend on orientation, aspect-ratio, or resizability restrictions on
-  large screens. Test at `sw600dp` and in multi-window and desktop modes.
-- Audit reflection and JNI: private `MessageQueue` access is unsupported, and
-  mutation of `static final` fields fails.
-- Decide explicitly whether affected configuration changes should recreate an
-  activity. Keyboard visibility is no longer restored automatically after a
-  recreation.
-- Make files read-only before passing native dynamic code to `System.load()`.
-- Update RFCOMM read loops to treat `-1` as end-of-stream.
+AGP 9.0 exposes the public DSL by default. Move `applicationVariants`,
+`libraryVariants`, `testVariants`, and `unitTestVariants` to
+`androidComponents.onVariants`. Move `variantFilter` to
+`androidComponents.beforeVariants` with a variant selector.
 
-### Permissions, privacy, and data
+If a third-party plugin still needs the legacy DSL, use `android.newDsl=false`
+in `gradle.properties`. Also disable built-in Kotlin if still applying the
+incompatible `org.jetbrains.kotlin.android` plugin.
 
-- Replace broad body-sensor permissions with granular health permissions and
-  provide the required in-app privacy-policy rationale.
-- Declare and request the LAN runtime permission for direct local-network
-  discovery and connections; offer a system-mediated picker where suitable.
-- Move OTP sign-in to SMS Retriever or SMS User Consent rather than depending
-  on immediate broadcast or provider access.
-- Join contact data to `RawContacts` for account columns, and make provider
-  queries conform to strict column and grammar validation.
-- Add explicit URI read flags for send intents and both read and write flags
-  for image capture before implicit grants disappear.
-- Treat app-owned photos as revocable when the user grants limited media
-  access, and treat the MediaStore version only as an opaque change token.
+With the AGP 9 public DSL, migrate Android targets in Kotlin Multiplatform
+modules to `com.android.kotlin.multiplatform.library`. Move the Android app to
+a separate Gradle module if it shares one with `org.jetbrains.kotlin.multiplatform`.
 
-### Background execution and lifecycle
+AGP 9.4 supports per-module migration through `android.newDsl.optOut` in
+`gradle.properties`. The AGP 10 roadmap makes the public DSL and built-in Kotlin
+mandatory and removes the global switches. To check compatibility on AGP 9.x,
+set `android.newDsl=true` and `android.builtInKotlin=true` and clear module-specific
+DSL opt-outs.
 
-- Re-evaluate jobs that begin while visible, run with a foreground service, or
-  occupy the active standby bucket; runtime quotas cover these cases.
-- Retain `JobParameters` until `jobFinished()` and inspect timeout stop reasons
-  so abandoned work does not reduce future scheduling frequency.
-- Do not expect fixed-rate scheduling to replay every missed invocation.
-- Replace cross-process ordered-broadcast priority assumptions with an
-  explicit coordination mechanism.
-- Use granular background-activity launch modes for `IntentSender` flows.
-- Start background playback only from an eligible lifecycle state and, where
-  required, a while-in-use-capable foreground service.
+### Convention plugins and generated sources
 
-## AGP 9.x migration
+In AGP 9.0, remove type arguments from `CommonExtension`. Its block methods move
+to `ApplicationExtension`, `LibraryExtension`, `DynamicFeatureExtension`, and
+`TestExtension`; use the property getter for shared configuration to retain
+binary compatibility with earlier AGP versions.
 
-### Align the toolchain first
+The `AndroidSourceSet` DSL rejects providers for generated sources by default.
+Register task-produced directories with `addGeneratedSourceDirectory` on the
+relevant `variant.sources` entry in `androidComponents.onVariants`.
 
-- Match the plugin to its required Gradle version and use JDK 17. Confirm the
-  compile SDK, Build Tools, and NDK before diagnosing DSL or task failures.
-- Remove `org.jetbrains.kotlin.android` or `kotlin-android` from Android
-  modules that use built-in Kotlin. Account for AGP's KGP and KSP floors.
-- Separate a KMP Android application into its own subproject and use the
-  Android Gradle Library Plugin for the KMP library module.
+The AGP 10.0 roadmap removes `registerJavaGeneratingTask()` and
+`registerResGeneratingTask()`; use the Sources API entry for the source kind.
+It also removes legacy variant `buildConfigField()` and `resValue()` methods.
+In a module that generates `BuildConfig`, set per-variant fields through
+`variant.buildConfigFields`.
 
-### Replace legacy build APIs
+### Defaults that affect existing builds
 
-- Replace `applicationVariants` and sibling collections with
-  `androidComponents.onVariants`, and replace `variantFilter` with
-  `beforeVariants`.
-- Obtain SDK paths through `androidComponents.sdkComponents`; register
-  generated sources through the Sources API; use Gradle-managed devices for
-  custom test-device provisioning.
-- Move bytecode transformations and frame configuration to
-  `Instrumentation`, use lazy artifact and property APIs, and access unit-test
-  members only through their unit-test-capable variant subtypes.
-- Use the old-DSL switch only to unblock a plugin while migrating it. The
-  legacy DSL, Variant APIs, direct task access, Transform API, and both major
-  escape hatches are removed by the planned lazy build model.
+In AGP 9.0, apps and tests with unset `targetSdk` inherit `compileSdk`.
+Java source and target compatibility defaults move from Java 8 to Java 11;
+pin those values explicitly if the project depends on the earlier defaults.
 
-### Recheck changed defaults
+An Android library defaults its consumers' minimum `compileSdk` to its own
+compile SDK. Set `minCompileSdk` under `android.defaultConfig.aarMetadata`
+to support consumers still on an older API.
 
-- Give every library a unique package namespace and review non-final `R`
-  assumptions. An unset target SDK follows the compile SDK.
-- Enable `resValues`, AIDL, or RenderScript per module when needed.
-- Verify the default instrumentation runner, which build types receive unit
-  tests, and the narrower dependency-constraint behavior.
-- Supply every referenced keep file. Optimized resource shrinking and strict
-  full-mode keep semantics are active; keep constructors explicitly when
-  reflection requires them.
-- Remove prohibited global optimizer options from published consumer rules,
-  and remove invalid legacy resource-shrinker properties.
-- Set `glslc.dir` explicitly when compiling shaders.
-- Replace density splits with app bundles, publish Wear OS apps separately,
-  and remove calls to deleted report tasks.
+App code compiles against a non-final `R` class by default. Rewrite Java
+`switch` cases using resource IDs as `if` comparisons. Modules defining resource
+values need `android { buildFeatures { resValues = true } }`.
 
-## R8 and keep-rule checks
+### R8 rules and shrinking
 
-- Select the Kotlin null-check policy deliberately with
-  `-processkotlinnullchecks`; the strongest repeated setting wins.
-- Keep desugared companion methods explicitly instead of relying on interface
-  method propagation, and use TraceReferences for direct-tooling keep-rule
-  analysis.
-- Preserve retrace mapping IDs: a custom source-file rename takes precedence,
-  and compatibility mode must not retain `SourceFile` if the embedded mapping
-  ID is needed.
-- Name runtime-invisible annotation attributes explicitly; wildcards do not
-  retain them.
-- Use negated R8 member patterns where appropriate, but do not back-reference
-  wildcards from a negated `-if` precondition.
-- Run the configuration-analyzer task for a report without producing an APK or
-  bundle. Consider variant `.keep` source sets and the optimization DSL for
-  app and library rules.
+In AGP 9.0, missing keep files declared in the build DSL fail the build.
+Use `getDefaultProguardFile("proguard-android-optimize.txt")` in place of
+`proguard-android.txt`; put app-specific overrides in a custom rules file.
 
-## Networking and security checks
+Library and feature publishing rejects global consumer-rule options such as
+`-dontoptimize` and `-dontobfuscate`. Move required options into application
+rules. For prebuilt dependencies, inspect the app variant's `configuration.txt`
+for `# REMOVED CONSUMER RULE:` entries.
 
-- Keep nested-intent launch protection enabled. Remove it only on the exact
-  nested intent in a legitimate flow that cannot otherwise work.
-- Consider strict incoming-intent matching and explicitly opt components into
-  null-action acceptance only where required.
-- Test LAN denial and permission revocation, including native sockets. Do not
-  confuse permissionless system-mediated discovery with direct socket access.
-- Configure ECH and cleartext exceptions with Network Security Configuration.
-  Retain the manifest cleartext flag only for the older minimum-SDK case.
-- Expect certificate transparency at the newer target and test private or
-  enterprise trust configurations.
-- Inventory Keystore entries and handle the too-many-keys numeric error.
-- Do not use loopback to communicate across profiles.
-- Rebuild native libraries for 16 KB alignment even when compatibility mode
-  can run an older binary.
+Strict full-mode keep rules require an explicit constructor member when a rule
+keeps a class whose no-argument constructor is accessed indirectly:
 
-## UI, input, and device checks
+```proguard
+-keep class com.example.EntryPoint { <init>(); }
+```
 
-- Replace accessibility announcements with pane titles, live regions, and
-  error-specific events.
-- Recheck multilingual text layouts because elegant font height no longer
-  selects compact font variants.
-- Add an adaptive-icon monochrome layer to control synthesized themed icons.
-- For custom password fields, observe the setting that distinguishes physical
-  input from touchscreen input.
-- Use the richer IME text metadata for custom composition flows; standard
-  `TextView` handling is automatic.
-- Request absolute pointer capture when raw touchpad finger positions matter.
-- Test custom notification views against strict size constraints.
-- Test camera live reconfiguration, newer image and extension formats, media
-  codecs, BLE hearing-aid routing, display-aware widgets, and desktop pinned
-  windows only on devices that advertise the relevant capability.
+Optimized resource shrinking is enabled by default when resource shrinking runs.
+Remove `android.r8.integratedResourceShrinking` and
+`android.enableNewResourceShrinker.preciseShrinking`; both cause a build error.
 
-## Publishing check
+In AGP 9.2, wildcard `-keepattributes` patterns such as `*Annotation*` no longer
+match runtime-invisible annotations. Name each needed attribute explicitly.
+The build reference contains the attribute names and examples.
 
-Before release, classify each artifact by form factor and whether it is a new
-submission, update, or existing listing. Check the corresponding target floor,
-then use the Play Console warning flow if a temporary extension is needed.
-Private organisational apps and bundled automotive form-factor apps have
-specific exemptions; do not generalize those exemptions to public listings.
+## Platform behavior and permission migrations
+
+### Local networks
+
+On Android 16, local-network protection testing is opt-in. Enable
+`RESTRICT_LOCAL_NETWORK` with the command in the networking reference and reboot.
+The test applies within the app process, including native sockets, host-app
+WebView traffic, and multicast; out-of-process operations through APIs such as
+`NsdManager` are exempt during this phase. Declare
+`android.permission.NEARBY_WIFI_DEVICES` and grant Nearby devices access in
+Settings to restore LAN access while the test is enabled.
+
+Apps targeting API 37 or higher must declare and request
+`android.permission.ACCESS_LOCAL_NETWORK` for direct LAN discovery and
+connections. It belongs to `NEARBY_DEVICES`, so an existing group grant avoids
+another prompt. System-mediated device pickers can provide access without
+requesting the permission.
+
+### Large screens and recreation
+
+At target API 36, Android 16 ignores fixed portrait or landscape settings,
+resizability, and aspect ratio limits in full-screen and multi-window on displays
+at least `sw600dp`. Exceptions apply to games declared via `android:appCategory`
+and users choosing the app's default aspect ratio behavior.
+
+`android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY` retains
+compatibility mode through target API 36 when applied inside an `<activity>` or
+`<application>`. It loses its effect at target API 37.
+
+Android 17 stops recreating activities by default for changes to keyboard,
+keyboard visibility, navigation, touchscreen, or color mode, and for `uiMode`
+transitions into or out of desk mode. If an activity relies on recreation to
+reload resources for these events, opt in with `android:recreateOnConfigChanges`.
+
+After an unhandled configuration change, Android 17 uses default IME visibility.
+To show the keyboard after recreation, set
+`android:windowSoftInputMode="stateAlwaysVisible"` or request it in `onCreate()`.
+
+### Jobs and background audio
+
+On Android 16, regular and expedited jobs consume runtime quota in the active
+standby bucket, while a foreground service runs, and after leaving the top state
+if the job started there. Check `JobScheduler.getPendingJobReasonsHistory` for
+jobs yet to run, and `JobParameters.getStopReason()` or `WorkInfo.getStopReason()`
+for stopped jobs.
+
+Keep a strong reference to `JobParameters` for asynchronous work and pass them
+to `jobFinished` on completion. Android 16 reports `STOP_REASON_TIMEOUT_ABANDONED`
+when a job times out after its parameters were collected before completion was
+signaled; repeated abandonment can reduce how often jobs run.
+
+On Android 17, playback and volume changes outside an eligible lifecycle fail
+silently, and audio focus returns `AUDIOFOCUS_REQUEST_FAILED`. At target API 37
+or higher, background audio requires a running foreground service plus either
+while-in-use capabilities or exact alarm permission for a stream using `USAGE_ALARM`.
+
+### Health, media, and SMS access
+
+At target API 36, APIs that required `BODY_SENSORS` or `BODY_SENSORS_BACKGROUND`,
+including heart-rate sensors and health foreground services, require the
+corresponding `android.permission.health` permissions. Mobile apps must declare
+an activity displaying the privacy policy to retain the granular grants.
+
+On Android 16, limited photo/video access for apps targeting API 36 or higher
+preselects app-owned media in the picker. Deselecting it revokes the app's access.
+
+On Android 17, unverified WebOTP recipients face a three-hour delay regardless
+of target SDK. At target API 37 or higher, standard SMS OTPs also face the delay
+for most apps. The system withholds `SMS_RECEIVED_ACTION` and filters SMS provider
+queries during the delay; migrate code extraction to SMS Retriever or SMS User Consent.
+
+### Native code and Bluetooth reads
+
+For apps targeting API 37 or higher, `System.load()` throws `UnsatisfiedLinkError`
+if the native library file is writable.
+
+At target API 37 or higher, an RFCOMM `BluetoothSocket` input stream returns `-1`
+when the socket closes or drops. Exit the read loop on `-1` even if it already
+handles `IOException`.
+
+## Play submission and availability
+
+From August 31, 2026, most new apps and updates must target API 36 or higher;
+Wear OS and Android Automotive OS require API 35. Android XR requires API 34
+from that date, and Android TV has required API 34 since August 31, 2025.
+
+Existing-app availability has separate floors in the Play reference. Below the
+applicable floor, new users can install only on devices running an OS at or below
+the app's target API level. Previous installers can still find, reinstall, and
+use the app on any supported OS version.
+
+For existing Android TV apps, availability and TV-specific guidance list API 33
+as sufficient, while the opening summary includes API 33 TV apps among those
+with restricted availability. Check **Policy status** in Play Console before
+relying on API 33.
+
+## Frequently used features and diagnostics
+
+### R8 analysis and keep-rule source sets
+
+For AGP 9.3.1, run `./gradlew :app:analyzeReleaseR8Config` to generate the
+variant-specific R8 configuration report without completing APK or app bundle
+compilation. Place `.keep` files under `src/<variant>/keepRules/`, for example
+`src/release/keepRules/app.keep`. App and library modules can use these source
+sets with either optimization DSL; Kotlin Multiplatform modules can use them
+for consumer keep rules.
+
+### Platform APIs
+
+On Android 17, `AlarmManager.setExactAndAllowWhileIdle` has an overload accepting an
+`OnAlarmListener` for direct callbacks during Doze or Battery Saver.
+
+On Android 17, the system-rendered location button can be embedded through Jetpack and grants
+precise location for the current session when tapped. It requires `USE_LOCATION_BUTTON`.
+
+Android 17 adds a Handoff API through `CompanionDeviceManager` to resume app state
+on another device. `CameraCaptureSession.updateOutputConfigurations()` changes
+outputs when switching use cases without closing the session.
+
+On Android 17, `ProfilingManager` adds `COLD_START`, `OOM`, and `KILL_EXCESSIVE_CPU_USAGE` triggers
+for cold starts, out-of-memory events, and kills for excessive CPU use.

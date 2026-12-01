@@ -1,0 +1,42 @@
+{
+  "patch": "defmt-knowledge-patch",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T01:21:00Z",
+  "streams": {
+    "codex": "codex-gpt-6.2-sol"
+  },
+  "batches": {
+    "defmt-workspace-changelog-current": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "format-and-macros": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "host-decoding-tools": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "testing-and-panic": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "transports": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-knurling-rs-defmt-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    }
+  },
+  "retire_candidates": []
+}

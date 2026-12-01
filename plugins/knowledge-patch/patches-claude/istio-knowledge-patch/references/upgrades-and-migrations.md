@@ -1,149 +1,118 @@
 # Upgrades and migrations
 
-Use this reference before changing control-plane or data-plane versions. Items
-are grouped by the migration action they require; parenthetical identifiers are
-the source batch in which the compatibility change was recorded.
+## Removed APIs, providers, annotations, and flags
 
-## Prerequisites and preflight
+### Tracing provider migration
 
-- **Kubernetes floor** (`1.30.0`): Istio 1.30 requires Kubernetes 1.32.x or
-  later. Upgrade Kubernetes before the mesh.
-- **Gateway API CRDs** (`upgrade-1.30`): upgrade Gateway API CRDs to v1.5.x
-  before Istio. Istio reads `TLSRoute` and `ReferenceGrant` from
-  `gateway.networking.k8s.io/v1`; older CRDs make them invisible to istiod and
-  can leave passthrough listeners with `attachedRoutes: 0` and no Envoy
-  listener. Apply the standard channel with:
+The Istio 1.25 upgrade guide records the removal of OpenCensus tracing support after Envoy removed its OpenCensus tracing extension (upgrade-1.25). The 1.26 upgrade guide schedules removal of the Lightstep and OpenCensus telemetry providers (upgrade-1.26). The 1.27 upgrade guide confirms removal of both providers (upgrade-1.27). Migrate configurations using either to the OpenTelemetry provider before upgrading.
 
-  ```bash
-  kubectl apply -k "github.com/kubernetes-sigs/gateway-api/config/crd?ref=v1.5.1"
-  ```
+### InferencePool API and endpoint picker migration
 
-  Use `config/crd/experimental?ref=v1.5.1` for the experimental channel.
-- **Grafana** (`upgrade-1.25`): dashboards shipped with Istio 1.25 require
-  Grafana 7.2 or later.
-- **Dashboards** (`upgrade-1.27`): regenerate the bundled Grafana dashboards
-  after upgrading. Explicit dashboard UIDs stabilize corrected cross-dashboard
-  links.
-- **Admission integrations** (`upgrade-1.27`): native sidecars are enabled by
-  default for eligible pods, representing `istio-proxy` as an init container.
-  Test mutating webhooks and controllers that expect a regular container.
+(1.28.0) Switch `InferencePool` resources to v1 when upgrading. Istio 1.28 drops support for the alpha and release candidate versions.
 
-## Removed providers, APIs, and options
+(upgrade-1.28) When migrating from `v1.0.0-rc.1`, replace `spec.endpointPickerRef.portNumber` with `spec.endpointPickerRef.port.number`. Set the port explicitly when the reference kind is `Service` or omitted, including when relying on the previously inferred port `9002`.
 
-- **OpenCensus** (`upgrade-1.25`): tracing support is removed with Envoy's
-  OpenCensus extension. Migrate to OpenTelemetry before upgrading.
-- **Lightstep** (`upgrade-1.26`): migrate Lightstep provider configuration to
-  OpenTelemetry before Istio 1.27, where the provider is removed.
-- **Auto SNI flag** (`1.26.0`): `ENABLE_AUTO_SNI` and its code paths are
-  removed. Do not retain automation that relies on the flag.
-- **InferencePool APIs** (`upgrade-1.28`): only v1 is accepted; alpha and RC
-  versions are removed. When migrating from v1.0.0-rc.1, replace
-  `spec.endpointPickerRef.portNumber` with
-  `spec.endpointPickerRef.port.number` when `kind` is absent or `Service`, and
-  specify the port because `9002` is no longer inferred.
-- **BackendTLSPolicy** (`upgrade-1.28`): v1alpha3 is removed. Move policies to
-  v1; the stable policy no longer needs `PILOT_ENABLE_ALPHA_GATEWAY_API=true`.
-- **Stats eviction flags** (`upgrade-1.28`):
-  `METRIC_ROTATION_INTERVAL` and `METRIC_GRACEFUL_DELETION_INTERVAL` are
-  removed. Use the `sidecar.istio.io/statsEvictionInterval` pod annotation.
-- **Stats compression annotation** (`upgrade-1.29`): replace removed
-  `sidecar.istio.io/statsCompression` with `ProxyConfig.statsCompression`.
-  Compression is enabled by default and negotiates Brotli, gzip, or Zstandard.
-  A per-pod opt-out is:
+```yaml
+spec:
+  endpointPickerRef:
+    port:
+      number: 9002
+```
 
-  ```yaml
-  metadata:
-    annotations:
-      proxy.istio.io/config: |
-        statsCompression: false
-  ```
+### BackendTLSPolicy alpha removal
 
-- **Virtual-interface annotation** (`1.25.0`): replace deprecated
-  `traffic.sidecar.istio.io/kubevirtInterfaces` with
-  `istio.io/reroute-virtual-interfaces`. Its comma-separated interfaces cause
-  inbound traffic to be treated as outbound in sidecar and ambient modes.
-- **ServiceEntry IP metadata** (`1.25.0`):
-  `ISTIO_META_DNS_AUTO_ALLOCATE` is deprecated. The enabled-by-default
-  `PILOT_ENABLE_IP_AUTOALLOCATE` controller writes allocations to
-  `status.addresses`; proxies use them only when DNS proxying is configured.
+(upgrade-1.28) Convert `v1alpha3` `BackendTLSPolicy` resources to `v1` before upgrading. Istiod now processes `BackendTLSPolicy` independently of `PILOT_ENABLE_ALPHA_GATEWAY_API`.
 
-## Mixed-version data-plane hazards
+### Automatic SNI flag removal
 
-- **Ambient PASSTHROUGH type** (`upgrade-1.28`): `ServiceEntry` objects with
-  `resolution: NONE` use a new `PASSTHROUGH` service type. Older ztunnels NACK
-  it. Existing configuration remains, but a new entry is treated as absent, so
-  traffic passes through without determining whether a waypoint is required
-  until ztunnel is upgraded.
-- **Ambient dry-run policy** (`upgrade-1.29`): set
-  `AMBIENT_ENABLE_DRY_RUN_AUTHORIZATION_POLICY=true` only after every connected
-  ztunnel is at least 1.29. Older ztunnels do not understand the xDS field and
-  fully enforce policy intended only for dry-run.
-- **CNI reconciliation** (`upgrade-1.25`, changed by `upgrade-1.29`): startup
-  reconciliation was initially opt-in through
-  `cni.ambient.reconcileIptablesOnStartup=true`. It later became enabled by
-  default for ambient iptables or nftables rules; set the value to `false` to
-  disable it.
-- **DNS capture state** (`upgrade-1.25`): newly created ambient workloads get
-  DNS capture by default. Existing pods require restart or CNI startup
-  reconciliation during upgrade.
+(1.26.0) The deprecated `ENABLE_AUTO_SNI` flag has been removed.
 
-## Chart names, ownership, and permissions
+### Removed istioctl flags
 
-- **ztunnel naming** (`upgrade-1.25`, reversed by `upgrade-1.26`): Istio 1.25
-  derived chart resource names from `.Resource.Name`, so a release name other
-  than `ztunnel` could rename resources and cause downtime. Use
-  `resourceName=ztunnel` to preserve names. Istio 1.26 restored static
-  `ztunnel` names by default; use `resourceName=my-custom-name` only when a
-  custom name is intentional.
-- **Base/istiod ownership** (`upgrade-1.29`): the base chart no longer creates
-  objects duplicated by istiod. Update automation for these changes:
+(1.25.0) Omit `--recursive` from `istioctl analyze` because analysis now always recurses. The experimental `--xds-via-agents` flag was removed from `istioctl proxy-status`.
 
-  | Old object | New object |
-  | --- | --- |
-  | `ClusterRole istiod` | `ClusterRole istiod-clusterrole` |
-  | `ClusterRole istiod-reader` | `ClusterRole istio-reader-clusterrole` |
-  | `ClusterRoleBinding istiod` | `ClusterRoleBinding istiod-clusterrole` |
-  | `ServiceAccount istiod-service-account` | `ServiceAccount istiod` |
+### Metric expiry and eviction migration
 
-  The names of the istiod `Role` and `RoleBinding` remain unchanged. For
-  cluster-scoped resources, the old `-<global.istioNamespace>` suffix becomes
-  an optional `-<revision>` followed by `-<release namespace>`.
-- **CNI file modes** (`upgrade-1.30`): Istio-written CNI configuration defaults
-  to `0600` rather than `0644`. Set
-  `values.cni.env.CNI_CONF_GROUP_READ=true` for `0640` when non-root group
-  tooling must read it.
-- **Excluded namespaces** (`upgrade-1.30`): the CNI agent now enforces
-  `excludeNamespaces` as well as the plugin. It un-enrolls existing ambient
-  pods in excluded namespaces and does not enroll new ambient-labeled pods
-  there.
+(1.28.0) Replace metric-expiry settings with `StatsEviction` in the proxy bootstrap configuration.
 
-## Changed routing and security defaults
+(upgrade-1.28) Istio 1.28 removes the Pilot environment variables `METRIC_ROTATION_INTERVAL` and `METRIC_GRACEFUL_DELETION_INTERVAL`. Use the `sidecar.istio.io/statsEvictionInterval` pod annotation in their place.
 
-- **Sidecar service selection** (`upgrade-1.30`): when a hostname is visible in
-  multiple namespaces, select a Kubernetes `Service` first, then the oldest
-  non-Kubernetes service by creation time. This replaces alphabetical namespace
-  selection and can change mixed-service routing. Restore the old rule with
-  `PILOT_SIDECAR_PICK_BEST_SERVICE_NAMESPACE=false` or `compatibilityVersion`
-  1.28 or earlier.
-- **Debug authorization** (`upgrade-1.29`): non-system clients are restricted
-  to `config_dump`, `ndsz`, and `edsz` for proxies in their own namespace. This
-  can affect Kiali and custom monitoring. Set `ENABLE_DEBUG_ENDPOINT_AUTH=false`
-  only when the previous unrestricted behavior is required.
-- **Plaintext xDS debug endpoints** (`upgrade-1.30`): authentication now covers
-  `syncz` and `config_dump` on port 15010, affecting `istioctl --plaintext` and
-  custom plaintext clients. `ENABLE_DEBUG_ENDPOINT_AUTH=false` restores the
-  unauthenticated behavior.
-- **Circuit-breaker metrics** (`upgrade-1.29`): Envoy `TrackRemaining` metrics
-  are no longer enabled by default. Set
-  `DISABLE_TRACK_REMAINING_CB_METRICS=false` or choose legacy behavior through
-  the compatibility-version feature.
+### Stats compression migration
 
-## CLI compatibility
+Istio 1.29 removes `sidecar.istio.io/statsCompression` (upgrade-1.29). Move its settings to `ProxyConfig.statsCompression`, using `proxy.istio.io/config` for per-pod overrides. HTTP compression of the Envoy metrics endpoint is enabled by default and offers Brotli, gzip, and Zstandard based on the encodings the client accepts (1.29.0).
 
-- **Recursive analysis** (`1.25.0`): `istioctl analyze` is always recursive and
-  no longer accepts `--recursive`.
-- **Proxy status** (`1.25.0`): the experimental `--xds-via-agents` flag is
-  removed from `istioctl proxy-status`.
-- **Combined output** (`1.29.0`): `istioctl ztunnel-config all` and
-  `istioctl proxy-config all` now print a header row. Update tabular parsers.
+To disable compression for one pod, set this annotation on the pod (upgrade-1.29):
 
+```yaml
+metadata:
+  annotations:
+    proxy.istio.io/config: |
+      statsCompression: false
+```
+
+### GOMAXPROCS removed from Helm charts
+
+(2026-11-istio-release-notes) Istio 1.32.0 removes `GOMAXPROCS` from all Helm charts. The Go runtime derives it from CPU limits.
+
+## Data-plane and controller upgrade compatibility
+
+### Gateway API CRD upgrade prerequisite
+
+(upgrade-1.30) Install Gateway API `v1.5.x` CRDs before upgrading to Istio 1.30, which reads `TLSRoute` and `ReferenceGrant` as `gateway.networking.k8s.io/v1`. With older CRDs, Istiod stops seeing those resources, and existing TLS passthrough listeners can report `status.listeners[].attachedRoutes: 0` without a corresponding Envoy listener.
+
+```bash
+kubectl apply -k 'github.com/kubernetes-sigs/gateway-api/config/crd?ref=v1.5.1'
+```
+
+For the Experimental channel, replace `config/crd?` with `config/crd/experimental?`.
+
+### Upgrade order for ambient dry-run authorization
+
+(upgrade-1.29) Upgrade every ztunnel connected to an Istiod instance to 1.29 or later before setting `AMBIENT_ENABLE_DRY_RUN_AUTHORIZATION_POLICY=true` on that Istiod. Older ztunnels fully enforce any dry-run `AuthorizationPolicy` they receive.
+
+### Ambient ServiceEntry behavior during ztunnel upgrades
+
+(upgrade-1.28) Older ztunnel versions can NACK xDS updates carrying the new `PASSTHROUGH` service type for `ServiceEntry` resources with `resolution: NONE`. Until ztunnel is upgraded, a rejected update can leave the previous configuration in place or cause traffic for a newly added entry to pass through without waypoint selection.
+
+### Native sidecars and webhook compatibility
+
+(1.27.0) Eligible pods now get native sidecars by default. Set `ENABLE_NATIVE_SIDECARS=false` on Istiod to opt out. The 1.24, 1.25, and 1.26 compatibility profiles also expose this setting.
+
+(upgrade-1.27) Native sidecar injection moves `istio-proxy` from `spec.containers` to `spec.initContainers`. Test workloads with mutating webhooks or controllers that expect to modify `istio-proxy` in `spec.containers`.
+
+## Helm resource names and ownership
+
+### ztunnel resource names and control-plane alignment
+
+In 1.25.0, the ztunnel chart names resources from `.Release.Name`. Account for resource renames when upgrading a release installed under a name other than `ztunnel`. For a custom release name, pass `--set resourceName=ztunnel` when upgrading to 1.25 to keep the existing resource names and avoid downtime (upgrade-1.25).
+
+In 1.26.0, the chart again defaults resource names to `ztunnel` regardless of the Helm release name. If you override it with `--set resourceName=my-custom-name`, configure the istiod Helm chart to use the same ztunnel resource name (upgrade-1.26).
+
+### Base Helm chart RBAC and service-account removals
+
+(upgrade-1.29) The `base` Helm chart removes the following duplicate resources in 1.29, so update references to the names provided by the `istiod` chart. For suffixed names, the old chart used `-<global.istioNamespace>` and the `istiod` chart adds `-<revision>` when set, then appends `-<release namespace>` for cluster-scoped resources.
+
+| Kind | Base chart name | Istiod chart name |
+| --- | --- | --- |
+| `ClusterRole` | `istiod` | `istiod-clusterrole` |
+| `ClusterRole` | `istiod-reader` | `istio-reader-clusterrole` |
+| `ClusterRoleBinding` | `istiod` | `istiod-clusterrole` |
+| `Role` | `istiod` | `istiod` |
+| `RoleBinding` | `istiod` | `istiod` |
+| `ServiceAccount` | `istiod-service-account` | `istiod` |
+
+### Webhook field ownership with server-side apply
+
+(1.30.0) Helm 4 upgrades omit `failurePolicy` from the rendered `ValidatingWebhookConfiguration` so the webhook controller retains ownership. For workflows that apply `helm template` output server-side, set `base.validationFailurePolicy: Fail` to avoid a field ownership conflict.
+
+(2026-09-istio-release-notes) In 1.31.1, the `default` Helm chart stops hardcoding `failurePolicy: Ignore` in its `ValidatingWebhookConfiguration`. This fixes a field ownership conflict during server-side `helm upgrade`.
+
+## Dashboard compatibility
+
+### Grafana dashboard minimum version
+
+(upgrade-1.25) The dashboards bundled with Istio 1.25 require Grafana 7.2 or later.
+
+### Regenerate bundled Grafana dashboards
+
+(upgrade-1.27) Regenerate Istio's bundled Grafana dashboards after upgrading to 1.27 to pick up the explicit dashboard UIDs that keep links between dashboards stable.

@@ -1,7 +1,7 @@
 ---
 name: vitest-knowledge-patch
 description: Vitest
-version: "4.1"
+version: "5.1.2"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,224 +10,197 @@ metadata:
 
 # Vitest Knowledge Patch
 
-Use this skill when configuring, migrating, extending, or debugging a modern Vitest suite. Start with the migration checks, then open the topic reference that matches the work.
+Load this skill when migrating Vitest configuration, writing tests and fixtures,
+configuring Browser Mode, diagnosing runs, or integrating reporters and coverage.
+Use the quick reference for common changes and the topic files for full examples
+and version-specific behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Browser Mode](references/browser-mode.md) | Providers, instances, locators, debugging, traces, screenshots, UI, and runtime behavior |
-| [Experimental features](references/experimental-features.md) | Native Node execution, module caching, telemetry, import timing, changed files, and leak detection |
-| [Migration and configuration](references/migration-and-configuration.md) | Workspace migration, compatibility changes, source-line filtering, watch triggers, and concurrency |
-| [Projects and coverage](references/projects-and-coverage.md) | Project discovery and inheritance, scheduling, coverage providers, reporters, and exclusions |
-| [Reporters and integrations](references/reporters-and-integrations.md) | Reporter migration, annotations, GitHub Actions, editor behavior, and programmatic APIs |
-| [Test APIs](references/test-apis.md) | Fixtures, hooks, annotations, tags, matchers, mocks, timers, metadata, and snapshots |
+| [Browser Mode](references/browser-mode.md) | Providers, instances, locators, screenshots, traces, browser mocks, renderers, debugging |
+| [Experimental features](references/experimental-features.md) | Cache migration, transform cache keys, native execution, OpenTelemetry, import durations, change providers, experimental UI theme |
+| [Migration and configuration](references/migration-and-configuration.md) | Runtime requirements, imports, config discovery, VM behavior, concurrency, CLI selection, watching |
+| [Projects and coverage](references/projects-and-coverage.md) | Project discovery, inheritance, ordering, coverage providers, exclusions, thresholds, HTML integration |
+| [Reporters and integrations](references/reporters-and-integrations.md) | Reporter migration, destinations, annotations, attempt results, UI authentication, runner APIs, editor integration |
+| [Test APIs](references/test-apis.md) | Fixtures, hooks, signals, tags, matchers, mocks, fake timers, snapshots, benchmarks |
 
-## Migrate configuration first
+## Breaking changes and deprecations
 
-Replace both workspace forms with root-level `test.projects`:
+### Runtime, imports, and configuration
 
-```ts
-import { defineConfig } from 'vitest/config'
-
-export default defineConfig({
-  test: {
-    projects: ['packages/*'],
-  },
-})
-```
-
-The separate `vitest.workspace` file and `test.workspace` option are deprecated. A root config is not automatically a project. File-based project configs inherit no root test options; inline projects can opt in with `extends: true`.
-
-Apply these migration checks:
-
-- Import browser-provider factories from their provider packages and call them. Import browser context APIs from `vitest/browser`.
-- Configure `test.browser` before using `--browser`; the flag does not convert a Node setup into a browser setup.
-- Replace the removed `basic` reporter with `['default', { summary: false }]`.
-- Replace deprecated `toBe*` spy assertions with their `toHaveBeen*` equivalents or `toThrowError`.
-- Remove any reliance on the undocumented `Suite` argument in suite hooks.
-- Expect WebdriverIO and Preview actions to reject locators matching multiple elements unless the action sets `strict: false`.
-- Review visual baselines because screenshot comparison changed.
-- Keep project names unique and keep coverage, reporters, and snapshot-path resolution at the root.
-
-See [Migration and configuration](references/migration-and-configuration.md) for the full checklist and [Projects and coverage](references/projects-and-coverage.md) for project resolution.
-
-## Configure Browser Mode
-
-Use a real automation provider for CI or headless execution:
-
-```ts
-import { playwright } from '@vitest/browser-playwright'
-import { defineConfig } from 'vitest/config'
-
-export default defineConfig({
-  test: {
-    browser: {
-      provider: playwright(),
-      instances: [
-        { browser: 'chromium' },
-        { browser: 'firefox', setupFiles: ['./setup.firefox.ts'] },
-      ],
-    },
-  },
-})
-```
-
-`@vitest/browser-preview` is a local event-simulation environment, not a CI/headless provider. Scaffold with `vitest init browser`, or configure Playwright or WebdriverIO manually. Run a configured instance with:
+Vitest 5 requires Node.js 22+ and Vite 6.4+. It stops publishing `@vitest/runner`;
+use public exports from `vitest` for direct imports of test and assertion APIs.
+Config discovery searches the current root without walking up parent directories.
+From a child package, pass a shared config explicitly:
 
 ```sh
-npx vitest --browser=chromium --browser.headless
+vitest run --config ../vitest.config.ts
 ```
 
-Use `page.frameLocator` for iframe content, `locators.extend` for domain-specific queries, and `toBeInViewport({ ratio })` for intersection visibility. Native browser module namespace objects are sealed; use `vi.mock('./module', { spy: true })` before configuring an exported function.
+Inline projects inherit the root config and share its Vite server by default.
+Remove redundant `extends: true` and check for project-local plugins duplicating
+inherited plugins. Keep `test.coverage`, `test.reporters`, and
+`test.resolveSnapshotPath` in the root config.
 
-Open [Browser Mode](references/browser-mode.md) before adding traces, screenshot baselines, persistent contexts, custom locators, or debugger integration.
+Move `fsModuleCache` from `test.experimental` to `test.fsModuleCache`.
+Vitest 5.0.4 enables this cache by default; set `test.fsModuleCache: false` to
+disable it. The experimental reference retains the earlier configuration details.
 
-## Add traces and visual regression
+### Test execution, mocks, and assertions
 
-Record Playwright traces on failure or retry without tracing every passing test:
+Replace sequential test and suite options with `{ concurrent: false }`.
+This also works on a top-level test when `test.sequence.concurrent` is enabled.
+The `maxConcurrency` limit includes per-test setup and teardown hooks.
 
-```ts
-browser: {
-  provider: playwright(),
-  trace: {
-    mode: 'retain-on-failure',
-    tracesDir: './playwright-traces',
-  },
-}
-```
+Vitest clears mock call history before each test. Set `test.clearMocks: false`
+when tests depend on calls from suite setup or earlier tests. Vitest 5 errors on
+hoistable calls such as `vi.mock` and `vi.hoisted` inside tests, hooks, or other
+nested scopes; move them to module scope.
 
-Other selective modes are `on-first-retry` and `on-all-retries`; `trace: 'on'` records every test. Add semantic entries with `page.mark`, `locator.mark`, and `vi.defineHelper`.
+Migrate deprecated `toBeCalled*` spy aliases to `toHaveBeenCalled*`.
+Vitest fails a test for an unawaited asynchronous assertion. An `expect.poll`
+timeout also fails if its callback is still pending at the deadline.
+Vitest 5 rejects snapshot assertions in `test.fails` tests.
 
-Visual baselines use an asynchronous browser assertion:
+### Browser migration
 
-```ts
-await expect(page.getByTestId('hero')).toMatchScreenshot('hero-section', {
-  screenshotOptions: { mask: [page.getByTestId('last-seen')] },
-})
-```
+Vitest 5 removes `@vitest/browser-webdriverio`. Migrate headless browser projects
+to the Playwright provider. Preview simulates browser interactions; use Playwright
+for CI and headless runs.
 
-A missing baseline is written and the run fails intentionally. Review and commit the browser-and-platform-specific image, control continuously changing content, and use `vitest --update` for deliberate changes.
+Browser Mode enables `test.browser.locators.exact` by default. For substring
+locators, use an explicit option such as `page.getByText('Save', { exact: false })`.
+Use `toHaveTextContent('Saved')` for exact text and
+`toMatchTextContent('Saved')` for a substring.
 
-## Define projects explicitly
+Locators are structured objects; update custom integrations that treat them as
+selector strings. Browser instances run as workers and count toward `maxWorkers`;
+upgrading can reduce how many browsers run at once, including with default settings.
+As of Vitest 5.1.0, the Browser Mode server defaults to port `23315`; `test.browser.api` changes it.
 
-`test.projects` accepts inline configs, direct config paths, directories, and glob patterns. Directory matches can become projects without config files; matched config files must use supported Vitest/Vite config names.
+### Reports, listing, and CLI changes
 
-```ts
-export default defineConfig({
-  test: {
-    projects: [{
-      extends: true,
-      test: {
-        name: { label: 'unit', color: 'red' },
-        include: ['**/*.unit.test.ts'],
-        sequence: { groupOrder: 0 },
-      },
-    }],
-  },
-})
-```
+Replace the removed `basic` reporter with `default` and `summary: false`.
+`tree` always shows the test tree; `verbose` prints each test as it finishes in
+local and CI runs. The root-only `test.attachmentsDir` defaults to
+`.vitest/attachments/`, including Browser Mode failure screenshots.
+The blob reporter and `--merge-reports` default to `.vitest/blob/`; JSON, JUnit,
+and HTML reporter output defaults under `.vitest/`.
 
-Use `defineProject` in file-based project configs so unsupported project properties fail type checking. Projects with the same `groupOrder` run together; lower groups run first.
+`vitest list` parses test files statically by default. Use
+`vitest list --no-static-parse` for runtime-generated tests. The programmatic
+parser is `parseSpecifications`. As of 5.0.1, listing exits with status 1 if
+collection fails. As of 5.1.2, `vitest related` rejects `--changed`.
 
-## Use scoped and builder fixtures
+## Tags, selection, and reruns
 
-Fixtures can be test-, file-, or worker-scoped. File fixtures behave like lazy top-level suite hooks; worker fixtures initialize once per worker. Default worker isolation still recreates state, so disable isolation only when shared worker state is intentional.
-
-The builder form infers fixture types and registers teardown through `onCleanup`:
-
-```ts
-const test = baseTest
-  .extend('config', { port: 3000 })
-  .extend('server', async ({ config }, { onCleanup }) => {
-    const server = await startServer(config.port)
-    onCleanup(() => server.close())
-    return server
-  })
-```
-
-Use `test.aroundEach` or `test.aroundAll` when a transaction, tracing span, or async context must surround the test or suite. The callback must invoke its supplied runner.
-
-## Catalog and filter tags
-
-Declare tags before attaching them; there are no built-ins and undeclared tags throw unless `strictTags: false`.
-
-```ts
-export default defineConfig({
-  test: {
-    tags: [
-      { name: 'db', timeout: 60_000 },
-      { name: 'flaky', retry: 3, priority: 1 },
-    ],
-  },
-})
-
-test('query', { tags: ['db', 'flaky'] }, () => {})
-```
-
-Filter with boolean expressions:
+Declare tags under `test.tags` with a `name`, optional `description`, and shared
+test options such as `timeout` or `retry`. A test can inherit several tags.
+Unregistered tags throw unless `test.strictTags: false` is set.
+Unprioritized tags merge first; lower numeric `priority` takes precedence over
+higher values. Explicit test options override tag defaults.
 
 ```sh
-vitest --tags-filter="db && !flaky"
-vitest --list-tags
+vitest run --tags-filter='db and !flaky'
+vitest run --last-failed
+vitest run --since-last-run
 ```
 
-Precedence is `not`, `and`, then `or`; repeated filter flags combine with AND. Suite tags are inherited, and `@module-tag` applies file-wide. Open [Test APIs](references/test-apis.md) for conflict priority, TypeScript catalogs, UI/API filtering, and runtime checks.
+Tag expressions support `and`/`&&`, `or`/`||`, `not`/`!`, parentheses, and `*`
+wildcards. Repeated `--tags-filter` flags combine with AND. Use `tag:` in the UI
+filter field and `vitest --list-tags=json` to list tags with configured options.
 
-## Attach annotations and metadata
+`--last-failed` selects failures from the previous run. `--since-last-run`
+selects tests affected by changes since that run. `--changed` tracks project files
+and mocks, runs setup files for selected tests, and includes tests affected by
+deleted imports. Change-detection or source-location-filter errors fail the run.
+Use `test.watchTriggerPatterns` for changed files outside the import graph.
 
-`annotate` accepts a message plus a type or attachment object and forwards the result to reporters:
+## Fixtures, hooks, and cancellation
 
-```ts
-test('creates a report', async ({ annotate }) => {
-  await annotate('starting export', 'notice')
-  await annotate('created report', { body: createTestSpecificFile() })
-})
-```
+In `test.extend`, use `[fixture, { scope: 'file' }]` for one initialization per
+file using the fixture, or `{ scope: 'worker' }` for one per worker. Disable
+isolation to reuse worker-scoped fixtures across test files.
+`test.extend(name, value)` adds a constant; `test.extend(name, options, factory)`
+infers a scoped fixture from the factory return value. `onCleanup` callbacks run
+when its scope ends; omit options for a test-scoped factory.
 
-Await annotations when later code depends on completion. Vitest waits for otherwise-unawaited annotation work before finishing the test. Use the independent `meta` test option for arbitrary machine-readable data.
+Register `beforeEach` and `afterEach` on the extended test object for typed fixtures.
+`beforeAll`, `afterAll`, and `aroundAll` can access file- and worker-scoped fixtures.
+Their context replaces the former undocumented `Suite` argument to `beforeAll`
+and `afterAll`. `aroundEach` must invoke its first argument to run the test;
+`aroundAll` uses the same callback pattern for a suite.
 
-## Prefer current assertion and mock APIs
+Pass the test context's `signal` to cancellable work. Vitest aborts it on timeout,
+when a failure triggers `--bail`, or on Ctrl+C. Cancellation reaches all running
+tests, including concurrent tests. In 5.1.1, each attempt gets a fresh signal,
+and local `expect.assertions()` and `expect.hasAssertions()` counts reset per retry.
 
-- Augment `Matchers` once for custom instance, asymmetric, and implementation matcher typing.
-- Use `expect.assert(condition)` when an assertion signature must narrow a TypeScript type.
-- Use `expect.schemaMatching(schema)` with a Standard Schema v1 implementation inside equality assertions.
-- Bind `vi.spyOn` or `vi.fn` with `using` for automatic restoration where Explicit Resource Management is available.
-- Bind the disposable returned by `vi.doMock` with `using` to remove a dynamic mock at scope exit.
-- Sinon-compatible Chai chains such as `expect(fn).to.have.callCount(1)` are available.
-- Fake timers expose Sinon's `setTickMode` controls.
-- Snapshot updating accepts `--update=new`, `--update=all`, and configuration `update: 'none'`.
+## Browser screenshots and tracing
 
-The test context also has an `AbortSignal` that fires on timeout, interruption, or a bail-triggering failure; pass it into cancellable work.
+`toMatchScreenshot` captures the page or the asserted locator. The first run
+creates a missing baseline and fails for review. Review and commit the PNG;
+use `vitest --update` after intentional changes. Set defaults under
+`test.browser.expect.toMatchScreenshot` and override them in assertion options.
+Use `test.browser.expect.toMatchScreenshot.screenshotDirectory` to choose the
+reference-image directory.
 
-## Choose coverage behavior deliberately
+With Playwright, screenshot assertions default to
+`screenshotOptions.animations: 'disabled'`. Mask dynamic content with locators in
+`screenshotOptions.mask`, and set the viewport with `page.viewport(1280, 720)` or
+an instance's `viewport: { width: 1280, height: 720 }`.
 
-Use `--coverage.changed` to run the selected tests but report only modified files. This differs from `--changed`, which narrows the tests themselves.
+Enable Playwright traces with `vitest --browser.trace=on`. Selective modes include
+`'on-first-retry'`, `'on-all-retries'`, and `'retain-on-failure'`.
+Use `page.mark(name)` or `locator.mark(name)` for markers and
+`page.mark(name, callback)` to group actions. `vi.defineHelper()` attributes helper
+trace entries to the test's call site and trims helper frames from assertion errors.
 
-Both built-in providers understand start/stop ignore regions. Preserve ignore comments through transforms with `-- @preserve`; V8 additionally supports branch, next-node, and whole-file directives.
+The stable Browser Mode trace viewer defaults to failed tests and captures ARIA
+snapshots. On failure, Vitest can print each attempt's trace step timeline.
+Node trace timelines and the Browser Mode `pointer` API are experimental.
 
-Custom Istanbul-compatible reporters can be loaded by package or absolute path. A custom provider uses `provider: 'custom'` with `customProviderModule`. Open [Projects and coverage](references/projects-and-coverage.md) before implementing either interface.
+## Mocks, timers, and snapshots
 
-## Diagnose execution and imports
+With explicit resource management support, `using mock = vi.fn()` restores the
+mock on block exit; the same disposal works with `vi.spyOn`. A disposable from
+`vi.doMock` unregisters its mock for subsequent imports when its `using` scope ends.
+`vi.when()` configures conditional results; `thenResolve(value)` takes the
+resolved value for promise-returning mocks.
 
-Use `--detect-async-leaks` temporarily to locate leaked timers, handles, and unresolved resources; it uses async hooks and adds overhead.
+After `vi.useFakeTimers()`, `vi.setTimerTickMode('nextTimer')` advances
+automatically to scheduled timers; `'manual'` restores explicit advancement.
+Fake timers include imports from `node:timers` and `node:timers/promises`.
+Use `vi.useFakeTimers({ toNotFake: ['Date'] })` to leave a specific API real.
+`vi.setSystemTime()` accepts `Temporal.Instant` and `Temporal.ZonedDateTime`.
+Browser actions and `expect.element()` advance the fake clock when fake timers are enabled.
 
-Native Node execution is opt-in:
+Use `vitest --update=new` for missing snapshots, `vitest --update=all` to refresh
+snapshots and remove obsolete ones, or `test.update: 'none'` to disable writes.
+Vitest can review failed snapshots interactively. As of 5.1.2, snapshots newly
+created by a failed retry attempt are removed.
 
-```ts
-export default defineConfig({
-  test: {
-    experimental: {
-      viteModuleRunner: false,
-    },
-  },
-})
-```
+## Coverage, annotations, and diagnostics
 
-This disables Vite transforms, plugins, aliases, `import.meta.env`, and Istanbul coverage. Native TypeScript and optional mock-supporting loader behavior have specific Node requirements. Consult [Experimental features](references/experimental-features.md) before enabling it; that reference also covers transformed-module caching, telemetry, import-duration budgets, and custom changed-file discovery.
+V8 coverage needs a coverage profiler; use `test.coverage.provider: 'istanbul'`
+in environments without V8 profiling. Concurrent runs need distinct
+`test.coverage.reportsDirectory` paths because sharing a destination fails.
+`vitest run --coverage.enabled --coverage.changed` runs all tests and limits
+coverage output to changed files.
 
-## Select reporters and integrations
+Use `annotate(message, type)` for a typed message or
+`annotate(message, { body: file })` for an attachment. Await it when later work
+depends on completion; otherwise Vitest waits before the test finishes.
+`verbose` displays passing-test annotations. UI and HTML annotations appear at
+call sites in the test file; calls from other files are absent there.
+Custom reporters receive annotations through `onTestAnnotate`.
+Vitest exposes a result for each retry and repeat.
 
-The reporter lifecycle no longer centers on `onTaskUpdate`; review custom implementations. Built-ins include `tree`, completion-oriented `verbose`, GitHub Actions summaries, and the failure-only `agent` reporter.
-
-For tooling, prefer the current public APIs for static collection, specification creation and filtering, test-file runs, watcher control, dynamic coverage, and run completion. Open [Reporters and integrations](references/reporters-and-integrations.md) for exact method names and editor behavior.
+Run `vitest --detect-async-leaks` for leaked resources and source locations.
+`test.experimental.importDurations` supports printing slow imports and failing
+on thresholds. Native execution uses `test.experimental.viteModuleRunner: false`,
+bypasses Vite transforms, plugins, aliases, and `import.meta.env`.
+Use the `v8` coverage provider in this mode; consult the experimental reference
+for loader and Node requirements.

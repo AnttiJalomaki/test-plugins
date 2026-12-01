@@ -1,148 +1,80 @@
 # Migration, Removals, and Deprecations
 
-Use this reference when an upgrade breaks compilation, linking, process
-startup, platform packaging, or operational tooling.
+## Thread cancellation
 
-## Launcher and compatibility removals
+JDK 26 removes `Thread.stop()` (batch `26-migration`). Calls fail to compile
+against JDK 26, and older bytecode can throw `NoSuchMethodError`. Use interruption
+or another cooperative cancellation mechanism.
 
-### Launcher arguments
+## Launcher options
 
-The `java` launcher no longer accepts `-t`, `-tm`, `-Xfuture`, `-checksource`,
-`-cs`, or `-noasyncgc` (24-migration). Search beyond application scripts:
-service definitions, container entrypoints, build plugins, test launchers, and
-IDE configurations often hide these arguments.
+Remove `-t`, `-tm`, `-Xfuture`, `-checksource`, `-cs`, and `-noasyncgc` from launch
+configurations when upgrading to JDK 24 (batch `24-migration`).
 
-The aliases `-verbosegc`, `-noclassgc`, `-verify`, `-verifyremote`, `-ss`,
-`-ms`, and `-mx` are deprecated for removal (24-migration). Move logging to
-unified logging and replace aliases with supported current VM options.
+JDK 24 deprecates `-verbosegc`, `-noclassgc`, `-verify`, `-verifyremote`, `-ss`,
+`-ms`, and `-mx` for removal (batch `24-migration`).
 
-### Desktop, naming, and compatibility behavior
+## APIs, modules, and tools
 
-Linux GTK 2 support is removed (24-migration). Desktop applications that
-depended on it need a supported GTK environment.
+JDK 24 deprecates `java.util.zip.ZipError`, the `jdk.jsobject` module, `jstatd`,
+and `jhsdb debugd` for removal (batch `24-migration`).
 
-The JDK 1.1-compatible interpretation of the short time-zone IDs `EST`, `MST`,
-and `HST` is removed (24-migration). Audit persisted configuration and code
-that expects the former offsets or daylight-saving behavior.
+`jrunscript` is deprecated for removal in JDK 24 (batch `24-migration`) and
+removed in JDK 26 (batch `26-migration`). Replace its invocations in build and
+deployment scripts before upgrading.
 
-The following naming compatibility surfaces are removed (24-migration):
+## JMX serialization and descriptor XML
 
-- `javax.naming.Context.APPLET`
-- `java.naming.rmi.security.manager`
-- JNDI remote code downloading
+JDK 24 removes the legacy `serialVersionUID` compatibility logic in JMX
+(batch `24-migration`).
 
-Remote code downloading is permanently disabled; do not design a workaround
-that assumes a property can re-enable it.
+XML interchange through JMX `DescriptorSupport` is deprecated for removal in
+JDK 25 (batch `25-migration`) and removed in JDK 26 (batch `26-migration`).
+Update code that reads or writes descriptors as XML.
 
-Legacy `serialVersionUID` compatibility logic in JMX is also removed
-(24-migration). Revalidate serialized management payloads rather than relying
-on the former accommodation.
+## Desktop, time-zone, and locale compatibility
 
-## API and tool removals
+### Linux desktop GTK 2
 
-### Security Manager
+JDK 24 removes GTK 2 support for desktop applications on Linux
+(batch `24-migration`).
 
-Attempting to enable a Security Manager is an error (24). Its APIs remain only
-as a migration aid before eventual removal. Remove enablement flags and migrate
-authorization or sandboxing assumptions to supported deployment boundaries.
+### Legacy short time-zone IDs
 
-Legacy permission classes associated with the disabled Security Manager are
-deprecated for removal (25-migration).
+JDK 24 removes the JDK 1.1-compatible interpretation of the short time-zone IDs
+`EST`, `MST`, and `HST` (batch `24-migration`).
 
-### Applets and thread stopping
+### macOS Unicode normalization
 
-The `java.applet` package, `javax.swing.JApplet`, and related Applet
-integration are removed (26-migration). Source using them no longer compiles,
-and older bytecode can fail to link.
+JDK 26 removes the macOS compatibility property for Unicode Normalization Form D
+(batch `26-migration`).
 
-`Thread.stop()` is removed (26-migration). Old bytecode may throw
-`NoSuchMethodError`. Replace forced stopping with interruption or another
-cooperative cancellation protocol that lets the target thread restore
-invariants and release resources safely.
+### Legacy locale-code switch
 
-### Tools and modules
+The `java.locale.useOldISOCodes` system property is deprecated for removal in
+JDK 25 (batch `25-migration`).
 
-These surfaces are deprecated for removal (24-migration):
+## Process launch and VM options
 
-- `java.util.zip.ZipError`
-- `jstatd`
-- `jrunscript`
-- the `jdk.jsobject` module
-- legacy `LockingMode`, `LM_LEGACY`, and `LM_MONITOR` modes
-- `jhsdb debugd`
+### Linux VFORK
 
-`jrunscript` is subsequently removed (26-migration). Remove script and
-automation dependencies rather than merely suppressing deprecation output.
+The Linux `VFORK` process launch mechanism is deprecated for removal in JDK 25
+(batch `25-migration`). Review configurations that explicitly select it for
+`ProcessBuilder` workloads.
 
-## Socket, monitoring, and JMX migration
+### Legacy locking modes
 
-`java.net.Socket` constructors can no longer create a datagram socket
-(25-migration). Use `DatagramSocket` or `DatagramChannel`.
+JDK 24 deprecates the legacy locking modes represented by `LockingMode`,
+`LM_LEGACY`, and `LM_MONITOR` for removal (batch `24-migration`).
 
-Old JMX system properties, PerfData sampling, and the private
-`sun.rt._sync*` performance counters are removed (25-migration). Monitoring
-agents must use supported JFR, JMX, or serviceability APIs.
+### Compressed class pointers
 
-XML interchange in JMX `DescriptorSupport` is deprecated for removal in
-25-migration and removed in 26-migration. Replace XML-dependent interchange
-before adopting the later runtime.
+The explicit `UseCompressedClassPointers` VM option is deprecated for removal
+in JDK 25 (batch `25-migration`). Let the VM choose whether to use compressed
+class pointers.
 
-## Removed VM and platform components
+### Other VM options deprecated for removal
 
-### 32-bit x86
-
-Windows x86 support is removed and Linux x86 is deprecated for removal
-(24-migration). The 32-bit x86 port is then removed (25-migration).
-
-Remove 32-bit x86 assumptions from:
-
-- CI matrices and architecture checks
-- native libraries and artifact classifiers
-- runtime images and installers
-- container and host selection logic
-
-### Graal JIT
-
-The bundled optional experimental Graal JIT is removed (25-migration). Do not
-assume that selecting the former bundled compiler remains a standard JDK
-runtime option.
-
-### Platform-specific surfaces
-
-JDK 26 removes Linux InfiniBand Sockets Direct Protocol support and the macOS
-Unicode Normalization Form D compatibility property (26-migration). Test
-platform-specific networking and filename or text normalization behavior
-before rollout.
-
-## Deprecated process, locale, and VM controls
-
-JDK 25 deprecates these surfaces for removal (25-migration):
-
-- the Linux `VFORK` process-launch mechanism
-- `java.locale.useOldISOCodes`
-- `UseCompressedClassPointers`
-
-The compressed-class-pointer feature itself is not disabled. Stop relying on
-its explicit tuning option and allow the VM to select supported behavior.
-
-JDK 26 deprecates these VM options for removal (26-migration):
-
-- `Xmaxjitcodesize`
-- `AlwaysActAsServerClassMachine`
-- `NeverActAsServerClassMachine`
-- `AggressiveHeap`
-- `MaxRAM`
-
-Remove the corresponding legacy tuning assumptions from launch scripts,
-service templates, charts, and image defaults.
-
-## Migration sequence
-
-1. Compile source against the destination JDK to expose removed types.
-2. Scan dependencies and packaged bytecode for calls to removed members.
-3. Inventory every launch command and reject obsolete flags in CI.
-4. Exercise monitoring and management agents against the destination runtime.
-5. Rebuild native distributions without 32-bit x86 assumptions.
-6. Test platform-specific networking and normalization behavior on target
-   hosts.
-7. Replace removal-target APIs and tools before they become hard failures.
+JDK 26 deprecates `Xmaxjitcodesize`, `AlwaysActAsServerClassMachine`,
+`NeverActAsServerClassMachine`, `AggressiveHeap`, and `MaxRAM` for removal
+(batch `26-migration`). Review configurations that set these options.

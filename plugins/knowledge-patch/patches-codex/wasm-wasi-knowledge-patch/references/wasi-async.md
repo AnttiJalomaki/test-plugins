@@ -1,85 +1,64 @@
 # WASI Native Async
 
-## Native async values and functions (`wasi-0.2-guide`)
+## Choose between a returned future and a suspending call
 
-WASI native async adds three WIT constructs:
+A plain `func` returning `future<T>` must return without blocking, leaving
+the caller free to await the future later. Use `async func` when the call
+itself may need to suspend before returning.
+(Source batch: `wasi-0.3-guide`.)
 
-- `stream<T>` for incrementally produced ordered values;
-- `future<T>` for one value delivered later; and
-- `async func` for a call that may suspend.
+Streams and futures can cross component boundaries as values. An
+intermediary can forward a stream without relaying wake-ups.
 
-Streams and futures are Canonical ABI values rather than resources. They may
-be parameters, results, and forwarded across component boundaries. The runtime
-schedules async calls, while bindings expose the host language's ordinary
-async form.
+## Transfer ownership of async handles
 
-```wit
-interface handler {
-    handle: async func(request: string) -> result<string, u32>;
-    body: func() -> tuple<stream<u8>, future<result>>;
-}
-```
+WIT exposes `stream<T>` and `future<T>` only as owned handles. Passing
+either handle across a component boundary transfers ownership.
+(Source batch: `wasi-0.3.0`.)
 
-## Read data separately from completion (`wasi-0.3-guide`)
+## Read data and completion separately
 
-A read-like operation returns an independent data stream and terminal-result
-future:
+Filesystem reads return a data stream and a terminal result future. You
+can read part of the stream, drop it, and still await the terminal status.
+Stdin, TCP receive, and directory listing operations also return separate
+streams and futures. (Source batch: `wasi-0.3-guide`.)
 
 ```wit
-read-via-stream: func(offset: filesize)
-    -> tuple<stream<u8>, future<result<_, error-code>>>;
+read-via-stream: func(offset: filesize) -> tuple<stream<u8>, future<result<_, error-code>>>;
 ```
 
-The future resolves even when the caller samples or drops the stream early.
-The caller therefore does not need to drain all data to learn whether the
-operation succeeded. Use the same structure for stdin, TCP receives, and
-directory listings.
+## Pass a stream to write
 
-## Reverse write data flow
-
-Do not return a host-owned `output-stream` and then push bytes into it. The
-guest passes a `stream<u8>` to the host and receives a future that completes
-after the host consumes the stream.
+Pass the data stream into the write operation and await the returned
+future for the outcome after the host consumes the stream. Stdout, stderr,
+filesystem writes, and TCP sends use this pattern.
+(Source batch: `wasi-0.3-guide`.)
 
 ```wit
-write-via-stream: func(data: stream<u8>)
-    -> future<result<_, error-code>>;
+write-via-stream: func(data: stream<u8>) -> future<result<_, error-code>>;
 ```
 
-Stdout, stderr, filesystem writes, and TCP sends use this direction.
+## Write streaming HTTP bodies in Go
 
-## Collapse two-step operations
+With `componentize-go`, export
+`func Handle(request *Request) Result[*Response, ErrorCode]` and write the
+response body from a goroutine. The runtime parks the goroutine when a
+stream write needs to wait and resumes it when the stream can accept data.
+(Source batch: `wasi-0.3.0`.)
 
-Replace a WASI 0.2 `start-foo`/`finish-foo` pair and its intermediate
-`pollable` with one operation. Make it `async func` when the host operation may
-suspend, as with TCP connect. A split that existed only for nonblocking
-dispatch, such as bind or listen, may become a plain `func`.
+Given the response's `headers` and `trailers` values, pass the stream's read
+end to the response constructor.
 
-```wit
-connect: async func(remote-address: ip-socket-address)
-    -> result<_, error-code>;
+```go
+tx, rx := MakeStreamU8()
+go func() {
+    defer tx.Drop()
+    tx.WriteAll([]uint8("Hello, world!"))
+}()
+
+response, send := ResponseNew(headers, Some(rx), trailers)
+send.Drop()
+return Ok[*Response, ErrorCode](response)
 ```
 
-## Owned async handles (`wasi-0.3.0`)
-
-Every `stream<T>` and `future<T>` is an owned handle. Passing it over a
-component boundary transfers ownership to the callee. Unlike a resource
-handle, it cannot be borrowed.
-
-## Host-wide completion scheduling
-
-The host manages a single event loop shared by all composed components. When a
-future value is delivered, the host schedules the awaiting task even if the
-future crossed several component boundaries. The producer may be the host,
-another component, or the same component.
-
-This ABI is completion-based, not readiness-based. An `epoll`- or
-`kqueue`-style readiness layer can be emulated for ported software that
-requires one.
-
-## Stackful and stackless bindings
-
-The async ABI supports stackful and stackless coroutines together. Go bindings
-can expose synchronous-looking functions and blocking stream operations: the
-runtime parks only the goroutine that reaches the ABI boundary, then resumes
-it when the stream is ready.
+[Complete handler](https://github.com/bytecodealliance/componentize-go/blob/2aa4ad80088ec18cd455cf9b5fecc0c9005fdffe/examples/wasip3/export_wasi_http_handler/handler.go)

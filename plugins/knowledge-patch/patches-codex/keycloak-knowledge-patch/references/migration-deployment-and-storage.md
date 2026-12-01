@@ -1,114 +1,151 @@
 # Deployment and Storage Migrations
 
-## Additional-datasource health exclusions
+## Session persistence and expiry
 
-Since 26.7.0, an individual additional datasource can be excluded from health checks. Use this for an optional datasource whose failure should not mark the entire deployment unhealthy.
+### Migrating online sessions in 25
 
-## FIPS-compatible generated truststores
-
-Generated system truststores sourced from `conf/truststores` or `--truststore-paths` use BCFKS in strict FIPS mode, allowing BCFIPS to load them in approved mode. Default and non-strict FIPS deployments continue to use PKCS12 where supported.
-
-## Multi-cluster v2
-
-The preview multi-cluster v2 architecture removes the external Infinispan cluster and fencing infrastructure. Keycloak nodes connect directly using embedded caches, treat the synchronously replicated database as the source of truth, and propagate invalidations through a database-backed outbox.
-
-Enable this architecture with the `stateless` feature.
-
-## Installing the Operator with kustomize
-
-The Keycloak Operator can be installed declaratively on vanilla Kubernetes with kustomize rather than by applying separate manifest files.
-
-Preview cluster-wide mode lets one Operator reconcile `Keycloak` resources in every namespace. Select OLM's `AllNamespaces` install mode, or use the `cluster-wide` kustomization overlay for non-OLM installations.
-
-## Truststore and hostname-verification migration
-
-For Keycloak 24, replace `spi-truststore-file-*` and truststore-related `https-trust-store-*` settings with `conf/truststores` or `truststore-paths`. Replace the old hostname-verification policy with `tls-hostname-verifier`.
-
-The always-populated truststore means direct WebAuthn attestation now requires the authenticator CA to be trusted.
-
-In 25, the hostname-verifier default changes from `WILDCARD` to `DEFAULT`. In 26, keystore and truststore type is inferred from extensions such as `.p12`, `.jks`, and `.pem` unless explicitly overridden.
-
-## Hostname and reverse-proxy migration
-
-Hostname v2 becomes the default in 25. `hostname` accepts either a host or a full URL, while `hostname-admin` requires a full URL. Separate hostname path and port options are removed. A full HTTPS URL selects HTTPS.
-
-Dynamic backchannel resolution requires `hostname-backchannel-dynamic=true` together with a full frontend URL.
-
-Keycloak 26 removes hostname v1 and `proxy`. Replace edge and re-encrypt arrangements with one trusted `proxy-headers` format and the matching hostname and HTTP settings.
+The upgrade to 25 can migrate online sessions from remote Infinispan or embedded Infinispan with JDBC persistence when `persistent-user-sessions` is enabled. Stop all old nodes and back up the server database and session store before starting 25, then remove JDBC persistence or a single-site remote store from `sessions` and `clientSessions` after migration and roll the nodes to pick up the change.
 
 ```bash
-bin/kc.sh start \
-  --hostname=https://sso.example.com:8543/auth \
-  --proxy-headers=xforwarded \
-  --http-enabled=true
+bin/kc.sh build --features=persistent-user-sessions
 ```
 
-## Password-hashing transition
+### Enabling persistence after upgrading to 25
 
-Keycloak 24 changes the password-hashing default from PBKDF2-SHA256 to PBKDF2-SHA512 with 210,000 iterations. Passwords in realms without an explicit policy are rehashed on login.
+Version 25 migrates sessions from external or JDBC stores only at upgrade time. To enable persistence later, stop all nodes and clear existing online sessions from the remote or JDBC cache before restarting with persistence enabled.
 
-Keycloak 25 makes Argon2 the non-FIPS default and changes the default garbage collector from ParallelGC to G1GC. Expect another one-time password rehash and temporary database load.
+### Preserving sessions when moving to 26
 
-## Preserving sessions through the 25-to-26 upgrade
+Version 26 clears the caches when switching to Infinispan Protostream and uses the database for session persistence by default. To preserve existing online sessions, complete the migration to database-backed sessions in 25 first, as memory-only sessions are lost when the caches are cleared.
 
-To retain online sessions originating in 24, upgrade to 25 with preview `persistent-user-sessions` enabled on that first upgrade. Only sessions already backed by remote Infinispan or embedded-cache JDBC persistence can migrate. Enabling the feature later cannot safely merge persisted and non-persisted sessions.
+### Idle timeout grace period with persistent sessions
 
-Keycloak 26 switches cache marshalling from JBoss Marshalling to incompatible Protostream and clears every cache. A direct upgrade that skips the 25 persistence migration loses sessions.
+With persistent sessions in 26, user and client idle timeouts expire without the previous two-minute grace period. Add two minutes to the configured realm session and client idle timeouts if you need to preserve the effective timeouts.
 
-## Persistent-session cache and expiry semantics
+### Persistent session batching flags in 26.7
 
-In 26, all sessions are persisted by default. The standard cache file limits each session cache to 10,000 entries with one owner; custom cache XML should apply equivalent limits.
+Remove `spi-user-sessions--infinispan--use-batches` and `spi-user-sessions--infinispan--max-batch-size` from server configuration.
 
-The former two-minute idle-time grace period is removed. Revoked access tokens are persisted across embedded-cache restarts by default. Opt out with `spi-single-use-object-infinispan-persist-revoked-tokens` only when that behavior is intentional.
+### Persistent login failures (2026-10-keycloak-keycloak-release-notes)
 
-## Runtime cache configuration
+Brute-force detection now stores login failures in the database by default, preserving temporary lockouts across cluster restarts. Deployments using `multi-site` or `clusterless` still use external Infinispan for this data, and the previous in-memory mode is available as deprecated `login-failures:v1`. [Upgrade guide](https://www.keycloak.org/docs/26.8.0/upgrading/)
 
-Since 25, `cache`, `cache-stack`, and `cache-config-file` are runtime options, not build options. Remove them from image-build commands; otherwise the server can silently use its runtime cache defaults.
+### 26.7.5 persistent client session locking (2026-09-keycloak-keycloak-release-notes)
 
-## XA defaults and additional datasources
+26.7.5 preserves persistent client session locking when DEBUG logging is enabled. [Session locking fix](https://github.com/keycloak/keycloak/issues/52153)
 
-Keycloak 25 changes `transaction-xa-enabled` to default `false`, enables transaction recovery, and stores transaction logs under `data/transaction-logs`.
+## Cluster topology and upgrade compatibility
 
-From 26, a deployment with multiple datasources may have at most one non-XA datasource. Enable XA for the default datasource with `--transaction-xa-enabled=true`. Configure each additional datasource with `quarkus.datasource.<name>.jdbc.transactions=xa`.
+### Multi-cluster v2 topology and migration (26.7.0; 2026-10-keycloak-keycloak-release-notes)
 
-## Large-table index migrations
+In 26.7.0, enable `--features=stateless` to try the multi-cluster v2 preview. The topology removes external cache and fencing requirements by using embedded Infinispan caches, a synchronously replicated database as the source of truth, and load-balancer detection of site outages. [Multi-cluster v2 deployment guide](https://www.keycloak.org/high-availability/multi-cluster-v2/introduction)
 
-Automatic migration skips some indexes and prints SQL for manual execution when the affected table already exceeds 300,000 rows:
+The October release notes make multi-cluster v2 and `stateless` supported, with `stateless` disabled by default. Multi-cluster v1 (`--features=multi-site`) is deprecated in favor of `--features=stateless`. [Migration guide](https://www.keycloak.org/high-availability/multi-cluster-v2/migrate-from-v1-to-v2)
 
-- In 24, inspect `USER_ATTRIBUTE` and `FED_USER_ATTRIBUTE`.
-- In 25, inspect `RESOURCE_SERVER_PERM_TICKET`.
-- In 26, inspect `IDENTITY_PROVIDER`.
+### Remote Infinispan configuration in 26
 
-Plan to execute the emitted statements after startup. Do not assume the schema migrator created these indexes.
+With `multi-site`, configure external Infinispan via `cache-remote-*` options or the Keycloak CR and remove `remote-store` definitions from cache XML. The topology requires persistent sessions and monitoring that disconnects sites on replication failure, while single-site external cache configurations require the experimental `cache-embedded-remote-store` flag to start.
 
-## Operator upgrade defaults
+### Session and clustering deprecations (2026-10-keycloak-keycloak-release-notes)
 
-From 24, referenced Secrets and ConfigMaps are polled instead of watched, so changes can take about one minute. Advanced property keys move from `operator.keycloak` to `kc.operator.keycloak`.
+Volatile sessions are deprecated, and deployments can opt out of session caching. The release also deprecates the `clusterless` feature and reliance on the route in the `AUTH_SESSION_ID` cookie for sticky sessions. [Volatile sessions](https://github.com/keycloak/keycloak/issues/52121) · [Clusterless](https://github.com/keycloak/keycloak/issues/52130) · [Cookie routing](https://github.com/keycloak/keycloak/issues/51897)
 
-When the custom resource omits resource settings, the Operator defaults to a `1700MiB` memory request and `2GiB` limit. Keycloak 26 adds default pod affinities and no longer implicitly supplies `proxy=passthrough`.
+### 26.6 rolling patch upgrades
 
-## External Infinispan deployment boundaries
+Zero-downtime rolling upgrades are supported for updates to a newer patch within the same `major.minor` release stream.
 
-Keycloak 25 requires Infinispan 15 or newer and supports an external server for multi-site deployments.
+### 26.6.2 cluster discovery and the 26.7 schema
 
-In 26, multi-site mode ignores distributed-cache and remote-store XML. Use `cache-remote-*` options or equivalent custom-resource fields. A single-site external store is rejected unless temporary experimental `cache-embedded-remote-store` is enabled; use persistent sessions for restart survival instead.
+The 26.6.2 update to `JDBC_PING` makes cluster discovery compatible with the 26.7 schema changes. [Cluster discovery change](https://github.com/keycloak/keycloak/issues/48329)
 
-## LDAP pool and binary decoding
+### Upgrades with the stateless cluster provider (26.7.2)
 
-In 26, realm-level LDAP connection-pool settings are ignored because pooling is JVM-wide. Move them to the documented system properties.
+26.7.2 fixes the upgrade failure introduced in 26.7.0 when the preview stateless cluster provider is enabled.
 
-In 26.7, existing binary user-attribute mappers migrate to `base64`; new mappers default to `auto` and may explicitly select `base64` or `uuid`. Existing group mappers retain base64 behavior, while new group mappers enable UUID decoding.
+### 26.7.4 single-use artifacts with stateless clustering (2026-09-keycloak-keycloak-release-notes)
 
-## Graceful shutdown timeout
+Use 26.7.4 or later for stateless deployments on MySQL or MariaDB. This patch enforces single-use artifacts with the default database settings. [Stateless replay protection fix](https://github.com/keycloak/keycloak/issues/52834)
 
-In 26.7, the default shutdown timeout increases from one second to ten seconds. Clustered nodes also wait for cache rebalance. Apply rolling changes one node at a time, and set `shutdown-timeout=1s` only when the former behavior is intentional.
+### 26.7.5 cache readiness during rolling restarts (2026-09-keycloak-keycloak-release-notes)
 
-## PostgreSQL asynchronous commit
+26.7.5 fixes the `ISPN000136` errors that could occur during rolling restarts when a joining node received cache commands before its cache components were ready. [Rolling restart fix](https://github.com/keycloak/keycloak/issues/52088)
 
-In 26.7, PostgreSQL transactions that touch only ephemeral session, login-failure, or event tables use asynchronous commit. Logout remains synchronous.
+## Database, schema, and realm migrations
 
-Disable this optimization with `--spi-connections-jpa--quarkus--async-commit=false`.
+### Model and JPA migration settings in 24 and 25
 
-## Stateless upgrade and organization corrections
+In 24, rename the JPA migration options `spi-connections-jpa-legacy-{initialize-empty,migration-export,migration-strategy}` to use `quarkus` in place of `legacy`, and switch `keycloak-model-legacy-private` and `keycloak-model-legacy-services` dependencies to their `keycloak-model-storage-*` counterparts. Version 25 removes `org.keycloak:keycloak-model-legacy`, whose replacement is `org.keycloak:keycloak-model-storage`.
 
-The 26.7.2 fixes prevent upgrades involving preview features from failing when the stateless cluster provider initializes. They also allow organization members to be added while `stateless:v1` is enabled.
+### XA transaction settings in 25 and 26
+
+In 25, `transaction-xa-enabled` defaults to false and XA recovery logs default to `data/transaction-logs` under the server home. From 26, a deployment with multiple datasources may have at most one non-XA datasource. Enable XA for the primary with `--transaction-xa-enabled=true` and configure each additional XA datasource in `quarkus.properties`.
+
+```properties
+quarkus.datasource.audit.jdbc.transactions=xa
+```
+
+### PostgreSQL commits in 26.7
+
+Writes limited to ephemeral tables, such as sessions, login failures, or events, can now commit asynchronously, while logouts force synchronous commits. Disable asynchronous commits with `--spi-connections-jpa--quarkus--async-commit=false`.
+
+### Custom provider migration SQL in 26.7
+
+With `--spi-connections-jpa--quarkus--migration-strategy=manual`, the SQL export now includes custom `JpaEntityProvider` changesets. Adjust deployment scripts that previously applied those provider changes separately.
+
+### 26.6.3 missing database indexes
+
+The server now checks for missing indexes at startup. [Index check](https://github.com/keycloak/keycloak/issues/48695)
+
+### Background index creation after an upgrade (2026-10-keycloak-keycloak-release-notes)
+
+On PostgreSQL, Oracle, MySQL/MariaDB, and SQL Server editions that support non-blocking creation, indexes skipped during schema migration are created in the background after startup. PostgreSQL also recreates invalid indexes, while databases without non-blocking support still log SQL for manual execution. [Background index creation](https://github.com/keycloak/keycloak/issues/46555)
+
+### 26.7.5 upgrade after a database restore (2026-09-keycloak-keycloak-release-notes)
+
+26.7.5 fixes a 26.7.0 upgrade failure that could raise `LazyInitializationException` during realm loading after a database dump and restore. [Upgrade fix](https://github.com/keycloak/keycloak/issues/51304)
+
+### 26.7.4 startup with the Oracle Database 19c OCI driver (2026-09-keycloak-keycloak-release-notes)
+
+26.7.4 restores startup with the Oracle Database 19c full-client OCI driver after the `setNetworkTimeout` failure introduced in 26.6.0. [OCI startup fix](https://github.com/keycloak/keycloak/issues/52233)
+
+### Realm display names in 26.7
+
+Admin Console realm search includes display names. The database migration truncates realm `displayName` values longer than 255 characters.
+
+### Realm import defaults in 26
+
+Standalone `kc.sh import` now substitutes placeholders, and startup with `--import-realm` can import a supplied master realm when one has yet to be created. Set the JVM property `-Dkeycloak.migration.replace-placeholders=false` to preserve placeholders during standalone import.
+
+### 26.8.2 realm import with a separate users file (2026-11-keycloak-keycloak-release-notes)
+
+Realm import can migrate older JSON representations when the export includes a separate users file, fixing a failure introduced in 26.3. [Realm import fix](https://github.com/keycloak/keycloak/issues/52870)
+
+## Operator installation and lifecycle
+
+### Operator installation with Kustomize and across namespaces (26.7.0)
+
+**26.7.0:**
+
+The Operator now supports declarative installation with Kustomize on vanilla Kubernetes.
+
+**26.7.0:**
+
+Use the preview `AllNamespaces` OLM install mode or the `cluster-wide` Kustomize overlay for a non-OLM installation. A single Operator can then reconcile `Keycloak` resources across all namespaces.
+
+Use 26.7.1 or later for a cluster-wide Kustomize installation. This patch corrects the Role and RoleBinding in the overlay. [Kustomize fix](https://github.com/keycloak/keycloak/issues/50836)
+
+### 26.6.2 in-place Operator upgrade
+
+26.6.2 fixes the 26.6.0 Operator upgrade regression that required deleting existing objects. [Operator upgrade fix](https://github.com/keycloak/keycloak/issues/48030)
+
+### Helm installation for the Operator (2026-10-keycloak-keycloak-release-notes)
+
+An experimental Helm chart is available for installing the Operator. [Operator guides](https://www.keycloak.org/guides#operator)
+
+### 26.8.2 Operator Helm version labels (2026-11-keycloak-keycloak-release-notes)
+
+The Operator Helm chart now populates version labels from its chart metadata. [Helm labels fix](https://github.com/keycloak/keycloak/issues/53804)
+
+### Realm Operator end of life (2026-10-keycloak-keycloak-release-notes)
+
+The Realm Operator has reached end of life. [Realm Operator end of life](https://github.com/keycloak/keycloak/issues/52480)

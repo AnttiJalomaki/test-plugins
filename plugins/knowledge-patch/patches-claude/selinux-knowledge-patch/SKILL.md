@@ -10,222 +10,185 @@ metadata:
 
 # SELinux Knowledge Patch
 
-Read the relevant reference before changing SELinux policy, relabeling a
-filesystem, configuring container confinement, enabling a distribution policy,
-or administering MLS. Policy availability, boot activation, relabel behavior,
-and MLS recovery paths differ materially by platform and policy type.
+Load this skill when working on SELinux userspace builds, relabeling,
+policy compilation, container policy, distribution activation, or MLS
+administration. Use the references for complete guidance and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Userspace tools and relabeling](references/userspace-tooling.md) | Removed interfaces, `secilcheck`, CIL conversion, xperms, `restorecon`, `setfiles`, `restorecond`, `mcstrans`, and build workflow |
-| [Container policy](references/container-policy.md) | Udica templates, Incus, overlay transitions, ptrace control, nested containers, and confined identities |
-| [RHEL MLS](references/rhel-mls-and-upgrade.md) | MLS activation, SSH administration, clearances, secure terminals, file sensitivity, and separation of duties |
-| [Distribution policy and activation](references/distribution-policy.md) | openSUSE defaults, SLE Micro policy and relabeling, SLES policy availability, and boot selection |
+| [Userspace tools and relabeling](references/userspace-tooling.md) | Build options, Python dependencies, file contexts, relabeling, policy capabilities, CIL validation and conversion, helper execution |
+| [Container policy](references/container-policy.md) | Runtime ptrace, overlay storage labels, Incus, Udica templates, confined users |
+| [Distribution policy and activation](references/distribution-policy.md) | Tumbleweed installation and upgrades, SLE Micro policy and relabeling, SLES policy and boot settings |
+| [RHEL MLS administration](references/rhel-mls-and-upgrade.md) | MLS compatibility, active ranges, SSH roles, user clearance, file classification, administrative separation, secure terminals |
 
-## Breaking and removed userspace interfaces
+## Breaking changes and compatibility checks
 
-### Replace removed process-kill options
+### Removed options and rejected policy syntax
 
-`sandbox` and `seunshare` no longer accept `-k` or `--kill`. Use `killall -Z`
-when process selection by SELinux context is required. Do not preserve the old
-switches in scripts as compatibility aliases.
+`sandbox` and `seunshare` dropped `-k` and `--kill`.
+Use `killall -Z` to select processes by SELinux context.
 
-### Remove legacy policy syntax
+`checkpolicy` rejects the legacy `fscon` statement.
+libsepol requires at least one permission in a CIL class-permission expression.
+Stricter validation of MLS ranges and levels means some policies accepted by
+earlier releases can fail validation.
 
-`checkpolicy` no longer accepts the legacy `fscon` statement. Migrate policy
-sources instead of attempting to enable a compatibility mode.
+### Relabel paths and hard links
 
-### Require Python 3 for audit tooling
+Use paths with real directory components in `setfiles` and `seunshare`
+arguments and in `restorecond` configuration: intermediate symlinks can now
+prevent those tools from reaching the target.
 
-`audit2why` no longer supports Python 2. Package and invoke it with Python 3.
+With `SELINUX_RESTORECON_REALPATH`, `selinux_restorecon(3)` resolves
+intermediate symlinks in the initial path, as `restorecon` does.
+`restorecond` always enables `SELINUX_RESTORECON_SKIP_MULTILINK`, including
+when watching home directories or `/tmp`, and skips files with multiple hard links.
 
-### Emit valid CIL class permissions
+### Changed contexts, booleans, and helper arguments
 
-A CIL `classperm` declaration must contain at least one permission. Treat an
-empty declaration as invalid input rather than a harmless no-op.
+Corrected precedence of literal entries in `file_contexts.local` can change
+the selected context when a local literal entry overlaps another definition.
+Corrected file-context path substitution order can change contexts for paths
+affected by overlapping substitutions.
 
-## Start with the safety constraints
+Deleting SELinux boolean customizations with `semanage` also resets active
+boolean values to their policy defaults.
 
-Before changing a host, identify all four of these:
+Affected helper calls in `sandbox` and `seunshare` pass arguments directly
+to the executable; shell metacharacters in those arguments are literal.
 
-1. The distribution and release.
-2. The installed policy type, such as `targeted` or `mls`.
-3. Whether the system is enforcing, permissive, or disabled.
-4. Whether a complete relabel and reboot are acceptable.
+### Python build requirements
 
-Do not assume that installed SELinux binaries imply an installed or supported
-policy. Do not enable enforcing mode immediately after changing policy type or
-re-enabling SELinux. Relabel first, inspect denials in permissive mode, and only
-then enforce.
+`audit2why` requires Python 3.
+The libselinux and Python builds, including updated `pywrap` targets, use the
+system Python 3 `build` module.
+The libselinux Python module and `sepolicy` Python build disable isolation;
+their build dependencies must be available in the build environment.
 
-## Relabel safely
+## Relabeling and policy-store operations
 
-### Guard files with multiple hard links
+### Restore user and role, or disable associations
 
-Library callers can pass `SELINUX_RESTORECON_SKIP_MULTILINK` to make
-`selinux_restorecon(3)` refuse to relabel files with multiple hard links.
-`restorecond` always applies this protection because a pathname in a watched
-location such as a home directory or `/tmp` may be a link to another inode.
-
-`setfiles -A` has a different purpose: it disables
-`SELINUX_RESTORECON_ADD_ASSOC`. Do not describe `-A` as the switch that enables
-the multiple-link guard.
-
-### Account for path resolution
-
-When `/proc` is available, `selinux_restorecon(3)` operates through
-`/proc/self/fd` paths; otherwise it falls back to full paths. Without
-`SELINUX_RESTORECON_REALPATH`, it follows no symlinks. With that flag, the
-initial path can still canonicalize intermediate symlinks.
-
-Audit command-line and configured paths containing intermediate symlinks when
-behavior differs among `setfiles`, `restorecond`, `sandbox`, and `seunshare`.
-Do not infer identical resolution semantics merely because all use libselinux.
-
-### Continue across read-only filesystems
-
-`restorecon` logs an error and continues when a traversal encounters a
-read-only filesystem. This matters for walks crossing read-only Btrfs
-subvolumes: inspect the error, but do not assume the entire walk stopped.
-
-### Run restorecond in the foreground
-
-Use foreground mode when supervising `restorecond` directly:
+Use `setfiles -U` to update the SELinux user and role fields along with type.
+Use `setfiles -A` to disable `SELINUX_RESTORECON_ADD_ASSOC` during relabeling.
 
 ```console
-restorecond -F
+setfiles -U /etc/selinux/targeted/contexts/files/file_contexts /srv/app
+setfiles -A /etc/selinux/targeted/contexts/files/file_contexts /srv/app
 ```
 
-The system service uses this mode, so custom service definitions should not
-expect the daemon to fork itself.
+`restorecon` can report how many files it relabeled. It logs relabeling errors
+on read-only filesystems and continues, allowing recursive relabeling to
+proceed past read-only Btrfs subvolumes.
 
-## Validate and convert policy
+### Run the relabel daemon under a supervisor
 
-Use `secilcheck` to check CIL `neverallow` rules against a compiled binary
-policy. This is distinct from merely compiling the CIL source.
+Use `restorecond -F` to keep the daemon in the foreground.
+The supplied `restorecond.service` uses this option.
 
-When diagnosing generated policy, account for corrected conversion behavior:
+### Select policy-store settings
 
-- Module-to-CIL conversion emits `constrain` and `validatetrans` unless a
-  constraint contains a level-based expression.
-- It distinguishes `tunableif` from `booleanif` and omits empty conditional
-  blocks.
-- CIL-to-`policy.conf` conversion handles constraint name lists correctly.
-- Xperm permission linking, out-of-range values, and complements at range
-  boundaries are handled correctly.
+The `relabel_store` option in `semanage.conf` controls policy-store relabeling.
+Use `semodule -g PATH` or `semodule --config=PATH` to select an alternate
+semanage configuration file for an invocation.
 
-Regenerate policy before hand-editing output that was produced to work around
-older conversion behavior.
+```console
+semodule --config=/path/to/semanage.conf -l
+```
 
-## Apply container policy deliberately
+## Policy compilation and validation
 
-### Prefer generated least-privilege policy for host mounts
+Use `secilcheck` to verify that an already compiled SELinux policy satisfies
+`neverallow` assertions supplied in CIL.
 
-The default SLE Micro container policy denies access to files outside container
-data, including bind-mounted host paths, while allowing all network access.
-Use Udica with container inspection JSON, install the generated modules, and
-start the container with the generated type via `--security-opt`.
+libsepol accepts multiple `policycap` statements. The supported capabilities
+below have these uses; see the userspace reference for version attribution.
 
-Container policy packages can carry deployable Udica templates. This permits
-Udica-generated policy to be installed on OpenShift nodes without installing
+| Capability | Use |
+| --- | --- |
+| `netif_wildcard` | Wildcard interface names in `netifcon` rules compiled by `checkpolicy` |
+| `genfs_seclabel_wildcard` | Wildcard matching of `genfscon` paths |
+| `functionfs_seclabel` | FunctionFS labeling |
+| `memfd_class` | A dedicated SELinux object class for memfd files |
+| `bpf_token_perms` | BPF token permissions |
+
+Policies can associate a type attribute with another type attribute.
+libsepol handles type attributes correctly in rules assigning types to roles.
+
+`secilc` corrects the long spelling of its attribute expansion size option;
+build scripts can use the short form `-X`.
+
+## Userspace builds and formatting
+
+Set `DISABLE_SHARED=y` to build SELinux userspace without shared libraries.
+
+```console
+make DISABLE_SHARED=y
+```
+
+Use libselinux's `EXTRA_LD_FLAGS` make variable to pass `--undefined-version`
+to `lld` in musl/LLVM builds.
+New patches must follow the tree's `.clang-format` rules.
+Run `make check-format` to check formatting or `make format` to apply it.
+
+## Container policy checks
+
+The policy's `ptrace` allow rule for `container_runtime_domain` applies only
+when `deny_ptrace` is off.
+New `overlay-containers` and `overlay2-containers` directories covered by the
+storage transitions receive `container_ro_file_t` at creation.
+
+The container policy includes Incus file contexts and installs the `container_u`
+SELinux user description on systems with confined SELinux users.
+The container-selinux `udica-templates/` directory supplies templates for
+deploying Udica-generated policies on OpenShift nodes without installing
 Udica on every node.
 
-### Check runtime-specific support
+## Distribution-specific activation
 
-Current container policy supports Incus-managed containers. Its supplied
-`container_contexts` also supports containers running inside containers.
+New Tumbleweed ISO installations default to SELinux enforcing starting with
+snapshot `20250211`, with AppArmor offered as a manual choice. The minimalVM
+image also enables SELinux by default. Existing installations retain the LSM
+selected by their configuration after upgrading to that snapshot.
+Leap 15.x uses its own installation defaults.
 
-For `overlay-containers` and `overlay2-containers`, directory transitions label
-new directories `container_ro_file_t`; they should not inherit `data_home_t`
-merely because of where they were created.
+SLE Micro 6.0 includes SELinux by default in YaST installations and prebuilt
+images and ships and supports the `targeted` policy.
+After re-enabling SELinux on SLE Micro, create `/etc/selinux/.autorelabel`
+before rebooting to relabel files changed while SELinux was disabled.
 
-### Honor global ptrace restrictions
+SLES 15 SP7 ships and supports the SELinux framework and tools.
+Build a site-specific policy for production; use policies from openSUSE's
+`security:/SELinux_legacy` repository only for testing.
+With a policy installed, add `lsm=selinux,bpf selinux=1` to
+`GRUB_CMDLINE_LINUX_DEFAULT` in `/etc/default/grub`, rebuild the GRUB 2
+configuration, and reboot with the initial `SELINUX=permissive` setting in
+`/etc/selinux/config`. See the distribution reference for the commands.
 
-Ptrace permission for `container_runtime_domain` is conditional on
-`deny_ptrace` being false. Enabling `deny_ptrace` therefore restricts runtime
-domains as well as the other domains governed by that boolean.
+## RHEL MLS administration
 
-On systems with confined SELinux users, use the installed `container_u`
-identity description for container workloads.
+Use the RHEL 10 MLS policy on hosts without the X Window System.
+It omits the unconfined module, so processes running as `root` are confined too.
+RHEL's MLS policy permits writes only at the current sensitivity, the lower
+bound of the process's active range. A process at `s1-s2` can read through
+`s1` and write at `s1`, subject to ordinary file permissions and type enforcement.
 
-## Activate RHEL MLS conservatively
+Create confined users with MLS active. The MLS reference gives the commands
+for setting `staff_u` levels and ranges, regenerating home contexts, and
+pinning an `opsuser` login to `s1`.
 
-RHEL 10 MLS has no `unconfined` module: even `root` remains confined. Do not use
-this MLS policy on a system running the X Window System. Users created under a
-different SELinux policy cannot simply be reused under MLS.
+From a secure terminal, `newrole -l s1` in a shell at `s0-s2` opens a shell at
+`s1-s2`, retaining the upper bound. Use `exit` to return to the original range.
 
-Install and activate MLS from permissive mode, request a complete on-boot
-relabel, reboot, and inspect denials:
+The `ssh_sysadm_login` boolean controls SSH login in `sysadm_r`. After
+switching to MLS, log in as `root` in `staff_r`, run `newrole -r sysadm_r`,
+and then enable the boolean.
 
-```console
-dnf install selinux-policy-mls
-# Set SELINUX=permissive and SELINUXTYPE=mls in /etc/selinux/config
-fixfiles -F onboot
-reboot
-ausearch -m AVC,USER_AVC,SELINUX_ERR,USER_SELINUX_ERR -ts recent -i
-```
-
-If remote administration is required, enable `ssh_sysadm_login` before the
-first MLS boot. After MLS is active, a root login in `staff_r` must enter
-`sysadm_r` with `newrole -r sysadm_r` before changing that boolean.
-
-## Manage MLS clearances precisely
-
-An SELinux user's default level and allowed range are separate settings. After
-changing them, regenerate home-directory contexts, restore those contexts, set
-the login mapping's level, and relabel the individual home.
-
-```console
-semanage user -m -L s1 -r s1-s15 staff_u
-genhomedircon
-restorecon -R -F -v /home/
-semanage login -m -r s1 example_user
-chcon -R -l s1 /home/example_user
-```
-
-`newrole -l` starts a nested shell. A single level changes the lower bound of
-the current range, so changing `s0-s2` to `s1` yields `s1-s2`; `exit` returns to
-the prior shell. It works only on terminal types listed in
-`/etc/selinux/mls/contexts/securetty_types`. SSH is not secure by default, so
-add its `tty` type only after assessing the risk.
-
-## Make MLS file levels persistent
-
-Membership in `mlsfilewrite` lets selected domains write below their current
-lower clearance bound by promoting the file to that lower bound:
-
-```cil
-(typeattributeset mlsfilewrite (staff_t))
-```
-
-This automatic promotion is not a persistent file-context rule; `restorecon`
-can revert it. For a durable sensitivity, configure the range and restore it:
-
-```console
-semanage fcontext -a -r s2 /path/to/file
-restorecon -F -v /path/to/file
-```
-
-## Preserve an MLS security-administration path
-
-The enabled `sysadm_secadm` module grants policy-administration rights to
-`sysadm_r`. Before disabling it, provision a reachable `staff_u` account whose
-sudo rule enters `secadm_r`. Use `semodule -d sysadm_secadm`; do not use
-`semodule -r`, which deletes the packaged module and requires reinstalling the
-MLS policy package to recover it.
-
-## Verify distribution policy availability
-
-- New openSUSE Tumbleweed ISO installations select enforcing SELinux by
-  default, and minimalVM images enable it. Installer choice controls this;
-  existing systems are not switched automatically.
-- SLE Micro 6.0 installs a supported `targeted` policy and supports boot-time
-  relabeling with `/etc/selinux/.autorelabel`.
-- SLES 15 SP7 supplies the framework, binaries, and libraries but no default
-  policy. Production use requires a custom-built policy; use SLE Micro when a
-  supplied supported policy is required.
-
-For the exact boot arguments, relabel markers, and support boundaries, read
-[Distribution policy and activation](references/distribution-policy.md).
+The enabled-by-default `sysadm_secadm` module gives `sysadm_r` security
+administration rights. Before disabling it, give a designated `staff_u` login
+a `sudoers` rule for `secadm_r`; log in directly, use `sudo -i`, and verify
+`secadm_r:secadm_t` before running `semodule -d sysadm_secadm` from that shell.
+See the MLS reference for the rule, secure-terminal setup, persistent file
+classification, and `mlsfilewrite` behavior.

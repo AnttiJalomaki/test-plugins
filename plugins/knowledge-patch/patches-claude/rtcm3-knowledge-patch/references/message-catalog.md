@@ -1,64 +1,43 @@
 # Message catalog
 
-## OEM7 log IDs versus RTCM types
+## Dispatch and stream inventories
 
-The OEM7 log catalog's `Message ID` is an internal log identifier. Use the log name and separate RTCM-type column to identify the message carried on the stream.
+### OEM7 native log IDs
 
-```text
-RTCM1004       log ID 770   -> RTCM type 1004
-RTCM1074       log ID 1475  -> RTCM type 1074
-RTCM1019ASYNC  log ID 2088  -> RTCM type 1019
-```
+Dispatch OEM7 binary records by the native log ID in the receiver header and RTCM frames by the message type in the RTCM payload. For example, `RTCM1004` has native log ID `770` and RTCM type `1004`.
 
-## Network RTK correction families
+- Legacy observations `1001`–`1004` use native IDs `772`, `774`, `776`, and `770`. Types `1009`–`1012` use `885`, `887`, `889`, and `891`.
+- For MSM subtype `n` from 1 to 7, add `n - 1` to the native MSM1 log ID. The documented starting IDs are GPS `1472`, GLONASS `1479`, Galileo `1486`, QZSS `1648`, and BeiDou `1592`.
+- Station types `1005`, `1006`, `1007`, `1008`, and `1033` use native IDs `765`, `768`, `852`, `854`, and `1097`. Type `1230` uses `1655`.
 
-```text
-1014             auxiliary-station count and positions relative to the master
-1015/1016/1017   GPS ionospheric / geometric / combined correction differences
-1037/1038/1039   GLONASS ionospheric / geometric / combined correction differences
-1030/1031        GPS / GLONASS per-SV non-dispersive interpolation residuals
-1034/1035        GPS / GLONASS localized horizontal FKP gradients
-1303/1304        BeiDou / Galileo per-SV non-dispersive interpolation residuals
-```
+### Message inventories and repeat intervals
 
-## Coordinate transformation and CRS messages
+RTCM `1013` advertises which message types the stream sends, their repeat intervals, and the current leap-second count. In an NTRIP `STR` format-details field such as `1004(1),1005(10),1012(1)`, the optional parenthesized values are repeat intervals in seconds.
 
-Types 1021–1027 describe transformations, residual grids, and projections rather than observations:
+## Network corrections
 
-```text
-1021       seven-parameter Helmert or abridged Molodenski transformation
-1022       Molodenski-Badekas transformation about an arbitrary point
-1023/1024  residual grid in ellipsoidal / plane coordinates
-1025       projections other than Lambert Conic Conformal
-1026       Lambert Conic Conformal with two standard parallels (LCC2SP)
-1027       Oblique Mercator projection
-```
+### Network RTK auxiliary data and corrections
 
-Type 1300 names the service CRS and associates it with transformation messages. Type 1301 provides a time-dependent 15-parameter transformation between named plate-fixed frames. Type 1302 links the stream to external CRS databases. These messages are uncommon in ordinary RTK streams.
+`1014` gives the network station count and auxiliary station positions relative to the master. For auxiliary-station carrier-phase differences, the ionospheric, geometric, and combined forms are `1015`, `1016`, and `1017` for GPS and `1037`, `1038`, and `1039` for GLONASS.
 
-## Broadcast ephemerides
+For per-satellite network interpolation residuals, dispatch `1030` for GPS, `1031` for GLONASS, `1303` for BeiDou, and `1304` for Galileo. The FKP area-gradient messages are `1034` for GPS and `1035` for GLONASS.
 
-```text
-1019  GPS, Kepler form       1020  GLONASS, Cartesian form
-1042  BeiDou                 1044  QZSS, Kepler form
-1045  Galileo F/NAV          1046  Galileo I/NAV
-```
+## Coordinates, transformations, and text
 
-See [stream-design-and-station.md](stream-design-and-station.md) for delivery and OEM7 scheduling behavior.
+### Physical station position and coordinate reference systems
 
-## Text and reserved ranges
+Use `1032` for the physical station’s ECEF antenna position. The datum field in `1005` and `1006` is undefined, so use `1300` when the service advertises its named CRS and links it to transformations. Type `1301` carries a time-dependent 15-parameter Helmert transformation between named plate-fixed frames, and `1302` supplies references to external CRS records.
 
-Type 1029 carries a short human-readable Unicode string with space for roughly 128 UTF-8 encoded characters.
+### Coordinate transformation and projection types
 
-Types 1–100 are temporary experimental assignments and should not be deployed as stable formats. Types 4001–4095 are proprietary; interpret their layouts according to the registered assignee, not a generic common payload definition.
+Dispatch `1021` for Helmert or abridged Molodensky transformation parameters and `1022` for Molodensky–Badekas parameters. Grid residuals use `1023` for ellipsoidal grids and `1024` for plane grids. Projection parameters use `1026` for two-standard-parallel Lambert Conformal Conic, `1027` for Oblique Mercator, and `1025` for the general projection form.
 
-## Common proprietary assignments
+### Unicode text messages
 
-Within the proprietary range, the message number identifies the registered format owner and therefore which private decoder is needed. Common receiver and correction-provider assignments include:
+Decode `1029` as short human-readable UTF-8 text with a capacity of about 128 characters.
 
-```text
-4072 u-blox       4074 Unicore       4076 IGS
-4077 Hemisphere   4078 ComNav        4089 Septentrio
-4090 Geo++        4091 Topcon        4092 Leica
-4093 NovAtel      4094 Trimble       4095 Ashtech
-```
+## Reserved and proprietary assignments
+
+### Reserved and experimental message types
+
+In the 10403.4 catalog, MSM decades `1070`–`1139` reserve suffixes 0, 8, and 9, and `1140`–`1229` is reserved for future MSM assignments. The catalog also leaves `1018`, `1028`, `1036`, and `1043` without active standard payload definitions. Treat `1`–`100` as temporary experimental assignments and use the assignee’s payload definition for proprietary types `4001`–`4095`.

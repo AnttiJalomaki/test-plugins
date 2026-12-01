@@ -1,81 +1,41 @@
 # Catalog, Pricing, and Checkout
 
-## Product variants and checkout selection
+## Product variants and checkout fields
 
-Polar represents variants as separate products offered together in a
-checkout.
+Offer monthly and yearly plans as separate products with their own prices and benefits. Pass both IDs as `{"products":["<monthly-product-id>","<yearly-product-id>"]}` when creating a Checkout Session so buyers can choose one. This replaces the deprecated `product_id` and `product_price_id` fields. Existing products with mixed intervals still work, but pricing edits show a warning. Read `recurring_interval` from `Product` because `ProductPrice.type` and `ProductPrice.recurring_interval` are deprecated.
 
-Products can no longer combine monthly and yearly pricing, although existing
-combinations continue to work.
+## Multi-currency prices and discounts
 
-Use `products` instead of the deprecated checkout fields `product_id` and
-`product_price_id`. `ProductPrice.type` and
-`ProductPrice.recurring_interval` are deprecated; recurrence is set on
-`Product`.
+Add prices in several currencies to a single product and checkout selects the currency according to the buyer's region. Set the organization's default presentment currency for the dashboard. A single fixed-amount discount can also carry different amounts per currency.
 
-## Pricing capabilities
+## Ad-hoc checkout prices
 
-Products can define amounts in multiple currencies with an organization-level
-default presentment currency. Fixed discounts can define currency-specific
-amounts.
+A Checkout Session can override a product's catalog price for an individual purchase through the API or SDK. The override supports fixed, free, and custom prices. [Ad-hoc checkout prices](https://polar.sh/docs/features/checkout/session#ad-hoc-prices)
 
-Subscription products support daily, weekly, and custom interval counts.
-Polar also supports:
+## Tax-inclusive and zero-amount checkout
 
-- Tax-inclusive prices.
-- Seat-based one-time products.
-- API-created checkouts with fixed, free, or custom ad-hoc price overrides.
+Use the organization's default tax behavior to offer prices with tax already included. Free and other zero-amount orders bypass tax calculation.
 
-## Local payments and zero-amount taxes
+## Local payment methods
 
-Eligible checkouts automatically expose these methods for one-time EUR
-purchases:
+Checkout automatically offers eligible payment methods based on location and purchase type. Bancontact, BLIK, EPS, iDEAL/Wero, Przelewy24, and Bizum support one-time EUR purchases. UPI supports both one-time purchases and subscriptions in INR.
 
-- Bancontact.
-- BLIK.
-- EPS.
-- iDEAL/Wero.
-- Przelewy24.
-- Bizum.
+## Checkout embed hosts
 
-UPI supports one-time INR purchases and recurring INR subscriptions.
+Configure the allowlist in **Settings → Preferences → Embedding**. The first entry restricts embedding to listed hosts. Organizations created on or after August 4, 2026 need an allowlist before they can embed.
 
-Free and other zero-amount orders no longer have tax calculated.
+## Checkout return URLs and attribution
 
-## Checkout session and link controls
+Set `return_url` when creating a Checkout Session or Customer Session to give buyers a way back to your app. Static checkout links also support a custom return URL in the dashboard. Add `reference_id` or any of `utm_source`, `utm_medium`, `utm_campaign`, `utm_content`, and `utm_term` to a checkout link's query string to store those values in checkout metadata.
 
-Checkout and Customer Portal sessions accept `return_url`.
-Dashboard-created static Checkout Links can also set `return_url`.
+## Per-customer discount limits
 
-Checkout Links persist `reference_id` and standard UTM query parameters into
-Checkout metadata.
+Set `max_redemptions_per_customer` on discount creation or update, for example `{"max_redemptions_per_customer":1}`. A matching customer ID, payment card, or email after stripping plus aliases counts as the same buyer.
 
-Seat checkouts accept `min_seats` and `max_seats`. The business-purchase
-option requires a business billing name and full address.
+## Trial abuse controls
 
-## Embedded checkout host allowlist
+Enable **Prevent trial abuse** in **Settings → Subscription** to match repeat trials by plus-normalized email or payment-method fingerprint. Buyers blocked from taking another trial can still subscribe at the regular price. Pass `{"allow_trial":false}` when creating a Checkout Session to disable the trial for that session.
 
-Adding any host under Settings → Preferences → Embedding makes the configured
-list an allowlist.
+## WebMCP tools in hosted checkout (2026-11-polar-release-notes)
 
-Organizations created from August 4, 2026 need hosts configured before
-embedding. Older organizations remain unrestricted until their first host is
-added.
-
-## Discount redemption limits
-
-Discount creation and updates accept `max_redemptions_per_customer`.
-
-Polar identifies repeat use by any of these signals:
-
-- Customer ID.
-- Plus-alias-normalized email.
-- Payment card.
-
-## Trial configuration and abuse prevention
-
-Trials are configured on subscription products. Organization-level abuse
-prevention checks normalized email and card fingerprints.
-
-Checkout's `allow_trial` can force a purchase without the product's normal
-trial.
+In a WebMCP-capable browser, agents can read the order, fill in customer details, apply a discount, change the seat count, and submit the checkout. Agents can also pay on the buyer’s behalf with Agentcard.

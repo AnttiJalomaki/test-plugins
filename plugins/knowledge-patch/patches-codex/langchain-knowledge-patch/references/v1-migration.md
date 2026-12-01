@@ -1,130 +1,51 @@
 # v1 Migration and Core Types
 
-## Agent and package migration
+## Package and runtime migrations
 
-### `create_agent` and the LangGraph boundary (`1.0-guide`)
+### Python and Core version requirements
 
-`langchain.agents.create_agent` is a LangGraph-backed model/tool loop that
-supersedes deprecated `create_react_agent` in `langgraph.prebuilt`. Middleware
-hooks customize each loop step. Bundled middleware covers human approval of
-tool calls, conversation summarization near context limits, and pattern-based
-PII redaction.
+*Attribution: `2026-11-langchain-ai-langchain-release-notes`.*
 
-```python
-from langchain.agents import create_agent
+LangChain 1.5.0 requires Python 3.11 or later and `langchain-core>=1.8.0`. On Python 3.10, the last supported series are `langchain` 1.4.x and `langchain-core` 1.7.x.
 
-agent = create_agent(
-    model="openai:gpt-5",
-    tools=[get_weather],
-    system_prompt="Help the user by fetching the weather in their city.",
-)
-```
+### JavaScript package migration
 
-LangGraph otherwise preserves backward compatibility, but
-`langgraph.prebuilt` is deprecated as enhanced agent functionality moves to
-`langchain.agents`.
+*Attribution: `1.0.0`.*
 
-```shell
-uv pip install --upgrade langgraph
-npm install @langchain/langgraph@latest
-```
+Install or upgrade with `npm install langchain @langchain/core`. Install `@langchain/classic` for legacy chains, retrievers, the indexing API, and former community re-exports. Imports from `langchain/chains` move to `@langchain/classic/chains`.
 
-### Package split and Python runtime floor
+### Consolidated Python generative AI integration
 
-The LangChain main package is narrowed to core abstractions. Python legacy APIs
-move to the separately installed `langchain-classic`. Python 3.9 is
-unsupported; the Python release requires 3.10 or newer. For JavaScript package
-names, use the dedicated migration below.
+`langchain-google-genai` 4.0 supports the direct API and the enterprise agent platform through the same SDK interface. Check the [migration guide](https://github.com/langchain-ai/langchain-google/discussions/1422) when upgrading code that imports from `langchain-google-vertexai`, where the release introduces deprecations.
 
-```shell
-uv pip install --upgrade langchain
-uv pip install langchain-classic
-```
+## Content blocks and provider integrations
 
-### JavaScript package and subpath names (`1.0.0`)
+### Standard content block support at launch
 
-JavaScript v1 upgrades the unscoped `langchain` package alongside
-`@langchain/core`. Legacy chains, retrievers, indexing APIs, and community
-exports move to `@langchain/classic`; for example, `langchain/chains` becomes
-`@langchain/classic/chains`.
+*Attribution: `1.0.0`.*
 
-```shell
-npm install langchain @langchain/core
-npm install @langchain/classic
-```
+Python's `content_blocks` was supported by `langchain-anthropic`, `langchain-aws`, `langchain-openai`, `langchain-google-genai`, and `langchain-ollama`. JavaScript's `contentBlocks` was supported by `langchain`, `@langchain/core`, `@langchain/anthropic`, and `@langchain/openai`.
 
-### Google GenAI v4 migration
+### Standard model refusal content blocks
 
-`langchain-google-genai` v4 uses Google's consolidated Generative AI SDK and
-places Gemini API and Vertex AI access behind one integration. Upgrades may
-require small changes. Corresponding packages in
-`langchain-google-vertexai` are deprecated.
+*Attribution: `2026-11-langchain-ai-langchain-release-notes`.*
 
-## Messages and content blocks
+Model refusals can appear as standardized content blocks. LangChain 1.4.9 requires `langchain-core>=1.7.5` for refusal handling.
 
-### Provider-neutral blocks
+### JavaScript provider-executed tools
 
-Messages expose `.content_blocks`, a backward-compatible typed
-representation shared across providers. It normalizes reasoning traces,
-citations, tool calls, and server-side tool calls so streams, frontends, and
-memory stores do not need provider-specific response shapes.
+`@langchain/openai` 1.2 adds provider-side file search, web search, code interpreter, image generation, computer use, shell, and MCP connector tools. `@langchain/anthropic` 1.3 adds provider-side text editor, web fetch, computer use, tool search, and MCP toolsets.
 
-```python
-blocks = message.content_blocks
-```
+## Core tracing
 
-### Initial rollout limits
+### Gateway metadata in traces
 
-At `1.0.0`, Python content blocks are supported only by
-`langchain-anthropic`, `langchain-aws`, `langchain-openai`,
-`langchain-google-genai`, and `langchain-ollama`. JavaScript support is limited
-to `langchain`, `@langchain/core`, `@langchain/anthropic`, and
-`@langchain/openai`.
+*Attribution: `core-1.5.6`.*
 
-## Model capability profiles (`1.1.0`)
+LangChain Core now includes gateway metadata in traces, where you can inspect it when troubleshooting calls routed through a gateway.
 
-Chat models expose `.profile` with declarative capability data such as
-structured-output, function-calling, and JSON-mode support. Profiles come from
-the cross-provider models.dev index, allowing agent logic to inspect support
-without hard-coding it per model.
+### Tracer address support
 
-```python
-capabilities = chat_model.profile
-```
+*Attribution: `2026-10-langchain-ai-langchain-release-notes`.*
 
-Summarization middleware consults profiles to choose when and how to summarize,
-enabling flexible triggers and provider-specific behavior for long-running
-sessions. `ProviderStrategy` can also be inferred from a model profile, so an
-agent can select native structured output without hand-written provider
-capability logic.
-
-## Rich system prompts
-
-`create_agent(system_prompt=...)` accepts a `SystemMessage`. This enables
-cache-control blocks, structured orchestration hints, richer instructions, and
-advanced content blocks.
-
-```python
-from langchain.agents import create_agent
-from langchain_core.messages import SystemMessage
-
-agent = create_agent(
-    model="openai:gpt-5",
-    tools=[],
-    system_prompt=SystemMessage(content="Answer concisely."),
-)
-```
-
-## Built-in retry and moderation middleware
-
-Built-in model-retry middleware provides configurable exponential backoff for
-transient provider endpoint errors, allowing recovery without custom retry
-wrappers.
-
-OpenAI moderation can run as middleware over user input, model responses, and
-tool-returned content, providing one safety layer at all three boundaries.
-
-## Core tracing metadata (`core-1.5.6`)
-
-LangChain Core incorporates gateway metadata into traces, making gateway
-context available to tracing consumers without separate propagation.
+The core `LangChainTracer` gains support for accepting an address in the 1.4.7 release notes.

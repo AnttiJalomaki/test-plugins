@@ -1,202 +1,195 @@
 # Project Setup and Distribution
 
-Use this reference when defining project build inputs and hooks or producing platform installers and updater artifacts. Read [configuration-security.md](configuration-security.md) for the configuration hierarchy and security settings, and [windows-webviews-runtime.md](windows-webviews-runtime.md) for per-webview settings.
+## Rust toolchains and native dependency compatibility
 
-## Contents
+### Minimum Rust version
 
-- [Product and version identity](#product-binary-and-version-identity)
-- [Build inputs and hooks](#build-inputs-and-hooks)
-- [Bundle resources and Apple overrides](#bundle-resources-and-local-tools)
-- [Windows webview installation](#windows-webview-installation)
-- [Updater artifacts and NSIS](#updater-artifact-compatibility)
-- [Windows signing and WiX identity](#windows-downgrade-and-signing-behavior)
-- [Project setup and packaging](#project-setup-and-packaging-workflow)
+(2.0.0)
 
-## Product, binary, and version identity
+Building with Tauri 2.0.0 requires Rust 1.78 or later.
 
-`mainBinaryName` makes `tauri build` rename Cargo's binary and makes `tauri bundle` package that renamed file. Omit the platform extension.
+### Rust toolchain for Tauri 2.12
 
-The root `version` accepts either a semver string or a path to `package.json`. If absent, Tauri reads the Cargo package version.
+(2026-09-tauri-apps-tauri-release-notes)
 
-```json
-{
-  "productName": "Desktop Client",
-  "mainBinaryName": "desktop-client",
-  "version": "../package.json"
-}
+Tauri 2.12.0 moves to Rust edition 2024 and requires Rust 1.90 or newer.
+
+### Rust and native dependency versions
+
+(2026-11-tauri-apps-tauri-release-notes)
+
+Tauri 2.13 requires Rust 1.92 or newer. If your code exchanges native types with Tauri, match Tauri's versions of those crates (`gtk` 0.19, `webkit2gtk` 3, `wry` 0.58, `tao` 0.38, `muda` 0.22, and `tray-icon` 0.27).
+
+### Minor-version locks for unstable crates
+
+(2026-09-tauri-apps-tauri-release-notes)
+
+Tauri 2.12 locks its unstable crates to specific minor versions. If you also depend on one directly, use the minor version selected by your Tauri release.
+
+### WebView2 compatibility for raw webview access
+
+(2.2.0)
+
+Tauri now uses `webview2-com` 0.34 on Windows. If code using `with_webview` exchanges WebView2 COM types with Tauri, update its `webview2-com` dependency to 0.34 as well.
+
+### Dependency compatibility for raw webview access
+
+(2.3.0)
+
+If `with_webview` code uses types from these crates, align its direct dependencies with the versions Tauri now uses. The new versions are `wry` 0.50, `windows` 0.60, `webview2-com` 0.36, and `objc2` 0.6.
+
+### Windows dependencies for raw webview access
+
+(2.5.0)
+
+Code that exchanges native Windows or WebView2 types with Tauri through `with_webview` should align its direct dependencies with `windows` 0.61 and `webview2-com` 0.37.
+
+### Windows native dependency compatibility
+
+(2026-09-tauri-apps-tauri-release-notes)
+
+Tauri 2.12 uses `windows` 0.62 and `webview2-com` 0.39 and drops Windows 7 support. If your `with_webview` code exchanges native types with Tauri, align your direct dependencies with those versions.
+
+### Removed WebviewAttributes re-export
+
+(2.5.0)
+
+Tauri removed its re-export of `WebviewAttributes`. Code that needs the type for runtime integration should import it from `tauri-runtime`.
+
+### Xcode 27 builds
+
+(2026-09-tauri-apps-tauri-release-notes)
+
+Tauri 2.12 updates `swift-rs` to support builds with Xcode 27.
+
+## Project scaffolding and separate packaging
+
+### Hosted scaffolding in Fish
+
+Use Fish's `psub` to pass the hosted `create-tauri-app` script to `sh`.
+
+```fish
+sh (curl -sSL https://create.tauri.app/sh | psub)
 ```
 
-### Android version codes
+### Blazor and Sycamore templates
 
-`bundle.android.autoIncrementVersionCode` reads the last value from the generated Android project's `tauri.properties` and increments it for each build. Remove that file from the generated project's `.gitignore` and commit it.
+In `create-tauri-app`, choose `.NET` followed by `Blazor` for a Blazor frontend, or `Rust` followed by `Sycamore` for a Sycamore frontend.
 
-Without auto-increment or an explicit `versionCode`, the derived value is:
+### Deno project setup
 
-```text
-major * 1_000_000 + minor * 1_000 + patch
-```
-
-```json
-{
-  "bundle": { "android": { "autoIncrementVersionCode": true } }
-}
-```
-
-## Build inputs and hooks
-
-### Structured hooks
-
-Build hooks accept a string or the `{ "script", "cwd" }` object shape. `beforeDevCommand` additionally accepts `wait`, which defaults to `false`.
-
-```json
-{
-  "build": {
-    "beforeDevCommand": {
-      "script": "pnpm dev",
-      "cwd": "../web",
-      "wait": false
-    }
-  }
-}
-```
-
-Dev, build, and bundle hooks receive these target values:
-
-- `TAURI_ENV_PLATFORM`
-- `TAURI_ENV_ARCH`
-- `TAURI_ENV_FAMILY`
-- `TAURI_ENV_PLATFORM_VERSION`
-- `TAURI_ENV_PLATFORM_TYPE`
-- `TAURI_ENV_DEBUG`
-
-Use them instead of assuming the host and target match.
-
-### Frontend distribution modes
-
-`build.frontendDist` accepts:
-
-- A directory recursively embedded into the application, with `index.html` as its entry point.
-- An array of files, each placed at the embedded root.
-- A custom-protocol or remote URL, which embeds no frontend assets.
-
-If `devUrl` is absent, the CLI can serve `frontendDist` through a built-in development server with simple hot reload.
-
-```json
-{
-  "build": {
-    "frontendDist": ["../dist/index.html", "../dist/app.js"]
-  }
-}
-```
-
-## Bundle resources and local tools
-
-An array in `bundle.resources` preserves the source directory structure. A source-to-destination map controls placement, but files matched by a map glob are flattened into its destination directory.
-
-Set `bundle.useLocalToolsDir: true` to cache tools such as WiX and NSIS under `target/.tauri/` instead of a user-level platform cache.
-
-```json
-{
-  "bundle": {
-    "resources": { "docs/**/*.md": "website-docs/" },
-    "useLocalToolsDir": true
-  }
-}
-```
-
-For AppImage audio/video support, enable `bundle.linux.appimage.bundleMediaFramework`. It adds the required GStreamer dependencies and approximately 15–35 MB to the bundle.
-
-## Apple bundle overrides
-
-On iOS, Tauri merges an explicit `bundle.iOS.infoPlist` and also discovers `Info.plist` and `Info.ios.plist` beside the Tauri configuration. Regenerate the iOS project after changing bundled frameworks. `APPLE_DEVELOPMENT_TEAM` overrides the configured `developmentTeam`.
-
-On macOS, set `minimumSystemVersion` to `null` to remove both `LSMinimumSystemVersion` and `MACOSX_DEPLOYMENT_TARGET`. This setting is ignored by `tauri dev`.
-
-## Windows webview installation
-
-`bundle.windows.webviewInstallMode.type` supports:
-
-Choose among these modes by balancing installation-time network availability against bundle size.
-
-| Mode | Behavior |
-| --- | --- |
-| `skip` | Do not install WebView2. |
-| `downloadBootstrapper` | Download the bootstrapper at install time. |
-| `embedBootstrapper` | Add roughly 1.8 MB. |
-| `offlineInstaller` | Add roughly 127 MB. |
-| `fixedRuntime` | Add roughly 180 MB and require the extracted runtime `path`. |
-
-Updater bundles always use `downloadBootstrapper`.
-
-```json
-{
-  "bundle": {
-    "windows": {
-      "webviewInstallMode": { "type": "offlineInstaller", "silent": true },
-      "nsis": { "minimumWebview2Version": "125.0.2535.41" }
-    }
-  }
-}
-```
-
-## Updater artifact compatibility
-
-`bundle.createUpdaterArtifacts` accepts a boolean or `"v1Compatible"`. The string form produces legacy zipped updater bundles and their signatures. Read [core-plugins.md](core-plugins.md) before configuring signing, endpoints, or installation behavior.
-
-```json
-{ "bundle": { "createUpdaterArtifacts": "v1Compatible" } }
-```
-
-## NSIS installation and hooks
-
-`installMode` supports `currentUser`, `perMachine`, and `both`. The `both` mode still requires administrator access even if the user selects a per-user install.
-
-An `installerHooks` `.nsh` file may define:
-
-- `NSIS_HOOK_PREINSTALL`
-- `NSIS_HOOK_POSTINSTALL`
-- `NSIS_HOOK_PREUNINSTALL`
-- `NSIS_HOOK_POSTUNINSTALL`
-
-The hooks surround installer file, registry, and shortcut changes.
-
-## Windows downgrade and signing behavior
-
-Windows bundles permit downgrades by default. Set `allowDowngrades` to `false` to reject an install over a newer version.
-
-A custom `signCommand` must include `%1`, which Tauri replaces with the binary path. Use object form when commands or arguments contain spaces, particularly with a cross-platform tool instead of Windows-only `signtool.exe`.
-
-```json
-{
-  "bundle": {
-    "windows": {
-      "allowDowngrades": false,
-      "signCommand": {
-        "cmd": "osslsigncode",
-        "args": ["sign", "-in", "%1"]
-      }
-    }
-  }
-}
-```
-
-### Stable WiX identity
-
-Keep WiX `upgradeCode` unchanged between releases. Otherwise Windows treats the update as a different application. The default UUID v5 derives from `<productName>.exe.app.x64`; pin it before renaming the product. Run `tauri inspect wix-upgrade-code` to print the generated value.
-
-## Project setup and packaging workflow
-
-`create-tauri-app` includes a .NET frontend option with a Blazor template, alongside Rust and TypeScript/JavaScript choices.
+Run `deno run -A npm:create-tauri-app` to invoke the scaffolder with Deno. For an existing Deno frontend, install the CLI as a development dependency, then use `deno task tauri` to initialize `src-tauri` and launch the app.
 
 ```sh
-npm create tauri-app@latest
-# Choose .NET, then Blazor.
+deno add -D npm:@tauri-apps/cli@latest
+deno task tauri init
+deno task tauri dev
 ```
 
-`tauri build` packages configured bundles by default. Separate compilation and packaging with `--no-bundle` followed by the standalone `bundle` command; the latter can select formats or merge distribution-specific configuration.
+### Separate build and bundle commands
+
+Use `build --no-bundle` to compile once, then run `bundle` with the formats and configuration for each release channel. On macOS, this example creates an app bundle and DMG for direct distribution and uses a separate configuration file for the App Store app bundle.
 
 ```sh
 cargo tauri build --no-bundle
 cargo tauri bundle --bundles app,dmg
 cargo tauri bundle --bundles app --config src-tauri/tauri.appstore.conf.json
 ```
+
+## Binary names, versions, resources, and bundler tools
+
+### Main binary filename
+
+Set the top-level `mainBinaryName`, for example `"mainBinaryName": "notes-desktop"`, to rename the Cargo output during `tauri build` and point `tauri bundle` at the renamed binary. Give the name without its extension.
+
+### Application and Apple bundle versions
+
+Set the top-level `version` to a semver string or the path to a `package.json` containing a version. On macOS and iOS this sets `CFBundleShortVersionString` and supplies the default `CFBundleVersion`, which you can override with `bundle.macOS.bundleVersion` or `bundle.iOS.bundleVersion`.
+
+### Android version codes
+
+Set `bundle.android.versionCode` to an integer from 1 to 2,100,000,000 to override the default calculation `major * 1_000_000 + minor * 1_000 + patch`. With `"autoIncrementVersionCode": true` in the same object, each build tries to increment the code saved in `tauri.properties`. Remove `/tauri.properties` from `src-tauri/gen/android/app/.gitignore` and commit the file to carry the counter across checkouts.
+
+### Resource destination mapping
+
+Use an object such as `"resources": {"docs/**/*.md":"help/"}` under `bundle` to choose resource destinations. A glob in that form copies matching files directly into the destination directory, while the list form preserves the directory structure.
+
+### Absolute bundle paths on Windows
+
+(2026-11-tauri-apps-tauri-release-notes)
+
+Starting in 2.12.6, absolute paths and globs in `bundle.resources` and `bundle.externalBin` retain their drive letters or UNC shares. A resource glob such as `D:/assets/*` works from a project on `C:`.
+
+### Project-local bundler tools
+
+Set `bundle.useLocalToolsDir` to `true` to cache tools such as WiX and NSIS in `target/.tauri/`. This works for build accounts that lack access to the default per-user cache.
+
+## Linux and Apple bundles
+
+### AppImage multimedia dependencies
+
+Set `bundle.linux.appimage.bundleMediaFramework` to `true` to include additional GStreamer dependencies needed for audio and video playback.
+
+### Linux desktop entry templates
+
+Set `bundle.linux.deb.desktopTemplate` or `bundle.linux.rpm.desktopTemplate` to a Handlebars template path. The available variables are `categories`, `comment` (optional), `exec`, `icon`, and `name`.
+
+### macOS file type declarations
+
+In `bundle.fileAssociations`, use `contentTypes` to register support for existing uniform type identifiers and `exportedType` to declare a custom type, for example `{"ext":["note"],"exportedType":{"identifier":"org.example.note","conformsTo":["public.data"]}}`. The bundler writes these settings to `LSItemContentTypes` and `UTExportedTypeDeclarations`, respectively.
+
+### Apple Info.plist merges
+
+Use `bundle.macOS.infoPlist` or `bundle.iOS.infoPlist` to merge a custom property list into the default one. Tauri also looks beside the configuration file for `Info.plist` on both platforms and `Info.ios.plist` on iOS.
+
+### macOS deployment target
+
+Set `bundle.macOS.minimumSystemVersion` to `null` to omit both `LSMinimumSystemVersion` from the generated property list and `MACOSX_DEPLOYMENT_TARGET` from the environment. An empty string instead uses the default of `10.13`.
+
+### Legacy updater artifacts
+
+Set `bundle.createUpdaterArtifacts` to `"v1Compatible"` to generate the legacy zipped updater artifacts. Use `true` for standard updater artifacts and their signatures.
+
+## Windows installers, signatures, and upgrades
+
+### Windows WebView2 installer modes
+
+Set `bundle.windows.webviewInstallMode` to an object such as `{"type":"offlineInstaller","silent":true}` for offline installs. The default `downloadBootstrapper` and the alternative `embedBootstrapper` require network access, `fixedRuntime` takes the extracted runtime directory as `path`, and `skip` omits installation. Updater bundles use `downloadBootstrapper`.
+
+### NSIS installation scope
+
+Set `bundle.windows.nsis.installMode` to `"currentUser"`, `"perMachine"`, or `"both"`. The `both` mode always requests administrator access, even if the user chooses the per-user install.
+
+### NSIS hook macros
+
+Set `bundle.windows.nsis.installerHooks` to an `.nsh` include defining any of `NSIS_HOOK_PREINSTALL`, `NSIS_HOOK_POSTINSTALL`, `NSIS_HOOK_PREUNINSTALL`, and `NSIS_HOOK_POSTUNINSTALL`. The hooks run around file, registry, and shortcut changes.
+
+```nsis
+!macro NSIS_HOOK_PREINSTALL
+  MessageBox MB_OK "Starting installation"
+!macroend
+```
+
+### Custom Windows signing commands
+
+`bundle.windows.signCommand` replaces `%1` with the binary path. The string form splits at spaces, so use the object form for paths or arguments containing spaces, for example `{"cmd":"C:/Signing Tools/sign.exe","args":["%1"]}`.
+
+### Stable WiX upgrade identity
+
+Pin `bundle.windows.wix.upgradeCode` to the GUID used by your existing MSI releases before renaming the product. The default GUID is derived from `productName`, and you can print it for the current name with `tauri inspect wix-upgrade-code`.
+
+### MSI version limits
+
+Set `bundle.windows.wix.version` to override the MSI version derived from the app version. Use `major.minor.patch` or `major.minor.patch.build`, with major and minor at most 255 and patch and build at most 65,535.
+
+### NSIS downgrade enforcement
+
+(2026-10-tauri-apps-tauri-release-notes)
+
+With `bundle.windows.allowDowngrades` set to `false`, the 2.12.3 release blocks downgrades in silent (`/S`), passive (`/P`), and update (`/UPDATE`) modes. The 2.12.5 release extends that check to newer installations made with MSI.
+
+### NSIS custom language string rename
+
+(2026-10-tauri-apps-tauri-release-notes)
+
+In 2.12.5, rename `choowHowToInstall` to `chooseHowToInstall` in translations supplied through `bundle.windows.nsis.customLanguageFiles`. A file that defines only the old spelling still works in this release.

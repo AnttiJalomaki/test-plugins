@@ -1,65 +1,107 @@
 # Accounts and permissions
 
-## Registration-state privacy (3.21.0)
+## Account identity and authentication
 
-`accountRegister` no longer returns the user's `ID`. `accountRegister`,
-`confirmAccount`, `requestPasswordReset`, and `setPassword` no longer reveal
-whether an email is registered. For non-staff users, `requestPasswordReset`
-does not fail merely because `channel` was omitted.
+### Account mutation privacy
 
-## JWKS signing algorithm (3.21.0)
+*Source batch: `3.21.0`.*
 
-Keys returned by `/.well-known/jwks.json` include the JWK `alg` member, so
-consumers can identify the intended signing algorithm from the key.
+`accountRegister` drops the returned user ID. `accountRegister`, `confirmAccount`, `requestPasswordReset`, and `setPassword` conceal whether the email address is registered. For non-staff users, `requestPasswordReset` accepts requests with `channel` omitted.
 
-## Password authentication modes (3.23.0)
+### Password login modes
 
-`PasswordLoginMode.DISABLED` makes `tokenCreate`, `setPassword`,
-`passwordChange`, `requestPasswordReset`, and `tokenRefresh` return errors.
-`CUSTOMERS_ONLY` strips staff permissions from staff users authenticating by
-password.
+*Source batch: `3.23.0`.*
 
-Google OIDC refresh tokens require `access_type=offline`. The first OIDC claim
-of an existing user invalidates that user's old password.
+With `PasswordLoginMode` set to `DISABLED`, `tokenCreate`, `setPassword`, `passwordChange`, `requestPasswordReset`, and `tokenRefresh` return errors. With `CUSTOMERS_ONLY`, staff who sign in with a password receive customer permissions only.
 
-## Staff deletion with order history (3.23.0)
+### Staff deletion and OIDC account claiming
 
-`staffDelete` always deletes the staff user, including when the account has
-orders. It no longer merely clears `is_staff` for such accounts. Callers that
-relied on order history to preserve a user must add their own safeguard.
+*Source batch: `3.23.0`.*
 
-## Apps cannot receive `MANAGE_APPS`
+`staffDelete` deletes the user even when they have order history. The first time an OIDC provider claims an existing user, the user's password is invalidated.
+
+### External authentication mutations
+
+*Source batch: `2026-09-saleor-saleor-release-notes`.*
+
+3.23.32 authenticates the incoming GraphQL request in external authentication mutations.
+
+### Account confirmation rejects repeat calls
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-App installation is rejected when it requests `MANAGE_APPS`, even though an
-app with that permission previously could not act as an admin app. Audit
-installed apps and remove the permission before upgrading.
+Handle an error from `confirmAccount` if the account was already confirmed.
 
-## Reconfirming an account is rejected
+### Account confirmation webhooks on password set
+
+*Source batch: `2026-09-saleor-saleor-release-notes`.*
+
+Starting in 3.23.37, `setPassword` emits webhooks when it confirms an account.
+
+### OIDC login timestamps and user webhooks
+
+*Source batch: `2026-10-saleor-saleor-release-notes`.*
+
+In 3.22.76 and 3.23.45, processing OIDC access tokens avoids redundant `is_staff` writes and duplicate user webhooks. The `last_login` refresh check accounts for elapsed days and avoids duplicate writes. [3.22.76](https://github.com/saleor/saleor/releases/tag/3.22.76) · [3.23.45](https://github.com/saleor/saleor/releases/tag/3.23.45)
+
+### Password reset links with an active session
+
+*Source batch: `2026-11-saleor-saleor-release-notes`.*
+
+In 3.23.50, password reset links follow their normal expiration when the user has an active session. [Change details](https://github.com/saleor/saleor/pull/20031)
+
+### JWKS signing algorithm
+
+*Source batch: `3.21.0`.*
+
+The JWKS at `/.well-known/jwks.json` now includes the `alg` field for the signing key.
+
+## Customer addresses and search
+
+### Customer address-book persistence
+
+*Source batch: `3.21.0`.*
+
+Pass `saveBillingAddress` or `saveShippingAddress` with the corresponding valid address in `checkoutCreate`, `checkoutBillingAddressUpdate`, `checkoutShippingAddressUpdate`, `draftOrderCreate`, or `draftOrderUpdate`, where applicable. These flags control address-book writes on completion for signed-in customers. The default is to save at checkout completion and skip saving at draft-order completion. Click & Collect skips saving the shipping address regardless of the flag.
+
+### Optional customer address validation
+
+*Source batch: `2026-09-saleor-saleor-release-notes`.*
+
+3.23.31 adds an option to skip address validation in `customerCreate` and `customerUpdate`. [Change details](https://github.com/saleor/saleor/pull/19730)
+
+### Customer filters and search
+
+*Source batch: `3.22.0`.*
+
+Use `where` to filter customers by email, name, active status, address details, phone number, or order count. Use `search` for full-text matches across customer and address-book data. The new customer filters are API-only in 3.22.0.
+
+## Metadata, attribute, and app permissions
+
+### Metadata updates and permissions
+
+*Source batch: `3.21.0`.*
+
+`transactionUpdate` merges `metadata` and `privateMetadata` into the stored values. Updating metadata on an `Order` or `OrderLine` requires `MANAGE_ORDERS`. Invalid metadata now identifies `metadata` or `privateMetadata` in `error.field`, and `checkoutLinesAdd` validates line metadata supplied in the input.
+
+### Attribute mutation permissions follow attribute type
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-`confirmAccount` rejects an already-confirmed account. Callers must not depend
-on repeated confirmation succeeding.
+Grant `MANAGE_PRODUCT_TYPES_AND_ATTRIBUTES` for `PRODUCT_TYPE`, `MANAGE_PAGE_TYPES_AND_ATTRIBUTES` for `PAGE_TYPE`, and `MANAGE_CUSTOMER_TYPES_AND_ATTRIBUTES` for `CUSTOMER_TYPE` to staff and apps that operate on those attributes.
 
-## Attribute mutation permissions
+- `attributeValueCreate`, `attributeValueUpdate`, `attributeValueDelete`, and `attributeReorderValues` require the matching permission. For `attributeValueCreate`, this replaces its previous `MANAGE_PRODUCTS` requirement.
+- `attributeBulkDelete` and `attributeValueBulkDelete` require every matching permission when the call spans multiple attribute types.
+- `attributeBulkCreate` and `attributeBulkUpdate` reject attribute types that lack a permission mapping.
 
-> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
-
-Attribute value and bulk mutations require
-`MANAGE_PRODUCT_TYPES_AND_ATTRIBUTES`, `MANAGE_PAGE_TYPES_AND_ATTRIBUTES`, or
-`MANAGE_CUSTOMER_TYPES_AND_ATTRIBUTES` for the corresponding attribute type.
-A bulk request spanning types requires every matching permission.
-
-`MANAGE_PRODUCTS` no longer permits `attributeValueCreate`. Bulk create or
-update rejects an unmapped attribute type rather than falling back to the
-page-type permission.
-
-## App permission input semantics
+### App installation rejects `MANAGE_APPS`
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-For `appCreate`, missing or `null` `permissions` creates an app without
-permissions. For `appUpdate`, missing or `null` preserves existing
-permissions, while an empty list clears them.
+Remove `MANAGE_APPS` from any installed app that has it before upgrading. App installations that request this permission are rejected in 3.24.
+
+### Omitted and empty app permissions
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+Null or omitted `permissions` creates an app with no permissions in `appCreate` and preserves the existing permissions in `appUpdate`. Pass `permissions: []` to `appUpdate` to clear them.

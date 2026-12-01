@@ -1,203 +1,299 @@
 # Agent Auth Protocol
 
-## Identity and lifecycle
+[Return to the skill index](../SKILL.md).
 
-Agent Auth separates a persistent host identity from runtime agents. Each agent owns an Ed25519 keypair and has an immutable delegated or autonomous mode. Only `active` agents authenticate.
+## Server setup and agent lifecycle
 
-Sliding session TTL defaults to 3,600 seconds, maximum lifetime from activation to 86,400 seconds, and absolute lifetime runs from creation until disabled. Reactivation resets the first two clocks and removes escalated grants. Revocation is permanent, and host revocation cascades to its agents.
+### Server plugin and schema
 
-A delegated host links to at most one user. An active linked host may auto-approve later agents only for default capabilities. Linking a previously unlinked host terminally marks active autonomous agents `claimed`, revokes their grants, attributes history to the user, and transfers resources. Continued execution requires a new delegated agent.
+Install `@better-auth/agent-auth`, register `agentAuth()` in the auth configuration, and run migrations for `agentHost`, `agent`, `agentCapabilityGrant`, and `approvalRequest`. Set `providerName` and `providerDescription` for discovery, and use `schema` to override the database mapping.
 
-## Discovery, registration, and consent
+### Host enrollment and linking
 
-Publish `/.well-known/agent-configuration` with protocol version, issuer, supported modes and algorithms, approval methods, and endpoint map. A client must stop on an unsupported major version.
+The plugin defaults `allowDynamicHostRegistration` to `false`, and it accepts a Boolean or policy function to control whether unknown hosts can start registration in `pending`. Delegated approval can link a host to one user, and an active linked host can auto-approve registrations within its default grants.
 
-Registration sends a Host JWT and agent public key to `POST /agent/register`. Device authorization is the mandatory approval baseline; CIBA and server extensions are discoverable alternatives. Poll `GET /agent/status` at the returned interval unless an optional SSE `notification_url` succeeds.
+### Agent modes
 
-```http
-GET /.well-known/agent-configuration
-POST /agent/register
-GET /agent/status
-```
+Choose an immutable mode at registration, either `delegated` (the default) for a specific user or `autonomous` for access governed by server policy or admin approval. The plugin enables both through `modes` by default.
 
-## JWT profiles
+### Autonomous agent claiming
 
-Host-management JWTs use Ed25519 with:
+Linking a previously unlinked host claims its active autonomous agents, revokes their grants, attributes their activity to the linked user, and transfers their resources to that user. A `claimed` agent is terminal, so continuing requires registering a new delegated agent.
 
-- `typ: host+jwt`;
-- a public-key thumbprint in `iss`;
-- the discovery issuer in `aud`;
-- `iat`, `exp`, and `jti`;
-- inline keys or a JWKS URL.
+### Agent lifetime clocks
 
-Registration also binds the new agent key.
+The plugin measures `agentSessionTTL` from last use (default 3,600 seconds), `agentMaxLifetime` from activation (86,400), and `absoluteLifetime` from creation (0), with 0 disabling a clock. Absolute expiry permanently revokes the agent.
 
-Execution JWTs use `typ: agent+jwt`, host ID in `iss`, agent ID in `sub`, resolved capability location in `aud`, and an optional capability restriction. Mint a new token of at most 60 seconds for every request. Servers reject repeated `jti` values. Higher-assurance deployments may additionally bind DPoP or mTLS with `cnf`.
+### Reactivation, key rotation, and revocation
 
-## Capabilities, grants, and constraints
+Use `POST /agent/reactivate` for an expired agent to reset its session and activation clocks and restore host defaults, which drops escalated grants. The host can rotate an agent key with `POST /agent/rotate-key` or its own key with `POST /host/rotate-key`, revoke an individual agent with `POST /agent/revoke`, or revoke the host and all its agents with `POST /host/revoke`.
 
-Capabilities have stable names and optional input/output JSON Schemas. Per-agent grants independently record approval, expiration, and constraints. Trusted-host defaults may be granted during registration; runtime escalation always requires explicit consent.
+## Discovery, JWT identity, audiences, and replay protection
 
-Constraints accept exact values and `max`, `min`, `in`, and `not_in`. A server may narrow but never widen requested scope, and unknown operators fail closed. A capability-specific `location` becomes the Agent JWT audience.
+### Provider discovery
 
-```json
-{
-  "capability": "transfer_funds",
-  "constraints": {
-    "to": "acc_456",
-    "amount": { "max": 1000 },
-    "currency": { "in": ["USD"] }
-  }
-}
-```
+Fetch `GET /.well-known/agent-configuration` without authentication and resolve the advertised endpoint paths against `issuer`. The response advertises `algorithms`, `modes`, and `approval_methods` and includes `version` (for example, `1.0-draft`), whose major version the client must support.
 
-## Server plugin
+### Host JWTs
 
-`@better-auth/agent-auth` supplies discovery, registration, approvals, grant enforcement, JWT validation, and four tables: `agentHost`, `agent`, `agentCapabilityGrant`, and `approvalRequest`. Run a migration after enabling it.
+Use Ed25519 for JWTs with header `typ: "host+jwt"`, a signing-key thumbprint (`iss`, RFC 7638), the discovery issuer (`aud`), `iat`, `exp`, a unique `jti`, and either `host_public_key` or `host_jwks_url`. For registration, also send `agent_public_key` or `agent_jwks_url` in the JWT.
 
-Define capabilities with JSON Schema in `agentAuth()`. Reserve `defaultHostCapabilities` for low-risk automatic grants, and execute already-validated requests in `onExecute`.
+### JWKS host identity
 
-```ts
-plugins: [agentAuth({
-  providerName: "bank",
-  capabilities: [{
-    name: "check_balance",
-    description: "Check an account balance",
-    input: {
-      type: "object",
-      required: ["account_id"],
-      properties: { account_id: { type: "string" } },
-    },
-  }],
-  defaultHostCapabilities: ["check_balance"],
-  onExecute: async ({ capability, arguments: args }) => {
-    if (capability === "check_balance") {
-      return db.getBalance(args.account_id);
-    }
-    throw new Error(`Unknown capability: ${capability}`);
-  },
-})]
-```
+For hosts using `host_jwks_url`, the URL identifies the host across rotations and `iss` follows the signing key. With an inline JWK, the server identifies the host by `iss`.
 
-## Synchronous, asynchronous, and streaming execution
+### Agent JWTs
 
-A normal `onExecute` value becomes a synchronous data response. `asyncResult(statusUrl, retryAfter)` returns `202 Accepted` with polling. `streamResult(stream)` produces SSE. Every async poll requires a fresh Agent JWT; long streams require duration and revocation checks.
+Sign a fresh Ed25519 JWT per request with the agent's own key and header `typ: "agent+jwt"`, using the host identifier as `iss`, the agent ID as `sub`, and including `iat`, `exp`, and a unique `jti`. Verification intersects the optional `capabilities` claim with the agent's active grants.
 
-`createFromOpenAPI()` maps operations with an `operationId` into capabilities and a proxy handler. It maps parameters and request bodies to JSON Schema, supports HTTP-method defaults and approval strengths, and recognizes upstream 202, SSE, JSON, and text responses.
+### Execution audience
 
-```ts
-agentAuth({
-  ...createFromOpenAPI(spec, {
-    baseUrl: "https://api.example.com",
-    defaultHostCapabilities: ["GET", "HEAD"],
-    approvalStrength: { GET: "session", POST: "webauthn" },
-  }),
-})
-```
+Use the capability's `location` or the provider's `default_location` for both the execution URL and `aud`, and use the discovery `issuer` for other requests such as capability listing. Behind a trusted proxy, `trustProxy: true` allows `X-Forwarded-Proto` to inform audience validation.
 
-## Verification and resource servers
+### Replay protection across replicas
 
-Within auth routes, resolve the verified agent, user, host, and grants through `auth.api.getAgentSession({ headers })`. Outside the auth handler call `verifyAgentRequest(request, auth)`.
-
-```ts
-const session = await auth.api.getAgentSession({
-  headers: request.headers,
-});
-const customSession = await verifyAgentRequest(request, auth);
-```
-
-Separate resource servers can call protected `POST /agent/introspect`. An unauthenticated resource can advertise discovery through an `AgentAuth` challenge; a missing grant is authorization failure, not necessarily authentication failure.
-
-```http
-WWW-Authenticate: AgentAuth discovery="https://auth.example.com/.well-known/agent-configuration"
-```
-
-## Approval and proof of presence
-
-`deviceAuthorizationPage` receives `agent_id` and `code`. Approval should require a fresh session, not merely a long-lived cookie; `freshSessionWindow` defaults to 300 seconds.
-
-High-risk capabilities can set `approvalStrength: "webauthn"` when `proofOfPresence` and the passkey plugin are enabled. This prevents an agent with browser access from silently approving itself.
-
-```ts
-agentAuth({
-  deviceAuthorizationPage: "/approve",
-  freshSessionWindow: 300,
-  proofOfPresence: {
-    enabled: true,
-    rpId: "example.com",
-    origin: "https://example.com",
-  },
-  capabilities: [{
-    name: "delete_account",
-    description: "Delete the current account",
-    approvalStrength: "webauthn",
-  }],
-})
-```
-
-## Multi-instance deployment and policy
-
-Replay and JWKS caches are process-local by default. Use configured secondary storage for both in multi-instance systems or replay protection and key caching remain instance-local.
+The plugin defaults `jwtMaxAge` to 60 seconds and keeps seen token IDs and JWKS in process memory. To share replay protection and the key cache across replicas, configure `secondaryStorage` on the auth instance and select it for both caches.
 
 ```ts
 agentAuth({
   jtiCacheStorage: "secondary-storage",
   jwksCacheStorage: "secondary-storage",
-})
+});
 ```
 
-Use `resolveCapabilities`, `blockedCapabilities`, `resolveGrantTTL`, per-path `rateLimit`, and lifecycle callbacks for user-specific visibility, non-grantable actions, grant expiration, endpoint limits, and audit integration.
+### Sender-bound Agent JWTs
 
-## Embedded client SDK
+The protocol defines optional DPoP (`cnf.jkt`) and mutual TLS (`cnf.x5t#S256`) profiles for sender-bound tokens.
 
-`@auth/agent` provides `AgentAuthClient` for discovery, key management, registration, approval polling, fresh JWT signing, escalation, rotation, execution, and filterable tool adapters. Default `MemoryStorage` is ephemeral; durable clients must supply storage for host identity, connections, and provider configurations.
+### Agent JWTs for custom capability locations
+
+A JWT may use a capability's absolute `location` as `aud` only when its `capabilities` claim names that single capability. For a multi-capability token, use an accepted provider-level audience such as the issuer or default execute URL.
+
+## Registration and approval
+
+### Registration outcomes
+
+Send `POST /agent/register` with a Host JWT and a body containing `name`, `capabilities`, and `mode` to receive `agent_id`, `host_id`, and either an active status or a pending status with an `approval` object. A repeat pending registration reuses the existing state, a duplicate public key under the same host for a non-pending agent returns `409 agent_exists`, and a rejected registration is terminal.
+
+### Approval method negotiation
+
+Device authorization is required for conformant servers, and the plugin advertises `ciba` and `device_authorization` in `approvalMethods` by default. Clients can hint via `preferred_method` and, for CIBA, `login_hint` and `binding_message`, while server policy such as `resolveApprovalMethod` makes the selection and defaults to preferring device authorization.
+
+### Approval polling
+
+Present `verification_uri` and `user_code` or use `verification_uri_complete`, then poll `GET /agent/status` using a fresh Host JWT at the approval object's `interval` until the status resolves or `expires_in` elapses. An optional `notification_url` can provide SSE updates with polling as the fallback.
+
+### Approval page and session freshness
+
+Set `deviceAuthorizationPage` (default `/device/capabilities`) to an approval UI that reads `agent_id` and `code` from the query, displays the host and requested grants, and calls `auth.api.approveCapability()` or the approval endpoint. `freshSessionWindow` controls how recent the user's authentication must be and defaults to 300 seconds.
+
+## Capabilities, grants, and execution
+
+### Capability definitions and approval strength
+
+Define each capability with a stable `name`, a description, and optional `input` and `output` JSON Schemas. Set `approvalStrength` to `"none"` for auto-grant, `"session"` for session approval (default), or `"webauthn"` for proof of presence using the passkey plugin and `proofOfPresence.enabled`.
 
 ```ts
-const client = new AgentAuthClient({ storage: durableStorage });
-
-const agent = await client.connectAgent({
-  provider: "https://api.example.com",
-  capabilities: [
-    "read_data",
-    {
-      name: "transfer_money",
-      constraints: { amount: { max: 1000 } },
-    },
-  ],
-  mode: "delegated",
-});
-
-const result = await client.executeCapability({
-  agentId: agent.agentId,
-  capability: "read_data",
-  arguments: { id: "user-123" },
+agentAuth({
+  proofOfPresence: { enabled: true },
+  capabilities: [{
+    name: "delete_account",
+    description: "Delete the approved account",
+    approvalStrength: "webauthn",
+  }],
 });
 ```
 
-## CLI and MCP client
+### Grant policy and expiration
 
-`@auth/agent-cli` provides `auth-agent` commands and a stdio MCP server for discovery, capability, lifecycle, execution, signing, enrollment, and rotation. It stores a shared host identity, agents, and providers under `~/.agent-auth`. Set `AGENT_AUTH_ENCRYPTION_KEY` to encrypt private keys at rest using AES-256-GCM.
+Configure `defaultHostCapabilities` as a list or function to define default grants and `blockedCapabilities` to deny grants by name. `resolveGrantTTL` sets per-capability expiry, and a grant must be active and unexpired to authorize an action.
+
+### Capability escalation
+
+A running agent requests elevated access with `POST /agent/request-capability`, which requires approval even for trusted hosts and returns `409 already_granted` for a request entirely covered by existing grants. The agent stays active while individual grants become active or denied.
+
+### Scoped grants
+
+Constraints are keyed by input field and take either an exact value or an object with `min`, `max`, `in`, or `not_in` operators, all of which must match when combined. The server may narrow the requested scope, and a wider scope requires new approval.
+
+```json
+{
+  "capability": "list_documents",
+  "constraints": {
+    "workspace_id": "workspace_123",
+    "limit": { "min": 1, "max": 50 },
+    "format": { "in": ["json", "csv"] }
+  }
+}
+```
+
+### Capability visibility and schemas
+
+Use `GET /capability/list` for summaries and `GET /capability/describe?name=...` for full input and output schemas. Public requests see public capabilities unless `requireAuthForCapabilities` is enabled, Host JWTs see capabilities available to the linked user, and Agent JWTs add `grant_status`.
+
+### Capability search and pagination
+
+Pass `query` to search capabilities and `limit` to set the page size. While `has_more` is true, use the previous page's `next_cursor` as `cursor`.
+
+### Capability policy callbacks
+
+Use `resolveCapabilities({ capabilities, agentSession, hostSession })` for context-dependent filtering and `resolveQuery` to supply search in place of the built-in search. Use `resolveAutonomousUser` to supply a virtual user for autonomous agents and the agent's `user_id` to identify the effective user for execution.
+
+### Capability execution handler
+
+Send an Agent JWT and a JSON body containing `capability` and `arguments` to the resolved execution location, normally `POST /capability/execute`. The plugin verifies the token, grant, and constraints before calling `onExecute({ capability, arguments, agentSession })` and wraps a plain return value in `{ data: result }`.
+
+### Asynchronous results
+
+Return `asyncResult(statusUrl, retryAfterSeconds)` for a `202` response with a `status_url`. Clients verify its origin against the issuer and poll with a fresh Agent JWT on each request until `completed` or `failed`, and the server checks that the polling agent started the job.
+
+### Streaming results
+
+Return `streamResult(readableStream)` for SSE using `data`, `error`, and `done` events. A stream can outlive its initiating JWT, so servers that allow long-running streams must periodically check revocation.
+
+### OpenAPI-derived capabilities
+
+Use `createFromOpenAPI(spec, { baseUrl })` from `@better-auth/agent-auth/openapi` and spread the returned provider fields, capabilities, and handler into `agentAuth()`. Each operation with an `operationId` becomes a capability, with upstream credentials supplied through `resolveHeaders({ agentSession })` and optional HTTP-method rules for `defaultHostCapabilities` and `approvalStrength`.
+
+```ts
+import { createFromOpenAPI } from "@better-auth/agent-auth/openapi";
+
+agentAuth({
+  ...createFromOpenAPI(spec, {
+    baseUrl: "https://api.example.com",
+    defaultHostCapabilities: ["GET", "HEAD"],
+    approvalStrength: { POST: "webauthn", DELETE: "webauthn" },
+  }),
+  proofOfPresence: { enabled: true },
+});
+```
+
+### OpenAPI capability filtering
+
+Use `fromOpenAPI(spec)` and `createOpenAPIHandler(spec, opts)` separately to filter the definitions or combine them with hand-written capabilities.
+
+## Custom routes and resource servers
+
+### Agent sessions in custom routes
+
+Call `auth.api.getAgentSession({ headers: request.headers })` inside the auth API or `verifyAgentRequest(request, auth)` in a custom route. Use the returned `agent`, `host`, and linked `user` to enforce the route's capability requirements before performing the action.
+
+### Distributed verification
+
+A separate resource server can validate an Agent JWT through `POST /agent/introspect` using server-to-server authentication. The response includes `active`, identity and expiry fields, and `agent_capability_grants` with only `capability` and `status`, so a resource server enforcing scoped grants also needs trusted constraint data.
+
+### Resource server challenge
+
+A resource server can send an `AgentAuth` challenge on unauthenticated requests to direct clients to the authorization server. Use `403 capability_not_granted` when an authenticated request lacks the grant.
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: AgentAuth discovery="https://auth.example.com/.well-known/agent-configuration"
+```
+
+## Limits, audit events, and remote input validation
+
+### Agent limits and endpoint rate limits
+
+The plugin defaults `maxAgentsPerUser` to 25 active agents (0 disables the cap). Override `rateLimit` by path to change the defaults, which per 60 seconds allow 10 registrations, 5 calls each to `/agent/rotate-key`, `/agent/cleanup`, and `/agent/approve-capability`, and 60 calls to each other agent or capability endpoint.
+
+```ts
+agentAuth({ rateLimit: { "/agent/register": { window: 120, max: 5 } } });
+```
+
+### Audit and claiming callbacks
+
+Use `onEvent` to record lifecycle and grant changes such as `agent.key_rotated` and `capability.approved`, plus `capability.executed`, which includes the arguments, output, duration, and success or failure. Use `onHostClaimed` and `onAutonomousAgentClaimed` for host linking and autonomous agent claiming.
+
+### Discovery and remote key validation
+
+Apply TLS validation and an allowlist or user confirmation for direct discovery, and validate the approval URLs that providers return. For remote JWKS fetches, use HTTPS, check resolved IPs before connecting and on redirects, pin them against rebinding, cap redirects at three, and validate that the JWKS contains only asymmetric keys.
+
+### Approval display fields
+
+Render `name`, `reason`, `host_name`, and `binding_message` as untrusted text on approval screens.
+
+## TypeScript SDK
+
+### TypeScript client connection and execution
+
+Install `@auth/agent` and use `AgentAuthClient`, which signs execution requests using the stored agent ID and keys. `connectAgent` ordinarily reuses eligible connections unless you set `forceNew: true`.
+
+```ts
+import { AgentAuthClient } from "@auth/agent";
+
+const client = new AgentAuthClient({
+  onApprovalRequired: (approval) => console.log(approval),
+});
+const { agentId } = await client.connectAgent({
+  provider: "https://api.example.com",
+  capabilities: [{ name: "list_documents", constraints: { limit: { max: 50 } } }],
+});
+const documents = await client.executeCapability({
+  agentId,
+  capability: "list_documents",
+  arguments: { workspace_id: "workspace_123", limit: 20 },
+});
+```
+
+### Client discovery and approval settings
+
+`directoryUrl` enables `searchProviders(intent)`, and `allowDirectDiscovery` defaults to true when no directory is set. Use `onApprovalRequired` and `onApprovalStatusChange` to present and track approval, with a default `approvalTimeoutMs` of 300,000 and `jwtExpirySeconds` of 60.
+
+### SDK capability queries
+
+Pass `provider`, `query`, `agentId`, `cursor`, and `limit` as options to `listCapabilities` to search and page through capabilities with agent-specific grants. Use `describeCapability({ provider, name })` to retrieve the schemas.
+
+### SDK enrollment and grant requests
+
+For provider-issued enrollment tokens, pass `{ provider, enrollmentToken, name }` to `enrollHost`. Pass `{ agentId, capabilities, reason }` to `requestCapability` and inspect the `granted`, `pending`, and `denied` arrays.
+
+### SDK manual signing
+
+For direct calls, `signJwt({ agentId, capabilities, audience })` returns `token`, `expiresAt`, and `expires_in`.
+
+### SDK persistence
+
+The SDK's default `MemoryStorage` loses credentials and connections on exit. For persistence, supply a `Storage` implementation with `getHostIdentity`, `setHostIdentity`, `deleteHostIdentity`, `getAgentConnection`, `setAgentConnection`, `deleteAgentConnection`, `listAgentConnections`, `getProviderConfig`, `setProviderConfig`, and `listProviderConfigs`.
+
+### Protocol and SDK errors
+
+Handle `AgentAuthSDKError` by `code` and HTTP `status`, and use the machine-readable `error` field for direct HTTP integrations. Unknown constraint operators return `400 unknown_constraint_operator`, and `403 constraint_violated` can include a `violations` array with `field`, `constraint`, and `actual`.
+
+### SDK tool exposure
+
+Use `getAgentAuthTools(client)` to obtain the SDK's tool set. Select the operations available to the agent with `filterTools` and an `only` or `exclude` list before passing tools to an integration.
+
+```ts
+const tools = filterTools(getAgentAuthTools(client), {
+  only: ["list_capabilities", "describe_capability", "agent_status"],
+});
+```
+
+## CLI and MCP server
+
+### CLI connection and execution
+
+Install `@auth/agent-cli` for the `auth-agent` binary or use `npx @auth/agent-cli`. Pass `--provider` to `connect` and map capability names to their constraints in `--constraints`, then call `execute` with the returned agent ID, the capability name, and JSON `--args`.
 
 ```sh
-npx @auth/agent-cli discover https://api.example.com
-npx @auth/agent-cli connect \
-  --provider https://api.example.com \
-  --capabilities read_data
-npx @auth/agent-cli mcp --url https://api.example.com
+auth-agent connect --provider https://api.example.com --capabilities list_documents \
+  --constraints '{"list_documents":{"limit":{"max":50}}}'
+auth-agent execute agt_abc123 list_documents --args '{"workspace_id":"workspace_123","limit":20}'
 ```
 
-## Protocol hardening
+### CLI enrollment and escalation
 
-- Require a trusted directory, user confirmation, or allowlist before direct discovery.
-- For client URL fetches, require HTTPS, bound redirects and response sizes, and enforce timeouts.
-- For server-side JWKS fetches, resolve DNS and block private, loopback, and link-local addresses.
-- Validate server-returned approval, notification, and asynchronous URLs.
-- Require `status_url` to use the issuer's origin.
-- Sanitize attacker-controlled approval text.
-- Use per-server host keys if cross-provider host correlation is unacceptable.
+For one-time host enrollment, use `auth-agent enroll-host --provider <url> --token <token>`. To request another grant, use `auth-agent request <agent-id> --capabilities <name>` with optional `--reason`.
 
-## Error recovery
+### CLI and MCP configuration
 
-Clients re-sign and retry `invalid_jwt`, reactivate `agent_expired`, request access after `capability_not_granted`, correct inputs from `constraint_violated.violations`, and honor `Retry-After` for `rate_limited`.
+Start the stdio MCP server with `auth-agent mcp --url https://api.example.com`, repeating `--url` or setting comma-separated `AGENT_AUTH_URLS` for multiple providers. Use `--directory-url` or `AGENT_AUTH_DIRECTORY_URL` for search and `--no-browser` or `AGENT_AUTH_NO_BROWSER=1` for headless approval.
 
-Revoked, rejected, claimed, and absolute-lifetime-expired agents cannot recover; register a new agent. Unknown error codes fall back to their HTTP status semantics.
+### CLI provider configuration
+
+Load provider definitions through `AGENT_AUTH_PROVIDERS_FILE` or set the JSON directly in `AGENT_AUTH_PROVIDERS`.
+
+### CLI key storage
+
+The CLI and MCP server keep `host.json`, `agents/<agent-id>.json`, and `providers/<issuer>.json` under `~/.agent-auth` unless changed with `--storage-dir` or `AGENT_AUTH_STORAGE_DIR`. The CLI shares its host key across providers by default, and `AGENT_AUTH_ENCRYPTION_KEY` encrypts private keys at rest with AES-256-GCM.

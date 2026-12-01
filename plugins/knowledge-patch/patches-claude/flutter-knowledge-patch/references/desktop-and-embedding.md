@@ -1,109 +1,116 @@
 # Desktop and embedding
 
-## UI and platform threads
+## Threads and native embedding
 
-The thread model changed in stages:
+### Desktop UI and platform thread merging
 
-- Dart moved onto the application main thread on Android and iOS in 3.29.0.
-- Windows and macOS could opt into merging with
-  `UIThreadPolicy::RunOnPlatformThread` and `FLTEnableMergedPlatformUIThread` in
-  3.32-guide.
-- Windows and macOS made merging the default, and Linux adopted the merged
-  arrangement, in 3.35.0.
-- Mobile embedders removed the opt-out in 3.38-guide.
-- Linux made merging the default in 3.41-guide, with its remaining opt-out planned
-  for removal.
+(3.32-guide)
 
-Native code must not assume distinct UI and platform runners. Re-evaluate
-serialization, reentrancy, synchronous FFI, and callbacks that were designed around
-the old separation.
+Merge the UI and platform threads to call platform-thread-only native APIs directly through Dart FFI. In `windows/runner/main.cpp`, add this in `wWinMain` after creating the Dart project and before starting the engine.
 
-For historical Windows opt-in code, `project.set_ui_thread_policy(...)` belonged
-inside `wWinMain`. The macOS key belonged inside the `Info.plist` `<dict>`. These
-explicit opt-ins are unnecessary once merging is the platform default.
+```cpp
+project.set_ui_thread_policy(flutter::UIThreadPolicy::RunOnPlatformThread);
+```
 
-## Runtime and engine identity (3.32.0)
+On macOS, add this inside the top-level `<dict>` in `macos/Runner/Info.plist`.
 
-Application code can read Flutter version information at runtime for diagnostics.
-`PlatformDispatcher.instance.engineId` identifies a specific engine in multi-engine
-and add-to-app processes; log it when correlating engine-scoped state.
+```xml
+<key>FLTEnableMergedPlatformUIThread</key>
+<true/>
+```
 
-## Content-sized add-to-app views (3.41-guide)
+(3.35.0)
 
-Embedded Flutter views can derive their size from Flutter content rather than a
-fixed native-parent size.
+Windows, macOS, and Linux now run Dart on the platform thread by default. Desktop code can call platform-thread-only native APIs directly through Dart FFI with the default runner configuration. [Windows](https://github.com/flutter/flutter/pull/167472) · [macOS](https://github.com/flutter/flutter/pull/166536) · [Linux](https://github.com/flutter/flutter/pull/162671)
 
-- iOS: set `FlutterViewController.isAutoResizable` to true.
-- Android: enable content sizing in the manifest and give the relevant
-  `FlutterView` a wrap-content dimension.
+### Mandatory mobile thread merging
 
-The Flutter root receives unbounded constraints. Do not put a size-dependent
-`ListView` or `LayoutBuilder` at the top of the tree.
+(3.38-guide)
 
-## Experimental multi-window APIs
+iOS and Android remove the thread-merging opt-out. Dart execution and the platform thread now share the same thread on both mobile platforms. [Thread merging](https://www.youtube.com/watch?v=miW7vCmQwnw)
 
-Treat all APIs in this section as gated. Check the current channel and target
-implementation before use.
+### Content-sized add-to-app views
 
-### Window types and resizing
+(3.41-guide)
 
-The experimental surface grew from popup and tooltip windows plus cross-platform
-dialog windows and multi-window test APIs (3.41-guide) to separate Material dialog
-child windows and content-sized Linux popup/tooltip views (3.44-guide).
+Enable `isAutoResizable` on the iOS `FlutterViewController`. On Android, enable content sizing in the manifest and use wrap-content sizing on the `FlutterView` width or height. The root widget must accept unbounded constraints on each content-sized axis. [iOS setup](https://docs.flutter.dev/add-to-app/ios/add-flutter-screen#content-sized-views) · [Android setup](https://docs.flutter.dev/add-to-app/android/add-flutter-view#content-sized-views)
 
-Win32 support includes regular windows, a dialog-window archetype interface, and
-dynamic view resizing (3.38.0). A regular-window implementation on an unsupported
-platform throws instead of emulating the feature.
+### Runtime engine identity
 
-Windows can be created without decorations, and `Overlay.alwaysSizeToContent` can
-keep sizing a window from overlay content beyond the normal size-to-content path
-(3.44.0).
+(3.32.0)
 
-These windowing additions were main-channel-only and not intended for production
-when introduced. Feature-gate them and provide a supported fallback.
+Read `PlatformDispatcher.instance.engineId` from `dart:ui` to identify the engine running the current app instance in a multi-engine host.
 
-## Windows
+### Windows plugin task posting
 
-Applications can enumerate displays and inspect resolution, refresh rate, and
-physical size for monitor-aware placement (3.38-guide).
+(3.47)
 
-The embedder reports stylus pressure and rotation (3.44-guide). Test real hardware,
-including coordinate mapping and pressure/rotation ranges.
+Windows plugins can use `FlutterEngine::PostPlatformThreadTask` to coordinate background work with the platform thread.
 
-Tooling supports Visual Studio 2026, and an application can request a high-power GPU
-for demanding workloads (3.41.0).
+## Experimental windowing
 
-Beta and stable releases build Windows ARM engine artifacts (3.44.0). Confirm that
-native plugins and other bundled binaries also provide the required architecture.
+### Experimental desktop windowing capabilities
 
-## Linux
+(3.41-guide)
 
-The embedder supports software rendering, including
-`flutter run --enable-software-rendering` (3.35.0). Linux and Windows builds accept
-`--config-only` for configuration-only generation (3.38.0).
+The experimental desktop APIs add popup and tooltip windows, dialog windows on Linux, macOS, and Windows, and support for testing multi-window apps. [Multiple windows example](https://github.com/flutter/flutter/tree/master/examples/multiple_windows)
 
-Flutter tooling recognizes Linux `riscv64` (3.44.0). Dart can cross-compile Linux
-executables for ARM64 and later ARM32 and RISC-V, but application plugins and native
-assets must independently match the target architecture.
+(3.44-guide)
 
-## Native plugin and host checks
+With main-channel desktop windowing enabled, Material's `showDialog` opens a separate child window where supported. macOS supports popup windows, and Linux can size windows to their content. [Desktop windowing example](https://github.com/flutter/flutter/tree/master/examples/multiple_windows)
 
-- On Apple platforms, public embedder APIs are callable from Swift and
-  `FlutterPluginRegistrant` supports generated or custom registration (3.35.0).
-- `FlutterFragment` and `FlutterFragmentActivity` support Android predictive back
-  for fragment and add-to-app hosts (3.44.0).
-- iOS plugins can access other registered plugins (3.44.0).
-- SwiftPM integration does not support add-to-app hosts
-  (apple-platform-migrations); keep host dependency wiring separate.
+(3.47)
 
-## Desktop verification
+Linux and Windows now support popup windows, and the content-sizing API supports regular and dialog windows. Read `windowHandle` on a platform-specific controller to access the native `HWND`, `NSWindow`, or `GtkWindow`. [Linux popups](https://github.com/flutter/flutter/pull/185866) · [Windows popups](https://github.com/flutter/flutter/pull/184516)
 
-- Test UI/platform-thread assumptions under nested callbacks and synchronous FFI.
-- Exercise every experimental window archetype only on explicitly supported
-  platforms, and verify unsupported paths fail safely.
-- Test content-sized roots with unbounded constraints and changing intrinsic size.
-- Verify monitor enumeration, high-DPI scaling, stylus data, dialog parenting,
-  decoration, and overlay-driven sizing.
-- Build each architecture and inspect native plugin and asset binaries, not only the
-  Flutter engine artifact.
-- Exercise Linux software rendering and the configured Windows GPU preference.
+## Windows and Linux configuration
+
+### Windows display enumeration
+
+(3.38-guide)
+
+Flutter on Windows now exposes connected displays and their properties, including resolution, refresh rate, and physical size. Code that needs to place windows across monitors can use these details. [Windows display support](https://github.com/flutter/flutter/pull/164460)
+
+### Windows build toolchain
+
+(3.41.0)
+
+Flutter's Windows build tooling now recognizes Visual Studio 2026. [Visual Studio 2026 support](https://github.com/flutter/flutter/pull/177458)
+
+### Desktop build configuration only
+
+(3.38.0)
+
+Run `flutter build linux --config-only` or `flutter build windows --config-only` to generate the Flutter project build configuration as a separate step. [Desktop configuration flag](https://github.com/flutter/flutter/pull/172239)
+
+### Linux software rendering
+
+(3.35.0)
+
+The Linux embedder now supports software rendering. Use `flutter run -d linux --enable-software-rendering` to exercise that path. [Linux software renderer](https://github.com/flutter/flutter/pull/166307)
+
+### Windows and Linux flavors
+
+(3.47)
+
+Build with `flutter build windows --flavor staging` or `flutter build linux --flavor staging`. Use `flavors` on asset entries in `pubspec.yaml` to bundle them only for the selected flavors. [Desktop flavor changes](https://github.com/flutter/flutter/pull/187034) · [Tooling changes](https://github.com/flutter/flutter/pull/187029)
+
+```yaml
+flutter:
+  assets:
+    - path: assets/staging/logo.png
+      flavors:
+        - staging
+```
+
+## Stylus input
+
+### Windows and Linux stylus input
+
+(3.44-guide)
+
+Flutter apps on Windows can receive stylus input with pressure and rotation. [Windows pen input](https://github.com/flutter/flutter/pull/165323)
+
+(3.47)
+
+Flutter on Linux now reports stylus pressure and rotation. [Linux stylus support](https://github.com/flutter/flutter/pull/186831)

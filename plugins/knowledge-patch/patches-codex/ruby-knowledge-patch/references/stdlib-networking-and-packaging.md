@@ -1,112 +1,135 @@
 # Standard Library, Networking, and Packaging
 
-## Add package integrity data
+## Security updates
 
-`gem push` accepts `--attestation` for storing a Sigstore build-artifact
-signature (since 3.4.0). Bundler can write checksums into fresh lockfiles with
-the `lockfile_checksums` setting or add them to an existing lockfile:
+### Bundled `resolv` security update
 
-```sh
-bundle config set lockfile_checksums true
-bundle lock --add-checksums
-```
+From `ruby-ruby-news-current`.
 
-## Audit standard-library dependencies
+Upgrade the `resolv` gem bundled with Ruby to address CVE-2026-80212 and CVE-2026-80213.
 
-`Pathname` moves from a default gem to a core class, and `Set` moves from an
-autoloaded standard-library class to core (since 4.0.0).
+### Ruby 4.0 DNS timeout fix
 
-Set behavior also changes:
+From `ruby-ruby-news-current`.
 
-- `Set#inspect` renders as `Set[1, 2, 3]`.
-- Arguments to `Set#to_set` and `Enumerable#to_set` are deprecated.
-- `SortedSet` is no longer autoloaded; install and require the `sorted_set` gem
-  explicitly.
+Ruby 4.0.5 fixes CVE-2026-46727, a use-after-free in the pthread-based `getaddrinfo` timeout handler. Upgrade Ruby 4.0 installations to 4.0.5 or later.
 
-These libraries move from default gems to bundled gems:
+### Ruby 3.2 bundled `zlib` update
 
-- `ostruct`
-- `pstore`
-- `benchmark`
-- `logger`
-- `rdoc`
-- `win32ole`
-- `irb`
-- `reline`
-- `readline`
-- `fiddle`
+From `ruby-ruby-news-current`.
 
-Ruby 4.0.0 ships RubyGems 4.0.3 and Bundler 4.0.3.
+Ruby 3.2.11 includes an updated `zlib` gem that addresses CVE-2026-27820.
 
-The full CGI library is no longer a default gem. Only `cgi/escape` remains,
-providing escape/unescape, HTML, URI-component, and element helpers. Add the
-full CGI gem explicitly when other CGI facilities are required.
+### Default `json` gem security update
 
-## Set HTTP request metadata explicitly
+From `2026-11-ruby-release-notes`.
 
-Net::HTTP no longer automatically assigns
-`Content-Type: application/x-www-form-urlencoded` to requests merely because
-they have a body (since 4.0.0). Set that header explicitly when the body uses
-that encoding.
+Ruby 4.0.10 updates the default `json` gem from 2.18.0 to 2.18.3, which fixes CVE-2026-33210.
 
-## Validate URI parsing changes
+## Library loading and distribution
 
-The URI library defaults to an RFC 3986-compliant parser instead of the older
-RFC 2396 parser (since 3.4.0). Re-test edge-case URIs because validation and
-interpretation can change.
+### Standard library packaging
 
-## Control connection racing and timeouts
+Since 3.4.0.
 
-Happy Eyeballs v2 is enabled for `Socket.tcp` and `TCPSocket.new` (since
-3.4.0). Disable fast fallback globally with either setting:
+`abbrev`, `base64`, `bigdecimal`, `csv`, `drb`, `getoptlong`, `mutex_m`, `nkf`, `observer`, `resolv-replace`, `rinda`, and `syslog` move from default gems to bundled gems. Declare the gems your application uses in its Gemfile when running under Bundler.
 
-```sh
-RUBY_TCP_NO_FAST_FALLBACK=1 ruby app.rb
-```
+### Standard library gem dependencies
 
-```ruby
-Socket.tcp_fast_fallback = false
-```
+Since 4.0.0.
 
-Or disable it for one connection:
+`ostruct`, `pstore`, `benchmark`, `logger`, `rdoc`, `win32ole`, `irb`, `reline`, `readline`, and `fiddle` move from default gems to bundled gems. Add the ones your application uses to its Gemfile under Bundler. `win32-registry` is now a default gem.
 
-```ruby
-TCPSocket.new(host, port, fast_fallback: false)
-```
+### Core `Pathname` and `Set`
 
-`Socket.tcp` and `TCPSocket.new` accept `open_timeout:` for initial connection
-setup (since 4.0.0):
+Since 4.0.0.
 
-```ruby
-TCPSocket.new(host, port, open_timeout: 5)
-```
+`Pathname` and `Set` are available as core classes without a `require`. `Set#inspect` prints in the form `Set[1, 2, 3]`, and passing arguments to `Set#to_set` or `Enumerable#to_set` is deprecated.
 
-When the caller specifies a timeout, `TCPSocket.new` consistently raises
-`IO::TimeoutError`. An OS-level timeout may still raise
-`Errno::ETIMEDOUT`, and `Socket.tcp` retains additional cases that can raise
-`Errno::ETIMEDOUT`.
+### CGI and SortedSet loading
 
-## Update Unicode-sensitive behavior
+Since 4.0.0.
 
-String and regular-expression Unicode data is updated to Unicode 17.0.0,
-including Emoji 17.0 (since 4.0.0). Re-test classification, matching, and
-display code that depends on Unicode tables.
+Ruby drops the default `cgi` gem and ships `cgi/escape` for the escaping and unescaping helpers. To use `SortedSet`, install the `sorted_set` gem and explicitly `require "sorted_set"`. The old `set/sorted_set.rb` path and autoload are removed.
 
-## Refresh snapshots and diagnostic parsers
+### Windows SSPI library
 
-Formatting changes since 3.4.0 include:
+Since 3.4.0.
 
-- Backtrace method labels use single quotes and include a permanent class
-  name.
-- Extra `rescue` and `ensure` frames are omitted.
-- `Hash#inspect` renders symbol keys as `{user: 1}` and spaces other
-  associations as `{"user" => 1}`.
+`win32/sspi.rb` moved out of the Ruby repository to the `net-http-sspi` project.
 
-Later diagnostics (since 4.0.0) make wrong-arity `ArgumentError` output show
-both caller and callee snippets, and backtrace labels include the receiver
-class or module. Backtraces no longer expose `internal` frames; C-implemented
-methods are attributed like other Ruby source methods.
+### Default `strscan` activation
 
-These changes can affect snapshot tests and any parser that consumes formatted
-exceptions, backtraces, or inspected values.
+From `2026-11-ruby-release-notes`.
 
+`require "strscan"` activates the gem again, allowing a newer installed version to be selected and avoiding a second load.
+
+### Gem attestations and lockfile checksums
+
+Since 3.4.0.
+
+`gem push` accepts `--attestation` to store a build artifact signature with Sigstore. `bundle config set lockfile_checksums true` adds checksums to new lockfiles, and `bundle lock --add-checksums` adds them to an existing lockfile.
+
+### Release tarball compatibility
+
+From `2026-11-ruby-release-notes`.
+
+Ruby 4.0.10 fixes a POSIX compatibility issue in the release tarballs, affecting installation and packaging tools that read them.
+
+## Networking and URI parsing
+
+### TCP fast fallback
+
+Since 3.4.0.
+
+`Socket.tcp`, `TCPSocket.new`, and `TCPSocket.open` use Happy Eyeballs v2 by default to race IPv6 and IPv4 connection attempts. Disable it for one call with `fast_fallback: false`, or process-wide with `Socket.tcp_fast_fallback = false` or `RUBY_TCP_NO_FAST_FALLBACK=1`.
+
+### Local TCP binding with fast fallback
+
+From `2026-11-ruby-release-notes`.
+
+Specifying a local port disables TCP fast fallback. Ruby 4.0.10 also fixes an IPv4 local bind address on the fast-fallback path when a local port is omitted.
+
+### TCP open deadlines
+
+Since 4.0.0.
+
+`Socket.tcp` and `TCPSocket.new` accept `open_timeout:` for the initial connection. `TCPSocket.new` raises `IO::TimeoutError` when the caller's timeout expires. OS-level timeouts and some `Socket.tcp` timeout paths can raise `Errno::ETIMEDOUT`.
+
+### Socket resolution error codes
+
+Since 3.4.0.
+
+`Socket::ResolutionError#error_code` exposes the code for a name-resolution failure.
+
+### Net::HTTP request content type
+
+Since 4.0.0.
+
+`Net::HTTP` removes the automatic `application/x-www-form-urlencoded` fallback for requests with a body. Set the `Content-Type` header explicitly if the server expects one.
+
+### URI parser default
+
+Since 3.4.0.
+
+`URI` now parses with its RFC 3986 parser by default, changing behavior for code that depended on RFC 2396 parsing.
+
+## Temporary files, time formatting, and timeouts
+
+### Anonymous temporary files
+
+Since 3.4.0.
+
+Use `Tempfile.create(anonymous: true)` when only an open file handle is needed. Ruby removes the temporary file's directory entry immediately, so the caller can use the handle without later cleaning up a pathname.
+
+### Time formatting and Windows zone names
+
+Since 3.4.0.
+
+`Time#xmlschema` and its `#iso8601` alias are available without `require "time"`. On Windows, `Time#zone` returns non-ASCII system timezone names in UTF-8.
+
+### Negative timeouts
+
+Since 3.4.0.
+
+`Timeout.timeout` rejects negative durations.

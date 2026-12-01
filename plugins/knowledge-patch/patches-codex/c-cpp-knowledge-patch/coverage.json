@@ -2,9 +2,9 @@
   "patch": "c-cpp-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T00:34:31Z",
+  "built_at": "2026-12-01T01:33:02Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "clang-20.1": {
@@ -12,12 +12,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "gcc-15.1-porting": {
+    "gcc-15.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "gcc-15.1": {
+    "gcc-15.1-porting": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -32,18 +32,13 @@
       "codex": "gaps",
       "build": "included"
     },
-    "gcc-16.1-porting": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "gcc-16.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "standards-status": {
-      "kind": "unversioned",
+    "gcc-16.1-porting": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
@@ -51,6 +46,41 @@
       "kind": "versioned",
       "codex": "fully-known",
       "build": "omitted"
+    },
+    "c-and-c-clang-c-status-current": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "c-and-c-clang-cxx-status-current": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "c-and-c-clang-release-notes-current": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "c-and-c-gcc-release-changes-current": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "standards-status": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-07-clang-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-llvm-clang-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
   "retire_candidates": [

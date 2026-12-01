@@ -1,22 +1,255 @@
 # Processes, security, and diagnostics
 
-Use this reference for frame and process lifecycle, privileged renderer
-operations, package integrity, and failure diagnostics.
+## Permission decisions and requesting frames
 
-## Renderer and frame diagnostics
+### Permission checks without a WebContents
 
-### Collect a JavaScript stack from an unresponsive renderer
+*breaking-changes-part-001.*
 
-Electron 34.0.0 adds `WebFrameMain.collectJavaScriptCallStack()`. It can collect
-a JavaScript stack from a hung renderer, including from `webContents.mainFrame`
-inside an `unresponsive` event handler.
+Since Electron 13, the first argument to a `session.setPermissionCheckHandler()` callback can be `null`. Use the callback's `requestingOrigin` and, when needed, the `embeddingOrigin` or `securityOrigin` in the details object to make permission decisions.
 
-Two opt-ins are required:
+### Device permission origins and subframes
 
-1. Enable the `DocumentPolicyIncludeJSCallStacksInCrashReports` feature before
-   application readiness.
-2. Serve the renderer with
-   `Document-Policy: include-js-call-stacks-in-crash-reports`.
+*breaking-changes-part-001.*
+
+In Electron 20, the `session.setDevicePermissionHandler()` callback receives the requesting `origin` in the details object in place of a `WebFrameMain`. Base device permission decisions on that origin.
+
+*2026-09-electron-release-notes.*
+
+In Electron 42.11.3, 43.7.0, and 44.3.0, `session.setPermissionCheckHandler()` receives the subframe's requesting origin and the owning `WebContents` for `hid` and `usb` checks.
+
+### Paste permission and frame attribution
+
+*Electron 35.0.0.*
+
+Permission handling now applies to `document.execCommand('paste')`. This is also available in 34.1.0.
+
+*2026-09-electron-release-notes.*
+
+Electron 42.11.3, 43.7.0, and 44.3.0 attribute pending `openExternal` requests to the original frame's origin even if the frame has gone away. `pointerLock` and `keyboardLock` report the requesting frame, and `document.execCommand('paste')` requires user activation in the calling frame. A follow-up in 42.11.9, 43.7.6, and 44.5.0 corrects attribution for additional `pointerLock` requests from iframes.
+
+### Display capture permissions
+
+*2026-10-electron-release-notes-1.*
+
+In Electron 45, screen, window, and tab capture requests arrive at `session.setPermissionRequestHandler()` as `display-capture`. Update handlers that only allow `media` to handle `display-capture` for permitted screen sharing.
+
+### File System API grant lifecycle
+
+*Electron 39.0.0.*
+
+File System API grant status can now persist within a session. This support is also available in updates to Electron 37 and 38.
+
+*2026-09-electron-release-notes.*
+
+In Electron 42.11.3, 43.7.0, and 44.3.0, permission requests and the `file-system-access-restricted` event use the requesting document. Grants reset when the origin's last page closes, and in-memory sessions support write access.
+
+### Webview popup policy for modifier-clicks
+
+*2026-09-electron-release-notes.*
+
+In Electron 42.11.3, 43.7.0, and 44.3.0, modifier-clicks that open a new window require `allowpopups` on the `<webview>`. Allowed popup navigations use the clicking document as the initiator.
+
+## Sandboxing, Node integration, and the context bridge
+
+### Opened-window sandbox inheritance and boundaries
+
+*41.10.5-43.4.1.*
+
+In Electron 41.10.6, 42.9.2, and 43.4.1, a window opened by a sandboxed top-level frame inherits the opener's sandbox restrictions.
+
+*2026-10-electron-release-notes-1.*
+
+In Electron 45, a `window.open()` child with a different sandbox setting runs in its own renderer process and loses its opener relationship. To preserve that relationship when the opener is deliberately unsandboxed, set `overrideBrowserWindowOptions.webPreferences.sandbox: false` in its `setWindowOpenHandler()` result.
+
+### Worker Node.js integration inheritance and subframes
+
+*41.10.5-43.4.1.*
+
+In Electron 41.10.6, 42.9.2, and 43.4.1, `<webview>` guests and windows created by `window.open()` inherit `nodeIntegrationInWorker` from the embedder. The embedder's preference now also governs Node.js integration in workers in those guests and windows.
+
+*2026-09-electron-release-notes.*
+
+In Electron 42.11.3, 43.7.0, and 44.3.0, `nodeIntegrationInWorker` applies only if the creating frame itself has Node.js integration. Subframes that need to create Node-enabled workers also require `nodeIntegrationInSubFrames`.
+
+### Context bridge getter exceptions
+
+*2026-09-electron-release-notes.*
+
+In Electron 43.5.1 and 44.1.1, a property getter that throws while an object crosses `contextBridge` propagates its exception to the caller. Catch it around the bridge call if the getter can fail.
+
+### Browser-side activation for injected scripts
+
+*2026-10-electron-release-notes-1.*
+
+In Electron 45, `webContents.executeJavaScript(code, true)` grants browser-side user activation, allowing injected code to call APIs that check for that activation.
+
+## Frame identity and lifecycle
+
+### Frame references in event callbacks
+
+*breaking-changes-part-001.*
+
+Since Electron 33, read frame-valued properties such as `event.senderFrame` synchronously at the start of the listener. Reading the property after an `await` can return `null` if the sender navigated cross-origin.
+
+### Frame unloading and destruction
+
+*Electron 34.0.0.*
+
+Use `WebFrameMain.detached` to detect a frame that is unloading and `WebFrameMain.isDestroyed()` to check for destruction. During unload, `webFrameMain.fromId(processId, frameId)` no longer returns a frame that belongs to a different process or routing ID.
+
+### Frame tokens
+
+*Electron 38.0.0.*
+
+Replace renderer-side `webFrame.routingId` and `webFrame.findFrameByRoutingId(routingId)` with `webFrame.frameToken` and `webFrame.findFrameByToken(frameToken)`. In the main process, call `webFrameMain.fromFrameToken(processId, frameToken)` to look up the corresponding `WebFrameMain`.
+
+### Isolated world discovery
+
+*2026-10-electron-release-notes-1.*
+
+In Electron 45, use `webFrame.getIsolatedWorlds()` to discover existing isolated worlds and listen for `isolated-world-created` to discover new ones.
+
+## Authentication, certificates, and encrypted storage
+
+### Client certificates for non-window requests
+
+*breaking-changes-part-001.*
+
+In Electron 44, the `app` event `select-client-certificate` also handles `net` requests and utility processes started with `respondToAuthRequestsFromMainProcess: true`, with `webContents` set to `null`. Electron now uses the first matching platform certificate by default, so call `event.preventDefault()` and then `callback()` with no argument to continue without a certificate.
+
+```js
+const { app } = require('electron')
+
+app.on('select-client-certificate', (event, webContents, _url, _certificates, callback) => {
+  if (webContents === null) {
+    event.preventDefault()
+    callback()
+  }
+})
+```
+
+### Utility-process login challenges
+
+*breaking-changes-part-001.*
+
+In Electron 33, utility processes created with `respondToAuthRequestsFromMainProcess: true` can trigger the `app` event `login` with a `null` `webContents` argument. Check it before accessing window-specific state.
+
+### WebSocket authentication
+
+*Electron 41.0.0.*
+
+Handle WebSocket authentication challenges in the `webContents` `login` event. This is also available in Electron 39 and 40 updates.
+
+### WebAuthn platform authenticators on macOS
+
+*Electron 42.0.0.*
+
+On macOS, supply your app's keychain access group to `app.configureWebAuthn({ touchID: { keychainAccessGroup } })` to enable Touch ID as a WebAuthn platform authenticator. The session emits `select-webauthn-account` for discoverable-credential selection. This is also available in Electron 41 updates.
+
+*2026-10-electron-release-notes-1.*
+
+Electron 45 extends `app.configureWebAuthn()` on macOS to enable iCloud Keychain passkeys. Once enabled, `navigator.credentials.create()` and `navigator.credentials.get()` show the native passkey UI. [WebAuthn change](https://github.com/electron/electron/pull/51563)
+
+### macOS geolocation switch
+
+*Electron 41.0.0.*
+
+Launch a macOS app with `--disable-geolocation` to disable location services for that app.
+
+### TLS trust for revoked RSA intermediates
+
+*2026-11-electron-release-notes.*
+
+Electron 44.11.2 and 45.3.1 reject certificate chains through the revoked RSA intermediates identified in the trust change. Serve a chain through a trusted intermediate if your endpoint uses an affected certificate. [Certificate trust change](https://github.com/electron/electron/pull/55743)
+
+### Asynchronous safe storage and synchronous API deprecation
+
+*Electron 42.0.0.*
+
+Use the new asynchronous `safeStorage` APIs to access additional storage backends.
+
+*2026-10-electron-release-notes-1.*
+
+Electron 45 deprecates `safeStorage.isEncryptionAvailable()`, `encryptString()`, and `decryptString()` ahead of their removal in 46. Use `isAsyncEncryptionAvailable()`, `encryptStringAsync()`, and `decryptStringAsync()` from the same module, including `decryptStringAsync()` for existing ciphertext.
+
+## Utility processes and child processes
+
+### Utility process unhandled rejections
+
+*Electron 37.0.0.*
+
+An unhandled rejection now emits a warning and leaves the utility process running. Restore exit-on-rejection behavior in the utility process with an `unhandledRejection` handler.
+
+```js
+process.on('unhandledRejection', () => {
+  process.exit(1);
+});
+```
+
+### Utility-process exit, output, and messages
+
+*Electron 37.0.0.*
+
+`process.exit()` now terminates a utility process synchronously. Pending output from calls such as `console.log()` can be lost at exit.
+
+*2026-09-electron-release-notes.*
+
+Electron 42.11.9, 43.7.6, and 44.5.0 deliver piped `stdout` and `stderr` data already written by a utility process immediately before it exits.
+
+*2026-10-electron-release-notes-1.*
+
+Electron 42.11.15, 43.8.0, 44.8.0, and 45.0.0 deliver messages sent with `process.parentPort.postMessage()` just before a utility process exits. Electron 43.8.4, 44.10.0, and 45.1.0 emit the utility process `exit` event when the app quits during its launch.
+
+### Utility-process fatal error reports
+
+*Electron 34.0.0.*
+
+Listen for `error` on the utility process to receive diagnostics for V8 fatal errors.
+
+### Child-process memory eviction
+
+*Electron 40.0.0.*
+
+Child-process exit handling can now receive `'memory-eviction'` as the exit reason.
+
+### Child-process launch errors
+
+*2026-09-electron-release-notes.*
+
+Electron 44.5.0 adds `details.systemErrorCode` to the `app` event `child-process-gone` for launch failures. Read it alongside `details.reason` when logging a failed launch.
+
+### macOS utility process TCC disclaiming
+
+*Electron 41.0.0.*
+
+Enable TCC disclaiming for a macOS utility process with the `disclaim: true` option to `utilityProcess.fork()`. This is also available in Electron 39 and 40 updates.
+
+### macOS child_process.fork and the RunAsNode fuse
+
+*2026-09-electron-release-notes.*
+
+In Electron 44.4.0, `child_process.fork()` throws on macOS if the RunAsNode fuse is disabled. Check this combination in packaged apps that launch Node children.
+
+### Utility-process network sessions
+
+*Electron 43.0.0.*
+
+`net.request()` can now use Electron sessions from a utility process.
+
+### Local Prompt API provider
+
+*2026-10-electron-release-notes-1.*
+
+Electron 45 lets apps implement the Prompt API through the `localAIHandler` module in a utility process. [Local AI handler change](https://github.com/electron/electron/pull/50659)
+
+## Crash reports, tracing, and debugging
+
+### JavaScript stacks from hung renderers
+
+*Electron 34.0.0.*
+
+Call `webContents.mainFrame.collectJavaScriptCallStack()` when the renderer emits `unresponsive` to diagnose long-running JavaScript. Enable the Chromium feature at startup and serve the target document with the `Document-Policy: include-js-call-stacks-in-crash-reports` response header.
 
 ```js
 const { app } = require('electron');
@@ -26,169 +259,114 @@ app.commandLine.appendSwitch(
   'DocumentPolicyIncludeJSCallStacksInCrashReports',
 );
 
-app.on('web-contents-created', (_event, webContents) => {
-  webContents.on('unresponsive', async () => {
-    console.log(await webContents.mainFrame.collectJavaScriptCallStack());
+app.on('web-contents-created', (_, contents) => {
+  contents.on('unresponsive', async () => {
+    const stack = await contents.mainFrame.collectJavaScriptCallStack();
+    console.log(stack);
   });
 });
 ```
 
-### WebFrameMain lifecycle state
+### Renderer out-of-memory diagnostics
 
-In Electron 34.0.0, `WebFrameMain.detached` indicates that a frame is unloading,
-while `WebFrameMain.isDestroyed()` indicates that destruction has completed.
-During unloading, `webFrameMain.fromId(processId, frameId)` no longer returns a
-frame that does not match the requested identifiers.
+*Electron 42.0.0.*
 
-### Frame token migration
+Electron can now capture JavaScript stack traces when a renderer runs out of memory.
 
-Electron 38.0.0 deprecates `webFrame.routingId` and
-`webFrame.findFrameByRoutingId(routingId)`. Use `webFrame.frameToken` and
-`webFrame.findFrameByToken(frameToken)`. Resolve a renderer token in the main
-process with `webFrameMain.fromFrameToken(processId, frameToken)`.
+### Console message event
 
-### Console-message payload
+*Electron 35.0.0.*
 
-Electron 35.0.0 deprecates the positional `level`, `message`, `line`, and
-`sourceId` arguments for the `WebContents` `console-message` event. Read the
-values from the event object; `line` becomes `lineNumber`, `frame` is included,
-and `level` is one of `info`, `warning`, `error`, or `debug`.
+Read console details from the `console-message` event object, including the originating `frame` and `lineNumber`. The `level` field is now a string with values `info`, `warning`, `error`, and `debug`.
 
 ```js
-webContents.on(
-  'console-message',
-  ({ level, message, lineNumber, sourceId, frame }) => {},
-);
-```
-
-### Heap and renderer OOM diagnostics
-
-Electron 42.0.0 allows `contentTracing` to collect heap profiles. Renderer
-out-of-memory diagnostics can also capture a JavaScript stack trace.
-
-### Long-animation-frame attribution
-
-Electron 41.0.0 can attribute scripts in `long-animation-frame` entries when
-the `AlwaysLogLOAFURL` feature is enabled. The same feature is supported in
-Electron 39 and 40.
-
-```js
-app.commandLine.appendSwitch('enable-features', 'AlwaysLogLOAFURL');
-```
-
-## Utility and child processes
-
-### Fatal V8 errors
-
-Utility processes expose an `error` event in Electron 34.0.0. Listen for it to
-capture diagnostic reports when V8 encounters a fatal error.
-
-### Unhandled promise rejections
-
-Starting in Electron 37.0.0, an unhandled promise rejection in a utility process
-emits an error warning instead of crashing the process. Applications that need
-the former fail-fast behavior must terminate explicitly:
-
-```js
-process.on('unhandledRejection', () => {
-  process.exit(1);
+webContents.on('console-message', ({ level, message, lineNumber, sourceId, frame }) => {
+  console.log(level, message, lineNumber, sourceId, frame);
 });
 ```
 
-### Synchronous exit
+### Plugin crash event removed
 
-`process.exit()` in a utility process terminates synchronously starting in
-Electron 37.0.0, matching Node.js. Pending output, including a preceding
-`console.log()`, might not be flushed.
+*Electron 38.0.0.*
 
-### Memory-eviction exit reason
+`webContents` no longer emits `plugin-crashed`.
 
-Electron 40.0.0 child-process exit details can report `memory-eviction` as the
-reason. Any exhaustive exit-reason handling must recognize the new value.
+### Long animation frame script attribution
 
-### Electron sessions in utility-process requests
+*Electron 41.0.0.*
 
-In Electron 43.0.0, requests made through the `net` module from a utility
-process can use an Electron session.
+Launch with `--enable-features=AlwaysLogLOAFURL` to enable script attribution for `long-animation-frame` entries. This is also available in Electron 39 and 40 updates.
 
-### macOS TCC disclaiming
+### Heap profiling in traces
 
-The `utilityProcess` API accepts a `disclaim` option for macOS TCC disclaiming in
-Electron 41.0.0. It is also available in Electron 39 and 40.
+*Electron 42.0.0.*
 
-## Renderer boundaries
+`contentTracing` now supports heap profiling, including in Electron 41 updates.
 
-### Execute in the main world over the context bridge
+*2026-10-electron-release-notes-1.*
 
-Electron 35.0.0 adds the experimental
-`contextBridge.executeInMainWorld(executionScript)` API for evaluating
-JavaScript in the renderer's main world across the context bridge. Treat the
-script and returned data as part of a deliberately narrow bridge surface.
+Electron 45 removes `contentTracing.enableHeapProfiling()`. Pass `nativeHeapProfiling` to `contentTracing.startRecording()` to profile the native heap for the duration of a trace and read the output as Perfetto protobuf.
 
-### Clipboard migration
+### Linux child-process crash reports
 
-Electron 40.0.0 deprecates direct use of Electron's `clipboard` API in renderer
-processes. Electron 44 removes the module from renderers. Use
-`navigator.clipboard` for ordinary access, or expose only required privileged
-operations from a preload:
+*breaking-changes-part-001.*
 
-```js
-const { clipboard, contextBridge } = require('electron');
+From Electron 16, starting the crash reporter on Linux automatically covers child processes. Remove `process.crashReporter.start()` calls in Node child processes to avoid starting an extra reporter.
 
-contextBridge.exposeInMainWorld('clipboardAPI', {
-  readText: () => clipboard.readText(),
-});
-```
+### Windows Error Reporting helper
 
-Electron 35.0.0 permission handling also covers
-`document.executeCommand('paste')`. Do not assume the legacy command bypasses
-permission policy.
+*2026-10-electron-release-notes-1.*
 
-### New-window security preference inheritance
+Electron 45 includes `electron_wer.dll` so `crashReporter` can capture `__fastfail` and other crashes that bypass the in-process handler. When packaging a renamed executable such as `MyApp.exe`, ship the helper next to it as `MyApp_wer.dll`.
 
-Corrected releases in the 41.10.5-43.4.1 batch tighten inheritance:
+### Saving files in DevTools
 
-- Electron 41.10.6, 42.9.2, and 43.4.1 make windows opened by a sandboxed
-  top-level frame inherit the opener's sandbox restrictions.
-- `<webview>` and `window.open()` inherit `nodeIntegrationInWorker` from their
-  embedder, consistent with the other Node and sandbox preferences.
+*2026-10-electron-release-notes-2.*
 
-Do not design a child window around relaxing its opener's security settings.
+In Electron 44.10.1 and 45.2.0, DevTools **Save** reuses the chosen file and **Save As** prompts for a destination. On Linux, canceling the save dialog preserves the unsaved state.
 
-## Packaged application integrity
+## Runtime switches, memory, and wake locks
 
-### Stable ASAR integrity
+### Command-line case handling
 
-ASAR integrity is stable in Electron 39.0.0. When enabled, Electron checks the
-packaged `app.asar` against its build-time hash and forcefully terminates the
-application when the hash is missing or mismatched. Electron Packager 19
-separately enables ASAR packaging by default.
+*Electron 36.0.0.*
 
-### macOS ASAR integrity digest
+`app.commandLine` lowercases switches and arguments. Read app-specific arguments from `process.argv` to preserve their original case. Switches added through `app.commandLine` stay in the main process.
 
-Electron 41.0.0 macOS applications can embed a digest of their ASAR Integrity
-metadata so that the integrity information itself is validated at launch. With
-`@electron/asar` 4.1.0 or later, enable the digest and then re-sign the app:
+### Disable Node's global navigator
 
-```bash
-asar integrity-digest on /path/to/YourApp.app
-```
+*Electron 37.0.0.*
 
-## Runtime safety controls
+Electron accepts the Node flag `--no-experimental-global-navigator` to disable Node's global `navigator`.
 
-### Asynchronous safe storage
+### Node inspector network options
 
-Electron 42.0.0 adds asynchronous `safeStorage` functionality, enabling several
-additional storage backends. Use the asynchronous path when selecting one of
-those backends rather than assuming the synchronous API can reach it.
+*Electron 37.0.0.*
 
-### WebAssembly trap handlers
+Electron accepts the Node option `--experimental-network-inspection` to enable network inspection in the Node inspector.
 
-Electron 42.0.0 can enable WebAssembly trap-handler support with the
-`WasmTrapHandlers` fuse. Treat fuse configuration as part of the packaged
-application's security and compatibility profile.
+*Electron 43.0.0.*
 
-### Removed plugin crash event
+Electron now accepts the Node.js flag `--experimental-inspector-network-resource` for inspecting network resources.
 
-Electron 38.0.0 removes the `webContents` `plugin-crashed` event. Remove event
-listeners and do not depend on it for crash reporting.
+### Node.js TypeScript transformation
+
+*Electron 41.0.0.*
+
+Electron accepts the Node.js `--experimental-transform-types` flag to transform TypeScript constructs that require JavaScript output.
+
+### System memory fields
+
+*Electron 38.0.0.*
+
+On macOS, `process.getSystemMemoryInfo()` now returns `fileBacked` and `purgeable` fields.
+
+*2026-10-electron-release-notes-1.*
+
+`process.getSystemMemoryInfo().available` exposes Linux's `MemAvailable` from `/proc/meminfo`. The field is also backported to the 42, 43, and 44 series.
+
+### Renderer wake locks
+
+*2026-10-electron-release-notes-1.*
+
+In Electron 45, set `webPreferences.disableWakeLocks: true` to disable wake locks for a renderer.

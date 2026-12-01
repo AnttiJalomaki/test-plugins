@@ -1,56 +1,112 @@
 # CLI, Reports, Events, and Metrics
 
-## Offline Policy Evaluation
+## Legacy CLI policy removal
 
-The CLI can evaluate `ValidatingPolicy` and `ImageValidatingPolicy` against
-Kubernetes resources or arbitrary JSON payloads, including a Dockerfile
-represented as JSON (since 1.14.0). `MutatingPolicy` also supports offline
-mutation (since 1.15.0).
+(2026-11-kyverno-kyverno-release-notes)
 
-Kyverno 1.18.0 broadens `kyverno apply` and `kyverno test` support to:
+The CLI removes legacy policy execution and authoring. Migrate legacy policy manifests to CEL policies before passing them to `kyverno apply` or `kyverno test`.
 
-- cleanup policies;
-- HTTP authorization policies;
-- Envoy authorization policies;
-- `mutateExisting` rules in `MutatingPolicy`.
+## JSON scan removal
 
-The `--exceptions-with-policies` option supports test workflows that evaluate
-policy exceptions together with their referenced policies.
+(2026-11-kyverno-kyverno-release-notes)
 
-Offline execution cannot silently reproduce every cluster dependency. Supply
-the context required for live Kubernetes reads, cached global context, HTTP
-calls, registry metadata, and dynamic certificates, or make the resulting
-limitation explicit in the test.
+The `json scan` command and test API support for `kyverno-json` are removed.
 
-## Report API Group
+## CLI policy evaluation
 
-Kyverno generates `PolicyReport` resources in the `openreports.io` API group
-starting in 1.15.0. Use compatible Reports Server and Policy Reporter releases,
-and update custom integrations that read the legacy `wgpolicyk8s.io` group.
-That legacy group is planned for deprecation.
+(1.14.0)
 
-Results produced by CEL policy types identify the producing type, such as
-`source: KyvernoImageValidatingPolicy`. Results also link to evaluated
-resources with owner references.
+The CLI supports `ValidatingPolicy` and `ImageValidatingPolicy`. A `ValidatingPolicy` can evaluate arbitrary JSON as `object`, such as the stages and commands of a parsed Dockerfile in CI.
 
-## Exception Results
+## CLI policy coverage
 
-By default, a matching CEL `PolicyException` records `skip`. Since 1.16.0,
-`PolicyException.spec.reportResult` can change that outcome to `pass`:
+(1.18.0)
 
-```yaml
-spec:
-  reportResult: pass
+`kyverno apply` and `kyverno test` now cover cleanup policies, HTTP and Envoy authorization policies, and `mutateExisting` rules in `MutatingPolicy`. The CLI also adds `--exceptions-with-policies` for supplying exceptions alongside policies.
+
+## Namespaced validation in the CLI
+
+(2026-10-kyverno-kyverno-release-notes)
+
+The CLI now resolves the match constraints of `NamespacedValidatingPolicy` when evaluating policies locally.
+
+## Live namespace lookup in the CLI
+
+(2026-11-kyverno-kyverno-release-notes)
+
+With `--cluster`, the CLI's CEL engines resolve Namespace objects from the live cluster.
+
+## Skipped generation in CLI tests
+
+(2026-10-kyverno-kyverno-release-notes)
+
+`kyverno test` now retains `skip` results from `GeneratingPolicy` evaluations, so test expectations can assert them.
+
+## OCI policy bundles
+
+(2026-11-kyverno-kyverno-release-notes)
+
+Package CEL policies in OCI bundles for `kyverno apply` and `kyverno test`. Use `kyverno oci validate` for CEL-aware bundle validation, `kyverno oci inspect` to examine a bundle, and `kyverno oci resolve` to resolve its policy sets, which are named in the bundle descriptor.
+
+## JSON document mutation
+
+(2026-11-kyverno-kyverno-release-notes)
+
+Use `MutatingPolicy` in JSON mode to patch arbitrary JSON documents.
+
+## Apply output destinations
+
+(2026-11-kyverno-kyverno-release-notes)
+
+Use `--output-file` or `--output-dir` to choose where `kyverno apply` writes mutated manifests.
+
+```bash
+kyverno apply mutate.yaml --resource deployment.yaml --output-file patched.yaml
 ```
 
-Choose based on how report consumers interpret exemptions; this setting changes
-the recorded outcome, not whether the exception matches.
+## Machine-readable version output
 
-## Suppress Reports Without Disabling Enforcement
+(2026-11-kyverno-kyverno-release-notes)
 
-Since 1.16.0, adding the `reports.kyverno.io/disabled` label with any value
-suppresses both ephemeral reports and persisted `PolicyReport` output. It does
-not disable policy enforcement.
+`kyverno version` supports JSON and YAML output for scripts.
+
+## Decision traces
+
+(2026-11-kyverno-kyverno-release-notes)
+
+Use the CLI's `--explain` flag to inspect policy decisions. The admission controller can log decision traces when tracing is enabled.
+
+## Reports for validation, image validation, and mutation
+
+(1.14.0)
+
+`ValidatingPolicy` and `ImageValidatingPolicy` emit `PolicyReport` results. For image validation, filter on `results[].source: KyvernoImageValidatingPolicy` and use the report's `scope` or owner references to identify the evaluated resource.
+
+(1.15.0-update-2)
+
+`MutatingPolicy` supports reporting through the Policy WG Reports API.
+
+## OpenReports consumers and CLI output
+
+(1.15.0)
+
+Policy reporting supports the `openreports.io` API group, including in Reports Server and Policy Reporter. Point report consumers at the new group when adopting it, since `wgpolicyk8s.io` is slated for deprecation.
+
+(2026-11-kyverno-kyverno-release-notes)
+
+The CLI emits namespaced OpenReports resources with `kind: Report`. Update scripts that filter the CLI's report output by kind.
+
+## Report result filtering
+
+(1.17.0)
+
+Use the `--allowedResults` flag to select which outcomes Kyverno stores in policy reports, such as storing only failures.
+
+## Per-policy report suppression
+
+(1.16.0)
+
+Add the `reports.kyverno.io/disabled` label to a `ClusterPolicy`, CEL policy, `ValidatingAdmissionPolicy`, or `MutatingAdmissionPolicy` to suppress ephemeral reports and PolicyReports independently of enforcement. Any label value works, and removing the label resumes reporting.
 
 ```yaml
 metadata:
@@ -58,52 +114,45 @@ metadata:
     reports.kyverno.io/disabled: "true"
 ```
 
-The label applies to `ClusterPolicy`, the CEL policy kinds,
-`ValidatingAdmissionPolicy`, and `MutatingAdmissionPolicy`. Remove it to resume
-reporting.
+## Circuit breaker for background-scan reports
 
-## Store Only Selected Results
+(2026-09-kyverno-kyverno-release-notes)
 
-The `--allowedResults` flag, added in 1.17.0, limits which policy outcomes
-Kyverno stores in reports. For example, selecting only `Fail` avoids persisting
-other result classes and can reduce etcd load in large clusters.
+The ephemeral reports circuit breaker now monitors reports produced by background scans.
 
-Treat stored-report filtering separately from enforcement, Event generation,
-and metrics. Verify every report consumer tolerates absent result classes.
+## Policy Events and success-action filtering
 
-## Kubernetes Events
+(1.16.0)
 
-CEL policies emit Events for passes, violations, evaluation errors, and
-compile/load failures as of 1.16.0. Event context includes the policy or rule,
-resource, user, and execution mode.
+CEL policies emit Kubernetes Events for passes, violations, evaluation errors, and compile or load issues. Use `kubectl get events` to inspect the policy and resource context.
 
-Kyverno 1.18.0 adds the `successEventActions` ConfigMap parameter. Use it to
-control which successful policy Events Kyverno emits, reducing noise in large
-clusters without suppressing failure reporting.
+(1.18.0)
 
-## CEL Policy Metrics
+Set `successEventActions` in the ConfigMap to select which policy success actions emit Kubernetes Events.
 
-Kyverno 1.16.0 exposes execution-duration histograms for CEL policies:
+## Execution metrics and result filters
 
-```text
-kyverno_validating_policy_execution_duration_seconds_{count,sum,bucket}
-kyverno_mutating_policy_execution_duration_seconds_{count,sum,bucket}
-kyverno_generating_policy_execution_duration_seconds_{count,sum,bucket}
+(1.16.0)
+
+Collect Prometheus histogram series ending in `_bucket`, `_sum`, and `_count` for these policy execution metrics:
+
+- `kyverno_validating_policy_execution_duration_seconds`
+- `kyverno_mutating_policy_execution_duration_seconds`
+- `kyverno_generating_policy_execution_duration_seconds`
+- `kyverno_image_validating_policy_execution_duration_seconds`
+
+Filter by labels including `policy_name`, `policy_background_mode`, `resource_kind`, `resource_namespace`, `resource_request_operation`, and `result`, and use `execution_cause` to distinguish `admission_request` from `background_scan`. The validating-policy histogram also has `policy_validation_mode` (`enforce` or `audit`).
+
+(1.16.0-update-2)
+
+The validating-policy execution histogram uses uppercase `PASS` and `FAIL` for its `result` label. Query the histogram's `_count` series to measure failed policy evaluations per second over the last five minutes.
+
+```promql
+rate(kyverno_validating_policy_execution_duration_seconds_count{result="FAIL"}[5m])
 ```
 
-Image-validating policies have a corresponding execution-duration histogram.
-Labels cover the policy, background mode, resource kind and namespace, request
-operation, admission versus background execution, and result. Validating
-metrics additionally identify enforce versus audit mode.
+## TLS for metrics
 
-Keep metric-label cardinality in mind when building dashboards and alerts,
-especially across many namespaces and resource kinds.
+(1.18.0)
 
-## Admission Scaling and Metrics TLS
-
-In 1.18.0, the admission controller can use memory-based HPA autoscaling. The
-`/metrics` endpoint also supports TLS.
-
-When enabling metrics TLS, update scrape endpoints, trust material, and
-certificate rotation. When enabling memory-based autoscaling, set resource
-requests and HPA targets together so utilization has a meaningful denominator.
+The `/metrics` endpoint supports TLS for HTTPS scraping.

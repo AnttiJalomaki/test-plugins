@@ -1,51 +1,77 @@
 # Web and mobile payments
 
-## Consolidated card tokenization
+## Secure contexts
 
-In Beta, `Card.tokenize()` supports a consolidated flow for payment processing,
-buyer verification, and storing, charging, or both charging and storing a card
-on file.
+Starting October 1, 2025, the Web Payments SDK requires a secure context for every
+integration. Serve checkout pages over HTTPS. (web-payments-sdk-2025)
 
-## ACH configuration and results
+[Secure context requirement](https://developer.squareup.com/docs/changelog/webpaymentsdk/2025-10-01#secure-context-requirement)
 
-`ach()` no longer requires `redirectURI`, and `transactionId` is optional.
+## ACH initialization and charge tokenization
 
-`AchChargeTokenOptions.total` is deprecated in favor of separate `amount` and
-`currency` arguments. The tokenization result exposes `intent` to identify the
-authorization flow that ran.
+`payments.ach()` no longer requires `redirectURI`, and `transactionId` is optional.
+For `ach.tokenize()`, replace deprecated `AchChargeTokenOptions.total` with
+top-level `amount` and `currency` fields and read `result.intent` to identify the
+authorization flow that ran. (web-payments-sdk-2025)
+
+```js
+const { total, ...chargeOptions } = previousChargeOptions;
+const result = await ach.tokenize({ ...chargeOptions, amount, currency });
+```
+
+[ACH initialization](https://developer.squareup.com/docs/changelog/webpaymentsdk/2025-08-06#miscellaneous-changes)
+· [ACH charge options](https://developer.squareup.com/reference/sdks/web/payments/objects/AchChargeTokenOptions)
 
 ## ACH missing-name errors
 
-The ACH missing-name condition now emits `InvalidOptionError` instead of
-`PlaidMissingNameError`. Catch `InvalidOptionError`; the old error type remains
-for backward compatibility but is no longer emitted.
+Handle `InvalidOptionError` for a missing name in the ACH flow.
+`PlaidMissingNameError` remains in the SDK for compatibility, but the SDK no
+longer emits it. (web-payments-sdk-2025)
 
-## Token and method types
+[ACH error handling update](https://developer.squareup.com/docs/changelog/webpaymentsdk/2025-10-01#ach)
 
-Token status values now return strings instead of the former enumeration.
-`PaymentRequestEvent` and `MethodType` are string-union types rather than
-enumerations.
+## Token statuses and string union types
 
-## Secure contexts
+Tokenization statuses are returned as strings. `PaymentRequestEvent` and
+`MethodType` are string union types. Use the supported string literals in place
+of enum members. (web-payments-sdk-2025)
 
-As of October 1, 2025, every Web Payments SDK integration must run in a secure
-HTTPS context. Insecure HTTP contexts are no longer supported.
+[Token status change](https://developer.squareup.com/docs/changelog/webpaymentsdk/2025-08-06#miscellaneous-changes)
+· [String union types](https://developer.squareup.com/docs/changelog/webpaymentsdk/2025-10-01#miscellaneous)
 
-## Apple Pay and Google Pay in Japan
+## Card tokenization with buyer verification (Beta)
 
-In-App Payments SDK and Web Payments SDK support Apple Pay and Google Pay for
-Japanese sellers. Both wallets are available in every region where Square
-operates.
+The Web Payments SDK introduced a beta `Card.tokenize()` flow for taking payments
+with buyer verification, storing a card on file, and charging and storing a card
+in one checkout. (connect-api-2025)
+
+[Charge and store a card](https://developer.squareup.com/docs/web-payments/sca-charge-and-store-card-on-file)
+
+## Afterpay checkout widget styling
+
+In `AfterpayCheckoutWidgetOptions`, use `border` and `heading` to show or hide
+the widget border and instructional heading, and `theme` to customize its
+appearance. These options were introduced for the US checkout experience, with
+other locales planned. (web-payments-sdk-2025)
+
+[Widget options](https://developer.squareup.com/reference/sdks/web/payments/objects/AfterpayCheckoutWidgetOptions)
 
 ## Apple Pay billing contacts
 
-Apple Pay tokenization results can include `email` and `phone` in
-`TokenResult.TokenDetails.BillingContact`.
+`ApplePay.tokenize()` can include the buyer's email and phone at
+`result.details?.billing?.email` and `result.details?.billing?.phone`.
+(web-payments-sdk-2025)
 
-## Afterpay checkout widget
+[Billing contact](https://developer.squareup.com/reference/sdks/web/payments/objects/ApplePay#ApplePay.tokenize.Promise%3CTokenResult%3E.TokenResult.details.TokenDetails.billing.BillingContact)
 
-`AfterpayCheckoutWidgetOptions` adds:
+## Wallet support in Japan
 
-- `border` to show a border.
-- `heading` to show an instructional heading.
-- `theme` to select the widget's appearance.
+Japan-based sellers can accept Apple Pay and Google Pay through the Web Payments
+SDK as of August 20, 2025. (web-payments-sdk-2025)
+
+[Web digital wallet support](https://developer.squareup.com/docs/changelog/webpaymentsdk/2025-08-20#digital-wallet-payments)
+
+The In-App Payments SDK supports Apple Pay and Google Pay for sellers in Japan,
+extending both wallet methods to every supported seller region. (connect-api-2025)
+
+[In-app digital wallet support](https://developer.squareup.com/docs/payment-card-support-by-country#digital-wallet-payments)

@@ -1,139 +1,283 @@
 # Streaming and Interrupts
 
-Relevant source topics: `langgraph-v1`, `graph-api-overview`, and
-`human-in-the-loop`.
+## Stream transports
 
-## Typed JavaScript interrupts
+### JavaScript server-sent event encoding
 
-The `StateGraph` constructor accepts an `interrupts` map containing named
-interrupt definitions. `interrupt<Input, Resume>()` types both the payload sent
-through `runtime.interrupt.<name>()` and the value returned on resume.
-`graph.isInterrupted(result)` identifies an interrupted result.
+*Source: `langgraph-v1`.*
 
-```typescript
-import { StateGraph, interrupt } from "@langchain/langgraph";
-import * as z from "zod";
-
-const State = z.object({ messages: z.array(z.string()) });
-
-const graph = new StateGraph(State, {
-  interrupts: {
-    approve: interrupt<{ reason: string }, { messages: string[] }>(),
-  },
-})
-  .addNode("review", (_state, runtime) => {
-    const response = runtime.interrupt.approve({ reason: "review" });
-    return { messages: response.messages };
-  })
-  .compile();
-```
-
-## Stream wire encoding
-
-The low-level `toLangGraphEventStream` helper is removed. Low-level clients
-should request the wire format with `graph.stream`'s `encoding` option and
-return the stream directly.
+The low-level `toLangGraphEventStream` helper was removed. For an HTTP handler that previously used `toLangGraphEventStreamResponse`, select SSE directly on `graph.stream` and use the returned stream as the response body.
 
 ```typescript
 const stream = await graph.stream(input, {
   encoding: "text/event-stream",
   streamMode: ["values", "messages"],
 });
-
 return new Response(stream, {
   headers: { "Content-Type": "text/event-stream" },
 });
 ```
 
-## Pluggable React stream transports
+### React stream transports
 
-The React `useStream` hook accepts a custom `transport`. Swap the network layer
-without changing the component's stream handling.
+*Source: `langgraph-v1`.*
+
+Pass a transport to `useStream` to change how the hook connects. `FetchStreamTransport` takes the endpoint as `apiUrl`.
 
 ```typescript
 const stream = useStream({
-  transport: new FetchStreamTransport({
-    apiUrl: "http://localhost:2024",
-  }),
+  transport: new FetchStreamTransport({ apiUrl: "http://localhost:2024" }),
 });
 ```
 
-## Filtering private channels
+## Event and state projections
 
-Input, output, and private state schemas do not redact `values` streams. Filter
-v3 events with Python `output_keys` or JavaScript `outputKeys` when state
-snapshots must omit private channels.
+### Filtering private channels from streamed values
+
+Values streaming includes private state channels by default, even when the graph's output schema omits them. Pass `output_keys` in Python or `outputKeys` in JavaScript to select the channels exposed in each snapshot.
 
 ```python
-stream = graph.stream_events(
-    {"user_input": "My"},
-    version="v3",
-    output_keys=["graph_output"],
-)
+stream = graph.stream_events(inputs, version="v3", output_keys=["graph_output"])
+for snapshot in stream.values:
+    print(snapshot)
 ```
 
-## Typed Python v3 event projections
+```ts
+const stream = await graph.streamEvents(inputs, { version: "v3", outputKeys: ["graphOutput"] });
+for await (const snapshot of stream.values) {
+  console.log(snapshot);
+}
+```
 
-`graph.stream_events(..., version="v3")` exposes typed projections for message
-chunks, state snapshots, pending interrupts, interruption status, and final
-output. After consuming the stream, inspect `stream.interrupted` and
-`stream.interrupts`. Resume with a new v3 stream using `Command(resume=...)` and
-repeat until the stream completes without interrupting.
+### Interrupts in v3 event streams
+
+In Python, reading `stream.output` drives `graph.stream_events(..., version="v3")` to the end of the run and returns its output. Check `stream.interrupted` and `stream.interrupts` after the run, then open a new stream with `Command(resume=...)` on the same thread for each pause.
 
 ```python
+from langgraph.types import Command
+
 stream = graph.stream_events(inputs, config=config, version="v3")
-result = stream.output
-
-if stream.interrupted:
-    stream = graph.stream_events(
-        Command(resume=review(stream.interrupts)),
-        config=config,
-        version="v3",
-    )
+while True:
+    output = stream.output
+    if not stream.interrupted:
+        break
+    answer = review(stream.interrupts[0].value)
+    stream = graph.stream_events(Command(resume=answer), config=config, version="v3")
 ```
 
-Use `stream.messages` for token chunks and `stream.values` for full per-step
-snapshots. Nested-subgraph token chunks are in
-`stream.subgraphs[*].messages`.
+In Python and JavaScript, the v3 stream exposes state snapshots through `stream.values` and token deltas through each streamed message's `text` projection. Read nested messages from the `messages` projection of each entry in `stream.subgraphs`.
 
-## Resuming parallel interrupts by ID
+### Nested state in v3 event streams
 
-Parallel branches can pause on several interrupts simultaneously. Pair every
-pending interrupt's `id` with its response, then pass the complete mapping as
-the `resume` value so each branch receives the right answer.
+Python's `stream.subgraphs` exposes each nested run's `graph_name`, `path`, and `values` projection. In JavaScript, set `subgraphs: true` on `streamEvents` to include nested output.
+
+```python
+stream = graph.stream_events(inputs, version="v3")
+for child in stream.subgraphs:
+    for snapshot in child.values:
+        print(child.graph_name, child.path, snapshot)
+```
+
+```ts
+const stream = await graph.streamEvents(inputs, { version: "v3", subgraphs: true });
+for await (const snapshot of stream.values) {
+  console.log(snapshot);
+}
+```
+
+### Raw Python v3 update events
+
+Iterate the v3 event stream directly for node updates. For `updates` events, `params.namespace` identifies the emitting graph as an array of path segments, with `[]` for the root. `params.data` contains the update keyed by node name.
+
+```python
+for event in graph.stream_events(inputs, version="v3"):
+    if event["method"] == "updates":
+        params = event["params"]
+        print(params["namespace"], params["data"])
+```
+
+### Remote subgraph streaming
+
+*Source: `2026-10-langgraph-release-notes`.*
+
+In 1.2.17, `RemoteGraph.stream(..., subgraphs=True)` preserves the calling graph's namespace. In 1.2.19, `subgraphs=False` suppresses remote subgraph streaming even when the parent is itself streaming.
+
+### Streaming a child on its own thread
+
+*Source: `2026-11-langgraph-release-notes`.*
+
+In 1.2.22, a caller that enables subgraph streaming also receives events from a child graph running on its own thread.
+
+### Graph namespaces on message and tool events
+
+*Source: `2026-10-langgraph-release-notes`.*
+
+In 1.2.19, message and tool events carry the namespace of the graph that emitted them, so consumers can attribute events to the right subgraph.
+
+### Messages from a graph streamed inside a node
+
+*Source: `2026-10-langgraph-release-notes`.*
+
+In 1.2.19, a graph streamed from inside a node emits messages returned in its node outputs.
+
+### Streamed task failures during recovery
+
+*Source: `2026-10-langgraph-release-notes`.*
+
+In 1.2.18, graph streams emit failed task results when an `error_handler` recovers the run.
+
+### Final checkpoints in streams
+
+*Source: `2026-10-langgraph-release-notes`.*
+
+In 1.2.18, the stream includes the final checkpoint when an `interrupt_after` breakpoint or the recursion limit stops the run.
+
+### Interrupts in legacy async event streams
+
+*Source: `2026-10-langgraph-release-notes`.*
+
+In 1.2.15, `astream_events()` delivers control and interrupt events in both v1 and v2 streams.
+
+### Paused tools in the tools stream
+
+*Source: `2026-10-langgraph-release-notes`.*
+
+In 1.2.19, pausing a tool for an interrupt no longer produces a tool failure event.
+
+## Interactive pauses and resume
+
+### Typed JavaScript interrupts
+
+*Source: `langgraph-v1`.*
+
+Pass an `interrupts` map as the second argument to `StateGraph`. Each entry specifies the types of the payload sent to the caller and the value received on resume, in that order. Nodes call the named interrupt through `runtime.interrupt`.
 
 ```typescript
+import { END, MemorySaver, START, StateGraph, interrupt } from "@langchain/langgraph";
+import * as z from "zod";
+
+const State = z.object({ approved: z.boolean() });
+
+const graph = new StateGraph(State, {
+  interrupts: {
+    approve: interrupt<{ reason: string }, boolean>,
+  },
+})
+  .addNode("review", (_state, runtime) => ({
+    approved: runtime.interrupt.approve({ reason: "Review required" }),
+  }))
+  .addEdge(START, "review")
+  .addEdge("review", END)
+  .compile({ checkpointer: new MemorySaver() });
+```
+
+### Interrupt response schemas
+
+*Source: `2026-09-langgraph-release-notes`.*
+
+In `langgraph` 1.2.12, pass `response_schema=` to Python's `interrupt()` to describe the expected resume value.
+
+```python
+from langgraph.types import interrupt
+
+answer = interrupt("Approve this change?", response_schema=approval_schema)
+```
+
+### Resuming parallel interrupts by ID
+
+When parallel branches pause in the same run, supply an interrupt-ID-to-answer map as `Command(resume=answers)` in Python or `new Command({ resume: answers })` in JavaScript. For JavaScript `invoke` results, use `isInterrupted(result)` to narrow the result and read the interrupt records with `result[INTERRUPT]`.
+
+```ts
 import { Command, INTERRUPT, isInterrupted } from "@langchain/langgraph";
 
-const paused = await graph.invoke(input, config);
-const responses: Record<string, string> = {};
-
+const paused = await graph.invoke(inputs, config);
 if (isInterrupted(paused)) {
-  for (const item of paused[INTERRUPT]) {
-    if (item.id != null) responses[item.id] = answer(item.value);
+  const answers: Record<string, string> = {};
+  for (const { id, value } of paused[INTERRUPT]) {
+    if (id != null) {
+      answers[id] = await review(value);
+    }
   }
+  await graph.invoke(new Command({ resume: answers }), config);
 }
-
-await graph.invoke(new Command({ resume: responses }), config);
 ```
 
-## Validation with one interrupt per invocation
+### Per-call interrupt IDs
 
-Do not put `interrupt()` in a validation `while` loop. Every resume restarts the
-node and replays earlier loop iterations, making the loop body's work grow
-exponentially. Store the next prompt in state, call `interrupt()` exactly once,
-and use a conditional edge to return after invalid input.
+*Source: `2026-11-langgraph-release-notes`.*
 
-```typescript
-builder
-  .addNode("collectAge", (state) => {
-    const answer = interrupt(state.pendingQuestion ?? "What is your age?");
-    return typeof answer === "number" && answer > 0
-      ? { age: answer, pendingQuestion: null }
-      : { pendingQuestion: `'${answer}' is not a valid age.` };
+Starting in Python LangGraph 1.2.20, each `interrupt()` call within a task has its own ID. When a task pauses again at another call, use the ID from the new pause to address the next answer.
+
+### Strict resume
+
+*Source: `2026-11-langgraph-release-notes`.*
+
+Python LangGraph 1.2.20 adds an opt-in strict resume mode that rejects stale interrupt answers. Use it when separate clients can answer the same paused run.
+
+### Pending interrupts in state inspection
+
+*Source: `2026-10-langgraph-release-notes`.*
+
+Starting in 1.2.13, `get_state()` omits interrupts that have already been answered, so callers can use its interrupt records to identify outstanding responses.
+
+### Applying state updates while resuming
+
+An input `Command` can carry both `resume` and `update` to supply the interrupt answer and patch state in the same call. For a new turn on an existing thread, pass plain input to start from `START`.
+
+```python
+graph.invoke(Command(resume=True, update={"status": "reviewed"}), config)
+```
+
+### State updates on resume
+
+*Source: `2026-10-langgraph-release-notes`.*
+
+Starting in 1.2.16, the state update carried by a resume `Command` is applied once, which matters for reducers that append or accumulate values.
+
+### Invalid resume values
+
+*Source: `2026-10-langgraph-release-notes`.*
+
+The October releases let invalid resume errors propagate through `ToolNode`. Starting in 1.2.16, other tasks can finish when a resume value is invalid.
+
+### Re-prompting after invalid input
+
+Call `interrupt()` once per node invocation, then store the revised prompt in state and route back to the node on invalid input. A loop inside the node replays earlier iterations each time the node resumes.
+
+```ts
+import { END, START, StateGraph, StateSchema, interrupt } from "@langchain/langgraph";
+import { z } from "zod/v4";
+
+const State = new StateSchema({ age: z.number().nullable(), question: z.string() });
+const builder = new StateGraph(State)
+  .addNode("collectAge", ({ question }) => {
+    const answer = interrupt(question);
+    if (typeof answer === "number" && answer > 0) {
+      return { age: answer };
+    }
+    return { question: "Enter a positive number." };
   })
-  .addConditionalEdges(
-    "collectAge",
-    (state) => state.age !== null ? END : "collectAge",
-  );
+  .addEdge(START, "collectAge")
+  .addConditionalEdges("collectAge", ({ age }) => age === null ? "collectAge" : END);
 ```
+
+## Debugging breakpoints
+
+### Per-invocation debugging breakpoints
+
+With a checkpointer configured, set breakpoints for an individual invocation with `interrupt_before` and `interrupt_after` in Python or `interruptBefore` and `interruptAfter` in JavaScript. Continue from the breakpoint on the same thread by invoking with `None` in Python or `null` in JavaScript.
+
+```ts
+await graph.invoke(inputs, { ...config, interruptBefore: ["review"] });
+await graph.invoke(null, config);
+```
+
+### Static breakpoints in Studio
+
+In LangSmith Studio, set static interrupts in the UI before starting a graph run so you can inspect state at a breakpoint.
+
+### Draining at a static breakpoint
+
+*Source: `2026-10-langgraph-release-notes`.*
+
+Starting in 1.2.15, a run still stops at an `interrupt_before` breakpoint if a drain was requested before the breakpoint.

@@ -2,11 +2,16 @@
   "patch": "airflow-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-20T19:10:14Z",
+  "built_at": "2026-12-01T00:53:21Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
+    "release-notes-part-006": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "3.0-upgrade": {
       "kind": "versioned",
       "codex": "gaps",
@@ -33,6 +38,51 @@
       "build": "included"
     },
     "3.3.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-notes-part-001": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "airflow-3-upgrade": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "public-interface": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-notes-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-notes-part-003": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-notes-part-004": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-notes-part-005": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-apache-airflow-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-apache-airflow-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

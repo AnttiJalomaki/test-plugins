@@ -1,55 +1,63 @@
 # Admin API and Extensions
 
-## Admin API availability
+## Admin API resources and client access
 
-PrestaShop 9.0.0 introduces a REST/JSON Admin API built on API Platform for
-store-management integrations and automation.
+### Admin API endpoint coverage (9.0.0)
 
-Endpoint coverage is still a work in progress. Integrations must verify that
-each required resource and operation is available.
+The Admin API is still under development in 9.0.0. Check that the release exposes each resource and operation your integration needs. [Admin API usage guide](https://devdocs.prestashop-project.org/9/admin-api/how-to-use/)
 
-## Admin API additions
+### Admin API resources (9.1.0)
 
-In 9.1.0, the Admin API adds:
+The Admin API adds a `discountType` endpoint and support for position updates, and changes the product-combination endpoints. [Discount type](https://github.com/PrestaShop/PrestaShop/pull/40536) · [Position updates](https://github.com/PrestaShop/PrestaShop/pull/40243) · [Combination endpoints](https://github.com/PrestaShop/PrestaShop/pull/40563)
 
-- a `discountType` endpoint
-- position-update handling
-- refinements to combination endpoints
+### Image-types list endpoint (9.1.5)
 
-Integrations targeting the 9.0 API should retest these resources against 9.1.
+The image-types list endpoint now serves list requests that previously returned HTTP 405. [Image-types listing](https://github.com/PrestaShop/PrestaShop/pull/41760)
 
-## Symfony-rendered back office
+### Admin API client access (9.2.1)
 
-The back office in 9.0.0 is fully rendered with Symfony and Twig. Migrated
-surfaces include Login, Products, Orders, Attributes, and Statuses.
+In 9.2.1, disabling or deleting an API client revokes its Admin API access. The release also restricts scope assignment on API clients.
 
-Staff can create guest customers directly in the back office for manual
-orders.
+## Module lifecycle and storefront hooks
 
-## Hooks
+### Module lifecycle and configuration hooks (9.1.0)
 
-PrestaShop 9.1.0 lets modules react to default-combination changes through
-`actionUpdateDefaultCombinationAfter`.
+Modules can react to module enable, disable, and upgrade events and to changes made through `Configuration::updateValue()`. [Module lifecycle hooks](https://github.com/PrestaShop/PrestaShop/pull/38839) · [Configuration hook](https://github.com/PrestaShop/PrestaShop/pull/38956)
 
-It also adds hooks around:
+### Product combination and storefront extension points (9.1.0)
 
-- module enable events
-- module disable events
-- module upgrade events
-- `Configuration::updateValue`
-- free-shipping price calculation
-- front-office country selection
-- front-office currency selection
+Use `actionUpdateDefaultCombinationAfter` to react when a product's default combination is set. The release also adds hooks for free-shipping price calculation and extension points for storefront country and currency selection. [Combination hook](https://github.com/PrestaShop/PrestaShop/pull/40720) · [Shipping price hooks](https://github.com/PrestaShop/PrestaShop/pull/40730) · [Country and currency selection](https://github.com/PrestaShop/PrestaShop/pull/40403)
 
-## Module entity discovery
+### Storefront 404 hook (9.1.5)
 
-Doctrine auto-mapping for modules in 9.1.0 recognizes every subfolder under
-`src/Entity`, rather than only the first one.
+Register `actionNotFound` in a module to react when the storefront handles a 404. [Hook](https://github.com/PrestaShop/PrestaShop/pull/41824)
 
-## Extra Properties
+## Services and module entities
 
-PrestaShop 9.2 introduces native Extra Properties, allowing custom data fields
-to be attached to any PrestaShop entity without overrides.
+### Front-office Symfony container (9.0.0)
 
-The fields support multistore and multilingual data. They are available across
-the Back Office, Front Office, and Admin API.
+The front office exposes an experimental Symfony container that developers can use to access services.
+
+### Doctrine discovery in modules (9.1.0)
+
+Module entity auto-mapping now picks up entities in multiple subdirectories under `src/Entity`. [Doctrine auto-mapping change](https://github.com/PrestaShop/PrestaShop/pull/40094)
+
+### Module entity placeholders (9.1.5)
+
+Automatic cleanup of module `src/Entity` directories now removes `index.php` placeholders in nested subdirectories too. [Entity directory cleanup](https://github.com/PrestaShop/PrestaShop/pull/41727)
+
+## Custom fields and multistore access
+
+### Extra Properties (9.2 beta)
+
+The PrestaShop 9.2 beta introduces native custom fields for any entity without requiring overrides. Extra Properties supports multistore and multilingual data across the back office, storefront, and Admin API. [Extra Properties](https://build.prestashop-project.org/news/2026/extra-properties-custom-data-fields/)
+
+### Multistore Webservice access (8.2.9 and 9.2.1)
+
+In PrestaShop 8.2.9 and 9.2.1, Webservice keys can be used only in the shops they are allowed to access. Record access is also limited to those shops.
+
+## Source attributions
+
+The 8.2.9 and 9.2.1 release-note items are attributed to **2026-11-prestashop-prestashop-release-notes**.
+
+The beta feature news and Hummingbird design news, where present, are attributed to **build-release-news**.

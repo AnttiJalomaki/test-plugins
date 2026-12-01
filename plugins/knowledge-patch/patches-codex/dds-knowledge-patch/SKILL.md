@@ -10,233 +10,157 @@ metadata:
 
 # Data Distribution Service (DDS)
 
-Use this skill when implementing or debugging DDS data access, QoS matching,
-discovery, reliable RTPS delivery, product configuration, interoperability, or
-ROS 2 RMW behavior.
+Load this skill when checking DDS endpoint matching, status handling,
+RTPS discovery and repair, implementation configuration, or ROS 2 RMW behavior.
+Use the references for configuration examples and topic-specific guidance.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Core DDS semantics](references/core-dds-semantics.md) | Reader-cache state, status handling, requested/offered QoS, topic QoS, durability, presentation, and partitions |
-| [RTPS discovery and reliability](references/rtps-discovery-reliability.md) | GUIDs, locators, message context, sequencing, repair, SPDP, and SEDP |
-| [Implementation configuration](references/implementation-configuration.md) | Cyclone DDS, Fast DDS, Connext, transports, discovery modes, profiles, and wire interoperability |
-| [ROS 2 RMW behavior](references/ros2-rmw.md) | Discovery-derived QoS and optional data-path capabilities |
+| [Core DDS semantics](references/core-dds-semantics.md) | Status counts and flags, QoS compatibility, partition matching, group discovery metadata |
+| [RTPS discovery and reliability](references/rtps-discovery-reliability.md) | Submessage context, byte order, locators, participant removal, sequence and fragment repair |
+| [Implementation configuration](references/implementation-configuration.md) | Cyclone DDS configuration and discovery, liveliness and writer deletion; Fast DDS discovery and profiles; Connext DDS peer acceptance |
+| [ROS 2 RMW behavior](references/ros2-rmw.md) | Discovery-dependent QoS, implementation defaults, optional backend capabilities |
 
-## Compatibility-critical behavior
+## Endpoint matching and status handling
 
-### Separate discovery from endpoint matching
+### Latency budget
 
-A remote participant can be visible while its readers and writers remain
-unmatched.
+`LATENCY_BUDGET` is a scheduling hint that also participates in
+requested-versus-offered compatibility. If discovered endpoints stay unmatched,
+check the last incompatible policy in the requested or offered incompatible QoS status.
 
-Check the layers in order:
+### Destination order
 
-1. Confirm SPDP participant visibility and lease health.
-2. Confirm SEDP endpoint announcements arrive.
-3. Inspect advertised locators for bidirectional reachability.
-4. Compare topic and type identity.
-5. Compare partitions.
-6. Compare every requested/offered QoS policy.
+`DESTINATION_ORDER` participates in requested-versus-offered compatibility.
+When relying on `BY_SOURCE_TIMESTAMP` across writers, use comparable writer clocks:
+DDS orders by timestamps supplied by or assigned at the writers.
 
-Multicast discovery success does not prove that advertised unicast user-data
-locators are reachable.
+### Liveliness compatibility
 
-### Apply requested-versus-offered QoS directionally
+DDS checks both the assertion kind and the lease duration when matching `LIVELINESS`.
+The kinds are ordered from automatic to manual by participant to manual by topic.
 
-Compatibility is not an equality test:
+### Partitions and match updates
 
-| Policy | Compatibility direction |
-| --- | --- |
-| Reliability | A reliable request requires a reliable offer |
-| Durability | Offered durability must be at least the requested level |
-| Deadline | The offered period must be no greater than the requested period |
+For wildcard matching, use a literal on one side, such as publisher partition
+`plant/east` with subscriber partition `plant/*`.
+Changing `PARTITION` on an enabled publisher or subscriber can add or remove
+matches for its endpoints.
 
-Incompatible endpoints may still discover one another. Use requested- and
-offered-incompatible-QoS status to distinguish discovery from matching.
+### Status counts and flags
 
-### Treat configuration as release-specific
+Reading a status can consume its count change, and listener dispatch or taking
+data can clear the relevant status flag.
+Track occurrences across `WaitSet` wakeups using the cumulative count when the
+status provides one.
 
-Configuration schemas, accepted elements, defaults, file-loading rules, and
-feature support can vary by deployed release.
+### Group discovery metadata
 
-For repeatable diagnosis, record:
+Set `GROUP_DATA` on a publisher or subscriber to attach opaque application bytes
+that DDS can propagate through discovery.
 
-- the implementation and release;
-- every loaded configuration file;
-- selected profile or participant configuration;
-- inherited profile bases;
-- environment-selected configuration;
-- programmatic overrides;
-- active transports and advertised interfaces.
+## RTPS discovery and reliability
 
-An unknown or misplaced configuration element may prevent startup rather than
-being ignored.
+### Discovery and user-data paths
 
-### Preserve a common network transport
+SPDP advertises metatraffic locators for discovery, default locators, and built-in
+endpoint availability. If participants are visible but endpoints are missing,
+check for reliable SEDP publication and subscription announcements over the
+discovery path, then verify reachability of advertised user-data locators separately.
 
-Shared memory, data sharing, loaning, and zero-copy are local optimizations with
-eligibility and support constraints. They do not replace a mutually supported
-network path for remote or cross-implementation communication.
+### Participant removal
 
-## Data access quick reference
+When the participant lease advertised in SPDP expires or the participant explicitly
+disposes of its discovery data, remove the remote participant proxy and its
+dependent endpoint matches.
 
-### Choose `read` or `take` deliberately
+### Sequence gaps and duplicate control messages
 
-`read` returns matching samples, leaves them in the reader cache, and marks
-them read. `take` removes returned samples.
+Use `GAP` to mark writer sequence numbers a reader should stop requesting,
+including changes filtered out for that reader or already removed from writer history.
+`ACKNACK` uses a sequence-number bitmap to report missing changes.
+Control-message count fields distinguish newer messages from duplicates.
 
-Selection masks combine three independent dimensions:
+### Fragment repair
 
-- sample state: `READ` or `NOT_READ`;
-- view state: `NEW` or `NOT_NEW`;
-- instance state: `ALIVE`, `NOT_ALIVE_DISPOSED`, or
-  `NOT_ALIVE_NO_WRITERS`.
+When a sample spans `DATA_FRAG` submessages, `HEARTBEAT_FRAG` and `NACK_FRAG`
+support repair of missing fragments within that writer change.
 
-Always inspect `SampleInfo.valid_data`. A lifecycle notification can provide
-instance metadata without a new valid value.
+### Submessage context and byte order
 
-### Do not treat status as an event queue
+Decode each submessage header and its fields using that submessage's endianness flag.
+Apply `INFO_SRC`, `INFO_DST`, and `INFO_TS` to update the source, destination, and
+timestamp context for subsequent submessages.
+The serialized payload has its own encapsulation identifying its representation
+and byte order.
 
-Statuses expose cumulative counts and changes since the relevant status was
-last accessed. Reading a status, taking data, or invoking a listener can reset
-the corresponding change or status flag.
+## Implementation configuration
 
-Do not assume one queued callback per occurrence. Listener callbacks normally
-run on implementation-controlled threads, so keep them short and hand work to
-application-owned execution without blocking or taking application locks.
+### Cyclone DDS configuration scope
 
-### Treat topic QoS as a creation-time template
+`CYCLONEDDS_URI` can select multiple configuration resources, including files and
+inline XML. `Domain/@Id` selects which participant domain receives the settings;
+`any` applies them across domains.
+See the implementation reference for inline XML and peer configuration examples.
 
-Copying topic QoS into a reader or writer does not keep the endpoint linked to
-later topic-QoS changes. Check each policy's mutability before updating an
-enabled entity; recreate the entity when an immutable policy must change.
+### Cyclone DDS unicast peers
 
-## Delivery and presentation quick reference
+Configure `Discovery/Peers/Peer` addresses to seed SPDP when multicast is unavailable.
+If unicast discovery fails, check reachability in both directions and the
+participant-index search limit used with the DDSI port mapping.
 
-### Bound durability and history expectations
+### Cyclone DDS discovery service
 
-`TRANSIENT_LOCAL` history lives in the originating writer and disappears with
-that writer. `TRANSIENT` and `PERSISTENT` depend on durability-service support
-that differs among implementations.
+Cyclone DDS offers a discovery service in supported releases.
+Verify support across implementations before using the service for centralized
+discovery in a mixed deployment.
 
-`KEEP_ALL` is still bounded by resource limits. With reliable delivery, a slow
-reader can cause writes to block or make historical delivery fail.
+### Cyclone DDS liveliness support
 
-### Keep coherent access in scope
+The Cyclone DDS discovery guide documents `AUTOMATIC` liveliness.
+Verify support in the deployed release before configuring either manual liveliness kind.
 
-`PRESENTATION` separately chooses `INSTANCE`, `TOPIC`, or `GROUP` access scope
-and requests coherent or ordered access.
+### Cyclone DDS reliable writer deletion
 
-Coherent-change brackets can expose a compatible set of writes together, but
-they do not provide database isolation or rollback. Group scope may also
-depend on implementation support.
+Writer linger can defer final deletion of a reliable writer to give readers time
+to acknowledge pending data. Delete writers in an orderly shutdown to give that
+mechanism a chance to run before process exit.
 
-### Use partitions for matching, not security
+### Fast DDS static endpoint discovery
 
-`PARTITION` is configured on publishers and subscribers. Its default is one
-empty string, and matching requires the two string sequences to intersect.
+Static EDP gets endpoint definitions from XML.
+Configure consistent static IDs and endpoint definitions on all participating sides.
 
-For portable matching, use a literal on at least one side instead of expecting
-two wildcard expressions to be intersected as regular expressions.
+### Fast DDS manual discovery
 
-Partitions are mutable after enablement and may add or remove matches. They are
-discovery-visible metadata, not an authorization boundary.
+Manual discovery APIs let the application assert selected remote entities directly.
 
-## RTPS quick reference
+### Fast DDS default profiles
 
-### Interpret wire identity correctly
+Set `FASTDDS_DEFAULT_PROFILES_FILE` to select a file for automatic loading.
+Profiles marked `is_default_profile="true"` can affect ordinary entity creation.
+The default filename lookup varies by release, and supported releases provide
+`SKIP_DEFAULT_XML` to disable default-profile loading.
 
-An RTPS `GUID` combines a participant `GuidPrefix` with an entity-local
-`EntityId`. Predefined entity IDs identify built-in discovery endpoints.
+### Connext DDS peer acceptance
 
-A `Locator` carries a transport kind, port, and address. `INFO_SRC`,
-`INFO_DST`, and `INFO_TS` alter source, destination, or timestamp context for
-following submessages.
+Initial peers specify where to send discovery probes.
+Set Discovery QoS `accept_unknown_peers` to control whether participant announcements
+from addresses outside the configured peer set are accepted.
 
-### Diagnose reliable repair per writer
+## ROS 2 RMW behavior
 
-Ordering is based on writer GUID plus monotonically increasing writer-local
-sequence number, not a global sequence or wall-clock time.
+### Discovery-dependent QoS and defaults
 
-- `HEARTBEAT` advertises the available sequence range.
-- `ACKNACK` reports the next expected sequence and a missing-number bitmap.
-- `GAP` says changes are filtered, removed, or otherwise unavailable.
-- `HEARTBEAT_FRAG` and `NACK_FRAG` repair fragmented `DATA_FRAG` samples.
+Where supported, `BEST_AVAILABLE` selects QoS policy values based on discovered endpoints.
+`SYSTEM_DEFAULT` delegates policy values to the active RMW, so set explicit values
+when behavior needs to stay consistent across implementations.
 
-### Inspect SPDP before SEDP
+### Optional backend capabilities
 
-SPDP creates and refreshes remote-participant proxy state from participant
-announcements. Lease expiry or explicit disposal removes that state and its
-dependent matches.
-
-SPDP does not carry the complete user-endpoint catalog. SEDP reliably
-announces publications and subscriptions, including identity, association,
-topic/type data, locators, and relevant QoS.
-
-## Implementation configuration quick reference
-
-### Cyclone DDS
-
-`CYCLONEDDS_URI` selects XML configuration resources. A
-`Domain/@Id="any"` block is reusable across domains but does not choose the
-participant's domain ID.
-
-On multi-homed hosts, containers, VPNs, or asymmetric networks, explicitly
-select and prioritize a reachable interface when automatic selection
-advertises the wrong address. If multicast is disabled, configure reachable
-unicast peers and preserve bidirectional reachability of discovered locators.
-
-Check domain/participant-index port mapping, participant-index search limits,
-port conflicts, and firewalls. Verify manual-liveliness support before relying
-on it. Writer linger can allow final reliable acknowledgements, but orderly
-entity deletion is still required.
-
-### Fast DDS
-
-Choose simple discovery, static EDP, Discovery Server, or manual assertion with
-their distinct operational assumptions. Static EDP requires consistent
-endpoint definitions and IDs. Discovery Server clients need explicitly
-configured, optionally redundant servers.
-
-`FASTDDS_DEFAULT_PROFILES_FILE` selects a default XML profile file, while
-supported releases can use `SKIP_DEFAULT_XML` to suppress default loading.
-Profile names are local identifiers, not topic or partition names.
-
-Synchronous publication performs transport work on the writer's thread.
-Asynchronous publication queues it for background work and can apply flow
-control. Neither mode changes DDS reliability or history semantics.
-
-### Connext
-
-Keep modern C++ and classic C++ examples with their matching API mapping and
-installed release. Select XML QoS by library/profile identity and account for
-base-profile inheritance, defaults, loaded files, and programmatic overrides.
-
-Keep an interoperable UDP path enabled when shared memory or transport plugins
-are present.
-
-## Cross-implementation checklist
-
-Align all of the following:
-
-- IDL type name and keyed fields;
-- extensibility and type-consistency rules;
-- XCDR representation;
-- topic name;
-- partition expressions;
-- requested/offered QoS;
-- reachable locators and common transports.
-
-Generated source APIs may differ even when the wire contract is compatible.
-
-## ROS 2 RMW quick reference
-
-`SYSTEM_DEFAULT` delegates policy selection to the RMW or DDS implementation.
-`BEST_AVAILABLE`, where supported, derives values from discovered endpoints.
-Use explicit profiles when behavior must be stable across RMW implementations.
-
-Loaned messages, zero-copy or shared-memory delivery, content filtering, and
-unique network flows are optional capabilities. Query support, handle an
-unsupported result, and do not assume that switching RMW implementations
-preserves an implementation-specific optimized path.
+Check RMW support for unique network flow requirements and content filtering,
+and handle unsupported results.
+When switching implementations, verify support for loaned messages and
+shared-memory delivery on the new backend.

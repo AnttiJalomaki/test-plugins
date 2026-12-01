@@ -1,0 +1,22 @@
+{
+  "patch": "embedded-hal-knowledge-patch",
+  "target": "codex",
+  "source": "codex",
+  "built_at": "2026-12-01T02:14:19Z",
+  "streams": {
+    "codex": "codex-gpt-6.2-sol"
+  },
+  "batches": {
+    "1.0.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.3.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    }
+  },
+  "retire_candidates": []
+}

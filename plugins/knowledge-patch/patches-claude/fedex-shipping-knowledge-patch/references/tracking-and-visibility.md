@@ -1,44 +1,39 @@
 # Tracking and visibility
 
+Source batch: `merchant-api-catalog`.
+
 ## Account-scoped tracking webhooks
 
-The Tracking Account Number Webhook API pushes near-real-time events for
-every shipment associated with a subscribed account. Its account scope
-includes:
+Link account numbers to an Advanced Integrated Visibility webhook project to
+receive updates for matching inbound, outbound, and third-party-billed
+shipments. Choose full tracking history or event-only payloads, and subscribe
+to changes in the estimated delivery date or time window.
 
-- Inbound shipments.
-- Outbound shipments.
-- Third-party-billed shipments.
+## Basic tracking quota
 
-A subscription can send the full tracking history or only the current event.
-It can also push changes to the estimated delivery date or estimated delivery
-time window.
+The Track API lists a limit of 100,000 calls per day.
 
-## Basic Integrated Visibility limits
+## Tracking response fields
 
-Basic Integrated Visibility, formerly the Track API, is pull-based. It is
-limited to 100,000 calls per day.
-
-## Basic Integrated Visibility response fields
-
-In `scanEvents.eventType`:
-
-- `AE` reports early.
-- `AO` reports on-time.
-
-`deliveryOptionEligibilityDetails.option` can include:
-
-- `DISPUTE_DELIVERY`.
-- `RETURN_TO_SHIPPER`.
-- `SUPPLEMENT_ADDRESS`.
-
-The estimated delivery time window is returned at:
-
-- `estimatedDeliveryTimeWindow.window.begins` for the beginning.
-- `estimatedDeliveryTimeWindow.window.ends` for the end.
+Read `scanEvents[].eventType` for `AE` (early) and `AO` (on time), and
+`estimatedDeliveryTimeWindow.window` for the `begins` and `ends` timestamps.
+Check the eligibility associated with `deliveryOptionEligibilityDetails[].option`
+before offering `DISPUTE_DELIVERY`, `RETURN_TO_SHIPPER`, or `SUPPLEMENT_ADDRESS`.
 
 ## Date-only webhook timestamps
 
-Advanced Integrated Visibility events without a time component use
-`00:00:00+00:00`. Consumers should interpret that value as UTC midnight
-rather than local time.
+Advanced Integrated Visibility webhook events with a date and no time use
+`00:00:00+00:00` (UTC) as the time component.
+
+## Webhook callback IP allowlist
+
+The July 27, 2026 update changed the outbound IPs used for Advanced Integrated
+Visibility callbacks. If your endpoint uses an allowlist, apply the updated
+callback ranges.
+
+[Callback IP update](https://developer.fedex.com/api/en-us/announcements/outbound_callback_ip_address_update_AIV_customers.html)
+
+## GPS proof of delivery
+
+GPS proof of delivery is available for shipments to the U.S. and Canada from
+the EU, Latin America, and the Caribbean.

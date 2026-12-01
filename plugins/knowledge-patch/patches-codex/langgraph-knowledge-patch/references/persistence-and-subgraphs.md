@@ -1,174 +1,170 @@
 # Persistence and Subgraphs
 
-Relevant source topics: `persistence-and-checkpointing`, `subgraphs`, and
-`1.2.11`.
+## Durability, namespaces, and historical checkpoints
 
-## Checkpoint namespaces
+### Checkpoint namespaces
 
-Each checkpoint has a `checkpoint_ns`. The root graph uses `""`; a subgraph
-uses `"node_name:uuid"`; nested subgraph namespaces join with `|`.
+The root graph uses the empty string for `checkpoint_ns`. A subgraph uses `node_name:uuid`, and nested subgraphs join those segments with `|`. Inside a node, read the namespace from `config["configurable"]["checkpoint_ns"]` in Python or `config.configurable?.checkpoint_ns` in JavaScript.
 
-```python
-def node(state, config):
-    namespace = config["configurable"]["checkpoint_ns"]
+### Synchronous durability and interrupted exits
+
+In JavaScript, pass `durability: "sync"` in the execution options to finish writing each checkpoint before the next super-step starts. In both languages, `exit` durability also persists state when a run exits with an error or pauses at a human-in-the-loop interrupt.
+
+```typescript
+await graph.invoke(input, { ...config, durability: "sync" });
 ```
 
-Subgraph writes may not be immediately visible to the parent because the two
-graphs have separate namespaces. Use a shared Store or arrange for the child to
-write the parent checkpoint when data must cross the boundary.
+### Replay from historical checkpoints
 
-## Per-run durability modes
+*Source: `2026-10-langgraph-release-notes`.*
 
-Execution methods accept `durability="exit"`, `"async"`, or `"sync"`:
+In 1.2.13, `update_state()` on an older checkpoint leaves its other branches intact. Replaying a checkpoint created by an update forks if the thread has since moved past it. In 1.2.15, runs started from a historical checkpoint with `durability="exit"` also stay on their own branch.
 
-- `exit` writes only when execution completes, errors, or interrupts.
-- `async` writes while the next step runs and may lose the latest checkpoint
-  if the process crashes.
-- `sync` persists before execution advances to the next step.
+## Delta-backed state
 
-```python
-graph.stream({"input": "test"}, durability="sync")
-```
+### Delta-backed state channels
 
-## Delta-backed checkpoint storage
+Python's beta `DeltaChannel` requires `langgraph>=1.2`. Use it for accumulating state such as a message history. The channel reconstructs its value by replaying saved writes from ancestor checkpoints.
 
-Python `langgraph>=1.2` adds the beta `DeltaChannel` for append-heavy state.
-Instead of embedding the full accumulated value in every checkpoint, it stores
-incremental writes and reconstructs the channel from the nearest
-`_DeltaSnapshot` plus its ancestor writes.
+### Delta channel writes at a plain-value seed
 
-A custom saver used with delta channels must support exact
-`(thread_id, checkpoint_ns, checkpoint_id)` lookup. Pruning must retain the
-write chain back to a snapshot or first materialize a snapshot. Copying a
-thread must copy ancestors back to a snapshot for every delta channel.
+*Source: `1.2.11`.*
 
-In 1.2.11, delta-channel history also collects writes at a plain-value seed.
-History consumers must expect those boundary writes rather than assuming they
-are omitted.
+Delta channel history now includes writes from the checkpoint that holds the plain-value seed, so those writes are available when reconstructing the channel value.
 
-## Custom saver contract
+### Message IDs in delta-backed state
 
-A Python `BaseCheckpointSaver` implementation must provide `put`, `put_writes`,
-`get_tuple`, `list`, and `delete_thread`, or the async equivalents. It must:
+*Source: `2026-10-langgraph-release-notes`.*
 
-- support both exact checkpoint-ID reads and latest-checkpoint reads;
-- return history newest-first with `before` and `limit` handling;
-- delete checkpoint rows and their write rows;
-- pass persisted checkpoints, writes, and complete metadata through
-  `self.serde`;
-- use `WRITES_IDX_MAP` for reserved channels such as `__error__` and
-  `__interrupt__`.
+In 1.2.15, each message written to a messages `DeltaChannel` receives an ID, including messages supplied without one.
 
-The `langgraph-checkpoint-conformance` package tests all base methods and
-detected extensions, including delta history. Run it in CI for custom backends.
+### Delta snapshot frequency
+
+*Source: `2026-10-langgraph-release-notes`.*
+
+In 1.2.18, `DeltaChannel` takes a full snapshot every 100 updates by default, down from 1,000. Pass `snapshot_frequency=1000` to keep the previous interval and storage behavior.
+
+## Implementing and validating checkpoint savers
+
+### Python custom saver contract
+
+A custom `BaseCheckpointSaver` needs `delete_thread(thread_id)` or `adelete_thread(thread_id)` alongside its checkpoint read and write methods. Delete both checkpoints and pending writes across the thread's namespaces. Accept `task_path=""` in `put_writes` and `aput_writes`, and use `WRITES_IDX_MAP.get(channel, index)` from `langgraph.checkpoint.base` to assign reserved indices to writes such as `__error__` and `__interrupt__`.
+
+Save the full checkpoint metadata and the incoming checkpoint ID as the parent ID, and return a config containing the newly saved checkpoint ID. Use `self.serde.dumps_typed()` and `loads_typed()` to round-trip checkpoints, writes, and metadata. A custom serializer must preserve `_DeltaSnapshot` from `langgraph.checkpoint.serde.types`.
+
+### Delta history in custom savers
+
+The inherited `get_delta_channel_history` follows `CheckpointTuple.parent_config` starting at the requested checkpoint's parent. Make `get_tuple` and its async counterpart return the exact checkpoint when an ID is supplied and the latest checkpoint in the requested namespace when it is omitted. A missing ancestor can silently truncate the reconstructed state.
+
+An override of `get_delta_channel_history(*, config, channels)` or `aget_delta_channel_history` returns each channel's `writes` oldest first and its `seed` if one exists. Follow the actual parent chain so replay stays on the selected fork.
+
+### Retention and copying with delta channels
+
+When pruning or deleting runs, preserve the ancestor checkpoints and writes that surviving delta channels need, or store a reconstructed `_DeltaSnapshot` in the retained checkpoint before removing its history. When copying a thread, copy the ancestor chain and the writes needed to reconstruct each channel back to its seed or the root.
+
+### Optional Agent Server saver methods
+
+Agent Server detects optional async saver capabilities at startup. Implement `adelete_for_runs` for the rollback multitask strategy, `acopy_thread` for thread forking, and `aprune` for thread history pruning.
+
+### Checkpointer conformance tests
+
+Install `langgraph-checkpoint-conformance` and register an async saver factory with `checkpointer_test`. The suite checks the base contract and detects which optional capabilities to test.
 
 ```python
 import asyncio
-
 from langgraph.checkpoint.conformance import checkpointer_test, validate
 
 @checkpointer_test(name="MyCheckpointer")
-async def my_checkpointer():
+async def make_saver():
     async with MyCheckpointer.create() as saver:
         yield saver
 
-async def main():
-    report = await validate(my_checkpointer)
-    if not report.passed_all_base():
-        raise RuntimeError("checkpointer failed conformance")
-
-asyncio.run(main())
+report = asyncio.run(validate(make_saver))
+if not report.passed_all_base():
+    raise RuntimeError("Checkpointer failed base conformance tests")
 ```
 
-## Serialization and encryption
+## Checkpoint and store packages
 
-`JsonPlusSerializer` normally uses msgpack and JSON. Enable
-`pickle_fallback=True` only for unsupported values such as dataframes. Any saver
-can encrypt persisted state with
-`EncryptedSerializer.from_pycryptodome_aes()`, which reads
-`LANGGRAPH_AES_KEY` unless the key is passed explicitly.
+### Additional checkpointer packages
+
+For JavaScript, `@langchain/langgraph-checkpoint-redis` provides `RedisSaver`. The `@langchain/langgraph-checkpoint-mongodb` package also provides `MongoDBStore` for cross-thread memory with optional vector search. For Python, `langchain-azure-cosmosdb` provides the synchronous `CosmosDBSaverSync` and asynchronous `CosmosDBSaver`.
+
+### Compact PostgreSQL thread IDs
+
+If `PostgresSaver` or `AsyncPostgresSaver` rejects a long `thread_id`, keep IDs under 255 characters. A stable hash of a long external identifier lets later invocations derive the same thread ID.
+
+### PostgreSQL checkpoint pruning
+
+*Source: `2026-10-langgraph-release-notes`.*
+
+`langgraph-checkpoint-postgres` 3.2.0 adds checkpoint pruning to both `PostgresSaver` and `AsyncPostgresSaver`.
+
+## Child persistence and shared state
+
+### Subgraph persistence modes
+
+Compile the parent with a checkpointer to enable child persistence. On the child builder, use `compile(checkpointer=...)` in Python or `compile({ checkpointer: ... })` in JavaScript.
+
+- Omit the option or use `None` / `null` for per-invocation persistence. Each call starts with fresh child state and inherits the parent's checkpointer for interrupts and durable execution within that call.
+- Use `True` / `true` for per-thread persistence. Child state accumulates across calls on the same thread.
+- Use `False` / `false` for stateless execution. Interrupts and durable execution require a checkpointed mode.
+
+### Repeated calls to a per-thread subgraph
+
+Use per-invocation persistence when one node needs to call the same child multiple times. Calls to the same per-thread child within a node can collide in its checkpoint namespace, including parallel calls when the child is exposed as a tool. For a tool backed by a per-thread child, cap calls per run on the outer agent.
 
 ```python
-from langgraph.checkpoint.serde.encrypted import EncryptedSerializer
-from langgraph.checkpoint.postgres import PostgresSaver
+from langchain.agents.middleware import ToolCallLimitMiddleware
 
-serde = EncryptedSerializer.from_pycryptodome_aes()
-saver = PostgresSaver.from_conn_string("postgresql://...", serde=serde)
-saver.setup()
+limit = ToolCallLimitMiddleware(tool_name="ask_expert", run_limit=1)
 ```
 
-## PostgreSQL thread identifiers
+```ts
+import { toolCallLimitMiddleware } from "langchain";
 
-`PostgresSaver` and `AsyncPostgresSaver` require `thread_id` values shorter
-than 255 characters. Use a UUID or hash rather than a large deterministic ID.
+const limit = toolCallLimitMiddleware({ toolName: "ask_expert", runLimit: 1 });
+```
+
+### Stable namespaces for distinct per-thread children
+
+Calling several per-thread children inside one node can tie their checkpoint namespaces to call order, so reordering calls can load the wrong history. Register each compiled child under a unique, stable node name. When a child needs to be invoked from a function, give it that named node inside a wrapper graph and invoke the compiled wrapper.
 
 ```python
-import uuid
+from langgraph.graph import START, MessagesState, StateGraph
 
-config = {"configurable": {"thread_id": str(uuid.uuid4())}}
+fruit_wrapper = (
+    StateGraph(MessagesState)
+    .add_node("fruit_expert", fruit_agent)  # Compiled with checkpointer=True.
+    .add_edge(START, "fruit_expert")
+    .compile()
+)
 ```
 
-## Subgraph checkpointer modes
+### Shared state updates from a subgraph
 
-The value used to compile a subgraph defines its state lifetime:
+When a subgraph returns a `Command` targeting `Command.PARENT`, define a reducer in the closest parent for each updated key that both schemas declare.
 
-| Value | Behavior |
-| --- | --- |
-| `None` (default) | Fresh state on every call; inherits the parent saver for interrupts and durable execution during that call |
-| `True` | Retains state across calls on the same thread |
-| `False` | Disables checkpointing, interrupts, durable execution, and state inspection |
+## Inspecting and discovering child state
 
-The parent graph needs a checkpointer for either stateful mode to work.
+### Inspecting child state
 
-```python
-per_call = builder.compile()
-per_thread = builder.compile(checkpointer=True)
-stateless = builder.compile(checkpointer=False)
+State inspection requires a statically discoverable child registered as a node or called directly inside a node function. A child invoked indirectly through a tool can still interrupt the top-level graph. With one paused task, read its child snapshot using `graph.get_state(config, subgraphs=True).tasks[0].state` in Python or `(await graph.getState(config, { subgraphs: true })).tasks[0].state` in JavaScript. Per-invocation inspection is limited to the paused call. A per-thread snapshot can include accumulated state from earlier calls on that thread.
 
-graph = parent_builder.compile(checkpointer=MemorySaver())
-```
+### Subgraph discovery without source files
 
-## Serializing persistent child calls
+*Source: `2026-09-langgraph-release-notes`.*
 
-Two concurrent calls to the same `checkpointer=True` subgraph target the same
-checkpoint namespace and conflict. Serialize access. A tool-wrapped child can,
-for example, use a per-run tool-call limit. Prefer per-invocation persistence
-when calls should be independent.
+In 1.2.12, Python can discover subgraphs for state inspection when the node's bytecode is available and its source text is missing.
 
-```python
-middleware = [
-    ToolCallLimitMiddleware(tool_name="ask_expert", run_limit=1),
-]
-```
+### Subgraph namespace matching
 
-## Stable namespaces for persistent children
+*Source: `2026-11-langgraph-release-notes`.*
 
-Persistent subgraphs called inside a node receive namespaces according to call
-order. Reordering multiple children can make one child load another child's
-saved state. Wrap each child in a `StateGraph` node with a unique name to give
-it a stable namespace. A subgraph passed directly to `add_node` already gets a
-name-based namespace.
+Starting in 1.2.21, `get_subgraphs()` matches whole namespace segments. A lookup for `review` no longer also matches `review_extra`.
 
-```python
-def named_child(agent, name):
-    return (
-        StateGraph(MessagesState)
-        .add_node(name, agent)
-        .add_edge("__start__", name)
-        .compile()
-    )
-```
+### Reading undeclared subgraph namespaces
 
-## State-inspection discovery boundary
+*Source: `2026-11-langgraph-release-notes`.*
 
-`get_state(..., subgraphs=True)` exposes child snapshots only when the child is
-statically discoverable: it was added as a node or invoked directly inside a
-node. A child hidden behind a tool or other indirection is not discoverable.
-
-Per-invocation state can be inspected only for the current interrupted call;
-per-thread state accumulates; stateless children have no snapshot.
-
-```python
-snapshot = graph.get_state(config, subgraphs=True)
-child_state = snapshot.tasks[0].state
-```
+In 1.2.21, a state read for an undeclared subgraph namespace uses the parent graph.

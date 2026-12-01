@@ -1,186 +1,279 @@
 # Columnstore and Compression
 
-## Naming and access methods
+## Columnstore API names and settings inspection
 
-TimescaleDB 2.18.0 introduced the `hypercore` table access method and allowed
-secondary indexes, including indexes on `orderby` columns, over columnstore
-data:
+### Columnstore API deprecations (2.18.0)
 
-```sql
-ALTER TABLE metrics SET ACCESS METHOD hypercore;
-CREATE INDEX metrics_device_id_idx ON metrics (device_id);
-```
+The following compression APIs are deprecated and slated for removal in the next major release.
 
-That experimental access method was deprecated in 2.21.0 and removed in
-2.22.0. It is not the current way to enable columnstore; convert remaining
-relations to `heap` before upgrading. The 2.18.0
-`hypercore_use_access_method` GUC selected the then-current default, while a
-separate GUC controlled segmentwise recompression.
-
-Columnstore terminology also replaced compression terminology in 2.18.0.
-Prefer the following names because the old aliases are deprecated for removal
-in the next major release:
-
-| Deprecated | Preferred |
-|---|---|
-| `decompress_chunk` | `convert_to_rowstore` |
-| `compress_chunk` | `convert_to_columnstore` |
-| `add_compression_policy` | `add_columnstore_policy` |
-| `remove_compression_policy` | `remove_columnstore_policy` |
-| `hypertable_compression_stats` | `hypertable_columnstore_stats` |
-| `chunk_compression_stats` | `chunk_columnstore_stats` |
-| `hypertable_compression_settings` | `hypertable_columnstore_settings` |
-| `chunk_compression_settings` | `chunk_columnstore_settings` |
-| `compression_settings` | `columnstore_settings` |
-| `timescaledb.compress` | `timescaledb.enable_columnstore` |
-| `timescaledb.compress_segmentby` | `timescaledb.segmentby` |
-| `timescaledb.compress_orderby` | `timescaledb.orderby` |
-
-The shorter `tsdb` prefix is accepted as an alias for `timescaledb` in `WITH`
-and `SET` clauses since 2.19.0. Existing hypertables accept `columnstore` as an
-alias for `enable_columnstore` since 2.20.0.
-
-## Compression algorithms and downgrade safety
-
-The custom boolean compression algorithm arrived as early access in 2.19.0,
-disabled by default behind `timescaledb.enable_bool_compression`. Its compressed
-type was unreadable by earlier releases and could change incompatibly. Before
-downgrading data created with it below 2.19, run timescaledb-extras
-`utils/2.19.0-downgrade_new_compression_algorithms.sql`.
-
-Boolean compression became enabled by default in 2.20.0. UUID compression was
-experimental and disabled by default behind
-`timescaledb.enable_uuid_compression` in 2.22.0; it works best with UUIDv7 but
-also supports other UUID versions, and its backward compatibility was not
-guaranteed. UUIDv7 compression became enabled by default in 2.23.0.
-
-In 2.22.0, default compression settings began to apply at compression time,
-compression settings gained `ALTER TABLE RESET`, and downgrade is blocked when
-the `orderby` setting is `NULL`.
-
-## Recompression and locking
-
-Since 2.19.0, chunk recompression does not block concurrent `INSERT`, `UPDATE`,
-and `DELETE` by default. `enable_exclusive_locking_recompression` defaults to
-`OFF`; turn it on only to restore legacy exclusive locking.
-
-TimescaleDB 2.24.0 added fully in-memory recompression:
+- Replace `decompress_chunk` with `CALL convert_to_rowstore(...)` and `compress_chunk` with `CALL convert_to_columnstore(...)`.
+- Replace the functions `add_compression_policy`, `remove_compression_policy`, `hypertable_compression_stats`, and `chunk_compression_stats` with `add_columnstore_policy`, `remove_columnstore_policy`, `hypertable_columnstore_stats`, and `chunk_columnstore_stats`, respectively.
+- Replace the views `hypertable_compression_settings`, `chunk_compression_settings`, and `compression_settings` with `hypertable_columnstore_settings`, `chunk_columnstore_settings`, and `columnstore_settings`, respectively.
+- Replace the table parameters `timescaledb.compress`, `timescaledb.compress_segmentby`, and `timescaledb.compress_orderby` with `timescaledb.enable_columnstore`, `timescaledb.segmentby`, and `timescaledb.orderby`, respectively.
 
 ```sql
-SET timescaledb.enable_in_memory_recompression = on;
-SELECT convert_to_columnstore('metrics_chunk'::regclass, recompress := true);
+ALTER TABLE metrics SET (
+    timescaledb.enable_columnstore = true,
+    timescaledb.segmentby = 'device_id',
+    timescaledb.orderby = 'time DESC'
+);
+CALL convert_to_columnstore('_timescaledb_internal._hyper_1_1_chunk');
 ```
 
-In 2.25.0, in-memory recompression also accepts unordered chunks and
-recompression is allowed after `orderby` or index settings change. `VACUUM
-FULL` now recompresses affected chunks and may do substantial recompression
-work.
+### Hypertable columnstore settings view (2.24.0)
 
-## Automatic layouts and DDL
+Use `timescaledb_information.hypertable_columnstore_settings` in place of `timescaledb_information.compression_settings` to inspect hypertable columnstore settings. [Hypertable columnstore settings](https://www.tigerdata.com/docs/api/latest/hypercore/hypertable_columnstore_settings)
 
-Automatic `segmentby` and `orderby` selection improved in 2.20.0; an explicit
-`orderby` prevents default `segmentby` selection. In 2.24.0, automatic
-`segmentby` selection stopped choosing date and time columns. Direct Compress
-changed again in 2.27.0: it defers automatic `segmentby` selection, analyzes
-the data, and chooses the default at flush time.
+## Layout defaults and explicit settings
 
-Compressed continuous aggregates received new automatic `segmentby` and
-`orderby` defaults in 2.25.0, so an aggregate relying on automatic selection
-may acquire a different layout after upgrade.
+### Columnstore layout defaults (2.20.0)
 
-Columnstore DDL evolved as follows:
+The columnstore has updated defaults for `segmentby` and `orderby`. An explicit `orderby` suppresses automatic `segmentby` selection.
 
-- Since 2.18.0, compressed hypertables accept `DROP NOT NULL`.
-- Since 2.19.0, compressed chunks accept `SET NOT NULL`.
-- Since 2.20.0, columnstore tables permit foreign keys, compressed chunks
-  permit `CHECK` constraints and columns carrying them, and `ADD COLUMN` may
-  include a unique constraint.
-- Since 2.24.0, `ALTER COLUMN TYPE` is allowed on a columnstore-enabled
-  hypertable only when it has no compressed chunks.
-- Since 2.25.0, compressed columns accept any immutable constant expression as
-  a default value.
-- Since 2.28.0, unsafe updates to unique columns on compressed chunks are
-  rejected.
+### Compression defaults and reset (2.22.0)
 
-## Sparse indexes
+Default compression settings are resolved at compression time, and `ALTER TABLE ... RESET` clears explicit compression settings. A `NULL` `orderby` setting blocks downgrading. [Compression defaults](https://github.com/timescale/timescaledb/pull/8398) · [Reset support](https://github.com/timescale/timescaledb/pull/8401) · [Downgrade check](https://github.com/timescale/timescaledb/pull/8424)
 
-Columnstore chunks began creating `bloom1` sparse indexes by default in 2.20.0.
-Disable their creation with `timescaledb.enable_sparse_index_bloom = off`.
-Explicit sparse-index configuration, including multicolumn indexes through
-`ALTER TABLE`, arrived in 2.22.0.
-
-Bloom indexes on chunks compressed before 2.24.0 are disabled after upgrade:
-their previous hashing could depend on build options and silently miss rows
-after a package change. Decompress and recompress affected chunks to rebuild
-them. The official APT AMD64 package did not change hashing, so those
-installations may instead set this server parameter for `SELECT`:
-
-```ini
-timescaledb.read_legacy_bloom1_v1 = on
+```sql
+ALTER TABLE metrics RESET (timescaledb.segmentby);
 ```
 
-Composite bloom indexes are created by default since 2.26.0, controlled by
-`timescaledb.enable_composite_bloom_indexes` (default `true`). Multicolumn
-predicates can be pushed into compressed scans for `SELECT` and `UPSERT`, and
-`EXPLAIN` shows batch-pruning and false-positive statistics.
+### Default columnstore segmentation (2.24.0)
 
-Before upgrading to 2.27.0, drop bloom sparse indexes on compressed `int2`
-columns: they may omit matching rows and block the upgrade. Composite bloom
-filters created by 2.26 use metadata names that 2.27 does not automatically
-recognize. Run timescaledb-extras
-`utils/2.27.x-fix-composite-bloom-columns.sql` to rename the legacy metadata;
-the migration is catalog-only and requires no recompression.
+Date and time columns are excluded from automatic `segmentby` selection. [Default segmentby](https://github.com/timescale/timescaledb/pull/8975)
 
-Min/max sparse-index pushdown for `IS NULL` is correct in 2.29.2. Earlier
-releases can return wrong results, so do not rely on that pushdown until
-upgraded.
+### Compression layout default functions (2026-11-timescale-timescaledb-release-notes)
 
-## Compression controls and diagnostics
+The `compression_orderby_default_function` and `compression_segmentby_default_function` settings select the functions that calculate default `orderby` and `segmentby` values for compression, respectively. Their documented defaults are `timescaledb.compression_orderby_default_function` and `timescaledb.compression_segmentby_default_function`. [Configuration settings](https://github.com/timescale/timescaledb/releases/tag/2.32.0)
 
-Poor-compression-ratio warnings are enabled by default since 2.20.0 through
-`timescaledb.enable_compression_ratio_warnings`. The
-`timescaledb.compress_truncate_behaviour` GUC controls end-of-compression
-truncation and defaults to `truncate_only`. Compression may use `DELETE` when
-the locks needed by `TRUNCATE` are unavailable, and batch-size limiting is
-supported.
+## Boolean compression
 
-`timescaledb.enable_columnar_scan_filter_pushdown` controls whether columnar
-filters are pushed to the compressed scan and defaults to on since 2.27.0.
-Disable it only for focused diagnosis. `compressed_data_column_size` returns
-`bigint` since 2.27.0; widen explicit casts and client decoding.
+### Early-access boolean compression (2.19.0)
 
-`timescaledb.stats_max_chunks` sets the per-database capacity of the in-memory
-compressed-chunk statistics cache since 2.28.0. It defaults to `1024`; set it
-to `0` to disable the cache.
+The boolean compression algorithm is off by default and may change incompatibly while in early access. If you enable it, convert the affected columns with the downgrade script before returning to a TimescaleDB version earlier than 2.19.0. [Downgrade script](https://github.com/timescale/timescaledb-extras/blob/master/utils/2.19.0-downgrade_new_compression_algorithms.sql)
 
-## Direct Compress
+```sql
+SET timescaledb.enable_bool_compression = on;
+```
 
-Direct Compress is an explicit path that compresses input in memory and writes
-it directly to disk instead of waiting for a background job.
+### Boolean compression default (2.20.0)
 
-- In 2.21.0, tech-preview `COPY` support was disabled by default.
-  `timescaledb.enable_direct_compress_copy` enables it, batch sorting defaults
-  on, and `timescaledb.enable_direct_compress_copy_client_sorted` defaults off.
-  Enable client-sorted mode only for correctly sorted input.
-- In 2.23.0, experimental `INSERT` support arrived with separate enablement,
-  batch-sort, and client-sorted GUCs; client-sorted mode defaults off.
-- In 2.24.0, it began supporting hypertables that feed continuous aggregates,
-  recording invalidation ranges at transaction commit. The
-  `timescaledb.direct_compress_copy_tuple_sort_limit` and
-  `timescaledb.direct_compress_insert_tuple_sort_limit` GUCs cap tuples sorted
-  at once.
-- In 2.25.0, continuous-aggregate refresh gained an experimental path behind
-  `timescaledb.enable_direct_compress_on_cagg_refresh`, default off.
-- In 2.26.0, a data-loss bug was fixed for client-ordered Direct Compress with
-  `INSERT ... SELECT` from a compressed hypertable. Avoid that combination on
-  earlier versions.
+`timescaledb.enable_bool_compression` now defaults to `on`.
 
-## Scan and aggregation semantics
+## UUID compression
 
-Vectorized aggregation and `WHERE` comparisons on compressed data follow
-PostgreSQL NaN semantics after the 2.18.0 fixes.
+### Experimental UUID compression (2.22.0)
 
-Compressed SkipScan in 2.29.2 preserves uncompressed rows when sort keys differ
-from distinct keys. The planner also avoids attaching SkipScan to mismatched
-index-scan paths under `MergeAppend`. Upgrade before relying on affected
-`DISTINCT` queries across mixed compressed and uncompressed data.
+`timescaledb.enable_uuid_compression` defaults to `off`. The experimental algorithm is optimized for UUIDv7 and accepts other UUID versions. Its storage format carries no backward-compatibility guarantee. [UUID compression](https://github.com/timescale/timescaledb/pull/8393)
+
+```sql
+SET timescaledb.enable_uuid_compression = on;
+```
+
+### UUIDv7 columnstore compression default (2.23.0)
+
+The columnstore now enables UUIDv7 compression by default. [Default change](https://github.com/timescale/timescaledb/pull/8798)
+
+## Adaptive Integer Compression
+
+### Adaptive Integer Compressor preview (2026-10-timescale-timescaledb-release-notes)
+
+Enable `timescaledb.enable_aic_compression` to try the experimental compressor that selects an encoding for each block of integers. It defaults to `off` in 2.31.0, with default enablement planned for 2.32.0. [Release notes](https://github.com/timescale/timescaledb/releases/tag/2.31.0)
+
+```sql
+SET timescaledb.enable_aic_compression = on;
+```
+
+### Adaptive Integer Compression default (2026-11-timescale-timescaledb-release-notes)
+
+In 2.32.0, `timescaledb.enable_aic_compression` defaults to `on`. [Default change](https://github.com/timescale/timescaledb/pull/10878)
+
+## Compression cleanup and storage controls
+
+### Compression cleanup and warnings (2.20.0)
+
+`timescaledb.compress_truncate_behaviour` controls how compression clears the source rows and defaults to `truncate_only`. Compression can fall back to `DELETE` when it cannot acquire the locks needed for `TRUNCATE`. Poor compression ratios warn by default. Use `SET timescaledb.enable_compression_ratio_warnings = off;` to disable those warnings.
+
+### Custom TOAST writer for compressed inserts (2026-09-timescale-timescaledb-release-notes)
+
+In 2.30.0, `timescaledb.use_custom_toaster` enables a custom TOAST writer for compressed row inserts. It defaults to `off`. [TOAST writer setting](https://github.com/timescale/timescaledb/releases/tag/2.30.0)
+
+```sql
+SET timescaledb.use_custom_toaster = on;
+```
+
+## Recompression, rebuilding, and concurrent row movement
+
+### Segmentwise recompression setting (2.18.0)
+
+A new server setting controls segmentwise recompression.
+
+### Columnstore recompression locking (2.19.0)
+
+Columnstore chunk recompression allows concurrent `INSERT`, `UPDATE`, and `DELETE` by default. Set `timescaledb.enable_exclusive_locking_recompression = on` to restore exclusive locking.
+
+### In-memory recompression (2.24.0)
+
+Pass `recompress => true` to `convert_to_columnstore` to recompress a chunk in memory. The `timescaledb.enable_in_memory_recompression` setting controls this capability. [In-memory recompression](https://github.com/timescale/timescaledb/pull/8569) · [Configuration](https://github.com/timescale/timescaledb/pull/8993)
+
+```sql
+CALL convert_to_columnstore('_timescaledb_internal._hyper_1_1_chunk', recompress => true);
+```
+
+### Columnstore rebuilds (2.25.0)
+
+The new `rebuild_columnstore` procedure rebuilds columnstore data. Recompression now supports changes to `orderby` or indexes. [Rebuild procedure](https://github.com/timescale/timescaledb/pull/9033) · [Recompression support](https://github.com/timescale/timescaledb/pull/9111)
+
+### Chunk settings during recompression (2.27.0)
+
+Recompressing a chunk preserves its chunk-level compression settings. [Recompression settings](https://github.com/timescale/timescaledb/pull/9632)
+
+### Hypertable ownership for recompression (2.27.1)
+
+Recompressing a chunk now checks ownership of its parent hypertable. [Recompression permissions](https://github.com/timescale/timescaledb/pull/9800)
+
+### Moving chunk rows to the columnstore (2026-10-timescale-timescaledb-release-notes)
+
+`move_to_columnstore()` compresses chunk rows while allowing concurrent DML. Use `timescaledb.move_to_columnstore_tuple_sort_limit` to cap how many tuples it sorts at once and bound sort memory use. The default `0` leaves the tuple count uncapped. [Columnstore API](https://github.com/timescale/timescaledb/pull/10632) · [Sort limit](https://github.com/timescale/timescaledb/releases/tag/2.31.0)
+
+```sql
+SET timescaledb.move_to_columnstore_tuple_sort_limit = 10000;
+```
+
+## Compaction, policies, and vacuum maintenance
+
+### Manual chunk compaction (2.29.0)
+
+Use `compact_chunk()` to compact a chunk manually. Its `max_batches` argument limits how many batches the call processes. [Chunk compaction](https://github.com/timescale/timescaledb/pull/9957) · [Batch limit](https://github.com/timescale/timescaledb/pull/10266)
+
+```sql
+SELECT compact_chunk('_timescaledb_internal._hyper_1_1_chunk', max_batches => 10);
+```
+
+### Concurrent writes during chunk compaction (2026-09-timescale-timescaledb-release-notes)
+
+Starting in 2.30.0, chunk compaction supports concurrent DML on the chunk. [Concurrent compaction](https://github.com/timescale/timescaledb/pull/10354)
+
+### Recompressing unordered chunks by policy (2.29.0)
+
+Set `recompress_unordered` on a columnstore policy to have it recompress unordered chunks. [Compaction policy](https://github.com/timescale/timescaledb/pull/10163) · [Policy option](https://github.com/timescale/timescaledb/pull/10226)
+
+```sql
+CALL add_columnstore_policy('metrics', after => INTERVAL '7 days', recompress_unordered => true);
+```
+
+### Recompression during `VACUUM FULL` (2.25.0)
+
+`VACUUM FULL` can recompress some columnstore chunks during maintenance. [Recompression during vacuum](https://github.com/timescale/timescaledb/pull/9024)
+
+### Vacuuming compressed chunks directly (2.29.0)
+
+Running `VACUUM` directly on a chunk now vacuums its compressed relation too. [Chunk vacuum](https://github.com/timescale/timescaledb/pull/10286)
+
+## Sparse-index creation and maintenance
+
+### Bloom sparse indexes (2.20.0)
+
+Compression creates `bloom1` sparse indexes by default for point lookups on columns such as UUIDs. Use `SET timescaledb.enable_sparse_index_bloom = off;` to disable their creation.
+
+### Explicit sparse-index configuration (2.22.0)
+
+Use `ALTER TABLE` to explicitly configure sparse indexes on compressed hypertables. A single hypertable can have sparse indexes configured on multiple columns. [Sparse-index configuration](https://github.com/timescale/timescaledb/pull/8247)
+
+### Compression with bloom sparse indexes disabled (2.23.0)
+
+If bloom sparse indexes are configured and `timescaledb.enable_sparse_index_bloom` is off, compression now proceeds with a warning. [Bloom index warning](https://github.com/timescale/timescaledb/pull/8807)
+
+### Composite bloom indexes (2.26.0)
+
+`timescaledb.enable_composite_bloom_indexes` defaults to `on` and controls creation of composite bloom indexes on compressed chunks. `SELECT` and `INSERT ... ON CONFLICT` can use these indexes to prune compressed batches for predicates on multiple columns. `EXPLAIN` profiling reports batch pruning and false positives. [SELECT support](https://github.com/timescale/timescaledb/pull/9372) · [UPSERT support](https://github.com/timescale/timescaledb/pull/9374)
+
+```sql
+SET timescaledb.enable_composite_bloom_indexes = off;
+```
+
+### Sparse indexes on dropped columns (2.27.0)
+
+Dropping a column also drops sparse indexes that reference it. [Sparse index cleanup](https://github.com/timescale/timescaledb/pull/9583)
+
+### First and last sparse indexes (2.28.0)
+
+Newly compressed chunks use `first` and `last` sparse indexes for `orderby` metadata. If those indexes remain after a downgrade, a subsequent upgrade is blocked. [Metadata on new chunks](https://github.com/timescale/timescaledb/pull/9784) · [Upgrade guard](https://github.com/timescale/timescaledb/pull/9967)
+
+### Rebuilding sparse indexes (github-releases)
+
+2.28.0 adds `rebuild_sparse_index()` for sparse-index maintenance. Use 2.29.0 or later when rebuilding on compressed chunks, where earlier versions could leave stale index entries. [Rebuild API](https://github.com/timescale/timescaledb/pull/9938) · [Compressed-chunk fix](https://github.com/timescale/timescaledb/pull/10324)
+
+## Direct Compress input and sorting controls
+
+### Direct Compress for `COPY` (2.21.0)
+
+Experimental Direct Compress writes `COPY` data directly to the columnstore and defaults to off. `timescaledb.enable_direct_compress_copy_sort_batches` defaults to on. Enable `timescaledb.enable_direct_compress_copy_client_sorted`, which defaults to off, only if the client supplies correctly sorted input. [Direct Compress for COPY](https://github.com/timescale/timescaledb/pull/8209)
+
+```sql
+SET timescaledb.enable_direct_compress_copy = on;
+```
+
+### Direct Compress for `INSERT` (2.23.0)
+
+`timescaledb.enable_direct_compress_insert` enables direct compression for inserts into hypertables and their chunks. Use `timescaledb.enable_direct_compress_insert_client_sorted` for presorted input and `timescaledb.enable_direct_compress_insert_sort_batches` to control batch sorting. A warning is emitted when triggers or unique constraints cause Direct Compress to be skipped. [INSERT support](https://github.com/timescale/timescaledb/pull/8637) · [Chunk inserts](https://github.com/timescale/timescaledb/pull/8734) · [Skip warnings](https://github.com/timescale/timescaledb/pull/8561)
+
+```sql
+SET timescaledb.enable_direct_compress_insert = on;
+```
+
+### Direct Compress sort limits (2.24.0)
+
+`timescaledb.direct_compress_copy_tuple_sort_limit` and `timescaledb.direct_compress_insert_tuple_sort_limit` control how many tuples Direct Compress sorts at once for `COPY` and `INSERT`, respectively. [Release changelog](https://github.com/timescale/timescaledb/blob/main/CHANGELOG.md#2240-2025-12-03)
+
+### Direct Compress batch sorting settings (2026-10-timescale-timescaledb-release-notes)
+
+The Direct Compress batch sorting switches `timescaledb.enable_direct_compress_copy_sort_batches` and `timescaledb.enable_direct_compress_insert_sort_batches` are now available only in debug builds. Remove overrides for these settings when upgrading a non-debug build. [Debug-build restriction](https://github.com/timescale/timescaledb/pull/10772)
+
+### Per-hypertable Direct Compress (2.29.0)
+
+Enable Direct Compress for one hypertable with the `tsdb.direct_compress` storage parameter, independently of the global settings. [Hypertable storage parameter](https://github.com/timescale/timescaledb/pull/10240)
+
+```sql
+ALTER TABLE metrics SET (tsdb.direct_compress = true);
+```
+
+### Batch-size checks for per-hypertable Direct Compress (2026-09-timescale-timescaledb-release-notes)
+
+Starting in 2.30.0, Direct Compress skips the batch-size check when enabled through the hypertable option `tsdb.direct_compress`. [Batch-size check](https://github.com/timescale/timescaledb/pull/10536)
+
+## Direct Compress segmentation and correctness
+
+### Direct Compress segment selection (2.27.0)
+
+When Direct Compress runs with an unset `segmentby`, it analyzes the data and chooses the default when flushing the batch. [Segment analysis](https://github.com/timescale/timescaledb/pull/9396) · [Flush behavior](https://github.com/timescale/timescaledb/pull/9403)
+
+### Direct Compress with `INSERT ... SELECT` (2.26.0)
+
+2.26.0 fixes potential data loss when Direct Compress uses client-ordered input for an `INSERT ... SELECT` that reads from a compressed hypertable. [Direct Compress data-loss fix](https://github.com/timescale/timescaledb/pull/9381)
+
+### Direct Compress with automatic segmentation (2026-10-timescale-timescaledb-release-notes)
+
+2.31.0 fixes potential data loss when Direct Compress chooses `segmentby` columns automatically. [Data loss fix](https://github.com/timescale/timescaledb/pull/10791)
+
+### Constraints on Direct Compress inserts (2.28.1)
+
+Direct Compress `INSERT` now enforces table `CHECK` and `NOT NULL` constraints and the target view’s `WITH CHECK OPTION`. [Constraint enforcement](https://github.com/timescale/timescaledb/pull/10056)
+
+### Direct Compress INSERT results (2.29.0)
+
+Direct Compress now honors `INSERT ... RETURNING`. Directly compressed rows count toward the command tag only when the `INSERT` sets that tag. [RETURNING](https://github.com/timescale/timescaledb/pull/10280) · [Command tag](https://github.com/timescale/timescaledb/pull/10282)
+
+### Direct Compress with exclusion constraints (2.29.0)
+
+An insert into a table with an exclusion constraint bypasses Direct Compress so the constraint is enforced. [Exclusion constraint enforcement](https://github.com/timescale/timescaledb/pull/10281)
+
+## Compression size estimates and statistics
+
+### Sampling for uncompressed size estimates (2.29.0)
+
+`_timescaledb_functions.estimate_uncompressed_size()` accepts a `samplerate` argument to control sampling for the estimate. [Sampling argument](https://github.com/timescale/timescaledb/pull/10081)
+
+### Compressed chunk statistics cache (2.28.0)
+
+`timescaledb.stats_max_chunks` caps the in-memory statistics cache for compressed chunks at 1,024 chunks per database by default. Set it to `0` to disable the cache. [Compressed chunk statistics](https://github.com/timescale/timescaledb/pull/9730)

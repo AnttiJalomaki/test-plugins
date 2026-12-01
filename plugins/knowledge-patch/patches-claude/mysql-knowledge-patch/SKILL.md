@@ -1,205 +1,209 @@
 ---
 name: mysql-knowledge-patch
 description: MySQL
-version: "9.7.0"
+version: "26.10.0.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# MySQL Knowledge Patch
+# MySQL compatibility guidance
 
-Use this skill when writing MySQL SQL, planning an upgrade, changing
-authentication or replication, sizing a server, operating InnoDB, or adopting
-JSON Duality Views and stored JavaScript. Check the relevant reference before
-relying on older defaults, plugins, client behavior, or downgrade procedures.
+Load this skill when upgrading MySQL, migrating configuration or components,
+changing replication, adapting SQL and clients, or using JSON duality views,
+stored JavaScript libraries, and component services.
+Use the quick reference for compatibility decisions and the topic files for
+complete behavior, conditions, defaults, and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Compatibility, Upgrades, and Installation](references/compatibility-upgrades-and-installation.md) | Upgrade checks, rollback limits, removed facilities, spatial-index safety, Clone, packages, platform support |
-| [Security, Authentication, and Components](references/security-authentication-and-components.md) | Privileges, authentication policy, password storage, roles, connection control, keyrings, firewall, masking |
-| [Replication and High Availability](references/replication-and-high-availability.md) | Version compatibility, encrypted connections, GTIDs, Group Replication, retries, binary-log behavior |
-| [SQL, Schema, and Optimizer](references/sql-schema-and-optimizer.md) | Primary-key equivalents, DDL algorithms, keywords, collation, subqueries, EXPLAIN, temporal validation, optimizer behavior |
-| [JSON Duality Views and MLE](references/json-duality-and-mle.md) | Duality View definition and DML, stored JavaScript types and APIs, reusable libraries, WebAssembly |
-| [Server, InnoDB, and Resource Sizing](references/server-innodb-and-resource-sizing.md) | Containers and cgroups, automatic sizing, change buffering, log writers, Thread Pool, redo diagnostics |
-| [Clients, Observability, and Audit](references/clients-observability-and-audit.md) | mysql and mysqldump, Option Tracker, telemetry, account locks, diagnostics, Audit Log |
+| [Compatibility, upgrades, and installation](references/compatibility-upgrades-and-installation.md) | Removed configuration, upgrade checks, spatial indexes, platforms, Windows Configurator, release identity |
+| [Security, authentication, and components](references/security-authentication-and-components.md) | Privileges, roles, password storage, connection delays, keyrings, firewall, masking, REST, component APIs |
+| [Replication and high availability](references/replication-and-high-availability.md) | Replica defaults, retries, applier privileges, cascades, Group Replication, cloning, XA recovery |
+| [Server, InnoDB, and resource sizing](references/server-innodb-and-resource-sizing.md) | Container limits, memory and CPU sizing, Thread Pool, table changes, full-text indexing, redo and purge diagnostics |
+| [SQL, schema, and optimizer](references/sql-schema-and-optimizer.md) | Keywords, primary key equivalents, partition exchange, types, collations, windows, optimizer controls, plans and traces |
+| [JSON duality views and MLE](references/json-duality-and-mle.md) | Document reads and writes, ETAG annotations, JavaScript types and sessions, stored libraries, WebAssembly |
+| [Clients, observability, and audit](references/clients-observability-and-audit.md) | Client commands, dumps, usage counters, telemetry, diagnostics, process lists, audit rotation and recovery |
 
-## Check migration blockers first
+## Upgrade blockers and removed configuration
 
-### Do not automate Innovation-release rollback
-
-Downgrades between individual Innovation releases are unsupported, including a
-rollback between point releases. Treat rollback as restore or rebuild work, not
-as starting an older binary over the upgraded data directory.
-
-### Protect spatial indexes during upgrade
-
-Before an affected upgrade, drop spatial indexes and recreate them afterward.
-If they remain through the upgrade, recreate them before querying their tables.
-Use `CHECK TABLE ... EXTENDED` afterward to compare each spatial-index MBR with
-the geometry MBR stored in the clustered record.
-
-### Validate stored expressions
-
-Ask the server to inspect functions used in constraints, defaults, partitioning
-expressions, and virtual columns:
-
-```console
-mysqld --check-table-functions=ABORT
-```
-
-`ABORT` is the default and stops on invalid tables. Use `WARN` only when an
-interactive repair procedure is ready.
-
-### Replace removed and deprecated facilities
-
-- Remove Version Tokens plugin loading, functions, privileges, and variables.
-- Migrate server plugins and keyring plugins to components; the plugin API and
-  `--early-plugin-load` are deprecated.
-- Replace `semisync_master` and `semisync_slave` with `semisync_source` and
+- For 9.3, remove `innodb_undo_tablespaces`, `innodb_log_file_size`, and
+  `innodb_log_files_in_group` from server configs and `--restore-privilege-tables`
+  from `ndb_restore` invocations. The `version_tokens` plugin, its functions,
+  `VERSION_TOKEN_ADMIN`, `version_tokens_session`, and
+  `version_tokens_session_number` were deprecated in 9.2 and removed in 9.3.
+- Remove `temptable_use_mmap` from 9.4 configurations. For 9.5, remove
+  `group_replication_allow_local_lower_version_join` and `replica_parallel_type`;
+  replace `semisync_master` and `semisync_slave` with `semisync_source` and
   `semisync_replica`.
-- Install `classic_hashing` only when an application still needs `MD5()` or
-  `SHA1()`.
-- Remove configuration for settings that no longer exist, including
-  `innodb_log_file_size`, `innodb_log_files_in_group`, and
-  `innodb_undo_tablespaces`.
+- In 9.3, `replica_parallel_workers` has a minimum of `1`; change configurations
+  that set it to `0` before upgrading.
+- In 9.3, upgrades check whether tables using constraints, default expressions,
+  partitioning expressions, or virtual columns can still open. The default
+  `--check-table-functions=ABORT` logs failures and stops the upgrade so you can
+  repair them on the old version. `--check-table-functions=WARN` logs and continues.
+- When upgrading to 9.2, drop spatial indexes before upgrading and recreate them
+  afterward, or rebuild them immediately after upgrading before using affected
+  tables. In 9.3, `CHECK TABLE places EXTENDED;` also checks spatial-index bounding
+  rectangles against clustered records.
+- Starting with 9.3, the server blocks downgrades between Innovation releases,
+  including patch releases within the same series.
+- In 9.7.2, support for Enterprise Linux 7 and the generic glibc 2.17 build ended.
 
-Read [Compatibility, Upgrades, and Installation](references/compatibility-upgrades-and-installation.md)
-for the full removal and installation details.
+## Deprecations and component migrations
 
-## Update security configuration deliberately
+- In 9.2, `FLUSH PRIVILEGES`, use or grant of `FLUSH_PRIVILEGES`,
+  `mysqladmin flush-privileges`, and `mysqladmin reload` emit deprecation warnings.
+  The deprecation also covers privilege reloads via `SIGHUP` and
+  `mysqladmin refresh`, and clearing the caching SHA-2 cache via `FLUSH PRIVILEGES`.
+- In 9.2, `INSTALL COMPONENT 'file://component_connection_control';` installs the
+  replacement for both deprecated Connection Control plugins. Migrate settings
+  to component variables and read counts from
+  `performance_schema.connection_control_failed_login_attempts`.
+- In 9.3, Enterprise `component_keyring_hashicorp` supplies Vault storage with
+  AppRole authentication; the Vault keyring plugin and its variables are deprecated.
+  In 9.5, `keyring_okv` is deprecated in favor of `component_keyring_kmip` for
+  KMIP 1.1-compatible servers.
+- 9.4 deprecates the plugin authoring API and `--early-plugin-load`; loading a
+  keyring plugin emits a deprecation warning.
+- Convert Enterprise Firewall account profiles to group profiles before upgrading
+  to the component added in 9.4, including through Windows Configurator.
+- `MD5()` and `SHA1()` are deprecated in 9.4. Starting in 9.6, install
+  `classic_hashing` to keep using them.
+- In 9.7.2, `group_replication_communication_stack` and
+  `group_replication_ip_allowlist` are deprecated and scheduled for later removal.
 
-### Stop depending on privilege-cache flushes
+## Client and SQL compatibility
 
-Account-management statements update privileges directly. `FLUSH PRIVILEGES`,
-its dedicated privilege, related mysqladmin commands, SIGHUP-based flushing,
-and using the statement to clear the caching-SHA-2 cache are deprecated.
+- 9.4 turns off most `mysql` client commands by default; launch scripts that need
+  them with `mysql --commands=ON`.
+- In 9.2, `mysqldump` has `--column-statistics` off by default, and `--compact`
+  turns off `--tz-utc`. Account for the session time zone when restoring compact
+  dumps containing `TIMESTAMP` data.
+- In 9.5, `EXPLAIN` defaults to `TREE`, and `EXPLAIN FORMAT=JSON` defaults to
+  version 2. Request `EXPLAIN FORMAT=TRADITIONAL`, or set
+  `SET SESSION explain_json_format_version = 1;` before requesting older JSON.
+- In 9.7.2, quote `CUBE`, `EXTERNAL`, `QUALIFY`, and `TABLESAMPLE` as identifiers;
+  they are reserved. `MANUAL` and `PARALLEL` are nonreserved.
+- In 9.5, invalid temporal values sent over the binary protocol raise an error
+  even in non-strict SQL modes. In 9.6, negative years in datetime input error.
+- `ALTER TABLE ... EXCHANGE PARTITION` enforces destination `CHECK` constraints
+  in both directions and rejects mismatched generated-column expressions.
+  `WITHOUT VALIDATION` skips partition-bound checks only.
+- Use complete optimizer flag values, such as
+  `SET SESSION optimizer_trace = 'enabled=on';`. Abbreviations such as `o` or `of`
+  raise `ER_WRONG_VALUE_FOR_VAR` for `optimizer_trace` and `optimizer_switch`,
+  leaving the previous setting in effect.
 
-### Choose password storage independently of clients
+## Replication defaults and failover
 
-`caching_sha2_password` can store credentials with PBKDF2 and SHA-512,
-including for X Protocol authentication. Administrators can change or enforce
-the storage format without client changes. Review the digest-round setting as
-well; its newer default is `10000`.
+- In 9.5, replication defaults to `SOURCE_SSL=1`,
+  `group_replication_ssl_mode=REQUIRED`, and `group_replication_recovery_use_ssl=ON`.
+  `gtid_mode` defaults to `ON`, which requires `enforce_gtid_consistency=ON`.
+- In 9.6, the SQL layer handles foreign-key checks and cascades by default;
+  cascade changes appear in the binary log and are replicated. Start with
+  `--innodb-native-foreign-keys=ON` to keep InnoDB handling them.
+- In 9.7.0, `replica_allow_higher_version_source=ON` allows a lower-version replica
+  to replicate from a higher-version source.
+- In 9.7.2, `SOURCE_RETRY_COUNT=0` makes the replication receiver continue retrying
+  indefinitely after repeated transient connection losses.
+- In 9.2, the inbound channel on a Group Replication primary may commit
+  nonconflicting transactions out of order around a `View_change_log_event`, even
+  with `replica_preserve_commit_order` enabled, to resolve a deadlock.
+- In 9.3, the Enterprise Primary Election component lets failover prefer the most
+  up-to-date secondary. Install it alongside the Group Replication plugin on every
+  member and set `group_replication_elect_prefers_most_updated.enabled=ON` on each.
+  Group Replication Primary Election is also included in Community Edition in 9.7.0.
 
-### Account for automatic role activation
+## Authentication and account management
 
-`activate_mandatory_roles` is enabled by default. When
-`activate_all_roles_on_login` is off, mandatory roles supplement default
-roles. When it is on, mandatory and granted roles activate regardless of the
-new setting.
+- In 9.2, `CREATE USER` ignores global `authentication_policy` for callers with
+  `AUTHENTICATION_POLICY_ADMIN`. For callers without it, omitted mandatory
+  authentication factors come from the global policy.
+- In 9.5, `activate_mandatory_roles` defaults to `ON`, activating mandatory roles
+  alongside default roles at login. `activate_all_roles_on_login=ON` takes
+  precedence and activates all granted and mandatory roles.
+- In 9.7.0, `caching_sha2_password` supports PBKDF2 with SHA-512 for stored hashes,
+  including X Protocol accounts. Administrators can enforce the storage format
+  without changing clients.
+- In 9.3, `mysqldump --users > accounts.sql` emits `CREATE USER` and `GRANT`.
+  Filter with `--include-user` or `--exclude-user`; `--add-drop-user` prepends
+  a `DROP USER` for each included account.
 
-### Use components and policy DDL
+## JSON duality views and stored routines
 
-Prefer the connection-control, firewall, and keyring components over their
-deprecated plugin predecessors. Enterprise masking policies attach to
-base-table columns and can use `CURRENT_ROLE_IN()` or `CURRENT_USER_IN()` as
-policy gatekeepers.
+- JSON duality views expose relational rows as documents. In 9.4, reads such as
+  `SELECT data FROM jdv1;` include a 128-bit hash at `_metadata.etag`, and Enterprise
+  Edition supports `INSERT`, `UPDATE`, and `DELETE`. Community Edition supports
+  those writes in 9.7.0, and inserts can use a base table's `AUTO_INCREMENT` key.
+- For field annotations, columns inherit table annotations unless overridden.
+  `CHECK` is the table default; effective `CHECK` fields are required by DML and
+  included in the ETAG. Column-level `UPDATE` and `NO UPDATE` control field writes;
+  `UPDATE` is rejected for primary keys.
+- Inspect `ALLOW_CHECK` and `ALLOW_UPDATE` in
+  `information_schema.JSON_DUALITY_VIEW_COLUMNS`. Upgrade replicas before
+  replicating DDL with the new annotations; `mysqldump` wraps it in
+  `/*!261000 ... */` comments.
+- In 9.3, SQL decimals arrive in JavaScript as strings by default for precision;
+  `decimalType` set to `mysql.DecimalType.NUMBER` converts them to numbers.
+- In 9.2, reusable JavaScript modules use `CREATE LIBRARY` and `DROP LIBRARY`;
+  routines declare dependencies and aliases with `USING`. In 9.3, a routine can
+  load a library at runtime with `await import('/db1/lib_report')`.
+- In 9.4, `LANGUAGE WASM` libraries accept compiled bytes encoded as base64 or
+  hexadecimal and load through `USING` in JavaScript routines. Keep base64 on a
+  single line and keep SQL session and WASI calls outside the module.
 
-## Recheck changed command and server defaults
+## Embedded REST and component sessions
 
-### Enable mysql client commands explicitly
-
-Most commands in the **mysql** client are disabled unless requested:
-
-```console
-mysql --commands=ON
-```
-
-Audit interactive tooling and scripts that expect client-side commands.
-
-### Make replication intent explicit
-
-Replication connections now default to encryption, and GTID mode defaults on.
-Confirm certificates and topology behavior instead of assuming an unencrypted
-or anonymous setup. A lower-version replica requires
-`replica_allow_higher_version_source` before accepting a higher-version source.
-
-### Re-baseline plans and diagnostics
-
-`explain_format` defaults to `TREE`, while JSON EXPLAIN defaults to format
-version 2. Consumers must recognize schema `2.0`, the reduced top-level shape,
-and `lookup_references`.
-
-### Recheck automatic sizing
-
-The server observes container CPU and memory limits, including cpuset
-assignments. `server_memory` limits the physical-memory value used to derive
-defaults; it is not a hard cap on process memory. Explicitly configured values
-remain the safest way to preserve a tuned deployment.
-
-## Use current SQL and schema behavior
-
-### Avoid unnecessary generated invisible primary keys
-
-A `UNIQUE NOT NULL` key is a primary-key equivalent for `CREATE` and `ALTER`.
-It satisfies `sql_require_primary_key=ON` and prevents an extra generated
-invisible primary key when `sql_generate_invisible_primary_key=ON`:
+`component_mysql_rest_service` serves HTTPS from MySQL Server. Its start, stop,
+and restart UDFs require `MYSQL_REST_SERVICE_ADMIN`; start and restart run
+asynchronously. `mysql_rest_service.state` reports `READY` when the listener is up
+or `WAITING_FOR_METADATA` while startup retries missing metadata.
 
 ```sql
-CREATE TABLE events (
-  event_id BIGINT NOT NULL UNIQUE,
-  payload JSON
-);
+INSTALL COMPONENT 'file://component_mysql_rest_service';
+SELECT mysql_rest_service_restart();
+SHOW GLOBAL STATUS LIKE 'mysql_rest_service.state';
 ```
 
-### Expect empty-table column changes to use INPLACE
+For `mysql_command_services`, set write-only `MYSQL_COMMAND_PASSWORD` to a non-null
+value, including an empty string, for local Classic Protocol authentication, or
+to null for an embedded session. Authenticated connections are local and one-shot
+and reject option-file settings. For embedded sessions, setting
+`MYSQL_COMMAND_BYPASS_MAX_CONNECTIONS` to `false` before connecting counts the
+session against `max_connections` without access to the reserved extra slot;
+the default `true` gives administrative admission.
 
-For an empty InnoDB table, adding or dropping a column selects `INPLACE`
-rather than `INSTANT` by default. This avoids consuming a row version; do not
-assert `INSTANT` in automation unless that algorithm is specifically required.
+## Optimizer and operational diagnostics
 
-### Opt into the Hypergraph Optimizer at the right scope
-
-The Hypergraph Optimizer is available in Community Edition and can be selected
-at session, global, persisted, startup, or statement scope:
+Community Edition can enable the Hypergraph Optimizer in 9.7.0:
 
 ```sql
-SET optimizer_switch='hypergraph_optimizer=on';
+SET SESSION optimizer_switch = 'hypergraph_optimizer=on';
 ```
 
-## Adopt JSON Duality View DML consciously
+Run `SHOW WARNINGS;` after `EXPLAIN FORMAT=TREE` for the rewritten query in
+Note 1003, including `INSERT` and `REPLACE` with `VALUES`. For supported InnoDB and
+NDB base-table accesses, TREE and supported `EXPLAIN ANALYZE` plans show partition
+names, and JSON v2 exposes `partitions`: the plan-time candidate read set after
+explicit `PARTITION(...)` restrictions and optimizer pruning.
 
-Duality View definitions grant or deny `INSERT`, `UPDATE`, and `DELETE` per
-table. Runtime DML is checked against those tags. Community Server permits all
-three DML forms through the views and supports auto-increment columns,
-including automatic primary-key generation.
+In 9.6, `--container-aware=OFF` disables detection and use of container CPU and
+memory limits. In 9.7.0, auto-sizing accounts for cpuset cgroup restrictions.
+In 9.5, telemetry logs, metrics, and traces default to off, and their OTLP endpoint
+settings start unset. In 9.6, general and slow query logs are available to log
+telemetry through `performance_schema.setup_loggers`.
 
-Documents selected from a Duality View include `_metadata.etag`. Use the four
-`JSON_DUALITY_VIEW*` Information Schema tables to inspect the mapping instead
-of reverse-engineering the generated document.
-
-## Build stored JavaScript with the expanded MLE APIs
-
-Stored JavaScript accepts `ENUM`, `SET`, `BIT`, and full `DECIMAL`/`NUMERIC`
-input, output, binding, and return paths. Decimal values are strings by default;
-request `decimalType=NUMBER` only when JavaScript numeric precision is
-acceptable.
-
-Reusable libraries support create, alter, status, comments, routine `USING`
-clauses, and dynamic imports. A WebAssembly library can be encoded as
-hexadecimal or base64:
+## Exact release identity
 
 ```sql
-CREATE LIBRARY math_wasm
-  LANGUAGE WASM
-  AS '0061736d...';
+SELECT VERSION_WITH_UPDATE(), @@GLOBAL.version_with_update;
 ```
 
-WebAssembly libraries cannot call MySQL-specific APIs or WASI system, clock,
-or I/O services. See [JSON Duality Views and MLE](references/json-duality-and-mle.md)
-for transaction, routine-call, localization, and memory details.
-
-## Make telemetry and audit configuration explicit
-
-Telemetry logs, metrics, and traces default off, and OTLP endpoints have no
-default. Configure each signal and endpoint deliberately. Linux exporters may
-be placed in separate network namespaces, and exporter credentials may come
-from external secret-header providers.
-
-The component-based Audit Log supports time-based rotation and startup recovery
-from invalid filters. Pick a recovery mode explicitly where logging everything,
-logging nothing, and aborting startup have materially different risks.
+This reads `MAJOR.MINOR.PATCH.UPDATE`; an unspecified update is `0`.
+`mysql_upgrade_history` records exact update transitions. `VERSION()`, `@@version`,
+the Classic handshake, and numeric version IDs use the three-part identity.
+Use `mysqld --version-with-update` for the server command-line identity.

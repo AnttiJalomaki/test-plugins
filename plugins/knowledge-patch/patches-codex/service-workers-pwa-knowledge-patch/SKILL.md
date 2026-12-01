@@ -8,219 +8,237 @@ metadata:
 ---
 
 
-# Service Workers and Progressive Web Apps Knowledge Patch
+# Service Workers and Progressive Web Apps
 
-Use this skill when implementing or reviewing service worker routing, web app
-manifests, PWA installation behavior, related-app detection, or Workbox window
-integration. Start with the quick reference, then open the topic file that
-matches the task.
+> [!CAUTION]
+> Prerelease guidance may change before stable release. Each affected item
+> carries its exact draft identifier beside the guidance.
+
+Load this skill when working on service worker registration, fetch handling,
+static routing, navigation clients, Workbox deployment, PWA installation
+detection, or manifest identity, localization, appearance, and launch behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [references/manifest-and-launch.md](references/manifest-and-launch.md) | Manifest localization, dark colors, installability, identity updates, storefront metadata, and installed-PWA link capture |
-| [references/static-routing.md](references/static-routing.md) | `InstallEvent.addRoutes()`, condition composition, sources, ordering, limits, failure behavior, and cache fallback |
-| [references/installation-detection.md](references/installation-detection.md) | `getInstalledRelatedApps()`, mutual verification, Android, UWP, and PWA self- or cross-origin detection |
-| [references/workbox-lifecycle.md](references/workbox-lifecycle.md) | Registration timing, lifecycle event flags, `messageSW()`, and custom-router cache messages |
+| [Installed Application Detection](references/installation-detection.md) | Query limits; Android and Windows verification; in-scope and out-of-scope PWA detection |
+| [Manifest and Launch Behavior](references/manifest-and-launch.md) | Installation; identity; localization; colors and icons; shortcuts; link capture; app windows |
+| [Service Worker Static Routing](references/static-routing.md) | Feature detection; rule inputs and validation; cache sources; GET races; ordering; install failures |
+| [Workbox Lifecycle and Deployment](references/workbox-lifecycle.md) | Registration and activation; fetch lifetime; preload; clients and messages; cache resets; Workbox builds, updates, and caching |
 
-## Breaking and compatibility-sensitive changes
+## Compatibility changes and failure conditions
 
-### Expect installed desktop PWAs to capture in-scope links
+### Module service workers reject top-level await
 
-On Chrome 139 for Windows, macOS, and Linux, a capturable link targeting an
-installed PWA's manifest scope opens in that PWA by default. It opens in a
-browser tab when no PWA controls the target or the user has opted out.
-ChromeOS support was still pending.
+> **Prerelease (`service-workers-spec`):** This guidance may change before stable release.
 
-A navigation is generally capturable when it creates a new frame without
-opening an auxiliary browsing context. Chrome then checks scope and user
-preference before running launch handling. Do not assume every navigation or
-every desktop platform is captured.
+A module worker's registration or update rejects with `TypeError` if its entry
+module or a statically imported dependency uses top-level `await`. Move async
+initialization into the events that need it and pass its promise to
+`waitUntil()` or `respondWith()` as appropriate.
 
-### Move storefront metadata out of the core manifest model
+### Registration timing and Trusted Types
 
-Treat top-level `categories`, `description`, `iarc_rating_id`, and
-`screenshots` as members of the companion Manifest Application Information
-specification, not the core Web Application Manifest specification.
+> **Prerelease (`service-workers-spec`):** This guidance may change before stable release.
 
-### Require consent for identity-surface updates
+For a document calling `navigator.serviceWorker.register()` or
+`registration.update()`, the draft schedules the job after that document's
+`DOMContentLoaded` event has been dispatched. An early call can remain pending
+while parsing.
 
-The manifest is fetched and processed on every page load. User agents should
-apply non-security-sensitive changes immediately, but changes to `name`,
-`short_name`, `icons`, or their localized forms require presentation to the
-user and express permission before application.
+> **Prerelease (`service-workers-spec`):** This guidance may change before stable release.
 
-A changed image `src` counts as an update. An icon that is not significantly
-visually different may be treated as non-security-sensitive. Locale changes
-may select localized representations automatically, but those changes should
-be presented the next time the installed application opens.
+When the page enforces Trusted Types for script sinks, pass a
+`TrustedScriptURL` from an allowed policy as the registration's first argument.
 
-### Treat static routing as progressive enhancement
+### Activation can finish after a rejected lifetime promise
 
-`InstallEvent.addRoutes()` can select a network or cache source before starting
-the service worker, avoiding a worker cycle for predictable requests. Browser
-availability is limited and the API is not Baseline, so do not make it the
-only path on which an application depends.
+> **Prerelease (`service-workers-spec`):** This guidance may change before stable release.
 
-## Manifest quick reference
+During `activate`, the worker waits for `waitUntil()` promises to settle and can
+reach `activated` even if one rejects. It must handle subsequent events if an
+activation-time migration or cleanup fails or is interrupted.
 
-### Localize manifest and shortcut fields with language maps
+### Response handling must not wait on itself
 
-Add a `*_localized` sibling to a supported unsuffixed member. The unsuffixed
-member remains the fallback.
+> **Prerelease (`20260804`):** This guidance may change before stable release.
 
-Supported manifest members:
+`event.handled` fulfills once the worker hands over a response or lets the
+request fall through, before response streaming completes. It rejects with a
+`NetworkError` DOM exception if handling fails. Use it for follow-up work in
+`waitUntil()`; awaiting it inside the promise passed to `respondWith()` creates
+a dependency cycle.
 
-- `name` and `name_localized`
-- `short_name` and `short_name_localized`
-- `icons` and `icons_localized`
+### A pending navigation client can need the response first
 
-Supported shortcut members:
+> **Prerelease (`service-workers-spec`):** This guidance may change before stable release.
 
-- `name` and `name_localized`
-- `short_name` and `short_name_localized`
-- `description` and `description_localized`
-- `icons` and `icons_localized`
+`clients.get(event.resultingClientId)` can wait until the new document is ready
+to run or resolve to `undefined` if the reserved client is discarded. Keep the
+lookup out of the promise passed to `respondWith()`, since the new document can
+need the response before becoming ready.
 
-Text map values may be strings or objects containing `value` plus optional
-`lang` and `dir`. The map key supplies the default language, and the
-manifest-wide `dir` supplies the default direction. Localized image values are
-arrays of image resources. The user agent selects the best language match.
+### Navigation control and cache handles
 
-```json
-{
-  "lang": "en-US",
-  "dir": "ltr",
-  "name": "Color Picker",
-  "name_localized": {
-    "de": "Farbwähler",
-    "ar": { "value": "منتقي الألوان", "dir": "rtl" }
-  },
-  "icons": [{ "src": "/icons/default.png", "sizes": "256x256" }],
-  "icons_localized": {
-    "fr": [{ "src": "/icons/fr.png", "sizes": "256x256" }]
-  }
-}
-```
+> **Prerelease (`service-workers-spec`):** This guidance may change before stable release.
 
-### Provide dark-theme colors
+`WindowClient.navigate()` rejects with `TypeError` when the caller does not
+control the client, including uncontrolled windows from
+`clients.matchAll({ includeUncontrolled: true })`. Relative destinations resolve
+against the worker's API base URL; pass an absolute URL when deriving it from
+the page's location.
 
-`color_scheme_dark` may override only `theme_color` and `background_color`
-when the operating system uses a dark theme, subject to preferences such as
-accessibility settings.
+> **Prerelease (`service-workers-spec`):** This guidance may change before stable release.
 
-```json
-{
-  "background_color": "#fff",
-  "theme_color": "red",
-  "color_scheme_dark": {
-    "background_color": "#000",
-    "theme_color": "hotpink"
-  }
-}
-```
+After `await caches.delete(name)`, existing `Cache` references still work.
+`caches.open(name)` opens a fresh cache if the name has not already been
+recreated. Reopen by name after a reset before writing entries that should be
+visible under that name.
 
-The user agent retains these colors only when it can convert the CSS color to
-sRGB without external data. It can convert `lab()` and
-`color(display-p3 ...)`; it ignores colors that need a custom
-`@color-profile`.
+## Static routing
 
-### Separate specification installability from browser UX
+### Detect support and pass rule objects
 
-At the specification level, every website is an installable web application.
-Whether or how installation is offered is still the user agent's choice. An
-installed application differs from a bookmark because the manifest members,
-or their defaults, apply to its top-level traversable.
+`InstallEvent.addRoutes()` has limited browser support. Check for the method in
+the install listener and use the worker's `fetch` listener for required handling
+where static routing is unavailable. Pass one rule object or a single array of
+rules. `urlPattern` also accepts a `URLPattern` constructor input object or an
+existing instance with `hasRegExpGroups === false`.
 
-## Static routing quick reference
+### Conditions, ordering, and registration failures
 
-### Compose conditions strictly
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
 
-Within a condition, the leaf members `urlPattern`, `requestMethod`,
-`requestMode`, `requestDestination`, and `runningStatus` are ANDed.
-`runningStatus` accepts only `"running"` or `"not-running"`.
+`urlPattern`, `requestMethod`, `requestMode`, `requestDestination`, and
+`runningStatus` combine with AND. `runningStatus` accepts `"running"` or
+`"not-running"`. Use `or` (an array) or `not` (one condition) as the sole
+recognized member at its level; every condition needs a recognized member.
 
-An `or` or `not` boolean node must be the condition object's sole member. A
-condition with no recognized member is invalid. URL patterns resolve against
-the service worker script URL and cannot contain regular-expression groups.
-Methods must be valid, non-forbidden HTTP methods.
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
 
-### Choose and validate sources
+Calls to `addRoutes()` append rules; the first matching rule supplies the source.
+The draft rejects registration with `TypeError` at the 1,024th condition object
+across all rules or past 10 nesting levels, counting root and nested objects.
 
-Routes accept `"network"`, `"cache"`, `"fetch-event"`, a named cache object
-such as `{ cacheName: "static-v3" }`, or
-`"race-network-and-fetch-handler"`.
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
 
-The two handler-backed sources require a `fetch` listener; otherwise
-`addRoutes()` rejects with `TypeError`. Racing applies to `GET`: it races an
-OK network response against the fetch handler, and a valid handler response
-aborts the network request.
+Router validation failures also reject with `TypeError`. Automatic install
+lifetime extension fulfills even when registration rejects; use
+`event.waitUntil(event.addRoutes(rule))` if that failure should fail installation.
 
-If a named cache does not exist, the browser falls back to the network. Cache
-absence by itself does not fail the request.
+### Cache fallback and GET races
 
-### Preserve deterministic ordering and installation failure
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
 
-Each `addRoutes()` call appends rules. The first matching rule chooses the
-source. Across the accumulated list, the condition-count budget is 1024 and
-the nesting-depth limit is 10. Invalid or over-limit additions reject
-atomically.
+`source: { cacheName: "images-v1" }` queries that cache with default matching
+options; `"cache"` checks the first cache in storage order. A missing cache or
+cache miss sends the request to the network, bypassing the fetch handler and
+later routes.
 
-`addRoutes()` keeps installation alive through an internal promise that is
-always fulfilled. To make registration failure fail installation, explicitly
-pass the returned promise to `waitUntil()`:
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
 
-```js
-self.addEventListener("install", event => {
-  const added = event.addRoutes({
-    condition: { urlPattern: "/offline/*" },
-    source: { cacheName: "offline-v1" }
-  });
-  event.waitUntil(added);
-});
-```
+Register a `fetch` listener during initial script evaluation before using
+`"fetch-event"` or `"race-network-and-fetch-handler"`; otherwise `addRoutes()`
+rejects with `TypeError`. Set `requestMethod: "GET"` for races: only GET races,
+only a 2xx network response can win outright on the network branch, and
+`event.preloadResponse` resolves to `undefined` on that route.
 
-## Installation detection quick reference
+### Reuse an in-flight network response in a race
 
-`navigator.getInstalledRelatedApps()` works on HTTPS and returns only
-installed applications declared in the site's manifest and mutually verified
-with the site. It considers only the first three `related_applications`
-entries; it cannot enumerate arbitrary installed applications.
+> **Prerelease (`20260804`):** This guidance may change before stable release.
 
-Results include values such as `platform`, `id`, and `url`; Android results
-also expose `version`. Browsers do not implement manifest `min_version` or
-`fingerprints` filtering on any platform, so do not rely on either to exclude
-an older or certificate-mismatched installation.
+Forward the original request with `fetch(event.request)` to let the browser
+reuse the in-flight response. If the handler leaves the request unhandled, the
+browser can use the already-started response, including a non-2xx response.
 
-Use the platform-specific declarations in
-[references/installation-detection.md](references/installation-detection.md):
+## Manifests and launch behavior
 
-- Android installed-app detection requires declarations in both directions.
-- UWP detection requires an App URI Handler and a `windows-app-web-link` file.
-- Same-origin, in-scope PWA self-detection works on supported Android and
-  desktop browsers.
-- Cross-scope or cross-origin PWA detection remains Android-only.
+### Installed apps capture eligible links
 
-## Workbox lifecycle quick reference
+From Chrome 139 on Windows, macOS, and Linux, with ChromeOS support pending,
+eligible links open in the installed PWA whose manifest `scope` covers the
+destination. They open in a browser tab if no app matches or the user opted out.
+A navigation is generally eligible when it creates a new frame without opening
+an auxiliary browsing context. Captured links follow launch handling configuration.
 
-Attach lifecycle listeners before calling `Workbox#register()`. Registration
-waits for the window `load` event unless called with `{immediate: true}`.
+### Localized names, shortcuts, and icons
 
-Use lifecycle event flags deliberately:
+> **Prerelease (`web-app-manifest-wd-2026-05`):** This guidance may change before stable release.
 
-- `isUpdate` distinguishes first installation from an update.
-- In Workbox v6+, `isExternal` marks a worker installed outside the current
-  `Workbox` instance, such as by another tab.
-- `wasWaitingBeforeRegister` marks a worker that was already waiting before
-  `register()`, including the common repeated prompt after reload.
+Top-level `name_localized`, `short_name_localized`, and `icons_localized` take
+language-tag maps. Shortcuts support those maps plus `description_localized`
+and still require a base `name`. The user agent should choose the best language
+match and fall back to the base member when none matches. Text entries accept
+strings or objects with a `value` string and optional `lang` and `dir` overrides.
+Language defaults to the map key and direction to the manifest's `dir`;
+each localized icon entry is an array of image resources.
 
-`messageSW()` selects a matching worker through `getSW()`, preferring a
-matching waiting worker over the active worker at registration time and
-otherwise waiting for a matching installing worker. Because it uses a
-`MessageChannel`, its promise remains pending until the service worker replies
-through `event.ports[0]`.
+### Invalid language tags discard localized text
 
-The default `workbox-routing` router handles `CACHE_URLS` messages and caches
-only URLs matching registered routes. A separately constructed `Router` must
-opt in with `addCacheListener()`.
+> **Prerelease (`web-app-manifest-spec`):** This guidance may change before stable release.
+
+A localized text entry is discarded if its map key or explicit `lang` string is
+structurally invalid. In `"fr": {"value": "Carnet", "lang": "fr_CA"}`, correct
+the override to `"fr-CA"` or remove it to retain the French entry.
+
+### Dark colors and sensitive updates
+
+> **Prerelease (`web-app-manifest-wd-2026-05`):** This guidance may change before stable release.
+
+With an OS dark theme, the user agent should apply valid `color_scheme_dark`
+overrides for `theme_color` and `background_color`, subject to user preferences
+such as accessibility settings. An omitted or invalid override leaves the
+corresponding top-level color in effect.
+
+> **Prerelease (`web-app-manifest-wd-2026-05`):** This guidance may change before stable release.
+
+User agents should ask for express permission before changing `name`,
+`short_name`, or `icons`, including localized variants, and should apply
+non-sensitive changes immediately. Changing icon `src` signals an update;
+checking changes at the same URL is optional. Visually insignificant changes
+can be treated as non-sensitive.
+
+### Manifest replacements and shortcut privacy
+
+> **Prerelease (`20260813`):** This guidance may change before stable release.
+
+Once a document has a processed manifest, the draft stops processing a
+replacement whose resolved `id` differs. Use the same explicit `id` when
+swapping a page's manifest link for a language-specific variant.
+
+> **Prerelease (`20260813`):** This guidance may change before stable release.
+
+The draft recommends letting users inspect and edit shortcut `url` values
+during installation or later. Treat launch-attribution parameters as optional
+and keep user identifiers out of shortcut URLs: stored URLs can survive
+clearing site data.
+
+## Installed-app detection
+
+`navigator.getInstalledRelatedApps()` considers only the first three
+`related_applications` entries. Browsers ignore `min_version` and `fingerprints`,
+so verified apps can be returned with older versions or different certificates.
+
+A same-origin page within the PWA's manifest scope can detect it on desktop
+Chrome and Edge 140+ and Android Chrome 84+. Add a `webapp` entry pointing to its
+own manifest. The declared or browser-computed web app ID is required on desktop
+and optional on Android. Use the installation reference for native-app
+verification and Android detection from outside the PWA's scope.
+
+## Workbox registration, activation, and messages
+
+`wb.register()` waits for window `load` by default, letting the page finish
+loading before install-time precaching. Attach listeners before registration;
+pass `{ immediate: true }` to start sooner.
+
+In Workbox v6+, `wb.messageSkipWaiting()` sends `{ type: "SKIP_WAITING" }` to the
+worker currently waiting on the registration even if `getSW()` selected another
+worker. It has no effect before registration or with no waiting worker. A custom
+worker needs to handle the message and call `self.skipWaiting()`.
+
+`wb.messageSW(data)` uses `getSW()`. At registration it prefers a waiting worker
+with the matching script URL over a matching active worker, otherwise waiting
+for a matching worker to start installing. Use standalone `messageSW(sw, data)`
+to target a particular worker and reply with `event.ports[0].postMessage(...)`
+so the returned promise resolves.

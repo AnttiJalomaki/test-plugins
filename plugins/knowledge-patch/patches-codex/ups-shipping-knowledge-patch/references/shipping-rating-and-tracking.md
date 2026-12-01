@@ -1,56 +1,80 @@
 # Shipping, rating, and tracking
 
-## Expanded error-code surface
+## Shipping label email and sold-to fields
 
-Shipping exposes these Label Recovery codes:
+Remove `UndeliverableEMailAddress`, `FromEMailAddress`, `FromName`, `Memo`,
+`Subject`, and `SubjectCode` from `LabelDelivery_EMail`.
+`AttentionName` is now optional in `Master_SoldTo`.
 
-- `9801061`
-- `9801062`
-- `9801064`
-- `9801065`
-- `9801067`
+## Track Alert payloads
 
-Shipping also exposes `120466`, and the description of `120200` changed.
+Track Alert v2 and Track Alert with Photo v2 omit `destination`.
+Both premium APIs are available globally and provide `gmtOffset` in
+`(-/+)HH.MM` format to show how the local time was calculated.
 
-Dangerous Goods adds `9190048`. Pre Notification adds `9290059`.
+## Shipping and Rating version selection
 
-Error handlers must accept all of these as known UPS codes.
+Shipping has a `v2409` version. Rating supports subversion `2409` and returns
+`Zone` in responses for versions `2409` and later.
 
-## International Process Fee
+## Rating import and return requests
 
-Shipping and Rating recognize surcharge code `573` for the International
-Process Fee.
+Rating updated the valid-code descriptions and required request parameters for
+`ImportControl` and `ReturnService`. Check the current contract before sending
+requests for either service.
+See the [Rating API](https://developer.ups.com/api/reference?loc=en_US&tag=Rating).
 
-Rating can return warning `112259` when the fee is added to a shipment.
+## Delivery Confirmation eligibility
 
-## Premier packages in Time in Transit
+Shipping and Rating updated their origin–destination pairs for Delivery
+Confirmation. Check the current pairs before quoting or requesting the service:
 
-Time in Transit requests accept `premierIndicator` to mark a shipment
-containing a Premier package.
+- [Shipping Appendix 1](https://developer.ups.com/api/reference/shipping/appendix1)
+- [Rating Appendix](https://developer.ups.com/api/reference/rating/appendix)
 
 ## Delivery Intercept eligibility
 
-Delivery Intercept supports automated intercept requests. Its eligibility
-endpoint lets an application determine which intercept type is valid before
-submitting a request.
+Both Tracking and Delivery Intercept expose an eligibility endpoint. Check it
+before submitting a request to determine which intercept types are available.
+See the [Tracking API](https://developer.ups.com/tag/Tracking) and
+[Delivery Intercept API](https://developer.ups.com/tag/Delivery-Intercept).
 
-The API can be added through the standard application add/edit flow.
+## Tracking by reference number
+
+Track by Reference Number accepts `destCountry`, `destZip`, and `shipperNum`
+as filters.
+
+## International Process Fee
+
+Shipping and Rating use surcharge code `573` for the International Process Fee.
+Rating warning `112259` indicates that the fee was added to the shipment.
+
+## Premier time in transit
+
+Set `premierIndicator` in a Time in Transit request for Premier transit-time
+calculations when the shipment contains a Premier package.
+See the [Time in Transit API](https://developer.ups.com/tag/Time-in-Transit).
 
 ## Roadie and RoadieXD
 
-Roadie rating requests require `AddressLine`.
+Include `AddressLine` in Rating requests for Roadie.
+For RoadieXD, Shipping adds service type and subtype codes, Rating adds service
+codes, and both add accessorial and surcharge codes.
+See [Shipping codes](https://developer.ups.com/api/reference/shipping/appendix1)
+and [Rating codes](https://developer.ups.com/api/reference/rating/appendix).
 
-Rating versions `2409` or newer return `Zone`.
+## Open Account rate fields
 
-Shipping and Rating add RoadieXD service types, subtypes, accessorials, and
-surcharge codes.
+Open Account adds `RateTypeCode` and `RateConstructCode`.
 
-## World Ease shipments
+## Shipping and label recovery error codes
 
-World Ease master and child shipments must be created with the Shipping API.
-This includes World Ease packages originating in Canada.
+Shipping adds `120466`.
+Label Recovery adds `9801061`, `9801062`, `9801064`, `9801065`, and `9801067`.
+See [Shipping error codes](https://developer.ups.com/api/reference/shipping/errors).
 
-## Worldwide Economy master-carton linkage
+## Dangerous Goods and Pre Notification error codes
 
-Consolidated Worldwide Economy packages are related to their master carton
-through `MasterCartonID` for cross-level tracking.
+Dangerous Goods adds `9190048`, and Pre Notification adds `9290059`.
+See [Dangerous Goods errors](https://developer.ups.com/api/reference/dangerousgoods/errors)
+and [Pre Notification errors](https://developer.ups.com/api/reference/prenotification/errors).

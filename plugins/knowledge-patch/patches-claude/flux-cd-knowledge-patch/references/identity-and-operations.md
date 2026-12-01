@@ -1,95 +1,165 @@
 # Identity and Operations
 
+## Cloud identities and ServiceAccounts
+
+### Object-level workload identity
+
+(2.6.0)
+
+Enable the opt-in `ObjectLevelWorkloadIdentity` feature gate on the relevant controllers to use per-object cloud identities. Kustomization can use them for SOPS decryption through KMS, and OCIRepository and ImageRepository can use them for registry access.
+
+### Object identity and token permissions
+
+(2026-10-fluxcd-flux2-release-notes)
+
+Flux 2.10 always enables object identity and retires the `ObjectLevelWorkloadIdentity` feature gate. If a controller relies on the default Flux RBAC to create ServiceAccount tokens, bind a ClusterRole granting `create` on `serviceaccounts/token` to that controller's ServiceAccount before upgrading. [Required RBAC](https://github.com/fluxcd/flux2/pull/6139)
+
+### Workload identity for additional sources and providers
+
+(2.7.0)
+
+Set `Bucket.spec.serviceAccountName` for per-object authentication to S3, Azure Blob Storage, or Google Cloud Storage, or `GitRepository.spec.serviceAccountName` for Azure DevOps. Image automation can also authenticate to Azure DevOps with workload identity, and `Provider.spec.serviceAccountName` selects the per-object identity for Azure DevOps, Azure Event Hubs, and Google Pub/Sub notifications.
+
+### Workload identity for Event Hubs notifications
+
+(2.6.0)
+
+Notification controller can use Azure Workload Identity to authenticate when sending notifications to Event Hubs.
+
+### CodeCommit workload identity
+
+(2.9.0)
+
+Flux can use workload identity for CodeCommit GitRepository authentication and can bootstrap directly onto CodeCommit.
+
+### Credential annotation changes on reconciliation
+
+(2026-11-fluxcd-flux2-release-notes)
+
+In Flux 2.10.1, controller reconciliation picks up changes to the ServiceAccount annotations `credential.auth.fluxcd.io/username` and `gcp.auth.fluxcd.io/workload-identity-provider` on the next reconcile.
+
+### Default ServiceAccounts for providers
+
+(2026-11-fluxcd-flux2-release-notes)
+
+Source-controller, image-reflector-controller, and image-automation-controller look up the default ServiceAccount only for authentication providers that use one.
+
+## Remote cluster authentication
+
+### Workload identity for remote clusters
+
+(2.7.0)
+
+Set `spec.kubeConfig.configMapRef.name` on a Kustomization or HelmRelease to reference the authentication configuration for a remote EKS, AKS, or GKE cluster. Flux can authenticate to the remote cluster using a workload identity on the hub cluster.
+
+### Remote cluster token audiences
+
+(2026-10-fluxcd-flux2-release-notes)
+
+Remote cluster authentication via `spec.kubeConfig.configMapRef` uses object identity. In the referenced ConfigMap's `data`, rename `audiences` to `credential.auth.fluxcd.io/audiences` and keep the configured audience value.
+
 ## GitHub App authentication
 
-### Create and use an App Secret (since 2.5.0)
+### GitHub App installation authentication
 
-Source-controller and image-automation-controller can authenticate to GitHub as
-an App installation. Create the Secret with the CLI helper:
+(2.5.0)
 
-```shell
-flux create secret githubapp github-auth \
-  --app-id=1 \
-  --app-installation-id=2 \
-  --app-private-key=~/private-key.pem
+Source and image automation can authenticate to GitHub through an app installation. Select `--provider=github` when creating the Git source with `flux create source git` and set the GitRepository's `spec.secretRef.name` to the generated Secret.
+
+```sh
+flux create secret githubapp github-auth   --app-id=1   --app-installation-id=2   --app-private-key=/path/to/private-key.pem
 ```
 
-Reference it through `.spec.secretRef.name` in a `GitRepository` or
-`ImageUpdateAutomation`. `flux create source git --provider=github` also
-supports this authentication mode.
+### GitHub App installation lookup
 
-GitHub App credentials can authenticate `github` and `githubdispatch`
-notification Providers (since 2.6.0). GitRepository GitHub App authentication
-can be combined with mutual TLS (since 2.7.0).
+(2.8.0)
 
-Since 2.8.0, supported flows can discover the installation ID from the
-repository owner, so it does not always need to be supplied explicitly.
+Flux can discover the GitHub App installation ID from the Git repository's owner.
 
-## Object-level Workload Identity
+### Mutual TLS for GitHub App authentication
 
-### Enable the feature gate (since 2.6.0)
+(2.7.0)
 
-`ObjectLevelWorkloadIdentity` is opt-in. It initially supports identities per
-object and tenant for:
+GitRepository supports mutual TLS when authenticating with a GitHub App.
 
-- Kustomization SOPS decryption through KMS services.
-- OCIRepository and ImageRepository access to container registries.
+### GitHub App client ID in generated Secrets
 
-### Expanded object support (since 2.7.0)
+(2026-10-fluxcd-flux2-release-notes)
 
-Object-level Kubernetes Workload Identity also supports:
+Pass `--app-client-id` to `flux create secret githubapp` to include the app's client ID in the generated Secret.
 
-- `Bucket.spec.serviceAccountName` for S3, Azure Blob Storage, and GCS.
-- `GitRepository.spec.serviceAccountName` for Azure DevOps.
-- `Provider.spec.serviceAccountName` for Azure DevOps, Azure Event Hub, and
-  Google Pub/Sub.
-- Azure DevOps access by image-automation-controller.
+## Controller transport and generated credentials
 
-Kustomization and HelmRelease can authenticate to remote EKS, AKS, or GKE
-clusters without a static kubeconfig Secret. Set
-`spec.kubeConfig.configMapRef.name` to point at the configuration used to
-obtain the remote identity.
+### SPIFFE mTLS between controllers
 
-Notification-controller can publish to Azure Event Hub with Azure Workload
-Identity (since 2.6.0).
+(2026-10-fluxcd-flux2-release-notes)
 
-Static GCS authentication accepts service-account keys only (since 2.9.4).
-Replace any other static credential form before upgrading; Workload Identity
-remains the keyless option.
+Flux 2.10 adds SPIFFE-based mutual TLS for inter-controller traffic and an HTTPS port on controller Services. [Inter-controller mTLS](https://github.com/fluxcd/flux2/pull/6127)
 
-### Keyless Git and secret-service access (since 2.9.0)
+### Basic authentication in generated Secrets
 
-GitRepository access and `flux bootstrap` support AWS CodeCommit through
-Workload Identity, avoiding stored AWS access keys. Kustomize-controller can
-authenticate to OpenBao or HashiCorp Vault with Kubernetes Workload Identity,
-exchanging its ServiceAccount token instead of storing a long-lived Vault
-token.
+(2026-11-fluxcd-flux2-release-notes)
 
-## SOPS key operations
+Supply both `--username` and `--password` when configuring basic authentication with `flux create secret`. The CLI rejects either flag on its own.
 
-Kustomize-controller supports centrally managed Age keys for global SOPS
-decryption (since 2.7.0). It also supports SOPS secrets sealed with the Age
-post-quantum cipher (since 2.9.0). Object-level identity can be used for KMS,
-Vault, and OpenBao access as described above.
+### Colons in registry passwords
 
-## Flux Operator UI
+(2026-11-fluxcd-flux2-release-notes)
 
-The Flux Operator Web UI provides cluster and GitOps-resource monitoring,
-rollout inspection, delivery graphs, and RBAC-guarded actions (since 2.8.0).
-It combines OIDC single sign-on with Kubernetes RBAC for multi-tenant clusters.
+`--registry-creds='user:pass:word'` accepts `pass:word` as the password.
 
-The UI adds a workload dashboard for Deployments, StatefulSets, DaemonSets,
-and CronJobs plus a multi-pod, multi-container log viewer (since 2.9.0).
-Workload actions and log access use Kubernetes RBAC through user impersonation.
+## CLI inspection and resource selection
 
-## Flux CLI plugins
+### Inspecting merged variables and values
 
-Since 2.9.0, the Flux CLI installs independently versioned plugins under
-`~/fluxcd/plugins` and exposes them as `flux <plugin>`. The initial catalog
-includes Mirror for declarative registry mirroring and Schema for JSON Schema
-and CEL validation.
+(2.5.0-update-2)
 
-```shell
+Use `flux debug` to inspect the effective substitution variables for a Kustomization or the merged values for a HelmRelease. Both commands combine inline settings with values from referenced ConfigMaps and Secrets, and the output includes values read from Secrets.
+
+```sh
+flux debug kustomization my-app --show-vars
+flux debug helmrelease my-app --show-values
+```
+
+### Reconciliation history in the CLI
+
+(2.7.0)
+
+Pass `--show-history` to `flux debug` to see reconciliation history.
+
+### Showing reconciliation sources
+
+(2.9.4)
+
+Add `--show-source` to `flux get kustomizations` or `flux get helmreleases` to display the source in the listing.
+
+### Using the kubeconfig context namespace
+
+(2.9.4)
+
+The global `--ns-follows-kube-context` flag makes the CLI use the active kubeconfig context's namespace. For example, run `flux get kustomizations --ns-follows-kube-context`.
+
+### Negated status selectors
+
+(2.9.4)
+
+The `--status-selector` flag accepts `!=`. Run `flux get kustomizations --status-selector='ready!=true'` to exclude Kustomizations with `Ready=True`.
+
+### Kubectl-style Flux resource arguments
+
+(2026-10-fluxcd-flux2-release-notes)
+
+The CLI accepts `TYPE/NAME` for Flux resource commands. For example, run `flux get kustomization/apps` or `flux reconcile kustomization/apps`.
+
+## Plugins and CI
+
+### CLI plugin management
+
+(2.9.0)
+
+Install catalog plugins with `flux plugin` and invoke them as `flux <plugin>`. Flux stores binaries in `~/fluxcd/plugins` and installs the latest version by default.
+
+```sh
 flux plugin search
 flux plugin install schema@0.5.0
 flux plugin list
@@ -97,4 +167,72 @@ flux plugin update schema
 flux plugin uninstall schema
 ```
 
-Pin a plugin version or immutable digest in reproducible automation.
+Pin an immutable binary with `flux plugin install schema@sha256:<digest>`.
+
+### Plugin binary digests
+
+(2026-10-fluxcd-flux2-release-notes)
+
+Run `flux plugin search --digests` to see the SHA digests for each operating system and architecture in the catalog.
+
+### Plugin catalog
+
+(2.9.0)
+
+Mirror declaratively copies Helm charts, OCI artifacts, and multi-architecture images between registries, with HTTP/S-to-OCI chart conversion, regex and semver filters, signature verification, and workload identity authentication. Schema validates manifests against JSON Schema and CEL using built-in Kubernetes, OpenShift, Gateway API, and Flux schemas or custom catalogs. The Operator plugin manages Flux Operator resources, traces GitOps objects, debugs ResourceSets, and installs agent skills.
+
+### Schema validation in CI
+
+(2.9.0-update-2)
+
+Run the Schema plugin in CI through its workflow action or container image to validate Kubernetes manifests. [Schema plugin](https://github.com/fluxcd/flux-schema)
+
+### Version file for the Flux CLI action
+
+(2026-10-fluxcd-flux2-release-notes)
+
+Set the Flux CLI action input `version-file: .flux-version` to select the CLI version from a file in the repository.
+
+## Flux Operator environments and web UI
+
+### Ephemeral pull and merge request environments
+
+(2.5.0)
+
+Flux Operator v0.14 can create, update, and delete application instances from ResourceSet definitions as GitHub pull requests or GitLab merge requests change state.
+
+### Flux Operator web UI
+
+(2.8.0)
+
+Flux Operator includes a web UI for inspecting GitOps resources and workload health and triggering GitOps actions governed by Kubernetes RBAC. It supports OIDC single sign-on for multi-tenant clusters.
+
+### Flux Operator delivery graphs
+
+(2.8.0-update-2)
+
+Use GitOps Graphs in the Flux Operator web UI to trace the delivery pipeline. The cluster dashboard shows sync statistics, and ResourceSets have a dedicated detail view.
+
+### Flux web UI workload dashboard
+
+(2.9.0)
+
+Inspect Deployments, StatefulSets, DaemonSets, and CronJobs from their GitOps source through to their pods. The dashboard exposes reconciliation, rollout, and suspend or resume controls subject to Kubernetes RBAC through user impersonation.
+
+### Pod rollout and image details
+
+(2.9.0-update-2)
+
+Use the workload dashboard's Pods tab to check rollout status and see which image each container is running.
+
+### Flux web UI pod logs
+
+(2.9.0)
+
+Follow or snapshot logs across pods and containers in chronological order. The viewer supports negated filters and downloads, with access governed by Kubernetes RBAC through user impersonation.
+
+### Structured pod logs
+
+(2.9.0-update-2)
+
+The Flux web UI log viewer pretty-prints JSON, detects and highlights log levels, and groups Go, Python, Node.js, and Java stack traces into collapsible entries.

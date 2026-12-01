@@ -1,217 +1,143 @@
 # OpenAI Integration
 
-## Integration boundary and endpoint selection
+## Tool arguments, structured answers, and discovery
 
-### Official API schemas
+### Raw-string tools with grammars
 
-`ChatOpenAI` targets official API schemas. It does not extract or preserve
-non-standard fields added by compatible third-party endpoints. Use the
-endpoint's provider-specific integration when those fields matter.
-
-### Azure v1 endpoints
-
-With `langchain-openai>=1.0.1`, Azure's v1 API works through `ChatOpenAI`.
-Append `/openai/v1/` to the resource URL and use the deployment name as
-`model`. `api_key` may be an automatically refreshing Entra token-provider
-callable; an async callable requires `ainvoke`, `astream`, or another async
-method.
-
-```python
-llm = ChatOpenAI(
-    model="my-deployment",
-    base_url="https://my-resource.openai.azure.com/openai/v1/",
-    api_key=token_provider,
-)
-```
-
-### Responses API routing
-
-`ChatOpenAI` automatically selects the Responses API when a requested feature
-requires it, including built-in tools, conversation-state IDs, and reasoning
-summaries. Set `use_responses_api=True` to select it explicitly.
-
-## Tool definitions and structured output
-
-### Raw-string custom tools
-
-`langchain_openai.custom_tool` creates Responses tools whose input is one
-arbitrary string instead of a JSON object. Its `format=` can constrain the
-string with a Lark or regex grammar.
+With `langchain-openai>=0.3.29`, use `custom_tool` for a single free-form string argument in a Responses API agent. Constrain the string with `format` using `regex` or `lark`. A raw call appears as `custom_tool_call` in `response.content`, with the input under `__arg1` in the normalized `response.tool_calls` entry.
 
 ```python
 from langchain_openai import custom_tool
 
-@custom_tool
-def execute_code(code: str) -> str:
-    """Execute code."""
-    return run_safely(code)
+@custom_tool(format={"type": "grammar", "syntax": "regex", "definition": "[0-9]{5}"})
+def lookup_zip(zip_code: str) -> str:
+    """Look up a five-digit ZIP code."""
+    return zip_code
 ```
 
-### Structured output beside ordinary tool calls
+### Structured answers alongside tool calls
 
-`bind_tools` accepts `response_format` and `strict=True` together, so one
-invocation can return ordinary tool calls or schema-conforming output. Parsed
-schema output appears in `response.additional_kwargs["parsed"]`.
+Bind ordinary tools and a Pydantic output schema together with `llm.bind_tools([lookup], response_format=Answer, strict=True)`. A turn can return `response.tool_calls` or a structured answer in `response.additional_kwargs["parsed"]`.
+
+### Server-side tool search
+
+With `langchain-openai>=1.1.11`, add `{"type": "tool_search"}` alongside tools marked with `@tool(extras={"defer_loading": True})` in a Responses API agent. Discovery can return a tool definition and a call to that tool in the same response.
+
+### Client-executed tool search
+
+Set `"execution": "client"` on the `tool_search` definition and supply its search description and parameter schema. When a `tool_search_call` appears in `response.content`, use its `arguments` to select tools and return their flattened function definitions in a `HumanMessage` with this content. In an agent, an `after_model` hook with `@hook_config(can_jump_to=["model"])` can append that message and jump back to the model.
 
 ```python
-structured = ChatOpenAI(model="gpt-4.1").bind_tools(
-    [get_weather], response_format=OutputSchema, strict=True
-)
+from langchain.messages import HumanMessage
+
+search_result = HumanMessage(content=[{
+    "type": "tool_search_output",
+    "execution": "client",
+    "call_id": search_call["call_id"],
+    "status": "completed",
+    "tools": tool_definitions,
+}])
 ```
 
-### Deferred definitions and tool search
+## Provider tools and their results
 
-Mark a tool `extras={"defer_loading": True}` and expose
-`{"type": "tool_search"}` so the model can load its definition only when
-needed. Adding `"execution": "client"` makes the search produce
-`tool_search_call` blocks, which the application answers with
-`tool_search_output` blocks.
+### Web search citations
+
+Pass `tools=[{"type": "web_search_preview"}]` to `llm.invoke(...)`. Read citations in the text blocks’ `annotations` in `response.content_blocks`, where each web citation includes a URL and text offsets.
+
+### File search results
+
+Bind `{"type": "file_search", "vector_store_ids": [store_id]}` to search an existing managed vector store. Set `include=["file_search_call.results"]` on `ChatOpenAI` to request the retrieved results, and read cited filenames and file IDs from text block annotations under `title` and `extras["file_id"]`.
+
+### Generated image blocks
+
+With `langchain-openai>=0.3.19`, bind `{"type": "image_generation"}` and decode the image data from a returned content block.
 
 ```python
-@tool(extras={"defer_loading": True})
-def get_weather(location: str) -> str:
-    """Get the weather for a location."""
-    return lookup_weather(location)
+from base64 import b64decode
 
-agent = create_agent(model, tools=[get_weather, {"type": "tool_search"}])
+response = llm.bind_tools([{"type": "image_generation"}]).invoke("Draw a sunflower.")
+image = next(block for block in response.content_blocks if block["type"] == "image")
+image_bytes = b64decode(image["base64"])
 ```
 
-## Server-executed tools
+### Computer-use screenshot results
 
-### Search and image tools
-
-Pass web search, image generation, and file search to `bind_tools` as provider
-tool dictionaries. File search requires an OpenAI-managed vector-store ID.
-Calls, results, citations, and generated images are normalized into
-`response.content_blocks`; `response.text` returns text only.
+Reply to a `computer_call` from `response.content` with a screenshot `ToolMessage` whose `tool_call_id` is the block’s `call_id`. Set `additional_kwargs={"type": "computer_call_output"}` to serialize the screenshot as a computer-use result.
 
 ```python
-model = ChatOpenAI(model="gpt-4.1-mini").bind_tools([
-    {"type": "web_search_preview"},
-    {"type": "image_generation", "quality": "low"},
-    {"type": "file_search", "vector_store_ids": ["vs_..."]},
-])
-```
+from langchain.messages import ToolMessage
 
-### Computer-use screenshot loop
-
-Bind computer use as `computer_use_preview` with display dimensions and an
-environment. Answer each `computer_call` with a correlated `ToolMessage`; its
-screenshot content is `input_image` and `additional_kwargs` identifies
-`computer_call_output`.
-
-```python
-tool_message = ToolMessage(
-    content=[{"type": "input_image", "image_url": screenshot_data_url}],
+screenshot_result = ToolMessage(
+    content=f"data:image/png;base64,{screenshot_base64}",
     tool_call_id=computer_call["call_id"],
     additional_kwargs={"type": "computer_call_output"},
 )
 ```
 
-### Code-interpreter container reuse
+### Code interpreter container reuse
 
-The built-in code interpreter accepts `{"container": {"type": "auto"}}` to
-create a sandbox. Its call block exposes `extras["container_id"]`; pass that ID
-as `container` in a later tool definition to reuse the sandbox.
+Bind `{"type": "code_interpreter", "container": {"type": "auto"}}` to create a container. To reuse it, read `block["extras"]["container_id"]` from the `code_interpreter_call` block in `response.content` and bind `{"type": "code_interpreter", "container": container_id}`. Set `include=["code_interpreter_call.outputs"]` on `ChatOpenAI` to request execution outputs.
 
-```python
-tool = {"type": "code_interpreter", "container": {"type": "auto"}}
-model = ChatOpenAI(model="gpt-4.1-mini").bind_tools([tool])
-```
+### Remote MCP approvals
 
-## Remote MCP approval loop
-
-The Responses MCP tool takes `server_label`, `server_url`, and
-`require_approval`. Approval can be `"never"`, `"always"`, or a per-tool
-policy. Answer `mcp_approval_request` with an `mcp_approval_response` input
-block, then continue with the response ID.
+Set `"require_approval": {"always": {"tool_names": ["update_record"]}}` in an `mcp` tool definition to request approval for selected tools. After reviewing an `mcp_approval_request` in `response.content`, send an `mcp_approval_response` in a user message and continue the same response chain.
 
 ```python
-approval = {
-    "type": "mcp_approval_response",
-    "approve": True,
-    "approval_request_id": request_block["id"],
-}
-```
-
-## Conversation state and context
-
-### Response-ID continuation
-
-Pass `previous_response_id=response.id` to continue a Responses conversation
-without resending messages. With `use_previous_response_id=True`,
-`ChatOpenAI` finds the most recent response in the input, removes messages
-through it from the request payload, and supplies its ID automatically.
-
-```python
-llm = ChatOpenAI(model="gpt-4.1-mini", use_previous_response_id=True)
-```
-
-### Server-side compaction
-
-Set a compaction threshold with `context_management`. Keep returned
-`compaction` content blocks in history. Messages before the newest such block
-may be discarded to reduce latency.
-
-```python
-model = ChatOpenAI(
-    model="gpt-5.2",
-    context_management=[{"type": "compaction", "compact_threshold": 100_000}],
+llm_with_mcp.invoke(
+    [{"role": "user", "content": [{
+        "type": "mcp_approval_response",
+        "approval_request_id": approval_request["id"],
+        "approve": approved,
+    }]}],
+    previous_response_id=response.response_metadata["id"],
 )
 ```
 
-### Reasoning summaries
+## Conversation continuation, compaction, and caching
 
-The `reasoning` parameter controls effort and requests a summary, automatically
-selecting the Responses API. Summaries are `reasoning` content blocks. Leave
-`max_tokens=None` or provide enough output tokens; reasoning can otherwise use
-the limit before final text is produced.
+### Automatic response-ID continuation
 
-```python
-model = ChatOpenAI(
-    model="gpt-5-nano", reasoning={"effort": "medium", "summary": "auto"}
-)
-```
+Set `ChatOpenAI(model=model_id, use_previous_response_id=True)` and keep passing the message history. The integration uses the last response ID as `previous_response_id` and sends only the messages after that response. Prior input still counts toward billing.
 
-## File inputs and cache affinity
+### Server-side context compaction
 
-### PDF filenames
+Set `context_management=[{"type": "compaction", "compact_threshold": 100_000}]` on `ChatOpenAI` to compact the conversation at a token threshold. Keep returned `compaction` blocks when passing history forward. You can drop messages before the latest compaction item.
 
-The cross-provider PDF block needs `filename` as well as media type and data.
-The provider rejects unnamed PDF input.
+### Prompt cache key defaults
 
-```python
-pdf = {
-    "type": "file",
-    "base64": pdf_base64,
-    "mime_type": "application/pdf",
-    "filename": "report.pdf",
-}
-```
+Set `model_kwargs={"prompt_cache_key": "support-v1"}` on `ChatOpenAI` for a default key and override it per request with `llm.invoke(messages, prompt_cache_key="support-es-v1")`. Cache hits still require an exact prompt-prefix match.
 
-### Prompt-cache keys
+## PDF and audio messages
 
-Pass `prompt_cache_key` per invocation to improve cache affinity for identical
-prompt prefixes. Cache hits are in
-`response.usage_metadata.input_token_details.cache_read`. A default can be set
-in `model_kwargs` and overridden on an invocation.
+### Filenames on PDF inputs
 
-```python
-response = llm.invoke(messages, prompt_cache_key="support-v1")
-```
+Include a top-level `filename` on a standard base64 PDF block sent to `ChatOpenAI`, for example `{"type": "file", "mime_type": "application/pdf", "base64": pdf_base64, "filename": "report.pdf"}`.
 
-## Responses behavior fixes (`openai-1.5.2`)
+### Audio output and replay
 
-Responses output preserves boundaries between individual reasoning items, so
-stored, inspected, or replayed reasoning can keep those items distinct rather
-than merging adjacent items.
+For a model that supports generated audio, set `model_kwargs={"modalities": ["text", "audio"], "audio": {"voice": "alloy", "format": "wav"}}` on `ChatOpenAI`. Read the base64 data and transcript from `response.additional_kwargs["audio"]`, and pass the response back in the history before the audio’s `expires_at` timestamp.
 
-`get_num_tokens_from_messages` supports o-series models, providing the
-integration's built-in message-token estimate.
+## Response handling, token counting, and moderation
 
-```python
-from langchain_openai import ChatOpenAI
+### Reasoning item boundaries
 
-model = ChatOpenAI(model="o3")
-token_count = model.get_num_tokens_from_messages(messages)
-```
+*Attribution: `openai-1.5.2`.*
+
+When a response contains multiple reasoning items, the chat integration preserves their boundaries so callers can process each item separately.
+
+### Gateway metadata from response headers
+
+*Attribution: `openai-1.5.2`.*
+
+The chat integration extracts gateway metadata from response headers when those headers are present.
+
+### Token counting for o-series models
+
+*Attribution: `openai-1.5.2`.*
+
+Use the chat model's `get_num_tokens_from_messages(messages)` to estimate token usage for a message history with an o-series model.
+
+### JavaScript model-level moderation
+
+Set `moderateContent` on `ChatOpenAI` in `@langchain/openai` 1.2 to enable content moderation in the model integration.

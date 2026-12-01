@@ -1,118 +1,191 @@
 # Security and upgrade boundaries
 
-Choose a fixed release from the same maintained branch where possible. The
-boundaries below are configuration-sensitive; a newer feature branch does not
-make its earlier patch releases safe.
+## Cross-module upgrade requirements
 
-## Current request, proxy, and module boundaries
+### Resolver, protocol, request-body, mail, and stream validation
 
-### Security fixes added after 1.29.0
+Stable 1.30.7 and mainline 1.31.9 fix vulnerabilities in the resolver (CVE-2026-123634), HTTP/2 (CVE-2026-123007 and CVE-2026-123633), HTTP/3 (CVE-2026-121810), request body reads over TLS 1.3 (CVE-2026-118899), the mail proxy (CVE-2026-113425), `alias` with `try_files` (CVE-2026-125283), stream client-certificate validation (CVE-2026-120967), and stream `ssl_preread` (CVE-2026-123640). Mainline 1.31.9 also fixes a PROXY protocol v2 vulnerability (CVE-2026-120993).
 
-- Use 1.29.1 or newer for the `ngx_mail_smtp_module` `none`-authentication
-  memory-disclosure fix (CVE-2025-53859).
-- Use 1.29.5 or newer to prevent plaintext injection into responses received
-  from SSL backends (CVE-2026-1642).
-- Use 1.29.7 or newer for WebDAV `COPY`/`MOVE` with `alias`
-  (CVE-2026-27654), MP4 parser flaws CVE-2026-27784 and CVE-2026-32647, mail
-  authentication retry crashes (CVE-2026-27651), PTR-record injection into
-  `auth_http` and SMTP `XCLIENT` (CVE-2026-28753), and stream
-  client-certificate OCSP bypass (CVE-2026-28755).
+### Alias rewriting, expressions, HTTP/3 bodies, ticket rotation, and SSI
 
-### Security fixes added after 1.30.0
+Upgrade to 1.30.6 on stable or 1.31.7 on mainline for fixes affecting `alias` with `rewrite` (CVE-2026-15176), string expressions with variables (CVE-2026-93479), HTTP/3 request bodies (CVE-2026-95101), TLS session ticket key rotation (CVE-2026-97629), and SSI with AIO (CVE-2026-97205).
 
-- Use 1.30.1 or newer for `proxy_set_body` request injection with HTTP/2
-  backends (CVE-2026-42926), rewrite-module heap overflow CVE-2026-42945,
-  SCGI/uWSGI response overreads (CVE-2026-42946), UTF-8 `charset_map` response
-  overread CVE-2026-42934, HTTP/3 migration address spoofing
-  (CVE-2026-40460), and `ssl_ocsp` DNS-response use-after-free
-  (CVE-2026-40701).
-- Use 1.30.2 or newer for the rewrite-module heap overflow involving
-  overlapping captures (CVE-2026-9256).
-- Use 1.30.3 or newer for the heap overflow involving
-  `ignore_invalid_headers off`, large `large_client_header_buffers`, and a
-  crafted request proxied to an HTTP/2 or gRPC backend (CVE-2026-42055), and
-  for UTF-8 `charset_map` overread CVE-2026-48142.
+## Request expressions, rewrite processing, and response decoding
 
-### HTTP/3 memory safety
+### Regular expressions in maps
 
-- CVE-2024-24989 and CVE-2024-24990 require 1.25.4 or newer.
-- CVE-2024-32760, CVE-2024-31079, CVE-2024-35200, and CVE-2024-34161 affect
-  1.25.0–1.25.5 and 1.26.0; use 1.26.1+, 1.27.0+, or newer.
-- Use 1.31.2 or newer with HTTP/3. Earlier builds can hit a use-after-free
-  while processing a crafted QUIC session, corrupting worker memory or
-  crashing the worker (CVE-2026-42530).
+For configurations using regular expressions in `map`, upgrade to 1.31.3 on mainline or 1.30.4 on stable to fix the buffer overflow in CVE-2026-42533.
 
-### TLS client-authentication session reuse
+The 1.30.4 fix for CVE-2026-42533 also covers an overflow in string expressions that use a non-cacheable variable.
 
-CVE-2025-23419 affects 1.11.4 through 1.27.3. Use 1.26.3+, 1.27.4+, or a
-newer release before relying on SNI-separated client-certificate verification.
+### Rewrite request processing
 
-## Media, resolver, and HTTP/2 floors
+1.30.1 fixes a heap buffer overflow in `ngx_http_rewrite_module` that could allow arbitrary code execution during request processing (CVE-2026-42945).
 
-### MP4 parsing
+On 1.31.x, the first release with the corresponding security fix is 1.31.0.
 
-- CVE-2024-7347 requires 1.26.2+ or 1.27.1+.
-- CVE-2022-41741 and CVE-2022-41742 require 1.22.1+ or 1.23.2+.
-- CVE-2018-16845 is fixed in 1.14.1 and 1.15.6.
-- CVE-2012-2089 is fixed in 1.0.15 and 1.1.19.
+### Overlapping rewrite captures
 
-### Resolver
+1.30.2 fixes a separate heap buffer overflow that could allow arbitrary code execution when a rewrite configuration uses overlapping captures (CVE-2026-9256).
 
-- CVE-2021-23017 affects 0.6.18–1.20.0 and is fixed in 1.20.1 and 1.21.0.
-- CVE-2016-0742, CVE-2016-0746, and CVE-2016-0747 require 1.8.1+ or 1.9.10+.
-- CVE-2011-4315 requires 1.0.10+ or 1.1.8+.
+On 1.31.x, the first release with the corresponding security fix is 1.31.1.
+
+### UTF-8 response decoding
+
+1.30.1 fixes a buffer overread when decoding upstream responses from UTF-8 via `charset_map`. The flaw could disclose a limited amount of worker memory or crash a worker (CVE-2026-42934).
+
+1.30.3 fixes a separate buffer overread when decoding upstream responses from UTF-8 via `charset_map`, with the same risk of limited worker memory disclosure or a worker crash (CVE-2026-48142).
+
+On mainline, the first fixed releases are 1.31.0 for CVE-2026-42934 and 1.31.2 for CVE-2026-48142.
+
+### Large request headers sent to HTTP/2 or gRPC backends
+
+1.30.3 fixes a heap buffer overflow when forwarding to an HTTP/2 or gRPC backend with `ignore_invalid_headers off` and large `large_client_header_buffers` settings (CVE-2026-42055).
+
+On 1.31.x, the first release with the corresponding security fix is 1.31.2.
+
+### Legacy client-request handling
+
+CVE-2016-4450 is fixed in 1.11.1 and 1.10.1. The request-line parsing fix for CVE-2013-4547 starts at 1.5.7 and 1.4.4.
+
+### Windows path handling
+
+On Windows, the directory-alias fix (CVE-2011-4963) starts at 1.3.1 and 1.2.1, the invalid UTF-8 fix (CVE-2010-2266) at 0.8.41 and 0.7.67, the default-file-stream fix (CVE-2010-2263) at 0.8.40 and 0.7.66, and the 8.3 filename alias fix (CORE-2010-0121) at 0.8.33 and 0.7.65.
+
+## Upstream and content-module integrity
+
+### TLS backend response integrity
+
+Use 1.28.2 or newer in the 1.28.x series for the fix that prevents plaintext injection into responses from TLS backends (CVE-2026-1642).
+
+On 1.29.x, the corresponding security fix landed in 1.29.5.
+
+### Request integrity with HTTP/2 backends
+
+1.30.1 fixes data injection into proxied requests when `proxy_set_body` is used with an HTTP/2 backend (CVE-2026-42926).
+
+On 1.31.x, the first release with the corresponding security fix is 1.31.0.
+
+### SCGI and uWSGI response handling
+
+1.30.1 fixes a response-handling flaw in the SCGI and uWSGI modules that could disclose worker memory or crash a worker (CVE-2026-42946).
+
+On 1.31.x, the first release with the corresponding security fix is 1.31.0.
+
+### WebDAV path containment with `alias`
+
+1.28.3 fixes a path containment flaw in WebDAV `COPY` and `MOVE` requests handled in an `alias` location, where a source or destination could escape the document root (CVE-2026-27654).
+
+On 1.29.x, use at least 1.29.7 for the corresponding security fix.
+
+### MP4 processing
+
+1.28.3 fixes two MP4 module flaws that could crash a worker during file processing. CVE-2026-27784 affects 32-bit platforms, and CVE-2026-32647 is a separate parsing flaw.
+
+On 1.29.x, use at least 1.29.7 for the corresponding security fix.
+
+### Historical MP4 module upgrade floors
+
+For CVE-2024-7347, use 1.27.1 or 1.26.2 as the first fixed releases on their respective branches. Earlier upgrade floors for `ngx_http_mp4_module` are 1.23.2 and 1.22.1 for CVE-2022-41741 and CVE-2022-41742, 1.15.6 and 1.14.1 for CVE-2018-16845, and 1.1.19 and 1.0.15 for CVE-2012-2089.
+
+### HTTP slice filter
+
+The memory disclosure in `ngx_http_slice_module` (CVE-2026-60005) is fixed in 1.31.3 and 1.30.4. The advisory dates the affected code to 1.15.8.
+
+The 1.30.4 fix for CVE-2026-60005 also applies to deployments using background cache updates.
+
+### Server-side includes
+
+The use-after-free in `ngx_http_ssi_module` (CVE-2026-56434) is fixed in 1.31.3 and 1.30.4.
+
+### Legacy backend-response handling
+
+The first fixed releases for CVE-2013-2070 are 1.5.0, 1.4.1, and 1.2.9. The source patch differs between 1.3.9 through 1.4.0 and 1.1.4 through 1.2.8. The earlier disclosure CVE-2012-1180 is fixed in 1.1.17 and 1.0.14.
+
+## TLS, QUIC, HTTP/2, and resolver fixes
+
+### TLS early data security upgrade
+
+For deployments using `ssl_early_data`, upgrade to at least 1.30.8 on stable or 1.31.10 on mainline to fix the excessive CPU usage vulnerability CVE-2026-132779.
+
+### HTTP/3 security upgrade
+
+For deployments using `ngx_http_v3_module`, upgrade to 1.30.5 on stable or 1.31.6 on mainline for the fix for CVE-2026-90439.
+
+### HTTP/3 in 1.31.x
+
+Upgrade HTTP/3 deployments running 1.31.0 or 1.31.1 to at least 1.31.2 for the use-after-free fix in CVE-2026-42530.
+
+### HTTP/3 client addresses after QUIC migration
+
+As of 1.30.1, new QUIC streams receive the migrated client address only after validation. This prevents address spoofing during HTTP/3 connection migration (CVE-2026-40460).
+
+On 1.31.x, the first release with the corresponding security fix is 1.31.0.
+
+### Early HTTP/3 security fixes
+
+1.25.4 fixes CVE-2024-24989 and CVE-2024-24990. For the later group of HTTP/3 flaws (CVE-2024-32760, CVE-2024-31079, CVE-2024-35200, and CVE-2024-34161), move deployments on 1.25.x or 1.26.0 to at least 1.27.0 or 1.26.1.
 
 ### HTTP/2 resource exhaustion
 
-CVE-2019-9511, CVE-2019-9513, and CVE-2019-9516 affect 1.9.5–1.17.2 and
-require 1.16.1+ or 1.17.3+. CVE-2018-16843 and CVE-2018-16844 require
-1.14.1+ or 1.15.6+.
+The 2019 HTTP/2 resource-exhaustion fixes (CVE-2019-9511, CVE-2019-9513, and CVE-2019-9516) start at 1.17.3 and 1.16.1. The earlier fixes for CVE-2018-16843 and CVE-2018-16844 start at 1.15.6 and 1.14.1.
 
-## Legacy request and protocol floors
+### OCSP resolver safety
 
-### Request processing
+1.30.1 fixes a use-after-free during DNS response processing with `ssl_ocsp` that could corrupt worker memory or crash a worker (CVE-2026-40701).
 
-- Range-filter integer overflow CVE-2017-7529 is fixed in 1.12.1 and 1.13.3.
-- Request-body NULL dereference CVE-2016-4450 is fixed in 1.10.1 and 1.11.1.
-- CVE-2013-4547 requires 1.4.4+ or 1.5.7+.
-- CVE-2013-2028 requires 1.4.1+ or 1.5.0+.
+On 1.31.x, the first release with the corresponding security fix is 1.31.0.
 
-### TLS, mail, and SPDY
+### Stream OCSP rejection enforcement
 
-- CVE-2014-3616 requires 1.6.2+ or 1.7.5+.
-- STARTTLS injection CVE-2014-3556 requires 1.6.1+ or 1.7.4+.
-- For old SPDY deployments, CVE-2014-0088 is fixed in 1.5.11 and
-  CVE-2014-0133 in 1.4.7 and 1.5.12.
+1.28.3 fixes a case where a stream TLS handshake could succeed after OCSP rejected the client certificate (CVE-2026-28755).
 
-### Backend response disclosure
+On 1.29.x, use at least 1.29.7 for the corresponding security fix.
 
-CVE-2013-2070 requires 1.2.9+, 1.4.1+, or 1.5.0+. CVE-2012-1180 requires
-1.0.14+ or 1.1.17+.
+### TLS session reuse
 
-## Very old and platform-specific floors
+The TLS session-reuse vulnerability CVE-2025-23419 affects releases starting at 1.11.4. The first fixed releases are 1.27.4 and 1.26.3 on their respective branches.
 
-### nginx/Windows
+### Legacy resolver fixes
 
-- Directory-alias issue CVE-2011-4963 requires nginx/Windows 1.2.1+ or 1.3.1+.
-- Invalid UTF-8 CVE-2010-2266 requires at least 0.7.67 or 0.8.41.
-- Default-stream CVE-2010-2263 requires at least 0.7.66 or 0.8.40.
-- Windows 8.3 filename issues require at least 0.7.65 or 0.8.33.
+CVE-2016-0742, CVE-2016-0746, and CVE-2016-0747 are fixed in 1.9.10 and 1.8.1. The older resolver overflow CVE-2011-4315 is fixed in 1.1.8 and 1.0.10.
 
-### Portable builds
+### Legacy TLS and mail
 
-CVE-2009-3555 requires 0.7.64+ or 0.8.23+, and traversal CVE-2009-3898
-requires 0.7.63+ or 0.8.17+. CVE-2009-2629 and CVE-2009-3896 have
-branch-specific fixes beginning at 0.5.38, 0.6.39, 0.7.62, and 0.8.15 or
-0.8.14, respectively.
+The historical TLS session-reuse fix for CVE-2014-3616 starts at 1.7.5 and 1.6.2. The mail STARTTLS fix for CVE-2014-3556 starts at 1.7.4 and 1.6.1.
+
+### SPDY upgrade floors
+
+1.5.11 fixes CVE-2014-0088, which affects 1.5.10. For CVE-2014-0133, the first fixed releases are 1.5.12 and 1.4.7.
+
+## Mail authentication safety
+
+### SMTP `none` authentication
+
+1.28.1 fixes a worker memory disclosure to the authentication server when `ngx_mail_smtp_module` uses the `none` authentication method (CVE-2025-53859).
+
+On 1.29.x, the corresponding security fix landed in 1.29.1.
+
+### CRAM-MD5 and APOP authentication retries
+
+1.28.3 fixes a worker crash when authentication retries are enabled and the mail proxy uses CRAM-MD5 or APOP (CVE-2026-27651).
+
+On 1.29.x, use at least 1.29.7 for the corresponding security fix.
+
+### Reverse DNS in mail authentication
+
+1.28.3 fixes injection from DNS PTR records into `auth_http` requests and backend SMTP `XCLIENT` commands (CVE-2026-28753).
+
+On 1.29.x, use at least 1.29.7 for the corresponding security fix.
+
+## Log handling, reporting, and patch verification
 
 ### Unsanitized error-log data
 
-CVE-2009-4487 is listed as affecting all versions, with no non-vulnerable
-release. Treat error-log data as unsanitized rather than expecting an upgrade
-to change this behavior.
+Treat error-log fields as untrusted when displaying or parsing logs. The advisory index lists all versions for unsanitized error-log data (CVE-2009-4487).
 
-## Reporting and patch verification
+### Security reporting and patch verification
 
-Report security issues to `F5SIRT@f5.com` or through the methods in the
-project's `SECURITY.md`. Verify published patches against an NGINX PGP public
-key before applying them.
+Use the project's published security reporting channels and verify source-patch signatures against its published PGP public keys. [Reporting policy](https://github.com/nginx/nginx/blob/master/SECURITY.md) · [PGP public keys](https://nginx.org/en/pgp_keys.html)
+
+Batch attributions: `1.28.0`, `1.30.0`, `2026-09-nginx-nginx-release-notes`, `2026-10-nginx-nginx-release-notes`, `2026-11-nginx-nginx-release-notes`.

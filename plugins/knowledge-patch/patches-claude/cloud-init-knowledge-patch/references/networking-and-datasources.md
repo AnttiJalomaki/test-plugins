@@ -1,117 +1,64 @@
 # Networking and Datasources
 
-Use this reference when generating network configuration, selecting a
-datasource, or consuming cloud metadata.
+## OpenStack bond interface names
 
-## Network renderers
+Since 26.1, cloud-init uses the bond name supplied in `network_data.json`
+in place of generated names such as `bond0` and `bond1`. Update scripts and
+network configuration that assume the generated interface names.
 
-### Network v1 device support
+## Version 1 network rendering
 
-Network v1 renders bonds, bridges, and VLANs. `network-config` also expresses
-`allow_accept_ra` for those device types (26.1). Preserve the setting during
-translation or generation; do not treat it as exclusive to another schema or
-device class.
+Since 26.1, cloud-init renders bonds, bridges, and VLANs from version 1
+network configuration.
 
-Validation should cover each device type independently. Renderer support does
-not identify a datasource or cloud platform.
+## Router advertisements on bonds, bridges, and VLANs
 
-### NetworkManager route metrics
+Since 26.1, network configuration can set `allow_accept_ra` for bonds, bridges,
+and VLANs to control IPv6 router advertisement acceptance on those interfaces.
 
-The NetworkManager renderer carries route-metric settings into generated
-connection profiles (26.2). Configurations that use metrics to choose between
-competing routes can state that preference directly without a renderer-specific
-workaround.
+## NetworkManager route metrics
 
-When migrating an old workaround:
+Since 26.2, the NetworkManager renderer carries `route-metric` into generated
+connection profiles, so NetworkManager can use the configured metric when
+choosing a route.
 
-1. Keep the route metric in the source network configuration.
-2. Remove only the duplicate profile mutation.
-3. Render the connection profile and confirm the intended metric is present.
-4. Test route selection when multiple candidate routes are active.
+## Scaleway metadata and private addresses
 
-## OpenStack
+Since 26.1, the Scaleway datasource exposes the instance region and availability
+zone and drops its `private_ip` handling. Check provisioning that relied on
+the datasource to handle the private address.
 
-### Preserve metadata-supplied bond names
+## Azure interface naming
 
-OpenStack bond names come directly from `network_data.json` (26.1). Treat the
-supplied name as stable input to later rendering steps.
+Since 26.2, set `apply_network_config_set_name` to `false` to disable application
+of network configuration's `set-name` directives on Azure.
 
-Audit downstream logic that:
+## Azure provisioning failures
 
-- predicts a bond name before metadata is read;
-- replaces supplied names with `bond0`, `bond1`, and similar sequences;
-- maps other device configuration to an assumed `bondN` identifier; or
-- hard-codes sequential bond names in test fixtures.
+Since 26.2, the Azure datasource reports a provisioning failure when expected
+custom data is missing.
 
-Do not synthesize a new name when metadata already provides one.
+## Azure ready reporting
 
-### Strict identity without DMI
+Since 26.2, enable the experimental `skip_ready_report` option to suppress
+the Azure ready report.
 
-Since 25.1.4, Ec2, OpenStack, and AltCloud systems without DMI do not fall back
-to a post-network link-local metadata probe (guidance recorded in 26.1).
-Cloud-init remains disabled unless the datasource is identified by:
+## OpenNebula DNS search domain
 
-- DMI data;
-- a kernel `ds=` override; or
-- `datasource_list` configuration.
+Since 26.2, set `SEARCH_DOMAIN` in OpenNebula network configuration to apply
+a DNS search domain to all interfaces.
 
-For OpenStack, a config drive can provide the required identification. An image
-that is deliberately OpenStack-specific can force selection with:
+## OpenNebula static routes
 
-```yaml
-datasource_list: [ OpenStack ]
-```
+Since 26.2, OpenNebula accepts static routes per interface through `ETHx_ROUTES`,
+such as `ETH0_ROUTES` for interface 0.
 
-Place that configuration in
-`/etc/cloud/cloud.cfg.d/91_openstack.cfg`. Do not force OpenStack on a portable
-image that can legitimately boot on another platform.
+## CloudStack password retrieval
 
-Triage a disabled non-x86 OpenStack instance in this order:
+Since 26.1, the CloudStack datasource can fetch the VM password without `wget`,
+so images can omit `wget` for this operation.
 
-1. Inspect whether usable DMI identity exists.
-2. Inspect the kernel command line for a `ds=` override.
-3. Inspect merged configuration for an OpenStack `datasource_list` entry.
-4. Determine whether an OpenStack config drive is available.
+## CloudStack virtual router information
 
-Successful network setup or a later response from link-local metadata is not
-proof that cloud-init should have selected the datasource; that fallback path
-is no longer performed.
-
-## Azure
-
-### Network rename and ready-report controls
-
-Azure provides `apply_network_config_set_name` (26.2). Disable it when
-network-config `set-name` directives must not be applied. Keep this decision
-separate from whether network configuration itself is accepted.
-
-The experimental `skip_ready_report` option suppresses the Azure ready report.
-Treat it as experimental in image policy and test the control plane behavior
-that expects or omits the report.
-
-### Missing custom data
-
-Missing custom data is reported as a provisioning failure (26.2), rather than
-silently continuing. Provisioning automation should surface and handle the
-failure instead of treating the instance as successfully initialized.
-
-## OpenNebula
-
-OpenNebula accepts a global `SEARCH_DOMAIN` for all interfaces (26.2). It also
-accepts `ETHx_ROUTES` values for per-interface static routes.
-
-Keep these scopes distinct:
-
-- Apply `SEARCH_DOMAIN` to every relevant interface.
-- Associate each `ETHx_ROUTES` value only with its matching interface.
-- Preserve multiple route entries and their interface ownership during
-  metadata translation.
-
-## Scaleway
-
-The Scaleway datasource exposes region and availability-zone fields (26.1).
-Consumers can use those values for placement-aware behavior.
-
-The datasource no longer handles private-IP metadata. Remove assumptions that
-it populates a private-IP value and obtain that information through another
-supported source when needed.
+Since 26.2, the CloudStack datasource can obtain virtual router information
+from NetworkManager lease files.

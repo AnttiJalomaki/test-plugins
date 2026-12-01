@@ -1,120 +1,226 @@
 # SDK, CLI, Build, Restore, and Test
 
-Compatibility changes are attributed to `10.0-guides`, feature additions to
-`10.0`, and servicing guidance to `10.0.11`.
+## CLI interaction, output, and defaults
 
-## Security Servicing
+### Interactive CLI defaults
 
-.NET 10.0.11 fixes these vulnerabilities:
+*Source: `10.0`.*
 
-- Remote code execution: CVE-2026-70354 and CVE-2026-62897.
-- Elevation of privilege: CVE-2026-62886, CVE-2026-62871, and CVE-2026-62909.
-- Information disclosure: CVE-2026-62898, CVE-2026-62900, and CVE-2026-62902.
-- Security feature bypass: CVE-2026-62899.
-- Denial of service: CVE-2026-62901.
+The CLI permits prompts by default in interactive terminals, including credential prompts. Pass `--interactive false` to disable prompting.
 
-Update deployed runtimes and refresh .NET 10 container images. Runtime 10.0.11 is
-included in SDK 10.0.400, 10.0.303, and 10.0.111. Installing one of those SDKs
-also installs its matching updated .NET and ASP.NET Core runtimes, so separate
-runtime packages are unnecessary.
+### CLI log streams
 
-## CLI Defaults and Streams
+*Source: `10.0-guides`.*
 
-- `--interactive` defaults to `true` in user scenarios.
-- Output unrelated to a command's primary result goes to standard error.
-  `dotnet watch` logging also goes to standard error.
-- `dotnet new sln` creates SLNX by default.
-- `dotnet package list` performs a restore.
-- `dotnet tool install --local` creates a tool manifest if none exists.
+`dotnet` sends logs unrelated to command results to stderr, and `dotnet watch` sends its logs there too. Capture stderr if scripts collect those logs.
 
-Update scripts that parse stdout, assume a traditional solution file, avoid
-restore during listing, or expect local tool installation to fail without a
-manifest.
+### CLI schema
 
-## SDK, Workloads, and Tool Packaging
+*Source: `10.0`.*
 
-- .NET tool packaging creates runtime-identifier-specific packages.
-- Workload management defaults to workload-set mode instead of loose manifests.
-- Target-framework `DefineConstants` are unavailable during evaluation.
-- Dynamic native code-coverage instrumentation defaults to false.
-- Double quotes in file-level directives are rejected.
-- `dnx` scripts bypass `global.json` SDK selection.
-- `dnx.ps1` is no longer included.
+Run `dotnet clean --cli-schema` to obtain the command's argument, option, and subcommand definitions as JSON. The option also works on subcommands.
 
-## NuGet Restore, Audit, and Pruning
+### Native shell completions
 
-- `dotnet restore` audits transitive packages.
-- A versionless `PackageReference` is an error.
-- Direct references pruned by NuGet produce NU1510.
-- `PrunePackageReference` makes direct prunable references private.
-- Packages without runtime assets are omitted from `deps.json`.
-- HTTP warnings in package list and search operations are errors.
-- Invalid package IDs are errors.
-- SHA-1 signing fingerprints are deprecated.
-- `NUGET_ENABLE_ENHANCED_HTTP_RETRY` has been removed.
+*Source: `10.0`.*
 
-## One-Shot Tool Execution
+Generate a native completion script with `dotnet completions script SHELL`. For example, add `dotnet completions script pwsh | Out-String | Invoke-Expression` to a PowerShell profile.
 
-`dotnet tool exec` downloads and runs a tool without installing it. It uses the
-latest version unless the package is written as `package@version`, prompts before
-a new download, and honors the version in a nearby local tool manifest.
+### Solution-filter editing
 
-```bash
-dotnet tool exec --source ./artifacts/package dotnetsay@0.1.0 "Hello"
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+*Source: `net-and-c-dotnet-whats-new-current`.*
+
+Use `dotnet sln` to create and edit `.slnf` solution filters.
+
+### CLI and build server defaults
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+*Source: `net-and-c-dotnet-whats-new-current`.*
+
+The Native AOT CLI and MSBuild build server are enabled by default. Leaving `DOTNET_CLI_USE_MSBUILD_SERVER` unset allows the CLI to use the server.
+
+### CLI telemetry export
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+*Source: `net-and-c-dotnet-whats-new-current`.*
+
+CLI telemetry uses OpenTelemetry. Any standard `OTEL_EXPORTER_OTLP_*` environment variable activates the OTLP exporter.
+
+## Tool packaging and execution
+
+### Platform-specific tools and portable fallback
+
+*Source: `10.0`.*
+
+`dotnet pack` can produce platform-specific tool packages that the CLI selects by runtime identifier. Include `<RuntimeIdentifiers>linux-x64;win-x64;any</RuntimeIdentifiers>` in the tool project to also ship a framework-dependent portable DLL for other platforms with a compatible runtime.
+
+### One-shot tool version selection
+
+*Source: `10.0`.*
+
+`dotnet tool exec dotnetsay@0.1.0 "Hello"` pins the package version for a one-shot invocation. Without a pin, the CLI uses the version from a nearby tool manifest when present and otherwise selects the latest version. It prompts before downloading a tool that is unavailable locally.
+
+## File-based apps, formatting, and launch profiles
+
+### Extensionless file-based apps
+
+*Source: `10.0`.*
+
+An executable C# file can start with `#!/usr/bin/env dotnet` and run directly from the shell even when its filename has no `.cs` extension. For example, save the shebang and C# code to `hello`, run `chmod +x hello`, then invoke `./hello`.
+
+### File-level directives and metadata
+
+*Sources: `10.0-guides`; `2026-12-net-and-c-documentation`.*
+
+The .NET 10 SDK disallows double quotes in file-level directives. Use an unquoted property value.
+
+```csharp
+#:property TargetFramework=net10.0
+System.Console.WriteLine("Hello");
 ```
 
-## Portable Tool Fallback
+The .NET 11 SDK supports quoted `#:property` values. It also supports appending `Name=Value` item metadata to `#:package`, `#:project`, and `#:ref` directives.
 
-Add the `any` RID beside platform RIDs to create a framework-dependent,
-platform-agnostic fallback package for systems without a matching native tool
-binary.
+```csharp
+#:property AssemblyTitle="Sample App"
+#:package Newtonsoft.Json@13.0.3 PrivateAssets=all
+System.Console.WriteLine("Hello");
+```
+
+### File-based app includes
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+*Source: `net-and-c-dotnet-whats-new-current`.*
+
+Add `#:include` directives to the entry file to include additional C# source files or reference compiled DLLs. For example, with `Helpers.cs` and `libs/MyLib.dll` relative to the entry file, use these directives.
+
+```csharp
+#:include ./Helpers.cs
+#:include ./libs/MyLib.dll
+System.Console.WriteLine("Hello");
+```
+
+### Formatting file-based apps
+
+*Source: `2026-12-net-and-c-documentation`.*
+
+`dotnet format` supports file-based apps.
+
+### Folder-mode editor configuration
+
+*Source: `2026-12-net-and-c-documentation`.*
+
+In folder mode, `dotnet format` discovers `.editorconfig` files only in ancestor directories of the files included in the run.
+
+### MSBuild properties in launch-profile arguments
+
+*Source: `2026-12-net-and-c-documentation`.*
+
+`dotnet run` expands MSBuild properties in the launch profile's `commandLineArgs` value. For example, set it to `"--mode $(Configuration)"` to pass the build configuration to the app.
+
+## MSBuild, workloads, and package restore
+
+### .NET tasks under .NET Framework MSBuild
+
+*Source: `10.0`.*
+
+Visual Studio 2026 and `msbuild.exe` can run .NET tasks out of process through `TaskHostFactory`. To keep tasks in process under `dotnet` MSBuild, use the factory only for `MSBuildRuntimeType` equal to `Full` and use the standard declaration for `Core`. Tasks that use a Host Object require in-process execution.
 
 ```xml
-<RuntimeIdentifiers>linux-x64;win-x64;any</RuntimeIdentifiers>
+<UsingTask TaskName="MyTask" AssemblyFile="MyTask.dll" Runtime="NET" TaskFactory="TaskHostFactory" />
 ```
 
-## Machine-Readable CLI Schema
+### Framework package pruning
 
-Every CLI command accepts `--cli-schema` and emits a JSON description of its
-arguments, options, and subcommands for shell integration and other tooling.
+*Source: `10.0`.*
 
-```bash
-dotnet clean --cli-schema
-```
+When a project targets .NET 10 or later, package pruning is enabled for all of its target frameworks. Framework-supplied packages can disappear from `.deps.json` and affected direct references get `PrivateAssets="all"` and `IncludeAssets="none"`. Set `<RestoreEnablePackagePruning>false</RestoreEnablePackagePruning>` to disable pruning.
 
-## .NET Tasks in .NET Framework MSBuild
+### Default workload configuration
 
-Visual Studio 2026 and `msbuild.exe` can execute .NET-built MSBuild tasks through
-`TaskHostFactory`. Execution is out of process and does not support task Host
-Objects. A conditional second `UsingTask` without the factory can retain
-in-process execution under Core MSBuild.
+*Source: `10.0-guides`.*
 
-```xml
-<UsingTask TaskName="MyTask"
-           AssemblyFile="path\to\MyTask.dll"
-           Runtime="NET"
-           TaskFactory="TaskHostFactory" />
-```
+The SDK defaults to workload sets mode. Scripts that depend on loose manifests must select that mode explicitly.
 
-## Noun-First Commands and Completions
+### Target framework constants in MSBuild evaluation
 
-`dotnet package add|list|remove` and `dotnet reference add|list|remove` coexist
-with the older verb-first forms. Generate native completion scripts for Bash,
-Fish, Nushell, PowerShell, or Zsh with `dotnet completions script`.
+*Source: `10.0-guides`.*
 
-```bash
-dotnet completions script bash
-```
+Target framework constants in `DefineConstants` are unavailable during project evaluation. Use target framework properties for evaluation-time conditions that previously tested those constants.
 
-## Microsoft.Testing.Platform
+### Legacy NuGet restore input
 
-`dotnet test` can use Microsoft.Testing.Platform when `global.json` selects the
-runner:
+*Source: `10.0-guides`.*
 
-```json
-{
-  "test": {
-    "runner": "Microsoft.Testing.Platform"
-  }
-}
-```
+`dotnet restore` drops support for `project.json`. Migrate those package references to an SDK-style project file.
+
+### HTTP feeds in package commands
+
+*Source: `10.0-guides`.*
+
+HTTP feed warnings are errors in `dotnet package list` and `dotnet package search`. Use an HTTPS feed URL to avoid those failures.
+
+### Minimum NuGet package publication age
+
+*Source: `2026-12-net-and-c-documentation`.*
+
+Set a source's minimum package publication age with `--min-publish-age-hours` on `dotnet nuget add source` or `dotnet nuget update source`. For example, `dotnet nuget update source nuget.org --min-publish-age-hours 24` updates an existing source named `nuget.org`.
+
+## Watch workflows
+
+### Watch workflows
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+*Source: `net-and-c-dotnet-whats-new-current`.*
+
+`dotnet watch` integrates with Aspire app hosts, recovers automatically from crashes, and supports device selection for MAUI and mobile projects.
+
+## Test execution, discovery, and coverage
+
+### Native code coverage
+
+*Source: `10.0-guides`.*
+
+`EnableDynamicNativeInstrumentation` now defaults to `false`. Set it to `true` in the coverage configuration if the run needs dynamic native instrumentation.
+
+### Test run controls
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+*Source: `net-and-c-dotnet-whats-new-current`.*
+
+`dotnet test` supports run-level `--timeout` and `--maximum-failed-tests` limits, `--use-current-runtime`, and runner selection through `DOTNET_TEST_RUNNER`.
+
+### Test discovery and project selection
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+*Source: `net-and-c-dotnet-whats-new-current`.*
+
+`dotnet test` accepts traversal projects and exclusion patterns in `--test-modules`. `--list-tests` supports JSON output.
+
+### Test template runner selection
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+*Source: `net-and-c-dotnet-whats-new-current`.*
+
+The built-in xUnit v3 template defaults to Microsoft.Testing.Platform. The NUnit template can opt in through `--test-runner`.
+
+### Device and desktop platform tests
+
+*Source: `2026-12-net-and-c-documentation`.*
+
+`dotnet test` runs Android, iOS, macOS, and Mac Catalyst test projects with device selection. Create these projects using the `androidtest`, `iostest`, `macostest`, and `maccatalysttest` templates.
+
+### Per-module test results
+
+*Source: `2026-12-net-and-c-documentation`.*
+
+Use `dotnet test --results-directory-layout per-module` to organize test artifacts by module.

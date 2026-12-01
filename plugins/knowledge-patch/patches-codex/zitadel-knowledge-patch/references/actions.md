@@ -1,97 +1,257 @@
 # Actions
 
-## Actions V1 retirement and migration boundary
+## Migration and runtime restrictions
 
-Actions V1 is frozen and planned for removal in ZITADEL V5, so new implementations must use V2. Migration moves embedded goja JavaScript using supplied `ctx` and `api` objects to externally hosted HTTP handlers: API pre/post hooks become request/response executions, token and SAML hooks become function executions, and reactions to stored changes become event executions.
+### Actions V1 migration
 
-## Concurrent-session limits with Actions V2
+V1 runs embedded JavaScript and is scheduled for API removal in v5. Move the code to an HTTP endpoint and translate registration and login hooks to V2 request or response executions on the relevant RPCs. Use `preaccesstoken` and `preuserinfo` for token and OIDC UserInfo changes, `presamlresponse` for SAML attributes, and the `user.human.added` event for post-creation tasks such as assigning default roles through the API.
 
-Actions V2 can enforce a per-user maximum for concurrent sessions through Actions-based session management.
+### Actions V1 and V2 coexistence
 
-## Target creation and execution wiring
+V1 hooks and V2 executions can both run for the same operation during a migration. Disable the corresponding V1 hook when its V2 execution takes over to avoid duplicate side effects. [Actions migration guide](https://zitadel.com/docs/guides/integrate/actions/migrate-from-v1)
 
-Create the endpoint definition with `POST /v2/actions/targets`, retain its returned target ID and signing key, then attach the target to a condition with `PUT /v2/actions/executions`.
+### Filesystem access from Actions
 
-```json
-{"name":"enrich create-user","restCall":{"interruptOnError":true},"endpoint":"https://actions.example.com/create-user","timeout":"10s"}
-```
+*Source batch: `2026-08`.*
 
-```json
-{"condition":{"request":{"method":"/zitadel.user.v2.UserService/CreateUser"}},"targets":["target-id"]}
-```
+In v4.16.1 and v3.4.13, the Actions runtime blocks filesystem access through `require`. Scripts that load local files through `require` need to remove that dependency before upgrading.
 
-## Target modes and failures
+### Action target URL denylist
 
-A Webhook handles the target status but ignores its response, a Call handles both status and response, and Async handles neither and can run in parallel; targets run in their listed order. Any non-2xx response fails the execution and is logged as `PreconditionFailed`, while `interruptOnError: true` makes an HTTP status of 400 or higher stop the remaining targets.
+*Source batch: `2026-02`.*
 
-## Forwarding a deliberate client error
+Starting in v4.11.1, Actions block denylisted target URLs. [Target URL check](https://github.com/zitadel/zitadel/commit/d9df998adbc96e5e28fb0a0819118b15b64f4440)
 
-To pass a chosen 4xx through ZITADEL, a target configured with `interruptOnError: true` must itself return HTTP 200 with the forwarding body; only 400–499 are forwarded, and other requested codes become `PreconditionFailed`.
+## Target registration and execution selection
 
-```json
-{"forwardedStatusCode":403,"forwardedErrorMessage":"Blocked by policy"}
-```
+### V2 target modes
 
-## Execution conditions and best-match selection
-
-Request and response conditions select a fully qualified gRPC method, a service, or all API calls; function conditions select a function name, while event conditions select one event, an event group, or all events. ZITADEL uses only the best match, with `method > service > all` for calls and `event > group > all` for events.
-
-## Request and response mutation contracts
-
-A request target receives `fullMethod`, `instanceID`, `orgID`, `projectID`, `userID`, and the complete protobuf request represented as JSON; a response target receives the same context plus the original request and response. Decode these messages with protobuf-aware JSON such as `protojson`, and for a Call return only the modified request or response message rather than the surrounding context envelope.
-
-## OIDC function contracts
-
-The `preuserinfo` and `preaccesstoken` functions receive userinfo, the user and Base64-valued metadata, organization data, and user grants. A Call can return `set_user_metadata`, `append_claims`, and `append_log_claims`; a bare claim key is namespaced as `urn:zitadel:iam:<key>`, and logs are emitted under the function-specific action-log claim.
+Create a target with `POST /v2/actions/targets` and save its returned `id`. Each invocation sends an HTTP POST to the target endpoint. `restWebhook` checks the HTTP status and discards the response body. `restCall` also consumes the response body. Async targets can run in parallel and discard both status and body. For synchronous targets, `interruptOnError: true` stops subsequent targets on failure.
 
 ```json
-{"set_user_metadata":[{"key":"tier","value":"cHJv"}],"append_claims":[{"key":"tier","value":"pro"}],"append_log_claims":["mapped tier"]}
+{
+  "name": "Enrich user data",
+  "endpoint": "https://hooks.example.com/enrich",
+  "timeout": "10s",
+  "restCall": {"interruptOnError": true}
+}
 ```
 
-## SAML function contract
+### V2 execution matching and order
 
-The `presamlresponse` function receives userinfo, user, and grant context, and a Call may persist Base64-valued metadata or append SAML attributes. The response field is the singular `append_attribute`, whose entries contain `name`, `name_format`, and `value`.
+Use `PUT /v2/actions/executions` with a `condition` and an ordered `targets` array of target IDs. Request and response conditions select the most specific match: full gRPC `method`, then `service`, then `all`. Put every required target in the winning execution. Discover the supported selectors through `ActionService.ListExecutionMethods`, `ListExecutionServices`, and `ListExecutionFunctions`.
 
 ```json
-{"append_attribute":[{"name":"department","name_format":"urn:oasis:names:tc:SAML:2.0:attrname-format:basic","value":"support"}]}
+{
+  "condition": {"request": {"method": "/zitadel.user.v2.UserService/CreateUser"}},
+  "targets": ["<first-target-id>", "<second-target-id>"]
+}
 ```
 
-## Event execution timing and envelope
+### Actions management moves to API v2 beta
 
-Event executions run only after a matching event has been stored, so they are reactive rather than pre-operation hooks. Their envelope identifies the aggregate and type, resource owner, instance, aggregate version and sequence, event type and creation time, and the creator's user ID.
+*Source batch: `2025-05`.*
 
-## Target payload verification and encryption
+v3.0.0 removes the API v3 alpha Action management requests and moves Action management to API v2 beta. The management Console can manage Actions V2, and Actions V2 supports function executions.
 
-`PAYLOAD_TYPE_JSON` is the default and carries `ZITADEL-Signature`, an HMAC over the content and a timestamp that the target should verify with its generated signing key and an age limit; patching a target can generate a replacement key. `PAYLOAD_TYPE_JWT` is signed with the instance key published through WebKeys, while `PAYLOAD_TYPE_JWE` encrypts that signed JWT to the target's key: Base64-encode the public-key PEM, post it to `/v2/actions/targets/{targetID}/publickeys`, and activate the returned key at `/v2/actions/targets/{targetID}/publickeys/{keyID}/activate`.
+### Actions feature flag removal
 
-## External identity-provider claim remapping
+*Source batch: `2025-05`.*
 
-A response execution on `/zitadel.user.v2.UserService/RetrieveIdentityProviderIntent` can inspect `idpInformation.rawInformation` and return a modified response that fills `idpInformation.userName` and required `addHumanUser` profile, email, username, and link fields. This is the remediation path when nonstandard upstream claim names leave required auto-creation fields such as `givenName` empty.
+v3.0.0 removes the previous Action feature flag and includes execution support.
 
-## Legacy V1 flow and trigger identifiers
+### Actions list ordering
 
-V1 management APIs identify flows and triggers numerically as follows:
+*Source batch: `2025-05`.*
 
-```text
-external authentication  flow 1: post-authentication 1, pre-creation 2, post-creation 3
-complement token         flow 2: pre-userinfo 4, pre-access-token 5
-internal authentication  flow 3: post-authentication 1, pre-creation 2, post-creation 3
-complement SAMLResponse  flow 4: pre-SAMLResponse 6
+In v3.0.0, the default Actions sort column is creation date, and Actions V2 lists executions in ID order.
+
+### Action execution without feature settings
+
+*Source batch: `2026-01`.*
+
+Starting in v4.9.0, configured Actions execute even when feature settings are absent. [Action execution change](https://github.com/zitadel/zitadel/issues/11271)
+
+### Actions V2 `all` condition
+
+*Source batch: `2025-12`.*
+
+Starting in v4.7.1, Actions V2 invokes targets for request and response executions configured with the `all` condition. [Execution change](https://github.com/zitadel/zitadel/issues/11071)
+
+## Request, response, and identity-provider mapping
+
+### V2 request and response mutation
+
+Request targets run before the API processes the message. Response targets run before the result is sent to the caller. The webhook envelope includes `fullMethod`, `instanceID`, `orgID`, `projectID`, `userID`, and `request`. Response executions add `response`, and incoming `headers` are represented as arrays of values. With a `restCall` target, return the modified request or response message itself at the top level. Use protobuf JSON encoding for these messages, such as `protojson` in Go.
+
+### V2 external identity-provider profile mapping
+
+Set `condition.response.method` to `/zitadel.user.v2.UserService/RetrieveIdentityProviderIntent` to map attributes for automatic account creation. Read the upstream values under `response.idpInformation.rawInformation`, update the proposed profile under `response.addHumanUser.profile`, and return the updated intent response. For example, copy a provider-specific first-name field into `addHumanUser.profile.givenName`.
+
+### Actions execution context
+
+*Source batch: `4.0.0`.*
+
+Actions V2 exposes the client ID in the execution context. [Release change](https://github.com/zitadel/zitadel/issues/10339)
+
+### User information in Action metadata context
+
+*Source batch: `2025-08`.*
+
+v4.0.1 supplies user information in the Action context used when setting user metadata. [Release change](https://github.com/zitadel/zitadel/issues/10426)
+
+### Actions V2 request headers
+
+*Source batch: `2025-09`.*
+
+v4.2.0 makes incoming request headers available to Actions V2 targets. [Release change](https://github.com/zitadel/zitadel/issues/10632)
+
+### Metadata updates through an identity-provider Action
+
+*Source batch: `2026-03`.*
+
+In v4.13.0, Actions V2 can update metadata through `RetrieveIdentityProviderIntent`. [Actions V2 metadata updates](https://github.com/zitadel/zitadel/issues/11810)
+
+## OIDC and SAML function results
+
+### V2 OIDC function results
+
+Use `condition.function.name` with `preuserinfo` or `preaccesstoken` and a `restCall` target. Both functions receive `function`, `userinfo`, `user`, `user_metadata`, `org`, and `user_grants`. Return `append_claims` entries with JSON values, `set_user_metadata` entries with base64-encoded bytes, or `append_log_claims` as an array of strings.
+
+```json
+{
+  "append_claims": [{"key": "tier", "value": "standard"}],
+  "set_user_metadata": [{"key": "tier", "value": "c3RhbmRhcmQ="}]
+}
 ```
 
-## Legacy V1 token and SAML mutation APIs
+### V2 SAML function result
 
-Pre-userinfo runs before ID-token, userinfo, and introspection claims, while pre-access-token runs only before a JWT access token; `api.v1.claims.setClaim()` adds only absent, non-`urn:zitadel:iam` keys, `api.v1.user.setMetadata()` persists metadata, and pre-access-token also has `appendLogIntoClaims()`. Before a SAML response, `api.v1.attributes.setCustomAttribute(key, nameFormat, ...values)` adds a non-conflicting attribute.
+The `presamlresponse` function receives `userinfo`, `user`, and `user_grants`. Return SAML attributes in the singular `append_attribute` field as an array of entries with `name`, `name_format`, and `value`. It also accepts `set_user_metadata` with base64-encoded values.
 
-## Legacy V1 authentication hooks
+```json
+{
+  "append_attribute": [
+    {"name": "tier", "name_format": "urn:oasis:names:tc:SAML:2.0:attrname-format:basic", "value": "standard"}
+  ]
+}
+```
 
-External post-authentication exposes the upstream access token, refresh token, ID token and claims, mapped external user, provider data, authentication error, and request context, and can rewrite profile/contact fields or append metadata; pre-creation can also set username and verification flags, while post-creation appends project-role grants. Internal post-authentication runs after each password, OTP, U2F, or passwordless validation and exposes `ctx.v1.authMethod` and `authError`; its creation hooks offer the same prospective-user mutation and post-creation grant APIs.
+### Raw metadata in Actions
 
-## Legacy V1 HTTP module
+*Source batch: `2026-08`.*
 
-Embedded actions import `zitadel/http`; its `fetch()` is not the standard Fetch API, accepts only `GET`, `POST`, `PUT`, and `DELETE`, uses JSON `Content-Type` and `Accept` defaults, and treats a supplied header map as a replacement. It returns `status`, a string `body`, `json()`, and `text()`, throwing for an invalid request or invalid JSON decoding.
+Starting in v4.17.0, Actions can append raw metadata values with `appendMetadataRaw`.
+
+### Actor information in UserInfo Actions
+
+*Source batch: `2026-08`.*
+
+Starting in v4.17.0, Actions running during OIDC UserInfo processing receive actor information.
+
+## Event processing
+
+### V2 event execution
+
+Event executions run after the event has been stored. Select a specific event with `condition.event.event`, or select a group or all events. The payload identifies the affected aggregate with `aggregateID` and `aggregateType`, its owner with `resourceOwner`, and the event creator with `userID`. Event details also include `instanceID`, `version`, `sequence`, `event_type`, and `created_at`.
+
+```json
+{"condition": {"event": {"event": "user.human.added"}}, "targets": ["<target-id>"]}
+```
+
+### Actions V2 event payloads
+
+*Source batch: `2025-09`.*
+
+Event-triggered Actions V2 targets receive the `event_payload` field again in v3.4.2 and v4.1.3. [v3.4.2 change](https://github.com/zitadel/zitadel/issues/10651) · [v4.1.3 change](https://github.com/zitadel/zitadel/issues/10669)
+
+## Payload signing, encryption, and errors
+
+### V2 JSON request signing
+
+JSON is the default `payloadType` (`PAYLOAD_TYPE_JSON`). Store the `signingKey` returned on target creation and use it to verify the `ZITADEL-Signature` HMAC over the timestamp and request body. Verify against the original body bytes and check timestamp freshness. A target update can regenerate the signing key.
+
+### V2 JWT verification and JWE key activation
+
+For `PAYLOAD_TYPE_JWT`, verify the body against the instance's web keys. For `PAYLOAD_TYPE_JWE`, decrypt with the target's private key and then verify the inner JWT against the instance's web keys. Upload the base64-encoded public RSA PEM as `{"publicKey":"<base64-encoded PEM>"}` with `POST /v2/actions/targets/<target-id>/publickeys`, then activate the returned key with `PUT /v2/actions/targets/<target-id>/publickeys/<key-id>/activate`.
+
+### Actions V2 JWT and JWE payloads
+
+*Source batch: `2025-12`.*
+
+v4.8.0 adds JWT and encrypted JWE as outbound payload types for Actions V2 targets. The receiving endpoint needs to handle the configured format. [Payload type change](https://github.com/zitadel/zitadel/issues/11196)
+
+### V2 forwarding a client error
+
+To return a deliberate client error from a `restCall` target, enable `interruptOnError` and return HTTP 200 with a `forwardedStatusCode` in the range 400–499 and a `forwardedErrorMessage`. Other forwarded status codes produce a failed-precondition error.
+
+```json
+{"forwardedStatusCode": 403, "forwardedErrorMessage": "Registration is restricted"}
+```
+
+## Embedded V1 hooks and context
+
+### V1 flow and trigger IDs
+
+External Authentication is flow `1` and Internal Authentication is flow `3`. Both use trigger `1` for Post Authentication, `2` for Pre Creation, and `3` for Post Creation. Complement Token is flow `2`, with trigger `4` for Pre Userinfo and `5` for Pre Access Token. Customize SAML Response is flow `4`, with trigger `6` for Pre SAMLResponse.
+
+### V1 token claim and metadata APIs
+
+Pre Userinfo supplies claims for ID tokens, UserInfo, and introspection. Pre Access Token runs for JWT access tokens. Read claims from `ctx.v1.claims`, user and organization metadata through `ctx.v1.user.getMetadata().metadata` and `ctx.v1.org.getMetadata().metadata`, and role assignments through `ctx.v1.user.grants.grants`. Write through `api.v1.claims.setClaim` and `api.v1.user.setMetadata`. Claim writes preserve existing claims, log duplicate keys, and ignore keys starting with `urn:zitadel:iam`.
 
 ```js
-const http = require("zitadel/http");
-const response = http.fetch("https://example.com/hook", {method: "POST", body: {user: "123"}});
+function setTier(ctx, api) {
+  api.v1.claims.setClaim("tier", "standard")
+}
 ```
+
+### V1 SAML attribute API
+
+Pre SAMLResponse adds an attribute if its name is unused. Call `api.v1.attributes.setCustomAttribute(name, nameFormat, ...values)` and pass each attribute value as a separate string argument, such as `api.v1.attributes.setCustomAttribute("tier", "urn:oasis:names:tc:SAML:2.0:attrname-format:basic", "standard")`.
+
+### V1 authentication context
+
+Internal Post Authentication runs on each credential validation step. `ctx.v1.authMethod` is `password`, `OTP`, `U2F`, or `passwordless`. In either flow's Post Authentication hook, `ctx.v1.authError` is the string `"none"` on success. Use `ctx.v1.authRequest.applicationId` to scope a hook to an application. External Post Authentication exposes mapped values through `ctx.v1.externalUser` and provider data through `ctx.v1.providerInfo` (`rawInfo` for generic OAuth). Read ID-token claims through `ctx.getClaim(key)` or `ctx.claimsJSON()`.
+
+### V1 user creation hooks
+
+In Pre Creation, read the pending human with `ctx.v1.user`, change profile fields through setters such as `api.setFirstName`, and attach metadata with `api.v1.user.appendMetadata(key, value)`. In Post Creation, read the created user with `ctx.v1.getUser()` and assign roles through `api.v1.appendUserGrant`. Include `projectGrantID` when assigning a role through a project grant.
+
+```js
+function grantReader(ctx, api) {
+  api.v1.appendUserGrant({projectID: "<project-id>", roles: ["reader"]})
+}
+```
+
+### Post Authentication Action context and triggers
+
+*Source batch: `2025-05`.*
+
+In v3.0.0, the Post Authentication Action context can include the external provider's refresh token. Linking an external account during the first login now also fires Post Authentication in the External Authentication flow.
+
+### Actions V1 permissions for post-creation grants
+
+*Source batch: `2025-09`.*
+
+In v4.1.1, user grants made by Actions V1 during post-creation processing are subject to permission checks. [Release change](https://github.com/zitadel/zitadel/issues/10638)
+
+### Actions V1 organization metadata
+
+*Source batch: `2025-11`.*
+
+v4.6.4 restores organization metadata in Actions V1 so scripts can read it again. [Organization metadata change](https://github.com/zitadel/zitadel/issues/11040)
+
+## Embedded V1 utilities
+
+### V1 built-in HTTP client
+
+`require("zitadel/http").fetch(url, options)` returns a response with `status`, `body`, `json()`, and `text()`. It accepts `GET`, `POST`, `PUT`, and `DELETE`, an object as the JSON body, and header values as strings or arrays. The default `Accept` and `Content-Type` are `application/json`.
+
+```js
+const http = require("zitadel/http")
+const response = http.fetch("https://api.example.com/profile", {method: "GET"})
+```
+
+### V1 built-in logging and UUIDs
+
+Use `require("zitadel/log")` for `log`, `warn`, and `error` on stdout. `require("zitadel/uuid")` exposes `v1()` and `v4()` and takes `(namespace, data)` for `v3` and `v5`, for example `uuid.v5(uuid.namespaceDNS, "example.com")`.

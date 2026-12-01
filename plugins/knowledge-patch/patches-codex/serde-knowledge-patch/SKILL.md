@@ -8,162 +8,111 @@ metadata:
 ---
 
 
-# Serde Knowledge Patch
+# Serde knowledge patch
 
-Use this skill when choosing between `serde` and `serde_core`, diagnosing
-Serde trait bounds, upgrading `serde_json`, serializing JSON object keys, or
-working with `serde_json::Map`, `Value`, and `RawValue`.
+Load this skill when updating Serde dependencies, working with derives or
+handwritten trait implementations, or using JSON maps, numbers, and raw values.
+It also covers documentation builds and JSON object ordering in `no_std` builds.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Core traits and dependencies](references/core-traits-and-dependencies.md) | `serde` versus `serde_core`, derive support, trait diagnostics, deprecated integer-128 compatibility macro |
-| [JSON compatibility and values](references/json-compatibility-and-values.md) | Dependency floor, object keys, arbitrary-precision output, maps, borrowed defaults, raw literals, deterministic sorting |
+| [Core Traits and Dependencies](references/core-traits-and-dependencies.md) | Dependency selection and minimums, trait diagnostics, deserializer helper macro, deprecation, derives, vendoring, documentation builds |
+| [JSON Compatibility and Value APIs](references/json-compatibility-and-values.md) | Enum object keys, number formatting and comparisons, error locations, borrowed values, map APIs, raw values, object ordering |
 
-## Apply this patch
+## Dependency changes and deprecation
 
-1. Inspect `Cargo.toml` and `Cargo.lock` to establish the selected `serde` and
-   `serde_json` versions and enabled features.
-2. Keep `serde` as the dependency when code derives `Serialize` or
-   `Deserialize`; choose `serde_core` only for deliberately trait-only use.
-3. Check the compatibility items before changing either dependency version.
-4. Review exact-output consumers when arbitrary-precision numbers are enabled.
-5. Prefer direct `Map` and `Value` operations over avoidable JSON text round
-   trips.
-6. Trust the crate's manifests, code, tests, and observed behavior if they
-   conflict with this guidance.
+### `serde_json` depends on `serde_core`
 
-## Critical compatibility actions
+`serde_json` 1.0.144 switches its Serde trait dependency to `serde_core`, so
+code that only uses Serde trait bounds or handwritten implementations can pair
+`serde_json` with a direct `serde_core` dependency. If your types derive
+`Serialize` or `Deserialize`, keep a direct `serde` dependency with the `derive`
+feature enabled.
 
-### Convert non-string enum object keys to strings
+### Minimum Serde version is 1.0.220
 
-As of `serde_json` 1.0.150, JSON object serialization rejects enum keys whose
-Serde representation is not a string. This especially affects data-carrying
-or otherwise non-string enum representations.
+`serde_json` 1.0.145 raises its minimum `serde` version to 1.0.220. If your
+project pins an older `serde` version, update that pin or stay on a `serde_json`
+release below 1.0.145.
 
-Convert such keys to explicit strings before serializing the object. Do not
-depend on a non-string enum representation being accepted as a JSON property
-name.
+### `serde_if_integer128!` is deprecated
 
-```rust
-use serde::Serialize;
-use std::collections::BTreeMap;
+Serde 1.0.221 deprecates `serde_if_integer128!`. Remove the macro wrapper and
+keep the enclosed `i128` or `u128` code to avoid deprecation warnings.
 
-#[derive(Serialize)]
-enum Key {
-    Item(u64),
-}
+### `serde_derive` uses `syn` 3
 
-let source = [("item-7".to_owned(), 7)].into_iter().collect::<BTreeMap<_, _>>();
-let json = serde_json::to_string(&source).unwrap();
-assert_eq!(json, r#"{"item-7":7}"#);
-```
+`serde_derive` now depends on `syn` 3. If you vendor dependencies for an offline
+build that uses Serde's `derive` feature, refresh the vendor directory to
+include `syn` 3 when upgrading.
 
-See [JSON compatibility and values](references/json-compatibility-and-values.md)
-for the affected representation and migration guidance.
+## JSON compatibility changes
 
-### Remove `serde_if_integer128!`
+### String keys in enum objects
 
-Serde 1.0.221 deprecates `serde_if_integer128!`. Remove existing uses of this
-compatibility wrapper and do not introduce new ones, because invoking it can
-now emit deprecation warnings.
+When deserializing an externally tagged enum from a JSON object, `serde_json`
+now rejects non-string keys. Quote the variant name, as in `{"Count": 3}`.
 
-Search macro definitions, generated code, and compatibility modules when
-warnings appear after an update. See
-[Core traits and dependencies](references/core-traits-and-dependencies.md).
+### Number formatting with `arbitrary_precision`
 
-### Pair recent serde_json with Serde 1.0.220 or newer
+With the `arbitrary_precision` feature enabled, `serde_json` now aligns its
+number strings with `zmij`’s formatting. Tests that compare JSON number strings
+byte for byte may need updated expectations.
 
-`serde_json` 1.0.145 and newer require Serde 1.0.220 or newer. Upgrade the two
-dependencies together, or keep `serde_json` below 1.0.145 if the graph must
-retain an older Serde.
+### Negative zero with `arbitrary_precision`
 
-```toml
-[dependencies]
-serde = "1.0.220"
-serde_json = "1.0.145"
-```
+With `arbitrary_precision` enabled, `serde_json` 1.0.152 preserves the negative
+sign when parsing the JSON number `-0`.
 
-After editing the manifest, inspect the lockfile to verify that dependency
-resolution did not retain an incompatible Serde version.
+### Comparing JSON numbers with `f32::INFINITY`
 
-## Choose the correct trait crate
+In `serde_json` 1.0.152, large finite non-integer numbers in a `Value` compare
+unequal to `f32::INFINITY` even when converting them to `f32` would overflow.
 
-### Use serde_core only for trait-only dependencies
+### Location of invalid UTF-8 errors
 
-`serde_core` contains `Serialize`, `Deserialize`, `Serializer`, and
-`Deserializer`. It does not provide
-`#[derive(Serialize)]` or `#[derive(Deserialize)]`.
+In `serde_json` 1.0.153, parsing errors for invalid UTF-8 point to the first bad
+byte. Tests that assert the error location may need updated expectations.
 
-Use it directly when a crate only names traits in bounds or writes
-implementations by hand:
+## JSON values and object maps
 
-```toml
-[dependencies]
-serde_core = "1.0.220"
-```
+### Borrowed JSON values implement `Default`
+
+`&serde_json::Value` implements `Default`, so a missing field lookup can use
+`unwrap_or_default()` and return a borrowed value.
 
 ```rust
-fn require_serializable<T: serde_core::Serialize>(_: &T) {}
+use serde_json::{json, Value};
+
+let settings = json!({});
+let timeout: &Value = settings.get("timeout").unwrap_or_default();
 ```
 
-Keep depending on `serde` when the crate derives either trait. `serde`
-re-exports the same traits and remains the dependency boundary for derive
-users.
+### Parse JSON objects directly into `Map`
 
-### Interpret serde_core diagnostic paths as Serde bounds
-
-A format crate may report an unsatisfied bound such as:
-
-```text
-T: serde_core::ser::Serialize
-```
-
-This is the ordinary Serde serialization trait. For a local type, derive or
-implement `serde::Serialize`. For a foreign type, enable that dependency's
-existing `serde` integration feature. A `serde_core` path in the error does
-not by itself require adding a second compatibility feature.
-
-## Handle exact JSON output carefully
-
-### Recheck arbitrary-precision number text
-
-With `arbitrary_precision` enabled, `serde_json` 1.0.149 aligns emitted number
-strings with `zmij` formatting. Values remain numerically equivalent, but the
-serialized spelling can differ.
-
-Revalidate every consumer that compares bytes rather than numeric meaning:
-
-- snapshot and golden-file tests;
-- hashes and cache keys;
-- signatures and signed payloads;
-- byte-for-byte protocol fixtures.
-
-Regenerate expected output only after confirming that the textual change is
-acceptable to all consumers.
-
-## Use direct JSON value operations
-
-### Parse object text directly into Map
-
-Since `serde_json` 1.0.143, `Map<String, Value>` implements `FromStr`. Parse an
-object with `.parse()` instead of first parsing a `Value` and extracting its
-object:
+`serde_json::Map<String, Value>` implements `FromStr`, so you can call
+`.parse()` on JSON object text.
 
 ```rust
 use serde_json::{Map, Value};
 
-let object: Map<String, Value> =
-    r#"{"enabled":true}"#.parse().unwrap();
-assert_eq!(object.get("enabled"), Some(&Value::Bool(true)));
+let fields: Map<String, Value> = r#"{"enabled":true}"#.parse().unwrap();
 ```
 
-### Deserialize typed data directly from Map
+### Clone and debug JSON object iterators
 
-Since `serde_json` 1.0.131, owned and borrowed object maps implement both
-`Deserializer` and `IntoDeserializer`. Decode typed data from the map without
-wrapping it in `Value::Object` or serializing it back to text.
+The iterator returned by `serde_json::Map::iter()` implements `Clone` and
+`Debug`. Cloning it gives you an independent iterator over the remaining entries
+from the same position.
+
+### Deserialize directly from a JSON object map
+
+Since `serde_json` 1.0.131, both `Map<String, Value>` and `&Map<String, Value>`
+implement `Deserializer` and `IntoDeserializer`. Pass a map directly to
+`Deserialize::deserialize`, or pass a reference to keep the map available for
+reuse.
 
 ```rust
 use serde::Deserialize;
@@ -174,66 +123,82 @@ struct Config {
     enabled: bool,
 }
 
-let mut map = Map::new();
-map.insert("enabled".into(), Value::Bool(true));
-let config = Config::deserialize(map).unwrap();
+let fields: Map<String, Value> = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+let config = Config::deserialize(&fields).unwrap();
 assert!(config.enabled);
+assert!(fields.contains_key("enabled"));
 ```
 
-Pass a borrowed map when the caller needs to retain it.
+## Raw JSON values
 
-### Use a shared null for a missing borrowed value
+### Construct `RawValue` without JSON validation
 
-Since `serde_json` 1.0.142, `&Value` implements `Default`. Therefore
-`Option<&Value>::unwrap_or_default()` returns a shared JSON null without
-allocating or modifying the source document.
+With the `raw_value` feature enabled,
+`serde_json::value::RawValue::from_string_unchecked` wraps an owned `String` as
+raw JSON without validating it. Use it only when the string is already known to
+contain exactly one valid JSON value.
 
-```rust
-use serde_json::{json, Value};
+### Static `RawValue` literals
 
-let document = json!({});
-let missing: &Value = document.get("missing").unwrap_or_default();
-assert!(missing.is_null());
-```
-
-Use this for read-only fallback behavior, not when a missing member must be
-inserted into the object.
-
-### Reuse static raw JSON literals
-
-`RawValue::NULL`, `RawValue::TRUE`, and `RawValue::FALSE` provide static raw
-fragments. Use them instead of allocating or parsing one of those literals.
+With the `raw_value` feature, `serde_json` 1.0.134 adds `RawValue::NULL`,
+`RawValue::TRUE`, and `RawValue::FALSE`. Each is a `&'static RawValue` that can
+be used directly where a raw JSON literal is required.
 
 ```rust
 use serde_json::value::RawValue;
 
-let raw: &'static RawValue = RawValue::NULL;
-assert_eq!(raw.get(), "null");
+let raw: &'static RawValue = RawValue::FALSE;
+assert_eq!(raw.get(), "false");
 ```
 
-### Sort keys at the required depth
+## Derives and handwritten implementations
 
-Since `serde_json` 1.0.129, `Map::sort_keys()` sorts one object and
-`Value::sort_all_objects()` recursively sorts every object in a JSON tree.
-Choose the recursive operation when deterministic order is required
-throughout nested output.
+### Trait paths in compiler errors
 
-```rust
-let mut value = serde_json::json!({"z": {"b": 1, "a": 2}, "a": 0});
-value.sort_all_objects();
-assert_eq!(value.to_string(), r#"{"a":0,"z":{"a":2,"b":1}}"#);
+A missing serialization implementation can appear as
+`T: serde_core::ser::Serialize` in an `E0277` diagnostic. `serde::Serialize`
+re-exports that same trait, so if the type comes from another crate, check
+whether that crate provides its implementation through a `serde` feature.
+
+### Deserializer helper macro
+
+Format crates that implement `Deserializer` can use
+`serde_core::forward_to_deserialize_any!` to forward typed deserializer methods
+to `deserialize_any`.
+
+### `serialize_with` with Rust 2024 spans
+
+Code generated by Serde's `Serialize` derive for
+`#[serde(serialize_with = "...")]` now compiles when a macro gives the generated
+code Rust 2024 spans.
+
+### Deprecated members in Serde derives
+
+The implementations generated by `#[derive(Serialize, Deserialize)]` no longer
+trigger deprecation warnings when they access a deprecated field or variant.
+Types with deprecated members can therefore keep their derives in builds that
+use `#![deny(deprecated)]`.
+
+## Documentation and object ordering
+
+### Docs.rs flags across dependencies
+
+Serde 1.0.228 supports documentation builds that set
+`RUSTDOCFLAGS='--cfg=docsrs'` for the whole dependency graph. This lets you
+build a crate's docs locally with the `docsrs` configuration enabled even when
+Serde is a transitive dependency.
+
+```sh
+RUSTDOCFLAGS='--cfg=docsrs' cargo +nightly doc
 ```
 
-## Upgrade checklist
+### Preserve object key order in `no_std` builds
 
-1. Keep `serde` wherever derive macros are used.
-2. Use `serde_core` directly only for intentional trait-only dependencies.
-3. Treat trait paths through `serde_core` as ordinary Serde bounds.
-4. Remove `serde_if_integer128!` uses.
-5. Match `serde_json` 1.0.145 or newer with Serde 1.0.220 or newer.
-6. Convert non-string enum object keys to explicit strings.
-7. Recheck exact number output with `arbitrary_precision` enabled.
-8. Prefer direct parsing and deserialization through `Map`.
-9. Use borrowed defaults and raw literal constants when their fallback
-   semantics fit.
-10. Sort one object or the whole tree according to the required output scope.
+Starting in `serde_json` 1.0.154, `preserve_order` keeps JSON object keys in
+insertion order in `no_std` builds. Disable default features and enable `alloc`
+and `preserve_order`.
+
+```toml
+[dependencies]
+serde_json = { version = "1.0.154", default-features = false, features = ["alloc", "preserve_order"] }
+```

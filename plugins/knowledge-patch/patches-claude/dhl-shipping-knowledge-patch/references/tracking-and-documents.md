@@ -1,86 +1,45 @@
 # Tracking and documents
 
-## eCommerce Americas tracking
+## eCommerce Americas
 
-Every object in the Tracking response `events` collection can include
-`postalCode` and `country`. Consumers should preserve both fields when
-displaying or processing an event's location.
+### Tracking event location and time offset
 
-## MyDHL tracking
+The Tracking response documents `postalCode` and `country` on entries in `events`. Domestic tracking events also include `gmtOffset`.
 
-### Account-assisted lookup
+### Tracking ID webhook subscriptions
 
-Tracking can find a shipment by shipment reference when the payer account
-number is supplied.
+Webhooks support subscriptions by tracking ID. Use the current schema for validation because the January 2026 correction updated both length bounds for `trackingId` and added a minimum length for `hookId`.
 
-### Detail controls and protected data
+## MyDHL Express
 
-Tracking can return:
+### Document image retrieval
 
-- remarks at shipment and piece level;
-- GMT offsets for events and checkpoints; and
-- the `all-check-with-remarks` tracking view together with requested
-  controlled-access data codes.
+Get Image supports `DPF` for a carrier-issued pro forma invoice when one was created, `TAS` for a transport-accompanying document, and `GES` for a generic entry summary. Customs document images can be retrieved for Export and Import document function types, and the requester must be the Exporter of Record for a Customs Entry Document.
 
-Protected tracking data is masked and subject to authorization.
+### Document image uploads
 
-### Versioned pickup-cutoff field
+Shipment can upload updated customs invoice images and supports additional document images for Advanced Shipments.
 
-Versioned Shipment and Rates responses introduced
-`pickupCutoffSameDayOutboundProcessing` through `x-version` as the replacement
-for legacy `GMTCutoffTime`. Consumers should migrate field handling rather
-than treating the two names as unrelated cutoff values.
+### Payer-account lookups
 
-## MyDHL images and invoices
+From 3.2.0, pass the payer account number to Get Image when looking up uploaded document images, or to Tracking when looking up a shipment by shipment reference.
 
-### Payer-account image lookup
+### Tracking remarks, offsets, and protected data
 
-Get Image can retrieve uploaded images with payer account number as a request
-parameter.
+Set `trackingView=all-check-with-remarks` to request event remarks, which are available at shipment and piece level. Tracking can also return GMT offsets for individual events and accepts an array of controlled-access data codes when requesting protected fields, which are subject to authorization and masking.
 
-### Supported document images
+```sh
+curl --basic --user "${MYDHL_USER}:${MYDHL_PASSWORD}" \
+  --get "${MYDHL_TRACKING_URL}" \
+  --data-urlencode 'trackingView=all-check-with-remarks'
+```
 
-Get Image supports:
+## Parcel Germany Shipping v2
 
-- DHL-issued proforma invoices as `DPF`;
-- transport-accompanying documents as `TAS`;
-- generic-entry-summary documents as `GES`; and
-- customs documents with either Export or Import function type.
+### Shipment documents and identifiers
 
-Waybill, commercial-invoice, and customs-entry images are available. A Customs
-Entry Document request requires the requester to be the Exporter of Record.
+`GET /orders` retrieves shipping labels, return labels, and export documents. The response carries generated attributes alongside the label, including the shipment number and, since 2.1.9, the consignee routing code. The documented `/orders` response added `returnRoutingCode` in 2.1.13 and the shipment UUID in 2.1.14.
 
-### Invoice upload timing and scale
+### Label download and recovery
 
-Invoice data can be uploaded before shipment creation through Invoice, or for
-an existing shipment through Shipment. Version 3.2 supports as many as 100
-`exportDeclaration` invoices.
-
-### Caller-supplied invoice totals
-
-When `preCalculatedTotalGoodsValue`, `preCalculatedTotalInvoiceValue`,
-`preCalculatedLineItemTotalValue`, and `totalWithImportDutiesAndTaxes` are all
-supplied, DHL uses them instead of automatically calculating invoice totals.
-
-### Customer roles and piece-to-label linkage
-
-Shipment and Invoice support Broker, Ultimate Consignee, and
-`manufacturerDetails` customer roles.
-
-Request `linkLabelsByPieces` under `getAdditionalInformation.typeCode` to add
-fields that associate each piece reference with its transport-label or
-waybill image.
-
-## Parcel Germany document retrieval
-
-`GET /orders` retrieves documents. `GET /labels` follows the label URL
-returned by `POST /orders`; `GET /manifests` retrieves manifests.
-
-The `/labels` URL works until manifesting. If the label was initially
-downloaded, its cached label remains available for 48 hours, after which the
-URL returns HTTP `500`. `GET /orders` with the shipment number can retrieve the
-label for up to three days after manifesting.
-
-The API cannot return label information in place of an actual label, although
-the response also exposes generated printed attributes such as shipment
-number and routing code.
+`POST /orders` can return a public `GET /labels` PDF URL that is usable before manifesting. It can remain usable for up to 48 hours after manifesting only if the label was downloaded before manifesting. Expired URLs can return HTTP 500. Use `GET /orders` with the shipment number to retrieve the label for up to three days after manifesting.

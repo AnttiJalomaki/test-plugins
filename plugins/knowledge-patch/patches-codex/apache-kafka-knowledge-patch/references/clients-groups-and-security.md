@@ -1,208 +1,186 @@
 # Clients, groups, transactions, and security
 
-## Common client API migrations
+## Producer routing, callbacks, and transactions
 
-### Removed types and partitioning hooks
+### Idempotent producer request limit (4.0-upgrade)
 
-`DescribeLogDirsResponse.LogDirInfo` and `ReplicaInfo` are removed. Use
-`DescribeLogDirsResult.descriptions()` or `allDescriptions()`.
+Set `enable.idempotence=false` explicitly when `max.in.flight.requests.per.connection` is greater than `5`. For idempotent producers, keep the in-flight limit at `5` or below.
 
-Use `NotLeaderOrFollowerException` instead of the removed
-`NotLeaderForPartitionException`.
+### Producer flush from callbacks (4.1-upgrade)
 
-`DefaultPartitioner`, `UniformStickyPartitioner`, and
-`Partitioner.onNewBatch()` are removed. Use supported partitioning behavior
-and interfaces rather than recreating assumptions from those implementations.
+Call `KafkaProducer.flush()` outside send callbacks. Kafka 4.1 rejects calls from within a callback to prevent a deadlock.
 
-## Producers and transactions
+### Producer adaptive partitioning constant (4.2-upgrade)
 
-### Defaults and idempotence
+Use `ProducerConfig.PARTITIONER_ADAPTIVE_PARTITIONING_ENABLE_CONFIG`. The misspelled `PARTITIONER_ADPATIVE_PARTITIONING_ENABLE_CONFIG` constant is deprecated for removal in 5.0.
 
-Producer `linger.ms` defaults to `5` rather than `0`.
+### Producer rack-aware partitioning (2026-12-apache-kafka-documentation)
 
-Idempotence no longer silently falls back when
-`max.in.flight.requests.per.connection` exceeds `5`. Correct the incompatible
-configuration instead of expecting a non-idempotent producer.
+Kafka producers support rack-aware partitioning, so partition selection can take rack placement into account. [KAFKA-19193](https://issues.apache.org/jira/browse/KAFKA-19193)
 
-Replace the misspelled
-`PARTITIONER_ADPATIVE_PARTITIONING_ENABLE_CONFIG` constant with
-`PARTITIONER_ADAPTIVE_PARTITIONING_ENABLE_CONFIG`; the former is deprecated
-for removal in Kafka 5.0.
+### Transaction protocol and abort handling (4.0-upgrade)
 
-### Transaction API and error handling
+Finalization enables the strengthened protocol for 4.0 producer clients, and the transaction protocol can be downgraded safely. Abort the current transaction on `TransactionAbortableException` or on a timeout during transactional work before commit to avoid duplicates from retrying the work.
 
-The `sendOffsetsToTransaction(..., String consumerGroupId)` overload is
-removed. Use the current group metadata form.
+### Transactional ID pattern filtering (4.1.0)
 
-Treat both `TimeoutException` and `TransactionAbortableException` as reasons
-to abort. Retrying the transaction can produce duplicates.
+Supply a transactional ID pattern to `ListTransactions` to retrieve matching transactions without fetching the full list and filtering locally. [KIP-1152](https://cwiki.apache.org/confluence/x/4gm9F)
 
-`WriteTxnMarkersRequest` contains a `TransactionVersion` field so Transaction
-Version 2 markers can enforce stricter epoch validation.
+## Client discovery and consumer lifecycle
 
-The ListTransactions API accepts a transactional-ID pattern filter. Prefer it
-to listing every transaction and filtering locally.
+### Client DNS lookup default (downloads-and-release-notes)
 
-### Callback restriction
+Kafka 2.6.0 changes the default of `client.dns.lookup` to `use_all_dns_ips`, allowing clients to try each address returned for a hostname. [Kafka 2.6.0 downloads](https://kafka.apache.org/community/downloads/#260)
 
-`KafkaProducer.flush()` detects the deadlock risk and is prohibited from
-inside a producer callback. Callback code must return without flushing.
+### Metadata rebootstrap triggers (4.0.0)
 
-## Consumers
+Clients can rebootstrap when metadata updates stall for the timeout or when a broker explicitly requests it. These triggers let clients rediscover the cluster even if some known brokers remain reachable.
 
-### Polling and committed offsets
+### Bootstrap DNS resolution (2026-12-apache-kafka-documentation)
 
-Replace `Consumer.poll(long)` with `poll(Duration)`. The duration overload does
-not wait past its timeout for partition assignment, unlike the old overload.
+Clients can wait for bootstrap server names that fail to resolve immediately. The `bootstrap.resolve.timeout.ms` setting is experimental in 4.4. [KAFKA-14648](https://issues.apache.org/jira/browse/KAFKA-14648) · [KAFKA-20969](https://issues.apache.org/jira/browse/KAFKA-20969)
 
-Replace single-partition `committed(TopicPartition[, Duration])` calls with
-the `Set<TopicPartition>` overloads.
+### Consumer shutdown and group membership (4.1.0)
 
-Replace `MockConsumer.setException()` with `setPollException()`.
+Use `Consumer.close(CloseOptions)` to control whether the consumer explicitly leaves its group on shutdown and triggers a rebalance. `Consumer.close(Duration)` is deprecated. [KIP-1092](https://cwiki.apache.org/confluence/x/JQstEw)
 
-### Shutdown and group membership
+### Consumer unsubscribe and offset commits (2026-12-apache-kafka-documentation)
 
-`Consumer.close(CloseOptions)` lets callers decide whether close explicitly
-leaves the consumer group. `Consumer.close(Duration)` is deprecated.
+To save current positions before calling `Consumer.unsubscribe()`, commit them explicitly even when auto-commit is enabled. [KAFKA-20119](https://issues.apache.org/jira/browse/KAFKA-20119)
 
-With the consumer rebalance protocol, rack-topology changes trigger a
-rebalance so rack-aware assignment can react to the new topology.
+### Concurrent record-header reads (4.2-upgrade)
 
-Each `RecordHeader` object in a `ConsumerRecord` is safe for concurrent reads.
-The guarantee applies to concurrent reads of individual header objects, not
-arbitrary mutation.
+Multiple threads can now read the same individual `RecordHeader` in a `ConsumerRecord` concurrently. [KIP-1205](https://cwiki.apache.org/confluence/x/nYmhFg)
 
-Starting a consumer with the `classic` rebalance protocol emits a migration
-recommendation because that protocol is planned for deprecation.
+### Consumer group metadata constructor deprecation (4.2.0)
 
-## Admin client
+The `ConsumerGroupMetadata` constructors are deprecated and scheduled for removal in 5.0. [KIP-1136](https://cwiki.apache.org/confluence/x/r45EF)
 
-### Configuration and group-neutral APIs
+### Rack-topology rebalances (4.1.0)
 
-Replace `Admin.alterConfigs()` with `incrementalAlterConfigs()`.
+With the consumer rebalance protocol, rack topology changes can trigger a rebalance so the group can update its rack-aware partition assignments. [KIP-1101](https://cwiki.apache.org/confluence/x/FouMEw)
 
-A missing ID passed to `describeConsumerGroups()` raises
-`GroupIdNotFoundException`; it no longer returns a synthetic `DEAD`
-description.
+### Classic consumer protocol migration message (4.3.0)
 
-Use the group-type-neutral `GroupState` instead of the deprecated
-`ConsumerGroupState`.
+Starting a `KafkaConsumer` with the `classic` rebalance protocol logs a message recommending the consumer rebalance protocol ahead of the planned deprecation of `classic`. [KIP-1274](https://cwiki.apache.org/confluence/x/PoY8G)
 
-`Admin.listConsumerGroups()` and its `ListConsumerGroupsOptions` overload are
-deprecated for removal in the next major release. Select consumer groups via:
+## Share-group activation and record handling
 
-```java
-admin.listGroups(ListGroupsOptions.forConsumerGroups());
-```
+### Share groups preview (4.1-upgrade)
 
-`kafka-groups.sh` lists all cluster groups with their type and protocol,
-including consumer and share groups that older Admin usage could miss.
-`kafka-consumer-groups.sh` and `kafka-share-groups.sh` provide expanded details
-for their own group types.
-
-### Result and request migrations
-
-- Use `DeleteTopicsResult.topicNameValues()`.
-- Use `DescribeTopicsResult.topicNameValues()` and `allTopicNames()` instead
-  of `values()` and `all()`.
-- Construct `DescribeTopicsResult` with both UUID-keyed and name-keyed future
-  maps.
-- Supply a `Uuid` when constructing `TopicListing`.
-- Use
-  `Admin.listConsumerGroupOffsets(Map<String, ListConsumerGroupOffsetsSpec>, ...)`.
-- Replace `UpdateFeaturesOptions.dryRun` with `validateOnly`.
-- Construct `FeatureUpdate` with `UpgradeType` rather than a boolean or
-  `allowDowngrade`.
-
-Consumer `MemberDescription` and `ShareMemberDescription` expose member rack
-IDs through `rackId`.
-
-`RemoteClusterUtils.translateOffsets()` can translate committed offsets for
-multiple consumer groups in one call.
-
-## Metadata recovery
-
-Clients can proactively rebootstrap after metadata remains stale for a
-configured timeout, and servers can signal that rebootstrap is required. Use
-this facility to avoid a client remaining pinned to stale metadata merely
-because one known broker is still reachable.
-
-## Share groups
-
-### Queue semantics and feature enablement
-
-Share groups provide queue-style processing. Consumers cooperate over
-individual records rather than exclusively owning partitions, and receive
-per-record acknowledgements and delivery-attempt counts. Use them for work
-queues, not for ordered stream processing.
-
-In the preview line, explicitly enable the feature:
+Enable the share-group preview by finalizing `share.version` at level 1. [KIP-932](https://cwiki.apache.org/confluence/x/4hA0Dw)
 
 ```sh
-kafka-features.sh --bootstrap-server localhost:9092 upgrade --feature share.version=1
+bin/kafka-features.sh --bootstrap-server localhost:9092 upgrade --feature share.version=1
 ```
 
-Share groups are production-ready in 4.2. For clusters with fewer than three
-brokers, configure the share state topic replication factor and minimum ISR
-before the first share group creates `__share_group_state`; see the broker
-reference.
+### Production share groups on small clusters (4.2-upgrade)
 
-### Fetch limits and lock renewal
+Share groups are production-ready in 4.2. Use 4.2.1 or later to pick up the share-group deadlock fix, and set both broker properties below before first using share groups on a cluster with fewer than three brokers, so Kafka can create `__share_group_state`. [KAFKA-20505](https://issues.apache.org/jira/browse/KAFKA-20505)
 
-Share fetches offer two `ShareAcquireMode` values:
+```properties
+share.coordinator.state.topic.replication.factor=1
+share.coordinator.state.topic.min.isr=1
+```
 
-- `batch_optimized` treats the maximum record count as a soft limit.
-- `record_limit` enforces the maximum strictly.
+### Strict share-fetch record limits (4.2.0)
 
-In explicit acknowledgement mode, `RENEW` extends acquisition-lock timeouts
-for records requiring longer processing.
+Use the `record_limit` share acquisition mode to enforce the record count limit for a fetch. The `batch_optimized` mode treats the limit as soft. [KIP-1206](https://cwiki.apache.org/confluence/x/p4mhFg)
 
-Share groups persist and expose share-partition lag, allowing monitoring of
-progress and imbalance.
+### Share-record lock renewal (4.2.0)
 
-The following group-level controls have corresponding broker-side bounds:
+In explicit acknowledgement mode, acknowledge an in-progress record with `RENEW` to extend its acquisition lock when processing needs more time. [KIP-1222](https://cwiki.apache.org/confluence/x/pwkuFw)
 
-- `share.delivery.count.limit`
-- `share.partition.max.record.locks`
-- `share.renew.acknowledge.enable`
+### Share group overrides (4.3-upgrade)
 
-Use them to limit delivery attempts and acquired-record locks and to control
-renewal acknowledgements.
+Configure delivery attempts, per-partition record locks, and renewal acknowledgements per group using `share.delivery.count.limit`, `share.partition.max.record.locks`, and `share.renew.acknowledge.enable`, respectively. Broker settings set the bounds for the numeric overrides. [KIP-1240](https://cwiki.apache.org/confluence/x/tIHMFw)
 
-## Group protocol control
+### Share-group dead-letter queues (2026-12-apache-kafka-documentation)
 
-`group.coordinator.rebalance.protocols` is deprecated for removal in the next
-major release. Protocol availability moves entirely to the `group.version`,
-`streams.version`, and `share.version` feature levels managed with
-`kafka-features.sh`; all protocols are otherwise enabled.
+Share groups can send records they could not process to a dead-letter topic. Dead-letter records copy the original record data. [KAFKA-19469](https://issues.apache.org/jira/browse/KAFKA-19469) · [KAFKA-20613](https://issues.apache.org/jira/browse/KAFKA-20613)
 
-## OAuth and SASL
+### Share-group starting offsets (2026-12-apache-kafka-documentation)
 
-### Endpoint allowlist and callback packages
+Initialize a share group from a specified offset or load its starting offsets from a file. [KAFKA-20524](https://issues.apache.org/jira/browse/KAFKA-20524)
 
-Admit OAuth token and JWKS endpoints through the
-`org.apache.kafka.sasl.oauthbearer.allowed.urls` system property. Its default
-is an empty list.
+## Admin group, topic, feature, and log-directory APIs
 
-OAuth login and validator callback handlers moved from
-`org.apache.kafka.common.security.oauthbearer.secured` to
-`org.apache.kafka.common.security.oauthbearer`.
+### Missing consumer groups in Admin (4.0-upgrade)
 
-Replace `delegation.token.master.key` with
-`delegation.token.secret.key`.
+Handle `GroupIdNotFoundException` from `Admin.describeConsumerGroups` for missing group IDs and replace checks for a returned `DEAD` description. For group state handling across group types, switch from `ConsumerGroupState` to `GroupState`.
 
-### Authentication grants
+### Listing consumer groups with Admin (4.1-upgrade)
 
-OAuth supports the `jwt-bearer` grant as well as `client_credentials`, allowing
-authentication without storing a cleartext client secret in configuration.
+Replace the deprecated `Admin.listConsumerGroups()` overloads with `admin.listGroups(ListGroupsOptions.forConsumerGroups())` to restrict the result to consumer groups.
 
-`client_credentials` grants also support client-assertion authentication for
-identity providers that require assertions.
+### Admin per-group offset filters (4.0-upgrade)
 
-## Login modules and principals
+Put each group's partition filters in `ListConsumerGroupOffsetsSpec` and call `Admin.listConsumerGroupOffsets(Map<String, ListConsumerGroupOffsetsSpec>, ListConsumerGroupOffsetsOptions)`.
 
-`org.apache.kafka.disallowed.login.modules` is deprecated. Migrate policy to
-`org.apache.kafka.allowed.login.modules`.
+### Admin topic results (4.0-upgrade)
 
-`KafkaPrincipalBuilder` extends `KafkaPrincipalSerde`. Every custom principal
-builder must implement the serialization interface as well.
+For name-based requests, replace `values()` on `DeleteTopicsResult` and `DescribeTopicsResult` with `topicNameValues()`. Replace `DescribeTopicsResult.all()` with `allTopicNames()` for those requests.
+
+### Group-member rack IDs (4.2.0)
+
+The Admin API exposes `rackId` in `MemberDescription` and `ShareMemberDescription`. Use it to inspect rack placement for consumer and share group members. [KIP-1227](https://cwiki.apache.org/confluence/x/nwpeFw)
+
+### Admin feature updates (upgrade-guide)
+
+Use `UpdateFeaturesOptions.validateOnly(...)` in place of `dryRun(...)` in 4.0. Construct `FeatureUpdate` with the target level and an `UpgradeType` enum value, since the boolean constructor and `allowDowngrade()` were removed. [Kafka 4.0 upgrade guide](https://kafka.apache.org/43/getting-started/upgrade/#notable-changes-in-400)
+
+### Admin log-directory results (upgrade-guide)
+
+Kafka 4.0 removes the legacy `DescribeLogDirsResponse.LogDirInfo` and `ReplicaInfo` types. Use `DescribeLogDirsResult.descriptions()` for per-broker futures or `allDescriptions()` for a single future. [Kafka 4.0 upgrade guide](https://kafka.apache.org/43/getting-started/upgrade/#notable-changes-in-400)
+
+### DescribeLogDirs response errors (downloads-and-release-notes)
+
+When decoding `DescribeLogDirsResponse` from Kafka 3.2.0 onward, check the top-level error code on response versions that expose it as well as errors for individual log directories. [Kafka 3.2.0 downloads](https://kafka.apache.org/community/downloads/#320)
+
+### Endpoint listener-name accessor (4.1.0)
+
+The `Optional<String>`-returning `Endpoint.listenerName()` is deprecated. Migrate callers to the replacement accessor that returns a `String`. [KIP-1143](https://cwiki.apache.org/confluence/x/LwqWF)
+
+## OAuth, JAAS, and TLS configuration
+
+### SASL OAUTHBEARER endpoint allowlist (4.0-upgrade)
+
+The JVM property `org.apache.kafka.sasl.oauthbearer.allowed.urls` defaults to an empty list in 4.0. Set it on each JVM that uses OAuth token or JWKS endpoints, for example `-Dorg.apache.kafka.sasl.oauthbearer.allowed.urls=https://id.example.org/oauth2/token`.
+
+### OAuth callback handler class names (upgrade-guide)
+
+In 4.0, update references to `OAuthBearerLoginCallbackHandler` and `OAuthBearerValidatorCallbackHandler` to use the `org.apache.kafka.common.security.oauthbearer` package. Both classes were removed from its `secured` subpackage. [Kafka 4.0 upgrade guide](https://kafka.apache.org/43/getting-started/upgrade/#notable-changes-in-400)
+
+### OAuth JWT bearer grants (4.1.0)
+
+Kafka supports the OAuth `jwt-bearer` grant for compatible providers. Use it to avoid putting cleartext secrets in Kafka configuration. [KIP-1139](https://cwiki.apache.org/confluence/x/uIxEF)
+
+### OAuth client assertions (4.3.0)
+
+Kafka supports authenticating to the OAuth token endpoint with a client assertion while using the `client_credentials` grant. [KIP-1258](https://cwiki.apache.org/confluence/x/dwEXG)
+
+### JAAS login module allowlist (4.2-upgrade)
+
+Use `org.apache.kafka.allowed.login.modules` to specify which JAAS login modules can be used. The `org.apache.kafka.disallowed.login.modules` setting is deprecated.
+
+### TLS protocol defaults on Java 11 (downloads-and-release-notes)
+
+Kafka 2.5.0 supports TLS 1.3 and defaults to TLS 1.2. Kafka 2.6.0 enables TLS 1.3 by default on Java 11 or later. [Kafka 2.5.0 downloads](https://kafka.apache.org/community/downloads/#250) · [Kafka 2.6.0 downloads](https://kafka.apache.org/community/downloads/#260)
+
+## Principals, ACLs, paths, and quota callbacks
+
+### Custom principal builders (4.2-upgrade)
+
+`KafkaPrincipalBuilder` now extends `KafkaPrincipalSerde`. Custom builders must implement principal serialization and deserialization. [KIP-1157](https://cwiki.apache.org/confluence/x/1gq9F)
+
+### CIDR host patterns in ACLs (2026-12-apache-kafka-documentation)
+
+ACL host patterns accept CIDR ranges such as `192.0.2.0/24`. CIDR matching also applies to `Authorizer.authorizeByResourceType`. [KAFKA-20088](https://issues.apache.org/jira/browse/KAFKA-20088) · [KAFKA-20816](https://issues.apache.org/jira/browse/KAFKA-20816)
+
+### Path allowlist and symbolic links (2026-12-apache-kafka-documentation)
+
+Kafka resolves symbolic links before validating paths against `allowed.paths`. A path reached through a symbolic link is checked against its resolved location. [KAFKA-20700](https://issues.apache.org/jira/browse/KAFKA-20700)
+
+### Client quota callback deprecation (2026-12-apache-kafka-documentation)
+
+The `ClientQuotaCallback.updateClusterMetadata` hook is deprecated in 4.4. [KAFKA-19566](https://issues.apache.org/jira/browse/KAFKA-19566)

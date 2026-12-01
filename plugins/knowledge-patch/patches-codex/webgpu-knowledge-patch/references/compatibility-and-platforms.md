@@ -1,142 +1,102 @@
 # Compatibility mode and platform availability
 
-## Compatibility-mode negotiation
+## Compatibility requests and device restrictions
 
-### Request syntax
+### Experimental compatibility-mode selection (chrome-133)
 
-Request compatibility defaulting with `featureLevel: "compatibility"`
-(`chrome-133`). `"core"` is the default and the only other allowed request
-value:
+`requestAdapter()` now takes `featureLevel: "compatibility"` in place of `compatibilityMode`, and the experimental `GPUAdapter.featureLevel` property replaces `isCompatibilityMode`. The supported levels are `"core"` (the default) and `"compatibility"`. Enable Unsafe WebGPU Support at `chrome://flags/#enable-unsafe-webgpu` to use compatibility mode in this release.
 
 ```js
 const adapter = await navigator.gpu.requestAdapter({
   featureLevel: "compatibility",
 });
-```
-
-The early `compatibilityMode` request option was replaced. The initially
-exposed adapter `featureLevel` superseded `isCompatibilityMode`, but both
-adapter attributes were subsequently removed.
-
-### Determine restrictions from device features
-
-The current experimental negotiation returns a compatibility-defaulting
-adapter when possible and otherwise a core-defaulting adapter
-(`chrome-136`). Core-defaulting adapters automatically enable
-`"core-features-and-limits"`. Compatibility-defaulting adapters may expose
-that feature for explicit request, lifting compatibility restrictions under
-the unsafe WebGPU flag.
-
-```js
-const requiredFeatures =
-  adapter.features.has("core-features-and-limits")
-    ? ["core-features-and-limits"]
-    : [];
-const device = await adapter.requestDevice({ requiredFeatures });
-
-const restricted =
-  !device.features.has("core-features-and-limits");
-```
-
-Do not inspect the removed `GPUAdapter.featureLevel` or
-`GPUAdapter.isCompatibilityMode` fields. Determine effective restrictions
-from the created device.
-
-### Vertex storage-buffer limit
-
-Compatibility adapters expose `maxStorageBuffersInVertexStage`, which may be
-zero on hardware unable to use storage buffers in vertex shaders
-(`chrome-146-guides`). Choose a binding-free vertex path when it is zero:
-
-```js
-if (adapter.limits.maxStorageBuffersInVertexStage === 0) {
-  useVertexPathWithoutStorageBuffers();
+if (adapter?.featureLevel === "compatibility") {
+  const device = await adapter.requestDevice();
 }
 ```
 
-## Browser enablement and rollout
+### Device feature for compatibility restrictions (chrome-136)
 
-### Flag and trial history
+With Unsafe WebGPU Support enabled, `"core-features-and-limits"` on the device lifts compatibility-mode feature and limit restrictions. A compatibility request can return a core-defaulting adapter, which enables the feature on every device. A compatibility-defaulting adapter can enable it on request if it advertises support.
 
-The initial standardized request still required
-`chrome://flags/#enable-unsafe-webgpu` (`chrome-133`). On Android, that single
-flag later enabled every capability required by experimental compatibility
-mode and allowed an OpenGL ES backend on devices without Vulkan
-(`chrome-135`).
-
-Compatibility mode could be delivered to visitors through an origin trial
-scheduled through Chrome 145 (`chrome-139`). Local testing used
-`chrome://flags/#enable-experimental-web-platform-features`; outside the
-trial or flag it remained disabled by default.
-
-### Android OpenGL ES path
-
-Compatibility mode is available on Android hardware backed by OpenGL ES 3.1
-(`chrome-146`). The request syntax and feature negotiation remain the same as
-the earlier experimental path. This extends WebGPU to hardware without a
-modern Vulkan-class API.
-
-## Resource limits
-
-Dawn may expose `maxStorageBuffersPerShaderStage` up to 16 and
-`maxSampledTexturesPerShaderStage` up to 48 (`chrome-146`). Check the adapter
-before requesting a higher tier:
+The experimental `GPUAdapter.featureLevel` and `GPUAdapter.isCompatibilityMode` properties were removed. Request core capabilities when the adapter supports them and check the resulting device to determine which validation rules apply.
 
 ```js
-if (
-  adapter.limits.maxStorageBuffersPerShaderStage >= 16 &&
-  adapter.limits.maxSampledTexturesPerShaderStage >= 48
-) {
-  const device = await adapter.requestDevice({
-    requiredLimits: {
-      maxStorageBuffersPerShaderStage: 16,
-      maxSampledTexturesPerShaderStage: 48,
-    },
-  });
+async function requestDeviceWithOptionalCore(adapter) {
+  const requiredFeatures = [];
+  if (adapter.features.has("core-features-and-limits")) {
+    requiredFeatures.push("core-features-and-limits");
+  }
+  const device = await adapter.requestDevice({ requiredFeatures });
+  return {
+    device,
+    usesCoreFeaturesAndLimits: device.features.has("core-features-and-limits"),
+  };
 }
 ```
 
-## Linux rollout
+### Core feature availability (chrome-139)
 
-Initial Linux availability targeted Intel Gen12 and newer GPUs, using Vulkan
-for WebGPU while the rest of Chromium continued using OpenGL
-(`chrome-144`). AMD and NVIDIA were not part of that initial path.
+Core adapters and devices now expose `"core-features-and-limits"` in their `features` sets with the default browser configuration.
 
-The Linux rollout later included modern NVIDIA drivers dated 2024-05 on
-Wayland (`chrome-147-148`).
+## Compatibility availability and validation
 
-## Android APIs and validation
+### Android compatibility mode with one flag (chrome-135)
 
-The first alpha Kotlin WebGPU bindings are available in Jetpack under
-`androidx.webgpu` (`chrome-144`).
+On Android, `chrome://flags/#enable-unsafe-webgpu` now enables all capabilities required for experimental compatibility mode. Compatibility mode can use the OpenGL ES backend on devices without Vulkan support.
 
-Dawn validates SPIR-V by default on Android (`chrome-146`). Native
-applications must supply well-formed modules; malformed input is rejected
-before reaching and potentially destabilizing the driver.
+### Compatibility-mode origin trial (chrome-139)
 
-## Apple deployment floor
+Enable Experimental Web Platform Features at `chrome://flags/#enable-experimental-web-platform-features` for local testing. To enable compatibility mode for visitors, enroll your origin in the trial, which was scheduled to end in Chrome 145 on April 21, 2026.
 
-Dawn requires macOS 11 or iOS 14 and supports Metal 2.3 or newer
-(`chrome-134`). Raise deployment targets and build environments that still
-target older Apple platforms.
+### Android OpenGL ES 3.1 compatibility mode (chrome-146)
 
-## WebXR integration
+OpenGL ES 3.1 is now a supported backend for WebGPU compatibility mode on Android in the default browser configuration.
 
-Experimental WebGPU integration with WebXR is available for developer testing
-on Windows and Android (`chrome-135`). Treat it as an experimental platform
-path rather than assuming general WebXR availability.
+### Compatibility-mode vertex storage-buffer limit (chrome-146-guides)
 
-## Worker-only synchronous mapping
-
-The experimental worker-only `GPUBuffer.mapSync()` maps with the same mode as
-`mapAsync()` (`chrome-145`). It appears only when Chrome is launched with
-`--enable-features=WebGPUMapSyncOnWorkers`; feature-detect and retain the
-asynchronous path:
+`maxStorageBuffersInVertexStage` limits storage-buffer bindings in vertex shaders and can be zero on compatibility devices. Check the device's limit before selecting a shader variant that uses these bindings.
 
 ```js
-if ("mapSync" in GPUBuffer.prototype) {
-  buffer.mapSync(GPUMapMode.READ);
-} else {
-  await buffer.mapAsync(GPUMapMode.READ);
-}
+const canUseVertexStorage = device.limits.maxStorageBuffersInVertexStage >= 1;
 ```
+
+### Compatibility applications on core-only browsers (gpuweb-compatibility-mode)
+
+Applications that stay within the compatibility subset run unchanged in browsers that implement only core WebGPU. Run tests that expect compatibility-specific validation errors on a device with compatibility restrictions active.
+
+## Adapter information
+
+### Fallback status migration
+
+Read `adapter.info.isFallbackAdapter` on a `GPUAdapter` or `device.adapterInfo.isFallbackAdapter` when you only have a `GPUDevice` (chrome-136). The value is always `false` in chrome-136 because fallback adapter support had yet to ship.
+
+`GPUAdapter.isFallbackAdapter` was deprecated in chrome-138 and removed in chrome-140.
+
+### Experimental adapter power preference (chrome-137)
+
+With WebGPU Developer Features enabled at `chrome://flags/#enable-webgpu-developer-features`, `GPUAdapterInfo.powerPreference` can report `"low-power"` or `"high-performance"` depending on the adapter request. Read it through `adapter.info.powerPreference` or `device.adapterInfo.powerPreference`.
+
+### GPU architecture strings (chrome-138)
+
+`GPUAdapterInfo.architecture` can now return `"blackwell"` or `"rdna4"` for GPUs in those families.
+
+## Browser platforms and Android bindings
+
+### Experimental WebGPU support in WebXR (chrome-135)
+
+WebGPU integration with WebXR is available for developer testing on Windows and Android.
+
+### Linux Vulkan rollout and Wayland support
+
+**chrome-144:**
+
+WebGPU is rolling out on Linux, starting with Gen12 and newer GPUs and using the Vulkan backend.
+
+**chrome-147-148:**
+
+Linux WebGPU support now extends to Wayland with the May 2024 or newer graphics drivers covered by issue 442791440. [Driver coverage](https://developer.chrome.com/blog/new-in-webgpu-147-148?hl=en)
+
+### Kotlin WebGPU bindings for Android (chrome-144)
+
+The first alpha of the Kotlin WebGPU bindings is available through Jetpack in the `androidx.webgpu` package.

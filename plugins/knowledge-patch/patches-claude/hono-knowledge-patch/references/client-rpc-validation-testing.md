@@ -1,64 +1,190 @@
 # Client, RPC, Validation, and Testing
 
-## Generate client URLs and paths
+## Response parsing and inferred types
 
-### Preserve an exact URL type
+### RPC client method types
 
-Since 4.11.0, a literal second `hc` type parameter makes `$url()` preserve the
-protocol, host, and path in its `TypedURL` type.
+(4.11.0)
+
+In 4.11.5, `ClientRequest` drops `$all`. Call the concrete method, such as `$get()` or `$post()`, in the RPC client. [#4611](https://github.com/honojs/hono/pull/4611)
+
+### RPC response parsing
+
+(4.9.0)
+
+Pass an `hc` call to `parseResponse` from `hono/client` to get the body parsed according to its `Content-Type`. A non-OK HTTP response throws a `DetailedError`. [#4314](https://github.com/honojs/hono/pull/4314)
 
 ```ts
-const client = hc<typeof app, 'http://localhost:8787'>(
-  'http://localhost:8787/'
+import { parseResponse } from 'hono/client'
+
+const body = await parseResponse(client.hello.$get())
+```
+
+### Middleware responses in RPC types
+
+(4.10.0)
+
+When middleware registered inline with a route returns a typed response, the `hc` client includes it in the response union alongside the final handler's response. Check `res.status` to narrow the body type. [#4393](https://github.com/honojs/hono/pull/4393)
+
+```ts
+import { Hono } from 'hono'
+import { hc } from 'hono/client'
+
+const app = new Hono()
+const routes = app.get(
+  '/',
+  async (c, next) => {
+    if (c.req.header('X-Preview') !== '1') {
+      return c.json({ error: 'Preview disabled' }, 403)
+    }
+    await next()
+  },
+  (c) => c.json({ message: 'Preview ready' }, 200)
 )
+
+const res = await hc<typeof routes>('/').index.$get()
+if (res.status === 403) {
+  console.log((await res.json()).error)
+} else if (res.status === 200) {
+  console.log((await res.json()).message)
+}
+```
+
+### Typed custom 404 responses
+
+(4.11.0)
+
+Augment `NotFoundResponse` in the `hono` module and register a matching `app.notFound()` handler. When a route returns `c.notFound()`, its RPC response type includes the declared 404 body. [#4518](https://github.com/honojs/hono/pull/4518)
+
+```ts
+import { Hono, type TypedResponse } from 'hono'
+
+declare module 'hono' {
+  interface NotFoundResponse extends Response, TypedResponse<{ error: string }, 404, 'json'> {}
+}
+
+const app = new Hono()
+  .get('/posts/:id', (c) =>
+    c.req.param('id') === '1' ? c.json({ title: 'Hello' }, 200) : c.notFound()
+  )
+  .notFound((c) => c.json({ error: 'Post not found' }, 404))
+```
+
+### Global RPC response types
+
+(4.12.0)
+
+Use `ApplyGlobalResponse` to declare responses from `app.onError()` or global middleware across the RPC client. The type helper is exported from `hono/client` in 4.12.1, and 4.12.4 fixes preservation of the route schema. [#4556](https://github.com/honojs/hono/pull/4556) · [#4743](https://github.com/honojs/hono/pull/4743) · [#4777](https://github.com/honojs/hono/pull/4777)
+
+```ts
+import { Hono } from 'hono'
+import { hc, type ApplyGlobalResponse } from 'hono/client'
+
+const app = new Hono()
+  .get('/users', (c) => c.json({ users: ['Ada'] }, 200))
+  .onError((err, c) => c.json({ error: err.message }, 500))
+
+type AppType = ApplyGlobalResponse<typeof app, { 500: { json: { error: string } } }>
+const client = hc<AppType>('https://api.example.com')
+```
+
+### RPC responses by status
+
+(4.12.0)
+
+Starting in 4.12.9, use `PickResponseByStatusCode` from `hono/client` to select the response type for a particular status, as in `PickResponseByStatusCode<Awaited<ReturnType<typeof client.users.$get>>, 200>`. [#4791](https://github.com/honojs/hono/pull/4791)
+
+### Pathless handler inference
+
+(4.11.0)
+
+A chain such as `app.get('/posts', middleware).get(handler)` now infers the final handler's response on the current route path. [#4552](https://github.com/honojs/hono/pull/4552)
+
+### Recursive and optional JSON response types
+
+(2026-11-hono-release-notes)
+
+Starting in 4.13.19, `JSONParsed` stops expanding when it reaches a recursive JSON type. Starting in 4.13.20, it preserves optional properties. [#5645](https://github.com/honojs/hono/pull/5645) · [#5664](https://github.com/honojs/hono/pull/5664)
+
+### RPC types across TypeScript projects
+
+(rpc-and-validation)
+
+When the server and client are separate TypeScript projects, add a project reference from the client to the server project that exports `AppType` so the client can consume the inferred route types. [TypeScript project references](https://hono.dev/docs/guides/rpc#typescript-project-references)
+
+## URLs, path parameters, and query serialization
+
+### Exact RPC client URL types
+
+(4.11.0)
+
+Pass the absolute base URL as the second type argument to `hc` to preserve the protocol, host, and route path in the type returned by `$url()`. [#4502](https://github.com/honojs/hono/pull/4502)
+
+```ts
+import { Hono } from 'hono'
+import { hc } from 'hono/client'
+
+const app = new Hono().get('/api/posts', (c) => c.text('Posts'))
+const client = hc<typeof app, 'https://api.example.com'>('https://api.example.com')
 const url = client.api.posts.$url()
 ```
 
-### Return only a client path
+### RPC client path generation
 
-Endpoints expose `$path()` from 4.12.0. It applies path and query parameters but
-returns a path string rather than a `URL`, which is useful for router inputs and
-cache keys.
+(4.12.0)
+
+Use `$path()` on an `hc` route to produce a string containing the path and any query string. Pass `param` and `query` as you would with `$url()`. [#4636](https://github.com/honojs/hono/pull/4636)
 
 ```ts
-const path = client.posts[':id'].$path({
-  param: { id: '42' },
-  query: { view: 'full' },
-})
+const client = hc<typeof app>('https://api.example.com')
+const path = client.posts[':id'].$path({ param: { id: '123' } }) // '/posts/123'
 ```
 
-### Keep path and query values in wire format
+### Slashes in RPC path parameters
 
-Both `param` and `query` values passed to Hono Client must be strings even when
-server validation coerces them to numbers, booleans, or other types. `hc` does
-not URL-encode path parameters. Encode ordinary values explicitly, and pass a
-raw slash only when the server route intentionally accepts it through a regexp
-parameter such as `/:id{.+}`.
+(rpc-and-validation)
+
+`hc` inserts `param` values without URL-encoding them. Use `encodeURIComponent()` to keep a value containing `/` in a single path segment, or use a server route such as `:path{.+}` when the parameter should span segments. [RPC path parameters](https://hono.dev/docs/guides/rpc#include-slashes)
 
 ```ts
-await client.posts[':id'].$get({
-  param: { id: encodeURIComponent('123/456') },
-  query: { page: '1' },
-})
+import { Hono } from 'hono'
+import { hc } from 'hono/client'
+
+const app = new Hono()
+  .get('/posts/:id', (c) => c.text(c.req.param('id')))
+  .get('/files/:path{.+}', (c) => c.text(c.req.param('path')))
+const client = hc<typeof app>('https://api.example.com')
+
+await client.posts[':id'].$get({ param: { id: encodeURIComponent('123/456') } })
+await client.files[':path'].$get({ param: { path: 'reports/annual.pdf' } })
 ```
 
-Version 4.13.3 fixes `replaceUrlParam` so replacement values containing `$`
-replacement-token text remain literal instead of corrupting the client URL.
+### RPC path parameter values
 
-### Customize query serialization
+(4.13.0)
 
-Set `buildSearchParams` in the `hc` options when an API uses conventions such
-as bracketed array keys.
+Starting in 4.13.3, the RPC client preserves literal dollar sequences in route parameter values. Starting in 4.13.6, both `$url()` and `$path()` also preserve a parameter whose value is `index`. [#5227](https://github.com/honojs/hono/pull/5227) · [#5297](https://github.com/honojs/hono/pull/5297)
+
+### RPC clients with relative base URLs
+
+(2026-11-hono-release-notes)
+
+Use 4.13.21 or later with relative `hc` base URLs so route parameter values cannot change the destination host. [4.13.21 release](https://github.com/honojs/hono/releases/tag/v4.13.21)
+
+### Custom RPC query serialization
+
+(4.11.0)
+
+Set `buildSearchParams` in the `hc` options to convert the query object to a `URLSearchParams`. For example, serialize a list as repeated bracketed keys when the server expects `tag[]=a&tag[]=b`. [#4535](https://github.com/honojs/hono/pull/4535)
 
 ```ts
-const client = hc<AppType>('http://localhost', {
+const client = hc<AppType>('https://api.example.com', {
   buildSearchParams(query) {
     const params = new URLSearchParams()
     for (const [key, value] of Object.entries(query)) {
-      if (value === undefined) continue
       if (Array.isArray(value)) {
-        value.forEach((item) => params.append(`${key}[]`, item))
-      } else {
+        for (const item of value) params.append(`${key}[]`, item)
+      } else if (value !== undefined) {
         params.set(key, value)
       }
     }
@@ -67,114 +193,96 @@ const client = hc<AppType>('http://localhost', {
 })
 ```
 
-### Override fetch initialization per call
+### RPC WebSocket query serialization
 
-Pass `RequestInit` as `{ init }` in the method call's second argument. Its
-values have final precedence and can override the method, body, or headers that
-`hc` generated.
+(4.13.0)
+
+Starting in 4.13.4, `$ws()` uses the client’s custom `buildSearchParams` function and omits undefined query values. [#5256](https://github.com/honojs/hono/pull/5256)
+
+## Request options, headers, and body serialization
+
+### RPC request option precedence
+
+(rpc-and-validation)
+
+Pass Fetch options such as `{ init: { signal } }` in the second argument to a client call. The `init` fields take precedence over Hono's generated request options, so `init.headers` replaces the assembled headers, including any generated `Content-Type`. [RPC request options](https://hono.dev/docs/guides/rpc#init-option)
+
+### RPC header factories
+
+(4.12.0)
+
+Starting in 4.12.29, headers returned from the RPC client's `headers` function are merged with per-request headers. [#5092](https://github.com/honojs/hono/pull/5092)
+
+### Class instances in RPC request options
+
+(2026-11-hono-release-notes)
+
+Starting in 4.13.20, the RPC client preserves class instances such as `Headers` when merging `init` options. [#5650](https://github.com/honojs/hono/pull/5650)
+
+### Undefined RPC form fields
+
+(4.12.0)
+
+The RPC client's FormData serialization omits fields whose value is `undefined`. [#4732](https://github.com/honojs/hono/pull/4732)
+
+### RPC request serialization
+
+(4.13.0)
+
+In 4.13.2, the RPC client sends falsy JSON bodies such as `false` and `0` and correctly serializes multiple cookies on one request. In 4.13.4, it omits undefined header and cookie values as well as undefined entries in query and form arrays. [#5215](https://github.com/honojs/hono/pull/5215) · [#5202](https://github.com/honojs/hono/pull/5202) · [#5244](https://github.com/honojs/hono/pull/5244) · [#5272](https://github.com/honojs/hono/pull/5272) · [#5280](https://github.com/honojs/hono/pull/5280)
+
+## Validation and in-process testing
+
+### Content types for body validators
+
+(rpc-and-validation)
+
+The `json` and `form` validators pass `{}` to the validation callback when the request lacks a matching `Content-Type`. Set the header explicitly in `app.request()` tests that send a JSON string. [Manual validation](https://hono.dev/docs/guides/validation#manual-validator)
 
 ```ts
-await client.posts.$post(
-  { json: post },
-  { init: { signal: abortController.signal } }
+import { Hono } from 'hono'
+import { validator } from 'hono/validator'
+
+const app = new Hono().post(
+  '/posts',
+  validator('json', (value) => value),
+  (c) => c.json(c.req.valid('json'))
 )
-```
 
-## Parse and type RPC responses
-
-### Parse by response content type
-
-Since 4.9.0, `parseResponse()` from `hono/client` accepts an `hc` response
-promise, selects its parser from `Content-Type`, and throws a structured
-`DetailedError` when the response is unsuccessful.
-
-```ts
-import { parseResponse } from 'hono/client'
-
-const result = await parseResponse(client.hello.$get())
-```
-
-### Include middleware and earlier-handler responses
-
-From 4.10.0, multi-handler route inference carries responses from middleware
-and earlier handlers into the `hc` response union. Status checks for each
-possible branch therefore narrow to the corresponding body type.
-
-### Type custom not-found output
-
-Augment `NotFoundResponse` when the application returns a typed custom 404, so
-`c.notFound()` and the generated client retain that payload type.
-
-```ts
-import type { TypedResponse } from 'hono'
-
-declare module 'hono' {
-  interface NotFoundResponse
-    extends Response,
-      TypedResponse<{ error: string }, 404, 'json'> {}
-}
-```
-
-### Add global and status-specific responses
-
-`ApplyGlobalResponse`, exported from `hono/client` from v4.12.1, adds shared
-responses from global middleware or `onError()` to every route schema.
-`PickResponseByStatusCode` selects one status variant from an inferred union.
-
-```ts
-type AppWithErrors = ApplyGlobalResponse<
-  typeof app,
-  { 401: { json: { error: string } }; 500: { json: { error: string } } }
->
-```
-
-## Validate request inputs
-
-### Honor parser preconditions
-
-`validator('json', ...)` and `validator('form', ...)` receive `{}` when the
-request lacks the matching `Content-Type`. The rule also applies to requests
-created in tests. Header-validator input uses lowercase keys, so access
-`value['idempotency-key']`, not a display-cased spelling.
-
-```ts
 const res = await app.request('/posts', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ title: 'Hello' }),
 })
+console.log(await res.json()) // { title: 'Hello' }
 ```
 
-### Use Standard Schema or Zod 4
+### Content-Type parameters in body validators
 
-`@hono/standard-validator` exports `sValidator()` for any Standard
-Schema-compatible library, including Zod, Valibot, and ArkType. Read validated
-data through `c.req.valid()` as usual. `@hono/zod-validator` supports Zod v4
-since 4.8.0-era integration updates.
+(2026-11-hono-release-notes)
 
-```ts
-import { sValidator } from '@hono/standard-validator'
-import * as z from 'zod'
+Starting in 4.13.18, `validator('json')` and `validator('form')` select the parser by media type alone, so formatting differences in `Content-Type` parameters no longer affect whether validation sees the request body. [4.13.18 release](https://github.com/honojs/hono/releases/tag/v4.13.18)
 
-const schema = z.object({ name: z.string(), age: z.number() })
-app.post('/author', sValidator('json', schema), (c) =>
-  c.json(c.req.valid('json'))
-)
-```
+### Header keys in validators
 
-## Test applications and clients
+(rpc-and-validation)
 
-`testClient` accepts Hono Client options as of 4.8.0, allowing tests to
-configure the generated client in the same way as production client creation.
+Use lowercase keys in header validators. A `validator('header', ...)` callback reads `Idempotency-Key` through `value['idempotency-key']`. [Manual validation](https://hono.dev/docs/guides/validation#manual-validator)
 
-Pass mocked `c.env` bindings as the third argument to
-`app.request(path, init, env)`:
+### Literal unions in validator inputs
 
-```ts
-const res = await app.request('/posts', {}, {
-  API_HOST: 'example.com',
-})
-```
+(4.11.0)
 
-Remember to supply the matching `Content-Type` in `app.request()` tests when a
-JSON or form validator should parse the body.
+Starting in 4.11.2, validator input inference preserves literal unions such as `'asc' | 'desc'`, so RPC input types can retain the allowed values. [#4583](https://github.com/honojs/hono/pull/4583)
+
+### RPC input types from Typia, TypeBox, and ArkType
+
+(hono-blog-hono-rpc-current)
+
+Use the corresponding Hono validation middleware on a route to infer typed request inputs in `hc` from a Typia, TypeBox, or ArkType schema.
+
+### Client options in tests
+
+(4.8.0)
+
+`testClient()` accepts `hc()` client options when creating the in-process RPC client.

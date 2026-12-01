@@ -1,33 +1,39 @@
 # NTRIP and Correction Routing
 
-## AgIO client controls
+## AgIO caster connection and position reporting
 
-In 6.8.5, AgIO can issue a mountpoint `GET` using either HTTP/1.0 or HTTP/1.1
-form and optional Basic authorization. **Verify** checks reachability;
-**Get Source Table** discovers the actual mountpoint. Use those operations for
-their distinct purposes rather than treating a successful reachability test as
-proof that a configured mountpoint exists.
+### Mountpoint selection in AgIO
 
-GGA can use a fixed position or the live position. An interval of `0` disables
-GGA transmission.
+Use **Verify** to test whether AgIO can reach the caster at the configured host and TCP port. Use **Get Source Table** to list the caster's mountpoints, then select the entry for the correction stream the rover needs. [AgOpenGPS RTK setup](https://docs.agopengps.com/software/06.-RTK-Setup/)
 
-Received RTCM corrections can leave AgIO through:
+### AgIO 6.8.5 request modes
 
-- serial output;
-- UDP, commonly port `2233` for All-In-One Teensy hardware; or
-- local input through **Serial NTRIP**, followed by onward routing.
+AgIO 6.8.5 sends `GET /<mountpoint>` using HTTP/1.0 or HTTP/1.1 according to its configured mode, with optional HTTP Basic authorization. Test HTTP/1.1 mode against the intended caster to confirm support for any NTRIP v2 features it requires. [AgIO 6.8.5 NTRIP implementation](https://github.com/AgOpenGPS-Official/AgOpenGPS/blob/6.8.5/SourceCode/AgIO/Source/Forms/NTRIPComm.Designer.cs)
 
-Verify the selected correction route as a separate stage from caster login and
-correction reception.
+### Outbound GGA position and interval
 
-## AgOpen Ntripcaster deployment identity
+AgIO generates periodic GGA for the caster from either a manually entered fixed position or the live receiver position. An interval of `0` disables periodic GGA, and a position-dependent mountpoint may send no corrections or select unsuitable corrections if the reported position is missing or stale. [AgOpenGPS RTK setup](https://docs.agopengps.com/software/06.-RTK-Setup/) · [AgIO 6.8.5 NTRIP implementation](https://github.com/AgOpenGPS-Official/AgOpenGPS/blob/6.8.5/SourceCode/AgIO/Source/Forms/NTRIPComm.Designer.cs)
 
-AgOpen Ntripcaster is a separate ASP.NET, React/TypeScript, and PostgreSQL caster
-with mountpoint and access management. Its conventional NTRIP listener is port
-`2101`.
+## Correction input, output, and inspection
 
-There is no published release line in this snapshot. Pin a deployment to an
-exact commit or image and test source-upload compatibility. In particular, its
-example uses legacy `SOURCE` syntax, so do not assume every source uploader uses
-the same request form.
+### RTCM correction outputs
 
+AgIO's RTK page can forward corrections through serial, UDP, or both. For an All-In-One Teensy installation, the setup guide lists UDP port `2233` as the usual correction destination. [AgOpenGPS RTK setup](https://docs.agopengps.com/software/06.-RTK-Setup/)
+
+### Serial NTRIP input
+
+Use **Serial NTRIP** to take RTCM from a selected COM port for onward routing through the serial or UDP correction outputs. [AgOpenGPS RTK setup](https://docs.agopengps.com/software/06.-RTK-Setup/)
+
+### RTCM message inspection
+
+Use AgIO's built-in sentence grouping as a first pass. For message-level verification, inspect a capture with a dedicated RTCM decoder. [AgOpenGPS RTK setup](https://docs.agopengps.com/software/06.-RTK-Setup/)
+
+## AgOpen Ntripcaster deployment
+
+### AgOpen Ntripcaster deployment
+
+AgOpen Ntripcaster runs separately from AgIO, with an ASP.NET backend, PostgreSQL storage, and a React/TypeScript interface for managing mountpoints, users, groups, and permissions. Its documented NTRIP listener uses TCP port `2101`. [AgOpenNtripCaster repository](https://github.com/AgOpenGPS-Official/AgOpenNtripCaster)
+
+### Caster revision and source uploads
+
+Pin a commit or deployment image because the repository has no published release series in this snapshot. The README shows legacy `SOURCE` syntax for uploads from the base, so verify that the intended base sender works with the pinned caster revision. [AgOpenNtripCaster repository](https://github.com/AgOpenGPS-Official/AgOpenNtripCaster)

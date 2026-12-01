@@ -1,242 +1,806 @@
 # Release changes by topic
 
-This reference organizes maintenance and release changes by the work they affect. Batch IDs are included inline for compatibility decisions.
+## Console configuration and administration
 
-## Upgrade boundaries and deprecations
+### Actions V1 visibility in the Console
 
-- **License assessment (2025-05).** The repository changes from Apache 2.0 to AGPLv3 with version 3; assess licensing before upgrading.
-- **PostgreSQL-only storage (2025-05).** CockroachDB support ends in version 3. Migrate to PostgreSQL with `mirror`; do not upgrade CockroachDB in place.
-- **Required maintenance advisory (2025-05).** Before 2.65.10, 2.70.12, 2.71.11, or 3.2.2, follow [technical advisory 10016](https://zitadel.com/docs/support/advisory/a10016).
-- **Decimal mirror values (2025-06).** Releases 2.66.18, 2.67.15, 2.68.11, and 2.69.11 correct mirror with decimal event-store values and also require advisory 10016.
-- **Resource-based API milestone (4.0.0).** Version 4 completes migration of core instance, organization, project, application, and user resources. Actions V2 and Caches V2 are GA; Instance V2, Project V2, App V2, Authorization V2, Permission V2, and Settings V3 remain beta at this milestone.
-- **V1 operation deprecations (4.0.0).** Replace these with resource-based APIs:
-  - Organization/users: `GetOrgByDomainGlobal`, `AddMachineUser`, `UpdateMachine`, `GenerateMachineSecret`, `RemoveMachineSecret`, `GetMachineKeyByIDs`, `ListMachineKeys`, `AddMachineKey`, `RemoveMachineKey`, `UpdateUserName`, `SetUserMetadata`, `BulkSetUserMetadata`, `ListUserMetadata`, `GetUserMetadata`, `RemoveUserMetadata`, `BulkRemoveUserMetadata`, `UpdateHumanPhone`, `GetPersonalAccessTokenByIDs`, `ListPersonalAccessTokens`, `AddPersonalAccessToken`, `RemovePersonalAccessToken`, and `ListAppKeys`.
-  - Projects: `GetProjectByID`, `GetGrantedProjectByID`, `ListProjects`, `ListGrantedProjects`, `ListGrantedProjectRoles`, `AddProject`, `UpdateProject`, `DeactivateProject`, `ReactivateProject`, `RemoveProject`, `ListProjectRoles`, `AddProjectRole`, `BulkAddProjectRoles`, `UpdateProjectRole`, `RemoveProjectRole`, `GetProjectGrantByID`, `ListProjectGrants`, `ListAllProjectGrants`, `AddProjectGrant`, `UpdateProjectGrant`, `DeactivateProjectGrant`, `ReactivateProjectGrant`, and `RemoveProjectGrant`.
-  - Members: `ListUserMemberships`, `ListOrgMembers`, `AddOrgMember`, `UpdateOrgMember`, `RemoveOrgMember`, `ListProjectMembers`, `AddProjectMember`, `UpdateProjectMember`, `RemoveProjectMember`, `ListProjectGrantMembers`, `AddProjectGrantMember`, `UpdateProjectGrantMember`, and `RemoveProjectGrantMember`.
-  - Instance: `GetMyInstance`, `ListInstanceDomains`, `ListInstanceTrustedDomains`, `AddInstanceTrustedDomain`, `RemoveInstanceTrustedDomain`, `GetOrgByID`, `IsOrgUnique`, `GetDefaultOrg`, `ListIAMMembers`, `AddIAMMember`, `UpdateIAMMember`, and `RemoveIAMMember`.
-- **New API transport (4.0.0).** New V2 APIs use gRPC plus ConnectRPC exclusively and add no OpenAPI 2.0 endpoints; older APIs retain their transports. ConnectRPC and gRPC-Web support CORS.
-- **API promotions (2025-10).** Version 4.5 promotes Application and internal Permission from v2beta to V2 GA and deprecates Settings v2beta plus beta endpoints with V2 replacements. Version 4.6 moves Authorization and Instance to V2, promotes Project to GA, and deprecates Project v2beta.
-- **Organization API promotion (2025-11).** Version 4.7.0 moves Organization from v2beta to V2; migrate beta clients.
+Release context: `2026-05`.
 
-## Security and authorization corrections
+In v4.15.0, the Console shows Actions V1 to users with the permissions required to access it. [Console permissions](https://github.com/zitadel/zitadel/issues/12001)
 
-- **System-user checks (2025-05).** The new authorization framework supports system users, so their operations participate in permission checks.
-- **Proxy scheme enforcement (2025-05).** Releases 2.70.12, 2.71.11, and 3.2.2 validate the protocol header and enforce HTTPS; proxies must forward the correct scheme.
-- **Session API permissions (2025-07).** Releases 2.70.14, 2.71.13, and 3.3.2 correct Session API permission checks.
-- **Project creation permission (2025-08).** Version 4.0.2 uses the correct permission when creating projects.
-- **Permission V2 user lookup (2025-08).** Version 4.0.2 checks the correct `userID` column.
-- **Project-role commands (2025-08).** Version 4.0.3 corrects permission checks for add, update, and delete project-role commands.
-- **Grant and self-management permissions (2025-09).** Version 4.1.0 fixes same-organization project-grant user grants; 4.1.1 fixes Actions V1 post-creation grant permissions; 4.3.0 corrects user metadata/deletion self-management, generated project-grant IDs, and the organization used by grant queries.
-- **Authentication hardening (2025-10).** Releases 2.71.18, 3.4.3, and 4.6.0 check 2FA even when optional, honor lockout during old-password verification, add tar-pit checks, and sanitize host headers.
-- **Organization v2beta authorization (2025-11).** Version 4.6.3 corrects the service's permission check.
-- **User-listing upgrade caveat (2025-12).** Versions 3.4.5 and 4.7.2 force V2 user-list permissions but can prevent some listings; use at least 3.4.6 or 4.7.4 respectively.
-- **Generalized verification errors (2026-01).** Versions 3.4.6 and 4.9.1 stop exposing earlier specific code-verification messages; clients must not branch on them.
-- **User-update request authorization (2026-02).** Versions 4.11.1 and 3.4.7 evaluate permission from request data.
-- **Token V2 subject validation (2026-02).** Versions 4.11.0 and 3.4.7 compare token subject with user ID.
-- **Management scope enforcement (2026-03).** Versions 3.4.8 and 4.12.2 fix Management permissions and encoded-path handling; 3.4.9 and 4.12.3 enforce organization scopes.
-- **Gateway and token hardening (2026-04).** Version 4.14.0 raises gRPC `MaxSendMsgSize`, maps unauthenticated V1 gateway errors to HTTP 401, corrects invalid JWT-assertion errors, encrypts opaque OIDC tokens with authenticated encryption, and propagates interceptor errors other than `NotFound`.
-- **LDAP filter injection defense (2026-05).** Versions 3.4.10 and 4.15.0 escape usernames embedded in LDAP filters.
-- **JWT IdP validation (2026-06).** Versions 3.4.12 and 4.15.2 always validate `exp`, `iat`, issuer/signature, and managed audience for JWT identity providers.
-- **OAuth client binding (2026-06).** Versions 3.4.12 and 4.15.2 verify `client_id` during authorization-code exchange and refresh.
-- **Protected outbound HTTP (2026-06).** Version 4.15.2 routes outgoing connections through the protected client.
-- **Token-exchange validation (2026-06).** Version 4.15.3 validates client and scopes.
-- **Verified-email auto-linking (2026-06).** Version 4.15.3 requires a verified external email before automatic account linking.
-- **FIPS runtime (2026-08).** Version 4.16.0 adds a FIPS 140-3-compliant build and runtime checks.
-- **Enrollment authorization (2026-08).** Versions 4.16.2/3.4.14 require authentication before WebAuthn/U2F and TOTP/OTP enrollment; 4.17.1/3.4.15 add passkey-code permission checks and require the MFA prompt before 2FA enrollment.
-- **External IdP pre-hijacking defense (2026-08).** Versions 4.16.2 and 3.4.14 harden Login V1; federated deployments should use those lines or newer.
-- **Legacy Action isolation (2026-08).** Versions 4.16.1 and 3.4.13 prevent embedded Actions from accessing server files via `require`.
+### Administrator access to Console settings
 
-## API and protocol behavior
+Release context: `2026-04`.
 
-- **Native HTTPS loopbacks (2025-05).** Native applications may configure `https://` loopback redirects.
-- **Logout integration (2025-05).** Version 3.0 enables OIDC back-channel logout for custom Login, and 3.2 adds federated logout for SAML IdPs.
-- **Organization context in V2 user creation (2025-06).** Version 3.3.0 makes Console creation use the selected organization.
-- **Login V1 token context (2025-07).** Version 3.3.1 always includes the user's organization in token processing context.
-- **OIDC logout hints (4.0.0).** `end_session_endpoint` accepts `logout_hint`.
-- **SAML application milestone (4.0.0).** Successful SAML app authentication records `AuthenticationSucceededOnApplication` on the session.
-- **Session expiry queries (2025-08).** Versions 2.71.16, 3.3.3, and 4.0.1 add an expiration-date filter to List Sessions.
-- **OIDC client-ID configuration (2025-08).** Versions 3.3.3 and 4.0.1 disable the client ID in OIDC configuration.
-- **Backslash query escaping (2025-08).** Versions 3.4.0 and 4.0.3 correctly escape backslashes.
-- **`ListAppKeys()` restoration (2025-08).** Version 4.0.2 returns application keys again.
-- **Invalid ID-token hints (2025-09).** Versions 3.4.2 and 4.1.4 ignore invalid `id_token_hint` instead of rejecting the flow.
-- **Requested-audience userinfo claim (2025-09, 2025-10).** Version 4.3.0 added roles for all requested audiences, but 4.3.2 removed that claim. Clients on later releases must not rely on it.
-- **Multiple-user grant query (2025-10).** Version 4.3.1 adds `InUserIDs` to list grants for several users.
-- **Bare localhost redirect (2025-10).** Version 4.5 accepts `http://localhost` without a path or explicit port.
-- **Typed URL binding (2025-11).** Version 4.6.5 adds an API binding for URLs that include a type.
-- **ConnectRPC tracing (2025-12).** Version 4.7.2 adds the tracing interceptor.
-- **Client-credentials ID-token lifetime (2026-01).** Version 4.9.0 gives those ID tokens lifetime information.
-- **Creation organization context (2026-01).** Version 4.10.0 correctly handles `organization_id` on creation requests.
-- **Protocol-ID application lookup (2026-01).** Version 4.10.0 filters applications by OIDC client ID or SAML entity ID.
-- **Caller-provided OIDC app IDs (2026-02).** Version 4.11.0 preserves the requested ID.
-- **Token exchange and back-channel logout GA (2026-02).** Version 4.11.0 graduates both and lets Console manage the back-channel logout URI.
-- **Cross-application V2 tracing (2026-02).** Version 4.11.0 connects distributed traces across applications.
-- **Machine access-token type (2026-03).** Version 4.12.0 lets the API select a machine user's token type.
-- **Certificate/public-key authentication (2026-04).** Version 4.14.0 supports X.509 system-user tokens plus ECDSA and ED25519 public keys.
-- **Dynamic OIDC registration (2026-08).** Version 4.17.0 implements RFC 7591 registration and RFC 7592 management.
-- **Security settings route (2026-08).** Version 4.17.0 accepts `SetSecuritySettings` at `/v2/settings/security`.
+In v4.14.0, the Console consistently shows the Settings page to administrators. [Settings visibility](https://github.com/zitadel/zitadel/issues/11779)
 
-## Login, sessions, and authentication
+### Application authentication method in the Console
 
-- **Selectable SAML Login UI (2025-05).** Console can select the Login implementation per SAML application.
-- **Single-use intent tokens (2025-05).** Intent tokens expire and cannot be reused; complete each flow with a fresh token.
-- **Verified-address invite codes (2025-05).** Versions 3.2.1 and 2.71.11 accept invite codes even when email is already verified.
-- **Login V1 suffixed-name auto-linking (2025-07).** Version 3.3.1 correctly links users in organizations with suffixed usernames.
-- **Password reset by alternate login (2025-07).** Version 3.3.1 handles resets when the user signs in with email or phone.
-- **Existing WebAuthn credentials in sessions (2025-07).** Version 3.3.1 lets Session API use existing passkeys and U2F credentials.
-- **Login V2 default (4.0.0).** Session-based Login V2 reaches V1 feature parity and becomes the default for new customers.
-- **Hosted Login localization (4.0.0).** A translation API is available and Turkish is added.
-- **Initial administrator Login permission (4.0.0).** Its PAT includes `IAM_LOGIN_CLIENT`.
-- **Authenticated account selection (2025-08).** Versions 2.71.15, 3.4.0, and 4.0.3 show only previously authenticated users on select-account.
-- **Case-insensitive discovery (2025-08).** Version 4.0.2 ignores case when matching login names and emails.
-- **Logout completion (2025-08).** Version 4.0.3 uses `/logout/done` and accepts `post_logout_redirect`.
-- **Login integration URLs (2025-09).** Version 4.1.0 configures the feature base URI and default templates; 4.2.0 exposes Login V2 URL in IdP Console configuration.
-- **Callback, proxy, and Development Mode (2025-09).** Version 4.1.0 verifies email before callback, 4.2.0 fixes Safari cookies in Development Mode, and 4.3.0 derives the correct proxied host.
-- **Multi-method MFA validation (2025-09).** Version 4.3.0 accounts for several authentication methods in session validation.
-- **Organization-scoped Login and external passkeys (2025-10).** Version 4.3.1 adds organization-domain scope plus external passkey registration; version 4.5 scopes IdP auto-linking by organization.
-- **Login theme and languages (2025-10).** Version 4.4 introduces broad themes and translations; 4.5 adds Japanese.
-- **Dual-stack Login (2025-10).** Version 4.4 listens over IPv4 and IPv6.
-- **Invite delivery rule (2025-10).** Version 4.5 sends invite codes only when the user's email is unverified.
-- **Unready MFA methods (2025-11).** Versions 2.71.19, 3.4.4, and 4.6.5 ignore methods that are not ready when deciding MFA requirements.
-- **IdP login without organization context (2025-11).** Version 4.6.3 falls back to the default organization for creation; 4.7.0 adds organization discovery.
-- **Proxy-header propagation (2025-12).** Version 4.7.1 centralizes host resolution and forwards resolved headers to Login API calls.
-- **Change username from 2FA screen (2025-12).** Version 4.7.2 fixes the back button.
-- **Login frontend CVEs (2025-12).** Version 4.7.5 updates React/Next.js components for CVE-2025-55182, CVE-2025-66478, CVE-2025-55184, and CVE-2025-55183.
-- **Login V1 password verification (2025-12).** Version 4.7.6 changes its password-verification handling; test deployments that retain this path.
-- **Explicit IdP linking (2026-01).** Version 4.9.0 links a provider from an existing session ID.
-- **Recovery-code MFA (2026-01).** Version 4.9.0 adds recovery codes.
-- **Unknown-username policy (2026-01).** Version 4.9.0 fixes `LoginPolicy.IgnoreUnknownUsernames`; 4.9.1 routes to `/password` when enabled.
-- **Empty custom headers (2026-01).** Version 4.9.0 deletes rather than preserves a header whose configured value is empty.
-- **Additional locales (2026-01).** Version 4.9.0 adds Ukrainian, French, and Dutch; 4.10.0 adds Arabic.
-- **Login V1 reauthentication (2026-01).** Version 4.9.1 corrects automatic reauthentication with `id_token_hint`.
-- **Password expiry/change (2026-01).** Version 4.10.0 limits V1 expiry checks to local password users and fixes permission/eventual-consistency failures on `/password/change`.
-- **Passkey reauthentication (2026-01).** Version 4.10.0 adds it to Login.
-- **SMS OTP country selector (2026-01).** The feature missed the 4.10.0 build; use 4.10.1 or newer.
-- **Local authentication naming (2026-02).** Version 4.11.0 replaces `allowUsernamePassword` with `allowLocalAuthentication`, updates Console wording, and applies password-complexity settings.
-- **SAML POST cookie limits (2026-02).** Version 4.11.0 bypasses cookie limits and fixes service-provider POST handling.
-- **Automatic email-verification control (2026-02).** Version 4.11.0 can disable automatic verification.
-- **IdP intent fields (2026-03).** Version 4.12.0 adds `login_hint` and returns a refresh token from `RetrieveIdentityIntentResponse`.
-- **Invite lifecycle (2026-03).** Version 4.12.0 allows a new invite while the prior code is valid; 3.4.8/4.12.2 base WebAuthn invite expiry on creation time.
-- **Password reset and session termination (2026-03).** Version 4.12.0 adds current password to reset and terminates sessions after deletion or deactivation.
-- **Login deployment behavior (2026-03).** Version 4.12.0 resolves CSP `img-src` at build time, derives languages from settings, and adds multi-domain redirects; 4.13.0 honors `ui_locales`.
-- **IdP discovery/registration policy (2026-03).** Version 4.12.0 checks primary methods during discovery; 4.13.0 removes `loginSettings.allowRegister` from IdP flows.
-- **Recovery-code activation at setup (2026-04).** Version 4.13.1 activates a recovery code immediately when added.
-- **Invitation and protocol context (2026-04).** Version 4.14.0 routes users without a primary method into invitation, preserves OIDC/SAML IDs during resends and verification, and prevents duplicate code verification.
-- **Login presentation (2026-04).** Version 4.14.0 adds Portuguese and makes theme toggle honor branding `themeMode`, with a CSP correction.
-- **Localized legal links (2026-05).** Version 4.15.0 resolves signup legal links correctly.
-- **Proxy custom headers (2026-06).** Version 4.15.1 applies environment-configured headers to proxied API calls.
-- **Forced-MFA fallback (2026-06).** Version 4.15.1 redirects to email verification when no factors are visible.
-- **Registration retry (2026-06).** Version 4.15.1 retries session creation after registration on `NotFound`.
-- **IdP-session passkey registration (2026-06).** Version 4.15.2 accepts externally authenticated sessions.
-- **Branding fonts (2026-06).** Version 4.15.2 loads the configured font and permits it in Login CSP.
-- **Native callbacks and passkey links (2026-08).** Version 4.16.0 restores native custom schemes; 4.17.0 adds native-app passkey links.
-- **User-verified passkeys as MFA (2026-08).** Version 4.17.0 counts them during session-validity checks.
-- **Browser OTP delivery (2026-08).** Version 4.17.1 prevents browser Login from obtaining OTP through `returnCode`.
-- **Deactivated organizations (2026-08).** Version 4.17.1 blocks Login V2 for their users.
-- **Users without upstream names (2026-08).** Version 4.16.0 allows automatic IdP user creation despite missing name fields.
-- **OIDC login hints (2026-08).** Version 4.16.0 preserves the `oidc_` request ID with `prompt=login`; 4.17.0 prevents a `login_hint` auto-submit loop.
-- **Invite recovery (2026-08).** Version 4.16.0 adds invite-code secret generation; 4.17.0 permits codes after all authentication methods are removed.
+Release context: `2025-06`.
 
-## Identity providers and federation
+Starting in v3.3.0, the Console application page shows the name of the application's configured authentication method. [Release change](https://github.com/zitadel/zitadel/issues/9639)
 
-- **LDAP filter composition (2025-05).** Versions 3.1.0 and 2.71.11 correctly OR-join multiple user filters, changing compound-filter matches.
-- **JWT IdP intents (2025-06).** Version 3.3.0 brings JWT providers into the intent lifecycle.
-- **Typed SAML intent data (4.0.0).** Intent retrieval returns typed SAML form-post data.
-- **SAML response without `NameID` (2025-08).** Versions 3.3.3 and 4.0.1 use the transient mapping attribute.
-- **Case-insensitive external IDs (2025-08).** Versions 3.3.6 and 4.0.2 compare them without case sensitivity.
-- **Entra intent user info (2025-08).** Version 4.0.3 correctly unmarshals it.
-- **SAML signature configuration (2025-09).** Version 4.1.0 adds `SignatureMethod`; 4.3.0 fixes signature-algorithm handling.
-- **IdP routing and callbacks (2025-10).** Version 4.3.1 jumps directly to IdP when passwords are disabled; 4.5 adds fallback and `postError`; 4.6.1 corrects success URL.
-- **GitHub email fallback (2025-10).** Version 4.3.1 queries the email API when profile email is empty.
-- **LDAP identifier characters (2025-10).** Version 4.4 supports non-ASCII bind DNs; 4.5 accepts special characters in sign-in identifiers.
-- **SAML SP certificate Common Name (2025-10).** Version 4.5 adds one; integrations inspecting certificates should account for it.
-- **Link-condition validation (2025-11).** Versions 2.71.19, 3.4.4, and 4.6.6 enforce configured linking conditions.
-- **External user updates (2025-11).** Version 4.6.5 restores local user-information updates after external authentication.
-- **PKCE for external providers (2026-06).** Version 4.15.2 applies PKCE when building OAuth and OIDC IdPs.
-- **ZITADEL provider type (2026-08).** Version 4.17.0 adds ZITADEL as an IdP, CRUD and intent APIs, Login V1 selection, active-provider listing, and instance-role synchronization.
+### Console API origin
 
-## Actions changes
+Release context: `2026-10-zitadel-zitadel-release-notes`.
 
-- **Actions management transition (2025-05).** Console and beta API V2 replace removed V3 alpha requests. V2 adds functions, no longer needs a feature flag, and exposes refresh token in post-auth context.
-- **Actions V2 context and ordering (4.0.0).** Context includes `clientID`; lists default to creation date and executions order by IDs.
-- **Metadata context user info (2025-08).** Version 4.0.1 includes user information when an Action sets metadata.
-- **Execution input (2025-09).** Versions 3.4.2/4.1.3 restore `event_payload`; 4.2.0 propagates request headers.
-- **V1 organization metadata (2025-11).** Version 4.6.4 restores it.
-- **`all` conditions (2025-12).** Version 4.7.1 correctly executes request/response V2 conditions set to `all`.
-- **JWT and JWE targets (2025-12).** Version 4.8.0 adds these payload types.
-- **Target URL denylist (2026-02).** Version 4.11.1 lets configurations reject covered target URLs.
-- **Metadata mutation (2026-03).** Version 4.13.0 lets Actions V2 update metadata through `RetrieveIdentityProviderIntent`; user APIs add metadata create/update/delete behavior.
-- **Console V1 visibility (2026-05).** Version 4.15.0 displays Actions V1 with correct permissions.
-- **Raw metadata and actor context (2026-08).** Version 4.17.0 adds `appendMetadataRaw` and gives userinfo Actions actor information.
+Starting in v4.20.0, the Console derives the `api` value in `environment.json` from the origin used to request the file. [Console origin change](https://github.com/zitadel/zitadel/issues/12893)
 
-## Users, organizations, projects, and Console
+### Console API v2 feature flag
 
-- **Console V2 feature flag (2025-05).** Console can use V2 for human creation and session listing behind a flag and can manage all available flags.
-- **Web Keys transition (2025-05).** Console and beta V2 replace removed V3 alpha operations; instance defaults can generate keys.
-- **Restricted languages (2025-06).** Releases 2.70.13, 2.71.12, and 3.2.3 correct language restriction settings.
-- **SCIM email type (2025-07).** Version 3.3.1 adds `type` to `ScimEmail`.
-- **Organization creation contracts (4.0.0).** `AddOrganizationRequest` accepts a unique caller-supplied ID, and `AddOrganization()` returns every administrator.
-- **SCIM random-password handling (4.0.0).** A metadata setting can ignore a random creation password.
-- **User self-deletion (4.0.0).** Self-service clients can offer account deletion.
-- **Generated Web Keys setup (2025-08).** Version 3.4.0 adds a setup step for Web Key initialization.
-- **Console V2 user API default (2025-09).** Version 4.1.2 enables `ConsoleUseV2UserApi` by default.
-- **Web Keys default on V3 (2025-09).** Version 3.4.1 enables the feature by default.
-- **Create projects with members (2025-09).** Version 4.2.0 adds the option.
-- **Metadata user listing (2025-09).** Version 4.2.0 adds filtering; 4.2.2 and 4.3.0 fix comparison and sorting for list/export.
-- **Console app framework configuration (2025-11).** Version 4.6.5 restores missing framework choices during creation.
-- **Feature flags from environment (2025-11).** Version 4.6.5 accepts environment configuration.
-- **Membership-role synchronization (2025-12).** Version 4.7.3 syncs from projections; 4.7.4 fixes its setup execution check.
-- **Administrator list filters (2026-01).** Version 4.9.1 implements previously missing filters.
-- **Console self-management (2026-02).** Version 4.11.0 restores it for users without explicit roles.
-- **Allowed language responses (2026-02).** Version 4.11.0 adds `allowed_languages` to API responses.
-- **User metadata APIs (2026-03).** Version 4.13.0 adds metadata to create/update; `SetOrganizationMetadata` and `SetUserMetadata` can delete.
-- **Console V2 config key (2026-04).** Version 4.13.1 restores `ConsoleUseV2UserApi`.
-- **Console corrections (2026-04).** Version 4.14.0 always shows administrators Settings, prevents duplicate SMTP creation, fixes JWT-provider callback URLs, and normalizes empty OIDC redirect updates.
-- **Role assignment deletion (2026-05).** Version 4.15.0 allows deletion from an administrator profile.
-- **Adjacent grant roles (2026-08).** Version 4.16.0 correctly removes consecutive roles in one update.
+Release context: `2025-05`.
 
-## Email and notification providers
+In v3.0.0, enable the Console API v2 feature flag to use API v2 for human-user creation and session listing in the Console. The Console also exposes all feature flags available in that release.
 
-- **SMTPUTF8 and passwordless SMTP (2026-01).** Version 4.8.1 accepts SMTPUTF8; 4.9.1 allows a configuration without a password.
-- **SMTP OAuth and unauthenticated mode (2026-02).** Version 4.11.0 adds XOAUTH/XOAuth2 in Console; tests can run without auth, and gRPC reports auth `none` with scopes.
-- **HTTP-provider signing keys (2025-09).** Version 4.2.0 adds them.
+### Console application framework configuration
 
-## Setup, storage, projections, and migration
+Release context: `2025-11`.
 
-- **Mirror repeatability and scope (2025-05).** Mirror adds maximum auth-request age, works across repeat runs, includes fields in mirror projections, and skips notification projections.
-- **Cross-instance cache isolation (2025-06).** Versions 2.70.13, 2.71.12, and 3.2.3 prevent organization-cache overwrite between instances.
-- **Interrupted setup cleanup (4.0.0).** Failed steps are cleaned up when setup is killed.
-- **Import/export deactivation state (4.0.0).** Deactivated users and organizations remain deactivated after export/import.
-- **Trusted-domain sorting (4.0.0).** `ListInstanceTrustedDomains()` adds deterministic sorting.
-- **Per-instance projection disabling (2025-08).** Versions 3.3.3 and 4.0.1 add it.
-- **Projection correctness (2025-09).** Versions 3.4.2/4.2.0 prevent skipped same-microsecond or push-raced events; 3.4.2 prevents two projections sharing one table; 3.4.2/4.2.1 update failed-event state after reduction errors.
-- **Configured projection locks (2025-10).** Version 4.6.2 follows projection-locking configuration.
-- **Pre-provisioned database objects (2026-01).** Version 4.10.0 skips privileged init commands when the objects already exist.
-- **PostgreSQL 18 (2026-02).** Version 4.11.0 setup supports it.
-- **Trusted domains at setup (2026-03).** Version 4.12.0 accepts them during instance creation.
-- **PostgreSQL and Redis URLs (2026-03).** Version 4.13.0 accepts DSN/URL strings.
-- **Instance setup corrections (2026-04).** Version 4.13.1 stops initialization emails to administrators and fixes the organization-existence check.
-- **Setup migration connections (2026-06).** Version 4.15.2 corrects handling after steps 40, 64, and 70.
-- **Event resource-owner reassignment (2026-06).** Version 4.15.2 permits overwrite for operations that must reassign ownership.
+v4.6.5 adds configuration for additional frameworks in the Console's application creation flow. [Console framework change](https://github.com/zitadel/zitadel/issues/11057)
 
-## Telemetry, service reporting, and runtime behavior
+### Console self-management
 
-- **Telemetry controls (2025-05).** Metrics/tracing service name is configurable and projection handlers expose Prometheus metrics.
-- **River OpenTelemetry metrics (2025-07).** Version 3.3.1 emits queue metrics.
-- **Metric scope metadata removal (2025-08).** Versions 2.71.15, 3.3.6, and 4.0.2 stop adding default scope information; dashboards must not depend on it.
-- **Service Ping defaults (4.0.0).** Opt-out anonymized reporting corrects its endpoint and validates/randomizes the interval.
-- **Expanded Service Ping (2025-09).** Version 4.2.0 reports more resource counts; 4.2.1 logs report body sizes.
-- **River units (2025-09).** Versions 2.71.17, 3.4.2, and 4.1.0 correct metric units; revisit alerts.
-- **gRPC status metrics (2025-10).** Version 4.6.0 corrects `grpc_server_grpc_status_code_total` mapping.
-- **Logs and GCP Error Reporting (2026-02).** Version 4.11.0 adds both; 4.11.1 fixes the setup stream and masks grouped structured attributes.
-- **Login readiness and push telemetry (2026-03).** Version 4.13.0 adds a readiness endpoint plus push logs, metrics, and traces; resources use configured service name.
-- **Standard OpenTelemetry environment variables (2026-04).** Version 4.14.0 supports them through autoexport.
-- **HTTP metric route labels (2026-08).** Version 4.16.3 reports route patterns rather than raw request paths, reducing label cardinality.
+Release context: `2026-02`.
 
-## Additional compatibility details
+In v4.11.0, users can perform permitted self-management operations in the Console even when they have no explicit role. [Console self-management fix](https://github.com/zitadel/zitadel/issues/11583)
 
-- **Imported password formats (2025-05).** Version 3.0 adds salted MD5 verification; 3.1 adds SHA2 and PHPass.
-- **Drupal 7 password hashes (2025-10).** Version 4.6.0 adds verify support through passwap.
-- **SAML app Login selection (2025-05).** Console can choose the Login UI per SAML app.
-- **SCIM create-password behavior (4.0.0).** Provisioners can ignore generated random passwords through metadata.
-- **User information in Action metadata (2025-08).** Version 4.0.1 adds user information to metadata-setting context.
-- **External-provider users without names (2026-08).** Version 4.16.0 avoids failing automatic creation solely for missing upstream name fields.
+### Console user API configuration key
+
+Release context: `2026-04`.
+
+Use `ConsoleUseV2UserApi` in configuration. v4.13.1 restores this exact key for the Console’s V2 user API feature. [Configuration key](https://github.com/zitadel/zitadel/issues/11928)
+
+### Console user API default
+
+Release context: `2025-09`.
+
+v4.1.2 enables `ConsoleUseV2UserApi` by default, so the Console uses the V2 user API without requiring administrators to enable the feature. [Release change](https://github.com/zitadel/zitadel/issues/10631)
+
+### Cross-organization metadata in the Console
+
+Release context: `2025-05`.
+
+v3.0.0 restores management of user metadata for users in other organizations through the Console.
+
+### Duplicate SMTP creation in the Console
+
+Release context: `2026-04`.
+
+In v4.14.0, the Console prevents duplicate SMTP configuration creation from the creation flow. [SMTP creation guard](https://github.com/zitadel/zitadel/issues/11868)
+
+### Empty OIDC redirect URIs in the Console
+
+Release context: `2026-04`.
+
+In v4.14.0, the Console normalizes empty redirect URI values when updating OIDC applications. [Redirect URI handling](https://github.com/zitadel/zitadel/issues/12067)
+
+### Enabled authentication factors on user pages
+
+Release context: `2025-06`.
+
+In v3.3.0, the Console user page only shows authentication factors that are enabled. [Release change](https://github.com/zitadel/zitadel/issues/9313)
+
+### Individual feature updates in the Console
+
+Release context: `2025-09`.
+
+In v3.4.1 and v4.1.0, changing a feature in the Console patches that feature individually. [Release change](https://github.com/zitadel/zitadel/issues/10476)
+
+### JWT identity-provider callback URLs
+
+Release context: `2026-04`.
+
+v4.14.0 corrects the JWT identity-provider callback URLs shown in the Console. [Callback URLs](https://github.com/zitadel/zitadel/issues/11966)
+
+### Login policy creation in the Console
+
+Release context: `2025-10`.
+
+In v4.5.0, adding an authentication factor in the Console creates the required login policy if it is missing. [Release change](https://github.com/zitadel/zitadel/issues/10202)
+
+### Login UI selection and SAML request permissions
+
+Release context: `2025-05`.
+
+In v3.0.0, the Console lets administrators choose the Login UI for a SAML application. Callers querying a SAML request are now subject to a permission check.
+
+### Management Console feature flag
+
+Release context: `2026-03`.
+
+v4.12.0 restores the previous name of the Management Console feature flag. [Flag name change](https://github.com/zitadel/zitadel/issues/11706)
+
+### Manager removal in the Console
+
+v4.13.0 fixes removing managers through the Console. [Manager removal fix](https://github.com/zitadel/zitadel/issues/11627)
+
+### Organization column in the Console grants list
+
+v4.13.0 corrects the organization column in the Console's grants list. [Grants display fix](https://github.com/zitadel/zitadel/issues/11742)
+
+### Organization context for Console API v2 user creation
+
+Release context: `2025-06`.
+
+With the Console API v2 feature enabled, v3.3.0 creates users in the organization selected in the Console. [Release change](https://github.com/zitadel/zitadel/issues/9971)
+
+### Organization ID filter in the Console
+
+Release context: `2025-05`.
+
+In v3.1.0, administrators can filter the Console's organization list by organization ID.
+
+### Read-only OIDC client ID
+
+Release context: `2025-08`.
+
+The client ID field in the OIDC application configuration is read-only in v3.3.3 and v4.0.1. [Release change](https://github.com/zitadel/zitadel/issues/10177)
+
+### Role assignment changes in the Console
+
+v4.13.0 fixes changing role assignments through the Console. [Role assignment fix](https://github.com/zitadel/zitadel/issues/11756)
+
+### Role assignment removal from the admin profile
+
+Release context: `2026-05`.
+
+In v4.15.0, administrators can remove a role assignment directly from the admin profile in the Console. [Role assignment removal](https://github.com/zitadel/zitadel/issues/10376)
+
+### Support identity provider in the Console
+
+v4.17.2 adds Console support for the dedicated Support identity provider. [Console support](https://github.com/zitadel/zitadel/issues/12619)
+
+## API authorization, queries, and errors
+
+### Adjacent roles on user grants
+
+Release context: `2026-08`.
+
+v4.16.0 correctly removes consecutive roles from a user grant in one update.
+
+### API binding for URLs with a type
+
+Release context: `2025-11`.
+
+v4.6.5 adds an HTTP API binding for a URL form that includes a type. [Binding change](https://github.com/zitadel/zitadel/commit/41543725dbef34d5b2354a9641d6ce9f87918b31)
+
+### API user-state filters
+
+Release context: `2025-05`.
+
+v3.2.1 and v2.71.11 correct the mapping of requested user states in API queries.
+
+### Distinct user-list totals
+
+Release context: `2025-10`.
+
+v4.4.0 counts distinct users in user-list query totals, so a user contributes only once to the total. [Release change](https://github.com/zitadel/zitadel/issues/10840)
+
+### Event resource-owner overrides
+
+Release context: `2026-06`.
+
+Starting in v4.15.2, the event store allows the resource owner recorded for an event to be overridden. [Event-store change](https://github.com/zitadel/zitadel/issues/12261)
+
+### gRPC response size
+
+Release context: `2026-04`.
+
+v4.14.0 raises the gRPC server’s outbound message size limit (`MaxSendMsgSize`). [gRPC message limit](https://github.com/zitadel/zitadel/issues/12066)
+
+### HTTP status for unauthenticated v1 requests
+
+Release context: `2026-04`.
+
+The v1 gRPC gateway returns HTTP 401 for unauthenticated requests in v4.14.0. [Gateway status](https://github.com/zitadel/zitadel/issues/11786)
+
+### Instance lookup errors
+
+Release context: `2026-04`.
+
+In v4.14.0, the instance interceptor propagates lookup errors other than `NotFound`, allowing clients to distinguish a lookup failure from a missing instance. [Error propagation](https://github.com/zitadel/zitadel/issues/12019)
+
+### Localized API instance errors
+
+Release context: `2026-03`.
+
+v4.12.0 fixes translation of instance errors returned by the API. [API error translations](https://github.com/zitadel/zitadel/issues/11708)
+
+### Organization scope for user grants
+
+Release context: `2025-09`.
+
+v4.1.0 corrects user grants on projects granted to their own organization. In v4.3.0, user-grant queries use the user's organization for scoping. [Same-organization grants](https://github.com/zitadel/zitadel/issues/10568) · [Query scope](https://github.com/zitadel/zitadel/issues/10732)
+
+### Organization v2beta permissions
+
+Release context: `2025-11`.
+
+v4.6.3 corrects permission enforcement in the Organization v2beta service. [Permission check change](https://github.com/zitadel/zitadel/commit/8dcfff97ed52a8b9fc77ecb1f972744f42cff3ed)
+
+### System users in permission checks
+
+Release context: `2025-05`.
+
+The permission-check framework introduced in v3.0.0 supports system users as callers.
+
+### User-list permissions and upgrade regression
+
+Release context: `2025-12`.
+
+v3.4.5 and v4.7.2 enforce v2 permission checks for user listing. Some users lost the ability to list users after upgrading to those releases, and the regression was fixed in v3.4.6 and v4.7.4, respectively. [v3.4.5 release notes](https://github.com/zitadel/zitadel/releases/tag/v3.4.5) · [v4.7.2 release notes](https://github.com/zitadel/zitadel/releases/tag/v4.7.2)
+
+### User-update permissions
+
+Release context: `2026-02`.
+
+In v4.11.1 and v3.4.7, the user-update API checks permissions based on the fields supplied in the request. [v4.11.1 permission check](https://github.com/zitadel/zitadel/commit/288f064e3ca990fde195e9a7ab363616e4fccdf1) · [v3.4.7 permission check](https://github.com/zitadel/zitadel/commit/61baf06b01af9d6aaa452ecacffb4f49765e762c)
+
+## Account discovery, registration, and provider routing
+
+### Absolute identity-provider redirects from login hints
+
+Starting in v4.17.2, when `login_hint` leads to an absolute identity-provider URL, Login redirects to that URL as issued, including when Login is deployed under a base path. [Absolute redirect fix](https://github.com/zitadel/zitadel/issues/12610)
+
+### Account selection after RP-initiated logout
+
+v4.17.2 restores the Login account chooser after RP-initiated logout. [Account selection fix](https://github.com/zitadel/zitadel/issues/12638)
+
+### Browser text correction on Login usernames
+
+Starting in v4.13.0, Login disables browser auto-capitalization, autocorrect, and spell check on username fields. [Username input change](https://github.com/zitadel/zitadel/issues/11129)
+
+### Case-insensitive external identity checks
+
+Release context: `2025-08`.
+
+External identity provider ID checks ignore letter case in v3.3.6 and v4.0.2. [Release change](https://github.com/zitadel/zitadel/issues/10460)
+
+### Case-insensitive Login user discovery
+
+Release context: `2025-08`.
+
+In v4.0.2, Login matches login names and email addresses without regard to letter case during user discovery. [Release change](https://github.com/zitadel/zitadel/issues/10475)
+
+### Configurable external-user message in Login
+
+Release context: `2026-10-zitadel-zitadel-release-notes`.
+
+v4.20.0 adds configurable Login text for an external-user creation failure case. [Login text change](https://github.com/zitadel/zitadel/issues/12724)
+
+### Default organization for identity-provider user creation
+
+Release context: `2025-11`.
+
+Starting in v4.6.3, Login falls back to the default organization when it creates a user through an external identity provider without an organization context. [Default organization fallback](https://github.com/zitadel/zitadel/issues/11026)
+
+### External identity-provider login hints
+
+Release context: `2026-09-zitadel-zitadel-release-notes`.
+
+Starting in v4.18.0, Login forwards `login_hint` to the external identity provider. [Login hint forwarding](https://github.com/zitadel/zitadel/issues/12760)
+
+### External identity-provider profile updates
+
+Release context: `2025-11`.
+
+v4.6.5 fixes updates to user information during external identity-provider sign-in. [User update change](https://github.com/zitadel/zitadel/issues/11046)
+
+### External provider redirect after domain discovery
+
+Release context: `2026-08`.
+
+Starting in v4.16.2, Login redirects to the external identity provider after domain discovery even when registration is disabled.
+
+### External sign-in for unknown usernames
+
+Starting in v4.17.2, Login can redirect an unknown user to the external identity provider found through domain discovery even with username enumeration protection enabled. [Domain discovery fix](https://github.com/zitadel/zitadel/issues/12581)
+
+### Handling unknown usernames in Login
+
+Release context: `2026-01`.
+
+v4.9.0 fixes the application of the `LoginPolicy.IgnoreUnknownUsernames` configuration setting. With the setting enabled, v4.9.1 routes an unknown username to `/password`. [Configuration fix](https://github.com/zitadel/zitadel/issues/11243) · [Login routing fix](https://github.com/zitadel/zitadel/issues/11130)
+
+```yaml
+LoginPolicy:
+  IgnoreUnknownUsernames: true
+```
+
+### Identity-provider callbacks
+
+Release context: `2025-10`.
+
+v4.6.0 prevents Login from processing the same identity-provider callback token twice. v4.6.1 corrects the redirect URL used after successful provider sign-in. [Callback token](https://github.com/zitadel/zitadel/issues/10948) · [Success URL](https://github.com/zitadel/zitadel/issues/10997)
+
+### Identity-provider login routing
+
+Release context: `2025-10`.
+
+Starting in v4.3.1, Login routes users to the identity-provider flow when password authentication is disabled. v4.5.0 adds a fallback for identity-provider login and provides a redirect URL for failed provider flows. [Password-disabled routing](https://github.com/zitadel/zitadel/issues/10839) · [Fallback](https://github.com/zitadel/zitadel/issues/10876) · [Error redirect](https://github.com/zitadel/zitadel/issues/10883)
+
+### Identity-provider profiles without names
+
+Release context: `2026-08`.
+
+In v4.16.0, Login can automatically create users from an identity provider even when the profile lacks name fields.
+
+### Identity-provider registration in Login
+
+Release context: `2026-03`.
+
+v4.13.0 removes the `loginSettings.allowRegister` check for identity-provider flows, so this setting no longer gates those flows. [Identity-provider registration policy](https://github.com/zitadel/zitadel/issues/11731)
+
+### Implicit identity-provider redirect URLs
+
+Release context: `2026-01`.
+
+v4.10.0 corrects the success and failure redirect URLs that Login generates for identity-provider flows using implicit URLs. [Redirect URL fix](https://github.com/zitadel/zitadel/issues/11389)
+
+### Login V1 account auto-linking with suffixed usernames
+
+Release context: `2025-07`.
+
+v3.3.1 fixes automatic account linking in organizations that use suffixed usernames. [Release change](https://github.com/zitadel/zitadel/issues/10205)
+
+### Login V1 external sign-in hardening
+
+Release context: `2026-08`.
+
+v4.16.2 and v3.4.14 fix an account pre-hijacking issue in Login V1's external identity-provider flow.
+
+### Login V2 and deactivated organizations
+
+Release context: `2026-08`.
+
+Starting in v4.17.1, Login V2 blocks authentication for users in deactivated organizations.
+
+### OIDC login hints
+
+Release context: `2026-08`.
+
+v4.16.0 uses the `oidc_` request ID prefix in Login for `prompt=login` with `login_hint`. v4.17.0 honors the hint without repeated automatic form submission.
+
+### Organization discovery in Login
+
+Release context: `2025-11`.
+
+v4.7.0 supports organization discovery when Login starts without an explicit organization context. [Organization discovery](https://github.com/zitadel/zitadel/issues/10996)
+
+### Organization scope in Login
+
+Release context: `2025-10`.
+
+v4.3.1 supports organization-domain scoping in Login. In v4.5.0, automatic account linking during identity-provider sign-in also respects the organization scope. [Domain scope](https://github.com/zitadel/zitadel/issues/10729) · [Account linking](https://github.com/zitadel/zitadel/issues/10931)
+
+### Organization selection during registration
+
+v4.17.2 aligns the organization selected for registration with the organization used to resolve the login policy. [Registration organization fix](https://github.com/zitadel/zitadel/issues/12621)
+
+### Organization-scoped account chooser
+
+Release context: `2026-08`.
+
+In v4.16.0, Login preserves the organization domain suffix through account chooser navigation. If organization scoping filters out every session, Login goes to the login-name entry page.
+
+### Previously authenticated accounts in the Login chooser
+
+Release context: `2025-08`.
+
+Login limits account selection to previously authenticated users in v2.71.15, v3.4.0, and v4.0.3. [v2.71.15 change](https://github.com/zitadel/zitadel/commit/9b16054138d345734dc2d1536b4dd82dbf548a15) · [v3.4.0 change](https://github.com/zitadel/zitadel/commit/9daec3dd5efb18c8d14240323992d87d100d01c7) · [v4.0.3 change](https://github.com/zitadel/zitadel/commit/1df24bebfe995e190aae7f081327772a016949ca)
+
+### Primary authentication methods during user discovery
+
+Release context: `2026-03`.
+
+In v4.12.0, Login checks the user’s primary authentication methods during account discovery. [User discovery change](https://github.com/zitadel/zitadel/issues/11689)
+
+### Session creation after registration
+
+Release context: `2026-06`.
+
+In v4.15.1, Login retries session creation when it returns `NotFound` immediately after registration. [Session retry fix](https://github.com/zitadel/zitadel/issues/12189)
+
+### User organization in the Login V1 token context
+
+Release context: `2025-07`.
+
+Starting in v3.3.1, Login V1 consistently sets the user's organization in the token context. [Release change](https://github.com/zitadel/zitadel/issues/10221)
+
+### Username changes from the two-factor prompt
+
+Release context: `2025-12`.
+
+In v4.7.2, the Back button on the two-factor authentication screen lets users return and change their sign-in username. [Login change](https://github.com/zitadel/zitadel/issues/11125)
+
+## Password, passkey, and MFA flow fixes
+
+### Code verification errors
+
+Release context: `2026-01`.
+
+Login uses a generic error message for failed code verification in v4.9.1 and v3.4.6. [v4.9.1 change](https://github.com/zitadel/zitadel/commit/b85ab69e4679b0268e2b0e9b4cd04e934af10dd2) · [v3.4.6 change](https://github.com/zitadel/zitadel/commit/0bb00dd9fc4e5e965f8e14fa2161a5076f3c308d)
+
+### Email verification when MFA is required
+
+Release context: `2026-06`.
+
+In v4.15.1, Login redirects users to email verification when the login policy requires MFA and there are no visible factors to choose from. [Email verification fallback](https://github.com/zitadel/zitadel/issues/12060)
+
+### External passkey registration
+
+Release context: `2025-10`.
+
+Login supports external passkey registration starting in v4.3.1. v4.6.0 fixes code generation for passkeys and restores the automatic passkey authentication prompt. [External registration](https://github.com/zitadel/zitadel/issues/10729) · [Code generation](https://github.com/zitadel/zitadel/issues/10966) · [Automatic prompt](https://github.com/zitadel/zitadel/issues/10991)
+
+### Login invitations without a primary authentication method
+
+Release context: `2026-04`.
+
+In v4.14.0, Login routes users who have no primary authentication method through the invitation flow so they can set up sign-in. [Invitation flow](https://github.com/zitadel/zitadel/issues/11837)
+
+### Login password changes
+
+Release context: `2026-01`.
+
+v4.10.0 fixes failures on Login’s `/password/change` route caused by eventual consistency and missing permissions. [Password-change fix](https://github.com/zitadel/zitadel/issues/11371)
+
+### Login password forms
+
+Release context: `2026-08`.
+
+v4.17.0 includes a hidden username field in password-set and password-change forms. It also fixes the password page's `unknownContext` error caused by inconsistent handling of `ignoreUnknownUsernames`.
+
+### Login V1 password expiration
+
+Release context: `2026-01`.
+
+Starting in v4.10.0, Login V1 checks password expiration only for local users who have a password. [Password expiration change](https://github.com/zitadel/zitadel/issues/11344)
+
+### Login V1 password reset with email or phone sign-in
+
+Release context: `2025-07`.
+
+v3.3.1 fixes password reset in Login V1 when the user signs in with an email address or phone number. [Release change](https://github.com/zitadel/zitadel/issues/10228)
+
+### Login V1 reauthentication with an ID-token hint
+
+Release context: `2026-01`.
+
+v4.9.1 fixes automatic reauthentication in Login V1 when an OIDC request includes `id_token_hint`. [ID-token hint handling](https://github.com/zitadel/zitadel/issues/11326)
+
+### Native app-link association files
+
+v4.17.2 corrects the association relations served in the well-known native app-link files and keeps cached responses scoped to the instance. [Association relations](https://github.com/zitadel/zitadel/issues/12634) · [Instance-scoped caching](https://github.com/zitadel/zitadel/issues/12644)
+
+### Native-app callbacks and passkey links
+
+Release context: `2026-08`.
+
+v4.16.0 restores custom URI schemes for native-app callbacks in Login. v4.17.0 adds native-app links for passkeys.
+
+### Passkey reauthentication
+
+Release context: `2026-01`.
+
+v4.10.0 restores passkey use during Login reauthentication. [Passkey reauthentication change](https://github.com/zitadel/zitadel/issues/11365)
+
+### Password complexity in Login
+
+Release context: `2026-02`.
+
+In v4.11.0, the Login UI applies the configured password complexity settings. [Password complexity handling](https://github.com/zitadel/zitadel/issues/11528)
+
+### SMS OTP country-code selector in Login V1
+
+Release context: `2026-01`.
+
+Use v4.10.1 for the country-code selector in Login V1’s SMS OTP flow. A packaging issue affected the selector in v4.10.0. [Release note](https://github.com/zitadel/zitadel/releases/tag/v4.10.0)
+
+### SMS OTP resend behavior
+
+Release context: `2026-11-zitadel-zitadel-release-notes`.
+
+v4.20.4 adds a resend countdown to the SMS OTP page and prevents duplicate code sends. [SMS resend change](https://github.com/zitadel/zitadel/issues/13009)
+
+## Notifications, email, and verification
+
+### Case-insensitive email addresses
+
+Release context: `2026-11-zitadel-zitadel-release-notes`.
+
+Starting in v4.20.1, treat email addresses that differ only by letter case as equivalent. [Email address change](https://github.com/zitadel/zitadel/issues/12571)
+
+### Duplicate email-code verification in Login
+
+v4.14.0 fixes duplicate email-code verification in Login. [Email-code verification fix](https://github.com/zitadel/zitadel/issues/11893)
+
+### Duplicate verification emails
+
+v4.16.0 prevents the same verification email from being triggered twice. [Verification email fix](https://github.com/zitadel/zitadel/issues/11995)
+
+### Login request context during verification and resends
+
+Release context: `2026-04`.
+
+In v4.14.0, Login carries the OIDC or SAML `requestId` when resending an invite or email code. Email verification also preserves the OIDC request context. [Resend context](https://github.com/zitadel/zitadel/issues/11927) · [Verification context](https://github.com/zitadel/zitadel/issues/11990)
+
+### Login V2 links in email notifications
+
+Release context: `2026-03`.
+
+v4.12.0 fixes email notification links for deployments configured to use Login V2. [Notification links](https://github.com/zitadel/zitadel/issues/10711)
+
+### Password-change notification policy
+
+Release context: `2026-11-zitadel-zitadel-release-notes`.
+
+Starting in v4.20.2, password changes skip the notification email when its policy is missing. [Notification behavior](https://github.com/zitadel/zitadel/issues/13057)
+
+### SMTPUTF8 email addresses
+
+Release context: `2026-01`.
+
+v4.8.1 accepts email addresses that require SMTPUTF8, including addresses with non-ASCII local parts. [Email address support](https://github.com/zitadel/zitadel/issues/11115)
+
+## Login proxy, runtime, and browser behavior
+
+### Custom headers in the Login proxy
+
+Release context: `2026-06`.
+
+In v4.15.1, the Login proxy applies custom request headers configured through the environment to proxied requests. [Header forwarding fix](https://github.com/zitadel/zitadel/issues/12144)
+
+### Empty custom Login headers
+
+Release context: `2026-01`.
+
+Starting in v4.9.0, Login removes custom request headers whose configured value is empty. [Header handling change](https://github.com/zitadel/zitadel/issues/11263)
+
+### Login compatibility with older Safari and iOS
+
+Release context: `2026-11-zitadel-zitadel-release-notes`.
+
+v4.20.4 restores Login support for Safari and iOS versions earlier than 16.4. [Compatibility fix](https://github.com/zitadel/zitadel/issues/13074)
+
+### Login Connect error handling
+
+Release context: `2026-04`.
+
+In v4.14.0, Login’s `ClassifiedConnectError` passes `instanceof ConnectError` checks, so Connect error handlers also catch classified errors. [Connect error compatibility](https://github.com/zitadel/zitadel/issues/12022)
+
+### Login header forwarding
+
+Release context: `2025-12`.
+
+Starting in v4.7.1, Login resolves the host header consistently and forwards request headers when calling backend APIs. [Header forwarding change](https://github.com/zitadel/zitadel/commit/4c879b47334e01d4fcab921ac1b44eda39acdb96)
+
+### Multi-domain Login redirects
+
+Release context: `2026-03`.
+
+v4.12.0 adds redirect configuration options for multi-domain Login deployments. [Redirect configuration](https://github.com/zitadel/zitadel/issues/11527)
+
+### React and Next.js security updates
+
+Release context: `2025-12`.
+
+v4.7.5 updates React and Next.js for CVE-2025-55182 and CVE-2025-66478. It also updates Next.js in Login for CVE-2025-55184 and CVE-2025-55183. [React and Next.js update](https://github.com/zitadel/zitadel/issues/11143) · [Login update](https://github.com/zitadel/zitadel/issues/11179)
+
+### SAML POST payloads beyond cookie limits
+
+Release context: `2026-02`.
+
+v4.11.0 lets Login handle SAML POST payloads that exceed browser cookie limits and fixes the SAML service-provider POST flow. [SAML POST handling](https://github.com/zitadel/zitadel/issues/11170)
+
+## Branding, images, and localization
+
+### Additional languages
+
+Release context: `2026-01`.
+
+v4.9.0 adds Ukrainian language support, French localization, and a Dutch (`nl`) locale for Login. v4.10.0 adds Arabic language support. [Ukrainian](https://github.com/zitadel/zitadel/issues/10696) · [French](https://github.com/zitadel/zitadel/issues/11050) · [Dutch](https://github.com/zitadel/zitadel/issues/11139) · [Arabic](https://github.com/zitadel/zitadel/issues/11161)
+
+### Allowed languages in the API
+
+Release context: `2026-02`.
+
+v4.11.0 exposes the allowed-language list in the API as `allowed_languages`. [API response change](https://github.com/zitadel/zitadel/issues/11553)
+
+### Custom branding fonts in Login
+
+Release context: `2026-06`.
+
+v4.15.2 loads the custom font from the branding settings and permits it in Login’s Content Security Policy. [Custom font fix](https://github.com/zitadel/zitadel/issues/12279)
+
+### Hosted Login localization
+
+Release context: `4.0.0`.
+
+Hosted Login gains a translation API, and the release adds Turkish language support. Login V2 also localizes required-input messages. [Translation API](https://github.com/zitadel/zitadel/issues/10011) · [Turkish support](https://github.com/zitadel/zitadel/issues/10198) · [Required-input messages](https://github.com/zitadel/zitadel/issues/10288)
+
+### Hungarian in Login V2
+
+Release context: `2026-08`.
+
+v4.17.0 adds the Hungarian (`hu`) locale to Login V2.
+
+### Italian two-factor email codes
+
+Release context: `2025-10`.
+
+v4.3.1 preserves the literal `{{:code}}` placeholder in the Italian two-factor email template so the generated code appears in the message. [Release change](https://github.com/zitadel/zitadel/issues/10805)
+
+### Japanese Login locale
+
+Release context: `2025-10`.
+
+v4.5.0 adds Japanese localization to the Login frontend. [Release change](https://github.com/zitadel/zitadel/issues/10811)
+
+### Localized legal links during sign-up
+
+Release context: `2026-05`.
+
+In v4.15.0, Login resolves legal links on the sign-up page for the active language. [Sign-up links](https://github.com/zitadel/zitadel/issues/11913)
+
+### Login default colors
+
+Release context: `2026-03`.
+
+v4.13.0 changes the built-in color palette for deployments that rely on the Login theme defaults. [Default color change](https://github.com/zitadel/zitadel/issues/11629)
+
+### Login image policy at runtime
+
+Release context: `2026-03`.
+
+v4.12.0 fixes build-time resolution of Login’s `img-src` Content Security Policy directive so image sources can follow runtime configuration. [Image policy fix](https://github.com/zitadel/zitadel/issues/11603)
+
+### Login images
+
+Release context: `2025-09`.
+
+v4.1.0 allows instance assets under Login's Content Security Policy image directive and disables Login V2 image optimization. v4.3.0 removes Login's image optimizer. [Instance assets](https://github.com/zitadel/zitadel/issues/10579) · [Optimization disabled](https://github.com/zitadel/zitadel/issues/10508) · [Optimizer removal](https://github.com/zitadel/zitadel/issues/10702)
+
+### Login languages and OIDC locale hints
+
+Release context: `2026-03`.
+
+v4.12.0 derives the languages offered in Login from settings. v4.13.0 makes Login V2 honor the OIDC `ui_locales` hint. [Language settings](https://github.com/zitadel/zitadel/issues/11372) · [OIDC locale hint](https://github.com/zitadel/zitadel/issues/11617)
+
+### Login theme toggle
+
+Release context: `2026-04`.
+
+In v4.14.0, the Login theme toggle follows the branding `themeMode` setting. [Theme handling](https://github.com/zitadel/zitadel/issues/11903)
+
+### Login theming
+
+Release context: `2025-10`.
+
+v4.4.0 adds a theme system for customizing the Login UI. [Release change](https://github.com/zitadel/zitadel/issues/10848)
+
+### Login V2 input label translations
+
+Release context: `2025-09`.
+
+Starting in v4.1.0, Login V2 localizes form input labels. [Release change](https://github.com/zitadel/zitadel/issues/10233)
+
+### Portuguese in Login V2
+
+Release context: `2026-04`.
+
+v4.14.0 adds the Portuguese (`pt`) locale to Login V2. [Portuguese translations](https://github.com/zitadel/zitadel/issues/11897)
+
+### Registration language in new user profiles
+
+Release context: `2026-11-zitadel-zitadel-release-notes`.
+
+Starting in v4.20.6, Login saves the language used during registration in the new user's profile. [Profile language change](https://github.com/zitadel/zitadel/issues/13113)
+
+### Restricted-language settings
+
+Release context: `2025-06`.
+
+v2.70.13, v2.71.12, and v3.2.3 fix updates to the restricted-language setting. [Release change](https://github.com/zitadel/zitadel/issues/9947)
+
+### Romanian language support
+
+Release context: `2025-05`.
+
+Romanian is available as a supported language starting in v3.0.0.
+
+## Metrics, tracing, and log exports
+
+### ConnectRPC tracing
+
+Release context: `2025-12`.
+
+v4.7.2 adds a tracing interceptor to ConnectRPC services, so their calls appear in request traces when tracing is enabled. [Tracing change](https://github.com/zitadel/zitadel/issues/11147)
+
+### Cross-application tracing for v2 APIs
+
+Release context: `2026-02`.
+
+Starting in v4.11.0, distributed traces for v2 API calls can span application boundaries. [Distributed tracing](https://github.com/zitadel/zitadel/issues/11453)
+
+### Google attributes in telemetry
+
+Release context: `2026-09-zitadel-zitadel-release-notes`.
+
+Starting in v4.18.0, telemetry automatically detects Google attributes. [Attribute detection](https://github.com/zitadel/zitadel/issues/12694)
+
+### gRPC status-code metrics
+
+Release context: `2025-10`.
+
+v4.6.0 corrects the gRPC status-code mapping in `grpc_server_grpc_status_code_total`. Dashboards and alerts grouped by status code can show different counts after the upgrade. [Release change](https://github.com/zitadel/zitadel/issues/10989)
+
+### HTTP metric route labels
+
+Release context: `2026-08`.
+
+v4.16.3 records route patterns in HTTP metrics in place of concrete request paths. Update dashboards and alert rules that match concrete paths.
+
+### Identity-provider template counts in telemetry
+
+Starting in v4.13.0, telemetry counts identity-provider templates. [Telemetry count change](https://github.com/zitadel/zitadel/issues/11720)
+
+### Log streams and error reporting
+
+Release context: `2026-02`.
+
+v4.11.0 adds log streams and GCP Error Reporting support. v4.11.1 corrects the log stream used during setup and applies `slog` masking to grouped attributes. [Log streams](https://github.com/zitadel/zitadel/issues/11435) · [Error Reporting](https://github.com/zitadel/zitadel/issues/11355) · [Setup logging](https://github.com/zitadel/zitadel/issues/11623) · [Grouped attribute masking](https://github.com/zitadel/zitadel/issues/11606)
+
+### OpenTelemetry environment configuration
+
+Release context: `2026-04`.
+
+v4.14.0 supports standard OpenTelemetry exporter environment variables through `autoexport`. [Exporter configuration](https://github.com/zitadel/zitadel/issues/11864)
+
+### OpenTelemetry export and service names
+
+Release context: `2026-03`.
+
+v4.13.0 adds push-based OpenTelemetry export of logs, metrics, and traces from Login. OpenTelemetry resources now use the configured service name. [Login export](https://github.com/zitadel/zitadel/issues/11429) · [Service name](https://github.com/zitadel/zitadel/issues/11818)
+
+### OpenTelemetry log filtering and masking
+
+Release context: `2026-11-zitadel-zitadel-release-notes`.
+
+Starting in v4.20.1, OpenTelemetry log exports honor the configured log level and masking. [Log export change](https://github.com/zitadel/zitadel/issues/12997)
+
+### OpenTelemetry scope information in metrics
+
+Release context: `2025-08`.
+
+v2.71.15, v3.3.6, and v4.0.2 omit the default OpenTelemetry instrumentation scope information from metrics. [Release change](https://github.com/zitadel/zitadel/issues/10306)
+
+### PostgreSQL connection-pool metrics
+
+Release context: `2026-09-zitadel-zitadel-release-notes`.
+
+Starting in v4.18.0, metrics include PostgreSQL connection-pool statistics from `pgxpool`. [Pool metrics](https://github.com/zitadel/zitadel/issues/12737)
+
+### Projection metrics and telemetry service names
+
+Release context: `2025-05`.
+
+v3.0.0 adds Prometheus metrics for projection handlers and makes the service name reported in metrics and traces configurable.
+
+### River metric units
+
+Release context: `2025-09`.
+
+v2.71.17, v3.4.2, and v4.1.0 correct the OpenTelemetry units reported for River queue metrics. Dashboards and alert rules that use the old units may need adjustment after an upgrade. [Release change](https://github.com/zitadel/zitadel/issues/10425)
+
+### River queue OpenTelemetry metrics
+
+Release context: `2025-07`.
+
+v3.3.1 enables OpenTelemetry metrics for the River job queue. [Release change](https://github.com/zitadel/zitadel/issues/10044)
+
+### Tarpit delay telemetry
+
+Release context: `2026-11-zitadel-zitadel-release-notes`.
+
+Starting in v4.20.6, tarpit delays appear in a trace span and a log entry, so operators can identify intentional delays when investigating request latency. [Tarpit telemetry](https://github.com/zitadel/zitadel/issues/13114)

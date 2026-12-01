@@ -1,38 +1,69 @@
 # Apollo Router Execution, Demand Control, and Delivery
 
-Use this reference for query planning, schema execution, response validation, demand control, error paths, and incremental or WebSocket delivery.
+## Query planning and resource limits
 
-## Query planning and schema execution
+### Cooperative query-planning cancellation — 2.4.0
 
-### Cooperative query-planning cancellation
+Use `mode: measure` to observe planning time before switching to `mode: enforce`, which cancels planning that exceeds `timeout`. The `apollo.router.query_planning.plan.duration` metric and the `query_planning` span expose an `outcome` attribute.
 
-Since 2.4.0, `supergraph.query_planning.experimental_cooperative_cancellation` can `measure` a planning timeout or `enforce` it by cancellation. Both `apollo.router.query_planning.plan.duration` and the `query_planning` span carry `outcome`.
+```yaml
+supergraph:
+  query_planning:
+    experimental_cooperative_cancellation:
+      enabled: true
+      mode: measure
+      timeout: 1s
+```
 
-### Warm-up compute work is separately observable
+### Query-planning memory limit — 2.11.0
 
-Since 2.4.0, parsing/planning cache warm-up after reload runs below live-request priority. Compute duration, queue wait, execution duration, and active-job metrics identify it with `job.type` values `query_parsing_warmup` and `query_planning_warmup`.
+Set `memory_limit` under `supergraph.query_planning.experimental_cooperative_cancellation` to bound allocations during planning on Unix builds with `global-allocator` enabled and `dhat-heap` disabled. The first limit reached triggers cancellation and a client error in `enforce` mode or records a cancellation outcome while planning continues in `measure` mode.
 
-### Progressive overrides on interface implementations
+```yaml
+supergraph:
+  query_planning:
+    experimental_cooperative_cancellation:
+      enabled: true
+      mode: enforce
+      memory_limit: 50mb
+      timeout: 5s
+```
 
-Since 2.6.0, the native planner supports labeled `@override` on types and fields implementing interfaces within the same subgraph; these operations no longer fail planning.
+### Progressive overrides through local interface implementations — 2.5.0
 
-### Query planning can enforce a memory ceiling
+The native query planner now supports queries through interface implementations in the same subgraph when the implementing fields use labeled `@override` directives.
 
-Since 2.11.0, `experimental_cooperative_cancellation.memory_limit` bounds planning allocation. `enforce` cancels and errors; `measure` records and finishes. It races with `timeout` and requires Unix, `global-allocator`, and no `dhat-heap`.
+### Query planning for interface object selections — 2.7.0
 
-### Multiple `@listSize` directives
+The Router can now plan queries whose `__typename` selections previously triggered the "Cannot add selection of field ... to selection set of parent type ... that is potentially an interface object type at runtime" error.
 
-Since 2.12.0, Router processes every `@listSize` on a field and takes the largest `assumedSize`. The behavior remains dormant until Federation composition can emit repeatable directives.
+### Operation limits on cached query plans — 2.12.0
 
-### Deferred query-plan dependencies
+Operation-limit warnings now include query text on cache hits. Cached plans also respect enforcement after hot-reloading `warn_only` from `true` to `false`.
 
-Since 2.16.0, plan reduction preserves dependencies supplying entity keys, `__typename`, and other values required by deferred blocks, preventing null or missing deferred fields.
+### Expanded selection limit — 2.16.0
 
-## Demand control
+Set `limits.router.max_recursive_selections` to cap the total selection count after expanding fragment spreads. It defaults to 10,000,000, and `limits.router.warn_only: true` now logs an over-limit operation and allows it to proceed.
 
-### Per-subgraph demand control
+```yaml
+limits:
+  router:
+    max_recursive_selections: 10000000
+```
 
-Since 2.12.0, static estimated demand control supports defaults and named-subgraph overrides and sums all fetches to each subgraph. Exceeding one subgraph's limit skips only its calls and composes their values as null while the rest continues.
+## Demand control and list sizing
+
+### Repeatable `@listSize` — 2.12.0
+
+The Router evaluates every `@listSize` on a field and uses the largest `assumedSize` when several are specified. This requires Federation composition support for repeatable `@listSize` in the supergraph schema.
+
+### Nested and list-based `@listSize` sizing — 2.12.0
+
+Demand control can use list arguments and nested input paths as sizing inputs. `@listSize(sizedFields: ...)` can also target nested field paths.
+
+### Per-subgraph demand control — 2.12.0
+
+In `enforce` mode the Router sums estimated cost across all planned fetches for each subgraph. If the operation passes the global limit but a subgraph exceeds its own limit, the Router skips that subgraph and composes the response as though it returned null while continuing the rest of the operation.
 
 ```yaml
 demand_control:
@@ -41,46 +72,89 @@ demand_control:
   strategy:
     static_estimated:
       max: 20
+      list_size: 10
       subgraphs:
-        all: { max: 8, list_size: 10 }
+        all:
+          max: 8
+          list_size: 10
         subgraphs:
-          products: { max: 6 }
+          products:
+            max: 6
 ```
 
-### Nested and array-based `@listSize` sizing
+Each named subgraph inherits omitted settings individually from `all`. In this example `products` inherits `list_size: 10`.
 
-Since 2.12.0, `@listSize` cost calculation understands array sizing values, nested input paths used to resolve list sizes, and nested field paths in `sizedFields`.
+### Actual demand cost across subgraph fetches — 2.12.0
 
-### Actual demand cost includes intermediate work
+The default `demand_control.strategy.static_estimated.actual_cost_mode: by_subgraph` sums actual costs across all subgraph responses, including intermediate fetches. Set it to `response_shape` to calculate actual cost from the final response shape.
 
-Since 2.12.0, `demand_control.strategy.static_estimated.actual_cost_mode` defaults to `by_subgraph`, summing all fetch response costs rather than final shape only. Set `response_shape` to restore the prior calculation.
+### Non-negative demand-control list sizes (2.16.1) — 2.16.0
 
-### List arguments can size demand
+Static cost estimation treats negative slicing arguments such as `first` as zero and saturates oversized configured `list_size` defaults.
 
-Since 2.14.0, `@listSize(slicingArguments: [...])` may use a list argument's length as cost multiplier, for inline or variable values.
+## Error responses and result coercion
 
-## Response validation and error paths
+### Unknown operation name errors — 2.2.0
 
-### WebSocket handshakes produce valid GraphQL payloads
+An invalid operation name now returns `GRAPHQL_UNKNOWN_OPERATION_NAME` in `extensions.code`.
 
-Since 2.4.0, subscription responses during the handshake satisfy GraphQL validation, including with coprocessors; required `data` is no longer omitted.
+### Indexed error paths for malformed subgraph responses — 2.5.0
 
-### Malformed subgraph errors use concrete array paths
+When a malformed subgraph response affects a list, the Router expands the `@` path segment into a separate error for each affected index, for example `["topProducts", 0]` and `["topProducts", 1]`. These indexed paths also appear when `include_subgraph_errors` is `false`.
 
-Since 2.5.0, a malformed subgraph value affecting every array element emits one error per concrete index rather than a nonstandard `"@"` segment. Consumers must tolerate more errors and expanded paths.
+### Paths for subgraph errors without an entity — 2.13.0
 
-### Result-coercion errors
+If the Router cannot map a subgraph error to an entity, it attaches the error to the entity's immediate parent. For entities in a list, the error path points to the list itself.
 
-Since 2.8.0, misaligned subgraph values are reformatted and nullified. `supergraph.enable_result_coercion_errors: true` additionally sends `RESPONSE_VALIDATION_FAILED` with path and reason, exposing mismatches that were previously silent.
+### Experimental orphan error hoisting — 2.13.0
 
-### Unlocatable entity errors target the immediate parent
+Enable `experimental_hoist_orphan_errors` to move orphan errors to the nearest non-array ancestor and reduce duplication. Per-subgraph settings override `all`, and hoisted paths may diverge from GraphQL's error-path rules.
 
-Since 2.13.0, when an entity error target cannot be determined, Router attaches it to the immediate parent rather than every expected entity, preventing multiplicative fan-out.
+```yaml
+experimental_hoist_orphan_errors:
+  all:
+    enabled: true
+  subgraphs:
+    products:
+      enabled: false
+```
 
-### Optional orphan-error hoisting
+### Result coercion and missing-field errors — 2.8.0, 2.16.0
 
-Since 2.13.0, `experimental_hoist_orphan_errors` can assign incorrect entity paths to the nearest non-array ancestor. Named subgraphs override `all`. It reduces but does not cap error counts.
+(2.8.0) Enable `supergraph.enable_result_coercion_errors` to report subgraph values that the Router nullifies because they fail result validation. The GraphQL `errors` array includes `RESPONSE_VALIDATION_FAILED` entries with the affected paths and reasons.
 
-### Missing fields are result-coercion errors
+```yaml
+supergraph:
+  enable_result_coercion_errors: true
+```
 
-Since 2.16.0, when result-coercion errors are enabled, a requested field missing from the merged response produces one `RESPONSE_VALIDATION_FAILED` error and one value-completion entry at its source; redundant null-bubble errors are suppressed.
+(2.16.0) With `supergraph.enable_result_coercion_errors: true`, a requested field missing from the merged subgraph response generates a `RESPONSE_VALIDATION_FAILED` GraphQL error. A coercion failure that bubbles through multiple non-null wrappers now produces one error and one `extensions.valueCompletion` entry at the source.
+
+### Subgraph error redaction — 2.2.0
+
+`include_subgraph_errors` supports message redaction and extension-key filtering globally and per subgraph. Unlisted subgraphs inherit `all`. A subgraph can extend the global allow list, remove entries with `exclude_global_keys`, replace it with a deny list that forwards unlisted keys, or redact everything with `false`.
+
+```yaml
+include_subgraph_errors:
+  all:
+    redact_message: true
+    allow_extensions_keys: [code]
+  subgraphs:
+    product:
+      redact_message: false
+      allow_extensions_keys: [reason]
+      exclude_global_keys: [code]
+    account:
+      deny_extensions_keys: [classification]
+    review: false
+```
+
+## Deferred responses and HTTP delivery
+
+### Deferred fetches with renamed query roots — 2.4.0
+
+Subgraph fetches for `@defer` now work when the subgraph uses a custom name for its root query type.
+
+### Content length on GraphQL responses — 2.9.0
+
+GraphQL responses with a known body size now include `Content-Length`.

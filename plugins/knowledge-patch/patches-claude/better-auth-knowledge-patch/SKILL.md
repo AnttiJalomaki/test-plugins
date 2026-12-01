@@ -8,190 +8,183 @@ metadata:
 ---
 
 
-# Better Auth Knowledge Patch
 
-Use this skill when implementing, upgrading, debugging, or reviewing Better Auth applications. Start with the quick references below, then load the topic file that matches the task.
+# Better Auth compatibility
+
+Load this skill when configuring, migrating, integrating, or debugging Better Auth.
+Use the topic references for complete behavior, examples, and version-specific changes.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [agent-auth.md](references/agent-auth.md) | Agent Auth discovery, JWT profiles, grants, approvals, execution, SDK, CLI, and hardening |
-| [core-authentication.md](references/core-authentication.md) | Email/password, verification, account linking, social providers, usernames, and account deletion |
-| [data-model-and-adapters.md](references/data-model-and-adapters.md) | IDs, schema generation, joins, hooks, official adapters, D1, Drizzle, Kysely, SQLite, and PostgreSQL |
-| [framework-integrations.md](references/framework-integrations.md) | Convex, Electron, Encore, Expo, Express, Lynx, NestJS, Next.js, SvelteKit, TanStack Start, Waku, and Workers |
-| [identity-and-utility-plugins.md](references/identity-and-utility-plugins.md) | Two-factor, passkeys, OTP, magic links, phone, API keys, anonymous, bearer, JWT, SIWE, captcha, One Tap, and utility plugins |
-| [infrastructure-and-observability.md](references/infrastructure-and-observability.md) | Managed infrastructure, audit logs, Sentinel, email/SMS, OpenTelemetry, background tasks, and request-state diagnostics |
-| [migration-guides.md](references/migration-guides.md) | Schema, package, endpoint, callback, hook, type, and plugin migrations |
-| [oauth-oidc-and-mcp.md](references/oauth-oidc-and-mcp.md) | OAuth 2.1 provider, OIDC, generic OAuth, device authorization, resource servers, and MCP migration |
-| [organizations-sso-and-scim.md](references/organizations-sso-and-scim.md) | Organizations, teams, dynamic roles, SSO, SAML, SCIM, provisioning, and domain trust |
-| [payments.md](references/payments.md) | Autumn, Stripe, Polar, Creem, Dodo Payments, and Openfort |
-| [plugin-development-and-testing.md](references/plugin-development-and-testing.md) | Middleware, plugin context, error codes, adapter predicates, lifecycle hooks, testing, and OpenAPI |
-| [sessions-cookies-and-security.md](references/sessions-cookies-and-security.md) | Stateless auth, session placement, cookie cache, rate limits, CSRF/origin checks, secret rotation, and token storage |
-| [upgrades-and-cli.md](references/upgrades-and-cli.md) | Standalone CLI, ESM, package alignment, release tracks, runtime compatibility, and migration safety |
+| [Migration guides](references/migration-guides.md) | Removed APIs, imports, configuration, API key schema, OIDC and MCP migration, account identity |
+| [Upgrades and CLI](references/upgrades-and-cli.md) | CLI commands, schema checks, migrations, runtime compatibility, coordinated security upgrades |
+| [Core authentication](references/core-authentication.md) | Email, passwords, social sign-in, account linking, profile mapping, client and server calls |
+| [Sessions, cookies, and security](references/sessions-cookies-and-security.md) | Stateless sessions, caches, refresh, secondary storage, origins, CSRF, rate limits, secrets |
+| [Data model and adapters](references/data-model-and-adapters.md) | IDs, fields, joins, database adapters, transactions, hooks, verification storage |
+| [Framework integrations](references/framework-integrations.md) | Server frameworks, SSR, cookies, Electron, Expo, Convex, Workers |
+| [Identity and utility plugins](references/identity-and-utility-plugins.md) | API keys, passkeys, 2FA, OTP, usernames, anonymous users, admin, CAPTCHA, JWTs, translations |
+| [Organizations, SSO, and SCIM](references/organizations-sso-and-scim.md) | Membership, teams, roles, invitations, SAML, domain verification, provisioning, managed connections |
+| [OAuth, OIDC, and MCP](references/oauth-oidc-and-mcp.md) | Authorization servers, clients, consent, resources, DPoP, device grants, discovery, CIMD |
+| [Agent Auth](references/agent-auth.md) | Hosts, agents, approval, grants, JWTs, execution, SDK, CLI, MCP server |
+| [Payments](references/payments.md) | Autumn, Stripe, Polar, Creem, Dodo Payments, Openfort |
+| [Infrastructure and observability](references/infrastructure-and-observability.md) | Dashboard, Sentinel, managed email and SMS, telemetry, tracing, diagnostics |
+| [Plugin development and testing](references/plugin-development-and-testing.md) | Middleware, hooks, shared context, errors, OpenAPI, test factories, browser and database tests |
 
-## Breaking changes and migrations
+## Breaking changes and deprecations
 
-### Use the standalone CLI
+- The package is ESM-only. Use ESM imports for integrations that previously loaded it as CommonJS.
+- Move `advanced.generateId` to `advanced.database.generateId`.
+  Replace `advanced.database.useNumberId` with `advanced.database.generateId: "serial"`; use `"uuid"` for UUID primary keys.
+- Replace `authClient.forgotPassword` with `authClient.requestPasswordReset`.
+  Account information uses `GET /account-info` and server parameters in `auth.api.accountInfo({ query })`.
+- Replace `user.changeEmail.sendChangeEmailVerification` with `emailVerification.sendVerificationEmail` for the new address.
+  For approval from the current address first, enable `user.changeEmail.enabled` and provide `user.changeEmail.sendChangeEmailConfirmation`.
+- Email OTP, Magic Link, Phone Number, and the affected Organization callbacks receive `ctx` instead of `request`.
+  Read the request through `ctx.request`; the migration reference names each affected callback.
+- Import `apiKey` from `@better-auth/api-key` and `apiKeyClient` from `@better-auth/api-key/client`.
+  Rename `ApiKey.userId` to `referenceId`, add `configId` with default `"default"`, and supply `userId` or headers to server `updateApiKey` calls.
+- API-key mock sessions are disabled by default. Enable `enableSessionForAPIKeys` if the application relies on user-owned key sessions.
+- Import passkeys from `@better-auth/passkey`; replace `reactStartCookies()` with `tanstackStartCookies()` from `better-auth/tanstack-start`.
+- Replace custom-adapter `createAdapter` with `createAdapterFactory` when upgrading to 1.5.
+- The legacy OIDC Provider is deprecated in 1.6 and scheduled for removal in the next minor release.
+  `@better-auth/oauth-provider` is its successor; the migration reference covers clients, secrets, consent, and retained tokens.
+- Rename legacy OIDC `redirectURLs` to `redirectUrls` in code and the database.
+  Bundled MCP migration moves authorize, token, and register calls from `/mcp/` to `/oauth2/`, and session checks to `/oauth2/introspect`.
+- Replace deprecated `authClient.dodopayments.checkout()` with `checkoutSession()` and navigate to the returned URL.
+- In 1.7.13, move Cloudflare `tokenEndpointAuthMethod` into `tokenEndpointAuth: { method }`; the deprecated option continues to work.
 
-Run the standalone executable instead of the old package-scoped CLI:
+## Coordinated upgrades and write restrictions
+
+- Upgrade directly installed scoped packages alongside core for the June security update.
+  The upgrade reference preserves the distinct core, SSO, SCIM, and OAuth Provider patch requirements.
+- When deploying 1.7.7, upgrade all servers sharing verification storage together, request fresh Magic Links, and restart pending OAuth and SAML sign-ins.
+  Upgrade every OAuth Proxy participant together as well; the Magic Link patch uses the existing database schema.
+- Before upgrading to 1.7.12, configure each ID-token provider's `clientId` with all participating app IDs.
+  OIDC SSO also requires a configured client ID and ID tokens containing both `exp` and `iat`.
+- In 1.7.16, sign-up and sign-in reject `phoneNumber`, and social profiles cannot populate an unverified number.
+  Use phone verification for user-driven updates and add `set-phone` to custom admin access-control statements and roles.
+- Sign-up and update-user requests cannot set `stripeCustomerId` starting in 1.7.16.
+  Trusted server code that previously used `auth.api.updateUser` must write it through the database adapter.
+- In 1.7.29, `createVerificationValue` and `updateVerificationByIdentifier` return `Promise<Verification | null>`.
+  Guard against `null`; verification update hooks also run on secondary storage, and a veto suppresses the associated code, link, token, or challenge.
+
+## CLI and database schemas
+
+The standalone CLI supports interactive setup and schema generation without a full auth configuration:
 
 ```sh
 npx auth init
-npx auth migrate
-npx auth generate --adapter prisma
-npx auth upgrade
+npx auth generate --adapter drizzle
 ```
 
-The distribution is ESM-only. Convert CommonJS loading before upgrading. The CLI refuses to add a required column without a default to a populated table; plan a staged migration instead.
+- For configuration discovery, export `auth` or a default instance from `auth.ts` in the root, `lib/`, or `utils/`, optionally under `src/`, `app/`, or `server/`.
+- Use `npx auth@latest migrate` for built-in Kysely connections.
+  For Prisma or Drizzle, use `npx auth@latest generate --output <path>` and apply the result with the ORM's migration tool.
+- `npx auth@latest check` and `npx auth@latest check schema` validate without writing changes.
+- Required columns without defaults cannot be added to populated tables by the CLI; supply a default or backfill in a staged migration.
+- Kysely, Drizzle, and Prisma validate schemas during initialization by default in 1.7.3, including in production; detected mismatches block auth requests.
+- Enable experimental joins with `experimental.joins: true`, then rerun migrations or regenerate the adapter schema.
+  Drizzle needs relation definitions in its adapter schema; Prisma needs corresponding `@relation` definitions.
+- Use `better-auth/minimal` with an adapter to omit Kysely from the server bundle; use the main entry point for direct database connections.
+- CLI prompts go to stderr; missing input in CI or without a terminal exits with 2, cancellation with 130, and command failure with 1 from 1.7.19.
 
-### Update extracted package imports
+## Sessions, storage, and request security
 
-Several features now have dedicated packages:
+- Omit `database` for stateless sessions. Social `getAccessToken()`, `accountInfo()`, and refresh-token requests also work without a database.
+- `account.storeAccountCookie: true` stores account data in a cookie; account-cookie storage defaults to enabled without a database.
+  Read its decrypted payload with `getAccountCookie(ctx)` from `better-auth/cookies`.
+- For a database-backed cache, `session.cookieCache.strategy` defaults to `"compact"`. The documented automatic no-database configuration uses `"jwe"`; set the strategy explicitly when confidentiality matters.
+  `"compact"` and `"jwt"` are signed and readable; `"jwe"` encrypts the payload. Revoked sessions can appear active until the cache expires.
+- For a current lookup, call `auth.api.getSession` with `query: { disableCookieCache: true }`.
+- `secondaryStorage` moves sessions there by default. Set `session.storeSessionInDatabase: true` to persist them in both stores.
+  `session.preserveSessionInDatabase: true` retains database records after revocation clears the secondary store.
+- `session.freshAge` measures time from `createdAt`, so regular refreshes do not extend session freshness.
+- Use `deferSessionRefresh` for read replicas. A GET can return `needsRefresh: true`, and the built-in client follows up with a POST.
+- In stateless mode, cache `maxAge` follows `session.expiresIn`; `refreshCache: true` renews at roughly 20% remaining lifetime.
+  Bump `session.cookieCache.version` to invalidate cookies issued under the previous version.
+- Dynamic `baseURL.allowedHosts` entries also become trusted origins. Set an explicit cookie `domain` to share cookies between sibling hosts.
+- `advanced.disableOriginCheck` also disables CSRF protection; `advanced.disableCSRFCheck` disables Fetch Metadata and cookie-origin checks.
+- The built-in rate limiter covers HTTP requests handled by Better Auth. Apply required limits separately for direct `auth.api` calls in custom routes.
+- Put new versioned `secrets` first for writes and retain old keys for decryption.
+  Keep the singular `secret` as a fallback while legacy ciphertext still needs it.
 
-```ts
-import { sso } from "@better-auth/sso";
-import { scim } from "@better-auth/scim";
-import { passkey } from "@better-auth/passkey";
-import { apiKey } from "@better-auth/api-key";
-import { oauthProvider } from "@better-auth/oauth-provider";
-```
+## Hooks, fields, and client responses
 
-Redis-backed secondary storage is installed from `@better-auth/redis-storage`. Database adapters also have `@better-auth/*-adapter` packages; direct adapter imports paired with `better-auth/minimal` reduce the imported distribution.
+- Database after hooks run after commit. Additional writes that must commit atomically belong inside the main operation.
+  On adapters without transactions, after hooks run for retained writes even if the request fails from 1.7.8.
+- `databaseHooks` covers `user`, `session`, and `account`; a before hook can replace data, return `false` to cancel, or throw `APIError` for a specific failure.
+- Physical table and column mappings do not change API or hook field names. Additional-field defaults run in JavaScript and leave database columns optional.
+  Use `input: false` for fields clients should never set; use `inferAdditionalFields<typeof auth>()` for client inference.
+- Pass `returnHeaders: true` for `{ headers, response }`, or `asResponse: true` for a Fetch `Response`.
+- As of 1.7.21, a thrown `sendVerificationEmail` error is logged and sign-up succeeds.
+  Enforce sign-up rejection in `databaseHooks.user.create.before`.
+- Use `APIError.from` with `defineErrorCodes` entries to preserve machine-readable error codes.
+  Server-side error causes stay out of HTTP responses in 1.7.12.
 
-### Apply schema migrations before serving traffic
+## OAuth, OIDC, and MCP
 
-Important schema changes include:
+- Register `jwt()` and `oauthProvider({ loginPage, consentPage })` for the OAuth Provider.
+  It supports authorization-code, refresh-token, and client-credentials grants, dynamic registration, introspection, revocation, and remote JWT verification.
+- Mount authorization-server and OpenID discovery at the paths specified in the OAuth reference for the configured issuer.
+- Use `clientPrivileges` for client CRUD policy; `clientId` identifies the targeted existing client from 1.7.8.
+  Restricted fields use server-only `adminCreateOAuthClient` and `adminUpdateOAuthClient`.
+- Verify signed authorization queries with `verifyOAuthQueryParams` before rendering a custom consent page.
+  Resume tenant selection with `oauth2Continue({ postLogin: true })`; `isContinuation` can prevent repeated organization selection.
+- Request an allowed `resource` for a JWT access token and verify its issuer, audience, and scopes with `verifyAccessToken`.
+  With `disableJwtPlugin: true`, access tokens are opaque and use introspection.
+- Routes protected by `requireMcpAuth` require OAuth access tokens from 1.7.12; session JWTs fail even with matching issuer and audience.
+- For custom DPoP endpoints, use `requireActiveAccessToken` and `enforceDpopBinding` with the request and a shared replay store.
+  Multi-instance MCP handlers can use `dpop: { replayStore: createDpopReplayStore(internalAdapter) }`.
+- Include `WWW-Authenticate` in `Access-Control-Expose-Headers` if the CORS layer sets that header.
+- In 1.7.27, refresh tokens issued without `offline_access` stop working when their session expires or is deleted.
 
-- Replace organization member `teamId` with the `teamMembers` join table.
-- Rename API-key `userId` to `referenceId` and add `configId`.
-- Rename OIDC `redirectURLs` to `redirectUrls`.
-- Migrate legacy OAuth-provider tables, secrets, and token values before switching providers.
-- Generate tables for Agent Auth, dynamic organization roles, activity tracking, persisted billing, and managed SCIM connections when enabled.
-- Rerun generation or migration after enabling database joins.
+## Organizations, SSO, and SCIM
 
-### Replace removed and renamed APIs
+- Migrate old `member.teamId` associations to `teamMembers` before dropping the column; members can belong to multiple teams.
+- Organization creation with session headers makes the caller the creator regardless of `body.userId`.
+  Omit those headers when trusted server code creates an organization for another user.
+- A function supplied as `organizationLimit(user)` returns true when creation should be blocked because the cap is reached.
+- Merge built-in role statements when extending permissions. Runtime roles require `dynamicAccessControl.enabled`, a server `ac`, and the `organizationRole` migration.
+- Install SSO from `@better-auth/sso`. Domain verification uses a TXT record at `_better-auth-token-<providerId>` and `/sso/verify-domain`.
+- SAML request correlation validates `InResponseTo` by default; `wantAssertionsSigned` requires signatures on the assertions themselves.
+- Register `scim()` from `@better-auth/scim` for provisioning; `managedConnections` supports runtime tenant connections and server-only credential management.
+- In 1.7.21, SCIM can start on adapters without native transactions, but `/scim/v2` returns 501 there; provisioning needs native transactions.
 
-```ts
-await authClient.requestPasswordReset({ email }); // not forgotPassword
-await auth.api.accountInfo({ query });             // GET/query, not POST/body
-```
+## Framework and runtime integration
 
-Use `createAdapterFactory` instead of `createAdapter`, `afterEmailVerification` instead of `onEmailVerification`, and `permissions` instead of the organization model's `permission` field. See the migration reference for removed endpoints, types, exports, callbacks, and adapter-test imports.
+- In Express 5, mount `app.all("/api/auth/{*any}", toNodeHandler(auth))` before `express.json()`.
+- SvelteKit requires explicit `building` and `getRequestEvent`; put `sveltekitCookies(getRequestEvent)` last in the plugins.
+- TanStack Start with Solid imports cookies from `better-auth/tanstack-start/solid` and registers the helper last.
+- For Expo session polling, run `npx expo install expo-network`; native protected fetches must pass the stored cookie explicitly.
+- Electron uses the system browser through `requestAuth()`; preserve the callback's PKCE and state fields and match desktop/web plugin configuration.
+- Cloudflare Workers need AsyncLocalStorage: use `nodejs_compat` with compatibility date `2024-09-23` or later, or `nodejs_als` for AsyncLocalStorage alone.
+- Next.js optimistic cookie checks need custom `cookieName` and `cookiePrefix`; validate sessions inside protected pages and actions with `auth.api.getSession`.
 
-### Treat post-transaction hooks correctly
+## Identity plugins and Agent Auth
 
-Database `create.after`, `update.after`, and `delete.after` hooks run after commit. Put atomic follow-up writes in the adapter operation or transaction, not in an `after` hook.
+- For passkey-first onboarding, set `registration.requireSession` to `false`.
+  In `registration.resolveUser`, validate the onboarding context, create or load the user, and return `id` and `name`.
+  Pass the same opaque `context` to `addPasskey` during verification.
+- Two-factor passwordless enrollment uses `allowPasswordless: true`; server-side 2FA continuation needs the sign-in response cookies.
+- API key named configurations use `configId`; administering organization-owned keys requires organization membership and the appropriate `apiKey` permission.
+  Key `expiresIn` uses seconds, default expiration uses milliseconds, and minimum/maximum expiration use days.
+- Install `@better-auth/agent-auth`, register `agentAuth()`, and migrate its host, agent, grant, and approval tables.
+  Agent modes are immutable; claiming an autonomous agent is terminal and continuing requires a new delegated agent.
+- Sign fresh Agent JWTs per request. A custom capability location is an audience only for a token naming that single capability.
+- Share replay and JWKS caches through secondary storage across replicas.
+  In custom routes, use the returned `agent`, `host`, and linked `user` to enforce the route's capability requirements before acting.
+- The Agent Auth reference covers approval polling, constrained grants, async and streaming execution, `@auth/agent`, and `auth-agent`.
 
-## Sessions and security
+## Payments, testing, and observability
 
-### Database-free auth is explicit through omission
-
-Omitting `database` enables stateless session management. Account data can be kept in a signed cookie, and token/account endpoints remain available:
-
-```ts
-const auth = betterAuth({
-  socialProviders: { google: { clientId, clientSecret } },
-  account: { storeAccountCookie: true },
-});
-```
-
-When secondary storage is configured, sessions move there by default. Opt into database persistence with `storeSessionInDatabase`; use `preserveSessionInDatabase` to retain rows after revocation.
-
-### Do not extend freshness by refreshing
-
-Session `freshAge` is measured from `createdAt`, not `updatedAt`. Refreshing cannot keep a session fresh indefinitely. Stateless cookie-cache `maxAge` is bounded by session `expiresIn`.
-
-### Rotate secrets without invalidating all data
-
-Put the newest key first and retain older keys for decryption:
-
-```ts
-secrets: [
-  { version: 2, value: process.env.AUTH_SECRET_V2! },
-  { version: 1, value: process.env.AUTH_SECRET_V1! },
-]
-```
-
-### Separate CSRF and origin decisions
-
-CSRF and origin validation are independent controls. `disableCSRFCheck` disables only CSRF defense; `disableOriginCheck` also disables callback/redirect validation and retains broader legacy disabling behavior. Never trust forwarded host/protocol headers unless a front proxy strips attacker-supplied values.
-
-### Encrypt provider tokens when required
-
-Provider access and refresh tokens are plain by default. Prefer the built-in option:
-
-```ts
-account: { encryptOAuthTokens: true }
-```
-
-## OAuth, OIDC, SSO, and SCIM
-
-### Build new authorization servers with OAuth Provider
-
-`@better-auth/oauth-provider` implements OAuth 2.1 and OIDC authorization-code, refresh-token, and client-credentials flows, plus discovery, dynamic registration, consent, introspection, revocation, JWT/JWKS, PKCE policy, and rate limits.
-
-```ts
-plugins: [
-  jwt(),
-  oauthProvider({ loginPage: "/sign-in", consentPage: "/consent" }),
-]
-```
-
-Mount both well-known metadata handlers at the issuer. A separate API also needs protected-resource metadata and should validate access tokens with `verifyAccessToken`, a resource client, or introspection for opaque tokens. Missing scopes return an RFC 6750 `insufficient_scope` challenge that clients can use for escalation.
-
-### Retire the legacy MCP authorization server
-
-Move authorization-server duties from the legacy built-in MCP plugin to `@better-auth/oauth-provider`. Separate MCP resource servers can verify tokens with `createMcpAuthClient`.
-
-### Harden SSO and provisioning
-
-- Allowlist the OIDC discovery URL and every resolved endpoint.
-- Keep SAML assertion replay protection and response-correlation validation enabled.
-- Require assertion signatures and metadata enforcement where the deployment policy calls for them.
-- Export all five SCIM methods: `GET`, `POST`, `PUT`, `PATCH`, and `DELETE`.
-- Authorize SCIM token issuance and choose hashed, encrypted, or custom token storage.
-- Treat managed SCIM connection and credential methods as trusted server-only administration.
-
-## Hooks and background work
-
-### Use unified middleware
-
-```ts
-hooks: {
-  before: createAuthMiddleware(async (ctx) => inspect(ctx.path)),
-  after: createAuthMiddleware(async (ctx) => inspect(ctx.context.returned)),
-}
-```
-
-Plugin hooks remain matcher/handler entries. A plugin `init()` receives the live mutable auth context and may return context keys for other plugins.
-
-### Choose fire-and-forget versus required completion
-
-`runInBackground()` schedules work after the response. `runInBackgroundOrAwait()` uses the configured background handler, but awaits when none exists. Connect serverless lifetime primitives through `advanced.backgroundTasks.handler`; expect eventual consistency when database writes are deferred.
-
-## Framework integration checks
-
-- Mount Express auth routes before `express.json()`; Express 5 needs a named wildcard.
-- Put `nextCookies()` last when Server Actions call `auth.api` directly, and validate full sessions for protected Next.js routes.
-- Keep Electron auth state and cookies in the main process and align protocol, callback path, client ID, and trusted origin across server, web, and desktop clients.
-- Pair Expo server/client plugins with secure storage; send `getCookie()` manually for non-client requests.
-- Enable Workers AsyncLocalStorage compatibility before constructing auth.
-- Follow the custom `Set-Cookie` bridge for Waku Server Actions.
-
-## Agent Auth essentials
-
-Agent Auth separates persistent hosts from runtime agents. Each agent has an Ed25519 key, an immutable delegated/autonomous mode, scoped grants, and short-lived single-use Agent JWTs. Discovery starts at `/.well-known/agent-configuration`; unsupported major protocol versions must stop the client.
-
-Use `@better-auth/agent-auth` for registration, approval, grant enforcement, and execution. Run its migration, keep automatic default grants low-risk, use durable secondary storage for replay/JWKS caches in multi-instance deployments, and require fresh sessions or WebAuthn proof of presence for sensitive approvals.
-
-## Adapter and plugin reminders
-
-- `advanced.database.generateId` may delegate selected models to the database by returning `false` or `undefined`.
-- Raw SQLite, MySQL, and PostgreSQL database instances support native adapter transactions.
-- Adapter predicates support per-clause `mode: "insensitive"`.
-- Custom session fields are recomputed on every fetch and bypass cookie/secondary caches.
-- Passkey registration can run without a session only when the supplied context is securely validated.
-- API-key validation consumes limits and budgets; avoid verifying twice before `getSession`.
-- Defining custom admin/user roles replaces built-in grants unless their statements are merged.
-- Payment plugins differ sharply in owner/reference semantics, persistence, cancellation, and entitlement lookup; load the payment reference before implementation.
+- Stripe organization seat billing uses `organization.enabled` and plan `seatPriceId`; membership changes sync seat quantity with the organization plugin registered.
+  Check membership and billing permissions in `subscription.authorizeReference`, including subscription listing.
+- For an active Stripe subscription upgrade, pass its current Stripe `subscriptionId`; keep `referenceId` non-unique to allow resubscription after cancellation.
+- Autumn checks entitlements on the server with `auth.api.check` and meters successful operations with `auth.api.track`.
+  The payments reference preserves each provider's customer identity, checkout, webhook, and access-check contracts.
+- Register `testUtils` and access `(await auth.$context).test` for factories and authenticated requests.
+  OTP capture keeps a copy and still calls the delivery callback.
+- OpenTelemetry endpoint, database, and hook spans are experimental and use the `better-auth` tracer.
+  Register a tracer provider at startup; library telemetry is separately off by default and uses `telemetry.enabled` to opt in.

@@ -1,76 +1,83 @@
 # Policies, Security, and Capabilities
 
-Use this reference for backend TLS validation, Gateway certificates,
-authentication, backend traffic policy, session persistence, and feature
-advertisement.
+## Configure TLS from Gateways to backends
 
-## BackendTLSPolicy
+### BackendTLSPolicy availability and identity validation
 
-### Subject alternative names are Extended
+`BackendTLSPolicy` is generally available in the Standard channel for TLS
+from the Gateway to backends (1.4.0).
 
-`BackendTLSPolicy.subjectAltNames` moved from Core to Extended in 1.3.0.
-Support for the field is optional even when an implementation supports the
-policy. Target references also receive CEL validation.
+Support for `subjectAltNames` moved from Core to Extended in 1.3.0; verify
+controller support before relying on this field for backend certificate
+validation. When `BackendTLSPolicy` specifies `subjectAltNames`, validation
+of those names takes precedence over hostname validation (1.4.0).
 
-Check the implementation's advertised or documented support before generating
-SAN-dependent policy. Do not infer support solely from the presence of the
-CRD.
+`BackendTLSPolicy` subject alternative names and TLS options are in the
+Standard channel, as is `TLSRouteMixedMode`
+(`2026-10-kubernetes-sigs-gateway-api-release-notes`).
 
-### The policy is Standard
+Additional route types can use `BackendTLSPolicy` to configure TLS from the
+Gateway to the backend (1.6.0).
 
-`BackendTLSPolicy` graduated to the Standard channel in 1.4.0. Its status and
-conflict behavior were tightened:
+### References and certificate authorities
 
-- Reference resolution is reported with `ResolvedRefs`.
-- Invalid-policy behavior is standardized.
-- Target-reference conflict handling is standardized.
-- SAN validation takes precedence over Hostname validation.
+Check the policy's `ResolvedRefs` condition to see whether it could resolve
+its references (1.4.0).
 
-The resource's Standard status does not turn its Extended fields into Core
-features.
+`BackendTLSPolicy` accepts implementation-specific strings in
+`wellKnownCACertificates`; use a value supported by your controller (1.5.0).
 
-### Trust configuration can be implementation-specific
+The API raises the certificate authority reference limit from 8 to 16
+(1.6.0).
 
-`BackendTLSPolicy.validation.wellKnownCACertificates` can use
-implementation-specific values in addition to standardized choices (since
-1.5.0). Such values reduce portability; accept or emit one only when the
-target implementation defines its semantics.
+### Gateway-wide backend TLS and client certificates
 
-### More routes and CA references are supported
+Gateway-wide backend TLS configuration lives in `GatewayTLSConfig` under
+the Gateway's `spec.tls`; update code that constructs Gateways accordingly
+(1.4.0).
 
-`BackendTLSPolicy` can be combined with additional Route types in 1.6.0.
-The maximum number of certificate-authority references increased from 8 to
-16. Controllers and validation code should use the newer limit while still
-checking whether the selected Route type is supported.
+Use the Standard channel to select the client certificate a Gateway
+presents when originating TLS connections to backends. Check the Gateway's
+`ResolvedRefs` condition for invalid Gateway-level backend TLS configuration
+(1.5.0).
 
-## Gateway certificate features
+## Validate incoming client certificates
 
-Two certificate capabilities are Standard since 1.5.0:
+A Gateway can use the Standard channel to validate client certificates for
+incoming connections whose TLS terminates at the Gateway. Inspect listener
+conditions for the reason when the client certificate validation
+configuration is invalid (1.5.0).
 
-- Client-certificate validation for TLS terminated at a Gateway.
-- Selection of the Gateway client certificate used for TLS connections to
-  backends.
+## Use experimental shared trust bundles
 
-These cover different connection legs. A deployment that validates downstream
-clients and authenticates to an upstream backend needs both behaviors
-configured and supported.
+With `ClusterTrustBundle` feature support, reference a shared trust bundle
+through `caCertificateRefs` in `BackendTLSPolicy` or Gateway frontend TLS
+validation (`2026-10-kubernetes-sigs-gateway-api-release-notes`).
 
-## External authentication
+```yaml
+caCertificateRefs:
+  - group: certificates.k8s.io
+    kind: ClusterTrustBundle
+    name: edge-ca
+```
 
-HTTP external authentication is an Experimental HTTPRoute feature introduced
-in 1.4.0. It allows a Route to delegate authorization to an external service.
+## Configure experimental authorization and authentication
 
-Experimental authentication expanded to Gateway-level configuration in 1.5.0.
-Check whether the implementation supports route scope, Gateway scope, or both,
-and keep policy placement consistent with the desired enforcement boundary.
+`HTTPRoute` can delegate request authorization to an external service. The
+experimental configuration covers gRPC authorization services as well
+(1.4.0).
 
-## XBackendTrafficPolicy
+The Experimental channel adds Gateway-wide authentication alongside
+per-`HTTPRoute` authentication (1.5.0). See
+[listener filters](gateways-listeners-and-status.md) for experimental
+external authentication or payload processing before route selection.
 
-`XBackendTrafficPolicy` replaced `BackendLBPolicy` in 1.3.0. It combines the
-earlier session-persistence settings with Experimental retry budgets across
-all endpoints of a destination Service.
+## Configure experimental retry budgets
 
-Retry-budget fields are nested:
+An `XBackendTrafficPolicy` retry budget limits retries across all endpoints
+of a destination Service. Use `budget.percent` to cap retries relative to
+active requests and `budget.interval` to set the window for counting
+requests (1.3.0).
 
 ```yaml
 budget:
@@ -78,49 +85,56 @@ budget:
   interval: 10s
 ```
 
-Use `budget.percent` and `budget.interval`; the earlier flat names
-`budgetPercent` and `budgetInterval` are not the final API.
+## Migrate experimental backend session persistence
 
-As an Experimental `X` kind, this policy is Extended and has no conformance
-feature name. Its availability must be checked with the implementation rather
-than inferred from a conformance profile.
+### Earlier policy and field changes
 
-## Session persistence validation
+Move backend session persistence configuration from `BackendLBPolicy` to
+`XBackendTrafficPolicy` (1.3.0).
 
-A session-persistence `cookieConfig` is valid only when the associated
-persistence type is `Cookie` (since 1.5.0). Reject configurations that attach
-cookie settings to another persistence type.
+Session persistence permits `cookieConfig` only when `type` is `Cookie`
+(1.5.0). Remove `idleTimeout` from manifests using the experimental session
+persistence API (1.6.0).
 
-The `idleTimeout` field was removed from the Experimental SessionPersistence
-API in 1.6.0. Remove it from manifests and generators instead of treating it
-as an ignored hint.
+### EndpointSelector persistence
 
-## Supported-feature reporting
+The following migration is from
+`2026-10-kubernetes-sigs-gateway-api-release-notes` and is Experimental:
 
-`GatewayClass.status.supportedFeatures` is a Standard capability-reporting API
-since 1.4.0.
+- Move route-inline or `BackendTrafficPolicy` session persistence to an
+  `XBackend` of type `EndpointSelector`.
+- Rename `cookieConfig` to `cookie`.
+- Move `sessionName` to `cookie.name` (optional, Extended) or `header.name`
+  (required for header persistence, Core).
+- Cookies default to `Path=/`. Set `cookie.path` (Extended) to retain a
+  route-specific path.
 
-Percentage request mirroring is a Standard-channel Extended feature introduced
-in 1.3.0. Implementations advertise HTTPRoute support with
-`HTTPRouteRequestPercentageMirror`. Because Extended support is optional,
-feature status should be checked before deploying percentage mirrors.
+```yaml
+type: Cookie
+cookie:
+  name: orders-session
+  path: /orders
+```
 
-Not every Experimental Extended resource has a conformance feature name.
-`XListenerSet` and `XBackendTrafficPolicy`, for example, require a direct
-implementation support check.
+## Configure experimental XBackend destinations
 
-The Experimental `Mesh` resource from 1.4.0 reports mesh-supported features
-separately, allowing mesh capabilities to be exposed independently of Gateway
-capabilities.
+### Select endpoints
 
-## Policy evaluation checklist
+Use the `EndpointSelector` backend type to route to in-cluster Pods
+selected by label. The API validates label keys in
+`endpointSelector.matchLabels`
+(`2026-10-kubernetes-sigs-gateway-api-release-notes`).
 
-1. Resolve target references and emit `ResolvedRefs` correctly.
-2. Apply SAN precedence and distinguish Extended fields from Core support.
-3. Restrict implementation-specific CA values to their defining controller.
-4. Check Route-type policy support and the 16-reference CA limit.
-5. Verify both frontend and backend certificate capabilities for mutual TLS.
-6. Place authentication at the supported and intended enforcement scope.
-7. Validate session-persistence type relationships and remove `idleTimeout`.
-8. Consult feature status, conformance names, and implementation documentation
-   as appropriate for each capability.
+```yaml
+endpointSelector:
+  matchLabels:
+    app: orders
+```
+
+### Migrate ports and choose protocols
+
+For `XBackend`, rename `spec.port.port` to `spec.port.number`, remove
+`spec.port.name`, and omit `backendRef.port` on references to an `XBackend`.
+Use `WSS` for WebSockets over TLS. Protocol validation requires TLS for
+`HTTP2` and requires TLS to be disabled for `H2C`
+(`2026-10-kubernetes-sigs-gateway-api-release-notes`).

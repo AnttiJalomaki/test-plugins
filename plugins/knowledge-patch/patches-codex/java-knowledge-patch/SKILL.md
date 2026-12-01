@@ -1,7 +1,7 @@
 ---
 name: java-knowledge-patch
 description: Java
-version: "26"
+version: "27.0.1.1"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,173 +10,174 @@ metadata:
 
 # Java Knowledge Patch
 
-Use this skill when upgrading a JDK, reviewing Java launch configuration,
-adopting recently finalized or preview APIs, or diagnosing runtime behavior
-that changed across current JDK releases.
-
-## Working method
-
-1. Identify the exact JDK used to compile, test, package, and run the
-   application; these can differ in CI and production.
-2. Audit launch arguments, service definitions, container entrypoints, IDE
-   settings, build plugins, and native-image or custom-runtime pipelines.
-3. Separate permanent APIs from preview, incubating, and experimental
-   features. Apply the flags required by the selected JDK, then recompile.
-4. Check removed APIs and tools before debugging secondary linkage, startup,
-   monitoring, certificate, or provider failures.
-5. Validate runtime and security changes under the deployment's real class
-   path, module path, collector, trust store, network policy, and native
-   libraries.
+Load this skill when updating Java applications, launch configurations, build
+scripts, runtime images, monitoring, or security configuration. It covers
+compatibility changes and the language, API, runtime, and security features
+described in the references below.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Migration, removals, and deprecations](references/migration-removals.md) | Removed APIs, tools, launcher flags, VM options, platform support, and migration checks |
-| [Language, APIs, and concurrency](references/language-apis.md) | Module imports, preview discipline, finalized APIs, compact source files, stable values, and HTTP/3 |
-| [Runtime, GC, AOT, and diagnostics](references/runtime-performance.md) | Collector changes, object headers, virtual threads, AOT caches, JFR, and runtime images |
-| [Security and cryptography](references/security-cryptography.md) | Security Manager, native access, final fields, KDF, ML-KEM, ML-DSA, PEM, trust roots, and providers |
+| [Language, APIs, and Concurrency](references/language-apis.md) | Compact source files, module imports, lazy constants, HTTP/3, datagram sockets, thread cancellation |
+| [Migration, Removals, and Deprecations](references/migration-removals.md) | Launcher and VM options, desktop and platform support, locales, removed tools and APIs, JMX compatibility |
+| [Runtime, GC, AOT, and Diagnostics](references/runtime-performance.md) | Runtime linking, memory-access warnings, final-field mutation, Shenandoah, AOT caches, Flight Recorder, performance monitoring, Graal JIT removal |
+| [Security and Cryptography](references/security-cryptography.md) | JNDI, PEM, trust-store roots, key factories, algorithm requirements, Kerberos transited-field checks |
 
-## Breaking changes: start here
+## Removals and migration
 
-### Removed launcher and VM surfaces
+### Thread cancellation
 
-- Remove `-t`, `-tm`, `-Xfuture`, `-checksource`, `-cs`, and
-  `-noasyncgc`; the `java` launcher no longer accepts them.
-- Replace old aliases such as `-verbosegc`, `-noclassgc`, `-verify`,
-  `-verifyremote`, `-ss`, `-ms`, and `-mx` with current long-form VM
-  options or unified logging.
-- Remove tuning assumptions around `Xmaxjitcodesize`,
-  `AlwaysActAsServerClassMachine`, `NeverActAsServerClassMachine`,
-  `AggressiveHeap`, and `MaxRAM`; they are removal targets.
+JDK 26 removes `Thread.stop()`. Calls fail to compile against JDK 26, and older
+bytecode can throw `NoSuchMethodError`. Use interruption or another cooperative
+cancellation mechanism.
 
-### Removed APIs and tools
+### Datagram socket construction
 
-- The Applet APIs and `javax.swing.JApplet` are gone. Old bytecode can fail
-  to link as well as old source failing to compile.
-- `Thread.stop()` is gone; use interruption or another cooperative
-  cancellation protocol. Existing bytecode may throw `NoSuchMethodError`.
-- `jrunscript` is gone, and `jstatd`, `jdk.jsobject`, `ZipError`, legacy
-  locking modes, and `jhsdb debugd` are on a removal path.
-- `java.net.Socket` constructors cannot create datagram sockets. Use
-  `DatagramSocket` or `DatagramChannel`.
+JDK 25 removes the ability to create datagram sockets through `java.net.Socket`
+constructors. Use `DatagramSocket` or `DatagramChannel`.
 
-### Disabled and restricted behavior
+### Removed launch options
 
-- Enabling the Security Manager is an error. Treat its remaining APIs only
-  as temporary migration aids.
-- JNI and restricted Foreign Function and Memory use warn without an explicit
-  native-access grant. Resolve the warnings before enforcement becomes
-  deny-by-default.
-- Deep-reflection writes to `final` fields warn. Grant mutation narrowly with
-  `--enable-final-field-mutation`, control violations with
-  `--illegal-final-field-mutation`, and migrate frameworks toward supported
-  construction or serialization.
+Remove `-t`, `-tm`, `-Xfuture`, `-checksource`, `-cs`, and `-noasyncgc` from launch
+configurations when upgrading to JDK 24.
 
-### Platform and observability removals
+### JNDI remote loading
 
-- Do not assume a 32-bit x86 JDK. The Windows port was removed first; the
-  remaining x86 port and the bundled experimental Graal JIT were subsequently
-  removed.
-- Old JMX system properties, PerfData sampling, and private
-  `sun.rt._sync*` counters are gone. Move agents to supported JFR, JMX, or
-  serviceability APIs.
-- Linux GTK 2 support, legacy short-zone-ID interpretation, JNDI compatibility
-  hooks, remote code downloading, and old JMX serialization compatibility
-  have been removed.
+JNDI remote code downloading is permanently disabled in JDK 24.
+The `javax.naming.Context.APPLET` constant and the
+`java.naming.rmi.security.manager` environment property are removed.
 
-See [Migration, removals, and deprecations](references/migration-removals.md)
-for exact names and a systematic audit checklist.
+### Scripts and JMX descriptors
 
-## Preview and finalization rules
+JDK 26 removes `jrunscript`. Replace invocations in build and deployment scripts
+before upgrading.
 
-- Compile and run preview-dependent code with `--enable-preview`; preview
-  class files must be recompiled for each JDK release.
-- Module imports, compact source files and instance `main` methods, flexible
-  constructor bodies, scoped values, and the KDF API are permanent. Remove
-  preview flags only when no remaining preview feature requires them.
-- Primitive patterns, structured concurrency, lazy constants, and PEM
-  encodings still use preview forms; the Vector API remains incubating.
-- The Class-File API and Stream Gatherers are final and need no preview flag.
+JDK 26 removes XML interchange through JMX `DescriptorSupport`.
+Update code that reads or writes descriptors as XML.
 
-### Module imports
+### Performance monitoring
 
-Module imports do not import subpackages or change module readability. A
-type-import-on-demand declaration wins over a module import when both expose
-the same simple name. Do not generalize the broad reach of
-`import module java.se;` to arbitrary modules.
+JDK 25 removes PerfData sampling and the `sun.rt._sync*` performance counters.
+Move monitoring that relies on them to supported JFR, JMX, or serviceability APIs.
+
+### Trust-store changes
+
+In JDK 25, the default trust store no longer includes the Baltimore CyberTrust
+root or two Camerfirma roots. Check certificate chains that relied on them
+when upgrading.
+
+JDK 26 removes four AffirmTrust roots and the legacy JCE code-signing root from
+the default trust store. Check certificate chains that relied on these roots.
+
+### Cryptographic providers
+
+JDK 25 removes the SunPKCS11 provider's PBE-related `SecretKeyFactory`
+implementations. Review explicit provider selections for password-based key
+factories.
+
+JDK 26 drops older algorithm support requirements for `DESede` and `PKCS1Padding`
+and adds requirements for `PBES2`. Check that your providers supply the
+transformations your application uses.
+
+## Deprecations and runtime warnings
+
+### Launcher aliases
+
+JDK 24 deprecates `-verbosegc`, `-noclassgc`, `-verify`, `-verifyremote`, `-ss`,
+`-ms`, and `-mx` for removal.
+
+### VM options
+
+JDK 26 deprecates `Xmaxjitcodesize`, `AlwaysActAsServerClassMachine`,
+`NeverActAsServerClassMachine`, `AggressiveHeap`, and `MaxRAM` for removal.
+Review configurations that set these options.
+
+In JDK 25, the explicit `UseCompressedClassPointers` VM option is deprecated
+for removal. Let the VM choose whether to use compressed class pointers.
+
+### Unsafe memory access
+
+By default, JDK 24 emits a runtime warning on the first use of the terminally
+deprecated memory-access methods in `sun.misc.Unsafe`.
+
+### Reflective final-field mutation
+
+JDK 26 warns when deep reflection mutates a `final` field.
+Use `--enable-final-field-mutation` to grant mutation permission and
+`--illegal-final-field-mutation` to control how the runtime handles mutations
+made without that permission.
+
+## Language and API use
 
 ### Compact source files
 
-`IO` is in `java.lang`, but its static methods are not implicitly imported.
-Qualify calls such as `IO.println(...)` or add an explicit static import.
-Its streams are `System.in` and `System.out`, not `java.io.Console`.
+JDK 25 places `IO` in `java.lang`. Call `IO.println(...)` in a compact source
+file, or use a static import to call `println(...)` directly.
 
-See [Language, APIs, and concurrency](references/language-apis.md) for code
-examples, feature states, and migration details.
+```java
+void main() {
+    IO.println("Hello, world!");
+}
+```
 
-## Runtime quick reference
+`IO` reads from `System.in` and writes to `System.out`. It works with redirected
+standard streams and in processes without an attached console.
 
-### Garbage collectors and headers
+### Preview lazy constants
 
-- ZGC is generational-only; configurations selecting non-generational ZGC
-  must be revised.
-- Generational Shenandoah and compact object headers progressed from
-  experimental modes to product features. Current startup configuration does
-  not need `-XX:+UnlockExperimentalVMOptions` solely for either feature.
-- When testing the earlier experimental compact-header form, unlock
-  experimental options and enable `UseCompactObjectHeaders` explicitly.
+In JDK 26, the second preview of stable values revises the API around
+`LazyConstant`. Update code using the JDK 25 preview and compile and run it
+with `--enable-preview` on JDK 26.
 
-### Virtual threads
+### HTTP/3
 
-Virtual threads blocked in most `synchronized` constructs can unmount from
-their carrier. Reassess workarounds built around the former common pinning
-behavior, while still measuring the application's actual blocking paths.
+`java.net.http.HttpClient` supports HTTP/3 as a permanent API feature in JDK 26.
+Keep fallback available where appropriate because HTTP/3 selection depends on
+server support, network reachability, TLS and QUIC configuration, and client policy.
+
+### Preview PEM API
+
+The JDK 25 preview PEM API handles certificate revocation lists as well as keys
+and certificates. It supports both encoding to PEM and decoding from it.
+
+## Runtime images, caches, and diagnostics
+
+### Runtime linking
+
+JDK 24 adds support for using `jlink` to create a custom runtime image without
+the JDK's JMOD files.
+
+### Generational Shenandoah
+
+Generational Shenandoah is a product feature in JDK 25. Launch configurations
+that used `-XX:+UnlockExperimentalVMOptions` solely to enable it can drop that flag.
 
 ### AOT caches
 
-- A training run can record loaded and linked classes for a later startup
-  cache; the workflow also supports reuse of method profiles.
-- A cache is coupled to its application and runtime inputs. Rebuild it when
-  the application, class path, module path, or JDK changes.
-- Cached objects can be stored in a collector-neutral representation, so the
-  object cache is no longer tied to one garbage collector.
+Rebuild the AOT cache when the application, class path, module path, or JDK
+changes. The cache is tied to the inputs used to create it.
 
-### Diagnostics
+JDK 26 lets applications use ahead-of-time object caches with any garbage
+collector, including ZGC.
 
-Experimental JFR facilities include Linux CPU-time profiling, cooperative
-stack sampling, and method timing and tracing. Method tracing instruments
-code, so restrict it to the methods needed for the diagnostic session.
+### Flight Recorder
 
-See [Runtime, GC, AOT, and diagnostics](references/runtime-performance.md)
-for configuration and deployment implications.
+JDK 25 adds experimental CPU-time profiling on Linux.
+Flight Recorder can also instrument selected methods to measure execution
+times or trace individual invocations.
 
-## Security and cryptography quick reference
+## Kerberos cross-realm validation
 
-- Standard facilities cover KDFs, ML-KEM key encapsulation, ML-DSA
-  signatures, and PEM encoding/decoding of keys, certificates, and revocation
-  lists. Check whether the selected API form is permanent or preview.
-- Do not assume old roots remain in the default trust store. Test real
-  certificate chains after a JDK update.
-- Do not infer provider support from older platform requirements. Audit
-  SunPKCS11 PBE assumptions and verify PBES2 capabilities explicitly.
-- Treat the first warning from terminally deprecated `sun.misc.Unsafe`
-  memory-access methods as a dependency migration signal.
+JDK 27.0.1.1 validates the transited field of cross-realm Kerberos service tickets
+that lack the `TRANSIT_POLICY_CHECKED` flag. It uses explicit paths from
+`[capaths]` in `krb5.conf` when configured and falls back to the realm-name
+hierarchy otherwise.
 
-See [Security and cryptography](references/security-cryptography.md) for the
-specific root and provider changes and the native/reflection migration knobs.
+After assessing the security implications, you can disable the check by setting
+the `sun.security.krb5.acceptor.checkTransitedPolicy` security property to `false`.
+The JVM system property of the same name takes precedence over the security property.
 
-## Upgrade verification checklist
-
-- Search every launch surface for removed and deprecated flags.
-- Compile without stale preview flags, then add back only those required by
-  features that remain preview.
-- Run linkage tests for removed Applet and thread-stopping APIs.
-- Exercise custom runtime images, native libraries, agents, and monitoring
-  integrations.
-- Recreate AOT caches using the deployed application and runtime inputs.
-- Test collectors, compact headers, and virtual-thread workloads under load.
-- Validate QUIC over UDP, proxy and firewall behavior, HTTP fallback,
-  certificates, and telemetry before enabling HTTP/3.
-- Validate trust chains and cryptographic provider algorithms in the target
-  runtime rather than relying on prior defaults.
+```text
+-Dsun.security.krb5.acceptor.checkTransitedPolicy=false
+```

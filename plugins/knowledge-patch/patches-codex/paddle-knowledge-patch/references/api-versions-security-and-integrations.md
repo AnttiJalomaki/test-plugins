@@ -1,19 +1,14 @@
 # API Versions, Security, and Integrations
 
-## Sequential API versions and account defaults
+## API version selection
 
-Paddle increments its sequential API version only for breaking changes. The
-current version is `1`; older versions are not automatically upgraded and are
-not currently deprecated.
+### Account default and upgrades
 
-New accounts default to the latest version. Requests without an explicit
-version use the account default.
+New accounts default to the latest API version at signup, currently `1`. Existing accounts keep their default when a breaking change introduces a new version and can opt in to an upgrade in the dashboard.
 
-## Per-request version selection
+### Per-request version pinning
 
-The `Paddle-Version` header overrides the account default. It may select a
-later version for testing before the account default changes, but it cannot
-select a version earlier than the default.
+Requests without a `Paddle-Version` header use the account default. The default is the earliest version the account can request, so the header can pin that version or test a later available version before upgrading.
 
 ```sh
 curl https://api.paddle.com/event-types \
@@ -21,41 +16,44 @@ curl https://api.paddle.com/event-types \
   -H "Paddle-Version: 1"
 ```
 
-## Notification destination versions
+### Webhook destination versions
 
-Webhook notification destinations do not use the account default. Choose the
-API version when creating each destination.
+Set the API version when creating a notification destination. Webhook payloads follow that destination's version independently of the account default.
 
-## OAuth apps and remote MCP authentication
+## Apps and API keys
 
-Apps can connect to Paddle with OAuth instead of API keys. Merchants can manage
-connected third-party apps in the dashboard.
+### OAuth apps
 
-The hosted Paddle MCP server uses browser-based OAuth for live accounts but
-continues to require an API key for sandbox. Its remote codemode interface
-exposes the API through three tools.
+Third-party apps can connect to an account through OAuth. Manage authorized apps from the dashboard's Apps page.
 
-## API key controls and automatic rotation
+### API key lifecycle
 
-Enhanced API keys use a standardized format and support permissions, expiry
-dates, and usage tracking. Paddle can detect exposed keys in public GitHub
-repositories and alert or disable them.
+API keys use a standardized format and support permissions, expiry dates, and usage tracking. Keys exposed in public repositories can trigger alerts or be disabled automatically.
 
-An AWS Secrets Manager integration can rotate keys on a schedule without
-downtime.
+### Scheduled API key rotation
 
-## Paddle UI
+Use the Secrets Manager integration to rotate API keys on a schedule without interrupting service.
 
-Paddle UI provides customizable React components for checkout, pricing, and
-subscription management. It is based on shadcn/ui and installed with the
-shadcn CLI.
+### API key inspection and rotation
 
-## External purchase flows for iOS
+Use the API to list and check account API keys and rotate a key's secret directly from your own tooling.
 
-An iOS app can direct users to an external hosted checkout or to a web checkout
-deployed to Vercel, with RevenueCat used for fulfillment.
+(2026-11-paddle-release-notes)
 
-## Paddle Classic migration
+## Integration tools and account settings
 
-The dashboard can map a Paddle Classic catalog and migrate its subscription
-data into Paddle Billing.
+### Remote MCP server authentication
+
+The account MCP server is hosted and exposes the full API through three tools. Authorize the live server with browser-based OAuth and authenticate to the sandbox server with an API key.
+
+### Integration CLI
+
+Use the CLI to work with integrations from the terminal, in scripts and CI/CD pipelines, or through AI agents.
+
+(2026-10-paddle-release-notes)
+
+### Account settings API
+
+Read and update account settings through the API or an AI agent. Configurable settings include the default payment link, payment methods, and tax settings.
+
+(2026-10-paddle-release-notes)

@@ -1,242 +1,296 @@
 # Language and Runtime
 
-## Write strict and parallel comprehensions
+## Handling compiler warnings
 
-### Strict generators
+### Bare catch warnings
 
-Since 28.0, use `<:-` for strict list and map generators and `<:=` for strict
-binary generators. A value that does not match the generator pattern raises
-instead of being silently skipped:
+*OTP 28.*
 
-```erlang
-[X || {ok, X} <:- [{ok, 1}, error, {ok, 3}]].
-%% ** exception error: no match of right hand side value error
-```
+Enable `warn_deprecated_catch` in project compiler options or with `-compile(warn_deprecated_catch).` to flag `catch Expr`. Suppress a project-wide warning in an individual module with `-compile(nowarn_deprecated_catch).`
 
-The existing generator operators remain relaxed.
+*OTP 29.0.*
 
-### Zip generators
+The compiler now warns by default on `catch Expr`.
 
-Join generators with `&&` to consume them in parallel rather than forming a
-Cartesian product:
+### Opt-in warning for eager Boolean operators
 
-```erlang
-[{X, Y} || X <- [1, 2] && Y <- [a, b]].
-%% [{1,a},{2,b}]
-```
+*OTP 29.0.*
 
-Any number of list, binary, or map generators can be zipped and mixed with
-other generators and filters.
+Compile with `warn_obsolete_bool_op` to flag uses of `and` and `or`.
 
-### Assignment qualifiers
+### Warning for variables bound in subexpressions
 
-Since 29.0, using a match as a comprehension qualifier is a compile error by
-default instead of compiling and later failing as a non-boolean filter. Enable
-the experimental feature with `-feature(compr_assign, enable).` or
-`erl -enable-feature compr_assign`. Then `P = E` behaves like the strict
-generator `P <-:- [E]`:
+*OTP 29.0.*
 
-```erlang
--feature(compr_assign, enable).
-hashes(Items) ->
-    [H || Item <- Items, H = erlang:phash2(Item), H rem 10 =:= 0].
-```
+The compiler warns when a variable bound inside a subexpression is used later, such as when a variable bound in a function argument is referenced in a `case` branch. Move the binding to its own expression or suppress the warning with `nowarn_export_var_subexpr`.
 
-### Multiple emitted values
+### Warning for patterns that unify constructors
 
-Since 29.0, a comprehension may emit multiple comma-separated values for each
-iteration:
+*OTP 29.0.*
 
-```erlang
-[I, -I || I <- lists:seq(1, 3)].
-%% [1,-1,2,-2,3,-3]
-```
+The compiler warns on patterns such as `m({a, B} = {X, Y})`. Move the aliases into the fields as `m({a = X, B = Y})` or use `nowarn_match_alias_pats` to suppress the warning.
 
-## Use new expression and guard forms
+### Unsafe function diagnostics
 
-### Left-associative calls
+*OTP 29.0.*
 
-Since 29.0, function application is left associative. `f(X)(Y)` is accepted
-and means `(f(X))(Y)`.
+The `-unsafe` attribute marks functions as unsafe, and the compiler warns by default about calls to OTP functions classified as always unsafe. Enable `warn_possibly_unsafe_function` to also flag calls that are safe only under certain conditions, such as `list_to_atom/1`.
 
-### Bounded integer checks
+### Tuple-record usage diagnostics
 
-Since 29.0, `is_integer(Term, LowerBound, UpperBound)` returns true only when
-all three arguments are integers and
-`LowerBound =< Term =< UpperBound`. Prefer it to range guards that can
-accidentally accept floats:
+*OTP 29.0.6.*
 
-```erlang
-is_digit(C) -> is_integer(C, $0, $9).
-```
+`record_info/2` now counts as use of a tuple record for unused-record warnings.
 
-### Based floating-point literals
+## Working with types and experimental native records
 
-Since 28.0, floating-point literals support bases other than ten, including a
-based exponent introduced by a second `#`:
+### Nominal types and structural specifications
 
-```erlang
-2#0.011.       %% 0.375
-16#0.011#e5.  %% 4352.0
-```
+*OTP 28.*
 
-This syntax can preserve an exact non-decimal or bit-level representation, as
-in `2#0.10101#e8`.
-
-## Represent domain types
-
-### Nominal Dialyzer types
-
-Since 28.0, declare types with `-nominal` when identical representations must
-remain distinct:
+Dialyzer distinguishes separate `-nominal` declarations with identical representations. A nominal type can also satisfy a compatible non-opaque structural specification, such as `integer()` for a nominal type declared over `integer()`.
 
 ```erlang
 -nominal meter() :: integer().
 -nominal foot() :: integer().
+
+-spec to_meter(integer()) -> meter().
+to_meter(X) -> X.
+
+-spec as_integer() -> integer().
+as_integer() -> to_meter(24).
+
+-spec as_feet() -> foot().
+as_feet() -> to_meter(24). % Dialyzer reports incompatible return types.
 ```
 
-`meter()` and `foot()` are incompatible in input and output specifications. A
-nominal type is still compatible with a non-opaque, non-nominal type of the
-same structure, such as `integer()`.
+### Experimental native record construction and visibility
 
-### Experimental native records
+*OTP 29.0.*
 
-OTP 29.0 introduces experimental native records as runtime types rather than
-tagged tuples:
+Declare a native record with `-record #name{...}.` and use the usual record syntax to construct, update, and access it. In another module, `#geom:point{}` can match a private record by name, and `-export_record([point]).` in `geom` allows other modules to construct it and match its fields.
 
 ```erlang
--record #vec{x = 0.0, y = 0.0}.
--export_record([vec]).
+-module(geom).
+-export([new/2]).
+-export_record([point]).
+-record #point{x = 0, y = 0}.
 
-make_vec(X, Y) -> #vec{x = X, y = Y}.
+new(X, Y) -> #point{x = X, y = Y}.
 ```
 
-They use familiar record construction, update, match, and field syntax and
-print with their defining module, such as `#geom:vec{...}`. Definitions are
-private by default. Another module may make a field-free match such as
-`#geom:vec{}`, but construction and field-aware matching require
-`-export_record([vec])` in the defining module. The feature may still change
-incompatibly.
+*OTP 29.*
 
-OTP 29.0.1 fixes a rare optimization that could invert a Boolean result,
-native-record programs that could crash the compiler, and comparisons that
-could return a wrong result or crash ERTS. Treat that patch as the minimum for
-native-record experiments.
+The shell prints native record values with their defining module, as in `#geom:vec{x = 1.0, y = 2.0}`. Constructing a private native record from another module raises `{badrecord, {Module, Name}}` at runtime, and a pattern that names its fields fails to match.
 
-OTP 29.0.2 additionally fixes native-record Dialyzer analysis,
-`io_lib:bformat/2` formatting, and a crash caused by a tuple-record operation
-inside a native-record anonymous update. Update the complete OTP installation
-rather than selectively patching an application.
+### Applying experimental native-record fixes
 
-## Apply compiler diagnostics
+*OTP 29.0.1.*
 
-### Old-style `catch`
+Use OTP 29.0.1 or later for deployments using experimental native records. Earlier OTP 29.0 builds could crash when compiling some native-record programs, and comparing two native records could give an incorrect result or crash the runtime.
 
-Since 29.0, the old-style `catch Expr` warning is enabled by default. In 28.0
-it was available through `warn_deprecated_catch`, with
-`-compile(nowarn_deprecated_catch).` as a module-level override. Migrate to
-targeted `try ... catch` clauses to avoid swallowing unrelated runtime errors.
+*OTP 29.0.2.*
 
-### Exported variables, match aliases, and Boolean operators
+Upgrade the full OTP installation to pick up the native-record fixes together. They cover Dialyzer analysis, formatting with `io_lib:bformat/2`, and anonymous native-record updates that contain tuple-record operations.
 
-Since 29.0, the compiler warns by default when a variable escapes a
-subexpression and when a match aliases patterns that unify constructors.
-Temporary migration escape hatches are `nowarn_export_var_subexpr` and
-`nowarn_match_alias_pats`.
+*Source batch: 2026-10-erlang-otp-release-notes.*
 
-Enable `warn_obsolete_bool_op` to find eager `and` and `or` operations that
-should generally become `andalso` and `orelse`, or `,` and `;` in guards.
+OTP 29.1.2 includes native-record fixes for `try...catch` in both `compiler-10.0.7` and `erts-17.1.1`. Apply both components to pick up the fixes when patching applications individually.
 
-### Deprecations planned for OTP 30
+### Duplicate fields in external native records
 
-Since 29.0, old-style guard type tests such as `integer` and `atom` are
-deprecated and scheduled for removal in OTP 30. The `odbc` application and the
-`ftp` and `ct_ftp` modules have the same status. Remove dependencies rather
-than suppressing the migration work.
+*Source batch: 2026-09-erlang-otp-release-notes.*
 
-### Unsafe functions and `xref`
+In OTP 29.1, `binary_to_term/1` rejects external native records with duplicate fields.
 
-Since 29.0, functions can carry `-unsafe` attributes, and the compiler warns by
-default about calls to OTP functions classified as always unsafe. Enable
-`warn_possibly_unsafe_function` for conditional cases, including atom-creating
-functions.
+## Writing comprehensions
 
-`xref:analyze/2` provides `unsafe_function_calls`,
-`undocumented_function_calls`, and `private_function_calls`. `xref` now
-applies `ignore_xref` declarations after analysis instead of requiring each
-build tool to implement that filter.
+### Strict binary and map generators
 
-Since 29.0.2, analyzing a BEAM file without debug information and with
-`moduledoc(false)` returns an error rather than crashing. Callers must handle
-the error result.
+*OTP 28.*
 
-## Manage processes and signals
-
-### Priority messages and signals
-
-Since 28.0, a receiver opts in by creating `alias([priority])`. A sender uses
-the alias with the `priority` option to place a message ahead of ordinary
-messages while preserving signal order:
+Strict generators raise a match error when an element fails to match the generator pattern. Use `<:=` for binary generators and `<:-` for map and list generators.
 
 ```erlang
-PrioAlias = alias([priority]),
-erlang:send(PrioAlias, Message, [priority]).
+1> [X || <<1:1, X:7>> <:= <<129, 130>>].
+[1,2]
 ```
 
-Sending through the alias without the option is ordinary, and `unalias/1`
-revokes the capability. Use `exit(PrioAlias, Reason, [priority])` for a
-priority exit signal. For event-generated link and monitor signals, pass
-`priority` to `erlang:link/2` or `erlang:monitor/3`.
+### Zipping different generator types
 
-### Stack-preserving hibernation
+*OTP 28.*
 
-Since 28.0, `erlang:hibernate/0` minimizes the calling process's memory while
-waiting for its next message. Unlike `erlang:hibernate/3`, it does not discard
-the call stack.
+A chain of `&&` can zip any number of list, binary, and map generators in lockstep. Each generator must produce the same number of elements, and a comma can follow the group to add a filter or another generator.
+
+```erlang
+1> [{X, Y} || X <- [1, 2] && <<Y>> <= <<3, 4>>, X > 1].
+[{2,4}]
+```
+
+### Experimental assignments and variable scope
+
+*OTP 29.0.*
+
+The compiler rejects `Pattern = Expr` qualifiers by default, so enable `-feature(compr_assign, enable).` in a module or start the shell with `erl -enable-feature compr_assign`. With the feature enabled, the qualifier binds values for subsequent qualifiers and the result, raising a match error on mismatch.
+
+```erlang
+[N || X <- [1, 2, 3], N = X * X, N > 4]. % [9]
+```
+
+*OTP 29.*
+
+With `compr_assign` enabled, `Pattern = Expr` has the scoping of a strict singleton generator. The pattern can shadow an outer variable, and the expression can read its outer value.
+
+```erlang
+1> N = 10.
+10
+2> [N || Step <- [1, 2], N = N + Step].
+[11,12]
+```
+
+### Multi-valued comprehensions
+
+*OTP 29.0.*
+
+A list comprehension can emit multiple values per iteration by separating its result expressions with commas before `||`.
+
+```erlang
+[I, -I || I <- [1, 2, 3]]. % [1,-1,2,-2,3,-3]
+```
+
+### Map-comprehension annotations in Syntax Tools
+
+*OTP 28.2.*
+
+Syntax Tools now annotates map comprehensions and map generators. Tools that traverse OTP 28 abstract syntax can identify those constructs explicitly alongside list and binary forms.
+
+## Using expressions and numeric operations
+
+### Integer range guard
+
+*OTP 29.0.*
+
+`is_integer(Term, Lower, Upper)` returns `true` when all three arguments are integers and `Term` is within the inclusive bounds. It returns `false` otherwise.
+
+```erlang
+is_digit(C) when is_integer(C, $0, $9) -> true;
+is_digit(_) -> false.
+```
+
+### Chained function application
+
+*OTP 29.0.*
+
+Function application is left-associative, so `F(X)(Y)` calls the fun returned by `F(X)` with `Y`.
+
+```erlang
+(fun(X) -> fun(Y) -> X + Y end end)(2)(3).
+```
+
+### Exponents in based floating-point literals
+
+*OTP 28.*
+
+A literal of the form `Base#Whole.Fraction` can take a `#eExponent` suffix that scales it by a power of its base.
+
+```erlang
+1> 16#0.011#e5.
+4352.0
+```
+
+### Rounding large integers to floats
+
+*Source batch: 2026-09-erlang-otp-release-notes.*
+
+OTP 29.1 fixes rounding to the nearest float for large integers in `float/1` and mixed arithmetic. For example, `float(428654966685883400000)` now gives `4.286549666858834e20`.
+
+## Sending priority messages and using aliases
+
+### Priority mailbox ordering and signals
+
+*OTP 28.0.*
+
+Messages sent to a priority alias with `erlang:send/3` and `[priority]` go ahead of ordinary messages in the mailbox, in arrival order within the priority group. Sending to the alias with `!` queues an ordinary message, and the receiver can deactivate the alias with `erlang:unalias/1`.
+
+```erlang
+1> PrioAlias = erlang:alias([priority]),
+1> spawn(fun() -> erlang:send(PrioAlias, urgent, [priority]) end),
+1> receive urgent -> urgent end.
+urgent
+```
+
+*OTP 28.*
+
+Send an explicit priority exit signal with `erlang:exit(PrioAlias, Reason, [priority])`, where the receiver created `PrioAlias` with `erlang:alias([priority])`. Use `erlang:link(Pid, [priority])` for priority exit messages from a broken link and `erlang:monitor(process, Pid, [priority])` for priority `DOWN` messages.
+
+### Distributed priority messages larger than 32 KiB
+
+*OTP 29.0.6.*
+
+Upgrade receiving nodes to `erts-17.0.6` or later before sending priority messages larger than 32 KiB to process aliases on those nodes.
+
+### Process aliases for time-offset monitors
+
+*OTP 29.0.6.*
+
+A time-offset monitor can now reliably create a process alias, for example with `erlang:monitor(time_offset, clock_service, [{alias, explicit_unalias}])`.
+
+## Initializing persistent terms
 
 ### Idempotent persistent-term insertion
 
-Since 28.4, `persistent_term:put_new/2` returns quickly when the same key and
-value are already present. It raises `badarg` when the key exists with a
-different value:
+*OTP 28.4.*
+
+Use `persistent_term:put_new/2` to initialize a key. It returns quickly if the key already holds the same value and raises `badarg` if it holds a different value.
 
 ```erlang
-persistent_term:put_new(config, Config).
+init_config(Config) ->
+    persistent_term:put_new({?MODULE, config}, Config).
 ```
 
-## Work with collections
+## Working with collections
 
-### Expanded `array` API and serialization boundary
+### Array serialization compatibility
 
-Since 29.0, `array` adds:
+*OTP 29.0.*
 
-- `prepend/2`, `append/2`, and `concat/1,2`;
-- `slice/3`, `shift/2`, and `from/2,3`;
-- index-bounded traversals such as `foldl/5`; and
-- map-fold families such as `mapfoldl/3` and `sparse_mapfoldr/5`.
+Arrays saved with `term_to_binary/1` on older releases are incompatible with the OTP 29 `array` API. Convert persisted arrays to a portable representation before upgrading and rebuild them under OTP 29.
 
-Its internal representation changed. Array terms serialized with
-`term_to_binary/1` on earlier releases are incompatible and must be rebuilt
-rather than carried through the upgrade unchanged.
+### Array construction and traversal
 
-### Consistent but undefined map iteration
+*OTP 29.0.*
 
-Since 29.0, `maps:keys/1`, `maps:values/1`, `maps:to_list/1`, default
-iterators, and map comprehensions produce a given map's elements in the same
-order. The order remains undefined: it is neither sorted nor a stability
-guarantee.
+`array` adds `prepend/2`, `append/2`, `concat/1`, `concat/2`, `slice/3`, and `shift/2`, which drops leading elements when shifting left or adds space at the front when shifting right. Use `array:from/2` or `array:from/3` to build an array by calling a fun, `array:foldl(Low, High, Fun, Init, Array)` for a bounded fold, and functions such as `array:mapfoldl/3` and `array:sparse_mapfoldr/5` to combine mapping and folding.
 
-### Checked ordered construction
+### Array slice length validation
 
-Since 29.0, `gb_sets:from_ordset/1` and `gb_trees:from_orddict/1` reject
-unordered input instead of creating invalid structures. For example,
-`gb_sets:from_ordset([3,2,1])` raises `badarg` with reason `not_ordset`.
+*Source batch: 2026-09-erlang-otp-release-notes.*
 
-### Persistent functional graphs
+In OTP 29.1, `array:slice/3` raises `badarg` for a negative length.
 
-Since 29.0, `graph` is a persistent functional counterpart to `digraph` and
-`digraph_utils`. A modification returns a new graph while prior values remain
-usable:
+### Consistent map iteration
+
+*OTP 29.0.*
+
+For a given map, `maps:keys/1`, `maps:values/1`, `maps:to_list/1`, the default `maps:iterator/1`, and map generators now traverse entries in the same unspecified order.
+
+### List shuffling
+
+*OTP 29.0.*
+
+Use `rand:shuffle/1` to randomly permute a list, or `rand:shuffle_s/2` to pass the random state explicitly.
+
+### Ordered set and tree input validation
+
+*OTP 29.0.*
+
+`gb_sets:from_ordset/1` and `gb_trees:from_orddict/1` now validate their ordered input and raise `badarg` on invalid ordering. Use `gb_sets:from_list/1` or the new `gb_trees:from_list/1` for unsorted input.
+
+### Functional directed graphs
+
+*OTP 29.0.*
+
+`graph` provides an immutable alternative to `digraph` and `digraph_utils`. Pass the graph returned by each update to the next operation.
 
 ```erlang
 G0 = graph:new(),
@@ -245,21 +299,89 @@ G2 = graph:add_vertex(G1, b),
 G3 = graph:add_edge(G2, a, b).
 ```
 
-## Compile and transfer regular expressions
+## Compiling and transferring regular expressions
 
-Since 28.0, `re` uses PCRE2. Pattern validation is stricter: invalid escapes
-such as `\M`, `\i`, `\B`, or `\8` can raise `badarg`. Unicode property
-results can change with updated property data, and branch-reset groups can
-change `re:split/3` output. Retest stored patterns and result assumptions.
+### PCRE2 pattern and split changes
 
-The internal value returned by `re:compile/2` is not safe to reuse across
-nodes or OTP versions. Since 28.1, use the supported export/import path for
-compiled regular expressions when transferring them between Erlang node
-instances; never transfer the internal value directly.
+*OTP 28.*
 
-## Reject malformed External Term Format
+The `re` module now uses PCRE2, which rejects unknown escapes such as `\M` with `badarg` in `re:run/2`. Updated Unicode property tables can change `\p{...}` matches, and branch-reset groups can change the output of `re:split/3`.
 
-Since 29.0.4, `binary_to_term` no longer corrupts the heap when an invalid
-tuple declares an arity of 2^31 or larger, and crafted ETF payloads no longer
-crash ERTS. Continue treating untrusted term decoding as a security boundary
-and do not depend on former crash behavior.
+```erlang
+1> re:split("abcabc", ~S"(?|(abc)|(xyz))\1", [{return, list}]).
+[[],"abc",[]]
+```
+
+### Compiled patterns across nodes and versions
+
+*OTP 28.*
+
+OTP 28 changes the format returned by `re:compile/2`. Compile the original pattern on the destination when moving regexes between nodes or OTP versions.
+
+*OTP 28.1.*
+
+Use `re`'s export and import support to transfer a compiled pattern between Erlang node instances.
+
+## Inspecting code and documentation
+
+### Current directory last in the code path
+
+*OTP 29.0.*
+
+The default code path now ends with `.`. A module found earlier on the path takes precedence over a same-named BEAM file in the working directory.
+
+### New Xref analyses
+
+*OTP 29.0.*
+
+Use `xref:analyze(S, unsafe_function_calls)` to find calls to functions marked `-unsafe`. The `undocumented_function_calls` and `private_function_calls` analyses find calls into another application to functions with a missing `-doc` attribute or with `-doc false` or `-doc hidden`, respectively.
+
+### Xref honors `ignore_xref`
+
+*OTP 29.0.*
+
+Xref now applies the `ignore_xref` attribute itself, including when invoked directly outside a build tool.
+
+### Xref error for missing debug information
+
+*OTP 29.0.2.*
+
+Xref returns an error when it encounters a BEAM file with `-moduledoc false` and no debug information. Callers analyzing these files can handle the returned error.
+
+### Documentation in compiler abstract output
+
+*OTP 29.0.*
+
+The `.abstr` file emitted by the compiler's `to_abstr` option now retains source `-doc` attributes.
+
+### Filenames in `beam_lib` errors
+
+*Source batch: 2026-09-erlang-otp-release-notes.*
+
+In OTP 29.1 and 28.5.0.7, filenames in `beam_lib` error details are character lists. Update any error-handling patterns that expect filename atoms.
+
+```erlang
+1> {error, beam_lib, {missing_chunk, File, "nope"}} =
+1>     beam_lib:chunks(code:which(lists), ["nope"]), is_list(File).
+true
+```
+
+## Loading, selecting, and restoring Mnesia data
+
+### Mnesia forced loads fall back to disk
+
+*Source batch: 2026-09-erlang-otp-release-notes.*
+
+In OTP 29.1 and 28.5.0.7, a forced load started with `mnesia:force_load_table/1` retries from disk if the source node goes down during the network load.
+
+### Mnesia reverse selection after writes
+
+*Source batch: 2026-09-erlang-otp-release-notes.*
+
+In OTP 29.1, `mnesia:select_reverse/2,3` on an `ordered_set` reflects writes and deletions already made in the same transaction and preserves descending order.
+
+### Mnesia restore operation spec
+
+*Source batch: 2026-10-erlang-otp-release-notes.*
+
+The `mnesia:restore/2` spec now lists `recreate_tables` as a restore operation. Dialyzer accepts calls using it and flags the previously listed `restore_tables`.

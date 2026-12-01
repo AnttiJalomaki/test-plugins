@@ -1,173 +1,144 @@
 # Optimization, debugging, and sanitizers
 
-Use this reference when an upgrade changes optimized behavior, floating-point
-assumptions, LTO or profile workflows, debug information, or sanitizer
-coverage and reporting.
+## Pointer arithmetic and allocation assumptions
 
-## Aliasing and pointer arithmetic
+### Pointer overflow checks and `-fwrapv`
 
-### Type-based pointer alias analysis
+**Clang (`clang-20.1`).**
 
-Clang 20 emits distinct type-based alias-analysis tags for incompatible pointer
-types by default (`clang-20.1`). Strict-aliasing violations can therefore
-change behavior without a diagnostic after an upgrade. Fix the object access
-or representation. `-fno-pointer-tbaa` restores earlier analysis behavior only
-as a migration aid.
+Clang can fold `ptr + unsigned_offset < ptr` to false, so check the offset against the available distance before forming the pointer, or use `uintptr_t` arithmetic to check for byte-address wraparound. `-fwrapv` now covers signed integer overflow alone, `-fwrapv-pointer` covers pointer overflow, and `-fno-strict-overflow` enables both.
 
-Experimental `-fsanitize=type` can diagnose C/C++ type-based aliasing
-violations at run time (`clang-20.1`). Evaluate its experimental status and
-coverage separately from ordinary undefined-behavior checks.
+### Null-pointer arithmetic
 
-### Pointer overflow
+**Clang (`clang-21.1`).**
 
-Clang 20 more aggressively treats pointer-addition overflow as undefined, so a
-check such as `ptr + offset < ptr` can fold to false (`clang-20.1`). Validate
-the integer offset before forming the pointer, use a suitable integer address
-representation where legitimate, or diagnose with
-`-fsanitize=pointer-overflow`.
+Clang now optimizes arithmetic on null pointers more aggressively and explicitly preserves legacy null-based `offsetof` idioms. Use `-fwrapv-pointer` or `-fno-delete-null-pointer-checks` if the program intentionally performs arithmetic on null pointers.
 
-`-fwrapv` now covers signed integers only. `-fwrapv-pointer` covers pointers,
-and `-fno-strict-overflow` implies both. Choose the narrowest temporary switch
-that matches required legacy semantics.
+### Pointer arithmetic after a derived-to-base conversion
 
-Clang 21 optimizes arithmetic on null pointers more aggressively
-(`clang-21.1`). Old-style `offsetof` idioms remain recognized, while
-`-fwrapv-pointer` or `-fno-delete-null-pointer-checks` defines such arithmetic
-more generally. Prefer standard offset facilities and valid objects.
+**Clang (`2026-07-clang-release-notes`).**
 
-With branch-target enforcement, `asm goto` labels are no longer guaranteed to
-start with `bti` or `endbr64`. A register-controlled indirect branch must not
-target them.
+Clang now applies CWG1504 when compiling pointer arithmetic after a derived-to-base conversion. A nonzero subscript through the converted pointer has undefined behavior. Index the derived array first, as in `Base* element = &objects[i];`.
 
-## Floating-point models
+### Replacement global allocation functions
 
-Clang 20 makes `-ffp-model=fast` less aggressive: it no longer assumes
-finite-only math and uses promoted complex division where possible
-(`clang-20.1`). `-ffp-model=aggressive` selects the former fast behavior.
-Rebaseline numeric, exception, infinity/NaN, and complex-arithmetic tests when
-changing models.
+**GCC (`gcc-15.1`).**
 
-## Code generation and LTO
+`-fassume-sane-operators-new-delete` is enabled by default. Compile with `-fno-assume-sane-operators-new-delete` if replacement global allocation functions expose global state that callers depend on.
+
+## Floating-point behavior and vector libraries
+
+### Floating-point fast modes
+
+**Clang (`clang-20.1`).**
+
+Use `-ffp-model=aggressive` to retain the old `-ffp-model=fast` behavior. The revised `fast` allows infinities and NaNs and uses promoted complex division where possible.
+
+### Vector math libraries and `errno`
+
+**Clang (`clang-20.1`).**
+
+`-fveclib=ArmPL` and `-fveclib=SLEEF` now enable `-fno-math-errno`, so selecting either library changes the compiler’s assumptions about math calls setting `errno`.
+
+## Destructors, precompiled headers, and link-time optimization
 
 ### Static destructor registration
 
-Clang 20's `-fc++-static-destructors={all,thread-local,none}` controls which C++
-static destructors are registered (`clang-20.1`). `all` is the default;
-`none` is equivalent to `-fno-c++-static-destructors`. Ensure resource lifetime
-and shutdown behavior match the chosen mode.
+**Clang (`clang-20.1`).**
 
-### Incremental and distributed LTO
+`-fc++-static-destructors=thread-local` registers destructors only for thread-local objects. The default `all` registers both static and thread-local destructors, and `none` is equivalent to `-fno-c++-static-destructors`.
 
-GCC 15 adds incremental link-time optimization through `-flto-incremental=`
-(`gcc-15.1`). Treat its cache as a derived artifact tied to toolchain and
-inputs.
+### Precompiled-header override
 
-Clang 21 adds `-fthinlto-distributor=` and
-`-Xthinlto-distributor=` for externally distributed ThinLTO backends
-(`clang-21.1`). Record distributor configuration in reproducible build inputs.
+**Clang (`clang-21.1`).**
 
-### Speculative devirtualization and matrix layout
+The frontend option `-ignore-pch` overrides both `-include-pch` and `-emit-pch`.
 
-Clang 22's `-fdevirtualize-speculatively` enables speculative virtual-call
-devirtualization that is otherwise disabled (`clang-22.1`). Validate dynamic
-type assumptions and performance on representative workloads.
+### Distributed ThinLTO
 
-`-fmatrix-memory-layout={column-major,row-major}` selects Clang matrix-type
-storage order. It is layout-significant at interfaces and in serialized or
-device-visible storage.
+**Clang (`clang-21.1`).**
 
-## Optimized debugging and profiles
+Use `-fthinlto-distributor=` to select an external distributor for ThinLTO backend compilations at link time. Pass distributor arguments with `-Xthinlto-distributor=`.
 
-### Variable liveness
+### File-scope assembly and LTO
 
-Clang 20's `-fextend-variable-liveness=all` retains all user variables and
-`this` for optimized debugging; `=this` limits it to the C++ implicit object
-(`clang-20.1`). Clang 21 makes `-Og` enable variable-liveness extension by
-default (`clang-21.1`). Measure code-size and optimization effects where they
-matter.
+**GCC (`gcc-15.1`).**
 
-### Key-instruction debug information
+Extended `asm` can take operands at file scope. On x86 with GNU assembler syntax, an immediate input can pass a C constant to an assembler directive.
 
-Clang 21 adds DWARF-only `-gkey-instructions` (`clang-21.1`). Clang 22 enables
-it by default for optimized plain C/C++ with DWARF (`clang-22.1`). Debug-info
-size and stepping output may change after the upgrade.
+```c
+enum { record_size = 16 };
+asm (".set record_size_asm, %c0" : : "i" (record_size));
+```
 
-### Profiles and precompiled headers
+**GCC (`gcc-16.1`).**
 
-Clang 21 adds `-fprofile-continuous` and `-ignore-pch` (`clang-21.1`). Continuous
-profiles require a collection and merge workflow that tolerates incremental
-updates; `-ignore-pch` must be an intentional choice when diagnosing or
-bypassing a precompiled header.
+Use `-flto-toplevel-asm-heuristics` with `-flto` for builds that need the new handling of file-scope assembly.
 
-### Constexpr evaluation limits
+## Optimized debugging and constant-evaluation limits
 
-Clang 22 interprets `-fconstexpr-steps=0` as no evaluation-step limit
-(`clang-22.1`). Unlimited evaluation can consume substantial build resources;
-use it only for trusted source and when the default cap is the actual blocker.
+### Variable liveness and DWARF stepping
 
-## Realtime and type sanitizers
+**Clang (`clang-20.1`).**
 
-Clang 20's `-fsanitize=realtime` reports unsafe library calls such as allocation
-or mutex locking while a `[[clang::nonblocking]]` function runs, and exits
-nonzero (`clang-20.1`). Its contract is execution-context specific; annotate
-only code intended to obey realtime constraints.
+With debug info enabled, `-fextend-variable-liveness=this` helps keep `this` visible in optimized C++ member functions. Use `-fextend-variable-liveness=all` or the bare flag to extend the treatment to all user variables.
 
-Experimental `-fsanitize=type` detects violations of C/C++ type-based aliasing
-rules (`clang-20.1`). Keep it distinct from compile-time alias-analysis flags
-and conventional UBSan groups.
+**Clang (`clang-21.1`).**
 
-## UBSan and related controls
+`-Og` now automatically extends variable liveness. `-gkey-instructions` enables DWARF information for steadier stepping in optimized code with a supporting debugger. Both `-gkey-instructions` and `-gno-key-instructions` imply `-g`.
 
-### Granular overflow exclusions
+**Clang (`clang-22.1`).**
 
-Clang 20 adds
-`-fsanitize-undefined-ignore-overflow-pattern=` values
-`add-signed-overflow-test`, `add-unsigned-overflow-test`,
-`negated-unsigned-const`, `unsigned-post-decr-while`, `all`, and `none`
-(`clang-20.1`). Use narrow exclusions for recognized idioms rather than
-blanket suppression.
+`-gkey-instructions` now defaults on when emitting DWARF for optimized plain C or C++.
 
-Sanitizer special-case lists gain a `type` prefix for integer-overflow,
-truncation, and enum checks. New controls include
-`-f[no-]sanitize-{trap,recover}=local-bounds` and
-`-f[no-]sanitize-merge`. Pointer-overflow sanitization no longer reports
-`NULL + 0` in C.
+### Constexpr evaluation limit
 
-### `vptr` must be requested explicitly
+**Clang (`clang-22.1`).**
 
-In Clang 21, `-fsanitize=undefined` no longer includes `-fsanitize=vptr`
-(`clang-21.1`). Add the latter explicitly wherever virtual-pointer checks are
-part of the test contract.
+Pass `-fconstexpr-steps=0` to disable the constexpr step limit.
 
-Ignorelists can contain positive entries such as `src:*=sanitize`, with
-equivalent `type`, `fun`, `global`, and `mainfile` forms. Review ordering and
-scope when mixing positive and suppressing entries.
+## Sanitizer selection, merging, and trap reasons
 
-### Trap reasons in debug information
+### UBSan overflow-pattern exclusions
 
-Clang 22 emits detailed trapping-UBSan reasons into DWARF by default
-(`clang-22.1`). Select `basic` or `detailed` using
-`-fsanitize-debug-trap-reasons=`, or disable with
-`-fno-sanitize-debug-trap-reasons`.
+**Clang (`clang-20.1`).**
 
-Optimization can merge distinct reasons. Use the appropriate
-`-fno-sanitize-merge=` control or `-O0` when preserving separate explanations
-matters more than optimized shape.
+Use `-fsanitize-undefined-ignore-overflow-pattern=add-unsigned-overflow-test` to skip instrumentation of idioms such as `a + b < a` for unsigned operands. Other selectors are `add-signed-overflow-test`, `negated-unsigned-const`, and `unsigned-post-decr-while`, with `all` excluding every recognized pattern and the default `none` excluding none.
 
-### Sanitizer-aware conditional code
+### UBSan check controls
 
-Clang 22's `__builtin_allow_sanitize_check("name")` reports whether a supported
-address, hardware-address, memory, or thread sanitizer is active for the
-current function after inlining and honors `no_sanitize` (`clang-22.1`). Use it
-only for behavior that is specifically safe to vary under instrumentation.
+**Clang (`clang-20.1`).**
 
-## Allocation-token instrumentation
+Use `-fno-sanitize-merge=bool,enum,array-bounds,local-bounds` to prevent merging those checks, which is allowed by default. The `local-bounds` check now accepts both trap and recovery controls, such as `-fsanitize-trap=local-bounds` and `-fno-sanitize-recover=local-bounds`.
 
-Clang 22's `-fsanitize=alloc-token` attaches token IDs to allocation functions
-for allocator-level heap organization (`clang-22.1`). Related controls are
-`-falloc-token-max=`, `-fsanitize-alloc-token-fast-abi`, and
-`-fsanitize-alloc-token-extended`.
+### UBSan vptr checks
 
-`__builtin_infer_alloc_token(args...)` computes the token that allocation
-arguments would infer at compile time. Keep the compiler, runtime, allocator,
-and selected ABI mode aligned.
+**Clang (`clang-21.1`).**
+
+Pass `-fsanitize=undefined,vptr` to keep vptr checking alongside the undefined-behavior group. The group now excludes `vptr`.
+
+### Trap reasons in UBSan debug information
+
+**Clang (`clang-22.1`).**
+
+Trapping UBSan emits detailed trap reasons in debug info by default. Use `-fsanitize-debug-trap-reasons=basic` for one message per trap kind or `-fno-sanitize-debug-trap-reasons` to disable the messages. Optimized builds can merge traps and lose individual reasons, so disable merging for the relevant checks with `-fno-sanitize-merge=` to preserve them.
+
+### Explicit sanitizer inclusion rules
+
+**Clang (`clang-21.1`).**
+
+Sanitizer ignorelists accept entries such as `src:*=sanitize` to explicitly include matches for instrumentation. The same suffix works with `type:`, `fun:`, `global:`, and `mainfile:`.
+
+### Per-function sanitizer checks
+
+**Clang (`clang-22.1`).**
+
+Use `__builtin_allow_sanitize_check("address")` to condition code on sanitizer enablement for the current function after inlining, including `no_sanitize` attributes. Accepted names also include `kernel-address`, `hwaddress`, `kernel-hwaddress`, `memory`, `kernel-memory`, and `thread`.
+
+## Allocation token instrumentation
+
+### Allocation token instrumentation
+
+**Clang (`clang-22.1`).**
+
+`-fsanitize=alloc-token` instruments allocation calls with token IDs. `__builtin_infer_alloc_token` takes the allocation arguments to query the ID at compile time. The instrumentation also exposes `-falloc-token-max=`, `-fsanitize-alloc-token-fast-abi`, and `-fsanitize-alloc-token-extended`.

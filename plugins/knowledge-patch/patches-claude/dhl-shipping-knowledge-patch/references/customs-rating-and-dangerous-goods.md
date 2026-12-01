@@ -1,156 +1,135 @@
 # Customs, rating, and dangerous goods
 
-## eCommerce Americas international rules
+## eCommerce Americas
 
-### DHL Parcel International Expedited
+### Product Finder rates and delivery estimates
 
-International product code `PLX` identifies DHL Parcel International
-Expedited. Apply its regulations and content-category rules explicitly. PLX
-does not support dangerous-goods shipments.
+The Product Finder response describes pricing in `rate` with `priceZone`, `amount`, `currency`, and `effectiveFrom`, and delivery estimates in `estimatedDeliveryDate` with `calculate`, `deliveryBy`, `expectedShipDate`, and `expectedTransit`.
 
-### International label fields
+### Product Finder shipment dates
 
-International Shipping Label requests support an `additionalPartyAddress`
-object and an `itemReferences` object inside `customsDetails`. Item reference
-values should use the published Item Reference Type Codes.
+Read `shipDate` from the Product Finder response. The `rateDate` request field is deprecated.
 
-### Domestic customs details
+### Product Finder rate components and BPM
 
-Domestic Label requests accept the `customsDetails` array only for APO, FPO,
-DPO, and non-continental US destinations. It should be omitted for other
-domestic shipments.
+Delivery Area Surcharge is a documented rate component. BPM rates are available when explicitly requested.
 
-### Paperless Trade geography
+### Parcel International Expedited eligibility
 
-For Paperless Trade dangerous-goods content categories `01`–`06` and `40`,
-the geographic restriction is Canada and Mexico only, rather than Canada
-only. Eligibility checks must include Mexico and continue to reject other
-destinations.
+Parcel International Expedited uses product code `PLX` and excludes dangerous-goods shipments.
 
-## MyDHL export declarations and reference data
+### Dangerous-goods content categories
 
-### Manufacturer identifiers
+For PLT, shipments in dangerous-goods content categories `01`–`06` and `40` are limited to Canada and Mexico. The domestic MAX product is included for categories `01` and `04`.
 
-In version 3.3.1, Shipment and Invoice export-declaration line-item references
-accept:
+### International label party and item references
 
-- `SRV` for a standardized manufacturer product ID; and
-- `MF` for a non-standardized manufacturer product ID.
+The international Label request supports `additionalPartyAddress` and `itemReferences` within `customsDetails` for item-level references. Use the published Item Reference Type Codes for those references.
 
-### Description, reference, and country datasets
+`itemReferences` is an array of objects. Use the new `typeCode` value `PID` for a Standardized Manufacturer Product Identifier (S-PID) and the existing `MID` value for a Non-Standardized Manufacturer Product Identifier (NS-PID) (2026-09-dhl-shipping-apis-release-notes).
 
-In version 3.3, export line-item descriptions must contain at least one
-character. Shipment- and package-level customer-reference types are validated
-against CI Mask reference data.
+### Destination-specific international fields
 
-The `customerShipmentReferenceType` dataset indicates whether multiple
-references are allowed. The `country` dataset contains both ISO currency code
-and currency name.
+A consignee phone number is required for Hong Kong shipments under PLT. Shipper tax ID and tax ID type are recommended for non-PLT shipments to Malaysia.
 
-### Customs-document codes
+### Domestic label customs data
 
-| Since | Codes and scope |
-|---|---|
-| 3.2.1 | `BLI` (Broker License), `ICD` (Internal Customs Document), `EAD` (Export Accompanying Document), and `ETD` (Export Transit Document) at export-declaration and line-item level for Create Shipment and Upload Invoice |
-| 3.1.1 | `OEI`, `RGR`, `CHA`, and `CP2` for Shipment; `OEI` also for Invoice |
-| 3.0.1 | `ORD` at declaration and line-item level |
+Only include the `customsDetails` array in a domestic Label request for APO, FPO, or DPO shipments or shipments to non-continental US locations.
 
-### Customs-reference codes
+### Package type and billable weight
 
-| Since | Codes and scope |
-|---|---|
-| 3.2.1 | Line-item reference `CLN` |
-| 3.1.1 | Line-item references `AEI`, `EXN`, `AFK`, `AEA`, and `PTA`; declaration-level `PTA` |
-| 3.0.1 | Declaration references `TAR`, `TCO`, and `PX`; line-item references `ARN`, `OP`, `OSC`, `TAR`, and `TCO` |
+Product Finder and Label accept `packageType` within the optional `dimension` object for billable-weight calculation. Use the allowed values in the Package Types reference.
 
-### Country-specific registrations and references
+## MyDHL Express
 
-Schema additions include registration types `FII`, `PEP`, Mexico's `FTN`,
-and Taiwan's `EIC`. Brazil manifest mapping represents a shipper registration
-number as `CNP`.
+### Product lookup and shipment planning
 
-Egypt's ACID number uses shipment reference type `AFM` and can appear on the
-waybill and commercial invoice. Registration types `MID`, `DLI`, `GST`, and
-`SUB` were removed from the documentation.
+Product lookup is limited to one-piece shipments. Use Rating to discover the products and value-added services available on the account before passing the selected product and services to Shipment.
 
-## MyDHL invoice and landed-cost rules
+### Rating response options
 
-### Invoice scale and item weights
+Rates can return dependent or mutually exclusive services, inbound and outbound sort codes, and either a quoted or a committed estimated delivery date. Shipment validates that the product and network combination is allowed on the account.
 
-Version 3.2 supports up to 100 `exportDeclaration` invoices. An
-export-declaration line item needs either gross or net weight, rather than
-both.
+### Landed Cost inputs and tariff results
 
-### Landed Cost
+Supply the shipment values used in the estimate, such as freight and insurance, and include a manufacturer country code on each line item. Landed Cost accepts partial or absent commodity codes, can return the tariff formula, and supports the item-level tariff rate type `preferential_rate`.
 
-Landed Cost requires manufacturer country at line-item level. It can return
-the item-level tariff rate type `preferential_rate`.
+### Declarable and non-declarable shipment inputs
 
-Rates and transit promises are indicative, can differ from the tendered
-shipment, and may omit duties, taxes, customs charges, surcharges, or fees.
-Landed Cost also requires an item catalogue with customs data such as HS codes
-and supplied values such as freight and insurance.
+Include `exportDeclaration` for declarable shipments and supply at least one of gross or net weight for each declaration line item. Currency and Incoterm are optional for non-declarable shipments.
 
-### Caller-supplied totals
+### Export line item and amount validation
 
-When all four of the following are supplied, DHL uses them rather than
-auto-calculating invoice totals:
+From 3.3.0, Shipment and Invoice require export line item descriptions of at least one character. Shipment enforces positive values for total net and gross weights, price, net and gross line-item weights, additional-charge values, import customs duty, and import taxes.
 
-- `preCalculatedTotalGoodsValue`;
-- `preCalculatedTotalInvoiceValue`;
-- `preCalculatedLineItemTotalValue`; and
-- `totalWithImportDutiesAndTaxes`.
+### Dangerous-goods declaration fields
 
-## MyDHL declarability and value rules
+For Excepted Quantities (`HH`), Shipment accepts multiple UN codes under `valueAddedServices/dangerousGoods`, and `UNCode` is optional for `HH` and content ID `E01`. Shipment supports a shipment-level custom statement, declaration package count, and custom descriptions up to 1,000 characters.
 
-Declarable non-document shipments require `exportDeclaration`. For
-non-declarable shipments, currency code and incoterm are optional.
+### Invoice upload timing and capacity
 
-Shipment data can be validated without creating a label. Monetary, weight,
-duty, tax, and additional-charge values must be positive.
+Use Invoice to upload data before creating a shipment, or Shipment to upload invoice data for an existing shipment. From 3.2.0, Invoice accepts up to 100 `exportDeclaration` invoices.
 
-## MyDHL dangerous goods
+### Caller-calculated commercial invoice totals
 
-For dangerous goods `HH` and content ID `E01`, `UNCode` is optional. Excepted
-Quantities (`HH`) can carry multiple UN codes.
+To use caller-calculated amounts in Shipment or Invoice, supply all four fields in the request: `preCalculatedTotalGoodsValue`, `preCalculatedTotalInvoiceValue`, `preCalculatedLineItemTotalValue`, and `totalWithImportDutiesAndTaxes`.
 
-A shipment can carry multiple MRN values under
-`content/exportDeclaration/invoice/customerReferences`.
+### Commercial and return invoice rendering
 
-Shipment creation also supports dangerous-goods declaration package counts
-and custom dangerous-goods descriptions up to 1,000 characters.
+Use `COMMERCIAL_INVOICE_P_10` or `COMMERCIAL_INVOICE_L_10` to render indicative duties and taxes, and use `RET_COM_INVOICE_A4_01` for a Global Returns Invoice. Shipment and Invoice show freight and insurance as individual charges, and Shipment evaluates the line-item taxes-paid indicator for the destination country.
 
-## MyDHL rating and account rules
+### Customer roles
 
-Since version 3.3.0, pickup validation in Shipment, Create Pickup, and Update
-Pickup uses the shipper account number's cutoff. Rates returns pickup
-capabilities using the same account-specific cutoff, so cutoff behavior must
-not be inferred only from origin or a generic schedule.
+Shipment and Invoice accept the Ultimate Consignee and Broker roles and support the `manufacturerDetails` role.
 
-Rates can request quoted versus committed estimated delivery dates, expose
-dependent or mutually exclusive services, and exactly validate shipper and
-receiver postal addresses. Product B (`BBX`) rates are available to onboarded
-customers. Verified Delivery service `TF` is shown on labels only when the
-shipper account agreement enables it.
+### Manufacturer and customer line item references
 
-## Parcel Germany customs and payment
+For export declaration line items in Shipment and Invoice, use `SRV` for Standardized Manufacturer Product ID and `MF` for Non-standardized Manufacturer Product ID from 3.3.1. Use `CLN` for Customer Line Number from 3.2.1.
 
-### Customs by destination
+### Export declaration reference codes
 
-Customs data is required per parcel for international destinations outside the
-applicable customs union. UK postcodes beginning `BT` are treated as Northern
-Ireland/EU and require no customs data.
+Shipment and Invoice accept the following codes at the corresponding declaration level.
 
-### Goods, currencies, and references
+- At declaration level, use `TAR` (Export Tariff Concession Order), `TCO` (Import Tariff Concession Order), and `PX` (pallet total quantity packages).
+- At line-item level, use `ARN` (original proof of export number), `OP` (original purchase order number), `OSC` (shipping country code for returns), `TAR`, `TCO`, `AEI` (original import declaration number), `EXN` (mode of statistics), `AFK` (bonded goods note), and `AEA` (competent authority designated code). The line-item references also support the ECCN No License Required (`NLR`) indicator.
+- At either level, use `PTA` (Preferential Treatment Agreement) or `DDS` (Due Diligence Statement Reference Number).
 
-DHL Europaket `V54EPAK` allows only one `hsCode` goods category per parcel.
-Shipping-cost and item currencies must match. If shipping-cost currency is
-omitted, it defaults to EUR.
+### Multiple movement reference numbers
 
-Requests allow an optional MRN, up to 99 goods items, and
-`shipperCustomsRef` and `consigneeCustomsRef` identifiers.
+Shipment and Invoice accept multiple MRNs under `content/exportDeclaration/invoice/customerReferences`.
+
+### Customs document type codes
+
+Use these codes in the declaration-level or line-item `customsDocuments` collection.
+
+- Shipment and Invoice accept `BLI` (Broker License), `ICD` (Internal Customs Document), `EAD` (Export Accompanying Document), and `ETD` (Export Transit Document) from 3.2.1.
+- Shipment and Invoice also accept `ORD` (Organization Registration Documents) and `OEI` (Original Export Invoice). Shipment additionally documents `RGR` (Return Goods Relief), `CHA` (CHED-A), and `CP2` (CHED-PP).
+- Use `PCH` (Proof of Purchase), which replaced `PPY` (Proof of Payment) in Shipment and Invoice.
+
+### Registration number types
+
+Shipment and Invoice support `FII` (Foreign Importer Identifier), `PEP` (Peppol ID), `FTN` (Foreign Tax Identification Number for Mexico), and `EIC` (eInvoice Carrier for Taiwan). Version 3.1.2 removed `MID`, `DLI`, `GST`, and `SUB` from the documented registration codes for both operations.
+
+Shipment also supports `IMS`, the `CNP` shipper registration type for Brazil manifest mapping, and Singapore OVR GSTN registration and GST taxes. Use Reference Data for the Malaysia e-Invoice registration number updates.
+
+### Egypt ACID shipment reference
+
+Send Egypt's Advance Cargo Information Approval Number using shipment reference type `AFM`. From 3.2.2, Shipment renders this reference on the waybill and commercial invoice.
+
+## Parcel Germany Shipping v2
+
+### Per-parcel customs data and currency
+
+For dutiable destinations, provide customs data for each parcel, including `customs.exportType` where required. The API exempts UK postcodes beginning with `BT` from customs data. Match freight currency to all item currencies using ISO 4217. Omitting the freight currency defaults it to EUR, and a mismatch prevents label creation.
+
+### Customs references and item limits
+
+Version 2.1.8 accepts an optional Movement Reference Number and up to 99 customs line items. Europaket (`V54EPAK`) permits only one goods category per parcel, identified by `hsCode`. Use `shipperCustomsRef` and `consigneeCustomsRef` from 2.1.5 for customs identifiers. From 2.1.10, a supplied shipper phone number prints on CN23 for dutiable international shipments.
 
 ### Cash on delivery
 
-Cash on delivery requires EUR. Depending on portal permissions, bank details
-may need to be stored in the portal and selected with `AccountReference`.
+Use EUR for cash on delivery. Depending on user permissions, you may need to save the bank account in the Business Customer Portal and supply an account reference (`AccountReference`).
+
+### International Premium
+
+For destinations with no Economy product, `premium=false` can still yield a Premium label.

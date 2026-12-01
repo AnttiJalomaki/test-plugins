@@ -2,22 +2,27 @@
   "patch": "llamaindex-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T12:34:49Z",
+  "built_at": "2026-12-01T01:50:44Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "llamaindex-core-rag": {
+    "llamaindex-v0.11-v0.12-api": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.14.24": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "llamaindex-agents-workflows": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "llamaindex-retrieval-query": {
-      "kind": "unversioned",
-      "codex": "fully-known",
-      "build": "omitted"
-    },
-    "llamaindex-agents-workflows": {
+    "llamaindex-core-rag": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -27,12 +32,17 @@
       "codex": "fully-known",
       "build": "omitted"
     },
-    "llamaindex-v0.11-v0.12-api": {
+    "llamaindex-retrieval-query": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-09-llamaindex-python-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "0.14.24": {
+    "2026-11-llamaindex-python-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

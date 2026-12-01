@@ -1,146 +1,151 @@
 # Core Planning and Pipelines
 
-## Jazzy platform and planning changes
+## Build configuration and dependencies
 
-### Jazzy 2.10 LTS baseline
+### Exported CMake targets (2.15.0)
 
-For the `jazzy-release`, MoveIt 2 version 2.10 targets ROS 2 Jazzy Jalisco LTS
-and Rolling Ridley, replacing Humble as the recommended MoveIt release. On
-Jazzy, install ROS Debian binaries on Ubuntu Noble 24.04 or build from source.
+MoveIt packages switched from `ament_target_dependencies` to exported CMake targets. Downstream packages should link the namespaced target, for example when linking an existing target against `moveit_ros_planning`.
 
-Jazzy also adds parallel planning pipelines, so multiple pipelines can
-participate in planning instead of relying on one pipeline. It ships a new
-STOMP implementation and updates trajectory processing across TOTG, Ruckig,
-and Butterworth filtering.
-
-### Planning pipeline and adapter migration
-
-The planning pipeline and its API were refactored to represent request and
-response adapters more clearly. Treat Humble-era pipeline integrations as
-migration-sensitive.
-
-### Multi-DOF trajectories
-
-Jazzy adds execution of multi-DOF trajectories. Since 2.15.0, MoveIt also
-populates their `velocities` and `accelerations`; consumers should no longer
-assume these fields are empty.
-
-## `moveit_py` planning
-
-### Group planning and execution
-
-`MoveItPy.get_planning_component()` returns a group-specific planning API. The
-plan result carries the trajectory, and the `MoveItPy` instance executes it.
-
-```python
-moveit = MoveItPy(node_name="moveit_py")
-arm = moveit.get_planning_component("panda_arm")
-arm.set_start_state_to_current_state()
-arm.set_goal_state(pose_stamped_msg=goal, pose_link="panda_link8")
-
-result = arm.plan()
-if result:
-    moveit.execute(result.trajectory, controllers=[])
+```cmake
+find_package(moveit_ros_planning REQUIRED)
+target_link_libraries(my_target PRIVATE moveit_ros_planning::moveit_ros_planning)
 ```
 
-Named SRDF states use `set_start_state(configuration_name=...)` or
-`set_goal_state(configuration_name=...)`. Supply a `RobotState` goal with
-`set_goal_state(robot_state=...)`.
+### OSQP versions for AccelerationLimitedPlugin (2.15.0)
 
-### Named planning parameter profiles
+For `AccelerationLimitedPlugin`, `moveit_core` uses OSQP 1.0 from the MoveIt `osqp_vendor` fork on Lyrical and Rolling and apt-packaged OSQP 0.6.x on Humble, Jazzy, and Kilted. The `MOVEIT_OSQP_V1` compile guard selects the revised 1.0 C API.
 
-`planning_pipelines.pipeline_names` selects the pipelines loaded into a
-`moveit_py` node. Separate top-level profiles map reusable names to
-`plan_request_params`. A profile can select a pipeline, planner ID, attempt
-count, scaling factors, and planning time.
+### Package-share paths on Rolling (2.15.0)
+
+`moveit_core` and `moveit_ros_planning` migrated their Rolling package-share lookups to the `std::filesystem::path` form of `ament_index_cpp::get_package_share`.
+
+### OctoMap version range (2.15.0)
+
+The Resolute build update removes the explicit OctoMap version range from `moveit_core`'s dependency configuration.
+
+### Boost.System build dependency (2.15.0)
+
+The CMake configuration for `moveit_core`, `moveit_ros_move_group`, `moveit_ros_planning`, and `moveit_ros_planning_interface` drops its Boost.System dependency.
+
+### Boost.Filesystem build dependency (2026-11-moveit-2-release-notes)
+
+`moveit_core` 2.15.3 drops its unused Boost.Filesystem dependency from the build.
+
+## Distribution support and source builds
+
+### Jazzy distribution support (jazzy-release)
+
+MoveIt 2.10 became the recommended MoveIt LTS with ROS 2 Jazzy and was also released for Rolling Ridley. Jazzy supported Linux source builds and Debian binaries on Ubuntu 24.04 (Noble), with binary availability announced for the upcoming Jazzy sync.
+
+### Source-build branch transition (jazzy-release)
+
+At release, Jazzy source builds tracked `main` while a stable Jazzy branch was planned. Humble and Iron users could build from their respective stable branches as support for those distributions on `main` was phased out.
+
+## Planning pipelines and request adapters
+
+### Parallel planning pipelines (jazzy-release)
+
+Jazzy supports running multiple planning pipelines in parallel to produce candidate plans for the same planning problem.
+
+### Planning request and response adapters (jazzy-release)
+
+Jazzy's planning pipeline API separates request adapters that preprocess planning inputs from response adapters that postprocess planning results.
+
+### Default workspace bounds
+
+`ValidateWorkspaceBounds` fills in a 10 m cube when a planning request omits the workspace bounds.
+
+### Object subframes in goal constraints
+
+With `ResolveConstraintFrames` in the request adapter chain, a goal constraint can use an object subframe such as `cup/handle`. The adapter resolves the constraint into the corresponding object or robot frame.
+
+## Python planning and scene access
+
+### `moveit_py` request profiles
+
+`planning_pipelines.pipeline_names` lists the configured pipeline instances to load. Top-level `plan_request_params` supplies the defaults for `plan()`, and each named profile uses `<profile>.plan_request_params` to select a pipeline and its request settings independently of the profile name.
 
 ```yaml
 planning_pipelines:
   pipeline_names: [ompl, chomp]
 
-ompl_fast:
+plan_request_params:
+  planning_pipeline: ompl
+  planning_attempts: 1
+  max_velocity_scaling_factor: 1.0
+  max_acceleration_scaling_factor: 1.0
+
+ompl_rrtc:
   plan_request_params:
     planning_pipeline: ompl
     planner_id: RRTConnectkConfigDefault
-    planning_attempts: 1
-    planning_time: 1.0
+    planning_time: 0.5
 
-chomp_profile:
+chomp:
   plan_request_params:
     planning_pipeline: chomp
     planning_time: 1.5
 ```
 
-### Parallel planning profile selection
-
-Construct `MultiPipelinePlanRequestParameters` with the `MoveItPy` instance and
-the names of parameter profiles, not merely planner plugin names. Pass it using
-the dedicated `multi_plan_parameters` argument.
+With a configured `MoveItPy` instance and a planning component that has a start state and goal, pass profile names to `MultiPipelinePlanRequestParameters`. For an explicit single request, pass its parameters through `single_plan_parameters`.
 
 ```python
-params = MultiPipelinePlanRequestParameters(
-    moveit, ["ompl_fast", "chomp_profile"]
-)
+params = MultiPipelinePlanRequestParameters(robot, ["ompl_rrtc", "chomp"])
 result = arm.plan(multi_plan_parameters=params)
 ```
 
-### Constraint goals
+### Joint constraints as a Python goal
 
-Pass constraint messages as a list to
-`set_goal_state(motion_plan_constraints=...)`. The joint-constraint helper
-constructs one from a populated `RobotState` and target joint model group.
+Build the goal constraints from a `RobotState` with the target joint positions and the matching joint model group. Pass the resulting constraints message in the `motion_plan_constraints` list.
 
 ```python
-state.joint_positions = {"panda_joint1": -1.0, "panda_joint2": 0.7}
-constraint = construct_joint_constraint(
-    robot_state=state,
-    joint_model_group=moveit.get_robot_model().get_joint_model_group("panda_arm"),
-)
-arm.set_goal_state(motion_plan_constraints=[constraint])
+group = robot.get_robot_model().get_joint_model_group("panda_arm")
+goal = construct_joint_constraint(robot_state=goal_state, joint_model_group=group)
+arm.set_goal_state(motion_plan_constraints=[goal])
 ```
 
-## Planning scene access
+### Python planning scene monitor parameters
 
-### Planning scene monitor contexts
+Set the monitor's topics and initial-state wait in the `moveit_py` node's `planning_scene_monitor_options` mapping. The scene and attachment topics use the keys `publish_planning_scene_topic`, `monitored_planning_scene_topic`, and `attached_collision_object_topic`.
 
-Use `read_write()` for collision-object changes and `read_only()` for checks.
-After modifying the scene state or solving IK, call `scene.current_state.update()`
-or `robot_state.update()` so transforms and collision checks use the changed
-state.
+```yaml
+planning_scene_monitor_options:
+  joint_state_topic: /joint_states
+  wait_for_initial_state_timeout: 10.0
+```
+
+### Python planning scene updates and collision checks
+
+Use the monitor's `read_write()` context to apply a populated `CollisionObject` and update the scene's current state. To remove an object, apply a message with its ID and the `CollisionObject.REMOVE` operation, or clear all objects with `scene.remove_all_collision_objects()`.
 
 ```python
-monitor = moveit.get_planning_scene_monitor()
+monitor = robot.get_planning_scene_monitor()
 with monitor.read_write() as scene:
+    collision_object.operation = CollisionObject.ADD
     scene.apply_collision_object(collision_object)
     scene.current_state.update()
+```
 
+For collision queries, update the candidate state's transforms after changing its joints or solving IK, then acquire a `read_only()` context.
+
+```python
+candidate_state.update()
 with monitor.read_only() as scene:
-    state = scene.current_state
-    state.set_from_ik("panda_arm", pose_goal, "panda_hand")
-    state.update()
     colliding = scene.is_state_colliding(
-        robot_state=state, joint_model_group_name="panda_arm"
+        robot_state=candidate_state, joint_model_group_name="panda_arm"
     )
 ```
 
-## Built-in planning adapters
+## Trajectory execution and loop timing
 
-- `CheckStartStateBounds` may clamp a slightly out-of-bounds starting joint to
-  its URDF limit, subject to its configured tolerance.
-- `ValidateWorkspaceBounds` supplies a 10 m by 10 m by 10 m workspace only when
-  the request omits one.
-- `CheckStartStateCollision` samples nearby states using `jiggle_fraction` and
-  a retry limit.
-- `ResolveConstraintFrames` rewrites constraints expressed in object subframes,
-  such as `cup/handle`, into object or robot frames.
+### Multi-DOF trajectory execution (jazzy-release)
 
-## Downstream CMake linkage
+MoveIt 2.10 on Jazzy supports executing trajectories for joints with multiple degrees of freedom.
 
-Since 2.15.0, downstream packages should link exported namespaced MoveIt CMake
-targets instead of passing MoveIt dependencies to `ament_target_dependencies()`.
+### Multi-DOF trajectory derivatives (2.15.0)
 
-```cmake
-target_link_libraries(my_target
-  moveit_ros_planning::moveit_ros_planning
-)
-```
+`moveit_core` now populates `velocities` and `accelerations` in multi-DOF joint trajectory points, alongside the transforms in `multi_dof_joint_trajectory.points`.
+
+### Steady-clock loop rates (2.15.0)
+
+Rate-controlled loops that switched to `rclcpp::WallRate` in `moveit_core`, `moveit_ros_move_group`, and `moveit_ros_planning` now pace their work using a steady clock.

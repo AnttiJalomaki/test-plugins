@@ -2,9 +2,9 @@
   "patch": "apollo-graphql-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-20T19:27:14Z",
+  "built_at": "2026-12-01T01:01:43Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "3.13.0": {
@@ -12,12 +12,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "router-v2-migration": {
+    "2.0.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "2.0.0": {
+    "router-v2-migration": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -42,12 +42,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "server-v5-migration": {
+    "5.0.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "5.0.0": {
+    "server-v5-migration": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -62,12 +62,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "client-v4-migration": {
+    "4.0.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "4.0.0": {
+    "client-v4-migration": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -163,6 +163,41 @@
       "build": "included"
     },
     "4.2.10": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "client-v4-migration-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "router-v2-migration-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "server-changelog": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "server-v5-migration-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-apollo-client-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-apollo-client-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-apollo-client-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

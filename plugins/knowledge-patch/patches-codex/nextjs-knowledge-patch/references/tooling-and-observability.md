@@ -1,146 +1,144 @@
 # Tooling and Observability
 
-## Application instrumentation
+## Development diagnostics
 
-### Client startup hook (`15.3.0`)
+### Browser logs in the terminal
 
-Place `instrumentation-client.js` or `instrumentation-client.ts` at the project
-root to initialize monitoring and analytics before frontend application code.
-
-```js
-performance.mark('app-init')
-
-window.addEventListener('error', (event) => {
-  reportError(event.error)
-})
-```
-
-## Logging and error diagnosis
-
-### Prerender debugging (`15.4.0`)
-
-Use the dedicated build mode for focused prerender diagnostics:
-
-```sh
-next build --debug-prerender
-```
-
-### Browser output in the terminal (`16.2-guide`)
-
-Browser errors are forwarded to the terminal by default during development.
-`logging.browserToTerminal` accepts `'error'`, `'warn'`, `true` for all console
-output, or `false` to disable forwarding.
+**16.2-guide:** Browser errors now appear in the terminal by default during `next dev`. In `next.config.ts`, set `logging.browserToTerminal` to `'warn'` for warnings and errors, `true` for all console output, or `false` to disable forwarding.
 
 ```ts
-const nextConfig = { logging: { browserToTerminal: 'warn' } }
-export default nextConfig
+export default { logging: { browserToTerminal: 'warn' } }
 ```
 
-### Server Function and overlay detail (`16.2.0`)
+### Server Function logs
 
-Development logs each Server Function execution with its name, arguments,
-duration, and defining file. Hydration mismatch diffs label output as
-`+ Client` and `- Server`. The error overlay flattens `Error.cause` chains
-beneath the top-level error, up to five levels deep.
+**16.2.0:** The development terminal now logs each Server Function execution with the function name, arguments, execution time, and source file.
 
-## Inspectors and analyzers
+### Hydration diffs and error causes
 
-### Application-only development inspection (`16.1.0`)
+**16.2.0:** Read `+ Client` as client-rendered content and `- Server` as server-rendered content in the development overlay’s hydration diff.
 
-`next dev --inspect` debugs only the process running application code. Unlike
-`NODE_OPTIONS=--inspect`, it does not attach an inspector to every spawned
-process.
+**16.2.0:** The development overlay lists up to five levels of `Error.cause` below the top-level error.
 
-### Production inspection (`16.2.0`)
+### Development restart controls
 
-`next start --inspect` attaches the Node.js debugger to the production server
-for debugging and CPU or memory profiling.
+**15.4.0:** Restart the development server from the error overlay or the development indicator’s preferences.
 
-### Turbopack bundle analyzer (`16.1.0`)
+### Finding the running development server
 
-`next experimental-analyze` launches an interactive production-bundle UI for
-client and server output. Filter by route, follow full import chains across
-Server-to-Client Component and dynamic-import boundaries, inspect CSS and other
-asset sizes, and switch between client and server views.
+**16.2-guide:** Read `.next/dev/lock` for the running server’s PID, port, and URL. If a second `next dev` finds that server, its error includes the existing URL, PID, and development log path.
+
+### Turbopack issue filters
+
+**16.2-guide:** Use `turbopack.ignoreIssue` to suppress matching diagnostics from logs and the development error overlay. Filters can match the issue path, title, or description.
+
+```ts
+export default {
+  turbopack: {
+    ignoreIssue: [{ path: '**/generated/**', description: /expected warning/i }],
+  },
+}
+```
+
+## Profiling, debugging, and build analysis
+
+### Turbopack bundle analyzer
+
+**2026-10-next-release-notes:** Run `next analyze` to open the Turbopack bundle analyzer. Each run records a snapshot that you can compare with an earlier build. The analyzer can also export a versioned bundle graph as JSON Lines. [Analyzer export](https://github.com/vercel/next.js/pull/99735)
+
+**16.1.0:** Launch the interactive production bundle analyzer to filter by route, switch between server and client bundles, and follow import chains across Server and Client Components and dynamic imports. The analyzer also shows sizes for CSS and other imported assets.
 
 ```sh
 next experimental-analyze
 ```
 
-### Browser inspection transition (`16.2-guide`, `16.3.0`)
+### Prerender debugging
 
-The experimental `next-browser` CLI originally exposed React trees, props,
-hooks, PPR shells, errors, logs, requests, and screenshots while retaining a
-browser session across calls. Its PPR workflow used `ppr lock`, `goto`, and
-`ppr unlock` to distinguish the static shell from dynamic blockers.
-
-It was superseded by `agent-browser` 0.27+. Start the replacement with
-`--enable react-devtools`; it supports `react tree`,
-`react inspect <fiberId>`, render profiling with `react renders start` and
-`stop`, and dynamic-Suspense inspection with
-`react suspense --only-dynamic --json`.
+**15.4.0:** Use `--debug-prerender` to diagnose prerendering failures during a production build.
 
 ```sh
-npm install -g agent-browser@^0.27
+next build --debug-prerender
 ```
 
-## DevTools MCP
+### CPU profiling in development
 
-### Route enumeration (`16.1.0`)
-
-The DevTools MCP server exposes `get_routes`, which returns the application's
-complete route list.
-
-### Compilation tools (`16.3.0`)
-
-The server removed its knowledge-base, upgrade, and Cache Components helper
-tools. It added `get_compilation_issues` for the project and `compile_route`
-for an individual route. First-party workflow Skills call `/_next/mcp`
-directly; custom clients can expose these tools by configuring
-`next-devtools-mcp` in `.mcp.json`.
-
-## Documentation and project guidance
-
-### Bundled documentation (`16.2-guide`)
-
-The `next` package ships version-matched Markdown documentation under
-`node_modules/next/dist/docs/`. `create-next-app` adds an `AGENTS.md` directive
-pointing there. In existing projects, the managed block preserves surrounding
-content. Generate the setup on earlier projects with:
+**15.4.0:** Set `NEXT_CPU_PROF` when starting the development server to capture CPU traces.
 
 ```sh
+NEXT_CPU_PROF=1 next dev
+```
+
+### Node.js inspection
+
+**16.1.0:** Pass `--inspect` to `next dev` to enable the Node.js inspector only in the process running your application code.
+
+```sh
+next dev --inspect
+```
+
+**16.2.0:** Run `next start --inspect` to attach the Node.js debugger to the production server.
+
+### Cache diagnostics
+
+**16.0-guide:** Set `NEXT_PRIVATE_DEBUG_CACHE=1` when starting the development or production server for verbose cache logs, including ISR logs.
+
+### Web Vitals for soft navigations
+
+**release-catalogs:** Next.js `16.4.0-canary.16` upgrades to `web-vitals` v6 and reports Web Vitals for soft navigations, such as client-side route changes. [Soft-navigation reporting](https://github.com/vercel/next.js/pull/97232)
+
+## Browser and navigation verification
+
+### Playwright instant navigation assertions
+
+**16.3.0:** Wrap the link click and shell assertions in `instant()` from `@next/playwright` to check what appears without waiting for the network. Assert streamed content after the callback returns.
+
+```ts
+import { expect, test } from '@playwright/test'
+import { instant } from '@next/playwright'
+
+test('product shell appears immediately', async ({ page }) => {
+  await page.goto('/products/shoes')
+  await instant(page, async () => {
+    await page.locator('a[href="/products/hats"]').click()
+    await expect(page.getByText('Checking inventory...')).toBeVisible()
+  })
+  await expect(page.getByText('12 in stock')).toBeVisible()
+})
+```
+
+### React inspection and browser diagnostics CLI
+
+**16.3.0:** The experimental `next-browser` CLI has merged into `agent-browser`. Install it with `npm install -g agent-browser@^0.27` and launch with `--enable react-devtools`, then use `react tree` and `react inspect <fiberId>` to inspect components, `react renders start` and `react renders stop` to profile rerenders, or `react suspense --only-dynamic --json` to find what holds up rendering.
+
+**16.2-guide:** The experimental `next-browser` CLI keeps a Chromium session between commands and exposes React props, hooks, and state through `next-browser tree`. Run `next-browser ppr lock` before navigating to inspect a route’s static shell, then `next-browser ppr unlock` to see which work blocked prerendering.
+
+```sh
+npx skills add vercel-labs/next-browser
+```
+
+## Agent instructions, workflows, and documentation
+
+### Bundled documentation and managed rules
+
+**16.2-guide:** `create-next-app` now generates an `AGENTS.md` that points to the Markdown docs bundled at `node_modules/next/dist/docs/`. In an existing 16.2 project, add the directive between `<!-- BEGIN:nextjs-agent-rules -->` and `<!-- END:nextjs-agent-rules -->`, keep custom rules outside those markers, and use `@AGENTS.md` in `CLAUDE.md` to load the same instructions.
+
+```sh
+# Generate the instruction files on earlier Next.js versions
 npx @next/codemod@latest agents-md
 ```
 
-### Managed rules (`16.3.0`)
+**16.3.0:** When `next dev` detects a coding agent and the managed markers are absent, it adds the bundled-docs pointer to `AGENTS.md`. Set top-level `agentRules: false` to disable generation.
 
-When `next dev` detects a coding-agent environment, it maintains the
-documentation pointer inside managed `AGENTS.md` markers. Commit the generated
-block; content outside the markers remains untouched. Opt out at the top level:
+### Workflow skills
 
-```ts
-const nextConfig = { agentRules: false }
-export default nextConfig
-```
+**16.3.0:** Run `npx skills update` to remove the retired knowledge skills. Install the runtime verification workflow with `npx skills add vercel/next.js --skill next-dev-loop`, or select `next-cache-components-adoption` to migrate routes or `next-cache-components-optimizer` to grow a static shell and check instant navigation.
 
-### Workflow Skills (`16.3.0`)
+### DevTools MCP route and compilation diagnostics
 
-Earlier Next.js knowledge Skills were retired once documentation became
-bundled; `npx skills update` removes them. The replacement workflow Skills are:
+**16.1.0:** Call `get_routes` on the Next.js DevTools MCP server to list all routes in the application.
 
-- `next-dev-loop`, for runtime inspection; it requires `agent-browser` 0.27+.
-- `next-cache-components-adoption`, for incremental or direct adoption.
-- `next-cache-components-optimizer`, for growing a route's static shell in
-  page-render or navigation mode.
+**16.3.0:** Call `get_compilation_issues` for project-wide diagnostics or `compile_route` for a single route through the running dev server’s `/_next/mcp` endpoint, or connect an agent client by adding `next-devtools-mcp` to `.mcp.json`. The MCP server retires its knowledge-base, upgrade, and Cache Components helpers.
 
-```sh
-npx skills add vercel/next.js --skill next-dev-loop
-npx skills add vercel/next.js --skill next-cache-components-adoption
-npx skills add vercel/next.js --skill next-cache-components-optimizer
-```
+### Markdown documentation endpoints
 
-### Markdown endpoints (`16.3.0`)
-
-Append `.md` to any `nextjs.org/docs` URL or send
-`Accept: text/markdown` to receive Markdown. `/docs/llms.txt` is an index;
-`/docs/llms-full.txt` combines all documentation pages.
+**16.3.0:** Append `.md` to a `nextjs.org/docs` URL, including `/docs/messages/` pages, or send `Accept: text/markdown` to receive plain Markdown. Use `/docs/llms.txt` as the page index and `/docs/llms-full.txt` for the combined documentation.

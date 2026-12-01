@@ -1,68 +1,73 @@
 # Runtime, GC, and JITs
 
-## Isolate definitions with Ruby Box
+## Isolation and diagnostics
 
-The experimental `Ruby::Box` isolates definitions loaded in one box from
-other boxes (since 4.0.0). Isolation covers monkey patches, global and class
-variables, class and module definitions, and loaded Ruby or native libraries.
-Enable the feature through the environment:
+### Ruby Box
 
-```sh
-RUBY_BOX=1 ruby app.rb
-```
+Since 4.0.0.
 
-Treat this as an experimental boundary and test library loading and shared
-state explicitly.
+Set `RUBY_BOX=1` when launching Ruby to enable the experimental `Ruby::Box` API. A box isolates definitions loaded into it, including monkey patches, class and global variable changes, and Ruby and native libraries.
 
-## Configure the collector at runtime
+### Backtrace format
 
-`GC.config` sets collector configuration (since 3.4.0). The
-`rgengc_allow_full_mark` option defaults to `true`; setting it to `false`
-restricts collection to marking young objects:
+Since 3.4.0.
 
-```ruby
-GC.config(rgengc_allow_full_mark: false)
-```
+Backtrace labels use single quotes at both ends and qualify method names with the class when it has a permanent name, as in `in 'Object#foo'`. Separate `rescue` and `ensure` frames disappear, and these changes also affect `Kernel#caller` and `Thread::Backtrace::Location`.
 
-## Build and load modular collectors
+### Diagnostic output
 
-Modular GC requires Ruby to be configured with `--with-modular-gc` (since
-3.4.0). Build a collector with either of these forms:
+Since 4.0.0.
 
-```sh
-make modular-gc MODULAR_GC=default
-make modular-gc MODULAR_GC=mmtk
-```
+Backtraces omit `<internal:...>` frames, and wrong-arity errors show qualified method labels such as `Foo#bar`. ErrorHighlight can show both the call and the definition for an argument error.
 
-Select the collector at runtime with `RUBY_GC_LIBRARY`:
+### Backtraces from location objects
 
-```sh
-RUBY_GC_LIBRARY=default ruby app.rb
-```
+Since 3.4.0.
 
-The experimental MMTk collector requires Rust at build time.
+`Exception#set_backtrace` accepts an array of `Thread::Backtrace::Location` objects, so a handler can pass `caller_locations` directly. `Kernel#raise`, `Thread#raise`, and `Fiber#raise` accept the same format as their backtrace argument.
 
-## Configure and diagnose YJIT
+### Unused block and performance warnings
 
-`--yjit-mem-size` is a unified-memory alternative to the older
-execution-memory-only limit and defaults to 128 MiB (since 3.4.0). Available
-diagnostics and controls include:
+Since 3.4.0.
 
-- `--yjit-log`
-- `RubyVM::YJIT.enable(log: true)`
-- `RubyVM::YJIT.log`
-- `--yjit-trace-exits=COUNTER`
-- `--yjit-perf=codegen`
-- the `:iseq_calls` runtime statistic
+Verbose mode (`-w`) can warn when a method ignores a passed block, and `-W:strict_unused_block` enables the category explicitly. Redefining optimized methods such as `String#freeze` or `Integer#+` can warn with `-W:performance`.
 
-`RubyVM::YJIT.enable` later accepts `mem_size:` and `call_threshold:` (since
-4.0.0). The `ratio_in_yjit` statistic requires Ruby to be configured with
-`--enable-yjit=stats` and launched with `--yjit-stats`. Default statistics add
-`invalidate_everything` for TracePoint-driven global invalidations.
+## Garbage collection
 
-## Evaluate ZJIT carefully
+### Runtime garbage collector configuration
 
-The experimental ZJIT is enabled with `--zjit` or `RubyVM::ZJIT.enable` (since
-4.0.0). Building it requires Rust 1.85.0 or newer. It is not recommended for
-production. The `--rjit` option is removed.
+Since 3.4.0.
 
+`GC.config` can change settings on the running collector. `GC.config(rgengc_allow_full_mark: false)` restricts marking to young objects, and the setting defaults to `true`.
+
+### Modular garbage collectors
+
+Since 3.4.0.
+
+Configure Ruby with `--with-modular-gc` to select a collector at runtime through `RUBY_GC_LIBRARY`. Build the experimental MMTk collector with `make modular-gc MODULAR_GC=mmtk` on a machine with Rust, then run with `RUBY_GC_LIBRARY=mmtk`.
+
+## JIT selection, configuration, and profiling
+
+### JIT selection and configuration
+
+Since 4.0.0.
+
+Build Ruby with Rust 1.85.0 or later for experimental ZJIT support, then enable it with `ruby --zjit` or `RubyVM::ZJIT.enable`. The `--rjit` flag is removed. `RubyVM::YJIT.enable` adds `mem_size:` and `call_threshold:`, and collecting `ratio_in_yjit` requires building with `--enable-yjit=stats` and running with `--yjit-stats`.
+
+### YJIT memory and diagnostics
+
+Since 3.4.0.
+
+`--yjit-mem-size` sets the unified YJIT memory limit, which defaults to 128 MiB. Use `--yjit-log` or `RubyVM::YJIT.enable(log: true)` to enable the compilation log and `RubyVM::YJIT.log` to read its tail, `--yjit-trace-exits=COUNTER` to trace specific counted exits, or `--yjit-perf=codegen` to attribute JIT code profiles to codegen functions.
+
+### ZJIT build flag
+
+From `2026-11-ruby-release-notes`.
+
+Ruby 4.0.10 enables ZJIT when the build is configured with `--enable=zjit`.
+
+### JIT executable memory limits
+
+From `2026-11-ruby-release-notes`.
+
+`--yjit-exec-mem-size` and `--zjit-exec-mem-size` reject values whose reservation size exceeds the unsigned 32-bit limit.

@@ -1,230 +1,701 @@
 # Security, Storage, and Firmware Updates
 
-Entries are grouped by developer task and alphabetized by topic. The
-parenthetical identifier records the exact source batch for each item.
+Guidance is grouped by task. Parenthetical batch identifiers scope each change;
+retain that scope when applying a migration or interpreting a default.
 
-## Board flash-layout upgrades (migration-4.3)
+## PSA Crypto, Mbed TLS, and randomness
 
-The `b_u585i_iot02a/ns` TF-M layout expands partitions and moves secondary slots to external NOR, preventing image upgrades from older Zephyr releases. `nucleo_h753zi` also has an incompatible reordered layout with a two-sector storage partition and no scratch partition, so firmware upgrades from its old layout may fail.
+### Crypto removals and deprecations
 
-## Build suffixes and MCUboot swap mode (migration-4.1)
+(4.3.0)
 
-The deprecated build-type feature is removed; use application file suffixes and `sysbuild_file_suffixes`. Rename `SB_CONFIG_MCUBOOT_MODE_SWAP_WITHOUT_SCRATCH` to `SB_CONFIG_MCUBOOT_MODE_SWAP_USING_MOVE`, and rename `CONFIG_MCUBOOT_BOOTLOADER_MODE_SWAP_WITHOUT_SCRATCH` to `CONFIG_MCUBOOT_BOOTLOADER_MODE_SWAP_USING_MOVE`.
+TinyCrypt has been removed, and `CONFIG_JWT_SIGN_RSA_LEGACY` is deprecated in favor of `CONFIG_JWT_SIGN_RSA_PSA`. Update `hash_pkt` implementations to accept a const input buffer.
 
-## FATFS automount and KVSS headers (migration-4.4)
+### CSPRNG configuration
 
-`CONFIG_FS_FATFS_FSTAB_AUTOMOUNT` is now enabled automatically when an enabled `zephyr,fstab,fatfs` node has `automount`; explicitly disable it to opt out. NVS and ZMS headers move from `zephyr/fs/` to `zephyr/kvss/`.
+(4.4.0)
 
-## Filesystem and hawkBit dependencies (migration-4.1)
+Replace `CONFIG_CSPRNG_AVAILABLE` with `CONFIG_ENTROPY_NODE_ENABLED` and migrate from the deprecated `CONFIG_CTR_DRBG_CSPRNG_GENERATOR` to `CONFIG_PSA_CSPRNG_GENERATOR`. `CONFIG_ENTROPY_PSA_CRYPTO_RNG` is also deprecated.
 
-Rename EXT2's `CONFIG_MAX_FILES` to `CONFIG_EXT2_MAX_FILES`. hawkBit now requires both `CONFIG_SMF` and `CONFIG_SMF_ANCESTOR_SUPPORT`.
+### CTR-DRBG backend
 
-## Firmware-loader and RAM-load flows (4.2.0)
+(migration-4.0)
 
-Sysbuild can compose a firmware-loader image with `SB_CONFIG_MCUBOOT_MODE_FIRMWARE_UPDATER`, `SB_CONFIG_FIRMWARE_LOADER`, and an image selection such as `SB_CONFIG_FIRMWARE_LOADER_IMAGE_SMP_SVR`; single-application RAM loading uses `SB_CONFIG_MCUBOOT_MODE_SINGLE_APP_RAM_LOAD`. MCUmgr image management supports firmware-updater mode through `CONFIG_MCUBOOT_BOOTLOADER_MODE_FIRMWARE_UPDATER`, and OS reset requests can carry a retention boot mode with `CONFIG_MCUMGR_GRP_OS_RESET_BOOT_MODE`.
+Enable Mbed TLS when selecting `CONFIG_CTR_DRBG_CSPRNG_GENERATOR`. The generator's TinyCrypt backend has been removed.
 
-## Firmware-update management controls (4.3.0)
+### Hardware-accelerated PSA Crypto
 
-hawkBit gains no-reboot, confirm-on-init, and erase-secondary-on-confirm controls. MCUmgr adds a UDP/DTLS transport with `CONFIG_MCUMGR_TRANSPORT_UDP_DTLS` and can permit confirmation of a non-active slot with `CONFIG_MCUMGR_GRP_IMG_ALLOW_CONFIRM_NON_ACTIVE_SLOT`.
+(2026-10-zephyrproject-rtos-zephyr-release-notes)
 
-## Flash commands and integrity (migration-4.4)
+Applications can use hardware acceleration through the PSA Crypto API on supported targets, including selected STM32 devices. [PSA Crypto](https://docs.zephyrproject.org/latest/services/crypto/psa_crypto.html#psa-crypto) · [4.5.0 release notes](https://github.com/zephyrproject-rtos/zephyr/releases/tag/v4.5.0)
 
-The `flash erase` and `flash write` shell commands now require an explicit device argument. Both `CONFIG_FLASH_AREA_CHECK_INTEGRITY_MBEDTLS` and `CONFIG_FLASH_AREA_CHECK_INTEGRITY_PSA` are removed because the integrity path no longer has a selectable crypto backend.
+### JWT signing backend
 
-## Flash integrity crypto (migration-4.3)
+(4.0.0)
 
-`FLASH_AREA_CHECK_INTEGRITY_MBEDTLS` is deprecated and `FLASH_AREA_CHECK_INTEGRITY_PSA` is now the default. Without TF-M, Mbed TLS supplies the PSA Crypto implementation.
+JWT RSA signing now defaults to PSA Crypto through `CONFIG_JWT_SIGN_RSA_PSA`. Use `CONFIG_JWT_SIGN_RSA_LEGACY=y` for Mbed TLS RSA signing or `CONFIG_JWT_SIGN_ECDSA_PSA=y` for PSA ECDSA signing.
 
-## hawkBit API and headers (migration-4.0)
+### Legacy JWT signing option
 
-`hawkbit_autohandler()` now takes one argument; pass `true` for the former behavior. Replace `<zephyr/mgmt/hawkbit.h>` with `<zephyr/mgmt/hawkbit/hawkbit.h>`, and include the split `<zephyr/mgmt/hawkbit/autohandler.h>` or `<zephyr/mgmt/hawkbit/config.h>` interfaces where needed.
+(migration-4.4)
 
-## hawkBit authentication (4.2.0)
+Remove `CONFIG_JWT_SIGN_RSA_LEGACY` from project configuration.
 
-`CONFIG_HAWKBIT_DDI_NO_SECURITY` is deprecated because hawkBit servers no longer support anonymous authentication. Deployments must use an authenticated DDI configuration.
+### Mbed TLS and TF-M compatibility
 
-## hawkBit custom device IDs (migration-4.2)
+(migration-4.4)
 
-With `CONFIG_HAWKBIT_CUSTOM_DEVICE_ID`, Zephyr no longer prepends `CONFIG_BOARD` to the callback-provided device ID; custom callbacks must add the board name themselves if it remains part of the server-side identity.
+TF-M still builds with Mbed TLS 3.6.5. Remove `CONFIG_CUSTOM_MBEDTLS_CFG_FILE`, `CONFIG_MBEDTLS_USE_PSA_CRYPTO`, and the old `CONFIG_MBEDTLS_KEY_EXCHANGE_{DHE_PSK,DHE_RSA,RSA,RSA_PSK}_ENABLED` selections.
 
-## hawkBit runtime features (4.1.0)
+### Mbed TLS and TF-PSA-Crypto
 
-hawkBit gains tenant selection, event callbacks, and saved update progress through `CONFIG_HAWKBIT_TENANT`, `CONFIG_HAWKBIT_EVENT_CALLBACKS`, and `CONFIG_HAWKBIT_SAVE_PROGRESS`.
+(4.4.0)
 
-## Link-address and TLS credential types (migration-4.2)
+Mbed TLS 4.1.0 provides TLS and X.509, and cryptography now comes from the separate TF-PSA-Crypto 1.1.0 west module. Run `west update` to fetch the new module. Migrate removed Mbed TLS cipher, digest, and public-key selections to the required PSA capabilities, and drop `CONFIG_PSA_WANT_KEY_TYPE_DES`, `CONFIG_PSA_WANT_ECC_SECP_K1_192`, `CONFIG_PSA_WANT_ECC_SECP_R1_192`, and `CONFIG_PSA_WANT_ECC_SECP_R1_224` options.
 
-`net_linkaddr_storage` becomes the new inline-storage `net_linkaddr`, replacing the old pointer-based structure. Code that used `lladdr->addr == NULL` to detect an unset address must test `lladdr->len == 0`; also rename `TLS_CREDENTIAL_SERVER_CERTIFICATE` to `TLS_CREDENTIAL_PUBLIC_CERTIFICATE`.
+### Mbed TLS cipher suites and version queries
 
-## Management and settings dependencies (migration-4.4)
+(4.4.0)
 
-`CONFIG_MCUMGR_TRANSPORT_UART` no longer selects its UART automatically, so also enable `CONFIG_UART_MCUMGR`. Rename `CONFIG_SETTINGS_TFM_ITS` to `CONFIG_SETTINGS_TFM_PSA` and `CONFIG_CSPRNG_AVAILABLE` to `CONFIG_ENTROPY_NODE_ENABLED`; TF-M's `SECURE_UART1` is now controlled by `CONFIG_TFM_SECURE_UART`.
+Select individual TLS suites with the `CONFIG_MBEDTLS_CIPHERSUITE_*` options, such as `CONFIG_MBEDTLS_CIPHERSUITE_TLS1_3_AES_128_GCM_SHA256`, and enable `CONFIG_MBEDTLS_VERSION_C=y` to query the library version with `mbedtls_version_get_number()`.
 
-## Mapped code partitions (migration-4.4)
+### Mbed TLS configuration files
 
-Boards using `CONFIG_USE_DT_CODE_PARTITION` or `zephyr,code-partition` should migrate the selected node to `compatible = "zephyr,mapped-partition"`. Its unit address supplies the mapped address, nested partitions use `ranges` without `fixed-subpartitions`, and `CONFIG_FLASH_LOAD_OFFSET`/`CONFIG_FLASH_LOAD_SIZE` cannot be used with it.
+(4.4.0)
 
-## Mbed TLS and TF-PSA-Crypto split (migration-4.4)
+Set `CONFIG_MBEDTLS_CONFIG_FILE` in place of the deprecated `CONFIG_MBEDTLS_USER_CONFIG_ENABLE` and `CONFIG_MBEDTLS_CFG_FILE`, and use `CONFIG_MBEDTLS_CUSTOM` in place of `CONFIG_MBEDTLS_LIBRARY`. Use `CONFIG_TF_PSA_CRYPTO_USER_CONFIG_FILE` to supply a separate crypto configuration.
 
-Zephyr's Mbed TLS module moves to 4.1.0 and now provides TLS/X.509 only; crypto comes from the new TF-PSA-Crypto 1.1 module, while TF-M continues using Mbed TLS 3.6.5. Legacy Mbed TLS crypto and custom configuration are no longer supported, including `CONFIG_CUSTOM_MBEDTLS_CFG_FILE`, DES and the removed 192/224-bit PSA curves, and the old algorithm-level `CONFIG_MBEDTLS_*` toggles.
+### Mbed TLS entropy and legacy options
 
-## Mbed TLS configuration (migration-4.0)
+(migration-4.0)
 
-TLS 1.0/1.1 options `CONFIG_MBEDTLS_TLS_VERSION_1_0` and `CONFIG_MBEDTLS_TLS_VERSION_1_1` are removed. Rename `CONFIG_MBEDTLS_ENTROPY_ENABLED` to `CONFIG_MBEDTLS_ENTROPY_C` and `CONFIG_MBEDTLS_ZEPHYR_ENTROPY` to `CONFIG_MBEDTLS_ENTROPY_POLL_ZEPHYR`; `CONFIG_MBEDTLS_SSL_EXPORT_KEYS` is also removed because export-key support is now assumed enabled.
+Replace `CONFIG_MBEDTLS_ENTROPY_ENABLED` with `CONFIG_MBEDTLS_ENTROPY_C` and `CONFIG_MBEDTLS_ZEPHYR_ENTROPY` with `CONFIG_MBEDTLS_ENTROPY_POLL_ZEPHYR`. Remove the obsolete `CONFIG_MBEDTLS_TLS_VERSION_1_0` and `CONFIG_MBEDTLS_TLS_VERSION_1_1` options along with `CONFIG_MBEDTLS_SSL_EXPORT_KEYS`, since key export is now enabled unconditionally.
 
-## Mbed TLS Kconfig alignment (migration-4.3)
+### Mbed TLS feature options
 
-Rename `CONFIG_MBEDTLS_MD`, `CONFIG_MBEDTLS_LMS`, `CONFIG_MBEDTLS_TLS_VERSION_1_2`, and `CONFIG_MBEDTLS_DTLS` to `CONFIG_MBEDTLS_MD_C`, `CONFIG_MBEDTLS_LMS_C`, `CONFIG_MBEDTLS_SSL_PROTO_TLS1_2`, and `CONFIG_MBEDTLS_SSL_PROTO_DTLS`. Also rename the TLS 1.3, session-ticket, CTR-DRBG, and HMAC-DRBG symbols to `CONFIG_MBEDTLS_SSL_PROTO_TLS1_3`, `CONFIG_MBEDTLS_SSL_SESSION_TICKETS`, `CONFIG_MBEDTLS_CTR_DRBG_C`, and `CONFIG_MBEDTLS_HMAC_DRBG_C`.
+(4.4.0)
 
-## Mbed TLS Kconfig replacements (migration-4.4)
+Replace `CONFIG_MBEDTLS_PEM_CERTIFICATE_FORMAT` with `CONFIG_MBEDTLS_PEM_PARSE_C`, `CONFIG_MBEDTLS_PEM_WRITE_C`, and `CONFIG_MBEDTLS_BASE64_C` as required. Rename `CONFIG_MBEDTLS_ENTROPY_POLL_ZEPHYR` to `CONFIG_MBEDTLS_PSA_DRIVER_GET_ENTROPY`, `CONFIG_MBEDTLS_SERVER_NAME_INDICATION` to `CONFIG_MBEDTLS_SSL_SERVER_NAME_INDICATION`, and `CONFIG_MBEDTLS_TEST` to `CONFIG_MBEDTLS_DEBUG_C`.
 
-Rename `CONFIG_MBEDTLS_ENTROPY_POLL_ZEPHYR` to `CONFIG_MBEDTLS_PSA_DRIVER_GET_ENTROPY`, `CONFIG_MBEDTLS_SERVER_NAME_INDICATION` to `CONFIG_MBEDTLS_SSL_SERVER_NAME_INDICATION`, and `CONFIG_MBEDTLS_TEST` to `CONFIG_MBEDTLS_DEBUG_C`. Replace `CONFIG_MBEDTLS_PEM_CERTIFICATE_FORMAT` with the needed combination of `CONFIG_MBEDTLS_PEM_PARSE_C`, `CONFIG_MBEDTLS_PEM_WRITE_C`, and `CONFIG_MBEDTLS_BASE64_C`.
+### Mbed TLS Kconfig names
 
-## Mbed TLS random source and key slots (migration-4.1)
+(migration-4.3)
 
-When `CONFIG_CSPRNG_ENABLED` is set, `CONFIG_MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG` is now the default instead of `CONFIG_MBEDTLS_PSA_CRYPTO_LEGACY_RNG`. The new `CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT` explicitly sizes PSA Crypto key storage and defaults to 16 rather than Mbed TLS's previous implicit default of 32.
+Update configuration fragments to use the renamed Mbed TLS options.
 
-## Mbed TLS selection names (4.4.0)
+- `CONFIG_MBEDTLS_MD` → `CONFIG_MBEDTLS_MD_C`
+- `CONFIG_MBEDTLS_LMS` → `CONFIG_MBEDTLS_LMS_C`
+- `CONFIG_MBEDTLS_TLS_VERSION_1_2` → `CONFIG_MBEDTLS_SSL_PROTO_TLS1_2`
+- `CONFIG_MBEDTLS_DTLS` → `CONFIG_MBEDTLS_SSL_PROTO_DTLS`
+- `CONFIG_MBEDTLS_TLS_VERSION_1_3` → `CONFIG_MBEDTLS_SSL_PROTO_TLS1_3`
+- `CONFIG_MBEDTLS_TLS_SESSION_TICKETS` → `CONFIG_MBEDTLS_SSL_SESSION_TICKETS`
+- `CONFIG_MBEDTLS_CTR_DRBG_ENABLED` → `CONFIG_MBEDTLS_CTR_DRBG_C`
+- `CONFIG_MBEDTLS_HMAC_DRBG_ENABLED` → `CONFIG_MBEDTLS_HMAC_DRBG_C`
 
-Replace deprecated `CONFIG_MBEDTLS_USER_CONFIG_ENABLE` and `CONFIG_MBEDTLS_CFG_FILE` with `CONFIG_MBEDTLS_CONFIG_FILE`, and `CONFIG_MBEDTLS_LIBRARY` with `CONFIG_MBEDTLS_CUSTOM`.
+### Mbed TLS on Zephyr 4.3.2
 
-## MCUboot encryption API (4.0.0)
+(2026-10-zephyrproject-rtos-zephyr-release-notes)
 
-MCUboot replaces `boot_encrypt()` with `boot_enc_encrypt()` and `boot_enc_decrypt()`, renames the `boot_enc_decrypt` symbol to `boot_decrypt_key`, and changes `boot_enc_valid()`/`boot_enc_load()` to use slots rather than image indexes. Target configuration now uses `EXTRA_CONF_FILE` instead of deprecated `OVERLAY_CONFIG`.
+The 4.3.2 maintenance release updates Mbed TLS to 3.6.7.
 
-## MCUboot image capabilities (4.0.0)
+### Mbed TLS PSA defaults
 
-MCUboot and imgtool gain SHA-512 support plus compressed LZMA2 images with an ARM Thumb filter. Other new controls include `CONFIG_MCUBOOT_ENC_BUILTIN_KEY`, encrypted scratch-area retention, a non-bootable image flag, and automatic maximum-sector calculation.
+(migration-4.1)
 
-## MCUboot image signing (migration-4.0)
+When `CONFIG_CSPRNG_ENABLED=y`, PSA Crypto defaults to `CONFIG_MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG` in place of `CONFIG_MBEDTLS_PSA_CRYPTO_LEGACY_RNG`. The default key-slot count has dropped from 32 to 16. Set `CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT=32` if an application needs the previous capacity.
 
-The build system no longer invokes `west sign` for MCUboot, so `CONFIG_MCUBOOT_CMAKE_WEST_SIGN_PARAMS` is removed. Pass imgtool arguments with `CONFIG_MCUBOOT_EXTRA_IMGTOOL_ARGS`; the imgtool portion of `west sign` is deprecated.
+### PSA Crypto provider selection
 
-## MCUboot offset swap and encrypted HEX flags (4.1.0)
+(4.3.0)
 
-Sysbuild can select the experimental MCUboot swap-using-offset mode with `SB_CONFIG_MCUBOOT_MODE_SWAP_USING_OFFSET`. Signed HEX output now has the encrypted image-header flag set when an encryption-key Kconfig is enabled.
+Set `CONFIG_PSA_CRYPTO=y` to select `CONFIG_PSA_CRYPTO_PROVIDER_TFM` when `CONFIG_BUILD_WITH_TFM=y`, or `CONFIG_PSA_CRYPTO_PROVIDER_MBEDTLS` otherwise. Select `CONFIG_PSA_CRYPTO_PROVIDER_CUSTOM` for an application-supplied provider or use `CONFIG_MBEDTLS_PSA_CRYPTO_BUILTIN_KEYS` for built-in keys with Mbed TLS.
 
-## MCUboot offset-swap default (migration-4.3)
+### PSA external randomness for tests
 
-MCUboot now defaults to swap-using-offset rather than swap-using-move. For an optimized unequal layout, make the secondary slot one sector larger than the primary instead of the reverse, or retain move mode with `SB_CONFIG_MCUBOOT_MODE_SWAP_USING_MOVE`; equal-size slots remain supported.
+(4.0.0-update-2)
 
-## MCUmgr confirmed-image event data (4.1.0)
+Test builds can allow `psa_get_random()` to use a non-cryptographic source when using the external RNG backend.
 
-The `MGMT_EVT_OP_IMG_MGMT_DFU_CONFIRMED` image-management event now exposes the confirmed image through its `img_mgmt_image_confirmed` data field.
+```kconfig
+CONFIG_MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG=y
+CONFIG_MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG_ALLOW_NON_CSPRNG=y
+```
 
-## MCUmgr discovery and transports (4.0.0)
+### PSA key slots and persistent key IDs
 
-MCUmgr adds supported-group discovery through `mcumgr_smp_group_10`, image slot-information reporting, and custom OS bootloader-info responses through `CONFIG_MCUMGR_GRP_OS_BOOTLOADER_INFO_HOOK` and `os_mgmt_bootloader_info_data`. A LoRaWAN transport is available through `CONFIG_MCUMGR_TRANSPORT_LORAWAN`.
+(4.1.0)
 
-## MCUmgr platform identity and hashing (migration-4.3)
+Configure static PSA key slots and their count with `CONFIG_MBEDTLS_PSA_STATIC_KEY_SLOTS` and `CONFIG_MBEDTLS_PSA_KEY_SLOT_COUNT`. Include `<zephyr/psa/key_ids.h>` and construct persistent key IDs from the range assigned to your application or subsystem.
 
-The OS application-info response now reports the complete board target, including SoC and board variant, instead of the short board-plus-revision form; enable `CONFIG_MCUMGR_GRP_OS_INFO_HARDWARE_INFO_SHORT_HARDWARE_PLATFORM` for compatibility. MCUmgr filesystem hashing is PSA-only, and `CONFIG_MCUMGR_GRP_FS_HASH_SHA256` brings in Mbed TLS's PSA implementation when TF-M is absent.
+### PSA SHAKE algorithms
 
-## NAND flash translation and bad blocks (4.4.0)
+(4.4.0-update-2)
 
-The `zephyr,ftl-dhara` disk driver exposes NAND as a standard disk with wear leveling and bad-block management. Flash drivers can implement `FLASH_EX_OP_MARK_BAD_BLOCK` and `FLASH_EX_OP_IS_BAD_BLOCK`, while `jedec,mspi-nor` can configure read, write, and control commands separately in Devicetree.
+Select `CONFIG_PSA_WANT_ALG_SHAKE128` or `CONFIG_PSA_WANT_ALG_SHAKE256` to request the corresponding SHAKE algorithm from PSA Crypto.
 
-## NVMEM subsystem (4.3.0)
+### Removed JWT signing options
 
-The new `CONFIG_NVMEM` subsystem exposes named or indexed Devicetree cells through `NVMEM_CELL_GET_BY_NAME`/`NVMEM_CELL_GET_BY_IDX` variants and provides readiness, read, and write APIs. `CONFIG_NVMEM_EEPROM` supplies an EEPROM-backed implementation.
+(migration-4.0)
 
-## OTP and flash-backed NVMEM (4.4.0)
+Remove `CONFIG_JWT_SIGN_RSA` and `CONFIG_JWT_SIGN_ECDSA` from project configuration. JWT's TinyCrypt signing backend has also been removed.
 
-`CONFIG_OTP` introduces standard `otp_read()` and `otp_program()` access, with programming gated by `CONFIG_OTP_PROGRAM`; OTP devices are also accessible through NVMEM. NVMEM itself gains flash storage through `CONFIG_NVMEM_FLASH` and optional writes through `CONFIG_NVMEM_FLASH_WRITE`.
+### Removed Mbed TLS crypto options
 
-## Partition macros (migration-4.4)
+(4.4.0-guide)
 
-The `FIXED_PARTITION_*` macro family is deprecated in favor of corresponding `PARTITION_*` names, such as `PARTITION_ID`, `PARTITION_OFFSET`, `PARTITION_DEVICE`, and `PARTITION_BY_NODE`; the replacements also support `zephyr,mapped-partition`.
+Remove `CONFIG_MBEDTLS_CMAC`, `CONFIG_MBEDTLS_ECJPAKE_C`, `CONFIG_MBEDTLS_GENPRIME_ENABLED`, `CONFIG_MBEDTLS_HKDF_C`, and `CONFIG_MBEDTLS_POLY1305` from project configuration when migrating to 4.4.
 
-## Persistence configuration (4.0.0)
+### TinyCrypt deprecation
 
-Settings commit handlers can be ordered with `SETTINGS_STATIC_HANDLER_DEFINE_WITH_CPRIO()` or `settings_register_with_cprio()`. FATFS gains opt-ins for direct library linking/native APIs, 64-bit LBA and GPT, multiple GPT/MBR partitions, and RTC timestamps through `CONFIG_FILE_SYSTEM_LIB_LINK`, `CONFIG_FS_FATFS_EXTRA_NATIVE_API`, `CONFIG_FS_FATFS_LBA64`, `CONFIG_FS_FATFS_MULTI_PARTITION`, and `CONFIG_FS_FATFS_HAS_RTC`.
+(4.1.0)
 
-## PSA Crypto provider selection (4.3.0)
+TinyCrypt is deprecated. Use PSA Crypto for new code and when migrating TinyCrypt users.
 
-`CONFIG_PSA_CRYPTO` selects TF-M as the PSA provider for `CONFIG_BUILD_WITH_TFM` builds and Mbed TLS otherwise; `CONFIG_PSA_CRYPTO_PROVIDER_CUSTOM` supports an application-supplied provider. Built-in PSA keys are enabled with `CONFIG_MBEDTLS_PSA_CRYPTO_BUILTIN_KEYS`.
+### TinyCrypt Kconfig removal
 
-## PSA key slots and persistent key IDs (4.1.0)
+(4.2.0-update-2)
 
-`CONFIG_MBEDTLS_PSA_STATIC_KEY_SLOTS` adds static PSA key-slot configuration. Persistent PSA Crypto key IDs must now be constructed from the user and subsystem ranges allocated in `<zephyr/psa/key_ids.h>`.
+Remove `CONFIG_CRYPTO_TINYCRYPT_SHIM` and `CONFIG_BT_MESH_USES_TINYCRYPT` from Kconfig fragments. Both symbols have been removed.
 
-## PSA-only crypto paths (migration-4.3)
+### TLS certificate parsing and key export
 
-TinyCrypt is removed, and PSA Crypto is the recommended replacement. UpdateHub also removes its legacy Mbed TLS path; `CONFIG_UPDATEHUB` automatically selects Mbed TLS's PSA implementation when TF-M is unavailable.
+(4.4.0-update-2)
 
-## Renesas RA flash naming (migration-4.2)
+Use `CONFIG_MBEDTLS_SSL_KEYING_MATERIAL_EXPORT` to expose TLS keying material export. Certificate builds can select `CONFIG_MBEDTLS_PK_PARSE_C`, `CONFIG_MBEDTLS_X509_CRT_PARSE_C`, `CONFIG_MBEDTLS_X509_USE_C`, and `CONFIG_MBEDTLS_X509_RSASSA_PSS_SUPPORT` for the parsing and signature features they need.
 
-Rename `CONFIG_RA_FLASH_HP` to `CONFIG_SOC_FLASH_RENESAS_RA_HP` and `CONFIG_FLASH_RA_WRITE_PROTECT` to `CONFIG_FLASH_RENESAS_RA_HP_WRITE_PROTECT`; `CONFIG_DUAL_BANK_MODE` is removed. The generic `renesas,ra-nv-flash` binding is split into `renesas,ra-nv-code-flash` and `renesas,ra-nv-data-flash`.
+## Secure Storage, settings, and NVMEM
 
-## Secure storage (4.0.0)
+### Nonvolatile memory cells
 
-The new secure-storage subsystem makes the PSA Secure Storage API and persistent PSA Crypto keys available on all board targets, and is the standard path for device-specific protection of data at rest.
+(4.3.0)
 
-## Secure storage and stream-flash sizing (migration-4.1)
+Enable `CONFIG_NVMEM=y` and, for EEPROM cells, `CONFIG_NVMEM_EEPROM=y`. Resolve a Devicetree cell by name with `NVMEM_CELL_GET_BY_NAME` or by index with `NVMEM_CELL_GET_BY_IDX`, check it with `nvmem_cell_is_ready()`, and access it with `nvmem_cell_read()` and `nvmem_cell_write()`.
 
-Secure-storage backends no longer select or imply their dependencies. In particular, `CONFIG_SECURE_STORAGE_ITS_STORE_IMPLEMENTATION_SETTINGS` no longer pulls in settings and NVS, so applications must explicitly enable the intended dependencies.
+### OTP and flash-backed NVMEM
 
-`stream_flash_init()` no longer interprets a zero `size` as auto-detection; provide the device size explicitly or the call fails.
+(4.4.0)
 
-## Secure storage and TF-M settings (4.3.0)
+Enable `CONFIG_OTP=y` to read one-time-programmable memory with `otp_read()`, and enable `CONFIG_OTP_PROGRAM=y` for provisioning with `otp_program()`. OTP devices are also accessible through NVMEM, which adds flash-backed cells with `CONFIG_NVMEM_FLASH` and optional flash writes with `CONFIG_NVMEM_FLASH_WRITE`.
 
-Secure storage is no longer experimental. The settings subsystem can use TF-M Internal Trusted Storage through `CONFIG_SETTINGS_TFM_ITS`.
+### OTP emulation
 
-## Secure-storage UID compatibility (migration-4.3)
+(4.4.0-update-2-2)
 
-`psa_storage_uid_t` shrinks from 64 to 30 bits, breaking authentication of existing entries. Enable `CONFIG_SECURE_STORAGE_64_BIT_UID` when upgrading an installed system that must retain pre-4.3 secure-storage data.
+Use the `zephyr,otp-emul` Devicetree compatible to exercise OTP reads and provisioning in tests without programming physical fuses. [Binding](https://docs.zephyrproject.org/4.4.0/build/dts/api/bindings/otp/zephyr%2Cotp-emul.html#std-dtcompatible-zephyr-otp-emul)
 
-## Security fixes (4.2.0)
+### Secure storage and TF-M settings
 
-This release addresses TLS server-authentication skipping and handshake authentication bypasses, an LMS signature-verification bypass, a DNS-name parsing infinite loop, and several Mbed TLS memory and timing flaws. The bundled Mbed TLS version is updated from 3.6.2 to 3.6.4.
+(4.3.0)
 
-## Security update (4.4.2)
+Secure Storage has graduated from experimental status. Select `CONFIG_SETTINGS_TFM_ITS=y` to use TF-M Internal Trusted Storage as the Settings backend.
 
-Zephyr 4.4.2 fixes HTTP static-resource path traversal permitting arbitrary file reads (CVE-2026-8023), crafted-ext2 division by zero (CVE-2026-7007), concurrent `net_buf` reference-count corruption (CVE-2026-10653), and memory-safety or denial-of-service flaws across Bluetooth, sockets, DNS, SNTP, WireGuard, USB, kernel userspace, storage, and multiple drivers. Security-sensitive 4.4.1 deployments should upgrade as a unit; the release also reserves many CVEs whose details were still embargoed.
+### Secure Storage backend dependencies
 
-## STM32N6 security state (migration-4.4)
+(migration-4.1)
 
-STM32N6 projects must now explicitly select either `CONFIG_TRUSTED_EXECUTION_SECURE` or `CONFIG_TRUSTED_EXECUTION_NON_SECURE` according to the state in which Zephyr executes.
+Enable the selected store backend's dependencies explicitly. For `CONFIG_SECURE_STORAGE_ITS_STORE_IMPLEMENTATION_SETTINGS`, enable `CONFIG_SETTINGS` and the storage dependencies of the chosen settings backend, such as `CONFIG_NVS` for the NVS settings backend.
 
-## Stream Flash erasure (4.1.0)
+### Secure storage on all board targets
 
-`stream_flash_erase_page()` is deprecated; use `flash_area_erase()` or `flash_erase()`. Erasing storage directly can destroy Stream Flash data and is appropriate only when Stream Flash is not configured to erase or when removing data before or after its use of the area.
+(4.0.0)
 
-## TF-M attestation upgrades (migration-4.3)
+The secure storage subsystem makes the PSA Secure Storage API and persistent PSA Crypto keys available on all board targets. Use it for device-specific protection of data at rest.
 
-The TF-M v2.1 attestation incompatibility affects Zephyr 3.7 through 4.2 upgrades to later TF-M versions; the fix is included in Zephyr 4.3. Migrate directly from an affected earlier Zephyr release to 4.3 or later to preserve attestation upgrade compatibility.
+### Secure Storage UID compatibility
 
-## TF-M BL2 signing and FOTA images (migration-4.3)
+(migration-4.3)
 
-TF-M NS boards using BL2 must describe the flash controller in their layout. Signing now derives alignment from devicetree `write_block_size`, calculates maximum sectors across images, and confirms both S and NS HEX files; the new S and NS BIN files are unconfirmed FOTA images and must be accepted with `psa_fwu_accept()` to avoid rollback after reboot.
+The default `psa_storage_uid_t` width changed from 64 to 30 bits, causing authentication of previously stored entries to fail with the new default. Set `CONFIG_SECURE_STORAGE_64_BIT_UID=y` when upgrading an installation that needs to keep its existing entries.
 
-## TF-M module sourcing (migration-4.3)
+### Settings commit ordering
 
-CMake no longer downloads MCUboot or Ethos automatically for TF-M builds. The in-tree modules are used by default; select custom versions by adding them to a west manifest.
+(4.0.0)
 
-## TF-M non-secure headers (4.4.0)
+Set commit priorities through `SETTINGS_STATIC_HANDLER_DEFINE_WITH_CPRIO()` for static handlers and `settings_register_with_cprio()` for dynamically registered handlers.
 
-TF-M non-secure interface headers are now exported automatically through `zephyr_interface`; non-secure applications no longer need to link `tfm_api` explicitly.
+### Settings subtree persistence
 
-## TF-M rollback counter (migration-4.0)
+(4.4.0)
 
-Hardware rollback protection now takes its security counter explicitly from `CONFIG_TFM_IMAGE_SECURITY_COUNTER` instead of deriving it from the image version. Set it deliberately during migration, especially for versions beyond `0.0.1024`.
+Enable `CONFIG_SETTINGS_SAVE_SINGLE_SUBTREE_WITHOUT_MODIFICATION` to save a single Settings subtree without modification. Configure the value size with `CONFIG_SETTINGS_SAVE_SINGLE_SUBTREE_WITHOUT_MODIFICATION_VALUE_SIZE`.
 
-## TF-PSA-Crypto customization (4.4.0)
+### Settings TF-M backend name
 
-`CONFIG_TF_PSA_CRYPTO_USER_CONFIG_FILE` supplies a TF-PSA-Crypto user configuration, and `CONFIG_PSA_WANT_ALG_SHAKE128` and `CONFIG_PSA_WANT_ALG_SHAKE256` request SHAKE support. `CONFIG_ENTROPY_PSA_CRYPTO_RNG` is deprecated.
+(migration-4.4)
 
-## TinyCrypt-dependent crypto (migration-4.0)
+Rename `CONFIG_SETTINGS_TFM_ITS` to `CONFIG_SETTINGS_TFM_PSA`.
 
-TinyCrypt removal has begun: its shim driver is deprecated, CTR-DRBG now requires Mbed TLS when `CONFIG_CTR_DRBG_CSPRNG_GENERATOR` is enabled, and JWT no longer uses TinyCrypt. JWT signatures default to PSA Crypto; replace `CONFIG_JWT_SIGN_RSA`/`CONFIG_JWT_SIGN_ECDSA` with `CONFIG_JWT_SIGN_RSA_PSA`, `CONFIG_JWT_SIGN_RSA_LEGACY`, or `CONFIG_JWT_SIGN_ECDSA_PSA`.
+## Flash, disks, and key-value storage
 
-## TLS 1.3 (4.0.0)
+### Copying across flash devices
 
-TLS sockets and Mbed TLS now support TLS 1.3 through `CONFIG_MBEDTLS_TLS_VERSION_1_3`. Session tickets use `CONFIG_MBEDTLS_TLS_SESSION_TICKETS`, while PSK, ephemeral, and PSK-ephemeral exchange use the corresponding `CONFIG_MBEDTLS_SSL_TLS1_3_KEY_EXCHANGE_MODE_*` symbols.
+(4.0.0-update-2)
 
-## WPA supplicant crypto default (migration-4.4)
+Use `flash_copy()` to copy data between devices that implement the Flash API. Flash simulator offsets are now relative to the simulated device's base address.
 
-`CONFIG_WIFI_NM_WPA_SUPPLICANT_CRYPTO_MBEDTLS_PSA` is now enabled by default.
+### ESP32 PSRAM compatibility
 
-## ZMS key-value storage (4.0.0)
+(4.4.2)
 
-ZMS is a new key-value subsystem that works with conventional NOR flash and with no-erase nonvolatile media such as RRAM and MRAM.
+ESP32-S3 can boot with both `CONFIG_ESP32_WIFI_NET_ALLOC_SPIRAM=y` and `CONFIG_SPI=y`. The release also fixes PSRAM Wi-Fi heap mapping on ESP32-C5 and ESP32-S3, and restores runtime flash erase and write on ESP32-S3 with octal PSRAM.
+
+### Flash integrity backend migration and option removal
+
+(migration-4.3)
+
+Replace the deprecated `CONFIG_FLASH_AREA_CHECK_INTEGRITY_MBEDTLS` setting with the default `CONFIG_FLASH_AREA_CHECK_INTEGRITY_PSA` choice.
+
+(migration-4.4)
+
+Remove `CONFIG_FLASH_AREA_CHECK_INTEGRITY_MBEDTLS` and `CONFIG_FLASH_AREA_CHECK_INTEGRITY_PSA` from project configuration. The backend choice has been removed.
+
+### Flash map partition macros
+
+(migration-4.4)
+
+For the deprecated flash map macros in `<zephyr/storage/flash_map.h>`, drop `FIXED_` from `FIXED_PARTITION_EXISTS`, `FIXED_PARTITION_ID`, and the other deprecated `FIXED_PARTITION_*` names to use the replacements that also support mapped partitions.
+
+### Flash shell device argument
+
+(migration-4.4)
+
+Pass the flash device explicitly to both `flash erase` and `flash write`.
+
+### MSPI NOR command configuration
+
+(4.4.0)
+
+The `jedec,mspi-nor` binding allows separate MSPI settings for read, write, and control commands.
+
+### NAND as a disk
+
+(4.4.0)
+
+Use the `zephyr,ftl-dhara` disk driver to expose NAND as a standard disk with wear leveling and bad-block management. Flash drivers can expose bad-block marking and queries through `FLASH_EX_OP_MARK_BAD_BLOCK` and `FLASH_EX_OP_IS_BAD_BLOCK`.
+
+### NVS and ZMS includes
+
+(migration-4.4)
+
+Move NVS and ZMS includes from `zephyr/fs/` to `zephyr/kvss/`. Their Kconfig symbols are now listed under Key-Value Storage Systems.
+
+### NXP USDHC card detection
+
+(migration-4.0)
+
+Set `detect-cd;` on the USDHC node to use the controller's internal card-detect signal. The driver assumes a card is present when no detection method is configured.
+
+### RA high-performance flash
+
+(migration-4.2)
+
+Replace `CONFIG_RA_FLASH_HP` with `CONFIG_SOC_FLASH_RENESAS_RA_HP` and `CONFIG_FLASH_RA_WRITE_PROTECT` with `CONFIG_FLASH_RENESAS_RA_HP_WRITE_PROTECT`, and remove `CONFIG_DUAL_BANK_MODE`. Replace `renesas,ra-nv-flash` with `renesas,ra-nv-code-flash` or `renesas,ra-nv-data-flash` as appropriate for the flash region.
+
+### SD card power at disk deinitialization
+
+(4.0.0-update-2)
+
+Deinitializing an SDMMC-backed disk now powers down the SD card. This changes the card's power state even when deinitialization is issued through the disk API.
+
+### SD host capability fields
+
+(migration-4.4)
+
+Read and populate `bus_4_bit_support`, `hs200_support`, and `hs400_support` in `sdhc_host_props` after their move from `sdhc_host_caps`.
+
+### SDMMC and MMC disk names
+
+(migration-4.0)
+
+Set `disk-name` on each disk's Devicetree node to name it in the disk subsystem. Use `disk-name = "SD";` for SDMMC and `disk-name = "SD2";` for MMC to keep those conventional names, or assign distinct names for multiple disks.
+
+### SPI NAND Devicetree binding
+
+(4.4.0-update-2-2)
+
+Use `jedec,spi-nand` for the raw SPI NAND flash device in Devicetree. [Binding](https://docs.zephyrproject.org/4.4.0/build/dts/api/bindings/mtd/jedec%2Cspi-nand.html#std-dtcompatible-jedec-spi-nand)
+
+### SPI NOR deep-power-down timing and runtime PM
+
+(4.0.0)
+
+Replace `CONFIG_SPI_NOR_IDLE_IN_DPD` with `CONFIG_SPI_NOR_ACTIVE_DWELL_MS` to set the delay before deep power-down. Use `CONFIG_SPI_NOR_INIT_PRIORITY` to configure the driver's initialization order.
+
+(migration-4.0)
+
+Enable runtime device power management on the SPI NOR device to use the deep-power-down delay configured by `CONFIG_SPI_NOR_ACTIVE_DWELL_MS`.
+
+### STM32 QSPI sample shifting
+
+(migration-4.4)
+
+Add `ssht-enable;` to `st,stm32-qspi` nodes with `dual-flash` to preserve sample shifting, which now defaults to disabled.
+
+### Stream Flash erase bounds, direct erasure, and region size
+
+(4.0.0-update-2)
+
+`stream_flash_erase_page()` now validates the requested erase range. Supply a size within the intended partition to `stream_flash_init()`, since the size argument can still extend beyond the partition layout.
+
+(4.1.0)
+
+Replace the deprecated `stream_flash_erase_page()` with `flash_area_erase()` or `flash_erase()`. Erase directly only when Stream Flash erasure is disabled or before or after its use of the area, since erasing during managed writes can lose data.
+
+(migration-4.1)
+
+Pass a nonzero region size to `stream_flash_init()`. A zero size now returns an error.
+
+### ZMS key-value storage
+
+(4.0.0)
+
+Zephyr Memory Storage supports both NOR flash and nonvolatile media such as MRAM and RRAM that can be written without a separate erase operation.
+
+## Filesystems
+
+### EXT2 entries in Devicetree
+
+(4.3.0-update-2)
+
+Use `compatible = "zephyr,fstab,ext2";` to declare an EXT2 filesystem entry in Devicetree. The `ext2_fstab` sample demonstrates the binding. [Sample](https://docs.zephyrproject.org/latest/samples/subsys/fs/ext2_fstab/README.html#ext2-fstab)
+
+### EXT2 file limit
+
+(migration-4.1)
+
+Replace `CONFIG_MAX_FILES` with `CONFIG_EXT2_MAX_FILES` for EXT2.
+
+### ext2 mount validation
+
+(4.4.2)
+
+4.4.2 validates ext2 superblock geometry at mount, including block size, per-group counts, and whether the block bitmap fits in a filesystem block. Upgrade devices that mount externally supplied ext2 images (CVE-2026-7007 for the per-group count fix).
+
+### ext2 partial I/O
+
+(2026-10-zephyrproject-rtos-zephyr-release-notes)
+
+The 4.3.2 ext2 implementation preserves the partial I/O result if a block error occurs after some of the operation has completed.
+
+### FatFs Devicetree entries and automount
+
+(4.2.0-update-2)
+
+Describe FatFs filesystem entries with the `zephyr,fstab,fatfs` compatible. The overlay in `samples/subsys/fs/fatfs_fstab` demonstrates the binding.
+
+(migration-4.4)
+
+An enabled `zephyr,fstab,fatfs` node with `automount` now enables `CONFIG_FS_FATFS_FSTAB_AUTOMOUNT` by default. Set it to `n` if the application mounts those volumes itself.
+
+### Filesystem library and FAT configuration
+
+(4.0.0)
+
+`CONFIG_FILE_SYSTEM_LIB_LINK=y` lets applications link filesystem libraries and call them directly with the filesystem subsystem disabled. For FAT, use `CONFIG_FS_FATFS_LBA64` for 64-bit LBA and GPT, `CONFIG_FS_FATFS_MULTI_PARTITION` for GPT or MBR partitioning, `CONFIG_FS_FATFS_HAS_RTC` for RTC timestamps, and `CONFIG_FS_FATFS_EXTRA_NATIVE_API` for additional native functions.
+
+### Filesystem mount data reuse
+
+(2026-10-zephyrproject-rtos-zephyr-release-notes)
+
+In 4.3.2, `fs_mount()` detects reuse of an already mounted `fs_data` pointer even when the mount-point paths have different lengths. Give simultaneous mounts separate filesystem data.
+
+### Filesystem shell listing sizes
+
+(4.3.0-update-2)
+
+Use `CONFIG_FILE_SYSTEM_SHELL_LS_SIZE` to control file-size output in the filesystem shell's `ls` command.
+
+### LittleFS block cycles
+
+(4.0.0-update-2)
+
+LittleFS instances now honor the block-cycle setting from Devicetree.
+
+### Virtio filesystem
+
+(4.3.0-update-2)
+
+Use the filesystem API to access a virtiofs share. The `virtiofs` sample demonstrates that setup. [Sample](https://docs.zephyrproject.org/latest/samples/subsys/fs/virtiofs/README.html#virtiofs)
+
+## MCUboot signing, images, and swap modes
+
+### MCUboot direct-XIP slot 1
+
+(4.4.0)
+
+Use `SB_CONFIG_MCUBOOT_DIRECT_XIP_GENERATE_VARIANT=y` in an MCUboot direct-XIP sysbuild to generate the slot 1 image automatically. For a build that needs to select the slot 1 partition explicitly, pass `-S slot1-partition` to `west build`.
+
+### MCUboot encryption API
+
+(4.0.0)
+
+`boot_enc_encrypt()` and `boot_enc_decrypt()` replace `boot_encrypt()`, and the old key-decryption entry point is now `boot_decrypt_key()`. Pass a slot number to `boot_enc_valid()` and `boot_enc_load()`, and use `CONFIG_MCUBOOT_ENC_BUILTIN_KEY=y` when integrating a built-in key.
+
+### MCUboot header validation
+
+(4.0.0-update-2)
+
+Callers of `boot_is_header_valid()` now pass boot state into the validation function. MCUboot also removes the target config header feature.
+
+### MCUboot image and configuration support
+
+(4.0.0)
+
+Use `EXTRA_CONF_FILE` in place of `OVERLAY_CONFIG` for extra configuration. MCUboot and `imgtool` support SHA-512 and LZMA2 images with an ARM Thumb filter, and `imgtool` can generate images marked as non-bootable.
+
+### MCUboot imgtool arguments
+
+(migration-4.0)
+
+Move signing flags from the removed `CONFIG_MCUBOOT_CMAKE_WEST_SIGN_PARAMS` setting to `CONFIG_MCUBOOT_EXTRA_IMGTOOL_ARGS`. The imgtool integration in `west sign` is deprecated.
+
+### MCUboot offset swap and HEX flags
+
+(4.1.0)
+
+Select experimental swap using offset in sysbuild with `SB_CONFIG_MCUBOOT_MODE_SWAP_USING_OFFSET=y`. When an encryption key is configured in Kconfig, signed HEX files now carry the encrypted flag in the image header.
+
+### MCUboot RAM-load revert
+
+(4.4.2)
+
+MCUboot can boot revert-capable images in RAM-load mode with the version bundled in 4.4.2.
+
+### MCUboot scratch and flash geometry
+
+(4.0.0-update-2)
+
+MCUboot can keep the image encrypted in the swap scratch area. It can calculate the maximum sector count automatically and report maximum image sizes for additional images.
+
+### MCUboot swap mode and slot sizing
+
+(migration-4.3)
+
+MCUboot now defaults to swap using offset. Rebalance layouts optimized for swap using move so the secondary slot has one more sector than the primary, or use equal-sized slots. Keep an existing move layout by setting `SB_CONFIG_MCUBOOT_MODE_SWAP_USING_MOVE=y` in sysbuild.
+
+### MCUboot swap using move
+
+(migration-4.1)
+
+Replace `SB_CONFIG_MCUBOOT_MODE_SWAP_WITHOUT_SCRATCH` with `SB_CONFIG_MCUBOOT_MODE_SWAP_USING_MOVE` in sysbuild. In MCUmgr configurations, replace `CONFIG_MCUBOOT_BOOTLOADER_MODE_SWAP_WITHOUT_SCRATCH` with `CONFIG_MCUBOOT_BOOTLOADER_MODE_SWAP_USING_MOVE`.
+
+### Sysbuild firmware loader
+
+(4.2.0)
+
+Select `SB_CONFIG_MCUBOOT_MODE_FIRMWARE_UPDATER=y` with `SB_CONFIG_FIRMWARE_LOADER=y` to configure a firmware loader image alongside the application. Set `SB_CONFIG_FIRMWARE_LOADER_IMAGE_SMP_SVR=y` to select the `smp-svr` image.
+
+### Sysbuild single-application RAM load
+
+(4.2.0)
+
+Select `SB_CONFIG_MCUBOOT_MODE_SINGLE_APP_RAM_LOAD=y` for MCUboot's single-application RAM-load mode.
+
+## TF-M integration and firmware compatibility
+
+### IronSide SE firmware update
+
+(4.2.0-update-2)
+
+Use `samples/boards/nordic/nrf_ironside/update` as the starting point for updating IronSide SE firmware from Zephyr.
+
+### nRF53 and nRF91 TF-M partitioning
+
+(migration-4.0)
+
+Use the common overlays in `dts/common/nordic` to supply default TF-M flash and RAM partitions for nRF53 and nRF91 boards.
+
+### STM32 board flash layout changes
+
+(migration-4.3)
+
+The TF-M 2.2.1 layout for `b_u585i_iot02a//ns` expands partitions and moves secondary slots to external NOR, blocking firmware upgrades from older Zephyr images to 4.3. On `nucleo_h753zi`, the storage partition grows to two sectors, the scratch partition is removed, and partitions are reordered, so upgrades using the previous layout can fail.
+
+### STM32 TF-M BL2 crypto
+
+(migration-4.2)
+
+With TF-M 2.2, BL2 on `b_u585i_iot02a//ns`, `nucleo_l552ze_q//ns`, and `stm32l562e_dk//ns` uses Mbed TLS software crypto. Hardware crypto acceleration is available in the runtime secure firmware.
+
+### TF-M attestation upgrades
+
+(migration-4.3)
+
+Migrate systems running Zephyr 3.7 through 4.2 with TF-M 2.1.0–2.1.2 directly to Zephyr 4.3 or later to pick up the attestation compatibility fix.
+
+### TF-M BL2 image signing
+
+(migration-4.3)
+
+Boards that build TF-M non-secure targets with BL2 must include the flash controller in their flash layout. Signing now derives `--align` from `write_block_size` with a fallback of 1 for specific vendors, accounts for image count and the largest image when calculating `--max-sectors`, and applies `--confirm` to both secure and non-secure HEX images.
+
+### TF-M firmware update validation
+
+(4.4.0-update-2-2)
+
+Zephyr 4.4 updates TF-M from 2.2.0 to 2.2.2 and addresses missing TLV payload length validation in TF-M firmware updates (CVE-2025-53022). [TF-M 2.2.2 release notes](https://trustedfirmware-m.readthedocs.io/en/tf-mv2.2.2/releases/2.2.2.html) · [Advisory](https://trustedfirmware-m.readthedocs.io/en/latest/security/security_advisories/fwu_tlv_payload_out_of_bounds_vulnerability.html)
+
+### TF-M firmware updates
+
+(migration-4.3)
+
+Use the signed secure and non-secure BIN artifacts for firmware updates. The updated images are unconfirmed by default, so call `psa_fwu_accept()` after successful boot to prevent rollback on the next reboot.
+
+### TF-M firmware updates from 4.2
+
+(2026-10-zephyrproject-rtos-zephyr-release-notes)
+
+Zephyr 4.3.2 fixes the TF-M over-the-air firmware upgrade path from Zephyr 4.2.
+
+### TF-M hardware rollback counter
+
+(migration-4.0)
+
+Set `CONFIG_TFM_IMAGE_SECURITY_COUNTER` explicitly when using TF-M hardware rollback protection. The counter is now independent of the image version.
+
+### TF-M module versions
+
+(migration-4.3)
+
+TF-M builds now use the workspace versions of MCUboot and Ethos after removal of CMake's automatic downloads. Pin custom versions of either module in the west manifest.
+
+### TF-M non-secure headers
+
+(4.4.0)
+
+Non-secure applications receive the TF-M interface headers through the `zephyr_interface` CMake target. Remove explicit `tfm_api` linkage that was added to obtain those headers.
+
+### TF-M secure UART
+
+(migration-4.4)
+
+Use `CONFIG_TFM_SECURE_UART` to control TF-M's `SECURE_UART1` definition. The Zephyr setting overrides the TF-M platform value.
+
+## MCUmgr commands and transports
+
+### MCUmgr Bluetooth access permissions
+
+(migration-4.0)
+
+Replace `CONFIG_MCUMGR_TRANSPORT_BT_AUTHEN` with `CONFIG_MCUMGR_TRANSPORT_BT_PERM_RW_AUTHEN` for authenticated access, which is the default. Set `CONFIG_MCUMGR_TRANSPORT_BT_PERM_RW=y` to allow access without Bluetooth authentication.
+
+### MCUmgr callback macro removal
+
+(migration-4.1)
+
+Remove uses of the deprecated `MGMT_CB_ERROR_RET` macro from management callbacks.
+
+### MCUmgr confirmed-image event data
+
+(4.1.0)
+
+Handlers for `MGMT_EVT_OP_IMG_MGMT_DFU_CONFIRMED` can now access image details through the `img_mgmt_image_confirmed` event data.
+
+### MCUmgr date and time responses
+
+(4.0.0-update-2)
+
+`OS_MGMT_ID_DATETIME_STR` responses now zero-pad the milliseconds field. Account for the padding in clients and tests that compare the returned string.
+
+### MCUmgr discovery, bootloader information, and transport
+
+(4.0.0)
+
+SMP group 10 reports supported management groups, and the image-management slot-info command enumerates images and slots. `CONFIG_MCUMGR_GRP_OS_BOOTLOADER_INFO_HOOK=y` enables custom bootloader information responses through `os_mgmt_bootloader_info_data`, and `CONFIG_MCUMGR_TRANSPORT_LORAWAN=y` enables the LoRaWAN transport.
+
+### MCUmgr DTLS and image confirmation
+
+(4.3.0)
+
+Enable DTLS for the UDP transport with `CONFIG_MCUMGR_TRANSPORT_UDP_DTLS=y`. Use `CONFIG_MCUMGR_GRP_IMG_ALLOW_CONFIRM_NON_ACTIVE_SLOT` to allow confirming an image in a non-active slot.
+
+### MCUmgr file hashing
+
+(migration-4.3)
+
+`CONFIG_MCUMGR_GRP_FS_HASH_SHA256` now uses PSA Crypto for SHA-256 and automatically enables the Mbed TLS PSA implementation in builds without TF-M.
+
+### MCUmgr firmware loader and reset boot mode
+
+(4.2.0)
+
+Enable `CONFIG_MCUBOOT_BOOTLOADER_MODE_FIRMWARE_UPDATER` for firmware loader support in image management. Enable `CONFIG_MCUMGR_GRP_OS_RESET_BOOT_MODE` to let the OS management reset command carry an optional boot mode through retention.
+
+### MCUmgr hardware platform response and legacy form
+
+(migration-4.3)
+
+The OS application info response now identifies the hardware by board target, including the SoC and board variant. Enable `CONFIG_MCUMGR_GRP_OS_INFO_HARDWARE_INFO_SHORT_HARDWARE_PLATFORM=y` to keep the previous board-and-revision response for existing clients.
+
+(4.3.0-guide)
+
+The short board-and-revision form of the OS/Application Info hardware platform response is deprecated in 4.3.
+
+### MCUmgr UART dependency
+
+(migration-4.4)
+
+Set `CONFIG_UART_MCUMGR=y` explicitly when enabling `CONFIG_MCUMGR_TRANSPORT_UART`. The transport now depends on the UART option.
+
+### Raw UART MCUmgr SMP
+
+(4.4.0)
+
+Select the raw UART protocol and transport for MCUmgr SMP. Optionally enable `CONFIG_MCUMGR_TRANSPORT_RAW_UART_INPUT_TIMEOUT` and set `CONFIG_MCUMGR_TRANSPORT_RAW_UART_INPUT_TIMEOUT_TIME_MS` to bound the time allowed for input.
+
+```kconfig
+CONFIG_UART_MCUMGR_RAW_PROTOCOL=y
+CONFIG_MCUMGR_TRANSPORT_RAW_UART=y
+```
+
+## hawkBit and UpdateHub clients
+
+### hawkBit authentication and legacy option removal
+
+(4.2.0)
+
+`CONFIG_HAWKBIT_DDI_NO_SECURITY` is deprecated. Configure authentication when connecting to hawkBit servers from 0.8.0 onward.
+
+(migration-4.4)
+
+Remove `CONFIG_HAWKBIT_DDI_NO_SECURITY` from project configuration because the deprecated option is gone.
+
+### hawkBit custom device IDs
+
+(migration-4.2)
+
+With `CONFIG_HAWKBIT_CUSTOM_DEVICE_ID=y`, the callback provides the complete device ID. Add the `CONFIG_BOARD` prefix in your callback if existing server-side registrations depend on it.
+
+### hawkBit scheduler and public headers
+
+(4.0.0)
+
+Call `hawkbit_autohandler(true)` for recurring execution or `hawkbit_autohandler(false)` for one run, using `<zephyr/mgmt/hawkbit/autohandler.h>`. The schedules run independently on the system workqueue and can be managed with `hawkbit_autohandler_wait()`, `hawkbit_autohandler_cancel()`, and `hawkbit_autohandler_set_delay()`.
+
+(4.0.0)
+
+Include `<zephyr/mgmt/hawkbit/hawkbit.h>` for the main API and `<zephyr/mgmt/hawkbit/config.h>` for configuration.
+
+### hawkBit state machine dependencies
+
+(migration-4.1)
+
+Enable `CONFIG_SMF=y` and `CONFIG_SMF_ANCESTOR_SUPPORT=y` when building with hawkBit.
+
+### hawkBit tenant, events, and progress
+
+(4.1.0)
+
+Use `CONFIG_HAWKBIT_TENANT` to configure the tenant. Enable event callbacks with `CONFIG_HAWKBIT_EVENT_CALLBACKS` and enable saving update progress with `CONFIG_HAWKBIT_SAVE_PROGRESS`.
+
+### hawkBit update policy
+
+(4.3.0)
+
+Use `CONFIG_HAWKBIT_REBOOT_NONE` to suppress the update reboot and `CONFIG_HAWKBIT_CONFIRM_IMG_ON_INIT` to confirm the image during initialization. `CONFIG_HAWKBIT_ERASE_SECOND_SLOT_ON_CONFIRM` controls whether to erase the secondary slot on confirmation.
+
+### UpdateHub crypto selection
+
+(migration-4.3)
+
+UpdateHub now uses PSA Crypto exclusively. `CONFIG_UPDATEHUB` enables the Mbed TLS PSA implementation automatically in builds without TF-M.

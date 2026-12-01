@@ -1,99 +1,112 @@
 # Hardware Timestamping, Interleaved NTP, and PTP
 
-## Capability checks
+## NTP extensions and transport compatibility
 
-Before enabling NTP hardware timestamping, inspect the interface:
+### RFC 10030 NTP-over-PTP
 
-```sh
-ethtool -T eth2
-```
+(`chrony-4.9-configuration-reference`)
 
-For ordinary NTP packets, confirm all of the following:
-
-- Hardware transmit timestamping is supported.
-- Hardware receive timestamping is supported.
-- A PTP Hardware Clock number is reported and has a matching `/dev/ptpN` device.
-- `HWTSTAMP_FILTER_ALL` is available as a receive filter.
-
-A NIC limited to PTP receive filters cannot hardware-timestamp ordinary NTP packets. A KVM guest also needs kernel support through `CONFIG_PTP_1588_CLOCK_KVM` to expose a virtual PHC.
-
-## Scope hardware timestamping carefully
-
-The `hwtimestamp` directive accepts either one interface or a wildcard:
+Chrony 4.9 uses the RFC 10030 transport, which is wire-incompatible with the experimental NTP-over-PTP transport in 4.2–4.8. For one-step transparent-clock corrections, use `extfield 10A` with hardware timestamps and a server that supports the Network Correction extension field (`F324` now selects `10A`).
 
 ```conf
-hwtimestamp enp1s0
-hwtimestamp eno*
-```
-
-Use a wildcard only when no other application, such as `ptp4l`, uses hardware timestamping on a matching interface. Otherwise list only interfaces available exclusively to chronyd.
-
-## High-rate local clients
-
-A local hardware-timestamped client can poll both its NTP source and hardware clock at 16 Hz with `minpoll -4`. Filtering five measurements produces about three system-clock updates per second.
-
-```conf
-server 192.168.123.1 minpoll -4 maxpoll -4 xleave extfield F323 filter 5
-hwtimestamp * minpoll -4
-```
-
-F323 is experimental. It improves synchronization stability when both endpoints support the extension.
-
-## Transparent-clock corrections for NTP
-
-Chronyd can encapsulate NTP in PTP event messages so one-step end-to-end transparent clocks add their delay corrections.
-
-Both endpoints need `ptpport 319`. The client also selects port 319 for its server and requests F324 so corrections for the client's requests are returned:
-
-```conf
-server 192.168.123.1 xleave extfield F324 port 319
+server ntp1.example.net xleave port 319 extfield 10A
+hwtimestamp eth0 rxfilter ptp
 ptpport 319
 ```
 
-Two-step transparent clocks, peer-to-peer transparent clocks, and boundary PTP clocks do not provide useful corrections for this mode.
+### NTP-over-PTP and transparent clock corrections
 
-## Precision and cross timestamps
+(`chrony-4.6-configuration-reference`)
 
-At nanosecond-scale precision, the automatically estimated system-clock precision can add substantial timestamp noise. Configure a smaller `clockprecision`, at least on the server:
-
-```conf
-clockprecision 1e-9
-```
-
-Transparent-clock corrections do not remove asymmetric PCIe latency between the NIC and system clock. Chronyd automatically uses kernel-provided cross timestamping; `nocrossts` disables it.
-
-## NTP-over-PTP constraints
-
-Hardware-timestamped NTP-over-PTP requires the physical PHC to remain free-running. If PTP must share the interface, use a virtual clock rather than disciplining that physical PHC.
-
-Choose the receive filter from the interface capabilities:
-
-- Add `rxfilter ptp` only when `ethtool -T` advertises `ptpv2-event`.
-- Omit `rxfilter ptp` on interfaces that expose only `none` and `all`.
+`ptpport 319` enables experimental NTP-over-PTP, and each participating source must also specify `port 319`. Use `rxfilter ptp` on a PTP-only timestamping NIC, and add `extfield F324` for a server running chronyd 4.5 or newer to apply one-step end-to-end transparent-clock corrections to hardware-timestamped measurements.
 
 ```conf
-hwtimestamp end0 rxfilter ptp
+server ntp1.example.net xleave port 319 extfield F324
+hwtimestamp eth0 rxfilter ptp
+ptpport 319
 ```
 
-Keep the chrony versions at both NTP-over-PTP endpoints identical. Use `ptpdomain` when the deployment needs to accept only one PTP domain; its default is 123.
+### Experimental NTP extensions
 
-## Interleaved-mode server state
+(`chrony-4.6-configuration-reference`)
 
-Interleaved mode stores per-client transmit timestamps in the server's client log. Its default allocation supports only a few thousand concurrent clients, so raise `clientloglimit` when a hardware-timestamped server must provide `xleave` to a larger population.
+`extfield F323` enables higher-resolution root delay and dispersion and a monotonic receive timestamp with a server running chronyd 4.2 or newer. Multiple `extfield` options can be used on one source, and some server implementations drop requests containing unknown extension fields.
+
+### PTP domain matching
+
+(`chrony-4.6-configuration-reference`)
+
+`ptpdomain` sets the domain in outgoing NTP-over-PTP packets and filters incoming packets to that domain. Its range is 0–255 and the default is 123.
+
+### Receive filters for NTP-over-PTP
+
+(`pps-gps-reference-clocks`)
+
+Set `rxfilter ptp` only if `ethtool -T` lists `ptpv2-event` among the hardware receive filters. Omit the option on an I226 that lists only `none` and `all`.
+
+### CM4 hardware timestamp wait
+
+(`pps-gps-reference-clocks`)
+
+The CM4's Ethernet hardware timestamps PTP packets, so use NTP-over-PTP and set `hwtstimeout 0.1` to accommodate slow PHC reads.
+
+## NIC capabilities and clock ownership
+
+### Checking NIC support for NTP hardware timestamps
+
+(`hardware-timestamping-and-virtualization`)
+
+Run `ethtool -T enp1s0` and look for both `SOF_TIMESTAMPING_TX_HARDWARE` and `SOF_TIMESTAMPING_TX_SOFTWARE`, together with `HWTSTAMP_FILTER_ALL` for the all-packet receive filter.
+
+### Interface patterns for hardware timestamping
+
+(`hardware-timestamping-and-virtualization`)
+
+`hwtimestamp` accepts interface-name patterns such as `eno*`. A bare `*` enables timestamping on all supported interfaces, so use a narrower pattern or explicit names when another daemon such as `ptp4l` uses hardware timestamping on the same host.
 
 ```conf
-clientloglimit 100000000
+hwtimestamp eno*
 ```
 
-The allocation does not remove the hash-table constraints described in the monitoring reference: collisions can cause records to be dropped before the nominal memory limit, and the absolute simultaneous-record limit remains 16,777,216.
+### Read-only hardware timestamp configuration
 
-## Bridge PTP to hardware-timestamped NTP
+(`upstream-news`)
 
-A host with at least two NICs can bridge a nearby PTP primary to NTP:
+Starting in chrony 3.5, chronyd can use hardware timestamping on interfaces whose timestamping configuration is read-only.
 
-1. Run `ptp4l` and `phc2sys` on one interface to synchronize the system clock from PTP.
-2. Serve the system clock as stratum-1 NTP through the other interface.
-3. Bind chronyd to the NTP-side address and enable hardware timestamping only there.
+### Free-running NIC clocks for hardware timestamping
+
+(`chrony-4.6-configuration-reference`)
+
+`hwtimestamp` assumes the physical NIC clock is free-running. On Linux 5.14 or newer, create a virtual PHC via `/sys/class/ptp/ptpX/n_vclocks` for applications that need a synchronized clock, such as a PTP daemon.
+
+### Hardware receive timestamps on nonstandard NTP ports
+
+(`chrony-4.8-configuration-reference`)
+
+The automatic receive filter can select `none` on PTP-only NICs, leaving hardware timestamping active for transmit only. On a NIC with an `all` filter, select it to timestamp ordinary NTP traffic on a nonstandard UDP port or to timestamp both NTP and PTP traffic.
+
+```conf
+hwtimestamp eth0 rxfilter all
+```
+
+### Hardware receive timestamps with a zero interface index
+
+(`upstream-news`)
+
+Chrony 4.9 handles hardware receive timestamps reported with an interface index of zero.
+
+### Hardware cross-timestamping
+
+(`deployment-examples`)
+
+Chronyd automatically uses cross-timestamps when the kernel driver provides them. This can reduce error from asymmetric PCIe latency, for example with PCIe Precision Time Measurement support across the NIC, CPU, and motherboard. To turn off cross-timestamping for a NIC, use `hwtimestamp eth0 nocrossts`.
+
+### PTP-to-NTP bridge on separate interfaces
+
+(`hardware-timestamping-and-virtualization`)
+
+Use `ptp4l` and `phc2sys` to discipline the system clock through one interface, then bind chronyd to the address of a second interface and enable hardware timestamping there. `local stratum 1` serves the system clock as a stratum-1 source to permitted NTP clients.
 
 ```conf
 bindaddress 203.0.113.74
@@ -101,12 +114,94 @@ hwtimestamp enp1s0
 local stratum 1
 ```
 
-## Reciprocal offsets between chrony hosts
+## Polling, compensation, and transmit timestamps
 
-Two mutually synchronized chrony hosts can measure a significant offset between each other in ordinary mode because the transmit timestamp types used for serving time and disciplining the local clock can differ.
+### Filtering high-rate hardware-timestamped polls
 
-An average reciprocal offset near zero is expected only when interleaved mode is enabled with `xleave`.
+(`deployment-examples`)
 
-## VMware resume correction
+For a hardware-timestamped LAN client, set the hardware-clock polling interval to match the NTP polling interval. Here `filter 5` groups 16 measurements per second into roughly three filtered measurements per second.
 
-Suspending a VMware guest stops both its clock and its synchronizer. On resume, the guest is behind physical time and NTP observes an abnormal discontinuity. VMware Tools immediately steps the guest system clock to repair this lifecycle-induced offset.
+```conf
+server 192.0.2.10 minpoll -4 maxpoll -4 xleave extfield F323 filter 5
+hwtimestamp eth0 minpoll -4
+```
+
+### Hardware-clock polling ceiling
+
+(`chrony-4.9-configuration-reference`)
+
+The `maxpoll` option on `hwtimestamp` caps the interval between NIC clock readings and defaults to `minpoll + 1` (2 seconds with the default `minpoll 0`). Both options take a base-2 exponent in seconds from −6 to 20.
+
+```conf
+hwtimestamp eth0 minpoll -2 maxpoll 0
+```
+
+### NIC timestamp offsets and transmit wait
+
+(`chrony-4.6-configuration-reference`)
+
+`txcomp` adds seconds to NIC transmit timestamps and `rxcomp` subtracts seconds from receive timestamps. If `chronyc ntpdata` often shows kernel transmit timestamps because valid replies arrive before hardware timestamps, `hwtstimeout` can increase the default 1 ms wait up to the NTP polling interval.
+
+```conf
+hwtimestamp eth0 txcomp 300e-9 rxcomp 645e-9
+hwtstimeout 0.01
+```
+
+### I210 timestamp compensation
+
+(`deployment-examples`)
+
+The Linux `igb` driver already compensates for the I210's transmit and receive timestamp errors. Leave `txcomp` and `rxcomp` unset for that built-in correction.
+
+### Server clock precision in hardware-timestamped deployments
+
+(`chrony-4.8-configuration-reference`)
+
+Chronyd measures `clockprecision` at startup by default and uses it to estimate measurement noise and randomize low-order bits in outgoing NTP response timestamps. Setting a smaller value on a server with a high-precision clocksource and hardware timestamping can stabilize client measurements.
+
+```conf
+clockprecision 8e-9
+```
+
+### Transmit timestamps through tunnels and non-Ethernet devices
+
+(`chrony-4.9-configuration-reference`)
+
+On Linux 6.13 and newer, `maxtxbuffers` lets chronyd match kernel or hardware transmit timestamps to NTP packets sent through tunnels such as WireGuard or other non-Ethernet devices that provide timestamps. It defaults to 0 (disabled) and accepts up to 1,048,576 entries at about 1.5 KB each, with a warning if the buffer is too small.
+
+```conf
+maxtxbuffers 128
+```
+
+## Interleaved measurements and state
+
+### Warming up a connection before a measurement
+
+(`chrony-4.6-configuration-reference`)
+
+`presend 9` sends a request two seconds before the measurement when the poll interval is at least 512 seconds, so ARP lookups can finish before the measurement. With `xleave` it sends two extra requests and reduces how long the server must retain interleaved state.
+
+### Client logging and interleaved mode
+
+(`chrony-4.6-configuration-reference`)
+
+`noclientlog` also disables serving interleaved timestamps. With logging enabled, `clientloglimit` bounds memory for server-side interleaved state, which can also be overwritten by clients sharing an IP address.
+
+### First interleaved response
+
+(`news`)
+
+Chrony 4.3 skips the first interleaved response to reduce error in the measured delay.
+
+### Offsets in reciprocal NTP measurements
+
+(`selection-and-troubleshooting`)
+
+When two synchronized hosts measure each other in basic mode, chronyd can use different transmit timestamps for serving time and for its own synchronization. Enable `xleave` on both sides to avoid the resulting systematic offset.
+
+### Interpreting server timestamp counters
+
+(`commands-and-monitoring`)
+
+In `chronyc serverstats`, `NTP timestamps held` and `NTP timestamp span` report the number of interleaved receive/transmit timestamp pairs currently retained and the time they span in seconds. The kernel and hardware TX counters count responses that actually included those transmit timestamps, which occurs in interleaved mode.

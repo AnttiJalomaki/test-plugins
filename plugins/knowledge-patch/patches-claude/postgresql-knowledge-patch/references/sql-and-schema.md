@@ -1,203 +1,132 @@
 # SQL, Types, and Schema Design
 
-## Define richer partitioned tables (17.0)
+## Constraint enforcement and validation
 
-Partitioned tables may have identity columns and table access methods. They
-may also have exclusion constraints when every partition-key column uses
-equality, while other columns use the constraint's exclusion operators.
+### Unenforced constraints
 
-## Change generated expressions and reset DDL choices (17.0)
+*Source batch: `18.0`.*
 
-Replace a stored generated column's expression with `SET EXPRESSION`.
-`SET STATISTICS DEFAULT` replaces the older `-1` spelling, and
-`ALTER TABLE ... SET ACCESS METHOD DEFAULT` selects the configured default
-table access method.
+`CHECK` and foreign key constraints can be declared `NOT ENFORCED`, for example `ALTER TABLE orders ADD CONSTRAINT positive_total CHECK (total > 0) NOT ENFORCED;`. PostgreSQL records the constraint without checking writes against it. Inspect `pg_constraint.conenforced` to distinguish it from an enforced constraint.
 
-```sql
-ALTER TABLE order_lines
-  ALTER COLUMN total SET EXPRESSION AS (quantity * unit_price);
-ALTER TABLE order_lines
-  ALTER COLUMN sku SET STATISTICS DEFAULT;
-```
+### Named and staged `NOT NULL` constraints
 
-## Audit logins with event triggers (17.0)
+*Source batch: `18.0`.*
 
-Event triggers can fire for the `login` event. `REINDEX` is also included in
-event-trigger command reporting.
+`NOT NULL` constraints can be named and appear in `pg_constraint`. Add one with `NOT VALID` to check new writes immediately and validate existing rows separately.
 
 ```sql
-CREATE EVENT TRIGGER audit_login
-ON login
-EXECUTE FUNCTION app.record_login();
+ALTER TABLE accounts ADD CONSTRAINT accounts_email_nn NOT NULL email NOT VALID;
+ALTER TABLE accounts VALIDATE CONSTRAINT accounts_email_nn;
 ```
 
-## Use expanded MERGE semantics (17.0)
+### Exclusion constraints on partitioned tables
 
-`MERGE` can target updatable views, use `WHEN NOT MATCHED BY SOURCE`, and
-return rows. In `RETURNING`, `merge_action()` identifies whether an output row
-was inserted, updated, or deleted.
+*Source batch: `17.0`.*
+
+Include all partition-key columns in the exclusion constraint and compare them for equality so conflicts land in the same partition. For a table partitioned by `room_id`, a constraint can use `EXCLUDE USING gist (room_id WITH =, occupied WITH &&)` with `btree_gist` installed for an integer `room_id`.
+
+## Partition access methods
+
+### Partitioned-table access methods
+
+*Source batch: `17.0`.*
+
+A partitioned table can set the default access method for new partitions that omit an explicit method. Use `ALTER TABLE app.events SET ACCESS METHOD DEFAULT;` to reset the parent's override.
+
+## Triggers and PL/pgSQL declarations
+
+### Role for deferred `AFTER` triggers
+
+*Source batch: `18.0`.*
+
+An `AFTER` trigger runs under the role active when its event was queued. If a transaction changes roles before `COMMIT`, deferred triggers still run under the role that queued each event.
+
+### Login event triggers
+
+*Source batch: `17.0`.*
+
+`CREATE EVENT TRIGGER ... ON login` runs an event-trigger function when a client connects to that database. Set `event_triggers = off` to disable event triggers temporarily while debugging.
 
 ```sql
-MERGE INTO inventory AS i
-USING current_stock AS s ON i.sku = s.sku
-WHEN MATCHED THEN UPDATE SET quantity = s.quantity
-WHEN NOT MATCHED THEN INSERT (sku, quantity) VALUES (s.sku, s.quantity)
-WHEN NOT MATCHED BY SOURCE THEN DELETE
-RETURNING merge_action(), i.*;
-```
-
-## Represent infinite intervals and add enum values transactionally (17.0)
-
-`interval` accepts positive and negative infinity. A newly added enum value
-may be used immediately when its enum type was created earlier in the same
-transaction; immediate use remains disallowed for pre-existing enum types.
-
-## Use the session zone without repeating it (17.0)
-
-`to_timestamp()` format strings accept `TZ` for abbreviations or numeric
-offsets and `OF` for numeric offsets. `AT LOCAL` uses the session time zone
-when adding or removing time-zone information.
-
-```sql
-SELECT timestamp '2024-09-26 12:00' AT LOCAL;
-```
-
-## Declare arrays from anchored PL/pgSQL types (17.0)
-
-Array notation may follow `%TYPE` or `%ROWTYPE` when the base is not already
-an array. `%TYPE` may reference a column whose declared type is composite.
-
-```plpgsql
-DO $$
-DECLARE
-  pending app.orders%ROWTYPE[];
-  destination app.shipments.address%TYPE;
+CREATE FUNCTION log_login() RETURNS event_trigger LANGUAGE plpgsql AS $$
 BEGIN
-  NULL;
-END $$;
+  RAISE LOG 'login by %', session_user;
+END;
+$$;
+CREATE EVENT TRIGGER log_login ON login EXECUTE FUNCTION log_login();
 ```
 
-## Use portable built-in collations and configurable SLRUs (17.0)
+### PL/pgSQL type references
 
-The built-in collation provider supplies platform-independent `C` and
-`C.UTF-8`. SLRU cache sizes are configurable with
-`commit_timestamp_buffers`, `multixact_member_buffers`,
-`multixact_offset_buffers`, `notify_buffers`, `serializable_buffers`,
-`subtransaction_buffers`, and `transaction_buffers`. Commit-timestamp,
-transaction, and subtransaction caches otherwise scale with `shared_buffers`.
+*Source batch: `17.0`.*
 
-## Generate and inspect UUIDv7 values (18-uuid-guide)
+Append `[]` to a non-array `%TYPE` or `%ROWTYPE` reference in a declaration, for example `ids orders.id%TYPE[];` or `rows orders%ROWTYPE[];`. A `%TYPE` reference can also name a field of a composite type.
 
-`uuidv7([shift interval])` creates time-ordered UUIDs from a millisecond Unix
-timestamp, sub-millisecond timestamp data, and randomness. Its optional
-interval shifts the embedded timestamp.
+## Time zones and timestamp input
+
+### Time zone abbreviation precedence
+
+*Source batch: `18.0`.*
+
+An ambiguous abbreviation now resolves against the session's `TimeZone` first. The server consults `timezone_abbreviations` when the session zone does not define the abbreviation.
+
+### Time zone input for `to_timestamp`
+
+*Source batch: `17.0`.*
+
+In a `to_timestamp` format template, `TZ` accepts time zone abbreviations and numeric offsets, while `OF` accepts numeric offsets.
 
 ```sql
-SELECT uuidv7(), uuidv7(interval '-1 hour');
+SELECT to_timestamp('2024-09-26 12:00 +02:00', 'YYYY-MM-DD HH24:MI OF');
 ```
 
-`uuid_extract_timestamp(uuid)` returns `timestamp with time zone` for UUID
-versions 1 and 7 and `NULL` for other versions. The decoded timestamp is
-implementation-dependent and need not exactly match generation time.
-`uuid_extract_version(uuid)` returns a `smallint` for RFC 9562 variants and
-`NULL` for other variants.
+### Time zone changes in tzdata 2026c
+
+*Source batch: `14.24`.*
+
+`America/Edmonton` moves to year-round UTC−06 in November 2026, with `CST` as the abbreviation in this data release. `Africa/Casablanca` moves to year-round UTC+00 on September 20, 2026.
+
+## UUID generation and inspection
+
+### Shifting the timestamp in a UUIDv7
+
+*Source batch: `18-uuid-guide`.*
+
+Pass an optional `interval` to `uuidv7()` to offset the timestamp embedded in the generated UUID.
 
 ```sql
-WITH generated AS (SELECT uuidv7() AS id)
-SELECT uuid_extract_timestamp(id), uuid_extract_version(id)
-FROM generated;
+SELECT uuidv7(interval '-1 hour');
 ```
 
-## Use equality-capable non-B-tree indexes (18.0)
+### Extracting a UUID timestamp
 
-Unique non-B-tree indexes can support partition keys and materialized views
-when their access method supplies equality semantics.
+*Source batch: `18-uuid-guide`.*
 
-## Grant new object privileges (18.0)
-
-`pg_get_acl()` retrieves ACL details, and `has_largeobject_privilege()` checks
-large-object permissions. `ALTER DEFAULT PRIVILEGES` can define large-object
-defaults. Membership in `pg_signal_autovacuum_worker` authorizes signaling
-autovacuum workers.
-
-## Choose virtual or stored generated columns (18.0)
-
-Generated columns are virtual by default and compute on read. Add `STORED`
-when write-time materialization is required.
+`uuid_extract_timestamp(uuid)` returns `timestamp with time zone` for UUID versions 1 and 7 and `NULL` for other versions. How closely the extracted timestamp matches the actual generation time depends on the UUID generator.
 
 ```sql
-CREATE TABLE line_item (
-  quantity integer,
-  unit_price numeric,
-  virtual_total numeric
-    GENERATED ALWAYS AS (quantity * unit_price),
-  stored_total numeric
-    GENERATED ALWAYS AS (quantity * unit_price) STORED
-);
+SELECT uuid_extract_timestamp('019535d9-3df7-79fb-b466-fa907fa17f9e'::uuid);
 ```
 
-## Reference old and new row images in RETURNING (18.0)
+### Extracting a UUID version
 
-`INSERT`, `UPDATE`, `DELETE`, and `MERGE` expose `old` and `new` in
-`RETURNING`. Rename those aliases when they conflict with identifiers.
+*Source batch: `18-uuid-guide`.*
+
+`uuid_extract_version(uuid)` returns the version as `smallint` for UUIDs with a supported RFC 9562 variant and `NULL` for other variants.
 
 ```sql
-UPDATE products
-SET price = price * 1.05
-RETURNING id, old.price AS previous_price, new.price AS current_price;
+SELECT uuid_extract_version('41db1265-8bc1-4ab3-992f-885799a4af1d'::uuid); -- 4
 ```
 
-## Derive foreign tables and use nondeterministic collations (18.0)
+## Pattern matching with collations
 
-`CREATE FOREIGN TABLE ... LIKE` derives a foreign table from a local table.
-`LIKE` and text-position functions accept nondeterministic collations. The
-built-in `PG_UNICODE_FAST` collation combines Unicode case mapping with
-code-point-order sorting.
+### `LIKE` with nondeterministic collations
 
-## Enforce temporal keys (18.0)
+*Source batch: `release-catalog`.*
 
-Place `WITHOUT OVERLAPS` on the final column of a primary or unique key to
-reject overlapping ranges. Place `PERIOD` on the final foreign-key and
-referenced-key columns to require referenced ranges to cover the referencing
-range.
+PostgreSQL 18 supports `LIKE` under a nondeterministic collation, so a case-insensitive ICU collation can apply to wildcard patterns. [Collation support](https://www.postgresql.org/docs/18/collation.html#COLLATION-NONDETERMINISTIC)
 
 ```sql
-CREATE TABLE room_prices (
-  room_id bigint,
-  valid_at daterange,
-  price numeric,
-  UNIQUE (room_id, valid_at WITHOUT OVERLAPS)
-);
-
-CREATE TABLE bookings (
-  room_id bigint,
-  stay daterange,
-  FOREIGN KEY (room_id, PERIOD stay)
-    REFERENCES room_prices (room_id, PERIOD valid_at)
-);
-```
-
-## Control constraint enforcement and inheritance (18.0)
-
-Declare `CHECK` and foreign-key constraints `NOT ENFORCED`; inspect the result
-in `pg_constraint.conenforced`. `NOT NULL` constraints are represented in
-`pg_constraint`, can be named or marked `NOT VALID`, and accept
-`ALTER CONSTRAINT ... [NO] INHERIT`. Partitioned tables accept `NOT VALID`
-foreign keys and parent-only constraint drops.
-
-## Apply Unicode transformations and aggregate complex values (18.0)
-
-`casefold()` performs Unicode-aware caseless transformation, including
-mappings that change string length. Unicode case conversion supports
-conditional, title-case, and one-to-many mappings. `MIN()` and `MAX()` can
-aggregate arrays and composite values.
-
-## Use new formatting and procedural syntax (18.0)
-
-`to_number()` accepts the `RN` Roman-numeral pattern, and `EXTRACT()` has a
-`WEEK` option. PL/pgSQL cursor arguments accept `=>` as well as `:=`. The
-regular-expression function family accepts named arguments.
-
-```sql
-SELECT to_number('XIV', 'RN');
+CREATE COLLATION app_ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+SELECT 'PostgreSQL' LIKE 'postgre%' COLLATE app_ci; -- true
 ```

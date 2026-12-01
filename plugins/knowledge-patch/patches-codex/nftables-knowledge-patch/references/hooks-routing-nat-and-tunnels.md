@@ -1,123 +1,159 @@
 # Hooks, routing, NAT, and tunnels
 
-Use this reference when placing chains, attaching devices, translating
-addresses, rejecting traffic early, or inspecting encapsulated packets.
+## Hook ordering and priorities
 
-## NAT hook priorities and typed mappings (1.0.6.1)
+### Netdev hooks and ingress redirects (1.1.6-guide)
 
-The textual `srcnat` and `dstnat` priorities are accepted on both `input` and
-`output` base chains:
+Netdev ingress runs after packet taps and `tc ingress`, and netdev egress runs before `tc egress`. A packet redirected from ingress to another device's egress reaches the netfilter egress hook only if it already passed through netfilter ingress.
 
-```nft
-chain local_input {
-    type nat hook input priority srcnat; policy accept;
-}
-chain local_output {
-    type nat hook output priority dstnat; policy accept;
-}
-```
+### Named priority offsets (1.1.6-guide)
 
-The evaluator can infer the NAT family from a typed mapping and expands an
-interval-valued mapping to a range. This is useful in `inet` tables:
+Base chains and ingress flowtables accept arithmetic such as `priority filter + 5`, which resolves to 5 in a flowtable and to -195 in a `bridge` chain. The other `bridge` names are `dstnat` (-300 at prerouting), `out` (100 at output), and `srcnat` (300 at postrouting).
 
-```nft
-map targets {
-    type ipv4_addr : ipv4_addr
-    elements = { 192.0.2.10 : 10.0.0.10 }
-}
-dnat to ip daddr map @targets
-```
+### Named NAT priorities at local hooks (1.0.6.1)
 
-NAT maps that specify a protocol are rejected.
+The `input` and `output` hooks accept the named NAT priorities. For example, an output base chain can use `type nat hook output priority dstnat;`.
 
-## Prerouting reject and local routing (1.0.6.1, 1.1.5)
+### Reject at prerouting (1.0.6.1)
 
-A filter chain at the `prerouting` hook may issue a reject verdict:
+Rules can use `reject` at the `prerouting` hook.
+
+## Flowtable creation and device bindings
+
+### Hook and priority required for new flowtables (1.0.6.1-update-2)
+
+Creating a flowtable requires both a hook and a priority.
 
 ```nft
-chain early_reject {
-    type filter hook prerouting priority filter; policy accept;
-    tcp dport 23 reject
+flowtable fast {
+    hook ingress priority 0;
+    devices = { "eth0", "eth1" };
 }
 ```
 
-Configurations affected by local-route behavior must verify the host's
-`route_localnet` sysctl explicitly.
+### Device prefix wildcards (1.1.6)
 
-## NAT optimization (1.0.6.1)
-
-`--optimize` recognizes `redirect` and `masquerade`. NAT statements containing
-variables are skipped deliberately rather than rewritten.
-
-## Overlay header traversal (1.1.6-guide)
-
-`gre` can inspect its own fields and an inner IPv4 or IPv6 packet. `geneve`,
-`gretap`, and `vxlan` can traverse encapsulated Ethernet, VLAN, IPv4, IPv6, TCP,
-and UDP headers.
-
-Geneve and VXLAN rules must constrain the outer UDP traffic before accessing
-inner headers:
+A trailing `*` matches device names with the given prefix in netdev hooks. Flowtable device lists also accept wildcard members, as in `devices = { eth* };`.
 
 ```nft
-netdev filter ingress gre ip daddr 9.9.9.9 counter
-netdev filter ingress udp dport 6081 geneve tcp dport 80 counter
-netdev filter ingress udp dport 4789 vxlan vlan id 100 counter
-```
-
-`@ih,offset,length` addresses bits after the layer-4 header. Raw payload
-expressions do not establish protocol dependencies; add explicit guards.
-
-## Tunnel objects (1.1.6)
-
-Tunnel templates, objects, statements, and expressions cover VXLAN, ERSPAN, and
-Geneve. Tunnel objects can be listed and deleted, and JSON can represent the
-objects with their statements.
-
-A tunnel source may be omitted. When present, source and destination values
-must be symbolic expressions. Duplicate tunnel sections or duplicate IP
-endpoint sections are rejected.
-
-## Hook device wildcards (1.1.6-guide)
-
-On supporting kernels, ingress and egress base chains and flowtables can use an
-interface name with a trailing `*` to follow every interface with that prefix:
-
-```nft
-add chain inet filter early {
-    type filter hook ingress device "eth*"; priority filter;
-}
-add flowtable inet filter fast {
-    hook ingress priority filter;
-    devices = { "eth*", "wlan0" };
+table netdev ingress_filter {
+    chain input_eth {
+        type filter hook ingress device eth* priority 0;
+    }
 }
 ```
 
-Use `list hooks` to inspect the resulting attachments.
+### Device updates on existing inet ingress chains (1.1.6)
 
-## Updating ingress devices (1.1.6)
+The device bindings of an existing `inet` ingress base chain can be updated in place.
 
-Device membership on an existing `inet` ingress-hook chain can be updated. A
-device change no longer requires recreating the chain.
+## Inspecting registered hooks
 
-Text listings and monitor output quote hook device names, including device sets:
+### Flowtables in hook listings (1.1.4-update-2)
+
+`nft list hooks` can show nftables flowtable hooks when the kernel reports them.
+
+### Netdev hook listing across devices (1.0.6.1)
+
+`nft list hooks netdev` lists hooks for all devices when the command omits a device name.
+
+### Kernel hook registrations (nftables-reference-manual-current)
+
+`nft list hooks ip` includes implicitly registered kernel hooks such as conntrack, in processing order. It requires `CONFIG_NETFILTER_NETLINK_HOOK`, built in or available as the `nfnetlink_hook` module.
+
+## FIB result types and hook requirements
+
+### FIB interface name datatype (1.1.2)
+
+The `oifname` result of a FIB lookup uses the `ifname` datatype for comparisons and set keys.
+
+### Route-existence checks and big-endian behavior
+
+**1.1.4:** The FIB result selector `check` returns `exists` or `missing`. It works in rule matches, as a map key, and in an expression assigned by a `set` statement.
 
 ```nft
-devices = { "eth0", "lo" }
+fib daddr . iif check missing drop
+fib daddr check vmap { missing : drop, exists : accept }
+meta mark set fib daddr check . ct mark map { exists . 0x0 : 0xa, missing . 0x1 : 0xb }
 ```
 
-## Netdev and tc ordering (1.1.6-guide)
+**1.1.6:** The `check` result of a FIB lookup now reports route existence correctly on big-endian systems.
 
-Ingress processing order is:
+### FIB lookup hook requirements (nftables-reference-manual-current)
 
-1. network taps;
-2. tc ingress;
-3. netfilter ingress.
+The `oif` and `oifname` results are available in prerouting, input, and forward. For a `type` result, adding `. iif` limits the lookup to those same hooks, while `. oif` limits it to forward, output, and postrouting. An input-chain example is `fib daddr . iif type local counter`.
 
-Egress processing order is:
+## NAT mappings and address pools
 
-1. netfilter egress;
-2. tc egress.
+### NAT maps reject a separate protocol operand (1.1.2-update-2)
 
-A packet redirected at tc ingress never reaches netfilter ingress and therefore
-skips netfilter egress. A redirect performed at netfilter ingress remains
-subject to netfilter egress.
+A NAT statement using a map rejects a separately specified NAT protocol operand.
+
+### Address family inference for NAT maps (1.0.6.1)
+
+An `inet` NAT rule can infer the address family from the mapping value type. For example, with `backends` declared as `type ipv4_addr : ipv4_addr`, use `dnat to ip daddr map @backends`. Interval-valued mappings can supply a NAT range.
+
+### Prefix-preserving NAT (nftables-reference-manual-current)
+
+Use `snat ip prefix to` to translate between prefixes while preserving the host bits. This example maps `10.141.11.5` to `192.168.2.5` in an existing NAT postrouting chain.
+
+```nft
+add rule ip nat postrouting snat ip prefix to ip saddr map { 10.141.11.0/24 : 192.168.2.0/24 }
+```
+
+### Named maps for DNAT address and port pools (nftables-reference-manual-current)
+
+Declare `interval` on the value side of `typeof` when a named map returns both an address range and a port range. Each range includes both endpoints.
+
+```nft
+table ip nat {
+    map backends {
+        typeof ip saddr : interval ip daddr . tcp dport
+        flags interval
+        elements = { 192.0.2.0/24 : 10.0.0.2-10.0.0.5 . 8888-8899 }
+    }
+    chain prerouting {
+        type nat hook prerouting priority dstnat;
+        ip protocol tcp dnat ip to ip saddr map @backends
+    }
+}
+```
+
+## Routing, forwarding, and IPsec placement
+
+### Routing IPv4 loopback addresses (1.1.5)
+
+The documentation now warns about `route_localnet`. Enabling this sysctl allows IPv4 loopback addresses (`127.0.0.0/8`) to be routed on non-loopback interfaces.
+
+### Outbound IPsec matches on XFRM interfaces (nftables-reference-manual-current)
+
+Place outbound policy matches such as `ipsec out reqid 42 counter` in postrouting when using an XFRM interface. The packet gets its IPsec metadata after the output hook in this setup.
+
+### Bridge routing (nftables-reference-manual-current)
+
+Use `meta broute set 1` to send matching traffic to routing from a bridge prerouting chain. For example, `ether type ip meta broute set 1` selects IPv4 frames.
+
+### Forwarding through an explicit next hop (nftables-reference-manual-current)
+
+In a netdev ingress or egress chain, `fwd ip to 192.0.2.1 device "eth1"` forwards through that neighbor on the named interface without a FIB lookup. This form updates the link-layer addresses and decrements TTL.
+
+## Tunnel objects and overlay inspection
+
+### Tunnel templates and objects (1.1.6)
+
+Nftables can define tunnel templates for VXLAN, ERSPAN, and Geneve and use tunnel statements and expressions in rules. Tunnel objects support listing and deletion, and the JSON interface supports tunnel objects and statements.
+
+### Tunnel address and section validation (1.1.6)
+
+Tunnel source and destination addresses must be symbolic expressions, and the source address may be omitted. Specify each of `ip saddr` and `ip daddr` at most once and use a single tunnel section per definition.
+
+### Overlay header expressions (1.1.6-guide)
+
+Use `gre` for GRE fields (`flags`, `version`, `protocol`) or inner `ip` and `ip6` fields, and use `gretap`, `geneve`, or `vxlan` with `ether`, `vlan`, `ip`, `ip6`, `tcp`, or `udp` to inspect an encapsulated Ethernet frame. Match outer UDP before a Geneve or VXLAN expression, typically on destination port 6081 or 4789, respectively.
+
+```nft
+gre ip daddr 9.9.9.9 counter
+gretap tcp dport 80 counter
+udp dport 6081 geneve vni 42 counter
+udp dport 4789 vxlan tcp dport 80 counter
+```

@@ -1,182 +1,223 @@
 ---
 name: aws-cdk-knowledge-patch
 description: AWS CDK
-version: "2.262.1"
+version: "2.278.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# AWS CDK Knowledge Patch
+# AWS CDK compatibility guidance
 
-Load this skill when changing, reviewing, debugging, or upgrading AWS CDK applications, construct libraries, CLI integrations, or synthesized CloudFormation templates.
-
-Prefer the project's manifests, lockfiles, source, synthesized output, and tests when they disagree with this guidance. Apply feature-flagged behavior only when the relevant flag is enabled.
+Load this skill when updating AWS CDK apps, resolving construct or CLI compatibility
+issues, or configuring the services indexed below. Open the relevant reference for
+the complete guidance and examples. Preserve the stated version, feature-flag,
+and alpha-module conditions when applying an item.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Compute delivery and workflows](references/compute-delivery-and-workflows.md) | Lambda, custom resources, Step Functions, CodeBuild, CodePipeline, assets, Auto Scaling, Batch, and EC2 |
-| [Containers and Kubernetes](references/containers-and-kubernetes.md) | ECS, EKS, ECR, MSK, deployment strategies, add-ons, and platform versions |
-| [Core toolkit and validation](references/core-toolkit-and-validation.md) | CLI, bootstrap, import, synthesis, context, feature flags, validation, errors, and Mixins |
-| [Events, messaging, and streaming](references/events-messaging-and-streaming.md) | EventBridge, Scheduler, Kinesis, Data Firehose, SNS, SQS, and Kafka event sources |
-| [Generated contracts and types](references/generated-contracts-and-types.md) | L1 schema changes, generated imports and guards, reference interfaces, and grants |
-| [Identity, security, and AI](references/identity-security-and-ai.md) | Cognito, IAM, KMS, Secrets Manager, certificates, Bedrock, and AgentCore |
-| [Networking, APIs, and edge](references/networking-apis-and-edge.md) | API Gateway, AppSync, CloudFront, Elastic Load Balancing, Route 53, VPC, and Cloud WAN |
-| [Observability and service integrations](references/observability-and-service-integrations.md) | CloudWatch, Logs, Synthetics, AppConfig, SES, EMR, Glue, and media services |
-| [Storage and databases](references/storage-and-databases.md) | S3, S3 Tables, RDS, Aurora, DynamoDB, OpenSearch, DocumentDB, EFS, and ElastiCache |
+| [Core toolkit and validation](references/core-toolkit-and-validation.md) | CLI, bootstrap, cloud assemblies, validation, diagnostics, mixins, references, context, tracing |
+| [Generated contracts and types](references/generated-contracts-and-types.md) | Removed L1 resources and attributes, required properties, replacement constraints, shared interfaces |
+| [Compute, delivery, and workflows](references/compute-delivery-and-workflows.md) | Lambda, bundling, custom resources, EC2, Auto Scaling, Batch, CodeBuild, pipelines, Step Functions |
+| [Containers and Kubernetes](references/containers-and-kubernetes.md) | ECS deployments and capacity, EKS layers, nodes, access, Helm, add-ons, ECR |
+| [Networking, APIs, and edge](references/networking-apis-and-edge.md) | VPC addressing and endpoints, load balancers, API Gateway, CloudFront, Route 53 |
+| [Events, messaging, and streaming](references/events-messaging-and-streaming.md) | EventBridge, Scheduler, AppSync Events, SNS, SQS, Firehose, Kinesis, Flink, MSK |
+| [Identity, security, and AI](references/identity-security-and-ai.md) | IAM, KMS, secrets, Cognito, certificates, signing, AgentCore, Bedrock, SageMaker |
+| [Observability and service integrations](references/observability-and-service-integrations.md) | CloudWatch, Logs, Synthetics, AppConfig, SES, IoT, MediaConnect, MediaLive, MediaPackage |
+| [Storage and databases](references/storage-and-databases.md) | S3, deployments, S3 Tables, DynamoDB, RDS, Aurora, DocumentDB, Redshift, OpenSearch, Glue, Backup |
 
-## First-pass compatibility audit
+## Breaking changes and changed defaults
 
-Before editing an established application:
+### Lambda runtime defaults
 
-1. Read the package-manager manifest and lockfile to identify the exact `aws-cdk-lib`, constructs, CLI, and alpha-module versions.
-2. Inspect `cdk.json`, context files, environment variables, and feature flags; many defaults are intentionally flag-gated.
-3. Search for generated L1 properties or attributes that became required, immutable, optional, renamed, or removed.
-4. Check custom implementations of public interfaces for newly required reference getters or narrower return types.
-5. Review Lambda, custom-resource, EKS, Batch, and CloudFront runtime defaults before accepting a synthesized diff.
-6. Synthesize and inspect replacement-sensitive resources, IAM policies, runtime choices, validation reports, and asset commands.
-7. Run the application's tests and any snapshot assertions against the actual synthesized assembly.
+In 2.259.0, `lambda.Runtime.NODEJS_LATEST` resolves to `nodejs24.x` in every Region.
+Existing functions that use it update in place on the next deployment, and generated
+custom-resource handlers default to Node.js 24. If your handler uses
+`(event, context, callback)`, convert it to an async handler or pin
+`runtime: lambda.Runtime.NODEJS_22_X`.
 
-## Breaking contracts and reversals
+In 2.275.0, CDK synthesizes a dedicated Lambda function for each Step Functions
+`EvaluateExpression` task. Review the synthesized Lambda resource changes when
+upgrading a stack with multiple expression tasks.
 
-### Treat validation failures as typed errors
+### Generated contracts and shared interfaces
 
-Many construct libraries and the CLI now throw `ValidationError` rather than untyped errors. Catch typed errors and use error codes where available; do not classify failures by message text.
+CDK 2.268.0 removes generated L1 resource types. Check imports and instantiations
+before upgrading. The [generated-contract reference](references/generated-contracts-and-types.md)
+contains the full removal lists, required properties, type changes, and replacement constraints.
 
-### Audit generated L1 surfaces during upgrades
+In 2.237.0, `IEncryptedResource` extends `IEnvironmentAware`. Use
+`IEncryptedResource & IResource` or narrow with `Resource.isResource()` when you need
+`IResource` members. Pass an `IEnvironmentAware` to `GrantableResources.isEncryptedResource()`.
 
-CloudFormation schema refreshes can remove attributes and nested types, make properties required or immutable, or change replacement behavior. Compile all languages and inspect the synthesized template rather than assuming a former generated member still exists.
+### CLI plugin imports
 
-Generated L1s also expose import factories, resource interfaces, construct-valued relationship parameters, and static `isCfn<ResourceName>` guards. Prefer these public contracts to hand-built casts.
+Version 2.174.0 adds `@aws-cdk/cli-plugin-contract` for types shared by the CLI and its
+plugins. Update plugins that import private CLI modules because 2.177.0 blocks those imports.
 
-### Account for narrower reference interfaces
+### EKS layers, modules, and subnets
 
-Several APIs now return `I<Resource>Ref` values instead of richer L2 interfaces. Type-test or cast only when code genuinely needs L2-only members.
+In 2.179.0, `Cluster` and `FargateCluster` require an explicit `kubectlLayer`.
+Choose a layer that matches the cluster's Kubernetes version, such as
+`KubectlV32Layer` for Kubernetes 1.32.
 
-`IEncryptedResource` is environment-aware but is not necessarily an `IResource`. Use an intersection type or `Resource.isResource()` when both contracts are required.
+Starting with 2.240.0, import EKS v2 constructs from `aws-cdk-lib/aws-eks-v2`.
+Update imports from `@aws-cdk/aws-eks-v2-alpha` when moving to the stable module.
+Starting in 2.248.0, selecting isolated subnets for the kubectl handler in `aws_eks`
+produces a warning and synthesis can continue.
 
-### Use current reversal outcomes
+### Glue module and job migrations
 
-- CloudWatch Logs metric-filter metrics do not retain the filter dimension map.
-- Batch `useOptimalInstanceClasses` remains supported despite its earlier deprecation.
-- Isolated kubectl subnets produce an EKS warning, not an error.
-- Native ECS blue/green L2 support is present; do not infer absence from the short-lived revert.
+Starting in 2.270.0, import Glue L2 constructs from `aws-cdk-lib/aws-glue` when
+migrating from `@aws-cdk/aws-glue-alpha`.
 
-### Recheck replacement-sensitive L1 properties
+In 2.266.0-alpha.0, Spark jobs require
+`workerConfiguration: { workerType, numberOfWorkers }` in place of the two top-level
+properties. Size `PythonShellJob` with `maxCapacity`, and omit `workerType` on
+`RayJob`, which uses `Z.2X`.
 
-Immutable properties on resources such as EC2 Fleets, CloudFront Functions, OpenSearch Serverless collections, SageMaker clusters, Lex policies, and AppStream image builders can force replacement. Treat synthesized replacement changes as deployment decisions, not formatting noise.
+Starting in 2.269.0-alpha.0, Glue jobs throw a `ValidationError` at synthesis if
+`defaultArguments` contains a construct-managed or Glue-reserved key, even when the
+construct would leave that argument unset. Replace
+`defaultArguments: { '--enable-continuous-cloudwatch-log': 'false' }` with
+`continuousLogging: { enabled: false }`.
 
-## Runtime and platform defaults
+The [storage reference](references/storage-and-databases.md) includes the complete
+managed-key list and the catalog, table, encryption, workflow, and connection migrations.
 
-### Lambda and custom resources
+### CloudFront and bucket deployment defaults
 
-Framework functions, custom resources, and `Runtime.NODEJS_LATEST` now select Node.js 24.x. Callback-style asynchronous handlers are unsupported there; convert them to `async`, pin Node.js 22.x, or disable latest-runtime selection for `NodejsFunction`.
+Version 2.273.0 introduces `REDIRECT_TO_HTTPS` as the default viewer protocol policy
+for `Distribution` behaviors. Set
+`viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.ALLOW_ALL` explicitly on a
+behavior that must continue serving HTTP.
 
-The runtime catalogs also contain newer Ruby, Java, Python, and Node.js entries. Confirm regional availability and test native dependencies before changing a runtime.
+In 2.267.0, the `BucketDeployment` handler defaults to 1,024 MB of memory, up from
+128 MB. Set `memoryLimit: 128` to keep the previous sizing. In 2.268.0, the handler
+switches to ARM64 (Graviton).
 
-### EKS and container platforms
+### Redshift qualified table names
 
-Experimental EKS clusters require an explicit `kubectlLayer` matching the Kubernetes version. Stable EKS v2 constructs, newer Kubernetes versions, Hybrid Nodes, managed node repair, native OIDC providers, access-entry types, and provisioned control planes are available.
+In 2.276.0-alpha.0, `Table` interprets dotted `tableName` values such as
+`'analytics.orders'` and `'warehouse.analytics.orders'` as qualified names for every
+table operation. If a release from 2.262.0 onward created a table as the single
+identifier `"analytics.orders"` in the default schema, subsequent updates and
+`RemovalPolicy.DESTROY` target the qualified name after the upgrade. Empty name
+components fail synthesis, and a rename must preserve the qualifier.
 
-Feature flags can switch EKS and Batch defaults to Amazon Linux 2023. Review AMI changes and bootstrap assumptions before rollout.
+### Metric filter dimensions
 
-### CloudFront Functions and Synthetics
+Starting in 2.208.0, `MetricFilter.metric()` no longer carries over the filter's
+dimension map. For a dimensioned metric, specify the dimensions and their concrete
+values on the CloudWatch metric you graph or alarm on.
 
-CloudFront Functions can default to JavaScript 2.0 under its feature flag. Synthetics supports newer Node.js, Playwright, Puppeteer, Python Selenium, browser-selection, retry, group, and safe-update capabilities; choose an explicit runtime when reproducibility matters.
+## Deprecations and renamed settings
+
+| Area | Guidance |
+| --- | --- |
+| RDS | In 2.176.0, use `clusterScalabilityType` on `DatabaseCluster` in place of the misspelled `clusterScailabilityType`. |
+| DynamoDB | In 2.178.0, `pointInTimeRecoverySpecification` replaces the deprecated `pointInTimeRecovery` Boolean. Use `pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true, recoveryPeriodInDays: 7 }` for a seven-day recovery window. |
+| Lambda | Version 2.188.0 deprecates `@aws-cdk/aws-lambda:createNewPoliciesWithAddToRolePolicy`. |
+| Route 53 | In 2.209.0, `route53.ARecord` deprecates `deleteExisting`, which deletes a matching DNS record before creating the managed record. Avoid relying on it when moving an existing record under stack management. |
+| Kinesis Analytics | In 2.216.0, `KinesisAnalyticsV2` in `aws-kinesisanalytics` is deprecated. Update imports to `aws-kinesisanalyticsv2`. |
+| EKS OIDC | Version 2.237.0 adds the CloudFormation-backed `OidcProviderNative` for EKS and deprecates the `OpenIdConnectProvider` custom resource. |
+| App validation | Starting in 2.251.0, use `Validations` to add app validation plugins and the stable `policyValidation` interfaces in place of `policyValidationBeta1`. |
 
 ## Validation and synthesis
 
-### Built-in template validation
+Starting in 2.262.0, CDK validates synthesized CloudFormation templates against a
+default rule set. Use 2.262.1 or later for `CDK_VALIDATION=false` to disable the
+built-in checks. Starting in 2.275.0, an `App` constructor property can disable
+built-in CloudFormation validation for an individual app.
 
-CDK validates templates with a comprehensive default rule set. For a single invocation, set `CDK_VALIDATION=false` only when bypassing built-in validation is deliberate:
+In 2.257.0, set `failSynthOnValidationErrors` to `false` in context to suppress
+validation error output on the console and the resulting failure exit code.
+Version 2.258.0 changes the schema of `validation-report.json` and includes
+suppressed violations. Review parsers that consume this file during synthesis.
+
+Upgrade `aws-cdk-lib` to 2.265.0 if `cdk validate` hangs indefinitely.
+Starting in 2.271.0, run `cdk --debug synth` to see property traces and locate the
+code that changed a synthesized property. In 2.276.0, CDK runs validation for
+`Stage` constructs below the top level.
+
+## Deployment and bootstrap
+
+In 2.174.0, the CLI supports CloudFormation's simplified import during deployment.
+Give each resource to be adopted its existing physical name in the stack so
+CloudFormation can match it.
 
 ```sh
-CDK_VALIDATION=false cdk synth
+cdk deploy MyStack --import-existing-resources
 ```
 
-Do not treat this switch as a substitute for fixing application or policy-validation findings.
+In 2.177.0, remove the specified account from the trust configuration of an existing
+bootstrap stack with:
 
-### Validation plugins and reports
+```sh
+cdk bootstrap aws://111111111111/us-east-1 --untrust 222222222222
+```
 
-Use `Validations` to add plugins and emit warnings or errors. The stable policy-validation interfaces omit the older beta suffix.
+The `cdk init` templates shipped with 2.179.0 handle CLI and construct library
+versions independently. The generated `aws-cdk` and `aws-cdk-lib` dependencies can
+have different versions.
 
-Validation reports are always written to the cloud assembly, include construct annotations and suppressed violations, use the newer schema, and may include plugin-created files. Consumers must not assume every reported violation failed synthesis.
+## Step Functions JSONata and variables
 
-`failSynthOnValidationErrors` can suppress validation-error console output and the failing exit code. Keep CI behavior explicit when adopting it.
+In 2.178.0, use a state's `.jsonata()` factory to set `assign` and `outputs` with
+JSONata expressions inside `{% %}`. Later states can read assigned variables by
+name, such as `$orderId`.
 
-### Diagnostics and source traces
+```ts
+const rememberOrder = sfn.Pass.jsonata(stack, 'RememberOrder', {
+  assign: { orderId: '{% $states.input.orderId %}' },
+  outputs: '{% $states.input %}',
+});
+```
 
-Deferred `Box` values preserve source traces. L1 property mutations and external `ConstructError` traces can flow into cloud-assembly metadata, making post-construction changes easier to locate.
+In 2.229.0, Step Functions constructs accept multiline JSONata expressions inside
+the `{% %}` delimiters. See the [workflow reference](references/compute-delivery-and-workflows.md)
+for Map selectors, concurrency, result export, and task integrations.
 
-### Weak references and cross-region outputs
+## S3 object replication
 
-Choose reference strength deliberately. Weak cross-stack references work within and across environments, including list-valued attributes, while `Fn::GetStackOutput` supports cross-region output references.
+In 2.177.0, define object replication on an S3 L2 source bucket through
+`replicationRules`. Both source and destination need versioning enabled.
 
-## CLI, bootstrap, and plugin boundaries
+```ts
+import * as s3 from 'aws-cdk-lib/aws-s3';
 
-Use `cdk bootstrap --untrust` to retract bootstrap trust.
+const destination = new s3.Bucket(stack, 'Replica', { versioned: true });
+new s3.Bucket(stack, 'Source', {
+  versioned: true,
+  replicationRules: [{ destination }],
+});
+```
 
-CLI plugins must target the public plugin contract and must not import internal CLI libraries. Credential plugins may return a null expiration and may initially return empty credentials.
+In 2.190.0, set the source bucket's `replicationRole` to use an existing IAM role.
+Starting in 2.270.0, a `Bucket` replication rule can enable replication metrics
+independently of S3 Replication Time Control.
 
-Simplified CloudFormation resource import reduces manual import setup. Keep logical-ID and ownership changes under review when bringing existing resources into a stack.
+## ECS deployment strategies
 
-`CDK_TOOLKIT_VERSION` is a supported cloud-assembly environment contract. Pipelines can also pin the `cdk-assets` version.
+Set `deploymentStrategy: ecs.DeploymentStrategy.BLUE_GREEN` on an ECS service L2
+to use native blue/green deployments. L2 support shipped in 2.209.0, was reverted
+in 2.210.0, and returned in 2.211.0.
 
-## Workflow quick reference
+In 2.236.0, ECS services support built-in linear and canary deployment strategies.
+Linear shifts traffic in increments; canary shifts an initial percentage and moves
+the remaining traffic after a bake interval.
 
-### Step Functions
+## Cross-stack references and mixins
 
-JSONata and workflow variables are supported across additional task and state properties, including Map selectors and concurrency, dynamic queue ARNs and result buckets, intrinsic API endpoints, and REST API paths.
+Version 2.254.0 adds weak references for stacks in the same environment and across
+accounts or Regions, so consumers can read outputs without locking the producer
+to a CloudFormation export. Starting in 2.259.0, CDK recommends weak references
+when no strength has been selected. In 2.260.0, they also work for list-valued attributes.
 
-Distributed Map supports custom writer configuration and synthesizes run and redrive permissions, including for maps nested only in a `StateGraph`.
-
-### CodePipeline and CodeBuild
-
-Pipelines support command, invoke-pipeline, EC2 deployment, ECR publish, Inspector scan, trigger-filter, stage-condition, and manual-approval capabilities. Pipeline projects propagate fleet and certificate settings.
-
-CodeBuild supports attribute-based fleets, custom fleet instances and VPCs, shared caches, remote Docker servers, newer Windows and macOS images, and configurable build compute types.
-
-### Assets and packaging
-
-Asset bundling honors `platform`; Docker build options accept network and context controls; tarball assets handle newer Docker output and honor `CDK_DOCKER`; and current Bun lockfiles are recognized without forcing frozen-lockfile behavior.
-
-## Service quick reference
-
-### Containers
-
-ECS includes enhanced Container Insights, fault injection, availability-zone rebalancing controls, Service Connect TLS and access logs, managed-storage encryption, managed-instances capacity providers, deployment strategies, and existing Cloud Map namespaces.
-
-Check the current availability-zone rebalancing default for raw `AWS::ECS::Service` resources, and review security-group behavior when using ECS patterns.
-
-### Networking and APIs
-
-API Gateway supports dual-stack APIs and domains, private-API policies, response streaming, WebSocket usage plans, stage variables, access logs, TLS 1.3, Lambda-authorizer roles, and additional integrations.
-
-CloudFront supports gRPC, VPC origins, versioned reads, origin-group criteria, HTTP-origin controls, Lambda Function URL addressing, host-header-only origin policy, and stronger certificate diagnostics.
-
-Elastic Load Balancing supports minimum capacity, NLB subnet mappings, mTLS CA-name advertisement, Lambda multi-value headers, health attributes, ALB JWT verification, and feature-flagged NLB security groups.
-
-### Storage and databases
-
-RDS and Aurora include lookup, proxy endpoints, maintenance-window modification, backup retention, replication sources, lifecycle controls, Database Insights, Serverless v2 auto-pause, native Secrets Manager credentials, and expanded engine catalogs.
-
-S3 includes replication filters and custom roles, public-access defaults, deployment token fixes, blocked encryption types, attribute-based access control, naming prefixes and namespaces, and auto-delete Mixins. S3 Tables includes table, namespace, and KMS-encryption support.
-
-DynamoDB includes the point-in-time recovery specification, MRSC and cross-account global-table replication, compound GSI keys, stream resource policies, index-aware grant policies, and stricter grantee validation.
-
-### Events and observability
-
-EventBridge, Scheduler, Kinesis, Data Firehose, SNS, SQS, and Lambda event sources expose additional destinations, processors, failure handling, dynamic partitioning, format conversion, HTTP delivery, stream consumers, and observability controls.
-
-CloudWatch adds newer alarm, dashboard, metric, query, transformer, field-index, deletion-protection, PromQL, cross-account, and composite-rule capabilities. Verify AgentCore metric dimensions before reusing existing alarms or dashboards.
-
-### Identity and AI services
-
-Cognito supports managed login, analytics, choice-based authentication, passkeys, refresh-token rotation, identity pools, and newer pre-token trigger events.
-
-Bedrock and AgentCore include newer foundation-model identifiers, inference profiles, customization workflows, runtimes, tools, memory, gateways, interface endpoints, authorizers, IAM credential targets, and stream delivery resources.
-
-Use the detailed references for exact property names, defaults, version catalogs, feature-flag conditions, and generated schema changes.
+Version 2.241.0 introduces mixins for applying reusable behavior to constructs.
+Use `withMixin` to apply mixins to a stack. Starting in 2.243.0, install
+`@aws-cdk/cfn-property-mixins` and import generated CloudFormation property mixins
+from that stable package.

@@ -1,195 +1,282 @@
 # Agents, Middleware, Tools, State, and Runtime
 
-## Tool runtime and state
+## Structured output
 
-### Inject the unified runtime
+### Model binding with structured output
 
-A tool can declare an automatically injected, model-hidden
-`runtime: ToolRuntime` parameter. It exposes short-term `state`, immutable
-typed `context`, the long-term `store`, `stream_writer`, `config`, and
-`tool_call_id`. The names `config` and `runtime` are reserved. For typed
-context, pass `context_schema=Context` and annotate `ToolRuntime[Context]`.
+Pass unbound chat models to `create_agent` when using `response_format`. Middleware that switches models with `request.override(model=...)` must also supply an unbound model so the agent can configure structured output.
 
-Return `Command` to mutate state. Include a `ToolMessage` correlated with
-`runtime.tool_call_id` when the model needs a result. Fields written by
-parallel tools need reducers.
+### Agent-level strict structured output
 
-```python
-from langchain.messages import ToolMessage
-from langchain.tools import ToolRuntime, tool
-from langgraph.types import Command
+In Python, pass `response_format=ProviderStrategy(schema=Answer, strict=True)` to `create_agent` for provider-enforced schema adherence on supported models. JavaScript's `providerStrategy` also exposes a `strict` option.
 
-@tool
-def set_language(language: str, runtime: ToolRuntime) -> Command:
-    return Command(update={
-        "preferred_language": language,
-        "messages": [ToolMessage(
-            content=f"Language set to {language}.",
-            tool_call_id=runtime.tool_call_id,
-        )],
-    })
+### JavaScript structured-output errors
+
+Source batch: `1.0.0`.
+
+The structured-output tool strategy's `handleErrors` option controls both schema parsing failures and responses that make multiple structured-output tool calls.
+
+### Structured output across checkpointed turns
+
+Source batch: `1.3.15`.
+
+Checkpointed agents clear the previous turn's `structured_response` before producing the current turn's result.
+
+### Structured output without a model profile
+
+Source batch: `2026-09-langchain-ai-langchain-release-notes`.
+
+In 1.4.3, the agent can select native structured output without a capability profile for the model family identified in the release notes. [1.4.3 release notes](https://github.com/langchain-ai/langchain/releases/tag/langchain%3D%3D1.4.3)
+
+## Model selection and system prompts
+
+### JavaScript middleware request replacement
+
+Source batch: `1.0.0`.
+
+In `wrapModelCall`, call `handler(request.replace(model, tools))` to change the model and tool list for that call. Middleware can make that choice using `request.runtime.context` with the agent's `contextSchema`.
+
+```typescript
+import { createMiddleware } from "langchain";
+
+const useModelWithoutTools = (model: string) =>
+  createMiddleware({
+    wrapModelCall: async (request, handler) =>
+      handler(request.replace(model, [])),
+  });
 ```
 
-### Install dynamically discovered tools
+### Additive JavaScript system prompts
 
-Filtering tools already registered with `create_agent` requires only
-`wrap_model_call`. A tool discovered at runtime must also be installed on its
-`ToolCallRequest` in `wrap_tool_call`; exposing it to the model alone does not
-make it executable.
+`createAgent` accepts a `SystemMessage` as `systemPrompt`, and `SystemMessage.concat` extends a system message. Strings and `SystemMessage` instances returned by `dynamicSystemPromptMiddleware` are merged into the existing prompt, so multiple middleware can add instructions.
+
+### Model routing and auto mode
+
+Source batch: `2026-11-langchain-ai-langchain-release-notes`.
+
+LangChain 1.5.0 adds agent middleware for model routing and auto mode. `ModelRouterMiddleware` is beta.
+
+### Cache settings on model fallback
+
+Source batch: `2026-09-langchain-ai-langchain-release-notes`.
+
+In 1.4.3, LangChain sanitizes cache settings when switching to a fallback model.
+
+### LangSmith provider in the chat model factory
+
+Source batch: `1.3.15`.
+
+Use `init_chat_model(model_id, model_provider="langsmith")` to initialize a model through the LangSmith provider.
+
+### Bedrock Mantle chat models
+
+Source batch: `2026-09-langchain-ai-langchain-release-notes`.
+
+In 1.4.3, `init_chat_model` supports chat models served through Bedrock Mantle.
+
+### Standard reasoning-effort parameter
+
+Source batch: `1.3.15`.
+
+Chat model configuration can use the standard `reasoning_effort` parameter for models that support it.
+
+## Tools, state, and runtime
+
+### Runtime-discovered tools
+
+Expose a discovered tool to the model through `request.override(tools=...)` in `wrap_model_call`. For execution, match the requested name in `wrap_tool_call` and pass the tool to the handler through `request.override(tool=...)`. Tools registered at agent creation can be filtered in the model hook alone.
 
 ```python
-from langchain.agents.middleware import AgentMiddleware, ModelRequest, ToolCallRequest
+from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware
 from langchain.tools import tool
 
+
 @tool
-def runtime_tool(text: str) -> str:
-    return text
+def minutes_to_seconds(minutes: int) -> int:
+    """Convert minutes to seconds."""
+    return minutes * 60
 
-class DynamicTools(AgentMiddleware):
-    def wrap_model_call(self, request: ModelRequest, handler):
-        return handler(request.override(tools=[*request.tools, runtime_tool]))
 
-    def wrap_tool_call(self, request: ToolCallRequest, handler):
-        if request.tool_call["name"] == runtime_tool.name:
-            request = request.override(tool=runtime_tool)
+class RuntimeTools(AgentMiddleware):
+    def wrap_model_call(self, request, handler):
+        return handler(request.override(tools=[*request.tools, minutes_to_seconds]))
+
+    def wrap_tool_call(self, request, handler):
+        if request.tool_call["name"] == minutes_to_seconds.name:
+            return handler(request.override(tool=minutes_to_seconds))
         return handler(request)
+
+
+def build_agent(model, static_tools):
+    return create_agent(model, tools=static_tools, middleware=[RuntimeTools()])
 ```
 
-### Define custom agent state
+### Injected tool runtime
 
-Custom state schemas must extend `AgentState` as a `TypedDict`. Pydantic models
-and dataclasses are not accepted. Prefer middleware-owned `state_schema` when
-the middleware's hooks or tools use the fields; `create_agent(state_schema=)`
-remains a backwards-compatible shortcut for tool-only state.
+Declare `runtime: ToolRuntime` from `langchain.tools` to receive `state`, `context`, `store`, `config`, `stream_writer`, and `tool_call_id` in an agent or `ToolNode` tool. The injected parameter is hidden from the model's schema. Keep `runtime` and `config` reserved for framework injection in tool signatures.
+
+```python
+from langchain.tools import ToolRuntime, tool
+
+
+@tool
+def count_messages(runtime: ToolRuntime) -> int:
+    """Count messages in the current conversation."""
+    return len(runtime.state["messages"])
+```
+
+### Custom state for tool-call middleware
+
+Source batch: `1.3.15`.
+
+Pass `state_schema` to `@wrap_tool_call` to declare the agent state fields used by a function-style tool hook.
 
 ```python
 from langchain.agents import AgentState
-from langchain.agents.middleware import AgentMiddleware
-
-class PreferencesState(AgentState):
-    user_preferences: dict
-
-class PreferencesMiddleware(AgentMiddleware):
-    state_schema = PreferencesState
-```
-
-Function-style tool middleware can declare the state it consumes directly.
-The `wrap_tool_call` decorator accepts `state_schema` in `1.3.15`.
-
-```python
 from langchain.agents.middleware import wrap_tool_call
+from langchain.messages import ToolMessage
 
-class TenantState(AgentState):
-    tenant_id: str
 
-@wrap_tool_call(state_schema=TenantState)
-def tenant_aware_tool_call(request, handler):
-    return handler(request)
+class ToolState(AgentState, total=False):
+    tools_enabled: bool
+
+
+@wrap_tool_call(state_schema=ToolState)
+def check_tool_access(request, handler):
+    if request.state.get("tools_enabled", True):
+        return handler(request)
+    return ToolMessage(
+        content="Tools are disabled.",
+        tool_call_id=request.tool_call["id"],
+    )
 ```
 
-## Tool definitions and execution
+### ToolNode error handling
 
-### Preserve provider-specific metadata
+By default, `ToolNode` turns tool invocation errors into tool messages and re-raises errors from tool execution. Set `ToolNode(tools, handle_tool_errors=True)` to return an error message for either kind of failure. A string supplies a fixed message, an exception-type tuple selects which exceptions to catch, and a callable can format the message for its annotated exception type.
 
-Python LangChain v1.2 adds `BaseTool.extras` to carry provider-specific
-definitions and parameters through `create_agent`. These include Anthropic
-programmatic tool calling and tool search, plus provider built-ins executed
-client-side. This avoids replacing the common tool abstraction solely to
-preserve provider-only configuration.
+### Invalid tool call repair
 
-### Configure `ToolNode` failures
+Source batch: `2026-09-langchain-ai-langchain-release-notes`.
 
-`ToolNode` catches invocation errors by default but re-raises errors from tool
-execution. Set `handle_tool_errors` to `True`, a model-visible error string, an
-exception-handling callable, or a tuple of exception types to catch execution
-failures.
+In 1.4.3, `create_agent` can repair invalid tool calls generated by the model.
 
-```python
-from langgraph.prebuilt import ToolNode
+### Tool-call limit termination
 
-ToolNode(tools, handle_tool_errors=True)
-ToolNode(tools, handle_tool_errors=(ValueError, TypeError))
+Source batch: `1.3.15`.
+
+The `end` behavior of `ToolCallLimitMiddleware` terminates the run with any recorded tool calls paired with tool results.
+
+### Agent names in parent graphs
+
+Set `create_agent(..., name="research_assistant")` to give the agent a node identifier when adding it as a subgraph. Use letters, digits, underscores, or hyphens for names that pass provider validation.
+
+## Conversation summarization
+
+### JavaScript token-triggered summarization
+
+Source batch: `1.0.0`.
+
+Set `trigger: { tokens: ... }` when adding `summarizationMiddleware` to summarize conversation history once it reaches a token threshold.
+
+```typescript
+import { summarizationMiddleware } from "langchain";
+
+const summarize = (model: string) =>
+  summarizationMiddleware({ model, trigger: { tokens: 500 } });
 ```
 
-### Use provider-native structured output strictly
+### Profile-aware summarization
 
-Agent provider-native structured output can explicitly request strict schema
-adherence. Python exposes it through `response_format` with
-`ProviderStrategy`; JavaScript lets `providerStrategy` set `strict` manually.
+Source batch: `1.1.0`.
 
-When middleware dynamically switches models for an agent using structured
-output, replacement models must not have been pre-bound with `bind_tools`.
-Pre-bound models are unsupported in this combination.
+The summarization middleware uses the chat model’s capability profile when evaluating its trigger and deciding how to summarize.
 
-## Streaming, prompts, and subgraphs
+### History preservation on summarization failure
 
-`stream_mode="messages"` emits `(message_chunk, metadata)` tokens for
-LangChain model calls anywhere in a graph, including node code that calls
-`model.invoke()` rather than `model.stream()`. Use metadata such as
-`langgraph_node` or model `tags` to select one invocation's tokens.
+Source batch: `1.3.15`.
 
-```python
-for message, metadata in graph.stream(inputs, stream_mode="messages"):
-    if metadata["langgraph_node"] == "writer":
-        print(message.content, end="")
+`SummarizationMiddleware` preserves the conversation history if the summary call fails.
+
+### Retry on summary context overflow
+
+Source batch: `2026-10-langchain-ai-langchain-release-notes`.
+
+In 1.4.4, `SummarizationMiddleware` retries the summary step if the summary request itself exceeds the context window.
+
+### Custom summarizer
+
+Source batch: `2026-10-langchain-ai-langchain-release-notes`.
+
+In 1.4.5, pass `summarizer=` to `SummarizationMiddleware` to supply custom summarization logic.
+
+## Approval and content controls
+
+### Approval gate failures
+
+Source batch: `1.3.15`.
+
+A human-in-the-loop approval gate blocks the gated action if the approval check fails.
+
+### Per-call approval interrupts
+
+Source batch: `2026-10-langchain-ai-langchain-release-notes`.
+
+In 1.4.6, human-in-the-loop middleware can opt in to a separate interrupt for each tool call that requires approval.
+
+### Human edits to tool calls
+
+Source batch: `2026-09-langchain-ai-langchain-release-notes`.
+
+In 1.4.2, a human edit to a tool call preserves the original model-generated call in the conversation. The resulting `ToolMessage` includes a notice about the edit.
+
+### Source metadata on approval tool messages
+
+Source batch: `2026-11-langchain-ai-langchain-release-notes`.
+
+In 1.5.2, the human-in-the-loop middleware adds source metadata to its synthetic tool messages so consumers can identify them.
+
+### JavaScript PII redaction middleware
+
+Source batch: `1.0.0`.
+
+Add `piiRedactionMiddleware` to the agent's `middleware` array to redact selected categories of sensitive data before the model call.
+
+```typescript
+import { piiRedactionMiddleware } from "langchain";
+
+const redactPII = piiRedactionMiddleware({
+  patterns: ["email", "phone", "ssn"],
+});
 ```
 
-The optional `name` in
-`create_agent(..., name="research_assistant")` becomes the node identifier
-when the agent is embedded as a subgraph. Use only alphanumerics, underscores,
-and hyphens because some providers reject spaces or special characters.
+### Public PII match import
 
-Values returned by JavaScript `dynamicSystemPromptMiddleware` extend rather
-than replace existing system messages. Returned strings and `SystemMessage`
-objects therefore compose across multiple prompt-modifying middleware.
+Source batch: `1.3.15`.
 
-## JavaScript provider tools and package movement
+Import `PIIMatch` with `from langchain.agents.middleware import PIIMatch` when writing a custom detector.
 
-`@langchain/openai` supports provider-side file search, web search, code
-interpreter, image generation, computer use, shell, and MCP connector tools.
-`ChatOpenAI` also has `moderateContent`, and GPT-5.2 Pro prefers the Responses
-API. `@langchain/anthropic` adds provider-side text editing, web fetch,
-computer use, tool search, and MCP toolsets.
+### Moderation of tool results
 
-`langchain-google-genai` v4 is rebuilt on Google's consolidated Generative AI
-SDK, placing Gemini API and Vertex AI access behind one integration. Upgrades
-may require small changes; corresponding packages in
-`langchain-google-vertexai` are deprecated.
+Source batch: `1.1.0`.
 
-## Middleware visibility and safety fixes
+The content moderation middleware can check tool results alongside user input and model responses.
 
-The following middleware and agent behavior applies in `1.3.15`:
+## Middleware tracing and tests
 
-- `AgentMiddleware.trace_policy` is public, so middleware-aware tooling can
-  inspect it without an internal attribute.
-- Internal model calls made by middleware are filtered out of the `messages`
-  projection. Do not rely on that projection to observe internal model work.
-- `PIIMatch` is re-exported from `langchain.agents.middleware`.
-- If `SummarizationMiddleware` fails while creating a summary, the existing
-  conversation history is preserved.
-- Failures in human-in-the-loop approval gates no longer silently allow the
-  gated action to proceed.
-- When `ToolCallLimitMiddleware` ends a run, it no longer leaves orphaned
-  `tool_calls` in message history.
-- `structured_response` is cleared between checkpointed turns, so a turn with
-  no new structured result does not return stale output from an earlier turn.
+### Public middleware trace policy
 
-```python
-from langchain.agents.middleware import PIIMatch
-```
+Source batch: `1.3.15`.
 
-## Generic model initialization and tracing
+Middleware authors can configure tracing through the public `AgentMiddleware.trace_policy` attribute.
 
-In `1.3.15`, `init_chat_model` recognizes LangSmith as a model provider. Core
-chat models also expose `reasoning_effort` as a standard parameter, allowing
-generic initialization without a provider-specific keyword container.
+### Refusal middleware trace inputs
 
-```python
-from langchain.chat_models import init_chat_model
+Source batch: `2026-11-langchain-ai-langchain-release-notes`.
 
-model = init_chat_model("deployment-name", model_provider="langsmith")
-model = init_chat_model("provider:model", reasoning_effort="high")
-```
+Starting in 1.4.10, `ModelRefusalMiddleware` omits its inputs from traces.
 
-In `core-1.5.6`, LangChain Core incorporates gateway metadata into traces, so
-tracing consumers receive gateway context without separate propagation.
+### Tool emulation in tests
+
+Add `LLMToolEmulator` to the agent's middleware to simulate tool execution with a model when testing the agent.

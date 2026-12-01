@@ -1,288 +1,355 @@
 # Positioning and Ambiguity Resolution
 
-## Contents
+## Positioning modes, dynamics, and processing direction
 
-- [Core positioning configuration](#core-positioning-configuration)
-  - [Position-model option applicability](#position-model-option-applicability)
-  - [Ambiguity controls and defaults](#ambiguity-controls-and-defaults)
-  - [Base coordinates and antenna metadata](#base-coordinates-and-antenna-metadata)
-  - [Configuration-file encoding](#configuration-file-encoding)
-  - [Static-output and base-interpolation semantics](#static-output-and-base-interpolation-semantics)
-- [Positioning models and algorithm boundaries](#positioning-models-and-algorithm-boundaries)
-  - [Post-processed RTCM-SSR input](#post-processed-rtcm-ssr-input)
-  - [Synchronized-solution option is a no-op](#synchronized-solution-option-is-a-no-op)
-  - [RAIM FDE limits](#raim-fde-limits)
-  - [Moving-baseline timing and length constraint](#moving-baseline-timing-and-length-constraint)
-  - [Experimental PPP ambiguity resolution boundary](#experimental-ppp-ambiguity-resolution-boundary)
-  - [IERS_MODEL changes two model families](#iersmodel-changes-two-model-families)
-- [Demo5 positioning and ambiguity resolution](#demo5-positioning-and-ambiguity-resolution)
-  - [Demo5 configuration-reference boundary](#demo5-configuration-reference-boundary)
-  - [Static-start positioning and frequency mapping](#static-start-positioning-and-frequency-mapping)
-  - [Combined filtering with or without phase reset](#combined-filtering-with-or-without-phase-reset)
-  - [Multi-pass ambiguity resolution and satellite qualification](#multi-pass-ambiguity-resolution-and-satellite-qualification)
-  - [Adaptive ratio and convergence gates](#adaptive-ratio-and-convergence-gates)
-  - [Fix, hold, and single-satellite exclusion floors](#fix-hold-and-single-satellite-exclusion-floors)
-  - [Hold feedback and sample-count units](#hold-feedback-and-sample-count-units)
-  - [GLONASS inter-frequency-bias handling](#glonass-inter-frequency-bias-handling)
-  - [Separate slip and innovation rejection controls](#separate-slip-and-innovation-rejection-controls)
-  - [Matched real-time solution mode](#matched-real-time-solution-mode)
-  - [PPP option boundary](#ppp-option-boundary)
-  - [Extended observation-error model](#extended-observation-error-model)
-  - [Optional velocity solution fields](#optional-velocity-solution-fields)
-- [Branch-aware post-processing](#branch-aware-post-processing)
-  - [Reproducing the upstream 2.4.3 branch](#reproducing-the-upstream-243-branch)
-  - [Adaptive satellite admission is Demo5-only](#adaptive-satellite-admission-is-demo5-only)
-  - [Outlier thresholds are branch-specific](#outlier-thresholds-are-branch-specific)
-  - [Galileo E5b occupies a different frequency slot in Demo5](#galileo-e5b-occupies-a-different-frequency-slot-in-demo5)
-- [Measurement and correction configuration](#measurement-and-correction-configuration)
-  - [Signal-quality masks are endpoint- and frequency-specific](#signal-quality-masks-are-endpoint-and-frequency-specific)
-  - [Separate elevation gates for solution, fix, and hold](#separate-elevation-gates-for-solution-fix-and-hold)
-  - [Antenna phase-center switches require matching metadata](#antenna-phase-center-switches-require-matching-metadata)
-  - [Receiver uncertainty and code/phase weighting are distinct](#receiver-uncertainty-and-codephase-weighting-are-distinct)
-  - [Dynamics noise should describe antenna motion](#dynamics-noise-should-describe-antenna-motion)
-  - [Differential age and provisional base coordinates](#differential-age-and-provisional-base-coordinates)
-  - [Correction-model enum map](#correction-model-enum-map)
-- [Ambiguity-resolution safeguards](#ambiguity-resolution-safeguards)
-  - [Affected-build AR lock-count bug](#affected-build-ar-lock-count-bug)
-  - [Fix-and-hold makes AR diagnostics self-referential](#fix-and-hold-makes-ar-diagnostics-self-referential)
-  - [Fix-and-Bump availability boundary](#fix-and-bump-availability-boundary)
+### Single, moving-baseline, and fixed modes
 
-## Core positioning configuration
+Upstream 2.4.2 **Single** uses code measurements without carrier smoothing, and **Moving-Baseline** uses a single-point solution to estimate the base position. Select **Fixed** or **PPP-Fixed** for RTK or PPP residual analysis, respectively. [Positioning modes](https://wiki.openstreetmap.org/wiki/RTKLIB#Real-time_and_post-processing_modes)
 
-### Position-model option applicability
+### Legacy processing option limits (RTKLIB 2.4.1)
 
-Receiver dynamics is effective only in DGPS/DGNSS and Kinematic modes; earth-tide correction is offered only for DGPS/DGNSS, Kinematic, and PPP; estimated STEC applies only to DGPS/DGNSS, Kinematic, and Static; and SSR ephemeris modes are RTKNAVI-only. Prefixing an excluded-satellite entry with `+`, such as `+R05`, forces that satellite into the solution even when its health flag would normally exclude it.
+The manual limits rover dynamics to DGPS/DGNSS and Kinematic, estimated STEC to DGPS/DGNSS, Kinematic, and Static, and backward or combined filtering to RTKPOST. It marks L6 and QZSS LEX as reserved, Galileo and Compass as unavailable in the positioning selector, and the Doppler error and ocean-loading settings as inactive.
 
-### Ambiguity controls and defaults
+### Demo5: Static-start positioning
 
-`Continuous`, `Instantaneous`, and `Fix and Hold` are distinct AR strategies; Fix-and-Hold constrains validated ambiguities only after its minimum fix count, while GLONASS `Auto calibration` estimates the receiver-pair inter-channel bias as a frequency-linear term. The documented defaults are ratio threshold `3.0`, ambiguity outage reset `5` epochs, geometry-free slip threshold `0.05 m`, maximum differential age `30 s`, GDOP and innovation rejection thresholds `30`, and minimum fixes before hold `10`.
+Set `pos1-posmode=static-start` when the rover starts stationary and will move after the first fix. Demo5 assumes a stationary rover while acquiring that fix, then switches to kinematic positioning.
 
-```text
-pos2-armode    =fix-and-hold
+### Moving-base baseline constraint
+
+In the builds covered by the configuration guide, turn off rover dynamics for `movingbase`. If the antennas maintain a fixed separation, set `pos2-baselen` to that distance in metres and `pos2-basesig` to its standard deviation in metres.
+
+```ini
+pos1-posmode=movingbase
+pos1-dynamics=off
+pos2-baselen=1.0
+pos2-basesig=0.01
+```
+
+### Rover acceleration settings
+
+With `pos1-dynamics=on`, set `stats-prnaccelh` and `stats-prnaccelv` to the horizontal and vertical acceleration standard deviations, respectively. Estimate them from an acceleration plot in RTKPLOT using representative rover data that includes antenna vibration and bumps.
+
+### Combined filtering: Demo5 phase states and benchmark consistency
+
+In RTKPOST, **Combined** resets the phase bias states before the backward pass. **Combined – no phase reset** carries the states into the backward pass to avoid reconvergence. If the two passes both produce fixed solutions but disagree beyond the validation tolerance, the merged epoch is reported as float.
+
+In the older Demo5 builds described by the configuration guide, `pos1-soltype=combined` uses `pos2-armode` to decide how to initialize the backward pass. `continuous` carries over the phase-bias states and `fix-and-hold` resets them.
+
+The benchmarked builds compared positions against a four-standard-deviation discrepancy threshold at epochs with fixes in both directions. An epoch fixed in only one direction bypasses this check, so a combined fix can come from a single pass.
+
+### Matched real-time solution setting (RTKLIB 2.4.2)
+
+Leave `pos2-syncsol=off` in 2.4.2. The matched-epoch mode is unimplemented in this release, so normal real-time output uses the rover epoch and extrapolates delayed base or correction data.
+
+### Demo5 Galileo frequency selection
+
+Demo5 uses `pos1-frequency=l1+l2/e5b` for Galileo E1 and E5b and `pos1-frequency=l1+l2/e5b+l5/e5a` to add E5a.
+
+In the Demo5 b33 builds described in the configuration guide, `pos1-frequency=l1+l2` includes Galileo E5b in the L2 solution when Galileo is enabled.
+
+## Integer fixing, admission delays, and hold feedback
+
+### AR lock-count compatibility
+
+Older RTKLIB builds could admit newly tracked satellites to integer ambiguity resolution immediately even with a nonzero `pos2-arlockcnt` because the lock counter was unsigned. The signed-counter fix is available in the `arlockcnt` and `demo1` branches and was reported in upstream 2.4.3 b17.
+
+### AR lock count and elevation mask
+
+`pos2-arlockcnt` counts observation epochs, so `150` corresponds to about 30 seconds at 5 Hz. The separate `pos2-arelmask` sets the minimum elevation in degrees for integer fixing, and both settings default to `0` in the builds discussed.
+
+```ini
+pos2-arlockcnt=150
+pos2-arelmask=15
+```
+
+### Demo5 adaptive admission and upstream lock delays
+
+`pos2-arfilter=on` delays integer fixing for a new or reacquired satellite when adding it significantly degrades the AR ratio. It can be used with the epoch delay in `pos2-arlockcnt`.
+
+The benchmark's upstream builds, 2.4.2 p13 and 2.4.3 b33, lack Demo5 b33b2's adaptive `pos2-arfilter`. Use the fixed epoch delay `pos2-arlockcnt` for newly tracked satellites in those builds, as in the benchmark's `pos2-arlockcnt=10` setting.
+
+### Demo5: Satellite-count-dependent AR threshold
+
+Set `pos2-arthresmin` and `pos2-arthresmax` to bound the ratio threshold. Demo5 uses `pos2-arthres` at eight satellite pairs, reduces the threshold with more pairs, and raises it with fewer. Set all three values equal for a fixed threshold.
+
+```ini
+pos2-arthres=3.0
+pos2-arthresmin=1.5
+pos2-arthresmax=10.0
+```
+
+### Demo5: Satellite counts for fixing, holding, and exclusion
+
+`pos2-minfixsats` and `pos2-minholdsats` require at least four and five satellites by default, respectively. At `pos2-mindropsats` satellites or more, Demo5 can test excluding one satellite at a time from the AR set, rotating the candidate across epochs and keeping it out if the ratio improves sufficiently. The default for `pos2-mindropsats` is `10`.
+
+### Demo5 conditions for fixing and holding
+
+`pos2-arthres1` sets the maximum position variance for attempting a fix, and `pos2-arminfix` sets how many consecutive fixed epochs are required before hold. The following uses the example variance threshold of `0.004` and a 20-second hold delay at 5 Hz.
+
+```ini
+pos2-arthres1=0.004
+pos2-arminfix=100
+```
+
+### Zero AR ratio
+
+An AR ratio of `0` in the Demo5 output indicates that the ratio was never computed for that epoch. If zeros persist during startup, check whether the position variance is still above the fixing threshold.
+
+### Hold elevation and ambiguity outages
+
+`pos2-elmaskhold` is the minimum elevation in degrees for applying hold feedback. `pos2-aroutcnt` controls the ambiguity reset after consecutive missing observations in epochs, while `pos2-maxage` bounds the rover–base observation time difference in seconds.
+
+### Confidence after ambiguity hold
+
+Once hold engages, repeated feedback toward the chosen integers can sustain a false fix and inflate both the AR ratio and the fraction of fixed epochs. Reprocess the same data in Continuous mode to check how the fix behaves with hold feedback disabled.
+
+### Demo5 hold feedback strength and scoped defaults
+
+Fix-and-Bump was a single-epoch experiment, and Demo5 b26b added `pos2-varholdamb` to tune repeated hold updates. The default in that release was `0.001`, with larger values such as `1.0` weakening feedback and making it easier to release a false fix.
+
+```ini
+pos2-varholdamb=1.0
+```
+
+The August 2024 Demo5 manual gives `0.1` as the default for `pos2-varholdamb`.
+
+### Early Demo5 ambiguity controls in the GUI
+
+The initial Demo5 port to 2.4.3 b18 exposed Static-start and GLONASS Fix-and-Hold in RTKNAVI, while the new AR controls still used defaults from `rtkcmn.c`. A later Demo5 update exposed `minfixsats`, `minholdsats`, `arthres1`, and ARFilter in both RTKNAVI and RTKPOST.
+
+### Legacy ambiguity and rejection defaults (RTKLIB 2.4.1)
+
+The 2.4.1 manual gives `10` for the minimum fix count before hold, `5` for the outage reset count, and `0.05` m for the geometry-free cycle-slip threshold. The defaults for maximum differential age, GDOP rejection, and innovation rejection are `30` s, `30`, and `30` m, respectively.
+
+```ini
+pos2-arminfix=10
+pos2-aroutcnt=5
+pos2-slipthres=0.05
+pos2-maxage=30
+pos2-rejgdop=30
+pos2-rejionno=30
+```
+
+## GLONASS ambiguity and receiver bias handling
+
+### GLONASS in the float filter
+
+For GPS plus GLONASS, this configuration retains GLONASS observations in the float filter while restricting integer fixing to GPS. GLONASS AR mode `2` is the calibration mode for the FDMA inter-channel biases that can otherwise interfere with fixing GLONASS ambiguities.
+
+```ini
+pos1-navsys=5
+pos2-gloarmode=off
+```
+
+### Demo5 Auto Cal controls and compatibility
+
+With `pos2-gloarmode=autocal`, set `pos2-arthres2` to the relative GLONASS hardware bias in metres per frequency slot. `pos2-arthres3` sets its initial variance and `pos2-arthres4` its process noise. Smaller values give more weight to a known starting bias. This example uses a known zero relative bias.
+
+```ini
 pos2-gloarmode=autocal
-pos2-arthres   =3
-pos2-arminfix  =10
-pos2-aroutcnt  =5
-pos2-slipthres =0.05
+pos2-arthres2=0.0
+pos2-arthres3=1e-9
+pos2-arthres4=1e-5
 ```
 
-### Base coordinates and antenna metadata
+Demo5 can include GLONASS ambiguities during initial acquisition with `pos2-gloarmode=autocal`. The guide reports that the upstream 2.4.3 build defines `pos2-arthres2` through `pos2-arthres4` and leaves those fields unused.
 
-RTKNAVI can take the base ARP from RTCM, while RTKPOST can use an averaged single solution, the RINEX approximate position, or a station-position file selected by the first four characters of the rover observation filename. A station record is `latitude longitude ellipsoidal-height station-id station-name`, `%` starts a comment, and SINEX is auto-detected; antenna type `*` instead imports type and delta from the RINEX header or RTCM antenna messages.
+For mixed receiver types, check the configured inter-channel hardware bias if GLONASS **Auto Cal** fails to fix ambiguities. GLONASS **Fix-and-Hold** can be used for a mixed pair when the bias is unknown.
 
-Satellite ANTEX data is required when applying precise ephemerides or SSR corrections, receiver PCV can come from ANTEX or NGS format, and PPP DCB input uses CODE format. Antenna E/N/U values are offsets of the ARP from the marker rather than coordinates of the phase center itself.
+### Demo5: GLONASS bias calibration during hold
 
-### Configuration-file encoding
+With `pos2-armode=fix-and-hold` and `pos2-gloarmode=fix-and-hold`, GLONASS integer fixing waits for bias calibration, which begins after the first GPS hold. `pos2-gainholdamb` controls the GLONASS inter-channel bias calibration gain and defaults to `0.01`.
 
-RTKNAVI, RTKPOST, RTKRCV, and RNX2RTKP share `keyword = value` configuration files in which `#` starts either a whole-line or trailing comment. `pos1-navsys` is an additive mask—GPS `1`, SBAS `2`, GLONASS `4`, Galileo `8`, QZSS `16`, and Compass `32`—and antenna position sources use `llh`, `xyz`, `single`, `posfile`, `rinexhead`, or `rtcm` where applicable.
+## Signal masks, rejection thresholds, and measurement weighting
 
-```text
-pos1-posmode   =kinematic
-pos1-frequency =l1+l2
-pos1-navsys    =5          # GPS + GLONASS
-ant2-postype   =rtcm
+### Scalar SNR mask and satellite overrides (RTKLIB 2.4.1)
+
+In 2.4.1, `pos1-snrmask` is a single threshold in dB-Hz. In the space-separated `pos1-exclsats` list, a bare PRN excludes the satellite and a leading `+` forces inclusion even when it is marked unhealthy.
+
+```ini
+pos1-snrmask=35
+pos1-exclsats=12 +R05
 ```
 
-### Static-output and base-interpolation semantics
+### Rover and base SNR masks
 
-For Static or PPP-Static processing, `out-solstatic=all` emits every epoch whereas `single` emits one solution timestamped at the first epoch of the processing period. RTKPOST's `misc-timeinterp=on` linearly interpolates base observations to each rover epoch before double differencing; when it is off, the nearest base epoch is used.
+`pos1-snrmask-r` and `pos1-snrmask-b` enable the elevation-dependent signal thresholds separately for rover and base. Supply nine comma-separated thresholds per band and set both `pos1-snrmask_L1` and `pos1-snrmask_L2` for the two-band configuration below.
 
-## Positioning models and algorithm boundaries
-
-### Post-processed RTCM-SSR input
-
-RTKPOST recognizes a path ending in `.rtcm3` as an RTCM 3 SSR correction-message file, alongside broadcast-navigation input. Select `Broadcast+SSR APC` or `Broadcast+SSR CoM` consistently with the correction reference; other unrecognized extensions are treated as RINEX rather than probed as RTCM.
-
-### Synchronized-solution option is a no-op
-
-Although `pos2-syncsol` exposes a matched mode that would wait for rover and base/correction data, the manual explicitly says it is not implemented in 2.4.2. With the supported `off` behavior, RTKNAVI minimizes latency and extrapolates delayed base or correction data to rover time.
-
-### RAIM FDE limits
-
-The new `pos1-posopt5=on` RAIM FDE runs only after the single-point chi-square validation fails, retries the solution while excluding each visible satellite in turn, and keeps the candidate with the smallest normalized squared residual. It is designed for one bad measurement, not two or more, and needs two redundant satellites—at least six visible satellites—to return a solution.
-
-### Moving-baseline timing and length constraint
-
-Moving-baseline processing corrects the base position from its own reception epoch to the rover epoch using the base velocity estimated from Doppler, accounting for unsynchronized receiver clocks that can differ by about 2 ms. A known antenna separation is supplied with `pos2-baselen` and its standard deviation with `pos2-basesig`; for a very short baseline, `pos2-niter` greater than one helps the nonlinear constraint converge.
-
-### Experimental PPP ambiguity resolution boundary
-
-The 2.4.2 PPP-AR implementation accepts only CNES wide-lane fractional-cycle-bias and integer-recovery-clock products. It is explicitly experimental and unstable and is available only in post-processing when Integer Ambiguity Resolution is set to `PPP-AR`, not in RTKNAVI.
-
-### `IERS_MODEL` changes two model families
-
-The default precise-troposphere mapping is NMF and the default solid-earth-tide implementation follows IERS Conventions 1996. Building with `-DIERS_MODEL` selects GMF and the IERS Conventions 2010 solid-tide model; the latter requires linking the IERS FORTRAN routine `DEHANTTIDEINEL`.
-
-## Demo5 positioning and ambiguity resolution
-
-### Demo5 configuration-reference boundary
-
-Appendix B's sample configuration still identifies itself as 2.4.2 and omits many Demo5 controls, so use the options in section 3.5/Appendix F or a configuration saved by a Demo5 application rather than treating that sample as exhaustive. Use Appendix F's configuration key spelling `pos2-minfixsats`.
-
-### Static-start positioning and frequency mapping
-
-`pos1-posmode=static-start` holds the rover static until the first fix, then switches to the kinematic model; receiver dynamics can still add velocity and acceleration states. Demo5 maps its dual- and triple-frequency choices by constellation as shown below, while the additional four-band choice including L6 is explicitly experimental and not fully supported.
-
-```text
-pos1-posmode   =static-start
-pos1-frequency =l1+l2/e5b+l5/e5a
-# GPS: L1/L2/L5; GLO: R1/R2; GAL: E1/E5b/E5a; BDS: B1/B2b/B2a
+```ini
+pos1-snrmask-r=on
+pos1-snrmask-b=off
+pos1-snrmask_L1=35,35,35,35,35,35,35,35,35
+pos1-snrmask_L2=35,35,35,35,35,35,35,35,35
 ```
 
-### Combined filtering with or without phase reset
+### Stock SNR mask keys (RTKLIB 2.4.2)
 
-The normal Combined post-processing mode resets phase-bias states before the backward pass to keep the two directions more independent; Demo5 also offers “Combined — no phase reset” to avoid reconvergence at the start of that pass. Combined output averages two fixes unless they disagree too much, uses the fixed direction when only one direction fixes, and averages with float status when both remain float.
+The stock 2.4.2 configuration spells the rover and base enable keys with underscores and supports a separate L5 threshold list. For L5 observations, a constant rover threshold of 30 dB-Hz across the nine elevation points can be set as follows.
 
-### Multi-pass ambiguity resolution and satellite qualification
-
-Demo5 ambiguity resolution can make up to three attempts per sample with different satellite sets; later attempts may omit GLONASS/SBAS or a newly acquired satellite, including a GPS-only retry after a GLONASS-inclusive failure. `pos2-arfilter=on` separately qualifies new or cycle-slip-returning satellites and delays one that materially degrades the AR ratio, rather than relying only on the blind sample delay in `pos2-arlockcnt`.
-
-### Adaptive ratio and convergence gates
-
-`pos2-arthres` is the nominal ratio threshold for eight satellite pairs; `pos2-arthresmin`/`pos2-arthresmax` bound a threshold that decreases with more pairs and increases with fewer, while setting all three equal makes it fixed. `pos2-arthres1` additionally prevents AR until the position-state variance reaches its configured limit; the options table's default is `0.25`.
-
-```text
-pos2-arthresmin =3
-pos2-arthres    =3
-pos2-arthresmax =3
-pos2-arthres1   =0.25
+```ini
+pos1-snrmask_r=on
+pos1-snrmask_b=off
+pos1-snrmask_L5=30,30,30,30,30,30,30,30,30
 ```
 
-### Fix, hold, and single-satellite exclusion floors
+### Code and phase rejection: separate and legacy limits
 
-Demo5 defaults to at least four ambiguities for a fix, five for a hold, and ten before enabling its per-epoch trial exclusion of one satellite; when an exclusion significantly improves the ratio, that satellite is removed from AR. Appendix F spells the corresponding keys as follows:
+Demo5 uses `pos2-rejcode` for code innovations and `pos2-rejionno` for carrier-phase innovations, both in metres. The documented defaults are `10` and `2`, respectively. A tighter phase threshold can catch unflagged cycle slips and can also reject valid measurements on noisy data.
 
-```text
-pos2-minfixsats  =4
-pos2-minholdsats =5
-pos2-mindropsats =10
+```ini
+pos2-rejcode=10
+pos2-rejionno=2
 ```
 
-### Hold feedback and sample-count units
+The older behavior described in the guide uses `pos2-rejionno` as a common pre-fit residual limit in metres for code and phase. In the guide's Demo5 b33-era behavior, phase uses the configured value directly and code uses that value multiplied by the code-to-phase error ratio.
 
-`pos2-varholdamb` is the variance used by fix-and-hold pseudo-measurements and therefore acts as an inverse tracking gain: larger values weaken ambiguity feedback. `pos2-arlockcnt`, `pos2-arminfix`, and `pos2-aroutcnt` count samples rather than seconds, so their real-time duration changes with rover sample rate.
+### Demo5: Doppler cycle-slip threshold
 
-```text
-pos2-varholdamb =0.1
-```
+`pos2-dopthres` checks the discrepancy between Doppler and the carrier-phase change between epochs, in Hz. The default `0` disables this check. `pos2-slipthres` separately sets the geometry-free phase-change threshold in metres.
 
-### GLONASS inter-frequency-bias handling
+### Demo5: Per-frequency code weighting
 
-Use `pos2-gloarmode=on` only when the receiver pair has compatible or zero GLONASS inter-frequency biases; `fix-and-hold` waits until the first GPS hold before nulling those biases, while `autocal` can use GLONASS immediately. Autocal takes the relative bias in metres per frequency slot from `pos2-arthres2`, its initial state variance from `pos2-arthres3`, and process noise from `pos2-arthres4`; `pos2-gainholdamb` controls bias-nulling gain in GLONASS Fix-and-Hold mode.
+Use `stats-eratio1`, `stats-eratio2`, and `stats-eratio5` for the code-to-carrier-phase standard deviation ratios on L1, L2, and L5, respectively. Increasing a ratio gives the code measurements on that band less weight.
 
-### Separate slip and innovation rejection controls
+### Demo5 SNR and receiver uncertainty weighting
 
-`pos2-dopthres` adds a Doppler-versus-carrier-phase cycle-slip threshold in hertz, with `0` disabling it. Demo5 also separates code and phase innovation rejection as `pos2-rejcode` and `pos2-rejionno`, whose documented defaults are 10 m and 2 m.
-
-```text
-pos2-dopthres =0
-pos2-rejcode  =10
-pos2-rejionno =2
-```
-
-### Matched real-time solution mode
-
-Demo5 documents `pos2-syncsol=on` as a matched mode that waits until both rover and base/correction data are ready, accepting that output may lag rover time. The default `off` mode instead minimizes latency and extrapolates delayed base or correction data to the rover epoch.
-
-### PPP option boundary
-
-`pos1-posopt6` enables day-boundary clock-jump correction only for PPP modes. Treat `PPP-AR` as unsupported in Demo5 applications: the options table controls exposed availability, while the retained experimental CNES wide-lane FCB/IRC algorithm description does not establish a selectable mode.
-
-### Extended observation-error model
-
-Demo5 adds an L5 code/carrier error ratio as `stats-eratio5`, an SNR-dependent carrier-phase term `stats-errsnr * 10^(0.1 * (stats-snrmax - snr))`, and a u-blox-only receiver-uncertainty term `stats-errrcv`. The two added error terms default to zero, which disables their contribution until configured.
-
-### Optional velocity solution fields
-
-`out-outvel=on` appends north/east/up velocity and covariance-derived uncertainty fields to the normal text solution: `vn ve vu sdvn sdve sdvu sdvne sdveu sdvun`. Parsers must continue to follow the `%` field-indicator line because these columns are optional.
-
-## Branch-aware post-processing
-
-### Reproducing the upstream 2.4.3 branch
-
-At the benchmarked 2.4.3 b33 point, the upstream source and executable repositories still defaulted to `master`, which yielded 2.4.2; a partial merge from 2.4.3 had not made the branches equivalent. Select the `2.4.3` branch explicitly when reproducing that release:
+`stats-errsnr` sets the SNR-dependent error term, with `stats-snrmax` setting its reference SNR. `stats-errrcv` enables the receiver-reported uncertainty term for UBX observations when set above zero. To preserve the receiver standard deviations in otherwise unused RINEX fields during conversion, pass `-RCVSTDS` to the UBX decoder.
 
 ```sh
-git clone --branch 2.4.3 https://github.com/tomojitakasu/RTKLIB.git
+convbin -r ubx -ro -RCVSTDS rover.ubx
 ```
 
-### Adaptive satellite admission is Demo5-only
+In the builds with `pos2-rcvstds`, set `pos2-rcvstds=on` to include receiver-reported pseudorange and carrier-phase uncertainties for UBX observations. This weighting is applied in addition to the elevation-dependent term.
 
-Official 2.4.2 p13 and 2.4.3 b33 do not implement Demo5's `pos2-arfilter`, so the benchmark replaced adaptive admission with a fixed sample delay for its upstream runs. These values reproduce that experiment rather than define general defaults:
+### RAIM FDE switch and requirements
+
+`pos1-posopt5=on` enables **RAIM FDE**, which can exclude a satellite when its residual indicates a large error.
+
+**RTKLIB 2.4.2 manual:**
+
+After a failed single-point chi-squared check, RAIM FDE retries the fit with each visible satellite omitted in turn and selects the valid fit with the smallest normalized residuals. The procedure requires at least six visible satellites and can isolate a single faulty measurement.
+
+## Base coordinates, interpolation, and static output
+
+### Demo5: Base position averaging limit
+
+For `ant2-postype=single`, set `ant2-maxaveep` to cap the number of standalone base positions used in the average. Setting it to `1` keeps the base coordinates from moving as the relative filter converges.
+
+```ini
+ant2-postype=single
+ant2-maxaveep=1
+```
+
+### Station position file lookup
+
+The RTKRCV configuration guide lists `ant2-postype=posfile` for taking base coordinates from a station position file.
+
+**RTKLIB 2.4.1 manual:**
+
+For `ant2-postype=posfile`, the manual describes using the first four characters of the rover observation filename as the station ID. Set `file-staposfile` to a SINEX file or a text table with latitude, longitude, ellipsoidal height in metres, station ID, and station name, with `%` introducing comment lines.
 
 ```text
-# Demo5 b33b2
-pos2-arfilter =on
-pos2-arlockcnt=0
-# official 2.4.2 p13 / 2.4.3 b33
-pos2-arlockcnt=10
+60.1700 24.9400 42.5 TST1 Test station
 ```
 
-### Outlier thresholds are branch-specific
+### Interpolating base observations
 
-The upstream and Demo5 outlier detectors differ, so the same `pos2-rejionno` does not have equivalent behavior: the benchmark needed `30.0` upstream versus `1.0` in Demo5 b33b2. Retune this threshold for the branch and data rather than copying it unchanged.
+Set `misc-timeinterp=on` to interpolate base observations in post-processing when the base sampling interval is longer than the rover's.
 
-### Galileo E5b occupies a different frequency slot in Demo5
+### Static solution output
 
-Unlike Demo5's frequency mapping, official 2.4.2/2.4.3 keeps Galileo E5b in L7, which its solutions do not fully support. Frequency selections and observation handling can therefore change when the same data or configuration moves between upstream and Demo5.
+`out-solstatic=single` emits one position for a static run, while `out-solstatic=all` emits positions by epoch. The guide confirms the single-position setting for both forward and combined processing in Demo5 b31a.
 
-## Measurement and correction configuration
+### Legacy interpolation and static output details (RTKLIB 2.4.1)
 
-### Signal-quality masks are endpoint- and frequency-specific
+With RTKPOST base interpolation enabled, 2.4.1 linearly interpolates to the rover epoch before forming double differences. With interpolation off it uses the nearest base epoch, and with single-result output in Static or PPP-Static the output timestamp is the first processing epoch.
 
-`pos1-snrmask-r` and `pos1-snrmask-b` independently enable rover and base SNR rejection. Each enabled frequency needs its own nine-value, five-degrees-per-bin threshold list, so a dual-frequency configuration must define both `pos1-snrmask_L1` and `pos1-snrmask_L2`.
+## Antenna calibrations and offsets
 
-```text
-pos1-snrmask-r  =on
-pos1-snrmask-b  =on
-pos1-snrmask_L1 =35,35,35,35,35,35,35,35,35
-pos1-snrmask_L2 =35,35,35,35,35,35,35,35,35
+### Antenna phase-center correction switches
+
+`pos1-posopt1=on` enables satellite phase-center corrections for PPP and requires a satellite antenna calibration file. `pos1-posopt2=on` enables receiver phase-center corrections and requires receiver calibrations matching the configured antenna types.
+
+### Antenna calibration grids
+
+Use azimuth-independent ANTEX corrections (`NOAZI`) for the 2.4.2-era reader. The ANTEX and NGS PCV readers use a fixed 5° angular step for antenna phase-center variations. [Calibration limits](https://wiki.openstreetmap.org/wiki/RTKLIB#Missing_features)
+
+### Receiver antenna calibration file
+
+For `rcv ant file read error` in RTKNAVI or RTKPOST, check the second antenna-file row under **Options → Files** and use the absolute path to the ANTEX file. The first row supplies satellite antenna calibrations.
+
+### RTKPOST antenna type and offsets
+
+Set **Antenna Type** to `*` to import the antenna type and offsets together from the RINEX observation header. To configure them manually, select the antenna type and enter **Delta-E/N/U** in metres, with vertical height in **U**.
+
+### RTKNAVI antenna metadata from RTCM (RTKLIB 2.4.1)
+
+Set the rover or base antenna type to `*` to use antenna type and offset metadata from RTCM in RTKNAVI. Manual offsets, when used, are the antenna reference point's east, north, and up displacement from the marker in metres.
+
+```ini
+ant2-anttype=*
 ```
 
-### Separate elevation gates for solution, fix, and hold
+## SSR, ionosphere, tides, and PPP corrections
 
-`pos1-elmask` gates the overall solution, `pos2-arelmask` can impose a stricter gate only on ambiguity resolution, and `pos2-elmaskhold` can exclude low satellites from hold feedback even when they participated in obtaining a fix. Setting the latter masks equal to `pos1-elmask` adds no further filtering.
+### SSR orbit reference point
 
-### Antenna phase-center switches require matching metadata
-
-`pos1-posopt1=on` applies satellite antenna PCV and requires the satellite PCV file; it is normally useful for PPP rather than short-baseline RTK. `pos1-posopt2=on` requires a receiver PCV file plus the configured rover and base antenna types, mainly affects height, and is unnecessary for a relative pair whose identical antenna effects cancel.
-
-### Receiver uncertainty and code/phase weighting are distinct
-
-`pos2-rcvstds=on` adds receiver-reported pseudorange and phase standard deviations to the elevation-based variance model and is supported only for u-blox input. `stats-eratio1` and `stats-eratio2` instead set the pseudorange-to-carrier-phase standard-deviation ratio; increasing them can converge faster but raises false-fix risk, so the `pos2-arthres1` convergence gate must be retuned with them.
-
-### Dynamics noise should describe antenna motion
-
-With rover dynamics enabled, `stats-prnaccelh` and `stats-prnaccelv` are one-sigma horizontal and vertical acceleration settings. Tune them from RTKPLOT acceleration data and include antenna vibration, bumps, and other high-frequency motion rather than only commanded rigid-body acceleration; underestimating them is worse than modest overestimation.
-
-### Differential age and provisional base coordinates
-
-`pos2-maxage` is the maximum rover/base measurement delay in seconds, so radio dropouts beyond it stop differential use even if ambiguity state remains healthy. When `ant2-postype=single`, `ant2-maxaveep` controls how many single-position samples form the base coordinate; using one freezes the provisional base instead of moving it while the filter converges, and can shorten time to first fix for RTCM input.
-
-### Correction-model enum map
-
-Embedded callers select atmospheric and satellite corrections with these exact constants and numeric values; `IFLC` is the L1/L2 or L1/L5 ionosphere-free combination, while `ESTG` estimates ZTD plus gradients.
-
-```text
-IONOOPT_OFF/BRDC/SBAS/IFLC/EST/TEC/QZS = 0/1/2/3/4/5/6
-TROPOPT_OFF/SAAS/SBAS/EST/ESTG         = 0/1/2/3/4
-EPHOPT_BRDC/PREC/SBAS/SSRAPC/SSRCOM   = 0/1/2/3/4
-```
-
-## Ambiguity-resolution safeguards
-
-### Affected-build AR lock-count bug
-
-In the affected RTKLIB code, a newly acquired satellite's lock counter is initialized to `-minlock`, but `ssat_t.lock` is unsigned; the value therefore wraps positive and the `lock > 0` test admits the satellite to ambiguity resolution immediately, making `pos2-arlockcnt` ineffective. The rtklibexplorer patch changes the counter to signed before relying on that delay:
+For broadcast ephemeris with SSR corrections, select `EPHOPT_SSRAPC` for antenna phase center products or `EPHOPT_SSRCOM` for center of mass products.
 
 ```c
-int lock[NFREQ]; /* lock counter of phase */
+prcopt_t opt = prcopt_default;
+opt.sateph = EPHOPT_SSRCOM;
 ```
 
-### Fix-and-hold makes AR diagnostics self-referential
+### Real-time SSR and offline ionospheric grids (RTKLIB 2.4.1)
 
-Fix-and-hold pulls ambiguity states toward integers and then validates them by their closeness to integers, so percent-fixed and median AR ratio cease to be independent evidence of accuracy once holding begins. Feedback is applied every epoch and can make a wrong held solution difficult to release.
+In 2.4.1, apply `pos1-sateph=brdc+ssrapc` or `brdc+ssrcom` in RTKNAVI with a real-time correction stream. For offline IONEX, select `pos1-ionoopt=ionex-tec` and put the grid in an RTKPOST auxiliary input field, since the separate **Files → Ionosphere Data File** control is reserved.
 
-### Fix-and-Bump availability boundary
+### Recorded SSR in RTKPOST (RTKLIB 2.4.2)
 
-The source's “Fix-and-Bump” is an experimental one-epoch feedback modification, not a selectable Demo5 mode. Turning feedback off after that adjustment also does not immediately restore independent validation because the adjusted bias states persist; Demo5 instead exposes `pos2-varholdamb` to weaken continuous fix-and-hold feedback.
+Add a recorded RTCM 3 SSR stream to an auxiliary input field alongside the broadcast navigation file. Use `.rtcm3` or `.RTCM3` for format detection and select `pos1-sateph=brdc+ssrapc` for an antenna phase center product or `pos1-sateph=brdc+ssrcom` for a center of mass product.
+
+### SBAS model selection
+
+The documented RTKLIB fork exposes separate choices for SBAS orbit and clock corrections, ionospheric grid corrections, and the SBAS troposphere model.
+
+```c
+prcopt_t opt = prcopt_default;
+opt.sateph = EPHOPT_SBAS;
+opt.ionoopt = IONOOPT_SBAS;
+opt.tropopt = TROPOPT_SBAS;
+```
+
+### Additional ionospheric model choices
+
+The documented fork provides `IONOOPT_QZS` for the QZSS broadcast ionosphere model and documents `IONOOPT_IFLC` for an L1/L2 or L1/L5 ionosphere-free combination.
+
+### Ionosphere correction modes (RTKLIB 2.4.2)
+
+Set `pos1-ionoopt=qzs-brdc` to use the QZSS broadcast model. The `dual-freq` option applies the ionosphere-free combination in Single and PPP modes using L1/L2 for GPS, GLONASS, and QZSS and L1/L5 for Galileo.
+
+### RTKPOST tide loading files (RTKLIB 2.4.2)
+
+Select **Solid/OTL** for earth-tide correction to add ocean loading and pole tides in post-processing. Set `file-blqfile` to a BLQ file whose station matches the input RINEX marker name and `file-eopfile` to an IGS ERP version 2 file for pole tides.
+
+```ini
+file-blqfile=stations.blq
+file-eopfile=earth.erp
+```
+
+### PPP phase windup and eclipse handling (RTKLIB 2.4.2)
+
+Use `pos1-posopt3` for phase windup correction and `pos1-posopt4` to exclude eclipsing GPS Block IIA satellites. Both switches apply to the PPP modes.
+
+```ini
+pos1-posopt3=on
+pos1-posopt4=on
+```
+
+### Demo5: PPP day-boundary clock correction
+
+Set `pos1-posopt6=on` to enable **DBCorr** for satellite clock jumps across day boundaries in PPP.
+
+### Experimental PPP ambiguity resolution (RTKLIB 2.4.2)
+
+In RTKPOST, select **Setting 2 → Integer Ambiguity Resolution → PPP-AR** in a PPP mode. The experimental implementation uses CNES wide-lane fractional cycle biases and integer recovery clocks, with **Min Confidence to Fix Amb.** and **Max FCB to Fix Amb.** controlling validation.

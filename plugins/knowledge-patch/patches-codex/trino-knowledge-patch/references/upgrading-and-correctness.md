@@ -1,230 +1,355 @@
 # Upgrading and correctness
 
-Use this reference before changing the server release or investigating results
-that differ across releases. Later behavior supersedes an earlier warning when
-the text explicitly says a defect was fixed or a behavior was reversed.
+## Contents
 
-## Release selection and runtime prerequisites
+- [Upgrade review and known release hazards](#upgrade-review-and-known-release-hazards)
+- [Runtime, packaging, and deployment requirements](#runtime-packaging-and-deployment-requirements)
+- [Removed server and session settings](#removed-server-and-session-settings)
+- [Removed connectors](#removed-connectors)
+- [Query correctness and expression evaluation](#query-correctness-and-expression-evaluation)
+- [Planning, memory, and execution failures](#planning-memory-and-execution-failures)
 
-- Do not deploy release 473. `GROUP BY` and `DISTINCT` with more than 33
-  million unique groups can return incorrect results. Release 474 fixes the
-  result defect. Release 474 can instead overcount memory and raise
-  `EXCEEDED_LOCAL_MEMORY_LIMIT`; release 475 fixes that accounting defect
-  (batch 473-474 and 475).
-- The JDBC driver and CLI require Java 11 or newer (470).
-- The release 473-474 Docker image uses JDK 24. The server itself requires
-  JDK 24 from 476.
-- The release 478 Docker image uses JDK 25.0.0 build 36. Building and running
-  the server requires JDK 25 from 479.
-- BigQuery and Snowflake require the JVM option
-  `--sun-misc-unsafe-memory-access=allow` (476).
-- Ignite requires `--add-opens=java.base/java.util=ALL-UNNAMED` (483).
-- RPM packages are no longer published (471). Use the tarball or container
-  image, or build an RPM using the setup from the `trino-packages` repository.
+## Upgrade review and known release hazards
 
-## Removed connectors, integrations, and packaging
+### Breaking-change markers in release notes
 
-- The Kinesis connector was removed (470).
-- The deprecated `glue-v1` metastore type was removed from Delta Lake, Hive,
-  and Hudi, and the deprecated Databricks Unity Catalog integration was
-  removed from Delta Lake and Hive (473-474).
-- Kudu and Phoenix were removed (473-474).
-- Vertica was removed (480).
-- The HTTP server event-listener plugin is no longer included in the server
-  binary distribution or Docker container (477); install it separately if it
-  remains part of the deployment.
-- Every catalog must be deployed on every node (477).
-- Failed catalogs were hidden from `system.metadata.catalogs` in 477. Starting
-  with 478 they appear in that table and can be dropped; this later behavior
-  intentionally reverses the earlier one.
+(release-index)
 
-## Removed and renamed server properties
+Starting with Trino 432, release notes flag potentially breaking changes with ⚠️. During upgrades, review flagged configuration removals or renames that can prevent startup, defaults that can significantly change behavior, changes to external system requirements such as supported connector data source versions, incompatible SPI changes that may require plugin updates, and other changes that require deployment attention. [Release notes](https://trino.io/docs/current/release.html#breaking-changes)
 
-- Replace HTTP client prefixes `workerInfo` and `memoryManager` with
-  `worker-info` and `memory-manager` (472).
-- `optimizer.optimize-hash-generation` and `optimize_hash_generation` were
-  removed (470).
-- `task.statistics-cpu-timer-enabled` is defunct and must be removed (479).
-- `prefer_streaming_operators` was removed (479).
-- `enable-large-dynamic-filters`, `enable_large_dynamic_filters`,
-  `dynamic-filtering.small*`, and `dynamic-filtering.large-broadcast*` were
-  removed (480).
-- `deprecated.http-server.authentication.oauth2.groups-field` was removed
-  (480).
-- `EXPLAIN (TYPE LOGICAL)` and `EXPLAIN (TYPE DISTRIBUTED)` are deprecated;
-  use `EXPLAIN` without a type clause (479).
-- Alluxio-backed fault-tolerant exchange storage was removed (482).
+### Large-group aggregation correctness
 
-## Connector and storage configuration migrations
+(473)
 
-- Legacy Azure Storage, GCS, IBM Cloud Object Storage, S3, and S3-compatible
-  file systems were deprecated for Delta Lake, Hive, Hudi, and Iceberg in 470.
-  Legacy support is removed for Delta Lake, Hive, Iceberg, and Lakehouse in
-  481; those catalogs must use native file systems, and `fs.hadoop.enabled`
-  applies only to HDFS.
-- Alluxio file-system support was removed from Delta Lake, Hive, Hudi, and
-  Iceberg (482). The Alluxio file-system cache remains supported.
-- Replace `s3.socket-read-timeout` with `s3.socket-timeout` (477).
-- `gcs.use-access-token` was deprecated in favor of `gcs.auth-type` (478) and
-  removed in 480. `gcs.auth-type=APPLICATION_DEFAULT` is supported (479);
-  `SERVICE_ACCOUNT` no longer implies anonymous access.
-- For native S3, use `s3.auth-type` (483): `ANONYMOUS` for public buckets,
-  `IAM_ROLE` when `s3.iam-role` is configured, and `WEB_IDENTITY` instead of
-  removed `s3.use-web-identity-token-credentials-provider`.
-- `hive.s3.storage-class-filter` became `hive.s3-glacier-filter` (475).
-- `fs.cache.preferred-hosts-count` became the coordinator-wide
-  `node-scheduler.cache-preferred-hosts-count` (481).
-- `hive.parquet.max-split-size` controls Parquet splits, while
-  `hive.max-split-size` is for other formats. Remove
-  `hive.max-initial-splits` and `hive.max-initial-split-size` (482).
-- Replace shared lakehouse writer properties
-  `parquet.optimized-writer.validation-percentage`,
-  `hive.parquet.writer.block-size`, and `hive.parquet.writer.page-size` with
-  `parquet.writer.validation-percentage`, `parquet.writer.block-size`, and
-  `parquet.writer.page-size`. Remove `hive.write-validation-threads`,
-  `gcs.use-access-token`, and `hive.fs.new-file-inherit-ownership` (480).
-- Delta Lake's `metadata.live-files.cache-size`,
-  `metadata.live-files.cache-ttl`, and `checkpoint-filtering.enabled` are
-  defunct because the live-files cache was removed (480).
-- Delta Lake renamed `s3.exclusive-create` to
-  `delta.s3.transaction-log-conditional-writes.enabled` (479). The temporary
-  need for `PutObjectTagging` permission was removed in 480.
-- Replace the listed database connectors'
-  `join-pushdown.with-expressions` with
-  `deprecated.join-pushdown.with-expressions`; the replacement is itself
-  temporary (479).
-- Iceberg REST SigV4 uses `iceberg.rest-catalog.security=SIGV4`; remove
-  `iceberg.rest-catalog.sigv4-enabled` (477).
-- Iceberg reads table compression from the `compression_codec` table property;
-  the `compression_codec` session property was removed (477).
-- Remove `iceberg.extended-statistics.enabled` and
-  `extended_statistics_enabled` (480).
-- Iceberg split-size configuration uses `iceberg.max-split-size` or
-  `max_split_size`, replacing `experimental_split_size` (482).
-- Iceberg write sizing uses `target_max_file_size` and
-  `parquet_writer_row_group_size`, persisted as
-  `write.target-file-size-bytes` and
-  `write.parquet.row-group-size-bytes`. Equivalent session properties and the
-  `parquet_writer_block_size` alias were removed (482).
+Avoid release 473. Queries using `GROUP BY` or `DISTINCT` can return incorrect results when they contain more than 33 million unique groups.
 
-## Core query-result fixes
+(473-474)
 
-- Negative hexadecimal, octal, and binary literals parse correctly (469).
-- SQL UDFs accept upper-case variable names (470), and structural defaults
-  such as arrays (482).
-- `array_histogram` accepts null elements (470).
-- Wide `SELECT` lists no longer fail (472).
-- `cosine_distance` and `cosine_similarity` handle arrays containing nulls
-  correctly (472); `cosine_distance` also accepts sparse vectors (477).
-- Window functions used with `DISTINCT` return correct results (475).
-- Spilled `GROUP BY` queries no longer return incorrect results (477).
-- Spatial joins using `ST_Contains`, `ST_Intersects`, or `ST_Distance` return
-  correct results, and `geometry_to_bing_tiles` covers the full geometry
-  (477).
-- Queries using `row` no longer risk incorrect results (478).
-- `EXPLAIN ANALYZE` executes the same plan used by the analyzed query (478).
-- Row-pattern `FIRST` logical navigation returns correct results (478).
-- `localtimestamp` is correct at precision 3 and works at precisions 7 and 8;
-  `date_add` accepts values beyond `Integer.MAX_VALUE`; and casts from `json`,
-  `time`, `boolean`, or `interval` to undersized `varchar(n)` no longer return
-  incorrect values (480).
-- High-precision JSON parsing and literals preserve decimal portions beyond
-  16 significant digits. The fix also applies to JSON read through MongoDB,
-  MySQL, Pinot, PostgreSQL, and SingleStore (481).
-- `number` handles `NaN` and over-precision values correctly in queries,
-  equality, `DISTINCT`, and `GROUP BY`. Decimal-to-double conversion below
-  precision 19, floating-point rounding into underflow, and ordering or
-  aggregation of rows wider than 64 fields are also corrected (482).
-- Recursive CTE column lineage is correct when column aliases are used (482).
-- Connector custom types spool correctly, and table functions can return
-  large pass-through columns (482).
+Release 474 fixes the `GROUP BY` and `DISTINCT` result corruption reported for release 473.
 
-## Connector and file-format correctness
+### Spurious local memory limit failures
 
-### Delta Lake
+(473-474)
 
-- Deletion-vector reads and updates are corrected (469).
-- `vacuum` no longer risks table corruption (470).
-- Large checkpoint files can be written (471).
-- Highly concurrent modifications have improved support (472).
-- Malformed deletion-vector checkpoints and special characters in
-  deletion-vector partition paths no longer cause bad results (477).
-- `IS NOT DISTINCT FROM` produces correct results (479).
-- `CREATE OR REPLACE` changes to table definitions no longer risk corruption
-  (480).
-- `DELETE` against indexed Parquet files no longer removes the wrong rows,
-  especially for Spark-written tables (481).
-- Failed-write cleanup no longer deletes active files from deletion-vector
-  tables (482).
+A memory-tracking bug in release 474 can cause spurious `EXCEEDED_LOCAL_MEMORY_LIMIT` query failures.
 
-### Hive, Hudi, and shared formats
+(475)
 
-- Hive prevents invalid JSON writes for `NaN` and positive or negative
-  infinity (469).
-- Partitioned OpenX JSON SerDe results and timestamps surrounded by spaces in
-  Regex or OpenX JSON input are corrected (475).
-- Old-PyArrow Parquet files and decimals whose declared precision differs from
-  Parquet metadata read correctly in Delta Lake, Hive, Hudi, and Iceberg
-  (477).
-- Hive honors `partition_projection_format` for date projection (477).
-- Google Sheets delegated-user queries no longer fail intermittently (478).
-- Hive ORC writes preserve dates and timestamps before `1582-10-15` for
-  Apache Hive interoperability (478).
+Release 475 fixes the memory accounting error that could cause spurious `EXCEEDED_LOCAL_MEMORY_LIMIT` failures in 474.
 
-### Iceberg
 
-- `table_changes` returns complete results (469).
-- Equality deletes containing nested fields are readable, and `$entries` and
-  `$all_entries` work with equality deletes (470).
-- Columns containing dots can be added (470).
-- Reads after deletes return correct results (472).
-- Concurrent `MERGE` conflict detection avoids needless failures (471).
-- `add_files_from_table` accepts matching tables without a false column-count
-  error, and `optimize_manifests` works without a snapshot (478).
-- Avro files migrated from Hive read correctly (478).
-- `SHOW CREATE SCHEMA` tolerates unsupported properties in REST, Glue, and
-  Nessie catalogs; `EXPLAIN` and `EXPLAIN ANALYZE` work for `OPTIMIZE` (478).
-- `IS NOT DISTINCT FROM` produces correct results (479).
-- Setting a partition spec preserves existing partition columns; LZ4 Parquet
-  compression is readable; and written `compression-codec` metadata is
-  spec-compliant (480).
-- Partition-filtered `optimize` cleans partition-scoped equality deletes
-  (480).
-- `CREATE OR REPLACE MATERIALIZED VIEW` preserves data at fixed storage
-  locations, and view replacement preserves custom REST or JDBC catalog
-  locations (482).
-- `OPTIMIZE` detects nulls in `NOT NULL` columns and fails instead of
-  corrupting the table (483).
+## Runtime, packaging, and deployment requirements
 
-### Database and service connectors
+### Catalog deployment
 
-- MySQL prevents invalid negative date writes (470).
-- MongoDB case-sensitive table-name conflicts no longer fail queries (471).
-- Loki connects to versions higher than 3.2.0 (472).
-- SQL Server case-insensitive-collation `LIKE` results are corrected (475).
-- MySQL and PostgreSQL return correct `IS NOT DISTINCT FROM` results (479).
-- Multi-bit `BIT(n)` columns are no longer exposed by MySQL or SingleStore
-  because the earlier mapping was incorrect (480).
-- MySQL and SQL Server do not push character inequality or range predicates,
-  avoiding trailing-space errors. SQL Server `DELETE` or `UPDATE` operations
-  that require this pushdown fail; Oracle trims blank padding when pushing a
-  `char`-to-`varchar` cast (482).
+(477)
 
-## Semantic compatibility changes
+Deploy each catalog on every node. The server now enforces this requirement.
 
-- Decimal arithmetic uses revised precision and scale inference. Set
-  `deprecated.legacy-arithmetic-decimal-operators=true` to temporarily restore
-  the old behavior (477).
-- Geometry moved from Esri to JTS (481). WKT must conform to OGC syntax.
-  `ST_Union` returns an empty geometry collection, not `NULL`, for empty input
-  and no longer inserts intersection vertices for point-on-line unions.
-- `char` now coerces to `varchar`, trims trailing spaces, and compares with
-  `varchar` semantics. Use
-  `deprecated.legacy-varchar-to-char-coercion=true` only as a migration bridge
-  to the old blank-padded behavior (482).
-- Iceberg `$files.lower_bounds` and `upper_bounds` are typed rows, not
-  `map(integer, varchar)`. Replace numeric subscripts such as
-  `lower_bounds[1]` and JSON casts (482).
-- TPC-DS generated data and statistics change because the connector uses
-  generator version 1.7 (482).
+### Container upgrade
 
+(2026-10-trino-release-notes)
+
+The Docker image switches to a hardened core runtime without `grep`, `dnf`, or `useradd`, and the `ppc64le` image is removed. With the removal of `run-trino`, set `node.id=${ENV:HOSTNAME}` in custom `node.properties` files to derive the node ID from the container hostname. [#30397](https://github.com/trinodb/trino/issues/30397) [#30422](https://github.com/trinodb/trino/issues/30422)
+
+### Example HTTP connector removed from distribution
+
+(476)
+
+The server tarball and Docker image have dropped the example HTTP connector.
+
+### HTTP server event listener packaging
+
+(477)
+
+Deploy the HTTP server event listener plugin separately if your configuration uses it. The server binary distribution and Docker image omit it.
+
+### Ignite JVM access
+
+(483)
+
+Add `--add-opens=java.base/java.util=ALL-UNNAMED` to the server JVM options when using the Ignite connector.
+
+### JVM option for BigQuery and Snowflake
+
+(476)
+
+When running the BigQuery or Snowflake connector, add this option to the server's JVM configuration.
+
+```text
+--sun-misc-unsafe-memory-access=allow
+```
+
+### Server JDK requirements and container JDKs
+
+(473-474)
+
+The release 474 Docker image runs Trino on JDK 24.
+
+(476)
+
+Run the Trino server on JDK 24 when upgrading to release 476.
+
+(478)
+
+The release 478 Docker image runs Trino on JDK 25.0.0, build 36.
+
+(479)
+
+Use JDK 25 to build Trino and run the server.
+
+(479-update-2)
+
+The release 479 Docker image bundles JDK 25.0.1. [#27117](https://github.com/trinodb/trino/issues/27117)
+
+### Server RPM removal
+
+(471)
+
+The server RPM package was removed. Use the server tarball or container image, or build an RPM using the packaging repository. [trino-packages](https://github.com/trinodb/trino-packages)
+
+
+## Removed server and session settings
+
+### Dynamic-filter settings removed
+
+(480)
+
+Remove `enable-large-dynamic-filters` and the `dynamic-filtering.small*` and `dynamic-filtering.large-broadcast*` configuration properties. Remove `enable_large_dynamic_filters` from session settings.
+
+### Hash generation settings removed
+
+(470)
+
+Remove `optimizer.optimize-hash-generation` from server configuration and stop setting the `optimize_hash_generation` session property.
+
+### HTTP client property prefixes
+
+(472)
+
+In server configuration, replace the HTTP client property prefixes `workerInfo` and `memoryManager` with `worker-info` and `memory-manager`, respectively.
+
+### OAuth groups setting removed
+
+(480)
+
+Remove `deprecated.http-server.authentication.oauth2.groups-field` from the server configuration.
+
+### Streaming operator preference removed
+
+(479)
+
+Remove the `prefer_streaming_operators` session property from queries and client configuration.
+
+### Task CPU timer configuration removed
+
+(479)
+
+Remove `task.statistics-cpu-timer-enabled` from the server configuration before upgrading.
+
+
+## Removed connectors
+
+### Kinesis connector removed
+
+(470)
+
+Remove any catalogs configured to use the Kinesis connector before upgrading.
+
+### Kudu connector removal
+
+(473)
+
+Release 473 removes the Kudu connector. Remove or migrate Kudu catalog configurations before upgrading.
+
+### Phoenix connector removal
+
+(473)
+
+Release 473 removes the Phoenix connector. Remove or migrate Phoenix catalog configurations before upgrading.
+
+### Vertica connector removed
+
+(480)
+
+Remove Vertica catalogs before upgrading. The Vertica connector has been removed.
+
+
+## Query correctness and expression evaluation
+
+### Bing tile coverage
+
+(477)
+
+`geometry_to_bing_tiles` returns tiles that cover the full input geometry in cases that previously omitted tiles.
+
+### Bounded `varchar` casts
+
+(480-update-2)
+
+Release 480 corrects casts from `json`, `time`, `boolean`, and `interval` to `varchar(n)` when the result exceeds the target width. Review results produced on older releases if those casts could exceed `n` characters. [#552](https://github.com/trinodb/trino/issues/552)
+
+### Casts involving `row` types
+
+(476-update-2)
+
+Release 476 fixes a failure affecting some queries that use casts involving `row` types. [#25864](https://github.com/trinodb/trino/issues/25864)
+
+### Correctness with spilling
+
+(477)
+
+Release 477 fixes incorrect `GROUP BY` results when spilling is enabled and cleans up spill files from grouping queries.
+
+### Date comparisons on nondeterministic expressions
+
+(483-update-2)
+
+Release 483 corrects comparisons such as `CAST(f() AS date) = DATE '2020-01-01'` when `f()` is nondeterministic. [#30286](https://github.com/trinodb/trino/issues/30286)
+
+### `FIRST` in row pattern recognition
+
+(478-update-2)
+
+Release 478 fixes incorrect results when row pattern recognition uses the logical navigation function `FIRST`. [#26981](https://github.com/trinodb/trino/issues/26981)
+
+### Floating-point rounding underflow
+
+(482-update-2)
+
+Release 482 fixes a case where `round()` returned `NaN` for `double` and `real` inputs when the requested number of decimal places caused underflow. [#29808](https://github.com/trinodb/trino/issues/29808)
+
+### `IS NOT DISTINCT FROM` query results
+
+(479)
+
+Release 479 corrects query results involving `IS NOT DISTINCT FROM` in Delta Lake, Iceberg, MySQL, and PostgreSQL.
+
+### `NOT BETWEEN` on cast expressions
+
+(483-update-2)
+
+Release 483 corrects results when `NOT BETWEEN` compares a cast expression with literal bounds. [#30073](https://github.com/trinodb/trino/issues/30073)
+
+### Null row fields in lambdas
+
+(482-update-2)
+
+Lambda expressions can dereference a field of a null `row` value without failing the query. [#29504](https://github.com/trinodb/trino/issues/29504)
+
+### `number` comparisons beyond supported precision
+
+(482-update-2)
+
+Release 482 corrects `=`, `DISTINCT`, and `GROUP BY` results for `number` values whose magnitude exceeds the supported precision. [#29962](https://github.com/trinodb/trino/issues/29962)
+
+### Query results with the `ROW` type
+
+(478-update-2)
+
+Release 478 fixes a case where queries using the `ROW` type could return incorrect results. [#26806](https://github.com/trinodb/trino/issues/26806)
+
+### Right and full outer joins
+
+(483-update-2)
+
+Release 483 corrects query results and fixes `MERGE` failures involving `RIGHT OUTER JOIN` or `FULL OUTER JOIN`. [#30278](https://github.com/trinodb/trino/issues/30278)
+
+### Rows with more than 64 fields
+
+(482-update-2)
+
+Release 482 corrects ordering, grouping, and aggregation of `row` values with more than 64 fields. [#30013](https://github.com/trinodb/trino/issues/30013)
+
+### Short decimal casts to `double`
+
+(482-update-2)
+
+Release 482 corrects results when casting `decimal` values with precision below 19 to `double`. [#29831](https://github.com/trinodb/trino/issues/29831)
+
+### Spatial join correctness
+
+(477)
+
+Release 477 corrects results for joins that use `ST_Contains`, `ST_Intersects`, or `ST_Distance` in the join condition.
+
+### `UNION` with a provably empty branch
+
+(479-update-2)
+
+A `UNION` can now run when the planner determines that one branch produces zero rows. [#21506](https://github.com/trinodb/trino/issues/21506)
+
+### Wide row constructors in filters
+
+(483-update-2)
+
+Filters can use row constructors with more than 64 fields that reference input columns in cases that previously failed. [#30279](https://github.com/trinodb/trino/issues/30279)
+
+### Wide SELECT lists
+
+(472)
+
+Queries with many expressions in the `SELECT` list can run in cases that previously failed.
+
+### Window functions with `DISTINCT`
+
+(475)
+
+Release 475 fixes incorrect results for queries that combine window functions with `DISTINCT`.
+
+
+## Planning, memory, and execution failures
+
+### Adaptive planning query failures
+
+(475-update-2)
+
+Release 475 fixes intermittent query failures when adaptive planning is enabled. [#25411](https://github.com/trinodb/trino/issues/25411)
+
+### Fault-tolerant execution with runtime adaptive partitioning
+
+(476-update-2)
+
+Release 476 fixes a query failure that could occur when `fault_tolerant_execution_runtime_adaptive_partitioning_enabled` was set to `true`. [#25870](https://github.com/trinodb/trino/issues/25870)
+
+### Graceful shutdown restored
+
+(476)
+
+Graceful shutdown works again after the regression introduced in release 474.
+
+### Large table function pass-through columns
+
+(482-update-2)
+
+Table functions can return large pass-through columns in cases that previously failed. [#29561](https://github.com/trinodb/trino/issues/29561)
+
+### Memory accounting for arrays of rows
+
+(477-update-2)
+
+Release 477 corrects overreported memory usage when aggregations process `ROW` values nested inside an `ARRAY`. [#26405](https://github.com/trinodb/trino/issues/26405)
+
+### Ordered aggregations in grouped queries
+
+(477-update-2)
+
+Release 477 fixes a worker crash caused by JVM heap exhaustion during `GROUP BY` queries with an `ORDER BY` clause inside an aggregate function. [#26276](https://github.com/trinodb/trino/issues/26276)
+
+### Planning comparisons with literals
+
+(483-update-2)
+
+Release 483 fixes an optimizer timeout that could cause queries to fail when comparing a cast expression or a date and time function with a literal. [#30347](https://github.com/trinodb/trino/issues/30347)
+
+### Query progress in fault-tolerant execution
+
+(482-update-2)
+
+Release 482 fixes query progress being reported as `NaN` under fault-tolerant execution. [#29791](https://github.com/trinodb/trino/issues/29791)
+
+### Small pages in fault-tolerant execution
+
+(483-update-2)
+
+Release 483 fixes a query failure that could occur when fault-tolerant execution processed small data pages. [#23531](https://github.com/trinodb/trino/issues/23531)

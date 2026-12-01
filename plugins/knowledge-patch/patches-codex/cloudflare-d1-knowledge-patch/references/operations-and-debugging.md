@@ -1,51 +1,88 @@
 # Operations and debugging
 
-## HTTP API authorization
+## Write permissions in the dashboard and HTTP API
 
-Database writes through the HTTP API require a token that explicitly grants
-`D1:Edit`. `D1:Read` combined with `Edit` on another Cloudflare product does
-not authorize D1 writes.
+Attribution: `2025`.
 
-## Account storage
+Writes through the dashboard's Tables tab require a role with write access. HTTP API writes, including those submitted to `/query`, require `D1:Edit` even for tokens that previously worked with `D1:Read` and another product's `Edit` permission.
 
-The maximum D1 storage per account on the Workers paid plan is 1 TB, increased
-from 250 GB in the 2025 update.
+## Workers Free daily limits and diagnostics
 
-## Error diagnostics
+Attribution: `2025`.
 
-D1 database and prepared-statement methods throw ordinary `Error` objects.
-Current Wrangler releases put the detailed diagnostic in `message`. Releases
-before 3.1.1 instead put it in `cause.message`:
+Enforcement began on February 10, 2025. When a Workers Free account exceeds its daily D1 limits, queries through the Workers binding and the REST API fail until the next reset at 00:00 UTC.
 
-```ts
-try {
-  await env.DB.exec(sql);
-} catch (error) {
-  const e = error as Error & { cause?: { message?: string } };
-  console.error(e.cause?.message ?? e.message);
-}
+The error starts with `Your account has exceeded D1's free tier daily row read limit.` or `Your account has exceeded D1's free tier daily row write limit.`, depending on which quota was reached. D1 also sends an email when either daily limit is reached.
+
+## Workers Paid account storage limit
+
+Attribution: `2025`.
+
+The combined D1 storage limit for a Workers Paid account increased from 250 GB to 1 TB.
+
+## Query result size limit
+
+Attribution: `2026-10-cloudflare-d1-release-notes`.
+
+Starting November 4, 2026, D1 rejects query results larger than 50 MB with the error below (REST API imports and exports are exempt). Select only the columns you need and paginate large results with `LIMIT` and `OFFSET`.
+
+```text
+D1 query result exceeded the maximum response size limit of 50 MB
 ```
 
-## Retry candidates
+## HTTP query error statuses
 
-Retry operations affected by:
+The D1 HTTP query API returns `400 Bad Request` for invalid SQL and `429 Too Many Requests` when the database is overloaded.
 
-- database code or storage resets;
-- lost connections;
-- transient remote-node resolution failures;
-- disconnected request streams.
+## Detailed binding errors by Wrangler version
 
-For a disconnected stream, also keep the connection open until execution
-finishes.
+D1 database and prepared-statement methods throw an `Error` on failure. Log `error.message` for the detailed diagnostic. With Wrangler versions before 3.1.1, read `error?.cause?.message` for the detail.
 
-D1 automatically retries qualifying read-only queries up to two times. That
-does not replace application-level retry policy for other idempotent work.
-Inspect `meta.total_attempts` to see the number of execution attempts.
+## Binding error codes
 
-## Conditions requiring remediation
+`D1_ERROR` is a generic prefix. Read the rest of the message to identify the failure. `D1_EXEC_ERROR` includes the failing line number, `D1_TYPE_ERROR` can indicate a bound `undefined` (use `null` for SQL NULL), and `D1_COLUMN_NOTFOUND` identifies a missing selected column.
 
-Do not blindly retry maximum account or database size errors. Delete data,
-upgrade the plan, or shard.
+## Automatic read-only query retries
 
-Storage timeouts, queue overload, isolate-memory resets, and CPU-limit resets
-call for query optimization, spreading load, smaller operations, or sharding.
+Attribution: `2025`.
+
+D1 makes up to two retries on retryable errors for queries it classifies as read-only, covering `SELECT`, `EXPLAIN`, and read-only `WITH` queries. Read `D1Result.meta.total_attempts` for the total execution attempts, including the initial attempt.
+
+## Transient errors and safe application retries
+
+D1 documents retrying the following failures. Retry at the application level only when the operation is idempotent.
+
+- `D1 DB reset because its code was updated.`
+- `Internal error while starting up D1 DB storage caused object to be reset.`
+- `Internal error in D1 DB storage caused object to be reset.`
+- `Network connection lost.`
+- `Cannot resolve D1 DB due to transient issue on remote node.`
+- `Can't read from request stream because client disconnected.` Keep the connection open through execution when retrying.
+
+If an automatic retry makes a database write, D1 rolls back that attempt.
+
+`Replica disconnected from primary.` indicates a network error between a read replica and its primary. Apply the transient-error retry policy to this failure.
+
+## Storage timeouts, overload, and resource resets
+
+For `D1 DB storage operation exceeded timeout which caused object to be reset.`, `D1 DB is overloaded. Requests queued for too long.`, `D1 DB is overloaded. Too many requests queued.`, or `D1 DB's isolate exceeded its memory limit and was reset.`, optimize queries, spread requests over time, or shard the workload. For `D1 DB exceeded its CPU time limit and was reset.`, split the query into smaller shards.
+
+## Query execution timing
+
+Read `meta.timings.sql_duration_ms` for the query's execution time in milliseconds on the database instance, excluding network time.
+
+## Regional and per-database metrics
+
+The database dashboard breaks down metrics by the region that processed D1 requests.
+
+The GraphQL Analytics API exposes per-database read and write rates, query response sizes, and query latency percentiles.
+
+## D1 Insights index recommendations
+
+Attribution: `2026-11-cloudflare-d1-release-notes`.
+
+D1 Insights recommendations include a `CREATE INDEX` statement, the queries it is expected to speed up, and their usage metrics. You can enable or disable recommendations through the dashboard, the `cf` CLI, or the API.
+
+```sh
+npx cf@latest d1 insights recommendations
+```

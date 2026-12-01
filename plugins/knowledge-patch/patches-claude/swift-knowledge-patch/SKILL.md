@@ -1,225 +1,232 @@
 ---
 name: swift-knowledge-patch
 description: Swift
-version: "6.3.0"
+version: "6.4"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Swift 6.1–6.3 Knowledge Patch
+# Swift compatibility guidance
+
+Load this skill when migrating Swift code or working with actor isolation,
+memory safety, C-family imports, SwiftPM, Embedded Swift, testing, or DocC.
+Use the quick reference for common decisions and the topic files for complete
+conditions and examples. Historical syntax retains its stated Swift version.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [language-and-library.md](references/language-and-library.md) | Syntax, key paths, memory safety, borrowing, `InlineArray`, `Span`, observation, regex, ABI and optimization controls |
-| [concurrency.md](references/concurrency.md) | Approachable Concurrency, actor isolation, executor behavior, task APIs, Objective-C concurrency imports, typed notifications |
-| [testing-documentation-and-tools.md](references/testing-documentation-and-tools.md) | Swift Testing, XCTest, DocC, SourceKit-LSP, VS Code, LLDB |
-| [packages-builds-and-platforms.md](references/packages-builds-and-platforms.md) | SwiftPM traits, warning policy, subprocesses, SwiftBuild, generated C inputs, macros, WebAssembly, Android |
-| [c-family-interop.md](references/c-family-interop.md) | Objective-C implementation, strict C++ lifetime annotations, safe wrappers, `@c`, C modules and API notes |
-| [embedded-swift.md](references/embedded-swift.md) | Embedded library coverage, restriction diagnostics, MMIO, debugging, object sections and linkage |
+| [C-family interoperation](references/c-family-interop.md) | C and Objective-C implementations, C++ lifetimes, bounds, API Notes, imported names, ownership, and pointers |
+| [Concurrency and isolation](references/concurrency.md) | Actor defaults, conformances, caller isolation, tasks, cleanup, task locals, messages, and observation |
+| [Embedded Swift](references/embedded-swift.md) | Library support, restrictions, key paths, emitted symbols, linkage, MMIO, and LLDB |
+| [Language and library](references/language-and-library.md) | Lookup, closures, associated types, safety, key paths, initialization, collections, spans, and optimization |
+| [Packages, builds, and platforms](references/packages-builds-and-platforms.md) | Traits, warning policies, migration, build engines, plugins, interfaces, deployment, and availability |
+| [Testing, documentation, and tools](references/testing-documentation-and-tools.md) | Swift Testing, XCTest, exit tests, attachments, DocC, SourceKit, editor integration, and debugging |
 
-Coverage batches: `6.1-guide`, `6.1`, `6.2-approachable-concurrency`, `6.2-language`, `6.2-interop-and-testing`, `6.2`, `6.3-embedded-and-c`, and `6.3`.
+## Migration and compatibility checks
 
-## Breaking changes, migrations, and deprecations
+### Source semantics and deprecated syntax
 
-### Choose executor behavior deliberately
+- In Swift 6.4, associated types can declare `~Copyable` or `~Escapable`.
+  Migrate the deprecated `SuppressedAssociatedTypes` experiment: its syntax
+  is source-incompatible with the accepted feature.
+- Swift 6.4 rejects forward references to locals from closures, including
+  lazy local initializers, initializers moved into accessors by macros, and
+  captures of local computed variables. Declare the local before the closure,
+  or qualify an intended member reference with `self.`.
+- In Swift 6.4, an unqualified closure name resolves to an instance member
+  before a same-named local is in scope, including in the local's own
+  initializer. After the declaration, it resolves to the local.
+- The upcoming `MemberImportVisibility` feature makes imported extension
+  members available according to each file's imports. If a member becomes
+  unavailable, import its defining module in the calling file.
+- In Swift 6.1, `checkValue($value: binding)` calling
+  `func checkValue(@Binding value: Int)` invokes `Binding.init(projectedValue:)`
+  even when `binding` already has the matching wrapper type. Account for
+  validation or other initializer effects.
+- From Swift 6.2, an enclosing declaration's unavailability on a platform
+  skips that platform's minimum-version checks inside it. If another exposed
+  overload makes a call ambiguous, use an explicit argument type.
 
-Approachable Concurrency can change where async code runs. New Xcode projects enable it, but existing projects opt in. For SwiftPM 6.2, migrate one component at a time if fix-its must preserve current behavior:
+### Actor and task migration
 
-```swift
-.target(
-    name: "AppCore",
-    swiftSettings: [
-        .enableUpcomingFeature("DisableOutwardActorInference"),
-        .enableUpcomingFeature("GlobalActorIsolatedTypesUsability"),
-        .enableUpcomingFeature("InferIsolatedConformances"),
-        .enableUpcomingFeature("InferSendableFromCaptures"),
-        .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
-    ]
-)
-```
+- `NonisolatedNonsendingByDefault` makes nonisolated async declarations and
+  function types run on the caller's actor. Explicit `nonisolated(nonsending)`
+  selects that behavior with either flag setting. Mark an existing async
+  function `@concurrent` to preserve its hop off the caller's actor.
+- Inside a `nonisolated(nonsending)` async function, `#isolation` can forward
+  the caller's actor to an `isolated (any Actor)?` parameter. A plain
+  `Task { ... }` created inside the function starts nonisolated.
+- Imported Objective-C completion-handler parameters are `@Sendable` by
+  default; Swift checks captures in closures passed to them. Qualifying
+  nonisolated Objective-C completion-handler methods import as async
+  `nonisolated(nonsending)` regardless of the upcoming-feature flag.
+- Swift (next) allows actors to conform to global-actor-isolated protocols
+  and stops inferring global-actor isolation on actors from property wrappers
+  or protocols with inferred isolation. Annotate affected static methods or
+  initializers that still need that global actor.
+- Swift 6.4 throwing unstructured task initializers support typed errors and
+  diagnose discarded throwing tasks under `NoUseUnstructuredThrowingTask`.
+  Keep the handle to observe its result, or explicitly discard with `_ =`
+  when intentional.
+- In Swift 6 language mode, a task local with an optional type alias needs
+  an explicit `= nil` default. Task locals can also be globals.
 
-With `NonisolatedNonsendingByDefault`, a nonisolated async function stays on the caller's actor. Spell that behavior as `nonisolated(nonsending)` in any language mode. Use `@concurrent` only when the function must switch to the generic executor.
+### Safety contracts and generated interfaces
 
-```swift
-nonisolated(nonsending) func prepare(_ value: Buffer) async { }
+- Opt-in strict memory-safety checking warns at unsafe uses without an
+  `unsafe` acknowledgement. Declare unsafe APIs with `@unsafe`; use `@safe`
+  where a declaration needs to override an unsafe classification.
+- Swift 6.3 marks span `bytes` and `mutableBytes` accessors and generic
+  `OutputRawSpan.append` overloads `@unsafe`. Use element or appended value
+  types without internal or trailing padding. If mutated bytes will be read
+  back as elements, every bit pattern must be a valid element value.
+- `RawSpan` checked-offset loads validate bounds; the caller must ensure a
+  valid representation for the requested type. `unsafeLoad` also needs proper
+  alignment. For potentially unaligned offsets, use `unsafeLoadUnaligned`
+  with `BitwiseCopyable` types.
+- The C-family importer generates one wrapper per function. Add complete
+  bounds and lifetime contracts together to avoid changing its generated
+  signature when adding a later annotation. Bounds checks apply at the Swift
+  interop boundary; `-fbounds-safety` enables enforcement when compiling C code.
+- Swift 6.3 library-evolution builds can opt into interface module selectors
+  with `-enable-module-selectors-in-module-interface` in `OTHER_SWIFT_FLAGS`.
+  Swift 6.4 enables them by default; opt out with
+  `-Xfrontend -disable-module-selectors-in-module-interface`.
 
-@concurrent
-func crunch(_ bytes: [UInt8]) async -> Int {
-    bytes.reduce(0) { $0 + Int($1) }
-}
-```
+## Concurrency quick reference
 
-### Configure default isolation per module
-
-Swift 6.2 supports `MainActor` or `nonisolated` as a module default. No setting means `nonisolated`; imported declarations retain their defining module's choice.
-
-```swift
-.target(
-    name: "AppCore",
-    swiftSettings: [.defaultIsolation(MainActor.self)]
-)
-```
-
-Explicit isolation wins. Actor members do not gain global-actor isolation, and a primary conformance through `SendableMetatype` suppresses inferred `@MainActor`. Use an explicit `nonisolated` declaration for individual opt-outs.
-
-### Acknowledge unsafe APIs
-
-Strict memory-safety checking is opt-in. Calling an `@unsafe` API without the `unsafe` keyword warns; `@safe` is the default and is mainly useful to override inherited unsafe classification.
-
-```swift
-let name: String? = "Blob"
-unsafe print(name.unsafelyUnwrapped)
-```
-
-Foreign types that lack recognized safety or lifetime annotations also warn under strict checking. Add escapability, lifetime, and bounds contracts instead of suppressing those warnings; see [c-family-interop.md](references/c-family-interop.md).
-
-### Make member imports explicit
-
-The `MemberImportVisibility` upcoming feature stops extension members imported in one source file from leaking into another. Add an explicit `import` to every file that uses the API.
-
-### Update error expectations
-
-`#expect(throws:)` and `#require(throws:)` return the matched error. Validate it after the operation; the second trailing error-checking closure is deprecated.
-
-```swift
-let error = #expect(throws: GameError.self) {
-    try playGame(at: 22)
-}
-#expect(error == .disallowedTime)
-```
-
-### Recheck imported completion handlers
-
-Imported Objective-C completion-handler parameters are `@Sendable` by default unless Objective-C opts out. Existing callback code can therefore acquire sendability diagnostics.
-
-### Replace underscored ABI attributes
-
-Use `@c(name)` instead of `@_cdecl` for C-compatible functions and enums. Use `@export(implementation)` instead of `@_alwaysEmitIntoClient` when clients need an emitted, specialized, or inlined definition; use `@export(interface)` when clients should see only a callable symbol.
-
-```swift
-@c(MyLib_initialize)
-public func initialize() { }
-```
-
-## High-value language and library features
-
-### Use fixed-size inline storage
-
-Integer generic parameters use `let`. `InlineArray<count, Element>` provides fixed-size contiguous inline storage without its own implicit heap allocation.
+For a target in Swift 6 language mode, enable the two Approachable Concurrency
+features in its settings. Swift 6 mode already enables
+`DisableOutwardActorInference`, `GlobalActorIsolatedTypesUsability`, and
+`InferSendableFromCaptures`.
 
 ```swift
-var names: InlineArray<4, String> = ["Moon", "Mercury", "Mars", "Venus"]
-names[2] = "Jupiter"
+.target(name: "App", swiftSettings: [
+    .enableUpcomingFeature("InferIsolatedConformances"),
+    .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+])
 ```
 
-The literal needs `InlineArray` context and exactly the static count. `InlineArray` is not `Sequence` or `Collection`; iterate over `indices`. It supports noncopyable elements and is conditionally `Copyable` and `Sendable`.
+- With Swift tools 6.2, use `.defaultIsolation(MainActor.self)` or compiler
+  flag `-default-isolation MainActor`; `nil` and `nonisolated`, respectively,
+  select the ordinary nonisolated default. Explicit or otherwise inferred
+  isolation takes precedence. Direct conformance to a protocol refining
+  `SendableMetatype` in the primary type declaration suppresses this inference.
+- Apply `nonisolated` to a struct, class, enum, or protocol to stop it from
+  inheriting global-actor isolation.
+- Put a global actor on a protocol conformance to let isolated members satisfy
+  otherwise nonisolated requirements; that conformance is usable on that actor.
+  Generic use requiring both the protocol and `SendableMetatype`, including
+  through `Sendable`, needs a nonisolated conformance to the protocol.
+- `Task.immediate` runs inline up to the first suspension when the caller is
+  already on the task's executor. Task groups offer `addImmediateTask` and
+  `addImmediateTaskUnlessCancelled`; child-result inference can omit `of:`
+  from `withTaskGroup` and `withThrowingTaskGroup`.
+- `isolated deinit` runs a synchronous deinitializer on the class's actor.
+  Swift 6.4 permits `await` in an async scope's `defer`, sharing that scope's
+  isolation. `withTaskCancellationShield` masks observation of cancellation
+  inside its scope; use it for deferred cleanup that would otherwise exit early
+  when checking cancellation.
+- `Observations` batches synchronous observable-state mutations into a
+  transaction that ends at the next `await` that suspends.
 
-### Borrow contiguous storage safely
+## Package traits and warning policies
 
-`Span<Element>` is a copyable, non-escapable, read-only borrow of initialized contiguous storage. It prevents mutation or destruction of the owner while live. It is not a `Sequence` or `Collection`, so iterate over `indices`.
-
-```swift
-func sum(_ values: Span<Int>) -> Int {
-    var result = 0
-    for i in values.indices { result += values[i] }
-    return result
-}
-```
-
-Use `RawSpan` for initialized heterogeneous bytes. Checked bounds do not make typed raw loads type-safe; reserve its `unsafeLoad` operations for layouts whose alignment and stored type are known.
-
-### Use method and initializer key paths
-
-Key paths can refer to synchronous, nonthrowing methods and initializers. Include `()` to invoke a zero-argument method, omit it to obtain a bound function, and retain labels to disambiguate overloads.
-
-```swift
-let uppercased = ["Hello", "world"].map(\.uppercased())
-let prefixThrough = \Array<String>.prefix(through:)
-```
-
-Static properties also participate in key paths rooted at a metatype:
-
-```swift
-let maximum: KeyPath<WarpDrive.Type, Double> = \.maximumSpeed
-```
-
-### Observe transactional changes
-
-`Observations` returns an `AsyncSequence` over reads of `@Observable` state. It emits an initial value, can coalesce simultaneous changes, and stops if an optional observed value becomes `nil`.
-
-```swift
-for await score in Observations({ player.score }) {
-    print(score)
-}
-```
-
-## High-value concurrency features
-
-### Start work immediately on the current executor
-
-`Task.immediate` runs synchronously when already on the target executor until the first suspension. Task groups add `addImmediateTask()` and `addImmediateTaskUnlessCancelled()`.
-
-```swift
-Task.immediate {
-    updateCachedState()
-    await refreshFromServer()
-}
-```
-
-Tasks and task-group children accept `name:`; read the current optional name through `Task.name`. Use `escalatePriority(to:)` to raise, never lower, a task's priority, and observe changes with `withTaskPriorityEscalationHandler`.
-
-### Isolate destruction
-
-An actor-isolated class can declare `isolated deinit`; destruction moves to the actor executor and can access isolated, non-`Sendable` state.
-
-```swift
-@MainActor
-final class Session {
-    let user: User
-    init(user: User) { self.user = user }
-    isolated deinit { user.isLoggedIn = false }
-}
-```
-
-### Infer task-group child results
-
-`withTaskGroup` and `withThrowingTaskGroup` can infer `ChildTaskResult` from added tasks, so omit `of:` when all children return one type.
-
-## High-value tooling and package features
-
-### Select SwiftPM traits
-
-Packages using tools version 6.1 can define default and composed traits. Local enabled traits become compilation conditions such as `#if Bar`; mirror a dependency trait into a local trait if consuming code also needs to test it.
+- Declare package defaults with `.default(enabledTraits:)` and let traits
+  activate others through `enabledTraits`. Forward a local trait with
+  `.when(traits:)`; dependency trait names are scoped to their package.
+- Include `.default` alongside named dependency traits to keep that
+  dependency's defaults enabled. A target's `.product` condition can use
+  `traits:` and combine it with `platforms:`.
+- Use `swift package show-traits` to inspect supported traits. `swift build`,
+  `swift run`, and `swift test` accept `--traits`, `--enable-all-traits`, and
+  `--disable-default-traits`.
 
 ```sh
-swift build --traits Bar,Baz
+swift test --traits Images,Animation
 swift test --enable-all-traits
-swift run --disable-default-traits
-swift package show-traits
+swift test --disable-default-traits
 ```
 
-Trait names are package-scoped. Avoid mutually exclusive traits because they can destabilize package-graph resolution.
+- Use migration diagnostics and suggested fix-its to preserve behavior when
+  enabling upcoming features. Use `-print-diagnostic-groups` to find warning
+  groups; flag order matters. Put `-Wwarning` after `-warnings-as-errors`
+  to exempt a group.
+- In target settings, put `.treatWarning(_:as:)` after `.treatAllWarnings(as:)`
+  to keep one diagnostic group at warning severity while promoting the rest
+  to errors.
+- Swift 6.4's `@diagnose` sets a group's severity to `error`, `warning`, or
+  `ignored` in a declaration's lexical scope; use `reason:` for the rationale.
+- SwiftPM's C-input generation is experimental. Use
+  `// swift-tools-version: 6.3;(experimentalCGen)` in the package using the
+  plugin. A target can have one generated module map, with referenced headers
+  and API Notes beside it; remove any module map in its public headers path.
 
-### Preview SwiftBuild
+## C-family interoperation and storage
 
-SwiftPM 6.3 keeps the native build system as the default. Preview the next-generation system without manifest changes:
+- Implement imported Objective-C declarations with `@objc @implementation`
+  on a Swift extension, keeping the header for existing callers. Use `@c` to
+  expose a Swift function or enum in the generated C header, or
+  `@c @implementation` to implement a declaration supplied by the C header.
+- Mark borrowed C++ views `SWIFT_NONESCAPABLE` and independently owned types
+  `SWIFT_ESCAPABLE`. Use lifetime contracts to tie results to arguments or
+  `this`, capture input lifetime dependencies, or describe independent results.
+- Experimental `SafeInteropWrappers` generates overloads for sufficiently
+  lifetime-annotated, top-level C++ `std::span` parameters and results. Const
+  elements import as `Span<T>`; mutable elements import as `MutableSpan<T>`.
+- `__counted_by` describes element counts; `__sized_by` describes byte counts.
+  With `SafeInteropWrappers`, sufficient lifetimes yield `Span`, `MutableSpan`,
+  or `RawSpan`; bounds-only typed pointers yield `UnsafeBufferPointer` or its
+  mutable counterpart. Shared counts are inferred, trapping on unequal lengths;
+  `rows * columns` bounds retain both arguments and check their product.
+- API Notes can control imported names, reference ownership, enum cases,
+  wrapper types, pointer nullability, and lifetime and bounds contracts.
+  See the C-family reference for field names and complete examples.
+- `InlineArray` literals can infer counts and diagnose mismatched explicit
+  counts at compile time. `init(first:next:)` derives each element from a borrow of
+  the previous element, including noncopyable elements.
+- `Span<Element>` is a read-only view constrained by its backing storage's
+  lifetime; iterate its zero-based `indices` and use its bounds-checked subscript.
 
-```sh
-swift build --build-system swiftbuild
-swift test --build-system swiftbuild
-swift run --build-system swiftbuild MyExecutable
-```
+## Testing, documentation, and tools
 
-### Control diagnostic groups
+- A `TestScoping` trait can wrap execution in setup and teardown or bind a
+  task-local value. `#expect(throws:)` and `#require(throws:)` return the caught
+  error. `confirmation(expectedCount:)` accepts ranges with a lower bound.
+- Record Swift Testing issues with `Issue.record` and `severity: .warning`
+  to allow a test to pass. `try Test.cancel()` cancels the running test and
+  its task hierarchy; in parameterized tests, call it in the case to skip.
+- Exit tests use `processExitsWith:`; `observing:` captures standard output
+  or error as `[UInt8]`. Exit-test closures can capture parent-test values.
+- `Attachment.record` accepts strings; byte arrays, slices, and contiguous
+  arrays are also attachable. Import `Foundation` alongside `Testing` for
+  `Data`, or to use `Encodable` or `NSSecureCoding` with `Attachable`.
+  Cross-import overlays for UI frameworks support image attachments,
+  with image attachment support also available on Windows.
+- DocC overload links can use parameter types, return type, or both, with
+  `_` for an omitted parameter type. Experimental `docc convert` flags enable
+  Markdown output, static HTML summaries, and code-block annotations.
+- SourceKit-LSP enables background indexing by default for SwiftPM projects.
+  Swift 6.1 syntactic SourceKit queries omit inactive `#if` branches;
+  tools needing all branches can parse with SwiftSyntax.
+- LLDB can step into async functions across thread switches and show task
+  context. The official editor extension is `swiftlang.swift-vscode`.
 
-Use `-print-diagnostic-groups`, then `-Werror Group` or `-Wwarning Group`. Flag order relative to `-warnings-as-errors` matters. SwiftPM can also set group severity in a manifest.
+## Embedded Swift and deployment
 
-### Target newer platforms
-
-Swift 6.2 supports WebAssembly for client and server applications. Swift 6.3 provides the first official Swift SDK for Android; Kotlin and Java applications can integrate Swift with Swift Java and Swift Java JNI Core.
-
-Read the indexed topic reference before implementing an affected API; it contains constraints and secondary features intentionally omitted from this quick reference.
+- Embedded Swift supports the full `String` API, class-constrained protocol
+  existential values, `InlineArray`, and `Span`. Floating-point types expose
+  `description` and `debugDescription`.
+- Swift (next) supports Embedded key paths, including ones surviving compile-time
+  evaluation. Runtime captures can allocate; `KeyPathAllocation` diagnoses sites.
+- Embedded builds enable `EmbeddedRestrictions` by default. In regular builds,
+  use `-Wwarning EmbeddedRestrictions` or the target's SwiftPM warning settings.
+- Embedded linkage coalesces shared-module definitions in diamond dependencies,
+  removing the need for `-mergeable-symbols` and `-emit-empty-object-file`.
+- Swift supports WebAssembly client and server deployment to browsers or other
+  Wasm runtimes. The official Android SDK builds native programs and packages;
+  use `swift-java` and `swift-java-jni-core` for Kotlin or Java integration.

@@ -1,157 +1,119 @@
 # COPY, Backup, and Maintenance
 
-Use this reference when moving data, taking physical backups, running
-maintenance, or scripting PostgreSQL utilities. The versioned behavior here is
-drawn from the `17.0` and `18.0` batches.
+## Maintenance permissions and scope
 
-## Make maintenance functions safe
+### Maintenance search paths
 
-Since PostgreSQL 17, `ANALYZE`, `CLUSTER`, `CREATE INDEX`,
-`CREATE MATERIALIZED VIEW`, `REFRESH MATERIALIZED VIEW`, `REINDEX`, and
-`VACUUM` invoke functions with a safe `search_path`. Functions used by
-expression indexes or materialized views must schema-qualify non-default
-objects or declare a suitable path:
+Source batch: `17.0`.
 
-```sql
-ALTER FUNCTION app.normalize(text)
-  SET search_path = pg_catalog, app;
-```
+Maintenance operations such as `CREATE INDEX`, `REFRESH MATERIALIZED VIEW`, and `VACUUM` use a restricted `search_path`. If an expression index or materialized view calls a function that needs objects outside that path, give the function an explicit path through trusted schemas, for example `ALTER FUNCTION app.normalize(text) SET search_path = pg_catalog, app, pg_temp;`.
 
-The per-table `MAINTAIN` privilege and predefined `pg_maintain` role delegate
-`VACUUM`, `ANALYZE`, `REINDEX`, `REFRESH MATERIALIZED VIEW`, `CLUSTER`, and
-`LOCK TABLE` without granting ownership or superuser rights:
+### Delegated maintenance
 
-```sql
-GRANT MAINTAIN ON TABLE app.orders TO maintenance_bot;
-GRANT pg_maintain TO operations_role;
-```
+Source batch: `17.0`.
 
-## Account for inherited maintenance
+Use `GRANT MAINTAIN ON TABLE app.events TO ops;` for one relation or grant the predefined role `pg_maintain` for maintenance across relations. The privilege covers `VACUUM`, `ANALYZE`, `REINDEX`, `REFRESH MATERIALIZED VIEW`, `CLUSTER`, and `LOCK TABLE`.
 
-PostgreSQL 18 `VACUUM` and `ANALYZE` process inheritance children when run on
-a parent. Use `ONLY` to retain parent-only behavior, especially for a
-partitioned parent:
+### Maintenance on inherited and partitioned tables
 
-```sql
-VACUUM (ONLY, ANALYZE) measurements;
-```
+Source batch: `18.0`.
 
-`vacuum_max_eager_freeze_failure_rate` controls eager freezing of all-visible
-pages, and server-level `vacuum_truncate` controls relation-file truncation.
-`autovacuum_worker_slots` is a restart-time ceiling within which
-`autovacuum_max_workers` can change at runtime;
-`autovacuum_vacuum_max_threshold` caps the fixed dead-tuple trigger.
+`VACUUM` and `ANALYZE` on a parent now process its inheritance children too. Use `ANALYZE ONLY public.events;` to refresh the partitioned parent's statistics without analyzing each partition.
 
-In PostgreSQL 17, `VACUUM` stopped silently capping its memory at 1 GB when
-`maintenance_work_mem` or `autovacuum_work_mem` is larger, and
-`vacuum_buffer_usage_limit` changed its default to 2 MB.
+## Vacuum, repacking, and I/O controls
 
-## Load imperfect input deliberately
+### Autovacuum worker slots
 
-### PostgreSQL 17 controls
+Source batch: `18.0`.
 
-`COPY FROM` accepts `ON_ERROR ignore` instead of the default `stop`.
-`LOG_VERBOSITY` controls rejected-row reporting,
-`pg_stat_progress_copy.tuples_skipped` reports the skipped count, and
-`FORCE_NULL *` or `FORCE_NOT_NULL *` applies its CSV conversion rule to every
-column:
+`autovacuum_worker_slots` reserves capacity at server start. Adjust `autovacuum_max_workers` at runtime up to that slot count. Use `autovacuum_vacuum_max_threshold` to cap the dead-tuple threshold calculated for large tables.
 
-```sql
-COPY staging_orders FROM '/imports/orders.csv'
-WITH (
-  FORMAT csv,
-  HEADER,
-  ON_ERROR ignore,
-  LOG_VERBOSITY verbose,
-  FORCE_NULL *
-);
-```
+### Parallel autovacuum and prioritization
 
-### PostgreSQL 18 controls
+Source batch: `2026-11-postgresql-release-notes`.
 
-Add `REJECT_LIMIT` to bound discarded rows and use `LOG_VERBOSITY silent` when
-rejection messages are unwanted:
+Use `autovacuum_max_parallel_workers` to control parallel index vacuuming by autovacuum. Autovacuum now scores tables to determine their priority.
 
-```sql
-COPY staging_orders FROM '/imports/orders.csv'
-WITH (FORMAT csv, ON_ERROR ignore, REJECT_LIMIT 100, LOG_VERBOSITY silent);
-```
+### Parallel vacuum cost limit
 
-`COPY TO` accepts populated materialized views. `COPY FREEZE` rejects foreign
-tables instead of silently ignoring `FREEZE`.
+Source batch: `2026-11-postgresql-release-notes`.
 
-### Treat CSV end markers according to the data source
+The leader and workers in a parallel `VACUUM` now share `vacuum_cost_limit` when cost-based delay is enabled. Tune the limit for the operation as a whole.
 
-PostgreSQL 18 server-side `COPY FROM` treats `\.` as CSV data rather than EOF.
-psql still recognizes an otherwise empty `\.` line as the end of CSV supplied
-through `STDIN`. Older psql clients can therefore mishandle `\copy` against an
-18 server.
+### Concurrent table repacking
 
-## Build incremental physical backups
+Source batch: `2026-11-postgresql-release-notes`.
 
-PostgreSQL 17 incremental backups depend on WAL summaries:
+PostgreSQL 19's `REPACK` reorganizes a table and reclaims disk space. Use `REPACK (CONCURRENTLY) public.events;` to keep the table available for reads and writes during the repack.
 
-```conf
-summarize_wal = on
-```
+### Asynchronous I/O controls
 
-```sh
-pg_basebackup -D /backup/inc \
-  --incremental=/backup/full/backup_manifest
-pg_combinebackup /backup/full /backup/inc -o /backup/combined
-```
+Source batch: `18.0`.
 
-Set `wal_summary_keep_time` long enough for the backup cadence.
-`pg_available_wal_summaries()`, `pg_wal_summary_contents()`, and
-`pg_get_wal_summarizer_state()` expose summary availability, contents, and
-summarizer state. `pg_combinebackup` combines the full backup and incrementals
-into a synthetic full.
+`io_combine_limit` sets the I/O combine limit and `io_max_combine_limit` caps it. Both `effective_io_concurrency` and `maintenance_io_concurrency` now default to `16` and accept positive values on systems without `fadvise()`. Inspect outstanding asynchronous I/O in `pg_aios`.
 
-PostgreSQL 18 adds `pg_combinebackup --link` to hard-link eligible files, and
-`pg_verifybackup` accepts tar backups.
+### I/O worker configuration
 
-## Use current initialization and maintenance utilities
+Source batch: `2026-11-postgresql-release-notes`.
 
-PostgreSQL 17 utilities share `--sync-method` across `initdb`,
-`pg_basebackup`, `pg_checksums`, `pg_dump`, `pg_rewind`, and `pg_upgrade`.
-`reindexdb`, `vacuumdb`, and `clusterdb` can combine object patterns with
-`--all` to process matches across databases.
+Remove `io_workers` from configurations carried forward to PostgreSQL 19. Four settings replace it as part of automatic I/O worker scaling. [I/O worker settings](https://www.postgresql.org/docs/19/release-19.html#RELEASE-19-PERFORMANCE)
 
-PostgreSQL 18 adds:
+### Relation file extension
 
-- `initdb --no-sync-data-files`, which skips heap/index syncing without
-  disabling every sync as `--no-sync` does.
-- `vacuumdb --missing-stats-only`, which fills only absent statistics, requires
-  an analyze mode, and must run as superuser.
-- `pg_resetwal --char-signedness`, which changes the recorded default
-  signedness.
+Source batch: `17.0`.
 
-## Filter and control dump/restore
+From 17.8, set `file_extend_method = write_zeros` to extend relation files by writing zeroes, which preserves Btrfs compression and works around spurious `ENOSPC` from `posix_fallocate()` on older XFS kernels.
 
-PostgreSQL 17 `pg_dump`, `pg_dumpall`, and `pg_restore` accept object
-include/exclude rules through `--filter`. `pg_dump` adds
-`--exclude-extension`, and `pg_restore --transaction-size` groups objects into
-bounded transactions.
+## COPY input and filters
 
-PostgreSQL 18 `pg_dump --statistics` includes optimizer statistics. Dump and
-restore tools add `--statistics-only`, `--no-statistics`, `--no-data`, and
-`--no-schema`; `--sequence-data` retains otherwise excluded sequence state.
-`--no-policies` omits row-level-security policy processing for migration into
-a differently governed system.
+### CSV end markers
 
-Patched PostgreSQL 17 dump scripts use psql's `\restrict` mode so text emitted
-by the source server cannot inject later meta-commands during restore.
+Source batch: `18.0`.
 
-## Select file operations for the environment
+Server-side `COPY FROM` treats `\.` in a CSV file as data. In psql scripts that feed CSV to `COPY FROM STDIN`, a line containing only `\.` still ends the input. Check `\copy` scripts that run with an older psql client against an 18 server.
 
-On updated 17.x servers, `file_extend_method = write_zeros` avoids
-`posix_fallocate()` where that call disables BTRFS compression or produces
-spurious XFS `ENOSPC` failures:
+### System columns in COPY filters
 
-```conf
-file_extend_method = write_zeros
-```
+Source batch: `2026-11-postgresql-release-notes`.
 
-In PostgreSQL 18, `file_copy_method` chooses copying versus cloning for
-`CREATE DATABASE ... STRATEGY=FILE_COPY` and
-`ALTER DATABASE ... SET TABLESPACE`.
+`COPY FROM ... WHERE` now rejects references to system columns. Rewrite affected filters to use ordinary columns.
+
+## Dump selection, restore restrictions, and escaping
+
+### Dump and restore filter files
+
+Source batch: `17.0`.
+
+`pg_dump`, `pg_dumpall`, and `pg_restore` take `--filter=FILE` for file-based object selection. For example, put `include table public.orders` in `dump.filter` and run `pg_dump --filter=dump.filter shop`.
+
+### Restricted psql restores
+
+Source batch: `17.0`.
+
+From 17.6, plain dump scripts can use `\restrict` to disable psql meta-commands while processing data from the source server. Restore these scripts with a psql client that supports `\restrict`.
+
+### String escaping in dumps
+
+Source batch: `2026-11-postgresql-release-notes`.
+
+The server fixes `standard_conforming_strings` at `on` and removes `escape_string_warning`. Regenerate older dumps made with `standard_conforming_strings = off` using version 19 or later of `pg_dump` or `pg_dumpall`, or create the dumps with the setting enabled.
+
+### Dumping optimizer statistics
+
+Source batch: `18.0`.
+
+Use `pg_dump --statistics appdb` to include optimizer statistics in a regular dump. Use `pg_dump --statistics-only appdb` to dump just the statistics, or `pg_restore --statistics-only app.dump` to select them from an archive that contains them.
+
+## Incremental and combined backups
+
+### WAL summaries for incremental backups
+
+Source batch: `17.0`.
+
+Enable `summarize_wal = on` and use `wal_summary_keep_time` to retain summaries over the LSN range an incremental backup needs. Inspect available ranges with `pg_available_wal_summaries()` and check summarizer progress with `pg_get_wal_summarizer_state()`.
+
+### Hard links in combined backups
+
+Source batch: `18.0`.
+
+`pg_combinebackup --link` can hard-link eligible files from the input backups into the output. Use it when the input and output backups can share files, and use the default mode when they must be usable independently.

@@ -1,26 +1,36 @@
 # Apple Pay JS SDK
 
-## Sandbox environment behavior
+## Button styling under strict CSP
 
-Apple Pay JS 1.3.5 added sandbox environment configuration.
+In SDK 1.3.7, Apple Pay buttons render correctly under a Content Security Policy
+that blocks inline styles.
 
-In sandbox mode:
+## Sandbox capability checks
 
-- The UI shows a “Sandbox Mode” banner.
-- The console reports the environment.
-- `applePayCapabilities` returns
-  `paymentCredentialStatusUnknown` in supported browsers.
+In SDK 1.3.5, in sandbox mode, `applePayCapabilities` returns
+`paymentCredentialStatusUnknown` for supported browsers. The payment UI shows a
+“Sandbox Mode” banner, and the console reports the sandbox state.
 
-The `paymentCredentialStatusUnknown` status must not be treated as proof that
-Apple Pay is unavailable.
+## Cancellation before a scan
 
-## Pinned Apple Pay JS 1.3.8 asset
+In SDK 1.3.1, `ApplePaySession.oncancel` fires when a customer closes the payment
+modal before scanning.
 
-The versioned 1.3.8 SDK has a published CDN URL and Subresource Integrity hash.
-To pin that release with SRI, load it as follows:
+## Payment window domain
+
+In SDK 1.3.4, when Apple Pay launches in a separate window, the visible URL uses
+`pay.apple.com`.
+
+## Pinned SDK script
+
+To pin the SDK to 1.3.8 with Subresource Integrity, use the matching versioned URL
+and SHA-384 hash.
 
 ```html
-<script src="https://applepay.cdn-apple.com/jsapi/v1.3.8/apple-pay-sdk.js"
-        integrity="sha384-u/9mOkmShCO0v+dqCAZFhiutJuORfzvuyM5i+676iy7mLSWS6rlllHrIt15f/mqH"
-        crossorigin="anonymous"></script>
+<script src="https://applepay.cdn-apple.com/jsapi/v1.3.8/apple-pay-sdk.js" integrity="sha384-u/9mOkmShCO0v+dqCAZFhiutJuORfzvuyM5i+676iy7mLSWS6rlllHrIt15f/mqH" crossorigin="anonymous"></script>
 ```
+
+## Merchandising web component
+
+In SDK 1.3.8, use the Apple Pay Merchandising web component to display messaging
+for Apple Pay and installment payment providers on your site.

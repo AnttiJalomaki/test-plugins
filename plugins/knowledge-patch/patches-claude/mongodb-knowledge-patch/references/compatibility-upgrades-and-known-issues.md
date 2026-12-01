@@ -1,57 +1,57 @@
 # Compatibility, upgrades, and known issues
 
-## Linux kernel 6.19 incompatibility
+## Upgrade prerequisites and deployment configuration
 
-MongoDB 8.0 and newer can crash at startup on Linux kernel 6.19 because of the bundled TCMalloc
-version. The incompatibility applies to official packages, package-manager installations, and
-containers. Avoid the combination until using a MongoDB build whose allocator contains the fix.
+### Feature compatibility and downgrades [^8.2]
 
-Do not assume a container insulates `mongod` from this issue: the container uses the host kernel.
+Upgrading from 8.0 to 8.2 requires FCV `8.0`. Downgrades are limited to one release step, and FCV cannot be downgraded to or from a minor release. Community Edition binary downgrades are unsupported, and Enterprise binary downgrades after an FCV change require support assistance.
 
-## Upgrade prerequisites
+### Upgrades with many time series collections [^2026-09-mongodb-release-notes]
 
-Before upgrading an 8.0 deployment to 8.2, verify that its feature compatibility version is
-`8.0`:
+A database with more than 5,000 time series collections can prolong a 9.0 upgrade and cause write latency spikes. Drop unused time series collections before upgrading to reduce the impact.
 
-```javascript
-db.adminCommand({ getParameter: 1, featureCompatibilityVersion: 1 })
-```
+### Config server connection pool during upgrade [^2026-09-mongodb-release-notes]
 
-Do not begin the binary upgrade until the returned FCV is correct.
+Before upgrading a sharded cluster with dedicated config servers to an affected 9.0 release, set `ShardingTaskExecutorPoolMinSizeForConfigServers` to `1` if `ShardingTaskExecutorPoolMinSize` exceeds `1`. For embedded config servers, obtain deployment-specific configuration guidance from support.
 
-## Downgrade constraints
+## Index compatibility
 
-- The supported downgrade path from 8.2 is a single-version downgrade to 8.0.
-- Community Edition does not support binary downgrades.
-- FCV cannot be downgraded to or from a minor release.
-- For Enterprise Edition, changing FCV before a binary downgrade makes support assistance
-  necessary.
+### GeoJSON precedence in indexes [^8.2]
 
-Plan rollback around these constraints; a binary swap alone is not a valid generic rollback
-procedure.
+When geospatial index generation encounters both GeoJSON and legacy numeric coordinates, it uses GeoJSON. Rebuild affected indexes if your queries rely on legacy coordinates that appeared first.
 
-## Patch-level known issues
+### Simple collation in index listings [^2026-09-mongodb-release-notes]
 
-### `mongocryptd` 8.2.0 on Windows
+At FCV 9.0, `listIndexes` reports `collation: { locale: "simple" }` for simple-collation indexes, which can cause Mongoose `syncIndexes()` to rebuild unchanged indexes. Upgrade Mongoose to 9.10.4 or 8.24.5 on the corresponding release line, or replace startup `syncIndexes()` calls with `createIndexes()` and run index synchronization as an explicit deployment step.
 
-The 8.2.0 process does not start with `--logpath NUL`. The .NET/C# driver's default
-`mongocryptd` launch uses that path and is affected as well. Choose one of these workarounds:
+## Startup and distribution compatibility
 
-- set a non-NUL log path;
-- use the Automatic Encryption Shared Library instead of `mongocryptd`; or
-- run 8.2.1 or newer.
+### Windows startup with `--logpath NUL` [^8.2]
 
-### `mongocryptd` 8.2.4 and 8.2.5 message size
+In 8.2.0, `mongocryptd`, `mongod`, and `mongos` fail to start on Windows with `--logpath NUL`. If the .NET/C# driver launches `mongocryptd` with its default arguments, configure a file path for the log or switch to the Automatic Encryption Shared Library.
 
-These releases limit `mongocryptd` messages to 16 KiB. Skip both releases or use the Automatic
-Encryption Shared Library for encrypted commands that can exceed the limit.
+### Linux kernel 6.19 startup compatibility [^8.2]
 
-### 8.2.0 spilling crash
+8.2 binaries can crash at startup on Linux kernel 6.19 due to a TCMalloc incompatibility. The issue also affects container deployments on that kernel.
 
-MongoDB 8.2.0 can crash when more than 1000 memory-intensive queries are actively spilling.
-Increasing `spillWiredTigerSessionMax` is the documented mitigation.
+### Cross-compiled archive directory names [^2026-11-mongodb-release-notes]
 
-### Trim character-set limit
+In 9.0.8, directory names in cross-compiled archives use the target architecture. Scripts that construct paths into these archives should use the target architecture when building those paths.
 
-Starting in 8.2.8, the `chars` string passed to `$trim`, `$ltrim`, or `$rtrim` is limited to
-4096 characters. Applications that construct the value dynamically should validate its length.
+## Encryption and replication failures
+
+### `mongocryptd` message size in 8.2.4 and 8.2.5 [^8.2]
+
+These versions cap `mongocryptd` messages at 16 KiB, which can break larger commands using automatic Client-Side Field Level Encryption or Queryable Encryption. Skip those versions for `mongocryptd` or use the `crypt_shared` library.
+
+### Shard step-up hang during migration recovery [^2026-09-mongodb-release-notes]
+
+In 9.0.0 through 9.0.2, an interrupted chunk operation can block recovery during shard step-up and make the shard unavailable for primary reads and writes. Restart the hung node to let another member become primary, and upgrade to 9.0.4 for the fix.
+
+### File-copy initial sync crash loop [^2026-09-mongodb-release-notes]
+
+On affected 9.0 versions, an unclean shutdown followed by file-copy initial sync can put a node in a crash loop. On a self-managed deployment, restart the affected node with `initialSyncMethod` set to `logical` to complete initial sync.
+
+[^8.2]: Source batch: `8.2`.
+[^2026-09-mongodb-release-notes]: Source batch: `2026-09-mongodb-release-notes`.
+[^2026-11-mongodb-release-notes]: Source batch: `2026-11-mongodb-release-notes`.

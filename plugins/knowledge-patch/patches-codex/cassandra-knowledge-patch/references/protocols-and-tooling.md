@@ -1,113 +1,189 @@
 # Protocols and Tooling
 
-Use this reference for native-protocol boundaries, serialization, command-line
-tools, runtime support, build workflows, and `CQLSSTableWriter`.
+## Protocol framing and client responses
 
-## Native protocol and serialization
+### CQL message size limits for multiframe requests
 
-### Enforce multiframe CQL limits (since 5.0.3)
+(5.0.3)
 
-The CQL message-size limit applies to multiframe messages as well as
-single-frame messages. Splitting an oversized message across frames does not
-bypass the configured limit.
+The CQL message size limit applies to the complete message when a client sends it across multiple frames.
 
-### Serialize the full UTF-8 range (since 5.0.3)
+### Native protocol value lengths
 
-`CBUtil` correctly serializes the full UTF-8 range. Applications do not need to
-exclude otherwise valid UTF-8 values to avoid the former serialization error.
+(4.0.21)
 
-### Preserve null tombstones in FQL batches (since 5.0.4)
+The native protocol decoder rejects a value whose declared length exceeds the bytes available to read.
 
-Full Query Logging batch statements support null column-value tombstones.
-Replay or analysis tools must preserve those nulls as deletion semantics rather
-than treating them as missing log data.
+### Stream IDs on overload responses
 
-### Bound native value lengths (since 5.0.9)
+(4.1.12)
 
-`CBUtil` checks a declared value length against the bytes still readable.
-Malformed or truncated values cannot direct a read beyond the available
-payload; custom protocol tooling should enforce the same invariant.
+When the coordinator sheds load, it returns `OverloadedException` with the original request's stream ID so native protocol clients can identify the rejected request.
 
-### Correlate overloaded requests (since 5.0.9)
+### Optional suppression of legacy-protocol exception logging
 
-Load-shedding `OverloadedException` responses carry the originating request
-stream ID. Multiplexed clients should route the error to that request rather
-than whichever request happens to be pending.
+(5.0.4)
 
-## `CQLSSTableWriter`
+Cassandra can suppress exception logging when it encounters an invalid legacy-protocol magic value.
 
-### Observe produced SSTables (since 5.0.3)
+## Command-line tools and diagnostics
 
-`CQLSSTableWriter` can notify a client when it produces an SSTable. Register the
-notification before writing when downstream ingestion or bookkeeping must react
-as each file is emitted.
+### `nodetool import` copy option
 
-### Select the output format (since 5.0.5)
+(4.0.21)
 
-`CQLSSTableWriter` can write BTI or Big-format SSTables. Choose the format for
-the target cluster explicitly instead of assuming a single hard-coded output.
+The short form of `--copy-data` changed from `-p` to `-cd`. Update import commands that use the old short form.
 
-### Serialize date and time vectors (since 5.0.7)
-
-Vectors whose elements are CQL `date` or `time` values serialize correctly in
-`CQLSSTableWriter`. Bulk-generation code can use those vector element types
-without custom byte conversion.
-
-## Command-line behavior
-
-### Initialize tools without DirectIO checks (since 5.0.4)
-
-Cassandra tools skip the DirectIO check during initialization. Tool startup no
-longer depends on whether the server's Direct I/O environment can be validated.
-
-### Avoid incidental environment loading (since 5.0.5)
-
-`nodetool` and other tools do not source `cassandra-env.sh` when it is
-unnecessary. Scripts must supply their own required environment rather than
-depending on unrelated side effects from that file.
-
-### Disable `cqlsh` history when needed (since 5.0.7)
-
-`cqlsh` offers an option to disable command history. Use it for sessions where
-entered statements must not persist locally.
-
-### Use the new import short option (since 5.0.9)
-
-The short form of `nodetool import --copy-data` is `-cd`, replacing the
-conflicting `-p`. Update automation that uses the short form.
-
-```shell
-nodetool import -cd keyspace_name table_name /path/to/sstables
+```sh
+nodetool import -cd mykeyspace mytable /path/to/sstables
 ```
 
-## Runtimes, stress testing, and builds
+### Direct I/O checks during tool startup
 
-### Run the server on Java 17 (since 5.0.5)
+(5.0.4)
 
-The server has full Java 17 support. Runtime selection, images, and CI matrices
-can treat Java 17 as supported rather than experimental or partial.
+Cassandra tools skip the Direct I/O check during initialization.
 
-### Build source distributions (since 5.0.5)
+### Selective tool environment loading
 
-The Ant `artifacts` target builds source distributions, and the native-protocol
-processing script it invokes is executable.
+(5.0.5)
 
-```shell
-ant artifacts
+`nodetool` and other Cassandra tools source `cassandra-env.sh` only when needed. Settings exported by that script apply to invocations that source it.
+
+### Optional `cqlsh` history
+
+(5.0.7)
+
+You can run `cqlsh` with command history disabled.
+
+### Python 3.12 and 3.13 for `cqlsh`
+
+(5.0.9)
+
+You can run `cqlsh` with Python 3.12 or 3.13.
+
+### Direct memory in `nodetool gcstats`
+
+(5.0.7)
+
+The direct-memory statistic in `nodetool gcstats` now reports usage correctly.
+
+## TLS tooling
+
+### TLS 1.3 in cassandra-stress
+
+(5.0.8)
+
+For TLS connections, `cassandra-stress` negotiates the protocol version by default and can use TLS 1.3 when the server supports it.
+
+## Runtime, builds, and dependencies
+
+### Java 17 support
+
+(5.0.5)
+
+Cassandra 5.0.5 fully supports running on Java 17.
+
+### Building artifacts from the source distribution
+
+(5.0.5)
+
+Run `ant artifacts` from the unpacked source distribution. It now ships `doc/scripts/process-native-protocol-specs-in-docker.sh` with execute permission.
+
+### Documentation generation with Python
+
+(5.0.9)
+
+The `gen-doc` documentation generator now uses Python. Go is no longer a build dependency for documentation generation.
+
+### Logging dependencies
+
+(5.0.7)
+
+Cassandra uses Logback 1.5.18 and SLF4J 2.0.17.
+
+### LZ4 dependency
+
+(5.0.7)
+
+Cassandra now uses `lz4-java` from the `at.yawk.lz4` Maven group.
+
+## Packages and release downloads
+
+### Cassandra release maintenance windows
+
+(downloads)
+
+Cassandra 5.0 is maintained until 8.0 ships, 4.1 until 7.0 ships, and 4.0 until 6.0 ships. Security fixes for unmaintained releases are considered case by case. [Archive of unmaintained releases](https://archive.apache.org/dist/cassandra/)
+
+### Debian package repository
+
+(downloads)
+
+Update existing APT entries to `https://debian.cassandra.apache.org`. For Cassandra 5.0, fetch the signing keys and set the `50x` entry in `/etc/apt/sources.list.d/cassandra.sources.list`.
+
+```sh
+sudo install -d /etc/apt/keyrings
+sudo curl -fsSL -o /etc/apt/keyrings/apache-cassandra.asc https://downloads.apache.org/cassandra/KEYS
 ```
 
-### Negotiate TLS in `cassandra-stress` (since 5.0.8)
+```text
+deb [signed-by=/etc/apt/keyrings/apache-cassandra.asc] https://debian.cassandra.apache.org 50x main
+```
 
-`cassandra-stress` supports TLS 1.3 by automatically negotiating the TLS
-version. Do not pin an older protocol merely to compensate for the previous
-client behavior.
+The Debian package normally starts Cassandra automatically on installation.
 
-### Run `cqlsh` on current Python (since 5.0.9)
+### RPM package repository
 
-`cqlsh` supports Python 3.12 and 3.13. Tool images can adopt those runtimes
-without retaining an older Python solely for `cqlsh`.
+(downloads)
 
-### Generate documentation without Go (since 5.0.9)
+Update `/etc/yum.repos.d/cassandra.repo` to use `https://redhat.cassandra.apache.org`. On CentOS 7 and other systems with RPM earlier than 4.14, use `https://redhat.cassandra.apache.org/50x/noboolean/` as the 5.0 base URL.
 
-The `gen-doc` tooling uses Python rather than Go. Documentation build
-environments no longer need a Go installation for this workflow.
+```ini
+[cassandra]
+name=Apache Cassandra
+baseurl=https://redhat.cassandra.apache.org/50x/
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=https://downloads.apache.org/cassandra/KEYS
+```
+
+Start Cassandra manually after RPM installation with `sudo service cassandra start`.
+
+### Cassandra 5.0.9 binary tarball
+
+(5.0.9-update-2)
+
+Apache lists its CDN as the primary download for `apache-cassandra-5.0.9-bin.tar.gz` and its main distribution site as the fallback. [Primary download](https://dlcdn.apache.org/cassandra/5.0.9/apache-cassandra-5.0.9-bin.tar.gz) · [Backup download](https://downloads.apache.org/cassandra/5.0.9/apache-cassandra-5.0.9-bin.tar.gz)
+
+## Drivers and companion artifacts
+
+### Java driver Maven coordinates
+
+(5.0.5)
+
+The Java driver dependency moves from `com.datastax.cassandra:cassandra-driver-core:3.11.5` to `org.apache.cassandra:cassandra-driver-core:3.12.1`.
+
+### Cassandra Java driver 4.x
+
+(downloads)
+
+The 4.19.3 Java driver is available as `org.apache.cassandra:java-driver-core:4.19.3`. [Maven Central](https://central.sonatype.com/artifact/org.apache.cassandra/java-driver-core)
+
+### Apache GoCQL 2.x distribution
+
+(downloads)
+
+Apache releases GoCQL 2.x from the `apache/cassandra-gocql-driver` repository and publishes a signed source tarball. [2.1.2 source tarball](https://www.apache.org/dyn/closer.lua/cassandra/cassandra-gocql-driver/2.1.2/apache-cassandra-gocql-driver-2.1.2.tar.gz) · [Repository](https://github.com/apache/cassandra-gocql-driver)
+
+### Cassandra Sidecar distribution
+
+(downloads)
+
+Cassandra Sidecar 0.3.0 has a standalone release tarball, and Sidecar artifacts are available under `org.apache.cassandra` on Maven Central. [Release tarball](https://downloads.apache.org/cassandra/cassandra-sidecar/0.3.0/apache-cassandra-sidecar-0.3.0.tar.gz)
+
+### Cassandra Analytics distribution
+
+(downloads)
+
+Cassandra Analytics 0.3.0 has a separate release tarball, and Analytics artifacts are available under `org.apache.cassandra` on Maven Central. [Release tarball](https://downloads.apache.org/cassandra/cassandra-analytics/0.3.0/apache-cassandra-analytics-0.3.0.tar.gz)

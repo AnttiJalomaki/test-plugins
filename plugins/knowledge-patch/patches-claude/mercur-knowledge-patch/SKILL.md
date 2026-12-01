@@ -10,78 +10,114 @@ metadata:
 
 # Mercur Knowledge Patch
 
-Use this skill when building, extending, or upgrading a Mercur marketplace.
-First identify whether the project follows the 1.x application model or the
-2.0 core-plugin-and-block model, because extension ownership, setup, and client
-integration differ substantially.
+Use this skill when building or upgrading Mercur marketplaces, integrating their
+APIs, extending Admin or Vendor panels, or configuring checkout and payouts.
+The references contain the detailed guidance and version-specific behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Architecture and setup](references/architecture-and-setup.md) | Medusa baseline, release maturity, 2.0 plugin-and-block architecture, project-local conventions, runtime requirements |
-| [Blocks and CLI](references/blocks-and-cli.md) | Official blocks, installation scope, CLI lifecycle, commands, project templates |
-| [Dashboards and typed client](references/dashboards-and-client.md) | Admin and Vendor extensions, dashboard SDK, shared UI primitives, generated route client |
-| [Sellers, catalog, and inventory](references/sellers-catalog-and-inventory.md) | Seller access and administration, catalog governance, merchandising, inventory ownership |
-| [Orders, commissions, and returns](references/orders-commissions-and-returns.md) | Multi-vendor orders, shipping behavior, commissions, payouts, fulfillment, reviews, returns |
-| [Search and engagement](references/search-and-engagement.md) | Algolia updates, wishlists, reviews, email, chat, notification feeds |
+| [Architecture and Setup](references/architecture-and-setup.md) | Runtime, migrations, core plugin, scaffolding, storefront, telemetry |
+| [Blocks and CLI](references/blocks-and-cli.md) | Official blocks, registry commands, templates, local guides |
+| [Dashboards and Typed Client](references/dashboards-and-client.md) | Authentication, typed client, routing, layouts, forms, widgets |
+| [Orders, Commissions, and Returns](references/orders-commissions-and-returns.md) | Payout migration, settlements, split payments, checkout, shipping, returns |
+| [Search and Engagement](references/search-and-engagement.md) | Index migration, filters, caching, Algolia, promotions, reviews, messaging |
+| [Sellers, Catalog, and Inventory](references/sellers-catalog-and-inventory.md) | Seller access, onboarding, regions, approvals, offers, inventory, events |
 
-## Breaking and upgrade-sensitive changes
+## Upgrade changes
 
-### Choose the correct architecture
+### Runtime, validation, and migrations
 
-Mercur 2.0 replaces the 1.x monolith and fork-based customization model with
-`@mercurjs/core-plugin` plus application-owned blocks. A block may span
-modules, module links, workflows, API routes, and Admin or Vendor extensions.
-Cart, order, pricing, and vendor workflows can be extended, replaced, or
-hooked instead of rebuilt.
+Mercur v2.4.0 uses Medusa 2.22.0 and requires Node 22.22+. The release recommends
+Node 24.22.1+ or 22.23.4+ for the October security updates. Run the migrations for
+payout tables, seller region links, order-group metadata, and nullable seller
+lead times. Mercur v2.4.1 uses Medusa 2.22.3: `BigNumber` and `MathBN` throw on
+invalid input, and malformed `bodyParser.sizeLimit` throws when the route is hit.
 
-Treat optional block source as project-owned and editable. The core plugin
-provides the marketplace baseline and core Medusa integrations; optional
-features come from registries.
+For the Zod 4 upgrade, change single-argument `z.record(value)` calls in custom
+validators to supply key and value schemas, such as `z.record(z.string(), z.number())`.
 
-Read [Architecture and setup](references/architecture-and-setup.md) and
-[Blocks and CLI](references/blocks-and-cli.md) before changing project
-structure or installing optional features.
+For v2.4.1, run `medusa db:migrate` to create and backfill the writable
+`offer_seller` and `offer_product` links and hash existing member invites. Then
+trigger `POST /admin/index/sync` to ingest existing sellers and offers.
 
-### Revalidate 1.0 order and country integrations
+### Stripe connector and payout API migration
 
-The order format changed in 1.0. Integrations consuming order data must not
-assume that the 0.9 representation remains compatible.
+Replace `@mercurjs/payout-stripe-connect` with `@mercurjs/stripe-connector-plugin`.
+Configure the payout module with
+`@mercurjs/stripe-connector-plugin/providers/payout-stripe-connect`.
+If using the plugin's payment provider, add `pp_stripe-connector_<id>` to regions.
 
-The supported-country set also changed in 1.0. Revalidate country-dependent
-marketplace configuration during an upgrade.
+Use `createOrderPayoutsWorkflow` in place of `createPayoutWorkflow`. In custom
+`IPayoutProvider` implementations, rename `createPayoutAccount` to
+`createAccount` and implement the now-required `retrieveAccount` and `reversePayout`.
 
-### Account for automatic order completion
+Core uses one provider per marketplace, one payout per seller order, and one
+reversal per subsequent refund. A connector or project integration schedules
+payout runs, which reevaluate `on_hold` orders. The migration changes existing
+`PayoutStatus.CANCELED` rows to `PayoutStatus.ABORTED`.
 
-Creating shipping marks an order as completed. Code reacting to order status
-must account for that automatic transition.
+### Panel authentication and removed UI exports
 
-### Regenerate client routes
+Admin and Vendor use bearer tokens and keep independent logins on a shared API
+host. Users must sign in again after upgrading. In custom page clients, remove
+cookie-session `credentials: 'include'` and use `getAuthHeaders()` from
+`@mercurjs/admin` or `@mercurjs/vendor` as request headers.
 
-`@mercurjs/client` shares route specifications between server and client.
-Run `mercurjs codegen` after changing API routes so the generated route tree
-tracks those changes.
+Replace the removed `Notifications` export with a widget in `topbar.after` if a
+panel needs a notifications bell. Both panels expose `topbar.before` and
+`topbar.after`; the built-in Cmd/Ctrl+N shortcut is removed.
 
-## 2.0 project quick reference
+### Shipping and storefront API changes
 
-### Create and run a project
+The operator manages shipping profiles; vendors can read and select them.
+Vendor `POST` and `DELETE` on `/vendor/shipping-profiles`, the `seller_id` filter
+on `GET /admin/shipping-profiles`, and `shipping-profile-seller-link` are removed.
 
-Mercur 2.0 requires Node.js 20 or newer, PostgreSQL, Redis, and Git. Its
-monorepo uses Bun.
+`POST /store/carts/:id/line-items` returns `400` when requests include `unit_price`
+or `compare_at_unit_price`. Remove both: Mercur derives line prices from offers.
+`GET /store/order-groups` returns `400` for explicit
+`orders.items.variant.product` requests; use `orders.items.product_handle` and
+`orders.items.product_title`. The default field selection is accepted.
 
-```bash
-bunx @mercurjs/cli create my-marketplace
+### Seller lifecycle and region access
+
+Use lifecycle endpoints for `status` and `status_reason`, removed from
+`POST /admin/sellers/:id`. Editing `is_premium` requires `sellers.premium:edit`.
+Suspended or terminated sellers can access only `GET /vendor/sellers/me` in the
+Vendor API. Enable seller roles and permissions explicitly when used:
+
+```ts
+withMercur({ featureFlags: { rbac: true } })
 ```
 
-After creation, `npm run dev` starts the backend at
-`http://localhost:9000`, Admin at `/dashboard`, and Vendor at `/seller`.
+Set the default region for new sellers under Settings → Store. Assign existing
+sellers from the seller page or `POST /admin/sellers/:id/regions` with
+`{ "add": ["reg_…"] }`. Vendor region lists contain assigned regions only;
+unassigned region details return `404`, and setting offer or shipping prices
+there returns `400`.
 
-### Work with registry blocks
+### Product changes and offer eligibility
 
-The official block names are `reviews`, `product-import-export`,
-`team-management`, `wishlist`, `vendor-notifications`, `algolia`, `requests`,
-and `vendor-chat`.
+`DELETE /admin/products/:id` uses the product change pipeline and returns an
+error while a change is pending. Deletion soft-deletes seller offers.
+With `product_request` enabled, Products → Inbox lists new proposals and pending
+edits or deletions. Edits to draft and proposed products apply immediately.
+
+`createOffersWorkflow` rejects products restricted to other sellers and products
+rejected by the operator. Products without a seller link remain open to all
+sellers. A published, allowlisted product restricted to other stores is hidden
+from its creator once the restriction applies.
+
+## Common development tasks
+
+### Core, blocks, and CLI
+
+`@mercurjs/core-plugin` supplies Custom Fields and cart, order, pricing, and vendor
+workflows that projects can extend, hook into, or replace. Registry blocks copy
+source into the project, including modules, links, workflows, API routes, and UI
+extensions. CLI operations include:
 
 ```bash
 mercurjs init
@@ -90,83 +126,97 @@ mercurjs view reviews
 mercurjs add reviews wishlist vendor-chat
 mercurjs diff reviews
 mercurjs codegen
-mercurjs build
 ```
 
-See [Blocks and CLI](references/blocks-and-cli.md) for command roles and the
-available project templates.
+Templates include `.ai/skills/migration-guide` for 1.x to 2.0 migration procedures.
+See [Blocks and CLI](references/blocks-and-cli.md) for registry IDs and other guides.
 
-### Configure dashboard extensions
+### Route-generated client
 
-Admin and Vendor use the same `@mercurjs/dashboard-sdk` Vite plugin.
+`@mercurjs/client` exports `createClient` and `InferClientOutput`. Types generated
+by `mercurjs codegen` type inputs and outputs. Dynamic path parameters use `$param`
+segments and are passed in the argument object:
 
-```typescript
-import { dashboardPlugin } from "@mercurjs/dashboard-sdk";
-
-export default {
-  plugins: [react(), dashboardPlugin()],
-};
+```ts
+// sdk is the project's initialized client.
+const products = await sdk.admin.products.query({ limit: 10 })
+const product = await sdk.admin.products.$id.query({ $id: "prod_123" })
+await sdk.admin.products.$id.delete({ $id: "prod_123" })
 ```
 
-The plugin derives file-based routes, generates virtual modules, supports hot
-reloading, and loads Medusa plugin UI extensions automatically. Read
-[Dashboards and typed client](references/dashboards-and-client.md) for the
-route mapping and generated-module details.
+Use `.mutate()` for a route's typed mutation input. `ClientError` exposes the API
+error `code` so storefronts can branch when handling API refusals.
 
-### Call generated routes
+### Split checkout, payments, and settlements
 
-Collection routes expose methods such as `query` and `mutate`. Dynamic
-segments become `$` properties and parameter keys.
+Cart payment capture gives each seller order a payment collection and captured
+payment for its share of the same charge, for captures starting in v2.3.6. Use
+standard Medusa refund and cancellation routes or workflows; refunds are capped
+at the order's share. Cancellation before capture preserves the authorization
+for the cart's other orders.
 
-```typescript
-const products = await sdk.admin.products.query({ limit: 10 });
-const product = await sdk.admin.products.$id.query({ $id: "prod_123" });
-await sdk.admin.products.mutate({ title: "New Product" });
-await sdk.admin.products.$id.delete({ $id: "prod_123" });
+In v2.4.1, checkout retries reuse an order group left by a crash. Failed
+completion cancels or refunds payment, including payments captured by webhook.
+`setOrderStatus` on `completeCartWithSplitOrdersWorkflow` sets initial seller-order
+status. Both panels lock fulfillment, editing, returns, exchanges, claims,
+captures, and refunds for `requires_action` orders and provide a status filter.
+
+The Stripe connector supplies scheduled jobs and nets payouts, reversals, and
+operator adjustments in settlements per seller and currency. See
+[Orders, Commissions, and Returns](references/orders-commissions-and-returns.md)
+for commission providers, payout state, credits, and payment hooks.
+
+### Offer pricing, availability, and lead times
+
+Offer prices must exceed zero and accept a decimal comma. The Create offers form
+skips variants without a price. `GET /store/offers` subtracts reserved stock from
+availability. Add-to-cart checks combined demand per inventory item; v2.4.1
+rejects adding a second offer for a variant already in the cart.
+
+`effective_leadtime_to_ship` uses the offer value, then seller store value, then
+the marketplace default in Settings → Marketplace. New sellers have
+`default_leadtime_to_ship: null`; existing sellers inherit the marketplace default
+by clearing their value. Restore explicit values of `2` cleared by the v2.3.9
+canary migration.
+
+### Dashboard extensions
+
+Both panels use the Vite plugin from `@mercurjs/dashboard-sdk`.
+`src/pages/users/[id]/page.tsx` registers `/users/:id`. Plugins, the Medusa project,
+and the host app can contribute routes, widgets, `layouts/`, `_layouts.ts`, and
+`_navigation.ts`, with later layers taking precedence in that order.
+
+Use custom-fields `list` and `forms` to hide, replace, or add columns and fields
+on embedded tables, spreadsheet grids, and built-in forms. The seller `onboarding`
+form zone can add, remove, reorder, or make step tabs optional. Use `RichTextEditor`
+and `RichText` from `@mercurjs/dashboard-shared` for product descriptions.
+
+### Indexing, caching, and storefront prices
+
+Product lists in Admin, Vendor, and Store, and the Store offer list, use the
+Medusa index for cross-module filters. Indexed Admin and Vendor product lists
+return an exact `count`.
+
+In v2.4.1, `withMercur` enables the Medusa Caching Module. Product-list TTLs are
+300 seconds for Store and 60 for Admin and Vendor. The default store is in-memory
+per instance; `projectConfig.redisUrl` enables shared Redis caching. Disable with:
+
+```ts
+withMercur({ featureFlags: { caching: false } })
 ```
 
-### Select a payout provider
+The Next 16 storefront uses Cache Components and fetches catalog prices
+anonymously, so customer-group prices appear only in the cart. Set
+`NEXT_PUBLIC_BASE_URL` for canonical and structured-data URLs.
 
-`@mercurjs/payout-stripe-connect` is the bundled Stripe Connect provider, not
-a fixed payment implementation. It can be replaced with another payout
-provider and covers seller onboarding, order-to-payout processing, payout
-webhooks, KYC/KYB data, and idempotent processing.
+### Telemetry controls
 
-## Marketplace behavior quick reference
+The server sends a startup event and daily heartbeat by default; the CLI reports
+command and flag names, exit code, and duration, with values limited to boolean
+or fixed-choice flags. Telemetry is disabled in CI, with `NODE_ENV=test`, and in
+worker processes. `MERCUR_TELEMETRY_DEBUG=true` prints payloads instead of sending.
+Opt out with `MERCUR_DISABLE_TELEMETRY`, `DO_NOT_TRACK`, or:
 
-### Preserve seller boundaries
-
-- Seller-created promotions can select only that seller's products.
-- Seller return flows expose seller-specific return shipping options.
-- Admin notifications are excluded from the seller notification feed.
-- If a seller has no email address, the member email is used instead.
-- Sellers own stock locations, and inventory items can be linked to sellers.
-
-Read [Sellers, catalog, and inventory](references/sellers-catalog-and-inventory.md)
-for onboarding, administration, catalog, approval, and inventory details.
-
-### Enforce single-instance customer actions
-
-Mercur permits one review per order and prevents duplicate return requests for
-an order.
-
-### Keep linked and indexed data current
-
-Deleted linked entities are filtered out. Inventory-item modifications trigger
-an Algolia update, allowing indexed product availability to follow inventory
-changes without a separate product edit.
-
-### Handle commissions and payouts
-
-Marketplace commissions are built in, may be zero percent, and are included
-in order payouts. Mercur also provides commission administration and payout
-reversal creation. See
-[Orders, commissions, and returns](references/orders-commissions-and-returns.md)
-for the complete order, shipping, commission, payout, and return behavior.
-
-## Known maturity limits
-
-The first marketplace release was still under heavy testing. Its stated limits
-include multi-vendor order edge cases, commission calculations for some
-currencies, and incomplete API input validation. Preserve that qualification
-when reasoning about behavior originating in that release.
+```ts
+withMercur({ projectConfig: { mercur: { telemetry: false } } })
+```

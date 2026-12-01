@@ -1,120 +1,73 @@
 # Repair, Topology, and Coordination
 
-## Gossip and endpoint state
+## Automated repair scheduling and reporting
 
-### Restart-safe gossip state
+### Built-in automated repair (5.0.8)
 
-Delayed gossip shutdown messages do not overwrite a restarted node's fresh
-startup state (since 5.0.3), preventing a restarted node from remaining falsely
-marked down.
+Cassandra 5.0.8 backports CEP-37, which lets Cassandra schedule repairs itself.
 
-### Token metadata consistency check
+### AutoRepair during major-version upgrades (5.0.8)
 
-`nodetool checktokenmetadata` checks whether `TokenMetadata` is synchronized
-with gossip endpoint state (since 5.0.3):
+The AutoRepair scheduler stops when it detects two Cassandra major versions in the cluster.
 
-```shell
-nodetool checktokenmetadata
-```
+### Disk protection for automated full repair (5.0.8)
 
-### Endpoint state for non-normal nodes
+Full repairs scheduled by AutoRepair respect disk protection.
 
-Gossip-only and bootstrapping nodes receive DC, rack, and host-ID endpoint
-state (since 5.0.3).
+### Minimum AutoRepair task duration (5.0.8)
 
-### Gossip convergence during multi-field updates
+The AutoRepair scheduler supports a configurable minimum repair task duration.
 
-Gossip converges when multiple fields in an endpoint state are updated
-concurrently (since 5.0.5).
+### Previewing repaired data with AutoRepair (5.0.8)
 
-## Hints and batchlog placement
+The `preview_repaired` AutoRepair type checks repaired data for inconsistencies without repairing it.
 
-### Hint expiry origin
+### Planned and actual AutoRepair work (5.0.8)
 
-Hint expiry calculates TTL from the request start time rather than the timeout
-time (since 5.0.3).
+AutoRepair reports both expected and actual repair bytes and keyspaces, so operators can compare what was scheduled with what ran.
 
-### Hint delivery during schema mismatch
+### Parallel AutoRepair (5.0.9)
 
-Hints may be delivered while schemas mismatch (since 5.0.3); a mismatch no
-longer categorically blocks delivery.
+AutoRepair can run with `parallel_repair_count` greater than `1` without triggering an assertion when checking whether a replica already has a repair in progress.
 
-### Configurable batchlog endpoint strategies
+## Long-running repair and hint delivery
 
-Batchlog endpoint selection supports `random_remote`, `prefer_local`,
-`dynamic_remote`, and `dynamic` (since 5.0.3):
+### Long-running repairs (5.0.4)
 
-```yaml
-batchlog_endpoint_strategy: dynamic_remote
-```
+Long-running repairs can continue past the point where earlier versions failed them automatically.
 
-## Paxos and replica coordination
+### Hint expiry timing (5.0.3)
 
-### Mixed-version Paxos stability
+A hint's TTL starts when the original request begins. Time spent waiting for the request to time out counts toward that TTL.
 
-Mixed-version Paxos operation does not hang on TTL commits or enter an infinite
-loop (since 5.0.4).
+### Hint delivery during schema mismatch (5.0.3)
 
-### Parallel transfer limits
+Cassandra can deliver hints while the sender's and recipient's schemas differ.
 
-`MAX_PARALLEL_TRANSFERS` is honored correctly (since 5.0.5).
+## Topology, failure detection, and streaming
 
-### Deterministic TTL updates
+### Token metadata consistency check (5.0.3)
 
-Updating a column with a new TTL but the same expiration time is deterministic
-(since 5.0.5), avoiding replica repair mismatches.
+Run `nodetool checktokenmetadata` to check whether the node's token metadata is in sync with its gossip endpoint state.
 
-### Documented Paxos v2 configuration
+### Default maximum interval for the failure detector (5.0.7)
 
-The shipped `cassandra.yaml` includes the Paxos v2 option and its configuration
-information (since 5.0.9), making the choice visible in the standard template.
+Cassandra corrects the calculation of the failure detector’s default maximum interval.
 
-## Repair behavior
+### Zero-copy streaming for legacy SSTables (5.0.7)
 
-### Long-running repairs
+Cassandra automatically falls back to regular streaming for legacy SSTables that use the old Bloom filter format.
 
-Long-running repairs are not automatically failed prematurely (since 5.0.4).
+## Batchlog placement and Paxos
 
-### `StorageService` JMX availability during bootstrap
+### Configurable batchlog endpoint strategies (5.0.3)
 
-The `StorageService` JMX MBean is available during bootstrap (since 5.0.5),
-enabling repair and topology management visibility before normal state.
+The batchlog endpoint selection strategy can be configured as `random_remote`, `prefer_local`, `dynamic_remote`, or `dynamic`.
 
-## AutoRepair scheduler
+### Mixed-mode Paxos commits (5.0.4)
 
-### Built-in automated repair
+Mixed-mode Paxos fixes a hang on commits that use a TTL and a separate infinite loop.
 
-Cassandra includes the CEP-37 in-process automated repair scheduler (since
-5.0.8), so recurring repair orchestration can run inside Cassandra instead of
-requiring an entirely external scheduler.
+### Paxos v2 configuration (4.1.12)
 
-### Minimum AutoRepair task duration
-
-The scheduler has a minimum repair-task-duration setting (since 5.0.8),
-allowing scheduled work to be bounded by a minimum run time.
-
-### `preview_repaired` AutoRepair type
-
-AutoRepair supports `preview_repaired` as a repair type (since 5.0.8).
-
-### Mixed-major-version AutoRepair shutdown
-
-The repair scheduler stops when it detects two major Cassandra versions (since
-5.0.8). Do not assume scheduled repairs continue during a mixed-major rolling
-upgrade.
-
-### Disk protection for full AutoRepair
-
-Full AutoRepair observes disk protection (since 5.0.8), preventing scheduled
-full repair from proceeding without regard to disk-protection conditions.
-
-### AutoRepair progress observability
-
-AutoRepair reports expected versus actual repair bytes and expected versus
-actual keyspaces (since 5.0.8).
-
-### Parallel AutoRepair execution
-
-AutoRepair supports `parallel_repair_count` greater than one without an
-`AssertionError` in `hasReplicaWithOngoingRepair` (since 5.0.9), allowing
-parallel repair configurations to operate as configured.
+The shipped `cassandra.yaml` now includes the option and guidance for selecting Paxos v2.

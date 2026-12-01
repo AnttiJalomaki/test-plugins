@@ -1,105 +1,213 @@
 # Notifications, Security, and Packaging
 
-## Renderer privilege boundaries
+## Packaging, ASAR, and updates
 
-### Clipboard migration
+### ANGLE packaging
 
-At 40.0.0, direct use of Electron's `clipboard` API in renderer processes was
-deprecated. Move privileged operations to a preload and expose only what the page
-needs:
+*Attribution: `breaking-changes-part-001`.*
 
-```js
-const { clipboard, contextBridge } = require('electron');
+Electron 44 statically links ANGLE on all platforms. Remove references to the separate `libEGL` and `libGLESv2` libraries (`.so`, `.dylib`, or `.dll`) from packaging scripts and any steps that used to swap in a different ANGLE build.
 
-contextBridge.exposeInMainWorld('clipboardAPI', {
-  readText: () => clipboard.readText(),
-});
-```
+### Electron Packager ASAR default
 
-The forward `breaking-changes` guidance says Electron 44 no longer exposes the
-Electron `clipboard` module to renderers. Prefer `navigator.clipboard` for
-ordinary access, or the narrow preload bridge for advanced operations.
+*Electron 39.0.0.*
 
-Since 35.0.0, permission handling also covers
-`document.executeCommand('paste')`; account for it in permission handlers.
+Electron Packager v19 creates an ASAR archive by default.
 
-### Disabling macOS geolocation
+### Stable ASAR integrity
 
-Since 41.0.0, disable location services for a macOS application with:
+*Electron 39.0.0.*
 
-```js
-app.commandLine.appendSwitch('disable-geolocation');
-```
+ASAR integrity validation is now stable. When enabled, it checks the packaged `app.asar` against its build-time hash at runtime and terminates the app if the hash is missing or mismatched.
 
-## ASAR integrity
+### macOS ASAR integrity digest
 
-### Stable integrity enforcement
+*Electron 41.0.0.*
 
-Since 39.0.0, ASAR integrity is stable. When enabled, it verifies packaged
-`app.asar` against its build-time hash and forcefully terminates the application
-if the hash is missing or mismatched. Electron Packager 19 separately enables
-ASAR packaging by default.
-
-### macOS integrity digest
-
-Since 41.0.0, macOS applications can embed a digest of their ASAR Integrity data
-so the integrity metadata itself is validated at launch. With `@electron/asar`
-4.1.0 or later, enable the digest and then re-sign the application:
+If your macOS app uses ASAR integrity, embed a digest so Electron can validate the integrity metadata at launch. Run this with `@electron/asar` 4.1.0 or later, then re-sign the app.
 
 ```bash
 asar integrity-digest on /path/to/YourApp.app
 ```
 
-## Updates and package formats
+### ASAR file descriptors
+
+*Attribution: `2026-10-electron-release-notes-1`.*
+
+In Electron 45, opening a packed file with `fs.open()`, `fs.openSync()`, or `fs.promises.open()` returns an archive-entry descriptor usable by Node's `fs` methods. Raw descriptor consumers such as native add-ons and child-process stdio fail with `EBADF` and need a file outside the archive, while write-mode opens and `fs.fchmod()`, `fs.fchown()`, and `fs.futimes()` fail with `EACCES`.
+
+### ASAR directory and link operations
+
+*Attribution: `2026-10-electron-release-notes-1`.*
+
+Electron 45 supports `fs.opendir()` and `fs.readlink()` inside ASAR archives. `fs.createReadStream()`, `fs.copyFile()`, and `fs.cp()` can read packed files directly.
+
+### Downloads from ASAR archives
+
+*Attribution: `41.10.5-43.4.1`.*
+
+Electron 42.9.2 and 43.4.1 support downloading files stored inside an ASAR archive, including saving a packaged PDF through the built-in viewer.
+
+### Auto-updater feed options
+
+*Attribution: `breaking-changes-part-002`.*
+
+Electron 2.0 deprecates `autoUpdater.setFeedURL(url, headers)`. Pass the feed URL and headers in a single options object.
+
+```js
+autoUpdater.setFeedURL({ url, headers })
+```
 
 ### MSIX auto-updates
 
-`autoUpdater` supports MSIX applications in Electron 39.5.0 and 40.2.0, and in
-the 41.0.0 line. An update server can publish MSIX and Squirrel.Mac updates using
-essentially the same JSON response format.
+*Electron 41.0.0.*
 
-## Safe storage
+`autoUpdater` now supports Windows MSIX packages. An update server can serve MSIX and Squirrel.Mac using essentially the same JSON response format. MSIX support is also available in `39.5.0` and `40.2.0`.
 
-Since 42.0.0, asynchronous `safeStorage` functionality enables several additional
-storage backends. Prefer the asynchronous surface when using those backends.
+### Resumable macOS updates
 
-## macOS notifications
+*Attribution: `2026-10-electron-release-notes-1`.*
 
-### Signing requirement
+In Electron 44.7.0 and 45.0.0, `autoUpdater` streams downloads to disk and resumes interrupted downloads on the next update check. It applies a binary delta when the feed provides one for the currently installed version.
 
-Since 42.0.0, macOS notifications use `UNNotification` instead of deprecated
-`NSUserNotification`. The application must be code-signed for notifications to
-display; an unsigned application's `Notification` emits `failed`.
+## Notifications
 
-### History and grouping
+### macOS notification signing
 
-Also since 42.0.0, `Notification.getHistory()` reads macOS notification history.
-The constructor's `id` and `groupId` options provide custom identity and
-Notification Center grouping.
+*Electron 42.0.0.*
 
-### Removing delivered notifications
+The switch to `UNNotification` requires a code-signed app to display notifications on macOS. A notification from an unsigned app emits `failed` on its `Notification` instance.
 
-Since 43.0.0, macOS `Notification` exposes static `remove()`, `removeAll()`, and
-`removeGroup()` methods for removing one delivered notification, all delivered
-notifications, or a group.
+### macOS notification history and grouping
 
-## Windows notifications
+*Electron 42.0.0.*
 
-### Dismissal reasons and rich actions
+Call `Notification.getHistory()` to retrieve notification history. Pass `id` and `groupId` to the `Notification` constructor to assign a custom identifier and group notifications in Notification Center.
 
-Since Electron 40, including 41.0.0, the Windows `Notification` `closed` event
-includes `reason`, identifying why it was dismissed. Notification actions support
-buttons, select dropdowns, and replies.
+### macOS delivered notification removal
 
-### Identity, grouping, urgency, and cold-start activation
+*Electron 43.0.0.*
 
-Since 42.0.0, Windows notifications accept `id`, `groupId`, `groupTitle`, and
-`urgency`. Use `Notification.handleActivation(callback)` for clicks, replies, and
-action buttons, including activations that cold-start the application.
+On macOS, use `Notification.remove()` to remove one delivered notification from Notification Center, `Notification.removeGroup()` to remove a group, or `Notification.removeAll()` to clear the app's delivered notifications.
 
-## macOS media packaging requirement
+### Windows notification options
 
-Since 39.0.0, desktop audio capture on macOS 14.2 or later requires
-`NSAudioCaptureUsageDescription` in `Info.plist`. Without it, the newer capture
-path can produce silent audio without an error. See the graphics and media
-reference for the temporary feature-disable switch.
+*Electron 42.0.0.*
+
+Set `id`, `groupId`, and `groupTitle` on Windows notifications to identify and group them. The `urgency` option now also applies on Windows and is available in updates to Electron 41.
+
+### Windows notification dismissal reason
+
+*Electron 41.0.0.*
+
+Read the `reason` property on a Windows `Notification` dismissal event to determine why the notification closed. This is also available in Electron 40 updates.
+
+### Windows notification actions
+
+*Electron 41.0.0.*
+
+Windows notifications support buttons, select dropdowns, and replies. These actions are also available in Electron 40 updates.
+
+### Windows notification activation
+
+*Electron 42.0.0.*
+
+Register `Notification.handleActivation(callback)` to receive notification clicks, replies, and action-button activations on Windows, including when a notification launches the app.
+
+### Linux notification actions
+
+*Attribution: `2026-10-electron-release-notes-1`.*
+
+Electron 44.8.0 and 45.0.0 support `Notification` action buttons on Linux. Use the `actions` option and listen for the `action` event.
+
+## Permissions, device access, and secure storage
+
+### Permission checks without a WebContents
+
+*Attribution: `breaking-changes-part-001`.*
+
+Since Electron 13, the first argument to a `session.setPermissionCheckHandler()` callback can be `null`. Use the callback's `requestingOrigin` and, when needed, the `embeddingOrigin` or `securityOrigin` in the details object to make permission decisions.
+
+### Device permission checks
+
+*Attribution: `breaking-changes-part-001`.*
+
+In Electron 20, the `session.setDevicePermissionHandler()` callback receives the requesting `origin` in the details object in place of a `WebFrameMain`. Base device permission decisions on that origin.
+
+### HID and USB subframe permission checks
+
+*Attribution: `2026-09-electron-release-notes`.*
+
+In Electron 42.11.3, 43.7.0, and 44.3.0, `session.setPermissionCheckHandler()` receives the subframe's requesting origin and the owning `WebContents` for `hid` and `usb` checks.
+
+### Programmatic paste permission
+
+*Electron 35.0.0.*
+
+Permission handling now applies to `document.execCommand('paste')`. This is also available in 34.1.0.
+
+### Frame attribution for permission requests
+
+*Attribution: `2026-09-electron-release-notes`.*
+
+Electron 42.11.3, 43.7.0, and 44.3.0 attribute pending `openExternal` requests to the original frame's origin even if the frame has gone away. `pointerLock` and `keyboardLock` report the requesting frame, and `document.execCommand('paste')` requires user activation in the calling frame. A follow-up in 42.11.9, 43.7.6, and 44.5.0 corrects attribution for additional `pointerLock` requests from iframes.
+
+### WebUSB and Web Serial blocklists
+
+*Electron 37.0.0.*
+
+WebUSB and Web Serial now enforce Chromium's device blocklists. The corresponding startup flags are `--disable-usb-blocklist` and `--disable-serial-blocklist`.
+
+### HID device collections
+
+*Electron 37.0.0.*
+
+Electron exposes `HIDDevice.collections` so apps can inspect a device's HID collections.
+
+### WebUSB device configurations
+
+*Electron 39.0.0.*
+
+Use `USBDevice.configurations` to enumerate the configurations supported by a WebUSB device.
+
+### macOS geolocation switch
+
+*Electron 41.0.0.*
+
+Launch a macOS app with `--disable-geolocation` to disable location services for that app.
+
+### Touch ID for WebAuthn
+
+*Electron 42.0.0.*
+
+On macOS, supply your app's keychain access group to `app.configureWebAuthn({ touchID: { keychainAccessGroup } })` to enable Touch ID as a WebAuthn platform authenticator. The session emits `select-webauthn-account` for discoverable-credential selection. This is also available in Electron 41 updates.
+
+### iCloud Keychain passkeys
+
+*Attribution: `2026-10-electron-release-notes-1`.*
+
+Electron 45 extends `app.configureWebAuthn()` on macOS to enable iCloud Keychain passkeys. Once enabled, `navigator.credentials.create()` and `navigator.credentials.get()` show the native passkey UI. [WebAuthn change](https://github.com/electron/electron/pull/51563)
+
+### Asynchronous safe storage migration
+
+*Electron 42.0.0.*
+
+Use the new asynchronous `safeStorage` APIs to access additional storage backends.
+
+*Attribution: `2026-10-electron-release-notes-1`.*
+
+Electron 45 deprecates `safeStorage.isEncryptionAvailable()`, `encryptString()`, and `decryptString()` ahead of their removal in 46. Use `isAsyncEncryptionAvailable()`, `encryptStringAsync()`, and `decryptStringAsync()` from the same module, including `decryptStringAsync()` for existing ciphertext.
+
+## Content protection
+
+### Content protection in Windows remote sessions
+
+*Attribution: `2026-09-electron-release-notes`.*
+
+In Electron 44.5.0, `win.setContentProtection(true)` also takes effect in Windows remote sessions.
+
+### Content protection during picture-in-picture transitions
+
+*Attribution: `2026-11-electron-release-notes`.*
+
+In Electron 44.11.5, content protection keeps protected windows out of screen captures during picture-in-picture state changes. [Electron 45 change](https://github.com/electron/electron/pull/54612)

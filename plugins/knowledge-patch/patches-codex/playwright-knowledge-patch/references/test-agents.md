@@ -1,46 +1,19 @@
 # Built-in Test Agents
 
-## Initialize the agent loop
+## Generate and refresh agent definitions
 
-The `mcp-and-test-agents` guidance includes planner, generator, and healer
-agent definitions. Generate definitions for a supported loop with:
+### Generate test-agent definitions (mcp-and-test-agents)
+
+Run `init-agents` with the `--loop` for your agent client. Regenerate the definitions after upgrading Playwright to pick up updated instructions and MCP tools.
 
 ```sh
-npx playwright init-agents --loop=vscode
-npx playwright init-agents --loop=claude
 npx playwright init-agents --loop=opencode
 ```
 
-Regenerate the definitions after Playwright upgrades so their instructions and
-MCP tools remain current. The VS Code loop requires VS Code 1.105 or newer.
+## Seed tests, plans, generated tests, and healing
 
-## Planner
+### Seed tests and generated artifacts (mcp-and-test-agents)
 
-The planner explores the application and writes a Markdown plan.
+Give the planner a seed test such as `tests/seed.spec.ts` that provides a ready-to-use `page` through the project's fixtures. The planner runs the seed with its setup, dependencies, fixtures, and hooks, then uses it as a template for the tests.
 
-## Generator
-
-The generator verifies selectors and assertions while converting the plan into
-executable tests.
-
-## Healer
-
-The healer replays failures, proposes repairs, and reruns until the test passes
-or guardrails stop it. It may skip a test when the application behavior itself
-appears broken.
-
-## Seed tests
-
-A planner seed test supplies:
-
-- the ready-to-use page;
-- fixtures and hooks;
-- global setup;
-- project dependencies;
-- the style template for generated tests.
-
-## Generated artifacts
-
-Plans are stored under `specs/`, while executable tests are stored under
-`tests/`. Generated test comments can link each test to its source plan and
-seed.
+The planner writes Markdown plans under `specs/`. The generator checks selectors and assertions in the live app as it writes tests under `tests/`, and the healer can skip a test if it concludes the functionality is broken.

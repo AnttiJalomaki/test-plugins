@@ -1,72 +1,92 @@
 # GraphQL Schema
 
-## Alpha and deprecated fields
+## Company address search and names
 
-### Payment methods and shipment provider display
+### Storefront GraphQL company address search (batch `2026-11-bigcommerce-release-notes`)
 
-`Site.paymentMethods` is a new connection of payment methods enabled for the
-store and channel. Its `PaymentMethod` nodes expose `entityId` and `name`.
+Use `CompanyAddressFiltersInput.searchTerm` for free-text search on `customer.activeCompany.addresses`. If both filters are sent, `searchTerm` wins. The deprecated `searchQuery` has no removal date yet.
 
-`OrderShipment.shippingProviderDisplayName` adds a human-readable provider
-label.
+```graphql
+query {
+  customer {
+    activeCompany {
+      addresses(filters: { searchTerm: "warehouse" }) {
+        edges {
+          node {
+            companyName
+          }
+        }
+      }
+    }
+  }
+}
+```
 
-Both fields are alpha, deprecated, and not for production.
+### Storefront GraphQL company name on addresses (batch `2026-11-bigcommerce-release-notes`)
 
-### Delete a stored payment instrument
+`CompanyAddress.companyName` is the nullable name saved on the address record, available through `customer.activeCompany.addresses` and `customer.activeCompany.address`. A missing name can be null or empty, and addresses created or edited through `addAddress` or `updateAddress` return an empty name because those mutations lack a company-name input. [Company address schema](https://docs.bigcommerce.com/developer/api-reference/graphql/storefront/queries/customer#fields.body.activeCompany.addresses.edges.node.companyName)
 
-Authenticated customers can use the alpha
-`CustomerMutations.deleteStoredPaymentInstrument` mutation. Its
-`DeleteStoredPaymentInstrumentInput` accepts `token`.
+## Customer orders, statuses, prices, and promotions
 
-The result exposes typed `errors`. An empty error list indicates success. The
-schema marks the mutation deprecated because it is not production-ready.
+### Storefront GraphQL customer order sorting (batch `developer-release-notes`)
 
-### Update a stored payment instrument
+The optional `sortBy` argument on `customer.orders` takes a `CustomerOrdersSortInput` enum. Use `CREATED_AT_NEWEST` or `CREATED_AT_OLDEST` to sort by creation date, or `ID_DESCENDING` to sort by descending order ID. [Storefront GraphQL Orders](https://developer.bigcommerce.com/developer/docs/storefront/guides/graphql-storefront-api/orders)
 
-The alpha `CustomerMutations.updateStoredPaymentInstrument` mutation accepts
-a token plus optional `billingAddress` and `setAsDefault` values.
+```graphql
+query {
+  customer {
+    orders(sortBy: CREATED_AT_NEWEST) {
+      __typename
+    }
+  }
+}
+```
 
-`setAsDefault` can promote an instrument, but it cannot unset the existing
-default.
+### Localized Storefront GraphQL order statuses (batch `2026-11-bigcommerce-release-notes`)
 
-The result includes:
+On stores without a multilingual storefront, `status.label` now returns the storefront-language name for default statuses as the fix rolls out. For custom statuses it returns the saved label. Use the stable `status.value` such as `COMPLETED` for logic. [Customer orders schema](https://docs.bigcommerce.com/developer/api-reference/graphql/storefront/queries/customer#fields.body.orders)
 
-- the updated instrument
-- the resulting default token
-- typed errors
+### Storefront GraphQL order line item prices (batch `2026-11-bigcommerce-release-notes`)
 
-The mutation is not intended for production use.
+Query `unitPrice` on physical or digital line items in shipping, pickup, and download consignments through `site.order` or `customer.orders`. It is the price before product-based discounts and includes or excludes tax according to the order’s tax display setting. [Order line item schema](https://docs.bigcommerce.com/developer/api-reference/graphql/storefront/queries/site#fields.body.order.consignments.shipping.edges.node.lineItems.edges.node.unitPrice)
 
-### Company-address management
+### Promotions on Storefront GraphQL orders (batch `2026-11-bigcommerce-release-notes`)
 
-Authenticated company users gain the alpha `CompanyMutations.addAddress`,
-`CompanyMutations.updateAddress`, and `CompanyMutations.deleteAddress` fields.
+Select `BaseOrder.promotions` on `Order` or `OrderWithPayments` to read `entityId`, `displayName`, `priority`, any `couponCode`, and the discounts with their amounts, types (`AUTOMATIC`, `COUPON`, `MANUAL`), targets (`ORDER`, `PRODUCT`, `SHIPPING`), and allocations to line items or shipping consignments. Orders predating discount recording return an empty list. [Order promotions schema](https://docs.bigcommerce.com/developer/api-reference/graphql/storefront/queries/site#fields.body.order.promotions)
 
-`CompanyQueries` and `ActiveCompany` gain single-address lookup by `entityId`.
-These mutations and lookups are deprecated and not for production.
+## B2B shopping lists, errors, and channels
 
-Address connections gain `city`, `state`, `country`, and `companyIds` filters.
-`CompanyAddress` gains nullable `createdAt` and `updatedAt` fields.
+### B2B GraphQL shopping list errors (batch `2026-11-bigcommerce-release-notes`)
 
-## Removed alpha fields
+Shopping list queries and mutations, including their customer equivalents and nested fields such as `products` and `customerInfo`, are rolling out `errors[].extensions.code` and repeat the message in `extensions.message` and `extensions.data.errMsg`. Codes are `400` for invalid input, `403` for missing permission or company association, `404` for missing records, `429` for throttling, and `500` for unexpected failures. Validation messages name the field, as in `items.0.quantity: Invalid product quantity`. A missing list on a single-list query returns `null`, and the message for unexpected errors is `An unexpected error occurred.`
 
-The alpha `companyUser` query, `updateCompanyUser` mutation, and
-`CompanyOrdersFiltersInput.search` filter have been removed.
+On `shoppingLists`, `customerShoppingLists`, and their `products` fields, keep `first` and `last` within 0–50 and `offset` nonnegative, omit `offset` with `before`, and use a nonnegative `after` cursor. When paired with `offset`, the cursor must also be decodable. Item quantities outside 0–1,000,000 now produce a GraphQL error with a `path` in an HTTP 200 response.
 
-## Country and currency additions
+### B2B shopping list channel assignment (batch `2026-11-bigcommerce-release-notes`)
 
-`Country.stateRequired` reports whether addresses for a country require a
-state or province.
+As the change rolls out, `customerShoppingListsCreate` assigns a list to the default channel if `channelId` is omitted, null, or 0. Single-channel stores always use the default channel, while multi-storefront stores use the specified enabled channel or create an unassigned list if the supplied ID is unknown or disabled.
 
-The `currencyCode` enum adds:
+## Display currency and product search pagination
 
-- `MRU`
-- `STN`
+### Storefront GraphQL display currency (batch `2026-11-bigcommerce-release-notes`)
 
-## Fields graduated from alpha
+On `POST /graphql`, `@shopperPreferences(displayCurrencyCode:)` sets the currency across the request as the fix rolls out. Prices use that currency, and the cart and shopper session receive the same canonical code.
 
-These fields are no longer deprecated and are production-ready:
+```graphql
+query @shopperPreferences(displayCurrencyCode: "EUR") {
+  site {
+    product(entityId: 77) {
+      prices {
+        price {
+          value
+          currencyCode
+        }
+      }
+    }
+  }
+}
+```
 
-- `Locale.fullPath`
-- `Locale.path`
-- `Product.featuredPromotions`
+### Storefront GraphQL relevance pagination (batch `2026-11-bigcommerce-release-notes`)
+
+As the fix rolls out, a `searchProducts` query sorted by `RELEVANCE` and paged with `after` returns each matching product once across the result pages.

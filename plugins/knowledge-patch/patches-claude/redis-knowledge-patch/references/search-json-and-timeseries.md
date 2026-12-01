@@ -1,82 +1,77 @@
 # Search, JSON, and Time Series
 
-## Vector Set result controls
+## Search schema and query behavior
 
-Redis 8.0.3 adds `WITHATTRIBS` to `VSIM`, returning an element's JSON
-attribute. Redis 8.0.4 adds `EPSILON`, which sets a maximum distance.
+### Empty Search field names (batch `8.10.0`)
 
-## Compressed vector indexes
+`FT.CREATE` and `FT.ALTER` now reject empty field names. Use nonempty names in index schemas.
 
-Redis 8.2 adds the compressed `SVS-VAMANA` vector-index type. Redis 8.2.2
-allows the `BUILD_INTEL_SVS_OPT` build flag for Intel optimizations.
+### Search timeout default (batch `8.0-8.6`)
 
-Do not plan around proprietary LeanVec or LVQ Intel optimizations: they were
-removed from Redis Open Source in 8.2.1.
+Redis 8.0.1 restores `RETURN` as the default for `search-on-timeout`, so a query may return partial results when it times out.
 
-## Hybrid search and fused scoring
+### Default Search scorer (batch `8.0-8.6`)
 
-Redis 8.4 adds `FT.HYBRID`, supporting RRF and LINEAR result combination. In
-the original 8.4 behavior:
+Redis 8.2.4 and 8.4.1 document a default scorer setting for text and tag queries. Use `search-default-scorer` to choose the scorer, with `BM25STD` as the new default.
 
-- filtering after `COMBINE` is unavailable;
-- the default response contains only `key_id` and `score`; and
-- `EXPLAINSCORE`, `YIELD_DISTANCE_AS`, and `WITHCURSOR` are unsupported.
+### Aggregate result counts (batch `8.0-8.6`)
 
-The `KNN` clause later gains an argument that requests fewer candidates per
-shard. `FT.PROFILE HYBRID` profiles `FT.HYBRID` queries. These additions are
-recorded in batch `8.8.1`.
+Redis 8.2.4 and 8.4.1 add `WITHCOUNT` support to `FT.AGGREGATE`.
 
-## Search scorer configuration
+### Listing Search index aliases (batch `8.10.0`)
 
-The Redis 8.4 line adds `search-default-scorer` for choosing the default text
-and tag scorer. `BM25STD` is the new default.
+Use `FT.ALIASLIST` to list the aliases for a Search index.
 
-## Alias enumeration and language stemming
+### Malay and Tagalog stemming (batch `8.10.0`)
 
-Redis 8.10 adds `FT.ALIASLIST`, which returns all aliases for an index. Search
-also gains stemming support for Malay and Tagalog.
+Search supports stemming for Malay and Tagalog text.
 
-## Empty field-name rejection
+## Vector indexes and hybrid queries
 
-Redis 8.10 changes `FT.CREATE` and `FT.ALTER` to reject an empty string as a
-field name instead of silently accepting it. Validate generated schemas and
-migration input before sending either command.
+### Compressed vector indexes (batch `8.0-8.6`)
 
-## Homogeneous floating-point JSON arrays
+Redis 8.2 adds `SVS-VAMANA` as a vector index type with compression. Redis 8.2.1 removes the proprietary LeanVec and LVQ optimizations, 8.2.2 allows the `BUILD_INTEL_SVS_OPT` build flag, and 8.2.4 and 8.4.1 accept LeanVec parameters on previously rejected architectures.
 
-Redis 8.8 extends `JSON.SET` with `FPHA`. The argument specifies the
-floating-point type used by a homogeneous floating-point array.
+### Hybrid Search result fusion (batch `8.0-8.6`)
 
-## Multiple Time Series aggregators
+Redis 8.4 adds `FT.HYBRID` to combine results with RRF or LINEAR, and 8.4.1 requires passing vector blobs as query parameters. In 8.4.0 the default reply contains `key_id` and `score`, and post-`COMBINE` filtering, `WITHCURSOR`, `EXPLAINSCORE`, `SHARD_K_RATIO`, and `YIELD_DISTANCE_AS` are unavailable.
 
-Redis 8.8 lets `TS.RANGE`, `TS.REVRANGE`, `TS.MRANGE`, and `TS.MREVRANGE`
-apply multiple aggregators in one command.
+### Hybrid-search shard candidate counts (batch `8.8.1`)
 
-## NaN handling
+The `KNN` clause of `FT.HYBRID` can request fewer candidates from each shard, reducing the number of candidates returned for merging.
 
-Redis 8.6 accepts NaN values in Time Series and adds the `COUNTNAN` and
-`COUNTALL` aggregators. Code that previously assumed every stored sample was a
-regular number must handle NaN explicitly.
+### Hybrid-search profiling (batch `8.8.1`)
 
-## Timestamp-grouped range queries
+`FT.PROFILE` accepts the `HYBRID` query type to profile an `FT.HYBRID` query.
 
-Redis 8.10 adds `TS.NRANGE` and `TS.NREVRANGE`. They query ranges across
-multiple time series and group results by timestamp.
+## JSON arrays
 
-## Blocking Time Series reads
+### Floating-point JSON arrays (batch `8.8.1`)
 
-Redis 8.10 adds `TS.READ`, including optional blocking reads from time series.
-Treat the blocking form as a connection-management concern in clients and
-connection pools.
+Use the `FPHA` option on `JSON.SET` to specify the floating-point type for a homogeneous array.
 
-## Label discovery
+## Time-series samples and queries
 
-Redis 8.10 adds `TS.QUERYLABELS`, which returns labels and their label values.
+### NaN time-series samples (batch `8.0-8.6`)
 
-## Excluding empty series
+Redis 8.6 accepts samples such as `TS.ADD sensor:temp * NaN`. `COUNTNAN` counts NaN samples and `COUNTALL` includes them in the total.
 
-Redis 8.10 extends `TS.MRANGE` and `TS.MREVRANGE` with `EXCLUDEEMPTY`, omitting
-series that report no samples.
+### Multiple time-series aggregators (batch `8.8.1`)
 
-The Redis 8.10 Search and Time Series additions in this reference derive from
-the `8.10.0` batch.
+`TS.RANGE`, `TS.REVRANGE`, `TS.MRANGE`, and `TS.MREVRANGE` can compute multiple aggregations in one request.
+
+### Time-series ranges grouped by timestamp (batch `8.10.0`)
+
+Use `TS.NRANGE` or `TS.NREVRANGE` to query a range across multiple time series and group the returned samples by timestamp.
+
+### Blocking time-series reads (batch `8.10.0`)
+
+Use `TS.READ` for time-series reads that can optionally block.
+
+### Discovering time-series labels (batch `8.10.0`)
+
+Use `TS.QUERYLABELS` to list time-series label names and their values.
+
+### Omitting empty time series from range results (batch `8.10.0`)
+
+Pass `EXCLUDEEMPTY` to `TS.MRANGE` or `TS.MREVRANGE` to omit series with no samples in the query result.

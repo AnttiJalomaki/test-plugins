@@ -1,141 +1,91 @@
 # Networking and security
 
-## TLS and serving
+## Email addresses and IMAP authentication
 
-### TLS pre-shared keys
+### Strict address parsing compatibility (3.13.0)
 
-The `ssl` module supports TLS-PSK connections authenticated by pre-shared keys
-instead of certificates.
+`email.utils.parseaddr()` and `getaddresses()` reject more malformed input by default. Check `getattr(email.utils, "supports_strict_parsing", False)` before passing `strict=False` when supporting runtimes where the keyword may be unavailable.
 
-### HTTPS servers and certificate chains
+### Email with non-ASCII mailboxes (whatsnew-3.15)
 
-`http.server.HTTPSServer` provides built-in TLS serving. The command-line
-server exposes `--tls-cert`, `--tls-key`, and `--tls-password-file`. TLS clients
-can inspect raw chains with `SSLSocket.get_verified_chain()` and
-`get_unverified_chain()`.
+Email generators now raise an error if an address header contains a non-ASCII mailbox that the policy cannot serialize faithfully. Use an `EmailPolicy` with `utf8=True` for messages that will be sent through a transport supporting internationalized addresses.
 
-### Fine-grained TLS negotiation
+### IMAP login error messages (3.15.0b3)
 
-Python 3.15 `SSLContext.set_groups()` configures multiple classical,
-fixed-field, or post-quantum key-agreement groups; `get_groups()` and
-`SSLSocket.group()` inspect availability and the negotiated group. Configure
-TLS 1.3 cipher suites with `set_ciphersuites()`. Signature-algorithm setters and
-inspectors separately control client and server authentication; some inspectors
-require OpenSSL 3.2 through 3.5.
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-## URLs and HTTP clients
+Exceptions raised by `imaplib.IMAP4.login()` carry text messages. Code reading an exception's message argument can use the string directly.
 
-### Query-string byte handling
+### IMAP capabilities after authentication (changelog-3-15)
 
-`urllib.parse.parse_qs()` and `parse_qsl()` accept raw or percent-encoded
-non-ASCII bytes. They continue to accept `None` and other false values but
-reject nonzero integers and nonempty sequences with `TypeError`. Later
-deprecations narrow accepted false values to empty strings, bytes-like objects,
-or `None`.
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-### Preserved `HEAD` redirects
+`IMAP4.login()` and `IMAP4.authenticate()` now refresh the cached capabilities using the server response or a follow-up `CAPABILITY` query. Read `client.capabilities` after authentication for extensions that the server only advertises then.
 
-`urllib` preserves the `HEAD` method while following redirects instead of
-upgrading it to `GET`, so redirected probes retain no-body semantics.
+## URLs, credentials, robots rules, and IP addresses
 
-### Standards-aware file URLs
+### File URL conversion (3.14.0)
 
-`url2pathname()` can require a scheme, optionally resolve local authorities,
-and discards query and fragment components. `pathname2url(add_scheme=True)` can
-emit a complete URL. Windows drive-letter case is preserved.
+Use `urllib.request.pathname2url(path, add_scheme=True)` to produce a complete file URL and `urllib.request.url2pathname(url, require_scheme=True)` to require its scheme on input. `url2pathname()` also accepts `resolve_host=True` to check the URL's host by name resolution.
 
-### Lossless URL components
+### Absent and empty URL components (3.15.0b3)
 
-Python 3.15 `urlsplit()`, `urlparse()`, and `urldefrag()` accept
-`missing_as_none`; `urlunsplit()` and `urlunparse()` accept `keep_empty`. These
-options preserve the distinction between absent components and components that
-are present but empty.
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-### Response limits and customization
+Use `urlsplit(url, missing_as_none=True)` or `urlparse(url, missing_as_none=True)` to distinguish an absent query or fragment from an explicitly empty one. Pass `keep_empty=True` to `urlunsplit()` or `urlunparse()` to preserve delimiters for empty components when rebuilding the URL.
 
-`HTTPConnection` and `HTTPSConnection` accept `max_response_headers`.
-`SimpleHTTPRequestHandler` adds `default_content_type` and
-`extra_response_headers`; `python -m http.server` exposes them as
-`--content-type` and `-H` or `--header`.
+### URL schemes in HTTP credential matching (changelog-3-15)
 
-In Python 3.15.0b3, the response-header limit also bounds chunked trailer lines,
-and clients skip at most 100 interim 1xx responses. This prevents an endless
-response stream despite socket timeouts.
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-### Larger TCP listen queues
+`urllib.request.HTTPPasswordMgr` matches credentials registered for a URL with an explicit scheme only against that scheme. Entries registered without a scheme can still match any scheme.
 
-`socketserver.TCPServer` defaults its request queue size to
-`socket.SOMAXCONN` in Python 3.15.0b3.
+### Robots rules when retrieval fails (changelog-3-15)
 
-## Email and application protocols
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-### Strict email generation
+`urllib.robotparser` supports RFC 9309 and now disallows access when network or server errors make `robots.txt` unreachable. When matching rules it preserves a trailing `?` and distinguishes literal query delimiters from percent-encoded characters.
 
-Assigning or adding a `Message` header validates the field name and raises
-`ValueError` for invalid characters. Generators quote embedded newlines and,
-under `verify_generated_headers`, reject unsafe folds or delimiters.
+### Scoped IPv6 addresses in expanded form (2026-10-python-release-notes-1)
 
-Python 3.15 generators also fail rather than inaccurately flattening a
-non-ASCII mailbox unless an EAI-capable UTF-8 policy is used.
+`IPv6Address.exploded` and `IPv6Interface.exploded` now expand addresses with a scope ID and preserve the scope in the result.
 
-### Structured threading headers
+## HTTP response configuration
 
-In Python 3.15.0b3, the email header registry parses `References` and
-`In-Reply-To` as lists of message-ID tokens, preventing incorrect folding.
+### Static HTTP response headers and types (whatsnew-3.15)
 
-### RFC-aware IMAP handling
+`SimpleHTTPRequestHandler` accepts `extra_response_headers=` and exposes `default_content_type` for files with unknown extensions. The CLI exposes both controls, as in `python -m http.server -H 'Cache-Control: no-store' --content-type application/octet-stream`.
 
-`imaplib` again quotes arguments according to RFC 3501, refreshes capabilities
-after authentication, and uses capabilities from the greeting. Commands reject
-only NUL, CR, and LF; other control characters valid in quoted strings remain
-accepted. Login errors carry `str`, not `bytes`.
+### HTTP response limits (changelog-3-15)
 
-### RFC 9309 robots rules
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-`urllib.robotparser` implements RFC 9309, distinguishes raw reserved characters
-from percent-encoded ones, and no longer ignores a trailing `?`. A server or
-network failure that makes `robots.txt` unreachable denies all access.
+`HTTPConnection` and `HTTPSConnection` accept `max_response_headers=`, which caps both response headers and chunked trailer lines at 100 by default. For example, `HTTPSConnection('example.org', max_response_headers=200)` raises those caps while the interim response limit stays at 100.
 
-### Strict protocol fields
+## Cookie files and policy
 
-Python 3.15.0b3 rejects control characters in `data:` URL media types, POP3
-commands, cookie fields and values, WSGI headers and status strings, and HTTP
-tunnel headers. FTP proxy-copy operations do not trust a server-provided PASV
-IPv4 address by default.
+### Session cookies in curl and Wget files (2026-10-python-release-notes-1)
 
-## Parsers, archives, and defensive behavior
+`http.cookiejar.MozillaCookieJar` now recognizes `0` in the expiration field as the session-cookie marker used in curl and Wget cookie files.
 
-### XML parser controls and cleanup
+### Cookies with negative versions (2026-10-python-release-notes-2)
 
-For Expat 2.6 reparse deferral, ElementTree and SAX parsers provide `flush()`,
-while raw expat parsers expose `GetReparseDeferralEnabled()` and
-`SetReparseDeferralEnabled()`. The iterator from `ElementTree.iterparse()` has
-`close()` for explicit cleanup.
+`http.cookiejar.DefaultCookiePolicy` now ignores cookies whose `Version` attribute is negative.
 
-### XML validation and amplification defenses
+## TLS negotiation, authentication, and trust
 
-Python 3.15 adds `xml.is_valid_name()` and `xml.is_valid_text()` for XML names
-and document text. Expat parser objects add controls for allocation
-amplification and billion-laughs protections.
+### TLS negotiation settings (whatsnew-3.15)
 
-### HTML5 parser behavior
+Use `SSLContext.set_ciphersuites()` for TLS 1.3 and `SSLContext.set_ciphers()` for TLS 1.2 and earlier. Use `SSLContext.set_groups()` to configure multiple key-agreement groups and key shares, `SSLContext.get_groups()` to list available groups for the configured TLS versions with OpenSSL 3.5 or later, and `SSLSocket.group()` to inspect the negotiated group with OpenSSL 3.2 or later.
 
-In Python 3.15.0b3, `HTMLParser` follows HTML5 rules for tag whitespace,
-repeated `=`, comments, CDATA, raw-text elements, and abruptly terminated
-constructs. ElementTree's HTML serializer leaves raw-text contents unescaped,
-omits a closing `plaintext` tag, and supports empty attributes represented by
-`None`.
+### TLS signature algorithms (whatsnew-3.15)
 
-### Hardened tar extraction
+`SSLContext.set_client_sigalgs()` controls certificate-based client authentication algorithms, and `set_server_sigalgs()` controls the server handshake signature algorithms. `ssl.get_sigalgs()` lists available algorithms with OpenSSL 3.4 or later, and `SSLSocket.client_sigalg()` and `.server_sigalg()` report negotiated algorithms with OpenSSL 3.5 or later.
 
-Tar extraction normalizes symbolic-link targets, reapplies filters when links
-fall back to copied members and during directory fixups, and never extracts a
-rejected member merely because `errorlevel` is zero. Link substitution failures
-can raise `LinkFallbackError`.
+### TLS distrust of compromised intermediate CA keys (2026-10-python-release-notes-2)
 
-### Safer archives and browser launches
+`ssl` rejects certificate chains containing an intermediate CA key on its built-in denylist. The check matches the SHA-256 digest of `SubjectPublicKeyInfo`, so it also rejects cross-signed certificates that reuse those keys.
 
-On Windows, `shutil.unpack_archive()` skips ZIP members with drive prefixes.
-`shutil.move()` resolves symlinks before testing whether a destination is
-inside its source. `webbrowser.open()` rejects leading-dash URLs, and the macOS
-backend invokes `/usr/bin/open` directly.
+### Client certificate chains after TLS session resumption (2026-10-python-release-notes-2)
+
+On a TLS server, `ssl.SSLSocket.get_unverified_chain()` returns the client certificate when the session was resumed from a ticket. It returns `[]` if the client supplied no certificate.

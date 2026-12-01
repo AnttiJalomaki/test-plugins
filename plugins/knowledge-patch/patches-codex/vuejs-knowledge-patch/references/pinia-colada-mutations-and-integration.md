@@ -1,193 +1,105 @@
 # Pinia Colada Mutations and Integration
 
-## Mutations
+## Shared definitions and mutations
 
-`useMutation()` accepts an optional key, a one-argument `mutation`, and
-`onMutate`, `onSuccess`, `onError`, and `onSettled` hooks. The same hooks can be
-set globally under `mutationOptions`. Awaited hook promises keep the mutation
-in its loading state.
+### Shared query and mutation definitions
 
-`mutate()` catches failures and returns nothing. `mutateAsync()` returns a
-promise that rejects. `reset()` clears mutation state. The value returned by
-`onMutate` is passed to later hooks as context. Give the mutation a key when
-other components need to locate its entry through `useMutationCache()`.
+*Source: `pinia-colada`.*
 
-```ts
-const mutation = useMutation({
-  mutation: patchTodo,
-  onSettled: () => cache.invalidateQueries({ key: ['todos'] }),
-})
+`defineQuery(() => ...)` shares the setup refs along with the query, so a filter ref declared inside the callback has one value across callers. Store extra state in Pinia or Nuxt `useState()` if it must survive SSR hydration. `defineMutation(() => ...)` also shares setup state, and `defineMutation(options)` packages reusable mutation options.
 
-mutation.mutate(todo)
-await mutation.mutateAsync(todo)
-```
+### Mutation hooks and completion
 
-## Optimistic updates
+*Source: `pinia-colada`.*
 
-For a cache-level optimistic update:
+`mutate()` records failures in mutation state and runs the hooks. Use `mutateAsync()` to await the result and catch failures at the call site. The value returned by `onMutate` is available as context in `onError(error, variables, context)` and `onSettled(data, error, variables, context)`. Return the promise from `onSettled: () => queryCache.invalidateQueries({ key: ['todos'] })` to keep the mutation loading until the refetch completes. App-wide mutation hooks go in `mutationOptions`.
 
-1. Snapshot the cached value and replace it in `onMutate`.
-2. Call `cancelQueries()` so outdated results are discarded without refetching.
-3. Return both the old and optimistic values as rollback context.
-4. On failure, roll back only if the cache still contains this mutation's optimistic value; this avoids overwriting newer work.
-5. Invalidate the affected query in `onSettled`.
+### Optimistic cache updates and cancellation
 
-```ts
-useMutation({
-  mutation: createTodo,
-  onMutate(text) {
-    const old = cache.getQueryData(['todos'])
-    const optimistic = [...(old ?? []), { id: crypto.randomUUID(), text }]
-    cache.setQueryData(['todos'], optimistic)
-    cache.cancelQueries({ key: ['todos'] })
-    return { old, optimistic }
-  },
-  onError(_error, _text, { old, optimistic }) {
-    if (cache.getQueryData(['todos']) === optimistic) {
-      cache.setQueryData(['todos'], old)
-    }
-  },
-  onSettled: () => cache.invalidateQueries({ key: ['todos'] }),
-})
-```
+*Source: `pinia-colada`.*
 
-## Shared definitions
+`queryCache.cancelQueries({ key })` cancels matching in-flight queries without starting another fetch. When writing optimistic data, return the previous value and the optimistic value from `onMutate`. Roll back only if `queryCache.getQueryData(key) === optimisticValue` so a newer write survives. Use `setQueryData()` with a replacement object or array because cached data is held in shallow refs.
 
-`defineQuery()` creates a once-instantiated, globally shared composable that
-can combine a query with extra reactive state. Use `defineQueryOptions()` when
-parameters should not be global, and use `defineMutation()` for reusable
-mutations. Extra state returned by `defineQuery()` is not serialized for SSR.
-A query placed in a long-lived Pinia store is effectively immortal.
+### Reading mutation state from another component
 
-```ts
-export const useFilteredTodos = defineQuery(() => {
-  const search = ref('')
-  return {
-    search,
-    ...useQuery({
-      key: () => ['todos', { search: search.value }],
-      query: () => fetchTodos(search.value),
-    }),
-  }
-})
-```
+*Source: `pinia-colada`.*
 
-## Cache persistence
+Give the mutation a `key` and look it up through `useMutationCache()` in the other component. Entries returned by `mutationCache.getEntries({ key: ['createTodo'] })` expose the submitted variables as `entry.vars` and the request status as `entry.asyncStatus.value`, which can drive a pending row while the request runs.
 
-`@pinia/colada-plugin-cache-persister` writes successful query results to
-synchronous or asynchronous storage. Its default key is
-`pinia-colada-cache`, and its default debounce is one second. Key or predicate
-filters restrict what is stored. Persisted entries are still eligible for
-garbage collection.
+## Nuxt and server rendering
 
-```ts
-app.use(PiniaColada, {
-  plugins: [
-    PiniaColadaCachePersister({
-      filter: { key: ['users'] },
-    }),
-  ],
-})
+### Nuxt integration
 
-await isCacheReady()
-app.mount('#app')
-```
+*Source: `pinia-colada`.*
 
-When storage is asynchronous, wait for `isCacheReady()` before mounting so the
-application does not race cache restoration.
+Add `@pinia/colada-nuxt` to Nuxt's `modules` alongside the Pinia module and export plugin options from `colada.options.ts` at the project root. For `useRoute()` inside `defineQuery()` in Nuxt, import it from `vue-router` so the shared query follows the current route during navigation.
 
-## SSR and Nuxt
+### Server prefetch and custom hydration
 
-The `@pinia/colada-nuxt` module runs queries through `onServerPrefetch`,
-serializes the cache, and hydrates it. SSR queries therefore need no explicit
-`await`. Pinia's Nuxt module is also required, and plugin options belong in the
-root-level `colada.options.ts` file.
+*Source: `pinia-colada`.*
 
-```ts
-// nuxt.config.ts
-export default defineNuxtConfig({
-  modules: ['@pinia/colada-nuxt'],
-})
+Enabled `useQuery()` calls participate in SSR automatically via `onServerPrefetch`. For a client-only query, use `enabled: typeof document !== 'undefined'`. The Nuxt module handles cache serialization and hydration. In a custom SSR setup, encode the result of `serializeQueryCache(useQueryCache(pinia))` on the server, then call `hydrateQueryCache(useQueryCache(pinia), revivedCache)` on the client after installing Pinia and Pinia Colada.
 
-// colada.options.ts
-import type { PiniaColadaOptions } from '@pinia/colada'
+## Devtools and component tests
 
-export default {} satisfies PiniaColadaOptions
-```
+### Devtools installation
 
-In a Nuxt `defineQuery()`, import `useRoute` from `vue-router` to avoid extra
-triggers. Custom SSR integrations should identify, serialize, and revive cache
-state with `isQueryCache()`, `serializeQueryCache()`, and
-`hydrateQueryCache()`.
+*Source: `pinia-colada`.*
 
-## Component tests
+Install `@pinia/colada-devtools` as a dev dependency and mount its component in the root app template. The standard component is stripped from production builds.
 
-Use a real `createPinia()` in component tests. `createTestingPinia()` stubs
-internal cache actions that Pinia Colada requires. Mount with both plugins,
-mock network access when possible, and flush promises after query or mutation
-work.
+### Component tests need real cache actions
 
-```ts
-mount(Component, {
-  global: { plugins: [createPinia(), PiniaColada] },
-})
-await flushPromises()
-```
+*Source: `pinia-colada`.*
 
-## TanStack Vue Query migration
+Mount with `createPinia()` followed by `PiniaColada` so the cache store actions execute. `createTestingPinia()` stubs those actions and breaks query and mutation execution. Call `flushPromises()` after triggering asynchronous query or mutation work.
 
-Map `queryKey` to `key`, `queryFn` to `query`, `mutationFn` to `mutation`, and
-`fetchStatus` to `asyncStatus`. Pinia Colada's `asyncStatus` values are
-`'idle'` and `'loading'`, and its default stale time is five seconds.
+## Query plugins and persistence
 
-Use `refresh()` for a non-canceling refetch and `refetch(true)` when errors
-should throw. Replace `select` with a Vue computed value. Interval refetching
-and retry support come from separate plugins rather than query-core options.
+### Auto-refetch plugin
 
-## Breaking-change codemods
+*Source: `pinia-colada`.*
 
-The package ships ast-grep migration rules:
+Register `PiniaColadaAutoRefetch()` from `@pinia/colada-plugin-auto-refetch` to schedule client-side refetches. The plugin and per-query option `autoRefetch` accepts `false`, `true` to schedule using `staleTime`, a fixed interval in milliseconds, or a function of query state returning one of those values. Set `staleTime` when using `autoRefetch: true`.
 
-- The 0.13-to-0.14 rule nests global query defaults under `queryOptions` and requires `app.use(PiniaColada, {})` when options are otherwise empty.
-- The 0.21-to-1.0 rule replaces the removed two-argument `useQuery` and `useQueryState` forms with the one-object API.
+### Retry plugin
 
-Commit existing work first, then run the matching rule from the installed
-package against the source directory:
+*Source: `pinia-colada`.*
 
-```sh
-pnpm --package=@ast-grep/cli dlx ast-grep scan \
-  -r node_modules/@pinia/colada/codemods/rules/migration-0-21-to-1-0.yaml \
-  -i src
-```
+Register `PiniaColadaRetry({ retry: 3 })` from `@pinia/colada-plugin-retry` for automatic query retries. Override `retry` per query with `false`, a count, or `(failureCount, error) => boolean | number`. From that callback, return `true` for an immediate retry, milliseconds for a delayed retry, or `false` to stop. Retries stop when the query becomes inactive or disabled.
 
-## Plugin extension API
+### Loading indicator delay
 
-A custom `PiniaColadaPlugin` receives `queryCache`, `pinia`, and an effect
-`scope`. Observe cache lifecycle operations with Pinia `$onAction()`. Mutation
-support is opt-in through `useMutationCache(pinia)`.
+*Source: `pinia-colada`.*
 
-Add reactive `entry.ext` fields only during the one-time `extend` action, and
-create their effects inside `scope.run()`. Use `setEntryState` to observe every
-cache-state change.
+Register `PiniaColadaDelay({ delay: 200 })` from `@pinia/colada-plugin-delay` to defer the switch of `asyncStatus` to `'loading'` by 200 ms. Fast fetches leave `asyncStatus` at `'idle'`. Set `delay: false` on a query to disable the delay for that query.
+
+### Query cache persistence
+
+*Source: `pinia-colada`.*
+
+`PiniaColadaCachePersister()` from `@pinia/colada-plugin-cache-persister` restores successful queries from `localStorage` by default under `pinia-colada-cache` and debounces writes by 1000 ms. Configure `filter: { key: ['todos'] }` or `filter: { predicate: ... }` to limit what is stored. Garbage collection also removes persisted entries. With asynchronous storage, `await isCacheReady()` from the plugin package after installation and before mounting.
+
+### TanStack compatibility plugin
+
+*Source: `pinia-colada`.*
+
+Register `PiniaColadaTanStackCompat()` from `@pinia/colada-plugin-tanstack-compat` for query properties such as `isRefetchError`, `fetchStatus`, and `dataUpdatedAt`. Read mutation compatibility properties through `mutationCache.getEntries({ key })[0]?.ext`. For a current staleness check, read `queryCache.get(key)?.stale` directly because the plugin's `isStale` computed only re-evaluates when query state changes.
+
+## Writing plugins
+
+### Plugin cache actions and extensions
+
+*Source: `pinia-colada`.*
+
+A `PiniaColadaPlugin` receives `{ queryCache, pinia, scope }`. Subscribe to `$onAction()` on `queryCache` or `useMutationCache(pinia)`. Attach fields to `entry.ext` during `extend`, create reactive fields inside `scope.run()`, and use `setEntryState` to observe cache writes as well as request results. Augment `UseQueryEntryExtensions` or `UseMutationEntryExtensions` to type the fields.
 
 ```ts
 import type { PiniaColadaPlugin } from '@pinia/colada'
-import { shallowRef, type ShallowRef } from 'vue'
 
-export const FeaturePlugin: PiniaColadaPlugin = ({ queryCache, scope }) => {
-  queryCache.$onAction(({ name, args }) => {
-    if (name === 'extend') {
-      const [entry] = args
-      scope.run(() => {
-        entry.ext.updatedAt = shallowRef(0)
-      })
-    }
+export const logQueryErrors: PiniaColadaPlugin = ({ queryCache }) => {
+  queryCache.$onAction(({ name, onError }) => {
+    if (name === 'fetch') onError((error) => console.error(error))
   })
-}
-
-declare module '@pinia/colada' {
-  interface UseQueryEntryExtensions<TData, TError> {
-    updatedAt: ShallowRef<number>
-  }
 }
 ```

@@ -1,38 +1,68 @@
 # Vue Router 5
 
-## Package and build-tool migration
+## Package migration and integration
 
-### Move file-based routing into Vue Router (since 5.0.0)
+### Built-in file-based routing
 
-Vue Router 5 incorporates `unplugin-vue-router`. Applications that never used
-the old plugin generally need no source changes, except for the IIFE dependency
-change described below. Plugin users should remove `unplugin-vue-router`, import
-the Vite adapter from `vue-router/vite`, and import the other adapters,
-integration utilities, and types from `vue-router/unplugin`. `resolveOptions`
-is also publicly available there.
+*Source: `5.0.0`.*
+
+Vue Router 5 incorporates `unplugin-vue-router`. When upgrading a file-based routing project, remove the standalone dependency and switch the Vite plugin import to `vue-router/vite`.
 
 ```ts
+import Vue from '@vitejs/plugin-vue'
+import { defineConfig } from 'vite'
 import VueRouter from 'vue-router/vite'
-import type { EditableTreeNode, Options } from 'vue-router/unplugin'
+
+export default defineConfig({
+  plugins: [VueRouter(), Vue()],
+})
 ```
 
-Remove any `unplugin-vue-router/client` type reference. Generate declarations
-under `src` when possible so ordinary TypeScript includes discover them:
+For Webpack, Rollup, or esbuild, use the corresponding adapter on the default export of `vue-router/unplugin`, such as `VueRouter.webpack()`. Custom integrations import utilities such as `createRoutesContext` and `resolveOptions` from that same entry point.
 
-```ts
-VueRouter({ dts: 'src/routes.d.ts' })
-```
+### Generated route declarations
 
-### Configure bundled Volar plugins (since 5.0.0)
+*Source: `5.0.0`.*
 
-For file-based routes, enable the bundled SFC typed-router and route-block
-plugins. The typed-router plugin infers a page route from its file location, so
-no-argument `useRoute()` and template `$route` receive its parameter types.
-Set `compilerOptions.rootDir` when the project root must be explicit.
+Remove the `unplugin-vue-router/client` reference from `tsconfig.json` or `env.d.ts` and keep the generated declaration file in the TypeScript project. Set `VueRouter({ dts: 'src/routes.d.ts' })` if you want to place it under an existing `src` include.
+
+### ESM-only experimental entry point
+
+*Source: `5.1.0`.*
+
+`vue-router/experimental` is now ESM-only. Load it with an ES module import.
+
+### Optional Vite peer dependency
+
+*Source: `5.1.0`.*
+
+Vue Router declares `vite` as an optional peer dependency, so projects built with another bundler can omit it.
+
+### Devtools API in the IIFE build
+
+*Source: `5.0.0`.*
+
+The Vue Router IIFE bundle now omits `@vue/devtools-api` after the dependency moved to v8, which lacks its own IIFE build.
+
+### Pinia 4 compatibility
+
+*Source: `5.2.0`.*
+
+Vue Router 5.2.0 supports projects using Pinia 4.
+
+## Route declarations, types, and parameter parsing
+
+### File-local route types in Volar
+
+*Source: `5.0.0`.*
+
+With the bundled Volar plugins, `useRoute()` and template `$route` can infer the route from the page file. For example, in `src/pages/users/[id].vue`, `useRoute().params.id` is typed as a string without passing a route name.
 
 ```json
 {
-  "compilerOptions": { "rootDir": "." },
+  "compilerOptions": {
+    "rootDir": "."
+  },
   "vueCompilerOptions": {
     "plugins": [
       "vue-router/volar/sfc-typed-router",
@@ -42,125 +72,130 @@ Set `compilerOptions.rootDir` when the project root must be explicit.
 }
 ```
 
-### Use the route-definition schema (since 5.0.0)
+### Route definitions have a JSON Schema
 
-Vue Router includes a JSON schema for route definitions. Point schema-aware
-editors and validators at it to validate route data and provide completions.
+*Source: `5.0.0`.*
 
-### Respect distribution constraints
+Vue Router provides a JSON Schema for validating route definitions with schema-aware tooling.
 
-The experimental entry point is ESM-only (since 5.1.0); CommonJS consumers
-cannot load it directly. Vite is an optional peer dependency, so non-Vite
-installations need not install Vite (since 5.1.0).
+### Typed path parameters and defaults in `definePage()`
 
-The IIFE build no longer includes `@vue/devtools-api` because Devtools v8 does
-not ship an IIFE build (since 5.0.0). Add Devtools separately when an IIFE
-workflow needs it.
+*Source: `5.1.0`.*
 
-## Route parameters and generated types
+TypeScript checks `params.path` in `definePage()` and requires parameter defaults to match their declared types.
 
-### Validate parsers and declarations (since 5.0.0)
+### Parameter parser errors and types
 
-File-based routing throws at runtime when a referenced parameter parser is
-missing. Parser types are emitted automatically in generated declarations,
-including when the declaration file is outside the project root.
+*Source: `5.0.0`.*
 
-### Use stronger page and parser typing (since 5.1.0)
+A route that references a missing parameter parser now raises a runtime error. Generated route declarations include types for parameter parsers, including when the declaration file is outside the project root.
 
-`definePage()` checks `params.path` and strictly types parameter defaults, so
-incompatible paths and default values fail type checking. File-based parameters
-support raw parsers; raw-parser types are forced to arrays, and a string can be
-provided as a parser for convenience.
+### Raw parameter parsers and string shorthand
 
-The global `Router` type is configurable. Enabling the experimental types
-configuration applies that override to the type returned by `useRouter()`.
+*Source: `5.1.0`.*
 
-### Handle optional validated query parameters
+Experimental routes support raw parameter parsers, including forced array typing. A string is also accepted as shorthand for a parameter parser.
 
-Experimental typed query parameters are optional by default (since 5.0.0).
-Since 5.1.0, invalid query formats issue a runtime warning and invalid values
-are filtered rather than causing route matching to fail. Values may be
-`undefined`; consumers must check declared query keys before use.
+### Router type overrides
 
-### Match repeatable subsegment parameters (since 5.1.0)
+*Source: `5.1.0`.*
 
-Experimental matching supports repeatable parameters embedded within a path
-subsegment. Test both parsing and generated types for routes that use them.
+The global `Router` type can be overridden. The experimental types configuration also controls the return type of `useRouter()`.
 
-### Reject malformed character escapes (since 5.2.0)
+### Optional experimental query parameters
 
-The file-based routing unplugin rejects `[x+hh]` filename character codes whose
-digits are not hexadecimal. Rename routes that relied on malformed codes.
+*Source: `5.0.0`.*
 
-```text
-valid:   [x+2F]
-invalid: [x+2G]
-```
+With experimental routing, query parameters are optional by default. Code that reads them must handle omitted values.
 
-## Data loaders
+### Invalid and undefined query parameter values
 
-### Install the loader plugin before the router (batch 5.0-migration)
+*Source: `5.1.0`.*
 
-Data loaders run outside component setup and are collected and awaited during
-navigation. They support parallel deduplicated fetching, loading and error
-state, SSR, and prefetching. Basic loaders always rerun; the Colada loader uses
-`@pinia/colada`.
+Invalid values for formatted query parameters trigger a runtime warning and are dropped while the route still matches. Query parameters also accept explicit `undefined` values.
 
-Install `DataLoaderPlugin` before the router so it can participate in the
-initial navigation:
+### Repeatable parameters in subsegments
+
+*Source: `5.1.0`.*
+
+Experimental routes can use a repeatable parameter alongside other parts of the same path segment.
+
+### Hexadecimal route character codes
+
+*Source: `5.2.0`.*
+
+The file-based routing plugin rejects `[x+hh]` character codes with invalid hexadecimal digits. For example, `[x+2B]` is valid and `[x+2G]` is rejected.
+
+## Navigation and scrolling
+
+### Navigation guards on KeepAlive reactivation
+
+*Source: `5.0.0`.*
+
+Navigation guards run when a cached component is reactivated for a different route.
+
+### Stale asynchronous scroll results
+
+*Source: `5.2.0`.*
+
+If another route becomes current before an asynchronous `scrollBehavior` resolves, Vue Router ignores the earlier result. This prevents a slow scroll handler from changing the scroll position for the newer route.
+
+## Experimental data loaders
+
+### Data-loader plugin setup
+
+*Source: `5.0-migration`.*
+
+Import `DataLoaderPlugin` from `vue-router/experimental` and pass it the router in `{ router }`. Install it before `app.use(router)` so it can handle the initial navigation.
 
 ```ts
 import { createApp } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import { routes } from 'vue-router/auto-routes'
 import { DataLoaderPlugin } from 'vue-router/experimental'
+import App from './App.vue'
 
 const router = createRouter({ history: createWebHistory(), routes })
-const app = createApp({})
+const app = createApp(App)
 app.use(DataLoaderPlugin, { router })
 app.use(router)
 app.mount('#app')
 ```
 
-### Export loaders from page components (batch 5.0-migration)
+### Page exports and basic loader behavior
 
-Define a loader with `defineBasicLoader()` and export it from the page so the
-router can discover it. If its implementation lives in another module,
-re-export it from the page. A route change reruns the loader and delays
-navigation until it resolves. Other callers of the returned composable share
-the same fetching instance and receive `data`, `isLoading`, `error`, and
-`reload`.
+*Source: `5.0-migration`.*
+
+Export the loader from the page's ordinary `<script>`, re-exporting it there if it lives in a separate module. The router awaits the basic loader when navigating to the page, including between different parameter values on the same page, and components calling the composable share its state and can refetch with `reload()` without navigating.
 
 ```vue
+<!-- src/pages/users/[id].vue -->
 <script lang="ts">
 import { defineBasicLoader } from 'vue-router/experimental'
-import { getUserById } from '../api'
+import { getUserById } from '../../api'
 
-export const useUserData = defineBasicLoader('/users/[id]', (route) =>
-  getUserById(route.params.id),
+export const useUserData = defineBasicLoader('/users/[id]', (to) =>
+  getUserById(to.params.id),
 )
 </script>
 
 <script setup lang="ts">
 const { data: user, isLoading, error, reload } = useUserData()
 </script>
+
+<template>
+  <p v-if="isLoading">Loading…</p>
+  <button v-else-if="error" @click="reload()">Retry</button>
+  <p v-else>{{ user }}</p>
+</template>
 ```
 
-## Navigation behavior
+### Pinia Colada loader import
 
-### Run guards on KeepAlive reactivation (since 5.0.0)
+*Source: `5.0.0`.*
 
-When a kept-alive component is reactivated for a different route, its
-navigation guards run. Cached route components must not assume reactivation
-skips guards.
+The experimental Pinia Colada loader has its own entry point.
 
-### Ignore stale scroll results (since 5.2.0)
-
-If navigations overlap, Vue Router ignores a result returned by an older
-asynchronous `scrollBehavior` after a newer navigation has taken over. Test
-overlap behavior rather than letting stale work reposition the page.
-
-## Pinia interoperability
-
-Vue Router 5.2.0 accepts Pinia 4, removing the earlier compatibility
-restriction for applications that use both packages.
+```ts
+import { defineColadaLoader } from 'vue-router/experimental/pinia-colada'
+```

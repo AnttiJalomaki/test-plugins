@@ -1,36 +1,52 @@
 # Migrations and Observability
 
-## New migration capabilities
+Batch attribution: `changelog` and `2026-11-sqlx-release-notes`.
+Individual change versions are retained below where the guidance supplies them.
 
-SQLx 0.9 adds support for:
+## Constructing and configuring a migrator
 
-- `no_tx` migrations that do not run in a transaction;
-- skipping migrations;
-- building a migrator with `Migrator::with_migrations()`.
+SQLx 0.9 adds `Migrator::with_migrations()` for an explicit migration set,
+and `set_ignore_missing()` and `set_locking()` now return `&mut Self`.
+Custom migration drivers need to update their `Migrate` implementations
+for the 0.9 trait changes.
 
-Use `no_tx` only for migration operations that cannot run inside a database transaction, and account for the absence of transactional rollback in the surrounding deployment process.
+## Migration filename validation
 
-## Builder return types
+SQLx 0.9.1 rejects `.sql` files in the migration directory whose filenames
+fail validation. Name migrations with a numeric version and a description,
+for example `20261117000000_create_users.sql`, and move unrelated SQL files
+out of the directory.
 
-These migrator setters now return `&mut Self`:
+## Migrations outside a transaction
 
-- `set_ignore_missing()`
-- `set_locking()`
+Put `-- no-transaction` on the first line of a PostgreSQL migration in 0.8
+or a SQLite migration in 0.9 to run it outside a transaction.
 
-Update code that expected either call to consume and return the migrator. The mutable-reference return supports configuration through a mutable instance.
+PostgreSQL example:
 
-## `Migrate` trait changes
+```sql
+-- no-transaction
+CREATE INDEX CONCURRENTLY users_email_idx ON users (email);
+```
 
-The `Migrate` trait changed significantly in the `0.9.0-changelog` batch. Revisit custom implementations and generic bounds instead of expecting source compatibility with SQLx 0.7 or 0.8.
+## CLI migration target
 
-`resolve_blocking()` is hidden and SemVer-exempt. It is not a stable integration point and should not be called or reproduced as part of an external migration abstraction.
+Since 0.7.2, use `--target-version` with `sqlx migrate run` or
+`sqlx migrate revert` to select the target migration version.
 
-## Tracing field correction
+```sh
+sqlx migrate run --target-version 3
+```
 
-The tracing field formerly emitted with a misspelling has been corrected:
+## Database-specific transaction starts and state
 
-| Old field | Current field |
-| --- | --- |
-| `aquired_after_secs` | `acquired_after_secs` |
+In 0.8.5, use `Connection::begin_with()` to start a transaction with a
+database-specific command and `Connection::is_in_transaction()` to check
+the connection's transaction state.
 
-Update log parsers, structured-field allowlists, dashboards, alerts, and tests that match the old spelling.
+```rust
+use sqlx::Connection;
+
+let tx = sqlite_conn.begin_with("BEGIN IMMEDIATE").await?;
+tx.commit().await?;
+```

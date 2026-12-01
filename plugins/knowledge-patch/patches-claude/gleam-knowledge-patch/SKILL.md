@@ -1,191 +1,223 @@
 ---
 name: gleam-knowledge-patch
 description: Gleam
-version: "1.17.0"
+version: "1.19.2"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Gleam Knowledge Patch
+# Gleam knowledge patch
 
-Use this skill for Gleam language, compiler, build-tool, package, standard-library,
-editor, target, and foreign-function-interface work where current compatibility
-details matter.
-
-## How to use this skill
-
-1. Identify whether the task concerns language behavior, editor actions, packaging,
-   conventions, standard-library migration, or target interoperation.
-2. Read the matching reference before proposing syntax, configuration, commands,
-   migrations, or foreign value representations.
-3. Apply only the guidance relevant to the requested target and workflow.
-4. Preserve explicit qualifications such as deprecation, target differences,
-   publication-only failures, and warnings versus errors.
+Load this skill when writing or upgrading Gleam code, configuring packages and
+builds, working with Erlang or JavaScript interop, or using editor refactorings.
+Use the quick reference for common changes and the topic files for full guidance
+and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Language and diagnostics](references/language-and-diagnostics.md) | Language syntax and semantics, assertions, constants, patterns, guards, bit arrays, compiler warnings |
-| [Editor and refactoring](references/editor-and-refactoring.md) | Language-server navigation, generation, completion, rename, extraction, and pattern actions |
-| [Packages, build, and configuration](references/packages-build-and-config.md) | Dependencies, Hex, publishing, exports, project configuration, documentation, and build behavior |
-| [Targets and FFI](references/targets-and-ffi.md) | Erlang and JavaScript generation, deployments, source maps, external modules, and runtime representations |
-| [Standard-library migrations and behavior](references/stdlib-migrations-and-behavior.md) | Removed and replacement APIs, decoder changes, collections, strings, URI handling, sorting, and version requirements |
-| [Conventions and patterns](references/conventions-and-patterns.md) | Naming, annotations, errors, imports, shared types, configuration placement, Sans-I/O, and FFI boundaries |
+| [Language and diagnostics](references/language-and-diagnostics.md) | Deprecations, records, constants, patterns, assertions, warnings, error recovery |
+| [Packages, build, and configuration](references/packages-build-and-config.md) | Dependencies, Hex, publishing, documentation, runtimes, exports, configuration |
+| [Standard-library migrations and behavior](references/stdlib-migrations-and-behavior.md) | Removed APIs, decoding, collections, bit arrays, URI and string behavior |
+| [Targets and FFI](references/targets-and-ffi.md) | External declarations, JavaScript representations, Erlang interop, bit-array behavior |
+| [Editor and refactoring](references/editor-and-refactoring.md) | Navigation, renaming, generation, pattern matching, extraction, formatting |
+| [Conventions and patterns](references/conventions-and-patterns.md) | Names, library design, source boundaries, development settings |
 
-## Breaking changes and migrations
+## Breaking changes and deprecations
 
-### Hex authentication
+### Pipeline calls and discard aliases
 
-- Hex authentication uses OAuth2 exclusively, with MFA for write operations and
-  short-lived access tokens.
-- The first Hex use revokes legacy tokens stored by Gleam.
-- The password that encrypts local tokens must contain at least eight characters.
+When `value |> add_by(2)` relies on the fallback meaning `add_by(2)(value)`,
+write `value |> add_by(2)()` explicitly. The language server offers a quick fix.
+Bind a value directly instead of using a discard alias: the formatter rewrites
+`let _ as value = read()` to `let value = read()`.
 
-### Configuration spellings
+Run `gleam fix` in the project to rewrite deprecated Gleam code during an upgrade.
 
-- Use `dev_dependencies` and `tag_prefix` in `gleam.toml`.
-- The hyphenated `dev-dependencies` and `tag-prefix` forms still work but are
-  deprecated.
-- Use `gleam fix` to rewrite deprecated Gleam syntax across a project.
+### Configuration and Hex authentication
 
-### Dynamic decoding
+Use `[dev_dependencies]` and `[repository]`'s `tag_prefix` in `gleam.toml`.
+The spellings `dev-dependencies` and `tag-prefix` still work and are deprecated.
+Hex authentication uses OAuth2 exclusively; the first Hex use after upgrading
+revokes locally stored legacy tokens. The local token-encryption password must
+be at least eight characters long.
 
-- Import decoder combinators from `gleam/dynamic/decode`, not `gleam/dynamic`.
-- The decoder module has its own error type and a revised
-  `new_primitive_decoder` API.
-- `dynamic.optional_field` makes the key optional; a present value must still
-  satisfy its decoder.
+`gleam publish` rejects packages with a missing or default generated README and
+packages containing modules with no public definitions. Supply your own README
+for the package documentation homepage.
 
-### Retired standard-library APIs
+### Standard-library migration quick reference
 
-- Replace `list.range` with `int.range` and `result.then` with `result.try`.
-- Use `list.flatten`, not the removed `list.concat`, for concatenating lists.
-- Use string APIs ending in `_start` and `_end`; the `_left` and `_right`
-  variants were removed.
-- Use `gleam_deque`, `gleam_yielder`, and `gleam_regexp` instead of the removed
-  queue, iterator, and regex standard-library modules.
-- `io.debug` was replaced by `echo`; `result.nil_error` was replaced by
-  `result.replace_error`.
+| Existing code | Migration or removal |
+| --- | --- |
+| `dynamic.decodeN` | Use `gleam/dynamic/decode`; the legacy decoder API was removed. |
+| `dynamic.from` | Use the constructor for the input type; `dynamic.from` was removed. |
+| `dynamic.classify` matching `"Tuple"` | Erlang tuples and JavaScript arrays are classified as `"Array"`. |
+| `list.range` | Use `int.range`; `list.range` was deprecated and then removed. |
+| `result.then` | Use `result.try`; `result.then` and `result.unwrap_both` were removed. |
+| `result.nil_error` | Use `result.replace_error(value, Nil)`. |
+| `list.concat` | Use `list.flatten` to concatenate a list of lists. |
+| Original `dict.update` | Use `dict.upsert`. |
+| `gleam/iterator`, `gleam/queue`, `gleam/regex` | Use `gleam_yielder`, `gleam_deque`, `gleam_regexp`, respectively. |
+| `gleam/string_builder`, `gleam/bytes_builder` | Use `gleam/string_tree`, `gleam/bytes_tree`. |
 
-### JavaScript FFI representations
+The standard-library reference gives the release-specific removals, including
+integer digit conversions, function helpers, and other list helpers.
 
-- Use the generated custom-type constructor, predicate, and accessor exports,
-  rather than compiler-internal custom-type representations.
-- Construct and inspect lists, results, and bit arrays through the generated
-  prelude API.
-- `Nil` is JavaScript `undefined`; tuples are JavaScript arrays representing
-  immutable values and must not be mutated.
-- Use regular compiled Gleam functions to construct `Dict` values.
+## Language quick reference
 
-### Publishing checks
+### Records, constants, and matching
 
-- Package modules should normally live below the package namespace.
-- Publishing warns and asks for confirmation about namespace collisions,
-  unofficial names beginning with `gleam_`, and `0.*` package versions.
-- Modules without public definitions block publishing.
-- A missing README or the default README from `gleam new` blocks publishing.
+A record update can change a generic type argument when updated and retained
+fields fit the result type. Constant definitions support record updates and
+prepending to another constant list with `..`.
 
-## High-use language features
+After a `case` establishes a variant, dot access can use fields specific to that
+variant. A known variant also permits destructuring with a plain `let` on a type
+with multiple variants. Alternative patterns use `|` between complete case
+patterns and must bind the same names with the same types.
 
-### Debugging and assertions
+Use `<>` to concatenate strings in a `case` guard. The right side of `<-` in
+`use` can be an expression yielding a callback-taking function, including a
+`case` that selects the function.
+
+### Assertions and unfinished code
+
+`assert` panics on `False`, carrying the source expression and values such as
+operator operands or function arguments. Test frameworks can display these
+alongside an optional `as` message.
 
 ```gleam
-echo 11 as "lucky number"
-assert telecom.is_up(key, strict, 2025) as "My internet must always be up!"
-let assert Ok(regex) = regex.compile("ab?c+") as "This regex is always valid"
+pub fn total_test() {
+  let total = 2 + 2
+  assert total == 4 as "Expected a total of four"
+}
 ```
 
-- `echo` prints the value and source location to standard error, can appear in
-  a pipeline without consuming the value, and triggers a publish warning when
-  left in the project.
-- `assert` panics on `False` and records the source expression and relevant
-  values for test frameworks.
-- Both `echo` and assertions accept custom messages with `as`.
+Use `echo 11 as "lucky number"` to label debug output beside its source location,
+above the value. Empty blocks `{}` produce an incomplete-block warning while
+surrounding code continues to be checked. `todo` can be a constant initializer
+for type checking; replace it before running because constants are evaluated at
+compile time.
 
-### Records and constants
+Put `@deprecated("…")` directly above a constructor to warn on uses of that
+variant while leaving other variants available without a warning.
 
-- Updating a field may change a generic record's type parameter.
-- Record-update syntax and list prepending with spread syntax are valid in
-  constant expressions.
-- Constants may contain `todo` and remain analysable, but a program containing
-  such a constant cannot run because constants are evaluated at compile time.
+## Packages and builds
 
-### Guards and patterns
-
-- String concatenation with `<>` is valid in case guards.
-- Alternative patterns must bind identical names with identical types and may
-  not be nested inside another pattern.
-- A record field accessor on a multi-variant type works without refinement only
-  when every variant has that field in the same position and with the same type.
-- Empty blocks are accepted as incomplete placeholders with a warning.
-
-### Bit arrays
-
-- Segment `size(n)` counts units and `unit` defaults to one bit.
-- Integer segments default to 8 bits and float segments to 64 bits.
-- Use `bits` for any-sized bit arrays and `bytes` when byte alignment is required.
-- UTF codepoint segments can specify endianness, and pattern sizes may contain
-  calculations.
-
-## High-use editor actions
-
-The language server can:
-
-- find references and rename types and values project-wide;
-- rename local variables, function arguments, modules, constructors in
-  constants, and variables bound in string-prefix patterns;
-- generate missing local or qualified functions with inferred annotations;
-- generate custom-type variants, exhaustive matches, dynamic decoders, and JSON
-  encoders;
-- convert calls to pipelines and `use` expressions to callback calls and back;
-- add or fill labels in calls and record patterns, using matching in-scope
-  variables where possible;
-- add annotations to every top-level definition or replace type holes with
-  inferred types;
-- extract constants, expressions, anonymous-function bodies, assignment values,
-  and consecutive pipeline segments;
-- merge equal case branches, collapse nested cases, expand discards and ignored
-  fields, remove unreachable clauses, and remove redundant record updates;
-- create a missing imported module's source file;
-- provide folding ranges and document highlights.
-
-Read [Editor and refactoring](references/editor-and-refactoring.md) before relying
-on the exact scope or output of any action.
-
-## High-use package and build commands
+### Inspect dependencies
 
 ```sh
 gleam deps tree
-gleam deps outdated
-gleam update
-gleam dev --no-print-progress
-gleam export package-information
-gleam export package-interface --out build/package-interface.json
-gleam export escript
+gleam deps tree --package package_c
+gleam deps tree --invert package_b
 ```
 
-- `gleam deps tree` accepts either `--package` or `--invert`, but not both.
-- `gleam deps outdated` shows current and latest versions and prints a summary
-  count even when no package is outdated.
-- Development tooling may live in `dev/` and run through `gleam dev` without
-  entering production output.
-- An exported escript is a single runnable Erlang-target file for machines with
-  Erlang installed.
+`--package` shows a dependency's subtree; `--invert` traces every path from a
+dependency back to the project. Passing both flags fails: run the views
+separately. `gleam deps outdated` compares resolved versions with repository
+releases, can show newer majors, and reports a count even when all are current.
+To adopt a major version outside the declared range, update `gleam.toml`'s
+constraint.
 
-## Target reminders
+For Git dependencies, use `git` and `ref`; `ref` accepts a tag, branch, or commit
+SHA. Add `path` when the package lives below the repository root.
+A dependency can appear in only one of `[dependencies]` and `[dev_dependencies]`;
+development dependencies are excluded from the published package.
 
-- JavaScript and BEAM have different float overflow behavior; float division by
-  zero produces zero on both targets.
-- JavaScript source maps require `javascript.source_maps = true`, and map files
-  must be served with the generated JavaScript.
-- External functions may combine an `@external` annotation with a Gleam fallback
-  body for targets without that external implementation.
-- Elixir calls use `@external(erlang, ...)` with the VM module's `Elixir.` prefix;
-  macros cannot be called this way.
-- Local JavaScript external paths are relative to the Gleam source file.
+### Development and CI
 
-Read [Targets and FFI](references/targets-and-ffi.md) before writing external
-declarations or manually constructing foreign runtime values.
+Modules in `dev/` can import `src/`, use development dependencies, and are
+excluded from production builds. For `my_app`, `gleam dev` calls `main` in
+`dev/my_app_dev.gleam`. `gleam dev --no-print-progress` hides compilation and
+launch progress while keeping the program's output.
+
+Use `gleam build --warnings-as-errors` to fail a CI build on compiler warnings.
+If a module fails, compilation skips modules that depend on it and continues
+with modules that can still build. The language server marks the responsible
+import in a skipped module.
+
+### Runtime, debugging, and deployment
+
+Under `[javascript]`, `runtime` is `"node"` by default, or `"deno"` or `"bun"`.
+Override it with `gleam run --target javascript --runtime bun`.
+Set `source_maps = true` and serve the generated maps alongside JavaScript for
+Gleam-source breakpoints and original exception locations.
+Set `typescript_declarations = true` to emit declarations; it defaults to off.
+
+`gleam export erlang-shipment` includes Windows and POSIX entrypoints regardless
+of build host; its POSIX launcher lets the VM receive signals such as `SIGTERM`.
+`gleam export escript` validates `main` and bundles compiled BEAM modules into
+one project-named executable. The destination machine needs Erlang installed.
+
+## Interop and target behavior
+
+An external function may also have a Gleam body: the declared target calls the
+external implementation and the other target uses the body. `@external` on an
+external type names the type used in Erlang specs or TypeScript declarations,
+carrying through type parameters.
+
+JavaScript externals returning Gleam `Nil` return `undefined`. Supported custom
+type constructors, variant tests, and accessors come from compiled `.mjs`
+modules. A type-level field accessor requires a shared label at the same
+position in every variant. Use the FFI reference for the exact generated APIs
+for lists, results, bit arrays, and dictionaries.
+
+JavaScript bit arrays support partial bytes, runtime pattern sizes, UTF-16 and
+UTF-32 segments, `unit(n)`, and 16-bit floats. Use `:bits` for any bit length and
+`:bytes` for byte-aligned data. A `:float` segment defaults to 64 bits.
+JavaScript patterns reading integer segments wider than 52 bits truncate to
+the first 52 bits and produce a warning. Use `bytes` to retain the original
+data when its size is a whole number of bytes.
+
+On BEAM, `Float` overflow raises an error. On JavaScript it produces `Infinity`
+or `-Infinity`; dividing two infinite values produces `NaN`.
+Rebuild projects affected by invalid Erlang output for user-defined types with
+Gleam 1.19.2 or later before running Dialyzer.
+
+## Editor quick reference
+
+Find References and Rename work across project modules for types and values.
+Record field navigation and renaming also work across modules, from declarations,
+labelled arguments or patterns, update labels, and field accesses. When the
+editor reports a file move or rename, imports and affected qualifiers update.
+
+Generate Function infers annotations and inserts a `todo` body; it also works
+for missing qualified calls in imported modules. Generate Missing Type inserts
+the needed type parameters. Annotate All Top Level Definitions fills missing
+annotations on the current module's constants and function signatures.
+
+Pattern Match on Value wraps a function call in a `case` based on its return
+type. Pattern tooling also handles bindings, lists, and discarded case patterns.
+Add Missing Patterns uses a catch-all for internal types, whose structure is
+hidden in exhaustiveness errors and whose fields are omitted from completion.
+
+Fill Labels uses an in-scope variable with a matching name and type, or `todo`
+when none matches. In constant constructor calls, it inserts `todo` values.
+Generate Dynamic Decoder works from the type declaration header, supports
+multi-variant types and `Nil`, and tries to supply a zero value for
+`decode.failure`. Generate JSON Encoder uses explicit field patterns so adding
+a record field causes a compile error in the generated encoder.
+
+Extract Variable can bind the start of a pipeline. Extract Function supports
+selected expressions, anonymous function bodies, consecutive pipeline stages,
+and assignment right-hand sides. Remove Echo strips every `echo` in the module
+while keeping the underlying expressions.
+
+## Library and standard-library behavior
+
+Use singular module path segments and spell acronyms as words, such as `Json`.
+Return a `Result` for fallible library operations; an OTP library can deliberately
+panic when its supervision tree is designed to handle the failure.
+For a Sans-I/O HTTP client, provide a `Request(String)` builder and a parser from
+`Response(String)` to a domain `Result`; the caller sends requests and controls
+retries and rate limiting.
+
+The callback for `list.index_map` receives the element first, then the index.
+`list.sort` preserves the input order of equal elements, and `list.sample`
+selects each input entry at most once. `string.split` with an empty separator
+splits into graphemes. `uri.percent_decode` preserves literal `+`; query parsing
+and encoding have separate behavior detailed in the standard-library reference.

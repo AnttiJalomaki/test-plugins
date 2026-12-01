@@ -1,205 +1,218 @@
 ---
 name: rails-knowledge-patch
 description: Ruby on Rails
-version: "8.1"
+version: "8.1.4"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Ruby on Rails Knowledge Patch
+# Rails Knowledge Patch
 
-Use the quick references for upgrade-sensitive defaults and common implementation paths. Open the linked topic file before changing that subsystem; the reference files contain the complete constraints and edge cases.
-
-## Reference index
+Use this skill when upgrading Rails applications or working on databases,
+background jobs, web responses, assets, storage, deployment, or diagnostics.
+Load the reference matching the task for detailed conditions and examples.
 
 | Reference | Topics |
-|---|---|
-| [Active Job and Solid Queue](references/active-job-and-solid-queue.md) | Transactional enqueueing, continuations, workers, recurring work, concurrency |
-| [Active Record and databases](references/active-record-and-databases.md) | Transactions, connections, migrations, queries, adapters, sharding, serialization, tests |
-| [Operations, observability, and deployment](references/operations-observability-and-deployment.md) | Development containers, Puma, events, CI, credentials, Kamal |
-| [Upgrading and compatibility](references/upgrading-and-compatibility.md) | Removed APIs, changed defaults, deprecated call forms, replacement paths |
-| [Web, assets, and storage](references/web-assets-and-storage.md) | Controllers, request parsing, Propshaft, Turbo, streaming, Active Storage |
-
-## Upgrade-critical changes
-
-### Do not use transaction block exits as rollback signals
-
-`return`, `break`, and `throw` no longer implicitly roll an Active Record transaction back. Do not use those exits as rollback signals.
-
-Register work that must follow persistence on the transaction object:
-
-```ruby
-Article.transaction do |transaction|
-  article.update!(published: true)
-  transaction.after_commit { PublishNotificationJob.perform_later(article) }
-end
-```
-
-Use `ActiveRecord.after_all_transactions_commit` for code that may run inside or outside a transaction but must wait for all open transactions to commit.
-
-### Audit removed Active Record call forms
-
-Before upgrading, replace or remove these forms:
-
-- Define `enum` with a positional name and mapping; keyword-style definitions are removed.
-- Pass `coder:` and `type:` to `serialize`; positional coder or class arguments are removed.
-- Do not point `alias_attribute` at a missing attribute or refer to a singular association by a plural name.
-- Do not depend on `read_attribute(:id)` resolving a custom primary-key attribute.
-- Remove `deferrable: true` from `add_foreign_key` and the `rewhere` option from `Relation#merge`.
-- Remove `ConnectionPool#connection`, `ActiveRecord::Base.clear_*_connections!`, and `flush_idle_connections!` calls.
-
-`establish_connection` does not eagerly make `connection.active?` true. Call `ActiveRecord::Base.connection.verify!` when immediate verification is required.
-
-### Update controller and framework compatibility
-
-- Do not compare `ActionController::Parameters` with a `Hash`.
-- Replace boolean `config.action_dispatch.show_exceptions` values with a supported symbolic value.
-- Do not pass content to void-element builders such as `tag.br`.
-- Do not call `form_with(model: nil)` or declare multiple route paths in one call.
-- Treat a leading `[` in a root query key literally; semicolons no longer separate query pairs.
-- Remove `Rails::ConsoleMethods`, `ActiveSupport::ProxyObject`, `@`-prefixed `attr_internal_naming_format`, array arguments to `ActiveSupport::Deprecation#warn`, `bin/rake stats`, and `STATS_DIRECTORIES`.
-
-Plan replacements for deprecated `Benchmark.ms`, `String#mb_chars`, `ActiveSupport::Multibyte::Chars`, `ActiveSupport::Configurable`, the Active Storage Azure backend, and arithmetic between `Time` and `ActiveSupport::TimeWithZone`. `to_time` always preserves the receiver timezone.
-
-### Patch Active Storage image processing
-
-Affected Rails security releases enable `Vips.block_untrusted(true)` at boot. With ruby-vips installed, require libvips 8.13 or newer and ruby-vips 2.2.1 or newer. Transforming BMP, ICO, PSD, unfuzzed formats, or ImageMagick-delegated formats can then fail with `Vips::Error`; attachment storage and download are unchanged.
-
-Remove unsupported MIME types from `variable_content_types` if the application should never transform them. MiniMagick processing is unchanged, but the block and version checks are process-wide whenever ruby-vips is installed.
-
-## Active Job quick reference
-
-### Enqueueing and transactions
-
-Jobs enqueued inside an Active Record transaction wait for commit and are dropped on rollback when the adapter supports transactional deferral. Current job-level configuration is boolean:
-
-```ruby
-class AuditJob < ApplicationJob
-  self.enqueue_after_transaction_commit = true
-end
-```
-
-Do not use the removed symbolic `:never`, `:always`, or `:default` values or the removed application-wide setting. `perform_all_later` honors the job-level setting.
-
-Also remove primitive `BigDecimal` serialization, numeric `scheduled_at`, and `retry_on wait: :exponentially_longer`. Use the adapters supplied by Sidekiq or `sucker_punch`, not the deprecated built-in adapters.
-
-### Resumable jobs
-
-Use `ActiveJob::Continuable` to split long work into durable steps. Advance the cursor only after each record completes:
-
-```ruby
-class ProcessImportJob < ApplicationJob
-  include ActiveJob::Continuable
-
-  def perform(import_id)
-    import = Import.find(import_id)
-    step :process do |step|
-      import.records.find_each(start: step.cursor) do |record|
-        record.process
-        step.advance! from: record.id
-      end
-    end
-  end
-end
-```
-
-## Solid Queue quick reference
-
-Production installation normally uses a separate `queue` database, `db/queue_schema.rb`, `config/queue.yml`, `config/recurring.yml`, and `bin/jobs`. Configure and prepare the database separately in each additional environment.
-
-Keep each worker's thread count at or below its queue database pool size minus two. Workers exhaust queue names in listed order before considering the next queue; within one queue, smaller numeric priorities run first and `0` is the default.
-
-Use async supervisor mode only when process isolation is unnecessary:
-
-```ruby
-plugin :solid_queue
-solid_queue_mode :async
-```
-
-The Puma plugin requires preloading and cannot use phased restarts. Async mode ignores worker `processes`.
-
-For `limits_concurrency`, `duration` is semaphore expiry, not a runtime limit. Defaults are `to: 1`, three minutes, the job class as `group`, and `on_conflict: :block`; `:discard` rejects the conflicting enqueue.
-
-## Database quick reference
-
-### Migrations and preparation
-
-On a fresh database, `db:migrate` loads the schema before pending migrations. Use `db:migrate:reset` to drop the database and replay all migrations; it supports multiple databases.
-
-`db:prepare` seeds only the primary database by default. Override per database:
-
-```yaml
-primary:
-  seeds: true
-analytics:
-  seeds: false
-```
-
-Set `schema_format` per database when stores need different Ruby and SQL dumps.
-
-### Pools and adapter floors
-
-Use `max_connections` for the maximum pool size and optionally configure `min_connections`, `keepalive`, and `max_age`; defaults remain unchanged. Ensure SQLite is at least 3.23.0 and PostgreSQL is at least 9.5 where the corresponding point release requires it. MySQL requires 5.6.4 or newer.
-
-For SQLite, replace adapter `retries` with `timeout`. Transactions use `IMMEDIATE` mode when possible, and busy errors surface as `ActiveRecord::StatementTimeout`.
-
-### Deterministic finders
-
-The framework default can reject `first` or `last` without relation or model order:
-
-```ruby
-config.active_record.raise_on_missing_required_finder_order_columns = true
-self.implicit_order_column = [:created_at, nil]
-```
-
-The trailing `nil` prevents automatic primary-key tie-breaking.
-
-## Web and asset quick reference
-
-### Propshaft
-
-Propshaft precompiles every file under `config.assets.paths`. Exclude compiler-only source directories by full path, and name already-digested files with `-[digest].digested.<extension>`.
-
-Configure SRI and opt individual helpers in:
-
-```ruby
-config.assets.integrity_hash_algorithm = "sha384"
-```
-
-```erb
-<%= stylesheet_link_tag "application", integrity: true %>
-```
-
-Production helpers omit integrity hashes over plain HTTP. `stylesheet_link_tag :all` selects every stylesheet; `:app` selects those below `app/assets`.
-
-### Turbo morph refreshes
-
-```html
-<meta name="turbo-refresh-method" content="morph">
-<meta name="turbo-refresh-scroll" content="preserve">
-```
-
-Use `refresh="morph"` on a `src`-backed Turbo Frame to reload and morph it during a page refresh. A `refresh` stream can override the method and scrolling; consecutive broadcast refreshes are debounced. In Rails, pair `broadcasts_refreshes` with `turbo_stream_from`.
-
-### Storage request hardening
-
-Active Storage accepts one byte range per request and caps it at 100 MB by default. Disk service keys containing dot segments, invalid paths, or paths outside the root raise `InvalidKeyError`; prefix deletion treats glob metacharacters literally.
-
-## Operations quick reference
-
-Generated Puma configuration uses three threads instead of five. Recalculate process and database-pool capacity after an upgrade. Generated Dockerfiles use jemalloc, and `BACKTRACE` disables server backtrace cleaning.
-
-Use `Rails.event` for structured events:
-
-```ruby
-Rails.event.set_context(request_id: request.request_id)
-Rails.event.tagged("checkout") do
-  Rails.event.notify("order.paid", order_id: order.id)
-end
-```
-
-Subscribers implement `emit(event)` and control serialization and output.
-
-For a Kamal 2 in-place migration, first deploy successfully with Kamal 1.9.x. Then convert secrets to `.kamal/secrets`, validate every destination with `kamal config`, and account for `kamal-proxy`, the `kamal` Docker network, and the default application port changing from 3000 to 80.
+| --- | --- |
+| [Upgrading and compatibility](references/upgrading-and-compatibility.md) | Removed configuration and APIs, deprecators, caches, time, JSON, formatting |
+| [Active Record and databases](references/active-record-and-databases.md) | Adapters, pools, migrations, schemas, transactions, shards, queries, associations, bulk writes |
+| [Active Job and Solid Queue](references/active-job-and-solid-queue.md) | Commit deferral, continuations, workers, failures, concurrency, recurring tasks |
+| [Operations, observability, and deployment](references/operations-observability-and-deployment.md) | Development containers, CI, events, credentials, Kamal upgrades and downgrades |
+| [Web, assets, and storage](references/web-assets-and-storage.md) | Controllers, routing, streaming, views, Propshaft, Turbo, uploads, image processing |
+
+## Breaking changes and deprecations
+
+### Configuration and extension cleanup
+
+Delete `config.read_encrypted_secrets`,
+`config.action_controller.allow_deprecated_parameters_hash_equality`,
+`config.active_record.commit_transaction_on_non_local_return`, and
+`config.active_job.use_big_decimal_serializer` from application configuration.
+Equality comparison between `ActionController::Parameters` and `Hash` was removed.
+
+Boolean values for `config.action_dispatch.show_exceptions` were removed, as were
+`config.action_dispatch.return_only_request_media_type_on_content_type`,
+`config.action_mailer.preview_path`, `config.active_storage.replace_on_assign_to_many`,
+and `config.active_storage.silence_invalid_content_types_warning`.
+
+Remove the `rails/console/methods` require, invocations of `bin/rake stats`,
+references to `STATS_DIRECTORIES`, and the Azure Active Storage service.
+Code statistics extensions should use `Rails::CodeStatistics.register_directory`
+and `bin/rails stats`.
+
+Supply a deprecator to `deprecate`, `deprecate_constant`, deprecation proxy
+constructors, and helpers such as `assert_deprecated`. Pass a single message
+string to `ActiveSupport::Deprecation#warn`.
+
+### Routes, views, and query parsing
+
+Replace route declarations mapping one declaration to multiple paths with separate
+declarations. Omit `model:` for URL-based `form_with` calls and omit content for
+void tags such as `tag.br`; explicit `model: nil` and void-element content were removed.
+Action View removed `@rails/ujs` in favor of Turbo.
+
+Leading brackets are preserved in query parameter names, and only `&` separates
+query parameters. `config.action_dispatch.ignore_leading_brackets` is deprecated.
+`url_for` omits optional route segments with blank-string values, as it does for
+`nil`; required segments retain their existing handling.
+
+### Transaction exits and job enqueueing
+
+Leaving a transaction block with `return`, `break`, or `throw` commits it.
+For job classes in Rails 8.1, set `self.enqueue_after_transaction_commit = true`
+or `false`. The application-wide setting and symbolic values `:always`, `:never`,
+and `:default` have been removed.
+
+The default separate Solid Queue database makes queue writes independent of
+application transactions. When jobs and app records share a connection, an enqueue
+can participate in the app transaction. In Rails 8, setting
+`self.enqueue_after_transaction_commit = true` defers enqueueing until commit
+regardless of queue connection. Since 8.1.2, `ActiveJob.perform_all_later` also
+defers jobs with this setting enabled.
+
+Numeric `scheduled_at` values and `wait: :exponentially_longer` for `retry_on`
+were removed. Use the Sucker Punch adapter from the `sucker_punch` gem; the built-in
+Sidekiq adapter is deprecated in favor of the `sidekiq` gem's adapter.
+Custom serializers must expose `klass` as a public method.
+
+### Database compatibility
+
+Register custom adapters with Active Record and use positional enum declarations
+such as `enum :status, { draft: 0, published: 1 }`.
+Rails 8.1 requires SQLite 3.23.0 or newer; Rails 8.1.3 raises the PostgreSQL minimum
+to 9.5. The minimum supported MySQL version is 5.6.4.
+
+Replace SQLite's removed `retries` option with `timeout`. MySQL's
+`unsigned_float` and `unsigned_decimal` helpers were removed; use a check constraint
+when a floating-point or decimal column must be nonnegative.
+
+`read_attribute(:id)` reads the attribute named `id` even with a different primary
+key. Use `record.id` to read the primary key. Remove `class_name:` from polymorphic
+`belongs_to` declarations.
+
+Persist pending association records before a bulk insert or upsert: those operations
+discard them and issue a deprecation warning. Using `with`, `with_recursive`, or
+`distinct` with `update_all` is deprecated; those clauses are still omitted from SQL.
+
+### Storage and image compatibility
+
+Rails 8.1.3.1 blocks libvips loaders and savers marked untrusted; variants of BMP,
+ICO, and PSD attachments can raise `Vips::Error`. Remove affected MIME types from
+`config.active_storage.variable_content_types` to skip their variant generation.
+If ruby-vips is installed, boot requires libvips 8.13+ and ruby-vips 2.2.1+.
+
+Rails 7.2.3.2 and 8.0.5.1 also apply the restrictions process-wide at boot whenever
+`ruby-vips` is installed, even when `:mini_magick` handles variants.
+With `image_processing` 2.x, install `ruby-vips` for Vips or `mini_magick` for MiniMagick.
+Rails 8.1.4 warns at boot if the configured backend gem is missing.
+
+## Database work
+
+### Setup, pools, and schema dumps
+
+`bin/rails db:migrate` loads the schema before migrations on a fresh database.
+`bin/rails db:migrate:reset` drops and recreates the database before replaying
+migrations and supports multiple databases.
+`bin/rails db:prepare` uses each database's `seeds` flag: it defaults to `true`
+for the primary database and `false` for others.
+
+In `config/database.yml`, use `max_connections` for pool size, `min_connections`
+for the floor, `keepalive` for idle connection checks, and `max_age` for connection
+lifetime. `keepalive: false` disables keepalive checks. Checkout respects
+`checkout_timeout` while waiting behind background connection maintenance.
+
+A database entry can set `schema_format: sql` or `schema_format: ruby`.
+Rails 8.1.4 restores the adapter's column order in `schema.rb`; serialized schema
+caches also preserve column and index order.
+
+### Queries and models
+
+With Rails 8.1 defaults, `first` and `last` raise `ActiveRecord::MissingRequiredOrderError`
+when there is no explicit order and no fallback from `implicit_order_column`,
+`query_constraints`, or the primary key. Supply an explicit order, or enable this
+behavior ahead of a defaults upgrade with
+`config.active_record.raise_on_missing_required_finder_order_columns = true`.
+
+Use `in_order_of(:status, [:urgent, :open], filter: false)` to keep unlisted rows
+while sorting listed statuses first. `in_order_of` ignores unserializable values;
+if all supplied values are unrepresentable, the relation returns no rows.
+Pass `cursor:` to batch on custom columns, for example
+`Product.in_batches(cursor: [:shop_id, :id]) { |batch| puts batch.count }`.
+
+Set `self.only_columns = %w[id name]` to consider only the listed columns. Deploy
+the allowlist before dropping a column so the existing application can run against
+either schema. The generated `SELECT` enumerates allowed columns.
+
+### Transactions and signed IDs
+
+`transaction` yields an `ActiveRecord::Transaction` for `after_commit` and
+`after_rollback` callbacks; a model's `current_transaction` exposes the same API.
+Use `ActiveRecord.after_all_transactions_commit` for code that can run with or
+without a surrounding transaction.
+
+Set `config.active_record.use_legacy_signed_id_verifier = :verify` to generate IDs
+using `Rails.application.message_verifiers["active_record/signed_id"]` while still
+verifying legacy IDs. Replace deprecated `signed_id_verifier_secret` with
+`Model.signed_id_verifier` for model-specific verifiers.
+
+## Jobs and queues
+
+Include `ActiveJob::Continuable` and divide long-running work into named steps so
+completed steps are skipped after a restart. A step can call a method by name or
+take a block. `advance! from:` updates the cursor saved on interruption and
+available as `step.cursor` on resumption.
+
+A Solid Queue worker polls its `queues:` list in order; numeric priority applies
+within each queue. A standalone `"*"` anywhere in the list polls all queues.
+Size the queue database pool at least two connections above the worker's `threads`
+count for polling and heartbeats.
+
+`on_conflict: :discard` drops jobs meeting a full concurrency limit; the default
+`:block` queues them until a slot opens. Jobs running past `duration` can overlap
+with later jobs. Recurring enqueue deduplication requires redundant schedulers to
+use the same schedule, with `config.solid_queue.preserve_finished_jobs` enabled
+and the job retained; tasks using another Active Job adapter can enqueue duplicates.
+
+## Web responses, assets, and refreshes
+
+New applications set `allow_browser versions: :modern` in `ApplicationController`.
+Custom guards accept per-browser minimum versions or `false` to block a browser.
+Unknown browsers and requests without a User-Agent header are allowed; blocked
+requests receive `public/406-unsupported-browser.html` with HTTP 406.
+
+Use `format.md` in `respond_to` for Markdown requests. `render markdown:` can
+take an object whose `to_markdown` method returns the response body.
+
+Use `RAILS_ASSET_URL` in JavaScript processed by Propshaft for digested asset URLs.
+Set `config.assets.integrity_hash_algorithm = "sha384"` and pass `integrity: true`
+to `stylesheet_link_tag` or `javascript_include_tag` for subresource integrity.
+Propshaft also accepts `sha256` and `sha512`; it omits generated hashes on production
+HTTP responses.
+
+During a morphing page refresh, Turbo reloads a frame marked `refresh="morph"`
+from its `src` and morphs its contents. A Turbo Stream with `action="refresh"`
+refreshes the current page; `method` accepts `morph` or `replace`, and `scroll`
+accepts `preserve` or `reset`. `broadcasts_refreshes` and `turbo_stream_from`
+connect model changes to refresh broadcasts; consecutive broadcasts are debounced.
+
+## Operations and deployment
+
+Run `rails new myapp --devcontainer` for a new app or `rails devcontainer` for an
+existing app. Define command steps in `config/ci.rb` and run them with `bin/ci`.
+Use `Rails.event.notify` for structured named events; `tagged` adds tags for a block,
+and `set_context` adds fields under `event[:context]` on subsequent events.
+
+For an in-place Kamal upgrade, deploy successfully with Kamal 1.9.x first. After
+installing Kamal 2, convert configuration, move secrets from `.env` to `.kamal/secrets`,
+and validate each destination with `kamal config -d <destination>`.
+Kamal 2 changes the proxy's default application port from 3000 to 80; set `app_port`
+for a non-default port, or move the application to port 80 and use `EXPOSE 80`.
+
+Run `kamal upgrade` separately for each destination; it replaces Traefik with
+`kamal-proxy` and restarts the deployed application and accessories on the `kamal`
+Docker network. `kamal upgrade --rolling -d staging` migrates one host at a time.
+Starting in Rails 8.1.1, Kamal production configuration leaves SSL assumption and
+enforcement off by default. When HTTPS terminates in front of Rails, configure
+`config.assume_ssl` and `config.force_ssl` explicitly.

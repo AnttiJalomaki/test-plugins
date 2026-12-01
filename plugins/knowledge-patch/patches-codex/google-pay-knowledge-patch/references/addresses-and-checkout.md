@@ -1,38 +1,35 @@
 # Addresses and Checkout
 
-## ISO 3166 administrative-area formatting
+Source batch: `web-merchant-integration`.
 
-`BillingAddressParameters.format` accepts `FULL-ISO3166`.
+## ISO 3166 administrative areas
 
-```js
-const billingAddressParameters = {
-  format: "FULL-ISO3166",
-};
-```
-
-`ShippingAddressParameters` also has a `format` property. Returned `Address`
-and `IntermediateAddress` objects include
+Set `BillingAddressParameters.format` to `FULL-ISO3166` to request a
+standardized billing address. `ShippingAddressParameters` also has a `format`
+property, and both `Address` and `IntermediateAddress` can return
 `iso3166AdministrativeArea`.
 
-## Payment-sheet checkout labels
-
-Set `TransactionInfo.checkoutOption` to `CONTINUE_TO_REVIEW` for a “Review
-Order” button.
-
 ```js
-const transactionInfo = {
-  checkoutOption: "CONTINUE_TO_REVIEW",
-};
+cardParameters.billingAddressRequired = true;
+cardParameters.billingAddressParameters = { format: "FULL-ISO3166" };
 ```
 
-The other documented values display these labels:
+## Payment-sheet action labels
 
-| Value | Displayed label |
+`TransactionInfo.checkoutOption` determines the payment-sheet button label.
+
+| Option | Payment-sheet label |
 | --- | --- |
-| `DEFAULT` | “Continue” |
-| `COMPLETE_IMMEDIATE_PURCHASE` | “Pay” |
+| `CONTINUE_TO_REVIEW` | Review Order |
+| `DEFAULT` | Continue |
+| `COMPLETE_IMMEDIATE_PURCHASE` | Pay |
+
+```js
+paymentDataRequest.transactionInfo.checkoutOption = "CONTINUE_TO_REVIEW";
+```
 
 ## Payment-sheet promo codes
 
-The `OfferInfo` API lets merchants update and display promo codes on the
-payment sheet.
+Use `OfferInfo` to update and display promo codes on the payment sheet.
+
+[Promo code tutorial](https://developers.google.com/pay/api/web/guides/tutorial#promo-codes)

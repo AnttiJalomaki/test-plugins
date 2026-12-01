@@ -1,199 +1,254 @@
 # Concurrency and isolation
 
-Concurrency behavior and APIs from batches `6.1-guide`, `6.2-approachable-concurrency`, `6.2-language`, and `6.2`.
+## Choosing actor isolation and protocol conformances
 
-## Contents
+### Approachable Concurrency settings in SwiftPM (6.2-approachable-concurrency)
 
-- [Approachable Concurrency migration](#approachable-concurrency-migration)
-- [Isolation defaults and opt-outs](#isolation-defaults-and-opt-outs)
-- [Async executor semantics](#async-executor-semantics)
-- [Isolation-aware function values and tasks](#isolation-aware-function-values-and-tasks)
-- [Conformances and imported APIs](#conformances-and-imported-apis)
-- [Task APIs](#task-apis)
-- [Actor-isolated destruction](#actor-isolated-destruction)
-- [Typed Foundation notifications](#typed-foundation-notifications)
-
-## Approachable Concurrency migration
-
-Xcode enables Approachable Concurrency for new projects. Existing projects must opt in because executor behavior can change. For a package, set tools version 6.2 and enable the component upcoming features per target. Enable them individually when migration fix-its must preserve old behavior before the complete bundle is active.
+For a target in Swift 6 language mode, enable the two Swift 6.2 features in `swiftSettings`. Swift 6 mode already enables `DisableOutwardActorInference`, `GlobalActorIsolatedTypesUsability`, and `InferSendableFromCaptures`.
 
 ```swift
-// swift-tools-version: 6.2
-.target(
-    name: "AppCore",
-    swiftSettings: [
-        .enableUpcomingFeature("DisableOutwardActorInference"),
-        .enableUpcomingFeature("GlobalActorIsolatedTypesUsability"),
-        .enableUpcomingFeature("InferIsolatedConformances"),
-        .enableUpcomingFeature("InferSendableFromCaptures"),
-        .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
-    ]
-)
+.target(name: "App", swiftSettings: [
+    .enableUpcomingFeature("InferIsolatedConformances"),
+    .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
+])
 ```
 
-## Isolation defaults and opt-outs
+### Default actor isolation per module (6.2-approachable-concurrency)
 
-### Per-module default actor isolation
-
-Swift 6.2 can infer `@MainActor` for otherwise unannotated declarations throughout a module. Pass `-default-isolation MainActor` or configure each SwiftPM target. With no setting, the default remains `nonisolated`; an imported module preserves the isolation chosen by its defining module.
+With Swift tools 6.2, set `.defaultIsolation(MainActor.self)` in a target's `swiftSettings` or pass `-default-isolation MainActor` to the compiler (`nil` and `nonisolated`, respectively, select the ordinary nonisolated default). Default main-actor inference yields to explicit or otherwise inferred isolation and is suppressed by direct conformance to a protocol refining `SendableMetatype` in the primary type declaration.
 
 ```swift
-.target(
-    name: "AppCore",
-    swiftSettings: [.defaultIsolation(MainActor.self)]
-)
+// Compiled with -default-isolation MainActor.
+nonisolated protocol Shareable: Sendable {}
+struct Direct: Shareable {} // nonisolated
+struct Extended {}         // @MainActor
+extension Extended: Shareable {}
 ```
 
-Only `MainActor` and `nonisolated` are valid defaults. Explicit or previously inferred isolation wins. Actor members do not gain global-actor isolation. A primary conformance to a protocol inheriting `SendableMetatype` suppresses default `@MainActor` inference.
+### Opting a type out of inferred global-actor isolation (6.1-guide)
 
-### Declaration-level `nonisolated`
-
-Since 6.1, put `nonisolated` on a protocol, struct, class, or enum to cut off global-actor isolation inferred through a conformance or inheritance chain. Cross into any actor-isolated members asynchronously as usual.
+Apply `nonisolated` to a struct, class, enum, or protocol to stop it from inheriting global-actor isolation. For example, a type conforming to a `@MainActor` protocol can keep its own methods callable from any actor while implementing the isolated requirement.
 
 ```swift
-nonisolated struct App: DataStoring {
-    let controller = DataController()
-    init() async { await controller.load() }
+@MainActor protocol Drawable {
+    func draw()
+}
+
+nonisolated struct Preview: Drawable {
+    @MainActor func draw() {}
+    func refreshInterval() -> Int { 60 }
 }
 ```
 
-Use the same explicit declaration-level opt-out for individual types in a module whose default is `MainActor`.
+### Global-actor-isolated protocol conformances (6.2-approachable-concurrency)
 
-## Async executor semantics
-
-### Caller-actor execution
-
-With `NonisolatedNonsendingByDefault`, a nonisolated async function runs on the caller's actor rather than switching automatically to the generic executor. `nonisolated(nonsending)` explicitly requests this behavior in any language mode. Non-`Sendable` arguments and results therefore do not cross an isolation boundary by default.
+Put the actor on the conformance to let isolated members satisfy otherwise nonisolated requirements, with use of that conformance limited to the specified actor. A generic use that requires both the protocol and `SendableMetatype` (including through `Sendable`) needs a nonisolated conformance to the protocol.
 
 ```swift
-final class Buffer { }
+@MainActor
+final class Selection: @MainActor Equatable {
+    var index = 0
+
+    static func == (lhs: Selection, rhs: Selection) -> Bool {
+        lhs.index == rhs.index
+    }
+}
+```
+
+### Actors conforming to global-actor protocols
+
+Swift (next) allows an `actor` to conform to a global-actor-isolated protocol. Actors also stop inferring global-actor isolation from property wrappers or protocols with inferred isolation, so annotate any affected static method or initializer that still needs to run on that global actor.
+
+```swift
+@MainActor protocol Service {}
+actor Worker: Service {
+    @MainActor static func refresh() {}
+}
+```
+
+### Suppressing inferred `Sendable`
+
+In Swift 6.4, `~Sendable` opts a type out of inferred `Sendable` conformance while allowing subclasses to declare their own conformance.
+
+```swift
+public class Base: ~Sendable {}
+```
+
+## Running and forwarding caller-isolated async work
+
+### Caller isolation for nonisolated async functions (6.2-approachable-concurrency)
+
+`NonisolatedNonsendingByDefault` makes both nonisolated async declarations and function types run on the caller's actor, and explicit `nonisolated(nonsending)` selects that behavior with either flag setting. Mark an existing async function `@concurrent` to preserve the hop off the caller's actor during migration.
+
+```swift
+final class Buffer { var count = 0 }
 
 nonisolated(nonsending)
-func prepare(_ buffer: Buffer) async { }
-```
-
-### Explicit concurrent execution
-
-Annotate an async function `@concurrent` when it must always switch off an actor to the generic executor. The annotation implies `nonisolated`. It is limited to async functions and cannot be combined with global-actor isolation, isolated parameters, or `@isolated(any)`. Arguments and results that cross from an actor must be `Sendable` or reside in a disconnected region.
-
-```swift
-@concurrent
-func crunch(_ bytes: [UInt8]) async -> Int {
-    bytes.reduce(0) { $0 + Int($1) }
+func increment(_ buffer: Buffer) async {
+    buffer.count += 1
 }
-```
 
-## Isolation-aware function values and tasks
-
-### Async function types
-
-`nonisolated(nonsending)` and `@concurrent` are part of an async function's type. Higher-order APIs preserve whether a call remains on the caller's actor or switches away. A function conversion that crosses an isolation boundary needs an async destination and `Sendable` argument and result types. Converting a `nonisolated(nonsending)` function to an actor-isolated function does not cross a boundary; it simply runs on that actor.
-
-### `#isolation`
-
-Inside a `nonisolated(nonsending)` async function, `#isolation` expands to the implicit optional actor inherited from the caller. Forward it to an `isolated (any Actor)?` parameter. It expands to `nil` inside `@concurrent` functions and synchronous nonisolated functions.
-
-### Unstructured tasks in nonisolated functions
-
-An unstructured `Task` created inside any nonisolated function does not inherit that function's implicit caller actor. Isolate the task explicitly when it must run on a particular actor; otherwise, capturing caller-isolated non-`Sendable` state is rejected.
-
-```swift
-nonisolated(nonsending) func schedule() async {
-    let caller = #isolation
-    Task { @MainActor in
-        // Explicitly main-actor isolated.
-    }
-}
-```
-
-## Conformances and imported APIs
-
-### Global-actor-isolated conformances
-
-With `InferIsolatedConformances`, a global-actor-isolated type can satisfy a normally nonisolated protocol through an inferred isolated conformance. Use that conformance only where the actor's isolation is available; it cannot escape across concurrency boundaries.
-
-```swift
 @MainActor
-final class Model: Equatable {
-    let id: Int
-    init(id: Int) { self.id = id }
-    static func == (lhs: Model, rhs: Model) -> Bool { lhs.id == rhs.id }
+func update(_ buffer: Buffer) async {
+    let incrementOnMain: @MainActor (Buffer) async -> Void = increment
+    await incrementOnMain(buffer)
 }
 ```
 
-### Objective-C async imports
+### Forwarding caller isolation (6.2-approachable-concurrency)
 
-Objective-C methods transformed by the import-as-async heuristic import as `nonisolated(nonsending)` even when the upcoming feature is disabled. This preserves their existing caller-actor behavior and avoids spurious sendability diagnostics.
-
-Imported Objective-C completion-handler parameters are considered `@Sendable` by default unless the Objective-C declaration requests otherwise. Revisit captures in existing callbacks when new sendability diagnostics appear.
-
-### Actor assertions in async contexts
-
-Nonisolated async code can now execute on an actor. Accordingly, `Actor` and `MainActor` APIs including `assertIsolated`, `assumeIsolated`, and `preconditionIsolated` are available from async contexts.
-
-## Task APIs
-
-### Task-group result inference
-
-Since 6.1, `withTaskGroup` and `withThrowingTaskGroup` infer `ChildTaskResult` from added tasks. Omit `of:` when all child tasks return the same type.
+Inside a `nonisolated(nonsending)` async function, `#isolation` can forward the caller's actor to an API with an `isolated (any Actor)?` parameter. A plain `Task { ... }` created inside the function starts nonisolated.
 
 ```swift
-let words = await withTaskGroup { group in
-    group.addTask { "Hello" }
-    group.addTask { "world" }
-    return await group.reduce(into: [String]()) { $0.append($1) }
+func logActor(isolation: isolated (any Actor)? = #isolation) async {
+    print(isolation as Any)
+}
+
+nonisolated(nonsending)
+func logCaller() async {
+    await logActor()
 }
 ```
 
-### Immediately started tasks
+### Actor isolation checks in async code (6.2-approachable-concurrency)
 
-`Task.immediate` starts synchronously when already on the target executor and continues until its first suspension. Task groups provide `addImmediateTask()` and `addImmediateTaskUnlessCancelled()`.
+`Actor` and `MainActor` expose `assertIsolated`, `preconditionIsolated`, and `assumeIsolated` in async contexts, so these checks can be used from caller-isolated async code.
+
+## Creating, observing, and naming tasks
+
+### Task-group child-result inference (6.1)
+
+`withTaskGroup` and `withThrowingTaskGroup` can infer the child result type from the body, which lets you omit `of:`.
 
 ```swift
-Task.immediate {
-    updateCachedState()
-    await refreshFromServer()
+let values = await withTaskGroup { group in
+    group.addTask { 42 }
+    var values: [Int] = []
+    for await value in group { values.append(value) }
+    return values
 }
 ```
 
-### Names
+### Starting a task immediately (6.2-language)
 
-`Task.init`, `Task.detached`, task-group `addTask`, and `addTaskUnlessCancelled` accept `name:`. Read the current optional name through `Task.name` for logging and debugging.
+`Task.immediate` runs inline up to the first suspension when the caller is already on the task's executor. Task groups offer `addImmediateTask` and `addImmediateTaskUnlessCancelled` for child tasks.
 
 ```swift
-Task(name: "Thumbnail loader") {
-    print(Task.name ?? "unnamed")
+@MainActor func start() {
+    Task.immediate { @MainActor in print("Task started") }
+    print("Caller continued")
 }
 ```
 
-### Priority escalation
+### Observing and raising task priority (6.2-language)
 
-`withTaskPriorityEscalationHandler` reports old and new priorities whenever the current task is escalated. A task handle's `escalatePriority(to:)` can explicitly raise, but never lower, its priority.
+Use `task.escalatePriority(to:)` to request a higher priority and `withTaskPriorityEscalationHandler` to observe increases from within the task. The handler receives both priorities and can run for each increase.
 
 ```swift
-let worker = Task(priority: .medium) {
+let job = Task(priority: .low) {
     await withTaskPriorityEscalationHandler {
-        await doWork()
-    } onPriorityEscalated: { old, new in
-        print("\(old) -> \(new)")
+        await Task.yield()
+    } onPriorityEscalated: { _, newPriority in
+        print(newPriority)
     }
 }
-worker.escalatePriority(to: .high)
+job.escalatePriority(to: .high)
 ```
 
-## Actor-isolated destruction
+### Reading the current task's name (6.2-language)
 
-An actor-isolated class can declare `isolated deinit`. Destruction moves to the actor's executor, so the deinitializer can access isolated and potentially non-`Sendable` state.
+Pass `name:` when creating a task or adding a child to a task group. Within the running task, `Task.name` gives its optional name.
+
+### Discarded throwing tasks
+
+In Swift 6.4, throwing unstructured task initializers support typed errors and diagnose discarded throwing tasks under `NoUseUnstructuredThrowingTask`. Keep the task handle to observe its result, or explicitly discard it with `_ =` when intentional.
 
 ```swift
-@MainActor
-final class Session {
-    let user: User
-    init(user: User) { self.user = user }
-    isolated deinit { user.isLoggedIn = false }
+enum ParseError: Error { case invalid }
+let parseTask = Task { () throws(ParseError) -> Int in
+    throw .invalid
 }
 ```
 
-## Typed Foundation notifications
+## Actor teardown and cancellation-aware cleanup
 
-Foundation's modern `NotificationCenter` API uses concrete message structs with stored payload properties instead of string names and untyped dictionaries. Conform a message to `MainActorMessage` for synchronous main-actor delivery or `AsyncMessage` for asynchronous delivery; isolation behavior becomes part of its type.
+### Actor-isolated deinitializers (6.2-language)
+
+Use `isolated deinit` to run a synchronous deinitializer on the class's actor and access actor-isolated state during teardown.
+
+```swift
+import Foundation
+
+@MainActor final class TimerOwner {
+    var timer: Timer?
+    isolated deinit { timer?.invalidate() }
+}
+```
+
+### Asynchronous cleanup in `defer`
+
+Swift 6.4 permits `await` in a `defer` body in an async scope. The body shares the enclosing scope's isolation, so cleanup can access the same actor-isolated state.
+
+```swift
+func runWithCleanup(_ work: () async throws -> Void,
+                    cleanup: () async -> Void) async rethrows {
+    defer { await cleanup() }
+    try await work()
+}
+```
+
+### Task cancellation shields
+
+In Swift 6.4, `withTaskCancellationShield` masks observation of task cancellation inside its scope. Use it around deferred cleanup that would otherwise exit early when it checks cancellation.
+
+```swift
+func runWithCleanup(_ work: () throws -> Void, cleanup: () -> Void) rethrows {
+    defer { withTaskCancellationShield { cleanup() } }
+    try work()
+}
+```
+
+## Task-local values and distributed interfaces
+
+### Optional defaults for task locals
+
+In Swift 6 language mode, a task local declared with an optional type alias needs an explicit `= nil` default. Task locals can also be declared as globals.
+
+```swift
+typealias RequestID = Int?
+@TaskLocal var requestID: RequestID = nil
+```
+
+### Shared interfaces for distributed actors
+
+In Swift 6.0, put an `@Resolvable` protocol in a module shared by the client and server. Clients resolve the synthesized type with `$Greeter.resolve` and can call its distributed methods without importing the server's concrete actor.
+
+```swift
+import Distributed
+
+@Resolvable
+protocol Greeter where ActorSystem: DistributedActorSystem<any Codable> {
+    distributed func greet(name: String) -> String
+}
+```
+
+## Messages, observation, and subprocesses
+
+### Typed NotificationCenter messages (6.2)
+
+Define a message type with stored properties for its payload. Conform it to `NotificationCenter.MainActorMessage` for synchronous main-actor delivery or `NotificationCenter.AsyncMessage` for asynchronous delivery.
+
+### Transactional observation streams (6.2)
+
+`Observations` is an async sequence of snapshots derived from observable state. It batches synchronous mutations into one transaction, which ends at the next `await` that suspends.
+
+### Async subprocess execution (6.2)
+
+The separate `Subprocess` package (0.1 at release) provides an async `run` API with captured output on the result.
+
+```swift
+import Subprocess
+
+let result = try await run(.path(FilePath("/usr/bin/swift")), arguments: ["--version"])
+let output = result.standardOutput
+```

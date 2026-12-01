@@ -1,50 +1,54 @@
 ---
 name: cert-manager-knowledge-patch
 description: cert-manager
-version: "1.21"
+version: "1.21.3"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# cert-manager Knowledge Patch
 
-Use this skill when upgrading, configuring, operating, or integrating cert-manager. Check the deployed cert-manager patch release before applying version-dependent guidance, and prefer a corrected patch release where one is called out.
+# cert-manager compatibility guidance
+
+Load this skill when upgrading cert-manager, configuring Certificates and issuers,
+changing Helm deployments, or diagnosing ACME, renewal, Gateway, and CA injection
+behavior. Use the topic references for complete configuration details and fixes.
 
 ## Reference index
 
 | Reference | Topics |
-|---|---|
-| [ACME and challenge solvers](references/acme-and-challenge-solvers.md) | ACME profiles, HTTP-01 and DNS-01 behavior, solver configuration, retries, and RBAC |
-| [Certificates and renewal](references/certificates-and-renewal.md) | Certificate fields, key rotation, renewal, keystores, output formats, validation, and issuance safety |
-| [Gateway, Ingress, and cert-shim](references/gateway-ingress-and-cert-shim.md) | Gateway API, ListenerSet, annotations, generated Certificates, and listener selection |
-| [Helm and platform operations](references/helm-and-platform-operations.md) | Chart values, ServiceAccounts, security contexts, NetworkPolicies, scheduling, and installation |
-| [Issuers and external providers](references/issuers-and-external-providers.md) | Vault, Venafi, Azure, external DNS providers, issuer validation, and API clients |
-| [Observability, cainjector, and clients](references/observability-cainjector-and-clients.md) | Metrics, logging, CA injection, webhook recovery, and generated clients |
-| [Upgrades and support](references/upgrades-and-support.md) | Upgrade hazards, deprecations, corrective patch releases, compatibility, and support policy |
+| --- | --- |
+| [ACME and challenge solvers](references/acme-and-challenge-solvers.md) | HTTP-01, DNS-01, provider changes, retries, RBAC, readiness, response limits |
+| [Certificates and renewal](references/certificates-and-renewal.md) | Key rotation, history, renewal policies, ARI, SANs, keystores, issuance correctness |
+| [Gateway, Ingress, and cert-shim](references/gateway-ingress-and-cert-shim.md) | ListenerSets, HTTPRoutes, parent references, annotations, generated Certificates |
+| [Helm and platform operations](references/helm-and-platform-operations.md) | Chart values, RBAC, Pod identity, networking, scheduling, webhook validation |
+| [Issuers and external providers](references/issuers-and-external-providers.md) | Vault, AWS IAM, Venafi, CA signing, issuer selection |
+| [Observability, cainjector, and clients](references/observability-cainjector-and-clients.md) | Metrics, logs, CA merging, server-side apply, Go clients |
+| [Upgrades and support](references/upgrades-and-support.md) | Distribution, compatibility, support policy, security patches, trust stores, source builds |
 
-## Upgrade blockers and changed defaults
+## Breaking changes and deprecations
 
-### Make private-key rotation explicit before an upgrade
+### Private keys and CertificateRequest history
 
-`Certificate.spec.privateKey.rotationPolicy` defaults to `Always`. Set it to `Never` before upgrading if a workload must retain its existing private key.
+In v1.18, `Certificate.spec.privateKey.rotationPolicy` defaults to `Always`:
+reissuance, including `cmctl renew`, generates a fresh key. Set it to `Never` to
+reuse the key. The v1.18 installation-wide opt-out is in the certificate reference.
+In v1.20, `DefaultPrivateKeyRotationPolicyAlways` is GA and cannot be disabled;
+remove settings that disable it and use `spec.privateKey.rotationPolicy: Never`
+on individual Certificates that need key reuse.
 
-```yaml
-spec:
-  privateKey:
-    rotationPolicy: Never
-```
+In v1.18, `Certificate.spec.revisionHistoryLimit` defaults to `1`. Upgrading
+garbage-collects stale CertificateRequests; set a higher limit explicitly before
+upgrading if more revisions must be retained.
 
-The old default-changing feature gate is GA and no longer configurable. Use the per-Certificate field.
+### HTTP-01 path validation and ingress selectors
 
-### Account for the revision-history limit
-
-`Certificate.spec.revisionHistoryLimit` defaults to `1`. Certificates that omit it no longer have the earlier unlimited/nil behavior.
-
-### Treat HTTP-01 ingress selection as exclusive
-
-Specify exactly one of `class`, `ingressClassName`, or `name` on an HTTP-01 solver. Generated solver Ingresses use `PathType: Exact`; if ingress-nginx strict path validation rejects them, use a corrected ingress-nginx release, disable its strict validation, or configure:
+In v1.18, solver Ingresses use `pathType: Exact`. Affected ingress-nginx versions
+reject the dot in `/.well-known/acme-challenge/` under strict path validation.
+Upgrade ingress-nginx to a fixed release such as v1.12.6 or v1.13.2, or set
+`controller.config.strict-validate-path-type: false` in its Helm values.
+On v1.18.1 or later, these cert-manager Helm values restore `ImplementationSpecific`:
 
 ```yaml
 config:
@@ -52,31 +56,43 @@ config:
     ACMEHTTP01IngressPathTypeExact: false
 ```
 
-### Avoid known bad initial patch releases
+In v1.19, set at most one of `class`, `ingressClassName`, and `name` under
+`http01.ingress`; combinations are rejected.
 
-- Use `1.17.1` or later for Cloudflare DNS-01, and `1.17.4` or later for URI name constraints.
-- Use `1.18.1` or later when disabling exact HTTP-01 paths.
-- Skip `1.19.0`; use `1.19.1` or later to avoid issuer-reference default reissuance and trailing-dot SAN regressions.
-- Use `1.19.2` or later for merged `global.nodeSelector` behavior.
-- Use `1.20.1` or later on OpenShift and when combining inferred Gateway `parentRefs` with annotation overrides.
-- Use `1.20.2` or later when setting both `webhook.config` and `webhook.volumes`.
-- Use `1.21.1` or later with disabled renewal and for DNS-01 issuer recovery after a missing Secret is created.
+### Helm RBAC and monitoring migrations
 
-### Prepare chart-managed identity and monitoring changes
+The v1.21 chart removes the default controller self-`tokenrequest` Role and
+RoleBinding. If `serviceAccountRef.name` points to the controller's ServiceAccount,
+supply RBAC granting the controller `create` on `serviceaccounts/token` for that
+account, or use a dedicated ServiceAccount with its own RBAC.
 
-Containers default to UID and GID `65532`. Update admission rules and volume permissions that assumed UID `1000` or GID `0`.
+For v1.21, remove these Helm keys because Helm rejects them:
 
-The chart no longer creates token-creation RBAC for the controller ServiceAccount. Give issuer-referenced ServiceAccounts explicit token RBAC. Remove the deleted ServiceMonitor/PodMonitor path and port override values; metrics use `/metrics` and the `http-metrics` port name.
+- `prometheus.servicemonitor.targetPort`
+- `prometheus.servicemonitor.path`
+- `prometheus.podmonitor.path`
 
-## Removed and deprecated behavior
+Custom monitors using `tcp-prometheus-servicemonitor` must use `http-metrics`
+and scrape `/metrics`. In v1.19, the ACME request count and duration metrics
+replace `path` with `action`; update dashboard and alert queries accordingly.
+In v1.20, Helm-based Prometheus monitoring uses the fixed metrics label value
+`cert-manager`; adjust selectors that used namespace- or release-derived values.
 
-### Remove obsolete feature-gate settings
+### Direct ACME writes and validation
 
-- Stop enabling `ValidateCAA`; it was deprecated before removal.
-- Do not configure `DefaultPrivateKeyRotationPolicyAlways`; the behavior is unconditional.
-- Do not rely on disabling `CAInjectorMerging`; bundle merging is unconditional.
-- `ServerSideApply` for cainjector is deprecated because cainjector always uses server-side apply.
-- Replace controller fields `enableGatewayAPI` and `enableGatewayAPIListenerSet` with `gatewayAPI.enabled` and `gatewayAPI.enableListenerSet`.
+Starting in v1.19.6, and in v1.20.3 on the 1.20 branch, `cert-manager-edit` drops
+Challenge `create` and Order `create`, `patch`, and `update`. Direct automation
+using those verbs needs explicit RBAC grants. Challenge `patch` and `update`
+remain available, including for removing stuck finalizers.
+
+Starting with v1.21.0-beta.0, an Order's `spec` is immutable, a user-created
+Challenge must have an Order owner even with custom write RBAC, and the controller
+checks the spec of an existing Challenge with the expected name.
+
+### Gateway configuration, CA injection, and Go clients
+
+In v1.21, `ControllerConfiguration` deprecates `enableGatewayAPI` and
+`enableGatewayAPIListenerSet` in favor of these nested controller configuration fields:
 
 ```yaml
 gatewayAPI:
@@ -84,115 +100,125 @@ gatewayAPI:
   enableListenerSet: true
 ```
 
-### Remove unavailable API and chart settings
+In v1.21, `CAInjectorMerging` is GA: remove `CAInjectorMerging=false` from
+cainjector's feature gates. Cainjector always uses server-side apply and deprecates
+`ServerSideApply`. Go clients using the deprecated `ObjectReference` declaration
+must update those references when adopting the v1.21 API.
 
-Migrate integrations away from the removed `ObjectReference` API type. Do not use `global.rbac.disableHTTPChallengesRole`; it was withdrawn after `1.18.0`. Remove the deleted Prometheus monitor override values before Helm schema validation.
+On v1.18, `ValidateCAA` is accepted but ignored and can be removed from settings.
 
-### Revisit direct ACME resource tooling
+### Pod identity and issuer-reference defaults
 
-The aggregate `cert-manager-edit` ClusterRole does not grant all direct Challenge and Order mutations. Certificate-driven issuance is unaffected; automation that manages these internal resources needs explicit RBAC.
+In v1.20, container UID and GID both default to `65532`, replacing UID `1000`
+and GID `0`. Check volume permissions that depend on the previous IDs.
+Use v1.19.1 or later for runtime issuer-reference defaults: v1.19.0 CRD defaults
+could trigger unnecessary certificate reissuance on upgrade.
 
-## Certificate and renewal quick reference
+## Renewal and issuance
 
-### Configure renewal deliberately
+### Renewal policies and recovery
 
-Use `renewBefore`, `renewBeforePercentage`, or the expressive `renewalPolicies` field as appropriate. Long-duration percentage calculations are corrected, and failed CertificateRequests default to a maximum backoff of 32 hours:
-
-```yaml
-config:
-  certificateRequestMaximumBackoffDuration: 8h
-```
-
-When `spec.renewal.policy: Disabled` is in use, require the patch release that fixes the controller panic.
-
-### Choose keystore and output compatibility
-
-JKS and PKCS#12 keystores may use a literal `password`, mutually exclusive with `passwordSecretRef`. The literal satisfies consumers that require a password; it does not add keystore security.
+Use `spec.renewal` for renewal policies and cron-based renewal windows beyond
+`renewBefore` and `renewBeforePercentage`. Disabling automatic renewal requires
+v1.21.1 or later because the setting can panic the v1.21.0 controller:
 
 ```yaml
 spec:
-  keystores:
-    jks:
-      create: true
-      password: changeit
+  renewal:
+    policy: Disabled
 ```
 
-Use the PKCS#12 `Modern2026` profile for AES-256/SHA-256 KDFs and FIPS 140-3 compatibility. Additional certificate output formats are always available without a feature gate.
+If v1.21.0 crash-loops after disabling renewal, remove `spec.renewal.policy` or
+change it from `Disabled` on each affected Certificate, then restart the controller.
+v1.21.2 fixes February 29 cron renewal windows across century years that skip leap day.
 
-### Validate issuer output and subject handling
+### Experimental ACME Renewal Information
 
-Large RSA keys use SHA-384 at 3072 bits and SHA-512 at 4096 bits. IP common names become IP SANs, IPv6 subjects work with HTTP-01, large PEM chains are accepted, mismatched CSR keys fail with backoff, and already-expired issuer responses stop instead of reissuing forever.
-
-## ACME and DNS quick reference
-
-### Select profiles and renewal information
-
-Select a CA-offered ACME certificate profile when needed. Experimental RFC 9773 renewal information is available with `ACMEUseARI`, allowing the CA to recommend renewal windows.
-
-### Use delayed validation only as an escape hatch
-
-`waitInsteadOfSelfCheck` skips the local HTTP-01 or DNS-01 self-check, waits for the configured duration, and asks the ACME server to validate. Reserve it for environments such as split-horizon DNS or NAT hairpinning.
-
-### Configure newer DNS solver controls
-
-RFC2136 supports explicit `protocol`; Azure DNS supports `zoneType: AzurePrivateZone`. DNS credentials are validated before issuer readiness. CloudDNS handles cleanup with large record sets, while DigitalOcean errors are retried and attached to Challenge events.
-
-## Gateway and ingress quick reference
-
-### Control generated Certificates
-
-Use `--extra-certificate-annotations` to copy selected annotations from Ingresses or Gateways. Changes to Duration or `RenewBefore` annotations reconcile immediately. Cert-shim also maps `cert-manager.io/alt-names` and `cert-manager.io/ip-sans`.
-
-### Configure ListenerSet deliberately
-
-ListenerSet certificate generation is alpha and requires its feature gate. For TLS-only ListenerSets, route HTTP-01 through the parent Gateway with:
+Enable `ACMEUseARI` on the controller to use the ACME server's recommended renewal
+window from `renewalInfo`. A CA can bring renewals forward during revocation or
+CA key rollover. The feature is experimental.
 
 ```yaml
-metadata:
-  annotations:
-    acme.cert-manager.io/http01-parentreffallback: "true"
+config:
+  featureGates:
+    ACMEUseARI: true
 ```
 
-Use `cert-manager.io/ignore-tls-listeners` to exclude selected Gateway TLS listeners. Passthrough listeners are ignored.
+Use v1.21.2 or later for correct issuer scoping of `replaces` when changing issuers.
+v1.21.3 records `status.acme.ari.certID` and fetches fresh ARI after issuance,
+preventing stale renewal windows from causing repeated issuance and CA rate limits.
 
-## Helm and operations quick reference
+### Backoff and staging Secret ownership
 
-### Apply chart-wide controls
+Set `certificateRequestMaximumBackoffDuration` in controller configuration,
+`config.certificateRequestMaximumBackoffDuration` in Helm, or
+`--certificate-request-maximum-backoff-duration=8h` to cap failed CertificateRequest
+exponential retry backoff. The default cap is `32h`.
 
-`global.nodeSelector`, `global.commonLabels`, component and solver runtime classes, chart-managed NetworkPolicies, percentage PodDisruptionBudgets, and templated ServiceAccount annotation keys and values are available. `global.hostUsers: false` opts chart-managed Pods into Kubernetes user namespaces on Kubernetes 1.33 or later.
+In v1.21.3, the request and issuance controllers accept the Secret named by
+`status.nextPrivateKeySecretName` only if the Certificate owns it, it has the
+`cert-manager.io/next-private-key` label, and its name differs from `spec.secretName`.
+The key manager uses generated staging Secret names, emits a `NotOwned` Warning
+event for an unowned Secret, and repoints status to the owned staging Secret when
+the names disagree.
 
-### Scope and clean up workloads
+## Solvers, providers, and generated Certificates
 
-`--namespace=<namespace>` restricts operation to that namespace and disables cluster-scoped controllers. Set `startupapicheck.ttlSecondsAfterFinished` to let Kubernetes remove the completed startup API check Job.
+### Self-checks and missing DNS solver Secrets
 
-## Observability and CA injection quick reference
+Set `waitInsteadOfSelfCheck` on an HTTP-01 or DNS-01 solver to skip the local
+self-check and request ACME validation after the configured delay. This can help
+when split-horizon DNS or NAT hairpinning gives the controller a different view
+from the ACME server.
 
-### Update metrics and log consumers
+In v1.21.0, creating a missing DNS-01 solver Secret can leave an ACME Issuer or
+ClusterIssuer at `Ready=False` with reason `InvalidSolver`. v1.21.1 restores
+reconciliation on Secret creation. On v1.21.0, edit the affected issuer's `spec`
+or restart the controller to retry; informer resync can take up to 10 hours.
 
-Use the certificate not-before/not-after timestamp metrics and `certmanager_certificate_challenge_status`. ACME request metrics use the bounded `action` label instead of `path`. Structured logging adds context, so exact full-line matches may fail. The Prometheus metrics label is consistently `cert-manager`.
+### Vault AWS IAM authentication
 
-### Plan CA rotation around unconditional merging
+The Vault issuer supports AWS IAM authentication through IRSA, EKS Pod Identity,
+or ambient EC2/ECS credentials without stored AWS access keys. Starting in v1.21.2,
+a namespaced Vault `Issuer` using AWS IAM auth can use controller ambient AWS credentials only with
+`--issuer-ambient-credentials=true`. Use an explicit `serviceAccountRef` for IRSA
+or a `ClusterIssuer` for cluster-scoped ambient authentication.
 
-Cainjector merges certificates into injected bundles to preserve trust overlap during rotation and always uses server-side apply. Use `--ignore-namespaces` to exclude namespaces from Secret watches.
+The webhook rejects `..` path segments in `spec.vault.path` and Vault auth mount
+paths; replace relative segments with the intended paths before submitting an Issuer or ClusterIssuer.
 
-## Issuer and API quick reference
+### ListenerSets and Certificate annotations
 
-### Prefer workload identity over long-lived credentials
+With Gateway API 1.5, annotate a ListenerSet to generate a Certificate. ListenerSet
+integration is alpha and disabled by default; its opt-in configuration is in the
+Gateway reference. For HTTP-01 with a TLS-only ListenerSet, set
+`acme.cert-manager.io/http01-parentreffallback: "true"` to attach the solver HTTPRoute
+to the parent Gateway and use a shared HTTP listener there.
 
-Vault issuers support AWS IAM authentication through IRSA, EKS Pod Identity, and ambient EC2/ECS credentials. Their service-account token audiences include the Vault server address. Configure a TLS server name when Vault certificate validation requires one, and never put `..` in Vault paths or auth mount paths.
+`cert-manager.io/ignore-tls-listeners` excludes selected Gateway TLS listeners.
+Cert-shim uses `cert-manager.io/alt-names` and `cert-manager.io/ip-sans` on
+Ingress-like resources for generated Certificate DNS and IP SANs. In v1.21.2,
+Gateway and ListenerSet listeners sharing a Secret produce deduplicated `dnsNames`.
 
-### Query and apply resources safely
+### Keystore encoding
 
-Issuer-reference group, kind, and name are selectable fields. Generated apply-configuration types support type-safe server-side apply. Use `iss` and `ciss` as the short names for Issuer and ClusterIssuer.
+JKS and PKCS#12 keystores accept either a literal `password` or `passwordSecretRef`.
+Set `spec.keystores.pkcs12.profile: Modern2026` for FIPS 140-3-compatible PKCS#12
+encoding with AES-256 and SHA-256-based key derivation.
 
-## Verification checklist
+## Diagnostics and upgrade fixes
 
-Before rollout:
+In v1.21.2, ACME Issuer conditions and Events contain bounded ACME problem
+documents or only the HTTP status code; use controller logs for the full error.
+For HTTP-01 self-check response bodies, use controller debug logs:
+`Challenge.status.reason` omits the body. ACME response bodies are capped at 16 MiB.
 
-1. Confirm the exact cert-manager patch release and Kubernetes/OpenShift compatibility.
-2. Render the Helm chart with all production values and validate the resulting RBAC, security contexts, Service ports, and NetworkPolicies.
-3. Inspect every Certificate for rotation and renewal assumptions.
-4. Exercise HTTP-01/DNS-01 solvers against the deployed ingress and DNS providers.
-5. Check alerts, dashboards, and log parsing for label and structured-log changes.
-6. Test CA-bundle overlap and all relying clients during issuer rotation.
-7. Prefer the latest patch release on a supported minor branch.
+v1.20.5 and v1.21.3 remove `emSign ECC Root CA - G3` from the base image trust
+store and use Go 1.26.10, whose `crypto/x509` rejects chains through compromised
+intermediates. v1.20.5 uses Debian 13 base images and also drops
+`AAA Certificate Services`. Building cert-manager 1.20 from source or importing it
+as a Go module requires Go 1.26 or later starting in v1.20.5.
+
+Only the latest patch of each supported minor branch receives upstream support.
+Use the upgrade reference for platform compatibility, branch support windows,
+security fixes, and the release-specific interpretation of scanner findings.

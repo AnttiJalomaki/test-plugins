@@ -1,119 +1,157 @@
 # Concurrency and asyncio
 
-## Threads, contexts, and queues
+## Task creation, cancellation, and iteration
 
-### Task-factory maintenance compatibility (`whatsnew-3.13`)
+### Custom task factory contracts
 
-Python 3.13.3 accidentally forwarded arbitrary `**kwargs` through task
-creation, breaking the established custom-factory contract. Python 3.13.4 and
-later restore that contract while retaining the extra keyword channel for
-`Task` and custom factories. Guard workarounds by maintenance release.
+*(whatsnew-3.13)*
 
-### Thread join completion (`3.13.0`)
+Python 3.13.3 briefly changed keyword forwarding to custom task factories. Python 3.13.4 restored the earlier factory contract while retaining explicit extra `**kwargs` support in `asyncio.create_task()`, `loop.create_task()`, and `TaskGroup.create_task()`.
 
-`Thread.join()` waits until the underlying operating-system thread exits,
-making a subsequent `fork()` from a multithreaded process safer.
+*(whatsnew-3.14)*
 
-### Free-threaded context contracts (`whatsnew-3.14`)
+`asyncio.create_task()`, `loop.create_task()`, and `TaskGroup.create_task()` forward keyword arguments to the task constructor or the custom factory, including `name` and `context`. A factory can accept `(loop, coro, **kwargs)` and return `asyncio.Task(coro, loop=loop, **kwargs)` to preserve those options, including `context=None`.
 
-`context_aware_warnings` and `thread_inherit_context` default on in
-free-threaded builds and off in GIL-enabled builds. Audit warning filters and
-context propagation across threads.
+### Async task-group cancellation
 
-### Queue-listener lifecycle (`3.14.0`)
+*(3.13.0)*
 
-`logging.handlers.QueueListener` is a context manager. Calling `start()` on an
-already started listener raises `RuntimeError`:
+When an externally cancelled `asyncio.TaskGroup` also has to raise an `ExceptionGroup`, it reissues cancellation on the parent task so the next `await` can deliver `CancelledError`. Task groups preserve `Task.cancelling()`, and `Task.uncancel()` can rescind a cancellation that has yet to be delivered when the count reaches zero.
 
-```python
-with QueueListener(queue, handler):
-    run_application()
-```
+### Cancelling an asyncio task group
 
-### Native thread diagnostics (`3.14.0`)
+*(3.15.0b3)*
 
-On Linux, `threading.Thread` propagates its name to the OS thread, and
-`faulthandler` output includes thread names. Use `faulthandler.dump_c_stack()`
-or `faulthandler.enable(c_stack=True)` to include native stacks.
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-### Context decorators and deferred execution (`whatsnew-3.15`)
+Call `group.cancel()` inside an `asyncio.TaskGroup` to cancel its unfinished tasks and exit the group without propagating a `CancelledError` from that cancellation.
 
-`ContextDecorator`, `AsyncContextDecorator`, `contextmanager()`, and
-`asynccontextmanager()` used as decorators keep their contexts active while a
-returned generator iterates or a coroutine awaits, instead of exiting when the
-deferred object is created.
+### Exceptions from shielded futures
 
-### Concurrent iterator helpers (`whatsnew-3.15`)
+*(2026-10-python-release-notes-1)*
 
-`threading.serialize_iterator`, `synchronized_iterator()`, and
-`concurrent_tee()` are supported ways to share iterators and generators among
-concurrent callers.
+If `asyncio.shield()` is cancelled and its inner future subsequently fails, the loop reports the future's exception only if it goes unretrieved.
 
-### Free-threaded iterator guarantees (`3.15.0b3`)
+### Cancelling an `as_completed()` iteration step
 
-One `range` iterator and shared `itertools` chain, cycle, combinations,
-combinations-with-replacement, permutations, product, `zip_longest`, and
-accumulate iterators support concurrent iteration in free-threaded builds.
+*(2026-10-python-release-notes-1)*
 
-## Asyncio lifecycle and observability
+Cancelling a pending `anext()` on an `asyncio.as_completed()` iterator preserves all awaitables for subsequent iteration.
 
-### Unix server socket cleanup (`3.13.0`)
+## Async servers, streams, and transports
 
-Closing a server created by `loop.create_unix_server()` automatically removes
-its Unix-domain socket path.
+### Closing servers and their clients
 
-### Live and asynchronous debugging (`3.14.0`)
+*(3.13.0)*
 
-Use `await pdb.set_trace_async()` inside a coroutine. `python -m asyncio ps PID`
-and `pstree PID` inspect live task relationships; `asyncio.capture_call_graph()`
-and `print_call_graph()` provide in-process views.
+`asyncio.Server.wait_closed()` waits for the server to close and its active connections to finish. Call `server.close()` first to stop accepting connections, then use `server.close_clients()` for graceful client closure or `server.abort_clients()` for immediate closure before awaiting `server.wait_closed()`.
 
-### Direct task-group cancellation (`whatsnew-3.15`)
+*(2026-10-python-release-notes-1)*
 
-`asyncio.TaskGroup.cancel()` terminates a group without adding a task whose
-sole purpose is to raise a sentinel exception.
+If a synchronous `client_connected_cb` passed to `asyncio.start_server()` raises, asyncio reports the exception and closes the transport. This allows `Server.wait_closed()` to finish once the server and its other connections close.
 
-### Quiet and isolated asyncio REPL (`3.15.0b3`)
+### Unix socket cleanup after asyncio server close
 
-The asyncio REPL honors `-q` and `-I`, handles exceptions raised from
-`PYTHONSTARTUP`, and closes its event loop when the session ends.
+*(whatsnew-3.13)*
 
-## Processes and interpreters
+A server created with `loop.create_unix_server()` now removes its Unix socket path by default when it closes. Update any separate shutdown cleanup to tolerate an already-removed path.
 
-### Shared-memory resource lifecycle (`3.13.0`)
+### Async stream delimiters
 
-`SharedMemory(..., track=False)` opts out of POSIX resource-tracker cleanup.
-The tracker exits nonzero when it detects a leak, and `atexit` handlers run for
-every multiprocessing start method.
+*(3.13.0)*
 
-### Safer first extension import (`3.13.0`)
+`StreamReader.readuntil()` accepts a tuple of byte separators and returns data through the first match, including the separator. For example, `await reader.readuntil((b"\n", b"\0"))` reads through either a newline or a NUL.
 
-When a built-in or extension module is first imported from a subinterpreter,
-its initializer first runs in the main interpreter. A single-phase module thus
-fails in an isolated subinterpreter before leaving global state or callbacks
-there.
+### Empty asyncio datagrams
 
-### Isolated-interpreter capability (`3.15.0b3`)
+*(whatsnew-3.13)*
 
-`sys.implementation.supports_isolated_interpreters` reports whether the
-runtime supports isolated interpreters.
+`DatagramTransport.sendto(b"")` now sends a zero-length datagram. Skip the call explicitly if empty data should produce no packet.
 
-### Multiprocessing startup controls (`3.15.0b3`)
+### UDP connection resets on the asyncio proactor loop
 
-`freeze_support()` works on every spawn-based platform and no longer selects a
-global start method. Creating a process from a spawn context likewise leaves
-the global method unchanged. `set_forkserver_preload(on_error=...)` accepts
-`ignore`, `warn`, or `fail`; spawned children inherit every command-line `-X`
-option.
+*(2026-10-python-release-notes-2)*
 
-## Native free-threading rules
+`asyncio.ProactorEventLoop` now reports `ConnectionResetError` on UDP sockets, matching `asyncio.SelectorEventLoop`.
 
-### Dictionary iteration (`3.14.0`)
+### Asyncio TLS shutdown timeouts
 
-`PyDict_Next()` does not lock in free-threaded builds. Hold a single critical
-section around the entire traversal, not one lock per step.
+*(2026-10-python-release-notes-2)*
 
-### Locale changes are process-wide (`whatsnew-3.14`)
+`ssl_shutdown_timeout` applies even if the peer has sent EOF while data queued for it remains unread. The transport aborts the connection with `TimeoutError` when the timeout expires.
 
-`locale.nl_langinfo()` may temporarily change `LC_CTYPE`. Concurrent
-locale-sensitive code can observe the transient process-wide change.
+## Thread context, warnings, locks, and iteration
+
+### Thread context inheritance
+
+*(3.14.0)*
+
+On free-threaded builds, a new `threading.Thread` defaults to a copy of the context of the caller of `start()`. Other builds default to an empty context. Pass `context=contextvars.Context()` or `context=contextvars.copy_context()` when the behavior needs to be independent of `-X thread_inherit_context`.
+
+### Context-local warning filters
+
+*(3.14.0)*
+
+`warnings.catch_warnings()` stores filters in a context variable when `sys.flags.context_aware_warnings` is true, so concurrent uses can have independent filters. The flag defaults to true on free-threaded builds and false on other builds. Enable it at startup with `python -X context_aware_warnings=1 app.py`.
+
+### Concurrent iteration
+
+*(3.15.0b3)*
+
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+
+The `threading` module provides `serialize_iterator` and `synchronized_iterator()` for sharing iteration across threads. Use `threading.concurrent_tee()` when each consumer needs its own iterator over the same input.
+
+### Locks during interpreter shutdown
+
+*(changelog-3-15)*
+
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+
+`threading.Lock` and `threading.RLock` acquisition can raise `PythonFinalizationError` during interpreter shutdown if Python detects that the acquisition would deadlock.
+
+### NaN timeouts on condition-based waits
+
+*(2026-10-python-release-notes-2)*
+
+`threading.Condition.wait()` now raises `ValueError` for a NaN timeout. The same applies to blocking operations that use it, including `threading.Event.wait()`, `threading.Semaphore.acquire()`, and `queue.Queue.get()`.
+
+## Multiprocessing startup and failures
+
+### Multiprocessing without a writable temporary directory
+
+*(2026-10-python-release-notes-1)*
+
+`multiprocessing` defaults to `spawn` in environments where it would normally select `forkserver` but cannot find a writable temporary directory. This lets the default context start processes on a read-only filesystem.
+
+### Interpreter options in multiprocessing children
+
+*(changelog-3-15)*
+
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
+
+The `spawn` and `forkserver` start methods now propagate all command-line `-X` options to child interpreters, including `context_aware_warnings`, `cpu_count`, and `thread_inherit_context`.
+
+### Forkserver preload failures
+
+*(3.15.0b3)*
+
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+
+`multiprocessing.set_forkserver_preload(["package"], on_error="warn")` emits `ImportWarning` for preload import failures. Use `"fail"` to raise an exception or keep the default `"ignore"` to tolerate failures silently.
+
+### Broken process pool futures
+
+*(3.15.0b3)*
+
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
+
+If a worker exits unexpectedly, each pending `ProcessPoolExecutor` future gets its own `BrokenProcessPool` instance. Handle it per future and avoid deduplicating pool failures by exception identity.
+
+## Context decorators
+
+### Context decorators on generators and coroutines
+
+*(whatsnew-3.15)*
+
+`ContextDecorator` and `AsyncContextDecorator`, including context managers created with `@contextmanager` and `@asynccontextmanager`, now keep the context open during iteration or awaiting when used to decorate generators, coroutines, or async generators.

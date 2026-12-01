@@ -1,79 +1,298 @@
 # Tooling, build, and deployment
 
-## Build artifacts
+## SvelteKit migration and configuration
 
-### Clientless builds
+### Upgrade requirements and migration
 
-When every route has CSR disabled, SvelteKit skips the client build entirely
-(`sveltekit-2.65.0`). Disable CSR for the complete route tree from the root
-layout when a fully server-rendered application is intended:
+> **Prerelease (`3`):** This guidance may change before stable release.
 
-```js
-// src/routes/+layout.js
-export const csr = false;
+Source batch: `3`.
+
+SvelteKit 3 requires Svelte 5 and Vite 8. The migrator applies supported changes and generates a TODO list for the rest. To start a new app on the release candidate, run `npx sv@next create my-new-app`.
+
+```sh
+npx sv@next migrate sveltekit-3 --tasks all --confirm
 ```
 
-Do not make deployment steps depend on client artifacts in this configuration.
+### Configuration in Vite
 
-### Inline bundles
+> **Prerelease (`3`):** This guidance may change before stable release.
 
-With `bundleStrategy: 'inline'`, builds no longer emit unused bundle and
-stylesheet files beside the inlined output.
+Source batch: `3`.
 
-### Precompressed Markdown
+Move SvelteKit configuration from `svelte.config.js` into `vite.config.ts`.
 
-Prerender precompression includes `.md` and `.mdx` files
-(`sveltekit-2.66.0`). Deployments that serve precompressed artifacts can serve
-generated Markdown through the same path.
+### Shared-code imports with `#lib`
 
-## TypeScript and Vite
+> **Prerelease (`3`):** This guidance may change before stable release.
 
-### Add Node types only when needed
+Source batch: `3`.
 
-Generated TypeScript configuration no longer injects `types: ['node']`.
-Projects without Node-specific source do not need `@types/node` merely to
-satisfy SvelteKit's generated configuration.
+Replace `$lib` imports with Node subpath imports under `#lib`. Spell out the filename and extension, including `index.ts` for a directory entry point.
 
-Svelte language tools and SvelteKit support TypeScript 6 without Svelte-specific
-compatibility workarounds.
+```ts
+import { formatDate } from '#lib/dates.ts';
+import { Button } from '#lib/components/index.ts';
+```
 
-### Forward Svelte plugin options
+### Generated TypeScript base config
 
-Options not handled by the `sveltekit` Vite plugin are forwarded to
-`vite-plugin-svelte`, allowing those plugin options to be supplied through
-`sveltekit(...)`.
+> **Prerelease (`3`):** This guidance may change before stable release.
 
-### Preserve Vite code splitting
+Source batch: `3`.
 
-An explicit Vite 8 `codeSplitting` setting remains effective
-(`sveltekit-2.67.0`); SvelteKit does not unnecessarily replace it.
+Set `extends` to `$app/tsconfig` in the app’s `tsconfig.json`. The generated base supplies more recommended compiler options, and the app config should specify `include` and `exclude` explicitly, with the service worker excluded.
 
-## CLI and configuration
+```json
+{
+  "extends": "$app/tsconfig",
+  "include": ["src/**/*", "vite.config.ts"],
+  "exclude": ["src/service-worker"]
+}
+```
 
-The Svelte CLI supports community add-ons, and `sv create` can scaffold a
-project from a Svelte Playground.
+### Vite development environments
 
-Svelte configuration accepts function values, allowing behavior that cannot be
-represented as static configuration data alone.
+> **Prerelease (`3`):** This guidance may change before stable release.
 
-## Hydration, adapters, and runtimes
+Source batch: `3`.
 
-Svelte can hydrate applications under a Content Security Policy. CSP-protected
-pages no longer need to treat client hydration as incompatible.
+SvelteKit 3 uses Vite’s Environment API. Integrations that rely on `FetchableDevEnvironment` need a different development environment to work with SvelteKit 3.
 
-SvelteKit can set up its Cloudflare adapter automatically, reducing the amount
-of deployment-specific configuration required for Cloudflare projects.
+## Environment variables and service workers
 
-The supported tooling and runtime matrix includes Deno.
+### Importing `defineEnvVars`
 
-## Package and compiler-tooling updates
+Source batch: `svelte-5.56.5-5.56.9-kit-2.70.0-2.70.3`.
 
-Import `defineEnvVars` from `@sveltejs/kit/env`
-(`svelte-5.56.5-5.56.9-kit-2.70.0-2.70.3`):
+SvelteKit 2.70.0 moves `defineEnvVars` to `@sveltejs/kit/env`. Update the import in your environment variable configuration. [Release change](https://github.com/sveltejs/kit/pull/16378)
 
 ```js
 import { defineEnvVars } from '@sveltejs/kit/env';
 ```
 
-The Svelte compiler `print` API accepts an `indent` option so compiler tooling
-can control indentation in printed output.
+### Explicit environment variables
+
+> **Prerelease (`3`):** This guidance may change before stable release.
+
+Source batch: `3`.
+
+Remove the experimental opt-in for explicit environment variables. Declare variables in `src/env.ts`, choosing which are public and which resolve at build time or application startup. Standard Schema validators can validate the declared values.
+
+### Build-time environment validation
+
+Source batch: `sveltekit-2.65.0`.
+
+In 2.65.2, `building` resolves correctly during the build. Use it to defer validation of explicit environment variables that are supplied only at runtime. [Release change](https://github.com/sveltejs/kit/pull/16058)
+
+### Dynamic public variables in prerendered pages and service workers
+
+Source batch: `sveltekit-2.65.0`.
+
+SvelteKit 2.65.2 lets prerendered pages and service workers read explicitly declared dynamic public environment variables. [Release change](https://github.com/sveltejs/kit/pull/16024)
+
+### Service-worker base in development
+
+Source batch: `sveltekit-2.66.0`.
+
+`base` from `$service-worker` is available in development, so service-worker URLs can use the configured base path in both development and production. [Release change](https://github.com/sveltejs/kit/pull/15882)
+
+### Service-worker imports and types
+
+> **Prerelease (`3`):** This guidance may change before stable release.
+
+Source batch: `3`.
+
+Replace `$service-worker` imports with the corresponding exports from `$app/env`, `$app/paths`, and `$app/manifest`. For typed worker events, import `self` from `$app/service-worker` and put a `tsconfig.json` alongside the worker with this base config.
+
+```json
+{
+  "extends": "$app/tsconfig/service-worker"
+}
+```
+
+## Build output and prerendering
+
+### Builds with client-side rendering disabled
+
+Source batch: `sveltekit-2.65.0`.
+
+SvelteKit skips the client build when every route has `csr` disabled. Build and deployment steps for these apps can expect server output without a client bundle. [Release change](https://github.com/sveltejs/kit/pull/15936)
+
+### Builds with a custom `NODE_ENV`
+
+Source batch: `sveltekit-2.65.0`.
+
+As of 2.65.1, builds with a non-standard `NODE_ENV` exclude the Vite development client. [Release change](https://github.com/sveltejs/kit/pull/16023)
+
+### Inline bundle output
+
+Source batch: `sveltekit-2.65.0`.
+
+With `bundleStrategy: 'inline'`, SvelteKit 2.65.1 stops emitting the unused standalone bundle and stylesheet files. Deployment steps that consume the build output should account for those files being absent. [Release change](https://github.com/sveltejs/kit/pull/16025)
+
+### Precompression for prerendered Markdown
+
+Source batch: `sveltekit-2.66.0`.
+
+When precompression is enabled, the build also produces compressed copies of prerendered `.md` and `.mdx` files. [Release change](https://github.com/sveltejs/kit/pull/15893)
+
+### Non-HTML responses at a prerendered root
+
+Source batch: `sveltekit-2.65.0`.
+
+Prerendering fails in 2.65.2 if the root `src/routes/+server.js` returns a non-HTML response. Serve a prerendered JSON or other non-HTML response from a non-root route. [Release change](https://github.com/sveltejs/kit/pull/15994)
+
+### Page and endpoint prerendering
+
+Source batch: `sveltekit-2.66.0`.
+
+Prerendering gives pages precedence over endpoints. Marking a route that contains both `+page` and `+server` as prerenderable fails early. [Page precedence](https://github.com/sveltejs/kit/pull/16076) [Prerender validation](https://github.com/sveltejs/kit/pull/16075)
+
+### Invalid URLs found during prerendering
+
+Source batch: `sveltekit-2.67.0`.
+
+Set `kit.prerender.handleInvalidUrl` in `svelte.config.js` to control how the prerender crawler handles invalid URLs it discovers. [Release change](https://github.com/sveltejs/kit/pull/16088)
+
+## Vite development, testing, and configuration
+
+### Svelte options on the Vite plugin
+
+Source batch: `sveltekit-2.66.0`.
+
+Pass `vite-plugin-svelte` options to `sveltekit()` in `vite.config.js`. The SvelteKit Vite plugin forwards options it does not recognize to `vite-plugin-svelte`. [Release change](https://github.com/sveltejs/kit/pull/16010)
+
+### Vite 8 code splitting
+
+Source batch: `sveltekit-2.67.0`.
+
+SvelteKit honors an explicit Vite 8 `codeSplitting` setting unless its build requires an override. [Release change](https://github.com/sveltejs/kit/pull/16118)
+
+### Client manifest imports with a custom Vite root
+
+Source batch: `sveltekit-releases`.
+
+SvelteKit `3.0.0-next.24` resolves client manifest imports relative to the configured Vite `root`. [Release change](https://github.com/sveltejs/kit/pull/16803)
+
+### Base paths in preview redirects
+
+Source batch: `sveltekit-releases`.
+
+In SvelteKit `3.0.0-next.24`, `vite preview` keeps `paths.base` when redirecting a prerendered page to its configured trailing-slash form. [Release change](https://github.com/sveltejs/kit/pull/16836)
+
+### pnpm global virtual store support in development
+
+Source batch: `sveltekit-2.65.0`.
+
+The development server in 2.65.2 can serve the client entry when dependencies are installed through pnpm's global virtual store. [Release change](https://github.com/sveltejs/kit/pull/16045)
+
+### Defined globals in Vitest
+
+Source batch: `sveltekit-2.69.0`.
+
+SvelteKit 2.69.2 sets its Vite `define` values on `globalThis` during Vitest runs, so tests can read them as globals. [Release change](https://github.com/sveltejs/kit/pull/16246)
+
+### Vite settings for dev-server response logs
+
+> **Prerelease (`sveltekit-3.0.0-next.25`):** This guidance may change before stable release.
+
+Source batch: `sveltekit-3.0.0-next.25`.
+
+SvelteKit sends dev-server response logs through Vite’s logger, so Vite’s `logLevel` and `customLogger` settings control them. [Release change](https://github.com/sveltejs/kit/pull/16858)
+
+### Function-valued configuration
+
+Source batch: `svelte-news`.
+
+Svelte tooling accepts functions in configuration, allowing configuration values to be computed. [April 2026 update](https://svelte.dev/blog/whats-new-in-svelte-april-2026)
+
+## TypeScript and compiler tooling
+
+### TypeScript 6 support
+
+Source batch: `svelte-news`.
+
+SvelteKit supports projects using TypeScript 6, and Svelte’s language tools also support TypeScript 6. [SvelteKit support](https://svelte.dev/blog/whats-new-in-svelte-may-2026) [Language tools support](https://svelte.dev/blog/whats-new-in-svelte-june-2026)
+
+### Node types in the generated TypeScript config
+
+Source batch: `sveltekit-2.66.0`.
+
+The generated `tsconfig.json` no longer sets `types: ['node']`, so projects can use it without installing `@types/node`. Projects that use Node APIs can still install their own Node typings. [Release change](https://github.com/sveltejs/kit/pull/15709)
+
+### Trusted Types dependency
+
+Source batch: `5.57.0`.
+
+Svelte lists `@types/trusted-types` as a development dependency. If your application relies on ambient types such as `TrustedHTML` from that package, declare it as a direct development dependency. [Release change](https://github.com/sveltejs/svelte/pull/18730)
+
+### Preprocessor sourcemaps with an empty source name
+
+Source batch: `svelte-5.56.5-5.56.9-kit-2.70.0-2.70.3`.
+
+Svelte 5.56.5 chains a preprocessor sourcemap into the compiler output even if its first source name (`sources[0]`) is an empty string. [Release change](https://github.com/sveltejs/svelte/pull/18518)
+
+### AST printer indentation
+
+Source batch: `svelte-5.56.5-5.56.9-kit-2.70.0-2.70.3`.
+
+Svelte 5.56.7 adds an `indent` option to the compiler’s AST printer. Set it with `print(ast, { indent })` when generating component source. [Release change](https://github.com/sveltejs/svelte/pull/18474)
+
+### Printing pending-only await blocks
+
+Source batch: `2026-10-svelte-release-notes`.
+
+The compiler’s `print` function in Svelte 5.57.2 preserves `{#await}` blocks with just a pending branch, such as `{#await request}<p>Loading…</p>{/await}`. [Release change](https://github.com/sveltejs/svelte/pull/18908)
+
+### Explicit directive values in compiler output
+
+Source batch: `2026-11-svelte-release-notes`.
+
+In Svelte 5.58.0, the compiler’s `print` preserves an explicit directive value that matches its name. For example, `use:enhance={enhance}` retains the argument passed to the action. [Release change](https://github.com/sveltejs/svelte/pull/19229)
+
+## CLI and deployment adapters
+
+### Community CLI add-ons
+
+Source batch: `svelte-news`.
+
+The Svelte CLI supports community-maintained add-ons for configuring a project. [May 2026 update](https://svelte.dev/blog/whats-new-in-svelte-may-2026)
+
+### Scaffolding a project from a playground
+
+Source batch: `svelte-news`.
+
+`sv create` can use a Svelte playground as the starting point for a local project. [October 2025 update](https://svelte.dev/blog/whats-new-in-svelte-october-2025)
+
+### Automatic Cloudflare adapter setup
+
+Source batch: `svelte-news`.
+
+SvelteKit supports automatic Cloudflare adapter setup when targeting Cloudflare deployments. [January 2026 update](https://svelte.dev/blog/whats-new-in-svelte-january-2026)
+
+### Rerouting in split serverless deployments
+
+> **Prerelease (`sveltekit-3.0.0-next.25`):** This guidance may change before stable release.
+
+Source batch: `sveltekit-3.0.0-next.25`.
+
+Adapters that deploy separate serverless functions can use `applyReroute` to apply the app’s `reroute` hook when routing requests. [Release change](https://github.com/sveltejs/kit/pull/16665)
+
+### Rerouting with the Vercel and Netlify adapters
+
+Source batch: `sveltekit-releases`.
+
+When an app uses split serverless functions, the Vercel adapter from `7.0.0-next.8` and the Netlify adapter from `7.0.0-next.10` use the result of the app’s `reroute` hook to select the function. [Release change](https://github.com/sveltejs/kit/pull/16665)
+
+### Vercel ISR output for server-only routes
+
+Source batch: `sveltekit-releases`.
+
+The Vercel adapter `7.0.0-next.8` omits incremental static regeneration (ISR) data endpoints for server-only routes. Account for the omission when checking the generated deployment routes. [Release change](https://github.com/sveltejs/kit/pull/16731)
+
+### Netlify’s prerendered root under a base path
+
+Source batch: `sveltekit-releases`.
+
+With the Netlify adapter `7.0.0-next.9`, a prerendered root page under a configured base path is served statically. The adapter strips trailing slashes from the paths in the edge function’s exclusion list. [Release change](https://github.com/sveltejs/kit/pull/16788)

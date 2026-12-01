@@ -1,138 +1,191 @@
 # Google Gen AI SDK migration
 
-## Replace legacy packages and model objects
+Use this reference for language-specific SDK types, installation, streaming, and media handling.
 
-Use the GA packages:
+## Java
 
-| Language | Legacy | Current |
-|---|---|---|
-| Python | `google-generativeai` | `google-genai` |
-| JavaScript | `@google/generative-ai` | `@google/genai` |
-| Go | `github.com/google/generative-ai-go` | `google.golang.org/genai` |
+### Java SDK public preview
 
-Create one client. Models, files, caches, and other managers are services on
-that client rather than separate model or manager objects.
+_Source: `rolling-2025-02-06`._
 
-```python
-from google import genai
+The Gen AI SDK for Java is available in public preview.
 
-client = genai.Client()
-response = client.models.generate_content(
-    model="MODEL_ID", contents="Hello"
-)
+### Java Maven dependency
+
+_Source: `genai-sdk-migration-update-2`._
+
+Replace the legacy `generativeai` artifact with `com.google.genai:google-genai`. The migration guide uses version `1.67.0` of the generally available SDK. [Installation](https://ai.google.dev/gemini-api/docs/migrate#install-sdk)
+
+```xml
+<dependency>
+  <groupId>com.google.genai</groupId>
+  <artifactId>google-genai</artifactId>
+  <version>1.67.0</version>
+</dependency>
 ```
 
-```javascript
-import {GoogleGenAI} from "@google/genai";
+### Java interaction output text
 
-const ai = new GoogleGenAI({apiKey: process.env.GEMINI_API_KEY});
-const response = await ai.models.generateContent({
-  model: "MODEL_ID",
-  contents: "Hello",
-});
+_Source: `genai-sdk-migration-update-2`._
+
+On a returned interaction, `outputText()` gives an `Optional<String>`. Supply a fallback if the response contains no text. [Text generation](https://ai.google.dev/gemini-api/docs/migrate#text)
+
+```java
+String text = interaction.outputText().orElse("");
 ```
+
+## Go
+
+### Inline image parts in Go
+
+_Source: `genai-sdk-migration`._
+
+Pass mixed text and image inputs as `[]*genai.Content`. Put the raw image bytes and MIME type in a `genai.Blob` on the image part.
 
 ```go
-import "google.golang.org/genai"
-
-client, err := genai.NewClient(ctx, nil)
-result, err := client.Models.GenerateContent(
-    ctx, "MODEL_ID", genai.Text("Hello"), nil)
+parts := []*genai.Part{
+    {Text: "Describe this image."},
+    {InlineData: &genai.Blob{Data: jpegBytes, MIMEType: "image/jpeg"}},
+}
+contents := []*genai.Content{{Parts: parts}}
+response, err := client.Models.GenerateContent(ctx, model, contents, nil)
 ```
 
-## Configure each call and use `client.aio`
+### Go generation config field types
 
-Generation settings belong in each call's `config`, as dictionaries or typed
-classes from `google.genai.types`. Python asynchronous methods mirror the sync
-surface below `client.aio`; they do not use an `_async` suffix.
+_Source: `genai-sdk-migration`._
 
-```python
-response = await client.aio.models.generate_content(
-    model="MODEL_ID",
-    contents="Hello",
-    config={"max_output_tokens": 200},
-)
-```
+Move generation settings from model setters to the per-call `*genai.GenerateContentConfig`. Use `genai.Ptr[int32]` for `Seed` and assign `MaxOutputTokens` directly.
 
-## Read flattened JavaScript responses and streams
-
-Generation returns the response itself. Read `response.text` as a property,
-not `result.response.text()`. `generateContentStream` returns its async iterable
-directly, not an object with a `.stream` member.
-
-```javascript
-const stream = await ai.models.generateContentStream({
-  model: "MODEL_ID",
-  contents: "Write a story.",
-});
-for await (const chunk of stream) process.stdout.write(chunk.text);
-```
-
-## Decide whether Python should execute functions
-
-Passing a Python callable in `tools` now executes it automatically. Disable
-automatic function calling when the application must inspect, authorize, or
-dispatch the call itself.
-
-```python
-response = client.models.generate_content(
-    model="MODEL_ID",
-    contents="What is the weather?",
-    config=types.GenerateContentConfig(
-        tools=[get_current_weather],
-        automatic_function_calling={"disable": True},
-    ),
-)
-call = response.candidates[0].content.parts[0].function_call
-```
-
-## Use parsed Python structured responses
-
-A Pydantic class can be the `response_schema`. The SDK validates returned JSON
-and exposes an instance through `response.parsed`.
-
-```python
-class Answer(BaseModel):
-    value: str
-
-response = client.models.generate_content(
-    model="MODEL_ID",
-    contents="Answer the question.",
-    config={
-        "response_mime_type": "application/json",
-        "response_schema": Answer,
+```go
+response, err := client.Models.GenerateContent(ctx, model, genai.Text("Write a short summary."),
+    &genai.GenerateContentConfig{
+        Seed:            genai.Ptr[int32](42),
+        MaxOutputTokens: 128,
     },
 )
-answer = response.parsed
 ```
 
-## Reference cached content from generation config
+### Go sampling and penalty field types
 
-Create caches through `client.caches`, then pass the returned name in
-generation config. Do not create a replacement model object from the cache.
+_Source: `genai-sdk-migration-update-2`._
 
-```python
-cache = client.caches.create(
-    model="MODEL_ID", config={"contents": [document]}
-)
-response = client.models.generate_content(
-    model="MODEL_ID",
-    contents="Summarize it.",
-    config=types.GenerateContentConfig(cached_content=cache.name),
-)
+In `genai.GenerateContentConfig`, `Temperature`, `TopP`, `TopK`, `PresencePenalty`, and `FrequencyPenalty` take `*float32` values. Use a float pointer for `TopK` even when the value is a whole number. [Generation configuration](https://ai.google.dev/gemini-api/docs/migrate#configuration)
+
+```go
+config := &genai.GenerateContentConfig{
+    Temperature: genai.Ptr[float32](0.5),
+    TopK:        genai.Ptr[float32](2),
+}
 ```
 
-## Handle plural JavaScript embeddings
+### Go chat creation and message parts
 
-`ai.models.embedContent` accepts `contents` and returns `result.embeddings`,
-not the legacy singular `result.embedding`. Put output dimensionality in
-request `config`.
+_Source: `genai-sdk-migration`._
+
+Create a chat with `client.Chats.Create`. Pass `nil, nil` for default config and empty history, then send text as a `genai.Part` value.
+
+```go
+chat, err := client.Chats.Create(ctx, model, nil, nil)
+if err != nil {
+    log.Fatal(err)
+}
+response, err := chat.SendMessage(ctx, genai.Part{Text: "Give me an example."})
+```
+
+### Go generation stream iteration
+
+_Source: `genai-sdk-migration-update-2`._
+
+`client.Models.GenerateContentStream` yields `(response, error)` pairs in a `range` loop. Check the error on each iteration. [Streaming](https://ai.google.dev/gemini-api/docs/migrate#streaming)
+
+```go
+for chunk, err := range client.Models.GenerateContentStream(
+    ctx, model, genai.Text("Write a short poem."), nil,
+) {
+    if err != nil {
+        log.Fatal(err)
+    }
+    if len(chunk.Candidates) == 0 || chunk.Candidates[0].Content == nil {
+        continue
+    }
+    for _, part := range chunk.Candidates[0].Content.Parts {
+        fmt.Print(part.Text)
+    }
+}
+```
+
+## JavaScript and TypeScript
+
+### TypeScript and JavaScript SDK public preview
+
+_Source: `rolling-2025-03-11`._
+
+The Gen AI SDK for TypeScript and JavaScript is available in public preview. [SDK documentation](https://googleapis.github.io/js-genai)
+
+### JavaScript schema type literals
+
+_Source: `genai-sdk-migration`._
+
+In JavaScript, `config.responseSchema` accepts lowercase strings for schema types. Set `responseMimeType` alongside the schema.
 
 ```javascript
-const result = await ai.models.embedContent({
-  model: "EMBEDDING_MODEL_ID",
-  contents: "Hello world",
-  config: {outputDimensionality: 10},
+const response = await ai.models.generateContent({
+  model,
+  contents: "List three common herbs.",
+  config: {
+    responseMimeType: "application/json",
+    responseSchema: { type: "array", items: { type: "string" } },
+  },
 });
-console.log(result.embeddings);
+console.log(response.text);
+```
+
+## Python and context caching
+
+### Python SDK general availability
+
+_Source: `rolling-2025-02-05`._
+
+The Gen AI SDK for Python is generally available.
+
+### Discover cache-capable models in Python
+
+_Source: `genai-sdk-migration`._
+
+Inspect `supported_actions` on the models returned by `client.models.list()`. The action string for explicit cache creation is `createCachedContent`.
+
+```python
+for model in client.models.list():
+    if "createCachedContent" in (model.supported_actions or []):
+        print(model.name)
+```
+
+### Context caching for 2.0 Flash
+
+_Source: `rolling-2025-04-16`._
+
+Context caching is available for `gemini-2.0-flash`, so repeated generation requests can reuse cached input. [Model documentation](https://ai.google.dev/gemini-api/docs/models#gemini-2.0-flash)
+
+### Python image generation options and bytes
+
+_Source: `genai-sdk-migration-update-2`._
+
+Use the uppercase option values in `types.GenerateImagesConfig`. The generated image bytes are in `generated_images[i].image.image_bytes`. [Image generation](https://ai.google.dev/gemini-api/docs/migrate#generate-images)
+
+```python
+from pathlib import Path
+from google.genai import types
+
+response = client.models.generate_images(
+    model=model,
+    prompt="A lighthouse in fog",
+    config=types.GenerateImagesConfig(
+        number_of_images=1,
+        safety_filter_level="BLOCK_LOW_AND_ABOVE",
+        person_generation="ALLOW_ADULT",
+    ),
+)
+for i, generated in enumerate(response.generated_images or []):
+    Path(f"image-{i}.png").write_bytes(generated.image.image_bytes)
 ```

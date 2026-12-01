@@ -1,133 +1,312 @@
 # Authentication and access control
 
-## Service accounts and login controls
+## API credentials and service accounts
 
-### API-key migration and removal
+### API key migration at startup
 
-On the first 11.6 startup, Grafana migrates API keys to service accounts; allow for authentication-object migration during startup and update operational inventory. (11.6.0)
+(11.6.0)
 
-API-key endpoints and API-key authentication code are removed. Replace all remaining API-key clients with service accounts. (12.1.0)
+Upgrading triggers automatic migration of existing API keys to service accounts at server startup.
 
-### Brute-force and lockout behavior
+### API key removal
 
-Authentication can set the maximum login attempts before lockout. (11.5.0)
+(12.1.0)
 
-Login-attempt validation can key on IP address. (11.6.0)
+The API key endpoints and API key authentication have been removed. Use service account tokens for API clients.
 
-A setting can disable username-based brute-force protection. Keep this distinct from other lockout dimensions when choosing the policy. (12.2.0)
+### Service account role display
 
-## OAuth, SAML, LDAP, and SSO
+(12.3.0-update-2)
 
-### OAuth token handling
+The service account role display includes hidden roles when you review an account’s access.
 
-OAuth providers can authenticate token exchange with `client_secret_jwt`. Once token-refresh retries are exhausted, Grafana returns an error instead of silently proceeding. (11.5.0)
+## Login protection and organization roles
 
-Improved session handling for OAuth and SAML is enabled by default. Azure/Entra workload identity and access-token user-info extraction are supported. (12.1.0)
+### Login lockout threshold
 
-OAuth can validate ID-token signatures. When `use_refresh_token` is enabled, it can require refresh tokens. SSO settings have a PATCH endpoint. (12.4.0)
+(11.5.0)
 
-SSO login remembers the user's last organization. Azure integrations support certificate authentication. Passwordless magic-link authentication is removed from both frontend and backend. (13.0.0)
+Administrators can configure how many failed login attempts trigger a user lockout.
 
-### SAML and LDAP
+### Login attempts by IP address
 
-Enterprise SAML accepts a configurable EntityID. Single logout includes the NameID and SessionIndex needed for the SLO exchange. (11.5.0)
+(11.6.0)
 
-`ssoSettingsSAML` is generally available and enabled by default. (11.6.0)
+Login-attempt validation also checks the source IP address.
 
-`ssoSettingsLDAP` is enabled by default. (12.1.0)
+### Username-based login protection
+
+(12.2.0)
+
+A server setting can disable the username-based login attempt check independently of the IP-based check.
+
+### Viewer access
+
+(12.0.0)
+
+Anonymous access uses the **Viewer** organization role. The `viewers_can_edit` setting has been removed.
+
+### Avatar access
+
+(12.1.0)
+
+Starting in 12.1.6, avatar requests require sign-in.
+
+### Organization role selection
+
+(12.1.0)
+
+The **None** role is unavailable in the role picker when advanced access control is disabled.
+
+### Correlation organization scope
+
+(12.1.0)
+
+Starting in 12.1.7, correlations require an organization ID other than `0`.
+
+## OAuth, SAML, SSO, and workload identity
+
+### OAuth client authentication and refresh failures
+
+(11.5.0)
+
+OAuth token exchange supports `client_secret_jwt` client authentication. Token refresh returns an error when it exhausts its retries.
+
+### SAML entity ID and single logout
+
+(11.5.0)
+
+Enterprise SAML supports a configurable `EntityID`. Single logout uses `NameID` and `SessionIndex` to identify the session.
+
+### SAML settings default
+
+(11.6.0)
+
+The `ssoSettingsSAML` feature is generally available and enabled by default.
+
+### SSO defaults
+
+(12.1.0)
+
+Improved session handling is enabled by default for OAuth and SAML, and the `ssoSettingsLDAP` feature toggle defaults to enabled.
+
+### OAuth user info extraction
+
+(12.1.0)
+
+OAuth can extract user information from the access token as a third source.
+
+### Azure workload identity
+
+(12.1.0)
+
+Authentication supports Azure/Entra workload identity.
+
+### OAuth token validation
+
+(12.4.0)
+
+OAuth login supports validating ID token signatures. With `use_refresh_token` enabled, administrators can also require the provider to return a refresh token.
+
+### SSO settings API
+
+(12.4.0)
+
+Use `PATCH` to update SSO settings through the API.
+
+### Sign-in changes
+
+(13.0.0)
+
+Passwordless sign-in through emailed magic links has been removed. SSO sign-ins now remember the user's last organization.
 
 ## JWT authentication
 
-JWT authentication supports `TlsSkipVerify`. (11.6.0)
+### TLS verification for JWT authentication
 
-JWT identities can be mapped to organization roles. (12.0.0)
+(11.6.0)
 
-JWT accepts `tls_client_ca` and `jwk_set_bearer_token_file`. (12.2.0)
+JWT authentication supports the `TlsSkipVerify` parameter to skip TLS certificate verification.
 
-JWT also accepts inline public keys. (13.1.0)
+### JWT organization roles
 
-## SCIM identity lifecycle
+(12.0.0)
 
-Group PATCH can add or remove members and change `externalId`. User PATCH ignores unsupported fields, and team `externalId` values can be changed. (12.1.0)
+JWT authentication supports organization role mapping from token claims.
 
-Enterprise SCIM can reject login for users that were not provisioned. Updates may clear `externalId`. DELETE now deletes a user rather than disabling the account, so downstream lifecycle expectations must change. (12.2.0)
+### JWT authentication settings
 
-SCIM is generally available. (12.4.0)
+(12.2.0)
 
-GroupAttributeSync routes are removed; clients must stop calling them. (13.1.0)
+When JWT authentication fetches a remote JWK set, `tls_client_ca` can supply a CA certificate file and `jwk_set_bearer_token_file` can supply a bearer token from disk.
 
-User-deletion audit events include the user name. (13.2.0)
+```ini
+[auth.jwt]
+jwk_set_url = https://identity.example.com/keys
+tls_client_ca = /etc/grafana/jwks-ca.pem
+jwk_set_bearer_token_file = /etc/grafana/jwks-token
+```
 
-## Role-based access control
+### JWT verification keys
 
-### Plugin, drilldown, and query permissions
+(13.1.0)
 
-Plugin roles may include `plugins:write`. Drilldown access requires `datasources:explore`. In Enterprise, `query` is required for data-source queries; `read` is not an alternative. (11.6.0)
+JWT authentication accepts an inline public key for token verification.
 
-The plugin basic-role seeder no longer automatically grants plugin-app access. Audit explicit application grants after upgrade. (12.2.0)
+## Data source, plugin, and Drilldown permissions
 
-### Dashboard, library, and snapshot permissions
+### Enterprise data source query permission
 
-Snapshot create and delete operations have separate RBAC roles. (11.5.0)
+(11.6.0)
 
-Dashboard endpoints under `/apis` perform fine-grained access checks, and `kubernetesClientDashboardsFolders` is enabled by default. (12.0.0)
+Running a data source query now requires the **Query** permission. Grant it explicitly to users or roles that need to run queries.
 
-Library-panel RBAC is generally available and enabled by default; `libraryPanelRBAC` is removed. Library elements can no longer be configured as library variables. (12.1.0)
+### Drilldown access
 
-Starting in 12.3.2, dashboard API requests enforce previously missing scope checks. Avatar requests require sign-in and respect their timeout, so anonymous avatar retrieval no longer works. (12.3.0)
+(11.6.0)
 
-### Data-source and organization scoping
+Grant the `datasources:explore` RBAC action to roles that need Drilldown access.
 
-Data-source label-based access control is available as a self-service public-preview feature. (12.0.0)
+### Plugin role permissions
 
-Enterprise LBAC rules can filter by team. (12.1.0)
+(11.6.0)
 
-Correlations cannot use `org_id=0`; records and requests need a concrete organization ID. (12.3.0)
+A plugin-defined role can grant the `plugins:write` action.
 
-### Grafana Live
+### Data source label-based access control
 
-Pushing data to Grafana Live is protected by RBAC. Grant a purpose-specific action instead of assuming authenticated users can push. (13.0.0)
+(12.0.0)
 
-## Custom roles and permission migrations
+Label-based access control for data sources is in public preview and supports self-service enablement.
 
-### Annotation permission replacements
+### Data source LBAC team filters
 
-Role creation, update, deletion, and assignment can fail when API-, Terraform-, or file-provisioned roles contain deprecated actions. Remove `fixed:annotations.dashboard:writer`, `fixed:annotations.dashboard:reader`, and `annotations:type:dashboard`; use dashboard or folder View/Edit/Admin permissions for dashboard annotations. Replace `annotations:*` with `annotations:type:organization` for organization annotations and dashboard/folder permissions for dashboard annotations. (13.0-upgrade)
+(12.1.0)
 
-### Global data-source scopes
+In Enterprise, filter the data source label-based access control rules by team.
 
-A global role cannot carry a scope such as `datasources:uid:<uid>`. Recreate it with a new UID as a non-global role because role scope cannot be changed in place. Set `datasource_type` on data-source permission resources where possible. (13.0-upgrade)
+### Enterprise plugin app permissions
 
-### Action sets and role writes
+(12.2.0)
 
-RBAC writes persist action sets only. Automation should preserve action-set references rather than expecting expanded individual actions to be written. (12.3.0)
+The plugin role seeder no longer grants app access through basic roles. Grant app access explicitly where users need it.
 
-The CLI command `grafana cli admin flush-rbac-seed-assignment` clears seeded RBAC assignments when maintenance requires it. (12.4.0)
+### Data source type in permissions
 
-Enterprise removes `/access-control/assignments/search` and the `IncludeMapped` argument from `GET /access-control/users/{userId}/roles`. Stop sending the deprecated role version on writes; Grafana increments it automatically. (13.0.0)
+(13.0.0)
 
-## Viewer and anonymous behavior
+Enterprise role provisioning accepts `datasourceType`. The data source permissions API also accepts a data source type through the `ds_type` query parameter.
 
-`viewers_can_edit` is removed. Anonymous access enforces the configured Viewer organization role. (12.0.0)
+## Dashboard, folder, and annotation permissions
 
-## Cloud migration access
+### Snapshot permissions
 
-Cloud Migrations is enabled by default in 11.5, and a dedicated migration-assistant role controls access. (11.5.0)
+(11.5.0)
 
-The Cloud Migrations feature toggle is removed. Use the configuration setting when the feature must be disabled. (12.4.0)
+RBAC adds roles for creating and deleting dashboard snapshots.
 
-## Auditing and sensitive data
+### Annotation authorization
 
-Enterprise query auditing can independently control recording of data-source request and response bodies. (12.2.0)
+(11.6.0)
 
-Enterprise query caching is disabled for a data source with `oauthPassThru=true`, preventing per-user OAuth credentials from being mixed with cached results. (12.3.0)
+Enabling `annotationPermissionUpdate` removes the folder access check from annotation authorization.
 
-Enterprise audit delivery to Loki can configure retries and a timeout. (12.4.0)
+### Folder permissions for missing folders
 
-Data-source request and response bodies are disabled in Enterprise audit logs by default. Opt in only when their diagnostic value outweighs the sensitivity and volume. (13.0.0)
+(12.3.0)
 
-Loki usage-insights events include the public-dashboard UID. (13.2.0)
+A folder permissions request for a missing folder returns HTTP 404.
 
-## Enterprise identity administration
+## RBAC role APIs and provisioning
 
-The AWS Secrets Keeper UI supports guided creation, editing, activation, deactivation, and deletion. Apply the same change-control expectations to every lifecycle action. (13.1.0)
+### RBAC action sets
+
+(12.3.0)
+
+RBAC now writes only action sets.
+
+### RBAC seed assignments
+
+(12.4.0)
+
+Use `grafana cli admin flush-rbac-seed-assignment` to clear RBAC seed assignment records.
+
+### Custom RBAC role enforcement
+
+(13.0-upgrade)
+
+Deprecated permissions can block role creation, updates, deletion, or assignment through Terraform, the API, or provisioning.
+
+- For a Terraform `grafana_role` with `global = true` and a `datasources:uid:<uid>` scope, recreate it as a non-global role with a new UID. Set `datasource_type` on data source permission resources where possible.
+- Remove `fixed:annotations.dashboard:writer`, `fixed:annotations.dashboard:reader`, and `annotations:type:dashboard` from custom role configuration. Use dashboard or folder permissions to control dashboard annotation access.
+- Replace `annotations:*` with `annotations:type:organization` for organization annotations and use dashboard or folder permissions for dashboard annotations.
+
+### Enterprise access control APIs
+
+(13.0.0)
+
+Role writes increment the version automatically, and supplying a version is deprecated. `GET /access-control/users/{userId}/roles` no longer accepts `IncludeMapped`, and `/access-control/assignments/search` has been removed.
+
+### Enterprise global roles
+
+(2026-10-grafana-grafana-release-notes)
+
+13.3.0 rejects creation of global roles in single-organization mode. Scope new roles to the organization.
+
+### Enterprise permission removal
+
+(2026-10-grafana-grafana-release-notes)
+
+The 13.3.0 access-control APIs allow removal of unowned permissions.
+
+## Enterprise SCIM and group synchronization
+
+### SCIM PATCH operations
+
+(12.1.0)
+
+Enterprise SCIM group PATCH can add or remove members and add or update a team's `externalId`. User PATCH ignores unsupported fields.
+
+### Enterprise SCIM PUT operations
+
+(12.1.0-update-2)
+
+A user `PUT` can deactivate the user. A group `PUT` can clear all group members in one request.
+
+### Enterprise SCIM login and lifecycle
+
+(12.2.0)
+
+SCIM can reject sign-ins from users who were not provisioned through SCIM. Updates accept an empty `externalId`, and a SCIM user `DELETE` now removes the account.
+
+### GroupAttributeSync routes
+
+(13.1.0)
+
+The `GroupAttributeSync` routes have been removed. Update any automation that calls them.
+
+## Enterprise audit logging
+
+### Audit logging of data source query bodies
+
+(11.5.0)
+
+Version 11.5.9 adds Enterprise audit settings for recording data source query request and response bodies.
+
+### Enterprise audit delivery to Loki
+
+(12.4.0-update-2)
+
+Enterprise audit logging lets you configure the retry count and timeout for delivery to Loki.
+
+### Enterprise audit body logging
+
+(13.0.0)
+
+Enterprise audit logs omit data source query request and response bodies by default. Enable body logging explicitly if audit processing depends on those fields.
+
+### Enterprise audit logs
+
+(13.2.0)
+
+User deletion events now record the deleted user's name.

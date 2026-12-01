@@ -1,41 +1,25 @@
 # Events, Meters, and Metrics
 
-## Event hierarchy and idempotency
+## Event hierarchy and deduplication
 
-Events accept `parent_id` for hierarchies and `external_id` as an idempotency
-key.
+Use `parent_id` to attach an event to a parent and `external_id` as the ingestion idempotency key. Event types are created by event name, support custom display labels, and have a statistics endpoint for aggregation.
 
-## Event types and statistics
+## Member usage and event costs
 
-Event types are created from event names. They support display names and a
-statistics endpoint. Events can carry cost metadata.
+Send `member_id` or `external_member_id` for member-level usage attribution. Ingestion validates the member. Events can also carry costs at sub-cent precision for customer and product breakdowns, and the variance API surfaces cost spikes or drops on individual events.
 
-Built-in events cover:
+## Automatic system events
 
-- Paid and refunded orders.
-- Customer creation and updates.
-- Subscription cycling, cancellation, and past-due transitions.
+The event explorer receives system events for order payments and refunds, customer creation and updates, and subscription cycle, cancellation, and past-due transitions. Subscription events include product IDs, and a past-due event records a payment failure separately from revocation.
 
-## Meter units
+## Meter units, time zones, and lifecycle
 
-Meters can define a unit label and value multiplier so raw tokens, requests,
-or bytes can be priced in larger units.
+Set a display unit and value multiplier on a meter to price raw usage in billing units such as millions of tokens. Pass `timezone` to the meter quantities endpoint to group results by local date. Granting meter credits creates a customer meter when needed, and a meter can be archived once active products and benefits no longer reference it.
 
-## Meter quantity time zones
+## Webhook delivery and endpoint health
 
-Meter quantity queries accept `timezone` for non-UTC grouping.
+Webhook payloads include a timestamp. Endpoints are disabled after 10 consecutive failures by default and organization members receive email when that happens. Events skipped while disabled do not count as failures. Re-enable the endpoint manually in the dashboard after resolving delivery issues. If you restrict webhook source IPs, account for the ranges added October 27, 2025. [Webhook IP allowlist](https://polar.sh/docs/integrate/webhooks/delivery#ip-allowlist)
 
-## Meter archive restrictions
+## Metrics query and order totals
 
-A meter cannot be archived while attached to an active product or referenced
-by an active benefit.
-
-## Metrics selection
-
-The Metrics API selects requested values with the `metrics` query parameter.
-The deprecated `focus_metrics` parameter has been removed.
-
-## Included order states
-
-Metrics calculations exclude pending and unpaid orders. They include only paid
-and refunded orders.
+Use the `metrics` query parameter to select which metrics to compute. The deprecated `focus_metrics` parameter was removed. Order-based metrics include paid and refunded orders, and cumulative revenue includes history before the requested date range.

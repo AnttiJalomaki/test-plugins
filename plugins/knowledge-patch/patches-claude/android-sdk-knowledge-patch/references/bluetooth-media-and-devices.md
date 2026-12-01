@@ -1,113 +1,93 @@
 # Bluetooth, Media, and Device Integration
 
-## Health sensors and session location
+## Bluetooth bonds, sockets, and companion associations
 
-### Replace broad health-sensor permissions
+### Bluetooth bond-loss and recovery signals (Android 16; api-36)
 
-Apps targeting API 36 must replace `BODY_SENSORS` with granular health
-permissions such as `READ_HEART_RATE`, and replace `BODY_SENSORS_BACKGROUND`
-with `READ_HEALTH_DATA_IN_BACKGROUND`. The change also applies to affected Wear
-OS APIs and health foreground services.
+On Android 16, the updated bond-loss flow disconnects a peripheral that fails authentication on reconnect, retains the local bond, and prompts the user to pair again. At target API 36, use `ACTION_KEY_MISSING` to detect the loss and later successful encryption reported by `ACTION_ENCRYPTION_CHANGE` to detect recovery, retaining legacy handling on devices that omit the missing-key broadcast.
 
-Mobile apps must declare an activity that shows the privacy-policy rationale.
-If the activity is missing, the health permission is revoked.
+### Automatic Bluetooth re-pairing changes bond-loss signals (Android 17; api-37)
 
-### Offer session-scoped precise location
+On Android 17, `ACTION_PAIRING_REQUEST` includes `EXTRA_PAIRING_CONTEXT` to identify a system-initiated re-pairing attempt. The system sends `ACTION_KEY_MISSING` only if automatic re-pairing fails.
 
-Jetpack can embed a system-rendered location button that grants precise
-location for the current session without a permission dialog. Declare
-`USE_LOCATION_BUTTON` before using the button.
+### Removing a companion device’s Bluetooth bond (Android 16; api-36)
 
-## Companion association
-
-### Handle discovery timeout as a dialog outcome
-
-On Android 16, companion-device discovery timeout no longer returns
-`RESULT_DISCOVERY_TIMEOUT` directly. The system displays a timeout dialog and,
-after the user dismisses it, reports `RESULT_USER_REJECTED`. Do not interpret
-that result only as an explicit rejection.
-
-### Use new profiles and association-time permissions
-
-Android 17 adds Medical Device and Fitness Tracker profiles to Companion Device
-Manager. `setExtraPermissions()` can include nearby-device grants in the
-association dialog.
-
-### Support cross-device Handoff
-
-Android 17 adds Handoff through `CompanionDeviceManager`. Integrate it with the
-association lifecycle instead of building a separate unassociated transfer
-channel.
-
-## Bluetooth bonds and sockets
-
-### Android 16 retains a bond after missing keys
-
-When authentication fails, Android 16 disconnects the device, retains the
-local bond, and asks the user to pair again rather than silently deleting the
-bond and initiating pairing.
-
-API 36 targets can observe `ACTION_KEY_MISSING` and
-`ACTION_ENCRYPTION_CHANGE`, but must tolerate OEM implementations that omit
-them. For a managed companion association, remove the bond explicitly with
-`CompanionDeviceManager.removeBond(int)` when product policy requires it.
-
-### Android 17 can repair a lost bond
-
-Android 17 can pair again in the background after bond loss. It replaces keys
-only after a successful connection with equal or stronger security.
-
-`ACTION_PAIRING_REQUEST` adds `EXTRA_PAIRING_CONTEXT`, and
-`ACTION_KEY_MISSING` is delayed until autonomous repair fails. Do not trigger a
-competing pairing flow before that outcome.
-
-### Treat RFCOMM closure as EOF
-
-For API 37 targets, an RFCOMM `BluetoothSocket` input stream returns `-1` when
-the socket closes or the connection drops. Check every read for `-1`; do not
-wait exclusively for `IOException`.
+On Android 16, apps targeting API 36 can unpair a Bluetooth device using its Companion Device Manager association ID. Observe bond changes through `ACTION_BOND_STATE_CHANGED`.
 
 ```kotlin
-while (true) {
-    val count = input.read(buffer)
-    if (count == -1) break
-    consume(buffer, count)
-}
+context.getSystemService(CompanionDeviceManager::class.java)?.removeBond(associationId)
 ```
 
-## Camera capture
+### Companion discovery timeout callback changes (Android 16; api-36)
 
-Android 17 adds:
+On Android 16, companion apps receive `RESULT_USER_REJECTED` when the user dismisses the system timeout dialog, replacing direct delivery of `RESULT_DISCOVERY_TIMEOUT`. Discovery stops at 20 seconds if at least one device was found by then and can continue longer if none were found.
 
-- `ImageFormat.RAW14`.
-- OEM-defined extension modes discoverable through
-  `isExtensionSupported(int)`.
-- Camera device-type APIs.
-- `CameraCaptureSession.updateOutputConfigurations()` for changing output use
-  cases without closing the session.
+### RFCOMM disconnects return end-of-stream (Android 17; api-37)
 
-Query capabilities rather than assuming every camera supports a format,
-extension, device type, or live output change.
+At target API 37 or higher, an RFCOMM `BluetoothSocket` input stream returns `-1` when the socket closes or drops. Exit the read loop on `-1` even if it already handles `IOException`.
 
-## Media codecs and audio devices
+### Companion association profiles and extra permissions (Android 17; api-37)
 
-Android 17 adds platform VVC/H.266 support, constant-quality recording through
-`MediaRecorder.setVideoEncodingQuality()`, and the
-`c2.android.xheaac.encoder` software encoder with loudness metadata. It also
-adds `AudioDeviceInfo.TYPE_BLE_HEARING_AID`.
+Companion Device Manager adds medical-device and fitness-tracker profiles. Use `setExtraPermissions` to include nearby permissions in the association dialog.
 
-Continue to query codecs and devices at runtime; do not infer availability from
-the platform release alone.
+### Cross-device handoff (Android 17; api-37)
 
-## Time, neural processing, and device categories
+Android 17 adds a Handoff API through `CompanionDeviceManager` for resuming app state on another device.
 
-### Observe time-zone offset-only changes
+## Ranging and carrier streaming rates
 
-Android 17 adds `ACTION_TIMEZONE_OFFSET_CHANGED` for daylight-saving and other
-changes where the time-zone offset changes without requiring a different zone
-identifier. Refresh offset-derived schedules and UI when receiving it.
+### New ranging modes (Android 17; api-37)
 
-### Declare direct NPU use
+Android 17 adds UWB downlink time difference of arrival (DL-TDOA) for indoor navigation and Wi-Fi proximity detection.
 
-API 37-targeted apps must declare `FEATURE_NEURAL_PROCESSING_UNIT` before
-accessing an NPU directly. Keep a fallback for devices without the feature.
+### Carrier streaming-rate queries (Android 17; api-37)
+
+Use `getStreamingAppMaxDownlinkKbps()` and `getStreamingAppMaxUplinkKbps()` to query carrier-allocated maximum streaming rates.
+
+## Audio lifecycle, routing, and video encoding
+
+### Background audio requires an eligible lifecycle (Android 17; api-37)
+
+On Android 17, playback and volume changes attempted outside an eligible lifecycle fail silently, and audio focus returns `AUDIOFOCUS_REQUEST_FAILED`. For apps targeting API 37 or higher, background audio requires a running foreground service plus either while-in-use capabilities or exact alarm permission for a stream using `USAGE_ALARM`.
+
+### LE Audio hearing-aid device category (Android 17; api-37)
+
+Route classification can distinguish LE Audio hearing aids from generic LE Audio headsets using `AudioDeviceInfo.TYPE_BLE_HEARING_AID`.
+
+### Constant-quality video recording (Android 17; api-37)
+
+Use `MediaRecorder.setVideoEncodingQuality()` to configure constant-quality video encoding.
+
+### Verify temporal layering after configuring an encoder (Android 17; api-37)
+
+After configuring the video encoder on Android 17, check `getOutputFormat()` to confirm temporal layering support.
+
+### VVC media support (Android 17; api-37)
+
+Android 17 adds platform support for Versatile Video Coding (H.266).
+
+### xHE-AAC software encoding (Android 17; api-37)
+
+`c2.android.xheaac.encoder` is a system-provided xHE-AAC encoder with support for loudness metadata.
+
+## Photo picker and camera capture
+
+### Photo picker portrait grid (Android 17; api-37)
+
+`PhotoPickerUiCustomizationParams` can change the picker grid from the default 1:1 square cells to a 9:16 portrait layout.
+
+### RAW14 capture (Android 17; api-37)
+
+Use `ImageFormat.RAW14` to capture 14-bit RAW images on compatible camera sensors.
+
+### Vendor-defined camera extensions (Android 17; api-37)
+
+Camera extensions can include vendor-defined modes. Query the mode with `isExtensionSupported(int)` before using it.
+
+### Camera device types (Android 17; api-37)
+
+Android 17 adds camera APIs that distinguish built-in, external USB, and virtual cameras.
+
+### Camera session output updates (Android 17; api-37)
+
+Use `CameraCaptureSession.updateOutputConfigurations()` to change outputs when switching use cases without closing the session.

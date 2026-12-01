@@ -1,43 +1,48 @@
 # International compliance and delivery assurance
 
-## Protected Delivery Token
+## Customs Detail API
 
-Protected Delivery Token lets a shipper require a PIN before package release.
-It tokenizes the shipper-generated PIN instead of exposing it directly.
+Look up current shipment compliance requirements with the Customs Detail API
+before entering customs data.
+See [Customs Detail](https://developer.ups.com/tag/Customs-Detail).
 
-## Customs Detail
+## Windsor Lane
 
-Customs Detail supplies current UPS-shipment compliance requirements so
-integrations can collect more accurate customs data before submission.
-
-## Windsor Lane shipping
-
-Shipping supports Northern Ireland-to/from-GB routes where the GB postcode
-begins `BT`, plus Northern Ireland-to/from-EU routes.
-
-The update adds `ConsgineeTypevalue` and `ShipmentRiskEnteringEU`.
-
-A commercial invoice is required or the API returns a warning.
+Shipping lists Northern Ireland–Great Britain shipments with a `BT` postal-code
+condition, as well as shipments between Northern Ireland and EU countries in
+either direction. A commercial invoice is required and the API returns a warning.
+The feed lists the new fields as `ConsgineeTypevalue` and `ShipmentRiskEnteringEU`.
 
 ## Mexico shipment tax IDs
 
-Shipping requests for Mexico shipments require tax-ID information. This
-matches the existing requirement for Indonesia and Vietnam.
+Shipping now requires tax ID information for Mexico shipments, as it does for
+Indonesia and Vietnam shipments.
+
+## Paperless Invoice eligibility
+
+Shipping updated the countries and territories eligible for Paperless Invoice.
+Check Appendix 2 for the current list before using it.
+See [Shipping Appendix 2](https://developer.ups.com/api/reference/shipping/appendix2?loc=en_US).
 
 ## Global Checkout GraphQL API
 
-Global Checkout provides guaranteed international duty-and-tax quotes at
-checkout through a GraphQL API.
+Use the GraphQL API to get a guaranteed quote for international fees, including
+duties and taxes, at checkout.
+See the [Global Checkout API](https://docs.globalcheckout.ups.com/ups-global-checkout).
 
-Its country, province, and measurement-unit codes are defined in a dedicated
-appendix.
+## Export Assure customs checks
 
-## Export Assure
-
-Export Assure provides interactive description-of-goods guidance and
-destination-specific commodity compliance checks.
+Interactive Description of Goods checks shipment descriptions and can ask for
+more detail. Commodity Compliance Guidance checks whether a commodity is
+prohibited in the destination country or needs additional customs documents.
 
 ## DeliveryDefense Address Confidence
 
-DeliveryDefense Address Confidence provides a pre-label address-confidence
-score based on delivery data.
+Use DeliveryDefense Address Confidence to score a delivery address before
+creating a label.
+
+## Protected Delivery Token
+
+Use the Protected Delivery Token API to tokenize a shipper-generated PIN.
+The recipient must verify the PIN before the package is released.
+See [Protected Delivery Token](https://developer.ups.com/tag/Protected-Delivery-Token).

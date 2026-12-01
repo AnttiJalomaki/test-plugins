@@ -1,99 +1,144 @@
 # Concurrency, alarms, and runtime lifecycle
 
-## Hibernation requires quiescence
+## Concurrency, initialization, and output gates
 
-Timers, an in-progress awaited `fetch()`, standard WebSocket API use, and an
-unfinished request or event prevent an idle object from hibernating. A plain
-`fetch()` subrequest does not keep the object alive solely because its returned
-body is still streaming. An otherwise eligible object currently hibernates
-after 10 seconds without an event: memory is discarded, the constructor runs
-again on the next event, and hibernatable client WebSockets remain connected.
+### Concurrency block timeouts and initialization errors
 
-## Input gates cover storage, not external I/O
+A `ctx.blockConcurrencyWhile()` callback that exceeds 30 seconds resets the Durable Object. While the callback runs, the runtime can still deliver events it explicitly initiates and holds unrelated events until it completes.
 
-Awaited Durable Object storage operations receive input-gate protection.
-Awaiting `fetch()`, R2, or other non-storage I/O allows another request to
-interleave. After external I/O, revalidate a version or other precondition
-before committing storage changes that depend on the earlier read.
+An exception escaping a `ctx.blockConcurrencyWhile()` callback resets the Durable Object. Handle recoverable initialization errors inside the callback if the instance can continue safely.
 
-## Output gates and implicit transactions
+### Pending writes also delay outbound requests
 
-Outgoing responses and network requests wait until pending storage writes
-finish. Consecutive writes with no intervening `await` are coalesced into one
-atomic implicit transaction. An intervening `await`, including one between
-legacy KV writes, ends that coalescing boundary.
+The output gate holds outbound `fetch()` requests as well as replies until pending Durable Object storage writes commit.
+
+### Dynamic Worker concurrency is scoped to the Durable Object
+
+A Durable Object can have requests in flight to up to ten distinct Dynamic Workers at once, shared across all concurrent requests to that object. Multiple in-flight requests to the same Dynamic Worker count once.
+
+## Hibernation, eviction, and shutdown
+
+### Hibernation and idle eviction have different conditions
+
+The runtime can hibernate an eligible object after 10 seconds of inactivity and normally evicts a non-hibernatable idle object after 70–140 seconds. Scheduled `setTimeout()` or `setInterval()` callbacks, an awaited `fetch()`, an unfinished event, a standard WebSocket, or an active outbound TCP or WebSocket connection prevents hibernation.
+
+### Outbound sockets defer idle eviction
+
+*Attribution: `2026`.*
+
+Active outbound TCP sockets opened with `connect()` and outbound WebSockets prevent idle eviction for up to 15 minutes per connection. The usual 70–140 second inactivity window applies after all outbound connections close, and a connection that reaches the 15-minute cap stops preventing eviction while remaining open.
+
+### Pending I/O prevents idle eviction without a client
+
+*Attribution: `2026-10-cloudflare-durable-objects-release-notes`.*
+
+Pending service binding requests, RPC or `fetch()` calls to another Durable Object, `this.ctx.container.monitor()`, promises passed to `this.ctx.waitUntil()`, and pending `setTimeout()` or `setInterval()` timers each prevent idle eviction for up to 15 minutes per operation. This is the default from compatibility date `2026-10-01`, with `durable_object_io_tasks_prevent_eviction` to enable it on older dates or `durable_object_io_tasks_do_not_prevent_eviction` to opt out.
+
+### Eviction can occur while a subrequest body streams
+
+A plain `fetch()` subrequest can still be streaming its response body when the Durable Object becomes eligible for eviction.
+
+### In-flight requests and shutdown
+
+Ownership is checked when an event starts and when it accesses storage, so an in-flight HTTP or RPC handler on a superseded instance can finish if it avoids storage and throws on storage access. Runtime updates allow such requests up to 30 seconds to finish, and a shutdown closes WebSockets.
+
+In-flight email and cron invocations follow the HTTP shutdown rules. They can finish during Durable Object shutdown if they avoid accessing the object’s storage.
+
+## Alarm scheduling and object resets
+
+### Pending alarms and running handlers
+
+`getAlarm()` returns `null` while a handler is running unless a new alarm has been scheduled. A failed alarm awaiting retry still counts as scheduled, and `deleteAlarm()` clears a pending alarm while any running handler continues.
+
+### Alarm handlers can read the retry count
+
+The `alarm()` handler can take an `AlarmInvocationInfo` argument whose `retryCount` lets it detect when automatic retries are nearly exhausted. If work is still pending, schedule a fresh alarm with `setAlarm()` and return. Throw earlier failures to use automatic retries.
 
 ```ts
-this.ctx.storage.sql.exec(
-  "UPDATE accounts SET balance = balance - ? WHERE id = ?",
-  amount,
-  from,
-);
-this.ctx.storage.sql.exec(
-  "UPDATE accounts SET balance = balance + ? WHERE id = ?",
-  amount,
-  to,
-);
-return "transferred";
-```
+import { DurableObject } from "cloudflare:workers";
 
-## SQLite schema migrations
-
-Durable Object SQLite does not support `PRAGMA user_version`. Keep an applied
-version in an ordinary table. Run constructor migrations inside
-`blockConcurrencyWhile()` so no event observes a partially migrated schema.
-
-```ts
-constructor(ctx: DurableObjectState, env: Env) {
-  super(ctx, env);
-  ctx.blockConcurrencyWhile(async () => {
-    await this.migrateUsingVersionTable();
-  });
+export class CacheRefresh extends DurableObject<{ SOURCE_URL: string }> {
+  async alarm(info?: AlarmInvocationInfo) {
+    try {
+      const response = await fetch(this.env.SOURCE_URL);
+      if (!response.ok) throw new Error(`Refresh failed: ${response.status}`);
+      await this.ctx.storage.put("cachedBody", await response.text());
+    } catch (error) {
+      if (info && info.retryCount >= 5) {
+        await this.ctx.storage.setAlarm(Date.now() + 30_000);
+        return;
+      }
+      throw error;
+    }
+  }
 }
 ```
 
-## Instance uniqueness and replacement
+### Multiple scheduled alarms with the Actors SDK
 
-Global uniqueness is checked when an event begins and whenever it accesses
-storage. A stale HTTP or RPC event that never touches storage can finish after a
-replacement instance starts; if it later accesses storage, the runtime stops it
-with an error. WebSocket requests are terminated during shutdown. Requests
-interrupted by a runtime update receive at most 30 seconds to finish.
+The SDK's alarm helpers can schedule multiple alarms for one object using an absolute date, a delay in seconds, or a cron expression. They also work with classes that extend `DurableObject` directly.
 
-## No shutdown finalizer
+### Immediate reset with `ctx.abort()`
 
-There is no shutdown hook before deployment, eviction, or runtime-driven
-replacement. Persist progress and checkpoints incrementally instead of relying
-on a final memory flush.
+`ctx.abort("Reset requested")` immediately resets the object and logs a JavaScript `Error` with that message. The error bypasses application `catch` blocks.
 
-## Mixed-version rollout window
+### Suppress alarm retries with `ctx.abort()`
 
-Worker and Durable Object code deploy with eventual consistency. For seconds to
-minutes, new Worker code can call an older Durable Object version; gradual
-deployment lengthens the overlap. Keep HTTP and RPC contracts forward- and
-backward-compatible across adjacent releases.
+*Attribution: `4.126.0`.*
 
-## Active outbound connections and eviction
-
-An active connection opened by `connect()` or an outbound WebSocket keeps the
-object alive (since 2026). Once all such connections close, the usual 70–140
-second inactivity window starts. Any one connection blocks eviction for at most
-15 minutes; normal eviction rules resume afterward even if it remains open.
-
-## Alarms
-
-Alarms do not recur automatically and may be delivered more than once. Schedule
-the next occurrence explicitly and make the handler idempotent.
-`AlarmInvocationInfo.retryCount` can guide creation of a new alarm before the
-remaining retries are exhausted.
-
-With compatibility date `2026-02-24` or later, `ctx.storage.deleteAll()` removes
-the object's alarm as well as all stored data on both KV- and SQLite-backed
-objects. A separate `deleteAlarm()` is unnecessary for a full reset.
+By default, an in-progress alarm interrupted by `ctx.abort()` retries after the Durable Object resets. Pass `{ retryAlarm: false }` as the second argument on each abort path that should suppress the retry, including calls from other requests running concurrently with the alarm.
 
 ```js
-await this.ctx.storage.deleteAll();
+import { DurableObject } from "cloudflare:workers";
+
+export class CleanupTask extends DurableObject {
+  async alarm() {
+    await this.ctx.storage.deleteAll();
+    this.ctx.abort("Cleanup complete", { retryAlarm: false });
+  }
+}
 ```
 
-Under local `wrangler dev`, alarm methods may fail after hot reload. Restart the
-development command after editing alarm code.
+Local development with `retryAlarm` requires Wrangler 4.126.0 or later.
+
+## TCP and Containers
+
+### Forward inbound TCP to a Container
+
+*Attribution: `2026-11-cloudflare-durable-objects-release-notes`.*
+
+In public beta, Spectrum delivers TCP connections to a Worker's `connect(socket, env)` handler. Worker-origin applications are available on Pro and Business zones and on Enterprise zones with Spectrum Enterprise. Without Spectrum Enterprise, Pro and Business zones get one Worker-origin application on one TCP port per zone.
+
+Call `connect()` on the Durable Object stub to reach its socket handler, then open a socket to the running Container. `allowHalfOpen: true` preserves TCP half-closes, and the Container terminates TLS and handles bidirectional gRPC.
+
+```js
+import { DurableObject } from "cloudflare:workers";
+
+const options = { allowHalfOpen: true, secureTransport: "off" };
+
+async function relay(incoming, outgoing) {
+  try {
+    await outgoing.opened;
+    await Promise.all([
+      incoming.readable.pipeTo(outgoing.writable),
+      outgoing.readable.pipeTo(incoming.writable),
+    ]);
+  } finally {
+    await Promise.allSettled([incoming.close(), outgoing.close()]);
+  }
+}
+
+export default {
+  async connect(socket, env) {
+    const stub = env.GRPC_CONTAINER.getByName("grpc-demo");
+    await relay(socket, stub.connect("grpc-container:50051", options));
+  },
+};
+
+export class GrpcContainer extends DurableObject {
+  async connect(socket) {
+    const port = this.ctx.container.getTcpPort(50051);
+    await relay(socket, port.connect("10.0.0.1:50051", options));
+  }
+}
+```

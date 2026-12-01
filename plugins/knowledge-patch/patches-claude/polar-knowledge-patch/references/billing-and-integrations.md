@@ -1,61 +1,79 @@
 # Billing and integrations
 
-## Metrics API
+## Webhook delivery and endpoint health
 
-Select requested values with the `metrics` query parameter. The deprecated
-`focus_metrics` parameter has been removed.
+Webhook payloads include a timestamp. Endpoints are disabled after 10
+consecutive failures by default and organization members receive email when
+that happens. Events skipped while disabled do not count as failures.
+Re-enable the endpoint manually in the dashboard after resolving delivery
+issues. If you restrict webhook source IPs, account for the ranges added
+October 27, 2025.
 
-Metrics calculations exclude pending and unpaid orders. They include only paid
-and refunded orders.
+[Webhook IP allowlist](https://polar.sh/docs/integrate/webhooks/delivery#ip-allowlist)
 
-## Customer credit balances
+## Metrics query and order totals
 
-Manage customer credit balances through the API. Credit is automatically
-applied to invoices. Refunding an order restores the credit that was applied.
+Use the `metrics` query parameter to select which metrics to compute. The
+deprecated `focus_metrics` parameter was removed. Order-based metrics include
+paid and refunded orders, and cumulative revenue includes history before
+the requested date range.
 
-## Invoice numbering
+## Customer balances and refunds
 
-New invoice numbering defaults to a separate sequence for each customer,
-starting at 1. Organization-wide sequencing remains available in settings.
+Customer credit balances can be managed through the API and apply
+automatically to invoices. Refunding an order paid with balance restores the
+applied credit, and an API flag can block refunds on specific orders.
 
-## OAuth2 authorization
+## Invoice numbering default
 
-When an OAuth2 authorization request omits scope, it receives the client's
-configured default scope.
-
-Trusted first-party clients save grants without displaying an authorization
-prompt.
+Invoices default to per-customer numbering, starting at 1 for each customer.
+Organization-wide numbering is still available in settings.
 
 ## Organization SSO
 
-Scale organizations can configure and enforce OpenID Connect SSO. Anyone
-authenticated by the configured provider becomes an organization member
-without an invitation.
+On the Scale plan, connect an OpenID Connect provider under **Settings → SSO**.
+Successful sign-in automatically makes the user an organization member.
+Enforcing SSO makes the identity provider the only sign-in route, so revoking
+access there removes access to the organization.
 
-## Customer self-service
+### Verified domains for SSO
 
-A customer can change the email address in the portal after verifying the
-replacement address.
+SSO setup now requires a verified domain. Add a domain you own under
+**Settings → Domains** and verify it with a DNS TXT record.
+(2026-11-polar-release-notes)
 
-Customers can download a JSON export containing personal data, subscriptions,
-orders, and benefit grants.
+## Customer email behavior
 
-## Email validation and controls
+Organizations can disable selected automatic customer emails. Yearly or
+longer subscriptions get a reminder seven days before renewal, and trials
+get a reminder three days before conversion or one day for very short trials.
+Each reminder has an organization-level toggle. Confirmation emails for
+one-time purchases now attach the invoice PDF.
 
-Email domains are validated through DNS during checkout and during customer or
-user creation.
+## Email DNS validation
 
-An organization can disable automatic customer emails. It can independently
-toggle these reminders:
+DNS validation applies to email addresses supplied during checkout, customer
+creation, and user management. Use a valid mail domain for test addresses in
+these flows.
 
-- renewal reminders sent seven days before yearly or longer billing cycles;
-  and
-- trial-conversion reminders sent three days before conversion, or one day
-  before conversion for very short trials.
+## Payout accounts
 
-## Ready-made integrations
+Use **Finance → Manage** to create payout accounts and set the one active for
+the organization. Deletion is available after the account has no remaining
+balance and is unlinked from organizations. The **Payouts** page can also
+generate a reverse invoice showing sales net of fees.
 
-Polar provides a TypeScript Better Auth billing plugin.
+## Zapier triggers
 
-The Zapier integration currently provides webhook-backed event triggers. It
-does not provide actions that change Polar resources.
+The Zapier integration exposes webhook-backed triggers that can start
+workflows in other apps.
+
+[Zapier integration](https://zapier.com/apps/polar/integrations)
+
+## Self-service Stripe migration
+
+Organizations with an eligible Stripe account can use **Settings → Migrations**
+to import customers and products, transfer saved cards, and switch
+subscriptions over when ready. (2026-11-polar-release-notes)
+
+[Migration guide](https://polar.sh/docs/migrate)

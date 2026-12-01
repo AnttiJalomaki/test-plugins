@@ -1,364 +1,389 @@
 # TSL and Node APIs
 
-Use this reference for Three Shading Language graphs, node materials, shader helpers, node events, transpilation, and compute-oriented node APIs.
+## API migrations and naming
 
-## Compute-enabled NodeMaterial
+### Interleaved gradient noise import
 
-**Batch:** `r175`
+(r181) Update imports of the TSL interleaved gradient noise helper to use `PostProcessingUtils`.
 
-`NodeMaterial` now supports `compute()` integrated into the material, so compute work can be associated directly with a node material.
+### NodeBuilder observer rename
 
-## Constant and variable node helpers
+(r173) Update custom node code that accesses `builder.monitor` to use `builder.observer`.
 
-**Batch:** `r173`
+### Normal packing in TSL
 
-The WebGPU surface introduces `.toConst()`, `Const()`, and `Var()` for creating constant and variable nodes.
+(r185) Replace `directionToColor()` with `packNormalToRGB()` and `colorToDirection()` with `unpackRGBToNormal()`. [#33715](https://github.com/mrdoob/three.js/pull/33715)
 
-## Direction helper migrations
+### Pixel-buffer-backed TSL storage
 
-**Batch:** `migration-guide-r173-r185`
+(r171) Use `storage(attribute, type, count).setPBO(true)` in place of the deprecated `storageObject()` helper. [r171](https://github.com/mrdoob/three.js/wiki/Migration-Guide#170--171)
 
-TSL renamed `directionToColor()` to `packNormalToRGB()` and `colorToDirection()` to `unpackRGBToNormal()`. WebGL shader code should replace deprecated `inverseTransformDirection()` with `transformNormalByInverseViewMatrix()` for normals or `transformDirectionByInverseViewMatrix()` for directions.
+### Projection depth helper rename
 
-## Expanded TSL Transpiler syntax
+(2026-10-three-release-notes) Replace TSL calls to `getProjectionDepth()` with `projectionDepth()`.
 
-**Batch:** `r174`
+### Removed TSL exports and face-direction rename
 
-The TSL Transpiler now handles matrix types, boolean vectors, varyings, basic texture operations, and `discard`.
+(r175) The TSL `modInt()` helper is deprecated.
 
-## Exported device-pixel ratio node
+(r185) Remove uses of the TSL `string`, `arrayBuffer`, and `modInt` exports. Replace `directionToFaceDirection` with `negateOnBackSide`.
 
-**Batch:** `r180`
+### TSL API migrations
 
-`screenDPR` is now exported for use in TSL graphs.
+(r182) Replace `DFGApprox` with `DFGLUT`. Use `Node` instances directly in TSL expressions and remove `nodeObject()` calls that wrap them.
 
-## HemisphereLightNode normal rename
+### TSL fog factors
 
-**Batch:** `r177`
+(r172) Replace `rangeFog(color, near, far)` with `fog(color, rangeFogFactor(near, far))` and `densityFog(color, density)` with `fog(color, densityFogFactor(density))`. [r172](https://github.com/mrdoob/three.js/wiki/Migration-Guide#171--172)
 
-`HemisphereLightNode` changed `normalView` to `normalWorld`; custom node code using the former name must migrate.
+### TSL full-turn constant
 
-## InstanceNode partial updates
+(r181) Replace imports and uses of `PI2` with `TWO_PI`, as in `import { TWO_PI } from 'three/tsl';`.
 
-**Batch:** `r181`
+### TSL node names
 
-`InstanceNode` now honors `updateRanges`, so marked partial updates are respected for instance data.
+(r179) Replace affected TSL `node.label('name')` calls with `node.setName('name')`.
 
-## Line2NodeMaterial line-width removal
+### TSL scene and scriptable nodes
 
-**Batch:** `r179`
+(r183) Use TSL scene functions where custom code used `SceneNode` directly. The `scriptable` node and the `ScriptableNodeResources` export were removed.
 
-The unused `Line2NodeMaterial.lineWidth` property was removed. Code that still sets or reads that property must stop relying on it when upgrading.
+### TSL texture coordinate migrations
 
-## Line2NodeMaterial vertex-color rename
+(r178) Replace `TriplanarTexturesNode` with `triplanarTextures()` and `EquirectUVNode` with `equirectUV()`. Use the `matcapUV` constant in place of `MatcapUVNode`.
 
-**Batch:** `r183`
+### TSL transformed names
 
-`Line2NodeMaterial.useColor` was renamed to `Line2NodeMaterial.vertexColors`; update direct property access when upgrading.
+(r178) The affected `transformed*` TSL identifiers drop the `transformed` prefix. Update imports and references to their unprefixed names.
 
-## Matrix buffer attributes and tangent handling
+### TSL varying and vertex-stage methods
 
-**Batch:** `r182`
+(r173) Update chained calls from `node.varying()` to `node.toVarying()` and from `node.vertexStage()` to `node.toVertexStage()`.
 
-`bufferAttribute()` now supports `mat3` and `mat4` values. TSL also stops auto-generating tangent attributes, so geometry must provide tangents when a node graph requires them.
+## Types, values, and math
 
-## NodeBuilder observer rename
+### TSL alpha conversion
 
-**Batch:** `r173`
+(r177) Use `premult()` to multiply color channels by alpha and `unpremult()` to recover straight-alpha colors.
 
-`NodeBuilder.monitor` was renamed to `NodeBuilder.observer`; update direct property access when migrating to r173.
+(r178) Replace `premult(color)` with `premultiplyAlpha(color)`.
 
-## NodeMaterial masking and vertex setup
+### TSL arrays
 
-**Batch:** `r177`
+(r173) Use `array()` to construct shader arrays from TSL nodes.
 
-`NodeMaterial` introduces `maskNode`. Its `setupVertex()` hook is also now executed when `vertexNode` is defined, which changes the setup lifecycle for custom node materials using an explicit vertex node.
+```js
+import { array, float } from 'three/tsl';
 
-## Normal-map unpacking
+const weights = array([float(0.25), float(0.75)]);
+```
 
-**Batch:** `r182`
+### TSL bit counts and float packing
 
-`NormalMapNode` gains basic support for unpacking normals, making packed normal data usable in node graphs.
+(r182) TSL can count set bits and pack or unpack floating-point values for use in shader and compute code.
 
-## Partial uniform-group updates
+### TSL bitcasts
 
-**Batch:** `r183`
+(r180) TSL supports reinterpreting a value as another type while preserving its bits. The TSL transpiler also supports bitcast operations.
 
-Uniform groups now support partial updates instead of requiring every value in the group to be refreshed.
+### TSL boolean uniforms
 
-## PointsNodeMaterial replaces InstancedPointsNodeMaterial
+(r179) Pass a JavaScript boolean to `uniform()` to create a shader flag, as in `uniform(true)`.
 
-**Batch:** `r173`
+### TSL constant and variable nodes
 
-`PointsNodeMaterial` now replaces `InstancedPointsNodeMaterial`. Code using the older material should migrate its imports and construction to `PointsNodeMaterial`.
+(r173) Use `Const(node)` or `node.toConst()` for a read-only shader value. Use `Var(node)` for a mutable variable.
 
-## Premultiplied alpha in NodeMaterial
+### TSL hyperbolic functions
 
-**Batch:** `r178`
+(r184) Use `sinh()`, `cosh()`, and `tanh()` in TSL shader expressions.
 
-`NodeMaterial` shaders now honor `material.premultipliedAlpha`; enabling the flag now affects the generated shader output.
+### TSL matrix operations
 
-## SpriteNodeMaterial transparency default
+(r173) TSL adds 2×2 matrices such as `mat2(1, 0, 0, 1)` and supports operations between matrices and scalar floats.
 
-**Batch:** `r174`
+(r185) The native WebGPU backend supplies a WGSL polyfill for matrix `inverse()`, so TSL matrix inversions can run on that backend. [#33745](https://github.com/mrdoob/three.js/pull/33745)
 
-`SpriteNodeMaterial` now defaults `transparent` to `true`. Code that depended on opaque sprite-node materials must set `transparent` explicitly.
+### TSL numeric type promotion
 
-## Storage-backed instance attributes
+(2026-10-three-release-notes) TSL operators and math functions can promote mixed numeric operand types. Mixed-type expressions can rely on promotion where supported by the operator.
 
-**Batch:** `r182`
+### TSL step chaining
 
-`InstanceNode` now supports `StorageInstancedBufferAttribute`, allowing storage-backed per-instance data in node-material workflows.
+(r178) In chained form, the value is the receiver and the edge is the argument. Use `value.step(edge)` for the same comparison as `step(edge, value)`.
 
-## Storage-buffer member types
+### TSL structs
 
-**Batch:** `r177`
+(r173) Use `struct()` to define a shader struct with named, typed members.
 
-`StorageBufferNode` adds `getMemberType()`, allowing node code to query a storage-buffer member's type.
+```js
+import { struct } from 'three/tsl';
 
-## StorageTextureNode reads and writes
+const Surface = struct({ color: 'vec3', roughness: 'float' });
+```
 
-**Batch:** `r183`
+(r185) Vertex shader graphs can use structs with the WebGL backend of `WebGPURenderer`. [#33509](https://github.com/mrdoob/three.js/pull/33509)
 
-`StorageTextureNode` now supports TSL read and write operations.
+### TSL variable scopes
 
-## TSL 3D storage textures and gather operations
+(r184) TSL supports explicit `global` and `local` scopes. The WGSL node builder exposes `allowGlobalVariables` to control whether it permits shader globals.
 
-**Batch:** `r185`
+### TSL vector logical negation
 
-TSL adds `storageTexture3D`, `textureGather`, and `textureGatherCompare`, together with the missing `StorageTexture3DNode` exports.
+(r185) On a boolean vector, `.not()` negates each component and returns a vector of the same size.
 
-## TSL 3D texture reads
+### Variadic TSL minimum and maximum
 
-**Batch:** `r182`
+(r175) Pass more than two operands directly to TSL `min()` and `max()`, as in `max(a, b, c)`.
 
-TSL adds `texture3DLoad()` and `texture3DLevel()` for explicit 3D texture access.
+## Functions, control flow, and debugging
 
-## TSL alpha and blur helpers
+### TSL assignment variables
 
-**Batch:** `r177`
+(r179) `assign()` applies `toVar()` automatically when needed, so assignment targets can be promoted to shader variables implicitly.
 
-TSL adds `premult()` and `unpremult()`. `hashBlur()` also accepts `{ repeats, mask, premultipliedAlpha }` options.
+### TSL conditional isolation
 
-## TSL alpha and step call changes
+(r181) Use `isolate()` when a TSL expression needs to be built separately from cached nodes in a conditional branch.
 
-**Batch:** `r178`
+### TSL context in compute shaders
 
-`premult` was renamed to `premultiplyAlpha`. Chained `step()` calls also use corrected parameter ordering, so calls written around the previous inconsistent order must be updated.
+(r184) Compute nodes can now access the global TSL context, so code shared between render and compute nodes can read that context in either path.
 
-## TSL API migrations
+### TSL debug callbacks and stack inspection
 
-**Batch:** `r182`
+(r176) Callbacks passed to `debug()` now receive `(builder, code)`. The generated shader code is the second argument.
 
-`DFGApprox` was renamed to `DFGLUT`, and `nodeObject()` was removed for Node classes. Imports and node construction code using the former APIs must be updated.
+(r183) `DebugNode` callbacks receive raw debug data. Update callbacks that expect the shader code as a plain string. [#32638](https://github.com/mrdoob/three.js/pull/32638)
 
-## TSL before-event hooks
+(r179) Use `debug()` to inspect a TSL stack from outside the shader's control flow. [#31486](https://github.com/mrdoob/three.js/pull/31486)
 
-**Batch:** `r181`
+### TSL events
 
-TSL adds the `OnBefore*` event family for running node event logic before the corresponding lifecycle stages.
+(r179) TSL adds event callbacks. The `webgpu_materials` example uses `onLoad()`.
 
-## TSL bit and float packing operations
+### TSL frame hooks
 
-**Batch:** `r182`
+(r184) Use `OnFrameUpdate` and `OnBeforeFrameUpdate` for frame-level updates in a TSL node graph.
 
-TSL adds bit-count-related functions and float packing and unpacking intrinsics, exposing these low-level operations directly to node code.
+### TSL function layout parameter types
 
-## TSL bitcasts
+(r181) TSL functions with explicit layouts now support member types in their parameters.
 
-**Batch:** `r180`
+### TSL function parameters
 
-TSL adds bitcast functions and corresponding transpiler support, so node and transpiled code can reinterpret bit patterns without numeric conversion.
+(r179) TSL `Fn()` accepts an object for sequential parameters, so parameters can be named while retaining their positional order.
 
-## TSL blur API changes
+### TSL functions as arguments
 
-**Batch:** `r180`
+(r178) Pass a TSL `Fn` to another `Fn` to reuse a function body with different operations.
 
-The blur-filter APIs were aligned, and `premultipliedGaussianBlur()` is now deprecated. Avoid introducing new calls to the deprecated helper and migrate existing blur code to the aligned API.
+```js
+import { Fn, float } from 'three/tsl';
 
-## TSL camera viewports
+const twice = Fn(([value]) => value.mul(2));
+const apply = Fn(([operation, value]) => operation(value));
+const result = apply(twice, float(3));
+```
 
-**Batch:** `r180`
+### TSL node overrides
 
-TSL introduces `cameraViewport` alongside expanded camera-array support, exposing viewport information for camera-array workflows.
+(docs) TSL exposes `overrideNode` and `overrideNodes` for replacing nodes in a shader graph. [overrideNode](https://threejs.org/docs/pages/TSL.html#overrideNode) · [overrideNodes](https://threejs.org/docs/pages/TSL.html#overrideNodes)
 
-## TSL comparison, loop, and math changes
+(2026-10-three-release-notes) Pass the `shaderStage` parameter to `overrideNodes()` to restrict the replacements to a shader stage.
 
-**Batch:** `r175`
+### TSL renderer context
 
-TSL adds `samplerComparison`, permits a `while` condition in `Loop()`, and allows `max()` and `min()` to take any number of arguments. `modInt()` is deprecated and should be migrated away from.
+(r182) TSL adds a renderer-wide context used by the pre-pass. `builtinShadowContext()` and `builtinAOContext()` provide context for built-in shadows and ambient occlusion.
 
-## TSL constants and effect inputs
+### TSL statement stacks
 
-**Batch:** `migration-guide-r173-r185`
+(r176) Use `Stack()` to create a statement stack and `.toStack()` to add a node as a statement.
 
-TSL renamed `PI2` to `TWO_PI`. `AfterImageNode.damp` is now a `Node<float>`, so `afterImage()` accepts a node constant or uniform instead of requiring a numeric value.
+### TSL sub-builds
 
-## TSL debug callback signature
+(r178) Use `subBuild()` to build a node in a separate context within the shader build.
 
-**Batch:** `r176`
+### TSL switch statements and loop updates
 
-The `debug()` callback now receives `( builder, code )`; callbacks written against the previous signature must be updated.
+(r176) TSL supports switch/case control flow. A `Loop()` configuration can take an expression in `update`, and `increment()` and `decrement()` provide explicit updates to mutable values.
 
-## TSL diagnostics
+### TSL uniform control flow
 
-**Batch:** `r183`
+(r180) Use `uniformFlow()` for shader operations that require uniform control flow across invocations.
 
-`DebugNode` callbacks now receive raw data, and TSL adds `StackTrace`.
+### TSL while loops
 
-## TSL function migrations
+(r175) Pass a boolean node to `Loop()` to repeat the body while that condition is true.
 
-**Batch:** `r178`
+```js
+import { Fn, Loop, float } from 'three/tsl';
 
-`TriplanarTexturesNode` moves to `triplanarTextures()`, `EquirectUVNode` to `equirectUV()`, and `MatcapUVNode` to the `matcapUV` Fn constant. Affected `transformed*` names also lose that prefix.
+const result = Fn(() => {
+  const count = float(0).toVar();
+  Loop(count.lessThan(3), () => {
+    count.addAssign(1);
+  });
+  return count;
+})();
+```
 
-## TSL function, compute, debug, and event support
+## Texture sampling and storage
 
-**Batch:** `r179`
+### Analytic texture gradients in TSL
 
-TSL adds sequential object parameters for `Fn({ ... })`, `computeKernel()`, and events. Stack `debug()` can now also be used outside the code flow.
+(2026-10-three-release-notes) Provide a `getTextureGradient()` hook in the TSL texture context when a sampling graph needs to supply analytic UV gradients.
 
-## TSL geometry positions in vertex transforms
+### Bicubic sampling at a mip level
 
-**Batch:** `migration-guide-r173-r185`
+(r178) Use TSL `textureBicubicLevel()` to sample a texture bicubically at an explicit mip level.
 
-When assigning `material.positionNode`, `positionLocal` does not include internal transforms such as skinning. Use `positionGeometry` when the node needs vertices from the pre-transformed geometry.
+### Equirectangular sampling directions in TSL
 
-## TSL isolate helper
+(r185) Use `equirectDirection` to turn equirectangular UV coordinates into a 3D sampling direction, for example when viewing a cube-map shadow texture. [#33752](https://github.com/mrdoob/three.js/pull/33752)
 
-**Batch:** `r181`
+### Texture access in WGSL shaders
 
-TSL introduces `isolate()` alongside corrected conditional caching, providing an explicit isolation boundary for node code affected by conditional cache reuse.
+(2026-10-three-release-notes) The WGSL node builder supports `gather()` on multisampled textures and honors read-write storage texture access in fragment shaders.
 
-## TSL layout parameter member types
+### TSL comparison samplers
 
-**Batch:** `r181`
+(r175) TSL provides `samplerComparison()` for sampling with a depth comparison, such as a shadow map lookup.
 
-TSL layout-function parameters now support member types, allowing layouts to describe structured parameter members directly.
+### TSL reads from 3D textures
 
-## TSL math, scopes, and frame events
+(r182) Use `texture3DLoad()` for an unfiltered texel read at integer coordinates and `texture3DLevel()` for sampling at an explicit mip level.
 
-**Batch:** `r184`
+```js
+import { ivec3, texture3DLevel, texture3DLoad, vec3 } from 'three/tsl';
 
-TSL adds hyperbolic math nodes, `global` and `local` scope, global-context access from compute nodes, and the `OnFrameUpdate` and `OnBeforeFrameUpdate` events.
+const texel = texture3DLoad(volumeTexture, ivec3(0, 0, 0));
+const sample = texture3DLevel(volumeTexture, vec3(0.5), 1);
+```
 
-## TSL method renames
+### TSL sample nodes
 
-**Batch:** `r173`
+(r178) Use `sample()` to wrap a custom sampling operation as a TSL sample node.
 
-TSL renamed `varying()` to `toVarying()` and `vertexStage()` to `toVertexStage()`; both old names must be replaced when upgrading.
+### TSL storage reads and writes
 
-## TSL mutation and control flow
+(r183) `StorageTextureNode` supports both reading and writing in TSL. A `storage()` node can also switch to a different `StorageBufferAttribute` without rebuilding the TSL expression that uses it.
 
-**Batch:** `r176`
+(r185) Use `storageTexture3D` for writable 3D textures and `StorageTextureNode.store()` to build a texture write. Storage texture coordinates bypass the texture's UV matrix, so supply the intended coordinates directly.
 
-TSL adds `increment()`, `decrement()`, and switch/case support. Expressions are also supported in `loop( { update: ... } )`, including transpiled loop-update expressions.
+### TSL texel loads
 
-## TSL naming and assignment changes
+(r179) Use `.load()` on a `texture()` node to read a texel using integer coordinates.
 
-**Batch:** `r179`
+### TSL texture gathers
 
-TSL renamed `label()` to `setName()`. `assign()` also applies `toVar()` automatically, so explicit variable conversion before assignment is no longer required.
+(r185) Use `textureGather` to read a component from each of four neighboring texels. `textureGatherCompare` returns the four depth comparison results for use in filters such as PCF.
 
-## TSL raymarching helpers
+### TSL texture sample offsets
 
-**Batch:** `r174`
+(r180) TSL texture sampling supports texel offsets, so filters can sample neighboring texels from the same base coordinates.
 
-TSL adds `RaymarchingBox` and `raymarchingTexture3D`; in the final r174 layout, `raymarchingTexture3D` is provided through the example/addon raymarching utility rather than core TSL.
+### TSL texture uniforms
 
-## TSL removals and rename
+(r177) Use `uniformTexture()` for a texture uniform or `uniformCubeTexture()` for a cube texture uniform.
 
-**Batch:** `r185`
+### Vertex-stage texture sampling in WGSL
 
-TSL removes the `string` and `arrayBuffer` definitions, and renames `directionToFaceDirection` to `negateOnBackSide`. Imports and node code using those names must be updated.
+(r177) The WGSL node builder now handles samplers in vertex-stage TSL graphs, including graphs that sample a texture to drive vertex displacement. [#31052](https://github.com/mrdoob/three.js/pull/31052)
 
-## TSL sampling and chromatic aberration
+### Viewport capture caching and mipmaps
 
-**Batch:** `r178`
+(r179) `viewportTexture()` caches the framebuffer texture per render target, so passes with different targets can keep separate viewport captures.
 
-TSL adds `sample()`, `textureBicubicLevel()`, and chromatic-aberration support for node graphs.
+(r183) `ViewportTextureNode` updates per render call, so multiple renders in one frame can each update the viewport capture.
 
-## TSL scene and scriptable-node migration
+(docs) TSL exposes `viewportMipTexture` for a mipmapped viewport capture and `viewportOpaqueMipTexture` for capturing the opaque scene with mip levels. [viewportMipTexture](https://threejs.org/docs/pages/TSL.html#viewportMipTexture) · [viewportOpaqueMipTexture](https://threejs.org/docs/pages/TSL.html#viewportOpaqueMipTexture)
 
-**Batch:** `r183`
+## Shader coordinates, normals, and geometry
 
-`SceneNode` moved to TSL function-based APIs. The scriptable node and the `ScriptableNodeResources` export were removed, so code importing either surface must migrate or remove it.
+### Explicit tangent attributes
 
-## TSL stack helpers
+(r182) TSL no longer generates missing vertex tangents automatically. Supply the geometry's `tangent` attribute when a node requires it, or call `geometry.computeTangents()` on indexed geometry with positions, normals, and UVs.
 
-**Batch:** `r176`
+### Original vertices in TSL position nodes
 
-TSL adds `Stack()` and `.toStack()` for explicitly creating or converting to a stack.
+(r185) Use `positionGeometry` inside `material.positionNode` when calculations need the original geometry vertices before internal transforms such as skinning. [r185](https://github.com/mrdoob/three.js/wiki/Migration-Guide#184--185)
 
-## TSL subgroup reductions
+### Orthographic view directions in TSL
 
-**Batch:** `r180`
+(r181) `positionViewDirection` now accounts for orthographic cameras, so view-dependent shading using it can work with both camera projections.
 
-TSL adds `SubgroupFunctionNode`, including support for compute-reduction workflows using subgroup functions.
+### TSL camera viewports
 
-## TSL tangent frames and sub-builds
+(r180) Use `cameraViewport` in TSL to read the viewport of the current view when rendering with an `ArrayCamera`.
 
-**Batch:** `r178`
+### TSL clip space and height fog
 
-TSL adds `tangentViewFrame`, `bitangentViewFrame`, and `subBuild()` to its node-building surface.
+(r183) Use `clipSpace` to access clip-space coordinates and `exponentialHeightFogFactor()` to compute fog that varies with height.
 
-## TSL texture loads and boolean uniforms
+### TSL device pixel ratio
 
-**Batch:** `r179`
+(r180) Import `screenDPR` from `three/tsl` to read the renderer's device pixel ratio in a shader.
 
-TSL texture nodes add `load()`, and `uniform()` now supports boolean values.
+### TSL matrix buffer attributes
 
-## TSL texture offsets
+(r182) `bufferAttribute()` accepts `mat3` and `mat4` element types, as in `bufferAttribute(matrixData, 'mat4')` for packed 4×4 matrices.
 
-**Batch:** `r180`
+### TSL varying interpolation
 
-TSL texture operations gain texture-offset support, allowing node graphs to address offset texels directly.
+(r176) Call `setInterpolation()` on a TSL varying to control how it is interpolated across primitives.
 
-## TSL Transpiler extensions
+```js
+const idVarying = varying(objectId);
+idVarying.setInterpolation('flat');
+```
 
-**Batch:** `r178`
+### TSL view-space tangent frames
 
-The TSL Transpiler now accepts `switch` statements and a simplified `Fn()` layout, and introduces a Linker and `WGSLEncoder`.
+(r178) Use `tangentViewFrame` and `bitangentViewFrame` for tangent-frame directions in view space.
 
-## TSL Transpiler structs
+### TSL volume raymarching
 
-**Batch:** `r182`
+(r174) Use `RaymarchingBox` to march rays through a box in TSL. The `raymarchingTexture3D` helper lives in the `webgpu_volume_perlin` example.
 
-The TSL Transpiler now supports struct definitions and declarations.
+## Compute operations
 
-## TSL types and data helpers
+### TSL atomic operations
 
-**Batch:** `r173`
+(r173) Use `atomicLoad()` to read an atomic value in TSL compute code.
 
-TSL adds `mat2`, `array()`, `struct()`, `atomicLoad`, and float matrix operations. Shader-node code can now express two-by-two matrices, arrays, structs, atomic loads, and matrix operations on floats directly.
+(r176) Read-modify-write atomic nodes such as `atomicAdd()` can now supply a value to another TSL expression. Use the returned pre-update value when an incrementing counter assigns each invocation a slot. [#30971](https://github.com/mrdoob/three.js/pull/30971)
 
-## TSL uniform texture helpers
+### TSL compute kernels
 
-**Batch:** `r177`
+(r179) Use `computeKernel()` to define a compute kernel separately from its dispatch size.
 
-TSL introduces `uniformTexture()` and `uniformCubeTexture()` for creating uniform-backed 2D and cube texture nodes.
+### TSL compute subgroups
 
-## TSL varying interpolation
+(r180) `SubgroupFunctionNode` adds TSL operations for reducing values across invocations in a WebGPU compute subgroup.
 
-**Batch:** `r176`
+### TSL quad operations
 
-Varying nodes add `varying.setInterpolation()`, allowing their interpolation behavior to be selected explicitly.
+(docs) TSL exposes `quadBroadcast` for sharing a value from one lane of a quad and `quadSwapX`, `quadSwapY`, and `quadSwapDiagonal` for reading from the corresponding neighboring lane. [quadBroadcast](https://threejs.org/docs/pages/TSL.html#quadBroadcast) · [quadSwapX](https://threejs.org/docs/pages/TSL.html#quadSwapX) · [quadSwapY](https://threejs.org/docs/pages/TSL.html#quadSwapY) · [quadSwapDiagonal](https://threejs.org/docs/pages/TSL.html#quadSwapDiagonal)
 
-## Uniform TSL flow
+## Transpiler support
 
-**Batch:** `r180`
+### GLSL constructs in the TSL transpiler
 
-TSL introduces `uniformFlow()` for declaring uniform flow in node code.
+(r174) The GLSL-to-TSL transpiler handles matrix types, boolean vectors, varying declarations, `discard`, and basic texture operations.
 
-## WebGL NodeMaterial compatibility
+### GLSL structs in the TSL Transpiler
 
-**Batch:** `r184`
+(r182) GLSL passed to the TSL Transpiler can contain struct definitions and declarations.
 
-`WebGLRenderer` adds a compatibility layer for `NodeMaterial`.
+### Simplified TSL function layouts
 
-## WGSL global variables
+(r178) The TSL Transpiler supports simplified `Fn()` layouts for generated functions.
 
-**Batch:** `r184`
+### Switch statements in the TSL Transpiler
 
-`WGSLNodeBuilder` adds `allowGlobalVariables` for node shaders that require global declarations.
+(r178) GLSL source passed to the TSL Transpiler can contain `switch` statements.
 
+### WGSL Transpiler output
+
+(r178) Use `WGSLEncoder` as the transpiler encoder to produce WGSL.

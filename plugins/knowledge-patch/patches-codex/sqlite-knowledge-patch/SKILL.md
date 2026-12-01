@@ -1,211 +1,223 @@
 ---
 name: sqlite-knowledge-patch
 description: SQLite
-version: "3.53.0"
+version: "3.54.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# SQLite Knowledge Patch
+# SQLite Compatibility Guidance
 
-Load this skill when SQLite version differences affect SQL, schema migration,
-JSON handling, extension code, storage behavior, command-line automation, or
-build configuration. Check the project's pinned SQLite library and runtime,
-then apply only guidance available in that version. Prefer the application,
-tests, and compiled feature set when they disagree with assumptions.
+Load this skill when upgrading SQLite, maintaining SQL or CLI scripts, embedding
+the C API, or working with JSONB, full-text search, sessions, and database storage.
+The references retain the detailed conditions, examples, and historical behavior
+needed for compatibility work. Start with the relevant topic below.
 
 ## Reference index
 
-| Reference | Read for |
-|---|---|
-| [SQL language and schema](references/sql-language-and-schema.md) | `ALTER TABLE`, defaults, triggers, constraints, queries, and `STRICT` tables |
-| [Core scalar functions](references/core-scalar-functions.md) | `iif()`, date/time, formatting, string, numeric, comparison, and planner functions |
-| [JSON and JSONB](references/json-and-jsonb.md) | Validation, paths, extraction, mutation, traversal, aggregates, and JSON5 |
-| [C APIs and configuration](references/c-api-and-configuration.md) | Prepare flags, limits, db-config controls, hooks, status, and changegroups |
-| [Storage, locking, and correctness](references/storage-locking-and-correctness.md) | WAL, locks, indexes, `VACUUM`, page access, VFS behavior, and maintenance fixes |
-| [FTS5, sessions, and extensions](references/fts5-sessions-and-extensions.md) | Tokenizers, contentless FTS5, session tracking, and bundled extensions |
-| [CLI, builds, and utilities](references/cli-build-and-utilities.md) | Shell behavior, build systems, Tcl, WASM, `sqlite3_rsync`, `sqldiff`, and analyzer |
+| Reference | Topics |
+| --- | --- |
+| [C APIs and Configuration](references/c-api-and-configuration.md) | Preparation, callbacks, authorizers, limits, text results, metadata, counters, page caches |
+| [CLI, Builds, and Utilities](references/cli-build-and-utilities.md) | Script compatibility, output, dumps, prompts, replication, build options, Tcl |
+| [Core Scalar Functions](references/core-scalar-functions.md) | Conditionals, collation, conversion, formatting, Unicode, dates, concatenation |
+| [FTS5, Sessions, and Extensions](references/fts5-sessions-and-extensions.md) | Tokenizers, contentless tables, virtual tables, changesets, arrays, series, page inspection |
+| [JSON and JSONB](references/json-and-jsonb.md) | Validation, JSON5, BLOB compatibility, labels, path edits, traversal, formatting |
+| [SQL Language and Schema](references/sql-language-and-schema.md) | Constraints, triggers, parsing, query plans, statistics, expression indexes, legacy syntax |
+| [Storage, Locking, and Correctness](references/storage-locking-and-correctness.md) | Timeouts, WAL, transactions, VFSes, OPFS, serialization, file compatibility, query fixes |
 
-## Compatibility priorities
+## Breaking changes and deprecations
 
-Treat these as upgrade blockers or deployment checks before adopting newer
-features:
+### Release selection
 
-- Do not target SQLite 3.52.0. It was withdrawn for backward-compatibility
-  problems; its planned features moved to 3.53.0.
-- On the 3.51 line, use 3.51.3 or later. It repairs a WAL-reset corruption bug;
-  3.51.2 also fixes deadlock behavior in broken POSIX-lock detection.
-- For blocking-lock timeout use, select 3.50.2 or later so
-  `sqlite3_setlk_timeout()` holds the database mutex. Its expanded snapshot and
-  recovery behavior begins in 3.50.1.
-- For `sqlite3_rsync`, avoid 3.50.0 because it can omit the replica's final
-  page; use 3.50.1 or later.
-- Databases created by the corrected OPFS SAHPool VFS in 3.50.0 or later are
-  unreadable by older SAHPool implementations. Coordinate browser deployment
-  and rollback plans.
-- Generated columns in `STRICT` tables enforce their declared types. Test
-  generated expressions against real data before upgrading.
-- Floating-point-to-text conversion uses 17 significant digits by default in
-  3.53.0. Use `SQLITE_DBCONFIG_FP_DIGITS` when output compatibility requires a
-  different setting.
-- `.indexes PATTERN` now matches index names rather than indexed table names.
-  Audit scripts that parse its results.
-- Windows RT is unsupported, and Windows CLI builds must replace removed
-  `SQLITE_USE_STDIO_FOR_CONSOLE` usage with
-  `SQLITE_USE_W32_FOR_CONSOLE_IO` when Win32 console APIs are wanted.
+SQLite withdrew 3.52.0 because some new features caused backward-compatibility
+issues. All features planned for it moved to 3.53.0.
 
-Read [Storage, locking, and correctness](references/storage-locking-and-correctness.md)
-and [CLI, builds, and utilities](references/cli-build-and-utilities.md) before a
-production upgrade or cross-version rollback.
+### CLI script and output changes
 
-## Schema migrations and repair
+- End SQL statements with `;` in scripts that used a line containing only `go`
+  or `/`. Build with `-DSQLITE_SHELL_LEGACY_COMMAND_TERMINATOR` to retain them.
+- `.indexes PATTERN` matches index names. Scripts using table-name patterns may
+  need to change them.
+- Interactive sessions default to Unicode boxes; batch sessions retain the
+  legacy default. Tabular modes right-align numeric values by default.
+- Columnar modes default to `--titles always`, including empty results.
+  Use `-titles on` for headers only on nonempty results, or `--rowcount on`
+  to display the number of rows.
+- Switching to `.mode line`, `.mode list`, `.mode column`, or `.mode tcl`
+  restores that mode's default separators. Set a custom `.separator` afterward.
+- The CLI disables double-quoted string literals by default from 3.41.0.
+  Use single quotes, or the legacy settings documented in the CLI reference.
+  From 3.45.0, replay of `.dump` output adjusts compatibility settings automatically.
 
-SQLite can directly add or remove `NOT NULL` and `CHECK` constraints. Confirm
-the exact grammar supported by the target runtime before generating a
-migration. TEMP trigger bodies may access `main`, and a trigger `RAISE()`
-message may be an expression:
+### Dumps and file compatibility
 
-```sql
-CREATE TEMP TRIGGER validate_order
-BEFORE INSERT ON main.orders
-BEGIN
-  SELECT RAISE(ABORT, 'invalid order: ' || NEW.id)
-  WHERE NEW.total < 0;
-END;
-```
+The CLI escapes most control characters by default. `.dump` uses `unistr()` for
+special characters; restoring those expressions requires SQLite 3.50.0 or later.
+Set `--escape off` when producing a dump for an older SQLite version.
 
-Repair stale stored expression-index values explicitly when necessary:
+SQLite 3.50.0 can open OPFS SAHPool databases from earlier releases. Databases
+created by the 3.50.0 or later SAHPool VFS require a VFS at least as new as 3.50.0.
 
-```sql
-REINDEX EXPRESSIONS;
-```
+SQLite 3.45.1 restored interpreting JSON-looking BLOBs as text when they cannot
+be interpreted as JSONB. A BLOB can have different values under the two
+interpretations; convert values known to contain legacy JSON text to `TEXT`.
 
-SQLite can also self-heal stale expression indexes during ordinary work. Read
-[SQL language and schema](references/sql-language-and-schema.md) for defaults,
-query correctness, and `STRICT` behavior, and [Storage, locking, and
-correctness](references/storage-locking-and-correctness.md) for index repair and
-file-level operations.
+### Replacements and platform requirements
 
-## JSON and JSONB essentials
+| Existing interface or option | Compatibility guidance |
+| --- | --- |
+| `SQLITE_USE_STDIO_FOR_CONSOLE` | Removed; use `SQLITE_USE_W32_FOR_CONSOLE_IO` for Win32 console I/O in Windows command-line tools. |
+| `sqlite3_analyzer` | Deprecated; the optional `diskused()` extension reports space use, and the CLI exposes it as `.diskused`. |
+| `PRAGMA legacy_file_format` | A no-op from 3.31.0; use `SQLITE_DBCONFIG_LEGACY_FILE_FORMAT` with `sqlite3_db_config()`. |
+| `sqlite3_pcache_methods` and `SQLITE_CONFIG_PCACHE` | Deprecated; use `sqlite3_pcache_methods2` and `SQLITE_CONFIG_PCACHE2`, with `SQLITE_CONFIG_GETPCACHE2` to retrieve configuration. |
 
-Validate JSON and JSONB input according to the accepted formats:
+Windows builds require Windows Vista or later, dropping Windows XP and Windows
+CE support. Windows RT support was dropped in 3.53.0. Compile with
+`-DSQLITE_UWP=1` for UWP and WebUI applications.
+
+## SQL and schema quick reference
+
+`ALTER TABLE` can add and remove `NOT NULL` and `CHECK` constraints on existing
+tables. SQLite 3.54.0 rejects adding, dropping, or renaming columns with the
+special names `ROWID`, `_ROWID_`, or `OID`.
 
 ```sql
--- Canonical JSON text only.
-SELECT json_valid(value);
-
--- JSON5 text or superficially valid JSONB.
-SELECT json_valid(value, 6);
-
--- Deep, linear-time JSONB validation.
-SELECT json_valid(value, 8);
+CREATE TABLE readings (value REAL);
+ALTER TABLE readings ALTER COLUMN value SET NOT NULL;
+ALTER TABLE readings ALTER COLUMN value DROP NOT NULL;
 ```
 
-`jsonb()` checks only the outermost element of input that already resembles
-JSONB. Malformed JSONB may error or return unreliable answers, although it does
-not create memory-safety failures.
+`STRICT` tables enforce declared types on generated columns; a write can fail
+if the generated expression produces an incompatible value. Column affinity
+is applied before `CHECK` evaluation on `INSERT` and `UPDATE` from 3.32.0.
 
-Use `jsonb_each()` and `jsonb_tree()` when array and object rows must remain
-JSONB in `value`.
+Run `REINDEX EXPRESSIONS;` to rebuild expression indexes. SQLite 3.53.0 also adds
+self-healing for stale expression indexes. `PRAGMA optimize` automatically
+analyzes tables lacking `sqlite_stat1` entries.
+
+The planner can build automatic indexes for `WITHOUT ROWID` tables. For plans
+with equal estimated cost, it chooses fewer bytes per row. Covering-index
+reporting in `EXPLAIN QUERY PLAN` changed; verbatim plan-text tests can differ.
+
+## Scalar functions and formatting
+
+SQLite 3.48.0 adds two-argument `iif(test, value)` and the `if()` alias. From
+3.49.0, both accept multiple test/value pairs and an optional fallback, using
+short-circuit evaluation. No successful test and no fallback yields `NULL`.
 
 ```sql
-SELECT fullkey, type, value
-FROM jsonb_tree(jsonb('{"items":[{"id":1}]}'));
+SELECT iif(0, 'yes');                           -- NULL
+SELECT if(0, 'first', 1, 'second', 'fallback'); -- second
 ```
 
-`json_array_insert()` and `jsonb_array_insert()` insert into arrays. A negative
-integer used with `->>` counts from the end, but a text operand that
-looks numeric remains an object label. Read [JSON and
-JSONB](references/json-and-jsonb.md) before relying on JSON5 spellings, BLOB
-compatibility, duplicate labels, path ordering, or traversal metadata.
+Use `unistr()` to decode Unicode escapes and `unistr_quote()` to serialize a
+value for generated SQL. For text with control characters such as U+0001,
+`unistr_quote()` emits a `unistr()` expression. `%#q` and `%#Q` in `format()` or `sqlite3_mprintf()` escape
+control characters in a form `unistr()` can decode. Built-in printf and SQL
+`format()` support `%J` and `%j` for JSON string escaping.
 
-## Conditional, text, and formatting functions
+Floating-point to text conversion rounds to 17 significant digits by default.
+Use `SQLITE_DBCONFIG_FP_DIGITS` with `sqlite3_db_config()` to choose another
+precision, such as the previous 15 digits.
 
-Use the two-argument `iif()`/`if()` form for a true value or `NULL`, and the
-variadic form for ordered condition/value pairs plus an optional fallback:
+`concat_ws()` retains empty strings, including surrounding separators, from
+3.50.2. Aggregate `group_concat()` returns an empty string for a sole empty
+input; a window frame with one empty string also produces an empty string.
 
-```sql
-SELECT if(enabled, 'yes');
-SELECT iif(score >= 90, 'A', score >= 80, 'B', 'other');
-```
+`utc` and `localtime` leave values unchanged when SQLite already knows they are
+in the requested time zone. Use `weekday -N` to shift backward to weekday `N`
+and `end of month` to select the month's last day.
 
-`unistr()` interprets backslash escapes; `unistr_quote()` creates safely quoted
-SQL text. The `#` flag for `%q` and `%Q` emits control-safe escapes:
+## JSON and JSONB quick reference
 
-```sql
-SELECT unistr('\u0041'), format('%#Q', char(1));
-```
+- Use `json_valid(X, 8)` to validate the full JSONB structure. Flag `4` checks
+  only the outer wrapper; `jsonb(X)` can return a BLOB after checking only its
+  outermost element.
+- `json_valid(X, flags)` errors for flags outside `1` through `15` and returns
+  SQL `NULL` if either argument is SQL `NULL`.
+- `json_group_object()` skips rows whose label is SQL `NULL`. Duplicate label
+  preservation in `json()` is undefined, though currently preserved;
+  `json_object()` currently accepts duplicates. Ensure unique labels when
+  output must behave consistently across versions.
+- `json_insert()`, `json_replace()`, and `json_set()` apply edits left to right;
+  a later path can refer to an object created by an earlier pair.
+- `json_array_insert()` inserts at an array index and shifts subsequent
+  elements. `jsonb_array_insert()` returns JSONB.
+- `jsonb_each()` walks immediate children; `jsonb_tree()` walks recursively.
+  Their `value` column returns JSONB blobs for arrays and objects, and usual
+  SQL values for scalars.
 
-As of 3.50.2, `concat_ws()` preserves empty-string arguments, and
-`group_concat()` preserves a sole empty-string result. Consult [Core scalar
-functions](references/core-scalar-functions.md) for formatting defaults,
-encoded lengths, collation selection, numeric conversion, substring behavior,
-and planner hints.
+## Full-text search, sessions, and extensions
 
-## Connection hardening and validation
+Use `fts5_tokenizer_v2` for a locale-aware tokenizer and `locale=1` on FTS5
+tables needing locale support. Set `contentless_unindexed=1` to persist
+`UNINDEXED` values in a contentless FTS5 table.
 
-These per-connection controls default to enabled; disable only the capabilities
-the connection must not expose:
+For `xInstToken()` with prefix queries, enable token collection through the
+table's `insttoken` setting or wrap one search expression in `fts5_insttoken()`.
+An FTS5 table can be dropped even if its custom tokenizer is unavailable.
 
-```c
-sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_ATTACH_CREATE, 0, &old_value);
-sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_ATTACH_WRITE, 0, &old_value);
-sqlite3_db_config(db, SQLITE_DBCONFIG_ENABLE_COMMENTS, 0, &old_value);
-```
+The session extension tracks tables with generated columns and `WITHOUT ROWID`
+tables. `sqlite3changeset_apply_v3()` applies changesets;
+`sqlite3changegroup_config()` configures a `sqlite3_changegroup`. To add one
+change, call `sqlite3changegroup_change_begin()`, supply values through the
+`sqlite3changegroup_change_*` setters, then call `sqlite3changegroup_change_finish()`.
 
-Disabling comments affects newly submitted SQL, not an existing
-`sqlite_schema`; stored `CREATE TRIGGER` statements remain parseable. For
-validation-only prepares, suppress warning-log noise with
-`SQLITE_PREPARE_DONT_LOG`. Virtual tables preparing schema-derived SQL should
-use `SQLITE_PREPARE_FROM_DDL` instead.
+The amalgamation includes carray and percentile, disabled by default. Compile
+with `-DSQLITE_ENABLE_CARRAY` or `-DSQLITE_ENABLE_PERCENTILE` to enable each.
+`sqlite3_carray_bind_v2()` binds a C array to the parameter passed to `carray()`.
+`generate_series()` requires `START` from 3.37.0; predicates on `value` can bound
+generated rows, including an upper bound when the call omits `stop`.
 
-```c
-sqlite3_prepare_v3(db, sql, -1, SQLITE_PREPARE_DONT_LOG, &stmt, 0);
-```
+## C API and connection controls
 
-The minimum `SQLITE_LIMIT_LENGTH` is 30, SQL functions may accept up to 1000
-arguments, and `SQLITE_LIMIT_PARSER_DEPTH` controls parser nesting. Read [C
-APIs and configuration](references/c-api-and-configuration.md) for hook,
-changegroup, text-interface, and status details.
+Pass `SQLITE_PREPARE_DONT_LOG` to `sqlite3_prepare_v3()` to keep malformed SQL
+out of the error log; its return code still reports preparation success.
+Virtual tables can use `SQLITE_PREPARE_FROM_DDL` for SQL derived from the schema.
+Long-running preparation can invoke progress handlers and respond to
+`sqlite3_interrupt()` from 3.41.0.
 
-## Locking, WAL, and diagnostics
+`SQLITE_DBCONFIG_ENABLE_ATTACH_CREATE`, `SQLITE_DBCONFIG_ENABLE_ATTACH_WRITE`,
+and `SQLITE_DBCONFIG_ENABLE_COMMENTS` default to enabled. Setting them to zero
+respectively prevents creation through `ATTACH`, opens attachments read-only,
+and disables SQL comments. Existing `sqlite_schema` comments remain accepted;
+the comments setting still controls newly submitted SQL.
 
-On builds with blocking-lock support, `sqlite3_setlk_timeout()` controls lock
-waiting independently of `sqlite3_busy_timeout()`. Request checkpoint state
-without checkpoint work using either spelling:
+Use `SQLITE_LIMIT_PARSER_DEPTH`, `SQLITE_LIMIT_SCHEMA`, and
+`SQLITE_LIMIT_TRIGGER_STEPS` with `sqlite3_limit()` for connection limits.
+The lowest `SQLITE_LIMIT_LENGTH` is 30 bytes; the default maximum number of
+SQL function arguments is 1000.
 
-```sql
-PRAGMA wal_checkpoint=NOOP;
-```
+`sqlite3_str_truncate()` shortens a string builder in place. Use
+`sqlite3_result_str()` to return a `sqlite3_str` result from a C-defined SQL
+function. `sqlite3_incomplete()` detects unfinished SQL for continuation prompts.
 
-Use `SQLITE_DBSTATUS_TEMPBUF_SPILL` with `sqlite3_db_status()` or
-`sqlite3_db_status64()` to observe temporary-buffer spills. `PRAGMA optimize`
-uses a temporary analysis limit and reanalyzes tables missing `sqlite_stat1`;
-add `0x10000` when every table must be considered:
+## Locking, WAL, and browser storage
 
-```sql
-PRAGMA optimize;
--- Include option bit 0x10000 when every table must be considered.
-```
+On builds supporting blocking locks, `sqlite3_setlk_timeout()` sets their
+timeout independently of `sqlite3_busy_timeout()`. From 3.50.1, it also applies
+when opening a snapshot transaction or waiting for another process's recovery.
+From 3.50.2, setting it holds the database connection mutex.
 
-## CLI and build behavior
+Use `PRAGMA wal_checkpoint=NOOP;` or `SQLITE_CHECKPOINT_NOOP` with
+`sqlite3_wal_checkpoint_v2()` to report WAL frames and checkpointed frames.
+`SQLITE_DBSTATUS_TEMPBUF_SPILL` monitors temporary buffers spilling to disk;
+`sqlite3_db_status64()` returns 64-bit counters, and the option also works with
+`sqlite3_db_status()`.
 
-Interactive sessions default to Unicode box output and right-aligned numbers
-in tabular modes; batch output retains the legacy format. Existing non-empty
-`*.sql` and `*.txt` command-line arguments execute as scripts. A trailing
-unquoted semicolon on a dot-command is ignored.
+The `opfs` VFS honors `mode=ro`. The `opfs-wl` VFS uses Web Locks for OPFS
+locking; select `vfs=opfs-wl` on browsers providing `Atomics.waitAsync()`.
 
-```text
-sqlite3 --ifexists app.db setup.sql
-.timer once
-.progress --timeout 5
-```
+## CLI and build quick reference
 
-`.timer once` times one statement, `.progress --timeout S` interrupts after
-`S` seconds, and startup plus `.open` accept `--ifexists`. `.imposter` is
-read-only, works with `VACUUM`, and does not need `--unsafe-testing`. `.dump`
-uses `unistr()` for special characters unless escape mode is disabled. Before
-automating the shell or distributing a custom build, read [CLI, builds, and
-utilities](references/cli-build-and-utilities.md).
+Use `--ifexists` at startup or with `.open` to fail on a missing database path.
+An argument naming a nonempty `.sql` or `.txt` file executes that file as a
+script; it can contain SQL and dot-commands. `.timer once` times the next SQL
+statement only. Set `--timeout S` on `.progress` to interrupt SQL after `S` seconds.
+
+Canonical-source `configure` uses Autosetup; most targets build with a C compiler and
+`make` or `nmake`. Tests and Tcl-dependent tools still require Tcl. The main
+amalgamation-tarball `./configure` also uses Autosetup; deprecated `tea/` uses
+Autotools. `make install` honors `DESTDIR` for staging from 3.47.1.

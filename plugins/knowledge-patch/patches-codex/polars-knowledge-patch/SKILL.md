@@ -1,227 +1,220 @@
 ---
 name: polars-knowledge-patch
 description: Polars
-version: "1.41.0"
+version: "2.2.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Polars Knowledge Patch
+# Polars compatibility guidance
 
-Use this skill when writing, reviewing, migrating, or debugging Polars code whose
-behavior may depend on current Python or Rust APIs. It is especially useful for
-constructor behavior, expression semantics, lazy queries, streaming execution,
-SQL, serialization, Arrow interchange, and storage integrations.
-
-## How to use this skill
-
-1. Identify whether the task concerns migration, expressions, I/O, query
-   execution, SQL, serialization, or runtime interoperability.
-2. Read the matching reference file before proposing API names or defaults.
-3. Prefer explicit options where defaults have changed or are deprecated.
-4. Treat persisted lazy plans, expressions, UDFs, and provider-bearing objects as
-   compatibility-sensitive artifacts.
-5. Preserve the exception specificity documented here when writing recovery code.
-6. Verify schema and dtype assumptions before and after nested casts, Arrow
-   conversion, file scans, or database reads.
+Load this skill when migrating Polars code or working with its expressions,
+data types, I/O, lazy execution, streaming, SQL, or interoperability.
+Use the references for detailed behavior, examples, and version attribution.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Migration and Core API](references/migration-and-core-api.md) | Constructors, renamed arguments, exceptions, deprecations, core frame and series behavior |
-| [Expressions and Data Types](references/expressions-and-data-types.md) | Nested values, null behavior, temporal operations, categoricals, decimals, and numeric expressions |
-| [I/O, Cloud Storage, and Databases](references/io-cloud-and-databases.md) | Parquet, CSV, spreadsheets, Delta, Iceberg, cloud credentials, and database I/O |
-| [Lazy Execution, Streaming, and SQL](references/lazy-streaming-and-sql.md) | Schema planning, optimizer controls, streaming, joins, grouping, sorted merges, and SQL |
-| [Serialization, Runtime, and Arrow](references/serialization-runtime-and-arrow.md) | Serialization formats, Python/runtime compatibility, NumPy, Arrow import/export, and interchange |
+| [Migration and Core API](references/migration-and-core-api.md) | Constructors, indexing, assignment, pivots, joins, grouping, sorted merges, imports |
+| [Expressions and Data Types](references/expressions-and-data-types.md) | Casting, categorical data, nested values, strings, temporal operations, windows, callbacks |
+| [I/O, Cloud Storage, and Databases](references/io-cloud-and-databases.md) | Parquet, CSV, JSON, spreadsheets, credentials, databases, Delta, Lance, Iceberg catalogs |
+| [Lazy Execution, Streaming, and SQL](references/lazy-streaming-and-sql.md) | Schemas, optimization, sinks, remote execution, out-of-core settings, SQL syntax and semantics |
+| [Serialization, Runtime, and Arrow](references/serialization-runtime-and-arrow.md) | Plan serialization, Python compatibility, dependencies, Arrow, NumPy, expression plugins |
 
-## Breaking changes: constructors and core operations
+## Breaking behavior: expressions and mutation
 
-### Make row orientation explicit
+`Expr.str.find` and `Expr.str.find_many` now return character offsets.
+`pl.lit("éx").str.find("x")` returns `1`. For byte offsets on binary data,
+use `Expr.bin.find` and `Expr.bin.find_many`.
 
-Pass `orient="row"` for heterogeneous row records. Frame construction infers
-orientation from dimensions and schema shape and warns when it infers rows.
+Arguments required to be scalar must resolve to one value at planning time.
+Supply a literal when migrating calls that used row-dependent expressions.
+The `element` argument to `list.count_matches` and `arr.count_matches`
+must also be scalar.
 
-### Choose strict `Series` construction deliberately
+For `Series.scatter`, a replacement sequence must have the same length as
+the indices. Both `scatter` and Series index assignment cast replacements
+to the target column's dtype. Extra keys in records passed to `pl.from_dicts`
+can now raise; normalize record keys when you need to discard extra fields.
 
-Mixed incompatible values raise under strict construction, even when the dtype
-is inferred. Use `strict=False` only when common-dtype inference or casting is
-intended.
+Eager arithmetic between strings and numbers raises in 2.1. Cast numeric
+strings to a numeric dtype before arithmetic. Adding or subtracting a
+non-temporal Series to or from a temporal Series now raises; use a typed
+duration for an offset, such as `pl.col("ts") + pl.duration(days=1)`.
 
-### Expect datetime values to be converted to the declared zone
+`DELETE` now mutates the table registered in the `SQLContext`. Registered
+tables also support `INSERT` and `UPDATE`. An `INSERT` or `DELETE` that
+reads its target table evaluates that read when it runs.
 
-Constructing with a zoned datetime dtype converts values to that zone. Do not
-assume that construction merely replaces timezone metadata; wall-clock values can
-shift.
+## Deprecations and replacements
 
-### Use `replace_strict` for dtype-changing mappings
+- `replace` preserves input dtype and deprecates `default` and `return_dtype`.
+  Use `replace_strict` for mappings that change dtype. Unmapped non-null
+  values raise unless you supply a default.
+- Direct string-to-temporal casts are deprecated. Parse with `str.to_date`,
+  `str.to_datetime`, or `str.to_time`.
+- Categorical-to-integer and numeric-to-Categorical casts are deprecated.
+  Use `pl.col("label").cat.physical()` for category codes and `cat.to` for a
+  different category set. `cat.get_categories()`, `cat.to_local()`, and
+  `pl.StringCache` are deprecated.
+- Casting a non-nested column to `List` is deprecated. `pl.list("value")`
+  packs singleton lists; `pl.list("a", "b")` packs both values per row.
+  List-valued inputs remain nested elements.
+- Mixed Boolean/integer bitwise operations are deprecated. For an integer
+  bitmask, cast the Boolean operand to the integer operand's dtype first.
+- `struct.rename_fields()` deprecates a mismatched number of names; supply
+  one name per field in field order.
+- Omitting `plan_stage` in `LazyFrame.show_graph()` is deprecated.
+- Omit deprecated cache arguments to `pl.scan_ipc`. Drop the deprecated
+  `ddof` argument to `pl.rolling_corr`; it is ignored.
+- `cut` and `qcut` are deprecated in 2.0, which introduces new binning functions.
+- The `__dataframe__` interchange integration is deprecated. For Arrow table
+  exchange, export with `df.to_arrow()` and import with `pl.from_arrow(table)`.
+- Update the deprecated `polars-cloud` dependency to `polars-nanook`.
 
-`replace` preserves the existing dtype. Use `replace_strict` when a mapping may
-change dtype, and provide `default` when unmapped non-null values should survive.
+## Construction, indexing, and reshaping
 
-### Update pivot calls and generated names
+With `strict=False`, omitting `dtype` infers a common type for mixed values;
+supplying it casts to that type. For example,
+`pl.Series([1, 2, 3.5], dtype=pl.Int8, strict=False)` contains `[1, 2, 3]`.
+Strict cast overflow raises `pl.exceptions.InvalidOperationError`; update
+handlers that caught `ComputeError`. Strict casts also check nested values.
 
-Use `on` instead of `columns`. It is the first positional argument, and omitted
-`index` or `values` inputs are inferred. Multi-value output names no longer repeat
-the pivot-column name.
+Frame orientation is inferred from input and schema dimensions. Inferred
+row orientation warns; pass `orient="row"` for row data, especially when
+both dimensions are equal. Two-dimensional NumPy inputs produce Series
+of fixed-size arrays. Two-dimensional `reshape` produces `Array`; use
+`.arr.to_list()` when downstream code needs `List`.
 
-### Treat two-dimensional values as fixed-size arrays
+`get` and `gather` raise on out-of-bounds indices by default. Use
+`null_on_oob=True` for null results. For `explode`, pass `empty_as_null`
+explicitly: `True` emits a null row for an empty list; `False` emits zero rows.
 
-Reshaping a series or constructing one from a two-dimensional NumPy array creates
-an `Array`, not a `List`. Convert with `.arr.to_list()` where list semantics are
-required.
+`arg_min` and `arg_max` may return any index tied for the extremum. Select
+the first occurrence explicitly when required. `index_of` returns the
+first matching position on Series and expressions.
 
-### Handle bounds explicitly
+## Nulls, precision, and windows
 
-`get` and `gather` operations raise for out-of-bounds indices by default. Pass
-`null_on_oob=True` only when a missing result is the intended contract.
+`ewm_mean`, `ewm_std`, and `ewm_var` return null at null input rows. To restore
+filled output, call `forward_fill()` on the result. With `bias=False`, the
+first observation yields null in `ewm_var` and `ewm_std`.
 
-### Collect lazy schemas explicitly
+`rolling_*_by` returns null for rows with null `by` values and accepts
+index-count windows over integer indices, such as `window_size="3i"`.
+`group_by_dynamic` defaults to zero offset, which can drop the preceding
+partial window when `period` exceeds `every`.
 
-Call `collect_schema()` before inspecting lazy columns, dtypes, width, or schema.
-Direct property access can trigger expensive resolution and a performance warning.
+Decimal `sum()` widens precision and raises on overflow. Temporal `total_*`
+functions return null on conversion overflow. `quantile` can evaluate its
+fraction separately per group in `group_by`; a null fraction yields null.
 
-## Breaking changes: execution and persistence
+`approx_quantile` works in both in-memory and streaming engines and is
+available in SQL. Sketch states can be merged across processes; 2.1 adds
+deterministic merging of finalized sketches.
 
-### Separate binary serialization from JSON I/O
+## Lazy execution, streaming, and memory
 
-Frame and expression serialization defaults to binary. Use byte streams for the
-default format or request `format="json"`; use `deserialize` for serialized
-frames, not `read_json`.
+`LazyFrame` access to `schema`, `dtypes`, `columns`, or `width` emits
+`PerformanceWarning`. Use `lf.collect_schema()` to resolve a `Schema`.
+`LazyFrame.match_to_schema` aligns a lazy frame to a target schema.
 
-### Recreate non-serializable runtime state
+The streaming engine is stable: select it with `lf.collect(engine="streaming")`.
+The `LazyFrame.sink_*` methods are stable APIs for writing query results.
+Pass a `RemoteEngine` as `engine` to `LazyFrame.collect` or
+`LazyFrame.collect_batches` to execute remotely.
 
-Credential-provider objects are not embedded in serialized objects. Reattach
-credentials after loading, and reject incompatible DSL representations rather
-than assuming persisted expressions or lazy plans remain portable.
+Configure lazy optimization with `QueryOptFlags`, for example:
 
-### Do not rely on implicit `map_batches` optimization
+```python
+lf.collect(optimizations=pl.QueryOptFlags(predicate_pushdown=False))
+```
 
-`LazyFrame.map_batches` defaults to no optimizer transformations. Enable only the
-optimizations whose interaction with the callback is known to be safe.
+`LazyFrame.map_batches` disables optimizations by default. When opting into
+pushdown, ensure the callback gives equivalent results if filtering, column
+selection, or slicing occurs before it runs.
 
-### Expect stricter invalid-operation failures
+Polars 2.0 enables out-of-core processing by default with a threshold of
+80% of available RAM and a 64 GB disk budget. Set
+`POLARS_OOC_DISK_BUDGET_MB=4096` for a 4096 MB spill budget.
+`POLARS_OOMKILL_THRESHOLD_MB` configures the kill threshold in MB; in 2.1
+it can also be a fraction, the default prefetch fraction is 0.5, and the
+default spill compression level is 1. The default dirty-page limit is now
+80% of total memory. Streaming equi-joins can spill their build side to disk.
 
-Invalid temporal/non-temporal arithmetic, imploding `Object` values, incompatible
-nested casts, bad SQL expressions, and non-numeric integer-range inputs now fail
-instead of producing invalid or weakly typed results.
+## Scans, storage, and credentials
 
-### Update exception handling
+Parquet directory inputs infer Hive partitions by default. File paths,
+file lists, and globs require `hive_partitioning=True` to opt in.
+Parquet scans validate dtypes only for projected columns. `cast_options`
+can reconcile types across files, for example:
 
-Operations that formerly collapsed failures into broad compute errors may raise
-specific invalid-operation, schema, duplicate-name, or SQL-syntax exceptions.
-Catch the narrow type when recovery depends on the failure category.
+```python
+pl.scan_parquet("parts/*.parquet", cast_options=pl.ScanCastOptions(integer_cast="upcast"))
+```
 
-## Deprecations to remove from new code
+CSV `infer_schema_files` controls how many files schema inference samples,
+separately from the row limit `infer_schema_length`. With
+`pl.scan_csv(..., missing_columns="insert")`, missing columns are filled
+with nulls for that input while other column values are preserved.
 
-- Do not rely on dataframe interchange integration for a long-lived boundary.
-- Avoid `StringCache`; prepare existing uses for removal.
-- Pass `plan_stage` to `show_graph()` and `empty_as_null` to `.explode()`.
-- Remove cache-related arguments from `scan_ipc` calls.
-- Stop supplying `ddof` to `rolling_corr`; it is ignored.
-- Give `struct.rename_fields()` exactly one name per field.
-- Replace categorical-to-integer and numeric-to-categorical casts with explicit
-  categorical conversion expressions.
-- Replace string-to-temporal, scalar-to-`List`, and mixed integer/Boolean bitwise
-  casts or operators with explicit, typed conversions.
-- Do not depend on `cat.get_categories()` or `cat.to_local()`.
+`scan_parquet` accepts experimental `credential_provider` support for AWS
+and GCP. Automatic Azure storage-account key use requires opting in;
+the configured `tenant_id` is forwarded to `CredentialProviderAzure`.
+The default cloud connection timeout is now 10 seconds.
 
-## High-value expression and dtype updates
+`pl.scan_database` builds a lazy database query and can push supported
+filters to the database. `pl.scan_delta` reads partition values from the
+Delta transaction log; Delta reads raise for column-mapped tables.
+`scan_lance` opens Lance data lazily; its 2.0 API is unstable.
+GeoParquet read/write support in 2.1 is experimental.
 
-### Null handling is configurable or preserved more consistently
+## SQL semantics and query features
 
-Nested `contains`, `any`, and `all` operations expose explicit null controls.
-Rolling-by results preserve null keys, EWM outputs preserve null positions, and
-unbiased EWM variance and standard deviation start with null rather than zero.
+`DataFrame.sql` and `LazyFrame.sql` are frame-scoped. Top-level `pl.sql`
+can resolve DataFrames in the surrounding Python scope, for example:
 
-### Nested types support more native operations
+```python
+pl.sql("SELECT * FROM df1 CROSS JOIN df2", eager=True)
+```
 
-Fixed-size arrays can be grouping keys. Lists and arrays support missing-aware
-comparisons, uniqueness checks, null-aware membership, Boolean reductions, and
-scalar broadcasting for `list.slice`.
+SQL `/` uses true division, including integer operands. `DIV` truncates
+toward zero, and `%` uses the corresponding remainder. A literal such as
+`1.25` has dtype `Decimal`. `SUM` and `CORR` return `NULL` for all-null
+inputs; use `TOTAL(amount)` when the all-null sum should be zero.
 
-### Decimal and half-precision behavior is stronger
+If an unmatched ID encounters `NULL` in a `NOT IN` subquery, the predicate
+is unknown and `WHERE id NOT IN (...)` drops the row. Use
+`ON l.key IS NOT DISTINCT FROM r.key` to match null join keys.
 
-Arrow decimals stay decimal, decimal sums widen their result precision and raise
-on overflow, and stable `Float16` values participate in Parquet reads and group-by
-aggregation.
+In grouped queries, SQL windows operate on aggregated rows. `QUALIFY` runs
+before final projection, and tied ordering keys share the same running
+aggregate in ordered windows. In 2.1, `HAVING` can filter a single aggregate
+group without an explicit `GROUP BY`.
 
-### Categorical conversion is explicit
+SQL supports query parameters, macros, recursive CTEs, lateral joins,
+grouping sets, `PIVOT`, and `UNPIVOT`. Quoted file paths can appear directly
+in `FROM` and `DESCRIBE`; file reads can be disabled on the `SQLContext`.
+Attached Iceberg catalogs support SQL DDL, writes, maintenance, time travel,
+tags, and branches; see the I/O reference for the individual operations.
 
-Use `Expr.cat.to` for categorical conversion and `Expr.cat.physical` for physical
-representation access. Align Enum categories before append, and remember that
-lexical categorical order controls extrema where configured.
+## Serialization and Python compatibility
 
-## High-value query and SQL updates
+`serialize()` and `deserialize()` on `DataFrame`, `LazyFrame`, and `Expr`
+default to binary. Wrap in-memory binary output in `io.BytesIO` to
+deserialize, or specify `format="json"` on both calls. `pl.read_json`
+interprets a serialized frame as row data; use
+`pl.DataFrame.deserialize("frame.json", format="json")` for that format.
 
-### Treat streaming as a supported engine
+Deserialization rejects incompatible serialized DSL representations.
+Retain query-building code to regenerate plans for the target version.
+Credential-provider objects are omitted from serialized lazy plans;
+configure credentials in the environment executing the deserialized plan.
 
-Streaming covers a wider set of aggregations, grouped as-of joins, interpolation,
-automatic datetime parsing, covariance and correlation, PyArrow datasets, and
-Parquet output.
-
-### Use centralized optimizer controls
-
-Pass a `QueryOptFlags` object when customizing lazy optimization. Keep callback
-semantics in mind when combining flags with `map_batches`.
-
-### Use the top-level SQL context for multiple frames
-
-Frame-local SQL sees only its own frame. Use `pl.sql(...)` when a query must
-resolve multiple named frames.
-
-### Account for current SQL arithmetic and aggregates
-
-Division uses true-division semantics. Aggregate filters, `STRING_AGG`, `TOTAL`,
-computed grouping keys, implicit joins, and subquery membership predicates are
-available. All-null `SUM` and `CORR` results are null.
-
-### Preserve sortedness contracts
-
-Each `set_sorted` call annotates one independently sorted column. Use
-`merge_sorted` for already-sorted frames, including multiple frames or multiple
-lexicographic keys where applicable.
-
-## High-value I/O updates
-
-### Be explicit about Hive partition discovery
-
-Directory Parquet reads enable Hive partitioning by default; individual paths,
-globs, and file lists do not. Pass `hive_partitioning=True` when partition columns
-must be recovered outside directory input.
-
-### Use current spreadsheet engines and inputs
-
-Excel reads default to Calamine. Select `xlsx2csv` when engine options are needed.
-Spreadsheet readers accept raw bytes, can drop empty rows, and can select named
-Excel tables; Excel writers accept file-like outputs.
-
-### Carry cloud and schema settings deliberately
-
-Credential providers, certificate options, endpoint discovery, Parquet cast
-controls, multi-file CSV inference, explicit schemas, metadata, and field IDs all
-affect planning or output. Do not assume these settings survive serialization.
-
-### Prefer stable sink APIs for large outputs
-
-Use the sink interfaces for Parquet, Delta, Iceberg, callback, and remote output.
-Configure the out-of-core disk budget when execution can spill to disk.
-
-## Review checklist
-
-- Are constructor orientation, strictness, timezone conversion, and byte-scalar
-  broadcasting intentional?
-- Are nested dtypes (`Array`, `List`, `Struct`, Enum, Decimal, `Float16`) handled
-  without relying on legacy coercions?
-- Are null and out-of-bounds policies explicit where they affect results?
-- Are lazy schema collection and optimizer controls explicit?
-- Does SQL code account for frame scope, true division, null aggregates, and
-  syntax validation?
-- Does I/O code choose its engine, partition behavior, schema controls, and
-  credential lifecycle deliberately?
-- Are serialized artifacts read with the matching serializer and supplied with
-  fresh runtime-only state?
-- Are Arrow, NumPy, and database boundaries checked for duplicate names, ordered
-  dictionaries, integer width, and null preservation?
+Python UDF deserialization checks the Python version; use the same Python
+version for serializing and deserializing a plan containing a UDF. Polars
+attempts to load pickle payloads created with a different Python version.
+Polars 2.1 drops Python 3.10 support; use Python 3.11 or later when upgrading.

@@ -1,86 +1,105 @@
 # Router, UI, and Web
 
-## Expo Router
+## Routing migrations
 
-### Native navigation additions in SDK 55
+### Expo Router migration from React Navigation (SDK 56)
 
-Batch `55` adds adaptive Colors and enables the Apple Zoom transition by default. Router also adds:
+Expo Router now ships its own navigation implementation. Migrate direct `@react-navigation/*` imports in Router apps. Run `npx expo-codemod sdk-56-expo-router-react-navigation-replace src`, replacing `src` with your source directory. Expo Doctor warns when it finds both routing libraries installed. [Router migration guide](https://docs.expo.dev/router/migrate/sdk-55-to-56/)
 
-- iOS `Stack.Toolbar`.
-- Experimental SplitView.
-- Experimental Android form-sheet footers.
-- Xcasset icons and header or bottom-tab items.
-- Native Tabs safe-area handling by default.
-- `listeners` and `screenListeners` on Native Tabs.
-- `asChild` on `Stack.Screen.Title`.
-- `disableTransparentOnScrollEdge` on `NativeTabs.Trigger`.
+### Router headless tab reset (SDK 55)
 
-Headless-tab `reset` is renamed to `resetOnFocus`.
+Rename the `reset` prop in headless tabs to `resetOnFocus`.
 
-### React Navigation dependency migration in SDK 56
+## Native navigation and safe areas
 
-Batch `56` removes Expo Router's implicit application-facing dependency on React Navigation. Direct `@react-navigation/*` imports generally stop working out of the box. Run:
+### Router native tabs (SDK 55)
 
-```sh
-npx expo-codemod sdk-56-expo-router-react-navigation-replace <source-directory>
+Native tabs handle safe-area insets by default on iOS and Android and add `listeners` and `screenListeners` for tab events. On iOS, tabs and headers can use Xcode asset catalog icons with `renderingMode`.
+
+### Router native stack and sheets (SDK 55)
+
+On iOS, the native interactive zoom transition is enabled by default, `Stack.Toolbar` exposes native toolbar actions and menus, and form sheet headers adopt Liquid Glass on iOS 26+. SplitView and Android form sheet footers are experimental.
+
+### Experimental Android Router stack features (SDK 56)
+
+Android now supports experimental `Stack.Toolbar` using the iOS API. Experimental Stack v5 adds initial support for Material-style headers and predictive back.
+
+### iPhone Duo navigation and safe areas (SDK 58; 2026-10-expo-release-notes)
+
+iOS can place native bars in a vertical rail on either edge of the display when you use Expo Router's `Stack` or `NativeTabs`, or SwiftUI navigation through Expo UI's `Host`. Run `npx expo install react-native-safe-area-context` to update safe-area handling, and apply horizontal insets with `SafeAreaView` where content needs them, including inside scroll views. [iPhone Duo support](https://expo.dev/changelog/sdk-58#iphone-duo-support)
+
+## Expo UI components and native state
+
+### Expo UI for Jetpack Compose (SDK 55)
+
+The Compose API is now beta and defines native views using the functional DSL, for example `View("MyView") { props -> }`. Compose components accept a `modifiers` array built with `@expo/ui/jetpack-compose/modifiers`, and `Icon` can render Material Symbols XML with `<Icon source={require('./icon.xml')} tintColor="red" size={24} />`.
+
+### Expo UI for SwiftUI (SDK 55)
+
+The SwiftUI beta replaces `DateTimePicker` with `DatePicker`, `Switch` with `Toggle`, and `CircularProgress` and `LinearProgress` with `ProgressView`. `DatePicker` supports `range` and custom labels, and Expo UI now supports custom SwiftUI views and modifiers.
+
+### Stable Expo UI and universal components (SDK 56)
+
+The SwiftUI and Jetpack Compose APIs are stable. Expo UI is included in Expo Go and the default project template. Universal components such as `Host`, `TextInput`, `Slider`, and `BottomSheet` can share a layout across Android, iOS, and web. Web support is experimental. [Universal Expo UI components](https://docs.expo.dev/versions/v56.0.0/sdk/ui/universal/)
+
+### Expo UI native state and worklet callbacks (SDK 56)
+
+Use `useNativeState` to drive SwiftUI or Compose state from JavaScript. On both platforms, `TextField` can take that native state as `value` and a `WorkletCallback` as `onValueChange` for synchronous controlled input. [SwiftUI state](https://docs.expo.dev/versions/v56.0.0/sdk/ui/swift-ui/usenativestate/) · [Compose state](https://docs.expo.dev/versions/v56.0.0/sdk/ui/jetpack-compose/usenativestate/)
+
+### Compose dynamic colors and symbols (SDK 56)
+
+`useMaterialColors` reads Material 3 dynamic colors that follow the system theme. Compose `Icon` can use symbols imported from `@expo/material-symbols`.
+
+### Expo UI community component replacements (SDK 56)
+
+For example, use `import DateTimePicker from '@expo/ui/community/datetime-picker'`. Replacements also cover bottom sheet, masked view, menu, pager view, picker, segmented control, and slider. Check the prop compatibility of the replacement before changing the import. [Supported replacements](https://docs.expo.dev/versions/v56.0.0/sdk/ui/drop-in-replacements/)
+
+## Adaptive SwiftUI layouts and events
+
+### Adaptive SwiftUI layouts (SDK 58; 2026-10-expo-release-notes)
+
+Expo UI's SwiftUI `ArrangementView` arranges a primary and secondary view side by side or as an overlay as the fold and device pose change. Use window size for custom layouts that adapt to folding and split view. [ArrangementView](https://docs.expo.dev/versions/v58.0.0/sdk/ui/swift-ui/arrangementview/)
+
+### SwiftUI hinge events (SDK 58; 2026-10-expo-release-notes)
+
+Attach the `onHingeChange` modifier to an individual SwiftUI view to react to hinge changes. A handler created with `useWorkletCallback` runs on the UI thread. [onHingeChange](https://docs.expo.dev/versions/v58.0.0/sdk/ui/swift-ui/modifiers/#onhingechangehandler)
+
+## Blur and glass effects
+
+### Stable Android blur (SDK 55)
+
+Wrap the background content in `BlurTargetView` when adopting the new Android blur API. Rename `BlurView`'s `experimentalBlurMethod` prop to `blurMethod`. [Android blur example](https://docs.expo.dev/versions/v55.0.0/sdk/blur-view/#basic-blurview-usage-with-android-support)
+
+### Liquid Glass availability (SDK 58; 2026-10-expo-release-notes)
+
+`expo-glass-effect` reports `isLiquidGlassAvailable` as `true` in apps built with the iOS 27 SDK. [Liquid Glass availability change](https://github.com/expo/expo/pull/49850)
+
+## Web rendering, loaders, and DOM components
+
+### Router web rendering and server types (SDK 55)
+
+Expo Router adds alpha server-side rendering and experimental data loaders. Replace the removed `ExpoRequest` and `ExpoResponse` exports from `expo-router/server` with the standard `Request` and `Response` types.
+
+### Router streaming SSR and metadata (SDK 56)
+
+On web, enabling `unstable_useServerRendering` now streams server-rendered output. Export `generateMetadata` for metadata on the initial page load, and use `<Head>` for updates after hydration. [Server rendering metadata](https://docs.expo.dev/router/web/server-rendering/#metadata)
+
+### Router loader helpers (SDK 56)
+
+`createStaticLoader` passes only route params. `createServerLoader` always supplies a `request` and throws if used during static generation. [Server API](https://docs.expo.dev/versions/v56.0.0/sdk/server/#createstaticloaderfn)
+
+### Router loading fallback (SDK 56)
+
+Export `SuspenseFallback` from a `_layout` route to override its default loading UI. The fallback can receive route parameters.
+
+```tsx
+import { Stack } from 'expo-router';
+import { ActivityIndicator } from 'react-native';
+
+export function SuspenseFallback() { return <ActivityIndicator />; }
+export default function Layout() { return <Stack />; }
 ```
 
-Then audit remaining imports and install any React Navigation packages the application intentionally uses.
+### DOM component WebView default (SDK 56)
 
-### Native stacks and server rendering
-
-Android experimentally supports `Stack.Toolbar` and Stack v5, including Material-style headers and predictive back.
-
-Web streaming SSR uses `unstable_useServerRendering`. `generateMetadata` sets initial-page metadata, while `<Head>` updates metadata after hydration. A `_layout` route can export `SuspenseFallback` to replace the default Suspense loading UI.
-
-Loader behavior differs by rendering mode:
-
-- `createStaticLoader` receives route params without a request.
-- `createServerLoader` always receives a request and errors during static generation.
-- `expo-router/server` uses standard `Request` and `Response` objects.
-
-## Expo UI
-
-### Jetpack Compose beta in SDK 55
-
-The Compose API replaces class-based view definitions with the functional `View("MyView") { props -> }` DSL. It adds Material 3 components and SwiftUI-like `modifiers`, including scoped modifiers such as `weight` and `matchParentSize`.
-
-Use `<Icon>` for XML Material Symbols. `Host.matchContents` and `Host.colorScheme` control host sizing and color scheme.
-
-### SwiftUI beta changes in SDK 55
-
-The SwiftUI API adopts convention-aligned names:
-
-| Previous | Current |
-|---|---|
-| `DateTimePicker` | `DatePicker` |
-| `Switch` | `Toggle` |
-| `CircularProgress` or `LinearProgress` | `ProgressView` |
-
-`Section`, `Form`, `Button`, and `Slider` also changed. New capabilities include `ConfirmationDialog`, `ScrollView`, Markdown in `Text`, more modifiers, and custom SwiftUI views and modifiers.
-
-### Stable universal UI in SDK 56
-
-The SwiftUI and Jetpack Compose APIs are stable, included in the default template, and available in Expo Go. Universal `Host`, layout, text, input, control, and sheet components share an API across Android and iOS; web support remains experimental.
-
-Custom SwiftUI and Compose views and modifiers are supported. `useNativeState` bridges JavaScript to SwiftUI `ObservableObject` or Compose `MutableState`. `WorkletCallback` permits synchronous worklet props, including controlled `TextField` updates. Compose also adds `useMaterialColors` and the `@expo/material-symbols` catalog.
-
-### Community-component replacements
-
-Compatibility APIs live under `@expo/ui/community/*`. For example, replace `@react-native-community/datetimepicker` with `@expo/ui/community/datetime-picker`.
-
-Replacements also cover Gorhom Bottom Sheet, masked view, menu, pager view, picker, segmented control, and slider. Compare props because unsupported or different props can require migration work.
-
-## Status, navigation, and blur
-
-`expo-blur` is stable on Android 12+ through `RenderNode`. Wrap background content in `BlurTargetView` for Android-capable blur layouts. Rename `experimentalBlurMethod` to `blurMethod`; older implementations remain available on the platforms they previously supported.
-
-`expo-navigation-bar` adds a `<NavigationBar>` component aligned with `<StatusBar>` props, plus imperative `setStyle` and `setHidden` methods. Multiple instances merge in mount order.
-
-`expo-status-bar` adds a config plugin whose options align with `expo-navigation-bar`. Prefer the config plugins because mandatory edge-to-edge turns many earlier imperative methods, props, and setters into deprecated no-ops.
-
-## Web and DOM components
-
-Expo Web adds alpha server-side rendering and experimental data loaders in SDK 55.
-
-DOM components use `@expo/dom-webview` by default in SDK 56 and no longer require `react-native-webview`. Opt out when the application must continue using `react-native-webview`.
+DOM components now use `@expo/dom-webview` by default. Remove `react-native-webview` if it was installed only to support DOM components, or keep it and opt out of the new default. [DOM component setup](https://docs.expo.dev/guides/dom-components/#usage)

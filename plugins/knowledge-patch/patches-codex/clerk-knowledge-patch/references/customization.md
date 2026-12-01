@@ -1,108 +1,63 @@
 # Customization
 
-## Apply appearance at the right level
+## Themes and appearance
 
-The `appearance` object contains `theme`, `options`, `variables`, `elements`,
-`captcha`, and `cssLayerName`. Set it on the SDK integration for global styling,
-nest a component key such as `signIn` to affect every instance of that
-component, or pass it directly to one component for a single-instance override.
+### React peer dependencies for `@clerk/ui`
 
-`options` contains non-CSS controls: `animations`, `shimmer`, `logoImageUrl`,
-`logoLinkUrl`, `logoPlacement`, `helpPageUrl`, `privacyPageUrl`, `termsPageUrl`,
-`showOptionalFields`, `socialButtonsPlacement`, `socialButtonsVariant`, and
-`unsafe_disableDevelopmentModeWarnings`.
+`@clerk/ui` 1.2.4 declares `react` and `react-dom` as peer dependencies. Make compatible versions of both available when installing the UI package directly.
 
-Social providers default to block buttons when fewer than three are configured
-and icon buttons otherwise. Logo placement defaults to `inside`, animations and
-shimmer to `true`, and optional fields to hidden.
+### Scoped themes and theme precedence
+
+Install `@clerk/ui` and import themes from `@clerk/ui/themes`. Pass them in `appearance.theme`, where the last theme in an array wins on overlapping styles. Use `appearance.signIn` on the provider to style every sign-in instance, or pass `appearance` directly to a single `<SignIn />`.
 
 ```tsx
-<ClerkProvider
-  appearance={{
-    options: {
-      logoPlacement: 'outside',
-      socialButtonsPlacement: 'bottom',
-    },
-    signIn: { variables: { colorPrimary: '#6c47ff' } },
-  }}
->
-  {children}
-</ClerkProvider>
-```
-
-## Compose supplied themes
-
-Install themes from `@clerk/ui` and import them from `@clerk/ui/themes`.
-Available choices are the default theme, `simple`, `shadcn`, `dark`,
-`shadesOfPurple`, and `neobrutalism`. `theme` can be an array; themes apply
-left-to-right and the last overlapping style wins.
-
-```tsx
+import { ClerkProvider } from '@clerk/nextjs'
 import { dark, neobrutalism } from '@clerk/ui/themes'
 
-<ClerkProvider appearance={{ theme: [dark, neobrutalism] }} />
+export function AuthProvider({ children }: { children: React.ReactNode }) {
+  return (
+    <ClerkProvider appearance={{ signIn: { theme: [dark, neobrutalism] } }}>
+      {children}
+    </ClerkProvider>
+  )
+}
 ```
 
-The default theme follows light/dark mode only when CSS `color-scheme` is set.
-The shadcn theme targets Tailwind v4. Import
-`@clerk/ui/themes/shadcn.css` after `tailwindcss` so Tailwind generates classes
-otherwise present only in the external theme. Tailwind v3 requires supplying
-the shadcn variables manually.
+### Default theme color mode
 
-## Migrate renamed variables
+The default theme starts in light mode. Set `color-scheme: light dark` on `:root` to follow the system preference, or set `color-scheme: dark` on the selector your app uses for dark mode.
 
-These names were deprecated on 2025-07-15 and are scheduled for removal in the
-next major:
+### Layout and branding options
 
-| Deprecated | Replacement |
-| --- | --- |
-| `colorText` | `colorForeground` |
-| `colorTextOnPrimaryBackground` | `colorPrimaryForeground` |
-| `colorTextSecondary` | `colorMutedForeground` |
-| `spacingUnit` | `spacing` |
-| `colorInputText` | `colorInputForeground` |
-| `colorInputBackground` | `colorInput` |
-
-Each appearance variable is also exposed in kebab case with `--clerk-`, such as
-`--clerk-color-primary`.
-
-Generated variants use `color-mix()` and relative color syntax. The stated
-minimum browsers for those two features respectively are Chrome 111/119,
-Firefox 113/120, and Safari 16.2/16.4. Use direct color values rather than CSS
-variables or modern color functions when older browsers must be supported.
-
-## Target stable elements and layer Tailwind v4
-
-In component markup, human-readable `cl-*` classes before the lock marker are
-stable; generated classes after it are internal. Remove `cl-` to create an
-`appearance.elements` key. Values may be custom class names or inline style
-objects.
-
-For Tailwind v4, put Clerk styles in a cascade layer declared before
-`utilities`:
+Set `appearance.options` for component layout. Social buttons default to the top and use `blockButton` with fewer than three providers and `iconButton` otherwise. Optional form fields are hidden by default. `logoImageUrl` overrides the Dashboard logo, and `logoLinkUrl` overrides the Dashboard Home URL.
 
 ```tsx
-<ClerkProvider
-  appearance={{
-    cssLayerName: 'clerk',
-    elements: {
-      formButtonPrimary: 'bg-violet-600 hover:bg-violet-500',
-    },
-  }}
-/>
+<SignIn appearance={{
+  options: { socialButtonsPlacement: 'bottom', showOptionalFields: true, logoPlacement: 'outside' },
+}} />
 ```
+
+### Appearance variable migrations
+
+Use `colorForeground` in place of `colorText`, `colorPrimaryForeground` in place of `colorTextOnPrimaryBackground`, and `colorMutedForeground` in place of `colorTextSecondary`. Use `colorInputForeground`, `colorInput`, and `spacing` in place of `colorInputText`, `colorInputBackground`, and `spacingUnit`. The variables also have kebab-case CSS equivalents such as `--clerk-color-foreground`. `fontSize` accepts a CSS size or a scale with `xs`, `sm`, `md`, `lg`, and `xl` keys, while `fontWeight` uses `normal`, `medium`, `semibold`, and `bold`.
+
+### Stable element styling hooks
+
+Inspect the element and use a class before the lock icon in its class list, such as `.cl-formButtonPrimary`. The corresponding `appearance.elements.formButtonPrimary` key accepts a class string, including an imported CSS module class, or a style object with nested selectors such as `'&:hover'`. Set `appearance.theme` to the literal `'simple'` for a base with fewer built-in styles.
+
+### Tailwind v4 cascade and shadcn theme
+
+Set `appearance.cssLayerName` to `'clerk'` and declare the layer before Tailwind's components and utilities. To match shadcn/ui, also set `appearance.theme` to `shadcn` from `@clerk/ui/themes` and import the theme CSS so its utility styles are included. With Tailwind v3, map the shadcn tokens through `appearance.variables`.
 
 ```css
 @layer theme, base, clerk, components, utilities;
 @import 'tailwindcss';
+@import '@clerk/ui/themes/shadcn.css';
 ```
 
-## Theme native iOS views
+### Native iOS theming
 
-iOS views use `ClerkTheme`, whose main areas are `colors`, Dynamic Type-aligned
-`fonts`, and `design.borderRadius`. Apply a complete theme through SwiftUI's
-`\.clerkTheme` environment key, scope it to a view tree, or override one path
-such as `\.clerkTheme.colors.primary`. Views follow system light/dark mode.
+Apply `ClerkTheme` through the SwiftUI environment on the root view or on a specific auth view. Set `fonts: .init(fontFamily: "...")` for a family-wide override or supply individual Dynamic Type styles. Use Asset Catalog colors with light and dark variants for adaptive brand colors.
 
 ```swift
 AuthView()
@@ -112,163 +67,122 @@ AuthView()
   ))
 ```
 
-Fonts can use one family name or per-text-style values. Asset Catalog colors
-can provide distinct light and dark variants.
+## Localization and delivery templates
 
-## Localize embedded components
+### Localized component copy and errors
 
-Component localization is experimental and ships in `@clerk/localizations`.
-Export names remove the BCP 47 hyphen, so `fr-FR` becomes `frFR`. Pass an
-exported locale or a custom string tree to the integration's `localization`
-prop. This affects embedded components only; hosted Account Portal stays
-English.
+Pass a locale object from `@clerk/localizations` (for example `frFR`) or your own overrides to the experimental `localization` prop on the provider, or to `clerk.load({ localization })` in vanilla JavaScript. The hosted Account Portal stays in English. Use keys from the English locale file and preserve placeholders such as `{{applicationName}}` when overriding a string that uses them.
 
 ```tsx
-import { frFR } from '@clerk/localizations'
-
-<ClerkProvider localization={frFR}>{children}</ClerkProvider>
+<ClerkProvider localization={{
+  formButtonPrimary: 'Continue to your account',
+  unstable__errors: { not_allowed_access: 'Use an approved work email address.' },
+}}>
+  {children}
+</ClerkProvider>
 ```
 
-Custom copy uses keys from the English localization file. Override API errors
-under `unstable__errors`.
+### Per-template email and SMS delivery
+
+Turn off **Delivered by Clerk** on a template and handle `emails.created` for email or `sms.created` for SMS to deliver it yourself. Custom SMS wording requires self-delivery. Email templates let you edit the subject, From local part (default `noreply`), and optional Reply-To local part on your domain. Template fields use Handlebars and expose values such as `{{app.name}}` and `{{invitation.public_metadata}}`.
+
+## Clerk Elements compatibility and flows
+
+### Clerk Elements compatibility and routing
+
+The `@clerk/elements` beta supports sign-in and sign-up on Next.js App Router with Clerk Core 2. Set TypeScript's `moduleResolution` to `"bundler"` and use client pages on optional catch-all routes such as `app/sign-in/[[...sign-in]]/page.tsx`. The flow roots from `@clerk/elements/sign-in` and `@clerk/elements/sign-up` default to path routing. Set `routing="virtual"` on the root for a modal.
+
+### Elements flow steps and strategies
+
+Use `start` to create the attempt and `verifications` to render a `Strategy` for each verification method the instance supports. Sign-up uses `continue` to collect missing required fields, for example after social sign-up. In sign-in, `<SignIn.Action navigate="choose-strategy">` opens the alternative-method step, where `SupportedStrategy` switches to the selected method.
 
 ```tsx
-<ClerkProvider
-  localization={{
-    formButtonPrimary: 'Continue',
-    unstable__errors: {
-      not_allowed_access: 'Use a company email.',
-    },
-  }}
-/>
-```
+'use client'
 
-## Own email and SMS delivery when customizing it
-
-Email and SMS templates interpolate Handlebars values such as `{{app.name}}`;
-triple braces leave special characters unescaped. Delivery is configured per
-template. If Clerk delivery is disabled, consume `emails.created` or
-`sms.created` webhooks. Custom SMS message content requires this self-delivery
-path.
-
-## Meet Clerk Elements setup constraints
-
-The beta `@clerk/elements` package targets Next.js App Router on Clerk Core 2.
-Sign-in and sign-up pages must be optional catch-all routes. TypeScript must use
-`moduleResolution: "bundler"` for package type resolution.
-
-```text
-npm install @clerk/elements
-```
-
-```tsx
-// app/sign-in/[[...sign-in]]/page.tsx
 import * as Clerk from '@clerk/elements/common'
 import * as SignIn from '@clerk/elements/sign-in'
+
+export default function SignInPage() {
+  return (
+    <SignIn.Root>
+      <SignIn.Step name="start">
+        <Clerk.Field name="identifier">
+          <Clerk.Label>Email</Clerk.Label>
+          <Clerk.Input />
+          <Clerk.FieldError />
+        </Clerk.Field>
+        <SignIn.Action submit>Continue</SignIn.Action>
+      </SignIn.Step>
+      <SignIn.Step name="verifications">
+        <SignIn.Strategy name="email_code">
+          <Clerk.Field name="code">
+            <Clerk.Label>Email code</Clerk.Label>
+            <Clerk.Input />
+            <Clerk.FieldError />
+          </Clerk.Field>
+          <SignIn.Action submit>Verify</SignIn.Action>
+        </SignIn.Strategy>
+      </SignIn.Step>
+    </SignIn.Root>
+  )
+}
 ```
 
-## Build valid Elements flows
+### Elements password reset
 
-`SignIn.Root` and `SignUp.Root` own flow state and validate the rendered flow
-against instance configuration; an invalid sign-in flow throws in development.
-Roots infer `/sign-in` or `/sign-up`, accept an explicit `path`, and support
-`routing="virtual"` for modal flows.
+From the password strategy, navigate to `forgot-password` with `<SignIn.Action navigate="forgot-password">`. Use `<SignIn.SupportedStrategy name="reset_password_email_code">` there to send a code, and handle it with the matching strategy in `verifications`. After the code is verified, collect `password` and `confirmPassword` in `reset-password`. Use `reset_password_phone_code` for an SMS reset when enabled.
 
-Sign-in steps are `start`, `verifications`, `choose-strategy`,
-`forgot-password`, and `reset-password`. Sign-up steps are `start`, `continue`,
-and `verifications`. `Strategy` conditionally renders the active method,
-`SupportedStrategy` changes methods, and `Action` submits, navigates, or resends
-with a `resendableAfter` fallback. `SignUp.Captcha` renders Turnstile and is
-valid only inside `start`.
+### Elements field visibility and validation
 
-```tsx
-<SignIn.Root>
-  <SignIn.Step name="verifications">
-    <SignIn.Strategy name="email_code">
-      <Clerk.Field name="code">
-        <Clerk.Input />
-      </Clerk.Field>
-      <SignIn.Action submit>Verify</SignIn.Action>
-      <SignIn.Action
-        resend
-        fallback={({ resendableAfter }) => resendableAfter}
-      >
-        Resend
-      </SignIn.Action>
-    </SignIn.Strategy>
-  </SignIn.Step>
-</SignIn.Root>
-```
+`<Clerk.Field>` hides optional and already-filled required fields by default. Set `alwaysShow` to keep a field visible. Use `<Clerk.Input type="password" validatePassword />` to validate as the user types, then read `{ state, message, codes }` from the `<Clerk.FieldState>` render callback.
 
-## Use Elements field and loading state
+### Elements OTP and resend controls
 
-`Field` associates labels, inputs, and errors. `FieldError` and `GlobalError`
-can expose `message` and `code`; `FieldState` exposes validity plus password-rule
-messages and codes.
+A `code` field defaults its input to `type="otp"`, with six numeric digits and auto-submit off. Set `autoSubmit` explicitly or use `render={({ value, status }) => ...}` to display separate digit slots. Use `<SignIn.Action resend fallback={({ resendableAfter }) => <span>{resendableAfter}s</span>}>` to display a countdown until a code can be resent. The same props work on `SignUp.Action`.
 
-A `code` field defaults to a numeric six-character `otp` input, supporting
-`length`, `autoSubmit`, segmented rendering, and password-manager offset.
-Password rules run live only with `validatePassword`. A sign-in input with
-`autoComplete="webauthn"` attempts passkey autofill.
+### Elements loading and error rendering
 
-`Loading` can report global, step, or provider state; provider scopes use names
-such as `provider:google`. Markup elements accept `className`, and many support
-`asChild`; the child must forward its ref and spread incoming props. State is
-also available through `data-valid`, `data-invalid`, and related attributes.
+`<Clerk.Loading>` passes a boolean to its render callback and defaults to the current step inside a step or global loading outside one. Set `scope="provider:google"` for a specific connection. Inside the flow, use `<Clerk.GlobalError />` for non-field errors and `<Clerk.FieldError />` for field errors. Both accept a render callback receiving `{ message, code }`.
 
-## Extend the UserButton menu
+### Elements passkey entry points
 
-Place `UserButton.Action` and `UserButton.Link` inside `UserButton.MenuItems`.
-An action's `open` must equal a `UserButton.UserProfilePage` URL. Actions named
-`signOut` or `manageAccount` reposition the built-ins rather than adding new
-entries.
+Use `<Clerk.Input autoComplete="webauthn" />` in the sign-in flow to attempt browser passkey autofill. Use `<SignIn.Passkey>` in the `start` step to open the passkey picker and create an attempt when the user selects a credential.
+
+### Elements sign-up CAPTCHA
+
+Place `<SignUp.Captcha />` inside `<SignUp.Step name="start">`. To choose its container, use `<SignUp.Captcha asChild><aside /></SignUp.Captcha>` with a self-closing child.
+
+## Menus and profile extensions
+
+### User button menu items
+
+Nest `UserButton.Action` and `UserButton.Link` under `UserButton.MenuItems`. An action can call `onClick` or open a profile modal page with an `open` value matching the page's `url`. Use `href` on a menu link and plain actions with labels `signOut` and `manageAccount` to place the built-in entries in the desired order.
 
 ```tsx
 <UserButton>
   <UserButton.MenuItems>
-    <UserButton.Action
-      label="Help"
-      labelIcon={<HelpIcon />}
-      open="help"
-    />
-    <UserButton.Link label="Docs" labelIcon={<DocsIcon />} href="/docs" />
     <UserButton.Action label="signOut" />
+    <UserButton.Action label="Help" labelIcon={<span>?</span>} open="help" />
+    <UserButton.Action label="manageAccount" />
   </UserButton.MenuItems>
-  <UserButton.UserProfilePage
-    label="Help"
-    labelIcon={<HelpIcon />}
-    url="help"
-  >
-    <Help />
+  <UserButton.UserProfilePage label="Help" labelIcon={<span>?</span>} url="help">
+    <p>Contact support for help with your account.</p>
   </UserButton.UserProfilePage>
 </UserButton>
 ```
 
-Astro serializes component props to strings, so it cannot receive `onClick`
-directly. Add an identifying prop and register a browser event listener.
+### Profile navigation extensions
 
-## Extend profile navigation
+Use `UserProfile.Page` and `UserProfile.Link` on a dedicated profile, or `UserButton.UserProfilePage` and `UserButton.UserProfileLink` in the modal. Organization profiles use the corresponding `OrganizationProfile` or `OrganizationSwitcher` children. Reorder built-in pages with label-only page entries using `account` and `security` or `members` and `general`. The first entry must be a page.
 
-- Dedicated user profile: `UserProfile.Page` and `UserProfile.Link`.
-- UserButton modal: `UserButton.UserProfilePage` and
-  `UserButton.UserProfileLink`.
-- Dedicated Organization profile: `OrganizationProfile.Page` and
-  `OrganizationProfile.Link`.
-- OrganizationSwitcher modal: `OrganizationSwitcher.OrganizationProfilePage`
-  and `OrganizationSwitcher.OrganizationProfileLink`.
+### Vanilla JavaScript profile pages and menu callbacks
 
-Switch from modal to page navigation with `userProfileMode="navigation"` and
-`userProfileUrl`, or the corresponding Organization settings. Reorder default
-user routes with `account` and `security`, and Organization routes with
-`members` and `general`. The first sidenav item cannot be a custom link.
+Pass a `customPages` array to `clerk.mountUserProfile()` or `clerk.mountOrganizationProfile()` in the JavaScript SDK. React-based SDKs configure profile pages through component composition.
 
-## Install Clerk's shadcn registry entries
+Pass `customMenuItems` to `mountUserButton()` with an `onClick` action or an `href` link, and use `mountIcon` and `unmountIcon` callbacks for the icon. In `customPages`, a page uses `mount` and `unmount` callbacks for its content, while a link supplies its destination in `url` and omits the content callbacks.
 
-The Next.js quickstart registry entry installs provider/theme integration,
-catch-all auth pages, protected-route middleware, a header, and light/dark
-support. Sign-in, sign-up, waitlist, provider, and middleware entries are also
-available independently.
+## shadcn registry
 
-```text
-npx shadcn@latest add @clerk/nextjs-quickstart
-```
+### shadcn CLI registry for Next.js
+
+`npx shadcn@latest add @clerk/nextjs-quickstart` installs the themed provider and layout, catch-all sign-in and sign-up pages, middleware, and an auth header. Run the same command with `@clerk/nextjs-sign-in-page`, `@clerk/nextjs-sign-up-page`, `@clerk/nextjs-waitlist-page`, `@clerk/nextjs-clerk-provider`, or `@clerk/nextjs-middleware` to install an individual item.

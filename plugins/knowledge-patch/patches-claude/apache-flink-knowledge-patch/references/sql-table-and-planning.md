@@ -1,137 +1,423 @@
 # SQL, Table API, and Planning
 
-Use this reference for SQL syntax and types, materialized tables, inference,
-joins, Process Table Functions, compiled plans, and planner correctness.
+## Materialized Table definition, refresh, and evolution
 
-Batch attribution: `1.20.1`, `2.0-migration`, `2.0.0`, `2.1-migration`,
-`2.1.0`, `2.0.1`, `2.1.1`, `2.2-migration`, `2.0.2`, `2.1.2`, `2.2.1`,
-`2.1.3`, `1.20.4`, `2.3-migration`, `2.3.0`.
+### Materialized Table updates, deployment, and Paimon catalog
 
-## Syntax, types, and schema behavior
+**2.0-migration.**
 
-- SQL permits `DOUBLE` to `BOOLEAN` conversion (since 1.20.1), despite older
-  documentation that marked it unsupported.
-- C-style escape strings and `QUALIFY` are available. Use `QUALIFY` after
-  window evaluation for Top-N, deduplication, and similar filters.
-- A table function may appear directly in `FROM`; the older outer `TABLE(...)`
-  wrapper remains valid.
-- `VARIANT` preserves typed scalars, arrays, and string-keyed maps in a
-  JSON-like value. Convert JSON-formatted `VARCHAR` with `PARSE_JSON` or
-  `TRY_PARSE_JSON`; Paimon supports the type.
-- Declare user-defined object types with `STRUCTURED TYPE` directly in
-  `CREATE TABLE` DDL to avoid API/DDL type-equivalence mismatches.
-- Nested row `NOT NULL` constraints are enforced. Update data and queries that
-  depended on ignored nested nullability, or temporarily use
-  `table.legacy-nested-row-nullability`.
-- Casts to `TIME` enforce precision 0 through 3 and reject invalid strings.
-  `BINARY` and `VARBINARY` casts honor target length.
-- `ResolvedSchema#getPrimaryKeyIndexes()` reports physical-column indexes
-  only. `ResolvedSchema` column inspection no longer fails because
-  `getDataType` is missing (fixed in 2.2.1).
-- `CREATE FUNCTION` accepts `USING ARTIFACT`; `ARTIFACT` and `JAR` are
-  interchangeable and may both occur in one statement. Existing `USING JAR`
-  statements remain valid.
+Materialized Tables support schema and query updates, and their refresh jobs can run on Kubernetes and YARN. Materialized Tables integrate with Paimon storage.
 
-## Materialized tables and Paimon
+**2.0.0.**
 
-- Materialized tables support schema and query updates, real-time and
-  historical refreshes in one declarative pipeline, YARN/Kubernetes refresh
-  submission, and native Paimon integration.
-- Paimon is the only supported materialized-table catalog in 2.0.0. SQL call
-  procedures can invoke Paimon compaction and snapshot, branch, or tag
-  maintenance with named parameters and any subset of optional parameters.
-- `FRESHNESS` is optional in `CREATE MATERIALIZED TABLE` and
-  `CREATE OR ALTER MATERIALIZED TABLE`. `MaterializedTableEnricher` can supply
-  defaults. `DISTRIBUTED BY`/`DISTRIBUTED INTO` adds bucketing, and
-  `SHOW MATERIALIZED TABLES` provides discovery.
-- `CREATE MATERIALIZED TABLE` accepts an explicit column list—including
-  watermarks and primary keys—before the `AS` query.
-- `ALTER MATERIALIZED TABLE` can add, modify, or drop metadata/computed
-  columns and rename a table with `RENAME TO`.
-- `START_MODE` on create-or-alter and alter statements selects
-  `FROM_BEGINNING`, `FROM_NOW[(interval)]`, `FROM_TIMESTAMP(timestamp)`,
-  `RESUME_OR_FROM_BEGINNING`, `RESUME_OR_FROM_NOW`, or
-  `RESUME_OR_FROM_TIMESTAMP`. Resume forms reuse offsets when available;
-  `FROM_BEGINNING` remains the default.
-- A query evolution that creates a completely new physical plan still needs
-  full reprocessing. Compatible changes such as a nullable-column addition can
-  often avoid historical re-ingestion.
+Paimon is the only supported catalog for Materialized Tables in Flink 2.0. Create the Materialized Table in a Paimon catalog.
 
-## Inference and semi-structured workloads
+### Optional Materialized Table freshness (2.2-migration)
 
-- Java and Python Table API can define and manage catalog model DDL objects.
-- `ML_PREDICT` applies a catalog-defined model to streaming SQL data using the
-  built-in provider or a custom provider interface. Table API can also perform
-  inference directly.
-- `VECTOR_SEARCH` provides online vector similarity search and real-time
-  context retrieval, extending workflows that previously stopped after
-  embedding generation and persistence.
-- Flink CDC 3.3 Transform expressions can invoke supported chat and embedding
-  models on captured changes. This is distinct from Flink SQL's evolving model
-  definition/function syntax.
+`FRESHNESS` is optional in both `CREATE MATERIALIZED TABLE` and `CREATE OR ALTER MATERIALIZED TABLE`. Implement `MaterializedTableEnricher` to supply custom defaults such as freshness inferred from upstream tables. [Materialized Tables](https://nightlies.apache.org/flink/flink-docs-release-2.2/docs/sql/materialized-table/overview/)
 
-## Lookup, delta, and multi-join planning
+### Materialized Table bucketing and listing (2.2-migration)
 
-- Lookup connectors may request planner input distribution so lookup joins can
-  partition records for a smaller, more effective connector cache.
-- Async lookup joins over changelog input can preserve order within each
-  planner-derived upsert key while processing different keys concurrently.
-- Delta joins accept CDC sources without `DELETE`, allow projections and
-  filters after the source, and can cache external lookups.
-- A delta join is eligible when its join key includes one source index; cached
-  delta joins no longer fail with `ClassCastException` (fixed in 2.1.2).
-- The experimental multi-join operator combines cascaded `INNER`/`LEFT` joins
-  sharing at least one key and avoids materializing intermediates. Enable
-  `table.optimizer.multi-join.enabled` explicitly.
-- Its state keys changed from upsert keys to unique keys in the 2.2 migration.
-  Treat state from the earlier experimental form as incompatible.
-- Patch fixes add mixed source types, stable row-kind handling, correct OR
-  predicates above parallelism one, and correct `RowData` handling with
-  `HeapStateBackend`.
+Use `DISTRIBUTED BY` or `DISTRIBUTED INTO` to bucket Materialized Tables and `SHOW MATERIALIZED TABLES;` to list them. [Materialized Tables](https://nightlies.apache.org/flink/flink-docs-release-2.2/docs/sql/materialized-table/overview/)
 
-## Process Table Functions and changelog conversion
+### Explicit Materialized Table schemas and new ALTER operations (2.3-migration)
 
-- `ProcessTableFunction` combines table arguments and emitted rows with
-  managed state, event time, timers, and changelogs. A set-semantics argument
-  can be partitioned at the call site to scope state and processing by key.
-- PTFs can react to late records instead of dropping them silently. Table
-  arguments accept `ORDER BY` after `PARTITION BY` for deterministic temporal
-  order.
-- Compiled plans can load Process Table Function UDFs (fixed in 2.2.1).
-- `FROM_CHANGELOG` converts an append-only stream with an operation column to a
-  dynamic table. `op_mapping` supports custom CDC codes and controls unmapped
-  operation values.
-- `TO_CHANGELOG` converts retract or upsert tables to append-only streams for
-  sinks, audits, or archives. Flink 2.3 supports basic cases only; planned
-  `PARTITION BY`, `invalid_op_handling`, and `produces_full_deletes` extensions
-  are not yet present.
-- If the query upsert key differs from the sink primary key, planning fails by
-  default. Choose `ON CONFLICT DO NOTHING`, `DO ERROR`, or `DO DEDUPLICATE`
-  instead of relying on implicit full-history retention.
+Put a column list with optional watermarks and primary keys before the defining `AS` query in `CREATE MATERIALIZED TABLE`. Use `ALTER MATERIALIZED TABLE` to `ADD`, `MODIFY`, or `DROP` metadata and computed columns, or to rename the table. [FLINK-38673](https://issues.apache.org/jira/browse/FLINK-38673)
 
-## Compiled plans and SQL correctness fixes
+```sql
+ALTER MATERIALIZED TABLE daily_sales RENAME TO daily_sales_v2;
+```
 
-- Compiled plans use JSON by default and optionally Smile via
-  `CompiledPlan#asSmileBytes` and `PlanReference#fromSmileBytes`.
-- Async scalar UDFs load from compiled plans and sink option hints survive plan
-  compilation (fixed in 2.0.1).
-- `COUNT(*) FILTER (...)` honors its filter; `LocalTime` without seconds
-  serializes as a valid SQL literal; duplicate-key `MAP` expressions are
-  deterministic (fixed in 2.0.1).
-- PyFlink `TO_TIMESTAMP_LTZ` accepts columns and other expressions, not just
-  literals. `Table.explainSql` supports general catalog implementations rather
-  than assuming `AbstractCatalog`.
-- Unbounded-preceding non-time range windows no longer throw a null-pointer,
-  and filtered `STDDEV`/`VAR` aggregates return correct results (2.1.1).
-- Streaming over-aggregates accept `TIMESTAMP(3) ROWTIME` where
-  `TIMESTAMP(3)` is expected, and restored jobs using `CURRENT_TIMESTAMP` no
-  longer fail code generation (2.0.2).
-- `UNNEST` works in a left join with a non-null array. Window-TVF views retain
-  one `ORDER BY`; custom types/serializers no longer crash joins; views using
-  `MATCH_RECOGNIZE` can be queried; user Scala libraries coexist with the
-  table planner (2.2.1).
-- Mini-batch group aggregation no longer silently drops affected records, and
-  unordered `limit()` generates valid SQL (2.1.3).
-- Shared-source planning preserves per-statement SQL hints. Function calls
-  under `SELECT` no longer overflow validation, `JSON_OBJECT` programs compile,
-  and `LIKE` settings accept default escape characters (1.20.4).
+### Materialized Table refresh start modes (2.3-migration)
+
+Use `START_MODE` on `CREATE MATERIALIZED TABLE`, `CREATE OR ALTER MATERIALIZED TABLE`, or `ALTER MATERIALIZED TABLE` to control where refresh processing starts, with `FROM_BEGINNING` as the default. Choose `FROM_NOW` with an optional interval or `FROM_TIMESTAMP(timestamp)` to start later, or choose `RESUME_OR_FROM_BEGINNING`, `RESUME_OR_FROM_NOW`, or `RESUME_OR_FROM_TIMESTAMP` to reuse previous offsets when available and fall back to the selected position otherwise. [FLINK-39301](https://issues.apache.org/jira/browse/FLINK-39301)
+
+### Full reprocessing for Materialized Table plan changes (2.3.0)
+
+A change to the defining query can require full reprocessing if the optimizer produces an entirely new physical plan. Compatible changes, such as adding a nullable column, can avoid replaying historical data. [FLIP-557](https://cwiki.apache.org/confluence/x/9oPMFw)
+
+## Sink conflicts and reuse
+
+### Explicit sink conflict policies and clause placement
+
+**2.3-migration.**
+
+Planning fails by default if the query's upsert key differs from the sink's primary key. Select `ON CONFLICT DO NOTHING`, `ON CONFLICT DO ERROR`, or `ON CONFLICT DO DEDUPLICATE` explicitly. [FLINK-38926](https://issues.apache.org/jira/browse/FLINK-38926)
+
+**2.3.0.**
+
+To materialize and deduplicate updates, put `ON CONFLICT DO DEDUPLICATE` after the query in `INSERT INTO`. `DO ERROR` makes a conflict fail the running job. [FLIP-558](https://cwiki.apache.org/confluence/x/NoTMFw)
+
+```sql
+INSERT INTO target_table
+SELECT * FROM source
+ON CONFLICT DO DEDUPLICATE;
+```
+
+### Sink reuse for inserts into identical columns (2.1-migration)
+
+Within one Flink job, the planner can merge sink nodes for multiple `INSERT INTO` statements that write to identical columns of the same target table. [FLINK-37227](https://issues.apache.org/jira/browse/FLINK-37227)
+
+## Process Table Functions and function calls
+
+### Process Table Functions (2.1.0)
+
+A `ProcessTableFunction<T>` can emit rows from zero or more table inputs and access managed state, event time, timers, and table changelogs. In this example, `@StateHint` declares a managed counter, and `SET_SEMANTIC_TABLE` lets the caller partition the input so each name has its own counter. [Process Table Functions](https://nightlies.apache.org/flink/flink-docs-release-2.1/docs/dev/table/functions/ptfs/)
+
+```java
+public static class GreetingWithMemory extends ProcessTableFunction<String> {
+    public static class CountState {
+        public long counter = 0L;
+    }
+
+    public void eval(@StateHint CountState state, @ArgumentHint(SET_SEMANTIC_TABLE) Row input) {
+        state.counter++;
+        collect("Hello " + input.getFieldAs("name") + ", visit " + state.counter);
+    }
+}
+```
+
+With a `TableEnvironment env`, call the function with `partitionBy(...).process(...)`.
+
+```java
+env.fromValues("Bob", "Alice", "Bob")
+   .as("name")
+   .partitionBy($("name"))
+   .process(GreetingWithMemory.class)
+   .execute()
+   .print();
+```
+
+With the function registered as `GreetingWithMemory` and a table named `Names`, pass the partitioned table directly in SQL.
+
+```sql
+SELECT * FROM GreetingWithMemory(TABLE Names PARTITION BY name);
+```
+
+### Late records and ordered inputs for Process Table Functions (2.3-migration)
+
+Process Table Functions can handle late records that were previously dropped. Add `ORDER BY` to a partitioned table argument to deliver rows in temporal order within each partition. [FLINK-39254](https://issues.apache.org/jira/browse/FLINK-39254)
+
+```sql
+SELECT * FROM MyPtf(input => TABLE t PARTITION BY k ORDER BY ts);
+```
+
+### Process Table Function state features (2.3.0)
+
+The state-access improvements and broadcast state proposed for Process Table Functions in FLIP-565 are planned for a later release. [FLIP-565](https://cwiki.apache.org/confluence/x/qIo8G)
+
+### Table functions can be called directly in `FROM` (2.0.0)
+
+The outer `TABLE(...)` wrapper is optional for table function calls. A windowing table function still takes a `TABLE` argument for its input relation. Given a `bids` table with a `bidtime` time attribute, the query can use this form.
+
+```sql
+SELECT *
+FROM TUMBLE(TABLE bids, DESCRIPTOR(bidtime), INTERVAL '5' MINUTE);
+```
+
+### `CREATE FUNCTION` accepts `USING ARTIFACT` (2.3-migration)
+
+`CREATE FUNCTION` can reference JARs with `USING ARTIFACT`, and a single `USING` clause can mix `JAR` and `ARTIFACT` references. [FLINK-39081](https://issues.apache.org/jira/browse/FLINK-39081)
+
+```sql
+CREATE FUNCTION my_func AS 'com.example.MyUdf'
+  USING ARTIFACT 's3://bucket/path/my-udf.jar';
+```
+
+## Models, prediction, and vector search
+
+### Model DDLs in the Table API (2.1-migration)
+
+Java and Python Table API programs can define and manage catalog models programmatically. [FLINK-37548](https://issues.apache.org/jira/browse/FLINK-37548)
+
+### Streaming model inference with `ML_PREDICT` (2.1-migration)
+
+Use the `ML_PREDICT` table-valued function to apply a declared model to a stream in a SQL query. Flink supports both built-in and custom model providers. [Model inference](https://nightlies.apache.org/flink/flink-docs-release-2.1/docs/sql/reference/queries/model-inference/)
+
+### Table API model inference and prediction calls
+
+**2.2-migration.**
+
+Table API pipelines can now apply machine learning models directly to their input tables. [Table API model inference](https://nightlies.apache.org/flink/flink-docs-release-2.2/docs/dev/table/tableapi/#model-inference)
+
+**2.2.0.**
+
+Resolve a catalog model with `fromModel(...)` and select the input columns with `ColumnList.of(...)`. Pass `"async" = "true"` in the options map to request asynchronous prediction. [FLINK-38104](https://issues.apache.org/jira/browse/FLINK-38104)
+
+```java
+Table predictions = tEnv.fromModel("my_model")
+    .predict(inputTable, ColumnList.of("text"), Map.of("async", "true"));
+```
+
+### Streaming vector search and arguments
+
+**2.2-migration.**
+
+Use `VECTOR_SEARCH` in Flink SQL to run vector similarity searches on streaming inputs and retrieve matching context as records arrive. [Vector search](https://nightlies.apache.org/flink/flink-docs-release-2.2/docs/sql/reference/queries/vector-search/)
+
+**2.2.0.**
+
+Use a lateral call to pass the vector from each input row, with `DESCRIPTOR` selecting the indexed column and `TOP_K` setting the result limit per search. For a constant query vector, call `VECTOR_SEARCH` directly in `FROM` and pass an array to `COLUMN_TO_QUERY`. [FLINK-38422](https://issues.apache.org/jira/browse/FLINK-38422)
+
+```sql
+SELECT *
+FROM input_table, LATERAL VECTOR_SEARCH(
+  SEARCH_TABLE => TABLE vector_table,
+  COLUMN_TO_QUERY => input_table.vector_column,
+  COLUMN_TO_SEARCH => DESCRIPTOR(index_column),
+  TOP_K => 10,
+  CONFIG => MAP['async', 'true', 'timeout', '100s']
+);
+```
+
+### CDC transforms can invoke AI models (2.0.0)
+
+Flink CDC 3.3 supports invoking chat and embedding models from `Transform` expressions while processing database change events.
+
+## Dynamic tables and append-only change records
+
+### SQL conversion between dynamic tables and append-only changelogs (2.3-migration)
+
+`FROM_CHANGELOG` converts append-only rows carrying an operation column into a dynamic table, with `op_mapping` for custom CDC operation codes. `TO_CHANGELOG` converts a dynamic table, including an upsert or retract stream, into append-only change records for sinks and audit pipelines. [FLINK-39258](https://issues.apache.org/jira/browse/FLINK-39258)
+
+The 2.3 release covers basic conversions. `PARTITION BY`, `invalid_op_handling`, and `produces_full_deletes` are planned for later releases. [FLIP-564](https://cwiki.apache.org/confluence/display/FLINK/FLIP-564%3A+Support+FROM_CHANGELOG+and+TO_CHANGELOG+built-in+PTFs)
+
+## Delta joins and lookup ordering
+
+### Delta joins are enabled by default (2.1-migration)
+
+Flink can plan eligible streaming joins as delta joins, which reduce the amount of state the job needs to retain. [FLINK-37836](https://issues.apache.org/jira/browse/FLINK-37836)
+
+### Delta joins accept more source plans (2.2-migration)
+
+Delta joins now support CDC sources without `DELETE` operations and allow projections and filters after the source. They also support caching lookups. [Delta joins](https://nightlies.apache.org/flink/flink-docs-release-2.2/docs/dev/table/tuning/#delta-joins)
+
+### Fluss sources for delta joins (2.2.0)
+
+Fluss tables can serve as source tables for Flink delta joins. [Fluss table definitions and example query](https://fluss.apache.org/docs/engine-flink/delta-joins/)
+
+### Delta joins accept additional join key columns (2.1.2)
+
+An otherwise eligible join can be planned as a delta join when its join key includes all columns of at least one source index. The join key may include additional columns. [FLINK-38399](https://issues.apache.org/jira/browse/FLINK-38399)
+
+### Delta joins with a lookup cache (2.1.2)
+
+Flink 2.1.2 fixes a `ClassCastException` that could occur when a delta join used a lookup cache. [FLINK-38586](https://issues.apache.org/jira/browse/FLINK-38586)
+
+### Async lookup joins preserve per-key order (2.1-migration)
+
+For changelog inputs, an asynchronous lookup join can preserve record order within each planner-derived upsert key while processing different keys concurrently. [FLINK-37874](https://issues.apache.org/jira/browse/FLINK-37874)
+
+## Multi-joins and other join correctness
+
+### Multi-join for cascaded streaming joins (2.1-migration)
+
+Enable the multi-join operator for cascaded streaming `INNER` and `LEFT` joins that share at least one join key. The operator stores the input records without materializing intermediate join results in state. [FLINK-37859](https://issues.apache.org/jira/browse/FLINK-37859)
+
+```sql
+SET 'table.optimizer.multi-join.enabled' = 'true';
+```
+
+### Streaming multi-join state uses unique keys (2.2-migration)
+
+`StreamingMultiJoinOperator` changes its state management from upsert keys to unique keys, a breaking change for upgrades of jobs that use the experimental 2.1 operator. [FLINK-38209](https://issues.apache.org/jira/browse/FLINK-38209)
+
+### Multi-join supports more source types (2.1.1)
+
+The planner can now form a multi-join across a wider mix of source types. Multi-join also corrects how it updates join state for changelog rows. [FLINK-38220](https://issues.apache.org/jira/browse/FLINK-38220) [FLINK-38219](https://issues.apache.org/jira/browse/FLINK-38219)
+
+### Multi-join with `OR` at parallelism greater than one (2.1.2)
+
+Multi-join returns correct results for `OR` join predicates when the operator runs at parallelism greater than one. [FLINK-38916](https://issues.apache.org/jira/browse/FLINK-38916)
+
+### Multi-join with heap state (2.1.2)
+
+Flink fixes `RowData` handling in multi-joins that use the heap state backend. [FLINK-39015](https://issues.apache.org/jira/browse/FLINK-39015)
+
+### Joins with custom types and serializers (2.2.1)
+
+Flink fixes a join operator crash that could occur in jobs using custom types or custom type serializers. [FLINK-39150](https://issues.apache.org/jira/browse/FLINK-39150)
+
+### `LEFT JOIN UNNEST` accepts arrays with non-null elements (2.2.1)
+
+Flink SQL can left join to `UNNEST` when the array's element type is declared `NOT NULL`. [FLINK-33217](https://issues.apache.org/jira/browse/FLINK-33217)
+
+## Types, casts, and nullability
+
+### Semi-structured values with `VARIANT` (2.1-migration)
+
+`VARIANT` preserves the types of nested arrays, maps with string keys, and scalar values. Use `PARSE_JSON` or `TRY_PARSE_JSON` to convert JSON text in a `VARCHAR` to `VARIANT`. [FLINK-37922](https://issues.apache.org/jira/browse/FLINK-37922)
+
+```sql
+SELECT TRY_PARSE_JSON('{"reading":42}');
+```
+
+### Structured types in table DDL (2.1-migration)
+
+Declare user-defined structured column types directly in `CREATE TABLE`. [FLINK-37861](https://issues.apache.org/jira/browse/FLINK-37861)
+
+### Nested row types honor `NOT NULL` (2.2-migration)
+
+SQL now honors field nullability in nested `ROW` types, including in casts. Update queries that relied on discarded constraints, or set `table.legacy-nested-row-nullability` to `true` to restore the previous behavior.
+
+```sql
+SELECT CAST(ROW(1) AS ROW<i INT NOT NULL>);
+```
+
+### SQL planning with nested nullability (2.2.1)
+
+Flink fixes a planner failure involving nested nullability that reported a `ClassCastException` when casting `RexCall` to `RexFieldAccess`. [FLINK-38720](https://issues.apache.org/jira/browse/FLINK-38720)
+
+### `TIME` casts respect precision and reject invalid strings (2.2-migration)
+
+Casts to `TIME(p)` honor precision from 0 to 3. Invalid strings such as `'25:00:00'` now raise a runtime exception when cast to `TIME`.
+
+```sql
+SELECT CAST('12:34:56.789' AS TIME(3));
+```
+
+### Binary casts honor the target length (2.2-migration)
+
+Casts between `BINARY(n)` and `VARBINARY(n)` now use the target type's declared length, as in `CAST(binary_col AS VARBINARY(8))`.
+
+### `DOUBLE` can be cast to `BOOLEAN` (1.20.1)
+
+Flink SQL accepts an explicit `DOUBLE`-to-`BOOLEAN` cast. The 1.20.1 documentation corrects the listed cast support.
+
+```sql
+SELECT CAST(CAST(1 AS DOUBLE) AS BOOLEAN);
+```
+
+### SQL column lists map to `DescriptorType` (2.1.1)
+
+Flink converts the planner's `COLUMN_LIST` type to `DescriptorType` when producing a Flink logical type. Extensions that inspect column-list argument types can handle them as `DescriptorType`. [FLINK-38149](https://issues.apache.org/jira/browse/FLINK-38149)
+
+## SQL expressions, filters, and aggregates
+
+### SQL escape strings and window filters (2.0-migration)
+
+Flink SQL accepts C-style escape strings and supports `QUALIFY` to filter window-function results directly, including Top-N and deduplication. [SQL string syntax](https://nightlies.apache.org/flink/flink-docs-release-2.0/docs/sql/reference/queries/overview/#syntax)
+
+```sql
+SELECT n
+FROM (VALUES (1), (2)) AS t(n)
+QUALIFY ROW_NUMBER() OVER (ORDER BY n DESC) = 1;
+```
+
+### COUNT(*) honors FILTER (1.20.2)
+
+In Flink SQL, `COUNT(*) FILTER (WHERE ...)` counts only the rows that pass the filter. [FLINK-30687](https://issues.apache.org/jira/browse/FLINK-30687)
+
+### Filtered standard deviation and variance return correct results (2.1.1)
+
+Standard deviation and variance aggregates now compute their results over the rows selected by `FILTER (WHERE ...)`. [FLINK-38400](https://issues.apache.org/jira/browse/FLINK-38400)
+
+### Correlated `EXISTS` with aggregate `HAVING` (1.20.5)
+
+Flink 1.20.5 fixes incorrect SQL plans for correlated `EXISTS` subqueries whose `HAVING` clause filters on aggregate results. [FLINK-39720](https://issues.apache.org/jira/browse/FLINK-39720)
+
+### Mini-batch group aggregation preserves input records (2.1.3)
+
+Flink fixes a case where mini-batch group aggregation could silently drop input records. [FLINK-35661](https://issues.apache.org/jira/browse/FLINK-35661)
+
+### Duplicate-key maps are deterministic (2.0.1)
+
+Flink SQL returns a deterministic result from `MAP` when the same key appears more than once. [FLINK-38286](https://issues.apache.org/jira/browse/FLINK-38286)
+
+### SQL `LIKE` pattern matching (2.0.2)
+
+Flink fixes matching for affected `LIKE` patterns, including cases involving default escape characters. [FLINK-39360](https://issues.apache.org/jira/browse/FLINK-39360) [FLINK-39424](https://issues.apache.org/jira/browse/FLINK-39424)
+
+### `JSON_QUERY` preserves nested JSON in `ARRAY<STRING>` results (1.20.2)
+
+For an `ARRAY<STRING>` result, `JSON_QUERY` formats nested objects and arrays as JSON within the string elements. [FLINK-35687](https://issues.apache.org/jira/browse/FLINK-35687)
+
+### Table programs using `JSON_OBJECT` compile (1.20.4)
+
+Flink can compile Table programs that use `JSON_OBJECT`. [FLINK-39355](https://issues.apache.org/jira/browse/FLINK-39355)
+
+### LocalTime literals serialize to valid SQL (1.20.2)
+
+Flink correctly renders a `LocalTime` value literal when its Java text representation omits the seconds component. [FLINK-37803](https://issues.apache.org/jira/browse/FLINK-37803)
+
+## Windows, rowtime, and state TTL hints
+
+### `STATE_TTL` works with watermark assignment (1.20.1)
+
+Flink honors the `STATE_TTL` hint in the presence of a watermark assigner.
+
+### Unbounded `RANGE` windows with non-time ordering (2.1.1)
+
+Flink fixes a `NullPointerException` that could occur when evaluating an unbounded-preceding `RANGE` window with a non-time sort key. [FLINK-38020](https://issues.apache.org/jira/browse/FLINK-38020)
+
+### Rowtime in streaming `OVER` aggregations (2.0.2)
+
+Flink fixes a planning failure in streaming `OVER` aggregations that reported a mismatch between `TIMESTAMP(3)` and `TIMESTAMP(3) ROWTIME`. [FLINK-38624](https://issues.apache.org/jira/browse/FLINK-38624)
+
+## Views and SQL generation
+
+### `CREATE TABLE AS` accepts a query with `LIMIT` (1.20.1)
+
+Flink can create and populate a table from a `SELECT` with `LIMIT` in a `CREATE TABLE AS` statement.
+
+### `limit()` without ordering generates valid SQL (2.1.3)
+
+Flink generates valid SQL for `limit()` calls that have no explicit sort order. [FLINK-39897](https://issues.apache.org/jira/browse/FLINK-39897)
+
+### Views preserve time attributes (1.20.1)
+
+A view retains the time attributes of its defining query, and queries can select those attributes from the view.
+
+### Views with window table functions and `ORDER BY` (2.2.1)
+
+Flink generates valid view SQL when the definition combines a window table-valued function with `ORDER BY`. Previously the generated SQL could contain duplicate `ORDER BY` clauses. [FLINK-38950](https://issues.apache.org/jira/browse/FLINK-38950)
+
+### Queries against views with `MATCH_RECOGNIZE` (2.2.1)
+
+Flink can select from a view defined with `MATCH_RECOGNIZE` in cases that previously raised `SqlParserException`. [FLINK-39293](https://issues.apache.org/jira/browse/FLINK-39293)
+
+### Invalid function calls in `SELECT` report validation errors (1.20.4)
+
+Flink fixes a stack overflow during validation of queries that call a function incorrectly in `SELECT`. [FLINK-38750](https://issues.apache.org/jira/browse/FLINK-38750)
+
+## Plans, catalogs, schemas, and hint preservation
+
+### Table planner with a user-provided Scala library (2.2.1)
+
+Flink fixes a failure when the table planner runs with a user-provided Scala library. [FLINK-39547](https://issues.apache.org/jira/browse/FLINK-39547)
+
+### SQL hints survive source reuse (1.20.4)
+
+Flink preserves SQL hints when it combines multiple `SELECT` queries into a single source. [FLINK-37971](https://issues.apache.org/jira/browse/FLINK-37971)
+
+### Compiled plans preserve sink option hints (2.0.1)
+
+A compiled SQL plan retains sink option hints so they still apply when the plan is executed. [FLINK-37856](https://issues.apache.org/jira/browse/FLINK-37856)
+
+### Compiled plans load asynchronous scalar functions (1.20.2)
+
+A `CompiledPlan` can load UDFs implemented as `AsyncScalarFunction`. [FLINK-37820](https://issues.apache.org/jira/browse/FLINK-37820)
+
+### Compiled plans load process table functions (2.2.1)
+
+A `CompiledPlan` can load UDFs implemented as `ProcessTableFunction`. [FLINK-38957](https://issues.apache.org/jira/browse/FLINK-38957)
+
+### Binary Smile serialization for compiled plans (2.1-migration)
+
+JSON remains the default. Call `CompiledPlan.asSmileBytes()` to serialize in Smile format and `PlanReference.fromSmileBytes(...)` to reference the resulting bytes. [FLINK-37341](https://issues.apache.org/jira/browse/FLINK-37341)
+
+```java
+PlanReference reference = PlanReference.fromSmileBytes(compiledPlan.asSmileBytes());
+```
+
+### SQL explanation works with custom catalogs (2.0.1)
+
+`explainSql(...)` works with `Catalog` implementations outside the `AbstractCatalog` class hierarchy. [FLINK-38030](https://issues.apache.org/jira/browse/FLINK-38030)
+
+### Primary-key positions index physical columns (1.20.2)
+
+`ResolvedSchema.getPrimaryKeyIndexes()` computes column positions against the physical schema. [FLINK-37557](https://issues.apache.org/jira/browse/FLINK-37557)
+
+### Read column types from `ResolvedSchema` (2.1.2)
+
+Reading the type of a column obtained from `ResolvedSchema` works in cases that previously reported `Method getDataType does not exist`. [FLINK-39242](https://issues.apache.org/jira/browse/FLINK-39242)

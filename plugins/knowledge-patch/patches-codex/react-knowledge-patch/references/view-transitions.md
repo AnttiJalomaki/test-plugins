@@ -1,76 +1,87 @@
 # View Transitions
 
-The Canary View Transition behavior below is attributed to batch `19.2-guide`.
+## Availability and activation
 
-## Activate boundaries through transition-driven work
+### Canary View Transition activation
 
-`<ViewTransition>` and `addTransitionType` are available in the Canary channel and currently work only in the DOM. React owns the underlying `document.startViewTransition()` call.
+*Source batch: `19.2-guide`.*
 
-A normal synchronous `setState` does not activate a boundary. Activation can be driven by `startTransition` or `useTransition`, `useDeferredValue`, or a Suspense reveal.
+`<ViewTransition>` and `addTransitionType` are available in React DOM apps using the Canary or Experimental channel. React calls `document.startViewTransition()` for eligible commits from `startTransition`, `useDeferredValue`, or a Suspense reveal. An urgent update alone leaves the boundary inactive, and a `flushSync` during the transition can make React skip the animation.
 
-```jsx
-<ViewTransition enter="slide-in" exit="slide-out">
-  {show && <Panel />}
-</ViewTransition>
+### Stable View Transitions
 
-startTransition(() => setShow(value => !value));
-```
+*Source batch: `2026-09-react-release-notes`.*
 
-React classifies activation as `enter`, `exit`, `update`, or `share`. For `enter` and `exit`, the boundary must appear before any host DOM wrapper in the inserted or removed subtree. An Activity becoming visible or hidden during a Transition also activates `enter` or `exit` while preserving its state.
+React 19.3.0 makes `<ViewTransition>` and `addTransitionType` available in the stable release. [View Transition support](https://github.com/react/react/pull/31975)
 
-## Select classes by trigger and type
+## Boundary placement and shared elements
 
-The `default`, `enter`, `exit`, `update`, and `share` props accept:
+### View Transition boundary placement
 
-- `"auto"`
-- `"none"`
-- a view-transition class
-- an object keyed by types registered with `addTransitionType`
+*Source batch: `19.2-guide`.*
 
-`default="none"` disables every trigger that is not specified separately. Style transition classes through class selectors such as `::view-transition-old(.slide-left)` instead of assigning manual browser transition names.
+Put the boundary above the first DOM node in an inserted or removed subtree to get `enter` or `exit`. For list reorders, preserve stable keys and put the boundaries above the list items’ DOM wrappers so movement can trigger `update`. A boundary outside Suspense treats a reveal as an update, while separate boundaries around the fallback and content give exit and enter. A boundary inside an Activity also gets enter and exit when a Transition shows or hides the Activity.
 
-```jsx
-<ViewTransition
-  default="none"
-  share={{ forward: "slide-left", back: "slide-right" }}
->
-  <Page />
-</ViewTransition>
+### Shared element pairing
 
-startTransition(() => {
-  addTransitionType("forward");
-  navigate(nextUrl);
-});
-```
+*Source batch: `19.2-guide`.*
 
-## Pair shared elements with unique names
+Use the same `name` on boundaries that replace each other in one commit, keeping the name unique among mounted boundaries across the app. A Suspense fallback that separates the two commits or a pair with either side outside the viewport prevents pairing.
 
-Set `name` only to pair different mounted and removed trees as a shared-element transition. Names must be unique across all simultaneously mounted boundaries.
+## Styling, types, and animation cleanup
 
-A matching removed and inserted pair in one Transition activates `share`. Shared activation takes precedence over `enter` and `exit`.
+### View Transition classes and types
 
-## Clean up imperative animations
+*Source batch: `19.2-guide`.*
 
-`onEnter`, `onExit`, `onUpdate`, and `onShare` receive a transition instance and an array of transition types. The instance exposes its `name` and the `old`, `new`, `group`, and `imagePair` pseudo-elements.
-
-Return a cleanup function from every handler so an interrupted transition cancels its Web Animations work:
+The `enter`, `exit`, `update`, `share`, and `default` props accept `"auto"` for browser styling, `"none"` to disable animation, or a class selected with view transition pseudo-elements. They can also map strings registered by `addTransitionType` to those values, with an inner `default` for unmatched types.
 
 ```jsx
-<ViewTransition
-  onEnter={(instance, types) => {
-    const animation = instance.new.animate(
-      [{ opacity: 0 }, { opacity: 1 }],
-      { duration: types.includes("fast") ? 150 : 300 },
-    );
-    return () => animation.cancel();
-  }}
->
-  <Panel />
+import { addTransitionType, startTransition, useState, ViewTransition } from "react";
+
+function DetailsToggle() {
+  const [shown, setShown] = useState(false);
+  return (
+    <>
+      <button onClick={() => startTransition(() => {
+        addTransitionType("details-toggle");
+        setShown(value => !value);
+      })}>Toggle details</button>
+      {shown && (
+        <ViewTransition default="none" enter={{ "details-toggle": "slow-fade" }}>
+          <p>Details</p>
+        </ViewTransition>
+      )}
+    </>
+  );
+}
+```
+
+```css
+::view-transition-new(.slow-fade) {
+  animation-duration: 500ms;
+}
+```
+
+### View Transition event cleanup
+
+*Source batch: `19.2-guide`.*
+
+`onEnter`, `onExit`, `onUpdate`, and `onShare` receive `(instance, types)`. The instance exposes `old`, `new`, `group`, and `imagePair` pseudo-elements for Web Animations, and each event can return cleanup to cancel its animations when the transition ends or is interrupted.
+
+```jsx
+<ViewTransition onEnter={instance => {
+  const animation = instance.new.animate([{ opacity: 0 }, { opacity: 1 }], 300);
+  return () => animation.cancel();
+}}>
+  <article>Details</article>
 </ViewTransition>
 ```
 
-## Integrate routers without deadlock
+## Router integration
 
-React waits for a pending Navigation before measuring a transition. A router that blocks Navigation on React must unblock it in `useLayoutEffect`; waiting for `useEffect` creates a deadlock.
+### View Transition router integration
 
-Transitions started from legacy `popstate` must finish synchronously, so React skips their animations. A router needs the Navigation API to animate browser back navigation.
+*Source batch: `19.2-guide`.*
+
+If pending navigation waits on React, release it in `useLayoutEffect` so React can finish navigation and restore scroll within the animation. React skips animations for legacy `popstate` updates, so use the Navigation API to support animated back navigation.

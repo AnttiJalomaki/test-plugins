@@ -1,25 +1,39 @@
 {
   "patch": "zig-knowledge-patch",
-  "merged_at": "2026-07-12T22:36:49Z",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T01:57:26Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "0.13.0": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "0.14.0": {
       "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "0.15.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "0.13.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.14.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-zig-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "0.14.0"
+  ]
 }

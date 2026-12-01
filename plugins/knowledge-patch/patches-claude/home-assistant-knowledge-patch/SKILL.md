@@ -1,251 +1,247 @@
 ---
 name: home-assistant-knowledge-patch
 description: Home Assistant
-version: "2026.7"
+version: "2026.11.3"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Home Assistant Knowledge Patch
+# Home Assistant knowledge patch
 
-Use this skill for Home Assistant configuration, automations, templates, Assist, dashboards, backups, integrations, installation, and custom-integration work.
-
-Start with the task index. When a task touches an existing configuration, entity, action, state comparison, unit comparison, or integration requirement, also read the migrations reference before proposing changes.
-
-## Reference index
+Load this skill for Home Assistant upgrades, automations, templates, Assist,
+dashboards, backups, device integrations, and custom integration maintenance.
+Use the quick reference for common changes and the topic files for full details,
+including integration-specific exceptions and version-dependent behavior.
 
 | Reference | Topics |
 | --- | --- |
-| [Automations, Templates, Assist, and AI](references/automations-templates-assist.md) | Automation and script behavior, purpose-specific triggers and conditions, templates, YAML, selectors, Assist, voice, AI Task, and editor tooling |
-| [Backups, System Operations, and Installation](references/backups-system-installation.md) | Backup creation, encryption, storage, retention, restore, updates, Apps, logs, installation methods, runtimes, and web-server configuration |
-| [Custom Integration Development](references/custom-integration-development.md) | Config flows, discovery models, entity and service APIs, frontend interfaces, and developer deprecations |
-| [Dashboards, Cards, and Energy](references/dashboards-cards-energy.md) | Built-in dashboards, cards, graphs, Activity, Energy, resource monitoring, search, pickers, and UI organization |
-| [Integrations, Devices, and Services](references/integrations-devices-services.md) | Integration availability, setup, device and service capabilities, protocols, networking, proxies, and discovery |
-| [Migrations and Breaking Changes](references/migrations-breaking-changes.md) | Removed integrations and interfaces, state and unit changes, renamed values, requirements, authentication, polling, and behavior changes |
+| [Migrations and breaking changes](references/migrations-breaking-changes.md) | Removed configuration, actions and attributes; state and unit changes; device targets; integration requirements |
+| [Automations, templates, Assist and AI](references/automations-templates-assist.md) | Triggers, conditions, actions, variables, helpers, blueprints, voice, conversation agents and AI tasks |
+| [Backups, system and installation](references/backups-system-installation.md) | Encryption, retention, storage, updates, installation, HTTP, authentication, logs and diagnostics |
+| [Dashboards, cards and energy](references/dashboards-cards-energy.md) | Built-in dashboards, Sections, card controls, names, charts, power, energy and water |
+| [Integrations, devices and services](references/integrations-devices-services.md) | Setup, protocol tools, hardware support, device capabilities, media and service actions |
+| [Custom integration development](references/custom-integration-development.md) | Config flows, discovery, entity APIs, services, coordinators, storage and development tooling |
 
-## Working method
+## Breaking changes and deprecations
 
-1. Identify whether the request is about a new configuration, an upgrade, existing behavior, or custom-integration development.
-2. Open the matching topic reference from the index.
-3. For upgrades and exact comparisons, cross-check the migrations reference.
-4. Preserve the precise machine value, key name, action name, unit, minimum version, and conditional wording given in the reference.
-5. Do not invent a replacement when an entry only states that behavior changed or an interface was removed.
+### Legacy templates and Kelvin color temperatures
 
-## Breaking changes first
+Move legacy `platform: template` entries to the top-level `template:` integration.
+The removal affects `alarm_control_panel`, `binary_sensor`, `cover`, `fan`, `light`,
+`lock`, `sensor`, `switch`, `vacuum`, and `weather`.
+Replace mired `color_temp` action data with `color_temp_kelvin`, using a Kelvin value.
+For light attributes, use `color_temp_kelvin`, `min_color_temp_kelvin`, and
+`max_color_temp_kelvin` in place of `color_temp`, `kelvin`, `min_mireds`, and `max_mireds`.
+`lifx.effect_pulse` also rejects mired `color_temp`; pass `color_temp_kelvin`.
 
-### Supported installation methods
+### MQTT identifiers and publish templates
 
-Home Assistant Core and Supervised installations and the `i386`, `armhf`, and `armv7` architectures no longer receive updates, including security updates.
-Migrate affected systems to a supported installation method and architecture.
+Replace `object_id` in MQTT YAML or discovery payloads with `default_entity_id`,
+including the entity domain. Discovery ignores legacy `object_id` values and
+continues processing the payload. Supply `unique_id` to use an MQTT entity's
+`device` configuration; without it, that configuration is ignored, including
+`via_device` entries that previously created a registry device.
+For `mqtt.publish`, replace `topic_template` and `payload_template` with `topic`
+and `payload`, which accept templates. Omitting `payload` sends an empty payload.
 
-Container images use `zstd` compression. Updating requires Docker 23.0.0 or newer or containerd 1.5.0 or newer, unless the older runtime otherwise supports `zstd` images.
+### Purpose-specific trigger migrations
 
-See [Backups, System Operations, and Installation](references/backups-system-installation.md).
+Purpose-specific triggers and conditions are available without enabling the Labs
+preview. Integrations, including custom ones, can supply their own.
+For purpose-specific triggers, replace behavior `any` with `each` and `last` with `all`;
+the default is `each`. Reselect renamed triggers or conditions in the editor and
+save, or update their keys. Examples include `battery.low` → `battery.became_low`,
+`vacuum.docked` → `vacuum.returned_to_dock`, and
+`climate.target_temperature` → `climate.is_target_temperature`.
+The migrations reference contains the complete key mapping.
 
-### Purpose-specific automation keys
+### Signed Sun and calendar offsets
 
-Purpose-specific triggers and conditions are the automation editor's default
-starting point. Existing automations, generic building blocks, templates, and
-YAML continue to work without migration.
+When `offset_type` is omitted, `sun.*`, `calendar.event_started`, and
+`calendar.event_ended` interpret negative offsets as before the event and positive
+offsets as after it. Flip the sign in existing YAML that supplied `offset` without
+`offset_type`.
 
-Old preview keys that were renamed no longer work. Reselect and save affected
-blocks in the editor or replace the YAML keys, including:
+### Label targets and device ownership
 
-```text
-battery.low                 -> battery.became_low
-battery.not_low             -> battery.no_longer_low
-lawn_mower.docked           -> lawn_mower.returned_to_dock
-schedule.turned_off         -> schedule.block_ended
-schedule.turned_on          -> schedule.block_started
-timer.time_remaining        -> timer.remaining_time_reached
-update.update_became_available -> update.became_available
-vacuum.docked               -> vacuum.returned_to_dock
-climate.target_humidity     -> climate.is_target_humidity
-climate.target_temperature  -> climate.is_target_temperature
-```
+Actions targeting a label also affect configuration and diagnostic entities with
+that label. Review label assignments used by existing automations and scripts.
+A registry device belongs to one config entry and at most one subentry. Upgrades
+split devices previously shared across integrations and move entities to the
+appropriate device. Review automations targeting the old device ID and follow repairs.
+ZHA groups with group entities get their own devices: retarget coordinator-based
+automations to the group device or entity, and assign an explicit area if the group
+previously relied on the coordinator's area.
 
-See [Automations, Templates, Assist, and AI](references/automations-templates-assist.md).
+### Contextual entity names
 
-### Kelvin-only light color temperature
+Cards, badges, and rows without an explicit name combine device and entity names.
+If migration changes the displayed name, the old name becomes a voice alias.
+Use **Main entity of the device** for its primary entity or set a card name.
+Replace reads of the soon-to-be-deprecated `friendly_name` attribute with
+`entity_name()`, `device_name()`, or `area_name()` as appropriate.
 
-Light actions no longer accept the mired-based `color_temp`. The `color_temp`,
-`kelvin`, `min_mireds`, and `max_mireds` state attributes are removed. Use
-`color_temp_kelvin`, `min_color_temp_kelvin`, and
-`max_color_temp_kelvin` instead.
+### Notification and media action replacements
 
-LIFX action data likewise uses `color_temp_kelvin` rather than `color_temp` or
-`kelvin`:
+Remove `platform: telegram` from YAML `notify` configuration and add each chat ID
+as a Telegram Bot subentry. Use `notify.send_message` with its notify entity for
+text, or `telegram_bot` actions for photos, documents, and keyboards.
+Replace `bluesound.join` and `bluesound.unjoin` with `media_player.join` and
+`media_player.unjoin`. SMTP notification actions fail on unreadable attachments;
+check paths or include only files that exist before calling the action.
+
+### Action validation and failure handling
+
+Supervisor action failures raise errors and stop the containing script or automation.
+Set `continue_on_error: true` on an individual action if subsequent steps should run.
+In webhook triggers, use boolean `true` or `false` for `local_only`, not `1` or `"yes"`.
+`input_text.set_value` rejects values that violate the helper's configured pattern.
+Provide an explicit entity target for `xiaomi_miio` light, switch, and fan actions;
+calls without a target fail validation.
+
+### Login origins and server requirements
+
+For public IP, global IPv6, or Tailscale addresses, the browser URL's scheme, host,
+and port must match the request URL Home Assistant sees. For **Invalid client id**
+behind a reverse proxy, check the forwarded scheme and host, including the port,
+and the trusted-proxy settings.
+Home Assistant 2026.11 requires Z-Wave JS app 1.9.0, Z-Wave JS UI 11.24.2, or
+standalone `zwave-js-server` 3.11.0 or later, depending on installation.
+Upgrade Uptime Kuma to 2.0.0 or later before updating Home Assistant.
+
+## Automations and templates
+
+### Excluding targets dynamically
+
+Use **Exclude target** to omit entities, devices, areas, floors, or labels from a
+trigger, condition, or action. `target.exclude` takes the same keys as `target`,
+and Home Assistant resolves the exclusion each time the step runs.
 
 ```yaml
-color_temp_kelvin: 3000
+- action: light.turn_on
+  target:
+    floor_id: ground_floor
+    exclude:
+      area_id: kitchen
 ```
 
-See [Migrations and Breaking Changes](references/migrations-breaking-changes.md).
+### Variable scope and missing template states
 
-### Modern template configuration
+A nested `variables` action updates an existing variable in its enclosing scope.
+A new name is created in the top-level run scope. `wait` and `response_variable`
+values propagate to enclosing scopes, including responses from `parallel` branches.
+A template binary sensor returning `None` produces `unknown`; return `False` for `off`.
+A template fan's state syntax error yields `unavailable`, while `None` yields
+`unknown`; a percentage-template syntax error yields a `None` percentage.
 
-Legacy template entities under the individual `alarm_control_panel`,
-`binary_sensor`, `cover`, `fan`, `light`, `lock`, `sensor`, `switch`, `vacuum`,
-and `weather` platform keys are removed. Migrate them under modern `template:`
-configuration.
+### Template capabilities and blueprint inputs
 
-A template binary sensor whose state template returns `None` becomes `unknown`,
-not `off`; return `False` explicitly for `off`. A template fan state template
-returning `None` also produces `unknown`, while a syntax error makes the fan
-`unavailable`.
+Template the entire `attributes` mapping, and use per-entity `conditions` to gate
+all updates to a trigger-based template entity. Template now supports water heater
+and media player entities; template covers can report and set movement speed.
+Trigger-based template entities can use variables defined on their triggers.
+Integration forms and blueprints can conditionally show fields based on earlier
+answers; blueprints can also condition whole input sections. Hidden fields are
+optional and their values are discarded.
 
-See [Automations, Templates, Assist, and AI](references/automations-templates-assist.md)
-and [Migrations and Breaking Changes](references/migrations-breaking-changes.md).
+## Assist and AI tasks
 
-### Device and entity targeting
+### Structured results and satellite questions
 
-A physical device merged across multiple integrations is split into one device
-entry per integration, with entities reassigned. Review device-ID-based
-automations when a Repair appears. Custom integrations should migrate away from
-associating a device with multiple config entries.
+Add an **AI Task** subentry to a supported AI integration to call
+`ai_task.generate_data` from automations, scripts, or template entities, optionally
+with camera or file attachments. Declare selector fields under `structure` and
+read them from the response's `data` object.
+Use `assist_satellite.ask_question` with expected sentences for local
+Speech-to-Phrase replies. Set `response_variable`, branch on the answer's `id`,
+and use captured `slots` in later actions.
+With an LLM conversation agent, `assist_satellite.start_conversation` can speak a
+prompt on an ESPHome Assist satellite and listen for the reply.
 
-Reolink Duo PoE and Duo WiFi cameras create one sub-device per lens. Existing
-entity IDs and custom names remain, but device-targeted automations must target
-the new lens sub-device.
+### MCP direction, tool names and permissions
 
-See [Migrations and Breaking Changes](references/migrations-breaking-changes.md)
-and [Integrations, Devices, and Services](references/integrations-devices-services.md).
+Model Context Protocol Server exposes Home Assistant tools to external MCP clients.
+Model Context Protocol gives a Home Assistant conversation agent access to tools
+from external MCP servers. Tool names use the offering integration's domain plus
+two underscores, such as `homeassistant__GetLiveContext` and `intent__HassTurnOn`;
+update custom prompts that explicitly name tools.
+An administrator can attach an LLM API to a conversation agent or MCP server for
+diagnostic and action tools. System log access requires administrator privileges;
+the MCP server can expose read-only tools. Only the user who started a conversation
+can continue it. Attach the KNX LLM API for telegram-store, project-file, and DPT tools.
 
-### Removed battery properties
+### Voice and conversation inspection
 
-Many vacuum integrations remove the vacuum `battery_level` property in favor
-of a dedicated battery sensor. This includes Ecovacs, Matter, Miele, Roborock,
-Tuya, SwitchBot Bluetooth, LG ThinQ, Neato, Romy, Shark IQ, SwitchBot Cloud,
-Template, TP-Link, and Xiaomi Miio. Update cards, templates, scripts, and
-automations to use the dedicated sensor.
+Supported ESPHome satellites can assign a separate Assist pipeline to each of two
+wake words. Experimental Android wake-word detection runs on the phone and can
+open Assist while it is locked. When multiple Android phones, or Android phones
+alongside voice satellites, hear a wake word, only the fastest responds.
+The voice assistant debug interface exposes the system prompt and tool calls.
+In desktop web Assist, **Show details** exposes thinking steps, calls, arguments,
+and results. Cloud subscribers can enable the speech-to-text preview in Labs.
 
-iCloud, StarLine, and Tractive device trackers also remove their `battery_level`
-attribute in favor of dedicated battery sensors.
+## Backups and system operations
 
-See [Migrations and Breaking Changes](references/migrations-breaking-changes.md).
+### Encryption, retention and restore
 
-### Failure and validation behavior
+Encryption can be disabled per backup location; Home Assistant Cloud always stores
+encrypted backups. Every backup downloaded through the instance's interface arrives
+unencrypted, including Cloud-storage downloads. Keep the emergency kit's encryption
+key for restores. Home Assistant must be running to create a backup.
+**Backup now** uses automatic backup settings and enforces retention after each run.
+Use a manual backup to choose contents and keep it outside automatic cleanup.
+Retention is configurable per location, preserves at least one existing backup per
+location, and requires at least one day or one copy for the selected policy.
 
-Supervisor actions such as `hassio.addon_start`, `hassio.backup_partial`, and
-`hassio.host_reboot` raise on failure and stop scripts and automations by
-default. Add `continue_on_error: true` only when continuation is required.
+### Scheduling, progress and storage
 
-Webhook `local_only` accepts only the booleans `true` and `false`; replace
-truthy values such as `1` or `"yes"`. Telegram bot actions reject undefined or
-unused parameters.
+Choose backup time and weekly days in settings, or call `backup.create_automatic`
+after your own automation triggers and conditions. Check Repairs for failed scheduled
+backups or partial failures involving add-ons or folders. Backup agents that report
+progress provide separate upload percentages for their locations.
+On Home Assistant OS, **Settings > System > Storage > Add storage > Local disk**
+accepts an already formatted internal or USB drive for backups, media, or shared files.
+Restoring no longer requires free space for a full temporary copy; monitor size with
+the **Last successful automatic backup size** sensor.
 
-See [Migrations and Breaking Changes](references/migrations-breaking-changes.md)
-and [Backups, System Operations, and Installation](references/backups-system-installation.md).
+### Installation and web server changes
 
-### Service and server requirements
+Core and Supervised installation support, and support for `i386`, `armhf`, and
+`armv7`, ends with 2025.12. Follow the repair's migration guidance to Home Assistant
+OS or Container. Container images use `zstd`; Docker 23.0.0 and containerd 1.5.0 or
+later support it. Check support before updating an older runtime.
+Web server settings import from YAML into the UI on upgrade, retaining the configured
+port. Failed settings or settings left unconfirmed for five minutes are rolled back.
+Removing imported YAML is optional; check Repairs for cleanup guidance.
 
-Check the migration reference before upgrading Z-Wave JS, UniFi Protect,
-Paperless-ngx, BSB-LAN, pyLoad, Sentry, Zabbix, Mealie, or other version-gated
-integrations. Notable current requirements in the reference include:
+## Dashboards and troubleshooting
 
-- Z-Wave JS uses `zwave-js-server` 3.9.0 or newer with schema 49.
-- UniFi Protect requires version 7.1 or newer and uses its Public API.
-- Paperless-ngx requires server version 2.19 or newer.
-- BSB-LAN devices must use firmware supporting the version 2 API.
-- pyLoad requires pyLoad-ng 0.5.0 or newer.
+### Built-in dashboards and derived totals
 
-See [Migrations and Breaking Changes](references/migrations-breaking-changes.md).
+The former Home dashboard is called **Overview**. **Overview (legacy)** remains
+available under **Settings > Dashboards > Create** for the previous layout.
+An **Automatic section** in a Sections view can show common controls, one device's
+entities, or entities matching selected types and targets. **Convert to manual
+section** retains the current cards and stops automatic updates.
+In Energy configuration, selecting a power sensor for home consumption, a solar
+panel, or an individual device generates or reuses its derived energy sensor.
+Gas and water flow-rate sensors can likewise generate total sensors.
 
-## High-value features
+### Logs, traces and action history
 
-### Backups and restore
+Enable integration debug logging and choose **Show logs** to stream or download
+the integration's log lines, including its libraries' messages since startup.
+Use **View trace of** to open the exact nested script or automation run, including
+individual repeat iterations. In **Settings > Tools > Action history**, inspect
+cause, user, context ID, targets and YAML call data; **Perform again** reruns the call.
 
-Backups use AES-128 encryption by default with a mandatory generated key. The
-key can be saved in an emergency kit and is required for restoration. Every
-installation method can restore local, Cloud, or integration-provided backups.
+## Custom integration maintenance
 
-Locations can have separate encryption and retention policies, except Cloud is
-always encrypted. Downloads through the Home Assistant interface are delivered
-unencrypted. Automatic schedules can select times and weekdays, and update
-dialogs can create automatic backups before Core, Operating System, or App
-updates as described in the reference.
-
-The backup page distinguishes creation from upload and can show upload progress
-per supported location.
-
-See [Backups, System Operations, and Installation](references/backups-system-installation.md).
-
-### Ask Question and AI Task
-
-`assist_satellite.ask_question` lets an automation ask a question, define local
-sentence patterns, and receive the matched answer ID and slots in a response
-variable. Optional `preannounce` and `preannounce_media_id` fields can precede
-the question.
-
-`ai_task.generate_data` can send files or camera images to a provider and
-return text or selector-defined structured data. Capable AI Task entities can
-also call `ai_task.generate_image`; its response variable exposes the generated
-asset through `url`.
-
-See [Automations, Templates, Assist, and AI](references/automations-templates-assist.md).
-
-### Area-aware cleaning and access control
-
-`vacuum.clean_area` sends supported Matter, Ecovacs, and Roborock vacuums to
-Home Assistant areas after map segments are associated with those areas. Voice
-control can invoke the same mapped-area cleaning capability.
-
-Matter lock pages provide **Manage lock** for users and PINs, including one-time
-access. Z-Wave lock pages provide **Manage access** for users and credentials.
-Both expose corresponding automation actions described in the integration
-reference.
-
-See [Integrations, Devices, and Services](references/integrations-devices-services.md).
-
-### Infrared, radio, and serial proxies
-
-Infrared and Radio frequency entity platforms let device integrations select a
-transmitter. ESPHome supplies infrared transmitters and receivers and can proxy
-common RF bands; Broadlink RF support is limited to 433 MHz RM4 Pro. An ESPHome
-`serial_proxy` exposes a wired UART over the network and appears in the live
-serial selector beside local USB ports.
-
-See [Integrations, Devices, and Services](references/integrations-devices-services.md).
-
-### Dashboards, Activity, and Energy
-
-Overview is the default Home dashboard for new installations. Activity presents
-Logbook data as a day-grouped timeline and can export CSV or clear and reset its
-data. Built-in Maintenance and Security dashboards provide battery and security
-views described in the dashboard reference.
-
-Energy configuration accepts cumulative energy and live power sensors, supports
-signed or paired positive grid and battery flows, and can weight combined
-battery state of charge by assigned capacities. Gas, water, and electricity
-views include live flow information where configured.
-
-See [Dashboards, Cards, and Energy](references/dashboards-cards-energy.md).
-
-### YAML and template authoring
-
-UI code editors provide YAML and Jinja autocomplete, signatures, argument
-placeholders, ID suggestions, hover details, and inline syntax and indentation
-errors. UI YAML and template editors can also expand to full screen.
-
-See [Automations, Templates, Assist, and AI](references/automations-templates-assist.md).
-
-## Custom integration checks
-
-For custom integration changes, read the developer reference before changing
-discovery imports, config flows, device associations, entity services, units,
-frontend components, storage serialization, or platform APIs.
-
-Pay particular attention to these migrations:
-
-- DHCP, SSDP, USB, and zeroconf `ServiceInfo` models moved.
-- `UnitSystem` is frozen and must be treated as immutable.
-- The `FlowResult` typed dictionary no longer has a `result` attribute.
-- The legacy device-tracker platform API is deprecated.
-- Entity IDs whose domains do not match their platforms are deprecated.
-- Serial-based custom integrations must migrate from `pyserial` to the async
-  `serialx` driver.
-- Devices are being restricted to one config entry and at most one subentry.
-
-See [Custom Integration Development](references/custom-integration-development.md).
+Check discovery `ServiceInfo` imports, config-entry state transitions, unique-ID
+checks, and `ConfigSubentryFlow` changes in the development reference.
+`UnitSystem` is frozen: create a new unit system instead of assigning fields.
+Custom integrations must opt in to serializing `Store` data in a worker thread.
+Supply `domain` when constructing `BrowseMediaSource`. Publish vacuum battery
+readings through a separate sensor; the base vacuum's `battery_level` is removed.

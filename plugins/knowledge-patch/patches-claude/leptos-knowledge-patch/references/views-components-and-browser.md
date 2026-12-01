@@ -1,89 +1,90 @@
 # Views, Components, and Browser APIs
 
-## Return statically typed views
+## Typed toggle events
 
-The general `View` enum was replaced by statically typed views in 0.7.0. When
-branches produce different concrete view types, use an `Either` enum for a
-small number of branches or call `.into_any()` on every branch to produce
-`AnyView`.
+In 0.9.0-beta, `on:toggle` handlers receive a `ToggleEvent`. Update callbacks that
+explicitly take a plain `Event`.
+
+## Handle-returning DOM helpers
+
+In 0.9.0-beta, switch calls to handle-returning helpers from the `_with_handle`
+names to their unsuffixed names.
+[#4388](https://github.com/leptos-rs/leptos/pull/4388)
+
+## Spreading attributes through components
+
+In Leptos 0.7.0, use `attr:` for individual HTML attributes or put `{..}` after
+the component props to treat subsequent entries as attributes. Spread
+attributes apply to each root element the component renders and can pass
+through wrappers such as `Suspense`.
 
 ```rust
-if ready {
-    Either::Left(view! { <p>"Ready"</p> })
-} else {
-    Either::Right("Waiting")
-}
+view! { <A href="/" attr:aria-label="Home" {..} class="nav-link">"Home"</A> }
 ```
 
-## Erase recursive component output
+## Attribute interception
 
-A recursive component must box or erase its return value so the compiler can
-calculate the size of its view tree (since 0.7.0). Ending the recursively used
-component with `.into_any()` is sufficient.
+Starting in 0.7.1, use `<AttributeInterceptor>` to capture spread attributes and
+forward them to a chosen element inside a wrapper component.
 
-## Do not rely on cloneable views
+## Two-way radio binding
 
-Statically typed views and `AnyView` are not necessarily `Clone` (since
-0.7.0). Storing a view in a signal and reading it repeatedly is therefore not
-reliable. If that pattern is required, send each view once through a channel
-and pair the receiver with an `ArcTrigger` that invalidates the rendering
-closure.
-
-## Implement current rendering conversions
-
-For a custom type that previously implemented `IntoView`, implement
-`IntoRender` instead (since 0.7.0). For a custom attribute value that used
-`IntoAttribute`, implement `IntoAttributeValue`. `IntoRender` is also the
-extension point for rendering otherwise arbitrary data types.
-
-## Spread attributes through components
-
-DOM attributes and `class:`, `style:`, `prop:`, and `on:` directives can pass
-through a component and apply to every element in its returned view (since
-0.7.0). Prefix one explicit plain attribute with `attr:`, or place `{..}`
-between component props and the later attributes.
+In 0.7.0, use `bind:group` with the same writable `String` signal on each radio
+input. The signal holds the selected input's `value`.
 
 ```rust
+let delivery = RwSignal::new(String::from("email"));
 view! {
-    <Card some_prop=13 attr:id="card" {..} title="Details" class:active=true/>
+    <input type="radio" name="delivery" value="email" bind:group=delivery />
+    <input type="radio" name="delivery" value="post" bind:group=delivery />
 }
 ```
 
-Old dedicated pass-through props, such as an anchor component's `class` prop,
-were removed in favor of this general mechanism.
+## Recursive components
 
-## Bind form controls in both directions
+In 0.7.0, end a recursive component's returned view with `.into_any()` so the
+compiler can determine the size of the view tree.
 
-The `bind:` directive connects a form control to an `RwSignal` or split
-`(read, write)` pair (since 0.7.0):
+## Destructuring component props
 
-- Use `bind:checked` for a boolean checkbox.
-- Use `bind:group` for a string-valued radio group.
-- Use `bind:value` for a text input or textarea.
+In 0.7.3, `#[prop(name = "data")]` lets callers pass one `data` prop while the
+component destructures the value in its parameter list.
 
 ```rust
-view! {
-    <input type="checkbox" bind:checked=is_checked/>
-    <input type="radio" value="one" bind:group=choice/>
-    <input type="text" bind:value=(text, set_text)/>
+struct UserInfo {
+    email: String,
+}
+
+#[component]
+fn Account(#[prop(name = "data")] UserInfo { email }: UserInfo) -> impl IntoView {
+    view! { <span>{email}</span> }
 }
 ```
 
-## Await futures and render optional values
+## Component prop markers
 
-The `Await` component's `future` prop takes a `Future` directly rather than a
-`Fn() -> Future` (since 0.7.0).
+Starting in 0.8.19, `#[component]` accepts `#[prop(marker)]` on a prop declaration.
+[#4774](https://github.com/leptos-rs/leptos/pull/4774)
 
-`<ShowLet>` renders an `Option` and accepts reactive or static `Option` values
-(since 0.8.0). `<Show>` accepts a signal directly as well as a closure.
+## Text props as attributes
 
-## Use added platform attributes and events
+Starting in 0.7.5, pass a `TextProp` directly as an HTML attribute value, for
+example `title=tooltip`.
 
-The view macro accepts `Option<_>` in `style:` directives (since 0.8.0):
+## Optional props as HTML attributes
 
-```rust
-view! { <div style:display=move || visible.get().then_some("block")/> }
-```
+Starting in 0.8.16, `MaybeProp` implements `AttributeValue`. Pass a `MaybeProp`
+named `tooltip` straight to an element with `view! { <span title=tooltip /> }`.
 
-It also recognizes the `scrollend` event, button `command` and `commandfor`,
-`<details name>`, anchor `referrerpolicy`, and dialog `closedby`.
+## Rendering optional values
+
+`<ShowLet>` renders the value inside a reactive `Option` and uses its fallback
+for `None` starting in 0.8.8. Starting in 0.8.15, it also accepts a plain `Option`.
+
+## Keyed list rendering and hydration
+
+In 0.8.21 (batch `2026-09-leptos-rs-leptos-release-notes`), non-async HTML rendering
+handles `<For>` keys correctly. Hydration processes `<For>` children in the
+order they were rendered on the server.
+[#4834](https://github.com/leptos-rs/leptos/pull/4834) ·
+[#4882](https://github.com/leptos-rs/leptos/pull/4882)

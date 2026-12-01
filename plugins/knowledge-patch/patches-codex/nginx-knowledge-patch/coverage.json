@@ -2,9 +2,9 @@
   "patch": "nginx-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T15:35:28Z",
+  "built_at": "2026-12-01T02:08:07Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.27.2": {
@@ -32,6 +32,16 @@
       "codex": "gaps",
       "build": "included"
     },
+    "1.31.4": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "core-and-upstreams": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "freenginx-1.27": {
       "kind": "unversioned",
       "codex": "gaps",
@@ -42,22 +52,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "core-and-upstreams": {
+    "mainline-changelog-part-001": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "proxying": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "tls-configuration": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "security-advisories": {
+    "mainline-changelog-part-002": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -67,7 +67,42 @@
       "codex": "gaps",
       "build": "included"
     },
-    "1.31.4": {
+    "proxying": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "security-advisories": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "stable-1.30-changelog-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "stable-1.30-changelog-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "tls-configuration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-nginx-nginx-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-nginx-nginx-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-nginx-nginx-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

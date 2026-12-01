@@ -1,33 +1,46 @@
 # Web Configuration and Testing
 
-## CSP nonces for injected elements
+Source batch: `web-merchant-integration`.
 
-`PaymentOptions` accepts a `nonce`. When provided, that CSP nonce is applied
-to every dynamically injected `<style>` and `<script>` element.
+## CSP nonce for injected elements
+
+Pass the current page's Content Security Policy nonce as `PaymentOptions.nonce`
+when constructing the client. The client applies it to every dynamically
+injected `<script>` and `<style>` element.
 
 ```js
-const paymentOptions = {
-  nonce: cspNonce,
-};
+function createPaymentsClient(cspNonce) {
+  return new google.payments.api.PaymentsClient({
+    environment: "TEST",
+    nonce: cspNonce,
+  });
+}
 ```
 
-## Supported button border configuration
+## Dynamic button border
 
-`ButtonOptions` passed to `createButton()` accepts `borderButtonType`, exposing
-border selection through the supported button configuration.
+Set `ButtonOptions.borderButtonType` on the options passed to `createButton()`
+to control the border treatment. The border is drawn inset so it stays visible
+while loading and leaves the inner content size intact.
 
-## Multi-market gateway test cards
+[Button options](https://developers.google.com/pay/api/web/reference/request-objects#ButtonOptions)
 
-Gateway test cards in the `TEST` environment support billing addresses from
-27 markets rather than only the US. This enables country-specific end-to-end
-billing tests.
+## Sandboxed checkout iframe
 
-Examples include:
+A web checkout can embed the payment integration in a sandboxed iframe that
+isolates its scripts from the parent DOM.
 
-- UK
-- France
-- Germany
-- Spain
-- Japan
-- Hong Kong
-- Brazil
+[Sandboxed iframe setup](https://developers.googleblog.com/en/google-pay-inside-sandboxed-iframe-for-pci-dss-v4-compliance)
+
+## Localized gateway test cards
+
+Gateway test cards in the `TEST` environment now support country-specific
+billing addresses in 27 markets, including the UK, France, Germany, Spain,
+Japan, Hong Kong, and Brazil.
+
+## Liability shift and testing with payment callbacks
+
+Web integrations using payment authorization or Dynamic Price Updates
+callbacks can use liability shift and processor test cards. The payment sheet
+follows the same experience as flows without callbacks where compatible,
+with `OFFER` callbacks as an exception.

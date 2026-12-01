@@ -1,57 +1,100 @@
 # Monitoring and Profiling Tools
 
-### cgps display modes and live controls
-`cgps -i` replaces the fix and satellite panes with IMU data, `-l d|m|s` selects decimal degrees, degrees and decimal minutes, or degrees/minutes/seconds, `-s` hides raw daemon data, and `-m` displays calculated magnetic rather than true track. Invoke it as the ordinary user rather than through `sudo`, which the manual warns loses functionality.
+## cgps display formats
 
-While it is running, `d` changes coordinate format, `i`/`m`/`n` select imperial, metric, or nautical units, `s` toggles raw JSON, `t` toggles true/magnetic track, `c` clears the lower window, and `q` exits.
+Run `cgps --imu` to replace the fix and satellite panes with IMU data. For position, `-l d` shows decimal degrees (the default), `-l m` shows degrees and decimal minutes, and `-l s` shows degrees, minutes and decimal seconds.
 
-### gpsmon is a packet monitor, not a navigation decoder
-`gpsmon` displays receiver packets with only enough decoding for diagnostic checks; it does not use the daemon's normalized decoding and does not interpolate climb, model errors, or reject altitude solely because fix quality is low. It may therefore show data differently from `cgps`, and it does not cover every raw packet type understood by the daemon.
+Run `cgps --rtk` on 3.24 or later to display RTK details.
 
-Apart from device wakeups, it sends no probe or control strings unless explicitly commanded. It can synchronize to a binary packet stream, but a binary-capable receiver emitting extended NMEA may remain identified as generic NMEA until a type is forced or probing is enabled.
+## cgps live display controls
 
-### gpsmon daemon and direct modes
-An argument containing slashes but no colons selects direct serial access; this mode hunts for the baud rate but does not probe the device subtype automatically. In daemon mode, `-n` requests NMEA0183 rather than the raw stream, while `-t TYPE` supplies a uniquely prefixed fallback driver for mode, speed, and rate controls when the packet-selected driver lacks them.
+Press `d` to cycle coordinate formats, `c` to clear the bottom pane, or `i`, `m` and `n` to select imperial, metric and nautical units. Start with `--magtrack` to show the calculated magnetic track, or press `t` while running to toggle between true and magnetic track.
+
+## Terminal diagnostics
+
+`cgps` returns exit status 2 when the terminal is too small, and the `gpsmon` curses display requires at least 25 rows by 80 columns. With `gpsmon -a` (`--nocurses`), packets scroll as text and typing any character pauses the dump and opens the command prompt.
+
+## gpsmon receiver access
+
+An argument containing a slash and no colon opens the serial device directly, with automatic baud-rate hunting. Over a daemon connection, `gpsmon` requests raw packets by default and `gpsmon -n` requests NMEA 0183.
 
 ```sh
 gpsmon /dev/ttyUSB0
-gpsmon -n localhost:2947:/dev/ttyUSB0
 ```
 
-### gpsmon direct-control grammar
-In direct mode, `i1` enables subtype probes and reselects the driver, while `i0` disables them; probing can switch a SiRF receiver into binary mode. Other controls are `cSECONDS` for cycle time, `n0`/`n1` for NMEA/native mode, `sBPS[:FRAMING]` for host and receiver serial settings, and `tTYPE` to force a uniquely matching monitor driver.
+## gpsmon driver selection
 
-The `xHEX` command treats the bytes as a payload and adds driver-specific framing, trailers, and checksums; uppercase `XHEX` writes the bytes unchanged. Serial changes can wedge USB or Bluetooth receivers whose adapters and receiver UARTs do not change framing or speed together, potentially requiring a power cycle.
+Use `gpsmon -L` to list built-in monitors and their generic controls, and `-t TYPE` with a unique driver-name prefix to supply fallback mode, speed and rate controls when the detected driver lacks them. The direct-mode command `tTYPE` switches the driver and display immediately and requires a unique match with monitor support.
 
-### gpsmon logging and PPS limitations
-`gpsmon -l FILE` begins packet logging immediately on device open, allowing receiver startup and firmware banners to be captured; interactive `lFILE` toggles append-mode logging of complete packets. `-L` lists built-in monitor types and their generic controls, but omits type-specific commands.
+## gpsmon subtype probing
 
-The PPS Offset display is useful only in direct mode: in daemon-client mode it never updates even when PPS events appear in the packet window. `Ctrl-S` and `Ctrl-Q` freeze and resume the display without stopping collection.
+In direct mode, `i1` reselects the driver and starts the daemon's subtype probes, `i0` reselects with probing disabled, and `i` toggles it. Normal direct operation can send wakeup strings but leaves subtype probing disabled, so an extended NMEA receiver can appear as generic NMEA until identified, and enabling probes can switch SiRF receivers to binary mode.
 
-### SiRF-specific gpsmon views
-Only the SiRF monitor has additional chipset commands: in direct mode, `A` toggles 50-bps subframe reporting, and `P` switches between the normal display and selected MID 19 navigation parameters. The NMEA and u-blox monitors have no type-specific commands beyond whichever generic controls their drivers advertise.
+## gpsmon protocol and cycle controls
 
-### gpsprof skyview and timing plots
-Besides its spatial scatterplot, `gpsprof -f polar` maps reported SNR by azimuth and elevation; `polarused` and `polarunused` restrict that view to satellites used or rejected for fixes. The `time` formatter plots system-clock minus GPS time from PPS reports, while `instrumented` and `uninstrumented` expose decomposed and total fix-delivery latency.
+In direct mode, `n0` selects NMEA at the current speed, `n1` selects native binary, and `n` toggles on dual-protocol devices. The prompt retains the original driver after switching to NMEA, and `cSECONDS` changes the report cycle where the receiver supports it.
+
+## gpsmon serial changes
+
+At the direct-mode prompt, `s9600` sets the baud rate with the default 8N1 framing, and `s9600:7E1` supplies explicit framing. A USB or Bluetooth receiver can hang if its adapter rejects the framing or fails to change speed in sync with the receiver UART.
+
+## gpsmon hex writes
+
+In direct mode, enter `x` followed by hex digit pairs and a newline to send a driver-framed control payload, with headers, trailer and checksum supplied by the driver. Use uppercase `X` with the same input syntax to send those bytes verbatim.
+
+## gpsmon packet logging
+
+Start with `gpsmon -l startup.log /dev/ttyUSB0` to capture packets from device open. At the prompt, `lFILE` starts logging when logging is off, and `l` stops it when on, with complete packets appended to the file across sessions.
+
+## gpsmon packet and PPS displays
+
+The NMEA view shows receiver fields, with Cooked PVT and PPS Offset derived separately, and the packet pane prefixes outgoing control packets with `>>>`. The PPS Offset field measures the difference between the last pulse and the host clock at that edge in direct mode and stays stale in daemon client mode even when the packet pane shows PPS events.
+
+## gpsmon SiRF controls
+
+In direct SiRF mode, `M1` enables static navigation and `M0` disables the filter that can freeze position and heading and report zero velocity at low speeds. Use `P` to display selected MID 19 navigation parameters including the static-navigation bit, and `A` to toggle 50 bps subframe reports.
+
+## gpsprof position and sky-view plots
+
+The default `-f space` plot shows fix scatter and probable-error circles and requires a stationary receiver for meaningful results. Use `-f polar` for reported SNR by azimuth and elevation, or `-f polarused` and `-f polarunused` for signals used and unused in the fix, respectively.
+
+## gpsprof PPS clock drift
+
+Use `-f time` to plot the system-clock offset from GPS time using PPS reports, with elapsed sample time on the horizontal axis. `-T png` selects the output terminal in the generated gnuplot program, whose default terminal is `x11`.
 
 ```sh
-gpsprof -f polar | gnuplot -p
+gpsprof -f time -T png | gnuplot > clock-drift.png
 ```
 
-### Instrumented latency boundaries
-The instrumented plot separates GPS-time-to-start-of-reporting-cycle fix latency, calculated serial transmission time, daemon analysis time (`EORC - SORC - serial time`), and daemon-to-client reception time. Detecting the start from an inter-cycle quiet gap requires a device running at 9,600 bps or faster; initial serial buffering can also create spuriously large startup latencies.
+## gpsprof instrumented latency
 
-The uninstrumented plot is a distortion check rather than a breakdown. It plots only reports containing fixes, so intervening no-fix reports can appear as staircase artifacts.
+`-f instrumented` separates fix-to-cycle-start latency, serial transmission time, daemon analysis and delivery to the profiling client. Cycle-start detection uses the quiet gap between reports and requires at least 9600 bps, and analysis time subtracts the calculated serial transmission time from the interval ending at the last packet gpsd needs for the fix.
 
-### Reusing gpsprof captures
-`--dumpfile FILE` writes plot data without the generated gnuplot program, whereas `--logfile FILE` saves the collected raw JSON. `--redo` reads such JSON from standard input, ignores collection-duration and logfile options, and permits several plots to be generated from one observation run.
+## gpsprof latency filtering
+
+In an instrumented plot, `-m` sets the discard threshold in multiples of the receiver cycle time, which can suppress startup outliers from serial buffering. `-f uninstrumented` measures total latency for reports with fixes, so gaps due to fixless reports can produce stair steps.
+
+## gpsprof capture and replot
+
+Use `-n SEC` to set the live sampling duration in seconds (default 100) and `-l FILE` to save the JSON reports. `-r` replots from JSON on standard input and ignores the live duration and logging options.
 
 ```sh
-gpsprof -f polar --logfile sky.json | gnuplot -p
-gpsprof -f polarused --redo < sky.json | gnuplot -p
-gpsprof -f polarunused --redo < sky.json | gnuplot -p
+gpsprof -n 60 -f polar -l sky.json > sky.gnuplot
+gpsprof -r -f polarused -T png < sky.json | gnuplot > sky-used.png
 ```
 
-### Profiling progress signal
-The first number in `gpsprof`'s startup message is its process ID. Sending that process `SIGUSR1` makes it write a completion message to standard error and continue processing.
+## gpsprof data-only output
 
+Use `--dumpfile FILE` to save the numeric plot data for analysis without gnuplot commands. Use the JSON logfile from `--logfile FILE` as input to `--redo`.
+
+## gpsprof progress reporting
+
+Send `SIGUSR1` to the process ID printed first in the startup message to report completion progress on stderr while sampling continues.
+
+## GPSD-MIB for SNMP
+
+GPSD 3.25 installs `GPSD-MIB` under `share/mibs/gpsd`. Use `gpssnmp` with the SNMP agent's `pass` or `pass_persist` mode to expose GPSD data through the MIB.
+
+## xgps options environment variable
+
+With 3.20 or later, use `XGPSOPTS` to supply options for `xgps` through the environment.

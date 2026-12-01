@@ -1,124 +1,148 @@
 # Platform and Operations
 
-## Adobe Commerce runtime and dependency floor
+## Runtime and databases
 
-For Adobe Commerce (`2.4.8-adobe-commerce`), PHP 8.4 and PHP 8.3 are supported.
-PHP 8.2 is compatible only for upgrading, and PHP 8.1 support is removed. An
-installation on PHP 8.1 must move to PHP 8.3 before the Commerce upgrade.
+### PHP and extension dependencies
 
-Custom test suites should move from PHPUnit 9 to PHPUnit 10. Other dependency
-changes include:
+*Source: `2.4.8-adobe-commerce`.*
 
-- Composer 2.8.x
-- Monolog 3.x
-- TinyMCE 6.8.5, with TinyMCE 5 removed
-- Replacement of `laminas-file`, `laminas-mail`, `laminas-mime`, and
-  `laminas-oauth`
+PHP 8.4 is supported alongside 8.3. PHP 8.2 is compatible for upgrades only, and sites on 8.1 must move to 8.3 before upgrading. Composer moves to 2.8.x and the test suite moves from PHPUnit 9 to 10. Composer now declares `ext-ftp`, which is used for CSV imports over FTP.
 
-## Adobe Commerce services and search
+### Database compatibility and MySQL foreign keys
 
-The supported service set adds Valkey 8.x, MariaDB 11.4 LTS, MySQL 8.4 LTS,
-and RabbitMQ 4.x. MariaDB 10.6 and MySQL 8.0 remain supported.
+*Source: `2.4.8-adobe-commerce`.*
 
-RabbitMQ 4 does not support classic mirrored queues. Both cloud and on-premises
-deployments must migrate classic mirrored queues to quorum queues before moving
-to RabbitMQ 4.
-
-OpenSearch 2.19 is the search target. Elasticsearch is no longer compatible,
-although its Admin options and code remain deprecated.
-
-## MySQL schemas
-
-MySQL schemas default to `utf8mb4` instead of deprecated `utf8mb3`.
-
-MySQL 8.4 enables `restrict_fk_on_non_standard_key` by default. During the
-upgrade, existing Commerce schemas require either:
+MariaDB 11.4 LTS and MySQL 8.4 LTS are supported alongside MariaDB 10.6 and MySQL 8.0. MySQL defaults to `utf8mb4`. When upgrading from MySQL 8.0 to 8.4, disable `restrict_fk_on_non_standard_key` to keep foreign keys that reference a non-unique or partial key usable. The equivalent server flag is `--skip-restrict-fk-on-non-standard-key`.
 
 ```ini
+[mysqld]
 restrict_fk_on_non_standard_key=OFF
 ```
 
-or the server option:
+### MariaDB declarative schema changes
 
-```text
---skip-restrict-fk-on-non-standard-key
-```
+*Source: `2.4.8-magento-open-source`.*
 
-## Security administration
+On MariaDB, declarative schema patches can change the length of a column referenced by a foreign key through `db_schema.xml`.
 
-Duo 2FA uses Web SDK v4 and Universal Prompt. Admin configuration requires a
-Client ID and Secret. The OTP Window default changes from `1` to `29`.
+## Search, queues, caches, and sessions
 
-Encryption-key changes and re-encryption of supported configuration, payment,
-and custom-field data are CLI-only.
+### Search engine migration
 
-SRI hashes live under `pub/static` by area and therefore survive cache flushes.
+*Source: `2.4.8-adobe-commerce`.*
+
+Use OpenSearch 2.19 for on-premises and cloud infrastructure deployments. Elasticsearch 7 and 8 are unsupported, although their deprecated entries still appear in Admin and their modules and classes remain in the codebase.
+
+### RabbitMQ 4 queue migration
+
+*Source: `2.4.8-adobe-commerce`.*
+
+RabbitMQ 4.x is supported. Cloud infrastructure and on-premises installations using classic mirrored queues must migrate them to quorum queues before upgrading RabbitMQ.
+
+### Cache services and defaults
+
+*Source: `2.4.8-adobe-commerce`.*
+
+Valkey 8.x is supported, and Lua mode is enabled by default for Redis cache garbage collection. Varnish 7.6.x is supported, with an **Export VCL for Varnish 7** action in Admin.
+
+### Redis session connections
+
+*Source: `2.4.8-magento-open-source`.*
+
+Redis session connections can be retried. The session handler supports `colinmollenhour/php-redis-session-abstract` 2.0.0.
+
+### Marketing parameters and page-cache keys
+
+*Source: `2.4.8-magento-open-source`.*
+
+The built-in full-page cache ignores marketing query parameters when computing cache keys. The Varnish configuration also ignores tracking parameters such as `gad_source`, `srsltid` and `msclkid`.
+
+## Security and Admin access
+
+### Encryption-key management
+
+*Source: `2.4.8-adobe-commerce`.*
+
+Key rotation moves from Admin to the CLI. The CLI also supports re-encrypting affected system configuration, payment and custom-field data.
+
+### Admin two-factor authentication
+
+*Source: `2.4.8-adobe-commerce`.*
+
+Duo moves to Web SDK v4 and Universal Prompt. Update the Admin configuration with a Client ID and Secret. The default **OTP Window** changes from `1` to `29`.
+
+### Admin access and configuration locks
+
+*Source: `2.4.8-adobe-commerce`.*
+
+New ACL resources from custom modules require explicit grants to existing roles. Design configuration values locked through `bin/magento config:set --lock-env` or `--lock-conf` can no longer be changed in Admin.
+
+### Support Data Collector removal
+
+*Source: `2.4.8-adobe-commerce`.*
 
 The **System > Support > Data Collector** tool is removed.
 
-## Indexing, ACL, and locked configuration
+## Indexing, cron, and export workers
 
-New indexers default to **Update by Schedule**, while existing indexer modes are
-preserved. Switching an index back to **Update on Save** removes its unused
-changelog tables and marks it invalid.
+### Scheduled indexing
 
-Permissions introduced by custom modules are no longer automatically granted
-to existing roles.
+*Source: `2.4.8-adobe-commerce`.*
 
-Values locked with `config:set --lock-env` or `config:set --lock-conf` cannot be
-changed through Admin forms.
+New indexers default to **Update by Schedule**. Existing mode selections are preserved, and Customer Grid updates in scheduled mode appear after cron runs. Switching to **Update on Save** drops unused changelog tables and marks the index invalid. `MAGENTO_DC_INDEXER__USE_APPLICATION_LOCK=false` now disables application locking.
 
-## Adobe Commerce CLI behavior
+### Cron cleanup and diagnostics
 
-`dev:di:info` can target an application area instead of only GLOBAL.
+*Source: `2.4.8-magento-open-source`.*
 
-`setup:di:compile` fails on preferences for missing or excluded classes.
+Cron maintenance clears entries in `cron_schedule` for jobs from inactive or removed modules. Cron logging captures stdout and stderr, including for groups that run in separate processes.
 
-Magento CLI supports Symfony `CommandLoaderInterface` for deferred command
-initialization.
+### Analytics export temporary files
 
-Maintenance-mode IP allowlists accept CIDR ranges. `maintenance:status`
-reports **enabled/disabled** instead of **active/not active**.
+*Source: `2.4.8-magento-open-source`.*
 
-## Cache behavior
+Analytics DataExport stages files in an instance-specific location under the system temporary directory. Give the worker access to that directory.
 
-The built-in full-page cache removes marketing query parameters in the same way
-as Varnish, preventing campaign parameters from multiplying cache entries.
-Varnish exclusions include `gad_source`, `srsltid`, and `msclkid`.
+## Maintenance, configuration, and delivery
 
-Redis cache garbage collection enables Lua mode by default to avoid cache-tag
-cleanup races.
+### Maintenance CLI
 
-## Magento Open Source dependencies
+*Source: `2.4.8-adobe-commerce`.*
 
-Magento Open Source (`2.4.8-magento-open-source`) changes these dependencies:
+Maintenance mode accepts CIDR ranges in its IP allow list. Scripts parsing `bin/magento maintenance:status` should expect `enabled` or `disabled` in place of `active` or `not active`.
 
-- `league/flysystem` moves from 2.x to 3.x.
-- `wikimedia/less.php` moves to 5.x.
-- `php-amqplib` moves to `^3`.
-- jQuery Validate moves to 1.20.0.
-- Moment.js moves to 2.30.1.
-- RequireJS moves to 2.3.7.
-- `colinmollenhour/php-redis-session-abstract` moves to 2.0.0 and adds Redis
-  session connection retries.
-- Composer declares the PHP FTP extension needed for CSV imports over FTP.
-
-## Magento Open Source environment and scheduled work
-
-`MAGENTO_DC_INDEXER__USE_APPLICATION_LOCK` parses `false` as a Boolean rather
-than a truthy string, so this setting disables application locking as intended:
-
-```dotenv
-MAGENTO_DC_INDEXER__USE_APPLICATION_LOCK=false
+```sh
+bin/magento maintenance:allow-ips 192.0.2.0/24
 ```
 
-Cron groups running in separate processes retain both standard output and
-standard error in logs.
+### Required regions during upgrades
 
-Admin adds an **Export VCL for Varnish 7** action.
+*Source: `2.4.8-magento-open-source`.*
 
-## Region configuration during upgrades
+When an upgrade adds a country with required states or regions, it adds that country to `general/region/state_required` and preserves the existing selections.
 
-When an upgrade adds a country with required states or regions, it adds only
-that country to `general/region/state_required`. It does not reset the
-merchant's configured list to the default set.
+### Sales email retries
+
+*Source: `2.4.8-adobe-commerce`.*
+
+The `async_sending_attempts` configuration option limits attempts to send a failed sales email when asynchronous sending is enabled. Sales emails skipped while email communication is disabled are no longer sent when it is re-enabled.
+
+### FedEx REST tracking credentials
+
+*Source: `2.4.8-adobe-commerce`.*
+
+The FedEx integration has separate configuration for Tracking API keys. Configure those credentials when using REST shipment tracking.
+
+## Commerce release lifecycle
+
+### Commerce 2.4.9 support deadline
+
+*Source: `2026-12-magento-open-source-adobe-commerce-documentation`.*
+
+Commerce 2.4.9 was released May 12, 2026. Regular support for the 2.4.9 release line ends May 31, 2029.
+
+### Commerce 2.4.10 prerelease
+
+*Source: `2026-12-magento-open-source-adobe-commerce-documentation`.*
+
+Commerce 2.4.10-alpha1 was released October 13, 2026. As of December 1, 2026, the support end date for the 2.4.10 release line is pending.

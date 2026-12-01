@@ -1,80 +1,137 @@
 # Migration and Compatibility
 
-Use this reference when moving from legacy configuration or class names, or when older browsers and platform-specific rendering matter.
+## Syntax that affects CSS generation
 
-## Start from the CSS-first entry point
+### Important arbitrary properties (4.1.18)
 
-Tailwind 4 configuration starts by importing the framework and declaring framework tokens in CSS:
+Tailwind skips arbitrary property utilities whose values contain a top-level `!`. Put the important modifier outside the brackets, as in `[color:red]!`.
 
-```css
-@import "tailwindcss";
+### Unsupported and empty slash modifiers (2026-11-tailwindcss-release-notes)
 
-@theme {
-  --color-brand: oklch(0.68 0.14 250);
-}
-```
+Utilities with unsupported or empty extra slash modifiers now emit no CSS. Use `stroke-2` in place of `stroke-2/50` to keep the stroke width, and `bg-red-500/50` in place of `bg-red-500/50/` to keep the background opacity.
 
-Tokens intended to create utilities or variants must live in a top-level `@theme`. A custom property declared only in `:root` does not create a Tailwind API. See [Configuration and Theming](configuration.md) for theme block modes and namespaces.
+### Value suffixes for legacy inset utilities (4.3.0-update-2)
 
-## Retire unsupported legacy options
+The legacy `start-*` and `end-*` utilities require a value suffix to generate CSS.
 
-The `4.0.0-configuration` bridge supports `@config` for a v3 JavaScript config and `@plugin` for legacy plugins, but these JavaScript configuration options are not supported:
+## Migrating existing projects
 
-- `corePlugins`
-- `safelist`
-- `separator`
+### Content files in v3 upgrades (4.2.3)
 
-Replace `safelist` with explicit `@source inline()` candidates. Let CSS-defined settings take precedence when a legacy and CSS definition cannot merge.
+When migrating from v3 to v4, the upgrade tool uses the v3 config’s `content` setting to find files to migrate and skips files ignored by Git.
 
-## Rename gradient utilities
+### Inline styles during v3 upgrades (4.3.0)
 
-In `4.0.0`, linear gradients moved from `bg-gradient-*` to `bg-linear-*`.
+The upgrade tool leaves HTML `style` attributes intact when migrating utility classes.
 
-```html
-<!-- Before -->
-<div class="bg-gradient-to-r from-indigo-500 to-pink-500"></div>
+### Ignore rules when upgrading from a subdirectory (4.3.3-update-2)
 
-<!-- Current -->
-<div class="bg-linear-to-r from-indigo-500 to-pink-500"></div>
-```
+`@tailwindcss/upgrade` honors ignore rules for files it would rewrite when you run it from a project subdirectory.
 
-An angle may be the direct value, as in `bg-linear-45`. Gradients interpolate in OKLAB by default; append `/srgb`, `/oklch`, or another supported explicit modifier only when the design requires that interpolation behavior.
+## Canonicalizing sizes, spacing, and shorthands
 
-## Replace deprecated logical positioning names
+### Font size and line-height canonicalization (4.1.18)
 
-The logical-property families described in the `4.3.0` batch deprecate `start-*` and `end-*` in favor of:
+Tailwind’s utility canonicalizer can combine a font size and a line-height utility into slash syntax, for example `text-sm leading-6` into `text-sm/6`.
 
-| Deprecated | Replacement | Logical side |
-|---|---|---|
-| `start-*` | `inset-s-*` | Inline start |
-| `end-*` | `inset-e-*` | Inline end |
+### Spacing expression canonicalization (4.2.2)
 
-Use `inset-bs-*` and `inset-be-*` for block start and block end. Review bidirectional and vertical-writing layouts after replacing physical or deprecated positioning classes.
+Tailwind's utility canonicalizer rewrites spacing multiplications such as `calc(var(--spacing)*4)` to `--spacing(4)`.
 
-## Understand older-browser fallbacks
+### Large values in sizing utility canonicalization (4.2.2)
 
-The `4.1.0` fallbacks cover:
+Tailwind's utility canonicalizer combines equal width and height utilities even when their bare values exceed the default spacing scale suggestions. For example, `w-1234 h-1234` becomes `size-1234`.
 
-- `oklab` colors
-- colors with opacity modifiers
-- registered-custom-property features used by shadows, transforms, and gradients in older Safari and Firefox
+### Preserving an existing size utility during canonicalization (4.2.2-update-2)
 
-Explicit gradient interpolation still falls back to the browser's default interpolation when the requested mode is unsupported. The full-fidelity target remains modern browsers such as Safari 16.4 and later, so verify appearance in older supported browsers rather than assuming the fallback is visually identical.
+Tailwind's utility canonicalizer reduces `w-5 h-5 size-5` to `size-5`, preserving the size utility when the class list also contains matching width and height utilities.
 
-## Keep nesting behavior consistent across pipelines
+### Shorthand utility canonicalization (4.2.3)
 
-As of `4.3.3`, Tailwind handles CSS nesting when Lightning CSS does not run, including in `@tailwindcss/browser` and Tailwind Play.
+The canonicalizer combines matching arbitrary values into shorthands, for example `px-[1.2rem] py-[1.2rem]` becomes `p-[1.2rem]`. It also merges matching physical sides into axis or all-side shorthands for borders, scroll margins, and scroll padding, and merges matching x/y values for `overflow-*` and `overscroll-*`.
 
-```css
-.card {
-  &:hover { color: red; }
-}
-```
+### Theme variables in canonicalized shorthands (2026-11-tailwindcss-release-notes)
 
-When comparing development and production output, account for any additional nesting or prefixing transforms that only one pipeline applies.
+Canonicalized shorthands preserve the original theme variable even when another variable has the same default value. For example, `mt-card mb-card` becomes `my-card` when `--spacing-card` and the value for spacing step `4` match.
 
-## Preserve Windows CJK font selection
+### Letter-spacing canonicalization (4.2.3)
 
-The default sans stack in `4.3.3` uses explicit platform fonts instead of `system-ui` and `ui-sans-serif`. This allows CJK text on Windows to choose a font according to the page's `lang` attribute.
+The canonicalizer prefers an equivalent `tracking-*` utility without a leading minus sign, for example `-tracking-tighter` becomes `tracking-wider`.
 
-Keep accurate document or subtree language attributes, and re-check font rendering before overriding the default stack with a system-only shorthand.
+## Canonicalizing arbitrary values and calculations
+
+### Negative arbitrary value canonicalization (4.2.3)
+
+The canonicalizer moves the minus sign inside the brackets for values such as `-left-[9rem]`, yielding `left-[-9rem]`. It can rewrite a negated CSS variable as a negative utility with the variable shorthand, as in `ml-[calc(-1*var(--width))]` becoming `-ml-(--width)`.
+
+### Canonicalization of arbitrary values (4.3.0)
+
+The canonicalizer preserves significant underscore-encoded whitespace and required spacing around operators in negated arbitrary values. It keeps the original unit when moving a minus sign into the brackets, so `-mt-[20in]` becomes `mt-[-20in]`.
+
+### Parentheses in canonicalized arbitrary values (4.3.0-update-2)
+
+The utility canonicalizer can wrap a subtracted function in parentheses when compacting an arbitrary value. For example, it rewrites `w-[calc(100%---spacing(60))]` to `w-[calc(100%-(--spacing(60)))]`.
+
+### Dimensional zeros in canonicalized calculations (4.3.1)
+
+The canonicalizer preserves units required for valid `calc()` arithmetic, such as the length unit on the zero term in `px-[calc(1rem+0px)]`.
+
+### Large arbitrary lengths in canonicalization (4.3.1)
+
+The canonicalizer keeps large arbitrary lengths such as `left-[99999px]` in bracket notation.
+
+### High-precision division in canonicalization (4.3.1)
+
+The canonicalizer preserves a `calc()` division when folding it would require a high-precision value. For example, `w-[calc(100%/3.5)]` stays as written.
+
+## Canonicalizing colors and opacity
+
+### Case-insensitive hex color canonicalization (4.3.3-update-2)
+
+The utility canonicalizer matches arbitrary hex colors to theme colors regardless of hex digit case. With the default theme, both `bg-[#fff]` and `bg-[#FFF]` canonicalize to `bg-white`.
+
+### Exact opacity in canonicalized theme colors (2026-11-tailwindcss-release-notes)
+
+When migrating inline `theme()` alpha values, the canonicalizer uses an arbitrary percentage to preserve precision, such as `text-red-500/[12.345%]` for `text-[theme(colors.red.500/.12345)]`. It also uses an arbitrary percentage when a theme token would override the requested alpha, such as `text-red-500/[50%]` when `--opacity-50` is set to `10%`.
+
+## Canonicalizing legacy utilities and variants
+
+### Legacy utility canonicalization (4.2.3)
+
+The canonicalizer rewrites `overflow-ellipsis` to `text-ellipsis` and migrates legacy `start-*` and `end-*` utilities with `full`, `auto`, `px`, or numeric values. It handles negative forms too, for example `-start-4` becomes `-inset-s-4`.
+
+### Canonicalization of arbitrary `:has()` variants (4.3.0)
+
+The canonicalizer rewrites an arbitrary `:has()` variant such as `[&:has(img)]:p-4` to `has-[img]:p-4`.
+
+### Named breakpoints in canonicalization (2026-11-tailwindcss-release-notes)
+
+The canonicalizer replaces arbitrary breakpoint and container query variants with matching theme names. With the default breakpoints, `max-[64rem]:flex` becomes `max-lg:flex`.
+
+## Canonicalization output
+
+### Canonicalize output streams (2026-11-tailwindcss-release-notes)
+
+`tailwindcss canonicalize` sends plugin logs to stderr, so stdout can be piped or redirected as the canonicalization results.
+
+## Browser rendering and generated CSS
+
+### Older-browser fallbacks (4.1)
+
+Tailwind supplies fallbacks for `oklab` colors in older Safari and for `@property`-dependent utilities such as shadows, transforms, and gradients in older Safari and Firefox. Slash opacity modifiers get inlined color fallbacks, and gradients use the browser's default interpolation when the requested method is unsupported.
+
+### Color fallback rules in keyframes (4.1.18)
+
+Tailwind omits generated `color-mix()` fallback rules inside `@keyframes`.
+
+### Firefox iframe focus outline (4.3.3-update-2)
+
+Preflight preserves Firefox’s native `iframe:focus-visible` outline.
+
+### Achromatic theme colors in polar color mixes (4.3.3-update-2)
+
+Achromatic theme colors such as grays no longer introduce unintended hue shifts when mixed in a polar color space such as `oklch`.
+
+### Windows CJK sans-serif fonts (4.3.3-update-2)
+
+The default sans-serif stack uses explicit platform fonts so Chinese, Japanese, and Korean text on Windows can follow the page’s `lang` attribute.

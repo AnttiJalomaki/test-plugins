@@ -1,231 +1,215 @@
 ---
 name: trivy-knowledge-patch
 description: Trivy
-version: "0.72.0"
+version: "0.76.2"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Trivy Knowledge Patch
+# Trivy compatibility guidance
 
-## Use this patch
-
-Load this patch when a task involves recent Trivy CLI behavior, scanner output,
-analyzers, vulnerability matching, misconfiguration evaluation, SBOM or VEX
-handling, secret detection, client/server transport, or embedding Trivy as a
-library.
-
-Before changing code or configuration:
-
-1. Determine the Trivy version used by the project, image, Helm release, or
-   client/server pair.
-2. Identify the scan target and enabled scanners.
-3. Read the matching topic reference below.
-4. Treat report fields, package identities, defaults, and filtering behavior as
-   compatibility-sensitive API surface.
-5. Prefer the installed version's schema, code, and tests if they disagree with
-   this guidance.
+Load this skill when upgrading Trivy, configuring scans, adapting report
+consumers, or investigating dependency, misconfiguration, SBOM, and secret
+scan behavior. Use the quick references below and the topic files for details.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [CLI, reports, and runtime](references/cli-reports-and-runtime.md) | Flags, defaults, configuration, server behavior, report identities, templates, and metadata |
-| [Dependencies and licenses](references/dependencies-and-licenses.md) | Language analyzers, lockfiles, dependency graphs, package identity, and license discovery |
-| [Images, registries, and operating systems](references/images-registries-and-os.md) | Image acquisition, histories and layers, OS detection, package vulnerability matching, and lifecycle data |
-| [Misconfiguration and infrastructure as code](references/misconfiguration-and-iac.md) | Terraform, OpenTofu, CloudFormation, Azure, GCP, Kubernetes, Helm, Dockerfile, Rego, and check metadata |
-| [SBOM, VEX, and attestations](references/sbom-vex-and-attestations.md) | CycloneDX, SPDX, VEX discovery, attestations, graph preservation, and SBOM metadata |
-| [Secrets and filtering](references/secrets-and-filtering.md) | Secret inspection, detector rules, ignore semantics, scan exclusions, and result filtering |
+| [CLI, reports, and runtime](references/cli-reports-and-runtime.md) | Commands, configuration, report fields, plugins, WebAssembly, release verification, security updates |
+| [Dependencies and licenses](references/dependencies-and-licenses.md) | Java, Go, Python, JavaScript, Rust, .NET, Julia, Composer, license classification |
+| [Images, registries, and OS](references/images-registries-and-os.md) | Registry access, layers, OS overrides, advisory matching, distributions, Kubernetes collection |
+| [Misconfiguration and IaC](references/misconfiguration-and-iac.md) | Check metadata, ignores, Terraform, OpenTofu, cloud resources, Helm, Dockerfiles |
+| [SBOM, VEX, and attestations](references/sbom-vex-and-attestations.md) | Package graphs, CycloneDX, SPDX, Sigstore bundles, VEX discovery and evaluation |
+| [Secrets and filtering](references/secrets-and-filtering.md) | Exclusions, credential rules, match behavior, Rego finding filters |
 
-## Breaking changes and migrations
+## Breaking changes, deprecations, and changed defaults
 
-### Replace provider-mapping `AVDID` with `ID`
+### Commands and required files
 
-Misconfiguration provider mappings use `ID` rather than `AVDID` (since
-0.69.0). Update custom mappings and consumers before upgrading:
+Trivy 0.53.0 removed `trivy aws`. Remove that invocation from scripts when
+upgrading from earlier releases. Cloud functionality is available through
+`trivy cloud`.
 
-```yaml
-# Old
-AVDID: AVD-AWS-0001
+Trivy fails if a file explicitly supplied through `--config` or `--ignorefile`
+is missing. Trivy 0.58.0 handles empty ignore files.
+`trivy sbom` rejects `--skip-dir` and `--skip-files`.
 
-# Current
-ID: AVD-AWS-0001
-```
+Trivy validates the URL passed to `--server`. Supply a scheme, for example
+`--server http://localhost:4954`.
 
-Do not add a compatibility fallback that silently accepts both fields unless
-the application intentionally supports versions on both sides of the change.
-See [Misconfiguration and infrastructure as code](references/misconfiguration-and-iac.md).
+### Full package inventories in JSON
 
-### Migrate Docker configuration consumers to `dockers_v2`
-
-The Docker configuration representation moved to `dockers_v2` (since 0.72.0).
-Any integration coupled to the previous representation must migrate its
-decoding, traversal, and tests. See
-[Images, registries, and operating systems](references/images-registries-and-os.md).
-
-### Account for the package-listing default
-
-`--list-all-pkgs` defaults to `true` (since 0.67.0). Automation expecting the
-older selective output must opt out explicitly:
+`--list-all-pkgs` defaults to `true`, so JSON reports include packages without
+findings. To omit the full package list, set the flag explicitly to false:
 
 ```sh
-trivy image --list-all-pkgs=false alpine:3.22
+trivy image --format json --list-all-pkgs=false alpine:3.22
 ```
 
-Expect package counts and downstream report processing to change when the flag
-is not pinned.
+### Misconfiguration checks and mappings
 
-### Stop passing filesystem skip flags to `sbom`
+Deprecated misconfiguration checks are disabled by default. Check whether a
+rule has been deprecated if it stops producing findings after an upgrade.
+Individual checks can be disabled by check ID.
 
-The `sbom` command disables `--skip-dir` and `--skip-files` (since 0.63.0).
-Remove those flags from wrappers rather than assuming they still filter SBOM
-inputs.
+Update misconfiguration provider mappings to use `ID` in place of `AVDID`.
+The `--skip-*` path filters apply to included modules as well as the root
+configuration in misconfiguration scans.
 
-## High-value CLI and report behavior
+### Report consumers and build integration
 
-### Select an OS or severity source explicitly
+Data previously stored in SPDX `AttributionTexts` is written as annotations.
+Update consumers that read that metadata. SPDX output uses `NOASSERTION` for
+`licenseDeclared` and `licenseConcluded` on non-library packages.
 
-Use `--distro` when automatic operating-system detection is missing or
-unsuitable (since 0.59.0). Use `--vuln-severity-source` to select the severity
-authority (since 0.60.0):
+The server's `/version` endpoint omits `JavaDB` and `CheckBundle`; account for
+their absence. Trivy validates report template filename extensions and stops
+forwarding WebAssembly module standard output to its own standard output.
+
+Trivy's Docker image release configuration uses `dockers_v2`. Migrate
+downstream copies of that release configuration to the new key.
+
+### Kubernetes collection
+
+Kubernetes scans cover multiple containers in a workload; Trivy 0.57.0 marks
+this as a breaking change. Scans also cover controllers and discover
+components from namespaced resources.
+
+## Configure image access and vulnerability matching
+
+`--distro` overrides automatic OS detection for vulnerability matching and
+updates OS package PURLs to reflect the override. Use `--vuln-severity-source`
+to choose the advisory source for severity ratings. Missing vulnerability
+details result in `UNKNOWN` severity.
+
+Container image scans can use configured registry mirrors and resolve a Docker
+context to locate the daemon. GHCR artifact downloads use `GITHUB_TOKEN` when
+set. `trivy registry login` authenticates without requesting a repository scope.
+
+Use `--cacert` to supply a CA certificate file for TLS verification:
 
 ```sh
-trivy image --distro "<distribution>" alpine:3.20
-trivy image --vuln-severity-source nvd alpine:3.20
+trivy image --cacert ./ca.pem registry.example.com/app:latest
 ```
 
-### Treat reports as identifiable artifacts
+Trivy accepts dual-stack ECR endpoints. Remote image retrieval rejects
+unsupported artifact types; use a container image reference when the registry
+also stores other artifacts. OCI artifact filenames are validated.
 
-Recent reports can carry a UUIDv7 `ReportID`, vulnerability fingerprints, the
-image reference, Git repository metadata, and the producing Trivy version.
-Scan targets expose an `ArtifactID` whose calculation includes registry and
-repository. Persist these fields as identifiers instead of reconstructing them
-from display strings.
+Trivy 0.58.0 uses `mirror.gcr.io` as the default registry for the `trivy-checks`
+bundle. Account for that host when configuring registry access.
 
-Repository URLs are sanitized before entering reports, cache hits preserve
-repository metadata, and repository scans require the repository-aware
-`ROOTPATH` behavior in SARIF. See
-[CLI, reports, and runtime](references/cli-reports-and-runtime.md).
+The common OS vulnerability detector skips advisory matching for packages
+identified as third-party. Packages covered by a vulnerability driver's own
+advisory feed remain eligible for matching. CentOS Stream scans can complete
+while skipping OS vulnerability detection for that distribution.
 
-### Validate client/server assumptions
+## Resolve dependencies and licenses
 
-Server values are schema-validated. HTTP tracing is available, server mode
-sets up an HTTP transport, and client/server reports can include both Trivy and
-server versions. Transport now preserves dependency relationships, repository
-class, build information, check aliases, and query data where applicable.
+Maven dependency resolution honors remote repositories, proxy configuration,
+and the `<mirrors>` block in `settings.xml`. Mirrors can also be defined in
+`trivy.yaml`. A remote Maven repository HTTP 429 causes a fatal scan error
+when resolving dependencies from `pom.xml`.
 
-If the client and server differ, test the serialized fields your integration
-uses rather than assuming local-mode parity.
+Maven releases and snapshots default to enabled when the corresponding
+`<enabled>` setting is omitted in repositories in `settings.xml` or `pom.xml`.
+Dependencies from `pom.xml` can have empty versions when unresolved.
 
-### Use concurrent database access deliberately
+Python scans support uv projects, including development and optional
+dependencies, Poetry v2, and PEP 751 `pylock.toml`. Pip requirement ranges use
+the minimum version; comma-separated specifiers in one entry are supported.
 
-The vulnerability database supports concurrent access (since 0.68.0). If
-database contents disappear while metadata remains, Trivy downloads the
-database again instead of trusting the stale metadata (since 0.67.0).
+JavaScript scanning reads `bun.lock` and multi-document `pnpm-lock.yaml` files.
+pnpm package IDs use the lockfile snapshot string. Cargo scanning supports
+workspace member globs and versions inherited from the workspace.
 
-## High-value analyzer changes
+Go binary scans can read versions from the ELF symbol table with `-trimpath`
+and recognize Go 1.26 version formats with `GOEXPERIMENT`. When `go.mod` has a
+`toolchain` directive, that directive determines the `stdlib` package version.
 
-### Lockfile and workspace coverage
+License scans honor `--pkg-types` and custom license classifications, including
+classifications for licenses identified from text. To ignore licenses in an
+SPDX expression, list their SPDX IDs individually. Category detection treats
+an expression joined by `WITH` as a single license.
 
-Dependency analysis understands Poetry v2, uv development and optional
-dependencies, `bun.lock`, PEP 751 `pylock.toml`, multi-document pnpm lockfiles,
-overlapping pnpm workspaces, Yarn workspace relationships, Cargo workspaces and
-monorepos, and `.deps.json` dependency graphs. Do not flatten these inputs into
-unrelated package lists; preserve root, workspace, relationship, and package-ID
-information described in
-[Dependencies and licenses](references/dependencies-and-licenses.md).
+## Evaluate infrastructure and suppress findings
 
-### Preserve package provenance and identity
+Terraform module loading disables Git terminal prompts. Supply credentials for
+private modules through noninteractive Git authentication. Plan scans can load
+remote modules from the `.terraform` cache. Trivy preserves the original paths
+of remote submodules loaded from that cache.
 
-Detected packages may expose `AnalyzedBy`. POM package IDs incorporate GAV
-coordinates and the root-POM path, pnpm uses the snapshot string as
-`Package.ID`, nested JARs have per-file digests, and an OS override also updates
-OS-package PURLs. Consumers should treat these emitted identities as canonical.
+Missing variables are treated as unknown. Terraform analysis allows null values
+only for variables. A `dynamic` block is not expanded when its `for_each` value
+is unknown. Plan scans skip resource changes without an `after` value.
 
-### Follow Maven configuration
+Terraform filesystem functions reject paths outside the permitted filesystem
+scope. OpenTofu native file extensions, module detection, and language blocks
+are supported. Ansible misconfiguration scanning has initial support.
 
-Java analysis can consume environment substitutions, repositories, proxies,
-and mirrors from Maven `settings.xml`, plus configured mirrors from
-`trivy.yaml`. HTTP 429 during remote POM resolution is fatal rather than a
-partial success. Preserve dependency exclusions and inherited model data.
+Dockerfile and Helm scans honor inline ignore comments. A check alias in
+`.trivyignore` can suppress its finding, and ignore rules match check IDs
+case-insensitively. An ignore marker takes effect only when its value is known
+and non-null. Helm path-scoped ignores honor the chart's subdirectory path.
 
-### Keep license expressions intact
+Helm chart metadata is identified by the exact filename `Chart.yaml`. Once a
+chart is detected, the scan includes `.yml` files in it. Use `sslCertDir` to
+supply Helm with a directory of SSL certificates.
 
-License handling distinguishes SPDX identifiers from expressions, preserves
-`WITH` exceptions as part of one license, supports compound expressions, and
-uses canonical SPDX identifiers. Avoid splitting an expression into unrelated
-licenses or normalizing literal `unlicensed` to `Unlicense`.
+## Consume reports, SBOMs, and VEX
 
-## High-value image and vulnerability behavior
+Use `ArtifactID` to identify a scan target across reports. Image artifact IDs
+account for registry and repository; individual reports have UUIDv7 `ReportID`
+values. Vulnerability fingerprints support correlation across reports.
 
-### Recognize expanded operating-system coverage
+JSON reports record the Trivy version; in client/server scans, they also include
+the server version. `AnalyzedBy` identifies the analyzer that detected a package.
+Container image reports include layer metadata and the image reference.
 
-Recent analyzers cover Bottlerocket, MinimOS, AlmaLinux 10, Root.io images,
-Photon 5.0, CoreOS SBOMs, Ubuntu 26.04 LTS, RapidFort curated images, and other
-new lifecycle and package cases. RHEL-derived images can be recognized through
-`os-release`, while third-party Debian and Ubuntu packages are excluded from
-distribution vulnerability matching.
+Request the full Kubernetes report with `trivy k8s --report all cluster`.
+Kubernetes summary reports omit passed misconfiguration checks; table-format
+scan reports include a summary alongside individual findings.
 
-### Preserve image origin information
+CycloneDX 1.7 is supported. Scanning CycloneDX and writing updated vulnerability
+information back to CycloneDX preserves the input structure. Available CVSS v4
+ratings are included in CycloneDX vulnerability output.
 
-Layer metadata is available to report consumers. Custom resources can be
-attributed to their origin layer after layers are merged, Docker archives keep
-`RepoTags`, and embedded-SBOM scans are deterministic. Image history handling
-also normalizes legacy and non-BuildKit instruction forms.
+Image scans can use SBOMs packaged in Sigstore bundles. Trivy also supports
+SPDX SBOM attestations. Trivy can discover OCI-hosted VEX and OpenVEX carried
+in generic in-toto OCI referrers, and load external VEX referenced by CycloneDX.
 
-### Handle missing or driver-owned vulnerability data
+Configure TLS separately for each VEX repository. Trivy loads documents from
+within the repository directory and rejects non-local repository names.
+Trivy retains vulnerability findings for packages whose VEX evaluation encounters
+a dependency cycle. Visits are tracked separately for each dependency path,
+so shared packages can be evaluated along each path.
 
-Packages covered by a detector driver's own advisory feed are no longer
-skipped. When vulnerability details are unavailable, results use `UNKNOWN`
-severity. Embedders using `ospkg.NewScanner` can expect detector options to be
-forwarded.
+## Scan secrets and filter findings
 
-## High-value IaC behavior
+Secret scanner configuration can customize skipped directories, files, and
+extensions. Secret scans skip their own configuration file and Python package
+metadata directories ending in `.dist-info`. Length filtering means short
+example values may stop producing findings.
 
-### Evaluate Terraform and OpenTofu with full context
+Credential rules cover Azure credentials, Maven passwords and passphrases in
+`settings.xml` and `settings-security.xml`, Symfony's default secret key,
+OpenAI credentials, and stateless GitHub App installation tokens.
 
-Terraform evaluation handles module instances, block instances, map-based
-`for_each`, unknown dynamic iteration, cached remote modules, plan schema
-recovery, and filesystem-function traversal boundaries. OpenTofu-specific file
-extensions, module detection, and `language` blocks are recognized.
+Rego ignore policies can filter findings by type. The experimental
+`ExperimentalModifiedFindings` JSON collection can include modified license
+and secret findings filtered by Rego.
 
-### Apply ignores using current semantics
+## Update deployed binaries and containers
 
-Inline ignores work for Dockerfiles and Helm content. Chart-subdirectory paths
-are respected, ignore IDs are case-insensitive, and `.trivyignore` resolves
-check aliases. An ignore-marker expression only applies when its value is both
-known and non-null.
+Upgrade to Trivy v0.76.2 and redeploy the official container image. It uses
+Alpine 3.24.3 with fixes for `musl` and `musl-utils` and includes fixed `libcurl`
+and `brotli-libs` from the Alpine `v3.24` repository.
 
-### Preserve Rego diagnostics
-
-Embedders can inject a Rego scanner. Policies can consume raw Terraform data,
-ignore findings by type, and use a configurable error limit. Diagnostic
-snippets include map keys, and check metadata interprets boolean values as
-booleans.
-
-## High-value SBOM, VEX, and secret behavior
-
-### Preserve SBOM structure
-
-CycloneDX updates retain the source SBOM's structure, including applications,
-OS packages, dependency graphs, file components, hashes, licenses, and build
-metadata. SPDX handling tolerates documents without a root component and uses
-`NOASSERTION` for non-library package license assertions.
-
-### Discover VEX from supported locations
-
-VEX can be referenced by CycloneDX, stored within the scanned repository, or
-published as an OCI artifact through generic in-toto referrers. Apply
-repository-specific TLS settings, reject non-local repository names where
-required, and do not suppress vulnerabilities merely because a package graph
-loops.
-
-### Keep secret scanning transport-safe
-
-Client/server analysis performs secret inspection. Secret inputs are validated
-as UTF-8 before protobuf transport, multiline locations use corrected line
-numbers, and configured skip folders, files, and extensions are honored. The
-scanner excludes its own configuration file and supports newer cloud, Maven,
-OpenAI API-key, and GitHub App token patterns.
+Official v0.76.1 binaries use Go 1.27.3 with the certificate distrust mitigation
+for CVE-2026-111943; official images include an updated Alpine CA trust store
+rejecting affected chains. For source builds, use Go 1.27.3 or later and an
+up-to-date runtime CA trust store. The runtime reference has the security
+advisories, dependency fixes, and release signature bundle filenames.

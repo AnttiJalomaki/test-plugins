@@ -1,10 +1,10 @@
 # SDK and API access
 
-## Typed 2026-04 preview clients
+## Versioned preview SDKs
 
-The typed 2026-04 TypeScript and Python clients are prereleases.
-
-For TypeScript:
+The `2026-04` SDKs require an explicit prerelease install. The clients default
+to production. Set `environment` to `"sandbox"` and use a token issued in the
+sandbox, which has its own users, organizations, and data.
 
 ```sh
 npm install @polar-sh/sdk@next
@@ -17,49 +17,70 @@ const polar = createPolar({
   accessToken: process.env.POLAR_ACCESS_TOKEN!,
   environment: "sandbox",
 });
+const state = await polar.customers.getStateExternal("customer_external_id");
 ```
-
-For Python:
 
 ```sh
 pip install --pre polar-sdk
+# With uv: uv add polar-sdk --prerelease allow
 ```
 
 ```python
+import os
+
 from polar.v2026_04 import Polar
+
+polar = Polar(os.environ["POLAR_ACCESS_TOKEN"], environment="sandbox")
+state = polar.customers.get_state_external("customer_external_id")
 ```
 
-Both clients use production unless configured with `environment: "sandbox"`
-or `environment="sandbox"`. Sandbox data and credentials are isolated from
-production.
+## Customer Portal API authentication
 
-## Core API authentication
+Keep the organization access token on the server and use it to create a
+Customer Session through `POST /v1/customer-sessions/`. Send the returned
+customer access token as a bearer token to access the signed-in customer's
+own data.
 
-Authenticate backend Core API calls with an Organization Access Token. Use
-`https://api.polar.sh/v1` for production or the sandbox base URL for sandbox
-requests.
+```sh
+curl https://api.polar.sh/v1/customer-portal/orders/ \
+  -H "Authorization: Bearer $POLAR_CUSTOMER_TOKEN"
+```
 
-## Customer Portal authentication
+## List pagination
 
-Customer-facing code must create a Customer Access Token through
-`/v1/customer-sessions/` and use the restricted `/v1/customer-portal/` API.
-The token is scoped to its customer and cannot perform organization-level
-operations, including creating products or issuing refunds.
+List endpoints use one-based `page` and a `limit` that defaults to 10 and caps
+at 100. Read records from `items` and advance through `pagination.max_page`.
+The `pagination.total_count` field counts all matches for the query.
 
-## Pagination
+```sh
+curl 'https://api.polar.sh/v1/products/?page=1&limit=100' \
+  -H "Authorization: Bearer $POLAR_OAT"
+```
 
-List endpoints use one-based `page` and `limit` parameters. Both have defaults:
-`page` defaults to 1 and `limit` defaults to 10. The maximum `limit` is 100.
+## Request quotas
 
-List responses expose:
+Production allows 500 requests/minute and sandbox allows 100 requests/minute
+per organization, customer, or OAuth2 client. Unauthenticated license-key
+validation, activation, and deactivation are limited to 3 requests/second
+in both environments. On HTTP 429, use `Retry-After` to time the retry.
 
-- `pagination.total_count`
-- `pagination.max_page`
+## OAuth2 default scope and trusted clients
 
-## Rate limits
+An authorization request that omits `scope` uses the client's default scope.
+First-party clients automatically save grants, and trusted apps skip the
+authorization prompt.
 
-Production permits 500 requests per minute and sandbox permits 100 requests
-per minute, per organization, customer, or OAuth2 client.
+## Chat plugin and MCP server
 
-Unauthenticated license validation, activation, and deactivation permit three
-requests per second. A 429 response includes `Retry-After`.
+Use the official ChatGPT plugin or connect the MCP server through an
+MCP-capable client such as Cursor or OpenCode. The integration supports
+account setup, pricing, meters, credits, and customer support.
+(2026-11-polar-release-notes)
+
+[MCP integration](https://polar.sh/docs/integrate/mcp)
+
+## Agent account signup and handoff
+
+An agent can create an account and obtain API access before you sign up.
+Use the claim code from the agent to take over the account, after which the
+agent can continue working on your behalf. (2026-11-polar-release-notes)

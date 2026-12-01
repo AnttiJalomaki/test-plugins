@@ -1,210 +1,396 @@
 # Routing, middleware, and services
 
-## Compose multi-layer routers
+## Rule migration and host matching
 
-Routers can form a `parentRefs` hierarchy (3.6.0). A parent applies shared
-middleware or TLS and can enrich the request before a child evaluates its rule.
-Root routers attach to entry points without selecting a service, intermediate
-routers may have children, and leaf routers select services. A request cannot
-reach a child without traversing its parent.
+### Rule-syntax deprecations
+
+*Attribution: 3.4.0.*
+
+The static `core.defaultRuleSyntax` option and per-router `ruleSyntax` option are deprecated. Migrate router rules to v3 syntax before removing these settings. [3.3 to 3.4 migration guide](https://doc.traefik.io/traefik/master/migration/v3/#v33-to-v34)
+
+### Wildcard host rules
+
+*Attribution: 3.7.0.*
+
+The v3 `Host` and `HostSNI` matchers accept wildcard hosts, for example `` Host(`*.example.com`) `` for HTTP and `` HostSNI(`*.example.com`) `` for TLS TCP routing. [Wildcard matchers](https://github.com/traefik/traefik/pull/12884)
+
+### Double wildcard host matching
+
+*Attribution: 2026-11-traefik-traefik-release-notes.*
+
+Use `**` in `Host` and `HostSNI` patterns to match across subdomain labels, such as `` Host(`**.example.com`) `` for `a.b.example.com`. [Double wildcard matchers](https://github.com/traefik/traefik/pull/13882)
+
+### HTTP Host rule validation
+
+*Attribution: 2026-11-traefik-traefik-release-notes.*
+
+From 3.7.18, Traefik validates hostname values in the HTTP `Host` matcher when building router rules. [Host matcher validation](https://github.com/traefik/traefik/pull/13571)
+
+### Provider routing precedence
+
+*Attribution: 3.7.0.*
+
+Configure provider precedence to resolve priority ties between routers from different providers. [Precedence configuration](https://github.com/traefik/traefik/pull/12895)
+
+## Request acceptance and path normalization
+
+### HTTP CONNECT rejection and earlier tunnel behavior
+
+*Attribution: 3.7.9; 2.11.53; 3.6.24; 2026-10-traefik-traefik-release-notes.*
+
+Traefik 2.11.59 and 3.7.15 reject `CONNECT` before router matching, regardless of HTTP version. Existing Traefik routes can no longer proxy `CONNECT` tunnels on those release lines.
+
+For the earlier behavior documented in 3.7.9, use the standard HTTP proxy for `CONNECT` requests because FastProxy rejects them. The proxy sends the payload only after the backend accepts the tunnel, and ForwardAuth discards `CONNECT` request bodies. This behavior also applies on the v3.6 line starting with 3.6.24; review the v3.6 migration guide if you proxy `CONNECT` traffic. Starting in 2.11.53, the v2.11 proxy likewise forwards HTTP `CONNECT` payloads only after the backend accepts the tunnel.
+
+[Migration guide](https://doc.traefik.io/traefik/v3.7/migrate/v3/#v379) · [Tunnel handling](https://github.com/traefik/traefik/pull/13542) · [ForwardAuth and FastProxy](https://github.com/traefik/traefik/pull/13543) · [Migration guide](https://doc.traefik.io/traefik/v2.11/migration/v2/#v21153) · [Migration guide](https://doc.traefik.io/traefik/v3.6/migrate/v3/#v3624) · [Request rejection](https://github.com/traefik/traefik/pull/14031) · [Router handling](https://github.com/traefik/traefik/pull/14050) · [v2.11 migration](https://doc.traefik.io/traefik/v2.11/migration/v2/#v21159) · [v3.7 migration](https://doc.traefik.io/traefik/v3.7/migrate/v3/#v3715)
+
+### Opaque HTTP request targets and h2c upgrade headers
+
+*Attribution: 2.11.57; releases.*
+
+In 2.11.57 and 3.7.13, the server rejects HTTP requests with opaque request targets. The proxy strips client h2c upgrade headers before forwarding requests to the backend.
+
+[Request target validation](https://github.com/traefik/traefik/pull/13796) · [Header forwarding change](https://github.com/traefik/traefik/pull/13797)
+
+### Request trailers
+
+*Attribution: 3.7.13.*
+
+The proxy now drops HTTP request trailer values when forwarding requests to backends. [Trailer forwarding change](https://github.com/traefik/traefik/pull/13822)
+
+### Encoded path characters
+
+*Attribution: 3.7.0.*
+
+Attach the `encodedCharacters` middleware to a router to enforce its own encoded-character policy. Opt in to entry point checks under `entryPoints.<name>.http.encodedCharacters`. [Router middleware](https://github.com/traefik/traefik/pull/12555) · [Entry point behavior](https://github.com/traefik/traefik/pull/12540)
+
+### Rewritten path sanitization
+
+*Attribution: 3.7.0.*
+
+StripPrefix sanitizes the URL after removing the prefix. In 3.7.7, ReplacePathRegex also sanitizes the resulting path. [StripPrefix](https://github.com/traefik/traefik/pull/12990) · [ReplacePathRegex](https://github.com/traefik/traefik/pull/13466)
+
+### Request path normalization with parameters
+
+*Attribution: 2026-11-traefik-traefik-release-notes.*
+
+In 2.11.62, 3.7.18, and 3.8.0, path normalization resolves dot segments and empty segments even when the path contains parameters. Check the migration guide for routes or backends that depend on the original path. [Path normalization](https://github.com/traefik/traefik/pull/14188) · [v2.11 migration](https://doc.traefik.io/traefik/v2.11/migration/v2/#v21162) · [v3.7 migration](https://doc.traefik.io/traefik/v3.7/migrate/v3/#v3718)
+
+### StripPrefix normalization checks
+
+*Attribution: 2026-11-traefik-traefik-release-notes.*
+
+`StripPrefix` and `StripPrefixRegex` reject requests whose path changes when normalized after prefix removal. [Prefix normalization checks](https://github.com/traefik/traefik/pull/13215)
+
+## Entry point limits and forwarded headers
+
+### Entry point request-header limit
+
+*Attribution: 3.2.0.*
+
+Set `entryPoints.<name>.http.maxHeaderBytes` to cap request headers in bytes for an entry point, for example `--entrypoints.web.http.maxheaderbytes=32768`.
+
+### Request header value limits
+
+*Attribution: 2026-10-traefik-traefik-release-notes.*
+
+Traefik 2.11.61 and 3.7.17 add an entry point setting that limits the number of request header values independently of the existing byte limit. [Entry point option](https://github.com/traefik/traefik/pull/14111) · [v2.11 migration](https://doc.traefik.io/traefik/v2.11/migration/v2/#v21161) · [v3.7 migration](https://doc.traefik.io/traefik/v3.7/migrate/v3/#v3717)
+
+### Request header aliases and global default
+
+*Attribution: 2.11.56; releases; 2026-10-traefik-traefik-release-notes.*
+
+In 2.11.56 and, on the v3.7 line, starting in 3.7.12, an option lets you configure how each entry point handles aliasing request header names. In 3.7.17, a global `aliasHeadersStrategy` default can supply the strategy for entry points that omit their own.
+
+[Entry point option](https://github.com/traefik/traefik/pull/13720) · [Global default](https://github.com/traefik/traefik/pull/13919)
+
+### HTTP/3 timeouts and request header limit
+
+*Attribution: 2.11.56; releases.*
+
+In 2.11.56 and 3.7.12, the entry point's read timeout, idle timeout, and maximum request header size apply to HTTP/3 connections.
+
+[HTTP/3 limits](https://github.com/traefik/traefik/pull/13717)
+
+### HTTP/2 HPACK table sizes
+
+*Attribution: 3.6.0.*
+
+HTTP/2 exposes options to configure HPACK header compression table sizes. [HPACK configuration](https://github.com/traefik/traefik/pull/12050)
+
+### Per-router responding timeouts
+
+*Attribution: 2026-11-traefik-traefik-release-notes.*
+
+Version 3.8 can apply distinct responding timeouts to routers sharing the same entry point. The change includes support for Docker, Kubernetes Ingress, Kubernetes CRD, and Gateway API configurations. [Per-router timeouts](https://github.com/traefik/traefik/pull/13537)
+
+### Underscore-bearing request headers
+
+*Attribution: 3.7.0.*
+
+Version 3.7.0 strips untrusted `X` headers with underscores. Version 3.7.6 adds an option to remove request headers with underscores more broadly. [Untrusted headers](https://github.com/traefik/traefik/pull/12961) · [3.7.6 migration guide](https://doc.traefik.io/traefik/v3.7/migrate/v3/#v376)
+
+### X-Forwarded-For appending
+
+*Attribution: 3.7.0.*
+
+A global option can disable appending to `X-Forwarded-For`, which lets deployments preserve the forwarding chain supplied by an upstream proxy. [Forwarding configuration](https://github.com/traefik/traefik/pull/12374)
+
+### Forwarded scheme headers
+
+*Attribution: 2026-11-traefik-traefik-release-notes.*
+
+The forwarded-headers middleware can optionally set `X-Forwarded-Scheme` and `X-Scheme` for upstreams that use those names. [Forwarded scheme headers](https://github.com/traefik/traefik/pull/12914)
+
+## Multi-layer routing and service composition
+
+### Multi-layer HTTP routing
+
+*Attribution: 3.6.0.*
+
+Attach the root router to an entry point and use `parentRefs` on child routers. Requests reach a child through its parent, so the child's rule can match a header added by the parent's middleware before forwarding to its service. [Multi-layer routing](https://github.com/traefik/traefik/pull/12130)
 
 ```yaml
 http:
   routers:
-    api-parent:
-      rule: "Host(`api.example.com`) && PathPrefix(`/`)"
-      middlewares:
-        - auth-with-tier
-      entryPoints:
-        - websecure
+    api:
+      entryPoints: [websecure]
+      rule: 'Host(`api.example.com`)'
       tls: {}
-    api-enterprise:
-      rule: "HeaderRegexp(`X-Customer-Tier`, `(enterprise|business)`)"
-      service: stable-backend
-      parentRefs:
-        - api-parent
+      middlewares: [identify-tier]
+    premium-api:
+      parentRefs: [api]
+      rule: 'Header(`X-Customer-Tier`, `premium`)'
+      service: premium
+  middlewares:
+    identify-tier:
+      forwardAuth:
+        address: http://auth-service:8080/validate
+        authResponseHeaders: [X-Customer-Tier]
+  services:
+    premium:
+      loadBalancer:
+        servers:
+          - url: http://premium-api:8080
 ```
 
-`Host` and `HostSNI` accept wildcard names such as `*.example.com`, and provider
-routing precedence is configurable when provider-produced routes compete
-(3.7.0).
+### Service-level middlewares
 
-The `defaultRuleSyntax` and `ruleSyntax` options are deprecated (3.4.0). Remove
-them instead of extending reliance on syntax-selection behavior.
+*Attribution: 3.7.0.*
 
-## Apply service-level middleware
-
-HTTP services can carry middleware that applies to every router selecting the
-service; this also enables Gateway API filters on HTTP backends (3.7.0).
+Set `middlewares` next to `loadBalancer` on an HTTP service to apply the chain whenever a router uses that service. Gateway API HTTP backends can also carry filters on `backendRefs`. [Service configuration](https://doc.traefik.io/traefik/reference/routing-configuration/http/load-balancing/service/#services-middlewares)
 
 ```yaml
 http:
   services:
-    api:
+    reports:
+      middlewares: [compress-reports]
       loadBalancer:
         servers:
-          - url: "http://api-backend:8080"
-      middlewares:
-        - rate-limit
-        - auth
+          - url: http://reports.internal:8080
+  middlewares:
+    compress-reports:
+      compress: {}
 ```
 
-## Configure ForwardAuth deliberately
+### Optional mirrored request bodies
 
-ForwardAuth can log the authenticated identity through `LogUserHeader`
-(3.2.0). It can preserve the authorization server's `Location` response header
-and forward the incoming request body (3.3.0). It can also preserve the original
-request method for the authorization request (3.4.0).
+*Attribution: 3.2.0.*
 
-When request bodies are forwarded, configure `maxBodySize`; authentication
-middleware warns when it is absent (3.6.0). ForwardAuth later adds
-`authSignInURL` for sign-in redirects and `maxResponseBodySize` for bounding the
-authorization response. `ForwardAuth.TrustForwardHeader` is deprecated
-(3.7.0).
+Set `mirrorBody: false` under `http.services.<name>.mirroring` to send mirror requests without their bodies. The primary service still receives the body.
 
-Authentication middleware drops untrusted underscore-bearing `X-*` headers
-(3.7.0). A patch correction passes the proper `X-Forwarded-Port` value to the
-authorization service (3.6.21).
+### Backend server path preservation
 
-For CONNECT requests, bodies are discarded before ForwardAuth (since 3.7.9;
-reported in 3.7.11). Do not design authorization policy that expects a CONNECT
-payload.
+*Attribution: 3.2.0.*
 
-## Retry and fail over by status
-
-The Retry middleware can select response status codes, set a per-attempt
-timeout, and opt in to retrying non-idempotent methods (3.7.0).
+Set `preservePath: true` on a load-balancer server to retain the path from its configured backend URL when forwarding requests.
 
 ```yaml
 http:
-  middlewares:
-    smart-retry:
-      retry:
-        attempts: 3
-        initialInterval: 100ms
-        retryOn:
-          statusCodes: [502, 503, 504]
-        timeout: 2s
+  services:
+    reports:
+      loadBalancer:
+        servers:
+          - url: http://reports.internal/api
+            preservePath: true
 ```
 
-Failover services can switch on response status codes, and a
-`TraefikService` CRD can express the failover directly (3.7.0):
+## Retries, failover, and circuit breaking
+
+### Status-aware retries
+
+*Attribution: 3.7.0.*
+
+`retry.retryOn.statusCodes` selects backend responses that trigger a retry, and `retry.timeout` bounds each attempt. Retrying non-idempotent methods requires an explicit opt-in. [Retry configuration](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/retry/)
 
 ```yaml
-apiVersion: traefik.io/v1alpha1
-kind: TraefikService
-metadata:
-  name: api-failover
-spec:
-  failover:
-    service: api-primary
-    fallback: api-backup
-    healthCheck: {}
-    errors:
-      status: ["500-504"]
+retry:
+  attempts: 3
+  retryOn:
+    statusCodes: [502, 503, 504]
+  timeout: 2s
 ```
 
-## Select health checks and load balancing
+### Status-aware failover
 
-Health checks accept a separate interval while a backend is unhealthy (3.5.0).
-Services can use native TCP health checks for non-HTTP backends or passive
-health checks inferred from real traffic (3.6.0). Health-check paths must be
-path-only; absolute URLs are rejected (3.7.0).
+*Attribution: 3.7.0.*
 
-The `p2c` server strategy is available from 3.4.0. `Least Time` is supported by
-file and Kubernetes CRD services, while `HighestRandomWeight` is also available
-through Kubernetes CRDs (3.6.0). Confirm provider support before translating
-configuration between providers.
+Set `failover.errors.status: ["500-504"]` on an HTTP failover service to send a request to its fallback when the primary returns a matching status. Kubernetes can now declare a failover service under `TraefikService.spec.failover`. [Failover configuration](https://doc.traefik.io/traefik/reference/routing-configuration/http/load-balancing/service/#failover) · [Kubernetes failover](https://github.com/traefik/traefik/pull/12733)
 
-Sticky cookies accept a path (3.3.0) and a domain (3.4.0), allowing their scope
-to be narrowed or shared across the intended hosts.
+### Circuit breaker minimum requests
 
-HTTP services can preserve the configured backend server path while proxying
-(3.2.0).
+*Attribution: 2026-11-traefik-traefik-release-notes.*
 
-## Mirror request bodies intentionally
+Set a minimum request count for the circuit breaker so its expression has enough traffic to evaluate before it can trip. [Minimum request count](https://github.com/traefik/traefik/pull/13459)
 
-`mirrorBody` determines whether an HTTP mirror receives request bodies
-(3.2.0). A later correction handles empty bodies whose length is unknown
-(3.6.21). Test zero-length streaming and chunked requests when body mirroring is
-enabled.
+## Backend selection, health, and affinity
 
-## Handle compression and encoded paths
+### TCP and UDP weighted services
 
-The Compress middleware can negotiate Zstandard with clients advertising
-`zstd` (3.1.0), and its `encodings` option limits the compression formats it may
-negotiate (3.2.0).
+*Attribution: 2.11.56; releases.*
 
-Version 3.7.9 disables Zstandard specifically in the `gzhttp` wrapper
-(3.7.11). This scoped change does not imply that every Traefik compression path
-loses Zstandard; test the wrapper actually used by the deployment.
+Replace any negative weights in TCP and UDP weighted service definitions before upgrading, since 2.11.56 and 3.7.12 reject them.
 
-The `encodedCharacters` middleware provides route-level encoded-character
-policy, while related entry-point options are opt-in. Rejected requests are
-written to access logs. Prefix stripping uses the encoded prefix length and
-sanitizes the resulting URL; 3.7.7 also sanitizes paths produced by
-`ReplacePathRegex` (3.7.0).
+[Weight validation](https://github.com/traefik/traefik/pull/13749)
 
-Gateway API `URLRewrite` and `RequestRedirect` preserve encoded path segments
-in 3.7.11. Exercise encoded delimiters and non-ASCII segments end to end after
-an upgrade.
+### Power of Two Choices server balancing
 
-## Configure security-oriented middleware
+*Attribution: 3.4.0.*
 
-The Headers middleware can emit `Content-Security-Policy-Report-Only` so a CSP
-can be evaluated without enforcement (3.1.0).
+Set `http.services.<name>.loadBalancer.strategy: p2c` to use Power of Two Choices for backend server selection.
 
-`ipStrategy` accepts an IPv6 subnet setting for subnet-normalized client-IP
-decisions (3.2.0). IPAllowList later gains `rejectStatusCode`, allowing a chosen
-rejection response (3.7.11):
+### Least Time load balancing
+
+*Attribution: 3.6.0.*
+
+The file and Kubernetes CRD providers can select the Least Time strategy to favor servers with lower response times. [Least Time strategy](https://github.com/traefik/traefik/pull/12167)
+
+### Highest Random Weight load balancing
+
+*Attribution: 3.6.0.*
+
+Highest Random Weight is available as a load-balancing strategy and can be selected in Kubernetes CRDs. [Highest Random Weight in CRDs](https://github.com/traefik/traefik/pull/12061)
+
+### Health-check paths
+
+*Attribution: 3.7.0.*
+
+Use a path such as `/healthz` for an HTTP health check. An absolute URL in `healthCheck.path` is rejected. [Health-check validation](https://github.com/traefik/traefik/pull/12653)
+
+### Unhealthy backend probe interval
+
+*Attribution: 3.5.0.*
+
+Set `healthCheck.unhealthyInterval` on an HTTP load balancer to probe unhealthy servers on a separate schedule from healthy servers. [Unhealthy health-check interval](https://github.com/traefik/traefik/pull/10610)
 
 ```yaml
 http:
-  middlewares:
-    office-only:
-      ipAllowList:
-        sourceRange:
-          - 192.0.2.0/24
-        rejectStatusCode: 404
+  services:
+    reports:
+      loadBalancer:
+        servers:
+          - url: http://reports.internal
+        healthCheck:
+          path: /healthz
+          interval: 30s
+          unhealthyInterval: 5s
 ```
 
-The Errors middleware can rewrite status codes while serving an error page
-(3.4.0). It adds `errorRequestHeaders` to select headers sent to the error
-service (3.7.0); the matching Kubernetes CRD field is restored in 3.7.11, when
-the Errors `service` option is also required.
+### TCP health checks
 
-RateLimit can use Redis for state shared across Traefik replicas (3.4.0).
-Configure Redis keyspace notifications before relying on its update events.
+*Attribution: 3.6.0.*
 
-## Control forwarded and request headers
+Configure active health checks for TCP services to detect unavailable TCP backends. [TCP health checks](https://github.com/traefik/traefik/pull/11238)
 
-A global setting can disable appending to `X-Forwarded-For`, and the server can
-remove incoming header names containing underscores (3.7.0). Apply these
-settings consistently with the trusted-proxy boundary.
+### Passive health checks
 
-The maximum incoming request-header size is configurable (3.2.0). Choose a
-limit that accommodates expected cookies and authentication headers without
-accepting unbounded header memory use.
+*Attribution: 3.6.0.*
 
-## Handle WebSocket and CONNECT traffic
+Passive health checks determine backend health from live request outcomes. [Passive health checks](https://github.com/traefik/traefik/pull/11351)
 
-The 3.3.0 release has a WebSocket-upgrade issue. Deployments that require
-WebSockets must disable HTTP/2 extended CONNECT:
+### Sticky cookie path
 
-```sh
-GODEBUG=http2xconnect=0 traefik
+*Attribution: 3.3.0.*
+
+Set `http.services.<name>.loadBalancer.sticky.cookie.path: /reports` to scope the affinity cookie to requests under `/reports`.
+
+### Sticky-cookie domain
+
+*Attribution: 3.4.0.*
+
+Set `http.services.<name>.loadBalancer.sticky.cookie.domain: example.com` to let the browser send the affinity cookie to subdomains of `example.com`.
+
+## Error pages and response status
+
+### Errors middleware requires a service
+
+*Attribution: 3.7.11-update-2.*
+
+Set `errors.service` to the service that serves the error pages. The field is required. [Errors middleware documentation update](https://github.com/traefik/traefik/pull/13684)
+
+### Error-page status rewriting
+
+*Attribution: 3.4.0.*
+
+Use `errors.statusRewrites` to change the response status while serving a custom error page. This middleware serves an error page for an upstream 502 and returns 503 to the client.
+
+```yaml
+errors:
+  status: ["502"]
+  statusRewrites:
+    "502": 503
+  service: error-pages
+  query: /unavailable.html
 ```
 
-Patched 3.7 behavior supports WebSocket upgrades with `h2c` backends (3.7.0).
+### Errors middleware request headers
 
-From 3.7.9, CONNECT payloads are held until the backend accepts the tunnel,
-CONNECT requests are not returned to the connection pool, and FastProxy rejects
-CONNECT (3.7.11). Use the regular proxy path for CONNECT tunnels.
+*Attribution: 3.7.0.*
 
-## Account for HTTP behavior corrections
+Set `errors.errorRequestHeaders: [Accept-Language]` to select the original request headers sent to the error-page service. [Error-page request headers](https://github.com/traefik/traefik/pull/13034)
 
-CORS no longer emits a default zero max-age and no longer combines credentialed
-requests with a wildcard origin (3.7.0 patch line). Gateway header modifiers can
-change `Host`, and redirects retain the incoming scheme when none is configured
-while emitting the requested redirect status. Add regression tests for these
-details when middleware or Gateway filters participate in routing.
+### Errors middleware URL placeholder
+
+*Attribution: 3.7.13.*
+
+The `{url}` placeholder in the Errors middleware's `query` now expands with the correct URL scheme. [URL scheme handling](https://github.com/traefik/traefik/pull/13320)
+
+## Compression, buffering, rate limiting, and inspection
+
+### Zstandard response compression
+
+*Attribution: 3.1.0.*
+
+The Compress middleware can serve eligible responses with `Content-Encoding: zstd` when the client advertises `zstd` in `Accept-Encoding`.
+
+### Compression encoding selection
+
+*Attribution: 3.2.0.*
+
+Set `compress.encodings` to the encodings the middleware may use, in server preference order. For example, `encodings: [gzip]` limits the middleware to gzip.
+
+### Zstandard in the gzhttp wrapper
+
+*Attribution: 3.7.9; 3.6.24.*
+
+In 3.7.9 and, on the v3.6 line, starting with 3.6.24, the `gzhttp` wrapper no longer supports Zstandard (`zstd`).
+
+[Wrapper change](https://github.com/traefik/traefik/pull/13533)
+
+### Independent request and response buffering
+
+*Attribution: 2026-11-traefik-traefik-release-notes.*
+
+Set `buffering: {disableResponseBuffer: true}` on a middleware to keep buffering requests while streaming responses. Use `disableRequestBuffer: true` to turn off request buffering independently. [Buffering switches](https://github.com/traefik/traefik/pull/13029)
+
+### Redis-backed rate limiting
+
+*Attribution: 3.4.0.*
+
+Set `rateLimit.redis.endpoints: ["redis.internal:6379"]` on a RateLimit middleware to share rate-limit state across proxy instances using Redis.
+
+### Tap middleware
+
+*Attribution: 2026-11-traefik-traefik-release-notes.*
+
+Version 3.8 adds a `tap` middleware for inspecting traffic on selected HTTP routes. [Tap middleware](https://github.com/traefik/traefik/pull/13962)

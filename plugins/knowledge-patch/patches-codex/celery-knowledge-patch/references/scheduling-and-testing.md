@@ -1,37 +1,39 @@
 # Scheduling and Testing
 
-## Named months in crontab schedules
+## Beat schedules and timezone handling
 
-`celery.schedules.crontab` accepts month names (`5.5.0`):
+### Crontab strings and month names (5.5.0)
 
-```python
-from celery.schedules import crontab
-
-january_mornings = crontab(month_of_year="jan", hour=9, minute=0)
-```
-
-This permits readable month configuration without first translating it to a
-number.
-
-## Parsing five-field crontab expressions
-
-Use `crontab.from_string()` to parse a standard five-field crontab expression
-(`5.5.0`):
+`crontab.from_string()` accepts a five-field cron expression, and `month_of_year` accepts month names.
 
 ```python
 from celery.schedules import crontab
 
-daily_mornings = crontab.from_string("0 9 * * *")
+daily_at_nine = crontab.from_string("0 9 * * *")
+january_at_nine = crontab(minute=0, hour=9, month_of_year="jan")
 ```
 
-Validate user-controlled strings at the configuration boundary so malformed
-schedules fail before the scheduler starts.
+### Astronomical dusk schedules (5.6-7)
 
-## Custom test-worker hostnames
+Celery Beat now computes `dusk_astronomical` using a solar elevation of −18°, correcting when entries using this event become due.
 
-Workers started through `celery.contrib.pytest` or
-`celery.contrib.testing.worker` accept a custom hostname (`5.5.0`). With the
-pytest fixture integration:
+### Local timezone resolution (5.6.0b2)
+
+> **Prerelease (`5.6.0b2`):** This guidance may change before stable release.
+
+When Celery needs the system's local timezone, it tries `tzlocal.get_localzone()` first and falls back to `LocalTimezone` if the lookup fails.
+
+### Beat startup with a saved schedule (5.6-3)
+
+> **Prerelease (`5.6-3`):** This guidance may change before stable release.
+
+Celery Beat's persistent scheduler handles `UnpicklingError` from saved schedule data during initialization.
+
+## Test worker setup
+
+### Custom test worker hostnames (5.5.0)
+
+Pass a `hostname` to `celery.contrib.testing.worker.start_worker()` or supply it through the `celery_worker_parameters` fixture for `celery.contrib.pytest`.
 
 ```python
 import pytest
@@ -41,6 +43,24 @@ def celery_worker_parameters():
     return {"hostname": "test-worker@localhost"}
 ```
 
-Use distinct hostnames when assertions, routing, events, or logs need to
-identify a particular test worker.
+## CLI integration and remote commands
 
+### Celery instances at the Click entry point (5.5.0)
+
+Programmatic callers of the Click CLI can pass a constructed `Celery` instance as the application.
+
+### Custom remote control commands in the CLI (changelog)
+
+Celery 5.4 exposes registered custom remote commands through `celery inspect` or `celery control`, according to how the command was registered.
+
+### Preload options for shell and purge (changelog)
+
+Celery 5.3.4 adds support for application-defined CLI preload options on the `shell` and `purge` subcommands.
+
+### JSON output from inspect (changelog)
+
+Celery 5.2 makes `celery inspect --json` emit valid JSON without requiring `--quiet`.
+
+```sh
+celery -A proj inspect --json ping
+```

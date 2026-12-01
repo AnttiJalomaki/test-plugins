@@ -1,141 +1,179 @@
 # Language and compiler
 
-## Comprehensions
+Attribution: **September notes** refers to `2026-09-erlang-otp-release-notes`.
 
-### Strict generators (since 28.0)
+Attribution: **October notes** refers to `2026-10-erlang-otp-release-notes`.
 
-Strict generators fail on a pattern mismatch instead of silently skipping the input. Use `<:-` for list and map generators and `<:=` for binary generators; the older operators remain relaxed.
+## Compiler warnings and diagnostics
 
-```erlang
-[X || {ok, X} <:- [{ok, 1}, error, {ok, 3}]].
-%% ** exception error: no match of right hand side value error
-```
+### Bare catch warnings (28; 29.0)
 
-### Zip generators (since 28.0)
+In OTP 28, the warning is opt-in. Enable `warn_deprecated_catch` in project compiler options or with `-compile(warn_deprecated_catch).` to flag `catch Expr`. Suppress a project-wide warning in an individual module with `-compile(nowarn_deprecated_catch).`
 
-Join any number of list, binary, or map generators with `&&` to consume them in parallel. Zipped generators can be mixed with ordinary generators and filters and do not produce a Cartesian product.
+In OTP 29.0, the compiler warns by default on `catch Expr`.
 
-```erlang
-[{X, Y} || X <- [1, 2] && Y <- [a, b]].
-%% [{1,a},{2,b}]
-```
+### Opt-in warning for eager Boolean operators (29.0)
 
-### Map-comprehension abstract forms (since 28.2)
+Compile with `warn_obsolete_bool_op` to flag uses of `and` and `or`.
 
-Syntax Tools 4.0.2 annotates map comprehensions and map generators. Abstract-form consumers must handle them explicitly rather than assuming all comprehension and generator nodes are list or binary forms.
+### Warning for variables bound in subexpressions (29.0)
 
-### Assignment qualifiers (since 29.0)
+The compiler warns when a variable bound inside a subexpression is used later, such as when a variable bound in a function argument is referenced in a `case` branch. Move the binding to its own expression or suppress the warning with `nowarn_export_var_subexpr`.
 
-A match used as a comprehension qualifier is a compile error by default. Enable the experimental `compr_assign` feature with `-feature(compr_assign, enable).` or `erl -enable-feature compr_assign`; `P = E` then behaves as the strict generator `P <-:- [E]`.
+### Warning for patterns that unify constructors (29.0)
 
-```erlang
--feature(compr_assign, enable).
-hashes(Items) ->
-    [H || Item <- Items, H = erlang:phash2(Item), H rem 10 =:= 0].
-```
+The compiler warns on patterns such as `m({a, B} = {X, Y})`. Move the aliases into the fields as `m({a = X, B = Y})` or use `nowarn_match_alias_pats` to suppress the warning.
 
-### Multi-valued comprehensions (since 29.0)
+### Unsafe function diagnostics (29.0)
 
-A comprehension may emit multiple comma-separated values per iteration.
+The `-unsafe` attribute marks functions as unsafe, and the compiler warns by default about calls to OTP functions classified as always unsafe. Enable `warn_possibly_unsafe_function` to also flag calls that are safe only under certain conditions, such as `list_to_atom/1`.
 
-```erlang
-[I, -I || I <- lists:seq(1, 3)].
-%% [1,-1,2,-2,3,-3]
-```
+### Tuple-record usage diagnostics (29.0.6)
 
-## Syntax, literals, and types
+`record_info/2` now counts as use of a tuple record for unused-record warnings.
 
-### Shell-local fun syntax (since 28.0)
+## Comprehension generators and results
 
-The shell accepts normal `fun Name/Arity` syntax for auto-imported BIFs and shell-local functions.
+### Strict binary and map generators (28)
+
+Strict generators raise a match error when an element fails to match the generator pattern. Use `<:=` for binary generators and `<:-` for map and list generators.
 
 ```erlang
-F = fun is_atom/1,
-true = F(example).
+1> [X || <<1:1, X:7>> <:= <<129, 130>>].
+[1,2]
 ```
 
-### Based floating-point literals (since 28.0)
+### Zipping different generator types (28)
 
-Floats can use bases other than ten, with an optional based exponent introduced by a second `#`. This can preserve an exact non-decimal or bit-level form.
+A chain of `&&` can zip any number of list, binary, and map generators in lockstep. Each generator must produce the same number of elements, and a comma can follow the group to add a filter or another generator.
 
 ```erlang
-2#0.011.      %% 0.375
-16#0.011#e5. %% 4352.0
-2#0.10101#e8.
+1> [{X, Y} || X <- [1, 2] && <<Y>> <= <<3, 4>>, X > 1].
+[{2,4}]
 ```
 
-### Nominal types (since 28.0)
+### Multi-valued comprehensions (29.0)
 
-Dialyzer supports `-nominal` types whose structurally identical representations remain distinct in function inputs and outputs.
+A list comprehension can emit multiple values per iteration by separating its result expressions with commas before `||`.
+
+```erlang
+[I, -I || I <- [1, 2, 3]]. % [1,-1,2,-2,3,-3]
+```
+
+## Experimental comprehension assignments
+
+### Experimental assignment in comprehensions (29.0)
+
+The compiler rejects `Pattern = Expr` qualifiers by default, so enable `-feature(compr_assign, enable).` in a module or start the shell with `erl -enable-feature compr_assign`. With the feature enabled, the qualifier binds values for subsequent qualifiers and the result, raising a match error on mismatch.
+
+```erlang
+[N || X <- [1, 2, 3], N = X * X, N > 4]. % [9]
+```
+
+### Variable shadowing in comprehension assignments (29)
+
+With `compr_assign` enabled, `Pattern = Expr` has the scoping of a strict singleton generator. The pattern can shadow an outer variable, and the expression can read its outer value.
+
+```erlang
+1> N = 10.
+10
+2> [N || Step <- [1, 2], N = N + Step].
+[11,12]
+```
+
+## Experimental native records
+
+### Experimental native records (29.0)
+
+Declare a native record with `-record #name{...}.` and use the usual record syntax to construct, update, and access it. In another module, `#geom:point{}` can match a private record by name, and `-export_record([point]).` in `geom` allows other modules to construct it and match its fields.
+
+```erlang
+-module(geom).
+-export([new/2]).
+-export_record([point]).
+-record #point{x = 0, y = 0}.
+
+new(X, Y) -> #point{x = X, y = Y}.
+```
+
+### Private native record diagnostics (29)
+
+The shell prints native record values with their defining module, as in `#geom:vec{x = 1.0, y = 2.0}`. Constructing a private native record from another module raises `{badrecord, {Module, Name}}` at runtime, and a pattern that names its fields fails to match.
+
+### Minimum patch level for native records (29.0.1)
+
+Use OTP 29.0.1 or later for deployments using experimental native records. Earlier OTP 29.0 builds could crash when compiling some native-record programs, and comparing two native records could give an incorrect result or crash the runtime.
+
+### Full OTP upgrade for experimental native records (29.0.2)
+
+Upgrade the full OTP installation to pick up the native-record fixes together. They cover Dialyzer analysis, formatting with `io_lib:bformat/2`, and anonymous native-record updates that contain tuple-record operations.
+
+### Native records in exception handling (October notes)
+
+OTP 29.1.2 includes native-record fixes for `try...catch` in both `compiler-10.0.7` and `erts-17.1.1`. Apply both components to pick up the fixes when patching applications individually.
+
+### Duplicate fields in external native records (September notes)
+
+In OTP 29.1, `binary_to_term/1` rejects external native records with duplicate fields.
+
+## Nominal types and structural specifications
+
+### Nominal types and structural specifications (28)
+
+Dialyzer distinguishes separate `-nominal` declarations with identical representations. A nominal type can also satisfy a compatible non-opaque structural specification, such as `integer()` for a nominal type declared over `integer()`.
 
 ```erlang
 -nominal meter() :: integer().
 -nominal foot() :: integer().
+
+-spec to_meter(integer()) -> meter().
+to_meter(X) -> X.
+
+-spec as_integer() -> integer().
+as_integer() -> to_meter(24).
+
+-spec as_feet() -> foot().
+as_feet() -> to_meter(24). % Dialyzer reports incompatible return types.
 ```
 
-`meter()` and `foot()` are incompatible. A nominal type remains compatible with a non-opaque, non-nominal type with the same structure, such as `integer()`.
+## Guards, function application, and numeric expressions
 
-### Left-associative application (since 29.0)
+### Integer range guard (29.0)
 
-Function application is left associative: `f(X)(Y)` is accepted as `(f(X))(Y)`.
-
-### Bounded integer guard (since 29.0)
-
-`is_integer(Term, LowerBound, UpperBound)` returns `true` only when all three arguments are integers and `LowerBound =< Term =< UpperBound`. It avoids range guards that accidentally accept floats.
+`is_integer(Term, Lower, Upper)` returns `true` when all three arguments are integers and `Term` is within the inclusive bounds. It returns `false` otherwise.
 
 ```erlang
-is_digit(C) -> is_integer(C, $0, $9).
+is_digit(C) when is_integer(C, $0, $9) -> true;
+is_digit(_) -> false.
 ```
 
-## Native records
+### Chained function application (29.0)
 
-### Definition and visibility (since 29.0)
-
-Experimental native records are runtime types, not tagged tuples. Declare them with `-record #name{...}.`; construction, update, match, and field syntax resemble existing records, while printed values include the defining module.
+Function application is left-associative, so `F(X)(Y)` calls the fun returned by `F(X)` with `Y`.
 
 ```erlang
--record #vec{x = 0.0, y = 0.0}.
--export_record([vec]).
-
-make_vec(X, Y) -> #vec{x = X, y = Y}.
+(fun(X) -> fun(Y) -> X + Y end end)(2)(3).
 ```
 
-Definitions are private by default. Another module may make a field-free match such as `#geom:vec{}`, but construction and field-aware matching require `-export_record([vec])` in the defining module. The feature remains experimental and can change incompatibly.
+### Exponents in based floating-point literals (28)
 
-### Compiler and runtime corrections (since 29.0.1)
+A literal of the form `Base#Whole.Fraction` can take a `#eExponent` suffix that scales it by a power of its base.
 
-This patch fixes native-record programs that could crash the compiler and comparisons that could return the wrong result or crash ERTS. It also fixes a rare compiler optimization that could invert a Boolean result. Treat this patch as the minimum for deployments using experimental native records.
+```erlang
+1> 16#0.011#e5.
+4352.0
+```
 
-### Analysis and formatting corrections (since 29.0.2)
+### Rounding large integers to floats (September notes)
 
-Further fixes cover Dialyzer analysis, `io_lib:bformat/2`, and a crash involving a tuple-record operation inside a native-record anonymous update. Update the full OTP installation rather than selectively patching one affected application.
+OTP 29.1 fixes rounding to the nearest float for large integers in `float/1` and mixed arithmetic. For example, `float(428654966685883400000)` now gives `4.286549666858834e20`.
 
-## Warnings, deprecations, and diagnostics
+## Abstract syntax and documentation
 
-### Old-style `catch` migration (since 28.0)
+### Map-comprehension annotations in Syntax Tools (28.2)
 
-Enable `warn_deprecated_catch` to locate `catch Expr` before migration. A module can suppress a project-wide setting with `-compile(nowarn_deprecated_catch).`; targeted `try ... catch` clauses reduce the chance of swallowing unrelated runtime errors.
+Syntax Tools now annotates map comprehensions and map generators. Tools that traverse OTP 28 abstract syntax can identify those constructs explicitly alongside list and binary forms.
 
-The warning is enabled by default in 29.0. Use the suppression only as a temporary migration escape hatch.
+### Documentation in compiler abstract output (29.0)
 
-### New default and opt-in warnings (since 29.0)
-
-The compiler warns by default when a variable is exported from a subexpression or a match aliases patterns that unify constructors. The corresponding escape hatches are `nowarn_export_var_subexpr` and `nowarn_match_alias_pats`.
-
-Enable `warn_obsolete_bool_op` to find eager `and` and `or` expressions that should generally use `andalso` and `orelse`, or `,` and `;` in guards.
-
-### Scheduled removals (since 29.0)
-
-Old-style guard type tests such as `integer` and `atom` are deprecated for removal in OTP 30. The `odbc` application and the `ftp` and `ct_ftp` modules have the same planned removal release.
-
-### Unsafe-function and `xref` analyses (since 29.0)
-
-Functions can carry `-unsafe` attributes. Calls to OTP functions classified as always unsafe warn by default; `warn_possibly_unsafe_function` also reports conditionally unsafe operations such as atom-creating functions.
-
-`xref:analyze/2` adds `unsafe_function_calls`, `undocumented_function_calls`, and `private_function_calls`. `xref` applies `ignore_xref` declarations as a post-analysis filter instead of relying on individual build tools to do so.
-
-## Abstract output
-
-### Documentation-preserving `.abstr` files (since 29.0)
-
-The `to_abstr` compiler option preserves source `-doc` attributes in the generated `.abstr` file. BEAM-targeting languages and abstract-form tools can retain documentation metadata instead of reconstructing it.
+The `.abstr` file emitted by the compiler's `to_abstr` option now retains source `-doc` attributes.

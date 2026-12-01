@@ -1,64 +1,205 @@
 # TUI and session controls
 
-## Turn steering and queued work
+## Setting migrations and preferences
 
-During an active turn, `Enter` injects an instruction immediately. `Tab`
-queues a prompt, slash command, or `!` shell command for the next turn. `@`
-opens fuzzy workspace-file search. `!command` runs locally under the active
-sandbox and approval policy.
+### Removed follow-up suggestions
 
-## Prompt history and external editing
+CLI 0.159.0 removed automatic follow-up prompt suggestions and the `tui.prompt_suggestions` setting.
 
-With an empty composer, press `Esc` twice to select the previous user message;
-press it again to walk farther backward. Submitting an edited prior message
-forks the conversation from that point.
+### Paste-burst setting migration (0.153.0)
 
-`Ctrl+G` opens the editor configured by `VISUAL`, falling back to `EDITOR`.
+Move `disable_paste_burst` under `[tui]` in `config.toml`. The top-level key is still read as a fallback.
 
-## Themes
+```toml
+[tui]
+disable_paste_burst = true
+```
 
-`/theme` previews themes and saves the chosen theme as `tui.theme` in
-`~/.codex/config.toml`. Custom `.tmTheme` files placed in
-`$CODEX_HOME/themes` appear in the picker.
+### Automatic recaps (0.153.0)
 
-## Fast mode and planning
+Disable automatic recaps in `config.toml` while keeping manual `/recap` available.
 
-`/fast on`, `/fast off`, and `/fast status` control Fast mode for the current
-supported thread and may persist the choice.
+```toml
+[tui]
+auto_recap = false
+```
 
-`/plan [PROMPT]` enters plan mode with optional pasted text or images. It is
-unavailable while a task is running.
+### Searchable terminal settings
 
-## Conversation reset, copy, and branching
+Open `/config` to find preferences across categories, apply supported changes immediately, and see which ones require a restart.
 
-- `/clear` clears the terminal and starts a new conversation.
-- `/new` starts a new conversation without clearing the view.
-- `Ctrl+L` clears only the display.
-- `/copy` or `Ctrl+O` copies the latest completed output, even if a later turn
-  is still running.
-- `/fork` clones the current transcript under a new thread ID.
-- `codex fork` selects a saved session to clone.
+### Terminal themes
 
-## Status line and terminal title
+Use `/theme` to preview themes and save a selection to `tui.theme` in `~/.codex/config.toml`. Place custom `.tmTheme` files in `$CODEX_HOME/themes` to make them available in the picker.
 
-`/statusline` interactively selects and reorders footer fields and stores them
-in `tui.status_line`. `/title` does the same for window or tab title fields and
-stores them in `tui.terminal_title`.
+### Personality command (codex-app)
 
-Available fields cover model and context or limits, repository state, session
-identity, task progress, and version.
+Use `/personality` in the app, CLI, or IDE extension to choose a terse, pragmatic style or a more conversational style. The setting changes tone while preserving agent capabilities.
 
-## Background terminal controls
+### Footer, title, and MCP status lines
 
-When `unified_exec` is enabled, `/ps` lists each background command, its
-status, and up to three recent non-empty output lines. `/stop` stops every
-background terminal for the current session; `/clean` remains an alias.
+Use `/statusline` and `/title` to toggle and reorder items in the footer and terminal title. The pickers update the display immediately and persist the selections to `tui.status_line` and `tui.terminal_title`, respectively.
 
-## Explicit subagents and navigation
+Run `codex features enable tui_extensions_statusline` to enable authoring and selecting custom MCP status lines through `/statusline`.
 
-Subagents spawn only when explicitly requested. Configure roles beneath
-`[agents]` in `config.toml`. Every subagent performs separate model and tool
-work, so parallel workflows consume additional tokens.
+### Terminal notifications with OSC 777
 
-`/agent` opens the thread picker and switches the active view, allowing a
-spawned agent's work to be inspected or continued.
+Set `tui.notification_method = "osc777"` in `config.toml` for terminal notifications.
+
+## Session modes, tasks, and side conversations
+
+### Inline session controls
+
+Pass arguments to `/model` to set the model, reasoning effort, or speed, and to `/permissions` to select a permission profile. Changing reasoning effort during a conversation is enabled by default for supported models.
+
+### Permission mode shortcuts
+
+The TUI supports configurable keyboard shortcuts for cycling permission modes.
+
+### Fast mode controls
+
+Use `/fast on`, `/fast off`, or `/fast status` for the current thread. Confirm the save prompt when offered to persist a change.
+
+### Inline planning requests
+
+`/plan Outline the migration` enters plan mode and submits the first request with pasted content or image attachments if supplied. Run it between turns.
+
+### Changing directories in the TUI
+
+Use `/cd PATH` to change the working directory and `/pwd` or `/cwd` to check it. Changing directories preserves the active sandbox restrictions.
+
+### Task dashboard, navigation, and pinning
+
+Run `codex agents` to search, start, open, rename, and stop tasks from an interactive dashboard with configurable shortcuts.
+
+Filter the session picker by repository and use directory groups in the agent Command Center to navigate linked worktrees. Press `p` to pin a task, with a shared Pinned group on supported servers, and use **Show more** to load older tasks.
+
+Search older tasks in the agent command center by name, prompt preview, or working directory, and use `Shift+Up` or `Shift+Down` to jump between groups. Follow thread links in search results or transcripts to open saved conversations and nested agents in the terminal. Launch the command center without the background server using `codex agents --no-daemon`.
+
+### Suggested task titles
+
+Untitled terminal tasks get descriptive titles automatically. `/rename` offers an editable suggestion based on the conversation.
+
+### Terminal backend switching and drafts
+
+Switch connected backends from the terminal session picker. Drafts, queued follow-ups, and interrupted input stay with their original threads when switching or resuming sessions.
+
+### Returning to a side conversation
+
+Use `/side` to return to an existing side conversation after switching threads. Replies to pending prompts go to the thread that asked.
+
+### Terminal workspace and side-chat tabs
+
+The terminal workspace is enabled by default and shows searchable document previews, image previews, and subagent transcripts alongside the main conversation. Drag the divider to resize panes or press the leader key followed by `z` to zoom the focused pane. Switch between side-chat tabs with the keyboard or mouse and reopen saved local side chats after restarting.
+
+## Composer input, steering, and questions
+
+### Steering and queued input
+
+During a running turn, press Enter to steer it or Tab to queue input for the next turn. The queue accepts prompts, slash commands, and `!` shell commands. Queued slash commands are parsed when they run.
+
+### Instant steering
+
+Enable `instant_interrupt` with `codex features enable instant_interrupt` to let new input steer an active turn during a model response or a long-running Code Mode call.
+
+### Prompt history and forking
+
+Ctrl+R searches prompt history, and Up or Down restores drafts with their image placeholders. With an empty composer, press Esc twice to edit the previous user message, press Esc again to go further back, and press Enter to fork from the selected point.
+
+### External prompt editor
+
+Press Ctrl+G in the composer to open the editor set by `VISUAL`, with `EDITOR` as the fallback.
+
+### Reusable prompt presets
+
+Use `/presets` to save prompts or slash commands in ten numbered slots and recall them from the keyboard menu.
+
+### Slash-command argument completion
+
+Press `Tab` to complete arguments for supported slash commands. For example, `/mcp lo` completes to `/mcp login`.
+
+### Non-Vim composer undo and redo
+
+Configure undo and redo shortcuts for the regular terminal composer. Undo and redo restore attachments and large pastes along with text.
+
+### Vim composer editing
+
+In Vim normal mode, press `u` to undo or `Ctrl+R` to redo a composer edit. Both restore the complete draft, including pasted content and attachments.
+
+*Source: 0.153.0.*
+
+In Vim mode, use `.` to repeat the last edit. The composer also supports character replacement and change motions such as `cw`, `c$`, and `cc`.
+
+In Vim mode, use `/` or `?` to search within the draft and `n` or `N` to move between highlighted matches. `R` enters Replace mode, with support for undo and dot-repeat.
+
+### Inline questions in the terminal
+
+Answer a live question with a suggested choice or free text while the turn continues and your main draft stays in place. If the turn ends before you send the answer, the TUI restores it to the composer.
+
+### Asynchronous clarification formats (0.153.0)
+
+Use `request_user_input_async` for structured questions when the model catalog enables them. Send plain text when the selected model's supported asynchronous question tool accepts text only.
+
+## Transcript, selection, and copying
+
+### Fullscreen terminal transcripts
+
+Fullscreen transcripts became the default in CLI 0.157.0. Use `/tui` to choose the UI for the next launch, search the fullscreen transcript, extend a selection with Shift-click, and configure copy-on-select and right-click paste.
+
+### Fullscreen transcript controls
+
+Use configurable keyboard motions and search to select text by word, line, or page, Ctrl+Insert to copy selections, and `tui.mouse_scroll_speed` to adjust wheel scrolling. Supported local X11 terminals offer selection and middle-click paste, and terminals with Kitty or Sixel graphics can preview viewed and generated images.
+
+### Terminal and patch history (0.153.0)
+
+The TUI transcript shows complete patches, input sent to background terminals, and individual successful commands.
+
+### Collapsible fullscreen turn details
+
+Enable **Collapse turn details** to fold completed activity beneath each prompt while keeping answers visible and tool output searchable.
+
+### Copying responses and terminal output
+
+Use `/copy` or Ctrl+O to copy the latest completed response, including while a new turn is still running.
+
+In the `/copy` picker, select an individual code block or blockquote to copy it on its own.
+
+Fullscreen transcript selections preserve Markdown tables and significant whitespace. `/copy` can also copy status output or individual session fields.
+
+### Clearing the display or conversation
+
+`/clear` resets the visible transcript and starts a fresh conversation. `/new` starts a fresh conversation and keeps the existing terminal view. Ctrl+L clears the terminal view and keeps the current conversation. Both `/clear` and Ctrl+L are disabled during an active turn.
+
+After `Ctrl+L` clears the terminal display, press `Ctrl+T` to see earlier messages.
+
+### Local image previews in the terminal
+
+Preview local image attachments while composing on supported terminals, and reopen viewed images from clickable transcript paths. Fullscreen image previews and pets also work in tmux on Ghostty and Kitty with `allow-passthrough all`.
+
+## Voice, background commands, usage, and warnings
+
+### Terminal voice and devices
+
+Voice conversations are enabled by default on supported CLI builds. Press F8 to toggle voice, use `/voice settings` to configure it, and switch threads while keeping an active voice conversation connected.
+
+Choose a microphone, speaker, and microphone input channels for voice conversations. The terminal saves these preferences locally.
+
+### Terminal leader key
+
+In `/keymap`, configure the leader key, which defaults to Ctrl+X and keeps shortcut hints visible until you choose or cancel. Voice mute moved to F9.
+
+### Background terminal controls
+
+With `unified_exec` active, `/ps` shows each background command and up to three recent nonempty output lines. `/stop`, also available as `/clean`, stops all background terminals for the current session.
+
+### Usage analytics
+
+Run `/usage` for account usage, token totals, and plugin and skill activity.
+
+### Usage allowance warnings (0.153.0)
+
+Plus and Team users receive a warning when less than half of their allowance remains in the roughly five-hour usage window.
+
+### Terminal warnings
+
+Closing the warnings viewer dismisses reviewed warnings. Press `k` to keep a warning for later.

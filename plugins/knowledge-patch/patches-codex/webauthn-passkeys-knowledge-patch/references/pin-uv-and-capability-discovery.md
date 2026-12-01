@@ -1,74 +1,34 @@
 # PIN/UV Authorization and Capability Discovery
 
-Use this reference for native credential-management authorization and
-authenticator-reported PIN, UV, and attestation capabilities.
+Source batch: `ctap-2.2`.
 
-## Persistent authorization for enumeration
+## Capability discovery
 
-CTAP 2.2 adds a persistent PIN/UV authorization form that can remain valid
-across authenticator power cycles. It is narrower than a general-purpose
-authorization token.
+Detect CTAP 2.2 features through the relevant `authenticatorGetInfo` fields
+and extensions, since the version list omits `FIDO_2_2`. CTAP 2.3 is the
+backward-compatible certification target.
 
-The persistent token can authorize only these read-only operations:
+## Persistent and session-scoped authorization
 
-| Operation | Purpose |
-| --- | --- |
-| `enumerateRPs` | Enumerate relying parties with discoverable credentials |
-| `enumerateCredentials` | Enumerate credentials for the selected scope |
-| `getCredentialMetadata` | Read credential-management metadata |
+Native CTAP clients can use persistent PIN/UV auth tokens across power cycles
+for these operations only:
 
-It cannot authorize an assertion or credential creation. Reject or avoid it
-for `authenticatorGetAssertion`, `authenticatorMakeCredential`, and every
-operation outside the three permitted reads.
+- `enumerateRPs`
+- `enumerateCredentials`
+- `getCredentialMetadata`
 
-This token complements the session-scoped `cm` token. Choose between them from
-the required operation and lifetime rather than treating persistence as a
-broader permission.
+Use a session-scoped `cm` token for credential-management writes.
 
-WebAuthn does not expose persistent PIN/UV authorization. The feature is
-therefore primarily for native clients that communicate with authenticators
-through CTAP.
+## PIN complexity and length limits
 
-## Authenticator PIN and UV discovery
+Read `authenticatorGetInfo.pinComplexityPolicy` each session to see whether
+authenticator-specific rules are active. Use `maxPINLength` alongside
+`minPINLength` to constrain PIN input.
 
-`authenticatorGetInfo` can report these CTAP 2.2 fields:
+On a complexity rejection, link to the device's rules using
+`pinComplexityPolicyURL` when available.
 
-- `pinComplexityPolicy`;
-- the optional `pinComplexityPolicyURL`;
-- `maxPINLength`;
-- `uvCountSinceLastPinEntry`; and
-- supported `attestationFormats`.
+## User verifications since PIN entry
 
-Use `pinComplexityPolicy` to detect authenticator-specific policy information
-and `pinComplexityPolicyURL` when device-specific guidance should be shown.
-Use `maxPINLength` when shaping PIN input validation. The
-`uvCountSinceLastPinEntry` field exposes user-verification activity since the
-last PIN entry. Use `attestationFormats` during make-credential negotiation as
-described in the attestation reference.
-
-## Policy boundary
-
-These fields expose whether device-specific complexity policy information is
-active or available. CTAP does not define a universal PIN complexity rule set
-and does not require universal policy enforcement.
-
-Consequently, a client should:
-
-1. inspect the reported fields;
-2. adapt its PIN validation and rejection guidance to those signals;
-3. offer the policy URL when present and useful; and
-4. avoid presenting a client-invented rule as a protocol requirement.
-
-Do not infer an authenticator's complete policy from `maxPINLength` alone.
-
-## Native-client review cases
-
-- A persistent token still works after a power cycle for an allowed
-  enumeration read.
-- The same token is refused for credential creation and assertion.
-- Code requiring another credential-management action selects an appropriate
-  session-scoped authorization path instead of widening persistent-token
-  scope.
-- PIN UI handles absent optional policy information.
-- Rejection guidance follows the authenticator's reported policy signals.
-- WebAuthn browser code does not expect access to the persistent token.
+Use `authenticatorGetInfo.uvCountSinceLastPinEntry` to count user verifications
+since the last PIN entry when deciding whether to defer a PIN prompt.

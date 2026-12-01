@@ -1,114 +1,169 @@
 # Maintenance, Statistics, and Rewrites
 
-## Snapshot expiration
+## Snapshot expiration, cleanup, and recovery
 
-Core snapshot expiration can remove unused partition specs as of 1.8.0. The
-Flink integration also gains snapshot-expiration support.
+### Partition-spec cleanup during snapshot expiration
 
-In 1.10.0, `ExpireSnapshots.cleanExpiredMetadata` lets callers control cleanup
-of expired metadata.
+(1.8.0) Snapshot expiration can remove unused partition specs from table metadata.
 
-Iceberg 1.11.0 adds `cleanupMode` to core snapshot expiration. Spark's
-`expire_snapshots` supports `cleanupLevel=None` when expiration should perform
-no cleanup.
+### Schema cleanup during snapshot expiration
 
-Choose the cleanup behavior explicitly. Expiring snapshot references and
-deleting associated metadata or data are separable concerns.
+(apache-iceberg-1.9.0-github-releases) Expiring snapshots can remove unused schema definitions from table metadata. The REST update model adds `RemoveSchemas` to represent schema removal. [#12089](https://github.com/apache/iceberg/pull/12089) [#12022](https://github.com/apache/iceberg/pull/12022)
 
-## Partition statistics
+### Snapshot expiration metadata cleanup
 
-Core adds partition-statistics readers and writers in 1.9.0.
+(1.10.0) The public Java `ExpireSnapshots` API exposes `cleanExpiredMetadata` so callers can control cleanup of unused metadata during snapshot expiration. [#13509](https://github.com/apache/iceberg/pull/13509)
 
-In 1.10.0:
+### Snapshot expiration cleanup in Spark and Flink
 
-- Core supports incremental partition-statistics refresh.
-- Iceberg corrects the field IDs written to partition-statistics files.
-- Spark adds an action and a procedure for computing partition statistics.
-- Partition statistics account for deletion vectors.
+(apache-iceberg-1.10.0-github-releases) Spark's `expire_snapshots` procedure accepts `clean_expired_metadata` and inherits the Java default when omitted. Flink snapshot expiration exposes the same control, and Iceberg can clean unused metadata even when no snapshot expires. [#13516](https://github.com/apache/iceberg/pull/13516) [#13553](https://github.com/apache/iceberg/pull/13553) [#13731](https://github.com/apache/iceberg/pull/13731) [#13569](https://github.com/apache/iceberg/pull/13569) [#13729](https://github.com/apache/iceberg/pull/13729) [#13322](https://github.com/apache/iceberg/pull/13322)
 
-In the `1.11.0-guides` APIs, a composable and filterable Partition Stats Scan
-replaces the single-shot reader. Scans can expose their `FileIO`.
+```sql
+CALL prod.system.expire_snapshots(table => 'db.events', clean_expired_metadata => true);
+```
 
-The REST protocol adds `SetPartitionStatisticsUpdate` and
-`RemovePartitionStatisticsUpdate` in the same guidance.
+### Snapshot expiration cleanup modes
 
-In 1.11.0, `RewriteTablePath` rewrites partition-statistics files along with
-the other table artifacts.
+(1.11.0) Java callers can select a `cleanupMode` when expiring snapshots. Spark snapshot expiration supports setting the cleanup level to `None`. [#14287](https://github.com/apache/iceberg/pull/14287) [#14695](https://github.com/apache/iceberg/pull/14695)
 
-## Content statistics
+### Snapshot loading after commit
 
-The `1.11.0-guides` Content Stats API exposes file-level values including
-bounds and null counts. The Partition Stats Scan API can filter and compose
-partition-statistics work instead of forcing a single all-at-once read.
+(apache-iceberg-1.10.2-github-releases) Iceberg loads the snapshot after the commit completes, keeping already-committed files out of failed-commit cleanup if snapshot loading fails. [#15650](https://github.com/apache/iceberg/pull/15650)
 
-In 1.10.0, metrics preserve the original value type of lower and upper bounds.
-Consumers should not coerce bounds to a different logical type when evaluating
-or reporting them.
+### Strict cleanup after commit failures
 
-## Rewrite architecture
+(official-releases) Iceberg 1.4.0 enables strict metadata cleanup by default. In 1.6.0, Spark writes and actions clean up files after failures only when the failure is classified as safe to clean up. [#8397](https://github.com/apache/iceberg/pull/8397) [#8599](https://github.com/apache/iceberg/pull/8599) [#10373](https://github.com/apache/iceberg/pull/10373)
 
-Core 1.9.0 adds a `FileRewritePlanner` implementation and separates rewrite
-planning from execution through distinct planner and runner interfaces. This
-allows callers to plan a bounded set of work and execute it independently.
+### Orphan-file count in Java action results
 
-Core 1.10.0 can cap the number of files in a rewrite.
+(apache-iceberg-1.11.0-github-releases) Read `orphanFilesCount` from `DeleteOrphanFiles.Result` when the caller needs the count without enumerating the returned paths. [#14886](https://github.com/apache/iceberg/pull/14886)
 
-Spark rewrite controls across these APIs include:
+### REST partition-spec removal
 
-- Case-sensitive filtering and a configurable delete-file ratio from 1.8.0.
-- Incremental table-path filtering by snapshot ID in 1.10.0.
-- Custom partition order for `RewriteManifest` in 1.10.0.
-- Optional executor-cache disabling for file-deletion work in 1.10.0.
-- Branch targeting for `rewrite_data_files` in 1.11.0.
-- `sort_by` ordering for `rewrite_manifests` in 1.11.0.
+(official-releases) Iceberg 1.7.0 adds `RemovePartitionSpecsUpdate` to the REST update model so a table commit can express removal of partition specs. [#10846](https://github.com/apache/iceberg/pull/10846)
 
-Flink 1.10.0 `RewriteDataFiles` accepts filters. In the
-`1.11.0-guides` behavior it accepts a dynamic filter, can target a branch, and
-operates under the table-maintenance coordinator lock.
+### C++: Snapshot management
 
-## Deletion-vector maintenance
+(cpp-0.3.0) C++ applications can use the `SnapshotManager` API to manage table snapshots. [#542](https://github.com/apache/iceberg-cpp/pull/542)
 
-The 1.10.0 lifecycle rules require data-file rewrites to propagate applicable
-deletion vectors and remove dangling ones. Cleanup tracks affected data files,
-and partition-statistics maintenance includes deletion vectors.
+### C++: Snapshot expiration cleanup
 
-Plan the data files and their deletion vectors as one unit. A rewrite that
-commits the new data files but loses or strands a vector is invalid.
+(cpp-0.3.0) C++ snapshot expiration supports both reachability-based and incremental file cleanup. [#592](https://github.com/apache/iceberg-cpp/pull/592) [#648](https://github.com/apache/iceberg-cpp/pull/648)
 
-## Events and metrics
+### Go: Snapshot expiration
 
-Manifest rewrites emit an update event and commit metrics as of 1.9.0.
-`SnapshotManager` can report metrics through `MetricsReporter`.
+(go-0.5.0) `ExpireSnapshots` handles missing parent snapshots and adds `AssertRefSnapshotID` commit requirements to guard against concurrent changes to snapshot references. [#671](https://github.com/apache/iceberg-go/pull/671) [#672](https://github.com/apache/iceberg-go/pull/672)
 
-Use the event to observe that an update occurred and the commit metrics to
-measure its result. Do not infer a successful commit solely from rewrite work
-being planned.
+### PyIceberg: Snapshot rollback and selection
 
-## Fast append across specs
+(python-0.11.0) PyIceberg can roll a table back to a snapshot by ID or to a point in time. It can also set the current snapshot directly. [#2878](https://github.com/apache/iceberg-python/pull/2878) [#2879](https://github.com/apache/iceberg-python/pull/2879) [#2871](https://github.com/apache/iceberg-python/pull/2871)
 
-A 1.8.0 fast append can add files belonging to multiple partition specs in one
-operation. Maintenance code must retain each file's spec identity rather than
-assuming a fast append has a single partition spec.
+### Rust: Snapshot expiration
 
-## Orphan cleanup
+(rust-0.10.0) `ExpireSnapshotsAction` expires snapshots according to the table's `history.expire.*` properties and removes the associated statistics-file metadata. [#2591](https://github.com/apache/iceberg-rust/pull/2591) [#2664](https://github.com/apache/iceberg-rust/pull/2664) [#2667](https://github.com/apache/iceberg-rust/pull/2667)
 
-Flink table maintenance supports orphan-file deletion in 1.10.0.
+## Partition statistics and rewrite planning
 
-Spark's remove-orphan-files operation adds `stream-results` in 1.11.0, which
-returns results without collecting all of them into one response.
+### Partition-statistics I/O
 
-Coordinate orphan deletion with snapshots, branches, deletion vectors,
-statistics files, and in-progress commits so live auxiliary files are not
-mistaken for orphans.
+(1.9.0) Iceberg core provides a reader and writer for partition-statistics files.
 
-## Maintenance checklist
+### Partition-statistics API changes
 
-1. Resolve the target table, branch, and snapshot boundary.
-2. Select cleanup mode independently from snapshot selection.
-3. Refresh or rewrite partition statistics when their referenced content
-   changes.
-4. Preserve lineage and deletion-vector associations.
-5. Bound file counts and use filters in the planner.
-6. Acquire the configured Flink coordinator or ZooKeeper lock where relevant.
-7. Observe the commit event and metrics, not only the planning result.
-8. Stream large orphan-result sets and delay deletion until liveness is known.
+(apache-iceberg-1.9.0-github-releases) Pass a snapshot ID when computing partition statistics. Consumers of `PartitionStats` must allow `totalRecordCount` to be absent. [#12464](https://github.com/apache/iceberg/pull/12464) [#12226](https://github.com/apache/iceberg/pull/12226)
+
+### Partition-statistics maintenance
+
+(1.10.0) Core can refresh partition statistics incrementally, includes deletion vectors in the calculation, and writes spec-compliant field IDs. Spark adds an action and stored procedure for computing partition statistics. [#12629](https://github.com/apache/iceberg/pull/12629) [#13425](https://github.com/apache/iceberg/pull/13425) [#13329](https://github.com/apache/iceberg/pull/13329) [#12450](https://github.com/apache/iceberg/pull/12450) [#13480](https://github.com/apache/iceberg/pull/13480)
+
+### Partition-statistics scans, projection, and filtering
+
+(1.11.0) Java applications can read partition statistics through a scan API. [#14640](https://github.com/apache/iceberg/pull/14640)
+
+(Iceberg 1.12.0; 2026-09-apache-iceberg-release-notes) Java partition-statistics scans support `project()` to select columns and `filter()` to restrict the statistics returned. Core and ORC remove their deprecated partition-statistics read functionality. [#16569](https://github.com/apache/iceberg/pull/16569) [#16582](https://github.com/apache/iceberg/pull/16582) [#14998](https://github.com/apache/iceberg/pull/14998)
+
+### Partition statistics in REST commits
+
+(1.11.0-guides) Use `SetPartitionStatisticsUpdate` and `RemovePartitionStatisticsUpdate` as members of the `TableUpdate` union to manage partition statistics through normal REST commits. [#14957](https://github.com/apache/iceberg/pull/14957)
+
+### File-rewrite planning interfaces
+
+(1.9.0) The file-rewrite interfaces separate planning from execution and provide `FileRewritePlanner` as a planner implementation.
+
+### Deletion vectors during rewrites
+
+(1.10.0) Format-v3 writers must account for deletion vectors when removing the data files they reference. Iceberg's data-file rewrites carry forward the vectors that are still needed and remove dangling vectors. [#13042](https://github.com/apache/iceberg/pull/13042) [#13245](https://github.com/apache/iceberg/pull/13245/)
+
+### File and manifest rewrite controls
+
+(1.10.0) Data-file rewrites can cap the number of files selected. Spark's manifest rewrite accepts a custom partition order. [#12824](https://github.com/apache/iceberg/pull/12824) [#12840](https://github.com/apache/iceberg/pull/12840)
+
+### C++: Partition statistics updates
+
+(cpp-0.3.0) C++ table updates can commit partition statistics. [#538](https://github.com/apache/iceberg-cpp/pull/538)
+
+### Go: Data-file compaction
+
+(go-0.6.0) Use `Analyze` to plan a dry run and `RewriteDataFiles` to compact data files with the bin-pack strategy. The rewrite drops dangling equality deletes. [Release notes](https://iceberg.apache.org/blog/apache-iceberg-go-0.6.0-release/#table-maintenance-and-compaction)
+
+### Go: CLI maintenance
+
+(go-0.6.0) Use `expire-snapshots`, `clean-orphan-files`, and `partition-stats` for table maintenance. Use `compact analyze` to preview a compaction plan and `compact run` to execute compaction. [Release notes](https://iceberg.apache.org/blog/apache-iceberg-go-0.6.0-release/#expanded-cli)
+
+### Go: CLI table management
+
+(go-0.6.0) Use `branch create` or `tag create` to create snapshot references, `upgrade` to change the table format version, and `rollback` to restore a snapshot. Use `snapshots`, `refs`, and `info` to inspect table state. [Release notes](https://iceberg.apache.org/blog/apache-iceberg-go-0.6.0-release/#expanded-cli)
+
+## Metrics, content statistics, and reporting
+
+### Distinct-count metadata deprecation
+
+(apache-iceberg-1.9.0-github-releases) The `data_file.distinct_counts` field is deprecated in format v3. [#12182](https://github.com/apache/iceberg/pull/12182)
+
+### Original types in metrics bounds
+
+(1.10.0) Lower and upper metrics bounds preserve their original types. Consumers of the metrics should account for those types when interpreting bounds across schema changes. [#13695](https://github.com/apache/iceberg/pull/13695)
+
+### Manifest-rewrite and snapshot reporting
+
+(1.9.0) Manifest rewrites publish an update event and commit metrics. `SnapshotManager` supports a `MetricsReporter`.
+
+### Content statistics, visibility, and format-v4 representation
+
+(1.11.0-guides) The Java Content Stats API represents file-level statistics such as minimum and maximum values and null counts for query planning. [#13933](https://github.com/apache/iceberg/pull/13933)
+
+(apache-iceberg-1.11.0-github-releases) The content-statistics classes are package-private in `iceberg-core`. [#15971](https://github.com/apache/iceberg/pull/15971)
+
+(Iceberg 1.12.0; 2026-09-apache-iceberg-release-notes) Format-v4 manifests store content statistics, which Java also exposes through the older statistics maps. Geospatial statistics can carry `avg_value_size_in_bytes`, and REST JSON preserves the average value sizes. [#14234](https://github.com/apache/iceberg/pull/14234) [#18109](https://github.com/apache/iceberg/pull/18109) [#17322](https://github.com/apache/iceberg/pull/17322) [#17313](https://github.com/apache/iceberg/pull/17313) [#17855](https://github.com/apache/iceberg/pull/17855)
+
+### C++: Metrics reporting
+
+(cpp-0.3.0) C++ applications can load metrics reporters and serialize reports as JSON. [#589](https://github.com/apache/iceberg-cpp/pull/589)
+
+### C++: Avro and Parquet writer metrics
+
+(cpp-0.3.0) C++ Avro and Parquet writers expose metrics for the files they write. [#604](https://github.com/apache/iceberg-cpp/pull/604) [#651](https://github.com/apache/iceberg-cpp/pull/651)
+
+### Go: Puffin statistics files
+
+(go-0.5.0) Go applications can read and write Puffin files for table statistics such as distinct-value sketches. [#676](https://github.com/apache/iceberg-go/pull/676)
+
+### Go: Statistics metadata updates
+
+(go-0.6.0) Use `SetStatistics` and `RemoveStatistics` to update table statistics metadata. Use `SetPartitionStatisticsUpdate` and `RemovePartitionStatisticsUpdate` for partition statistics. [#902](https://github.com/apache/iceberg-go/pull/902) [#1018](https://github.com/apache/iceberg-go/pull/1018)
+
+### Hive statistics gathering
+
+(official-releases) In Iceberg 1.6.0, setting `iceberg.hive.keep.stats=false` also turns off Hive statistics gathering. [#10148](https://github.com/apache/iceberg/pull/10148)
+
+### Default column-metrics limit
+
+(official-releases) Iceberg 0.14.0 limits default metrics collection to the first 32 columns. Iceberg 1.0.0 raises the limit to 100. [#3959](https://github.com/apache/iceberg/pull/3959) [#5215](https://github.com/apache/iceberg/pull/5215) [#5933](https://github.com/apache/iceberg/pull/5933)
+
+### Rust: Scan I/O metrics
+
+(rust-0.10.0) `ArrowReader` exposes the number of bytes read during scans. [#2349](https://github.com/apache/iceberg-rust/pull/2349)
+
+### Rust: Snapshot summary metrics
+
+(rust-0.10.0) Computed metrics take precedence over user-supplied snapshot properties. When a previous total is missing or unparsable, the new snapshot summary omits that total. [#2589](https://github.com/apache/iceberg-rust/pull/2589) [#2726](https://github.com/apache/iceberg-rust/pull/2726)

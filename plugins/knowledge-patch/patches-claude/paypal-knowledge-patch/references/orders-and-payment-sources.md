@@ -1,55 +1,67 @@
 # Orders and Payment Sources
 
-## Billing usage pattern
+The guidance in this reference comes from source batch `api-lifecycle`.
 
-`charge_pattern` is deprecated in favor of `usage_pattern`. Orders accepts
-`usage_pattern` in billing requests and returns it in billing responses.
+## Migrate order billing usage patterns
 
-## Wallet experience context
+The February 2025 Orders release deprecated `charge_pattern` in favor of
+`usage_pattern`. The April release added `usage_pattern` to order billing
+requests and responses, so use it when sending or reading billing data.
 
-Orders supports experience context for Apple Pay and Google Pay payment
+## Configure checkout experience and shipping callbacks
+
+Orders supports experience context on both Apple Pay and Google Pay payment
 sources.
 
-## Server-side shipping callback
+Orders can send shipping callbacks to your server during checkout.
 
-Orders supports a server-side shipping callback.
+## Construct payment sources
 
-## Trustly email address
+### Trustly email address
 
-Trustly payment sources require `email_address`.
+Include `email_address` in the Trustly payment source when constructing an
+Orders request. The field is required.
 
-## Stored credentials
+### Card attributes and merchant customer identifier
 
-Orders responses include `stored_credentials`.
+The Orders card payment source accepts risk-related attributes.
 
-## Item description length
+The Orders card object includes `merchant_customer_id` for the merchant's
+customer identifier.
 
-The Orders item `description` field supports up to 2,048 characters.
+### PUI buyer-specific identifier
 
-## Card risk attributes
+The PUI payment source accepts a buyer-specific ID in Orders requests.
 
-Card payment sources support risk-related attributes.
+## Decode order and wallet responses
 
-## PUI buyer-specific ID
+Orders responses can include `stored_credentials`, so response models can
+retain it when decoding orders.
 
-PUI payment-source requests accept a buyer-specific ID.
+The wallet response for the `paypal` payment source can include
+`business_name`.
 
-## EFTPOS network
+## Validate network values and descriptions
 
-The Orders network enum includes EFTPOS.
+`EFTPOS` is a supported Orders network value. Include it in network enum
+validation.
 
-## Wallet business name
+An order item's `description` can contain up to 2,048 characters.
 
-PayPal Wallet responses include `business_name`.
+The billing agreement `description` field can contain up to 255 characters.
 
-## Card merchant customer ID
+## Order action headers
 
-The card object includes `merchant_customer_id`.
+The Orders Confirm, Capture, and Authorize endpoints now declare a
+`Content-Type` header.
 
-## Content type on order actions
+## Connect merchants for Invoicing v2
 
-The Confirm, Capture, and Authorize endpoints include a `Content-Type` header.
+E-commerce platforms and merchant service providers can use Integrated Sign-Up
+(ISU) to connect merchants and perform authorized Invoicing v2 actions on their
+behalf.
 
-## Billing-agreement description length
+## Migrate seller onboarding
 
-The billing-agreement `description` field supports up to 255 characters.
+Partner Referrals v1 is deprecated. Use Partner Referrals v2 for new seller
+onboarding integrations and when upgrading an existing v1 integration.

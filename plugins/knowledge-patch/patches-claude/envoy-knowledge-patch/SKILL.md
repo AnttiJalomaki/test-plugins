@@ -1,251 +1,222 @@
 ---
 name: envoy-knowledge-patch
 description: Envoy Proxy
-version: "1.39.0"
+version: "1.40.2"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Envoy Proxy Knowledge Patch
 
-Load this skill when changing Envoy configuration, extending Envoy, or
-investigating behavior that may have shifted across recent releases.
+# Envoy Proxy knowledge patch
 
-Start with the upgrade notes below. Then open only the topic references needed
-for the configuration or code under review.
+Load this skill for Envoy configuration upgrades, extension development,
+routing, authentication, transport, and operational changes.
+Use the topic references for complete details, version-specific behavior,
+configuration examples, and temporary compatibility controls.
+
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Upgrades, builds, and operations](references/upgrades-build-and-operations.md) | Removed guards and extensions, build toolchains, process defaults, admin controls, workers, file watching |
-| [HTTP routing and filters](references/http-routing-and-filters.md) | HTTP codecs, routing, matching, rewrites, filter chains, header mutation, compression, custom responses |
-| [Authentication and security](references/authentication-and-security.md) | OAuth2, JWT, API keys, credentials, RBAC, identity metadata, hardening |
-| [External processing and authorization](references/external-processing-and-authorization.md) | ext-proc, ext-authz, processor lifecycle, failure policies, mutations |
-| [TLS, QUIC, and networking](references/tls-quic-and-networking.md) | TLS, certificates, QUIC, listeners, TCP, UDP, PROXY protocol, sockets, namespaces |
-| [Discovery, DNS, and load balancing](references/discovery-dns-and-load-balancing.md) | xDS, SDS, RDS, resolvers, DNS caches, clusters, endpoints, host and LB selection |
-| [Extensions, Lua, Wasm, and dynamic modules](references/extensions-lua-wasm-and-modules.md) | Extension APIs, Lua, Wasm, Go plugins, composite filters, native modules |
-| [Observability and formatting](references/observability-and-formatting.md) | Access logs, formatters, tracing, metrics, taps, exporters, diagnostics |
-| [Resilience, rate limits, and overload](references/resilience-rate-limits-and-overload.md) | Rate limits, retries, overload actions, resource monitors, health checks, outlier detection |
-| [Application protocols and data filters](references/application-protocols-and-data-filters.md) | Redis, Valkey, PostgreSQL, MySQL, gRPC, GeoIP, Thrift, SSE, MCP |
+| [Upgrades, builds, and operations](references/upgrades-build-and-operations.md) | Build migrations, removed extensions and guards, workers, images, trust bundles, admin endpoints |
+| [HTTP routing and filters](references/http-routing-and-filters.md) | Parsing, matching, route selection, rewrites, mirroring, sessions, compression, body limits |
+| [Authentication and security](references/authentication-and-security.md) | Internal addresses, CSRF, OAuth2, JWT, RBAC, BasicAuth, API keys, AWS and GCP credentials |
+| [External processing and authorization](references/external-processing-and-authorization.md) | Processing modes, failures, stream lifetime, authorization services, mutations, shadow decisions |
+| [Discovery, DNS, and load balancing](references/discovery-dns-and-load-balancing.md) | DNS resolvers and clusters, forward proxy, xDS, host selection, ORCA, health checks |
+| [TLS, QUIC, and networking](references/tls-quic-and-networking.md) | Certificates, TLS inspection, HTTP/3, TCP and UDP sessions, PROXY protocol, reverse tunnels |
+| [Application protocols and data filters](references/application-protocols-and-data-filters.md) | MCP, AI Protocol Manager, Redis, Valkey, PostgreSQL, MySQL, GeoIP, transcoding, payload extraction |
+| [Extensions, Lua, Wasm, and dynamic modules](references/extensions-lua-wasm-and-modules.md) | API migrations, scripting, module loading, SDKs, callbacks, filter state, module metrics |
+| [Observability and formatting](references/observability-and-formatting.md) | Formatters, access logs, tracing, CEL, metric exports, native histograms, tap sampling |
+| [Resilience, rate limits, and overload](references/resilience-rate-limits-and-overload.md) | Descriptor precedence, refunds, timeouts, retries, load shedding, resource monitors, heap management |
 
-## Upgrade blockers and irreversible migrations
+## Breaking changes and deprecations
 
-### Do not rely on expired rollback guards
+### Build migration
 
-Many behavior changes initially shipped with runtime guards and later removed
-their legacy paths. Before prescribing a rollback, check
-[upgrades-build-and-operations.md](references/upgrades-build-and-operations.md)
-for the guard's removal and then check the owning topic reference.
+Envoy 1.40.0 removes `WORKSPACE`; migrate downstream builds to `MODULE.bazel`.
+The published Bazel modules are `envoy`, `envoy_api`, and `envoy-docs`.
+Configure the Envoy registry alongside the Bazel Central Registry:
 
-In particular:
+```text
+common --registry=https://raw.githubusercontent.com/envoyproxy/bazel-registry
+```
 
-- Explicit internal-address behavior became mandatory after its rollback guard
-  was removed. Configure `internal_address_config`; do not assume RFC1918
-  addresses are internal.
-- The old HTTP/2 propagation, streaming-shadow, RDS normalization, xDS-copy,
-  and empty-host dynamic-forward-proxy paths have also lost their rollback
-  guards.
-- OAuth2 cookie encryption can no longer be disabled with
-  `envoy.reloadable_features.oauth2_encrypt_tokens`; only the filter's explicit
-  trusted-environment plaintext mode remains.
-- The old TCP-proxy idle-timer behavior is gone.
+The hermetic toolchain moves from LLVM/Clang 18 to 22 and defaults to Clang
+with libc++. Drop `--config=clang`, `--config=clang-local`,
+`--@envoy//bazel:libc++`, `--@envoy//bazel:libstdc++`, and the `force_libcpp`
+define. Select GCC with `--config=gcc`.
+Select the Wasm engine with `--@proxy-wasm-cpp-host//bazel:engine=<engine>`;
+builds fail if they still pass `--define wasm=` or `--define engine=`.
+Envoy 1.40.0 removes AWS-LC, including `--config=aws-lc-fips`.
+Use `--config=openssl` for ppc64le builds; OpenSSL builds disable QUIC and
+HTTP/3 and are excluded from the project's security policy.
 
-### Remove deleted extensions before startup
+### Removed extensions and configuration migrations
 
-Configuration still naming a removed extension fails at load time.
+Remove OpenCensus tracer configuration and references to `grpc_credentials/aws_iam`;
+configurations using the latter fail to load. The contrib Squash HTTP filter
+has also been removed. The operations reference lists retired runtime overrides.
+DNS-related `Cluster` fields for strict and logical DNS clusters are deprecated;
+configure `cluster_type.typed_config` with a `DnsCluster`.
+Move existing GeoIP ASN database paths from `isp_db_path` to `asn_db_path`;
+`isp_db_path` now identifies an ISP database.
+Migrate the deprecated RBAC `metadata` matcher to `sourced_metadata`.
 
-- Replace the deleted `grpc_credentials/aws_iam` extension.
-- Remove the contrib Squash HTTP filter.
-- Remove OpenCensus tracing configuration.
-- Review every removed-runtime-control list before copying old runtime files.
+### Address classification and certificate enforcement
 
-### Update source-build automation
+RFC1918 source addresses require explicit `internal_address_config` to be
+classified as internal. In 1.39.0, `enforce_rsa_key_usage` is deprecated and
+ignored: TLS always enforces `keyUsage` when an RSA peer certificate specifies it.
+An empty trusted CA file or inline string is rejected during configuration.
 
-- Build extension code as C++20.
-- Use the supported compiler configurations instead of the removed
-  `clang-libstdc++` setup.
-- Use `--config=boringssl-fips` for FIPS builds.
-- Bazel 8 source builds retain WORKSPACE mode only with
-  `--enable_workspace --noenable_bzlmod`; account for the changed external
-  runfiles layout.
-- Treat `--config=openssl` as a constrained build: it disables HTTP/3 and is
-  outside the stated security-policy coverage.
+### TCP early-data configuration
 
-### Treat TLS enforcement as mandatory
+The TCP proxy rejects configurations omitting `max_early_data_bytes` when
+`upstream_connect_mode` is `ON_DOWNSTREAM_DATA` or `ON_DOWNSTREAM_TLS_HANDSHAKE`.
+An explicit zero delays the upstream connection with early-data buffering disabled:
 
-Peer RSA certificate `keyUsage` is always enforced. The old
-`enforce_rsa_key_usage` option is ignored, so fix incompatible certificates
-instead of trying to turn validation off. Also account for TLS Inspector's
-ClientHello version checks and the rejection of empty trusted-CA material.
+```yaml
+upstream_connect_mode: ON_DOWNSTREAM_TLS_HANDSHAKE
+max_early_data_bytes: 0
+```
 
-## Security-critical configuration checks
+### Matcher and formatter behavior
 
-### Migrate OAuth2 cookies in the safe order
+A `prefix_match_map` tries shorter prefixes when a longer match reaches a
+subtree with no action. Give each subtree a 404 `on_no_match` action to make
+that miss terminal in configuration.
+`HeaderMatcher` checks separate repeated header entries individually; a single
+comma-containing entry remains one value. CEL and generic header match inputs
+continue reading comma-concatenated values.
+The JSON formatter sorts properties and preserves types: `sort_properties`
+is ignored and durations are numeric.
+Replace JSON-array route-header metadata arguments with colon-delimited paths,
+such as `%DYNAMIC_METADATA(example.namespace:key)%`.
+Replace `%PER_REQUEST_STATE(key)%` with `%FILTER_STATE(key:PLAIN)%`.
 
-For the AES-256-GCM migration:
+### Extension ownership and hooks
 
-1. Enable `envoy.reloadable_features.oauth2_use_gcm_encryption`.
-2. Wait until every instance can read `gcm.` cookies.
-3. Confirm `oauth_legacy_cbc_decrypt` has fallen to zero.
-4. Disable `envoy.reloadable_features.oauth2_legacy_cbc_decrypt_compat`.
+HTTP callbacks and stream info return `OptRef<const T>` from `route()`,
+`clusterInfo()`, and `virtualHost()`. Use `routeSharedPtr()`,
+`clusterInfoSharedPtr()`, and `virtualHostSharedPtr()` to retain ownership.
+In 1.40.0, Rust `HttpFilter` hooks change from `&mut self` to `&self`;
+update signatures and give mutable per-stream state interior mutability.
+Rust load balancer, listener, and network getters return borrowed `EnvoyBuffer`
+values; copy data before storing it beyond the borrowed buffer's lifetime.
 
-Reversing the order invalidates newly issued cookies. Leaving CBC fallback
-enabled retains the vulnerable path. Review the full OAuth2 sequence in
-[authentication-and-security.md](references/authentication-and-security.md).
+## Routing and filter chains
 
-### Bound dynamic-forward-proxy destinations
+Use `RouteAction.host_rewrite` and `RouteAction.path_rewrite` for substitution
+formatting. `RedirectAction.path_rewrite` supports substitution specifiers or CEL.
+Configure `route_specifiers` at route configuration, virtual-host, or route
+scope to refine, drop, or synthesize the matched route.
+`refreshRouteCluster()` refreshes the upstream cluster while retaining the
+cached route. `refresh_cluster_on_retry` reruns cluster selection before retries.
 
-Use `DnsCacheConfig.resolved_address_filter` to remove disallowed CIDR ranges
-from DNS answers. For defense in depth, apply the upstream RBAC filter after
-host selection and default-deny unwanted `upstream_ip_port` values.
+The route body buffer limit applies as soon as the route matches, including
+buffering before the router; a per-route limit takes precedence over the virtual host.
+Use `ExecuteFilterAction.filter_chain` to run multiple filters in a composite
+action, or refer to `Composite.named_filter_chains` with `filter_chain_name`.
+The HTTP filter chain filter can select a subchain per route.
 
-### Avoid disclosing transport failures
+Shadow requests stream alongside the primary, including bodies above the buffer
+limit, and can begin before a later client cancellation. Use
+`request_headers_mutations` and mirror-policy `host_rewrite_literal` to alter them.
+Set `reject_connect_request_early_data: true` to opt into rejecting CONNECT
+requests that send data before the `200` response.
 
-Do not restore upstream transport failure details to downstream response
-bodies. Diagnose with `%UPSTREAM_TRANSPORT_FAILURE_REASON%` in controlled logs
-instead.
+## Authentication and authorization
 
-### Recheck repeated-header policy
+OAuth2 access, ID, and refresh token cookies are encrypted by default;
+`disable_token_encryption: true` opts out. For AES-GCM migration, first ensure
+all instances can read GCM cookies, then enable
+`envoy.reloadable_features.oauth2_use_gcm_encryption` (default `false`).
+After `oauth_legacy_cbc_decrypt` stops incrementing, set
+`envoy.reloadable_features.oauth2_legacy_cbc_decrypt_compat` to `false`
+(default `true`) to require GCM and reauthenticate remaining legacy-cookie users.
 
-`HeaderMatcher` evaluates separately encoded header values individually.
-CEL and generic matcher inputs still see comma-joined values. Audit policy
-that depended on joined strings.
+OAuth2 `TLS_CLIENT_AUTH` requires the token endpoint cluster to use mTLS;
+`token_secret` is optional and ignored. `PRIVATE_KEY_JWT` uses a PEM private
+key from the `token_secret` SDS configuration to sign a `client_assertion`.
+A nonempty `allowed_redirect_domains` list validates hosts in formatted
+`redirect_uri`, `original_request_uri`, and the destination decoded from state;
+a disallowed host or formatter output that is not an absolute URL returns HTTP 401.
 
-## High-impact default changes
+JWT `extract_only_without_validation` forwards claims without signature
+verification; treat those claims as untrusted input.
+BasicAuth `allow_missing: true` lets absent or non-Basic credentials reach later
+filters; invalid Basic credentials still fail.
+Upstream HTTP RBAC with `upstream_ip_port` authorizes the selected host before connecting.
 
-### Size HTTP/2 explicitly
+## External services and rate limits
 
-Safer HTTP/2 defaults cap concurrent streams at `1024`, the initial stream
-window at `16MiB`, and the connection window at `24MiB`. Set intentional
-values after measuring workload needs instead of retaining the temporary
-legacy-default guard.
+External processing supports HTTP messages as an alternative to gRPC and
+`FULL_DUPLEX_STREAMED` body mode. `failure_mode_allow: true` works with that mode.
+Unexpected processor responses follow `failure_mode_allow`, including per-route overrides.
+`status_on_error` chooses the downstream status for terminating processor
+communication failures and defaults to `500`.
 
-Cookie reassembly participates in request-header limits. A separate cookie
-limit and an nghttp2 Rapid Reset token bucket are configurable.
+HTTP authorization `shadow_mode: true` lets requests continue regardless of
+the decision; a later filter can enforce the typed `ShadowDecision` in filter state.
+An explicit `timeout: 0s` waits indefinitely in HTTP external authorization and
+HTTP rate limiting. Set a positive duration to bound the call.
 
-### Review parser and protocol limits
+`RateLimitPerRoute.rate_limits` takes precedence over filter-level `rate_limits`,
+which replaces `VirtualHost.rate_limits` and `RouteAction.rate_limits` for descriptors.
+Use `apply_on_stream_done` for completion-context accounting and formatting.
+`HitsAddend.is_negative_hits: true` refunds budget; `RateLimitDescriptor.is_negative_hits`
+applies the refund to one descriptor. A local token bucket with `max_tokens: 0`
+rejects every request evaluated against it, including wildcard descriptors.
 
-- HTTP Inspector uses Balsa by default.
-- JSON parsing is capped at 1,000 nesting levels.
-- Oversized combined PROXY-protocol TLVs are removed.
-- HTTP/3 pseudo-headers are validated.
-- Strict HTTP/1 chunk parsing remains opt-in.
+## DNS, host selection, and transport
 
-### Account for effective sampling
+A positive `CaresDnsResolverConfig.qcache_max_ttl` enables query caching;
+identical c-ares resolver configurations share a resolver by default.
+Use `DnsCluster.dns_min_refresh_rate` with `respect_dns_ttl: true` for a refresh floor.
+Dynamic forward proxy `resolved_address_filter` drops addresses in configured CIDRs.
+On `client_side_weighted_round_robin`, `enable_oob_load_report: true` opens
+an `OpenRcaService.StreamCoreMetrics` stream; customize it with `oob_reporting_config`.
 
-The tap filter and tap transport socket now honor `tap_enabled` before their
-match predicate. OpenTelemetry tracing gives Envoy's request-entry decision,
-including `overall_sampling`, precedence over incoming and tracer-level
-sampling signals.
+HTTP/3 is stable in 1.40.0 for upstream and downstream use, including QUIC extensions.
+QUIC listeners support client mTLS, and upstream QUIC can present client certificates.
+TLS defaults include `X25519MLKEM768`, including in FIPS builds; setting
+`envoy.reloadable_features.pqc_default_ecdh_curves` to `false` restores earlier defaults.
 
-### Revalidate worker and socket sizing
+## MCP and application protocols
 
-Unset Linux worker concurrency considers hardware threads, CPU affinity, and
-cgroup CPU limits. io_uring now applies default write-watermark backpressure.
-Use worker CPU affinity and listener CPU-locality balancing only after checking
-reuse-port and process-affinity assumptions.
+The MCP router fans out `initialize` and `tools/list`, aggregates responses,
+and routes `tools/call` by tool name prefix. `lazy_initialization` answers
+`initialize` immediately and initializes each backend on its first routed request.
+The router withholds downstream headers, including `authorization`, by default.
+Configure forwarding per backend; to forward every header:
 
-## Common implementation recipes
+```yaml
+header_forwarding:
+  forward_all: true
+```
 
-### External processing
+MCP `PASS_THROUGH` forwards oversized bodies with `is_exceeding_limit` metadata;
+`REJECT_NO_MCP` returns HTTP 400 for required fields missing within the limit.
+Set `reject_duplicate_keys` to `true` to reject duplicate JSON keys at any depth.
+The MCP JSON REST bridge is a work in progress; it supports route-specific tools
+and local `tools/list` responses through `tools_list_local`.
+The alpha AI Protocol Manager extracts LLM response token usage from supported
+SSE and JSON dialects into typed metadata `envoy.data.ai.v3.TokenUsage`.
 
-- Choose HTTP or gRPC transport intentionally.
-- Select buffered, streamed, or `FULL_DUPLEX_STREAMED` body handling based on
-  mutation and failure semantics.
-- Set `failure_mode_allow`, `status_on_error`, and per-route overrides
-  deliberately.
-- Treat gRPC-client creation as a processor failure; fail-open no longer means
-  silently ignoring startup failure.
-- When chaining processors, account for state updates and `Content-Length`.
+## Dynamic modules and observability
 
-See [external processing and authorization](references/external-processing-and-authorization.md)
-for lifecycle, local replies, processing effects, and network controls.
+`DynamicModuleConfig.module.local.filename` loads a binary by absolute path.
+`module.remote` fetches an HTTP binary with SHA-256 verification and digest caching.
+A fetch failure during listener initialization leaves the filter uninstalled,
+allowing traffic through. `nack_on_cache_miss` rejects an uncached ECDS or per-route
+update and starts the fetch in the background.
+Bootstrap modules block readiness until `signal_init_complete`.
+Wrap Rust callbacks in `CatchUnwind` to convert panics into fail-closed errors.
 
-### External authorization
-
-- Use per-route backend selection and retry policy where needed.
-- Validate mutated request and response header limits.
-- Bound denial bodies and decide whether denied headers may reach clients.
-- Use shadow mode for evaluation without enforcement.
-- For UDP, authorize when the session is created.
-
-### Routing and request mutation
-
-- Refresh route or cluster selection after writing routing-relevant filter
-  state.
-- Use body-aware on-demand recreation only when filters can replay safely.
-- Apply formatter-backed host, path, redirect, and direct-response rewrites
-  with explicit trust boundaries.
-- Test matcher changes with dynamic metadata and repeated headers.
-- When delaying TCP route selection, set early-data and drain behavior
-  explicitly.
-
-### DNS and cluster selection
-
-- Prefer typed DNS-cluster configuration over deprecated direct cluster DNS
-  fields.
-- Recheck resolver inheritance when a DNS cache or filter has empty local
-  resolver configuration.
-- Use DNS-layer address filtering plus post-selection authorization for
-  dynamic destinations.
-- Expect EDS hostname-only changes to recreate hosts and drain pools.
-- Use `refresh_cluster_on_retry` only when a dynamically selected cluster can
-  safely change between attempts.
-
-### Native dynamic modules
-
-Check extension-family and callback coverage before implementing a module.
-Loading supports local paths and digest-verified remote artifacts; cache
-misses and fetch failures differ. Validate callback signatures and isolation.
-
-Use
-[extensions-lua-wasm-and-modules.md](references/extensions-lua-wasm-and-modules.md)
-for request, worker, listener, network, bootstrap, load-balancer, transport,
-health-check, formatter, stats-sink, and filter-state APIs.
-
-### Rate limiting and overload
-
-- `timeout: 0s` means no timeout for HTTP rate limit and ext-authz.
-- A local token bucket with `max_tokens: 0` rejects every match.
-- Negative hits refill budget; shadow mode evaluates without enforcing.
-- Retry budgets can include requests from a configured interval.
-- Fixed-heap maximums can be runtime-adjusted.
-- Treat connection-pool, HTTP/2 dispatch, stream flush, idle HTTP/3, and
-  high-watermark closures as separate load-shed mechanisms.
-
-## Diagnostic workflow
-
-1. Identify the owning subsystem and open its reference from the index.
-2. Search the exact field, extension name, formatter, runtime guard, or stat.
-3. If a guard is suggested, verify it was not removed in the upgrade
-   reference.
-4. Separate default changes from opt-in features and disabled-by-default
-   guards.
-5. For extensions, check both configuration API changes and callback ABI
-   changes.
-6. For traffic-policy changes, test request, response, retry, local-reply, and
-   stream-close paths independently.
-7. For security migrations, stage changes so every instance can read both old
-   and new state before disabling compatibility.
-8. Prefer observability fields and counters over exposing diagnostic details
-   to downstream clients.
-
-## Configuration review checklist
-
-- Removed fields, extensions, and runtime guards are absent.
-- TLS secrets are non-empty and key usage is compatible.
-- OAuth2 redirect domains, cookie attributes, token forwarding, and encryption
-  migration state are explicit.
-- Dynamic destinations are constrained before and after DNS resolution.
-- Header-count, header-size, cookie, body, metadata, and JSON-depth limits are
-  intentional.
-- ext-proc and ext-authz failure, timeout, retry, and shadow behavior are
-  explicit.
-- Route-cache or route-cluster refresh occurs after relevant state mutation.
-- Listener namespaces, socket options, keepalive, and connection watermarks
-  match the deployment platform.
-- Load-shed actions have corresponding metrics and capacity tests.
-- Access logs avoid secrets while retaining controlled transport and identity
-  diagnostics.
+Use `%UPSTREAM_TRANSPORT_FAILURE_REASON%` to diagnose reasons omitted by default
+from downstream HTTP response bodies. Prometheus native histogram bucket-index
+corrections can raise quantiles after upgrades by placing observations in the correct ranges.
+OpenTelemetry metrics support HTTP export via `http_service`; use
+`max_data_points_per_request` to split exports at a configured data-point count.

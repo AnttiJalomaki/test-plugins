@@ -1,221 +1,397 @@
 # Elixir Language and Core APIs
 
-## Runtime compatibility
+## Syntax and parser compatibility
 
-- Elixir 1.17 (`1.17.0`) supports Erlang/OTP 27, drops OTP 24, and requires OTP
-  25 or newer; OTP 26 or newer was recommended.
-- Elixir 1.18 (`1.18.0`) is the final Elixir release supporting OTP 25. Windows
-  users should use OTP 26 or newer. Experimental PowerShell launchers exist for
-  `elixir`, `elixirc`, and `mix`; WERL is unsupported.
-- Elixir 1.19 (`1.19.0`) supports Erlang/OTP 28.1 or newer within the OTP 28
-  line.
-- Elixir 1.20 (`1.20.0`) requires Erlang/OTP 27 or newer and is compatible with
-  OTP 29.
+### Uppercase sigil delimiters
 
-## Syntax and source migrations
+Attribution: `1.17.0-changelog`.
 
-### Recursive pattern variables (`1.18.0`)
+Escaping the closing delimiter of an uppercase sigil is deprecated. Choose a delimiter absent from the content, as in `~S|a/b|`.
 
-Recursive variable definitions fail compilation, including satisfiable cycles
-formed only from root variables. Remove the cycle or express equality in guards:
+### Explicit steps in range patterns and guards
 
-```elixir
-# rejected
-def same(x = y, y = z, z = x), do: x
+Attribution: `1.17.0-changelog`.
 
-# accepted
-def same(x, y, z) when x == y and y == z, do: x
-```
+Implicit steps are deprecated in range patterns and when constructing ranges in guards. Write `left..right//step`, or use `left..right//_` in a pattern to match any step.
 
-### Mixed-script identifiers (`1.18.0`)
+### Explicit descending Range.new steps
 
-Identifiers follow newer UTS #55 guidance. Different scripts may be combined
-when separated by underscores, as in `http_сервер`; direct mixing such as
-`Tシャツ` is rejected. The compiler warns about bidirectionally confusable
-identifiers.
+Attribution: `1.18.0`.
 
-### Explicit descending ranges (`1.18.0`)
+`Range.new/2` is deprecated for descending bounds that rely on an inferred step. Use `Range.new(5, 1, -1)` to explicitly construct a descending range.
 
-Implicitly choosing a negative step in `Range.new/2` is deprecated. Supply it:
+### Recursive variables in patterns
 
-```elixir
-Range.new(5, 1, -1)
-```
+Attribution: `1.18.0`.
 
-### Line-break validation (`1.19.0`, `1.20.0`)
+The compiler rejects cycles between variables in the same pattern, including cycles that could match when all variables are equal. Rewrite `def same(x = y, y = z, z = x), do: x` as `def same(x = y, y = z, z), do: x` to retain the equality constraint.
 
-U+2028 and U+2029 raise in comments and strings. Other disallowed line-break
-characters warn in strings and raise in comments; the string warning was
-scheduled to become an error in Elixir 1.20. Raw carriage-return line endings are
-rejected in strings, comments, and after `?`.
+### Mixed-script identifiers
 
-### Struct updates require an established type (`1.19.0`)
+Attribution: `1.18.0`.
 
-Explicitly match the value as the struct before using update syntax. Ordinary map
-update syntax retains the same typing guarantees after the match:
+Separate text from different scripts with underscores, as in `http_сервер` or `T_シャツ`. The parser also warns about bidirectionally confusable identifiers.
+
+### Digits in uppercase sigil names
+
+Attribution: `1.17.0-changelog`.
+
+Uppercase sigil names can contain digits.
 
 ```elixir
-def set_path(%URI{} = uri), do: %{uri | path: "/foo/bar"}
+defmodule VersionSigil do
+  def sigil_V2(text, []), do: {:v2, text}
+  def sample, do: ~V2"payload"
+end
 ```
 
-### Pinned bitstring sizes (`1.20.0`)
+### Minimum and maximum in guards
 
-Pin an already-bound size inside a bitstring pattern:
+Attribution: `1.19.0`.
+
+`min/2` and `max/2` are now allowed in guards, so a clause can use `when is_number(x) and is_number(y) and min(x, y) > 0`.
+
+### Unicode line breaks in source
+
+Attribution: `1.19.0`.
+
+Literal U+2028 and U+2029 in comments now raise, and the parser warns about unusual literal line breaks in strings. Write `"\u2028"` or `"\u2029"` to include those characters in a string.
+
+### Raw carriage returns in source
+
+Attribution: `1.20.0`.
+
+The parser rejects literal carriage returns inside strings, inside comments, and immediately after `?`. Use the escaped forms `"\r"` or `?\r` for carriage-return values.
+
+### Pinning bitstring sizes
+
+Attribution: `1.20.0`.
+
+Pin an already bound variable used as a segment size in a bitstring match.
 
 ```elixir
 size = 8
-<<value::size(^size)>> = <<42>>
+<<byte::size(^size)>> = <<42>>
 ```
 
-### Separate `require` from macro calls (`1.20.0`)
+### Undefined variables in quoted code
 
-`require SomeModule` still returns the module at runtime, but its macro expansion
-no longer produces module AST. Split chained calls:
+Attribution: `1.19.0`.
+
+`on_undefined_variable: :warn` is deprecated. Use parentheses for intended zero-arity calls instead of relying on the undefined-variable fallback.
+
+### Parser errors for invalid Unicode
+
+Attribution: `1.19.0`.
+
+`Code.string_to_quoted/2` now returns an error tuple for invalid Unicode sequences, so handle them in the same branch as other parse errors.
+
+## Macros, quoted code, and evaluation
+
+### Require expansion and unused requires
+
+Attribution: `1.20.0`.
+
+`require MyMacros` still returns the module at runtime, but it no longer expands to a module literal. Put `require MyMacros` on its own line before calling `MyMacros.expand()`, and remove unused requires to clear the new compiler warning.
+
+### Cursor parsing inside clauses
+
+Attribution: `1.17.0-changelog`.
+
+`Code.Fragment.container_cursor_to_quoted/2` can parse incomplete code with the cursor inside an anonymous function or a `rescue`, `catch`, `else`, or `after` clause.
+
+### Macro environment tooling
+
+Attribution: `1.17.0-changelog`.
+
+`Macro.Env` adds `define_alias/4`, `define_import/4`, and `define_require/4` for tracking declarations, and `expand_alias/4`, `expand_import/5`, and `expand_require/6` for resolving them in language tooling.
+
+### Source locations in quoted code
+
+Attribution: `1.17.0-changelog`.
+
+`quote` respects the `:line` option when `:file` is also set, so generated code can carry both parts of a source location.
+
+### Defaults for unwritten persisted attributes
+
+Attribution: `1.17.0-changelog`.
+
+`Module.get_attribute/3` returns the supplied default when a persisted attribute has yet to be written.
+
+### Root AST validation during unquoting
+
+Attribution: `1.18.0`.
+
+`unquote` and `unquote_splicing` validate root AST nodes during expansion, so malformed quoted terms fail earlier. Use `Macro.escape/1` to embed a runtime value that lacks a literal AST representation.
+
+### Editor cursor context
+
+Attribution: `1.18.0`.
+
+`Code.Fragment.surround_context/2` reports capture arguments such as `&1` with a distinct `:capture_arg` entry. It also distinguishes keyword keys.
+
+### Struct introspection in macros
+
+Attribution: `1.18.0`.
+
+Use `Macro.struct_info!(module, __CALLER__)` in a macro to obtain the field metadata returned by `module.__info__(:struct)`. `Macro.struct!/2` is soft-deprecated.
+
+### Custom struct escaping
+
+Attribution: `1.19`.
+
+Define `__escape__/1` in a struct's module to control how `Macro.escape/1` turns a struct value into quoted AST.
+
+### Debug callbacks for evaluated code
+
+Attribution: `1.20.0`.
+
+Pass the `:dbg_callback` option to a `Code` evaluation function such as `Code.eval_string/3` to customize how `dbg` behaves within that evaluation.
+
+## Protocol definition and derivation
+
+### Protocol-owned derivation
+
+Attribution: `1.18.0`.
+
+Define the optional `__deriving__/1` macro in the protocol when customizing `@derive`. The former `__deriving__/3` hook on the `Any` implementation is soft-deprecated.
+
+### Undefined protocol implementation messages
+
+Attribution: `1.18.0`.
+
+Set `@undefined_impl_description` in a protocol to add context to the error raised when a value has no implementation.
+
+### Defining structs alongside protocols
+
+Attribution: `1.19.0`.
+
+`defprotocol` blocks no longer allow `defstruct/1` or `defexception/1`. Move the struct or exception to a separate module.
+
+## Calendars, durations, and timeouts
+
+### Calendar duration shifts
+
+Attribution: `1.17.0`.
+
+`Date.shift/2` accepts calendar units such as `month: 2`, and `DateTime.shift/2` accounts for time-zone transitions. Each month shift can clamp the day to fit the target month, so two one-month shifts can yield a different date from a single two-month shift.
 
 ```elixir
-require SomeModule
-SomeModule.some_macro()
+Date.shift(~D[2016-01-31], month: 2)
+# => ~D[2016-03-31]
+
+~D[2016-01-31] |> Date.shift(month: 1) |> Date.shift(month: 1)
+# => ~D[2016-03-29]
 ```
 
-Do not write `require(SomeModule).some_macro()`.
+### Duration-based timeouts
 
-## JSON (`1.18.0`)
+Attribution: `1.17.0`.
 
-The built-in `JSON` module encodes, decodes, and produces encoded iodata without
-an external library. Object keys decode as binaries. Custom structs implement
-`JSON.Encoder`, which can be derived for selected fields; Calendar types already
-implement it.
+`Kernel.to_timeout/1` converts a duration such as `hour: 1` to a timeout usable with process and GenServer APIs.
 
 ```elixir
-defmodule User do
-  @derive {JSON.Encoder, only: [:id, :name]}
-  defstruct [:id, :name, :email]
-end
-
-json = JSON.encode!(%User{id: 1, name: "Ada"})
-%{"id" => 1, "name" => "Ada"} = JSON.decode!(json)
+Process.send_after(self(), :wake_up, to_timeout(hour: 1))
 ```
 
-## Timeouts, processes, and debugging
+### Wider date year range
 
-### Duration-based timeouts (`1.17.0`)
+Attribution: `1.17.0-changelog`.
 
-`Kernel.to_timeout/1` normalizes integers and calendar-style durations for APIs
-that expect a timeout:
+`Date` accepts years outside `-9999..9999`. For example, `Date.new(10_000, 1, 1)` constructs a date in year 10000.
 
-```elixir
-Process.send_after(pid, :wake_up, to_timeout(hour: 1))
-```
+### Calendar formatting callbacks
 
-### Via names for partition supervisors (`1.20.0`)
+Attribution: `1.19.0`.
 
-`PartitionSupervisor.count_children/1` and `PartitionSupervisor.stop/3` accept
-standard `{:via, module, term}` references:
+Name callbacks in `Calendar.strftime/3` can accept a second argument containing the original calendar value. For example, `Calendar.strftime(~D[2025-10-16], "%B", month_names: fn month, date -> "#{month}/#{date.year}" end)` returns `"10/2025"`.
 
-```elixir
-name = {:via, Registry, {MyRegistry, :partitions}}
-PartitionSupervisor.count_children(name)
-PartitionSupervisor.stop(name, :normal, :infinity)
-```
+### Gregorian day conversion with custom calendars
 
-### Custom `dbg` evaluation (`1.20.0`)
+Attribution: `2026-10-elixir-lang-elixir-release-notes`.
 
-The `Code` evaluation functions accept `:dbg_callback`, allowing embedded
-evaluators to customize `dbg`. Pipeline debugging now prints every intermediate
-stage.
+In Elixir 1.20.5, `Date.from_gregorian_days/2` passes a valid day fraction to non-ISO calendars.
 
-## Files, regexes, and inspection
+### Repeated seconds in ISO 8601 durations
 
-### Raw reads and recursive copies (`1.20.0`)
+Attribution: `2026-10-elixir-lang-elixir-release-notes`.
 
-`File.read/2` accepts `[:raw]`:
+Elixir 1.20.5 rejects a fractional seconds component after a whole seconds component in `Duration.from_iso8601/1`. For example, `PT1S2.5S` is rejected.
 
-```elixir
-File.read("data.bin", [:raw])
-```
+### ISO 8601 duration input length
 
-`File.cp_r/3` skips devices, named pipes, and other special files instead of
-failing with `:eio`. It preserves directory permissions and avoids loops caused
-by symlink cycles or a destination nested inside the source.
+Attribution: `2026-10-elixir-lang-elixir-release-notes`.
 
-### File callback and stream migrations (`1.19.0`, `1.20.0`)
+In Elixir 1.20.5, `Duration.from_iso8601/1` rejects inputs longer than 192 bytes.
 
-Pass a copy conflict callback as `on_conflict: callback` rather than the third
-positional argument to `File.cp/3` or `File.cp_r/3`. Call
-`File.stream!(path, lines_or_bytes, modes)` in that argument order.
+## Strings, JSON, URIs, and regular expressions
 
-### OTP 28 regex construction (`1.19.0`)
+### JSON encoding of map keys and calendar values
 
-Regexes cannot be struct field defaults on OTP 28. Initialize them while
-constructing the struct. A struct may implement `__escape__/1` to control how
-runtime values are escaped by `Macro.escape/1`.
+Attribution: `1.18.0`.
 
-```elixir
-defstruct [:regex]
-def new, do: %__MODULE__{regex: ~r/foo/}
-```
+`JSON.encode!/1` converts integer and atom map keys to JSON strings, and Calendar types already implement `JSON.Encoder`. For example, `JSON.encode!(%{42 => true})` produces `~s({"42":true})`.
 
-### Regex option APIs (`1.19.0`, `1.20.0`)
+### UTF-8 byte slicing
 
-`OptionParser` accepts `:regex` as an option type. `Regex.to_embed/2` produces a
-representation for embedding one regular expression in another. Import a regex
-created with uppercase `/E` by calling `Regex.import/1`:
+Attribution: `1.17.0-changelog`.
 
-```elixir
-OptionParser.parse(args, strict: [pattern: :regex])
-regex = Regex.import(~r/foo/E)
-Regex.match?(regex, "foo")
-```
+`String.byte_slice/3` slices by byte offset and byte count and drops partial UTF-8 code points at the boundaries. For example, `String.byte_slice("aé", 0, 2)` returns `"a"`.
 
-### Whole-structure inspect limits (`1.19.0`)
+### Regex command-line options
 
-Pretty printing consumes `:limit` across a whole nested structure rather than
-separately at each depth, so deep values may truncate sooner. The default limit
-increased from 50 to 100.
+Attribution: `1.19.0`.
 
-`Inspect` derivation accepts `optional: :all`. Replace the soft-deprecated
-`Inspect.Algebra.next_break_fits` in custom documents with optimistic or
-pessimistic groups.
+Declare `switches: [pattern: :regex]` in `OptionParser.parse/2` to have it parse an option value as a regular expression.
 
-```elixir
-@derive {Inspect, optional: :all}
-```
+### Embedding regular expressions
 
-## Core and protocol migrations
+Attribution: `1.19.0`.
 
-### Guard-safe minimum and maximum (`1.19.0`)
+Use `Regex.to_embed/2` to get an embeddable representation of a regex for use inside another regex.
 
-`min/2` and `max/2` are guard-safe:
+### Importing exported regexes
 
-```elixir
-def lower(a, b) when min(a, b) == a, do: a
-```
+Attribution: `1.20.0`.
 
-### Protocol-owned deriving (`1.18.0`)
+Use `Regex.import/1` to bring a regex defined with the uppercase `/E` modifier into Elixir's `Regex` API.
 
-A protocol may define its own optional `__deriving__/1` macro callback without
-requiring an empty implementation. The older `__deriving__/3` callback in the
-protocol's `Any` implementation is deprecated.
+### URI port bounds
 
-Defining a struct or exception inside `defprotocol` is rejected (`1.19.0`).
+Attribution: `2026-10-elixir-lang-elixir-release-notes`.
 
-### Undefined-variable fallback (`1.19.0`)
+Elixir 1.18.6 and 1.20.5 enforce port bounds in `URI.parse/1` (CVE-2026-109821).
 
-`on_undefined_variable: :warn` is hard-deprecated. Do not rely on an undefined
-identifier being converted into a function call.
+### JSON integer range
 
-### Core API replacements (`1.18.0`)
+Attribution: `2026-10-elixir-lang-elixir-release-notes`.
 
-- Replace `List.zip/1` with `Enum.zip/1`.
-- Replace `Module.eval_quoted/3` with `Code.eval_quoted/3`.
-- Replace `Tuple.append/2` with `Tuple.insert_at/3`.
-- Write EEx comments as `<%!-- ... --%>` or `<% # ... %>`, not `<%#`.
-- Implement `EEx.handle_text/3`, not arity two.
+In Elixir 1.18.6 and 1.20.5, the JSON decoder raises when a JSON integer falls outside the float64 range (CVE-2026-115274).
 
-### Node and Logger configuration (`1.19.0`, `1.20.0`)
+### Regex match limits
 
-Use `Node.start/2` with a keyword list instead of the soft-deprecated positional
-`Node.start/2-3` forms. Replace Logger's deprecated `:backends` setting by
-disabling `:default_handler` or starting custom backends from the application
-start callback. Replace `Logger.enable/1` and `Logger.disable/1` with
-`Logger.put_process_level/2` and `Logger.delete_process_level/1`.
+Attribution: `2026-10-elixir-lang-elixir-release-notes`.
+
+In Elixir 1.20.5, reaching the regex engine's match limit raises `SystemLimitError`. Earlier versions reported no match in this case.
+
+### Greek final sigma with the Armenian abbreviation mark
+
+Attribution: `2026-10-elixir-lang-elixir-release-notes`.
+
+Elixir 1.20.5 treats U+055F as ignorable when `String.downcase/2` and `String.capitalize/2` determine whether a Greek sigma is word-final.
+
+## Files and external commands
+
+### Commands without standard I/O
+
+Attribution: `1.17.0-changelog`.
+
+Pass `use_stdio: false` to `System.cmd/3` or `System.shell/2` to run a command without using the child process's standard input and output for port communication.
+
+### File copy conflict handlers
+
+Attribution: `1.19.0`.
+
+Give `File.cp/3` and `File.cp_r/3` a keyword option, as in `File.cp(source, destination, on_conflict: callback)`. Passing the callback directly as the third argument is deprecated.
+
+### Raw file reads
+
+Attribution: `1.20.0`.
+
+Pass `[:raw]` to `File.read/2` to read in raw mode, as in `File.read("data.bin", [:raw])`.
+
+### Recursive copies skip special files
+
+Attribution: `1.20.0`.
+
+`File.cp_r/3` skips devices and named pipes that previously caused an `:eio` error. It also preserves directory permissions.
+
+### File stream argument order
+
+Attribution: `1.20.0`.
+
+Pass the line mode or byte count before the file modes, as in `File.stream!("events.log", :line, [:utf8])`. The order with modes second is hard-deprecated.
+
+## Processes and supervisors
+
+### GenServer status callback
+
+Attribution: `1.17.0-changelog`.
+
+Implement `format_status/1` in your GenServer to customize status reporting. The `format_status/2` callback is soft-deprecated.
+
+### Runtime partition resizing
+
+Attribution: `1.18.0`.
+
+Use `PartitionSupervisor.resize!(:workers, 4)` to change the number of running partitions in `:workers`. The supervisor's initial partition count is its upper limit.
+
+### Node startup options
+
+Attribution: `1.19.0`.
+
+Use the keyword-list form of `Node.start/2`. Passing the name domain and tick time as positional arguments is soft-deprecated.
+
+### Via references for partition supervisors
+
+Attribution: `1.20.0`.
+
+`PartitionSupervisor.count_children/1` and `PartitionSupervisor.stop/3` now accept `{:via, module, term}` names.
+
+### Registry lock timeouts
+
+Attribution: `2026-10-elixir-lang-elixir-release-notes`.
+
+In Elixir 1.20.5, `Registry.lock/3` handles timeouts without crashing.
+
+### Task stream timeout messages
+
+Attribution: `2026-10-elixir-lang-elixir-release-notes`.
+
+Elixir 1.20.5 prevents `Task.async_stream/3` from leaving stray timeout messages.
+
+## Inspection and collection callbacks
+
+### Pretty-print limits
+
+Attribution: `1.19.0`.
+
+The inspect `limit` is now a single budget across the entire value, including nested containers. The default rises from 50 to 100.
+
+### Omitting default struct fields in Inspect
+
+Attribution: `1.19.0`.
+
+Use `@derive {Inspect, optional: :all}` before `defstruct` to omit every field whose value equals its default.
+
+### Inspect document grouping
+
+Attribution: `1.19.0`.
+
+Custom inspect documents can use optimistic or pessimistic groups in `Inspect.Algebra`. The `next_break_fits` API is soft-deprecated.
+
+### Appending tuple elements
+
+Attribution: `1.18.0`.
+
+Replace deprecated `Tuple.append(tuple, item)` with `Tuple.insert_at(tuple, tuple_size(tuple), item)`.
+
+### Enumerable slicing callbacks
+
+Attribution: `1.18.0`.
+
+When `Enumerable.slice/1` returns a slicing function, give it `start`, `length`, and `step` arguments so it can handle stepped slicing. Returning a two-argument slicing function is deprecated.
+
+## EEx engines and comments
+
+### EEx comment syntax
+
+Attribution: `1.18.0`.
+
+Replace `<%# ... %>` with `<%!-- ... --%>` for template comments. The old opener is hard-deprecated.
+
+### EEx text callbacks
+
+Attribution: `1.18.0`.
+
+Custom EEx engines should implement `handle_text(state, metadata, text)` as `handle_text/3`. The two-argument callback is hard-deprecated.

@@ -1,73 +1,97 @@
 # CLI and peer state
 
-## Incremental `AllowedIPs` updates
+## Incremental AllowedIPs updates
 
-Batch `1.0.20250521` adds incremental `AllowedIPs` operations to `wg set` on
-Linux. Prefix a CIDR with `+` to add it if it is absent, or with `-` to remove
-it if it is present:
+On Linux (1.0.20250521), prefix any CIDR in the peer's `wg set` `allowed-ips`
+list with `+` or `-` to make the entire update incremental. Entries with `+`
+or no prefix are added if absent; entries with `-` are removed if present.
+A list with no prefixes replaces the peer's existing AllowedIPs.
 
 ```sh
-wg set wg0 peer "$PEER_PUBLIC_KEY" \
-  allowed-ips +10.20.0.0/16,-10.10.0.0/16
+wg set wg0 peer "$peer_public_key" allowed-ips +192.0.2.0/24,-198.51.100.0/24,203.0.113.0/24
 ```
 
-The operation can contain additions and removals together. Because each
-operation is conditional on current membership, callers do not need to rebuild
-the peer's complete route list for a small change.
+Changes after `v1.0.20260223` add incremental AllowedIPs updates to the Windows
+backend and let `wg` pass the update flags to the FreeBSD kernel.
+On FreeBSD, use a kernel that supports those flags.
 
-An unprefixed list retains the earlier replacement behavior:
+## Repeated AllowedIPs entries
 
-```sh
-wg set wg0 peer "$PEER_PUBLIC_KEY" \
-  allowed-ips 10.20.0.0/16,10.30.0.0/16
+Within a single `[Peer]` block, repeated `AllowedIPs` entries contribute to the
+same list.
+
+```ini
+AllowedIPs = 192.0.2.0/24
+AllowedIPs = 2001:db8:1::/64
 ```
 
-Select the syntax from the desired state transition:
+## Removing a peer's preshared key
 
-| Desired transition | Syntax |
-| --- | --- |
-| Add a CIDR without replacing other entries | `+CIDR` |
-| Remove a CIDR without replacing other entries | `-CIDR` |
-| Replace the peer's entire list | Unprefixed CIDR list |
+With `wg syncconf` (1.0.20260223), if a peer remains in the configuration,
+deleting its `PresharedKey` entry and running `wg syncconf` clears the live key
+in place.
 
-The prefixes belong to individual CIDRs. In automation, do not accidentally
-mix an unprefixed replacement list into a command intended to make only
-incremental changes.
-
-## Clearing an omitted preshared key
-
-Batch `1.0.20260223` changes how `wg syncconf` handles a peer whose live state
-contains a preshared key but whose new configuration omits `PresharedKey`.
-Synchronization now explicitly clears the live preshared key.
-
-```sh
+```bash
 wg syncconf wg0 <(wg-quick strip wg0)
 ```
 
-The intended transition is:
+## Removing a peer's persistent keepalive
 
-```text
-live peer has preshared key
-             +
-new peer configuration omits PresharedKey
-             |
-             v
-live peer has no preshared key
+Starting with `v1.0.20260223`, removing `PersistentKeepalive` from a peer's
+configuration and reapplying the file with `wg syncconf` disables keepalives
+for that peer. The peer stays configured.
+
+## Endpoint DNS resolution retries
+
+`WG_ENDPOINT_RESOLUTION_RETRIES` sets the retry count for each peer's endpoint
+hostname. `wg` retries non-permanent resolution failures with an increasing
+delay. The default is 15 retries; `infinity` allows unlimited retries.
+
+```sh
+WG_ENDPOINT_RESOLUTION_RETRIES=3 wg set wg0 peer "$peer_public_key" endpoint vpn.example.net:51820
 ```
 
-Removing the setting from the source configuration is sufficient; removing
-and recreating the peer is unnecessary.
+## Key visibility in output
 
-### Safe review workflow
+Formatted `wg show` output prints private and preshared keys as `(hidden)`
+unless `WG_HIDE_KEYS=never`.
+The tab-separated `wg show wg0 dump` includes private and preshared key values,
+so treat its output as secret.
 
-1. Compare the peer entry in the live state with the configuration being
-   passed to `syncconf`.
-2. If `PresharedKey` was removed from the new configuration, expect the live
-   key to be cleared.
-3. Treat the omission as a security-relevant state change during review.
-4. Run the normal synchronization command.
-5. Inspect the resulting live configuration when confirmation is required.
+## ANSI color
 
-Do not carry forward the assumption that omission preserves a previous live
-preshared key. That assumption gives the wrong result for this synchronization
-behavior.
+Set `WG_COLOR_MODE=always` to force ANSI colors or `WG_COLOR_MODE=never` to
+disable them. With `auto`, an unset value, or an unrecognized value, `wg` uses
+color only when writing to a terminal.
+
+```sh
+WG_COLOR_MODE=never wg show
+```
+
+## Debug and verbose logging
+
+On OpenBSD and FreeBSD, run `ifconfig wg0 debug` to enable WireGuard debug
+messages for `wg0`, then read them with `dmesg`.
+
+Userspace WireGuard implementations conventionally enable verbose logging
+when started with `LOG_LEVEL=verbose` in their environment.
+
+## Windows command requirements and interface discovery
+
+The `wg` command on `master` after `v1.0.20260223` requires Windows 10 or later.
+
+`wg` omits disabled WireGuard adapters from Windows interface listings.
+Enable the adapter before looking for it with `wg show interfaces`.
+
+`wg` no longer performs its own elevation on Windows. Run commands that need
+administrator privileges from an elevated shell.
+
+## DNS re-resolution helper
+
+The `reresolve-dns` helper reads the current time from `EPOCHSECONDS`.
+Run it with a Bash version that provides that variable.
+
+## Embeddable C library endpoint type
+
+The embeddable library exposes a named `wg_endpoint` union, so C callers can
+declare endpoint storage independently of a peer structure.

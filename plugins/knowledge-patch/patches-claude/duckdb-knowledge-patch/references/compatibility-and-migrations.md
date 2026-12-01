@@ -1,136 +1,88 @@
 # Compatibility and migrations
 
-Use this reference when upgrading DuckDB, validating generated SQL against a
-new engine, or deciding whether an existing deployment remains supported.
-Relevant extraction batches: `1.2-1.4` and `1.5.0`.
+## Data correctness fixes
 
-## Release-line support
+### Linux allocator workaround (2026-11-duckdb-release-notes)
 
-DuckDB 1.5 is the current non-LTS line in the source material and is scheduled
-to reach end of life on 2026-09-01. The 1.4 LTS line remains supported through
-September 2026. Beginning with 1.4, every other release line is designated LTS
-and receives one year of community support.
+DuckDB 2.0.1 changes its bundled allocator to prevent silent data loss on affected Linux kernels. If you need to stay on an earlier version that uses the bundled allocator, apply the same setting when launching DuckDB. [CVE-2026-97945](https://app.opencve.io/cve/CVE-2026-97945)
 
-Treat engine support, extension availability, and storage-file compatibility
-as separate questions. An engine may still run on a platform while official
-extensions or a particular database storage version do not.
-
-## Expression and return-type changes
-
-### `date_trunc` on `DATE`
-
-In 1.5.0, applying `date_trunc` to a `DATE` returns `TIMESTAMP`, not `DATE`:
-
-```sql
-SELECT typeof(date_trunc('month', DATE '2026-03-27')); -- TIMESTAMP
+```sh
+DUCKDB_JE_MALLOC_CONF=muzzy_decay_ms:0 duckdb
 ```
 
-Add an explicit cast if a view, client decoder, schema comparison, or downstream
-expression requires a `DATE` result.
+### Filtering tables in 1.x databases (2026-11-duckdb-release-notes)
 
-### Map lookup
-
-Within the 1.2-1.4 batch, bracket lookup changed to return the value itself.
-`map_extract_value` is the named equivalent. `map_extract` retains the
-single-element-list result:
-
-```sql
-SELECT map(['k'], ['v'])['k'];               -- 'v'
-SELECT map_extract_value(map(['k'], ['v']), 'k'); -- 'v'
-SELECT map_extract(map(['k'], ['v']), 'k'); -- ['v']
-```
-
-Audit callers that index into the result or expect a list-typed column.
-
-### Timezone and pseudo-random behavior
-
-`current_time` and `current_date` use the local timezone and require ICU. A
-deployment that omits ICU cannot assume those expressions behave as before.
-
-The random-number generator state changed, so a fixed seed produces a different
-sequence from earlier engines. Treat seeded outputs as reproducible only within
-a compatible DuckDB implementation, not as permanent fixture data across an
-upgrade.
-
-### Nested-value serialization
-
-String values inside serialized nested structures escape quotes so the text can
-round-trip. Code that parsed or compared the old unquoted display must adapt.
-Use `array_to_string` when the intended output really is the old unquoted
-presentation rather than a round-trippable serialization.
-
-## Parser and identifier changes
-
-`AT` and `LAMBDA` are reserved identifiers and require quoting when used as
-object or column names. `GRANT` is no longer reserved. Inspect generated SQL,
-migration files, and ORM mappings for all three cases.
+Use 2.0.1 when querying databases written by 1.x. DuckDB 2.0.0 could omit rows with `NULL` values during filtering, and 2.0.1 also fixes compatibility issues with stored views and macros.
 
 ## Lambda syntax migration
 
-Both lambda forms parse in 1.5.0, but the single-arrow form warns:
+(1.2-1.4) In 1.3 and 1.4, `lambda_syntax = 'DEFAULT'` accepts both `lambda x: x + 1` and `x -> x + 1`. Set `lambda_syntax = 'DISABLE_SINGLE_ARROW'` to catch remaining arrow lambdas during migration, or choose `'ENABLE_SINGLE_ARROW'` to allow them explicitly.
+
+(1.5.0) In 1.5.0, under the default `lambda_syntax` setting, arrow lambdas emit a deprecation warning. Suppress it with `SET lambda_syntax = 'ENABLE_SINGLE_ARROW';`.
+
+(2026-10-duckdb-release-notes) The 2.0 default disables single-arrow lambdas. Both the old syntax and its opt-in setting are scheduled for removal in 2.1.
+
+## SQL behavior and result changes
+
+### Reduction lambda indices (1.2-1.4)
+
+From 1.2, the optional one-based index in `list_reduce` refers to the right-hand input to the lambda. For example, using 1.3 lambda syntax, `list_reduce(['a', 'b'], lambda x, y, i: x || y || i)` returns `ab2`.
+
+### Seeded random sequences (1.2-1.4)
+
+A fixed seed produces different `random()` values in 1.2 than in earlier releases. Regenerate expected outputs for tests that assert specific values.
+
+### `date_trunc` on a `DATE` (1.5.0)
+
+`date_trunc` with a `DATE` input now returns a `TIMESTAMP`. Cast the result back to `DATE` when a caller expects the old type, for example `date_trunc('month', DATE '2026-03-27')::DATE`.
+
+### Nested string serialization (1.2-1.4)
+
+From 1.3, string values in serialized lists are quoted and escaped so they can be parsed back. If a consumer expects the old unquoted representation, build it explicitly with `printf('[%s]', array_to_string(values_list, ', '))`.
+
+### Identifier keywords (1.2-1.4)
+
+In 1.3, quote `"AT"` and `"LAMBDA"` when using those words as identifiers. `GRANT` is no longer reserved.
+
+### Default CTE materialization (1.2-1.4)
+
+1.4 materializes common table expressions by default.
+
+### Multiple source matches in `MERGE` and `UPDATE ... FROM` (2026-10-duckdb-release-notes)
+
+DuckDB 2.0.1 restores the 1.x behavior after the change in 2.0.0. When a target row matches multiple source rows, 2.0.1 updates it once per match.
+
+## Database and input-file compatibility
+
+### 2.0 database file compatibility (2026-10-duckdb-release-notes)
+
+Database files created by 2.0 require a 2.0 or later reader. DuckDB 2.0 can read and write existing database files while preserving their readability by older versions.
+
+### CSV parser compatibility (1.2-1.4)
+
+The CSV reader defaults to `strict_mode = true` in 1.2, so mixed newline styles can fail dialect detection. The reader also supports Latin-1 and UTF-16, accepts delimiters up to four bytes, and lifts the previous 8 MB row-size ceiling.
 
 ```sql
--- Preferred
-SELECT list_transform([1, 2, 3], lambda x: x + 1);
-
--- Compatibility controls
-SET lambda_syntax = 'ENABLE_SINGLE_ARROW';
-SET lambda_syntax = 'DISABLE_SINGLE_ARROW';
+FROM read_csv('mixed-newlines.csv', strict_mode = false);
+FROM read_csv('latin1.csv', encoding = 'latin-1', sep = '||');
 ```
 
-`ENABLE_SINGLE_ARROW` retains `x -> x + 1` without a warning.
-`DISABLE_SINGLE_ARROW` turns the warning into an error so a codebase can find
-remaining uses before migration. The arrow form is scheduled for default
-disablement in 2.0.
+### Parquet statistics and `NaN` (2026-11-duckdb-release-notes)
 
-## Spatial axis-order migration
+Run `SET parquet_can_have_nan = true;` when reading Parquet files whose statistics omit `NaN` values.
 
-Spherical and spheroidal distance, perimeter, area, and within functions, plus
-`ST_Transform`, are moving from legacy `(x = latitude, y = longitude)` handling
-to conventional `(x = longitude, y = latitude)` handling. An unset
-`geometry_always_xy` warns in 1.5.0:
+## Local time and ICU dependencies
 
-```sql
-SET geometry_always_xy = true;  -- new behavior
-SET geometry_always_xy = false; -- pin legacy behavior temporarily
-```
+### Local time and date require ICU (1.2-1.4)
 
-The unset state is scheduled to become an error in 2.0; `true` is scheduled to
-become the default in 2.1. See [Spatial and geometry](spatial-and-geometry.md)
-before changing geospatial production queries.
+In 1.2, `current_time` and `current_date` use the local time zone. ICU must be loaded for these expressions and their aliases `get_current_time()` and `today()`.
 
-## CSV strictness
+### ICU library dependency (2026-10-duckdb-release-notes)
 
-RFC 4180-style strict parsing is enabled by default. For a known irregular file,
-such as one containing mixed newline styles, opt out on that read:
+The `icu` extension now implements time zones, calendars, and collations itself and bundles IANA time-zone data, removing the ICU library dependency.
 
-```sql
-FROM read_csv('legacy.csv', strict_mode = false);
-```
+## Release support and later extensions
 
-Do not assume a permissively parsed fixture proves that production input will
-load under the default.
+Community support for DuckDB 1.4 LTS ended on November 17, 2026. DuckDB extended 1.5 support until March 2027. The 2.0 LTS line has community support through at least October 2027. [2.0 announcement](https://duckdb.org/2026/10/21/announcing-duckdb-200.html) · [2.0.1 support update](https://duckdb.org/2026/11/20/announcing-duckdb-201.html)
 
-## Linux compatibility floor
-
-Official Linux binaries starting with 1.3 require glibc 2.28 or later.
-Extensions are no longer published for `linux_amd64_gcc4`. Older systems must
-build DuckDB from source rather than expecting the old extension target.
-
-For musl systems such as Alpine, use the musl build and install `libstdc++`.
-This is distinct from the glibc requirement for the regular official build.
-
-## Upgrade checklist
-
-1. Record the engine, CLI, and loaded extension versions.
-2. Locate `date_trunc` calls whose declared or decoded type matters.
-3. Locate bracket map lookups and distinguish scalar from list expectations.
-4. Quote identifiers named `AT` or `LAMBDA`; reconsider unnecessary quoting of
-   `GRANT` only when doing so is useful.
-5. Replace arrow lambdas or use `DISABLE_SINGLE_ARROW` to expose remaining uses.
-6. Set `geometry_always_xy` explicitly and verify known coordinate pairs.
-7. Re-test timezone-sensitive and fixed-seed behavior.
-8. Re-test comparisons or parsers that consume nested-value text.
-9. Check glibc or musl requirements and extension distribution targets.
-10. Verify that every database file uses a storage version accepted by all
-    readers; engine upgrades alone do not decide that compatibility.
+DuckDB introduced an every-other-release LTS cadence with 1.4 and originally planned one year of community support for each LTS line (`1.2-1.4`). The earlier release calendar listed September 16, 2026 for 1.4 and September 1, 2026 for 1.5 (`1.5.0`). The later announcements supersede both dates.

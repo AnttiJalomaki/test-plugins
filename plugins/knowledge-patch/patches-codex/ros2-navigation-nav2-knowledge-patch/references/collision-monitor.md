@@ -1,182 +1,82 @@
 # Collision Monitor
 
-## Command pipeline and fail-safe timeouts
+## Command wiring and runtime controls
 
-Collision Monitor normally consumes desired velocity on `cmd_vel_smoothed`
-(`cmd_vel_raw` before Jazzy) and publishes the safety-adjusted command on
-`cmd_vel`.
+### Velocity command wiring
 
-If any observation source is stale for `source_timeout`, the monitor stops the
-robot. The node default is `2.0` seconds; `0.0` disables the check, and a
-source-specific value overrides the node value. `stop_pub_timeout`, default
-`1.0`, controls how long zero commands continue after a stop.
+Collision Monitor reads desired velocity from `cmd_vel_in_topic`, which defaults to `cmd_vel_smoothed` from Jazzy onward and `cmd_vel_raw` before Jazzy, and publishes filtered commands on `cmd_vel_out_topic` (default `cmd_vel`). Match the message type across the command chain with `enable_stamped_cmd_vel`, which defaults to `true` (`TwistStamped`) from Kilted onward and `false` (`Twist`) in Jazzy and older releases.
 
-```yaml
-cmd_vel_in_topic: cmd_vel_smoothed
-cmd_vel_out_topic: cmd_vel
-source_timeout: 2.0
-stop_pub_timeout: 1.0
-scan:
-  source_timeout: 0.2
-```
+From Kilted, update the base driver and simulator for `geometry_msgs/msg/TwistStamped` on the existing velocity-command topics. To retain `Twist`, set `enable_stamped_cmd_vel: false` on every participating Nav2 publisher and subscriber.
 
-Keep a complete command chain: controller, optional smoother, Collision
-Monitor, then the hardware-facing command consumer.
+### Source freshness and stopping
 
-## Motion compensation and action state
+`source_timeout` stops the robot if an enabled source goes stale for 2.0 s by default. Override it under a source ID or set it to `0.0` to skip freshness checks at that scope. `stop_pub_timeout` governs how long zero-velocity commands continue to publish after stopping and defaults to 1.0 s.
 
-`base_shift_correction` defaults to `true`. It compensates sensor points for
-base motion between the observation timestamp and the current processing
-cycle. Disabling it reduces processing but is not recommended for fast robots
-at modest sensor rates.
+### Runtime controls and action state
 
-Setting the otherwise-empty `state_topic` creates a publisher that reports the
-active polygon name and action type.
+Node-level `enabled` sets the startup state and defaults to `true`. Use the `/toggle` service or the `ToggleCollisionMonitor` BT action to change it at runtime, and set `<zone>.enabled` or `<source>.enabled` dynamically to control individual zones or sources. Set `state_topic` to publish the active zone name and action type. An empty value disables the publisher.
 
-```yaml
-base_shift_correction: true
-state_topic: collision_monitor_state
-```
+### Motion compensation for observations
 
-## Zone actions and arbitration
+`base_shift_correction` defaults to `true` and compensates for base motion between the latest source measurement and command processing. The correction uses odometry, so keep odometry updates frequent when the base moves appreciably between sensor readings.
 
-Every entry in `polygons` names a zone with `type` and `action_type`:
+## Zone geometry and activation
 
-| Action | Effect |
-| --- | --- |
-| `stop` | Zero all commanded motion |
-| `slowdown` | Multiply speed by `slowdown_ratio` |
-| `limit` | Cap linear and angular speed |
-| `approach` | Scale motion to maintain `time_before_collision` |
+### Zone trigger and release thresholds
 
-At least `min_points` readings must fall inside a zone. If several zones
-trigger, the most restrictive action wins.
+`min_points` is an inclusive threshold and defaults to `4`. When migrating a Humble configuration that uses `max_points`, set `min_points` to the old value plus one. Set `trigger_consecutive_points` and `release_consecutive_points` to require consecutive processing cycles at or above the threshold and below the threshold, respectively. Both default to one cycle.
+
+### Subscribed zone geometry
+
+For `stop`, `slowdown`, or `limit`, set `polygon_sub_topic` to supply polygon vertices or a circle radius dynamically. For a polygon with `action_type: approach`, use `footprint_topic` (default `local_costmap/published_footprint`). Static `points` or `radius` take precedence when set. Enable `polygon_subscribe_transient_local` for transient-local durability on either subscription.
+
+### Velocity-dependent polygons
+
+Set `type: velocity_polygon` and list the sub-polygons in match order under `velocity_polygons`. The first match wins, so put a sub-polygon covering the full command range last as a fallback. With `holonomic: false`, the linear bounds match signed x velocity. With `holonomic: true`, they match nonnegative planar speed and `direction_start_angle` and `direction_end_angle` constrain movement direction in radians (default `-π` to `π`). The `theta_min` and `theta_max` bounds match angular velocity in both modes.
 
 ```yaml
-polygons: [stop_zone, approach_zone]
-stop_zone:
-  type: circle
-  radius: 0.3
-  action_type: stop
-  min_points: 4
-approach_zone:
-  type: polygon
-  action_type: approach
-  footprint_topic: local_costmap/published_footprint
-  time_before_collision: 2.0
-  simulation_time_step: 0.1
+collision_monitor:
+  ros__parameters:
+    observation_sources: [scan]
+    scan:
+      type: scan
+      topic: scan
+    polygons: [VelocityStop]
+    VelocityStop:
+      type: velocity_polygon
+      action_type: stop
+      holonomic: false
+      velocity_polygons: [forward, fallback]
+      forward:
+        points: "[[0.8, 0.3], [0.8, -0.3], [-0.3, -0.3], [-0.3, 0.3]]"
+        linear_min: 0.1
+        linear_max: 1.0
+        theta_min: -1.0
+        theta_max: 1.0
+      fallback:
+        points: "[[0.3, 0.3], [0.3, -0.3], [-0.3, -0.3], [-0.3, 0.3]]"
+        linear_min: -1.0
+        linear_max: 1.0
+        theta_min: -1.0
+        theta_max: 1.0
 ```
 
-## Static and subscribed geometry
+## Observation sources
 
-Polygon `points` are a string containing at least three `[x, y]` pairs;
-circles use `radius`. When static geometry is omitted, stop, slowdown, and limit
-zones can consume `polygon_sub_topic`, containing polygon points or a circle
-radius. An approach polygon can consume `footprint_topic`.
+### Point-cloud filtering and transport
 
-Static geometry wins when both static and subscribed forms are configured.
-`polygon_subscribe_transient_local` selects transient-local durability.
+For a `pointcloud` source, `min_range` rejects points by Euclidean distance from the sensor origin and defaults to `0.0` m. The `min_height` and `max_height` bounds default to `0.05` and `0.5` m. Set `use_global_height: true` for clouds carrying a ground-relative `height` field, which is used as supplied for those checks. Set per-source `transport_type` to `raw` (default), `draco`, `zlib`, or `zstd`.
 
-```yaml
-dynamic_stop:
-  type: polygon
-  polygon_sub_topic: safety_zone
-  polygon_subscribe_transient_local: true
-  action_type: stop
-  min_points: 4
-```
+### Range and polygon source sampling
 
-## Humble point-threshold migration
+A `range` source generates obstacle points along the field-of-view arc at `obstacles_angle` increments in radians (default one degree), with both endpoints always included. A `polygon` source uses `sampling_distance` (default `0.1` m) to set the spacing between sampled obstacle points.
 
-Humble's `max_points` represented the largest safe point count. Newer releases
-use `min_points`, the smallest triggering count. Preserve the boundary with:
+### Costmap obstacle sources
 
-```text
-min_points = max_points + 1
-```
+Add a `type: costmap` entry under an ID listed in `observation_sources` and subscribe to a topic carrying `nav2_msgs/msg/Costmap`. `cost_threshold` defaults to `253`, including inscribed and lethal cells. Set it to `254` to keep only lethal cells among known costs. Unknown cells (cost `255`) are controlled separately by `treat_unknown_as_obstacle`, which defaults to `true`.
 
-## Velocity-dependent safety zones
+## Collision Detector
 
-A `velocity_polygon` chooses the first named sub-polygon whose linear and
-angular ranges contain the current command. Order overlaps deliberately and
-finish with a range that covers every velocity as a fallback.
+### Collision Detector costmap and debounce options
 
-For non-holonomic robots, `linear_min` and `linear_max` are signed x velocity,
-so reverse is negative. With `holonomic: true`, they are nonnegative resultant
-speed magnitudes and may also be constrained with `direction_start_angle` and
-`direction_end_angle`.
-
-```yaml
-velocity_stop:
-  type: velocity_polygon
-  action_type: stop
-  min_points: 4
-  holonomic: false
-  velocity_polygons: [forward, fallback]
-  forward:
-    points: "[[0.5, 0.3], [0.5, -0.3], [-0.2, -0.3], [-0.2, 0.3]]"
-    linear_min: 0.0
-    linear_max: 1.0
-    theta_min: -1.0
-    theta_max: 1.0
-  fallback:
-    points: "[[0.3, 0.3], [0.3, -0.3], [-0.3, -0.3], [-0.3, 0.3]]"
-    linear_min: -1.0
-    linear_max: 1.0
-    theta_min: -1.0
-    theta_max: 1.0
-```
-
-## Observation-source filtering
-
-Point-cloud sources retain points between `min_height` and `max_height` and
-beyond `min_range`. `use_global_height: true` filters on an already-global
-`height` field instead of transformed `z`. Point-cloud sources may use a
-compressed `point_cloud_transport` by selecting `transport_type`; it defaults
-to `raw`.
-
-Range sources synthesize arc points at `obstacles_angle` spacing, which defaults
-to one degree. Polygon sources sample their boundary at `sampling_distance`,
-default `0.1`.
-
-```yaml
-observation_sources: [depth, sonar]
-depth:
-  type: pointcloud
-  topic: camera/points
-  min_height: 0.05
-  max_height: 0.5
-  min_range: 0.2
-sonar:
-  type: range
-  topic: sonar
-  obstacles_angle: 0.0174533
-```
-
-## Costmap observation source
-
-Collision Monitor and Collision Detector accept `nav2_msgs/Costmap` through
-`CostmapSource`. Treat this source as caution-required safety configuration and
-validate its update timing and cost policy on the deployed map pipeline.
-
-For a configured costmap source, `cost_threshold` defaults to `253`, so only
-inscribed or lethal cells become obstacle points. Cost `255` is handled
-separately by `treat_unknown_as_obstacle`, which defaults to `true`. Disable it
-when large unknown regions must not trigger the monitor.
-
-```yaml
-costmap:
-  type: costmap
-  topic: local_costmap/costmap
-  cost_threshold: 254
-  treat_unknown_as_obstacle: false
-```
-
-## Runtime toggle and temporal debounce
-
-The `Toggle` service and `ToggleCollisionMonitor` BT node can disable all
-Collision Monitor polygons while leaving sensor checking active.
-
-Each polygon may set `trigger_consecutive_points` and
-`release_consecutive_points` to debounce activation and release across cycles.
-Values of `1` and `1` preserve single-cycle behavior.
+In Lyrical, Collision Detector also accepts `nav2_msgs/msg/Costmap` observations via its costmap source. Its polygons support `trigger_consecutive_points` and `release_consecutive_points`, both defaulting to one processing cycle.

@@ -1,119 +1,110 @@
 # Security, Cryptography, and Networking
 
-Compatibility notes are attributed to `10.0-guides`, APIs to `10.0`, and the
-servicing release to `10.0.11`.
+## Security servicing
 
-## Security Servicing
+### Security servicing update (`10.0.11`)
 
-.NET 10.0.11 addresses the following vulnerabilities:
+Update .NET 10 deployments to runtime `10.0.11` for fixes to
+CVE-2026-62898, CVE-2026-62899, CVE-2026-62900, CVE-2026-62901,
+CVE-2026-62886, CVE-2026-62871, CVE-2026-70354, CVE-2026-62902,
+CVE-2026-62897, and CVE-2026-62909.
 
-- Remote code execution: CVE-2026-70354 and CVE-2026-62897.
-- Elevation of privilege: CVE-2026-62886, CVE-2026-62871, and CVE-2026-62909.
-- Information disclosure: CVE-2026-62898, CVE-2026-62900, and CVE-2026-62902.
-- Security feature bypass: CVE-2026-62899.
-- Denial of service: CVE-2026-62901.
+## Cryptographic compatibility and platform support
 
-Update deployed runtimes and refresh .NET 10 container images. Merely installing an
-SDK on a build machine does not update already-published framework-dependent hosts or
-existing runtime/container deployments.
+### OpenSSL platform requirements (`10.0-guides`)
 
-Runtime 10.0.11 is included in SDK 10.0.400, 10.0.303, and 10.0.111; those SDKs also
-install matching updated .NET and ASP.NET Core runtimes, so separate runtime packages
-are unnecessary on that machine.
+Unix deployments that use OpenSSL require version 1.1.1 or later. Switch macOS callers of OpenSSL cryptographic primitives to platform-neutral APIs.
 
-## Cryptography Compatibility
+### Nullable COSE signer key (`10.0-guides`)
 
-Composite ML-DSA moved to draft-08. Confirm external peers and stored key/signature
-formats use the same draft.
+Check `CoseSigner.Key` for null before dereferencing it. A signer can now expose a null key.
 
-The ML-DSA and SLH-DSA `SecretKey` members were renamed to `PrivateKey`. Update source
-and reflection-based member lookup.
+### Post-quantum private-key names (`10.0-guides`)
 
-`CoseSigner.Key` and key parameters on `X509Certificate` and `PublicKey` can be null.
-Update nullable handling instead of assuming a key is always present.
+Replace `SecretKey` with `PrivateKey` in references to the renamed `MLDsa` and `SlhDsa` members.
 
-On Unix, .NET requires OpenSSL 1.1.1 or later. OpenSSL cryptographic primitives are
-not supported on macOS. Validate support with the API/platform path actually used.
+## Certificate export and key wrapping
 
-`X500DistinguishedName` validation is stricter. Reject or normalize invalid names
-rather than relying on earlier permissive parsing.
+### PKCS#12 export algorithms (`10.0`)
 
-The OpenSSL override environment variable is
-`DOTNET_OPENSSL_VERSION_OVERRIDE`. Replace older override names in launch and
-deployment configuration.
+Use `certificate.ExportPkcs12(Pkcs12ExportPbeParameters.Pbes2Aes256Sha256, password)` to select AES-256 and SHA-256 for a PFX. Use `Pkcs12TripleDesSha1` for legacy readers or pass a `PbeParameters` object to select the algorithms and iteration count explicitly.
 
-## Algorithm-Specific Certificate Lookup and PFX Export
+### AES Key Wrap with Padding (`10.0`)
 
-In `10.0`, `X509Certificate2Collection.FindByThumbprint` accepts a
-`HashAlgorithmName`. Prefer it to `Find(FindByThumbprint, ...)`, whose SHA-1-only
-behavior can confuse same-length hash values.
-
-`X509Certificate.ExportPkcs12` accepts either a `Pkcs12ExportPbeParameters` preset or
-custom `PbeParameters`. Choose deliberately between broadly compatible 3DES/SHA-1 and
-modern AES-256/SHA-256 output according to the recipient's capabilities.
+Use `Aes.DecryptKeyWrapPadded` to unwrap an RFC 5649 key. Set the key-encryption key on the `Aes` instance and read the returned number of bytes from the destination span.
 
 ```csharp
-var matches = certificates.FindByThumbprint(HashAlgorithmName.SHA256, thumbprint);
-byte[] pfx = certificate.ExportPkcs12(
-    Pkcs12ExportPbeParameters.Pbes2Aes256Sha256, password);
-```
-
-## Post-Quantum Cryptography APIs
-
-The `10.0` types `MLKem`, `MLDsa`, and `SlhDsa` expose static key generation/import
-methods rather than deriving from `AsymmetricAlgorithm`. Check each type's
-`IsSupported` property: availability requires OpenSSL 3.5+ or Windows CNG with PQC
-support.
-
-`MLDsa` and `SlhDsa` remain experimental under `SYSLIB5006`; some `MLKem` methods are
-also experimental. Keep warnings and support checks visible in application policy.
-
-```csharp
-if (MLKem.IsSupported)
-{
-    using var key = MLKem.GenerateKey(MLKemAlgorithm.MLKem768);
-}
-```
-
-## AES KeyWrap with Padding
-
-In `10.0`, `Aes` implements RFC 5649 AES-KWP with APIs such as
-`DecryptKeyWrapPadded`. When writing into caller-provided storage, the method returns
-the unwrapped key length; use only that portion of the destination.
-
-```csharp
-using Aes aes = Aes.Create();
+using var aes = Aes.Create();
 aes.SetKey(keyEncryptionKey);
 int length = aes.DecryptKeyWrapPadded(wrappedKey, destination);
 ```
 
-## Networking Defaults and Validation
+### Unpadded AES Key Wrap
 
-Trimmed publications disable HTTP/3 by default. If HTTP/3 is required, configure it
-explicitly and verify the trimmed output rather than only an untrimmed development
-build.
+Use `Aes.EncryptKeyWrap` and `Aes.DecryptKeyWrap` when the key format calls for unpadded AES Key Wrap.
 
-Browser HTTP clients stream responses by default. Do not assume the full response is
-buffered before consumer code begins reading it.
+## Post-quantum cryptography and key agreement
 
-`Uri` no longer applies its former length limits. Apply application-specific limits
-where resource usage or protocol constraints require them.
+### Post-quantum keys and platform support (`10.0`)
 
-`MailAddress` rejects addresses containing consecutive dots. Treat newly rejected
-input as invalid rather than preprocessing it into acceptance without policy review.
+`MLKem`, `MLDsa`, and `SlhDsa` generate and import keys through static methods such as `MLKem.GenerateKey(MLKemAlgorithm.MLKem768)`. Check the type's `IsSupported` property first because platform support requires OpenSSL 3.5+ or Windows CNG with post-quantum support. `MLDsa`, `SlhDsa`, and `CompositeMLDsa` carry the experimental diagnostic `SYSLIB5006`, and some `MLKem` methods are also experimental.
 
-## Opt-In macOS Client TLS 1.3
+### Prehashed and external-mu ML-DSA (`10.0`)
 
-In `10.0`, macOS clients can use TLS 1.3 with `SslStream` and `HttpClient` by opting
-into Network.framework:
+`SignPreHash` and `VerifyPreHash` take a digest and its dotted-decimal algorithm OID. For example, call `key.SignPreHash(SHA3_256.HashData(data), "2.16.840.1.101.3.4.2.8")`. Use `SignMu(externalMu)` and `VerifyMu(externalMu, signature)` when the caller provides the external mu value.
 
-```csharp
-AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true);
-```
+### Composite ML-DSA (`10.0`)
 
-The equivalent environment variable is
-`DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK=1`.
+Use `CompositeMLDsa` for the supported ML-DSA/RSA combinations. For example, generate a signing key with `CompositeMLDsa.GenerateKey(CompositeMLDsaAlgorithm.MLDsa65WithRSA4096Pss)` and sign with `key.SignData(data)`.
 
-This path is client-only. It can remove TLS 1.0/1.1 availability and change
-buffering, cancellation, zero-byte-read, and internationalized-domain-name behavior.
-Exercise those behaviors before enabling it broadly.
+### HPKE and ML-KEM
+
+.NET 11 exposes experimental composite ML-KEM and Hybrid Public Key Encryption APIs, with managed HPKE implementations for supported suites. `EnvelopedCms` also supports ML-KEM recipients.
+
+### X25519 key exchange
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+Use `System.Security.Cryptography.X25519DiffieHellman` for X25519 key agreement.
+
+## TLS implementations and sessions
+
+### Opt-in TLS 1.3 for macOS clients (`10.0`)
+
+Set `AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true)` or launch with `DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK=1` to enable Network.framework-backed client TLS for `SslStream` and `HttpClient`. The new stack may drop TLS 1.0 and 1.1 support and may reject some Unicode hostnames, for which ASCII A-labels are preferable.
+
+### Caller-driven TLS sessions
+
+`TlsBufferSession` and `TlsSocketSession` provide experimental APIs for applications that drive the TLS session themselves.
+
+## HTTP, DNS, and QUIC behavior
+
+### HTTP/3 in trimmed apps (`10.0-guides`)
+
+Publishing with `<PublishTrimmed>true</PublishTrimmed>` disables HTTP/3 support by default.
+
+### Browser HTTP responses (`10.0-guides`)
+
+Browser HTTP clients stream response bodies by default. Code that needs the complete body in memory can explicitly buffer the response content.
+
+### HTTP connection behavior
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+HTTP/2 automatically downgrades for Windows authentication. HTTP clients can also use request-body compression wrappers and configure connection eviction.
+
+### Initial HTTP/2 stream limit
+
+Set `SocketsHttpHandler.InitialHttp2MaxConcurrentStreams` to cap HTTP/2 stream concurrency before the server sends its `SETTINGS` frame.
+
+### Typed DNS resolution
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+The networking libraries expose typed DNS record resolution APIs.
+
+### QUIC stream priority
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+Use `QuicStream.Priority` to set stream priority for HTTP/3 traffic.

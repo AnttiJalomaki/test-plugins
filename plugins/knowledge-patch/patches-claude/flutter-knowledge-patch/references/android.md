@@ -1,156 +1,128 @@
 # Android platform integration
 
-## Project and embedding migrations
+## Build tools and SDK compatibility
 
-### Gradle plugin application and embedding APIs (3.29.0)
+### Android project defaults and validation
 
-The imperative Flutter Gradle-script application mechanism is removed. Projects
-created before Flutter 3.16 that still emit its warning must migrate to declarative
-plugin application.
+(3.32.0)
 
-The Android v1 embedding Java APIs are removed (breaking-change-guides). Migrate
-applications and plugins to the v2 embedding; do not preserve v1 shims in new work.
+New Android project templates use Kotlin 2.1.0 and Gradle 8.12, and the tooling warns when the Android Gradle Plugin version is below 8.3. Flutter also validates the app's minimum SDK, so set `minSdk = flutter.minSdkVersion` in `android/app/build.gradle.kts` to adopt the SDK's supported minimum.
 
-Newly created plugins use Gradle Kotlin DSL by default (3.41-guide).
+### Android SDK and build-tool minimums
 
-### Build baselines
+(3.35-guide)
 
-New templates in 3.32.0 use Kotlin 2.1.0 and Gradle 8.12. Flutter enforces its
-Android `minSdk` and warns below Android Gradle Plugin 8.3 instead of 7.3, so older
-projects can require upgrades.
+`flutter.minSdkVersion` is now API 24 (Android 7). Raise any hard-coded `minSdk` to at least 24. The 3.35 upgrade guidance sets the build-tool floor at Gradle 8.7.0, Android Gradle Plugin 8.6.0, and Java 17.
 
-By 3.35-guide, Flutter's Android minimum is API 24. The minimum build stack is
-Gradle 8.7.0, AGP 8.6.0, and Java 17. Android x86 32-bit is deprecated; ARM 32-bit
-and x86_64 remain supported. Projects overriding `flutter.minSdkVersion` must raise
-that value.
+### Android build-tool compatibility
 
-For 3.38-guide, the tested combination is Kotlin Gradle Plugin 2.2.20 with AGP
-8.11.1 and Gradle 8.14; AGP 8.11.1 requires at least Gradle 8.13. The default
-`ndkVersion` is NDK r28 to meet 16 KB page-alignment requirements for Android
-15-and-newer targets.
+(3.38-guide)
 
-Trust the selected Flutter SDK's validation and project templates over mixing these
-snapshots into an untested combination.
+Flutter 3.38 CI tested Java 17, Kotlin Gradle Plugin 2.2.20, Android Gradle Plugin 8.11.1, and Gradle 8.14 together. AGP 8.11.1 requires Gradle 8.13 or later, and `flutter.compileSdkVersion` supplies API 36. [Flutter 3.38 Android dependency updates](https://blog.flutter.dev/whats-new-in-flutter-3-38-3f7b258f7228)
 
-### Android Gradle Plugin 9 transition
+### Android Gradle Plugin compatibility
 
-At 3.41-guide, apps using plugins and plugins themselves were not yet supported on
-AGP 9; avoid backporting a later migration to that SDK.
+(3.41-guide)
 
-At 3.44-guide, AGP 9's built-in Kotlin support requires removing the separately
-applied Kotlin Gradle plugin from applications and plugins. A migrated plugin must
-declare a minimum Flutter SDK of 3.44, and its dependencies must also migrate before
-temporary compatibility is removed.
+Defer AGP 9 upgrades for Android plugin projects and Flutter apps that use plugins. Newly generated Flutter plugin projects use the Kotlin DSL for their Gradle files. [AGP 9 guidance](https://docs.flutter.dev/release/breaking-changes/migrate-to-agp-9) · [Compatibility issue](https://github.com/flutter/flutter/issues/181383)
 
-Gradle 9-compatible configuration uses `minSdk` rather than `minSdkVersion`
-(3.38.0). The `disable-abi-filtering` project flag lets product-flavor
-`abiFilters` take precedence over Flutter's injected filters (3.41.0).
+### Built-in Kotlin in Android Gradle Plugin 9
 
-## System UI, screens, and policy changes
+(3.44-guide)
 
-Flutter 3.27 made `SystemUiMode.edgeToEdge` the default
-(breaking-change-guides). Layout content around system bars explicitly.
+Remove the separate Kotlin Gradle plugin from Android app and plugin build files when migrating to AGP 9's built-in Kotlin. Migrate dependencies that still apply it before switching the app, and set `environment.flutter: '>=3.44.0'` in the pubspec of a migrated Flutter plugin. Flutter's compatibility support for the separate Kotlin plugin is temporary. [App migration](https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin/for-app-developers) · [Plugin migration](https://docs.flutter.dev/release/breaking-changes/migrate-to-built-in-kotlin/for-plugin-authors)
 
-Projects using framework defaults target Android SDK 36 by 3.35.0. Android 16
-deprecates edge-to-edge opt-out; `SystemChrome.setPreferredOrientations` can be
-ineffective, and embedder methods that set status-bar, navigation-bar, or
-navigation-divider colors are deprecated.
+### Kotlin Gradle Plugin minimum
 
-On Android 17, large screens ignore application orientation and resizability
-restrictions (breaking-change-guides). Build layouts that tolerate resizing and
-orientation changes.
+(3.44.0)
 
-`MediaQueryData.displayCornerRadii` exposes physical and logical display-corner
-radii so layouts can avoid clipping on aggressively rounded screens
-(3.44-guide).
+When using the separate Kotlin Gradle Plugin, use version 2.0.0 or later. Flutter's Android tooling treats lower versions as a build error. [Kotlin Gradle Plugin version check](https://github.com/flutter/flutter/pull/184385)
 
-```dart
-final cornerRadii = MediaQuery.of(context).displayCornerRadii;
-```
+### Verified Android build tools
 
-On API 35 and later, wrap sensitive UI in `SensitiveContent` when media projection
-should obscure the entire app screen (3.35-guide).
+(3.47)
 
-## Rendering
+Flutter 3.47 verifies Java 17 with Kotlin Gradle Plugin 2.4.0, Android Gradle Plugin 9.1.0, and Gradle 9.3.1. AGP 9.1.0 requires Gradle 9.3.1 or later.
 
-### Impeller backend selection
+### Jetifier in Android templates
 
-In 3.29.0, Android devices without a working Vulkan driver fall back to Impeller's
-OpenGLES backend rather than Skia. By 3.29.3, API 28 and older use Skia while API
-29 and newer default to Impeller; the emulator and specified older MediaTek,
-PowerVR, and Samsung XClipse configurations use Impeller OpenGLES
-(3.32-guide).
+(3.38.0)
 
-Opting out of Impeller on Android is deprecated (3.38.0). Test the selected backend
-on representative devices instead of assuming Vulkan, OpenGLES, or Skia from the
-OS version alone.
+New Android projects omit the `android.enableJetifier` setting. Update any dependencies that still require Jetifier when adopting the new template. [Android template change](https://github.com/flutter/flutter/pull/173431)
 
-### Hybrid Composition++ platform views (3.44-guide)
+## ABIs, native libraries, and release binaries
 
-Hybrid Composition++ delegates platform-view compositing to Android and provides
-reliable `SurfaceView` support. It has device and API requirements and is not the
-default.
+### Android 32-bit x86 deprecation and tooling removal
 
-```sh
-flutter run --enable-hcpp
-```
+(3.35-guide)
 
-Or enable it in `AndroidManifest.xml`:
+Switch older 32-bit x86 emulators to x86_64 or ARM images. Flutter deprecates Android x86 while continuing to support x86_64 and 32-bit ARM.
+
+(3.35.0)
+
+The Flutter tool now rejects 32-bit x86 Android targets as unsupported. Remove `android-x86` from scripted target lists. [Tooling removal](https://github.com/flutter/flutter/pull/169884) · [Device reporting](https://github.com/flutter/flutter/pull/170282)
+
+### ABI filters for flavors and build types
+
+(3.41.0)
+
+Set `disable-abi-filtering=true` in `android/gradle.properties` to preserve the `abiFilters` configured by Android product flavors. [Product-flavor ABI filters](https://github.com/flutter/flutter/pull/177753)
+
+(3.44-guide)
+
+Flutter now puts its default ABI filters in `defaultConfig`. AGP 9 merges those filters with more specific settings, so set the Gradle property `disable-abi-filtering=true` when a build type supplies its own `abiFilters`. [Android build settings](https://docs.flutter.dev/deployment/flavors#add-unique-build-settings)
+
+### Android native page-size support
+
+(3.38-guide)
+
+Flutter's default Android NDK moves to r28 for 16 KB native library alignment. Review hard-coded NDK versions when preparing apps that target Android 15 or later for Google Play's 16 KB page-size requirement. [Android page sizes](https://developer.android.com/guide/practices/page-sizes)
+
+### Android app library symbols
+
+(3.44.0)
+
+Android builds now keep symbols in `libapp.so` by default, which changes what symbolication and packaging scripts receive. [Android symbol stripping default](https://github.com/flutter/flutter/pull/181275)
+
+### Command-line flags for prebuilt Android release binaries
+
+(flutter-flutter-breaking-changes-current)
+
+An upcoming change restricts the flags accepted by prebuilt Android release binaries. Check launch scripts that pass flags to these binaries against the migration guide. [Android release flag restrictions](https://docs.flutter.dev/release/breaking-changes/restrict-command-line-flags-prebuilt-android-release-binaries)
+
+## Platform views and device behavior
+
+### Hybrid Composition++ for Android platform views
+
+(3.44-guide)
+
+Run `flutter run --enable-hcpp` to test Hybrid Composition++ with existing Android platform views, including views backed by `SurfaceView`. To opt in through `AndroidManifest.xml`, add the metadata below. HCPP requires compatible Android API and hardware support. [Platform view requirements](https://docs.flutter.dev/platform-integration/android/platform-views#hcpp)
 
 ```xml
-<meta-data
-  android:name="io.flutter.embedding.android.EnableHcpp"
-  android:value="true" />
+<meta-data android:name="io.flutter.embedding.android.EnableHcpp"
+           android:value="true" />
 ```
 
-## Threads and embedding behavior
+### Android screen-share protection
 
-Dart began running on the application main thread on Android and iOS in 3.29.0.
-Mobile embedders later made UI/platform thread merging mandatory, with no opt-out
-(3.38-guide). Native integrations must not depend on separate runners or on the
-serialization that separation implied.
+(3.35-guide)
 
-Android content-sized add-to-app views can enable content sizing in the manifest and
-give the relevant `FlutterView` a wrap-content dimension (3.41-guide). The Flutter
-root must accept unbounded constraints; do not put a size-dependent `ListView` or
-`LayoutBuilder` at the root.
+Wrap sensitive UI in `SensitiveContent` to obscure the entire app screen during media projection on Android API 35 and later. [Sensitive content guide](https://docs.flutter.dev/platform-integration/android/sensitive-content)
 
-`FlutterFragment` and `FlutterFragmentActivity` support Android predictive back,
-including fragment-based and add-to-app hosts (3.44.0). `MaterialApp` also defaults
-to predictive-back-aware transitions (3.38-guide); test both framework routing and
-native host integration.
+### Android target SDK 36
 
-## Input
+(3.35.0)
 
-Android 14 and later supports stylus handwriting in Material and Cupertino text
-fields (3.32-guide). Disable it per field with
-`stylusHandwritingEnabled: false` and rename
-`SelectionChangedCause.scribble` to `SelectionChangedCause.stylusHandwriting`.
+Apps using `flutter.targetSdkVersion` now target Android 16 (API 36). On Android 16 devices, the new target enforces edge-to-edge layout and can cause `SystemChrome.setPreferredOrientations` to be ignored on large displays. [Target SDK default](https://github.com/flutter/flutter/pull/168577) · [Edge-to-edge opt-out](https://github.com/flutter/flutter/pull/170816) · [Orientation restrictions](https://github.com/flutter/flutter/pull/171089)
 
-Text editing recognizes Home and End (3.35-guide). `hintLocales` provides language
-hints to Android input methods (3.35.0).
+### Android 17 large-screen layouts
 
-On Android API 36, semantic announcement events are deprecated. Use live-region
-updates where possible and test the remaining non-focusable-text limitation
-(3.32-guide).
+(breaking-change-guides)
 
-## Build artifacts and diagnostics
+Android 17 ignores orientation and resizability restrictions on large screens. Make layouts adapt to rotation and window resizing on those devices. [Android large-screen behavior](https://docs.flutter.dev/release/breaking-changes/android-large-screens-restrictions-ignored)
 
-Android builds no longer strip symbols from `libapp.so` by default, affecting both
-artifact contents and native symbolication (3.44.0). Revisit packaging-size
-assumptions and crash-symbol workflows.
+### Android display corner radii
 
-The experimental `--fast-start` option is removed (3.38.0). Use supported run and
-startup-profile controls.
+(3.44-guide)
 
-## Android verification
-
-- Run `flutter analyze` and all Android plugin builds.
-- Build each flavor and ABI; confirm effective `minSdk`, target SDK, NDK, Kotlin,
-  AGP, Gradle, and Java versions.
-- Exercise edge-to-edge insets, rounded corners, resize/orientation changes, and
-  media projection.
-- Test predictive back in activities, fragments, and add-to-app hosts.
-- Exercise platform views on supported and unsupported HCPP configurations.
-- Verify renderer fallback, stylus handwriting, keyboard editing, native symbols,
-  and 16 KB page alignment where applicable.
+Read `MediaQuery.of(context).displayCornerRadii` to lay out content around the rounded corners of an Android display. [Display corner radii](https://main-api.flutter.dev/flutter/widgets/MediaQueryData/displayCornerRadii.html)

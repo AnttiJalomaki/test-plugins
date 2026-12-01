@@ -1,96 +1,83 @@
 # Replication and data location
 
-## Sessions and bookmarks
+## Primary placement and location hints
 
-Read replication uses the Workers binding Sessions API to group a logical
-application's queries with sequential consistency:
+By default, D1 places the primary near the origin of the database creation request. Use `--location` at creation to prefer a region. D1 places the primary at the nearest available location by latency to the hint.
 
-```ts
-const bookmark =
-  request.headers.get("x-d1-bookmark") ?? "first-unconstrained";
-const session = env.DB.withSession(bookmark);
-const result = await session
-  .prepare("SELECT * FROM Customers WHERE CompanyName = 'Bs Beverages'")
-  .run();
-response.headers.set("x-d1-bookmark", session.getBookmark() ?? "");
+```sh
+wrangler d1 create example-db --location=weur
 ```
 
-Carry `getBookmark()` into a later session when consistency must span session
-boundaries. D1 creates and routes read replicas automatically.
+Supported hints are `wnam` (western North America), `enam` (eastern North America), `weur` (western Europe), `eeur` (eastern Europe), `apac` (Asia-Pacific), and `oc` (Oceania). D1 does not run in South America (`sam`), Africa (`afr`), or the Middle East (`me`).
 
-`withSession()` and `withSession("first-unconstrained")` allow the first query
-to run on either the primary or a replica. Use
-`withSession("first-primary")` when the first query must begin from the latest
-primary database version:
+## Database jurisdictions, values, and precedence
 
-```ts
-const unconstrained = env.DB.withSession();
-const latest = env.DB.withSession("first-primary");
+Attribution: `2025`.
+
+Set a jurisdiction when creating a D1 database to guarantee where it runs and stores data.
+
+Use `eu` for the European Union or `fedramp` for FedRAMP-compliant data centers. An existing database cannot gain or change a jurisdiction. If both a jurisdiction and a location hint are supplied at creation, the jurisdiction takes precedence. Workers can still access a jurisdiction-restricted database from anywhere.
+
+```sh
+wrangler d1 create example-db --jurisdiction=eu
 ```
 
-Sessions exist only on the D1 Workers binding, not the REST API.
+For `POST /accounts/<account_id>/d1/database`, set `jurisdiction` in the JSON body.
+
+```json
+{"name": "example-db", "jurisdiction": "eu"}
+```
+
+Attribution: `2026-10-cloudflare-d1-release-notes`.
+
+Create a D1 database with `--jurisdiction=us` to keep database execution and stored data within the United States.
+
+```sh
+npx wrangler@latest d1 create db-with-us-jurisdiction --jurisdiction=us
+```
+
+## Terraform location hint updates
+
+With the updated Terraform provider, changing `primary_location_hint` on a `cloudflare_d1_database` resource no longer forces Terraform to replace the database.
 
 ## Database replication controls
 
-Read replication is enabled per database. Send `read_replication.mode` as
-`"auto"` or `"disabled"` to the database REST endpoint:
+In the dashboard, open the database's **Settings** and choose **Enable Read Replication**. Use `PUT` on the database endpoint with a `D1:Edit` token and set `read_replication.mode` to `auto` or `disabled`. A `GET` on the same endpoint with a `D1:Read` token reports the setting in `result.read_replication.mode`.
 
 ```sh
-curl -X PUT "https://api.cloudflare.com/client/v4/accounts/{account_id}/d1/database/{database_id}" \
-  -H "Authorization: Bearer $TOKEN" \
+curl -X PUT "https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/d1/database/${DATABASE_ID}" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"read_replication":{"mode":"auto"}}'
 ```
 
-A GET to the same endpoint returns the mode on the database object's
-`read_replication` property. Disabling can take up to 24 hours before replicas
-stop processing requests. Sessions continue to work while replication is
-disabled.
+## Read replica provisioning and placement
 
-D1 currently creates a replica in each supported region, including the
-primary's region: `ENAM`, `WNAM`, `WEUR`, `EEUR`, `APAC`, and `OC`. Replica
-locations can change.
+Attribution: `2025`.
 
-Replicas add no separate storage or compute charge. Queries continue to be
-billed through `rows_read` and `rows_written` as they are without replicas.
+When read replication is enabled, D1 provisions one read replica per supported region and automatically routes eligible reads made through the Workers Sessions API. Replicas activate based on query traffic and carry no additional charge.
 
-## Result metadata boundaries
+Read replication includes a replica in the primary's own region. For a database created with a jurisdiction, D1 creates replicas only within that jurisdiction.
 
-All remote D1 results include `served_by_region` and `served_by_primary`,
-regardless of whether Sessions or replication are used. Both are `undefined`
-during local `wrangler dev`.
+## Session routing and disablement
 
-`D1Result.meta.timings.sql_duration_ms` measures database SQL execution and
-does not include network time.
+The Sessions API is available only through the D1 Workers binding. Queries outside a session go to the primary. Existing session code works with replication disabled, and replicas can take up to 24 hours to stop serving requests after disablement.
 
-## Primary placement hints
+## Session starting constraints
 
-By default, D1 places a new primary near the location from which database
-creation was requested. When most writes originate somewhere else, provide a
-creation-time hint:
+`env.DB.withSession("first-primary")` starts with a query on the primary and allows subsequent reads to use replicas. The default, `"first-unconstrained"`, allows the first read to use any instance. Queries in either session are sequentially consistent.
 
-```sh
-wrangler d1 create new-database --location=weur
+## Resuming a session from a bookmark
+
+`session.getBookmark()` returns the latest bookmark as a string, or `null` before the first query in a session started without a bookmark. Pass a saved bookmark directly to `withSession()` to start at a database version at least as recent as the one that bookmark identifies.
+
+```js
+const session = env.DB.withSession("first-primary");
+await session.prepare("SELECT 1").run();
+const bookmark = session.getBookmark();
+const resumedSession = env.DB.withSession(bookmark ?? "first-primary");
 ```
 
-Supported hints are `wnam`, `enam`, `weur`, `eeur`, `apac`, and `oc`. D1 uses
-the lowest-latency available location, so a hint does not guarantee exact
-placement. `sam`, `afr`, and `me` are unsupported, and D1 databases do not run
-in those regions.
+## Query execution location
 
-## Jurisdictions
-
-The 2025 database-jurisdiction capability guarantees where a database runs
-and stores data. A jurisdiction is a creation-time constraint: it cannot be
-added or changed afterward. Supported values are `eu` and `fedramp`:
-
-```sh
-npx wrangler@latest d1 create db-with-jurisdiction --jurisdiction=eu
-```
-
-When both `--jurisdiction` and `--location` are present, the jurisdiction takes
-precedence and D1 ignores the location hint.
-
-The jurisdiction limits where the database runs and persists data; it does not
-limit where Workers can access it. When read replication is enabled, all
-replicas stay within the database's jurisdiction.
+Remote query results include `meta.served_by_region` and `meta.served_by_primary` regardless of session use or replication settings. Both fields are `undefined` for local D1 queries in `wrangler dev`.

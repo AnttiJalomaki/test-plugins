@@ -1,67 +1,52 @@
 # Component Bases and Content
 
-## Base UI Component Base
+## Component primitives and content
 
-New projects can use Base UI instead of Radix while retaining the shadcn/ui
-component abstraction, imports, appearance, and intended behavior. Only the
-underlying primitives change. When adding components, the CLI detects the
-project's library and applies corresponding transformations, including for
-remote-registry components. The Base UI implementation remains compatible
-with existing components.
+### Registry installs adapt to the project's primitives
 
-```tsx
-import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog"
-```
+The CLI detects the project's primitive library when installing components and applies the matching transformations, including for components from remote registries. The built-in wrappers expose the same local imports for both bases, such as `Dialog`, `DialogContent`, and `DialogTrigger` from `@/components/ui/dialog`.
 
-## Base UI Default
+### React Aria styles and presets
 
-New projects default to Base UI. Non-interactive scripts and CI that expect
-Radix must request it explicitly. A registry that needs to pin its component
-base should supply a `registry:base` item; without one, initialization uses
-Base UI.
+React Aria is selectable in presets and `create` and supports Vega, Nova, Maia, Lyra, Mira, Luma, Rhea, and Sera. React Aria components get their state selectors and dependencies from the Aria registry.
 
-```sh
-pnpm dlx shadcn init -b radix
-```
+### Base UI Toast
 
-## Progressive Radix Migration
-
-The shadcn skill can migrate a customized Radix component and its usages one
-at a time while Radix and Base UI coexist, or migrate the full project. It
-performs mechanical changes such as converting `asChild` to `render`, flags
-behavior differences for review, typechecks and builds, writes a component
-report below `.migration/`, and creates one commit per component on a branch.
-
-```text
-migrate accordion to base-ui
-```
-
-## React Aria Style and Isolation
-
-The React Aria base supports all eight styles: Vega, Nova, Maia, Lyra, Mira,
-Luma, Rhea, and Sera. Aria state selectors and dependencies come from its own
-registry, so existing Base UI and Radix components remain unchanged.
-
-## Base UI Toast
-
-Base UI projects have a Toast component with actions, status types, promises,
-stacking, and swipe dismissal. Install its source through the CLI.
+Base UI projects can install `toast` for status variants, actions, promise notifications, stacking, and swipe dismissal.
 
 ```sh
 pnpm dlx shadcn@latest add toast
 ```
 
-This is distinct from the deprecated legacy toast component for which Sonner
-is the recommended replacement.
+### Questionnaire
 
-## Deterministic Chat Helpers
+Install `questionnaire` for a multi-step form with single or multiple selection, freeform answers, optional skips, and native form serialization. It supports Base UI, React Aria, and Radix and is also available as an unstyled primitive in `@shadcn/react`.
 
-`@shadcn/helpers` can drive AI SDK or TanStack AI chat interfaces without a
-model, API route, network request, or API key. The AI SDK adapter supplies
-native messages and a `useChat` transport. `@shadcn/helpers/tanstack-ai`
-supplies a TanStack AI `useChat` connection with real AG-UI events. Scripted
-conversations can emit delays, reasoning, tool calls and outputs, sources, and
-streaming text.
+```sh
+pnpm dlx shadcn@latest add questionnaire
+```
+
+### Typeset
+
+Keep the Typeset stylesheet in the project and apply `typeset` to a container for HTML or rendered Markdown. It uses the project theme, adapts to the container size, and keeps earlier blocks stable as new content streams in. Set `--typeset-size`, `--typeset-leading`, and `--typeset-flow` on a container to tune type size, line height, and block spacing.
+
+```css
+.typeset-chat {
+  --typeset-size: 15px;
+  --typeset-leading: 1.6;
+  --typeset-flow: 1em;
+}
+```
+
+```tsx
+<div className="typeset typeset-chat">{content}</div>
+```
+
+## Scripted chat playback and interaction
+
+### Deterministic chat playback
+
+`@shadcn/helpers/ai-sdk` can replay scripted conversations locally through the real `useChat` lifecycle. Seed `useChat` with `chat.get(0)` and pass `chat.transport()` to stream scripted turns, including delays, reasoning, and sources. For TanStack AI, `@shadcn/helpers/tanstack-ai` provides a `useChat` connection that streams AG-UI events.
 
 ```tsx
 import { useChat } from "@ai-sdk/react"
@@ -69,37 +54,35 @@ import { createChat } from "@shadcn/helpers/ai-sdk"
 
 const chat = createChat()
   .user("What changed?")
-  .assistant("Keyboard shortcuts and faster search.")
+  .sleep(500)
+  .assistant("This release adds keyboard shortcuts.")
 
-export function useDemoChat() {
-  return useChat({
-    messages: chat.get(0),
-    transport: chat.transport(),
+const transport = chat.transport()
+
+export function usePreviewChat() {
+  return useChat({ messages: chat.get(0), transport })
+}
+```
+
+### User input and approvals in scripted chats
+
+`createChat` from `@shadcn/helpers/ai-sdk` can pause a scripted `useChat` conversation. Call `writer.tool(name, { input })` to wait for a user-supplied tool result, then read `toolCall.output` in the next `.assistant()` callback.
+
+```js
+import { createChat } from "@shadcn/helpers/ai-sdk"
+
+const chat = createChat()
+  .user("Archive my drafts.")
+  .assistant(({ writer }) => {
+    writer.tool("archiveDrafts", {
+      input: { count: 3 },
+      needsApproval: true,
+      output: { archived: 3 },
+    })
   })
-}
+  .assistant(({ writer, toolCall }) => {
+    writer.text(toolCall?.approved ? "Archived 3 drafts." : "Kept the drafts.")
+  })
 ```
 
-## Typeset
-
-`shadcn/typeset` is a one-file CSS system for styling HTML and rendered
-Markdown with the `typeset` class. It inherits the theme and container size,
-is safe for streaming content, and lets each context tune size, line height,
-and flow through CSS variables.
-
-```css
-.typeset-chat {
-  --typeset-leading: 1.6;
-  --typeset-flow: 1em;
-}
-
-.typeset-docs {
-  --typeset-size: 15px;
-  --typeset-leading: 1.75;
-  --typeset-flow: 1.5em;
-}
-```
-
-```tsx
-<div className="typeset typeset-chat">{message}</div>
-<article className="typeset typeset-docs">{page}</article>
-```
+`needsApproval: true` waits for a decision. Approval streams the scripted tool output, and denial streams automatically.

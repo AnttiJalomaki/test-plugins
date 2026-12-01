@@ -1,172 +1,271 @@
 # TLS and QUIC
 
-## Contents
+## TLS negotiation, groups, and handshake features
 
-- [TLS negotiation and compatibility](#tls-negotiation-and-compatibility)
-- [Post-quantum and specialized TLS](#post-quantum-and-specialized-tls)
-- [Choosing a QUIC integration model](#choosing-a-quic-integration-model)
-- [Native QUIC streams](#native-quic-streams)
-- [QUIC BIO and blocking contracts](#quic-bio-and-blocking-contracts)
-- [QUIC event processing and polling](#quic-event-processing-and-polling)
-- [QUIC flow control and stream termination](#quic-flow-control-and-stream-termination)
-- [QUIC shutdown and diagnostics](#quic-shutdown-and-diagnostics)
-- [External QUIC stacks](#external-quic-stacks)
+### Optional TLS signature algorithms
 
-## TLS negotiation and compatibility
+*Source: `3.3.0`.*
 
-### Ignore optional future signature algorithms
+Prefix an entry with `?` in `SignatureAlgorithms`, `ClientSignatureAlgorithms`, or the corresponding string-list setters. OpenSSL skips unknown entries with that prefix and still applies the list.
 
-Prefix an unknown entry with `?` in `SignatureAlgorithms`, `ClientSignatureAlgorithms`, or the corresponding `SSL` and `SSL_CTX` signature-algorithm setters to make OpenSSL ignore it (since 3.3.0). Unknown entries without `?` remain errors. Use this for optional future algorithms in a configuration intended to span deployments.
-
-### Prefer PSK-only resumption when appropriate
-
-Set `SSL_OP_PREFER_NO_DHE_KEX` on a TLS 1.3 server to prefer PSK-only session resumption over PSK with DHE when the client offers both (since 3.3.0). Apply the option only when loss of fresh DHE on resumed sessions matches the security policy.
-
-### Account for renegotiation signaling
-
-When a connection's minimum protocol version is above TLS 1.0, ClientHello carries an empty renegotiation extension instead of the empty-renegotiation SCSV (since 3.4.0). Do not reject the extension merely because renegotiation itself is unavailable at the configured versions.
-
-### Use integrity-only TLS 1.3 suites deliberately
-
-OpenSSL supports RFC 9150 `TLS_SHA256_SHA256` and `TLS_SHA384_SHA384` integrity-only TLS 1.3 cipher suites (since 3.4.0). These suites do not provide confidentiality; enable them only for a protocol that explicitly requires integrity-only protection.
-
-### Use negotiated FFDHE in TLS 1.2
-
-OpenSSL 4.0 supports RFC 7919 negotiated finite-field Diffie-Hellman ephemeral key exchange in TLS 1.2 (source batch `4.0.0`).
-
-### Do not expect SSLv2 ClientHello or SSLv3 compatibility
-
-OpenSSL 4.0 removes SSLv3 and the ability to receive an SSLv2-format ClientHello. No runtime compatibility option restores either handshake form.
-
-### Re-enable deprecated EC only in compatibility builds
-
-TLS curves deprecated by RFC 8422 and explicit EC curves are disabled at compile time by default in OpenSSL 4.0. Opt back in only for a deliberate legacy-compatibility build:
-
-```sh
-./Configure enable-tls-deprecated-ec enable-ec_explicit_curves
+```ini
+SignatureAlgorithms = ?ed25519:rsa_pss_rsae_sha256
 ```
 
-Use the `no-tls-deprecated-ec` configuration option to disable RFC 8422-deprecated TLS groups at runtime in OpenSSL 3.5 and newer.
+### PSK-only TLS 1.3 resumption preference
 
-## Post-quantum and specialized TLS
+*Source: `3.3.0`.*
 
-### Account for hybrid TLS defaults
+`SSL_OP_PREFER_NO_DHE_KEX` lets a TLS 1.3 server prefer PSK-only session resumption when both PSK-only and PSK-with-DHE modes are available.
 
-The default supported-groups list includes and prefers hybrid post-quantum KEM groups and drops some practically unused groups (since 3.5.0). The default key shares are X25519MLKEM768 and X25519.
+### TLS 1.2 exporter context length
 
-### Offer multiple key shares
+*Source: `3.3.0`.*
 
-OpenSSL can offer multiple TLS key shares and exposes finer control over key-establishment group configuration (since 3.5.0). Preserve the configured tuple semantics; see [security.md](security.md#tls-group-tuples-with-default-cve-2026-2673) before interpolating `DEFAULT` into a custom list.
+TLS 1.2 keying material exporters now accept longer application contexts.
 
-### Use Encrypted Client Hello
+### ClientHello renegotiation signaling
 
-OpenSSL 4.0 implements Encrypted Client Hello as standardized by RFC 9849. Treat ECH configuration, DNS publication, retry configuration, and client/server roles as one deployment unit.
+*Source: `3.4.0`.*
 
-### Use ShangMi and hybrid identifiers
+A TLS client configured with a minimum version above TLS 1.0 now sends an empty `renegotiation_info` extension in its initial ClientHello. Earlier releases signaled secure renegotiation for these connections with `TLS_EMPTY_RENEGOTIATION_INFO_SCSV`.
 
-OpenSSL 4.0 adds RFC 8998 `sm2sig_sm3` and the `curveSM2` key-exchange group, plus the post-quantum hybrid group `curveSM2MLKEM768`. Verify peer and policy support before placing them in production lists.
+### TLS 1.3 integrity-only cipher suites
 
-## Choosing a QUIC integration model
+*Source: `3.4.0`.*
 
-OpenSSL has two distinct QUIC integration paths:
+`TLS_SHA256_SHA256` and `TLS_SHA384_SHA384` implement RFC 9150. They authenticate records while leaving payloads readable on the wire.
 
-- Use native QUIC `SSL` connection and stream objects when OpenSSL owns QUIC transport behavior.
-- Use `SSL_set_quic_tls_cbs()` when an external QUIC implementation owns the record layer and packet processing while OpenSSL performs TLS handshakes.
+### TLS 1.3 groups and key shares
 
-OpenSSL 3.5's native QUIC API is not source-compatible with the BoringSSL-style callback API used by several other TLS libraries. Port the integration explicitly rather than assuming a drop-in relink.
+*Source: `3.5.0`.*
 
-### Server-side QUIC
+The default supported-groups list prefers hybrid post-quantum KEM groups. Clients using the defaults offer two key shares in their initial ClientHello, `X25519MLKEM768` and `X25519`.
 
-OpenSSL 3.5 adds libssl support for QUIC servers, complementing the client support available earlier. The built-in client and server use the same external-stack TLS callback foundation described in source batch `3.5-guide`.
+### Encrypted Client Hello
 
-## Native QUIC streams
+*Source: `project-news`.*
 
-### Choose default or multi-stream mode before connecting
+OpenSSL 4.0 adds RFC 9849 Encrypted Client Hello support. The source tree's `doc/designs/ech-api.md` describes the API.
 
-A QUIC connection begins in default-stream mode. The first `SSL_read()` waits for a peer-initiated stream, while the first `SSL_write()` creates a locally initiated stream. For new multi-stream applications, call `SSL_set_default_stream_mode()` with `SSL_DEFAULT_STREAM_MODE_NONE` before starting the connection, then use `SSL_new_stream()` and `SSL_accept_stream()`. The mode cannot change after connection initiation.
+### TLS SM2 schemes and hybrid group
 
-### Avoid the default-stream creation trap
+*Source: `project-news`.*
 
-Calling `SSL_new_stream()` or `SSL_accept_stream()` before a default stream is associated permanently prevents later default-stream creation. To accept extra streams while retaining default mode, also change the incoming-stream policy with `SSL_set_incoming_stream_policy()`.
+OpenSSL 4.0 adds RFC 8998 support, including the `sm2sig_sm3` signature scheme and `curveSM2` key exchange group. It also supports the hybrid `curveSM2MLKEM768` group.
 
-### Configure method, role, and ALPN correctly
+### TLS 1.2 named finite-field Diffie–Hellman groups
 
-The OpenSSL 3.3 QUIC client uses `OSSL_QUIC_client_method()` or its thread-assisted variant, and ALPN is mandatory. The method fixes the endpoint role, so connect-state or accept-state setters cannot change it. Minimum and maximum protocol-version settings are ignored because the API always uses TLS 1.3.
+*Source: `project-news`.*
 
-### Work around the 3.5.0 accept edge
+OpenSSL 4.0 adds RFC 7919 negotiation of named FFDHE groups to TLS 1.2.
 
-On OpenSSL 3.5.0, `SSL_accept()` on an object returned by `SSL_accept_connection()` does not advance the handshake and fails. Call `SSL_do_handshake()` on that object instead. Upgrade when possible rather than preserving this workaround indefinitely.
+### TLS GREASE
 
-## QUIC BIO and blocking contracts
+*Source: `2026-10-openssl-openssl-release-notes`.*
 
-### Supply a nonblocking datagram BIO
+OpenSSL 4.1.0 adds support for GREASE, which uses reserved TLS values to exercise peer handling of unknown protocol identifiers. [RFC 8701](https://datatracker.ietf.org/doc/html/rfc8701)
 
-QUIC network BIOs must have datagram semantics and always operate nonblockingly. Use `BIO_s_datagram()` for a UDP socket, `BIO_s_dgram_pair()` instead of a conventional BIO pair, or unidirectional `BIO_s_dgram_mem()`. `SSL_set_fd()` and its read/write variants automatically create a datagram BIO for a QUIC object.
+## Session timestamps and cache flushing
 
-### Implement custom QUIC BIOs completely
+### Session timestamps and cache flushing with `time_t`
 
-A custom QUIC BIO must implement nonblocking `BIO_sendmmsg()` and `BIO_recvmmsg()`. Also expose read and write poll descriptors if SSL-level blocking I/O is required. `BIO_f_buffer()` and `BIO_new_buffer_ssl_connect()` are incompatible with QUIC. `BIO_new_ssl_connect()` detects QUIC and selects a datagram socket automatically.
+*Source: `3.3.0`.*
 
-### Configure application blocking independently
+`SSL_SESSION_get_time_ex()` and `SSL_SESSION_set_time_ex()` use `time_t` and support dates past 2038 on 32-bit systems built with 64-bit time.
 
-The mandatory nonblocking network BIO does not determine `SSL_read()` and `SSL_write()` behavior. QUIC SSL-level I/O defaults to blocking; call `SSL_set_blocking_mode()` to choose nonblocking application behavior.
+*Source: `3.4.0`.*
 
-### Distinguish stream readiness from network readiness
+Use `SSL_CTX_flush_sessions_ex(ctx, cutoff)` with a `time_t` cutoff to flush expired sessions. OpenSSL deprecates `SSL_CTX_flush_sessions()` and the legacy `SSL_SESSION_get_time()` and `SSL_SESSION_set_time()` functions.
 
-For QUIC, `SSL_want_read()` and `SSL_ERROR_WANT_READ` mean the stream has no readable data. `SSL_want_write()` and `SSL_ERROR_WANT_WRITE` mean the stream's internal buffer is full. They do not indicate readiness of the network BIO. Poll the transport using QUIC network-interest and poll-descriptor APIs.
+## QUIC stream selection
 
-## QUIC event processing and polling
+### Default stream selection on first I/O
 
-### Control event processing explicitly
+*Source: `quic-api`.*
 
-QUIC SSL objects can disable implicit event processing so the application decides when protocol events are handled (since 3.3.0). When disabled, service events often enough to drive timers, handshakes, acknowledgements, and stream progress.
+The first `SSL_write()` on a client connection creates a client-initiated default stream. Calling `SSL_read()` first makes the client wait for a server-initiated stream, so for a protocol where the server replies on a client-initiated stream, write the request first. [Default stream mode](https://docs.openssl.org/3.3/man7/openssl-quic/#default-stream-mode)
 
-### Use limited nonblocking polling support
+### Explicit streams in default stream mode
 
-OpenSSL provides limited polling support for QUIC connection and stream objects without blocking (since 3.3.0). Keep network polling distinct from stream-level WANT states.
+*Source: `quic-api`.*
 
-### Use thread-assisted timers carefully
+Calling `SSL_new_stream()` or `SSL_accept_stream()` before a default stream is attached prevents the connection from ever creating one. If you keep default stream mode and also accept additional peer streams, change the incoming stream policy with `SSL_set_incoming_stream_policy()`. [Default stream mode](https://docs.openssl.org/3.3/man7/openssl-quic/#default-stream-mode)
 
-`OSSL_QUIC_client_thread_method()` creates background assistance that services QUIC timeouts even when the application makes no SSL I/O calls. OpenSSL handles its internal locking, but the method does not make concurrent calls to the public SSL API safe; add application locking.
+### Selecting multi-stream mode before connecting
 
-## QUIC flow control and stream termination
+*Source: `quic-api`.*
 
-### Query idle timeout and stream capacity
+Set `SSL_DEFAULT_STREAM_MODE_NONE` before initiating the connection. In this mode, pass the stream `SSL *` returned by `SSL_new_stream()` or `SSL_accept_stream()` to stream operations such as `SSL_read()`, `SSL_write()`, and `SSL_get_stream_id()`. [Multi-stream mode](https://docs.openssl.org/3.3/man7/openssl-quic/#multi-stream-mode)
 
-Use the QUIC APIs added in OpenSSL 3.3 to configure the negotiated idle timeout and query how many additional streams the connection can currently create.
+```c
+#include <openssl/ssl.h>
 
-### Inspect write-buffer utilization
+/* conn is a configured QUIC client in blocking mode. */
+SSL *connect_and_open_stream(SSL *conn)
+{
+    if (!SSL_set_default_stream_mode(conn, SSL_DEFAULT_STREAM_MODE_NONE))
+        return NULL;
+    if (SSL_connect(conn) != 1)
+        return NULL;
+    return SSL_new_stream(conn, 0);
+}
+```
 
-Query both the configured size and current utilization of a QUIC stream's write buffer for nonblocking flow control (since 3.3.0).
+## QUIC transports and blocking mode
 
-### Send data and FIN together
+### UDP transport and SSL blocking mode
 
-Use `SSL_write_ex2()` QUIC FIN support to send an end-of-stream condition together with the final data instead of issuing separate data and FIN operations (since 3.3.0).
+*Source: `quic-api`.*
 
-### Half-close or reset explicitly
+On a QUIC connection, `SSL_set_fd()` wraps the UDP socket in a datagram BIO, and the socket must be nonblocking even when the SSL calls block. The SSL API defaults to blocking, so call `SSL_set_blocking_mode(conn, 0)` for nonblocking SSL calls. [BIO and blocking requirements](https://docs.openssl.org/3.3/man7/openssl-quic/#changes-to-existing-apis)
 
-`SSL_stream_conclude()` sends a normal FIN for the sending half while leaving the receiving half usable. `SSL_stream_reset()` performs abnormal send-side termination. Query read and write stream state independently, inspect peer stream error codes, and use `SSL_get_conn_close_info()` for connection-close details.
+### Initial peer address
 
-## QUIC shutdown and diagnostics
+*Source: `quic-api`.*
 
-### Emit qlog traces
+Set the destination with `SSL_set1_initial_peer_addr()` before starting an outgoing connection whenever the initial peer address cannot be autodetected. [Initial peer address](https://docs.openssl.org/3.3/man7/openssl-quic/#quic-specific-apis)
 
-QUIC connections can emit qlog traces for protocol-level diagnostics without an application-specific tracing layer (since 3.3.0).
+### Migration from buffered TLS BIOs
 
-### Choose strict or fast shutdown
+*Source: `quic-api`.*
 
-RFC-conformant `SSL_shutdown()` can take an extended time. Use `SSL_shutdown_ex()` to attach a QUIC application error code and request faster shutdown when prompt process exit matters more than strict shutdown conformance.
+Replace `BIO_new_buffer_ssl_connect()` with `BIO_new_ssl_connect()`, which selects a datagram BIO for QUIC. Remove `BIO_f_buffer()` filters from the network BIO chain so it keeps datagram semantics. [BIO migration](https://docs.openssl.org/3.3/man7/openssl-quic/#considerations-for-existing-applications)
 
-### Recognize unsupported OpenSSL 3.3 features
+### Application-managed datagram BIOs
 
-OpenSSL 3.3 QUIC does not support libssl async operation, `SSL_MODE_AUTO_RETRY`, TLS record padding or fragmentation controls, `SSL_stateless()`, SRTP, TLS 1.3 early data, post-handshake client authentication, or CCM cipher suites. Readahead configuration is accepted only as a no-op. Check later-version documentation before assuming this exact limitation list remains current.
+*Source: `quic-api`.*
 
-## External QUIC stacks
+Use `BIO_s_dgram_pair()` when the application pumps datagrams between libssl and the network, or `BIO_s_dgram_mem()` for a unidirectional memory BIO. A custom BIO must implement nonblocking `BIO_sendmmsg()` and `BIO_recvmmsg()` and must expose read and write poll descriptors if the application wants blocking SSL calls. [Datagram BIO options](https://docs.openssl.org/3.3/man7/openssl-quic/#changes-to-existing-apis) · [Custom BIO requirements](https://docs.openssl.org/3.3/man7/openssl-quic/#considerations-for-existing-applications)
 
-### Reuse OpenSSL TLS handshakes
+### Datagram pair truncation and address metadata
 
-Third-party QUIC implementations can replace the normal TLS record layer with QUIC-aware callbacks configured by `SSL_set_quic_tls_cbs()`. OpenSSL performs TLS handshakes while the external stack owns packet and transport processing. The built-in QUIC client and server use the same OpenSSL 3.5 API, which is covered by that release's LTS support.
+*Source: `quic-api`.*
 
-### Preserve 0-RTT
+A datagram pair silently truncates oversized receives by default, so enable `BIO_dgram_set_no_trunc()` to detect undersized buffers. Use `BIO_dgram_set_caps()` to tell the other end whether it can exchange local or peer addresses with the datagrams. [Datagram BIO controls](https://docs.openssl.org/3.3/man7/openssl-quic/#quic-specific-apis)
 
-The external-stack integration supports 0-RTT in OpenSSL 3.5, allowing an external QUIC implementation to retain early-data handshakes while OpenSSL supplies TLS processing.
+### TLS configuration on the 3.3 QUIC client
+
+*Source: `quic-api`.*
+
+The client method sets the endpoint role, so connection setup can omit `SSL_set_connect_state()`, and the TLS version setters are ignored because the handshake uses TLS 1.3. Read-ahead setters are no-ops, and TLS early data, `SSL_MODE_AUTO_RETRY`, libssl async operations, and CCM cipher suites are unavailable on this client. [TLS API differences](https://docs.openssl.org/3.3/man7/openssl-quic/#changes-to-existing-apis)
+
+## QUIC event loops and backpressure
+
+### QUIC idle timeout and stream availability
+
+*Source: `3.3.0`.*
+
+Applications can configure the negotiated QUIC idle timeout and query how many additional streams the connection can currently open.
+
+### QUIC event processing
+
+*Source: `3.3.0`.*
+
+Applications that drive QUIC events from their own event loop can disable implicit event processing on QUIC SSL objects.
+
+### QUIC stream write buffers
+
+*Source: `3.3.0`.*
+
+Applications can query a QUIC stream’s write-buffer capacity and current usage when deciding how much more data to queue.
+
+### QUIC polling
+
+*Source: `3.3.0`.*
+
+OpenSSL adds limited support for nonblocking polling of both QUIC connection and stream objects.
+
+### Stream backpressure and UDP readiness
+
+*Source: `quic-api`.*
+
+For nonblocking stream I/O, `SSL_ERROR_WANT_READ` means the stream has no data available and `SSL_ERROR_WANT_WRITE` means its send buffer is full. For a pollable BIO, get the transport descriptors with `SSL_get_rpoll_descriptor()` and `SSL_get_wpoll_descriptor()`, wait in the directions requested by `SSL_net_read_desired()` and `SSL_net_write_desired()`, and call `SSL_handle_events()` on readiness. [I/O result semantics](https://docs.openssl.org/3.3/man7/openssl-quic/#changes-to-existing-apis) · [Application-driven event loop](https://docs.openssl.org/3.3/man7/openssl-quic/#application-driven-event-loops)
+
+### Event deadlines and nonpollable transports
+
+*Source: `quic-api`.*
+
+After each `SSL_handle_events()` or other SSL I/O call in an application-driven loop, refresh the deadline with `SSL_get_event_timeout()` and call `SSL_handle_events()` when it expires. With a nonpollable BIO, also move datagrams between the BIO and the network yourself and call `SSL_handle_events()` after making incoming datagrams available. [Application-driven event loop](https://docs.openssl.org/3.3/man7/openssl-quic/#application-driven-event-loops)
+
+### Thread-assisted timeouts
+
+*Source: `quic-api`.*
+
+Pass `OSSL_QUIC_client_thread_method()` to `SSL_CTX_new()` to have a background thread service QUIC timers while the application is idle. Continue to synchronize concurrent calls to the public SSL API on the same connection. [Thread-assisted mode](https://docs.openssl.org/3.3/man7/openssl-quic/#thread-assisted-mode)
+
+## QUIC shutdown and directional errors
+
+### QUIC connection shutdown
+
+*Source: `quic-api`.*
+
+A full `SSL_shutdown()` can take time to complete. `SSL_shutdown_ex()` lets the application supply a QUIC application error code and choose a faster shutdown that relaxes the RFC shutdown procedure. [Shutdown behavior](https://docs.openssl.org/3.3/man7/openssl-quic/#quic-specific-apis)
+
+### Directional stream reset diagnostics
+
+*Source: `quic-api`.*
+
+`SSL_stream_reset()` aborts the sending half with `RESET_STREAM`. For a peer-initiated abort, use `SSL_get_stream_read_state()` and `SSL_get_stream_read_error_code()` or their write-side equivalents to inspect the affected direction and the peer's application error code. [Stream state and errors](https://docs.openssl.org/3.3/man7/openssl-quic/#quic-specific-apis)
+
+## External QUIC stacks and server handshakes
+
+### TLS handshakes and 0-RTT for external QUIC stacks
+
+*Source: `3.5-guide`.*
+
+OpenSSL 3.5 lets a third-party QUIC stack use libssl for the TLS 1.3 handshake. Register the callbacks with `SSL_set_quic_tls_cbs()` so the QUIC stack can carry the handshake messages in its own transport. [Callback API](https://docs.openssl.org/master/man3/SSL_set_quic_tls_cbs/)
+
+*Source: `3.5.0`.*
+
+The TLS integration for external QUIC stacks supports 0-RTT early data in 3.5.0.
+
+### Server-side QUIC handshake workaround
+
+*Source: `3.5.0`.*
+
+In 3.5.0, advance the handshake on a connection returned by `SSL_accept_connection()` with `SSL_do_handshake()`. Calling `SSL_accept()` on that connection returns an error.
+
+### QUIC callback API compatibility
+
+*Source: `tls-library-comparisons`.*
+
+QuicTLS, LibreSSL, wolfSSL, and AWS-LC implement the BoringSSL-style QUIC handshake API. A QUIC stack written for that API needs an adapter for OpenSSL 3.5's different callback interface. [QUIC API families](https://www.haproxy.com/blog/state-of-ssl-stacks#an-introduction-to-quic-and-how-it-relates-to-ssl-libraries) · [OpenSSL 3.5 compatibility](https://www.haproxy.com/blog/state-of-ssl-stacks#hopes)
+
+## DTLS listeners and handshake behavior
+
+### DTLS 1.3
+
+*Source: `2026-10-openssl-openssl-release-notes`.*
+
+OpenSSL 4.1.0 adds DTLS 1.3 support. See `ossl-guide-dtlsv13(7)` for the library guide. [RFC 9147](https://datatracker.ietf.org/doc/html/rfc9147)
+
+### DTLS in the SSL listener API
+
+*Source: `2026-10-openssl-openssl-release-notes`.*
+
+OpenSSL 4.1.0 lets applications accept DTLS connections through the SSL listener API.
+
+### DTLS 1.3 retransmission after KeyUpdate
+
+*Source: `2026-10-openssl-openssl-release-notes`.*
+
+In 4.1.0, receiving a DTLS 1.3 KeyUpdate drops other unacknowledged post-handshake records from the retransmission buffer. A lost `NewSessionTicket` can therefore go unrecovered. [Issue 32878](https://github.com/openssl/openssl/issues/32878)
+
+### DTLS listener receive failures
+
+*Source: `2026-10-openssl-openssl-release-notes`.*
+
+In 4.1.0, a permanent DTLS listener receive failure can surface as `SSL_ERROR_WANT_READ` on an accepted connection. Polling and subsequent accept calls may also miss the failure, leaving an event loop waiting indefinitely. [Issue 33277](https://github.com/openssl/openssl/issues/33277)
+
+### DTLS listener nonblocking write errors
+
+*Source: `2026-10-openssl-openssl-release-notes`.*
+
+In 4.1.0, a retryable write failure on a nonblocking connection accepted by a DTLS listener can return `SSL_ERROR_SYSCALL` where `SSL_ERROR_WANT_WRITE` is expected. Treating that result as fatal can close a usable connection. [Issue 33278](https://github.com/openssl/openssl/issues/33278)
+
+### DTLS 1.3 handshake acknowledgments
+
+*Source: `2026-10-openssl-openssl-release-notes`.*
+
+In 4.1.0, a DTLS 1.3 server may abort a valid handshake with an `unexpected_message` alert when an acknowledgment of the server's first flight arrives before the client's handshake response. This can surface after packet loss or while the client prepares its authentication response. [Issue 33242](https://github.com/openssl/openssl/issues/33242)

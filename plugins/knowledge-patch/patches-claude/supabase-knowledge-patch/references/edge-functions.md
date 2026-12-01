@@ -1,92 +1,148 @@
 # Edge Functions
 
-Use this reference for dependency manifests, invocation behavior, filesystem access, deployment, quotas, regions, and metrics.
+## Contents
 
-## Supabase JS compatibility (`supabase-js-2.101.0`)
+- [Authorization and CORS](#authorization-and-cors)
+- [Deployment, dependencies, and invocation](#deployment-dependencies-and-invocation)
+- [Worker lifecycle, quotas, and observability](#worker-lifecycle-quotas-and-observability)
+- [Filesystems and database TLS](#filesystems-and-database-tls)
 
-### Canonical Edge Function CORS headers
-Supabase JS exports canonical CORS headers for Edge Functions.
+## Authorization and CORS
 
-### Function invocation handling
-Function calls support a configurable timeout, normalize abort and timeout failures as `FunctionsFetchError`, parse `application/pdf` responses, and stringify object bodies even when a custom `Content-Type` is supplied. Edge runtimes also expose `RateLimitError` in the `Deno.errors` namespace.
+### In-function JWT verification
 
-## Packaging and hosted runtime behavior
-
-### Per-function dependency manifests
-For deployment, each function should keep its own `deno.json` and, for private packages, its own `.npmrc`; global files under `supabase/functions` are supported locally but are not recommended for deployed isolation. Import maps are legacy, and a colocated `deno.json` takes precedence when both exist.
-
-```json
-{ "imports": { "supabase": "npm:@supabase/supabase-js@2" } }
-```
-
-### Publishable keys are not injected automatically
-The new publishable keys are not yet default Edge Function environment variables. Add one explicitly as a secret using an `SB_` name—the `SUPABASE_` prefix is reserved—then read that name when constructing the client.
-
-```sh
-supabase secrets set SB_PUBLISHABLE_KEY=<key>
-```
-
-### S3 buckets as mounted filesystems
-An Edge Function can mount any S3-compatible bucket and use normal filesystem APIs beneath `/s3/<bucket>`; configure `S3FS_ENDPOINT_URL`, `S3FS_REGION`, `S3FS_ACCESS_KEY_ID`, and `S3FS_SECRET_ACCESS_KEY`. The platform does not limit the number of persistent buckets mounted this way.
+With the legacy gateway check disabled, validate the bearer token inside the request handler with `auth.getClaims(token)` before using its claims. Use the injected `SUPABASE_URL` for the project URL inside the local runtime and set `SB_PUBLISHABLE_KEY` as a function secret to supply the opaque publishable key.
 
 ```ts
-await Deno.writeTextFile('/s3/my-bucket/results.txt', 'done')
+import { createClient } from 'npm:@supabase/supabase-js@2'
+
+const client = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SB_PUBLISHABLE_KEY')!)
+
+Deno.serve(async (request) => {
+  const token = request.headers.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1]
+  if (!token) return new Response('Unauthorized', { status: 401 })
+
+  const { data, error } = await client.auth.getClaims(token)
+  if (error || !data?.claims) return new Response('Unauthorized', { status: 401 })
+
+  return Response.json({ userId: data.claims.sub })
+})
 ```
 
-### Ephemeral filesystem boundaries
-`/tmp` is reset for every invocation and is limited to 256 MB on Free or 512 MB on paid projects. Synchronous Deno and Node filesystem calls work only during initial module evaluation and are blocklisted in request handlers, timers, and other callbacks; use asynchronous calls there.
+### SDK CORS headers
 
-### Static files in function bundles
-CLI 2.7.0 or later can bundle assets declared with `static_files`. Such functions must use the CLI's Docker-based bundling path and cannot deploy through the `--use-api` path.
+Starting in `supabase-js` v2.95.0, import `corsHeaders` from the SDK's `/cors` export so the allowed request headers track the SDK. Include them in preflight, success, and error responses.
+
+```ts
+import { corsHeaders } from 'npm:@supabase/supabase-js@2.95.0/cors'
+
+Deno.serve((request) =>
+  request.method === 'OPTIONS'
+    ? new Response('ok', { headers: corsHeaders })
+    : Response.json({ ok: true }, { headers: corsHeaders })
+)
+```
+
+### Browser WebSocket authentication
+
+Edge Functions support both incoming upgrades via `Deno.upgradeWebSocket` and outbound WebSocket connections, subject to the worker's lifetime limits. For browser connections, carry the token in an offered `Sec-WebSocket-Protocol` value and verify it in the handler before upgrading, with the gateway JWT check disabled for that function.
+
+## Deployment, dependencies, and invocation
+
+### Dashboard deployment for Edge Functions
+
+Release-note attribution: `launch-week-14`.
+
+Create, test, edit, and deploy Edge Functions entirely in the Dashboard. The hosted runtime moved to Deno 2.1.
+
+### Server SDK across runtimes
+
+`@supabase/server` handles authentication, client creation, CORS, and request context injection on Edge Functions, Vercel Functions, Deno, Bun, and Cloudflare Workers. [SDK reference](https://supabase.github.io/server/)
+
+### Edge Function bundles in Studio and the CLI
+
+Local and self-hosted Studio can list, search, inspect, test, and download Edge Functions as ZIP files. To transfer a function, drop its ZIP bundle into the destination project's Dashboard. CLI downloads work without Docker.
+
+### Legacy Node.js applications on Edge Functions
+
+Existing Node.js applications can now be deployed as Edge Functions.
+
+### Function-local dependencies
+
+Keep `deno.json` and a private registry `.npmrc` in each deployed function's directory. `deno.json` takes precedence over a legacy `import_map.json`, and a legacy map can be selected with `[functions.<name>].import_map` in `supabase/config.toml` or `--import-map` on serve and deploy.
+
+```bash
+NPM_CONFIG_REGISTRY=https://registry.example.com/ supabase functions deploy reports
+```
+
+### Static files and API deployment
+
+The CLI falls back to API-based deployment when Docker is unavailable, and `--use-api` forces that path. Bundling static files such as Wasm assets requires CLI v2.7.0 or later and a Docker-backed CLI deployment.
 
 ```toml
 [functions.wasm-add]
 static_files = ["./functions/wasm-add/add-wasm/pkg/*"]
 ```
 
-### Long-lived local workers
-The local CLI normally terminates an instance after its request, which cuts off background work and WebSockets. Use the per-worker policy to keep it alive; this also disables automatic reload after edits.
+### Explicit execution region
+
+Pin the invocation with `x-region: us-east-1`, `?forceFunctionRegion=us-east-1` when headers are unavailable, or `{ region: FunctionRegion.UsEast1 }` in the JavaScript client's `functions.invoke` options. Read the actual region from the `x-sb-edge-region` response header or `SB_REGION` in the worker. Requests pinned via `x-region` stay pinned during a regional outage.
+
+### Edge Function MIME types for Blob and File bodies (supabase-js)
+
+Release-note attribution: `2026-10-supabase-supabase-js-release-notes`.
+
+Starting in v2.117.3, `supabase.functions.invoke()` uses the MIME type declared by a `Blob` or `File` body as the request's `Content-Type`.
+
+## Worker lifecycle, quotas, and observability
+
+### Background tasks and local worker lifetime
+
+`EdgeRuntime.waitUntil(promise)` keeps a worker eligible to run after it sends the response, subject to its wall-clock, CPU, and memory limits. Listen for `beforeunload` to log the shutdown reason in `event.detail?.reason`.
+
+Set this in `supabase/config.toml` so local workers can finish background work and keep WebSocket connections open. Restart `supabase functions serve` to pick up edits in this mode.
 
 ```toml
 [edge_runtime]
 policy = "per_worker"
 ```
 
-### Nested-call rate-limit scope
-Outbound calls from one Edge Function to another in the same project share a per-request-chain budget of at least 5,000 calls per minute; inbound calls and calls to external APIs do not consume it. On exhaustion, `Deno.errors.RateLimitError.retryAfterMs` gives the retry delay.
+### Nested invocation budget
 
-### Explicit regional invocation
-Invocations normally run near the caller, but the SDK `region` option, `x-region` header, or `forceFunctionRegion` query parameter can pin execution; inspect `x-sb-edge-region` in the response or `SB_REGION` in the function. Explicitly pinned requests do not fail over to another region during an outage.
+Outbound `fetch()` calls to functions in the same project share a budget of at least 5,000 requests per minute per request chain, including calls made by downstream functions. When the runtime throws `Deno.errors.RateLimitError`, use its `retryAfterMs` value to delay a retry or round it up to seconds for a `429` response's `Retry-After` header.
 
-```sh
-curl -H 'x-region: us-east-1' \
-  https://<project-ref>.supabase.co/functions/v1/<function>
-```
+### Hosted runtime and project limits
 
-### Hosted execution ceilings
-Hosted functions have 256 MB of memory, two seconds of CPU per request, a 150-second response-idle timeout, and worker wall-clock limits of 150 seconds on Free or 400 seconds on paid plans; bundled functions are capped at 20 MB. A worker stopped for exceeding resources returns the custom `546` status with `WORKER_LIMIT`.
+Hosted workers have 256 MB of memory, 2 seconds of CPU time per request excluding async I/O, and a worker lifetime of 150 seconds on Free or 400 seconds on paid plans. The separate 150-second request idle timeout returns `504` if no response is sent. Bundles are limited to 20 MB, and the per-project function limits are 100 on Free, 500 on Pro, and 1,000 on Team, with no count limit on Enterprise.
 
-### Log and secret quotas
-A log message is capped at 10,000 characters and a function can emit 100 events per ten seconds. Projects can hold 100 secrets; names are capped at 256 characters, values at 48 KiB, and names cannot start with `SUPABASE_`.
+### Hosted runtime restrictions
 
-### Runtime compatibility restrictions
-Outbound SMTP connections on ports 25 and 587 are blocked, and without a custom domain a `GET` response labeled `text/html` is rewritten to `text/plain`. Web Workers, Node's `vm` API, and Node libraries that require multithreading are unsupported.
+Use a custom domain to serve HTML. On the default domain, a `GET` response with `text/html` is rewritten to `text/plain`. The runtime blocks outbound ports 25 and 587 and excludes Web Workers, `node:vm`, and Node dependencies that require multithreading.
 
-### WebSocket authentication and lifetime
-Edge Functions support inbound and outbound WebSockets, but browser clients cannot attach the normal custom authorization header. Disable gateway JWT verification and validate a token inside the handler through a query parameter or custom subprotocol—bearing in mind that query strings may be logged—and design connections to end at the worker wall-clock limit.
+### Runtime errors and log limits
 
-## Platform capabilities
+A runtime `546 WORKER_LIMIT` means execution was stopped for a resource limit, `503 BOOT_ERROR` means startup failed, and `500 WORKER_ERROR` means the function threw an uncaught error. Inspect **Invocations** for request and response data or **Logs** for worker events and exceptions. Custom logs are capped at 10,000 characters per message and 100 events per function per 10 seconds.
 
-### Edge Function dashboard outside the hosted platform
-Self-hosted and CLI environments can use the dashboard to list, search, inspect, test, and download Edge Functions as ZIP files; these controls are no longer cloud-only.
+### Deployment identifiers and secrets
 
-### Portable and legacy Edge Function deployment
-The dashboard accepts complete Function bundles as drag-and-drop ZIP files, while the CLI can download Functions without Docker. Edge Functions can also deploy legacy Node.js applications.
-
-### Bulk Edge Function secret editing
-The platform now supports bulk-pasting Function secrets and editing individual secrets, reducing the need to update them one at a time.
-
-## Platform capabilities (`1.26.08`)
+Hosted `SB_EXECUTION_ID` identifies the isolate, and `DENO_DEPLOYMENT_ID` identifies the deployed code as `{project_ref}_{function_id}_{version}`. Updates made with `supabase secrets set` are available immediately. Each project can hold 100 secrets, with names up to 256 characters and values up to 48 KiB. The `SUPABASE_` prefix is reserved.
 
 ### Per-function Edge Function metrics
-The Edge Functions overview now shows each function's error rate, execution time, CPU use, and memory use.
+
+Release-note attribution: `1.26.08`.
+
+The Edge Functions overview shows each function's error rate, execution time, CPU use, and memory use.
+
+## Filesystems and database TLS
+
+### Persistent S3 mounts
+
+Set `S3FS_ENDPOINT_URL`, `S3FS_REGION`, `S3FS_ACCESS_KEY_ID`, and `S3FS_SECRET_ACCESS_KEY` as function secrets to use an S3-compatible bucket as a filesystem. For example, read an object with `await Deno.readFile('/s3/my-bucket/results.csv')`.
+
+### Invocation-local files
+
+Use `/tmp` for files that only need to survive the current invocation. It has up to 256 MB on Free and 512 MB on paid projects. Synchronous file APIs are available during initial script evaluation only, so use async file APIs in request handlers and timers.
+
+### Local TLS for direct Postgres connections
+
+Hosted Edge Functions come configured for TLS to the project database. To test TLS locally, point `SSL_CERT_FILE` to the downloaded database CA certificate, set `DENO_TLS_CA_STORE=mozilla,system` in the local function environment, and restart `supabase functions serve`.

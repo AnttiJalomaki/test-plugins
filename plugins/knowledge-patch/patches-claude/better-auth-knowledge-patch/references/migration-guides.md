@@ -1,69 +1,117 @@
 # Migration Guides
 
-## Organization teams
+## Configuration, callbacks, and imports
 
-Multi-team membership replaces the single `member.teamId` relation (since 1.3.0). Remove `teamId`, add the required `teamMembers` join table, migrate membership data, and regenerate types. Clients can infer organization shapes with:
+### Database ID generation
+
+_Source: `1.4.0`._
+
+Move `advanced.generateId` to `advanced.database.generateId`. Replace `advanced.database.useNumberId` with `advanced.database.generateId: "serial"`. Use `advanced.database.generateId: "uuid"` for UUID primary keys.
+
+### Email change verification
+
+_Source: `1.4.0`._
+
+Replace `user.changeEmail.sendChangeEmailVerification` with `emailVerification.sendVerificationEmail` for verifying the new address. To require approval from the current address first, set `user.changeEmail.enabled: true` and provide `user.changeEmail.sendChangeEmailConfirmation`.
 
 ```ts
-organizationClient({ $inferAuth: {} as typeof auth })
+changeEmail: {
+  enabled: true,
+  sendChangeEmailConfirmation: async ({ user, newEmail, url }) => {
+    await sendEmail({
+      to: user.email,
+      subject: "Approve email change",
+      text: `Approve the change to ${newEmail}: ${url}`,
+    })
+  },
+}
 ```
 
-## Database identifiers and joins
+### Password reset request
 
-Move `advanced.generateId` to `advanced.database.generateId`. Replace `advanced.database.useNumberId` with `generateId: "serial"`; use `"uuid"` for UUID keys. Enabling `experimental.joins` in 1.4.0 requires regenerated or migrated schema.
+_Source: `1.4.0`._
 
-## Email and account endpoints
+Replace `authClient.forgotPassword` with `authClient.requestPasswordReset`.
 
-- Replace `authClient.forgotPassword` with `authClient.requestPasswordReset`.
-- Call account info through `GET /account-info` and `query`, not POST and `body`.
-- Replace the removed change-email `sendChangeEmailVerification` callback with `user.changeEmail.sendChangeEmailConfirmation` for the old address and `emailVerification.sendVerificationEmail` for the new one.
-- Replace `onEmailVerification` with `afterEmailVerification`.
-- The removed `/forget-password/email-otp` route is replaced by the standard password-reset flow.
+### Account info requests
 
-## Extracted plugins
+_Source: `1.4.0`._
 
-Move SSO, passkeys, API keys, SCIM, OAuth Provider, Redis secondary storage, and database adapters to their dedicated `@better-auth/*` packages. API-key client imports come from `@better-auth/api-key/client`.
+Use `GET /account-info`. Pass endpoint parameters via `auth.api.accountInfo({ query })` in server calls.
 
-## Callback context migration
+### Plugin callback context
 
-Email OTP, magic-link, phone-number, and organization callbacks that received `request` now receive `ctx`; the request is `ctx.request` (since 1.4.0). This applies to `sendVerificationOTP`, `generateOTP`, `sendMagicLink`, `sendOTP`, `sendPasswordResetOTP`, `callbackOnVerification`, `teams.defaultTeam.customCreateDefaultTeam`, and `teams.maximumTeams`.
+_Source: `1.4.0`._
 
-## OIDC and API-key schema
+The callbacks below now receive `ctx` where they previously received `request`. Access the request through `ctx.request`.
 
-Rename OIDC `redirectURLs` to `redirectUrls` and migrate the stored field. The extracted API-key schema renames `ApiKey.userId` to `referenceId` and adds `configId` defaulting to `"default"` (since 1.5-guide). Returned keys expose `references` as owner type; `defaultPermissions` receives `referenceId`. Server `updateApiKey` calls require at least `userId` or request headers.
+- Email OTP — `sendVerificationOTP`, `generateOTP`
+- Magic Link — `sendMagicLink`
+- Phone Number — `sendOTP`, `sendPasswordResetOTP`, `callbackOnVerification`
+- Organization — `teams.defaultTeam.customCreateDefaultTeam`, `teams.maximumTeams`
 
-## OAuth Provider migration
+### Removed APIs and moved imports
 
-Moving from the deprecated OIDC provider to `@better-auth/oauth-provider` makes `consentPage` required, changes default ID-token and refresh-token lifetimes to 10 hours and 30 days, makes default registration scopes an array, removes global PKCE opt-out, and hashes client secrets by default.
+_Source: `1.5-guide`._
 
-Rename `oauthApplication` to `oauthClient`, split refresh tokens into their own table, and hash legacy plaintext secrets and stored token values. Move legacy MCP endpoints from `/mcp/*` to `/oauth2/*`.
+- Replace `/forget-password/email-otp` with the standard password reset flow.
+- Import `testAdapter` and `createTestSuite` from `@better-auth/test-utils/adapter` in place of `better-auth/adapters/test`.
+- Import `getMigrations` from `better-auth/db/migration` and Redis secondary storage from `@better-auth/redis-storage`.
+- Replace the `@better-auth/core/utils` barrel with `@better-auth/core/utils/id` for `generateId`, `@better-auth/core/utils/json` for `safeJSONParse`, and `@better-auth/core/utils/error-codes` for `defineErrorCodes`.
+- Replace `Adapter` and `TransactionAdapter` with `DBAdapter` and `DBTransactionAdapter`. Replace client `Store`, `AtomListener`, and `ClientOptions` with `ClientStore`, `ClientAtomListener`, and `BetterAuthClientOptions`.
+- Import `LiteralUnion` and `DeepPartial` from `@better-auth/core`. Replace `onEmailVerification` with `afterEmailVerification`.
+- Replace `InferUser` and `InferSession` with the generic `User` and `Session` types from `better-auth`. For example, use `User<typeof auth.$options["user"], typeof auth.$options["plugins"]>`.
 
-## Type and export replacements
+### Custom adapter factory migration
 
-The 1.5-guide removed these deprecated names:
+_Source: `1.5.0`._
 
-| Removed | Replacement |
-| --- | --- |
-| `Adapter` | `DBAdapter` |
-| `TransactionAdapter` | `DBTransactionAdapter` |
-| `Store` | `ClientStore` |
-| `AtomListener` | `ClientAtomListener` |
-| `ClientOptions` | `BetterAuthClientOptions` |
-| `InferUser` | generic `User` |
-| `InferSession` | generic `Session` |
+Replace `createAdapter` with `createAdapterFactory` when upgrading a custom database adapter to 1.5.
 
-`LiteralUnion` and `DeepPartial` moved from `better-auth/types/helper` to `@better-auth/core`. Replace the removed `@better-auth/core/utils` barrel with subpaths such as `/utils/id`, `/utils/json`, and `/utils/error-codes`. Rename the organization model field `permission` to `permissions`.
+### OAuth state option placement
 
-Replace removed `createAdapter` with `createAdapterFactory` (since 1.5.0). Import `getMigrations` from `better-auth/db/migration`.
+Configure `storeStateStrategy` and `skipStateCookieCheck` under `account`. Move either option there when migrating an older configuration that put it under `advanced`.
 
-## Adapter testing
+## API key package and schema
 
-`better-auth/adapters/test` is removed. Adapter authors import `testAdapter` and `createTestSuite` from `@better-auth/test-utils/adapter`.
+### API-key package and schema migration
 
-## Hook transaction timing
+_Source: `1.5-guide`._
 
-Database `create.after`, `update.after`, and `delete.after` hooks execute after commit. Move atomic dependent writes into the adapter's main operation or transaction.
+Import `apiKey` from `@better-auth/api-key` and `apiKeyClient` from `@better-auth/api-key/client`. Migrate the `ApiKey` table by renaming `userId` to `referenceId` and adding `configId` with default `"default"`. SDK results expose `referenceId`, `references` (`"user"` or `"organization"`), and `configId`. The first argument to `permissions.defaultPermissions` is now `referenceId`. Server calls to `updateApiKey` must include `userId` or request headers.
 
-## SCIM and managed features
+## Legacy OIDC Provider and bundled MCP
 
-Run migrations after enabling SCIM, Agent Auth, dynamic organization roles, infrastructure activity tracking, persisted Creem subscriptions, or any other feature that contributes tables/columns. Managed SCIM connections add connection and credential persistence; direct database objects support the transactions those workflows need.
+### Legacy OIDC Provider deprecation
+
+The legacy OIDC Provider plugin is deprecated in 1.6 and scheduled for removal in the next minor release.
+
+### OIDC redirect URL migration
+
+_Source: `1.4.0`._
+
+Rename the OIDC plugin's `redirectURLs` field to `redirectUrls` in code and migrate the database field.
+
+### Migration from the legacy OIDC provider
+
+Supply a `consentPage` in place of `getConsentHTML` and convert `defaultScope` to the `clientRegistrationDefaultScopes` array. Migrate `oauthApplication` to `oauthClient` with `redirectUris` and the `public` flag, and transform legacy plaintext secrets to unpadded Base64url-encoded SHA-256 digests for the default storage mode.
+
+### Preserving tokens during OIDC migration
+
+Move legacy access and refresh tokens into separate `oauthAccessToken` and `oauthRefreshToken` tables, with hashed `token` values and access records pointing to their refresh records through `refreshId`. Users sign in again if the legacy tokens are discarded.
+
+### MCP authorization package migration
+
+The 1.7 release candidate changes the package used for MCP authorization. Check the migration requirements when upgrading an integration that uses the bundled plugin. [1.7 RC release notes](https://better-auth.com/blog/1-7-rc)
+
+### Migration from the bundled MCP provider
+
+Move authorize, token, and register calls from `/mcp/` to `/oauth2/` and replace `/mcp/get-session` with `/oauth2/introspect`. A separate resource server can use `oauthProviderResourceClient` from `@better-auth/oauth-provider/resource-client` and mount its protected-resource metadata at `/.well-known/oauth-protected-resource/<resource-path>`.
+
+## Account identity schema
+
+### Restored account identity and schema
+
+_Source: `2026-09-better-auth-release-notes`._
+
+As of 1.7.3, accounts are keyed by `(providerId, accountId)`, and upgrades from 1.6 can reuse the existing account schema. If you applied the issuer schema from 1.7.0–1.7.2, follow the cleanup steps without backfilling account data. [Account schema upgrade guide](https://better-auth.com/docs/guides/1-7-upgrade-guide#account-identity-keeps-the-provider-key)

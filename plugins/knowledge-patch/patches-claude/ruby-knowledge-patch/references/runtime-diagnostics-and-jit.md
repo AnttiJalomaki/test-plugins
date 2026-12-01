@@ -1,101 +1,57 @@
 # Runtime, Diagnostics, and JIT
 
-## Garbage collection
+## Reading backtraces and configuring warnings
 
-### Runtime collector configuration
+### Backtrace format (3.4.0)
 
-`GC.config` can set collector configuration since 3.4.0. The
-`rgengc_allow_full_mark` option defaults to `true`. Setting it to `false`
-restricts collection to marking young objects.
+Backtrace labels use single quotes at both ends and qualify method names with the class when it has a permanent name, as in `in 'Object#foo'`. Separate `rescue` and `ensure` frames disappear, and these changes also affect `Kernel#caller` and `Thread::Backtrace::Location`.
 
-```ruby
-GC.config(rgengc_allow_full_mark: false)
-```
+### Diagnostic output (4.0.0)
 
-### Modular collectors
+Backtraces omit `<internal:...>` frames, and wrong-arity errors show qualified method labels such as `Foo#bar`. ErrorHighlight can show both the call and the definition for an argument error.
 
-Loading an alternative collector requires a Ruby build configured with
-`--with-modular-gc`. Build a collector with:
+### Backtraces from location objects (3.4.0)
 
-```sh
-make modular-gc MODULAR_GC=default
-```
+`Exception#set_backtrace` accepts an array of `Thread::Backtrace::Location` objects, so a handler can pass `caller_locations` directly. `Kernel#raise`, `Thread#raise`, and `Fiber#raise` accept the same format as their backtrace argument.
 
-Use `MODULAR_GC=mmtk` for the experimental MMTk collector, which requires Rust
-at build time. Select the built collector at runtime through
-`RUBY_GC_LIBRARY`:
+### Unused block and performance warnings (3.4.0)
 
-```sh
-RUBY_GC_LIBRARY=default ruby app.rb
-```
+Verbose mode (`-w`) can warn when a method ignores a passed block, and `-W:strict_unused_block` enables the category explicitly. Redefining optimized methods such as `String#freeze` or `Integer#+` can warn with `-W:performance`.
 
-These controls are available since 3.4.0.
+### Object IDs and process status (4.0.0)
 
-## Warnings
+`ObjectSpace._id2ref` is deprecated. `Process::Status#&` and `Process::Status#>>` are removed.
 
-Since 3.4.0, `strict_unused_block` reports blocks passed to methods that do not
-use them. The `performance` category reports redefinition of specially
-optimized core methods.
+## Isolating loaded definitions
 
-```ruby
-Warning[:strict_unused_block] = true
-Warning[:performance] = true
-```
+### Ruby Box (4.0.0)
 
-## Observable diagnostics
+Set `RUBY_BOX=1` when launching Ruby to enable the experimental `Ruby::Box` API. A box isolates definitions loaded into it, including monkey patches, class and global variable changes, and Ruby and native libraries.
 
-### Backtrace and inspect formatting
+## Configuring garbage collection
 
-Since 3.4.0:
+### Runtime garbage collector configuration (3.4.0)
 
-- Backtrace method labels use single quotes.
-- Labels include a permanent class name.
-- Extra `rescue` and `ensure` frames are omitted.
-- `Hash#inspect` uses `{user: 1}` for symbol keys and spaces other
-  associations as `{"user" => 1}`.
+`GC.config` can change settings on the running collector. `GC.config(rgengc_allow_full_mark: false)` restricts marking to young objects, and the setting defaults to `true`.
 
-Since 4.0.0:
+### Modular garbage collectors (3.4.0)
 
-- Wrong-arity `ArgumentError` output shows caller and callee snippets.
-- Wrong-arity backtrace labels include the receiver class or module.
-- Backtraces no longer expose `internal` frames.
-- C-implemented methods are attributed like Ruby source methods.
+Configure Ruby with `--with-modular-gc` to select a collector at runtime through `RUBY_GC_LIBRARY`. Build the experimental MMTk collector with `make modular-gc MODULAR_GC=mmtk` on a machine with Rust, then run with `RUBY_GC_LIBRARY=mmtk`.
 
-Treat these as observable compatibility changes for snapshot tests, log
-processing, and parsers.
+## Selecting, configuring, and profiling JITs
 
-## YJIT
+### JIT selection and configuration (4.0.0)
 
-### Memory and diagnostics
+Build Ruby with Rust 1.85.0 or later for experimental ZJIT support, then enable it with `ruby --zjit` or `RubyVM::ZJIT.enable`. The `--rjit` flag is removed. `RubyVM::YJIT.enable` adds `mem_size:` and `call_threshold:`, and collecting `ratio_in_yjit` requires building with `--enable-yjit=stats` and running with `--yjit-stats`.
 
-Since 3.4.0, `--yjit-mem-size` is a unified-memory alternative to the older
-execution-memory-only limit and defaults to 128 MiB.
+### ZJIT build flag (2026-11-ruby-release-notes)
 
-Diagnostics and controls include:
+Ruby 4.0.10 enables ZJIT when the build is configured with `--enable=zjit`.
 
-- `--yjit-log`
-- `RubyVM::YJIT.enable(log: true)`
-- `RubyVM::YJIT.log`
-- `--yjit-trace-exits=COUNTER`
-- `--yjit-perf=codegen`
-- the `:iseq_calls` runtime statistic
+### YJIT memory and diagnostics (3.4.0)
 
-### Enable-time options and statistics
+`--yjit-mem-size` sets the unified YJIT memory limit, which defaults to 128 MiB. Use `--yjit-log` or `RubyVM::YJIT.enable(log: true)` to enable the compilation log and `RubyVM::YJIT.log` to read its tail, `--yjit-trace-exits=COUNTER` to trace specific counted exits, or `--yjit-perf=codegen` to attribute JIT code profiles to codegen functions.
 
-Since 4.0.0, `RubyVM::YJIT.enable` accepts `mem_size:` and `call_threshold:`.
+### JIT executable memory limits (2026-11-ruby-release-notes)
 
-The `ratio_in_yjit` statistic requires both:
-
-- `--enable-yjit=stats` when configuring the build.
-- `--yjit-stats` at runtime.
-
-Default statistics include `invalidate_everything` for TracePoint-driven global
-invalidations.
-
-## ZJIT and RJIT
-
-The experimental ZJIT is available since 4.0.0 through `--zjit` or
-`RubyVM::ZJIT.enable`. Building it requires Rust 1.85.0 or newer. It is not yet
-recommended for production.
-
-The `--rjit` option is removed.
+`--yjit-exec-mem-size` and `--zjit-exec-mem-size` reject values whose reservation size exceeds the unsigned 32-bit limit.

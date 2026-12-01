@@ -1,141 +1,90 @@
 # Streaming and Retry Links
 
-## Contents
+Release-note attribution: `2026-11-trpc-server-release-notes`; individual release versions are stated with the affected behavior.
 
-- [Stream query and mutation results](#stream-query-and-mutation-results)
-- [Configure the batch stream](#configure-the-batch-stream)
-- [Respect response-header timing](#respect-response-header-timing)
-- [Handle streamed errors and final chunks](#handle-streamed-errors-and-final-chunks)
-- [Keep JSONL responses alive](#keep-jsonl-responses-alive)
-- [Meet runtime requirements](#meet-runtime-requirements)
-- [Define explicit retry policy](#define-explicit-retry-policy)
+## Streamed batch headers, results, and errors
 
-## Stream query and mutation results
+### Response headers for streamed batches
 
-A query or mutation may return an async generator. With
-`httpBatchStreamLink`, the client receives the resolved result as an
-`AsyncIterable` and can process values before the procedure finishes.
+With `httpBatchStreamLink`, the server sends headers before result data is available, so `responseMeta` receives no procedure results in `data`. Use `httpBatchLink` for procedures that set response headers such as `Set-Cookie`. [Streaming mode](https://trpc.io/docs/client/links/httpBatchStreamLink#streaming-mode)
+
+### Streaming batch request header (since 11.13.2)
+
+Set `streamHeader` on `httpBatchStreamLink` to choose which request header signals that the client accepts a streamed batch response.
+
+### Buffered chunks after stream closure (since 11.14.0)
+
+With `httpBatchStreamLink`, callers can still read already-buffered result chunks after the response stream closes.
+
+### Streamed batch error attribution (since 11.14.0)
+
+Server-side error handling for a streamed batch uses the failing call's original index in the batch.
+
+### Underlying errors in streaming `onError` (since 11.17.0)
+
+For streaming responses, the server unwraps the underlying error from `cause` when reporting it to `onError`, so the hook can inspect the original failure. [#7286](https://github.com/trpc/trpc/pull/7286)
+
+### Streamed batch failure isolation
+
+As of 11.30.1, a throwing `errorFormatter` leaves the rest of the streamed batch running. Starting in 11.30.3, a JSONL value that fails serialization fails only the call that produced it. [#7936](https://github.com/trpc/trpc/pull/7936) [#7937](https://github.com/trpc/trpc/pull/7937)
+
+## Async values and keepalives
+
+### Async generator query results
+
+A query can return an async generator through `httpBatchStreamLink`. Await the query to get the iterable, then consume values as they arrive. [Async generators](https://trpc.io/docs/client/links/httpBatchStreamLink#generators)
 
 ```ts
-import { createTRPCClient, httpBatchStreamLink } from '@trpc/client';
-
-const appRouter = router({
-  numbers: publicProcedure.query(async function* () {
-    yield 1;
-    yield 2;
-  }),
-});
-
-const client = createTRPCClient<typeof appRouter>({
-  links: [httpBatchStreamLink({ url: 'http://localhost:3000' })],
-});
-
-const numbers = await client.numbers.query();
-for await (const number of numbers) console.log(number);
+const updates = await trpc.examples.iterable.query();
+for await (const update of updates) {
+  console.log(update);
+}
 ```
 
-Use this for an incrementally delivered procedure result. It is not a
-replacement for subscriptions, which have reconnection and ongoing event
-semantics.
+### JSONL keepalive pings
 
-## Configure the batch stream
-
-Set `streamHeader` on `httpBatchStreamLink` when the peer requires a custom
-streaming header (since 11.13.2). Keep the option aligned with the server or
-intermediary responsible for recognizing streamed responses.
-
-## Respect response-header timing
-
-The streaming batch response commits HTTP headers before procedure data is
-available. Therefore:
-
-- a procedure cannot change headers or set cookies after streaming starts;
-- the object passed to `responseMeta` has no `data` key;
-- response metadata cannot depend on the eventual procedure result.
-
-Use `httpBatchLink` when authentication refresh, cookies, cache headers, or
-other response headers must be calculated from returned data.
-
-## Handle streamed errors and final chunks
-
-Multi-call stream errors are attributed to the failing call's actual batch
-index (since 11.14.0). Do not add client logic that assumes a streamed failure
-belongs to the first or last operation.
-
-Buffered chunks are preserved when the response stream closes (since
-11.14.0). Consume the iterable to completion so already-buffered final results
-can be delivered.
-
-For streaming responses, the server unwraps an error stored in `cause` before
-calling `onError` (since 11.17.0). Inspect the callback's error as the
-originating error rather than expecting its transport wrapper.
-
-## Keep JSONL responses alive
-
-Configure `jsonl.pingMs` in the root server configuration to emit keepalive
-pings on long-lived JSONL responses.
+Set `jsonl.pingMs` in the root server configuration to keep streamed batch responses alive while waiting for results. [Keepalive configuration](https://trpc.io/docs/client/links/httpBatchStreamLink#configure-a-ping-option-to-keep-the-connection-alive)
 
 ```ts
 import { initTRPC } from '@trpc/server';
 
-const t = initTRPC.create({
-  jsonl: {
-    pingMs: 1_000,
-  },
-});
+const t = initTRPC.create({ jsonl: { pingMs: 1_000 } });
 ```
 
-Use a duration shorter than any relevant idle timeout in proxies or hosting
-infrastructure.
+## Streaming runtime setup
 
-## Meet runtime requirements
+### React Native streaming fetch
 
-Outside browsers, the `fetch` supplied to `httpBatchStreamLink` must return a
-Web or Node readable response body. A fetch implementation that buffers the
-entire body defeats incremental delivery.
+Pass a streaming-capable implementation to the link's `fetch` option and polyfill `TextDecoder` and `TextDecoderStream`. Also polyfill `ReadableStream` and `WritableStream` if the decoder polyfill leaves them unavailable. [React Native setup](https://trpc.io/docs/client/links/httpBatchStreamLink#react-native)
 
-React Native needs:
+### Server runtime requirements for streaming
 
-- `TextDecoder` and `TextDecoderStream` polyfills;
-- `ReadableStream` and `WritableStream` when the decoder polyfill does not
-  provide them;
-- a streaming-capable fetch implementation.
+AWS Lambda needs response streaming enabled in its infrastructure. Otherwise, the link behaves like `httpBatchLink`. Cloudflare Workers need `ReadableStream` constructors enabled through the `streams_enable_constructors` compatibility flag. [Server compatibility](https://trpc.io/docs/client/links/httpBatchStreamLink#compatibility-server-side)
 
-For Expo fetch, enable text streaming on the request:
+## Retry policies and tracked events
+
+### Retry policy and attempt counting
+
+Place `retryLink` before the terminating link and supply `retry({ op, error, attempts })`. The initial failed call counts as attempt 1, so `attempts <= 3` allows three retries. The optional `retryDelayMs(attempt)` callback sets the delay in milliseconds, which defaults to zero. [Retry options](https://trpc.io/docs/client/links/retryLink#options)
 
 ```ts
-httpBatchStreamLink({
-  url: 'http://localhost:3000',
-  fetch: (url, options) =>
-    fetch(url, {
-      ...options,
-      reactNative: { textStreaming: true },
+import { createTRPCClient, httpBatchLink, retryLink } from '@trpc/client';
+import type { AppRouter } from './server';
+
+const client = createTRPCClient<AppRouter>({
+  links: [
+    retryLink({
+      retry: ({ op, error, attempts }) =>
+        op.type === 'query' &&
+        attempts <= 3 &&
+        (!error.data || error.data.code === 'INTERNAL_SERVER_ERROR'),
+      retryDelayMs: () => 1_000,
     }),
+    httpBatchLink({ url: 'http://localhost:3000/trpc' }),
+  ],
 });
 ```
 
-Configure AWS Lambda for streaming responses; otherwise the link behaves like
-`httpBatchLink`. For Cloudflare Workers, enable the
-`streams_enable_constructors` compatibility flag.
+### Resume tracked subscriptions on retry
 
-## Define explicit retry policy
-
-`retryLink` requires a `retry` callback. It receives the failed `op`, its
-`error`, and `attempts`; the attempt count includes the original call.
-`retryDelayMs` is optional and defaults to no delay.
-
-```ts
-import { retryLink } from '@trpc/client';
-
-const retry = retryLink({
-  retry: ({ op, error, attempts }) =>
-    op.type === 'query' &&
-    (!error.data || error.data.code === 'INTERNAL_SERVER_ERROR') &&
-    attempts <= 3,
-  retryDelayMs: (attempt) => Math.min(1_000 * 2 ** attempt, 30_000),
-});
-```
-
-Keep retries bounded and operation-aware. Clients using `@trpc/react-query`
-usually already retry through TanStack Query and generally do not need
-`retryLink` in addition.
+When the retry policy approves another attempt for an SSE subscription using `tracked()`, `retryLink` carries the last received event ID into the new request through `httpSubscriptionLink`, allowing the procedure to resume from that ID. [Tracked event retries](https://trpc.io/docs/client/links/retryLink#handling-tracked-events)

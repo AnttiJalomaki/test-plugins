@@ -1,10 +1,22 @@
 {
   "patch": "selinux-knowledge-patch",
-  "merged_at": "2026-07-15T05:08:35Z",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T01:42:43Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
+    "3.9": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "3.10": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "3.11": {
       "kind": "versioned",
       "codex": "gaps",
@@ -15,12 +27,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "rhel10-mls-and-upgrade": {
+    "opensuse-default-policy": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "opensuse-default-policy": {
+    "rhel10-mls-and-upgrade": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"

@@ -1,148 +1,285 @@
 # Repositories, Packages, and Queries
 
-## Contents
+## Persistent and temporary repositories
 
-- Repository provenance
-- Creating and overriding repositories
-- Repository inspection
-- Downloads and manifests
-- Groups, environments, and package reasons
-- Repoquery behavior
-- Version locks
-- Query formatting
+### Persistent repository edits and configuration dumps
 
-## Repository provenance
+Use `dnf5 config-manager addrepo` in place of `--add-repo` and `dnf5 config-manager setopt updates.enabled=0` in place of `--save --setopt` for repository edits, which are written to drop-in overrides. Run `dnf5 --dump-main-config`, `dnf5 --dump-repo-config=updates`, or `dnf5 --dump-variables` to inspect the effective values.
 
-`--from-repo=REPO` is supported by `download`, `install`, `upgrade`, `reinstall`, `downgrade`, `swap`, `distro-sync`, `do`, and `builddep`. It enables and validates the named source repositories. For `upgrade` and `distro-sync`, it applies only when package specifications are present.
+### Repository file creation
 
-`--installed-from-repo=REPO` is available across transaction and query commands. On `list`, it implies `--installed`. Commands also support `--from-vendor=VENDOR`.
+`dnf5 config-manager addrepo --from-repofile=URL_OR_PATH` validates and copies a `.repo` file into the first `reposdir`. For a settings-based definition, pass a nonempty `baseurl`, `mirrorlist`, or `metalink` with `--set`. DNF5 derives the ID from the URL unless you pass `--id`.
 
-~~~console
-dnf5 upgrade --from-repo=updates kernel
-dnf5 list --installed-from-repo=fedora
-~~~
+`--save-filename` sets the basename and DNF5 adds `.repo` if needed. `--add-or-replace` updates the destination file by repository ID, `--overwrite` replaces the whole file, and creation rejects IDs defined in another file.
 
-In query output, `from_repo` is installation provenance and is empty for packages that are not installed. `repoid` instead names the repository containing the queried package.
+```sh
+sudo dnf5 config-manager addrepo --id=internal --set=baseurl=https://example.com/rpms/ --set=enabled=0
+```
 
-## Creating and overriding repositories
+### Config-manager override targets
 
-`config-manager addrepo --from-repofile=URL_OR_PATH` copies a validated repository file. An inline definition requires a nonempty `baseurl`, `mirrorlist`, or `metalink` supplied through `--set`.
+Repository `setopt`, `enable`, and `disable` write per-repository sections to `/etc/dnf/repos.override.d/99-config_manager.repo`, expanding globs against the repositories configured at the time. Use `sudo dnf5 config-manager unsetopt '*-debuginfo.skip_if_unavailable'` to remove those entries. Earlier layers can still supply the setting. Unqualified `setopt` and `unsetopt` edit the main file, normally `/etc/dnf/dnf.conf`.
 
-Both forms write beneath the first `reposdir`, normally `/etc/yum.repos.d`, and reject an ID already defined elsewhere. `--save-filename` chooses the target filename; `--overwrite` permits replacing the target file; `--add-or-replace` instead adds or replaces an ID inside an existing file.
+### Persistent repository enable and disable
 
-~~~console
-dnf5 config-manager addrepo --from-repofile=https://example.com/example.repo
-dnf5 config-manager addrepo --id=example --set=baseurl=https://example.com/packages --set=enabled=0
-~~~
+Release-note attribution: `5.4.0.0`.
 
-`config-manager setopt` writes main options to the main configuration file, normally `/etc/dnf/dnf.conf`. Repository options and `enable`/`disable` are written only to `/etc/dnf/repos.override.d/99-config_manager.repo`; source `.repo` files remain unchanged. Repository globs expand to repositories that exist now rather than becoming future matching rules.
+In 5.4.1.0, `dnf5 config-manager enable updates` persists the enabled state of the `updates` repository. Use `dnf5 config-manager disable updates` to disable it.
 
-A same-named file in `/etc/dnf/repos.override.d` masks its counterpart in `/usr/share/dnf5/repos.override.d`. Remaining overrides apply alphabetically and the last value wins. `unsetopt` removes only the main-file or config-manager layer, so a lower-layer value can become visible again.
+### Configuring repositories created by plugins
 
-~~~console
-dnf5 config-manager setopt keepcache=1 '*-debuginfo.pkg_gpgcheck=0'
-dnf5 config-manager disable '*-debuginfo'
-~~~
+Starting in 5.4.7.0, `dnf5 config-manager setopt` can set options for repositories created by plugins.
 
-## Repository inspection
+### Persistent repository variables
 
-`dnf5 repo` defaults to enabled repositories; add `--all` for disabled entries.
+`config-manager setvar` and `unsetvar` edit the last directory in `varsdir`, normally `/etc/dnf/vars`. That directory takes precedence over earlier ones, so `unsetvar` can reveal an earlier value.
 
-- `repo list --json` returns an array of `{id, name, is_enabled}` objects.
-- `repo info --json` adds effective expanded `base_url` values, configuration path, priority, cost, signature settings, metadata times, package counts, size, and content tags.
-- `dnf5 --dump-repo-config REPO_ID` provides similar effective configuration detail.
+```sh
+sudo dnf5 config-manager setvar --create-missing-dir channel=testing
+sudo dnf5 config-manager unsetvar channel
+```
 
-~~~console
-dnf5 repo info --all --json
-~~~
+### Temporary repositories
 
-Automatic source/debug repository pairing depends on IDs. `fedora` pairs with `fedora-source` and `fedora-debuginfo`; an ID ending in `-rpms`, such as `base-rpms`, pairs with `base-source-rpms` and `base-debug-rpms`.
+`--repofrompath=ID,PATH` adds a repository for one run and substitutes variables in both fields before creating it. Repeat the flag to add more repositories, use `--setopt=ID.option=value` to adjust their settings, or use `--repo=ID` to restrict the available package set to the selected repository. `--repo` also accepts comma-separated IDs and quoted globs.
 
-## Downloads and manifests
+```sh
+dnf5 --repofrompath=local,file:///srv/rpmrepo --repo=local repoquery bash
+```
 
-`download --resolve` omits dependencies already installed; add `--alldeps` to include them. `--srpm`, `--debuginfo`, and `--debugsource` automatically enable the matching repositories for enabled binary repositories.
+### Host configuration for an installroot
 
-`--url` prints locations instead of downloading. Repeat `--urlprotocol` to allow `http`, `https`, `ftp`, or `file`; `--allmirrors` prints space-separated URLs from every available mirror for each package.
+`--installroot` requires an absolute path. Pass `--use-host-config` to read configuration and variable definitions from the host when operating on that root.
 
-~~~console
-dnf5 download --srpm dnf5
-dnf5 download --url --allmirrors --urlprotocol https python
-~~~
+### COPR installroot diagnostic
 
-The manifest plugin is experimental. It separates `new` and `resolve`, supports `--source` and `--use-host-repos`, rejects duplicate repository IDs, and reports a missing source RPM as an error.
+In 5.4.5.0, COPR prints a `--use-host-config` hint when no repositories are configured for an installroot.
 
-## Groups, environments, and package reasons
+### COPR base URL substitution
 
-DNF5 supports environment `install`, `remove`, and `upgrade`, and exposes `CompsTypePreferred` to select the preferred comps object type. Environment `info` distinguishes default groups from optional groups. Install and upgrade include default groups; group upgrades cover every package in the group. Already-installed groups or environments are not installed again.
+Release-note attribution: `5.3.0.0`.
 
-`dnf5 mark user`, `dependency`, and `weak` set installation reasons. A user-marked package is protected from dependency cleanup; a dependency-marked package becomes removable when nothing requires it. `dnf5 mark group GROUP_ID PACKAGE...` associates packages with a comps group so group operations, including removal, treat them as members.
+COPR repository base URL templates can use `$distname`. DNF5 substitutes the distribution name when expanding the URL.
 
-~~~console
-dnf5 mark user fuse-devel
-dnf5 mark group xfce-desktop vim-enhanced
-~~~
+## Selecting repositories and package origins
 
-## Repoquery behavior
+### Recorded installation repositories
 
-`--whatdepends` covers requires, enhances, recommends, suggests, and supplements. `--exactdeps` is valid only with `--whatdepends` or `--whatrequires`.
+Release-note attribution: `5.2.16.0`, `5.4.0.0`.
 
-`--providers-of=ATTRIBUTE` turns dependency attributes from the initially selected set into provider packages. `--recursive` is supported only for:
+Use `--installed-from-repo=<repo-id>` to select packages by their recorded installation repository. It is supported by `repoquery`, `list`, `info`, `do`, `swap`, `upgrade`, `downgrade`, `distro-sync`, `reinstall`, and `remove`.
 
-- `--providers-of=requires`, a forward dependency closure.
-- `--whatrequires`, a reverse dependency closure.
+```sh
+dnf5 repoquery --installed --installed-from-repo=updates
+```
 
-`--available`, `--installed`, and `--arch` continue to bound packages added recursively.
+In 5.4.2.1, `dnf5 list --installed-from-repo=updates` implies `--installed`.
 
-~~~console
-dnf5 repoquery --installed --providers-of=requires --recursive bash
-dnf5 repoquery --installed --whatrequires=systemd --recursive
-~~~
+### Repository-origin extras
 
-Installed-set audits have precise scopes:
+For the old `repository-packages REPO_ID list --extras`, use `dnf5 repoquery --installed-from-repo=REPO_ID --extras`. Add `--info` to `repoquery` for the detailed form.
 
-- `--duplicates` finds multiple installed versions for a name/architecture pair but excludes install-only packages.
-- `--installonly` selects install-only packages separately.
-- `--extras` finds installed packages absent from every available repository.
-- `--unneeded` matches the exact autoremove set.
-- A negative `--latest-limit=N` selects everything except the newest `abs(N)` versions.
-- `--userinstalled` excludes dependency and weak-dependency reasons, but includes explicit, comps-group, module-profile, and unknown reasons. Configuration excludes can change the result.
+### Repository-specific reinstall
 
-~~~console
-dnf5 repoquery --installed --duplicates
-dnf5 repoquery --userinstalled --queryformat='%{name} %{reason}\n'
-~~~
+Replace `repository-packages REPO_ID reinstall-old` with `dnf5 reinstall --installed-from-repo=REPO_ID --from-repo=REPO_ID '*'`. To reproduce the broader `reinstall` fallback, retry with only `--from-repo` when you intend to include packages originally installed from other repositories.
 
-After filtering, `--srpm` maps results to source RPMs and enables source repositories. Formatting selectors are mutually exclusive. Default `%{full_nevra}` includes epoch zero. Shorthand relation and file selectors sort and deduplicate values. Use `--querytags` to list supported tags.
+### Retiring packages from a repository
+
+Replace `repository-packages REPO_ID remove-or-distro-sync` with a sync followed by a separate removal. For `remove-or-reinstall`, use `dnf5 --disable-repo=oldrepo reinstall --installed-from-repo=oldrepo --skip-unavailable '*'` as the first step.
+
+```sh
+dnf5 --disable-repo=oldrepo distro-sync --installed-from-repo=oldrepo
+dnf5 remove --installed-from-repo=oldrepo '*'
+```
+
+## Downloading packages and source artifacts
+
+### Download repository and vendor filters
+
+`download --from-repo` enables the named repositories and restricts where explicitly requested packages or provides are looked up. With `--resolve`, dependencies can come from any enabled repository. `--from-vendor` also filters explicit requests and bypasses their vendor-change checks, while dependency resolution still applies vendor-change policies when `allow_vendor_change=0`. Vendor lists accept globs and can escape embedded spaces with `\`.
+
+```sh
+dnf5 download --from-repo=updates --resolve bash
+```
+
+### Per-mirror download limit
+
+Release-note attribution: `5.3.0.0`.
+
+Set `max_downloads_per_mirror` to cap concurrent downloads from each mirror.
+
+```sh
+dnf5 --setopt=max_downloads_per_mirror=2 upgrade
+```
+
+### Source RPM options
+
+Use `dnf5 download --srpm --destdir=./rpms bash` with `download` and `dnf5 repoquery --sourcerpm bash` with `repoquery`. Both previously used `--source`, and `download` now accepts only `--destdir` for its destination.
+
+### Downloading debug artifacts
+
+Release-note attribution: `5.4.0.0`.
+
+Use `dnf5 download --debuginfo bash` to get debuginfo and `dnf5 download --debugsource bash` to get debug source.
+
+### Downloading from source and debug repositories
+
+`download --srpm`, `--debuginfo`, and `--debugsource` each enable the corresponding repositories for all enabled binary repositories.
+
+### Source and debuginfo repository IDs
+
+For a binary repository named `foo`, use `foo-source` and `foo-debuginfo`. For `foo-rpms`, DNF5 expects `foo-source-rpms` and `foo-debug-rpms`.
+
+### Download mirror URLs
+
+`download --url --allmirrors` prints the available mirror URLs for each package as a space-separated list. Repeat `--urlprotocol` to allow multiple protocols from `http`, `https`, `ftp`, and `file`, as in `dnf5 download --url --allmirrors --urlprotocol=https --urlprotocol=http bash`.
+
+## Repository synchronization and maintenance
+
+### Reposync comps metadata
+
+Replace `reposync --downloadcomps` with `dnf5 reposync --download-metadata`. This downloads all available repository metadata, including comps.
+
+### Reposync build-time filter and status
+
+Release-note attribution: `5.4.0.0`.
+
+In 5.4.3.0, `dnf5 reposync --min-buildtime 2026-02-17` filters packages by minimum build date. The command exits nonzero if any package fails to download.
+
+### Reposync version limit
+
+Starting in 5.4.7.0, `reposync --latest-limit=N` limits the sync to the N newest versions of each package.
+
+```sh
+dnf5 reposync --latest-limit=2
+```
+
+### Repomanage plugin
+
+The `repomanage` command plugin is available starting with DNF5 5.2.17.0.
+
+## Package queries and output
+
+### Field-specific search
+
+Release-note attribution: `5.3.0.0`.
+
+Use `--name-only` or `--summary-only` to restrict `dnf5 search` to a package name or summary.
+
+```sh
+dnf5 search --name-only kernel
+dnf5 search --summary-only 'web server'
+```
+
+### Available package listings
+
+An explicit `list --available` or `info --available` can include versions that are already installed. In `list` output, installed packages with no recorded repository show `<unknown>` in the repository column.
+
+### Query diagnostics
+
+In 5.4.5.0, `dnf5 search`, `list`, `provides`, and `repoquery` report when no repositories are enabled. `list` also reports package specs that match nothing.
+
+### Dependency tree command
+
+5.4.7.0 adds the `dnf5 deptree` command plugin for viewing package dependency trees.
+
+### Repoquery dependency providers
+
+Pass the relationship directly to `--providers-of`. For example, replace `repoquery --resolve --requires glibc` with `dnf5 repoquery --providers-of=requires glibc`.
+
+### Repoquery dependency traversal
+
+`--recursive` works with `--whatrequires` to follow reverse requirements and with `--providers-of=requires` to follow providers of requirements, repeating until the result stops growing. `--available`, `--installed`, and `--arch` constrain providers and packages added during traversal. `--exactdeps` works with `--whatrequires` or `--whatdepends` to match the supplied capability directly.
+
+```sh
+dnf5 repoquery --installed --whatrequires=bash --recursive
+dnf5 repoquery --providers-of=requires --recursive bash
+```
+
+### Repoquery install reasons
+
+`repoquery --userinstalled` returns explicitly requested packages, packages installed through comps groups or module profiles, and packages with an unknown reason. Configured excludes can affect this set, and `%{reason}` reports the exact install reason.
+
+```sh
+dnf5 repoquery --userinstalled --queryformat '%{name} %{reason}\n'
+```
+
+### Repoquery source package records
+
+`dnf5 repoquery --srpm bash` enables source repositories and returns the source package records corresponding to the filtered result. The `--sourcerpm` formatting switch prints the source RPM names recorded on the selected packages.
+
+### Repoquery formatting
+
+Use an explicit newline in custom formats, as in `dnf5 repoquery --qf '%{name}\n' bash`. The `size` format tag was removed because it had different meanings for installed and available packages.
+
+The default output uses `%{full_nevra}`, including epoch zero. Attribute switches such as `--requires` and `--files` are mutually exclusive with other formatting options and emit sorted, deduplicated lines. In a custom format, `%{repoid}` is the repository containing the package and `%{from_repo}` is its recorded installation origin, which is empty for available packages.
+
+### File and dependency checks
+
+Pass file paths as a comma-separated list to `repoquery --file`, and use `dnf5 check --dependencies` in place of `repoquery --unsatisfied`. Pass package specs to `repoclosure` as positional arguments in place of `--pkg`.
+
+### Repository JSON fields
+
+`dnf5 repo list --json` returns an array with `id`, `name`, and boolean `is_enabled` on each object. `dnf5 repo info --all --json` returns an array that also includes disabled repositories and adds fields such as `repo_file_path`, `base_url` (an array of URLs with variables expanded), `gpg_key` (an array), `available_pkgs`, `pkgs`, and `size` (bytes).
+
+### Repository metadata cache age
+
+5.4.7.0 adds repository metadata cache age to DNF5's output. The reported age is updated after a repository refresh.
+
+### System summary command
+
+Starting in 5.4.5.0, `dnf5 status` prints summary statistics for the system.
+
+### JSON output for package and health checks
+
+Release-note attribution: `5.4.0.0`.
+
+`dnf5 check-upgrade --json` and `dnf5 list --json` provide machine-readable output. 5.4.1.0 adds JSON output for `needs-restarting` and `repoclosure` and documents `--json` for `repo`.
 
 ## Version locks
 
-`versionlock add SPEC` locks matching installed NEVRAs first. Only when no installed package matches does it lock all currently available matches. `exclude` records negative matches, `delete` removes matching rules, and `clear` removes all rules.
+### Versionlock package selection
 
-Locks affect transactions, not `repoquery`, `list`, or `info`. The locked installed version remains visible, allowing `reinstall`.
+`versionlock add` looks for matching installed NEVRAs first and falls back to all currently available matches. `versionlock exclude` blocks matching versions, and both forms affect transactions only, so `repoquery`, `list`, and `info` can still show excluded versions.
 
-~~~console
-dnf5 versionlock add acpi
-dnf5 versionlock exclude iftop-1.2.3-7.fc38
-~~~
+```sh
+sudo dnf5 versionlock add acpi
+sudo dnf5 versionlock exclude iftop-1.2.3-7.fc38
+```
 
-State is stored in `/etc/dnf/versionlock.toml` using format version `1.0`. Each `[[packages]]` entry has a glob-capable name and conditions over `epoch`, `evr`, or `arch` with `<`, `<=`, `=`, `>=`, `>`, or `!=`. Conditions within one entry are ANDed; package entries are ORed.
+### Versionlock TOML conditions
 
-~~~toml
+`/etc/dnf/versionlock.toml` uses `version = "1.0"` and `[[packages]]` entries with shell-style name globs. Conditions within an entry are ANDed, and entries are ORed. A condition takes `epoch`, `evr`, or `arch` as its key and supports `<`, `<=`, `=`, `>=`, `>`, and `!=`. This example allows `3 <= EVR < 4` for `acpi`.
+
+```toml
 version = "1.0"
 
 [[packages]]
-name = "bash"
+name = "acpi"
+
 [[packages.conditions]]
 key = "evr"
-comparator = "="
-value = "0:5.2.15-5.fc39"
-~~~
+comparator = ">="
+value = "3"
 
-## Query formatting
+[[packages.conditions]]
+key = "evr"
+comparator = "<"
+value = "4"
+```
 
-`repoclosure --check=` accepts glob patterns. `repoquery --queryformat` interprets the `\n` escape. TOML-defined command aliases can consume values rather than expanding only to fixed argument lists.
+## Build dependencies
 
-~~~console
-dnf5 repoclosure --check='python3-*'
-dnf5 repoquery --queryformat='%{name}\n' 'python3-*'
-~~~
+### Position-sensitive build dependencies
+
+`builddep --spec` and `--srpm` apply to arguments that follow them. Use `dnf5 builddep --spec pkg1.spec.in --srpm pkg2.src.rpm` to mix inputs in one invocation.
+
+### Build dependency source repositories
+
+Starting in 5.2.17.0, `builddep` accepts `--from-repo` to select the repositories for the requested source packages.
+
+```sh
+sudo dnf5 builddep --from-repo=fedora-source bash
+```
+
+Release-note attributions for this topic: `2026-09-rpm-software-management-dnf5-release-notes`, `2026-11-rpm-software-management-dnf5-release-notes`.

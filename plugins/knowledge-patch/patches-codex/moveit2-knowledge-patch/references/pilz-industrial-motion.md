@@ -1,78 +1,64 @@
 # Pilz Industrial Motion
 
-## Pipeline loading and Cartesian limits
+## Pipeline setup and limits
 
-Load Pilz as `pilz_industrial_motion_planner/CommandPlanner`. Cartesian limits
-must resolve under `<robot_description>_planning.cartesian_limits`; therefore,
-the standard `robot_description` URDF parameter uses the
-`robot_description_planning` namespace.
+### Pilz pipeline and Cartesian limits
+
+Before starting `move_group`, set the pipeline's `planning_plugins` list and load the limits from `pilz_cartesian_limits.yaml` under `<robot_description_parameter>_planning.cartesian_limits`. Pilz derives rotational acceleration as `max_trans_acc / max_trans_vel * max_rot_vel` and uses `max_trans_dec` in the same formula for rotational deceleration.
 
 ```yaml
-cartesian_limits:
-  max_trans_vel: 1
-  max_trans_acc: 2.25
-  max_trans_dec: -5
-  max_rot_vel: 1.57
+# ROS parameters for move_group with the URDF in robot_description
+pilz_industrial_motion_planner:
+  planning_plugins: [pilz_industrial_motion_planner/CommandPlanner]
+robot_description_planning:
+  cartesian_limits:
+    max_trans_vel: 1.0
+    max_trans_acc: 2.25
+    max_trans_dec: -5.0
+    max_rot_vel: 1.57
 ```
 
-Joint parameters can additionally set `has_deceleration` and a negative
-`max_deceleration`. Parameterized limits must be at least as strict as URDF
-limits, and Pilz applies the strictest common joint limits. Rotational
-acceleration and deceleration are derived from the corresponding translational
-ratio and `max_rot_vel`.
+### Pilz joint-limit aggregation
 
-## PTP, LIN, and CIRC request semantics
+Pilz uses the strictest combination of joint limits as common limits for all joints. Node parameters must be at least as strict as the URDF, and `joint_limits.yaml` supplies acceleration limits and supports `has_deceleration: true` with a negative `max_deceleration`.
 
-Set `MotionPlanRequest.planner_id` to `PTP`, `LIN`, or `CIRC`.
+## Motion requests and circular paths
 
-- PTP synchronizes trapezoidal joint profiles using the slowest lead axis.
-- LIN and CIRC synchronize Cartesian translation with quaternion-slerped
-  rotation, require a zero-velocity start state, and interpret the request's
-  scaling factors as Cartesian limits.
+### Pilz request scaling and start states
 
-## Circular-path constraints
+Select `PTP`, `LIN`, or `CIRC` with `MotionPlanRequest.planner_id` and supply either a joint goal or a Cartesian goal. The request's velocity and acceleration scaling factors apply to joint limits for `PTP` and to Cartesian limits for `LIN` and `CIRC`, which require zero start velocity and may need lower scaling factors when the resulting joint trajectory exceeds joint limits.
 
-CIRC names its defining-point mode in `path_constraints.name`: use `center` or
-`interim`. Put the actual point in the `.position` field under
-`path_constraints.position_constraints[].constraint_region.primitive_poses[]`.
+### Pilz circular-path constraints
 
-A center selects the shorter arc and cannot produce a half-circle. An interim
-point forces the arc through that point but cannot produce a full circle.
+For `CIRC`, name the path constraint `center` to select the shorter arc, which must be less than a half-circle. Use `interim` to require passage through the supplied point on an arc shorter than a full circle.
 
 ```cpp
-request.planner_id = "CIRC";
-request.path_constraints.name = "interim";
-moveit_msgs::msg::PositionConstraint via;
-via.constraint_region.primitive_poses.emplace_back();
-via.constraint_region.primitive_poses.back().position = via_point;
-request.path_constraints.position_constraints.push_back(via);
+// req has its CIRC goal set, and via_point is expressed in planning_frame.
+req.path_constraints.name = "interim";
+auto& via = req.path_constraints.position_constraints.emplace_back();
+via.header.frame_id = planning_frame;
+via.link_name = tool_link;
+auto& pose = via.constraint_region.primitive_poses.emplace_back();
+pose.position = via_point;
+pose.orientation.w = 1.0;
 ```
 
-## Blended motion sequences
+## Sequences, blending, and execution
 
-Each `MotionSequenceItem` stores a normal motion request in `req` and a
-`blend_radius`. A positive radius permits motion toward the next goal without
-stopping.
+### Pilz motion sequence and blending
 
-Apply all sequence constraints:
+A `MotionSequenceRequest` holds ordered `MotionSequenceItem` entries, each with a motion request in `req` and a `blend_radius` in meters. A positive radius lets the tool start transitioning to the next goal before reaching the current one, and adjacent radii must sum to less than the distance between their goals.
 
-- only the first item may specify a start state;
-- adjacent blend spheres must not overlap—the two radii must sum to less than
-  the distance between their goals;
-- a sequence may use multiple planning groups;
-- if any item fails to plan, none of the items execute.
+Reserve an explicit start state for the first goal and let later segments chain from their preceding goals. A sequence can include several planning groups, and execution starts only after all items plan successfully.
 
-## Service and action interfaces
+### Pilz sequence service and action
 
-Enable these `move_group` capabilities:
+Load the sequence capabilities through `move_group`'s space-separated `capabilities` parameter. The `moveit_msgs/srv/GetMotionSequence` service at `/plan_sequence_path` accepts the sequence in `request.items` and returns `response.planned_trajectories` for plan-only use.
 
-- `pilz_industrial_motion_planner/MoveGroupSequenceService`
-- `pilz_industrial_motion_planner/MoveGroupSequenceAction`
+```yaml
+capabilities: >-
+  pilz_industrial_motion_planner/MoveGroupSequenceAction
+  pilz_industrial_motion_planner/MoveGroupSequenceService
+```
 
-The `/plan_sequence_path` service plans a `MotionSequenceRequest` and returns
-trajectories without executing them. The `/sequence_move_group` action plans
-and executes unless `planning_options.plan_only` is set.
-
-Unlike the ordinary MoveGroup action, the sequence action still executes when
-the robot already satisfies the goal. This preserves circular and similar
-motions that would otherwise be skipped.
+The `moveit_msgs/action/MoveGroupSequence` action at `/sequence_move_group` takes the sequence in the goal's `request` and executes the planned path by default, even when the robot already satisfies the goal. Set `planning_options.plan_only = true` to return the plan without execution.

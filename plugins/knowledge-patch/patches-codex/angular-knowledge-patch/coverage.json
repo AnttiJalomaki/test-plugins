@@ -2,9 +2,9 @@
   "patch": "angular-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-20T19:22:55Z",
+  "built_at": "2026-12-01T01:34:34Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "19-guides": {
@@ -27,12 +27,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "21-signal-forms": {
+    "21-platform-guides": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "21-platform-guides": {
+    "21-signal-forms": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -42,8 +42,33 @@
       "codex": "gaps",
       "build": "included"
     },
+    "22": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "22.0.0": {
       "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "21.2.20": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "20.3.28": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "22.1.2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-policy-and-migrations": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
@@ -57,26 +82,23 @@
       "codex": "gaps",
       "build": "included"
     },
-    "release-policy-and-migrations": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "21.2.20": {
+    "2026-09-angular-core-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "20.3.28": {
+    "2026-10-angular-core-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "22.1.2": {
+    "2026-11-angular-core-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "20.3.28"
+  ]
 }

@@ -1,274 +1,229 @@
 # Configuration, Beans, Tasks, and Local Infrastructure
 
-## Contents
+## Bean definitions, selection, and conditions
 
-- [Bean definitions and candidate selection](#bean-definitions-and-candidate-selection)
-- [Programmatic registration, proxies, and resilience](#programmatic-registration-proxies-and-resilience)
-- [Property parsing, binding, and imports](#property-parsing-binding-and-imports)
-- [Configuration metadata and application identity](#configuration-metadata-and-application-identity)
-- [Task execution, scheduling, and bootstrap](#task-execution-scheduling-and-bootstrap)
-- [Resources, SSL bundles, and service connections](#resources-ssl-bundles-and-service-connections)
-- [Docker Compose and development services](#docker-compose-and-development-services)
-- [Configuration-key migrations](#configuration-key-migrations)
+### Invalid bean methods
 
-## Bean definitions and candidate selection
+(3.4.0-framework-6.2) Configuration processing now rejects `@Bean` methods with a `void` return type and methods annotated with both `@Bean` and `@Autowired`. Declare bean dependencies as parameters of the `@Bean` method.
 
-### Stricter Framework bean definitions
+### Conditions on component scanning
 
-Since `3.4.0-framework-6.2`, type matching uses this precedence:
+(3.4.0-framework-6.2) A `REGISTER_BEAN` condition such as `@ConditionalOnBean` now causes an error when used on a configuration class with `@ComponentScan`. Move the late condition to the bean definitions it should govern.
 
-1. `@Primary`
-2. a parameter-name or `@Qualifier` match against the bean name
-3. `@Priority`
+### Annotation-based bean conditions
 
-Generic signatures are matched more strictly. The container also rejects:
+(3.4.0) On a `@Bean` method, supplying `annotation` to `@ConditionalOnBean` or `@ConditionalOnMissingBean` now suppresses inference of the method's return type. Supply that type explicitly via `value` alongside `annotation` to preserve the previous criteria.
 
-- a `void` `@Bean` method;
-- a `@Bean` method annotated with `@Autowired`; and
-- a `@ComponentScan` guarded by a `REGISTER_BEAN` condition such as
-  `@ConditionalOnBean`.
+### Generic bean conditions
 
-### Annotation-filtered conditions
+(3.5.0) When `@ConditionalOnBean` or `@ConditionalOnMissingBean` infers the type from a `@Bean` method, it now matches the generic signature. For a method returning `Converter<String, Integer>`, write `@ConditionalOnMissingBean(Converter.class)` to check for any `Converter` as before.
 
-Since `3.4.0`, setting `annotation` on `@ConditionalOnBean` or
-`@ConditionalOnMissingBean` on a `@Bean` method suppresses inferred matching
-against the method's return type. The same is already true for `name`, `type`,
-and `value`. Specify both `value` and `annotation` when both requirements should
-match.
+### Additional beans alongside auto-configuration
 
-Bean-based conditions ignore beans declared with `@Bean(defaultCandidate=false)`.
-This permits an extra bean without forcing auto-configuration to back off.
-`@ConditionalOnSingleCandidate` also understands `@Fallback` beans.
+(3.4.0) Declare an additional bean of an auto-configured type with `@Bean(defaultCandidate = false)`. Boot's type-based bean conditions ignore it, so an extra `DataSource`, for example, can coexist with the auto-configured one.
 
-Since `3.5.0`, generic arguments inferred from a `@Bean` return type participate in
-`@ConditionalOnBean` and `@ConditionalOnMissingBean`. Put a raw class in the
-annotation to match every parameterization. `@ConditionalOnBooleanProperty`
-provides boolean-specific matching, and it and `@ConditionalOnProperty` are
-repeatable.
+### Autowiring precedence
 
-### Common annotations on configuration-property beans
+(3.4.0-framework-6.2) Among beans that match by type, a parameter name or `@Qualifier` value that matches a bean name now takes precedence over `@Priority`. An eligible `@Primary` bean still takes precedence.
 
-Registered `@ConfigurationProperties` beans honor `@DependsOn`, `@Fallback`,
-`@Lazy`, `@Primary`, `@Scope`, and `@Role` (since `3.4.0`).
+### Generic type matching
 
-## Programmatic registration, proxies, and resilience
+(3.4.0-framework-6.2) Spring checks the resolvable parts of generic signatures when considering fallback matches with unresolved type variables or wildcards. If an injection stops resolving after the upgrade, check the injection-point type and the bean definition's type, such as the `@Bean` method's return type.
 
-### Bean registrars and Optional-aware SpEL
+### Auto-configuration member visibility
 
-`BeanRegistrar` handles registration logic that creates several beans and does not
-fit a single-return-type `@Bean` method. Spring Expression Language safe navigation
-and Elvis operations transparently unwrap `Optional` values (since
-`4.0.0-framework-7`).
+(4.0.0) Update custom integrations that call nonconstant public members of auto-configuration classes, which have been removed. Previously public members of configurations imported by auto-configuration classes are now package-private.
 
-Custom collection-like structures can participate in SpEL indexing through
-`IndexAccessor` or `CompilableIndexAccessor`; `ReflectiveIndexAccessor` supplies a
-reflective implementation. Safe navigation works for indexing arrays, collections,
-strings, maps, objects, and custom structures. A target-specific
-`PropertyAccessor` wins over a generic fallback (since
-`3.4.0-framework-6.2`).
+### Legacy injection annotations
 
-### Proxy defaults and per-bean overrides
+(4.0.0-framework-7) Replace lifecycle and resource annotations from `javax.annotation` and injection annotations from `javax.inject` with their `jakarta.annotation` and `jakarta.inject` equivalents. Framework 7 drops support for the legacy packages.
 
-The global CGLIB target-class setting applies consistently to every proxy processor,
-including `@Async`. Register an application-wide `ProxyConfig` under
-`AutoProxyUtils.DEFAULT_PROXY_CONFIG_BEAN_NAME`, or override one bean with
-`@Proxyable(INTERFACES)`, `@Proxyable(TARGET_CLASS)`, or
-`@Proxyable(interfaces = MyService.class)` (since `4.0.0-framework-7`).
+### Nullable parameter detection
 
-### Core retry and concurrency limits
+(4.0.0-framework-7) `MethodParameter.isOptional()` now checks locally declared parameter `@Nullable` annotations for its annotation-based test. Redeclare the annotation on the implementing parameter if optional handling previously relied on an inherited annotation.
 
-Retry APIs live in `org.springframework.core.retry` and include `RetryTemplate` and
-`RetryPolicy`. Enable `@Retryable` and `@ConcurrencyLimit` with
-`@EnableResilientMethods`. Reactive methods decorate their Reactor pipeline;
-imperative methods execute through a matching retry template and policy (since
-`4.0.0-framework-7`).
+### EnvironmentPostProcessor package move
 
-~~~java
-@Configuration
-@EnableResilientMethods
-class ResilienceConfiguration {
-}
-~~~
+(4.0.0) Update imports and `META-INF/spring.factories` registration keys to `org.springframework.boot.EnvironmentPostProcessor`. The old `org.springframework.boot.env.EnvironmentPostProcessor` interface is deprecated.
 
-## Property parsing, binding, and imports
+## Configuration binding and metadata
 
-### Escaped placeholders
+### Nested configuration property validation
 
-The Framework placeholder parser accepts a configurable escape character, backslash
-by default. Escape a placeholder to preserve literal `${...}` text, or escape the
-colon inside a key. A properties file must double the backslash (since
-`3.4.0-framework-6.2`):
+(3.4.0) For a `@Validated` configuration properties class, add `@Valid` to each nested field that should be validated. Boot 3.4 validates the bound object from the root, so constraints on an unannotated nested object can go unchecked.
 
-~~~properties
+### Boolean configuration values
+
+(3.5.0) Use `true` or `false` for boolean flags such as `.enabled`. Some conditions in earlier versions treated any value other than `false` as enabled.
+
+### Profile names
+
+(3.5.0) In 3.5.0, use letters, digits, hyphens, and underscores in profile names and start and end each name with a letter or digit. The relaxation for `.`, `+`, and `@` and the `spring.profiles.validate=false` opt-out arrive in 3.5.1.
+
+### Empty maps and constructor-binding defaults
+
+(3.4.0) Boot ignores empty maps such as `feature: {}` in YAML configuration. An empty map no longer contributes a property to the Spring `Environment`.
+
+(4.1.0) YAML empty maps such as `feature: {}` now survive in the resulting `PropertySource`, and constructor binding supports defaults for explicitly empty properties. Absent `Optional` constructor parameters in `@ConfigurationProperties` bind to `Optional.empty()`. [Constructor-binding defaults](https://docs.spring.io/spring-boot/4.1/reference/features/external-config.html#features.external-config.typesafe-configuration-properties.constructor-binding.default-values)
+
+### Adapted method validation errors
+
+(3.5.0) Set `spring.validation.method.adapt-constraint-violations=true` to adapt constraint violations to a `MethodValidationResult`. `ErrorAttributes` now includes errors from these results in its `errors` entry.
+
+### Ignoring configuration metadata entries
+
+(3.5.0) Add the property to `ignored.properties` in `META-INF/additional-spring-configuration-metadata.json`. The processor removes it from the generated property list and records it as ignored.
+
+```json
+{"ignored":{"properties":[{"name":"my.age"}]}}
+```
+
+### Configuration metadata across modules
+
+(4.0.0) When a `@ConfigurationProperties` type refers to a type in another module, mark the referenced type with `@ConfigurationPropertiesSource`. Run the configuration metadata annotation processor in that module if needed to generate its metadata.
+
+## Configuration imports and resources
+
+### Property placeholder escaping
+
+(3.4.0-framework-6.2) Use a backslash to preserve a literal placeholder or to escape a colon inside a property key. In a `.properties` file, double the backslash so it reaches Spring's placeholder parser.
+
+```properties
+message=Customer \\${customer.name}
 my.host=${sub\\://host}
-literal=This is a \\${test}!
-~~~
+```
 
-### Validation and strict values
+### Escaped property names
 
-Nested `@ConfigurationProperties` validation follows Bean Validation cascading:
-constraints on a nested object run only when its field has `@Valid` (since
-`3.4.0`).
+(2026-10-spring-projects-spring-boot-release-notes) Boot now keeps `.properties` entries whose keys start with an escaped `#` or `!`.
 
-Since `3.5.0`, an `.enabled` property accepts only `true` or `false`. Profile names
-in that release accept letters, digits, hyphens, and underscores, and cannot start
-or end with a hyphen or underscore.
+```properties
+\#label=one
+\!label=two
+```
 
-### YAML and constructor-binding behavior
+### Environment-variable imports
 
-Empty YAML maps were ignored in `3.4.0` so that the `Environment` contained scalar
-values only. Current binding behavior, introduced in `4.1.0`, retains empty YAML
-objects in the resulting `PropertySource`. It also:
+(3.5.0) Use an `env:` import to make the individual properties in a multiline environment variable available in the Spring `Environment`. The variable can hold properties or YAML content.
 
-- supplies `Optional.empty()`, not `null`, to constructor-bound `Optional`
-  parameters; and
-- allows a configured default to bind when a property is explicitly empty.
-
-Treat the current behavior as authoritative; the older behavior matters when
-diagnosing an application that changes across those releases.
-
-### Config data from environment variables and encoded resources
-
-Import a multiline environment variable containing properties or YAML with
-`env:` (since `3.5.0`):
-
-~~~properties
+```properties
 spring.config.import=env:MY_CONFIGURATION
-~~~
+```
 
-Imported `.properties` resources default to ISO-8859-1. Select another encoding on
-the import location (since `4.1.0`):
+(2026-11-spring-projects-spring-boot-release-notes) In 4.1.3 and 4.2.0, `env:` imports preserve non-ASCII characters in properties content. [Environment import fix](https://github.com/spring-projects/spring-boot/issues/52647)
 
-~~~properties
+### Encoding for imported configuration
+
+(4.1.0) Add an encoding hint to a `spring.config.import` location to override the ISO-8859-1 default for `.properties` files.
+
+```properties
 spring.config.import=classpath:import.properties[encoding=utf-8]
-~~~
+```
 
-## Configuration metadata and application identity
+### Config tree imports and binding
 
-### Names, defaults, and ignored properties
+(2026-11-spring-projects-spring-boot-release-notes) Boot 4.0.10, 4.1.3, and 4.2.0 load data from config tree imports that reference parent directories. In 4.0.10 and 4.1.3, a value can also bind after a collection of the same element type has been bound from the same tree. [Parent directories](https://github.com/spring-projects/spring-boot/pull/52666) · [Binding](https://github.com/spring-projects/spring-boot/issues/52553)
 
-The configuration metadata processor detects enum defaults, and `@Name` renames a
-field in JavaBean-style configuration properties (since `3.4.0`).
+### Brackets in config data paths
 
-To suppress properties from generated metadata while recording the omission, add an
-`ignored.properties` list to `META-INF/additional-spring-configuration-metadata.json`
-(since `3.5.0`):
+(2026-11-spring-projects-spring-boot-release-notes) In 4.1.3, config data locations can contain literal brackets in their paths. [Config data path fix](https://github.com/spring-projects/spring-boot/pull/52277)
 
-~~~json
-{
-  "ignored": {
-    "properties": [{ "name": "my.age" }]
-  }
-}
-~~~
+### Base64 resources and custom protocols
 
-### Metadata for external types
+(3.4.0) Properties that bind to a Spring `Resource` accept inline data such as `base64:SGVsbG8=`. To register a custom resource protocol, list its resolver class under the `org.springframework.core.io.ProtocolResolver` key in `META-INF/spring.factories`.
 
-A `@ConfigurationProperties` type may refer to a type owned by another module and
-still obtain metadata from that module. Run the annotation processor in the owner
-module and mark the external type with `@ConfigurationPropertiesSource` when needed
-(since `4.0.0`).
+## Expressions and proxies
 
-### Application identity
+### SpEL property accessors
 
-`spring.application.version` configures the application version and otherwise
-defaults to the manifest's `Implementation-Version` (since `3.4.0`).
+(3.4.0-framework-6.2) A `PropertyAccessor` that declares a matching target type now takes precedence over a generic accessor such as `ReflectivePropertyAccessor`. If an upgrade changes which accessor handles a property, review the custom accessors' `canRead()` and `canWrite()` checks.
 
-## Task execution, scheduling, and bootstrap
+### SpEL indexing
 
-### Framework scheduling
+(3.4.0-framework-6.2) Register an `IndexAccessor` to support bracket indexing on a custom type. Use `CompilableIndexAccessor` for compiled expressions or `ReflectiveIndexAccessor` for a reflective implementation, and use null-safe indexing such as `#items?.[0]` when the target can be null.
 
-Scheduled tasks accept a `TaskDecorator`. `Task` and `ScheduledTask` expose the last
-execution time and outcome and the next scheduled time. `@DurationFormat` and
-`@Scheduled` accept simple forms such as `30s` and `2h30m` (since
-`3.4.0-framework-6.2`).
+### Optional values in SpEL
 
-### Bean and JPA bootstrap
+(4.0.0-framework-7) Safe navigation unwraps a present `Optional`, as in `#user?.name`. Elvis also unwraps the value and uses the fallback for an empty optional, as in `#nickname ?: 'Guest'`.
 
-An individual bean can initialize in the background (since
-`3.4.0-framework-6.2`):
+### Per-bean proxy type
 
-~~~java
-@Bean(bootstrap = BACKGROUND)
-MyExpensiveComponent myComponent() {
-    return new MyExpensiveComponent();
-}
-~~~
+(4.0.0-framework-7) A configured CGLIB default now applies across proxy processors, including `@Async`. Override the proxy type on a `@Bean` method or component with `@Proxyable(INTERFACES)` or `@Proxyable(TARGET_CLASS)`, or select specific interfaces with `@Proxyable(interfaces = MyService.class)`.
 
-See the data reference for JPA's separate asynchronous bootstrap controls.
+## Executors, scheduling, and resilience
 
-### Executor auto-configuration
+### Application task executor
 
-Since `3.5.0`:
+(3.5.0) Change named references from `taskExecutor` to `applicationTaskExecutor`. Set `spring.task.execution.mode=force` to keep Boot’s executor even with a custom `Executor` bean and use it for integrations including `@Async`, whose executor can still be selected by an `AsyncConfigurer`.
 
-- the auto-configured executor has only the `applicationTaskExecutor` bean name;
-  lookups of `taskExecutor` must migrate;
-- `spring.task.execution.mode=force` creates the auto-configured
-  `AsyncTaskExecutor` even when a custom `Executor` exists;
-- `TaskDecorator` beans also decorate auto-configured schedulers; and
-- `applicationTaskExecutor` enables an auto-configured `bootstrapExecutor`.
+### Background bean initialization
 
-Since `4.0.0`, multiple `TaskDecorator` beans are combined in a
-`CompositeTaskDecorator` and invoked in `@Order` or `Ordered` order.
+(3.5.0) Boot provides the named `bootstrapExecutor` for background initialization when `applicationTaskExecutor` exists and no `bootstrapExecutor` has been defined.
 
-## Resources, SSL bundles, and service connections
+### Scheduler decoration and multiple task decorators
 
-### Resource protocols
+(3.5.0) A `TaskDecorator` bean now applies to Boot’s `taskScheduler` and to schedulers created with its auto-configured `ThreadPoolTaskSchedulerBuilder` or `SimpleAsyncTaskSchedulerBuilder`.
 
-Every property bound to `Resource` understands a `base64:...` value, including
-certificate locations. Register a custom `ProtocolResolver` under the
-`org.springframework.core.io.ProtocolResolver` key in
-`META-INF/spring.factories` (since `3.4.0`).
+(4.0.0) Boot composes multiple `TaskDecorator` beans into a `CompositeTaskDecorator` for its auto-configured executors and schedulers. Set `@Order` or implement `Ordered` to control the order in which the decorators run.
 
-### SSL-enabled service connections
+### Scheduled task durations
 
-Client-side SSL bundles apply to Cassandra, Couchbase, Elasticsearch, Kafka,
-MongoDB, RabbitMQ, and Redis service connections. Testcontainers uses SSL
-annotations; Docker Compose uses service labels (since `3.5.0`).
+(3.4.0-framework-6.2) `@Scheduled` accepts duration strings such as `@Scheduled(fixedDelayString = "30s")`, and `@DurationFormat` supports forms such as `30s` and `2h30m`.
 
-MongoDB service connections also recognize Testcontainers'
-`MongoDBAtlasLocalContainer`, and AWS Elastic Container Service is detected as a
-`CloudPlatform` (since `4.0.0`).
+### Virtual thread coverage
 
-## Docker Compose and development services
+(3.4.0) With virtual threads enabled, Undertow and `OtlpMeterRegistry` use them. Spring Integration's scheduler also honors the setting in applications without `@EnableScheduling`.
 
-### Invocation and arguments
+### Core resilience methods
 
-Docker Compose integration accepts multiple configuration files. Configure general,
-start, and stop CLI arguments with `spring.docker.compose.arguments`,
-`spring.docker.compose.start.arguments`, and
-`spring.docker.compose.stop.arguments` (since `3.4.0`).
+(4.0.0-framework-7) Use `org.springframework.core.retry.RetryTemplate` and `RetryPolicy` for programmatic retry. Add `@EnableResilientMethods` to configuration to enable `@Retryable` and `@ConcurrencyLimit`. For reactive methods, `@Retryable` retries the returned Reactor pipeline.
 
-### Service detection
+## Docker Compose and service connections
 
-Docker Compose and Testcontainers recognize Redis Stack, Grafana LGTM, Hazelcast,
-and OTLP logging. Testcontainers additionally recognizes
-`org.testcontainers.kafka.KafkaContainer` and `RedisContainer` (since `3.4.0`).
+### Docker Compose arguments
 
-Support also includes `lldap/lldap` through `LLdapContainer` (since `3.5.0`).
-Docker Compose recognizes the official Elasticsearch image (since `4.1.0`).
+(3.4.0) Boot can use multiple Compose files. Set `spring.docker.compose.arguments` for flags passed to Compose itself and `spring.docker.compose.start.arguments` or `spring.docker.compose.stop.arguments` for flags passed to the lifecycle subcommands.
 
-### Failure diagnostics
+### Docker Compose startup diagnostics
 
-When `docker compose up` or `start` fails, Boot emits `docker compose logs`.
-Set the log level with `spring.docker.compose.start.log-level`; it defaults to
-`info` (since `4.1.0`).
+(4.1.0) If `docker compose up` or `docker compose start` fails, Boot logs the output of `docker compose logs` at `spring.docker.compose.start.log-level`, which defaults to `info`. Compose service connections also recognize `docker.elastic.co/elasticsearch/elasticsearch`.
 
-## Configuration-key migrations
+### Development service connections
 
-Apply these `3.5.0` property moves:
+(3.4.0) Testcontainers service connections recognize `org.testcontainers.kafka.KafkaContainer` and `org.testcontainers.grafana.LgtmStackContainer`. Compose recognizes `grafana/otel-lgtm`, and both integrations recognize the `redis/redis-stack` and `redis/redis-stack-server` images.
 
-| Old key | Current key |
-| --- | --- |
-| `spring.graphql.path` | `spring.graphql.http.path` |
-| `spring.graphql.sse.timeout` | `spring.graphql.http.sse.timeout` |
-| previous preferred JSON-mapper location | `spring.http.converters.preferred-json-mapper` |
-| `spring.codec.log-request-details` | `spring.http.codecs.log-request-details` |
-| `spring.codec.max-in-memory-size` | `spring.http.codecs.max-in-memory-size` |
-| Groovy template settings under `.configuration` | the parent Groovy template namespace |
-| `micrometer.observations.annotations.enabled` | `management.observations.annotations.enabled` |
+### TLS for development service connections
 
-The old Micrometer key is removed, not merely aliased. The exception-translation
-switch later moved from `spring.dao.exceptiontranslation.enabled` to
-`spring.persistence.exceptiontranslation.enabled` (since `4.0.0`); data-specific
-effects are described in the data reference.
+(3.5.0) Cassandra, Couchbase, Elasticsearch, Kafka, MongoDB, RabbitMQ, and Redis service connections support client TLS. Configure certificates through Testcontainers annotations or Docker Compose labels. [Testcontainers TLS](https://docs.spring.io/spring-boot/3.5/reference/testing/testcontainers.html#testing.testcontainers.service-connections.ssl) · [Compose TLS](https://docs.spring.io/spring-boot/3.5/reference/features/dev-services.html#features.dev-services.docker-compose.ssl)
+
+### MongoDB Atlas local service connections
+
+(4.0.0) Use `@ServiceConnection` with Testcontainers' `MongoDBAtlasLocalContainer` to supply the MongoDB connection details to Boot.
+
+### MariaDB empty-root-password setting in Compose
+
+(2026-10-spring-projects-spring-boot-release-notes) Boot's MariaDB service connection recognizes `MARIADB_ALLOW_EMPTY_ROOT_PASSWORD`. Update Compose files that used `MARIADB_ALLOW_EMPTY_PASSWORD` for Boot's detection.
+
+### RabbitMQ Compose credential fallbacks
+
+(2026-10-spring-projects-spring-boot-release-notes) Boot's RabbitMQ service connection can use its credential fallbacks when a Compose environment variable has no value.
+
+### MongoDB service credentials
+
+(2026-10-spring-projects-spring-boot-release-notes) Boot supports spaces in MongoDB credentials and handles credentials supplied by Docker Compose that need URI encoding.
+
+### PostgreSQL database names in Docker Compose
+
+(2026-11-spring-projects-spring-boot-release-notes) Boot 4.0.10, 4.1.3, and 4.2.0 URL-encode the database name when constructing the PostgreSQL JDBC URL for a Compose service connection. [JDBC URL fix](https://github.com/spring-projects/spring-boot/pull/52625)
+
+### LLDAP user DN in Docker Compose
+
+(2026-11-spring-projects-spring-boot-release-notes) In 4.0.10 and 4.1.3, the LLDAP Compose service connection works with `LLDAP_LDAP_USER_DN` set on the service. [LLDAP connection fix](https://github.com/spring-projects/spring-boot/pull/52397)
+
+### HTTP-only OTLP with Docker Compose
+
+(2026-11-spring-projects-spring-boot-release-notes) When using only OTLP over HTTP, expose the HTTP port in Docker Compose. Boot 4.0.10 and 4.1.3 can create the connection with that port alone. [Compose OTLP fix](https://github.com/spring-projects/spring-boot/pull/52229)
+
+### Embedded LDAPS
+
+(4.1.0) Set `spring.ldap.embedded.ssl.bundle` to the name of an SSL bundle to enable TLS for the auto-configured embedded LDAP server.

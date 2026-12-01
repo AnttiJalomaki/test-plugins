@@ -8,220 +8,206 @@ metadata:
 ---
 
 
-# gRPC Knowledge Patch
+# gRPC Compatibility Guidance
 
-Apply this skill when changing gRPC transports, generated tooling, Python
-servers, Go authorization, Java channels, xDS, or load-balancing behavior.
-
-## Working method
-
-1. Identify the implementation, package versions, transport, and deployment
-   platform involved in the task.
-2. Read the matching reference before relying on a security default,
-   dependency bound, xDS matcher, or dynamically created channel.
-3. Treat default changes as behavior changes even when application code did
-   not opt in explicitly.
-4. Preserve intentional compatibility overrides until integration and
-   interoperability tests show that they are no longer needed.
-5. Exercise success and failure paths for interceptors, name resolution,
-   authorization, connection setup, and control-plane resource loading.
-6. Prefer project manifests, lockfiles, code, tests, and observed runtime
-   behavior when they conflict with general assumptions.
+Load this skill for gRPC API, configuration, transport, security, observability,
+and build compatibility work across Core, Go, Java, Python, C#, Objective-C,
+Ruby, and PHP. The topic references contain the detailed guidance.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [transport-security-and-tooling.md](references/transport-security-and-tooling.md) | Post-quantum TLS, HTTP/2 flood protection, Netty stream limits, Android TLS, Linux ARM64 tooling |
-| [python-apis-runtime-and-dependencies.md](references/python-apis-runtime-and-dependencies.md) | Async status aborts, interceptor failures, protobuf bounds, Python runtime support |
-| [authorization-and-xds.md](references/authorization-and-xds.md) | Go RBAC matchers, header hardening, deprecated principals, ORCA/LRS, aggregate labels, control-plane connections |
-| [java-channel-and-configuration.md](references/java-channel-and-configuration.md) | RFC 3986 parsing, resolver registries, service-config numbers, child-channel customization |
+| [Authorization, xDS, and telemetry](references/authorization-and-xds.md) | RBAC, route headers, listener matching, resource validation, load balancing, retries, metrics, tracing |
+| [Java channels and configuration](references/java-channel-and-configuration.md) | Platform requirements, channel builders, name resolution, child channels, service configuration, server events, Bazel |
+| [Python APIs, runtime, and dependencies](references/python-apis-runtime-and-dependencies.md) | Runtime support, protobuf, package dependencies, source builds, AsyncIO, synchronous handlers, credentials |
+| [Transport security and tooling](references/transport-security-and-tooling.md) | TLS, trust roots, identities, HTTP/2, metadata, shutdown, proxies, code generation, Objective-C, Ruby, PHP |
 
-## Breaking changes, defaults, and compatibility risks
+## Breaking changes and deprecations
 
-### TLS negotiation changes without an opt-in
+### Platform and TLS library support
 
-- Expect new gRPC Core TLS connections to use post-quantum cryptography in key
-  exchange by default.
-- Recheck TLS inspection, policy enforcement, interoperability, and latency
-  assumptions even when application TLS configuration is unchanged.
-- On Android, account for TLS 1.3 on OkHttp-based gRPC Java servers as well as
-  clients.
-- Read [transport security and tooling](references/transport-security-and-tooling.md)
-  before changing TLS policy or transport dependencies.
+- gRPC-Java 1.84.0 requires Android API level 24 (Android 7.0 Nougat) or later.
+- gRPC Python 1.81.2 drops support for Python 3.9.
+- gRPC Ruby 1.81.2 drops support for Ruby 3.1.
+- gRPC Core 1.85.0 adds support for OpenSSL 4 and drops OpenSSL 1.0.2 support.
 
-### Java URI parsing follows RFC 3986 by default
+### Binder permission policies
 
-- Re-test targets containing reserved characters, percent escapes, unusual
-  authorities, or path-like components.
-- Keep target-parsing tests close to custom resolvers and channel construction.
-- Do not infer legacy parsing behavior from the absence of an application
-  opt-in.
+gRPC-Java 1.85.0 adds a `SecurityPolicies.hasPermissions` overload taking an
+Android `Context`. The overload taking a `PackageManager` is deprecated.
 
-### gRPC-Go throttles HTTP/2 control-frame floods
+### Python servicer interfaces and credential arguments
 
-- Expect the server to stop reading from a connection when the control-frame
-  limit is reached.
-- The default limit is 100 frames; DATA and HEADERS frames do not count.
-- Change the limit only through
-  `GRPC_GO_EXPERIMENTAL_CONTROL_BUFFER_THROTTLE_LIMIT`, then validate legitimate
-  high-control-frame traffic as well as abusive traffic.
+`abort_with_status` is part of the abstract `grpc.aio.ServicerContext` interface.
+Custom implementations that subclass it should provide the method.
+In gRPC Python 1.85.0, `SyncServicerContext.abort()` raises an exception to
+terminate the handler. In 1.86.0, a credential factory receiving `None` for a
+required credential argument raises `ValueError`.
 
-```sh
-export GRPC_GO_EXPERIMENTAL_CONTROL_BUFFER_THROTTLE_LIMIT=200
-```
+### Python dependency scope
 
-### Go xDS authorization closes fail-open paths
+gRPC Python 1.83.0 allows protobuf 6.x for `grpcio-status`. The release also lists
+a Python protobuf minimum increase from `6.33.5` to `7.35.1` with unspecified
+package scope. The `grpcio-status` package in gRPC Python 1.81.2 accepts protobuf 7.x.
+gRPC Python 1.86.0 removes `setuptools` from the declared install dependencies
+of `grpcio-tools` and `grpcio-observability`.
 
-- Treat `Metadata` and `RequestedServerName` as enforced permission fields in
-  gRPC-Go xDS RBAC rules, including DENY rules.
-- Validate and canonicalize header names in nested `Principal` and `Permission`
-  rules; non-lowercase names are covered by the same handling.
-- Reject `:scheme` and `grpc-`-prefixed matchers, and map `host` to
-  `:authority`.
-- Re-test mixed-case header matchers so they cannot silently match nothing and
-  let a DENY rule fail open.
-- Continue accepting deprecated `source_ip` principals as equivalent to
-  `direct_remote_ip`, but emit the current spelling in new configuration.
+### Go telemetry instruments
 
-### Netty enforces stream limits during connection setup
+gRPC-Go 1.84.0 removes the `grpc.lb.pick_first.*` metrics and replaces them with
+the `grpc.subchannel.*` instruments specified by gRFC A94.
 
-- Expect the gRPC-Java Netty server to enforce its client-initiated stream
-  limit from startup, before `SETTINGS_ACK` arrives.
-- Test connection startup as well as steady-state multiplexing when clients
-  approach or exceed the configured limit.
+### Validation failures
 
-### Java xDS control-plane connections are channel-scoped
+- gRPC-Go fails an RPC with `codes.Internal` if per-RPC credentials,
+  `balancer.PickResult.Metadata`, or a resolver address provide invalid
+  metadata keys or values.
+- gRPC-Go rejects an EDS resource whose drop policy uses an unsupported denominator.
+- gRPC-Java reports a configuration error if `retryThrottling` omits `maxTokens`
+  or `tokenRatio`.
+- gRPC-Java rejects EDS updates containing duplicate endpoint addresses and fails
+  the CDS cluster if its EDS update contains no usable endpoints.
 
-- Do not assume that xDS control-plane connections are reused across channels.
-- With many targets, compare channel resolution progress with the control
-  plane's `MAX_CONCURRENT_STREAMS`; exhausted streams can leave new channels
-  waiting for resources.
-- Capacity-test the production-like number of channels and targets.
+## Authorization and routing
 
-### Python protobuf compatibility has two paths
+### Go RBAC headers and principals
 
-- Treat 7.35.1 as the lower bound for the main Python protobuf dependency.
-- Do not apply that bound to the separate v1.83.x `grpc-status` backport; its
-  relaxed bound retains protobuf 6.x compatibility.
-- Identify which package constrains protobuf before changing a lockfile.
+RBAC configuration rejects `:scheme` and `grpc-`-prefixed header matchers
+regardless of letter case, including inside nested `Principal` and `Permission`
+rules. Mixed-case names such as `X-Role` match the lowercase header `x-role`.
+Matchers for `host`, including `Host`, match `:authority`, also inside nested rules.
 
-### Aggregate-cluster metric labels identify the leaf
+gRPC-Go evaluates the `Metadata` and `RequestedServerName` permission matcher
+fields; earlier versions ignored them in DENY rules, which could fail open.
+It accepts deprecated `source_ip` as equivalent to `direct_remote_ip`.
+It rejects RBAC `CidrRange` configurations with unset `prefix_len`; set it
+explicitly, including for a zero-length prefix.
 
-- Expect gRPC-Java xDS metrics for aggregate clusters to use the leaf cluster
-  name as the backend-service label.
-- Update dashboards, alerts, joins, and cardinality expectations that grouped
-  these metrics by aggregate cluster name.
+### Go route header matching
 
-## New APIs and capability quick reference
+`contains_match` matches a substring of the header value. Empty `exact_match`
+strings are handled during route matching; empty `prefix_match` and `suffix_match`
+strings cause routes to be rejected. Mixed-case route header names match their
+lowercase HTTP/2 names.
 
-### Abort async Python RPCs with a status object
+### Host and authority behavior
 
-Use the status-based abort method directly from `grpc.aio.ServicerContext`:
+gRPC Core 1.86.0 enables the `map_host_header_to_authority` experiment by default.
+The gRPC-Go server rejects requests missing both `:authority` and `Host` with HTTP 400 and
+gRPC status `Internal`. It uses the load balancer's selected `:authority` for each
+RPC attempt, including retries. In gRPC-Go 1.85.0, client `stats.OutHeader` events
+expose the effective authority sent in the HTTP/2 `:authority` pseudo-header.
 
-```python
-async def handle(request, context):
-    await context.abort_with_status(status)
-```
+### xDS resource sources and listener ports
 
-The method is part of the abstract async context interface. Keep custom
-context implementations compatible and verify that awaited aborts end handler
-control flow as expected.
+gRPC-Java processes a resource update only if it arrives on an ADS stream from
+the control plane responsible for the resource. gRPC Core 1.86.0 checks that each
+update comes from the responsible control-plane server.
+Core xDS servers can match listener addresses with wildcard ports. In gRPC-Java
+1.85.0, zero in an LDS listener's socket address matches any port.
 
-### Isolate Java name resolution per channel
+## Transport and security behavior
 
-Use the `Grpc.newChannelBuilder` overload that accepts a
-`NameResolverRegistry` when a channel should use an explicitly supplied
-registry instead of process-global resolver state.
+### Go control-buffer throttling
 
-### Customize dynamically created Java child channels
+gRPC-Go now counts only peer-induced control frames toward
+`GRPC_GO_EXPERIMENTAL_CONTROL_BUFFER_THROTTLE_LIMIT`, whose default rises from
+100 to 10,000. The transport closes client connections if reads stay throttled
+for 10 seconds. The transport reference preserves the earlier frame flood limit.
 
-Use `ChildChannelConfigurer` to intercept child channels created by load
-balancers. Apply channel-specific interceptors or credential changes there,
-then verify the resulting dynamic channels.
+### HTTP/2 stream lifecycle
 
-### Accept ordinary Java numeric service-config values
+The gRPC-Java Netty server enforces its client-initiated stream limit from
+connection startup, before receiving `SETTINGS_ACK`.
+The gRPC-Go server records stream IDs even for truncated `HEADERS`; reusing such
+an ID triggers an HTTP/2 protocol error. Request `HEADERS` with `END_STREAM` set
+terminate the stream immediately, preventing a handler from hanging on a message read.
 
-Pass integer-looking values such as `maxAttempts: 4` and
-`backoffMultiplier: 2` to `defaultServiceConfig()` without first converting
-them to decimal literals. Validation accepts any `Number` and normalizes
-accepted values to `Double`.
+### Shutdown behavior
 
-### Select ORCA metrics for LRS propagation
+gRPC-Go `Server.Stop()` can force termination while `Server.GracefulStop()` waits
+for active handlers. The gRPC-Java Netty server drains a connection before closing
+it during graceful shutdown. gRPC Python 1.85.3 and 1.86.0 fix a synchronous channel
+close deadlock while a gRPC background thread runs a Python callback, such as a
+call credentials plugin.
 
-Expect ORCA-to-LRS propagation to be enabled by default in gRPC Java. Under
-gRFC A85, use xDS configuration to select which fields from backend ORCA
-metric reports are propagated into LRS load reports.
+### TLS defaults and hostname verification
 
-### Use current Python and Linux ARM64 support
+gRPC Core enables post-quantum cryptography by default for TLS key exchange;
+1.85.0 adds ML-KEM-1024 as an option. Core 1.86.0 switches bundled trust roots to
+the Chromium root set. Java's S2A transport defaults to a post-quantum key exchange
+group, and its OkHttp server transport enables TLS 1.3 on Android.
 
-- Include Python 3.15 in supported-runtime testing when the application adopts
-  that interpreter.
-- On Linux ARM64, account for the `Grpc.Tools` move to `manylinux_2_28` and the
-  maximum-page-size alignment fix for its bundled `protoc`.
-- Re-evaluate the build-image baseline when upgrading tooling, even if the
-  generated source does not change.
+gRPC-Java 1.85.0 honors the endpoint identification algorithm configured on a
+Netty client's TLS context. An explicit empty string disables hostname verification;
+a `null` algorithm falls back to `HTTPS`.
 
-## Implementation checklists
+### Token exchange and ALTS
 
-### Transport and packaging
+gRPC-Go stops STS token exchange on an HTTP redirect. Configure the token endpoint
+that handles the exchange directly. ALTS supports dynamic record frame size
+negotiation; `GRPC_GO_EXPERIMENTAL_ALTS_MAX_FRAME_SIZE` sets the maximum frame
+size, defaulting to 4 KiB and capped at 512 KiB.
 
-- Read [transport-security-and-tooling.md](references/transport-security-and-tooling.md).
-- Exercise TLS handshakes against every relevant peer and intermediary.
-- Load-test the HTTP/2 control-frame threshold before overriding it.
-- Test Netty's client-initiated stream limit during connection setup.
-- Run the packaged `protoc` on the actual Linux ARM64 build image.
-- Verify Android server and client TLS expectations separately.
+## Channel, metadata, and server APIs
 
-### Python
+### Java channel construction
 
-- Read [python-apis-runtime-and-dependencies.md](references/python-apis-runtime-and-dependencies.md).
-- Inspect both the main gRPC and `grpc-status` dependency paths before
-  resolving protobuf constraints.
-- Await status-based aborts and update custom async contexts.
-- Test interceptor exceptions for every unary or streaming call shape in use.
-- Add Python 3.15 to CI only after native and generated dependencies agree.
+`Grpc.newChannelBuilder` has an overload accepting a `NameResolverRegistry` to
+control name resolution independently of the global registry. RFC 3986 URI parsing
+is enabled by default. `ChildChannelConfigurer` customizes dynamically created
+load balancer child channels, for example by adding interceptors or changing credentials.
+Repeated `childChannelConfigurator()` calls on `ManagedChannelImplBuilder` or
+`XdsServerBuilder` preserve and run all registered configurators for child channels.
 
-### Go authorization and server protection
+### Java configuration and events
 
-- Read [authorization-and-xds.md](references/authorization-and-xds.md) and the
-  Go section of [transport-security-and-tooling.md](references/transport-security-and-tooling.md).
-- Re-run DENY-policy tests for metadata and requested server names.
-- Test valid, remapped, mixed-case, and forbidden header names in nested rules.
-- Accept legacy `source_ip` input while emitting `direct_remote_ip` in new xDS
-  configuration.
-- Observe behavior at the default flood threshold before tuning it.
+`defaultServiceConfig()` accepts Java `Number` values and normalizes them to
+`Double`, including JSON parser `Integer` values such as retry `maxAttempts` of `4`.
+In gRPC-Java 1.85.0, `ServerCall.triggerEvent` delivers a custom event to the server
+call listener's `onEvent` callback. `CallCredentials.allowedSecurityLevel()` queries
+the transport security level allowed by call credentials.
 
-### Java channels, xDS, and load balancing
+### Metadata APIs
 
-- Read [java-channel-and-configuration.md](references/java-channel-and-configuration.md)
-  for channel construction and parsing.
-- Read [authorization-and-xds.md](references/authorization-and-xds.md) for xDS
-  telemetry, labels, and control-plane connection behavior.
-- Test custom targets under RFC 3986 parsing.
-- Supply a channel-local resolver registry where global state is inappropriate.
-- Verify interceptors and credentials on dynamically created child channels.
-- Update metric queries to use leaf-cluster backend-service labels.
-- Stress resource loading with a production-like number of channels and targets.
-- Exercise Netty stream limits before and after connection setup completes.
+Go's `metadata.ValueFromOutgoingContext` reads one outgoing-context metadata key
+without copying the entire map. In Python, deleting the last value for a key in
+`grpc.aio.Metadata` removes the key. Java 1.85.0 adds
+`NettyChannelBuilder.neverIndexMetadataKey` and `neverIndexMetadataKeys` to send
+selected outbound metadata keys with HPACK's never-indexed literal representation.
 
-## Validation matrix
+## Load balancing and observability
 
-| Area | Minimum regression case |
-| --- | --- |
-| Core TLS | Connect through each deployed TLS policy and intermediary |
-| Go HTTP/2 | Send legitimate and excessive non-DATA, non-HEADERS frames |
-| Go RBAC fields | Match and miss DENY rules for metadata and requested server names |
-| Go RBAC headers | Cover canonical, remapped, mixed-case, and forbidden header names |
-| Python aborts | Await a status abort through stock and custom contexts |
-| Python interceptors | Raise from every custom interceptor call shape in use |
-| Python dependencies | Resolve the main protobuf path and the `grpc-status` backport path |
-| Java targets | Parse representative schemes, authorities, escapes, and paths |
-| Java resolvers | Construct channels with global and explicit registries |
-| Java xDS | Load many targets while observing resources and stream progress |
-| Java metrics | Confirm LRS selection and leaf-cluster label dimensions |
-| Java child channels | Confirm injected interceptors or credentials on dynamic children |
-| Java Netty | Exceed the stream limit before `SETTINGS_ACK` and after startup |
+### Policy and child channel behavior
 
-Load only the indexed references relevant to the implementation, then retain
-their implementation-specific checks in code review and regression tests.
+gRPC-Java uses Pick First Leaf for `pick_first`, implementing gRFC A62's pick-first
+improvements and gRFC A61's dual-stack Happy Eyeballs behavior. Core removes the
+environment variable opt-in for custom backend metrics in weighted round robin
+and enables service config fields for subchannel connection scaling. Core 1.85.0
+adds support for passing options to child channels under gRFC A110.
+
+### Attempt delays and load reports
+
+Java's OpenTelemetry plugin records `grpc.client.attempt.delay.duration` and emits
+`Attempt Delay` child spans for RPC attempts delayed during load balancing, including
+`pick_first`, `round_robin`, RLS, and xDS. Custom policies can report delay type and
+reason with `LoadBalancer.PickResult.withNoResult(delayType, delayReason)`;
+`ClientStreamTracer` exposes delay callbacks.
+
+Java enables ORCA-to-LRS propagation by default; xDS configuration selects which
+ORCA backend metric fields appear in LRS load reports under gRFC A85. Core exposes
+gRFC A94 subchannel metrics. Python 1.81.2 adds observability for `grpc.aio` RPCs.
+
+## Build and code generation
+
+C# `Grpc.Tools` builds Linux ARM64 `protoc` on `manylinux_2_28` and fixes an ARM64
+segmentation fault. It ships universal macOS binaries for native Apple Silicon use.
+Python adds 3.15 support for Bazel builds with `rules_python` 2.0.2 and publishes
+Python 3.15 wheels in gRPC Python 1.84.0.
+
+Java's compiler plugin supports `EDITION_2026` when built against Protobuf 7.35.0
+(v35.0) or later. In gRPC-Java 1.85.0, `java_grpc_library` and
+`java_lite_grpc_library` use the same `protoc` binary and options as
+`java_proto_library`, selected through Protobuf's `proto_lang_toolchain`.
+Java's Bazel `WORKSPACE` supports JDK 25 builds with `rules_java` 9.1.0.

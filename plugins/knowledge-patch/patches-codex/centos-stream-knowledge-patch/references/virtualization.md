@@ -1,47 +1,47 @@
 # Virtualization
 
-## Guest configuration and devices
+## Guest compatibility and conversion
 
-### Automatic Hyper-V enlightenments
+### Libvirt i440fx machine type (RHEL 10 adoption)
 
-Use `<hyperv mode='host-model'/>` in libvirt domain XML to enable every Hyper-V enlightenment supported by the host, avoiding separate Intel and AMD templates. (9.8)
+Before moving a guest that uses `pc-i440fx-rhel7.6` to a RHEL 10 host, inspect it with `virsh dumpxml VM` and use `virsh edit VM` to select `pc-i440fx-rhel10.0` where the type is available. The old type cannot boot on RHEL 10, and the i440fx family is deprecated.
 
-### Guest SCSI passthrough and persistent reservations
+### Legacy virtualization conversion and migration (RHEL 10 adoption)
 
-Single-path and multipathed virtual disks support direct SCSI passthrough and fully supported SCSI3 Persistent Reservations. This enables tape or SAN access and shared-storage clustering from guests. (9.8)
+RHEL 10 drops `virt-p2v` and `virt-v2v` conversion from RHEL 5 Xen, and removes `virt-v2v -o rhv-upload`, `-o rhv`, and `-o vdsm`. Use a supported transport for VM moves because RDMA migration is unsupported.
 
-### Older NVIDIA vGPU guests need `drm_client_lib`
+### Cockpit VM graphics defaults (RHEL 9.8)
 
-Some older vGPU guest drivers fail with `Module drm_client_lib not found` because the function is now a separate kernel module. Run `modprobe drm_client_lib` before loading the driver, or update to a driver that loads the dependency. (9.8)
+VMs created in Cockpit now use VNC graphics by default. Existing setup scripts that expect Cockpit to add a SPICE device need to configure that device explicitly.
 
-### Host identity with passt networking
+## Guest identity, secrets, and host features
 
-For interfaces using the `passt` backend, libvirt XML can pass DHCP and DHCPv6 identity with `<backend type='passt' hostname='vm1' fqdn='vm1.example.'/>`. Both identity attributes are optional. (10.2)
+### Libvirt passt guest identity (RHEL 10.2)
 
-### VSOCK for Windows guests
+Set either or both optional attributes on the `passt` network backend to provision guest identity through DHCP or DHCPv6.
 
-The `virtio-win` media includes the `viosock` driver and automatically installs `VsockTcpBridge`. Windows applications can communicate with the KVM host over VSOCK or bridge existing TCP services without application changes. (10.2)
+```xml
+<backend type='passt' hostname='vm1' fqdn='vm1.example.com.'/>
+```
 
-### Encryption of libvirt secrets
+### Libvirt secret encryption (RHEL 10.2)
 
-`virt-secrets-init-encryption` encrypts libvirt secrets such as vTPM keys with systemd credential sealing by default. Select a custom key or disable automatic encryption in `/etc/libvirt/secret.conf`. (10.2)
+The `virt-secrets-init-encryption` service encrypts libvirt secrets, including vTPM keys, through systemd credential sealing by default. Use `/etc/libvirt/secret.conf` to supply a custom key or change the automatic encryption setting.
 
-## Live migration
+### Automatic Hyper-V enlightenments (RHEL 9.8)
 
-### Live-migration modes and reservations
+Use `<hyperv mode='host-model'/>` inside the domain's `<features>` element to enable the Hyper-V enlightenments available on the host.
 
-Live migration can begin with parallel `multifd` precopy and switch to postcopy without restarting; postcopy itself does not use `multifd`. As a Technology Preview, S3-PR state can survive migration with `<reservations managed="no" migration="yes">`. Migration to a host with an older QEMU then fails. (9.8)
+## Live migration and shared storage
 
-## Deprecations and removals
+### Switching live migration from precopy to postcopy (RHEL 9.8)
 
-### Virtualization deprecation migrations
+A live migration can start with `multifd` precopy and switch to postcopy without restarting the migration. Parallel channels apply during precopy only.
 
-Avoid `rtl8139`, i440fx machine types, legacy Nehalem, Ivy Bridge, and Opteron CPU types, `virt-manager`, monolithic `libvirtd`, virtual floppy devices, and SHA-1 Secure Boot signatures in new deployments. Convert qcow2-v2 disks to qcow2-v3 with `qemu-img amend`; 10.2 Image Builder cannot create qcow2-v2. (10.2)
+### SCSI devices and reservations in guests (RHEL 9.8)
 
-### Removed i440fx machine version
+On supported host kernels, VMs can use SCSI passthrough and SCSI-3 persistent reservations with both single-path and multipathed disks. This allows guest clusters to coordinate access to shared SAN LUNs.
 
-Guests using `pc-i440fx-rhel7.6` cannot boot or live-migrate to a release 10 host. Inspect with `virsh dumpxml <vm>`, then change to `pc-i440fx-rhel10.0` with `virsh edit`. The entire i440fx family remains deprecated for new deployments.
+### SCSI reservation live migration (RHEL 10.2)
 
-### Virtualization conversion and migration removals
-
-`virt-v2v` cannot import from release 5 Xen or export through `-o rhv-upload`, `-o rhv`, or `-o vdsm`. `virt-p2v` cannot target a release 10 host. VM migration over an `rdma` URI is unsupported.
+The Technology Preview preserves SCSI-3 persistent reservations across live migration when the disk's `reservations` element has `managed="no"` and `migration="yes"`. Migration fails if the destination uses an older QEMU.

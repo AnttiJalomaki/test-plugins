@@ -1,253 +1,317 @@
 # Stripe Node SDK
 
-## API pins and runtimes
+## Install, upgrade, and inspect API pins
 
-Node SDK v18, v19, v20, and v21 pin API versions
-`2025-03-31.basil`, `2025-09-30.clover`, `2025-11-17.clover`, and
-`2026-03-25.dahlia`, respectively. V19 drops Node versions below 16 and
-deprecates Node 16. V21 drops Node 16.
+### Node SDK API pins
 
-From v18.1, `@types/node` is an optional peer dependency rather than an
-unconditional dependency. Applications that consume Node types must declare it
-themselves.
+(node-sdk-stable-2025-2026)
 
-Node v22.4 changes its pinned API version to `2026-07-29.dahlia`. Test the
-Dahlia contract when relying on the SDK's default version.
+Node SDK 18.0.0 pins `2025-03-31.basil`, 19.0.0 pins `2025-09-30.clover`, 20.0.0 pins `2025-11-17.clover`, and 21.0.0 pins `2026-03-25.dahlia`. Read the installed SDK's pin from `Stripe.API_VERSION` starting in 18.4.0. [v18](https://github.com/stripe/stripe-node/pull/2279) · [API_VERSION](https://github.com/stripe/stripe-node/pull/2365) · [v19](https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1900---2025-09-30) · [v20](https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#2000---2025-11-18) · [v21](https://github.com/stripe/stripe-node/blob/v21.0.0/CHANGELOG.md)
 
-## Webhooks and event notifications
+### Node runtime and TypeScript installation
 
-### V18 webhook accessor
+(node-sdk-stable-2025-2026)
 
-`Stripe.webhooks` and an instance's `webhooks` are objects, not factory
-functions:
+Node SDK 18.1.0 makes `@types/node` an optional peer dependency. Version 19.0.0 drops Node.js releases below 16, and 21.0.0 drops Node.js 16. [Node types](https://github.com/stripe/stripe-node/pull/2169) · [v19 runtime](https://github.com/stripe/stripe-node/pull/2432) · [v21 runtime](https://github.com/stripe/stripe-node/pull/2609)
 
-```ts
-const event = Stripe.webhooks.constructEvent(payload, signature, secret);
-```
+### Node.js floor and Endive API pins
 
-Replace `Stripe.webhooks().constructEvent(...)` and equivalent instance calls
-with property access.
+(2026-10-stripe-release-notes)
 
-### V19 event API
+Node SDK 23.0.0 requires Node.js 20 or later and pins `2026-09-30.endive`. Version 23.1.0 pins `2026-10-28.endive`, and both API versions are accepted when creating webhook endpoints with the corresponding SDK release. [23.0.0](https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md) · [23.1.0](https://raw.githubusercontent.com/stripe/stripe-node/v23.1.0/CHANGELOG.md)
 
-V19 moves Event types from `Stripe.V2` to `Stripe.V2.Core`, renames
-`parseThinEvent` to `parseEventNotification`, removes `Stripe.ThinEvent`, and
-returns a typed `Stripe.V2.EventNotification` union. Notifications provide
-`fetchEvent()` and, where applicable, `fetchRelatedObject()`.
+### November Endive API pin
 
-Cast unknown notifications to `UnknownEventNotification`. From v19.1, its fetch
-method always exists and returns `null` when there is no related object.
+(2026-11-stripe-release-notes)
 
-### Parser separation in v21
+Node SDK 23.2.0 pins `2026-11-18.endive` and accepts that version in `api_version` when creating webhook endpoints. [23.2.0 release notes](https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md)
 
-V21 throws when a payload is sent to the wrong parser. Use
-`webhooks.constructEvent` for snapshot payloads and
-`parseEventNotification` for Event Notification payloads.
+### Node API major version constant
 
-### Already-verified and native cloud events
+(sdk-stable-through-2026-08-10)
 
-Node v22.5 adds parsers for payloads verified before they were queued or handed
-off:
+Starting in Node 22.5.0, read the SDK’s API major version from `stripe.major_api_version`. [Version constant](https://github.com/stripe/stripe-node/pull/2799)
 
-```js
-const event = stripe.webhooks.constructEventWithoutVerification(payload);
-const notification = stripe.parseEventNotificationWithoutVerification(payload);
-```
+### npm release tags
 
-The added entry points are
-`stripe.webhooks.constructEventWithoutVerification()`,
-`stripe.constructEventWithoutVerification()`, and
-`stripe.parseEventNotificationWithoutVerification()`. They also parse AWS
-EventBridge and Azure Event Grid deliveries natively. Never use them on an
-unverified inbound payload.
+(node-sdk-stable-2025-2026)
 
-## Request context and raw requests
+Starting in 19.0.0, use `latest`, `public-preview`, or `private-preview` in package installs and CI scripts that pinned the retired `beta` tag. [npm tags](https://github.com/stripe/stripe-node/pull/2405)
 
-### Raw request options
+### SDK notices in test and sandbox
 
-From v18.1, `rawRequest` accepts `host` and `streaming` options for operations
-such as file-content downloads. Request data is accepted only for `POST`.
+(2026-10-stripe-release-notes)
 
-```ts
-await stripe.rawRequest('GET', '/v1/files/file_123/contents', {}, {
-  host: 'files.stripe.com',
-  streaming: true,
-});
-```
+Set `STRIPE_SUPPRESS_NOTICES=true` to suppress notices in test and sandbox environments outside detected agent sessions. [Notice setting](https://github.com/stripe/stripe-node/pull/2853)
 
-V18.4 exposes the pinned version as `Stripe.API_VERSION`.
+## Migrate types and preserve numeric precision
 
-### Stripe context
+### Removed TypeScript aliases
 
-V18.3 adds `stripeContext` to per-request options and client configuration. V19
-represents notification context as a `StripeContext` object that serializes for
-requests, not as a string.
+(node-sdk-stable-2025-2026)
 
-V19 stops stripping `stripe-context` from v1 requests or `stripe-account` from
-v2 requests. Do not send both headers; prefer context when migrating.
+Version 18.0.0 removes `AccountDebitSource` in favor of `Account` and drops old parameter aliases for nested operations. Use the parent resource and operation in the replacement name, for example `AccountListCapabilitiesParams`, `CustomerRetrieveCashBalanceParams`, `InvoiceUpdateLineItemParams`, and `TransferCreateReversalParams`. [Full alias mapping](https://github.com/stripe/stripe-node/pull/2286)
 
-### Major API version
+### Node v23 type migrations
 
-Node v22.5 exposes the SDK's major API version separately:
+(2026-10-stripe-release-notes)
 
-```js
-const majorApiVersion = stripe.major_api_version;
-```
+Remove reads of `object`, `has_more`, and `url` from `V2List<T>`. Use the operation-specific v2 types for request addresses and the client's `.errors` for both type and value access after removal of the top-level `ErrorType` export. [V2 list types](https://github.com/stripe/stripe-node/pull/2856) · [Address types](https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md) · [Error export](https://github.com/stripe/stripe-node/pull/2865)
 
-## V2 response and transport contracts
+### Non-exhaustive Node enums
 
-### Deletes and optional properties
+(sdk-stable-through-2026-08-10)
 
-V19 v2 delete methods return a `V2DeletedObject` containing the deleted object's
-ID and type. Nullable v2 response properties change from explicit null unions
-such as `prop: string | null` to optional properties such as `prop?: string`.
-Use presence checks rather than null-only checks.
+Node 22.4.0 uses the shared `OtherString` type to mark non-exhaustive string enums. Keep a fallback when branching on one of these values because the API can return strings outside the listed literals. [Enum typing](https://github.com/stripe/stripe-node/pull/2786)
 
-### Preview tags and alternate runtimes
+### API v2 response types
 
-Starting in v19, npm release tags are `latest`, `public-preview`, and
-`private-preview`, replacing `beta`. V19 fixes FetchHttpClient uploads in Bun,
-Unicode JSON content lengths, and Buffer-dependent encoding in other JavaScript
-runtimes. V20.1.2 also fixes multipart-upload content lengths.
+(node-sdk-stable-2025-2026)
 
-### V20 serialization and failures
+In 19.0.0, move the `EventDestination`, `Event`, `EventBase`, and `Events.RelatedObject` type references from `Stripe.V2` to `Stripe.V2.Core`. V2 delete calls return `V2DeletedObject` with the deleted ID and object type, and nullable response properties previously typed as `prop: T | null` become optional `prop?: T`. [Event namespace](https://github.com/stripe/stripe-node/pull/2427) · [V2 response changes](https://github.com/stripe/stripe-node/pull/2398)
 
-V20 serializes v2 retrieve/list arrays with indexed keys such as
-`include[0]=foo&include[1]=bar`; update mock-server assertions. It replaces Event
-list filters `gt`, `gte`, `lt`, and `lte` with `created`.
+### Dahlia decimal fields
 
-Use v20.3.1 or later so a failed v2 list request rejects normally rather than
-crashing Node through an unhandled rejection.
+(node-sdk-stable-2025-2026)
 
-### Int64 values
-
-V21 supports v2 int64 fields encoded as strings. Preserve them rather than
-coercing them through JavaScript numbers.
-
-## Type migrations
-
-### Removed v18 aliases
-
-V18 removes types deprecated in February 2024 in favor of resource-scoped
-names, including:
-
-| Removed | Replacement |
-| --- | --- |
-| `CapabilityListParams` | `AccountListCapabilitiesParams` |
-| `PersonCreateParams` | `AccountCreatePersonParams` |
-| `InvoiceLineItemUpdateParams` | `InvoiceUpdateLineItemParams` |
-| `TransferReversalCreateParams` | `TransferCreateReversalParams` |
-
-Migrate imports before upgrading; the aliases are no longer exported.
-
-### Non-exhaustive enum types
-
-Node v22.4 adds shared `OtherString` for non-exhaustive generated enums. Switches
-on these unions still need an unknown-value branch.
-
-### Added error unions
-
-Generated error unions add:
-
-- `tax_id_prohibited`
-- `forwarding_api_upstream_error`
-- `customer_session_expired`
-- `india_recurring_payment_mandate_canceled`
-- `payment_intent_rate_limit_exceeded`
-- `account_token_required_for_v2_account`
-- `request_blocked`
-- `storer_capability_missing`
-- `storer_capability_not_active`
-
-TypeScript switches need cases for these values and a forward-compatible
-fallback.
-
-## Decimal values and OAuth errors
-
-V21 changes every `decimal_string` request and response field from `string` to
-the vendored `Stripe.Decimal`. This includes decimal prices and quantities,
-Climate and Issuing amounts, ownership percentages, and Checkout
-currency-conversion rates.
+In 21.0.0, fields defined as `decimal_string` use `Stripe.Decimal` in requests and responses across both API versions. Construct values from strings and use `.toString()` when writing them to text storage, including fields such as `Price.unit_amount_decimal`, `InvoiceItem.quantity_decimal`, and v2 account person `percent_ownership`. [Decimal migration](https://github.com/stripe/stripe-node/pull/2617)
 
 ```ts
-const quantity = Stripe.Decimal.from('1.25');
-const serialized = quantity.toString();
+const amount = Stripe.Decimal.from('1.23');
+const storedAmount = amount.toString();
 ```
 
-V21 also adds dedicated OAuth error classes. Error classification must accept
-the new subclasses.
+### API v2 64-bit integers
 
-## Stable generated contracts
+(node-sdk-stable-2025-2026)
 
-### April and May 2025 Basil
+Version 21.0.0 adds runtime support for v2 fields that encode 64-bit integers as strings. Preserve that precision when persisting or transforming these values. [V2 integer support](https://github.com/stripe/stripe-node/pull/2600)
 
-April-generated types add Account compliance fields, billing-details tax IDs,
-Checkout `wallet_options`, automatic-tax providers on Checkout Sessions,
-Invoices, and Quotes, ConfirmationToken installment test helpers, and Refund
-`pending_reason`.
+## Parse and verify webhooks with the right context
 
-May adds Invoice `attach_payment`, Terminal reader input collection and test
-helpers, refund-and-dispute prefunding, balance types, mixed Credit Notes with
-pre- and post-payment amounts, the `invoice.payment.paid` snapshot Event, and
-restored billing-threshold fields.
+### Webhook helper access
 
-### June through August 2025 Basil
+(node-sdk-stable-2025-2026)
 
-June adds Terminal `collect_payment_method` and `confirm_payment_intent` actions,
-crypto PaymentMethod surfaces, Account payout-day settings, Identity
-related-person matching, expanded card-installment plans, and Treasury status
-filtering.
+In 18.0.0, `webhooks` is an object on both `Stripe` and client instances. Replace calls like `Stripe.webhooks().constructEvent(...)` with `Stripe.webhooks.constructEvent(...)`. [Webhook helper change](https://github.com/stripe/stripe-node/pull/2277)
 
-July and August add Checkout `origin_context`, rendering templates,
-schedule-phase duration and cancel-at sentinels, Payment Link inline
-`price_data`, AccountSession reporting components, named Billing Portal
-configurations, payout methods, Issuing card-expiration input, PIX IOF handling,
-and additional payment transaction IDs.
+### Node thin webhook parser and event types
 
-### Residual v19 Clover breaks
+(node-sdk-stable-2025-2026)
 
-V19 removes `balance_report` and `payout_reconciliation_report` from
-AccountSession components, weekend values from weekly payout days, and `link`
-and `pay_by_bank` from `PaymentMethodUpdateParams`. `Invoice.id` becomes
-required. Treat these as compile-time migration breaks even without adopting new
-Clover resources.
+In 19.0.0, replace `parseThinEvent()` with `parseEventNotification()` and replace `Stripe.ThinEvent` with the typed `Stripe.V2.EventNotification` union. For types outside the union, use `UnknownEventNotification`, whose `fetchEvent()` is typed in 19.1.0 and whose `fetchRelatedObject()` returns `null` when the payload has no `related_object`. [Parser and types](https://github.com/stripe/stripe-node/pull/2370) · [Unknown notifications](https://github.com/stripe/stripe-node/pull/2453)
 
-### October and November 2025
+### Dahlia webhook format enforcement
 
-October adds `PaymentAttemptRecord` list and retrieve operations plus
-`PaymentRecord` retrieve, payment-attempt, payment, and refund reporting methods.
-Invoice payments and Credit Note refunds can reference Payment Records instead
-of only PaymentIntents and ordinary Refunds.
+(node-sdk-stable-2025-2026)
 
-November adds `Tax.Association.find`, `Terminal.OnboardingLink.create`, Financial
-Connections account-number data and expiry/update Events, PaymentIntent hooks,
-card-present capture-method options, and Refund destination details. Financial
-Connections Session client secrets become nullable.
+In 21.0.0, the SDK throws when a payload is sent to the parser for the other webhook format. Use `stripe.webhooks.constructEvent(payload, signature, secret)` for snapshots and `stripe.parseEventNotification(payload, signature, secret)` for thin notifications. [Webhook parser changes](https://github.com/stripe/stripe-node/pull/2618) · [Format checks](https://github.com/stripe/stripe-node/pull/2616)
 
-### December 2025
+### Webhook signing secrets and timestamp tolerance
 
-December exposes v2 Core Account, AccountPerson, token, and link resources. It
-adds PayTo across Intent, Checkout, Billing, Payment Link, mandate, and
-PaymentMethod surfaces. Checkout line items become updateable and accept
-metadata. Debit-method details add expected debit dates, Identity Sessions can
-reference Customer Accounts, and Payment Records add richer card details and
-reporter attribution.
+(2026-09-stripe-release-notes)
 
-### January and February 2026
+Node SDK 22.6.2 rejects empty webhook signing secrets during signature verification. [Webhook secret validation](https://github.com/stripe/stripe-node/pull/2841)
 
-January adds typed notifications for v2 Account, AccountPerson, and AccountLink
-changes; `Radar.PaymentEvaluation.create`; 3DS versions `2.3.0` and `2.3.1`; and
-more v2 Account identity fields.
+(2026-10-stripe-release-notes)
 
-February adds Reserve Hold, Plan, and Release resources with snapshot Events;
-Terminal S710 and cellular configuration; Terminal Wi-Fi certificate file
-purposes; US-bank transaction purpose; Pay by Bank Billing support; and
-`payment_behavior` when deleting a Subscription Item.
+In 23.0.0, omitting `tolerance` from `stripe.webhooks.signature.verifyHeader()` or `verifyHeaderAsync()` now applies `Webhook.DEFAULT_TOLERANCE`, and `stripe.webhooks.constructEvent(payload, signature, secret, 0)` skips timestamp tolerance checking. Version 23.0.1 also rejects signing secrets made entirely of ASCII whitespace. [Tolerance](https://github.com/stripe/stripe-node/pull/2876) · [Secret validation](https://github.com/stripe/stripe-node/pull/2885)
 
-### Node v22.4 generated changes
+### Parsing already verified webhook payloads
 
-Remove `proof_of_registration` from Account creation documents and
-`dynamic_tax_rates` from Checkout Session line-item creation parameters. The SDK
-adds `FinancialConnections.Authorization`, Session `bank_account_token`, Account
-setting `sepa_debit_payments`, and Issuing Authorization request-history reason
-`stripe_internal_error`. Accept the added resources, properties, and reason.
+(2026-10-stripe-release-notes)
+
+Replace the removed top-level `Stripe.constructEventWithoutVerification()` with `stripe.webhooks.constructEventWithoutVerification(payload)` after independently verifying the payload. [Parser migration](https://github.com/stripe/stripe-node/pull/2862)
+
+### Parsing previously verified thin notifications
+
+(sdk-stable-through-2026-08-10)
+
+Starting in Node 22.5.0, call `stripe.parseEventNotificationWithoutVerification(payload)` to recover an `EventNotification` from a payload you already verified, such as a queued notification. The event parsing helpers also accept native EventBridge and Azure Event Grid payloads. [Event parsing helpers](https://github.com/stripe/stripe-node/pull/2794)
+
+### Request context
+
+(node-sdk-stable-2025-2026)
+
+Version 18.3.0 types `stripeContext` on both `StripeConfig` and `RequestOptions`, and 19.0.0 adds `StripeContext`, which serializes to a header value and replaces the string type of `EventNotification.context`. In 19.0.0, the SDK preserves `Stripe-Context` on v1 requests and `Stripe-Account` on v2 requests, so omit `stripeAccount` when using `stripeContext` to avoid sending both headers. [Context option](https://github.com/stripe/stripe-node/pull/2354) · [Context class and headers](https://github.com/stripe/stripe-node/pull/2426)
+
+### Event notification handler behavior
+
+(2026-10-stripe-release-notes)
+
+In 23.0.0, `EventNotification` supports singleton related objects, and `EventNotificationHandler` callback clients use the event's context, including when the original client has a `stripeAccount` option. In 23.0.1, `handle()` verifies signatures asynchronously for providers such as Web Crypto, and `on()` callbacks fall back to the full `EventNotification` union when the type cannot be narrowed. [Singletons](https://github.com/stripe/stripe-node/pull/2844) · [Account context](https://github.com/stripe/stripe-node/pull/2850) · [Async verification and callback types](https://github.com/stripe/stripe-node/pull/2895)
+
+### Event notification fetch context
+
+(2026-11-stripe-release-notes)
+
+In Node SDK 23.2.0, `fetchEvent()` and the related-object fetch helper for notifications returned by `events.retrieve()` or `events.list()` apply the notification context before issuing requests, so those requests use the correct `Stripe-Context` and `Stripe-Account` headers. [Fetch context fix](https://github.com/stripe/stripe-node/pull/2924)
+
+## Send requests, paginate, stream, and diagnose errors
+
+### API v2 pagination and event filters
+
+(node-sdk-stable-2025-2026)
+
+In 18.0.0, v2 list methods use auto-pagination or the returned `next_page_url` and `previous_page_url` for traversal. For `V2.Core.EventListParams` in 20.0.0, move `gt`, `gte`, `lt`, or `lte` under `created`. [Pagination](https://github.com/stripe/stripe-node/pull/2279) · [Event filters](https://github.com/stripe/stripe-node/pull/2502)
+
+### Indexed API v2 query arrays
+
+(node-sdk-stable-2025-2026)
+
+Starting in 20.0.0, v2 retrieve and list calls send array queries as `?include[0]=foo&include[1]=bar`. Update mocks and request matchers that expect repeated `include` keys. [Query serialization](https://github.com/stripe/stripe-node/pull/2497)
+
+### API v2 date-time range filters
+
+(2026-11-stripe-release-notes)
+
+Pass RFC 3339 strings such as `2026-11-18T00:00:00Z` as date-time range bounds. The SDK retains the numeric bound types for compatibility, and the API rejects numeric bounds. [Date-time filters](https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md)
+
+### GET and DELETE query serialization
+
+(2026-09-stripe-release-notes)
+
+Node SDK 22.6.1 correctly serializes schema-coerced values such as `Decimal` in GET and DELETE query parameters. [Request coercion fix](https://github.com/stripe/stripe-node/pull/2835)
+
+### API v2 Search pagination
+
+(2026-10-stripe-release-notes)
+
+Node SDK 23.0.1 adds `V2SearchResult<T>` and supports auto-pagination for v2 search responses. [API v2 Search](https://github.com/stripe/stripe-node/pull/2884)
+
+### API v2 list failure handling
+
+(node-sdk-stable-2025-2026)
+
+Version 20.3.1 fixes a crash in v2 list calls. Before the fix, an API error such as a 4xx or 5xx could terminate Node with `UnhandledPromiseRejection`. [List error handling](https://github.com/stripe/stripe-node/pull/2571)
+
+### Raw file streaming
+
+(node-sdk-stable-2025-2026)
+
+Version 18.1.1 adds `host` and `streaming` to `rawRequest` options, which lets a client stream file contents from the file host. [Raw request options](https://github.com/stripe/stripe-node/pull/2308)
+
+```ts
+const file = await stripe.rawRequest(
+  'GET', '/v1/files/file_123/contents', {},
+  { host: 'files.stripe.com', streaming: true }
+);
+```
+
+### Multipart file creation
+
+(2026-11-stripe-release-notes)
+
+In `files.create()` multipart requests, the SDK now omits `undefined` parameters, encodes `null` as an empty string, and sends `Date` values as Unix timestamps. [Multipart encoding](https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md)
+
+### HTTP client errors and response metadata
+
+(2026-10-stripe-release-notes)
+
+Version 23.0.0 classifies stalled or truncated response bodies as `StripeConnectionError` and supports `NodeHttpClient` requests intercepted by Nock 14 or MSW. In 23.0.1, the fetch HTTP client populates `lastResponse.statusCode` for successful JSON responses. [Connection errors](https://github.com/stripe/stripe-node/pull/2868) · [Interceptors](https://raw.githubusercontent.com/stripe/stripe-node/v23.0.0/CHANGELOG.md) · [Fetch status](https://raw.githubusercontent.com/stripe/stripe-node/v23.0.1/CHANGELOG.md)
+
+### OAuth errors
+
+(node-sdk-stable-2025-2026)
+
+Version 21.0.0 adds dedicated OAuth error classes. Check type-based handling of errors from OAuth calls when upgrading. [OAuth error classes](https://github.com/stripe/stripe-node/pull/2604)
+
+### SDK error messages
+
+(2026-11-stripe-release-notes)
+
+When a request ID is available, the SDK prefixes it to the error's `message`. Webhook signature verification errors can point to an incorrect signing secret or an altered body when the `Stripe-Signature` header includes diagnostic metadata. [Request IDs](https://github.com/stripe/stripe-node/pull/2927) · [Webhook diagnostics](https://raw.githubusercontent.com/stripe/stripe-node/v23.2.0/CHANGELOG.md)
+
+## Use Billing, Checkout, and Payment Record resources
+
+### Removed invoice preview and usage methods
+
+(node-sdk-stable-2025-2026)
+
+Version 18.0.0 removes `invoices.retrieveUpcoming()` and `invoices.listUpcomingLines()`, along with `subscriptionItems.createUsageRecord()` and `subscriptionItems.listUsageRecordSummaries()`. [Removed SDK methods](https://github.com/stripe/stripe-node/pull/2279)
+
+### Invoice payment references
+
+(node-sdk-stable-2025-2026)
+
+In 18.0.0, `Charge.invoice`, `PaymentIntent.invoice`, and `Invoice.payment_intent` are removed. Read `Invoice.payments` or list or retrieve `InvoicePayment` objects, and use `Invoice.confirmation_secret` when you need the invoice's client secret. [Invoice payment model](https://github.com/stripe/stripe-node/pull/2279)
+
+### Invoice and credit note links to Payment Records
+
+(node-sdk-stable-2025-2026)
+
+In 19.2.0, invoice payment attachment accepts `payment_record`, and invoice payment list filters accept `payment: { type: 'payment_record', payment_record: recordId }`. Credit note create and preview requests and responses support `refunds[].payment_record_refund` and `refunds[].type`, and 19.2.1 adds the `payment_record` discriminant to `InvoicePayment.payment.type`. [Payment Record links](https://github.com/stripe/stripe-node/pull/2469) · [Invoice payment type](https://github.com/stripe/stripe-node/pull/2492)
+
+### Payment Record reporting
+
+(node-sdk-stable-2025-2026)
+
+Version 19.2.0 adds `PaymentAttemptRecord` for listing and retrieving attempts. Use `PaymentRecord` to retrieve a payment record or report a payment, payment attempt, or refund. [Payment Record resources](https://github.com/stripe/stripe-node/pull/2469)
+
+### Checkout shipping response path
+
+(node-sdk-stable-2025-2026)
+
+With 18.0.0, read the shipping address and name from `session.collected_information.shipping_details`. The nested type drops `carrier`, `phone`, and `tracking_number`. [Checkout response type](https://github.com/stripe/stripe-node/pull/2279)
+
+### Subscription item periods and cancellation
+
+(node-sdk-stable-2025-2026)
+
+Version 18.0.0 moves `current_period_start` and `current_period_end` to `SubscriptionItem`. Starting in 18.4.0, subscription creation, updates, and invoice preview `subscription_details` accept `min_period_end` or `max_period_end` as `cancel_at` values. [Period fields](https://github.com/stripe/stripe-node/pull/2279) · [Cancellation options](https://github.com/stripe/stripe-node/pull/2379)
+
+### Billing thresholds
+
+(node-sdk-stable-2025-2026)
+
+Version 18.0.0 removes `billing_thresholds` from subscription, subscription item, schedule, and invoice preview types. Version 18.2.0 restores it. [Removal](https://github.com/stripe/stripe-node/pull/2279) · [Restoration](https://github.com/stripe/stripe-node/pull/2338)
+
+## Use account, reserve, Terminal, and Tax resources
+
+### Account Session report components
+
+(node-sdk-stable-2025-2026)
+
+Version 18.5.0 adds `balance_report`, `payout_details`, and `payout_reconciliation_report` to Account Session components. Remove `balance_report` and `payout_reconciliation_report` from component configuration when moving to 19.0.0. [Basil components](https://github.com/stripe/stripe-node/pull/2384) · [Clover changes](https://github.com/stripe/stripe-node/pull/2402)
+
+### Weekly payout days
+
+(node-sdk-stable-2025-2026)
+
+In 19.0.0, `settings.payouts.schedule.weekly_payout_days` on Account creation, updates, and responses drops `saturday` and `sunday`. [Payout schedule types](https://github.com/stripe/stripe-node/blob/master/CHANGELOG.md#1900---2025-09-30)
+
+### Financial Connections account number events
+
+(node-sdk-stable-2025-2026)
+
+Version 20.0.0 adds `financial_connections.account.account_numbers_updated` and `financial_connections.account.upcoming_account_number_expiry` as snapshot events for Financial Connections Accounts. The Account exposes `account_numbers`, and `FinancialConnections.Session.client_secret` can now be `null`. [Financial Connections contracts](https://github.com/stripe/stripe-node/pull/2495)
+
+### Accounts v2 SDK resources
+
+(node-sdk-stable-2025-2026)
+
+Version 20.1.0 pins `2025-12-15.clover` and adds `V2.Core.Account`, `AccountPerson`, `AccountLink`, `AccountToken`, and `AccountPersonToken` under the v2 core namespace. Close accounts with `close`, delete persons with `del`, and create and retrieve both kinds of token through their respective resources. [Accounts v2 SDK bindings](https://github.com/stripe/stripe-node/pull/2522)
+
+### Reserve balance transactions and webhooks
+
+(node-sdk-stable-2025-2026)
+
+Version 20.3.0 adds `risk_reserved` to `BalanceTransaction.balance_type` and `reserve_hold` and `reserve_release` to `BalanceTransaction.type`. Version 20.4.0 adds snapshot events `reserve.hold.created`, `reserve.hold.updated`, `reserve.plan.created`, `reserve.plan.disabled`, `reserve.plan.expired`, `reserve.plan.updated`, and `reserve.release.created`. [Balance transactions](https://github.com/stripe/stripe-node/pull/2564) · [Reserve events](https://github.com/stripe/stripe-node/pull/2581)
+
+### Terminal reader actions
+
+(node-sdk-stable-2025-2026)
+
+Version 18.2.0 adds `collect_inputs` and test helpers `succeed_input_collection` and `timeout_input_collection`. Version 18.3.0 adds separate `collect_payment_method` and `confirm_payment_intent` reader actions and the snapshot event `terminal.reader.action_updated`. [Input collection](https://github.com/stripe/stripe-node/pull/2338) · [Payment actions](https://github.com/stripe/stripe-node/pull/2348)
+
+### Terminal onboarding links
+
+(node-sdk-stable-2025-2026)
+
+Version 20.0.0 exposes `Terminal.OnboardingLink.create` for generating a Terminal onboarding link. [Terminal onboarding method](https://github.com/stripe/stripe-node/pull/2495)
+
+### Tax association lookup
+
+(node-sdk-stable-2025-2026)
+
+Version 20.0.0 exposes `Tax.Association.find` to look up a tax association. [Tax Association method](https://github.com/stripe/stripe-node/pull/2495)

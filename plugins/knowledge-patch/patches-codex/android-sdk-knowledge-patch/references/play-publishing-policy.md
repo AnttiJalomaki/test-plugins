@@ -1,44 +1,33 @@
 # Google Play Target API Policy
 
-## New apps and updates
+## Submission and existing-app availability
 
-Under the `play-target-api-policy` guidance, submissions from 31 August 2026
-must meet these target floors:
+### New app and update submission floors
 
-| Form factor | Minimum target API |
-| --- | ---: |
-| Mobile and other general Android apps | 36 |
-| Wear OS | 35 |
-| Android Automotive OS | 35 |
-| Android TV | 34 |
-| Android XR | 34 |
+From August 31, 2026, most new apps and app updates submitted to Play must target API 36 or higher, with a minimum of API 35 for Wear OS and Android Automotive OS. Android XR requires API 34 or higher from that date, and Android TV has required API 34 or higher since August 31, 2025.
 
-Apply these floors to both new apps and app updates.
+### Availability floors for existing apps
 
-## Existing-app availability
+From August 31, 2026, the listed minimum targets for existing apps are API 35 for mobile and Android Auto, API 34 for Wear OS and Android XR, API 33 for Android TV, and API 32 for Android Automotive OS. Below the applicable floor, new users can install only on devices running an OS at or below the app’s target API level, while previous installers can still find, reinstall, and use the app on any supported OS version.
 
-Existing listings use lower floors to remain discoverable to new users whose
-devices run a newer Android version than the app targets:
+### Conflicting Android TV availability guidance
 
-| Form factor | Minimum target API for full discoverability |
-| --- | ---: |
-| Mobile and Android Auto | 35 |
-| Wear OS | 34 |
-| Android TV | 33 |
-| Android Automotive OS | 32 |
-| Android XR | 34 |
+The availability and TV-specific sections list API 33 as sufficient for existing Android TV apps. The opening summary includes API 33 TV apps among those with restricted availability, so check the app’s **Policy status** in Play Console before relying on API 33.
 
-Below the applicable floor, the app remains available to a new user only when
-the device's OS API level is no higher than the app's target. Previous
-installers can still discover, reinstall, and use it on every OS version the
-app supports.
+### Store listing message for direct links
 
-## Extension and exemptions
+When a new user opens a direct link to a listing on a device blocked by the target API policy, the Play Store displays a message saying the app was made for an older version of Android.
 
-An affected app can request an extension from its Play Console policy warning
-or notification. The extension retains full distribution until 1 November
-2026.
+## Extensions and exceptions
 
-Permanently private apps restricted to an organisation are exempt.
-Automotive-form-factor apps bundled in the same package also remain
-discoverable to all Google Play users.
+### 2026 extension deadline and request form
+
+Existing apps flagged for target API noncompliance could request continued distribution through November 1, 2026 if they planned to update to the applicable submission floor. The request form was linked from **Notifications** and from the warning or issue details under **Policy status** in Play Console.
+
+### Permanently private apps
+
+Permanently private apps restricted to users in a specific organization and intended solely for internal distribution are exempt from the target API requirements.
+
+### Automotive discoverability for shared packages
+
+Apps that include the automotive form factor in the same package as their other form factors remain discoverable to all Play Store users under the target API policy.

@@ -8,235 +8,216 @@ metadata:
 ---
 
 
-# Medusa Knowledge Patch
+# Medusa knowledge patch
 
-Use this skill for Medusa development, upgrades, integrations, custom modules,
-workflows, Admin extensions, storefronts, and operational configuration.
+Load this skill when upgrading or extending Medusa backends, storefronts,
+Admin, modules, payment providers, workflows, or plugins. Use the topic
+references for complete guidance, version-specific changes, and examples.
 
-## Find the relevant guidance
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Compatibility and migrations](references/compatibility-and-migrations.md) | Breaking API and type changes, dependency upgrades, migration hazards, CLI and runtime compatibility |
-| [Modules, models, and extensions](references/modules-models-and-extensions.md) | Module services, links, data models, migrations, exports, translation, Loyalty |
-| [Authentication, runtime, and query](references/auth-runtime-and-query.md) | OAuth, middleware loading, health, Index queries, caching, logging, JWTs |
-| [Payments, pricing, and promotions](references/payments-pricing-and-promotions.md) | Payment methods and completion, pricing rules, promotion behavior, currencies |
-| [Carts, orders, workflows, and events](references/carts-orders-workflows-and-events.md) | Cart hooks, order and draft-order flows, retries, idempotency, events and notifications |
-| [Fulfillment, inventory, shipping, and tax](references/fulfillment-inventory-shipping-and-tax.md) | Shipping profiles and types, fulfillment, reservations, inventory kits, tax providers |
-| [Admin, storefront, and tooling](references/admin-storefront-and-tooling.md) | Admin UI, plugins, SDK capabilities, storefront contracts, scaffolding and locales |
+| [Compatibility and migrations](references/compatibility-and-migrations.md) | Dependency upgrades, framework imports, data scripts, API types, SDK changes, regressions |
+| [Authentication, runtime, and query](references/auth-runtime-and-query.md) | OAuth, passwords, middleware, RBAC, server configuration, Index, Search, preview caching |
+| [Carts, orders, workflows, and events](references/carts-orders-workflows-and-events.md) | Checkout, payment recovery, idempotency, retention, order changes, drafts, returns, events |
+| [Fulfillment, inventory, shipping, and tax](references/fulfillment-inventory-shipping-and-tax.md) | Fulfillment inputs, delivery, reservations, kits, shipping options, tax providers |
+| [Modules, models, and extensions](references/modules-models-and-extensions.md) | Generated services, links, plugins, Admin extensions, uploads, experimental Translations |
+| [Payments, pricing, and promotions](references/payments-pricing-and-promotions.md) | Provider contracts, account holders, refunds, pricing hooks, promotion budgets, Loyalty, currencies |
+| [Admin, storefront, and tooling](references/admin-storefront-and-tooling.md) | UI, views, routes, metadata, product queries, CSV, locales, scaffolding, MCP |
 
-## Critical upgrade checks
+## Breaking changes and deprecations
 
-### Do not remain on the affected product update release
+### Dependency and validator upgrades
 
-Version 2.8.0 can return Product Module results in inconsistent order. This can
-break positional follow-up work in `updateProductsWorkflow`, including price
-updates. Upgrade to 2.8.1 as soon as possible.
+- For the 2.4.0 upgrade, update the MikroORM dependencies and CLI to `6.4.3`
+  alongside application packages, then install to refresh the lockfile.
+- For the 2.11.0 upgrade, remove the direct MikroORM packages, `awilix`, and
+  `pg`, then reinstall. The runtime supplies these through `@medusajs/deps`.
+  Use the framework's MikroORM, Awilix, PostgreSQL, and OpenTelemetry exports.
+- Import Zod from `@medusajs/framework/zod`. The CLI can rewrite imports with
+  `npx medusa codemod replace-zod-imports` after upgrading.
+- For Zod v4, backends declaring `zod` directly should install `4.2.0`.
+  Use the unified `error` option, an explicit key schema in `z.record`, and
+  `z.treeifyError(err)` for nested errors.
+- Direct Icons consumers on earlier React versions must upgrade to React 19
+  or pin the Icons package to an earlier release.
+- Upgrade from 2.22.5 to 2.22.6 for security hardening with complete package
+  files, including the Yarn-packed Draft Order and Loyalty plugin builds.
 
-### Migrate custom Zod code
+### Renamed fields and request contracts
 
-Medusa uses Zod 4. Backends that install Zod directly must use `4.2.0`, and
-custom validators, routes, modules, workflows, plugins, and Admin extensions
-must migrate Zod 3 usage.
+- Replace `remoteLink` with `link`, `remoteQueryConfig` with `queryConfig`,
+  and `remote-query-entry-points.d.ts` with `query-entry-points.d.ts`.
+- Inventory location-level batch requests use `create`, `delete`, and
+  `update`; replace the old `creates` and `deletes` keys.
+- Remove `region_id` references on Payment Collection and `cart_id`,
+  `order_id`, and `customer_id` references on Payment.
+- Remove `context` from `POST /store/payment-collections/:id/payment-sessions`.
+- Remove `fulfillment_status` and `payment_status` from order list requests
+  and typed filters. From 2.22.6, explicitly request `items` for line items
+  in order-list workflow responses.
+- Omit the body when marking a fulfillment delivered, including the body
+  argument in JS SDK `markAsDelivered` calls.
+- Pass an object to `refetchEntity` and `refetchEntities` with `entity`,
+  `idOrFilter`, `scope`, and `fields`. Both accept `options`; the plural
+  helper also accepts `pagination` and `withDeleted`.
 
-```sh
-yarn add zod@4.2.0
-```
+### Payment provider integrations
 
-Relevant rewrites include:
+`IPaymentProvider` methods take a single typed input object. Throw errors
+from provider methods so the Payment Module can handle them. This also
+applies to the optional `listPaymentMethods` and `savePaymentMethod` methods.
 
-- `invalid_type_error`, `required_error`, and `errorMap` to `error`.
-- `.format()` and `.flatten()` to `z.treeifyError`.
-- String-format methods such as `z.string().email()` to top-level functions
-  such as `z.email()`.
-- `.strict()` and `.passthrough()` to `z.strictObject()` and `z.looseObject()`.
-- `z.nativeEnum()` to `z.enum()`.
-- `z.record(value)` to `z.record(z.string(), value)`.
+Custom payment integrations must replace `customer.account_holder` with
+`customer.account_holders` and select the entry whose `provider_id` matches
+the payment provider in use.
 
-Custom code can import the framework-owned export:
+### Data migrations
 
-```ts
-import { z } from "@medusajs/framework/zod"
-```
+Assign a shipping profile when creating a product. The upgrade data script
+assigns all products to the default profile if it finds a profile with
+`default` in its name, ignoring case.
 
-```sh
-npx medusa codemod replace-zod-imports
-```
+Use `medusa db:migrate --skip-scripts` to defer data scripts, then rerun
+`medusa db:migrate` when ready. The order line-item adjustment migration
+requires data scripts enabled. Currency normalization also requires upgrade
+migrations. Stock location address relationships require their migration.
 
-### Remove direct core dependencies
+### Upload provider contracts
 
-Core non-Medusa dependencies are bundled through `@medusajs/deps`. Remove
-direct dependencies on MikroORM, Awilix, `pg`, and the MikroORM CLI, reinstall,
-and rewrite explicit imports to:
+`/admin/uploads` passes base64-encoded content to providers. Decode it in
+custom providers and retain binary handling if they also receive binary
+uploads. Built-in Local Storage and S3 already handle the encoding.
 
-- `@medusajs/framework/mikro-orm/<subpath>`
-- `@medusajs/framework/awilix`
-- `@medusajs/framework/pg`
-- `@medusajs/framework/opentelemetry/<subpath>` for supported OpenTelemetry imports
+For S3 presigned uploads, request the URL with the actual file size and
+upload exactly that many bytes; S3 rejects a different content length.
 
-### Update payment providers
+## Authentication and request handling
 
-Payment-provider methods take dedicated single input objects, including
-`InitiatePaymentInput`, `AuthorizePaymentInput`, `CapturePaymentInput`, and
-`RefundPaymentInput`. The same contract applies to update, delete, retrieve,
-cancel, status, list-method, and save-method operations. Providers must throw
-errors instead of returning them.
+Send `callback_url` in the initial Google or GitHub authentication JSON body
+to select the actor's callback page. Forward every provider query parameter
+to callback validation, including `code`, `state`, and `error` when present.
+An override of `@medusajs/medusa/auth` must include `Modules.CACHE` in its
+dependencies for temporary OAuth state storage.
 
-Remove caller-supplied `context` from requests to:
+The `authCallbackValidated` hook receives the authenticated identity and
+raw provider authentication data after successful validation. Use the
+callback workflow's `storeTokens` option to persist tokens from the subscriber.
 
-```http
-POST /store/payment-collections/:id/payment-sessions
-```
+Send password-reset tokens in the `Authorization` header, removing the
+`token` query parameter. Reset-password subscribers read `actor_type`;
+the deprecated `actorType` field was dropped.
 
-### Run required data migrations
+Customer account email must match the authenticated identity's email.
+Account creation skips the comparison when that identity has no email;
+custom validation uses `createCustomerAccountWorkflow.hooks.validate`.
 
-Run the release migrations where the guidance calls for schema or data changes:
+In `defineMiddlewares`, omit HTTP methods for global middleware and specify
+methods for route middleware. Middleware stacks with built-in validation.
+Application routes can override matching core or plugin routes; core-route
+overrides are slated for removal.
 
-```sh
-npx medusa db:migrate
-```
+Route query `allowed` settings and `http.restrictedFields` strip disallowed
+fields even with RBAC disabled. Admin role-based access control requires
+an Enterprise license and supports enforcement across Admin and API routes.
 
-Migration-related changes include stock-location address cardinality, shipping
-profiles, workflow-execution retention, the Index module, refund reasons,
-order-adjustment versions, Shipping Option Type cardinality, and the Loyalty
-plugin. Consult the topic references for each migration's exact conditions and
-effects.
+## Checkout, orders, and workflows
 
-### Review HTTP and SDK call sites
+Every cart workflow has a pre-operation `validate` hook; throw to reject the
+operation. Cart operations enforce customer ownership. Use the owning
+customer's identity for customer-owned carts.
 
-- Inventory location-level batch bodies use `create`, `update`, and `delete`,
-  not `creates` and `deletes`.
-- Marking a fulfillment delivered no longer takes the redundant request body.
-- Fulfillment- and payment-status filters were removed from HTTP validators and
-  request types.
-- The JS SDK user-creation method was removed.
-- `refetchEntity` and `refetchEntities` take parameter objects rather than
-  positional arguments.
-- Exported HTTP types now exactly match core route validators; explicit type
-  consumers may require changes.
+From 2.23.1, completion requires a shipping method for every line item whose
+variant is linked to a shipping profile. Custom checkouts must collect these
+shipping methods before completing the cart.
 
-## High-value extension patterns
+Checkout can complete without payment when the remaining balance is zero
+and accepts payment sessions with status `captured`. On failure, checkout
+compensation can void or refund an active provider payment and recreate the
+session so the customer can attach new payment details.
 
-### Validate cart operations before they run
+With `idempotent: true`, workflows deduplicate in-progress executions and
+retain completed executions only with explicit `retentionTime`. Cart
+workflows enable idempotency from 2.10.0. The earlier completion setting and
+transaction-ID guidance are in the workflow reference.
 
-Cart workflows expose a `validate` hook. Throw from the hook to abort the
-operation:
+Specify `retentionTime` in seconds; an hourly job deletes expired executions.
+Use `retryIntervalAwaiting` and `maxAwaitingRetries` for an asynchronous step's
+retry interval and limit while it awaits completion.
 
-```ts
-import { completeCartWorkflow } from "@medusajs/medusa/core-flows"
+Order cancellation rejects completed orders. Cancellation immediately
+cancels uncaptured payments and attempts to refund captured payments for
+the captured amount. A return cannot exceed an item's returnable quantity.
 
-completeCartWorkflow.hooks.validate(({ cart }) => {
-  if (!cart.metadata.approved_at) {
-    throw new Error("Cannot complete unapproved cart")
-  }
-})
-```
+## Events and extension hooks
 
-### Add dynamic pricing context
+Sub-workflow events remain pending while the parent runs. Compensation via
+`emitEventsStep` clears queued events; use a custom emit step that omits
+compensation if subscribers need those events on rollback.
 
-Pricing-sensitive workflows expose `hooks.setPricingContext`. Return a
-`StepResponse`; its fields participate in pricing-rule selection:
+The event bus emits or queues an event only when at least one subscriber is
+registered. Lower numbers give queued events higher priority: order placement
+uses `10`, ordinary events default to `100`, and internal system events have
+the lowest priority.
 
-```ts
-import { addToCartWorkflow } from "@medusajs/medusa/core-flows"
-import { StepResponse } from "@medusajs/workflows-sdk"
+## Pricing and promotions
 
-addToCartWorkflow.hooks.setPricingContext(() =>
-  new StepResponse({ location_id: "loca_1234" })
-)
-```
+Use `hooks.setPricingContext` to add custom rule attributes for variant or
+shipping-option pricing. Core Flows preserve the existing customer and
+region when merging the result. Price calculations consider only attributes
+defined in price rules; a `sale` price list preserves an available lower price.
 
-The hook result does not override the customer and region established by the
-core flow.
+New promotions default to `draft` unless a different `status` is supplied;
+upgrades set existing promotions to `active`. Invalid promotion codes return
+HTTP `400` and an explanatory message.
 
-### Declare module-link cardinality
+Campaign budgets using `USE_BY_ATTRIBUTE` apply their `limit` separately to
+each chosen attribute value. The Promotion Module also tracks and enforces
+`spend_by_attribute` budgets. Individual promotion usage limits are independent
+of campaign-level and per-customer campaign budgets.
 
-`link.create` enforces declared link cardinality. With neither endpoint marked
-as a list, both IDs are unique. Mark one endpoint with `isList: true` for
-one-to-many or both endpoints for many-to-many:
+Allocation `once` with `max_quantity` covers up to that many eligible units across
+the cart, starting with the lowest-priced units. Automatic promotion `ne`
+rules can match missing attributes. Buy-get discounts honor `is_tax_inclusive`.
 
-```ts
-export default defineLink(
-  ProductModule.linkable.product,
-  { linkable: CustomModule.linkable.customModel, isList: true }
-)
-```
+## Models, plugins, and fulfillment
 
-### Package Admin extensions correctly
+Register a custom module and start the development server to generate
+`.medusa/types/module-bindings.d.ts`. Generated create/update inputs infer
+model properties as optional in TypeScript; database-required fields still
+need values. A `{ selector, data }` update always returns an array.
 
-Plugin builds emit Admin extensions as `index.mjs` and `index.js`. Expose both
-through `./admin` or the dashboard will not recognize the package:
+`link.create` enforces `defineLink` cardinality. Set `isList: true` on the
+related model for several related records per product, or on both sides for
+many-to-many links. One-to-one unique indexes exclude soft-deleted rows.
 
-```json
-{
-  "exports": {
-    "./admin": {
-      "import": "./.medusa/server/src/admin/index.mjs",
-      "require": "./.medusa/server/src/admin/index.js",
-      "default": "./.medusa/server/src/admin/index.js"
-    }
-  }
-}
-```
+Plugins can supply routes, workflows, subscribers, custom modules, and links.
+Publish a `./admin` export for compiled Admin extensions; the extension build
+emits ESM and CommonJS entry points. Plugin builds include server assets.
 
-## Query and caching recipes
+For experimental Translations, mark eligible text fields `.translatable()`
+and select fields in Admin. Remove a previously configured Translation
+Module `entities` option in favor of these model fields and Admin selections.
 
-### Use the experimental cross-module Index
+Fulfillment creation requires at least one item. The optional
+`shipping_option_id` overrides the shipping option. Moving an inventory
+reservation releases its reserved quantity at the original location.
 
-Install and register `@medusajs/index`, enable `MEDUSA_FF_INDEX_ENGINE=true`,
-and run its migrations. Query it through `query.index`:
+## Queries, search, and preview caching
 
-```ts
-const { data, metadata } = await query.index({
-  entity: "product",
-  fields: ["id", "title", "brand.*"],
-  filters: { brand: { name: "Hermes" } },
-})
-```
+Experimental cross-module queries use `@medusajs/index`,
+`MEDUSA_FF_INDEX_ENGINE=true`, migration, and server startup for ingestion.
+`query.index` uses the `query.graph` query shape; its PostgreSQL-estimated
+result count can be inaccurate for small results. Filters support `$and`,
+`$or`, `$nin`, and `$not`.
 
-Add a custom linked model's property names to `filterable` on that side of the
-link. The count in `metadata` is a PostgreSQL planner estimate, not an exact
-`COUNT(*)`, and can be inaccurate for small data sets. The module is
-experimental and its API is subject to change.
+Use `defineSearchIndex` for products or other models and enable storefront
+access for `/store/search`. From 2.21.2, this route returns only indexed
+fields. Add needed fields to the index or fetch them separately; the route
+no longer hydrates extra fields through `query.graph`.
 
-Index filters support nested `$and` and `$or` arrays and the `$nin` and `$not`
-operators.
-
-### Opt Query graphs into preview caching
-
-Enable the caching feature, register the Redis provider, and opt a graph in
-with `options.cache.enable`:
-
-```ts
-const { data } = await query.graph({
-  entity: "product",
-  filters: { id: "prod_1234" },
-  options: { cache: { enable: true } },
-})
-```
-
-The preview Caching Module uses provider-backed caching, strategy-generated
-keys and tags, and module-service mutation events to invalidate tagged entries.
-The earlier `@medusajs/cache`, `@medusajs/cache-redis`, and
-`@medusajs/cache-inmemory` modules are deprecated.
-
-## Authentication essentials
-
-OAuth authentication requests may provide a per-request `callback_url` and
-carry OAuth `state`. Callback handling must forward every provider query
-parameter, including `state` and `error`, rather than only `code`.
-
-If the Auth Module definition is overridden, add the Cache Module dependency
-because OAuth state is stored there temporarily:
-
-```ts
-{
-  resolve: "@medusajs/medusa/auth",
-  dependencies: [Modules.CACHE, ContainerRegistrationKeys.LOGGER],
-  options: { providers: [/* ... */] },
-}
-```
-
-Provider-identity password reset updates require the reset token as a Bearer
-token. Reset-password event consumers use `actor_type`, not the removed
-`actorType` property.
+Preview caching requires `featureFlags.caching` and a Redis provider. Set
+`options.cache.enable` on graph queries for automatic keys and invalidation
+tags; module service mutations invalidate matching entries. The preview
+deprecates `@medusajs/cache`, `@medusajs/cache-redis`, and `@medusajs/cache-inmemory`.

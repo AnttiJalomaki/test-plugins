@@ -1,105 +1,70 @@
 # Groups, Multilevel Models, and Weights
 
-Use this reference when parameters differ across groups or levels, when data
-carry sampling weights, or when a two-level model needs categorical outcomes,
-random slopes, missing-data optimization, or level-specific fit.
+## Multiple-group CFA
 
-## Group-specific parameter modifiers
+### Group-specific starting values
 
-In a multigroup model, a `c(...)` modifier supplies one value or label for
-each group. Repeating a label imposes equality. An `NA` at one group position
-leaves that parameter free even when another group's position fixes it.
+Put the vector inside `start()` to set one starting value per group in
+group order. (cfa-groups-diagnostics)
 
 ```r
-model <- '
-  f =~ item1 + c(v2, v2)*item2 + c(1, NA)*item3
-'
-
-fit <- cfa(model, data = dat, group = "site")
+model <- "textual =~ x4 + start(c(1.2, 0.6))*x5 + x6"
+fit <- lavaan::cfa(model, data = lavaan::HolzingerSwineford1939, group = "school")
 ```
 
-Here the `item2` loading shares label `v2` across groups. The `item3` loading
-is fixed to `1` in the first group and freely estimated in the second.
+### Equality constraints on covariances
 
-## Bulk equality constraints and exceptions
-
-Use `group_equal` to constrain whole parameter classes across groups. The
-supported class names are:
-
-- `"loadings"`
-- `"intercepts"`
-- `"means"`
-- `"residuals"`
-- `"residual.covariances"`
-- `"lv.variances"`
-- `"lv.covariances"`
-- `"regressions"`
-
-Use `group_partial` with model-syntax parameter names to exempt selected
-parameters from those bulk constraints:
+In `group.equal`, `"residuals"` constrains observed residual variances.
+Use `"residual.covariances"` for observed residual covariances and
+`"lv.covariances"` for latent (residual) covariances.
+(cfa-groups-diagnostics)
 
 ```r
-fit <- cfa(
-  model,
-  data = dat,
-  group = "school",
-  group_equal = c("loadings", "intercepts"),
-  group_partial = c("visual=~x2", "x7~1")
-)
+model <- "
+  visual =~ x1 + x2 + x3
+  textual =~ x4 + x5 + x6
+"
+fit_cov <- lavaan::cfa(model, data = lavaan::HolzingerSwineford1939,
+                       group = "school", group.equal = "lv.covariances")
 ```
 
-Before diagnosing a constrained multigroup fit, distinguish equality
-constraints from parameters fixed to zero. `modindices()` considers only the
-latter. Use `lavTestScore()` when the proposed change releases one or more
-equality constraints.
+## Two-level models
 
-## Sampling-weight semantics
+### Two-level least squares
 
-Since lavaan 0.7-2, `sampling_weights_type` distinguishes design weights from
-frequency weights. Weights are normalized within group by default. For
-least-squares estimators, the Gamma/NACOV matrix is properly weighted as well;
-do not assume weights alter only the point estimates.
+Two-level models now support WLS and DWLS, including WLSMV for categorical
+data. Exogenous covariates are supported through `fixed_x` and
+`conditional_x`. (0.7-2)
 
-Choose the weight type from the data-generating design rather than relying on
-the normalization default to make design and frequency weights equivalent.
+### Random slopes
 
-## Two-level least-squares estimation
+The new `rv()` model modifier specifies random slopes for continuous
+two-level models. These models support ML estimation through `nlminb` or
+EM, robust MLR standard errors, and empirical-Bayes predictions with
+complete data or `missing = "ml"`. (0.7-2)
 
-Two-level models can use DWLS and WLS. This includes WLSMV for categorical
-data. Exogenous covariates in these models are handled through `fixed_x` and
-`conditional_x`, so preserve those choices when switching estimators.
+### Optimizer default with missing data
 
-## Random slopes in continuous two-level models
+Two-level models now default to `optim_method = "em"` when fitted with
+`missing = "ml"`. (0.7-2)
 
-The `rv()` modifier adds random slopes to continuous two-level models. The
-supported fitting and inference combinations include:
+### Fit measures by level
 
-- ML optimization with `nlminb` or EM;
-- MLR standard errors;
-- empirical-Bayes predictions;
-- complete data; and
-- ML missing-data handling through `missing = "ml"`.
+Multilevel summaries now show level-specific fit measures based on
+partially saturated models. Retrieve them with a call such as
+`lavaan::fitMeasures(fit, level = 1)`. The `fit_by_level` option controls
+this behavior. (0.7-2)
 
-Treat `rv()` as a model-syntax modifier, not merely an optimizer request; the
-model must identify the intended random slope before selecting the fitting
-path.
+## Sampling weights
 
-## ML missing-data optimization
+### Weight types, normalization, and least squares
 
-For two-level models using ML missing-data handling, EM is now the default
-optimizer. EM can use SQUAREM or quasi-Newton acceleration and provides
-analytic Louis observed information.
+Use `sampling_weights_type` to distinguish design weights from frequency
+weights. Weights now normalize within each group by default, and
+least-squares estimators use a weighted Gamma (NACOV) matrix. (0.7-2)
 
-If old code assumed a different optimizer, preserve that choice explicitly or
-revalidate convergence and inference under the EM default. `nlminb` remains
-one of the fitting paths for continuous two-level random-slope models.
+### Weights with two-stage missing-data estimation
 
-## Level-specific fit
-
-Multilevel summaries can report level-specific fit measures derived from
-partially saturated models. Request a particular level with
-`fitMeasures(fit, level = ...)`.
-
-Use `fit_by_level` to control whether and how this behavior is applied. Do not
-interpret an overall fit measure as though it were automatically the fit of a
-specific level.
+Sampling weights are now supported with `missing = "two.stage"` and
+`missing = "robust.two.stage"`.
+(2026-10-lavaan-and-confirmatory-factor-analysis-release-notes)

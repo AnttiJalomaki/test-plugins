@@ -8,195 +8,192 @@ metadata:
 ---
 
 
-# Adyen Knowledge Patch
+# Adyen compatibility guidance
 
-Use this skill when implementing or upgrading Adyen Web, Drop-in, Components,
-sessions flows, or Checkout API v72 integrations. Consult the topic reference
-that matches the integration surface, then apply the quick-reference rules
-below where relevant.
+Load this skill when upgrading or troubleshooting Adyen Web Drop-in,
+Components, Sessions or Advanced flows, and Checkout API integrations.
+Use the topic references for complete details and change-specific versions.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Web components and sessions](references/web-components-and-sessions.md) | Select rendering, sessions behavior, payment-method components, localization, payloads, and amount updates |
-| [Cards and authentication](references/cards-and-authentication.md) | 3DS2, BIN lookup, Secured Fields, ACH, card callbacks, TypeScript surfaces, and card-brand behavior |
-| [Wallets and mobile payments](references/wallets-and-mobile-payments.md) | Apple Pay, Google Pay, UPI, browser support, issuer filtering, and environment handling |
-| [Checkout API v72](references/checkout-api-v72.md) | Request validation, precedence, expiry, status codes, redirects, line-item tax fields, and partial payments |
+| [Cards and Authentication](references/cards-and-authentication.md) | Secured Fields, card callbacks, BIN lookup, brands, 3DS2, installments, split funding |
+| [Checkout API v72](references/checkout-api-v72.md) | Request validation, HTTP responses, SDK data precedence, redirects, Pix, partial payments |
+| [Wallets and Mobile Payments](references/wallets-and-mobile-payments.md) | Google Pay, Apple Pay, PayPal, Fastlane, Click to Pay, UPI, bank payments, direct debit |
+| [Web Components and Sessions](references/web-components-and-sessions.md) | Drop-in state, Sessions callbacks, gift cards, analytics, selectors, localization, addresses, invoice and voucher Components |
 
-## Breaking changes and upgrade checks
+## Breaking changes and upgrade-sensitive behavior
 
-### Checkout API v72 request validation
+### UPI Collect and Autopay mandates
 
-Checkout API v72 rejects values that fail the new validation requirements in
-requests such as `/payments` and `/sessions`. Audit these fields before an
-upgrade:
+Web 6.30.0 removes UPI Collect. UPI defaults to a QR code on desktop and
+UPI Intent on mobile. The existing UPI Component supports Autopay from
+6.22.0; from 6.34.1 its mandate type requires `endsAt`.
+Include `endsAt` when constructing a typed mandate object.
 
-- `billingAddress.postalCode`
-- `billingAddress.stateOrProvinceCode`
-- `captureDelayHours`
-- `dateOfBirth`
-- `deliveryAddress.postalCode`
-- `deliveryAddress.stateOrProvinceCode`
-- `entityType`
-- `metadata`
-- `reference`
-- `returnUrl`
-- `shopperEmail`
-- `shopperIP`
-- `shopperName.firstName`
-- `shopperName.lastName`
-- `socialSecurityNumber`
-- `telephoneNumber`
+### Sessions installments and payment amounts
 
-For card payments, a card number in `holderName` is rejected with **Invalid
-card holder name**. Check mappings that could put PAN input in that parameter.
+From Web 6.41.0, Sessions integrations warn and hide installment options
+defined at the Component level because the backend ignores them.
+Configure installment options on the Sessions side.
+From 6.32.0, the Installments component requires an available payment amount
+before it is displayed. From 6.47.0, the Card Component handles installment
+plans that omit installment values.
 
-### Checkout API v72 response handling
+### Checkout API request validation
 
-Some validation and rate-limit failures return HTTP `422` or `429` instead of
-`500`. Treat them as validation and throttling responses rather than server
-failures.
+In Checkout API v72, requests such as `/payments` and `/sessions` fail when
+values violate the new validation rules. Review the affected fields in
+[request validation](references/checkout-api-v72.md).
+Sending a card number in a cardholder-name field such as `holderName`
+returns `Invalid card holder name` for card payments.
 
-In Drop-in `/sessions` redirects, use `redirectResult` to complete payment.
-The redirect no longer supplies the erroneous `payload` parameter in its
-place.
+A `/payments` line item that omits both `taxAmount` and `amountExcludingTax`
+causes an error. If the integration relied on the API copying
+`amountIncludingTax` into `amountExcludingTax` in this case, supply valid
+tax and pre-tax amounts.
 
-For `/payments` `lineItems`, include `taxAmount` and `amountExcludingTax`.
-Omitting them now produces an error; v72 no longer creates an incorrect
-`amountExludingTax` equal to `amountIncludingTax`.
+Some failures that previously returned HTTP `500` now return `422` for
+validation errors or `429` for rate-limit errors. Route them through
+validation and throttling handling, respectively.
 
-### Checkout API v72 request cleanup
+### Card-level additional details callbacks
 
-V72 deprecates unused parameters and removes parameters that were already
-deprecated. Check the v71-to-v72 API diff and regenerate schema-derived
-clients before carrying old request fields into the upgrade.
+Web 6.24.0–6.25.0 skip `onAdditionalDetails` when it is supplied only to the
+Card Component. Set it in the Checkout configuration or upgrade to 6.25.1,
+which restores the Card-level callback.
+From 6.24.0, the `actions` argument in `onAdditionalDetails` works when the
+flow starts with `createFromAction`.
 
-The default Pix session validity is 24 hours rather than one hour. If an
-integration depends on the former expiry window, set or enforce its intended
-timeout explicitly.
+### Renamed and removed form options
 
-### Removed and corrected Web features
+From Web 6.26.0, replace Pay by Bank US's misspelled
+`showOtherInsteafOfNumber` key with `showOtherInsteadOfNumber`.
+The shared OpenInvoice form used for Oney, Riverty, and RatePay drops the
+deprecated `gender` field in 6.26.0.
+From 6.29.0, Brazilian meal vouchers no longer offer installments or Click to Pay.
+From 6.14.0, Riverty switches to a redirect flow; handle the redirect in checkout.
 
-From v6.30.0, UPI Collect is no longer supported. The default UPI flow is QR
-code on desktop and Intent on mobile.
+### Google Pay environment and merchant ID
 
-From v6.26.0, OpenInvoice components used by Oney, Riverty, and RatePay no
-longer have the deprecated `gender` field.
+From Web 6.32.0, an unrecognized Google Pay environment string resolves to
+`PRODUCTION`. Set a recognized test environment explicitly for sandbox checkout.
+From 6.10.0, Google Pay throws an error when the merchant ID is missing.
 
-From v6.26.0, use `showOtherInsteadOfNumber` for PayByBankUS. The misspelled
-`showOtherInsteafOfNumber` property was corrected.
+### Secured Fields setup and Live compatibility
 
-### Sessions integration constraints
+Mount Components that use Secured Fields into a container already attached
+to the document. Web 6.30.0 detects detached containers, where the iframe
+cannot receive its configuration message.
+Web 6.23.0 adopts Secured Fields 6.0.0, which updates the JWE version,
+drops the separate ACH bundle, and disallows the `compat` variant in Live.
 
-Do not rely on component-level installment configuration in a sessions
-integration: the backend ignores it. From v6.41.0, those installments are not
-displayed and the SDK emits a console warning.
+Use Web 6.38.0 or later for card entry in a web view with an `ionic://` origin.
+From 6.48.1, Secured Fields URL validation accepts `checkoutshopper-beta`
+environment URLs. From 6.48.0, invalid Secured Fields hosting is reported
+as an analytics error event.
 
-From v6.35.0, `sdkData` changes increase the payload passed to `onSubmit`.
-Allow for that increase when copying, validating, logging, or imposing size
-limits on the payload.
+### Address character validation
 
-### Google Pay configuration hazards
+Web 6.45.0 restricts some special characters in address validation.
+Recheck prefilled addresses containing punctuation or symbols when upgrading.
 
-An unrecognized Google Pay environment string falls back to `PRODUCTION`, not
-`TEST`, from v6.32.0. Validate the environment value explicitly to avoid
-unintentionally initializing production.
+## Payment submission and completion
 
-From v6.10.0, Google Pay throws an error if the merchant ID is missing. Supply
-the merchant ID explicitly.
+### SDK data size and precedence
 
-### Card callback and Secured Fields boundaries
+Web 6.35.0 increases the `sdkData` field in the `onSubmit` payload.
+Check request-body limits where the callback payload is forwarded.
+In Checkout API v72 Advanced flow integrations using Drop-in or Components,
+`/payments` takes SDK-related values from `paymentMethod.sdkData` when the
+same fields are supplied separately. For example, `sdkData.checkoutAttemptId`
+overrides a conflicting `checkoutAttemptId`.
 
-In v6.24.0, `onAdditionalDetails` does not fire when defined only on the Card
-component. Define it at Checkout level or update to v6.25.1, which fixes the
-regression.
+### Sessions redirects and partial payments
 
-Secured Fields changes cross several boundaries:
+Checkout API v72 fixes a Drop-in `/sessions` redirect case that supplied
+`payload` on the return URL. Read the corrected `redirectResult` query
+parameter to complete the payment.
+The API response includes order data when a partial payment goes through
+3D Secure 2 authentication; use it to continue the partial-payment flow.
 
-- v6.8.0 bundles Secured Fields 5.5.0 with `rem` font-size support.
-- v6.11.0 stops using `/binLookup` `panLength` as the card-number input's
-  `maxlength`.
-- v6.23.0 moves to Secured Fields 6.0.0, bumps the JWE version, drops the ACH
-  bundle, and disallows the `compat` version on Live.
+### PayPal submission rejection
 
-## Frequently used capabilities
+From Web 6.39.0, PayPal honors `actions.reject()` from `onSubmit`, allowing
+merchant-side checks to reject submission. The SDK also declares the PayPal
+JavaScript library as a runtime dependency, so production-only installs include it.
 
-### Sessions and mounted checkout UI
+### 3DS2 challenges
 
-From v6.36.0, Giving works in `/sessions` flows. When `/payments` requires
-Giving, the SDK automatically mounts and handles a Donation component.
+Web 6.41.0 detects a challenge token whose `threeDSNotificationURL` lacks a
+valid domain. A valid domain is required to receive the completion `postMessage`.
+From 6.42.0, the challenge iframe enables WebAuthn and Secure Payment
+Confirmation (SPC) challenges.
+From 6.48.0, the SDK ignores late challenge completion messages after the
+Component is removed from the DOM outside Preact's lifecycle, preventing
+duplicate `onAdditionalDetails` calls or payment details requests.
 
-From v6.32.0, card components with split funding sources work in sessions
-integrations.
+## Sessions and Drop-in features
 
-From v6.31.0, Drop-in and Components accept amount updates without
-reinitialization, preserving the mounted checkout UI across amount changes.
+### Review, donations, and order updates
 
-### Component display and filtering
+From Web 6.45.0, use `onReview` to add a review page to a Sessions checkout.
+From 6.48.0, Sessions `onOrderUpdated` provides the latest `sessionData`
+with the order update. From 6.36.0, the SDK automatically mounts and handles
+the Donation component when a Sessions payment response requires it.
 
-From v6.43.0, Select options may contain `tags`, rendered as colored labels in
-the open list and collapsed button. `secondaryText` appears below the option
-name only in the open list.
+### Amount updates and method state
 
-From v6.14.0, Drop-in accepts `filterStoredPaymentMethods` to choose which
-saved payment methods are displayed.
+From Web 6.31.0, update the payment amount on existing Drop-in and Component
+instances without reinitializing them. From 6.45.0, Drop-in preserves each
+payment method's state when the shopper selects a different method in the list.
+From 6.14.0, Drop-in's `filterStoredPaymentMethods` callback chooses which
+saved methods it displays.
 
-From v6.40.0, Affirm accepts `allowedCountries` with supported codes `CA`,
-`US`, and `GB`:
+### Gift cards and Pay button feedback
 
-```js
-{ allowedCountries: ["CA", "US", "GB"] }
-```
+From Web 6.47.0, set brand overrides in `brandsConfiguration[brand].placeholders`.
+Each omitted key falls back to the top-level `placeholders`.
+From 6.46.0, the gift card Pay button shows a loading state during balance checks.
+From 6.47.0, failed balance checks show an error to the shopper and clear
+the Pay button's loading state in Drop-in.
+From 6.46.0, configure a disclaimer message above the Pay button.
 
-### Errors, translations, and schemes
+### Payment-list analytics
 
-From v6.39.0, errors outside Secured Fields also include a translated error
-message.
+From Web 6.42.0, Drop-in emits `paymentListDisplayed` with
+`availablePaymentMethods` in display order, each with a `displayMode`.
+It also reports `/paymentMethods` entries it did not render in
+`unavailablePaymentMethods`.
 
-From v6.34.0, English translations are bundled as fallback. Translations are
-requested from the CDN only when the selected locale is supported.
+## Wallet configuration and checkout presentation
 
-From v6.38.0, Secured Fields recognizes `ionic://` domains for Ionic
-applications that use that URL scheme.
+### Google Pay and Apple Pay configuration
 
-### Cards and authentication
+From Web 6.45.0, Google Pay configuration accepts a CSP nonce; supply the
+nonce authorized by the page's CSP. From 6.32.0, use
+`allowedIssuerCountryCodes` and `blockedIssuerCountryCodes` to filter cards
+by issuing country.
 
-From v6.42.0, the 3DS2 iframe has the attributes required to allow WebAuthn
-and Secure Payment Confirmation challenges in compatible browsers.
+From Web 6.23.0, set Apple Pay's `domainName` to the domain performing the
+merchant validation request, for example when embedding the Component in an iframe.
+From 6.13.0, `shippingContactEditingMode` can lock the shipping contact for
+flows such as store pickup. Apple Pay supports coupon codes from 6.33.0.
 
-From v6.41.0, `onBinLookup` callback values include `healthcare`.
+### Locale resolution and formatting
 
-From v6.31.0, card payments support Japanese bonus installments.
+From Web 6.34.0, English translations ship in the bundle as a fallback and
+the SDK only requests CDN translations for supported locales.
+From 6.40.2, locale resolution prefers an exact locale match over a two-letter
+language match. From 6.47.0, amounts and dates use the merchant-requested
+locale even when the SDK ships no translations for that locale.
 
-From v6.21.0, the SDK does not preselect a brand for dual-branded cards
-outside Europe, preserving low-cost-routing choice.
+### Accessible selectors and loading feedback
 
-### Wallet configuration
-
-Apple Pay supports third-party browsers from v6.10.0,
-`shippingContactEditingMode` from v6.13.0, iframe merchant-validation
-`domainName` from v6.23.0, and coupon codes from v6.33.0.
-
-From v6.32.0, Google Pay accepts `allowedIssuerCountryCodes` and
-`blockedIssuerCountryCodes` for issuer-country filtering.
-
-From v6.34.1, UPI Autopay mandates require `endsAt`; TypeScript integrations
-must not treat it as optional.
-
-## API precedence and returned state
-
-For Drop-in or Components using Advanced flow, `/payments` uses values from
-`sdkData` when the same SDK-related information is supplied elsewhere. For
-example, `sdkData.checkoutAttemptId` wins over another supplied
-`checkoutAttemptId`.
-
-Responses for partial payments that undergo 3D Secure 2 include order data,
-so the integration can continue with the returned order state.
-
-## Additional payment-method details
-
-Use the topic references for the complete component guidance, including
-Canadian EFT PAD, bank-transfer country variants, Riverty redirects, ACH
-fields, Econtext voucher references, Brazilian meal-voucher restrictions,
-and TypeScript callback and payment-data changes.
+From Web 6.43.0, Select option `tags` appear in both the open list and the
+collapsed button; `secondaryText` appears only in the open list, below the name.
+From 6.41.1, pressing Enter while a Select or dual-brand selector is active
+no longer submits the payment. From 6.44.0, card, QR, and redirect flows
+announce loading to screen readers and retain the announcement long enough
+to be read.

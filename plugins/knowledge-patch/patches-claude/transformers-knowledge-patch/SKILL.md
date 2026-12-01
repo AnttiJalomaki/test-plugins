@@ -1,221 +1,238 @@
 ---
 name: transformers-knowledge-patch
 description: Transformers
-version: "5.9.0"
+version: "5.24.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Transformers Knowledge Patch
+# Transformers compatibility guidance
 
-Use this skill when writing, migrating, reviewing, or debugging Python that uses
-Hugging Face Transformers. It emphasizes API removals, changed defaults,
-loading and generation contracts, cache and attention behavior, distributed
-execution, multimodal processing, serving, and newly integrated model families.
-
-## How to use this skill
-
-1. Inspect the project's pinned `transformers`, Python, PyTorch, quantization,
-   and accelerator versions before changing code.
-2. Start with the breaking-change checks below when moving from a 4.x project
-   or when old examples fail under 5.x.
-3. Open the topic reference that matches the code path under review.
-4. Prefer public APIs and explicit configuration over private helpers, inferred
-   defaults, or model-specific cache workarounds.
-5. Re-run numerical, generation, preprocessing, and distributed tests after an
-   upgrade; several fixes intentionally change results.
+Load this skill when migrating Transformers code or working with model loading,
+generation, caches, attention, tokenizers, multimodal processors, serving,
+exporters, or distributed training. Use the topic references for detailed
+model-specific conditions, examples, and version-dependent behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Migration and runtime](references/migration-and-runtime.md) | Runtime floors, loading defaults, configuration migrations, removed APIs, serialization, backend behavior |
-| [Generation, attention, and caches](references/generation-attention-and-caches.md) | Decoding, attention backends, custom attention, KV caches, speculative decoding, continuous batching |
-| [Loading, quantization, and kernels](references/loading-quantization-and-kernels.md) | Checkpoint conversion, quantizers, GGUF, FP8/MXFP4/NVFP4, torchao, downloadable and custom kernels |
-| [Tokenizers, processors, and multimodal inputs](references/tokenizers-processors-and-multimodal.md) | Tokenizer backend migration, chat templates, image/video/audio preprocessing, embedding and position-ID contracts |
-| [Training and distributed execution](references/training-and-distributed.md) | Trainer changes, tensor/expert/sequence parallelism, FSDP, compilation, weight tying and export |
-| [Serving, pipelines, and tools](references/serving-pipelines-and-tools.md) | `transformers serve`, chat CLI, pipelines, observability, visualization and callbacks |
-| [Model and task integrations](references/model-and-task-integrations.md) | Language, vision, document, audio, multimodal, time-series, robotics and scientific architectures |
+| [Generation, attention, and caches](references/generation-attention-and-caches.md) | Cache APIs, masks, attention backends, rotary settings, custom and speculative decoding |
+| [Loading, quantization, and kernels](references/loading-quantization-and-kernels.md) | Precision, quantizers, GGUF, device placement, weight conversion, kernel configuration |
+| [Migration and runtime](references/migration-and-runtime.md) | Dependencies, configuration, model outputs, custom code, compilation, export |
+| [Model and task integrations](references/model-and-task-integrations.md) | Text, vision-language, audio, OCR, retrieval, segmentation, forecasting, proteins, robotics |
+| [Serving, pipelines, and tools](references/serving-pipelines-and-tools.md) | Continuous batching, server endpoints, CLI, pipeline behavior, tool schemas, response parsing |
+| [Tokenizers, processors, and multimodal inputs](references/tokenizers-processors-and-multimodal.md) | Tokenizer migration, chat templates, processor loading, image/video/audio preprocessing |
+| [Training and distributed execution](references/training-and-distributed.md) | Tensor/expert/pipeline parallelism, FSDP, losses, optimizers, callbacks, checkpointing |
 
-## Breaking-change checklist
+## Cache migration
 
-### Use `dtype`, not `torch_dtype`
-
-Pass `dtype=` to loading and pipeline APIs. Loading now defaults to `auto`, so
-it preserves the checkpoint dtype rather than forcing float32. Specify a dtype
-when exact precision is required.
+In 5.24.0, use `cache` in model calls, `generate()`,
+`prepare_inputs_for_generation()`, masking utilities, and model outputs.
+Upgrade to `peft>=0.22.0` for PEFT integration.
 
 ```python
-model = AutoModelForCausalLM.from_pretrained(model_id, dtype="auto")
+outputs = model(input_ids, cache=cache, use_cache=True)
+cache = outputs.cache
 ```
 
-### Move quantization flags into a configuration
+The legacy names `past_key_values` and `cache_params` warn and remain accepted
+until 5.40.0 in `forward()` and `prepare_inputs_for_generation()`, and until
+6.0.0 in `generate()`. Combining a legacy name with `cache` raises `ValueError`.
+Legacy output field names still work for reads and construction; 5.24.1 improves
+compatibility with remote code using old cache names.
 
-Top-level `load_in_4bit` and `load_in_8bit` arguments are removed. Use a
-quantization configuration.
+Custom `Cache.update()` overrides must accept the keyword argument in
+`cache.update(key_states, value_states, layer_idx, kwargs=kwargs)`.
+Use `get_max_length()` to query cache capacity. Deprecated methods were removed
+from `cache_utils.py` in 5.20.0.
+
+`cache.crop()` takes a strictly negative offset. To migrate a target length:
 
 ```python
-from transformers import BitsAndBytesConfig
-
-model = AutoModelForCausalLM.from_pretrained(
-    model_id,
-    quantization_config=BitsAndBytesConfig(load_in_4bit=True),
-)
+offset = target_length - cache.get_seq_length()
+if offset < 0:
+    cache.crop(offset)
 ```
 
-### Replace authentication and agent APIs
+A static cache created by `generate()` belongs to that call. Manage an explicit
+cache when later calls need to reuse it. Construct `StaticCache` with keyword
+arguments because its positional argument order changed.
 
-- Replace `use_auth_token=` with `token=`.
-- Use `smolagents`; `transformers.agents` is removed.
-- Treat every custom generation implementation as executable code. Whether it
-  comes from the Hub or a local directory, opt in with
-  `trust_remote_code=True` only after reviewing it.
+## Model, mask, and configuration contracts
 
-### Update tokenizer calls and outputs
+Drop `cache_position` from direct `forward()` and `generate()` calls to affected
+built-in models. Generation retains compatibility for remote-code models that
+still expect it. `generate()` passes full `input_ids` to input preparation.
 
-- Call the tokenizer instead of `encode_plus`.
-- Use `text_target=` instead of `as_target_tokenizer()` or target-mode helpers.
-- Use `word_ids()` instead of `BatchEncoding.words()`.
-- Expect `apply_chat_template()` to return a `BatchEncoding`; read
-  `input_ids` or the required field explicitly.
-- Use `extra_special_tokens` for unnamed additions. Newly saved tokenizers no
-  longer write `special_tokens_map.json` or `added_tokens.json`.
+Migrate mask-helper imports to `transformers.masking_utils`.
+`modeling_attn_mask_utils.py` was removed in 5.24.0 and restored in 5.24.1 for
+remote-code compatibility. When passing a prebuilt eager-attention mask, make it
+broadcastable to attention scores at the actual query and key lengths.
+
+Generative multimodal `forward()` outputs use `MultimodalBaseModelOutputWithPast`,
+`MultimodalCausalLMOutputWithPast`, or their MoE variants in 5.24.0.
+Update type checks; `ModelOutput` dropped `rope_deltas` in 5.23.0.
+Import affected shared modeling components from the modules that define them.
+
+Use keyword arguments for `PreTrainedConfig` and model-specific config
+constructors. Composite configs use the regular constructor; their
+`from_xxx_config()` helpers were removed. Load configs from a local path or Hub
+repository, since direct config-file URLs are unsupported.
+
+For affected composite configs, declare nested defaults in dataclass fields for
+`SubConfigSpec`. Read nested text settings from `config.text_config` and rotary
+settings from `config.rope_parameters`. A config's `num_labels` can be `None`
+when `id2label` is unset.
+
+## Loading and quantization migration
+
+Use `dtype` in place of `torch_dtype`; existing `torch_dtype` calls continue
+during the transition. `from_pretrained()` defaults to `dtype="auto"`, using
+the checkpoint's saved precision. Set `dtype` explicitly for fixed precision.
+
+Pass `load_in_4bit` or `load_in_8bit` through `quantization_config`, rather than
+directly to `from_pretrained()`. For example:
 
 ```python
-chat = tokenizer.apply_chat_template(messages, return_tensors="pt")
-input_ids = chat["input_ids"]
+from_pretrained(checkpoint, quantization_config=BitsAndBytesConfig(load_in_4bit=True))
 ```
 
-### Migrate configuration access
+Quantizing an already quantized model raises an error. The torchao integration
+requires torchao 0.15.0 or later and no longer supports `torchao.autoquant`.
+See the loading reference for format-specific FP8, MXFP4, NVFP4, and GGUF rules.
 
-- Construct configuration dataclasses with keyword arguments only.
-- Read rotary settings from `config.rope_parameters`.
-- Read multimodal values from their subconfigurations, such as
-  `config.text_config.vocab_size`.
-- Use `config.backbone_config` as the source of backbone selection.
-- Do not assume non-generative configs contain `generation_config`.
-- Preserve heterogeneous `per_layer_config` instead of flattening it into one
-  global attention configuration.
+## Tokenizer and processor migration
 
-### Remove legacy model and pipeline hooks
+`AutoTokenizer.from_pretrained()` chooses among `TokenizersBackend`,
+`SentencePieceBackend`, `PythonBackend`, and `MistralCommonBackend` based on files
+and dependencies. Custom Python tokenizers can subclass `PythonBackend`.
+For legacy configs that relied on directory-name inference, set `model_type`
+in `config.json`.
 
-- Head masking, head pruning, and BERT-style relative positional biases are not
-  supported; keep such workloads on 4.x or redesign them.
-- Replace Transformers `torchscript` and `torch.fx` integrations with PyTorch
-  `dynamo` or `export`.
-- Replace imports from removed `image_processing_utils_fast` with
-  `image_processing_utils`.
-- Audit removed or renamed pipeline tasks, especially question answering,
-  visual question answering, and image-to-image.
-- Replace Apex mixed precision and fused operations with native PyTorch.
+Use `tokenizer(...)` instead of deprecated `encode_plus()`. Migrate
+`batch_decode()` to `decode()`; decode generated sequences individually when
+held in a nested Python list. Tokenized `tokenizer.apply_chat_template()` returns
+a `BatchEncoding` by default: read `inputs["input_ids"]` or unpack it into
+`generate()` to include the attention mask.
 
-## Generation and cache essentials
+Replace target-mode helpers with `tokenizer(text_target=targets)`.
+Tokenizer calls no longer accept `pad_to_max_length`. The tokenizer reference
+details removed methods, special-token access, and serialization changes.
 
-### Let generation own cache positions
+Migrate `transformers.image_processing_utils_fast` imports to
+`transformers.image_processing_utils`; full-path imports of model-specific fast
+processors remain supported. Processing defaults move to processor class
+attributes in 5.23.0. Supply one metadata entry per video; the affected video
+processing path rejects `return_metadata=False`.
 
-Custom `prepare_inputs_for_generation` implementations now receive full
-`input_ids`; do not slice them by `cache_position`. Most model `forward` methods
-also no longer accept `cache_position` because `generate` manages it.
+## Attention, kernels, and removed integrations
 
-Cache objects are first-class and per-layer. Use native dynamic,
-sliding-window, hybrid, Mamba, and paged cache types instead of legacy tuples or
-model-specific workarounds. Crop caches with a negative relative offset:
+Installing `kernels` does not activate supported kernels automatically. Load
+compatible models with `use_kernels=True`. `use_mamba_kernels` is deprecated
+and has no effect in 5.18.0. Kernel integration requires `kernels>=0.17.2` in
+5.20.0; `use_fallback=KernelizeFallback.ALL` uses the original implementation
+when a kernel fails to load.
+
+An incompatible attention backend raises on `output_attentions=True`.
+Select `attn_implementation="eager"` when the backend cannot return weights;
+automatic fallback to eager attention was removed. On supported models,
+`set_attn_implementation()` switches the backend after loading.
+
+DoLa and contrastive search load through `custom_generate`, using
+`transformers-community/dola` or `transformers-community/contrastive-search`.
+Built-in group beam search and constrained beam search were removed.
+For repository-hosted generation, set `trust_remote_code=True` to authorize
+running the repository's code. Custom implementations no longer receive
+`custom_generate` or `trust_remote_code`.
+
+`transformers.agents` was removed; migrate agent code to `smolagents`.
+TensorFlow and JAX backends are deprecated. IPEX, CCL, and Apex integrations
+were removed. Migrate Apex mixed precision and fused operations to native
+PyTorch equivalents. TorchScript and `torch.fx` support were dropped in favor
+of Dynamo and `torch.export`.
+
+## Distributed training and loss behavior
+
+Tensor-parallel inference and training use DTensor; the legacy `tp_plan`
+argument to `from_pretrained()` enters deprecation. In 5.23.0, migrate
+`ep_router` plans to `ep_dispatch_experts`. `ep_implementation` offers all-reduce
+for inference and all-to-all for training, with `deepgemm_megamoe` for compatible
+experts. In 5.24.1, `tp_plan={}` supports expert parallelism on its own.
+
+Use `dp_replicate_size` on `DistributedConfig` for the replication dimension of
+hybrid sharded data parallelism, which can combine with expert parallelism.
+Combined FSDP and tensor-parallel model and optimizer checkpoints can move
+between parallel configurations. Distributed checkpointing requires PyTorch 2.8
+or newer; 5.20.1 restores model loading on PyTorch 2.6 and 2.7.
+
+`TrainingArguments.average_tokens_across_devices` defaults to `True`; set it to
+`False` for per-device normalization. Trainer scales partial accumulation
+windows by their actual size. Use `Trainer.loss_is_scaled_for_ga` to declare
+whether custom `compute_loss()` already scales loss for gradient accumulation.
+
+## Continuous batching and serving
+
+In 5.19.0, continuous batching uses `sdpa` or `flash_attention_2` directly.
+Their `paged|` aliases are deprecated; eager attention still uses `paged|eager`.
 
 ```python
-cache.crop(-tokens_to_remove)
+from transformers import AutoModelForCausalLM
+
+model = AutoModelForCausalLM.from_pretrained(checkpoint, attn_implementation="sdpa")
+outputs = model.generate_batch(inputs=token_id_batches)
 ```
 
-### Supply token IDs when penalties need them
+Pass one token-ID list per request. Results map request IDs to objects with
+`generated_tokens`. Continuous batching supports per-request sampling, CPU
+offloading, tensor parallelism, and mixed attention-type caches. It can run
+inside `torch.inference_mode()` in 5.24.0. Configuring it on `GenerationConfig`
+is deprecated, and its OpenTelemetry integration was removed.
 
-Repetition penalties require `input_ids`, even when a generation path otherwise
-starts from embeddings. Gemma 4 generation additionally supports
-`inputs_embeds` and `per_layer_inputs`.
+`transformers serve` supports text and vision-language inference, with audio and
+video inputs for compatible checkpoints. Its routes include `/v1/chat/completions`,
+`/v1/responses`, `/v1/audio/transcriptions`, `/v1/models`, and legacy
+`POST /v1/completions`, whose prompt belongs in `prompt`.
+Requests naming a different model from a pinned server receive HTTP 400.
+Use `--compile` and `--model-timeout` for the corresponding serving options.
 
-### Select attention explicitly when reproducibility matters
+## Pipelines, tools, and assisted generation
 
-Unsupported attention/output combinations fail instead of silently falling
-back. T5-family models can dispatch to SDPA and registered backends; set
-`attn_implementation="eager"` when the eager path is required. Hub kernel
-references may include a revision suffix.
+`model.generation_config` takes precedence over pipeline defaults.
+`pipeline()` forwards `code_revision` to every loader it invokes.
+The any-to-any pipeline accepts media-only inputs; multimodal pipelines accept
+string assistant prefills and return input messages in `input_text` for chat
+tensor returns. Image, video, and audio classification honor `problem_type`.
 
-```python
-model.set_attn_implementation("kernels-community/flash-attn3@main")
-```
+Serving supports `response_template`; the old `response_schema` is deprecated.
+Tool arguments are typed according to the called tool's JSON Schema.
+`get_json_schema()` supports methods, container annotations, and `Enum`, and
+raises on unsupported custom classes. The experimental
+`pipeline("decision", model=checkpoint)` or model `decide()` scores single-token
+labels at the final prompt token.
 
-Linear-attention and convolution-only families use native fallbacks unless
-loaded with `use_kernels=True`.
+Assisted generation supports different target and assistant tokenizers for
+sampling and greedy decoding. In 5.24.0, assistant models can use
+`cache_implementation="static"`, and generation can pair static caches with
+flex attention. Consult the generation reference for model-specific restrictions,
+shared-cache assistants, MTP, and sliding-window rollback.
 
-## Loading and quantization essentials
+## Export and task-specific guidance
 
-### Treat checkpoint conversion as declarative
+In 5.23.0, `export()` returns an `ExportedModel` preserving the original model's
+call keywords and output class; its ONNX program is an `onnx_ir.Model`.
+Use `save_pretrained()` instead of old ONNX/OpenVINO `output_path` settings,
+`push_to_hub()` to publish, and `register_backend()` for a custom backend.
+`export_for_generation()` captures separate `prefill` and `decode` programs for
+causal language models and additional components for multimodal models.
 
-Use `WeightConverter` operations for reversible key mapping, tensor reshape,
-merge, split, quantization, and parallelism conversion. Conversion applies
-recursively to nested model structures.
+Loading pickled `.pt2` exports requires `trust_remote_code=True` because
+unpickling can execute code. ONNX, OpenVINO, and ExecuTorch exports load without
+that flag. See the runtime reference for export quantization and runtime fusions.
 
-### Validate device and quantizer combinations
-
-- GGUF cannot be disk-offloaded.
-- Quantized tensor parallelism is method-dependent.
-- Do not quantize a model that is already quantized.
-- MXFP4 can dequantize on CPU when the device map includes CPU.
-- Torchao requires a recent compatible release; validate serialization paths
-  for NVFP4 and custom parameter names.
-- FP-Quant acceleration is hardware- and library-dependent; pseudoquant is an
-  emulation path, not accelerated quantization.
-
-## Training and distributed essentials
-
-- `TrainingArguments.average_tokens_across_devices` is enabled by default.
-- The final partial gradient-accumulation window now receives correct loss
-  scaling; expect changed results for uneven batch counts.
-- Review tensor-parallel conversion mappings after corrected decoder all-reduce
-  handling.
-- Treat expert-parallel and FSDP upgrades as numerically significant because
-  fixes address silent wrong results, NaNs, and non-primary-rank weight damage.
-- Use `ddp_static_graph` only when the graph is actually static.
-- Prefer the native FSDP2 migration path for new distributed work.
-- Compilation defaults to `fullgraph=False`; continuous batching has its own
-  configurable compile level.
-
-## Multimodal and preprocessing essentials
-
-- Standardize embedding arguments on plural `inputs_embeds`.
-- Use full text embeddings, not pooled outputs, for SAM3-family `text_embeds`.
-- Preserve model-specific preprocessing: Gemma 4 has fixed patch budgets,
-  divisible-by-48 dimensions, and internal `[-1, 1]` scaling, so do not apply
-  ordinary ImageNet normalization.
-- Expect CUDA Lanczos requests to fall back to bicubic; CPU and accelerator
-  preprocessing can differ.
-- Use the shared 3D position-ID interface for affected vision-language models.
-- Keep heterogeneous image, video, and audio chat inputs in processor-supported
-  message structures rather than private helper calls.
-
-## Serving and batching essentials
-
-`transformers serve` is a local experimentation and private-use server with
-OpenAI-compatible model, chat, response, transcription, and completion APIs.
-Its pinned model is authoritative; mismatched request model names receive HTTP
-400. The models response reports `owned_by` as a string.
-
-Continuous batching supports paged attention, sliding windows, CPU offload,
-tensor parallelism, request ordering, per-request sampling, and request-count
-limits. Validate long-context memory estimates and do not depend on the removed
-continuous-batching OpenTelemetry integration.
-
-## Upgrade validation
-
-After changing versions, exercise all applicable paths:
-
-- load/save round trips, tied weights, sharding, GGUF and quantized checkpoints;
-- tokenizer serialization, special tokens, chat templates, and target encoding;
-- cached and uncached generation, long sliding-window prompts, speculative
-  rollback, repetition penalties, stop strings, and selected attention backend;
-- CPU/CUDA image preprocessing plus batched image, video, and audio inputs;
-- the final partial accumulation window and every distributed rank;
-- serving schemas, model-name rejection, tool-call parsing, timeouts, and batch
-  request ordering;
-- numerical regression fixtures for model-specific attention, RoPE, cache,
-  resizing, and interpolation corrections.
+Use the model/task reference for checkpoint-specific input limits, output modes,
+OCR prompts, retrieval scoring, audio rates, and architecture availability.
+The processor reference preserves image budgets, audio sampling controls,
+video frame handling, and supported multimodal message forms.

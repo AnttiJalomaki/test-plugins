@@ -1,126 +1,144 @@
 # Architecture-Specific Platforms
 
-## NVIDIA and x86-64
+## POWER installation and administration
 
-Leap 15.6 disables `nouveau` by default for Turing and Ampere GPUs. The openGPU
-path installs the signed G06 module and GSP firmware, then enables unsupported
-GPU support:
+### POWER installer memory
 
-```sh
-zypper install nvidia-open-driver-G06-signed-kmp-default kernel-firmware-nvidia-gsp-G06
-```
+SLES 15 SP6 (`sles-15-sp6-release-notes-current`).
 
-```conf
-options nvidia NVreg_OpenRmEnableUnsupportedGpus=1
-```
+Allocate at least 2 GB of RAM for a POWER installation on SP6 or SP7, up from 1 GB. Below that threshold, the installer can panic or report `Initramfs unpacking failed: write error`.
 
-To use `nouveau`, do not install that package and boot with
-`nouveau.force_probe=1`. (leap-15.6)
+### POWER crash-kernel CPU limits
 
-Leap 16 automatically installs the open kernel driver, NVIDIA repository, and
-user-space acceleration for supported GPUs. If installation graphics fail,
-boot with `rd.driver.blacklist=nouveau` for nouveau-specific failures or
-`nomodeset` for general failures.
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
 
-Leap 16 requires x86-64-v2. Legacy BIOS still works, but TPM-backed disk
-encryption requires UEFI and legacy BIOS support is planned for removal.
+Use `nr_cpus=` in custom kdump kernel arguments on POWER. The SP6 kdump package already uses it in place of `maxcpus=`.
 
-## IBM Z
+### POWER Fibre Channel adapter changes
 
-Leap 16 requires z14, while SLES 16 supports z15 or newer; SLES may run on z14
-but that is unsupported. Leap enables z17 and LinuxONE 5, MSA 10 XTS, MSA 11
-HMAC, and MSA 12 SHA-3. `openssl-ibmpkcs11` becomes `openssl-pkcs11`, and
-`cpacinfo` reports CPACF capabilities. (leap-16.0-guide)
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
 
-For Leap IBM Z installation, `parmfile` must point to a loop-mounted ISO and,
-after the `linuxrc`-to-`dracut` transition, describe networking and disks:
+Shut down the logical partition before adding or removing Emulex Fibre Channel adapters on POWER9 or Power10. A failed DLPAR removal can cause a crash on a subsequent add.
 
-```conf
-root=live:ftp://$SERVER_URL/install/agama-online.iso
-agama.install_url=ftp://$SERVER_URL/install/agama
-```
+### POWER installer vTPM workaround
 
-SLES 15 SP6 secure IPL requires LinuxONE III or newer for NVMe; LinuxONE III,
-z15, or newer for FC-attached SCSI; and z16, LinuxONE 4, or newer for ECKD DASD
-with CDL. Older systems can IPL only in non-secure mode.
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
 
-The `netiucv` and `lcs` drivers are deprecated for SLES 16 removal. SLES 16
-sets `SECURE_BOOT=yes` in `/etc/sysconfig/bootloader` after installation, but
-Secure Boot is unsupported with ECKD DASD on LinuxONE III.
+If GRUB runs out of memory loading the installer ramdisk on a secure-boot LPAR with vTPM, disable vTPM during installation.
 
-SLES 16's `openssl-pkcs11` provider is fork-safe, and openCryptoki's CCA token
-is available on x86-64 and ppc64le as well as IBM Z. Kernel `pkey` can derive
-AES-XTS and HMAC keys from clear keys, create Secure Execution retrievable-key
-identifier keys, and use EP11 API ordinal 6 in secure guests.
+### POWER HMC terminal login
 
-Secure Execution management adds host-key-hash discovery, host-specific
-`genprotimg` validation, encrypted and unencrypted inspection with `pvimg info`,
-retrievable-secret passthrough, and unencrypted images for generic-image
-workflows. It also adds `virsh hypervisor-cpu-models` and full multi-target boot
-ordering.
+SLES 16.0 (`sles-16-release-notes`).
 
-For SLES 16 online IBM Z installation, `root=` must name an ISO and
-`agama.install_url` must be absent. On z/VM, explicitly describe network and
-disks, for example:
+If login through the HMC virtual terminal times out on a POWER LPAR with GNOME, add `plymouth.enable=0` to the kernel command line.
+
+## s390x installation and operations
+
+### Agama installation on s390x
+
+Leap 16.0 (`leap-16.0-guide`).
+
+Set the installer ISO and install URL in the `parmfile`. On z/VM, the switch to dracut also requires defining networking and disks in the `parmfile`, using options such as `ip=` and `rd.zdev=`.
 
 ```text
-root=live:http://$SERVER_URL/install/online.iso
-ip=$IP_ADDRESS::$IP_GATEWAY:24:SLES16-system:enc800:none
-rd.zdev=qeth,0.0.0800:0.0.0801:0.0.0802,layer2=1,portno=0
-cio_ignore=all,!condev,!0.0.0160 nameserver=$NAMESERVER_IP
-rd.zdev=dasd,0.0.0160
+root=live:ftp://install.example.org/install/agama-online.iso
+agama.install_url=ftp://install.example.org/install/agama
 ```
 
-`snIPL` is deprecated because HMC supplies most of its features; use `zhmccli`
-against the HMC Web Services API for command-line automation.
+### Selecting an s390x installation disk
 
-## POWER
+SLES 16.0 (`sles-16-release-notes`).
 
-Leap 16 requires POWER10; POWER9 may work but is unsupported. With PowerVM
-firmware 1060.10, a dedicated-core, KVM-enabled LPAR can host KVM guests managed
-with tools such as `virsh`. If GNOME login through an HMC virtual terminal times
-out, boot with `plymouth.enable=0`.
+In Agama, open **Storage → Install new system on → storage techs** and select DASD or zFCP. Select the disk and choose **Perform an action → Activate**, then refresh the Storage view if the disk is still missing.
 
-On SLES 15 SP6 POWER9/Power10, DLPAR removal of an Emulex FC adapter can leave it
-attached; adding it later can cause EEH errors, oops, and crash. Shut down the
-LPAR before changing it. If GRUB runs out of memory loading the large installer
-ramdisk with Secure Boot and vTPM, disable vTPM for installation.
+### s390x secure IPL hardware minimums
 
-SLES 16 documents 8192 logical CPUs on POWER. User-space addressing defaults to
-128 TiB, while applications may explicitly map up to 4 PiB.
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
 
-## Arm64
+For secure boot, NVMe requires LinuxONE III or newer, Fibre Channel SCSI requires z15 or LinuxONE III or newer, and ECKD DASD with CDL requires z16 or LinuxONE 4 or newer. Older systems can IPL those devices in non-secure mode only.
 
-Leap 16 requires Armv8.0-A. Supported SoC families include Ampere, AWS Graviton,
-Broadcom, Fujitsu, Huawei, Marvell, NVIDIA, NXP, Rockchip, Socionext, and Xilinx,
-but board-level external chips can need extra drivers. Systems must meet SBBR or
-EBBR with UEFI plus ACPI or a Flat Device Tree; when both exist the kernel picks
-the tree unless booted with `acpi=force`.
+### Secure Boot default on s390x
 
-SLES 15 SP6 glibc enables Armv8.5 Memory Tagging. Its kernel changes IOMMU from
-passthrough to translated mode; restore passthrough with `iommu.passthrough=1`.
+SLES 16.0 (`sles-16-release-notes`).
 
-`kernel-64kb` is supported on selected systems such as NVIDIA Grace, but KVM
-with it is a technology preview. Use the default kernel for supported
-virtualization.
+Installation sets `SECURE_BOOT=yes` in `/etc/sysconfig/bootloader` on s390x.
 
-GH200 integrated graphics require `nvidia-open-driver-G06-signed-kmp-default`
-and `kernel-firmware-nvidia-gspx-G06` 545.29.02 or later; discrete H100 is
-unaffected. SLES has no graphics drivers for Jetson, IGX, or DRIVE. NXP
-LS1028A/LS1018A has no DisplayPort because its HDP-TX PHY lacks a driver, and
-its `etnaviv` GPU is a technology preview.
+### Boot logging on s390x
 
-SLES 15 SP7 technology previews include SLES on BlueField-2 DPU (distinct from
-SmartNIC use; `rshim` is in Package Hub), `lima`/`Mesa-dri` on Mali Utgard with
-a matching Device Tree, and Raspberry Pi `u-boot-rpiarm64` Btrfs commands `ls`,
-`load`, and `btrsubvol`.
+SLES 16.0 (`sles-16-release-notes`).
 
-## Preview and support boundaries
+SLES 16.0 uses `blog` in place of `plymouth` on s390x.
 
-SLES 15 SP6 previews the AMD Navi32 “Wheat Nas” GPU driver without matching
-firmware, Intel IAA crypto compression, and a disabled-by-default Confidential
-Computing Module containing unsupported host, secure-VM, and attestation tools.
+### Deprecated s390x network drivers
 
-Leap 16 previews the no-permission-by-default `mcphost` agent and `lklfuse`.
-`lklfuse` lacks Btrfs because it handles only one device per mount and cannot
-support Btrfs multi-device filesystems.
+SLES 15 SP7 (`sles-15-sp7-release-notes`).
+
+SP7 deprecates `netiucv` and `lcs` ahead of their removal in SLES 16. Audit host network definitions for either driver before a major-version upgrade.
+
+### snIPL deprecation
+
+SLES 16.0 (`sles-16-release-notes`).
+
+The snIPL package is deprecated. Use `zhmccli` to interact with the HMC Web Services API.
+
+## Arm firmware, kernels, and hardware
+
+### Arm IOMMU and timer defaults
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`); SLES 15 SP7 (`sles-15-sp7-release-notes`).
+
+The SLES 15 SP6 and SP7 release notes conflict about the Arm transition boundary. The SP6 notes say SP5 and earlier used passthrough IOMMU mode and `CONFIG_HZ=100`, and that SP6 changed to translated mode and 250 Hz. The SP7 notes instead say SP6 and earlier used passthrough and 100 Hz, and that SP7 changed to translated mode and 250 Hz. Do not assume the SP6 default from these conflicting descriptions; check the configuration and effective behavior of the installed kernel. Both documents specify `iommu.passthrough=1` to request the previous passthrough behavior. [SP6 Arm notes](https://www.suse.com/releasenotes/x86_64/SUSE-SLES/15-SP6/index.html#jsc-PED-7009) · [SP7 Arm notes](https://www.suse.com/releasenotes/x86_64/SUSE-SLES/15-SP7/index.html#jsc-PED-7009)
+
+The timer values are compile-time settings. x86-64 uses 250 Hz, while POWER and s390x use 100 Hz.
+
+### Arm memory tagging
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+The Arm build of glibc 2.38 enables support for the Armv8.5 Memory Tagging Extension, complementing the kernel support in previous service packs.
+
+### Arm 64 KiB kernel for deployments
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+`kernel-64kb` is supported on select Arm platforms and can use existing 4 KiB-block Btrfs filesystems, but KVM on this kernel remains a preview, so use the `default` flavor for supported KVM. After switching page sizes, reinitialize swap, which discards its saved contents.
+
+```sh
+swapon --fixpgsz /dev/sdc1
+```
+
+### Arm firmware selection
+
+SLES 15 SP6 (`sles-15-sp6-release-notes-current`).
+
+On Arm systems whose UEFI firmware supplies both ACPI and a Device Tree, the kernel selects the Device Tree by default. Set `acpi=force` on the kernel command line to select ACPI.
+
+### Arm graphics limits
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+GH200 needs maintenance builds of `nvidia-open-driver-G06-signed-kmp-default` and `kernel-firmware-nvidia-gspx-G06` at 545.29.02 or newer, and the shipped kernel lacks integrated graphics drivers for Jetson, IGX, and DRIVE. LS1028A and LS1018A lack the DisplayPort PHY driver, so use firmware-provided `efifb` graphics where available.
+
+### Arm GPU driver requirements
+
+SLES 15 SP6 (`sles-15-sp6-release-notes-current`).
+
+The preview `etnaviv` and `lima` kernel drivers use companion libraries in `Mesa-dri` for Vivante and Mali Utgard GPUs, respectively. The bootloader must pass a Device Tree that describes the GPU for the driver to load.
+
+### BlueField-2 deployment modes
+
+SLES 15 SP6 (`sles-15-sp6-release-notes-current`).
+
+Running SP6 directly on a BlueField-2 DPU is a technology preview. When using the DPU as a PCIe SmartNIC in an SP6 host, check the host's ConnectX driver support and get `rshim` from Package Hub.
+
+### Raspberry Pi 4 USB network installer
+
+Leap 15.6 (`leap-15.6`).
+
+If the network install image hangs when booted from USB on a Raspberry Pi 4, add `console=tty` to the kernel boot parameters.
+
+### Btrfs in Raspberry Pi U-Boot
+
+SLES 15 SP6 (`sles-15-sp6-release-notes-current`).
+
+The `u-boot-rpiarm64` package includes a preview Btrfs driver. On supported boot media, use `ls` and `load` to access files and `btrsubvol` to list subvolumes.

@@ -1,72 +1,87 @@
 # Server, InnoDB, and Resource Sizing
 
-Use this reference when sizing a server, setting container limits, tuning
-InnoDB background work, or configuring Thread Pool.
+## Sizing from memory and CPU limits
 
-## Container and host resource detection
+### Container-aware sizing
 
-### Include cpuset limits in CPU sizing
+Attribution: `9.2-9.3`.
 
-The server observes limits from the cpuset cgroup controller and computes its
-available logical CPU count from the assigned CPU set.
+In 9.3, container CPU limits drive defaults for `innodb_buffer_pool_instances`, `innodb_page_cleaners`, `innodb_purge_threads`, `innodb_read_io_threads`, `innodb_parallel_read_threads`, and `innodb_log_writer_threads`, while the memory limit drives `temptable_max_ram`. With `--innodb-dedicated-server`, CPU limits also size `innodb_redo_log_capacity` and memory limits size `innodb_buffer_pool_size`.
 
-### Recheck container-derived InnoDB defaults
+### Server sizing controls
 
-InnoDB uses container CPU limits to derive defaults for:
+Attribution: `9.4-9.6`.
 
-- buffer-pool instances
-- page cleaners
-- purge, read, parallel-read, and log-writer threads
-- dedicated-server redo capacity
+In 9.4, `server_memory` caps the physical memory figure used to calculate configuration defaults, and `back_log` defaults to `10000`. In 9.6, the startup option `--container-aware=OFF` disables detection and use of container CPU and memory limits.
 
-It uses the container memory limit to derive `temptable_max_ram` and, with
-`--innodb-dedicated-server`, `innodb_buffer_pool_size`.
+### CPU sizing under cpuset
 
-### Use server_memory as an input, not a cap
+Attribution: `9.7.0`.
 
-`back_log` defaults to `10000`. `server_memory` caps the physical memory value
-used when deriving automatic configuration; it is not a hard process-memory
-limit. The error log always reports the accessible logical CPU and physical
-memory totals. Use explicit settings where tuned behavior must not drift with
-host or cgroup changes.
+The server now accounts for cpuset cgroup restrictions when calculating the number of logical CPUs available for auto-sizing.
 
-## InnoDB background work
+## Buffering, log writers, and worker threads
 
-### Recheck change-buffer defaults
+### InnoDB change-buffer defaults
 
-`innodb_change_buffer_max_size` defaults to `5`, and
-`innodb_change_buffering` defaults to `ALL` for secondary-index changes.
+Attribution: `9.4-9.6`.
 
-### Apply the conditional log-writer default
+`innodb_change_buffer_max_size` defaults to `5` percent of the buffer pool in 9.4, and `innodb_change_buffering` defaults to `ALL` in 9.5.
 
-When binary logging is off, `innodb_log_writer_threads` defaults off at four or
-fewer logical CPUs and on above four. When binary logging is on, the threshold
-is 32 logical CPUs. An explicit configured value is unchanged.
+### InnoDB log-writer default
 
-### Use the richer redo diagnostics
+Attribution: `9.4-9.6`.
 
-Redo warnings and `MONITOR` output report current LSN, total log capacity, and
-used capacity. `ER_IB_WRN_REDO_DISABLED_INFO` and
-`ER_IB_MSG_LOG_WRITER_WAIT_ON_NEW_LOG_FILE_INFO` replace their less-informative
-predecessors.
+In 9.5, when `innodb_log_writer_threads` is unset, it turns on above 32 logical CPUs with binary logging enabled or above 4 with binary logging disabled.
 
-## Thread Pool sizing
+### Hardware-derived Thread Pool defaults
 
-### Let hardware-aware defaults inform the baseline
+Attribution: `9.4-9.6`.
 
-Thread Pool can derive and validate defaults from available VCPUs for:
+In 9.5, the Thread Pool uses available vCPUs to configure `thread_pool_size`, `thread_pool_max_transactions_limit`, `thread_pool_query_threads_per_group`, `thread_pool_algorithm`, and `thread_pool_max_unused_threads`. It validates settings and logs a warning when it corrects a value.
 
-- `thread_pool_size`
-- transaction limits
-- query threads per group
-- the scheduling algorithm
-- unused-thread limits
+### Thread Pool unused-thread default
 
-Invalid values are corrected with warnings; inspect the effective settings and
-warnings instead of assuming the configured value survived unchanged.
+Attribution: `9.7.2`.
 
-### Decide whether to preserve the old unused-thread limit
+The default for `thread_pool_max_unused_threads` increases from `2` to `32`.
 
-In `9.7.2`, `thread_pool_max_unused_threads` defaults to `32`, up from `2`.
-Set it explicitly if the deployment must retain the previous idle-thread
-limit.
+## Table changes and indexing
+
+### Empty-table column changes
+
+Attribution: `9.2-9.3`.
+
+In 9.2, InnoDB defaults to `INPLACE` for `ALTER TABLE` with `ADD COLUMN` or `DROP COLUMN` on an empty table. These default operations no longer increment the row version.
+
+### Dropping a column on a table with virtual columns
+
+Attribution: `9.7.0`.
+
+`ALTER TABLE ... DROP COLUMN ... LOCK=NONE` now works on tables with virtual columns.
+
+### InnoDB DDL row-size checks
+
+Attribution: `2026-10-mysql-release-notes`.
+
+Most `CREATE TABLE` and `ALTER TABLE` operations use legacy row-size validation again. `ALTER TABLE ... ALGORITHM=INSTANT` uses the stricter calculation for large default values.
+
+### MeCab full-text indexing warnings
+
+Attribution: `2026-10-mysql-release-notes`.
+
+Deferred MeCab tokenization failures now produce client warnings on `INSERT` and `UPDATE`, including in autocommit. The row can still commit with missing or partial FULLTEXT index entries.
+
+## Redo-log and purge diagnostics
+
+### InnoDB redo-log diagnostics
+
+Attribution: `9.4-9.6`.
+
+In 9.6, update log collectors to match `ER_IB_WRN_REDO_DISABLED_INFO` (with the current LSN) and `ER_IB_MSG_LOG_WRITER_WAIT_ON_NEW_LOG_FILE_INFO` (with capacity and use) in place of the earlier codes without `_INFO`. InnoDB monitor output also reports redo-log capacity.
+
+### InnoDB purge-lag warnings
+
+Attribution: `2026-10-mysql-release-notes`.
+
+The error log warns when the history-list length crosses `innodb_max_purge_lag` and when purge lag begins delaying DML.

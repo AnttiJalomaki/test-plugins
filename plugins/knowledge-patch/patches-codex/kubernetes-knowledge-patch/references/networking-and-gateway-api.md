@@ -1,230 +1,385 @@
 # Networking, Services, and Gateway API
 
-## Services and EndpointSlices
+## Service discovery, EndpointSlices, and external routing
 
-### The Endpoints API is deprecated (1.33-guide)
+### Endpoints deprecation and EndpointSlice backend resolution
 
-Reads and writes of core v1 Endpoints warn. Consumers must list all
-`discovery.k8s.io/v1` EndpointSlices labeled for the Service; names have no
-one-to-one mapping. Slices split by address family, port set, and above 100
-endpoints. Producers set `addressType`, use one address per endpoint, and express
-readiness through endpoint conditions.
+*Attribution: 1.33-guide.*
 
-```console
-kubectl get endpointslice -l kubernetes.io/service-name=myservice
-```
+Reads and writes of `v1` Endpoints now warn. Discover all `discovery.k8s.io/v1` EndpointSlices for a Service with `kubectl get endpointslice -l kubernetes.io/service-name=myservice`, and when generating slices, group endpoints by address family and port set and represent unready endpoints with `endpoints[].conditions.ready: false`.
 
-### Service topology preferences move to `trafficDistribution` (1.33.0)
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-001.*
 
-EndpointSlice hints and `trafficDistribution: PreferClose` are stable;
-`service.kubernetes.io/topology-mode` is deprecated. With the applicable
-feature, use `PreferSameNode`; `PreferSameZone` aliases `PreferClose`.
+For an aggregated API whose Service backends are configured by hand, create EndpointSlices for that Service. Kube-apiserver now resolves its backend from EndpointSlices.
 
-### `PreferClose` is deprecated (1.34-guide)
+*Attribution: 2026-08-kubernetes-release-notes-2.*
 
-Use `PreferSameZone` or `PreferSameNode`; both are beta and default-on.
+The Service `proxy` subresource now resolves backends through EndpointSlices. If you manage Endpoints manually and have disabled EndpointSlice mirroring, provide EndpointSlices for those Services to keep proxy requests working.
 
-### Service CIDRs are managed through a stable API (1.33.0)
+### Service externalIPs deprecation
 
-`ServiceCIDR` objects represent additional Service ranges. Enforce single,
-restricted, or non-overlapping ranges separately, for example with a
-ValidatingAdmissionPolicy.
+*Attribution: 1.36.*
 
-### Built-in IP fields can use strict parsing (1.33.0)
+`Service.spec.externalIPs` emits deprecation warnings starting in v1.36, with removal planned for v1.43. Migrate to a LoadBalancer or NodePort Service or use Gateway API for external routing.
 
-`StrictIPCIDRValidation` rejects IPv4 leading zeroes and mapped IPv6 such as
-`::ffff:192.168.0.1`; with the gate off, the API server warns. This does not
-cover CRDs, component config, or flags.
+### Topology hints and traffic distribution preferences
 
-### Controllers canonicalize IP and CIDR fields (1.36-guide)
+*Attribution: kubernetes-1.33.0-changelog-1.33-part-001.*
 
-With strict validation beta, controllers canonicalize written IP values and
-warn about malformed values already stored.
+EndpointSlice `hints` are stable and `service.kubernetes.io/topology-mode` is deprecated but still honored. For new Service configurations, use `spec.trafficDistribution: PreferClose` on v1.33.
 
-### Network API validation changes in both directions (1.36.0)
+*Attribution: 1.34-guide.*
 
-Default-on strict validation rejects ambiguous CIDRs such as
-`192.168.0.5/24`; use the network address or `/32`. Default-on beta
-`RelaxedServiceNameValidation` uses DNS-label rules and permits Service names
-beginning with a digit.
+`PreferSameTrafficDistribution` is enabled by default. Replace deprecated `spec.trafficDistribution: PreferClose` with its alias `PreferSameZone`, or use `PreferSameNode` to prefer node-local endpoints with fallback to remote endpoints.
 
-### Service `externalIPs` is deprecated (1.36-guide)
+### Service names can start with a digit
 
-`Service.spec.externalIPs` warns from 1.36 and is planned for removal in 1.43.
-Choose LoadBalancer, NodePort, or Gateway API exposure instead.
+*Attribution: 1.36.0.*
 
-## Proxies and Windows networking
+The beta `RelaxedServiceNameValidation` gate is on by default, so a DNS-label Service name such as `3scale-proxy` is now accepted.
 
-### Kube-proxy nftables mode is stable (1.33.0)
+### Additional Service CIDRs
 
-The GA nftables proxier is not default. Select `--proxy-mode=nftables` or
-`mode: nftables`. Its kernel-version check is skipped only when
-`KUBE_PROXY_NFTABLES_SKIP_KERNEL_VERSION_CHECK` is non-empty.
+*Attribution: kubernetes-1.33.0-changelog-1.33-part-001.*
 
-### Node kube-proxy version status is removed (1.33-guide)
+With the stable multi-CIDR allocator, administrators can add Service ranges using `ServiceCIDR` objects. Use a `ValidatingAdmissionPolicy` if the cluster needs to limit these objects to approved ranges or retain a single range.
 
-The inaccurate `.status.nodeInfo.kubeProxyVersion` field no longer exists.
+### ServiceCIDR status requires the status subresource
 
-### kube-proxy IPVS mode is deprecated (1.35-guide)
+*Attribution: changelog-1.36-part-001.*
 
-IPVS still works but warns at startup; migrate Linux nodes to nftables.
+Send status updates to the `servicecidrs/status` subresource. The main resource discards incoming status changes by default. Set `ServiceCIDRStatusFieldWiping=false` on kube-apiserver to temporarily restore the old behavior.
 
-### Windows Pods no longer support `hostNetwork` (1.33-guide)
+### Service IP allocator dual-write defaults
 
-The alpha Windows implementation is removed. Windows HostProcess containers
-remain the option for host networking plus host-level access.
+> **Prerelease (`kubernetes-1.33.0-changelog-1.33-part-002`):** This guidance may change before stable release.
 
-### Windows nodes gain lifecycle and networking graduations (1.34-guide)
+*Attribution: kubernetes-1.33.0-changelog-1.33-part-002.*
 
-Windows graceful shutdown is beta and default-on, honoring hooks and grace
-periods after a pre-shutdown notification. Windows kube-proxy DSR and overlay
-networking are stable.
+The beta `DisableAllocatorDualWrite` gate defaults to `false`. Set `DisableAllocatorDualWrite=true` to opt out of writing to both allocation stores.
 
-## Gateway API routing and policy
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-001.*
 
-### Request mirroring can select a percentage (gateway-api-updates)
+The multi-CIDR Service allocator is locked on. `DisableAllocatorDualWrite` now defaults to `true`, so the allocator stops writing to both allocation stores by default.
 
-Gateway API v1.3 Standard `RequestMirror` supports integer `percent` or a
-`fraction`, rather than mirroring every request.
+### Node eligibility for external load balancers
 
-```yaml
-filters:
-- type: RequestMirror
-  requestMirror:
-    backendRef: {name: foo-v2, port: 8080}
-    fraction: {numerator: 5, denominator: 1000}
-```
+> **Prerelease (`kubernetes-1.34.0-changelog-1.34-part-002`):** This guidance may change before stable release.
 
-### BackendTLSPolicy standardizes upstream TLS (gateway-api-updates)
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-002.*
 
-The v1.4 Standard `BackendTLSPolicy` controls Gateway-to-backend TLS. `hostname`
-drives SNI and, without `subjectAltNames`, identity verification. Trust comes
-from at most eight `caCertificateRefs` bundles or
-`wellKnownCACertificates: System`. If SANs are supplied, the hostname must also
-be among them to remain an authenticated identity.
+The cloud-provider integration honors `node.kubernetes.io/exclude-from-external-load-balancers: "false"` as an explicit indication that a node is eligible for external load balancers.
 
-### GatewayClass status advertises supported features (gateway-api-updates)
+### Kube-proxy picks up the cached Node zone
 
-`GatewayClass.status.supportedFeatures` declares capabilities for tooling and
-conformance selection. Populate it before, or atomically with, accepting the
-class.
+*Attribution: 2026-11-kubernetes-release-notes.*
 
-### Route rules can be named and targeted (gateway-api-updates)
+Topology-aware routing now uses the configured Node zone when an already-running informer replays its cached Node, without a kube-proxy restart.
 
-All route rule types have an optional validated `name`, enabling rule-specific
-status, observability, tooling, and policy attachment through
-`targetRefs[].sectionName`. Implementations do not default it and may make it
-immutable.
+## Kube-proxy backends and connection tracking
 
-### Routes can bind to default Gateways (gateway-api-updates)
+### Kube-proxy mode and nftables defaults
 
-Experimental Routes set `spec.useDefaultGateways: All`; operators opt Gateways
-in with `spec.defaultScope: All`. Bindings appear only in `status.parents`, not
-`parentRefs`, and each Route binds to every matching default Gateway.
+*Attribution: 1.35-guide.*
 
-### Client-certificate policy is scoped to a Gateway port (gateway-api-updates)
+Kube-proxy v1.35 warns at startup when configured for `ipvs`. The recommended replacement on Linux is `nftables` mode.
 
-Gateway v1.4 uses `Gateway.spec.tls.default` across HTTPS listeners and
-`Gateway.spec.tls.perPort` overrides. Do not scope validation by hostname:
-connection coalescing can reuse a connection without another certificate check.
+*Attribution: 2026-08-kubernetes-release-notes-1.*
 
-### GRPCRoute now requires `spec` (gateway-api-updates)
+An empty proxy mode now produces a warning ahead of the planned move to nftables as the Linux default. Kubeadm explicitly sets `mode: iptables` in `KubeProxyConfiguration` when the configuration or its mode is omitted.
 
-The Standard CRD rejects objects without top-level `.spec`; emit `spec: {}` if
-empty.
+*Attribution: 2026-08-kubernetes-release-notes-1.*
 
-## Experimental Gateway identities and filters
+The beta `NFTablesNetlink` gate is on by default for the nftables backend. Set `NFTablesNetlink=false` to restore rule and chain listing through the `nft` executable.
 
-### New experimental kinds have distinct API identities (gateway-api-updates)
+### Pod access to external Service IPs in nftables mode
 
-Starting in v1.3, new Experimental kinds use an `X` prefix and
-`gateway.networking.x-k8s.io`. They can coexist with Standard objects; graduation
-requires recreation under the non-`X`, non-`x-k8s` identity.
+*Attribution: 1.33.0.*
 
-### HTTPRoute gains an experimental CORS filter (gateway-api-updates)
+With v1.33.6 kube-proxy in nftables mode, a Pod can reach the external IPs of a LoadBalancer Service with `externalTrafficPolicy: Local` from a node without a local endpoint. Kube-proxy can forward that Pod traffic to an endpoint on another node.
 
-The filter supports `allowOrigins`, `allowMethods`, `allowHeaders`,
-`allowCredentials`, `exposeHeaders`, and `maxAge`. In v1.4,
-`allowCredentials` is strictly Boolean.
+### nftables local traffic detection
 
-### HTTPRoute can call an external authorization service (gateway-api-updates)
+*Attribution: 1.34.0.*
 
-Experimental `ExternalAuth` calls HTTP or gRPC auth and controls forwarded
-headers; HTTP mode may set a path prefix. HTTP `200` allows and may add headers;
-`403` denies.
+Kube-proxy v1.34.2 fixes node-local traffic detection in nftables mode when the detector matches by interface name.
 
-### XListenerSet delegates and merges Gateway listeners (gateway-api-updates)
+### Periodic kube-proxy rule checks
 
-`XListenerSet` attaches listener lists to a parent Gateway for delegated TLS and
-more than 64 listeners. `Gateway.spec.allowedListeners` admits sets from `Same`,
-`All`, `None`, or selected namespaces. Compatibility checks match direct
-listeners; direct listeners order first, then sets by creation time and
-namespace/name.
+*Attribution: 1.34.0.*
 
-```yaml
-apiVersion: gateway.networking.x-k8s.io/v1alpha1
-kind: XListenerSet
-spec:
-  parentRef: {name: edge}
-  listeners:
-  - {name: app-https, hostname: app.example.com, protocol: HTTPS, port: 443}
-```
+The IPVS and winkernel backends in v1.34.4 again recheck all their rules periodically, including when no Service or EndpointSlice has changed.
 
-### XBackendTrafficPolicy sets retry budgets (gateway-api-updates)
+### Windows kube-proxy keeps dual-stack load balancers separate
 
-The experimental replacement for `BackendLBPolicy` caps retries as a percentage
-of active requests over an interval while allowing a minimum retry rate.
+*Attribution: 1.33.0.*
 
-```yaml
-spec:
-  retryConstraint:
-    budget: {percent: 20, interval: 10s}
-    minRetryRate: {count: 3, interval: 1s}
-```
+With v1.33.8, the Windows winkernel backend tracks load balancers separately for IPv4 and IPv6. Use this version or later for correct `PreferDualStack` and `RequireDualStack` Service behavior on Windows nodes.
 
-### XMesh exposes mesh-wide ownership and capabilities (gateway-api-updates)
+### Windows Service backend ports
 
-Cluster-scoped `gateway.networking.x-k8s.io/v1alpha1` `XMesh` identifies its
-implementation through `spec.controllerName`; status reports acceptance and
-features. An implementation is expected to create a matching default XMesh at
-startup when absent.
+> **Prerelease (`kubernetes-1.34.0-changelog-1.34-part-002`):** This guidance may change before stable release.
 
-## Ingress migration
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-002.*
 
-### Ingress NGINX is retiring (1.35-guide)
+Windows kube-proxy uses the port advertised by the EndpointSlice for internal traffic. For manually managed EndpointSlices, set the backend port the Pods actually serve.
 
-Best-effort project maintenance was announced only through March 2026, followed
-by archival without further updates. Plan a Gateway API migration.
+### nftables priority for Services without endpoints
 
-### Ingress2Gateway 1.0 reads files or live cluster state (ingress-migration)
+> **Prerelease (`kubernetes-1.34.0-changelog-1.34-part-002`):** This guidance may change before stable release.
 
-`ingress2gateway print` translates Ingress and provider settings from
-comma-separated files, one namespace, or all namespaces.
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-002.*
 
-```console
-go install github.com/kubernetes-sigs/ingress2gateway@v1.0.0
-ingress2gateway print --input-file ingress.yaml,other.yaml --providers=ingress-nginx > gwapi.yaml
-ingress2gateway print --namespace my-api --providers=ingress-nginx > gwapi.yaml
+In nftables mode, kube-proxy rejects or drops traffic to a Service without endpoints in filter chains at priority `0`. Account for that priority when ordering custom nftables chains.
+
+### nftables kernel version check
+
+*Attribution: kubernetes-1.33.0-changelog-1.33-part-001.*
+
+Kube-proxy requires a nonempty value to skip the nftables kernel version check. Set `KUBE_PROXY_NFTABLES_SKIP_KERNEL_VERSION_CHECK=1` if you intend to skip it.
+
+### Conntrack sizing and existing limits
+
+*Attribution: changelog-1.36-part-001.*
+
+The automatic calculation of `nf_conntrack_max` now tops out at 1,048,576 entries. The cap can affect large-core nodes that previously received a higher limit.
+
+*Attribution: 2026-10-kubernetes-release-notes.*
+
+Kube-proxy accepts an existing `nf_conntrack_max` above its computed target. This avoids a sysctl write permission error on nodes that already have a higher limit.
+
+## Pod DNS and networking
+
+### Windows host networking removal
+
+*Attribution: 1.33-guide.*
+
+V1.33 removes alpha host-network support for ordinary Windows Pods. Windows HostProcess containers can still use the host network.
+
+### A dot can lead the DNS search list
+
+*Attribution: 1.34-guide.*
+
+Use a literal `"."` as the first entry in `spec.dnsConfig.searches` to try names as written before appending the cluster's search domains.
+
+### Underscores in Pod DNS search domains
+
+> **Prerelease (`kubernetes-1.33.0-changelog-1.33-part-002`):** This guidance may change before stable release.
+
+*Attribution: kubernetes-1.33.0-changelog-1.33-part-002.*
+
+The beta `RelaxedDNSSearchValidation` gate allows underscores in `spec.dnsConfig.searches` entries such as `dev_team.example`.
+
+### Pod hostname overrides
+
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-001.*
+
+Enable `HostnameOverride` and set `spec.hostnameOverride: worker-7.example.com` to give a Pod a hostname that is an RFC 1123 DNS subdomain.
+
+> **Prerelease (`kubernetes-1.35.0-changelog-1.35-part-002`):** This guidance may change before stable release.
+
+*Attribution: kubernetes-1.35.0-changelog-1.35-part-002.*
+
+The beta `HostnameOverride` gate is on by default, so Pods can set `spec.hostnameOverride` without enabling it explicitly.
+
+## Ingress migration with Ingress2Gateway
+
+### Ingress NGINX retirement
+
+*Attribution: 1.36.*
+
+Ingress NGINX reached end of support on March 24, 2026, ending security fixes and other updates.
+
+### Install Ingress2Gateway
+
+*Attribution: 1.0.*
+
+Install the pinned Go release with `go install github.com/kubernetes-sigs/ingress2gateway@v1.0.0`, or use `brew install ingress2gateway`. The v1.0.0 release also provides downloadable binaries.
+
+### Convert Ingress-NGINX manifests
+
+*Attribution: 1.0.*
+
+Use `ingress2gateway print --providers=ingress-nginx` to generate Gateway API YAML from a comma-separated list of manifest files or from live resources in one namespace or across the cluster.
+
+```sh
+ingress2gateway print --providers=ingress-nginx --input-file ingress.yaml,other-ingress.yaml > gwapi.yaml
+ingress2gateway print --providers=ingress-nginx --namespace my-api > gwapi.yaml
 ingress2gateway print --providers=ingress-nginx --all-namespaces > gwapi.yaml
 ```
 
-### Ingress-NGINX translation covers many more annotations (ingress-migration)
+### Ingress-NGINX annotation coverage
 
-Version 1.0 covers more than 30 annotations including CORS, backend TLS, regex
-matching, and rewrites. `--emitter agentgateway`, `envoy-gateway`, or `kgateway`
-may add implementation extensions when Standard Gateway API cannot represent a
-setting.
+*Attribution: 1.0.*
 
-### Warnings are part of the migration result (ingress-migration)
+Ingress2Gateway 1.0 supports over 30 Ingress-NGINX annotations, including CORS, backend TLS, regex matching, and path rewrites. For example, `nginx.ingress.kubernetes.io/enable-cors: "true"` generates an `HTTPRoute` filter of type `CORS`.
 
-Review unsupported and approximate results. `configuration-snippet` is
-unsupported, `proxy-body-size` lacks a Standard equivalent, and URL
-normalization depends on the selected implementation.
+### Review conversion diagnostics
 
-### Some generated routes intentionally approximate Ingress-NGINX (ingress-migration)
+*Attribution: 1.0.*
 
-Regex paths become case-insensitive prefix expressions such as
-`(?i)/users/(\d+).*`; TCP `proxy-read-timeout` and `proxy-send-timeout` map
-best-effort to an HTTPRoute request timeout. Default redirect reproduction may
-add an HTTP listener and separate redirecting HTTPRoute. Review all of these
-before applying output.
+Read the diagnostics alongside the generated YAML. They flag unsupported annotations and best-effort translations and identify the affected object when available. For example, `nginx.ingress.kubernetes.io/configuration-snippet` is unsupported and its behavior needs to be evaluated separately for the destination controller.
+
+### Emit controller-specific body size configuration
+
+*Attribution: 1.0.*
+
+The standard emitter leaves `nginx.ingress.kubernetes.io/proxy-body-size` untranslated. Use `--emitter agentgateway`, `--emitter envoy-gateway`, or `--emitter kgateway` with `ingress2gateway print` to generate extensions for the selected controller and check the resulting body size limit.
+
+### Case-insensitive regex path conversion
+
+*Attribution: 1.0.*
+
+For an Ingress-NGINX regex path such as `/users/(\d+)`, the converter emits an `HTTPRoute` match with a case-insensitive pattern and a trailing wildcard to preserve prefix matching. Review the pattern if the route should be case-sensitive or should reject trailing characters.
+
+```yaml
+matches:
+  - path:
+      type: RegularExpression
+      value: '(?i)/users/(\d+).*'
+```
+
+### Best-effort proxy timeout conversion
+
+*Attribution: 1.0.*
+
+The converter approximates the TCP-level `nginx.ingress.kubernetes.io/proxy-read-timeout` and `nginx.ingress.kubernetes.io/proxy-send-timeout` settings with `HTTPRoute.spec.rules[].timeouts.request`. For example, setting both annotations to `"1"` in the source Ingress yielded `request: 10s`, so verify and adjust the generated HTTP request timeout.
+
+### Generated HTTP-to-HTTPS redirects
+
+*Attribution: 1.0.*
+
+To reproduce Ingress-NGINX's default HTTPS redirect behavior for a TLS-enabled Ingress, the converter can generate a port 80 listener and an `HTTPRoute` with a `RequestRedirect` filter that uses HTTPS and status code `308`. For HTTPS-only service, remove both the port 80 listener and the redirect route.
+
+### URL normalization
+
+*Attribution: 1.0.*
+
+Standard Gateway API has no setting for URL normalization. Check how the selected implementation normalizes URLs and test any paths that depend on the old behavior.
+
+## Gateway API installation, capabilities, and attachment
+
+### Gateway API installation
+
+*Attribution: gateway-api-updates.*
+
+Gateway API v1.3 and v1.4 can be installed on Kubernetes 1.26 or later. Install the Experimental channel CRDs when using experimental resources or fields and check that your controller supports the feature.
+
+### Experimental resource names and migration
+
+*Attribution: gateway-api-updates.*
+
+Starting in v1.3, new experimental kinds use an `X` prefix and the `gateway.networking.x-k8s.io` API group. When a kind graduates, recreate its objects using the Standard kind and the `gateway.networking.k8s.io` group.
+
+### GatewayClass feature discovery
+
+*Attribution: gateway-api-updates.*
+
+In v1.4, read `GatewayClass.status.supportedFeatures` to check a controller's declared capabilities. Controllers implementing `SupportedFeatures` must publish the list before or when they accept the GatewayClass. The conformance suite uses the list to select gateway tests, while mesh tests use profiles or explicit feature flags.
+
+### Delegated Gateway listeners
+
+*Attribution: gateway-api-updates.*
+
+An experimental `gateway.networking.x-k8s.io/v1alpha1` `XListenerSet` attaches its `spec.listeners` to the Gateway named in `spec.parentRef`, allowing delegation across namespaces and more than 64 combined listeners. The Gateway's `spec.allowedListeners` controls eligible namespaces with `Same`, `All`, `None`, or `Selector`.
+
+An HTTPRoute can select a delegated listener with `group: gateway.networking.x-k8s.io`, `kind: XListenerSet`, the set's name, and the listener name as `sectionName` in `spec.parentRefs`. The combined listener list follows the same port, protocol, and hostname compatibility rules as a single Gateway. Direct Gateway listeners take precedence, followed by sets in creation order, with timestamp ties ordered alphabetically by namespace and listener name.
+
+### Policy attachment to named route rules
+
+*Attribution: gateway-api-updates.*
+
+In v1.4, set an optional name such as `name: admin` on a route's `spec.rules[]` entry. A policy that supports rule-level attachment can target the route and set `sectionName: admin` in its target reference.
+
+### Mesh configuration and feature discovery
+
+*Attribution: gateway-api-updates.*
+
+The v1.4 Experimental `gateway.networking.x-k8s.io/v1alpha1` `XMesh` is cluster-scoped and selects its implementation with `spec.controllerName`. Check its `Accepted` condition and `status.supportedFeatures`. A mesh controller is expected to create a default XMesh at startup if none matches its controller name.
+
+### Default Gateway attachment
+
+*Attribution: gateway-api-updates.*
+
+With the v1.4 Experimental channel, set `Gateway.spec.defaultScope: All` to opt a Gateway in and `HTTPRoute.spec.useDefaultGateways: All` to attach a route to all eligible default Gateways. Inspect `status.parents` for the attachments. The same route can explicitly reference a Service in `spec.parentRefs` for mesh traffic.
+
+### GRPCRoute requires a spec
+
+*Attribution: gateway-api-updates.*
+
+In v1.4, the GRPCRoute CRD rejects manifests that omit the top-level `spec` field. Include it in templates and any automation that creates a route before populating it.
+
+## Gateway traffic policy, TLS, and authentication
+
+### Partial request mirroring
+
+*Attribution: gateway-api-updates.*
+
+With the v1.3 Standard channel, set either an integer `percent: 42` or `fraction: {numerator: 5, denominator: 1000}` under an HTTPRoute rule's `requestMirror` filter configuration to mirror only that share of traffic to its `backendRef`.
+
+### Service retry budgets
+
+*Attribution: gateway-api-updates.*
+
+The experimental `gateway.networking.x-k8s.io/v1alpha1` `XBackendTrafficPolicy` replaces `BackendLBPolicy` and can limit retries across all endpoints of a destination Service. This policy spec fragment caps retries at 20% of active requests over 10 seconds, with a minimum allowance of three retries per second.
+
+```yaml
+retryConstraint:
+  budget: {percent: 20, interval: 10s}
+  minRetryRate: {count: 3, interval: 1s}
+```
+
+### Backend TLS and certificate identity
+
+*Attribution: gateway-api-updates.*
+
+In v1.4, `gateway.networking.k8s.io/v1` `BackendTLSPolicy` configures TLS to a backend, with `targetRefs[].sectionName` selecting a named Service port. Set either `validation.caCertificateRefs` for up to eight PEM CA bundles or `validation.wellKnownCACertificates: System` for implementation-provided trust roots. The required `hostname` supplies SNI and is also the certificate identity when `subjectAltNames` is omitted. When SANs are configured, validation uses those Hostname or URI entries for identity.
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: auth-upstream-tls
+spec:
+  targetRefs:
+  - group: ""
+    kind: Service
+    name: auth
+    sectionName: https
+  validation:
+    hostname: auth.internal.example.com
+    wellKnownCACertificates: System
+    subjectAltNames:
+    - type: Hostname
+      hostname: auth.example.com
+```
+
+### External authentication for HTTPRoute
+
+*Attribution: gateway-api-updates.*
+
+The v1.4 Experimental `ExternalAuth` filter calls an HTTP or gRPC service before forwarding the request. An HTTP auth service returns 200 to allow the request or 403 to deny it. This example shows the filter on an HTTPRoute rule.
+
+```yaml
+filters:
+- type: ExternalAuth
+  externalAuth:
+    protocol: HTTP
+    backendRef:
+      name: auth-service
+      port: 8080
+    http:
+      allowedHeaders: [X-Request-ID]
+```
+
+### Gateway frontend client certificate validation
+
+*Attribution: gateway-api-updates.*
+
+In the v1.4 Experimental channel, configure the Gateway-wide client certificate validation policy in `spec.tls.default`. Each `spec.tls.perPort[]` entry sets a `port` and a `tls` override shared by all HTTPS listeners on that port.
+
+### CORS credentials validation
+
+*Attribution: gateway-api-updates.*
+
+In the v1.4 Experimental HTTPRoute CRD, set `spec.rules[].filters[].cors.allowCredentials` to a YAML Boolean, such as `allowCredentials: true`. Replace quoted values such as `"true"` before upgrading.

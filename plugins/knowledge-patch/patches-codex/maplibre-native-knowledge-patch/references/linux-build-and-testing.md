@@ -1,66 +1,55 @@
 # Linux Build and Rendering Tests
 
-Use this reference for local OpenGL development builds, image rendering on
-desktop or headless hosts, and render-fixture investigation.
+## Rendering targets
 
-## OpenGL development build
+### Desktop rendering targets
 
-On Ubuntu 22.04 or later, clone submodules and configure the `linux-opengl`
-preset. It builds the GLFW development tools and can produce static libraries
-for other C++ projects.
+The Linux target provides C++ libraries and command-line tools for static raster rendering. The GLFW app runs on macOS, Linux, and Windows for local testing and development with the core C++ API. [Platform documentation](https://maplibre.org/maplibre-native/docs/book/platforms/)
 
-The preset defaults to Wayland and therefore needs `libegl1-mesa-dev`.
-`libsqlite3-dev` is optional because the build can supply SQLite itself.
+## Building with OpenGL
 
-```bash
-git clone --recurse-submodules -j8 https://github.com/maplibre/maplibre-native.git
-cd maplibre-native
-apt install build-essential clang cmake ccache ninja-build pkg-config
-apt install libcurl4-openssl-dev libglfw3-dev libuv1-dev libpng-dev libicu-dev libjpeg-turbo8-dev libwebp-dev xvfb libegl1-mesa-dev
+### Linux OpenGL build
+
+On Ubuntu 22.04 or later, the `linux-opengl` preset defaults to Wayland and requires `libegl1-mesa-dev` for that configuration. The build uses vendored SQLite when `libsqlite3-dev` is absent. [Linux build guide](https://maplibre.org/maplibre-native/docs/book/platforms/linux/#build-with-cmake)
+
+```sh
+sudo apt install build-essential clang cmake ccache ninja-build pkg-config
+sudo apt install libcurl4-openssl-dev libglfw3-dev libuv1-dev libpng-dev \
+    libicu-dev libjpeg-turbo8-dev libwebp-dev libegl1-mesa-dev
 cmake --preset linux-opengl
 cmake --build build-linux-opengl --target mbgl-render
 ```
 
-## Render a style to PNG
+## Rendering local archives and headless maps
 
-`mbgl-render` reads a style URL or local style file and writes a PNG:
+### Render a local MBTiles archive
 
-```bash
+To render an MBTiles archive directly, set the source's `url` in `style.json` to an absolute archive URL such as `mbtiles:///data/zurich_switzerland.mbtiles`. Pass the local style to `mbgl-render` to write the PNG. [Local tiles example](https://maplibre.org/maplibre-native/docs/book/platforms/linux/#using-your-own-styletiles)
+
+```sh
 ./build-linux-opengl/bin/mbgl-render --style style.json --output out.png
 ```
 
-A local style can address an MBTiles database with an absolute source URL:
+### Headless Linux rendering
 
-```text
-mbtiles:///path/to/data.mbtiles
+If `mbgl-render` reports `Failed to open X display.` on a headless host, install `xvfb` and `xauth` and launch it with `xvfb-run -a`. [Headless rendering](https://maplibre.org/maplibre-native/docs/book/platforms/linux/#headless-rendering)
+
+```sh
+xvfb-run -a ./build-linux-opengl/bin/mbgl-render \
+    --style https://raw.githubusercontent.com/maplibre/demotiles/gh-pages/style.json \
+    --output out.png
 ```
 
-## Headless rendering
+## Running render fixtures
 
-On a remote or containerized host without an X display, install `xvfb` and
-`xauth`, then run the renderer through a virtual display:
+### Linux render fixtures
 
-```bash
-xvfb-run -a ./build-linux-opengl/bin/mbgl-render --style style.json --output out.png
+Run `mbgl-render-test-runner` with `--manifestPath` from the checkout root. Add `--filter` to select one fixture, or omit it to run the full manifest. [Linux render tests](https://maplibre.org/maplibre-native/docs/book/platforms/linux/#running-the-render-tests)
+
+```sh
+./build-linux-opengl/mbgl-render-test-runner \
+    --manifestPath metrics/linux-clang8-release-style.json \
+    --filter render-tests/fill-visibility/visible
 ```
 
-## Render-fixture runner
-
-Linux render tests compare each fixture's generated image with
-`expected.png`. They retain `actual.png` and `diff.png` beside the fixture and
-write an HTML summary next to the manifest.
-
-Run a complete manifest:
-
-```bash
-./build-linux-opengl/mbgl-render-test-runner --manifestPath metrics/linux-clang8-release-style.json
-```
-
-Narrow the run with `--filter` while investigating one fixture:
-
-```bash
-./build-linux-opengl/mbgl-render-test-runner --manifestPath metrics/linux-clang8-release-style.json --filter "render-tests/fill-visibility/visible"
-```
-
-Preserve the style, renderer backend, viewport, expected image, actual image,
-diff image, and HTML summary together when reporting a visual regression.
+Each fixture contains `style.json` and `expected.png` under `metrics/integration/render-tests/<feature>/<value>/`. The runner writes `actual.png` and `diff.png` alongside them and puts the HTML summary next to the manifest at `metrics/linux-clang8-release-style.html`. [Linux render tests](https://maplibre.org/maplibre-native/docs/book/platforms/linux/#running-the-render-tests)

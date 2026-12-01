@@ -1,71 +1,81 @@
 # Targets, platform, and toolchain
 
-## Target triples
+## Platform requirements and target names
 
-Target triples were corrected and expanded in 0.14.0:
+### Minimum operating-system versions
 
-- Windows ARM is `thumb-windows-gnu`, not `arm-windows-gnu`.
-- Big-endian Windows triples were removed.
-- MIPS and PowerPC hard-float musl names end in `musleabihf`.
-- MIPS64 musl uses `muslabi64`.
-- Thumb, soft-float MIPS/PowerPC, MIPS n32, and x86-64 x32 variants were added.
+Batch: `0.15.1`.
 
-## Supported OS floors
+The standard library and compiler require DragonFly BSD 6.0, FreeBSD 14.0, Linux 5.10, NetBSD 10.1, OpenBSD 7.6, macOS 13.0, Solaris 11, or Windows 10 at minimum on those respective platforms.
 
-As of 0.15.1, the standard library—and therefore the compiler—requires at least:
+### Windows and musl target triples
 
-| OS | Minimum |
-|---|---|
-| Linux | 5.10 |
-| macOS | 13 |
-| Windows | 10 |
-| FreeBSD | 14.0 |
-| NetBSD | 10.1 |
-| OpenBSD | 7.6 |
-| DragonFly BSD | 6.0 |
-| Solaris | 11 |
+Batch: `0.14.0-update-2`.
 
-## Calling conventions and stack alignment
+Replace `arm-windows-gnu` with `thumb-windows-gnu` and use little-endian targets in place of the removed `armeb-windows-gnu` and `aarch64_be-windows-gnu`. For musl, replace `mips[el]-linux-musl` and `powerpc-linux-musl` with their `musleabihf` forms and `mips64[el]-linux-musl` with its `muslabi64` form. Use the new `musleabi` ABI for soft-float 32-bit MIPS and PowerPC, `muslabin32` for MIPS64 with 32-bit pointers, and `x86_64-linux-muslx32` for x86-64 with 32-bit pointers.
 
-In 0.14.0, `std.builtin.CallingConvention` became a tagged union with
-target-specific lowercase tags such as `.x86_64_sysv` and payload options such as
-`incoming_stack_alignment`. `.c` is a declaration that selects the current
-target's C convention.
+## Backend selection and code generation
 
-`@setAlignStack` was removed. Express incoming stack alignment in the calling
-convention instead:
+### Default x86-64 Debug backend
 
-```zig
-export fn callback() callconv(.withStackAlign(.c, 4)) void {}
-```
+Batch: `0.15.1`.
 
-## C interoperability and sanitization
+Debug builds for x86-64 now default to the self-hosted backend except on NetBSD, OpenBSD, and Windows. Select LLVM with `-fllvm` or set `.use_llvm = true` on a build compile step.
 
-Since 0.14.0, C code in Debug builds gets Zig's UBSan runtime by default, with
-Zig-style panics and traces. Override runtime detection with `-fubsan-rt` or
-`-fno-ubsan-rt`.
+### LLVM SPIR-V backend
 
-In 0.15.1, C undefined-behavior sanitization has full and trap modes:
+Batch: `0.15.1`.
 
-- `-fsanitize-c=full` links the runtime; the old `-fsanitize-c` means `full`.
-- `-fsanitize-c=trap` uses smaller trap-based instrumentation.
-- Build configuration uses `?std.zig.SanitizeC`; replace booleans with `.full`
-  and `.off`.
-- `zig cc` accepts `-fsanitize-trap=undefined`.
+Select LLVM's SPIR-V backend with `-fllvm`. The self-hosted SPIR-V backend remains the default.
 
-## Backends and code generation
+### ReleaseSmall frame pointers on x86
 
-The self-hosted x86-64 backend became the Debug default in 0.15.1 except on
-NetBSD, OpenBSD, and Windows. Force LLVM with `-fllvm` or `.use_llvm = true` on a
-compile step when backend behavior or code quality requires it.
+Batch: `0.14.0-update-2`.
 
-LLVM SPIR-V is selectable in 0.15.1: the bundled LLVM 20 toolchain emits SPIR-V
-with `-fllvm`; Zig's self-hosted SPIR-V backend remains the default.
+ReleaseSmall now defaults to `-fno-omit-frame-pointer` on x86 targets.
 
-## Cross-libc and linker support
+## C sanitizer configuration
 
-Zig 0.15.1 can dynamically cross-link against FreeBSD 14+ and NetBSD 10.1+ libc
-using bundled headers and stubs. glibc 2.42 is available as a cross target. Native
-glibc may be linked statically, while cross-provided glibc remains dynamic-only.
-`zig cc` now respects `-static` and `-dynamic`, including dynamic cross-compiled
-musl.
+### Per-module C sanitizer mode
+
+Batch: `0.15.1`.
+
+`-fsanitize-c=full` links the UBSan runtime, while `-fsanitize-c=trap` emits traps and is also available as `zig cc -fsanitize-trap=undefined`. The build field `sanitize_c` now takes `?std.zig.SanitizeC`, so migrate booleans to `.full` and `.off`.
+
+### C sanitizer runtime overrides
+
+Batch: `0.14.0-update-2`.
+
+Debug C builds include the UBSan runtime by default. Override runtime linkage with `-fubsan-rt` to include it or `-fno-ubsan-rt` to omit it.
+
+## libc cross-compilation and linking
+
+### BSD dynamic libc cross-compilation
+
+Batch: `0.15.1`.
+
+Zig ships headers and dynamic libc stubs for cross-compiling to FreeBSD 14+ and NetBSD 10.1+.
+
+### Cross-compiling against glibc 2.39
+
+Batch: `0.13.0-update-2`.
+
+Select glibc 2.39 with a versioned GNU ABI target such as `-target x86_64-linux-gnu.2.39`.
+
+### glibc cross-compilation
+
+Batch: `0.14.0-update-2`.
+
+glibc 2.40 and 2.41 are available as cross-compilation targets, for example `-target x86_64-linux-gnu.2.41`.
+
+### Native static glibc and cross-compiled musl
+
+Batch: `0.15.1`.
+
+`zig cc` now honors `-static` for native glibc and `-dynamic` for cross-compiled musl. Bundled glibc is dynamic-only when cross-compiling and now offers glibc 2.42.
+
+### GNU shared-object linker scripts
+
+Batch: `0.14.0-update-2`.
+
+If an ELF library's `.so` is a GNU linker script, pass `-fallow-so-scripts` to `zig build` to allow it. Libraries referenced inside the script follow the same search rules as other linker inputs.

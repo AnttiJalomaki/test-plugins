@@ -1,154 +1,377 @@
 # Apollo Client Migration and Runtime APIs
 
-Use this reference for the Client 3-to-4 migration, link and error APIs, runtime compatibility, SSR, incremental delivery, and modern result typing.
+## Upgrade setup, imports, and removed options
 
-## Package and runtime migration
+### Migration codemod — client-v4-migration
 
-### Apollo Client 4 migration deprecations
-
-Since 3.14.0, warnings and deprecation annotations across `ApolloClient` and React APIs identify behavior that changes or disappears in Client 4. `InMemoryCache` and `MockedProvider` `addTypename`, `canonizeResults`, and use of `fetchPolicy: "standby"` with `client.query` are deprecated.
-
-### Preloaded-query promise conversion moved
-
-Since 3.14.0, replace removed `queryRef.toPromise()` with `preloadQuery.toPromise(queryRef)`.
-
-### Public package boundaries and migration codemod
-
-For the client-v4-migration, install the new `rxjs` peer, move React APIs to `@apollo/client/react`, move `MockedProvider` to `@apollo/client/testing/react`, and stop direct `.js`/`.cjs` imports. Run the migration codemod, then review its link, removal, and client-setup edits.
+The codemod requires a Node.js release that can load ES modules through `require()`. Run the TypeScript and TSX parsers separately, and repeat `--codemod` to select individual passes. Imports redirected to `@apollo/client/v4-migration` carry migration instructions in their type declarations and throw if used at runtime.
 
 ```sh
-npm install @apollo/client@latest graphql rxjs
-npx @apollo/client-codemod-migrate-3-to-4 src
+npx @apollo/client-codemod-migrate-3-to-4 --parser ts --extensions ts src
+npx @apollo/client-codemod-migrate-3-to-4 --parser tsx --extensions tsx src
+npx @apollo/client-codemod-migrate-3-to-4 --codemod imports --codemod links src
 ```
 
-### Client transport and renamed options are explicit
+### Codemod templates for TypeScript augmentation — client-v4-migration-update-2
 
-For the client-v4-migration, constructor shortcuts `uri`, `headers`, and `credentials` are removed; configure an `HttpLink` as `link`. Move `name` and `version` under `clientAwareness`, rename `connectToDevTools` to `devtools.enabled`, and rename `disableNetworkFetches` to `prioritizeCacheValues`.
+The `clientSetup` pass emits commented `TypeOverrides` templates for incremental response types and, when `dataMasking: true` is present, masking types. Copy the applicable declarations into a project `.d.ts` file to activate them.
 
-### React and GraphQL compatibility
+### Constructor options — client-v4-migration
 
-Since 4.0.0, React 16 and `graphql` 15 are unsupported. Render-prop `Query`, `Mutation`, and `Subscription`, React HOCs, and `ApolloConsumer` are removed; use hooks and `useApolloClient`.
+Move the top-level `name` and `version` to `clientAwareness: { name, version }`, and replace `connectToDevTools: true` with `devtools: { enabled: true }`. A custom transport needs a `ClientAwarenessLink` paired with a compatible terminating link to send the client name and version.
 
-### Runtime target and development bundles
+### Local schema declarations on the constructor — client-v4-migration-update-2
 
-Client 4 targets environments available since 2023 and Node.js 20+, provides no polyfills, and selects development behavior mainly through package export conditions. Transpile or polyfill for older targets.
+Remove `typeDefs` from the client constructor. The codemod’s `clientSetup` pass drops that option when migrating local state.
 
-## Incremental delivery and subscriptions
+### `addTypename` deprecation warnings — 3.14.0
 
-### Incremental delivery and masking types are opt-in
+The `InMemoryCache` option and `MockedProvider` prop named `addTypename` now have deprecation warnings.
 
-For the client-v4-migration, `@defer` requires `incrementalHandler: new Defer20220824Handler()` and initially supports only the 2022-08-24 protocol. Enable custom-link incremental types and GraphQL Code Generator masking types through `TypeOverrides` declaration merging.
+### Result canonicalization deprecation and removal — 3.14.0, client-v4-migration-update-2
+
+(3.14.0) This release adds a runtime deprecation warning for `canonizeResults`.
+
+(client-v4-migration-update-2) Drop `canonizeResults` from query and cache options when upgrading to 4.0. Equal result objects that were previously canonicalized can now have different references.
+
+### Result properties deprecated for 4.0 — 3.14.0
+
+Check TypeScript's `@deprecated` annotations on properties returned by query APIs such as `client.query` and `ObservableQuery.refetch`, as well as by `client.mutate` and `client.subscribe`. The annotations identify result properties removed in 4.0.
+
+### `standby` with `client.query` — 3.14.0
+
+`client.query` now warns when called with `fetchPolicy: "standby"`. Use a different fetch policy for one-shot queries.
+
+### Type parameters on clients and caches — client-v4-migration
+
+Drop `TCacheShape` from `ApolloClient` and `TSerialized` from `ApolloCache`. APIs that used those parameters now use `unknown`.
+
+### Build targets and development mode — client-v4-migration
+
+The build targets `since 2023, node >= 20, not dead` and ships no polyfills. Build tools select development code via the `development` export condition, with the global `__DEV__` flag as a fallback for tools without export-condition support.
+
+### GraphQL 17 peer dependency — 4.2.0
+
+Starting in 4.2.3, `graphql` v17 is a supported peer dependency.
+
+### Generated React hooks — client-v4-migration-update-2
+
+Hooks generated by `@graphql-codegen/typescript-react-apollo` omit the overloads needed for v4’s more precise typing. Generate typed operation documents and pass them to the library hooks directly, for example `useQuery(GetItemDocument)` with `useQuery` imported from `@apollo/client/react`.
+
+## Error handling and observable APIs
+
+### Error classes and result fields — client-v4-migration
+
+Operation results use one `error` field, and `ApolloError` is removed. Use `CombinedGraphQLErrors.is(error)` or `CombinedProtocolErrors.is(error)` before reading the matching class's `error.errors` array, and read ordinary network errors directly. `ServerError` and `ServerParseError` also provide static `.is()` guards.
+
+### Normalization of thrown values — client-v4-migration
+
+Error-like values with `name` and `message` pass through, strings become `Error` messages, and other thrown values become `UnconventionalError` instances carrying the original value in `cause`.
+
+### Detecting link errors — 4.0.0
+
+Use `LinkError.is(error)` from `@apollo/client` to detect errors that originated in the link chain, including custom errors.
+
+### Error policy and watched query recovery — client-v4-migration
+
+Network failures now follow `errorPolicy` for promise APIs, and `useLazyQuery` execution applies the same policy to GraphQL and network failures. `"none"` rejects, `"all"` resolves with `result.error`, and `"ignore"` resolves with the error suppressed. Network failures yield `data: undefined` when the promise resolves. A watched query delivers errors through `next(result)` and stays subscribed so it can recover on refetch.
+
+### Parsing the response from `ServerError` — client-v4-migration-update-2
+
+Replace reads of the removed `ServerError.result` with `JSON.parse(error.bodyText)` when you need the response JSON. Handle parse failures because the response can contain non-JSON text.
+
+### ObservableQuery and RxJS — client-v4-migration
+
+`ObservableQuery` supports `subscribe` and `pipe` but no longer extends `Observable`. Adapt it with `from(observableQuery)` from `rxjs` for helpers that require an RxJS observable, such as `firstValueFrom`.
+
+### Removed observable helpers — client-v4-migration-update-2
+
+Replace the old `fromError(err)`, `fromPromise(promise)`, and `toPromise(observable)` utilities with `throwError(() => err)`, `from(promise)`, and `firstValueFrom(observable)` from `rxjs`, respectively.
+
+## HTTP transport and client awareness
+
+### HTTP response media type — 4.0.0
+
+`HttpLink` and `BatchHttpLink` default to `Accept: application/graphql-response+json,application/json;q=0.9`. For HTTP error statuses, `application/graphql-response+json` can still carry a GraphQL result, while `application/json` or an absent content type produces a `ServerError` whose `bodyText` holds the raw response.
+
+### Client library identification on HTTP requests — 4.0.0
+
+`HttpLink` and `BatchHttpLink` send `extensions.clientLibrary` with the library name and version by default, and `includeExtensions` now defaults to `true`. Pass `enhancedClientAwareness: { transport: false }` to the client or HTTP link to disable this metadata.
+
+### Enhanced client awareness over HTTP headers — 4.1.0
+
+Set `enhancedClientAwareness: { transport: "headers" }` in the client or HTTP link options to send enhanced client awareness metadata as HTTP headers.
+
+### Multipart HTTP response bodies — 4.0.0
+
+Custom `fetch` implementations must return a WHATWG `ReadableStream` as `Response.body` for multipart responses. A connection that closes before the final multipart boundary now produces an error.
+
+### UTF-8 across multipart response chunks (4.2.12) — 4.2.10
+
+Multipart responses now preserve multibyte UTF-8 characters when a character’s bytes arrive in different chunks.
+
+### Batching persisted and non-persisted queries (4.3.8) — 2026-11-apollo-client-release-notes
+
+Set `batchHybridRequests: true` on `BatchHttpLink` to send persisted and non-persisted queries in the same HTTP batch.
 
 ```ts
+import { BatchHttpLink } from "@apollo/client/link/batch-http";
+
+const link = new BatchHttpLink({ uri: "/graphql", batchHybridRequests: true });
+```
+
+## Link composition, context, and operation metadata
+
+### Link composition — client-v4-migration
+
+`from`, `concat`, and `split` take `ApolloLink` instances, so wrap bare request handlers with `new ApolloLink(handler)`. Use `ApolloLink.from([firstLink, secondLink])` in place of the deprecated static `concat`; instance `firstLink.concat(secondLink, thirdLink)` accepts multiple links.
+
+### Context link callback — client-v4-migration
+
+When replacing `setContext` with `SetContextLink` from `@apollo/client/link/context`, swap the callback arguments to `new SetContextLink((prevContext, operation) => ({ /* context updates */ }))`. The codemod leaves this change to you.
+
+### Error link callback — client-v4-migration
+
+Construct `new ErrorLink(({ error, result }) => { /* handle error */ })` using `ErrorLink` from `@apollo/client/link/error`. The callback receives the unified `error` and the GraphQL response under `result`, formerly `response`.
+
+### Direct link execution and operation context — 4.0.0
+
+Pass the initiating client as the third argument to `ApolloLink.execute`. The operation derives `operationName` and `operationType` from the document, exposes the cache through `operation.client.cache`, and returns a frozen context from `getContext()` that you can update through `setContext()`.
+
+```ts
+ApolloLink.execute(link, { query, context }, { client });
+```
+
+### Link operation metadata — client-v4-migration
+
+Anonymous operations now have `operation.operationName === undefined`. Replace the removed `operation.getContext().getCacheKey(object)` with `operation.client.cache.identify(object)`.
+
+### Typed context across links — 4.0.0
+
+Replace `TContext` type arguments by augmenting `DefaultContext` for the application. Extend a link's `ContextOptions` to include the fields that link reads.
+
+```ts
+import { HttpLink } from "@apollo/client";
+
 declare module "@apollo/client" {
-  interface TypeOverrides extends
-    Defer20220824Handler.TypeOverrides,
-    GraphQLCodegenDataMasking.TypeOverrides {}
+  interface DefaultContext extends HttpLink.ContextOptions {
+    requestId?: string;
+  }
 }
 ```
 
-### RxJS and subscription behavior
+### Persisted query retry and disable callbacks — 4.0.0
 
-For the client-v4-migration, observables move from `zen-observable` to RxJS. `ObservableQuery` is only `Subscribable`; wrap it with `from(observableQuery)` and replace instance operators with `pipe` operators. Subscriptions are deduplicated by default, and a late subscriber does not receive the connection's initial value. Disable per request with `context: { queryDeduplication: false }`.
+`PersistedQueryLink` passes `error` and `result` to both `retry` and `disable`. Migrate checks for `graphQLErrors` and `networkError` to checks on `error`, and read the GraphQL response from `result`.
 
-### Client subscriptions are lazy and restartable
+## Incremental protocol setup and types
 
-Since 4.0.0, `client.subscribe()` opens its connection only when subscribed. The returned observable has `restart()` to tear down the current link connection and recreate the request.
+### Legacy incremental handler setup and link types — client-v4-migration, 4.0.0, client-v4-migration-update-2
 
-### GraphQL.js alpha 9 incremental delivery
+(client-v4-migration) For the `@defer` wire format used in v3, import `Defer20220824Handler` from `@apollo/client/incremental` and configure `new ApolloClient({ cache, link, incrementalHandler: new Defer20220824Handler() })` to enable it at runtime.
 
-Since 4.1.0, use `GraphQL17Alpha9Handler` for a server implementing GraphQL.js 17 alpha 9. Keep `Defer20220824Handler` for the older format; a mismatched handler can corrupt or reject results.
+(4.0.0) When using `Defer20220824Handler` (also exported as `GraphQL17Alpha2Handler`), opt in to its chunk types if your links need to type incremental payloads in `ApolloLink.Result`.
 
-### `@stream` support is handler-dependent
+```ts
+import { Defer20220824Handler } from "@apollo/client/incremental";
 
-Since 4.1.0, `Defer20220824Handler` and `GraphQL17Alpha2Handler` support `@stream`; encountering `@stream` without a handler throws. The older defer protocol has no stream metadata and truncates the existing array on the first chunk, while the stream-aware default merge truncates on the final chunk.
+declare module "@apollo/client" {
+  interface TypeOverrides extends Defer20220824Handler.TypeOverrides {}
+}
+```
 
-## Errors, lazy execution, and links
+(client-v4-migration-update-2) Replace `ExecutionPatchInitialResult`, `ExecutionPatchIncrementalResult`, `ExecutionPatchResult`, and `IncrementalPayload` with `Defer20220824Handler.InitialResult`, `.SubsequentResult`, `.Chunk`, and `.IncrementalDeferPayload`, respectively. Import `Defer20220824Handler` and the replacement for `Path`, `Incremental.Path`, through `@apollo/client/incremental`.
 
-### Unified error model
+### GraphQL.js alpha 9 client handler — 4.1.0
 
-For the client-v4-migration, results expose only `error` and `ApolloError` is removed. Classify grouped failures with `CombinedGraphQLErrors.is(error)` or `CombinedProtocolErrors.is(error)`; network errors pass through, unusual thrown values become `UnconventionalError`, and `ServerError`/`ServerParseError` are classes with `.is()` guards. `ServerError.bodyText` replaces parsed `result`.
+Use `GraphQL17Alpha9Handler` for `@defer` with a server that implements the GraphQL.js 17 alpha 9 wire format. Keep `Defer20220824Handler` for Router.
 
-### `useLazyQuery` is execute-driven
+```ts
+import { GraphQL17Alpha9Handler } from "@apollo/client/incremental";
 
-For the client-v4-migration, option changes do not execute a lazy query. Put `variables` and `context` on `execute`, other options on the hook, and never execute during render or SSR. Unmount or a newer execution aborts in-flight work with `AbortError`; use the returned promise's `.retain()` only when it must finish.
+const client = new ApolloClient({
+  cache,
+  link,
+  incrementalHandler: new GraphQL17Alpha9Handler(),
+});
+```
 
-### Links are class-based
+### Stream support in legacy handlers — 4.1.0
 
-For the client-v4-migration, prefer `HttpLink`, `SetContextLink`, `ErrorLink`, `PersistedQueryLink`, and `RemoveTypenameFromVariablesLink` to creator functions. `SetContextLink` receives `(previousContext, operation)`. Use `ApolloLink` static composition; static `concat` is deprecated in favor of `from`, and `from`, `concat`, and `split` require `ApolloLink` instances rather than bare handlers.
+`Defer20220824Handler` and its alias `GraphQL17Alpha2Handler` now handle `@stream`. A query that uses `@stream` throws if no incremental handler is configured. With the legacy handler, an error that bubbles to a streamed field's boundary stops subsequent chunks from updating that field.
 
-### Custom-link operation context changed
+## Type inference, defaults, and masking
 
-For the client-v4-migration, `operation.getContext()` is frozen; call `setContext()`. Replace context `cache`/`getCacheKey` with `operation.client.cache`, use `operation.operationType`, and call `execute(link, request, { client })` with the client third argument.
+### Declared defaults and required constructor values — client-v4-migration, client-v4-migration-update-2
 
-### GraphQL-over-HTTP response handling is stricter
+(client-v4-migration) Starting in 4.2, declare defaults for `errorPolicy` and `returnPartialData` when setting them in `defaultOptions`. Augment `ApolloClient.DeclareDefaultOptions.WatchQuery` for watched queries and React hooks, and use its `Query` and `Mutate` interfaces for the corresponding one-shot methods. A required declared property opts into modern signatures, which infer generics from the document.
 
-For the client-v4-migration, HTTP links advertise `application/graphql-response+json,application/json;q=0.9` and interpret status by `Content-Type`. A non-200 `application/json` response becomes `ServerError`; mocks should use production's content type.
+```ts
+import "@apollo/client";
 
-### Link errors use one callback value
+declare module "@apollo/client" {
+  namespace ApolloClient {
+    namespace DeclareDefaultOptions {
+      interface WatchQuery {
+        errorPolicy: "all";
+      }
+    }
+  }
+}
+```
 
-Since 4.0.0, `ErrorLink` receives one `error` property instead of separate GraphQL, network, and protocol fields. Use combined-error guards; use `LinkError.is(error)` for errors originating in the link chain.
+(client-v4-migration-update-2) In 4.2, a required property in `DeclareDefaultOptions` also requires the corresponding value in the constructor’s `defaultOptions`. If the declaration contains only optional properties, hooks and methods still use classic signatures by default.
 
-### `ObservableQuery` method replacements
+### Signature style overrides — 4.2.0
 
-Since 4.0.0, replace removed `ObservableQuery.setOptions()` with public `reobserve()`. Replace `ObservableQuery.result()` with RxJS `from()` plus `firstValueFrom()`.
+Set `TypeOverrides.signatureStyle` to `"modern"` to opt in without declaring a required default. Modern signatures reject explicit type arguments, while forcing `"classic"` keeps those deprecated overloads available and leaves declared defaults out of result types.
 
-## SSR, awareness, and test behavior
+```ts
+import "@apollo/client";
 
-### Static SSR uses `prerenderStatic`
+declare module "@apollo/client" {
+  export interface TypeOverrides {
+    signatureStyle: "modern";
+  }
+}
+```
 
-Since 4.0.0, `prerenderStatic` replaces `getDataFromTree`, `getMarkupFromTree`, and `renderToStringWithData`; it supports Suspense-enabled hooks with React 19 static rendering APIs.
+### Default options across multiple clients — 4.2.0
 
-### Enhanced client awareness is sent by default
+Declare a union of the defaults your clients actually use. Make a property optional if some clients omit it, in which case modern result types also account for the built-in default (for example, `errorPolicy?: "all" | "ignore"` includes the `"none"` result case).
 
-Since 4.0.0, `HttpLink` and `BatchHttpLink` default `includeExtensions` to `true` and send `extensions.clientLibrary`. Disable this metadata with `enhancedClientAwareness: { transport: false }` where required.
+### Unknown options in modern TypeScript signatures — 4.2.10
 
-### Mocked responses have realistic latency
+TypeScript now rejects an unrecognized option name in an options object passed to a modern signature, even when the object also contains a recognized option.
 
-For the client-v4-migration, `MockLink` assigns mocks without a delay a random 20–50 ms delay. Set `MockLink.defaultOptions = { delay: 0 }` only when immediate results are required.
+### GraphQL Codegen masking types — 4.0.0
 
-### Enhanced client awareness can use headers
+Opt into GraphQL Codegen's masking types through `TypeOverrides`. Without this opt-in, masking type helpers default to identity types.
 
-Since 4.1.0, enhanced client awareness supports a headers transport as well as request extensions.
+```ts
+import { GraphQLCodegenDataMasking } from "@apollo/client/masking";
 
-### Static rendering exposes the renderer result
+declare module "@apollo/client" {
+  interface TypeOverrides extends GraphQLCodegenDataMasking.TypeOverrides {}
+}
+```
 
-Since 4.1.0, `prerenderStatic` returns its `renderFunction` result and reports `aborted` correctly, supporting React 19.2 `resumeAndPrerender` flows.
+### Types from typed GraphQL documents — 4.1.0
 
-## Type migration and error-policy-aware results
+Use `FragmentType<typeof ITEM_DETAILS>` to type a masked fragment value directly from its typed document. Use `QueryRef.ForQuery<typeof GET_ITEMS>` to derive a query reference type from its typed query document.
 
-### Types are namespaced and context uses declaration merging
+### Partial array element types — 4.1.0
 
-For the client-v4-migration, types live with APIs (`ApolloLink.Result`, `ApolloClient.Options`, `ObservableQuery.Result`, `useQuery.Options`). Replace the removed `TContext` generic by augmenting `DefaultContext`; the `ApolloClient` cache-shape and `ApolloCache` serialization generics are removed.
+`DeepPartial<T[]>` now evaluates to `DeepPartial<T>[]`, replacing the previous `DeepPartial<T | undefined>[]` element typing.
 
-### Default-option types require declarations from 4.2
+### Allowed data states in query types — 4.0.0
 
-For the client-v4-migration, when `defaultOptions` sets `errorPolicy` or `returnPartialData`, mirror it under `ApolloClient.DeclareDefaultOptions` so result types reflect runtime defaults. A required declaration selects document-inferred signatures that reject manual result generics.
+Pass the original data type and specify allowed states separately. For example, `QueryRef<TData, TVariables, "complete" | "streaming" | "partial">` allows partial data, while the default `QueryRef` only allows complete and streaming data.
 
-### Explicit signature-style overrides
+### Preloaded query data states — 4.2.0
 
-Since 4.2.0, set `TypeOverrides.signatureStyle: "modern"` for document-inferred, default-aware signatures without a required default declaration. `"classic"` temporarily retains generic-taking signatures, but declarations then do not affect result types.
+`preloadQuery` from `createQueryPreloader` uses the declared watch-query defaults when inferring its `PreloadedQueryRef` data states. A declared `errorPolicy: "all"`, for example, allows `"empty"` alongside `"complete"` and `"streaming"`.
 
-### Default declarations for multiple clients
+### Query data under `errorPolicy: "none"` — 4.2.0
 
-Since 4.2.0, model conflicting client defaults as a narrow union. An optional declared property also includes its runtime default—`"none"` for `errorPolicy`—in inferred results.
+A successful `client.query` result types `data` as `TData` when the effective error policy is `"none"`, removing the extra `undefined` case.
 
-### `client.query` data follows `errorPolicy`
+### Mutation results by error policy — 4.2.0
 
-Since 4.2.0, `client.query` types `data` as non-nullable when effective `errorPolicy` is `"none"`.
+Modern `client.mutate` and `useMutation` account for the declared mutation default and explicit policy overrides in their result types. In the resolved `ApolloClient.MutateResult<TData, TErrorPolicy>`, `"none"` has `data: TData`, `"all"` allows `data: TData | undefined` and `error?: ErrorLike`, and `"ignore"` allows undefined data and suppresses the error, including in the hook result.
 
-### Mutation results follow `errorPolicy`
+### Mutation return types with optimistic responses — 4.2.10
 
-Since 4.2.0, `ApolloClient.MutateResult<TData, TErrorPolicy>` maps `"none"` to `data: TData` with no error, `"all"` to possibly undefined data and optional error, and `"ignore"` to possibly undefined data with no error. `client.mutate` and `useMutation` use declared mutation defaults unless a call supplies its own `errorPolicy`; `useMutation.Result.error` is `undefined` under `"ignore"`.
+Passing `optimisticResponse` to `client.mutate` now preserves the return type inferred from the mutation and its effective `errorPolicy`.
 
-### Mutation typing survives optimistic responses
+### Query result inference with literal variable types — 4.2.10
 
-Since 4.2.10, adding `optimisticResponse` to `client.mutate` preserves the error-policy-aware `data` and error return shape.
+A query typed as `TypedDocumentNode<Data, { type: "main" }>` now retains the literal values passed for `returnPartialData` and `errorPolicy` during inference, so `data` and `dataState` reflect those options.
 
-### Literal-variable queries retain precise option types
+### Error policy in refetch, pagination, and lazy query promises — 4.2.10
 
-Since 4.2.10, modern signatures preserve literal `errorPolicy` and `returnPartialData` when document variables include constant types such as `TypedDocumentNode<Data, { type: "main" }>`. They no longer widen `data`/`dataState`, and they reject unknown options even when another valid property is present.
+The resolved `data` and `error` types of `refetch`, `fetchMore`, and `useLazyQuery`’s `execute` now reflect the applicable `errorPolicy`.
 
-### Imperative query results follow their error policy
+### Data state for uncached queries (4.3.6) — 2026-11-apollo-client-release-notes
 
-Since 4.2.10, `refetch`, `fetchMore`, and `useLazyQuery`'s execute function specialize return types from the supplied `errorPolicy` instead of always exposing `data: TData | undefined` and `error: ErrorLike | undefined`.
+With `fetchPolicy: "no-cache"`, the `dataState` type excludes `"partial"` even when `returnPartialData` is `true`. This applies to `useQuery`, `useLazyQuery`, `useSuspenseQuery`, `useBackgroundQuery`, `useLoadableQuery`, and `preloadQuery` from `createQueryPreloader`.
+
+### Public cache policy types — 4.2.0
+
+Starting in 4.2.5, `KeyArgsFunction` and `RelayFieldPolicy` are publicly exported types.
+
+## Local state and resolver migration
+
+### Local resolver context — 4.0.0
+
+Install `LocalState` to use `@client` fields, including fields backed by cache policies. Resolver context now contains `requestContext`, `client` for access to `client.cache`, and `phase` (`"exports"` or `"resolve"`).
+
+```js
+import { LocalState } from "@apollo/client/local-state";
+
+const localState = new LocalState({
+  resolvers: {
+    Query: {
+      viewerLabel: (_parent, _args, { requestContext }) => requestContext.viewerLabel,
+    },
+  },
+});
+const client = new ApolloClient({ cache, link, localState });
+```
+
+### Local resolver registration — client-v4-migration
+
+Call `client.localState.addResolvers(resolvers)` to register resolvers after startup. The old client methods `getResolvers` and `setResolvers` are removed.
+
+### Local resolver results — client-v4-migration
+
+A thrown field resolver error sets the field to `null` and adds a GraphQL error whose `extensions.localState` contains the resolver name and original cause. Return `null` explicitly to avoid the warning for `undefined`, and include `__typename` in objects returned for non-scalar selections, including objects in arrays.
+
+### Local exports — client-v4-migration
+
+Each `@export(as: "...")` must name a variable declared in the operation. In the resolver's `"exports"` phase, returning `undefined` omits an optional variable, while a nullish value for a required variable or a thrown resolver error causes a `LocalStateError`. Use `LocalStateError.is(error)` to narrow the error and inspect its `path`.
+
+### Fragment matching for local fields — client-v4-migration
+
+Replace client-side `fragmentMatcher` and `setLocalStateFragmentMatcher` with cache fragment matching. Configure `possibleTypes` for `InMemoryCache` and implement `fragmentMatches` on custom caches.
+
+### Cache-backed local fields — 4.1.0
+
+A field policy's `read` function receives `undefined` for an uncached `@client` field, so it can supply a default argument. Custom caches can return `true` from `resolvesClientField` to let the cache supply the field value. Without a local resolver or a cache that can resolve the field, `LocalState` warns and falls back to `null`.
+
+### Local fields with `no-cache` — 4.1.0
+
+Use a local resolver for `@client` fields in queries with `fetchPolicy: "no-cache"`. `LocalState` skips cache reads for these queries and warns when the field has no local resolver.
+
+## Testing and server rendering
+
+### Mock request variable matching — 4.0.0
+
+Move `variableMatcher` to a predicate on `request.variables`.
+
+```ts
+const link = new MockLink([{
+  request: { query: GET_USER, variables: ({ id }) => id === "1" },
+  result: { data: { user: { __typename: "User", id: "1" } } },
+}]);
+```
+
+### Mock response delays — 4.0.0
+
+`MockLink` now uses a random delay of 20–50 ms by default. Override it globally with `MockLink.defaultOptions = { delay: 0 }`, per link with the constructor's `defaultOptions.delay`, or on a single mock with `delay`, which can also be a function of the operation.
+
+### Removed mock-client helpers — client-v4-migration-update-2
+
+Replace `createMockClient` and `mockSingleLink` with `new ApolloClient({ cache, link: new MockLink(mocks) })`. Import `MockLink` from `@apollo/client/testing`.
+
+### Experimental schema testing imports — client-v4-migration-update-2
+
+Move imports from `@apollo/client/testing/experimental` to the separate `@apollo/graphql-testing-library` package.
+
+### SSR fetch policy overrides — 4.0.0
+
+`ssrMode` and `ssrForceFetchDelay` temporarily apply `cache-first` to requests configured with `network-only` or `cache-and-network`. The watched query keeps its configured policy, and the client flag for this behavior is now `prioritizeCacheValues`.
+
+### Resumable static prerendering — 4.1.0
+
+`prerenderStatic` now exposes the return value of `renderFunction` and reports `aborted` correctly, enabling React 19.2's `resumeAndPrerender`.

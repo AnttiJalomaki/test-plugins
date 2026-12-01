@@ -1,75 +1,186 @@
 # Events, types, and errors
 
-## Listener subscriptions (since 5.0.0)
+## Listener registration and event types
 
-`Evented.on()` returns a `Subscription`, not the evented object. Fluent registration chains no longer work. Register listeners separately and retain a subscription when later removal is required.
+### Event listener subscriptions
 
-```js
-const moveSubscription = map.on('move', onMove);
-map.on('zoom', onZoom);
-moveSubscription.unsubscribe();
-```
+(5.0.0)
 
-## Request failures (since 5.0.0)
-
-Fetch failures—including CORS, DNS, and malformed-URL failures—reach the map's `error` event as `AJAXError` instances. Error handlers can inspect the request details exposed by that error.
+`map.on()` now returns a `Subscription`. Register each listener in a separate call and use `unsubscribe()` on the returned subscription to remove it.
 
 ```js
-map.on('error', ({error}) => {
-  if (error instanceof AJAXError) handleRequestFailure(error);
-});
+const subscription = map.on('moveend', onMoveEnd);
+map.on('zoomend', onZoomEnd);
+subscription.unsubscribe();
 ```
 
-## Custom event declaration merging (since 5.8.0)
+### Removing individual event listeners
 
-`MapEventType` is an interface, so TypeScript applications can add event names through declaration merging.
+(changelog-part-003)
+
+From 0.25.0, pass the original listener to `off()`, for example `map.off('move', onMove)`. The one-argument form that removed all listeners for an event type is gone.
+
+### Custom map event types
+
+(5.8.0)
+
+`MapEventType` is now an interface. Augment the `maplibre-gl` module to give listeners for application-defined events a typed payload.
 
 ```ts
+import type {Map} from 'maplibre-gl';
+
 declare module 'maplibre-gl' {
-  interface MapEventType {
-    'app:ready': {type: 'app:ready'; payload: string};
-  }
+    interface MapEventType {
+        'app:selection': {featureId: string};
+    }
+}
+
+function logSelections(map: Map) {
+    return map.on('app:selection', (event) => console.log(event.featureId));
 }
 ```
 
-## Style loading after a diff (since 5.16.0)
+### Event classes and typed event maps
 
-`setStyle()` emits `style.load` when it applies supplied style JSON as a diff as well as when it fully reloads a style. Code waiting for the updated style can use one path for both cases.
+(6.0.0)
+
+Map events are class instances, and the abstract `Evented<EventType>` base class now infers listener types for `on()`, `once()`, and `off()` from its event map. `Camera` and `Style` use `MapEventType`, sources use `SourceEventType`, and `Marker`, `Popup`, `GeolocateControl`, and `FullscreenControl` have their own event classes and type maps.
+
+### Migrating map event types
+
+(6.0.0)
+
+Use `MapBoxZoomEvent` in place of `MapLibreZoomEvent`, and `MapSourceDataEvent | MapStyleDataEvent` in place of `MapDataEvent` for `data`, `dataloading`, and `dataabort`. `MapMovementEvent` covers move, zoom, rotate, pitch, roll, and drag events and their start and end variants, and `MapEventType` now includes the roll events and types `style.load` as `MapStyleLoadEvent`.
+
+### Event identification
+
+(migration-v5-v6)
+
+Check the event's `type` field to distinguish event variants in shared handlers, for example `event.type === 'style.load'`.
+
+### Checked map event names
+
+(6.3.0)
+
+TypeScript now checks event names passed to `map.on()`, `map.once()`, `map.listens()`, and `map.fire()`. Existing custom events can still use an explicit `as any` cast on the event name.
+
+```ts
+const eventName = 'app:refresh' as any;
+map.on(eventName, () => console.log('Refresh'));
+map.fire(eventName);
+```
+
+### Feature types in delegated map events
+
+(changelog-part-002)
+
+In 3.0.0, the `features` field on `MapLayerMouseEvent` and `MapLayerTouchEvent` is typed as `MapGeoJSONFeature[]`, exposing map-specific fields such as `layer`, `source`, `sourceLayer`, and `state`.
+
+## Lifecycle events and failures
+
+### `style.load` after a style diff
+
+(5.16.0)
+
+`map.setStyle()` now emits `style.load` when it applies changes as a diff, including when you pass a style JSON object. Use this event to refresh UI that depends on the loaded style.
 
 ```js
-map.once('style.load', onStyleLoad);
+map.on('style.load', refreshStyleDependentUI);
 map.setStyle(nextStyle);
 ```
 
-## Event identification during migration (since migration-v5-v6)
+### One-time listeners scoped to a layer
 
-V6 represents events as classes, but application code should discriminate them through the `type` field rather than `instanceof`.
+(2026-09-maplibre-gl-release-notes)
 
-```js
-map.on('move', (event) => {
-  if (event.type === 'move') handleMove(event);
-});
-```
+From 6.11.2, `map.once(type, layerId, listener)` stays registered until the first event that hits the specified layer.
 
-## Event type model (since 6.0.0)
+### Touch context menus
 
-The event type system changes in several related ways:
+(2026-09-maplibre-gl-release-notes)
 
-- `Evented` is abstract and generic over an event map.
-- Sources expose `SourceEventType`.
-- The map event map includes roll lifecycle events and a typed `style.load` event.
-- `MapDataEvent` is removed; use `MapSourceDataEvent | MapStyleDataEvent`.
-- `MapLibreZoomEvent` is renamed to `MapBoxZoomEvent`.
+In 6.11.0, a touch long press fires the map's `contextmenu` event. Existing handlers for that event can also receive touch interactions.
 
-```ts
-abstract class TypedEvents extends Evented<AppEventType> {}
-```
+### Data lifecycle events
 
-## Typed event names (since 6.1.0-6.4.1)
+(changelog-part-003)
 
-TypeScript checks map event names passed to `on`, `once`, `listens`, and `fire`. When an application event is not part of the declared map event type, make the escape explicit with a cast.
+Version 0.25.0 consolidates the older undocumented lifecycle events into `data` and `dataloading`. In 0.26.0, style and source loads emit `dataloading`.
 
-```ts
-map.fire('app:ready' as any);
-map.on('app:ready' as any, handleAppReady);
-```
+### Load event without a style
+
+(changelog-part-003)
+
+In 0.14.2, the map emits `load` even when constructed without an initial style. In 0.14.3, tile responses with a Not Found status also allow `load` to fire.
+
+### Load and idle after a tile failure
+
+(2026-10-maplibre-gl-release-notes)
+
+In 6.14.0, a failed tile with a status other than 404 can settle without blocking `load` and `idle` indefinitely. In 6.15.0, both events also wait for other pending tiles to finish after a tile fails.
+
+### Error listener migration
+
+(changelog-part-003)
+
+In 0.22.0, replace `map.onError()` with `map.on('error', handler)`. Unhandled `error` events are printed to the console.
+
+### Network failures on the map error event
+
+(5.0.0)
+
+Fetch failures such as CORS, DNS, and malformed URLs now surface as an `AJAXError` on the map's `error` event, with request details available on `event.error`.
+
+### Canvas source load errors
+
+(2026-10-maplibre-gl-release-notes)
+
+From 6.12.0, `CanvasSource` reports load failures through the map's `error` event.
+
+### Worker script errors
+
+(2026-09-maplibre-gl-release-notes)
+
+From 6.11.0, worker script failures fire the map's `error` event. Listen for that event to surface a failure to load or start a worker.
+
+## Style types and validation
+
+### Typed paint and layout properties
+
+(6.0.0)
+
+The `getLayoutProperty()`, `setLayoutProperty()`, `getPaintProperty()`, and `setPaintProperty()` TypeScript signatures use the actual property types. Update callers that relied on unrestricted property names or values.
+
+### TypeScript style types in 2.0.0
+
+(changelog-part-002)
+
+Use `StyleSpecification`, `LayerSpecification`, and `SourceSpecification` where code used `Style`, `AnyLayer`, and `AnySourceData`. Source configuration types use the `*SourceSpecification` names. For layer properties, use indexed types such as `SymbolLayerSpecification['layout']` or `FillLayerSpecification['paint']`.
+
+### Style validation at map construction
+
+(changelog-part-002)
+
+In 3.0.0, pass `validateStyle: false` in the map constructor options to disable style validation.
+
+### Style validation warnings
+
+> **Prerelease (`6.0.0-22`):** This guidance may change before stable release.
+
+(6.0.0-22)
+
+Style loading continues after logging a validation warning, including when a filter mixes legacy and expression syntax.
+
+### Style paths in runtime warnings
+
+> **Prerelease (`6.0.0-22`):** This guidance may change before stable release.
+
+(6.0.0-22)
+
+Runtime style warnings identify the offending location in the style, such as `layers[3].paint.line-color` or `layers[3].filter`.
+
+### Warning severity in standalone style validation
+
+(github-releases)
+
+The style-spec dependency in 6.0.0 moves to version 25, which can throw an error with warning severity for legacy expressions. Code that calls the validator directly should account for that severity when handling validation errors.

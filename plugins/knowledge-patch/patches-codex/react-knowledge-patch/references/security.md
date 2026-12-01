@@ -1,47 +1,41 @@
 # React Server Components Security
 
-The request-decoding advisories and remediation guidance are attributed to `server-components-security`.
+## Affected deployments and patch scope
 
-## Treat RSC capability as exposure
+### Affected RSC package versions
 
-Versions 19.0, 19.1.0, 19.1.1, and 19.2.0 of these packages allow unauthenticated remote code execution while decoding a crafted Server Function request:
+*Source batch: `server-components-security`.*
 
-- `react-server-dom-webpack`
-- `react-server-dom-parcel`
-- `react-server-dom-turbopack`
+CVE-2025-55182 allows unauthenticated remote code execution in versions `19.0.0`, `19.1.0`, `19.1.1`, and `19.2.0` of `react-server-dom-webpack`, `react-server-dom-parcel`, and `react-server-dom-turbopack`. Audit server deployments with RSC support even if the app defines no Server Functions or the framework supplies the affected package. [Security advisory](https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components)
 
-The issue is CVE-2025-55182 with CVSS 10.0. An application can be exposed merely by supporting Server Components through a framework, bundler, or plugin; application code does not need to declare a Server Function. Client-only applications and applications with no RSC-capable integration are unaffected.
+### Patch levels after the initial fix
 
-## Upgrade beyond the initial RCE fixes
+*Source batch: `server-components-security`.*
 
-The initial RCE fixes were 19.0.1, 19.1.2, and 19.2.1. Later guidance added denial-of-service fixes for CVE-2025-55184, CVE-2025-67779, and CVE-2026-23864, plus a source-exposure fix for CVE-2025-55183.
+Versions `19.0.1`, `19.1.2`, and `19.2.1` fixed the original RCE, and the updated guidance also covers denial of service (CVE-2025-55184, CVE-2025-67779, CVE-2026-23864) and source exposure (CVE-2025-55183). Upgrade the installed integration to a current patched release even if your hosting provider has applied a mitigation. [Updated guidance](https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components#update-instructions)
 
-Upgrade React, React DOM, and the installed RSC transport to the latest patched release together. Do not stop at the initial RCE fix, and do not treat hosting-provider mitigations as a substitute.
+## Framework and bundler upgrade paths
 
-```sh
-npm install react@latest react-dom@latest \
-  react-server-dom-webpack@latest
-```
+### Next.js upgrade paths
 
-Replace `react-server-dom-webpack` in the command with the transport actually installed by the application.
+*Source batch: `server-components-security`.*
 
-## Remediate frameworks and bundlers together
+The January 26, 2026 guidance sets `14.2.35` as the minimum for Next.js `13.3.x` through `13.5.x`, and directs users on `14.3.0-canary.77` and later 14.x canaries to the latest stable 14.x. On a stable 14.x, 15.x, or 16.x line, install the latest patched release for that line. [Next.js upgrade guidance](https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components#update-next-js)
 
-Affected integrations include:
+### React Router and direct bundler upgrades
 
-- `next`
-- React Router's unstable RSC APIs
-- `waku`
-- `@parcel/rsc`
-- `@vitejs/plugin-rsc`
-- `rwsdk`
+*Source batch: `server-components-security`.*
 
-Update the integration and every `react-server-dom-*` transport or RSC plugin it uses.
+For React Router's unstable RSC APIs, upgrade whichever of `react`, `react-dom`, `react-server-dom-parcel`, `react-server-dom-webpack`, and `@vitejs/plugin-rsc` are installed. For a direct Parcel, Turbopack, Webpack, or Vite integration, upgrade `react` and `react-dom` together with the installed transport package or Vite RSC plugin. [React Router](https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components#update-react-router) · [Bundler upgrades](https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components#vitejs-plugin-rsc)
 
-For Next.js, versions 13.3.x through 14.x must move to 14.2.35. Each 15.x or 16.x line needs its own latest patched release. Replace `next@14.3.0-canary.77` or later with the latest stable 14.x release.
+### Waku and Redwood SDK upgrades
 
-## Preserve React Native version compatibility
+*Source batch: `server-components-security`.*
 
-A React Native application that is not in a monorepo and does not use `react-dom` needs no extra advisory-driven change beyond keeping `react` pinned.
+Both frameworks update `react`, `react-dom`, and `react-server-dom-webpack` together. Waku includes `waku@latest` in the same install, and Redwood SDK requires `rwsdk` at `1.0.0-alpha.0` or later. [Waku](https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components#update-waku) · [Redwood SDK](https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components#update-redwood-sdk)
 
-In a React Native monorepo, update only installed `react-server-dom-webpack`, `react-server-dom-parcel`, or `react-server-dom-turbopack` packages. Do not also update `react` and `react-dom` solely for this advisory, because that can create a React Native version mismatch.
+### React Native monorepo patch scope
+
+*Source batch: `server-components-security`.*
+
+A standalone React Native app without `react-dom` can keep its pinned `react` version. In a React Native monorepo, patch only the installed affected `react-server-dom-*` packages to preserve React Native’s version pairing. [React Native](https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components#react-native)

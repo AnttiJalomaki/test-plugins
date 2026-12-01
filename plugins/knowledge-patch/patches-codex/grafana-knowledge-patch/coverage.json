@@ -2,9 +2,9 @@
   "patch": "grafana-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T06:09:44Z",
+  "built_at": "2026-12-01T01:59:36Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "11.5.0": {
@@ -12,7 +12,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "11.5.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "11.6.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "11.6.0-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -27,6 +37,11 @@
       "codex": "gaps",
       "build": "included"
     },
+    "12.0.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "12.1-upgrade": {
       "kind": "versioned",
       "codex": "fully-known",
@@ -37,7 +52,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "12.1.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "12.2.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "12.2.0-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -47,7 +72,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "12.3.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "12.4.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "12.4.0-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -67,7 +102,37 @@
       "codex": "gaps",
       "build": "included"
     },
+    "13.1.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "13.2.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "upgrade-guides": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "whats-new": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-grafana-grafana-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-grafana-grafana-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-grafana-grafana-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

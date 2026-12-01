@@ -1,203 +1,151 @@
 # Subscriptions
 
-## Contents
+Release-note attribution: `2026-11-trpc-server-release-notes`; individual release versions are stated with the affected behavior.
 
-- [Choose SSE and generator handlers](#choose-sse-and-generator-handlers)
-- [Use public subscription types](#use-public-subscription-types)
-- [Resume tracked events safely](#resume-tracked-events-safely)
-- [Configure EventSource credentials](#configure-eventsource-credentials)
-- [Refresh active connection configuration](#refresh-active-connection-configuration)
-- [Configure liveness and duration](#configure-liveness-and-duration)
-- [Control React subscriptions](#control-react-subscriptions)
-- [Support React Native](#support-react-native)
+## React subscription hooks
 
-## Choose SSE and generator handlers
+### Pause a React subscription with `skipToken`
 
-Prefer Server-Sent Events as the first-choice subscription transport. Use
-WebSockets when the application specifically needs their connection behavior.
-
-Subscription handlers may be JavaScript generators. Use generator cleanup to
-release listeners when the subscription ends or its abort signal fires, and
-apply an output validator when emitted values need runtime validation.
+Pass `skipToken` from `@tanstack/react-query` in the input position to pause `useSubscription`. The `enabled` option is deprecated for removal in v12. [Hook options](https://trpc.io/docs/client/react/useSubscription#options)
 
 ```ts
-const onMessage = publicProcedure
-  .output(messageSchema)
-  .subscription(async function* ({ signal }) {
-    const messages = on(events, 'message', { signal });
-    for await (const [message] of messages) yield message;
-  });
+import { skipToken } from '@tanstack/react-query';
+
+const subscription = trpc.onPostAdd.useSubscription(paused ? skipToken : undefined);
 ```
 
-## Use public subscription types
+### React subscription state and completion
 
-Import client resolver contracts from the public package rather than an
-internal module (since 11.11.0).
+`useSubscription` returns a `status` union of `idle`, `connecting`, `pending` (connected), and `error` (unrecoverable), plus `reset()` to reconnect. `connecting` can carry the last connection error, and server completion calls `onComplete` and returns the hook to `idle` with `data: undefined`. [Hook signature](https://trpc.io/docs/client/react/useSubscription#signature)
+
+## Consuming and validating subscription output
+
+### Callback-free client subscriptions
+
+Starting in 11.25.0, calling a tRPC client's `.subscribe()` without callbacks returns an async iterable. For a subscription procedure called `events` that takes no input, consume the iterable with `for await...of`. [#7865](https://github.com/trpc/trpc/pull/7865)
 
 ```ts
-import type { ResolverDef, SubscriptionResolver } from '@trpc/client';
+for await (const event of client.events.subscribe(undefined)) {
+  console.log(event);
+}
 ```
 
-Use the subscription inference helpers added in 11.17.0 to derive integration
-types from router definitions instead of duplicating input and event types.
+### Subscription output validation
 
-## Resume tracked events safely
+Subscription procedures now support output validators so you can enforce an output schema at runtime. [v11 announcement](https://trpc.io/blog/announcing-trpc-11#subscriptions-server-sent-events-and-other-improvements)
 
-Yield `tracked(id, data)` to make both `httpSubscriptionLink` and `wsLink`
-resume with the most recently received event ID. Define `lastEventId` in the
-procedure input; the reconnecting link supplies it there.
+### Validate tracked subscription payloads
+
+A Zod 4 output schema can wrap the async iterable and validate each yield as it arrives. Use `isTrackedEnvelope` to validate the envelope, then rewrap the parsed payload with `tracked(id, payload)` to preserve its cursor. [Zod 4 example](https://trpc.io/docs/server/subscriptions#example-with-zod-v4)
 
 ```ts
-import { on } from 'node:events';
-import { tracked } from '@trpc/server';
+import { initTRPC, isTrackedEnvelope, tracked, type TrackedEnvelope } from '@trpc/server';
 import { z } from 'zod';
 
-const onPostAdd = publicProcedure
-  .input(z.object({ lastEventId: z.string().nullish() }).optional())
-  .subscription(async function* (opts) {
-    // Attach first so events cannot fall between replay and live listening.
-    const live = on(events, 'add', { signal: opts.signal });
-
-    for await (const post of rowsAfter(opts.input?.lastEventId)) {
-      yield tracked(post.id, post);
-    }
-    for await (const [post] of live) {
-      yield tracked(post.id, post);
+const t = initTRPC.create();
+const payload = z.object({ count: z.number() });
+const envelope = z.custom<TrackedEnvelope<unknown>>(isTrackedEnvelope);
+const output = z
+  .custom<AsyncIterable<TrackedEnvelope<z.input<typeof payload>>>>(
+    (value) => typeof value === 'object' && value !== null && Symbol.asyncIterator in value,
+  )
+  .transform(async function* (events) {
+    for await (const event of events) {
+      const [id, data] = envelope.parse(event);
+      yield tracked(id, await payload.parseAsync(data));
     }
   });
-```
 
-Attach the live listener before querying missed rows. Reversing those steps
-creates a replay/listen race.
-
-Thrown errors in the 5xx class cause reconnection and resume. Other errors stop
-the subscription and reach the client's `onError` callback.
-
-## Configure EventSource credentials
-
-Native `EventSource` sends cookies on same-origin requests. For cross-origin
-cookies, set `withCredentials`:
-
-```ts
-httpSubscriptionLink({
-  url: 'https://api.example.com/trpc',
-  eventSourceOptions: () => ({ withCredentials: true }),
+const updates = t.procedure.output(output).subscription(async function* () {
+  yield tracked('1', { count: 1 });
 });
 ```
 
-Native `EventSource` cannot attach arbitrary headers. Supply a compatible
-ponyfill when bearer tokens or other headers are required.
+### `undefined` values in SSE subscriptions
+
+SSE subscriptions can yield `undefined` as of 11.29.9. [#8146](https://github.com/trpc/trpc/pull/8146)
+
+## Cursors, errors, and WebSocket reconnection
+
+### Cursor input for tracked subscriptions
+
+For SSE and WebSockets, accept `lastEventId` in the procedure input, for example with `z.object({ lastEventId: z.string().nullish() }).optional()`. The client can supply the initial cursor, and on reconnect the resolver reads the last received ID from `input.lastEventId` to fetch missed events. [Tracked subscriptions](https://trpc.io/docs/server/subscriptions#tracked)
+
+### Non-plain-object subscription inputs on resume
+
+Starting in 11.31.5, resuming a subscription preserves its input when the input is a non-plain object. [#8202](https://github.com/trpc/trpc/pull/8202)
+
+### Subscription procedure errors
+
+A generator error reaches the server's `onError`, and 5xx procedure errors trigger automatic client reconnection. Other procedure errors end the subscription and reach the client's `onError`. [Error handling](https://trpc.io/docs/server/subscriptions#error-handling)
+
+### WebSocket reconnect errors and backoff
+
+As of 11.25.0, the WebSocket client surfaces reconnect errors and keeps reconnecting if `onClose`, `onError`, or `onConnectionStateChange` throws. As of 11.31.6, lazy WebSocket connections also back off when the server rejects the connection. [#7891](https://github.com/trpc/trpc/pull/7891) [#7896](https://github.com/trpc/trpc/pull/7896) [#8193](https://github.com/trpc/trpc/pull/8193)
+
+### Reconnect WebSocket clients from Fastify
+
+Starting in 11.31.0, the Fastify adapter exposes `broadcastReconnectNotification()` to tell connected tRPC WebSocket clients to reconnect. [#7608](https://github.com/trpc/trpc/pull/7608)
+
+## SSE connection configuration
+
+### Custom SSE request headers
+
+Pass a header-capable constructor as `EventSource`. An async `eventSourceOptions({ op })` callback can compute its constructor options for each operation. [Custom headers](https://trpc.io/docs/client/links/httpSubscriptionLink#custom-headers-through-ponyfill)
 
 ```ts
-httpSubscriptionLink({
-  url: 'https://api.example.com/trpc',
+import { httpSubscriptionLink } from '@trpc/client';
+import { EventSourcePolyfill } from 'event-source-polyfill';
+import { getToken } from './auth';
+
+const link = httpSubscriptionLink({
+  url: '/trpc',
   EventSource: EventSourcePolyfill,
   eventSourceOptions: async ({ op }) => ({
-    headers: { authorization: `Bearer ${await tokenFor(op)}` },
+    headers: { authorization: `Bearer ${await getToken(op.path)}` },
   }),
 });
 ```
 
-As a fallback, `connectionParams` are serialized into the URL and exposed as
-`opts.info.connectionParams` while creating server context. Prefer headers or
-cookies for authentication because URL values have different exposure and
-size characteristics.
+### Refresh SSE connection settings on retry
 
-## Refresh active connection configuration
+Native `EventSource` reconnection reuses the original URL and options. A `retryLink` before `httpSubscriptionLink` can retry a procedure error such as `UNAUTHORIZED` with a fresh `EventSource`, rerunning the `url` and `eventSourceOptions` factories to pick up renewed credentials. [Updating connection settings](https://trpc.io/docs/client/links/httpSubscriptionLink#updatingConfig)
 
-An `EventSource` instance's built-in retry does not rerun the link's `url()` or
-`eventSourceOptions()` callbacks. Place `retryLink` before
-`httpSubscriptionLink` in the subscription branch when expired credentials
-must create a fresh connection.
+### SSE connection parameters in server context
+
+`httpSubscriptionLink` accepts `connectionParams` as a string-to-string record, `null`, or a sync or async factory returning either. The link encodes it in the URL's `connectionParams` query parameter and exposes it to `createContext` as `info.connectionParams`. [Connection parameters](https://trpc.io/docs/client/links/httpSubscriptionLink#connectionParams)
 
 ```ts
-splitLink({
-  condition: (op) => op.type === 'subscription',
-  true: [
-    retryLink({
-      retry: ({ error }) =>
-        error.data?.code === 'UNAUTHORIZED' ||
-        error.data?.code === 'FORBIDDEN',
-    }),
-    httpSubscriptionLink({
-      url: () => getAuthenticatedUrl(),
-      EventSource: EventSourcePolyfill,
-      eventSourceOptions: () => getAuthenticatedOptions(),
-    }),
-  ],
-  false: httpBatchLink({ url }),
+import { httpSubscriptionLink } from '@trpc/client';
+import type { CreateHTTPContextOptions } from '@trpc/server/adapters/standalone';
+
+const link = httpSubscriptionLink({ url: '/trpc', connectionParams: { tenant: 'demo' } });
+const createContext = ({ info }: CreateHTTPContextOptions) => ({
+  tenant: info.connectionParams?.tenant,
 });
 ```
 
-Recreation reads fresh callback values but discards the tracked-event state
-held by the old `EventSource` instance. Account for that distinction when
-combining authentication refresh with resumable streams.
+### SSE reconnection after `maxDurationMs` (since 11.12.0)
 
-## Configure liveness and duration
+SSE subscriptions reconnect automatically when the server closes the stream at the configured `maxDurationMs`.
 
-Advertise an inactivity threshold from the server with
-`sse.client.reconnectAfterInactivityMs`. When neither event data nor a ping
-arrives before that interval, the client enters `connecting` and reconnects.
+### SSE inactivity timeout and keepalives
+
+Set `sse.client.reconnectAfterInactivityMs` in `initTRPC.create()` to reconnect after silence. Pings count as activity, so set `sse.ping.intervalMs` below that timeout when enabling pings. [Timeout](https://trpc.io/docs/client/links/httpSubscriptionLink#timeout) [Server defaults](https://trpc.io/docs/client/links/httpSubscriptionLink#sse-options-on-the-server)
 
 ```ts
 const t = initTRPC.create({
   sse: {
-    ping: { enabled: true, intervalMs: 2_000 },
     client: { reconnectAfterInactivityMs: 3_000 },
+    ping: { enabled: true, intervalMs: 2_000 },
   },
 });
 ```
 
-Server pings are opt-in through `sse.ping`. Choose
-`sse.emitAndEndImmediately` for a one-event mode on runtimes that cannot keep a
-streaming response open.
+### SSE on runtimes without response streaming
 
-SSE subscriptions reconnect after reaching `maxDurationMs` (since 11.12.0).
-A server-enforced connection duration therefore rotates the connection rather
-than leaving the subscription disconnected.
+Set `sse.emitAndEndImmediately: true` in `initTRPC.create()` to end the response after the first emitted data item on a serverless runtime that cannot stream responses. [Server SSE options](https://trpc.io/docs/client/links/httpSubscriptionLink#sse-options-on-the-server)
 
-## Control React subscriptions
+### SSE setup on React Native
 
-Pause `useSubscription` by passing TanStack Query's `skipToken`. The `enabled`
-option is deprecated and scheduled for removal in v12.
-
-```tsx
-import { skipToken } from '@tanstack/react-query';
-
-const subscription = trpc.onPostAdd.useSubscription(
-  paused ? skipToken : undefined,
-  { onData: (post) => console.log(post) },
-);
-
-if (subscription.status === 'error') {
-  return <button onClick={subscription.reset}>Reconnect</button>;
-}
-```
-
-Treat the result as a discriminated state with `idle`, `connecting`, `pending`,
-or `error`. Call `reset()` to restart manually. After the server completes the
-subscription, the result returns to `idle` with `data: undefined`.
-
-## Support React Native
-
-`httpSubscriptionLink` needs ponyfills for EventSource, Streams, and
-AsyncIterator APIs in React Native:
-
-- `rn-eventsource-reborn` for EventSource;
-- `web-streams-polyfill` for `ReadableStream` and `TransformStream`;
-- `@azure/core-asynciterator-polyfill` for AsyncIterator support.
-
-```ts
-import '@azure/core-asynciterator-polyfill';
-import { RNEventSource } from 'rn-eventsource-reborn';
-import { ReadableStream, TransformStream } from 'web-streams-polyfill';
-
-globalThis.ReadableStream ||= ReadableStream;
-globalThis.TransformStream ||= TransformStream;
-
-httpSubscriptionLink({ url, EventSource: RNEventSource });
-```
-
-Prefer the React-Native-networking-backed EventSource. XMLHttpRequest-based
-ponyfills can fail to reconnect after the application returns from the
-background.
+Pass `RNEventSource` from `rn-eventsource-reborn` as the link's `EventSource` so it can reconnect after the app has been in the background. Before creating the link, install `@azure/core-asynciterator-polyfill` and fill missing `globalThis.ReadableStream` and `globalThis.TransformStream` from `web-streams-polyfill`. [React Native setup](https://trpc.io/docs/client/links/httpSubscriptionLink#compatibility-react-native)

@@ -8,192 +8,222 @@ metadata:
 ---
 
 
-# MoveIt 2 Knowledge Patch
+# MoveIt 2 Compatibility Guidance
 
-Load this skill when implementing or migrating MoveIt 2 planning pipelines,
-planner plugins, MoveIt Task Constructor tasks, Servo integrations, trajectory
-processing, or downstream CMake linkage. Prefer the project's manifests,
-configuration, installed headers, and observed runtime behavior when they differ
-from this guidance.
+Load this skill for MoveIt build changes, planning pipelines, Python planning,
+planner configuration, Servo commands, or Task Constructor tasks.
+The references contain configuration details and examples, including explicitly
+scoped MoveIt 1 planner and adapter guidance.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Core planning and pipelines](references/core-planning.md) | Jazzy migration, `moveit_py`, planning profiles, parallel planning, constraints, planning scenes, adapters, trajectories, CMake linkage |
-| [Planner plugins and adapters](references/planner-plugins.md) | OMPL objectives and persistent roadmaps, Pilz limits and sequences, CHOMP configuration, legacy optimizer adapters |
-| [MoveIt Servo](references/servo.md) | Safety scaling, IK configuration, realtime scheduling, C++ and ROS interfaces, smoothing plugins |
-| [MoveIt Task Constructor](references/task-constructor.md) | Stage flow, task lifecycle, planners, properties, pose generation, IK, scene transitions, diagnostics |
+| [Core planning and pipelines](references/core-planning.md) | Build targets and dependencies, distribution support, request adapters, Python planning and scenes, multi-DOF trajectories, loop timing |
+| [Planner plugins and adapters](references/planner-plugins.md) | CHOMP tuning and recovery, MoveIt 1 adapters, OMPL objectives and roadmaps, Pilz limits and sequences |
+| [MoveIt Servo](references/servo.md) | IK parameters, realtime priority, C++ and ROS commands, frames, status, smoothing, demos |
+| [MoveIt Task Constructor](references/task-constructor.md) | Branches, node parameters, task assembly, property inheritance, grasp and placement IK, collisions, execution, diagnostics |
 
-## Breaking and migration-sensitive changes
+## Build and dependency changes
 
-### Link exported CMake targets
-
-Downstream packages should link MoveIt's exported namespaced targets. Do not pass
-MoveIt dependencies to `ament_target_dependencies()`.
+MoveIt packages switched from `ament_target_dependencies` to exported CMake
+targets. Downstream packages should link the namespaced target:
 
 ```cmake
-target_link_libraries(my_target
-  moveit_ros_planning::moveit_ros_planning
-)
+find_package(moveit_ros_planning REQUIRED)
+target_link_libraries(my_target PRIVATE moveit_ros_planning::moveit_ros_planning)
 ```
 
-See [Core planning and pipelines](references/core-planning.md#downstream-cmake-linkage).
+For `AccelerationLimitedPlugin`, `moveit_core` uses OSQP 1.0 from the MoveIt
+`osqp_vendor` fork on Lyrical and Rolling, and apt-packaged OSQP 0.6.x on Humble,
+Jazzy, and Kilted. `MOVEIT_OSQP_V1` selects the revised 1.0 C API.
 
-### Recheck planning-adapter integrations
+Rolling package-share lookups in `moveit_core` and `moveit_ros_planning` migrated
+to the `std::filesystem::path` form of `ament_index_cpp::get_package_share`.
+The Resolute build update removes `moveit_core`'s explicit OctoMap version range.
 
-The planning-pipeline API now represents request and response adapters more
-explicitly. Treat integrations written against the Humble-era API as
-migration-sensitive. Examples using Catkin, `roslaunch`, XML launch files,
-`chomp/OptimizerAdapter`, or `stomp_moveit/StompSmoothingAdapter` describe the
-legacy API and are not copy-paste MoveIt 2 configuration.
+The CMake configurations for `moveit_core`, `moveit_ros_move_group`,
+`moveit_ros_planning`, and `moveit_ros_planning_interface` drop Boost.System.
+`moveit_core` 2.15.3 drops its unused Boost.Filesystem build dependency.
 
-See [Core planning and pipelines](references/core-planning.md#planning-pipeline-and-adapter-migration)
-and [Planner plugins and adapters](references/planner-plugins.md#legacy-planning-adapter-material).
+## Pipeline adapters and trajectory data
 
-### Consume multi-DOF derivatives
+Jazzy supports parallel planning pipelines producing candidate plans for the
+same problem. Its pipeline API separates request adapters that preprocess
+inputs from response adapters that postprocess results.
 
-Multi-DOF trajectories are executable, and newer trajectories populate their
-`velocities` and `accelerations`. Consumers must not assume those derivative
-arrays are empty.
+`ValidateWorkspaceBounds` fills in a 10 m cube when workspace bounds are omitted.
+With `ResolveConstraintFrames` in the request adapter chain, goal constraints
+can use object subframes such as `cup/handle`; the adapter resolves the
+constraint into the corresponding object or robot frame.
 
-See [Core planning and pipelines](references/core-planning.md#multi-dof-trajectories).
+MoveIt 2.10 on Jazzy supports executing multi-DOF joint trajectories.
+Since 2.15.0, `moveit_core` also populates `velocities` and `accelerations`
+alongside the transforms in `multi_dof_joint_trajectory.points`.
+Loops that switched to `rclcpp::WallRate` in `moveit_core`,
+`moveit_ros_move_group`, and `moveit_ros_planning` use a steady clock.
 
-## `moveit_py` quick reference
+## Python planning requests and scenes
 
-### Plan with a group and execute with `MoveItPy`
+`planning_pipelines.pipeline_names` lists the pipeline instances to load.
+Top-level `plan_request_params` supplies defaults for `plan()`; each named
+profile's `<profile>.plan_request_params` selects its pipeline and request
+settings independently of the profile name.
 
-Obtain a group-specific component from `MoveItPy`, configure start and goal
-state on it, then execute the successful result's trajectory through the
-`MoveItPy` instance.
+With a configured `MoveItPy` instance and a planning component that has a start
+state and goal, pass profile names to `MultiPipelinePlanRequestParameters`:
 
 ```python
-moveit = MoveItPy(node_name="moveit_py")
-arm = moveit.get_planning_component("panda_arm")
-arm.set_start_state_to_current_state()
-arm.set_goal_state(pose_stamped_msg=goal, pose_link="panda_link8")
-
-result = arm.plan()
-if result:
-    moveit.execute(result.trajectory, controllers=[])
-```
-
-Named SRDF states use `set_start_state(configuration_name=...)` or
-`set_goal_state(configuration_name=...)`. A `RobotState` goal uses
-`set_goal_state(robot_state=...)`.
-
-### Configure profiles before parallel planning
-
-`planning_pipelines.pipeline_names` loads pipelines. Separately named top-level
-profiles contain `plan_request_params` and select the pipeline, planner ID,
-attempts, scaling factors, and planning time.
-
-```yaml
-planning_pipelines:
-  pipeline_names: [ompl, chomp]
-
-ompl_fast:
-  plan_request_params:
-    planning_pipeline: ompl
-    planner_id: RRTConnectkConfigDefault
-    planning_attempts: 1
-    planning_time: 1.0
-```
-
-Build `MultiPipelinePlanRequestParameters` from the `MoveItPy` instance and
-profile names, then pass it as `multi_plan_parameters`:
-
-```python
-params = MultiPipelinePlanRequestParameters(moveit, ["ompl_fast", "chomp_profile"])
+params = MultiPipelinePlanRequestParameters(robot, ["ompl_rrtc", "chomp"])
 result = arm.plan(multi_plan_parameters=params)
 ```
 
-### Update states before collision checks
+For an explicit single request, use `single_plan_parameters`.
+For a joint goal, construct constraints from the target `RobotState` and matching
+joint model group, then pass them in the `motion_plan_constraints` list.
 
-Use planning-scene monitor `read_write()` contexts for changes and `read_only()`
-contexts for checks. After changing the scene's current state or solving IK,
-call `update()` before transforms or collision checks.
+Configure monitor topics and the initial-state wait in
+`planning_scene_monitor_options`. Use the monitor's `read_write()` context to
+apply a populated `CollisionObject` and update the scene's current state.
+Remove an object with its ID and `CollisionObject.REMOVE`, or clear all objects
+with `scene.remove_all_collision_objects()`.
 
-See [Core planning and pipelines](references/core-planning.md#planning-scene-monitor-contexts).
+After changing a candidate state's joints or solving IK, update its transforms
+before acquiring a `read_only()` context for `scene.is_state_colliding()`.
 
-## Planner selection quick reference
+## CHOMP optimization and legacy adapters
 
-### OMPL objectives and termination
+In `config/chomp_planning.yaml`, `trajectory_initialization_method` accepts
+`quintic-spline`, `linear`, or `cubic` for start-to-goal interpolation.
+Use `fillTrajectory` to seed CHOMP with another planner's path, such as OMPL's.
 
-OMPL configurations can choose path length, mechanical work, minimum-clearance,
-state-cost-integral, or minimax objectives. A configured termination condition
-such as `Iteration[...]`, `CostConvergence[...]`, or `ExactSolution` does not
-replace `allowed_planning_time`; that remains the hard upper bound.
+`planning_time_limit` and `max_iterations` cap overall optimization.
+`max_iterations_after_collision_free` caps iterations after finding a
+collision-free path. `obstacle_cost_weight: 0.0` removes the obstacle term.
 
-### Persistent roadmaps
+Enable recovery to retry with varied optimizer parameters after initial failure;
+`max_recovery_attempts` caps retries after that initial attempt:
 
-PRM-family planners reuse a roadmap across requests when
-`multi_query_planning_enabled` is set. `store_planner_data` and
-`load_planner_data` persist it at `planner_data_path`; storage happens when the
-planner instance is destroyed. Prefer lazy variants when modest scene changes
-require node and edge revalidation; reserve non-lazy variants for static scenes.
+```yaml
+enable_failure_recovery: true
+max_recovery_attempts: 2
+```
 
-### Pilz commands
+The MoveIt 1 Melodic tutorial puts `chomp/OptimizerAdapter` in the base planner's
+ordered `planning_adapters` launch argument and uses `fillTrajectory`.
+Its `stomp_moveit/StompSmoothingAdapter` is work in progress; it smooths an OMPL
+or CHOMP path using `initialization_method: 4` in `stomp_planning.yaml`.
+Both adapter setups load the base and optimizer planners' YAML files.
 
-Set `MotionPlanRequest.planner_id` to `PTP`, `LIN`, or `CIRC`. LIN and CIRC
-require a zero-velocity start and apply request scaling factors to Cartesian
-limits. For sequences, only the first item may specify a start state, adjacent
-blend spheres must not overlap, and any planning failure prevents all execution.
+## OMPL configuration and roadmap reuse
 
-See [Planner plugins and adapters](references/planner-plugins.md) for complete
-configuration, circular constraints, and sequence interfaces.
+The MoveIt 1 OMPL guide sets `optimization_objective` in a planner configuration
+in `ompl_planning.yaml`; `PathLengthOptimizationObjective` is the default.
+Termination choices are `Iteration[num]` with a positive integer,
+`ExactSolution`, and `CostConvergence[solutionsWindow,epsilon]`.
+Convergence requires OMPL 1.5.0 or newer; `MotionPlanRequest.allowed_planning_time`
+caps all three modes.
 
-## MoveIt Task Constructor quick reference
+For orientation path constraints, default sampling uses Cartesian poses and IK.
+The planning group's `enforce_joint_model_state_space: true` switches to
+joint-space rejection sampling. Geometric smoothing uses the planning time
+left over, and more `num_planning_attempts` gives path hybridization more paths.
 
-### Respect result flow
+`multi_query_planning_enabled` keeps roadmaps between requests for PRM, PRM*,
+LazyPRM, and LazyPRM*. Lazy variants revalidate nodes and edges as needed for
+small scene changes; non-lazy variants assume a static scene. Large scene
+changes call for a fresh roadmap. Disk I/O requires OMPL 1.5.0 or newer;
+roadmap writing occurs when the planner instance is destroyed.
 
-Generators produce states in both directions, propagators extend neighboring
-results forward or backward, and connectors bridge independently generated
-states. Serial containers accept end-to-end child solutions; parallel
-containers select, fall back among, or merge alternatives.
+## Pilz limits, requests, and sequences
 
-### Forward properties deliberately
+Before starting `move_group`, set the pipeline's `planning_plugins` list and
+load `pilz_cartesian_limits.yaml` under
+`<robot_description_parameter>_planning.cartesian_limits`.
+Pilz uses the strictest combination of joint limits as common limits for all
+joints; node parameters must be at least as strict as the URDF.
 
-Nested stages do not automatically inherit task properties. Expose selected
-properties to containers, configure them from `Stage::PARENT`, and let wrappers
-such as `ComputeIK` import generated values such as `target_pose` from
-`Stage::INTERFACE`.
+Select `PTP`, `LIN`, or `CIRC` with `MotionPlanRequest.planner_id`.
+Velocity and acceleration scaling apply to joint limits for `PTP` and Cartesian
+limits for `LIN` and `CIRC`. The latter two require zero start velocity and may
+need lower scaling factors when the resulting trajectory exceeds joint limits.
 
-### Monitor the correct scene stage
+For `CIRC`, `center` selects the shorter arc, which must be less than a
+half-circle; `interim` requires passing through a supplied point on an arc
+shorter than a full circle.
 
-`GenerateGraspPose` monitors the earlier `CurrentState`. `GeneratePlacePose`
-monitors the saved attach-object stage so it sees the attached-object transform.
-Move each generator into `ComputeIK`, then configure solution count, separation,
-IK frame, and property sources.
+In a `MotionSequenceRequest`, adjacent `blend_radius` values must sum to less
+than the distance between their goals. Reserve an explicit start state for the
+first goal; later segments chain from preceding goals. Execution starts only
+after all items plan successfully.
 
-See [MoveIt Task Constructor](references/task-constructor.md) for lifecycle,
-planner, motion, planning-scene transition, and diagnostic details.
+Load sequence capabilities through `move_group`'s space-separated `capabilities`.
+`/plan_sequence_path` provides plan-only service use. The `/sequence_move_group`
+action executes by default, even if the robot already satisfies the goal;
+set `planning_options.plan_only = true` to return a plan without execution.
 
-## MoveIt Servo quick reference
+## Servo command handling and smoothing
 
-### Supply IK parameters explicitly
+Servo can use inverse-Jacobian calculations or the group's IK plugin from
+`kinematics.yaml`. Pass `moveit_config.robot_description_kinematics` in the Servo
+node's launch parameters. The plugin must declare custom solver parameters on
+the Servo node before using them.
 
-Pass `robot_description_kinematics` parameters to `ServoNode`. Parameters appear
-under `robot_description_kinematics.<group_name>.<param_name>`. A custom IK
-plugin must declare its own custom parameters because Servo does not accept
-undeclared values from `kinematics.yaml`.
+With a realtime kernel, the main `ServoNode` thread automatically attempts
+`SCHED_FIFO` at priority 40.
 
-### Choose the command and output interfaces
+For C++, select `CommandType::JOINT_JOG`, `TWIST`, or `POSE` to match the command
+passed to `getNextJointState()`. The returned `KinematicState` has names,
+positions, velocities, and accelerations. Read the latest status with `getStatus()`.
 
-Servo accepts `JointJog`, `TwistStamped`, and `PoseStamped` commands on its
-parameterized inputs. Twist and pose messages require `header.frame_id`; twist
-commands use the robot planning frame. `command_out_type` selects either
-`JointTrajectory` or `Float64MultiArray` output.
+For ROS inputs, use `control_msgs/msg/JointJog`, `geometry_msgs/msg/TwistStamped`,
+or `geometry_msgs/msg/PoseStamped` on their configured command topics.
+Both Cartesian message types need `header.frame_id`; twist commands use the
+robot's planning frame. This service call selects twist input (`TWIST`):
 
-### Choose smoothing by constraint needs
+```sh
+ros2 service call /servo_node/switch_command_type moveit_msgs/srv/ServoCommandType '{command_type: 1}'
+```
 
-- `ButterworthFilterPlugin` is inexpensive and avoids joint-space overshoot,
-  but does not explicitly constrain acceleration or jerk.
-- `AccelerationLimitedPlugin` respects acceleration where feasible and
-  preserves direction when kinematics allow, but may overshoot and does not
-  constrain jerk.
-- `RuckigFilterPlugin` gives the smoothest joint-limit- and acceleration-aware
-  output, but may overshoot or swirl at sharp Cartesian corners.
+Use `/<node_name>/pause_servo` to pause servoing; status is published as
+`moveit_msgs/msg/ServoStatus` on `/<node_name>/status`.
 
-See [MoveIt Servo](references/servo.md) for collision behavior, scheduling,
-direct C++ control, services, status, and OSQP compatibility.
+Set `use_smoothing` and `smoothing_filter_plugin_name` to control smoothing:
+
+- `online_signal_smoothing::ButterworthFilterPlugin` avoids joint-space overshoot, can deviate from straight Cartesian motion, and leaves jerk and acceleration unconstrained by the filter.
+- `online_signal_smoothing::AccelerationLimitedPlugin` respects acceleration limits when feasible and preserves direction when kinematics permit; it can overshoot and leaves jerk unconstrained by the filter.
+- `online_signal_smoothing::RuckigFilterPlugin` obeys joint and acceleration limits, but can overshoot or swirl at sharp corners. Preventing swirl requires shaping incoming commands outside Servo.
+
+## Task Constructor assembly and execution
+
+Use `moveit_task_constructor`'s `humble` branch with ROS 2 Humble, or `ros2` when
+building against MoveIt 2 `main`. Pass the robot description, SRDF, and planning
+pipeline configuration to the task node itself. The tutorial keeps its executor
+spinning on a separate thread during planning and execution.
+
+`task.init()` can throw `mtc::InitStageException`. `task.plan(5)` caps successful
+solutions at five. Publish a selected solution through `task.introspection()`
+and check the MoveIt error code returned by `execute()`.
+
+Place `Connect` between chains that generate independent states; one connector
+can select a solver for each planning group. Expose task properties on serial
+containers, configure inheritance from the parent, and select child inheritance.
+
+Save a pointer to `CurrentState` before moving it into the task so `GenerateGraspPose` can
+monitor its scene snapshot. `ComputeIK` takes `target_pose` from the generated
+interface state and `eef` and `group` from the parent.
+For placement, save a pointer to the attachment stage for `GeneratePlacePose`
+and set the wrapper's IK frame to the object ID.
+
+In `MoveRelative`, the IK frame selects the moving link; the stamped direction's
+frame selects the axes. Bound travel with `setMinMaxDistance()`.
+
+In the forward pick sequence, permit hand contact before closing the gripper,
+then attach the object in a later stage before lifting. At placement, open the
+gripper, restore collision checking, then detach in a later stage.
+`ModifyPlanningScene` reverses collision changes during backward propagation;
+`allowCollisions(..., false)` permits the specified contact in that direction.
+
+RViz's **Motion Planning Tasks** display shows successful and failed stage
+solutions and costs. Propagation arrows and solution counts help locate a stage
+to investigate; named stages expose `introspectionId()`.

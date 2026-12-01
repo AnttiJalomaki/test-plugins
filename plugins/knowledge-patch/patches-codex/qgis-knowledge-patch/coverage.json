@@ -2,9 +2,9 @@
   "patch": "qgis-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-22T00:22:58Z",
+  "built_at": "2026-12-01T01:38:20Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "3.42": {
@@ -22,23 +22,92 @@
       "codex": "gaps",
       "build": "included"
     },
+    "4_0_2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "3_44_11": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "4_0_3": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "3_44_12": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "4.2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "4_2_0": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "3.44.13-4.2.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "3_44_13": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "4_2_1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "3_44_14": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "4_2_2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "github-releases": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "qgis4-plugin-migration": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "3.44.13-4.2.1": {
-      "kind": "versioned",
+    "qgis4-plugin-migration-update-2": {
+      "kind": "unversioned",
       "codex": "fully-known",
       "build": "omitted"
+    },
+    "2026-11-qgis-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
   "retire_candidates": [
-    "3.44.13-4.2.1"
+    "4_0_2",
+    "3_44_11",
+    "4_0_3",
+    "3_44_12",
+    "4_2_0",
+    "3.44.13-4.2.1",
+    "3_44_13",
+    "4_2_1",
+    "3_44_14",
+    "4_2_2"
   ]
 }

@@ -1,207 +1,220 @@
 # Core, Animation, and Geometry
 
-Use this reference for core math and scene behavior, animation, serialization, geometry, object state, and general API changes.
+## Animation and time
 
-## Addon module migrations
+### Animation clip metadata in glTF
 
-**Batch:** `migration-guide-r173-r185`
+(r180) Store application metadata in `AnimationClip.userData` to preserve it when exporting a clip with `GLTFExporter` and loading it with `GLTFLoader`.
 
-`USDZLoader` is deprecated in favor of `USDLoader`. `ParametricGeometries` became `ParametricFunctions`, and its former inner geometry classes were removed because the module now exports only parametric functions.
+### AnimationAction interpolation and reversal
 
-## AnimationAction creation and reversal behavior
+(r184) Action creation preserves the interpolant settings. Reversing playback by changing the sign of `timeScale` preserves playback continuity.
 
-**Batch:** `r184`
+### AnimationClip parsing deprecation
 
-Creating an `AnimationAction` now preserves interpolant settings, and reversing `timeScale` no longer causes a jump.
+(r175) `AnimationClip.parseAnimation()` is deprecated. Avoid it when adding code to import animation clips.
 
-## AnimationClip parsing deprecation
+### AnimationClipCreator default clip name
 
-**Batch:** `r175`
+(r175) Clips made by `AnimationClipCreator` default to an empty name. Set the clip's `name` before looking it up by a specific name.
 
-`AnimationClip.parseAnimation()` is deprecated in r175; migrate callers away before it is removed.
+### Bézier animation interpolation
 
-## AnimationClipCreator default name
+(r183) Use `BezierInterpolant` to evaluate animation samples along Bézier curves.
 
-**Batch:** `r175`
+### Timer import, frame updates, and page visibility
 
-`AnimationClipCreator` now uses an empty string as the default clip name when no name is supplied.
-
-## Automatic ExtrudeGeometry shape cleanup
-
-**Batch:** `r175`
-
-`ExtrudeGeometry` now cleans shape data automatically before extrusion, changing how unclean input contours are handled.
-
-## BatchedMesh opacity and wireframes
-
-**Batch:** `r183`
-
-`BatchedMesh` now supports per-instance opacity and wireframe materials.
-
-## BatchedMesh optimization updates
-
-**Batch:** `r182`
-
-`BatchedMesh.optimize()` now updates its index and attributes correctly. Applications that worked around stale geometry data after optimization should recheck those workarounds.
-
-## BezierInterpolant
-
-**Batch:** `r183`
-
-r183 adds `BezierInterpolant` as an animation interpolant for Bézier-interpolated values.
-
-## Box3 and Sphere JSON serialization
-
-**Batch:** `r177`
-
-`Box3` and `Sphere` now provide `toJSON()` and `fromJSON()` methods, so these bounds primitives can be serialized and restored without application-defined adapters.
-
-## Camera scale no longer affects the view matrix
-
-**Batch:** `r183`
-
-Camera scale is now excluded from the view matrix, so scaling a camera no longer scales its view transform.
-
-## CapsuleGeometry height and segmentation
-
-**Batch:** `r176`
-
-`CapsuleGeometry` renames its `length` parameter to `height` and adds a `heightSegments` parameter, allowing separate control over tessellation along the capsule's height.
-
-## Clamped plane-line intersections
-
-**Batch:** `r184`
-
-`Plane.intersectLine()` adds `clampToLine`, allowing callers to request a result clamped to the supplied line.
-
-## Clock deprecation
-
-**Batch:** `r183`
-
-The core `Clock` module is deprecated. New and migrated timing code should use `Timer` instead.
-
-## Closed Catmull-Rom extrusion paths
-
-**Batch:** `r182`
-
-`ExtrudeGeometry` now honors `CatmullRomCurve3.closed`. Extrusions along a closed Catmull-Rom path can therefore produce different geometry after upgrading.
-
-## Corrected copy semantics
-
-**Batch:** `r184`
-
-`Object3D.copy()` now preserves `pivot`, and `RenderTarget.copy()` preserves multiview state.
-
-## Deprecated code removal
-
-**Batch:** `r178`
-
-r178 removes previously deprecated code, so remaining uses of deprecated APIs must be migrated before upgrading.
-
-## Direction-aware bone transforms
-
-**Batch:** `r184`
-
-`SkinnedMesh.applyBoneTransform()` can now take a `Vector4`, supporting both direction and position transformations.
-
-## Float light-probe generation
-
-**Batch:** `r179`
-
-`LightProbeGenerator.fromCubeRenderTarget()` now supports render targets using `FloatType`.
-
-## Indirect drawing offset
-
-**Batch:** `r182`
-
-`BufferGeometry` adds an `indirectOffset` parameter for indirect drawing, allowing geometry to select an offset within indirect draw data.
-
-## Instance velocity
-
-**Batch:** `r183`
-
-`InstanceNode` now supports velocity data for instanced rendering workflows.
-
-## Legacy luminance formats removed
-
-**Batch:** `r176`
-
-`LuminanceFormat` and `LuminanceAlphaFormat` were removed. Textures that still select either legacy format must migrate to a supported format before upgrading.
-
-## LightProbe deserialization removal
-
-**Batch:** `r182`
-
-`LightProbe.fromJSON()` was removed. Direct callers must migrate away from that method when upgrading to r182.
-
-## Line-segment distance queries
-
-**Batch:** `r179`
-
-`Line3` adds a method for computing the closest squared distance between two line segments, so applications no longer need a separate implementation for that query.
-
-## Manual world-matrix invalidation
-
-**Batch:** `migration-guide-r173-r185`
-
-`Object3D.updateWorldMatrix()` now honors `matrixWorldNeedsUpdate`; when `matrixAutoUpdate` is disabled and code changes `.matrix` directly, it must set `.matrixWorldNeedsUpdate = true` before requesting the world-matrix update.
-
-## Matrix3 transform deprecations
-
-**Batch:** `r185`
-
-`Matrix3.scale()`, `Matrix3.rotate()`, and `Matrix3.translate()` are deprecated. Direct callers must migrate away from these methods.
-
-## Object and scene serialization version
-
-**Batch:** `r177`
-
-The Object/Scene serialization format version was increased. Consumers that validate, cache, or route serialized assets by format version must account for the r177 format.
-
-## Object3D static and pivot data
-
-**Batch:** `r183`
-
-`Object3D.static` is now preserved by `copy()` and JSON serialization. `Object3D` also gains `pivot`, with support in exporters and in glTF import and export.
-
-## Quaternion slerp extrapolation
-
-**Batch:** `r183`
-
-Quaternion slerp methods now extrapolate when the interpolation factor lies outside the usual `[0, 1]` interval.
-
-## Rotation and axis convention changes
-
-**Batch:** `migration-guide-r173-r185`
-
-Background and environment-map rotation now follows the same rotation convention as 3D objects. `FBXLoader` also converts +Z-up content to +Y-up automatically, so application-level corrective rotations should be removed.
-
-## SVG shape creation migration
-
-**Batch:** `migration-guide-r173-r185`
-
-`SVGLoader.createShapes()` is deprecated; convert an SVG shape path with `shapePath.toShapes()` instead.
-
-## Timer connection lifecycle
-
-**Batch:** `r174`
-
-`Timer` adds `connect()` and `disconnect()` so applications can explicitly manage its document connection and visibility-event lifecycle.
+(r179) `Timer` moved into the core package. Import it from `three`.
 
 ```js
-timer.connect(document);
-timer.disconnect();
+import { Timer } from 'three';
 ```
 
-## Timer moved into core
+(r183) `Clock` is deprecated. Use `Timer` and call `timer.update()` once per frame before reading `timer.getDelta()`.
 
-**Batch:** `r179`
+(r174) Call `timer.connect(document)` to use the Page Visibility API and avoid large deltas after an inactive tab becomes visible. [r174](https://github.com/mrdoob/three.js/wiki/Migration-Guide#173--174)
 
-`Timer` moved into the core library in r179. Imports that used its former addon location must be updated to the core export.
+## Geometry construction and utilities
 
-## TorusGeometry angular controls
+### Asynchronous mesh simplification
 
-**Batch:** `r183`
+(r186) Use `const simplified = await modifier.modify(geometry, count)` with `SimplifyModifier`. Compare output if exact simplified geometry matters, since the meshoptimizer implementation can produce a different mesh for the same input. [#34021](https://github.com/mrdoob/three.js/pull/34021)
 
-`TorusGeometry` adds `thetaStart` and `thetaLength` controls for selecting the generated angular span.
+### CapsuleGeometry height and subdivisions
 
+(r176) `CapsuleGeometry` replaces its `length` parameter with `height`. Use the new `heightSegments` parameter to subdivide the straight section between the caps.
+
+### ExtrudeGeometry shape cleanup and closed paths
+
+(r175) `ExtrudeGeometry` now cleans the input shape data as part of building the extrusion. Existing callers get the cleanup without passing an option.
+
+(r182) `ExtrudeGeometry` now honors `CatmullRomCurve3.closed` when the curve is passed as `extrudePath`. Set the curve to closed to connect the ends of the extrusion.
+
+### Geometry compression helper inputs
+
+(r169) `GeometryCompressionUtils` functions take a geometry directly. Pass `mesh.geometry` when migrating code that previously passed the mesh. [r169](https://github.com/mrdoob/three.js/wiki/Migration-Guide#168--169)
+
+### In-place triangle conversion
+
+(r186) `BufferGeometryUtils.toTrianglesDrawMode()` modifies the supplied geometry's index in place. Clone the input explicitly when the original index is still needed. [#33878](https://github.com/mrdoob/three.js/pull/33878)
+
+```js
+import { TriangleStripDrawMode } from 'three';
+import { toTrianglesDrawMode } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const triangles = toTrianglesDrawMode(stripGeometry.clone(), TriangleStripDrawMode);
+```
+
+### LoftGeometry
+
+(r185) Use the `LoftGeometry` addon to create a mesh surface through a series of cross-sections.
+
+### Merging interleaved geometry attributes
+
+(2026-10-three-release-notes) `BufferGeometryUtils.mergeVertices()` accepts interleaved attributes. `mergeGeometries()` validates morph attributes and preserves the inputs' `morphTargetsRelative` setting.
+
+### MikkTSpace runtime
+
+(2026-10-three-release-notes) The MikkTSpace tangent generator runs in JavaScript, removing its WebAssembly requirement.
+
+### NURBS volumes
+
+(docs) The NURBS addons include `NURBSVolume` for evaluating a three-parameter NURBS volume. [NURBSVolume](https://threejs.org/docs/pages/NURBSVolume.html)
+
+### Parametric geometry addon
+
+(r175) `ParametricFunctions` replaces `ParametricGeometries` and exports the surface functions. Build the geometry by passing a function from that module to `new ParametricGeometry(surface, slices, stacks)`. [r175](https://github.com/mrdoob/three.js/wiki/Migration-Guide#174--175)
+
+### RoundedBoxGeometry serialization
+
+(r179) `RoundedBoxGeometry` exposes `type` and `parameters` and supports serialization with `toJSON()`.
+
+### Torus cross-section angles
+
+(r183) Use `TorusGeometry`'s `thetaStart` and `thetaLength` parameters to select the starting angle and angular span of the tube cross-section. The `arc` parameter controls the sweep around the main ring.
+
+### UV atlas generation
+
+(2026-10-three-release-notes) Use the `unwrapUVs` addon to generate UV atlases for lightmap and normal-map baking.
+
+## Objects, transforms, and serialization
+
+### Affine matrix determinants
+
+(r185) Use `matrix.determinantAffine()` to compute the determinant of an affine `Matrix4` from its upper-left 3×3 block. Use `matrix.determinant()` for a general 4×4 matrix, including a perspective projection matrix. [#33823](https://github.com/mrdoob/three.js/pull/33823)
+
+### BatchedMesh JSON round trips
+
+(r176) `ObjectLoader` can reconstruct a `BatchedMesh` from the JSON produced by its `toJSON()` method.
+
+### Box3 and Sphere JSON round trips
+
+(r177) Both bounds types support `toJSON()` and `fromJSON()`, so you can persist and restore bounds without defining your own JSON layout.
+
+```js
+import { Box3, Vector3 } from 'three';
+
+const box = new Box3(new Vector3(0, 0, 0), new Vector3(1, 1, 1));
+const restored = new Box3();
+restored.fromJSON(box.toJSON());
+```
+
+### Camera scale and the view matrix
+
+(r183) The camera view matrix excludes scale. If a scene used camera scale to change framing, use the camera's zoom or projection settings.
+
+### Copying and serializing static objects
+
+(r183) `Object3D.copy()` and JSON serialization preserve the `static` flag.
+
+### Custom Object3D disposal
+
+(r186) `Object3D` defines `dispose()`. Call `super.dispose()` inside disposal overrides in custom `Object3D` subclasses. [#34141](https://github.com/mrdoob/three.js/pull/34141)
+
+### LightProbe deserialization
+
+(r182) `LightProbe.fromJSON()` was removed. Use `ObjectLoader.parse()` to restore a serialized light probe.
+
+### Manually invalidated world matrices
+
+(r185) `Object3D.updateWorldMatrix()` honors `matrixWorldNeedsUpdate`. Set `object.matrixWorldNeedsUpdate = true` after directly editing its local matrix when automatic local matrix composition is disabled.
+
+### Matrix3 transform deprecations
+
+(r185) `Matrix3.scale()`, `.rotate()`, and `.translate()` are deprecated. To compose a translation, for example, use `matrix.premultiply(new Matrix3().makeTranslation(x, y))`.
+
+### Object and scene JSON format
+
+(r177) Serialized objects and scenes carry format version `4.7`, previously `4.6`. Update import or asset-validation code that checks the serialized version against a fixed value. Fixed-version checks should accept `4.7` for r177 output.
+
+### Object3D pivot
+
+(r183) Set `object.pivot` to a `Vector3` to rotate and scale around that point, as in `mesh.pivot = new Vector3(1, 0, 0)`. glTF import and export support the pivot.
+
+### Quaternion extrapolation
+
+(r183) Quaternion slerp methods support factors outside `[0, 1]`, so a factor greater than `1` continues the rotation beyond the target and a negative factor extrapolates before the start.
+
+### Skinning positions and directions
+
+(r184) `SkinnedMesh.applyBoneTransform(index, vector)` accepts a `Vector4`. Set `w = 0` for a direction so bone translations are excluded, or `w = 1` for a position.
+
+### Transformed geometry in JSON
+
+(r185) Geometry JSON now preserves transforms applied to procedural geometry, such as a translation baked into a `BoxGeometry` before serialization.
+
+## Bounds and intersection queries
+
+### Degenerate triangle queries
+
+(r160) Check for a `null` result from `Triangle.getBarycoord()` or `Triangle.getInterpolation()` before using the target, since a degenerate triangle returns `null` and zeroes the target vector. [r160](https://github.com/mrdoob/three.js/wiki/Migration-Guide#r159--r160)
+
+### Distance between line segments
+
+(r179) `Line3` can compute the squared distance between two finite segments, including when the closest point lies at an endpoint.
+
+### Plane intersections beyond a segment
+
+(r184) Pass `false` for `clampToLine` in `plane.intersectLine(segment, target, false)` to allow a hit on the infinite line through the segment. The default still restricts hits to the segment.
+
+### Sprite frustum tests
+
+(r178) `Frustum.intersectsSprite()` accounts for the sprite’s offset when testing visibility.
+
+## Instances, attributes, and indirect drawing
+
+### BatchedMesh opacity and wireframes
+
+(r183) `BatchedMesh` supports opacity per instance, so instances can share a material while using different alpha values. Batches can also use wireframe materials.
+
+### GLBufferAttribute normalization
+
+(r178) Set `attribute.normalized = true` on an integer `GLBufferAttribute` to normalize its values when the shader reads them as floats.
+
+### Indirect draw offsets
+
+(r182) Use `geometry.setIndirect(indirectAttribute, byteOffset)` to select a draw command at a byte offset within an indirect buffer.
+
+### Instance counts on Mesh and Sprite
+
+(r177) With `WebGPURenderer`, set `count` on a `Mesh` or `Sprite` to control how many instances it draws.
+
+### Motion vectors for instances
+
+(r183) The node renderer supports per-instance velocity. Animated instances can contribute their own motion vectors to effects that consume a velocity buffer.
+
+### Partial instance attribute uploads
+
+(r181) `InstanceNode` now honors `updateRanges` on instance attributes. Mark the changed component ranges with `addUpdateRange()` when updating part of an attribute.
+
+### Reading unset instance colors
+
+(r184) `InstancedMesh.getColorAt()` and `BatchedMesh.getColorAt()` can be called before any instance colors have been set. Code that detects unset colors by catching an exception needs to check explicitly. [#33079](https://github.com/mrdoob/three.js/pull/33079)
+
+### Storage-backed instances
+
+(r182) `InstanceNode` supports `StorageInstancedBufferAttribute`, so instance data can come from a storage buffer populated by a compute pass.
+
+### Zero-count WebGPU draws
+
+(r176) Set `object.count = 0` to suppress drawing a count-based object such as an `InstancedMesh` while keeping it in the scene.

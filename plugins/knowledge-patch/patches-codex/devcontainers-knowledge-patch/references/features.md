@@ -1,161 +1,170 @@
 # Feature Authoring
 
-## Package and installer contract
+## Feature references and installer options
 
-A Feature directory must contain:
+### Feature publisher redirect (source batch: `0.79.0`)
 
-- `devcontainer-feature.json`
-- An executable `install.sh`
+The Dev Container CLI redirects Feature references from `devcontainers-contrib` to `devcontainers-extra`. Existing `devcontainer.json` files can keep using the old publisher name.
 
-Package any other files in the directory alongside those two. The manifest
-requires only `id`, `version`, and `name`. Make `id` match the directory name
-and prefer lowercase. The image build invokes `install.sh` directly as root.
+### Feature identifier casing
 
-## Options and installer variables
+The Feature spec treats identifiers in `devcontainer.json` as case-insensitive and calls for normalizing them to lowercase.
 
-Options support only `string` and `boolean`.
+### Installer option names and values
 
-- Use `proposals` to suggest values while still accepting free-form input.
-- Use `enum` to enforce a closed set of values.
+Option IDs become environment variables in `install.sh` after replacing punctuation with underscores, collapsing a leading run of digits and underscores to one underscore, and uppercasing the result. Unset options use their manifest defaults, booleans arrive as the strings `true` and `false`, and string options can take either free-form suggestions via `proposals` or a fixed set of choices via `enum`.
 
 ```json
 {
   "options": {
-    "tool-version": {
+    "9-mode": {
       "type": "string",
-      "proposals": ["latest", "1"],
-      "default": "latest"
+      "proposals": ["fast", "small"],
+      "default": "fast"
     }
   }
 }
 ```
 
-Every option is written to `devcontainer-features.env` and sourced for
-`install.sh`. This includes the default for an omitted option.
+With this default, the installer receives `_MODE=fast`.
 
-To derive the installer variable name from the option ID:
+### String shorthand for the version option
 
-1. Replace every non-word character with `_`.
-2. Replace a leading run of digits or underscores with one `_`.
-3. Uppercase the result.
+A string-valued Feature entry in `devcontainer.json` supplies the Feature's `version` option. In this example, `:1` selects the Feature package tag and `"3.10"` is the value the installer receives in `VERSION`.
 
-For example, read the `tool-version` option from `$TOOL_VERSION`.
+```json
+{
+  "features": {
+    "ghcr.io/devcontainers/features/python:1": "3.10"
+  }
+}
+```
 
-## Environment and user identity during installation
+## Installer execution and target accounts
 
-A Feature manifest's `containerEnv` entries become Dockerfile `ENV`
-instructions before that Feature's installer runs. They are therefore
-available during installation and remain in the built container.
+### Feature installer invocation
 
-Although `install.sh` runs as root, use these variables to target configured
-accounts and home directories:
+Build tools should set the execute bit on `install.sh` and invoke it directly so the script's shebang selects the interpreter.
 
-- `_CONTAINER_USER`
-- `_REMOTE_USER`
-- `_CONTAINER_USER_HOME`
-- `_REMOTE_USER_HOME`
+### Container environment during installation
 
-If `remoteUser` is absent, the remote-user variables identify the container
-user.
+A Feature's `containerEnv` values become Dockerfile `ENV` instructions before its installer runs, so `install.sh` can read those values during the image build.
 
-## Lifecycle contributions
+### Target user and home directory
 
-A Feature may contribute:
+The root installer receives `_CONTAINER_USER` and `_CONTAINER_USER_HOME` for the container account and `_REMOTE_USER` and `_REMOTE_USER_HOME` for the development account. With no configured `remoteUser`, both pairs describe the container account.
 
-- `onCreateCommand`
-- `updateContentCommand`
-- `postCreateCommand`
-- `postStartCommand`
-- `postAttachCommand`
+## Lifecycle hooks, customizations, and resource names
 
-At each stage, execute Feature contributions sequentially in Feature
-installation order. Finish all Feature contributions before running the
-corresponding command from `devcontainer.json`.
+### Feature lifecycle hook order
 
-## Stable per-container resources
+For each hook, Feature contributions run from the project workspace in Feature installation order, before the matching hook in `devcontainer.json`. All commands in one Feature's object-form hook finish before the next Feature or the user's hook begins.
 
-Use `${devcontainerId}` in `entrypoint`, `mounts`, and `customizations` to
-create resource names that are unique on a container host and stable across
-rebuilds:
+### Feature customization merges
+
+Within each `customizations` namespace in `devcontainer-feature.json`, the Feature spec takes the union of arrays and replaces other values.
+
+### Stable per-container resource names
+
+Use `${devcontainerId}` in eligible string values of `entrypoint`, `mounts`, and `customizations` to name resources after the build. The alphanumeric ID is unique on the host and stable across rebuilds, and prebuilt images need to keep it out of build inputs.
 
 ```json
 {
   "mounts": [
     {
-      "source": "tool-cache-${devcontainerId}",
-      "target": "/var/cache/tool",
+      "source": "dind-var-lib-docker-${devcontainerId}",
+      "target": "/var/lib/docker",
       "type": "volume"
     }
   ]
 }
 ```
 
-Do not use `${devcontainerId}` in image-build inputs. It is unavailable when
-an image is prebuilt.
+## Dependencies and installation ordering
 
-## Hard dependencies
+### Required Feature dependencies
 
-`dependsOn` is an object with the same Feature-reference and options shape as
-the `features` object in `devcontainer.json`.
+`dependsOn` recursively schedules required Features with the specified options and honors OCI tag or digest pins, with a creation failure if any dependency cannot be installed. For a locally authored Feature, resolve relative dependency paths from the directory containing the active `devcontainer.json`.
 
 ```json
 {
   "dependsOn": {
-    "ghcr.io/example/features/runtime:1": {
-      "extensions": true
-    }
+    "ghcr.io/devcontainers/features/python:1": {"version": "3.10"},
+    "./features/shared": {}
   }
 }
 ```
 
-It recursively installs required Features and honors version or digest pins.
-Resolve a local dependency path relative to the directory containing the
-active `devcontainer.json`. Fail creation for an unresolved or circular hard
-dependency.
+### HTTPS tarball dependencies
 
-## Soft ordering
-
-`installsAfter` is a non-recursive array of unversioned Feature IDs:
+A `dependsOn` key can be the direct HTTPS URL of a packaged Feature tarball. Deprecated release-based identifiers are unsupported, and tools may reject or ignore `dependsOn` when it contains one.
 
 ```json
 {
-  "installsAfter": [
-    "ghcr.io/example/features/base"
-  ]
+  "dependsOn": {
+    "https://example.com/features/devcontainer-feature-tools.tgz": {}
+  }
 }
 ```
 
-It reorders only matching Features already queued by user configuration or
-`dependsOn`. It does not install a missing Feature and does not accept options,
-tags, or digests.
+### Ordering after an optional Feature
 
-## User order overrides
+`installsAfter` takes unversioned IDs and matches them by canonical name, including renamed Features. It applies only to Features already queued through configuration or hard dependencies, and a cycle among applicable ordering constraints should fail resolution.
 
-`overrideFeatureInstallOrder` in `devcontainer.json` gives earlier IDs higher
-priority only after their hard and soft dependencies have been installed. Its
-entries cannot contain options, tags, or digests.
+```json
+{
+  "installsAfter": ["ghcr.io/devcontainers/features/python"]
+}
+```
 
-Reject an override that conflicts with the dependency graph. Do not move a
-Feature ahead of one of its dependencies.
+### User install-order priorities
 
-## Repeated and distinct instances
+In `devcontainer.json`, `overrideFeatureInstallOrder` gives earlier unversioned IDs higher priority across all matching instances whose hard and applicable soft dependencies are satisfied. An ID absent from the resolved installation set may cause resolution to fail.
 
-Feature identity includes exact package contents and option values. Requests
-for the same Feature with different options install distinct instances. Local
-Features are always considered unique.
+```json
+{
+  "features": {
+    "ghcr.io/devcontainers/features/python:1": {}
+  },
+  "overrideFeatureInstallOrder": ["ghcr.io/devcontainers/features/python"]
+}
+```
 
-Make installation and shared-state changes idempotent so multiple instances
-compose safely.
+### Stable order within an installation round
 
-## Renaming and release continuity
+Each round installs all ready Features at the highest priority, ordered lexicographically by fully qualified resource name with any OCI tag or digest removed for this comparison. Ties are broken by tag from oldest to newest (`latest` last), then by number of explicitly supplied options (most first), then by option keys and values (lexicographically), and finally by canonical name (the digest-qualified ID for OCI).
 
-To rename a Feature within a namespace:
+### When a Feature runs more than once
 
-1. Rename its directory and manifest `id`.
-2. Add the former ID to `legacyIds`.
-3. Bump the version.
-4. Republish it.
+OCI references deduplicate when their manifest digests and executed option values match, while direct HTTPS tarball references compare the archive contents and executed option values. Local Features are treated as distinct, and one published Feature can run more than once with different options, so its installer needs to tolerate repeated changes to shared state such as `PATH`.
 
-Continue the existing semantic-version sequence instead of restarting at
-`1.0.0`. Release tooling does not overwrite an exact version that was already
-published and republishes the matching major and minor aliases.
+### OCI dependency metadata
+
+Published OCI manifests carry the complete `devcontainer-feature.json` serialized as the string annotation `dev.containers.metadata`. If it is absent, a tool must download and extract the package to read the dependency declarations.
+
+### Dependency resolution on recreation
+
+Both directly selected Features and their resolved dependencies are stored in image metadata. Resuming the container or creating one from the existing image reuses that resolution, so recreate from `devcontainer.json` without reusing the resolved image to refresh the dependency graph.
+
+## Publishing and testing Features
+
+### Feature renames within a namespace
+
+Rename the source folder and manifest `id` together, add the former ID to `legacyIds`, then bump the existing version sequence and republish. Publishing skips an existing exact version and refreshes the major and minor tags for a new release.
+
+```json
+{
+  "id": "docker-outside-of-docker",
+  "version": "2.0.2",
+  "name": "Docker (Docker Outside of Docker)",
+  "legacyIds": ["docker-from-docker"]
+}
+```
+
+### Duplicate Feature tests
+
+CLI 0.46.0 adds a duplicate mode to `devcontainer features test` to check whether a Feature tolerates repeated installation. [PR #553](https://github.com/devcontainers/cli/pull/553)
+
+### Retaining Feature test containers
+
+Starting in CLI 0.39.0, `devcontainer features test` removes its test containers automatically. Pass `--preserve-test-containers` to keep them for debugging. [PR #450](https://github.com/devcontainers/cli/pull/450)

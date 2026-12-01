@@ -1,315 +1,351 @@
 # Networking, DNS, IPAM, and Firewalls
 
-Use this reference for network creation and attachment, container DNS,
-addressing, gateway selection, direct routing, and host firewall integration.
+## Network creation, IPAM, and address validation
 
-## Network creation and attachment
+### Network name uniqueness and API validation (Engine 25.0.0; engine-api-and-deprecations)
 
-### Network attachment metadata at container creation (25.0.0)
+Engine 25.0.0 enforces unique network names, so provisioning scripts need distinct names for the networks they create. `CheckDuplicate` is deprecated because duplicate names always fail on daemons supporting API v1.44, even for requests made with an older API version. Container creation and network connect also report the full set of validation errors up front, including errors previously deferred to container start.
 
-The long form of `--network` adds `mac-address` and `link-local-ip`, and
-`docker run` and `docker container create` accept multiple `--network` flags.
-Containers can therefore start with several fully specified attachments instead
-of requiring later `network connect` calls.
+### Reserved network names (2026-09-docker-release-notes)
 
-```console
-docker run --network name=frontend,mac-address=02:42:ac:11:00:02 --network name=backend,link-local-ip=169.254.1.10 alpine
+Engine 29.8.0 rejects `container` and `container:` as network names. Use different names when provisioning networks.
+
+### IPAM validation and repair (Engine 25.0.0)
+
+Network creation validates IPAM settings, including that `--ip-range` fits within `--subnet`. The daemon automatically repairs older networks whose IP range is larger than the subnet.
+
+### Validation of existing Swarm networks (Engine 26.0.0)
+
+Existing Swarm networks are exempt from the newer network validation rules.
+
+### IPv6 enablement from a subnet (Engine 25.0.0)
+
+Specifying an IPv6 `--subnet` on network creation automatically enables IPv6 for that network.
+
+### Automatic IPv6 subnets (Engine 27.0.1)
+
+`docker network create --ipv6` can allocate a subnet from an automatically added, host-derived Unique Local Address (ULA) pool when neither the command nor `default-address-pools` supplies an IPv6 prefix. Manually configured IPv6 pools can now use any size.
+
+### IPv6-only networks (Engine 28.0.0)
+
+Create a user-defined IPv6-only bridge with `docker network create --ipv6 --ipv4=false v6net`. API v1.48 accepts `EnableIPv4: false` on network creation and reports `EnableIPv4` on inspection. A user-defined bridge needs at least one address family, and the default bridge, Windows networks, and Swarm networks require IPv4. `macvlan` and `ipvlan` can disable address assignment for both families.
+
+### IPv6 addressing on the default bridge (Engine 28.0.0)
+
+The daemon can enable IPv6 on its default bridge with `{"ipv6":true}` and no `fixed-cidr-v6`. Default-bridge IPv6 addresses are assigned by IPAM, and IPAM now supports prefixes shorter than `/64`. Automatically assigned MAC addresses on bridge and macvlan interfaces are random.
+
+### Gateway IP reservations (Engine 28.0.0)
+
+The daemon skips automatic gateway IP reservation for internal bridges using `com.docker.network.bridge.inhibit_ipv4`, parentless macvlan or ipvlan networks, and L3 ipvlan networks. A custom network driver can advertise `GwAllocChecker` and respond to `GwAllocCheckerRequest` to decline a gateway allocation for its network.
+
+### Prefix sizes from the default address pools (engine-release-history)
+
+In Engine 29.0, use an unspecified address with a prefix length to let IPAM choose the network address at that size, for example `docker network create --subnet 0.0.0.0/24 app-net` (or `--ipv6 --subnet ::/96` for IPv6). A downgrade to an Engine without this feature requires recreating networks created this way.
+
+### Static addresses on automatically allocated subnets (engine-release-history)
+
+Engine 29.0.4 and 29.1.3 allow `docker run --ip` on a network whose subnet was selected automatically. Choose the address from the subnet reported by `docker network inspect NETWORK`.
+
+### Link-local address validation (2026-10-docker-release-notes)
+
+Engine 29.9.1 rejects invalid `--link-local-ip` values during container creation or network connection. Use an address from `169.254.0.0/16` for IPv4 or `fe80::/10` for IPv6.
+
+### Shared macvlan parent interfaces (Engine 27.0.1)
+
+Multiple macvlan networks can use the same parent interface.
+
+### Explicit gateways for macvlan and IPvlan L2 (engine-release-history)
+
+Engine 29.0 requires an explicit `--gateway` in the network's IPAM configuration to install a default gateway on macvlan and IPvlan L2 attachments.
+
+## Network attachments, interface names, and gateways
+
+### Multiple network attachments with per-network addresses (Engine 25.0.0)
+
+Repeat `--network` on `docker run` or `docker container create`. The long form accepts `mac-address` and `link-local-ip` for a specific attachment. This example uses existing `frontend` and `backend` networks.
+
+```sh
+docker run --network name=frontend,mac-address=02:42:ac:11:00:42,link-local-ip=169.254.100.10 --network backend alpine true
 ```
 
-### Unique network names (25.0.0)
+### MAC addresses across container restarts (Engine 26.0.0)
 
-Engine now enforces unique network names, so automation must not rely on
-creating multiple networks with the same name.
+On restart, the daemon can regenerate automatically assigned MAC addresses and preserves explicitly configured addresses. Recreate containers made with 25.0.0 because they may have duplicate MAC addresses, and recreate containers made with 25.0.0 or 25.0.1 whose custom MAC addresses were replaced when started under 25.0.2.
 
-### Network attachment driver options (27.0.1)
+### Per-interface sysctls on network attachments (Engine 27.0.1; Engine 28.0.0)
 
-`docker stack deploy` now accepts `driver_opts` on a service's network
-attachment. Per-interface sysctls can be supplied through the endpoint driver
-option during container creation or network connection; use the `IFNAME`
-placeholder because setting an interface such as `eth0` through the
-container-wide `--sysctl` form is planned to be rejected.
+In Engine 27.0.1, set interface-specific sysctls when creating a container or connecting it to a network with the `com.docker.network.endpoint.sysctls` driver option. Use `IFNAME` for the interface name so the daemon can substitute the assigned name, and migrate per-interface settings from `--sysctl` before a future release rejects them.
 
-```console
-docker run --network name=mynet,driver-opt=com.docker.network.endpoint.sysctls=net.ipv4.conf.IFNAME.log_martians=1 IMAGE
+```sh
+docker run --network name=mynet,driver-opt=com.docker.network.endpoint.sysctls=net.ipv4.conf.IFNAME.log_martians=1 alpine true
 ```
 
-### Reusing macvlan parents (27.0.1)
+In Engine 28.0.0, a container on a custom network rejects `--sysctl net.ipv4.conf.eth0.log_martians=1`. Set the sysctl on the attachment with `com.docker.network.endpoint.sysctls`.
 
-Multiple macvlan networks may now use the same parent interface, so one parent
-can back independently configured macvlan networks.
+### Driver options on stack network attachments (Engine 27.0.1)
 
-### Explicit default-gateway selection (28.0.0)
+`docker stack deploy` accepts `driver_opts` under a service's individual network attachment.
 
-Network attachments accept `gw-priority`; the highest value selects the
-container's default gateway, with equal priorities resolved by network-name
-order. On `docker run`, it is available through extended `--network` syntax.
-
-```console
-docker run --network=name=frontend --network=name=egress,gw-priority=100 IMAGE
+```yaml
+services:
+  app:
+    image: alpine
+    networks:
+      appnet:
+        driver_opts:
+          com.docker.network.endpoint.sysctls: net.ipv4.conf.IFNAME.log_martians=1
+networks:
+  appnet:
+    driver: overlay
 ```
 
-### Container interface naming (28.0.0)
+### Container default gateway priority (Engine 28.0.0)
 
-Linux built-in network drivers accept endpoint option
-`com.docker.network.endpoint.ifname` to choose the container-side interface
-name. Avoid names that can collide with auto-generated `ethN` devices because
-multi-network attachment order is not guaranteed.
+The highest-priority endpoint supplies the default gateway, with ties broken by lexicographic network name. Use `--network name=uplink,gw-priority=1` on `docker run` or `docker container create`, or `--gw-priority 1` on `docker network connect`. API clients set `GwPriority` in the endpoint settings.
 
-```console
-docker run --network=name=bridge,driver-opt=com.docker.network.endpoint.ifname=en0 IMAGE
-```
+### Interface names on network attachments (Engine 28.0.0)
 
-## MAC addresses and interface addressing
+With a built-in Linux driver, `docker network connect --driver-opt=com.docker.network.endpoint.ifname=lan0 backend app` names the attachment interface `lan0`. Choose a name outside the automatic `ethN` sequence to avoid collisions when attaching several networks.
 
-### Container MAC persistence and repair (26.0.0)
+### Interface naming by remote network drivers (2026-09-docker-release-notes)
 
-Generated MAC addresses are no longer restored across a restart, while
-explicitly configured MAC addresses are preserved. Containers created by Engine
-25.0.0 may have duplicate MACs and must be re-created; containers created by
-25.0.0 or 25.0.1 with configured MACs must also be re-created if they were
-started by 25.0.2 and received generated addresses.
+On Engine 29.8.0, remote network-driver plugins can set the container-side interface name through `DstName` in the `Join` response.
 
-### Randomized interface addresses (28.0.0)
+### Dual-stack `host-gateway` (Engine 28.0.0)
 
-Bridge and macvlan container interfaces now receive randomly generated MAC
-addresses and send gratuitous ARP or Neighbor Advertisement messages at
-startup. IPv6 addresses on the default bridge are now assigned by IPAM instead
-of being derived from the MAC address.
+`--add-host host.example:host-gateway` adds IPv4 and IPv6 entries when the default bridge has both addresses. Override them by passing `--host-gateway-ip` once per family or setting `{"host-gateway-ips":["192.0.2.1","2001:db8::1111"]}` in `daemon.json`.
 
-## IPv6 activation and allocation
+### Host mappings in stack deployments (Engine 26.0.0)
 
-### IPv6 network activation and overlay transport (25.0.0)
-
-Supplying an IPv6 subnet now automatically enables IPv6 for that network.
-Overlay networks can also use IPv6 transport.
-
-### IPv6 on the container loopback interface (26.0.0)
-
-Engine now attempts to enable IPv6 on every container's loopback interface, so
-even an IPv4-only container normally has `::1`; IPv6 entries are omitted from
-`/etc/hosts` when IPv6 cannot be enabled. Disable it explicitly when required.
-
-```console
-docker run --sysctl net.ipv6.conf.all.disable_ipv6=1 IMAGE
-```
-
-### Automatic IPv6 address allocation (27.0.1)
-
-Creating a bridge with `--ipv6` and no IPv6 subnet now uses a host-derived ULA
-prefix automatically when no IPv6 default pool was configured, and IPv6 entries
-in `default-address-pools` may be any size. IPv6 can be enabled for every custom
-bridge with the following daemon setting; `DOCKER_ALLOW_IPV6_ON_IPV4_INTERFACE`
-no longer has any effect.
-
-```json
-{
-  "default-network-opts": {
-    "bridge": {"com.docker.network.enable_ipv6": "true"}
-  }
-}
-```
-
-### IPv4-free networks (28.0.0)
-
-`docker network create --ipv4=false` disables IPv4 address assignment. A
-user-defined bridge must retain IPv4 or IPv6, the default bridge cannot disable
-IPv4, and Windows and Swarm networks do not support this setting; macvlan and
-ipvlan can disable either or both address families.
-
-```console
-docker network create --ipv6 --ipv4=false v6-only
-```
-
-### Expanded IPv6 daemon and IPAM configuration (28.0.0)
-
-The daemon's `--ipv6` or `"ipv6": true` setting no longer requires
-`fixed-cidr-v6`, and IPAM supports IPv6 subnets larger than `/64`. IPv6 loopback
-is also treated as an insecure-registry address by default.
-
-### Dual-stack `host-gateway` (28.0.0)
-
-When the default bridge has IPv6, `host-gateway` produces both IPv4 and IPv6
-`/etc/hosts` entries. Two `--host-gateway-ip` values may override them, or
-daemon configuration can provide both through `host-gateway-ips`.
-
-```json
-{
-  "host-gateway-ips": ["192.0.2.1", "2001:db8::1111"]
-}
-```
-
-## DNS and host mappings
-
-### Stack-deploy host mappings (26.0.0)
-
-Compose files passed to `docker stack deploy` now accept `=` as the separator
-in host mappings and accept bracketed IPv6 addresses.
+In files passed to `docker stack deploy`, `extra_hosts` accepts `=` between the hostname and address and accepts bracketed IPv6 addresses.
 
 ```yaml
 services:
   app:
     image: alpine
     extra_hosts:
-      - "example=[2001:db8::10]"
+      - "gateway=[2001:db8::1]"
 ```
 
-### Rootless host-loopback access (26.0.0)
+## Bridge gateway modes and port reachability
 
-Rootless containers can opt into reaching the host at `10.0.2.2` by setting
-`DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=false`; its default remains
-`true`.
+### Routed bridge gateway modes (Engine 27.0.1)
 
-```console
+With IPv6 firewalling enabled, `routed` opens published container ports for direct access over a route to the container subnet and skips NAT and masquerading. For a mapping that applies only to `routed`, use `0.0.0.0` or `::` to select the address family and omit the host port.
+
+```sh
+docker network create --ipv6 -o com.docker.network.bridge.gateway_mode_ipv6=routed v6net
+```
+
+The equivalent IPv4 option is `com.docker.network.bridge.gateway_mode_ipv4`.
+
+### Bridge port access (Engine 28.0.0)
+
+Bridge firewall rules now block direct routed access to unpublished ports even with a `FORWARD` policy of `ACCEPT`. The host itself can still reach them by container IP. Neighboring hosts can no longer reach port mappings on the host’s loopback addresses. Published ports on a `routed` bridge are now directly reachable from other bridges on the same host. Set `com.docker.network.bridge.gateway_mode_ipv4` or its `ipv6` counterpart to `nat-unprotected` if the network deliberately needs direct routed access to unpublished ports.
+
+### Isolated internal bridges (Engine 28.0.0)
+
+`docker network create --internal -o com.docker.network.bridge.gateway_mode_ipv4=isolated app-internal` creates a bridge without a host-side IPv4 address. Containers lose access to host services through that bridge address.
+
+### Reachability between bridge networks (engine-release-history)
+
+Engine 29.0 removes the `DOCKER-ISOLATION-STAGE-1` and `DOCKER-ISOLATION-STAGE-2` iptables chains. Containers can reach other bridges' host-published ports with the userland proxy disabled and can reach container addresses on other bridges that use `nat-unprotected`.
+
+### Published ports through a secondary routed network (engine-release-history)
+
+In Engine 29.0, a published port on an attachment in `routed` gateway mode remains reachable through that attachment even if another network supplies the container's default gateway.
+
+### Shared IPv4 and IPv6 host ports (Engine 27.0.1)
+
+Publishing a port with an ephemeral host port or a host port range allocates the same host port on IPv4 and IPv6, including bindings to specific addresses. Container creation fails if no port is available on every requested address.
+
+### Published ports with inter-container communication disabled (2026-10-docker-release-notes)
+
+In Engine 29.9.0, containers on a bridge with inter-container communication disabled can use IPv6 Neighbor Discovery and reach published ports from the same network. This includes Swarm ports published through the routing mesh.
+
+### Routed ports in container listings (2026-10-docker-release-notes)
+
+Engine 29.9.0 shows published ports for networks in `routed` gateway mode in both `docker ps` and `GET /containers/json`.
+
+### Experimental Swarm support with nftables (2026-11-docker-release-notes)
+
+Engines using the nftables firewall backend can join a Swarm starting with 29.10.0. This support is experimental.
+
+### Multiple host port bindings with nftables (2026-11-docker-release-notes)
+
+With the nftables backend and `userland-proxy` disabled, Engine 29.10.0 supports publishing one container port on multiple host ports, for example `-p 8080:80 -p 8081:80`.
+
+## Host firewall integration and migration
+
+### IPv6 firewalling by default (Engine 27.0.1)
+
+Linux bridge networks enable `ip6tables` by default without requiring experimental mode, restricting outside access to published ports and masquerading outbound traffic in the default `nat` mode. Set `"ip6tables": false` in `daemon.json` or pass `dockerd --ip6tables=false` to opt out. If the enabled firewall cannot function on the host, the daemon starts but IPv6 network creation fails.
+
+### IPv6 by default on custom bridges (Engine 27.0.1)
+
+To enable IPv6 on new custom bridge networks, pass `dockerd --default-network-opt=bridge=com.docker.network.enable_ipv6=true` or set `{"default-network-opts":{"bridge":{"com.docker.network.enable_ipv6":"true"}}}` in `daemon.json`.
+
+### Firewalld bridge forwarding (Engine 27.0.1)
+
+On hosts running firewalld, the daemon creates the `docker-forwarding` policy, which allows forwarding from any zone to the `docker` zone.
+
+### Bridge firewall requirements and downgrades (Engine 28.0.0)
+
+The Linux kernel must support `ipset`. Before starting an older daemon after a downgrade, reboot to clear the runtime firewall rules or remove the v28 forwarding rules below. To restore direct access to unpublished ports on a host that previously used a `FORWARD` policy of `ACCEPT`, also remove the corresponding per-bridge `DROP` rules in the `DOCKER` chain.
+
+```sh
+iptables -D FORWARD -m set --match-set docker-ext-bridges-v4 dst -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+ip6tables -D FORWARD -m set --match-set docker-ext-bridges-v6 dst -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+iptables -D FORWARD -m set --match-set docker-ext-bridges-v4 dst -j DOCKER
+ip6tables -D FORWARD -m set --match-set docker-ext-bridges-v6 dst -j DOCKER
+```
+
+### IPv6 forwarding policy (Engine 28.0.0)
+
+The daemon sets the IPv6 filter `FORWARD` policy to `DROP` only when it enables IPv6 forwarding itself. Hosts that enable forwarding separately must set any required default forwarding policy in the host firewall.
+
+### IP forwarding with the nftables backend (engine-release-history)
+
+Engine 29.0 adds the experimental daemon setting `{"firewall-backend":"nftables"}`. Enable IP forwarding on the host for bridges that need it, and enforce the desired forwarding policy in the host firewall. `--ip-forward=false` skips the daemon's check, which can leave bridge port forwarding unavailable.
+
+### Firewall marks for bridge traffic (engine-release-history)
+
+Set `--bridge-accept-fwmark=1` on the Engine 29.0 daemon to accept bridge packets carrying mark 1. This overrides the daemon's drop rules for both iptables and nftables.
+
+### SCTP checksum workaround lifecycle (Engine 28.0.0; engine-release-history)
+
+Engine 28.0.0 stops adding the SCTP checksum mangle rule. In that release, set `DOCKER_IPTABLES_SCTP_CHECKSUM=1` in the daemon environment if an existing setup still depends on the rule.
+
+Engine 29.0 removes the iptables mangle rule for SCTP checksum completion. Setting `DOCKER_IPTABLES_SCTP_CHECKSUM=1` no longer adds it.
+
+### Bridge zones in firewalld (2026-10-docker-release-notes)
+
+Engine 29.9.1 skips adding bridge interfaces to firewalld's `docker` zone when both `iptables` and `ip6tables` are disabled. The daemon can also restore bridges assigned to other firewalld zones at startup.
+
+### iptables cleanup when switching to nftables (2026-11-docker-release-notes)
+
+Engine 29.10.0 cleans up residual iptables rules and the empty `DOCKER` chain when switching to nftables after a release older than 28.0.1 used iptables.
+
+### iptables rules across firewalld service changes (2026-11-docker-release-notes)
+
+Engine 29.10.0 restores its iptables rules when firewalld stops or when firewalld starts after the Docker daemon.
+
+### Managed bridges and default address pools (2026-11-docker-release-notes)
+
+Engine 29.10.0 preserves `docker0` on daemon restart when a user-managed bridge and `default-address-pools` are both configured.
+
+## IPv6 interface behavior and DNS
+
+### IPv6 on container loopback (Engine 26.0.0)
+
+The daemon attempts to enable `::1` on container loopback even on IPv4-only networks and omits IPv6 entries from `/etc/hosts` if IPv6 is unavailable. Set this sysctl to disable IPv6 explicitly.
+
+```sh
+docker run --rm --sysctl net.ipv6.conf.all.disable_ipv6=1 alpine cat /etc/hosts
+```
+
+### Retired IPv6 compatibility variable (Engine 27.0.1)
+
+`DOCKER_ALLOW_IPV6_ON_IPV4_INTERFACE` no longer takes effect. If a read-only `/proc/sys/net` prevents the daemon from disabling IPv6 on an interface, create the network with `--ipv6` to enable it explicitly.
+
+### IPv6 bridge link-local addresses (Engine 27.0.1)
+
+IPv6-enabled bridges keep the kernel-assigned link-local address in place of `fe80::1`.
+
+### DNS isolation on internal networks (Engine 26.0.0)
+
+The embedded resolver keeps DNS queries from containers attached only to internal networks off external DNS servers, including when the host uses a local DNS stub.
+
+### Host access to internal bridge networks (Engine 26.0.0)
+
+IP connectivity between the host and containers on an internal bridge network is restored.
+
+### DNS names on Windows' default NAT network (Engine 26.0.0)
+
+Containers on the default Windows `nat` network have DNS names again.
+
+### Windows DNS forwarding and retired feature flag (Engine 27.0.1; Engine 28.0.0)
+
+In Engine 27.0.1, the embedded resolver for Windows containers forwards external DNS requests by default, including queries from `nslookup`. In that release, set `{"features":{"windows-dns-proxy":false}}` in `daemon.json` to disable forwarding temporarily.
+
+In Engine 28.0.0, remove the retired `windows-dns-proxy` feature flag from Windows daemon configuration.
+
+### IPv6 DNS upstreams (Engine 26.0.0)
+
+The embedded DNS resolver uses IPv6 nameservers from the host's `resolv.conf` as upstreams. Those addresses are omitted from the container's `resolv.conf`.
+
+### DNS upstreams on Linux (Engine 28.0.0)
+
+The embedded resolver contacts nameservers from the host’s `/etc/resolv.conf` through the host network namespace. If that file has no nameservers and there is no `--dns` override, only the default bridge network and build containers use the built-in public DNS fallback.
+
+### Resolver edits survive container restarts (engine-release-history)
+
+From Engine 29.1.0, the daemon preserves user edits to the container's `/etc/resolv.conf` across restarts.
+
+### DNS on user-defined networks without host nameservers (2026-11-docker-release-notes)
+
+Engine 29.10.0 restores DNS resolution on user-defined networks when the host's `/etc/resolv.conf` is missing or contains no valid nameservers.
+
+## Userland proxy and rootless networking
+
+### Userland proxy validation at startup (Engine 25.0.0)
+
+The daemon validates `userland-proxy-path` during startup. An invalid path can prevent the daemon from starting before any container publishes a port.
+
+### Userland proxy discovery (Engine 27.0.1)
+
+The daemon also searches `/usr/local/libexec` and `/usr/libexec` when resolving a `docker-` prefixed userland proxy binary by name.
+
+### Userland proxy compatibility (Engine 28.0.0)
+
+Use the `docker-proxy` binary shipped with the upgraded daemon when configuring a custom proxy path. The `rootlesskit-docker-proxy` executable is no longer used or shipped.
+
+### Rootless access to host loopback (Engine 26.0.0)
+
+Set this variable in the rootless daemon's startup environment to let containers reach host loopback at `10.0.2.2`. The variable defaults to `true`, which disables host loopback access.
+
+```sh
 export DOCKERD_ROOTLESS_ROOTLESSKIT_DISABLE_HOST_LOOPBACK=false
 ```
 
-### Container DNS isolation and IPv6 upstreams (26.0.0)
+### Rootless network fallback (engine-release-history)
 
-DNS requests from a container attached only to an internal network are no
-longer forwarded externally when the host resolver uses a loopback address such
-as `127.0.0.53`. Host IPv6 nameservers are now used as upstreams by Engine's
-internal DNS instead of being copied into the container's `resolv.conf`.
+In Engine 29.0, `dockerd-rootless.sh` tries `pasta` from the passt package when `slirp4netns` is unavailable.
 
-### Host resolver behavior (28.0.0)
+### Rootless IPv4 port forwarding with pesto (2026-09-docker-release-notes)
 
-Nameservers from the host's `/etc/resolv.conf` are now contacted from the host
-network namespace. If that file has no nameservers and there is no `--dns`
-override, Docker no longer falls back to Google DNS except for the default
-bridge and build containers.
+Engine 29.8.0 supports RootlessKit's `pesto` port driver with the `pasta` network driver. It supports IPv4 only. Set this in the rootless daemon's startup environment.
 
-### Legacy-link and resolver persistence (engine-release-history)
-
-Legacy links no longer inject their environment variables automatically;
-temporarily restore them by starting the daemon with
-`DOCKER_KEEP_DEPRECATED_LEGACY_LINKS_ENV_VARS=1`. From Engine 29.1, a
-user-modified container `/etc/resolv.conf` is preserved across container
-restarts.
-
-## Gateway and IPAM allocation
-
-### IPAM validation and legacy-network repair (25.0.0)
-
-Network creation now validates IPAM configuration. Engine also repairs networks
-from older releases whose `--ip-range` is larger than their `--subnet`.
-
-### Optional gateway allocation (28.0.0)
-
-Engine no longer reserves a gateway address when none is needed for inhibited
-internal bridges, parentless macvlan or ipvlan networks, and L3 ipvlan modes. A
-custom network driver can advertise `GwAllocChecker` and decline gateway
-allocation after inspecting the network options.
-
-### Network gateway and IPAM allocation changes (engine-release-history)
-
-Macvlan and IPvlan L2 networks no longer receive a default gateway unless IPAM
-explicitly supplies `--gateway`. A requested subnet can use an unspecified
-address to select only its prefix size from the default pools, and containers
-can now request a specific IP even when the network was not created with an
-explicit subnet.
-
-```console
-docker network create --subnet 0.0.0.0/24 --subnet ::/96 pooled
+```sh
+export DOCKERD_ROOTLESS_ROOTLESSKIT_PORT_DRIVER=pesto
 ```
 
-## Bridge gateway modes and direct routing
+### Rootless host-loopback isolation with pasta (2026-09-docker-release-notes)
 
-### Routed bridge gateway mode (27.0.1)
+Engine 29.8.0 enforces RootlessKit's `--disable-host-loopback` when using the `pasta` network driver.
 
-Bridge networks gain `com.docker.network.bridge.gateway_mode_ipv6=<nat|routed>`
-and the corresponding IPv4 option. `routed` installs no NAT or masquerading for
-published ports, so the surrounding network must route container addresses to
-the host; routed-only mappings accept only `0.0.0.0` or `::` and no host port,
-and additional host firewall rules may be needed to limit remote access.
+## Swarm overlay encryption, IPv6 transport, and ports
 
-```console
-docker network create --ipv6 -o com.docker.network.bridge.gateway_mode_ipv6=routed mynet
-```
+### IPv6 transport for overlay networks (Engine 25.0.0)
 
-When firewalld is active, Docker creates a `docker-forwarding` policy allowing
-forwarding from any zone to the `docker` zone.
+Swarm overlay networks can carry traffic between hosts over IPv6.
 
-### Dual-stack port allocation (27.0.1)
+### Firewall rules for encrypted overlay networks (Engine 25.0.0)
 
-For a mapping without an explicit host port, or one using a host-port range,
-Engine now chooses the same available port for IPv4 and IPv6. Container
-creation fails if no one port is available on every required address.
+The daemon no longer appends `ACCEPT` rules to the `INPUT` iptables chain for encrypted overlay networks. If the host firewall blocks incoming encrypted overlay traffic, add an explicit rule permitting it.
 
-### Direct-routing hardening (28.0.0)
+### Encrypted overlays during mixed-version upgrades (engine-release-history)
 
-Remote direct access to unpublished container ports is now blocked; publish
-required ports or deliberately use `nat-unprotected` when that exposure is
-intended. Security fixes also prevent remote direct access to published
-container ports and neighboring hosts from reaching ports published on a host
-loopback address.
+When upgrading to 29.2.1, account for encrypted overlay traffic failing to reach containers on peers running 29.0.0 through 29.2.0, 28.2.2, 25.0.13, or 25.0.14.
 
-### Additional bridge gateway modes (28.0.0)
+### Swarm port publishing on host IPv6 addresses (2026-10-docker-release-notes)
 
-Bridge networks add `nat-unprotected`, which performs NAT without per-port
-filtering and therefore permits direct routing to every container port. An
-internal network can use `isolated`, which leaves its bridge without a host
-address; `routed` networks are now reachable from other bridge networks on the
-same host as well as externally.
+Engine 29.9.0 supports reaching published Swarm service ports at the host's IPv6 addresses when `userland-proxy` is enabled.
 
-```console
-docker network create --internal -o com.docker.network.bridge.gateway_mode_ipv4=isolated private
-```
+### Encrypted overlay traffic and IPsec cleanup (2026-10-docker-release-notes)
 
-## Host firewall ownership
+Engine 29.9.0 prevents encrypted-overlay traffic from being sent in cleartext when kernel encryption setup fails. A node also releases the overlay's IPsec state when its last container leaves the network.
 
-### Encrypted-overlay firewall responsibility (25.0.0)
+### Overlay MTU on IPv6 Swarm data paths (2026-11-docker-release-notes)
 
-The daemon no longer appends permissive rules to the end of the host `INPUT`
-chain for encrypted overlay networks. Hosts with a restrictive firewall may
-need an explicit rule permitting incoming encrypted overlay traffic.
-
-### IPv6 firewalling by default (27.0.1)
-
-`ip6tables` is stable and enabled by default for Linux bridge networks. On
-IPv6-enabled bridges this restricts external access to published ports and
-enables outbound masquerading; set `"ip6tables": false` only to restore the old
-unfiltered behavior, and note that a host with nonfunctional `ip6tables` cannot
-create IPv6 networks while it is enabled.
-
-### Bridge-firewall upgrade requirements (28.0.0)
-
-Linux hosts now need kernel `ipset` support, and Engine 28 substantially changes
-the iptables and ip6tables rules used for publishing and isolation. Downgrading
-requires removing the new rules before starting the older daemon; rebooting is
-the documented simplest cleanup.
-
-### IPv6 forwarding policy ownership (28.0.0)
-
-Docker sets the ip6tables `FORWARD` policy to `DROP` only when Docker itself
-enables IPv6 forwarding. If the host enables forwarding independently, the
-administrator must set an appropriate forwarding policy rather than relying on
-Docker to secure it.
-
-### SCTP checksum compatibility (28.0.0)
-
-Docker no longer installs its iptables mangle rule for SCTP checksums. Set
-`DOCKER_IPTABLES_SCTP_CHECKSUM=1` in the daemon environment as a temporary
-compatibility switch if that rule is still required.
-
-### Experimental nftables firewall backend (engine-release-history)
-
-Engine 29 can use the experimental `nftables` firewall backend. It does not
-enable host IP forwarding: if a bridge needs forwarding while it is disabled,
-daemon startup or network creation fails; `--ip-forward=false` bypasses the
-check, but features such as port forwarding may not work. Dynamically linked
-daemons also require libnftables.
-
-```json
-{"firewall-backend": "nftables"}
-```
-
-### Bridge firewall and routing changes (engine-release-history)
-
-The daemon adds `--bridge-accept-fwmark` to exempt marked packets from Docker's
-bridge drop rules. Engine 29 removes the `DOCKER-ISOLATION-STAGE-1` and
-`DOCKER-ISOLATION-STAGE-2` chains, permits additional cross-network access
-through published host ports and `nat-unprotected` networks, and makes published
-ports on routed networks reachable even when that network is not the
-container's default route.
-
-The `DOCKER_IPTABLES_SCTP_CHECKSUM` compatibility switch from Engine 28 now has
-no effect because the SCTP checksum rule has been removed entirely.
+Engine 29.10.0 reduces the overlay network interface MTU by 20 bytes when the Swarm data path uses IPv6.

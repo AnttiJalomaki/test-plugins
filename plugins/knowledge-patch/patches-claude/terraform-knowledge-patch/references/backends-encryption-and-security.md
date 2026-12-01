@@ -1,290 +1,564 @@
 # Backends, Encryption, Installation, and Security
 
-## S3 backend migrations
+## S3 credentials, endpoints, and locking
 
-### Credential chain and legacy workflow
+### S3 backend credential resolution
 
-Terraform's S3 backend defaults `use_legacy_workflow` to `false` and searches
-credentials in AWS SDK and CLI default-chain order. Setting the switch to
-`true` temporarily restores the earlier ordering, but the switch is deprecated
-(`terraform-1.7.0`). OpenTofu removes `use_legacy_workflow`; delete it before
-upgrading (`opentofu-1.8.0`).
+*Terraform — `terraform-1.7.0`.*
 
-OpenTofu S3 module sources also adopt AWS CLI and SDK credential lookup,
-including newer methods such as IAM roles for service accounts, so an upgrade
-can select different credentials (`opentofu-1.11.0`).
+The deprecated S3 backend setting `use_legacy_workflow` now defaults to `false`, which uses the AWS SDK and CLI credential lookup order. Set `use_legacy_workflow = true` to restore the previous order during migration.
 
-### Assume-role and endpoint settings
+### S3 backend migration
 
-Terraform removes deprecated flat assume-role attributes. Put the values in
-an `assume_role` block (`terraform-1.10.0`). Terraform's S3 backend can also
-use credentials established by `aws login`; `AWS_USE_FIPS_ENDPOINT` and
-`AWS_USE_DUALSTACK_ENDPOINT` accept only `true` or `false`, not arbitrary
-non-empty values (`terraform-1.15.0`).
+*OpenTofu — `opentofu-1.7.0`.*
 
-### Native state locks
+With the default credential lookup in 1.7.0, explicit S3 backend configuration takes precedence over environment variables. OpenTofu 1.7.3 restores support for lowercase `http_proxy` and `https_proxy` in the S3 backend.
 
-Terraform S3-native locking can coexist with DynamoDB locking, in which case
-both locks are acquired (`terraform-1.10.0`). DynamoDB-related S3 arguments
-are deprecated; migrate to `use_lockfile = true` and use dual locking only as
-a temporary bridge (`terraform-1.11.0`).
+### S3 backend credential migration
+
+*OpenTofu — `opentofu-1.8.0`.*
+
+Remove `use_legacy_workflow` from the `s3` backend block and from any `-backend-config` inputs before upgrading. OpenTofu 1.8 removes the setting and uses the SDK credential lookup order.
+
+### S3 role assumption settings
+
+*Terraform — `terraform-1.10.0`.*
+
+Move deprecated top-level role-assumption settings into `assume_role` inside the existing `backend "s3"` configuration. Terraform 1.10 removes the old settings.
+
+```hcl
+assume_role = {
+  role_arn = "arn:aws:iam::123456789012:role/terraform-state"
+}
+```
+
+### S3 backend login and endpoint flags
+
+*Terraform — `terraform-1.15.0`.*
+
+The `s3` backend can use credentials from `aws login`. Set `AWS_USE_FIPS_ENDPOINT` and `AWS_USE_DUALSTACK_ENDPOINT` to literal `true` or `false`. A nonempty string such as `1` no longer enables these settings.
+
+### Native S3 state locking
+
+*Terraform — `terraform-1.10.0`.*
+
+Set `use_lockfile = true` in the `s3` backend to enable native locking. With `dynamodb_table` also configured, Terraform acquires both locks. Use 1.10.1 or later for lock files in buckets with S3 Object Lock enabled.
+
+### Native S3 state locking
+
+*OpenTofu — `opentofu-1.10.0`.*
+
+Set `use_lockfile = true` in the `s3` backend to lock state through S3 without a DynamoDB table. OpenTofu 1.10.2 sends the server-side encryption header when creating the lock file.
+
+### S3 workspace prefix permissions
+
+*Terraform — `terraform-1.7.0`.*
+
+Starting in 1.7.2, the S3 backend tolerates denied access to the default workspace prefix `env:`.
+
+### S3-compatible checksum settings
+
+*OpenTofu — `opentofu-1.10.0`.*
+
+`skip_s3_checksum = true` in the `s3` backend now also disables the AWS SDK's default S3 integrity checks, which can restore compatibility with third-party S3 endpoints.
+
+### S3 state and lock objects
+
+*OpenTofu — `opentofu-1.11.0`.*
+
+The `s3` backend can apply tags to state snapshots and lock objects. It also supports buckets in the European Sovereign Cloud region `eusc-de-east-1`.
+
+### AWS European Sovereign Cloud support
+
+*Terraform — `terraform-1.14.0`.*
+
+Terraform 1.14 adds compatibility updates for the AWS European Sovereign Cloud partition.
+
+## AzureRM authentication and migration
+
+### AzureRM backend upgrade
+
+*OpenTofu — `opentofu-1.11.0`.*
+
+Remove the ignored `endpoint`, `ARM_ENDPOINT`, and `msi_endpoint` settings, replace `ARM_MSI_ENDPOINT` with `MSI_ENDPOINT`, and choose at most one of `environment` and `metadata_host`. Run `tofu init -reconfigure` in an existing working directory to load the updated backend settings.
+
+### AzureRM backend authentication
+
+*OpenTofu — `opentofu-1.11.0`.*
+
+CLI authentication defaults to enabled and can be disabled with `use_cli = false`. Set `use_aks_workload_identity = true` to opt into AKS workload identity or supply credentials through `client_id_file_path`, `client_secret_file_path`, or `client_certificate`.
+
+### AzureRM backend authentication options
+
+*Terraform — `terraform-1.11.0`.*
+
+The `azurerm` backend adds `use_cli` for Azure CLI authentication, `use_aks_workload_identity` for AKS workload identity, and the credential inputs `client_id_file_path`, `client_secret_file_path`, and `client_certificate`. This backend uses the current Azure CLI login to authenticate to Azure Blob Storage.
 
 ```hcl
 terraform {
-  backend "s3" {
-    bucket       = "example-state"
-    key          = "prod/terraform.tfstate"
-    region       = "us-east-1"
-    use_lockfile = true
+  backend "azurerm" {
+    storage_account_name = "examplestate"
+    container_name       = "tfstate"
+    key                  = "production.tfstate"
+    use_azuread_auth     = true
+    use_cli              = true
   }
 }
 ```
 
-### Compatibility with S3-like services
+### AzureRM backend timeout
 
-OpenTofu's `skip_s3_checksum` also disables the AWS SDK's default integrity
-checks, improving compatibility with incomplete implementations at the cost
-of those checks. Use OpenTofu 1.10.2 or later when lock objects need the
-configured server-side-encryption header (`opentofu-1.10.0`).
+*OpenTofu — `opentofu-1.9.0`.*
 
-OpenTofu's S3 backend can tag state and lock objects and supports
-`eusc-de-east-1` (`opentofu-1.11.0`). An OpenTofu `s3::http://` module source
-uses plaintext HTTP unless it targets an official AWS hostname
-(`opentofu-1.12.0`).
+Set `timeout_seconds = 600` inside the `azurerm` backend block to allow up to ten minutes. The default is 300 seconds.
+
+### AzureRM backend token refresh and managed identity
+
+*OpenTofu — `opentofu-1.11.0`.*
+
+OpenTofu 1.11.3 refreshes OIDC tokens for Azure DevOps during backend operations. OpenTofu 1.11.5 honors the configured client ID for managed identity authentication.
+
+### Backend authentication
+
+*OpenTofu — `opentofu-1.12.0`.*
+
+The `s3` backend automatically discovers credentials issued by `aws login`. The `azurerm` backend supports workload identity federation for Azure DevOps and Azure Pipelines.
+
+## Other backends and lock handling
+
+### OCI Object Storage state backend
+
+*Terraform — `terraform-1.12.0`.*
+
+Select `backend "oci"` to store Terraform state in Oracle Cloud Infrastructure Object Storage.
+
+### OSS backend environment variables
+
+*Terraform — `terraform-1.12.0`.*
+
+The `oss` state backend recognizes a broader set of environment variables shared with the Alibaba Cloud provider.
+
+### OSS backend proxy exclusions
+
+*OpenTofu — `opentofu-1.10.0`.*
+
+The Alibaba Cloud `oss` backend now honors `NO_PROXY` for hosts that should bypass the configured HTTP or HTTPS proxy.
+
+### OSS backend proxy support
+
+*Terraform — `terraform-1.14.0`.*
+
+Terraform now routes `oss` backend operations through the configured proxy.
+
+### PostgreSQL backend tables and locking
+
+*OpenTofu — `opentofu-1.10.0`.*
+
+Set separate `table_name` and `index_name` values for configurations that keep state in different tables in one `pg` database. Upgrade all clients using that database together or move them to separate databases. The 1.10 locking scheme is incompatible with older OpenTofu clients and mixing versions can allow conflicting writes.
+
+### GCS backend universe domain
+
+*OpenTofu — `opentofu-1.11.0`.*
+
+Starting in 1.11.5, set `universe_domain` in the `gcs` backend for sovereign cloud services.
+
+### Remote workspace version constraints
+
+*Terraform — `terraform-1.12.0`.*
+
+The `remote` backend can read a workspace that specifies a Terraform version constraint without reporting the constraint as a malformed version.
+
+### HTTP backend headers and traces
+
+*OpenTofu — `opentofu-1.7.0`.*
+
+The HTTP backend accepts custom request headers. OpenTofu 1.7.2 fixes omitted authorization headers, and 1.7.6 adds request and response bodies to HTTP backend trace logs.
+
+### HTTP backend lock conflicts
+
+*Terraform — `terraform-1.15.0-update-2`.*
+
+On an HTTP backend lock conflict, Terraform 1.15.0 reports the information for the existing lock returned by the backend.
+
+### HTTP backend force-unlock
+
+*OpenTofu — `opentofu-1.10.0`.*
+
+The `http` backend supports `tofu force-unlock LOCK_ID` for a stale state lock.
+
+### HTTP backend unlock on interrupt
+
+*OpenTofu — `opentofu-1.12.0`.*
+
+Interrupting `tofu apply` with Ctrl+C now releases its HTTP backend state lock.
+
+### Remote version checks during force-unlock
+
+*Terraform — `terraform-1.7.0`.*
+
+`terraform force-unlock` now proceeds when the local and remote Terraform versions differ.
+
+## Backend configuration and local state selection
+
+### Local state file selection
+
+*Terraform — `terraform-1.10.0`.*
+
+The `-state` flag now emits a deprecation warning with `plan`, `apply`, and `refresh`. Set `path` in the `local` backend to select the state file.
+
+```hcl
+terraform {
+  backend "local" {
+    path = "environment.tfstate"
+  }
+}
+```
+
+### Backend reinitialization with early-evaluated settings
+
+*OpenTofu — `opentofu-1.8.0`.*
+
+Use 1.8.5 or later when re-running `tofu init -backend-config=...` on an initialized backend whose configuration references variables or locals. The fix began in 1.8.4, and 1.8.5 corrects a regression for backends with required arguments that could report “Backend configuration changed” with identical settings.
+
+### Backend configuration in validation
+
+*Terraform — `terraform-1.15.0`.*
+
+Terraform 1.15.0 checks the backend type and validates backend attributes, including required arguments, during `terraform validate`. Version 1.15.1 removes attribute validation to support partial backend configurations completed by `terraform init -backend-config=...`.
 
 ## OpenTofu state and plan encryption
 
-### Initial configuration
+### State and saved plan encryption
 
-OpenTofu can encrypt local or backend state and saved plans with AES-GCM,
-using PBKDF2, AWS KMS, GCP KMS, or OpenBao key providers
-(`opentofu-1.7.0`). Encryption does not prevent artifact loss, replay, or
-disclosure to the running process.
+*OpenTofu — `opentofu-1.7.0`.*
+
+Configure OpenTofu encryption at rest under `terraform.encryption` for local or backend state and saved plans. Supply a passphrase of at least 16 characters through `TF_VAR_state_passphrase` for this configuration.
 
 ```hcl
+variable "state_passphrase" {
+  type      = string
+  sensitive = true
+}
+
 terraform {
   encryption {
-    key_provider "pbkdf2" "state" {
+    key_provider "pbkdf2" "files" {
       passphrase = var.state_passphrase
     }
-    method "aes_gcm" "state" {
-      keys = key_provider.pbkdf2.state
+
+    method "aes_gcm" "files" {
+      keys = key_provider.pbkdf2.files
     }
-    state {
-      method   = method.aes_gcm.state
-      enforced = true
-    }
-    plan {
-      method   = method.aes_gcm.state
-      enforced = true
-    }
+
+    state { method = method.aes_gcm.files }
+    plan { method = method.aes_gcm.files }
   }
 }
 ```
 
-Encryption inputs may use variables and locals only when they resolve during
-`tofu init`; they cannot depend on state data or provider functions.
+`TF_ENCRYPTION` takes the contents of the `encryption` block and overrides corresponding settings in the file. Set `enforced = true` in the `state` or `plan` block to require encryption even if the environment setting is absent. Referenced variables and locals must resolve at init time, before state and provider-defined functions are available.
+
+### Encryption key providers
+
+*OpenTofu — `opentofu-1.7.0`.*
+
+AES-GCM accepts 16-, 24-, or 32-byte keys. For managed keys, configure `aws_kms` with `kms_key_id`, a region and `key_spec = "AES_256"`, `gcp_kms` with `kms_encryption_key` and `key_length = 32`, or `openbao` with the Transit `key_name`, the server address in `BAO_ADDR`, and the token in `BAO_TOKEN`.
 
 ### Plaintext migration and key rotation
 
-Back up both artifacts and keys. Enabling encryption rejects existing
-plaintext unless `unencrypted` is an explicit fallback. Reads try the primary
-method and then fallbacks; writes always use the primary. Apply once to rewrite
-artifacts before removing the fallback and enforcing encryption. Use the same
-sequence for key or method rotation. OpenTofu 1.7.7 automatically applies
-encryption-configuration migrations (`opentofu-1.7.0`).
+*OpenTofu — `opentofu-1.7.0`.*
+
+To migrate existing plaintext state, add the `unencrypted` method and set the `state` block as shown inside `encryption`, keeping the AES-GCM configuration. Run `tofu apply` to rewrite the state, then remove the plaintext fallback and set `enforced = true`.
 
 ```hcl
 method "unencrypted" "migrate" {}
 
 state {
-  method = method.aes_gcm.state
-  fallback {
-    method = method.unencrypted.migrate
+  method = method.aes_gcm.files
+  fallback { method = method.unencrypted.migrate }
+}
+```
+
+For rotation, select the new method as primary and keep the original method and key provider available through `fallback` until the rewrite succeeds. For rollback to plaintext, clear enforcement and make `unencrypted` primary with the original method as fallback. OpenTofu 1.7.7 fixes automatic migration when the encryption configuration changes.
+
+### Encrypted remote state
+
+*OpenTofu — `opentofu-1.7.0`.*
+
+In the consuming project's `terraform.encryption` block, configure the producer's decryption method and key provider with the same provider type, name, and access to the original key. Inside `remote_state_data_sources`, use `default` for a shared method or a named block matching the `terraform_remote_state` data source.
+
+```hcl
+remote_state_data_sources {
+  remote_state_data_source "network" {
+    method = method.aes_gcm.files
   }
 }
 ```
 
-### Environment and remote-state consumers
+### Encryption metadata aliases
 
-`TF_ENCRYPTION` contains an encryption-configuration body, merges with code,
-and takes precedence. Keep `state { enforced = true }` and
-`plan { enforced = true }` in code so a missing environment variable cannot
-silently write plaintext. Consumers of encrypted `terraform_remote_state`
-must configure `remote_state_data_sources`, with a `default` mapping or named
-mappings for alternate methods (`opentofu-1.7.0`).
+*OpenTofu — `opentofu-1.9.0`.*
 
-### Later key providers and metadata
+Set `encrypted_metadata_alias = "state-key"` in an encryption `key_provider` block to choose the key used for that provider's metadata in encrypted state.
 
-- Encryption key providers accept `encrypted_metadata_alias`
-  (`opentofu-1.9.0`).
-- External programs can supply keys, and PBKDF2 supports chaining
-  (`opentofu-1.10.0`).
-- `azure_vault` can source a key from Azure Key Vault. Apply-time encryption
-  inputs are accepted, but each non-ephemeral input must equal its plan-time
-  value; 1.11.4 accepts expression syntax or template interpolation for keys
-  in JSON encryption configuration (`opentofu-1.11.0`).
+### External state encryption keys
 
-## AzureRM and other backends
+*OpenTofu — `opentofu-1.10.0`.*
 
-### AzureRM timeouts and authentication
+An OpenTofu state encryption key provider can invoke an external program to obtain keys.
 
-OpenTofu's AzureRM backend accepts `timeout_seconds`, defaulting to 300
-seconds (`opentofu-1.9.0`).
+### Chained PBKDF2 key derivation
 
-Terraform adds `use_cli`, `use_aks_workload_identity`, `client_id_file_path`,
-`client_certificate`, and `client_secret_file_path`. Terraform 1.11.2 refreshes
-Azure DevOps Pipelines OIDC tokens using
-`ado_pipeline_service_connection_id`, `oidc_request_url`, and
-`oidc_request_token`; it also makes `subscription_id` optional where no
-management API call is needed (`terraform-1.11.0`).
+*OpenTofu — `opentofu-1.10.0`.*
 
-OpenTofu ignores deprecated `endpoint`/`ARM_ENDPOINT` and
-`msi_endpoint`/`ARM_MSI_ENDPOINT`; use `MSI_ENDPOINT`, do not combine
-`environment` with `metadata_host`, and reinitialize with
-`tofu init -reconfigure`, not `-migrate-state`. Its backend adds `use_cli`
-(default true), `use_aks_workload_identity`, client ID and secret file paths,
-and inline certificates. Use 1.11.3 for refreshed Azure DevOps OIDC tokens and
-1.11.5 for MSI to honor an explicit client ID (`opentofu-1.11.0`).
+Set `chain` in a `key_provider "pbkdf2"` block to derive encryption keys from the output of another key provider.
 
-### OCI, GCS, OSS, HTTP, and PostgreSQL
+### Azure Key Vault encryption keys
 
-- Terraform supports OCI Object Storage as a backend
-  (`terraform-1.12.0`).
-- OpenTofu's GCS backend adds `universe_domain` in 1.11.5 for sovereign GCP
-  services (`opentofu-1.11.0`).
-- OpenTofu's OSS backend honors HTTP and HTTPS proxy variables, including
-  `NO_PROXY` (`opentofu-1.10.0`).
-- `tofu force-unlock LOCK_ID` works with the HTTP backend
-  (`opentofu-1.10.0`). An interrupted HTTP-backed apply releases its lock, and
-  `tofu console` accepts `-lock=false` and `-lock-timeout=DURATION`
-  (`opentofu-1.12.0`).
-- OpenTofu PostgreSQL backends accept `table_name` and `index_name` and use
-  finer-grained locks. New and old lock implementations must not share a
-  database (`opentofu-1.10.0`).
+*OpenTofu — `opentofu-1.11.0`.*
 
-### Validation boundary
+Use the `azure_vault` key provider in `terraform.encryption` to source keys for state and plan encryption from Azure Key Vault.
 
-Terraform 1.15.0 made `terraform validate` check backend blocks and their
-required and backend-specific attributes. Terraform 1.15.1 stopped validating
-attributes inside backend blocks because configurations may be completed with
-`-backend-config` (`terraform-1.15.0`). Terraform 1.15.9 still diagnoses
-invalid backend and cloud blocks in child modules (`terraform-1.15.9`).
+### Apply-time inputs for encryption
 
-The Terraform `-state` flag on `plan`, `apply`, and `refresh` is deprecated.
-Configure a local backend path instead (`terraform-1.10.0`).
+*OpenTofu — `opentofu-1.11.0`.*
 
-## Provider and module installation
+Supply variables needed to configure state or plan encryption again when applying a saved plan, for example with `tofu apply -var-file=encryption.tfvars tfplan`. Non-ephemeral inputs supplied at apply must match their plan-time values.
 
-### Package caches and lock files
+### Initialization without encryption keys
 
-Terraform `providers lock -enable-plugin-cache` can reuse a configured global
-plugin cache (`terraform-1.8.0`). Terraform 1.14.1 includes providers required
-only by tests when generating locks (`terraform-1.14.0`).
+*OpenTofu — `opentofu-1.9.0`.*
 
-OpenTofu coordinates concurrent access to the global provider cache on
-filesystems with locking. Use 1.10.5 or later with `TF_PLUGIN_CACHE_DIR` and
-retain valid lock files; earlier releases can still report contention errors
-(`opentofu-1.10.0`).
+`tofu init -backend=false` skips reading encryption keys, so a job that initializes only for configuration validation can run without access to the keys.
 
-When OpenTofu installs directly from its registry, it records official `zh:`
-and `h1:` hashes for all supported platforms. This can add many `h1:` entries
-and usually removes the need for a separate `tofu providers lock`; that command
-still matters with alternate installation sources. A `network_mirror` can
-trust every hash reported by the mirror (`opentofu-1.12.0`).
+### Encryption references in JSON
 
-For unsigned provider archives, OpenTofu records a locally verified `zh:`
-archive checksum alongside `h1:` content checksums (`opentofu-1.10.0`).
+*OpenTofu — `opentofu-1.12.0`.*
 
-### Registry and artifact authentication
+In `.tf.json` encryption configuration, key-provider expressions and encryption method keys accept direct references in quoted strings. For example, an encryption method can use `"keys": "key_provider.pbkdf2.files"`.
 
-Terraform uses matching `.netrc` credentials for provider download and
-checksum URLs returned by registries (`terraform-1.11.0`). OpenTofu private
-module registries can declare that package downloads reuse registry API
-credentials (`opentofu-1.12.0`).
+### External encryption helper input
 
-When combined Terraform provider requirements both select and exclude the same
-prerelease, the negative constraint wins (`terraform-1.9.0`). Terraform
-initialization succeeds when a provider constraint has at least one valid
-matching provider version (`terraform-1.13.0`).
+*OpenTofu — `opentofu-1.12.0`.*
 
-OpenTofu module sources and provider mirrors support `oci:` distribution
-(`opentofu-1.10.0`). When migrating a lock file from
-`registry.terraform.io`, OpenTofu selects a corresponding
-`registry.opentofu.org` package only for providers rebuilt and republished by
-the OpenTofu project. Use 1.10.2 when retaining the Terraform registry hostname
-explicitly (`opentofu-1.10.0`).
+An external key provider receives the JSON value `null` when OpenTofu requests only an encryption key. Make the helper handle that input.
 
-OpenTofu registry retries and timeouts are configurable in CLI configuration;
-it also supports sovereign-cloud discovery where the selected service offers
-it (`opentofu-1.11.0`).
+## Package installation and download credentials
 
-Terraform `init` skips providers covered by development overrides but installs
-other dependencies (`terraform-1.15.0`).
+### Release archive contents
 
-### Images and release archives
+*Terraform — `terraform-1.8.0`.*
 
-Terraform release archives include a license file starting in 1.8.2. Scripts
-that expect only the executable should name it explicitly while extracting
-(`terraform-1.8.0`). The official Terraform image includes `ca-certificates`
-(`terraform-1.11.0`).
+Terraform release archives include the license file starting in 1.8.2. To extract just the executable from a ZIP archive, specify the member name.
 
-The `ghcr.io/opentofu/opentofu` derived-image base workflow is deprecated in
-OpenTofu 1.9 and removed in 1.10; use the supported custom-image process
-(`opentofu-1.9.0`).
+```sh
+unzip terraform_1.8.2_linux_amd64.zip terraform
+```
 
-## Security and platform boundaries
+### Custom container base images
 
-### Trace and output handling
+*OpenTofu — `opentofu-1.9.0`.*
 
-OpenTofu HTTP backend trace logs include request and response bodies and can
-contain state or authentication data. Restrict collection and retention
-(`opentofu-1.9.0`). The `-show-sensitive` flag also makes plan and apply output
-secret-bearing (`opentofu-1.9.0`).
+Using `ghcr.io/opentofu/opentofu` as the base for a custom image is deprecated in 1.9 and scheduled for removal in 1.10. Build a dedicated image for the upgrade.
 
-### Security patch floors
+### CA certificates in the container image
 
-- Terraform 1.7 incorporates the upstream mitigation for CVE-2023-48795 in
-  SSH used by remote `local-exec` and `file` provisioners
-  (`terraform-1.7.0`).
-- Terraform 1.9.1 updates module fetching for CVE-2024-6257; 1.9.3 incorporates
-  CVE-2024-6104 and CVE-2024-24791 fixes (`terraform-1.9.0`).
-- OpenTofu 1.10.9 includes fixes for malicious tar archives, pathological TLS
-  certificate chains, wildcard constraints, certificate-error CPU use,
-  unbounded query parsing, and TLS message boundaries. The 1.10.7 HTTPS fixes
-  do not update transport code embedded in provider plugins
-  (`opentofu-1.10.0`).
-- OpenTofu rejects TLS SHA-1 signatures and SSH provisioner certificates whose
-  signature key is itself a certificate key. Use 1.11.4 for malicious ZIP
-  processing and 1.11.2 when unused Helm or Kubernetes configuration contains
-  plan-time unknowns (`opentofu-1.11.0`).
-- Terraform 1.15.9 mitigates CVE-2026-14978, where Unicode normalization could
-  upload files excluded by `.terraformignore` to HCP Terraform or Terraform
-  Enterprise (`terraform-1.15.9`).
+*Terraform — `terraform-1.11.0`.*
 
-OpenTofu initialization tracing is experimental and initially covers only
-`tofu init`; use 1.10.6 or later so telemetry failures warn rather than panic
-(`opentofu-1.10.0`).
+The official Terraform Docker image includes the `ca-certificates` package, so downstream images can use its bundled CA certificates.
 
-### Host and provisioner requirements
+### Credentials for provider downloads
 
-- Terraform requires Linux kernel 3.2 or later (`terraform-1.12.0`). Building
-  Terraform 1.14 requires macOS Monterey or later because it uses Go 1.25
-  (`terraform-1.14.0`). Terraform 1.15 adds Windows ARM64, 1.15.4 adds Linux
-  s390x, and SSH `file` and `remote-exec` support PowerShell again
-  (`terraform-1.15.0`).
-- OpenTofu 1.10 requires macOS 11 or later. On Windows only true symbolic links
-  count, so a `TEMP` path through directory junctions can fail
-  (`opentofu-1.10.0`). OpenTofu 1.11 requires macOS 12; on Windows `tofu.rc`
-  takes precedence over `terraform.rc`, empty quoted `TF_CLI_ARGS` values are
-  zero-length arguments, and sensitive prompts locate `stty` through `PATH`
-  (`opentofu-1.11.0`).
-- OpenTofu 1.12 warns on each WinRM `remote-exec` or `file` connection in
-  preparation for removal. It is the last planned macOS 12 line; official
-  32-bit `386` and `arm` packages continue through at least 1.13 but are
-  planned for later removal (`opentofu-1.12.0`).
+*Terraform — `terraform-1.11.0`.*
 
-`OPENTOFU_USER_AGENT` is removed, so integrations cannot replace the default
-User-Agent globally. On Unix, `tofu login` honors `BROWSER` only when it names
-a single command that accepts the URL as its sole argument
-(`opentofu-1.12.0`).
+During `terraform init`, Terraform can use credentials from `.netrc` for the provider package download and checksum URLs returned by a provider registry.
+
+### Provider installation on servers that reject HEAD
+
+*Terraform — `terraform-1.12.0`.*
+
+Terraform 1.12.1 restores support for installing provider packages from servers that reject HTTP `HEAD` requests.
+
+### Symlinked provider installation directories
+
+*Terraform — `terraform-1.15.0-update-2`.*
+
+Starting in Terraform 1.15.4, `terraform init` blocks installation of provider binaries into symlinked directories. Use a real directory as the installation destination.
+
+### Provider installation through backend aliases
+
+*Terraform — `terraform-1.15.0-update-2`.*
+
+Terraform 1.15.8 fixes `terraform init` for providers whose source addresses use a service-discovery alias advertised by the configured backend, such as `localterraform.com`.
+
+### OCI provider mirrors
+
+*OpenTofu — `opentofu-1.10.0`.*
+
+OpenTofu can also use an OCI registry as a provider installation mirror, so `tofu init` can install provider packages from an internal registry.
+
+### Network mirror checksum trust
+
+*OpenTofu — `opentofu-1.12.0`.*
+
+The CLI's `network_mirror` configuration can opt into trusting all hashes reported by the mirror, allowing a trusted mirror to supply checksums for multiple platforms.
+
+### Private module download credentials
+
+*OpenTofu — `opentofu-1.12.0`.*
+
+A module registry can opt into reusing its API credentials for module package downloads. When the registry serves the packages and enables this behavior, separate `.netrc` credentials for the package downloads are unnecessary.
+
+### S3 module download credentials
+
+*OpenTofu — `opentofu-1.11.0`.*
+
+Module packages addressed directly in S3 now use the standard CLI and SDK credential lookup, including IAM roles for service accounts. Existing configurations with multiple credential sources may select a different identity after upgrading.
+
+### HTTP for S3 module packages
+
+*OpenTofu — `opentofu-1.12.0`.*
+
+For custom S3 endpoints, `s3::http://` module sources now use plaintext HTTP. Use `s3::https://` to keep those downloads on HTTPS. Official AWS hostnames continue to use HTTPS.
+
+### Registry request settings
+
+*OpenTofu — `opentofu-1.11.0`.*
+
+The CLI configuration can set the registry protocol retry count and request timeout. The existing environment variables are also supported.
+
+### HTTP user agent and browser settings
+
+*OpenTofu — `opentofu-1.12.0`.*
+
+Remove `OPENTOFU_USER_AGENT` from wrappers that set the HTTP User-Agent because OpenTofu no longer reads it. On Unix, `tofu login` honors `BROWSER` when it names a command that accepts the URL as its sole argument. Unset `BROWSER` to use the platform default.
+
+## Platforms, containers, and support boundaries
+
+### Linux kernel requirement
+
+*Terraform — `terraform-1.12.0`.*
+
+Terraform 1.12 requires Linux kernel 3.2 or later.
+
+### Supported operating system versions
+
+*OpenTofu — `opentofu-1.10.0`.*
+
+OpenTofu 1.10 requires Linux kernel 3.2 or later or macOS 11 Big Sur or later. On Windows, if `TEMP` traverses a junction, use a path without junctions or replace the junction with a directory symlink created with `mklink /d`.
+
+### macOS upgrade requirement
+
+*OpenTofu — `opentofu-1.11.0`.*
+
+OpenTofu 1.11 requires macOS 12 Monterey or later.
+
+### macOS upgrade boundary
+
+*OpenTofu — `opentofu-1.12.0`.*
+
+OpenTofu 1.12 is the last series to support macOS 12 Monterey. Version 1.13 is expected to require macOS 13 Ventura or later.
+
+### 32-bit build phase-out
+
+*OpenTofu — `opentofu-1.12.0`.*
+
+Official `386` and `arm` builds continue in 1.12 and are expected to warn in 1.13. Plan to migrate to `amd64` or `arm64` before a later release drops 32-bit builds.
+
+### macOS build requirement
+
+*Terraform — `terraform-1.14.0`.*
+
+Building Terraform 1.14 on macOS requires Monterey (12) or later.
+
+### Platform builds
+
+*Terraform — `terraform-1.15.0`.*
+
+Terraform 1.15.0 adds Windows ARM64 builds. Terraform 1.15.4 adds Linux s390x builds.
+
+### Container CPU limits
+
+*Terraform — `terraform-1.14.0`.*
+
+Terraform 1.14 may run fewer operations in parallel inside a container, depending on the container's CPU bandwidth limit.
+
+### OpenTofu 1.6 support
+
+*OpenTofu — `opentofu-1.9.0`.*
+
+OpenTofu 1.6 stopped receiving security updates when 1.9 was released. Upgrade installations on 1.6 to at least 1.7 for security updates.
+
+## Transport, provisioners, and security fixes
+
+### SSH transport security
+
+*Terraform — `terraform-1.7.0`.*
+
+Terraform 1.7.0 includes the mitigation for CVE-2023-48795 in the SSH transport used by provisioners that connect to remote hosts.
+
+### Dependency security update
+
+*Terraform — `terraform-1.8.0`.*
+
+Terraform 1.8.4 updates `golang.org/x/net` to address CVE-2023-45288.
+
+### Security updates
+
+*Terraform — `terraform-1.9.0`.*
+
+Terraform 1.9.1 addresses CVE-2024-6257 in the module installer. Terraform 1.9.3 includes fixes for CVE-2024-6104 and CVE-2024-24791.
+
+### Security updates across the 1.8 series
+
+*OpenTofu — `opentofu-1.8.0`.*
+
+OpenTofu 1.8.0 fixes CVE-2024-6257 in module downloads, and 1.8.2 addresses CVE-2024-24790. OpenTofu 1.8.8 fixes CVE-2024-45337 and CVE-2024-45338, and 1.8.9 addresses CVE-2024-45336, CVE-2024-45341, and CVE-2025-22866.
+
+### Module download security fix
+
+*Terraform — `terraform-1.10.0`.*
+
+Terraform 1.10.5 includes the fix for CVE-2025-0377 in the module package dependency.
+
+### Module download and HTTPS fixes
+
+*OpenTofu — `opentofu-1.10.0`.*
+
+OpenTofu 1.10.7 fixes excessive memory use during initialization with malformed module tar archives and memory or crash failures when verifying certain HTTPS certificate chains.
+
+### Unicode filenames in remote run uploads
+
+*Terraform — `terraform-1.15.0-update-2`.*
+
+Terraform 1.15.9 mitigates CVE-2026-14978. Upgrade if you rely on `.terraformignore` to exclude files from uploads to HCP Terraform or Terraform Enterprise. Unicode normalization could cause excluded files to be uploaded.
+
+### TLS and SSH signature requirements
+
+*OpenTofu — `opentofu-1.11.0`.*
+
+OpenTofu rejects SHA-1 signatures in TLS handshakes. The `remote-exec` and `file` provisioners reject SSH certificates signed with a certificate key.
+
+### Bastion host key verification
+
+*Terraform — `terraform-1.16.0`.*
+
+Provisioners now honor `bastion_host_key` in SSH connections. Verify that the configured key matches the bastion's host key before upgrading.
+
+### PowerShell over SSH
+
+*Terraform — `terraform-1.15.0`.*
+
+The `file` and `remote-exec` provisioners again support PowerShell when using an SSH connection.
+
+### WinRM provisioner deprecation
+
+*OpenTofu — `opentofu-1.12.0`.*
+
+The `file` and `remote-exec` provisioners warn on `type = "winrm"` in 1.12. WinRM removal is planned for 1.13. Migrate those connections to OpenSSH for Windows.
+
+### TLS certificate trust changes
+
+*Terraform — `2026-10-hashicorp-terraform-release-notes`.*
+
+Terraform 1.16.7 and 1.17.0 drop trust for TLS certificates chaining through the compromised intermediate CAs identified in CVE-2026-111943. Endpoints using one of those chains need a trusted replacement chain.

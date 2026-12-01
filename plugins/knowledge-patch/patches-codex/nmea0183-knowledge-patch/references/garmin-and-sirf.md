@@ -1,244 +1,235 @@
 # Garmin and SiRF Extensions
 
-Use this reference when configuring Garmin or SiRF receivers, selecting sentence output, interpreting proprietary telemetry, or issuing resets. Preserve exact field positions, nulls, checksums, and CRLF.
+## PGRM input framing, acquisition, and settings
 
-## Contents
+### Partial updates and queries for `PGRM` inputs
 
-- [Garmin output and telemetry](#garmin-output-selection-and-timing)
-- [Garmin configuration](#garmin-initialization-and-pgrmc-configuration)
-- [Garmin waypoint, aviation, and beacon data](#garmin-waypoint-aviation-and-beacon-data)
-- [SiRF sentence and command behavior](#sirf-standard-sentence-differences)
-- [SiRF configuration and resets](#sirf-serial-and-correction-port-configuration)
-
-## Garmin output selection and timing
-
-### PGRMO selection
-
-`PGRMO` selects a target formatter or the whole output stream:
-
-- mode `0`: disable the target formatter;
-- mode `1`: enable the target formatter;
-- mode `2`: disable all output;
-- mode `3`: enable all output except `GPALM`;
-- mode `4`: restore factory-default output; and
-- mode `G`: switch the port to Garmin Data Transfer format until power cycle.
+End each command with `\r\n`. Configuration inputs leave a setting untouched when its field is empty and accept a shortened sentence ending after the last supplied field. The checksum is optional in this input profile, and any supplied checksum uses uppercase hexadecimal.
 
 ```text
-$PGRMO,GPGSV,0*22\r\n
-$PGRMO,,4*hh
-$PGRMO,GPALM,1*hh
-$PGRMO,,G*hh
+$PGRMC,A\r\n
 ```
 
-Enabling `GPALM` temporarily suspends every other sentence while the stored almanac is sent.
+### `PGRMI` acquisition and configuration echoes
 
-Enabled sentences are emitted contiguously in each record, normally once per second at the factory 4800-baud setting. `PGRMT` remains once per minute.
-
-On products with PPS, after at least four seconds of valid, accurate positioning, the rising edge is within one microsecond of the UTC boundary. Each burst describes the pulse immediately preceding `GPRMC`, or the first enabled sentence if `GPRMC` is disabled.
-
-## Garmin position, motion, and receiver telemetry
-
-- `PGRME` reports horizontal, vertical, and spherical position error in metres.
-- `PGRMV` reports true east, north, and up velocity in metres per second.
-- `PGRMZ` reports altitude in feet and fix dimension `2` for user altitude or `3` for GPS altitude.
-- `PGRMF` combines GPS week and time-of-week, UTC date/time, leap seconds, position, automatic/manual mode, fix type `0`/`1`/`2`, speed in km/h, true course, PDOP, and TDOP.
-- `PGRMM` names the active horizontal datum.
+`PGRMI` restarts satellite acquisition using the supplied latitude (`ddmm.mmm`), N/S, longitude (`dddmm.mmm`), E/W, UTC date (`ddmmyy`), and UTC time (`hhmmss`), with leading coordinate zeros retained. Field 7 takes `A` for Auto Locate or `R` for reset. Query current defaults with `PGRMIE` (which omits the receiver command), `PGRMCE`, or `PGRMC1E`. Successful updates echo the input, errors echo current defaults, and `PGRMC` and `PGRMC1` settings persist across power cycles.
 
 ```text
-$PGRME,hpe,M,vpe,M,spherical_error,M*hh
-$PGRMV,east_mps,north_mps,up_mps*hh
-$PGRMZ,altitude,f,fix_dimension*hh
-$PGRMM,WGS-84*0B\r\n
+$PGRMI,,,,,,,R*3F
+$PGRMIE*04
+$PGRMCE*0E
+$PGRMC1E*3F
 ```
 
-### PGRMT health report
+### Legacy `PGRMC` custom datum and port settings
 
-`PGRMT` uses `P`/`F` for ROM, receiver, and oscillator checks; `R`/`L` for stored data, clock, and configuration retention; and `C` or null for data collection.
-
-## Garmin initialization and PGRMC configuration
-
-### PGRMI initialization
-
-`PGRMI` reports or sets initialization latitude, longitude, UTC date, and UTC time. Receiving it restarts satellite acquisition. Its final receiver-command field is `A` for Auto Locate or `R` for unit reset. Query stored initialization defaults with `PGRMIE`.
+Fields 1–3 are fix mode (`A`), altitude above mean sea level in metres, and datum index. For custom index `96`, fields 4–8 give semi-major axis (6,360,000–6,380,000 m), inverse flattening (285–310), and X/Y/Z offsets (±5,000 m each). Leave those five fields empty for a preset datum. Fields 9–12 select differential mode (`A` automatic or `D` differential only), baud (`1`–`4` for 1200, 2400, 4800, and 9600), filtering (`2` for none), and PPS (`1` off or `2` at 1 Hz).
 
 ```text
-$PGRMI,ddmm.mmm,N,dddmm.mmm,E,ddmmyy,hhmmss*hh
-$PGRMI,,,,,,,A*hh
-$PGRMI,,,,,,,R*hh
+$PGRMC,A,0,96,6378137.000,298.257223563,0,0,0,A,3,2,2*78
 ```
 
-### Shared configuration behavior
+### Revision C `PGRMC` settings
 
-Garmin configuration sentences accept null fields as “no change,” persist accepted values, and echo a successful command. On an error, they echo current defaults.
-
-### PGRMC fields
-
-`PGRMC` supports:
-
-- fix mode `A` automatic, `2` 2D with host-supplied altitude, or `3` 3D;
-- altitude;
-- datum index and optional user-datum ellipsoid plus `dx/dy/dz`;
-- differential mode `A` automatic or `D` differential-only;
-- baud codes `1`/`2`/`3`/`4` for 1200/2400/4800/9600 and `5`/`6`/`7` for 19200/300/600;
-- velocity filter `0` off, `1` automatic, or `2`–`255` seconds;
-- PPS mode `1` off or `2` at 1 Hz; and
-- a 1–30 second dead-reckoning-valid time in field 14.
-
-User-datum parameters must be null unless datum index `96` is selected. Only a baud change waits for reset or power cycle. Query defaults with `PGRMCE`.
+Field 1 also accepts `2` for 2D with host-supplied altitude or `3` for 3D. Field 2 allows −1500 to 10000 m, datum `100` selects WGS 84 on the documented receiver, and field 10 adds baud codes `5`, `6`, and `7` for 19200/300/600. Field 11 takes `0` for no velocity filter, `1` for automatic, or `2`–`255` for a time constant in seconds. Leave fields 12–13 empty and put the dead-reckoning validity interval (1–30 s) in field 14. Baud changes on the next power cycle or external reset. Other accepted changes apply on receipt.
 
 ```text
-$PGRMC,A,altitude,datum,semi_major,inverse_flattening,dx,dy,dz,differential_mode,baud_code,2,pps_mode*hh
+$PGRMC,2,12.0,100,,,,,,A,5,10,,,5*15
 ```
 
-## Garmin PGRMC1 configuration
+### `PGRMC1` output and power settings
 
-`PGRMC1` configures:
-
-- a 1–900 second NMEA output period;
-- binary-phase output;
-- automatic stopped-position averaging;
-- NMEA 2.30 mode indication;
-- WAAS-only or disabled DGPS mode;
-- normal or power-save operation;
-- adaptive transmission;
-- automatic power-off; and
-- power-on with an external charger.
-
-Boolean fields use `1` for off and `2` for on. Fields 4–6 have no effect. Query defaults with `PGRMC1E`. Every change except binary-phase output applies immediately.
+Field 1 sets the output period (1–900 s). Fields 2, 3, 7, 10, 11, and 12 use `1` off or `2` on for binary-phase data, stopped-position averaging, the NMEA 2.30 mode indicator, adaptive transmission, auto power-off, and power-on with an external charger, respectively. Leave the unused fields 4–6 empty, choose `W` for WAAS only or `N` for DGPS off in field 8, and choose `P` for power save or `N` for normal in field 9. Binary-phase changes take effect after reset or power cycle. Other changes apply immediately.
 
 ```text
-$PGRMC1,period,binary,stopped_average,,,,v230,W|N,P|N,adaptive,auto_off,charger_on*hh
+$PGRMC1,2,1,2,,,,2,W,N,2,1,1*52
 ```
 
-To recover a receiver already in binary mode, send bytes `10 0A 02 26 00 CE 10 03`, then send a `PGRMC1` command that disables binary-phase output. The binary-phase setting takes effect on reset or power cycle.
+### Returning from binary-phase output to NMEA
 
-## Garmin waypoint, aviation, and beacon data
+Send the raw bytes `10 0A 02 26 00 CE 10 03` to switch temporarily to NMEA. Then send `$PGRMC1,,1*4B` with `\r\n` and reset the receiver to apply the setting.
 
-### PGRMW waypoint updates
+## PGRM output selection, waypoint updates, and timing
 
-`PGRMW` modifies altitude in metres, a hexadecimal symbol number up to `FFFF`, and the comment of an existing waypoint. The identifier must match exactly or the update is ignored. Overlong comments are truncated to the unit's capacity, and not every unit implements the command.
+### `PGRMO` output selection, factory settings, and port switching
+
+Supply the full five-character sentence identifier and mode `0` to disable it or `1` to enable it. Mode `2` disables all outputs and mode `3` enables every output except `GPALM`. For example, `$PGRMO,GPGSV,1*23` enables `GPGSV`.
+
+Mode `4` restores the factory output selection and accepts an empty target. Enabling `GPALM` sends the entire stored almanac while suspending the other sentences. Mode `G` switches the port to the receiver's data-transfer protocol until the next power cycle.
 
 ```text
-$PGRMW,waypoint_id,altitude_m,symbol_hex,comment*hh
+$PGRMO,,4*73
+$PGRMO,GPALM,1*21
+$PGRMO,,G*00
 ```
 
-### PGRMH aviation and VNAV
+### `PGRMW` waypoint updates
 
-`PGRMH` reports status (`A` valid or `v` unusable), signed vertical speed, signed VNAV profile error, vertical speeds required for the VNAV target and next waypoint, terrain clearance rounded down to 100 feet, desired true track, and the true course of the route leg after the active waypoint.
-
-Vertical rates are feet per minute; the remaining vertical quantities are feet.
+On units that support it, `PGRMW` updates altitude in metres, a device-specific hexadecimal symbol number up to `FFFF`, and the comment for an existing waypoint. Supply its exact identifier and expect the unit to truncate comments to its supported length.
 
 ```text
-$PGRMH,status,vertical_fpm,profile_error_ft,target_fpm,waypoint_fpm,terrain_ft,desired_track,next_leg_course*hh
+$PGRMW,WP01,28.5,0000,Dock*6B
 ```
 
-### PGRMB beacon telemetry
+### `PGRM` record timing and PPS
 
-`PGRMB` reports beacon frequency, bit rate, SNR, data quality, distance in kilometres, receiver state, correction source, and DGPS mode.
+Enabled sentences form a contiguous burst, normally once per second at the factory setting of 4800 baud, with `PGRMT` sent once per minute when enabled. On units with PPS, associate the burst with the pulse immediately before `GPRMC` or the first enabled sentence if `GPRMC` is absent. The rising edge is within 1 µs of the UTC second after at least four seconds of valid, accurate position.
 
-Receiver states `0`–`4` mean check wiring, no signal, tuning, receiving, and scanning. Source is `R` RTCM, `W` WAAS, or `N` non-DGPS. Mode is `A` automatic, `W` WAAS-only, `R` RTCM-only, or `N` disabled. Garmin units with SiRF chipsets do not support this sentence.
+## PGRM position, altitude, velocity, and diagnostics
+
+### Position error in `PGRME`
+
+`PGRME` reports horizontal error, vertical error, and overall spherical equivalent position error, in that order. Each measurement has its own `M` unit field for metres.
 
 ```text
-$PGRMB,frequency_khz,bit_rate,snr,quality,distance_km,K,receiver_state,source,dgps_mode*hh
+$PGRME,15.0,M,45.0,M,25.0,M*1C
 ```
 
-### PSLIB beacon control
+### Altitude source in `PGRMZ`
 
-`PSLIB` tunes or queries a differential-GPS beacon receiver using frequency and bit rate. Request `J` asks for status, `K` asks for configuration, and an empty request field performs tuning.
+`PGRMZ` reports altitude in feet (`f`) regardless of the display units. The final field is `2` for user-entered altitude or `3` for GPS altitude.
 
 ```text
-$PSLIB,frequency,bit_rate,request*hh
+$PGRMZ,93,f,3*21
 ```
 
-## SiRF standard-sentence differences
+### Revision C `PGRMZ` fix type
 
-SiRF uses GGA fix indicator `6` for a valid dead-reckoning fix and does not support indicators `3` through `5`.
+In this revision, the field after `f` is the fix type, with `1` for no fix, `2` for 2D, and `3` for 3D. The printed template shows one more placeholder whose meaning is unspecified.
 
-Its versioned `GLL`, `RMC`, and `VTG` forms use trailing mode `A` autonomous, `D` differential, or `E` dead reckoning. SiRF does not supply magnetic declination, so RMC magnetic variation and VTG magnetic course may be empty.
+### `PGRMF` fix type, units, and Revision C field ranges
 
-SiRF `ZDA` timestamps the PPS pulse that just occurred, fixes local-zone fields at `00,00`, and supports years 1980 through 2079.
-
-## SiRF command envelope
-
-SiRF receivers ignore NMEA input commands unless already operating in NMEA mode. Every field and checksum is required in the `$PSRF<MID>,...*hh\r\n` envelope. Missing termination also prevents command processing.
-
-## SiRF serial and correction-port configuration
-
-`PSRF100` sets protocol (`0` SiRF binary, `1` NMEA), baud, data bits, stop bits, and parity (`0` none, `1` odd, `2` even). SiRF binary requires 8 data bits, one stop bit, and no parity. Accepted settings are saved before restart.
-
-`PSRF102` applies the serial tuple, without the protocol field, to the RTCM correction port and also saves it across restart. GSW3 and GSWLT3 do not apply DGPS parameters from this message.
+`PGRMF` starts with GPS week and seconds, UTC date and time, and leap seconds. The coordinate fields are followed by `M`/`A` selection mode, fix type (`0` none, `1` 2D, `2` 3D), speed in km/h, true course, and PDOP and TDOP rounded to integers from `0` to `9`.
 
 ```text
-$PSRF100,0,9600,8,1,0*0C\r\n
-$PSRF102,9600,8,1,0*12\r\n
+$PGRMF,921,497260,120598,161229,12,3723.2475,N,12158.3416,W,A,2,0.2,309,2,1*1C
 ```
 
-## SiRF output query and rate control
+The GPS week is reported as `0`–`1023` and seconds of week as `0`–`604799`. Allow speed up to 1051 km/h in this revision.
 
-`PSRF103` has `message,mode,rate,checksum-enable` fields:
+### `PGRMT` receiver diagnostics
 
-- mode `0` sets periodic output;
-- mode `1` polls once;
-- rate `0` disables output;
-- rates `1` through `255` set the interval; and
-- final `0`/`1` disables/enables output checksums.
+After the product/version field, decode ROM checksum, receiver failure, stored data, real-time clock, oscillator drift, data collection, board temperature in °C, and board configuration. Test flags use `P`/`F` for pass/fail, retention flags use `R`/`L` for retained/lost, and collection is `C` while active and empty otherwise.
 
-Message IDs `0`–`5` select `GGA`, `GLL`, `GSA`, `GSV`, `RMC`, and `VTG`; `6` selects `MSS` when an internal beacon is supported; and `8` selects `ZDA` when PPS is supported. In TricklePower mode, rate counts power cycles rather than seconds.
+### `PGRMV` velocity axis order
+
+Decode the three signed values as true east, true north, and up, in metres per second. `$PGRMV,1.0,2.0,-0.5*77` reports motion to the east and north while descending.
+
+### `PGRMH` aviation and VNAV data
+
+After status (`A` valid or lowercase `v` unusable), read vertical speed, VNAV profile error, vertical speed to the VNAV target, vertical speed to the next waypoint, terrain clearance, desired track, and course of the route leg after the active waypoint. Vertical rates are in feet per minute and positive up, profile error is in feet and positive above the profile, terrain clearance rounds down to the next 100 ft, and both angles are true.
 
 ```text
-$PSRF103,00,01,00,01*25\r\n
+$PGRMH,A,300,-25,400,250,1200,090,105*15
 ```
 
-## SiRF initialization and reset modes
+### `PGRMB` DGPS beacon status
 
-`PSRF101` initializes using ECEF `X/Y/Z`, receiver clock offset, GPS time-of-week, GPS week, channel count, and reset configuration. `PSRF104` uses latitude, longitude, and altitude instead.
+Read tuning frequency in kHz (`0.0` or 283.5–325.0 in 0.5 kHz steps), bit rate (`0/25/50/100/200`), SNR (`0`–`31`), quality (`0`–`100`), distance in kilometres, literal `K`, receiver status (`0` check wiring, `1` no signal, `2` tuning, `3` receiving, `4` scanning), then fix source (`R` RTCM, `W` WAAS, `N` non-DGPS). The printed template ends there. The field list also defines a DGPS mode (`A` automatic, `W` WAAS only, `R` RTCM only, `N` disabled), so confirm its presence on the target receiver. Units with SiRF chipsets lack this output.
 
-GSW3, GSWLT3, and SiRFXTrac ignore supplied position/time, making warm-start initialization ineffective on those platforms.
+## Beacon requests
+
+### Beacon requests and tuning with `PSLIB`
+
+`PSLIB` normally sends the `J` status and `K` configuration requests together, with the frequency and bit rate fields empty. A tuning update replaces the `J` request once with the frequency in kHz and bit rate, leaving the request type absent in the documented form.
 
 ```text
-$PSRF101,-2686700,-4304200,3851624,96000,497260,921,12,3*2F\r\n
-$PSRF104,37.3875111,-121.97232,0,96000,237759,1946,12,1*06\r\n
+$PSLIB,,,J*22
+$PSLIB,,,K*23
+$PSLIB,320.0,200*59
 ```
 
-On non-SiRFLoc platforms, reset values mean:
+## PSRF command framing and receiver configuration
 
-| Value | Action |
-| ---: | --- |
-| `1` | hot |
-| `2` | warm with ephemeris cleared |
-| `3` | warm with initialization |
-| `4` | cold with memory cleared |
-| `8` | factory reset |
+### `PSRF` command framing
 
-SiRFLoc instead uses:
+Send `$PSRF` and a three-digit command ID, all required comma-delimited fields, a two-digit checksum, and `\r\n`. The receiver processes the line after `\r\n` in NMEA mode. From binary mode, use binary message ID `129` to switch to NMEA before sending these commands.
 
-| Value | Action |
-| ---: | --- |
-| `0` | hot without initialization |
-| `1` | initialization start |
-| `2` | no-init warm |
-| `3` | initialized warm |
-| `4` | cold |
-| `8` | factory reset |
+### `PSRF100` serial protocol and `PSRF102` corrections port
 
-## SiRF diagnostics and datum selection
-
-`PSRF105,1` enables rejection diagnostics for failures such as bad checksums or out-of-range parameters; `PSRF105,0` disables them.
-
-`PSRF106` selects a coordinate-conversion datum by numeric ID, including `21` for WGS 84 and `178` for Tokyo Mean.
+`PSRF100` takes protocol (`0` binary, `1` NMEA), baud, data bits, stop bits, and parity (`0` none, `1` odd, `2` even). Binary mode requires 8N1. `PSRF102` takes the serial settings without the protocol selector and configures the RTCM input on Port B where supported. Both save accepted settings to battery-backed memory and restart immediately.
 
 ```text
-$PSRF105,1*3E\r\n
-$PSRF106,178*32\r\n
+$PSRF100,0,9600,8,1,0*0C
+$PSRF102,9600,8,1,0*12
 ```
 
-## SiRF trickle-power and beacon messages
+### `PSRF101` and `PSRF104` initialization
 
-`PSRF150` reports whether a trickle-power receiver is awake (`1`) and safe to command or asleep (`0`).
-
-`$GPMSK` independently selects beacon frequency and bit rate as automatic or manual and sets the MSS status interval. Poll or schedule MSS only through this message. GSW3/GSWLT3 emit it empty because they do not support the beacon.
+`PSRF101` takes WGS84 ECEF X/Y/Z in metres, while `PSRF104` takes latitude and longitude in signed decimal degrees and altitude in metres. After the coordinates, supply clock offset in Hz (`0` reuses the saved value or falls back to 96,000), GPS time of week in seconds, GPS week (extended week for `PSRF104`), channel count (`1`–`12`), and reset mode. Mode `2` clears ephemeris for a warm start, `3` also loads supplied initialization data, `4` cold starts, and `8` restores factory defaults. The usual hot-start mode is `1`. The reset table with mode `00` uses `00` for hot start from RAM and `01` for a start with supplied position and time.
 
 ```text
-$PSRF150,1*3E\r\n
-$GPMSK,318.0,A,100,M,2*45\r\n
+$PSRF101,-2686700,-4304200,3851624,96000,497260,921,12,3*2F
+$PSRF104,37.3875111,-121.97232,0,96000,237759,1946,12,3*04
+```
+
+### `PSRF103` output rate and checksum control
+
+Pass message index, mode (`0` set rate, `1` query once), period (`0` off, at most `255`), and output checksum flag (`0` off, `1` on). Indices `0`–`5` select `GGA`, `GLL`, `GSA`, `GSV`, `RMC`, and `VTG` in order, and `8` selects `ZDA` on supported 1 PPS firmware. Periods count seconds in normal mode and wake cycles in TricklePower mode. The receiver saves settings per message and still requires the input checksum.
+
+```text
+$PSRF103,00,01,00,01*25
+$PSRF103,00,00,02,01*26
+```
+
+### `PSRF105` command diagnostics
+
+Send `$PSRF105,1*3E` to enable rejection diagnostics for inputs such as a bad checksum or an out-of-range parameter. Send `$PSRF105,0*3F` to turn diagnostics off.
+
+### `PSRF106` datum selection
+
+Send `$PSRF106,178*32` to select `TOKYO_MEAN`. The other listed indices are `21` for the default WGS84 and `179`, `180`, and `181` for `TOKYO_JAPAN`, `TOKYO_KOREA`, and `TOKYO_OKINAWA`.
+
+## PSRF ephemeris and power management
+
+### `PSRF110` ephemeris override and `PSRF154` acknowledgment
+
+`PSRF110` takes a literal `0x` followed by eight hexadecimal digits. A high byte of `01` tells the receiver to ignore internal broadcast ephemeris. `PSRF154` returns one field with the acknowledged command ID, which can be `107`, `108`, or `110`.
+
+```text
+$PSRF110,0x01000000*42
+$PSRF154,110*3B
+```
+
+### `PSRF112` extended-ephemeris output
+
+`PSRF112` accepts output ID `140` only, period `6` seconds or `0` to disable, and a final flag of `1` to also poll immediately. `$PSRF112,140,6,1*3B` enables periodic output and requests one immediate copy.
+
+### `PSRF150` TricklePower receive window
+
+`$PSRF150,1*3E` announces that the receiver is awake and ready for input. `$PSRF150,0*3F` closes the receive window.
+
+### `PSRF151` GPS time validity and ephemeris requests
+
+The first field is a bitmask with bit 0 for valid GPS week and bit 1 for valid time of week. Extended GPS week and time of week in seconds follow. The final field is a `0x`-prefixed 32-bit mask with PRN 1 at bit 0 and PRN 32 at bit 31. This sample requests fresh ephemeris for PRNs 1 and 31.
+
+```text
+$PSRF151,3,1324,0.1,0x40000001*77
+```
+
+### `PSRF152` ephemeris integrity masks
+
+Decode the three `0x`-prefixed 32-bit masks as position validity, clock validity, and satellite health. A set bit flags invalid position, invalid clock, or an unhealthy satellite respectively, with satellite 1 at bit 0 in each field.
+
+```text
+$PSRF152,0x10000041,0x10000041,0x10000041*41
+```
+
+## PSRF fix, satellite, time, and beacon output
+
+### Fix and satellite limits in the `PSRF` output profile
+
+In this profile, `GGA` quality `6` indicates valid dead reckoning, and values `3`–`5` are unsupported. Expect at most three `GSV` fragments, with up to four satellites per fragment and an empty C/N₀ field for an untracked satellite.
+
+### `ZDA` time relative to PPS in the `PSRF` output profile
+
+The `ZDA` sentence arrives within a few hundred milliseconds after the 1 PPS edge and timestamps that edge. Both local-zone fields are `00`.
+
+### `MSK` tuning and `MSS` beacon status
+
+On the documented `PSRF` receiver, `MSK` takes frequency in kHz, its `A`/`M` selector, bit rate in bits per second, its `A`/`M` selector, and the `MSS` interval in seconds. Automatic selection ignores the corresponding numeric value, and an empty interval suppresses reports. `MSS` gives signal strength and SNR in dB, frequency in kHz, bit rate, and beacon channel. Use the binary protocol to change the DGPS source before returning to NMEA. A separate legacy `MSK` layout uses `A1`/`M1` for frequency and `A2`/`M2` for bit rate, with the numeric fields empty in automatic mode.
+
+```text
+$GPMSK,318.0,A,100,M,2*45
+$GPMSS,55,27,318.0,100,1*57
 ```

@@ -1,216 +1,209 @@
 # Rule Lifecycle and Selection
 
-## Default selection
+Version and batch attributions scope the guidance below.
 
-The default selection expanded from 59 to 413 rules. It is primarily broader,
-but it is not a strict superset: 18 opinionated pycodestyle and Pyflakes rules
-are no longer implicitly selected (0.16.0-guide). Pin policy explicitly when a
-project needs stable selection.
+## Default selections and precedence
 
-Preview had previously expanded to 412 enabled rules. Its initial selection
-omitted `E401`, `E402`, `E701` through `E703`, `E711` through `E714`, `E721`,
-`E731`, `E741` through `E743`, `F403`, `F405`, `F406`, and `F722`; later patch
-releases removed a few more from preview defaults (0.15.0).
+### Rule selection precedence
 
-To retain the former common defaults explicitly:
+**breaking-changes:**
+
+From 0.0.238, Ruff starts with the highest-priority `select` from the CLI, project configuration, or inherited configuration, in that order. A CLI selection can reset project ignores. For example, `ruff check --select F .` enables `F401` even if the project sets `ignore = ["F401"]`.
+
+### Preview default lint selection
+
+**0.15.0:**
+
+From 0.15.2, enabling preview expands the implicit selection to 412 rules, compared with 59 in stable mode. Some stable defaults are omitted, including `E402` and the star-import checks `F403`, `F405`, and `F406`. Version 0.15.6 trims the preview set again. Set an explicit selection to keep using the stable default selectors in preview.
 
 ```toml
 [tool.ruff.lint]
 select = ["E4", "E7", "E9", "F"]
 ```
 
-## Stable rule promotions
+### Expanded default lint selection
 
-These rules no longer require preview (0.9.0):
+**0.16.0:**
 
-- `A005` (`stdlib-module-shadowing`, renamed from
-  `builtin-module-shadowing`) and `A006` (`builtin-lambda-argument-shadowing`);
-- `FURB188` (`slice-to-remove-prefix-or-suffix`);
-- `PLR1716` (`boolean-chained-comparison`); and
-- `RUF032` (`decimal-from-float-literal`), `RUF033` (`post-init-default`), and
-  `RUF034` (`useless-if-else`).
+Stable linting now enables 413 rules by default, up from 59. The previous defaults `E401`, `E402`, `E701`, `E702`, `E703`, `E711`, `E712`, `E713`, `E714`, `E721`, `E731`, `E741`, `E742`, `E743`, `F403`, `F405`, `F406`, and `F722` are no longer in the default set. Set `lint.select` explicitly to preserve a project's previous rule set.
 
-These rules became stable in 0.10.0:
+### Default lint selection
 
-- `B911` (`batched-without-explicit-strict`), `C420`
-  (`unnecessary-dict-comprehension-for-iterable`), `DTZ901`
-  (`datetime-min-max`), `FAST003` (`fast-api-unused-path-parameter`), and
-  `LOG015` (`root-logger-call`);
-- `PLC1802` (`len-test`), `PLW1507` (`shallow-copy-environ`), `PTH208`
-  (`os-listdir`), and `PTH210` (`invalid-pathlib-with-suffix`);
-- `RUF040` (`invalid-assert-message-literal-argument`), `RUF041`
-  (`unnecessary-nested-literal`), `RUF046` (`unnecessary-cast-to-int`),
-  `RUF048` (`map-int-version-parsing`), and `RUF051`
-  (`if-key-in-dict-del`); and
-- `S704` (`unsafe-markup-use`), `SIM905` (`split-static-string`), `TC006`
-  (`runtime-cast-value`), `TC007` (`unquoted-type-alias`), and `UP044`
-  (`non-pep646-unpack`).
+**2026-10-astral-sh-ruff-release-notes:**
 
-These rules became stable in 0.12.0:
+Ruff 0.17.0 enables `F406` by default and drops `DTZ001`, `DTZ005`, `DTZ006`, `DTZ007`, `DTZ011`, `DTZ012`, and `DTZ901` from the default set. Add those rules to `lint.extend-select` to keep running them alongside the new defaults.
 
-- `FURB122` (`for-loop-writes`), `FURB132`
-  (`check-and-remove-from-set`), `FURB157` (`verbose-decimal-constructor`),
-  `FURB162` (`fromisoformat-replace-z`), and `FURB166`
-  (`int-on-sliced-str`);
-- `LOG014` (`exc-info-outside-except-handler`), `PLC0415`
-  (`import-outside-top-level`), `PLR1733`
-  (`unnecessary-dict-index-lookup`), `PLW0177` (`nan-comparison`), and
-  `PLW1641` (`eq-without-hash`);
-- `PT028` (`pytest-parameter-with-default-argument`), `PT030`
-  (`pytest-warns-too-broad`), and `PT031`
-  (`pytest-warns-with-multiple-statements`);
-- `RUF028` (`invalid-formatter-suppression-comment`), `RUF049`
-  (`dataclass-enum`), `RUF053` (`class-with-mixed-type-vars`), `RUF057`
-  (`unnecessary-round`), and `RUF058` (`starmap-zip`); and
-- `UP045` (`non-pep604-annotation-optional`), `UP046`
-  (`non-pep695-generic-class`), `UP047` (`non-pep695-generic-function`), and
-  `UP049` (`private-type-parameter`).
+## Deprecations, removals, and code migrations
 
-These rules became stable in 0.13.0:
+### Deprecated rules
 
-- Airflow rules `AIR002`, `AIR301`, `AIR302`, `AIR311`, and `AIR312`;
-- `ASYNC116` (`long-sleep-not-forever`), `FURB116`
-  (`f-string-number-format`), and `PTH211` (`os-symlink`);
-- `PYI059` (`generic-not-last-base-class`) and `PYI061`
-  (`redundant-none-literal`); and
-- `RUF043` (`pytest-raises-ambiguous-pattern`), `RUF059`
-  (`unused-unpacked-variable`), and `UP050`
-  (`useless-class-metaclass-type`).
+**0.10.0:**
 
-These rules became stable in 0.15.0:
+`UP038` (`non-pep604-isinstance`) and `S320` (`suspicious-xmle-tree-usage`) are deprecated.
 
-- `ASYNC212` (blocking `httpx` call), `ASYNC240` (blocking path method),
-  `ASYNC250` (blocking `input`), and `B912` (`map` without explicit `strict`);
-- `FURB110` (`if` expression instead of `or`), `FURB171` (single-item
-  membership test), `PLC0207` (missing `maxsplit`), and `PLW0108`
-  (unnecessary lambda);
-- `RUF037` (empty iterable in `deque`), `RUF060` (membership in an empty
-  collection), `RUF061` (legacy `pytest.raises`), and `RUF064` (non-octal
-  permissions); and
-- `RUF102` (invalid rule code), `RUF103` (invalid suppression), `RUF104`
-  (unmatched suppression), and `UP042` (replace string enum).
+### Removed and deprecated rules
 
-These rules became stable in 0.16.0:
+**0.12.0:**
 
-- `AIR303` (`airflow3-incompatible-function-signature`), `CPY001`
-  (`missing-copyright-notice`), `FURB164` (`unnecessary-from-float`), and
-  `FURB192` (`sorted-min-max`);
-- `ISC004` (`implicit-string-concatenation-in-collection-literal`), `LOG004`
-  (`log-exception-outside-except-handler`), `PLE0304`
-  (`invalid-bool-return-type`), and `PLR0917`
-  (`too-many-positional-arguments`); and
-- `PLR1708` (`stop-iteration-return`), `RUF036`
-  (`none-not-at-end-of-union`), `RUF063`
-  (`access-annotations-from-class-dict`), and `RUF068`
-  (`duplicate-entry-in-dunder-all`).
+Remove `S320` (`suspicious-xmle-tree-usage`) from rule selections and suppressions. The `pandas-df-variable-name` rule is deprecated.
 
-## Deprecated, removed, and recoded rules
+### Deprecated rule selection and removals
 
-`unsafe-markup-use` moved from `RUF035` to `S704`; update selectors,
-suppression comments, and integrations (0.10.0-guide).
+**0.13.0:**
 
-`UP038` (`non-pep604-isinstance`) and `S320`
-(`suspicious-xmle-tree-usage`) were deprecated (0.10.0). `S320` was later
-removed, and `PD901` (`pandas-df-variable-name`) was deprecated (0.12.0).
+Select deprecated rules by exact code. Group and prefix selections skip them. Remove the retired rules `PD901` (`pandas-df-variable-name`) and `UP038` (`non-pep604-isinstance`) from selectors and suppressions.
 
-Deprecated rules stopped being activated by selecting a group or prefix; they
-had to be selected by exact code. The remaining deprecated rules `PD901` and
-`UP038` were then removed (0.13.0-guide).
+### Preview rule split and recode
 
-`UP007` now handles `Union`, while `UP045` handles `Optional`. `RUF025` moved
-to `RUF037` (0.9.0). The split became stable in 0.12.0, so update explicit
-selection, ignores, and `noqa` comments.
+**0.9.0:**
 
-## Airflow rule migration
+`UP007` covers `Union` and the new `UP045` covers `Optional` in preview. Update selectors and suppressions that used the preview code `RUF025` to use `RUF037`.
 
-Airflow 3 preview codes were reorganized: old `AIR301` moved to `AIR002`, old
-`AIR302` moved to `AIR301`, and old `AIR303` moved to `AIR302`. Additional
-checks were split into `AIR311` and `AIR312`, with some `AIR312` checks later
-moved back to `AIR302` (0.11.0). Update exact selects, ignores, and suppressions.
-Autofixes cover these rules, but module-move fixes are unsafe.
+### Separate `Optional` modernization rule
 
-## Suppression parsing and checks
+**0.12.0:**
 
-File-level and inline `noqa` comments share one robust parser. More valid
-suppression forms are recognized, while malformed forms that previously worked
-can error (0.10.0-guide).
+In stable linting, `UP007` now covers `typing.Union` and `UP045` covers `typing.Optional`. Use `UP045` in selectors and suppressions intended for `Optional`, for example `# noqa: UP045`.
 
-`PGH004` stably detects blanket file-level `noqa`, not only blanket inline
-comments. `RUF100` detects unused file-level `noqa` directives that name rule
-codes (0.11.0).
+### Unsafe markup rule code
 
-Preview validates `ruff:disable` and `ruff:enable` ranges, reports invalid or
-unmatched controls, and consolidates diagnostics for matching pairs. `RUF100`
-also reports unused ranges. `ERA001` ignores the control comments, and
-`--add-noqa` can add a reason to generated suppressions (0.14.0).
+**0.10.0:**
 
-Block `ruff:disable` and `ruff:enable` suppressions are stable. Preview adds
-`#ruff:file-ignore`, `#ruff:ignore` logical-line suppressions, nested
-logical-line suppressions, human-readable names in suppressions and selectors,
-and `--add-ignore` (0.15.0).
+`unsafe-markup-use` becomes stable under code `S704`. Update selectors and suppressions that use its old code, `RUF035`.
 
-Preview rules `RUF105`, `RUF106`, and `RUF201` migrate `noqa` to `ruff:ignore`,
-codes to names in `ruff:ignore`, and configuration selectors to names,
-respectively. Preview output, LSP hovers, and code actions prefer readable
-names; `ruff rule` accepts them, and unknown selectors warn instead of fail
-(0.15.0).
+### First argument of `__new__`
 
-`ruff: ignore` is now supported after a diagnostic line or on the line before
-it. The canonical form includes a space after the colon (0.16.0):
+**0.10.0:**
 
-```python
-import math  # ruff: ignore[F401]
+`PLW0211` takes over first-argument name checks for `__new__` methods from `N804`. Enable `PLW0211` to retain this check.
 
-# ruff: ignore[F401]
-import os
+### Airflow preview rule codes
+
+**0.11.0:**
+
+In 0.11.3, update selectors and suppressions from `AIR301` to `AIR002`, from `AIR302` to `AIR301`, and from `AIR303` to `AIR302` to follow the recoded checks. Version 0.11.5 splits some `AIR302` checks into `AIR312`, 0.11.6 splits some `AIR301` checks into `AIR311`, and 0.11.11 moves checks from `AIR312` back to `AIR302`.
+
+### Useless try-except rule code
+
+**breaking-changes:**
+
+From 0.7.0, use `TRY203` in selectors and suppressions that referred to `TRY302` for `useless-try-except`.
+
+### Misplaced comparison constant rule code
+
+**breaking-changes:**
+
+From 0.0.226, use `SIM300` in place of deprecated `PLC2201` for comparisons with the constant on the left.
+
+### Cache decorator rewrite rule code
+
+**breaking-changes:**
+
+From 0.0.225, `UP033` covers the rewrite from `@functools.lru_cache(maxsize=None)` to `@functools.cache`. Update any `UP011` suppression for that rewrite to `UP033`, while keeping `UP011` for removing empty decorator parentheses.
+
+## Rule names, categories, and redirects
+
+### Rule names in diagnostics and selectors
+
+**0.15.0:**
+
+From 0.15.17, `ruff rule unused-import` looks up a rule by name. Preview CLI, language-server, and playground diagnostics use names from 0.15.18, with support in editor suppression hovers and code actions from 0.15.19. From 0.15.20, preview also accepts names in rule selectors and warns about unknown selectors. From 0.15.22, preview rules `RUF105`, `RUF106`, and `RUF201` flag legacy `noqa` comments, codes in `ruff: ignore` comments, and codes in configuration selectors, respectively.
+
+```sh
+ruff check --preview --select unused-import .
 ```
 
-## Preview rule additions
+### Human-readable rule names in preview
 
-Preview added `B903` (`class-as-data-structure`) and `RUF049` for a class that
-is both an enum and a dataclass (0.9.0).
+**0.16.1:**
 
-Preview added `RUF102` (`invalid-rule-code`), `RUF060`
-(`in-empty-collection`, later extended to recursive empty collections),
-`PLC0207` (`missing-maxsplit-arg`), `UP050`
-(`useless-class-metaclass-type`), and `PTH211` for replacing `os.symlink` with
-`Path.symlink_to` (0.11.0).
+A new option lets you keep rule codes in place of human-readable names while preview remains enabled.
 
-Preview added `RUF061`, which detects `pytest.raises`, `pytest.warns`, and
-`pytest.deprecated_call` calls not used as context managers (0.12.0).
+### Rules without codes
 
-Preview added these rules in 0.14.0:
+**changelog:**
 
-- `DOC102` (`docstring-extraneous-parameter`), including NumPy-style
-  comma-separated parameter entries;
-- `PLR1708` (`stop-iteration-return`);
-- `RUF066` (unnecessary class properties), honoring configured
-  `lint.pydocstyle.property-decorators`;
-- `ISC004` (implicit string concatenation in collections);
-- `RUF067` (non-empty initialization modules); and
-- `RUF068` (duplicate entries in `__all__`).
+From 0.16.5, preview supports lint rules identified by their names alone. Use the rule name when selecting one of these rules.
 
-Preview added these general rules in 0.15.0:
+### Preview category selectors
 
-- `RUF069` (float equality), `D420` (docstring section order), `PLR1712`
-  (temporary-variable swap), `RUF070` (assignment before `yield`), `B043`
-  (constant-name `delattr`), and `RUF071` (`os.path.commonprefix`);
-- `RUF050` (unnecessary `if`), `RUF072` (useless `finally`), `RUF073`
-  (percent-formatting an f-string), `PLW0717` (too many `try` statements),
-  `RUF074` (incorrect decorator order), and `RUF075` (fallible context manager);
-  and
-- `ASYNC119` (yield in an async-generator context manager), `D421` (property
-  docstring beginning with a verb), and `UP051` (deprecated `abc` decorators).
+**changelog:**
 
-Airflow preview additions include `AIR321` for Airflow 3.1 imports; `AIR003`
-and `AIR304` for parse-time or runtime-varying DAG values; `AIR201` for XCom
-pulls in template strings; `AIR004` for branch tasks used as short-circuit
-tasks; and `AIR202` for implicit multiple outputs (0.15.0).
+Ruff 0.16.5 introduces category selectors and updates the default preview rule selection. In 0.16.6, the `pytest-fixture-autouse` rule moves to the `restriction` category. [Category selector documentation change](https://github.com/astral-sh/ruff/pull/27906)
 
-## Preview-only behavior changes
+### Preview rule category and fix safety
 
-Preview `UP043` runs in stubs, `RUF060` handles empty f-strings correctly, and
-`UP008` runs only when the `__class__` cell exists (0.13.0).
+**2026-10-astral-sh-ruff-release-notes:**
 
-Preview adds an `E402` fix and permits `FURB189` subclasses of built-ins in
-stubs (0.15.0).
+In 0.17.0 preview, `FURB152` moves to the `suspicious` category and its fix requires opting into unsafe fixes.
+
+### Renamed rule selectors
+
+**2026-11-astral-sh-ruff-release-notes:**
+
+Ruff 0.17.5 preview redirects old rule names to their replacements and adds the `renamed-rule` diagnostic (`RUF202`).
+
+## Stable rules and fixes
+
+### Newly stable lint rules and fixes
+
+**0.9.0:**
+
+`A006` (builtin-shadowing lambda arguments), `FURB188` (use `removeprefix` or `removesuffix`), `PLR1716` (chained comparisons), `RUF032` (decimal from float literal), `RUF033` (defaults in `__post_init__`), and `RUF034` (useless conditional expression) can run without preview. The union fixes for `PYI016` and `PYI041` are also stable.
+
+### Newly stable lint rules
+
+**0.10.0:**
+
+`B911`, `C420`, `DTZ901`, `FAST003`, `LOG015`, `PLC1802`, `PLW1507`, `PTH208`, `PTH210`, `RUF040`, `RUF041`, `RUF046`, `RUF048`, `RUF051`, `SIM905`, `TC006`, `TC007`, and `UP044` can run without preview.
+
+**0.12.0:**
+
+`FURB122`, `FURB132`, `FURB157`, `FURB162`, `FURB166`, `LOG014`, `PLC0415`, `PLR1733`, `PLW0177`, `PLW1641`, `PT028`, `PT030`, `PT031`, `RUF028`, `RUF049`, `RUF053`, `RUF057`, `RUF058`, `UP046`, `UP047`, and `UP049` can run without preview.
+
+**0.13.0:**
+
+Select `AIR002`, `AIR301`, `AIR302`, `AIR311`, `AIR312`, `ASYNC116`, `FURB116`, `PTH211`, `PYI059`, `PYI061`, `RUF043`, `RUF059`, and `UP050` without enabling preview.
+
+**0.15.0:**
+
+Select `ASYNC212`, `ASYNC240`, `ASYNC250`, `B912`, `FURB110`, `FURB171`, `PLC0207`, `PLW0108`, `RUF037`, `RUF060`, `RUF061`, `RUF064`, `RUF102`, `RUF103`, `RUF104`, and `UP042` without enabling preview.
+
+**0.16.0:**
+
+Select `AIR303`, `CPY001`, `FURB164`, `FURB192`, `ISC004`, `LOG004`, `PLE0304`, `PLR0917`, `PLR1708`, `RUF036`, `RUF063`, and `RUF068` without enabling preview.
+
+### Stable lazy-import and path checks
+
+**2026-10-astral-sh-ruff-release-notes:**
+
+From 0.17.0, select `TID254`, `TID255`, and `RUF071` without enabling preview. `TID254` skips stub files.
+
+## Additional preview checks
+
+### PEP 695 linting
+
+**0.9.0:**
+
+0.9.3 adds preview rules `UP046` for converting generic classes and `UP047` for converting generic functions to PEP 695 syntax. 0.9.5 adds `UP049` for private PEP 695 type parameter names and `RUF053` for mixing old-style and PEP 695 type variables in a class.
+
+### New preview lint rules
+
+**0.13.0:**
+
+Version 0.13.2 adds `ASYNC240` for blocking path methods in async code, `B912` for `map()` without an explicit `strict` argument, and `RUF065` for eager conversion in logging calls. From 0.13.3, `RUF065` accepts `%r` with an explicit `repr()` argument.
+
+### Additional preview lint rules
+
+**0.15.0:**
+
+- 0.15.1 adds `RUF069` for exact float equality comparisons. 0.15.3 adds `D420` for docstring section order, `PLR1712` for swaps using temporary variables, and `RUF070` for unnecessary assignments before `yield`.
+- 0.15.6 adds `B043` for `delattr` with a constant attribute name and `RUF071` for `os.path.commonprefix`, with an unsafe fix. 0.15.8 adds `RUF050` for unnecessary conditionals, `RUF072` for useless `finally` blocks, and `RUF073` for applying `%` formatting to an f-string.
+- 0.15.14 adds `PLW0717` for too many statements in a `try` block, `RUF074` for incorrect decorator order, and `RUF075` for fallible context managers. 0.15.16 adds `ASYNC119` for yields inside context managers in async generators, and 0.15.18 adds `D421` for property docstrings starting with verbs.
+- `RUF076` for autouse fixtures appears in 0.15.17 and is removed in 0.15.20. Version 0.15.21 adds `UP051` to lint and fix deprecated `abc` decorators.
+
+### Context manager iterator annotations
+
+**2026-10-astral-sh-ruff-release-notes:**
+
+Ruff 0.16.10 adds preview rule `UP052` for context manager iterator annotations. Enable it with `ruff check --preview --select UP052 .`.

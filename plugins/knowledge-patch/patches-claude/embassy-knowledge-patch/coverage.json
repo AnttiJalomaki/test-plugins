@@ -1,0 +1,42 @@
+{
+  "patch": "embassy-knowledge-patch",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T01:43:57Z",
+  "streams": {
+    "codex": "codex-gpt-6.2-sol"
+  },
+  "batches": {
+    "executor-runtime": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "networking-and-usb": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "nrf-hal": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "rp-hal": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "stm32-hal": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "time-and-synchronization": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    }
+  },
+  "retire_candidates": []
+}

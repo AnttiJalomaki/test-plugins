@@ -1,132 +1,119 @@
 # Migration and Compatibility
 
-## Compatibility policy
+## Public API guarantees
 
-k6 follows Semantic Versioning: breaking changes occur only in major releases
-and receive advance deprecation warnings (since 1.0.0). Each major receives
-critical fixes for at least two years, and the supported public API for
-extensions and integrations is explicitly delineated.
+### Versioning and support guarantees
 
-## Build toolchains
+(1.0.0)
 
-Building k6 requires Go 1.24 or newer from 1.4.0. From 1.7.0, the minimum is
-Go 1.25 and the default toolchain is Go 1.26. Pin the toolchain to the k6 line
-being built rather than applying the newest requirement to an older branch.
+k6 follows Semantic Versioning 2.0 for its supported public API, with deprecation warnings before breaking changes in major releases. Each major version receives critical fixes for at least two years.
 
-## Script and execution migration
+### Stable modules
 
-### Replace removed live control
+(1.0.0)
 
-The v2 line removes the `externally-controlled` executor and the `k6 pause`,
-`resume`, `scale`, and `status` commands (since 2.0.0). There are no direct
-replacements. Choose an executor such as `ramping-vus`, `constant-vus`, or
-`constant-arrival-rate`; scripts that keep `externally-controlled` do not
-start.
+The `k6/browser`, `k6/net/grpc`, and `k6/crypto` modules are stable in v1.0.
 
-### Opt in to the HTTP API
+## Removed execution controls and command forms
 
-The v2 HTTP API does not listen on `localhost:6565` by default (since 2.0.0).
-Enable it explicitly with `--address` or `K6_ADDRESS`:
+### Removed live execution controls
 
-```sh
-k6 run --address=localhost:6565 script.js
+(2.0.0)
+
+k6 removed the `externally-controlled` executor and the `k6 pause`, `k6 resume`, `k6 scale`, and `k6 status` commands. To run a script that used this executor, switch to one that matches the load profile, such as `ramping-vus` or `constant-arrival-rate`.
+
+### Removed top-level login commands
+
+(2.0.0)
+
+Replace `k6 login cloud` with `k6 cloud login`. Replace `k6 login influxdb` with direct configuration of the InfluxDB output through `K6_INFLUXDB_*` environment variables.
+
+### Explicit Cloud run and upload commands
+
+(2.0.0)
+
+Replace the positional `k6 cloud script.js` form with `k6 cloud run script.js`. Replace the old `--upload-only` invocation with `k6 cloud upload script.js`.
+
+### Run flags on the Cloud parent command
+
+(2.2.0)
+
+Passing a run flag such as `--vus` directly to `k6 cloud` now reports `unknown flag` and exits with a nonzero status.
+
+## Configuration migration
+
+### Cloud configuration in scripts
+
+(2.0.0)
+
+Move Cloud settings from `options.ext.loadimpact` into `options.cloud`.
+
+```javascript
+export const options = { cloud: { projectID: 12345, name: 'My Test' } };
 ```
 
-## Cloud migration
+### Legacy configuration file path
 
-### Replace removed commands and options
+(2.0.0)
 
-The v2 CLI removes top-level `k6 login`, positional `k6 cloud script.js`, and
-`--upload-only` (since 2.0.0). Use `k6 cloud login`, `k6 cloud run`, and
-`k6 cloud upload`. Supply InfluxDB credentials through `K6_INFLUXDB_*`
-variables rather than `k6 login influxdb`.
+Move `{USER_CONFIG_DIR}/loadimpact/config.json` to `{USER_CONFIG_DIR}/k6/config.json` before upgrading. k6 removed automatic migration of that file.
 
-Move `options.ext.loadimpact` fields to `options.cloud`; the old namespace is
-not accepted in v2 (since 2.0.0).
+## Module import migration
 
-### Update CI exit handling
+### Removed experimental Web Crypto import
 
-A v2 Cloud run aborted by the system, a limit, a script error, the user, or a
-timeout exits `97` rather than `0` (since 2.0.0). Success stays `0` and a
-threshold abort stays `99`.
+(1.1.0)
 
-### Decide whether to use Cloud secrets
+Remove imports from `k6/experimental/webcrypto` and use the global `crypto` object. The global API has been available since v0.58.0 and v1.0.0-rc1.
 
-In v2, local Cloud execution enables the built-in Cloud secret source unless
-`--no-cloud-secrets` is passed (since 2.0.0). On the maintained v1 line, that
-implicit source was later disabled by default (since 1.8.1). Make the desired
-source explicit in cross-major automation.
+### Experimental Redis module deprecation
 
-## Configuration paths
+(1.5.0)
 
-The v2 line no longer reads, migrates, or falls back to
-`{USER_CONFIG_DIR}/loadimpact/config.json` (since 2.0.0). Move the file to
-`{USER_CONFIG_DIR}/k6/config.json` or regenerate it with `k6 cloud login`.
+`k6/experimental/redis` is deprecated and will be removed in a future release. Migrate to the Redis extension at `k6/x/redis`.
 
-## Output and metric migration
+### Stable WebSockets module
 
-### Remove the Rate fallback
+(1.6.0)
 
-Delete `K6_OTEL_SINGLE_COUNTER_FOR_RATE`; it is removed in v2 (since 2.0.0).
-Consumers must accept the single Rate counter labeled with `zero` and
-`nonzero`.
+Change imports from `k6/experimental/websockets` to `k6/websockets` to use the stable module with the same API. The experimental import path is scheduled for removal.
 
-### Replace deprecated output names
+## Metrics output migration
 
-Use `opentelemetry` instead of `experimental-opentelemetry`, and use
-`K6_OTEL_EXPORTER_PROTOCOL` instead of `K6_OTEL_EXPORTER_TYPE` (since 1.4.0).
+### OpenTelemetry output and deprecated alternatives
 
-### Replace browser FID
+(2026-11-grafana-k6-release-notes; 1.4.0)
 
-Move thresholds and integrations from `browser_web_vital_fid` to
-`browser_web_vital_inp`; FID was planned for removal in v2 (since 1.3.0).
+The stable OpenTelemetry output is selected with `--out opentelemetry`; `experimental-opentelemetry` still works as a deprecated alias (1.4.0).
 
-## Extension migration
+The built-in `influxdb` and `experimental-prometheus-rw` outputs log a deprecation warning and are scheduled for removal in k6 v3. Use `--out opentelemetry` to migrate to the OpenTelemetry metrics output (2026-11-grafana-k6-release-notes).
 
-### Update Go imports
-
-The v2 Go module path is `go.k6.io/k6/v2` (since 2.0.0). Update every k6 import
-in extensions and external Go packages:
-
-```go
-import "go.k6.io/k6/v2/js/modules"
+```bash
+k6 run --out opentelemetry script.js
 ```
 
-### Replace generated JSON methods
+### OpenTelemetry exporter protocol settings
 
-Public v2 k6 Go types no longer provide easyjson-generated `MarshalJSON` and
-`UnmarshalJSON` methods (since 2.0.0). Use standard `encoding/json` marshaling.
+(1.4.0; 2.0.0)
 
-### Remove provisioning switches
+Use `K6_OTEL_EXPORTER_PROTOCOL` to select the exporter protocol; `K6_OTEL_EXPORTER_TYPE` is deprecated (1.4.0). In 2.0.0, k6 removed the OpenTelemetry `exporterType` configuration option. Use `K6_OTEL_EXPORTER_PROTOCOL=grpc` or `K6_OTEL_EXPORTER_PROTOCOL=http/protobuf` in place of `K6_OTEL_EXPORTER_TYPE`.
 
-Delete `K6_BINARY_PROVISIONING` and `K6_ENABLE_COMMUNITY_EXTENSIONS`; both are
-removed in v2 (since 2.0.0). Community extensions use the default build
-service. `K6_AUTO_EXTENSION_RESOLUTION` is needed only to turn automatic
-resolution off.
+### Rate exports and the removed format override
 
-### Preserve archive dependencies
+(1.3.0; 2.0.0)
 
-The v2 archive format records pre-manifest `k6/x/` constraints in the
-`dependencies` field of `metadata.json` (since 2.0.0). Provisioned `k6 x`
-commands receive `K6_PROVISION_HOST_VERSION`, enabling compatibility decisions
-based on the invoking host.
+Exported Rate metrics use a single counter with a label that distinguishes zero from nonzero samples. Update downstream queries to select the appropriate label value (1.3.0). In 2.0.0, remove `K6_OTEL_SINGLE_COUNTER_FOR_RATE` and migrate queries that use `<metric>.occurred` or `<metric>.total`. Rate exports always use one counter with a `condition` attribute of `zero` or `nonzero`.
 
-## Module deprecations
+### Planned FID metric removal
 
-- Replace `k6/experimental/redis` with the official Redis extension (since
-  1.5.0).
-- Replace `k6/experimental/websockets` with `k6/websockets`; the API is
-  unchanged (since 1.6.0).
-- Treat the URL-hosted `k6-testing` assertion library as preview, with possibly
-  incomplete matchers and coverage (since 1.2.0).
+(1.3.0)
 
-## Distribution and dashboard migration
+Replace `browser_web_vital_fid` with `browser_web_vital_inp` in thresholds and downstream integrations. k6 plans to warn about FID use starting in v1.4.x and remove the metric in v2.0.
 
-The web dashboard is part of the v2 binary and runs with
-`k6 run --out=web-dashboard`; remove the separate xk6-dashboard dependency
-(since 2.0.0).
-
-Prereleases and maintenance releases from older majors no longer update
-Docker `:latest` or GitHub's latest-release marker in the v2 release scheme.
-Use floating `:vN` tags such as `grafana/k6:v1` to follow a selected major, or
-pin an exact image for reproducibility (since 2.0.0).
+```javascript
+export const options = {
+  thresholds: {
+    browser_web_vital_inp: ['p(95)<200'],
+  },
+};
+```

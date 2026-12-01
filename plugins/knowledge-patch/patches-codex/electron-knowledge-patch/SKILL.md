@@ -1,213 +1,208 @@
 ---
 name: electron-knowledge-patch
 description: Electron
-version: "43.0.0"
+version: "45.5.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Electron Compatibility Patch
+# Electron compatibility
 
-Use this skill when upgrading, packaging, debugging, or integrating an Electron
-application whose behavior may depend on recent Electron APIs and defaults.
-Check the application's pinned Electron version before applying version-specific
-guidance. If the project is newer than the frontmatter version, prefer its
-manifest, code, release documentation, and observed tests where they differ.
+Use this skill when upgrading an Electron app or changing its preloads,
+permissions, protocols, windows, native integrations, or packaging.
+Load the relevant topic reference for complete guidance and examples.
 
 ## Reference index
 
-| Reference | Read when working on |
+| Reference | Topics |
 | --- | --- |
-| [Upgrades and runtime](references/upgrades-and-runtime.md) | Embedded Chromium, Node.js, and V8 versions; support lifecycle; installation; platform requirements; command-line behavior |
-| [Processes, security, and diagnostics](references/processes-security-and-diagnostics.md) | Renderer and utility-process failures; frame identity; preload boundaries; ASAR integrity; OOM and tracing diagnostics |
-| [Sessions, protocols, and extensions](references/sessions-protocols-and-extensions.md) | Preload registration; service workers; request filters; storage; protocols; WebUSB; WebAuthn; extension behavior |
-| [Graphics, media, and native image](references/graphics-media-and-native-image.md) | Offscreen rendering; shared textures; color spaces; NativeImage; desktop-capture audio |
-| [Windows, menus, and platform integration](references/windows-menus-and-platform-integration.md) | BrowserWindow behavior; dialogs; menus; notifications; shortcuts; printing; PDF; Linux and macOS integration |
+| [Upgrades and runtime](references/upgrades-and-runtime.md) | Runtime dependencies, platform support, installation, native add-ons, packaging, ASAR, updates |
+| [Sessions, protocols, and extensions](references/sessions-protocols-and-extensions.md) | Preloads, service workers, extensions, request filters, protocols, storage, cookies, devices |
+| [Processes, security, and diagnostics](references/processes-security-and-diagnostics.md) | Permissions, sandboxing, frames, authentication, safe storage, utility processes, crashes, tracing |
+| [Windows, menus, and platform integration](references/windows-menus-and-platform-integration.md) | Window state, popups, input, menus, dialogs, notifications, accessibility, desktop integration |
+| [Graphics, media, and NativeImage](references/graphics-media-and-native-image.md) | Clipboard migration, image color, shared textures, offscreen rendering, capture, printing, PDFs, CSS |
 
-## Upgrade triage
+## Breaking changes and deprecations
 
-Audit these changes before changing the Electron major version:
+### Sandboxed and embedded-extension preloads
 
-1. Verify the runtime tuple. A major Electron upgrade also changes Chromium,
-   Node.js, and V8; native modules and Node flags may need adjustment.
-2. Recheck packaging and installation. Electron 42 installs its binary lazily,
-   accepts `--ignore-scripts`, removes `ELECTRON_SKIP_BINARY_DOWNLOAD`, and
-   provides `install-electron` for an explicit fetch.
-3. Recheck platform support. Electron 38 requires macOS 12 and defaults to
-   native Wayland in a Wayland session. Electron 44 requires macOS 13 and ends
-   publication of remaining 32-bit companion artifacts.
-4. Recheck process boundaries. Renderer `clipboard` access was deprecated in
-   Electron 40 and removed in Electron 44; move privileged operations to a
-   preload or use `navigator.clipboard`.
-5. Recheck browser-window and dialog defaults. Popup resizing, offscreen scale,
-   Linux rounded corners, Window Controls Overlay geometry, download paths, and
-   open/save starting directories changed.
-6. Recheck protocol and sandbox behavior. Late patch releases made legacy
-   protocol `no-cors` responses opaque and tightened preference inheritance for
-   windows opened by sandboxed or embedded content.
+Electron 45 removes the `events`, `timers`, and `url` modules and the `Buffer`,
+`setImmediate`, and `clearImmediate` globals from sandboxed preloads.
+Bundle polyfills for the APIs the preload uses.
 
-## Breaking changes and changed defaults
+In Electron 45, a `chrome-extension://` document gets window and session
+preloads when it is a top-level frame or runs inside the DevTools frontend.
+Extension frames embedded in ordinary pages follow `nodeIntegrationInSubFrames`.
 
-### Renderer clipboard access
+### Clipboard access and asynchronous formats
 
-Do not import Electron's `clipboard` module in a renderer. Use
-`navigator.clipboard` for ordinary web access. For advanced operations, expose
-the smallest required surface from a preload with `contextBridge`.
+Electron 44 removes direct renderer access to `clipboard`, including in
+unsandboxed renderers. Use `navigator.clipboard` for standard renderer operations.
+Electron 40 deprecated direct renderer access and advised moving Electron
+clipboard calls into a preload, exposing operations through `contextBridge`.
 
-```js
-// preload.js
-const { clipboard, contextBridge } = require('electron');
+In Electron 44, await `clipboard.readText()`, `clipboard.writeText()`, and
+`clipboard.has(mimeType)`. Write related formats atomically with `clipboard.write()`.
+Replace `availableFormats()` with `clipboard.read()`, inspect each item's `types`,
+and use `getType(mimeType)` to read a format, usually as a `Blob`.
+Use `clipboard.selection` on Linux in place of the removed clipboard type argument.
+See the graphics reference for format, bookmark, and native-file migrations.
 
-contextBridge.exposeInMainWorld('clipboardAPI', {
-  readText: () => clipboard.readText(),
-});
+### ASAR descriptors and integrity
+
+In Electron 45, `fs.open()`, `fs.openSync()`, and `fs.promises.open()` on a packed
+file return an archive-entry descriptor usable by Node's `fs` methods.
+Raw descriptor consumers, including native add-ons and child-process stdio,
+fail with `EBADF` and need a file outside the archive. Write-mode opens and
+`fs.fchmod()`, `fs.fchown()`, and `fs.futimes()` fail with `EACCES`.
+
+ASAR integrity validation is stable in Electron 39. When enabled, it checks
+`app.asar` against its build-time hash and terminates the app if the hash is
+missing or mismatched. For Electron 41 macOS apps using ASAR integrity, embed
+the metadata digest with `@electron/asar` 4.1.0 or later, then re-sign the app:
+
+```bash
+asar integrity-digest on /path/to/YourApp.app
 ```
 
-### Electron package installation
+### Capture permissions and frame attribution
 
-The npm package downloads its binary on the first run of its main bin script,
-not from `postinstall`. A script-free installation can fetch explicitly:
+In Electron 45, screen, window, and tab capture requests arrive at
+`session.setPermissionRequestHandler()` as `display-capture`. Update handlers
+that only allow `media` to handle `display-capture` for permitted screen sharing.
+
+In Electron 42.11.3, 43.7.0, and 44.3.0, capturing WebContents IDs with
+`getUserMedia()` requires `chromeMediaSource: 'tab'`. Use the target's
+`webContents.getMediaSourceId()`, or grant it through `session.setDisplayMediaRequestHandler()`.
+Those releases also require user activation in the calling frame for
+`document.execCommand('paste')`.
+
+### Safe storage, tracing, and storage access
+
+Electron 45 deprecates `safeStorage.isEncryptionAvailable()`, `encryptString()`,
+and `decryptString()` ahead of removal in 46. Use `isAsyncEncryptionAvailable()`,
+`encryptStringAsync()`, and `decryptStringAsync()` from the same module.
+Use `decryptStringAsync()` for existing ciphertext too.
+
+Electron 45 removes `contentTracing.enableHeapProfiling()`. Pass
+`nativeHeapProfiling` to `contentTracing.startRecording()` for native heap
+profiling during the trace, and read the output as Perfetto protobuf.
+
+Electron 45 disables `document.requestStorageAccessFor()` by default.
+To restore it temporarily, set `webPreferences.enableBlinkFeatures` to
+`'RequestStorageAccessFor'`.
+
+### Popup sandbox boundaries and worker integration
+
+In Electron 45, a `window.open()` child with a different sandbox setting runs
+in its own renderer process and loses its opener relationship. To preserve
+that relationship when the opener is deliberately unsandboxed, set
+`overrideBrowserWindowOptions.webPreferences.sandbox: false` in its
+`setWindowOpenHandler()` result.
+
+In Electron 42.11.3, 43.7.0, and 44.3.0, `nodeIntegrationInWorker` applies only
+if the creating frame has Node.js integration. Subframes that need to create
+Node-enabled workers also require `nodeIntegrationInSubFrames`.
+
+### Permission callbacks and frame lifetime
+
+Since Electron 13, the first argument to `session.setPermissionCheckHandler()`
+can be `null`. Use `requestingOrigin` and, when needed, the details object's
+`embeddingOrigin` or `securityOrigin` for permission decisions.
+Since Electron 33, read frame-valued properties such as `event.senderFrame`
+synchronously at the start of the listener; after an `await`, the property can
+return `null` if the sender navigated cross-origin.
+
+### Binary installation and platform changes
+
+In Electron 42, the npm package downloads its binary into `node_modules` when
+its CLI first runs. `ELECTRON_SKIP_BINARY_DOWNLOAD` is removed; installation
+supports `--ignore-scripts`. To fetch the binary during setup:
 
 ```sh
-npm install electron --save-dev --ignore-scripts
+npm install --save-dev --ignore-scripts electron
 npx install-electron
 ```
 
-Use `ELECTRON_INSTALL_PLATFORM` and `ELECTRON_INSTALL_ARCH` for a different
-target. Do not rely on the removed `ELECTRON_SKIP_BINARY_DOWNLOAD` variable.
+Set `ELECTRON_INSTALL_PLATFORM` and `ELECTRON_INSTALL_ARCH` for a different target.
+Electron 44 requires macOS 13 or later. Electron 43 is the last series with
+prebuilt Windows x86 and Linux ARM binaries; support ends in January 2027.
 
-### Dialog and download destinations
+Electron 38 defaults to `--ozone-platform=auto`, selecting native Wayland in a
+Wayland session. Replace the removed `ELECTRON_OZONE_PLATFORM_HINT` with
+`--ozone-platform=x11` if the app needs X11 compatibility through Xwayland.
 
-Electron 43 defaults downloads to Downloads, falling back to Home. Open/save
-dialogs without `defaultPath` also start there instead of restoring the last
-OS-selected directory. Persist a chosen directory and pass it explicitly when
-the application needs the former behavior.
+### API replacements and dialog behavior
 
-### Linux windows and dialogs
+- Replace deprecated `image.getBitmap()` with `image.toBitmap()`; both allocate a copy.
+- Move extension methods and events from `session` to `session.extensions`.
+- Electron 42 removes `quotas` from `session.clearStorageData()`.
+- Electron 43 removes `showHiddenFiles` from Linux dialogs.
+- Electron 43 file dialogs stop restoring the last-used directory without
+  `defaultPath`; save the directory after selection and pass it on the next call.
+- Replace `--host-rules` with `--host-resolver-rules`.
+- Read app-specific arguments from `process.argv` to preserve case;
+  `app.commandLine` lowercases switches and arguments, and added switches stay
+  in the main process.
 
-Electron 43 gives frameless Linux windows rounded corners by default; set
-`roundedCorners: false` to opt out. Window Controls Overlay follows the native
-title-bar layout, so position content with `titlebar-area-x` and
-`titlebar-area-width` environment variables. The Linux `showHiddenFiles` dialog
-option, deprecated in Electron 41, is removed in Electron 43.
+## Common feature patterns
 
-Portal file-dialog backends older than version 4 ignore `defaultPath`. Launch
-with `--xdg-portal-required-version=4` when that option is required.
+### Session preload registration and filters
 
-### Offscreen rendering
+Replace `setPreloads` and `getPreloads` with `registerPreloadScript`,
+`unregisterPreloadScript`, and `getPreloadScripts` to manage scripts individually.
+For Electron 44.10.0 and 45.1.0, registration supports `matches`, `excludeMatches`,
+`includeGlobs`, `excludeGlobs`, and `matchOriginAsFallback`.
 
-Electron 42 makes the default offscreen device scale factor a constant `1.0`.
-Set `webPreferences.offscreen.deviceScaleFactor` explicitly for other output
-scales. Shared-texture payload layout and supported texture formats also changed;
-read the graphics reference before handling native texture handles.
+```js
+ses.registerPreloadScript({
+  type: 'frame',
+  filePath: preloadPath,
+  matches: ['https://app.example/*'],
+  excludeMatches: ['https://app.example/admin/*'],
+});
+```
 
-### Popup resizing
+Use `type: 'service-worker'` for service-worker preloads, including Manifest V3
+extension workers. Pair preload `ipcRenderer` with the worker's `ServiceWorkerMain.ipc`.
+Use `session.serviceWorkers.getInfoFromVersionID(versionId)` for metadata and
+`getWorkerFromVersionID(versionId)` for the worker instance.
 
-Electron 39 makes `window.open()` popups resizable regardless of the feature
-string. Restore application-controlled behavior through
-`setWindowOpenHandler()` and `overrideBrowserWindowOptions.resizable`.
+### Network filters and custom protocols
 
-### Wayland and macOS support
+An empty `WebRequestFilter.urls` array no longer selects every URL.
+Use `{ urls: ['<all_urls>'] }` for all URLs, and `excludeUrls` to skip matches.
+Set `bypassCustomProtocolHandlers: true` in `net.request` options to bypass
+custom protocol handlers for a request.
 
-Electron 38 removes `ELECTRON_OZONE_PLATFORM_HINT`; `--ozone-platform` defaults
-to `auto`, selecting native Wayland in Wayland sessions. Pass
-`--ozone-platform=x11` only when Xwayland behavior is required.
+Electron 44.6.0 and 45.0.0 add experimental `protocol.registerSource()` to serve
+custom schemes from directories. In 44.10.0 and 45.1.0, these schemes follow the
+same fetch rules as `protocol.handle()` schemes.
 
-Electron 38 requires macOS 12 or later. Electron 44 raises that minimum to
-macOS 13. macOS notifications require code signing from Electron 42 onward.
+### Offscreen rendering and image color
 
-## Deprecation and removal map
+In Electron 42, offscreen rendering defaults to device scale factor `1.0`,
+independent of the primary display. Set `webPreferences.offscreen.deviceScaleFactor`
+to control rendered pixel size. In 43.7.1 and 44.4.0, `webContents.capturePage()`
+uses that offscreen scale independently of the display scale.
 
-| Old API or behavior | Replacement or action |
-| --- | --- |
-| `Session.setPreloads()` / `getPreloads()` | Register scripts individually with `registerPreloadScript()`, `unregisterPreloadScript()`, and `getPreloadScripts()` |
-| `serviceWorkers.fromVersionID()` | Use `getInfoFromVersionID()` or `getWorkerFromVersionID()` |
-| Positional `console-message` arguments | Read `level`, `message`, `lineNumber`, `sourceId`, and `frame` from the event object |
-| Empty `WebRequestFilter.urls` for all URLs | Use `urls: ['<all_urls>']` |
-| `PrinterInfo.isDefault` and `.status` | Remove usage; the properties are gone |
-| `systemPreferences.isAeroGlassEnabled()` | Remove the branch; the API has no replacement |
-| `NativeImage.getBitmap()` | Use `toBitmap()` |
-| Extension methods and events on `Session` | Use `session.extensions` |
-| `app.commandLine` for app-specific arguments | Read `process.argv`; command-line switches are lowercased |
-| `ProtocolResponse.session: null` | Supply a real session, optionally a unique partition |
-| `webFrame.routingId` and routing-ID lookup | Use `frameToken`, token lookup, and `webFrameMain.fromFrameToken()` |
-| `--host-rules` | Use `--host-resolver-rules` |
-| Renderer `clipboard` module | Use `navigator.clipboard` or a narrow preload bridge |
-| Linux `showHiddenFiles` | Remove it; support ended in Electron 43 |
-| Positional `hslShift` in `createFromNamedImage()` | Pass `{ hslShift: [...] }` as an options object |
-| `options.quota` / `options.quotas` in storage clearing | Omit quota selection; the remaining upstream option was later removed |
+Electron 43 normalizes profiled source images to sRGB in `nativeImage`.
+Pass the original profile through `colorSpace` to `NativeImage.toBitmap()` to
+preserve previous pixel values. See the graphics reference for the Display P3 example.
 
-## Security-sensitive patterns
+### Frames, notifications, and extension storage
 
-### New windows
+Replace `webFrame.routingId` and `webFrame.findFrameByRoutingId(routingId)` with
+`webFrame.frameToken` and `webFrame.findFrameByToken(frameToken)`. In the main
+process, use `webFrameMain.fromFrameToken(processId, frameToken)`.
 
-Do not assume a child can relax its opener's restrictions. In corrected 41–43
-patch releases, windows opened by sandboxed top-level frames inherit sandboxing,
-and `<webview>` plus `window.open()` inherit `nodeIntegrationInWorker` from the
-embedder along with other Node and sandbox preferences.
+In Electron 42, macOS notifications require a code-signed app; unsigned-app
+notifications emit `failed`. On Windows, `Notification.handleActivation(callback)`
+receives clicks, replies, and action-button activations, including app launches.
 
-### Custom protocols
-
-Prefer `protocol.handle()`. Corrected patch releases make cross-origin
-`no-cors` responses from legacy `registerFileProtocol()` and
-`registerHttpProtocol()` opaque as well. Renderer code must not depend on
-reading those bodies. Use `net.request({ bypassCustomProtocolHandlers: true })`
-when a request must deliberately skip registered handlers.
-
-### Packaged application integrity
-
-ASAR integrity terminates the application when enabled integrity metadata is
-missing or mismatched. On macOS, use `@electron/asar` 4.1.0 or later to embed an
-integrity digest, then re-sign the application.
-
-### Clipboard and paste
-
-Treat paste and clipboard access as privileged operations. Permission handling
-covers `document.executeCommand('paste')`; renderer module access is no longer
-a durable design.
-
-## Diagnostic quick reference
-
-- On an unresponsive renderer, call
-  `webContents.mainFrame.collectJavaScriptCallStack()` after enabling the
-  document-policy feature and response header described in the process
-  reference.
-- Distinguish `WebFrameMain.detached` from `isDestroyed()` during teardown.
-- Listen for utility-process `error` to capture fatal V8 diagnostics.
-- Handle utility-process unhandled rejections explicitly if fail-fast behavior
-  is required; they warn instead of crashing.
-- Recognize `memory-eviction` as a child-process exit reason.
-- Use heap profiling and renderer OOM JavaScript stacks when diagnosing memory
-  failures.
-- A utility-process `process.exit()` is synchronous, so buffered output may not
-  flush before termination.
-
-## Platform integration quick reference
-
-- On Windows, fullscreen hides the menu bar; handle `query-session-end` and
-  improved `session-end` notifications for logoff and shutdown flows.
-- On macOS, pass `WebContents.focusedFrame` to `Menu.popup({ frame })` for
-  Writing Tools, Autofill, and Services integration.
-- On Linux, use `--gtk-version=3` when a dependency cannot coexist with the GTK
-  4 default on GNOME.
-- Do not assume fixed Linux title-bar button positions or sides.
-- Use `globalShortcut.setSuspended()` and `isSuspended()` when shortcuts must be
-  paused temporarily.
-- Code-sign macOS applications that display notifications; unsigned apps emit
-  `failed`.
-
-## Working method
-
-1. Read the project manifest and identify the exact Electron line.
-2. Start with the upgrade and runtime reference for a major-version change.
-3. Load only the topic references relevant to the APIs the application uses.
-4. Search for removed symbols, renamed options, changed event payloads, and
-   assumptions about platform defaults.
-5. Update code and packaging configuration together when a behavior spans the
-   main process, preload, renderer, or distribution pipeline.
-6. Exercise platform-specific paths on the operating systems they affect; many
-   changes intentionally have no cross-platform analogue.
-7. Prefer project behavior and tests when an application pins a later patch
-   release or deliberately overrides a default described here.
+Electron 45.2.0 provides `chrome.storage.sync` as a separate, device-local area
+using Chrome's sync storage quotas. Electron 45.3.0 adds read-only
+`chrome.storage.managed`; read with `await chrome.storage.managed.get(null)`.
+Writes to managed storage reject.

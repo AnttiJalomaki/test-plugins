@@ -8,232 +8,193 @@ metadata:
 ---
 
 
-# Hugging Face Hub
+# Hugging Face Hub knowledge patch
 
-Use this skill when maintaining Python clients, repository operations, cache
-and transfer workflows, routed inference, Inference Endpoints, or Spaces on
-Hugging Face Hub. Check the installed package metadata and live service state
-before applying compatibility advice because package and service behavior can
-change independently.
+Load this skill when migrating Hub clients or working with repository APIs,
+authentication, file transfers, inference, Spaces, Jobs, or sandboxes.
+Use the topic references for the complete guidance and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Client migration and packaging](references/client-migration.md) | Python compatibility, HTTPX, removed APIs, CLI migration, downloads, uploads, Xet, framework integrations |
-| [Repository operations and authentication](references/repositories-auth.md) | Optimistic concurrency, redirect-safe downloads, token resolution, storage, logout and revocation, server-side copies |
-| [Storage, cache, and transfers](references/storage-transfers.md) | Immutable cache paths, `local_dir`, cache cleanup, resumable large uploads, futures, Xet and LFS |
-| [Inference, endpoints, and Spaces](references/inference-spaces.md) | Provider routing, credentials, endpoint lifecycle and hardware, engine images, parallelism, Space metadata, persistence, secrets, OAuth |
+| [Client migration and packaging](references/client-migration.md) | Removed APIs and commands; HTTP clients, trust, and logging; packaging; CLI portability; model loading and metadata |
+| [Inference, endpoints, and Spaces](references/inference-spaces.md) | Endpoint hardware, images, lifecycle, and access; inference providers; Space configuration and OAuth; Jobs; experimental sandboxes |
+| [Repository operations and authentication](references/repositories-auth.md) | OpenAPI; tokens and gated access; configured endpoints; commits; repository metadata; discussions; webhooks |
+| [Storage, cache, and transfer operations](references/storage-transfers.md) | Downloads and revisions; cache cleanup; filesystem listings; uploads; bucket transactions; Xet; dataset queries |
 
-## Start with installed reality
+## Breaking changes and deprecations
 
-Before changing code, inspect the installed release and its requirements:
+### Client migration to v1
 
-```console
-python -c "import importlib.metadata as m; print(m.version('huggingface-hub')); print(m.metadata('huggingface-hub').get_all('Requires-Python'))"
-hf --help
-```
+- Replace `configure_http_backend` with `set_client_factory` and
+  `set_async_client_factory`; move per-call `proxies=` to the HTTPX client configuration.
+- Replace `requests.HTTPError` handlers with the Hub exception appropriate to the
+  operation, or catch `httpx.HTTPError` for HTTPX failures generally.
+- `force_filename` was removed. Open downloads using the path returned by
+  `hf_hub_download`.
+- Replace `InferenceApi` with `InferenceClient` for synchronous calls or
+  `AsyncInferenceClient` for asynchronous calls.
+- Deprecated TensorFlow and Keras utilities were removed. Handle serialization
+  and callbacks in the framework, then publish the resulting files through `HfApi`.
+- Remove the `hf_transfer` extra and `HF_HUB_ENABLE_HF_TRANSFER`.
+  Set `HF_XET_HIGH_PERFORMANCE=1` to opt into Xet's high-performance transfer mode.
 
-- Do not assume every 1.x release supports Python 3.9 merely because 1.0 did.
-- Select extras and direct dependencies from the installed release's package
-  metadata; optional and CLI dependency groups changed with v1.
-- Treat the current API signatures and return annotations as authoritative
-  when migrating wrappers.
+### Python API migration to 2.0
 
-## Migrate v1 client code first
+- Replace `upload_large_folder` and `HfApi.upload_large_folder` with `upload_folder`.
+- Use `duplicate_repo` to duplicate a Space. For `create_repo` and `duplicate_repo`,
+  replace `space_storage` with `space_volumes`.
+- Replace `request_space_storage` and `delete_space_storage` with
+  `set_space_volumes` and `delete_space_volumes`.
+- Replace `repo_type_and_id_from_hf_id` with `parse_hf_uri`.
+- Replace `InferenceEndpointType.PROTECTED` with `InferenceEndpointType.AUTHENTICATED`.
+  `create_inference_endpoint(type="protected")` raises `ValueError`.
+- In `list_models`, replace `model_name` with `search`.
+- In `text_generation`, replace `stop_sequences` with `stop`.
+- Pass a token string or `None` to `InferenceClient(token=...)`;
+  boolean token values were removed.
 
-### Replace the HTTP stack
+### CLI migration to 2.0
 
-The client uses HTTPX instead of `requests` and `aiohttp`.
+- Replace `huggingface-cli` with `hf`, `hf repo` with `hf repos`, and
+  `hf repo-files delete` with `hf repos delete-files`.
+- Replace `hf upload-large-folder` with `hf upload`.
+- For `hf repos create` and `hf repos duplicate`, replace `--storage` with `--volume`.
+- Replace `hf jobs ps` with `hf jobs ls`. Replace `hf jobs scheduled ps -f/--filter`
+  with `hf jobs scheduled ls` using `--status` or `--label`.
+- Drop `--claude` from `hf skills add` and `hf skills update`;
+  installation for that client is automatic.
 
-- Catch `httpx.HTTPError` for transport failures.
-- Catch the appropriate `HfHubHttpError` subtype for Hub responses.
-- Replace `configure_http_backend` with `set_client_factory` or
-  `set_async_client_factory`.
-- Configure proxies, TLS, timeouts, transports, and mocks on the global or
-  custom HTTPX client; do not pass legacy per-call `proxies=` arguments.
+### Other compatibility checks
 
-Do not preserve exception branches that depend on the old client libraries.
-Audit retry predicates, mocks, and observability hooks along with imports.
+- Remove dependencies on `huggingface_hub.constants.INFERENCE_ENDPOINT_IMAGE_KEYS`;
+  direct access raises `AttributeError`.
+- Organization API tokens are deprecated. Use a personal token with the required
+  resource and operation scope, issued to a user with the required organization role.
+- In 2.3.0, Python 3.15 is officially supported and the minimum is Python 3.10.
+- In 2.2.0, catch `FileNotFoundError` for a missing checkpoint passed to
+  `load_torch_model`; `model_index_to_eval_results` raises `ValueError` for an empty list.
+- In 2.3.0, handle inference request timeouts with `InferenceTimeoutError`.
+- Catch `EgressLimitError` for HTTP 402 responses with the `EgressLimitReached` code.
 
-### Replace removed abstractions
+## Configure HTTP transport
 
-| Removed | Use instead |
-| --- | --- |
-| `Repository` | `HfApi` commit operations or supported Git/Xet tooling |
-| `HfFolder` | `login`, `logout`, `auth_switch`, and `get_token` |
-| `InferenceApi` | `InferenceClient` or `AsyncInferenceClient` |
-| `huggingface-cli` | `hf` |
-
-Moving from `Repository` to HTTP commit operations changes conflicts,
-atomicity, and local-worktree behavior. Redesign the workflow instead of
-performing a name-only substitution.
-
-Common CLI families are now:
-
-```console
-hf auth --help
-hf download --help
-hf upload --help
-hf cache --help
-```
-
-### Replace removed arguments
-
-- Use `token=` rather than `use_auth_token=` in direct calls and wrappers.
-- Remove `resume_download`; supported cache behavior resumes where applicable.
-- Remove `force_filename`; use returned paths and current destination controls.
-- Remove `local_dir_use_symlinks`; use the current `local_dir` behavior.
-- Keep `force_download` only when a fresh transfer is actually required.
-
-```python
-from huggingface_hub import HfApi, snapshot_download
-
-api = HfApi()
-info = api.model_info("org/model", token=token)
-path = snapshot_download("org/model")
-```
-
-### Treat upload results as commit-oriented
-
-Upload methods return current commit information or URLs, not the removed
-file-CDN abstraction. Follow the exact installed return type; do not use old
-truthiness assumptions, concatenate it as a string, or infer local Git-wrapper
-semantics.
-
-## Make authentication explicit
-
-For APIs accepting `token=`:
-
-| Value | Behavior |
-| --- | --- |
-| credential string | Use that credential |
-| `True` | Resolve the locally available token |
-| `False` | Suppress authentication |
-
-`HF_TOKEN` overrides a credential stored on disk. Set
-`HF_HUB_DISABLE_IMPLICIT_TOKEN=1` when otherwise-anonymous reads must not send
-an available token.
+Version 2.0 uses `httpx2` and `httpcore2` clients and transport exceptions.
+For compatibility with late 1.x releases starting at 1.30.0 and with 2.x,
+import `httpx` from `huggingface_hub.utils` in custom factories and exception handlers.
 
 ```python
-api.model_info("open/model", token=False)
-api.model_info("org/private-model", token=True)
+from huggingface_hub import set_async_client_factory, set_client_factory
+from huggingface_hub.utils import httpx
+
+set_client_factory(httpx.Client)
+set_async_client_factory(httpx.AsyncClient)
 ```
 
-Use `HF_TOKEN_PATH` to relocate the stored-token file under `HF_HOME`.
-Changing `HF_HUB_CACHE` or `HF_XET_CACHE` alone does not relocate credentials.
-Logout removes local saved credentials but does not revoke the remote token;
-revoke compromised or retired tokens in Hub settings too.
+`httpx2` uses the operating system certificate store by default and honors
+`SSL_CERT_FILE` and `SSL_CERT_DIR`. Configure logging for `httpx2` and `httpcore2`.
+Use `authlib>=1.8.0` with the `oauth` extra.
 
-For raw `resolve` downloads, follow redirects without forwarding a bearer
-token to an unrelated origin. Prefer `hf_hub_download`, which handles this
-safely.
+## Download, upload, and cache behavior
 
-## Protect repository writes
+- Use `dry_run=True` with `hf_hub_download` or `snapshot_download` to obtain
+  the download plan without transferring file contents.
+- `HF_HUB_ETAG_TIMEOUT` controls the wait for metadata before falling back to
+  available cached state. A short timeout can resolve a mutable branch or tag
+  to an older cached commit.
+- Downloads using `local_dir` store reuse metadata in `.cache/huggingface` inside
+  the destination. Exclude that directory when publishing the downloaded tree.
+- `snapshot_download(force_download=True)` surfaces Hub resolution failures
+  even when a cached snapshot exists.
+- `run_as_future=True` queues uploads in order on the same client. Keep the
+  process alive and call `future.result()` to surface upload errors.
+- `hf cache ls`, `hf cache rm`, and `hf cache prune` inspect, remove selected
+  entries, and remove unreferenced content. They can leave chunks in `HF_XET_CACHE`.
+- Cache revision totals count each shared blob once; the cache CLI also
+  deduplicates shared blobs with `--limit` and `--filter`.
 
-Supply `parent_commit` on a repository mutation when the known branch head is
-an important precondition. If the branch moved, the operation fails instead
-of applying on an unexpected base.
+The storage reference also covers repository-scoped `ResolvedRevision` objects,
+offline downloads at pinned revisions, legacy large-folder upload progress,
+and Git LFS interoperability with Xet-backed repositories.
 
-For large releases, distinguish resumability from atomicity:
+## Authentication and repository writes
 
-- `upload_large_folder` can reuse persisted progress on rerun.
-- It can create multiple commits and is not one transaction.
-- Keep the source folder stable while the operation runs.
-- Publish all-or-nothing releases through a staging branch or repository,
-  validate them, and then promote them.
+- Set `HF_HUB_DISABLE_IMPLICIT_TOKEN=1` for anonymous ordinary Hub reads by default.
+  Use `token=True` for a private read with the resolved token, or `token=False`
+  to force anonymous access where supported.
+- `HF_TOKEN_PATH` selects the saved token file while preserving cache locations;
+  `HF_TOKEN` takes precedence over that file.
+- On HTTP downloads through Hub `/resolve/` URLs, follow redirects and strip the
+  Hub `Authorization` header if the origin changes. SDK downloads handle this flow.
+- Gated access checks approval for the token's issuing user. A not-found response
+  can mean an inaccessible repository; check identity, repository type, and token scope.
+- Use `AccessRequest.request_id` with `accept_access_request`, `reject_access_request`,
+  or `cancel_access_request` when requester identities are hidden.
+  `username` and `fullname` can be `None`.
+- `hf auth revoke` accepts raw tokens without login. The top-level
+  `revoke_tokens([...])` sends batches of 1,000; owners receive email, and existing
+  and unknown tokens receive the same acknowledgment.
+- Pass the inspected branch head as `parent_commit` to `HfApi.create_commit`;
+  the commit fails if another writer advances the branch before the write.
+- Webhook updates require the complete configuration, including settings to retain.
 
-## Handle cache paths as immutable
+## Inference endpoints and Spaces
 
-Central-cache paths may link multiple revision snapshots to shared blobs.
-Never edit a returned central-cache path in place; copy it to a working
-directory first.
+- `hf endpoints hardware` lists deployable hardware combinations, hourly prices
+  per replica, and accelerator quotas for your namespace by default.
+- Endpoint creation and updates accept `custom_image` as a flat dictionary with
+  top-level `url`, or as an engine-keyed dictionary such as `vLLM`, `sGLang`, `tgi`, or `tei`.
+- vLLM and SGLang default to one accelerator. Configure parallelism to use all
+  allocated accelerators on multi-accelerator instances; the API rejects the default there.
+- Creating or updating an endpoint can return before replicas are ready.
+  Wait for readiness and handle terminal failures before sending traffic.
+- `scale_to_zero` preserves endpoint configuration and permits request-triggered
+  cold starts. Paused endpoints require explicit resume.
+- With a Hub token and explicit `provider`, `chat_completion` uses the Hub router's
+  `/v1/chat/completions` with `model` set to `org/model:provider`.
+  Calls using a provider API key go directly to that provider.
+- Space `suggested_hardware` and `suggested_storage` are recommendations.
+  Allocate resources through Space settings or the Hub API.
+- Pin the source revision for files fetched during a Space build with `preload_from_hub`.
+- Space OAuth provisions the OAuth client and callback configuration;
+  configure server credentials separately for private Hub repository access.
+- Space OAuth always uses S256 PKCE. Without `OAUTH_CLIENT_SECRET`, it uses a public
+  client with `token_endpoint_auth_method="none"`. Cookies use a key derived from
+  `SPACE_SIGNING_SECRET`, which persists across restarts and replicas;
+  existing users must sign in again after upgrading.
+- Access wakes a sleeping Space and can incur a cold start. Paused Spaces need
+  explicit restart; hardware requests are asynchronous, so check runtime state.
 
-Use `local_dir` when files need to be materialized for local work. Exclude its
-`.cache/huggingface` resume metadata from publication and expect less
-cross-project deduplication than with the central cache.
+## Jobs and experimental sandboxes
 
-Clean cache content through supported commands:
+- `hf jobs scheduled ls` defaults to active jobs; use `--status active|suspended`,
+  repeatable `-l`/`--label key=value`, or `--name NAME` for `--label name=NAME`.
+  In 1.30, `-f`/`--filter` becomes a no-op with a warning.
+- In 2.2.0, `hf jobs stats` and `HfApi.fetch_job_metrics` return the latest sample
+  per job by default. Use `-f`/`--follow` or `follow=True` to stream until completion.
+- `hf jobs run` reconnects to logs until a final stage. Ctrl+C exits the CLI
+  immediately while leaving the remote job running.
+- Handle both enum members and raw strings for `JobStatus.stage` and `SpaceRuntime.stage`.
+- The Sandbox API and CLI are experimental. Share only among workloads within
+  the same trust boundary.
+- Pass `network="none"` to `Sandbox.create` or `pool.create` to block outbound
+  connections while retaining volumes. Use `network={"allow": [...]}` for selected
+  CIDRs, IP addresses, or hostnames, with optional ports on individual addresses or hostnames.
+  The policy covers every process; creation raises `SandboxError` if the server cannot enforce it.
 
-```console
-hf cache ls
-hf cache rm
-hf cache prune
-```
+## Filesystem listings, buckets, and dataset queries
 
-The Xet chunk cache is separate from snapshot and repository-ref state.
-Logging out does not delete previously downloaded private bytes.
-
-## Use Xet-aware transfer behavior
-
-Xet through `hf_xet` is the supported large-file path. The removed
-`hf_transfer` integration is not re-enabled by `HF_HUB_ENABLE_HF_TRANSFER`.
-Use `HF_XET_HIGH_PERFORMANCE` only after accepting its documented resource
-tradeoff.
-
-A generic Git clone of a Xet-backed repository may leave pointers or metadata
-without large-file bytes. Verify filter and pointer state, or download through
-a Hub API. Legacy Git LFS clients can use the compatibility bridge, but LFS
-and Xet do not have identical storage or performance behavior.
-
-## Choose an inference route deliberately
-
-`InferenceClient(..., provider="auto")` selects an available routed provider;
-it is not a dedicated deployment. Select a named provider when processor,
-region, isolation, scaling, billing, or optional chat behavior matters, or
-target a deployed endpoint URL.
-
-```python
-from huggingface_hub import InferenceClient
-
-client = InferenceClient("org/model", provider="auto", token=token)
-```
-
-Use a Hugging Face token with the required permissions and billing association
-for Hub-routed inference. Use a partner provider's key only for its documented
-direct route, never an arbitrary model repository URL.
-
-## Operate dedicated endpoints by state
-
-Creation and updates are asynchronous. Poll remote state, handle terminal
-failure, and only then direct traffic to the endpoint.
-
-- `scale_to_zero` retains configuration and permits a later cold start.
-- `pause` requires an explicit resume.
-- Endpoint exposure is configured independently of source-repository privacy.
-
-Discover deployable hardware and its price, quota, and availability before
-constructing a deployment:
-
-```console
-hf endpoints hardware --vendor aws --region eu-west-1
-```
-
-For vLLM or SGLang on multi-accelerator instances, explicitly set tensor or
-data parallelism. Those engines default to one accelerator, and the API
-rejects a multi-accelerator mismatch.
-
-Managed engine payloads may be keyed by engine name. Pass supported
-engine-specific tuning and container fields, and do not read the removed
-`huggingface_hub.constants.INFERENCE_ENDPOINT_IMAGE_KEYS` constant.
-
-## Design Spaces for their runtime semantics
-
-- Treat the ordinary filesystem as ephemeral across restarts and rebuilds.
-- Put durable state on provisioned persistent storage at its documented mount
-  or in an external service.
-- A sleeping Space wakes on access; a paused Space needs an explicit restart
-  or resume.
-- A restart does not guarantee preservation of ephemeral files.
-- `suggested_hardware` and `suggested_storage` recommend configuration to
-  users; they do not allocate resources.
-- `preload_from_hub` can stage narrowly selected, revision-pinned files, but it
-  does not replace dependency declarations.
-- Space variables are visible to users with settings access. Secrets become
-  write-only in the settings UI or API after creation; both are normally
-  injected as environment variables.
-- README `hf_oauth` config prepares user-login OAuth settings and scopes. It
-  does not authorize the Space server process to private repositories.
-
-Consult the indexed references before implementing a migration or operational
-workflow; they retain the edge cases and exact compatibility boundaries.
+- `HfFileSystem(live_follow=True)` opens a background connection per listed bucket
+  and invalidates affected caches on changes. It defaults to off and works as an
+  fsspec storage option. Use `refresh=True` for new commits in model, dataset, and Space repos.
+- `HfFileSystem(max_workers=16)` is the parallel recursive-listing default;
+  `max_workers=1` is sequential. `find()` and `glob()` apply `maxdepth` during traversal.
+- `HfFileSystem.transaction` uploads staged bucket writes on successful block exit
+  and discards them if the block raises. Commit uploads files individually and can
+  leave earlier files uploaded after failure. Repository writes, `rm`, and `cp_file`
+  raise `NotImplementedError` inside transactions.
+- `hf datasets sql` installs and loads the DuckDB extension for `hf_dataset('org/name')`
+  and supports `COPY ... TO 'hf://datasets/username/dataset-name/...'`.
+  The extension requires DuckDB 2.0 or later; `read_parquet(...)` remains available
+  if extension installation fails.

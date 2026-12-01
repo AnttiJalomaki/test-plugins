@@ -2,9 +2,9 @@
   "patch": "nix-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T13:01:19Z",
+  "built_at": "2026-12-01T01:20:57Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "2.25.0": {
@@ -72,13 +72,123 @@
       "codex": "gaps",
       "build": "included"
     },
+    "2.35.2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.25.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.26.0-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2.27.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.28.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.29.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.30.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.31.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.32.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.33.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.34.0-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "home-manager-upgrades": {
       "kind": "unversioned",
       "codex": "fully-known",
       "build": "omitted"
     },
-    "2.35.2": {
-      "kind": "versioned",
+    "home-manager-upgrading": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "nix-release-notes": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "nixos-25.05-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "nixos-25.11-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "nixos-26.05-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "nixos-release-notes-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "nixos-release-notes-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "nixos-release-notes-part-003": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "nixos-release-notes-part-004": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "nixos-release-notes-part-005": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "nixos-release-notes-part-006": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "nixpkgs-release-notes": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     }

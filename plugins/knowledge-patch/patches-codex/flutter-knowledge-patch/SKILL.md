@@ -1,196 +1,220 @@
 ---
 name: flutter-knowledge-patch
 description: Flutter
-version: "3.44.0"
+version: "3.50"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Flutter Knowledge Patch
+# Flutter compatibility guidance
 
-Use this skill before changing Flutter or Dart applications, packages, plug-ins,
-embedders, build automation, or development tooling. Read the reference matching
-the work before selecting an API, flag, generated file, or migration path.
+Load this skill when migrating Flutter applications or packages, configuring
+platform integration and builds, or using the Dart language and tooling below.
+Use the topic references for complete guidance, examples, and version-specific
+behavior. Experimental and upcoming features retain those qualifications there.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [accessibility-input-and-testing.md](references/accessibility-input-and-testing.md) | Semantics, accessibility preferences, selection, text input, gestures, and tests |
-| [android.md](references/android.md) | Android SDK and Gradle requirements, rendering, platform views, system UI, and embedding |
-| [apple-platforms.md](references/apple-platforms.md) | UIScene, Swift Package Manager, Xcode, Cupertino integration, signing, and Apple rendering |
-| [dart-language.md](references/dart-language.md) | Dot shorthands, null-aware collection elements, flow analysis, constructors, and language direction |
-| [dart-tooling-and-packages.md](references/dart-tooling-and-packages.md) | Formatter, analyzer plug-ins, Pub, workspaces, native compilation, and publishing |
-| [desktop-and-embedding.md](references/desktop-and-embedding.md) | Thread merging, add-to-app sizing, multi-window APIs, displays, input, and architectures |
-| [migrations-and-breaking-changes.md](references/migrations-and-breaking-changes.md) | Cross-cutting removals, deprecations, callback changes, and required source migrations |
-| [navigation-layout-and-animation.md](references/navigation-layout-and-animation.md) | Routes, transitions, overlays, sheets, slivers, scrolling, layout, and animation |
-| [tooling-build-assets-and-plugins.md](references/tooling-build-assets-and-plugins.md) | CLI contracts, Widget Preview, builds, assets, plug-in metadata, MCP, and release artifacts |
-| [web-rendering-and-graphics.md](references/web-rendering-and-graphics.md) | Web hot reload, Wasm, renderers, Impeller, shaders, images, filters, and web configuration |
-| [widgets-and-theming.md](references/widgets-and-theming.md) | Material and Cupertino controls, menus, forms, themes, tooltips, and component styling |
+| [Migrations and breaking changes](references/migrations-and-breaking-changes.md) | Standalone design libraries, compatibility bridge, localizations, framework types, package support |
+| [Widgets and theming](references/widgets-and-theming.md) | Theme data, forms, dropdowns, menus, tooltips, Cupertino controls, fonts |
+| [Navigation, layout, and animation](references/navigation-layout-and-animation.md) | Route completion, predictive back, sheets, overlays, scrolling, animation |
+| [Accessibility, input, and testing](references/accessibility-input-and-testing.md) | Semantics, focus, announcements, selection, text input, test lifecycle |
+| [Android](references/android.md) | SDK and build tools, Kotlin, ABI filters, rendering, platform views |
+| [Apple platforms](references/apple-platforms.md) | Deployment targets, UIScene, SwiftPM, signing, iOS integration |
+| [Desktop and embedding](references/desktop-and-embedding.md) | Thread merging, native hosts, experimental windows, desktop builds, custom devices |
+| [Dart language](references/dart-language.md) | Constructors, wildcards, dot shorthands, inference, extension types, documentation imports |
+| [Dart tooling and packages](references/dart-tooling-and-packages.md) | Formatting, analyzer plugins, dependencies, workspaces, build hooks, publishing |
+| [Flutter tooling, builds, assets, and plug-ins](references/tooling-build-assets-and-plugins.md) | Build migrations, assets, previews, DevTools, MCP, AI integrations, SDK installation |
+| [Web, rendering, and graphics](references/web-rendering-and-graphics.md) | Web bootstrap and development, Wasm, hosting, shaders, graphics backends |
 
-## Working method
+## Migrate bundled design libraries
 
-1. Inspect `pubspec.yaml`, its SDK constraints, platform projects, and CI commands.
-2. Read every topic reference implicated by the change.
-3. Apply required migrations before layering on new behavior.
-4. Prefer current properties and command forms over removed compatibility paths.
-5. Test each affected renderer, operating system, input mode, and accessibility
-   preference because defaults differ across targets.
+The SDK's bundled Material and Cupertino libraries are formally deprecated.
+The standalone `material_ui` and `cupertino_ui` packages provide an opt-in
+migration. Rewrite SDK design-library imports with:
 
-## Breaking changes and deprecations
-
-### Android projects
-
-- Use declarative Flutter Gradle plug-in application; the imperative script path
-  and Android v1 embedding APIs are removed.
-- Treat API 24, Java 17, Gradle 8.7, and AGP 8.6 as the older supported floor in
-  the stream, then verify the exact combination required by the selected Flutter
-  SDK. AGP 9 requires removing the separately applied Kotlin plug-in.
-- Handle edge-to-edge system bars, resizing, orientation changes, display corner
-  radii, and large-screen behavior explicitly.
-- Do not rely on an Android Impeller opt-out or on separate UI and platform
-  threads. Check HCPP requirements before enabling platform-view compositing.
-
-### Apple projects
-
-- Migrate applications and lifecycle-aware plug-ins to `UIScene`; do not assign
-  the read-only `sceneLifeCycleDelegate`.
-- Expect Swift Package Manager for ordinary iOS and macOS applications, but audit
-  customized targets, schemes, flavors, and package products after migration.
-  Add-to-app hosts need a different dependency path.
-- Use supported Xcode tooling and regenerate platform configuration after raising
-  a plug-in's minimum OS.
-- Do not depend on the removed iOS Skia opt-out or SkSL warm-up artifacts.
-
-### Dart and package configuration
-
-- After raising a package language constraint, run `dart pub get` before
-  formatting. Use `dart fix`; `dart format --fix` is removed.
-- Declare every imported package directly. The explicit-dependency check cannot
-  be disabled.
-- Replace legacy browser libraries with `dart:js_interop` and `package:web`,
-  especially before enabling Wasm.
-- Import generated localization code from its real output; synthetic
-  `package:flutter_gen` imports no longer work.
-- Account for Pub enforcing the root Flutter SDK upper bound after the package
-  opts into the applicable language behavior.
-
-### Framework source migrations
-
-- Replace deprecated `...Theme` value types with their `...ThemeData` forms and
-  move renamed component properties to their replacements.
-- Put shared radio value and change handling in `RadioGroup`.
-- Give `DropdownMenu` a non-nullable generic type, use `initialValue` on
-  `DropdownButtonFormField`, and express `DropdownButton.enabled` separately.
-- Replace `findChildIndexCallback`, `onReorder`, `maintainHintHeight`,
-  `Tooltip.height`, and deprecated Cupertino sheet builders with their current
-  contracts.
-- Do not subclass `IconData` or `TextDecoration`; use instances or composition.
-
-### Web builds
-
-- Do not select the removed HTML renderer. Choose `Image.network` HTML-element
-  behavior explicitly with `webHtmlElementStrategy`.
-- Remove obsolete hot-reload and service-worker flags. Use current run/build
-  controls and project-root `web_dev_config.yaml`.
-- A Wasm build includes a JavaScript fallback, remains single-threaded without
-  cross-origin isolation, and rejects dependencies using legacy browser interop.
-- Do not assume Impeller is available on web; CanvasKit and skwasm remain
-  Skia-backed.
-
-## Frequently used additions
-
-### Widget Preview
-
-Annotate top-level builders with `@Preview`. Keep callable wrappers and themes
-publicly and statically accessible. Preview configuration supports size,
-brightness, localization, grouping, multiple variants, filtering, Inspector
-integration, and structured custom annotation values. Imported platform APIs may
-compile but still fail if invoked by the preview.
-
-```dart
-@Preview(size: Size(320, 640), brightness: Brightness.dark)
-Widget previewCard() => const CardExample();
+```sh
+dart fix --apply --code=migrate_design_widgets
 ```
 
-### Analyzer plug-ins
+If the dependency update fails, add the packages you use with
+`flutter pub add material_ui` or `flutter pub add cupertino_ui`, then rerun the
+fix. For published packages, ship the migration as a major release.
 
-Configure analyzer plug-ins at the top level of `analysis_options.yaml`. A plug-in
-may come from Pub or a local path; enable its individual lints under that plug-in's
-`diagnostics` mapping, qualify ignore codes with the plug-in name, and restart
-analysis after configuration changes.
+If a dependency still imports SDK Material, wrap the app's routed content in
+`MaterialUiCompatibilityBridge` from `package:material_ui/material_ui.dart`.
+With standalone Material, use `GlobalMaterialLocalizations.delegates` from that
+library; the list includes Material, Cupertino, and Widgets delegates.
 
-```yaml
-plugins:
-  local_rules:
-    path: tools/local_rules
-    diagnostics:
-      avoid_legacy_api: true
+## Update framework APIs and callbacks
+
+- Use `CardThemeData`, `DialogThemeData`, and `TabBarThemeData` for the
+  corresponding `ThemeData` slots. Use `AppBarThemeData`, `BottomAppBarThemeData`,
+  and `InputDecorationThemeData` for their slots.
+- Replace `ExpansionTileController` with `ExpansibleController`. Configure
+  `Expansible` animation timing and curves together through `AnimationStyle`.
+- Replace `ReorderableListView.onReorder` with `onReorderItem`. Remove the item at
+  `oldIndex` and insert it directly at `newIndex`, including for downward moves.
+- In separated lists, replace `findChildIndexCallback` with
+  `findItemIndexCallback`, returning an index that counts only items.
+- Migrate `cacheExtent` and `cacheExtentStyle` settings to `ScrollCacheExtent`.
+- On `DropdownButtonFormField`, replace `value: selected` with
+  `initialValue: selected` for the starting selection.
+- Replace `InputDecoration(maintainHintHeight: ...)` with
+  `InputDecoration(maintainHintSize: ...)`.
+- Replace `describeEnum(value)` with `value.name` for an enum value.
+
+`PipelineOwner` is a Dart `base` class: external subclasses must be `base`,
+`final`, or `sealed`; implementations must extend it or use composition.
+`IconData` is `final`; create custom icon definitions as constants and use
+composition for additional metadata.
+
+`DropdownMenu` accepts nullable type arguments again in Flutter 3.44, reverting
+the 3.41 restriction. `RawMenuAnchor` close callbacks changed order; consult the
+reference before relying on callback sequencing.
+
+## Update build scripts and generated files
+
+- Declare each imported package in the app's `pubspec.yaml`. Assets and plugins
+  are bundled only from its transitive dependency graph. Remove the
+  `--explicit-package-dependencies` option and its opt-out from scripts.
+- Migrate away from synthetic `package:flutter_gen`: use
+  `synthetic-package: false`, import `app_localizations.dart` from the configured
+  output directory, and enable `flutter: {generate: true}`. Remove remaining
+  `synthetic-package: true` settings.
+- Replace `.flutter-plugins` consumers with `.flutter-plugins-dependencies`.
+  Remove `pluginClass: none` from platform entries with no native code. Omit
+  `dartPluginClass` when there is no Dart registration class; explicit
+  `dartPluginClass: none` produces a warning.
+- Read `bin/cache/flutter.version.json` instead of the SDK root `version` file.
+  Builds omit `AssetManifest.json` by default.
+- Remove SkSL bundle inputs such as `--bundle-sksl-path`.
+- Use `--no-dds` instead of `--disable-dds`, and `--dds` instead of
+  `--no-disable-dds`.
+- For `flutter assemble`, use `--dart-define=APP_ENV=staging` or
+  `-D APP_ENV=staging`; `--define` and `-d` are deprecated.
+
+## Apply platform migrations
+
+Flutter 3.47 raises deployment minimums to iOS 15 and macOS 12. UIKit apps built
+with Xcode 27 fail at launch with the legacy lifecycle. Flutter migrates most
+projects during builds; custom native `AppDelegate` code and plugins relying
+on the legacy lifecycle require manual migration to `UIScene`.
+
+Building or running an iOS or macOS app automatically migrates its Xcode project
+to Swift Package Manager. Flutter warns and falls back to CocoaPods for plugins
+that still require it. The Apple reference includes manual integration, removal,
+custom targets, and configuration regeneration after raising deployment targets.
+
+When migrating to AGP 9's built-in Kotlin, remove the separate Kotlin Gradle
+plugin and migrate dependencies that still apply it before switching the app.
+Set `environment.flutter: '>=3.44.0'` in the pubspec of a migrated Flutter plugin.
+Set `disable-abi-filtering=true` when preserving product-flavor or build-type
+`abiFilters`; see the Android reference for the version-specific build settings.
+
+Impeller is mandatory on iOS; the engine ignores its `FLTEnableImpeller` opt-out.
+Desktop Impeller defaults and opt-outs, and Android renderer fallbacks, are
+documented with their SDK versions in the rendering and Android references.
+
+## Complete routes and coordinate overlays
+
+`NavigatorState.removeRoute` calls `didComplete`, so an awaiting push future
+resumes. Use `navigator.removeRoute(route, result)` to return a value. In custom
+transition delegates, use `record.markForComplete()` when the route should
+complete as it leaves the navigator. Use `Navigator.popUntilWithResult` to unwind
+multiple routes and return a value to the destination.
+
+`OverlayPortal.overlayChildLayoutBuilder` provides child layout information for
+overlay placement. Replace `OverlayPortal.targetsRootOverlay` with
+`OverlayPortal(overlayLocation: OverlayChildLocation.rootOverlay, ...)`.
+
+For scrollable Cupertino sheets, replace `showCupertinoSheet.builder` and
+`CupertinoSheetRoute.pageBuilder` with `scrollableBuilder`; pass its supplied
+`ScrollController` to the scrollable to coordinate scrolling and sheet dragging.
+
+## Configure forms, focus, and accessibility
+
+Use `FormField.errorBuilder` for custom error widgets and `FormField.onReset`
+for field-specific reset state. `AutovalidateMode.onUserInteractionIfError`
+revalidates on interaction once a field has an error. Call
+`formKey.currentState?.clearError()` to clear errors while keeping field values.
+
+Set `maintainState: true` whenever `Visibility.maintainFocusability` is true.
+Use `Semantics(blockAccessibilityFocus: true, child: child)` to block accessibility
+focus; `Semantics.hitTestBehavior` controls accessibility hit testing.
+
+Android API 36 deprecates explicit announcement events. Use
+`Semantics(liveRegion: true, child: Text(status))` for polite status announcements,
+accounting for the Flutter 3.32 limitation when announcements must stay outside
+accessibility focus. In widget tests, migrate `containsSemantics` to `isSemantics`
+and use `accessibilityAnnouncement` to match emitted announcements.
+
+## Develop and deploy web apps
+
+Chrome and `web-server` debug runs enable stateful hot reload by default. Remove
+obsolete explicit enable flags as described in the web reference. Configure the
+development server and proxy in `web_dev_config.yaml`; command-line headers and
+HTTPS settings take precedence over their file counterparts.
+
+The generated service worker cleans up its own registration and `--pwa-strategy`
+is deprecated. Supply a custom service worker if the app relies on offline
+caching. Use `--web-content-hash` to give built web assets content hashes.
+
+Before enabling Wasm on older projects, update `web/index.html` to the Flutter
+3.22-and-later initialization scheme. Use `dart:js_interop` and `package:web`
+when migrating deprecated web libraries to Wasm-compatible implementations.
+`--no-deprecated-js-interop` disables deprecated JavaScript interop in web builds.
+
+Wasm can run single-threaded with standard headers. For threaded rendering, pair
+`Cross-Origin-Opener-Policy: same-origin` with `Cross-Origin-Embedder-Policy` set
+to `credentialless` or `require-corp`. Exercise isolation in development with:
+
+```sh
+flutter run -d chrome --wasm --cross-origin-isolation
 ```
 
-### Build hooks and native assets
+Release Wasm builds strip debug symbols and omit source maps by default.
+`--source-maps` generates `main.dart.wasm.map`; `--no-strip-wasm` retains function
+names in browser stack traces. Check the web reference for browser limitations,
+compiler dependency paths, and experimental main-channel deferred loading.
 
-Put a package build hook at `hooks/build.dart`. Hooks run during run, build, and
-test in dependency order, receive a restricted environment, and write generated
-or downloaded intermediates to the shared output directory. Give emitted native
-code assets a `package:<package>/<asset>` identity and match that identity from
-`@Native` when the library URI does not already do so.
+## Use Dart language and tooling updates
 
-### Web development
+At Dart language version 3.7, `_` local variables and parameters introduce no
+binding. Rename declarations whose values you read; top-level variables and
+members retain their existing behavior.
 
-Use stateful hot reload on Chrome and the web-server device. Put shared host, port,
-TLS, headers, and same-origin proxy settings in `web_dev_config.yaml`; explicit
-command-line HTTPS and header settings win. Use `--base-href` when a development
-run must mirror a deployed subpath.
+After raising the SDK lower bound, run `dart pub get` before `dart format`,
+including in CI. Use `formatter.page_width` in `analysis_options.yaml` to set
+the new formatter's project width. `dart fix` replaces `dart format --fix`.
 
-### Accessibility and input
+Primary constructors and concise `new` and `factory` declarations are stable in
+Dart 3.13. Moving off the 3.12 experiment requires raising the package language
+version through its SDK constraint and dropping
+`--enable-experiment=primary-constructors` from commands.
 
-- Use semantic roles, identifiers, live regions, continuous sliver indexes,
-  explicit hit-test behavior, and semantics matchers as appropriate.
-- Honor reduced motion, forced colors, text-spacing overrides, progress semantics,
-  and Apple autoplay or cursor preferences.
-- Test keyboard, stylus, pointer-kind, selection, focus, and context-menu behavior
-  on the target platform.
+Register analyzer plugins under top-level `plugins` in `analysis_options.yaml`.
+Plugin warnings are enabled by default; lint rules are opt-in under each plugin's
+`diagnostics`. Restart the Dart Analysis Server after changing the configuration.
 
-### Navigation, overlays, and sheets
+Build hooks live in `hook/build.dart`. Direct dependencies' hooks run first;
+read their outputs through `input.assets` and `input.metadata`. Packages using
+hooks cannot form dependency cycles. Store generated and downloaded files in
+`input.outputDirectoryShared`.
 
-- Use the predictive-back-aware Material transition unless retaining a former
-  transition is an explicit product choice.
-- Use `OverlayPortal.overlayChildLayoutBuilder` for anchored layout and
-  `OverlayChildLocation.rootOverlay` for root overlays.
-- Coordinate Cupertino sheet scrolling and drag dismissal through
-  `scrollableBuilder`; supply route settings when observers need sheet identity.
-- Use `Navigator.popUntilWithResult` when one result must cross multiple pops.
+## Preview widgets and inspect running apps
 
-### Rendering and layout
+Widget previews are stable. Annotate factories with `@Preview()` and run
+`flutter widget-preview start`. Use `size: Size(width, height)` instead of separate
+height and width arguments. Preview dependencies may import `dart:ffi` and
+`dart:io`, but calling those APIs displays an error; provide web-compatible
+implementations with conditional imports.
 
-- Group compatible backdrop filters with `BackdropGroup` and
-  `BackdropFilter.grouped`.
-- Check renderer support before using `ImageFilter.shader`, named shader bindings,
-  sampler filter quality, synchronous textures, or float image formats.
-- Use rounded-superellipse primitives for continuous corners and explicit scroll
-  cache, grid extent, sliver paint-order, and maximum-paint-bound APIs instead of
-  inferring layout geometry.
-
-### Desktop and embedding
-
-- Assume merged UI/platform threads on supported desktop and mobile targets.
-- Gate experimental multi-window, content-sized, undecorated, popup, tooltip, and
-  dialog-window features; unsupported regular-window implementations can throw.
-- Verify architecture and native-input support before committing to Windows ARM,
-  Linux RISC-V, stylus, or monitor-management behavior.
-
-## Verification checklist
-
-- Run `flutter analyze` and applicable analyzer plug-in diagnostics.
-- Run unit, widget, semantics, and integration tests; use timeout and installation
-  retention switches only when the harness requires them.
-- Exercise route completion, predictive back, form reset and error clearing,
-  keyboard traversal, selection, and focus behavior touched by the change.
-- Build every affected target and inspect warnings from Wasm dry runs, Gradle,
-  Xcode, plug-in metadata, assets, shader processing, and removed CLI options.
-- Verify accessibility with screen readers and user preferences enabled.
-- Use profiling or diagnostic tools for microtasks, text layout, analysis-server
-  latency, native symbols, and startup behavior.
+The stable Dart SDK includes the experimental Dart and Flutter MCP server.
+Connected clients can inspect a running widget tree, analyze code, manage
+dependencies, discover running apps, and trigger hot reload. The tooling
+reference covers package-file reads and dependency searches through MCP.

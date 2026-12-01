@@ -8,158 +8,191 @@ metadata:
 ---
 
 
-# NTRIP / RTKLIB Knowledge Patch
+# NTRIP / RTKLIB
 
-## Use this patch
-
-1. Identify the exact NTRIP revision, RTKLIB branch, patch level, application, receiver format, and transport before choosing syntax or defaults.
-2. Read the reference file matching the task; branch-specific behavior in upstream RTKLIB, Demo5, and BNC is not interchangeable.
-3. Preserve byte streams unless conversion is intentional. RTKLIB's converter decodes and re-encodes selected messages rather than mixing generated messages with untouched input.
-4. Validate outputs semantically: inspect RTCM message inventory, RINEX epoch and navigation counts, reference-station coordinates, solution status, and trace warnings.
-5. Treat configuration samples as starting points. Confirm option spelling and availability against the actual binary or source tree.
+Load this skill for RTKLIB and Demo5 streaming, positioning, conversion,
+and troubleshooting; BNC correction services; NTRIP casters and VRS;
+or RINEX and RTCM format handling.
+Use the topic references for complete option syntax, examples, and
+product-specific behavior.
 
 ## Reference index
 
 | Reference | Topics |
-|---|---|
-| [ntrip-casters-and-vrs.md](references/ntrip-casters-and-vrs.md) | Rev1/Rev2 interoperability, sourcetables, GGA/VRS behavior, BKG caster deployment, TLS, ACLs, authorization, RTK2go, Centipede, Emlid |
-| [bnc-client.md](references/bnc-client.md) | BNC runtime and configuration, transports, TLS, RINEX, record/replay, engine feeds, PPP, correction combination, RTNET, SSR uploads |
-| [rinex-and-conversion.md](references/rinex-and-conversion.md) | RINEX 3.04 grammar and semantics, RTKCONV/CONVBIN, decoder controls, observation priorities, conversion defects and compatibility |
-| [rtklib-core-and-support.md](references/rtklib-core-and-support.md) | Source layout, compile-time capabilities, format boundaries, embedding APIs, patch-level limits, correctness fixes, licensing |
-| [applications-and-streaming.md](references/applications-and-streaming.md) | RTKNAVI, RTKRCV, RTKPOST, RNX2RTKP, STR2STR, RTKGET, replay, stream slots, downloads, command-line operation |
-| [positioning-and-ambiguity.md](references/positioning-and-ambiguity.md) | Position modes, PPP/SSR, RAIM, base and antenna configuration, Demo5 filtering and AR, branch-aware post-processing |
-| [diagnostics-and-platforms.md](references/diagnostics-and-platforms.md) | Solution/status records, trace diagnosis, RTKPLOT, converter isolation, Linux/Qt/Raspberry Pi builds, serial integration |
+| --- | --- |
+| [Applications and streaming](references/applications-and-streaming.md) | GUI configuration, receiver commands, raw logs, STR2STR, STRSVR, RTKRCV, RTKPOST, RNX2RTKP, RTKGET |
+| [BNC client](references/bnc-client.md) | Builds, headless jobs, TLS, recording, RINEX QC, PPP, SSR combination and uploads, SP3 and clock products |
+| [Diagnostics and platforms](references/diagnostics-and-platforms.md) | Toolchains, build flags, trace diagnostics, plots, covariance, status layouts |
+| [NTRIP casters and VRS](references/ntrip-casters-and-vrs.md) | Revisions, sourcetables, GGA, Professional NtripCaster, hosted services, VRTK2 |
+| [Positioning and ambiguity](references/positioning-and-ambiguity.md) | Dynamics, combined filtering, AR, hold, GLONASS biases, masks, weighting, coordinates, antenna and PPP corrections |
+| [RINEX and conversion](references/rinex-and-conversion.md) | CONVBIN, receiver options, signal mapping, observation and navigation records, phase alignment, time systems |
+| [Core and support](references/rtklib-core-and-support.md) | C and Python APIs, format limits, RTCM registries, decoder repairs, patch-specific fixes |
 
-## Breaking changes and compatibility boundaries
+## Compatibility changes and failure traps
 
-### Separate NTRIP rover and source behavior
+### Configuration and command migration
 
-- Expect upstream RTKLIB's NTRIP client to speak Rev1 only.
-- Let a Rev2 rover accept a Rev1 response, but do not extend that fallback to source uploads.
-- Use Rev1 `SOURCE` plus `Source-Agent` for legacy uploads; Rev2 changes uploads to `POST` and deprecates `Source-Agent`.
-- Parse both Rev1 sourcetable-style failures and Rev2 HTTP 4xx failures.
-- Send rover GGA only after the mountpoint request succeeds.
+The Windows GUI INI location moves from `C:\Windows` to
+`rtklib_2.4.2\bin` in RTKLIB 2.4.2; copy existing INI files when upgrading.
+In `str2str`, 2.4.1 documents two `-p` values, latitude and longitude;
+2.4.2 takes latitude, longitude, and height, so add the third value.
+The 2.4.2 p10 parser can misread paths containing `#format`; use p11 or later
+for format conversion on that release line.
 
-### Treat VRS sessions as bidirectional and per-rover
+Stock 2.4.2 uses `pos1-snrmask_r` and `pos1-snrmask_b`; the configuration
+guide uses `pos1-snrmask-r` and `pos1-snrmask-b`.
+The scalar `pos1-snrmask` belongs to 2.4.1.
+Demo5 b26b defaulted `pos2-varholdamb` to `0.001`; the August 2024 Demo5
+manual gives `0.1`. Larger values weaken hold feedback.
 
-- Read the sourcetable from `/`; honor case-sensitive mountpoints, `NMEA=1`, and the `N`/`B`/`D` authentication flags.
-- Send a usable GGA immediately after connection and then at the service interval; strict casters may reject stale time, zero satellites, or invalid fix status.
-- Do not fan out one VRS stream to several rovers. Each rover needs its own GGA feedback and position-dependent correction session.
-- Verify whether a `VRS` mountpoint is synthetic by decoding RTCM 1005/1006 ECEF coordinates and comparing them with the requested rover location.
+### Conversion and decoder failures
 
-### Pin RTKLIB branch and patch level
+In the benchmark-era build, RTCM 3 conversion drops `1230` because the
+converter cannot generate it. Turn off **Conversion From**, or omit format
+suffixes in `str2str`, to relay existing messages byte for byte.
+For MSM output, valid satellite count times distinct signal count must be
+at most 64 per `gen_rtcm3()` call, even when some pairs are empty.
+STRSVR and STR2STR gained automatic splitting in 2.4.3 b31.
 
-- Clone the `2.4.3` branch explicitly when reproducing 2.4.3; historical default branches could still yield 2.4.2.
-- Do not copy Demo5 options or thresholds into upstream 2.4.2/2.4.3 without checking availability and retuning.
-- Account for constellation limits: original 2.4.2 lacked BeiDou solution support, p7 added it, p13 accepts C01-C35/E01-E30, and 2.4.3 b34 accepts C01-C63/E01-E36.
-- Require appropriate correctness floors: p4 for satellite antenna PCV, p7 for SSR final fields and ionosphere-free antenna offsets, p11 for GLONASS/BeiDou ionosphere scaling, and p13 for SSR IOD validation.
-- Avoid the pre-p8 combined rover/base `MAXOBS=64` ceiling and the pre-b31 invalid MSM generation path when satellite-count times signal-count exceeds 64.
+For F9P Galileo navigation loss in 2.4.3 b34, change the E5b I/NAV guard
+in `src/rcv/ublox.c` from `raw->len < 44 + off` to `raw->len < 40 + off`
+and rebuild the affected applications.
+If startup observation records are empty, b34 conversion can leave only
+the last OBS epoch. NAV can still be complete; check OBS epoch coverage independently.
+For SP3-d files with more than 99 satellites in b34, use the three-column
+count `ns = (int)str2num(buff, 3, 3);` in `src/preceph.c` and rebuild.
 
-### Do not assume format round trips
+### Runtime and output compatibility
 
-- Treat BINEX as partial input-only, NMEA 0183 as output-only, and SP3-c, IONEX, and EMS 2.0 as input-only at the 2.4.2 boundary.
-- Use full RTCM legacy observations 1002/1004/1010/1012 or MSM4-MSM7 for bidirectional encode/decode; compact legacy observations and MSM1-MSM3 are encode-only.
-- Preserve RTCM 1230 with byte-for-byte relay. A conversion path that regenerates 1004/1012 cannot regenerate 1230 and drops the original.
-- Split RTCM MSM observations before calling `gen_rtcm3()` whenever satellites multiplied by signals exceeds the 64-cell mask.
+Leave `pos2-syncsol=off` in 2.4.2: matched-epoch mode is unimplemented.
+Use 2.4.2 p12 or later for UTC and GLONASS handling from 2017-01-01 onward.
+BNC overwrites same-named output files at startup by default;
+`rnxAppend=2` enables append mode for all file types.
+RTKCONV 2.4.1 multi-session conversion overwrites without prompting; use time
+keywords that give each session a distinct output path.
 
-### Account for affected conversion defects
+## Stream setup and VRS feedback
 
-- Patch 2.4.3 b34 ZED-F9P E5b I/NAV length validation in `src/rcv/ublox.c` when Galileo ephemerides disappear.
-- Patch high-rate BINEX time construction in `src/rcv/binex.c` to add minutes and milliseconds separately when ±100 ns errors matter.
-- Patch the SP3-d header count in `src/preceph.c` to read three columns when ingesting more than 99 satellites.
-- Count observation epochs after conversion; leading null receiver observations can leave only the last epoch even while navigation output looks normal.
-- Use RTKCONV's FCN table for GLONASS MSM4/MSM6 without channel numbers; CONVBIN has no equivalent facility.
+Use a Rev1 listener for upstream RTKLIB clients. A Rev2 rover client should
+also accept `ICY 200 OK`, with RTCM possibly beginning immediately after
+the status line's CRLF. Rev1 uploads use `SOURCE` with `Source-Agent`;
+Rev2 uploads use `POST`.
 
-## High-value NTRIP and caster patterns
+For Rev1 VRS, send a WGS 84 GGA on the same socket after `ICY 200 OK`
+before waiting for RTCM. Follow the provider's refresh interval, typically
+5–60 seconds. Stricter services validate timestamp, satellite count, and
+fix status as well as coordinates.
+Compare RTCM `1005` or `1006` coordinates with the GGA position in the same
+coordinate system when checking the reference position.
 
-### Upload an RTKLIB base stream
+In Demo5 RTKRCV, `inpstr2-nmeareq=single` sends the standalone rover position
+as GGA, and `ant2-postype=rtcm` uses received RTCM base coordinates.
+Set `out-outsingle=on` to continue emitting available standalone positions
+when corrections are unavailable.
+Use `inpstr3` for an additional correction feed and `logstr3` for its raw log.
 
-Use `ntrips://` for a source upload. RTK2go's empty username is intentional:
+For `str2str` conversion, qualify input and converted outputs with `#format`;
+`-msg` takes comma-separated IDs and optional intervals in seconds.
 
 ```sh
-str2str -in serial://ttyACM0:115200:8:n:1:off \
-  -out 'ntrips://:PASSWORD@rtk2go.com:2101/MOUNTPOINT'
+str2str -in 'serial://ttyUSB0:115200#ubx' -out 'tcpsvr://:22101#rtcm3' \
+  -msg '1005(10),1077(1)' -p 48.5 2.2 120 -sta 42 -opt '-EPHALL'
 ```
 
-Send RTCM 3 only, include 1005 plus rover-required observations and navigation, and avoid interleaved NMEA.
+Demo5's local caster output uses `ntripc://[user:pass@][:port]/mount[:srctbl]`.
+The 2022 Demo5 example instead uses `ntripc_s://`.
+An upload uses `ntrips://:password@caster:2101/MOUNT`.
+Use `help path` in RTKRCV for its stream path forms.
+Changes made with `set` or `load` take effect after `restart`.
 
-### Expose a local Demo5 caster
+## Fix qualification and validation
 
-Use the current Demo5 local-caster grammar:
+`pos2-arlockcnt` counts epochs: `150` is about 30 seconds at 5 Hz.
+`pos2-arelmask` separately sets minimum fixing elevation in degrees.
+In Demo5, `pos2-arfilter=on` delays a new or reacquired satellite when adding
+it significantly degrades the AR ratio; it can accompany the epoch delay.
+If the ratio drops as satellite count rises in RTKPLOT's **Nsat** view,
+try a longer lock count; shorten it if slips or sparse coverage leave too
+few satellites eligible for fixing.
+
+Demo5 `pos2-arthres1` limits position variance before a fix attempt, while
+`pos2-arminfix` counts consecutive fixed epochs before hold.
+A zero Demo5 AR ratio means it was never computed for that epoch.
+Repeated hold feedback can sustain a false fix and inflate the ratio and
+fixed fraction. Reprocess in Continuous mode to check without hold feedback.
+
+Demo5 **Combined** resets phase biases before the backward pass;
+**Combined – no phase reset** carries them over.
+In the older configuration-guide behavior, `pos1-soltype=combined` instead
+uses `pos2-armode`: `continuous` carries states over and `fix-and-hold` resets.
+The benchmarked consistency check compares fixes in both directions;
+an epoch fixed in only one direction bypasses it.
+
+For Demo5 GLONASS **Auto Cal**, set `pos2-arthres2` to the relative hardware
+bias in metres per frequency slot, with `pos2-arthres3` as initial variance
+and `pos2-arthres4` as process noise.
+For a mixed receiver pair with unknown bias, GLONASS **Fix-and-Hold** can be used.
+To retain GLONASS in the float filter but fix GPS only, use
+`pos1-navsys=5` with `pos2-gloarmode=off`.
+
+## Conversion and post-processing
+
+Pass `-tr y/m/d h:m:s` to `convbin` with an approximate time from the RTCM recording.
+Override filename-based format detection with `-r` when needed.
+Use `-ts` and `-te` for the conversion window and `-ti` for sampling.
+In the F9P RTKCONV workflow, select both **L1** and **L2/E5b** to retain both bands.
+
+Pass rover observations first and base observations second in relative
+`rnx2rtkp` processing. Include broadcast navigation even with precise products.
+Export RTKPOST settings with **Options → Save** and load them with `-k`;
+explicit command-line options override the file.
 
 ```sh
-str2str -in serial://ttyUSB1:115200 -out 'ntripc://:12345/BASE'
+rnx2rtkp -k ppk.conf -p 3 -o station.pos station.obs base.obs broadcast.nav
 ```
 
-Use common serial, TCP, or non-position-dependent NTRIP input only; never reuse one VRS input across clients.
+For recorded SSR in RTKPOST, add `.rtcm3` or `.RTCM3` input alongside broadcast
+navigation. Select `pos1-sateph=brdc+ssrapc` for antenna phase center products
+or `pos1-sateph=brdc+ssrcom` for center of mass products.
+For RTKLIB 2.4.2's experimental PPP-AR, use **Setting 2 → Integer Ambiguity Resolution
+→ PPP-AR** in a PPP mode; it uses CNES wide-lane fractional cycle biases and
+integer recovery clocks.
 
-### Secure and authorize BKG correctly
+## BNC jobs and correction products
 
-- Terminate inbound TLS in a proxy and forward to BKG's plain listener; use this arrangement for Rev2.
-- Remember `acl_policy 1` is deny-list mode and `acl_policy 0` is allow-list mode.
-- Protect listeners with `users.aut`, `groups.aut`, and `clientmounts.aut`; an absent mountpoint is unprotected.
-- Authorize Rev2 uploads through `users.aut`, `groups.aut`, and `sourcemounts.aut`; Rev1 uses `encoder_password`.
-- Use rehash for live authorization/config reload and resync only when a disconnecting daemon restart is acceptable.
+Use `--nw --conf job.bnc` for a background job and repeat `--key name value`
+for overrides. Prefix PPP keys with `PPP/`; checkbox values are `2` and `0`.
+For online headless reload, configure `onTheFlyInterval` to reread `mountPoints`,
+`outWait`, `outSampl`, and `outFile` at the interval boundary.
+BNC transports include `1` for Rev1, `2` for Rev2, and `2s` for Rev2 TLS.
 
-## High-value RINEX and conversion rules
+BNC PPP accepts APC-referenced RTCM-SSR or IGS-SSR corrections.
+Add an ephemeris stream if the receiver omits those messages or sends them
+infrequently. An empty corrections selection gives single-point positioning.
+An incoming IOD SSR change resets all PPP ambiguities.
 
-### Write valid RINEX 3.04 observations
+To write SP3 or Clock RINEX without uploading, pull one correction stream plus
+broadcast ephemeris, enter it in **Combine Corrections**, and set file paths
+in **Upload Corrections**. Supply ANTEX for CoM SP3; without it positions are APC.
+The **Center of Mass** checkbox affects only uploaded SSR corrections;
+SP3 and Clock RINEX clock values are unchanged by its state.
+BNC uses each SSR orbit or clock correction's declared update interval
+to limit extrapolation.
 
-- Declare observation types separately per constellation and preserve their declared order in every satellite record.
-- Align every carrier phase to its constellation/frequency reference and emit `SYS / PHASE SHIFT`, including explicit zero shifts where already aligned.
-- Include `GLONASS SLOT / FRQ #` and `GLONASS COD/PHS/BIS` for GLONASS observations.
-- Include `TIME OF FIRST OBS` in mixed files, remove whole leap-second offsets from code observations only, and apply matching code-and-phase corrections to known fractional inter-system receiver-clock biases.
-- Apply receiver clock corrections consistently to epoch time, pseudorange, and carrier phase and declare `RCV CLOCK OFFS APPL`.
-- Treat `SYS / SCALE FACTOR` as a reader division operation.
+## Diagnostics and format handling
 
-### Preserve complete RTCM-to-RINEX metadata
+Start GUI debug traces at level 2 for input and setup diagnostics, then use
+3 for AR, 4 for streams, or 5 for solution matrices. A leading `1` is an error
+and `2` is a warning; level 1 can miss an explanatory warning.
+For persistent `Q=0`, check for non-overlapping observation times or navigation
+that does not cover them. With persistent `Q=2` and very large outliers across
+all satellites from the first epoch, check for base coordinates from another
+station or recording.
 
-- Know the prospective MSM observation types before writing a RINEX 3/4 header.
-- Supply GLONASS channels from message 1020, MSM5/7 extension data, or RTKCONV's FCN table; MSM4 alone is insufficient.
-- Use a BNC skeleton when station, receiver, antenna, coordinate, eccentricity, or observation-type metadata must be controlled.
-- Enable RTKCONV `Scan Obs Types` for RINEX 3 output so the header comes from a complete first pass.
-- Keep rover observations first and base observations second in RTKPOST and RNX2RTKP relative workflows.
-
-## High-value positioning and ambiguity rules
-
-### Configure measurement gates independently
-
-- Set rover and base SNR masking independently and provide nine five-degree bins for every enabled frequency.
-- Use `pos1-elmask` for the solution, `pos2-arelmask` for fixing, and `pos2-elmaskhold` for hold feedback.
-- Keep receiver-reported uncertainty (`pos2-rcvstds`) distinct from code/phase weighting (`stats-eratio1` and `stats-eratio2`).
-- Tune dynamics process noise to actual antenna motion, including vibration and bumps.
-
-### Handle Demo5 ambiguity controls by sample count
-
-- Interpret `pos2-arlockcnt`, `pos2-arminfix`, and `pos2-aroutcnt` as samples, not seconds.
-- Use `pos2-minfixsats`, `pos2-minholdsats`, and `pos2-mindropsats` for the fix, hold, and trial-exclusion floors.
-- Remember larger `pos2-varholdamb` weakens fix-and-hold feedback.
-- Treat percent-fixed and AR ratio as self-referential after fix-and-hold begins; validate with independent residuals and repeatability.
-- Check affected source trees for unsigned `ssat_t.lock`; make it signed before relying on the new-satellite delay.
-- Treat Demo5 `PPP-AR` as unsupported even though retained documentation describes an experimental algorithm.
-
-### Keep branch-specific frequency and rejection behavior separate
-
-- Demo5 maps Galileo E5b differently from official 2.4.2/2.4.3 and changes multiple-signal priorities.
-- Demo5 `pos2-arfilter` adaptive admission is absent from official 2.4.2 p13 and 2.4.3 b33.
-- Retune `pos2-rejionno` per branch and data; equal numeric values do not produce equal outlier behavior.
-- Isolate converter and solver versions when fix rates regress, and inspect cycle-slip flags before attributing the failure to the solver.
-
-## High-value runtime and debugging rules
-
-### Operate RTKRCV deliberately
-
-- Configure `inpstr1` as rover, `inpstr2` as base, and `inpstr3` as correction input unless the deployment intentionally differs.
-- Restart after interactive `set` or `load`; those changes do not take effect immediately.
-- Distinguish console logout (`exit`) from process termination (`shutdown` or `USR2`).
-- Enable periodic GGA explicitly because `str2str -n` defaults to zero.
-- Enable `out-outsingle=on` only when downstream consumers should receive degraded single-position fallback during correction loss.
-
-### Diagnose from signatures before retuning
-
-- Use trace level 2 for input/configuration failures, level 3 for solution and AR detail, and level 4 only when communication bytes are needed.
-- Read both severity-1 errors and severity-2 warnings.
-- Map Q=0 plus large differential age to non-overlapping rover/base epochs; map Q=0 plus `no common satellites` to navigation mismatch.
-- Map immediate all-satellite outliers at Q=2 to suspect base coordinates before changing AR settings.
-- Confirm fresh navigation messages after stream changes; retained colored satellite state does not prove the new stream contains ephemerides.
-- Require dual-frequency observations for RTKPLOT multipath and valid navigation for elevation plots.
+RINEX 3.04 phase-shift records give `stored = input + shift`; subtract a numeric
+shift to reconstruct converter input. Divide stored observations by
+`SYS / SCALE FACTOR` before use.
+In RINEX LLI, bit 1 flags possible half-cycle ambiguity or slip; skip the
+affected phase if the solver cannot handle it.
+Keep the `%` field indicator line in edited `.pos` files for format and
+time-system detection. Use the references for stock and Demo5 status layouts.

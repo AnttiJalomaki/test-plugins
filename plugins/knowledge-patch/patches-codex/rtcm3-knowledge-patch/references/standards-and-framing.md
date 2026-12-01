@@ -1,50 +1,56 @@
 # Standards and framing
 
-## Current standards and assignment registries
+## Publication references
 
-The current published Version 3 specification is RTCM 10403.4 plus Amendment 1, dated 2024-11-01. Do not treat 10403.3 as the newest edition.
+Use RTCM `10403.4` with Amendment 1 (2024-11-01) as the Version 3 format reference and
+`10402.3` for Version 2.3. The application-layer specification for NTRIP Version 2 is
+`10410.1`.
 
-RTCM maintains separate CSV assignment tables for proprietary message types (Table 3.6-1) and SSR provider IDs (DF414). Look up allocated values instead of guessing IDs or relying on stale copies.
+## Proprietary message and SSR provider registries
 
-RTCM 13500.1, published 2023-09-06, defines an interoperable radio layer for real-time DGNSS applications. It standardizes the correction-radio link so radios from different manufacturers can interoperate; it does not redefine RTCM payloads or Ntrip transport.
+Use the published CSV registries to look up RTCM 3 message assignees and the IDs carried in the SSR provider field `DF414`. [Proprietary message types, Table 3.6-1](https://www.rtcm.org/assets/Standards/RTCM%20SC104%20-%20Version%203%20Proprietary%20Message%20Types.csv) · [SSR provider IDs](https://www.rtcm.org/assets/Standards/RTCM%20SC104%20-%20Version%203%20SSR%20Provider%20IDs.csv)
 
-## Version 2 framing
+## Interoperable RTK radio framing
 
-An RTCM 2.x frame is a sequence of 30-bit words. Each word contains 24 data bits followed by 6 GPS-style Hamming parity bits. On ASCII-like serial links, wrap each 6-bit chunk with leading `1` and trailing `0` bits and send most-significant bit first.
+For over-the-air RTK interoperability across radio brands, use the DGNSS radio-layer standard `13500.1`. RTCM publishes worked examples for generating the radio header and payload. [Header example](https://www.rtcm.org/assets/Standards/HeaderGeneration13500.png) · [Payload example](https://www.rtcm.org/assets/Standards/PayloadGeneration13500.png)
 
-```text
-word 1 = preamble 01100110 [8] | message type [6] | station ID [10] | parity [6]
-word 2 = z-count [13] | sequence [3] | total word count [5] | health [3] | parity [6]
-```
+## RTCM 2 word framing and header
 
-The word count includes both header words. Health value `111` declares the station unhealthy.
+Unpack six data bits per serial byte and restore the MSB-first word order. Each 30-bit
+word carries 24 data bits followed by six GPS-style parity bits, and parity checking
+depends on the preceding word.
 
-## Version 2 message-set evolution
+- Word 1 starts with the 8-bit preamble `0x66`, then a 6-bit message type and a 10-bit
+  station ID.
+- Word 2 starts with the 13-bit modified Z-count, then a 3-bit sequence number, a 5-bit
+  length field, and a 3-bit station health code. Health `0b111` indicates station
+  failure.
 
-- Version 2.0: type 1 complete corrections, type 2 compact updates, type 3 reference-station location, type 6 null fill, type 16 test text, and type 59 proprietary messages.
-- Version 2.1: types 18/19 RTK raw measurements, types 20/21 corrections, and alternative correction type 9.
-- Version 2.2: GLONASS types 31–37.
-- Version 2.3: antenna identification/description type 23 and antenna-height type 24.
+## RTCM 2 Type 1 correction records
 
-## Version 2 to Version 3 migration
+Read satellite records as a contiguous bitstream across the 24-bit word payloads. Each
+40-bit record contains, in order, a 1-bit scale selector, 2-bit UDRE, 5-bit satellite
+ID, 16-bit pseudorange correction, 8-bit range-rate correction, and 8-bit issue of data.
+Three records fill five word payloads, and unused bits in the last payload word
+alternate ones and zeros.
 
-Version 3 is a semantic migration, not just a new envelope. Version 2 has fixed words and per-word parity; Version 3 has variable-length frames and one 24-bit CRC over the complete message. Version 2 types 18 and 19 become combined Version 3 type 1003. Version 3 types 1001/1002 are L1-only, while 1003/1004 add L2. A bridge must decode and re-encode rather than copy payload bytes.
+## RTCM 2 correction and auxiliary types
 
-## OEM7 RTCMV3 preset
+Type `2` carries GPS correction updates, Type `9` is an alternative to Types `1` and
+`2`, and Type `6` is a null fill message. Type `16` carries ASCII text and Type `59` is
+proprietary.
 
-OEM7 7.09.05 adds `RTCM1230` to the `GENERATERTKCORRECTIONS` preconfigured `RTCMV3` message sets. Expect type 1230 after this upgrade and revise explicit downstream allowlists when retaining the older set is necessary.
+## RTCM 2 observation and station-message support
 
-## Streaming binary decode with `pyrtcm`
+Version 2.1 adds RTK observations in Types `18` and `19` and observation corrections in
+Types `20` and `21`. Version 2.2 adds GLONASS Types `31`–`37`, with `31` and `32`
+corresponding to GPS Types `1` and `2`. Version 2.3 adds antenna identification and
+description in Type `23` and antenna height in Type `24`.
 
-`RTCMReader` accepts a binary stream such as a configured pyserial `Serial` instance. Iteration returns one `(raw_data, parsed_data)` pair for each RTCM message.
+## RTCM 2 to RTCM 3 observation conversion
 
-```python
-from serial import Serial
-from pyrtcm import RTCMReader
-
-stream = Serial("/dev/ttyS10", 921600, timeout=3)
-for raw_data, parsed_data in RTCMReader(stream):
-    print(parsed_data)
-```
-
-Retain `raw_data` for the original frame and consume `parsed_data` for decoded fields.
+When converting an RTCM 2 stream, decode the observations before encoding them into RTCM
+3. For example, dual-frequency GPS carrier phase and pseudorange split across RTCM 2
+Types `18` and `19` can be combined in RTCM 3 Type `1003`. The original RTCM 3.0 release
+defined Types `1001`–`1013`, so verify support for later assignments on early Version 3
+equipment.

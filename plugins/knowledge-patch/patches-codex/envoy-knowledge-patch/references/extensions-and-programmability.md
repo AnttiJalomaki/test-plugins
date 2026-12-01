@@ -1,164 +1,248 @@
 # Extensions and programmability
 
-Use this reference when writing or operating Lua, Wasm, native dynamic modules, CEL, filter-state, and custom extension code.
+Batch attributions qualify the guidance below. Later changes to defaults, APIs, and runtime controls are recorded alongside the related topics. Retired controls are also collected in [Upgrade and compatibility](upgrade-and-compatibility.md).
 
-## Dynamic modules
+## Wasm lifecycle, identity, and routing
 
-### Dynamic modules and Go extension lifecycle (since 1.34.0)
+### Wasm route cache (1.33.0)
 
-Dynamic modules introduce runtime loading of shared libraries. The Go SDK adds a `SecretManager` interface for generic secrets and calls `Destroy` when an HTTP filter configuration is deleted; configurations implement `github.com/envoyproxy/envoy/contrib/golang/common/go/api.Config`.
+With a Wasm ABI newer than `0.2.1`, modifying request headers leaves the cached route in use. Call the `clear_route_cache` foreign function when those changes require a fresh route lookup.
 
-### Dynamic-module body and asynchronous APIs (since 1.37.0)
+### Wasm xDS properties (1.33.0)
 
-The dynamic-module ABI now supports streaming body manipulation, header addition, and body-size retrieval. Modules can open streaming HTTP callouts with `start_http_stream`, and HTTP-filter configuration gains a main-thread scheduler for asynchronous initialization and background work.
+Migrate `get_property` calls for the removed deprecated xDS attributes to their replacements under `xds`.
 
-### Dynamic-module bootstrap and process services (since 1.38.0)
+### Wasm VM recovery (1.33.0)
 
-Bootstrap modules gain init-manager participation, timers, custom admin handlers, metrics, host-membership notifications, and server drain/shutdown lifecycle callbacks, while `envoy_dynamic_module_callback_is_validation_mode` lets modules detect configuration validation. Process-wide function and shared-data registries enable cross-module coordination, while the Rust SDK can register any combination of HTTP, network, listener, UDP-listener, and bootstrap filters or multiple named access loggers from one module.
+The default Wasm `failure_policy` is now `FAIL_RELOAD`, which reloads VMs after runtime errors.
 
-### Dynamic-module extension families (since 1.38.0)
+### Go Wasm plugins (1.33.0)
 
-Dynamic modules can now implement tracers, input matchers, TLS certificate validators, custom clusters, load-balancing policies, and upstream HTTP-to-TCP bridges. Certificate validators can exchange string filter state, and dynamic HTTP and network filters can use registered factories to exchange typed filter-state objects with built-in filters.
+Plugins built with `github.com/proxy-wasm/proxy-wasm-go-sdk` are supported when compiled with Go 1.24 or newer.
 
-### Dynamic-module listener and network APIs (since 1.38.0)
+### Stopping iteration in Wasm header callbacks (1.35.0)
 
-Listener modules gain socket writes and closes, HTTP callouts, socket/SNI/ALPN/JA3/JA4/TLS inspection, and listener add/update/removal callbacks. Network modules gain connection-state, half-close, buffer-limit, watermark, and read-flow-control callbacks; their buffers remain accessible after read/write callbacks, and they can query cluster host counts.
+Enable `allow_on_headers_stop_iteration` to let Wasm plugins return `StopIteration` from `onRequestHeader` or `onResponseHeader`.
 
-### Dynamic-module load-balancer host APIs (since 1.38.0)
+### Wasm plugin identity (1.39.0)
 
-Load-balancer modules add O(1) host-health lookup through `get_host_health_by_address` plus membership-update events that expose added or removed host addresses.
+Downstream HTTP and network filters with identical Wasm plugin configuration can now share a plugin instance across listeners with different metadata. Use distinct plugin names, root IDs, or VM IDs to retain separate instances.
 
-### Dynamic-module loading and ABI compatibility (since 1.38.0)
+### Upstream Wasm metric scope (1.39.0)
 
-`DynamicModuleConfig.module.local.filename` loads a module from an absolute local `.so` path, while `module.remote` asynchronously fetches a SHA-256-verified module, caches it by digest, and fails open by omitting the filter if fetching fails; `nack_on_cache_miss` instead rejects an uncached remote configuration while fetching in the background. Factories now pass `google.protobuf.Struct` configuration as JSON, the extended ABI allows a module built with one SDK release such as 1.38 to load in the next Envoy release, and load-balancer callback `cluster_lb_async_host_selection_complete` now takes `envoy_dynamic_module_type_module_buffer` for its details value.
+Upstream HTTP Wasm metrics now use the server root scope, so `cluster.<cluster_name>.wasmcustom.foo` becomes `wasmcustom.foo` in `/stats` and exports as `foo` without the cluster label in Prometheus. Set `envoy.reloadable_features.upstream_wasm_filter_uses_root_scope` to `false` to retain cluster scoping.
 
-### Dynamic-module logging and metrics (since 1.36.0)
+### Wasm stats sink middleware (1.39.0)
 
-Dynamic modules gain a logging ABI that writes to Envoy's standard log under the `dynamic_modules` ID, with Rust helpers such as `envoy_log_info`. Their API also adds counters, gauges, histograms, and vector variants.
+Use the contrib extension `envoy.stat_sinks.wasm_filter` with `WasmFilterStatsSinkConfig` to run a Wasm plugin before an inner stats sink. The plugin can filter metrics and histograms, set global tags, rename metrics, and inject counters or gauges.
 
-### Dynamic-module metrics and failure isolation (since 1.38.0)
+## Lua metadata, routing, state, and draining
 
-`DynamicModuleConfig.metrics_namespace` controls the Prometheus prefix for module metrics, with `envoy.reloadable_features.dynamic_modules_strip_custom_stat_prefix=true` restoring the legacy output; load-balancer and bootstrap modules can define and update custom metrics. The Rust SDK's opt-in `CatchUnwind` wrapper converts callback panics into fail-closed request, stream, or connection errors instead of aborting Envoy.
+### Upstream Lua and credential injection (1.34.0)
 
-### Dynamic-module request and worker APIs (since 1.39.0)
+The Lua and credential injector filters can run in upstream HTTP filter chains.
 
-Dynamic-module load balancers can read host stats and filter state, write request dynamic metadata and filter state, and publish opaque main-thread state to every worker through worker slots and events. Network and listener modules gain typed attribute access, modules can emit metrics from configuration/background contexts, and configuration-load failures now produce tagged `dynamic_modules.*` counters that survive rejected listener updates.
+### Lua route-cache controls (1.34.0)
 
-### Expanded dynamic-module extension points (since 1.37.0)
+Use the Lua filter’s `clear_route_cache` setting to control automatic route-cache clearing. After changing a routing header, a script can explicitly request a new route lookup by calling `clearRouteCache()` on its request handle.
 
-Dynamic modules can implement network, listener, UDP-listener, bootstrap, and access-logger extensions, and `load_globally=true` loads a module globally. Name-based loading uses `ENVOY_DYNAMIC_MODULES_SEARCH_PATH` when set, otherwise the working directory, before standard library paths.
+```lua
+function envoy_on_request(handle)
+  handle:headers():replace(":authority", "backend.example")
+  handle:clearRouteCache()
+end
+```
 
-### New dynamic-module extension families (since 1.39.0)
+### Lua route metadata lookup (1.35.0)
 
-Dynamic modules can now implement substitution formatters, downstream or upstream transport sockets, active health checkers, and stats sinks. Transport-socket modules perform and transform raw connection I/O and can support STARTTLS; health-check modules report standard per-host results, while stats-sink modules receive flush snapshots and histogram samples.
+`handle:metadata()` now tries the filter’s configured name first, then falls back to `envoy.filters.http.lua`. This lets named Lua filter instances use distinct route metadata.
 
-## Wasm
+### Lua filter context (1.35.0)
 
-### Lua and Wasm control APIs (since 1.37.0)
+Use `handle:filterContext()` in a Lua callback to read the context configured for that filter.
 
-Lua `streamInfo():drainConnectionUponCompletion()` marks the connection for HTTP/1.1 close or HTTP/2 and HTTP/3 `GOAWAY`. Wasm adds a `sign` foreign function, and foreign functions now execute on the SDK-selected effective context unless `envoy.reloadable_features.wasm_use_effective_ctx_for_foreign_functions=false`.
+### Lua typed dynamic metadata (1.35.0)
 
-### Wasm failure recovery and Go plugins (since 1.33.0)
+Call `handle:streamInfo():dynamicTypedMetadata("example.http")` for typed metadata in an HTTP filter namespace, or `handle:connectionStreamInfo():dynamicTypedMetadata("example.connection")` for a network filter namespace.
 
-Wasm VMs can reload after runtime errors through `failure_policy`, with `FAIL_RELOAD` now the default policy. Envoy also supports plugins built with `github.com/proxy-wasm/proxy-wasm-go-sdk` and Go 1.24 or newer.
+### Lua filter-state access (1.36.0)
 
-### Wasm header suspension (since 1.35.0)
+Call `handle:streamInfo():filterState()` to access filter-state objects from Lua. Scripts can retrieve string, boolean, and numeric values through this API.
 
-When `allow_on_headers_stop_iteration` opts in, Wasm plugins may return `StopIteration` from `onRequestHeader` and `onResponseHeader`; the existing default behavior is unchanged.
+### Lua virtual-host and route metadata (1.36.0)
 
-### Wasm instance identity and metric scope (since 1.39.0)
+`handle:virtualHost():metadata()` and `handle:route():metadata()` read metadata scoped to the Lua filter’s configured name from the selected virtual host and route, respectively.
 
-Listener metadata no longer contributes to a downstream HTTP or network Wasm plugin's unique key, so listeners with otherwise identical configuration share a plugin instance; use distinct names or root/VM IDs when isolation is required. Upstream HTTP Wasm custom metrics also move from cluster scope to the server-wide root scope unless `envoy.reloadable_features.upstream_wasm_filter_uses_root_scope=false`, and changing only `vm_config.environment_variables` now correctly recreates the VM.
+### Lua connection draining and Wasm context (1.37.0)
 
-### Wasm routing and xDS properties (since 1.33.0)
+Call `handle:streamInfo():drainConnectionUponCompletion()` to mark a connection for draining. It sets `Connection: close` for HTTP/1.1 and sends `GOAWAY` for HTTP/2 or HTTP/3. Wasm foreign functions now run on the effective context when an SDK sets it. Set `envoy.reloadable_features.wasm_use_effective_ctx_for_foreign_functions: false` for the previous context selection.
 
-For ABI versions newer than 0.2.1, changing request headers no longer clears the route cache by default; plugins can explicitly invoke the new `clear_route_cache` foreign function. Deprecated xDS properties were removed from `get_property`, so plugins must use the `xds` attributes.
+### Lua metrics and writable filter state (1.38.0)
 
-## Lua
+Use `handle:streamInfo():stats()` to record counters, gauges, and histograms. Use `handle:streamInfo():filterState():set(...)` to create and store a typed object using a registered factory.
 
-### Lua extension APIs (since 1.33.0)
+## Go HTTP filter cleanup
 
-Logging functions are now available on every Lua object, and stream information adds `downstreamDirectLocalAddress()` and `routeName()`. Lua can also call `parsedSubjectPeerCertificate()`, query clusters for the current request or connection, and select the current request's upstream with `setUpstreamOverrideHost()`.
+### Go HTTP filter config cleanup (1.34.0)
 
-### Lua filter-state and routing metadata (since 1.36.0)
+Implement the `Destroy()` method of `github.com/envoyproxy/envoy/contrib/golang/common/go/api.Config` to run plugin cleanup when a configuration instance is deleted.
 
-Lua `streamInfo():filterState()` exposes string, boolean, and numeric filter-state values. Stream handles also add `virtualHost():metadata()` and `route():metadata()` for metadata scoped to the relevant filter name.
+## Dynamic-module loading and compatibility
 
-### Lua metadata and context APIs (since 1.35.0)
+### Dynamic modules (1.34.0)
 
-Lua `metadata()` now looks under the filter configuration name before falling back to `envoy.filters.http.lua`. Lua also adds `filterContext()` plus `dynamicTypedMetadata()` on both `streamInfo()` and `connectionStreamInfo()` for typed metadata from HTTP and network filters.
+The proxy can load shared-library extensions at runtime.
 
-### Lua routing controls (since 1.34.0)
+### Dynamic-module extension types and loading (1.37.0)
 
-Lua stream info adds `virtualClusterName()`, and Lua can explicitly clear the route cache with `clearRouteCache()` while `clear_route_cache` controls that behavior.
+Dynamic modules can implement network filters, TCP and UDP listener filters, access loggers, and bootstrap extensions. Bootstrap modules can run initialization at server startup and on each worker. Set `load_globally: true` for global symbol visibility. Name-based loading checks `ENVOY_DYNAMIC_MODULES_SEARCH_PATH`, or the current working directory when the variable is unset, before standard library search paths.
 
-### Lua statistics and filter state (since 1.38.0)
+### Dynamic-module sources (1.38.0)
 
-Lua scripts can create and update counters, gauges, and histograms through `handle:streamInfo():stats()`. The filter-state API also adds `set()` for objects backed by registered factories, and downstream SSL information exposes the verified issuer's SHA-256 digest and serial number.
+Set `DynamicModuleConfig.module.local.filename` to load a binary by absolute path.
 
-## CEL, matchers, and filter state
+```yaml
+module:
+  local:
+    filename: /opt/envoy/modules/example.so
+```
 
-### CEL and substitution formatters (since 1.34.0)
+`module.remote` fetches an HTTP binary with SHA-256 verification and reuses cached files by digest. A failed fetch during listener initialization leaves the filter uninstalled, allowing traffic through. Use `nack_on_cache_miss` for ECDS or per-route configurations to reject an uncached update and start the fetch in the background.
 
-CEL adds `re.extract`, `re.capture`, and `re.captureN`; when their extensions are linked, `%CEL%` and `%METADATA%` can be used directly as built-in substitution formatters. Substitution formatting also adds `QUERY_PARAM`, `CUSTOM_FLAGS`, and `PATH`, while `%RESPONSE_CODE_DETAILS%` accepts `ALLOW_WHITESPACES`; without it, whitespace is replaced by underscores.
+### Dynamic-module SDK compatibility (1.38.0)
 
-### External-processing shutdown, local replies, and filter state (since 1.34.0)
+Extended ABI forward compatibility lets a binary from the next release load modules built with the 1.38 SDK. `google.protobuf.Struct` configuration is now passed as a JSON string by all dynamic-module factories. The `cluster_lb_async_host_selection_complete` ABI takes `details` as `envoy_dynamic_module_type_module_buffer`.
 
-Graceful gRPC side-stream half-close is opt-in with `envoy.reloadable_features.ext_proc_graceful_grpc_close=true`; its remote-close timeout defaults to one second and is controlled by `envoy.filters.http.ext_proc.remote_close_timeout_milliseconds`. Local replies are no longer sent to the processor by default, with `envoy_reloadable_features_skip_ext_proc_on_local_reply=false` as a rollback, and an extension can save the processor response to filter state.
+### Dynamic-module Rust registration and panic handling (1.38.0)
 
-### Filter state, CEL, and address matching (since 1.33.0)
+`declare_all_init_functions!` can register a combination of HTTP, network, TCP and UDP listener, and bootstrap extensions. Its `access_logger:` arm can dispatch by `logger_name` to multiple `AccessLoggerConfig` implementations. Wrap Rust callbacks in `CatchUnwind` to convert panics into fail-closed request, stream, or connection errors.
 
-CEL gains `upstream.request_attempt_count`, `upstream.cx_pool_ready_duration`, `xds.virtual_host_name`, and `xds.virtual_host_metadata`; ext-authz exposes `latency_us`, `bytesSent`, and `bytesReceived`, and SNI dynamic forward proxy stores its resolved address as `envoy.stream.upstream_address`. `FilterStateMatcher` adds `ip_range` plus an `AddressMatcher` for matching filter-state IP values against CIDR ranges.
+### Dynamic-module Rust buffer ownership (1.39.0)
 
-### Filter-state update timing (since 1.38.0)
+Load balancer, listener, and network filter Rust getters now return borrowed `EnvoyBuffer` values. Copy the data before storing it beyond the lifetime of the borrowed buffer.
 
-Listener filtering can update filter state, the network Set Filter State filter adds `on_downstream_data` for values created after the first downstream bytes arrive, and the HTTP Set Filter State filter adds `clear_route_cache` for routing that depends on newly written state.
+### Rust dynamic-module HTTP hooks (2026-10-envoyproxy-envoy-release-notes)
 
-### Filter-state, local-reply, and CEL matching (since 1.38.0)
+The Rust SDK's `HttpFilter` hooks switch from `&mut self` to `&self` in 1.40.0. Update hook signatures and give mutable per-stream state interior mutability.
 
-`FilterStateInput.field` matches a field from a composite filter-state object through `getField()` instead of its serialized form, and a new matcher input distinguishes Envoy local replies from upstream responses. CEL expressions that refer to response-path data during request processing are now reevaluated when the response data exists unless `envoy.reloadable_features.enable_cel_response_path_matching=false`.
+### Dynamic-module loading diagnostics (1.39.0)
 
-### Network-namespace and post-handshake filter state (since 1.37.0)
+Watch the server-wide `dynamic_modules.module_load_error` and `dynamic_modules.config_init_error` counters, grouped by `config_name`, for load and configuration failures. The HTTP filter additionally emits `dynamic_modules.remote_fetch_error` and `dynamic_modules.per_route_config_error`.
 
-Connections accepted on a listener with `network_namespace_filepath` now expose read-only `envoy.network.network_namespace` filter state, and a shared filter-state extension can override the upstream bind-address Linux namespace. The Set Filter State network filter also adds `on_downstream_tls_handshake`, allowing values such as peer-certificate SANs to be populated only after TLS completes.
+## Dynamic-module extension points
 
-### Prefix-map fallback (since 1.35.0)
+### Dynamic-module extension types (1.38.0)
 
-When a longer `prefix_match_map` prefix reaches a subtree with no action, matching now resumes at shorter prefixes, like `matcher_list`. Set `envoy.reloadable_features.prefix_map_matcher_resume_after_subtree_miss=false` temporarily, or give each subtree an `on_no_match` action, to retain the old behavior.
+Dynamic modules can implement tracers, custom clusters, load-balancing policies, input matchers, TLS certificate validators, and the HTTP-to-TCP upstream bridge `envoy.upstreams.http.dynamic_modules`. Certificate validators can read and write connection filter-state strings during verification.
 
-### Typed CEL formatting (since 1.36.0)
+### Dynamic-module extension points (2026-10-envoyproxy-envoy-release-notes)
 
-`%TYPED_CEL%` preserves CEL result types such as numbers, booleans, and null in typed formatting destinations like `json_format`, while `%CEL%` retains its string behavior.
+Dynamic modules can implement cluster and route specifiers, header formatters, early header mutation, TLS handshakers, transport-socket relays, config validators, and downstream STARTTLS.
 
-## Composite and transform filters
+### Dynamic-module formatters (1.39.0)
 
-### Composite-filter chains (since 1.37.0)
+`envoy.formatter.dynamic_modules` adds custom `%COMMAND%` operators for access logs and header formatting. Use the Rust SDK's `formatter:` arm of `declare_all_init_functions!` to register operators with access to headers, trailers, stream attributes, dynamic metadata, local reply bodies, and access log type.
 
-`ExecuteFilterAction.filter_chain` can run a chain of filters, while `Composite.named_filter_chains` defines reusable precompiled chains selected through `filter_chain_name`. Per-route composite matching now also works with response-header and response-trailer inputs.
+### Dynamic-module transport sockets (1.39.0)
 
-### Composite-filter insertion phases (since 1.36.0)
+Use `envoy.transport_sockets.dynamic_modules` on a listener or upstream cluster for module-owned connection I/O, including STARTTLS negotiation. The Rust SDK exposes `TransportSocket`, with raw socket I/O available through `io_read` and `io_write`.
 
-The composite filter can now insert a filter outside the decode-headers lifecycle phase.
+### Dynamic-module active health checking (1.39.0)
 
-### Transform HTTP filter (since 1.37.0)
+Use `envoy.health_checkers.dynamic_modules` with `DynamicModuleHealthCheck` to run custom checks on standard per-host timers and health thresholds. The Rust SDK's `HealthCheckerConfig` and `HealthCheckerSession` report results through a thread-safe reporter.
 
-The new transform HTTP filter can modify request and response bodies at any point in the HTTP filter chain and can refresh routing from request-body attributes.
+### Dynamic-module stats sinks (1.39.0)
 
-## Extension SDKs and custom APIs
+`envoy.stat_sinks.dynamic_modules` exposes counter, gauge, and text readout snapshots at flush and callbacks for histogram observations through the Rust and Go `StatSink` interface. Modules can aggregate off the main thread and publish the result as gauges.
 
-### Custom cluster type resolution (since 1.33.0)
+## Dynamic-module callbacks and shared state
 
-Clusters may no longer name unregistered extensions in `cluster_type`. Cluster factories are registered and resolved by configuration type when that type is available.
+### Dynamic-module ABI additions (1.37.0)
 
-### Redis proxy command extensions (since 1.34.0)
+The HTTP ABI now supports manipulating streamed request and response bodies, adding headers, and obtaining body sizes. Use `start_http_stream` for an upstream callout that sends data and trailers incrementally and receives headers, data, and trailers via callbacks. The HTTP filter configuration scheduler can dispatch asynchronous work to the main thread.
 
-Redis transactions support multi-key commands, and `custom_commands` lets the Redis proxy define additional commands.
+### Dynamic-module bootstrap lifecycle (1.38.0)
 
-### Socket and network-filter extension points (since 1.34.0)
+A bootstrap dynamic module blocks readiness until it calls `signal_init_complete`. Bootstrap extensions can register admin handlers and timers, publish metrics, and handle drain and shutdown. Set `enable_listener_lifecycle` to receive `on_listener_add_or_update` and `on_listener_removal` events.
 
-The default socket interface gains an `io_uring` option. `ExtensionWithMatcher` can wrap network filters with only `SkipFilter` supported; when enabled, `envoy.reloadable_features.connection_close_through_filter_manager` lets a network filter prevent connection close, and the guard defaults to false.
+### Dynamic-module custom cluster and load balancer callbacks (1.38.0)
 
-### UDP proxy and tap extensions (since 1.34.0)
+Custom clusters can implement `on_server_initialized`, `on_drain_started`, and `on_shutdown`. Dynamic load balancers can track cluster membership with `on_host_membership_update` and `get_member_update_host_address`, query health with `get_host_health_by_address`, and define and update their own counters, gauges, and histograms.
 
-UDP proxy supports outlier detection unless `envoy.reloadable_features.enable_udp_proxy_outlier_detection=false`. Tap adds a UDP custom-sink extension, and transport-socket tap can control per-event connection output with `SocketTapConfig.set_connection_per_event`.
+### Dynamic-module network and listener callbacks (1.38.0)
 
+Network filter buffers remain available after `on_read` and `on_write`, including from `on_scheduled`. Network filters can query cluster host counts with `envoy_dynamic_module_callback_network_filter_get_cluster_host_count`, control reads with `read_disable`, and configure half-close with `enable_half_close`. They can use `get_buffer_limit` and `set_buffer_limits` for buffer limits and `above_high_watermark` to inspect watermark state. HTTP and network modules can use registered object factories for typed filter state.
+
+Listener modules can use `write_to_socket` and `close_socket` for protocol negotiation, inspect socket and TLS properties such as SNI, JA4, and certificate SANs, and call `send_http_callout` to make an upstream HTTP request. The result arrives at `on_listener_filter_http_callout_done`.
+
+### Dynamic-module load balancer request state (1.39.0)
+
+During host selection, the Rust SDK's `ClusterLbContext` can read per-host counters and gauges with `get_host_stat` and read or set byte and typed filter state. Writes through `set_filter_state_bytes` or `set_filter_state_typed` live for the filter chain, and `set_dynamic_metadata_number` and `set_dynamic_metadata_string` annotate the current request.
+
+### Dynamic-module worker state (1.39.0)
+
+Use `EnvoyCluster::run_on_all_workers` and `Cluster::on_worker_event` to publish state to workers. The Rust `EnvoyClusterWorkerSlotExt` trait provides `worker_slot_set<T>(Arc<T>)` and `worker_slot_get<T>() -> Option<Arc<T>>` for worker-local payloads.
+
+### Built-in host selection for dynamic-module clusters (2026-10-envoyproxy-envoy-release-notes)
+
+A dynamic-module cluster can delegate host selection to `ROUND_ROBIN`, `LEAST_REQUEST`, `RANDOM`, `RING_HASH`, or `MAGLEV`.
+
+### Dynamic-module callbacks and loading (2026-10-envoyproxy-envoy-release-notes)
+
+Module APIs now include typed metadata reads and writes, runtime lookups, tracing spans across hooks, stream timing, and accessors for upstream attempts and peer addresses. The Go SDK exposes stats and the log level, and the loader resolves symbols eagerly with `RTLD_NOW` and logs load failures.
+
+## Dynamic-module metrics and logging
+
+### Dynamic-module logging (1.36.0)
+
+Dynamic modules can log under `dynamic_modules` through the logging ABI, using functions such as `envoy_log_info` in the Rust SDK.
+
+### Dynamic-module metrics and shared registries (1.38.0)
+
+Set `DynamicModuleConfig.metrics_namespace` to determine the Prometheus prefix, such as `envoy_myapp_requests_total`. `envoy.reloadable_features.dynamic_modules_strip_custom_stat_prefix: true` restores the old prefix stripping.
+
+Modules can share data process-wide or register and resolve named functions via `envoy_dynamic_module_callback_register_function` and `envoy_dynamic_module_callback_get_function`.
+
+### Dynamic-module background metrics (1.39.0)
+
+Dynamic modules can record counters, gauges, and histograms from the config context outside request and connection callbacks. This is available for HTTP filters in the C++, Go, and Rust SDKs, network and listener filters in Go and Rust, and UDP listener filters and access loggers in Rust.
+
+## Filter state, CEL, and HTTP extension APIs
+
+### IP ranges in filter-state matches (1.33.0)
+
+Use `FilterStateMatcher.ip_range` to interpret a filter-state object as an IP address and match it against a list of CIDR ranges. The underlying matcher is `AddressMatcher`.
+
+### CEL request and virtual-host attributes (1.33.0)
+
+`upstream.request_attempt_count` reports upstream attempts, and `upstream.cx_pool_ready_duration` measures from upstream request creation to connection pool readiness. `xds.virtual_host_name` and `xds.virtual_host_metadata` expose the selected virtual host.
+
+### CEL extensions and upstream locality (1.34.0)
+
+CEL expressions can use the regex functions `re.extract`, `re.capture`, and `re.captureN`. The `upstream.locality` attribute exposes the selected upstream locality.
+
+### CEL evaluation options (1.37.0)
+
+Use `cel_config` on RBAC policies and CEL access-log filters to configure string conversion, concatenation, and extensions such as `replace()` and `split()` per expression. Request and response header byte counts are also available as attributes.
+
+### Filter state timing and field matching (1.38.0)
+
+Listener filters can populate filter state. In the network `set_filter_state` filter, use `on_downstream_data` to set state on receipt of the initial downstream data. In the HTTP `set_filter_state` filter, set `clear_route_cache: true` if route selection depends on the state it writes.
+
+Set `FilterStateInput.field` to match a named field on a typed object, such as a PROXY protocol TLV stored in filter state. This invokes the object's `getField()` method.
+
+### HTTP extension ownership and rate limiter (1.38.0)
+
+HTTP filter callbacks and stream info now return `OptRef<const T>` from `route()`, `clusterInfo()`, and `virtualHost()`. Use `routeSharedPtr()`, `clusterInfoSharedPtr()`, and `virtualHostSharedPtr()` when the caller must retain ownership.
+
+`StreamRateLimiter` now takes an initialized `TokenBucket` and drops the `max_buffered_data` and `TimeSource&` constructor arguments. Use `StreamRateLimiter::simpleTokenBucket(limit_kbps, time_source)` to migrate constructor calls that passed `max_buffered_data`. When supplying an existing bucket, call `maybeReset` if needed to reproduce its previous initialization. `write_stats_cb` now receives a `uint64_t` buffered byte count.
+
+## Istio contrib extensions
+
+### Istio contrib extensions (1.37.0)
+
+The extensions formerly maintained in `istio/proxy` are now in Envoy's contrib directory.
+
+### Istio peer metadata label precedence (2026-10-envoyproxy-envoy-release-notes)
+
+Versions 1.39.5 and 1.40.1 again prefer a peer's `app` and `version` labels for source and destination telemetry. Fall back to `app.kubernetes.io/name` and `app.kubernetes.io/version`, respectively, when the corresponding short label is absent or empty.

@@ -1,133 +1,99 @@
 # Playwright MCP Server
 
-## Server and action model
+## Starting, connecting, and configuring the server
 
-The `mcp-and-test-agents` package guidance describes `@playwright/mcp` as a
-Node.js 18+ MCP server that drives Playwright through structured accessibility
-snapshots.
+### Bundled MCP server and browser CLI (1.62.0)
 
-Actions target the exact `ref` returned by a snapshot. Selectors are available
-as a fallback. Screenshots are for visual verification rather than action
-targeting. `browser_run_code` accepts either an async function of `page` or a
-source filename.
+Playwright now bundles the MCP server and `playwright-cli`. Run them with `npx playwright mcp` and `npx playwright cli`, respectively.
 
-```json
-{
-  "mcpServers": {
-    "playwright": {
-      "command": "npx",
-      "args": ["@playwright/mcp@latest"]
-    }
-  }
-}
-```
+### MCP profiles and the browser bridge (mcp-and-test-agents)
 
-The browser is headed by default; use `--headless` to change that. `--browser`
-accepts `chrome`, `firefox`, `webkit`, or `msedge`.
+The default persistent MCP profile is keyed by browser channel and the client's workspace root. To use the tabs and state of a running Chrome or Edge instance, install the Playwright MCP Bridge and pass `--extension`, which takes precedence over the `browser` configuration.
 
-## Profiles and initial browser state
+### MCP connection options (mcp-and-test-agents)
 
-The default persistent profile keeps login state in a platform cache directory
-named for the browser channel and workspace hash. This gives separate profiles
-to separate projects. `--user-data-dir` overrides the directory.
+For a Chromium CDP connection, supply `--cdp-endpoint` and repeat `--cdp-header` to pass multiple headers, or configure `browser.cdpEndpoint` and `browser.cdpHeaders` in JSON. Set `browser.cdpTimeout` to `0` to disable the default 30-second connection timeout, or use `browser.remoteEndpoint` to connect to a Playwright server.
 
-`--isolated` discards state when the browser closes and can seed cookies and
-local storage with `--storage-state`. `--extension` attaches to existing Chrome
-or Edge tabs through the Playwright MCP Bridge extension.
+### Shared and embedded MCP servers (mcp-and-test-agents)
 
-`--init-page` loads a TypeScript module for page-level setup. Repeatable
-`--init-script` files instead run before page scripts in every page.
+Pass `--shared-browser-context` when connected HTTP clients should use the same context. To embed the server in a Node HTTP handler, import `createConnection` from `@playwright/mcp` and connect it to an SDK transport, for example `await connection.connect(new SSEServerTransport('/messages', response))` with an SSE message handler at `/messages`.
+
+### Resolved MCP configuration (mcp-and-test-agents)
+
+Enable `--caps=config` to call `browser_get_config` and see the effective settings after the server merges CLI flags, environment variables, and its JSON configuration file.
+
+## Page initialization, code execution, and output
+
+### MCP page initialization hooks (mcp-and-test-agents)
+
+Pass `--init-page` for a TypeScript module whose default export receives `{ page }`, so it can configure the Playwright page or context. Use `--init-script` for JavaScript that runs inside each page before the site's scripts, and repeat the flag to load multiple scripts.
 
 ```ts
-// init-page.ts
+// init-page.ts, loaded with --init-page=./init-page.ts
 export default async ({ page }) => {
   await page.context().grantPermissions(['geolocation']);
-  await page.context().setGeolocation({
-    latitude: 37.7749,
-    longitude: -122.4194,
-  });
+  await page.context().setGeolocation({ latitude: 60.17, longitude: 24.94 });
 };
 ```
 
-## Capability-gated tools
+### MCP code from a file (mcp-and-test-agents)
 
-Core accessibility-based automation and tab management are directly
-available. Additional `--caps` groups expose:
+`browser_run_code` accepts an inline `code` function as a string, invoked with the active Playwright `page`. To load the function from disk, pass `{"filename":"./browser-check.js"}`, which takes precedence over inline `code`.
 
-| Capability | Added tools |
-| --- | --- |
-| `config` | Resolved configuration |
-| `network` | Request mocking and offline state |
-| `storage` | Cookie and Web Storage management plus storage-state save and restore |
-| `devtools` | Pause and resume, tracing, and video |
-| `vision` | Coordinate input |
-| `pdf` | PDF output |
-| `testing` | Locator and assertion helpers |
+### MCP snapshots and diagnostic output (mcp-and-test-agents)
 
-```json
-{
-  "args": [
-    "@playwright/mcp@latest",
-    "--caps=network,storage,testing"
-  ]
-}
-```
+Use `browser_snapshot` with `{"selector":"main","depth":2}` for a shallow snapshot scoped to one element. Set `--snapshot-mode=none` to suppress automatic snapshots in responses, or combine `--output-mode=file` with `--output-dir=./mcp-output` to write snapshots, console messages, and network logs to files.
 
-## Configuration
+## Origin, host, and file access controls
 
-`--config` loads JSON that can cover:
+### MCP origin filters and HTTP hosts (mcp-and-test-agents)
 
-- browser launch and context options;
-- CDP or remote endpoints;
-- server binding and capabilities;
-- output and console filtering;
-- network rules and test IDs;
-- timeouts, image responses, snapshots, and code generation.
+Pass semicolon-separated lists to `--allowed-origins` and `--blocked-origins`, or set `network.allowedOrigins` and `network.blockedOrigins` in JSON. A block entry takes precedence, a wildcard port such as `http://localhost:*` matches any port on that origin's scheme and host, and origin filters apply to direct requests only.
 
-## File and origin guardrails
+For HTTP transport, `--allowed-hosts` takes a comma-separated list and defaults to the bind host. This check provides DNS rebinding protection.
 
-File access is restricted to client workspace roots, or to the current
-directory if no roots are supplied. `file://` navigation is blocked unless
-`allowUnrestrictedFileAccess` or its CLI flag is enabled.
+### MCP file access and response redaction (mcp-and-test-agents)
 
-Allowed- and blocked-origin rules filter browser requests, with the blocklist
-winning. They do not cover redirects and are explicitly not a security
-boundary.
+File tools default to the workspace roots, or the working directory when roots are absent, and the server blocks `file://` navigation by default. `--secrets=./mcp.env` loads dotenv values and redacts literal matches in tool output, while client permissions enforce access boundaries.
 
-The `secrets` setting redacts matching response text only as a convenience.
-Deployment still needs client-level permissions and normal security controls.
+## Network, storage, and debugging tools
 
-## Standalone HTTP server
+### MCP network simulation (mcp-and-test-agents)
 
-`--port` starts an HTTP server for workers or display-hosted environments.
-Clients connect to `/mcp`. `sharedBrowserContext` can make all HTTP clients
-reuse one context.
+Enable `--caps=network` for `browser_route`, `browser_unroute`, and `browser_network_state_set` (`state: "offline"` or `"online"`). Request inspection is available as a core tool through `browser_network_requests`, which accepts a URL regex in `filter` and can optionally include headers and bodies from requests.
 
-```sh
-npx @playwright/mcp@latest --port 8931
-```
+For example, call `browser_route` with these arguments to mock the status API.
 
 ```json
-{
-  "mcpServers": {
-    "playwright": {
-      "url": "http://localhost:8931/mcp"
-    }
-  }
-}
+{"pattern":"**/api/status","contentType":"application/json","body":"{\"ready\":true}"}
 ```
 
-The package exports `createConnection()` for programmatic attachment of an
-MCP SDK transport. Its supplied Docker image currently supports only headless
-Chromium.
+### MCP state tools (mcp-and-test-agents)
 
-## Bundled package entry points
+Enable `--caps=storage` to manage cookies, local storage, and session storage through MCP. Call `browser_storage_state` with `{"filename":"session.json"}` to save cookies and local storage, then pass the same argument to `browser_set_storage_state` to clear and replace those stores in the running context.
 
-In `1.62.0`, Playwright bundles the MCP server and `playwright-cli`, so both
-can be launched through the main package instead of separate package entry
-points.
+### MCP debugging and assertion tools (mcp-and-test-agents)
+
+Enable `--caps=devtools` for trace and video recording, chapter cards, and `browser_resume`, which accepts `{"step":true}` to pause before the next action or a `location` such as `example.spec.ts:42`. Enable `--caps=testing` for assertions and `browser_generate_locator`, `--caps=vision` for coordinate-based input, or `--caps=pdf` for PDF output, and use comma-separated names to enable multiple groups.
+
+## Page-defined WebMCP tools
+
+### Test page-defined WebMCP tools (2026-10-playwright-test-release-notes)
+
+Launch Chromium with `--enable-features=WebMCP` to list and call tools registered by the app through `page.webmcp` or `frame.webmcp`. Playwright MCP exposes these tools as `webmcp_<tool>` by default and accepts `--no-webmcp` to disable them.
+
+```js
+import { chromium } from '@playwright/test';
+
+const browser = await chromium.launch({ args: ['--enable-features=WebMCP'] });
+const page = await browser.newPage();
+await page.goto('http://localhost:3000'); // App registers an add tool.
+console.log(await page.webmcp.tools());
+console.log((await page.webmcp.callTool('add', { a: 2, b: 40 })).content);
+await browser.close();
+```
 
 ```sh
-npx playwright mcp
-npx playwright cli
+playwright-cli webmcp-list
+playwright-cli webmcp-call add --params '{"a":2,"b":40}'
 ```

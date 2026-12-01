@@ -1,51 +1,31 @@
 # Deployment, Containers, Native Output, and UI
 
-Compatibility guidance is attributed to `10.0-guides`; publishing features are
-attributed to `10.0`.
+## Container publishing
 
-## Default Container Base Distribution
+### Console container publishing
 
-Default .NET 10 container images use Ubuntu. Builds that depend on packages, paths,
-or a package manager from the previous distribution must pin the intended base
-image or adapt their installation steps. Rebuild and validate native dependencies
-when changing bases.
+*Source: `10.0`.*
 
-## Published File-Based Apps
+Console projects can run `dotnet publish /t:PublishContainer` with container support enabled by default. To override format selection based on the base image and target architectures, set `<ContainerImageFormat>OCI</ContainerImageFormat>` or use `Docker` as the value.
 
-`dotnet publish app.cs` produces a native executable because file-based apps use
-Native AOT by default for publishing. Add `#:property PublishAot=false` when a
-dependency is incompatible. File-based apps also accept `#:project` references
-and support executable extensionless shebang files.
+### Local container runtimes
 
-```csharp
-#!/usr/bin/env dotnet
-#:project ../ClassLib/ClassLib.csproj
-#:property PublishAot=false
-Console.WriteLine(new ClassLib.Greeter().Greet());
-```
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-## Console Container Publishing and Image Format
+*Source: `net-and-c-dotnet-whats-new-current`.*
 
-Console projects can run `dotnet publish /t:PublishContainer` without setting
-`EnableSdkContainerSupport`. Set `ContainerImageFormat` to `Docker` or `OCI` to
-avoid inheriting a default that depends on the base image and whether the image
-is multi-architecture.
+SDK container publishing checks `wslc` on Windows and `container` on macOS before Docker and Podman. Podman supports multi-architecture builds through SDK container publishing.
 
-```xml
-<PropertyGroup>
-  <ContainerImageFormat>OCI</ContainerImageFormat>
-</PropertyGroup>
-```
+### Reproducible container image digests
 
-## Windows Desktop Compatibility
+*Source: `2026-12-net-and-c-documentation`.*
 
-- Projects that reference both WPF and Windows Forms must disambiguate `MenuItem`
-  and `ContextMenu`.
-- `HtmlElement.InsertAdjacentElement` has a renamed parameter; named-argument
-  call sites must use the new name.
-- `StatusStrip` defaults to the system render mode.
-- Some `System.Drawing` failures throw `ExternalException` instead of
-  `OutOfMemoryException`; update exception handling accordingly.
-- WPF rejects empty `ColumnDefinitions` and `RowDefinitions`.
-- Incorrect `DynamicResource` usage can terminate the application. Validate
-  resource references during startup and UI tests.
+Set `SOURCE_DATE_EPOCH` when publishing containers with the SDK to produce reproducible image digests.
+
+## Blazor browser refresh
+
+### Browser refresh for static Blazor pages
+
+*Source: `2026-12-net-and-c-documentation`.*
+
+`dotnet watch` automatically refreshes the browser for statically server-rendered Blazor pages that use WebAssembly or Auto interactivity.

@@ -8,197 +8,200 @@ metadata:
 ---
 
 
-# Stripe Knowledge Patch
+# Stripe integration compatibility
 
-## Use this patch
-
-Load this skill when upgrading a Stripe API version or SDK, changing Billing or
-payment flows, consuming events, or adopting Accounts v2.
-
-Before changing an integration:
-
-1. Record the API version used by requests and Event Destinations.
-2. Record the SDK package version and its mapped API release.
-3. Identify whether each event consumer receives snapshot events or thin event
-   notifications.
-4. Separate stable contracts from public-preview and private-preview contracts.
-5. Audit generated types, closed enums, optional fields, and removed request
-   parameters before upgrading.
+Load this skill when upgrading Stripe integrations or working on the API,
+Checkout, Billing, Connect, webhooks, or the Node and Python SDKs.
+Use the topic references for complete contracts, examples, and version-specific
+guidance. Public and private preview qualifications appear beside the relevant
+features.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [billing.md](references/billing.md) | Invoices, subscriptions, discounts, meters, credits, and flexible billing |
-| [checkout-and-payments.md](references/checkout-and-payments.md) | Checkout, Elements, PaymentIntents, Payment Links, payment methods, refunds, and line items |
-| [connect-and-accounts.md](references/connect-and-accounts.md) | Accounts v2, Connect, Financial Connections, balances, identity, and Treasury |
-| [events-and-releases.md](references/events-and-releases.md) | API release cadence, snapshot and thin events, destinations, retrieval, and pagination |
-| [node-sdk.md](references/node-sdk.md) | Node SDK runtime, requests, API pins, event parsing, types, and generated contracts |
-| [python-sdk.md](references/python-sdk.md) | Python SDK runtime, namespaces, paging, events, Decimal, and objects |
-| [terminal-issuing-tax-and-risk.md](references/terminal-issuing-tax-and-risk.md) | Terminal, Issuing, Tax, Radar, disputes, and test helpers |
+| [Billing](references/billing.md) | Subscription migration, discounts, schedules, trials, invoices, meters, credit grants |
+| [Checkout and payments](references/checkout-and-payments.md) | Browser Elements, Sessions, Payment Links, payment methods, line items, records, refunds |
+| [Connect and accounts](references/connect-and-accounts.md) | Accounts v2, verification, balances, payouts, reserves, Treasury, Financial Connections |
+| [Events and releases](references/events-and-releases.md) | API release policy, event formats, Java handlers, destinations, retention, apps, sandboxes |
+| [Node SDK](references/node-sdk.md) | Runtime requirements, API pins, types, numeric precision, webhook verification, context, pagination, resource migrations |
+| [Python SDK](references/python-sdk.md) | Installation, service access, imports, async transport, webhooks, mapping and decimal migrations |
+| [Terminal, Issuing, Tax, and risk](references/terminal-issuing-tax-and-risk.md) | Reader configuration, card controls, authorizations, tax registrations, Radar, disputes |
 
-## Breaking API migrations
+## Breaking changes and deprecations
 
-### Billing data models
+### Checkout and browser initialization
 
-- Replace Invoice Item and Invoice Line Item top-level price fields with the
-  newer price representation.
-- Replace top-level tax properties on Invoices, Invoice Line Items, and Credit
-  Note Line Items with the replacement representations.
-- Read billing periods from individual Subscription Items, not the
-  Subscription.
-- Reconcile multiple partial Invoice payments; do not assume one payment
-  settles an Invoice.
-- Replace Upcoming Invoice methods with Create Preview Invoice and remove
-  dependencies on legacy usage-based billing.
-- Give discount coupons an end time and use the remaining multi-discount
-  contracts instead of the removed singular coupon and promotion-code
-  parameters.
-- Stop sending Subscription Schedule `iterations`; allow billing-cycle-anchor
-  changes to alter projected phase dates.
-- Set the intended billing mode explicitly when new Subscription lifecycle
-  behavior must remain stable.
-- Do not wait for a Refund after partial capture or payment cancellation; those
-  operations no longer create one.
+`redirectToCheckout` is removed; for hosted Checkout, navigate to the Session URL.
+Clover makes `initCheckout` synchronous. Starting with March Dahlia, migrate
+`initCheckout` to `initCheckoutElements` and `initEmbeddedCheckout` to
+`createEmbeddedCheckoutPage`. Await `elements.update()` before dependent work.
+Migrate boolean `options.layout.radios` settings to the Dahlia radio layout values.
 
-### Checkout, Elements, and Stripe.js
+### Checkout response and lifecycle changes
 
-- Remove `redirectToCheckout` and the deprecated messaging and bank Elements.
-- Use synchronous `initCheckout` directly rather than awaiting it.
-- Remove the duplicate saved-payment-method opt-in when using Elements with a
-  Checkout Session.
-- Never reuse an Intent client secret in a state rejected by initialization as
-  capable of producing a broken payment form.
-- Explicitly collect postal codes for Canadian, United Kingdom, and Puerto Rico
-  card payments when the integration still needs them.
-- Read Adaptive Pricing from `presentment_details`, not removed
-  `currency_conversion`.
-- Set Payment Element layout explicitly when preserving the former default is
-  important.
-- Do not assume a Subscription exists before a subscription-mode Checkout
-  Session's payment completes.
+Subscription-mode Checkout creates the subscription only after payment completes;
+defer dependent work until then. Sessions remove top-level `shipping_details`.
+In Node 18.0.0, read `session.collected_information.shipping_details`; that nested
+type drops `carrier`, `phone`, and `tracking_number`.
+Replace Checkout `currency_conversion` reads with `presentment_details`.
 
-### Pagination and response assumptions
+### Payment method allowlists
 
-- Stop using expanded `total_count` or the removed `page` parameter on list
-  APIs.
-- Treat Accounts v2 include-dependent `null` values as omitted data, not proof
-  that the underlying value is unset.
-- Add an unknown-value branch for expanding error, status, reason, payment
-  method, network, risk, and transaction-type enums.
+Endive removes `payment_method_types` from Checkout Session creation, PaymentIntent
+creation, update, and confirmation, and SetupIntent creation and update.
+Use `allowed_payment_method_types: ['card']` for a card-only allowlist; Intent
+allowlist types also handle `card_present` and `interac_present`.
+On PaymentIntents and SetupIntents, the API silently filters the allowlist for
+compatibility with the amount, currency, and customer context.
 
-## Accounts v2 essentials
+### Billing migrations
 
-- Model merchant, customer, and recipient roles as additive configurations of
-  one `/v2/core/accounts` identity.
-- Request needed paths such as `configuration.merchant`, `identity`, and
-  `requirements` with `include`.
-- Use `customer_account=<acct_id>` where an API accepts a Customer and the v2
-  Account has customer configuration.
-- Require `recipient.stripe_balance.stripe_transfers` for indirect charges.
-- Keep v1 integration paths for OAuth, recipient service agreements, Treasury
-  or Issuing capabilities, and specified deprecated or preview payment-method
-  capabilities.
+Migrate legacy usage-based subscriptions to Billing Meters and report meter events
+before upgrading to Basil. Discount coupons must have a specified end time.
+Move affected singular `coupon` and `promotion_code` inputs to stackable discounts.
+Promotion Codes reference coupons through a polymorphic promotion field; Discount
+objects replace `coupon` with `source`.
+Subscription Schedules remove `iterations`; phase end-date calculations now
+account for billing cycle anchor changes.
 
-## Event processing essentials
+### Invoice models and payment references
 
-- Snapshot events carry an eventually consistent resource snapshot and
-  `previous_attributes`; their schema follows the destination API version.
-- Thin notifications carry identifiers. Use `fetchRelatedObject()` for latest
-  resource state or `fetchEvent()` for complete event context and changes.
-- Parse and verify thin notifications with the endpoint secret before fetching
-  either resource.
-- A restricted key needs `Read` access to the event type's underlying resource;
-  Workbench viewing requires the Admin or Developer role.
-- Plan around full API payload retention of 30 days and the shorter Workbench
-  window for delivery attempts and manual resend.
-- Keep destinations within the per-account and unique-version limits described
-  in [events-and-releases.md](references/events-and-releases.md).
+Invoice Items and Invoice Line Items replace top-level price fields with a pricing
+model. Invoices, Invoice Line Items, and Credit Note Line Items replace top-level
+tax fields with a new tax model. An invoice can receive multiple partial payments.
+Node 18.0.0 removes `Charge.invoice`, `PaymentIntent.invoice`, and
+`Invoice.payment_intent`; use `Invoice.payments` or `InvoicePayment` objects and
+`Invoice.confirmation_secret` for the invoice's client secret.
 
-## Billing credits quick reference
+### Capture and saved-card consent
 
-- Apply grants only to Meter-reported metered subscription items with matching
-  currency, eligible invoice period, and balance at finalization.
-- Do not use grants for gift cards, stored value, third-party payments,
-  digital-wallet balances, one-off invoices, setup items, licensed prices, or
-  legacy Usage Records.
-- Apply credits after discounts and before tax and
-  `invoice_credit_balance`.
-- Treat draft and preview allocations as provisional; credits commit at Invoice
-  finalization.
-- Allocate by Invoice finalization order and line order, then grant priority,
-  expiration, category, effective time, and creation time.
-- Void only an entirely unused grant; expire remaining credit after any portion
-  has been applied.
-- Voiding an Invoice restores applied grant balance; a Credit Note does not.
-- Distinguish available balance from the immutable-ledger-backed ledger balance.
-- Enforce the 100-unused-grant limit from pending state or positive ledger
-  balance, not available balance.
+Basil removes manual capture for Interac card-present payments; use automatic
+capture. Handle partial capture and payment cancellation without expecting a
+Refund object from either operation.
+When saving a card with Terminal, migrate the customer-consent flag to the required
+`allow_redisplay` setting. Submitted stablecoin payments can enter `processing`;
+wait for payment success before fulfilling the order.
 
-## PaymentIntent line-item quick reference
+### Removed request and response fields
 
-- Supply at most 200 line items for cards, Klarna, or PayPal.
-- Every line requires `product_name`, nonnegative `unit_cost`, and positive
-  `quantity`.
-- Put transaction references in `payment_details`; put shipping, tax, and
-  discounts in `amount_details`.
-- Expand `amount_details.line_items` when responses need the omitted-by-default
-  line items.
-- Do not combine transaction-level and line-level tax or transaction-level and
-  line-level discounts.
-- Keep arithmetic validation enabled unless mismatch handling is intentional.
-  Invalid card line items are not sent to networks and cannot qualify for L2 or
-  L3 savings.
-- PayPal does not accept capture-time line items.
-- L2 requires transaction tax and an order reference; L3 or Product 3 also
-  requires the documented per-line product fields and tax.
+Remove `total_count` expansion from list requests and `page` from event destination
+requests. Endive Financial Connections Session requests use `filters.country`;
+remove `filters.countries` from create requests and response readers.
+Remove `configurations` from the Accounts v2 link `account_onboarding` and
+`account_update` use cases in requests and response readers.
 
-## Node SDK upgrade guardrails
+### Node runtime and type migration
 
-- In v18, treat `Stripe.webhooks` and instance `webhooks` as objects, migrate
-  removed aliases to resource-scoped names, and add `@types/node` explicitly
-  when needed.
-- In v19, use `Stripe.V2.Core`, `parseEventNotification`, typed event
-  notifications, and `StripeContext`.
-- Do not send both Stripe context and connected-account headers.
-- For v2 responses, handle optional properties and `V2DeletedObject`.
-- Update v2 mocks for indexed array query parameters and use v20.3.1 or later
-  to avoid a process crash on failed v2 list calls.
-- In v21, use `Stripe.Decimal` for every `decimal_string` field and preserve v2
-  int64 strings rather than coercing them through JavaScript numbers.
-- Parse snapshot payloads with `constructEvent` and event notifications with
-  `parseEventNotification`.
-- Use parsers without verification only for payloads that were already
-  verified before handoff.
+Node SDK 23.0.0 requires Node.js 20 or later. Remove `object`, `has_more`, and `url`
+reads from `V2List<T>` and use operation-specific v2 request address types.
+After removal of the top-level `ErrorType` export, use the client's `.errors` for
+type and value access. Enums marked with `OtherString` need a fallback because
+the API can return strings outside the listed literals.
 
-## Python SDK upgrade guardrails
+### Node numeric and date-time values
 
-- In v12, replace async stream `read()` with `read_async()`.
-- Use `client.v1` services; direct service access is deprecated from v13.
-- In v13, use shared generated parameter types, pass both Invoice and line-item
-  IDs to `InvoiceLineItem.modify`, and import compatibility classes directly
-  from `stripe`.
-- Use `parse_event_notification()` and typed notifications for thin event
-  payloads, and pass `StripeContext` objects through as objects.
-- Install `stripe[async]` for async HTTP dependencies.
-- In v15, require Python 3.9 or newer, use `decimal.Decimal` for every
-  `decimal_string` field, and keep snapshot and event-notification parsers
-  separate.
-- Treat `StripeObject` as a Stripe object rather than a `dict`; use attribute or
-  bracket access and call `to_dict()` for a detached recursive snapshot.
+In Node 21.0.0, `decimal_string` fields use `Stripe.Decimal` in requests and
+responses across both API versions. Construct values from strings and use
+`.toString()` for text storage. Preserve precision for v2 64-bit integers encoded
+as strings. For Node 23.2.0 v2 date-time range filters, pass RFC 3339 strings;
+the SDK retains numeric bound types for compatibility, but the API rejects them.
 
-## Implementation checklist
+### Python service, import, and object migration
 
-- Track the SDK version and its mapped API release together during upgrades.
-- Treat plant-named major releases as possible breaking boundaries and monthly
-  releases under the current plant name as additive.
-- Update generated types and remove deleted request fields before upgrading.
-- Distinguish optional, nullable, and include-dependent response properties.
-- Verify notification signatures and select the parser that matches the Event
-  format.
-- Handle newly added enum values and preserve an unknown fallback.
-- Treat draft and preview billing-credit allocation as provisional.
-- Configure Checkout layout and postal-code collection explicitly when former
-  defaults matter.
-- Enforce PaymentIntent line-item arithmetic and method-specific capture rules.
-- Treat preview contracts as distinct from stable contracts.
+Python SDK 15.0.0 requires Python 3.9 or later. Use `client.v1` services; direct
+accessors such as `client.customers` are deprecated in 13.0.0.
+In 15.0.0, `StripeObject` drops `dict` inheritance and `.get()`, `.items()`, and
+`.update()`. Use `obj.to_dict()` for a recursively converted dictionary copy,
+`key in obj` for membership, and `obj[key] = value` or attribute assignment to
+write to the live object. Fields declared `decimal_string` use `decimal.Decimal`.
+See the Python reference for removed import shims and shared `stripe.params` types.
+
+### Webhook parser migrations
+
+Node 19.0.0 replaces `parseThinEvent()` with `parseEventNotification()`;
+Python 13.0.0 replaces `parse_thin_event` with `client.parse_event_notification`.
+Node 21.0.0 and Python 15.0.0 reject payloads sent to the wrong format's parser.
+Use `stripe.webhooks.constructEvent(payload, signature, secret)` or
+`stripe.Webhook.construct_event` for snapshots, and the notification parser for
+thin notifications.
+
+### Node signature verification
+
+Node 22.6.2 rejects empty signing secrets; 23.0.1 also rejects secrets made entirely
+of ASCII whitespace. In 23.0.0, omitted `tolerance` on
+`stripe.webhooks.signature.verifyHeader()` or `verifyHeaderAsync()` applies
+`Webhook.DEFAULT_TOLERANCE`; `stripe.webhooks.constructEvent(payload, signature, secret, 0)`
+skips timestamp tolerance checking. After independently verifying a payload,
+replace `Stripe.constructEventWithoutVerification()` with
+`stripe.webhooks.constructEventWithoutVerification(payload)`.
+
+## Common integration tasks
+
+### Flexible billing and subscription schedules
+
+New subscriptions on `2025-09-30.clover` default to flexible mode; choose classic explicitly
+if the integration depends on classic lifecycle behavior. Flexible migration is
+one-way and applies only to new activity; pending proration Invoice Items retain
+their amounts. Use the migrate API for subscriptions with an active schedule.
+For schedule creation with `from_subscription`, omit `billing_mode` to inherit it
+and avoid a request error. See Billing for Dashboard defaults and proration options.
+
+### Billing credits
+
+Grants apply to subscription items with metered prices reporting through Billing
+Meters. At finalization, currency must match, balance must be available, and
+`period_end` must be at or after `effective_at` and strictly before `expires_at`
+when set. Credits apply after discounts, before taxes and `invoice_credit_balance`.
+Finalization consumes credits; competing drafts can show the same credits.
+Restoring credits after a credit note requires a new grant. See Billing for grant
+ordering, expiration, voiding, and the limit of 100 unused grants per customer.
+
+### PaymentIntent line items
+
+Send up to 200 lines in `amount_details.line_items`, each with `product_name`,
+nonnegative integer `unit_cost` in minor currency units, and positive integer
+`quantity`. Expand `amount_details.line_items` to read its `.data` response list.
+For `paypal`, supply lines by confirmation. For card and `paypal` payments, omit
+lines when sending lodging, car rental, or airline metadata.
+Choose payment-level or per-line fields separately for tax and discount.
+Arithmetic must reconcile or the request returns HTTP 400; bypassing validation
+does not preserve enhanced-data qualification for card line items with arithmetic errors.
+
+### Accounts v2 configurations and interoperability
+
+Use `configuration.merchant` for payment acceptance and `configuration.recipient`
+for transfers; `stripe_balance.stripe_transfers` is required for indirect charges.
+Populated fields can return `null` until requested with `include`; include
+`requirements` on create to see default requirements. Set `configuration.customer`
+and send `customer_account=acct_…` on customer-facing requests.
+Keep Accounts v1 for connected-account OAuth, recipient service agreements, and
+capabilities such as `treasury`, `card_issuing_*`, and `legacy_payments`.
+
+### Event formats, access, and retention
+
+Thin payloads are unversioned and identify related objects by ID. Thin delivery
+for API v1 resources requires private-preview access. Snapshots can be generated
+by v1 and v2 endpoints; Accounts v2 integrations may need both formats.
+Restricted keys need Read access to the underlying resource to retrieve events.
+The v2 Events Retrieve and List APIs return full payloads for the past 30 days.
+See Events for Workbench retention, resend windows, and destination limits.
+
+### Request context and asynchronous Python calls
+
+In Node 19.0.0, omit `stripeAccount` when using `stripeContext` to avoid sending
+both headers. Node 23.2.0 notification fetch helpers apply notification context
+for notifications returned by `events.retrieve()` or `events.list()`.
+Use Python 13.1.1 or later to preserve `Stripe-Context` on subsequent list pages.
+Starting in Python 13.0.1, install async dependencies with `pip install 'stripe[async]'`;
+read async quote PDF bodies with `await response.read_async()`.
+
+### Subscription pause, trials, and prebilling
+
+September Endive exposes `Subscription.pause`, invoice preview
+`subscription_details.pause`, resume `payment_behavior`, and schedule `pause_schedules`.
+October Endive also accepts `schedule_details.pause_schedules` in invoice previews.
+For subscription prebilling, specify billing schedules on creation, update, or
+preview; in the public preview, explicitly include `billed_until` when needed.
+The Billing reference retains public-preview Trial Offer guidance alongside
+Endive's create, update, `current_trial`, and billing anchor contracts.

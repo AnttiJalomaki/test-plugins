@@ -2,9 +2,9 @@
   "patch": "fluent-bit-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-07-29T04:40:20Z",
+  "built_at": "2026-12-01T01:23:18Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "4.0.0": {
@@ -43,6 +43,31 @@
       "build": "included"
     },
     "5.0.9": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "5.0": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "upgrade-notes": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-fluent-fluent-bit-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-fluent-fluent-bit-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-fluent-fluent-bit-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

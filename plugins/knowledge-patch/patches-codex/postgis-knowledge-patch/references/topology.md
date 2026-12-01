@@ -1,61 +1,78 @@
 # Topology
 
-Batch attribution: `3.5.0` and `3.6.0`.
+## Extension upgrades and column repair
 
-## Compare TopoGeometry values explicitly
+### Topology identifier signatures (3.6.0)
 
-`TopoGeometry <> TopoGeometry` is ambiguous. Reproduce the former structural
-comparison by testing every identifying component and the type:
+Many `postgis_topology` functions now declare identifier parameters as `bigint` and accept both `integer` and `bigint` inputs. Update references that use the old exact signatures.
 
-```sql
-id(tg1) <> id(tg2)
-OR topology_id(tg1) <> topology_id(tg2)
-OR layer_id(tg1) <> layer_id(tg2)
-OR type(tg1) <> type(tg2)
-```
+### Topology domain upgrades (3.6.0)
 
-Do not substitute geometry's explicit `<>` operator; it addresses geometry
-inequality, not TopoGeometry overload ambiguity.
+The `postgis_topology` extension upgrade now supports upgrading domains.
 
-## Load geometry and share sequences
+### Repairing TopoGeometry columns after upgrade (3.6.0)
 
-- Different topologies can share sequences.
-- Use the new `postgis_topology` function `TopoGeo_LoadGeometry` to load
-  geometry into a topology.
-
-## Upgrade domains and identifiers
-
-Topology domains can be upgraded. Functions formerly restricted to `integer`
-identifiers were replaced by `bigint` forms that accept both `integer` and
-`bigint` inputs. During extension upgrades, inspect dependent objects and
-overload resolution instead of assuming the replacement is invisible.
-
-## Repair corrupt TopoGeometry columns
-
-Upgrading `postgis_topology` through 3.6.0 can corrupt existing TopoGeometry
-columns. After installing a release containing the repair function, repair
-every registered column:
+The 3.6.0 topology upgrade can corrupt existing `TopoGeometry` columns. After upgrading `postgis_topology` to 3.6.1, run the repair for registered layers.
 
 ```sql
-SELECT topology.FixCorruptTopoGeometryColumn(
-         schema_name, table_name, feature_column
-       )
+SELECT topology.FixCorruptTopoGeometryColumn(schema_name, table_name, feature_column)
 FROM topology.layer;
 ```
 
-Use `topology.layer` as the registry so the repair covers every known feature
-column.
+## Loading geometry and inserting lines
 
-## Inspect size and control precision
+### Topology geometry loading (3.5.0)
 
-- Use `TotalTopologySize` to report the total size of a topology.
-- Use `ValidateTopologyPrecision` to detect precision problems.
-- Use `MakeTopologyPrecise` to repair or enforce topology precision.
+`postgis_topology` adds `TopoGeo_LoadGeometry` to load geometry into an existing topology.
 
-Validate before repairing when the operational workflow needs an explicit
-problem report or review boundary.
+### Topology line insertion (3.7.0alpha1)
 
-## Replace a topology during import
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
 
-Pass `--drop-topology` to `pgtopo_import` when the import should remove an
-existing target topology before loading the replacement.
+Topology-building functions now default to `-1` to use the topology's precision. An explicit tolerance of `0` now means zero tolerance. `TopoGeo_AddLinestring` also accepts `max_edges` to limit the number of edges.
+
+`city_topo` must be an existing topology with SRID 0.
+
+```sql
+SELECT topology.TopoGeo_AddLinestring(
+  'city_topo', 'LINESTRING(0 0,1 1)'::geometry, -1, max_edges => 100
+);
+```
+
+## Precision and nearby vertex–segment pairs
+
+### Topology precision (3.6.0)
+
+Use `ValidateTopologyPrecision` to check a topology's coordinate precision and `MakeTopologyPrecise` to adjust it.
+
+### Topology precision and short edges (3.7.0alpha1)
+
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+
+`MakeTopologyPrecise` preserves edges whose extent is smaller than the chosen grid size.
+
+### Topology vertex-to-segment distances (3.7.0alpha1)
+
+> **Prerelease (`3.7.0alpha1`):** This guidance may change before stable release.
+
+`topology.FindVertexSegmentPairsBelowDistance` finds vertex–segment pairs closer than a distance threshold.
+
+## Storage, sequences, and import
+
+### Shared topology sequences (3.5.0)
+
+Different topologies can now share their ID sequences.
+
+### Topology storage size (3.6.0)
+
+Use `TotalTopologySize` to get the total storage size of a topology.
+
+### Replacing a topology on import (3.6.0)
+
+Pass `--drop-topology` to `pgtopo_import` to drop an existing target topology before importing its replacement.
+
+## Locating build errors
+
+### Topology build errors (2026-10-postgis-release-notes)
+
+Topology build errors now include representative locations to help locate the problem in the input geometry.

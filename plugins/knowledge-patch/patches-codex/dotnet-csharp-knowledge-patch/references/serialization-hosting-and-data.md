@@ -1,54 +1,75 @@
 # Serialization, Hosting, Configuration, and Data
 
-Compatibility guidance is attributed to `10.0-guides`; new APIs are attributed
-to `10.0`.
+## JSON contracts and streaming
 
-## Hosting, Configuration, and Logging Compatibility
+### Strict JSON and duplicate properties
 
-- All of `BackgroundService.ExecuteAsync` now executes as a `Task`; synchronous
-  work before the first await no longer receives special startup treatment.
-- Configuration preserves null values.
-- `ProviderAliasAttribute` moved to
-  `Microsoft.Extensions.Logging.Abstractions`.
-- Trim-related `DynamicallyAccessedMembers` annotations were removed from
-  trim-unsafe `Microsoft.Extensions.Configuration` code. Treat those paths as
-  trim unsafe and validate published output.
-- The ICU override variable is `DOTNET_ICU_VERSION_OVERRIDE`.
+*Source: `10.0`.*
 
-## Serialization Compatibility
+`JsonSerializerOptions.Strict` rejects unmapped and duplicate properties, binds property names case-sensitively, and honors nullable annotations and required constructor parameters. To reject duplicates alone, set `AllowDuplicateProperties = false` on `JsonSerializerOptions` or on `JsonDocumentOptions` when parsing with `JsonDocument`.
 
-`System.Text.Json` checks for property-name conflicts. `XmlSerializer` no longer
-ignores properties marked with `ObsoleteAttribute`, so those properties can enter
-the serialized contract. Re-test payload shape and compatibility rather than
-assuming an obsolete member remains excluded.
+### JSON contract overrides
 
-## Source-Generated JSON Reference Handling
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-`JsonSourceGenerationOptionsAttribute.ReferenceHandler` can select a
-`JsonKnownReferenceHandler`. Generated contexts can therefore preserve references
-instead of throwing when they encounter cycles.
+*Source: `net-and-c-dotnet-whats-new-current`.*
 
-```csharp
-[JsonSourceGenerationOptions(ReferenceHandler = JsonKnownReferenceHandler.Preserve)]
-[JsonSerializable(typeof(Node))]
-partial class AppJsonContext : JsonSerializerContext;
-```
+`System.Text.Json` supports naming-policy overrides on individual members and ignore conditions on whole types.
 
-## Strict and Duplicate-Safe JSON
+### JSON union serialization
 
-Set `AllowDuplicateProperties = false` to make serializers, `JsonObject`,
-dictionaries, and `JsonDocument` reject duplicate names with `JsonException`.
-The `JsonSerializerOptions.Strict` preset also disallows unmapped members, keeps
-case-sensitive binding, and enforces nullable annotations and required
-constructor parameters.
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-```csharp
-var options = new JsonSerializerOptions { AllowDuplicateProperties = false };
-var value = JsonSerializer.Deserialize<Model>(json, options);
-```
+*Source: `net-and-c-dotnet-whats-new-current`.*
 
-## Named EF Core Query Filters
+`System.Text.Json` supports serializing C# union types and F# discriminated unions.
 
-EF Core 10 supports multiple named query filters per entity type. Disable a
-specific filter selectively when a query must bypass one policy while retaining
-the others, rather than disabling every filter on the entity.
+### Streaming JSON values
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+*Source: `net-and-c-dotnet-whats-new-current`.*
+
+`SerializeAsyncEnumerable` can write to a `PipeWriter` and emit top-level newline-delimited JSON values.
+
+## XML and CBOR
+
+### Obsolete XML members
+
+*Source: `10.0-guides`.*
+
+`XmlSerializer` now includes properties marked with `ObsoleteAttribute` in its normal member selection. Use `[XmlIgnore]` when a property must stay out of the XML contract.
+
+### Incremental CBOR reading
+
+*Source: `2026-12-net-and-c-documentation`.*
+
+`CborReader` supports reading CBOR incrementally as data arrives.
+
+## Validation and startup options
+
+### AOT-safe validation contexts
+
+*Source: `10.0`.*
+
+Supply the display name to construct a `ValidationContext` for Native AOT. For example, use `new ValidationContext(instance, "Options", null, null)`.
+
+### Asynchronous data validation
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+*Source: `net-and-c-dotnet-whats-new-current`.*
+
+Use `AsyncValidationAttribute` for asynchronous attribute validators and `IAsyncValidatableObject` for object-level validation. Invoke validation through `Validator.ValidateObjectAsync`.
+
+### Asynchronous options validation at startup
+
+*Source: `2026-12-net-and-c-documentation`.*
+
+Use `IAsyncStartupValidator` for asynchronous `Microsoft.Extensions.Options` validation during startup.
+
+### Validation message formatting
+
+*Source: `2026-12-net-and-c-documentation`.*
+
+Use `ValidationAttribute.FormatMessage` to format a validation message with the arguments supplied by the attribute.

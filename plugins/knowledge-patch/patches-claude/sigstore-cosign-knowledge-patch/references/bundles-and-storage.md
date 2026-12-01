@@ -1,87 +1,82 @@
 # Bundles and OCI storage
 
-Use this reference when choosing a bundle representation, moving bundles
-through lifecycle operations, storing signatures in OCI registries, or
-processing annotations, attestations, and blob checksums.
+## Bundle and registry defaults
 
-## Standardized bundle and storage defaults
+Source batch: `3.1.2`.
 
-Cosign v3 enables the standardized protobuf bundle format by default (batch
-3.1.2). Trusted-root and signing-config inputs also become defaults, as does
-OCI Image 1.1 referring-artifact storage. Older behavior remains available as
-explicit compatibility rather than as the implicit path.
+Cosign v3 defaults to the standardized protobuf bundle and stores container
+signatures as OCI 1.1 referring artifacts. Workflows that need the legacy bundle
+format can set `--new-bundle-format=false`.
 
-Decide the representation and storage mode at each interoperability boundary.
-Check registry support for referring artifacts and test all producers and
-consumers against the selected bundle format.
+The `attach`, `clean`, `download`, `load`, `save`, and `tree` commands gained
+protobuf bundle support in v3.0.3. The `sign` command can write the new bundle
+with `--bundle` and uses `--upload` to control publishing it.
 
-## Required bundle destination
+## One artifact per bundle operation
 
-When a command produces a Sigstore bundle, `--bundle` is required. For blob
-signing, always provide the destination explicitly:
+Source batch: `2026-10-sigstore-cosign-release-notes`.
 
-```sh
-cosign sign-blob --bundle artifact.sigstore.json artifact.bin
-```
+Pass one artifact per invocation when signing or attesting in bundle mode.
+Run a separate invocation for each artifact.
 
-A missing path is an invocation error, not a request for a default filename.
+## Inspecting a bundle
 
-## Bundle-aware lifecycle operations
+Source batch: `3.1.2`.
 
-The standardized protobuf format is supported across these operation families
-(batch 3.1.2):
+Use `cosign bundle inspect` to examine a Sigstore bundle.
 
-- `clean`
-- `save`
-- `load`
-- `tree`
-- download
-- attach
+## Creating a bundle from a container
 
-Preserve the chosen format deliberately through the full workflow. Do not
-insert a conversion based only on assumptions about older behavior. Test the
-actual save/load and download/attach round trips used in production.
+Source batch: `2026-10-sigstore-cosign-release-notes`.
 
-## Bundle inspection
+Cosign v3.1.4 adds `cosign bundle create-from-container` to create a Sigstore
+bundle from a container image.
 
-Version 3.1.2 adds `cosign bundle inspect`. Use it to determine format and
-contents during interoperability diagnosis. A `.json` suffix, OCI location,
-or other naming convention does not prove which bundle representation is
-present.
+## Downloading attestations
 
-## Local-image workflows
+Source batch: `3.1.2`.
 
-`--local-image` works with `--new-bundle-format` for both v2 and v3 signatures
-(batch 3.1.2). This permits local-image workflows to exercise the standardized
-representation while processing signatures produced by either major
-generation.
+`cosign download attestation` handles both legacy and new bundle formats.
+It validates the predicate type when downloading an attestation in the new
+bundle format.
 
-Test both generations if the local workflow is a migration bridge. Do not
-assume that enabling the new bundle format changes the generation of the
-signature it contains.
+## Local images and image indexes
 
-## Attestation downloads
+Source batch: `3.1.2`.
 
-Attestation downloads handle both legacy and standardized bundle formats
-(batch 3.1.2). For a new-format bundle, predicate type is validated during the
-download flow.
+Since v3.0.5, `--local-image --new-bundle-format` works with both v2 and v3
+signatures.
 
-Do not bypass or discard that predicate-type check in surrounding automation.
-Treat a mismatch as a failed attestation selection rather than accepting the
-payload based only on its storage location.
+Source batch: `2026-10-sigstore-cosign-release-notes`.
 
-## Annotation parsing
+Local bundle discovery during verification supports OCI image indexes.
 
-Cosign 3.1.2 accepts `=` inside annotation values. Tokens, base64-like values,
-and other encoded content may therefore contain embedded equals signs.
+## OCI signature and attestation discovery
 
-Split an annotation only at the separator that divides its key from its full
-value. Preserve every later `=` character instead of truncating or rejecting
-the value.
+Source batch: `3.1.2`.
 
-## Blob checksum comparison
+OCI 1.1 signature referrer manifests include `artifactType`, so registry clients
+can filter them by artifact type.
 
-Cosign 3.1.3 compares blob file checksums case-insensitively (batch
-2.6.5-3.1.3). Equivalent upper- and lower-case checksum encodings are accepted.
-Automation may normalize case for display, but must not treat a case-only
-difference as a checksum mismatch.
+Source batch: `2026-10-sigstore-cosign-release-notes`.
+
+Cosign writes OCI referrers for attestations attached to an image index so
+registry clients can discover them. OCI attestation layers carry the
+`org.opencontainers.image.title` annotation.
+
+## Saving OCI layouts and loading bundles
+
+Source batch: `2026-10-sigstore-cosign-release-notes`.
+
+`cosign save` preserves the manifest's `artifactType` in the saved layout's
+`index.json`.
+
+`cosign load` uploads bundle layer blobs before publishing the manifest.
+This lets registries that require referenced blobs to exist accept the bundle.
+
+## Whitespace in attached signatures
+
+Source batch: `2026-10-sigstore-cosign-release-notes`.
+
+Cosign trims trailing whitespace from signatures supplied to attach operations
+through a file or standard input.

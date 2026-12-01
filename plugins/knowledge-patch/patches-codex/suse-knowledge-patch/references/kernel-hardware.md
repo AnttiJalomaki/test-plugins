@@ -1,76 +1,153 @@
 # Kernel and Hardware Behavior
 
-## Accounting, limits, and development
+## Kernel defaults and limits
 
-On kernels 5.14 and later, `iotop` needs task delay accounting for SWAPIN and IO
-percentages. Boot with `delayacct` or enable it at runtime:
+### Externally supported kernel modules
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+Loading an externally supported kernel module no longer sets a kernel taint flag for that support status. Taint checks alone cannot detect that such a module was loaded.
+
+### Kernel sizing limits
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+The 6.4 kernel limits logical CPUs to 8,192 on x86-64, 512 on s390x, 2,048 on POWER, and 768 on AArch64. Certified RAM limits are 64 TiB on x86-64 and POWER and 256 GiB on s390x, with no certified AArch64 RAM limit listed in the notes.
+
+### POWER logical CPU limit
+
+SLES 15 SP7 (`sles-15-sp7-release-notes`).
+
+SP7 raises the POWER kernel limit from 2,048 to 8,192 logical CPUs.
+
+### Real-time group scheduling at boot
+
+SLES 15 SP7 (`sles-15-sp7-release-notes`).
+
+Use the `rt_group_sched` kernel command-line parameter to enable real-time group scheduling at boot with the SP7 kernel.
+
+### Cgroup hierarchy default
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+SP6 boots with the unified cgroup v2 hierarchy and supports selecting hybrid mode at boot for workloads that still need v1 controllers. Reading `/proc/cgroups` or using legacy attributes such as `freezer.state` and `memory.swappiness` produces deprecation messages. [Hybrid hierarchy setup](https://documentation.suse.com/sles/15-SP6/html/SLES-all/cha-tuning-cgroups.html#sec-cgroups-hybrid-hierarchy)
+
+### Cgroup v2 CPU load balancing
+
+SLES 15 SP7 (`sles-15-sp7-release-notes`).
+
+The SP7 kernel backports cgroup v2 CPU load balancing to its 6.4 kernel.
+
+### Year 2038 readiness
+
+Leap 16.0 (`leap-16.0`).
+
+Leap 16.0 is Year 2038 safe and supports system dates beyond the January 2038 cutoff.
+
+### Lightweight guard regions
+
+SLES 16.0 (`sles-16-release-notes`).
+
+The shipped kernel supports `madvise(addr, len, MADV_GUARD_INSTALL)` to install a guard region within a mapped address range. [madvise reference](https://manpages.opensuse.org/Leap-16.0/man-pages/madvise.2.en.html#MADV_GUARD_INSTALL)
+
+### 32-bit kernel ABI switches
+
+SLES 16.0 (`sles-16-release-notes`).
+
+The arm64 kernel leaves 32-bit system calls enabled by default. On x86-64 the `ia32_emulation` boot parameter can enable them, and the other architectures provide no enable switch.
+
+### EPYC frequency scaling default
+
+SLES 16.0 (`sles-16-release-notes`).
+
+EPYC Turin and later processors default to the AMD P-State driver. The driver exposes Energy Performance Preference controls.
+
+### POWER userspace address limit
+
+SLES 16.0 (`sles-16-release-notes`).
+
+On POWER, userspace defaults to a 128 TiB address-space limit and can explicitly request mappings up to 4 PiB.
+
+## Diagnostics, profiling, and tooling
+
+### Monitoring sysctl changes
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+Install `sysctl-logger` to track changes to sysctl values using BPF.
+
+### BPF tool support boundaries
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+Use libbpf and bpftool from the same product as each other and the running kernel. Match bcc/libbcc and bpftrace to the kernel product too, and use matching `kernel-*-devel` headers to access kernel types, with built-in kernel BTF also supported for bpftrace.
+
+### PMU profiling on hybrid x86 CPUs
+
+SLES 15 SP7 (`sles-15-sp7-release-notes`).
+
+PMU features can give unreliable results on hybrid processors with P-cores and E-cores under the SP7 kernel. Full support for these processors requires changes introduced in Linux 6.9.
+
+### Shared Memory Communications freeze
+
+SLES 15 SP7 (`sles-15-sp7-release-notes`).
+
+Using the `smc` driver in SP7 can freeze the system.
+
+### hwloc CPU-set formats
+
+SLES 15 SP7 (`sles-15-sp7-release-notes`).
+
+In hwloc 2.11.2, `--cpuset-output-format` supersedes `--taskset` and can encode a CPU set for the systemd D-Bus `AllowedCPUs` property. Use `--cpuset-input-format list` to read a CPU list, and account for `--best-memattr` returning multiple nodes in scripts.
 
 ```sh
-sysctl -w kernel.task_delayacct=1
+hwloc-calc --cpuset-output-format systemd-dbus-api core:0
 ```
 
-Leap 16's kernel is built with GCC 13, not the default compiler. Install `gcc13`
-and invoke `gcc-13` for external modules and kernel rebuilds; this compiler is
-supported only for those uses.
+## Crash dumps
 
-Leap 16 `libpulp` live-patches glibc and OpenSSL binaries on x86-64 and ppc64le;
-other libraries and architectures are outside its userspace-live-patching scope.
-Its kernel also exposes `MADV_GUARD_INSTALL` through `madvise()` for lightweight
-guard regions without conventional mapped backing. (leap-16.0-guide)
+### Kdump output directory names
 
-For SLES 15 SP6, non-overridable `CONFIG_HZ` is 250 on x86-64 and Arm and 100 on
-POWER and IBM Z; retest timing-sensitive Arm software. Documented logical-CPU
-limits are 8192 on x86-64, 512 on IBM Z, 2048 on POWER, and 768 on Arm. The
-theoretical/certified RAM limits are over 1 PiB/64 TiB, 10 TiB/256 GiB,
-1 PiB/64 TiB, and 256 TiB/no stated certified limit respectively; block devices
-may reach 8 EiB.
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
 
-Loading an externally supported kernel module no longer sets a taint flag. Do
-not use that bit to detect the module.
+Kdump directories use `YYYY-MM-DD-HH-MN` in SP6. Update collectors and retention scripts that look for a colon between the hour and minute.
 
-Pair `libbpf`, `bpftool`, BCC, and `bpftrace` with a kernel from the same product.
-BCC and `bpftrace` also need matching `kernel-*-devel` headers, or built-in BTF
-for `bpftrace`, when accessing kernel types.
+### Kdump CPU default
 
-## Scheduling, topology, and known limitations
+SLES 15 SP7 (`sles-15-sp7-release-notes`).
 
-SLES 15 SP7 can enable `CONFIG_RT_GROUP_SCHED` with the `rt_group_sched` boot
-parameter and backports cgroup v2 CPU load balancing.
+`KDUMP_CPUS` now defaults to 32 instead of 1, so a deployment that relies on the old single-CPU behavior needs an explicit setting.
 
-PMU features are unreliable on Intel hybrid CPUs because the SP7 6.4 kernel
-lacks required 6.9 changes. Do not depend on PMU profiling there. The updated
-SMC driver can freeze SP7 systems; avoid it for workloads unable to tolerate a
-host hang until maintenance provides the stated fix.
+### Kdump default and configuration without YaST
 
-`IDXD: user: probe of wq1.0 failed with error -95` can be harmless in some
-configurations and is not, by itself, proof of failed setup.
+SLES 16.0 (`sles-16-release-notes`); SLES 16 migration (`sles-16-migration`).
 
-`hwloc` 2.11 adds:
+Kdump starts disabled on SLES 16.0. Enable and verify it on hosts that need crash dumps.
 
-- `hwloc-calc --cpuset-output-format systemd-dbus-api` for `AllowedCPUs` data.
-- `--cpuset-input-format list` for bit lists.
-- `hwloc-info --get-attr` for a single attribute.
-- `--cpuset-output-format` in place of `--taskset`.
+Set `KDUMP_CRASHKERNEL` and `KDUMP_UPDATE_BOOTLOADER` in `/etc/sysconfig/kdump`. Use `kdumptool` to check the running kernel's reservation, update the boot loader configuration, or remove the `crashkernel` settings to disable Kdump.
 
-`HWLOC_MEMBIND_WEIGHTED_INTERLEAVE` and the `weighted` binding policy require
-Linux 6.9 or later and therefore do not work on the stock SP7 6.4 kernel.
+## Graphics and module builds
 
-The default side-channel mitigation policy is `Auto`, whose represented boot
-parameters can change between service packs. Revalidate effective mitigations
-after every upgrade.
+### Turing and Ampere graphics drivers
 
-## Kdump, drivers, and hardening
+Leap 15.6 (`leap-15.6`).
 
-On POWER, replace custom Kdump `maxcpus` arguments with `nr_cpus`; packaged
-configuration migrates automatically but custom scripts do not.
+`nouveau` is disabled by default on Turing and Ampere GPUs. For the recommended openGPU driver, install `nvidia-open-driver-G06-signed-kmp-default` and `kernel-firmware-nvidia-gsp-G06`, then uncomment this line in `/etc/modprobe.d/50-nvidia-default.conf`.
 
-SLES 16.0 uses kernel 6.12. Its filesystem removals and migration requirements
-are detailed in [storage-filesystems.md](storage-filesystems.md).
+```conf
+options nvidia NVreg_OpenRmEnableUnsupportedGpus=1
+```
 
-AMD EPYC Turin and later use AMD P-State by default, with Energy Performance
-Preference and autonomous workload-driven frequency scaling.
+To use `nouveau`, leave the openGPU kernel module package uninstalled and add `nouveau.force_probe=1` to the kernel boot parameters.
 
-The SLES 16.0 revision removes `erofs` from the kernel module blacklist. It also
-enables regular-file security protection by default and centralizes kernel
-hardening in a `tuned` profile; check workloads against the hardened file
-behavior and make compliance automation profile-aware.
+### Installation graphics and automatic driver setup
+
+Leap 16.0 (`leap-16.0-guide`).
+
+GPUs supported by the open `nvidia` driver get that driver, its graphics repository, and userspace drivers automatically. If the installer fails with `nouveau`, boot with `rd.driver.blacklist=nouveau`. Use `nomodeset` for general graphics boot failures.
+
+### Compiler for external kernel modules
+
+Leap 16.0 (`leap-16.0-guide`).
+
+Build the kernel and its modules with GCC 13, the compiler used for the shipped kernel. Install `gcc13` and invoke `gcc-13` explicitly because the default compiler differs.

@@ -1,35 +1,33 @@
 # Interfaces and Launch
 
-## Navigation Goal Arrays
+## Dynamic typesupport drops float128
 
-The `nav_msgs/msg/Goals` interface carries an array of navigation goals. Use
-this interface when one message needs to transport a collection of navigation
-goals rather than defining a project-local equivalent.
+In Kilted (`kilted-kaiju`), `rosidl_dynamic_typesupport` removes `float128`
+support. Update dynamic type descriptions that use it.
 
-## NV12 Image Encoding
+## Navigation goal arrays
 
-NV12 is included in the common-interface pixel formats. Images produced by
-hardware-accelerated decoders can identify that encoding directly instead of
-requiring an unrelated pixel-format label.
+In Kilted (`kilted-kaiju`), use `nav_msgs/msg/Goals` to represent an array of
+navigation goals in a single message.
 
-Image producers, bridges, and consumers should preserve and recognize NV12
-when the underlying buffer uses that layout. Support in the interface does not
-by itself imply that every downstream image consumer can process the format,
-so validate the complete image path.
+## Rust interface generation
 
-## Compound `PathJoinSubstitution` Components
+In Kilted (`kilted-kaiju`), `rosidl_rust` is included in the default interface
+code generators.
 
-`PathJoinSubstitution` accepts a list of strings or substitutions as one path
-component. A nested list can combine a substituted basename with a literal
-suffix:
+## NV12 image encoding
+
+In Kilted (`kilted-kaiju`), the common image encodings include NV12, allowing
+images from hardware-accelerated decoders to carry that encoding directly.
+
+## Compound launch path components
+
+In Kilted (`kilted-kaiju`), nest a list in `PathJoinSubstitution` to concatenate
+strings and substitutions into one path component. With `model` set to
+`my_model`, this resolves to `robot_description/urdf/my_model.xacro`.
 
 ```python
 PathJoinSubstitution([
-    'robot_description', 'urdf',
-    [LaunchConfiguration('model'), '.xacro'],
+    'robot_description', 'urdf', [LaunchConfiguration('model'), '.xacro'],
 ])
 ```
-
-Here, the nested component forms the filename before it is joined to the other
-path components. Use this form instead of adding a separate concatenation
-helper solely to attach the suffix.

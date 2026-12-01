@@ -2,48 +2,68 @@
 
 ## Handler and service bounds
 
-Handlers and services added to `Router` or `MethodRouter` must satisfy `Sync` in axum 0.8.0 (batch `0.8-guide`). This includes the routed value itself and any captured state that determines whether it is safe to share between threads. Replace non-`Sync` captures or service internals before registering them.
+In Axum 0.8.0, `Router` and `MethodRouter` require `Sync` for the handlers
+and Tower services they store. When migrating a closure handler, check
+that its captured values are `Sync`.
 
-## Exact path arity
+## Listener configuration
 
-`Path<(A, B)>` and tuple-struct extraction require exactly as many captured route parameters as the target contains. A route with extra captures is rejected rather than partially deserialized. Keep each tuple or tuple struct aligned with its route pattern.
+In Axum 0.8.0, `axum::serve` is generic over the listener and its I/O type.
+`Serve::tcp_nodelay` and `WithGracefulShutdown::tcp_nodelay` were removed.
+Use `axum::serve::ListenerExt` to configure accepted TCP streams before
+serving them.
 
-## Generic serving
+## CONNECT method routing
 
-`axum::serve` is generic over listener and IO abstractions. Configure TCP or other stream behavior on the listener through `axum::serve::ListenerExt`.
+In Axum 0.8.0, use `routing::connect(handler)`,
+`routing::connect_service(service)`, or the corresponding `MethodRouter`
+methods to route CONNECT requests. `MethodFilter::CONNECT` is available
+for method filters. Axum 0.8.9 corrects CONNECT endpoint registration in
+`MethodRouter`.
 
-The following convenience methods have been removed:
+For a WebSocket path accepting both HTTP/1.1 GET upgrades and HTTP/2
+extended CONNECT, see [WebSockets and streaming](websockets-and-streaming.md#http1-and-http2-upgrades).
 
-- `Serve::tcp_nodelay`
-- `WithGracefulShutdown::tcp_nodelay`
+## Typed CONNECT routes
 
-Move equivalent configuration to the listener rather than attempting to apply it to the returned serving future.
+Use `RouterExt::typed_connect` to register a CONNECT handler whose route
+is derived from its `TypedPath` extractor. The method is available in
+axum-extra 0.9.5 and in the 0.10 line.
 
-## Compile-time static paths
+## Typed path rejection wrappers
 
-Axum-extra's `vpath!` validates static paths at compile time. Starting in axum-extra 0.12.6, colon and star captures such as `:id` and `*rest` fail compilation. Use brace syntax:
+Starting in axum-extra 0.9.2, `WithRejection<P, R>` implements `TypedPath`
+when `P` is a typed path. This lets a typed route use an extractor such as
+`WithRejection<UserPath, ApiError>`.
+
+For feature requirements and the derive/import compatibility fix, see
+[dependency and release compatibility](dependency-and-release-compatibility.md).
+
+## Validated path captures
+
+Starting in axum-extra 0.12.6, `vpath!` rejects legacy `:var` and `*var`
+captures at compile time. Use brace-style captures such as
+`vpath!("/users/{id}")`.
+
+## Trailing-slash redirects by method
+
+**Unreleased — axum-extra.** `RouterExt::route_with_tsr` redirects only
+requests whose method the supplied `MethodRouter` handles. Separate GET
+and POST registrations on the same path can coexist because their
+redirects are registered by method.
 
 ```rust
-vpath!("/users/{user_id}")
+use axum::{routing::{get, post}, Router};
+use axum_extra::routing::RouterExt;
+
+fn app() -> Router {
+    Router::new()
+        .route_with_tsr("/items", get(|| async { "read" }))
+        .route_with_tsr("/items", post(|| async { "write" }))
+}
 ```
 
-## Method-specific trailing-slash redirects
+## Typed query routing
 
-In the unreleased axum-extra API, `RouterExt::route_with_tsr` installs a redirect only for methods handled by the supplied `MethodRouter`. This permits separate method routers on the same path without both installing a method-independent redirect:
-
-```rust
-Router::new()
-    .route_with_tsr("/path", get(get_handler))
-    .route_with_tsr("/path", post(post_handler))
-```
-
-Do not infer this behavior for a released axum-extra version without checking that version's API.
-
-## Typed routing
-
-Axum-extra typed routing now covers more request shapes:
-
-- Register typed `CONNECT` routes with `RouterExt::typed_connect`.
-- Construct a typed path plus query string with `TypedPath::with_query_params`.
-- Give typed paths custom rejection types, including with `WithRejection<TypedPath, _>`.
-
+**Unreleased — axum-extra.** The typed routing API adds
+`axum_extra::routing::RouterExt::typed_query`.

@@ -1,37 +1,44 @@
 # Compiler and Hooks Lint
 
-Compiler behavior is attributed to batch `compiler-1.0.0`; the Hooks ESLint v6 configuration change is attributed to `19.2.0`.
+## Lint configuration and diagnostics
 
-## Track optional chains and indexed reads
+### Hooks ESLint v6 preset names
 
-Compiler 1.0 can track optional-chain accesses and array indices as memoization dependencies. These reads can participate directly in generated memoization:
+*Source batch: `19.2`.*
 
-```jsx
-const selectedName = users[selected]?.profile?.name;
+The `recommended` preset now uses ESLint flat config. Existing eslintrc projects can keep the legacy configuration with `recommended-legacy`.
+
+```json
+{
+  "extends": ["plugin:react-hooks/recommended-legacy"]
+}
 ```
 
-## Consolidate compiler linting in the Hooks plugin
+### Compiler diagnostics in the Hooks ESLint plugin
 
-Remove `eslint-plugin-react-compiler` and use `eslint-plugin-react-hooks@latest`. The Hooks plugin contains the compiler-powered rules, its `recommended` preset incorporates compiler linting, and linting does not require the compiler itself to be installed. The plugin's compiler-powered rules are also available for explicit configuration.
+*Source batch: `compiler-1.0`.*
 
-Hooks ESLint v6 changed `recommended` into an ESLint flat-config preset. Existing eslintrc projects must choose the legacy preset explicitly:
+Replace `eslint-plugin-react-compiler` with an updated `eslint-plugin-react-hooks`. Its `recommended` and `recommended-latest` presets include the compiler diagnostics and can run without `babel-plugin-react-compiler` installed.
 
-```yaml
-extends:
-  - plugin:react-hooks/recommended-legacy
-```
+## Compiler dependencies, setup, and upgrades
 
-## Account for starter defaults
+### Optional chains and indexed array reads
 
-New Expo projects on SDK 54 or newer enable the compiler by default. Vite and Next.js do not make it unconditional; `create-vite` and `create-next-app` offer compiler-enabled starter choices.
+*Source batch: `compiler-1.0`.*
 
-Check the generated project configuration instead of assuming that all starters use the same default.
+React Compiler 1.0 can track reads such as `item?.label` and `items[index]` as memoization dependencies.
 
-## Pin compiler upgrades when coverage is weak
+### Compiler defaults in new projects
 
-Compiler releases can change memoization boundaries. Those changes may expose latent Rules-of-React violations by changing Effect dependency behavior.
+*Source batch: `compiler-1.0`.*
 
-When strong end-to-end coverage is unavailable, save an exact compiler version instead of a SemVer range and test each upgrade manually:
+New Expo SDK 54 and later apps scaffolded with `create-expo-app` enable React Compiler by default. With `create-vite` or `create-next-app`, select a compiler-enabled template during setup.
+
+### Exact version pins for compiler upgrades
+
+*Source batch: `compiler-1.0`.*
+
+A compiler upgrade can change the identity of memoized values and therefore when Effects that depend on them run. If test coverage is limited, pin the compiler to an exact version and check the app when upgrading it manually.
 
 ```sh
 npm install --save-dev --save-exact babel-plugin-react-compiler@1.0.0

@@ -1,258 +1,418 @@
 # RTKLIB Applications and Streaming
 
-## Contents
+## GUI configuration and receiver commands
 
-- [NTRIP upload and stream compatibility](#ntrip-upload-and-stream-compatibility)
-  - [str2str base-station upload](#str2str-base-station-upload)
-  - [str2str standard streams and format suffixes](#str2str-standard-streams-and-format-suffixes)
-  - [2.4.2 stream recovery and fan-out](#242-stream-recovery-and-fan-out)
-- [RTKNAVI, streams, and GUI operation](#rtknavi-streams-and-gui-operation)
-  - [Per-instance GUI state](#per-instance-gui-state)
-  - [Receiver startup and shutdown scripts](#receiver-startup-and-shutdown-scripts)
-  - [RTKNAVI stream-role constraints](#rtknavi-stream-role-constraints)
-  - [Time-tagged replay and rotating files](#time-tagged-replay-and-rotating-files)
-  - [Scheduled precise-correction downloads](#scheduled-precise-correction-downloads)
-  - [NRTK feedback and navigation-source selection](#nrtk-feedback-and-navigation-source-selection)
-  - [RTKNAVI monitor service](#rtknavi-monitor-service)
-- [Post-processing and conversion applications](#post-processing-and-conversion-applications)
-  - [RTKPOST input discovery](#rtkpost-input-discovery)
-  - [Multi-session path expansion](#multi-session-path-expansion)
-  - [RTKCONV batch overwrite boundary](#rtkconv-batch-overwrite-boundary)
-- [Command-line tools](#command-line-tools)
-  - [RTKRCV process and console lifecycle](#rtkrcv-process-and-console-lifecycle)
-  - [RNX2RTKP input order and precedence](#rnx2rtkp-input-order-and-precedence)
-  - [STR2STR fan-out controls](#str2str-fan-out-controls)
-- [GUI and receiver-command updates](#gui-and-receiver-command-updates)
-  - [GUI state migration and launcher](#gui-state-migration-and-launcher)
-  - [NVS receiver command scripts](#nvs-receiver-command-scripts)
-- [Product downloads](#product-downloads)
-  - [RTKGET URL-list grammar](#rtkget-url-list-grammar)
-  - [RTKGET selection and diagnostics](#rtkget-selection-and-diagnostics)
-- [Demo5 stream and console extensions](#demo5-stream-and-console-extensions)
-  - [Current caster and UDP endpoint grammar](#current-caster-and-udp-endpoint-grammar)
-  - [str2str feedback and per-output controls](#str2str-feedback-and-per-output-controls)
-  - [RTKRCV headless and diagnostic controls](#rtkrcv-headless-and-diagnostic-controls)
-- [Stream conversion preservation](#stream-conversion-preservation)
-  - [RTCM message 1230 is not preserved by stream conversion](#rtcm-message-1230-is-not-preserved-by-stream-conversion)
-- [RTKRCV and str2str configuration](#rtkrcv-and-str2str-configuration)
-  - [RTKRCV stream-slot configuration](#rtkrcv-stream-slot-configuration)
-  - [Console option matching and persistence](#console-option-matching-and-persistence)
-  - [Time-tagged file replay and rotation](#time-tagged-file-replay-and-rotation)
-  - [Scheduled FTP and HTTP inputs](#scheduled-ftp-and-http-inputs)
-  - [str2str connection defaults](#str2str-connection-defaults)
+### GUI profiles and window titles (RTKLIB 2.4.1)
 
-## NTRIP upload and stream compatibility
-
-### `str2str` base-station upload
-
-An RTKLIB source upload uses the `ntrips://` output scheme; the empty username before the colon is intentional for RTK2go's mountpoint-password authentication. Quote the URL when credentials or the mountpoint contain shell metacharacters:
-
-```sh
-str2str -in serial://ttyACM0:115200:8:n:1:off \
-  -out 'ntrips://:PASSWORD@rtk2go.com:2101/MOUNTPOINT'
-```
-
-Configure the receiver's USB output as RTCM 3 only: interleaved NMEA can make RTK2go report that the stream is not parsed. Message 1084 alone does not convey the base position; include 1005 and the other messages required by the rover.
-
-### `str2str` standard streams and format suffixes
-
-Patch 2.4.2 p10 added stdin/stdout operation when `-in` or `-out` is omitted. That patch misparses an explicitly supplied endpoint containing `#format`; use p11 or later when selecting a decoder with forms such as `file://path#ubx`.
-
-### 2.4.2 stream recovery and fan-out
-
-Before patch p7, an NTRIP inactive-timeout followed by a temporary DNS failure can leave the connection permanently stuck until the application is restarted. Separately, 2.4.2 p13 can lose one `strwrite()` message to all remaining TCP-server clients immediately after any one client disconnects; that fan-out defect is fixed in 2.4.3 b34.
-
-## RTKNAVI, streams, and GUI operation
-
-### Per-instance GUI state
-
-RTKNAVI, RTKPOST, RTKCONV, and STRSVR accept `-i <file>.ini` to keep independent option sets and `-t <title>` to distinguish their windows. These applications do not use the Windows registry; without `-i`, their INI state is normally placed under `C:\Windows`, and the MKL-linked RTKNAVI/RTKPOST binaries use `OMP_NUM_THREADS` to select matrix-computation thread count.
+The 2.4.1 Windows GUI normally stores its INI files in `C:\Windows`. RTKNAVI, RTKPOST, RTKCONV, and STRSVR accept `-i` to select a separate settings file and `-t` to distinguish the windows of concurrent instances.
 
 ```bat
-rtknavi.exe -i rover-a.ini -t "Rover A"
-set OMP_NUM_THREADS=4
-rtknavi_mkl.exe -i rover-b.ini -t "Rover B"
+rtknavi.exe -i rover-east.ini -t "East rover"
 ```
 
-### Receiver startup and shutdown scripts
+### GUI INI migration (RTKLIB 2.4.2)
 
-A serial receiver command file contains startup commands, then a line beginning with `@`, then shutdown commands; ordinary lines are sent as text, while `!UBX` and `!STQ` generate supported u-blox and SkyTraq binary commands and `!WAIT time` pauses for `time` milliseconds. Startup and shutdown transmission must each be enabled by the caller, so merely loading the file does not send both sets.
+The default Windows GUI INI location moves to the installation's `rtklib_2.4.2\bin` directory. Copy existing INI files from `C:\Windows` when upgrading, and use `rtkget.exe -i products.ini -t "GNSS products"` to give RTKGET its own settings and window title.
+
+### RTKLAUNCH startup options (RTKLIB 2.4.2)
+
+`-mkl` makes the launcher open the MKL builds of RTKNAVI and RTKPOST, and `-tray` starts the launcher in the Windows task tray.
+
+```bat
+rtklaunch.exe -mkl -tray
+```
+
+### Exporting RTKPOST defaults
+
+To export a fresh default configuration, close RTKPOST, move `rtkpost.ini` aside, restart the application, and use **Save** in the Options dialog.
+
+### RTKNAVI receiver initialization (RTKLIB 2.4.1)
+
+Use **Input Streams → Cmd** on a serial input and enable the startup or shutdown checkbox for each command block you want sent. The 2.4.1 command interpreter encodes `!UBX` and `!STQ` lines as binary receiver commands, as in this startup block for a one-second UBX measurement interval.
 
 ```text
 !UBX CFG-RATE 1000 1 1
-!WAIT 500
-@
 ```
 
-### RTKNAVI stream-role constraints
+### NVS binary receiver commands (RTKLIB 2.4.2)
 
-Rover and base inputs can use serial, TCP client/server, NTRIP client, or files; FTP and HTTP are correction-only inputs, and in 2.4.1 their usable correction format is SP3. RTKNAVI provides two solution outputs and three byte-preserving input logs; output transports are serial, TCP client/server, NTRIP server, or file, TCP servers admit multiple clients, a blank NTRIP-client port means `2101`, and a blank NTRIP-server port means `80`.
+RTKNAVI can encode `!NVS CFG-PVTRATE` and `!NVS CFG-RAWRATE` commands for the NV08C receiver. Use `!NVS CFG-SMOOTH` to configure range smoothing or `!NVS CFG-BINR` followed by space-separated hex bytes to send a BINR command.
 
-### Time-tagged replay and rotating files
+### General hex receiver commands
 
-File replay speed and start offset work only when the raw log has its companion time-tag file; enabling `Time-Tag` while logging creates `<log-path>.tag`. A periodically swapped output path must contain a replaceable time keyword, and `File Swap Margin` overlaps old and new files—`0` disables overlap—to avoid losing data at the boundary.
-
-### Scheduled precise-correction downloads
-
-An FTP/HTTP correction address is written as `<server>/<path>` and may contain GPST-derived path substitutions such as `%W` (GPS week), `%D` (day of week), and `%hb` (six-hour block). Download interval, schedule offset, retry interval, a separate time offset used for path expansion, credentials for FTP, and the local download directory are independently configurable; for example, interval `6H` and offset `2H` attempts downloads at 02:00, 08:00, 14:00, and 20:00 GPST.
-
-### NRTK feedback and navigation-source selection
-
-For a base/NRTK input, `inpstr2-nmeareq` selects no GGA, a configured latitude/longitude, or RTKNAVI's current single-point position, while `misc-nmeacycle` controls the transmission period. `misc-navmsgsel` can accept navigation messages from all streams or restrict them to rover, base, or correction input, which prevents an unwanted duplicate source from driving the solution.
+Upstream 2.4.2 p8 adds `!HEX` to send arbitrary bytes in an RTKLIB receiver command file.
 
 ```text
-inpstr2-nmeareq =latlon
-inpstr2-nmealat =60.1699
-inpstr2-nmealon =24.9384
-misc-nmeacycle  =5000
-misc-navmsgsel  =base
+!HEX 01 02 03
 ```
 
-### RTKNAVI monitor service
+### Demo5: Per-stream command files in `str2str`
 
-The monitor port is a TCP server used by RTKPLOT and external monitors; its documented default is `52001`, following port numbers are chosen for additional RTKNAVI instances, and `0` disables it. Multiple monitor clients are allowed, while the separate solution buffer/log size controls how much trajectory can later be saved or displayed.
+Use `-c` to send startup and shutdown commands to the input stream and `-c1` through `-c4` to select an output stream. In a command file, a line starting with `@` separates startup from shutdown commands, and `!WAIT 1000` inserts a one-second delay.
 
-## Post-processing and conversion applications
+## Raw recording, replay, and receiver connections
 
-### RTKPOST input discovery
+### Raw capture in RTKNAVI
 
-RTKPOST accepts gzip, Unix-compress, and Hatanaka-compressed observation files and expands wildcards to multiple files; the first observation input is the rover and the second is the base in relative modes. If navigation fields are blank, an `.obs` path is retried with `.*nav`, while a `.yyO` path is retried as `.yyN`, `.yyG`, `.yyH`, `.yyQ`, and `.yyP`; additional correction inputs may be SP3-c, RINEX CLK, IONEX, an RTKLIB SBAS log, or EMS 2.0.
+In **Input Streams** (**I**), select **Serial** for the rover, choose its port and receiver format, and use **Cmd** to load the receiver's initialization file from `data/` if needed. In **Log Streams** (**L**), set the rover log to **File**, choose its destination, and press **Start** to capture the raw stream. [Raw logging workflow](https://wiki.openstreetmap.org/wiki/RTKLIB#Collecting_traces)
 
-### Multi-session path expansion
+### Receiver UART settings affect USB throughput
 
-With both start and end times set, RTKPOST can split work into hour-sized sessions, but the output path must contain a session-dependent keyword to avoid overwriting every result. Batch paths recognize `%Y`, `%y`, `%m`, `%d`, `%n`, `%W`, `%D`, `%h`, `%H`, `%r`, and `%b`; `%r` and `%b` expand entries from rover and base lists, whose comment lines begin with `#`.
+In the Pi receiver setup, an enabled UART with a low baud rate can throttle raw logging over USB even when nothing is connected to that UART. Disable unused UARTs with `PORT` in the receiver configuration view and persist the change to flash with `CFG`.
 
-### RTKCONV batch overwrite boundary
+### Timestamped raw logging
 
-In multi-session conversion, RTKCONV does not ask before overwriting an existing output, so every generated path needs a distinguishing time keyword. It can create the selected output directory when absent, but only if that directory's parent already exists.
-
-## Command-line tools
-
-### RTKRCV process and console lifecycle
-
-`rtkrcv` uses stdin/stdout as its console by default; `-p` opens a Telnet console, `-m` opens a monitor stream, `-d` selects a terminal device, `-s` starts the server immediately, `-o` replaces `rtkrcv.conf`, `-r` selects status detail, and `-t` selects trace level. `set` and `load` changes take effect only after `restart`; `exit` logs out without stopping positioning, `shutdown` stops the server and process, and `USR2` also shuts the process down.
+`str2str -out` accepts a bare file path and expands RTKLIB keywords when opening it. This saves the raw receiver stream for PPK with the month, day, hour, and minute in the filename.
 
 ```sh
-rtkrcv -s -p 2105 -m 52001 -o rover.conf -r 2 -t 3
+str2str -in serial://ttyACM0 -out rover_%m%d_%h%M.ubx
 ```
 
-The console's `solution`, `status`, `satellite`, `observ`, `navidata`, and `stream` commands accept an optional display cycle and stop cyclic output with Ctrl-C; `!command` runs a non-interactive shell command. Command prefixes may be abbreviated as long as their leading characters distinguish them.
+### RTKNAVI log files for replay (RTKLIB 2.4.1)
 
-### RNX2RTKP input order and precedence
+Enable **Time-Tag** while recording a raw file in **Log Streams** and keep the resulting `<file>.tag` alongside the recording when setting the replay speed or start offset in **Input Streams**. To rotate a solution or log file with **Swap Intv**, include time keywords that generate a different path at each swap.
 
-The first observation file passed to `rnx2rtkp` is the rover, the second is the base for a relative solution, and at least one navigation file is required; SP3 input must end in `.sp3` or `.eph`, and application-expanded wildcards should be quoted against shell expansion. `-k` loads a configuration file, but explicit CLI switches override it; mode numbers are `0` single, `1` DGPS, `2` kinematic, `3` static, `4` moving-base, `5` fixed, `6` PPP-kinematic, and `7` PPP-static.
+### Time-tagged file replay and rotation
+
+For timed replay, use `path::T::+offset::xspeed`, with the offset and speed modifiers optional. Set the swap interval in the `str2str` path with `::S=swap`. The `-f sec` overlap margin defaults to 30 seconds.
 
 ```sh
-rnx2rtkp -k rover.conf -p 2 -c -ts 2026/7/12 08:00:00 \
-  -te 2026/7/12 10:00:00 -ti 1 -o rover.pos \
-  rover.obs base.obs '*.nav'
+str2str -in 'file://rover.ubx::T::+60::x2' -out tcpsvr://:22101
 ```
 
-`-b` requests backward processing, `-c` forward/backward combination, `-i` instantaneous AR, `-h` Fix-and-Hold, `-y` solution-status level, and `-x` trace level. Reference coordinates can be supplied as ECEF with `-r x y z` or latitude/longitude/height with `-l lat lon hgt`; otherwise the base defaults to an average single-point position.
+### Reading a configured Linux TTY as a file
 
-### STR2STR fan-out controls
-
-The 2.4.1 `str2str` is a resident byte-stream fan-out and accepts repeated `-out` endpoints; serial paths encode bitrate, byte size, parity, stop bits, and flow control, while TCP server/client and file paths use `tcpsvr://:port`, `tcpcli://address[:port]`, and `file://path`. `-s` and `-r` set timeout and reconnect milliseconds, `-d` controls status-display interval, `-f` sets file-swap overlap, `-c` supplies the receiver command file, `-n` and `-p` set the GGA cycle and fixed position, and `-x` supplies the HTTP/NTRIP proxy.
+`str2str` can open a TTY through `file:///dev/...` after the device has been set up with `stty`. This example exposes raw UBX on a TCP server. [TTY examples](https://wiki.openstreetmap.org/wiki/RTKLIB#str2str)
 
 ```sh
-str2str -in serial://ttyS0:115200:8:n:1:off \
-  -out file://base.rtcm3 -out tcpsvr://:22101 \
-  -d 5000 -s 10000 -r 10000 -f 30
+stty -F /dev/ttyACM1 clocal raw
+str2str -in 'file:///dev/ttyACM1#ubx' -out tcpsvr://:22101
 ```
 
-## GUI and receiver-command updates
+### Forwarding corrections and sharing the receiver port
 
-### GUI state migration and launcher
-
-Default GUI INI files move from `C:\Windows` to `<install-dir>\rtklib_2.4.2\bin`; copy the old files there when preserving 2.4.1 settings. The new `rtklaunch.exe` accepts `-mkl` to launch the MKL variants of RTKNAVI/RTKPOST and `-tray` to start as a task-tray icon; RTKGET joins the applications that accept `-i <file>.ini` and `-t <title>`.
-
-### NVS receiver command scripts
-
-Serial/TCP startup and shutdown scripts can now generate NVS NV08C commands with `!NVS CFG-PVTRATE`, `!NVS CFG-RAWRATE`, `!NVS CFG-SMOOTH`, or raw hexadecimal `!NVS CFG-BINR xx ...`. Loading a script still does not transmit a section unless the corresponding startup or shutdown checkbox is enabled.
-
-## Product downloads
-
-### RTKGET URL-list grammar
-
-The new RTKGET reads one whitespace-separated record per product: data-type ID, `ftp://` or `http://` URL, and default local directory; `#` starts a comment, and underscores in the ID form category separators. A blank URL-list setting uses `data\URL_LIST.txt` from the installation.
-
-```text
-PRODUCT_EPH ftp://host/products/%W/product%W%D_%h.sp3.Z C:\products\%W
-```
-
-Paths expand calendar fields `%Y`, `%y`, `%m`, `%d`, and `%M`; `%h` is hour `00`–`23`, `%H` is hour code `a`–`x`, `%n` is day of year, `%W`/`%D` are GPS week/day, and `%N` is a sequence number. `%s` lowercases a station name, `%S` uppercases it, `%r` inserts the station token, and `%{env}` inserts an environment variable; the same expansion applies to the default or overridden local directory.
-
-### RTKGET selection and diagnostics
-
-RTKGET expands its catalog over a GPST start/end/interval, station selections, and a `%N` sequence whose GUI field accepts ranges such as `1-99`; it can skip existing files and unpack downloaded archives. Enabling detailed error retention writes `<downloaded-file>.err`, retaining the remote directory listing writes `.listing` in the current directory, and Abort cannot cancel the transfer already in progress.
-
-## Demo5 stream and console extensions
-
-### Current caster and UDP endpoint grammar
-
-The Demo5 A.5 command reference spells local caster output as `ntripc://[user:passwd@][:port]/mountpoint[:srctbl]`; it also adds directional UDP endpoints, with `udpsvr://:port` input-only and `udpcli://address:port` output-only.
+Append `#1000` to a Demo5 `str2str` serial output path to expose the bytes read from that same receiver to a TCP client on port 1000. In this example the serial output carries RTCM to the receiver, `-b 1` relays bytes from the first output back to the caster for VRS feedback, and a local client can read the receiver's stream without opening the serial device. Enable GGA on the receiver port and use its configured baud rate.
 
 ```sh
-str2str -in serial://ttyUSB1:115200 -out 'ntripc://:12345/BASE'
-str2str -in udpsvr://:3000 -out udpcli://192.0.2.10:3001
+str2str -in 'ntrip://user:pass@caster.example:2101/VRS' -b 1 \
+  -out 'serial://ttyACM0:115200:8:n:1#1000'
 ```
 
-### `str2str` feedback and per-output controls
+## Relaying, converting, and serving streams
 
-`-b str_no` relays messages received from a selected output stream back to the common input, and `-c1` through `-c4` attach receiver-command files to individual outputs while `-c` remains the input command file. Generated RTCM metadata can be supplied with `-px x y z`, `-a antinfo`, `-i rcvinfo`, and `-o e n u`; the manual spells the background-detachment flag `--deamon`, with `-t`/`-fl` selecting trace level and file.
+### Standard streams and connection defaults in `str2str`
 
-### RTKRCV headless and diagnostic controls
+Omit `-in` to read stdin or `-out` to write stdout. The timeout (`-s`) and reconnect interval (`-r`) both default to 10000 ms, and the GGA request interval (`-n`) defaults to 0 ms, which disables periodic requests. Send SIGINT to stop a background relay.
 
-`rtkrcv -nc` starts the RTK server without a console, `-w` sets the remote-console password, `-sta` supplies the station name used for receiver DCB handling, and `--deamon` detaches. New console-visible operations include `ssr [cycle]`, `error`, `log [file|off]`, and `help path` for stream-path syntax.
+### RTCM message intervals in `str2str`
+
+Add `#format` to the input and to each output that needs conversion. RTCM 2 and raw receiver formats such as `ubx` are input formats. For RTCM 3 output, `-msg` takes comma-separated message IDs with optional intervals in seconds.
+
+```sh
+str2str -in 'serial://ttyUSB0:115200#ubx' -out 'tcpsvr://:22101#rtcm3'   -msg '1005(10),1077(1)' -p 48.5 2.2 120
+```
+
+### Station position and equipment metadata in `str2str`
+
+Use `-px x y z` for an ECEF station position in metres and `-o e n u` for east, north, and up antenna offsets in metres. The `-a antinfo` and `-i rcvinfo` arguments take comma-separated antenna and receiver metadata.
+
+### STR2STR 2.4.1 GGA and relay controls
+
+The 2.4.1 manual presents `str2str` as a byte relay and documents two arguments to `-p`, latitude and longitude in degrees. It also exposes `-x` for an HTTP/NTRIP proxy and `-d` for the status display interval, which defaults to 5000 ms.
+
+```sh
+str2str -in ntrip://caster.example:2101/VRS -out tcpsvr://:22101 -n 5000 -p 48.5 2.2
+```
+
+### STR2STR conversion arguments (RTKLIB 2.4.2)
+
+In 2.4.2, `-p` takes latitude, longitude, and height, so add the third value when migrating a 2.4.1 command. Use `-sta` for the station ID and `-opt` for receiver-dependent input options.
+
+```sh
+str2str -in 'serial://ttyUSB0:115200#ubx' -out 'tcpsvr://:22101#rtcm3' \
+  -msg '1005(10),1077(1)' -p 48.5 2.2 120 -sta 42 -opt '-EPHALL'
+```
+
+### Receiver-to-RTCM conversion in STRSVR
+
+For a serial base receiver that emits a proprietary raw format, set the STRSVR output to **NTRIP Server** and enter the caster settings. Under **Conversion Option**, select the receiver's binary format as the source and **RTCM 3** as the destination, then fill in **Message Types**, for example `1002(1),1019(1)` for GPS observations and ephemerides. [STRSVR base setup](https://wiki.openstreetmap.org/wiki/RTKLIB#Set_up_your_own_base_station_and_NTRIP_caster)
+
+### STRSVR conversion cadence (RTKLIB 2.4.2)
+
+In an output's **Conv** dialog, enable format conversion and set **Message Types** to entries such as `1005(10),1077`. The parenthesized interval is in seconds, and an omitted interval uses the input message cadence.
+
+### Preserving RTCM 1230 during relay
+
+In the benchmark-era build, RTCM 3 to RTCM 3 conversion drops message `1230` because the converter cannot generate it. Turn off **Conversion From** in the GUI or omit the format suffixes in `str2str` to relay existing `1230` messages byte for byte.
+
+```sh
+str2str -in serial://ttyUSB0:115200 -out tcpsvr://:22101
+```
+
+### Demo5: UDP forwarding with `str2str`
+
+Use `udpsvr://:port` on the input side and `udpcli://host:port` on the output side.
+
+```sh
+str2str -in udpsvr://:5000 -out udpcli://127.0.0.1:5001
+```
+
+### NTRIP upload and local caster paths
+
+For a `str2str` upload, use `ntrips://:password@caster:2101/MOUNT`, with an optional `:str` suffix after the mountpoint. In Demo5 RTKRCV, `help path` lists `ntripsvr` upload paths as `[passwd@]addr:port/mntpnt[:str]` and `ntripcas` local caster paths as `user:passwd@:[port]/mpoint[:srctbl]`.
+
+```sh
+str2str -out 'ntrips://:password@caster.example:2101/BASE' < base.rtcm3
+```
+
+### Demo5: Local NTRIP caster with `str2str`
+
+Use `ntripc://[user:pass@][:port]/mount[:srctbl]` as the output path to serve a local mountpoint. This example serves an input that already carries RTCM.
+
+```sh
+str2str -in serial://ttyACM0 -out 'ntripc://user:pass@:2101/BASE'
+```
+
+### Older Demo5 local caster scheme
+
+The 2022 Demo5 example uses `ntripc_s://` as the `str2str` output scheme. This feeds an existing serial RTCM stream to mountpoint `BASE` on port `12345`.
+
+```sh
+str2str -in serial://ttyUSB1:115200 -out ntripc_s://:12345/BASE
+```
+
+### NTRIP ports by stream role (RTKLIB 2.4.1)
+
+In the RTKNAVI dialogs, an empty port uses `2101` for an NTRIP Client input and `80` for an NTRIP Server output. An NTRIP Server output in 2.4.1 uploads to an external caster using the mountpoint, password, and optional source-table string.
+
+### Selecting RTCM-only USB output for an F9P relay
+
+For a direct `str2str` relay to RTK2go from an F9P's native USB port, open **View → Configuration View → PRT** in the receiver utility and set **Target** to **3-USB** and **Protocol out** to **5-RTCM3**. To isolate a caster problem, temporarily serve the same serial input to a rover over a local TCP output and check whether it obtains a fix.
+
+## RTKRCV inputs, runtime controls, and monitoring
+
+### RTKRCV rover and VRS streams
+
+Start from Demo5's `rtknavi_example.conf` and set stream types and paths separately. Select `inpstr2-nmeareq=single` to send RTKRCV's standalone rover position as GGA, and `ant2-postype=rtcm` to use the base coordinates delivered in RTCM. The solution output has its own format setting. A second solution output can also be enabled with `outstr2-format=nmea`.
+
+```ini
+inpstr1-type=serial
+inpstr1-path=ttyACM0
+inpstr1-format=ubx
+inpstr2-type=ntripcli
+inpstr2-path=user:pass@caster.example:2101/VRS
+inpstr2-format=rtcm3
+inpstr2-nmeareq=single
+ant2-postype=rtcm
+outstr1-type=file
+outstr1-path=rtkrcv_%m%d_%h%M.pos
+outstr1-format=llh
+logstr1-type=file
+logstr1-path=rover_%m%d_%h%M.ubx
+logstr2-type=file
+logstr2-path=base_%m%d_%h%M.rtcm3
+```
+
+### Single-point output during correction loss
+
+Set `out-outsingle=on` to continue emitting available standalone positions from RTKRCV when the correction stream is unavailable.
+
+### Additional RTKRCV correction input
+
+Use `inpstr3` for an additional correction feed and `logstr3` for its raw input log. Demo5 exposes receiver-specific decoder options per input as `inpstr1-rcvopt`, `inpstr2-rcvopt`, and `inpstr3-rcvopt`.
+
+```ini
+inpstr3-type=tcpcli
+inpstr3-path=127.0.0.1:2102
+inpstr3-format=rtcm3
+logstr3-type=file
+logstr3-path=corrections.rtcm3
+```
+
+### Fixed GGA position and send cycle (RTKLIB 2.4.1)
+
+On the second input, `inpstr2-nmeareq=latlon` sends a fixed GGA position, with negative degrees for south or west. Set the send period independently in milliseconds with `misc-nmeacycle`.
+
+```ini
+inpstr2-nmeareq=latlon
+inpstr2-nmealat=60.17
+inpstr2-nmealon=24.94
+misc-nmeacycle=5000
+```
+
+### Navigation message source (RTKLIB 2.4.1)
+
+Set `misc-navmsgsel` to `all`, `rover`, `base`, or `corr` to restrict the navigation messages used by real-time positioning to the chosen input, for example when only the rover supplies the ephemerides you want to use.
+
+```ini
+misc-navmsgsel=rover
+```
+
+### RTKRCV start and stop hooks
+
+Set `misc-startcmd` and `misc-stopcmd` in the RTKRCV configuration to run host commands when positioning starts and stops. Give scripts execute permission. [RTKRCV hook example](https://wiki.openstreetmap.org/wiki/RTKLIB#rtkrcv)
+
+```ini
+misc-startcmd=../rtkstart.sh
+misc-stopcmd=../rtkshut.sh
+```
+
+### RTKRCV option changes and persistence
+
+Use `option inpstr3` to list matching keys or `option` alone to list every option. `set key` prompts for a value when it is omitted, and changes made with `set` or `load` take effect after `restart`. Both `load` and `save` default to `rtkrcv.conf` when called without a filename.
+
+### Headless Demo5 RTKRCV
+
+Pass `-nc` to start the positioning server without a console. Use the spelling `--deamon` to detach.
 
 ```sh
 rtkrcv -nc -o rover.conf --deamon
 ```
 
-## Stream conversion preservation
+### RTKRCV console and monitor ports
 
-### RTCM message 1230 is not preserved by stream conversion
+Use `-p port` for a Telnet console and `-m port` for the monitor stream. Demo5 accepts `-w password` for the remote console, with `-w ''` disabling password authentication. In a Telnet session, `exit` logs out while positioning continues. The Debian manpage also documents SIGUSR2 for shutting down the process.
 
-Enabling RTKLIB's RTCM conversion path decodes and re-encodes the selected output rather than mixing generated messages with untouched input. The discussed converter can generate legacy 1004/1012 observations from an incoming MSM stream but cannot generate 1230, so even an input 1230 disappears from the converted output; use byte-for-byte relay when the existing 1230 must be retained.
+### RTKRCV terminal and abbreviated commands (RTKLIB 2.4.1)
 
-## RTKRCV and str2str configuration
-
-### RTKRCV stream-slot configuration
-
-An RTKRCV options file has three input slots: `inpstr1-*` is normally the rover, `inpstr2-*` the base, and `inpstr3-*` an additional correction source. Each has `type`, `path`, `format`, and receiver-specific `rcvopt` settings; the file also provides two solution outputs (`outstr1-*`/`outstr2-*`), three input logs (`logstr1-*` through `logstr3-*`), and one receiver command file per input (`cmdfile1` through `cmdfile3`).
-
-```text
-inpstr1-type   =serial
-inpstr1-path   =ttyACM0:115200:8:n:1:off
-inpstr1-format =ubx
-inpstr2-type   =ntripcli
-inpstr2-path   =user:passwd@caster.example:2101/MOUNT
-inpstr2-format =rtcm3
-```
-
-### Console option matching and persistence
-
-The interactive `option` command lists every processing option when called alone and pattern-matches names when given an argument. `set name` without a value prompts for one, while `load` and `save` use `rtkrcv.conf` when their filename is omitted; for a remote Telnet console, an empty `-w` value explicitly means no login password.
-
-```text
-rtkrcv> option inpstr
-rtkrcv> set inpstr1-path
-rtkrcv> save field.conf
-```
-
-### Time-tagged file replay and rotation
-
-A file input can use `file://path::T::+start::xspeed`: `::T` selects the time-tagged recording, `::+start` chooses its replay offset, and `::xspeed` sets the replay-speed factor. The file grammar also accepts `::S=swap` for swapping, while `str2str -f sec` sets the overlap margin at a swap boundary and defaults to 30 seconds.
+Use `rtkrcv -d dev` to attach the console to a terminal device. In the console `help path` shows stream path forms, commands may be abbreviated by their leading characters, and `!command` runs a noninteractive shell command.
 
 ```sh
-str2str -in 'file://capture.ubx::T::+60::x2' -out tcpsvr://:22101
+rtkrcv -d /dev/ttyS1 -o rover.conf
 ```
 
-### Scheduled FTP and HTTP inputs
+### RTKRCV live checks
 
-RTKRCV's stream-path grammar accepts scheduled correction downloads as `user:passwd@addr/path::T=poff,tint,off,rint` for FTP and `addr/path::T=poff,tint,off,rint` for HTTP. In `str2str`, `-l local_dir` selects the local directory for FTP/HTTP downloads.
+Run `rtkrcv -s -o rtkrcv_pi.conf`, then enter `status 1` at the RTKRCV prompt for one-second updates. Check for base coordinate messages such as RTCM 1005 or 1006 when the base input has bytes but the solver has no base position. Use Ctrl+C to return from the status display to the prompt, `stream`, `observ`, `navidata`, or `error` for diagnostics, and `shutdown` to exit. Start with `-t 3` to write a trace file.
 
-### `str2str` connection defaults
+### RTKRCV console logs and solution status
 
-The default stream timeout and reconnect interval are both 10000 ms (`-s` and `-r`). The NMEA request cycle (`-n`) defaults to `0`, so periodic rover-position requests must be enabled explicitly when the correction service needs them.
+Use `log field.log` to capture console output and `log off` to stop. The startup flag `-r 1` writes solution states to the solution-status file, and `-r 2` includes residuals. In Demo5, `ssr 1` displays SSR corrections at one-second intervals.
 
+### RTKNAVI monitor port (RTKLIB 2.4.1)
+
+The RTKNAVI **Monitor Port Number** defaults to TCP `52001`, with subsequent instances taking the following port numbers and `0` disabling it. **Plot** connects RTKPLOT automatically, and a remote RTKPLOT can use **File → Connection Settings**, select **TCP Client**, and point at that port.
+
+### RTKNAVI NMEA output intervals (RTKLIB 2.4.2)
+
+With an NMEA output stream, `out-nmeaintv1` sets the RMC/GGA interval and `out-nmeaintv2` sets the GSA/GSV interval, both in seconds.
+
+```ini
+out-nmeaintv1=1
+out-nmeaintv2=5
+```
+
+## Post-processing input selection and batch jobs
+
+### `rnx2rtkp` input order and file expansion
+
+Pass the rover as the first RINEX observation file and, in relative modes, the base as the second. Include at least one broadcast RINEX navigation file (NAV, GNAV, or HNAV) even when supplying precise ephemerides, and quote wildcard paths to have `rnx2rtkp` expand them.
+
+```sh
+rnx2rtkp -o rover.pos rover.obs base.obs 'nav/*.nav'
+```
+
+### Reusing RTKPOST options in `rnx2rtkp`
+
+Use **Options → Save** in RTKPOST to export a `.conf` file and load it with `rnx2rtkp -k`. Explicit command-line options override the file, so a batch job can reuse the configuration and run once per station with a separate observation input and output path for each.
+
+```sh
+rnx2rtkp -k ppk.conf -p 3 -o station.pos station.obs base.obs broadcast.nav
+```
+
+### `rnx2rtkp` processing mode and epoch selection
+
+`-p` selects `0` single, `1` DGPS, `2` kinematic (default), `3` static, `4` moving-base, `5` fixed, `6` PPP kinematic, or `7` PPP static. For relative processing `-f` selects `1` for L1, `2` for L1+L2 (default), or `3` for L1+L2+L5, while `-m` sets the elevation mask in degrees (default `15`).
+
+Use `-ts` and `-te` with separate `yyyy/mm/dd hh:mm:ss` arguments to bound the processing window, and `-ti` to select the interval in seconds.
+
+```sh
+rnx2rtkp -p 3 -f 1 -m 15 -ts 2026/12/01 12:00:00 -te 2026/12/01 12:30:00 \
+  -ti 5 -o static.pos rover.obs base.obs broadcast.nav
+```
+
+### `rnx2rtkp` filter direction and ambiguity options
+
+Use `-b` for backward processing or `-c` to combine the forward and backward solutions. Select instantaneous AR with `-i` or Fix-and-Hold with `-h`, and use `-v` for the validation ratio threshold (`3.0` by default, `0` disables AR).
+
+```sh
+rnx2rtkp -c -i -v 3.0 -o rover.pos rover.obs base.obs broadcast.nav
+```
+
+### Reference coordinates on the command line
+
+The `rnx2rtkp` default is to average the base's single-point positions. To supply known coordinates, use `-r x y z` for ECEF metres or `-l lat lon hgt` for latitude and longitude in degrees and ellipsoidal height in metres.
+
+```sh
+rnx2rtkp -l 40.0 -105.0 1600 -o rover.pos rover.obs base.obs broadcast.nav
+```
+
+### `rnx2rtkp` output format and status files
+
+The default solution goes to stdout in decimal latitude/longitude/height with GPS week and seconds of week. Use `-o` for a file, `-e` for ECEF XYZ, `-a` for baseline East/North/Up, `-n` for NMEA GGA, and `-g` for degrees/minutes/seconds in latitude/longitude output.
+
+Use `-t` for calendar timestamps, `-u` for UTC, `-d` for time decimals (default `3`), and `-s` for the field separator (default space). `-y 1` requests solution states and `-y 2` also requests residuals in the solution-status file.
+
+```sh
+rnx2rtkp -t -u -e -s , -y 2 -o rover.pos rover.obs base.obs broadcast.nav
+```
+
+### Precise orbit and clock inputs for PPP
+
+Select **Precise** under **Setting1 → Satellite Ephemeris / Clock** and supply the orbit and clock products for the observation interval. Pass SP3 orbits (`.sp3` or `.eph`) and RINEX clocks (`.clk`) as input paths to `rnx2rtkp` when using the exported PPP configuration.
+
+```sh
+rnx2rtkp -k ppp.conf -o station.pos station.obs broadcast.nav precise.sp3 precise.clk
+```
+
+### IONEX and ANTEX files in RTKPOST
+
+For single-frequency processing with an external TEC map, choose **IONEX TEC** for ionosphere correction in **Setting1**, then select the map in **Files**. Load the ANTEX calibration file in **Files** as well when applying antenna corrections and use the calibration identified in the RINEX clock header when specified.
+
+### RTKPOST navigation file discovery (RTKLIB 2.4.1)
+
+When the first two auxiliary input fields are blank, RTKPOST derives navigation paths from the observation filename. It looks for `.*nav` alongside `.obs` and substitutes year-matched `N`, `G`, `H`, `Q`, or `P` extensions for `.yyO`, such as `base0010.11N` for `base0010.11O`.
+
+### RTKPOST batch path expansion (RTKLIB 2.4.1)
+
+Enable **Time Start** and **Time End** for time keywords and set **Unit** in hours to split the run into sessions. Enter station IDs under **Misc → Rovers** and **Base Stations** to expand `%r` and `%b`, and use those IDs and a time keyword in the output path to keep session results distinct.
+
+```text
+%r_%b_%Y%m%d_%h.pos
+```
+
+### Geodetic height output (RTKLIB 2.4.1)
+
+In 2.4.1, `rnx2rtkp -z` requests geodetic height. For an external geoid in the shared configuration, select `out-height=geodetic`, set `out-geoid` to the matching grid format, and supply the grid path with `file-geoidfile`.
+
+```ini
+out-height=geodetic
+out-geoid=egm96
+file-geoidfile=WW15MGH.DAC
+```
+
+## Scheduled products and RTKGET downloads
+
+### Scheduled SP3 downloads (RTKLIB 2.4.1)
+
+In 2.4.1, FTP and HTTP are available only on the **Correction** input in RTKNAVI, with SP3 as the supported download format and **Files → FTP/HTTP Local Directory** as the destination. The interval and download offset schedule attempts in GPS time (6 h with a 2 h offset tries 02:00, 08:00, 14:00, and 20:00), while **Time Offset in Path** shifts just the time used for URL keywords such as `%W` (GPS week), `%D` (day of week), and `%hb` (six-hour slot).
+
+### Scheduled FTP and HTTP paths
+
+RTKRCV accepts an optional `::T=poff,tint,off,rint` schedule on FTP and HTTP paths. Use `user:passwd@addr/path` for FTP and `addr/path` for HTTP. The `str2str` option `-l local_dir` selects the local FTP/HTTP download directory.
+
+### RTKGET URL list format (RTKLIB 2.4.2)
+
+RTKGET defaults to `data/URL_LIST.txt`, whose space-separated rows give a data type ID, an FTP or HTTP URL template, and a default local directory. Underscores in an ID delimit categories, `#` starts a comment, and a checked **Local Directory** field overrides the directory from the list.
+
+```text
+OBS_DAILY http://archive.example/obs/%Y/%n/%s%n0.%yd C:\gnss\%s\%Y
+```
+
+### RTKGET template expansion (RTKLIB 2.4.2)
+
+RTKGET expands time tags from **Start**, **End**, and **Intv** in GPS time, including `%n` for three-digit day of year, `%H` for hour code `a`–`x`, and `%M` for minutes. In URL or local-directory templates, `%N` comes from **No.** and accepts ranges such as `1-99`, `%s` and `%S` substitute lower- and upper-case station names, `%r` preserves the listed spelling, and `%{env}` expands an environment variable.
+
+### RTKGET local checks and error logs (RTKLIB 2.4.2)
+
+Use **Test** to report which files already exist locally before downloading. To retain diagnostics, enable **Keep Error Info on Download Error** for `<local dir>\<file>.err` and **Keep Remote Directory Listing** for `.listing` in the working directory.

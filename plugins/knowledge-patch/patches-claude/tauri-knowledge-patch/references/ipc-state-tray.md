@@ -1,175 +1,287 @@
 # IPC, State, and Tray Icons
 
-Use this reference for command registration and arguments, raw IPC, channels, managed state, event routing, and tray handlers.
+## Commands and serialization
 
-## Contents
+### Borrowed arguments in async commands
 
-- [Command registration and arguments](#command-registration)
-- [Raw IPC and serialization](#raw-ipc-requests)
-- [Invoke headers](#invoke-headers-250)
-- [Events and channels](#events-versus-channels)
-- [Managed state](#managed-state)
-- [Tray icons](#tray-icons)
+*(ipc-state-and-tray)*
 
-## Command registration
-
-`invoke_handler()` is not cumulative. Each call replaces the previously registered handler, so place every application command in one `generate_handler!` invocation.
+Use a `Result<T, E>` return type when an async command takes a borrowed argument such as `&str` or `State<'_, T>`. This counter uses state registered with `.manage(tokio::sync::Mutex::new(0_u32))`.
 
 ```rust
-tauri::Builder::default()
-    .invoke_handler(tauri::generate_handler![open_file, save_file]);
-```
-
-Plugin commands belong on the plugin builder instead; see [plugin-mobile-development.md](plugin-mobile-development.md).
-
-## Async commands and borrowed inputs
-
-An asynchronous command with borrowed arguments must either switch to owned inputs such as `String` or return `Result`. Returning `Result` also permits injected borrowed `State<'_, T>`.
-
-```rust
-struct Data(String);
+use tauri::State;
+use tokio::sync::Mutex;
 
 #[tauri::command]
-async fn read(state: tauri::State<'_, Data>) -> Result<String, ()> {
-    Ok(state.0.clone())
+async fn increment(state: State<'_, Mutex<u32>>) -> Result<u32, ()> {
+    let mut counter = state.lock().await;
+    *counter += 1;
+    Ok(*counter)
 }
 ```
 
-## Rust WASM invoke bindings
+### Raw command requests
 
-Rust cannot express JavaScript's optional second `invoke` argument in one binding. Define separate one- and two-argument bindings, and map the argument-less Rust name to the same JavaScript function with `js_name`.
+*(ipc-state-and-tray)*
+
+Pass an `ArrayBuffer` or `Uint8Array` directly as the second argument to `invoke` to send a binary body. Inject `tauri::ipc::Request` to match `InvokeBody::Raw` on the Rust side and access any request headers through `request.headers()`.
+
+```rust
+use tauri::ipc::{InvokeBody, Request};
+
+#[tauri::command]
+fn count_bytes(request: Request<'_>) -> Result<usize, &'static str> {
+    match request.body() {
+        InvokeBody::Raw(bytes) => Ok(bytes.len()),
+        _ => Err("expected a binary body"),
+    }
+}
+```
+
+```js
+import { invoke } from '@tauri-apps/api/core';
+
+const byteCount = await invoke('count_bytes', new Uint8Array([1, 2, 3]));
+```
+
+### Custom IPC serialization and DPI values
+
+*(2.1.0)*
+
+When serializing an object passed to `invoke`, Tauri uses the return value of its `[SERIALIZE_TO_IPC_FN]()` method if present. The `dpi` module adds `Size` and `Position`, and its `PhysicalSize`, `LogicalSize`, `PhysicalPosition`, and `LogicalPosition` values can now go directly to commands that accept their Rust equivalents.
+
+```javascript
+import { invoke, SERIALIZE_TO_IPC_FN } from '@tauri-apps/api/core';
+
+const point = {
+  [SERIALIZE_TO_IPC_FN]() {
+    return { x: 10, y: 20 };
+  },
+};
+
+await invoke('move_to', { point });
+```
+
+### JavaScript invoke headers
+
+*(2.5.0)*
+
+`invoke` now sends headers supplied as a `Headers` instance in its third argument. Non-ASCII characters in `options.headers` cause the call to throw.
+
+```javascript
+import { invoke } from '@tauri-apps/api/core';
+
+await invoke('load_data', {}, {
+  headers: new Headers({ 'X-Request-Id': '123' }),
+});
+```
+
+### Invoke bindings for Rust WASM frontends
+
+*(ipc-state-and-tray)*
+
+With `app.withGlobalTauri` enabled, bind `window.__TAURI__.core.invoke` under two Rust names so calls can omit the JavaScript argument object or pass one explicitly.
 
 ```rust
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen]
 extern "C" {
-    #[wasm_bindgen(
-        js_namespace = ["window", "__TAURI__", "core"],
-        js_name = invoke
-    )]
-    async fn invoke_without_args(command: &str) -> JsValue;
+    #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "core"], js_name = invoke)]
+    async fn invoke_without_args(cmd: &str) -> JsValue;
 
     #[wasm_bindgen(js_namespace = ["window", "__TAURI__", "core"])]
-    async fn invoke(command: &str, args: JsValue) -> JsValue;
+    async fn invoke(cmd: &str, args: JsValue) -> JsValue;
 }
 ```
 
-## Raw IPC requests
+### Command metadata
 
-IPC accepts raw bytes and custom serialization in both directions; payloads are not forced through JSON. Pass an `ArrayBuffer` or `Uint8Array` as the JavaScript payload to produce `InvokeBody::Raw`. Inject `tauri::ipc::Request` into the command to inspect both the unprocessed body and request headers.
+*(2026-11-tauri-apps-tauri-release-notes)*
 
-```rust
-#[tauri::command]
-fn upload(request: tauri::ipc::Request) -> Result<usize, &'static str> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
-        return Err("expected raw body");
-    };
-    request
-        .headers()
-        .get("Authorization")
-        .ok_or("missing authorization")?;
-    Ok(bytes.len())
-}
-```
+Use `tauri::command_metadata!(greet)` for a `#[tauri::command]` named `greet`. The `tauri::ipc::CommandMetadata` exposes the command's name, documentation, deprecation information, and argument names.
 
-```javascript
-import { invoke } from "@tauri-apps/api/core";
+### Specta types for raw IPC
 
-await invoke("upload", new Uint8Array([1, 2, 3]), {
-  headers: { Authorization: "apikey" }
-});
-```
+*(2026-11-tauri-apps-tauri-release-notes)*
 
-For a local file that should be loaded directly by a webview without processing, `convertFileSrc` is generally faster than carrying the file through IPC.
-
-## Custom JavaScript serialization (`2.1.0`)
-
-An object passed to `invoke` can implement the function keyed by `SERIALIZE_TO_IPC_FN` from `@tauri-apps/api/core` to produce its IPC representation.
-
-`Size` and `Position` are available from the `dpi` module. `PhysicalSize`, `PhysicalPosition`, `LogicalSize`, and `LogicalPosition` use this serialization hook, allowing matching Rust types to deserialize without manual shape conversion.
-
-```javascript
-import { invoke } from "@tauri-apps/api/core";
-import { LogicalSize } from "@tauri-apps/api/dpi";
-
-await invoke("set_size", { size: new LogicalSize(800, 600) });
-```
-
-## Invoke headers (`2.5.0`)
-
-`invoke` honors `options.headers` when supplied as a JavaScript `Headers` object as well as a plain header mapping. A header containing non-ASCII characters causes `invoke` to throw instead of silently modifying the value.
-
-```javascript
-await invoke("command", {}, {
-  headers: new Headers({ "X-Trace": "123" })
-});
-```
-
-## Events versus channels
-
-Events are asynchronous JSON messages without replies or strong typing. A Rust event payload must implement both `Serialize` and `Clone`. Emit globally, target one webview, or route conditionally with `emit_filter`.
-
-```rust
-use tauri::{Emitter, EventTarget};
-
-app.emit_filter("open-file", path, |target| match target {
-    EventTarget::WebviewWindow { label } => {
-        label == "main" || label == "file-viewer"
-    }
-    _ => false,
-})?;
-```
-
-As of `2.3.0`, the `Emitter` trait's `emit_str*` family accepts an already JSON-serialized payload and avoids serializing it again.
-
-Use Rust `tauri::ipc::Channel` and the JavaScript `Channel` for ordered, higher-throughput streaming and raw/custom serialization. Cloning `Channel<TSend>` no longer requires `TSend: Clone` as of `2.4.0`; the channel handle clones independently of its payload type.
-
-Capabilities gate command invocations but do not provide fine-grained control over event or channel payload data. Do not use either transport as a substitute for application-level data authorization.
+Enable the `specta` Cargo feature to describe commands that accept `tauri::ipc::Request` or return `tauri::ipc::Response` in generated bindings. Both types export as references to named stand-ins, like `Channel`.
 
 ## Managed state
 
-Tauri supplies shared ownership for registered state. Register `Mutex<T>` rather than wrapping it in an `Arc` only for Tauri. Lookup is keyed by the exact registered type.
+### Managed-state removal is deprecated
 
-When a `State` lifetime cannot move into a thread, clone the inexpensive `AppHandle`, move that handle, and reacquire state through `Manager` in the thread.
+*(2.3.0)*
+
+`Manager::unmanage` is deprecated because removing a managed value can invalidate outstanding references. For state that must be cleared or replaced at runtime, keep a container such as `Mutex<Option<T>>` registered and update its contents under the lock.
+
+### Deprecated invoke message state access
+
+*(2026-09-tauri-apps-tauri-release-notes)*
+
+`InvokeMessage::state` and `InvokeMessage::state_ref` are deprecated. In a command, inject the managed value as a `tauri::State<'_, T>` argument.
+
+### Unregistered command state
+
+*(2.2.0)*
+
+Invoking a command that requests `State<T>` for an unregistered type now returns an invocation error to the caller.
+
+## Channels and queued responses
+
+### Cloning IPC channels
+
+*(2.4.0)*
+
+A `tauri::ipc::Channel<TSend>` can now be cloned independently of whether the payload type `TSend` implements `Clone`.
+
+### Webview ownership of queued IPC data
+
+*(2026-09-tauri-apps-tauri-release-notes)*
+
+Starting in 2.11.6 and 2.12.0, queued channel payloads and large invoke responses are readable only by the webview they belong to. Closing that webview purges its queued data.
+
+### JavaScript channel handler errors
+
+*(2026-10-tauri-apps-tauri-release-notes)*
+
+Starting in 2.12.3, a JavaScript `Channel` continues delivering messages if its `onmessage` handler throws. The exception is rethrown asynchronously and still surfaces as an uncaught error.
+
+## Event delivery and cleanup
+
+### Events with pre-serialized JSON
+
+*(2.3.0)*
+
+Use `Emitter::emit_str` when the event payload is already serialized. Tauri uses the JSON directly, so an object encoded in the text arrives as an object in the listener.
 
 ```rust
-use tauri::Manager;
+use tauri::Emitter;
 
-app.manage(std::sync::Mutex::new(Counter::default()));
-let handle = app.handle().clone();
-std::thread::spawn(move || {
-    let state = handle.state::<std::sync::Mutex<Counter>>();
-    state.lock().unwrap().value += 1;
-});
+app.emit_str("status-changed", String::from(r#"{"ready":true}"#))?;
 ```
 
-Do not remove managed state through deprecated `Manager::unmanage()`; that operation can cause use-after-free unsoundness.
+### Event delivery to multiple webview windows
 
-## Tray icons
+*(ipc-state-and-tray)*
 
-### Application-wide Rust handler (`2.2.0`)
+Use `Emitter::emit_filter` to select listeners by target kind and label. Match `EventTarget::WebviewWindow` when targeting listeners registered on webview windows.
 
-Register one application-level tray handler with `tauri::Builder::on_tray_icon_event()`.
+```rust
+use tauri::{AppHandle, Emitter, EventTarget};
 
-`TrayIconBuilder::show_menu_on_left_click()` replaces deprecated `menu_on_left_click()`. Windows supports both this builder setting and the runtime `TrayIcon::set_show_menu_on_left_click()` setter.
+fn publish_status(app: &AppHandle, status: &str) -> tauri::Result<()> {
+    app.emit_filter("job-status", status, |target| {
+        matches!(target, EventTarget::WebviewWindow { label }
+            if label == "main" || label == "status")
+    })
+}
+```
 
-### JavaScript construction
+### Listener cleanup on window and webview destruction
 
-JavaScript can construct the complete tray icon and menu. Each menu item receives its own `action` callback. The tray's `action` receives `Click`, `DoubleClick`, `Enter`, `Move`, and `Leave`; click events include button plus press/release state, and pointer events include the tray rectangle.
+*(2026-09-tauri-apps-tauri-release-notes)*
 
-```javascript
-import { invoke } from "@tauri-apps/api/core";
-import { Menu } from "@tauri-apps/api/menu";
-import { TrayIcon } from "@tauri-apps/api/tray";
+Destroying a window or webview removes Rust `listen` and `once` handlers registered on that target. Destroying a webview also removes its JavaScript event listeners from the backend.
+
+## Tray creation and interaction
+
+### JavaScript tray callbacks
+
+*(ipc-state-and-tray)*
+
+With the `tray-icon` Cargo feature enabled, create a tray icon with `TrayIcon.new` and use its `action` callback for pointer events. Attach a separate `action` to each menu item to receive its selected item ID.
+
+```js
+import { defaultWindowIcon } from '@tauri-apps/api/app';
+import { Menu } from '@tauri-apps/api/menu';
+import { TrayIcon } from '@tauri-apps/api/tray';
 
 const menu = await Menu.new({
-  items: [{ id: "quit", text: "Quit", action: () => invoke("quit") }]
+  items: [{ id: 'status', text: 'Status', action: (id) => console.log(id) }],
 });
 
 const tray = await TrayIcon.new({
+  icon: (await defaultWindowIcon()) ?? undefined,
   menu,
-  menuOnLeftClick: true,
-  action: event => console.log(event.type)
+  action: (event) => {
+    if (event.type === 'Click') console.log(event.button, event.buttonState);
+  },
 });
 ```
+
+### Application-wide tray icon events
+
+*(2.2.0)*
+
+Register `tauri::Builder::on_tray_icon_event` to handle events from any tray icon in the application.
+
+### Tray menus on left click
+
+*(2.2.0)*
+
+Use `TrayIconBuilder::show_menu_on_left_click(false)` to disable opening the tray menu on left click. It replaces the deprecated `TrayIconBuilder::menu_on_left_click`, and Windows now supports both the builder setting and the runtime setter `TrayIcon::set_show_menu_on_left_click`.
+
+### Right-click and manual tray menus
+
+*(2026-11-tauri-apps-tauri-release-notes)*
+
+`showMenuOnRightClick` defaults to `true`. Set it to `false` in `app.trayIcon` or `TrayIcon.new`, use `.show_menu_on_right_click(false)` on `TrayIconBuilder` before creation, or change it at runtime with `set_show_menu_on_right_click(false)` or JavaScript's `setShowMenuOnRightClick(false)`. Call `TrayIcon::show_menu` or `await tray.showMenu()` to open the menu at the cursor on demand.
+
+### Linux tray clicks and tooltips
+
+*(2026-11-tauri-apps-tauri-release-notes)*
+
+Enable the `linux-ksni` Cargo feature to use the StatusNotifierItem D-Bus backend on Linux. It provides `TrayIconEvent::Click` for left and middle clicks and enables tray tooltips.
+
+### Saving macOS tray positions
+
+*(2026-11-tauri-apps-tauri-release-notes)*
+
+Set `app.trayIcon.autosaveName`, `TrayIconBuilder::autosave_name`, or `autosaveName` in `TrayIcon.new` to give each macOS tray icon a stable key. The system restores the user's menu bar position by that key even if icons are created in a different order.
+
+## Menu actions and callbacks
+
+### Menu item and window callbacks
+
+*(2026-11-tauri-apps-tauri-release-notes)*
+
+Register a per-item callback with `handler` on `MenuItemBuilder`, `CheckMenuItemBuilder`, or `IconMenuItemBuilder`. Callbacks registered through `WindowBuilder::on_menu_event` or `WebviewWindowBuilder::on_menu_event` are removed when the window closes.
+
+### Predefined menu actions
+
+*(2026-11-tauri-apps-tauri-release-notes)*
+
+`PredefinedMenuItem` adds `section_header`, `paste_and_match_style`, `delete`, `zoom`, `actual_size`, `zoom_in`, `zoom_out`, `start_speaking`, `stop_speaking`, `start_dictation`, and `emoji_and_symbols`. In JavaScript, use the PascalCase equivalents in `PredefinedMenuItemOptions.item`. `Zoom` is the macOS name for the maximize action.
+
+### Linux editing menu actions
+
+*(2026-11-tauri-apps-tauri-release-notes)*
+
+The `linux-libxdo` Cargo feature is a no-op in 2.13, so you can remove it and the `libxdo-dev` build dependency. Linux dispatches predefined editing actions through GTK, using WebKitGTK editing commands when a webview has focus.
+
+## Tray and menu images
+
+### Template images for tray icons
+
+*(2026-11-tauri-apps-tauri-release-notes)*
+
+Use `iconIsTemplate` in `app.trayIcon` or `TrayIcon.new` in place of `iconAsTemplate`. Setting either name to `true` makes macOS render the icon as a template. Use `TrayIconBuilder::icon_templated` or `TrayIcon::set_icon_templated` (`setIconTemplated` in JavaScript) to update the image and template flag together, and `TrayIcon::icon_is_template` to read the flag. Migrate from the deprecated `icon_as_template`, `set_icon_as_template`, and `set_icon_with_as_template` methods and their JavaScript equivalents.
+
+### Template images for menu icons
+
+*(2026-11-tauri-apps-tauri-release-notes)*
+
+On macOS, use `IconMenuItem::set_icon_templated` or `Submenu::set_icon_templated` to let the system recolor a menu icon. Both types expose `icon_is_template` to read the state.
+
+### Platform-native tray and menu icons
+
+*(2026-11-tauri-apps-tauri-release-notes)*
+
+Use `TrayIconBuilder::native_icon` or `TrayIcon::set_native_icon` with a variant such as `NativeIcon::StatusAvailable`, or use `nativeIcon` in `TrayIcon.new` and `setNativeIcon` in JavaScript. Known variants map to freedesktop, AppKit, and stock Windows shell icons. `IconMenuItem::set_native_icon` and `Submenu::set_native_icon` now use the same platform mappings.
+
+### Menu and tray input errors
+
+*(2026-09-tauri-apps-tauri-release-notes)*
+
+Incorrect menu item kinds now return `tauri::Error::UnexpectedMenuKind`, and a `Predefined` item passed to `menu:new` must supply its `item` option or the call returns an error. Converting an image to a menu or tray icon returns `tauri::Error::InvalidIcon` if its RGBA buffer does not match the image dimensions.

@@ -1,93 +1,179 @@
 # SQL, Schema, and Optimizer
 
-Use this reference when generating DDL, validating SQL during an upgrade,
-parsing EXPLAIN output, or relying on optimizer and collation behavior.
+## Identifiers and schema operations
 
-## DDL and schema requirements
+### Stored-program label restriction
 
-### Treat UNIQUE NOT NULL as a primary-key equivalent
+Attribution: `9.2-9.3`.
 
-For both `CREATE` and `ALTER`, a `UNIQUE NOT NULL` key counts as a primary-key
-equivalent. It satisfies `sql_require_primary_key=ON` and prevents an extra
-generated invisible primary key when
-`sql_generate_invisible_primary_key=ON`.
+In 9.2, quote `BINLOG` with backticks or rename it if it is used as a stored-program label.
 
-```sql
-CREATE TABLE events (
-  event_id BIGINT NOT NULL UNIQUE,
-  payload JSON
-);
-```
+### SETS as an identifier
 
-### Expect INPLACE for empty-table column changes
+Attribution: `9.7.0`.
 
-For an empty InnoDB table, `ALTER TABLE ... ADD COLUMN` and `DROP COLUMN`
-select `INPLACE`, not `INSTANT`, by default. This avoids incrementing the row
-version. Request an algorithm explicitly only when the migration requires it.
+`SETS` can now be used as an unquoted identifier, for example `CREATE TABLE sets (id INT);`.
 
-## Upgrade-sensitive SQL syntax
+### SQL keyword classifications
 
-### Quote BINLOG labels
+Attribution: `9.7.2`.
 
-`BINLOG` can no longer be an unquoted label in a stored program. Quote or
-rename such labels before upgrading.
-
-### Update keyword handling
-
-In 9.7.2, `CUBE`, `EXTERNAL`, `QUALIFY`, and `TABLESAMPLE` are reserved
-keywords; quote or rename existing identifier uses. `MANUAL` and `PARALLEL`
-are recognized as non-reserved keywords.
-
-### Validate binary-protocol temporal values
-
-Invalid temporal values received through the binary protocol are rejected even
-in non-strict SQL mode instead of being silently adjusted. Validate or sanitize
-bound values in clients that previously relied on adjustment.
-
-## Expressions and query behavior
-
-### Apply the revised IFNULL collation rules
-
-The `NONE` collation derivation is weaker than every other derivation, so the
-other operand controls comparison collation in expressions such as
-`IFNULL(...) LIKE ...` rather than raising
-`ER_CANT_AGGREGATE_2COLLATIONS`. Collation aggregation considers only
-collations tied at the highest strength, and the former `IGNORABLE` derivation
-is named `NULL`.
-
-### Use expanded quantified-subquery transformations
-
-With `subquery_to_derived` enabled, derived-table transformations cover `>`,
-`>=`, `<`, and `<=` with either `ANY` or `ALL`, in addition to `=ANY` and
-`<>ALL`. They can apply in both `SELECT` and `WHERE`.
-
-### Use GROUPING without ROLLUP
-
-`GROUPING()` is permitted in queries that do not use `ROLLUP`.
-
-### Preserve spatial reference data in GeoJSON
-
-Implicit geometry-to-JSON conversion adds a `crs` attribute so spatial
-reference information survives in JSON Duality Views. `ST_AsGeoJSON()` options
-2 and 4 always include a CRS URN.
-
-## Optimizer and EXPLAIN
-
-### Opt into the Hypergraph Optimizer
-
-The Hypergraph Optimizer is available in Community Edition. It can be selected
-at session, global, persisted, startup, or per-statement scope.
+`CUBE`, `EXTERNAL`, `QUALIFY`, and `TABLESAMPLE` are reserved keywords, so quote them when using them as identifiers. `MANUAL` and `PARALLEL` are nonreserved keywords.
 
 ```sql
-SET optimizer_switch='hypergraph_optimizer=on';
+CREATE TABLE `qualify` (id INT);
 ```
 
-### Expect the new default EXPLAIN formats
+### Primary key equivalents for table DDL
 
-`explain_format` defaults to `TREE`, and `explain_json_format_version` defaults
-to version `2`.
+Attribution: `9.7.0`.
 
-With `explain_json_format_version=2`, JSON output identifies schema `2.0`,
-keeps only query attributes at the top level, and adds `lookup_references` for
-index lookups. Version 1 output is unchanged. Update parsers before changing
-the server default or preserve version 1 explicitly during migration.
+A `UNIQUE` key whose columns are all `NOT NULL` counts as a primary key equivalent for `CREATE TABLE` and `ALTER TABLE`. It satisfies `sql_require_primary_key=ON` at creation and suppresses generated invisible primary keys when `sql_generate_invisible_primary_key=ON`.
+
+```sql
+CREATE TABLE inventory (sku BIGINT NOT NULL UNIQUE) ENGINE=InnoDB;
+```
+
+### Dropping a database with a missing directory
+
+Attribution: `9.7.0`.
+
+`DROP DATABASE` can now remove a database even when its directory is missing from the filesystem.
+
+### Partition exchange validation
+
+Attribution: `2026-10-mysql-release-notes`.
+
+`ALTER TABLE ... EXCHANGE PARTITION` enforces destination `CHECK` constraints in both directions and rejects mismatched generated-column expressions. `WITHOUT VALIDATION` skips partition-bound checks only.
+
+## Expression types, collations, and input validation
+
+### Collation resolution for `IFNULL()`
+
+Attribution: `9.4-9.6`.
+
+In 9.4, collation derivation `NONE` has the weakest coercibility, so in `LIKE` the other operand supplies the comparison collation when `IFNULL()` produces `NONE`. Collation aggregation considers only the collations tied at the strongest derivation.
+
+### YEAR preservation in NULLIF
+
+Attribution: `9.7.2`.
+
+`NULLIF()` now preserves the `YEAR` type of its first argument when that argument is a `YEAR` expression. Aggregates over the result can consequently return `DECIMAL` where they previously returned `DOUBLE`.
+
+### Collation of temporal function results
+
+Attribution: `9.7.2`.
+
+Temporal results from `GREATEST()`, `LEAST()`, and `COALESCE()` now report binary collation through both `COLLATION()` and the client protocol.
+
+### Temporal input validation
+
+Attribution: `9.4-9.6`.
+
+In 9.5, invalid temporal values sent over the binary protocol raise an error even in non-strict SQL modes. In 9.6, negative years in datetime input consistently raise errors.
+
+### DATE assignment to integer columns
+
+Attribution: `9.7.0`.
+
+Assigning a single `DATE` value or column to a `BIGINT` stores its numeric date, such as `20260421` for `DATE '2026-04-21'`.
+
+### GeoJSON coordinate reference systems
+
+Attribution: `9.4-9.6`.
+
+In 9.5, implicit geometry-to-JSON conversions include a `crs` member with the CRS URN. `ST_AsGeoJSON()` with option `2` or `4` always emits a CRS URN.
+
+## Window and grouping expressions
+
+### Window expression outer references
+
+Attribution: `9.2-9.3`.
+
+In 9.2, window `PARTITION BY` and `ORDER BY` expressions reject references to outer query blocks.
+
+### Window RANGE restrictions
+
+Attribution: `9.4-9.6`.
+
+9.4 rejects nondeterministic `ORDER BY` expressions such as `RAND()` in `RANGE` window frames. It also errors if computing a frame bound for `RANGE BETWEEN CURRENT ROW AND n FOLLOWING` would underflow an unsigned value.
+
+### GROUPING without ROLLUP
+
+Attribution: `9.4-9.6`.
+
+9.6 allows `GROUPING()` in queries without `ROLLUP`, for example `SELECT dept, GROUPING(dept) FROM employees GROUP BY dept;`.
+
+## Optimizer controls and evaluation
+
+### Quantified subquery rewrites
+
+Attribution: `9.2-9.3`.
+
+In 9.3, `SET SESSION optimizer_switch = 'subquery_to_derived=on';` allows rewriting quantified subqueries in both `SELECT` and `WHERE`. In addition to `= ANY` and `<> ALL`, it covers `<`, `<=`, `>`, and `>=` with either quantifier.
+
+### Hypergraph Optimizer in Community Edition
+
+Attribution: `9.7.0`.
+
+Community Edition can now enable the Hypergraph Optimizer through `optimizer_switch`. In addition to the session setting below, use `SET GLOBAL`, `SET PERSIST`, the startup option `--optimizer-switch='hypergraph_optimizer=on'`, or the statement hint `/*+ SET_VAR(optimizer_switch='hypergraph_optimizer=on') */`.
+
+```sql
+SET SESSION optimizer_switch = 'hypergraph_optimizer=on';
+```
+
+### Hypergraph ORDER BY evaluation
+
+Attribution: `9.7.2`.
+
+The Hypergraph Optimizer now evaluates affected `ORDER BY` expressions that call side-effecting stored functions or nondeterministic functions such as `RAND()` once per row before sorting. The change applies to queries optimized for the primary engine, except top-level `UPDATE` and `DELETE`.
+
+### Exact optimizer flag values
+
+Attribution: `2026-10-mysql-release-notes`.
+
+Use complete flag values, as in `SET SESSION optimizer_trace = 'enabled=on';`. Abbreviations such as `o` or `of` now raise `ER_WRONG_VALUE_FOR_VAR` for `optimizer_trace` and `optimizer_switch`, leaving the previous setting in effect.
+
+### Resource group hints in prepared statements
+
+Attribution: `2026-10-mysql-release-notes`.
+
+On Linux, a `RESOURCE_GROUP` hint in a prepared statement applies on each `EXECUTE` and is scoped to that execution.
+
+## Plans and optimizer traces
+
+### EXPLAIN defaults
+
+Attribution: `9.4-9.6`.
+
+In 9.5, `EXPLAIN` defaults to `TREE` and `EXPLAIN FORMAT=JSON` defaults to version 2. Consumers of the older formats can request `EXPLAIN FORMAT=TRADITIONAL` or set `SET SESSION explain_json_format_version = 1;` before requesting JSON.
+
+### JSON EXPLAIN v2 structure
+
+Attribution: `9.2-9.3`.
+
+After `SET SESSION explain_json_format_version = 2;`, 9.2 `EXPLAIN FORMAT=JSON` reports schema version `2.0` and puts only query attributes at the root. Index lookups expose `lookup_references`, the counterpart to v1's `ref`.
+
+### Partitions in iterator-based EXPLAIN
+
+Attribution: `2026-10-mysql-release-notes`.
+
+For supported InnoDB and NDB base-table accesses, TREE and supported `EXPLAIN ANALYZE` plans show partition names in operation text, and JSON v2 exposes a `partitions` array. The list is the plan-time candidate read set after explicit `PARTITION(...)` restrictions and optimizer pruning.
+
+### Transformed queries in TREE EXPLAIN
+
+Attribution: `2026-10-mysql-release-notes`.
+
+Run `SHOW WARNINGS;` after `EXPLAIN FORMAT=TREE` to see the rewritten query in Note 1003, including for `INSERT` and `REPLACE` with `VALUES`.
+
+### Access path fields in JSON EXPLAIN
+
+Attribution: `2026-10-mysql-release-notes`.
+
+JSON v2 reports `access_type` for `WEEDOUT` access paths. JSON EXPLAIN also collects `used_key_parts` from child scans of index-merge, row-ID intersection, and row-ID union paths.
+
+### Index ordering decisions in optimizer trace
+
+Attribution: `2026-10-mysql-release-notes`.
+
+The `test_if_cheaper_ordering` object shows how the optimizer evaluated candidate indexes for `ORDER BY` and `GROUP BY`, including per-index values such as `is_covering`, `select_limit`, `index_scan_cost`, `rows`, `chosen`, and the rejection cause.

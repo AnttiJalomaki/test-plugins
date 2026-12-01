@@ -1,136 +1,88 @@
 # Service Worker Static Routing
 
-Use this reference when registering routes with `InstallEvent.addRoutes()`,
-choosing a route source, validating a condition tree, or deciding whether a
-route-registration failure should fail service worker installation.
+## Feature detection and rule construction
 
-## Why static routes matter
+### Feature detection for static routes
 
-The static routing API lets a browser select a network or cache source before
-starting the service worker. Predictable requests can therefore bypass an
-otherwise unnecessary worker startup cycle.
+`InstallEvent.addRoutes()` has limited browser support. Check for the method in the install listener and use the worker’s `fetch` listener for any required request handling on browsers without static routing. [Availability](https://developer.mozilla.org/en-US/docs/Web/API/InstallEvent/addRoutes)
 
-The API has limited browser availability and is not Baseline. Treat it as a
-capability that needs a compatible deployment path rather than an assumption
-that all clients support.
+### Rule arrays and URL pattern inputs
 
-## Condition model
-
-The condition rules in `service-workers-crd-2026-06` are strict.
-
-### Leaf composition
-
-Recognized leaf members are:
-
-- `urlPattern`
-- `requestMethod`
-- `requestMode`
-- `requestDestination`
-- `runningStatus`
-
-When multiple leaf members are present, they are ANDed. `runningStatus`
-accepts `"running"` or `"not-running"`.
-
-`urlPattern` is resolved against the service worker script URL. It cannot
-contain regular-expression groups. `requestMethod` must be a valid,
-non-forbidden HTTP method.
-
-### Boolean composition
-
-A boolean condition object uses `or` or `not` as its sole member. Do not mix a
-boolean member with leaf members or another boolean member in the same
-condition object. A condition object with no recognized member is invalid.
+Pass one rule object or a single array of rules to `addRoutes()`. A rule’s `urlPattern` also accepts a `URLPattern` constructor input object or an existing instance with `hasRegExpGroups === false`. [Parameters](https://developer.mozilla.org/en-US/docs/Web/API/InstallEvent/addRoutes#parameters)
 
 ```js
-{
-  condition: {
-    or: [
-      { urlPattern: "/assets/*", requestMethod: "GET" },
-      { runningStatus: "not-running" }
-    ]
-  },
-  source: "network"
-}
-```
+self.addEventListener("install", (event) => {
+  if (typeof event.addRoutes !== "function") return;
 
-## Route sources
-
-A route may use:
-
-- `"network"`
-- `"cache"`
-- `"fetch-event"`
-- a single named cache, expressed as `{ cacheName }`
-- `"race-network-and-fetch-handler"`
-
-The `"fetch-event"` and `"race-network-and-fetch-handler"` sources are backed
-by the service worker's fetch handler. The worker must have a `fetch`
-listener, or `addRoutes()` rejects with `TypeError`.
-
-The race source applies to `GET` requests. It races an OK network response
-against the fetch-handler result. When the handler produces a valid response,
-the network request is aborted.
-
-```js
-self.addEventListener("fetch", event => {
-  event.respondWith(
-    caches.match(event.request).then(response => response ?? fetch(event.request))
-  );
-});
-
-self.addEventListener("install", event => {
-  event.addRoutes([
+  event.waitUntil(event.addRoutes([
     {
-      condition: { urlPattern: "/static/*" },
-      source: { cacheName: "static-v3" }
+      condition: { urlPattern: { pathname: "/assets/*", baseURL: self.location.origin } },
+      source: "network",
     },
     {
-      condition: { urlPattern: "/api/*", requestMethod: "GET" },
-      source: "race-network-and-fetch-handler"
-    }
-  ]);
+      condition: { urlPattern: new URLPattern("/fonts/*", self.location.origin) },
+      source: "network",
+    },
+  ]));
 });
 ```
 
-## Named-cache fallback
+### Boolean route conditions
 
-When `{ cacheName: "pictures" }` names a cache that does not exist, the
-browser falls back to the network. A missing named cache does not, by itself,
-cause the request to fail.
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
 
-## Ordering and accumulated limits
-
-Each call to `addRoutes()` appends to the worker's existing rule list. The
-first matching rule supplies the source, so register specific rules before any
-broader rule that could match the same request.
-
-Limits apply to the accumulated list:
-
-- the condition-count budget is 1024; and
-- the condition nesting-depth limit is 10.
-
-An invalid or over-limit addition rejects atomically. It does not partially
-append the submitted rule set.
-
-## Installation lifetime and failure
-
-`addRoutes()` keeps the install event alive with an internal lifetime promise,
-but that internal promise is always fulfilled. Consequently, route
-registration rejection does not automatically make installation fail.
-
-When routes are required for a valid installation, explicitly pass the
-promise returned by `addRoutes()` to `waitUntil()`:
+The fields `urlPattern`, `requestMethod`, `requestMode`, `requestDestination`, and `runningStatus` combine with AND, and `runningStatus` accepts `"running"` or `"not-running"`. Use `or` (an array of conditions) or `not` (one condition) as the sole recognized member at its level, and give every condition object at least one recognized member.
 
 ```js
 self.addEventListener("install", event => {
-  const added = event.addRoutes({
-    condition: { urlPattern: "/offline/*" },
-    source: { cacheName: "offline-v1" }
-  });
-  event.waitUntil(added);
+  event.waitUntil(event.addRoutes({
+    condition: {
+      or: [
+        { urlPattern: "/assets/*", requestMethod: "GET" },
+        { urlPattern: "/updates/*", runningStatus: "not-running" },
+      ],
+    },
+    source: "network",
+  }));
 });
 ```
 
-This connects route-registration rejection to the install event's success or
-failure instead of relying only on the always-fulfilled internal lifetime
-promise.
+### URL pattern and method validation
+
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
+
+Relative `urlPattern` values use the service worker script URL as their base, and patterns with custom regular-expression groups fail validation. `requestMethod` must be a valid, non-forbidden HTTP method and is normalized before matching.
+
+## Source selection and request races
+
+### Cache sources and network fallback
+
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
+
+Use `source: { cacheName: "images-v1" }` to query a specific Cache Storage cache with default matching options. The draft's unnamed `"cache"` source checks the first cache in storage order, and a missing cache or cache miss sends the request to the network, bypassing the fetch handler and later routes.
+
+### GET races and fetch listeners
+
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
+
+Register a `fetch` listener during the worker script's initial evaluation to use `"fetch-event"` or `"race-network-and-fetch-handler"` as a source, since `addRoutes()` rejects these sources with `TypeError` without one. Set `requestMethod: "GET"` on race routes because the race runs only for GET, only a 2xx network response can win outright on the network branch, and `event.preloadResponse` resolves to `undefined` on that route.
+
+### Reusing the network request in a static route race
+
+> **Prerelease (`20260804`):** This guidance may change before stable release.
+
+Forward the original request with `fetch(event.request)` to let the browser reuse the in-flight network response. If the handler leaves the request unhandled, the browser can use the already-started network response, including a non-2xx response.
+
+## Rule ordering and install failures
+
+### Route order and condition limits
+
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
+
+Calls to `addRoutes()` append rules, and the first matching rule supplies the source. The draft's quota check rejects registration with `TypeError` at the 1,024th condition object across all rules or past 10 levels of nesting, counting the root and nested condition objects.
+
+### Install lifetime and registration failures
+
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
+
+`addRoutes()` rejects with `TypeError` for conditions that fail router validation, and its automatic install lifetime extension fulfills even when the registration promise rejects. Use `event.waitUntil(event.addRoutes(rule))` if a route registration failure should fail the install.

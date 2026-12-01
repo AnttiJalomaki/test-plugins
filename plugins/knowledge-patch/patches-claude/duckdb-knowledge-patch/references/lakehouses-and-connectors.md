@@ -1,109 +1,88 @@
 # Lakehouses and connectors
 
-Use this reference for DuckLake, Delta, Iceberg, ODBC, and Teradata integration.
-The lakehouse and connector details are drawn from batches `1.2-1.4` and
-`1.5.0`.
+## Iceberg catalogs and table maintenance
 
-## DuckLake changes
+### Writing to Iceberg catalogs (1.2-1.4)
 
-DuckLake moves to specification 0.4, adding:
-
-- macros;
-- sorted tables;
-- deletion inlining; and
-- partial delete files.
-
-Validate the catalog and client combination before assuming that an older
-DuckLake consumer understands these capabilities.
-
-DuckLake supports DuckDB `VARIANT` values in 1.5.0.
-
-## Delta behavior
-
-Delta integration adds improved Unity Catalog writes, idempotent writes, and
-table checkpoints. Use the idempotent-write path when retry behavior can repeat
-a logical operation, and configure checkpointing according to the table's
-operational needs.
-
-Delta supports DuckDB `VARIANT` values in 1.5.0.
-
-## Iceberg table creation and catalog headers
-
-Iceberg `CREATE TABLE` accepts table properties in `WITH`. `format-version` and
-`location` are promoted to dedicated fields rather than being left as generic
-properties:
+The `iceberg` extension supports creating and populating tables with `CREATE TABLE AS SELECT` in an attached Iceberg REST catalog. For database-wide copies between Iceberg and DuckDB or DuckLake, precreate the destination schemas when copying into Iceberg.
 
 ```sql
-CREATE TABLE test_create_table (a INTEGER)
-WITH (
-    'format-version' = '2',
-    'location' = 's3://path/to/data',
-    'property1' = 'value1'
-);
+CREATE SCHEMA lake.main;
+COPY FROM DATABASE local_db TO lake;
 ```
 
-Iceberg catalog attachments accept `EXTRA_HTTP_HEADERS`. This enables catalogs
-that require additional request headers, including BigLake access. Keep header
-values in an appropriate credential source rather than committed SQL.
+### Iceberg table properties (1.5.0)
 
-Iceberg support for DuckDB `VARIANT` begins in 1.5.1. DuckDB 1.5.0 can use the
-other Iceberg features in this reference but must not assume `VARIANT` support.
-
-## Database-wide Iceberg copies
-
-Copying an entire Iceberg database into DuckDB or DuckLake works directly:
+In an attached Iceberg catalog, use `CREATE TABLE ... WITH (...)` to specify table properties. The catalog handles `format-version` and `location` as dedicated creation fields.
 
 ```sql
-COPY FROM DATABASE iceberg_datalake TO duckdb_db;
+CREATE TABLE example (a INTEGER)
+WITH ('format-version' = '2', 'location' = 's3://bucket/example', 'property1' = 'value1');
 ```
 
-The reverse direction has a setup requirement: create the destination schemas
-before copying from DuckDB into Iceberg:
+### Iceberg catalog headers (1.5.0)
 
-```sql
-CREATE SCHEMA iceberg_datalake.main;
-COPY FROM DATABASE duckdb_db TO iceberg_datalake;
-```
+Supply `EXTRA_HTTP_HEADERS` when attaching an Iceberg catalog that requires additional HTTP headers, such as BigLake.
 
-Preserve this directionality in generated migration procedures. A successful
-Iceberg-to-DuckDB copy does not prove that the reverse operation auto-creates
-schemas.
+### Iceberg REST catalog attachment (2026-10-duckdb-release-notes)
 
-## ODBC scanner
+Iceberg REST catalog `ATTACH` options can derive table locations from the namespace or load metadata from the file identified by the catalog's `metadata-location`. They also control the URL prefix and namespace separator. [Iceberg attach options](https://duckdb.org/docs/2.0/core_extensions/iceberg/iceberg_options.html#attach-options)
 
-The shipped `odbc_scanner` extension queries remote ODBC endpoints through a
-connection object:
+### Iceberg rewrite result columns (2026-11-duckdb-release-notes)
+
+`iceberg_rewrite_data_files` now uses Spark's column names in its result. Update callers that refer to the previous names.
+
+## DuckLake tables and macros
+
+### DuckLake specification v0.4 (1.5.0)
+
+DuckLake moves to specification v0.4, which adds support for macros and sorted tables.
+
+## Delta tables
+
+### Delta table creation and time travel (2026-10-duckdb-release-notes)
+
+The `delta` extension supports `CREATE TABLE` for Delta tables, including partitioning and table properties, and supports time travel. [Delta extension](https://duckdb.org/docs/2.0/core_extensions/delta.html)
+
+## Glue catalogs
+
+### Glue Data Catalog attachment (2026-11-duckdb-release-notes)
+
+The experimental `glue` extension attaches a Glue Data Catalog as a DuckDB database. It can read and write Hive tables backed by Parquet, CSV, JSON, or Avro files on S3. [Glue extension](https://duckdb.org/docs/2.0/core_extensions/glue.html)
+
+## PostgreSQL and ODBC
+
+### PostgreSQL query pushdown (2026-11-duckdb-release-notes)
+
+Queries that touch only one attached PostgreSQL database now run entirely in PostgreSQL. To disable this behavior, run `SET pg_enable_remote_pushdown = false;` before attaching the database.
+
+### `pg_duckdb` binaries (2026-11-duckdb-release-notes)
+
+`pg_duckdb` now publishes binaries for every supported PostgreSQL version. [pg_duckdb releases](https://github.com/duckdb/pg_duckdb/releases)
+
+### Querying ODBC data sources (1.5.0)
+
+Use `odbc_connect` to open a connection through an installed ODBC driver and pass its handle to `odbc_query` to run SQL on the remote database.
 
 ```sql
 LOAD odbc_scanner;
-
-SET VARIABLE conn = odbc_connect(
-  'Driver={Oracle Driver};DBQ=//127.0.0.1:1521/XE;UID=scott;PWD=tiger;'
-);
-
-SELECT *
-FROM odbc_query(
-  getvariable('conn'),
-  'SELECT SYSTIMESTAMP FROM dual;'
-);
+SET VARIABLE conn = odbc_connect('Driver={Oracle Driver};DBQ=//127.0.0.1:1521/XE;UID=scott;PWD=tiger;');
+FROM odbc_query(getvariable('conn'), 'SELECT SYSTIMESTAMP FROM dual;');
 ```
 
-Keep real credentials outside checked-in SQL. Confirm that the operating system
-has the required ODBC driver and that its driver name matches the connection
-string.
+## Azure exports
 
-## Teradata connector
+### Writing to Azure storage (1.5.0)
 
-DuckDB 1.4 adds a connector for querying Teradata systems. Treat it as a
-connector-specific integration: confirm extension availability and the target
-authentication and network requirements before generating a query workflow.
+Use `COPY` with `az://` for Azure Blob Storage or `abfss://` for Azure Data Lake Storage Gen2.
 
-## Integration checklist
+```sql
+COPY my_table TO 'az://my_container/path/output.parquet';
+COPY my_table TO 'abfss://my_container/path/output.csv';
+```
 
-1. Identify the catalog or connector and its exact extension version.
-2. Confirm whether the operation reads, writes, or copies a whole database.
-3. For Iceberg destinations, create schemas before a database-wide copy.
-4. Keep ODBC connection strings and extra HTTP header values out of source.
-5. Do not use Iceberg `VARIANT` with DuckDB 1.5.0; require 1.5.1 or later.
-6. Test idempotent Delta writes under the actual retry mechanism.
-7. Confirm that all DuckLake consumers understand specification 0.4 features.
+## Vortex platform availability
+
+### Vortex on Windows (2026-11-duckdb-release-notes)
+
+The `vortex` extension is now available on Windows.

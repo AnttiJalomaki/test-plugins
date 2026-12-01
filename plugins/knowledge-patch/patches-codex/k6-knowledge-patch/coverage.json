@@ -2,9 +2,9 @@
   "patch": "k6-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T07:55:28Z",
+  "built_at": "2026-12-01T01:19:36Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.0.0": {
@@ -72,15 +72,25 @@
       "codex": "gaps",
       "build": "included"
     },
-    "1.0.0-rc1": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "retired"
+    "release-notes": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
-    "1.0.0-rc2": {
+    "2026-09-grafana-k6-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
-      "build": "retired"
+      "build": "included"
+    },
+    "2026-10-grafana-k6-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-grafana-k6-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
   "retire_candidates": []

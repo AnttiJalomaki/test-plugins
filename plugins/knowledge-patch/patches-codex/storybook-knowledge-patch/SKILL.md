@@ -1,232 +1,215 @@
 ---
 name: storybook-knowledge-patch
 description: Storybook
-version: "10.5.0"
+version: "10.6.9"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Storybook Knowledge Patch
+# Storybook knowledge patch
 
-## When to load this skill
-
-Load this skill when upgrading, configuring, testing, or authoring stories in a
-modern Storybook project. It is especially useful when work touches:
-
-- the ESM-only runtime and its Node.js requirements;
-- Angular, Next.js, Svelte, React Native, or TanStack Router integrations;
-- the Test widget, Vitest, module mocks, story-bound tests, or React Server
-  Component tests;
-- React CSF factories, tags, MDX, Docs, Controls, or docgen;
-- Vite builder options, manager customization, linting, or experimental
-  automation.
-
-Treat the project's manifest, lockfile, configuration, and observed behavior as
-authoritative. Check installed Storybook packages before applying an API or
-migration note from this skill.
+Load this skill when configuring Storybook, authoring stories and docs,
+working with framework integrations, or running component tests and CLI automation.
+Use the quick references below for common changes and the topic files for details.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Frameworks and migrations](references/frameworks-and-migrations.md) | ESM runtime, Angular, Next.js, Svelte, React Native, and TanStack Router |
-| [Testing and automation](references/testing-and-automation.md) | Test widget, Codegen, globals, Vitest, mocks, story tests, RSC tests, and visual review |
-| [Story authoring and docs](references/story-authoring-and-docs.md) | CSF factories, tags, MDX, Docs APIs, React docgen, and metadata |
-| [Configuration and manager](references/configuration-and-manager.md) | Vite config loading, CLI behavior, browser controls, manager assets, viewport warnings, and lint/setup integration |
+| [Configuration and manager](references/configuration-and-manager.md) | ESM, Vite configuration and build stats, initialization, tag filters, favicon, viewport, Measure and Outline, security patches, embedding |
+| [Frameworks and migrations](references/frameworks-and-migrations.md) | Angular, Svelte, SvelteKit, React Native, Preact, Next.js mocks, TanStack routing and preview typing |
+| [Story authoring and docs](references/story-authoring-and-docs.md) | UI authoring and validation, React CSF Factories Preview, composed Controls, Docs modules, standalone MDX IDs, accessible actions, experimental docgen |
+| [Testing and automation](references/testing-and-automation.md) | Test widget, automocking, experimental story and RSC tests, Vitest, Pseudo States, Oxlint, experimental Review and MCP CLI, browser launch, MCP validation and schema |
 
 ## Breaking changes and deprecations
 
-### Storybook 10 is ESM-only
+### ESM-only distribution
 
-Storybook 10 packages are published only as ESM. Use a Node.js release that
-supports ESM through `require()`:
+Storybook 10 publishes only ES modules and requires Node support for loading
+them with `require()`. The release notes list Node 20.16+, 22.19+, or 24+.
 
-- Node.js 20.16 or newer within the 20.x line;
-- Node.js 22.19 or newer within the 22.x line;
-- Node.js 24 or newer.
+### Legacy viewport default
 
-If startup fails before project configuration is evaluated, verify the Node.js
-runtime first. Do not rewrite installed Storybook packages to CommonJS.
+Storybook warns on the legacy `viewport.defaultViewport` parameter.
+Set the initial viewport in the preview's `initialGlobals`, for example
+`initialGlobals: { viewport: { value: 'mobile1', isRotated: false } }`.
 
-### Removed and discouraged APIs
+### ExternalDocs
 
-- `ExternalDocs` is deprecated. Avoid new uses and account for it in Docs
-  migrations.
-- The legacy `defaultViewport` parameter emits a warning. A working preview
-  that uses it still needs migration.
-- TanStack Router integration no longer supplies an Outlet mock. Route stories
-  must not depend on an implicit Storybook-provided Outlet.
+`ExternalDocs` is deprecated.
 
-### Angular dependency expectations
+## Security and development boundaries
 
-`@storybook/angular-vite` does not require
-`@angular/platform-browser-dynamic` solely for Storybook. Do not add that
-package unless the application itself needs it. The framework's TypeScript
-peer range accepts TypeScript 6.
+Storybook 10.6.2 contains fixes for `GHSA-f2ph-cmg5-wxc8` and `GHSA-px85-f4q5-jh77`.
 
-## Framework quick reference
+### Dev server embedding and preview messages
 
-### Angular on Vite
+Storybook 8.6.19 and 9.1.21 restrict dev server iframe embedding to localhost
+origins. The preview accepts `postMessage` traffic only from known manager origins.
+Storybook 10.6.6 restores support for embedding the dev server in StackBlitz.
 
-`@storybook/angular-vite` is a preview framework for Vite-powered Angular
-development, Docs, and testing:
+### Authoring, MCP, and browser permissions
 
-```js
-export default {
-  framework: '@storybook/angular-vite',
-};
-```
+Storybook 8.6.19 and 9.1.21 limit component searches and story save paths to the
+project root. Story creation validates the component export name, and saving
+validates the story name and arg keys as identifiers.
 
-After an Angular-to-Vite migration, verify that it preserved `zone.js`,
-installed `@analogjs/vite-plugin-angular`, and configured addon Vitest. Angular
-22 is also supported by the separate Webpack framework; Angular 22 does not by
-itself require Vite.
+Storybook 8.6.19 and 9.1.21 validate MCP request origins and add a host validation
+warning. These versions disable file writes and command execution from the
+browser in the Vitest addon.
 
-### Next.js on Vite
+## Stories and component tests
 
-Use the Vite-powered framework when the project needs Next.js navigation,
-route, image, and font mocks with Storybook Test and Vitest:
+### UI authoring and Test widget
 
-```ts
-export default {
-  framework: '@storybook/nextjs-vite',
-};
-```
+Storybook 9 can create and edit stories from the UI. With the Test Codegen addon,
+record interactions, add assertions, and save the generated test from Storybook.
 
-The `next/link` mock understands `as`, calls `onClick` before preventing the
-default browser action, and includes compatibility with `useLinkStatus`.
+Run selected test types across all stories from the Test widget, then filter the
+sidebar to stories with warnings or errors. Watch mode reruns affected tests
+when you save a file.
 
-### Other framework integrations
+### React CSF Factories Preview
 
-- Svelte CSF supports Svelte 5 runes and snippets, async components, and
-  SvelteKit mocking for `app/state`.
-- React Native and React Native Web Storybooks can run side by side, sharing
-  stories between devices or simulators and web-based Docs and Test addons.
-- `@storybook/tanstack-react` exports `TanStackPreview` for CSF Next typing and
-  `Hydrate` for hydration integration.
-- TanStack route options accept either `id` or `path`; route groups are
-  normalized, route cloning preserves explicit IDs, and component overrides
-  are honored.
-- Compatibility includes Next.js 16 and Vitest 4 without dropping older
-  supported versions.
-
-## Testing quick reference
-
-### Test widget and generated tests
-
-The Test widget can run interaction and `axe-core` accessibility tests across
-all stories, show results in the sidebar, and watch files to rerun relevant
-tests. It coordinates visual tests and line, function, and branch coverage.
-
-Storybook's UI can create and edit stories. The Test Codegen addon records
-interactions and assertions and saves the generated test from within the UI.
-
-### Pin test conditions with globals
-
-A story or component can pin theme, viewport, locale, background, or other
-globals while those values remain selectable elsewhere:
-
-```ts
-export const Dark = {
-  ...Default,
-  globals: { theme: 'dark' },
-};
-```
-
-For an addon Vitest project, use `initialGlobals` to give that project a fixed
-theme, viewport, locale, or other global state.
-
-### Mock modules across builders
-
-Use `sb.mock` for module automocking with either Vite or Webpack. The mock is
-available during development and in static production builds.
-
-### Attach focused tests to factory stories
-
-CSF factory stories can experimentally attach named tests with `.test()`. The
-callback receives the same testing context as `play`:
-
-```ts
-Disabled.test('should be disabled', async ({ canvas, userEvent }) => {
-  const button = await canvas.findByRole('button');
-  await userEvent.click(button);
-  await expect(button).toBeDisabled();
-});
-```
-
-This supports test-only stories that are excluded from the sidebar. React
-Server Components can also be component-tested experimentally by running their
-server side in the browser; the same work supports direct Vitest RSC tests.
-
-## Authoring and Docs quick reference
-
-### React CSF factories
-
-React CSF factories are at Preview status. A typed preview can create component
-metadata and stories without separate `Meta` and `StoryObj` declarations:
+CSF Factories are in Preview for React in Storybook 10. A factory-based preview
+infers the types for metadata and stories, and existing CSF files can stay in
+their current format.
 
 ```ts
 import preview from '../.storybook/preview';
 import Button from './Button';
 
 const meta = preview.meta({ component: Button });
-export const Primary = meta.story({
-  args: { label: 'Button', primary: true },
+export const Primary = meta.story({ args: { label: 'Button', primary: true } });
+```
+
+### Experimental tests attached to stories
+
+CSF factory stories can attach named tests through `.test()`. The callback
+receives the story's play context, and tag filters can hide test entries from
+the sidebar.
+
+```ts
+Primary.test('renders a button', async ({ canvas }) => {
+  await canvas.findByRole('button');
 });
 ```
 
-Older CSF formats remain supported, so adoption can be incremental.
+Tags that mark a CSF factory story to be skipped also apply to its `.test()` children.
 
-### Tags and story filtering
+### Automocking and Vitest globals
 
-Tag filters can exclude matching stories, and `main.ts` can set the initial
-filter state:
+Storybook 10's `sb.mock` works with Vite and Webpack. Mocks are available both in
+development and in static production builds.
+
+Pass `initialGlobals` to `storybookTest()` to pin globals for a Vitest project.
+For a Storybook with a `theme` global,
+`storybookTest({ initialGlobals: { theme: 'dark' } })` lets that project run under
+the dark theme.
+
+Starting in Storybook 10.6.1, the Vitest addon supports running browser tests
+with Vitest 5.
+
+### Experimental React Server Component tests
+
+Storybook 10 offers experimental component testing for React Server Components
+through its early access program. RSC component testing is also available
+directly in Vitest.
+
+## Framework setup
+
+### Angular on Vite (Preview)
+
+Set `framework: '@storybook/angular-vite'` in `.storybook/main.ts` to use Vite for
+Angular stories, docs, and component tests. The Angular-to-Vite automigration
+installs `@analogjs/vite-plugin-angular`, preserves `zone.js`, and configures the
+Vitest addon when applicable.
+
+In 10.5.1, `@storybook/angular-vite` adds TypeScript 6 peer support and drops its
+peer dependency on `@angular/platform-browser-dynamic`.
+Starting in Storybook 10.6.2, `@storybook/angular-vite` requires
+`@analogjs/vite-plugin-angular` 2.7.3 or later.
+
+### Svelte snippets
+
+Svelte CSF supports Svelte 5 runes and snippets. Use a `template` snippet to render
+a story with its supplied args.
+
+```svelte
+<Story name="Default" args={{ exampleProp: true }}>
+  {#snippet template(args)}
+    <MyComponent {...args} />
+  {/snippet}
+</Story>
+```
+
+Storybook 10 supports Svelte async components and can mock SvelteKit's `$app/state` module.
+
+### Shared React Native and web stories
+
+Storybook 9 lets React Native and React Native Web run side by side in one mobile
+project. Use the same stories on devices or simulators and with the web Docs
+and Test addons.
+
+## Configuration and manager shortcuts
+
+### Vite configuration loader
+
+Set `configLoader` in the Vite builder options to select how Vite loads its
+configuration. In a Vite framework's options, use
+`builder: { configLoader: 'runner' }` to select the runner loader.
+
+### Default tag exclusion
+
+The sidebar can exclude stories by tag. Set the initial filter state in
+`.storybook/main.ts` to hide stories tagged `experimental` by default.
 
 ```ts
 export default {
-  tags: {
-    experimental: { defaultFilterSelection: 'exclude' },
-  },
+  tags: { experimental: { defaultFilterSelection: 'exclude' } },
 };
 ```
 
-CSF Next supports tag types. A `skip` tag propagates to generated `.test`
-children, so inherited skipping can explain missing generated tests.
+### Measure and Outline
 
-### MDX, Docs, and component metadata
+Measure and Outline honor their `disable` parameters. To turn off both for a
+story, use `parameters: { measure: { disable: true }, outline: { disable: true } }`.
 
-Addon Docs resolves CSF4 modules even without a default export. Standalone MDX
-can give `Meta` an explicit `id`:
+## Docs and component metadata
 
-```mdx
-<Meta id="guides-introduction" title="Guides/Introduction" />
-```
+Docs blocks can resolve CSF factory modules that use only named exports.
+Controls load for stories from composed Storybook refs, including when a user
+opens a composed story through a direct link.
 
-`ActionItem` accepts `ariaLabel`. For shared React metadata across MCP, Docs,
-Controls, ArgTypes, and `react-component-meta`, enable the experimental
-worker-backed docgen service:
+Set `id` on a standalone page's `<Meta>` block to choose an explicit ID, for
+example `<Meta title="Guides/Setup" id="setup-guide" />`.
+Set `ariaLabel` on a Docs `ActionItem` to give the action an accessible name,
+for example `ariaLabel: 'Open component source'`.
 
-```js
-export default {
-  features: { experimentalDocgenServer: true },
-};
-```
+### Experimental React docgen service
 
-## Configuration and experimental tooling
+Set `features.experimentalDocgenServer` to `true` in `.storybook/main.ts` to share
+React component metadata across MCP, Docs, and Controls. In this mode, arg types
+inferred from initial args yield to docgen and explicit `argTypes`.
 
-- The Vite builder accepts `configLoader` through its builder options.
-- `features.experimentalReview` enables AI-curated visual changesets and search
-  results. It is unset by default, allowing CLI integrations to opt in.
-- The core-bundled experimental `storybook ai` command exposes MCP passthrough
-  when `STORYBOOK_FEATURE_AI_CLI` is enabled. It accepts `-p` as shorthand for
-  `--port` and discovers instances by working directory or config directory.
-- Agent-driven development does not automatically open a browser. `BROWSER`
-  and `BROWSER_ARGS` are honored when browser launch is requested.
-- A favicon injected through `manager-head` overrides the manager default.
-- The Storybook ESLint plugin exposes metadata for oxlint-based rule setups.
-- Follow AI setup guidance with `msw-storybook-addon` v3.
+## Review and CLI automation
 
-Use the linked references for task-oriented details and migration caveats
-before changing framework, test, authoring, or manager configuration.
+### Experimental Agentic Review
+
+Enable AI-curated visual changesets and story search results with
+`features.experimentalReview: true` in `.storybook/main.ts`.
+The flag is unset by default so the CLI plugins can enable it.
+
+### Experimental MCP CLI
+
+Enable the `STORYBOOK_FEATURE_AI_CLI` environment flag to use `storybook ai` as an
+MCP passthrough. Instance discovery considers the working directory and Storybook
+config directory. Use `--port` or `-p` to select an instance by port.
+
+### Browser launch and agent-run upgrades
+
+The CLI honors `BROWSER` and `BROWSER_ARGS` when opening a browser. Under an agent,
+`storybook dev` skips automatic browser launch and `storybook upgrade` installs
+the MCP integration.

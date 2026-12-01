@@ -8,203 +8,224 @@ metadata:
 ---
 
 
-# Sentry JavaScript SDK
+# Sentry JavaScript SDK Knowledge Patch
 
-Use this skill when upgrading or configuring Sentry JavaScript SDK packages,
-framework integrations, tracing, logs, source maps, or serverless runtimes.
-Check the application's installed SDK and framework versions before applying
-version-dependent guidance.
+Use this skill when migrating SDK APIs, configuring framework instrumentation,
+changing telemetry collection, or troubleshooting tracing and build integration.
+Load the topic reference for the relevant runtime, framework, or telemetry type.
+Reference entries retain the version and product scope of the guidance.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Migrations and runtime compatibility](references/migrations-and-runtime.md) | Runtime floors, removed APIs, package changes, sessions, browser behavior |
-| [Tracing and performance](references/tracing-and-performance.md) | Sampling, span hooks, OpenTelemetry, stream mode, trace attributes |
-| [Telemetry data](references/telemetry-data.md) | Logs, shared attributes, console capture, feedback, PII, stack variables |
-| [Framework integrations](references/framework-integrations.md) | Prisma, NestJS, routers, Vue, modern server frameworks |
-| [Build and serverless](references/build-and-serverless.md) | Source maps, bundler plugins, Lambda, Cloudflare, Cloud Run, flushing |
+| [Migrations and runtime](references/migrations-and-runtime.md) | Runtime floors, package changes, client lifecycle, public APIs, scopes, OpenTelemetry dependencies and loading |
+| [Build and serverless](references/build-and-serverless.md) | Source maps, bundler plugins, release injection, Cloudflare Vite, managed tunnels, Lambda and serverless flushing |
+| [Framework integrations](references/framework-integrations.md) | Elysia, Hono, Nitro, TanStack Start, Next.js, Nuxt, Vue, SvelteKit, Solid, React Router, Remix, Astro, Gatsby, NestJS, Fastify, Effect, Cloudflare |
+| [Telemetry data](references/telemetry-data.md) | Request data, privacy, error processing, sessions, feedback, Replay, structured logs, shared attributes, metrics, cron monitors |
+| [Tracing and performance](references/tracing-and-performance.md) | Sampling, propagation, span streaming, origin migrations, browser performance, HTTP spans, database and queue spans, AI and MCP instrumentation |
 
-## Migration priorities
+## Breaking changes and deprecations
 
-### Meet the runtime and framework floors
+### Core imports and context shapes
 
-Current SDK packages may emit ES2020. Use Node.js 18.0.0 or newer, except
-Astro, Nuxt, and SvelteKit packages require Node.js 18.19.1 because they are
-ESM-only. Deno 2.0 and TypeScript 5.0.4 are the other minimums. Transpile the
-SDK when supporting browsers older than Chrome/Edge 80, Safari 14, iOS Safari
-14.4, Firefox 74, Opera 67, or Samsung Internet 13.
+- Use `Client` for client types and migrate `BaseClient` imports and subclasses.
+- Move retained `@sentry/utils` and `@sentry/types` imports to `@sentry/core`.
+- Replace `hasTracingEnabled()` with `hasSpansEnabled()`, the core `logger`
+  export with `debug`, and the `Logger` type with `SentryDebugLogger`.
+- Pass only the reason and data category to `recordDroppedEvent`, for example
+  `client.recordDroppedEvent('before_send', 'error')`.
+- In `tracesSampler`, read `normalizedRequest`, `parentSampleRate`, `name`, and
+  `attributes`; `transactionContext` was removed.
+- In `profilesSampler`, replace `request` with `normalizedRequest` and use
+  top-level fields such as `name` instead of `transactionContext.name`.
+- Propagation contexts no longer carry `spanId`. Read an active span ID with
+  `Sentry.getActiveSpan()?.spanContext().spanId`.
+- Include `sampleRand` in `scope.setPropagationContext(...)`; use the optional
+  `propagationSpanId` to associate the execution with a specific span ID.
+- APIs typed with `Scope` require a `Scope` instance. `startSpan` clones a
+  supplied scope; set persistent tags directly on the supplied scope.
 
-Do not upgrade until incompatible framework versions have moved past Remix
-1.x, TanStack Router 1.63.0, SvelteKit 1.x, Ember 3.x, and Prisma 5.x.
+### OpenTelemetry and runtime compatibility
 
-### Replace removed initialization options
+If an application cannot move to OpenTelemetry v2, stay on SDK v9 or use
+`@sentry/node-core`, whose OpenTelemetry peer dependency ranges are wider.
+From 10.77.1, use OpenTelemetry SDK v2 and `@opentelemetry/api` below 1.10.0
+with SDK v10; upgrade to SDK v11 for OpenTelemetry SDK v3 and API 1.10.0.
 
-Use `tracesSampleRate` instead of `enableTracing`. Replace
-`samplingContext.request` with `normalizedRequest`; sampling-context fields
-formerly under `transactionContext`, including `name`, are top-level.
+Pass instrumentation instances in `openTelemetryInstrumentations` instead of
+calling `addOpenTelemetryInstrumentation`. Only root spans pass through the
+OpenTelemetry sampling pipeline. With a custom OpenTelemetry setup, the Node
+SDK's HTTP instrumentation skips span creation by default.
 
-Replace `autoSessionTracking` by configuring the owning integration:
+### Error handling and session migration
 
-- Browser sessions: include or remove `browserSessionIntegration`.
-- Incoming server requests: use
-  `httpIntegration({ trackIncomingRequestsAsSessions: false })` to disable.
-- Node.js process sessions: use the default `processSessionIntegration`.
+`requestDataIntegration` no longer populates the event user. Set the user
+explicitly when events need request identity. Replace request-data helpers
+with `httpRequestToRequestData` and assign its result to `event.request`.
 
-Move `_experiments.enableLogs` and `_experiments.beforeSendLog` to top-level
-`enableLogs` and `beforeSendLog`. Remove Replay's
-`_experiments.autoFlushOnFeedback`; feedback flushes Replay automatically.
+`captureConsoleIntegration` marks exceptions `handled: true` by default.
+With `attachStackTrace: true`, configure
+`Sentry.captureConsoleIntegration({ handled: false })` to report captured
+console messages as unhandled.
 
-### Replace removed core APIs and packages
+Replace `autoSessionTracking` with integration settings. Remove
+`browserSessionIntegration()` from browser defaults to disable session tracking;
+in Node.js, use `httpIntegration({ trackIncomingRequestsAsSessions: false })`.
+Session tracking reads the isolation scope and ignores local-only sessions.
 
-Import remaining utility and type exports from `@sentry/core`:
-`@sentry/utils` is gone and `@sentry/types` is deprecated. The metrics API,
-Hub APIs, `debugIntegration`, and `sessionTimingIntegration` are gone. Use send
-hooks for debugging and set event context explicitly for session timing.
+### Span processing and performance migrations
 
-Custom clients must now use `Client` directly: v9 first required extending
-`BaseClient`, and v10 removed `BaseClient`. Use `debug` and
-`SentryDebugLogger` instead of `logger` and the `Logger` type.
+`beforeSendSpan` receives root and child spans and must return a span.
+For streamed spans, wrap it in `Sentry.withStreamedSpan()`; an unwrapped hook
+forces transaction mode. `StreamedSpanJSON` uses `name`, raw `attributes`,
+`end_timestamp`, and `attributes["sentry.op"]` instead of `description`,
+processed `data`, `timestamp`, and `op`. Its `status` is `"ok"` or `"error"`.
 
-Use `captureFeedback({ message })` instead of
-`captureUserFeedback({ comments })`. See the migration reference for the full
-set of removed helpers and type changes.
+Move `beforeSendTransaction` drop rules to `ignoreSpans` for stream mode.
+Rules match initial names and attributes. A service-span match drops its
+descendants; a child-span match reparents its children to the nearest retained
+ancestor. Use `debug: true` during development to find initial span names.
 
-## Tracing quick reference
+The browser SDK stopped collecting FID. Move FID-dependent `beforeSend` logic,
+alerts, and dashboards to INP; missing FID values can trigger alerts after an
+upgrade. Update origin-based filters using the tracing reference's exact
+origin mappings, including the HTTP, database, queue, AI, and web-vital changes.
 
-### Configure sampling at the trace boundary
+### Logging, Replay, and framework API removals
 
-Node.js no longer calls `tracesSampler` for every span. The callback receives
-`parentSampleRate` and `inheritOrSampleWith` for parent-aware decisions. An
-explicitly `undefined` `tracesSampleRate` behaves as absent, allowing a
-downstream service to decide.
+Move `enableLogs` and `beforeSendLog` out of `_experiments` into top-level
+initialization options. Feedback submission flushes Replay by default;
+remove `_experiments.autoFlushOnFeedback`, including explicit `false` settings.
 
-```js
-Sentry.init({
-  tracesSampler: ({ name, normalizedRequest, inheritOrSampleWith }) =>
-    name === "/health-check" ? 0 : inheritOrSampleWith(0.5),
-});
-```
+Import `nestIntegration` from `@sentry/nestjs`; remove the retired NestJS
+handlers, decorators, services, interceptors, and filters listed in the
+framework reference. Remove Remix's `autoInstrumentRemix` option and Vue's
+`logErrors` option. Vue forwards errors to a configured error handler and
+otherwise rethrows them.
 
-Use `strictTraceContinuation: true` when the application should apply stricter
-trace-continuation rules.
+From 11.18.0, replace Effect's `effectLayer` with `layer`,
+`SentryEffectTracer` with `layerTracer`, `SentryEffectLogger` with `layerLogger`,
+`SentryEffectMetricsLayer` with `layerMetrics`, and
+`SentryEffectExternalSpanLayer` with `layerExternalSpan`. Provide tracing and
+logging layers directly in Effect v3 or v4; the logging layer preserves
+existing loggers, including console output.
 
-### Treat `beforeSendSpan` as mutation-only
+### Build integration changes
 
-`beforeSendSpan` receives root and child spans and cannot drop one by returning
-`null`. Control recording with integration configuration, or use
-`ignoreSpans` where supported.
+From 11.8.0, standalone bundler plugins follow the SDK version and require
+Node.js 20.19.0 or later. The webpack plugin requires webpack 5.1 or later;
+the plugins support self-hosted server versions 26.4.2 or later.
 
-Outside Node.js, `startSpan({ scope })` clones the supplied scope. Mutations to
-the current scope stay within the callback; also mutate the original scope for
-persistent changes.
+Next.js no longer derives release names from the build ID. Set the release
+explicitly if that ID is your release identifier. Remove `hideSourceMaps`;
+use `sourcemaps.deleteSourcemapsAfterUpload: false` to keep client maps enabled
+by the SDK. Top-level `bundleSizeOptimizations` takes precedence over the
+deprecated `webpack.treeshake` setting.
 
-### Opt into streamed spans deliberately
+## Common configuration and troubleshooting
 
-For SDK 10.66.0 and newer, server SDKs enable stream mode with
-`traceLifecycle: "stream"`; direct browser SDKs add
-`spanStreamingIntegration()`. Cordova and Electron do not support it.
+### Stream spans and shared attributes
 
-```js
-Sentry.init({
-  tracesSampleRate: 1,
-  traceLifecycle: "stream",
-  beforeSendSpan: Sentry.withStreamedSpan((span) => span),
-});
-```
+With tracing configured, server and serverless SDKs support
+`traceLifecycle: "stream"`; browsers use `Sentry.spanStreamingIntegration()`.
+Stream mode is available in SDK 10.x from 10.66.0 and is the default from
+11.0.0. Cordova and Electron are excluded.
 
-Wrap `beforeSendSpan` with `withStreamedSpan`; an unwrapped hook causes a
-fallback to transaction mode. `beforeSendTransaction` is unavailable, so move
-transaction-dropping rules to `ignoreSpans`. Those rules run when a span starts
-and can inspect only its initial name and attributes.
+Finished spans are batched, supporting traces with more than 1,000 spans.
+Automatic flushes run every five seconds by default, at 1,000 buffered spans
+in a trace, or at the batch size limit. `Sentry.flush()` and `Sentry.close()`
+flush buffered spans explicitly. Browser span envelopes have content type
+`application/vnd.sentry.items.span.v2+json`.
 
-Stream mode does not copy `setTag` or `setTags` values to spans. Record
-span-relevant data with attributes as well; tags still apply to errors.
+Use `Sentry.setAttribute()` or `Sentry.setAttributes()` for shared metadata on
+streamed spans, logs, and metrics. Keep tags for error events. Use the same
+methods on `getGlobalScope()` for app-wide values or on the current scope for
+operation-local values. Log and metric attributes accept strings, numbers,
+booleans, or arrays of these values.
 
-## Logs quick reference
+### Control collected data
 
-Enable logs, then emit structured messages through `Sentry.logger` at
-`trace`, `debug`, `info`, `warn`, `error`, or `fatal`. The second argument
-holds searchable attributes; `Sentry.logger.fmt` turns interpolated values
-into searchable attributes.
+Browser defaults collect user identity, HTTP bodies, and URL query parameters,
+replacing built-in denylisted values such as `auth` and `password` with
+`[Filtered]`. Set `dataCollection.userInfo: false` to disable identity collection.
+Set `dataCollection: { httpBodies: [] }` to disable body collection; configure
+both client and server initializers in TanStack Start.
 
-```js
-Sentry.init({ enableLogs: true });
-Sentry.logger.info("Order created", { orderId: "order_456" });
-Sentry.logger.info(Sentry.logger.fmt`User ${userId} purchased ${productName}`);
-```
+`dataCollection.urlQueryParams` controls query parameters in collected URLs
+and separate query strings. From 11.17.0, it also filters `key=value` pairs in
+URL fragments; `false` drops parameter-bearing fragments while preserving
+plain anchors such as `#details` and hash routes such as `#/settings`.
 
-Use `Sentry.setAttribute()` and `Sentry.setAttributes()` for attributes shared
-by logs and metrics. Global-scope values are application-wide; current-scope
-values are operation-local. Accepted values are strings, numbers, booleans,
-and arrays of those types.
-
-`consoleLoggingIntegration({ levels })` converts selected console calls to
-logs. Additional console arguments become `message.parameter.N` attributes.
-Consola applications can attach `Sentry.createConsolaReporter()`.
-
-Logs emitted inside an active span carry `sentry.trace.parent_span_id`; logs
-inside a supported active Session Replay also carry `sentry.replay_id`.
-
-## Framework quick reference
-
-### Pick explicit integrations and wrappers
-
-- Prisma's bundled integration targets Prisma 6. For another version, pass a
-  matching `PrismaInstrumentation` through `prismaInstrumentation`.
-- NestJS applications use `@sentry/nestjs`, `SentryGlobalFilter`, and
-  `@SentryExceptionCaptured`; the global filter also handles WebSocket errors.
-- React Router uses explicit `V6` or `V7` variants of `wrapUseRoutes` and
-  `wrapCreateBrowserRouter`.
-- Vue component tracing belongs under
-  `vueIntegration({ tracingOptions: ... })`; include `"update"` in `hooks`
-  when update spans are required.
-- Fastify's `shouldHandleError` selects which errors its handler captures.
-
-### Initialize server frameworks before application code
-
-The Elysia, Hono, Nitro, and TanStack Start SDKs provide native integrations
-and `dataCollection` controls. To prevent automatic user and request-body
-collection, initialize with:
+### Structured logs
 
 ```js
-Sentry.init({ dataCollection: { userInfo: false, httpBodies: [] } });
+Sentry.logger.info(Sentry.logger.fmt`Order ${orderId} created`);
 ```
 
-Preload Node instrumentation with `--import` where a framework requires it.
-Hono needs a runtime-specific entry point and same-version peer SDK. Nitro
-wraps its config with `withSentryConfig`. TanStack Start places
-`sentryTanstackStart()` last in the Vite plugin list and wraps an explicit
-server fetch handler with `wrapFetchWithSentry`.
+The tagged template makes interpolated values searchable as attributes.
+Configure `consoleLoggingIntegration` with the console methods in `levels`;
+additional arguments become attributes such as `message.parameter.0`.
+`Sentry.createConsolaReporter()` supports Consola. Logs during an active span
+include `sentry.trace.parent_span_id`; on platforms with Session Replay, logs
+during an active replay include `sentry.replay_id`.
 
-## Build and serverless quick reference
+### Initialize and reuse clients
 
-### Make source-map behavior explicit
+From 11.5.0, `Sentry.init()` warns if a client is already active and replaces it
+without closing it. Call `await Sentry.close()` before reinitializing to unbind
+the old client. Then `getClient()` returns `undefined` and `isInitialized()`
+returns `false`. Next.js and Remix repeated server initialization returns the
+existing client; Cloudflare reuses its cached client only while active. Hono on
+Bun and Deno returns the existing client from repeated initialization as of 11.3.0.
 
-Meta-framework SDKs preserve an explicit source-map setting. When generation
-is unspecified, they enable maps, upload them, and delete them; explicitly
-enabled maps are not deleted automatically. Use `filesToDeleteAfterUpload` for
-custom cleanup.
+### Route managed tunnels
 
-Next.js uses client `hidden-source-map` and server `source-map` unless
-`sourcemaps.disable` is set. It deletes client maps after upload unless
-`sourcemaps.deleteSourcemapsAfterUpload` is false. Pass Sentry options directly
-to `withSentryConfig`; `hideSourceMaps` and the nested Next config `sentry`
-property are removed. Set a deterministic release name rather than relying on
-the Next.js Build ID.
+```ts
+// Browser SDK
+Sentry.init({ dsn, tunnel: true });
 
-### Use the correct serverless behavior
+// Server SDK
+Sentry.init({ dsn, integrations: [Sentry.serveTunnelIntegration()] });
+```
 
-The AWS Lambda v10 layer is `SentryNodeServerlessSDKv10`, unified for ESM and
-CommonJS. React Router serverless loaders, actions, and Vercel handlers flush
-automatically, as do Next.js route handlers. Unified environment detection
-recognizes Cloud Run.
+`tunnel: true` derives the path from the browser DSN. Pass
+`{ allowedDsns: [browserDsn] }` to the integration for a different browser DSN.
+From 11.12.0, runtime interception answers tunnel requests before app routing
+on Node.js, Bun, Deno, Cloudflare Workers, and AWS Lambda. For manual routing,
+set `intercept: false` and call `handleTunnelRequestIfMatched`.
+The build reference covers framework support and Next.js tunnel handlers.
 
-The Cloudflare Vite Orchestrion plugin reads Wrangler configuration, resolves
-the options module, wraps the worker entry, and instruments Durable Objects,
-`WorkerEntrypoint`, Workflows, and Agents. Supply `wranglerConfigPath` when the
-desired Wrangler configuration is not the default.
+### Configure framework entry points
 
-Review the build reference for source-map cleanup, externalization warnings,
-Cloudflare method semantics, local Spotlight forwarding, and upload-failure
-behavior.
+Initialize the alpha Elysia SDK before app creation and wrap the app before routes.
+Register Hono middleware before routes; on Node.js, preload its initializer.
+The beta Nitro SDK uses a root `instrument.mjs` and `withSentryConfig()` for its build module.
+For the documented TanStack Start setup, initialize the client, put the Vite
+plugin last, initialize and wrap the server, and place global error middleware
+first. Report SSR rendering exceptions separately with `captureException()`.
+Use the framework reference for exact imports, runtime requirements, alpha or
+beta status, deployment limitations, and error filters.
+
+### Source maps and release injection
+
+The separate options `sourcemaps.upload`, `sourcemaps.injectDebugIds`, and
+`sourcemaps.delete` control upload, debug IDs, and deletion. Consult the build
+reference for their framework-specific availability and cleanup conditions.
+Explicit `filesToDeleteAfterUpload` replaces the default deletion list in
+Remix and TanStack Start. Vite and webpack can use `release: { inject: 'html' }`
+to put the release in the page and keep it out of chunk hashes.
+
+### AI, MCP, and cron instrumentation
+
+Use `gen_ai.response.object` instead of `ai.response.object` in OpenAI queries.
+Decision calls migrate from `gen_ai.evaluate` to `gen_ai.decide` for the
+integrations and versions detailed in the tracing reference. Per-call content
+recording and span hooks also have integration-specific availability there.
+MCP server instrumentation supports metadata trace continuation. With Streamable
+HTTP, missing, invalid, or cross-org metadata keeps the MCP span in the transport trace.
+
+Cron integrations cover named Node.js jobs, NestJS `@Cron()` methods, and
+Cloudflare Cron Triggers. Each monitored NestJS job creates a billed monitor.
+The telemetry and framework references retain opt-ins, exclusions, monitor
+slug behavior, schedule conversion, and decorator interaction.

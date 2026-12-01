@@ -1,98 +1,67 @@
 # MoveIt Servo
 
-## Safety scaling and optional checks
+## Kinematics and realtime scheduling
 
-Servo scales commanded velocity near singularities, self-collisions, and world
-collisions, while enforcing joint position and velocity limits. Collision
-checking and command smoothing are independently controlled by
-`check_collisions` and `use_smoothing`.
+### IK plugin parameters
 
-## IK plugin configuration
+Servo can use inverse-Jacobian calculations or the planning group's IK plugin from `kinematics.yaml`. Pass `moveit_config.robot_description_kinematics` in the Servo node's launch parameters to load keys such as `robot_description_kinematics.panda_arm.kinematics_solver`. The plugin must declare any custom solver parameters on the Servo node before using them.
 
-Servo can use its inverse-Jacobian implementation or the planning group's IK
-plugin from `kinematics.yaml`. Pass generated `robot_description_kinematics`
-parameters to `ServoNode`; they appear as
-`robot_description_kinematics.<group_name>.<param_name>`.
+### Realtime thread priority
 
-```python
-servo_node = Node(
-    package="moveit_servo",
-    executable="servo_node",
-    parameters=[
-        servo_params,
-        moveit_config.robot_description,
-        moveit_config.robot_description_semantic,
-        moveit_config.robot_description_kinematics,
-    ],
-)
-```
+With a realtime kernel, the main `ServoNode` thread automatically attempts to use `SCHED_FIFO` at priority 40.
 
-Servo does not accept undeclared parameters from `kinematics.yaml`, so an IK
-plugin with custom parameters must declare them within the plugin.
+## Command APIs and status
 
-## Realtime scheduling
+### Direct C++ commands
 
-When a realtime kernel is available, the main `ServoNode` loop automatically
-attempts `SCHED_FIFO` at priority `40`, reducing control-loop jitter without a
-separate scheduler wrapper.
-
-## Direct C++ interface
-
-Construct `Servo` from a generated parameter listener and planning-scene
-monitor. Select a `CommandType`, repeatedly pass a `JointJogCommand`,
-`TwistCommand`, or `PoseCommand` to `getNextJointState()`, and consume the
-returned `KinematicState`, which contains joint names, positions, velocities,
-and accelerations.
+Construct `Servo` with a parameter listener in the `moveit_servo` namespace and a planning-scene monitor. Select `CommandType::JOINT_JOG`, `TWIST`, or `POSE` to match the command passed to `getNextJointState()`, which returns a `KinematicState` with names, positions, velocities, and accelerations. Read the status of the latest command with `getStatus()`.
 
 ```cpp
-using namespace moveit_servo;
+#include <moveit_servo/servo.hpp>
+#include <moveit_servo/utils/common.hpp>
 
-auto node = std::make_shared<rclcpp::Node>("servo_tutorial");
-auto listener =
-    std::make_shared<const servo::ParamListener>(node, "moveit_servo");
-auto params = listener->get_params();
-auto monitor = createPlanningSceneMonitor(node, params);
-Servo servo(node, listener, monitor);
+// node has the robot and Servo parameters loaded.
+auto listener = std::make_shared<const servo::ParamListener>(node, "moveit_servo");
+auto scene = moveit_servo::createPlanningSceneMonitor(node, listener->get_params());
+moveit_servo::Servo controller(node, listener, scene);
 
-servo.setCommandType(CommandType::TWIST);
-TwistCommand command{"panda_link0", {0.1, 0.0, 0.0, 0.0, 0.0, 0.0}};
-KinematicState next = servo.getNextJointState(command);
-StatusCode status = servo.getStatus();
+controller.setCommandType(moveit_servo::CommandType::POSE);
+moveit_servo::PoseCommand command{planning_frame, target_pose};  // Eigen::Isometry3d
+auto next = controller.getNextJointState(command);  // Repeat in the control loop.
+auto status = controller.getStatus();
 ```
 
-## ROS command, output, and status interfaces
+### ROS command topics and frames
 
-`ServoNode` receives `control_msgs::msg::JointJog`,
-`geometry_msgs::msg::TwistStamped`, and `geometry_msgs::msg::PoseStamped` on
-parameterized joint, Cartesian, and pose input topics. Twist and pose commands
-require `header.frame_id`; twist commands currently use the robot planning
-frame.
+Publish `control_msgs/msg/JointJog` on `joint_command_in_topic`, `geometry_msgs/msg/TwistStamped` on `cartesian_command_in_topic`, or `geometry_msgs/msg/PoseStamped` on `pose_command_in_topic`. Set `header.frame_id` for both Cartesian message types and use the robot's planning frame for twist commands. Set `command_out_type` to `trajectory_msgs/JointTrajectory` or `std_msgs/Float64MultiArray` to choose the message sent on `command_out_topic`.
 
-`command_out_type` selects either
-`trajectory_msgs::msg::JointTrajectory` or
-`std_msgs::msg::Float64MultiArray` on `command_out_topic`. Switch the active
-input through `/<node_name>/switch_command_type`, pause through
-`/<node_name>/pause_servo`, and monitor `/<node_name>/status`.
+### ROS command switching and status
 
-```bash
-ros2 service call /servo_node/switch_command_type \
-  moveit_msgs/srv/ServoCommandType "{command_type: 1}"
+Call `/<node_name>/switch_command_type` to select the active input, and use the boolean `/<node_name>/pause_servo` service to pause servoing. The node publishes `moveit_msgs/msg/ServoStatus` on `/<node_name>/status`.
+
+```sh
+ros2 service call /servo_node/switch_command_type moveit_msgs/srv/ServoCommandType '{command_type: 1}'
 ```
 
-## Smoothing plugins
+This selects twist input, named `TWIST` in the service request.
 
-Set `smoothing_filter_plugin_name` when `use_smoothing` is enabled.
+## Smoothing filters
 
-- `online_signal_smoothing::ButterworthFilterPlugin` is inexpensive and does
-  not overshoot in joint space, but does not explicitly constrain acceleration
-  or jerk.
-- `online_signal_smoothing::AccelerationLimitedPlugin` respects acceleration
-  limits when feasible and preserves the requested direction when kinematics
-  allow, but may overshoot and does not constrain jerk.
-- `online_signal_smoothing::RuckigFilterPlugin` provides the smoothest
-  joint-limit- and acceleration-aware output, but may overshoot or swirl around
-  sharp Cartesian corners.
+### Smoothing filter selection
 
-Since 2.15.0, `AccelerationLimitedPlugin` supports both OSQP v0.6.x and the
-redesigned v1.0 C API. Humble, Jazzy, and Kilted use apt-provided v0.6.x;
-Lyrical and Rolling use the MoveIt `osqp_vendor` fork with v1.0.
+Set `use_smoothing` to enable or disable smoothing and `smoothing_filter_plugin_name` to select a filter. Filter choice affects joint limits, overshoot, and how closely motions follow their commanded Cartesian direction.
+
+- `online_signal_smoothing::ButterworthFilterPlugin` avoids overshoot in joint space. It can deviate from straight Cartesian motion and leaves jerk and acceleration unconstrained by the filter.
+- `online_signal_smoothing::AccelerationLimitedPlugin` respects joint acceleration limits when feasible and preserves the requested direction when kinematics permit it. It can overshoot and leaves jerk unconstrained by the filter.
+- `online_signal_smoothing::RuckigFilterPlugin` obeys joint and acceleration limits. It can overshoot or produce a swirling path at sharp corners. Preventing the swirl requires shaping the incoming commands outside Servo.
+
+## Running demos
+
+### Servo demos
+
+Launch the ROS demo, then run the keyboard input node in a second terminal. The `moveit_servo` package also ships the C++ demos `demo_joint_jog.launch.py`, `demo_twist.launch.py`, and `demo_pose.launch.py`.
+
+```sh
+ros2 launch moveit_servo demo_ros_api.launch.py
+ros2 run moveit_servo servo_keyboard_input
+```

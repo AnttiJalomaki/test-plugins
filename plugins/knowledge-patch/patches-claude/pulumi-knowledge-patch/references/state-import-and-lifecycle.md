@@ -1,151 +1,583 @@
 # State, Import, and Resource Lifecycle
 
-Use this reference for resource safety, replacements, hooks, imports, state repair, checkpoints, direct-resource operations, and Automation API lifecycle controls.
+## DIY backend storage, compatibility, and migration
 
-## Inherited safety options (batch `3.145.0-3.159.0`)
+### DIY layout migration, deprecation, and removal
 
-An explicit `false` on a child overrides inherited `protect: true` and `retainOnDelete: true`. A protected-delete error no longer stops unrelated deployment operations from continuing.
+Version 3.275.0 removes support for DIY stores in non-project mode. Migrate legacy stores to the project-scoped layout before upgrading.
 
-Autonaming configuration is stable as of 3.146.0. Its strategy applies to custom resources, not component resources.
+From 3.61.0, newly initialized DIY backends use project-scoped stacks and require write access at the root of `.pulumi`. The legacy-layout initialization option introduced then was `PULUMI_SELF_MANAGED_STATE_LEGACY_LAYOUT=1`. Run `pulumi state upgrade` to migrate an existing backend; the upgrade command accepts `--yes` from 3.110.0.
 
-## Bulk state deletion (batch `3.145.0-3.159.0`)
+Non-project mode on DIY backends is deprecated from 3.228.0. From 3.257.0, the deprecation warning becomes an error, and the environment variable for bypassing the check changes from `PULUMI_DIY_BACKEND_IGNORE_DEPRECATION_WARNING` to `PULUMI_DIY_BACKEND_IGNORE_DEPRECATION_ERROR`.
 
-`pulumi state delete --all` removes every resource entry from stack state in one repair operation. Export and secure a checkpoint first, confirm the backend and stack, and preview afterward.
+DIY state files can use zstd compression from 3.224.0.
 
-## Reference validation and state protection (batch `3.160.0-3.181.0`)
+*Attribution: 3.214.1-3.228.0; 3.255.0-3.258.0; 2026-11-pulumi-pulumi-release-notes; cli-changelog-part-002.*
 
-Unresolved references are validation errors. Use `--allow-dangling-references` only when intentionally operating on state that contains them. `pulumi state protect <URN>` sets protection directly in state.
+### Stack migration between backends
 
-## Import and update together (batch `3.160.0-3.181.0`)
+From 3.254.0, `pulumi stack migrate` brings a stack from another backend into the currently logged-in backend. It re-encrypts config secrets and stack state using the destination secrets provider.
 
-A resource with the `import` option can be adopted and updated in one deployment, and its import ID remains through the update. Program generation for .NET, Go, Node.js, and Python emits the resource import option.
+*Attribution: 3.249.0-3.254.0.*
 
-## Undecryptable stack references (batch `3.160.0-3.181.0`)
+### Azure Blob backend authentication
 
-`StackReference` outputs that cannot be decrypted are elided rather than exposed as usable values.
+From 3.41.1, the Azure Blob state backend can authenticate through the Azure CLI session.
 
-## Resource lifecycle hooks (batch `3.182.0-3.198.0`)
+*Attribution: cli-changelog-part-003.*
 
-The engine and Go, Node.js, and Python SDKs support resource hooks. Hooks propagate through component `Construct`, resource transforms can set them, and `ResourceHookArgs` includes resource type and name. Destroy operations involving delete hooks must run the program; after-delete hooks also run for component resources.
+### DIY backend protocol selection
 
-## Taint and untaint (batch `3.182.0-3.198.0`)
+From 3.262.0, an explicitly specified backend protocol takes precedence over `disableSSL`.
 
-`pulumi state taint <URN>` marks a resource for forced replacement on the next update. `pulumi state untaint <URN>` removes that marker.
+*Attribution: 2026-09-pulumi-pulumi-release-notes.*
 
-## Automation API operation controls (batch `3.182.0-3.198.0`)
+### Checksums for S3-compatible DIY backends
 
-Go, Node.js, and Python inline programs can request run-program behavior for refresh and destroy. Node.js adds `previewDestroy` for a dry-run destroy. Python preview exposes its JSON option, and Python command options accept `on_error` callbacks for incremental stderr consumption.
+From 3.256.0, an `s3://` backend URL with a custom endpoint defaults `request_checksum_calculation` to `when_required`.
 
-## Checkpoint, removal, and import behavior (batch `3.182.0-3.198.0`)
+*Attribution: 3.255.0-3.258.0.*
 
-The CLI reads and writes v4 checkpoints and deployments. On DIY backends, `pulumi stack rm --remove-backups` removes stack backups as well. Imports converted from `--from` state files always generate resource declarations.
+### Stack tags on DIY backends
 
-## Missing old values in ignoreChanges (batch `3.182.0-3.198.0`)
+From 3.211.0, DIY backends support editing and filtering tags on existing and new stacks. The backend stores tags in `.pulumi-tags` files alongside checkpoints and supplies system tags such as `pulumi:project`.
 
-If an `ignoreChanges` path is absent from old state, the engine uses the new value at that path rather than raising an error.
-
-## Replacement dependencies with replaceWith (batch `replace-with`)
-
-Starting in v3.207.0, a custom resource can set `replaceWith` to other resources. Replacing a referenced target replaces the resource carrying the option even without an ordinary dependency edge. These relationships are transitive and can be mutual to replace a group together.
-
-Go, Python, Node.js, and Java support the option in this release; C# and YAML support was still forthcoming.
-
-## Arbitrary replacement triggers (batch `3.199.0-3.214.0`)
-
-The `replacement_trigger` resource option forces replacement whenever its value changes between runs. Engine and Go support arrived in 3.208.0, followed by Node.js and Python during this batch.
-
-## Stash and non-finite state values (batch `3.199.0-3.214.0`)
-
-The builtin `Stash` resource stores an arbitrary value in state. Resource state can contain floating-point `NaN` and infinity values.
-
-## Hidden diffs (batch `3.199.0-3.214.0`)
-
-Resource options can hide selected diffs: Go `HideDiffs`, Node.js `hideDiffs`, and Python `hide_diffs`.
-
-## Secrets in resource hooks (batch `3.199.0-3.214.0`)
-
-Node.js and Python hooks receive secrets as secret `Output` values rather than an exposed internal representation.
-
-## Imports from transforms (batch `3.199.0-3.214.0`)
-
-The engine honors a resource `import` option set by a resource transform.
-
-## OnError retry hooks (batch `3.214.1-3.228.0`)
-
-The engine and Go, Node.js, and Python SDKs support `OnError` resource hooks for custom retry policies.
-
-## Automation API cancellation (batch `3.214.1-3.228.0`)
-
-The generated low-level Node.js Automation API interface exposes a `cancel` command.
-
-## Dependency-safe bulk state deletion (batch `3.214.1-3.228.0`)
-
-`pulumi state delete` accepts multiple URNs in one invocation and orders their removal safely according to dependencies.
-
-```shell
-pulumi state delete '<URN-1>' '<URN-2>'
+```sh
+pulumi stack tag set environment production
+pulumi stack ls --tag-filter environment=production
 ```
 
-## Direct resources before stateful mode (batch `3.229.0-3.248.0`)
+*Attribution: 3.199.0-3.214.0.*
 
-`pulumi do` added `create`, `patch`, and `delete`. In this batch those operations required `--stateless` to use direct-provider behavior because stateful implementation had not yet landed. `--provider` could take provider configuration from existing provider state. Project-scoped PCL inputs received the selected stack's organization and short name.
+### Compressed self-managed state
 
-Later behavior adds stateful operations; do not carry the old `--stateless` requirement into those workflows.
+From 3.33.2, set `PULUMI_SELF_MANAGED_STATE_GZIP=true` to enable gzip compression for the file-state backend.
 
-## Snippets and direct-resource state (batch `3.229.0-3.248.0`)
+*Attribution: cli-changelog-part-003.*
 
-Engine snippets are PCL blocks stored in state to track ad-hoc resources. Deployment tooling can target them separately from ordinary resource URNs.
+### Version 4 state compatibility
 
-## Resource hooks and read timeouts (batch `3.229.0-3.248.0`)
+The CLI can read v4 checkpoints and deployments from 3.183.0 and write them from 3.187.0.
 
-PCL declares resource hooks, Python supports decorator-based resource and error hooks, and hook calls receive resource options. A failing after-hook fails the deployment. Provider errors are forwarded to error hooks for retry. `customTimeouts.read` controls resource-read timeouts.
+*Attribution: 3.182.0-3.198.0.*
 
-## Imports with providers and rich values (batch `3.229.0-3.248.0`)
+### Journaling default
 
-Import files can define provider resources alongside imported resources. Generated import programs preserve asset, archive, and resource-reference values inside maps and arrays. Map keys containing template sequences are HCL-escaped.
+Journaling is enabled by default from 3.225.0. Set `PULUMI_DISABLE_JOURNALING=true` to opt out.
 
-## Stateful direct-resource operations (batch `3.249.0-3.254.0`)
+*Attribution: 3.214.1-3.228.0.*
 
-`pulumi do` supports stateful create and delete, plus `upsert` for stateful create-or-update. Numeric and boolean command inputs may be expressions.
+### Final-only checkpoints
 
-## Automation API import (batch `3.249.0-3.254.0`)
+In 3.40.1, setting `PULUMI_EXPERIMENTAL=true PULUMI_SKIP_CHECKPOINTS=true` enables experimental final-only checkpointing for deployments. A crash or disconnect before the final save can leave resource changes that require manual state recovery.
 
-Generated Node.js, Python, and Go Automation APIs expose import operations. Go Automation API preview-refresh and refresh can pass `--import-pending-creates`.
+*Attribution: cli-changelog-part-003.*
 
-## Importing supplied state directly (batch `3.249.0-3.254.0`)
+### Locks on self-managed stacks
 
-An import-file resource can include inputs and outputs. When outputs are present, Pulumi imports that state directly and skips the provider read. Converter and import-file workflows support parameterized and extension-parameterized providers.
+File-state backends always lock stack writes from 3.20.0. From 3.21.0, a preview can run while the stack is locked, and from 3.26.0, `pulumi cancel` supports the file-state backend.
 
-## State converter hierarchy and providers (batch `3.249.0-3.254.0`)
+*Attribution: cli-changelog-part-003.*
 
-`ResourceImport` includes parent and properties for hierarchy and filtering. A state converter can return explicit provider resources, associate imports with them, receive a schema-loader target, and request mappings for a named ecosystem.
+### Preview-only operations on DIY backends
 
-## Corrected failure, diff, and import semantics (batch `3.249.0-3.254.0`)
+A preview-only refresh skips taking the DIY backend state lock from 3.229.0. Preview-only destroy and import do the same from 3.231.0.
 
-Failed resource registrations create faulted outputs rather than unknown outputs. Diffs nested inside `Output` values are no longer ignored. Importing with an ID different from the provider's canonical ID no longer causes deletion on a later update.
+*Attribution: 3.229.0-3.248.0.*
 
-## Passphrase-free non-secret reads (batch `3.249.0-3.254.0`)
+### Removing an empty DIY stack
 
-Reading non-secret stack outputs and running `pulumi about` no longer require the passphrase for a passphrase-encrypted stack. Secret reads still require the relevant decryption capability.
+From 3.178.0, `pulumi stack rm` can remove a DIY stack whose only remaining resource is its root stack resource.
 
-## Existing resources in pulumi do (batch `3.255.0-3.258.0`)
+*Attribution: 3.160.0-3.181.0.*
 
-`pulumi do --resources` enables expressions to reference resources already in stack state. Identifiers are assigned automatically, and `pulumi do show-resources` lists them. Stateful operations accept `--provider`; stateful `patch` overlays supplied inputs on the existing snippet.
+### Removing DIY stack backups
 
-Outside a project, `pulumi do` falls back to an automatically created project and stack under `PULUMI_HOME`.
+From 3.188.0, use `pulumi stack rm --remove-backups` to delete a DIY stack’s backups along with the stack.
 
-## Non-UTF-8 state values (batch `3.255.0-3.258.0`)
+*Attribution: 3.182.0-3.198.0.*
 
-Strings containing non-UTF-8 bytes can flow between providers, engine operations, state, and opted-in languages. Go and PCL are the initial language paths. Diffs and JSON render these strings as a base64-tagged `b"..."` representation.
+### Upgrading stacks created with 0.8
 
-## One-operation protection override (batch `3.255.0-3.258.0`)
+Version 0.9.8 changes the checkpoint format for local and managed stacks. The release guidance for stacks created with 0.8 is to destroy them with the 0.8 CLI and recreate them with the 0.9.x CLI.
 
-`pulumi up`, `preview`, and `destroy` accept `--ignore-protect`. It permits protected resources to be deleted for that operation without first editing protection in state. Treat it as explicit authorization to bypass a durable safety control.
+*Attribution: cli-changelog-part-004.*
 
-## State-converter and import data (batch `3.255.0-3.258.0`)
+## State repair, movement, deletion, and saved values
 
-State converters can return resource inputs and outputs from `ConvertState` and receive a package resolver through `resolver_target`. Generated import files include explicit provider resources. `pulumi preview --import-file` no longer emits unknown values, and `pulumi import` rejects import files containing unknowns.
+### Repairing snapshot integrity
 
-## Individual state inspection (batch `3.255.0-3.258.0`)
+Version 3.136.0 adds `pulumi state repair` for snapshot integrity errors. From 3.143.0, the CLI suggests it when reporting an integrity panic.
 
-`pulumi state get <URN>` displays one resource from stack state.
+*Attribution: cli-changelog-part-002.*
+
+### Snapshot integrity during refresh
+
+The engine expands snapshot integrity checks for resources. `pulumi up --refresh --run-program` now handles providers whose dependencies are outside the run's resource creation set without raising a snapshot integrity error for that case.
+
+*Attribution: 3.198.0.*
+
+### Stack-state import and recovery
+
+From 3.217.0, `pulumi stack import` reconfigures a service-backed secrets manager for the destination stack when required. From 3.226.0, the service backend can automatically repair snapshot integrity issues.
+
+*Attribution: 3.214.1-3.228.0.*
+
+### Moving resource state between stacks
+
+`pulumi state move` can move resources across stacks or projects from 3.124.0. From 3.126.0, provider resources cannot be selected as move targets. From 3.131.0, the destination can reuse a provider with the same URN and matching inputs. From 3.132.0, a source write failure triggers an attempt to revert the destination write, and the CLI shows the source deletion commands.
+
+*Attribution: cli-changelog-part-002.*
+
+### Reparenting resources during state moves
+
+From 3.277.0, pass a destination resource URN to `pulumi state move --parent` to parent the moved resources under it.
+
+```sh
+pulumi state move --source "$source_stack" --dest "$destination_stack" --parent "$parent_urn" "$resource_urn"
+```
+
+*Attribution: 2026-11-pulumi-pulumi-release-notes.*
+
+### Deleting all resource state
+
+From 3.150.0, `pulumi state delete --all` targets every resource entry in the selected stack's state for deletion.
+
+*Attribution: 3.145.0-3.159.0.*
+
+### Deleting multiple resource states
+
+From 3.228.0, pass multiple URNs to `pulumi state delete` in one command. The CLI orders their removal to respect dependencies.
+
+```sh
+pulumi state delete "$FIRST_URN" "$SECOND_URN"
+```
+
+*Attribution: 3.214.1-3.228.0.*
+
+### Deleting state with duplicate URNs
+
+From 3.55.0, when several state entries share a URN, `pulumi state delete` removes the selected entry. Dependency checks and `--target-dependents` apply only when the removal would orphan dependents.
+
+*Attribution: cli-changelog-part-002.*
+
+### Inspect an individual resource in state
+
+From 3.257.0, `pulumi state get` displays an individual resource from stack state.
+
+*Attribution: 3.255.0-3.258.0.*
+
+### Saving values in state
+
+From 3.208.0, the built-in `Stash` resource can save a value in stack state.
+
+*Attribution: 3.199.0-3.214.0.*
+
+### Importing a Stash
+
+From 3.262.0, use `pulumi import pulumi:index:Stash restored "$stash_id"` to adopt a Stash ID. The imported value starts as `null`, and the program's configured value is applied on the next update.
+
+*Attribution: 2026-09-pulumi-pulumi-release-notes.*
+
+### Non-finite numbers in state
+
+From 3.206.0, resource state supports floating-point `NaN` and positive and negative infinity.
+
+*Attribution: 3.199.0-3.214.0.*
+
+### Views enabled by default
+
+Views are enabled by default in the engine from 3.176.0 and in YAML from 3.177.0. From 3.181.0, previews include planned deletions of views.
+
+*Attribution: 3.160.0-3.181.0.*
+
+## Imports, resource hierarchies, and generated code
+
+### Parameterized packages in import and conversion
+
+Starting in 3.146.0, `pulumi import` can import resources from parameterized providers. Import JSON files can declare parameterized providers from 3.149.0, and 3.151.0 adds parameterization to provider `get-mapping` requests and source mappings used by `pulumi convert`.
+
+*Attribution: 3.145.0-3.159.0.*
+
+### Import and update in one deployment
+
+From 3.174.0, using the `import` resource option can adopt the existing resource and apply changes to its declared inputs in the same deployment.
+
+*Attribution: 3.160.0-3.181.0.*
+
+### Imports from resource transforms
+
+From 3.199.0, a resource transform can attach an import ID through the resource's import option. The engine can then adopt the existing resource during the deployment.
+
+*Attribution: 3.199.0-3.214.0.*
+
+### Importing resource hierarchies
+
+From 3.94.0, a single import can include a parent and its children, or create an empty component to parent imported resources. A parent declared in the same file needs no URN in the name table. From 3.98.0, import distinguishes logical names from source names, and from 3.103.0 state converter plugins can supply components and logical names.
+
+*Attribution: cli-changelog-part-002.*
+
+### Import property selection and validation
+
+From 3.24.0, use `pulumi import --properties` to supply the property set when the engine cannot infer it correctly. From 3.26.0, provider validation failures produce warnings and the import attempts to write state and generate code anyway. Use `--generate-code=false` to import state alone.
+
+*Attribution: cli-changelog-part-003.*
+
+### Import files, explicit providers, and supplied state
+
+From 3.231.0, an import file can define a provider alongside the resources that use it. From 3.241.0, import can generate PCL for asset and archive inputs and preserve assets, archives, and resource references nested in maps and arrays.
+
+From 3.254.0, declare explicit providers in an import file's `resources` list and reference them by name from the resources that use them. Resource entries can supply `inputs` and `outputs` directly, and providing `outputs` skips the provider read. From 3.256.0, generated import files include explicit providers in `resources`. From 3.258.0, `pulumi preview --import-file` omits unknown values, and `pulumi import` rejects files that contain them.
+
+*Attribution: 3.229.0-3.248.0; 3.249.0-3.254.0; 3.255.0-3.258.0.*
+
+### Generating an import file during preview
+
+From 3.96.0, `pulumi preview --import-file import.json` writes placeholder import records for resources that the preview would create. Go, Node.js, and Python Automation API previews support the option from 3.115.0.
+
+*Attribution: cli-changelog-part-002.*
+
+### Resource generation from converted state
+
+From 3.187.0, resource generation with `--generate-resources` applies when converting a state file with `pulumi import --from`.
+
+*Attribution: 3.182.0-3.198.0.*
+
+### Code generation for imported local components
+
+From 3.259.0, `pulumi import` generates a component resource definition when importing a local component.
+
+*Attribution: cli-changelog-part-001.*
+
+### Import code generation
+
+From 3.274.0, `pulumi import --preview-only` emits generated resource code. Version 3.275.0 also prints generated programs when conversion produces local SDK metadata, as with `pulumi import --from hcl`, and generates code for resources in indexed modules such as modules using `count` or `for_each`.
+
+*Attribution: 2026-11-pulumi-pulumi-release-notes.*
+
+### Canonical IDs after import
+
+From 3.252.0, a resource imported with an identifier that differs from its canonical ID survives subsequent updates that previously deleted it because of the mismatch.
+
+*Attribution: 3.249.0-3.254.0.*
+
+### Imported inputs with equivalent values
+
+From 3.260.0, wrapping an imported resource's plain input in a secret or output leaves the resource in place when the underlying value is unchanged.
+
+*Attribution: cli-changelog-part-001.*
+
+## Protection, deletion, replacement, and hidden diffs
+
+### Protected-resource deletion failures
+
+From 3.149.0, deployments continue past deletion failures caused by `protect`, so other changes can still be applied.
+
+*Attribution: 3.145.0-3.159.0.*
+
+### Overriding inherited protection and retention
+
+From 3.157.0, a child can set `protect` to `false` when it inherits `true` from its parent. From 3.158.0, a child can also override inherited `retainOnDelete` with `false`, including in Go.
+
+*Attribution: 3.145.0-3.159.0.*
+
+### Protecting a resource in state
+
+From 3.168.0, `pulumi state protect "$RESOURCE_URN"` sets protection on a resource directly in the selected stack's state.
+
+*Attribution: 3.160.0-3.181.0.*
+
+### Override deletion protection for one operation
+
+From 3.256.0, `up`, `preview`, and `destroy` accept `--ignore-protect` to allow deletion of protected resources without first changing their protection in state. Use `pulumi preview --ignore-protect` to preview with that override.
+
+*Attribution: 3.255.0-3.258.0.*
+
+### Destroy exclusions
+
+From 3.186.0, `pulumi destroy` can combine `--exclude` and `--exclude-protected`. From 3.190.0, `pulumi destroy --exclude-protected --remove` can remove the stack if the operation leaves it empty.
+
+*Attribution: 3.182.0-3.198.0.*
+
+### Tainting resources for replacement
+
+From 3.192.0, `pulumi state taint "$RESOURCE_URN"` schedules the resource for replacement on the next update. Use `pulumi state untaint "$RESOURCE_URN"` to clear the mark before that update.
+
+*Attribution: 3.182.0-3.198.0.*
+
+### Replacement dependencies, chains, and groups
+
+Set `ReplaceWith` on the resource that should be replaced and reference the resource that triggers it. If resource B references resource A through `ReplaceWith`, replacing A also replaces B.
+
+A `replaceWith` list triggers on replacement of any listed resource. Replacements propagate through chains, and mutually linked resources replace as a group when any member is replaced.
+
+In 3.207.0, the option is available in Node.js, Python, Go, and Java, with C# and YAML support planned for later releases.
+
+- Node.js uses `{ replaceWith: [database, network] }`.
+- Python uses `pulumi.ResourceOptions(replace_with=[database, network])`.
+- Go uses `pulumi.ReplaceWith([]pulumi.Resource{database, network})`.
+- Java uses `CustomResourceOptions.builder().replaceWith(database).build()`.
+
+*Attribution: 3.207.0; replace-with.*
+
+### Replacement triggers based on values
+
+A resource's replacement trigger can hold an arbitrary value. Changing that value between runs replaces the resource. Use `pulumi.ReplacementTrigger` in Go from 3.208.0, `replacementTrigger` in Node.js from 3.211.0, and `pulumi.ResourceOptions(replacement_trigger="v2")` in Python from 3.214.0.
+
+*Attribution: 3.199.0-3.214.0.*
+
+### Replacement triggers on remote components
+
+From 3.220.0, the engine forwards a remote component's replacement trigger in `Construct`.
+
+*Attribution: 3.214.1-3.228.0.*
+
+### Inherited deletion coupling
+
+From 3.70.0, a child inherits its parent’s `deletedWith` option across SDKs. The deletion link therefore also applies to descendants that inherit it.
+
+*Attribution: cli-changelog-part-002.*
+
+### Replacement of resources linked by `deletedWith`
+
+From 3.260.0, replacing the resource named in `deletedWith` also replaces the resource that refers to it.
+
+*Attribution: cli-changelog-part-001.*
+
+### Missing old values in ignoreChanges
+
+From 3.190.0, an `ignoreChanges` path with no prior value in state uses the new input value.
+
+*Attribution: 3.182.0-3.198.0.*
+
+### Ignored changes during initialization recovery
+
+The engine passes `ignoreChanges` to the provider when it issues an update to recover from resource initialization errors even though the resource has no diff.
+
+*Attribution: 3.214.0.*
+
+### Hidden property diffs and PCL property paths
+
+Use `HideDiffs` in Go and `hideDiffs` in Node.js from 3.200.0, or `pulumi.ResourceOptions(hide_diffs=["data"])` in Python from 3.202.0. The option hides diffs for selected properties in the display while the engine still applies their changes.
+
+From 3.273.0, PCL resolves `hideDiffs` paths against resource output properties.
+
+From 3.274.0, `hideDiffs` in PCL can name resource input properties as well as output properties.
+
+*Attribution: 3.199.0-3.214.0; 2026-10-pulumi-pulumi-release-notes; 2026-11-pulumi-pulumi-release-notes.*
+
+### Stable autonaming configuration
+
+Autonaming configuration becomes available without experimental mode in 3.146.0. From 3.150.0, the engine applies configured autonaming strategies only to custom resources.
+
+*Attribution: 3.145.0-3.159.0.*
+
+## Resource hooks, retry policies, and timeouts
+
+### Resource lifecycle hooks
+
+The engine and the Go, Node.js, and Python SDKs support resource hooks from 3.182.0, with the resource name and type available in `ResourceHookArgs`. For a stack with delete hooks, run `pulumi destroy --run-program` so the program registers the hooks before deletion.
+
+*Attribution: 3.182.0-3.198.0.*
+
+### Hooks in transforms and components
+
+Transforms can set hooks in Python from 3.183.0 and in Go and Node.js from 3.184.0. Component after-delete hooks run from 3.182.0, and hook forwarding to remote Go components works from 3.192.0.
+
+*Attribution: 3.182.0-3.198.0.*
+
+### Secret inputs and outputs in resource hooks
+
+From 3.204.0, Node.js and Python resource hooks receive secret property values as secret `Output` objects, preserving their secret marking.
+
+*Attribution: 3.199.0-3.214.0.*
+
+### Custom retry hooks
+
+The engine adds the `OnError` resource hook for custom retry policies in 3.217.0. SDK support starts in Go at 3.217.1, Node.js at 3.218.0, and Python at 3.219.0.
+
+*Attribution: 3.214.1-3.228.0.*
+
+### Resource hook behavior
+
+From 3.231.0, PCL supports resource hooks, the engine passes resource options to hooks, and Python has decorator variants for resource and error hooks. An after-hook failure fails the deployment from 3.238.0, and all provider errors reach error hooks for retry handling from 3.244.0.
+
+*Attribution: 3.229.0-3.248.0.*
+
+### Error hooks in PCL and generated programs
+
+In 3.254.0, the PCL runtime and Go, Node.js, and Python program generators support binding a command to a resource's `onError` hook. A successful command exit retries the failed resource operation.
+
+*Attribution: 3.249.0-3.254.0.*
+
+### Error hooks on remote components and partial creates
+
+From 3.263.0, caller-provided error hooks are forwarded to remote component providers. From 3.264.0, when `OnError` retries a partially successful create, it updates the partially created resource.
+
+*Attribution: 2026-09-pulumi-pulumi-release-notes.*
+
+### Read timeouts
+
+Set the `read` field in a resource's custom timeouts from 3.246.0 to bound provider reads, for example `customTimeouts: { read: "30s" }` in Node.js.
+
+*Attribution: 3.229.0-3.248.0.*
+
+## Reads, unknown outputs, and failures
+
+### Hydrating read resources
+
+The `pulumi:pulumi:getResource` invoke can now hydrate resources obtained through the engine's `Read` operation.
+
+*Attribution: 3.145.0.*
+
+### Dependencies on existing resource reads
+
+From 3.262.0, `--target-dependents` and `--exclude-dependents` follow dependency paths through resources read with `.get()`. From 3.264.0, Go `ReadResource` calls and PCL `read` blocks honor the `dependsOn` resource option.
+
+*Attribution: 2026-09-pulumi-pulumi-release-notes.*
+
+### Provider-requested refresh
+
+From 3.172.0, providers can use the provider protocol to request a refresh by default. From 3.178.0, providers can also make that request in a partial-failure response.
+
+*Attribution: 3.160.0-3.181.0.*
+
+### Undecryptable stack-reference outputs
+
+From 3.171.0, a `StackReference` omits outputs that fail to decrypt. Code consuming those outputs should handle them as missing.
+
+*Attribution: 3.160.0-3.181.0.*
+
+### Unknown values during updates
+
+From 3.113.0, unknown values are possible during `pulumi up` in Go and during apply processing in Node.js and Python. Code using outputs should account for unknowns during updates as well as previews.
+
+*Attribution: cli-changelog-part-002.*
+
+### Unknown outputs from unconfigured providers
+
+From 3.10.0, preview reports outputs as unknown when a resource's provider instance is still unconfigured. For code relying on the previous behavior of returning resource inputs as outputs, that release provides `PULUMI_LEGACY_PROVIDER_PREVIEW=1`.
+
+*Attribution: cli-changelog-part-003.*
+
+### Output recovery and failures when continuing after errors
+
+Use `Output.recover` to catch exceptions and recover from a failed output in Python from 3.247.0 and in Node.js from 3.248.0.
+
+From 3.252.0, a registration error faults the resource's outputs, so consumers can observe the failure.
+
+In a `--continue-on-error` update, from 3.264.0 a skipped read can return the last-known outputs of a resource already in state. From 3.265.0, reads and imports skipped because a dependency failed signal `Unknown=true` to the SDK so it can propagate unknown values.
+
+From 3.271.0, failed resources and reads yield unknown outputs under `--continue-on-error`, so `Output.recover` can no longer catch those failures. From 3.272.0, dependents of skipped resources receive dry-run outputs and can still register.
+
+*Attribution: 3.229.0-3.248.0; 3.249.0-3.254.0; 2026-09-pulumi-pulumi-release-notes; 2026-10-pulumi-pulumi-release-notes.*
+
+## Stateful snippets and direct resource operations
+
+### Direct resource operations
+
+From 3.246.0, `pulumi do` requires `--stateless` for `create`, `patch`, and `delete` to call the provider directly. From 3.247.0, use `--provider` to reuse configuration from an existing provider in stack state.
+
+*Attribution: 3.229.0-3.248.0.*
+
+### Stateful resource operations
+
+In 3.254.0, `pulumi do create` and `pulumi do delete` can record their changes in stack state, and `pulumi do upsert` creates or updates a resource in the stack. Numeric and boolean inputs can be expressions.
+
+*Attribution: 3.249.0-3.254.0.*
+
+### Providers for stateful `pulumi do` operations
+
+From 3.256.0, stateful `pulumi do` operations accept `--provider` to use an existing provider. They can also register a provider resource from provider inputs supplied on the command line.
+
+*Attribution: 3.255.0-3.258.0.*
+
+### Patch a stored resource snippet
+
+From 3.257.0, `pulumi do <pkg> <resource> patch <name>` supports stateful mode and overlays the supplied inputs onto the existing snippet.
+
+*Attribution: 3.255.0-3.258.0.*
+
+### Existing resources in `pulumi do` expressions
+
+From 3.255.0, `--resources` makes existing stack resources available to `pulumi do` input expressions. From 3.257.0, identifiers are assigned automatically, and `pulumi do show-resources` lists the identifiers you can use.
+
+*Attribution: 3.255.0-3.258.0.*
+
+### Run `pulumi do` outside a project
+
+From 3.257.0, `pulumi do` outside a Pulumi project falls back to a project and stack that the CLI creates under `PULUMI_HOME`.
+
+*Attribution: 3.255.0-3.258.0.*
+
+### Attribute-only conversion in `pulumi do`
+
+`pulumi do` invokes the converter plugin even when only attributes need conversion.
+
+*Attribution: 3.254.0.*
+
+### Retrying failed stateful snippet deletion
+
+From 3.259.0, a failed `pulumi do` deletion preserves the stored snippet so the deletion can be retried.
+
+*Attribution: cli-changelog-part-001.*
+
+### Validation before storing snippets
+
+The engine rejects invalid PCL snippets before writing them to stack state.
+
+*Attribution: 3.254.0.*
+
+### Targeting stored snippets
+
+From 3.251.0, use `TargetSnippets` in engine deployment options to select stored snippets by UUID.
+
+*Attribution: 3.249.0-3.254.0.*
+
+### Promoting stored snippets to program code
+
+From 3.260.0, use `pulumi state promote` to turn stateful snippets into Pulumi program code.
+
+From 3.263.0, `pulumi state promote` protects retained resources against deletion during an update before their generated definitions are added to the program.
+
+*Attribution: cli-changelog-part-001; 2026-09-pulumi-pulumi-release-notes.*
+
+## State migration callbacks and deployment validation
+
+### Resource and component state migration callbacks
+
+From 3.261.0, resource registrations can supply callbacks to migrate resource state.
+
+Version 3.264.0 adds component state migration resource options in Python, Go, and Node.js and supports those migrations on hosted updates using journal v2. Aliased remote components can migrate and callbacks can split state using compatible resource identities from 3.262.0, and a remote component's provider migrations run alongside caller-supplied migrations from 3.263.0.
+
+*Attribution: cli-changelog-part-001; 2026-09-pulumi-pulumi-release-notes.*
+
+### Unresolved-reference validation
+
+Starting in 3.168.0, the CLI treats unresolved references as validation errors. Pass `--allow-dangling-references` to opt out of that validation.
+
+*Attribution: 3.160.0-3.181.0.*
+
+### Validation of untargeted resources
+
+From 3.35.3, resources outside the `--target` selection still need enough valid inputs to pass the provider's `Check` call.
+
+*Attribution: cli-changelog-part-003.*
+
+### Targeting resources pending deletion
+
+From 3.208.0, resources marked `Delete` in state can be selected with `--target` and are included in dependency calculations.
+
+*Attribution: 3.199.0-3.214.0.*
+
+### Experimental deployment plans
+
+In 3.24.0, set `PULUMI_EXPERIMENTAL=true` on both `pulumi preview --save-plan=plan.json` and `pulumi up --plan=plan.json` to constrain the update to the planned operations. Automation API gains the corresponding plan options in 3.31.0.
+
+*Attribution: cli-changelog-part-003.*
+
+### Internal properties in update plans
+
+From 3.261.0, update plan generation and validation ignore property keys that start with an underscore.
+
+*Attribution: cli-changelog-part-001.*

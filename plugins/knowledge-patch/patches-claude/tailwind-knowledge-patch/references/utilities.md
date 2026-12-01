@@ -1,149 +1,231 @@
 # Utilities
 
-Use this reference when choosing current utility names and composing gradients, masks, shadows, logical layouts, containers, scrollbars, and typography.
+## Logical positioning, sizing, and spacing
 
-## Use bare values outside configured scales
+### Logical insets (4.2.0)
 
-In `4.0.0`, grid counts and spacing-based utilities accept bare values that are not present in a configured scale.
-
-```html
-<div class="grid grid-cols-15 w-17 pr-29 opacity-75"></div>
-```
-
-Prefer a bare value when it follows the utility's ordinary value grammar. Reserve arbitrary bracket notation for values that cannot be expressed directly.
-
-## Compose gradient backgrounds
-
-### Linear gradients and angles
-
-Use `bg-linear-*`, not the former `bg-gradient-*` family. Directions and direct angles both compose with the usual stops.
+Use `inset-s-*` and `inset-e-*` for inline-start and inline-end offsets, and `inset-bs-*` and `inset-be-*` for block-start and block-end offsets. Replace the deprecated `start-*` and `end-*` with `inset-s-*` and `inset-e-*`, respectively.
 
 ```html
-<div class="bg-linear-to-r from-indigo-500 via-purple-500 to-pink-500"></div>
-<div class="bg-linear-45 from-indigo-500 via-purple-500 to-pink-500"></div>
-```
-
-Gradients interpolate in OKLAB by default. Append a color-space modifier to choose another interpolation mode.
-
-```html
-<div class="bg-linear-to-r/srgb from-indigo-500 to-teal-400"></div>
-<div class="bg-linear-to-r/oklch from-indigo-500 to-teal-400"></div>
-```
-
-### Conic and radial gradients
-
-The `bg-conic-*` and `bg-radial-*` families use `from-*`, `via-*`, and `to-*` stops. They accept interpolation modifiers, arbitrary positions, and explicit stop positions (`4.0.0`).
-
-```html
-<div class="bg-conic/[in_hsl_longer_hue] from-red-600 to-red-600"></div>
-<div class="bg-radial-[at_25%_25%] from-white to-zinc-900 to-75%"></div>
-```
-
-## Compose text, box, inset, and drop shadows
-
-The five default text-shadow sizes introduced in `4.1.0` run from `text-shadow-2xs` through `text-shadow-lg`. Combine a size with `text-shadow-<color>`, or add an opacity modifier to the size to affect its default color.
-
-```html
-<h1 class="text-shadow-lg text-shadow-sky-300">Title</h1>
-<h2 class="text-shadow-lg/30">Subtitle</h2>
-```
-
-Drop-shadow size and color are separate utilities. Color utilities accept opacity modifiers.
-
-```html
-<svg class="drop-shadow-xl drop-shadow-cyan-500/50">...</svg>
-```
-
-Since `4.3.3`, named box, text, drop, and inset shadow sizes accept fractional opacity modifiers:
-
-```html
-<div class="shadow-sm/12.5 text-shadow-sm/12.5 drop-shadow-sm/12.5 inset-shadow-sm/12.5"></div>
-```
-
-## Build composable image masks
-
-The `4.1.0` `mask-*` API builds linear, radial, and conic gradient masks. Directional utilities describe the masked side with stops such as `mask-b-from-*` and `mask-l-to-*`; different mask components can be combined on one element.
-
-```html
-<img class="mask-b-from-50% mask-radial-[50%_90%] mask-radial-from-80%" src="photo.jpg" />
-```
-
-## Wrap overflow-prone text
-
-Use `wrap-break-word` for long words and URLs. Use `wrap-anywhere` when mid-word breaks must participate in intrinsic-size calculation; this can prevent flex overflow without adding `min-w-0` to the child (`4.1.0`).
-
-```html
-<div class="flex">
-  <p class="wrap-anywhere">very-long-content@example.com</p>
+<div class="relative">
+  <span class="absolute inset-be-2 inset-e-2">Status</span>
 </div>
 ```
 
-## Align by the last baseline or safely center
+### Logical block spacing and borders (4.2.0)
 
-`items-baseline-last` aligns flex or grid children to their last text baseline. `self-baseline-last` applies last-baseline alignment to one child.
+Use `pbs-*` and `pbe-*` for block-start and block-end padding, `mbs-*` and `mbe-*` for margins, and `border-bs-*` and `border-be-*` for borders. The corresponding scroll spacing utilities are `scroll-pbs-*` and `scroll-pbe-*` for scroll padding and `scroll-mbs-*` and `scroll-mbe-*` for scroll margins.
 
 ```html
-<div class="grid grid-cols-[1fr_auto] items-baseline-last">...</div>
+<section class="mbs-4 pbe-6 border-bs-2">Details</section>
 ```
 
-Safe alignment utilities from `4.1.0` fall back to start alignment when centered content would overflow in both directions. Append `-safe` to the relevant alignment value across flex and grid properties.
+### Logical sizing (4.2.0)
+
+Use `inline-*`, `min-inline-*`, and `max-inline-*` for inline size and its limits, and `block-*`, `min-block-*`, and `max-block-*` for block size and its limits. Both dimensions follow the writing mode.
 
 ```html
-<ul class="flex justify-center-safe overflow-x-auto">...</ul>
+<div class="inline-48 min-block-24">Content</div>
 ```
 
-## Use logical-property families
+## Alignment, grid tracks, and containers
 
-The `4.3.0` batch describes version 4.2 writing-mode-aware families:
+### Last-baseline alignment for individual items (4.1)
 
-| Purpose | Families |
-|---|---|
-| Block spacing | `pbs-*`, `pbe-*`, `mbs-*`, `mbe-*` |
-| Scroll spacing | `scroll-pbs-*`, `scroll-pbe-*`, `scroll-mbs-*`, `scroll-mbe-*` |
-| Block borders | `border-bs-*`, `border-be-*` |
-| Logical sizing | `inline-*`, `block-*`, and their `min-*` and `max-*` forms |
-| Logical positioning | `inset-s-*`, `inset-e-*`, `inset-bs-*`, `inset-be-*` |
+Use `self-baseline-last` to opt an individual flex or grid item into last-baseline alignment.
 
 ```html
-<div class="pbs-4 mbe-2 min-inline-0 max-block-screen inset-s-0 inset-be-8"></div>
-```
-
-Use `inset-s-*` and `inset-e-*` instead of the deprecated `start-*` and `end-*` families.
-
-## Style scrollbars and reserve gutter space
-
-Choose scrollbar width with `scrollbar-auto`, `scrollbar-thin`, or `scrollbar-none`. Combine it with `scrollbar-thumb-*` and `scrollbar-track-*` colors; both accept the ordinary color forms, including opacity modifiers.
-
-Reserve space with `scrollbar-gutter-auto`, `scrollbar-gutter-stable`, or `scrollbar-gutter-both` to avoid layout shifts (`4.3.0`).
-
-```html
-<div class="scrollbar-thin scrollbar-thumb-sky-700/60 scrollbar-track-sky-100 scrollbar-gutter-stable overflow-auto"></div>
-```
-
-## Create size containers
-
-`@container` creates an inline-size container. `@container-size` creates a size container and exposes block-axis container units such as `cqb` and `cqh`; name it with `@container-size/{name}` (`4.3.0`).
-
-```html
-<div class="@container-size/sidebar">
-  <div class="h-[50cqb]"></div>
+<div class="grid grid-cols-3 items-start">
+  <span class="self-baseline-last">Price</span>
+  <span class="self-baseline-last">$10<br>per month</span>
+  <span>Monthly plan</span>
 </div>
 ```
 
-## Use neutral-adjacent palettes
+### Safe alignment in flex and grid (4.1)
 
-The `4.3.0` batch adds the version 4.2 `mauve`, `olive`, `mist`, and `taupe` palettes as complete default-theme color scales.
-
-```html
-<div class="border border-mist-200 bg-mauve-950 text-mauve-100"></div>
-```
-
-These names behave like other default color palettes, including shade suffixes and opacity modifiers.
-
-## Reach for low-level font features last
-
-Use `font-features-*` to set `font-feature-settings` for font-specific stylistic sets or other OpenType behavior without a dedicated utility (`4.3.0`). Prefer a higher-level utility such as `tabular-nums` whenever one expresses the intent.
+Safe alignment works in both flex and grid. For example, `justify-center-safe` centers the grid tracks when they fit and falls back to start alignment when they overflow, keeping the leading edge accessible.
 
 ```html
-<div class='font-features-["tnum"]'>100.00</div>
+<div class="grid w-32 grid-cols-[12rem] justify-center-safe overflow-x-auto">
+  <div>Wide grid content</div>
+</div>
 ```
+
+### Quarter-unit aspect ratios (4.2.0)
+
+`aspect-*` fractions accept values in quarter-unit increments. For example, `aspect-8.5/11` sets the aspect ratio for US Letter paper.
+
+### Spacing for implicit grid tracks (4.3.2)
+
+`auto-rows-*` and `auto-cols-*` accept bare spacing values. `auto-rows-12` and `auto-cols-16` set the height and width of implicit tracks to 12 and 16 times the theme spacing unit, respectively.
+
+```html
+<div class="grid auto-rows-12 auto-cols-16">
+  <div>Implicit grid cell</div>
+</div>
+```
+
+### Size containers (4.3.0)
+
+`@container-size` sets `container-type: size`, so descendants can use container units such as `cqb` against the container’s block size. Use `@container-size/{name}` to name the container.
+
+```html
+<div class="@container-size/preview h-48">
+  <div class="h-[50cqb]">Half the container’s block size</div>
+</div>
+```
+
+## Scrollbars
+
+### Scrollbar width, colors, and gutters (4.3.0)
+
+`scrollbar-auto`, `scrollbar-thin`, and `scrollbar-none` set the scrollbar width. Use `scrollbar-thumb-*` and `scrollbar-track-*` together to set colors, including slash opacity modifiers, and choose `scrollbar-gutter-auto`, `scrollbar-gutter-stable`, or `scrollbar-gutter-both` to control gutter reservation.
+
+```html
+<div class="h-20 overflow-y-auto scrollbar-thin scrollbar-thumb-slate-900/60 scrollbar-track-slate-100 scrollbar-gutter-stable">
+  <div class="h-40">Scrollable content</div>
+</div>
+```
+
+## Transforms and zoom
+
+### Z-axis rotation (4.0)
+
+Combine `rotate-z-*` with `rotate-x-*` on the same element. Use `perspective-distant` on the parent to give the X-axis tilt visible depth.
+
+```html
+<div class="perspective-distant">
+  <div class="rotate-x-51 rotate-z-43">Tilted card</div>
+</div>
+```
+
+### Z-axis translation and scaling (4.0.0)
+
+Use `translate-z-*` to offset an element in depth and `scale-z-*` to scale depth. Set `transform-3d` on the parent whose children should retain their depth.
+
+```html
+<div class="perspective-distant">
+  <div class="transform-3d scale-z-150">
+    <div class="translate-z-32">Foreground</div>
+  </div>
+</div>
+```
+
+### CSS zoom (4.3.0)
+
+A bare number in `zoom-*` is a percentage, so `zoom-125` sets `zoom: 125%`. Use `zoom-[1.1]` for an arbitrary value or `zoom-(--preview-zoom)` for a CSS variable.
+
+## Gradients and masks
+
+### Custom gradient interpolation (4.0)
+
+A bracketed gradient modifier accepts the full interpolation clause, including `in`. With `in hsl longer hue`, a conic gradient can sweep the color wheel and return to the same hue.
+
+```html
+<div class="size-24 rounded-full bg-conic/[in_hsl_longer_hue] from-red-600 to-red-600"></div>
+```
+
+### Composable gradient masks (4.1)
+
+Use `mask-t-*`, `mask-r-*`, `mask-b-*`, and `mask-l-*` to set gradient stops on individual edges. Edge masks can stack with radial and conic masks on the same element.
+
+```html
+<div class="size-32 bg-indigo-600 mask-r-from-80% mask-b-from-80% mask-radial-from-70% mask-radial-to-85%"></div>
+```
+
+### Radial mask stops and center (4.1.0)
+
+Set a radial mask stop's color and position with separate classes. Use `mask-radial-at-right` to move the gradient center to the right edge.
+
+```html
+<div class="size-32 bg-indigo-600 mask-radial-at-right
+            mask-radial-from-transparent mask-radial-from-15%
+            mask-radial-to-black mask-radial-to-55%"></div>
+```
+
+## Shadows and rings
+
+### Stacking inset and outer shadows (4.0.0)
+
+The `inset-shadow-*` and `inset-ring-*` utilities can stack with `shadow-*` and `ring-*` on the same element, giving you four box-shadow layers.
+
+```html
+<div class="shadow-md ring-1 inset-shadow-sm inset-ring-1">Card</div>
+```
+
+### Opacity on text-shadow sizes (4.1)
+
+Put the slash opacity modifier directly on a text-shadow size. With the default theme, `text-shadow-lg/50` has the same effect as `text-shadow-lg text-shadow-black/50`.
+
+```html
+<h1 class="text-shadow-lg/50">Heading</h1>
+```
+
+### Fractional opacity on named shadows (4.3.3-update-2)
+
+Named box, text, drop, and inset shadow sizes accept fractional percentages as slash modifiers.
+
+```html
+<div class="shadow-sm/12.5 inset-shadow-sm/12.5">Card</div>
+<p class="text-shadow-sm/12.5">Heading</p>
+<img class="drop-shadow-sm/12.5" src="logo.svg" alt="Logo">
+```
+
+### Drop-shadow colors with calculated offsets (4.3.1)
+
+A `drop-shadow-*` color utility can recolor a custom drop shadow whose value contains `calc()`. For example, use `drop-shadow-lifted drop-shadow-indigo-500` with this theme value.
+
+```css
+@theme {
+  --drop-shadow-lifted: 0 calc(0.25rem + 1px) 0.5rem;
+}
+```
+
+## Typography and tab width
+
+### OpenType font features (4.2.0)
+
+Set `font-feature-settings` with `font-features-*` to enable features supported by the current font.
+
+```html
+<p class="font-features-['ss01']">Alternate letterforms</p>
+```
+
+### Tab width (4.3.0)
+
+`tab-2` sets `tab-size: 2` for literal tabs in preformatted text. Use `tab-[12px]` for a fixed tab width or `tab-(--tab-size)` to read it from a CSS variable.
+
+```html
+<pre class="tab-2">&#9;Indented line</pre>
+```
+
+### Spacing-based font sizes (4.3.2)
+
+Use `text-[--spacing(5)]` to set `font-size` to five times the theme spacing unit.
+
+```html
+<p class="text-[--spacing(5)]">Spacing-based text size</p>
+```
+
+## Spacing expressions and arbitrary lengths
+
+### Spacing calculations in arbitrary values (4.0.0-configuration)
+
+`--spacing()` works inside arbitrary utility values. Use it in `calc()` to adjust a multiple of the theme's spacing unit by a fixed length.
+
+```html
+<div class="py-[calc(--spacing(4)-1px)]">Content</div>
+```
+
+### Generated CSS for zero and one spacing units (4.3.1)
+
+Spacing utilities such as `m-0` and `left-0` emit the literal `0`. Utilities such as `m-1` and `left-1` emit `var(--spacing)` directly.
+
+### Zero spacing remains a length (4.3.3-update-2)
+
+`--spacing(0)` compiles to `0px` so it can be used as a length in expressions such as `calc(100% - --spacing(0))`.
+
+### Viewport and font-relative lengths in arbitrary values (2026-11-tailwindcss-release-notes)
+
+Tailwind recognizes units such as `dvmin`, `svi`, `cap`, and `rex` as lengths. For example, `text-[10dvmin]` sets `font-size` without a `length:` type hint.

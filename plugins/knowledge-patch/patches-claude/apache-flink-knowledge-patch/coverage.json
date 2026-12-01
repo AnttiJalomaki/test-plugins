@@ -2,9 +2,9 @@
   "patch": "apache-flink-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-07-29T01:33:00Z",
+  "built_at": "2026-12-01T01:28:12Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.20.1": {
@@ -59,8 +59,8 @@
     },
     "2.2.0": {
       "kind": "versioned",
-      "codex": "fully-known",
-      "build": "omitted"
+      "codex": "gaps",
+      "build": "included"
     },
     "1.20.4": {
       "kind": "versioned",
@@ -72,17 +72,52 @@
       "codex": "gaps",
       "build": "included"
     },
+    "2.0.2-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "2.1.2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "2.1.2-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "2.2.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
+    "2.2.1-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "1.15.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.20.5": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "2.1.3": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.1.3-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "0.3.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -96,9 +131,43 @@
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "2.3.0-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "0.3.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "downloads-and-release-history": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-announcements": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-notes": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-12-apache-flink-documentation": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
   "retire_candidates": [
-    "2.2.0"
+    "2.0.2-update-2",
+    "2.1.2-update-2",
+    "2.2.1-update-2",
+    "2.1.3-update-2",
+    "2.3.0-update-2"
   ]
 }

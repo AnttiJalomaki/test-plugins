@@ -1,111 +1,53 @@
 # Indexing and Query Correctness
 
-## Index visibility and lifecycle
+## Index selection and values
 
-### SAI details in `nodetool tablestats`
+### Legacy secondary index precedence (5.0.4)
 
-`nodetool tablestats` reports selected SAI index state and query-performance
-metrics through the existing table-statistics command (since 5.0.3):
+When a column has both a legacy secondary index (2i) and a Storage-Attached Indexing (SAI) index, Cassandra gives the legacy index priority.
 
-```shell
-nodetool tablestats
-```
+### Empty values in indexes (5.0.4)
 
-### Index choice when legacy 2i and SAI coexist
+Indexing skips empty values for non-literal types and for types that disallow empty values.
 
-When a column has multiple indexes, Cassandra prioritizes a legacy secondary
-index over SAI (since 5.0.4). Query plans and diagnostics should account for
-that precedence.
+## SAI availability, status, and component validation
 
-### Empty-value indexing
+### SAI availability after restart (5.0.5)
 
-Indexes reject empty values for non-literal types and other types that do not
-permit empty values (since 5.0.4).
+Already-built SAI indexes are queryable by the time a restarted node is marked `UP`.
 
-### SAI queryability after restart
+### Forcing the optimized index status format (5.0.7)
 
-Already-built SAI indexes no longer have a gap between a restarted node being
-marked `UP` and its indexes becoming queryable (since 5.0.5).
+Cassandra can be configured to make `IndexStatusManager` always use the optimized index status format.
 
-### SAI state after repair flushes
+### SAI component checksum validation (5.0.9)
 
-When repair flushes a partial partition or row modification, SAI marks the
-index as non-empty (since 5.0.5).
+Checksum validation accounts for segment boundaries when checking Storage-Attached Indexing (SAI) components.
 
-### SAI segments at SSTable-writer switches
+## Query filtering and reconciliation
 
-Switching the current SSTable writer flushes the active SAI segment builder
-(since 5.0.6), so index segment state is not left pending at the boundary.
+### Fetch limits for unresolved static rows (5.0.4)
 
-### Expired-row notifications for secondary indexes
+Replica filtering protection can fetch beyond the query's row limit when resolving a static row.
 
-During compaction, secondary index implementations are notified about rows in
-fully expired SSTables (since 5.0.6). Custom indexes can handle those rows
-consistently.
+### SAI intersection queries over repaired data (5.0.4)
 
-### Segment-aware SAI checksum validation
+SAI fixes a consistency issue in intersection queries that combine repaired index matches with matches on multiple non-indexed columns.
 
-SAI component checksums are validated per segment (since 5.0.9), matching
-segmented index components to the correct checksum boundaries.
+### SAI queries with non-indexed composite columns containing maps (5.0.5)
 
-## Filtering and intersections
+SAI queries now handle tables with multiple columns where a non-indexed composite column contains a map.
 
-### Unresolved static rows in RFP
+### Range tombstones in SAI queries on static columns (5.0.9)
 
-Replica filtering protection does not apply its fetch limit while a static row
-remains unresolved (since 5.0.4).
+Replicas send range tombstones to the coordinator for SAI queries on static columns, so the coordinator can account for range deletions when reconciling results.
 
-### SAI intersection-query consistency
+## Indexes during compaction
 
-SAI intersection queries avoid consistency violations involving repaired index
-matches and matches on multiple non-indexed columns (since 5.0.4).
+### Secondary-index notifications for fully expired SSTables (5.0.6)
 
-### Numeric range intersection evaluation
+During compaction, Cassandra notifies secondary index implementations about rows in fully expired SSTables so that they can clean up stale index entries.
 
-`RowFilter.isMutableIntersection()` evaluates numeric ranges on a single
-column correctly (since 5.0.5).
+### Level-zero sharding with SAI vector indexes (5.0.7)
 
-### SAI queries with composite map filters
-
-Multi-column SAI queries do not fail when a non-indexed column is a composite
-containing a map (since 5.0.5).
-
-## Static columns, deletions, and reconciliation
-
-### Reads after column deletion
-
-Reading a partition whose column was deleted no longer fails with
-`IndexOutOfBoundsException` (since 5.0.3).
-
-### Complex collection-deletion serialization
-
-Mutation serialization preserves complex deletions when a row contains
-multiple collections (since 5.0.4); those deletions are no longer lost in
-serialization.
-
-### SAI queries over static columns
-
-Single-node SAI queries involving static columns return correct results (since
-5.0.5).
-
-### Reconciliation-safe deletions
-
-`RowFilter` does not purge deletions when reconciliation is required (since
-5.0.5), preventing deletion loss while results are reconciled.
-
-### Distributed SAI static-column tombstones
-
-For distributed SAI queries on static columns, range tombstones are sent to
-the coordinator (since 5.0.9), allowing deleted ranges to reconcile correctly.
-
-## SSTable and ANN query execution
-
-### Early-open BTI range queries
-
-Range queries against early-open BTI SSTables return correct results (since
-5.0.6), including before those files are fully opened.
-
-### Score-ordered SAI ANN execution
-
-SAI approximate-nearest-neighbor queries use score-ordered iterators (since
-5.0.7), correcting result execution while improving query speed.
+Cassandra automatically skips level-zero (L0) sharding when an SAI vector index is present on the table.

@@ -1,65 +1,93 @@
 # Configuration and manager
 
-## Builder configuration
+## Distribution and Vite configuration
 
-### Vite config loading
+### ESM-only distribution
 
-The Vite builder accepts `configLoader` through its builder options (since
-`10.5.0`). Put this option under the builder configuration rather than treating
-it as a top-level Storybook setting.
+Source batch: `9.0-10.0`.
 
-## Experimental CLI and development environments
+Storybook 10 publishes only ES modules and requires Node support for loading them with `require()`. The release notes list Node 20.16+, 22.19+, or 24+.
 
-### AI command and instance discovery
+### Vite configuration loader
 
-The experimental, core-bundled `storybook ai` command provides MCP passthrough
-when `STORYBOOK_FEATURE_AI_CLI` is enabled (since `10.5.0`). It accepts `-p` as
-shorthand for `--port` and discovers Storybook instances by either working
-directory or config directory.
+Source batch: `10.5.0`.
 
-When discovery is ambiguous, supply the intended directory and port instead of
-assuming the first running instance is correct.
+Set `configLoader` in the Vite builder options to select how Vite loads its configuration. In a Vite framework’s options, use `builder: { configLoader: 'runner' }` to select the runner loader.
 
-### Browser launch controls
+### Vite Plus compatibility
 
-Agent-driven development does not automatically open a browser (since
-`10.5.0`). When browser launch is requested, Storybook respects `BROWSER` and
-`BROWSER_ARGS`. Set these explicitly in environments that need a particular
-browser executable or launch flags.
+Source batch: `10.5.0`.
 
-## Manager customization
+The optional `vite-plus` peer dependency range includes `0.2.x`.
 
-### Favicon override
+### Vite preview build stats
 
-A favicon injected through `manager-head` can override the manager's default
-favicon (since `10.5.0`):
+Source batch: `2026-11-storybookjs-storybook-release-notes`.
 
-```html
-<link rel="icon" href="/favicon.svg" />
+Starting in Storybook 10.6.8, Vite builds that emit `preview-stats.json` include the full bundler graph in that file.
+
+## Project initialization
+
+### pnpm catalogs during initialization
+
+Source batch: `10.5.0`.
+
+`storybook init` supports pnpm catalogs when adding Vitest addon dependencies.
+
+### Prerelease community frameworks in init
+
+Source batch: `2026-11-storybookjs-storybook-release-notes`.
+
+Starting in Storybook 10.6.7, `storybook init` supports prerelease versions of community frameworks.
+
+## Sidebar, manager, and display parameters
+
+### Default tag exclusion
+
+Source batch: `9.0-10.0`.
+
+The sidebar can exclude stories by tag. Set the initial filter state in `.storybook/main.ts` to hide stories tagged `experimental` by default.
+
+```ts
+export default {
+  tags: { experimental: { defaultFilterSelection: 'exclude' } },
+};
 ```
 
-Confirm that the asset path is available to the manager in both development
-and static builds.
+### Manager favicon override
 
-## Warnings and migrations
+Source batch: `10.5.0`.
+
+Add a favicon link to `.storybook/manager-head.html` to override the manager favicon. For a favicon served from a Storybook static directory, use `<link rel="icon" href="./favicon.ico" />`.
 
 ### Legacy viewport default
 
-The legacy `defaultViewport` parameter emits a warning (since `10.5.0`). Treat
-the warning as a migration requirement even when the preview still renders and
-tests pass.
+Source batch: `10.5.0`.
 
-## Lint and setup integrations
+Storybook warns on the legacy `viewport.defaultViewport` parameter. Set the initial viewport in the preview’s `initialGlobals`, for example `initialGlobals: { viewport: { value: 'mobile1', isRotated: false } }`.
 
-### Oxlint
+### Measure and Outline per story
 
-As of `10.5.1`, the Storybook ESLint plugin provides plugin metadata and
-documents use with oxlint. Its Storybook rules can therefore participate in an
-oxlint-based lint setup; follow the plugin's oxlint configuration shape instead
-of assuming only an ESLint runner can consume the rules.
+Source batch: `10.5.0`.
 
-### AI setup dependency
+Measure and Outline honor their `disable` parameters. To turn off both for a story, use `parameters: { measure: { disable: true }, outline: { disable: true } }`.
 
-Storybook's AI setup guidance targets `msw-storybook-addon` v3 as of `10.5.1`.
-Use that major version when following the setup instructions so the documented
-integration and installed dependency agree.
+## Security patches and embedding
+
+### Storybook 10 security patches
+
+Source batch: `2026-10-storybookjs-storybook-release-notes`.
+
+Storybook 10.6.2 contains fixes for `GHSA-f2ph-cmg5-wxc8` and `GHSA-px85-f4q5-jh77`.
+
+### Dev server embedding and preview messages
+
+Source batch: `2026-10-storybookjs-storybook-release-notes`.
+
+Storybook 8.6.19 and 9.1.21 restrict dev server iframe embedding to localhost origins. The preview accepts `postMessage` traffic only from known manager origins.
+
+### StackBlitz dev server embedding
+
+Source batch: `2026-11-storybookjs-storybook-release-notes`.
+
+Storybook 10.6.6 restores support for embedding the dev server in StackBlitz.

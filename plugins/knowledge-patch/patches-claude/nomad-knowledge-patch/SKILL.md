@@ -1,111 +1,185 @@
 ---
 name: nomad-knowledge-patch
 description: HashiCorp Nomad
-version: "2.0.0"
+version: "2.1.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# HashiCorp Nomad Knowledge Patch
+# HashiCorp Nomad compatibility guidance
 
-Use this skill when planning upgrades, editing jobs or agent configuration,
-operating servers, integrating APIs, or maintaining plugins. Read the topic
-reference that matches the task before proposing a change.
+Load this skill when upgrading Nomad, changing job or agent configuration,
+integrating its APIs or task drivers, or diagnosing scheduling and allocation behavior.
+The references contain migration requirements, configuration details, and examples.
 
 ## Reference index
 
-| Reference | Read for |
+| Reference | Topics |
 | --- | --- |
-| [CLI, API, and observability](references/cli-api-and-observability.md) | CLI flags, API responses, event streams, metrics, and evaluation diagnostics |
-| [Drivers, plugins, and platforms](references/drivers-plugins-and-platforms.md) | External plugins, task drivers, QEMU, execution failures, and platform support |
-| [Jobs, scheduling, and deployments](references/jobs-scheduling-and-deployments.md) | Jobspec validation, deployments, services, templates, secrets, and scheduler behavior |
-| [Security, identity, and governance](references/security-identity-and-governance.md) | ACLs, OIDC, workload identity, Sentinel, quotas, and licensing |
-| [Storage and volumes](references/storage-and-volumes.md) | Dynamic host volumes, CSI visibility, disk accounting, and storage quota schemas |
-| [Upgrading and server operations](references/upgrading-and-server-operations.md) | Upgrade order, server joins, Raft migration, health checks, and downgrade constraints |
+| [CLI, API, and Observability](references/cli-api-and-observability.md) | API fields and responses, job commands, web UI, diagnostics, metrics, events |
+| [Drivers, Plugins, and Platforms](references/drivers-plugins-and-platforms.md) | Plugin configuration and APIs, Docker, exec, raw_exec, Java, QEMU, networking, platforms |
+| [Jobs, Scheduling, and Deployments](references/jobs-scheduling-and-deployments.md) | Validation, placement, resources, deployments, disconnects, templates, secrets, services, artifacts |
+| [Security, Identity, and Governance](references/security-identity-and-governance.md) | ACLs, client and workload identities, OIDC, Consul, Vault, Sentinel, quotas, TLS, licenses |
+| [Storage and Volumes](references/storage-and-volumes.md) | Dynamic host volumes, deletion permissions, feasibility, disk reservation, CSI |
+| [Upgrading and Server Operations](references/upgrading-and-server-operations.md) | Upgrade sequencing, Raft, snapshots, membership, startup, reloads, RPC, support lifecycle |
 
-## Breaking changes and required migrations
+## Breaking changes and deprecations
 
-### Remove unsupported job and task constructs
+### Consul and Vault authentication
 
-- Remove `reschedule` blocks from `system` and `sysbatch` jobs before submitting
-  them to Nomad 1.11.0 or later; submission now fails instead of ignoring the
-  blocks.
-- Rename any task named `alloc`; that name is reserved because it breaks
-  inter-task filesystem isolation.
-- Replace deprecated task-group disconnect fields with the `disconnect` block.
-  The old fields have no effect.
-- Do not depend on task-driver remote tasks. That interface has been removed.
-- Update custom drivers that reference `DriverNetwork.Hash` before building
-  against Nomad 2.0.5; the method is no longer in `plugin/drivers`.
+Use workload identities for allocation authentication to Consul and Vault after
+the deprecated token-based workflows were removed in 1.10.0. Templates that read
+Consul need an explicitly configured Consul workload identity; a `template` block
+no longer triggers automatic identity injection.
+Remove `vault.allow_unauthenticated`, `vault.task_token_ttl`, `vault.token`, and
+`consul.allow_unauthenticated` from agent configurations before upgrading to 1.10.
+Replace the job's `vault.policies` with a Vault role specifying policies and task token TTL.
 
-### Migrate allocation authentication
+### ACL policy writes
 
-The deprecated token-based allocation authentication workflows for Consul and
-Vault have been removed. A task with a `template` block no longer receives an
-implicit Consul identity, so jobs must not depend on that side effect. Use the
-documented identity and secret mechanisms in
-[Security, identity, and governance](references/security-identity-and-governance.md)
-and [Jobs, scheduling, and deployments](references/jobs-scheduling-and-deployments.md).
+From 1.10.6, writes fail for policies with duplicate or invalid keys. Existing
+policies continue to work, but you must correct the source before writing it again.
+Strict write validation also applies from 1.11.0 in the 1.11 line and 1.8.18 in the 1.8 line.
 
-### Update server join configuration
+### Job validation and disconnect settings
 
-Migrate `server.retry_join`, `server.retry_interval`, `server.retry_max`, and
-`server.start_join` to `server.server_join` before Nomad 2.1.0. Unauthenticated
-`nomad server join` and Join Agent API use is deprecated in 2.0.4; Nomad 2.1.0
-requires a token with `agent:write`.
+- From 1.11.0, remove `reschedule` blocks from `system` and `sysbatch` jobs; submissions containing them are rejected.
+- Rename tasks called `alloc` before submission in Enterprise 1.10.6 or Community Edition 1.11.0.
+- Before moving to 1.10, migrate `max_client_disconnect`, `stop_after_client_disconnect`, and `prevent_reschedule_on_lost` to the group-level `disconnect` block. Nomad ignores the legacy fields.
+- From 2.0.6, `reschedule.delay` must be at least one second, and lifecycle task groups must contain at least one main task.
+- From 2.0.5, job validation and registration reject negative `resources.cores` values.
 
-Run a join against the region leader when adding a node, or against the
-authoritative region when federating a region. For a new cluster, prefer
-`server_join` with gossip encryption and mTLS.
+### Template and plugin removals
 
-### Migrate Raft log storage deliberately
+Nomad 1.10.2 removes the Sprig functions listed in the jobs reference from job
+templates. Update templates that call these functions before upgrading.
+Binaries in `plugin_dir` require a matching agent `plugin` block to run;
+`plugin "my-driver" {}` is sufficient when no settings are needed.
+The task-driver interface drops remote task support in 1.10.0; migrate integrations
+that depend on it before upgrading.
+Enterprise 1.10.15 and Community Edition 2.0.5 remove `DriverNetwork.Hash`.
+Update Go integrations that call it before rebuilding against the new API.
 
-Replace the deprecated `raft_boltdb` server parameter with `raft_logstore`.
-The following command migrates BoltDB to WAL:
+### Go API resource fields
 
-```shell
-nomad operator raft migrate-backend
-```
+In 1.11.0, the Go API's `Node` and the Read Node HTTP response deprecate the always-empty
+`Resources` and `Reserved` fields. Read `NodeResources` and `ReservedResources`, respectively.
+Nomad 2.1.0 deprecates `Allocation.Resources` and `Allocation.TaskResources`;
+read `Allocation.AllocatedResources` instead.
+The Nomad API Go module shipped with 2.0.6 requires Go 1.26.0 or later.
 
-The migration cannot be reversed in place. Returning to BoltDB requires a
-snapshot taken before migration. Read
-[Upgrading and server operations](references/upgrading-and-server-operations.md)
-before changing the backend.
+### Server joins and Raft storage
 
-### Update API and metrics consumers
+Nomad 2.0.4 deprecates unauthenticated `nomad server join` and Join Agent API requests;
+2.1.0 will require a token with `agent:write`. Target the region leader when adding
+a node or the authoritative region when federating. Bootstrap a new cluster with
+`server.server_join`, gossip encryption, and mTLS enabled.
+Move `server.retry_join`, `server.retry_interval`, `server.retry_max`, and
+`server.start_join` into `server.server_join` before upgrading to 2.1.0.
+Nomad 2.0.0 deprecates `server.raft_boltdb` in favor of `server.raft_logstore`.
+Take a snapshot before `nomad operator raft migrate-backend`: reverting from WAL
+to BoltDB requires restoring a pre-migration snapshot.
 
-- Replace Go API uses of `Node.Resources` and `Node.Reserved`, which are never
-  populated, with `Node.NodeResources` and `Node.ReservedResources`.
-- Expect `/v1/acl/token/self` to return `200` with an ACL-disabled body when
-  ACLs are off and `403` when ACLs are on without a valid token.
-- Expect client allocation endpoints to return `404`, rather than `500`, when
-  an allocation's node cannot be found.
-- Update eval-broker queries: dispatch and periodic job labels now contain the
-  parent job ID, and `nomad.nomad.broker.eval_waiting` no longer has `eval_id`.
-- Generated check IDs and service rendezvous hashes can change because
-  Nomad-native checks, Consul checks, and rendezvous hashing use SHA-256.
+### Storage reservations and quotas
 
-## High-value configuration
+In 1.11.1, move the deprecated `client.disk_free_mb` reservation to `client.reserved.disk`.
+Schedulable storage is `totalBytes - client.reserved.disk`; `unique.storage.bytesfree`
+is removed. Reserve at least the disk space used by the host OS.
+Move quota `variables_limit` to `variables` in a `storage` block inside `region_limit`.
+Enterprise server upgrades to 1.10.0 migrate stored variable quota limits automatically;
+update quota files used by deployment tooling separately. The security reference
+contains the corresponding Go API field changes.
 
-### Bound server startup work
+## Job and allocation features
 
-Nomad 1.10.1 adds `server.start_timeout`, defaulting to `30s`, for setup and
-startup work such as keyring decryption. A server logs errors and exits when
-the work does not finish in time.
+### Dynamic host volumes
+
+Create volumes while clients are running with `nomad volume create ./data.volume.hcl`
+or the API. Reference the volume in the task group's `volume` block and set
+`volume = "data"` in the task's `volume_mount` block. `sticky = true` keeps replacement
+allocations associated with the same volume for stateful deployments.
 
 ```hcl
-server {
-  start_timeout = "1m"
+volume "data" {
+  type   = "host"
+  source = "data"
+  sticky = true
 }
 ```
 
-### Opt in to allocation metrics
+### Client identities and task secrets
 
-Starting in 1.10.2, clients do not collect or publish allocation metrics when
-`telemetry.publish_allocation_metrics` is unset or false. Enable it explicitly
-on clients that must export those metrics.
+Use the server's `client_introduction` enforcement level to control client registration
+alongside mTLS. Generate signed JWTs with `nomad node intro create` or
+`/v1/acl/identity/client-introduction-token`, optionally restricting node name, node pool, and TTL.
+Servers issue and rotate client identity tokens for RPC authentication and authorization.
+Set their TTL with node-pool `node_identity_ttl`; inspect claims with `nomad node identity get`.
+A `secret` block fetches named values from Nomad, Vault, or a custom secret provider.
+Reference fetched keys with `${secret.<name>.<key>}` in the task specification.
+
+### Templates
+
+Set `once = true` to render a task template once and stop watching for updates.
+
+```hcl
+template {
+  data        = "MODE=production"
+  destination = "local/settings.env"
+  once        = true
+}
+```
+
+From 2.0.4, `run_on_first_render = true` in `change_script` runs the script after the
+first render and on subsequent changes. In 2.0.5, that initial script runs in the
+task's `poststart` lifecycle hook.
+
+### Placement and deployments
+
+Changes limited to `affinity` or `spread` can be applied in place without replacing allocations.
+If they need to redistribute running allocations, include a replacement-triggering
+change, such as a change to a `meta` block.
+Use an `update` block for `system` job rollouts and inspect them with `nomad deployment`
+commands or the web UI. For `service` and `batch` jobs, `count = 0` has the same
+scheduling effect as removing the group and stops its non-terminal allocations.
+
+### Batch runtime limits and experimental queues
+
+From 2.0.3, `max_run_duration` on a `batch` or `sysbatch` task group caps each allocation's runtime.
+Nomad 2.1.0 adds experimental batch job queues on node pools. FIFO orders jobs by
+submission; Dynamic Priority can prioritize by age and fairness based on requested
+resources, placed resources, or both. Nomad 2.1.1 fixes constraint timeouts that could
+expire immediately in 2.1.0.
+
+### Memory reservation without a hard limit
+
+With cluster memory oversubscription enabled, 1.11.2 supports reserve-only memory
+on Docker, `exec`, `raw_exec`, and Podman tasks. Set `memory_max = -1`:
+
+```hcl
+resources {
+  memory     = 256
+  memory_max = -1
+}
+```
+
+## CLI and observability quick reference
+
+Use `-group` when selecting an allocation by job with `nomad alloc exec`,
+`nomad alloc logs`, or `nomad alloc fs`:
+
+```sh
+nomad alloc logs -job -group=web example
+```
+
+Use `-json-output` on `nomad job plan` for JSON or `-t` for templated output.
+`nomad eval status` shows related evaluations, placements, preemptions, and plan annotations;
+annotations describe the intended plan before node feasibility checks.
+`nomad alloc status -verbose <alloc-id>` shows node scores and evaluated/rejected node counts.
+
+Starting in 1.10.2, clients collect and publish allocation metrics only with explicit opt-in.
+Set this on each client whose allocation metrics you monitor:
 
 ```hcl
 telemetry {
@@ -113,96 +187,21 @@ telemetry {
 }
 ```
 
-### Limit submitted job size
+Use `nomad monitor export` for an agent's journald or log-file history.
+`nomad operator debug` captures historical logs with `-log-lookback` and `-log-file-export`.
+From 1.11.2, `EventStream.Stream` exits on the first error; open a new stream to resume watching.
 
-The `job_max_count` server option defaults to `50000` and limits the sum of a
-job's task-group `count` values at submission or scaling time. Changing it does
-not affect existing jobs.
+## Upgrade operations
 
-```hcl
-server {
-  job_max_count = 100000
-}
-```
-
-### Enable more outstanding plan writes
-
-Use the `plan_apply_pipeline` configuration when the leader should have more
-outstanding Raft writes while evaluating plans.
-
-## Common new workflows
-
-### Create and use dynamic host volumes
-
-Create host volumes through the CLI or API without restarting clients, then
-consume them in stateful deployments with `volume` and `volume_mount` blocks.
-
-```shell
-nomad volume create ./internal-plugin.volume.hcl
-```
-
-The scheduler tracks availability, but Nomad does not interpret the underlying
-storage; a volume may use local or highly available network storage. Read
-[Storage and volumes](references/storage-and-volumes.md) for governance and
-visibility details.
-
-### Introduce clients with constrained tokens
-
-Create a signed JWT introduction token, pass it to the joining client, and
-inspect or renew the identity issued after registration:
-
-```shell
-nomad node intro create
-nomad agent -client-intro-token <token>
-nomad node identity get
-nomad node identity renew
-```
-
-Introduction tokens can constrain node names, node pools, and TTLs. Servers
-enforce the configured introduction policy and issue and rotate a client
-identity for RPC authentication alongside mTLS.
-
-### Fetch jobspec secrets
-
-Use a `secret` block to fetch from Nomad, Vault, or a custom secret-provider
-plugin, and interpolate a fetched value as `${secret.secret_name.key}`. Task
-secrets can also interpolate into service check `Header` and `Args` fields and
-service `Tags`.
-
-### Roll out system jobs
-
-`system` jobs support deployments controlled by the job's `update`
-configuration, including blue/green and canary strategies. Inspect deployment
-status in the web UI or with `nomad deployment` commands.
-
-### Inspect placement decisions
-
-Use `nomad eval status` for related evaluations, placed allocations, plan
-annotations, failed placements, and preemptions. Use
-`nomad alloc status -verbose` for evaluated and rejected node counts and node
-scores. The Go API's `Evaluations.Info` populates `RelatedEvals`.
-
-### Generate structured plans
-
-`nomad job plan` accepts `-json-output` and `-t` for structured output.
-
-```shell
-nomad job plan -json-output ./job.nomad
-```
-
-## Upgrade execution guardrails
-
-- Upgrade servers one at a time, then clients. Do not use new features until
-  every relevant node is upgraded.
-- If a client restart exceeds the default `heartbeat_grace` of `10s`, all
-  allocations on that node may be rescheduled. Drain old clients when replacing
-  them.
-- Nomad does not support downgrades. A client downgrade requires draining its
-  allocations and removing its data directory; a safe server downgrade
-  requires reprovisioning the cluster.
-- After each server joins, compare `nomad agent-info` `last_log_index`, check
-  `nomad server members`, and proceed only after replication is current.
-
-Read [Upgrading and server operations](references/upgrading-and-server-operations.md)
-for federated deployments, leave behavior, Raft protocol 3, license validation,
-and single-server recovery details.
+Downgrades are unsupported. Moving clients back requires draining allocations and
+removing the client data directory; moving servers back safely requires reprovisioning the cluster.
+In federated clusters, upgrade every agent in the affected region and every server
+in the authoritative region before relying on new features.
+An in-place client upgrade may reschedule all its allocations if restart exceeds
+the server's `heartbeat_grace`, which defaults to `10s`.
+Before proceeding to the next server, use `nomad agent-info` to check that Raft
+`last_log_index` is close to the other servers' values; repeat after removing an old server.
+From 1.10.1, agents exit on configuration reload errors. Monitor the agent process
+when rolling out changes through reloads.
+For Enterprise upgrades, run `nomad license inspect` with the binary you are about to install.
+The operations reference includes Raft protocol migration and single-server `peers.json` generation.

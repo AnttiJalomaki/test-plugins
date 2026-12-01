@@ -10,216 +10,137 @@ metadata:
 
 # WebAuthn and Passkeys
 
-Use this skill when implementing or reviewing WebAuthn, passkeys, native CTAP
-clients, authenticator capability discovery, credential extensions, attestation
-selection, or hybrid authenticator flows.
-
-First identify the API surface in use. A browser-facing WebAuthn application,
-a native CTAP client, an authenticator, and an operating-system transport layer
-do not expose the same controls. Detect individual capabilities instead of
-assuming that a protocol label makes every related feature available.
-
-## How to apply this skill
-
-1. Classify the component as WebAuthn JavaScript, native CTAP, authenticator
-   firmware, browser or operating-system transport, or payment integration.
-2. Read the compatibility boundaries before mapping a CTAP feature into a web
-   application.
-3. Discover authenticator fields and extensions individually.
-4. Keep authorization tokens within their defined operation and lifetime
-   scope.
-5. Keep credential-creation inputs separate from assertion-only inputs.
-6. Treat hybrid transport and payment primitives as building blocks whose
-   complete flows require support from other components.
+Use this skill when working on CTAP capability discovery, PIN/UV
+authorization, PIN input, payment credentials, registration secrets,
+attestation preferences, or hybrid transport.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [references/pin-uv-and-capability-discovery.md](references/pin-uv-and-capability-discovery.md) | Persistent PIN/UV authorization, credential enumeration, PIN-policy fields, authenticator discovery |
-| [references/credential-extensions-and-attestation.md](references/credential-extensions-and-attestation.md) | Third-party payment assertions, creation-time HMAC secrets, WebAuthn PRF phase rules, attestation format negotiation |
-| [references/hybrid-transport-and-specification-boundaries.md](references/hybrid-transport-and-specification-boundaries.md) | QR and BLE hybrid setup, encrypted tunnels, WebSocket and BLE data channels, Digital Credentials JSON, CTAP/WebAuthn and certification boundaries |
+| [PIN/UV authorization and capability discovery](references/pin-uv-and-capability-discovery.md) | Feature detection; persistent and session-scoped tokens; PIN complexity and length; verification counts |
+| [Credential extensions and attestation](references/credential-extensions-and-attestation.md) | Third-party payments; secrets at registration; attestation format preferences |
+| [Hybrid transport and specification boundaries](references/hybrid-transport-and-specification-boundaries.md) | Proximity and data channels; Digital Credentials messages; JSON and CBOR |
 
-## Compatibility and exposure boundaries
+## Compatibility and authorization checks
 
-### Detect capabilities, not a CTAP 2.2 version value
+### Discover capabilities through fields and extensions
 
-Do not look for `FIDO_2_2` in `authenticatorGetInfo`; that value does not
-exist. Probe the specific fields, options, extensions, or handshake
-capabilities needed by the implementation.
+Detect CTAP 2.2 features through the relevant
+`authenticatorGetInfo` fields and extensions.
 
-There is also no separate CTAP 2.2 certification category. Certification uses
-the backwards-compatible CTAP 2.3 profile, so certification status is not a
-substitute for runtime capability discovery.
+The version list omits `FIDO_2_2`.
+CTAP 2.3 is the backward-compatible certification target.
 
-### Keep CTAP and WebAuthn claims separate
+See [capability discovery](references/pin-uv-and-capability-discovery.md#capability-discovery).
 
-CTAP and W3C WebAuthn are complementary specifications. A capability defined
-for native authenticator communication does not by itself:
+### Restrict persistent PIN/UV tokens to supported reads
 
-- establish the normative status of WebAuthn Level 3;
-- guarantee exposure through the WebAuthn JavaScript API; or
-- prove that the active browser, operating system, and authenticator support
-  the complete flow.
+Native CTAP clients can use persistent PIN/UV auth tokens
+across power cycles for these operations only:
 
-Document which layer owns each feature and test the actual integration path.
+- `enumerateRPs`
+- `enumerateCredentials`
+- `getCredentialMetadata`
 
-## PIN/UV authorization and discovery
+Use a session-scoped `cm` token for credential-management writes.
 
-### Restrict persistent authorization to enumeration
+See [PIN/UV authorization](references/pin-uv-and-capability-discovery.md#persistent-and-session-scoped-authorization).
 
-CTAP 2.2 persistent PIN/UV authorization tokens can survive authenticator
-power cycles. Their scope is deliberately read-only and limited to:
+### Distinguish hybrid proximity from data transfer
 
-- `enumerateRPs`;
-- `enumerateCredentials`; and
-- `getCredentialMetadata`.
+For QR-initiated hybrid transactions in CTAP 2.2:
 
-They cannot authorize credential creation or assertions. Do not reuse one for
-`authenticatorMakeCredential`, `authenticatorGetAssertion`, or any operation
-outside the three credential-management reads.
-
-Persistent tokens complement session-scoped `cm` tokens; they do not replace
-all credential-management authorization. WebAuthn does not expose the
-persistent form, so it is primarily relevant to native CTAP clients.
-
-### Read PIN-policy signals from `authenticatorGetInfo`
-
-Capability discovery can report:
-
-| Field | Use |
+| Role | Channel |
 | --- | --- |
-| `pinComplexityPolicy` | Detect authenticator-specific PIN complexity policy information |
-| `pinComplexityPolicyURL` | Offer the optional device-specific policy guidance URL |
-| `maxPINLength` | Shape client-side maximum-length handling |
-| `uvCountSinceLastPinEntry` | Observe user-verification activity since the last PIN entry |
-| `attestationFormats` | Discover supported attestation statement formats |
+| Proximity | BLE |
+| Data transfer | Encrypted WebSocket tunnel |
 
-The protocol does not define one universal complexity rule set and does not
-require every authenticator to enforce such a set. Use the reported fields to
-shape validation and rejection guidance without inventing a universal PIN
-policy.
+BLE as an alternative data channel starts in CTAP 2.3.
 
-## Credential extensions and attestation
+See [hybrid channels](references/hybrid-transport-and-specification-boundaries.md#proximity-and-data-transfer).
 
-### Choose the HMAC-secret input for the ceremony phase
+## PIN input and verification
 
-For native CTAP credential creation, `hmac-secret-mc` derives a
-credential-specific secret during `authenticatorMakeCredential`. This avoids
-performing a separate `authenticatorGetAssertion` immediately after
-registration merely to derive the secret.
+### Check complexity policy each session
 
-At the WebAuthn layer, the PRF input `eval` is the creation-time counterpart.
-`evalByCredential` remains assertion-only; do not send or model it as a
-credential-creation input.
+Read `authenticatorGetInfo.pinComplexityPolicy` each session.
+Use it to see whether authenticator-specific rules are active.
 
-### Treat third-party payment as a primitive
+See [PIN complexity and length](references/pin-uv-and-capability-discovery.md#pin-complexity-and-length-limits).
 
-The `thirdPartyPayment` extension allows a credential registered by one
-relying party to be asserted when another party initiates the transaction. It
-is the CTAP primitive used for Secure Payment Confirmation.
+### Apply both PIN length limits
 
-It is not a complete payment flow. Confirm coordinated browser or client
-support and keep the surrounding payment protocol responsible for its own
-transaction logic and checks.
+Use `maxPINLength` alongside `minPINLength`
+to constrain PIN input.
 
-### Negotiate attestation formats explicitly
+### Link to rules after a complexity rejection
 
-`authenticatorMakeCredential` can send
-`attestationFormatsPreference`, an ordered list of acceptable attestation
-statement formats. The authenticator selects its most-preferred supported
-match.
+On a complexity rejection, link to the device's rules
+using `pinComplexityPolicyURL` when available.
 
-Use `getInfo.attestationFormats` to learn supported formats, then construct the
-ordered preference list. This avoids trial-and-error discovery while
-preserving both client acceptability and authenticator preference.
+### Use verification counts when considering a PIN prompt
 
-## Hybrid transport
+Use `authenticatorGetInfo.uvCountSinceLastPinEntry`
+to count user verifications since the last PIN entry
+when deciding whether to defer a PIN prompt.
 
-### Assign transport ownership correctly
+See [verification counts](references/pin-uv-and-capability-discovery.md#user-verifications-since-pin-entry).
 
-Hybrid flows combine QR initiation, BLE proximity pairing, and an encrypted
-network tunnel. Browsers and operating systems implement this transport;
-roaming-authenticator SDKs should not assume that they own the entire hybrid
-stack.
+## Credential extensions
 
-For QR-initiated flows, CTAP 2.2 uses WebSocket tunnels as the data channel.
-CTAP 2.3 adds BLE as an alternative data channel. Do not describe the later
-BLE data channel as if it replaced the BLE proximity role in the earlier
-flow.
+### Assert third-party payment credentials
 
-### Keep JSON hybrid messages distinct from direct CTAP
+The `thirdPartyPayment` extension lets a Secure Payment
+Confirmation client assert a credential when the transaction
+initiator differs from the credential's relying party.
 
-CTAP 2.2 supports JSON-formatted Digital Credentials API messages over hybrid
-transport. The hybrid handshake advertises this with the `dc` capability.
+With `python-fido2` 2.0.0 or later:
 
-Direct CTAP communication continues to use CBOR. Negotiate the hybrid
-capability before sending Digital Credentials JSON, and do not generalize that
-JSON encoding to direct authenticator commands.
+- Opt in to the `thirdPartyPayment` extension.
+- Use a client that supports the WebAuthn payment extension.
 
-## Implementation workflow
+See [third-party payments](references/credential-extensions-and-attestation.md#third-party-payment-credentials).
 
-### 1. Identify the caller and ceremony
+### Derive a credential secret during registration
 
-Record whether the caller is browser JavaScript or a native CTAP client, and
-whether the operation is discovery, credential creation, assertion, or
-credential-management enumeration.
+Use `hmac-secret-mc` with `authenticatorMakeCredential`
+to derive a credential-specific secret during registration.
 
-### 2. Discover only what the operation needs
+This avoids a separate assertion for secret derivation.
+The corresponding WebAuthn PRF input on creation is `prf.eval`.
 
-Probe the relevant `getInfo` fields, make-credential options, extensions, or
-hybrid handshake capabilities. Missing capabilities should produce a clear
-fallback or unsupported result rather than a guessed protocol-version branch.
+See [registration secrets](references/credential-extensions-and-attestation.md#credential-secrets-at-registration).
 
-### 3. Enforce phase and scope boundaries
+## Attestation preferences
 
-- Limit persistent PIN/UV tokens to the three read-only enumeration actions.
-- Use `hmac-secret-mc` or PRF `eval` for creation-time derivation.
-- Reserve `evalByCredential` for assertions.
-- Use `thirdPartyPayment` only within a coordinated payment flow.
+### Discover supported statement formats
 
-### 4. Negotiate rather than probe by failure
+Read `authenticatorGetInfo.attestationFormats`
+to discover supported attestation statement formats.
 
-Read `getInfo.attestationFormats` before sending an ordered
-`attestationFormatsPreference`. Read PIN-policy fields before composing PIN
-validation and rejection guidance.
+### Supply an ordered preference list
 
-### 5. Test the owning layers together
+Pass an ordered `attestationFormatsPreference` list
+to `authenticatorMakeCredential`.
 
-For hybrid and payment behavior, test the browser or client, operating system,
-authenticator, relying parties, and surrounding protocol components that
-participate in the chosen flow.
+This lets the authenticator select the highest-priority
+format it supports.
 
-## Common mistakes
+See [attestation formats](references/credential-extensions-and-attestation.md#attestation-format-preferences).
 
-| Mistake | Correction |
+## Digital Credentials over hybrid transport
+
+### Check the handshake before exchanging messages
+
+Check for `dc` in the hybrid handshake before exchanging
+Digital Credentials API messages in JSON.
+
+### Keep the message encodings distinct
+
+| Communication | Encoding |
 | --- | --- |
-| Checking `FIDO_2_2` | Detect each required CTAP 2.2 capability |
-| Treating certification as feature detection | Test fields, options, extensions, and handshake capabilities at runtime |
-| Using a persistent token for creation or assertion | Restrict it to `enumerateRPs`, `enumerateCredentials`, and `getCredentialMetadata` |
-| Applying one universal PIN-complexity policy | Follow authenticator-reported policy signals and device guidance |
-| Sending `evalByCredential` during registration | Use creation-time `eval`; keep `evalByCredential` assertion-only |
-| Treating `thirdPartyPayment` as the payment protocol | Integrate it as the CTAP primitive within a coordinated flow |
-| Encoding direct CTAP commands as JSON | Keep direct CTAP in CBOR; JSON here is negotiated Digital Credentials traffic over hybrid transport |
-| Implementing hybrid entirely in a roaming SDK | Account for browser and operating-system ownership |
+| Digital Credentials API messages over hybrid transport | JSON |
+| Direct CTAP communication | CBOR |
 
-## Review checklist
-
-- The code identifies its API surface and does not assume native CTAP features
-  are available to WebAuthn JavaScript.
-- Capability checks target individual fields and options rather than a
-  nonexistent `FIDO_2_2` value.
-- Persistent authorization is accepted only for the three permitted read-only
-  credential-management operations.
-- PIN rejection guidance is derived from authenticator signals without
-  claiming a universal protocol-defined complexity rule.
-- Creation-time secret derivation uses the creation input, while
-  per-credential assertion inputs stay in the assertion path.
-- Third-party payment assertions are gated on coordinated client support.
-- Attestation preferences are ordered and intersect known authenticator
-  support.
-- Hybrid JSON is gated by `dc`, while direct CTAP remains CBOR.
-- Tests cover the browser or operating-system transport layer for hybrid
-  behavior.
-- Documentation does not infer WebAuthn Level 3 status or JavaScript exposure
-  solely from CTAP behavior.
+See [Digital Credentials messages](references/hybrid-transport-and-specification-boundaries.md#digital-credentials-messages).

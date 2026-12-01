@@ -1,80 +1,53 @@
 # Rosbag2 and Actions
 
-## Action Introspection and Generic Clients
+## Action introspection
 
-The CLI can introspect a live action:
+In Kilted (`kilted-kaiju`), use `ros2 action echo /fibonacci` to inspect the
+`/fibonacci` action. Rosbag2 can record and replay action data using the generic
+action-client support added to `rclcpp`.
 
-```sh
-ros2 action echo <action_name>
-```
+## Multiple-bag playback
 
-Rosbag2 can record and replay action data. Include action traffic when a bag
-must preserve an action interaction rather than recording only its related
-topics.
-
-`rclcpp` provides generic action client support. This is the client capability
-used by tooling that must work with an action discovered at runtime instead of
-being compiled for one action type.
-
-## Merge Multiple Bags During Playback
-
-`ros2 bag play` accepts repeated `-i` or `--input` options and merges those
-inputs during playback:
+In Kilted (`kilted-kaiju`), repeat `-i` or `--input` to play several bags together:
 
 ```sh
-ros2 bag play -i bag1 -i bag2 -i bag3
+ros2 bag play -i bag1 -i bag2
 ```
 
-Use one input option per bag. Do not treat multiple input bags as a request for
-separate sequential playback processes.
+## Playback by publication timestamp
 
-## Select Playback Message Order
-
-The default message order is `received`, which uses reception timestamps. To
-order messages by publication timestamp, select `sent`:
+In Kilted (`kilted-kaiju`), use publication order with:
 
 ```sh
-ros2 bag play <bag> --message-order sent
+ros2 bag play bag1 --message-order sent
 ```
 
-Choose the order deliberately when merged bags or transport delay make
-reception order differ from publication order.
+The default `received` orders playback by reception timestamp.
 
-## Inspect Bag Contents
+## Snapshot output files
 
-`ros2 bag info --sort` can sort topics, services, and actions by:
+In Kilted (`kilted-kaiju`), each snapshot trigger writes a new bag file.
+Code that collects snapshots should expect a separate file for each trigger.
 
-- name;
-- type; or
-- recorded-message count.
+## Sorting bag contents
 
-With verbose output, `--size-contribution` reports each topic's share of total
-bag size:
+In Kilted (`kilted-kaiju`), `ros2 bag info --sort` can sort topics, services,
+and actions by name, type, or recorded message count.
+
+## Per-topic bag size
+
+In Kilted (`kilted-kaiju`), combine the size contribution option with verbose
+output to see how much each topic contributes to the bag size:
 
 ```sh
-ros2 bag info -v --sort <criterion> --size-contribution <bag>
+ros2 bag info -v --size-contribution bag1
 ```
 
-Use sorting to make large inventories comparable and size contribution to find
-the topics dominating storage.
+## Rosbag2 log level
 
-## Configure Logging
-
-Both playback and recording accept `--log-level`:
+In Kilted (`kilted-kaiju`), `ros2 bag play` and `ros2 bag record` accept
+`--log-level`, for example:
 
 ```sh
-ros2 bag play <bag> --log-level debug
-ros2 bag record <topics...> --log-level debug
+ros2 bag play bag1 --log-level debug
 ```
-
-Set the option on the Rosbag2 command whose diagnostics are needed; it is not
-limited to playback.
-
-## Snapshot Output Semantics
-
-Every trigger during snapshot-mode recording writes a new bag file. Snapshot
-files are no longer reused.
-
-Consumers must discover or track each newly created bag. Retention, upload,
-naming, and cleanup logic should not assume that later triggers overwrite or
-append to a single reusable snapshot file.

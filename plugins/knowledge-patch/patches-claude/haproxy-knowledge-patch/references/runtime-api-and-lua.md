@@ -1,97 +1,142 @@
 # Runtime API and Lua
 
-## Master CLI sessions
+## Runtime sessions, payloads and object inspection
 
-### Persistent worker selection (since 3.2.0)
+### Persistent Master CLI worker sessions (3.2.0)
 
-Select a worker by relative PID with `@@` instead of `@` to keep the Master
-CLI session interactive until exit or command completion. This also carries
-the master's prompt mode into the worker.
+Use `@@1` to stay attached to worker 1 and inherit the master's interaction mode. Use `prompt i` for interactive sessions without prompts, `prompt p` to show prompts, or `prompt n` for non-interactive mode. The `dpapi` event ring carries ACME notifications for the Data Plane API.
 
-The `prompt` command accepts `n`, `i`, and `p`. Persistent mode can subscribe
-to event rings, including the `dpapi` ring initially used for ACME
-notifications.
+### Runtime API payload size (3.4)
 
-## Runtime backend lifecycle
+Set the global `tune.cli.max-payload-size` directive to cap the payload size accepted by the Runtime API.
 
-### Creating and publishing a backend (since 3.4.0)
+### Full Runtime API command lines (2026-10-haproxy-release-notes)
 
-The Runtime API can add, publish, unpublish, and delete a complete backend
-without a reload. Publication is required before the backend is available for
-routing.
+The Runtime API now recognizes the final command on an input line that is exactly `tune.bufsize` bytes long.
 
-```text
-add backend test-backend from mydefaults mode http
-add server test-backend/server1 127.0.0.1:3000 check
-enable server test-backend/server1
-enable health test-backend/server1
-publish backend test-backend
-```
+### Slash-prefixed file descriptor queries (2026-08-haproxy-release-notes)
 
-Disabled or unpublished backends selected by `use_backend` or
-`default_backend` are skipped unless `force-be-switch` is set.
+The Runtime API accepts the slash-prefixed descriptor form of `show fd`, for example `show fd /42`.
 
-For safe removal, set each server to maintenance, wait for `srv-removable`,
-and delete it. Unpublish the backend, wait for `be-removable`, then delete the
-backend.
+### Filtering active streams (3.2.0-update-2; 3.2)
 
-## Certificate operations
+The Runtime API command `show sess` can filter active streams by frontend, backend, or server. These filters were also backported to the 3.1 branch.
 
-### Certificate-list aliases (since 3.3.0)
+### Runtime CPU placement and list churn (3.3.0)
 
-`add ssl crt-list` no longer checks whether a certificate's filesystem path
-matches its in-memory name, allowing `crt-store` aliases to work with
-`crt-list`. The caller must ensure that the supplied path or alias identifies
-the intended certificate.
+`show dev` reports thread-to-CPU bindings. `show info` reports the number of lines added to and removed from maps and ACLs.
 
-### Certificate dumping utility (since 3.3.0)
+### Runtime map entry count (3.4)
 
-The `haproxy-dump-certs` script writes certificates obtained through the stats
-or master socket to the filesystem.
+`show map` includes `entry_cnt` in each map's listing, so a client can read the number of entries without fetching the entries.
 
-## Runtime diagnostics
+### Multiline Runtime map and ACL updates (2026-11-haproxy-release-notes)
 
-### Thread and map/ACL diagnostics (since 3.3.0)
+In 3.4.9, newline-delimited payloads to `add map` and `add acl` are split into separate keys.
 
-`show dev` reports thread-to-CPU bindings. `show info` reports added and
-removed line counts for map and ACL files. These counters can identify
-automation that continually adds entries without removing them.
+### QUIC connection and stream diagnostics (3.2.0-update-2; 3.3.0-update-2)
 
-## Lua mutable pattern references
+**3.2.0-update-2:** Run `show quic stream` on the Runtime API to list individual active QUIC streams.
 
-### The `patref` API (since 3.2.0)
+**3.3.0-update-2:** The Runtime API command `show quic` now lists backend connections and marks them in its output. It also accepts a `clo` filter.
 
-Use `core.get_patref` to obtain a mutable reference to an ACL or Map file. A
-reference supports:
+## Runtime certificate management and inspection
 
-- adding and removing patterns;
-- replacing Map values;
-- bulk additions;
-- whole-file replacement through `prepare()` and `commit()`;
-- event callbacks.
+### Adding listener certificates and aliases (3.2.0-update-2; 3.3.0)
+
+**3.2.0-update-2:** The `add ssl crt-list` Runtime API command can add certificates to listeners without an explicit `crt-list` in the configuration, including frontends whose `ssl-f-use` directives create an internal list.
+
+**3.3.0:** `add ssl crt-list` now accepts in-memory certificate aliases created with `crt-store`. It no longer verifies that a certificate path matches its in-memory name, so verify the path when supplying a path instead of an alias.
+
+### Certificate and SNI inspection (3.2.0-update-2; 3.2; 2026-08-haproxy-release-notes)
+
+**3.2.0-update-2:** `show ssl cert` now lists all filenames associated with each certificate. Use `show ssl sni` to see effective SNI matches per listener, including negative filters, certificate types, filenames, and validity dates. Add `-A` to show expired or soon-to-expire certificates.
+
+**3.2:** `show ssl sni` returns tab-delimited fields. Split on tabs when parsing the response because certificate dates contain spaces.
+
+**2026-08-haproxy-release-notes:** `show ssl sni -f <frontend>` now detects when the named frontend is missing.
+
+### Certificate export helper (3.3.0)
+
+Use `haproxy-dump-certs` to save certificates from the stats or master socket to the filesystem.
+
+### Interrupted TLS Runtime API transactions (2026-11-haproxy-release-notes)
+
+3.4.8 resets the pending certificate transaction when `commit ssl cert` is interrupted. 3.4.9 also resets interrupted CA and CRL commits.
+
+## Lua configuration and event-driven services
+
+### Lua 5.5 and standard-library loading (3.4)
+
+Builds can use Lua 5.5. Set the global `tune.lua.openlibs` directive to choose which standard libraries scripts can use, such as omitting `os` and `io` to remove their process and file APIs, `package` to prevent loading native modules through `require()`, or `debug` to disable its introspection APIs.
+
+### Lua boolean conversion and configuration order (3.2.0; 3.2.0-update-2)
+
+Set `tune.lua.bool-sample-conversion normal` in `global` to receive Lua booleans from boolean fetches. The default still converts them to integers 0 and 1. Place `tune.lua.bool-sample-conversion` before `lua-load`; a later setting emits a warning and is ignored.
+
+### Lua pattern references (3.2.0)
+
+Use `core.get_patref` to update a loaded ACL or map. The reference supports bulk additions with `add_bulk`, replacing a whole set with `prepare()` and `commit()`, and event callbacks.
 
 ```lua
-local ref = core.get_patref("virt@cached_paths.txt")
-if ref ~= nil then
-    ref:add(txn.f:path())
+local paths = core.get_patref("virt@cached_paths.txt")
+if paths then
+    paths:add("/status")
 end
 ```
 
-## Lua sample conversion
+### Lua TCP receive timeouts (3.2.0)
 
-### Boolean samples (since 3.2.0)
+`AppletTCP:receive()` accepts an optional timeout so a TCP service can resume periodic work while waiting for input.
 
-Lua fetches continue to convert boolean samples to integers `0` and `1` by
-default. Opt in to actual Lua booleans with:
+### Event-driven Lua applets (3.2.0-update-2)
 
-```haproxy
-global
-    tune.lua.bool-sample-conversion normal
+`AppletTCP:try_receive()` reads available data without waiting. Use `core.wait()` to yield until an event or an optional timeout, and `Queue.alarm()` to wake a task across Lua contexts.
+
+### Scoped variable dumps (3.4)
+
+Use `dump_all_vars` to list variables in a scope, with optional name-prefix filtering and a configurable delimiter.
+
+## Lua HTTP filters and clients
+
+### Lua filter payload lengths (3.2.0-update-2)
+
+Use `HTTPMessage.set_body_len()` in an HTTP filter to change the advertised length when rewriting a body. It can switch to chunked framing when the final length is unknown.
+
+### Lua filter input state (2026-11-haproxy-release-notes)
+
+In 3.4.9, `HTTPMessage.eom`, `HTTPMessage.may_recv`, and `Channel.may_recv` reflect the data visible to the current filter. `HTTPMessage.set_eom` and `HTTPMessage.unset_eom` are restricted to visible data, and `HTTPMessage.closed()` checks whether input has closed.
+
+### Empty Lua HTTP message copies (2026-09-haproxy-release-notes)
+
+Lua HTTP message duplication now consistently returns `nil` when there is no data to copy.
+
+### Lua HTTP clients are single use (3.2.0-update-2)
+
+Create a fresh Lua HTTP client object for each request. Reusing an instance now raises an error.
+
+### Lua HTTP client header limits (2026-11-haproxy-release-notes)
+
+In 3.4.9, the Lua HTTP client raises an error when a request supplies too many headers.
+
+### Internal HTTP client request framing (3.3.0-update-2)
+
+The internal HTTP client sends a `Content-Length` header for requests whose payload length is known. Those requests can now reach servers that reject chunked request bodies.
+
+## Enterprise Data Plane API migration
+
+### Certificate-load API paths require the parent store (enterprise-3.3-and-aloha-18.0)
+
+Enterprise Data Plane API 3.3 requires the parent `crt-store` name in the path for every certificate-load operation. Update clients to use these routes when upgrading.
+
+```text
+GET    /services/haproxy/configuration/crt_stores/{crt_store}/crt_loads
+POST   /services/haproxy/configuration/crt_stores/{crt_store}/crt_loads
+GET    /services/haproxy/configuration/crt_stores/{crt_store}/crt_loads/{certificate}
+PUT    /services/haproxy/configuration/crt_stores/{crt_store}/crt_loads/{certificate}
+DELETE /services/haproxy/configuration/crt_stores/{crt_store}/crt_loads/{certificate}
 ```
 
-## Lua TCP applets
+### Data Plane API endpoint removals (enterprise-3.3-and-aloha-18.0)
 
-### Timed receives (since 3.2.0)
-
-`AppletTCP:receive()` accepts an optional timeout. An interactive TCP service
-can therefore resume periodic work instead of waiting indefinitely for input.
+The `/services/git` configuration management endpoints and `/services/aloha` service management endpoints are deprecated but still functional in Enterprise Data Plane API 3.3.0. Migrate workflows that use either group before upgrading to API 3.4.0, which removes both.

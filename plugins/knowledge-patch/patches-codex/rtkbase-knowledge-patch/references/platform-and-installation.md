@@ -1,183 +1,151 @@
 # Platform and Installation
 
-## Platform requirements
+## Platform requirements and upgrades
 
-RTKBase 2.7.0 supports Debian 13 (Trixie). Updates require Debian 12,
-Ubuntu 24.04, or newer. Python versions earlier than 3.11 are deprecated.
+### Platform and Python support
 
-## Ready-to-flash images and first boot
+RTKBase 2.7.0.
 
-RTKBase publishes ready-to-flash Armbian images for 64-bit Raspberry Pi and
-Orange Pi Zero, Zero 2, and Zero 3 boards. Flash the downloaded image archive to
-microSD, connect Ethernet and the GNSS receiver, and allow at least about five
-minutes for the first boot. Then browse to `http://basegnss.local` or the board's
-IP address. The initial web password is `admin`.
+RTKBase now supports Debian 13 (Trixie). Systems older than Debian 12 or Ubuntu 24.04 can no longer update RTKBase, and Python versions below 3.11 are deprecated.
 
-SSH is available as `basegnss@basegnss.local` with password `basegnss!`. The
-image's first-boot configuration can optionally enable Wi-Fi and a serial port
-before the board starts.
+### RTKLIB installer fallback
 
-## Release installer
+RTKBase 2.6.1.
 
-The normal installer fetches dependencies and RTKBase, deploys services, detects
-the receiver, and configures supported U-Blox ZED-F9P, Septentrio Mosaic-X5, and
-Unicore UM980/UM982 receivers as base stations:
+The installer runs additional checks before installing prebuilt RTKLIB command-line tools. If the previously installed RTKLIB release is unusable, the installer builds RTKLIB from source.
+
+### Release number during upgrades
+
+RTKBase 2.6.1.
+
+During an upgrade, RTKBase writes the new release number to `settings.conf` before restarting services.
+
+## Installation and LAN discovery
+
+### Ready-to-flash images and first boot
+
+The BaseGNSS Armbian images for 64-bit Raspberry Pi and Orange Pi Zero, Zero 2, and Zero 3 provide SSH access via `ssh basegnss@basegnss.local` with password `basegnss!`. With the receiver and Ethernet connected, allow about five minutes or more for first boot, then open `http://basegnss.local/` or the board's IP address on the same LAN using the web password `admin`. [Image releases](https://github.com/Stefal/build/releases/latest)
+
+### Release installation
+
+Connect the GNSS receiver before running the installer so it can detect and configure it alongside the prerequisites and services. After installation, open the board's IP address in a browser and use **Settings** to enter the fixed coordinates and caster credentials.
 
 ```bash
-cd ~
 wget https://raw.githubusercontent.com/Stefal/rtkbase/master/tools/install.sh -O install.sh
 chmod +x install.sh
 sudo ./install.sh --all release
 ```
 
-The source passed after `--all` may be `release`, `repo`, `url`, or `bundled`.
-Repository installs add `--rtkbase-repo <branch>`, custom downloads add
-`--rtkbase-custom-source <url>`, and `--user=<name>` selects both the service user
-and the `/home/<name>/rtkbase` installation path.
+### Installer sources and service account
 
-An unsupported receiver must be configured manually to emit raw or RTCM3 data.
-Select its port afterward in the Settings page.
+Use `--all repo --rtkbase-repo dev` with the installer from the `dev` branch to install that branch, `--all bundled` when the script includes the release archive, or `-f <url>` to fetch an archive as a separate step. `--user=john` installs under `/home/john/rtkbase` and sets `User=john` in the service units.
 
-## Staged installation and receiver access
+### Staged installation
 
-The installation can be split into these flags:
+Without `--all`, the installer has separate steps for `--dependencies`, `--rtklib`, `--rtkbase-release`, and `--unit-files`. Use `--start-services` to start `rtkbase_web`, `str2str_tcp`, `gpsd`, and `chrony` after setup.
 
-- `--dependencies`
-- `--rtklib`
-- `--rtkbase-release`
-- `--unit-files`
-- `--gpsd-chrony`
-- `--detect-gnss`
-- `--configure-gnss`
-- `--start-services`
+### LAN discovery
 
-`--no-write-port` makes detection report the receiver without updating
-`settings.conf`. Detection and configuration can be combined:
+Install the Avahi service definition with `sudo ./install.sh --zeroconf`, or copy `rtkbase/tools/zeroconf/rtkbase_web.service` into `/etc/avahi/services/` and substitute the HTTP port for `{port}`. On Linux or Windows, the `find_rtkbase` utility in `tools/find_rtkbase/dist/` can find the station and open its web interface.
 
-```bash
-sudo ./install.sh --detect-gnss --configure-gnss
-```
+## Web access, network identity, and map settings
 
-To use a receiver configuration tool from another machine, temporarily expose
-the serial port over TCP. Adjust the device and baud rate for the receiver:
+### Web authentication
 
-```bash
-sudo socat tcp-listen:128,reuseaddr /dev/ttyS1,b115200,raw,echo=0
-```
+`[general]` uses the exact key `web_authentification`, which defaults to `true`. Set `new_web_password` to change the password on the next start of `rtkbase_web`, after which RTKBase clears that field and stores the hash in `web_password_hash`.
 
-The remote tool connects to TCP port 128. Stop `socat` after configuration so the
-receiver is not left exposed.
+### Custom web port
 
-## Service topology
+RTKBase 2.6.1.
 
-`str2str_tcp.service` is the primary RTKLIB instance. It reads the receiver and
-publishes its raw stream for other services. Separate `run_cast.sh` instances
-consume that stream for:
+RTKBase uses the configured `web_port` value for its web interface.
 
-- upstream NTRIP A and B;
-- a local NTRIP caster;
-- RTCM TCP and UDP server or client output;
-- serial RTCM output; and
-- file logging.
+### External TCP access to the GNSS receiver
 
-The web UI runs as `rtkbase_web`. `rtkbase_archive.timer` runs raw-data archival
-and cleanup. The installer can deploy and start these units.
+RTKBase 2.7.0.
 
-For a manual deployment, copy units to `/etc/systemd/system`, replace their
-`{user}` placeholder, run `systemctl daemon-reload`, and enable the required
-units.
+Use **Tcp host addr** in the web interface's **Settings** page to allow or block external TCP access to the GNSS receiver.
 
-## Core `settings.conf` fields
+### Network interface MAC address
 
-`settings.conf` is a sectioned, shell-style configuration read by `run_cast.sh`.
-A core configuration resembles:
+RTKBase 2.7.0-update-2.
 
-```ini
-[main]
-position='47.0983869 -1.2655108 36.40'
-com_port='/dev/ttyACM0'
-com_port_settings='38400:8:n:1'
-antenna_info='ADVNULLANTENNA'
-tcp_port='5015'
-```
+The web interface's **Settings** page shows the network interface's MAC address, which you can use to identify the interface on your network.
 
-Important field rules:
+### Mount name in the page title
 
-- `position` is ordered latitude, longitude, height.
-- Serial parameters use `baud:data-bits:parity:stop-bits`.
-- `antenna_info` must contain no spaces.
-- Raw TCP defaults to port 5015. Changing it also requires changing gpsd's
-  `DEVICES` value.
-- `ext_tcp_source` and `ext_tcp_port` can substitute another base's raw stream
-  during development.
-- `gnss_rcv_web_ip` and `gnss_rcv_web_proxy_port` expose a receiver-integrated
-  UI through the Flask proxy.
-- `nmea_port` selects the raw-to-NMEA service port.
+RTKBase 2.7.0-update-2.
 
-The `[general]` section has several operationally important settings:
+The web page title includes the mount name, so you can identify the mount from its browser tab.
 
-- `new_web_password` is a one-shot value erased at the next web-server start.
-- `prerelease=True` opts into beta updates.
-- `cpu_temp_offset` corrects board temperature readings.
-- `maptiler_key` enables the aerial map layer.
+### Cellular modem public IP switch
 
-## Local data retention
+RTKBase 2.6.1.
 
-Local logging defaults to `$BASEDIR/data`, 24-hour files, zero overlap, and a
-500 MB minimum-free-space threshold. The 2.7.0 configuration archives the
-previous day's data and removes archives older than 60 days. Enabling
-`rtkbase_archive.timer` schedules archive-and-clean daily at 04:00.
+RTKBase updates the modem's NetworkManager connection through `nmcli` when the modem switches to a public IP address.
 
-## GNSS-backed system time
+### Prerelease updates
 
-The gpsd/chrony installer feeds gpsd from RTKBase's primary raw TCP stream and
-orders gpsd after `str2str_tcp.service`. Chrony consumes gpsd's shared-memory
-clock. Essential gpsd settings are:
+`[general]` defaults to `prerelease=False`. Set `prerelease=True` to receive beta updates.
+
+### Aerial map tiles
+
+Add `maptiler_key=your_key` to `[general]` to enable the aerial imagery layer on the station map.
+
+## Raw files, retention, and the Logs page
+
+### Raw files and archive retention
+
+The supplied `[local_storage]` defaults are `datadir=$BASEDIR/data`, `file_rotate_time='24'` hours, `file_overlap_time='0'` seconds, and `archive_rotate='60'` days. Enable and start `rtkbase_archive.timer` to compress the previous day's data at 04:00 and clean old archives, with oldest-first deletion when free space drops below `min_free_space='500'` MB.
+
+### Logs in a custom data directory
+
+RTKBase 2.7.0.
+
+The web interface's **Logs** page now uses the configured path when the data directory is customized.
+
+### File types on the Logs page
+
+RTKBase 2.7.0.
+
+The **Type** column now shows a file type for `.sbf` logs and labels `.obs` and `.2?o` observation files as RINEX.
+
+## GNSS-backed system time and PPS
+
+### GNSS-backed system time
+
+Use `sudo ./install.sh --gpsd-chrony` to set up GNSS time, with gpsd reading the local raw stream and providing a shared-memory refclock to chrony. If gpsd cannot decode the receiver's raw format, run `sudo systemctl enable --now rtkbase_raw2nmea` and point gpsd at `[main]` `nmea_port` (default `5014`).
 
 ```ini
 DEVICES="tcp://localhost:5015"
 GPSD_OPTIONS="-n -b"
 ```
 
-When gpsd cannot decode a non-U-Blox receiver's raw format, enable
-`rtkbase_raw2nmea`. It converts the primary receiver stream onto `nmea_port` for
-gpsd and chrony:
-
-```bash
-sudo systemctl enable --now rtkbase_raw2nmea
+```text
+refclock SHM 0 refid GPS precision 1e-1 offset 0.2 delay 0.2
 ```
 
-## PPS time service
+### Pulse-per-second time service
 
-A receiver timepulse can make the station a stratum-1 NTP source. On Raspberry
-Pi, configure `dtoverlay=pps-gpio,gpiopin=18` and load `pps-gpio`. On Orange Pi,
-add `pps-gpio` to the overlays and set `param_pps_pin` to the selected input.
+Configure the receiver timepulse as a `pps-gpio` input, add `/dev/pps0` alongside the TCP URL in gpsd's `DEVICES`, and let chrony lock the PPS source to the GPS refclock. After reboot, `chronyc sources -v` shows `*` beside `PPS` when chrony is using it.
 
-Lock the PPS source to the GNSS clock in chrony:
-
-```ini
+```text
 refclock SHM 0 refid GPS precision 1e-1 offset 0 delay 0.2 noselect
 refclock PPS /dev/pps0 refid PPS lock GPS
 ```
 
-## ELT_RTKBase installation variant
+## ELT_RTKBase installation and administration
 
-ELT_RTKBase is a separate Raspberry Pi OS-compatible fork for Unicore UM98x,
-Bynav M2x, Septentrio Mosaic-X5, and U-Blox ZED-X20P receivers. Install it in one
-pass, or in two phases when the receiver cannot initially be connected:
+### ELT_RTKBase installation
+
+The ELT_RTKBase fork supports Raspberry Pi OS with UM98x, M2x, Mosaic X5, and ZED-X20P receivers. Run its `./install.sh` with the receiver attached, or run `./install.sh -1` first to provision without a receiver, connect it, then run `./install.sh -2`.
 
 ```bash
 wget https://github.com/GNSSOEM/ELT_RTKBase/raw/main/install.sh
 chmod +x install.sh
-./install.sh          # one pass
-./install.sh -1       # install without receiver
-./install.sh -2       # finish after connecting receiver
+./install.sh
 ```
 
-The fork is available locally as `rtkbase.local`. It writes the configured base
-position and changed baud rate back to supported receivers. Setting both mount
-name and password to `TCP` requests a TCP client instead of an NTRIP server.
+### ELT_RTKBase network and system administration
 
-Additional capabilities include static-IP and WPS Wi-Fi setup, Tailscale,
-supported USB 4G/5G networking, radio-modem output, NTRIP 2.0, and configuration
-for five NTRIP servers.
+The fork advertises `rtkbase.local` via Zeroconf, supports static IPs and push-button Wi-Fi setup, and lets you configure Wi-Fi and add users from the Windows utility after first boot. The web interface can run system updates and upgrades and displays NTRIP disconnections.

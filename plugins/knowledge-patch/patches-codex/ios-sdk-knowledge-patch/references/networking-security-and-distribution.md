@@ -1,12 +1,18 @@
 # Networking, Security, and Distribution
 
-## HTTP Loading and Testing
+## Network protocols and HTTP loading
 
-### Opt In to URLSession's New Loader
+### SDK-linked TLS minimum (26.0)
 
-The iOS 18.4 SDK exposes `usesClassicLoadingMode`. Set it to `false` on the
-configuration before creating the session to opt in to the new HTTP loading
-mode, which is planned to become the default in a future release:
+For apps linked with the iOS or macOS 26 SDK, the default minimum for URLSession and Network framework connections rises from TLS 1.0 to 1.2. For a legacy endpoint that cannot be updated, configure the minimum explicitly with `URLSessionConfiguration.tlsMinimumSupportedProtocolVersion` or `sec_protocol_options_set_min_tls_protocol_version`.
+
+### IKEv2 cryptography removals (26.0)
+
+Update IKEv2 client and server proposals to drop DES, 3DES, SHA1-96, SHA1-160, and Diffie–Hellman groups below 14. These choices are unsupported on version 26.
+
+### URLSession HTTP loading mode (18.4)
+
+Opt in to the new HTTP loading mode on the configuration before creating the session. A future release will make this mode the default.
 
 ```swift
 let configuration = URLSessionConfiguration.default
@@ -14,72 +20,60 @@ configuration.usesClassicLoadingMode = false
 let session = URLSession(configuration: configuration)
 ```
 
-Test request, redirect, authentication, caching, and connectivity behavior in
-the opted-in session before broad adoption.
+## Team-scoped resources and Push to Talk
 
-### Use a Fixed Simulator Runtime for iOS 18.3 Networking
+### Team-scoped named semaphores (26.0)
 
-Xcode 16.4 fixes an iOS 18.3 Simulator runtime defect that caused
-`NSURLSession` requests to time out and fail consistently. Reproduce an apparent
-application networking failure on the fixed runtime before debugging higher
-layers.
+For processes with a Team ID entitlement, `sem_open` and `sem_unlink` restrict named semaphore lookup and removal to the signing team.
 
-### Test Safari Extensions on Devices
+### Push to Talk entitlement removal (26.0)
 
-Safari extensions do not appear in the iOS or visionOS Simulator as of the
-18.4 SDK. Use physical devices for extension discovery and behavior tests on
-those platforms.
+Apps built with the iOS 26 SDK or later must replace `com.apple.developer.pushkit.unrestricted-voip.ptt` with the Push to Talk framework introduced in iOS 16.
 
-## Transport and VPN Security
+## App Store submissions and availability
 
-### Account for the TLS 1.2 Linked-On Minimum
+### Minimum toolchain for App Store Connect uploads
 
-For applications linked on or after iOS 26 or macOS 26, `URLSession` and the
-Network framework default to TLS 1.2 as their minimum, replacing TLS 1.0.
-Upgrade legacy servers. Where a temporary exception is unavoidable, configure
-`URLSessionConfiguration.tlsMinimumSupportedProtocolVersion` or call
-`sec_protocol_options_set_min_tls_protocol_version` explicitly.
+Since April 28, 2026, App Store Connect uploads for iOS, iPadOS, tvOS, visionOS, and watchOS require Xcode 26 or later and at least the version 26 SDK for the app's platform.
 
-### Remove Obsolete IKEv2 Algorithms
+### Age-rating questionnaire for app updates
 
-iOS 26 no longer supports DES, 3DES, SHA1-96, SHA1-160, or Diffie-Hellman
-groups below 14 for IKEv2 VPNs. Update both the client profile and the VPN server
-to mutually supported stronger algorithms.
+Since January 31, 2026, submitting updates requires answering the revised age-rating questions for each app under **App Information** in App Store Connect.
 
-## Entitlements and Enterprise Distribution
+### Quarantine attribute on macOS uploads
 
-### Migrate the Legacy Push to Talk Entitlement
+Since February 18, 2025, uploading a macOS app for TestFlight or App Store distribution requires removing the `com.apple.quarantine` extended attribute from all files in the app bundle.
 
-Applications built with the iOS 26.0 SDK or later can no longer use
-`com.apple.developer.pushkit.unrestricted-voip.ptt`. Migrate to the Push to Talk
-framework introduced in iOS 16.
+### EU trader status for submissions and distribution
 
-### Recover Enterprise Apps After the Launch-Failure Fix
+App updates for EU distribution have required trader status since October 16, 2024. Since February 17, 2025, an app can stay available in EU storefronts only after its trader status is provided and verified.
 
-iOS and iPadOS 18.5 resolve an iOS 18-era issue that could prevent some
-enterprise applications from launching. A device that encountered the issue
-must uninstall and reinstall all enterprise applications to recover; merely
-installing the OS fix is insufficient.
+### Game Center submission requirements
 
-## Ad Attribution
+Since August 16, 2023, new iOS, iPadOS, and tvOS apps and updates that offer Game Center features must include the Game Center entitlement in the entitlements plist and configure those features in App Store Connect before submission.
 
-### Target an Overlapping Re-engagement Conversion
+## Provider trust and receipt validation
 
-AdAttributionKit in iOS 18.4 supports multiple simultaneous re-engagement
-conversions. Read the conversion tag from the re-engagement URL parameter and
-pass that tag to `updateConversionValue` so the intended conversion is updated.
+### APNs server certificate trust
 
-### Exercise Development Postbacks Without Store Distribution
+Add the SHA-2 `USERTrust RSA Certification Authority` root to the trust store used by your APNs provider. The APNs server certificate changed in sandbox on January 20, 2025 and in production on February 24, 2025.
 
-An advertised application built by Xcode can create and interact with
-development postbacks under **Settings > Developer > Ad Attribution Testing**.
-This flow does not require a publisher application or prior store distribution.
+### Receipt-signing intermediate certificate
 
-## App Store Submission
+On-device receipt validation must support the SHA-256 intermediate used for new submissions, updates, and sandbox receipts since August 16, 2023. The SHA-1 intermediate expired on January 24, 2025, and verification through StoreKit `AppTransaction` and `Transaction` or the existing `verifyReceipt` endpoint already handles the transition.
 
-### Use Xcode 26 and a Version 26 SDK
+## App Store automation and reporting
 
-The `app-store-sdk-requirements` policy requires App Store Connect uploads made
-since April 28, 2026 to use Xcode 26 or later and an SDK for iOS 26, iPadOS 26,
-tvOS 26, visionOS 26, or watchOS 26. Check both the toolchain and the archive's
-base SDK before upload.
+### XML feed migration to the REST API
+
+Use the App Store Connect REST API for workflows that managed in-app purchases, subscriptions, app metadata, or pricing through the XML feed before support ended on November 9, 2022. Game Center management moved off the XML feed on July 15, 2024.
+
+### Subscription report version
+
+Subscription report version 1.2 was retired on March 1, 2023. Set the report version parameter to `1.3` for automated downloads through the App Store Connect API or Reporter.
+
+## Enterprise distribution recovery
+
+### Enterprise app launch recovery (18.5)
+
+If enterprise apps failed to launch on a device running iOS 18 or later, uninstall all enterprise apps from the affected device and reinstall them.

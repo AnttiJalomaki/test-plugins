@@ -1,179 +1,207 @@
 # Database and Data API
 
-Use this reference for Postgres connections, extensions, migrations, replication, PostgREST, GraphQL, and generated types.
+## Contents
 
-## Data API routing and poolers (`launch-week-14`)
+- [API exposure, grants, and RLS](#api-exposure-grants-and-rls)
+- [Connection pooling and Postgres settings](#connection-pooling-and-postgres-settings)
+- [Request hooks, errors, and query performance](#request-hooks-errors-and-query-performance)
+- [Extensions, upgrades, and database maintenance](#extensions-upgrades-and-database-maintenance)
+- [Schema tools and data imports](#schema-tools-and-data-imports)
 
-### Nearest-replica routing for the Data API
-Data API (PostgREST) requests can route to the nearest read replica to reduce network latency. This is the default for all load-balancer endpoints.
+## API exposure, grants, and RLS
 
-### Dedicated database poolers
-Paid plans can use a database-co-located pgBouncer pooler. Projects now have three connection options: direct connections, the shared Supavisor pooler, or the dedicated pgBouncer pooler.
+### New public tables require explicit API grants
 
-## Supabase JS compatibility (`supabase-js-2.101.0`)
+New projects could opt out of automatic Data API exposure for new `public` tables from April 28, 2026. Explicit Postgres grants became the default for new projects on May 30, so grant the relevant API role the operations it needs before querying those tables through PostgREST or GraphQL. The Dashboard offers a default-privileges switch at project creation and per-table and per-function exposure controls in Data API settings.
 
-### PostgREST filters and request coverage
-PostgREST adds `notin`, `isdistinct`, and regex pattern-matching operators, along with URL-length validation, timeout protection, and PostgREST 14 compatibility. `maybeSingle()` now works across all request methods.
+### OpenAPI spec requires a privileged key
 
-## Connections, extensions, migrations, and replication
+Fetch the Data API schema at `GET /rest/v1/` from server-side code using a secret API key or a legacy `service_role` key. Requests using the `anon` key receive `Access to schema is forbidden`. CLI and integration clients can use the Management API's Get Database OpenAPI operation with the **Read-only project database access** permission. [Management API reference](https://supabase.com/docs/reference/api/v1-get-database-openapi)
 
-### Pooler connection budgets are independent
-Supavisor and the dedicated PgBouncer pooler each receive the configured pool-size budget independently, so a size of 30 can produce 60 pooled backend connections in addition to direct connections. Compute-tier client limits are also enforced separately for each pooler.
+### GraphQL extension is opt-in
 
-### Vercel Edge pooler workaround
-When a Vercel Edge application uses the transaction-pooler URI as `POSTGRES_URL`, append the Supabase pooler workaround query parameter.
+New projects must enable `pg_graphql` explicitly. The rollout also disables it on existing projects older than 30 days with zero GraphQL requests. Enable it from Database Extensions or add `CREATE EXTENSION IF NOT EXISTS pg_graphql;` to a migration.
 
-```dotenv
-POSTGRES_URL="postgres://postgres.<ref>:<password>@<region>.pooler.supabase.com:6543/postgres?workaround=supabase-pooler.vercel"
-```
+### Data API schema exposure
 
-### Hosted Postgres configuration lifecycle
-`postgres-config update` merges overrides by default; `--replace-existing-overrides` replaces them, and CLI v2 reloads or restarts the primary and replicas according to each setting's context. `--no-restart` can leave `postmaster` settings pending and replicas inconsistent, while any custom override supersedes Supabase's compute-specific optimization and should be reviewed after a compute change.
+In API Settings → Data API Settings, turn off **Enable Data API** for a project that only uses direct database connections. To expose a dedicated REST schema, remove `public` from **Exposed schemas** and **Extra search path**, disable `pg_graphql` if enabled, and put the new schema first in **Exposed schemas** to make it the default.
 
-```sh
-supabase --experimental --project-ref <ref> postgres-config update --config shared_buffers=250MB
-```
-
-### Data API timeout layers
-Dashboard and client queries have a maximum configurable timeout of 60 seconds; defaults are 3 seconds for `anon`, 8 seconds for `authenticated`, inherited 8 seconds for an unset `service_role`, and a global two-minute cap for `postgres`. A session timeout works only over direct or session-mode port 5432, while role changes used by PostgREST require a config reload.
+After creating the schema, grant **USAGE** and the privileges each API role needs on the exposed objects. For example, with `api.books` already created:
 
 ```sql
-alter role authenticated set statement_timeout = '10s';
+grant usage on schema api to authenticated;
+grant select on table api.books to authenticated;
+alter table api.books enable row level security;
+```
+
+Add an applicable RLS policy to let the role read rows. Dashboard-created tables enable RLS by default. For tables created via SQL or migrations, enable it explicitly.
+
+### Per-role grants in the Table Editor
+
+Where the beta has rolled out, use **Edit table** → **Data API Access** → **Adjust API privileges per role** to choose which table operations `anon` and `authenticated` can perform. RLS policies still determine which rows those operations can access.
+
+### Data API settings at project creation
+
+When creating a hosted project, you can turn off the Data API entirely or choose a custom default schema such as `api` for the generated REST and GraphQL APIs. [Project creation settings](https://supabase.com/blog/supabase-security-2025-retro#disabling-the-data-api-when-creating-a-project)
+
+### Dashboard setup for automatic RLS
+
+The Dashboard offers one-click setup for the Postgres event trigger that enables RLS when migrations or external tools create tables. [Automatic RLS setup](https://supabase.com/blog/supabase-security-2025-retro#automatically-enable-rls-when-tables-are-created)
+
+### Alerts for tables created with RLS disabled
+
+The Table Editor flags tables with RLS disabled. Creating such a table generates a Dashboard alert and emails project owners. [RLS alerts](https://supabase.com/blog/supabase-security-2025-retro#security-alerts-for-tables-without-rls)
+
+### Hosted Postgres privileges
+
+Supautils lets the hosted `postgres` role create and manage event triggers and set selected reserved parameters at the role level, including `auto_explain.*`, `pgrst.*`, and `log_lock_waits`. For example, an event trigger on `ddl_command_end` can enable RLS after `CREATE TABLE`, `CREATE TABLE AS`, or `SELECT INTO` in the schemas you select.
+
+## Connection pooling and Postgres settings
+
+### Dedicated PgBouncer availability and connection mode
+
+Release-note attribution: `launch-week-14`.
+
+Paid projects can connect to Postgres through a dedicated PgBouncer pooler colocated with their database.
+
+Connect to the database host on port 6543 over IPv6 or with the IPv4 add-on. The dedicated pooler runs in transaction mode and currently requires disabling prepared statements in the client.
+
+### Shared and dedicated pooler connection limits
+
+Both poolers use the same configured pool size, but each can open that many backend connections independently. Supavisor's session and transaction ports share its backend budget, while each pooler has its own compute-tier client limit. Add both poolers' backend connections and direct connections when sizing the database.
+
+### Hosted Postgres configuration overrides
+
+Organization owners and administrators can set system overrides through `postgres-config update`, which merges with existing overrides unless passed `--replace-existing-overrides`. To restore a managed default, use `postgres-config delete --config <parameter>`. CLI v2 reloads settings where possible and otherwise restarts the primary and read replicas. With `--no-restart`, restart-required settings remain pending, so coordinate restarts of the primary and replicas.
+
+```bash
+supabase --experimental --project-ref "$PROJECT_REF" postgres-config update --config max_slot_wal_keep_size=4GB
+```
+
+### Hosted statement timeouts
+
+Dashboard and Data API queries have a 60-second configurable ceiling. The default role timeouts are 3 seconds for `anon`, 8 seconds for `authenticated` and `authenticator`, and 2 minutes via the database default for `postgres`. An unset `service_role` timeout falls back to `authenticator` for API calls. For longer sessions use a direct or session pooler connection and set `statement_timeout` in that session. For an API role change, reload PostgREST.
+
+```sql
+alter role authenticated set statement_timeout = '20s';
 notify pgrst, 'reload config';
 ```
 
-### API query plans are opt-in
-Client-library `.explain()` works for reads, RPCs, and writes but is disabled by default because plans expose database structure. Enable `pgrst.db_plan_enabled` on `authenticator`; production deployments should use `pgrst.db_pre_request` to reject `application/vnd.pgrst.plan` requests except from trusted callers.
+## Request hooks, errors, and query performance
+
+### PostgREST pre-request hook
+
+Register a no-argument function returning `void` to check requests before PostgREST executes the query. Inside the hook, `current_setting('request.headers', true)::json` exposes lowercase header names and `current_setting('request.jwt.claims', true)::json` exposes token claims. Keep counter writes out of `GET` and `HEAD` requests because they run in read-only transactions.
+
+```sql
+alter role authenticator set pgrst.db_pre_request = 'public.check_request';
+notify pgrst, 'reload config';
+```
+
+### Custom HTTP errors from SQL
+
+On PostgREST versions above 11, raise SQLSTATE `PGRST` inside the request hook to set the JSON response body through `MESSAGE` and the HTTP status and headers through `DETAIL`. For a custom status code, `DETAIL` can also carry `status_text`.
+
+```sql
+raise sqlstate 'PGRST' using
+  message = '{"code":"quota_exceeded","message":"Request rate limit reached"}',
+  detail = '{"status":429,"headers":{"Retry-After":"60"}}';
+```
+
+### Data API errors in Logs Explorer
+
+For database errors, query `postgres_logs`, unnest `metadata` and `metadata.parsed`, and filter `parsed.user_name = 'authenticator'` and `parsed.sql_state_code`. On projects running PostgREST v14 or later, API error codes are recorded in `edge_logs` as `proxy_status` for `/rest/v1/` requests.
+
+Postgres SQLSTATE `42501` maps to HTTP 401 for anonymous requests and 403 for authenticated requests. `PGRST003` is a connection-pool wait timeout (504), and `PGRST202` is a missing or stale RPC signature (404).
+
+### Data API query plans
+
+Query plans are disabled by default. After enabling them, chain `.explain()` to a client query, write, or RPC. It returns text by default and accepts `{ format: 'json' }`. A production pre-request hook can restrict requests whose `Accept` header begins with `application/vnd.pgrst.plan`.
 
 ```sql
 alter role authenticator set pgrst.db_plan_enabled = 'true';
 notify pgrst, 'reload config';
 ```
 
-### Hypothetical indexes must stay in one connection
-HypoPG indexes are visible only in the connection that created them. Because Supabase commonly connects through a pooler, submit `hypopg_create_index(...)` and the corresponding `EXPLAIN` together in one query.
+### Hosted PGAudit settings
 
-### Hosted PGAudit is role-scoped
-Supabase permits PGAudit configuration only at role scope; setting `pgaudit.log = 'write'` on `authenticator` captures PostgREST writes made as `anon`, `authenticated`, or `service_role`. `pgaudit.log_parameter` is unavailable because it can leak secrets, and `pgaudit.log_rows` should be avoided unless logged row counts are truly needed.
+Use role-level settings for persistent audit configuration. For example, `alter role authenticator set pgaudit.log = 'write';` records writes through PostgREST, with entries under Postgres Logs. Hosted projects restrict `pgaudit.log_parameter`.
+
+### Planner cost limits
+
+The hosted image preloads `pg_plan_filter`. Set `plan_filter.statement_cost_limit` to reject statements with a higher estimated total cost, for example `set plan_filter.statement_cost_limit = 50;`. Setting `plan_filter.limit_select_only` to true limits the check to SELECT statements, including SELECTs that call write-capable functions.
+
+### PostgREST v14 JWT cache
+
+The hosted Data API's JWT cache is enabled by default with a capacity of 1,000 entries. Set the cache size to zero to disable it if the additional memory use is a problem.
 
 ```sql
-alter role authenticator set pgaudit.log to 'write';
+ALTER ROLE authenticator SET pgrst.jwt_cache_max_entries TO 0;
 ```
 
-### `pg_net` starts work after commit
-`net.http_get`, `net.http_post`, and `net.http_delete` enqueue requests that begin only after the transaction commits; responses live in the unlogged `net._http_response` table for six hours by default. The default request timeout is two seconds and the supported rate is 200 requests per second; POST bodies must be JSON, and PATCH/PUT are unsupported.
+## Extensions, upgrades, and database maintenance
+
+### Extension version pins are ignored
+
+Release-note attribution: `1.26.08`.
+
+From August 5, explicitly specifying a version in `CREATE EXTENSION` or `ALTER EXTENSION` emits a warning and selects the default version.
+
+### Hosted extension upgrades
+
+To get a newer packaged extension version, initiate a software upgrade in Infrastructure Settings or restart the database from General Settings. Check availability with `select default_version from pg_available_extensions where name = 'pg_repack';`.
+
+### Repacking without a superuser
+
+Enable `pg_repack` 1.5.2 or later and pass `-k` (`--no-superuser-check`) on each client invocation. A table needs a primary key or a non-partial unique index on non-null columns, and full-table repacking requires about twice the table and indexes' size in free space.
+
+```bash
+pg_repack -k --dbname "$DATABASE_URL" --no-order --table public.orders
+```
+
+### Extensions to remove before Postgres 17
+
+Drop `pgjwt`, `plv8`, and `timescaledb` before upgrading a hosted project to Postgres 17. First migrate TimescaleDB hypertables to native partitions, include the partition key in every unique constraint, and replace TimescaleDB-specific queries and policies. For automated maintenance, enable `pg_partman` in the `partman` schema, register the partitioned parent, and schedule upkeep.
+
+```sql
+select partman.create_parent(
+  p_parent_table := 'public.messages', p_control := 'sent_at',
+  p_type := 'range', p_interval := '7 days'
+);
+select cron.schedule('@daily', $$call partman.run_maintenance_proc()$$);
+```
+
+### Pending pgsodium deprecation
+
+The planned deprecation applies to direct `pgsodium` usage. Existing Vault callers can continue using its SQL API.
+
+### OrioleDB projects and index support
+
+Choose **OrioleDB Public Alpha** as the Postgres version when creating a project. New tables use OrioleDB by default and support B-tree indexes only, so pgvector HNSW indexes are unavailable on those tables.
+
+### pg_net request delivery
+
+A request ID is returned immediately and the HTTP request starts after the calling transaction commits. Look up the ID in `net._http_response` after commit. Responses are kept for six hours by default, and both the queue and response table are unlogged. With pg_net v0.12.0 or later, change retention or batch size through the `postgres` role settings, then restart the worker.
 
 ```sql
 alter role postgres set pg_net.ttl = '24 hours';
-alter role postgres set pg_net.batch_size = 500;
 select net.worker_restart();
 ```
 
-### Planner-cost guardrails
-`pg_plan_filter` is already loaded through `shared_preload_libraries`; set `plan_filter.statement_cost_limit` to reject plans above a chosen estimated total cost. `plan_filter.limit_select_only = true` is not a read-only guarantee because a `SELECT` can call a mutating function.
+## Schema tools and data imports
 
-### Online repacking on hosted projects
-Hosted projects require `pg_repack` 1.5.2 or newer and every CLI invocation must use `-k`/`--no-superuser-check`. A full-table repack also needs a primary key or non-null unique index and roughly twice the table-plus-index size in free disk space.
+### Dashboard CSV import limit
 
-### `pgsodium` is pending deprecation
-Do not start new `pgsodium` or Transparent Column Encryption deployments on Supabase; a migration cycle is planned because of operational complexity and misconfiguration risk. Vault is not being deprecated and its public interface remains unchanged when its implementation moves away from `pgsodium`.
+The Table Editor accepts CSV imports up to 100 MB. Use `COPY` or a bulk loader for larger imports.
 
-### Postgres 17 extension migration
-TimescaleDB is unavailable on Supabase Postgres 17, so migrate hypertables to native partitioned tables before upgrading; `pg_partman` can pre-create partitions and apply retention only if `run_maintenance_proc()` is scheduled regularly. `pgjwt` is likewise deprecated on Postgres 17 and must be dropped before the upgrade.
+### Prisma's hosted database role
 
-### OrioleDB projects are a separate public alpha
-OrioleDB must be selected when creating a new project, where it becomes the default table storage engine and supplies a hidden `ctid` primary key if none is declared. The alpha supports only B-tree indexes, so extension index types such as pgvector HNSW are unavailable.
+For Prisma migrations, the hosted quickstart uses a dedicated login with `CREATEDB` for the shadow database and `BYPASSRLS` for server-side access. Give it usage and create privileges on the application schema, privileges on existing tables, routines, and sequences, and matching default privileges for objects created by `postgres`. Grant the custom role to `postgres` so its changes are visible in the Dashboard. Keep managed schemas such as `auth` and `storage` outside Prisma's migration ownership to avoid drift from platform updates.
 
-### Wrappers do not provide RLS
-Foreign tables created through Supabase Wrappers must live in a private, unexposed schema because FDWs do not enforce Row Level Security. Expose only filtered `SECURITY DEFINER` functions with an empty `search_path`, and revoke their default `public`/`anon` execute privileges before granting access deliberately.
+### Staged Table Editor writes
 
-### Managed replication currently targets BigQuery
-Supabase ETL replication is a private alpha whose only managed destination is BigQuery; Analytics Buckets replication is no longer available. Source tables need primary keys, custom types and automatic schema changes are unsupported, rows are capped at 10 MB, and BigQuery table names cannot begin or end with `_`; replicated data uses versioned backing tables behind stable views so truncation can switch versions.
+Enable **Queue table operations** under **Feature previews** to stage inserts, edits, and deletes. Review them in **Diff View**, then press `Cmd+S` to commit the batch in one transaction.
 
-### Replication pipelines require explicit lifecycle handling
-Restart a pipeline after changing its publication, including automatic additions from `FOR ALL TABLES` or `FOR TABLES IN SCHEMA`; deleting a destination table while the pipeline runs recreates it. Stopping during a transaction lasting more than a few minutes can replay the whole transaction and duplicate changes already sent, so downstream consumers must deduplicate when exactly-once behavior matters.
+### Query and index tools in the Dashboard
 
-## Data API configuration, types, and errors
-
-### Restricting the exposed Data API schema
-Disabling the Data API also disables REST, GraphQL, and database access through the client libraries. To expose a dedicated schema instead, remove `public` from both **Exposed schemas** and **Extra search path**, disable `pg_graphql`, put the new schema first in the exposed list, and grant schema and table privileges explicitly.
-
-```sql
-create schema if not exists api;
-grant usage on schema api to anon, authenticated;
-grant select on table api.catalog to anon;
-grant select, insert, update, delete on table api.catalog to authenticated;
-```
-
-### Generated Python database types
-CLI 2.66.0 or later can generate Python database types: selected rows become Pydantic `BaseModel` classes, while insert and update payloads become `TypedDict` classes with requiredness derived from the schema.
-
-```sh
-npx supabase gen types --lang=python --project-id "$PROJECT_REF" \
-  --schema public > database_types.py
-npx supabase gen types --lang=python --local > database_types.py
-```
-
-### Typed JSON selectors in supabase-js
-Since 2.48.0, overriding a generated JSON/JSONB column with a custom type through `MergeDeep` enables nested selector inference. `->` retains the custom JSON type, while `->>` produces text.
-
-```ts
-type Payload = { bar: { baz: number }; en: 'ONE' | 'TWO' }
-type Database = MergeDeep<DatabaseGenerated, {
-  public: { Tables: { events: { Row: { data: Payload | null } } } }
-}>
-
-const result = await client
-  .from('events')
-  .select('data->bar->baz, data->en, data->>en')
-```
-
-### Data API error mapping and logs
-Data API errors use either PostgreSQL SQLSTATE values or grouped `PGRST` codes: foreign-key and uniqueness violations map to `409`, undefined functions or tables to `404`, insufficient privilege to `401` for anonymous callers or `403` for authenticated callers, and `PGRST003` means a `504` connection-pool wait timeout. Database failures appear in `postgres_logs` under the `authenticator` role, while API failures appear in `edge_logs` through `proxy_status`; PostgREST codes are captured in logs only on version 14 or later.
-
-### Pre-request context and custom HTTP failures
-Set `pgrst.db_pre_request` on `authenticator` and reload PostgREST to run a function before every Data API request; it can inspect `request.method`, `request.path`, `request.headers`, `request.cookies`, and JWT settings through `current_setting()`. Raising SQLSTATE `PGRST` with JSON `message` and `detail` values controls the response body, status, and headers; database-writing rate limits cannot cover `GET` or `HEAD` because those requests run read-only and may use read replicas.
-
-```sql
-create function public.check_request()
-returns void
-language plpgsql
-security definer
-as $$
-begin
-  if current_setting('request.headers', true)::json->>'x-plan' is null then
-    raise sqlstate 'PGRST' using
-      message = json_build_object(
-        'code', 'quota', 'message', 'Payment Required')::text,
-      detail = json_build_object('status', 402)::text;
-  end if;
-end;
-$$;
-
-alter role authenticator
-  set pgrst.db_pre_request = 'public.check_request';
-notify pgrst, 'reload config';
-```
-
-## Platform capabilities
-
-### Secure-by-default Data API exposure
-New projects no longer automatically expose new tables in `public`: explicit Postgres grants are required before PostgREST or GraphQL can reach them. The dashboard also has per-table and per-function exposure toggles plus a project-creation switch for default privileges; this secure behavior becomes the default for all new projects on May 30, 2026.
-
-### GraphQL is now opt-in
-New projects no longer enable `pg_graphql` automatically, and existing projects older than 30 days with no GraphQL requests can also have it disabled; projects that use GraphQL must enable the extension deliberately.
-
-```sql
-create extension pg_graphql;
-```
-
-### Read-only OpenAPI retrieval
-A Management API endpoint can retrieve a project's database OpenAPI specification with only the **Read-only project database access** permission, allowing CLI and third-party integrations to inspect it without broader project access.
-
-### Expanded Foreign Data Wrapper capabilities
-Wrappers 0.6.0 adds an OpenAPI FDW, Snowflake timeout support, and Clerk CRUD; the Infura wrapper exposes live Ethereum data to SQL, and Postgres FDWs now support asynchronous streaming.
-
-## Platform capabilities (`1.26.08`)
-
-### Extension version pinning is ignored
-From August 5, explicit versions in `CREATE EXTENSION` or `ALTER EXTENSION` no longer select the installed version; Supabase installs the default version and emits a warning.
+Enable AI table filters in **Feature Previews** to apply Postgres filters from a natural-language description. The Table Editor includes Index Advisor, and the Dashboard can display `EXPLAIN ANALYZE` plans as diagrams.

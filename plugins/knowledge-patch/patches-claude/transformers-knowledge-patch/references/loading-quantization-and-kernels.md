@@ -1,173 +1,491 @@
 # Loading, quantization, and kernels
 
-## Extensible loading
+Guidance is grouped by task. Item attributions identify the release context;
+merged entries retain distinct behavior for the versions stated.
 
-### Custom quantizer registration (4.50.0)
+## Precision and quantization configuration
 
-Register the configuration and quantizer under the same method name. The custom
-configuration then works through ordinary `from_pretrained` loading.
+### AutoRound precision options
+
+*2026-09-huggingface-transformers-release-notes.*
+
+AutoRound accepts 5-, 6-, and 7-bit weight quantization in 5.17.0.
 
 ```python
-@register_quantization_config("custom")
-class CustomConfig(QuantizationConfigMixin):
-    pass
+from transformers import AutoRoundConfig
 
-@register_quantizer("custom")
-class CustomQuantizer(HfQuantizer):
-    pass
+quantization_config = AutoRoundConfig(bits=5)
 ```
 
-### Dynamic checkpoint conversion (5.0.0, 5.4.0)
+*4.52.1.*
 
-`WeightConverter` declaratively maps checkpoint keys to model keys and can
-apply reversible reshape, merge, split, quantization, or parallelism operations.
-Use operations such as `Concatenate(dim=0)` to fuse QKV tensors rather than
-embedding conversion inside `from_pretrained`. Conversion recurses through
-nested model structures as of 5.4.0.
+AutoRound is now supported as a weight quantization method, with settings down to 2-bit precision.
 
-### Dtype, authentication, and shard defaults (5.0.0)
+### Compressed-tensors formats, FP8 kernels, and cache quantization
 
-`from_pretrained` defaults to `dtype="auto"`, preserving checkpoint precision;
-pass an explicit dtype to force another. Use `token` instead of
-`use_auth_token`. Saved-model shards default to at most 50 GB rather than 5 GB.
+*5.16.0.*
 
-### Memory mapping and Hub arguments (5.4.0, 5.6.0)
+The loader reverts the 5.15.0 format-based test for whether weights are compressed, restoring the expected module layout for packed-format checkpoints. [Detection revert, #48072](https://github.com/huggingface/transformers/pull/48072)
 
-`AutoProcessor.from_pretrained` forwards Hub keyword arguments instead of
-dropping them. Model loading accepts `disable_mmap` and automatically detects
-hf-mount.
+*5.15.0.*
 
-## Quantization methods
+Compressed-tensors checkpoints can use FP8 kernels. The loader uses the checkpoint's declared format to determine whether its weights are compressed.
 
-### Quark and torchao configuration (4.50.0)
+*5.16.0.*
 
-After installing `amd-quark`, load Hub repositories containing Quark-quantized
-weights through normal `AutoModelForCausalLM.from_pretrained`. Torchao added
-autoquant, CPU quantization, and advanced `AOBaseConfig` configurations in this
-batch; note that `torchao.autoquant` was later removed in 5.1.0.
+The loader sets up KV-cache quantization for compressed-tensors checkpoints whose weights are unquantized. [Cache setup, #47904](https://github.com/huggingface/transformers/pull/47904)
 
-### FP8 and GGUF constraints (4.51.0)
+### Custom quantization registration
 
-The PyTorch loader accepts FP8 safetensors, including DeepSeek checkpoints.
-GGUF cannot be offloaded to disk, so ensure the device map contains no disk
-target.
+*4.50.0.*
 
-### AutoRound and Gemma 3 GGUF (4.52.1)
-
-AutoRound is supported for low-bit rounding and clipping optimization. GGUF
-loading supports the Gemma 3 text backbone and Gemma 3 QAT checkpoints.
-
-### Tensor parallelism limits (4.52.1)
-
-At this point, quantized tensor-parallel inference was limited to
-`compressed-tensors`, `fp8`, and `fp8-fbgemm`. Validate the installed release
-before combining any other quantization method with tensor parallelism.
-
-### FP-Quant (4.54.0)
-
-`FPQuantConfig` performs on-the-fly FP-Quant loading. Only post-training MXFP4
-was initially implemented. Accelerated execution requires an NVIDIA Blackwell
-GPU and QuTLASS; `FPQuantConfig(pseudoquant=True)` emulates the quantization
-without QuTLASS.
+Decorate a `QuantizationConfigMixin` subclass with `@register_quantization_config("custom")` and an `HfQuantizer` subclass with `@register_quantizer("custom")` using the same method key. Pass an instance of the registered configuration to `from_pretrained`.
 
 ```python
+from transformers import AutoModelForCausalLM
+
 model = AutoModelForCausalLM.from_pretrained(
-    "qwen/Qwen3-8B",
-    quantization_config=FPQuantConfig(),
-    device_map="cuda",
-    dtype=torch.bfloat16,
+    model_id, quantization_config=CustomConfig(), torch_dtype="auto"
 )
 ```
 
-### GPT-OSS MXFP4 and fallback kernels (4.55.0)
+### Dtype keyword and checkpoint precision
 
-Native GPT-OSS loading supports the `openai/gpt-oss-20b` and
-`openai/gpt-oss-120b` MXFP4 MoE checkpoints. The 20B weights fit in 16 GB and
-the 120B weights in 80 GB with MXFP4; the 120B model provides a default plan
-through `tp_plan="auto"`. When MXFP4 is unavailable,
-`use_kernels=True` selects the downloadable MegaBlocks MoE path. That fallback
-requires bfloat16 and consumes more memory.
+*5.0.0; release section: `default-dtype-update`.*
 
-### Qwen3 MoE GGUF (4.55.0, 4.56.0)
+`from_pretrained()` now defaults to `dtype="auto"`, so it loads weights in the checkpoint's saved precision by default. Set `dtype` explicitly when you need a fixed precision.
 
-The GGUF loader supports Qwen3 mixture-of-experts checkpoints. The following
-batch corrected the architecture used for that path.
+*4.56.0; release section: `new-standard`.*
 
-### Expanded MXFP4 and CPU support (4.56.0)
-
-MXFP4 can dequantize on CPU and selects that route when a `device_map` contains
-CPU. GPT-OSS MXFP4 works on NVIDIA `sm75+`; MXFP4 also has a quantization-aware
-save path. Int4 models can execute on CPU. Attempting to quantize an already
-quantized model now raises an error.
-
-### SINQ, MLX, and Four Over Six (5.2.0, 5.3.0)
-
-SINQ is available as a v5 quantization strategy. MLX quantization works on MPS,
-and Four Over Six (4/6) NVFP4 targets NVIDIA Blackwell GPUs. Four Over Six
-later gained configurable dtype choices in 5.6.0.
-
-### Torchao and distributed FP8 (5.4.0)
-
-Torchao integrations require torchao 0.15.0 or newer. Static FP8 experts can
-run in multi-GPU configurations.
-
-### GPT-OSS GGUF and torchao serialization (5.6.0, 5.7.0, 5.15.1)
-
-GPT-OSS supports full GGUF loading. Torchao NVFP4 models serialize correctly as
-of 5.7.0, and TorchAO safetensor loading later accepts parameter names that are
-not conventional weight names.
-
-## Kernels and attention implementations
-
-### Explicit kernel opt-in (4.53.0)
-
-Installing `kernels` no longer swaps decorated forwards automatically.
-`@use_kernel_forward_from_the_hub` records a kernel name; `kernelize` applies
-it, and `from_pretrained(..., use_kernels=True)` opts a model in.
-
-### Hub attention kernels (4.54.0, 4.56.0)
-
-Select a Hub implementation with `set_attn_implementation`; the fetched build
-matches installed CUDA and PyTorch. References support revisions, for example:
+Use `dtype` where Transformers APIs previously took `torch_dtype`. Existing `torch_dtype` calls continue to work during the transition.
 
 ```python
-model.set_attn_implementation("kernels-community/flash-attn3@main")
+import torch
+from transformers import AutoModelForCausalLM
+
+model = AutoModelForCausalLM.from_pretrained(checkpoint, dtype=torch.bfloat16)
 ```
 
-### Dependency rename and GPT-OSS package (4.56.0, 5.1.0)
+### Four Over Six dtype configuration
 
-The old `triton_kernels` dependency was replaced with `kernels`. The GPT-OSS
-Triton implementation was later renamed to `gpt-oss-triton-kernels`. XPU also
-gained a MegaBlocks MoE kernel in 5.1.0.
+*5.6.0.*
 
-### Flash and paged attention kernels (5.4.0)
+Four Over Six quantization now exposes dtype configuration options.
 
-Flash Attention 2 requires version 2.3.3 or newer. Flash Attention 4 has an
-initial `kernels` fallback. Kernel integrations include `paged_attention` for
-continuous batching and support custom kernels on Neuron.
+### FP-Quant
 
-### Expert and rotary kernels (5.7.0)
+*4.54.0; release section: `fp-quant`.*
 
-Hub-registered custom expert kernels load correctly. Kernel configuration and
-error handling work with FP8 checkpoints, and Gemma3n and Gemma4 can use the
-rotary kernel.
+Use `FPQuantConfig()` for on-load MXFP4 post-training quantization on a Blackwell GPU with QuTLASS. For emulation without Blackwell hardware or QuTLASS, use `FPQuantConfig(pseudoquant=True)`.
 
-### Extended kernel configuration (5.15.1)
+```python
+import torch
+from transformers import AutoModelForCausalLM, FPQuantConfig
 
-`KernelConfig` supports n-to-1 module fusion and parameter transformation. The
-Triton integration adds fine-grained FP8 and FP4 kernels.
+model = AutoModelForCausalLM.from_pretrained(
+    checkpoint,
+    quantization_config=FPQuantConfig(),
+    device_map="cuda",
+    torch_dtype=torch.bfloat16,
+)
+```
 
-### Linear-attention families (5.15.1)
+### FP8 block scales in `ue8m0` format
 
-Mamba, GDN, and convolution-only models select native fallbacks by default.
-Pass `use_kernels=True` during loading to retain kernel-backed execution.
+*5.13.0.*
 
-## Loading validation checklist
+FP8 quantization rounds `ue8m0` block scales before quantizing weights so dequantization agrees with the stored inverse scale. Requantizing the same weights can produce different values.
 
-- Reject device maps that disk-offload GGUF files.
-- Test CPU branches for int4 and MXFP4 device maps.
-- Confirm hardware, PyTorch, CUDA, torchao, QuTLASS, and kernel-package
-  requirements before choosing an accelerated path.
-- Verify tied weights and duplicate checkpoint keys after model-load changes.
-- Round-trip quantized saves, including NVFP4 and nonstandard parameter names.
-- Never stack a new quantizer on a checkpoint that is already quantized.
+### FP8 exclusions across weight conversion
+
+*2026-11-huggingface-transformers-release-notes.*
+
+In 5.23.0, FP8 loading applies checkpoint weight-name conversions to `modules_to_not_convert` entries so the exclusions follow the renamed modules.
+
+### FP8 safetensors loading
+
+*4.51.0.*
+
+Transformers can load checkpoints stored as FP8 safetensors. FP8 capability detection also recognizes Ada GPUs.
+
+### MXFP4 dequantization dtype
+
+*2026-11-huggingface-transformers-release-notes.*
+
+In 5.23.0, MXFP4 experts dequantize to the requested model dtype.
+
+### MXFP4 device placement
+
+*4.56.0; release section: `mxfp4`.*
+
+MXFP4 checkpoints load on CPU with dequantization enabled. Specifying CPU placement in `device_map` enables dequantization by default, and GPU support extends to compute capability 7.5 and newer.
+
+### MXFP4 weights on XPU
+
+*2026-09-huggingface-transformers-release-notes.*
+
+In 5.17.0, loading MXFP4 weights on XPU with `use_kernels=True` keeps those weights quantized.
+
+### NVFP4 quantization while loading
+
+*5.16.0.*
+
+The Hub-kernel backend can quantize BF16 weights to NVFP4 on the fly, so it can start from a BF16 checkpoint.
+
+### Quantization arguments
+
+*5.0.0; release section: `quantization-changes`.*
+
+`from_pretrained()` no longer accepts `load_in_4bit` or `load_in_8bit` directly. Pass the flag through `quantization_config`, as in `from_pretrained(checkpoint, quantization_config=BitsAndBytesConfig(load_in_4bit=True))`.
+
+### Quantization backend support
+
+*5.3.0.*
+
+Metal quantization supports MPS devices through MLX. Four Over Six (4/6) quantization adds an NVFP4 option for Blackwell GPUs.
+
+### Quantization of nested text models
+
+*5.6.0.*
+
+`AutoModelForCausalLM.from_pretrained()` now propagates `quantization_config` to the text sub-configuration of composite models.
+
+### Quantized multimodal input dtype
+
+*5.13.0.*
+
+Affected BitsAndBytes-quantized vision and audio embedders cast their inputs to the compute dtype. Outputs can change when upgrading from a release that used the integer storage dtype for these inputs.
+
+### Requantization
+
+*4.56.0.*
+
+Attempting to quantize an already quantized model raises an error.
+
+### SINQ quantization
+
+*5.2.0.*
+
+SINQ is available through the Transformers 5 quantization integration.
+
+### Static FP8 experts on multiple GPUs
+
+*5.4.0.*
+
+Static FP8 expert weights are supported in multi-GPU inference.
+
+### torchao configuration, autoquant removal, and serialization
+
+*5.1.0.*
+
+Transformers no longer supports `torchao.autoquant` in its quantization integration.
+
+*5.4.0.*
+
+The torchao quantization integration now requires torchao 0.15.0 or later.
+
+*4.50.0.*
+
+The torchao integration supports `autoquant`, quantization on CPU, and `AOBaseConfig` instances for configuring quantization.
+
+*5.7.0.*
+
+Checkpoints quantized to NVFP4 with torchao can be serialized with `save_pretrained()`.
+
+## Checkpoint formats and device placement
+
+### Automatic placement of differently sized modules
+
+*github-releases.*
+
+When computing a `device_map`, 5.14.0 accounts for different sizes among modules that must remain on one device. [Device placement, #47203](https://github.com/huggingface/transformers/pull/47203)
+
+### Checkpoint loading without memory mapping
+
+*5.6.0.*
+
+Use `AutoModelForCausalLM.from_pretrained(checkpoint, disable_mmap=True)` to disable memory mapping when loading weights. The loader can also detect `hf-mount` automatically.
+
+### Checkpoint weight paths
+
+*5.14.0.*
+
+The loader rejects path traversal in the `transformers_weights` configuration field. Keep the configured weights path within the checkpoint directory.
+
+### Full disk offloading
+
+*5.13.0.*
+
+Model loading supports offloading the entire model's weights to disk.
+
+### GGUF device placement
+
+*4.51.0.*
+
+GGUF loading rejects `"disk"` targets in `device_map`. Use CPU placement for modules that need to be offloaded from GPU memory.
+
+### GGUF loading for hybrid convolutional checkpoints
+
+*2026-10-huggingface-transformers-release-notes.*
+
+The 5.20.0 GGUF loader supports the hybrid convolutional text architecture previously handled through the standard checkpoint loader.
+
+### GGUF loading for mixture-of-experts checkpoints
+
+*4.55.0.*
+
+GGUF loading now supports the mixture-of-experts architecture introduced alongside its dense counterpart in 4.51.0.
+
+### GGUF loading for reasoning checkpoints
+
+*5.6.0.*
+
+The reasoning checkpoint family introduced in 4.55 now has full GGUF loading support.
+
+### GGUF text checkpoint loading
+
+*4.52.1.*
+
+GGUF loading now supports the text backbone and its quantization-aware-trained checkpoint variants.
+
+### MXFP4 reasoning checkpoints, output delimiter, and kernels
+
+*4.55.0; release section: `overview-of-capabilities-and-architecture`.*
+
+The new text reasoning checkpoints ship with MXFP4-quantized expert weights and load directly with `AutoModelForCausalLM`. With MXFP4, the smaller checkpoint fits in 16 GB of GPU memory and the larger in 80 GB.
+
+```python
+from transformers import AutoModelForCausalLM
+
+model = AutoModelForCausalLM.from_pretrained(
+    checkpoint, device_map="auto", torch_dtype="auto"
+)
+```
+
+*4.55.0; release section: `flash-attention-3`.*
+
+In decoded output from these reasoning checkpoints, the final answer begins after `<|channel|>final<|message|>`.
+
+*4.55.0; release section: `flash-attention-3`.*
+
+Run `python -m pip install --upgrade kernels` and select the sink-aware kernel at load time. The release tested it on Hopper GPUs with PyTorch 2.7 and 2.8.
+
+```python
+model = AutoModelForCausalLM.from_pretrained(
+    checkpoint, device_map="auto", torch_dtype="auto",
+    attn_implementation="kernels-community/vllm-flash-attn3",
+)
+```
+
+*4.55.0; release section: `other-optimizations`, `architecture`.*
+
+On hardware that cannot run the MXFP4 weights, load the checkpoint with `use_kernels=True` to enable MegaBlocks for the expert layers. This kernel requires bfloat16, which takes about 48 GB for the smaller checkpoint.
+
+### Quark checkpoint loading
+
+*4.50.0.*
+
+Install `amd-quark` to load Quark-quantized checkpoints directly with `AutoModelForCausalLM.from_pretrained(model_id)`. The release example moves the loaded model to CUDA with `.to("cuda")`.
+
+## Weight conversion, tying, and saving
+
+### Adapter checkpoint key remapping
+
+*5.15.0.*
+
+`from_pretrained()` now honors `key_mapping` when loading PEFT models, so checkpoint keys can be remapped during loading. [Adapter loading, #46766](https://github.com/huggingface/transformers/pull/46766)
+
+### Default Hub shard size
+
+*5.0.0; release section: `shard-size`.*
+
+The default shard size for model checkpoints serialized on the Hub increases from 5 GB to 50 GB.
+
+### Dynamic checkpoint conversion
+
+*5.0.0; release section: `dynamic-weight-loading`.*
+
+`WeightConverter` maps checkpoint keys to model keys by applying ordered operations when loading weights. Conversions can be reversed on save, so a model can use fused weights in memory while keeping the checkpoint's original layout.
+
+```python
+conversion = WeightConverter(
+    ["self_attn.q_proj", "self_attn.k_proj", "self_attn.v_proj"],
+    "self_attn.qkv_proj",
+    operations=[Concatenate(dim=0)],
+)
+```
+
+### GPTNeoX and GPTBigCode compatibility
+
+*5.14.0.*
+
+GPTNeoX remaps the checkpoint language-model head from `embed_out` to `lm_head`. GPTBigCode declares `_supports_attention_backend = True`, enabling attention backend selection for the vLLM Transformers modeling backend.
+
+### Recursive checkpoint conversion
+
+*5.4.0.*
+
+Dynamic weight conversion applies recursively to nested models, so loading a composite checkpoint also applies its submodels' conversion mappings.
+
+### Recursive weight tying
+
+*4.56.0.*
+
+Weight tying now traverses submodels, so composite models apply their submodels' weight ties.
+
+### Resized language-model heads
+
+*5.5.0.*
+
+Running `post_init()` now preserves the weights of a resized language-model head.
+
+### Saving converted and offloaded weights
+
+*5.14.0.*
+
+`save_pretrained()` supports saving a model when offloading and checkpoint weight conversions are both in use.
+
+### Saving dequantized weights
+
+*5.5.0.*
+
+`save_pretrained()` can save checkpoints whose weight conversions dequantized tensors on load. The reverse conversion passes the dequantized tensors through.
+
+### Weight tying with duplicate checkpoint entries
+
+*5.4.0.*
+
+Loading now ties weights when both keys in the configured tie are present in the checkpoint and contain identical weights. This includes checkpoints that save a duplicate copy of the tied tensor.
+
+## Kernel opt-in, registration, and runtime support
+
+### Accelerated linear-attention and Mamba kernel controls
+
+*2026-09-huggingface-transformers-release-notes.*
+
+In 5.18.0, `use_mamba_kernels` is deprecated and has no effect. Set `use_kernels=True` when loading a compatible model to opt into accelerated kernels.
+
+*5.15.0.*
+
+State-space, gated delta, and convolution-only models now use native implementations by default. Load the model with `use_kernels=True` to retain accelerated kernel selection.
+
+*5.6.0.*
+
+The affected hybrid state-space mixer now honors `use_mamba_kernels=False`.
+
+### AITER kernels on ROCm
+
+*5.13.0.*
+
+Transformers can route supported ROCm operations to AITER Triton kernels.
+
+### Custom kernels on Neuron
+
+*5.4.0.*
+
+Custom kernel integration now supports Neuron devices.
+
+### DeepGEMM fallback and device support
+
+*5.14.0.*
+
+The DeepGEMM Triton fallback handles unset or misconfigured `CUDA_HOME` more reliably. The 5.14.1 patch also fixes DeepGEMM execution across multiple devices.
+
+### Expert kernels from the Hub
+
+*5.7.0.*
+
+Models with configurable experts can load custom expert kernels registered on the Hub.
+
+### Flash Attention 2 Hub kernel revision
+
+*5.16.0.*
+
+The default Hub kernel revision for Flash Attention 2 is now `v3`. [Default revision, #47863](https://github.com/huggingface/transformers/pull/47863)
+
+### FP8 kernel update
+
+*github-releases.*
+
+Transformers 5.14.1 bumps the FP8 kernel version. The release index identifies NaNs as a symptom addressed by the FP8 kernel update. [FP8 kernels, #47344](https://github.com/huggingface/transformers/pull/47344)
+
+### Gated delta kernels on GB10
+
+*5.13.0.*
+
+The gated delta network in the affected 3.6-generation checkpoints can load Hub kernels on GB10 (SM121).
+
+### Hub kernel revisions
+
+*4.56.0.*
+
+Append `@<revision>` to the kernel repository in `attn_implementation` to select a specific revision, as in `attn_implementation=f"{kernel_repo}@{revision}"`.
+
+### Kernel fallback requirement
+
+*2026-10-huggingface-transformers-release-notes.*
+
+Transformers 5.20.0 requires `kernels>=0.17.2` for kernel integration. The `use_fallback=KernelizeFallback.ALL` setting uses the original implementation if loading a kernel fails.
+
+### Kernel repository format
+
+*5.13.0.*
+
+The kernels interface now requires the updated repository format. Migrate entries that use model-type repositories before upgrading.
+
+### Local kernel repository arguments
+
+*5.14.0.*
+
+Remove the deprecated `package_name` argument from `LocalLayerRepository` calls.
+
+### MegaBlocks on XPU
+
+*5.1.0.*
+
+The MegaBlocks expert kernel is available on XPU for mixture-of-experts execution.
+
+### Minimum version of the kernels package
+
+*5.2.0.*
+
+The runtime dependency check for `kernels` now requires version 0.10.2 or later, matching the package requirement.
+
+### Opt-in custom kernels
+
+*4.53.0.*
+
+Installing `kernels` no longer activates supported custom kernels automatically. Pass `use_kernels=True` when loading a compatible checkpoint.
+
+```python
+import torch
+from transformers import AutoModelForCausalLM
+
+model = AutoModelForCausalLM.from_pretrained(
+    checkpoint, torch_dtype=torch.bfloat16, device_map="cuda", use_kernels=True
+)
+```
+
+### Pinned kernel for protein structure prediction
+
+*github-releases.*
+
+Transformers 5.16.1 pins the structure-prediction kernel to a specific commit and corrects its repository paths. [Kernel pin, #48186](https://github.com/huggingface/transformers/pull/48186)
+
+### Rotary-kernel compatibility
+
+*5.7.0.*
+
+The rotary-kernel compatibility fix covers the multimodal text-generation family introduced in 4.53 and the fixed-image-budget family introduced in 5.5.
+
+### SonicMoE expert backend
+
+*5.7.0.*
+
+SonicMoE is available as an expert backend for mixture-of-experts execution.
+
+### Standalone functions in kernel configuration
+
+*2026-09-huggingface-transformers-release-notes.*
+
+In 5.17.0, `KernelConfig` mappings can register standalone functions such as RoPE. The configuration can also opt out of inheriting the default mappings.

@@ -1,171 +1,228 @@
 # CLI, Reports, and Runtime
 
-## CLI flags and configuration
+## Adapt scripts and configuration
 
-### OS and severity selection
+### Removal of the AWS subcommand
 
-Vulnerability scans accept `--distro` to override automatic distribution
-detection (since 0.59.0). They accept `--vuln-severity-source` to select the
-source used for vulnerability severities (since 0.60.0).
+Trivy 0.53.0 removed `trivy aws`. Remove that invocation from scripts when upgrading from earlier releases.
 
-```sh
-trivy image --distro "<distribution>" alpine:3.20
-trivy image --vuln-severity-source nvd alpine:3.20
-```
+### Package listing is enabled by default
 
-### Generated configuration
-
-`--generate-default-config` omits hidden flags from generated configuration
-(since 0.59.0). Configuration-only options track whether the user supplied
-them and do not treat their defaults as explicitly set values (since 0.68.0).
-
-The `trivy.yaml` JSON Schema supports editor assistance and validation; enum
-constraints for array values live on the schema's item definition (since
-0.69.0).
-
-### Package listing
-
-`--list-all-pkgs` defaults to `true` (since 0.67.0). Pin it to `false` if an
-integration depends on selective package output:
+(0.67.0) `--list-all-pkgs` now defaults to `true`, so JSON scan reports include packages without findings. To omit the full package list, set the flag explicitly to false.
 
 ```sh
-trivy image --list-all-pkgs=false alpine:3.22
+trivy image --format json --list-all-pkgs=false alpine:3.22
 ```
 
-### Cloud scans and custom certificate authorities
+### Missing configuration files
 
-The CLI supports `trivy cloud` and the `--cacert` option for supplying a CA
-certificate (since 0.68.0).
+Since 0.54.0, Trivy fails if the file explicitly supplied through `--config` is missing.
 
-### Compliance and templates
+### Missing ignore files
 
-`--compliance` is not restricted to a predefined allowed-values list (since
-0.63.0). Flag validation checks template file extensions and rejects invalid
-template files (since 0.70.0).
+Since 0.57.0, Trivy fails if the file explicitly supplied through `--ignorefile` is missing. Version 0.58.0 handles empty ignore files.
 
-### Available versions
+### SBOM command flags
 
-The CLI can check for available Trivy versions (since 0.63.0).
+(0.63.0) `trivy sbom` rejects `--skip-dir` and `--skip-files`.
 
-## Registry, plugin, and database runtime
+### Server URL validation
 
-### Registry authentication
+(0.65.0) Trivy validates the URL passed to `--server`. Use a server URL with a scheme, such as `--server http://localhost:4954`.
 
-Authenticated GHCR artifact downloads honor `GITHUB_TOKEN` (since 0.59.0).
-`trivy registry login` authenticates without requesting a registry scope
-(since 0.60.0).
+### Generated default configuration
 
-### Plugin index updates
+(0.59.0) `--generate-default-config` omits hidden flags from the generated configuration.
 
-Updating `index.yaml` preserves its existing plugins rather than removing them
-(since 0.66.0).
+### Configuration file JSON Schema
 
-### Database recovery and concurrency
+(0.69.0) Use the JSON Schema for `trivy.yaml` to validate configuration keys and values in editors and validation tools.
 
-If database contents are absent but metadata remains, Trivy downloads the
-database again instead of treating the metadata as a valid cache (since
-0.67.0). The vulnerability database supports concurrent access by multiple
-scan operations (since 0.68.0).
+### Config-only options
 
-## Process and server behavior
+(0.68.0) For options available only through configuration, `IsSet()` reflects whether a value was explicitly supplied. Defaults leave those options unset.
 
-### Graceful termination
+### Compliance flag values
 
-Trivy handles termination signals with graceful shutdown. It does not print a
-graceful-shutdown message after a normal exit (since 0.65.0).
+(0.63.0) CLI argument parsing accepts `--compliance` values outside the predefined list.
 
-### HTTP transport and tracing
+### Cloud CLI
 
-HTTP request and response tracing is supported, and server mode initializes an
-HTTP transport (since 0.65.0). `--server` values are schema-validated, so an
-invalid value fails flag validation rather than surfacing later.
+(0.68.0) Cloud functionality is available through the `trivy cloud` command.
 
-### Client/server version metadata
+### CLI version checks
 
-JSON reports from client/server mode include the server version (since
-0.70.0). The server `/version` response omits JavaDB and CheckBundle entries.
+(0.63.0) The CLI checks whether a newer Trivy release is available.
 
-Transport preserves these data when relevant:
+### Version-targeted CLI announcements
 
-- Dependency `Relationship` fields (since 0.63.0).
-- SBOM build information in `BlobInfo` (since 0.68.0).
-- Each package's repository class (since 0.72.0).
-- Check aliases and query data for uploaded blobs (since 0.74.0).
+(0.64.0) CLI announcements can carry version constraints, so a notice can be shown only to users running a matching Trivy version.
 
-### Runtime framework support
+## Select files and run scans
 
-Trivy supports Echo (since 0.63.0).
+### Filesystem analysis at known paths
 
-### WebAssembly builds
+(0.61.0) Filesystem scans include files at known static paths when running post-analyzers.
 
-WebAssembly modules use standard Go instead of TinyGo (since 0.61.0). Build
-automation for those modules must provide the standard Go compiler.
+### Custom file patterns
 
-## Scan execution
+(0.61.0) `--file-patterns` applies to all post-analyzers, so they honor custom file matches.
 
-### Static filesystem paths
+### JSONC input
 
-Filesystem scans invoke post-analyzers for static paths. `--file-patterns`
-applies to every post-analyzer, not only a subset (since 0.61.0).
+(0.63.0) Trivy accepts comments and trailing commas in JSONC input.
 
-### Kubernetes scans
+```jsonc
+{
+  // Enable the feature.
+  "enabled": true,
+}
+```
 
-Kubernetes scanning supports controllers, and `--report all` produces the
-requested complete report (since 0.61.0). Artifact version comparison is
-correct and scanning no longer relies on the `last-applied-configuration`
-annotation (since 0.62.0). Kubernetes summary reports omit passed
-misconfigurations.
+### Graceful shutdown
 
-## Report content and identity
+(0.65.0) Trivy handles shutdown signals so an interrupted run can shut down gracefully.
 
-### Summary tables
+### Analysis errors when a scan is canceled
 
-Reports can include a summary table for an at-a-glance result view (since
-0.60.0).
+(0.71.1) When an analysis failure triggers cancellation, Trivy reports the original analysis error.
 
-### Stable identifiers
+### HTTP tracing
 
-Scan targets expose a unique `ArtifactID`; its calculation includes the
-registry and repository (since 0.68.0). Reports expose a UUIDv7 `ReportID`, add
-fingerprints to vulnerability findings, and carry the image reference in
-report metadata.
+(0.65.0) Trivy supports tracing HTTP requests and responses when diagnosing HTTP interactions.
 
-### Producing version
+### Missing vulnerability database recovery
 
-JSON report output includes the Trivy version that produced it (since 0.69.0).
-In client/server mode, JSON output also includes the server version as
-described above.
+(0.67.0) Trivy downloads the vulnerability database again if the database file is missing and its cached metadata still exists.
 
-### Git repository metadata
+### Concurrent vulnerability database access
 
-Repository scans include Git repository metadata in reports (since 0.65.0).
-The repository URL is sanitized before storage, and filesystem report cache
-hits preserve `RepoMetadata` (since 0.66.0).
+(0.68.0) Multiple scans can read the same vulnerability database concurrently.
 
-When Git information is present, a filesystem artifact is classified as a
-repository, changing the artifact type visible to report consumers (since
-0.68.0).
+## Consume report identities and package metadata
 
-### Image and layer metadata
+### Scan target and report IDs
 
-Image scans store layer metadata in reports for downstream consumers (since
-0.62.0). Report metadata also carries the image reference as part of the
-stable-identity changes in 0.68.0.
+(0.68.0) Use `ArtifactID` to identify a scan target across reports. Image artifact IDs account for the registry and repository, and each individual report has a UUIDv7 `ReportID`.
 
-## Report formats and templates
+### Vulnerability fingerprints
 
-### SARIF
+(0.68.0) Scan reports generate fingerprints for vulnerability findings so consumers can correlate findings across reports.
 
-SARIF `shortDescription` and `fullDescription` text is not HTML-escaped (since
-0.60.0). Vulnerability findings include CVSS vectors (since 0.65.0). For a Git
-repository scan, SARIF uses the correct `ROOTPATH` URI (since 0.70.0).
+### Package analyzer provenance
 
-### JUnit
+(0.69.0) Package metadata includes `AnalyzedBy`, which identifies the analyzer that detected the package.
 
-The JUnit template includes source locations for misconfiguration findings
-(since 0.63.0).
+### Package deduplication by path
 
-### GitLab template
+(0.65.0) Package deduplication takes the file path into account, so copies found at different paths can be reported separately.
 
-The `gitlab.tpl` template produces valid link arrays without a trailing comma
-(since 0.71.0).
+### Package relationship metadata
+
+(0.63.0) Julia package analysis populates the `Relationship` field. Client/server scans preserve package `Relationship` values across RPC.
+
+### Package repository class in client/server scans
+
+(0.72.0) Client/server scans preserve a package's repository class when sending its metadata to the server.
+
+### Scanner version in JSON reports
+
+(0.69.0) JSON reports record the Trivy version that generated them.
+
+### Server version in JSON scan reports
+
+(0.70.0) JSON reports from client/server scans include the Trivy server version.
+
+### Server version endpoint
+
+(0.70.0) The server's `/version` endpoint omits the `JavaDB` and `CheckBundle` fields. Account for their absence when consuming that endpoint.
+
+## Consume repository and formatted reports
+
+### Git metadata in reports
+
+(0.65.0) Repository scan reports include Git repository metadata.
+
+(0.66.0) Filesystem scan reports retain Git repository metadata on a cache hit.
+
+(0.66.0) Trivy sanitizes Git repository URLs before including them in report metadata.
+
+(0.68.0) A `trivy fs` scan reports the artifact type as `repository` when it detects Git information.
+
+### Report summary table
+
+(0.60.0) Table-format scan reports include a summary alongside the individual findings.
+
+### CVSS v4 in scan responses
+
+Scan responses include CVSS v4 scores and vectors when available starting in 0.58.0.
+
+### Modified findings in JSON
+
+Trivy 0.55.0 can export modified findings in JSON through `ExperimentalModifiedFindings`. The collection can include license and secret findings filtered by Rego.
+
+### SARIF description escaping
+
+(0.60.0) SARIF reports preserve the original text in `shortDescription` and `fullDescription` without HTML escaping.
+
+(0.65.0) SARIF vulnerability reports include CVSS vector strings.
+
+(0.70.0) SARIF reports for Git repository scans set the `ROOTPATH` URI to the repository root so consumers can resolve relative finding locations.
+
+### Misconfiguration locations in JUnit
+
+(0.63.0) JUnit reports include the location of each misconfiguration finding.
+
+### Report template file validation
+
+(0.70.0) Trivy validates the filename extension when loading a report template from a file.
+
+### GitLab report link arrays
+
+(0.71.0) The `gitlab.tpl` report template emits `links` arrays without trailing commas so strict JSON parsers can read them.
+
+## Install and maintain plugins
+
+### Plugin version selection
+
+Starting in 0.52.0, you can select the Trivy plugin version to install.
+
+Trivy 0.53.0 can install plugins distributed in nested archives.
+
+(0.66.0) Updating the plugin index (`index.yaml`) preserves installed plugins.
+
+## Build and operate WebAssembly modules
+
+### WebAssembly module builds
+
+(0.61.0) Build Trivy WebAssembly modules with the standard Go toolchain.
+
+(0.70.0) Trivy stops forwarding WebAssembly module standard output to its own standard output.
+
+## Verify releases and update deployed Trivy
+
+### Release signature bundles
+
+For Trivy 0.74.0, download `trivy_0.74.0_checksums.txt.sigstore.json` to verify the signature on `trivy_0.74.0_checksums.txt`. Packages with their own bundle can be verified directly, for example `trivy_0.74.0_Linux-32bit.deb` with `trivy_0.74.0_Linux-32bit.deb.sigstore.json`.
+
+### Docker release configuration
+
+(0.72.0) Trivy's Docker image release configuration uses `dockers_v2`. Migrate downstream copies of that release configuration to the new key.
+
+### Certificate distrust after the eMudhra CA compromise
+
+Source batch: 2026-10-aquasecurity-trivy-release-notes.
+
+Official Trivy v0.76.1 binaries use Go 1.27.3, which includes the certificate distrust mitigation for CVE-2026-111943, and official container images ship an updated Alpine CA trust store that rejects the affected certificate chains. Upgrade to v0.76.1 and redeploy containers, and use Go 1.27.3 or later with an up-to-date runtime CA trust store for source builds.
+
+### Container image security updates
+
+Source batch: 2026-11-aquasecurity-trivy-release-notes.
+
+Upgrade to Trivy v0.76.2 and redeploy the official container image. The image is rebuilt on Alpine 3.24.3 with fixes for `musl` and `musl-utils` (CVE-2026-107891) and includes fixed `libcurl` (24 CVEs, including high-severity CVE-2026-92392) and `brotli-libs` (CVE-2026-111497) from the Alpine `v3.24` package repository.
+
+### Go dependency security updates
+
+Source batch: 2026-11-aquasecurity-trivy-release-notes.
+
+Trivy v0.76.2 uses `golang.org/x/net` v0.62.0 to fix CVE-2026-78661 and CVE-2026-97045 in `golang.org/x/net/html`. It also uses `github.com/go-jose/go-jose/v4` v4.1.6 to fix GHSA-mgcc-cww5-fp2q.

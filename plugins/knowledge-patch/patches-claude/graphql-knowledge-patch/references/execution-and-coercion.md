@@ -1,85 +1,90 @@
 # GraphQL execution and coercion
 
-Use this reference for execution-request shape, executable-document metadata,
-default values, coercion error classification, partial results, and non-null
-error propagation.
+## Defaults and field arguments
 
-## Execution request shape
+### Coercion of defaults
 
-### Reserved extensions map
+Apply the declared type's input coercion when using a default for an omitted
+variable or field argument. A field argument supplied by a variable uses the
+already coerced variable value directly (september-2025-execution).
 
-*Batch: september-2025-execution*
+### Field argument coercion errors
 
-An execution request may contain an `extensions` map for implementation-specific
-information. Implementations should not add unrelated top-level request
-properties. Extension producers should prefix keys uniquely so independently
-developed extensions are unlikely to collide.
+Coercion failures during field argument evaluation are execution errors at the
+field's response path, even when the input coercion rule calls the failure a
+request error. For a field declared as `user(id: ID! = "me"): User`, a query
+that passes a nullable `$id: ID` to `user(id: $id)` raises an execution error at
+`["user"]` if the client supplies `{"id": null}` (september-2025-execution).
 
-Keep the distinction between the execution request and any transport envelope in
-mind: this rule reserves implementation-specific execution metadata for
-`extensions`; it does not define arbitrary new top-level fields.
+## OneOf inputs
 
-## Executable document metadata
+### Variables in OneOf literals
 
-### Descriptions and comments are non-semantic
+Declare a variable used directly as a OneOf field value with a non-null type,
+such as `$cat: CatInput!` for `pet: { cat: $cat }`, even though the schema field
+is nullable. Count variable-supplied fields when validating that the literal
+contains exactly one field (september-2025-execution).
 
-*Batch: september-2025-execution*
+### OneOf coercion checks
 
-Descriptions and comments attached to operation, fragment, and variable
-definitions have no observable effect on execution, validation, or the response.
+Check for exactly one entry with a non-null value both before input-object
+coercion and in the resulting map. The OneOf coercion rule classifies failure
+of the initial check as a request error and failure of the final check as an
+execution error (september-2025-language).
 
-Tools may consume them for non-observable purposes such as logging, editor
-features, or developer documentation. Do not make resolver selection, validation
-results, response content, or any other observable behavior depend on them.
+### OneOf introspection
 
-## Runtime coercion
+`__Type.isOneOf` returns `true` for OneOf input objects, `false` for ordinary
+input objects, and `null` for other type kinds (graphql-september-2025-spec).
 
-### Coerce omitted defaults before use
+## Fragment spreads across interface inheritance
 
-*Batch: september-2025-execution*
+A fragment on a child interface can be spread in a selection on an interface
+it implements, even if the child has no concrete implementors. For example,
+`node { ... on Resource { url } }` is valid for a `node` field of type `Node`
+when `Resource implements Node` and defines `url` (september-2025-execution).
 
-When a variable or field argument is omitted and has a default, coerce that
-default according to the declared input type before storing the value or passing
-it to a resolver. The rule also applies when the declared default is `null`.
+## Execution errors at list elements
 
-This matters for custom scalars. Execution must receive the scalar's coerced
-runtime value rather than the source literal that appeared in the variable or
-argument definition. An implementation may cache coercion of schema argument
-defaults, provided the cached result has the same runtime semantics.
+Report a list element's execution error once at its full indexed path, even
+when non-null propagation nulls an enclosing list or all of `data`. When an
+error propagates from a non-null response position, the executor may cancel
+sibling positions that have yet to yield values (september-2025-execution).
 
-### Classify coercion errors by phase
+## Subscriptions
 
-*Batch: september-2025-execution*
+### Subscription root directives
 
-A variable coercion failure is a request error. It occurs before execution and
-prevents the operation from executing.
+`@skip` and `@include` are forbidden in a subscription's root selection set.
+Put conditional selections below the root field (september-2025).
 
-An input-coercion error encountered while coercing a field's arguments is an
-execution error. It participates in normal partial-result behavior and non-null
-propagation. Do not promote that field-local failure into a pre-execution request
-error.
+```graphql
+subscription Events($withText: Boolean!) {
+  event {
+    id
+    text @include(if: $withText)
+  }
+}
+```
 
-Tests should cover the same invalid input shape in both positions so the request
-and execution phases cannot accidentally share the wrong error policy.
+### Subscription stream failures
 
-## Response-position error propagation
+A field execution error appears in that event's `errors` list, and the
+subscription can still deliver later events. A source stream failure or an
+internal exception during event execution completes the response stream with
+an error, and an internal exception also cancels the source stream
+(graphql-september-2025-spec).
 
-### Report one error per position
+## Request and response metadata
 
-*Batch: september-2025-execution*
+### Request extensions
 
-Add only one error for a response position. When an execution error has already
-made that position `null`, propagating the same failure through non-null parents
-must not create duplicate errors for the position.
+Put implementation-specific request metadata in the optional `extensions` map.
+Use unique prefixes for its keys to avoid collisions between implementations
+(september-2025-execution).
 
-### Lists, siblings, and root propagation
+### Unknown response entries
 
-*Batch: september-2025-execution*
-
-If an item of a `[T!]` result fails, the non-null item type causes the entire list
-position to become null. Work for unresolved sibling response positions may be
-cancelled while the error propagates.
-
-When every response position from the failure through the root is non-null,
-propagation makes top-level `data` null. Preserve the original execution error
-without adding another error at each parent crossed along the way.
+Clients must ignore unrecognized top-level entries in execution results and
+request error results. Services put custom response metadata in the
+`extensions` map (september-2025-execution).

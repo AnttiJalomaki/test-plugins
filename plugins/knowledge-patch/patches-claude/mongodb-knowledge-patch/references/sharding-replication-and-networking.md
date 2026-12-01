@@ -1,67 +1,64 @@
 # Sharding, replication, and networking
 
-## Secondary reads during orphan cleanup
+## Chunk migration and shard key indexes
 
-`terminateSecondaryReadsOnOrphanCleanup` defaults to `true`. MongoDB terminates secondary reads
-that meet all of these conditions:
+### Secondary reads during orphan cleanup [^8.2]
 
-1. the read began before a chunk migration committed;
-2. the read is still active before orphaned documents from the migrated range are deleted; and
-3. cleanup of that migrated range is proceeding.
+`terminateSecondaryReadsOnOrphanCleanup` defaults to `true`. A secondary read that started before a chunk migration committed can be terminated before orphaned documents are deleted, so clients must handle a read error. The default `orphanCleanupDelaySecs` is now `3600`, up from `900`.
 
-The older behavior could let such a read silently omit those documents. The default
-`orphanCleanupDelaySecs` is consequently `3600`, increased from `900`.
+### Compound wildcard shard key indexes [^8.2]
 
-Account for terminated reads in retry behavior and for the longer orphan-retention period in
-storage planning.
+8.2.2 disallows using compound wildcard indexes as shard key indexes.
 
-## Initial-sync index-build memory
+### Pending range deletion without a shard key index [^8.2]
 
-In 8.2, 8.0.13, and 7.0.26, index builds during initial sync use 10% of available RAM by default.
-The default lower and upper bounds are 200 MB and 16 GB. Tune all three parts with:
+`RangeDeletionMissingShardKeyIndex` identifies a sharded collection with a pending range deletion task and no index compatible with its shard key.
 
-- `initialSyncIndexBuildMemoryPercentage`;
-- `initialSyncIndexBuildMemoryMinMB`; and
-- `initialSyncIndexBuildMemoryMaxMB`.
+## Sharding metadata checks
 
-Consider both the percentage and the bounds when predicting memory use on very small or very
-large hosts.
+### Sharding metadata inconsistency types [^2026-09-mongodb-release-notes]
 
-## Consistency diagnoses
+`checkMetadataConsistency` adds `AuthoritativeShardCatalogCollectionsPresent`, `IncompatibleUniqueIndexOnShardedCollection`, `InconsistentShardCatalogCollectionMetadata`, and `LegacyShardCacheCollectionsPresent`. It drops `ShardCatalogCacheCollectionMetadataMismatch`.
 
-- MongoDB 8.1 added `CollectionAuxiliaryMetadataMismatch`.
-- MongoDB 8.2 added `RangeDeletionMissingShardKeyIndex`. It is reported when a sharded
-  collection has a pending range-deletion task but lacks an index compatible with the shard key.
+### Strict chunk check threshold [^2026-09-mongodb-release-notes]
 
-Treat the latter as both an index-definition problem and a blocker for range-deletion work.
+With `performStrictChunkChecksIfBelowThreshold`, `checkMetadataConsistency` compares full chunk metadata for a shard below the given chunk count and compares only counts at or above it.
 
-## Targeted mirrored reads
+```javascript
+db.adminCommand({ checkMetadataConsistency: 1, performStrictChunkChecksIfBelowThreshold: 10000 })
+```
 
-`mirrorReads.targetedMirroring` can direct mirrored reads to tagged nodes, including hidden
-nodes. Mirroring can originate from a primary or a secondary. This permits deliberate cache
-warming of selected replica-set members rather than untargeted mirroring.
+## Replica set reads and initial sync
 
-## Ingress connection-establishment limiting
+### Targeted mirrored reads [^8.2]
 
-MongoDB 8.2 can limit connection establishment to protect CPU during connection surges. The
-controls are:
+Configure `mirrorReads.targetedMirroring` to mirror reads to tagged replica set members, including hidden members, to warm their caches. Both primaries and secondaries can send these reads.
 
-- `ingressConnectionEstablishmentRateLimiterEnabled`;
-- `ingressConnectionEstablishmentRatePerSec`;
-- `ingressConnectionEstablishmentBurstCapacitySecs`; and
-- `ingressConnectionEstablishmentMaxQueueDepth`.
+### Initial sync index-build memory [^8.2]
 
-Related `serverStatus` connection and ingress-session queue fields report admissions,
-rejections, exemptions, disconnects, queue time, and tokens. Monitor these fields while tuning
-the rate, burst window, and maximum queue depth.
+Initial sync index builds default to 10% of available RAM, bounded by 200 MB and 16 GB. Set `initialSyncIndexBuildMemoryPercentage` to change the percentage and `initialSyncIndexBuildMemoryMinMB` or `initialSyncIndexBuildMemoryMaxMB` to change the bounds.
 
-## Load-balancer audit identity
+### Initial sync phase tracking [^2026-09-mongodb-release-notes]
 
-From 8.1, audit events for clients that reach `mongos` through a load balancer include both ends
-of the proxied hop: the originating client's IP address and port, and the load balancer's IP
-address and port. Audit parsers should preserve both identities.
+During logical initial sync, `replSetGetStatus.initialSyncStatus` reports `phase`, `totalAttempts`, and `bytesPerSecond`. Each entry in `initialSyncStatus.initialSyncAttempts` reports its `phase`, `nodeUptimeSecs`, and `phaseDurations`.
 
-## Sharding executor control
+## Client connections
 
-MongoDB 8.2 adds `ShardingTaskExecutorPoolMaxQueueDepth`. Set it only with an understanding of
-the expected sharding-task backlog and monitor queue behavior after changing it.
+### Ingress connection establishment rate limit [^8.2]
+
+Enable the limiter and set the establishment rate, burst allowance, and queue depth with these server parameters. Monitor the queue and rejections in `serverStatus` under `connections.queuedForEstablishment` and `connections.establishmentRateLimit`.
+
+```yaml
+setParameter:
+  ingressConnectionEstablishmentRateLimiterEnabled: true
+  ingressConnectionEstablishmentRatePerSec: 100
+  ingressConnectionEstablishmentBurstCapacitySecs: 1
+  ingressConnectionEstablishmentMaxQueueDepth: 100
+```
+
+### Client connection UUID [^8.2]
+
+The 8.1 changes expose the current client's connection UUID as `connectionStatus.authInfo.UUID`.
+
+[^8.2]: Source batch: `8.2`.
+[^2026-09-mongodb-release-notes]: Source batch: `2026-09-mongodb-release-notes`.

@@ -1,68 +1,80 @@
 # Workflow Semantics and Limits
 
-Use this reference when introducing asynchronous steps, composing reusable
-workflows, defining manual inputs, or referencing code in the current
-repository.
+## Default-branch execution for pull request targets
 
-## Concurrent steps within a job
+Since December 8, 2025, `pull_request_target` takes the workflow file and default
+checkout from the repository's default branch regardless of the pull request's
+base branch. `GITHUB_REF` points to the default branch and `GITHUB_SHA` to its
+latest commit.
 
-Set `background: true` to run a step asynchronously while retaining a separate
-log for it. Coordinate background work explicitly:
+## Environment branch rules for pull requests
 
-- `wait` joins a named earlier background step;
-- `wait-all` joins all earlier background steps;
-- `cancel` gracefully terminates a background step; and
-- `parallel` starts a group as background steps and then waits.
+Environment branch rules match the execution ref in `GITHUB_REF`. Update
+environment filters to match `refs/pull/<number>/merge` for `pull_request`,
+`pull_request_review`, and `pull_request_review_comment`, or the repository's
+default branch for `pull_request_target`.
+
+## Self-repository action and reusable workflow references
+
+On the hosted service, `uses: $/<path>` resolves an action or reusable workflow
+in the same repository at the exact commit being run, so internal references
+follow a caller's pinned SHA without a checkout (2026-07-30).
+The syntax works in workflow steps, composite action steps, nested composition,
+and reusable workflow calls, and requires runner version `2.336.0` or later.
 
 ```yaml
+on: workflow_dispatch
 jobs:
-  integration:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - name: Start service
-        run: ./serve
-        background: true
-      - name: Exercise service
-        run: ./test
-```
-
-Make service readiness and termination explicit; starting a process in the
-background does not by itself establish that it is ready for dependent steps.
-
-## Canceled background-step results
-
-With runner `2.336.0`, a canceled background step no longer affects the job
-result. Cancellation waits for the worker to finish. Pin or gate the runner
-version when a job relies on either result propagation or shutdown timing.
-
-## Reusable-workflow limits
-
-A workflow run can:
-
-- nest up to 10 reusable workflows, increased from four; and
-- call up to 50 reusable workflows in total, increased from 20.
-
-The nesting limit concerns call depth; the total-call limit concerns all
-reusable-workflow calls made by the run.
-
-## Manual-dispatch inputs
-
-`workflow_dispatch` accepts up to 25 top-level inputs, increased from 10. The
-same limit applies when the workflow is started through the API.
-
-## Self-repository `$/` references
-
-(Since 2026-07-30.) A `uses:` value beginning with `$/` resolves an action or
-reusable workflow in the same repository at the exact commit being run. It
-does not require a checkout and works anywhere a `./` reference works.
-
-The syntax is available on github.com and requires runner `2.336.0` or later.
-
-```yaml
-jobs:
+      - uses: $/.github/actions/build
   test:
+    uses: $/.github/workflows/test.yml
+```
+
+## Concurrent steps in a job
+
+Set `background: true` to start a step asynchronously and continue to the next
+step while keeping separate logs.
+
+| Operation | Behavior |
+| --- | --- |
+| `wait` | Join selected background steps |
+| `wait-all` | Join all prior background steps |
+| `cancel` | Stop a background step gracefully |
+| `parallel` | Run a group concurrently and wait for it |
+
+```yaml
+on: workflow_dispatch
+jobs:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - uses: $/.github/actions/setup
-      - run: ./test
+      - name: Background work
+        run: sleep 5
+        background: true
+      - run: echo "Foreground work"
 ```
+
+In runner `2.336.0`, canceling a background step leaves the overall job result
+unaffected.
+
+## Reusable workflow limits
+
+A single workflow run can use up to 10 nested reusable workflows and call up
+to 50 workflows in total.
+
+## Manual dispatch input limit
+
+`workflow_dispatch` accepts up to 25 inputs for manual and API-triggered runs,
+up from 10.
+
+## Artifact environment file
+
+Runner `2.336.0` adds support for the `$GITHUB_ARTIFACTS` environment file.
+
+## Lockfile reporting during job setup
+
+Runner `2.336.0` reports lockfile use in the job setup log when running with
+locked dependencies.

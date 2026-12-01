@@ -1,130 +1,149 @@
 # CEL and Policy Exceptions
 
-## Extended CEL data sources
+## CEL libraries and evaluation
 
-The specialized policy types can call Kyverno CEL libraries for live
-Kubernetes resources, external HTTP APIs, admission-user parsing, cached
-`GlobalContextEntry` data, parsed image references, and OCI registry metadata
-(since 1.14.0).
+### Extended CEL libraries (1.14.0)
 
-```text
-resource.Get("v1", "configmaps", "default", "my-config")
-resource.List("apps/v1", "deployments", "default").items
-http.Send("GET", "https://api.example.com/data", {}).body
-http.Post("https://audit.api/log", {"kind": object.kind}, {"Content-Type": "application/json"}).logged == true
-parseServiceAccount(request.userInfo.username)
-globalcontext.Get("allowed-registries", "").registries
-image("ghcr.io/company/app:v1.2.3").containsDigest()
-imagedata.Get("nginx:1.21").config.architecture
-```
+- Read Kubernetes objects with `resource.Get("v1", "configmaps", "default", "my-config")` or `resource.List("apps/v1", "deployments", "default").items`.
+- Call external APIs with `http.Send("GET", "https://api.example.com/data", {}).body` or `http.Post("https://audit.api/log", {"kind": object.kind}, {"Content-Type": "application/json"})`.
+- Parse admission service account identities with `parseServiceAccount(request.userInfo.username)`.
+- Read cached `GlobalContextEntry` data with `globalcontext.Get("allowed-registries", "").registries`.
+- Parse image references with `image("nginx:latest").registry` or test for a digest with `image("ghcr.io/company/app:v1.2.3").containsDigest()`.
+- Inspect OCI registry metadata with `imagedata.Get("nginx:1.21").config.architecture` or `imagedata.Get("my-image:latest").manifest.layers`.
 
-Use these facilities for policy evaluation data. Apply the HTTP security
-controls described in
-[image-and-http-security.md](image-and-http-security.md) before enabling
-outbound calls.
+### CEL utility functions (1.17.0)
 
-## Utility functions
+- Hash values with `md5('example')`, `sha1('example')`, or `sha256('example')`.
+- Round to a given precision with `math.round(3.14159, 2)`.
+- Decode a PEM certificate for inspection with `x509.decode(pem)`.
+- Generate a random string with `random()` or supply a regex pattern such as `random('[a-z]{8}')`.
+- Merge two object lists into a map with `listObjToMap(list1, list2, 'name', 'value')`, using `name` and `value` as the key and value fields.
+- Parse structured strings, including metadata embedded in attestations, with `json.unmarshal('{"enabled":true}').enabled` or `yaml.parse('enabled: true').enabled`.
+- Read the current time with `time.now()`, truncate it with `time.truncate(time.now(), duration('1h'))`, or convert a timestamp to a cron expression with `time.toCron(timestamp)`.
 
-The additional CEL utility surface added in 1.17.0 includes:
+### Gzip CEL library (1.18.0)
 
-```cel
-md5(value)
-sha1(value)
-sha256(value)
-math.round(value, precision)
-x509.decode(pem)
-random()
-random(pattern)
-listObjToMap(list1, list2, keyField, valueField)
-json.unmarshal(jsonString)
-yaml.parse(yamlString)
-time.now()
-time.truncate(timestamp, duration)
-time.toCron(timestamp)
-```
+Policy expressions can use the gzip CEL library to work with gzip-compressed data.
 
-Use the hashing functions for MD5, SHA-1, or SHA-256 values; `math.round` for
-numeric precision; `x509.decode` for PEM certificates; `random` for random
-strings; `listObjToMap` for list transformation; the JSON and YAML functions
-for parsing; and the time functions for current time, truncation, and cron
-conversion.
+### Kyverno CEL libraries in policy match conditions (1.16.0)
 
-CEL policies can also use the gzip library to work with gzip-compressed data
-(since 1.18.0).
+Use Kyverno CEL libraries such as `resource` in a policy's `spec.matchConditions` to control when it runs. For admission requests, Kyverno evaluates these expressions after the request reaches its webhook.
 
-## Match conditions
+### Policy evaluation limits (2026-10-kyverno-kyverno-release-notes)
 
-Policy `matchConditions` can call Kyverno's extended CEL libraries (since
-1.16.0). Kyverno evaluates these expressions itself. They are not translated
-into admission webhook `matchConditions`, so their use does not change webhook
-routing.
+Kyverno now caps CEL expression evaluation cost and bounds wildcard matching and variable substitution. Policies that exceed the new limits can fail evaluation.
 
-Use `matchConstraints` for Kubernetes resource selection and
-`matchConditions` for contextual CEL selection before rule execution.
+## Global context access and projections
 
-## Basic policy exceptions
+### Global context access in namespaced policies (2026-09-kyverno-kyverno-release-notes)
 
-CEL-first policy kinds can be exempted with
-`policies.kyverno.io/PolicyException` (since 1.14.0). `policyRefs` identifies
-the target policy, while `matchConditions` uses CEL to select exempt
-resources:
+Namespaced policies can no longer read global context entries. Review policies that depend on those entries before upgrading.
+
+### CEL projections for global context (2026-11-kyverno-kyverno-release-notes)
+
+`GlobalContextEntry` projections accept CEL expressions. The `jmesPath` projection field is deprecated, and Kyverno records its use.
+
+## Exception selection, allowed values, and reporting
+
+### CEL `PolicyException` (1.14.0)
+
+Use `policies.kyverno.io/v1alpha1` `PolicyException` to exempt resources from a `ValidatingPolicy` or `ImageValidatingPolicy`. Identify the policy by `kind` and `name` in `spec.policyRefs` and scope the exception with CEL in `spec.matchConditions`.
 
 ```yaml
-apiVersion: policies.kyverno.io/v1
+apiVersion: policies.kyverno.io/v1alpha1
 kind: PolicyException
 metadata:
-  name: exclude-skipped-deployment
+  name: exempt-approved-pod
 spec:
   policyRefs:
-    - name: ivpol-report-background-sample
-      kind: ImageValidatingPolicy
+    - kind: ImageValidatingPolicy
+      name: verify-ghcr-images
   matchConditions:
-    - name: check-name
-      expression: object.metadata.name == 'skipped-deployment'
+    - name: pod-name
+      expression: "object.metadata.name == 'approved-pod'"
 ```
 
-## Exception-provided images and values
+### Image-specific policy exceptions (1.16.0)
 
-`PolicyException` can provide image patterns in `spec.images` and arbitrary
-values in `spec.allowedValues` (since 1.16.0). A referenced policy consumes
-the resolved data through `exceptions.allowedImages` or
-`exceptions.allowedValues`.
+Provide image references or patterns in `PolicyException.spec.images`. A `ValidatingPolicy` can use `exceptions.allowedImages` to exempt individual images from a check for an explicit `:latest` tag.
 
 ```yaml
-apiVersion: policies.kyverno.io/v1
-kind: PolicyException
-metadata:
-  name: allow-ci-latest-images
-  namespace: ci
 spec:
-  policyRefs:
-    - name: restrict-image-tag
-      kind: ValidatingPolicy
   images:
-    - ghcr.io/kyverno/*:latest
-  matchConditions:
+    - ghcr.io/example/worker:latest
+```
+
+```yaml
+spec:
+  validations:
     - expression: >-
-        has(object.metadata.labels.team) &&
-        object.metadata.labels.team == 'platform'
+        object.spec.containers.all(c,
+          !c.image.endsWith(':latest') ||
+          string(c.image) in exceptions.allowedImages)
+      message: An explicit latest tag requires an image exception
 ```
 
-The corresponding policy expressions can test the supplied exception data:
+### Policy exceptions for specific values (1.16.0)
 
-```cel
-string(container.image) in exceptions.allowedImages
-capability in exceptions.allowedValues
+A matching `PolicyException` supplies `spec.allowedValues` to the policy as `exceptions.allowedValues`. This Pod validation allows the container name `app` and any additional names from the exception.
+
+```yaml
+spec:
+  allowedValues: [metrics-sidecar]
 ```
 
-This design bypasses only the listed image or value instead of exempting the
-entire resource.
+```yaml
+spec:
+  validations:
+    - expression: >-
+        object.spec.containers.all(c,
+          c.name == 'app' || c.name in exceptions.allowedValues)
+      message: Container name is outside the allowlist
+```
 
-## Exception report results
+### Policy exception report status (1.16.0)
 
-`PolicyException.spec.reportResult` controls the result recorded when an
-exception matches (since 1.16.0). The default result is `skip`; set `pass` to
-record a pass:
+A matching exception defaults to `skip` in policy reports. Set `spec.reportResult` on the `PolicyException` to report it as a pass.
 
 ```yaml
 spec:
   reportResult: pass
 ```
+
+### CEL validation for policy exceptions (2026-09-kyverno-kyverno-release-notes)
+
+Kyverno now validates CEL expressions in `PolicyException.spec.matchConditions`.
+
+### Exception namespace enforcement for CEL policies (2026-10-kyverno-kyverno-release-notes)
+
+The admission webhook now applies the configured `exceptionNamespace` restriction to CEL `PolicyException` resources. Keep exceptions in the configured namespace when that restriction is set.
+
+### Exceptions in generated admission policies (2026-10-kyverno-kyverno-release-notes)
+
+Generated Kubernetes `ValidatingAdmissionPolicy` resources now honor the same `PolicyException` eligibility checks as Kyverno's runtime.
+
+### Compensating controls in policy exceptions (2026-11-kyverno-kyverno-release-notes)
+
+A CEL `PolicyException` can specify compensating controls for the resources it exempts.
+
+### Kubernetes resource lookups in exceptions (2026-11-kyverno-kyverno-release-notes)
+
+CEL expressions in `PolicyException` can use the `resource` library to look up Kubernetes objects when deciding whether the exception applies.
+
+### Exceptions on autogenerated rules (2026-11-kyverno-kyverno-release-notes)
+
+Pod-controller autogeneration rewrites Pod field paths in `PolicyException` match conditions so the exception can match the embedded Pod template. Conditions targeting controller metadata keep their original paths.
+
+## Service authorization and Go integration
+
+### Service request authorization (1.16.0)
+
+The Kyverno Authz Server evaluates policies to return allow or deny decisions for Envoy's External Authorization filter. It can also run as a standalone authorization server for HTTP services.
+
+### Go SDK for service authorization (1.16.0)
+
+Use the Kyverno SDK in Go middleware, gateways, or sidecars to load and compile policies and evaluate service requests. The SDK returns structured authorization results and supports optional metrics and hooks.
+
+### Go API and SDK repositories (1.17.0)
+
+The CEL policy API types and the Go SDK now have dedicated repositories. [kyverno/api](https://github.com/kyverno/api) · [kyverno/sdk](https://github.com/kyverno/sdk)

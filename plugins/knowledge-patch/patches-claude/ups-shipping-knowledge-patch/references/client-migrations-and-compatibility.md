@@ -1,76 +1,55 @@
 # Client Migrations and Compatibility
 
-## Track Alert v2
-
-Track Alert and Track Alert with Photo are premium APIs available globally.
-Their events include `gmtOffset` in `(-/+)HH.MM` form to explain local-time
-conversion.
-
-Version 2 of both APIs removes the `destination` object. Migrating clients must
-not require or deserialize it.
-
 ## Consistent array responses
 
-New API versions make fields documented as arrays consistently return arrays.
-Use `v2403` for:
+Use the following versions to consistently receive arrays for fields documented
+as arrays. Affected older paths are deprecated and retain the inconsistent
+behavior.
 
-- Shipping
-- Rating
-- Pickup
-- Dangerous Goods Chemical Reference Data
+| Version | APIs |
+| --- | --- |
+| `v2403` | Shipping, Rating, Pickup, Dangerous Goods Chemical Reference Data |
+| `v2` | Dangerous Goods Acceptance Audit Pre-check, Pre Notification, Paperless Documents, Locator, Quantum View, Ship Void, Address Validation, Landed Cost |
 
-Use `v2` for:
+## TLS migration for local trust stores
 
-- Dangerous Goods Acceptance Audit Pre-check
-- Pre Notification
-- Paperless Documents
-- Locator
-- Quantum View
-- Ship Void
-- Address Validation
-- Landed Cost
-
-Older paths retain inconsistent scalar-or-array behavior for compatibility.
+If the integration uses a locally maintained certificate trust store to connect
+to `onlinetools.ups.com`, follow the
+[certificate migration guide](https://developer.ups.com/assets/resources/pdf/DigiCert-Certificate-Migration-Guide.pdf)
+to update that store.
 
 ## OAuth callback registration
 
-Authorization-code callbacks may use localhost. A localhost URL must use
-`http://` and include a port.
-
-Supplied `state` and `scope` query parameters are returned to the client.
-
-Enter multiple callback URLs as a comma-separated list with no spaces:
+In the application create/edit flow, enter multiple authorization-code redirect
+URLs as a comma-separated list with no spaces. A localhost redirect must use
+`http://` and include a port. The redirect echoes `scope` and `state` when supplied.
 
 ```text
-http://localhost:3000/callback,https://shop.example.com/ups/callback
+http://localhost:3000/callback,http://localhost:8080/callback
 ```
 
-## OAuth Steppingstone mode
+## OAuth specifications by grant type
 
-For migrations that cannot yet replace SOAP/XML payloads with REST payloads,
-the Steppingstone model accepts the existing SOAP/XML format while moving
-authentication to OAuth 2.0.
+Use the YAML for the application's grant type. Authorization code and client
+credentials have separate files:
 
-## DigiCert trust-store migration
+- [OAuthAuthCode.yaml](https://github.com/UPS-API/api-documentation/blob/main/OAuthAuthCode.yaml)
+- [OAuthClientCredentials.yaml](https://github.com/UPS-API/api-documentation/blob/main/OAuthClientCredentials.yaml)
 
-Clients that connect to `onlinetools.ups.com` with a locally maintained
-certificate trust store must follow the DigiCert migration guidance and update
-that store.
+## Paired YAML files
 
-Browser clients and systems that automatically trust public certificate
-authorities need no action.
+The [specification index](https://github.com/UPS-API/api-documentation) lists both
+`.yaml` and `-Ready.yaml` files for each of these names:
 
-## Expanded error-code surface
-
-Shipping exposes these Label Recovery codes:
-
-- `9801061`
-- `9801062`
-- `9801064`
-- `9801065`
-- `9801067`
-
-Shipping also exposes code `120466`, and the description of `120200` changed.
-Dangerous Goods adds `9190048`, and Pre Notification adds `9290059`.
-
-Error handlers must accept these as known UPS codes.
+- `AddressValidation`
+- `DangerousGoods`
+- `DeliveryDefense`
+- `LandedCost`
+- `OAuthAuthCode`
+- `OAuthClientCredentials`
+- `Paperless`
+- `PreNotification`
+- `QuantumView`
+- `Tracking`
+- `UPSTrackAlert`
+- `UPSTrackAlertEnhanced`

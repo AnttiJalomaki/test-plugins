@@ -1,7 +1,7 @@
 ---
 name: nodejs-knowledge-patch
 description: Node.js
-version: "26.5.0"
+version: "26.13.1"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,189 +10,209 @@ metadata:
 
 # Node.js Knowledge Patch
 
-Use this skill when implementing, reviewing, debugging, testing, building, or
-upgrading JavaScript or TypeScript that depends on recent Node.js behavior.
-Start with the quick references below, then open the topic file that matches the
-work. Treat patch-release corrections and security-release instructions as
-version-specific; do not generalize a transient behavior across a release line.
+Use this skill when updating Node.js applications, tests, module loaders,
+deployment configuration, or native integrations. Load the relevant reference
+for detailed behavior, examples, and release-specific qualifications.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [CLI, configuration, SEA, and releases](references/cli-config-sea-and-releases.md) | Startup flags, JSON configuration, watch mode, SEA, release cadence, trust and security releases |
-| [Cryptography and compression](references/crypto-and-compression.md) | Classic crypto, WebCrypto, TLS roots, post-quantum algorithms, zlib, Zstandard |
-| [Diagnostics and performance](references/diagnostics-and-performance.md) | Inspector, profiles, reports, tracing, heap and event-loop metrics, console and call sites |
-| [Filesystem, buffers, and streams](references/filesystem-and-streams.md) | Filesystem APIs, Buffers, stream semantics, Web streams, VFS, Blob text |
-| [Modules, TypeScript, and WebAssembly](references/modules-and-typescript.md) | ESM and CommonJS, hooks, TypeScript stripping, JSON and text imports, VM modules, WebAssembly |
-| [Native addons and builds](references/native-addons-and-builds.md) | Node-API, addon ABI, source-build requirements, embedders, FFI |
-| [Networking, HTTP, and TLS](references/networking-http-and-tls.md) | TCP, UDP, DNS, proxies, HTTP/1, HTTP/2, TLS, QUIC, WebSocket inspection |
-| [Processes, workers, async context, and permissions](references/process-workers-and-permissions.md) | Process replacement, workers, structured clone, AsyncLocalStorage, signals, locks, Permission Model |
-| [Runtime and Web Platform](references/runtime-and-web-platform.md) | Runtime removals, equality, events, URLs, Temporal, Web Storage, serialization, globals |
-| [SQLite](references/sqlite.md) | Connections, statements, sessions, functions, extensions, tagged templates, VFS-related caution |
-| [Testing and assertions](references/testing-and-assertions.md) | Test discovery and execution, mocks, snapshots, coverage, reporters, assertions and diffs |
+| [CLI, configuration, SEA, and releases](references/cli-config-sea-and-releases.md) | Startup flags, JSON configuration, environment files, watch mode, single-executable applications, release support, dependencies |
+| [Modules and TypeScript](references/modules-and-typescript.md) | Module formats, package resolution, synchronous ES modules, hooks, type stripping, compile cache, WebAssembly, VM modules |
+| [Processes, workers, and permissions](references/process-workers-and-permissions.md) | Permission grants, audits, revocation, child processes, worker transfers, async context |
+| [Filesystem and streams](references/filesystem-and-streams.md) | Filesystem migrations, globbing, watches, VFS, buffers, classic streams, Web adapters, iterable streams |
+| [Networking, HTTP, and TLS](references/networking-http-and-tls.md) | Proxies, HTTP lifecycle, HTTP/2 limits, TLS trust and identity, TCP, UDP, DNS, QUIC, HTTP/3 |
+| [Cryptography and compression](references/crypto-and-compression.md) | Crypto migrations, key formats, signatures, key derivation, Web Crypto, FIPS, compression, ZIP |
+| [SQLite](references/sqlite.md) | Connection defaults, authorization, statement binding and lifetime, tagged templates, sessions, backups |
+| [Testing and assertions](references/testing-and-assertions.md) | Assertions, test discovery, isolation, coverage, mocks, snapshots, tags, reporters |
+| [Diagnostics and performance](references/diagnostics-and-performance.md) | Channels, tracing, inspector, probes, CPU and heap profiles, memory limits, reports |
+| [Native addons and builds](references/native-addons-and-builds.md) | Platform requirements, compiler options, addon ABI, Node-API, embedding, experimental FFI |
+| [Runtime and web platform](references/runtime-and-web-platform.md) | Legacy APIs, events, Web Storage, URLs, MIME, Blobs, Temporal, collections, terminal output |
 
-## Breaking changes and required migrations
+## Breaking changes and deprecations
 
-### Use public replacements for removed APIs
+### Startup flags and module loading
 
-- Replace `process.assert()` and `zlib.bytesRead`; they were removed in
-  23.0.0. Use `crypto.getFips()` and `crypto.setFips()` instead of the
-  runtime-deprecated `crypto.fips`, and use `Dirent.parentPath` instead of the
-  deprecated `Dirent.path`.
-- In 24.0.0, use `fs.ftruncate()` for descriptors and `fs.constants` for access
-  constants. `Dirent.path`, `tls.createSecurePair()`,
-  `tls.Server.prototype.setOptions()`, and private outgoing-message header
-  fields are removed; `url.parse()` is runtime-deprecated.
-- In 25.0.0, use `fs.rm()` instead of recursive `fs.rmdir()`, close file handles
-  explicitly, use `Buffer.allocUnsafeSlow()` instead of `SlowBuffer`, use the
-  promise returned by `worker.terminate()`, and use the public child-process
-  `channel` property. Corepack is no longer included in distributions.
-- In 26.0.0, replace `response.writeHeader()` with `writeHead()` and private
-  `_stream_*` imports with public `node:stream` APIs. Pass `authTagLength` for
-  short GCM tags and stop passing `--experimental-transform-types`.
+Remove `--no-experimental-fetch`, `--no-experimental-global-webcrypto`,
+`--no-experimental-global-customevent`, and `--trace-atomics-wait` from startup
+arguments and `NODE_OPTIONS`. Replace `--experimental-permission` with
+`--permission`; the old alias was removed in 24.0.0.
 
-### Respect changed failure and comparison behavior
+Remove `--experimental-default-type`. Specify `"type": "module"` or
+`"type": "commonjs"` in `package.json`, or use `.mjs` and `.cjs` for individual files.
+In 26.0.0, extensionless files in a `"type": "module"` package no longer get a
+CommonJS exception; give files needing CommonJS semantics a `.cjs` extension.
 
-- Out-of-bounds `Buffer.prototype.write()` throws from 23.0.0. Zlib writes with
-  out-of-bounds buffers throw in 22.23.2, and compressed-data decoders gain
-  stricter trailing or truncated-input handling in 26.5.0 and 26.7.0.
-- `stream.pipeline()` rejects an already closed or destroyed destination from
-  23.0.0. From 25.9.0, a substantive pipeline failure takes precedence over a
-  later abort. From 26.0.0, readable consumers must not depend on coalesced
-  buffered chunks.
-- Deep strict equality compares weak collections and promises by identity.
-  Invalid dates compare equal but retain own-property comparison. Distinct
-  missing and explicit-`undefined` error causes compare unequal.
-- `Buffer.allocUnsafe()` was accidentally zero-filled in 24.11.0; 24.11.1
-  restores uninitialized behavior. Use `Buffer.alloc()` whenever zero filling
-  is required.
+Node.js 26.0.0 removes `--experimental-transform-types`. Transpile TypeScript
+that needs code generation, such as enums, before running it. Built-in stripping
+of erasable types is stable in 25.2.0; `node app.ts` runs such an entry point.
 
-### Update module and TypeScript launch behavior
+`module.register()` is documentation-deprecated as `DEP0205` in 25.9.0 and emits
+a runtime warning in 26.0.0. Use `module.registerHooks()` for synchronous hooks.
+In 26.1.0, `require()` can throw `ERR_REQUIRE_ESM_RACE_CONDITION` while the needed
+ES module is still loading; await its asynchronous import before requiring it.
 
-- The `--experimental-default-type` option is removed in 23.4.0. The
-  `--experimental-transform-types` option is removed in 26.0.0.
-- Type stripping is enabled by default in 23.6.0, stops warning in 24.3.0, and
-  is stable in 25.2.0. It still covers only erasable syntax; unsupported syntax
-  reports `ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX`.
-- Synchronous `require(ESM)` is stable in 25.4.0 and can be controlled with
-  `--require-module` or `--no-require-module`. Dedicated-thread
-  `module.register()` becomes documentation-deprecated in 25.9.0 and emits a
-  runtime warning in 26.0.0; prefer `module.registerHooks()` when synchronous
-  hooks are suitable.
-- Extensionless files in a package with `"type": "module"` follow ESM
-  interpretation from 26.0.0. `.cts` imports use the synchronous CommonJS
-  loader from 24.10.0.
+### Filesystem, buffers, and streams
 
-### Update Permission Model launchers
+Use `dirent.parentPath`; `dirent.path` was removed in 24.0.0. `fs.truncate()`
+and `fs.truncateSync()` require paths; use `fs.ftruncate()` or `fs.ftruncateSync()`
+for file descriptors. Use `fs.rm(path, { recursive: true })` for recursive removal
+and read access masks from `fs.constants`.
 
-- Use `--permission`; `--experimental-permission` is removed in 24.0.0.
-- Entry files receive implicit read permission from 24.2.0. Parent permission
-  flags propagate to spawned Node processes from 24.4.0.
-- Network and inspector access require separate `--allow-net` and
-  `--allow-inspector` grants from 25.0.0. Pipe connections and operations are
-  also covered by network permission in 25.3.0 and 26.3.1.
-- Symlink creation requires read and write grants, `futimes` and
-  `FileHandle.utimes()` are disabled under the model, and report or trace-event
-  destinations require write permission. Permission-audit mode in 26.7.0
-  warns with unique codes instead of throwing for denied access.
+Close `FileHandle` instances explicitly with `await handle.close()`; cleanup on
+garbage collection reached end of life in 25.0.0. Closing an open `fs.Dir` during
+garbage collection is deprecated; use `dir.close()` or `dir.closeSync()`.
+Migrate `SlowBuffer` to `Buffer.allocUnsafeSlow(size)`; its restored export was
+removed again in 25.0.0. Use `Buffer.alloc(size)` when bytes must start at zero.
 
-### Account for platform and addon baselines
+In 26.0.0, byte-mode `readable.read()` without a size can return one buffered
+chunk even when more data is queued. Read repeatedly until it returns `null` to
+drain available data. `readable.compose()` returns the composed duplex directly;
+check `readableObjectMode` when downstream code depends on object mode.
 
-- ABI-dependent addons must match `NODE_MODULE_VERSION` 131 for 23.x, 137 for
-  24.x, 141 for 25.x, and 147 for 26.x.
-- Node 23 removes 32-bit Windows and pre-Windows-10 experimental support and
-  builds as C++20. Node 24 changes Windows source builds to ClangCL and removes
-  Python 3.8 support. Node 25 requires Clang 19 and Xcode 16.4 on macOS builds.
-- Node 26 requires GCC 13.2, drops Python 3.9, Power8, and IBM z13, and requires
-  Rust 1.86 by 26.7.0. Addons needing the complete Node-API surface must include
-  `node_api.h` explicitly.
+### Crypto, HTTP, and legacy APIs
 
-## High-value runtime and platform features
+In 26.0.0, a GCM decipher created without `authTagLength` rejects short tags.
+Set `authTagLength` to the tag size in bytes. Give SHAKE128 and SHAKE256 an
+explicit output length to avoid their runtime deprecation. RSA-PSS key generation
+uses `hashAlgorithm` and `mgf1HashAlgorithm` in place of `hash` and `mgf1Hash`.
 
-### Modules, configuration, and executables
+Use `outputLength` for cSHAKE digest and KMAC operation parameters in 25.9.0;
+KMAC key generation still uses `length`. Web Crypto PKCS#8 private-key imports
+for ML-KEM and ML-DSA require seeds. PKCS#8 exports of those private keys encode
+only the seed by default in 26.0.0; check that consuming systems accept it.
 
-- Use `module.registerHooks()` for synchronous in-thread `resolve` and `load`
-  hooks across `require()`, `import`, and `createRequire()`. Registrations are
-  disposable in 26.7.0.
-- JSON configuration begins behind experimental config-file flags in 23.10.0,
-  gains namespaces, watch, permission, and test settings over later releases,
-  and accepts an empty selected configuration in 24.19.0. Configuration files
-  are trusted input; Node does not sanitize or validate their contents.
-- Build a single executable directly with `node --build-sea` from 25.5.0.
-  SEA configuration supports baked-in `execArgv`, controlled runtime argument
-  extension, and ESM code caches; inspector flags work in packaged executables.
-- `import.meta.main` reports direct execution, `findPackageJSON()` locates a
-  relevant manifest, and deferred imports use `import defer` in 26.4.0.
+Use `response.writeHead()` instead of `writeHeader()`, which was removed in
+26.0.0. HTTP/2 priority signaling is no longer supported in Node.js 24; remove
+`Http2Stream.priority()` calls and reliance on priority options or events.
+For HTTP/1 upgrades in 26.0.0, read the body from the request and treat the
+upgrade handler's `head` buffer as upgraded-protocol data.
 
-### Networking and security
+Use `assert.fail(message)` for explicit failures; the multiple-argument overload
+and `assert.CallTracker` reached end of life. Migrate `util.getCallSite()` to
+`getCallSites()`. Use `crypto.getFips()` and `crypto.setFips()` instead of
+`crypto.fips`, and `node:assert` instead of `process.assert()`.
 
-- Enable environment proxies for core HTTP clients with
-  `NODE_USE_ENV_PROXY=1`, `--use-env-proxy`, a custom agent's `proxyEnv`, or
-  `http.setGlobalProxyFromEnv()`.
-- Use `net.BlockList` for connection-level TCP filtering, UDP filtering, and
-  persistent rule files. It reaches release-candidate stability in 26.4.0.
-- HTTP servers and agents expose keep-alive timeout buffers. HTTP/2 supports
-  raw alternating header arrays, graceful shutdown, extensive diagnostics
-  channels, and inspector traffic and body visibility.
-- Use `tls.getCACertificates()` to inspect CA sets and
-  `tls.setDefaultCACertificates()` to replace the default. Include the current
-  defaults explicitly when the intent is to extend rather than replace them.
+### Tests, configuration, and Web Storage
 
-### Cryptography and compression
+In 24.0.0, `test()` and `t.test()` stop returning completion promises; 24.3.0
+restores them. Parents automatically wait for subtests, and the restored
+`await t.test(...)` orders subsequent parent work after that subtest.
 
-- Modern crypto support includes ML-DSA, ML-KEM encapsulation, SLH-DSA,
-  Argon2, KMAC, SHA-3/SHAKE, AES-OCB, ChaCha20-Poly1305, TurboSHAKE, and
-  KangarooTwelve. Use `SubtleCrypto.supports()` where availability can vary by
-  build.
-- Ed448, ML-DSA, and Ed25519 signatures can carry an application context; the
-  verifier must receive the same bytes. ML-KEM and ML-DSA PKCS#8 imports need a
-  seed, and their 26.0.0 exports default to a seed-only representation.
-- Zstandard supports dictionaries and later `ArrayBuffer` dictionaries; use
-  the same dictionary for decompression. Web compression streams support
-  Brotli, while Web decompression rejects trailing gzip members in 26.5.0.
+In 25.9.0, pass `exports` to `t.mock.module()` in place of `defaultExport` and
+`namedExports`. Its `default` property supplies the default export; other own
+enumerable properties supply named exports. The migration command is
+`npx codemod @nodejs/mock-module-exports`.
 
-### Files, streams, and databases
+Rename the JSON configuration namespace `testRunner` to `test` in 25.4.0.
+A `test` or `permission` namespace enables that mode and contains its options.
+Unknown configuration fields fail loading in 24.20.0; remove unsupported keys
+and correct misspelled option names.
 
-- Prefer explicit resource management for directories, temporary directories,
-  workers, event-loop histograms, readline interfaces, `AsyncLocalStorage`,
-  SQLite sessions, and synchronous module-hook registrations where supported.
-- File-handle Web streams are byte streams and can own their handle with
-  `autoClose`. `Readable.toWeb()` supports BYOB-compatible byte streams, and
-  `node:stream/consumers` exposes `bytes()`.
-- `node:vfs` routes `node:fs/promises` calls through mounted filesystems. It is
-  not a sandbox or permission boundary.
-- SQLite defaults include foreign keys on, double-quoted string compatibility
-  off, and defensive mode on in 25.5.0. Connections support read-only mode,
-  busy timeouts, connection-wide BigInt reads, authorizers, sessions, tagged
-  templates, custom and aggregate functions, and online backups.
+Web Storage is enabled by default in 25.0.0 and remains experimental in 25.2.1.
+In 26.0.0, the `localStorage` getter returns `undefined` when no
+`--localstorage-file` is configured. The runtime reference preserves the
+different getter behavior in 25.2.0 and its reversion in 25.2.1.
 
-### Tests and diagnostics
+## Modules and TypeScript quick reference
 
-- Await `test()` and `t.test()` completion promises when sequencing subtests;
-  24.3.0 restores those promises after the 24.0.0 behavior change.
-- Mock timers and snapshots are stable. Tests can wait for conditions, register
-  custom assertions, mock object properties and modules, mark expected
-  failures, tag tests, and obtain the ambient context with `getTestContext()`.
-- Coverage supports custom globs, source maps, unexecuted-file inclusion, and
-  TypeScript erased-line filtering. Source-mapped coverage requires
-  `--enable-source-maps`.
-- Profile the process through startup flags or `NODE_OPTIONS`, and profile an
-  individual worker with `cpuUsage()`, `startCpuProfile()`, or
-  `startHeapProfile()`. Inspector network tooling covers core HTTP, HTTP/2,
-  Undici, and initial WebSocket and storage inspection.
+Synchronous `require()` of ES modules is stable in 25.4.0. Use
+`--no-require-module` to disable it or `--require-module` to enable it explicitly.
+Keep the synchronously loaded module and its dependencies free of top-level
+`await`. Check `process.features.require_module`, or place `"module-sync"` before
+`"default"` in package exports to serve the same ES module to import and require.
 
-## Release and security handling
+`registerHooks()` runs synchronous `resolve` and `load` hooks in the loading
+thread for `import`, `require()`, and functions from `createRequire()`.
+Preserve existing `context.conditions` when adding export conditions.
+Its `ModuleHooks` handle supports `using` for scope-bound deregistration in 26.7.0.
 
-- Do not rely on a documented temporary regression across patch releases.
-  Notable corrections include 23.11.1 async-crypto error handling, 24.4.1 V8
-  HashDoS and Windows path normalization, 24.13.1 Permission Model and runtime
-  hardening, and 24.14.1 filesystem, HTTP, WebCrypto, and HTTP/2 hardening.
-- The 24.x Krypton LTS line receives updates through April 2028.
-- Beginning with 27.x, each line spends six months in Alpha, six months as
-  Current, and 30 months in LTS. Alpha builds are signed, tagged, and tested but
-  may contain semver-major and API changes; use them for early compatibility
-  testing rather than production.
-- Release-verification keyrings must include Stewart X Addison's Ed25519 key,
-  fingerprint `655F3B5C1FB3FA8D1A0CA6BDE4A7D232B936D2FD`, for future releases that
-  use it.
+Guard ES module startup with `import.meta.main`. Use `stripTypeScriptTypes()`
+for TypeScript already in memory; its default mode removes erasable type syntax.
+The module compile cache is stable in 25.4.0; `enableCompileCache()` supports a
+`directory` option. Read-only cache mode consumes existing entries without writes.
+
+## Permission and process quick reference
+
+Enable the stable Permission Model with `--permission`. Grant network access
+with `--allow-net` and inspector access with `--allow-inspector`. Local outgoing
+Unix-domain socket and Windows named-pipe connections also need `--allow-net`.
+`--permission-audit` identifies grants a workload needs; in audit mode, an
+operation can continue after a denied permission check.
+
+Use `process.permission.drop()` to revoke grants after the work needing them.
+`process.permission.drop('addon')` revokes native addon loading after initialization.
+Creating symlinks under the Permission Model requires unrestricted filesystem
+read and write grants; grants scoped to the target or link path are insufficient.
+
+`process.execve()` replaces the process on supported POSIX platforms. In 26.1.0,
+a failed replacement throws and can be caught while the original process continues.
+Passing an argument array with `{ shell: true }` to `spawn()` or `execFile()`
+triggers `DEP0190`; use a direct launch with an argument array for untrusted values.
+
+## Networking and security quick reference
+
+`NODE_USE_ENV_PROXY=1` enables environment proxy settings for built-in `fetch()`.
+For default HTTP and HTTPS agents, use `--use-env-proxy` or `NODE_USE_ENV_PROXY=1`;
+agent-specific settings use `proxyEnv`. `setGlobalProxyFromEnv()` applies the
+proxy environment to default HTTP/HTTPS agents and built-in `fetch()` at runtime.
+
+Use `--use-system-ca` or `NODE_USE_SYSTEM_CA=1` for system trust certificates.
+`tls.setDefaultCACertificates()` replaces the default CA list for clients that
+omit `ca`; combine the current and system lists if both are needed.
+TLS reusable sessions are bound to the authenticated host; key caches by that host.
+
+In 26.13.1, mTLS disables session resumption when the server lacks
+`sessionIdContext`; configure it when resumption is needed. The SNI name must
+stay the same across renegotiation, TLS 1.3 `HelloRetryRequest`, and resumption.
+HTTP/2 counts inbound DATA retained by streams toward `maxSessionMemory`.
+
+## SQLite quick reference
+
+`DatabaseSync` enables foreign-key enforcement and disables double-quoted SQL
+string literals by default. Use single quotes for SQL strings. Defensive mode
+is enabled by default in 25.5.0; use `{ defensive: false }` when its blocked
+SQL features are needed. Set `timeout` in milliseconds to wait for database locks.
+
+Use `readBigInts: true` for connection-wide SQLite INTEGER reads as `bigint`.
+`statement.setReturnArrays(true)` returns values in column order. `db.createTagStore()`
+reuses prepared statements and binds template substitutions as SQL parameters.
+Read `sql.size` as a property; finish an iterator before reusing its cached statement.
+
+Use `StatementSync.close()` or `using` to finalize statements in 26.8.0.
+Closing a database invalidates its sessions; export needed changesets first.
+Defer closing or deserializing a database until its SQLite callback returns.
+
+## Testing and observability quick reference
+
+Use `run({ coverage: true, coverageIncludeGlobs: ['src/**/*.js'] })` for programmatic
+coverage. Enable `--enable-source-maps` to remap coverage to original locations.
+`--test-coverage-include-all` adds source files never loaded by tests; pair it with
+an include glob. Test files are excluded by default.
+
+Use `tags` to label tests and boolean tag filters to select them. `getTestContext()`
+exposes the active test context to helpers. `context.log()` emits `test:log`;
+reporters can use `data.parentId` and `data.entryFile` to group results.
+
+`TracingChannel` is stable in 26.8.0. `tracePromise()` handles plain callback
+return values and preserves the original thenable when one is returned.
+`worker.startCpuProfile()` and `worker.startHeapProfile()` return handles whose
+`stop()` methods collect profiles. Use the diagnostics reference for inspector
+traffic, probes, heap limits, and performance measurements.
+
+## Files, runtime features, and native integrations
+
+`FileHandle.readableWebStream()` always uses byte mode; `autoClose: true` closes
+the underlying file when the stream finishes, while the default is `false`.
+The experimental `node:stream/iter` module supplies iterator-based streaming;
+`fromReadable()` and `fromWritable()` adapt classic streams.
+
+`node:vfs` supplies mounted virtual filesystems, with `node:fs/promises` routing
+paths under a mount to it. `Buffer.poolSize` defaults to 64 KiB in 24.18.0.
+The global `Temporal` API is enabled by default in 26.0.0.
+
+Check native addon ABI and compiler requirements in the build reference.
+Include `<node_api.h>` directly for Node-API calls in 26.0.0.
+Experimental `node:ffi` uses `--experimental-ffi`; under `--permission`, also
+grant `--allow-ffi`. Its `DynamicLibrary` supports scope-bound disposal with `using`.

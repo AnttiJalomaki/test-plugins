@@ -1,7 +1,7 @@
 ---
 name: geopandas-knowledge-patch
 description: GeoPandas
-version: "1.1.4"
+version: "1.2.0"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,242 +10,217 @@ metadata:
 
 # GeoPandas Knowledge Patch
 
-## When to use this skill
-
-Load this skill when working on GeoPandas code involving:
-
-- dependency compatibility and optional integrations;
-- spatial indexes, unions, precision grids, or polygonal coverages;
-- geometry repair, measured coordinates, or coordinate extraction;
-- Arrow, Parquet, Feather, feature, file, or PostGIS I/O;
-- pandas interoperability, grouping, missing values, or geometry-column state;
-- overlays, point sampling, or interactive map legends.
-
-Use the quick reference for common decisions; open the topic reference when exact API detail matters.
+Use this skill when updating GeoPandas code or working with geometry operations,
+pandas integration, spatial I/O, sampling, and maps. Load the relevant topic
+reference for dependency requirements, migration details, and behavior fixes.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [compatibility.md](references/compatibility.md) | Runtime and optional-dependency floors |
-| [geometry-operations.md](references/geometry-operations.md) | Spatial-index outputs, unions, coverages, repair, and M coordinates |
-| [io-and-databases.md](references/io-and-databases.md) | Arrow conversion, feature and file input, missing strings, and PostGIS |
-| [pandas-integration.md](references/pandas-integration.md) | Accessors, aggregation, geometry state, CRS, missing geometry, and removed methods |
-| [overlays-sampling-and-maps.md](references/overlays-sampling-and-maps.md) | Overlay edge cases, sampling controls and order, and explore legends |
+| [Dependency Compatibility](references/compatibility.md) | Required and tested dependency minimums; removed geometry methods and backend option |
+| [Geometry Operations](references/geometry-operations.md) | Alignment, repair, coverage validity, unions, precision, grids, M coordinates, spatial queries, clipping, sorting, CRS |
+| [I/O and Databases](references/io-and-databases.md) | File reads, CSV, WKT/WKB, Arrow, Parquet, Feather, features, PostGIS |
+| [Overlays, Sampling, and Maps](references/overlays-sampling-and-maps.md) | Overlay fixes, pointpats, sampling order, static plotting, legends, basemaps, explore |
+| [pandas Integration](references/pandas-integration.md) | Geometry columns, constructors, accessors, aggregation, spatial-join index names, row assignment, explode |
 
 ## Breaking changes and deprecations
 
-### Replace removed GeoSeries methods
+### Removed APIs and buffer keyword
 
-Do not call `GeoSeries.select`; the method has been removed because supported
-pandas versions no longer provide its counterpart.
+- `GeoSeries.select` has been removed.
+- Replace the removed `geom_almost_equals` with `geom_equals_exact`.
+- `sample_points` has removed `seed`; pass the seed using `rng`.
+- Remove assignments to `geopandas.options.use_pygeos`; the already inactive option
+  has been removed.
+- The `resolution` keyword to `buffer` is deprecated. Use
+  `gdf.geometry.buffer(10, quad_segs=8)` to set segments per quarter circle.
 
-Replace:
+### Geometry-column naming and replacement
 
-```python
-left.geom_almost_equals(right)
-```
-
-with:
-
-```python
-left.geom_equals_exact(right, tolerance)
-```
-
-The deprecated `geom_almost_equals` method is no longer available.
-
-### Do not rely on point ordering
-
-`sample_points` does not promise x-coordinate ordering. Treat the result as an
-unordered collection of sampled points. If downstream code needs a particular
-order, sort explicitly according to that application's rule.
-
-### Expect DataFrame downcasting
-
-Deleting the final geometry column changes a `GeoDataFrame` into a pandas
-`DataFrame`:
+Since 1.0, `set_geometry(ser)` uses `ser.name` when set and retains the old geometry
+column if the names differ. To replace the existing active column, use:
 
 ```python
-del gdf["geometry"]
+gdf.set_geometry(ser.rename(gdf.active_geometry_name))
 ```
 
-Code that continues to require geospatial behavior must retain or create a
-geometry column.
+The `GeoDataFrame(..., geometry=ser)` constructor still names the column
+`"geometry"`.
 
-## Dependency compatibility
+### Migrating set_geometry drop calls
 
-For an installation or CI failure, first compare the runtime and core packages
-with the required floors. Optional-package floors describe tested support;
-older optional versions might run but are unsupported.
-
-Open [compatibility.md](references/compatibility.md) for the complete core and
-optional dependency matrix.
-
-## Spatial indexes
-
-`SpatialIndex.query` can return boolean results in dense or sparse form:
+The `drop` argument to `set_geometry` is deprecated since 1.0. Omit explicit
+`drop=False`. To reproduce `drop=True` when switching to a different existing
+geometry column:
 
 ```python
-dense_hits = frame.sindex.query(
-    queries.geometry,
-    output_format="dense",
-)
-sparse_hits = frame.sindex.query(
-    queries.geometry,
-    output_format="sparse",
-)
+old_name = gdf.active_geometry_name
+gdf = gdf.set_geometry("alternate").drop(columns=old_name).rename_geometry(old_name)
 ```
 
-Sparse output requires SciPy. Choose the format deliberately so downstream
-code does not assume index-pair output.
+### Explicit alignment and spatial-join column names
 
-## Union and dissolve choices
+Since 1.0, binary geometry methods default to `align=None`, which aligns by index
+and warns if the indices differ. Pass `align=True` to align without the warning:
+`left.intersection(right, align=True)`.
 
-Use a precision grid when coordinates need snapping during a union:
+For per-row Series arguments such as buffer distances, match the geometry index
+before calling the method to avoid a `ValueError`.
+
+Since 1.0, `sjoin` uses the named right index as the corresponding output-column
+name. For a left spatial join that relies on `"index_right"`, check whether the
+right index has a name before looking up that column.
+
+### Geometry selection and deletion
+
+Selecting columns that retain a geometry-typed column but omit the active one
+returns a GeoDataFrame whose active geometry is unset. Call
+`subset.set_geometry("alternate")` before using `subset.geometry` or `subset.crs`.
+
+`del gdf["geometry"]` converts `gdf` to a pandas `DataFrame` if no geometry columns
+remain after deletion.
+
+### File-column and schema-version arguments
+
+Since 1.0, `include_fields` and `ignore_fields` are deprecated for the default
+Pyogrio engine. Pass the attributes to keep:
+`geopandas.read_file("roads.gpkg", columns=["road_id"])`.
+
+In GeoPandas 1.0, `to_parquet` and `to_feather` forward `version` to the underlying
+Arrow writer. Select the geospatial metadata version explicitly with
+`gdf.to_parquet("data.parquet", schema_version="1.0.0")`.
+
+### Ordering, triangulation, and plot artists
+
+- Since 1.0, `delaunay_triangles()` triangulates all input geometries together.
+  Use `shapely.delaunay_triangles(gdf.geometry)` to triangulate each row separately.
+- The x-coordinate order of points in each `MultiPoint` from
+  `GeoSeries.sample_points()` is unspecified. Sort explicitly if ascending
+  x-coordinates are required.
+- The composition of Matplotlib collections produced by GeoPandas plots has
+  changed. Check code that edits plot artists through `ax.collections` by position.
+
+## Geometry quick reference
+
+### Boolean spatial-index results
+
+`SpatialIndex.query` can return boolean match arrays with `output_format="dense"`
+or `output_format="sparse"`. Sparse output requires SciPy.
 
 ```python
-merged = frame.geometry.union_all(grid_size=0.01)
-dissolved = frame.dissolve("group", grid_size=0.01)
+import geopandas as gpd
+
+points = gpd.GeoSeries.from_wkt(["POINT (0 0)", "POINT (1 1)"])
+matches = points.sindex.query(points, output_format="sparse")
 ```
 
-Use the disjoint-subset algorithm when that method fits the input:
+### Coverage validation and geometry repair
+
+Use `is_valid_coverage()` on a GeoSeries or GeoDataFrame to check polygons as a
+coverage, and `invalid_coverage_edges()` to locate invalidating edges.
+
+GeoPandas 1.1 exposes repair algorithm and collapsed-component treatment through
+`make_valid(method=..., keep_collapsed=...)`.
+`gdf.geometry.make_valid(method="linework", keep_collapsed=True)` selects linework
+repair and retains collapsed components.
+
+### Unions and precision grids
+
+`method="disjoint_subset"` processes non-intersecting subsets separately during a
+union; in `dissolve`, it applies within each group.
 
 ```python
-merged = frame.geometry.union_all(method="disjoint_subset")
-dissolved = frame.dissolve("group", method="disjoint_subset")
+merged = gdf.geometry.union_all(method="disjoint_subset")
+dissolved = gdf.dissolve("region", method="disjoint_subset")
 ```
 
-Both controls are available through `union_all` and `dissolve`. See
-[geometry-operations.md](references/geometry-operations.md) for related
-coverage and repair operations.
+Pass `grid_size` to `union`, `difference`, `symmetric_difference`, or `intersection`
+to snap coordinates to a precision grid during the operation, for example
+`left.intersection(right, grid_size=0.01)`.
 
-## Polygonal coverage workflow
+### Grids, measures, and clipping order
 
-Validate the coverage before simplifying it, and inspect invalid edges when
-validation fails:
+`geopandas.make_grid` and `GeoSeries.make_grid` generate square or hexagonal grids
+covering the input geometry.
+
+Use `has_m` to detect measured geometries and `m` to read the measure from points.
+Use `gdf.geometry.get_coordinates(include_m=True)` to include measures when
+extracting coordinates.
+
+Since 1.0, `gdf.clip(mask, sort=True)` preserves input row order when clipping.
+
+## Data interchange and pandas quick reference
+
+### Arrow conversion and Parquet
+
+GeoPandas 1.0 adds `to_arrow()` and `from_arrow()` to both GeoSeries and GeoDataFrame
+for interchange with GeoArrow extension types. A GeoDataFrame round trip is
+`geopandas.GeoDataFrame.from_arrow(gdf.to_arrow())`.
+
+Pass `to_pandas_kwargs` to `GeoDataFrame.from_arrow`, `read_parquet`, or
+`read_feather` to control conversion of non-geometry Arrow columns to pandas.
+`read_parquet` accepts it with Arrow list or struct columns too.
 
 ```python
-valid = frame.geometry.is_valid_coverage()
-invalid_edges = frame.geometry.invalid_coverage_edges()
-simplified = frame.geometry.simplify_coverage(0.5)
+import geopandas as gpd
+import pandas as pd
+
+gdf = gpd.read_parquet("data.parquet", to_pandas_kwargs={"types_mapper": pd.ArrowDtype})
 ```
 
-These operations are exposed on both `GeoSeries` and `GeoDataFrame`.
+GeoPandas can read and write files using the draft GeoParquet 2.0 specification.
+`geopandas.read_parquet("https://example.org/data.parquet")` supports direct HTTP
+and HTTPS reads. `gdf.to_parquet()` writes the frame's `attrs`, and
+`geopandas.read_parquet()` restores them.
 
-## Geometry repair and measured coordinates
+### Geometry accessor and named aggregation
 
-Choose the repair algorithm and collapsed-component behavior explicitly when
-they matter:
+Import `geopandas.accessors` to register `.geo` on pandas Series and call GeoSeries
+methods on a Series holding geometries.
+
+Named aggregations in `GroupBy.agg` can target geometry columns:
+`gdf.groupby("region").agg(first_geometry=("geometry", "first"))` returns the first
+geometry for each region under the name `first_geometry`.
+
+## Sampling and plotting quick reference
+
+### pointpats sampling
+
+`GeoSeries.sample_points` accepts a list-like `size` with pointpats methods; supply
+one count per input geometry. Pass `rng` to fix the random state with a pointpats
+method.
 
 ```python
-fixed = frame.geometry.make_valid(
-    method="linework",
-    keep_collapsed=True,
-)
+points = geometries.sample_points(size=[3, 5], method=method)
+points = geometries.sample_points(size=5, method=method, rng=42)
 ```
 
-For measured geometries, use `m`, `has_m`, and `include_m=True`:
+The first example uses a two-geometry series; `method` is a pointpats sampler name.
+Zero-area polygons such as collapsed rings yield an empty `MultiPoint`, avoiding
+a stalled sampling call.
 
-```python
-measures = points.m
-has_measures = frame.geometry.has_m
-coordinates = frame.geometry.get_coordinates(include_m=True)
-```
+### Static maps and legends
 
-## Arrow-backed I/O
+Categorical plots accept category-to-color or other style mappings; categorical
+colormaps assign colors to improve contrast. Matplotlib legends show geometry
+types and styles, and `ax.legend()` can create one legend for a layered map.
 
-Pass pandas-conversion controls through `to_pandas_kwargs` when reading Arrow
-data:
+For continuous data with a classification scheme, draw a colorbar with
+`gdf.plot(column="population", scheme="quantiles", legend=True, legend_kwds={"colorbar": True})`.
+Classified plots honor `vmin` and `vmax`; the colorbar shows extensions where those
+bounds clip the values.
 
-```python
-frame = geopandas.read_parquet(
-    "data.parquet",
-    to_pandas_kwargs={"use_threads": False},
-)
-```
+Pass a basemap through `tiles` to `gdf.plot()`; this requires contextily.
+`polygons.plot(scheme="greedy")` gives adjacent polygons different colors and
+requires mapclassify and libpysal. Static axes show CRS units; disable those labels
+with `gdf.plot(add_labels=False)`.
 
-The option is accepted by `from_arrow`, `read_parquet`, and `read_feather`.
-It also applies when non-geometry Parquet columns contain list or struct data.
+### Index colors and interactive labels
 
-Open [io-and-databases.md](references/io-and-databases.md) before handling
-property-less features, CRS-less masks, missing string values, or PostGIS
-geometry-column names.
+`GeoDataFrame.plot` accepts a pandas `Index` for coloring geometries:
+`gdf.plot(column=gdf.index)`.
 
-## pandas interoperability
-
-Import the accessor module to expose GeoSeries methods on
-`pandas.Series.geo`:
-
-```python
-import geopandas.accessors
-
-buffered = series.geo.buffer(10)
-```
-
-Named aggregation works for geometry columns through `GroupBy.agg`.
-
-Be careful around pandas-driven state changes:
-
-- a sole `np.nan` is accepted as missing geometry during construction;
-- `GeoSeries.value_counts()` keeps the CRS on its result index;
-- inserting a new row with `.loc` preserves geometry dtype and CRS;
-- deleting the last geometry column downcasts to `DataFrame`;
-- missing values from the pandas string dtype are handled by WKT, WKB, and
-  PostGIS conversion paths.
-
-See [pandas-integration.md](references/pandas-integration.md) for the exact
-scope of each behavior.
-
-## Overlay decisions
-
-Identity overlays support matching non-geometry column names in both inputs.
-Empty inputs are also handled more gracefully when `keep_geom_type` is used.
-
-Before adding workarounds for either case, reproduce the issue on the installed
-GeoPandas version and consult
-[overlays-sampling-and-maps.md](references/overlays-sampling-and-maps.md).
-
-## Reproducible point-pattern sampling
-
-Point-pattern methods accept one sample size per geometry and an explicit
-random state:
-
-```python
-sampled = geometries.sample_points(
-    size=[10, 20],
-    method="cluster_poisson",
-    rng=42,
-)
-```
-
-Use `rng` when repeatability matters. Never infer meaning from the generated
-points' order.
-
-## Interactive map legends
-
-For categorical or boolean columns, provide custom labels through
-`legend_kwds`:
-
-```python
-result = frame.explore(
-    column="category",
-    legend_kwds={"labels": ["First", "Second"]},
-)
-```
-
-The labels are honored by `GeoDataFrame.explore()`.
-
-## Diagnostic checklist
-
-When behavior differs from expectations:
-
-1. Confirm the installed GeoPandas, Python, and core dependency versions.
-2. Identify whether the operation crosses into an optional dependency.
-3. Check whether pandas object type, geometry dtype, active geometry, and CRS
-   changed during the preceding operation.
-4. For Arrow data, inspect non-geometry column types and conversion kwargs.
-5. For overlays, test empty inputs, duplicate column names, and
-   `keep_geom_type` separately.
-6. For sampling, fix `rng` and avoid assumptions about point order.
-7. Follow the matching topic reference before introducing a compatibility
-   workaround.
+`GeoDataFrame.explore()` honors `legend_kwds["labels"]` for categorical and boolean
+columns, for example
+`gdf.explore(column="is_open", legend_kwds={"labels": ["Closed", "Open"]})`.

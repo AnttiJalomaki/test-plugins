@@ -1,64 +1,111 @@
 # Repository operations and authentication
 
-## Optimistic concurrency for writes
+## API contracts and configured endpoints
 
-Repository mutations that accept `parent_commit` can use it as the expected
-branch head. Supply the known commit when an overwrite or lost update would be
-unsafe. If another writer moved the branch, the mutation fails instead of
-silently applying to an unexpected base.
+### Published OpenAPI schema
 
-This is an optimistic-concurrency precondition, not a repository lock. Decide
-whether the caller should re-read, merge, retry, or stop after a mismatch.
+Use the Hub's live OpenAPI document to check HTTP methods and payloads. The repository metadata and collection APIs are grouped under `/api/models`, `/api/datasets`, and `/api/spaces`. [OpenAPI document](https://huggingface.co/.well-known/openapi.json)
 
-## Redirect-safe file downloads
+### Explicit Hub endpoints (2026-10-huggingface-hub-release-notes)
 
-Repository `resolve` requests can redirect to content-addressed storage. A raw
-HTTP client must follow the redirect without forwarding the bearer token to an
-unrelated origin. Prefer `hf_hub_download` or another supported client flow,
-which handles this safely.
+In 2.2.0, repository card validation honors the configured endpoint. In 2.3.0, the affected webhook, access request, user and organization information, follower, and member methods honor `HfApi(endpoint=...)` and send the instance token to that endpoint.
 
-Do not implement redirect support by unconditionally copying authorization
-headers across origins.
+### Webhook updates require complete configuration (2026-11-huggingface-hub-release-notes)
 
-## Explicit token resolution
+Send the complete webhook configuration on update, including any settings you want to retain.
 
-`HF_TOKEN` takes precedence over a token stored on disk. For APIs accepting
-`token=`:
+## Authentication and access control
 
-| Value | Resolution |
-| --- | --- |
-| string | Use that credential directly |
-| `True` | Request the locally resolved token |
-| `False` | Suppress authentication |
+### Authentication on file redirects
 
-Set `HF_HUB_DISABLE_IMPLICIT_TOKEN=1` when a locally available token must stay
-off otherwise-anonymous reads.
+Hub `/resolve/` URLs can redirect to content-addressed storage. When implementing downloads over HTTP, follow the redirect and strip the Hub `Authorization` header if the origin changes. The SDK download methods handle this flow.
+
+### Explicit authentication for reads
+
+Set `HF_HUB_DISABLE_IMPLICIT_TOKEN=1` to make ordinary Hub reads anonymous by default even when the SDK can resolve a token. Pass `token=True` to use the resolved token for a private read. Where anonymous access is supported, `token=False` forces it for that call.
+
+```bash
+export HF_HUB_DISABLE_IMPLICIT_TOKEN=1
+```
 
 ```python
 from huggingface_hub import HfApi
 
-api = HfApi()
-public = api.model_info("open/model", token=False)
-private = api.model_info("org/private-model", token=True)
+info = HfApi().model_info("org/private-repo", token=True)
 ```
 
-## Token storage and revocation
+### Override the token file
 
-`HF_TOKEN_PATH` overrides the stored-token file beneath `HF_HOME`. Changing
-`HF_HUB_CACHE` or `HF_XET_CACHE` alone does not move authentication state.
+Set `HF_TOKEN_PATH` to read the saved token from a specific file while keeping the existing cache locations. If `HF_TOKEN` is set, its value takes precedence over the file.
 
-`logout()` and `hf auth logout` remove saved local credentials. They do not
-revoke the remote token. When a credential is compromised or retired, remove
-the local copy and revoke the token in Hub settings.
+```bash
+export HF_TOKEN_PATH=/run/secrets/hub-token
+```
 
-Logout also does not erase previously downloaded private content. Treat cache
-cleanup as a separate data-retention operation.
+### Personal tokens for organization repositories
 
-## Server-side copies in commits
+Organization API tokens are deprecated. Authenticate with a personal token whose scope covers the resource and operation, issued to a user with the required organization role.
 
-Supported clients accept `CommitOperationCopy` alongside add and delete
-operations in `create_commit`. Eligible content is copied server-side without
-re-uploading, while the operation still produces a repository commit.
+### Private and gated access errors
 
-Validate that the source, destination, revision, and repository context are
-supported before relying on the optimization.
+A gated repository checks approval for the user who issued the token. An inaccessible repository can return a not-found response, so check the caller's identity, repository type, and token scope before treating the repository as absent.
+
+### Gated access requests with hidden identities (2026-10-huggingface-hub-release-notes)
+
+`AccessRequest` exposes `request_id`. Pass it to `accept_access_request`, `reject_access_request`, or `cancel_access_request` to handle requests on repositories that hide requester identities. `username` and `fullname` can be `None` on these repositories.
+
+```python
+from huggingface_hub import accept_access_request, list_pending_access_requests
+
+repo_id = "my-org/gated-repo"
+for request in list_pending_access_requests(repo_id):
+    accept_access_request(repo_id, request_id=request.request_id)
+```
+
+### Revoke leaked tokens (2026-11-huggingface-hub-release-notes)
+
+`hf auth revoke` accepts raw token values without login, and the top-level Python function `revoke_tokens([...])` sends them in batches of 1,000. The Hub emails the owners of revoked tokens and returns the same acknowledgment for existing and unknown tokens.
+
+```bash
+hf auth revoke "$LEAKED_TOKEN"
+```
+
+### Egress limit exception (2026-11-huggingface-hub-release-notes)
+
+Catch `EgressLimitError` for HTTP 402 responses with the `EgressLimitReached` error code.
+
+## Commits and repository metadata
+
+### Guard commits against concurrent writes
+
+Pass the branch head you inspected as `parent_commit` to `HfApi.create_commit`. The commit fails if another writer advances the branch before the write.
+
+### Re-add files in a deleting commit (2026-10-huggingface-hub-release-notes)
+
+In 2.3.0, `create_commit` keeps an add with unchanged contents if an earlier operation in the same commit deletes the file or a parent directory. This lets a single commit clear a directory and re-add selected files.
+
+### Writes to kernel repositories (2026-10-huggingface-hub-release-notes)
+
+Version 2.3.0 supports uploads and commits to kernel repositories.
+
+### Repository card encoding (2026-10-huggingface-hub-release-notes)
+
+Version 2.3.0 reads card templates and metadata as UTF-8. `metadata_update` recognizes existing README metadata when the file starts with a UTF-8 BOM.
+
+### Nested paper metadata (2026-11-huggingface-hub-release-notes)
+
+`list_daily_papers` and `list_papers` preserve nested metadata fields in returned `PaperInfo` objects.
+
+## Discussions and pull requests
+
+### Discussion and pull request attachments (2026-10-huggingface-hub-release-notes)
+
+`HfApi.upload_attachment(path)` uploads an image, video, or audio file and returns a URL for the discussion body or comment. On `hf discussions create`, `comment`, and `edit`, repeat `--attach FILE[#alt text]` to replace matching local Markdown image links with uploaded URLs or append attachments that the body does not reference.
+
+```bash
+hf discussions create "$REPO_ID" --pr --title "Fix rendering"   --body "![Before](./before.png)" --attach ./before.png --attach "./after.png#After"
+```
+
+### Pull request diff URLs (2026-11-huggingface-hub-release-notes)
+
+`DiscussionWithDetails.diff_url` exposes the diff URL that `hf discussions diff` uses.

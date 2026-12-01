@@ -1,101 +1,81 @@
 # Helm Releases
 
-## Apply and health behavior
+## Apply defaults and chart CRDs
 
-### Helm v4 defaults (since 2.8.0)
+### Helm 4 apply and health check defaults
 
-Flux ships Helm v4. Newly created releases use server-side apply. Releases
-already stored by Helm continue to use client-side apply until explicitly
-opted in. Kstatus-based health checking is the default for every HelmRelease,
-and CEL expressions can define readiness for Helm-managed objects.
+(2.8.0)
 
-Enable the `UseHelm3Defaults` feature gate to retain the previous apply and
-health behavior while preparing manifests for the new defaults.
+Flux ships Helm 4 with server-side apply for new HelmReleases, explicit opt-in to server-side apply for existing releases, and kstatus health checks by default for all releases. Enable the helm-controller `UseHelm3Defaults` feature gate to restore the previous defaults.
 
-### Post-render hooks (since 2.9.0)
+### Helm force replacement with server-side apply
 
-The default HelmRelease post-render strategy is `combined`, so Helm hooks pass
-through post-rendering. Set the strategy explicitly to `nohooks` before an
-upgrade when a chart depends on hooks bypassing post-rendering.
+(2.9.4)
 
-### Cross-kind and dependency readiness (since 2.7.0 and 2.9.0)
+Since Flux 2.8.6, helm-controller ignores force replacement when server-side apply is enabled for the release.
 
-Entries in `HelmRelease.spec.dependsOn` can use CEL expressions to extend
-readiness evaluation beyond the dependency's standard Ready condition. CEL
-health-check expressions can omit `kind`, applying one expression to all
-resource kinds in an API group.
+### Non-CRD objects in Helm chart CRD directories
 
-## Failure recovery
+(2.9.4)
 
-### Retry strategy (since 2.7.0)
+Since Flux 2.8.8, helm-controller applies non-CRD objects in a chart's `crds/` directory without forcing the apply.
 
-Set the install or upgrade strategy to `RetryOnFailure` when a failed release
-should be retried.
+### Helm CRDs under the Create policy
 
-### Cancel stale health checks (since 2.8.0)
+(2026-10-fluxcd-flux2-release-notes)
 
-The opt-in `CancelHealthCheckOnNewRevision` feature gate covers helm-controller.
-It cancels an active health check after any of these inputs change:
+In Flux 2.9.6, HelmRelease upgrades using server-side apply stop reapplying chart CRDs under the `Create` policy.
 
-- Source revision.
-- HelmRelease spec.
-- Referenced ConfigMap or Secret.
-- Manual reconciliation request.
-- Receiver-triggered reconciliation.
+## Rendering and values
 
-Cancellation sets the `Ready` condition reason to `HealthCheckCanceled`.
-Enable `DefaultToRetryOnFailure` with this gate; the default no-retry
-configuration can otherwise leave the release stuck after cancellation.
+### Helm post-render strategy default
 
-## Values and referenced configuration
+(2.9.0)
 
-### Inspect effective values (since 2.5.0)
+HelmReleases now default to `combined`, which includes chart hooks in post-rendering. Explicitly select `nohooks` before upgrading if hooks must remain outside post-rendering.
 
-```shell
-flux debug helmrelease --show-values
-```
+### Literal Helm values references
 
-This command displays values after merging inline data with referenced
-ConfigMaps and Secrets. Referenced Secret values are printed in clear text, so
-protect terminal output, logs, and copied diagnostics.
+(2.9.0)
 
-### Reconcile when values change (since 2.7.0)
+Use literal mode in HelmRelease `spec.valuesFrom` to pass an entire ConfigMap or Secret key as a string, with the semantics of `helm install --set-literal`. This preserves content such as an `application.properties` file as a single chart value.
 
-Helm-controller can immediately reconcile changes to `valuesFrom` and to both
-kubeConfig reference forms. Label an individual referenced object:
+### Disable OCI Helm chart digest tracking
 
-```yaml
-metadata:
-  labels:
-    reconcile.fluxcd.io/watch: Enabled
-```
+(2.6.0)
 
-Alternatively, set a controller selector such as
-`--watch-configs-label-selector=owner!=helm` to watch every matching reference.
+Enable the helm-controller `DisableChartDigestTracking` feature gate to stop appending OCI chart digests to chart versions. This keeps the original chart version available to charts that use it in resource labels.
 
-### Literal values (since 2.9.0)
+## Health, retries, and inventory
 
-`HelmRelease.valuesFrom` supports a literal mode equivalent to
-`helm install --set-literal`. The entire content of the selected ConfigMap or
-Secret key becomes one string value; Flux does not parse its type or expand
-dotted property names.
+### Helm release retry strategy
 
-## Inventory and chart identity
+(2.7.0)
 
-### Managed-resource inventory (since 2.8.0)
+HelmRelease supports the `RetryOnFailure` strategy for retrying failed release operations.
 
-Each HelmRelease records its managed objects in `.status.inventory`. Use it to
-audit the deployed resource set and to debug ownership or cleanup issues.
+### CEL health checks for Helm resources
 
-### OCI chart digest tracking (since 2.6.0)
+(2.8.0)
 
-Helm-controller normally appends an OCI Helm chart digest to the chart version.
-Enable the `DisableChartDigestTracking` feature gate to suppress that behavior.
+A HelmRelease can use CEL health check expressions to define readiness for resources deployed by its chart.
 
-## ArtifactGenerator chart processing
+### HelmRelease resource inventory
 
-Since 2.8.0, `ArtifactGenerator` can extract and modify Helm charts while
-producing artifacts. A HelmRelease can consume the resulting
-`ExternalArtifact` with `spec.chartRef`; see
-[Sources and artifacts](sources-and-artifacts.md) for generator composition and
-monorepo discovery.
+(2.8.0)
+
+Inspect `.status.inventory` on a HelmRelease to see the Kubernetes resources it manages.
+
+## Artifact downloads and release storage
+
+### Helm artifact download timeout
+
+(2.9.4)
+
+Flux 2.8.8 made the helm-controller HTTP timeout for fetching artifacts configurable so a stalled download can time out.
+
+### Helm release storage namespace in the CLI
+
+(2.7.0)
+
+Pass `--storage-namespace` to `flux create hr` to choose where Helm stores the release records.

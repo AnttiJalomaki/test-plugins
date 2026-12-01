@@ -1,91 +1,123 @@
 # Client Migration and Compatibility
 
-## Runtime and transport compatibility
+## Removed APIs and commands
 
-### Check each installed release's Python requirement
+### Python API removals in 2.0
 
-The initial v1 client requires Python 3.9 or newer. Later 1.x releases may
-raise that minimum, so use the installed release's package metadata rather
-than assuming Python 3.9 works across the entire release family.
+*Source: `2026-09-huggingface-hub-release-notes`.*
 
-### Migrate transport configuration to HTTPX
+- Migrate `upload_large_folder` and `HfApi.upload_large_folder` calls to `upload_folder`.
+- Use `duplicate_repo` to duplicate a Space. Pass `space_volumes` in place of `space_storage` to `create_repo` or `duplicate_repo`, and use `set_space_volumes` and `delete_space_volumes` in place of `request_space_storage` and `delete_space_storage`.
+- Use `parse_hf_uri` in place of `repo_type_and_id_from_hf_id`.
+- Use `InferenceEndpointType.AUTHENTICATED` in place of `InferenceEndpointType.PROTECTED`. `create_inference_endpoint(type="protected")` raises `ValueError`.
+- Pass `search` in place of `model_name` to `list_models`.
+- Pass `stop` in place of `stop_sequences` to `text_generation`.
+- Pass a token string or `None` to `InferenceClient(token=...)`. Boolean token values were removed.
 
-The v1 client migration (`huggingface-hub-v1-client`) replaces both `requests`
-and `aiohttp` with HTTPX. Transport failures are `httpx.HTTPError`-based, while
-Hub response failures use the `HfHubHttpError` hierarchy. Audit exception
-handlers so transport and Hub response failures are caught at the intended
-level.
+### CLI removals in 2.0
 
-Replace `configure_http_backend` with `set_client_factory` and
-`set_async_client_factory`. Configure proxies, TLS, timeouts, transports, and
-mocks on a global or custom HTTPX client instead of using per-call `proxies=`.
+*Source: `2026-09-huggingface-hub-release-notes`.*
 
-## Removed abstractions and commands
+- Use `hf` in place of `huggingface-cli`, `hf repos` in place of `hf repo`, and `hf repos delete-files` in place of `hf repo-files delete`.
+- Use `hf upload` in place of `hf upload-large-folder`. For `hf repos create` or `hf repos duplicate`, pass `--volume` in place of `--storage`.
+- Use `hf jobs ls` in place of `hf jobs ps` and `hf jobs scheduled ls` with `--status` or `--label` in place of `hf jobs scheduled ps -f/--filter`.
+- Drop `--claude` from `hf skills add` and `hf skills update`. Installation for that client is automatic.
 
-### Replace repository, authentication, and inference classes
+### Download filenames
 
-`Repository`, `HfFolder`, and `InferenceApi` are removed.
+*Source: `huggingface-hub-v1-client`.*
 
-- Use `HfApi` or supported Git/Xet tooling for repository work.
-- Use `login`, `logout`, `auth_switch`, and `get_token` for authentication.
-- Use `InferenceClient` or `AsyncInferenceClient` for inference.
+v1 removed `force_filename`. Use the path returned by `hf_hub_download` when opening a downloaded file.
 
-Commit-oriented HTTP operations are not a drop-in semantic replacement for a
-local `Repository` worktree: conflict handling, atomicity, and local-worktree
-behavior differ. Design the workflow around commits and remote branch state.
+### Legacy inference API
 
-### Replace `huggingface-cli` with `hf`
+*Source: `huggingface-hub-v1-client`.*
 
-Current automation uses the `hf` command, including `hf auth`, `hf download`,
-`hf upload`, and `hf cache`. Update shell scripts and documentation that still
-invoke `huggingface-cli`.
+v1 removed `InferenceApi`. Migrate synchronous calls to `InferenceClient` and asynchronous calls to `AsyncInferenceClient`.
 
-## Authentication and download calls
+### TensorFlow and Keras utilities
 
-### Rename the authentication argument
+*Source: `huggingface-hub-v1-client`.*
 
-The `use_auth_token` alias is removed. Pass `token` in direct calls and update
-downstream wrappers that expose the old alias.
+v1 removed the deprecated TensorFlow and Keras utilities from the Hub client. Handle serialization and callbacks in the framework, then publish the resulting files through `HfApi`.
+
+### Removed endpoint image-key constant
+
+*Source: `1.28.0`.*
+
+Direct access to `huggingface_hub.constants.INFERENCE_ENDPOINT_IMAGE_KEYS` now raises `AttributeError`. Remove dependencies on that constant when building endpoint image payloads.
+
+## HTTP client configuration and transport
+
+### HTTPX client factories
+
+*Source: `huggingface-hub-v1-client`.*
+
+v1 replaced `configure_http_backend` with `set_client_factory` and `set_async_client_factory`. Move per-call `proxies=` settings to the HTTPX client configuration.
 
 ```python
-api.model_info("org/model", token=token)
-snapshot_download("org/model")
+import httpx
+from huggingface_hub import set_async_client_factory, set_client_factory
+
+proxy = "http://localhost:3128"
+set_client_factory(lambda: httpx.Client(proxy=proxy))
+set_async_client_factory(lambda: httpx.AsyncClient(proxy=proxy))
 ```
 
-### Remove obsolete download controls
+### HTTP exception handling
 
-Downloads no longer accept `resume_download`, `force_filename`, or
-`local_dir_use_symlinks`.
+*Source: `huggingface-hub-v1-client`.*
 
-- Let supported cache behavior resume transfers where applicable.
-- Use returned paths rather than forcing the old filename behavior.
-- Use `force_download` when a fresh download is required.
-- Choose between the central cache and current `local_dir` materialization.
+v1 uses HTTPX for Hub requests. Replace `requests.HTTPError` handlers with the Hub exception appropriate to the operation, or catch `httpx.HTTPError` when handling HTTPX failures generally.
 
-## Upload and large-file migration
+### HTTP transport in 2.0
 
-### Follow exact upload return types
+*Source: `2026-09-huggingface-hub-release-notes`.*
 
-Upload methods return commit-oriented information or URLs instead of the old
-file-CDN abstraction. Check the exact v1 signature and return type. Do not
-assume an older result's truthiness, append strings to it, or treat it like a
-local Git wrapper result.
+Version 2.0 uses `httpx2` and `httpcore2` clients and transport exceptions. Import `httpx` from `huggingface_hub.utils` in custom client factories and HTTP exception handlers to support both late 1.x releases starting at 1.30.0 and 2.x.
 
-### Use the Xet integration
+```python
+from huggingface_hub import set_async_client_factory, set_client_factory
+from huggingface_hub.utils import httpx
 
-Xet is the supported v1 path for large-file transfers and is integrated
-automatically through `hf_xet`. The `hf_transfer` integration is removed;
-`HF_HUB_ENABLE_HF_TRANSFER` no longer activates it.
+set_client_factory(httpx.Client)
+set_async_client_factory(httpx.AsyncClient)
+```
 
-`HF_XET_HIGH_PERFORMANCE` is the replacement performance control, but enable
-it only when its documented resource tradeoff is acceptable for the host.
+### HTTP trust, logging, and OAuth in 2.0
 
-## Framework and packaging integration
+*Source: `2026-09-huggingface-hub-release-notes`.*
 
-Deprecated TensorFlow/Keras utilities are removed from the core client.
-Framework integrations should own serialization and model-card callbacks,
-then call Hub primitives for remote operations.
+`httpx2` uses the operating system certificate store by default and honors `SSL_CERT_FILE` and `SSL_CERT_DIR`. Configure logging for `httpx2` and `httpcore2`, and use `authlib>=1.8.0` with the `oauth` extra.
 
-Optional and CLI dependency groups changed with v1. Package against the
-actual supported extra or direct dependency of the installed release rather
-than assuming an earlier extra name still installs the required components.
+## Runtime, exceptions, and CLI input
+
+### Python 3.15 support
+
+*Source: `2026-10-huggingface-hub-release-notes`.*
+
+Version 2.3.0 officially supports Python 3.15. The minimum version is Python 3.10.
+
+### Checkpoint and model-index exceptions
+
+*Source: `2026-10-huggingface-hub-release-notes`.*
+
+In 2.2.0, catch `FileNotFoundError` when `load_torch_model` receives a missing checkpoint path. `model_index_to_eval_results` raises `ValueError` for an empty list.
+
+### Inference timeout exceptions
+
+*Source: `2026-10-huggingface-hub-release-notes`.*
+
+In 2.3.0, handle inference request timeouts with `InferenceTimeoutError`.
+
+### Egress limit exception
+
+*Source: `2026-11-huggingface-hub-release-notes`.*
+
+Catch `EgressLimitError` for HTTP 402 responses with the `EgressLimitReached` error code.
+
+### CLI environment and secrets files
+
+*Source: `2026-10-huggingface-hub-release-notes`.*
+
+The CLI reads `--env-file` and `--secrets-file` as UTF-8 and strips a leading byte order mark (BOM).

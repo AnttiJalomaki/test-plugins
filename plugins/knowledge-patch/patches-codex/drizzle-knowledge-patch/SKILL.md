@@ -10,196 +10,215 @@ metadata:
 
 # Drizzle ORM Knowledge Patch
 
-## Working method
+Use this skill when updating Drizzle queries, schema validation, database
+drivers, or Drizzle Kit workflows. Load the relevant reference for the full
+guidance on the task at hand.
 
-Use this patch when changing Drizzle queries, schema-derived validation,
-or Drizzle Kit execution.
+| Reference | Topics |
+| --- | --- |
+| [Queries and Runtime](references/queries-and-runtime.md) | Escaping, casing, API removals, codecs, query execution, Effect, database adapters |
+| [Migrations and Drizzle Kit](references/migrations-and-kit.md) | Module loading, output modes, hints, migration branches, introspection, schema discovery, MCP, skills |
+| [Schema Validation](references/schema-validation.md) | Built-in Zod integration, views and enums, field overrides, coercion, generated constraints, JSON |
 
-Before editing:
+## Breaking changes and deprecations
 
-1. Identify the installed `drizzle-orm` and `drizzle-kit` versions.
-2. Identify whether the CLI is launched by Node, Bun, or Deno.
-3. Check whether the project imports `drizzle-zod`.
-4. Search for dynamic values passed to `sql.identifier()` or `sql.as()`.
-5. Read the reference matching the task before choosing a migration.
+### Upgrade for identifier and alias escaping
 
-Keep package versions distinct while reasoning:
+Drizzle ORM 0.45.2 corrects escaping for names passed to `sql.identifier()`
+and SQL expression aliases set with `.as()`. Upgrade to 0.45.2 to get the
+fix for a potential SQL injection vulnerability in these APIs.
 
-- `drizzle-orm` controls query helpers and built-in Zod generators.
-- `drizzle-kit` controls CLI module loading.
-- `zod` remains a direct application dependency for generated schemas.
+### Move relational queries to the v2 API
 
-Do not infer one package's behavior from another package's version.
+Drizzle drops `db._query` for PostgreSQL in `1.0.0-rc.1`, MySQL in
+`1.0.0-rc.3`, and SQLite in `1.0.0-rc.4`. Move callers to Relational Queries
+v2 via `db.query`. Remove SQLite's v1 `TSchema` and `TFullSchema` generic
+arguments.
 
-## Reference index
+### Put casing on entities
 
-| Reference | Topics | Read when |
-| --- | --- | --- |
-| [queries-and-runtime.md](references/queries-and-runtime.md) | SQL identifier and alias escaping; security review | Building dynamic SQL or auditing `sql.identifier()` and `sql.as()` |
-| [migrations-and-kit.md](references/migrations-and-kit.md) | Runtime-aware CLI loading; ESM and CommonJS projects | Running Drizzle Kit or diagnosing module-loading failures |
-| [schema-validation.md](references/schema-validation.md) | Built-in Zod entry point; deprecated package; select, insert, and update schemas | Generating or migrating schema-derived validation |
-
-## Quick reference
-
-### Upgrade code that builds identifiers or aliases
-
-Treat dynamic identifier and alias construction as security-sensitive.
-
-Current releases properly escape values passed to:
-
-- `sql.identifier()`
-- `sql.as()`
-
-Earlier releases could leave those values improperly escaped and expose
-applications to SQL injection.
-
-Upgrade when either helper is used.
-
-Then audit every call site that accepts a value originating outside the
-static query definition.
-
-Read [queries-and-runtime.md](references/queries-and-runtime.md) for the
-security boundary and review checklist.
-
-### Replace the deprecated `drizzle-zod` entry point
-
-For `drizzle-orm@1.0.0-beta.15` and newer, import schema generators from
-`drizzle-orm/zod`.
-
-Install `zod` directly.
-
-Do not expect new updates to the separate `drizzle-zod` package.
-
-Use the built-in generators for all three supported schema purposes:
+In `1.0.0-rc.1`, replace instance-level `casing` with `snakeCase` or
+`camelCase` constructors for tables, views, materialized views, and schemas.
+A schema created this way also supplies casing-aware constructors for its
+entities.
 
 ```ts
-import {
-  createInsertSchema,
-  createSelectSchema,
-  createUpdateSchema,
-} from 'drizzle-orm/zod';
+import { snakeCase, text } from 'drizzle-orm/pg-core';
 
-const selectUserSchema = createSelectSchema(users);
-const insertUserSchema = createInsertSchema(users);
-const updateUserSchema = createUpdateSchema(users);
+export const users = snakeCase.table('users', { fullName: text() });
+// The database column is full_name.
 ```
 
-Read [schema-validation.md](references/schema-validation.md) before
-changing dependencies or imports.
+### Update PostgreSQL imports and custom codecs
 
-### Match Drizzle Kit loading to the launch runtime
+In `1.0.0-rc.1`, import `makePgArray` and `parsePgArray` from
+`drizzle-orm/pg-core/array`. The previous entry points were
+`drizzle-orm/pg-core/utils` and `drizzle-orm/pg-core/utils/array`.
 
-Starting with `drizzle-kit@0.31.10`, a Node launch uses the `tsx` loader
-instead of `esbuild-register`.
+In `1.0.0-rc.2`, select a PostgreSQL custom column codec explicitly with
+`codec`, which accepts callbacks. Update point codec names from `geometry`
+and `geometry:tuple` to `geometry(point)` and `geometry(point):tuple`.
 
-This lets the CLI load both ESM and CommonJS projects.
+### Update prepared, raw, and SQLite APIs
 
-Bun and Deno launches do not use that Node loader path.
+In `1.0.0-rc.2`, prepared query builders drop `typings`. In `1.0.0-rc.4`,
+`PreparedQuery` drops `mapResult`, and PostgreSQL and SQLite raw queries
+drop `mapResult` and `mapBatchResult`.
 
-They use their native import systems instead.
+In `1.0.0-rc.4`, `SQLiteSyncDialect` and `SQLiteAsyncDialect` are removed.
+Import the generic migrators `migrateSync` and `migrateAsync` from
+`drizzle-orm/sqlite-core/async/session`.
 
-Read [migrations-and-kit.md](references/migrations-and-kit.md) before
-changing loader dependencies or debugging module format errors.
+### Update Effect dependencies and response handling
 
-## Query and SQL workflow
+`effect-schema` and `effect-postgres` switch from Effect v3 to the v4 beta
+in `1.0.0-rc.1`. `1.0.0-rc.4` requires `effect@4.0.0-beta.83`.
+In `1.0.0-rc.4`, import `EffectDrizzlePgConfig` from
+`drizzle-orm/pg-core/effect/utils`, and expect the raw driver response from
+`db.execute()` with `@effect/sql-pg`.
 
-When a task touches dynamic SQL:
+### Use the built-in Zod integration
 
-1. Search for `sql.identifier(` and `.as(` usages.
-2. Determine whether values passed to them are static or dynamic.
-3. Verify that the installed ORM contains the escaping correction.
-4. Prefer upgrading over compensating for old helper behavior locally.
-5. Review tests that exercise unusual identifier and alias values.
-6. Treat a version upgrade as a security change in the handoff.
+Starting with `drizzle-orm@1.0.0-beta.15`, install `zod` alongside the ORM
+and import schema generators from `drizzle-orm/zod`. The deprecated
+`drizzle-zod` package still works; future updates go to the built-in
+integration.
 
-Do not claim that application-side validation replaces correct escaping.
+## Query quick reference
 
-Do not preserve an affected release merely because common values appear
-to work.
+### Preserve SQL expression nullability
 
-Use the exact helper names in review notes so the affected surface is
-easy to find.
+In `1.0.0-rc.4`, `mapWith()` on `sql<T>` infers the mapper input from `T`
+and carries through `null` in the expression's result type. Use `.nullable()`
+to add `null` to an expression's result type explicitly.
 
-## Schema-validation workflow
+```ts
+import { sql } from 'drizzle-orm';
 
-When a project uses Drizzle-derived Zod schemas:
+const value = sql<number | null>`nullif(1, 1)`.mapWith((n) => String(n));
+// n has type number and the mapped expression has type string | null.
+```
 
-1. Confirm that the ORM supports the built-in Zod entry point.
-2. Add `zod` as a direct dependency if it is not already direct.
-3. Replace generator imports from `drizzle-zod` with `drizzle-orm/zod`.
-4. Preserve calls to `createSelectSchema()`.
-5. Preserve calls to `createInsertSchema()`.
-6. Preserve calls to `createUpdateSchema()`.
-7. Remove `drizzle-zod` only after no imports still depend on it.
-8. Run the project's type checks and validation tests.
+### Enable JIT mappers and insert from select
 
-Keep the migration narrow.
+Starting in `1.0.0-rc.1`, pass `jit: true` in the `drizzle()` config to
+generate row mappers. A prepared query reuses its mapper on subsequent
+executions.
 
-The entry-point change does not require renaming the three generator
-functions shown above.
+In `1.0.0-rc.4`, selections passed to `db.insert(table).select(...)` can
+use a different column order from the target table and omit nullable
+columns or columns with defaults.
 
-Do not add a second compatibility wrapper unless the repository must
-support an older ORM that lacks the built-in entry point.
+### Account for set-operation codecs
 
-If old and new package support must coexist, state that constraint before
-selecting an import strategy.
+In `1.0.0-rc.4`, a PostgreSQL or MySQL set operation uses the codec for the
+database's resulting type when both input columns have codecs. Otherwise
+the result inherits the left column's codec behavior, including the absence
+of a codec. Database coercion can still lose information.
 
-## Drizzle Kit workflow
+### Add query tags on the builder
 
-When the CLI cannot load project configuration or source modules:
+Starting in `1.0.0-beta.19`, PostgreSQL and MySQL query builders can append
+SQL comments with `.comment({ priority: 'high' })` or
+`.comment("priority='high'")` before execution. Apply comments on the
+builder: prepared statements lack `.comment()`, and the builder's string
+overload was restored in `1.0.0-rc.4`.
 
-1. Record the actual launch runtime.
-2. Record the installed `drizzle-kit` version.
-3. For Node, reason about the `tsx` loader path.
-4. For Bun, reason about Bun's native imports.
-5. For Deno, reason about Deno's native imports.
-6. Check whether a proposed fix belongs to the active runtime path.
-7. Retest through the same runtime used by the project.
+### Account for SQLite and MySQL execution behavior
 
-Do not prescribe `esbuild-register` for the current Node loading path.
+In `1.0.0-rc.4`, synchronous SQLite drivers can execute counts with
+`db.$count(users).sync()`. SQLite query failures are wrapped in
+`DrizzleQueryError`, with `db.batch()` as an exception.
 
-Do not add `tsx` solely to control a Bun or Deno launch that bypasses it.
+In `1.0.0-rc.3`, iterator queries fall back to regular queries when a
+MySQL driver lacks streaming support.
 
-Distinguish a package-format problem from a launch-runtime mismatch in
-the final diagnosis.
+## Drizzle Kit quick reference
 
-## Review checklist
+### Load project modules and handle non-TTY execution
 
-Before completing a Drizzle change, verify the relevant items.
+On Node.js, Drizzle Kit 0.31.10 replaces `esbuild-register` with the `tsx`
+loader and can load both ESM and CommonJS project modules. It can also run
+natively under Bun and Deno, using each runtime's import system for project
+modules. It reports errors when terminal interaction is required in a
+non-TTY environment, such as a CI job without a terminal.
 
-### SQL security
+### Use structured output and migration hints
 
-- Confirm whether `sql.identifier()` is used.
-- Confirm whether `sql.as()` is used.
-- Confirm that affected code runs on a corrected ORM release.
-- Call out the injection risk when an upgrade is required.
+In `1.0.0-rc.4`, `generate`, `push`, `pull`, `up`, `export`, and `check`
+accept `--output text` or `--output json`.
+`npx drizzle-kit generate --output json` emits a typed envelope with status,
+errors, and payloads. `drizzle-kit/cli` exposes matching typed `generate()`,
+`push()`, `pull()`, `up()`, `exportSql()`, and `check()` functions.
 
-### Zod integration
+In `1.0.0-rc.4`, JSON output and text output with non-TTY stdin both
+suppress interactive prompts. Supply a structured hints array through
+`--hints` or `--hints-file` to resolve rename and `confirm_data_loss`
+decisions. Otherwise, these appear as `missing_hints` in JSON or as a
+missing-decisions report in text.
 
-- Import generators from `drizzle-orm/zod` where supported.
-- Keep `zod` as a direct dependency.
-- Avoid introducing new reliance on `drizzle-zod`.
-- Cover select, insert, and update generators used by the project.
+### Work with migration branches
 
-### CLI loading
+In `1.0.0-rc.2`, `drizzle-kit generate` checks open SQLite migration
+branches for conflicts and records all open leaf IDs in the next snapshot's
+`prevIds`. Use `npx drizzle-kit generate --ignore-conflicts` or
+`npx drizzle-kit check --ignore-conflicts` to bypass the check for that
+invocation.
 
-- Identify Node, Bun, or Deno before changing loader configuration.
-- Expect `tsx`, not `esbuild-register`, on the current Node path.
-- Expect native imports on Bun and Deno paths.
-- Reproduce and verify with the project's real launch command.
+In `1.0.0-beta.22`, PostgreSQL and MySQL migration checks accept unrelated
+index changes on different tables, and `--ignore-conflicts` preserves all
+open leaf parents for the next migration. Starting in `1.0.0-beta.21`,
+adding a PostgreSQL enum value is treated as non-commutative, and Kit merges
+enum values added on separate migration leaves.
 
-## Handoff
+### Discover schema files and introspect PostgreSQL
 
-State which package and runtime controlled the behavior you changed.
+Starting in `1.0.0-beta.19`, Kit processes only `.js`, `.mjs`, `.cjs`,
+`.jsx`, `.ts`, `.mts`, `.cts`, and `.tsx` when discovering schema files.
+In `1.0.0-beta.18`, schema loading gains wildcard and non-wildcard
+`tsconfig` path aliases. In `1.0.0-rc.4`, PostgreSQL `drizzle-kit pull`
+can run under non-admin roles.
 
-Mention any required minimum package version only where the code depends
-on that threshold.
+## Schema validation quick reference
 
-For security-sensitive helper usage, explicitly recommend the corrected
-release rather than presenting the upgrade as optional cleanup.
+### Refine or replace fields
 
-For Zod migration work, report both the import change and the direct
-`zod` dependency.
+In a schema generator's second argument, a field callback runs before
+Drizzle applies the column's nullability and optionality. Passing a Zod
+schema directly takes over the whole field: declare any required
+`.nullable()` or `.optional()` on that schema.
 
-For CLI work, report whether the tested path used Node's loader or a
-runtime-native import system.
+Generated JSON validators check the top-level value as a JSON primitive,
+record, or array and accept arbitrary nested values. Supply a field
+refinement or replacement schema to enforce the nested shape.
+
+### Configure the Zod instance and coercion
+
+`createSchemaFactory({ zodInstance: z })` binds returned generators to an
+extended Zod instance, allowing refinements to call methods such as
+`.openapi()` from `@hono/zod-openapi`. Use `coerce: true` for all supported
+coercions or a per-type map such as `{ date: true }` to generate
+`z.coerce.date()` for date-valued columns.
+
+### Check generated constraints
+
+PostgreSQL `bit({ dimensions })` generates
+`z.string().regex(/^[01]+$/).max(dimensions)`, so shorter nonempty bit
+strings can pass. PostgreSQL and MySQL `char({ length })` generate
+exact-length checks; `varchar({ length })` generates a maximum-length check.
+The schema validation reference contains the numeric bounds and guidance
+for view and enum schemas.
+
+## Database adapter quick reference
+
+For the `1.0.0-rc.1` adapter at `drizzle-orm/netlify-db`, install
+`@netlify/database`. Its `drizzle()` factory accepts no arguments, a
+database URL, or `{ client: netlifyDbClient }` to reuse an existing client.
+
+Drizzle ORM 0.45.3 adds the Netlify DB adapter with `@netlify/db`.
+Calling `drizzle()` without arguments reads `NETLIFY_DB_URL` and
+`NETLIFY_DB_DRIVER`.
+
+The queries and runtime reference also covers additional Effect SQL
+drivers, serverless, sync, and WASM database drivers, PostgreSQL proxy
+dialect config, and SQL Server optional peer dependencies.

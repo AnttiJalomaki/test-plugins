@@ -1,47 +1,51 @@
 # International and Supply Chain APIs
 
-## Customs and compliance
+## Customs Detail
 
-### Customs Detail API
+Look up current shipment compliance requirements with the
+[Customs Detail API](https://developer.ups.com/tag/Customs-Detail) before entering
+customs data.
 
-Customs Detail supplies current UPS-shipment compliance requirements so
-integrations can collect more accurate customs data before submission.
+Customs Detail V2 has its own specification:
+[CustomsDetailV2.yaml](https://github.com/UPS-API/api-documentation/blob/main/CustomsDetailV2.yaml).
 
-### Global Checkout GraphQL API
+## Export Assure customs checks
 
-Global Checkout is offered as a GraphQL API for obtaining guaranteed
-international duty-and-tax quotes at checkout.
+Interactive Description of Goods checks shipment descriptions and can ask for
+more detail. Commodity Compliance Guidance checks whether a commodity is
+prohibited in the destination country or needs additional customs documents.
 
-Its country, province, and measurement-unit codes are defined in a dedicated
-appendix.
+Export Assure and Interactive Description Guidance each have their own YAML file:
 
-### Export and address assurance
+- [UPSExportAssure.yaml](https://github.com/UPS-API/api-documentation/blob/main/UPSExportAssure.yaml)
+- [InteractiveDescriptionGuidance.yaml](https://github.com/UPS-API/api-documentation/blob/main/InteractiveDescriptionGuidance.yaml)
 
-Export Assure offers interactive description-of-goods guidance and
-destination-specific commodity compliance checks.
+## Windsor Lane
 
-DeliveryDefense Address Confidence provides a pre-label address-confidence
-score based on delivery data.
+Shipping lists Northern Ireland–Great Britain shipments with a `BT` postal-code
+condition, as well as shipments between Northern Ireland and EU countries in
+either direction. A commercial invoice is required and the API returns a warning.
+The feed lists the new fields as `ConsgineeTypevalue` and `ShipmentRiskEnteringEU`.
 
-## Freight and supply chain APIs
+## Shipment tax IDs
 
-### Supply Chain Solutions ingestion
+Shipping now requires tax ID information for Mexico shipments, as it does for
+Indonesia and Vietnam shipments.
 
-SCS Inventory synchronizes WMS orders and updates for order and inventory
-visibility.
+## Paperless Invoice eligibility
 
-SCS Logistics ingests operational events in near real time.
+Shipping updated the countries and territories eligible for Paperless Invoice.
+Check [Shipping Appendix 2](https://developer.ups.com/api/reference/shipping/appendix2?loc=en_US)
+for the current list before using it.
 
-SCS Transportation sends TMS shipments and updates to the UPS Supply Chain
-Symphony datastore.
+## TradeDirect shipments
 
-### Forwarding API
+The Shipping API supports the TradeDirect product, which also has a dedicated API
+for direct international shipments from manufacturers to consumers:
+[TradeDirect API](https://developer.ups.com/api/reference?loc=en_US&tag=TradeDirect).
 
-The Forwarding API creates and manages air, ocean, and ground
-freight-forwarding shipments billed to a shipper, receiver, or third-party
-account.
+## Global Checkout quotes
 
-### TradeDirect API
-
-TradeDirect provides direct international shipping from manufacturers to end
-consumers. The Shipping API can create shipments for the product.
+Use the GraphQL API to get a guaranteed quote for international fees, including
+duties and taxes, at checkout:
+[Global Checkout API](https://docs.globalcheckout.ups.com/ups-global-checkout).

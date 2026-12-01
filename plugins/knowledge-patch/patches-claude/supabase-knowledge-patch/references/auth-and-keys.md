@@ -1,58 +1,53 @@
 # Authentication, OAuth, Hooks, and Keys
 
-Use this reference for Auth flows, identity providers, hooks, signing keys, passkeys, MFA, and API-key lifecycle.
+## Contents
 
-## Supabase JS compatibility (`supabase-js-2.101.0`)
+- [API keys, signing keys, and session verification](#api-keys-signing-keys-and-session-verification)
+- [OAuth server, consent, and client permissions](#oauth-server-consent-and-client-permissions)
+- [Identity providers, wallets, and linking](#identity-providers-wallets-and-linking)
+- [Passwords, sessions, and passkeys](#passwords-sessions-and-passkeys)
+- [MFA and tenant SAML](#mfa-and-tenant-saml)
+- [Hooks, email delivery, and Auth operations](#hooks-email-delivery-and-auth-operations)
 
-### OAuth 2.1 and custom-provider administration
-The Auth client now covers OAuth 2.1 client administration and updates, authorization-consent management, grant listing and revocation, and admin CRUD for custom OIDC/OAuth providers. Custom provider identifiers use the `custom:` prefix, and client creation or update accepts `token_endpoint_auth_method`.
+## API keys, signing keys, and session verification
 
-### Auth initialization and error controls
-Auth can opt into thrown errors, use a predicate for `detectSessionInUrl`, and disable constructor auto-initialization with `skipAutoInitialize`. The lock acquisition timeout is configurable and now defaults to five seconds.
+### Hosted opaque API keys
 
-### Auth redirect behavior
-In browsers, `signInWithSSO()` now redirects automatically, while `getAuthorizationDetails()` no longer redirects.
+Send `sb_publishable_...` or `sb_secret_...` in the `apikey` header. For signed-in client requests, send the user's JWT in `Authorization: Bearer ...`. Requests authenticated by a secret key use the `service_role` role, which bypasses RLS, and browser requests with secret keys return HTTP 401.
 
-### Synchronous auth-state callbacks
-Passing an async function directly to `onAuthStateChange` is deprecated.
+Legacy keys can stay active during migration. To rotate an opaque secret key, create a replacement in Project Settings → API Keys, switch its callers, then delete the old key. Check the last-used indicators before disabling the legacy keys. Disabled legacy keys can be reactivated, and deletion of an opaque secret key is permanent.
 
-### Additional Auth request inputs
-`UserAttributes` now includes `currentPassword`, and `getAuthenticatorAssuranceLevel()` accepts an optional JWT.
+### Opaque keys with Edge Functions and Realtime
 
-### X OAuth 2.0 provider
-Supabase Auth now includes X as an OAuth 2.0 sign-in provider.
+To use an opaque key with an Edge Function that uses the legacy gateway JWT check, deploy with `--no-verify-jwt` and implement authorization in the function. In this mode the gateway skips the `apikey` check. Public Realtime connections have a 24-hour limit unless maintained with user-level authentication.
 
-## Hooks, OAuth, MFA, SAML, and JWTs
+### Provisioning publishable and secret API keys
 
-### Auth audit-log destinations
-Auth events are written to both `auth.audit_log_entries` and external log storage by default. Hosted projects can disable database writes without losing dashboard logs; external logs can lag briefly and are queried through the dashboard.
+Check for both types with `GET /v1/projects/{ref}/api-keys?reveal=true`. Create missing keys with separate requests, using `POST /v1/projects/{ref}/api-keys` with `{"type":"publishable","name":"default"}` and `POST /v1/projects/{ref}/api-keys?reveal=true` with `{"type":"secret","name":"default","secret_jwt_template":{"role":"service_role"}}`.
 
-### Security-notification email templates
-Projects can opt into templates for password, email, and phone changes; identity linking and unlinking; and MFA enrollment and removal. These templates expose event-specific values such as `{{ .OldEmail }}`, `{{ .OldPhone }}`, `{{ .Provider }}`, and `{{ .FactorType }}` and can be managed through Auth configuration in the Management API.
+### JWT signing key migration
 
-### Expanded Auth Hook surface
-Auth Hooks can be Postgres `jsonb -> jsonb` functions or HTTP endpoints and can run before user creation, before token issuance, around password or MFA verification, or instead of built-in email and SMS delivery. A before-user-created hook sees request metadata and a not-yet-inserted user and can reject creation, while a custom-access-token hook must preserve the required JWT claims.
+**Migrate JWT secret** imports the legacy secret and publishes an asymmetric standby key at `/auth/v1/.well-known/jwks.json`. Before rotating to it, update verification that depends on the legacy secret, including legacy Edge Function gateway checks, and make sure custom JWKS consumers have refreshed their caches.
 
-### Auth Hook trust and retry contract
-Postgres hooks should grant only `supabase_auth_admin` access; HTTP hooks use Standard Webhooks signatures, receive uncompressed payloads capped at 20 KB, and do not use JWT verification. HTTP responses require JSON, and only `429` or `503` with a nonempty `retry-after` are retried—up to three retries inside a five-second total budget—while `400` and `403` surface as internal errors.
+Rotation signs new tokens with the new key while the previous key stays trusted until revocation. Allow for outstanding JWTs to expire and for JWKS caches to refresh (10 minutes at the edge and potentially 10 more in the client). To revoke the legacy secret, migrate to publishable and secret API keys and disable the legacy `anon` and `service_role` keys.
 
-### Secure email-change hook pairing
-With Secure Email Change enabled, a Send Email Hook must send two messages, and the backward-compatible hash names are reversed: the current address uses `token` with `token_hash_new`, while the new address uses `token_new` with `token_hash`. Enabling this hook replaces SMTP only while the email provider itself remains enabled.
+### SSR verification and refresh headers
 
-### Native OAuth identity linking
-With manual linking enabled, native apps can attach an OAuth identity without a browser redirect by passing the provider ID token as `token` and its access token as `access_token` to `linkIdentity()`. Unlinking is allowed only for a signed-in user who still has at least two linked identities.
+Use `auth.getClaims()` to verify the project's access token in SSR, and use `auth.getUser()` when the decision requires checking current server-side session state. Starting with `@supabase/ssr` 0.10.0, forward the `Cache-Control`, `Expires`, and `Pragma` headers passed as the second argument to `cookies.setAll` onto the same response as the refreshed cookies.
 
-### Phone factors for MFA
-Phone MFA shares the phone-login provider configuration, but a Send SMS Hook can replace the native messaging provider. Enroll with `mfa.enroll({ factorType: 'phone', phone })`, then call `mfa.challenge({ factorId })` and `mfa.verify({ factorId, challengeId, code })`.
+### Third-party access tokens
 
-### Custom OAuth/OIDC provider defaults
-A project can have at most three custom providers, and server-side PKCE is enabled for each by default. OIDC providers can accept extra platform audiences through `acceptable_client_ids`, allow accounts without email through `email_optional`, override discovery with `discovery_url`, or—only for incompatible providers—disable nonce validation with `skip_nonce_check`.
+Register the issuer under Third-Party Auth and pass its token through the client's `accessToken` callback. The JWT needs an asymmetric signing key discoverable through OIDC and a `kid` header. The `role` claim selects the Postgres role, and rotated issuer keys can take up to 30 minutes to propagate.
 
-### SAML account isolation
-SAML identities are never automatically linked to same-email password or OAuth users, so email is not unique and application data must reference the user UUID. Removing a SAML connection immediately signs out its users and leaves those existing accounts inaccessible even if the connection is later added again.
+### Shared issuer keys on self-hosted projects
 
-### OAuth 2.1 consent UI
-The OAuth server redirects authorization requests to the Site URL plus `authorization_url_path` with an `authorization_id`; the application must preserve it across login, fetch details, call the approve or deny method, and follow the returned `redirect_to`. Client redirect URIs require exact matches and do not support the wildcard rules used by normal Auth redirect URLs.
+With `[auth.third_party.firebase]`, hosted projects reject tokens from unregistered project IDs. On self-hosted projects, add restrictive RLS on exposed tables and applicable Storage and Realtime policies that match both `iss = 'https://securetoken.google.com/<project-id>'` and `aud = '<project-id>'`, with an explicit allowance for the deployment's own Auth issuer if it is also used.
+
+## OAuth server, consent, and client permissions
+
+### OAuth 2.1 server and consent
+
+Enable the OAuth 2.1 server beta under Authentication → OAuth Server or in local config. Auth sends an `authorization_id` to the consent path under your Site URL. Preserve that ID through sign-in, read the client and space-separated `scope` with `auth.oauth.getAuthorizationDetails(id)`, then redirect the browser to the `redirect_to` returned by `approveAuthorization(id)` or `denyAuthorization(id)`.
 
 ```toml
 [auth.oauth_server]
@@ -61,84 +56,249 @@ authorization_url_path = "/oauth/consent"
 allow_dynamic_registration = false
 ```
 
-### OAuth scopes do not authorize database access
-The `openid`, `email`, `profile`, and `phone` scopes control ID-token and UserInfo fields only. OAuth access tokens carry `client_id`, so database authorization must use RLS, for example `auth.uid() = user_id and auth.jwt()->>'client_id' = '<allowed-client>'`; direct user sessions have no `client_id`.
+### OAuth clients, authentication methods, and discovery
 
-### OAuth-backed MCP authentication
-Supabase Auth can secure a separately built MCP server but does not provide the MCP server itself. MCP clients discover the issuer at `https://<project-ref>.supabase.co/.well-known/oauth-authorization-server/auth/v1`; optional dynamic registration lets any client register, so consent, redirect validation, and client review remain application responsibilities.
+Register clients with exact callback URLs via OAuth Apps or `auth.admin.oauth.createClient({ name, redirect_uris, client_type })`. Use authorization code with S256 PKCE at `/auth/v1/oauth/authorize` and code exchange and refresh at `/auth/v1/oauth/token`. Public clients use `token_endpoint_auth_method: 'none'` and confidential clients default to `'client_secret_basic'` with `'client_secret_post'` also supported.
 
-### Asymmetric signing-key migration
-Migrating the legacy JWT secret creates an asymmetric standby key; rotating starts new issuance while both old and new signatures remain trusted, and revocation is a later explicit step after old access tokens expire. Direct legacy-secret verification and Edge Functions' legacy Verify JWT setting can break during rotation, so those paths should move to `getClaims()` or JWKS verification before the switch.
+MCP clients discover the issuer at `/.well-known/oauth-authorization-server/auth/v1` and can register automatically when dynamic registration is enabled. OIDC clients can use `/auth/v1/.well-known/openid-configuration`. Issuing an ID token with `openid` requires asymmetric JWT signing.
 
-### JWKS cache timing
-The JWKS endpoint is cached at the edge for ten minutes and client libraries may cache it for another ten, so custom verifiers should allow roughly twenty minutes for key propagation and expose a cache-busting path. Supabase services do not use that cache and honor revocation immediately, while external backends can continue accepting a revoked key until their caches refresh.
+Auth v2.188.0 lets you change `token_endpoint_auth_method` on an existing OAuth client.
 
-### First-class third-party Auth JWTs
-Clerk, Firebase Auth, Auth0, Amazon Cognito, and WorkOS tokens can be supplied through the client's `accessToken` callback and used with Data APIs, Storage, Realtime, and Functions. Tokens must be asymmetrically signed with a `kid` and carry `role: "authenticated"` or Postgres falls back to `anon`; provider key rotations can take up to thirty minutes to propagate, and Supabase Auth itself cannot be disabled.
+### OAuth access tokens in RLS
 
-### Self-hosted Firebase issuer isolation
-Firebase uses one signing-key set across all projects; hosted Supabase rejects JWTs from unregistered Firebase projects, but self-hosters must enforce the expected `iss` and `aud` with restrictive policies on database tables, Storage, and Realtime. The policy must admit either the project's own Auth issuer or both `iss = 'https://securetoken.google.com/<firebase-project-id>'` and `aud = '<firebase-project-id>'`.
+OAuth scopes control ID token and UserInfo claims. OAuth access tokens inherit the user's data permissions, so use `auth.jwt()->>'client_id'` to restrict client access, using a restrictive policy when existing permissive policies already grant access.
 
-## Auth service capabilities
-
-### Passkey authentication and administration
-Auth 2.188.0 adds discoverable-credential authentication, progressive enrollment, user management endpoints, and admin endpoints for listing and deleting passkeys. The authentication `/options` endpoint is rate-limited, and successful passkey deletion returns `204`.
-
-### One-megabyte request-body limit
-Auth 2.188.0 adds middleware that limits request bodies to 1 MB, so clients must keep Auth requests below that ceiling.
-
-### Custom providers enabled by default
-Auth 2.188.0 enables custom providers by default; upgraded deployments should no longer assume the feature requires an explicit opt-in.
-
-### AWS KMS-backed RS256 signing keys
-Auth 2.191.0 supports RS256 signing keys backed by AWS KMS.
-
-### Zero-downtime SAML SP key rotation
-Auth 2.191.0 supports rotating SAML service-provider keys without authentication downtime.
-
-### Per-provider custom OAuth claim allowlists
-Auth 2.192.0 adds a per-provider `custom_claims_allowlist` for custom OAuth providers.
-
-## Data API configuration, types, and errors
-
-### Hosted publishable and secret API keys
-Hosted projects support opaque `sb_publishable_...` and `sb_secret_...` keys alongside the legacy long-lived JWT `anon` and `service_role` keys. A publishable key selects `anon` unless a separate user JWT selects `authenticated`; a secret key selects `service_role`, bypasses RLS, must stay server-side, and is rejected with `401` when used from a browser.
-
-```sh
-curl "$SUPABASE_URL/rest/v1/items?select=*" \
-  -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
-  -H "Authorization: Bearer $USER_JWT"
+```sql
+create policy payment_methods_direct_sessions
+on payment_methods as restrictive to authenticated
+using ((select auth.jwt()->>'client_id') is null);
 ```
 
-### Opaque-key migration and compatibility
-Opaque keys can be created, rotated, and revoked independently while legacy keys remain active for a zero-downtime migration, but they are hosted-only and cannot serve as bearer JWTs. Edge Functions' built-in verification understands only JWT-based keys, so opaque-key callers require `--no-verify-jwt` plus explicit `apikey` validation in the function; a public Realtime connection using only an API key is limited to 24 hours unless upgraded with user authentication.
+### User-managed OAuth grants
 
-## Security and compliance
+List a signed-in user's authorized apps with `auth.oauth.getUserGrants()`. Calling `auth.oauth.revokeGrant(clientId)` invalidates that client's sessions and refresh tokens for the user and requires reauthorization.
 
-### Automatic revocation of leaked secret keys
-Supabase automatically revokes new-format secret keys detected in public GitHub repositories and notifies the project owner with rotation instructions. This applies to secret keys, not publishable keys.
+### OAuth client access tokens on Auth endpoints
 
-## JavaScript client behavior
+Release-note attribution: `2026-11-supabase-auth-release-notes`.
 
-### Web3 wallet authentication
-`signInWithWeb3()` authenticates Ethereum or Solana users by verifying a wallet-signed SIWE or SIWS message. With an injected browser wallet, pass the chain and an optional statement:
+Auth v2.198.0 limits access tokens issued by the OAuth 2.1 server to OAuth endpoints and read-only user access. `GET /oauth/userinfo` is supported, and `GET /user` (including `auth.getUser()`) is temporarily allowed for compatibility. Switch OAuth clients to `GET /oauth/userinfo` before support for `GET /user` is removed.
+
+`PUT /user`, `/user/identities/*`, `/user/oauth/grants`, `/factors/*`, `/passkeys/*`, `/logout`, `/reauthenticate`, `/admin/*`, and `/invite` return HTTP 403 with `no_authorization` for these tokens. Perform account changes from your backend with a normal user session or service-role credentials where the endpoint supports them.
+
+### OAuth token exchange metering
+
+Release-note attribution: `2026-09-supabase-auth-release-notes`.
+
+Auth v2.197.0 emits login metering events for OAuth server token exchanges. Include those events when reconciling login activity against the meter.
+
+## Identity providers, wallets, and linking
+
+### Custom OAuth and OIDC providers
+
+Create a provider under Auth Providers or through `auth.admin.customProviders.createProvider()` and register the displayed callback URL with the identity provider. Identifiers start with `custom:` and the default limit is three per project. Supply `authorization_url`, `token_url`, and `userinfo_url` for generic OAuth2, or supply `issuer` for OIDC discovery with `openid` automatically included. Server-side PKCE is enabled by default, and `email_optional: true` permits sign-in without an email claim.
+
+```js
+await supabase.auth.signInWithOAuth({ provider: 'custom:my-idp' })
+```
+
+Starting in Auth v2.188.0, support for custom OAuth and OIDC providers is enabled by default.
+
+### Client assertions for custom identity providers
+
+Auth v2.199.0 adds a configurable client authentication method for custom OAuth providers. To use `private_key_jwt` for a custom OIDC provider's token exchange, configure the experimental client-assertion signing keys on Auth. The custom provider admin API gates that method on the experimental configuration.
+
+### Unverified provider email conflicts
+
+Auth v2.199.0 returns HTTP 422 with `email_exists` when an OAuth provider supplies an unverified email address that is already in use.
+
+### X OAuth 2.0 sign-in
+
+Auth supports X as an OAuth 2.0 sign-in provider. [Provider announcement](https://supabase.com/blog/x-twitter-oauth-2-provider)
+
+### Wallet sign-in
+
+Enable `[auth.web3.ethereum]` or `[auth.web3.solana]` in local config with `enabled = true`. Auth accepts signatures created within 10 minutes and checks the signed URI and domain against the redirect allowlist, so register the sign-in page URL with a trailing slash. Most Solana wallets require a `statement`.
+
+```js
+await supabase.auth.signInWithWeb3({ chain: 'solana', statement: 'Sign in to Example' })
+```
+
+### Sign-In with Solana resources header (supabase-js)
+
+Release-note attribution: `2026-11-supabase-supabase-js-release-notes`.
+
+Starting in v2.120.0, generated Sign-In with Solana messages use `Resources:` as the resources section header.
+
+### Native identity linking
+
+A signed-in user can attach a native OAuth identity by passing its ID token as `token` to `linkIdentity()` or using `linkIdentityWithIdToken()` in Dart. Enable manual linking in Auth Providers or set `GOTRUE_SECURITY_MANUAL_LINKING_ENABLED=true` when self-hosting.
+
+```js
+await supabase.auth.linkIdentity({ provider: 'google', token: idToken, access_token: accessToken })
+```
+
+## Passwords, sessions, and passkeys
+
+### Password invalidation during recovery
+
+Auth v2.198.0 clears the existing password when the user verifies a password recovery link or OTP. The old password stops working at verification, so prompt the user to set a new password from the recovery session.
+
+### Password minimum length in Unicode
+
+Auth v2.198.0 measures minimum password length in Unicode code points. Use the same unit in client-side validation for passwords containing multibyte characters.
+
+### Passkey display names and Unicode length
+
+Auth derives a passkey's friendly name from the authenticator's AAGUID.
+
+Auth v2.198.0 measures the length of a passkey's `friendly_name` in Unicode code points.
+
+### Legacy sessions without an assurance level
+
+Auth v2.198.0 invalidates legacy sessions whose `aal` is null. Affected users need to sign in again.
+
+### Auth redirect errors
+
+The client initializes the session from the URL or storage on construction. Call `auth.initialize()` directly to inspect the initialization error after an OAuth, magic-link, or password-recovery redirect.
 
 ```ts
-const { data, error } = await supabase.auth.signInWithWeb3({
-  chain: 'ethereum',
-  statement: 'I accept the Terms of Service at https://example.com/tos',
-})
+const { error } = await supabase.auth.initialize()
 ```
 
-### Explicit Auth initialization
-The Auth client calls `initialize()` automatically, but code that needs to inspect an OAuth, magic-link, or password-recovery redirect error should await it explicitly and inspect its result.
+### Admin user deletion result (supabase-js)
 
-```ts
-const result = await supabase.auth.initialize()
-if (result.error) throw result.error
+v2.119.0 removes the placeholder `User` produced when `auth.admin.deleteUser()` receives an empty response. Check the returned `error` to determine whether deletion succeeded.
+
+### Local session after failed global sign-out (supabase-js)
+
+Starting in v2.119.0, when `auth.signOut({ scope: 'global' })` returns a server logout error, the local session remains active.
+
+### Session refresh across tabs (supabase-js)
+
+Release-note attribution: `2026-09-supabase-supabase-js-release-notes`.
+
+Starting in v2.117.1, a session refresh that loses to another tab returns the stored session.
+
+### Sign in with a discoverable passkey
+
+Auth v2.188.0 supports discoverable passkeys, so users can start sign-in without supplying an email address. The passkey authentication `/options` endpoint is rate-limited.
+
+### Progressive passkey enrollment
+
+Users can add a passkey after signing in. Auth enforces the passkey limit when it verifies the registration.
+
+### Passkey management
+
+Auth adds passkey management endpoints, including admin endpoints to list and delete a user's passkeys. A successful passkey deletion returns HTTP `204 No Content`.
+
+### Passkey API enabled by default (supabase-js)
+
+Starting in v2.117.0, the Auth client enables its passkey API by default and deprecates the experimental opt-in.
+
+### Passkey credential mediation (supabase-js)
+
+Starting in v2.117.0, `signInWithPasskey` forwards `options.mediation` to `navigator.credentials.get()` so callers can select the browser's credential mediation mode.
+
+### One-time token storage and expiry
+
+Auth v2.197.0 adds `expires_at` to `one_time_tokens`, so you can inspect token expiration directly in the database.
+
+Auth v2.198.0 uses `one_time_tokens` as the authoritative store for OTPs. The new path also handles configured test OTPs and Twilio Verify, and the table adds `link_token_hash` for link tokens.
+
+## MFA and tenant SAML
+
+### Phone MFA delivery and expiry
+
+Phone MFA shares the phone login messaging configuration and can also use the Send SMS hook. Call `mfa.challenge()` to send a code by SMS or WhatsApp, then pass the returned challenge ID to `mfa.verify()`. Codes can remain valid for up to five minutes even if a newer code is issued.
+
+### MFA recovery codes and JavaScript support
+
+Auth v2.197.0 adds configurable MFA recovery codes, with endpoints to check recovery-code status and to generate, regenerate, verify, and delete codes. Recovery-code operations have dedicated API errors and audit events.
+
+The Auth client exposes an MFA recovery-code API starting in v2.116.0.
+
+### Factor cleanup after failed registration (supabase-js)
+
+Starting in v2.114.0, the Auth client unenrolls the unverified MFA factor after a failed registration.
+
+### Recovery codes and MFA factor unenrollment
+
+Auth v2.198.0 applies a recovery-code guard when users unenroll MFA factors. The guard ignores factors whose type has verification disabled.
+
+### MFA step-up and OAuth client sessions
+
+From Auth v2.198.0, OAuth client sessions are exempt from the session invalidation that occurs on MFA step-up.
+
+### Tenant-specific SAML SSO
+
+Add one SAML connection per tenant with `supabase sso add --type saml` and use the provider UUID from the `sso/saml` entry in the JWT's `amr` array for tenant RLS. MFA can move that entry away from index zero, and separate SAML accounts can share email addresses.
+
+```bash
+supabase sso add --type saml --project-ref "$PROJECT_REF" \
+  --metadata-url https://example.com/saml/metadata --domains example.com
 ```
 
-## Platform capabilities (`1.26.08`)
+### Dedicated scope for SAML providers
 
-### ChatGPT sign-in beta
-Supabase now supports signing in with a ChatGPT account in beta. A Supabase connection can also be added to ChatGPT on desktop, web, and mobile through the ChatGPT plugins directory.
+Auth v2.198.0 adds the per-provider `dedicated_scope` option for SAML.
+
+### Dedicated SAML scope from the CLI
+
+Release-note attribution: `2026-11-supabase-cli-release-notes`.
+
+Use `supabase sso add --dedicated-scope` in v3.3 or later to create a SAML provider with a separate entity ID, metadata URL, and ACS URL. The flag is create-only.
+
+## Hooks, email delivery, and Auth operations
+
+### Before User Created hook
+
+The hook receives the proposed `user` and request metadata such as `metadata.ip_address` before the row exists in `auth.users`. Allow signup with `{}` or HTTP 204, or reject it with an error response such as `{"error":{"http_code":400,"message":"Only company emails are allowed."}}`.
+
+### Auth hook configuration
+
+A Postgres hook accepts and returns JSONB. Give `supabase_auth_admin` schema usage, function execution, and any table privileges and RLS access the hook needs, and revoke function execution from `public`, `anon`, and `authenticated`.
+
+```toml
+[auth.hook.custom_access_token]
+enabled = true
+uri = "pg-functions://postgres/public/custom_access_token_hook"
+```
+
+An HTTP hook verifies the raw body and `webhook-id`, `webhook-timestamp`, and `webhook-signature` headers using a Standard Webhooks secret configured as `v1,whsec_<base64-secret>`. HTTP retries require status `429` or `503` plus a nonempty `Retry-After` header and share a five-second budget with the first attempt.
+
+### Custom Access Token hook claims
+
+Return `{ claims: { ...event.claims, app_role: 'member' } }` to add a claim while keeping required fields, including `aal`, `session_id`, and `is_anonymous`. The hook also runs for OAuth issuance, when the token claims include `client_id`.
+
+### Send Email hook and secure email changes
+
+With the Email provider enabled, an active Send Email hook takes over from SMTP. For `email_change` with Secure Email Change enabled, send `token` and `token_hash_new` to `user.email`, and `token_new` and `token_hash` to `user.new_email`. With it disabled, send only to the new address using `token_hash` and whichever OTP field is present.
+
+### After User Created hook
+
+From Auth v2.198.0, the After User Created hook runs only when Auth creates an account.
+
+### Auth security notification templates
+
+Auth includes email templates for password, email, and phone changes, identity linking and unlinking, and MFA enrollment and unenrollment.
+
+### Hosted email delivery limits
+
+The built-in SMTP service sends only to project team addresses and rejects other addresses with `Email address not authorized`. Configuring custom SMTP starts with a 30-message-per-hour limit, adjustable in Authentication → Rate Limits.
+
+### Per-IP Auth rate limits
+
+IP-limited operations use a token bucket with capacity for 30 requests and a refill rate set by the endpoint's limit. Update limits through Authentication → Rate Limits or patch fields such as `rate_limit_anonymous_users` and `rate_limit_web3` at `/v1/projects/<project-ref>/config/auth`.
+
+### Auth audit log storage
+
+Hosted projects record Auth audit events both in `auth.audit_log_entries` and in external log storage. Enable **Disable writing auth audit logs to project database** under Authentication → Audit Logs to stop database writes while keeping external logs available in the Dashboard.
+
+### Auth request body limit
+
+Auth v2.188.0 caps request bodies at 1 MB. Keep large payloads, such as user metadata supplied through the admin API, within that limit.
+
+### Database connection pool advisor removal
+
+Auth v2.199.0 removes its database connection pool advisor.

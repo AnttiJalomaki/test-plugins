@@ -10,221 +10,204 @@ metadata:
 
 # TanStack Query Knowledge Patch
 
-Use this skill when implementing, migrating, reviewing, or debugging TanStack Query
-core, React adapter, persistence, streaming, hydration, cancellation, or linting code.
-Check the installed package version and adapter before applying an API shape, because
-several entries replace earlier experimental or deprecated forms.
+Load this skill when updating TanStack Query APIs or checking query, mutation,
+persistence, streaming, hydration, and observer behavior. The references contain
+the complete topic guidance, source attributions, and examples.
 
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [api-migrations-and-types.md](references/api-migrations-and-types.md) | Removed and deprecated APIs, callback contexts, query filters, persister inference, `NoInfer`, and `skipToken` |
-| [runtime-and-observers.md](references/runtime-and-observers.md) | Runtime classification, mount retries, mutation ordering, schedulers, timers, observer enablement, and render-time promises |
-| [streaming-and-hydration.md](references/streaming-and-hydration.md) | Streamed-query contract, reducers, empty streams, reset refetches, SSR hydration, and timestamps |
-| [cache-cancellation-and-tooling.md](references/cache-cancellation-and-tooling.md) | Persister migration, cancellation rollback, abort reasons, observer teardown, ESLint rules, and native Devtools |
+| [API migrations and types](references/api-migrations-and-types.md) | Type migrations, infinite-query options, key matching, persister inference, activity count filters, React and Angular dependencies |
+| [Cache, cancellation, and tooling](references/cache-cancellation-and-tooling.md) | Persister migration, cancellation and replacement fetches, cache removal, mutation callbacks and scheduling, lint rules |
+| [Runtime and observers](references/runtime-and-observers.md) | Server detection, timers, retries, staleness, subscriptions, Suspense, mutation hooks, pagination, placeholder data and selection |
+| [Streaming and hydration](references/streaming-and-hydration.md) | Experimental streams, stream cancellation, hydration and dehydration, experimental render-prefetch promises |
 
-## Breaking Changes and Deprecations First
+## Breaking changes and deprecations
 
-### Stop importing `NoInfer` from query core
+### Streamed-query options
 
-Query core no longer re-exports its custom `NoInfer<T>`. Use TypeScript's global
-utility instead, and require TypeScript 5.4 or newer:
-
-```ts
-type StableKey<T> = NoInfer<T>
-```
-
-Remove imports such as this one:
+In 5.86.0, `experimental_streamedQuery` takes `streamFn` instead of its former
+inner `queryFn` option. Replace `maxChunks` with a custom `reducer` and supply
+an explicit `initialValue`. Use `refetchMode: 'replace'` to keep the cached
+result visible during a refetch and swap it out when the new stream finishes.
 
 ```ts
-// Remove this import.
-import type { NoInfer } from '@tanstack/query-core'
-```
+import { experimental_streamedQuery as streamedQuery } from '@tanstack/query-core'
 
-### Move runtime checks to `environmentManager`
-
-The direct `isServer` export is deprecated as the runtime-checking entry point.
-Call `environmentManager.isServer()` for the effective classification. Keep the
-legacy export only when a custom detector needs to delegate back to the library's
-default value.
-
-```tsx
-import { environmentManager, isServer } from '@tanstack/react-query'
-
-environmentManager.setIsServer(
-  () => typeof window === 'undefined' && !('chrome' in globalThis),
-)
-
-const server = environmentManager.isServer()
-
-// Restore default detection.
-environmentManager.setIsServer(() => isServer)
-```
-
-`setIsServer` installs a global `() => boolean` callback. Treat it as shared runtime
-state, especially in test suites and long-lived processes.
-
-### Update streamed-query options
-
-For the experimental streamed-query helper, use the current contract:
-
-| Earlier form | Current form |
-| --- | --- |
-| `queryFn` | `streamFn` |
-| `maxChunks` | Removed |
-| Custom `reducer` without a seed | Supply `initialValue` |
-
-`refetchMode: 'replace'` starts a replacement stream rather than retaining the
-previous accumulation.
-
-```tsx
-queryFn: experimental_streamedQuery({
+const queryFn = streamedQuery({
   streamFn: async function* () {
     yield 'ready'
   },
   initialValue: [] as string[],
-  reducer: (all, chunk) => [...all, chunk],
+  reducer: (chunks, chunk) => [...chunks, chunk].slice(-10),
   refetchMode: 'replace',
 })
 ```
 
-### Migrate fine-grained persistence
+### Server detection and hydration helper imports
 
-Use the `restoreQueries` API exposed by `experimental_createQueryPersister`, with
-query filters, in place of `persisterRestoreAll`. The older
-`createSyncStoragePersister` API is deprecated. Keep key inference narrow when
-wrapping a persister; the current types infer query-function data from the persister
-without widening the registered query key.
+The direct `isServer` export is deprecated in favor of
+`environmentManager.isServer()`. Pass a `() => boolean` callback to
+`environmentManager.setIsServer` to override detection globally. Restore the
+default with `environmentManager.setIsServer(() => isServer)`.
 
-### Do not prefetch with `skipToken`
+In 5.71.3, the core export `defaultshouldRedactErrors` was renamed to
+`defaultShouldRedactErrors`; update imports that still use the old spelling.
 
-React prefetch-query options reject `skipToken` at the type level. A prefetch must
-have a valid query function; conditionally skip the prefetch operation itself rather
-than passing `skipToken` as that function.
+### Persistence APIs
 
-## Callback Context Quick Reference
+Use the returned `persisterFn` from `experimental_createQueryPersister` for
+the query's `persister` option. In 5.80.5, `restoreQueries` replaces
+`persisterRestoreAll` and accepts filters to restore selected queries.
+`createSyncStoragePersister` is deprecated as of 5.81.4.
 
-`QueryFunctionContext` exposes the active `QueryClient` as `client`. Mutation
-functions and mutation lifecycle callbacks receive a context argument as well.
+### Type contracts
 
-```tsx
+From 5.100.13, remove `NoInfer` imports from `@tanstack/query-core` and use
+the global type available in TypeScript 5.4 and later. In generic code,
+`NoInfer<X[K]>` stays assignable to `X[K]`.
+
+In 5.80.0, `InfiniteQueryObserverOptions` dropped `TQueryData`. Remove that
+argument from explicit annotations so the query key and page parameter occupy
+the correct positions.
+
+From 5.108.1, the types for `queryClient.infiniteQuery`, the deprecated
+infinite-query client methods, and React's `usePrefetchInfiniteQuery` require
+`getNextPageParam` even when `pages` is omitted. Reuse options from
+`useInfiniteQuery` so a stale refetch can compute parameters for all cached pages.
+
+### React prefetch and activity count filters
+
+React's prefetch hooks reject `skipToken` as a `queryFn` from 5.81.5. For
+conditional prefetching, mount the component that calls the hook once its
+inputs are available.
+
+From 5.105.1, omit `fetchStatus` from filters passed to `queryClient.isFetching`
+and React's `useIsFetching`; both count only `fetchStatus: 'fetching'` queries.
+For Angular's `injectIsFetching`, omit `fetchStatus` as of the 5.105.1 core release.
+
+From 5.105.2, omit `status` from filters passed to `queryClient.isMutating`
+and React's `useIsMutating`; both count only `status: 'pending'` mutations.
+For Angular's `injectIsMutating`, omit `status` as of 5.105.2.
+
+## Query and mutation options
+
+### Retry decisions on mount
+
+Since 5.100.0, `retryOnMount` accepts a `(query) => boolean` callback, allowing
+the current error to determine whether to retry on mount. In React, mount
+retries are available when `throwOnError` is a function.
+
+From `@tanstack/react-query` 5.104.4, a query with a falsy error value can
+retry on mount when its `throwOnError` callback returns `false`.
+
+### Mutation context, inference, and invocation
+
+From 5.89.0, mutation functions and lifecycle callbacks receive a final context
+argument with access to the `QueryClient`. In 5.90.2, `onSuccess` takes the
+inferred `onMutate` result type without adding `undefined`.
+
+```ts
+import { useMutation } from '@tanstack/react-query'
+
 useMutation({
-  mutationFn: (variables, context) => save(variables, context),
-  onSuccess: (data, variables, onMutateResult, context) => {},
+  mutationFn: async (id: string) => ({ id }),
+  onMutate: (id) => ({ key: ['todo', id] }),
+  onSuccess: (todo, _id, { key }, { client }) => {
+    client.setQueryData(key, todo)
+  },
 })
 ```
 
-In `onSuccess`, the `onMutateResult` argument is typed as defined. When maintaining
-wrappers, preserve the full callback arity so the context and optimistic result are
-not dropped.
+A mutation's `onMutate` starts synchronously when `MutationCache` has no global
+`onMutate` callback. A synchronous optimistic cache write in that callback
+therefore runs before `mutate` returns.
 
-## Runtime and Lifecycle Quick Reference
+### Typed query filters and persisters
 
-### Dynamic mount retries
+Query filters support typed query keys. From 5.74.3, a filter's `predicate`
+receives a general `Query`; narrow its key before accessing key-specific fields.
+`QueryFilters` accepts tuple prefixes, including readonly prefixes of key unions
+whose members have different lengths.
 
-`retryOnMount` accepts a callback, allowing each new observer mount to decide whether
-an errored query should retry:
+A typed `persister` can supply inference for `TQueryFnData`, including when the
+query function declares a context parameter. As of 5.100.9, the persister's key
+type is wrapped in `NoInfer`, keeping a specific query key from widening to
+the registered `Register.queryKey` type.
 
-```tsx
-const query = useQuery({
-  queryKey: ['answer'],
-  queryFn: async () => 42,
-  retryOnMount: () => true,
-})
-```
+From 5.108.3, partial key matching distinguishes an array from a plain object
+at the same position. Use a shorter prefix such as `['todos']` to match either
+shape in the next position.
 
-The React adapter honors `retryOnMount` even when `throwOnError` is a function. Do
-not assume a functional error policy bypasses the mount-retry decision.
+### Timer and notification overrides
 
-### Mutation start ordering
+From 5.87.0, `timeoutManager.setTimeoutProvider(provider)` replaces the timers
+used by Query. The provider supplies `setTimeout`, `clearTimeout`, `setInterval`,
+and `clearInterval`.
 
-A local mutation `onMutate` runs synchronously when no global
-`mutationCache.config.onMutate` callback is configured. Code that starts local
-optimistic work can rely on that ordering only in the absence of the global hook.
+Query core exports `defaultScheduler` from 5.70.0. Pass it to
+`notifyManager.setScheduler(defaultScheduler)` to restore the scheduler after
+an override.
 
-### Observer enablement
+## Cache, cancellation, and pagination
 
-Read `QueryObserver` result `isEnabled` to inspect whether the observer's current
-options enable its query. This reflects observer option state and avoids reconstructing
-the enablement decision independently.
+Cancellation with rollback reverts state synchronously, incorporates manual
+cache writes made during the fetch, and preserves defined data when the
+rollback state has no data.
 
-### Scheduling and timers
+From 5.105.2, callers already awaiting a query follow the replacement fetch
+when invalidation cancels and replaces an in-flight fetch. This also applies
+when repeated invalidations replace the fetch more than once.
 
-Query core exports `defaultScheduler`. It also exposes `timeoutManager`, through which
-applications can replace the timer implementations TanStack Query uses for
-`setTimeout` and `setInterval`. Configure timer substitution centrally rather than
-patching individual query operations.
+From 5.105.2, `queryClient.refetchQueries` handles cancellation of a paused
+refetch started with `throwOnError: true`, preventing an unhandled
+`CancelledError` when it is canceled later.
 
-## Streaming, Rendering, and Hydration Quick Reference
+A failed refetch makes existing data stale even while it remains cached.
+From 5.105.3, `staleTime: 'static'` makes a query static only once it has data;
+without data, it can fetch after reset, invalidation, or explicit refetch.
 
-When consuming streamed queries:
+From 5.104.4, an infinite query refetch uses `pageParam: null` for the first
+page when cached `pageParams[0]` is `null`, even if `initialPageParam` differs.
+From 5.105.2, after lowering `maxPages`, fetching the next or previous page
+trims cached pages to the new limit.
 
-- Reading `context.signal` is recognized as consuming the abort signal.
-- The reducer is not run twice for a chunk.
-- An empty stream does not resolve to `undefined`.
-- A reset refetch with `initialData` preserves an existing error state.
-- A stream that resolves before hydration records `dataUpdatedAt`.
+## Streaming, hydration, and rendering
 
-With `experimental_prefetchInRender`, promise rejection follows Suspense behavior:
-the promise throws only when no data is available. Observing the result's `promise`
-also implicitly observes `data`.
+Read `context.signal` inside a streamed query's `streamFn` to opt into
+signal-based cancellation. From 5.105.2, canceling a streamed query blocks
+further stream writes to the cache and prevents a delayed stream from starting,
+even when `streamFn` leaves the abort signal unread.
 
-SSR hydration preserves infinite-query behavior. Hydrating an already-resolved
-promise does not briefly expose pending or fetching state, and dehydrating then
-rehydrating a pending query does not cause an unhandled promise rejection.
+A fresh `experimental_streamedQuery` stream that yields no chunks resolves to
+its `initialValue`. Reset-mode refetches preserve the error state when the
+query has `initialData`.
 
-## Error, Staleness, and Cancellation Quick Reference
+From 5.77.1, hydration skips an incoming query promise when that query is
+already fetching in the client cache; the existing fetch continues. Hydrating
+a query whose promise has already resolved avoids a transient pending or
+fetching state. Streamed queries that resolve before hydration retain their
+`dataUpdatedAt`, and server-rendered infinite queries retain pagination behavior.
 
-- Existing query data is always stale while the query is in an error state.
-- Infinite queries propagate `AbortSignal.reason`.
-- A paused initial fetch is cancelled when its last observer unsubscribes.
-- Cancellation rollback includes intervening manual cache writes.
-- Rollback never returns a query to `undefined` data.
-- The rollback revert happens synchronously.
+With `experimental_prefetchInRender`, the query result's `promise` rejects on a
+fetch error only when there is no data. Reading `promise` also tracks `data` changes.
 
-These guarantees matter when optimistic updates, manual cache writes, and cancelled
-requests overlap. Do not implement an extra asynchronous rollback layer around the
-core behavior without checking the resulting ordering.
+With `subscribed: false`, React Query reflects cached fetch state without
+reporting an optimistic fetch on mount. React's `useSuspenseQueries` defers
+`combine` until the queries can render without suspending.
 
-## Type and Filter Quick Reference
+From 5.108.3, `placeholderData: keepPreviousData` retains a memoized `undefined`
+result from `select`, preventing disabled or still-loading queries from cycling
+between `pending` and `success` for that result. A `placeholderData` callback
+or `select` function producing a fresh result every render no longer triggers
+a render loop on its own.
 
-Current `QueryFilters` types support:
+## Lint rules
 
-- partial query keys;
-- `readonly` query keys;
-- query-key unions whose tuples have different lengths.
-
-Persister types infer `TQueryFnData` from the persister while deliberately preventing
-that persister from widening `TQueryKey`. Narrow registered keys and `DataTag`-branded
-wrapper results remain assignable. Preserve these relationships in helper generics
-instead of replacing them with a broad `QueryKey`.
-
-## ESLint and Devtools Quick Reference
-
-The query ESLint plugin includes two additional safeguards:
-
-- `no-void-query-fn` rejects query functions that do not return query data.
-- `mutation-property-order` enforces the expected ordering of mutation options.
-
-The existing `no-rest-destructuring` rule also detects spread operations. Avoid using
-an object spread as a disguised way to subscribe to every result property.
-
-TanStack Query Devtools support Expo and React Native applications. Native projects
-do not need to assume the Devtools are browser-only.
-
-## Review Checklist
-
-Before completing a change:
-
-1. Remove query-core `NoInfer` imports and verify TypeScript 5.4 or newer.
-2. Replace direct runtime classification with `environmentManager.isServer()`.
-3. Check streamed-query option names and seed every custom reducer.
-4. Keep mutation and query callback context parameters intact.
-5. Do not use `skipToken` in React prefetch options.
-6. Verify error-state staleness, cancellation rollback, and observer teardown behavior.
-7. Preserve narrow query-key and persister inference in TypeScript wrappers.
-8. Enable the applicable query ESLint safeguards.
-
-Load the matching reference before changing subtle lifecycle or generic code; the
-reference files contain the complete behavioral constraints behind this checklist.
+- `@tanstack/query/no-rest-destructuring` also detects object spreads such as
+  `{ ...result }` on query results. Read needed fields directly to preserve
+  selective property tracking.
+- Enable `@tanstack/query/mutation-property-order` to keep `onMutate` ahead of
+  callbacks that consume its result, so TypeScript can infer the result type.
+- `@tanstack/query/no-void-query-fn` flags query functions that return no value.

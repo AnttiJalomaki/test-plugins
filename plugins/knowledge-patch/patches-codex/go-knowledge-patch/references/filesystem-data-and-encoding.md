@@ -1,112 +1,105 @@
 # Filesystems, Data, and Encoding
 
-## Confined and symlink-aware filesystems
+## Directory confinement and symbolic links
 
-### Traversal-resistant filesystem roots (`1.24-guide`)
+### Path resolution and platform guarantees of `os.Root`
 
-`os.OpenRoot` opens a directory as an `*os.Root`. Its operations resolve
-relative names while rejecting `..` or symlink traversal that would escape the
-root. Contained `..` components and symlinks remain valid, making this stronger
-than lexical sanitization and immune to the check/use race of pre-validating a
-path.
+(1.24-guide)
 
-```go
-root, err := os.OpenRoot(baseDirectory)
-if err != nil {
-	return err
-}
-defer root.Close()
+`os.Root` allows `..` and symbolic links when resolution stays within the opened directory. For `root.Open("a/../b")`, Unix follows a symlink in `a` before resolving `..`, while Windows opens `b` even when `a` is missing.
 
-file, err := root.Open(untrustedFilename)
-```
+On Unix, `Root` follows its directory across renames and allows traversal across mount points, including bind mounts. On Windows, the open root prevents renaming or deleting its directory and rejects reserved device names such as `NUL` and `COM1`.
 
-The initial API provides `Create`, `Lstat`, `Mkdir`, `Open`, `OpenFile`,
-`OpenRoot`, `Remove`, and `Stat`, but not rename or symlink creation.
-`os.OpenInRoot(baseDirectory, untrustedFilename)` is the safe one-shot form.
+On WASI, traversal protection depends on the host's sandboxing. With `GOOS=js`, the root follows a directory name, so renaming the directory can invalidate it and concurrent symlink changes can race with validation. On Plan 9, the root also uses a directory name and checks paths lexically.
 
-### Platform limits of `os.Root` (`1.24-guide`)
+### More operations within an `os.Root`
 
-On Unix, a root follows its directory through rename or deletion and blocks
-symlink escape, but does not stop traversal through mount points. Windows roots
-reject reserved device names and retain a handle that prevents renaming or
-deleting the root. `GOOS=js` uses name checks vulnerable to symlink TOCTOU
-races; WASI protection depends on its implementation, and Plan 9 is lexical
-because it has no symlinks.
+(1.25.0)
 
-### Symlink-aware filesystem operations (`1.25.0`)
+`os.Root` now supports `MkdirAll`, `RemoveAll`, `ReadFile`, `WriteFile`, `Rename`, `Link`, `Symlink`, `Readlink`, `Chmod`, `Chown`, `Lchown`, and `Chtimes`.
 
-`io/fs.ReadLinkFS` standardizes reading links. `os.DirFS`, `os.Root.FS`, and
-`fstest.MapFS` implement it. `tar.Writer.AddFS` and `os.CopyFS` preserve links
-from supporting filesystems. `fstest.TestFS` validates the interface and no
-longer follows links during its walk.
+### Symlinks in abstract filesystems
 
-## File metadata, handles, and filesystem tests
+(1.25.0)
 
-### Overriding tar owner names (`1.23.0`)
+`os.DirFS`, `(*os.Root).FS`, and `fstest.MapFS` implement `io/fs.ReadLinkFS`, which lets `tar.Writer.AddFS` and `os.CopyFS` preserve symlinks. `fstest.TestFS` tests the interface when present and skips symlink traversal.
 
-When input to `archive/tar.FileInfoHeader` implements `FileInfoNames`, its
-methods supply `Uname` and `Gname` instead of platform-dependent owner lookup.
+### Inspectable filesystem-test errors
 
-### Windows reparse-point behavior (`1.23.0`)
+(1.23.0)
 
-On Windows, `Stat` marks AF_UNIX reparse points as `ModeSocket`; mount points
-are no longer `ModeSymlink`, and other non-symlink reparse points are
-`ModeIrregular`. `EvalSymlinks` no longer follows mount points. It and
-`Readlink` stop normalizing volumes to drive letters. The compatibility
-settings `winsymlink` and `winreadlinkvolume` both default to 1 for 1.23.
+`fstest.TestFS` returns failures with an `Unwrap() []error` method, so callers can use `errors.Is` and `errors.As` to examine individual causes.
 
-### Structured `fstest` errors (`1.23.0`)
+### Custom owner names in tar headers
 
-`testing/fstest.TestFS` returns an error with `Unwrap() []error`, allowing
-individual failures to be found with `errors.Is` and `errors.As`.
+(1.23.0)
 
-### Windows asynchronous file handles (`1.25.0`)
+Pass a file info value implementing `tar.FileInfoNames` to `tar.FileInfoHeader` to supply the header's `Uname` and `Gname` in place of system lookups.
 
-`os.NewFile` integrates overlapped handles with the runtime completion port.
-Reads and writes no longer block an OS thread, and deadlines work unless the
-handle already belongs to another completion port.
+## File handles, process handles, and users
 
-### Native process and Windows file controls (`1.26.0`)
+### Windows reparse-point handling
 
-`os.Process.WithHandle` provides controlled access to a pidfd on Linux 5.4+ or
-a Handle on Windows. On Windows, `os.OpenFile` accepts combinations of native
-flags such as `FILE_FLAG_OVERLAPPED` and `FILE_FLAG_SEQUENTIAL_SCAN`.
+(1.23.0)
 
-## JSON, hashes, images, compression, and identifiers
+On Windows, `os.Stat` now marks Unix sockets with `ModeSocket`. Under the default `winsymlink=1`, mount points lose `ModeSymlink` and `filepath.EvalSymlinks` skips them, while reparse points outside the symlink, Unix socket, and dedup-file cases report `ModeIrregular` (set `GODEBUG=winsymlink=0` to restore the previous reparse-point behavior).
 
-### Experimental JSON v2 (`1.25.0`)
+### Windows volume paths
 
-Building with `GOEXPERIMENT=jsonv2` exposes `encoding/json/v2` and
-`encoding/json/jsontext`, and switches `encoding/json` to the new backend while
-preserving marshal and unmarshal behavior apart from possible error-text
-changes.
+(1.23.0)
 
-### Cloneable and extendable hashes (`1.25.0`)
+`os.Readlink` and `filepath.EvalSymlinks` can now return volume paths without translating them to drive letters. Set `GODEBUG=winreadlinkvolume=0` to restore drive-letter normalization.
 
-`hash.XOF` represents arbitrary-length-output hashes such as SHAKE, while
-`hash.Cloner` copies hash state. Every standard-library `hash.Hash`
-implementation is cloneable, including SHA-3 and `maphash.Hash` through their
-new clone methods.
+### Windows asynchronous I/O and open flags
 
-### JPEG output changes (`1.26.0`)
+(1.25.0)
 
-The replacement JPEG encoder and decoder are more accurate but can produce
-different bytes. Update golden tests and caches that compare encoded bytes.
+Pass a handle opened with `syscall.FILE_FLAG_OVERLAPPED` to `os.NewFile` to use asynchronous I/O and file deadlines, including for named pipes. A handle already associated with a completion port falls back to synchronous I/O with ineffective deadlines.
 
-### JSON v2 becomes the standard backend (`1.27.0`)
+(1.26.0)
 
-`encoding/json/v2` and `encoding/json/jsontext` are available. V2 rejects
-invalid UTF-8 strings and duplicate object names by default. The existing
-`encoding/json` API uses the v2 backend while preserving marshal and unmarshal
-behavior apart from possible error-text changes.
-`GOEXPERIMENT=nojsonv2` temporarily restores the old implementation.
+On Windows, combine `os.OpenFile` flags with platform flags such as `syscall.FILE_FLAG_OVERLAPPED` or `FILE_FLAG_SEQUENTIAL_SCAN`.
 
-### Standard UUID support (`1.27.0`)
+### Native process handles
 
-The `uuid` package generates and parses UUIDs.
+(1.26.0)
 
-### Changed DEFLATE-family output (`1.27.0`)
+`(*os.Process).WithHandle` exposes the underlying process handle to a callback on Windows and provides a pidfd on Linux 5.4 or later.
 
-The new compression implementation can produce bytes different from 1.26 for
-DEFLATE and packages built on it. Golden tests, caches, and protocols should
-compare decoded content or otherwise tolerate the change.
+### Windows user lookups
+
+(1.24.0)
+
+On Windows, `os/user.Current` works on Nano Server and returns the process owner when the calling thread impersonates another user. `Current`, `Lookup`, and `LookupId` support the built-in `SYSTEM`, `LOCAL SERVICE`, and `NETWORK SERVICE` accounts under `NT AUTHORITY`.
+
+## JSON serialization
+
+### JSON implementation and API migration
+
+`encoding/json/v2` and `encoding/json/jsontext` are available without an experiment flag (1.27). Use the former for configurable marshaling and unmarshaling with stricter defaults, and the latter for low-level streaming. The existing `encoding/json` package now uses the v2 implementation with v1-compatible behavior (1.27).
+
+Build with `GOEXPERIMENT=nojsonv2` to restore the original `encoding/json` implementation if the new backend causes compatibility problems. The fallback is temporary (1.27.0).
+
+In Go 1.25.0, run `GOEXPERIMENT=jsonv2 go test ./...` to exercise existing `encoding/json` code with the new implementation, which can return different error text. That build flag exposes `encoding/json/v2` for the revised marshaling API and `encoding/json/jsontext` for syntax-level processing (1.25.0).
+
+## Image and compression compatibility
+
+### JPEG output compatibility
+
+(1.26.0)
+
+The new `image/jpeg` encoder and decoder may produce different encoded bytes or decoded pixel values, so byte-for-byte test fixtures can need updates.
+
+### DEFLATE output compatibility
+
+(1.27.0)
+
+The DEFLATE encoder can produce different bytes for the same input, including through formats such as gzip and ZIP. Tests that compare exact compressed bytes may need updated fixtures.
+
+## SQL argument errors
+
+### Wrapped SQL argument errors
+
+(1.23.0)
+
+`database/sql` wraps errors from `driver.Valuer.Value` during argument conversion. Use `errors.Is` or `errors.As` to inspect the cause, which surfaces at `Scan` when using `QueryRow`.

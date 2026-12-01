@@ -1,77 +1,83 @@
 # Systems, Control, and Data
 
-## Pose, sensors, and entity data
+## Vehicle and joint control
 
-### Publish non-top-level poses
+### Drive-to-pose system (9.2.0)
 
-The pose publisher is not limited to top-level model poses (9.1.0). Subscribers
-must be prepared for poses from deeper entity scopes.
+Use the `DriveToPoseController` system plugin to drive a model to a target pose. [Pull request #2679](https://github.com/gazebosim/gz-sim/pull/2679)
 
-It also suppresses empty poses (10.1.0), so absence of an empty entry is normal
-and should not be treated as a dropped message.
+### Mecanum drive (10.0.0)
 
-### Access sensors through Link
+The `MecanumDrive` system controls mecanum-wheel vehicles and provides odometry and transform output. [Pull request #2297](https://github.com/gazebosim/gz-sim/pull/2297)
 
-The public C++ `Link` API has sensor accessor methods for sensors associated
-with a link (9.1.0). Prefer these accessors over reconstructing link-to-sensor
-relationships externally.
+### Wheel slip maps
 
-### Read configurable particle-emitter topics
+(10.0.0) Use the `LookupWheelSlip` system to configure wheel slip from a slip map. The system resolves the map file through `common::findFile`. [Pull request #3003](https://github.com/gazebosim/gz-sim/pull/3003) · [Pull request #3087](https://github.com/gazebosim/gz-sim/pull/3087)
 
-`ParticleEmitter` accepts its topic from SDF (10.1.0). Read or set the topic in
-configuration rather than assuming a fixed topic.
+(jetty-highlights) `LookupWheelSlip` accepts an 8-bit RGB lookup image. Assign friction values to the colors used for different surface patches. [Pull request #3003](https://github.com/gazebosim/gz-sim/pull/3003)
 
-### Assign entity semantics
+### Optional braking in force mode (9.3.0)
 
-The `EntitySemantics` system assigns categories and tags to entities (10.0.0).
-Use it for machine-readable entity classification instead of encoding all
-semantics in names.
+The `JointController` system can disable active braking in force mode, allowing the joint to coast. [Pull request #2971](https://github.com/gazebosim/gz-sim/pull/2971)
 
-## Controllers and drive systems
+### Nested joints in JointController (10.0.0)
 
-### Configure force-mode braking
+A `JointController` can target a joint inside a nested model. [Pull request #2979](https://github.com/gazebosim/gz-sim/pull/2979)
 
-`JointController` can disable braking in force mode (9.3.0). Set the option
-when force-controlled joints must coast instead of applying braking
-unconditionally.
+### Runtime joint position PID tuning (9.3.0)
 
-### Change position PID parameters dynamically
+The `JointPositionController` system supports changing its PID parameters while the simulation is running. [Pull request #2944](https://github.com/gazebosim/gz-sim/pull/2944)
 
-`JointPositionController` supports dynamic PID parameters (9.3.0). Update its
-PID configuration at runtime rather than treating gains as immutable startup
-state.
+### Joint State Publisher update rate (10.5.0)
 
-### Control nested joints
+The `JointStatePublisher` system exposes an update-rate parameter for controlling how often it publishes joint states. [Pull request #3498](https://github.com/gazebosim/gz-sim/pull/3498)
 
-`JointController` supports nested joints (10.0.0). Resolve and command nested
-joint entities through the controller instead of limiting control to
-top-level joints.
+## Sensors and pose publication
 
-### Drive to a target pose
+### Link sensor accessors (9.1.0)
 
-The `DriveToPoseController` system plugin is available (9.2.0). Use it when a
-system should drive an entity toward a requested pose.
+The C++ `gz::sim::Link` API in `Link.hh` provides accessors for the sensors attached to a link. [Pull request #2693](https://github.com/gazebosim/gz-sim/pull/2693)
 
-### Use Mecanum drive outputs
+### Logical camera nested-model detection (9.2.0)
 
-The `MecanumDrive` plugin provides odometry and TF output (10.0.0). Integrations
-can consume those outputs directly rather than recreating them from wheel
-commands.
+The `LogicalCamera` plugin detects models nested inside other models. [Pull request #2788](https://github.com/gazebosim/gz-sim/pull/2788)
 
-## Power, wind, and publication rates
+### IMU response to gravity changes (10.1.0)
 
-### Select the battery-current convention
+IMU measurements reflect changes to world gravity made during a simulation. [Pull request #3254](https://github.com/gazebosim/gz-sim/pull/3254)
 
-The battery plugin exposes a parameter that adjusts current sign (9.1.0).
-Configure the convention required by the integration instead of negating
-measurements downstream.
+### PosePublisher skips empty updates (10.1.0)
 
-### Publish wind to Gazebo and ROS
+`PosePublisher` suppresses messages when it has no poses to publish. Subscribers should expect no message for an empty update. [Pull request #3262](https://github.com/gazebosim/gz-sim/pull/3262)
 
-Wind information can be published to both Gazebo and ROS topics (9.2.0). Use
-the appropriate topic for native or ROS-connected consumers.
+## Maps and entity semantics
 
-### Set Joint State Publisher frequency
+### Occupancy-grid export and scan topics
 
-The Joint State Publisher has an update-rate parameter (10.5.0). Configure it
-to control publication frequency instead of rate-limiting the output later.
+(10.0.0) Use the occupancy-grid system to export a map of occupied space from a simulated world. [Pull request #2958](https://github.com/gazebosim/gz-sim/pull/2958)
+
+(jetty-highlights) In a world configured with the occupancy-grid system, subscribe to `/scan_image` for the map image and publish a Boolean to `/start_exploration` to start the scan. [Pull request #2958](https://github.com/gazebosim/gz-sim/pull/2958)
+
+```sh
+gz topic -t /start_exploration -m gz.msgs.Boolean -p 'data: true'
+```
+
+### Entity categories and tags (10.0.0)
+
+Use the `EntitySemantics` system to assign categories and tags to simulation entities. [Pull request #3005](https://github.com/gazebosim/gz-sim/pull/3005)
+
+## Battery and particle emitter controls
+
+### Battery current sign (9.1.0)
+
+The battery plugin exposes a parameter for adjusting the sign of its current to match the simulation's sign convention. [Pull request #2696](https://github.com/gazebosim/gz-sim/pull/2696)
+
+### Particle emitter control topic (10.1.0)
+
+Set `<topic>` on a link’s `<particle_emitter>` to specify the topic used to control the emitter. [Pull request #3259](https://github.com/gazebosim/gz-sim/pull/3259)
+
+```xml
+<particle_emitter name="smoke" type="point">
+  <topic>/smoke/emitter</topic>
+</particle_emitter>
+```

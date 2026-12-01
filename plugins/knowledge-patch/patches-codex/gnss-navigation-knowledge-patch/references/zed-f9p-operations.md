@@ -1,209 +1,220 @@
 # ZED-F9P Operations
 
-## Variants, signals, and base configuration
+## Receiver variants and configuration
 
-### Receiver variants and default signal sets
+### Receiver variants and signal combinations
 
-The `-01B/-02B/-04B/-05B` default is GPS L1 C/A/L2C, GLONASS L1OF/L2OF, Galileo E1B/C/E5b, BeiDou B1I/B2I, and QZSS L1 C/A/L2C, with SBAS L1 C/A available from HPG 1.13. The `-15B` is the L1/L5 variant: its documented default uses GPS L1 C/A, GLONASS L1OF, Galileo E1B/C/E5a, BeiDou B1I/B2a, QZSS L1 C/A/L5, and SBAS L1 C/A; its capability list includes GPS L5 even though the default list does not enable it.
+The `-01B`, `-02B`, `-04B`, and `-05B` use GPS and QZSS L1/L2, GLONASS L1OF/L2OF, Galileo E1/E5b, and BeiDou B1I/B2I by default. The `-15B` defaults to GPS L1 C/A, GLONASS L1OF, Galileo E1/E5a, BeiDou B1I/B2a, and QZSS L1/L5. Integration manual, §3.1.2
 
-Signal configuration requires both the constellation key and a valid band combination. Unsupported half-enabled dual-band combinations are rejected with `UBX-ACK-NAK` and `inv sig cfg`; documented exceptions allow BeiDou B1 without B2 and GPS L1 without L5, while QZSS requires GPS and SBAS requires GPS, Galileo, or both.
+Enable both the constellation and its signal keys under `CFG-SIGNAL-*`, pairing the two bands except for the permitted GPS L1-only and BeiDou B1-only combinations. An unsupported combination returns `UBX-ACK-NAK` and can emit `inv sig cfg`. QZSS requires GPS, and SBAS requires GPS or Galileo. On an E5b variant, enable Galileo with `CFG-SIGNAL-GAL_ENA=1`, `CFG-SIGNAL-GAL_E1_ENA=1`, and `CFG-SIGNAL-GAL_E5B_ENA=1` together. Integration manual, §3.1.4.3
 
-### Firmware rate and raw-output trade-offs
+### Generation 9 configuration and acknowledgments
 
-The documented simpleRTK2B firmware paths are not equivalent: HPG 1.13 supports navigation rates through 10 Hz, while HPG 1.51 is limited to 8 Hz but supports PointPerfect/SPARTN-era functionality. High-rate profiles disable BeiDou and UART GSV output to control processing and buffer load; the HPG 1.51 PPK profile uses 115200 baud and emits `UBX-RXM-RAWX` plus `UBX-RXM-SFRBX` on UART1, UART2, and USB, while the supplied HPG 1.13 path does not export that PPK raw stream.
+Use `UBX-CFG-VALSET`, `VALGET`, and `VALDEL` for the key-value configuration database. Target RAM for changes until the next reset or power-down, BBR for retention while backup power is present, and flash for persistent settings. Wait for the configuration response before sending the next write. Sending commands back to back can pause input processing and produce `wait for cfg ACK`. Integration manual, §3.1
 
-For F9 receivers, use classic u-center rather than u-center2 and select the Generation 9 configuration format. A configuration file that changes the active UART baud rate can interrupt its own transfer, so reconnect at the new rate and resume the load.
+### UART defaults and firmware limits
 
-## Ports, protocols, and configuration
+Both UARTs default to 38400 baud, 8N1. UART1 and USB emit NMEA by default. UART2 defaults to RTCM input, adds SPARTN input from HPG 1.30, and has no periodic output enabled. HPG 1.30 adds configurable UBX input and output on UART2, with UBX input enabled by default from HPG 1.32. Keep UART1 or another full host interface available for startup output, firmware loading, safeboot, and backup functions. Integration manual, §3.1.3
 
-### Default ports are not interchangeable
+### Per-port message cadence
 
-UART1 starts at 38400 8N1 with GGA, GLL, GSA, GSV, RMC, VTG, and TXT output; UBX and RTCM protocols are enabled but have no periodic output messages. USB, I2C, and SPI initially expose the same message/protocol set, whereas UART2 starts as a correction port with RTCM enabled, NMEA disabled, and SPARTN input available from HPG 1.30.
+Set a `CFG-MSGOUT-*` key for the specific port and enable the matching output protocol. For example, `CFG-UART1OUTPROT-UBX=1` and `CFG-MSGOUT-UBX_NAV_PVT_UART1=2` emit PVT every second navigation epoch. Nonperiodic `UBX-INF-*` and NMEA TXT output use `CFG-INFMSG-*` instead. Integration manual, §3.1.4.2
 
-UART2 gains configurable UBX input/output in HPG 1.30 and UBX input is enabled by default in HPG 1.32, but it cannot be the sole host interface: firmware update, safeboot, backup-mode functions, and the startup screen are unavailable there.
+### High-precision NMEA output
 
-### Configuration acknowledgments and message-rate gating
+Set `CFG-NMEA-HIGHPREC=1` for seven fractional digits in latitude and longitude and three in altitude. The extension requires compatibility mode and the 82-character output limit to be disabled. Integration manual, §3.1.4.5
 
-Wait for each `UBX-ACK-ACK` or `UBX-ACK-NAK` before sending another configuration operation; otherwise input processing can pause and emit `wait for cfg ACK`. `CFG-MSGOUT-*` values are per-interface event divisors—`1` means every related epoch, `2` every second epoch—and a message is still suppressed unless its protocol is enabled on that interface.
+## RTK bases, streams, and heading
 
-### High-precision NMEA is opt-in
+### Configuring survey-in with receiver keys
 
-Default NMEA precision cannot represent a high-precision fix. `CFG-NMEA-HIGHPREC` adds seven fractional latitude/longitude digits and three altitude digits, but the mode deliberately violates standard NMEA and cannot coexist with compatibility mode or the 82-character output limit.
+Use the following `UBX-CFG-VALSET` example for a temporary base and monitor progress with `UBX-NAV-SVIN`. To establish corrected base coordinates, apply corrections in rover mode first, then enter the result as a fixed base position. Integration manual, §3.1.5.5 and Appendix C.1
 
-## RTCM rover and base operation
+```text
+CFG-TMODE-MODE           = SURVEY_IN
+CFG-TMODE-SVIN_MIN_DUR   = 60       # seconds
+CFG-TMODE-SVIN_ACC_LIMIT = 50000    # 5 m in 0.1 mm units
+```
 
-### RTCM 3.4 input envelope
+### Fixed base coordinate precision
 
-The receiver implements RTCM 10403.4/version 3.4. Rover input includes legacy GPS 1001–1004 and GLONASS 1009–1012 observations, reference/descriptor messages 1005, 1006, 1007, and 1033, MSM4/MSM5/MSM7 for GPS, GLONASS, Galileo, and BeiDou, message 1230, and proprietary 4072.0; base output offers MSM4 or MSM7 but not MSM5.
+With `CFG-TMODE-MODE=FIXED` and `CFG-TMODE-POS_TYPE=ECEF`, use `CFG-TMODE-ECEF_X`, `_Y`, and `_Z` for centimetres and the matching `_HP` keys for the finer position component. `CFG-TMODE-FIXED_POS_ACC` contributes to the reported accuracy estimate, so set the coordinates themselves from the measured antenna reference point. Integration manual, §3.1.5.5.2
 
-HPG L1L5 1.40 does not accept the legacy GPS/GLONASS observation messages or 4072.0. Message 4072.1 is only valid with HPG 1.12 and belongs to that firmware's moving-base flow.
+### RTCM input compatibility
 
-### Rover correction acceptance and timeout
+The receiver accepts RTCM 3 MSM4, MSM5, and MSM7 for GPS, GLONASS, Galileo, and BeiDou, and its base can emit MSM4 or MSM7. HPG L1L5 1.40 omits the legacy GPS and GLONASS observations `1001–1004` and `1009–1012` and the moving-base messages. Check incoming message types with `UBX-RXM-RTCM`. Integration manual, §3.1.5 and Appendix C.2
 
-Ambiguity fixing needs both a matching observation message (MSM4 or MSM7) and reference position 1005 or 1006. Their station IDs must agree, and GLONASS fixing additionally needs 1230 or 1033; otherwise GLONASS ambiguities remain float even when fixed mode is requested.
+### RTCM stream consistency
 
-Corrections older than 60 seconds are rejected by default, after which the solution falls back to 3D or 3D/DGNSS; change this with `CFG-NAVSPG-CONSTR_DGNSSTO`. `CFG-RTCM-DF003_IN` can select a station ID and `CFG-RTCM-DF003_IN_FILTER=RELAXED` is the recommended filtering mode.
+Match the reference-station ID in `1005` or `1006` to the MSM observation messages. Supply `1230` or `1033` for GLONASS ambiguity fixing, otherwise GLONASS ambiguities remain float. Broadcast all observations at the same rate and use one MSM type across constellations. Apply identical RTCM output settings on every enabled port to preserve correct multiple-message bits. The reference-position message can have a separate, slower cadence. Integration manual, §3.1.5
 
-### Conservative fixing and RTK status fields
+### Forwarding RTCM from an I²C base
 
-HPG 1.50 adds conservative ambiguity resolution with `CFG-NAVHPG-DGNSSMODE=RTK_CAR`, trading longer time-to-first-fix or more float epochs for a much stricter fix decision. Ordinary fixed mode attempts fixes whenever possible, while float mode never attempts integer fixing.
+With the GNSS Arduino library in the GPS-RTK2 guide, enable the correction messages on `COM_PORT_I2C`. The library separates RTCM from mixed NMEA output and delivers each RTCM byte through `SFE_UBLOX_GNSS::processRTCM(uint8_t incoming)`, where the sketch can forward it to its correction transport. Headless base and RTCM callback
 
-In RTK output, GGA quality is `4` for fixed and `5` for float; GLL/VTG use mode `D` for either, while RMC/GNS use `R` for fixed and `F` for float. `UBX-NAV-PVT.carrSoln` and the corresponding status/relative-position fields use `2` for fixed and `1` for float.
+### RTCM reference-station filtering
 
-### RTCM base streams must be internally consistent
+From HPG 1.13, set `CFG-RTCM-DF003_IN` to the desired station ID with `CFG-RTCM-DF003_IN_FILTER=RELAXED` for the recommended filter policy. Set `CFG-RTCM-DF003_OUT` on a base to stamp its station ID in messages carrying DF003. Integration manual, §3.1.5
 
-All observation messages must run at one rate, use only one observation type per constellation, and use the same MSM family across constellations. Every output port must also carry the same RTCM configuration or the MSM multiple-message bit can be wrong; 1005/1006 may run more slowly, but the rover cannot solve until one arrives.
+### RTK ambiguity policy and status
 
-## Moving-base operation
+HPG 1.50 adds `CFG-NAVHPG-DGNSSMODE=RTK_CAR` for conservative fixing, which can increase time to fix or leave more solutions float. RMC and GNS distinguish float and fixed with mode `F` and `R`, while GLL and VTG report `D` for both. On `RTK_STAT`, blinking means a valid correction stream is in use with no fixed solution, steady low means fixed, and high means no carrier solution. Integration manual, §3.1.5.4 and §3.9.8
 
-### Moving-base message contract
+### Moving-base RTCM and relative heading
 
-Moving-base operation is unavailable on HPG L1L5 1.40. On supported firmware, the base must send 4072.0 at every observation epoch plus same-rate MSM4 or MSM7 observations, and the base and rover must share navigation and measurement rates; HPG 1.12 instead requires MSM7 and 4072.1, while HPG 1.13 and later support MSM4 and should omit obsolete 4072.1.
+Send `4072.0` with every observation epoch and match the measurement and navigation rates on both receivers. HPG 1.12 requires MSM7 and `4072.1` as well. From HPG 1.13, use MSM4 or MSM7 and omit `4072.1`. A moving base can take external RTCM corrections for its absolute position while generating the moving-base stream. Integration manual, §3.1.5.6
 
-A moving base can simultaneously consume ordinary RTCM to obtain an absolute fixed solution and generate the relative correction stream. The rover reports the vector, length, heading, accuracies, and validity through `UBX-NAV-RELPOSNED`.
+Aim for link latency below the navigation period minus 50 ms. The rover can reduce the effective rate to 1 Hz to wait for matching observations and marks the relative position invalid if those observations miss the deadline. Gate the heading on `UBX-NAV-RELPOSNED.relPosValid` and `relPosHeadingValid`. On HPG 1.12 the matching limit is 700 ms and the rover can report up to 3 seconds of extrapolated data with `refPosMiss` or `refObsMiss`. Integration manual, §3.1.5.6
 
-### Moving-base latency changes the effective update rate
+### ZED-F9P long-baseline warning
 
-Keep link latency below `configured update period - 50 ms`. If time-matched base observations arrive too late, the rover progressively lowers its navigation rate to 1 Hz and then invalidates the relative solution if even 1 Hz cannot be sustained.
+Beyond roughly 10 km from the correction station, the rover can report `WARNING: DGNSS baseline big: 10km` and still maintain an RTK fix with degraded accuracy. RTK reference station distance
 
-## SPARTN, CLAS, and correction selection
+## SPARTN, CLAS, and correction expiry
 
-### Receiver-specific SPARTN subset
+### SPARTN messages required for fixing
 
-PPP-RTK/SPARTN starts with HPG 1.30, but this receiver consumes the SPARTN 2.0.1 subset rather than every feature of newer specifications: GPS/GLONASS/Galileo OCB and HPAC, BeiDou OCB/HPAC from HPG L1L5 1.40 onward, and geographic-area definitions. Group and embedded authentication messages are not applied, and an HPAC message must include a troposphere model for the receiver to reach RTK fixed.
+From HPG 1.30 the receiver implements a subset of SPARTN 2.0.1. It consumes GPS, GLONASS, and Galileo OCB (`SM 0-0/1/2`), HPAC (`SM 1-0/1/2`), and area definitions (`SM 2-0`). BeiDou `SM 0-3` and `SM 1-3` are listed from HPG L1L5 1.40. HPAC must carry a tropospheric model to reach RTK fixed. Group and embedded authentication are unsupported. Integration manual, §3.1.6.1
 
-### SPARTN source selection is host-controlled
+### SPARTN source selection
 
-Internet corrections arrive as native SPARTN messages, while an L-band receiver supplies `UBX-RXM-PMP`; choose exactly one with `CFG-SPARTN-USE_SOURCE=IP|LBAND`. There is no automatic failover: the host must inspect `UBX-RXM-COR`/`UBX-MON-COMMS` and switch sources, and both UBX and SPARTN input protocols should be enabled on a port carrying L-band `UBX-RXM-PMP` data.
+The host selects one source with `CFG-SPARTN-USE_SOURCE`. Use `IP` for raw SPARTN frames, including frames unpacked by the host, or `LBAND` for intact `UBX-RXM-PMP` messages. For the latter, enable both UBX and SPARTN input on the receiving port. Use `UBX-RXM-COR` to check the source, subtype, and whether the receiver used the correction. Integration manual, §3.1.6.2
 
-### Encrypted SPARTN keys are a rolling pair
+### SPARTN dynamic keys
 
-On each power cycle or first encrypted use, poll `UBX-RXM-SPARTNKEY` and load the current and next dynamic keys with that same message when absent or nearing expiry. The receiver automatically promotes the next key when the current one expires, but only decrypts the source selected by `CFG-SPARTN-USE_SOURCE`; without a next key, decryption stops at rollover.
+Poll `UBX-RXM-SPARTNKEY` at startup and load the current key followed by the next key using the same message. The receiver promotes the next key on expiry of the current one. Replenish the pair before the last key expires and check encryption and decryption status for the selected stream in `UBX-RXM-COR`. Integration manual, §3.1.6.3
 
-### CLAS ingestion and correction-type switching
+### CLAS corrections
 
-QZSS CLAS is accepted as `UBX-RXM-QZSSL6` forwarded directly from a compatible L6 receiver, with no host parsing required. Before changing an active rover between RTCM, SPARTN, and CLAS, reset the ZED-F9P so state from the old correction type is not carried into the new solution.
+Pass `UBX-RXM-QZSSL6` from the external L6 receiver through unchanged. Check application of the corrections per signal using `UBX-NAV-SIG.corrSource` and check message use in `UBX-RXM-COR`. The manual recommends a receiver reset when changing correction type among CLAS, SPARTN, and RTCM. Integration manual, §3.1.6.4–5
 
-## Navigation solutions, fallback, and validity
+### Correction expiry and output reference frame
 
-### Parallel standalone navigation output
+RTCM older than `CFG-NAVSPG-CONSTR_DGNSSTO` is discarded, with a default of 60 seconds. If SBAS is enabled and available, it can take over after this interval. Corrected positions use the provider's reference frame, so track correction mode when comparing coordinates across fallback to standalone or SBAS. Integration manual, §3.1.5.4, §3.3, and Appendix B
 
-HPG 1.30 adds a secondary standalone-GNSS solution alongside the full primary solution. Enable `CFG-NAV2-OUT_ENABLED` and at least one `CFG-MSGOUT-UBX_NAV2_*` rate; primary `UBX-NAV-*` messages and `UBX-NAV-EOE` are emitted first for an epoch, followed by payload-compatible `UBX-NAV2-*` messages and `UBX-NAV2-EOE` for that same epoch.
+## Navigation solutions and integrity
 
-The two solutions run at the same navigation rate, but NAV2 adds computation and interface load and can reduce the maximum achievable update rate. Its independent `CFG-NAV2-*` controls allow, for example, a standalone solution with different SBAS-integrity policy for comparison against the RTK solution.
+### Independent standalone navigation output
 
-### Correction fallback and SBAS integrity restriction
+Enable the secondary solution and its port-specific messages separately. Both solutions use the same navigation epochs, with the primary `UBX-NAV-*` series ending at `UBX-NAV-EOE` before the `UBX-NAV2-*` series ending at `UBX-NAV2-EOE`. Counterpart messages have identical payload layouts. Use `CFG-NAV2-SBAS_USE_INTEGRITY` to set the secondary policy independently. Integration manual, §3.2
 
-SBAS is subordinate to an active correction stream; after correction loss it is considered only after `CFG-NAVSPG-CONSTR_DGNSSTO`, 60 seconds by default. The receiver may track/range with several SBAS satellites but chooses one primary correction source, so configure a regional PRN mask to prevent a distant system from winning selection.
+```text
+CFG-NAV2-OUT_ENABLED         = 1
+CFG-UART1OUTPROT-UBX         = 1
+CFG-MSGOUT-UBX_NAV2_PVT_UART1 = 1
+```
 
-Enabling SBAS integrity removes every measurement lacking SBAS integrity information—including all non-GPS signals—and requires integrity data for at least five GPS satellites. A fallback from service corrections to SBAS/standalone positioning can also change the output reference frame, which is why rover profiles may disable SBAS to avoid jumps during short correction outages.
+### SBAS selection and integrity
 
-### QZSS SLAS corrected-measurement policy
+From HPG 1.13 use `CFG-SBAS-PRNSCANMASK` to restrict the receiver's choice of primary correction satellite to the intended service, and inspect corrections applied in `UBX-NAV-SBAS`. When `CFG-SBAS-USE_INTEGRITY` applies, the navigation engine excludes every signal without integrity data, including all non-GPS signals. The receiver requires integrity data for at least five GPS satellites before applying it. Integration manual, §3.3
 
-SLAS is likewise used only when RTCM, SPARTN, or CLAS is unavailable. With `CFG-QZSS-USE_SLAS_RAIM_UNCORR` set, the solution uses only corrected measurements and abandons corrections if a complete corrected set is unavailable; when clear it may mix corrected and uncorrected measurements, while the strict setting also prevents observing non-QZSS time systems.
+### QZSS SLAS measurement policy
 
-### Navigation-model and validity traps
+From HPG 1.13, enable `CFG-SIGNAL-QZSS_L1S_ENA` and `CFG-QZSS-USE_SLAS_DGNSS` to use SLAS corrections and inspect them in `UBX-NAV-SLAS`. With `CFG-QZSS-USE_SLAS_RAIM_UNCORR=1`, the receiver tries to use corrected measurements exclusively and drops the corrections if the required corrected measurements are unavailable. With the key cleared it can mix corrected and uncorrected measurements. Integration manual, §3.4
 
-`CFG-NAVSPG-DYNMODEL` changes live: stationary constrains velocity to zero, at-sea assumes zero vertical velocity and sea level, and airborne models do not permit 2D fixes. Violating a model's altitude/velocity sanity limits invalidates the solution, and high-dynamic models can increase reported position deviation.
+### Fix validity and motion filters
 
-Do not infer usability from `fixType` alone; check `UBX-NAV-PVT.gnssFixOK` or the NMEA validity flag. `CFG-NAVSPG-OUTFIL` PDOP/accuracy filters govern ordinary 2D/3D fixes but do not govern RTK float/fixed, which is validated internally by the RTK engine.
+Check `UBX-NAV-PVT.gnssFixOK` before consuming a position. The `CFG-NAVSPG` input and position output filters apply to ordinary fixes, while the RTK engine handles float and fixed validity internally. With the low-speed course filter inactive, inaccurate velocity or speed below 0.1 m/s can freeze course over ground at its previous value. RMC and VTG omit the frozen value by default. Integration manual, §3.1.8
 
 ### Per-axis protection levels
 
-From HPG 1.30, `UBX-NAV-PL` reports a one-dimensional protection level for each coordinate axis and encodes its target misleading-information risk with coefficient/exponent fields. Use the values only when both `plPosValid` is set and `plPosFrame` is nonzero; compare each valid level with the application's alert limit rather than treating the ordinary accuracy estimate as an integrity bound.
+From HPG 1.30, use `UBX-NAV-PL.plPos1/2/3` as per-axis confidence intervals. Check `plPosValid=1` and a valid `plPosFrame` before interpreting the axes or comparing them to application limits. The per-axis probability that the true error exceeds the interval is `tmirCoeff × 10^tmirExp` percent per epoch. Integration manual, §3.7
 
-## Logging, physical interfaces, and status output
+### Geofence uncertainty and state
 
-### On-receiver logs are not high-precision observation logs
+Configure up to four circles using `CFG-GEOFENCE-*` and read each state and the union in `UBX-NAV-GEOFENCE`. The union is inside if any circle is confidently inside, outside if all are confidently outside, and unknown otherwise. The optional status pin represents unknown as high, so use the UBX message when the host needs to distinguish unknown from a high level representing a configured state. Integration manual, §3.5
 
-Flash logging records only valid position fixes, at no more than 1 Hz, rounded to one second, `1e-6` degree latitude/longitude, and 0.1 m mean-sea-level altitude; it can also store host byte strings. Retrieval is limited to 256 entries per `UBX-LOG-RETRIEVE`, and any logging command interrupts an active retrieval, so use `RAWX`/`SFRBX` rather than `UBX-LOG-*` for PPK observations.
+## Logging, host transports, and shutdown
 
-### UART backpressure is loss, not flow control
+### On-receiver flash logs
 
-The UARTs have no handshaking or hardware flow control. If enabled output cannot be transmitted within roughly one second, new messages are dropped; retain at least the 38400 default or raise the baud rate/reduce messages, and wait about 100 ms after changing baud before sending at the new rate.
+Create one circular or stop-on-full log with `UBX-LOG-CREATE` and enable recording with `CFG-LOGFILTER-RECORD_ENA=1`. Fix records hold valid positions and round latitude and longitude to millionths of a degree and time to whole seconds. Use host capture of `UBX-RXM-RAWX` and `UBX-RXM-SFRBX` when recording for PPK. Integration manual, §3.6 · PPK preset
 
-### I2C and SPI stream semantics
+Retrieve with `UBX-LOG-RETRIEVE` in batches of at most 256 entries. Wait for each batch to finish before sending another logging command, since that interrupts retrieval. Pause recording first if a circular log could overwrite entries being downloaded. Integration manual, §3.6.5
 
-I2C is peripheral-only Fast-mode at up to 400 kHz and does not support Standard-mode. Registers `0xFD/0xFE` expose the pending-byte count and repeated reads of `0xFF` drain the message stream (`0xFF` also means empty); raw UBX/NMEA writes must contain at least two bytes, and `CFG-I2C-ADDRESS` stores the seven-bit address plus R/W bit as one eight-bit value.
+### UART throughput and baud changes
 
-SPI is also peripheral-only and full-duplex: every written byte clocks one pending output byte, so send `0xFF` dummy bytes while reading and ignore `0xFF` outside framed messages. The receiver pauses parsing after 50 consecutive dummy bytes and resumes on the next non-`0xFF` byte.
+UART has no hardware flow control and drops new messages when its output buffer fills. After a baud-change command, wait about 100 ms before sending at the new rate. More than 100 receive framing errors in a second can shut off UART RX until the end of that interval. Integration manual, §3.8.1
 
-### Hardware RTK status encoding
+### I²C and SPI stream reads
 
-The `RTK_STAT` output is low for RTK fixed, blinks while supported corrections are being received and used without a fixed solution, and remains high when no carrier-phase solution is available. It therefore distinguishes correction ingestion from ambiguity fixing without parsing a serial message.
+Read the pending I²C byte count at `0xFD/0xFE` and the stream at `0xFF`. A single-byte I²C write selects a register, so send at least two bytes per message-write transaction. `CFG-I2C-ADDRESS` stores the address shifted left one bit, such as `0x84` for bus address `0x42`. Leave `D_SEL` open for I²C and UART1, or select SPI by pulling it low. Integration manual, §3.8.2–3
 
-### AssistNow support and state preservation
+On SPI, capture the byte read during every byte written, clock with `0xFF` when idle, and discard that fill value only outside messages. If using `TX_READY` to avoid polling, read back its configuration because a port ACK can still leave the pin disabled, and allow for up to 16 pending bytes after it deasserts. The default I²C/SPI scheduler stops after about two seconds of inactivity. Extended TX timeout instead lets the pending queue reach 4 kB. Integration manual, §3.8.3 and §3.9.5
 
-ZED-F9P supports AssistNow Online, not AssistNow Offline; the HTTPS response consists of `UBX-MGA-*` messages that can be forwarded unchanged. Preserve aiding and operational state with battery-backed RAM, `UBX-UPD-SOS` save-on-shutdown, or a host-side `UBX-MGA-DBD` database dump/restore.
+### Navigation state across shutdown
 
-## Time validity and pulse generation
+Use backup power on `V_BCKP` to retain operational state, aiding data, and the real-time clock across loss of main power. The host can also use `UBX-UPD-SOS` for save-on-shutdown to flash or store and replay the messages from a `UBX-MGA-DBD` navigation database dump. Integration manual, §3.11.2
 
-### Time tags require validity handling
+## UTC and time pulses
 
-The local 1 kHz clock can produce 999 or 1001 ticks between nominal one-second navigation epochs as it follows GNSS time. Use equal `iTOW` only to group messages from one epoch—`iTOW` itself can be based on an invalid conversion—and use `UBX-NAV-PVT` or a constellation-specific `UBX-NAV-TIME*` message for absolute time.
+### UTC validity and signed nanoseconds
 
-`validDate`/`validTime` mean the receiver has a value, while `confirmedDate`/`confirmedTime` mean an independent source has made it highly trustworthy; these confirmation flags are meaningful only when `confirmedAvai` is set. Until `fullyResolved` is set, unresolved whole seconds can leave UTC roughly 20 seconds wrong even when the output looks plausible.
+Use `iTOW` to associate messages from the same epoch. For absolute UTC, check `validDate`, `validTime`, and `fullyResolved` in `UBX-NAV-PVT`, and use the confirmation flags when `confirmedAvai` is set. Add signed `nano` to the reported whole-second UTC date and time, allowing rollover into the previous day or year. The calendar fields are rounded to match NMEA, so midnight with `nano=-700000` means 23:59:59.999300000 on the previous day. Integration manual, §3.12.3–7
 
-### UBX UTC fields need signed-nanosecond normalization
+### Time-pulse reference and delay
 
-The calendar fields in `UBX-NAV-PVT` and `UBX-NAV-TIMEUTC` are rounded to the nearest hundredth of a second, and `nano` is the signed correction needed to recover precise UTC. It can range from about -5 ms to +995 ms; a negative value means the calendar fields may already have rounded into the next second, day, month, or year, so apply `nano` before normalizing the date.
+Select the grid using `CFG-TP-TIMEGRID_TP1` and the UTC realization using `CFG-NAVSPG-UTCSTANDARD`. Match the enabled GNSS signals to that grid and expect a possible cold-start wait for UTC conversion data. A positive antenna cable delay advances the pulse, while a positive user delay retards it. Keep both the high and low intervals at least 50 ns when enabling output. Integration manual, §3.13.1
 
-### Time-pulse grids and delay signs
+### Associating timing messages with pulses
 
-Choose `CFG-TP-TIMEGRID_TP*` to match an enabled constellation; generating an unavailable constellation's time compromises accuracy, and UTC pulses can be delayed after cold start while UTC-conversion parameters are acquired. Automatic UTC selection prefers GPS/USNO, then GLONASS/SU, BeiDou/NTSC, Galileo/EU, and finally NavIC/NPLI.
+For one `UBX-TIM-TP` per pulse, use `CFG-RATE-MEAS=1000` ms and a 1 Hz time pulse. Each message describes the next pulse. If multiple reports precede an edge, use the last for its most accurate quantization error. For external edges, enable `UBX-TIM-TM2` to get only the final rising and final falling edge seen on EXTINT between measurement epochs, with the configured `CFG-TP-*` delays applied. Integration manual, §3.13
 
-RF cable delay is configured positive to advance the pulse and compensate propagation before the receiver, whereas positive user delay retards the output pulse. Locked and unlocked pulse period/length can differ, and neither the high nor low interval may be below 50 ns.
+## Interference monitoring and configuration security
 
-### Timing-message cadence is not one message per edge
+### Receiver interference monitoring
 
-`UBX-TIM-TP` is bound to 1 Hz, so use a 1 Hz measurement rate and 1 PPS when a one-to-one pulse/message relationship is required; at higher pulse rates, several reports can refer to the next pulse and the last has the best quantization error. `UBX-TIM-TM2` reports only the last rising and last falling `EXTINT` edge between measurement epochs.
-
-## Security monitoring and configuration protection
-
-### Spoofing and jamming monitoring limits
-
-Spoofing detection looks for a transition from initially genuine signals and therefore cannot detect a receiver that starts while already under spoofing; multi-constellation tracking improves detection. Current state is in `UBX-SEC-SIG`, while `UBX-SEC-SIGLOG` retains only 16 start/stop or trigger/timeout events and is cleared by reset or power cycle.
+Use `UBX-SEC-SIG` for current indications and `UBX-SEC-SIGLOG` for the last 16 events, which clear on restart. The spoofing detector relies on observing a transition from genuine signals, so an absence of alerts cannot establish signal authenticity at startup. Tune `CFG-SEC-JAMDET_SENSITIVITY_HI` if interference detection produces excessive false alerts. Integration manual, §3.14.1–3
 
 ### Configuration lock persistence
 
-From HPG 1.30, `CFG-SEC-CFG_LOCK=true` prevents changes to every configuration layer once present in runtime RAM. A RAM or BBR lock disappears when that memory is cleared, but a flash-layer lock is permanent except that a firmware upload erases flash and clears it; apply the lock on the same layer as the configuration and test first in RAM.
+On HPG 1.30 and later, test `CFG-SEC-CFG_LOCK=1` on the RAM layer first. A lock active in RAM prevents writes to every configuration layer. A RAM-only lock clears on power cycle, a BBR lock lasts while backed up, and a flash lock is cleared by a firmware upload that erases flash. Integration manual, §3.14.4.3
 
-## Receiver OSNMA support
+## Receiver OSNMA integration
 
-### ZED-F9P OSNMA provisioning
+### Receiver OSNMA provisioning
 
-The `-05B` with HPG 1.50 adds OSNMA, but its public key and Merkle root are not factory-installed. Provision them with `UBX-MGA-GAL-OSNMA_PUBKEY` and `UBX-MGA-GAL-OSNMA_MERKLE`; they persist in nonvolatile storage, and a host-provided public key does not require a Merkle root, while over-the-air public-key replacement does.
+On the `-05B` from HPG 1.50, enable `CFG-GAL-USE_OSNMA` and provision the trust material over the host interface. Send `UBX-MGA-GAL-OSNMA_PUBKEY` with key ID, hash type, and public-key point, or `UBX-MGA-GAL-OSNMA_MERKLE` with the root and its current or future applicability. The receiver retains the supplied material across power-down and can renew an expired public key from the broadcast when it has a valid root. Integration manual, §3.14.5.1 · Product variants
 
-### OSNMA trusted time and authenticated-only navigation
+### Receiver OSNMA trusted time
 
-Supply trusted UTC or GNSS time with `UBX-MGA-INI-TIME_UTC` or `UBX-MGA-INI-TIME_GNSS` and monitor its free-running propagation with `UBX-NAV-TIMETRUSTED`: under 15 seconds error enables fast MACs, 15–165 seconds uses slow MACs, and 165 seconds or more disables OSNMA. `CFG-GAL-OSNMA_TIMESYNC` enforces this by default.
+`CFG-GAL-OSNMA_TIMESYNC` defaults to requiring trusted time. Supply independently trusted time with the trusted flag in `UBX-MGA-INI-TIME_UTC` or `UBX-MGA-INI-TIME_GNSS` and refresh it based on the propagated accuracy in `UBX-NAV-TIMETRUSTED`. The receiver uses fast MACs below 15 seconds of difference from broadcast time, slow MACs from 15 to below 165 seconds, and suspends authentication from 165 seconds. Integration manual, §3.14.5.2
 
-`CFG-NAVSPG-ONLY_AUTHDATA` and `CFG-NAV2-NAVSPG_ONLY_AUTHDATA` restrict their respective solutions to authenticated navigation data; `CFG-GAL-OSNMA_INAVPRIM` prefers authenticated I/NAV over unauthenticated F/NAV. Verify the result through `UBX-SEC-OSNMA`, per-signal authentication in `UBX-NAV-SIG`, and `UBX-NAV-PVT.nmaFixStatus` rather than assuming that enabling OSNMA authenticated the current fix.
+### Receiver OSNMA navigation policy
 
-## Raw data, spectrum, and coordinate output
+Use `CFG-NAVSPG-ONLY_AUTHDATA` for authenticated-data-only primary navigation and `CFG-NAV2-NAVSPG_ONLY_AUTHDATA` for the secondary solution. Check protocol status with `UBX-SEC-OSNMA`, per-signal use with `UBX-NAV-SIG`, and the fix result with `UBX-NAV-PVT.nmaFixStatus`. The separate `authTime` flag compares receiver time against the trusted host time using `CFG-NAVSPG-MAX_TIMETRUSTED_ACC`. Integration manual, §3.14.5.3–4
 
-### Raw broadcast-data framing
+## Navigation message and spectrum decoding
 
-`UBX-RXM-SFRBX` is emitted only after a complete navigation block passes the receiver's parity checks; GPS L1 C/A inversion has already been undone, so host code must not repeat parity processing. Select the decoder by `gnssId` and `sigId`, ignore all padding bits, and tolerate GLONASS `svId=255` or unknown frame/superframe values during early acquisition.
+### Broadcast navigation message decoding
 
-Signal-specific layouts remain important: BeiDou's two most-significant bits in each 30-bit word are padding, Galileo E1/E5b report paired I/NAV pages while E5a reports F/NAV, and QZSS L1 C/A/L2C/L5/L1S follow the corresponding GPS or SBAS framing.
+Dispatch `UBX-RXM-SFRBX` by `gnssId` and `sigId`, using `numWords` for length. It emits complete, parity-checked subframes and already handles GPS L1 data inversion. Ignore padding, including the top two bits of each BeiDou B1I/B2I word. Handle GLONASS `svId=255` as unknown, and treat any appended frame and superframe numbers as receiver-derived, with zero meaning unavailable. Integration manual, §3.15.1
 
-### Built-in spectrum monitor
+### Spectrum monitor bins
 
-From HPG 1.13, `UBX-MON-SPAN` emits one low-resolution spectrum report per second with 256 quarter-dB bins in an L1 block and, where present, an L2/L5 block. Bin `i` is at `center + span * (i - 128) / 256`; use it comparatively for jammer/noise diagnosis, not as an absolute calibrated analyzer, and ignore the benign internal center-frequency spur.
+From HPG 1.13, enable `UBX-MON-SPAN` for one spectrum report per second. Inspect `numRfBlocks` for the L1 block and any second band. Within a block, magnitudes use 0.25 dB units and bin `i` runs from 0 to 255 at `center + span × (i − 128) / 256` Hz. Integration manual, §3.18
 
-### Correction frames and geoid height
+## Board presets and correction routing
 
-RTK and PPP-RTK coordinates remain in the correction provider's reference frame, so applications comparing against another realization must apply their own datum transformation, including time-dependent drift where relevant. Mean-sea-level height and geoid separation use a limited-resolution EGM96 model; precision height work should take ellipsoidal height and apply a better external geoid model.
+### VRS corrections over UART2
 
-## InertialSense IMX integration
+For a VRS mountpoint, return rover GGA to the caster. When the NTRIP client is attached to UART2, enable NMEA output for UART2 in `UBX-CFG-PRT` and enable GGA on that port while keeping RTCM input enabled. Integration manual, Appendix C.2 · VRS receiver preset
 
-### IMX routing values
+### simpleRTK2B presets and Lite transfers
 
-For IMX firmware 1.8.5 or later, a single onboard F9P on serial 1 uses `ioConfig=0x0244a040` and `RTKCfgBits=0x00000002` for precision rover mode; a dual receiver uses serial 1 for GPS1, serial 0 for GPS2, `ioConfig=0x025ca040`, and `RTKCfgBits=0x00000006` for GPS1 external precision plus GPS2 compass. Base correction output uses `RTKCfgBits=0x00000900`; on a dual system both serial ports are occupied, so route the RTCM stream over USB.
+For the board's 10 Hz rover preset, use HPG 1.13 with a 100 ms navigation interval, BeiDou and SBAS disabled, and GSV disabled on UART. The HPG 1.51 preset offers SPARTN and supports up to 8 Hz on these boards. On the Lite, set both the toolbar and firmware-update baud to 115200. If a configuration transfer changes the UART1 baud midway, reconnect at the new baud and restart the transfer. Firmware and receiver presets
 
-The corresponding base profile sends MSM observations every 0.4 seconds and 1005/1230 every two seconds. Dual-receiver compassing also requires the receivers to share the reference clock and PPS.
+### IMX routing and RTK presets
 
-### Updating an F9P through an IMX bridge
+For Rugged-3 with IMX firmware 1.8.5 or later, set the following fields in `DID_FLASH_CONFIG`. Dual rover mode assigns precision position to GPS1 and compass to GPS2. In base mode disable the rover functions and choose an available correction output port. The base configuration lists 0.4 s MSM epochs and 2 s periods for `1005` and `1230`. IMX settings and base messages
 
-Enable `SYS_CMD_ENABLE_SERIAL_PORT_BRIDGE_USB_TO_GPS1` or `_GPS2` through `DID_SYS_CMD`, then update from u-center at 921600 baud with “Send training sequence” enabled and “Enter safeboot before update” disabled. Power-cycle the IMX after the transfer; the firmware version is exposed through `DID_GPS1_VERSION`/`DID_GPS2_VERSION`.
+```text
+                         ioConfig    RTKCfgBits
+Single GNSS on serial 1  0x0244a040  0x00000002
+Dual GNSS on serial 1/0  0x025ca040  0x00000006
+Base preset                          0x00000900
+```
+
+### Updating a receiver through the IMX bridge
+
+Check `DID_GPS1_VERSION` or `DID_GPS2_VERSION` and send `DID_SYS_CMD` with `SYS_CMD_ENABLE_SERIAL_PORT_BRIDGE_USB_TO_GPS1` or its `GPS2` counterpart. Open the resulting port in `u-center` at 921600, set the updater to 921600, clear **Enter safeboot before update**, enable **Send training sequence**, and power-cycle the IMX after upload. IMX firmware update

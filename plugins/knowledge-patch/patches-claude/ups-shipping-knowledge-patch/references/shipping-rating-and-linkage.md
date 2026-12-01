@@ -1,65 +1,84 @@
 # Shipping, Rating, and Shipment Linkage
 
-## Shipping, Pickup, account, and tracking schema changes
+## Shipping label email and sold-to fields
 
-`LabelDelivery_EMail` no longer has:
+Remove `UndeliverableEMailAddress`, `FromEMailAddress`, `FromName`, `Memo`,
+`Subject`, and `SubjectCode` from `LabelDelivery_EMail`.
+`AttentionName` is now optional in `Master_SoldTo`.
 
-- `UndeliverableEMailAddress`
-- `FromEMailAddress`
-- `FromName`
-- `Memo`
-- `Subject`
-- `SubjectCode`
+## Shipping and Rating versions
 
-`Master_SoldTo.AttentionName` is no longer required.
+Shipping has a `v2409` version. Rating supports subversion `2409` and returns
+`Zone` in responses for versions `2409` and later.
 
-Pickup creation adds `Notification`/`PickupCreationRequest_Notification` and
-makes `StateProvince` optional.
+## International Process Fee
+
+Shipping and Rating use surcharge code `573` for the International Process Fee.
+Rating warning `112259` indicates that the fee was added to the shipment.
+
+## Roadie and RoadieXD
+
+Include `AddressLine` in Rating requests for Roadie. For RoadieXD, Shipping adds
+service type and subtype codes, Rating adds service codes, and both add
+accessorial and surcharge codes.
+
+- [Shipping codes](https://developer.ups.com/api/reference/shipping/appendix1)
+- [Rating codes](https://developer.ups.com/api/reference/rating/appendix)
+
+## Rating import and return requests
+
+Rating updated the valid-code descriptions and required request parameters for
+`ImportControl` and `ReturnService`. Check the current contract before sending
+requests for either service:
+[Rating API](https://developer.ups.com/api/reference?loc=en_US&tag=Rating).
+
+## Delivery Confirmation eligibility
+
+Shipping and Rating updated their origin–destination pairs for Delivery
+Confirmation. Check the current pairs before quoting or requesting the service.
+
+- [Shipping Appendix 1](https://developer.ups.com/api/reference/shipping/appendix1)
+- [Rating Appendix](https://developer.ups.com/api/reference/rating/appendix)
+
+## Premier time in transit
+
+Set `premierIndicator` in a Time in Transit request for Premier transit-time
+calculations when the shipment contains a Premier package:
+[Time in Transit API](https://developer.ups.com/tag/Time-in-Transit).
+
+## Open Account rate fields
 
 Open Account adds `RateTypeCode` and `RateConstructCode`.
 
-Track by Reference Number adds `destCountry`, `destZip`, and `shipperNum`.
+## World Ease shipment creation
 
-## Fees and time in transit
+World Ease is contractual and consolidates shipments for one import country or
+a group of EU destinations. Create its master and child shipments with the
+Shipping API before using World Ease Shipment Management. The Shipping API
+supports Canada-origin World Ease package shipments.
 
-### International Processing Fee
+- [Shipping business rules](https://developer.ups.com/api/reference/shipping/business-rules)
+- [Shipping FAQ](https://developer.ups.com/api/reference/shipping/faq?loc=en_US)
 
-Shipping and Rating recognize surcharge code `573` for the International
-Process Fee. Rating can return warning `112259` when the fee is added to a
-shipment.
+World Ease Shipment Management has its own specification:
+[WorldEaseShipmentManagement.yaml](https://github.com/UPS-API/api-documentation/blob/main/WorldEaseShipmentManagement.yaml).
 
-### Premier input
+## Worldwide Economy master-carton linkage
 
-Time in Transit requests accept `premierIndicator` to mark a shipment
-containing a Premier package.
+Consolidated Worldwide Economy shipments are linked to their master carton by
+`MasterCartonID`, which lets integrations track the carton and the shipments it
+contains. See the
+[Shipping business rules](https://developer.ups.com/api/reference/shipping/business-rules).
 
-## Required request data
+## Added error codes
 
-### Windsor Lane shipping
+| API | Added codes |
+| --- | --- |
+| Shipping | `120466` |
+| Label Recovery | `9801061`, `9801062`, `9801064`, `9801065`, `9801067` |
+| Dangerous Goods | `9190048` |
+| Pre Notification | `9290059` |
 
-Shipping supports Northern Ireland-to/from-GB routes where the GB postcode
-begins `BT`, plus Northern Ireland-to/from-EU routes.
-
-The update adds `ConsgineeTypevalue` and `ShipmentRiskEnteringEU`. A commercial
-invoice is required or the API returns a warning.
-
-### Roadie and RoadieXD
-
-Roadie rating requests require `AddressLine`. Rating versions `2409` or newer
-return `Zone`.
-
-Shipping and Rating also add RoadieXD service types, subtypes, accessorials,
-and surcharge codes.
-
-### Mexico shipment tax IDs
-
-Shipping requests for Mexico shipments require tax-ID information, matching
-the existing requirement for Indonesia and Vietnam.
-
-## Master and child shipment linkage
-
-World Ease master and child shipments must be created with the Shipping API,
-including World Ease packages originating in Canada.
-
-Consolidated Worldwide Economy packages are related to their master carton
-through `MasterCartonID` for cross-level tracking.
+- [Shipping error codes](https://developer.ups.com/api/reference/shipping/errors)
+- [Dangerous Goods errors](https://developer.ups.com/api/reference/dangerousgoods/errors)
+- [Pre Notification errors](https://developer.ups.com/api/reference/prenotification/errors)

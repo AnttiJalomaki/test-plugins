@@ -1,75 +1,63 @@
 # WASI Interface Migration
 
-## WASI 0.2 interoperation (`wasi-0.3-guide`)
+## Replace the removed I/O package
 
-WASI 0.3 is additive, not a mandatory migration. A host may keep exposing
-WASI 0.2. A 0.3 runtime may also polyfill 0.2 by translating the component's
-imports into native 0.3 primitives at the host boundary.
+WASI 0.3 has no `wasi:io` package. Replace `pollable` and `subscribe()` with
+a future returned by the operation and await it for completion. Replace
+`input-stream` with a returned `stream<u8>` and `output-stream` with a
+`stream<u8>` parameter. (Source batch: `wasi-0.3-guide`.)
 
-Migrate primarily when a component needs composable async across component
-boundaries or needs the reshaped 0.3 interfaces.
+See [WASI Native Async](wasi-async.md) for the read and write patterns.
 
-## Replacing `wasi:io`
+## Migrate socket calls and capabilities
 
-There is no 0.3 release of `wasi:io`. Translate its resources and operations
-as follows:
+Replace the 0.2 `start-foo` and `finish-foo` pair with one call. TCP
+`connect` is an `async func`, while `bind` and `listen` are plain functions.
+(Source batch: `wasi-0.3-guide`.)
 
-| WASI 0.2 | WASI native async |
-| --- | --- |
-| `pollable` | `future<T>` |
-| `input-stream` | `stream<u8>` |
-| `output-stream` | `stream<u8>` passed into a call |
-| polling | awaiting a future |
-| `subscribe()` | returning a future from the operation |
+```wit
+connect: async func(remote-address: ip-socket-address) -> result<_, error-code>;
+```
 
-## HTTP reshaping
+Network access is granted at the world level. Remove the `network` resource
+argument from bind, connect, and DNS lookup calls. Update socket imports to
+the consolidated `types` and `ip-name-lookup` interfaces.
 
-`wasi:http` reduces nine request, response, body, out-parameter, and future
-resources to `request` and `response`. Bodies are `stream<u8>` values, and
-trailers use a future. The handler directly returns its response:
+Consume the `stream<tcp-socket>` returned by TCP `listen` for incoming
+connections.
+
+## Migrate HTTP resources and handler worlds
+
+`wasi:http` uses `request` and `response` resources, with `stream<u8>`
+bodies and a future for trailers. The handler returns the response directly.
+Move from `proxy` to `service` when exporting a handler, and use
+`middleware` when the component also imports a handler.
+(Source batch: `wasi-0.3-guide`.)
 
 ```wit
 handle: async func(request: request) -> result<response, error-code>;
 ```
 
-The `proxy` world is replaced by `service`. The `middleware` world both imports
-and exports the handler.
+The `service` and `middleware` worlds both import `wasi:http/client` for
+outbound requests. A runtime can wire the `middleware` world's imported
+`handler` directly to a downstream component in the same process.
+(Source batch: `wasi-0.3.0`.)
 
-## Socket capabilities and interfaces
+## Rename clock imports and types
 
-`wasi:sockets` removes the `network` resource that WASI 0.2 passed through
-bind, connect, and name lookup. Grant network access at the world level.
+Update `wasi:clocks` imports from `wall-clock` to `system-clock` and use the
+renamed `instant` type in place of `datetime`.
+(Source batch: `wasi-0.3-guide`.)
 
-The previous seven interfaces consolidate into `types` and `ip-name-lookup`.
-TCP `listen` directly returns `stream<tcp-socket>` instead of requiring a
-separate accept loop.
+## Use shared CLI types
 
-## Filesystem, clocks, and CLI changes
+Use the new `wasi:cli/types` interface for types shared among the CLI
+interfaces. (Source batch: `wasi-0.3-guide`.)
 
-- Some filesystem methods become `async func`.
-- `wasi:clocks/wall-clock` becomes `system-clock`.
-- The clocks `datetime` type becomes `instant`.
-- CLI interfaces share the new `wasi:cli/types` interface.
+## Publish WIT for Phase 2 proposals
 
-## Stable compatibility line (`wasi-0.3.0`)
-
-WASI 0.3.0 is ratified as stable. A component compiled for it remains
-compatible as later 0.3.x patch releases ship.
-
-## HTTP service and middleware roles
-
-The `service` world imports the HTTP `client` and exports the incoming
-`handler`. The `middleware` world includes `service` and additionally imports
-a downstream `handler`, making it the successor to the WASI 0.2 `proxy` world.
-
-```wit
-world service {
-    import client;
-    export handler;
-}
-
-world middleware {
-    include service;
-    import handler;
-}
-```
+Phase 2 proposals must publish their WIT in an OCI registry and document
+portability criteria. Timezone conversion and outbound HTTP 1xx response
+handling are separate Phase 2 proposals for Clocks and HTTP.
+(Source batch: `wasi-releases`.)
+[Phase 2 proposals](https://wasi.dev/releases#phase-2---proposed-spec-text-available-cg--wg)

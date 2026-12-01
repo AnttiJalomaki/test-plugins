@@ -1,167 +1,89 @@
 # Posti Tracking API v7
 
-## Base URL and authentication
+## Tracking v7 endpoint and token URL
 
-The API uses `https://api.posti.fi/tracking/7`. Every operation inherits an
-OAuth 2.0 client-credentials scheme whose token URL is
-`/tracking/oauth/token`. Use the resulting bearer token with either ordinary
-JSON or `application/vnd.tracking.api.v1+json` responses.
+Tracking requests use `https://api.posti.fi`, with shipment lookups under `/tracking/7/shipments`. The tracking spec declares OAuth 2.0 client credentials with token URL `/tracking/oauth/token` on that host.
 
-```http
-GET /tracking/7/shipments/trackingnumber/TRACKING_NUMBER HTTP/1.1
-Host: api.posti.fi
-Authorization: Bearer ACCESS_TOKEN
-Accept: application/json
+## Shipment lookup by identifier
+
+Append one of these paths to `/tracking/7/shipments` and use GET. The single-identifier paths below declare lengths of 3–60 characters, while `/trackingnumbers/{trackingNumbers}` takes a comma-separated path value.
+
+- `/trackingnumber/{trackingNumber}` or `/trackingnumbers/{trackingNumbers}` searches both parcel and freight tracking numbers.
+- `/senderreference/{reference}`, `/receiverreference/{reference}`, and `/ordernumber/{orderNumber}` each search the corresponding parcel and freight keys.
+- `/waybillnumber/{waybillNumber}` searches `freight_waybill_number`, and `/goodsitemid/{goodsItemId}` searches `freight_tracking_number`.
+- `/errandcode/{errandCode}` and `/consignmentnumber/{consignmentNumber}` search `parcel_errand_code` and `parcel_consignment_number`, respectively.
+
+## Keyword search and find keys
+
+Use `GET /find/{keyword}` under the shipment prefix for one 3–60-character keyword, or `GET /find` with the required `keywords` query array of 1–100 unique strings. The optional `keys` parameter is a comma-separated string that defaults to `all`. It accepts `parcel_all`, `freight_all`, and individual keys, with `!` to exclude a key or group, as in `all,!parcel_order_number`.
+
+- Parcel keys are `parcel_tracking_number`, `parcel_consignment_number`, `parcel_errand_code`, `parcel_order_number`, `parcel_receiver_reference`, and `parcel_sender_reference`.
+- Freight keys are `freight_waybill_number`, `freight_tracking_number`, `freight_order_number`, `freight_receiver_reference`, and `freight_sender_reference`. The descriptions also list `mps_cod_group` and `delivery_group`.
+
+```sh
+curl --get 'https://api.posti.fi/tracking/7/shipments/find' \
+  --header "Authorization: Bearer $POSTI_TRACKING_TOKEN" \
+  --data-urlencode 'keywords=AA123456789FI' \
+  --data-urlencode 'keywords=BB123456789FI' \
+  --data-urlencode 'keys=parcel_tracking_number'
 ```
 
-## Dedicated lookup aliases
+Both `keys` schemas encode the entire list as one enum value even though the descriptions show selector combinations. The description for `/find/{keyword}` alone lists `sequence`, and its enum has the malformed fragment `!delivery_groupsequence`. Generated validators may reject the documented selector syntax.
 
-All shipment searches return the same response envelope. Dedicated paths map
-to generic find keys as follows:
+## Shipment filters and pagination
 
-| Dedicated path | Generic key or scope |
-| --- | --- |
-| `waybillnumber/{waybillNumber}` | `freight_waybill_number` |
-| `trackingnumber/{trackingNumber}` | Parcel and freight tracking numbers |
-| `trackingnumbers/{trackingNumbers}` | Comma-separated; parcel and freight tracking numbers |
-| Sender-reference path | Corresponding parcel and freight sender-reference keys |
-| Receiver-reference path | Corresponding parcel and freight receiver-reference keys |
-| Order-number path | Corresponding parcel and freight order-number keys |
-| `consignmentnumber` | Parcel only |
-| `errandcode` | Parcel only |
-| `goodsitemid/{goodsItemId}` | Documented as an alias for `freight_tracking_number` |
+Shipment lookups share `type=ANY|FREIGHT|PARCEL`, `lastModified` for the minimum ISO 8601 modification time, and `order=ASC|DESC`. Use `combined=true` to merge records for the same logical shipment. The spec warns that combining can produce incorrect results when paginating.
 
-Most single lookup values must be 3–60 characters.
-`phonenumber/{phoneNumber}` is restricted, accepts 7–30 characters, and has a
-`direction` of `RECEIVING`, `SENDING`, or `BOTH`, defaulting to `BOTH`.
+Pagination uses `start` (default `0`) with `limit` (default `100`). The schema permits `limit` values from 1 to 1000, while the prose states a hard cap of 100 shipments. Use limits of at most 100 when testing for the end of results. A page shorter than the requested limit indicates exhaustion according to the prose, and a full page can have more results.
 
-## Generic find selectors
+## Restricted phone and event-date searches
 
-Use GET `/tracking/7/shipments/find` with a required `keywords` array of 1–100
-unique strings. Use `/tracking/7/shipments/find/{keyword}` for one 3–60
-character value.
+Under the shipment prefix, `GET /phonenumber/{phoneNumber}` searches a 7–30-character sender or receiver phone number. Its optional `direction` is `SENDING`, `RECEIVING`, or `BOTH` (default). `GET /event/date` matches shipments with an event at or after the optional date-time `from` and strictly before the optional date-time `to`. Both operations are marked restricted.
 
-`keys` defaults to `all` and accepts comma-separated groups or keys with `!`
-negation:
+## Tracking response envelope and localization
 
-- `parcel_all` and `freight_all`;
-- parcel tracking, consignment, errand, order, receiver-reference, and
-  sender-reference keys;
-- freight waybill, tracking, order, receiver-reference, and sender-reference
-  keys;
-- `mps_cod_group`; and
-- `delivery_group`.
+Shipment results are objects with separate `parcelShipments` and `freightShipments` arrays, including for a single-identifier lookup. The spec declares `application/json` and `application/vnd.tracking.api.v1+json` on the default response. It lists HTTP `400`, `401`, `403`, `404`, `408`, `500`, and `502` without error body schemas.
 
-The path form also documents `sequence`.
+Descriptions and service names are objects with optional language keys `fi`, `en`, `sv`, `et`, `lt`, `lv`, and `ru`. Select text by key and allow missing translations. Response properties have no required-field lists, and some are explicitly marked `access: internal`, including the parcel response's `errandCode` and `senderLockerReservation`.
 
-```http
-GET /tracking/7/shipments/find/ORDER-123?keys=all,!parcel_order_number&type=FREIGHT HTTP/1.1
-Host: api.posti.fi
-Authorization: Bearer ACCESS_TOKEN
-```
+## Parcel status and returns
 
-The OpenAPI schema encodes the whole `keys` choice list as one enum string
-rather than separate enum values. The path form contains a malformed
-`!delivery_groupsequence` entry. Generated clients may need this parameter
-corrected to behave as the prose contract describes.
+Read the primary state from `status.code` and return or customs progress from `additionalStatus.code`. Both objects have a localized `description`. The separate `expeditionType` classifies the shipment.
 
-## Search filters and pagination
+- `status.code` is one of `WAITING`, `RECEIVED`, `IN_TRANSPORT`, `READY_FOR_PICKUP`, `DELIVERED`, `RETURNED_TO_SENDER`, or `OUT_FOR_DELIVERY`.
+- `additionalStatus.code` is one of `RETURN_WAITING`, `RETURN_IN_TRANSPORT`, `RETURN_READY_FOR_PICKUP`, `RETURN_DELIVERED`, or `CUSTOMS`.
+- `expeditionType` is one of `NORMAL`, `DELIVERY_OFFICE_RETURN`, `CUSTOMER_RETURN`, `FORWARDING`, `ARCHIVING`, or `NEARBY_LOCKER_RETURN`.
 
-Every shipment search supports:
+A parcel can carry `trackingNumber`, `otherTrackingNumber`, and `consignmentNumber`. `estimatedDeliveryTime` is a date-time and `lastCollectionDate` is a date.
 
-- `lastModified` as an ISO 8601 lower bound;
-- `type=ANY|FREIGHT|PARCEL`;
-- `order=ASC|DESC`;
-- `lengthUnit`, `massUnit`, and `volumeUnit`; and
-- `start` and `limit` pagination.
+## Products, parties, and references
 
-`combined=true` asks the service to merge logically identical shipments. It is
-typed as a string and is explicitly warned not to work reliably with
-pagination.
+Tracking represents `product` and each entry in `services` as a string `code` with localized `name` and `additionalInfo`. Party roles are object keys such as `parties.consignor`, `parties.consignee`, `parties.payer`, and `parties.return`. Reference fields such as `references.consignor`, `references.consignee`, `references.orderNumber`, and `references.invoiceNumber` are arrays of strings.
 
-`start` defaults to `0`. `limit` defaults to `100` and is schema-bounded to
-1–1000, while the operation text separately warns of a hard 100-shipment return
-limit. Examples use `start=0&limit=10`, followed by `start=10&limit=20`.
-Callers should follow returned counts and test paging semantics rather than
-treating the schema maximum as the page size.
+## Measurement units in tracking
 
-## Event-date search
+Specify the units to return with query parameters on shipment lookups. Each quantity is an object with numeric `value` and string `unit`, including the dimensionless parcel `packageQuantity`.
 
-Restricted GET `/tracking/7/shipments/event/date` finds shipments having events
-in a date-time interval. `from` is inclusive, `to` is exclusive, and both are
-optional. Normal shipment-search filters and pagination parameters also apply.
+- `lengthUnit` accepts `MILLIMETRE`, `CENTIMETRE`, and `METRE`. Response units are `mm`, `cm`, and `m`.
+- `massUnit` accepts `GRAM` and `KILOGRAM`. Response units are `g` and `kg`.
+- `volumeUnit` accepts `CUBIC_MILLIMETRE`, `CUBIC_CENTIMETRE`, `CUBIC_DECIMETRE`, `LITRE`, and `CUBIC_METRE`. Response units are `mm3`, `cm3`, `dm3`, `l`, and `m3`.
 
-## Response envelope and statuses
+## Tracking events and locker details
 
-`SearchResponseDto` has independent `freightShipments` and `parcelShipments`
-arrays. None of the 48 component schemas declares required properties, so
-consumers must tolerate absent fields.
+Entries in `events` carry a date-time `timestamp`, `eventCode`, `reasonCode`, `actionCode`, and location fields `postcode`, `city`, `country`, and `locationCode`. Event labels and detail are in `eventShortName`, `eventDescription`, `eventAdditionalInfo`, `reasonShortName`, and `reasonDescription`. Parcel events can also carry `eventCountryLocation`, `shelfId`, and `lockerDetails` with `lockerID`, `lockerCode`, `lockerRackID`, `lockerAddress`, and `lockerDescription`.
 
-Parcel results expose tracking and consignment identifiers, product and
-services, locations, parties and references, quantities, events, delivery
-estimates, pickup/service-point data, monetary/customs data, and status.
+## Pickup and service points on tracked parcels
 
-Parcel status codes are:
+The shipment's `pickupPoint` has flat address fields such as `street1`, `postcode`, `city`, `country`, and `locationCode`, plus `latitude`, `longitude`, and `availabilityTime`. The separate `servicePoint` has `pupCode`, `parcelLocker`, and an `addresses` array with `languageCode`, `publicName`, `streetAddress`, `postcode`, and `displayPostcode` on each address. Read schedule data from `servicePoint.availability.openingHours` and `servicePoint.availability.exceptions`, whose entries can carry `validFrom` and `validThrough`.
 
-- `WAITING`;
-- `RECEIVED`;
-- `IN_TRANSPORT`;
-- `READY_FOR_PICKUP`;
-- `DELIVERED`;
-- `RETURNED_TO_SENDER`;
-- `OUT_FOR_DELIVERY`;
-- `RETURN_WAITING`;
-- `RETURN_IN_TRANSPORT`;
-- `RETURN_READY_FOR_PICKUP`;
-- `RETURN_DELIVERED`; and
-- `CUSTOMS`.
+## Shipment documents and monetary data
 
-Expedition types are `NORMAL`, `DELIVERY_OFFICE_RETURN`, `CUSTOMER_RETURN`,
-`FORWARDING`, `ARCHIVING`, and `NEARBY_LOCKER_RETURN`.
+Proof and advice of delivery links can be returned in `urls.longPodUrl`, `urls.shortPodUrl`, `urls.longEPodUrl`, `urls.shortEPodUrl`, and `urls.aodUrl`. `cashOnDelivery` can include `amount`, `currency`, `reference`, `iban`, and `bic`. Parcel `insuranceValue`, `totalCustomsValue`, and `customsDetails[].declaredValue` each use numeric `amount` and string `currency`. Customs line `quantity` is a string, and `tariffNumber` has `value` plus `type` of `UNKNOWN`, `HS`, or `TARIC`.
 
-Freight results expose the waybill, product and services, pickup and delivery
-ranges, locations and parties, references, totals, goods items and their
-packages, events, COD, and status. Freight statuses are `ORDER_RECEIVED`,
-`IN_TRANSPORT`, `IN_DELIVERY`, and `DELIVERED`.
+## Freight shipment and package tracking
 
-## Events, localization, and quantities
+Freight results identify the shipment by `waybillNumber` and use `status.code` values `ORDER_RECEIVED`, `IN_TRANSPORT`, `IN_DELIVERY`, and `DELIVERED`. `pickupDate` and `deliveryDate` are ranges with date-time `earliest` and `latest` values. Individual package tracking numbers and their event histories are under `goodsItems[].packages[]`, alongside the shipment-level `events` array. The goods item can also carry a `dangerousGoods` array.
 
-Parcel, freight, and freight-package events share event, reason, and action
-codes; localized names and descriptions; timestamp; location; recipient
-signature; and optional extra information.
+## Restricted reservation statistics
 
-Parcel events additionally contain country-location, locker and shelf data,
-manual-handling metadata, organization data, delivery-office type, and
-reservation code. Localized strings may contain `fi`, `en`, `sv`, `et`, `lt`,
-`lv`, and `ru` values.
-
-Quantity selectors use long query values:
-
-| Quantity | Query values | Returned units |
-| --- | --- | --- |
-| Length | `MILLIMETRE`, `CENTIMETRE`, `METRE` | `mm`, `cm`, `m` |
-| Mass | `GRAM`, `KILOGRAM` | `g`, `kg` |
-| Volume | `CUBIC_MILLIMETRE`, `CUBIC_CENTIMETRE`, `CUBIC_DECIMETRE`, `LITRE`, `CUBIC_METRE` | `mm3`, `cm3`, `dm3`, `l`, `m3` |
-
-## Reservation-status statistics
-
-Restricted GET `/tracking/7/reservations/status` requires delivery-window
-`from` and `to` date-times, destination `country`, and a `postcode` array.
-Optional `product` and `service` arrays filter product/additional-service
-groups. A product such as `2182:3122` means product 2182 with additional service
-3122.
-
-The response contains `reservations`, each with `from`, `to`, `count`, and
-`trackingNumbers`.
-
-The array schemas do not specify custom serialization, while examples are
-comma-separated strings such as `02100,02110,02140`. Verify serialization when
-bypassing a generated client.
-
-## Response declaration caveat
-
-The specification declares `400`, `401`, `403`, `404`, `408`, `500`, and `502`
-responses without bodies. It places the typed success payload only under
-`default`, rather than an explicit 2xx response. Client generators that type
-responses by status code may therefore need an override for `SearchResponseDto`
-or `ReservationStatusesResponseDto`.
+`GET /tracking/7/reservations/status` requires `from` and `to` delivery date-times, a destination `country`, and a destination `postcode` array. Optional `product` and `service` are arrays. The parameter examples show `postcode=02100,02110,02140`, `product=2104,2182:3122` (product `2182` with additional service `3122`), and `service=2182,3122`. Read `reservations[]` entries with `from`, `to`, integer `count`, and `trackingNumbers`.

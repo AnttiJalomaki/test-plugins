@@ -1,96 +1,167 @@
 # Connections and Agents
 
-## Rekey and connection lifetime
+## Restricting and configuring forwarding
 
-### Enforce post-authentication rekey sequencing
+### Forwarding restrictions
 
-OpenSSH 10.4 clients and servers disconnect peers that send a non-key-exchange
-message during a post-authentication rekey. Test non-OpenSSH implementations
-for compliance with RFC 4253 section 7.1 and fix peers that violate the
-sequence.
+*(10.0-10.3)*
 
-The same release fixes a client use-after-free triggered when a server changes
-its host key during rekey. Upgrade exposed clients. OpenSSH 10.3 also drops
-compatibility with peers that cannot rekey at all.
+In 10.0, `DisableForwarding yes` also blocks agent and X11 forwarding, including on servers configured to permit them.
 
-### Start unused-connection timing after the final channel
+### DisableForwarding covers tunnel forwarding
 
-In OpenSSH 10.3, `UnusedConnectionTimeout` starts only after the last channel
-closes. A preceding `ChannelTimeout` no longer starts it early. API clients may
-therefore keep the transport available for later channels after earlier ones
-have closed.
+*(10.4)*
 
-## Multiplexing and forwarding
+`DisableForwarding yes` now overrides `PermitTunnel yes`, including where tunnel forwarding was explicitly enabled.
 
-### Avoid the 10.1 `ControlPersist` terminal regression
+### Tunnel forwarding with restricted keys
 
-OpenSSH 10.1 could leave terminal sessions unusable whenever `ControlPersist`
-was active. OpenSSH 10.2 fixes the regression. Upgrade interactive systems that
-use persistent control sockets.
+*(OpenSSH 10.6; 2026-10-openssh-release-notes)*
 
-### Upgrade clients that add remote forwards concurrently
+The `restrict` option in `authorized_keys` now blocks tunnel forwarding even when `sshd_config` enables it with `PermitTunnel`.
 
-OpenSSH 10.5 fixes a potential realloc use-after-free in the client. It can be
-triggered when a remote forwarding is added through the local multiplexing
-socket while another remote-forward open request is still pending. Upgrade
-automation that changes remote forwards concurrently over a shared control
-connection.
+### Forwarding restrictions for locked agents
 
-## Traffic policy
+*(10.5)*
 
-### Apply dynamic `IPQoS`
+In OpenSSH 10.5, `ssh-agent` records forwarded sessions even while locked. This preserves local-only PKCS#11 token-loading restrictions and key destination constraints for forwarded agents.
 
-OpenSSH 10.1 makes `IPQoS` depend on active channel types: interactive-only
-traffic defaults to EF, non-interactive traffic uses the operating-system
-default, and the choice changes as channels change.
+### Multiplexed remote forwarding
 
-Legacy `lowdelay`, `reliability`, and `throughput` values are ignored. OpenSSH
-10.3 adds the VA codepoint and makes server `IPQoS` follow normal
-first-match-wins configuration precedence. Remove legacy values and test mixed
-interactive and non-interactive sessions.
+*(10.5)*
 
-## Agent lifecycle and sockets
+OpenSSH 10.5 fixes a client memory-safety issue during concurrent remote-forward setup on a multiplexed connection.
 
-### Clear keys and use socket activation correctly
+### Unix socket bind-mask precedence
 
-From OpenSSH 10.0, sending `SIGUSR1` clears all keys from `ssh-agent`.
-Systemd-style socket activation is supported when `LISTEN_PID` and
-`LISTEN_FDS` are set and the agent runs with `-d` or `-D` without an explicit
-socket path. Do not combine activation with a manually selected socket path.
+*(OpenSSH 10.6; 2026-10-openssh-release-notes)*
 
-### Migrate agent socket discovery
+`StreamLocalBindMask` now follows first-match precedence in both client and server configuration. The client also honors the directive inside `Host` and `Match` blocks.
 
-OpenSSH 10.1 moves local and forwarded agent sockets from `/tmp` to
-hostname-hashed paths below `~/.ssh/agent`.
+### TCP keepalives for forwarded sockets
 
-- `ssh-agent -T` restores the legacy `/tmp` layout when compatibility requires
-  it.
-- `-U` suppresses stale-socket cleanup.
-- `-u` performs cleanup only.
-- `-uu` performs cleanup while ignoring the hostname.
+*(OpenSSH 10.6; 2026-10-openssh-release-notes)*
 
-Update tools that scan or hard-code `/tmp` socket paths.
+In `ssh_config` and `sshd_config`, `TCPKeepAlive all` enables TCP keepalives on the SSH connection and on forwarding sockets. The values `yes` and `transport` enable them on the SSH connection alone.
 
-### Enforce certificate lifetime in the agent
+## Managing connection lifetime and traffic
 
-From OpenSSH 10.1, `ssh-add` gives a loaded certificate a lifetime ending five
-minutes after the certificate's own expiry. The agent then removes it. Use
-`ssh-add -N` when automatic certificate lifetime enforcement must be disabled.
+### Rekeying with older peers
 
-## Agent protocol and forwarding boundaries
+*(10.0-10.3)*
 
-### Prefer standardized forwarding extensions
+From 10.3, peers that lack rekeying support can connect initially but lose the connection when the transport next needs to rekey.
 
-OpenSSH 10.3 supports the IANA-assigned agent-forwarding codepoints and prefers
-them when they are advertised through `EXT_INFO`. The older `@openssh.com`
-names remain available for compatibility. `ssh-agent` implements the
-standardized `query` extension, and `ssh-add -Q` reports extensions supported
-by an agent.
+### Stricter post-authentication rekeying
 
-### Enforce binding while a forwarded agent is locked
+*(10.4)*
 
-OpenSSH 10.5 fixes `ssh-agent` refusing `session-bind@openssh.com` requests
-while locked. The refusal could allow remote users of a forwarded agent to
-perform operations intended to be local-only. Upgrade forwarded agents,
-especially agents that can add PKCS#11 tokens or contain
-destination-restricted keys.
+Both `ssh` and `sshd` now disconnect peers that send non-key-exchange messages during post-authentication rekeying. Check peer implementations for compliance with RFC 4253 section 7.1 if connections start dropping during rekeying.
+
+### ControlPersist terminal sessions
+
+*(10.0-10.3)*
+
+10.2 fixes the 10.1 regression that could make terminal sessions unusable with `ControlPersist` enabled.
+
+### Dynamic IPQoS marking
+
+*(10.0-10.3)*
+
+10.1 defaults to `ef` for interactive traffic and the OS default for noninteractive traffic. A connection carrying both a shell and SFTP uses the noninteractive marking while the SFTP channel is open. The old `lowdelay`, `reliability`, and `throughput` keywords now select the OS default. 10.3 adds the `va` codepoint, as in `IPQoS ef va`, and makes the first applicable `IPQoS` setting in `sshd_config` win.
+
+### Fractional channel timeouts
+
+*(OpenSSH 10.6; 2026-10-openssh-release-notes)*
+
+Both `ssh` and `sshd` accept fractional seconds, as in `ChannelTimeout session=1.5s`. A general `session` rule now applies correctly to shell channels.
+
+### Unused connection timeout after channel closure
+
+*(10.0-10.3)*
+
+For a connection that has opened channels, 10.3 starts `UnusedConnectionTimeout` after the final channel closes, including when `ChannelTimeout` closes it.
+
+### SSH transport compression
+
+*(OpenSSH 10.6; 2026-10-openssh-release-notes)*
+
+`ssh` and `sshd` disable LZ77 dictionary coding to mitigate a compression side channel. `Compression yes` still works with reduced effectiveness. Applications can compress their data before sending it over SSH.
+
+## Inspecting multiplexed and live sessions
+
+### Proxy-mode multiplexing confirmation
+
+*(10.0-10.3)*
+
+10.3 applies `ControlMaster ask` and `autoask` confirmation to `ssh -O proxy` as well.
+
+### Inspect live connections and channels
+
+*(10.0-10.3)*
+
+10.3 adds the interactive `~I` escape and `ssh -O conninfo user@host` for connection details, plus `ssh -O channels user@host` to list open channels on a multiplexed connection. Starting in 10.1, `ssh` and `sshd` also log active channel and session information on `SIGINFO` where that signal is available.
+
+### Client and server versions in live sessions
+
+*(OpenSSH 10.6; 2026-10-openssh-release-notes)*
+
+The interactive `~I` display now includes both the local and remote SSH version strings.
+
+## Choosing and maintaining agent sockets
+
+### Agent socket location and cleanup
+
+*(10.0-10.3)*
+
+10.1 puts both local agent sockets and server-side forwarded sockets under `~/.ssh/agent`. By default, `ssh-agent` cleans stale sockets for the local hostname on startup. Use `-U` to skip cleanup, `-u` to clean and exit, `-uu` to include sockets from other hostnames, or `-T` to place the local agent socket under `/tmp`.
+
+### Forwarded agent socket placement
+
+*(OpenSSH 10.6; 2026-10-openssh-release-notes)*
+
+`AgentSocketPath` in `sshd_config` controls where the forwarded `SSH_AUTH_SOCK` is created. The default `AgentSocketPath user:.ssh/agent` uses a directory under the user's home, while `AgentSocketPath shared:/tmp` uses a randomly named subdirectory under `/tmp`.
+
+### Local agent socket directory
+
+*(OpenSSH 10.6; 2026-10-openssh-release-notes)*
+
+Use `ssh-agent -A user:.ssh/agent` to choose a socket directory under your home or `ssh-agent -A shared:/tmp` to use a shared base directory.
+
+### Agent socket activation
+
+*(10.0-10.3)*
+
+Portable OpenSSH 10.0 supports socket activation for `ssh-agent` via `LISTEN_PID` and `LISTEN_FDS`. Start the agent with `-D` or `-d` and omit the explicit socket path.
+
+### Agent sockets on platforms without `openat(2)`
+
+*(OpenSSH 10.6p2; 2026-11-openssh-release-notes)*
+
+Portable OpenSSH 10.6p2 fixes socket creation for local `ssh-agent` and server-side agent forwarding on platforms without `openat(2)`.
+
+## Managing agent keys and protocol support
+
+### Clear agent keys by signal
+
+*(10.0-10.3)*
+
+In 10.0, `kill -USR1 "$agent_pid"` clears all keys from that `ssh-agent` process without requiring socket access.
+
+### Agent-loaded certificate expiry
+
+*(10.0-10.3)*
+
+From 10.1, certificates added with `ssh-add` are removed from the agent five minutes after expiry. Use `ssh-add -N ~/.ssh/id_ed25519` to omit the automatic certificate lifetime when loading the identity and its certificate.
+
+### FIDO application allow-list
+
+*(10.0-10.3)*
+
+10.0 lets you replace the agent's default FIDO application ID allow-list, for example with `ssh-agent -Owebsafe-allow=ssh:work`.
+
+### Query agent protocol extensions
+
+*(10.0-10.3)*
+
+Run `ssh-add -Q` in 10.3 to list the extensions reported by the connected agent through the `query` extension.

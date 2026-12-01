@@ -8,145 +8,119 @@ metadata:
 ---
 
 
-# iOS SDK Knowledge Patch
+# iOS SDK Compatibility Guidance
 
-Use this skill when building, reviewing, testing, or upgrading applications
-against recent iOS SDKs and Xcode toolchains. Start with the compatibility
-checks below, then open the topic reference that matches the affected code.
+Load this skill when updating Apple-platform apps, resolving SDK-linked behavior
+changes, troubleshooting Xcode builds, or preparing App Store submissions.
+Use the quick reference for common migration decisions and the topic files for
+the complete API details, conditions, and workarounds.
 
-## How to Apply This Patch
-
-1. Inspect the Xcode version, base SDK, deployment target, linked-on SDK, Swift
-   language mode, and device OS before changing code.
-2. Distinguish an SDK-linked behavior change from a runtime change. Several
-   behaviors below affect only binaries rebuilt with a newer SDK.
-3. Audit removals and deprecations before adopting new APIs or build defaults.
-4. Reproduce issues with the same SDK and toolchain used by CI and distribution.
-5. Prefer the project's manifests, compiler diagnostics, tests, and observed
-   behavior if they conflict with this guidance.
-
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [C++, Swift interop, and language runtime](references/cpp-and-language-interop.md) | C and C++ compatibility, libxml2 allocators, Swift interop, spans, ABI changes, and Objective-C race detection |
-| [Graphics, media, and spatial APIs](references/graphics-media-and-spatial.md) | Nearby Interaction, broadcast extensions, and Metal residency |
-| [Networking, security, and distribution](references/networking-security-and-distribution.md) | HTTP loading, TLS and VPN policy, entitlements, enterprise recovery, Safari extensions, attribution, and App Store uploads |
-| [Persistence, Foundation, and commerce](references/persistence-foundation-and-commerce.md) | Core Data, StoreKit, ISO-8601 parsing, fileports, and named semaphores |
-| [SwiftUI, UIKit, and text](references/swiftui-uikit-and-documents.md) | Localization, navigation, gestures, text direction, Writing Tools, picker sizing, and screen APIs |
-| [Toolchain, build, and testing](references/toolchain-build-and-testing.md) | Xcode host and device requirements, explicit modules, linking, package builds, diagnostics, Simulator fixes, and Swift Testing |
+| [Toolchain, build, and testing](references/toolchain-build-and-testing.md) | Xcode requirements, compilation caching, explicit modules, package builds, diagnostics, Simulator issues, watch installation |
+| [C++, Swift interop, and language runtime](references/cpp-and-language-interop.md) | C++ templates and layout, Swift interop, hvf availability, libxml2 allocation, fileports, nonatomic properties |
+| [Persistence, Foundation, and commerce](references/persistence-foundation-and-commerce.md) | Core Data, localization, dates, string byte counts, age ranges, StoreKit, AdAttributionKit |
+| [Networking, security, and distribution](references/networking-security-and-distribution.md) | HTTP loading, TLS, IKEv2, semaphores, Push to Talk, APNs, App Store requirements, receipts, reports |
+| [SwiftUI, UIKit, and text](references/swiftui-uikit-and-documents.md) | Concurrency, control sizing, navigation, gestures, text direction, TextKit, Writing Tools, search layout |
+| [Graphics, media, and spatial APIs](references/graphics-media-and-spatial.md) | Metal residency and debugging, broadcast memory, Nearby Interaction, RealityKit device support |
 
-## Breaking Changes and Required Migrations
+## Breaking changes and deprecations
 
-### Remove Core Data Ubiquity Options
+### Remove legacy Core Data ubiquity options
 
-When building with the newer SDK, the legacy Core Data ubiquity option keys are
-errors rather than warnings. Remove those keys and migrate synchronization to
-`NSPersistentCloudKitContainer` or SwiftData. Removing the keys preserves the
-local store but stops its synchronization.
+Remove these persistent-store options:
 
-See [Persistence, Foundation, and commerce](references/persistence-foundation-and-commerce.md)
-for the complete key list and concurrency-import changes.
+- `NSPersistentStoreUbiquitousContentNameKey`
+- `NSPersistentStoreUbiquitousContentURLKey`
+- `NSPersistentStoreUbiquitousPeerTokenOption`
+- `NSPersistentStoreRemoveUbiquitousMetadataOption`
+- `NSPersistentStoreUbiquitousContainerIdentifierKey`
+- `NSPersistentStoreRebuildFromUbiquitousContentOption`
 
-### Replace the Legacy Push to Talk Entitlement
+Opening a store with these keys produces errors for apps rebuilt with the iOS or
+macOS 26 SDK and warnings for older builds. Removing them preserves access to the
+local store and ends legacy sync.
 
-Applications built with the newer SDK cannot use
-`com.apple.developer.pushkit.unrestricted-voip.ptt`. Migrate to the Push to Talk
-framework rather than carrying the entitlement forward.
+### Respect Core Data concurrency annotations
 
-### Raise Legacy Network Security Floors
+The 26 SDK imports `NSManagedObject` as nonisolated and non-Sendable, and
+`NSManagedObjectContext` as nonisolated and Sendable. Context `perform` methods
+now require Sendable closures. Keep managed objects on their context's queue and
+use the context to schedule work there.
 
-Newly linked applications default to TLS 1.2 for `URLSession` and Network
-framework connections. IKEv2 also drops DES, 3DES, SHA1-96, SHA1-160, and
-Diffie-Hellman groups below 14. Update endpoints, VPN profiles, and VPN servers;
-use an explicit minimum protocol only when a legacy endpoint cannot yet move.
+### Replace libxml2 custom allocation
 
-### Stop Using libxml2 Custom Allocators
+The SDK deprecates the libxml2 custom allocation API. Replace `xmlMalloc` and
+`xmlMallocAtomic` with `malloc`, `xmlRealloc` with `realloc`, `xmlFree` with `free`,
+and `xmlMemStrdup` with `strdup`. Remove assignments to those allocator globals
+and calls to `xmlMemSetup`, `xmlMemGet`, `xmlGcMemSetup`, and `xmlGcMemGet`.
+Both libxml2 and libxslt now use the system allocator internally.
 
-Replace libxml2 allocation functions with the system `malloc`, `realloc`,
-`free`, and `strdup` family. Remove `xmlMemSetup`, `xmlMemGet`, `xmlGcMemSetup`,
-`xmlGcMemGet`, and related allocator globals because libxml2 and libxslt now use
-the system allocator internally.
+### Update networking and Push to Talk integration
 
-### Use the Plural StoreKit Entitlement API
+For apps linked with the iOS or macOS 26 SDK, the default minimum for URLSession
+and Network framework connections rises from TLS 1.0 to 1.2. For a legacy endpoint
+that cannot be updated, configure the minimum explicitly with
+`URLSessionConfiguration.tlsMinimumSupportedProtocolVersion` or
+`sec_protocol_options_set_min_tls_protocol_version`.
 
-Replace `Transaction.currentEntitlement(for:)` with
-`Transaction.currentEntitlements(for:)`. The singular API can omit
-family-shared transactions. Also require an App Store sign-in before treating
-`isEligibleForIntroOffer(for:)` as a meaningful eligibility result.
+Update IKEv2 client and server proposals to drop DES, 3DES, SHA1-96, SHA1-160,
+and Diffie–Hellman groups below 14; these choices are unsupported on version 26.
+Apps built with the iOS 26 SDK or later must replace
+`com.apple.developer.pushkit.unrestricted-voip.ptt` with the Push to Talk framework
+introduced in iOS 16.
 
-### Fix Localization-Sensitive Text Construction
+### Handle localization and API deprecations
 
-Do not interpolate a nonlocalized value directly into `LocalizedStringResource`,
-`String(localized:)`, or `AttributedString(localized:)`. Supply a localized value
-or explicitly use `String(describing:)` for an intentional description. Replace
-SwiftUI `Text` concatenation with interpolation so translations can reorder
-content.
+Interpolating nonlocalized types into `LocalizedStringResource`,
+`String(localized:)`, or `AttributedString(localized:)` now produces a deprecation
+warning. Interpolate a localized value, or use `String(describing: value)` when
+the nonlocalized representation is intentional.
 
-### Audit SDK-Linked SwiftUI Behavior
+The 26 SDK formally deprecates `UIScreen.mainScreen` on iOS, tvOS, and visionOS.
+Xcode 16.4 restores the base `std::char_traits` template removed in 16.3, so
+`std::basic_string<long long>` compiles again. The base template remains
+deprecated and is slated for removal.
 
-For rebuilt applications, paragraph direction is content-based, button-like
-pickers use fitted sizing, and a `NavigationLink` produces one view instead of a
-view list in list contexts. Explicitly configure writing direction or button
-sizing where required, and move escaping `containerValue(_:_:)` modifiers
-outside the link.
+### Enumerate all product entitlements
 
-### Keep Indirect Metal Pipelines Resident
+Replace deprecated `Transaction.currentEntitlement(for:)` with
+`Transaction.currentEntitlements(for:)`. The latter returns all transactions that
+entitle the user to the product, including Family Sharing transactions the
+single-result API can miss.
 
-With Metal 4 command encoders, add render and compute pipelines that support
-indirect command buffers to the residency set. Do this even when the current
-driver appears to tolerate a missing residency declaration.
+```swift
+var verifiedEntitlements: [Transaction] = []
+for await result in Transaction.currentEntitlements(for: product.id) {
+    if case .verified(let transaction) = result {
+        verifiedEntitlements.append(transaction)
+    }
+}
+```
 
-## Build and Runtime Compatibility
+`AppTransaction.originalPlatform` uses `AppStore.Platform`. Handle watchOS under
+the `iOS` case because the separate `watchOS` case was removed.
 
-### Match Xcode to Its Host
+## Common API changes
 
-Xcode 16.3 requires macOS Sequoia 15.2 or later. Xcode 16.4 requires macOS
-Sequoia 15.3 through macOS Tahoe 26.1. Xcode 26 requires macOS Sequoia 15.6 or
-later. Keep local and CI hosts within the selected Xcode release's supported
-range.
+### Control introductory offers and attribution
 
-### Respect Device Debugging Floors
+Pass a compact JWS signed by your server in
+`Product.PurchaseOption.introductoryOfferEligibility(compactJWS:)` to block
+redemption or apply the offer even when the customer would otherwise be
+ineligible. `isEligibleForIntroOffer(for:)` returns `false` when the user has no
+signed-in App Store account; have the user sign in before requesting again.
 
-Xcode 16.3 supports on-device debugging for iOS and tvOS 15 or later, watchOS 7
-or later, and visionOS. Xcode 26 raises the watchOS floor to 8 while retaining
-the iOS and tvOS 15 floors.
+Multiple AdAttributionKit re-engagement conversions can run concurrently. Pass
+the conversion tag from the re-engagement URL parameter to `updateConversionValue`
+to update the matching conversion.
 
-### Account for Explicit Swift Modules
+### Opt in to URLSession HTTP loading
 
-Swift explicit modules are enabled by default for Swift targets, except for
-targets using a pre-Swift-5 language version or Swift/C++ interoperability. If a
-severe compatibility issue blocks a build, use
-`SWIFT_ENABLE_EXPLICIT_MODULES=NO` as a temporary opt-out while fixing it.
-
-### Treat C++ Container Layout as ABI-Sensitive
-
-The toolchain can change the layout of `std::unordered_map`,
-`std::unordered_set`, their multi variants, and `std::deque` when rebound
-allocators share an empty base. Enclosing layouts can also change when an empty
-allocator, comparator, or hasher is reused through `[[no_unique_address]]` or
-empty inheritance. Rebuild ABI boundaries together and avoid persisting such
-layouts.
-
-### Diagnose Core Data Concurrency
-
-The imported concurrency annotations make `NSManagedObject` non-`Sendable` and
-`NSManagedObjectContext` `Sendable`; context `perform` closures are also
-`Sendable`. Keep managed objects inside their context's scope, and launch with
-`-com.apple.CoreData.ConcurrencyDebug 1` to catch violations.
-
-### Recognize Nonatomic Property Races
-
-A synthesized Objective-C nonatomic setter may temporarily store the sentinel
-`0x400000000000bad0` (`0xbad0` on 32-bit watchOS). A concurrent read that crashes
-on this value points to unsafe simultaneous property access.
-
-## High-Value API Changes
-
-### Opt In to the New HTTP Loading Mode
-
-Set `usesClassicLoadingMode` to `false` on a `URLSessionConfiguration` to test
-the new HTTP loader before it becomes the default:
+Set the new mode on the configuration before creating the session. A future
+release will make this mode the default.
 
 ```swift
 let configuration = URLSessionConfiguration.default
@@ -154,56 +128,73 @@ configuration.usesClassicLoadingMode = false
 let session = URLSession(configuration: configuration)
 ```
 
-### Use StoreKit's Expanded Commerce Metadata
+### Adjust SwiftUI sizing, navigation, and gestures
 
-Advanced Commerce purchases and
-`introductoryOfferEligibility(compactJWS:)` are available. New transaction data
-includes `appTransactionID`, `originalPlatform`, and `period`; the platform type
-is `AppStore.Platform`, and the former `watchOS` case is folded into `iOS`.
+`ControlSize` is comparable and `controlSize(_:)` accepts a range to clamp the
+size inherited from the environment. With the iOS and macOS 26 SDKs, pickers
+that render as buttons fit their content by default; apply
+`.buttonSizing(.flexible)` to fill the available width.
 
-### Use SwiftUI Control and Section APIs
+With the version 26 SDKs, a `NavigationLink` forms a single view in view-list
+contexts. Apply `containerValue` to the link itself when the enclosing container
+needs a value previously set on the label or by the link's `ButtonStyle`.
 
-`ControlSize` is comparable, and `controlSize(_:)` accepts a range that clamps
-the environment value. `sectionActions(content:)` adds section actions; they
-remain trailing on macOS and become individual form rows on iOS and iPadOS.
+With the iOS, macOS, tvOS, and visionOS 26 SDKs, plain SwiftUI gestures yield to a
+view's existing UIKit and AppKit recognizers as well as its SwiftUI gestures.
+Use `highPriorityGesture(_:isEnabled:)` to take precedence or
+`simultaneousGesture(_:isEnabled:)` for equal priority.
 
-### Select Gesture Priority Explicitly
+On iOS and iPadOS, place inspector columns in a `NavigationSplitView` hierarchy
+for presentation. Rebuilding with the 26 SDK can also make inspector toolbar
+items depend on navigation.
 
-Use `highPriorityGesture(_:isEnabled:)` when a SwiftUI gesture must precede a
-native UIKit or AppKit recognizer. Use `simultaneousGesture(_:isEnabled:)` when
-both should receive equal priority.
+### Control paragraph writing direction
 
-### Exercise Swift Testing Exit Paths
+`Text`, `TextEditor`, and `TextField` now derive each paragraph's base direction
+from its contents. Set `AttributedString.writingDirection` for individual
+paragraphs, or apply `.writingDirection(strategy: .layoutBased)` to follow the
+view's layout direction throughout.
 
-Swift Testing can test code paths that terminate through `precondition()`,
-`fatalError()`, or another process exit. Use
-`swift test --attachments-path <directory>` to control attachment output.
+## Build and testing quick reference
 
-### Use Background Nearby Interaction Deliberately
+Enable compilation caching for Swift and C-family code through **Enable
+Compilation Caching** or the per-user project settings in Xcode 26.
 
-An application with an active Live Activity can perform Ultra Wideband ranging
-through Nearby Interaction while backgrounded. Tie background ranging to the
-Live Activity's active lifetime.
+Xcode 26 enables Swift explicit modules by default, including for targets using
+Swift/C++ interop. Language modes older than Swift 5 keep their disabled default;
+`SWIFT_ENABLE_EXPLICIT_MODULES = NO` opts a target out.
 
-## Common Diagnostic Traps
+Xcode 26 downloads a prebuilt swift-syntax library by default for Swift macro
+builds. When troubleshooting an affected build involving `_SwiftSyntaxCShims` or
+legacy preview execution, quit Xcode, disable prebuilts with the command below,
+clear the project's DerivedData, and rebuild after reopening Xcode.
 
-- Safari extensions are absent from iOS and visionOS Simulator; test them on a
-  device.
-- An iOS 18.3 Simulator runtime used with Xcode 16.4 includes the fix for
-  `NSURLSession` requests that otherwise always timed out.
-- `isEligibleForIntroOffer(for:)` returns `false` when no App Store account is
-  signed in.
-- `ISO8601FormatStyle` accepts fractional seconds regardless of the
-  `includingFractionalSeconds` setting.
-- `UIScreen.mainScreen` is deprecated; audit existing uses and avoid adding new
-  dependencies on it.
-- The generic `std::char_traits` base template is temporarily restored but
-  remains deprecated and should not anchor new code.
-- `devicectl diagnose` collects a sysdiagnose from the Mac and every available
-  device by default; account for the broader collection scope.
+```sh
+defaults write com.apple.dt.Xcode IDEPackageEnablePrebuilts NO
+```
 
-## Distribution Check
+Specify a destination for Swift Testing attachments when running a package's tests:
 
-Before uploading, verify that the archive was produced with an accepted Xcode
-and platform SDK. Current App Store submission requirements are detailed in
-[Networking, security, and distribution](references/networking-security-and-distribution.md).
+```sh
+swift test --attachments-path ./test-attachments
+```
+
+## Distribution requirements
+
+Since April 28, 2026, App Store Connect uploads for iOS, iPadOS, tvOS, visionOS,
+and watchOS require Xcode 26 or later and at least the version 26 SDK for the
+app's platform.
+
+Since January 31, 2026, submitting updates requires answering the revised
+age-rating questions for each app under **App Information** in App Store Connect.
+App updates for EU distribution have required trader status since October 16,
+2024. Since February 17, 2025, an app can stay available in EU storefronts only
+after its trader status is provided and verified.
+
+Add the SHA-2 `USERTrust RSA Certification Authority` root to the trust store used
+by your APNs provider. The APNs server certificate changed in sandbox on January
+20, 2025 and in production on February 24, 2025.
+
+See the networking, security, and distribution reference for macOS upload
+attributes, receipt certificates, REST API migration, Game Center setup, and
+subscription report requirements.

@@ -2,9 +2,9 @@
   "patch": "maplibre-native-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T14:10:34Z",
+  "built_at": "2026-12-01T01:27:37Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "android-11.8.0": {
@@ -47,7 +47,62 @@
       "codex": "gaps",
       "build": "included"
     },
+    "android-13.5.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "android-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "android-sdk": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "core-architecture": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "desktop-bindings": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "developer-documentation": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "github-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "ios-sdk": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "native-js-interop": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "native-style": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "node-changelog": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "qt-bindings": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -62,32 +117,27 @@
       "codex": "gaps",
       "build": "included"
     },
-    "native-style": {
+    "repository": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "android-sdk": {
+    "style-specification": {
       "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-09-maplibre-maplibre-native-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "ios-sdk": {
-      "kind": "unversioned",
+    "2026-10-maplibre-maplibre-native-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "desktop-bindings": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "native-js-interop": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "android-13.5.0": {
+    "2026-11-maplibre-maplibre-native-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

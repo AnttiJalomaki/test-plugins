@@ -2,9 +2,9 @@
   "patch": "cloudflare-d1-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-07-29T03:06:58Z",
+  "built_at": "2026-12-01T01:34:46Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "2025": {
@@ -17,25 +17,10 @@
       "codex": "gaps",
       "build": "included"
     },
-    "workers-binding-api": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "prepared-statements-and-sql": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "read-replication": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "local-development": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
+    "2026-migrations-pattern-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "backup-and-transfer": {
       "kind": "unversioned",
@@ -47,11 +32,108 @@
       "codex": "gaps",
       "build": "included"
     },
+    "data-location-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "database-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "debugging": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "debugging-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "import-export": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "local-development": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "local-development-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "migrations": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "prepared-statements": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "prepared-statements-and-sql": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "product-changelog": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "read-replication": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "read-replication-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "release-notes": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "sql-statements": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "time-travel": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "workers-binding-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "workers-binding-api-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-10-cloudflare-d1-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-cloudflare-d1-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "2026-migrations-pattern-update-2"
+  ]
 }

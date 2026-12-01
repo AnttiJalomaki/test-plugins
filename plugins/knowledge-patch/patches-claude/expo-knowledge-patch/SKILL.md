@@ -1,7 +1,7 @@
 ---
 name: expo-knowledge-patch
 description: Expo
-version: "SDK 56"
+version: "SDK 58"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,144 +10,201 @@ metadata:
 
 # Expo Knowledge Patch
 
-Use this skill when upgrading, configuring, or implementing an Expo application whose installed SDK falls within this patch's frontmatter compatibility. Inspect the project's `expo` version, app config, native projects, and EAS configuration before applying version-dependent advice.
+Load this skill when upgrading an Expo app, migrating changed APIs, configuring
+native builds or EAS, or working with Expo Router, Expo UI, and Expo modules.
+Use the topic references for complete guidance, examples, and release attribution.
 
-## Index
+## Reference index
 
 | Reference | Topics |
-|---|---|
-| [Runtime upgrades and tooling](references/runtime-upgrades-and-tooling.md) | React Native and React pairing, platform floors, Hermes, templates, CLI, config loading, Metro, resolvers, removals and deprecations |
-| [Router, UI, and web](references/router-ui-and-web.md) | Expo Router migrations and native APIs, Expo UI, web rendering, status and navigation bars, blur, and DOM components |
-| [Native modules and integration](references/native-modules-and-integration.md) | Modules Core, precompiled and inline modules, generated interfaces, brownfield hosts, scaffolding, and Expo MCP |
-| [Data, files, and networking](references/data-files-and-networking.md) | File transfers and watching, SQLite, object APIs, global fetch, server adapters, and crypto |
-| [Media, devices, and platform services](references/media-devices-and-platform-services.md) | Audio, video, image, camera, browser, location, maps, haptics, assets, widgets, sharing, and development launcher |
-| [EAS updates and distribution](references/eas-updates-and-distribution.md) | Hermes bytecode diffs, EAS Build behavior, Convex integration, and Expo Go distribution |
+| --- | --- |
+| [Runtime Upgrades and Tooling](references/runtime-upgrades-and-tooling.md) | Runtime requirements, Hermes, precompiled builds, config plugins, Metro, TypeScript, development tools |
+| [EAS Updates and Distribution](references/eas-updates-and-distribution.md) | Update environments, bytecode patches, Expo Go, Convex, build diagnostics, MCP authorization and actions |
+| [Native Modules and Integration](references/native-modules-and-integration.md) | UIKit scenes, geometry, Swift and Kotlin modules, type generation, scaffolding, brownfield hosts |
+| [Router, UI, and Web](references/router-ui-and-web.md) | Navigation migration, tabs, stacks, safe areas, Expo UI, adaptive layouts, rendering, loaders, DOM components |
+| [Data, Files, and Networking](references/data-files-and-networking.md) | Object APIs, file operations and transfers, SQLite, fetch, encryption, authentication |
+| [Media, Devices, and Platform Services](references/media-devices-and-platform-services.md) | Audio, video, system bars, notifications, sharing, widgets, orientation, hinge state, haptics, assets |
 
-## Establish the installed target
+## Breaking changes and deprecations
 
-Read `package.json` before changing configuration. Then inspect `app.json` or the active dynamic config, `metro.config.*`, `eas.json`, package-manager overrides, and generated native projects. Do not apply a later default to an earlier SDK merely because both appear in this patch.
+### Native architecture and build requirements
 
-## Breaking changes to handle first
+SDK 55 requires the New Architecture: remove `newArchEnabled` from app config.
+For SDK 56, native iOS builds require Xcode 26.4; minimum deployment targets are
+iOS and tvOS 16.4 and macOS 13.4. Set `s.platforms = { :ios => '16.4' }` in
+custom Expo module podspecs.
+See the runtime reference for Node.js ranges and EAS build image defaults.
 
-### Treat the New Architecture as mandatory
+### iOS scenes and resizing
 
-Legacy Architecture support is gone. Remove `newArchEnabled`; it is no longer a meaningful compatibility switch. Confirm native dependencies support the React Native version paired with the installed Expo SDK.
+Expo apps use the UIKit scene life cycle to launch on iOS 27. If you customize
+`AppDelegate.swift`, migrate it for the changed delivery of app delegate callbacks.
+Replace `UIScreen.main` geometry reads in native modules with the scene-aware
+helpers in `expo-modules-core`; use `SceneGeometry.anchorPopover` on regular-width displays.
+The iOS 27 SDK makes iPhone apps resizable even with `requireFullScreen` enabled.
+iOS 27 may ignore `ScreenOrientation.lockAsync()` while the app is resizable.
 
-Native toolchain floors also moved. Check Xcode and deployment targets before diagnosing native compile errors, and update custom Expo module podspecs when the application target rises.
+### Required EAS Update environment
 
-### Configure Hermes by SDK
-
-Hermes v1 changes from an opt-in source build to the default runtime across the applicable SDKs. For the earlier opt-in, both source-build settings and the matching compiler override are required:
-
-```json
-{
-  "expo": {
-    "plugins": [["expo-build-properties", {
-      "buildReactNativeFromSource": true,
-      "useHermesV1": true
-    }]]
-  }
-}
-```
-
-For npm, pnpm, or Bun, place `hermes-compiler` in `overrides`; use `resolutions` with Yarn. For the later default, set `useHermesV1: false` only when an explicit rollback is needed. Read [Runtime upgrades and tooling](references/runtime-upgrades-and-tooling.md) for the required compiler value and the documented Reanimated memory workaround.
-
-### Migrate Router imports
-
-Expo Router no longer supplies React Navigation packages as an implicit application-facing dependency. Replace direct `@react-navigation/*` imports where possible:
+Pass `--environment` on every `eas update` invocation, including CI:
 
 ```sh
-npx expo-codemod sdk-56-expo-router-react-navigation-replace <source-directory>
+eas update --environment production
 ```
 
-Audit any remaining direct imports and install intentional dependencies explicitly.
+### Router migration
 
-### Await file moves and copies
+Expo Router ships its own navigation implementation. Migrate direct
+`@react-navigation/*` imports in Router apps with the codemod below, replacing
+`src` with your source directory. Expo Doctor warns when both routing libraries are installed.
 
-`File` and `Directory` `copy()` and `move()` return promises. Await them, or deliberately choose `copySync()` and `moveSync()`:
-
-```ts
-await source.move(destination);
-source.moveSync(destination);
+```sh
+npx expo-codemod sdk-56-expo-router-react-navigation-replace src
 ```
 
-### Remove rejected app config
+Rename headless tabs' `reset` prop to `resetOnFocus`.
+Replace removed `ExpoRequest` and `ExpoResponse` exports from `expo-router/server`
+with standard `Request` and `Response` types.
 
-Do not retain the top-level `notification` app-config field; prebuild fails when it is present. Configure notifications through the `expo-notifications` config plugin. Remove `edgeToEdgeEnabled`, and move navigation-bar and status-bar build settings into their package config plugins.
+### Android edge-to-edge and system bars
 
-### Replace removed and renamed APIs
+Remove `edgeToEdgeEnabled` from app config: edge-to-edge is mandatory when
+targeting Android 16 or newer. Move bar configuration to the
+`expo-navigation-bar` and `expo-status-bar` config plugins.
+Remove calls to deprecated no-op navigation bar background, border, behavior,
+position, and button-style APIs and status bar `backgroundColor`, `translucent`,
+and `networkActivityIndicatorVisible` APIs.
+The bar components merge instances in mount order and expose `setStyle()` and `setHidden()`.
 
-| Old use | Replacement or behavior |
-|---|---|
-| Module-level `removeSubscription` | Keep the returned subscription and call `subscription.remove()` |
-| `expo-video-thumbnails` | `expo-video.generateThumbnailsAsync` |
-| Video track `bitrate` | `averageBitrate` and `peakBitrate` |
-| `allowsFullscreen` | `fullscreenOptions.enable` |
-| Headless-tab `reset` | `resetOnFocus` |
-| `experimentalBlurMethod` | `blurMethod` |
-| Clipboard-listener `content` | Read current text with `getStringAsync()` |
-| `@expo/vector-icons` through Expo | Install it explicitly or migrate to per-set `@react-native-vector-icons/*` packages |
+### Notifications, clipboard, and carrier data
 
-Mandatory Android edge-to-edge makes many imperative `expo-navigation-bar` methods and several `expo-status-bar` props and setters deprecated no-ops. Deprecated cellular carrier constants are removed; affected iOS methods return `null`.
+Move the removed `notification` app config field to the `expo-notifications`
+config plugin to avoid a prebuild error. Android push notification calls throw
+in Expo Go and require a development build.
+The clipboard change listener's deprecated `content` property is removed;
+read text with `getStringAsync()` after a change event.
+`expo-cellular` removes deprecated carrier constants; carrier methods on iOS return `null`.
 
-### Do not rely on Expo Go for every native feature
+### Audio and video migration
 
-Android push notifications error in Expo Go and require a development build. `expo-av` is absent from Expo Go and no longer patched. The later Expo Go build also has platform-specific distribution constraints; see [EAS updates and distribution](references/eas-updates-and-distribution.md).
+Expo Go drops `expo-av`; migrate playback and recording to `expo-video` and `expo-audio`.
+Replace `VideoView`'s `allowsFullscreen` with `fullscreenOptions={{ enable: true }}`.
+Move thumbnail generation from `expo-video-thumbnails` to `generateThumbnailsAsync`
+in `expo-video`. Use `averageBitrate` and `peakBitrate` instead of deprecated `bitrate`.
 
-## High-value current APIs
+### Files, object APIs, and SQLite
 
-### Use the universal Expo UI surface
+`File.copy()`, `File.move()`, `Directory.copy()`, and `Directory.move()` return promises.
+Use `await file.move(destination, { overwrite: true })` to replace an existing destination;
+use `copySync()` or `moveSync()` when the operation must complete synchronously.
+The redesigned object APIs in `expo-calendar`, `expo-contacts`, and
+`expo-media-library` are stable; the original APIs are deprecated.
+On Android and iOS, use native `ArrayBuffer` instead of `JavaScriptArrayBuffer`
+for `expo-sqlite` blob columns, statement bind parameters, and session changesets.
 
-Expo UI provides common `Host`, layout, text, input, control, and sheet components across Android and iOS. Native state and synchronous worklet callbacks cover interactions that should not round-trip asynchronously through ordinary React state. Community-component compatibility entry points live under `@expo/ui/community/*`; compare props before treating them as drop-in replacements.
+### UI and dependency migrations
 
-### Choose the right native-module delivery model
+The SwiftUI beta replaced `DateTimePicker` with `DatePicker`, `Switch` with `Toggle`,
+and `CircularProgress` and `LinearProgress` with `ProgressView`.
+For Android blur, wrap background content in `BlurTargetView` and rename
+`BlurView`'s `experimentalBlurMethod` prop to `blurMethod`.
+The `expo` package dropped its `@expo/vector-icons` dependency. Add it explicitly
+to keep using it, or run `npx @react-native-vector-icons/codemod` to migrate to scoped packages.
+DOM components use `@expo/dom-webview` by default. Remove `react-native-webview`
+if installed only for DOM components, or keep it and opt out of the new default.
 
-Use inline modules when native Swift or Kotlin belongs beside one application. Use a regular Expo module for a reusable package. Use `expo-brownfield` integrated mode when React Native lives in the host project, or isolated AAR/XCFramework artifacts when the host must consume it without Node.js.
+## Build and tooling quick reference
 
-Complex modules can arrive as precompiled XCFrameworks. Set `EXPO_USE_PRECOMPILED_MODULES=0` in the actual local or EAS environment when a source build is required; do not assume a local shell setting reaches EAS.
+### Hermes and precompiled builds
 
-### Use cancellable file transfers
+Hermes v1 is on by default in SDK 56; set `useHermesV1: false` in
+`expo-build-properties` to opt out. Importing `react-native-reanimated` with Hermes v1
+can increase memory use even if the app never calls it; enable worklets bundle mode
+to work around that regression. The runtime reference also covers the earlier opt-in.
+EAS Update bytecode diffing is enabled by default in SDK 56; set
+`expo.updates.enableBsdiffPatchSupport` to `false` to opt out.
+Supported Expo modules use prebuilt XCFrameworks by default in local and EAS iOS builds.
+Set `EXPO_USE_PRECOMPILED_MODULES=0` in the relevant build environment to build them from source.
+Android codegen precompiled headers are experimental; enable them with
+`android.usePrecompiledHeaders` in `expo-build-properties`.
 
-For progress and cancellation, use `File.downloadFileAsync()` with an `AbortSignal`, or create resumable upload/download tasks. Use `File.upload()` for a simple upload. Experimental file and directory watchers are available when the lifecycle can tolerate a preview API.
+### Config, Metro, and TypeScript
 
-### Account for the global fetch implementation
+`app.config.ts` uses the project's TypeScript installation for transpilation.
+Import typed Expo config plugins from `expo-<name>/plugin`; `plugins` accepts local `.ts` paths.
+Metro's on-demand filesystem discovery resolves beyond `watchFolders`, including
+Bun or pnpm global virtual stores; use `onDemandFilesystem: false` to opt out.
+Metro defaults to the Node.js watcher and crawler; use `resolver.useWatchman: true`
+for Watchman. `import.meta` support is automatic, and `EXPO_USE_FAST_RESOLVER` is obsolete.
+New templates and `npx expo install --fix` select TypeScript 6.0.3. To retain
+a different version, add `typescript` to `expo.install.exclude` in `package.json`.
 
-`expo/fetch` supplies `globalThis.fetch`; manual imports are unnecessary. Set `EXPO_PUBLIC_USE_RN_FETCH=1` only to restore React Native fetch intentionally. Android response decompression and modern `AbortSignal` composition are described in [Data, files, and networking](references/data-files-and-networking.md).
+### Native modules and brownfield apps
 
-### Configure update diffs explicitly when reproducibility matters
+Inline Swift or Kotlin Expo modules can live alongside app JavaScript or TypeScript;
+with inline modules configured, prebuild sets up building and autolinking.
+The native integration reference covers the three watchable `expo-type-information`
+commands, `addPlatformSupport`, and local module scaffolding with `--barrel`.
+`expo-brownfield` packages an Expo app as an Android AAR or iOS XCFramework so
+the host team can integrate without a Node.js environment, with bidirectional messaging.
+Its experimental `ios.multipleFrameworks: true` option embeds multiple isolated
+Expo apps in one iOS host. Pass `turboModuleClasses` to
+`ReactNativeHostManager.initialize` to expose host TurboModules to the embedded app.
 
-Hermes bytecode binary diffs change from opt-in to default. Pin `updates.enableBsdiffPatchSupport` to the desired boolean instead of relying on an SDK-dependent default when rollout behavior must remain stable.
+## Feature quick reference
 
-## Defaults worth checking explicitly
+### Native UI and adaptive layouts
 
-### Metro file discovery
+SwiftUI and Jetpack Compose APIs are stable, and Expo UI is included in Expo Go
+and the default project template. Universal `Host`, `TextInput`, `Slider`, and
+`BottomSheet` components can share layouts across Android, iOS, and web; web support is experimental.
+Use `useNativeState` for SwiftUI or Compose state from JavaScript. `TextField`
+accepts that state as `value` and a `WorkletCallback` as `onValueChange` for synchronous controlled input.
+Check replacement prop compatibility before switching to Expo UI community component imports.
+SwiftUI `ArrangementView` arranges primary and secondary views side by side or as
+an overlay as fold and device pose change; use window size for custom adaptive layouts.
 
-The on-demand filesystem and native Node.js watcher replace `watchFolders` and Watchman as defaults. Set `experiment.onDemandFilesystem: false` in app config to disable the former, or set `resolver.useWatchman` in Metro config to restore Watchman. `import.meta` is enabled automatically.
+### Navigation rails and hinge events
 
-### DOM components
+iOS can place native bars in a vertical rail on either edge with Router's `Stack`
+or `NativeTabs`, or SwiftUI navigation through Expo UI's `Host`.
+Run `npx expo install react-native-safe-area-context` and apply horizontal insets
+with `SafeAreaView` where content needs them, including inside scroll views.
+`expo-hinge` exposes hinge angle and state via `useHinge()`, `getHinge()`, and
+`addHingeListener()` on foldables with iOS 27.1 or later or Android 11 or later.
+Attach SwiftUI's `onHingeChange` to an individual view; a handler created with
+`useWorkletCallback` runs on the UI thread.
 
-DOM components use `@expo/dom-webview` by default and no longer require `react-native-webview`. Opt out when the application must keep the previous WebView implementation.
+### Web rendering and loaders
 
-### Precompiled native modules
+On web, enabling `unstable_useServerRendering` streams server-rendered output.
+Export `generateMetadata` for the initial page load; use `<Head>` for updates after hydration.
+`createStaticLoader` passes only route params. `createServerLoader` always supplies
+a `request` and throws during static generation. Export `SuspenseFallback` from
+a `_layout` route to override its default loading UI; it can receive route parameters.
+The Router reference retains the alpha SSR and experimental data-loader guidance.
 
-Complex Expo modules use prebuilt iOS XCFrameworks by default for local and EAS builds. Source builds require `EXPO_USE_PRECOMPILED_MODULES=0` in the corresponding build environment.
+### Fetch, files, and media
 
-## Router and server-rendering checks
+`globalThis.fetch` uses `expo/fetch`; set `EXPO_PUBLIC_USE_RN_FETCH=1` in `.env`
+to restore React Native's fetch. Expo fetch supports `AbortSignal.timeout()` and
+`AbortSignal.any()`, plus Brotli, gzip, and zstd response decompression on Android.
+`File.downloadFileAsync()` accepts an `AbortSignal` and reports progress;
+`file.createUploadTask()` supports progress and cancellation, and
+`File.createDownloadTask()` supports resumable downloads.
+`File.watch()` and `Directory.watch()` provide experimental change notifications.
+Use `useAudioStream` in `expo-audio` for real-time microphone buffers.
+Stable `expo-widgets` widgets and Live Activities have full environment access
+and can render without pre-rendering.
 
-- On native stacks, verify platform support before using experimental toolbars, split views, form-sheet footers, predictive back, or Stack v5.
-- `expo-router/server` uses standard `Request` and `Response` objects.
-- `createStaticLoader` receives route params without a request.
-- `createServerLoader` always receives a request and fails during static generation.
-- Use `generateMetadata` for initial web metadata; use `<Head>` for post-hydration updates.
-- Export `SuspenseFallback` from a `_layout` route to replace the default Suspense loading UI.
+### EAS and Expo MCP
 
-## Safe upgrade workflow
-
-1. Confirm the installed Expo SDK and package-manager lockfile.
-2. Align React Native, React, Node.js, Xcode, deployment targets, and Expo package majors.
-3. Remove rejected config and migrate renamed or asynchronous APIs.
-4. Run the Router and vector-icons codemods when their old imports are present.
-5. Regenerate native projects or apply the equivalent native configuration deliberately.
-6. Build a development client; do not use Expo Go as proof that native integrations work.
-7. Exercise updates, deep links, background media, file transfers, and server rendering on every affected platform.
-8. Review the linked topic references before changing preview APIs or opting out of new defaults.
+`eas integrations:convex:connect` installs `convex` and provisions or links a
+Convex project with a development deployment; the EAS reference details the environment variables.
+The EAS Build dashboard shows per-step `xcodebuild` and Gradle timings.
+Expo MCP can start production iOS builds, check status, submit the latest iOS build
+to TestFlight, run deploy workflows, inspect logs, and read store diagnostics.
+Retrieving TestFlight crashes and feedback requires an App Store Connect key associated with the Expo account.
+Screenshots, tap automation, React Native DevTools, and the Router sitemap require
+a dev server running alongside the simulator. See the EAS reference for connector
+setup, organization approval, shared plan limits, and public review-reply previews.

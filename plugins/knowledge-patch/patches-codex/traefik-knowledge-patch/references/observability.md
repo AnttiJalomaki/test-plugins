@@ -1,58 +1,119 @@
 # Observability
 
-## Identify OTLP signals
+## Signal selection and tracing
 
-The OTLP metrics exporter can set OpenTelemetry `service.name`; configure it to
-give emitted metrics an explicit service identity (3.2.0).
+### Entry point and router observability (batch 3.3.0)
 
-Metrics also accept `resourceAttributes`. Resource detection covers application
-logs, access logs, metrics, and traces, and Kubernetes resource attributes are
-added automatically to logs and traces when Traefik runs in Kubernetes (3.5.0).
+Set `accessLogs`, `metrics`, or `tracing` under `entryPoints.<name>.observability` to set entry point defaults for globally enabled signals. Override those defaults for a router under `http.routers.<name>.observability`, for example with `observability: {accessLogs: false}`.
 
-Traefik can export application and access logs through OpenTelemetry when the
-required experimental flag is enabled (3.3.0). OTLP logging can coexist with
-stdio access-log output (3.7.0), so keep a local stream when operations require
-both local and remote collection.
+### IngressRoute child router observability (October release notes[^october])
 
-## Correlate requests and traces
+In 3.7.15, the Kubernetes CRD provider accepts observability metadata on child routers in a multi-layer routing configuration. [Child router metadata](https://github.com/traefik/traefik/pull/14018)
 
-Access logs can include the trace ID and entry point's span ID (3.2.0). Use them
-to correlate proxy requests with distributed traces.
+### Trace verbosity (batch 3.5.0)
 
-Tracing has a verbosity setting and emits fewer spans by default. Set verbosity
-explicitly when consumers depend on the earlier span detail (3.5.0).
+Tracing emits fewer spans by default. Increase trace verbosity when you need more detail about middleware execution. [Trace verbosity](https://github.com/traefik/traefik/pull/11870)
 
-Access logs use OpenTelemetry-conformant trace-context attributes and can
-include Kubernetes Ingress fields (3.7.0).
+### Kubernetes resource attributes in telemetry (batch 3.5.0)
 
-## Scope observability
+In Kubernetes, OpenTelemetry logs and traces automatically carry Kubernetes resource attributes. [Automatic resource attributes](https://github.com/traefik/traefik/pull/11906)
 
-Metrics, tracing, and access logging can be controlled at both entry-point and
-router scope rather than only globally (3.3.0). Decide whether a global default
-or a route-specific override owns each signal before changing configuration.
+## Application logs and access logs
 
-ForwardAuth can expose an authenticated user to access logs through
-`LogUserHeader` (3.2.0). Treat the selected identity header as sensitive and
-ensure the authentication boundary controls it.
+### Experimental OTLP logs (batch 3.3.0)
 
-## Use diagnostics and secret files
+Set `experimental.otlpLogs: true` in static configuration to enable OTLP log export. Configure exporters under `log.otlp` and `accessLog.otlp` for application logs and access logs, respectively.
 
-The API exposes a support-dump endpoint for collecting diagnostic state
-(3.3.0). Protect it with the same care as other operational APIs.
+```yaml
+experimental:
+  otlpLogs: true
+accessLog:
+  otlp:
+    http:
+      endpoint: http://collector:4318/v1/logs
+```
 
-`metrics.influxdb2.token` may point to a file containing the secret rather than
-embedding the token directly in configuration (3.7.0).
+### Access logs with OTLP (batch 3.7.0)
 
-Consul, Consul Catalog, and Nomad log their provider namespace at startup,
-which helps distinguish provider instances during diagnosis (3.6.0).
+Access logs can go to stdio while also exporting to OTLP. Ingress access logs gain Kubernetes Ingress fields, and access-log trace context attributes follow OpenTelemetry conventions. [Stdio and OTLP](https://github.com/traefik/traefik/pull/12307) · [Ingress fields](https://github.com/traefik/traefik/pull/12913) · [Trace attributes](https://github.com/traefik/traefik/pull/12801)
 
-## Configure the API and dashboard
+### Trace context in access logs (batch 3.2.0)
 
-The API and dashboard can use a configurable base path (3.3.0). Set it when the
-UI is mounted below a reverse-proxy prefix.
+Access logs include the trace ID and the entry point span ID when trace context is available. Use those IDs to correlate the request with its trace.
 
-The Web UI's automatic theme is the default theme choice (3.4.0).
+### Access log field names (November release notes[^november])
 
-The dashboard includes a certificate overview with certificate domains,
-expiration, and attached HTTP/TCP routers. Service details include server
-weights, and the dashboard name is configurable (3.7.0).
+Use `entryPointName` for the entry point and `trace_id` and `span_id` for trace correlation when parsing JSON access logs. [JSON access log fields](https://github.com/traefik/traefik/pull/14302)
+
+### OTLP access log fields (batch 3.7.13)
+
+OTLP access-log body formatting now uses the entry's assigned level and timestamp. [OTLP formatting](https://github.com/traefik/traefik/pull/13767)
+
+### ForwardAuth user in access logs (batch 3.2.0)
+
+Set `forwardAuth.logUserHeader: X-Auth-User` when the authentication service returns the username in its `X-Auth-User` response header. The value becomes the access log's client username.
+
+### IngressRoute metadata in access logs (October release notes[^october])
+
+In 3.7.14, access logs can include metadata from the Kubernetes `IngressRoute` that handled a request. [IngressRoute metadata](https://github.com/traefik/traefik/pull/12985)
+
+### Access log query parameters (November release notes[^november])
+
+Version 3.8.0 includes an option to omit query parameters from the access log's `RequestPath` field. [Query parameter omission](https://github.com/traefik/traefik/pull/13091)
+
+### Access log rotation (October release notes[^october])
+
+The 3.7.14 documentation clarifies that `USR1` reopens only the access log file during log rotation. [Access log signal](https://github.com/traefik/traefik/pull/13955)
+
+### Static provider redaction (November release notes[^november])
+
+Versions 2.11.64, 3.7.20, and 3.8.0 redact static plugin provider configuration in logs. The two v3 releases also redact static provider fields for Docker, Swarm, HTTP, and Knative. [Plugin provider redaction](https://github.com/traefik/traefik/pull/14304) · [Provider field redaction](https://github.com/traefik/traefik/pull/14305)
+
+## Metrics export and labels
+
+### OTLP metrics service name (batch 3.2.0)
+
+Set `metrics.otlp.serviceName` to control the `service.name` resource attribute on exported metrics.
+
+### OTLP metrics resource attributes (batch 3.5.0)
+
+Set `metrics.otlp.resourceAttributes` to add resource attributes to exported metrics. [Metrics resource attributes](https://github.com/traefik/traefik/pull/11908)
+
+```yaml
+metrics:
+  otlp:
+    http:
+      endpoint: http://collector:4318/v1/metrics
+    resourceAttributes:
+      deployment.environment.name: production
+```
+
+### InfluxDB 2 token files (batch 3.7.0)
+
+`metrics.influxdb2.token` accepts a file path for loading the metrics token from a mounted secret. [Token files](https://github.com/traefik/traefik/pull/12458)
+
+### QUERY metrics label (November release notes[^november])
+
+HTTP metrics recognize `QUERY` as a method label in 3.8.0. [QUERY metrics labeling](https://github.com/traefik/traefik/pull/13667)
+
+## Diagnostics and dashboard
+
+### Support dump API (batch 3.3.0)
+
+Request `GET /api/support-dump` to download a diagnostic archive for the running instance.
+
+### API and dashboard base path (batch 3.3.0)
+
+Set the static option `api.basePath: /proxy` to serve the API and dashboard under `/proxy/api` and `/proxy/dashboard/`. Include those prefixes in the router rule when exposing `api@internal`.
+
+### Automatic dashboard theme (batch 3.4.0)
+
+The dashboard now defaults to its `auto` theme, which follows the client’s light or dark preference.
+
+### Certificate dashboard (batch 3.7.0)
+
+Open **Certificates** in the dashboard to inspect in-use certificates, covered domains, expiration, and associated HTTP and TCP routers. [Certificate view](https://github.com/traefik/traefik/pull/12628)
+
+[^october]: Source batch: 2026-10-traefik-traefik-release-notes.
+
+[^november]: Source batch: 2026-11-traefik-traefik-release-notes.

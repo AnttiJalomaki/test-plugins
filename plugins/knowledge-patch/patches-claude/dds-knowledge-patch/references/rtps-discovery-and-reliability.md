@@ -1,102 +1,37 @@
 # RTPS discovery and reliable delivery
 
-Use this reference to analyze DDSI-RTPS packet captures, distinguish
-participant discovery from endpoint discovery, and follow reliable repair. The
-protocol details here correspond to `ddsi-rtps-2.5`.
+RTPS guidance (`ddsi-rtps-2.5`).
 
-## Resolve wire identities and locators
+## Submessage context and byte order
 
-An RTPS `GUID` combines a participant `GuidPrefix` with an entity-local
-`EntityId`. Predefined entity IDs identify the built-in discovery endpoints.
+Decode each submessage header and its fields using that submessage's endianness
+flag, and apply `INFO_SRC`, `INFO_DST`, and `INFO_TS` to update the source,
+destination, and timestamp context for subsequent submessages. The serialized
+payload has its own encapsulation that identifies its representation and byte
+order.
 
-A `Locator` supplies:
+## Discovery and user-data locators
 
-- a transport kind;
-- a port; and
-- an address.
+SPDP advertises metatraffic locators for discovery, default locators, and
+built-in endpoint availability. If participants are visible but endpoints are
+missing, check for reliable SEDP publication and subscription announcements
+over the discovery path, then verify reachability of the advertised user-data
+locators separately.
 
-Successful multicast discovery proves neither that advertised unicast
-user-data locators are reachable nor that user traffic can return in the
-opposite direction. Validate the advertised locators, routing, firewall rules,
-and bidirectional reachability independently.
+## Participant lease and disposal
 
-RTPS messages can update the context applied to following submessages:
+When the participant lease advertised in SPDP expires or the participant
+explicitly disposes of its discovery data, remove the remote participant proxy
+and its dependent endpoint matches.
 
-| Context submessage | Context changed |
-| --- | --- |
-| `INFO_SRC` | Source |
-| `INFO_DST` | Destination |
-| `INFO_TS` | Timestamp |
+## Sequence gaps and duplicate repair messages
 
-Carry that context forward when decoding a compound RTPS message.
+Use `GAP` to mark writer sequence numbers a reader should stop requesting,
+including changes filtered out for that reader or already removed from writer
+history. `ACKNACK` uses a sequence-number bitmap to report missing changes,
+and control-message count fields distinguish newer messages from duplicates.
 
-## Track sequencing per writer
+## Fragment-level repair
 
-A change is identified by the writer GUID plus a monotonically increasing,
-writer-local sequence number. Sequence numbers are not global across writers
-and are not wall-clock timestamps.
-
-Do not merge changes from multiple writers by comparing their sequence
-numbers. If application-wide ordering is required, implement it with an
-appropriate DDS ordering policy or application-level data rather than
-inventing a global RTPS order.
-
-## Follow reliable repair
-
-The principal whole-change repair exchange is:
-
-1. `HEARTBEAT` advertises the writer's available sequence-number range.
-2. `ACKNACK` reports the reader's next expected sequence number and a bitmap
-   of missing numbers.
-3. The writer retransmits changes that are available and requested.
-4. `GAP` tells the reader to stop requesting changes that are filtered,
-   removed, or otherwise unavailable.
-
-For a fragmented sample, `DATA_FRAG` carries fragments.
-`HEARTBEAT_FRAG` and `NACK_FRAG` provide fragment-level advertisement and
-repair. Inspect both whole-change and fragment-level exchanges before
-classifying repeated traffic as a stalled repair.
-
-## Diagnose SPDP participant discovery
-
-SPDP periodically announces participant-level information over multicast
-and/or configured unicast, including:
-
-- participant identity;
-- protocol and vendor data;
-- metatraffic and default locators;
-- built-in endpoint availability; and
-- lease duration.
-
-Receiving SPDP creates proxy state for the remote participant. Lease expiry or
-explicit disposal removes that proxy state and its dependent matches.
-
-SPDP establishes participant visibility only. It does not carry the complete
-catalog of user publications and subscriptions. A participant appearing in a
-discovery tool or packet capture is therefore not proof that a user endpoint
-was announced or matched.
-
-## Diagnose SEDP endpoint discovery
-
-SEDP uses reliable built-in writers and readers to exchange publication and
-subscription announcements. Those announcements include:
-
-- endpoint GUIDs;
-- association with the participant;
-- topic and type information;
-- locators; and
-- QoS relevant to endpoint matching.
-
-This exchange can wait on reliable communication between the built-in
-endpoints. When SPDP shows a participant but no user endpoints match, inspect
-SEDP for missing announcements, incomplete built-in reliable repair,
-unreachable advertised addressing, and mismatched topic/type/QoS data.
-
-Use the boundary explicitly:
-
-| Observation | First diagnostic layer |
-| --- | --- |
-| No remote participant proxy | SPDP transport, peers, leases, or locators |
-| Remote participant but no endpoint announcement | Built-in endpoint availability and SEDP reliability |
-| Endpoint announcements but no match | Topic, type, partitions, QoS, or user-data locators |
-| Match exists but samples stall | Data path, reliable repair, resource limits, or reader state |
+When a sample spans `DATA_FRAG` submessages, `HEARTBEAT_FRAG` and `NACK_FRAG`
+support repair of missing fragments within that writer change.

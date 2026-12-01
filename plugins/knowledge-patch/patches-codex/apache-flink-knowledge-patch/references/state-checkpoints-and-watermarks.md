@@ -1,121 +1,164 @@
 # State, Checkpoints, and Watermarks
 
-## State architecture and async access (`2.0-migration`)
+## Remote and asynchronous working state
 
-Flink 2.0 introduces remote storage as primary state storage, asynchronous
-execution, a disaggregated backend, and SQL operators that perform asynchronous
-state access in parallel. This architectural change does not imply automatic
-state compatibility with Flink 1.x: new collection serializers and Kryo 5.6 are
-enabled, while compatibility for existing state and savepoints is not guaranteed.
+### Disaggregated state can use remote primary storage (Flink 2.0-migration)
 
-## Async state follow-up fixes
+Flink can use remote storage as the primary store for working state. SQL operators can access disaggregated state asynchronously.
 
-- DataStream `process()` operators support async state access in Flink 2.0.1.
-  User async-function timeout callbacks no longer trigger unintended retries
-  (`2.0.1`).
-- ForSt supports `GROUP BY` operators using async state execution without the
-  prior backend error in Flink 2.0.2 (`2.0.2`).
+### SQL asynchronous state is opt-in (Flink 2.0.0)
 
-## Local recovery and adaptive scheduling (`2.0-migration`)
+Enable asynchronous state access for supported SQL operators, including joins, window aggregations, and group aggregations. Flink switches supported operators automatically when the setting is enabled.
 
-Adaptive Scheduler local recovery is controlled by
-`execution.state-recovery.from-local`, default `false`. Enable it explicitly when
-task-local recovery is required:
-
-```yaml
-execution.state-recovery.from-local: true
+```sql
+SET 'table.exec.async-state.enabled' = 'true';
 ```
 
-`jobmanager.adaptive-scheduler.executing.resource-stabilization-timeout`
-controls how long the JobManager waits after resource changes before scaling.
-`jobmanager.adaptive-scheduler.min-parallelism-increase` is deprecated.
+### DataStream process functions support asynchronous state (Flink 2.0.1)
 
-## Sink checkpoint topology (`2.0-migration`, `2.0.1`)
+DataStream jobs can use asynchronous state access in `process()` operators. [FLINK-37623](https://issues.apache.org/jira/browse/FLINK-37623)
 
-Flink disables unaligned checkpoints on connections inside a sink's expanded
-pre-commit, committer, or post-commit topology. This ensures committables exist
-when `notifyCheckpointComplete` runs. Flink 2.0.1 fixes a regression that disabled
-unaligned checkpoints on every connection; unrelated eligible connections keep
-the feature.
+### ForSt group aggregation with asynchronous state (Flink 2.0.2)
 
-## Commit and exactly-once correctness
+Flink fixes a ForSt state backend failure when a SQL `GROUP BY` runs with asynchronous state enabled. [FLINK-38567](https://issues.apache.org/jira/browse/FLINK-38567)
 
-- Flink 1.20.3 fixes `GlobalCommitterOperator` failing to commit after writer or
-  committer scaling and `CommitterOperator` omitting pending committables from
-  checkpoints (`1.20.3`).
-- Flink 2.0.1 prevents `SinkWriter` from inferring end-of-input during rescaling.
-  State Processor API jobs with an exactly-once Kafka sink also avoid
-  `InvalidPidMappingException` (`2.0.1`).
-- Flink 2.2.1 prevents custom-partitioned data corruption with unaligned
-  checkpointing (`2.2.1`).
+### Query keyed state with SQL (Flink 2.1-migration)
 
-## Recovery and file handling
+The keyed-state SQL connector reads keyed state from a checkpoint or savepoint, so SQL queries can inspect state and validate migrations. [FLINK-36929](https://issues.apache.org/jira/browse/FLINK-36929)
 
-### Flink 1.20.3 repairs (`1.20.3`)
+## ForSt state files and transfers
 
-- Unaligned-checkpoint recovery works after rescaling when one task has multiple
-  exchanges.
-- File-merged checkpoints no longer hit a recovery-time NPE after failover.
-- Lost RPC messages no longer cause the checkpoint file-merging manager to
-  delete its directory unexpectedly.
-- RocksDB serializes and deserializes null state consistently instead of
-  throwing an NPE or applying asymmetric logic.
+### ForSt cleans up partial checkpoint uploads (Flink 2.0.1)
 
-### Flink 2.0.x repairs (`2.0.1`, `2.0.2`)
+The ForSt state backend removes files left by a partially uploaded checkpoint when using path copying. [FLINK-37867](https://issues.apache.org/jira/browse/FLINK-37867)
 
-- Tiered Storage works with Buffer Debloating.
-- ForSt copies paths with `maxTransferBytes`, removes half-uploaded checkpoint
-  files, and preserves a directory that already existed.
-- RocksDB native compaction threads have the user class loader for state TTL,
-  and `rocksdb.use-ingest-db-restore-mode` avoids an intermittent restore
-  `IndexOutOfBoundsException`.
-- A delayed checkpoint notification no longer reuses SST files that have since
-  been re-uploaded.
+### ForSt path copying respects the transfer limit (Flink 2.0.1)
 
-## Checkpoint during unaligned recovery (`2.3-migration`)
+ForSt honors the `maxTransferBytes` limit when copying state by path. [FLINK-37868](https://issues.apache.org/jira/browse/FLINK-37868)
 
-Flink can preserve progress while restored channel state is still being
-consumed, reducing replay after another restart or rescale. It is disabled by
-default and requires both options:
+### ForSt preserves pre-existing directories (Flink 2.0.1)
+
+The ForSt state backend keeps its directory when it finds that the directory already exists. [FLINK-38433](https://issues.apache.org/jira/browse/FLINK-38433)
+
+## RocksDB state and recovery
+
+### RocksDB recovery can use `s5cmd` (Flink 2.0-migration)
+
+Flink can be configured to use `s5cmd` to download state files from S3 when restoring a RocksDB-backed job.
+
+### RocksDB state serializes nulls consistently (Flink 1.20.3)
+
+The RocksDB state backend fixes a `NullPointerException` when serializing nulls and makes serialization and deserialization agree on how to handle them. [FLINK-38137](https://issues.apache.org/jira/browse/FLINK-38137)
+
+### RocksDB TTL compaction can load user classes (Flink 2.0.1)
+
+The native RocksDB compaction thread can use the user-code class loader during state TTL cleanup. [FLINK-16686](https://issues.apache.org/jira/browse/FLINK-16686)
+
+### RocksDB ingest-based restores avoid an intermittent failure (Flink 2.0.1)
+
+Flink fixes an intermittent `IndexOutOfBoundsException` when restoring RocksDB state with ingest-based restore mode enabled. [FLINK-38415](https://issues.apache.org/jira/browse/FLINK-38415)
+
+## Unaligned checkpoints and recovery
+
+### Sink topologies are excluded from unaligned checkpoints (Flink 1.20.1)
+
+When unaligned checkpoints are enabled, sinks with an added topology are excluded from unaligned checkpointing.
+
+### Eligible connections retain unaligned checkpoints (Flink 1.20.2)
+
+Flink fixes a case where unaligned checkpoints were unexpectedly disabled for every connection. [FLINK-37870](https://issues.apache.org/jira/browse/FLINK-37870)
+
+### Unaligned checkpoints restore after rescaling with multiple exchanges (Flink 1.20.3)
+
+A rescaled job can recover from an unaligned checkpoint when a task has multiple exchanges. [FLINK-38267](https://issues.apache.org/jira/browse/FLINK-38267)
+
+### Unaligned checkpoints can restore when a descriptor has no state (Flink 2.0.1)
+
+Flink fixes an unaligned checkpoint restore failure that could report `Cannot get old subtasks from a descriptor that represents no state`. [FLINK-38483](https://issues.apache.org/jira/browse/FLINK-38483)
+
+### Custom partitioning with unaligned checkpoints (Flink 2.2.1)
+
+Flink fixes data corruption that could occur in jobs using a custom partitioner with unaligned checkpoints enabled. [FLINK-39162](https://issues.apache.org/jira/browse/FLINK-39162)
+
+### Checkpointing during unaligned checkpoint recovery (Flink 2.3-migration)
+
+Enable both options below to take a new checkpoint before restored channel state is fully consumed. Both default to `false`, and checkpointing during recovery requires downstream output recovery. [FLINK-35761](https://issues.apache.org/jira/browse/FLINK-35761)
 
 ```yaml
 execution.checkpointing.unaligned.recover-output-on-downstream.enabled: true
 execution.checkpointing.unaligned.during-recovery.enabled: true
 ```
 
-## Idleness and input activity (`2.0-migration`)
+## Checkpoint files, sink commits, and savepoints
 
-Watermark idleness excludes time in which a source or split is backpressured or
-blocked by watermark alignment. This avoids premature idle status and erroneous
-late data. Custom generators can use the same activity clock through
-`WatermarkGeneratorSupplier.Context#getInputActivityClock()`.
+### File-merged checkpoints survive failover and lost RPCs (Flink 1.20.3)
 
-## Split-level watermark metrics (`2.1-migration`)
+Flink fixes a `NullPointerException` when restoring a file-merged checkpoint after failover. It also fixes a case where lost RPC messages could make the file-merging manager delete a checkpoint directory prematurely. [FLINK-38327](https://issues.apache.org/jira/browse/FLINK-38327) [FLINK-38347](https://issues.apache.org/jira/browse/FLINK-38347)
 
-Each source split exposes:
+### Checkpoint file reuse after delayed notifications (Flink 2.0.2)
 
-- `currentWatermark`;
-- per-second `activeTimeMsPerSecond`, `pausedTimeMsPerSecond`, and
-  `idleTimeMsPerSecond` gauges;
-- cumulative `accumulatedActiveTimeMs`, `accumulatedPausedTimeMs`, and
-  `accumulatedIdleTimeMs` gauges.
+When a checkpoint notification is delayed, Flink avoids reusing SST files that have been uploaded again. [FLINK-38574](https://issues.apache.org/jira/browse/FLINK-38574)
 
-Paused time is time stopped by watermark alignment; idle time is time classified
-by idleness detection.
+### State Processor API works with exactly-once Kafka sinks (Flink 1.20.2)
 
-## Watermark fixes and buffering
+This release fixes an `InvalidPidMappingException` when using the State Processor API with a Kafka sink configured for exactly-once delivery. [FLINK-37460](https://issues.apache.org/jira/browse/FLINK-37460)
 
-- A custom `WatermarkStrategy` can use `MetricGroup` without a stack overflow,
-  and alignment no longer deadlocks after no more source splits remain to assign
-  (`2.0.1`).
-- Flink 2.3 delays the alignment pause decision by
-  `pipeline.watermark-alignment.buffer-size` update intervals. Its default `3`
-  improves backlog processing at the cost of slightly later pauses and modestly
-  more operator state. Set it to `0` for the Flink 2.2 timing
-  (`2.3-migration`).
+### Sink writers detect end of input correctly during rescaling (Flink 1.20.2)
 
-## State inspection (`2.1-migration`)
+Flink fixes a case where a `SinkWriter` could treat its input as complete prematurely during a rescale. [FLINK-37605](https://issues.apache.org/jira/browse/FLINK-37605)
 
-A SQL connector can query keyed state directly from checkpoints and savepoints.
-Use it for state inspection, debugging, and migration validation without custom
-state-reading tools.
+### Sink global commits resume after rescaling (Flink 1.20.3)
+
+A sink's global committer can commit after the writer or committer is rescaled. [FLINK-37747](https://issues.apache.org/jira/browse/FLINK-37747)
+
+### Sink checkpoints retain pending committables (Flink 1.20.3)
+
+The sink committer includes all pending committables in its checkpoint state so the pending work can be recovered. [FLINK-38370](https://issues.apache.org/jira/browse/FLINK-38370)
+
+### Savepoint history tracks successful disposal (Kubernetes Operator 1.15.0)
+
+The operator keeps a savepoint in status history until it successfully disposes of the savepoint file.
+
+## Watermark idleness and alignment
+
+### Backpressure pauses watermark idleness accounting (Flink 1.20.1)
+
+Time spent backpressured or blocked is excluded from a subtask's watermark idleness timeout.
+
+### Custom watermark generators can use the input activity clock (Flink 2.0-migration)
+
+`WatermarkGeneratorSupplier.Context.getInputActivityClock()` exposes the clock for measuring input activity. The two-argument `WatermarksWithIdleness(generator, timeout)` constructor was removed.
+
+### Custom watermark strategies can use metrics (Flink 1.20.2)
+
+Using a `MetricGroup` in a custom `WatermarkStrategy` works without the stack overflow fixed in this release. [FLINK-37545](https://issues.apache.org/jira/browse/FLINK-37545)
+
+### Watermark alignment progresses after split assignment (Flink 1.20.2)
+
+Flink fixes a watermark-alignment deadlock that could occur when the source had no more splits to assign. [FLINK-37670](https://issues.apache.org/jira/browse/FLINK-37670)
+
+### Watermark alignment buffers updates by default (Flink 2.3-migration)
+
+`pipeline.watermark-alignment.buffer-size` defaults to `3`, delaying alignment by three update intervals so sources pause later during backlog processing. This can increase state in windowed and temporal operators. Set it to `0` to restore Flink 2.2 behavior. [FLINK-37399](https://issues.apache.org/jira/browse/FLINK-37399)
+
+## Flink Agents durable actions and memory
+
+### Action state store backends must be configured (Flink Agents 0.3.0)
+
+Configure the action state store backend explicitly when upgrading. Apache Fluss is now supported alongside Kafka.
+
+### Durable execution reconcilers (Flink Agents 0.3.0)
+
+Durable blocks in Python and Java can register a reconciler callable to reconcile in-flight side effects during failure recovery. Flink persists reconciler exceptions as failures.
+
+### Long-term memory moves to Mem0 (Flink Agents 0.3.0)
+
+Migrate existing long-term memory configurations to Mem0. It replaces the previous vector-store-based implementation in both Python and Java.
+
+### Short-term memory expiration (Flink Agents 0.3.0)
+
+Short-term memory supports a configurable time to live.
+
+### Durable recovery accepts built-in event subclasses (Flink Agents 0.3.1)
+
+Durable action recovery can deserialize subclasses of built-in events from saved action state. [#868](https://github.com/apache/flink-agents/issues/868)

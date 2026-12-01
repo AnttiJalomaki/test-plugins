@@ -1,7 +1,7 @@
 ---
 name: django-knowledge-patch
 description: Django
-version: "6.0.8"
+version: "6.1.3"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,185 +10,224 @@ metadata:
 
 # Django Knowledge Patch
 
-Use this patch when implementing, reviewing, testing, or upgrading Django applications and
-extensions. Start with the compatibility checks, then open only the topic references needed for
-the work.
+Load this skill when upgrading Django or working on the APIs and behaviors below.
+It covers compatibility changes, deprecations, and implementation guidance for
+ORM queries, tasks, security, email, GIS, templates, forms, admin, and tooling.
+Use the topic references for complete guidance, examples, and version attribution.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [upgrading.md](references/upgrading.md) | Runtime and database floors, removals, deprecations, release status, upgrade boundaries |
-| [orm-and-databases.md](references/orm-and-databases.md) | Composite keys, expressions, queries, migrations, database options, backend APIs |
-| [http-security-auth.md](references/http-security-auth.md) | CSP, content negotiation, redirects, URL handling, authentication, sessions, passwords, DRF |
-| [tasks.md](references/tasks.md) | Task declaration, backends, enqueueing, serialization, transactions, context, and results |
-| [templates-forms-admin.md](references/templates-forms-admin.md) | Template partials and tags, forms, accessibility, media, and admin behavior |
-| [email-and-feeds.md](references/email-and-feeds.md) | Mail backends, modern email objects, attachments, calling conventions, addresses, and feeds |
-| [gis.md](references/gis.md) | Geometry APIs, spatial operations, GeoIP2, widgets, validation, and backend support |
-| [tooling-testing-serialization.md](references/tooling-testing-serialization.md) | Shell imports, commands, testing, serializers, scaffolding, static files, and protocols |
+| [Upgrading and compatibility](references/upgrading.md) | Runtime and database requirements, dependencies, REST framework, release catalog |
+| [ORM and databases](references/orm-and-databases.md) | Fetch modes, saves, expressions, JSON, aggregates, composite keys, migrations, backend hooks |
+| [HTTP, security, and authentication](references/http-security-auth.md) | Login, redirects, async authentication, CSP, passwords, sessions, cookies, language selection |
+| [Email and feeds](references/email-and-feeds.md) | Named mailers, message serialization, attachments, call signatures, addresses, feed stylesheets |
+| [Tasks](references/tasks.md) | Backends, enqueueing, transactions, scheduling, execution context, results, tests |
+| [Templates, forms, and admin](references/templates-forms-admin.md) | Admin overrides, logging, admindocs, bound fields, media, template tags, pagination |
+| [GIS and spatial features](references/gis.md) | Input validation, geometry limits, dimensions, spatial functions, GeoIP2, map widgets |
+| [Tooling, testing, and serialization](references/tooling-testing-serialization.md) | Storage, static files, shell imports, commands, test fixtures, serializers, translation tooling |
 
-## Check breaking changes first
+## Breaking changes and deprecations
 
-Before changing application code or dependencies:
+### Authentication and admin overrides
 
-1. Read [upgrading.md](references/upgrading.md) for supported runtimes and database floors.
-2. Search for removed APIs before treating an import, signature, or configuration failure as a
-   local bug.
-3. Check deprecation boundaries against the application's next intended upgrade.
-4. For custom database backends, fields, lookups, mail classes, middleware, form renderers, or
-   GIS widgets, read the matching extension notes before changing a compatibility shim.
+Django 6.1 removes the fallback to `request.user` in `login()` and to
+`request.auser()` in `alogin()` when `user` is `None`. Pass the authenticated user
+explicitly with `login(request, user)` or `await alogin(request, user)`.
+A `RemoteUserMiddleware` subclass with a custom `process_request()` should also
+override `aprocess_request()`; a synchronous-only override is deprecated.
 
-High-risk compatibility changes include:
+Django 6.0 requires `request` in `ModelAdmin.lookup_allowed()` overrides:
+use `lookup_allowed(self, lookup, value, request)`.
+For custom deletion logging, migrate deprecated `ModelAdmin.log_deletion()` and
+`LogEntryManager.log_action()` overrides to `log_deletions()` and `log_actions()`.
+When `delete_selected` removes multiple objects, it bulk-creates `LogEntry` rows
+and skips their `pre_save` and `post_save` signals.
 
-- Storage configuration must use `STORAGES` and storage aliases; legacy storage settings and
-  `get_storage_class()` are gone.
-- Removed ORM extension hooks include joining-column fallbacks, singular prefetch-queryset hooks,
-  and field-cache naming hooks.
-- Custom lookup and expression SQL methods must return parameter tuples, and custom
-  `Field.pre_save()` implementations must be idempotent.
-- Core mail helpers require optional parameters by keyword on the path to the next removal
-  boundary; modern mail objects replace the legacy safe-MIME APIs.
-- `ModelAdmin.lookup_allowed()` overrides need `request`; `format_html()` needs arguments; and
-  `BaseConstraint` no longer accepts positional arguments.
-- URL fields now assume HTTPS, while template `urlize` behavior has a separate transition.
+### Mail configuration and message APIs
 
-## Work with composite primary keys
+Configure backend aliases and options in `MAILERS`; select an alias with `using=`
+when sending. `EMAIL_BACKEND` and related settings still work and are deprecated
+ahead of Django 7.0. Set `ADMINS` and `MANAGERS` to lists of email address strings;
+use strings such as `'"Ops" <ops@example.com>'` for display names.
 
-Declare a virtual primary key whose component order defines tuple assignment and lookup:
+Pass optional mail-helper parameters such as `fail_silently` and `connection` by
+keyword. For `EmailMessage` and `EmailMultiAlternatives`, only `subject`, `body`,
+`from_email`, and `to` can remain positional without a deprecation warning.
 
-```python
-class OrderLineItem(models.Model):
-    pk = models.CompositePrimaryKey("product_id", "order_id")
-    product = models.ForeignKey(Product, on_delete=models.CASCADE)
-    order = models.ForeignKey(Order, on_delete=models.CASCADE)
+`EmailMessage.message(policy=...)` returns Python's `email.message.EmailMessage`
+and defaults to `email.policy.default`. Use Python's `MIMEPart` for custom
+attachments and catch `ValueError` for prohibited header characters:
+`MIMEBase` and `BadHeaderError` are deprecated.
+Review subclasses relying on private methods or withdrawn support for
+`mixed_subtype`, `alternative_subtype`, and legacy `email.charset.Charset` values
+for `encoding`. Django 7.0 removes `SafeMIMEText`, `SafeMIMEMultipart`, and
+`forbid_multi_line_headers()` from `django.core.mail`, along with
+`django.core.mail.message.sanitize_address()`.
 
-item = OrderLineItem.objects.get(pk=(1, "A755H"))
-```
+### Query syntax and JSON semantics
 
-Account for these boundaries:
+Use `order_by=` in `ArrayAgg`, `JSONBAgg`, and PostgreSQL's `StringAgg`;
+their `ordering=` keyword is deprecated. For cross-backend string aggregation,
+import `StringAgg` from `django.db.models` and pass a literal delimiter as
+`Value(", ")`. The PostgreSQL-specific class and plain-string delimiter syntax
+are deprecated. Custom PostgreSQL aggregates can migrate from the deprecated
+`OrderableAggMixin` to `allow_order_by = True` on an `Aggregate` subclass whose
+SQL function accepts ordering.
 
-- Migrations cannot add, remove, or convert a composite primary key or its component fields.
-  Change the database schema separately and synchronize migration state explicitly.
-- Foreign keys, generic relations, and the admin do not support composite-key models.
-- Reusable code should inspect `_meta.pk_fields`; component fields do not individually report
-  `primary_key=True`.
-- The virtual `pk` is omitted from `ModelForm`s, and validation exclusion behavior differs
-  between field cleaning and uniqueness validation.
-- Most single-expression functions reject composite expressions; `Count("pk")` is supported.
-- Raw queries and exact subqueries can work with composite keys in current APIs.
+Pass Python values such as `{"enabled": True}` to `JSONField`, its lookups, and
+expressions; support for already encoded JSON literals has been removed.
+In Django 7.0, an exact lookup with `None` on a `JSONField` matches SQL `NULL`;
+pass `JSONNull()` to match a top-level JSON `null`.
 
-Read [orm-and-databases.md](references/orm-and-databases.md) before writing migrations,
-relations, expressions, forms, reusable introspection, or custom database code around them.
+In Django 7.0, `values_list(flat=True)` raises `TypeError` without an explicit
+field; use `queryset.values_list("pk", flat=True)` for primary keys.
+A percent sign in a column or annotation alias raises `ValueError` in Django 7.0;
+use a name such as `completion_pct`.
 
-## Queue work with the Tasks API
+### Custom hooks, schema changes, and storage
 
-Declare a task and enqueue it instead of invoking the decorated object:
+Return a tuple of parameters from custom `as_sql()`, `process_lhs()`, and
+`process_rhs()` methods. Use `(*lhs_params, *rhs_params)` to combine inputs that
+may be lists on older Django versions. A single model save can call
+`Field.pre_save()` more than once; keep custom implementations idempotent and
+free of side effects.
 
-```python
-from django.tasks import task
+Custom backends should rename `return_insert_columns()` to `returning_columns()`
+and consolidate old fetch hooks into `fetch_returned_rows(cursor, returning_params)`.
+The base and PostgreSQL schema editors drop columns without `CASCADE`;
+drop dependent objects such as unmanaged views before removing the column.
+Django 7.0 removes the `serialize` keyword from `BaseDatabaseCreation.create_test_db()`;
+drop it from calls and update custom backend overrides.
 
-@task(priority=2, queue_name="emails")
-def email_users(user_ids):
-    ...
+Saving a nameless file through `FileField` raises `FieldError`;
+supply a name, for example `ContentFile(b"report", name="report.txt")`.
+Replace overwrite-related overrides of deprecated `FileSystemStorage.OS_OPEN_FLAGS`
+with `FileSystemStorage(allow_overwrite=True)`.
+Use `find(path, find_all=True)` in `django.contrib.staticfiles.finders`;
+the `all` keyword is deprecated.
 
-result = email_users.enqueue([1, 2])
-```
+## ORM queries and persistence
 
-- `ImmediateBackend` executes synchronously; `DummyBackend` only records enqueue operations.
-- Production execution requires a third-party backend and worker.
-- Pass values that survive a JSON round trip, such as identifiers rather than model instances,
-  datetimes, or tuples.
-- Use `transaction.on_commit()` when the work depends on newly committed rows.
-- Use `aenqueue()` in async code, and verify backend support for priorities, delayed execution,
-  and result retrieval.
+### Deferred fields and saved values
 
-Read [tasks.md](references/tasks.md) before configuring aliases, overriding options, using task
-context, or consuming a `TaskResult`.
+Use `QuerySet.fetch_mode()` to control missing-field access. `FETCH_ONE` keeps
+per-instance behavior, `FETCH_PEERS` fetches the missing field for peer instances
+from the same queryset, and `FETCH_RAISE` raises `FieldFetchBlocked` on access.
+In Django 6.1.3, peer loading preserves values changed in memory or explicitly
+loaded with `refresh_from_db(fields=...)` and handles peers whose rows were deleted.
 
-## Configure Content Security Policy deliberately
+After `save()`, Django refreshes generated fields and fields assigned expressions
+on SQLite, PostgreSQL, and Oracle. On MySQL and MariaDB, it defers those fields
+and fetches their values when accessed. Catch `Model.NotUpdated` when a forced
+update such as `instance.save(force_update=True)` affects zero rows.
+Set `ForeignKey.on_delete` to `DB_CASCADE`, `DB_SET_NULL`, or `DB_SET_DEFAULT`
+to have the database apply the deletion action.
 
-Install `ContentSecurityPolicyMiddleware` and configure `SECURE_CSP`,
-`SECURE_CSP_REPORT_ONLY`, or both. Use `django.utils.csp.CSP` constants for quoted source values.
+### Composite keys and custom expressions
 
-```python
-from django.utils.csp import CSP
+`makemigrations` can detect changes to an existing table's composite key even
+when Django cannot apply the generated operations. Apply backend-specific SQL
+first and record the migration with `migrate --fake`, or pair SQL and state
+operations in `SeparateDatabaseAndState`.
 
-SECURE_CSP_REPORT_ONLY = {
-    "script-src": [CSP.SELF, CSP.NONCE, CSP.STRICT_DYNAMIC],
-    "report-uri": "/csp-reports/",
-}
-```
+`ForeignObject` with explicit local columns supplies an ORM join to a composite
+key. This is an internal API; manage columns, constraints, indexes, and deletion
+behavior separately. An index, constraint, or `unique_together` entry naming a
+`ForeignObject` with multiple `from_fields` fails system checks; specify the
+component fields directly. Use `Model._meta.pk_fields` to discover key fields.
 
-- Report-only configuration needs a reporting directive and an application-provided receiver.
-- Add the CSP context processor before rendering `nonce="{{ csp_nonce }}"`.
-- Do not full-page-cache responses containing per-request nonces.
-- View decorators replace the global mapping rather than merging it; an empty mapping disables
-  that header for the view.
+`Count("pk")` accepts a composite key. Single-column functions such as `Max`
+raise `ValueError` for `"pk"`; use a component such as `Max("order_id")`.
+Set `allows_composite_expressions = True` on expressions that can consume
+multi-column values. Set `set_returning = True` on an expression wrapping a
+set-returning function to force subquery evaluation and preserve produced rows.
 
-Read [http-security-auth.md](references/http-security-auth.md) for middleware, password,
-authentication, session, redirect, negotiation, URL, and cookie behavior.
+## Content Security Policy and login middleware
 
-## Render template fragments
+Add `django.middleware.csp.ContentSecurityPolicyMiddleware`; configure directives
+in `SECURE_CSP` for enforcement or `SECURE_CSP_REPORT_ONLY` for monitoring.
+For template nonces, enable `django.template.context_processors.csp` and include
+`CSP.NONCE` in the directive. Use `nonce="{{ csp_nonce }}"` on the intended script
+or style element to trigger lazy nonce generation. Generate the HTML and CSP
+header together for each request and keep nonce-bearing responses out of
+full-page caches.
 
-Define and render a named fragment in the template, or append `#<partial-name>` to a template
-name to render only that fragment from a view:
+Import `csp_override` and `csp_report_only_override` from
+`django.views.decorators.csp` for per-view enforced and report-only policies.
+A complete directive mapping replaces the corresponding global policy;
+an empty mapping suppresses that header. For violation reports, add a reporting
+directive such as `"report-uri": "/csp-reports/"` to the report-only policy and
+supply an application report receiver or use a monitoring service.
 
-```django
-{% partialdef filter_controls inline %}
-  <form>{{ filter_form }}</form>
-{% endpartialdef %}
-{% partial filter_controls %}
-```
+With `django.contrib.auth.middleware.LoginRequiredMiddleware` in `MIDDLEWARE`,
+set a view's `login_url` and `redirect_field_name` through `login_required()`.
+The middleware runs before `LoginRequiredMixin` can apply its redirect settings.
 
-Use `simple_block_tag()` when a paired tag only needs its already-rendered block content. Open
-[templates-forms-admin.md](references/templates-forms-admin.md) for custom `BoundField`
-selection, error accessibility, script media, parser metadata, and admin extension changes.
+## Background tasks
 
-## Use current HTTP helpers
+The default `django.tasks.backends.immediate.ImmediateBackend` executes during
+enqueue. For durable background execution, one option is to install `django-tasks`,
+add `django_tasks` and `django_tasks.backends.database` to `INSTALLED_APPS`, use
+`django_tasks.backends.database.DatabaseBackend` in `TASKS`, run
+`python manage.py migrate`, and start `python manage.py db_worker` separately.
 
-- Call `request.get_preferred_type()` with producible media types in server-preference order and
-  handle `None` when none are acceptable.
-- Pass `query=` and `fragment=` to `reverse()` or `reverse_lazy()`.
-- Set `preserve_request=True` on redirects that must preserve the method and body.
-- Pass `query_params=` to request factories and test clients for any HTTP method.
-- Configure DRF authentication policy explicitly; `LoginRequiredMiddleware` intentionally does
-  not enforce login on DRF API views.
+Use `@task` on a module-level function and call `enqueue()` or await `aenqueue()`
+with arguments that preserve their types through a JSON round trip, even with
+the immediate backend. Return JSON-serializable values. Register enqueueing with
+`transaction.on_commit()` when a worker on another connection needs rows written
+by the transaction.
 
-## Use current ORM behavior safely
+Set `run_after` with `Task.using()`, which returns a new task. Pass an aware
+datetime or relative `timedelta` to a backend with `supports_defer`.
+Priorities range from -100 to 100, with higher values first on backends that order
+by priority. `queue_name` must be listed in the backend's `QUEUES` unless that list is empty.
 
-- `values()` and `values_list()` keep the requested projection order.
-- The cross-backend `StringAgg` delimiter is an expression; wrap a literal with `Value()`.
-- `Aggregate.order_by` is available only on aggregate classes opting in with `allow_order_by`.
-- `AnyValue` supplies an arbitrary non-null representative where backend grouping rules need it.
-- Database-computed values after `save()` are returned immediately on some backends and become
-  deferred until access on MySQL and MariaDB.
-- Catch the model-specific `Model.NotUpdated` when a forced update affects no rows.
-- Use `AsyncPaginator` and `AsyncPage` in async code.
-- Treat `fetch_mode()` and database-level `on_delete` actions as explicit query/schema choices,
-  not drop-in changes to existing behavior.
+On a backend with `supports_get_result`, use `result.refresh()` or
+`await result.arefresh()` to update the snapshot. Both built-in backends raise
+`NotImplementedError` on lookup. Task-level lookup raises `TaskResultMismatch`
+for another task's ID; use `task_backends[alias].get_result(result_id)` from
+`django.tasks` when the task function is unknown.
+Check for `TaskResultStatus.SUCCESSFUL` before reading `result.return_value`,
+which raises `ValueError` for unfinished or failed tasks. Inspect `result.errors`
+for `TaskError` entries containing `exception_class` and formatted `traceback`.
 
-Open [orm-and-databases.md](references/orm-and-databases.md) for detailed backend capabilities,
-migration behavior, patch-level fixes, and extension contracts.
+## Forms, templates, and admin
 
-## Modernize email integrations
+Customize field binding with `BaseRenderer.bound_field_class`,
+`Form.bound_field_class`, or `bound_field_class` on an individual field.
+`BoundField.aria_describedby` exposes description IDs; `ErrorList(field_id=...)`
+lets error templates emit an ID that the field's `aria-describedby` can reference.
+Use `Script` in a `Media` JavaScript list to add script-tag attributes.
 
-Prefer `email.message.MIMEPart` for structured and inline attachments. Expect
-`EmailMessage.message()` to return the standard-library message object with the modern policy.
-Treat attachments and alternatives as named tuples where exposed, and add alternatives only with
-`attach_alternative()`.
+`ModelAdmin.list_display` accepts related-field paths such as `"author__name"`.
+Named fieldsets with the `collapse` class render using `<details>` and `<summary>`,
+including on inlines; update custom templates that load removed `collapse.js`.
+Use `{% block extrabody %}` in templates extending `admin/base.html` to insert
+markup immediately before `</body>`.
 
-Open [email-and-feeds.md](references/email-and-feeds.md) before maintaining custom mail classes,
-multiple backend aliases, legacy MIME attachments, header validation, administrator addresses, or
-feed stylesheets.
+`simple_block_tag()` functions take the rendered block as their first argument;
+close the block with `end` followed by the tag name. Pass multiple mappings to
+`{% querystring %}`; the tag supplies the leading `?`.
 
-## Implementation workflow
+## GIS input handling
 
-1. Identify the affected topic and open its reference file.
-2. Check both the current behavior and the next removal boundary.
-3. Distinguish core support from backend-specific and opt-in capabilities.
-4. Preserve async behavior when wrapping views, middleware, authentication, pagination, or tasks.
-5. Run Django system checks and focused tests after changing extension points.
-6. Test migrations against both model state and database state for state-only operations.
-7. Test generated SQL and parameter types for custom ORM components.
-8. Verify security headers, nonce uniqueness, redirects, content negotiation, and URL validation
-   at the HTTP boundary.
+Spatial lookups reject dictionaries and strings that cannot be parsed as a
+`GEOSGeometry`. Model field assignments accept both input types, so validate
+untrusted raster inputs before assigning them.
+WKT allows a maximum `GEOMETRYCOLLECTION` nesting depth of 198; WKB allows at most
+198 `GEOMETRYCOLLECTION` objects in total. Customize `max_geom_collections` on
+`GEOSGeometry` or a form or model `GeometryField`. GeoJSON inputs are exempt.
+
+## Testing and tooling
+
+`SimpleTestCase` enforces its database-access restriction in threads; threaded
+tests needing a database require a database-enabled test case.
+`TransactionTestCase.setUpClass()` can access fixture data and data restored
+from migrations with `serialized_rollback=True`.
+Use `django.tasks.backends.dummy.DummyBackend` to record enqueued tasks without
+executing them. Import `default_task_backend` from `django.tasks`, inspect its
+`results` list in enqueue order, and call `clear()` between tests.
+Use `collectstatic --verbosity 2` to see skipped files and files deleted by
+`--clear`; verbosity 1 reports summaries for those files.

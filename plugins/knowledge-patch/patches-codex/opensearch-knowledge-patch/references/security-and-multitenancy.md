@@ -1,113 +1,272 @@
 # Security, Resource Access, and Multitenancy
 
-## Managing certificates and authentication
+## Authentication, certificates, and transport identity
 
-### Certificate reload and validation
+### Auxiliary transport TLS
 
-The Security plugin in 2.19.0 supports certificate hot reload and authority-certificate validation. A hot-reload option can skip distinguished-name validation; use it only when the certificate trust design makes that safe.
+(3.2.0-update-2) Security supports SSL-only configuration for auxiliary transports.
 
-Since 3.2.0, SPIFFE X.509 SVID authentication is available through `SPIFFEPrincipalExtractor`, and auxiliary transports can be configured for SSL only.
+### Certificate hot reload
 
-OpenSearch 3.4.0 can authenticate from X.509 v3 Subject Alternative Name extensions. `securityadmin.sh` accepts `--timeout` or `-to`.
+(2.19.0) The Security plugin supports reloading TLS certificates without restarting. Hot reload supports authority certificate validation and can be configured to skip the distinguished-name check.
 
-### JWT and client certificates
+### Client certificate authentication
 
-Security 3.1.0 supports roles in nested JWT claims. In 3.2.0, JWT authentication can resolve its subject from a nested claim. In 3.5.0, nested claim paths support dot notation.
+(3.4.0) Security supports authenticating clients using X.509 v3 Subject Alternative Name (SAN) extensions.
 
-In 3.3.0, the JWT backend can consume JWKS directly. Client-certificate authentication adds `clientcert_auth_domain.http_authenticator.config.skip_users`.
+### JWT and client certificate authentication
 
-Security 3.5.0 protects gRPC with JWT and treats JWT header names case-insensitively. Basic authentication for gRPC follows in 3.6.0.
+(3.3.0) The JWT authentication backend can accept a JSON Web Key Set directly. Set `clientcert_auth_domain.http_authenticator.config.skip_users` in the Security plugin's `config.yml` to skip specified users in the client certificate authenticator.
 
-### Password and hashing behavior
+### JWT subject claims
 
-The 3.0.0 password-strength validator accepts `good`. OpenSearch 3.2.0 adds Argon2 password hashing.
+(3.2.0-update-2) JWT authentication backends can extract the subject from a nested claim. The HTTP JWT authenticator now honors `jwt_clock_skew_tolerance_seconds`.
 
-The 3.0.0 Blake2b salt-handling correction can change hashes for identical inputs. Update integrations and tests that compare generated Blake2b values.
+### Multiple Dashboards authentication methods
 
-## Updating Security configuration
+(ersion-history) Starting in 2.4.0, a Dashboards deployment can offer multiple authentication methods.
 
-### Renamed, removed, and dynamic settings
+### Nested JWT claim paths
 
-OpenSearch 3.0.0 removes the Security OpenSSL provider and renames whitelist settings to allowlist settings. The `_cat/shards` action requires `cluster:monitor/shards`; `ignore_hosts` accepts CIDR ranges.
+(3.5.0) Use dot notation to access nested JWT claims.
 
-Since 3.1.0, `plugins.security.cache.ttl_minutes` changes are picked up by a cluster-settings listener, and an endpoint can flush one user's cache.
+### Node certificate validity checks
 
-OpenSearch 3.3.0 makes custom-attribute serialization dynamically configurable. Disabling `plugins.security.system_indices.enabled` permits plugin system requests.
+(3.0.0-update-2) The Security plugin scopes its node-certificate validity check to certificates in the node certificate chain.
 
-In 3.4.0, resource settings are dynamically updateable. Static and custom configurations may overlap, with static configuration taking precedence. `plugins.security.system_indices.indices` is deprecated.
+### On-behalf-of token authentication
 
-### Versioned configuration
+(3.6.0) The on-behalf-of token authenticator makes `encryption_key` optional.
 
-OpenSearch 3.2.0 introduces an experimental versioned Security configuration system. It can validate permission for a request through a query parameter without executing the request and exposes an API for migrating resource-sharing data into Security.
+### Password hashing and workload identity
 
-Versioned configuration adds View and Rollback APIs in 3.3.0.
+(3.2.0-update-2) Security supports Argon2 password hashing and accepts SPIFFE X.509 SVIDs through `SPIFFEPrincipalExtractor`.
 
-### Request validation
+### Remote cluster TLS server names
 
-Since 3.8.0, Security-plugin PUT and PATCH requests enforce a 256-character maximum on every text input. Validate generated configuration before sending it.
+(3.5.0-update-2) The value of `cluster.remote.<cluster_alias>.server_name` is sent as the TLS Server Name Indication (SNI) on the connection to that remote cluster.
 
-## Authorizing resources
+### Security cache and JWT claims
 
-### Central resource authorization
+(3.1.0) Flush the Security cache for an individual user or change `plugins.security.cache.ttl_minutes` through the cluster settings API. JWT authentication backends can read roles from nested claims.
 
-OpenSearch 3.1.0 introduces a disabled-by-default resource authorization framework that centralizes sharing and access control in Security. Anomaly Detection is the first integrated plugin.
+### Security host filters
 
-OpenSearch 3.3.0 adds resource-sharing management APIs and a Dashboards interface, DLS-backed visibility filtering, persisted tenant and principal visibility, an explicit protected-resource list, and centralized access control for ML model groups.
+(3.0.0) The Security plugin's `ignore_hosts` setting accepts CIDR ranges such as `192.0.2.0/24`.
 
-Flow Framework joins in 3.4.0. A single resource index can hold multiple shareable resource types. Migration requires `default_owner` and a default access level; sharing updates use POST rather than PATCH; and the share and revoke Java APIs are removed.
+### Security password validation
 
-In 3.6.0, resource providers can declare parent type and parent-identifier fields for parent-child authorization. On-behalf-of token authentication no longer requires `encryption_key`.
+(3.0.0) The `plugins.security.restapi.password_score_based_validation_strength` setting accepts `good` as a password strength requirement.
 
-Security resource configuration can also set a default access level. Rename `resource-action-groups.yml` to `resource-access-levels.yml` during upgrade.
+### Tenant preferences and login redirects
+
+(3.7.0) Change `opensearch_security.multitenancy.tenants.preferred` through the Security configuration API to update tenant preferences without a restart. Set the default automatic authentication redirect with `opensearch_security.auth.default_redirect_auth_type` and use `?auto_login=false` to show the login page for an individual visit.
+
+## Authorization, resource sharing, and system indexes
+
+### Alerting and notification access
+
+(3.8.0-update-2) Alerting and Notifications each expose a backend-role filtering strategy that controls which objects a user's backend roles match. Alerting and notification configuration requests also support automatic resource-level authorization.
+
+### Anomaly Detection permissions
+
+(3.4.0) The Anomaly Detection read-access role includes the Suggest API. Anomaly Detection falls back to its legacy access controls when the model group is excluded from protected resources.
+
+### Authorization for sensitive settings
+
+(3.6.0-update-2) Plugin authors can mark a dynamic setting with the `Sensitive` property so authorization can treat changes to it separately.
+
+### Direct REST access to system indexes
+
+(breaking-changes) OpenSearch 3.0 removes direct REST access to system indexes.
+
+### Document-level security for writes
+
+(3.5.0) Set `plugins.security.dls.write_blocked` to `true` to block all writes when document-level security restrictions apply. The setting is dynamic.
+
+```http
+PUT /_cluster/settings
+{
+  "persistent": {"plugins.security.dls.write_blocked": true}
+}
+```
+
+### Document-level security lookups
+
+(3.8.0-update-2) Document-level security rules support query-based terms lookups.
+
+### Experimental resource sharing
+
+(3.1.0) The Security plugin can manage resource sharing and access for onboarded plugins. Anomaly Detection uses this opt-in framework in 3.1.
+
+### Forecaster resource access and sharing migration
+
+(3.2.0-update-2) Forecasters can use centralized resource access control. The Security plugin provides a migration API that moves existing resource-sharing information into the plugin.
+
+### Permission checks without request execution
+
+(3.2.0-update-2) Security accepts a query parameter that checks permissions for the supplied request without executing it.
+
+### Plugin-subject action declarations
+
+(3.2.0-update-2) Plugin authors can declare the actions their assigned `PluginSubject` needs to perform.
+
+### Precomputed security privileges
+
+(3.2.0-update-2) Configure precomputed privilege evaluation with `plugins.security.privileges_evaluation.precomputed_privileges.enabled`.
+
+### Protected resource configuration
+
+(3.4.0) Security resource settings can change dynamically. The `plugins.security.system_indices.indices` setting is deprecated.
+
+### Resource access management
+
+(3.3.0) ML model groups can use centralized resource access control, and Security Dashboards adds a resource access management view. Resource sharing tracks the requested tenant and uses document-level security to filter search results according to `all_shared_principals`.
+
+### Resource Access Management data sources
+
+(3.5.0-update-2) Resource Access Management in Dashboards supports multiple data sources.
+
+### Resource authorization configuration
+
+(3.6.0) A `ResourceProvider` can declare a parent resource type and the field containing the parent ID for parent-child authorization. Set default access levels in `resource-access-levels.yml`, which replaces `resource-action-groups.yml` in Reporting and ML Commons.
+
+### Resource sharing API changes
+
+(3.4.0) Supply a default access level and `default_owner` when calling the `resource/migrate` API. The sharing information update endpoint accepts `POST`, which Dashboards now uses, and the Java share and revoke APIs are removed.
+
+### Salted Blake2b hashes
+
+(breaking-changes) In 3.0, the Security plugin applies the supplied salt when computing Blake2b hashes. Recomputing a hash with the same inputs can yield a different value from earlier releases.
 
 ### Scoped API keys
 
-OpenSearch 3.7.0 Security can issue long-lived API keys whose cluster and index permissions are attached directly to the key rather than inherited from user roles. Keys support expiration, synchronous cluster-wide revocation, automatic protection of their system index, and create/list/revoke administration in Dashboards.
+(3.7.0) Create, list, and revoke API keys from the Dashboards security administration page. Grant cluster and index permissions directly on the key, set its expiration, and revoke it synchronously across the cluster.
 
-### DLS, FLS, and write controls
+### Security administration
 
-Since 3.5.0, dynamic `plugins.security.dls.write_blocked` blocks all writes when document-level restrictions apply.
+(3.4.0) Set the `securityadmin.sh` timeout with `--timeout` or `-to`. When static and custom security configurations overlap, the static configuration takes precedence.
 
-In 3.7.0, DLS and FLS variables accept fallback values.
+### Security configuration removals
 
-OpenSearch 3.8.0 allows DLS rules to use query-based terms lookup queries.
+(3.0.0) Replace Security plugin `whitelist` settings with their `allowlist` equivalents. The plugin also removes the OpenSSL provider.
 
-Star-tree optimization is suppressed whenever DLS, FLS, or field masking applies; do not assume acceleration on protected queries.
+### Security configuration without metadata
 
-## Configuring tenants and object visibility
+(3.0.0-update-2) Security configuration documents without a `_meta` section are interpreted using the version 7 configuration model.
 
-### Tenant isolation
+### Security request validation
 
-OpenSearch 2.19.0 extends tenant-identifier isolation across Flow Framework and ML Commons resources and operations, including connectors, models, tasks, deployment, prediction, agents, search, and configuration.
+(3.8.0-update-2) Security PUT and PATCH requests cap text inputs at 256 characters. Security Dashboards applies the same length limit to its text fields.
 
-In 3.7.0, `opensearch_security.multitenancy.tenants.preferred` becomes dynamically updateable through the Security configuration API without a Dashboards restart. `?auto_login=false` forces the login page, while `opensearch_security.auth.default_redirect_auth_type` selects the default redirect authenticator.
+### Security settings and health
 
-### Backend-role access strategies
+(3.3.0) Security adds an explicit list of protected resources, makes user custom attribute serialization dynamically configurable, and checks whether authorization initialization completed in its health API. Plugin system requests are allowed when `plugins.security.system_indices.enabled` is `false`.
 
-OpenSearch 3.8.0 adds filter-by-backend-roles strategies for Alerting and Notifications. Each setting controls how backend-role filtering or matching determines access to that plugin's objects.
+### Security system-index access
 
-## Storing remote plugin metadata
+(3.8.0-update-2) Grant the `own_index` role explicitly where needed, since its default role mapping was removed. System indexes marked with `UnrestrictedSystemIndexDescriptor` allow read access.
 
-### External metadata storage
+### Security variable fallbacks
 
-The Remote Metadata SDK and repository wrapper in 2.19.0 let plugins store metadata externally rather than in system indexes on stateful nodes.
+(3.7.0) Document- and field-level security rules support fallback values for variables.
 
-In 3.3.0, global resources are supported. Put and delete operations accept sequence number and primary term for optimistic concurrency; put, update, delete, and bulk operations accept refresh policy and timeout controls.
+### Shard listing permission
 
-OpenSearch 3.4.0 adds customer-managed-key encryption and decryption for customer data, including role assumption for key operations.
+(3.0.0) Grant `cluster:monitor/shards` to roles that call `/_cat/shards`.
 
-## Auditing and protected operations
+### Shared resource types
 
-### Audit sinks and payloads
+(3.4.0) Flow Framework workflows can use centralized resource sharing. Multiple shareable resource types can reside in a single backing index, and sharing records identify the type through `resource_type`.
 
-OpenSearch 3.4.0 audit webhook sinks support Basic authentication through `plugins.security.audit.config.username` and `plugins.security.audit.config.password`.
+### Versioned security configuration APIs
 
-In 3.5.0, audit logs can use configured time zones and include document content for DELETE operations.
+(3.2.0-update-2) The Security plugin adds an experimental feature for managing versioned security configurations.
 
-Since 3.8.0, audit logging can run in SSL-only mode without the full authentication and RBAC stack. The unified `disabled_categories` setting controls excluded audit-event categories.
+(3.3.0) The experimental security configuration feature adds APIs to view a saved configuration version and roll back to it.
 
-### System and plugin operations
+## Tenant-scoped resources and plugin behavior
 
-OpenSearch 3.0.0 removes REST access to system indexes. Use supported plugin APIs and roles instead of direct reads or writes.
+### Dashboards workspace authorization
 
-When configuring notification resources in 3.6.0, account for the new `multi_tenancy_enabled` setting and changed settings prefix; existing configuration needs review.
+(3.7.0-update-2) Dashboards checks workspace access when handling Alerting, Monitor, and Notifications API requests. Anomaly Detection Dashboards also enforces workspace access for multi-tenant data sources and returns HTTP 501 for unsupported routes there.
+
+### FIPS password hashing
+
+(3.7.0-update-2) Security validates the configured password hashing algorithm for FIPS compliance and provides utilities to generate BCFKS keystores.
+
+### Multi-tenant alert trigger evaluation
+
+(3.8.0) With multi-tenant trigger evaluation enabled, a search input failure that prevents remote trigger evaluation also prevents fallback to local script evaluation.
+
+### Multi-tenant plugin constraints
+
+(3.7.0) Multi-tenant Alerting disables email, findings, chained alert actions, and Job Scheduler indexes, and uses the standard `bucket_selector` for bucket-level triggers. Anomaly Detection Dashboards uses core `_search` when the backend plugin is unavailable and disables default and flattened result indexes and historical analysis on multi-tenant data sources.
+
+### Remote metadata encryption
+
+(3.4.0) The Remote Metadata SDK accepts customer-managed keys to encrypt and decrypt customer data, with support for assuming a role to use the key.
+
+### Remote Metadata SDK writes
+
+(3.3.0) `Put` and `Delete` accept a sequence number and primary term for conditional writes, and `Put`, `Update`, `Delete`, and `Bulk` accept refresh policies and timeouts. The SDK and ML Commons also support global resources alongside tenant-scoped resources.
+
+### Tenant IDs for inline connectors
+
+(2.19.1) When a tenant-scoped model registration defines an inline connector, ML Commons now passes the registration's tenant ID to that connector.
+
+### Tenant-scoped plugin metadata
+
+(2.19.0) ML Commons and Flow Framework can isolate resources by tenant ID through the Remote Metadata SDK, which supports external storage such as a remote OpenSearch cluster. In ML Commons this applies to connector, model, model group, task, and agent operations, including search for connectors, models, model groups, and agents.
+
+## Audit logging and FIPS
+
+### Audit log category sentinel
+
+(3.6.0-update-2) Dynamic audit log configuration honors the `NONE` sentinel.
+
+### Audit log time zone and delete contents
+
+(3.5.0) Security supports a configurable audit log time zone. Auditing can also capture document contents for delete operations.
+
+### Audit webhook authentication
+
+(3.4.0) Configure HTTP Basic authentication for a Security audit webhook sink with `plugins.security.audit.config.username` and `plugins.security.audit.config.password`.
+
+### FIPS defaults for plugin builds
+
+(3.6.0-update-2) Flow Framework and SQL source builds default to FIPS 140-3, and ML Commons enables its FIPS flag by default for build and run. To set the SQL build mode explicitly, pass `-Pcrypto.standard=FIPS-140-3` to Gradle.
+
+### FIPS enforcement at runtime
+
+(3.6.0-update-2) Set `OPENSEARCH_FIPS_MODE` in the node's environment to enable enforced FIPS mode. The environment variable controls enforcement independently of the presence of Bouncy Castle FIPS JARs.
+
+### Java deserialization filtering
+
+(3.8.0-update-2) `bootstrap.serial_filter` controls the process-wide Java `ObjectInputFilter`. With the filter enabled, Java deserialization is rejected by default.
+
+### JVM argument redaction
+
+(2026-11-opensearch-project-opensearch-release-notes) OpenSearch 3.10.0 masks secret values when reporting JVM arguments.
+
+### Security audit logging
+
+(3.8.0-update-2) Standalone audit logging is available in SSL-only mode without full Security authentication or role-based access control. Use the unified `disabled_categories` setting to suppress audit categories.
+
+### System call filter restrictions
+
+(2026-11-opensearch-project-opensearch-release-notes) In 3.10.0 and 2.19.8, the system call filter blocks `ptrace` and process-memory access system calls.
+
+## Security Analytics
+
+### Correlated findings visualization
+
+(3.2.0-update-2) Security Analytics Dashboards removes the correlated findings bar chart.
+
+### Custom threat intelligence formats
+
+(3.0.0-update-2) Security Analytics accepts threat intelligence uploads in custom formats. In Dashboards, a threat intelligence source can use a custom indicator-of-compromise schema.
+
+### Security Analytics rule compatibility
+
+(3.5.0-update-2) Security Analytics Dashboards uses the same rule structure as the API and can render existing rules saved in the older format.

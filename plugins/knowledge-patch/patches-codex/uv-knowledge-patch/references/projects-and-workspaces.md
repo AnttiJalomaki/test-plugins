@@ -1,147 +1,156 @@
 # Projects and Workspaces
 
-Use this reference for initialization, project metadata, builds, workspace
-membership, dependency groups, and project checks.
+## Project initialization and workspace membership
 
-## Project Version and Initialization
+### Packaged initialization and the unpackaged layout
 
-### Distinguish project and executable versions
+`uv init example` now creates a packaged application without preview, with a `uv_build` build system, source in `src/example`, and an `example` entry in `[project.scripts]`. Use `uv init --no-package example` for the unpackaged layout. (0.12.5)
 
-`uv version` reads or updates the current project's version, supports
-pre-release bumps, and locks and syncs after an update. It errors outside a
-project rather than reporting the uv executable's version; use
-`uv self version` for that. (Batch `0.6-0.8`.)
-
-```console
-uv version
-uv version --bump major
-uv version --short
-uv self version
-```
-
-### Choose packaged or unpackaged initialization
-
-For `uv init --package` and `uv init --lib`, `uv_build` replaced `hatchling`
-as the default backend; select `--build-backend hatchling` when that backend
-is required. (Batch `0.6-0.8`.)
-
-`uv init <name>` later became packaged by default: it declares `uv_build`,
-creates `src/<name>` plus a project script, and installs the project into its
-environment. Existing projects do not change. Use `--no-package` for the
-former unpackaged `main.py` layout, and widen an existing `uv_build` upper
-bound to admit 0.12 when appropriate, for example
-`uv_build>=0.11.32,<0.13`. (Since `0.12.5`.)
-
-```console
+```sh
 uv init example
-uv init --no-package example
+cd example
+uv run example
 ```
 
-`uv init --project` is deprecated; use `uv init <target>` instead.
-`UV_INIT_BARE` supplies environment-level control for bare initialization.
-(Batch `0.9-0.10`.)
+In 0.11.32, preview `uv init` creates a packaged application by default. Use `uv --preview init --no-package example-app` to request the unpackaged layout. (0.11.32)
 
-### Use configuration-only pyproject files
+### Projects without package metadata
 
-A `pyproject.toml` can contain supported non-project configuration without a
-`[project]` table. Do not add placeholder project metadata merely to make uv
-read its configuration. (Batch `0.6-0.8`.)
+A `pyproject.toml` can omit `[project]` as of 0.8.18, so a dependency-group-only project can declare its groups without supplying package metadata. (0.6-0.8)
 
-## Build Configuration and Validation
+### Adding workspace subdirectories
 
-### Configure one package's build
+`uv add` treats a subdirectory added from within a workspace as a workspace member by default. Use `uv add --no-workspace ./example-lib` to add it as a path dependency. (0.6-0.8)
 
-`--config-settings-package` applies build settings to one package. Preview
-configuration can extend a package's build requirements with
-`extra-build-dependencies` and can optionally match those requirements to
-runtime versions. (Batch `0.6-0.8`.)
+### Literal workspace member paths
 
-### Validate build metadata strictly
+`uv init` and `uv add` record new workspace member paths as literals. A directory name containing glob characters such as `[` and `]` matches that directory by name. (2026-11-uv-release-notes)
 
-`uv build` requires UTF-8 license files and errors when a
-`project.license-files` glob matches nothing. `uv_build` rejects invalid
-classifiers and warns about legacy license classifiers. (Batch `0.9-0.10`.)
+### Project discovery from a path
 
-## Workspace Membership and Path Sources
+From 0.10.11, `--project` accepts a `pyproject.toml` path directly and warns on other file paths. The `target-workspace-discovery` preview feature lets `uv run` discover the workspace from its target. (0.9-0.10)
 
-### Package path and workspace dependencies by default
+## Local, editable, and Git dependencies
 
-Path dependencies and workspace-member dependencies are built and installed
-even without an explicit build system; uv uses the legacy setuptools backend
-when needed. Set `package = false` on the source or dependent project when it
-must remain virtual. (Batch `0.6-0.8`.)
+### Local dependencies without a build system
+
+Directory path dependencies and workspace members depended on by another member are built and installed even without `[build-system]`, using `setuptools.build_meta:__legacy__` as the fallback. To install only a virtual dependency’s dependencies, set `package = false` on a path source or set `[tool.uv] package = false` in the dependency’s own `pyproject.toml`. (0.6-0.8)
 
 ```toml
 [tool.uv.sources]
-foo = { path = "./foo", package = false }
+example-lib = { path = "./example-lib", package = false }
 ```
 
-### Control implicit workspace membership
+### Editable source conflicts
 
-Inside a workspace, `uv add <subdirectory>` adds the target as a workspace
-member by default. Pass `--no-workspace` to add the path dependency without
-that relationship. (Batch `0.6-0.8`.)
+Mutually exclusive groups can use different `editable` settings for the same path dependency. When definitions can apply together, `editable = true` conflicts even with an omitted `editable` key, so declare the same setting throughout. (0.6-0.8)
 
-### Model conflicting installation modes
+### Workspace and Git dependency sources
 
-Preview package-level workspace conflicts can express mutually exclusive
-packages. Workspace sources may set `editable = false`, and `--editable` can
-override that annotation. Different editable settings are allowed only when
-their groups are declared conflicting. (Batch `0.6-0.8`.)
+A `path` source can target a member of another workspace, for example `lib = { path = "../other-workspace/packages/lib" }` under `[tool.uv.sources]`. Git dependencies can refer to archives stored in the repository, and Git refs in URLs must be percent-encoded where necessary, for example `@release%2F1.2`. (0.11.32)
 
-### Request root groups explicitly for selected members
+### Git LFS for dependency sources
 
-From a workspace member, commands can address dependency groups defined at
-the workspace root. Workspace sources can also reference a member of another
-workspace by path. Syncing or exporting a selected member does not include the
-root's default groups unless those groups are requested explicitly. (Since
-`0.12.5`.)
+Git sources can opt into fetching Git LFS objects. `UV_GIT_LFS=1` enables LFS fetching through the environment. (0.9-0.10)
 
-## Workspace Discovery and Metadata
+## Dependency groups and package selection
 
-### Use stable workspace discovery commands
+### Root groups and recorded workspace defaults
 
-`uv workspace list` and `uv workspace dir` are stable scripting interfaces;
-`uv workspace list --paths` emits member paths. (Batch `0.9-0.10`.)
+Commands run from a workspace member can select groups declared at the root. When syncing or exporting a selected member, request the root's groups explicitly to include them. (0.12.5)
 
-```console
-uv workspace list --paths
-uv workspace dir
+uv records default groups and dependency-group Python requirements for workspace members and roots without a `[project]` table. Frozen sync uses each selected member's recorded defaults, and group Python requirements apply at non-project roots. (2026-10-uv-release-notes)
+
+### Project exclusions with `--all-packages`
+
+Project exclusion flags such as `--no-install-project` and `--no-emit-project` apply when `--all-packages` is set. (2026-09-uv-release-notes)
+
+### Skipping packages without compatible distributions
+
+`uv sync --no-install-package` can skip a named package even when that package has no distribution compatible with the target environment. (2026-11-uv-release-notes)
+
+```sh
+uv sync --no-install-package example-lib
 ```
 
-### Treat active-environment metadata as invocation-dependent
+### Rollback after failed or interrupted edits
 
-`uv workspace metadata` includes best-effort information about the active
-environment by default. Its output can therefore vary with the environment
-from which it is invoked. (Since `0.11.32`.)
+`uv add`, `uv remove`, and `uv version` restore affected project, script, and lock files if the operation fails or is interrupted. `uv upgrade` restores `pyproject.toml` in those cases. (2026-09-uv-release-notes)
 
-Preview `uv workspace metadata --sync --active` can explicitly target the
-active virtual environment. A `.venv` file may point to a centralized project
-environment, including when a workspace is reached through symlinks. (Since
-`0.12.5`.)
+## Scripts and workspace inspection
 
-## Project and Script Checks
+### Inline scripts and remote requirements inputs
 
-### Select workspace packages in `uv check`
+Options that accept `--with-requirements` or `--requirements` can read dependencies from a Python script’s PEP 723 metadata. For example, `uv pip install --requirements script.py` installs the requirements declared by `script.py`. (0.6-0.8)
 
-Preview `uv check --package <name>` checks one workspace package, and
-`uv check --all-packages` checks every package instead of only the default
-target. (Since `0.11.32`.)
+Commands that read Python scripts as requirements inputs can read inline metadata from scripts without a filename extension or from HTTP(S) URLs. Remote `pylock.toml` inputs are also supported. (0.9-0.10)
 
-```console
-uv check --package my-package
-uv check --all-packages
+### Script lockfile requirements
+
+For inline scripts, `--locked` and `--frozen` require an existing script lockfile. (0.11.32)
+
+### Workspace inspection and package selection
+
+`uv workspace dir` prints the workspace directory and `uv workspace list --paths` lists member paths. Both utilities are stable in 0.10, while `uv workspace metadata` is still in preview. (0.9-0.10)
+
+### Preview workspace script discovery
+
+`uv --preview workspace list --scripts` lists workspace scripts, including extensionless scripts with a shebang. (0.11.32)
+
+### Preview workspace metadata, environment selection, and schema
+
+`uv workspace metadata` reports locked dependency information, module owners, workspace-exclusive groups, and best-effort details about the active environment. `--sync` reports `environment.root`, and `--sync --active` targets the active virtual environment. Metadata inspection also accepts `--script`. (0.11.32)
+
+`uv workspace metadata` is read-only by default. Pass `--sync` to allow changes, and use `uv check` lock modes to control how the check command retrieves workspace metadata. (2026-09-uv-release-notes)
+
+`uv workspace metadata --quiet` preserves the JSON on standard output while suppressing diagnostics. (0.12.5)
+
+`uv workspace metadata` reports installed packages outside the selected resolution as well as packages in it. Each module's owners are now nested inside an object in the JSON output. (2026-10-uv-release-notes)
+
+Pass `--output-version` to request the schema version your JSON consumer expects. (2026-11-uv-release-notes)
+
+```sh
+uv --preview workspace metadata --output-version "$SCHEMA_VERSION"
 ```
 
-### Apply fixes and control project installation
+## Isolated builds and build validation
 
-Preview `uv check --fix` applies automatic fixes.
-`--no-install-project` or `UV_NO_INSTALL_PROJECT` installs dependencies
-without building or installing the project. Scripts are checked only when
-`--script` is provided. (Since `0.12.5`.)
+### Extra build dependencies and runtime matching
 
-```console
-uv check --fix
-uv check --no-install-project
-uv check --script script.py
+`extra-build-dependencies` is stable in 0.10 and can be used without enabling preview. (0.9-0.10)
+
+`extra-build-dependencies`, in preview in 0.6-0.8, can add dependencies to a package’s isolated build, with `match-runtime = true` selecting the version resolved for runtime. Runtime matching requires static package metadata, and an object entry with its own version specifier must explicitly set `match-runtime = false`. (0.6-0.8)
+
+### Installation order without build isolation
+
+uv installs packages that use isolated builds before the packages selected to build without isolation, so the latter can use dependencies already installed in the target environment. (0.6-0.8)
+
+### Preview build-dependency validation
+
+Enable `build-dependency-check` to validate build requirements when running `uv build --no-build-isolation`. Pass `--skip-dependency-check` to bypass that validation. (2026-09-uv-release-notes)
+
+```sh
+uv build --no-build-isolation --preview-features build-dependency-check
 ```
+
+### Preview lazy imports in build hooks
+
+Enable `build-lazy-imports` to run build-backend hooks with lazy imports on CPython 3.15 and later. (2026-09-uv-release-notes)
+
+### Build restrictions and backend pins
+
+`--no-build` allows metadata builds for first-party workspace projects. uv uses the bundled `uv_build` backend only when its version satisfies the active version pins. (2026-09-uv-release-notes)
+
+### Build metadata and license validation
+
+`uv build` requires UTF-8 license files and a match for every `project.license-files` glob. In 0.10.10, `uv_build` rejects invalid classifiers and warns on license classifiers. (0.9-0.10)
+
+`uv_build` supports PEP 794's `import-names` and `import-namespaces`, and source distributions can preserve compatibility with TOML 1.0 readers when project metadata uses TOML 1.1. PEP 517 `backend-path` entries must exist and resolve inside the source tree, including after resolving symlinks. (0.11.32)
+
+### Build output directory safety
+
+`uv build --clear` rejects an output directory that contains the source project or input source distribution, including through symlinks. Choose a directory such as `dist/` inside the project when building from the project directory. (2026-10-uv-release-notes)
+
+### Custom build cache keys
+
+uv rejects invalid custom build cache keys, so an invalid entry now needs to be corrected before the build can proceed. (2026-10-uv-release-notes)

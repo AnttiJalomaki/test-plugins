@@ -2,9 +2,9 @@
   "patch": "pnpm-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T19:05:37Z",
+  "built_at": "2026-12-01T02:17:20Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "2025-01": {
@@ -72,12 +72,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "migration-10-to-11": {
+    "11.0.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "11.0.0": {
+    "migration-10-to-11": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -108,6 +108,76 @@
       "build": "included"
     },
     "2026-08": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-08-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "github-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "migration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-blog": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-pnpm-release-notes-1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-pnpm-release-notes-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-pnpm-release-notes-3": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-pnpm-release-notes-4": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-pnpm-release-notes-1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-pnpm-release-notes-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-pnpm-release-notes-3": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-pnpm-release-notes-1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-pnpm-release-notes-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

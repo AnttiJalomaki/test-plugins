@@ -1,178 +1,162 @@
 # Configuration, networking, and cache
 
-Use this reference for `.cargo/config.toml`, layered settings, cache
-administration, registry transport, Git and SSH access, proxy trust, and
-runner configuration.
+## Configuration composition and path resolution
 
-## Configuration composition and precedence
+### Program values and non-mergeable lists
 
-### Atomic program-and-argument values
+**Cargo 1.86.0.** When Cargo merges configuration layers, the higher-priority value replaces the entire program path and argument list for `registry.credential-provider`, `registries.*.credential-provider`, `target.*.runner`, `host.runner`, `credential-alias.*`, and `doc.browser`.
 
-Since 1.86.0, layered configuration replaces rather than combines these
-program-and-argument values:
+**Cargo 1.93.0.** For config lists that are replaced as a unit, `--config` now takes precedence over environment variables. Nested lists of this kind also replace the lower-priority value as a unit.
 
-- `registry.credential-provider`
-- `registries.*.credential-provider`
-- `target.*.runner`
-- `host.runner`
-- `credential-alias.*`
-- `doc.browser`
+### Including configuration files
 
-Treat each as one atomic value when designing system, user, workspace, and
-command-line overrides.
-
-### Stable configuration includes
-
-Cargo 1.94.0 stabilized the top-level `include` key for loading shared
-configuration:
-
-```toml
-include = ["../shared/cargo.toml"]
-```
-
-The earlier `-Zconfig-include` form gained optional entries in 1.93.0:
+**Cargo 1.93.0.** With nightly `-Zconfig-include`, set `optional = true` on an include to skip it silently when the file is absent.
 
 ```toml
 include = [{ path = "local.toml", optional = true }]
 ```
 
-A missing optional file is skipped. Includes must use list form, and
-`include.path` does not accept glob or template syntax.
+**Cargo 1.93.0.** With `-Zconfig-include`, use an array such as `include = ["common.toml"]` in place of the removed single-string shorthand. Include paths must be literal, without globs or templates.
 
-### Cargo-provided environment values
+**Cargo 1.94.0.** The top-level `include` key in Cargo configuration now works on stable Cargo. Drop `-Zconfig-include` from commands that use it.
 
-Build-script `rerun-if-env-changed` instructions correctly observe changes
-originating in Cargo's `[env]` table as of 1.86.0.
+Include paths must end in `.toml` and resolve relative to the file containing the `include` key. Cargo processes nested includes recursively, gives later entries in the array precedence over earlier ones, and merges the including file's own settings last.
 
-Non-mergeable list values from `--config` outrank environment variables as of
-1.93.0, and nested non-mergeable lists replace values from other layers.
+Cargo 1.97 resolves a relative `[env]` path against the configuration file that defines the value when configurations are merged through `include`. It also normalizes `..` in included configuration paths. [#16957](https://github.com/rust-lang/cargo/pull/16957) [#16964](https://github.com/rust-lang/cargo/pull/16964)
 
-## Cache lifecycle
+### Paths in command-line configuration files
 
-### Automatic cleanup
+Cargo resolves config-relative paths in a file supplied with `--config <path>` from the directory two levels above the file. For example, `directory = "vendor"` for a directory source in `/project/.config/ci.toml` points to `/project/vendor`.
 
-Cargo 1.88.0 automatically removes network-downloaded cache files unused for
-three months and locally obtained files unused for one month. Cleanup does not
-run with `--offline` or `--frozen`.
+### Environment variable restrictions
 
-Only Cargo 1.78 and newer record the access data cleanup needs. If one cache is
-shared with older Cargo versions, consider disabling cleanup so entries used
-only by those versions are not repeatedly downloaded:
+Set `CARGO_HOME`, `RUSTUP_HOME`, and `RUSTUP_TOOLCHAIN` in the invoking environment. Cargo rejects `CARGO_HOME` in its `[env]` table since 1.69 and rejects the two rustup variables there since 1.71. [#11644](https://github.com/rust-lang/cargo/pull/11644) [#12101](https://github.com/rust-lang/cargo/pull/12101) [#12107](https://github.com/rust-lang/cargo/pull/12107)
+
+### Build parallelism
+
+Cargo 1.72 accepts `jobs = "default"` in `[build]` to reset a job count inherited from other configuration. Since Cargo 1.64, a negative CLI value such as `cargo build --jobs=-2` subtracts from the available CPU count. [#12222](https://github.com/rust-lang/cargo/pull/12222) [#10844](https://github.com/rust-lang/cargo/pull/10844)
+
+```toml
+[build]
+jobs = "default"
+```
+
+Set `build.jobs` to a negative integer to subtract from the logical CPU count when setting the compiler process limit. On a machine with eight logical CPUs, this config allows six compiler processes.
+
+```toml
+[build]
+jobs = -2
+```
+
+### Built-in short aliases
+
+Cargo's `[alias]` configuration can replace its built-in short aliases `b`, `r`, `t`, and `c`. [#6259](https://github.com/rust-lang/cargo/pull/6259)
+
+```toml
+[alias]
+c = "check --all-targets"
+```
+
+## Network transfers and TLS
+
+### HTTPS proxy certificates
+
+**Cargo 1.90.0.** Use `http.proxy-cainfo` in Cargo configuration to set the CA certificate bundle Cargo uses to verify an HTTPS proxy.
+
+```toml
+[http]
+proxy-cainfo = "/path/to/proxy-ca.pem"
+```
+
+### TLS version bounds
+
+Set `http.ssl-version.min` and `http.ssl-version.max` in Cargo configuration to bound the TLS versions Cargo can negotiate. [#7308](https://github.com/rust-lang/cargo/pull/7308)
+
+```toml
+[http.ssl-version]
+min = "tlsv1.2"
+max = "tlsv1.3"
+```
+
+### HTTP retries and slow transfer limits
+
+**Cargo 1.89.0.** Cargo honors the registry's `Retry-After` header on HTTP 429 responses when scheduling retries.
+
+Cargo aborts and retries a transfer when its average speed stays below `http.low-speed-limit` for `http.timeout` seconds. The defaults are 10 bytes per second and 30 seconds.
+
+## SSH and Git fetching
+
+### Known-host patterns and revoked keys
+
+**Cargo 1.89.0.** Cargo supports `*` and `?` in SSH known-host patterns. A host field of `git?.example.com` matches `git1.example.com`.
+
+**Cargo 1.95.0.** Cargo now parses negated SSH known-host patterns correctly. In the host field, `*.example.com,!git.example.com` excludes `git.example.com` from that entry.
+
+Cargo 1.68 supports the `@revoked` marker in SSH known-hosts files and rejects marked keys even when another entry trusts them. [#11635](https://github.com/rust-lang/cargo/pull/11635) [#11889](https://github.com/rust-lang/cargo/pull/11889)
+
+### Git CLI fetching
+
+**Cargo 1.85.0.** With `net.git-fetch-with-cli = true`, Cargo sets `GIT_DIR` when invoking Git so dependency fetching works in bare repositories.
+
+**Cargo 1.92.0.** Cargo now retries failed `git fetch` operations when `net.git-fetch-with-cli = true`.
+
+**Cargo 1.93.0.** Shallow fetching with nightly `-Zgit` now also works when `net.git-fetch-with-cli = true` selects the Git CLI backend.
+
+### Skipping dependency submodules
+
+Since Cargo 1.63, `update = none` on a submodule's `.gitmodules` entry tells Cargo to skip fetching that submodule when checking out a Git dependency. [#10717](https://github.com/rust-lang/cargo/pull/10717)
+
+## Global cache maintenance
+
+### Dependency cache paths on upgrade
+
+**Cargo 1.85.0.** Cargo changed the hashes in its dependency cache paths. On upgrade it downloads registry indexes and `.crate` archives again and reclones Git dependencies.
+
+### Expiration and cleanup cadence
+
+**Cargo 1.88.0.** Cargo now removes network downloads from its global cache after three months without access and locally obtained files after one month without access. Cleanup is skipped with `--offline` or `--frozen`.
+
+Only Cargo 1.78 and newer record the accesses used for cleanup. If you also use older Cargo versions, set this in your Cargo configuration to keep entries accessed only by those versions from expiring.
 
 ```toml
 [cache]
 auto-clean-frequency = "never"
 ```
 
-### Garbage-collection configuration
+Set `cache.auto-clean-frequency` to a duration such as `"1 week"` to control how often Cargo checks for entries to delete. The default is `"1 day"` and `"always"` checks on every eligible command.
 
-Under `-Zgc`, Cargo 1.88.0 renamed the former `[gc]` table to `[cache]`.
-Low-level settings belong under `[cache.global-clean]`.
+### Nightly cleanup configuration migration
 
-### Cache-path hash transition
+**Cargo 1.88.0.** With nightly `-Zgc`, migrate the old `[gc]` table to `[cache]` and put low-level cleanup settings under `[cache.global-clean]`.
 
-Cargo 1.85.0 adopted `rustc-stable-hash` for dependency-cache path hashes.
-Plan for a one-time redownload or reclone of cached registry and Git inputs
-after the upgrade.
-
-## HTTP and registry transport
-
-### Proxy CA bundles
-
-Cargo 1.90.0 added `http.proxy-cainfo` for TLS connections made through a
-proxy:
-
-```toml
-[http]
-proxy-cainfo = "proxy-ca.pem"
-```
-
-### Rate limiting
-
-Since 1.89.0, Cargo honors a registry's `Retry-After` header after an HTTP 429
-response before retrying.
-
-### Registry API URL shape
-
-For Cargo 1.97.0 registry configuration, the `api` URL in `config.json` should
-not end with `/`:
-
-```json
-{
-  "api": "https://registry.example/api"
-}
-```
-
-## Git and SSH
-
-### Bare repositories with CLI fetching
-
-With `net.git-fetch-with-cli = true`, Cargo 1.85.0 sets `GIT_DIR`, allowing
-fetches to work correctly in bare repositories.
-
-### Shallow CLI fetching
-
-The unstable `-Zgit` shallow-fetch implementation works with the Git CLI
-backend selected by `net.git-fetch-with-cli` as of 1.93.0.
-
-### Known-host patterns
-
-Cargo's SSH host matching accepts `*` and `?` patterns as of 1.89.0. Since
-1.95.0, `net.known_hosts` also parses negated patterns correctly, so exclusion
-entries participate in SSH host verification.
-
-## Runners and target selection
-
-### Host runner
-
-Under unstable `-Zhost-config`, Cargo 1.95.0 allows `host.runner` to wrap
-executions for the host build target:
-
-```toml
-[host]
-runner = "my-wrapper"
-```
-
-Because runners are atomic program-and-argument values, a higher-precedence
-layer replaces the whole runner setting.
-
-### Portable host target
-
-Cargo 1.91.0 added the literal `host-tuple` for `--target` and `build.target`.
-Cargo substitutes the machine's host target triple:
-
-```console
-cargo build --target host-tuple
-```
-
-Cargo metadata filtering gained the same spelling in 1.93.0:
-
-```console
-cargo metadata --filter-platform host-tuple
-```
-
-## Terminal and warning policy
+## Terminal output and progress
 
 ### Terminal progress integration
 
-Cargo 1.87.0 added `term.progress.term-integration`. Enabling it emits ANSI
-OSC 9;4 progress reports, allowing compatible terminal emulators to surface
-Cargo progress in UI such as a task bar.
-
-### Warning-control evolution
-
-Under unstable `-Zwarnings`, Cargo 1.96.0 stopped applying `build.warnings` to
-non-local dependencies. `allow` cannot hide denied diagnostics or hard
-warnings. Denied warnings and warning summaries fail the build unless
-`--keep-going` permits other work to continue.
-
-Cargo 1.97.0 stabilized `build.warnings` with `warn` (the default), `allow`,
-and `deny`, plus the `CARGO_BUILD_WARNINGS` environment equivalent:
+**Cargo 1.87.0.** Enable `term.progress.term-integration` to send OSC 9;4 progress updates to compatible terminal emulators, which can display them in places such as the taskbar.
 
 ```toml
-[build]
-warnings = "deny"
+[term.progress]
+term-integration = true
 ```
 
-Changing warning policy does not alter compiler flags used to identify cached
-artifacts.
+**Cargo 1.92.0.** Cargo now sends OSC 9;4 progress updates to Ghostty when `term.progress.term-integration` is enabled.
+
+**Cargo 1.95.0.** With `term.progress.term-integration` enabled, Cargo detects whether iTerm supports OSC 9;4 progress updates.
+
+**Cargo 1.96.0.** With `term.progress.term-integration` enabled, Cargo now detects terminal progress support in Ptyxis.
+
+### Progress width
+
+**Cargo 1.87.0.** You can set `CARGO_TERM_PROGRESS_WIDTH` on its own. Cargo uses the default for `term.progress.when` when you leave it unset.
+
+### Unicode output and diagnostics
+
+Cargo 1.78 adds `term.unicode` to override automatic detection of Unicode terminal output. Use `false` for log consumers that need ASCII output. [#13337](https://github.com/rust-lang/cargo/pull/13337)
+
+```toml
+[term]
+unicode = false
+```
+
+**Cargo 1.93.0.** Run `cargo +nightly -Zrustc-unicode check` to render Cargo diagnostics in rustc's Unicode style.

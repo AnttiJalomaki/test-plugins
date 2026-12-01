@@ -1,296 +1,218 @@
 # CycloneDX core authoring
 
-Use this reference for BOM identity, component and service modeling, licensing,
-dependencies, evidence, and field-level attribution. Security, provenance, and
-compliance payloads are in
-`cyclonedx-security-provenance-and-compliance.md`.
+## Schema selection, serialization, and BOM revisions
 
-## BOM envelope and identity
+### JSON Schema reference implementation (cyclonedx-specification)
 
-The 1.6 rules in this section are attributed to `cyclonedx-1.6`.
+The CycloneDX schemas are the official interpretations of ECMA-424, and the JSON Schema is the reference implementation. Use the JSON Schema for the CycloneDX version you support as the reference when implementing a BOM reader or writer.
 
-### Reference-schema minimum
+### JSON validation and BOM revisions (cyclonedx-1.6)
 
-The draft-07 JSON root rejects extra keys and requires only `bomFormat` and
-`specVersion`. `bomFormat` is fixed to `CycloneDX`, but `specVersion` is an
-unconstrained string. A schema pass alone therefore does not prove that the
-declared version matches the schema.
+The official Draft-07 schema closes the root object and requires only `bomFormat` and `specVersion`. Set `specVersion` to `"1.6"` explicitly because the schema accepts any string there, and make the sibling `spdx.schema.json` and `jsf-0.82.schema.json` available when validating SPDX license IDs and enveloped signatures, respectively.
 
-Validation of SPDX license identifiers and JSF signatures also needs the
-sibling `spdx.schema.json` and `jsf-0.82.schema.json` schemas.
-
-A recommended `serialNumber` is a lowercase `urn:uuid:` URI. Integer `version`
-defaults to 1 and should increase whenever the same BOM is modified.
+When supplied, `serialNumber` uses a lowercase `urn:uuid:` value. The integer `version` starts at 1 by default, increments by one when revising the same BOM, and lets consumers select the newest revision for a given serial number.
 
 ```json
-{
-  "bomFormat": "CycloneDX",
-  "specVersion": "1.6",
-  "serialNumber": "urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79",
-  "version": 2
-}
+{"bomFormat":"CycloneDX","specVersion":"1.6","serialNumber":"urn:uuid:3e671687-395b-41f5-a30f-a58921a69b79","version":2}
 ```
 
-### Media types and filenames
+### Media type version parameter (cyclonedx-1.6)
 
-JSON and XML media types are `application/vnd.cyclonedx+json` and
-`application/vnd.cyclonedx+xml`. Either may carry a `version=1.6` parameter.
-Conventionally recognized filenames are `bom.json`, `bom.xml`, `*.cdx.json`,
-and `*.cdx.xml`.
+Use the optional `version` parameter to identify a specific specification version, as in `application/vnd.cyclonedx+json; version=1.6` or `application/vnd.cyclonedx+xml; version=1.6`. The overview also lists `application/x.vnd.cyclonedx+protobuf` for Protocol Buffers and recognizes `*.cdx.json` and `*.cdx.xml` as alternatives to `bom.json` and `bom.xml`.
 
-### BOM-Link
+## BOM creators and lifecycle metadata
 
-A whole BOM is `urn:cdx:<uuid>/<positive-version>`. Append `#<bom-ref>` for an
-element:
+### BOM creators, component authors, and tools (cyclonedx-1.6)
 
-```text
-urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/2#component-a
-```
-
-Local `bom-ref` values should not begin with `urn:cdx:`. The schema validates
-the lowercase URI shape but does not check referenced-object existence or
-global `bom-ref` uniqueness.
-
-### Extension properties
-
-Root and object schemas generally reject arbitrary keys. Put custom data into
-a supported `properties` array. Each entry requires `name`; `value` is
-optional. Duplicate names are valid. Registration in the public CycloneDX
-Property Taxonomy is encouraged for public names but is not required.
+Use `metadata.manufacturer` for the BOM-producing organization and `metadata.component.manufacturer` for the organization that created the subject component, replacing deprecated `metadata.manufacture`. The BOM and component each have an `authors` array of contacts, replacing the component's legacy `author` string, and the preferred `tools` object accepts `components` and `services` arrays in both BOM metadata and vulnerability records.
 
 ```json
-{
-  "properties": [
-    {"name": "acme:reviewer", "value": "security"},
-    {"name": "acme:reviewer", "value": "legal"}
-  ]
-}
+{"metadata":{
+  "manufacturer":{"name":"Inventory Team"},
+  "component":{"type":"application","name":"Widget","authors":[{"name":"Lee"}]},
+  "tools":{"components":[{"type":"application","name":"Inventory Scanner"}]}
+}}
 ```
 
-## Metadata and component modeling
+### Lifecycle metadata (cyclonedx-1.6)
 
-### Lifecycle metadata and preferred shapes
-
-Every metadata lifecycle selects either:
-
-- A predefined `phase`: `design`, `pre-build`, `build`, `post-build`,
-  `operations`, `discovery`, or `decommission`.
-- A custom `name` with optional description.
-
-Use a metadata `tools` object containing component or service arrays instead of
-the deprecated tool array. Replace:
-
-| Deprecated form | Preferred form |
-| --- | --- |
-| `metadata.manufacture` | `metadata.component.manufacturer` |
-| Component `author` | `authors` or `manufacturer` |
-| Component `modified` | `pedigree` |
-| Single-object identity evidence | Identity array |
+Each `metadata.lifecycles` entry takes either a predefined `phase` or a custom `name` with an optional `description`. The phase enum is `design`, `pre-build`, `build`, `post-build`, `operations`, `discovery`, and `decommission`.
 
 ```json
-{
-  "metadata": {
-    "lifecycles": [{"phase": "build"}, {"name": "quality-gate"}],
-    "tools": {
-      "components": [{"type": "application", "name": "bom-generator"}]
-    }
-  }
-}
+{"metadata":{"lifecycles":[{"phase":"post-build"},{"name":"acceptance-test"}]}}
 ```
 
-### Data components
+## Components, runtime environments, and identifiers
 
-A component with type `data` should contain `data` entries. Each entry requires
-type `source-code`, `configuration`, `dataset`, `definition`, or `other`.
-Entries can embed or link content and record classification, sensitive data,
-graphics, and governance.
+### Component minimum and runtime scope (cyclonedx-1.6)
+
+Component records require only `type` and `name`, with `version` optional. Omitted `scope` means `required`, which also covers installed components blocked by configuration, while `optional` covers components unavailable to call and `excluded` covers test or other non-runtime usage.
+
+### External runtime components and version ranges (cyclonedx-1.7)
+
+Set `isExternal: true` for a runtime component supplied by the deployment environment. This flag is independent of `scope`, defaults to `false`, and must be false for `metadata.component`. An external component can use either a concrete `version` or a Package URL `vers:` string in `versionRange`. The schema checks the range's length, 1 to 4,096 characters, so validate the `vers:` syntax separately.
 
 ```json
-{
-  "type": "data",
-  "name": "training-set",
-  "data": [{
-    "type": "dataset",
-    "classification": "confidential",
-    "contents": {"url": "https://example.test/dataset"}
-  }]
-}
+{"components":[{"type":"platform","name":"Node.js","isExternal":true,
+  "versionRange":"vers:npm/>=22.0.0|<23.0.0"}]}
 ```
 
-### Machine-learning model cards
+### Platform components (cyclonedx-1.7)
 
-A `machine-learning-model` should carry a model card covering parameters,
-datasets, inputs and outputs, metrics, limitations, fairness, and environmental
-consumption. Environmental measurement units are fixed to `kWh` and `tCO2eq`.
+Use component type `platform` to inventory execution environments such as interpreters, bytecode runtimes, and just-in-time compilers.
 
-### External runtime components and ranges
+### Artifact identifiers and hash validation (cyclonedx-1.6)
 
-The following behavior is attributed to `cyclonedx-1.7`.
+`omniborId` and `swhid` are arrays of strings even for one identifier, and producers must check the respective identifier syntax. For `hashes`, use `alg` and `content` with spellings such as `SHA-256` or `BLAKE3`, and check the algorithm's digest length separately because the schema applies the same set of allowed hex lengths to every algorithm.
 
-Set `isExternal` only on runtime components supplied by the environment. It is
-independent of `scope` and defaults to false. Never set it on
-`metadata.component`.
+## Links, custom properties, and tags
 
-Only an external component may use a Package URL `vers` string in
-`versionRange`. `versionRange` and `version` are mutually exclusive.
+### BOM-Link and local references (cyclonedx-1.6)
+
+A BOM-Link uses `urn:cdx:<uuid>/<bom-version>` with the lowercase UUID from the target BOM's serial number and a positive revision without leading zeros. Add `#<bom-ref>` for an element in that revision, use the complete link in fields such as `externalReferences[].url`, and keep local `bom-ref` values unique throughout the BOM and clear of the reserved `urn:cdx:` prefix.
 
 ```json
-{
-  "type": "library",
-  "name": "runtime-api",
-  "isExternal": true,
-  "versionRange": "vers:npm/>=2.0.0|<3.0.0"
-}
+{"externalReferences":[
+  {"type":"bom","url":"urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/2"},
+  {"type":"evidence","url":"urn:cdx:3e671687-395b-41f5-a30f-a58921a69b79/2#analysis"}
+]}
 ```
 
-## Licensing
+### Typed external references (cyclonedx-1.6)
 
-### Exclusive shape in 1.6
+Use `source-distribution` for a source archive, `distribution` for a download location, and `distribution-intake` for the publication destination. For linked disclosure documents use `vulnerability-assertion` for a VDR, `exploitability-statement` for a VEX, and `rfc-9116` for a security.txt document.
 
-The 1.6 `licenses` field is one of:
+### Repeatable custom properties (cyclonedx-1.6)
 
-- A list of `{ "license": ... }` objects. Each license contains either an SPDX
-  `id` or a free-form `name`.
-- Exactly one `{ "expression": ... }` object.
-
-Do not mix these forms. Either may carry `declared` or `concluded`
-acknowledgement. A license object may additionally capture licensor, licensee,
-purchaser, purchase order, license types, renewal, and expiration.
+Use `properties` on objects that support it. Each entry requires a `name`, accepts an optional string `value`, and can share its name with other entries.
 
 ```json
-{
-  "licenses": [{
-    "expression": "Apache-2.0 AND (MIT OR GPL-2.0-only)",
-    "acknowledgement": "concluded"
-  }]
-}
+{"properties":[{"name":"example:channel","value":"stable"},{"name":"example:channel","value":"lts"}]}
 ```
 
-### Composable choices in 1.7
+### Metadata on external references (cyclonedx-1.7)
 
-The 1.7 behavior here is attributed to `cyclonedx-1.7`.
+An individual `externalReferences[]` entry accepts `properties` alongside its URL, type, and optional hashes. Use them for metadata about the referenced resource itself.
 
-The `licenses` array may mix `{license: ...}` and `{expression: ...}` entries
-and may contain multiple expressions. Licenses and expressions may carry
-`bom-ref`, commercial `licensing` data, and repeatable `properties`.
+### Component and service tags (cyclonedx-1.7)
 
-An expression may use `expressionDetails` to attach a `bom-ref`, text, or URL
-to each constituent `licenseIdentifier`.
+Use `tags` as an array of strings on a component or service to make it searchable by labels.
 
 ```json
-{
-  "licenses": [
-    {"license": {"id": "Apache-2.0", "bom-ref": "lic-apache"}},
-    {
-      "expression": "MIT OR LicenseRef-Acme",
-      "bom-ref": "lic-choice",
-      "expressionDetails": [{
-        "licenseIdentifier": "LicenseRef-Acme",
-        "url": "https://example.test/license"
-      }]
-    }
-  ]
-}
+{"services":[{"name":"Catalog","tags":["inventory"]}]}
 ```
 
-## Dependencies and compositions
+## Licensing and expression details
 
-Every dependency entry requires `ref`. An explicit empty `dependsOn` says that
-the object has no direct dependencies; omitting the object from the dependency
-graph leaves its dependencies unknown. `provides` records implemented
-specifications or components and does not imply that they are used.
+### License choices and acknowledgements (cyclonedx-1.6)
 
-Compositions separately express completeness with values such as `complete`,
-`unknown`, and first- or third-party incomplete variants. Assembly and
-dependency references are explicit and not transitive.
+A `licenses` array contains either `license` wrappers, whose payload each requires exactly one of `id` or `name`, or a single `expression` item. Set `acknowledgement` to `declared` or `concluded` on the license payload or expression item and put observed licenses in the component's `evidence.licenses`.
 
 ```json
-{
-  "dependencies": [
-    {"ref": "app", "dependsOn": ["lib"]},
-    {"ref": "lib", "dependsOn": []}
-  ],
-  "compositions": [{
-    "aggregate": "incomplete_third_party_only",
-    "dependencies": ["app"]
-  }]
-}
+{"components":[
+  {"type":"library","name":"Widget","licenses":[{"expression":"MIT OR Apache-2.0","acknowledgement":"concluded"}]},
+  {"type":"library","name":"Helper","licenses":[{"license":{"name":"Example License","acknowledgement":"declared"}}]}
+]}
 ```
 
-## Evidence and annotations
+### Mixed licenses and expression details (cyclonedx-1.7)
 
-In 1.6, `evidence.identity` should be an array. Each identity requires a field
-such as `purl` or `hash`. Analysis methods require `technique` and zero or one
-`confidence`. Occurrences require `location`; call-stack frames require
-`module`.
-
-An annotation requires all of:
-
-- `subjects`.
-- Exactly one annotator kind: organization, individual, component, or service.
-- A date-time `timestamp`.
-- `text`.
-
-Subjects may be local references or BOM-Link elements.
+A `licenses` array can mix `license` wrappers and multiple `expression` entries. An expression can carry its own `bom-ref`, commercial `licensing` data, and `properties`. Attach text or a URL for a term in the expression through `expressionDetails[]` with a required `licenseIdentifier` and optional `text`, `url`, and `bom-ref`.
 
 ```json
-{
-  "evidence": {
-    "identity": [{
-      "field": "purl",
-      "methods": [{
-        "technique": "manifest-analysis",
-        "confidence": 0.95
-      }]
-    }],
-    "occurrences": [{"location": "package-lock.json"}]
-  }
-}
+{"metadata":{"licenses":[
+  {"license":{"name":"Documentation Terms"}},
+  {"expression":"MIT OR LicenseRef-Widget","bom-ref":"license-choice",
+   "expressionDetails":[{"licenseIdentifier":"LicenseRef-Widget",
+                         "url":"https://example.com/licenses/widget"}]}
+]}}
 ```
 
-## Service data and governance
+## Dependency graphs and composition coverage
 
-Every service `data` entry requires a classification and a flow relative to the
-service: `inbound`, `outbound`, `bi-directional`, or `unknown`. Source and
-destination entries are IRIs or BOM-Link element references.
+### Dependency completeness and implementations (cyclonedx-1.6)
 
-Governance distinguishes custodians, stewards, and owners. Every responsible
-party selects exactly one identity form: organization or individual contact.
+Include an explicit empty `dependsOn` array for known leaf nodes and treat omitted nodes as having unknown dependencies. Use `dependencies[].provides` for local references to specifications or other components the subject implements, which records an implementation independently of whether it is used.
 
 ```json
-{
-  "data": [{
-    "flow": "outbound",
-    "classification": "restricted",
-    "destination": ["https://api.example.test/store"],
-    "governance": {
-      "owners": [{"organization": {"name": "Data Office"}}]
-    }
-  }]
-}
+{"components":[
+  {"type":"library","name":"Widget Library","bom-ref":"lib"},
+  {"type":"data","name":"Widget Format","bom-ref":"format","data":[{"type":"definition"}]}
+],"dependencies":[{"ref":"lib","dependsOn":[],"provides":["format"]},{"ref":"format","dependsOn":[]}]}
 ```
 
-## Field-level attribution
+### Composition coverage (cyclonedx-1.6)
 
-The citation behavior here is attributed to `cyclonedx-1.7`.
-
-Top-level `citations` attribute BOM fields to a contributing entity or
-formulation process. Every citation requires:
-
-- `timestamp`.
-- Exactly one of a nonempty `pointers` list or a nonempty `expressions` list.
-- At least one of `attributedTo` or `process`.
-
-Pointers are JSON Pointers in every serialization. Expressions use JSONPath
-for JSON, XPath for XML, and JSONPath by default for Protocol Buffers.
+Use `compositions[].aggregate` to express coverage for the listed assembly, dependency, or vulnerability references, for example `unknown` or `incomplete_third_party_only`. Coverage applies to the explicitly listed references and stops at nested constituents or transitive dependencies.
 
 ```json
-{
-  "citations": [{
-    "bom-ref": "citation-component-name",
-    "pointers": ["/components/0/name"],
-    "timestamp": "2025-10-21T12:00:00Z",
-    "attributedTo": "tool-inventory"
-  }]
-}
+{"components":[{"type":"application","name":"Widget","bom-ref":"app"}],
+ "compositions":[{"aggregate":"unknown","dependencies":["app"]}]}
+```
+
+## Identification evidence and annotations
+
+### Component identification evidence (cyclonedx-1.6)
+
+Emit `evidence.identity` as an array in 1.6 even for one field, while accepting the deprecated single-object form on input. Each identity requires `field`, each method requires `technique` and a numeric `confidence` from 0 to 1, each occurrence requires `location`, and each call-stack frame requires `module`.
+
+```json
+{"components":[{"type":"library","name":"Widget","evidence":{
+  "identity":[{"field":"name","concludedValue":"Widget","methods":[{"technique":"manifest-analysis","confidence":1}]}],
+  "occurrences":[{"location":"lib/widget.jar","line":0}],
+  "callstack":{"frames":[{"module":"widget","function":"run"}]}
+}}]}
+```
+
+### Annotation subjects and authors (cyclonedx-1.6)
+
+An annotation requires `subjects`, `annotator`, `timestamp`, and `text`. Subjects can use local references or BOM-Link element references, and the annotator contains exactly one of `organization`, `individual`, `component`, or `service`.
+
+```json
+{"components":[{"type":"application","name":"Widget","bom-ref":"app"}],
+ "annotations":[{"subjects":["app"],"annotator":{"individual":{"name":"Lee"}},
+ "timestamp":"2024-04-09T12:00:00Z","text":"Inventory confirmed against release artifacts."}]}
+```
+
+## Services and data governance
+
+### Service data flows and governance (cyclonedx-1.6)
+
+A `services[].data` entry requires a `classification` string and a `flow` relative to the service, using `inbound`, `outbound`, `bi-directional`, or `unknown`. Optional `source` and `destination` are arrays of URI or BOM-Link element strings, and each governance entry in `owners`, `stewards`, or `custodians` holds exactly one `organization` or `contact`.
+
+```json
+{"services":[{"name":"Catalog","trustZone":"internal","x-trust-boundary":true,"data":[
+  {"flow":"inbound","classification":"internal","source":["https://example.com/import"],
+   "governance":{"owners":[{"organization":{"name":"Catalog Team"}}]}}
+]}]}
+```
+
+## Model cards, datasets, energy, and emissions
+
+### Model cards and dataset references (cyclonedx-1.6)
+
+Use component type `machine-learning-model` with `modelCard.modelParameters.datasets` entries that are inline data objects or `{"ref":"..."}` objects pointing to data components through a local reference or an element BOM-Link. Component `data` is an array whose entries require a `type` such as `dataset`, `configuration`, or `definition`, and model-card `quantitativeAnalysis.performanceMetrics` encodes values and confidence bounds as strings.
+
+```json
+{"components":[
+  {"type":"data","name":"Evaluation set","bom-ref":"dataset","data":[{"type":"dataset","contents":{"url":"https://example.com/evaluation.csv"}}]},
+  {"type":"machine-learning-model","name":"Classifier","modelCard":{
+    "modelParameters":{"datasets":[{"ref":"dataset"}],"inputs":[{"format":"string"}]},
+    "quantitativeAnalysis":{"performanceMetrics":[{"type":"accuracy","value":"0.92"}]}
+  }}
+]}
+```
+
+### Model energy and emissions (cyclonedx-1.6)
+
+Record measurements per lifecycle activity in `modelCard.considerations.environmentalConsiderations.energyConsumptions`, supplying `activity`, `energyProviders`, and `activityEnergyCost`. Each provider supplies its `organization`, `energySource`, and `energyProvided`, with energy expressed in `kWh` and optional `co2CostEquivalent` and `co2CostOffset` in `tCO2eq`.
+
+```json
+{"components":[{"type":"machine-learning-model","name":"Classifier","modelCard":{"considerations":{
+  "environmentalConsiderations":{"energyConsumptions":[{
+    "activity":"training",
+    "energyProviders":[{"organization":{"name":"Example Energy"},"energySource":"wind","energyProvided":{"value":15,"unit":"kWh"}}],
+    "activityEnergyCost":{"value":15,"unit":"kWh"},"co2CostEquivalent":{"value":0.001,"unit":"tCO2eq"}
+  }]}
+}}}]}
 ```

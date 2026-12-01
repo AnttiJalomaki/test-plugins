@@ -1,92 +1,177 @@
 # Dependencies, Publishing, and Distributions
 
-## Declare Scala toolchains
+## Dependency creation and resolution
 
-Since `8.13.0`, the `scala` and `scala-base` plugins accept `scalaVersion` in the `scala` extension and resolve the required Scala toolchain dependencies automatically. A `scala-library` dependency is no longer needed solely to select or infer the Scala version:
+### Partially stable strongly typed dependency blocks (8.13.0)
+
+The `org.gradle.api.artifacts.dsl.Dependencies` API for defining custom, strongly typed `dependencies` blocks is partially stable. Version catalog dependency support remains subject to change.
+
+### Stable dependency factory (9.1.0)
+
+`Project.getDependencyFactory()` is now stable for build logic that creates dependencies.
+
+### Stable project dependency overloads (9.7.1)
+
+`DependencyHandler.project()` and `project(String)`, and `DependencyFactory.createProjectDependency()` and `createProjectDependency(String)`, are now stable.
+
+### Detached configurations and resolution roots (9.0.0-update-2)
+
+A configuration created with `configurations.detachedConfiguration(...)` can resolve a dependency on its own project. Code inspecting `ResolutionResult` should handle `RootComponentIdentifier` at the root of detached and `buildscript` configurations and `ProjectComponentIdentifier` at the root of ordinary project configurations.
+
+### Resolved artifact attributes and capabilities (9.7.1)
+
+Use `ResolvedArtifactResult.getAttributes()` and `getCapabilities()` to read artifact metadata directly. Gradle plans to deprecate `ResolvedArtifactResult.getVariant()` in a future release.
+
+### Gradle 10 dependency ordering preview (9.7.1)
+
+Enable `ENHANCED_GRAPH_ORDERING` in settings to preview Gradle 10 artifact ordering, which ignores dependency constraints when traversing the resolved graph. `DEFAULT` visits dependencies breadth-first, `CONSUMER_FIRST` puts consumers before dependencies, and `DEPENDENCY_FIRST` reverses that order.
 
 ```kotlin
-scala {
-    scalaVersion = "3.6.3"
-}
+enableFeaturePreview("ENHANCED_GRAPH_ORDERING")
 ```
 
-## Author typed dependency blocks
+## Variant and transform diagnostics
 
-Since `8.13.0`, the `Dependencies` API used by plugin-defined strongly typed `dependencies` blocks is partially stable. Version-catalog dependencies are still under review and are not included in that promotion.
+### Artifact transform report (8.13.0)
 
-Since `9.0.0`, Kotlin DSL dependency and constraint `invoke` overloads are stable, including overloads on named configuration providers and overloads accepting `Provider` or `ProviderConvertible` values. These related APIs are stable as well:
+Run `./gradlew :app:artifactTransforms` to list the transforms registered in `:app`. The report shows the action type, cacheability, and input and output attributes used to diagnose ambiguous transform selection.
 
-- `DependencyHandler.create(String, action)`
-- `PluginDependenciesSpec.embeddedKotlin(String)`
-- `GroovyBuilderScope.hasProperty(String)`
+### Attribute disambiguation precedence (7.6.5)
 
-## Resolve project dependencies
+Run `./gradlew resolvableConfigurations` when diagnosing dependency variant selection. In the `Disambiguation Rules` section, the number beside an attribute is its disambiguation precedence.
 
-Since `9.0.0`, a detached configuration can resolve a dependency that points to its own project. Temporary, resolution-only configurations can therefore contain project dependencies as well as externally identified components.
+### Secondary variant descriptions (9.0.0-upgrade)
 
-## Handle repository failures
+`ConfigurationVariant.getDescription()` now returns `Property<String>` in place of `Optional<String>`. Set it with `variant.description.set("Compiled classes")` in Kotlin DSL to display the description in `outgoingVariants`.
 
-Since `9.3.0`, repeated retrieval failures and fatal errors such as an incorrect hostname disable that repository for the rest of the build. Dependency resolution normally fails at that point rather than continuing to later repositories unless continuation has been configured.
+## Resolution compatibility fixes
 
-## Create custom publishable components
+### Transitive dependency exclusions across paths (8.14)
 
-### Component factory on `publishing`
+Gradle 8.14.3 fixes a resolution bug that could drop a transitive dependency even when a path to it still allowed it.
 
-Since `9.2.0`, the `publishing` extension exposes `SoftwareComponentFactory`. A build or plugin can create an ad hoc component without applying a JVM plugin merely to obtain one:
+### Dependency exclusions for included builds (8.14)
+
+Gradle 8.14.5 fixes dependency exclusions involving dependencies from included builds.
+
+### Dependency rule target types (9.3.1)
+
+`DependencyResolveDetails.useTarget(...)` accepts `ExternalDependency` and `DependencyConstraint` instances again in dependency resolution rules. [Gradle issue #36359](https://github.com/gradle/gradle/issues/36359)
+
+### Cross-project dependency manipulation (9.3.1)
+
+Gradle 9.3.1 fixes the 9.3.0 regression in build logic that manipulates dependencies across projects. [Gradle issue #36428](https://github.com/gradle/gradle/issues/36428)
+
+### Kotlin Gradle plugin variant resolution (9.4.1)
+
+Gradle 9.4.1 fixes the 9.4.0 dependency resolution failure for builds requesting the `org.jetbrains.kotlin:kotlin-gradle-plugin-api-gradle813` capability. [Gradle issue #36961](https://github.com/gradle/gradle/issues/36961)
+
+## Repositories, cache permissions, and source access
+
+### Maven mirror settings reuse (2026-09-gradle-gradle-release-notes)
+
+Gradle can reuse Maven mirror settings, so Maven and Gradle builds can share repository mirror configuration.
+
+### Repository disabling on connection failures (8.14)
+
+Gradle 8.14.4 fixes repository disabling when a repository fails to answer or its hostname cannot be resolved.
+
+### Dependency-cache artifact permissions (9.6.1)
+
+Gradle 9.6.1 restores `0644` permissions for dependency-cache artifacts, allowing other users with access to the cache directory to read them. Gradle 9.6.0 wrote those artifacts with `0600` permissions. [Gradle issue #38284](https://github.com/gradle/gradle/issues/38284)
+
+### Git SSH agent authentication (9.0.0-upgrade)
+
+Gradle's JGit-based SSH operations can now authenticate through an SSH agent.
+
+## Publication configuration
+
+### Metadata changes after publication creation (9.0.0-upgrade)
+
+Modifying Gradle Module Metadata after eagerly populating a publication from the same component now fails. Configure the component before creating the publication.
+
+### Lazy publication variants (9.2.0)
+
+`AdhocComponentWithVariants.addVariantsFromConfiguration` and `withVariantsFromConfiguration` now accept `Provider<ConsumableConfiguration>`. Pass the provider returned by `configurations.consumable` directly so the configuration stays unrealized until publishing needs it.
 
 ```kotlin
+plugins {
+    base
+    `maven-publish`
+}
+
+group = "org.example"
+version = "1.0"
+
+val variantJar = tasks.register<Jar>("variantJar")
+val publishedVariant = configurations.consumable("publishedVariant") {
+    outgoing.artifact(variantJar)
+    attributes {
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named<Category>("example"))
+    }
+}
+
 publishing {
-    val component = softwareComponentFactory.adhoc("custom")
-    component.addVariantsFromConfiguration(consumableConfiguration) {}
+    val component = softwareComponentFactory.adhoc("example")
+    component.addVariantsFromConfiguration(publishedVariant) {}
     publications {
-        create<MavenPublication>("maven") {
+        create<MavenPublication>("example") {
             from(component)
         }
     }
 }
 ```
 
-### Lazy configuration providers
+### Distribution repository in a Maven POM (9.1.0)
 
-Also since `9.2.0`, `AdhocComponentWithVariants.addVariantsFromConfiguration(...)` and `withVariantsFromConfiguration(...)` accept `Provider<ConsumableConfiguration>`. The configuration stays unrealized until its publication is actually published:
+Set `pom.distributionManagement.repository` on a `MavenPublication` to include the distribution repository in its generated POM.
 
 ```kotlin
-val publishedVariant = configurations.consumable("publishedVariant")
+plugins { `maven-publish` }
 
 publishing {
-    val component = softwareComponentFactory.adhoc("custom")
-    component.addVariantsFromConfiguration(publishedVariant) {}
-}
-```
-
-## Generate Maven POM distribution management
-
-Since `9.1.0`, a `MavenPublication` can declare a distribution repository directly and emit it in the generated POM:
-
-```kotlin
-publications.withType<MavenPublication>().configureEach {
-    pom {
-        distributionManagement {
-            repository {
-                id = "github"
-                url = "https://maven.pkg.github.com/OWNER/REPOSITORY"
+    publications {
+        create<MavenPublication>("release") {
+            pom {
+                distributionManagement {
+                    repository {
+                        id = "releases"
+                        url = "https://repo.example.com/releases"
+                    }
+                }
             }
         }
     }
 }
 ```
 
-## Respect publication and signing rules
+### Plugin Publish 2.0.0 compatibility (9.1.0)
 
-For the `9.0.0-upgrade`, changing Gradle Module Metadata after an eagerly created publication has been populated from the same component is an error rather than a warning. Complete metadata configuration before population or keep the publication path lazy.
+`com.gradle.plugin-publish` 2.0.0 requires Gradle 7.4 or later and moves its configuration properties to the Provider API. It supports the Configuration Cache, with Gradle 8.1.1 or later required for signed publications.
 
-The signing plugin now emits an OpenPGP signature version that matches the key version. A version 6 key produces a version 6 signature rather than an unconditional version 4 signature.
+## Artifact assembly and distribution packaging
 
-## Build distributions
+### Explicit assembly of custom artifacts (9.0.0-update-2)
 
-### Distribution support without `main`
+Custom output artifacts that previously relied on implicit attachment to `assemble` now need explicit task wiring. For example, wire an existing `packageDocs` task into `assemble` as follows.
 
-Since `8.13.0`, `distribution-base` provides distribution capabilities without creating a default `main` distribution. The `distribution` plugin applies it and adds `main`:
+```kotlin
+tasks.named("assemble") {
+    dependsOn("packageDocs")
+}
+```
+
+### Custom artifacts in the archives configuration (9.0.0-upgrade)
+
+The `archives` configuration stops collecting artifacts from other configurations based on their visibility. For a registered archive task named `specialJar`, add its artifact with `configurations.named("archives") { outgoing.artifact(specialJar) }`.
+
+### Multiple packaging plugins (9.0.0-upgrade)
+
+When `ear`, `war`, and `java` are applied to the same project, `assemble` builds all three artifacts and the `archives` configuration contains all three.
+
+### Custom distributions without a default `main` (8.13.0)
+
+Apply `distribution-base` to get packaging and installation tasks for the distributions you declare. The plugin registers no default `main` distribution.
 
 ```kotlin
 plugins {
@@ -94,103 +179,82 @@ plugins {
 }
 
 distributions {
-    create("custom") {
-        distributionBaseName = "customName"
+    create("cli") {
         contents {
-            from("src/customLocation")
+            from("src/cli")
         }
     }
 }
 ```
 
-### Jakarta EE 11 EAR descriptors
+### Jakarta EE 11 deployment descriptor (9.1.0)
 
-Since `9.1.0`, the EAR plugin generates Jakarta EE 11 deployment descriptors without a custom descriptor file:
+In an `ear` project, use `tasks.ear { deploymentDescriptor { version = "11" } }` to generate a Jakarta EE 11 `application.xml`.
+
+## Archive reproducibility and permissions
+
+### Reproducible archive defaults (9.0.0-update-2)
+
+Archive tasks now use deterministic entry order and fixed timestamps and permissions. If packaged scripts need an executable bit, set their permissions explicitly.
 
 ```kotlin
-tasks.ear {
-    deploymentDescriptor {
-        version = "11"
+tasks.register<Zip>("packageScripts") {
+    archiveFileName = "scripts.zip"
+    destinationDirectory = layout.buildDirectory.dir("distributions")
+    from("src/scripts") {
+        filePermissions { unix("rwxr-xr-x") }
     }
 }
 ```
 
-### Artifact lifecycle wiring
+### Preserving source permissions and API stability
 
-For the `9.0.0-upgrade`, applying `ear`, `war`, and `java` makes `assemble` build all corresponding artifacts and places all of them in `archives`. A custom visible configuration does not automatically join those lifecycles:
+(9.0.0-upgrade)
 
-```kotlin
-tasks.named("assemble") {
-    dependsOn(special.artifacts)
-}
-configurations.named("archives") {
-    outgoing.artifact(specialJar)
-}
-```
+Call `useFileSystemPermissions()` in an archive task to preserve source permissions, or set `org.gradle.archives.use-file-system-permissions=true` in `gradle.properties` to apply this to all archive tasks.
 
-## Produce and verify archives
+(9.3.0)
 
-### Reproducible defaults
+`AbstractArchiveTask.useFileSystemPermissions()` is now stable and covered by Gradle's backward compatibility policy.
 
-For the `9.0.0-upgrade`, `AbstractArchiveTask` implementations sort entries, use fixed timestamps, and assign `0755` directory and `0644` file permissions by default. Restore filesystem order, timestamps, and permissions only when required by a consumer:
+### Custom reproducible archive timestamps (9.7.1)
+
+Set `reproducibleFileTimestamp` on archive tasks to apply the same timestamp, in epoch milliseconds, to every entry. Convert `SOURCE_DATE_EPOCH` from seconds when using it as the source.
 
 ```kotlin
 tasks.withType<AbstractArchiveTask>().configureEach {
-    isReproducibleFileOrder = false
-    isPreserveFileTimestamps = true
-    useFileSystemPermissions()
+    reproducibleFileTimestamp.set(providers.environmentVariable("SOURCE_DATE_EPOCH").map {
+        java.time.Instant.ofEpochSecond(it.toLong()).toEpochMilli()
+    })
 }
 ```
 
-### One meaningful reproducible timestamp
+## Signing and dependency verification
 
-Since `9.7.0`, `AbstractArchiveTask.reproducibleFileTimestamp` assigns one meaningful, reproducible timestamp to all entries. This supports formats that need a verifiable value such as `SOURCE_DATE_EPOCH` rather than Gradle's fixed default:
+### OpenPGP signature versions (9.0.0-upgrade)
 
-```kotlin
-tasks.withType<AbstractArchiveTask>().configureEach {
-    reproducibleFileTimestamp = providers
-        .environmentVariable("SOURCE_DATE_EPOCH")
-        .map { Instant.ofEpochSecond(it.toLong()).toEpochMilli() }
-}
-```
+The `signing` plugin produces OpenPGP signatures matching the key version and supports version 6 keys.
 
-### Distribution signatures
+### Full GPG fingerprints for dependency verification (7.6.5)
 
-Since `9.3.0`, each Gradle distribution ZIP is published with an ASCII-armored `.asc` signature as well as its `.sha256` checksum. Verify the signature for authenticity; a checksum alone establishes integrity, not signer identity.
+Starting with Gradle 7.6.1, configure trusted GPG keys for dependency verification with their full fingerprints.
 
-## Explain dependency-verification failures
+### Missing dependency verification keys (9.2.0)
 
-Since `9.7.0`, dependency verification accepts informational `origin` and `reason` attributes on `<trusted-key>` and `<pgp>` entries. Gradle preserves them under the `dependency-verification-1.4.xsd` schema:
+When `<key-servers enabled="false"/>` is set in `gradle/verification-metadata.xml` and verification fails because keys are missing, Gradle adds `--export-keys` to the suggested command.
+
+### Provenance for trusted PGP keys (9.7.1)
+
+Add informational `origin` and `reason` attributes to `<trusted-key>` and `<pgp>` in `gradle/verification-metadata.xml`. Gradle preserves these attributes when rewriting the file and writes it using `dependency-verification-1.4.xsd`.
 
 ```xml
-<trusted-key id="8756c4f765c9ac3cb6b85d62379ce192d401ab61"
-             group="com.github.javaparser"
-             origin="https://keyserver.ubuntu.com"
-             reason="Verified against the maintainer's website"/>
+<trusted-keys>
+    <trusted-key id="8756c4f765c9ac3cb6b85d62379ce192d401ab61"
+                 group="com.github.javaparser" origin="https://keyserver.ubuntu.com"
+                 reason="Verified against the maintainer's website"/>
+</trusted-keys>
 ```
 
-When an artifact's signing key cannot be found, console and HTML diagnostics count other trusted keys for its module and group. Use that information to recognize likely signing-key rotation.
+### Signing-key rotation diagnostics (9.7.1)
 
-## Preview Gradle 10 dependency ordering
-
-Since `9.7.0`, the `ENHANCED_GRAPH_ORDERING` preview ignores constraint edges while traversing dependency graphs. Platforms, lockfiles, and other constraints therefore stop reordering artifact lists or classpaths. The preview applies to breadth-first `DEFAULT`, `CONSUMER_FIRST`, and `DEPENDENCY_FIRST` sort orders:
-
-```kotlin
-// settings.gradle.kts
-enableFeaturePreview("ENHANCED_GRAPH_ORDERING")
-```
-
-This previews the planned Gradle 10 default, so verify consumers that depend on classpath or artifact ordering.
-
-## Stable project dependency factory
-
-Since `9.1.0`, `Project.getDependencyFactory()` is a promoted public API covered by Gradle's backward-compatibility guarantees.
-
-## Verification checklist
-
-- Inspect publication variants without forcing provider-backed configurations early.
-- Generate POM and Gradle Module Metadata and compare the intended repository and variant data.
-- Sign with the actual key type used in release automation and verify the emitted signature version.
-- Inspect archive order, timestamps, and permissions, including any `SOURCE_DATE_EPOCH` mapping.
-- Treat repository disablement as a build-level state after repeated or fatal retrieval errors.
-- Record dependency-verification key provenance so rotations are diagnosable.
+When dependency verification cannot find an artifact's signing key on a key server, the console and HTML report count other trusted keys separately for the artifact's module and group. Those counts can help identify a possible key rotation.

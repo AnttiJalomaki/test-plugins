@@ -1,64 +1,147 @@
 # External processing and authorization
 
-Use this reference for HTTP and network external processing, external authorization, processor lifecycle, failure handling, and response mutation.
+## External-processing transports and body modes
 
-## External processing transport and sampling (since 1.33.0)
+### External processing over HTTP (1.33.0)
 
-The `ext_proc` filter can now exchange external-processing messages over HTTP. Its generated tracing spans no longer default to always sampled; they inherit the parent span's decision.
+The external-processing filter can now exchange HTTP messages with its processor as an alternative to gRPC.
 
-## External-authorization enablement (since 1.34.0)
+### External-processing mode overrides (1.34.0)
 
-Ext-authz configuration now accepts `disabled: false`, allowing a filter marked default-disabled for a filter chain to be enabled.
+An unset or `DEFAULT` header or trailer mode in `mode_override` inherits the configured mode. Envoy ignores `request_header_mode` when comparing an override with `allowed_override_modes`.
 
-## External-authorization responses and limits (since 1.37.0)
+### Full-duplex external-processing bodies (1.34.0)
 
-HTTP ext-authz now honors the configured `retry_policy.retry_on`, propagates response headers through `allowed_client_headers` on denial and `allowed_client_headers_on_success` on success, and validates header limits after mutations. `enforce_response_header_limits` controls dropping response headers once count or size limits are reached, `error_response` lets the service return a custom status, headers, and body for internal errors, and gRPC failures now honor `status_on_error`.
+Select `FULL_DUPLEX_STREAMED` as the body mode in `ext_proc`’s `processing_mode` to use full-duplex body streaming.
 
-## External-authorization routing and denial controls (since 1.36.0)
+### External processing of local replies (1.34.0)
 
-HTTP `ext_authz` per-route `check_settings.grpc_service` can select a different gRPC authorization backend, HTTP authorization calls accept a `retry_policy`, and `max_denied_response_body_bytes` truncates oversized denial bodies. The network filter's `send_tls_alert_on_denial` sends TLS `access_denied(49)` before close, and an authorization response is rejected if its mutations push the request header count above the configured limit.
+`ext_proc` skips local replies when deciding which responses to send to the processor.
 
-## External-authorization shadowing and request controls (since 1.38.0)
+### Chaining external processors (1.38.0)
 
-HTTP ext-authz adds `shadow_mode`, which always lets the request continue and stores a `ShadowDecision` under `<filter-name>.shadow`, normally `envoy.filters.http.ext_authz.shadow`; `path_override` can replace the authorization request path but is mutually exclusive with `path_prefix`. Logging info adds `requestProcessingEffect()` and `failedOpen()`, denied-response headers now reach the client, and HTTP authorization failures honor `status_on_error`.
+An HTTP filter chain can now contain two `ext_proc` filters. Set `envoy.reloadable_features.ext_proc_inject_data_with_state_update` to `false` to restore the old behavior. Use `allow_content_length_header: true` to preserve the original `Content-Length` or let the processor change it.
 
-## External-processing composition and headers (since 1.38.0)
+## External-processing failures and responses
 
-Multiple ext-proc filters can coexist in one chain under `envoy.reloadable_features.ext_proc_inject_data_with_state_update`, and `allow_content_length_header` lets the original `Content-Length` survive or be changed by the processor. `ExtProcLoggingInfo` adds `received_immediate_response`, while `processing_effect_lib` moves from `extensions/filters/http/ext_proc` to `extensions/filters/common/processing_effect`.
+### External-processing failure policy (1.35.0)
 
-## External-processing failure and request controls (since 1.36.0)
+Unexpected processor responses now follow `failure_mode_allow`, which can also be overridden per route. Set `envoy.reloadable_features.ext_proc_fail_close_spurious_resp: false` to restore the previous handling of unexpected responses temporarily.
 
-`ext_proc` once again permits `failure_mode_allow` with `FULL_DUPLEX_STREAMED`; fail-open saves the processor's actual gRPC failure status in filter state. `status_on_error` replaces the fixed downstream `500`, and the per-route-capable `ProcessingRequestModifier` extension can alter a `ProcessingRequest` before transmission.
+### Fail-open external processing (1.36.0)
 
-## External-processing failure policy (since 1.35.0)
+`failure_mode_allow: true` can be used again with `FULL_DUPLEX_STREAMED`. When the processor returns a gRPC error and the filter fails open, its filter-state `call_status` now records the returned status code.
 
-A spurious `ext_proc` response now follows `failure_mode_allow` for fail-open versus fail-close behavior; `envoy.reloadable_features.ext_proc_fail_close_spurious_resp=false` restores the old handling temporarily. Routes can now override `failure_mode_allow`.
+### External-processing error responses (1.36.0)
 
-## External-processing lifecycle and responses (since 1.37.0)
+Set `status_on_error` on the external-processing filter to select the downstream HTTP status for processor communication failures that terminate the request. The default is `500`.
 
-Ext-proc closes its gRPC stream once no further processing is needed outside buffered modes; disable this with `envoy.reloadable_features.ext_proc_stream_close_optimization=false`. It also adds `StreamedImmediateResponse`, cluster-metadata forwarding, response-attribute remapping through `MappedAttributeBuilder`, and per-event mutation effects in `ExtProcLoggingInfo.processingEffects`.
+### External processing client startup failures (1.39.0)
 
-## External-processing override and body modes (since 1.34.0)
+When the HTTP external processing filter cannot create its gRPC client, it reports `INTERNAL` and applies `failure_mode_allow`. The temporary compatibility guard is `envoy.reloadable_features.ext_proc_report_client_creation_error`.
 
-For `ext_proc` mode overrides, an unset headers or trailers mode (`DEFAULT`) leaves the filter's configured processing mode unchanged, and `request_header_mode` is ignored when checking `allowed_override_modes`. The filter also adds the `FULL_DUPLEX_STREAMED` body mode.
+### External-processing response in filter state (1.34.0)
 
-## External-processing shutdown, local replies, and filter state (since 1.34.0)
+The external-processing response extension can save the processor’s response in filter state before the remaining filters run.
 
-Graceful gRPC side-stream half-close is opt-in with `envoy.reloadable_features.ext_proc_graceful_grpc_close=true`; its remote-close timeout defaults to one second and is controlled by `envoy.filters.http.ext_proc.remote_close_timeout_milliseconds`. Local replies are no longer sent to the processor by default, with `envoy_reloadable_features_skip_ext_proc_on_local_reply=false` as a rollback, and an extension can save the processor response to filter state.
+### External processing responses and context (1.37.0)
 
-## External-processing startup failures (since 1.39.0)
+A processor can stream a local reply with `StreamedImmediateResponse`. HTTP ext-proc can forward cluster metadata, and `MappedAttributeBuilder` can remap response attributes as well as request attributes.
 
-If the HTTP ext-proc filter cannot create its gRPC client, it now reports `INTERNAL` and obeys `failure_mode_allow` instead of silently ignoring the error. `envoy.reloadable_features.ext_proc_report_client_creation_error=false` restores the old behavior temporarily.
+## External-processing streams and context
 
-## Network ext-authz metadata (since 1.37.0)
+### External-processing gRPC shutdown (1.34.0)
 
-The network ext-authz filter adds `metadata_context_namespaces` and `typed_metadata_context_namespaces`, allowing connection metadata such as PROXY-protocol TLVs to be included in authorization checks.
+Set `envoy.reloadable_features.ext_proc_graceful_grpc_close: true` to have the client half-close the gRPC stream and wait for the processor to half-close. `envoy.filters.http.ext_proc.remote_close_timeout_milliseconds` sets the wait, which defaults to 1000 ms.
 
-## Network external-processing controls (since 1.39.0)
+### External processing stream lifetime (1.37.0)
 
-A network external processor can set `ProcessingResponse.close_stream_to_ext_proc_server` to close its gRPC stream early and let later traffic bypass the filter. `receiving_namespaces` also permits untyped dynamic metadata to flow back from the processor.
+HTTP ext-proc closes its gRPC stream once it detects that no work remains. `BUFFERED` and `BUFFERED_PARTIAL` still close at filter destruction. Set `envoy.reloadable_features.ext_proc_stream_close_optimization: false` to restore the previous close timing.
 
-## UDP external authorization (since 1.39.0)
+### Network external processing stream control (1.39.0)
 
-The UDP proxy adds an `ext_authz` session filter that calls the gRPC Authorization API when a new UDP session is created.
+The processor can set `ProcessingResponse.close_stream_to_ext_proc_server` to close the gRPC stream so subsequent data bypasses processing. Use `receiving_namespaces` on the filter to accept untyped dynamic metadata from the processor.
 
+### External-processing request modifiers (1.36.0)
+
+Use the `ProcessingRequestModifier` extension interface to change a `ProcessingRequest` before it is sent to the processor, for example to rename metadata keys. Routes can override the modifier.
+
+### External-processing extension APIs (1.38.0)
+
+Custom processing-effect extensions must update `processing_effect_lib` references to `extensions/filters/common/processing_effect`. `ExtProcLoggingInfo` exposes `received_immediate_response`. Message-valued CEL attributes sent to the processor now use parseable protobuf text format, including with protobuf 30 and later.
+
+## External-processing observability
+
+### External-processing span sampling (1.33.0)
+
+External-processing spans inherit the parent span’s sampling decision by default.
+
+### External processing observability (1.37.0)
+
+`ExtProcLoggingInfo.processingEffects` reports whether processing effects such as mutations were applied or rejected for headers, body, and trailers. HTTP ext-proc adds `immediate_responses_sent` and `server_half_closed` counters, and network ext-proc publishes logging information in filter state.
+
+## Authorization services, routing, and failures
+
+### Per-route gRPC authorization services (1.36.0)
+
+Set `check_settings.grpc_service` in the HTTP external-authorization filter’s per-route configuration to use a route-specific gRPC authorization backend. Routes without the override use the filter’s default service.
+
+### Retries for HTTP authorization services (1.36.0)
+
+Configure `retry_policy` for an HTTP external-authorization service to retry failed authorization requests.
+
+### External authorization errors and retries (1.37.0)
+
+An authorization service can return `error_response` using `DeniedHttpResponse` to supply a status, headers, and a body on internal errors. gRPC call failures honor `status_on_error`. The HTTP client now honors the configured `retry_policy.retry_on`; setting `envoy.reloadable_features.ext_authz_http_client_retries_respect_user_retry_on: false` restores the fixed retry conditions.
+
+### HTTP authorization service path and errors (1.38.0)
+
+Set `path_override` to replace the entire path sent to the authorization service. Config validation rejects using it with `path_prefix`. Authorization-service 5xx responses and HTTP call failures now honor `status_on_error`.
+
+### External authorization for network filters and routing (2026-10-envoyproxy-envoy-release-notes)
+
+The network `ext_authz` filter supports shadow decisions. External authorization also supports clearing the route cache based on headers.
+
+## Authorization mutations, denial responses, and shadowing
+
+### Header count after external authorization (1.36.0)
+
+The HTTP external-authorization filter checks the request header count after applying authorization-service mutations and rejects the authorization response if the count exceeds the configured limit.
+
+### External authorization response headers (1.37.0)
+
+HTTP ext-authz uses `allowed_client_headers` for denied responses and `allowed_client_headers_on_success` for successful responses. It checks header count and size after applying response mutations and can issue a local reply when limits are exceeded. Use `enforce_response_header_limits` to control the filter's response header limit enforcement.
+
+### Authorization denial body limit (1.36.0)
+
+Set `max_denied_response_body_bytes` on the HTTP external-authorization filter to truncate denial bodies from the authorization service before forwarding them to downstream clients.
+
+### TLS alerts on network authorization denial (1.36.0)
+
+Set `send_tls_alert_on_denial: true` on the network external-authorization filter to send a TLS `access_denied` alert (49) before closing a denied connection.
+
+### External-authorization shadow decisions (1.38.0)
+
+Set `shadow_mode: true` to call the authorization service and let the request continue regardless of its decision. Read the typed `ShadowDecision` from filter state under the configured filter name with `.shadow` appended, by default `envoy.filters.http.ext_authz.shadow`. A later filter can enforce that decision.
+
+## Authorization metadata and session filters
+
+### Network external authorization metadata (1.37.0)
+
+Set `metadata_context_namespaces` or `typed_metadata_context_namespaces` in network ext-authz to forward connection metadata, including PROXY protocol values stored as connection metadata, to the authorization service.
+
+### UDP external authorization (1.39.0)
+
+The UDP proxy's `ext_authz` session filter calls the gRPC Authorization API when a new UDP session is established.
+
+### External authorization measurements in filter state (1.33.0)
+
+The external-authorization filter exposes `latency_us`, `bytesSent` and `bytesReceived` in filter state for CEL expressions and logging.
+
+### External-authorization gRPC status (1.35.0)
+
+The HTTP external-authorization filter exposes `grpc_status` in `ExtAuthzLoggingInfo`.
+
+### External-authorization logging API (1.38.0)
+
+`ExtAuthzLoggingInfo` now exposes the request-header processing effect through `requestProcessingEffect()` and records fail-open outcomes through `failedOpen()`.

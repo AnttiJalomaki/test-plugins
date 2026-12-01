@@ -1,131 +1,201 @@
 # Virtualization, Containers, and High Availability
 
-## Leap 16 virtualization changes
+## Container images, runtimes, and clients
 
-### Xen and compatibility removals (`leap-16.0-guide`)
+### Default container registries
 
-Leap can no longer be a Xen host or a paravirtualized Xen guest. It can still
-run as a Xen HVM or PVH guest. `criu` is removed, and `crun` users must move to
-`runc`.
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
 
-### Confidential-computing state (`leap-16.0-guide`)
+The default registry configuration drops Docker Hub and the openSUSE Registry. Add the registries you use to `/etc/containers/registries.conf`.
 
-AMD SEV-SNP is integrated across kernel, QEMU, libvirt, and OVMF for KVM guests
-on SEV-SNP-enabled third-generation EPYC or newer systems. The initial Leap 16
-state had Intel TDX kernel patches but no QEMU/libvirt integration. The newer
-SLES 16 state is described under [Intel TDX](#intel-tdx-integration).
+### RPM database in SLE 15 containers
 
-### OVMF, libvirt, and bridge setup (`leap-16.0-guide`)
+*SLES 15 SP6 (sles-15-sp6-release-notes-current).*
 
-iSCSI boot is disabled in OVMF images, and libvirt uses modular daemons.
-`virt-bridge-setup` replaces YaST's automatic virtualization bridge setup. It is
-IPv4-only, must run locally before custom networking, and is unsuitable for
-VLAN or bonding configurations. `virt-v2v --parallel=N` permits parallel disk
-copies.
+The `suse/sle15` image switched its RPM database from Berkeley DB to NDB in SP3. Image scanners, diff tools, and builders that inspect the image with the host's `rpm` need an NDB-capable host, such as SLE 15 SP2 or newer.
 
-### Docker/libvirt firewall interaction (`leap-16.0-guide`)
+### STIG base container image
 
-When Docker breaks libvirt guest networking, configure libvirt's iptables
-backend and persist `virbr0` in the `libvirt` firewalld zone. Exact commands are
-in [networking-services.md](networking-services.md).
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
 
-## SLES 15 SP6 virtualization
+A STIG-compliant SLE Base Container Image is available from the DoD Iron Bank repository.
 
-### SEV firmware and installation
+### Docker 24 package option
 
-The split `ovmf-x86_64-sev-{code,vars}.bin` images remain for compatibility but
-have an unmeasured variable store and are deprecated for removal. Use unified
-`ovmf-x86_64-sev.bin`.
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
 
-`virt-install --cdrom` cannot install an ISO into an SEV guest. Use `--location`,
-PXE, or an existing disk image, or install without SEV and enable it afterward.
+The default `docker` package moves from 24 to 27 at SP7 GA. Install `docker-stable` when a deployment needs the separately packaged 24 series.
 
-### QEMU 8.2
+### Python Podman client transition
 
-QEMU 8.2 adds virtio-sound, Hyper-V `hv-balloon`, UFS emulation, 64-bit NBD
-offsets, standard-kdump output from `dump-guest-memory`, Granite Rapids and
-Sapphire Rapids CPU models, and supported rather than experimental VFIO live
-migration. Audit removed and deprecated QEMU features before changing guests or
-management automation.
+*Leap 15.6 (leap-15.6).*
 
-### libguestfs 1.52
+The `python-podman` RPM now ships the `containers/podman-py` client. Check scripts written for the previous `containers/python-podman` client when upgrading.
 
-Tar APIs add LZMA and Zstandard compression. `guestfish --key` accepts LVM
-mapper names and the `all:` selector. `virt-customize` adds `--chown` and
-`--tar-in`. `virt-dib` is removed.
+### Kiwi KubeVirt container disk images
 
-### KubeVirt support window
+*SLES 16.0 (16.0-rev-2026-08-04); SLES 16.0 (sles-16-release-notes).*
 
-KubeVirt has L3 support only on the packaged N or N+1 versions during the normal
-SP6 lifecycle. It is not covered by LTSS or Extended support.
+Kiwi can build images in the KubeVirt `containerdisk` format.
 
-### Container registries and RPM database
+Set the OEM image's `format` attribute to choose the disk format and OCI transport. Kiwi puts the disk image at `/disk` inside the resulting container image.
 
-Docker Hub and the openSUSE Registry are no longer preconfigured. Add required
-registries to `/etc/containers/registries.conf`. `suse/sle15` uses RPM NDB, so
-host scanners and builders require NDB-aware RPM tooling such as SLE 15 SP2 or
-newer.
-
-## SLES 15 SP7 virtualization
-
-### Stack transition and vGPU
-
-The stack moves to Xen 4.20, QEMU 9.2.2, libvirt 11.0.0, and virt-manager 5.0.0.
-`sanlock` is removed. NVIDIA vGPU 16.10 support is added, but migration is
-supported only in some scenarios.
-
-### OVMF deprecation
-
-The 2 MB OVMF image is deprecated for removal in SLES 16.1; update VM
-definitions before that release.
-
-### STIG-compliant base container
-
-A STIG-compliant SLE Base Container Image is available from the US Department
-of Defense Iron Bank. Deployments requiring Iron Bank content can use it rather
-than hardening the ordinary BCI from scratch.
-
-## SLES 16 virtualization and HA
-
-### High Availability stack
-
-SLE HA 16 moves Pacemaker and Corosync from major 2 to 3 and splits fence agents
-from one combined package into separately packaged agents. Filesystem-based HA
-for SAP ENSA1/2 central services is unsupported.
-
-### Cockpit SR-IOV attachment
-
-An SR-IOV VF attached through Cockpit direct mode can fail to obtain IPv4. Use
-passthrough or a `hostdev` device definition.
-
-### Guest CPU exposure
-
-A SLES 16 guest can crash during kernel startup if QEMU exposes too old an
-instruction level. Use `-cpu host` or an equivalent virtual CPU model.
-
-### Kiwi KubeVirt `containerdisk`
-
-Kiwi can combine an OEM disk with OCI packaging. The image is stored at `/disk`
-with KubeVirt metadata, and the format selects container transport plus disk
-format:
-
-```xml
+```text
 format="oci:qcow2:docker://registry.example.com/kubevirt-disk:latest"
 ```
 
-### UEFI KVM startup limitation (`16.0-rev-2026-08-04`)
+## Virtualization networking and device attachment
 
-SLES 16.0 documents a startup failure affecting UEFI KVM guests. Treat it as a
-known limitation when validating UEFI deployments.
+### libvirt networking alongside Docker
 
-### Intel TDX integration
+*Leap 16.0 (leap-16.0-guide).*
 
-The `16.0-rev-2026-08-04` revision supplies both libvirt and QEMU integration
-for Intel TDX, so TDX guests can be managed with the distribution virtualization
-stack. This supersedes the earlier Leap 16 kernel-only integration state.
+If guests lose network access while Docker runs, set the libvirt network backend in `/etc/libvirt/network.conf` and assign the default bridge to the `libvirt` firewalld zone.
 
-## Architecture-specific virtualization
+```ini
+firewall_backend = "iptables"
+```
 
-KVM in a PowerVM LPAR, Arm 64 KiB kernel preview status, IBM Z Secure Execution,
-and architecture firmware requirements are detailed in
-[platforms.md](platforms.md).
+```sh
+firewall-cmd --add-interface=virbr0 --zone=libvirt --permanent
+firewall-cmd --reload
+systemctl restart libvirtd
+```
+
+### SR-IOV attachments in Cockpit
+
+*SLES 16.0 (sles-16-release-notes).*
+
+An SR-IOV virtual function attached to a guest via Cockpit's direct-attachment mode can fail to obtain an IPv4 address. Configure the virtual function as a `hostdev` device.
+
+### Open vSwitch Python package name
+
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
+
+Update package dependencies that name `python3-ovs` to `python3-openvswitch`.
+
+## Hypervisors, management, and guest conversion
+
+### Xen host and guest support
+
+*Leap 16.0 (leap-16.0-guide).*
+
+KVM replaces the Xen hypervisor. Existing Xen guests can boot using HVM or PVH after migrating away from Xen PV.
+
+### KVM guests inside a PowerVM LPAR
+
+*Leap 16.0 (leap-16.0-guide).*
+
+With PowerVM firmware 1060.10, a KVM-enabled LPAR can host guests managed with standard tools such as `virsh`. This type of LPAR uses dedicated cores.
+
+### Modular libvirt daemons
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+Libvirt 10.0 defaults to modular daemons. To return to the monolithic setup, disable the individual daemons and enable `libvirtd`.
+
+### QEMU 8.2 guest device and migration support
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+QEMU 8.2 adds virtio sound, the `hv-balloon` dynamic memory device for Hyper-V guests, UFS emulation, and GraniteRapids and SapphireRapids CPU models. VFIO live migration graduates from experimental status, and `dump-guest-memory` supports the standard kdump format.
+
+### libguestfs 1.52 interface changes
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+Tar APIs accept LZMA and Zstandard, and `guestfish --key` accepts LVM mapper paths and an `all:` selector to try a key on every device. `virt-customize` adds `--chown` and `--tar-in`, and `virt-dib` is removed.
+
+### Parallel disk copies with virt-v2v
+
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
+
+Virt-v2v 2.7.7 accepts `--parallel=N` to copy multiple guest disks concurrently during conversion.
+
+```sh
+virt-v2v -i disk guest.qcow2 -o local -os /var/lib/libvirt/images --parallel=2
+```
+
+### KubeVirt support window
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+KubeVirt has L3 support on the two most recent available versions during the product lifecycle. LTSS and Extended Support exclude KubeVirt.
+
+### Sanlock removal
+
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
+
+SP7 removes `sanlock`. Check virtual machine locking configurations for that dependency before upgrading.
+
+## Guest boot firmware and CPU requirements
+
+### UEFI KVM guest startup
+
+*SLES 16.0 (16.0-rev-2026-08-04).*
+
+UEFI guests can fail to start under KVM on SLES 16.0.
+
+### x86-64 CPU baseline in QEMU
+
+*SLES 16.0 (sles-16-release-notes).*
+
+SLES 16.0 guests require x86-64-v2 or newer and may crash during boot if QEMU exposes an older CPU model. Use `-cpu host` on a host that meets the baseline.
+
+### OVMF boot images
+
+*Leap 16.0 (leap-16.0-guide).*
+
+OVMF images ship with iSCSI boot disabled. The 2 MB OVMF image is scheduled for removal in Leap 16.1.
+
+### SEV guest firmware and ISO installation
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+Use the unified `ovmf-x86_64-sev.bin` image for a measured variable store because the split `ovmf-x86_64-sev-{code,vars}.bin` images are deprecated. For SEV guest installs use `virt-install --location`, a disk image, or PXE because `--cdrom` ISO installs fail in that environment.
+
+### Split SEV firmware removal
+
+*SLES 15 SP7 (sles-15-sp7-release-notes).*
+
+SP7 removes `ovmf-x86_64-sev-code.bin` and `ovmf-x86_64-sev-vars.bin`. Update guest definitions and image build scripts that pin either path to use `ovmf-x86_64-sev.bin`.
+
+## Confidential guests
+
+### Confidential KVM guests
+
+*Leap 16.0 (leap-16.0-guide).*
+
+The kernel includes TDX support, with QEMU and libvirt integration still pending in the release notes. The shipped stack supports SEV-SNP on third-generation EPYC (Milan) or newer with SEV-SNP enabled in firmware.
+
+### TDX virtualization
+
+*SLES 16.0 (16.0-rev-2026-08-04).*
+
+The SLES 16.0 virtualization stack includes libvirt and QEMU integration for TDX confidential guests.
+
+### Confidential Computing Module
+
+*SLES 15 SP6 (sles-15-sp6-release-notes).*
+
+The x86-64 Confidential Computing Module provides tools to deploy confidential guests with remote attestation. It is disabled by default and available as an unsupported technology preview.
+
+### SEV-SNP host tools
+
+*SLES 16.0 (sles-16-release-notes).*
+
+The `snphost` package is available in SLES 16.0 for managing SEV-SNP hosts.
+
+## High Availability and SAP central services
+
+### High Availability stack migration
+
+*SLES 16.0 (sles-16-migration).*
+
+SLE HA 16 ships Pacemaker 3 and Corosync 3 and packages fence agents individually, so provision each agent the cluster uses. Migrate shared volumes to read-write GFS2, which is available only with SLE HA.
+
+### ENSA shared-filesystem HA
+
+*SLES 16.0 (sles-16-release-notes).*
+
+The filesystem-based high-availability solution for ENSA1 and ENSA2 central services is outside SLES 16.0 support. [ENSA support details](https://www.suse.com/releasenotes/x86_64/SLE-SAP/15-SP7/index.html#jsc-PED-11566)

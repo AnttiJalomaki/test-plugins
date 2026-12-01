@@ -1,11 +1,13 @@
 {
   "patch": "r-cran-knowledge-patch",
-  "merged_at": "2026-07-26T21:59:07Z",
+  "target": "codex",
+  "source": "codex",
+  "built_at": "2026-12-01T02:09:04Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "r-4.6.1": {
+    "cran-policy": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -15,7 +17,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "cran-policy": {
+    "r-4.6.1": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-12-r-and-cran-documentation": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"

@@ -1,69 +1,47 @@
 # Rewrites and Masking
 
-## Configure bidirectional URL rewrites
+## Public and internal URLs
 
-Router-level `rewrite.input` maps a browser URL to the internal URL before
-matching. `rewrite.output` maps an internal URL to the public URL before links
-or history entries are written. Each receives `{ url: URL }` and may return the
-mutated object, a new `URL`, a complete href string, or `undefined`.
+### Bidirectional URL rewrites
 
-`location.href` remains the internal location; `location.publicHref` is the
-external shareable location. `Link` and programmatic navigation apply output
-rewrites automatically. If output changes the origin, `Link` performs a hard
-navigation. The same configuration applies to server request parsing and SSR
-hydration.
+Set `rewrite.input` on `createRouter` to map incoming URLs before route matching and `rewrite.output` to map internal URLs when generating links and committing navigation. Each optional callback receives `{ url: URL }` and can return a mutated or new `URL`, a full URL string, or `undefined` to skip the rewrite.
 
-```tsx
+```ts
 import { createRouter } from '@tanstack/react-router'
-
-const localeRewrite = {
-  input: ({ url }) => {
-    url.pathname =
-      url.pathname.replace(/^\/(en|fr)(?=\/|$)/, '') || '/'
-    return url
-  },
-  output: ({ url }) => {
-    url.pathname = `/en${url.pathname === '/' ? '' : url.pathname}`
-    return url
-  },
-}
-
-const router = createRouter({ routeTree, rewrite: localeRewrite })
-```
-
-## Compose rewrites around the basepath
-
-`composeRewrites` runs input rewrites first-to-last and output rewrites
-last-to-first, so nested transformations unwrap in reverse order. A router
-`basepath` is composed outside custom rewrites automatically: it is stripped
-before custom input and restored after custom output.
-
-```tsx
-import { composeRewrites } from '@tanstack/react-router'
-
-const legacyRewrite = {
-  input: ({ url }) => {
-    if (url.pathname === '/old') url.pathname = '/new'
-    return url
-  },
-}
 
 const router = createRouter({
   routeTree,
-  basepath: '/app',
-  rewrite: composeRewrites([localeRewrite, legacyRewrite]),
+  rewrite: {
+    input: ({ url }) => {
+      if (url.pathname !== '/about-us') return undefined
+      url.pathname = '/about'
+      return url
+    },
+    output: ({ url }) => {
+      if (url.pathname !== '/about') return undefined
+      url.pathname = '/about-us'
+      return url
+    },
+  },
 })
 ```
 
-## Mask one runtime route as another URL
+### Rewrite composition and basepaths
 
-A mask navigates to one typed runtime location while placing a different
-location in the URL bar. Pass `mask` to a `Link` or `navigate()` call for one
-navigation. For a reusable typed mapping, create it with `createRouteMask` and
-register it in router `routeMasks`.
+Set `rewrite: composeRewrites([localeRewrite, legacyRewrite])` to run inputs left to right and outputs right to left. The router strips its configured `basepath` before custom inputs and adds it after custom outputs.
 
-```tsx
-import { createRouteMask } from '@tanstack/react-router'
+### Public URLs and cross-origin links
+
+Read `location.publicHref` for the public URL used in sharing or canonical links and `location.href` for the internal URL. When an output rewrite changes the origin, `<Link>` uses an ordinary anchor that triggers a full page load.
+
+## Route masks
+
+### Route mask configuration
+
+Declare a typed mask with `createRouteMask` and register it in `routeMasks` to apply it whenever its `from` route ID matches. For an individual `<Link>` or `navigate()` call, pass a typed navigation object as `mask`, with its own destination, params, and search.
+
+```ts
+import { createRouteMask, createRouter } from '@tanstack/react-router'
 
 const photoMask = createRouteMask({
   routeTree,
@@ -73,28 +51,10 @@ const photoMask = createRouteMask({
 })
 
 const router = createRouter({ routeTree, routeMasks: [photoMask] })
-
-navigate({
-  to: '/photos/$photoId/modal',
-  params: { photoId: 5 },
-  mask: { to: '/photos/$photoId', params: { photoId: 5 } },
-})
 ```
 
-## Account for mask lifetime and reloads
+### Route mask lifetime
 
-The runtime location is stored in browser history state. Copying or sharing
-the displayed URL loses that state and loads the displayed route normally. A
-reload in the same browser retains the mask by default.
+A local reload preserves the mask by default because it uses the same browser history entry. Opening a copied URL matches the visible path because the mask state stays in that entry.
 
-Set `unmaskOnReload: true` to discard it. A per-link or per-navigation setting
-overrides the route-mask setting, and the route-mask setting overrides the
-router default.
-
-```tsx
-const router = createRouter({
-  routeTree,
-  routeMasks: [photoMask],
-  unmaskOnReload: true,
-})
-```
+Set `unmaskOnReload: true` to match the visible path on a local reload. In increasing order of precedence, set it on the router, the `createRouteMask` configuration, or the individual `<Link>` or `navigate()` call.

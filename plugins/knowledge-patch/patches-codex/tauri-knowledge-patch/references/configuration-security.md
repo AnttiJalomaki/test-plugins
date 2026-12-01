@@ -1,72 +1,66 @@
 # Configuration, Capabilities, Permissions, and Security
 
-Use this reference to migrate the application configuration hierarchy, make application and plugin commands controllable, bind grants to windows/webviews and platforms, enforce scope, and configure CSP or asset access.
+## Configuration formats, build hooks, and app directories
 
-## Contents
+### JSON5, TOML, and platform overlays
 
-- [Configuration hierarchy](#configuration-hierarchy)
-- [Security layers](#security-layers)
-- [Application command registration](#register-application-commands-in-the-manifest)
-- [Capabilities and filters](#capability-inclusion)
-- [Permissions and scopes](#permission-files-and-identifiers)
-- [Command pruning](#capability-driven-command-pruning-240)
-- [Headers, asset protocol, CSP, and isolation](#webview-response-headers-210)
+Enable the `config-json5` Cargo feature to use JSON5 in `tauri.conf.json` or `tauri.conf.json5`, or enable `config-toml` to use `Tauri.toml`. Tauri merges platform overlays such as `tauri.windows.conf.json` or `Tauri.windows.toml` into the main configuration, using the platform names `linux`, `windows`, `macos`, `android`, and `ios`.
 
-## Configuration hierarchy
+### CLI hooks with working directories
 
-Apply these structural moves:
+The `build.beforeDevCommand`, `build.beforeBuildCommand`, and `build.beforeBundleCommand` hooks accept a shell command string or an object with `script` and `cwd`. `beforeBundleCommand` runs before packaging, and `beforeDevCommand` also accepts `wait` to block on completion, for example `{"script":"npm run generate","cwd":"../web","wait":true}`.
 
-- Remove the old `package` object. Put `productName`, `version`, and `identifier` at the root.
-- Rename root `tauri` to `app` and move its `bundle` object to root `bundle`.
-- Rename build keys to `frontendDist` and `devUrl`; `devUrl` accepts URLs only.
-- Move the security pattern to `app.security.pattern` and the global frontend API flag to `app.withGlobalTauri`.
-- Move updater configuration to `plugins.updater`. The old `UpdaterEvent` type is removed, so also replace code that consumed it.
-- Put platform packaging under `bundle.macOS.dmg`, `bundle.linux.deb`, and `bundle.linux.appimage`.
-- Put shared license settings at `bundle.license` and `bundle.licenseFile`.
-- Configure file dropping with `app.window.dragDropEnabled`.
+### Custom build runner arguments
 
-## Security layers
+Set `build.runner` to a binary name or an object with `cmd`, optional `args`, and optional `cwd`. For example, `"runner": {"cmd":"cargo","args":["+stable"]}` selects the stable Rust toolchain for the runner.
 
-Treat command authorization as three distinct layers:
+### Frontend distribution modes
 
-1. A permission determines whether a frontend invocation may reach a command.
-2. A capability binds permissions and scopes to windows or webviews, platforms, and optionally remote origins.
-3. The command implementation interprets and enforces the attached scope data.
+A directory in `build.frontendDist` is resolved relative to the config file and embedded recursively, while a list such as `["../dist/index.html","../dist/main.js"]` embeds the listed files at the asset root. A URL, including a registered custom protocol URL, becomes the default app URL and leaves the binary without embedded frontend assets. With a directory and no `build.devUrl`, the CLI serves that directory through its built-in development server.
 
-Tauri core attaches configured scope to an allowed invocation but does not understand application- or plugin-specific scope semantics. Never assume that reaching a scoped command means its arguments have passed scope validation.
+### Application directory overrides
 
-Native code can call `WebviewWindow::resolve_command_scope()` to resolve and check configured command scope at runtime (`2.1.0`). Plugin commands can inject typed `CommandScope` or `GlobalScope`; see [plugin-mobile-development.md](plugin-mobile-development.md).
+(2026-09-tauri-apps-tauri-release-notes)
 
-## Register application commands in the manifest
+Set `app.appDirectoriesOverride` to redirect paths returned by the `app_*_dir` APIs, either under one root or with per-directory overrides. This is useful for portable apps because Tauri and plugins that use those APIs pick up the same paths. To configure the override at runtime, mutate the app configuration through `Context::config_mut`.
 
-An application command registered only through `invoke_handler()` is callable by every window and webview by default. List it in the build-time application manifest to make it subject to permissions and capabilities.
+## Capabilities, permissions, and command scopes
+
+### Gating application commands with the build manifest
+
+Commands registered through `Builder::invoke_handler` are callable by default from the app’s windows and webviews. To gate `refresh`, enroll it in `src-tauri/build.rs`, define the permission in `src-tauri/permissions/refresh.toml`, and list `"refresh-from-main"` in the intended capability’s `permissions`.
 
 ```rust
 fn main() {
     tauri_build::try_build(
         tauri_build::Attributes::new()
-            .app_manifest(
-                tauri_build::AppManifest::new()
-                    .commands(&["your_command"]),
-            ),
+            .app_manifest(tauri_build::AppManifest::new().commands(&["refresh"])),
     )
     .unwrap();
 }
 ```
 
-## Capability inclusion
+```toml
+[[permission]]
+identifier = "refresh-from-main"
+description = "Allows refreshing application data."
+commands.allow = ["refresh"]
+```
 
-If `app.security.capabilities` is absent or an empty list, Tauri includes every capability file under `./capabilities/`. Once the list has entries, it becomes an explicit selection: each entry is a capability identifier or an inline capability object.
+### Mixing inline and file-based capabilities
+
+A populated `app.security.capabilities` list selects the entire active set, so include the identifier of every capability file the build should use. The list can also contain inline capability objects.
 
 ```json
 {
   "app": {
     "security": {
       "capabilities": [
-        "main-window",
+        "remote-settings",
         {
-          "identifier": "drag-window",
-          "permissions": ["core:window:allow-start-dragging"]
+          "identifier": "main-capability",
+          "windows": ["main"],
+          "permissions": ["refresh-from-main"]
         }
       ]
     }
@@ -74,131 +68,143 @@ If `app.security.capabilities` is absent or an empty list, Tauri includes every 
 }
 ```
 
-Capability files ending in `.json5` are recognized only when the Cargo `config-json5` feature is enabled. Support for this combination was corrected in `2.2.0`.
+### Filtering capabilities by remote URL and platform
 
-## Platform and remote-origin filters
-
-A capability applies to every target unless `platforms` restricts it with `linux`, `macOS`, `windows`, `iOS`, or `android`.
-
-Bundled frontend code may use granted APIs by default. Remote content may not; add `remote.urls` only to explicitly allow matching remote origins to use the capability's commands.
+Set `remote.urls` to opt matching remote pages into the capability’s permissions. The optional `platforms` filter accepts `linux`, `macOS`, `windows`, `iOS`, and `android`, as in this `src-tauri/capabilities/remote-settings.json` definition.
 
 ```json
 {
-  "$schema": "../gen/schemas/remote-schema.json",
-  "identifier": "remote-mobile-scanner",
-  "windows": ["main"],
+  "identifier": "remote-settings",
+  "windows": ["settings"],
   "remote": { "urls": ["https://*.example.com"] },
-  "platforms": ["iOS", "android"],
-  "permissions": ["nfc:allow-scan"]
+  "platforms": ["linux", "macOS", "windows"],
+  "permissions": ["core:window:allow-set-title"]
 }
 ```
 
-## Generated schemas
+### Capability matching across windows and webviews
 
-`tauri-build` writes ACL-aware JSON schemas to `src-tauri/gen/schemas`. Point capability JSON or TOML at `../gen/schemas/desktop-schema.json` or `../gen/schemas/mobile-schema.json` for validation and permission-name completion. Remote-capability files may use the generated remote schema.
+A match in a capability's `windows` list grants the capability to every webview in that window. For fine-grained access in a multiwebview window, omit `windows` and match labels in `webviews`, for example `"webviews": ["editor-*"]`.
 
-## Permission files and identifiers
+### Reusable application permission sets
 
-Plugins define permissions in `permissions/<identifier>.json` or `.toml`. `permissions/default.json` or `.toml` defines the plugin's special default permission set. Application-owned extensions live under `src-tauri/permissions`.
-
-Adding a plugin with the Tauri CLI adds that plugin's default permission to the application configuration. Qualified identifiers look like `<name>:default`; omit the automatically supplied `tauri-plugin-` crate prefix. A qualified identifier may contain at most 116 characters.
-
-## Permission sets and scope precedence
-
-Scope values are defined by the application or plugin and must be Serde-serializable. A TOML `[[set]]` can combine command permissions and scope-only permissions into one reusable grant.
+Define a `[[set]]` in `src-tauri/permissions/` to reference app permissions and namespaced plugin permissions together. Add the set identifier, here `"main-controls"`, to a capability’s `permissions` array.
 
 ```toml
 [[set]]
-identifier = "allow-home-read-extended"
-permissions = ["fs:read-files", "fs:scope-home", "fs:allow-mkdir"]
+identifier = "main-controls"
+description = "Allows refreshing data and setting a window title."
+permissions = ["refresh-from-main", "core:window:allow-set-title"]
 ```
 
-A scope-only permission can extend a plugin's global scope. A scope paired with an enabled command constrains only that command. When composed scopes overlap, every deny scope takes precedence over every allow scope.
+### Inline permission scopes
 
-## Capability-driven command pruning (`2.4.0`)
+A capability's `permissions` array can extend a permission or permission set by replacing its string identifier with an object containing `identifier` and `allow` or `deny` arrays. For example, `{"identifier":"fs:allow-write-text-file","allow":[{"path":"$HOME/notes.txt"}]}` adds a file to that command's allowed scope.
 
-`build.removeUnusedCommands` lets build scripts and macros remove commands unused by configured capabilities.
+### Global and command-specific plugin scopes
+
+A scope-only plugin permission contributes to the plugin’s global scope, as in this Windows-only filesystem permission. Include `commands.allow` in the same permission to bind a scope to selected commands, with matching denies taking precedence over allows.
+
+```toml
+[[permission]]
+identifier = "scope-local-data-windows"
+platforms = ["windows"]
+
+[[permission.scope.allow]]
+path = "$APPLOCALDATA/**"
+
+[[permission.scope.deny]]
+path = "$APPLOCALDATA/EBWebView/**"
+```
+
+### Runtime command-scope lookup
+
+(2.1.0)
+
+Call `WebviewWindow::resolve_command_scope` when Rust code needs to check the scope for a command at runtime.
+
+### JSON5 capability files
+
+(2.2.0)
+
+With the `config-json5` feature enabled, Tauri recognizes capability files with the `.json5` extension.
+
+### Permissions for color setters
+
+(2.2.0)
+
+The webview and window color setters now have autogenerated permissions that can be granted in a capability.
+
+### Runtime capabilities for plugin commands
+
+(2.2.0)
+
+Plugin commands can use capabilities registered at runtime through `Manager::add_capability`.
+
+### Capability denials match the calling origin
+
+(2026-09-tauri-apps-tauri-release-notes)
+
+A deny permission now applies only when its capability matches the caller's local or remote execution context. For example, a denial scoped to a remote URL leaves a separately allowed local call available.
+
+### Runtime capability scopes
+
+(2026-09-tauri-apps-tauri-release-notes)
+
+With `dynamic-acl`, scopes from `add_capability` are kept separate from unrelated build-time command scopes. A scoped permission that grants multiple commands also contributes each scope value only once.
+
+### Capability-driven command pruning
+
+(2.4.0)
+
+Set `build.removeUnusedCommands` to prune commands at build time based on your declared capabilities. Include commands needed by dynamically registered capabilities in the build-time capabilities as well.
 
 ```json
 {
-  "build": {
-    "removeUnusedCommands": true
-  }
+  "build": { "removeUnusedCommands": true }
 }
 ```
 
-Dynamically added ACLs are not visible during this analysis. Do not enable pruning when a command is referenced only by a permission added at runtime, or it may be removed from the binary.
+## Assets, CSP, isolation, and response headers
 
-## Webview response headers (`2.1.0`)
+### Asset protocol filesystem scope
 
-`app.security.headers` adds headers to every HTTP response that Tauri sends to a webview. It does not alter IPC messages or error responses.
+Enable local asset loading through `app.security.assetProtocol.enable` and restrict it with `scope`, which accepts an allow list or an object with `allow` and `deny` globs. Denies win, and hidden path components require a literal leading dot by default on Unix while Windows allows wildcards to match it.
 
 ```json
-{
-  "app": {
-    "security": {
-      "headers": {
-        "Cross-Origin-Opener-Policy": "same-origin"
-      }
-    }
-  }
-}
+{"app":{"security":{"assetProtocol":{"enable":true,"scope":{"allow":["$APPDATA/photos/**"],"deny":["$APPDATA/photos/private/**"],"requireLiteralLeadingDot":true}}}}}
 ```
 
-## Asset-protocol scope
+### Linux asset-protocol audio and video
 
-The asset protocol accepts either a list of allowed globs or an object with `allow`, `deny`, and `requireLiteralLeadingDot`. Deny patterns take precedence. Patterns may begin with base-directory variables such as `$RESOURCE`, `$APPDATA`, and `$HOME`.
+(2026-11-tauri-apps-tauri-release-notes)
 
-`requireLiteralLeadingDot` defaults to `true` on Unix and `false` on Windows.
+On Linux, HTML audio and video elements can play `asset://` URLs when `app.security.assetProtocol.enable` is true. The GStreamer plugin reads media files directly, independently of `app.security.assetProtocol.scope`.
 
-```json
-{
-  "app": {
-    "security": {
-      "assetProtocol": {
-        "enable": true,
-        "scope": {
-          "allow": ["$APPDATA/**"],
-          "deny": ["$APPDATA/private/**"],
-          "requireLiteralLeadingDot": true
-        }
-      }
-    }
-  }
-}
-```
+The `deb`, `rpm`, and `pacman` bundles ship the plugin under `/usr/lib/<productName>/gstreamer-1.0`. AppImage includes it with `bundle.linux.appimage.bundleMediaFramework` enabled, and `tauri dev` downloads it to the tools directory for development builds.
 
-## Content Security Policy rewriting
+For AppImage multimedia dependencies, see [Project Setup and Distribution](project-distribution.md#appimage-multimedia-dependencies).
 
-At compile time, Tauri parses frontend assets and adds nonce and hash sources to the configured CSP.
+### Asset protocol multi-range responses
 
-Set `dangerousDisableAssetCspModification` to `true` to suppress every injection, or to an array of directive names to suppress only those directives. `devCsp` replaces `csp` during development.
+(2026-09-tauri-apps-tauri-release-notes)
 
-```json
-{
-  "app": {
-    "security": {
-      "csp": "default-src 'self'",
-      "devCsp": "default-src 'self'; connect-src http://localhost:5173",
-      "dangerousDisableAssetCspModification": ["style-src"]
-    }
-  }
-}
-```
+A multi-range `asset://` request now returns `206 Partial Content` with a `multipart/byteranges` content type and a terminating boundary in the response body.
 
-## Isolation pattern
+### CSP rewriting and development policies
 
-The security pattern defaults to `{ "use": "brownfield" }`. Isolation mode requires `options.dir` to point to a directory whose isolation application contains `index.html`.
+`app.security.csp` accepts a policy string or a map from directives to source strings or arrays, and it applies in development unless `devCsp` is set. Tauri injects nonce and hash sources for assets by default. To manage the sources for a specific directive yourself, list it under `dangerousDisableAssetCspModification`, for example `["style-src"]`. The boolean `true` disables the injection for all directives.
 
-```json
-{
-  "app": {
-    "security": {
-      "pattern": {
-        "use": "isolation",
-        "options": { "dir": "../isolation" }
-      }
-    }
-  }
-}
-```
+### Isolation HTML entry point
+
+Set `app.security.pattern` to `{"use":"isolation","options":{"dir":"../isolation"}}` to select the isolation pattern. The specified directory must contain the isolation application's `index.html`.
+
+### Webview response headers and value formats
+
+(2.1.0)
+
+Set `app.security.headers` to add headers to non-error HTTP responses that Tauri serves to the webview. IPC messages bypass this setting.
+
+(configuration-reference)
+
+`app.security.headers` has a fixed set of header names. String values pass through, arrays such as `"Timing-Allow-Origin": ["https://example.com","https://cdn.example.com"]` join with a comma and space, and object values serialize each entry as `key value` joined with a semicolon and space.

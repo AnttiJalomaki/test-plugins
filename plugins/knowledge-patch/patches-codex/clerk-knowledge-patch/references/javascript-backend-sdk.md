@@ -1,156 +1,105 @@
 # JavaScript Backend SDK
 
-## Treat API keys as a supported tenant credential
+## Request authentication and protection
 
-Clerk includes multi-tenant API-key functionality for SaaS applications. API
-key authentication can therefore share Clerk's identity and authorization
-architecture instead of requiring an unrelated credential system.
+### Session verification deprecation
 
-## Authenticate complete requests
+`clerkClient.sessions.verifySession(sessionId, token)` is deprecated. Verify requests with `authenticateRequest()` or verify the session JWT directly.
 
-`authenticateRequest()` now reports success through `isAuthenticated`;
-`isSignedIn` is deprecated. Its state is `signed-in`, `signed-out`, or
-`handshake`, exposes the accepted `tokenType`, and converts to the session- or
-machine-shaped `Auth` object through `toAuth()`.
+### Request authentication state
 
-```ts
-const client = createClerkClient({
-  publishableKey: process.env.CLERK_PUBLISHABLE_KEY,
-  secretKey: process.env.CLERK_SECRET_KEY,
-})
-const state = await client.authenticateRequest(request, {
-  authorizedParties: ['https://app.example.com'],
-})
-```
+`authenticateRequest()` now exposes `isAuthenticated` and deprecates `isSignedIn`. The returned state includes `status` (`signed-in`, `signed-out`, or `handshake`), diagnostic `reason` and `headers`, and `toAuth()` to obtain the `Auth` object.
 
-Provide `jwtKey` for networkless verification instead of relying on
-`secretKey`. Custom adapters and reverse proxies must retain authentication
-context headers: `Authorization`, `Accept`, `Host`, `Origin`, `Referer`,
-`Sec-Fetch-Dest`, `User-Agent`, `X-Forwarded-Host`, and `X-Forwarded-Proto` or
-`CloudFront-Forwarded-Proto`.
+### Backend Auth for machine tokens
 
-## Accept token types explicitly in Next.js
+Discriminate backend `Auth` by `tokenType`. Handle `session_token` as a user session and handle `api_key`, `oauth_token`, and `m2m_token` using the machine-auth shape and its `scopes`.
 
-Next.js `auth()` accepts one or more values in `acceptsToken` and defaults to
-session tokens. API keys and OAuth tokens are rejected unless enabled.
-Machine-authenticated results expose `tokenType`, scopes, identity, and claims.
+### Token-specific protection in Next.js
 
-```ts
-const state = await auth({
-  acceptsToken: ['session_token', 'api_key'],
-})
-if (!state.isAuthenticated) {
-  return new Response('Unauthorized', { status: 401 })
-}
-if (
-  state.tokenType === 'api_key' &&
-  !state.scopes?.includes('write:users')
-) {
-  return new Response('Insufficient scope', { status: 401 })
-}
-```
+Use `await auth.protect({ token: 'api_key' })` to require an API key, or pass an array of token types or `'any'` to accept multiple types. For a non-document request with missing or invalid authentication, protection returns HTTP 404 when requiring a session token and HTTP 401 when requiring a machine token. To build a custom response, use `await auth({ acceptsToken: ['session_token', 'api_key'] })` and check `isAuthenticated`.
 
-For non-document requests, failed machine authentication through
-`auth.protect()` returns 401; a failed session-token check returns 404. Protect
-a route group with `auth.protect({ token: 'api_key' })`, or `token: 'any'` when
-all configured token types are valid.
+### Per-request middleware keys
 
-## Use built-in Next.js FAPI proxying
+Pass a request-dependent options callback to `clerkMiddleware(handler, req => tenantOptions(req.nextUrl.host))` to supply `publishableKey`, `secretKey`, `signInUrl`, and `signUpUrl` to server helpers. When supplying `secretKey` in middleware options, set `CLERK_ENCRYPTION_KEY` to a random 32-byte value generated with a command such as `openssl rand --hex 32`. Otherwise the encryption key defaults to `CLERK_SECRET_KEY`.
 
-Enable a Frontend API proxy in `clerkMiddleware()`. A custom proxy path must be
-included in the Next.js matcher.
+### Forwarded protocol for request authentication
+
+Behind a reverse proxy, pass the original protocol through `X-Forwarded-Proto` or `CloudFront-Forwarded-Proto`. The SDK uses the forwarded request information to determine the auth state and whether a handshake is needed.
+
+### Social-provider token retrieval
+
+On the server, call `client.users.getUserOauthAccessToken(userId, provider)` and read the token from `response.data[0]?.token`.
+
+## Machine-to-machine tokens
+
+### M2M token creation and verification
+
+`clerkClient.m2m.createToken()` defaults to an opaque token with no expiry. Pass `tokenFormat: 'jwt'` for local verification, `secondsUntilExpiration` for a bounded lifetime, and `claims` to add payload claims. Both creation and the Backend API verification call, `clerkClient.m2m.verify({ token })`, use the machine secret from the environment or an explicit `machineSecretKey` option.
 
 ```ts
-export default clerkMiddleware({
-  frontendApiProxy: {
-    enabled: true,
-    path: '/custom-clerk-proxy',
-  },
+const issued = await clerkClient.m2m.createToken({
+  tokenFormat: 'jwt',
+  secondsUntilExpiration: 300,
+  claims: { service: 'reporting' },
 })
-export const config = {
-  matcher: ['/(api|trpc|custom-clerk-proxy)(.*)'],
-}
 ```
 
-App Router can export the `GET`, `POST`, `PUT`, `DELETE`, and `PATCH` handlers
-from `createFrontendApiProxyHandlers()`, or call
-`clerkFrontendApiProxy(request)` inside individual handlers.
+### M2M token revocation and Dashboard issuance
 
-## Combine user-list include and exclude filters
+JWT M2M tokens remain valid until expiry, so issue opaque tokens when you need immediate revocation. To issue a JWT in the Dashboard, select the machine under **Machines**, choose **Generate token**, and enable **Generate token as JWT**.
 
-`getUserList()` accepts up to 100 values for each identifier filter. Prefix
-`userId`, `externalId`, or `organizationId` values with `+` to require them and
-`-` to exclude them. `query` separately performs partial matching across
-identifiers and names.
+## User listing and creation
+
+### User list filters
+
+`getUserList()` accepts up to 100 entries each in `userId`, `externalId`, and `organizationId`, with `+` and `-` prefixes for inclusion and exclusion. The JavaScript sign-in range filters `lastSignInAtAfter` and `lastSignInAtBefore` take Unix milliseconds.
 
 ```ts
-const users = await client.users.getUserList({
-  organizationId: ['+org_required', '-org_excluded'],
-  userId: ['-user_test'],
+const { data, totalCount } = await clerkClient.users.getUserList({
+  organizationId: ['+org_123', '-org_456'],
+  lastSignInAtAfter: Date.now() - 7 * 24 * 60 * 60 * 1000,
+  orderBy: '-last_sign_in_at',
 })
 ```
 
-## Import users and configure self-service
+### Identifiers on backend-created users
 
-`createUser()` can import password digest and hasher, TOTP secret, backup codes,
-original `createdAt`, and `legalAcceptedAt`. Password and legal-check bypasses
-are for migrations only. `updateUser()` independently controls self-deletion
-and Organization creation. `createOrganizationsLimit: 0` means unlimited.
+When calling `users.createUser()`, supply every required field and use only fields enabled in the instance's user settings. The method automatically verifies supplied email addresses and phone numbers and makes the first of each array primary. The endpoint allows 100 creation requests per 10 seconds in development and 1,000 per 10 seconds in production.
+
+### Password imports
+
+Pass `passwordDigest` and `passwordHasher` to import an existing hash. For plaintext migration, `skipPasswordChecks: true` skips password validation, and `skipPasswordRequirement: true` allows creation without a password when another sign-in method is available.
+
+- `awscognito` takes `awscognito#<userpoolid>#<clientid>#<identifier>`.
+- `scrypt_firebase` takes `<hash>$<salt>$<signer key>$<salt separator>$<rounds>$<memory cost>`. The hash and salt are per-user values, and the remaining values come from the project.
+- `pbkdf2_sha256` takes `pbkdf2_sha256$<iterations>$<salt>$<hash>`, with base64 salt and hash. `pbkdf2_sha256_django` uses that same digest prefix and an unencoded salt.
+- `bcrypt_sha256_django` takes the exported `bcrypt_sha256$$<algorithm version>$<cost>$<salt & hash>` digest.
+- Imported `md5`, `md5_salted`, `sha256`, `sha256_salted`, and `sha512_symfony` hashes are upgraded to bcrypt after the first successful password sign-in.
+
+### MFA credential imports
+
+When the corresponding methods are enabled on the instance, supply `totpSecret` and `backupCodes` to `users.createUser()` to preserve a user's MFA enrollment. TOTP requires SHA-1, a 30-second period, and six digits. Backup codes can be plaintext or bcrypt digests.
+
+## User, password, and metadata updates
+
+### Primary identifiers on user updates
+
+Set `primaryEmailAddressID`, `primaryPhoneNumberID`, or `primaryWeb3WalletID` in `users.updateUser(userId, params)` to select an existing verified identifier on that user. Pass `notifyPrimaryEmailAddressChanged: true` to notify the user of a primary email change. The default is silent.
+
+### Session revocation during password updates
+
+Use `await clerkClient.users.updateUser(userId, { password, signOutOfOtherSessions: true })` to sign the user out of all active sessions after changing their password. The sign-out flag requires the `password` parameter.
+
+### Per-user organization creation
+
+Use `users.updateUser(userId, { createOrganizationEnabled: true, createOrganizationsLimit: 0 })` to enable the user to create organizations through the Frontend API without a per-user limit. A positive integer sets the number of organizations the user can create.
+
+### Deep user metadata updates
+
+`users.updateUser()` replaces supplied public or private metadata. Use `users.updateUserMetadata()` to merge nested objects and set a key to `null` to delete it at any depth.
 
 ```ts
-const user = await client.users.createUser({
-  emailAddress: ['migrated@example.com'],
-  passwordDigest: digest,
-  passwordHasher: 'bcrypt',
-  createdAt: new Date('2020-01-01T00:00:00Z'),
-})
-await client.users.updateUser(user.id, {
-  deleteSelfEnabled: false,
-  createOrganizationEnabled: true,
-  createOrganizationsLimit: 0,
+await clerkClient.users.updateUserMetadata(userId, {
+  privateMetadata: { preferences: { oldSetting: null } },
 })
 ```
-
-## Choose replacement or deep merge for metadata
-
-Metadata supplied to `updateUser()` replaces the existing object.
-`updateUserMetadata()` performs a deep merge, retaining nested keys. A `null`
-value removes the corresponding key at any depth.
-
-```ts
-await client.users.updateUserMetadata(userId, {
-  publicMetadata: {
-    profile: { timezone: 'UTC' },
-    obsoleteKey: null,
-  },
-})
-```
-
-## Replace deprecated session verification
-
-`clerkClient.sessions.verifySession(sessionId, token)` is deprecated.
-Authenticate the complete request with `authenticateRequest()` or directly
-validate JWT signature and claims.
-
-## Keep session claims and JWT templates distinct
-
-Keep custom session-token claims below 1.2 KB so the whole cookie remains under
-the browser's approximate 4 KB limit. Fetch large metadata separately.
-
-Custom JWT templates create session-independent tokens. They include `azp`,
-`exp`, `iat`, `iss`, `jti`, `nbf`, and `sub`, but cannot include session-bound
-`sid`, `v`, `pla`, or `fea`. Use a customized session token for those claims.
-
-A whole-value shortcode retains its JSON type; interpolation yields a string.
-Nested metadata uses dot notation, and `||` returns the first operand that is
-neither `null` nor `false`.
-
-```json
-{
-  "metadata": "{{user.public_metadata}}",
-  "display_name": "{{user.full_name || 'Unknown'}}"
-}
-```
-
-Generate a template token through `getToken({ template: 'service' })`. This is
-a network request and counts against Backend API rate limits.

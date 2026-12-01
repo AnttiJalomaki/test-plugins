@@ -1,282 +1,705 @@
 # Apollo Router Observability and Telemetry
 
-Use this reference when migrating metrics, configuring selectors/exporters, controlling cardinality and sampling, or interpreting Router operational signals.
+## Metric, trace, and selector migration
 
-## Router 2 telemetry migration
+### OpenTelemetry metric names and trace defaults — 2.0.0
 
-### OpenTelemetry metric replacements
+Router 2.0 renames existing metrics to follow OpenTelemetry conventions, so update dashboards and alerts that reference the old names. Traces sent to GraphOS use OpenTelemetry by default. [Upgrade guide](https://www.apollographql.com/docs/graphos/reference/upgrade/from-router-v1)
 
-For router-v2-migration, move removed Router metrics to OpenTelemetry instruments or attributes:
+### Replacement HTTP, authentication, and cache metrics — router-v2-migration
 
-- `apollo_router_http_request_retry_total`: use `http.client.request.duration` with `http.request.resend_count`; set `default_requirement_level: recommended`.
-- `apollo_router_timeout`: use status 504 on `http.server.request.duration` or `http.client.request.duration`.
-- `apollo_router_http_requests_total` and `apollo_router_http_request_duration_seconds`: use server/client request duration.
-- `apollo_router_session_count_total`: use `apollo.router.open_connections` (from 2.1.0); `apollo_router_session_count_active`: use `http.server.active_requests`.
-- `apollo_require_authentication_failure_count`: use server duration status 401.
-- `apollo_authentication_failure_count` and `apollo_authentication_success_count`: use `apollo.router.operations.authentication.jwt` and the presence/value of `authentication.jwt.failed`.
-- `apollo_router_deduplicated_subscriptions_total`: use `apollo.router.operations.subscriptions` with `subscriptions.deduplicated`.
-- Cache hit/miss counts: derive from `apollo.router.cache.hit.time` and `apollo.router.cache.miss.time`.
-- `apollo_router_span` and `apollo_router_processing_time` have no direct replacement; request spans expose `busy_ns` and `idle_ns` for synthetic overhead.
+Update queries that read removed counters or timers using these instruments and attributes.
 
-### Router metrics use dotted names
+- `apollo_router_http_requests_total` and `apollo_router_http_request_duration_seconds` move to `http.server.request.duration` for inbound requests and `http.client.request.duration` for subgraph requests. Use the histogram count for request totals.
+- For `apollo_router_timeout`, filter those duration metrics by `http.response.status_code=504`. For `apollo_router_http_request_retry_total`, read `http.request.resend_count` on `http.client.request.duration` with `default_requirement_level: recommended`.
+- Replace `apollo_router_session_count_active` with `http.server.active_requests`. The open-connection replacement for `apollo_router_session_count_total` is `apollo.router.open_connections`, available from 2.1.0.
+- For `apollo_require_authentication_failure_count`, filter `http.server.request.duration` by `http.response.status_code=401`. Replace `apollo_authentication_failure_count` and `apollo_authentication_success_count` with `apollo.router.operations.authentication.jwt`. The `authentication.jwt.failed` attribute is true for failures and false or absent for successes.
+- Replace `apollo_router_deduplicated_subscriptions_total` with `apollo.router.operations.subscriptions` filtered by `subscriptions.deduplicated`.
+- Use the histogram counts of `apollo.router.cache.hit.time` and `apollo.router.cache.miss.time` for `apollo_router_cache_hit_count` and `apollo_router_cache_miss_count`, respectively. The span LRU metric gains an extra namespace segment, changing from `apollo_router_span_lru_size` to `apollo.router.exporter.span.lru.size`.
 
-For router-v2-migration, rename underscore metrics:
+### Renamed metric lookups — router-v2-migration-update-2
+
+Update references to these v1 metrics to use their v2 names.
 
 ```text
-apollo_router_opened_subscriptions          -> apollo.router.opened.subscriptions
-apollo_router_cache_hit_time                -> apollo.router.cache.hit.time
-apollo_router_cache_size                    -> apollo.router.cache.size
-apollo_router_cache_miss_time               -> apollo.router.cache.miss.time
-apollo_router_state_change_total            -> apollo.router.state.change.total
-apollo_router_span_lru_size                 -> apollo.router.exporter.span.lru.size
-apollo_router_uplink_fetch_count_total      -> apollo.router.uplink.fetch.count.total
-apollo_router_uplink_fetch_duration_seconds -> apollo.router.uplink.fetch.duration.seconds
+apollo_router_opened_subscriptions           → apollo.router.opened.subscriptions
+apollo_router_cache_hit_time                 → apollo.router.cache.hit.time
+apollo_router_cache_miss_time                → apollo.router.cache.miss.time
+apollo_router_cache_size                     → apollo.router.cache.size
+apollo_router_state_change_total             → apollo.router.state.change.total
+apollo_router_uplink_fetch_count_total       → apollo.router.uplink.fetch.count.total
+apollo_router_uplink_fetch_duration_seconds  → apollo.router.uplink.fetch.duration.seconds
 ```
 
-### Telemetry defaults changed
+### Active session metric deprecation — 2.16.0
 
-For router-v2-migration, `telemetry.instrumentation.spans.mode` defaults to `spec_compliant`, `telemetry.apollo.signature_normalization_algorithm` to `enhanced`, and `telemetry.apollo.metrics_reference_mode` to `extended`. GraphOS usage reporting via OTLP defaults on under `otlp_tracing_sampler`; replace pre-1.61 `experimental_otlp_tracing_sampler`.
+`apollo.router.session.count.active` continues to be emitted and now produces a startup deprecation warning. If `telemetry.instrumentation.instruments.default_requirement_level` is `none`, enable the replacement `http.server.active_requests` manually.
 
-### Response selectors are split by payload part
+### Request processing timers — router-v2-migration
 
-For router-v2-migration, replace removed `subgraph_response_body` with `subgraph_response_data` or `subgraph_response_errors`; each selected part is its JSONPath root.
+Remove uses of `apollo_router_span`, `apollo_router_processing_time`, `Context::busy_time()`, `Context::enter_active_request()`, `context::BusyTimer`, and `context::BusyTimerGuard`. Use the `busy_ns` and `idle_ns` trace span attributes to inspect active and idle time in nanoseconds.
 
-### Custom metric attributes moved
+### Trace and usage-reporting settings — router-v2-migration
 
-For router-v2-migration, static metric attributes move from `telemetry.exporters.metrics.common.attributes` to `common.resource`. Put dynamic values on individual instruments under `telemetry.instrumentation.instruments`.
+`telemetry.instrumentation.spans.mode` now defaults to `spec_compliant`. Under `telemetry.apollo`, `signature_normalization_algorithm` defaults to `enhanced` and `metrics_reference_mode` defaults to `extended`. Rename the old `experimental_otlp_tracing_sampler` setting to `otlp_tracing_sampler`.
 
-### Jaeger export moves to OTLP
+### OTLP usage reporting default — router-v2-migration-update-2
 
-For router-v2-migration, the `jaeger` exporter is removed. Keep Jaeger propagation if needed and export through OTLP; enable OTLP on the collector at 4317 (gRPC) or 4318 (HTTP).
+Router 2.x enables operation usage reporting over OTLP by default. In Router 1.x it was opt-in starting with 1.49.0.
 
-### Conditional logging uses telemetry events
+### Subgraph response selectors — router-v2-migration
 
-For router-v2-migration, replace `telemetry.exporters.logging.experimental_when_header` with conditions under `telemetry.instrumentation.events` at router, supergraph, or subgraph request/response stages. At a subgraph stage, read the original client header with `supergraph_request_header`.
+Replace `subgraph_response_body` with `subgraph_response_data` or `subgraph_response_errors`. Start JSONPath at the data object or the errors array, respectively.
 
-## Error and request selectors
+```yaml
+telemetry:
+  instrumentation:
+    instruments:
+      subgraph:
+        http.client.request.duration:
+          attributes:
+            item_id:
+              subgraph_response_data: $.item.id
+            error_code:
+              subgraph_response_errors: $[*].extensions.code
+```
 
-### Cardinality-overflow telemetry
+### Custom metric attributes — router-v2-migration
 
-Since 2.1.0, `apollo.router.telemetry.metrics.cardinality_overflow` increments when a metric batch crosses cardinality 2,000 and excess attributes are ignored.
+Move fields from `telemetry.exporters.metrics.common.attributes` to `common.resource` for static values, or set dynamic attributes on each instrument that needs them.
 
-### Value-completion error metrics
+```yaml
+telemetry:
+  exporters:
+    metrics:
+      common:
+        resource:
+          deployment_environment: staging
+  instrumentation:
+    instruments:
+      router:
+        http.server.request.duration:
+          attributes:
+            request_content_type:
+              request_header: content-type
+              default: application/json
+```
 
-Since 2.1.0, value-completion failures absent from the GraphQL errors array count in `apollo.router.graphql.error` and `apollo.router.operations.error` with `code="RESPONSE_VALIDATION_FAILED"`.
+### Header-conditional logging — router-v2-migration
 
-### Error codes on connector and demand-control spans
+Replace `telemetry.exporters.logging.experimental_when_header` with request and response events under `telemetry.instrumentation.events`. Use `request_header` at the Router and supergraph stages and `supergraph_request_header` at the subgraph stage to match the original header.
 
-Since 2.1.0, Connector and demand-control error spans include span events carrying their GraphQL error codes.
+```yaml
+telemetry:
+  instrumentation:
+    events:
+      subgraph:
+        request:
+          level: info
+          condition:
+            eq:
+              - supergraph_request_header: apollo-router-log-request
+              - my_client
+```
 
-### Extended error telemetry preview
+### Static telemetry selector deprecation — 2.16.0
 
-Since 2.1.0, rename `telemetry.apollo.errors.experimental_otlp_error_metrics` to `telemetry.apollo.errors.preview_extended_error_metrics`. Extended metrics honor subgraph `send`. `telemetry.apollo.errors.subgraph.[all|(subgraph name)].redaction_policy` accepts `ErrorRedactionPolicy.Strict` or `ErrorRedactionPolicy.Extended`; with `redact: true`, Extended permits `extensions.code` to Studio.
+Replace bare string attributes such as `my_attribute: "value"` with `my_attribute: { static: "value" }` to avoid a startup deprecation warning. The object form also accepts boolean, integer, floating-point, and array values.
 
-### Safelist logs distinguish bypassed enforcement
+## Exporters, endpoints, sampling, and reporting
 
-Since 2.3.0, unknown-operation safelist logs include `enforcement_skipped`: `false` means externally rejected, `true` means an internal operation intentionally bypassed enforcement.
+### Jaeger export over OTLP — router-v2-migration
 
-### Router response bodies are available to telemetry
+Replace the `jaeger` tracing exporter with `otlp` and keep `propagation.jaeger` if clients still send Jaeger trace headers. The guide enables Jaeger collector ingestion with `COLLECTOR_OTLP_ENABLED=true` on port 4317 for gRPC or 4318 for HTTP.
 
-Since 2.3.0, the `response_body` selector can capture a Router response in an attribute. Treat it as potentially sensitive and high-cardinality.
+```yaml
+telemetry:
+  exporters:
+    tracing:
+      propagation:
+        jaeger: true
+      otlp:
+        enabled: true
+```
 
-### Connector and demand-control traces include error details
+### OTLP endpoint configuration and environment variables — 2.4.0, 2.11.0, 2.13.0
 
-Since 2.3.0, GraphOS traces include original message and path for Connector/demand errors as well as codes.
+(2.4.0) OTLP metrics export over HTTP now uses the correct path for the default endpoint. Configure destinations with `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`. For HTTP endpoints without TLS configured through these variables, the exporter can log protocol errors while still delivering metrics and traces.
 
-### GraphQL error selectors are consistently boolean
+(2.11.0) The Router logs a startup warning when `OTEL_EXPORTER_OTLP_ENDPOINT` is set because it takes precedence over default endpoints and can redirect GraphOS trace export.
 
-Since 2.4.0, `on_graphql_error` returns `false`, not absent, when no error exists, matching `subgraph_on_graphql_error`; it works at supergraph as well as router stage.
+(2.13.0) Remove `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, and `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` from the Router environment and configure endpoints in Router YAML. Setting any of these variables now prevents startup.
 
-### Router response-error selector
+### HTTP client span attribute limitations — 2.13.0
 
-Since 2.7.0, `response_errors` selects only the Router response's GraphQL error array, with that array as JSONPath root, avoiding full-body capture.
+The Router fails to start if an attribute under `telemetry.instrumentation.spans.http_client` uses a condition or the `static` selector.
 
-### Entity errors retain service attribution
+### Hosted OTLP over HTTP and through proxies — 2.14.0
 
-Since 2.7.0, Apollo metrics for `_entities` fetch errors include the responsible subgraph/Connector service rather than attributing them to Router.
+Set the experimental protocol options to `http` for hosted OTLP trace and metrics export over HTTP. With this transport, the exporters honor `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`. For TLS inspection, add the proxy's root certificate to the Router's trust store.
 
-### Active subgraph requests selector
+```yaml
+telemetry:
+  apollo:
+    experimental_otlp_tracing_protocol: http
+    experimental_otlp_metrics_protocol: http
+```
 
-Since 2.9.0, custom telemetry may use the documented `active_subgraph_requests` selector.
+### OpenTelemetry 0.31 and Zipkin export — 2.13.0
 
-### Request context IDs in telemetry
+Rust plugins that use OpenTelemetry directly need to update for 0.31.0. The native Zipkin exporter is deprecated and loses service-name configuration, so use OTLP to send traces to Zipkin with a configured service name.
 
-Since 2.13.0, `context_id: true` exposes a unique request ID to router, supergraph, subgraph, and Connector instrumentation. Rhai exposes the same ID as `request.id`.
+### Sampling by trace exporter — 2.16.0
 
-### Response-error telemetry aggregates
+Set `sampler` on `telemetry.exporters.tracing.otlp`, `zipkin`, or `datadog`, or on `telemetry.apollo`, to specify an absolute fraction of all requests for that exporter. The Router rejects a per-exporter rate above `telemetry.exporters.tracing.common.sampler` at startup.
 
-Since 2.16.0, `response_errors_count` counts matches from a JSONPath over the response error array, while `response_errors_field` evaluates per error and returns matching values as a string array.
+```yaml
+telemetry:
+  exporters:
+    tracing:
+      common:
+        sampler: 0.1
+      otlp:
+        enabled: true
+        endpoint: http://localhost:4317
+        sampler: 0.02
+```
 
-### Counted GraphQL errors emit code span events
+With `preview_datadog_agent_sampling` enabled, the Router forwards all spans to the agent through the `datadog` exporter and ignores that exporter's `sampler`. The OTLP exporter still samples and logs a startup warning because this can leave traces incomplete if it also points to the agent.
 
-Since 2.16.0, with `telemetry.apollo.errors.preview_extended_error_metrics: enabled`, counted subgraph, supergraph, execution, parse, and validation errors emit `graphql.error.extensions.code` events, extending Connector/demand coverage.
+### Hosted OTLP metrics delivery — 2.1.0
 
-## Operational metrics
+In 2.1.0, `telemetry.apollo.batch_processor.scheduled_delay` and `max_export_timeout` control the hosted OTLP metrics export interval and timeout, respectively. Starting in 2.1.2, realtime Studio metrics use `scheduled_delay` and other Studio metrics use a fixed 60-second interval.
 
-### Active pipeline gauge
+### Separate telemetry batch processors — 2.7.0
 
-Since 2.1.0, `apollo.router.pipelines` counts active pipelines by `schema.id`, optional `launch.id`, and `config.hash`, revealing old pipelines retained by long requests/subscriptions after reload.
+Configure hosted tracing, OTLP metrics, and usage-report metrics independently. If the new settings are absent, the Router falls back to `telemetry.apollo.batch_processor` and logs the effective configuration at startup.
 
-### Configurable delivery for realtime Apollo metrics
+```yaml
+telemetry:
+  apollo:
+    tracing:
+      batch_processor:
+        max_export_timeout: 130s
+        scheduled_delay: 5s
+        max_export_batch_size: 512
+        max_concurrent_exports: 1
+        max_queue_size: 2048
+    metrics:
+      otlp:
+        batch_processor:
+          scheduled_delay: 13s # Configuration gauge metrics keep a fixed interval.
+          max_export_timeout: 30s
+      usage_reports:
+        batch_processor:
+          max_export_timeout: 30s
+          scheduled_delay: 5s
+          max_queue_size: 2048
+```
 
-Since 2.1.0, high-cardinality realtime Studio metrics use a secondary path scheduled by `telemetry.apollo.batch_processor.scheduled_delay`; other Apollo metrics remain fixed at 60 seconds. `telemetry.apollo.batch_processor.max_export_timeout` also controls the Apollo OTLP metrics `PeriodicReader`.
+### Push metrics retries — 2.13.0
 
-### Router-service client metadata changes reach telemetry
+GraphOS and OTLP push metrics exporters retry failed exports up to three times with jittered exponential backoff.
 
-Since 2.3.0, a router-service plugin's changes to `apollo::telemetry::client_name` or `apollo::telemetry::client_version` propagate to spans/traces.
+### Telemetry exporter reloads — 2.8.0
 
-### `http.route` excludes the query string
+Schema reloads retain existing telemetry exporters. The Router recreates exporters when the relevant configuration changes.
 
-Since 2.3.0, Router spans record only the matched path in `http.route`: `/graphql?operation=value` records `/graphql`, preventing query-string-driven cardinality.
+### Fleet detection metrics and telemetry opt-out — 2.5.0
 
-### Prometheus metrics can carry resource attributes
+`APOLLO_TELEMETRY_DISABLED` disables anonymous telemetry. Fleet detection metrics are identifiable telemetry and are emitted independently of that setting.
 
-Since 2.4.0, Prometheus publishes resources only through `target_info` by default. `resource_selector: all` adds configured resource attributes to every Prometheus metric and does not affect OTLP.
+### Prometheus resource labels — 2.4.0
 
-### Open-subscription metrics identify the operation
+Set `telemetry.exporters.metrics.prometheus.resource_selector` to `all` to add resource attributes as labels on every exported Prometheus metric. The default `none` exposes those attributes through `target_info` only.
 
-Since 2.4.0, `apollo.router.opened.subscriptions` includes `graphql.operation.name`.
+```yaml
+telemetry:
+  exporters:
+    metrics:
+      common:
+        resource:
+          deployment_environment: staging
+      prometheus:
+        enabled: true
+        resource_selector: all
+```
 
-### Linux jemalloc metrics
+### Helm metrics resource configuration — 2.2.0
 
-Since 2.5.0, Linux builds with default `global-allocator` report `apollo_router_jemalloc_active`, `apollo_router_jemalloc_allocated`, `apollo_router_jemalloc_mapped`, `apollo_router_jemalloc_metadata`, `apollo_router_jemalloc_resident`, and `apollo_router_jemalloc_retained`, distinguishing application use, allocator metadata, resident/mapped memory, and retained virtual mappings.
+The Helm chart writes the metrics service name to `telemetry.exporters.metrics.common.resource.service.name` in its generated ConfigMap.
 
-### Anonymous telemetry opt-out does not disable fleet detection
+### Cumulative OTLP UpDownCounters — 2.7.0
 
-Since 2.5.0, `APOLLO_TELEMETRY_DISABLED` disables anonymous telemetry only, not identifiable fleet-detector metrics.
+The Router exports OTLP UpDownCounter values cumulatively even when delta temporality is configured. Treat each exported value as the current aggregate.
 
-### GraphOS-only subgraph fetch histogram
+## Metric views, cardinality, and histograms
 
-Since 2.6.0, `telemetry.apollo.experimental_subgraph_metrics` enables an uncustomizable fetch-duration histogram sent only to GraphOS. Use `http.client.request.duration` for third-party/customized export. This flag is superseded below.
+### Metric cardinality overflow and limits — 2.1.0, 2.16.0
 
-### Redis cache operational metrics
+(2.1.0) Use `apollo.router.telemetry.metrics.cardinality_overflow` to count overflow events. In this release an overflow indicates that a metric exceeded 2,000 attribute combinations in a batch and the excess attributes were ignored.
 
-Since 2.6.0, stable Redis cache metrics are `apollo.router.cache.redis.connections`, `apollo.router.cache.redis.command_queue_length`, `apollo.router.cache.redis.commands_executed`, `apollo.router.cache.redis.redelivery_count`, and `apollo.router.cache.redis.errors`. Experimental metrics `experimental.apollo.router.cache.redis.network_latency_avg`, `experimental.apollo.router.cache.redis.latency_avg`, `experimental.apollo.router.cache.redis.request_size_avg`, and `experimental.apollo.router.cache.redis.response_size_avg` may change. `metrics_interval` defaults to one second.
+(2.16.0) Set `telemetry.exporters.metrics.common.cardinality_limit` to override the default of 2,000 distinct attribute combinations per metric, and set `cardinality_limit` on a view to override it for one metric. Excess combinations are aggregated into one series tagged `otel_metric_overflow="true"`, and raising the limit increases memory usage.
 
-### Connector custom-instrument selectors
+```yaml
+telemetry:
+  exporters:
+    metrics:
+      common:
+        cardinality_limit: 5000
+        views:
+          - name: http.server.request.duration
+            cardinality_limit: 20000
+```
 
-Since 2.6.0, Connector instruments can select `supergraph_operation_name`, `supergraph_operation_kind`, a named `request_context`, and `connector_on_response_error`. The last is true when `is_successful` fails or, without that condition, status is non-200. `connector_request_mapping_problems` and `connector_response_mapping_problems` also accept a boolean “any problem” form.
+### Metric renaming — 2.8.0
 
-### Separate Apollo batch-processor tuning
+Use an OpenTelemetry metrics view to export an instrument under a different name. [Metrics view configuration](https://www.apollographql.com/docs/graphos/routing/observability/router-telemetry-otel/telemetry-pipelines/metrics-exporters/overview#renaming-metrics)
 
-Since 2.7.0, tune `tracing.batch_processor`, `metrics.otlp.batch_processor`, and `metrics.usage_reports.batch_processor` independently. Old `telemetry.apollo.batch_processor` values are fallback. OTLP metrics `scheduled_delay` does not affect configuration-gauge metrics.
+### Native aggregation for metric views — 2.16.0
 
-### Subgraph Insights flag renamed
+Views that omit `aggregation` now preserve their instrument's native aggregation, so a counter with a view can switch from histogram series to a counter series. To keep histogram output for an existing dashboard or alert, set the view's `aggregation` explicitly, for example `aggregation: { histogram: { buckets: [0.1, 0.5, 1.0] } }`.
 
-Since 2.7.0, replace `experimental_subgraph_metrics` with `preview_subgraph_metrics`.
+### Duration instrument units — 2.8.0
 
-### Duration instruments honor configured units
+Telemetry instruments with `value: duration` now record in the configured unit. Use `s` (the default), `ms`, `us`, or `ns`. Before 2.8.0, measurements were always recorded in seconds.
 
-Since 2.8.0, duration instruments convert values to configured `s`, `ms`, `us`, or `ns` instead of always seconds. Seconds remain recommended unless the backend requires otherwise.
+```yaml
+telemetry:
+  instrumentation:
+    instruments:
+      subgraph:
+        example.request.duration:
+          value: duration
+          type: histogram
+          unit: ms
+          description: Subgraph request duration in milliseconds
+```
 
-### Direct router-overhead metric
+### Histogram buckets for longer timeouts — 2.11.0
 
-Since 2.8.0, enable `apollo.router.overhead` to measure Router processing excluding subgraph/Connector waits; coprocessor request time remains included.
+The default duration histogram buckets span `0.001` to `10.0` seconds. Extend `telemetry.exporters.metrics.common.buckets` to cover longer configured timeouts.
 
-### Metric renaming through OpenTelemetry views
+```yaml
+telemetry:
+  exporters:
+    metrics:
+      common:
+        buckets: [0.001, 0.01, 0.1, 1, 5, 10, 30, 60]
+```
 
-Since 2.8.0, rename telemetry instruments through OpenTelemetry views to match backend indexing or organizational conventions.
+## Request and response selectors, spans, and logs
 
-### Outgoing HTTP header span attributes
+### Router response body telemetry — 2.3.0
 
-Since 2.8.0, `http_client` spans can record headers added by Rhai through a `request_header` selector.
+Use `response_body: true` to capture the HTTP response body as a Router span attribute.
 
-### Subgraph Insights metrics are generally available
+```yaml
+telemetry:
+  instrumentation:
+    spans:
+      router:
+        attributes:
+          response_payload:
+            response_body: true
+```
 
-Since 2.8.0, replace `preview_subgraph_metrics` with GA `subgraph_metrics`.
+### Router response errors in telemetry — 2.7.0
 
-### Cache-Control telemetry selector
+Use `response_errors` on a Router telemetry event to extract fields from the response's errors array with JSONPath. This example logs the first error's message on `router.error`.
 
-Since 2.9.0, `response_cache_control` exposes computed subgraph response Cache-Control values such as `max_age` to custom instruments.
+```yaml
+telemetry:
+  instrumentation:
+    events:
+      router:
+        router.error:
+          attributes:
+            error_message:
+              response_errors: "$.[0].message"
+```
 
-### State-change metric event names
+### Router GraphQL error aggregates — 2.16.0
 
-Since 2.9.0, `apollo.router.state.change.total` event names drop `_redacted` (`updateconfiguration_redacted` becomes `updateconfiguration`); `UpdateLicense` still appends license state.
+Use `response_errors_count` to count JSONPath matches against the serialized Router response's GraphQL errors array. Use `response_errors_field` to evaluate a path on each error and emit the matches as an OpenTelemetry string array.
 
-### Request allocation histograms
+```yaml
+telemetry:
+  instrumentation:
+    spans:
+      router:
+        attributes:
+          graphql.error.count:
+            response_errors_count: "$[*]"
+          graphql.error.codes:
+            response_errors_field: "$.extensions.code"
+```
 
-Since 2.11.0, `apollo.router.request.memory` covers a whole request and `apollo.router.query_planner.memory` covers planning jobs, with `allocation.type` and `context`. They require Unix, `global-allocator`, and no `dhat-heap`.
+### GraphQL error telemetry selector — 2.4.0
 
-### Outbound HTTP spans expose response status
+Use `on_graphql_error` at the Router or supergraph stage. The selector now returns a boolean, including `false` for responses without GraphQL errors.
 
-Since 2.11.0, every `http_request` span, including subgraph calls, has `http.response.status_code`; unsuccessful responses also have `error.type`.
+### Primary deferred response selector — 2.15.0
 
-### Histogram buckets should cover configured timeouts
+In the supergraph `on_response` and `on_response_event` scopes, `is_primary_response: true` returns `true` for the first `@defer` response part and `false` for subsequent parts.
 
-Since 2.11.0, default buckets range from `0.001` to `10.0` seconds. Configure `telemetry.exporters.metrics.common.buckets` to cover larger deployment timeouts or long observations collapse at the top boundary.
+### GraphQL error conditions on deferred responses — 2.15.0
 
-### Parser-complexity metrics
+Router and supergraph coprocessors and telemetry now evaluate `on_graphql_error` against each multipart `@defer` response part. Use `on_graphql_error: false` to match payloads without GraphQL errors at the router, supergraph, or subgraph stage.
 
-Since 2.12.0, `apollo.router.operations.recursion` reports parser recursion and `apollo.router.operations.lexical_tokens` reports lexical-token count.
+### Conditional telemetry events — 2.2.0
 
-### HTTP client attributes move spans
+Conditions now apply correctly to standard `response` and `error` events and to custom events. A response event can evaluate the request header used in its condition.
 
-Since 2.12.0, configured `telemetry.instrumentation.spans.http_client` attributes attach to `http_request`, not `subgraph_request`; update span queries/processors.
+### Integer error codes in telemetry — 2.2.0
 
-### HTTP response-body size metrics use compressed bytes
+The Router converts integer error codes to strings for error reporting.
 
-Since 2.13.0, `http.client.response.body.size` and `http.server.response.body.size` consistently report compressed bytes for client, subgraph, and Connector responses, even without `Content-Length`.
+### Client metadata overrides in traces — 2.2.0
 
-### Native values in JSON logs
+Starting in 2.2.1, plugins on the `router` service can update `apollo::telemetry::client_name` and `apollo::telemetry::client_version` for exported spans and traces.
 
-Since 2.14.0, stdout/file JSON formatters with `expand_json_string_values: true` emit strings containing valid JSON objects/arrays as native JSON. OTLP is unaffected.
+### Path-only `http.route` — 2.2.0
 
-### Router request-duration selector
+Starting in 2.2.1, the span attribute `http.route` contains the path with the query string removed.
 
-Since 2.14.0, router-service `request_duration` measures arrival-to-current elapsed time for custom values/conditions in float seconds or integer milliseconds/nanoseconds.
+### Outbound HTTP request header span attributes — 2.8.0
 
-### Streaming termination telemetry
+Use `request_header` in `http_client` span attributes to capture an outbound request header, including one added by Rhai.
 
-Since 2.14.0, spans expose `apollo.subscription.end_reason` (`server_close`, `subgraph_error`, `heartbeat_delivery_failed`, `client_disconnect`, `schema_reload`, `config_reload`) and `apollo.defer.end_reason` (`completed`, `client_disconnect`). Counters are `apollo.router.operations.subscriptions.terminated.client`, `apollo.router.operations.subscriptions.rejected`, and `apollo.router.operations.subscriptions.terminated.subgraph`.
+```yaml
+telemetry:
+  instrumentation:
+    spans:
+      mode: spec_compliant
+      http_client:
+        attributes:
+          http.request.header.x-example:
+            request_header: x-example
+```
 
-### Aliases for standard router-span attributes
+### Outbound HTTP client span attributes — 2.12.0
 
-Since 2.14.0, router spans can alias `client.name`, `client.version`, `http.route`, and `http.request.method` without changing default emission.
+Attributes configured under `telemetry.instrumentation.spans.http_client` now appear on the `http_request` span. Update trace queries that looked for them on `subgraph_request`.
 
-### Connection acquisition telemetry
+### Outbound HTTP span status — 2.11.0
 
-Since 2.15.0, `apollo.router.connection.acquire.duration` measures only new TCP/Unix connections to subgraphs, Connectors, or coprocessors—not pool hits. Attribute with `network.transport` plus `subgraph.name`, `connector.source.name`, or `coprocessor`.
+Outbound `http_request` spans record `http.response.status_code` and can also carry `error.type` for non-success responses.
 
-### Router client attributes accept selectors
+### Request context IDs in telemetry — 2.13.0
 
-Since 2.16.0, standard router metric attributes `client.name` and `client.version` again accept selectors, in addition to boolean/alias forms.
+Use `context_id: true` on Router, supergraph, subgraph, or connector instrumentation to correlate spans, logs, and custom events for a request. Its value matches Rhai's `request.id`.
 
-## Exporters, cardinality, and sampling
+```yaml
+telemetry:
+  instrumentation:
+    spans:
+      router:
+        attributes:
+          request.id:
+            context_id: true
+```
 
-### Standard OTLP endpoint environment variables are supported
+### Structured JSON log attributes — 2.14.0
 
-Since 2.4.0, Router initially honored `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, and `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`; the default HTTP metrics endpoint also received the correct path. Unencrypted endpoints could emit spurious errors despite delivery. Later releases reverse this behavior below.
+Set `expand_json_string_values: true` on a stdout or file JSON formatter to emit string attributes that contain valid JSON objects or arrays as structured fields. This lets log queries address nested fields from selectors such as `response_errors: "$[*]"`.
 
-### Generic OTLP endpoints can override Studio export
+### Standard Router span attribute aliases — 2.14.0
 
-Since 2.11.0, `OTEL_EXPORTER_OTLP_ENDPOINT` could take precedence and redirect traces away from Studio, producing a startup warning. This is superseded below.
+Use `alias` on `client.name`, `client.version`, `http.route`, or `http.request.method` under `telemetry.instrumentation.spans.router.attributes` to rename the emitted attribute.
 
-### OTLP endpoint environment variables prevent startup
+```yaml
+telemetry:
+  instrumentation:
+    spans:
+      router:
+        attributes:
+          http.route:
+            alias: http_route
+```
 
-Since 2.13.0, Router refuses startup if `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, or `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` is set because these override built-in telemetry configuration. Remove inherited definitions.
+### Client metric attribute selectors — 2.16.0
 
-### OpenTelemetry and Zipkin exporter migration
+Router metric attributes `client.name` and `client.version` accept selector mappings such as `client.name: { request_header: x-client-name }` alongside their standard boolean and alias forms.
 
-Since 2.13.0, Router uses OpenTelemetry Rust 0.31.0; downstream unstable API users must update. Native Zipkin export is deprecated and cannot set service name; use Zipkin's OTLP endpoint.
+### Telemetry header redaction overrides — 2.16.0
 
-### `http_client` span attributes have selector restrictions
+A header selector in a span, event, or instrument attribute can set `redact: mask` to force masking or `redact: allow` to emit the raw value. Omit `redact` to follow the applicable masking configuration.
 
-Since 2.13.0, attributes under `telemetry.instrumentation.spans.http_client` reject conditions and the `static` selector at startup.
+```yaml
+telemetry:
+  instrumentation:
+    spans:
+      router:
+        attributes:
+          custom.auth:
+            request_header: authorization
+            redact: mask
+```
 
-### GraphOS OTLP exporters honor HTTP proxies
+### Router request duration selector — 2.14.0
 
-Since 2.14.0, HTTP GraphOS OTLP export honors `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`; TLS-inspecting proxies require their root CA in the Router trust store.
+Use `request_duration` as a custom Router instrument attribute or in a condition. It returns elapsed time since the Router received the request as floating-point `seconds` or integer `milliseconds` or `nanoseconds`.
 
-### Experimental HTTP transport for Apollo telemetry
+```yaml
+telemetry:
+  instrumentation:
+    instruments:
+      router:
+        my.short.requests:
+          type: counter
+          value: unit
+          unit: reqs
+          description: Requests completing in under 10 seconds
+          condition:
+            lt:
+              - request_duration: seconds
+              - 10
+```
 
-Since 2.14.0, `telemetry.apollo.experimental_otlp_metrics_protocol` and `telemetry.apollo.experimental_otlp_tracing_protocol` enable HTTP transport; gRPC remains preferred.
+### Logging operations above a candidate limit — 2.15.0
 
-### Configurable metric cardinality
+Use a custom telemetry event with a `gt` condition on the `query` selector to log operations above a proposed alias count, depth, height, or root field count before configuring a limit. [Request limits](https://www.apollographql.com/docs/graphos/routing/security/request-limits)
 
-Since 2.16.0, `telemetry.exporters.metrics.common.cardinality_limit` overrides the default 2,000 combinations and `views[].cardinality_limit` overrides one metric. Overflow collapses into `otel_metric_overflow="true"`; monitor `apollo.router.telemetry.metrics.cardinality_overflow` and remember higher limits use more memory.
+### Active subgraph requests selector — 2.9.0
 
-A view without `aggregation` now preserves counter/gauge aggregation rather than becoming a histogram. Explicitly request histogram aggregation if dashboards need `_bucket`, `_sum`, and `_count`.
+Use `active_subgraph_requests` in custom telemetry to select the active subgraph request count.
 
-### Per-exporter trace sampling
+## GraphQL errors and authentication metrics
 
-Since 2.16.0, OTLP, Zipkin, Datadog, and Apollo exporters may set independent absolute `sampler` fractions no higher than `telemetry.exporters.tracing.common.sampler`. Datadog ignores its field when agent sampling is on.
+### Value completion errors — 2.1.0
+
+Filter `apollo.router.graphql.error` and `apollo.router.operations.error` by `code=RESPONSE_VALIDATION_FAILED` to detect value completion errors omitted from the GraphQL `errors` array.
+
+### Connector, demand-control, and GraphQL error traces — 2.1.0, 2.3.0, 2.16.0
+
+(2.1.0) Connector and demand-control errors now add span events carrying the GraphQL error code.
+
+(2.3.0) Traces sent to GraphOS include the original error message and path for Connector and demand-control errors.
+
+(2.16.0) With `telemetry.apollo.errors.preview_extended_error_metrics: enabled`, GraphQL errors counted by `apollo.router.operations.error` also produce span events with `graphql.error.extensions.code`, including subgraph, supergraph, execution, and Router parse and validation errors. These Connector and demand-control source-span events are retained.
+
+### Extended error metrics preview — 2.1.0
+
+Rename `telemetry.apollo.errors.experimental_otlp_error_metrics` to `telemetry.apollo.errors.preview_extended_error_metrics`. The preview supports Connectors and respects the `send` setting under `telemetry.apollo.errors.subgraph.all` or a named subgraph. With `redact: true`, choose `Extended` in `redaction_policy` to retain `extensions.code` in reports or `Strict` to redact it.
+
+### JWT authentication counters — 2.2.0
+
+`apollo.router.operations.authentication.jwt` now counts successful JWT authentication with `authentication.jwt.failed=false`, as well as failures with `true`. The success-only `apollo.router.operations.jwt` counter is deprecated.
+
+### Service attribution for entity errors — 2.7.0
+
+Hosted error metrics now include the `service` attribute for `_entities` fetch errors, so those errors are counted against the originating subgraph or connector.
+
+## Client, persisted-query, and subgraph insights
+
+### Persisted-query usage by ID — 2.2.0
+
+The Router reports usage by persisted-query ID, so usage statistics can be attributed to individual persisted queries.
+
+### Persisted-query usage for safelisted operation bodies — 2.7.0
+
+Persisted-query usage metrics now count requests that submit the full body of a safelisted operation, as well as requests that submit its persisted-query ID.
+
+### Client library usage reporting — 2.2.0
+
+The Router includes the client library name and version in operation reports when the client supplies that information in the request's `extensions` object.
+
+### Router client awareness headers — 2.11.0
+
+The Router accepts client library name and version in HTTP headers for both client awareness and enhanced client awareness.
+
+### Subgraph Insights histogram and configuration names — 2.6.0, 2.7.0, 2.8.0
+
+(2.6.0) Enable the experimental subgraph fetch-duration histogram with the following setting. The histogram is exported exclusively to GraphOS and has fixed instrumentation. The existing `http.client.request.duration` measures the same duration and supports customization and third-party OpenTelemetry export.
+
+```yaml
+telemetry:
+  apollo:
+    experimental_subgraph_metrics: true
+```
+
+(2.7.0) Rename `telemetry.apollo.experimental_subgraph_metrics` to `telemetry.apollo.preview_subgraph_metrics` when upgrading to 2.7.0.
+
+```yaml
+telemetry:
+  apollo:
+    preview_subgraph_metrics: true
+```
+
+(2.8.0) Subgraph Insights metrics are generally available. Rename `telemetry.apollo.preview_subgraph_metrics` to `telemetry.apollo.subgraph_metrics`.
+
+```yaml
+telemetry:
+  apollo:
+    subgraph_metrics: true
+```
+
+## Pipelines, compute jobs, memory, and processing
+
+### Pipeline and connection diagnostics — 2.1.0
+
+Use `apollo.router.pipelines` to count active request pipelines by `schema.id`, `config.hash`, and optional `launch.id`. After a reload, ongoing requests such as subscriptions can keep the previous pipeline active. On `apollo.router.open_connections`, filter by `http.connection.state` (`active` or `terminating`) and group by listening endpoint with `server.address` and, for TCP listeners, `server.port`.
+
+### Compute job tracing — 2.2.0
+
+`compute_job` and `compute_job.execution` spans carry `job.type` (`query_parsing`, `query_planning`, or `introspection`). The execution span also records `job.age` from `P1` to `P8`, the priority reached by the job as it ages in the queue, with `P8` highest.
+
+### Compute job metrics — 2.2.0
+
+Use these instruments to distinguish queue saturation from slow execution. Metrics that describe a job carry `job.type`, and the end-to-end histogram also carries `job.outcome` (`executed_ok`, `executed_error`, `channel_error`, `rejected_queue_full`, or `abandoned`).
+
+- `apollo.router.compute_jobs.queue_is_full` counts rejections when the queue is full.
+- `apollo.router.compute_jobs.duration` measures queueing plus execution.
+- `apollo.router.compute_jobs.queue.wait.duration` measures time waiting in the queue.
+- `apollo.router.compute_jobs.execution.duration` measures time spent executing.
+- `apollo.router.compute_jobs.active_jobs` gauges concurrent execution.
+
+### Query cache warmup metrics — 2.4.0
+
+Filter `job.type` by `query_planning_warmup` or `query_parsing_warmup` to identify hot-reload warmup work in `apollo.router.compute_jobs.duration`, `apollo.router.compute_jobs.queue.wait.duration`, `apollo.router.compute_jobs.execution.duration`, and `apollo.router.compute_jobs.active_jobs`.
+
+### Schema load duration metric — 2.4.0
+
+Use `apollo.router.schema.load.duration` to track supergraph schema load times. The Router has emitted this name since 2.0.0, and the cache warmup documentation now uses it.
+
+### State-change metric event values — 2.9.0
+
+Remove the `_redacted` suffix from event filters for `apollo.router.state.change.total`, for example by changing `updateconfiguration_redacted` to `updateconfiguration`. `UpdateLicense` events still append the license state name.
+
+### jemalloc memory metrics — 2.5.0
+
+On Linux, Router builds with the default `global-allocator` feature expose these jemalloc metrics in bytes.
+
+- `apollo_router_jemalloc_allocated` measures memory allocated by the application.
+- `apollo_router_jemalloc_active` measures memory in active pages.
+- `apollo_router_jemalloc_mapped` measures memory in mapped active extents.
+- `apollo_router_jemalloc_metadata` measures memory used for allocator metadata.
+- `apollo_router_jemalloc_resident` reports the maximum size of physically resident data pages mapped by jemalloc.
+- `apollo_router_jemalloc_retained` measures virtual memory mappings retained by jemalloc.
+
+### Default allocator on macOS — 2.6.0
+
+Router builds on macOS now enable jemalloc by default, making it available for memory profiling.
+
+### Request allocation histograms — 2.11.0
+
+On Unix builds with `global-allocator` enabled and `dhat-heap` disabled, `apollo.router.request.memory` tracks allocation activity across the request lifecycle and `apollo.router.query_planner.memory` tracks it for query-planning jobs. Both carry `allocation.type` (`allocated`, `deallocated`, `zeroed`, or `reallocated`) and `context` (for example, `router.request` or `query_planning`).
+
+### Parser complexity metrics — 2.12.0
+
+`apollo.router.operations.recursion` reports the recursion level reached during query parsing, and `apollo.router.operations.lexical_tokens` reports the query's token count.
+
+### Router processing overhead — 2.8.0
+
+The `apollo.router.overhead` histogram excludes time spent waiting on subgraphs and Connectors. Coprocessor request time counts toward overhead.
+
+```yaml
+telemetry:
+  instrumentation:
+    instruments:
+      router:
+        apollo.router.overhead: true
+```
+
+### Downstream connection timing — 2.15.0
+
+The `apollo.router.connection.acquire.duration` histogram measures TCP/TLS and Unix socket setup when the pool opens a new connection to a subgraph, Connector source, or coprocessor. Group by `network.transport` (`tcp` or `unix`) and by `subgraph.name`, `connector.source.name`, or `coprocessor=true` as applicable.
+
+### HTTP server response body size metric — 2.10.0
+
+`http.server.response.body.size` records responses whose body size is known exactly, including cases where `Content-Length` has yet to be set.
+
+### HTTP response body size metrics count compressed bytes — 2.13.0
+
+`http.server.response.body.size` and `http.client.response.body.size` report compressed bytes when compression is used, even without `Content-Length`. This covers responses sent to clients and responses received from subgraphs or connectors.
+
+## Cache, subscription, and extension metrics
+
+### Redis cache metrics — 2.6.0
+
+Set `metrics_interval` on the Redis query-plan cache to control how often the Router collects its metrics. It defaults to `1s`.
+
+```yaml
+supergraph:
+  query_planning:
+    cache:
+      redis:
+        urls: ["redis://localhost:6379"]
+        ttl: "60s"
+        metrics_interval: "1s"
+```
+
+- `apollo.router.cache.redis.connections` counts active Redis connections.
+- `apollo.router.cache.redis.command_queue_length` counts commands waiting to be sent.
+- `apollo.router.cache.redis.commands_executed` counts executed commands.
+- `apollo.router.cache.redis.redelivery_count` counts commands retried after connection issues.
+- `apollo.router.cache.redis.errors` counts errors by type.
+- The experimental metrics `experimental.apollo.router.cache.redis.network_latency_avg`, `experimental.apollo.router.cache.redis.latency_avg`, `experimental.apollo.router.cache.redis.request_size_avg`, and `experimental.apollo.router.cache.redis.response_size_avg` report average network latency, command execution time, request size, and response size, respectively.
+
+### Redis client gauge — 2.8.0
+
+Replace `apollo.router.cache.redis.connections` in dashboards and alerts with `apollo.router.cache.redis.clients`. The new gauge counts Redis clients across the Router and omits the `kind` attribute.
+
+### Subgraph cache TTL telemetry — 2.9.0
+
+Use `response_cache_control: max_age` as a subgraph instrument's value selector to record the TTL from the computed `Cache-Control` header.
+
+```yaml
+telemetry:
+  instrumentation:
+    instruments:
+      subgraph:
+        subgraph.response.cache_control.max_age:
+          value:
+            response_cache_control: max_age
+          type: histogram
+          unit: s
+          description: Computed cache TTL for a subgraph response
+```
+
+### Response-cache timeout metrics — 2.9.0
+
+Tokio and Redis timeouts both use the `timeout` code in `apollo.router.operations.response_cache.*.error` metrics.
+
+### Open subscriptions by operation — 2.4.0
+
+The `apollo.router.opened.subscriptions` counter now carries `graphql.operation.name` for named operations.
+
+### Subscription and deferred response termination — 2.14.0
+
+Router spans carry `apollo.subscription.end_reason` for subscriptions and `apollo.defer.end_reason` for deferred queries. Subscription reasons are `server_close`, `subgraph_error`, `heartbeat_delivery_failed`, `client_disconnect`, `schema_reload`, and `config_reload`. Deferred queries report `completed` or `client_disconnect`.
+
+- `apollo.router.operations.subscriptions.terminated.client` counts once per client connection, including each client sharing a deduplicated upstream connection. It includes `reason` and `subgraph.name` by default. Enable `client.name: true` under the instrument's Router `attributes` to break down counts by client name.
+- `apollo.router.operations.subscriptions.terminated.subgraph` counts once per subgraph WebSocket closure and includes `subgraph.name`.
+- `apollo.router.operations.subscriptions.rejected` includes `reason` (`max_opened_subscriptions_limit_reached` or `subgraph` for a subgraph WebSocket connection failure) and `subgraph.name` when available.
+
+### Coprocessor outbound HTTP spans — 2.2.0
+
+Coprocessor calls emit a client span with `otel.original_name: http_request` and an exported name of `POST <url>`. The span carries `http.request.method`, `server.address`, `server.port`, and `url.full`.
+
+### Coprocessor operation metrics — 2.3.0
+
+Use `apollo.router.operations.coprocessor` to count coprocessor operations. This is the only standard coprocessor instrument with the `coprocessor.succeeded` attribute.
+
+### Connector custom instrument selectors — 2.6.0
+
+Use `supergraph_operation_name` and `supergraph_operation_kind` to select the supergraph operation's name and kind, and `request_context` to read a request context key. `connector_on_response_error` returns `true` when the response fails the configured `is_successful` condition, or when the status is anything other than HTTP 200 if the condition is unset.
+
+Select the `boolean` variant of `connector_request_mapping_problems` or `connector_response_mapping_problems` to detect whether the corresponding mapping has any problems. For example, within a Connector custom instrument's attributes:
+
+```yaml
+attributes:
+  request_mapping_failed:
+    connector_request_mapping_problems: boolean
+  response_mapping_failed:
+    connector_response_mapping_problems: boolean
+```
+
+### Rhai callback duration — 2.14.0
+
+`apollo.router.operations.rhai.duration` records each Rhai callback's duration in seconds across pipeline stages. Group by `rhai.stage` and use the boolean `rhai.succeeded` to distinguish callbacks that returned successfully from those that threw.
+
+### Coprocessor duration includes timeouts — 2.15.0
+
+`apollo.router.operations.coprocessor.duration` now records calls cut short by a Router timeout.

@@ -8,205 +8,212 @@ metadata:
 ---
 
 
-# OpenAI API Knowledge Patch
 
-Use this skill when implementing, reviewing, or migrating OpenAI API integrations that
-touch Responses, GPT-5.6, tools, prompt caching, service tiers, Realtime, or platform
-retirements.
+# OpenAI API Compatibility
 
-## How to use this patch
-
-1. Identify the endpoint, model family, and processing tier in the application.
-2. Check retirement migrations before preserving an older API, model, or alias.
-3. Read the matching reference file before changing request or event schemas.
-4. Preserve response items and identifiers exactly when chaining state or tool calls.
-5. Make storage, reasoning, image detail, cache mode, and service tier explicit when
-   their defaults affect privacy, cost, latency, or compatibility.
-6. Inspect returned effective fields such as `strict`, `reasoning.context`, and
-   `service_tier` instead of assuming the requested behavior was applied.
+Load this skill when implementing or migrating OpenAI API requests, conversation
+state, tools, structured output, prompt caching, service tiers, voice sessions,
+managed agents, or platform administration.
+Use the topic references for complete migration mappings and SDK examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Models, Reasoning, Media, and Prompt Caching](references/models-and-prompt-caching.md) | GPT-5.6 tiers and limits, reasoning, Pro, multimodal detail, cache breakpoints and retention, restricted-access models |
-| [Release Lifecycle and Migrations](references/release-lifecycle.md) | Deprecation semantics, alias pinning, shutdown dates, replacements, fine-tuning wind-down |
-| [Responses, State, and Safety](references/responses-and-state.md) | Generation count, response chains, storage, stateless replay, streaming, moderation, reasoning context, safety identifiers |
-| [Service Tiers and Realtime](references/service-tiers-and-realtime.md) | Flex, Priority, Ultrafast, usage dimensions, Realtime sessions, translation, credentials, GA events |
-| [Tools and Structured Output](references/tools-and-structured-output.md) | Structured parsing, function round trips, deferred loading, allowed tools, streaming calls, custom tools, programmatic and multi-agent calls |
+| [Release lifecycle](references/release-lifecycle.md) | Shutdowns, replacement models, aliases, fine-tuning, notice periods |
+| [Models and prompt caching](references/models-and-prompt-caching.md) | Routing, reasoning, pricing, cache configuration, media, specialized access |
+| [Responses and state](references/responses-and-state.md) | Storage, replay, instructions, steering, streaming, safety, authority, keys, regional processing, budgets, and usage |
+| [Tools and structured output](references/tools-and-structured-output.md) | Function calling, namespaces, grammars, hosted tools, schemas, Decisions, managed agents, sessions, sandboxes, and review |
+| [Service tiers and Realtime](references/service-tiers-and-realtime.md) | Fast, Ultrafast, Flex, background windows, retries, Realtime, Live |
 
-## Breaking migrations first
+## Breaking changes and deprecations
 
-Before making feature changes, search the integration for retired endpoints, models,
-headers, and reusable platform objects.
+The Assistants API shut down August 26, 2026. Migrate generation to Responses
+and conversation state to the Conversations API.
+The November 30, 2026 reusable prompt shutdown covers prompt objects and
+`v1/prompts`; move reusable prompt content into application code.
 
-### Replace retired interfaces
+Existing evals became read-only October 31, 2026, ahead of the scheduled
+November 30 shutdown of the Evals API and dashboard, including evaluation
+graders. Promptfoo is a documented migration option.
+Agent Builder was scheduled to shut down November 30, 2026; ChatKit remains
+available. Move Agent Builder workflows to the Agents SDK or Workspace Agents.
 
-- Remove the `OpenAI-Beta: realtime=v1` interface and adopt the released Realtime
-  session, credential, endpoint, and event shapes.
-- Move Assistants API persistence to Responses plus Conversations before the
-  August 26, 2026 shutdown.
-- Remove Videos API dependencies before September 24, 2026; no replacement is
-  listed for its `sora-2` and `sora-2-pro` models.
-- Move reusable prompt objects into application code before `v1/prompts` shuts down
-  on November 30, 2026.
-- Replace Evals with Promptfoo and Agent Builder workflows with the Agents SDK or
-  ChatGPT Workspace Agents before their November 30 shutdowns.
-- Migrate supported image generation to `gpt-image-2`; the remaining older image
-  models have shutdowns through December 1, 2026.
+Self-serve fine-tuning job creation ends for remaining customers January 6,
+2027. Inference remains available until the underlying base model is deprecated.
+See the lifecycle reference for the earlier eligibility cutoffs.
 
-### Pin behavior-sensitive models
+Replace `whisper-1`, `gpt-4o-transcribe`, `gpt-4o-mini-transcribe`, and
+`gpt-4o-transcribe-diarize` by February 26, 2027: use `gpt-transcribe` for files
+or final transcripts of committed Realtime turns and `gpt-live-transcribe` for
+streaming. Both replacements support free-form transcription context, keyword
+hints, and multiple expected languages.
 
-- Treat `legacy` as no-longer-updated, not as a shutdown announcement.
-- Treat a deprecation notice as actionable because it includes a shutdown date.
-- Do not use moving `chat-latest`, audio, realtime, transcription, or Sora aliases
-  when behavior must remain fixed; select a dated model ID.
-- Review the full migration tables before retaining GPT-3.5, GPT-4, GPT-4o, GPT-5,
-  o-series, Codex, deep-research, realtime, audio, image, or fine-tuned models.
+The Videos API and its listed Sora models shut down September 24, 2026;
+the notice lists no replacement. See the lifecycle reference for exact IDs.
 
-## Responses essentials
+## Request migration and model routing
 
-### Generation and chains
+Use `gpt-6.2-astra` or `gpt-6.2-sol` on Responses or Chat Completions;
+both require Responses for tool calling.
+For the current text-model migration, omit `temperature` and `top_p` from
+both APIs and omit Chat Completions `logprobs`.
+When migrating Flex requests to either current model, switch tiers; discounted
+long-running requests use a Responses background completion window with
+Standard processing.
 
-- Responses produces one generation per request and has no `n` parameter. Send
-  separate requests when multiple candidates are required.
-- `previous_response_id` carries prior response context but not top-level
-  `instructions`; resend stable instructions on every request.
-- Earlier input in a response chain remains billable input.
+For `gpt-5.6`, reasoning defaults to `medium`, with supported efforts `none`,
+`low`, `medium`, `high`, `xhigh`, and `max`. Chat Completions function tools
+require `reasoning_effort: "none"`; use Responses with `reasoning.effort` for
+higher-effort function calls.
+Generation 5.4 and mini or nano routes commonly defaulted to `none`; when a
+migrated request relied on that default, explicitly set `none` to preserve it.
+Other release-specific migration restrictions are in the models reference.
 
-### Storage and stateless execution
+## Conversation state and instructions
 
-- Responses is stored by default. Chat Completions is also stored by default for
-  new accounts.
-- Set `store: false` for stateless use. Zero Data Retention disables storage
-  automatically.
-- For stateless reasoning continuity, replay every returned reasoning item with its
-  default `encrypted_content`.
+Chat Completions stores responses by default for new accounts. Use
+`store: false` to disable storage.
+For stateless reasoning replay, set `store: false` and replay every returned
+reasoning item in the next request's `input`. Each includes `encrypted_content`
+by default; Zero Data Retention organizations have `store: false` enforced.
 
-### Streaming and moderation
+For `gpt-5.6`, set `reasoning.context` to `all_turns` to reuse earlier reasoning,
+`current_turn` for the current turn, or `auto` for the model default, which is
+also the omitted behavior and is reported in the response's `reasoning.context`.
+With `all_turns`, continue with `previous_response_id` or replay all prior user
+inputs and response output items, retaining types, IDs, `call_id`, `caller`,
+and assistant `phase` values.
 
-- HTTP `stream=true` uses server-sent events.
-- Persistent WebSocket mode accepts incremental input chained with
-  `previous_response_id`.
-- Moderation scores requested with generation arrive only after the full output;
-  partial deltas do not contain them.
+In the current release, edits to history, certain model changes including
+downgrades, or changes to the end user or organization drop earlier reasoning
+items. Keep earlier input unchanged when updating settings to preserve
+reasoning and keep that input eligible for prompt caching.
 
-## GPT-5.6 request compatibility
-
-### Choose the family member deliberately
-
-- `gpt-5.6` routes to `gpt-5.6-sol`.
-- Use `gpt-5.6-terra` for a balanced lower-cost tier and `gpt-5.6-luna` for
-  efficient high-volume work.
-- Sol and Terra accept roughly 1.05 million input tokens; Luna accepts 400,000.
-  All three allow up to 128,000 output tokens.
-- Sol and Terra requests above 272,000 input tokens enter different full-request
-  pricing. Fast mode accepts long-context prompts for all three family members.
-
-### Set reasoning explicitly
-
-- Supported efforts are `none`, `low`, `medium`, `high`, `xhigh`, and `max`; the
-  default is `medium` in standard and Pro modes.
-- Responses uses `reasoning: {"effort": "none"}`. Chat Completions uses
-  `reasoning_effort: "none"`.
-- Chat Completions function tools require effective reasoning `none`. Set it
-  explicitly or move reasoning-plus-tools work to Responses.
-- Pro is a Responses-only mode on a normal family model, not a separate slug. Mode
-  and effort are independent, and Pro starts at `medium` effort.
-
-```json
-{
-  "model": "gpt-5.6-sol",
-  "reasoning": { "mode": "pro", "effort": "medium" }
-}
-```
-
-### Control reasoning history
-
-- Use `reasoning.context: "all_turns"` with `previous_response_id` only while goals
-  and assumptions remain stable.
-- Use `current_turn` when earlier reasoning is stale, or omit the field/use `auto`
-  and inspect the returned effective value.
-- Manual replay must preserve user inputs, output items, item IDs, call IDs, caller
-  metadata, and assistant phase values.
-
-## Tools and structured output
-
-### Function schemas and round trips
-
-- In Responses, omitted `strict` attempts strict mode. An incompatible schema falls
-  back to best effort and reports `strict: false`; set `strict: false` explicitly
-  when non-strict behavior is intended.
-- Preserve every output item. Return each function result as
-  `function_call_output` with the originating `call_id`.
-- A function result is usually a string but may be an array of image or file
-  objects.
-
-### Structured data and refusals
-
-- Put raw structured formats under `text.format`.
-- Python parse helpers accept a Pydantic model through `text_format`; JavaScript
-  helpers accept a Zod format through `text.format`.
-- Inspect message content items: a safety refusal is a distinct `refusal` item and
-  does not conform to the requested schema.
-
-### Tool orchestration
-
-- Keep `tool_search_call` and `tool_search_output` items in history when deferred
-  functions are discovered.
-- Use `tool_choice` with `type: "allowed_tools"` to restrict a stable full tool list
-  without destroying prompt-cache reuse.
-- Do not combine built-in tools with parallel function calling.
-- When handling streamed calls, aggregate argument deltas by `output_index` and
-  associate them with the call by `item_id`.
-- Hosts using programmatic or multi-agent calling must recognize, preserve, and
-  replay every specialized call, output, message, caller, and `call_id` item.
+Responses appends top-level `instructions` after `input`. Put stable guidance
+in a `developer` message as the first input item, and use top-level
+`instructions` for the current request. Resend top-level instructions on
+continuations: the parent's instructions are request-scoped.
+Reuse a stored `previous_response_id` in multiple requests to fork a turn.
+Assistant `phase` distinguishes `commentary` from `final_answer`.
 
 ## Prompt caching
 
-### Prefer explicit boundaries for measured prefixes
+For `gpt-5.6` routes, use `prompt_cache_options.ttl` instead of
+`prompt_cache_retention`, and mark the content block ending the reusable prefix
+with `prompt_cache_breakpoint`. Explicit mode uses only marked boundaries;
+the default implicit mode adds automatic caching alongside marked boundaries.
+Scope the new fields to upgraded routes in shared request builders and retain
+any existing `prompt_cache_key`.
 
-- Implicit caching places a managed breakpoint near the latest user or tool message;
-  a changing suffix can therefore displace a stable prefix.
-- Use `prompt_cache_options` with `prompt_cache_breakpoint` for measured stable
-  boundaries on GPT-5.6 and later.
-- Set `prompt_cache_key` and shard busy traffic with a stable mapping that keeps
-  identical prefixes on the same key.
-- A cache hit still requires an exact rendered-prefix match and at least 1,024
-  tokens in that prefix.
+```json
+{"prompt_cache_options": {"mode": "explicit", "ttl": "30m"}}
+```
 
-### Respect generation-specific retention
+Implicit caching places a managed breakpoint near the latest user or tool
+message; the previous 128-token rounding no longer applies. A changing suffix
+can reduce cache hits on a stable prefix.
+Explicit mode without explicit breakpoints skips reads and avoids write charges.
+On generation 5.6 and later, `prompt_cache_key` enables exact-prefix and key
+matching at both kinds of breakpoint; automatic hits remain possible without it.
 
-- GPT-5.6 uses `prompt_cache_options.ttl`; `30m` is its only supported value and is
-  a minimum lifetime.
-- Earlier models retain `prompt_cache_retention`, whose `in_memory` and `24h`
-  policies have maximum-retention semantics.
-- Cache writes appear as `cache_write_tokens` and cost 1.25 times uncached input.
-- Do not send explicit cache fields to pre-GPT-5.6 models; they reject those fields.
+Keep `tools`, `parallel_tool_calls`, and `text.verbosity` stable for prefix
+reuse. Set `tool_choice` to `"none"` to disable calls or use `allowed_tools`
+to restrict the callable subset.
+Use deferred tool search or a developer-role `additional_tools` input item to
+introduce tools during a conversation.
+In standard, single-agent Responses, use a `configuration_update` input item
+to change effort while keeping request-level `reasoning.effort` unchanged;
+the update persists until another update overrides it.
 
-## Service tiers and Realtime
+Read both `cached_tokens` and `cache_write_tokens`. Subtract both from total
+input tokens to get ordinary-rate input tokens. The general caching guide
+lists reads at 0.1× ordinary input for generation 5.6 and later. Use
+model-specific rates when available. The 5.6 migration gives writes at 1.25×.
+Responses can opt into 12-hour retention, with writes charged at 2.5× input.
+The reference covers retention scope, supported blocks, write limits, regional
+isolation, visible-token minimums, and diagnostics.
 
-### Processing tiers
+## Function tools and structured output
 
-- Flex uses Batch API token rates but can take longer than the SDK's ten-minute
-  default timeout. A capacity miss is an unbilled `429 Resource Unavailable`.
-- Retry Flex with exponential backoff, or use `service_tier: "auto"` to fall back to
-  the project's default processing mode.
-- Inspect returned `service_tier`: Priority can be downgraded to `default` by ramp
-  limits and billed at Standard rates.
-- Priority supports prompt-cache discounts and image inputs, but not long context,
-  fine-tuned models, or embeddings.
-- Ultrafast for `gpt-5.6-sol` is limited preview and must not be assumed available.
+Omitting `strict` on a Responses function attempts strict mode. An incompatible
+schema falls back to best-effort calling and returns the resolved tool with
+`strict: false`; set that value explicitly to preserve best-effort migration.
+Parallel function calls support strict schemas on non-fine-tuned models in
+Responses and Chat Completions. Strict schemas for fine-tuned functions are
+cached and ineligible for Zero Data Retention.
 
-### Realtime transport
+Set `async: true` on a Responses function or custom tool to opt in to
+asynchronous calling. Responses can continue generating while the client runs
+the tool. Track pending work and return results as they become available,
+using each original `call_id`.
+For streamed function arguments, track calls by `output_index`; argument
+deltas are incremental, while `response.function_call_arguments.done` carries
+the full JSON string and `response.output_item.done` the complete call.
 
-- Use `gpt-realtime-2.1` on `/v1/realtime` for stateful voice agents,
-  `gpt-realtime-translate` for continuous translation, and
-  `gpt-realtime-whisper` for transcript deltas.
-- Translation starts without `response.create` or a committed user turn.
-- Realtime uses the `OpenAI-Safety-Identifier` header, not the Responses
-  `safety_identifier` parameter.
-- Client credentials come from `POST /v1/realtime/client_secrets`; GA WebRTC uses
-  `/v1/realtime/calls`.
-- Update handlers to the GA output-text, output-audio, and output-audio-transcript
-  delta event names documented in the Realtime reference.
+Programmatic Tool Calling uses `programmatic_tool_calling` and eligible
+functions' `allowed_callers` to let hosted JavaScript call them. Preserve
+`call_id` and `caller` in results. It supports Zero Data Retention and adds no
+container charge. The Responses multi-agent beta requires
+`OpenAI-Beta: responses_multi_agent=v1`; execute function calls from every
+agent and retain `multi_agent_call`, `multi_agent_call_output`, and
+`agent_message` for replay and tracing.
+
+For strict output migration, put `name`, `strict`, and `schema` directly under
+Responses `text.format`. Python and JavaScript `responses.parse()` expose
+`parsed` on each `output_text` content item; inspect refusals alongside them.
+The tools reference includes complete schema limits, fine-tuned model keyword
+restrictions, grammars, and Java, Go, .NET, Python, and JavaScript examples.
+
+## Processing tiers and retries
+
+Fast mode replaces Priority Processing; requests using
+`service_tier: "priority"` automatically use Fast mode.
+Inspect the response's `service_tier` during gradual project-default rollout.
+Fast shares each model's Standard rate limit; rapid ramps can downgrade some
+requests to Standard speed and rates with `"service_tier": "default"`.
+
+For HTTP `429` / `slow_down` or HTTP `503` / `server_is_overloaded`, wait at
+least `Retry-After` when present; otherwise use exponential backoff.
+Flex `429 Resource Unavailable` is unbilled. Retry Flex with exponential backoff
+if the workload can wait, or use `service_tier: "auto"` or omit the field to
+inherit the project default.
+
+The Responses background-window public beta offers `gpt-6.2-astra`,
+`gpt-6.2-sol`, `gpt-6.1-terra`, and `gpt-6-luna` a two-hour window at 30% below
+Standard token rates or an eight-hour window at 40% below Standard.
+Flex is winding down and limited to models that already support it.
+
+## Managed agents and voice
+
+The Managed Agents API public beta provides durable sessions, streamed
+progress, custom tools, MCP, context compaction, and recovery. It can use hosted
+sandboxes or sandboxes from your infrastructure or a supported provider.
+Tool updates replace the entire list: include every retained tool. Functions
+and MCP servers change on the next model call; built-ins change by the next turn.
+Background compaction is the default and may increase token usage; set
+`compaction.async` to `false` for blocking compaction. Experimental time awareness
+defaults off; set `experimental.time_awareness` to `true` to enable reminders.
+
+For Realtime GA, remove `OpenAI-Beta: realtime=v1`, mint browser or mobile
+credentials through `POST /v1/realtime/client_secrets`, and establish WebRTC
+through `/v1/realtime/calls`. Set `session.type` and place output audio settings
+under `session.audio.output`; see the reference for the changed response events.
+Continuous `gpt-realtime-translate` sessions start translation from incoming
+audio: omit `response.create` and user-turn commits.
+Live voice uses `/v1/live/sessions` with backend delegation; `gpt-live-1.1`
+uses the existing configuration and session-prompt delegation guidance.
+
+## Safety and administration
+
+Requested moderation scores for streamed generation arrive after the full
+output. Buffer text when display depends on those scores.
+Synchronous safety checks may pause generation for several seconds; allow for
+those gaps in stream timeouts. Supported Responses requests may also be checked
+asynchronously, triggering safety alerts or a conversation stop for review.
+
+Organization or project hard monthly caps cause affected requests to return
+HTTP `429` once tracked spend reaches the limit; alerts can notify beforehand.
+Organization API-key creation restrictions override project settings and apply
+only at creation. Use the administration reference for expiration policies,
+workload identity, IP allowlists, regional processing, and billing controls.

@@ -1,227 +1,217 @@
 ---
 name: mongodb-knowledge-patch
 description: MongoDB
-version: "8.2"
+version: "9.0.8"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# MongoDB knowledge patch
+# MongoDB compatibility and operations
 
-Use this patch before changing MongoDB deployment compatibility, upgrade or downgrade
-procedures, aggregation pipelines, geospatial indexes, sharding behavior, encryption,
-validation, search, WiredTiger settings, or operational telemetry. Check the deployed binary
-and maintenance release before applying version-dependent guidance.
+Load this skill for MongoDB upgrade compatibility, encrypted queries, query
+settings, sharding, storage configuration, and diagnostics. Use the topic
+references for complete conditions, examples, and version-specific behavior.
 
 ## Reference index
 
-| Reference | Read for |
+| Reference | Topics |
 | --- | --- |
-| [Compatibility, upgrades, and known issues](references/compatibility-upgrades-and-known-issues.md) | Linux compatibility, FCV sequencing, downgrade limits, and patch-level hazards |
-| [Aggregation, queries, and search](references/aggregation-queries-and-search.md) | New expressions and accumulators, `$merge`, geospatial keys, query settings, catalog access, and Search |
-| [Sharding, replication, and networking](references/sharding-replication-and-networking.md) | Orphan cleanup, initial sync, mirrored reads, consistency diagnoses, connection limiting, and audit identity |
-| [Encryption, validation, and Stable API](references/encryption-validation-and-stable-api.md) | Queryable Encryption preview constraints, `mongocryptd`, encrypted lookups, validation, and API V1 |
-| [Storage, configuration, and observability](references/storage-configuration-and-observability.md) | WiredTiger sizing and compression, spill behavior, query statistics, inspection output, metrics, and server controls |
+| [Compatibility, upgrades, and known issues](references/compatibility-upgrades-and-known-issues.md) | FCV, downgrades, index compatibility, startup failures, upgrade configuration, recovery, archive paths |
+| [Encryption, validation, and Stable API](references/encryption-validation-and-stable-api.md) | Encrypted string queries, encryption libraries, X.509, BSON, collection validators, geospatial errors, Stable API |
+| [Aggregation, queries, and search](references/aggregation-queries-and-search.md) | Query memory, query settings, aggregation, server-side JavaScript, search on views, time series commands |
+| [Sharding, replication, and networking](references/sharding-replication-and-networking.md) | Orphan cleanup, shard key indexes, metadata checks, mirrored reads, initial sync, connection limits |
+| [Storage, configuration, and observability](references/storage-configuration-and-observability.md) | WiredTiger, transactions, sessions, query statistics, audit addresses, change streams, server status |
 
-## Breaking compatibility and patch-level hazards
+## Upgrade compatibility and deprecations
 
-### Avoid the Linux kernel 6.19 combination
+### FCV and downgrade restrictions
 
-MongoDB 8.0 and newer can crash during startup on Linux kernel 6.19 because of the bundled
-TCMalloc version. The risk applies to official packages, package-manager installations, and
-containers. Do not deploy this combination until the MongoDB build contains the patched
-allocator.
+Upgrading from 8.0 to 8.2 requires FCV `8.0`. Downgrades are limited to one
+release step, and FCV cannot be downgraded to or from a minor release.
+Community Edition binary downgrades are unsupported. Enterprise binary
+downgrades after an FCV change require support assistance.
 
-### Treat encrypted string-query data as disposable
+### BSON ingestion and server-side JavaScript
 
-Queryable Encryption prefix, suffix, and substring queries are public preview functionality.
-Do not use them in production or expect data compatibility with the GA design. A collection
-that enables the preview will have to be dropped.
+The server validates all incoming BSON objects by default and rejects invalid
+data. `net.wireObjectCheck` and its corresponding CLI flags are deprecated.
+`$accumulator`, `$function`, and `$where` come out of deprecation and run on a
+WebAssembly-based engine. Server-side JavaScript support excludes `ppc64le`.
 
-For `mongosh`, provide the Automatic Encryption Shared Library 8.2 or newer:
+### Automatic encryption query analysis
 
-```console
-mongosh --cryptSharedLibPath /path/to/mongo_crypt_v1.so
-```
+`mongocryptd` is deprecated in 9.0. Use the Automatic Encryption Shared Library
+for automatic encryption query analysis.
+In 8.2.4 and 8.2.5, `mongocryptd` messages are capped at 16 KiB, which can break
+larger commands using automatic Client-Side Field Level Encryption or Queryable
+Encryption. Skip those versions for `mongocryptd` or use `crypt_shared`.
 
-### Route around affected `mongocryptd` releases
+### Secondary read errors and shard key indexes
 
-- On Windows, `mongocryptd` 8.2.0 does not start with `--logpath NUL`. This also breaks the
-  .NET/C# driver's default launch. Use a real log path, use the Automatic Encryption Shared
-  Library, or upgrade to 8.2.1 or newer.
-- Releases 8.2.4 and 8.2.5 limit `mongocryptd` messages to 16 KiB. Skip those releases or use
-  the shared library when encrypted commands can be larger.
+`terminateSecondaryReadsOnOrphanCleanup` defaults to `true`. A secondary read
+that started before a chunk migration committed can be terminated before
+orphaned documents are deleted, so clients must handle a read error.
+`orphanCleanupDelaySecs` defaults to `3600`, up from `900`.
+8.2.2 disallows compound wildcard indexes as shard key indexes.
 
-### Mitigate the 8.2.0 spill-session crash
+### Index compatibility
 
-MongoDB 8.2.0 can crash when more than 1000 memory-intensive queries are spilling at once.
-Raise `spillWiredTigerSessionMax` as the documented mitigation, and prefer a fixed maintenance
-release when possible.
+Geospatial index generation uses GeoJSON when both GeoJSON and legacy numeric
+coordinates are present. Rebuild affected indexes if queries rely on legacy
+coordinates that appeared first.
+At FCV 9.0, `listIndexes` reports `collation: { locale: "simple" }` for
+simple-collation indexes, which can cause Mongoose `syncIndexes()` to rebuild
+unchanged indexes. Upgrade Mongoose to 9.10.4 or 8.24.5 on the corresponding
+release line, or replace startup `syncIndexes()` calls with `createIndexes()`
+and run index synchronization as an explicit deployment step.
 
-### Enforce the trim character-set limit
+### Sharded cluster and time series upgrades
 
-Starting in 8.2.8, the `chars` argument to `$trim`, `$ltrim`, and `$rtrim` cannot exceed 4096
-characters. Validate generated character sets before sending a pipeline.
+Before upgrading a sharded cluster with dedicated config servers to an affected
+9.0 release, set `ShardingTaskExecutorPoolMinSizeForConfigServers` to `1` if
+`ShardingTaskExecutorPoolMinSize` exceeds `1`. For embedded config servers,
+obtain deployment-specific configuration guidance from support.
+A database with more than 5,000 time series collections can prolong a 9.0
+upgrade and cause write latency spikes. Drop unused time series collections
+before upgrading to reduce the impact.
 
-## Upgrade and downgrade guardrails
+### Startup and recovery issues
 
-Before upgrading an 8.0 deployment to 8.2, ensure the feature compatibility version is `8.0`:
+- In 8.2.0, `mongocryptd`, `mongod`, and `mongos` fail to start on Windows with
+  `--logpath NUL`. If the .NET/C# driver launches `mongocryptd` with default
+  arguments, configure a file log path or switch to the Automatic Encryption
+  Shared Library.
+- 8.2 binaries can crash at startup on Linux kernel 6.19 due to a TCMalloc
+  incompatibility, including in container deployments on that kernel.
+- In 9.0.0 through 9.0.2, an interrupted chunk operation can block recovery
+  during shard step-up and make the shard unavailable for primary reads and
+  writes. Restart the hung node to let another member become primary, and
+  upgrade to 9.0.4 for the fix.
+- On affected 9.0 versions, an unclean shutdown followed by file-copy initial
+  sync can put a node in a crash loop. On self-managed deployments, restart the
+  affected node with `initialSyncMethod` set to `logical` to complete initial sync.
+- In 9.0.8, cross-compiled archive directory names use the target architecture.
+  Scripts constructing paths into these archives should use that architecture.
 
-```javascript
-db.adminCommand({ getParameter: 1, featureCompatibilityVersion: 1 })
-```
+## Query limits and settings
 
-Apply all of these constraints:
+### Memory and disk failures
 
-- Only a single-version downgrade from 8.2 to 8.0 is supported.
-- Community Edition does not support binary downgrades.
-- FCV cannot be downgraded to or from a minor release.
-- After changing FCV, an Enterprise binary downgrade requires support assistance.
+By default, a query exceeding the greater of 1 GB or 20% of the memory available
+to the server process fails with `ExceededMemoryLimit` or
+`QueryExceededMemoryLimitNoDiskUseAllowed`.
+Set `internalQueryMaxMemoryUsageBytesPerOperation` at startup, at runtime, or
+through query settings to change the query limit.
+Use `internalQueryMaxSingleExpressionMemoryUsageBytes` at startup or runtime
+to change the separate 100 MB limit per expression evaluation.
+Starting in 8.1 and 8.0.5, queries that spill to disk fail when free disk space
+is low. Starting in 8.2.8, `chars` for `$trim`, `$ltrim`, and `$rtrim` is limited
+to 4096 characters.
 
-## Changed defaults and operational semantics
+### Per-command and per-shape settings
 
-### Protect secondary reads during orphan cleanup
-
-`terminateSecondaryReadsOnOrphanCleanup` defaults to `true`. During migrated-range cleanup,
-MongoDB terminates secondary reads that started before the chunk migration committed and are
-still active before orphaned documents are deleted. This avoids the older behavior in which
-those reads could silently omit the documents.
-
-The default `orphanCleanupDelaySecs` is therefore `3600`, increased from `900`. Account for the
-longer retention window when sizing storage and planning cleanup.
-
-### Rebuild affected geospatial indexes
-
-When a document contains both GeoJSON and legacy numeric coordinates, geospatial index key
-generation prioritizes GeoJSON. Rebuild affected indexes and verify query results if existing
-keys depended on legacy numeric coordinates appearing first.
-
-### Size initial-sync index builds deliberately
-
-In 8.2, 8.0.13, and 7.0.26, initial-sync index builds use 10% of available RAM by default,
-bounded by 200 MB and 16 GB. Tune the policy with:
-
-- `initialSyncIndexBuildMemoryPercentage`
-- `initialSyncIndexBuildMemoryMinMB`
-- `initialSyncIndexBuildMemoryMaxMB`
-
-## High-value query and aggregation features
-
-### Use server time in a pipeline
-
-`$currentDate` returns the current time on the server:
-
-```javascript
-db.events.aggregate([
-  { $project: { observedAt: { $currentDate: {} } } }
-])
-```
-
-### Accumulate arrays directly
-
-Use `$concatArrays` or `$setUnion` as accumulators:
+Pass `querySettings` to `find`, `distinct`, or `aggregate` for one execution.
+The server merges these with stored settings for the query shape, giving
+stored values precedence for conflicting fields.
+At FCV 9.0 or later, `settings.maxTimeMS` in `setQuerySettings` imposes a time
+limit on a query shape:
 
 ```javascript
-db.events.aggregate([
-  {
-    $group: {
-      _id: "$tenant",
-      all: { $concatArrays: "$values" },
-      unique: { $setUnion: "$values" }
-    }
-  }
-])
-```
-
-### Allow nullable `$merge` keys only with the right index
-
-Fields named by `$merge.on` may be missing or `null` when the supporting index is non-sparse.
-A sparse supporting index does not permit this behavior. Inspect the actual index before
-depending on nullable merge keys.
-
-### Inspect the cluster catalog
-
-Use `$listClusterCatalog` as a database-level aggregation stage:
-
-```javascript
-db.aggregate([{ $listClusterCatalog: {} }])
-```
-
-### Use Search on eligible standard views
-
-Search-index create, update, drop, and list operations work on standard views only when the
-view pipeline contains `$addFields`, `$set`, or `$match` wrapping `$expr`. Eligible views can
-run `$search`, `$searchMeta`, and `$vectorSearch`; explain output includes execution statistics
-for these stages.
-
-## Storage and compression configuration
-
-WiredTiger can size its cache as a percentage. Configure either
-`--wiredTigerCacheSizePct` or `storage.wiredTiger.engineConfig.cacheSizePct`.
-`storage.wiredTiger.engineConfig.zstdCompressionLevel` accepts values from `-7` through `22`;
-negative levels exchange compression ratio for faster compression and decompression.
-
-```yaml
-storage:
-  wiredTiger:
-    engineConfig:
-      cacheSizePct: 50
-      zstdCompressionLevel: -3
-```
-
-## Connection and cache-warming controls
-
-Enable ingress connection-establishment limiting when connection surges threaten CPU:
-
-- `ingressConnectionEstablishmentRateLimiterEnabled`
-- `ingressConnectionEstablishmentRatePerSec`
-- `ingressConnectionEstablishmentBurstCapacitySecs`
-- `ingressConnectionEstablishmentMaxQueueDepth`
-
-Use the related `serverStatus` connection and ingress-session queue fields to observe
-admissions, rejections, exemptions, disconnects, queue time, and tokens.
-
-`mirrorReads.targetedMirroring` can select tagged nodes, including hidden nodes. Mirroring may
-originate from a primary or a secondary, allowing selected node caches to be warmed.
-
-## Validation and API additions
-
-- `validationAction: "errorAndLog"` rejects an invalid insert or update and logs the violation.
-- `renameCollection` and `db.collection.renameCollection()` are part of Stable API V1.
-- One `$lookup` can reference multiple encrypted collections under Client-Side Field Level
-  Encryption or Queryable Encryption.
-- `setQuerySettings` accepts a comment so the operational reason travels with the setting.
-
-```javascript
-db.runCommand({
-  collMod: "orders",
-  validationAction: "errorAndLog"
+db.adminCommand({
+  setQuerySettings: { find: "orders", filter: { status: "open" }, $db: "shop" },
+  settings: { maxTimeMS: 1000 }
 })
 ```
 
-## Observability checkpoints
+At FCV 9.0 or later, `queryKnobs` overrides supported internal server
+parameters for a query shape.
 
-- `$queryStats` includes shapes for `count` and `distinct`, plus execution-ticket delinquency
-  counts and durations.
-- Slow-log `durationMillis` includes authorization and command-parsing time.
-- Low disk space causes disk-spilling queries to fail; log and explain spill field names differ
-  as detailed in the observability reference.
-- `$currentOp.versionContext` exposes operation FCV information.
-- `connectionStatus.authInfo.UUID` identifies the current client connection.
-- `validate.indexDetails` includes index specifications, and `validate.repairMode` reports
-  attempted inconsistency repairs.
-- `serverStatus` includes expanded query, plan-cache, spilling, replication, transaction,
-  connection, network-timing, and WiredTiger metrics.
+## Encryption and validation
 
-## Verification checklist
+### Encrypted string query availability
 
-- Confirm exact server, shell, encryption-library, and kernel versions before deployment.
-- Verify FCV before an upgrade and recheck edition-specific downgrade support before rollback.
-- Rebuild and test mixed-format geospatial indexes.
-- Load-test initial sync, query spilling, and connection admission with production-like limits.
-- Treat preview encrypted string-query collections as temporary and disposable.
-- Verify index sparsity before allowing missing or null `$merge.on` values.
-- Recheck telemetry parsers for expanded fields and changed duration semantics.
-- Open the matching topic reference before changing a parameter or relying on a new output field.
+The 8.2 preview supports prefix, suffix, and substring queries on encrypted
+string fields. Use them only outside production and plan to drop affected
+collections before adopting the generally available feature. For `mongosh`,
+install Automatic Encryption Shared Library 8.2 or later separately and pass
+its path with `--cryptSharedLibPath`.
+These Queryable Encryption queries are generally available in 9.0. Using them
+in `mongosh` requires Automatic Encryption Shared Library 9.0 or later.
+The 8.1 changes allow `$lookup` to reference multiple encrypted collections.
+
+### Collection constraints and logged validation errors
+
+`validationLevel: "constraint"` applies the validator to all inserts and
+updates and guarantees that every document in the collection satisfies it:
+
+```javascript
+db.createCollection("orders", {
+  validator: { total: { $gte: 0 } },
+  validationLevel: "constraint"
+})
+```
+
+Use `validationAction: "errorAndLog"`, introduced in 8.1, to reject invalid
+writes and record the errors in the `mongod` log.
+
+## Aggregation and search
+
+`aggregate()` can use `$currentDate` to return the server's current time.
+Use `$listClusterCatalog`, introduced in 8.1, to inspect the cluster catalog.
+Starting in 8.1, `createSearchIndexes`, `updateSearchIndex`, `dropSearchIndex`,
+and `$listSearchIndexes` work on standard views whose pipelines use only
+`$addFields`, `$set`, or `$match` wrapping `$expr`.
+A suitably indexed view supports `$search` and `$searchMeta` with a search
+index or `$vectorSearch` with a vector search index.
+On time series collections, `find`, `aggregate`, and `listIndexes` return the
+user-facing namespace in `cursor.ns`; `renameCollection` supports time series
+collections.
+
+## Resource and connection configuration
+
+### Storage, transactions, and sessions
+
+Use `storage.wiredTiger.engineConfig.cacheSizePct` to size the internal cache
+as a percentage of available memory, or pass `mongod --wiredTigerCacheSizePct 40`.
+`storage.wiredTiger.engineConfig.zstdCompressionLevel` accepts `-7` to `22`;
+negative levels favor compression and decompression speed over compression ratio.
+`maxConcurrentMultiDocumentTransactions` defaults to 10,000 open multi-document
+transactions for external clients. At the limit, attempts to start another
+transaction return `TooManyOpenTransactions`.
+Starting in 9.0.1, `sessionCatalogPartitions` controls the number of session
+catalog partitions for deployments with many concurrent sessions.
+
+### Connection establishment limiting
+
+Enable the limiter and set the establishment rate, burst allowance, and queue depth:
+
+```yaml
+setParameter:
+  ingressConnectionEstablishmentRateLimiterEnabled: true
+  ingressConnectionEstablishmentRatePerSec: 100
+  ingressConnectionEstablishmentBurstCapacitySecs: 1
+  ingressConnectionEstablishmentMaxQueueDepth: 100
+```
+
+Monitor the queue and rejections in `serverStatus` under
+`connections.queuedForEstablishment` and `connections.establishmentRateLimit`.
+
+## Observability compatibility
+
+`$queryStats` collects statistics for `insert`, `update`, and `delete` and
+samples reads and writes by default. `internalQueryStatsSampleRate` for reads
+and `internalQueryStatsWriteCmdSampleRate` for writes both default to `0.01` (1%).
+Update consumers to read cursor and batch data from `metrics.cursor`, execution
+data from `metrics.queryExec`, planner data from `metrics.queryPlanner`, and
+write data from `metrics.writes`.
+
+Read `metrics.changeStreams.option.showExpandedEvents` in place of
+`metrics.changeStreams.showExpandedEvents`. The
+`shardingStatistics.databaseVersionUpdateCounters` document moves to
+`shardingStatistics.databaseShardingMetadataStatistics` with a new set of fields.
+
+For an audited session's literal TCP peer address, read `directRemote` in the
+`mongo` audit schema or `direct_endpoint` in OCSF. These fields are independent
+of any client address asserted in a PROXY protocol header.

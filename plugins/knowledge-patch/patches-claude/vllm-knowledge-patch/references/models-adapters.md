@@ -1,226 +1,344 @@
 # Models, Multimodal Integration, Adapters, and Lifecycle
 
-## Custom model integration
+Load the sections relevant to the task. Batch attributions identify the
+scope of each claim, including defaults and interfaces that change over time.
 
-### V1 forward contract
+## Model integration and loading
 
-From `0.7-0.10`, custom model `forward` methods no longer receive `kv_cache`
-or `attn_metadata`; attention backends obtain both from `forward_context`.
-`SupportsV0Only` briefly allowed definitions to declare an old-engine
-requirement, but V0 was subsequently removed.
+### Audio through the Transformers modeling backend
 
-### Multimodal extension contract
+**Source: 0.27.0.**
 
-An out-of-tree model that implements the merged multimodal processor and the
-appropriate `get_*_embeddings` methods is automatically supported by V1. The
-legacy input mapper was deprecated in `0.7-0.10`. The Transformers modeling
-backend later gained VLM support and multimodal caching.
+The Transformers modeling backend can serve supported audio models. [#39330](https://github.com/vllm-project/vllm/pull/39330)
 
-Multimodal preprocessing runs outside the engine loop. Preprocessed inputs can
-be shared across requests, image hashes participate in prefix-cache lookup,
-and an independent encoder cache retains vision embeddings. This separation
-lets the scheduler split the text prefill across steps instead of coupling all
-text with the media item.
+### Custom model forward signatures
 
-### Encoder execution controls
+**Source: 0.7-0.10.**
 
-Processor caching has `--mm-processor-cache-type` and a shared-memory
-object-size cap. The encoder independently selects tensor-parallel mode,
-attention backend, and attention dtype. Encoder FP8 scales can be loaded or
-saved with a configurable save margin. Multimodal tensor IPC has its own mode
-and GPU-memory budget.
+In 0.8, remove `kv_cache` and `attn_metadata` from custom model `forward` signatures. The attention backend reads both from `forward_context`.
 
-### Streaming and embedding inputs
+### Diffusion decoder compatibility
 
-V1 added prompt embeddings in `0.11-0.14`, and chat completions gained audio
-embeddings. Engines can consume async generators of `StreamingInput` objects
-while preserving KV-cache alignment (`0.15-0.18`), providing a session-style
-path for workloads such as ASR. Image embeddings, multiple image/audio items,
-and `mm_processor_kwargs` are supported on the corresponding request paths.
+**Source: 0.23-0.26.**
 
-## Runtime lifecycle and training integration
+Version 0.24 adds structured-output guardrails for diffusion decoders, and 0.25 adds tensor parallelism for a supported diffusion language model. [#45468](https://github.com/vllm-project/vllm/pull/45468), [0.25 model support](https://github.com/vllm-project/vllm/releases/tag/v0.25.0#model-support)
 
-### Sleep, wake, RPC, and model application
+### Diffusion language models
 
-Batch `0.7-0.10` added `LLM.sleep`, `LLM.wake_up`, `LLM.collective_rpc`, and
-`LLM.reset_prefix_cache` for post-training integrations. It later extended RPC
-with runtime weight reload and configuration updates. Batch `0.11-0.14` added
-sharded state loading, `LLM.apply_model`, and pause/resume generation for
-asynchronous RL training.
+**Source: 0.24.0.**
 
-### Weight synchronization and request preservation
+Diffusion language models are supported, including a CPU execution path. [#45163](https://github.com/vllm-project/vllm/pull/45163), [#45690](https://github.com/vllm-project/vllm/pull/45690)
 
-Batch `0.15-0.18` added native NCCL weight sync, layerwise reloading, and
-pause/resume that preserves requests. It then added an IPC weight-sync path and
-sleep level 0 with an enqueue/wait pattern. Batch `0.19-0.22` exposed
-`/start_weight_update` and `/finish_weight_update` for explicit RLHF update
-boundaries.
+### FP32 generation head
 
-In `0.27.1`, RL rollout paths can attach a version to weights. The FlashInfer
-monolithic MoE kernel can return router-replay output for training
-integrations.
+**Source: 0.23-0.26.**
 
-## LoRA adapters and resolvers
+In 0.26, use `head_dtype` to select FP32 for the generation head (`lm_head`). This also works with LoRA. [#48390](https://github.com/vllm-project/vllm/pull/48390), [0.26 highlights](https://github.com/vllm-project/vllm/releases/tag/v0.26.0#highlights)
 
-### Initial V1 and platform expansion
+### GGUF model locations
 
-Rank-Stabilized LoRA arrived in `0.7-0.10`, followed by V1 LoRA and LoRA for
-`TransformersModel`. Multi-LoRA expanded across x86, TPU, and Neuron. A
-default local-directory LoRA resolver and Tensorizer loading for both V1 and
-LoRA followed.
+**Source: 0.7-0.10.**
 
-### Sharded and multimodal adapters
+Version 0.9 adds CUDA graph support for GGUF on V1. Version 0.10 extends GGUF model locations to include model hub repository paths and URLs.
 
-Batch `0.11-0.14` added `--fully-sharded-loras` for fused MoE. It later added
-LoRA on multimodal towers/connectors for LLaVA, PaliGemma, DotsOCR, and GLM4-V;
-DeepSeek-OCR, Qwen3-Next, and PLaMo 2/3; vision-LoRA processor caching; and MoE
-expert `base_layer` loading.
+### GGUF repository loading
 
-Batch `0.23-0.26` added language-backbone LoRA for MiniCPM-V 4.6,
-FlashInfer MoE LoRA for BF16 models, and tower/connector LoRA for
-LLaVA-Next-Video.
+**Source: 0.11-0.14.**
 
-### Remote, quantized, audio, and targeted adapters
+Version 0.12 lets a repository-backed GGUF model select a quantization variant with the model identifier form `repo_id:quant_type`.
 
-Batch `0.15-0.18` added a Hugging Face Hub resolver, direct loading of
-quantized adapters such as QLoRA, Whisper LoRA, and an FP8 dense LoRA kernel.
+### Hidden-state extraction for hybrid attention
 
-`--lora-target-modules` restricts adapters to selected modules
-(`0.19-0.22`). The same batch added H2OVL tower/connector LoRA, adapters for
-Qwen3-ASR, Gemma 4, and DeepSeek V3.2, XPU and expert-parallel support, and
-simultaneous 2D and 3D MoE LoRA adapters.
+**Source: 0.22.0.**
 
-### LoRA migration notes
+The `extract_hidden_states` method now works with hybrid-attention models. [#39949](https://github.com/vllm-project/vllm/pull/39949)
 
-LoRA extra vocabulary was removed in `0.11-0.14`. Long-context LoRA was part
-of the V0 cleanup. Quantized checkpoints and adapters must still match the
-selected kernel, layer type, sharding, and accelerator support; model-level
-LoRA support does not imply every quantized or multimodal path is available.
+### Legacy model implementations
 
-## Loading formats and checkpoint behavior
+**Source: 0.25.0.**
 
-Batch `0.11-0.14` accepts `repo_id:quant_type` when selecting a GGUF model,
-auto-detects Mistral format, and supports multimodal Gemma 3 GGUF loading.
-Batch `0.7-0.10` added Tensorizer loading for V1 and LoRA.
+Several legacy model implementations were removed. The linked changes identify which checkpoints are affected. [#46362](https://github.com/vllm-project/vllm/pull/46362), [#46605](https://github.com/vllm-project/vllm/pull/46605), [#46706](https://github.com/vllm-project/vllm/pull/46706), [#47143](https://github.com/vllm-project/vllm/pull/47143), [#47263](https://github.com/vllm-project/vllm/pull/47263), [#46806](https://github.com/vllm-project/vllm/pull/46806)
 
-Security-sensitive loading became stricter in `0.15-0.18`: NemotronVL and
-KimiK25 honor `trust_remote_code`, and RLHF weight-sync deserialization is
-gated by the insecure-serialization setting. Earlier hardening loads PyTorch
-weights with `weights_only=True`.
+### Model-class overrides
 
-Offline Hugging Face mode resolves non-cloud model and tokenizer repository
-IDs to revision-specific local paths. Cloud-storage URIs remain unchanged.
-`EngineArgs(tokens_only=True)` separately skips tokenizer initialization.
+**Source: 0.25.0.**
 
-## Pooling, embedding, classification, and scoring models
+Use `model_class_overrides` to override model class selection when testing an implementation. [#47148](https://github.com/vllm-project/vllm/pull/47148)
 
-From `0.7-0.10`, one model can advertise multiple tasks and poolers, with
-pooling parameters selected dynamically at runtime. Do not assume one fixed
-task/pooler per integration.
+### Native model implementation changes
 
-Batch `0.11-0.14` expanded support to RADIO and Transformers encoder-only
-models, BERT token classification/NER, multimodal pooling, Qwen3 Omni
-audio-in-video, and Qwen3-VL embedding/reranking. Batch `0.15-0.18` added
-BGE-M3 sparse and ColBERT embeddings, multimodal late-interaction scoring,
-sparse-embedding IO, Cohere Embed v2 compatibility, ColPali retrieval, and
-ERNIE pooling models.
+**Source: 2026-09-vllm-release-notes.**
 
-Batch `0.23-0.26` added RoBERTa/XLM-RoBERTa token classification. In
-`0.27.1`, MRV2 covers encoder-only attention, sequence pooling for embedding
-and classification, encoder token classification and embeddings, and BGE-M3
-pooling; `jina-embeddings-v5-text-nano` arrived with its EuroBERT encoder.
+Check existing checkpoints against the removed architectures and the native implementations migrated to the Transformers modeling backend before upgrading. [Removed architectures](https://github.com/vllm-project/vllm/pull/53608), [backend migrations](https://github.com/vllm-project/vllm/pull/53615)
 
-## Diffusion and attention-free workloads
+### Restricted checkpoint loading
 
-Batch `0.23-0.26` added DiffusionGemma with CPU execution and
-structured-output guardrails for diffusion decoders, then tensor parallelism
-and Hugging Face stability-window semantics. In `0.27.1`, DiffusionGemma also
-accepts `top_k` and `top_p`.
+**Source: 0.11-0.14.**
 
-Attention-free architectures and hybrid SSM/attention models arrived during
-`0.7-0.10`. MRV2 later expanded to Qwen3.5/Mamba hybrids, Mamba-hybrid prefix
-caching, and additional hybrid-model paths.
+Version 0.14 switches affected checkpoint load paths to `torch.load(..., weights_only=True)`, which can reject files that require reconstructing Python objects.
 
-## Model and task compatibility catalog
+### Weight loading compatibility
 
-### Text, multimodal, reward, and speech additions
+**Source: 2026-10-vllm-release-notes.**
 
-Batch `0.7-0.10` added CogAgent, DeepSeek-VL2, InternLM3, Whisper, Qwen2 PRM,
-InternLM2 reward models, Gemma 3, Mistral Small 3.1, Phi-4 multimodal, Grok1,
-QwQ-32B tool calling, and Zamba2. It later added MiMo-7B, MiniMax-VL-01,
-Ovis 2, Falcon-H1, LlamaGuard 4, Llama 4 with EAGLE, EXAONE 4.0, Hunyuan V1,
-JinaVL Reranker, Arcee, Voxtral, additional embedding families,
-attention-free architectures, and hybrid SSM/attention models.
+Fast Start and the sharded-state loader support pipeline parallelism. `reload_weights` supports the `runai_streamer` load format. [#55477](https://github.com/vllm-project/vllm/pull/55477), [#52110](https://github.com/vllm-project/vllm/pull/52110), [#58124](https://github.com/vllm-project/vllm/pull/58124)
 
-Gemma 3 on 0.8 requires Transformers from its main branch and should use
-`bfloat16` or `float32`; `float16` is numerically unstable. Falcon-H1 on 0.9
-also requires a development Transformers installation.
+## LoRA adapters
 
-### V1-era architecture expansion
+### BF16 MoE LoRA
 
-Batch `0.11-0.14` added DeepSeek-V3.2-Exp, Qwen3-VL, OLMo3, Dots OCR, CWM,
-PLaMo-3, OpenCUA-7B, Mistral Large 3, Ministral 3, BAGEL (autoregressive only),
-AudioFlamingo3, latent MoE, Grok-2, LFM2-VL, MiMo-V2-Flash, openPangu MoE,
-IQuestCoder, Nemotron Parse 1.1, GLM-ASR, Isaac vision, Kanana 1.5, and
-K-EXAONE.
+**Source: 0.23-0.26.**
 
-The same batch expanded tasks to RADIO, Transformers encoder-only models,
-BERT token classification/NER, multimodal pooling, Qwen3 Omni audio-in-video,
-and Qwen3-VL embedding/reranking.
+FlashInfer supports LoRA inference for BF16 mixture-of-experts models. [#48632](https://github.com/vllm-project/vllm/pull/48632)
 
-### Realtime, ASR, retrieval, and hybrid expansion
+### LoRA adapter loading
 
-Batch `0.15-0.18` added Kimi-K2.5, Molmo2, Step1, Eagle2.5-8B VLM, GLM-OCR,
-Qwen3-ASR, Intern-S1-Pro, openPangu7B-VL, MusicFlamingo, GLM-5, Qwen3.5,
-Ring 2.5, Ovis 2.6, FunASR, FireRedASR2, Sarvam MoE, OLMo Hybrid,
-HyperCLOVAX-SEED-Think-14B, ColPali retrieval, and ERNIE pooling models.
+**Source: 2026-10-vllm-release-notes.**
 
-Qwen3.5 with an FP8 KV cache on B200 has a known degraded-accuracy issue in
-that batch; select another cache dtype when accuracy is critical.
+LoRA loading applies PEFT `rank_pattern` and `alpha_pattern` and rejects unsupported PEFT features. Migrate LoRA adapters away from Tensorizer, whose LoRA support was removed. [#59801](https://github.com/vllm-project/vllm/pull/59801), [#60225](https://github.com/vllm-project/vllm/pull/60225), [#60024](https://github.com/vllm-project/vllm/pull/60024)
 
-### Gemma 4 and later serving models
+### LoRA adapter sources and formats
 
-Batch `0.19-0.22` added Cohere ASR, ColQwen3.5, Granite 4 Speech and 4.1
-Vision, Qwen3-ForcedAligner, DeepSeek V4, Hunyuan v3 preview, EXAONE-4.5,
-Phi-4 Reasoning Vision, TeleChat3, Jina Reranker v3, Nemotron-v3 VL,
-MiMo-V2.5, Laguna XS.2, Moondream3, Cohere MoE and Eagle, MiniCPM-V 4.6, and
-InternS2 Preview. DeepSeek V4 gained ROCm, pipeline/disaggregated serving, MTP
-speculation, and NVFP4 MoE support.
+**Source: 0.15-0.18.**
 
-Gemma 4 support includes MoE, multimodal, reasoning, and tool use, but requires
-`transformers>=5.5.0`. The recommended ready-to-run path in that batch is the
-`vllm/vllm-openai:gemma4` image.
+Version 0.16 adds a model-hub LoRA resolver, and 0.17 can load quantized adapters such as QLoRA directly. Version 0.18 adds LoRA support for a speech recognition backend.
 
-### Dense, diffusion, and encoder additions
+### LoRA module selection and expert parallelism
 
-Batch `0.23-0.26` added Step-3.7-Flash, Cosmos3 Reasoner, Mellum v2, Cohere
-Mini Code, encoder-free Gemma 4 Unified, MiniMax-M3, DiffusionGemma, HrmText,
-OpenMOSS, LLaVA-OneVision-2, Unlimited OCR, MOSS-Transcribe-Diarize, Hy3,
-Inkling, RoBERTa/XLM-RoBERTa token classification, Cosmos3 Edge Reasoner, and
-TranslateGemma. MiniMax-M3 was explicitly unsupported in 0.23 and arrived in
-0.24.
+**Source: 0.19-0.22.**
 
-### Kimi K3 and current additions
+In 0.19, run `vllm serve "$MODEL" --enable-lora --lora-target-modules "$TARGET_MODULE"` to restrict LoRA to a selected module. Version 0.21 adds initial expert-parallel support for LoRA, and 0.22 allows 2D and 3D MoE adapters to coexist.
 
-In `0.27.1`, Kimi K3 landed in the Python and Rust frontends with native
-kernels, AttnRes, DeepGEMM, compressed-tensors checkpoints, and DSpark
-autoregressive fusion. Its shared expert can be sharded instead of replicated.
+### LoRA with fused MoE
 
-The same batch added Qwen3.5 text-only dense and MoE models,
-K-EXAONE-2.0-750B-A37B, VaultGemma through the Transformers modeling backend,
-and `jina-embeddings-v5-text-nano` with EuroBERT. Inkling checkpoints can use
-llm-compressor NVFP4 or compressed-tensors dynamic FP8. The Transformers
-backend also accepts audio models.
+**Source: 0.11-0.14.**
 
-## Retired models and integration paths
+Version 0.12 supports `--fully-sharded-loras` for fused MoE. Version 0.13 adds MoE LoRA support for AWQ Marlin and GPTQ Marlin checkpoints, and 0.14 makes Marlin the default MXFP4 LoRA backend.
 
-Batch `0.23-0.26` deprecated `JAISLMHeadModel` and first-generation Qwen and
-QwenVL. It removed ERNIE, Xverse, Bamba, the InternLM registry alias,
-Baichuan, Aquila, Tarsier, Tarsier2, Mantis, TeleChat, Persimmon, and Fuyu.
-The same batch removed `P2pNcclConnector`, dropped `gptq_marlin` on ROCm,
-moved legacy `api_server.py` to examples, and deprecated the old online FP8
-MoE class.
+### Local LoRA resolution
 
-Earlier removals include V0-only CPU/XPU/TPU/HPU backends, long-context LoRA,
-Phi3-Small, BlockSparse Attention, and legacy multimodal input fallbacks. Check
-the installed version before retaining a compatibility shim for any of these.
+**Source: 0.7-0.10.**
+
+Version 0.9 adds a local-directory LoRA resolver plugin for installations that resolve adapters from disk.
+
+## Training, weight transfer, and sleep lifecycle
+
+### Aborting requests from the RLHF API
+
+**Source: 0.23-0.26.**
+
+Training controllers using the RLHF development API can call `/abort_requests` to cancel requests. [0.26 API and frontend](https://github.com/vllm-project/vllm/releases/tag/v0.26.0#api--frontend)
+
+### CPU offload coverage
+
+**Source: 2026-09-vllm-release-notes.**
+
+`--cpu-offload-params` can select parameters in vision and audio towers. CPU offloading also works on ROCm 7.13 and later. [#53120](https://github.com/vllm-project/vllm/pull/53120), [#43018](https://github.com/vllm-project/vllm/pull/43018)
+
+### Explicit training weight-update boundaries
+
+**Source: 0.19-0.22.**
+
+Version 0.21 adds `/start_weight_update` and `/finish_weight_update` so training clients can mark the beginning and end of weight synchronization.
+
+### Level 2 sleep with LoRA
+
+**Source: releases-part-001.**
+
+Version 0.28 supports the level 2 sleep, wake, and weight reload sequence with LoRA enabled. [#39935](https://github.com/vllm-project/vllm/pull/39935)
+
+### Rank-local and sparse weight updates
+
+**Source: 2026-09-vllm-release-notes.**
+
+Trainer integrations can send rank-local updates over IPC. Sparse updates expressed in checkpoint coordinates can go through native weight loaders. [#52497](https://github.com/vllm-project/vllm/pull/52497), [#50723](https://github.com/vllm-project/vllm/pull/50723), [#53751](https://github.com/vllm-project/vllm/pull/53751)
+
+### Releasing tagged allocations during training
+
+**Source: releases-part-001.**
+
+Version 0.28 adds `CuMemAllocator.discard()`, which lets training integrations release GPU allocations selectively by tag. [#52514](https://github.com/vllm-project/vllm/pull/52514)
+
+### Rollout weight versions
+
+**Source: 0.27.0.**
+
+RL rollout outputs can carry a weight-version tag so a trainer can associate each rollout with the weights that generated it. [#49040](https://github.com/vllm-project/vllm/pull/49040)
+
+### Router replay with FlashInfer MoE
+
+**Source: releases-part-001.**
+
+Version 0.27 can return router replay output from the FlashInfer monolithic MoE kernel for training integrations that consume routing decisions. [#44214](https://github.com/vllm-project/vllm/pull/44214)
+
+### Selective weight offload flags
+
+**Source: engine-and-openai-server.**
+
+Pass parameter names to `--cpu-offload-params` for UVA offload or `--offload-params` for prefetch offload. Configure prefetch groups with `--offload-group-size` and `--offload-num-in-group`, and set the prefetch step with `--offload-prefetch-step`.
+
+### Selective weight offloading
+
+**Source: 0.15-0.18.**
+
+Version 0.17 supports selecting which weights to offload to CPU and prefetching offloaded weights before use.
+
+### Sharded trainer weight transfers
+
+**Source: 2026-09-vllm-release-notes.**
+
+The `sharded_rdt` weight-transfer backend lets each worker pull its own tensor-parallel or expert-parallel weight shard over NIXL or Ray Direct Transport. [#43375](https://github.com/vllm-project/vllm/pull/43375)
+
+### Sleep settings and responses
+
+**Source: 2026-10-vllm-release-notes.**
+
+Use `--sleep-preserve-parameter-names 'draft.*'` to preserve matching parameters during sleep. Enable `sleep_mode_offload_cudagraph` to opt in to CUDA graph offloading. Level 2 sleep preserves FP8 KV scales. Invalid sleep levels return HTTP 400. [#61046](https://github.com/vllm-project/vllm/pull/61046), [#59160](https://github.com/vllm-project/vllm/pull/59160), [#59523](https://github.com/vllm-project/vllm/pull/59523), [#57163](https://github.com/vllm-project/vllm/pull/57163), [#52864](https://github.com/vllm-project/vllm/pull/52864)
+
+### Sleep-mode backends
+
+**Source: 0.25.0.**
+
+Platform integrations can supply a pluggable sleep-mode backend. Sleep-mode capability flags work independently of the distributed communicator. [#44074](https://github.com/vllm-project/vllm/pull/44074), [#47243](https://github.com/vllm-project/vllm/pull/47243)
+
+### Sparse NCCL weight updates
+
+**Source: 0.23.0.**
+
+NCCL weight synchronization can apply sparse updates in place to the serving model. [#40096](https://github.com/vllm-project/vllm/pull/40096)
+
+### Stateful IPC weight transfers
+
+**Source: releases-part-001.**
+
+Trainer integrations can use stateful sends over IPC in 0.27. [#48981](https://github.com/vllm-project/vllm/pull/48981)
+
+### Stateful trainer weight transfers
+
+**Source: 0.28.0.**
+
+Trainer integrations can use stateful sends with both NCCL and sparse NCCL weight transfer. [#50902](https://github.com/vllm-project/vllm/pull/50902)
+
+### Training weight synchronization and request pause
+
+**Source: 0.15-0.18.**
+
+Version 0.16 adds NCCL weight synchronization, layerwise reloading, and engine pause and resume that preserves requests. Version 0.17 adds IPC weight synchronization and sleep level 0 with enqueue and wait, and 0.18 gates insecure weight-sync deserialization behind an explicit opt-in.
+
+### Weight transfer and rollout metadata
+
+**Source: 2026-10-vllm-release-notes.**
+
+Training integrations can use the `modelexpress` weight-transfer backend, call `POST /weight_checker`, and release weight-transfer communicators while serving inference. Rollout outputs can carry token-level weight-version spans, and `--enable-nccl-comm-suspend` allows the MNNVL workspace to be released. [#58399](https://github.com/vllm-project/vllm/pull/58399), [#51350](https://github.com/vllm-project/vllm/pull/51350), [#61060](https://github.com/vllm-project/vllm/pull/61060), [#59582](https://github.com/vllm-project/vllm/pull/59582), [#61070](https://github.com/vllm-project/vllm/pull/61070), [#59360](https://github.com/vllm-project/vllm/pull/59360)
+
+### Worker control for post-training
+
+**Source: 0.7-0.10.**
+
+In 0.7, post-training controllers gain `LLM.collective_rpc` for worker calls along with `LLM.sleep`, `LLM.wake_up`, and `LLM.reset_prefix_cache`. Version 0.10 adds worker RPCs for reloading weights and updating configuration while the engine is running.
+
+## Multimodal encoders and media processing
+
+### Automatic video loader selection
+
+**Source: 0.23-0.26.**
+
+Version 0.23 automatically selects the registered video loader for a vision-language model. [#44126](https://github.com/vllm-project/vllm/pull/44126)
+
+### DeepStream video decoding
+
+**Source: 0.26.0.**
+
+Video deployments can use DeepStream as a decoding backend. [#42424](https://github.com/vllm-project/vllm/pull/42424)
+
+### Image mode on load
+
+**Source: releases-part-001.**
+
+Version 0.27 preserves the original image mode when loading through `ImageIO`. Preprocessing code that requires RGB should convert the image explicitly. [#49159](https://github.com/vllm-project/vllm/pull/49159)
+
+### Media URL caching
+
+**Source: 0.19-0.22.**
+
+Version 0.20 makes caching content fetched from media URLs available through opt-in `VLLM_MEDIA_CACHE` configuration.
+
+### Multimodal encoder settings
+
+**Source: engine-and-openai-server.**
+
+`--mm-encoder-only` selects encoder-only mode, and `--mm-encoder-tp-mode`, `--mm-encoder-attn-backend`, and `--mm-encoder-attn-dtype` configure the encoder independently. Use `--mm-encoder-fp8-scale-path` to load FP8 scales or `--mm-encoder-fp8-scale-save-path` to save them.
+
+### Multimodal input configuration
+
+**Source: 0.27.0.**
+
+The CLI can select the multimodal hashing algorithm, and PyNvVideoCodec decoder concurrency is configurable. Base64 media data URLs can include RFC 2397 media-type parameters before `;base64`. [#49686](https://github.com/vllm-project/vllm/pull/49686), [#49753](https://github.com/vllm-project/vllm/pull/49753), [#48973](https://github.com/vllm-project/vllm/pull/48973)
+
+### Multimodal inputs on the Python frontend
+
+**Source: 2026-09-vllm-release-notes.**
+
+The Python frontend accepts video embeddings, and preprocessing honors modality-scoped `mm_processor_kwargs`. [#54242](https://github.com/vllm-project/vllm/pull/54242), [#53808](https://github.com/vllm-project/vllm/pull/53808)
+
+### Multimodal media UUIDs
+
+**Source: 0.11-0.14.**
+
+Version 0.11 lets callers associate media with UUIDs and omit the media payload on a later request that has a cached entry for the UUID.
+
+### Multimodal model extensions
+
+**Source: 0.7-0.10.**
+
+For V1 support in 0.7, implement the merged multimodal processor and the model's `get_*_embeddings` hooks. Version 0.8 deprecates the legacy input mapper for out-of-tree multimodal models.
+
+### Multimodal render payload
+
+**Source: 2026-10-vllm-release-notes.**
+
+On render requests, migrate from `return_mm_kwargs` to `mm_payload`. [#61427](https://github.com/vllm-project/vllm/pull/61427), [#60728](https://github.com/vllm-project/vllm/pull/60728)
+
+### Shared-memory tensor arena
+
+**Source: 2026-10-vllm-release-notes.**
+
+`--enable-shm-tensor-arena` now defaults to on. The arena uses shared memory to distribute large multimodal tensors to workers. [#51207](https://github.com/vllm-project/vllm/pull/51207)
+
+### TorchCodec and system FFmpeg
+
+**Source: releases-part-001.**
+
+From 0.25.1, a missing system FFmpeg installation surfaces as a runtime error when TorchCodec is used. Servers that use another decoder can start even when TorchCodec is installed and FFmpeg is missing. [#47888](https://github.com/vllm-project/vllm/pull/47888)
+
+### Video cache keys
+
+**Source: releases-part-001.**
+
+From 0.27, video hashing uses the original source bytes. Re-encoding a clip can change its multimodal cache key even when the visible content stays the same. [#49607](https://github.com/vllm-project/vllm/pull/49607)
+
+### Video decoder migration
+
+**Source: 2026-09-vllm-release-notes.**
+
+The PyAV video decoder backend is removed. Switch affected deployments to OpenCV or TorchCodec. [#54231](https://github.com/vllm-project/vllm/pull/54231)
+
+### Video decoding backends
+
+**Source: 0.25.0.**
+
+TorchCodec is available as a video decoder. Configure GPU video backends at deployment time because requests can no longer select them. [#46609](https://github.com/vllm-project/vllm/pull/46609), [#47259](https://github.com/vllm-project/vllm/pull/47259)
+
+### Video through the Transformers modeling backend
+
+**Source: 2026-10-vllm-release-notes.**
+
+The Transformers modeling backend now accepts video inputs. [#57441](https://github.com/vllm-project/vllm/pull/57441)
+
+## Pooling and embeddings
+
+### Pooling across tasks
+
+**Source: 0.7-0.10.**
+
+Version 0.10 lets a single model serve multiple pooling tasks with multiple poolers and dynamically configurable pooling parameters.

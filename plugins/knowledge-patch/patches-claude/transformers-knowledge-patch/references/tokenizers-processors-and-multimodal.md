@@ -1,207 +1,457 @@
 # Tokenizers, processors, and multimodal inputs
 
-## Tokenizer backend and call migration
+Guidance is grouped by task. Item attributions identify the release context;
+merged entries retain distinct behavior for the versions stated.
 
-### Unified backends and blank construction (5.0.0)
+## Tokenizer migration, encoding, and serialization
 
-Each tokenizer now uses one of `TokenizersBackend`, `SentencePieceBackend`,
-`PythonBackend`, or `MistralCommonBackend`; `AutoTokenizer.from_pretrained()`
-selects it. `PythonBackend` replaces the old `PreTrainedTokenizer` role for
-custom Python tokenizers, while `PreTrainedTokenizerBase` is the minimal
-backend-independent API.
+### Chinese word segmentation dependency
 
-Tokenizers backed by `tokenizers` can be created empty for training or from
-`vocab` and `merges`. Their constructor does not accept `vocab_file`; use
-`from_pretrained` for file-based loading.
+*4.57.0.*
+
+The Chinese word segmentation path that previously depended on `jieba` now uses `rjieba`.
+
+### Custom token type IDs
+
+*5.0.0; release section: `7-deprecated--modified-features`.*
+
+Implement `create_token_type_ids_from_sequences()` directly on a custom tokenizer subclass if it needs to generate token type IDs. The base class implementation was removed.
+
+### Decoding spaces after tokenizer conversion
+
+*5.4.0.*
+
+Conversion for the affected tokenizer sets `clean_up_tokenization_spaces=False`, preserving tokenization spaces during decoding.
+
+### Entity marker tokenization
+
+*2026-10-huggingface-transformers-release-notes.*
+
+In 5.20.0, the affected entity-aware tokenizers normalize markers such as `<ent>` while keeping them intact as special tokens. Decoding uses ordinary vocabulary-token spacing and drops these markers with `skip_special_tokens=True`.
+
+### Fast BPE decoding preserves spacing
+
+*5.7.0.*
+
+Fast byte-pair encoding tokenizers now skip `clean_up_tokenization()` when decoding, preserving the decoded spacing.
+
+### Image-text tokenizer defaults
+
+*5.1.0.*
+
+`Siglip2Tokenizer` applies the text preprocessing defaults used during training.
+
+### Native Tekken tokenization
+
+*5.15.0.*
+
+`AutoTokenizer.from_pretrained()` can now load checkpoints with Tekken-format tokenizers natively.
+
+### SentencePiece Unigram compatibility
+
+*5.3.0.*
+
+The vLLM tokenizer fallback for Transformers 5 now handles SentencePiece Unigram tokenizers with a precompiled character map.
+
+### Special token access
+
+*5.0.0; release section: `7-deprecated--modified-features`.*
+
+Use `special_tokens_map` for named tokens, `extra_special_tokens` for additional tokens (including values passed as `additional_special_tokens`), and `all_special_tokens` for both. Access `AddedToken` objects through `_special_tokens_map` or `_extra_special_tokens` when migrating from `special_tokens_map_extended` or `all_special_tokens_extended`.
+
+### Tokenizer backends
+
+*5.0.0; release section: `backend-architecture-changes-moving-away-from-the-slowfast-tokenizer-separation`, `defining-a-tokenizers-outside-of-the-existing-backends`.*
+
+`AutoTokenizer.from_pretrained()` selects among `TokenizersBackend` (preferred), `SentencePieceBackend`, `PythonBackend`, and `MistralCommonBackend` based on available files and dependencies. Model-specific implementations use `tokenization_<model>.py`, and custom Python tokenizers can subclass `PythonBackend`, the successor to `PreTrainedTokenizer`.
+
+### Tokenizer class name resolution
+
+*5.4.0.*
+
+`AutoTokenizer` strips `Fast` only when it appears at the end of a class name. Class names containing `Fast` elsewhere keep that part of the name during resolution.
+
+### Tokenizer encoding and decoding
+
+*5.0.0; release section: `2-simplified-decoding-api`, `3-unified-encoding-api`.*
+
+`encode_plus()` is deprecated in favor of `tokenizer(...)`, and `decode()` now handles single sequences and encoded batches, as in `tokenizer.decode(tokenizer.encode(["hello", "world"]))`. Migrate `batch_decode()` calls to `decode()` and decode generated sequences individually if they are held in a nested Python list.
+
+### Tokenizer method removals
+
+*5.0.0; release section: `7-deprecated--modified-features`.*
+
+Replace `as_target_tokenizer()`, `_switch_to_input_mode()`, and `_switch_to_target_mode()` with `tokenizer(text_target=targets)`. `sanitize_special_tokens()` and `parse_response()` were removed from the base API, while `prepare_for_model()`, `build_inputs_with_special_tokens()`, and `truncate_sequences()` now belong to `PythonBackend`.
+
+### Tokenizer padding argument removal
+
+*4.52.1.*
+
+Tokenizer calls no longer accept the deprecated `pad_to_max_length` argument.
+
+### Tokenizer serialization
+
+*5.0.0; release section: `5-removed-legacy-configuration-file-saving`.*
+
+New saves put special tokens in `tokenizer_config.json` and added tokens in `tokenizer.json`. `added_tokens_decoder` is saved only when `tokenizer.json` is absent, and loading still accepts older `special_tokens_map.json` and `added_tokens.json` files.
+
+### Trainable tokenizer initialization
+
+*5.0.0; release section: `1-direct-tokenizer-initialization-with-vocab-and-merges`.*
+
+`LlamaTokenizer()` starts with an untrained tokenizer, and the constructor also accepts in-memory `vocab` and `merges`. Load vocabulary files with `from_pretrained()` when migrating code that passed `vocab_file` to the constructor.
 
 ```python
+from transformers import LlamaTokenizer
+
 blank = LlamaTokenizer()
-tokenizer = LlamaTokenizer(vocab=vocab, merges=merges)
+tokenizer = LlamaTokenizer(
+    vocab={"<unk>": 0, "<s>": 1, "</s>": 2, "h": 3, "i": 4, "hi": 5},
+    merges=[("h", "i")],
+)
 ```
 
-### Calls, decoding, and chat-template returns (5.0.0)
+## Tokenizer and processor loading
 
-Call a tokenizer directly instead of using deprecated `encode_plus`. `decode`
-accepts single and batched inputs, so `batch_decode` is not required.
-`apply_chat_template` returns a `BatchEncoding`; select `input_ids` or another
-field instead of treating its result as a tensor or token-ID list.
+### Image processor backend detection
+
+*4.56.0.*
+
+Read the image processor's `is_fast` attribute to check whether it uses the fast implementation.
+
+### Loading legacy image processors
+
+*5.3.0.*
+
+`from_dict()` works with older repository-provided image processor classes that omit `valid_kwargs`.
+
+### Multimodal processor token IDs
+
+*5.10.3.*
+
+The vLLM compatibility patch corrects how `ProcessorMixin` handles `image_token_ids`, `video_token_ids`, and `audio_token_ids`.
+
+### OCR tokenizer class selection
+
+*5.8.0.*
+
+Tokenizer loading now accounts for the incorrect tokenizer class in the affected OCR checkpoint's Hub metadata.
+
+### Processor defaults
+
+*2026-11-huggingface-transformers-release-notes.*
+
+In 5.23.0, processing defaults move to the processor class. Check class attributes when overriding defaults in a custom processor.
+
+### Processor loading options
+
+*5.4.0.*
+
+`AutoProcessor.from_pretrained()` now forwards Hub keyword arguments when loading a processor.
+
+### Tokenizer class selection for reasoning checkpoints
+
+*5.7.0.*
+
+A class-resolution change was reverted so `AutoTokenizer.from_pretrained()` loads the expected tokenizer class for the affected reasoning checkpoints.
+
+### Tokenizer mapping for distilled reasoning checkpoints
+
+*5.8.0.*
+
+The affected distilled checkpoints now resolve to the tokenizer mapping for their underlying text backbone.
+
+### Tokenizer post-processing on checkpoint load
+
+*github-releases.*
+
+Transformers 5.16.0 applies the tokenizer post-processor override when loading the affected checkpoint, correcting invalid text generation. [Tokenizer loading, #47988](https://github.com/huggingface/transformers/pull/47988)
+
+### Tokenizer resolution with `mistral-common`
+
+*5.12.1.*
+
+With `mistral-common` installed, `AutoTokenizer.from_pretrained()` now correctly resolves the tokenizer for checkpoints that use this backend.
+
+### Tokenizer selection for legacy checkpoints
+
+*5.2.0.*
+
+`AutoTokenizer.from_pretrained()` drops directory-name inference for configs without `model_type`. Set the correct `model_type` in the checkpoint's `config.json` if it depended on that fallback.
+
+## Chat templates and multimodal messages
+
+### Audio sampling rate in chat templates
+
+*2026-09-huggingface-transformers-release-notes.*
+
+In 5.18.0, `apply_chat_template()` forwards the supplied `sampling_rate` to the processor call.
+
+### Audio tracks in video chat inputs
+
+*4.51.0.*
+
+Processor chat templates can load the audio track from a video input for models that accept audio.
+
+### Custom chat-template prefilling
+
+*5.9.0.*
+
+`apply_chat_template()` can prefill custom fields such as `reasoning_content` and `thinking`. With a template that renders the field, put the partial response in that field on the final assistant message.
 
 ```python
-chat = tokenizer.apply_chat_template(messages, return_tensors="pt")
-input_ids = chat["input_ids"]
+messages = [
+    {"role": "user", "content": "What is 2 + 2?"},
+    {"role": "assistant", "reasoning_content": "Start by adding"},
+]
 ```
 
-### Target encoding and subclass contracts (5.0.0)
+### Image URL objects in multimodal chat
 
-`sanitize_special_tokens()` and target-mode helpers such as
-`as_target_tokenizer()` were removed. Use `text_target`; treat
-`prepare_seq2seq_batch()` as deprecated and replace `BatchEncoding.words()`
-with `word_ids()`.
+*5.2.0.*
+
+A multimodal processor's `apply_chat_template()` accepts an image content item with a nested URL object.
 
 ```python
-model_inputs = tokenizer(source_texts, text_target=target_texts)
-model_inputs["labels"] = model_inputs.pop("input_ids_target")
+messages = [
+    {
+        "role": "user",
+        "content": [
+            {"type": "image_url", "image_url": {"url": image_url}},
+            {"type": "text", "text": "Describe this image."},
+        ],
+    }
+]
+inputs = processor.apply_chat_template(
+    messages, tokenize=True, return_dict=True, return_tensors="pt"
+)
 ```
 
-Custom tokenizer subclasses must implement
-`create_token_type_ids_from_sequences`, `prepare_for_model`,
-`build_inputs_with_special_tokens`, and `truncate_sequences`, or inherit the
-behavior through `PythonBackend`; the base implementations are gone.
+### In-memory videos in chat templates
 
-### Serialization and special-token layout (5.0.0)
+*4.55.0.*
 
-New saves put named special tokens in `tokenizer_config.json` and added tokens
-in `tokenizer.json`. Older `special_tokens_map.json` and `added_tokens.json` are
-still read but no longer written. `special_tokens_map` contains named
-attributes only; put extra tokens in `extra_special_tokens`.
-`additional_special_tokens` is converted for compatibility, and extended
-special-token accessors were removed.
+Pass in-memory video directly as video content to a processor's `apply_chat_template()`. The input can be supplied without writing the video to a file.
 
-### Type inference and selection (5.2.0, 5.7.0, 5.8.0)
+### Multiple raw chat templates
 
-`AutoTokenizer` no longer infers a type from substrings such as `bert` in a
-directory name when configuration lacks `model_type`; old repositories must
-declare it. A later class-selection change that chose the wrong tokenizer for
-models such as DeepSeek R1 was reverted. Automatic DeepSeek OCR loading now
-selects its intended tokenizer class.
+*4.52.1.*
 
-### Tokenizer cleanup behavior (5.4.0, 5.7.0)
+A checkpoint can save and load multiple chat templates as separate raw template files.
 
-Llama 3 conversion sets `clean_up_tokenization_spaces=False`.
-`PreTrainedTokenizerFast` skips `clean_up_tokenization` for BPE tokenizers.
+### PIL images in chat templates
 
-## Reproducibility and tokenizer-aware training
+*4.57.0.*
 
-### Whole-word masking (4.51.0)
+Processor `apply_chat_template()` handles PIL images when loading message content.
 
-`DataCollatorForWholeWordMask` accepts a seed, making random masking
-reproducible.
+### String content in processor chat templates
 
-### Training-time special tokens (4.56.0)
+*5.7.0.*
 
-`Trainer` aligns special-token settings in the model configuration with the
-tokenizer at training time.
-
-### Model-specific preprocessing defaults (5.1.0)
-
-`Siglip2Tokenizer` enforces the text preprocessing used during training.
-`BeitConfig.segmentation_indices` migrated to `out_indices`, and
-`BeitImageProcessorFast.reduce_label` returns `labels`, not `label`.
-
-## Processor architecture
-
-### Fast processors (4.52.1, 4.55.0)
-
-Most vision and vision-language families can use torch/torchvision functional
-fast image processors on CPU or CUDA. Fast implementations expanded to
-SuperPoint, SegFormer, Janus, DeepSeek-VL, and DeepSeek-VL Hybrid in 4.55.0.
-
-### Separate video processors and templates (4.52.1)
-
-Video processors are separate classes. Saving and loading multiple raw chat
-template files is supported. `Dinov2ForImageClassification` correctly handles
-checkpoints with register tokens.
-
-### Unified image-processor backend (5.4.0)
-
-The split between `BaseImageProcessor` and `BaseImageProcessorFast` was
-replaced by one backend architecture. `image_processing_utils_fast` was
-removed; import from `image_processing_utils` and update custom processors.
-
-### PIL-only and CUDA interpolation behavior (5.5.0, 5.15.1)
-
-PIL-backed processors can run without `torchvision`. On CUDA, requested Lanczos
-interpolation falls back to bicubic, so accelerator output can differ from CPU
-Lanczos preprocessing.
-
-## Chat, embedding, and multimodal input contracts
-
-### Audio and video chat inputs (4.51.0, 4.55.0)
-
-Chat templates can load audio from video input. `apply_chat_template` accepts
-in-memory videos as well as paths and URLs.
-
-### OpenAI-style image entries (5.2.0)
-
-`apply_chat_template` accepts content entries using the `image_url` form.
-
-### Custom field prefilling (5.9.0)
-
-Chat templates can prefill custom fields such as `reasoning_content` and
-`thinking`.
-
-### Standard plural embedding argument (5.2.0)
-
-Model inputs use `inputs_embeds`; rename integrations that pass the singular
-`input_embeds`.
+A processor's `apply_chat_template()` can handle a plain string as a message's `content`.
 
 ```python
-outputs = model(inputs_embeds=embeddings)
+prompt = processor.apply_chat_template(
+    [{"role": "user", "content": "Hello"}], tokenize=False
+)
 ```
 
-### Multimodal position IDs (5.3.0)
+### Tokenized chat-template result
 
-Vision-language models use a shared Qwen2-VL-derived interface for 3D position
-IDs. Update custom processors and manual position-ID code for affected models,
-including Ernie and GLM4V.
+*5.0.0; release section: `4-apply_chat_template-returns-batchencoding`.*
 
-### Token types and nested language embeddings (5.4.0, 5.9.0)
+Tokenizing with `tokenizer.apply_chat_template()` now returns a `BatchEncoding` by default. Read `inputs["input_ids"]` for the IDs or unpack the encoding into `generate()` to pass the attention mask too.
 
-Multimodal inputs may supply `mm_token_type` as non-padded lists. Generic
-`get_input_embeddings` and `set_input_embeddings` now find a multimodal
-model's nested `language_model` component.
+```python
+inputs = tokenizer.apply_chat_template(messages, return_tensors="pt")
+output = model.generate(**inputs)
+```
 
-### SAM3-family text embeddings (5.9.0)
+### Unpadded multimodal token types
 
-`text_embeds` for SAM3, EdgeTAM, and SAM3-Lite-Text means full text embeddings,
-not pooler output. Update callers that pass pooled representations.
+*5.4.0.*
 
-### Private helper removal (5.15.1)
+Multimodal token-type inputs can be supplied as unpadded lists.
 
-Do not call private multimodal processor helpers such as `_is_url` or
-`_build_image_tokens`; they were removed. Use public processor and chat-template
-inputs.
+## Images and feature post-processing
 
-## Image, video, and audio behavior
+### Annotation format rename
 
-### Pipeline post-processing and speech dithering (4.50.0)
+*5.1.0.*
 
-The `image-text-to-text` pipeline accepts post-processing keyword arguments.
-`Speech2TextFeatureExtractor` exposes dithering.
+Use `AnnotationFormat` in code that imported or referenced the removed `AnnotionFormat` spelling.
 
-### Gemma 3n image prompt (4.53.0)
+### BatchFeature tensor stacking
 
-The `image-text-to-text` pipeline can pair an image URL with text containing
-`<image_soft_token>` for Gemma 3n.
+*5.0.0; release section: `core-performance`.*
 
-### Video and batch correctness (4.56.0, 4.57.0)
+`BatchFeature` can stack lists and nested lists of PyTorch tensors when converting features to tensors.
 
-PerceptionLM receives video and correctly preprocesses non-tiled images. Fixes
-also cover Fuyu image inference, Qwen-VL video beam search, LLaVA-OneVision
-batch inference, and tensor devices in Idefics2, Idefics3, and SmolVLM.
-Image-text inference supports batches larger than one, and
-`ProcessorMixin.apply_chat_template` correctly loads PIL images.
+### Center cropping
 
-`WhisperFeatureExtractor` keeps `input_features` and `attention_mask` lengths
-consistent, and fast `center_crop` matches the slow path.
+*4.57.0.*
 
-### Model-specific processor changes (5.1.0)
+Fast image preprocessing now matches the slow implementation's `center_crop` behavior.
 
-Janus resizing rounds dimensions instead of truncating them, so small numeric
-differences are expected. LLaVA-OneVision accepts `image_sizes`, GLM-Image can
-batch more than one image, `Sam3VideoModel` can disable its progress bar, and
-`make_batched_video` handles five-dimensional arrays. `CLIPOutput` includes
-attentions, and Flash Attention utilities accept one-dimensional `position_ids`.
+### Fast image preprocessing coverage
 
-### Gemma 4 fixed-budget preprocessing (5.5.0)
+*4.55.0.*
 
-The processor preserves aspect ratio and targets 70, 140, 280, 560, or 1,120
-soft tokens per image; 280 is the default. Pixels must fit the selected patch
-budget, and processed height and width must both be divisible by 48. Do not
-apply ImageNet mean/std normalization: patch embedding performs final scaling
-to `[-1, 1]` internally.
+Fast image processors now cover a keypoint detector, a semantic segmentation family, and three vision-language variants.
 
-### Result-affecting vision correction (5.6.0)
+### Fast image preprocessing on CPU and CUDA
 
-Qwen2.5-VL no longer applies temporal RoPE scaling to still images. Re-baseline
-affected outputs after upgrading.
+*4.52.1.*
+
+The newly supported fast image processors use torch and torchvision transforms and can preprocess images on either CPU or CUDA.
+
+### Fixed-budget vision preprocessing and video masks
+
+*5.5.0; release section: `gemma4`.*
+
+The vision processor preserves the image’s aspect ratio while resizing both dimensions to multiples of 48 and fitting one of the supported budgets per image (70, 140, 280 by default, 560, or 1,120 soft tokens). Leave ImageNet normalization off because the patch embedding scales pixel values to `[-1, 1]`.
+
+*5.5.0.*
+
+The same vision model now applies its vision mask to video inputs.
+
+### Image decoding
+
+*2026-10-huggingface-transformers-release-notes.*
+
+The image decoding path moves to `torchcodec` in 5.20.0.
+
+### Image resize rounding
+
+*5.1.0.*
+
+`JanusImageProcessor` rounds fractional resize dimensions to the nearest integer. This can change the pixels produced by existing preprocessing calls.
+
+### Image resizing on CUDA
+
+*5.15.1.*
+
+CUDA image resizing falls back to bicubic when Lanczos interpolation is requested.
+
+### Padded box prompts in segmentation
+
+*5.6.0.*
+
+The affected segmentation processor now returns `input_boxes_labels` for batches containing box prompts padded with `None`.
+
+### Pillow-backed image processors
+
+*2026-09-huggingface-transformers-release-notes.*
+
+In 5.18.0, `AutoImageProcessor` can load Pillow-backed processors in an environment with Pillow alone.
+
+*5.5.0.*
+
+PIL-backed image processors can load and run in environments without `torchvision`.
+
+### Private multimodal processor helpers
+
+*5.15.0.*
+
+Several multimodal processors removed private helpers, including `_is_url` and `_build_image_tokens`. Replace direct imports of those helpers in downstream code.
+
+### Removed image patch indices
+
+*5.16.0.*
+
+`FuyuProcessor` drops `image_patch_indices` from its output. Remove reads of that key from downstream preprocessing. [Processor contract, #47924](https://github.com/huggingface/transformers/pull/47924)
+
+### Segmentation label output key
+
+*5.1.0.*
+
+Read `labels` from the fast image processor's `reduce_label` output. The previous key was `label`.
+
+### Semantic segmentation logits
+
+*5.13.0.*
+
+Semantic segmentation post-processing can return logits for downstream scoring.
+
+### Unified image processor backends
+
+*5.4.0.*
+
+Migrate imports from the removed `transformers.image_processing_utils_fast` module to `transformers.image_processing_utils`, which provides the unified image processor utilities. Full-path imports of model-specific fast image processors remain supported.
+
+## Video and audio preprocessing
+
+### Base64 audio input
+
+*5.13.0; release section: `significant-community-contributions`.*
+
+`load_audio()` accepts base64-encoded audio strings.
+
+### Deterministic audio features
+
+*2026-11-huggingface-transformers-release-notes.*
+
+In 5.23.0, set `sample=False` when extracting audio features in the affected speech synthesis and transcription integrations to disable VAE sampling.
+
+### Five-dimensional video batches
+
+*5.1.0.*
+
+`make_batched_video()` accepts five-dimensional arrays containing a batch of videos.
+
+### Frame counts for short videos
+
+*5.16.0.*
+
+If `num_frames` exceeds the number of frames in the video, sampling warns and returns all available frames. [Frame sampling, #48074](https://github.com/huggingface/transformers/pull/48074)
+
+### Optional and multiple audio inputs
+
+*5.15.0.*
+
+The affected speech recognition processor accepts prompts with no audio and prompts with multiple audio clips.
+
+### Per-frame video pixel cap
+
+*5.16.0.*
+
+The affected video processor adds the opt-in `cap_pixels_per_frame` option for limiting pixels per frame. [Video processor option, #48071](https://github.com/huggingface/transformers/pull/48071)
+
+### Separate video processors
+
+*4.52.1.*
+
+Video preprocessing now has a dedicated processor class. Use the video processor when working directly with a checkpoint's video preprocessing component.
+
+### Speech feature masks
+
+*4.57.0.*
+
+When `WhisperFeatureExtractor` returns an attention mask, its length now matches the time dimension of the extracted features.
+
+### Speech-to-text dithering
+
+*4.50.0.*
+
+`Speech2TextFeatureExtractor` exposes a dithering option to add noise before extracting speech features.
+
+### Video input device placement
+
+*5.15.1.*
+
+Video inputs for the affected multimodal checkpoint now move to the model's device during inference.
+
+### Video metadata
+
+*2026-11-huggingface-transformers-release-notes.*
+
+In 5.23.0, supply one metadata entry per video when passing video metadata to a processor. The video processing path covered by this change rejects `return_metadata=False`.
+
+## Multimodal position IDs
+
+### Three-dimensional vision-language position IDs
+
+*5.3.0.*
+
+Affected vision-language models now use a shared convention for 3D `position_ids`. Upgrade their processors alongside the models and update any code that constructs those IDs manually.

@@ -1,237 +1,113 @@
 # Pinia Colada Queries
 
-## Install and configure query defaults
+## Query setup and migration
 
-Install `@pinia/colada` with Pinia. Register Pinia first and Pinia Colada
-second. Global policies live under `queryOptions` and `mutationOptions`, and
-plugin factories execute in array order. Query defaults are a 5-second
-`staleTime` and a 5-minute `gcTime`.
+### Query overload migration
 
-```ts
-app.use(createPinia())
-app.use(PiniaColada, {
-  queryOptions: { staleTime: 5_000, gcTime: 300_000 },
-  mutationOptions: {},
-  plugins: [],
-})
+Pinia Colada 1.0 takes one getter for dynamic options. Replace `useQuery(todoQuery, () => id.value)` with `useQuery(() => todoQuery(id.value))`, and pass a getter for the key to `useQueryState(() => todoQuery(id.value).key)`. To migrate call sites in `src`, run the supplied codemod.
+
+```sh
+pnpm --package=@ast-grep/cli dlx ast-grep scan -r node_modules/@pinia/colada/codemods/rules/migration-0-21-to-1-0.yaml -i src
 ```
 
-## Query state and execution
+### Global query defaults
 
-`useQuery()` requires a cache `key` and a `query` function. Data state and
-request activity are independent:
+Queries are fresh for 5 seconds by default (`staleTime: 5_000`), and inactive entries are eligible for garbage collection after 5 minutes (`gcTime: 300_000`). Install `PiniaColada` after Pinia and put app-wide query settings under `queryOptions`, for example `app.use(PiniaColada, { queryOptions: { staleTime: 30_000 } })`.
 
-| Field | Values | Meaning |
-| --- | --- | --- |
-| `status` | `pending`, `success`, `error` | State of the data |
-| `asyncStatus` | `idle`, `loading` | Whether a request is active |
+## Reactive keys and typed options
 
-`refresh()` deduplicates and honors freshness; `refetch()` forces a request.
-Both normally resolve to the resulting state. Pass `true` to rethrow failures.
+### Reactive query keys
 
-```ts
-const { state, asyncStatus, refresh, refetch } = useQuery({
-  key: ['todos'],
-  query: fetchTodos,
-})
+Use a getter, ref, or computed for the whole `key` and put resolved values inside the serializable array. For example, `key: () => ['todos', { page: page.value }]` tracks `page` and keeps each page in its own cache entry.
 
-await refresh()
-await refetch(true)
-```
+### Partial key filters
 
-### Pause queries with `enabled`
+Cache key filters match array prefixes, including nested array prefixes, and match objects by the supplied fields. For example, `queryCache.invalidateQueries({ key: ['docs', 42, {}] })` matches keys with an object in the third position, such as `['docs', 42, { comments: true }]`. Use `exact: true` for a single key. Object fields with `undefined` are omitted from keys, while `null` is retained.
 
-The reactive `enabled` option pauses execution when required inputs are absent
-and can suppress server-side requests. A long-lived query continues watching
-its key, so disable it when its route inputs are unavailable.
+### Typed query options
+
+`defineQueryOptions()` tags the key with the query result type for `getQueryData()` and `setQueryData()`. For reactive inputs, define a function that returns concrete options, then call it inside the getter passed to `useQuery()`. Spread its result in that getter to override options at the call site.
 
 ```ts
-useQuery({
-  key: () => ['decks', route.params.deckId],
-  query: () => fetchDeck(route.params.deckId),
-  enabled: () => 'deckId' in route.params && !import.meta.env.SSR,
-})
-```
+import { ref } from 'vue'
+import { defineQueryOptions, useQuery, useQueryCache } from '@pinia/colada'
 
-## Design serializable hierarchical keys
-
-Keys are serializable arrays. Put every reactive input used by `query` in a
-reactive key getter. Array order matters, object property order does not, and
-object fields whose value is `undefined` are stripped. Cache filters partially
-match hierarchical keys unless `exact: true` is set.
-
-```ts
-useQuery({
-  key: () => ['products', id.value, { comments: withComments.value }],
-  query: () => getProduct(id.value, withComments.value),
-})
-
-useQueryCache().invalidateQueries({ key: ['products', id.value] })
-```
-
-### Share typed option factories
-
-`defineQueryOptions()` accepts a static object or a parameterized factory and
-tags its key with the query result type. Use `as const` key factories to retain
-one hierarchy across queries and cache operations.
-
-```ts
-const PRODUCT_KEYS = {
-  root: ['products'] as const,
-  byId: (id: string) => [...PRODUCT_KEYS.root, id] as const,
-}
-
-const productById = defineQueryOptions((id: string) => ({
-  key: PRODUCT_KEYS.byId(id),
-  query: () => getProduct(id),
+const todoQuery = defineQueryOptions((id: number) => ({
+  key: ['todos', id],
+  query: async () => ({ id, text: `Todo ${id}` }),
 }))
 
-const cached = useQueryCache().getQueryData(productById('24').key)
+const id = ref(1)
+useQuery(() => ({ ...todoQuery(id.value), enabled: id.value > 0 }))
+const cachedTodo = useQueryCache().getQueryData(todoQuery(id.value).key)
 ```
 
-## Operate on the cache
+## Fetching, cache access, and lifetime
 
-`useQueryCache()` is available in injectable contexts. It provides typed
-`getQueryData()`, `setQueryData()`, `ensure()`, refresh, and invalidation
-operations.
+### Manual fetching and errors
 
-`invalidateQueries()` marks every match stale but refetches active entries by
-default. Pass `'all'` as its second argument to refetch inactive matches too.
-Use `ensure()` before seeding or refreshing when the entry must retain its
-query options and freshness behavior.
+`refresh()` reuses an in-flight request or fresh cached data. `refetch()` forces a new fetch. Both resolve to `{ status, data, error }` by default, including on failure. Pass `true` to either method to reject on failure. A failed refetch sets the error while preserving the previous data.
+
+### Query lifetime in stores
+
+A `useQuery()` called inside a long-lived Pinia store keeps watching its key and can keep refetching after the page unmounts. Gate automatic requests with a reactive option such as `enabled: () => Boolean(route.params.id)`, or read existing data through `useQueryCache()` when the store only needs cache access.
+
+### Prefetching and seeding cache entries
+
+Use `await queryCache.refresh(queryCache.ensure(todoQuery(id.value)))` to prefetch. When seeding from data you already have, call `ensure(options)` before `setQueryData(options.key, data)` so the entry has the query function and options for staleness and refetching.
+
+### Refetching inactive queries
+
+Invalidation marks matching active and inactive entries stale, and by default refetches only active entries. Pass `'all'` as the second argument to fetch inactive matches too, as in `queryCache.invalidateQueries({ key: ['todos'] }, 'all')`.
+
+## Pagination
+
+### Placeholder data for pagination
+
+Use `placeholderData` to keep the previous page visible while a new key loads. The composable reports `state.status === 'success'` for the placeholder and `asyncStatus === 'loading'` during the request. The placeholder stays local to the result, so the SSR payload serializes the underlying cache state.
+
+### Infinite queries
+
+`useInfiniteQuery()` caches the loaded pages together as `data.value.pages` and `data.value.pageParams`. Put filters in the key and pass the cursor through `pageParam`. `getNextPageParam` can return `null` to stop pagination. A refetch reloads the loaded pages, and `maxPages` caps how many are retained.
 
 ```ts
-const cache = useQueryCache()
-const options = productById('24')
+import { useInfiniteQuery } from '@pinia/colada'
 
-await cache.refresh(cache.ensure(options))
-await cache.invalidateQueries({ key: PRODUCT_KEYS.root }, 'all')
-```
-
-## Handle callbacks, metadata, and errors
-
-Queries intentionally have no local `onSuccess`, `onError`, or `onSettled`
-options. Watch query state for component-local effects. For global fetch hooks,
-install `PiniaColadaQueryHooksPlugin`.
-
-Query `meta` is resolved once when an entry is created. Plugins and hooks can
-read it, and it must be serializable for SSR.
-
-```ts
-app.use(PiniaColada, {
-  plugins: [
-    PiniaColadaQueryHooksPlugin({
-      onError(_error, entry) {
-        if (entry.meta?.errorMessage) toast.error(entry.meta.errorMessage)
-      },
-    }),
-  ],
-})
-
-useQuery({
-  key: ['todos'],
-  query: fetchTodos,
-  meta: { errorMessage: 'Failed to load todos' },
+const { data, hasNextPage, loadNextPage } = useInfiniteQuery({
+  key: ['feed'],
+  initialPageParam: 1,
+  query: async ({ pageParam }) => ({ items: [pageParam], next: pageParam < 3 ? pageParam + 1 : null }),
+  getNextPageParam: (lastPage) => lastPage.next,
 })
 ```
 
-A failed refetch preserves previous data alongside the new error. Native
-`fetch()` treats non-2xx responses as resolved values, so the query function
-must explicitly throw to enter the error state.
+## Fetch hooks, metadata, and error types
 
-Errors default to `Error`. Change that default only globally through
-`TypesConfig.defaultError`; the discriminated `state.status` union narrows it.
-The same augmentation can define query metadata.
+### Global query hooks and metadata
+
+Install the built-in `PiniaColadaQueryHooksPlugin` in `PiniaColada`'s `plugins` array for `onSuccess`, `onError`, and `onSettled` effects. These hooks observe fetches. For component-local effects, watch the query's refs. Query hooks receive the resolved `entry.meta`, which is evaluated once per entry even if supplied as a getter or ref. Keep metadata serializable for SSR.
+
+```ts
+import { PiniaColadaQueryHooksPlugin } from '@pinia/colada'
+
+const queryHooks = PiniaColadaQueryHooksPlugin({
+  onError(error, entry) {
+    console.error(entry.meta?.errorMessage ?? 'Query failed', error)
+  },
+})
+```
+
+### Error narrowing and app-wide types
+
+Check `state.value.status` to narrow `data` and `error` together in a query or mutation. Augment `TypesConfig` to type `queryMeta` app-wide or change the default error type from `Error` to `unknown` for explicit narrowing.
 
 ```ts
 import '@pinia/colada'
 
 declare module '@pinia/colada' {
   interface TypesConfig {
-    defaultError: unknown
     queryMeta: { errorMessage?: string }
+    defaultError: unknown
   }
 }
-```
-
-## Pagination
-
-### Regular pages and placeholder data
-
-Put a reactive page value in the key so every page receives an independent
-cache entry. `placeholderData` can keep earlier content visible with a
-successful data status while the next page reports `asyncStatus: 'loading'`.
-Placeholder values neither modify the cache nor serialize during SSR.
-
-### Infinite queries
-
-`useInfiniteQuery()` stores all pages in one entry. Put filters in the key,
-but put the page number or cursor in `pageParam`. The result exposes
-`data.value.pages`, `data.value.pageParams`, `hasNextPage`, and page-loading
-methods. A `null` next-page parameter means completion; `maxPages` can evict
-old pages.
-
-```ts
-const feed = useInfiniteQuery({
-  key: ['feed'],
-  initialPageParam: 1,
-  query: ({ pageParam }) => fetchFeed(pageParam),
-  getNextPageParam: (lastPage) => lastPage.nextPage ?? null,
-  maxPages: 10,
-})
-
-feed.loadNextPage()
-```
-
-## Query plugins
-
-### Retry failed queries
-
-`@pinia/colada-plugin-retry` adds global or per-query retry behavior. `retry`
-accepts `false`, a count, or a `(failureCount, error)` policy. A policy returns
-`false` to stop, `true` to retry immediately, or a delay in milliseconds.
-Retries stop when a query becomes inactive or disabled.
-
-```ts
-app.use(PiniaColada, {
-  plugins: [PiniaColadaRetry({ retry: 3 })],
-})
-
-useQuery({
-  key: ['todos'],
-  query: fetchTodos,
-  retry: (count, error) => count < 2 && shouldRetry(error),
-})
-```
-
-### Refetch on an interval
-
-`@pinia/colada-plugin-auto-refetch` adds `autoRefetch`, whose value may be
-`false`, `true`, a millisecond interval, or a state callback returning a
-boolean or interval. `true` schedules from `staleTime`, so it requires a
-nonzero stale time. Timers are client-only and are not scheduled during SSR.
-
-```ts
-app.use(PiniaColada, {
-  plugins: [PiniaColadaAutoRefetch({ autoRefetch: true })],
-})
-
-useQuery({
-  key: ['todos'],
-  query: fetchTodos,
-  staleTime: 10_000,
-  autoRefetch: true,
-})
-```
-
-### Delay the loading indicator
-
-`@pinia/colada-plugin-delay` postpones transition to
-`asyncStatus: 'loading'`, which avoids flicker for fast background refreshes.
-Configure `delay` globally and override it with a number or `false` per query.
-
-```ts
-app.use(PiniaColada, {
-  plugins: [PiniaColadaDelay({ delay: 200 })],
-})
 ```

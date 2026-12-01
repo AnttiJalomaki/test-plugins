@@ -1,168 +1,187 @@
 # Worker Versioning
 
-## Check the component floor
+## Migration, API stability, and permissions
 
-The current Worker Versioning model requires these minimum SDK versions:
+### Legacy Worker Versioning migration and removal
 
-| SDK | Minimum |
-| --- | --- |
-| Go | 1.35.0 |
-| Python | 1.11 |
-| Java | 1.29 |
-| TypeScript | 1.12 |
-| .NET | 1.7.0 |
-| Ruby | 0.5.0 |
+*Server 1.32; removal planned for 1.33.*
 
-Self-hosted installations also require Temporal CLI 1.4.1, Server 1.29.1, and
-UI 2.38.0 or newer.
+Server 1.32 is the last release with legacy routing support. Before upgrading to 1.33, migrate to the current Worker Deployment APIs and drain or complete all executions that depend on legacy Build IDs, Version Sets, Assignment Rules, Redirect Rules, or deprecated Deployment routing. Build ID Compatibility and Versioning Rules management RPCs are disabled by default in 1.32, and the prerelease Deployment RPCs (`SetCurrentDeployment`, `GetCurrentDeployment`, `DescribeDeployment`, `ListDeployments`, and `GetDeploymentReachability`) already return `Unimplemented`.
 
-## Model deployments and routing
+Migrate Version Sets (V1) and Assignment Rules (V2) to Worker Deployment and Worker Deployment Version APIs. The earlier Server 1.31.0 guidance named `UpdateWorkerBuildIdCompatibility`, `GetWorkerBuildIdCompatibility`, `UpdateWorkerVersioningRules`, `GetWorkerVersioningRules`, and `GetWorkerTaskReachability` for removal in Server 1.32.0. That deadline is superseded by the later guidance above, which moves removal to 1.33.
 
-A Worker Deployment Version is the pair of deployment name and Build ID. It
-can contain Workers polling multiple Task Queues. A Task Queue joins a version
-when a Worker in that version polls it.
+### Worker Versioning requirements
 
-Each deployment has one Current Version and optionally one Ramping Version.
-New Pinned or Auto-Upgrade Workflows start only on one of those two versions.
+The minimum self-hosted versions are Server 1.29.1, CLI 1.4.1, and UI 2.38.0. The SDK minimums are Go 1.35.0, Python 1.11, Java 1.29, TypeScript 1.12, .NET 1.7.0, and Ruby 0.5.0.
 
-- Rolling deployments are incompatible with Worker Versioning.
-- Blue-green deployments provide controlled routing but should use
-  Auto-Upgrade instead of pinning.
-- Rainbow deployments retain more than two versions, allowing pinned
-  executions to drain on their original builds.
+### Worker Deployment APIs reach GA
 
-## Choose Pinned or Auto-Upgrade
+*Server 1.31.0.*
 
-Pinned fits Workflows that finish before their build should be retired.
-Auto-Upgrade plus replay-safe patching fits executions that span builds.
-Long-lived Workflows that Continue-as-New can remain Pinned for each run and
-upgrade at a Continue-as-New boundary.
+The stable APIs are `DescribeWorkerDeployment`, `DeleteWorkerDeployment`, `ListWorkerDeployments`, `SetWorkerDeploymentManager`, `DescribeWorkerDeploymentVersion`, `DeleteWorkerDeploymentVersion`, `SetWorkerDeploymentCurrentVersion`, `SetWorkerDeploymentRampingVersion`, and `UpdateWorkerDeploymentVersionMetadata`.
 
-Versioned Workers must opt in with a deployment name, Build ID, and optional
-default behavior. Without a default, each Workflow Type must declare its own
-behavior.
+### Experimental Worker Deployment APIs
 
-```python
-Worker(
-    client,
-    task_queue="orders",
-    workflows=workflows,
-    activities=activities,
-    deployment_config=WorkerDeploymentConfig(
-        version=WorkerDeploymentVersion("orders", build_id),
-        use_worker_versioning=True,
-        default_versioning_behavior=VersioningBehavior.UNSPECIFIED,
-    ),
-)
+*Server 1.31.0.*
+
+`CreateWorkerDeployment`, `CreateWorkerDeploymentVersion`, `UpdateWorkerDeploymentVersionComputeConfig`, and `ValidateWorkerDeploymentVersionComputeConfig` are experimental in Server 1.31.0.
+
+### Write access for Worker Deployment compute validation
+
+In Server 1.31.5 and 1.32.2, `ValidateWorkerDeploymentVersionComputeConfig` requires Write access to the target Namespace because the call can persist changes. Update callers using read-only credentials before upgrading. [Release note](https://github.com/temporalio/temporal/pull/12843)
+
+### Worker Deployment read quotas
+
+*Server 1.31.0.*
+
+Worker Deployment read APIs are rate-limited, and `ListWorkerDeployments` uses the visibility quota.
+
+## Worker registration and Workflow routing
+
+### Versioned Worker registration
+
+A versioned poll registers its Task Queue with the Worker Deployment Version, identified by deployment name and Build ID. Run versions side by side to keep Workers available for executions still pinned to earlier builds.
+
+```ts
+const worker = await Worker.create({
+  connection: nativeConnection,
+  taskQueue: 'orders',
+  workflowsPath: require.resolve('./workflows'),
+  workerDeploymentOptions: {
+    useWorkerVersioning: true,
+    version: { deploymentName: 'orders', buildId: 'v2' },
+  },
+})
 ```
 
-During migration, defaulting to Auto-Upgrade most closely preserves legacy
-routing until every Workflow Type is annotated. Child Workflows of an
-Auto-Upgrade parent or predecessor default to Auto-Upgrade, not Unspecified.
+### Workflow Type behavior
 
-During a ramp, unavailable or undersized Current or Ramping Workers can block
-their assigned share of Tasks. The other version does not consume that share
-automatically.
+With the Worker default unspecified, declare a Versioning Behavior for each Workflow Type. Child Workflows of an Auto-Upgrade parent default to Auto-Upgrade.
 
-Serverless Worker versions must use qualified, versioned function ARNs in
-production. An unqualified ARN can point a supposedly pinned Workflow at
-changed code.
+```ts
+import { setWorkflowOptions } from '@temporalio/workflow'
 
-Set behavior per Workflow Type when it should not inherit the Worker default:
-
-```python
-@workflow.defn(versioning_behavior=VersioningBehavior.PINNED)
-class OrderWorkflow:
-    ...
+export async function order(): Promise<string> {
+  return 'ready'
+}
+setWorkflowOptions({ versioningBehavior: 'PINNED' }, order)
 ```
 
-## Activate and ramp only polling versions
+### Lambda-backed Deployment Versions
 
-Use deployment routing commands only after Workers for the corresponding
-version are polling. `describe` shows registered versions. Current and Ramping
-assignments control production traffic.
+Set the compute provider for each Deployment Version to a qualified Lambda function ARN that includes a published version number so pinned Workflows stay on the code they started with.
+
+### Eager Workflow starts bypass version routing
+
+An eagerly started Workflow can run on any available local Worker, including one outside the Current and Ramping Deployment Versions. Use a regular start when the Workflow must follow Deployment Version routing.
+
+### One-time and Child Workflow Versioning Overrides
+
+*Server 1.32.*
+
+A one-time override routes to a specified Deployment Version and clears after a Workflow Task completes successfully on that version. A Child Workflow start can explicitly select Pinned, Auto-Upgrade, or one-time routing independently of its parent.
+
+## Testing, ramping, and moving executions
+
+### Pre-rollout tests
+
+Start synthetic executions with a pinned Versioning Override to exercise a Worker Deployment Version before making it Current or Ramping.
+
+```ts
+await client.workflow.start('order', {
+  taskQueue: 'orders',
+  workflowId: 'orders-v2-smoke-test',
+  versioningOverride: { pinnedTo: { deploymentName: 'orders', buildId: 'v2' } },
+})
+```
+
+### Ramping and promotion
+
+Use deployment routing to ramp a newly polling build before promoting it to Current. During a ramp, an unavailable or undersized Current or Ramping Version can block tasks headed for the other version on the same queue.
 
 ```bash
-temporal worker deployment set-current-version \
-  --deployment-name "$DEPLOYMENT" --build-id "$BUILD_ID"
-temporal worker deployment set-ramping-version \
-  --deployment-name "$DEPLOYMENT" --build-id "$BUILD_ID" --percentage=5
+temporal worker deployment describe --name orders
+temporal worker deployment set-ramping-version --deployment-name orders --build-id v2 --percentage=5
+temporal worker deployment set-current-version --deployment-name orders --build-id v2
 ```
 
-Inspect an execution's behavior, assigned version, and override with:
+### Versioning Overrides for running Workflows
+
+Use `update-options` with `--workflow-id` or a Visibility `--query` to move pinned executions to a specific build. Switching the override to `auto_upgrade` resumes work on each execution's Target Version, which must be able to replay its existing history.
 
 ```bash
-temporal workflow describe -w "$WORKFLOW_ID"
+temporal workflow update-options --query "TemporalWorkerDeploymentVersion = 'orders:v1'"   --versioning-override-behavior pinned   --versioning-override-deployment-name orders --versioning-override-build-id v2
+temporal workflow update-options --workflow-id "$WORKFLOW_ID"   --versioning-override-behavior auto_upgrade
 ```
 
-## Move and convert existing executions carefully
+### Reset and move in one operation
 
-Move one pinned execution with `temporal workflow update-options`. Set
-`--versioning-override-behavior pinned` together with
-`--versioning-override-deployment-name` and
-`--versioning-override-build-id`. Add `--query` to select a batch by
-`TemporalWorkerDeploymentVersion`.
+When a rollback requires discarding incompatible history, reset to a compatible event and set a pinned override on the new run atomically.
 
-Moving changes routing; it does not guarantee that the target code can replay
-the existing history. Patch the target code when necessary. For an incompatible
-rollback, use `reset with-workflow-update-options` so reset and move occur
-atomically.
-
-Convert mistakenly long-lived pinned executions by setting
-`--versioning-override-behavior auto_upgrade`, optionally with a Workflow Type
-and deployment-version query. They resume on their Target Version. Patch that
-target when it differs from the build that produced the history.
-
-## Upgrade Pinned runs at Continue-as-New
-
-The experimental SDK-level Continue-as-New upgrade option allows a pinned run
-to detect a changed Target Version and start its next run there without
-patching the completed run.
-
-```python
-if workflow.info().is_target_worker_deployment_version_changed():
-    workflow.continue_as_new(
-        next_input,
-        initial_versioning_behavior=ContinueAsNewVersioningBehavior.AUTO_UPGRADE,
-    )
+```bash
+temporal workflow reset with-workflow-update-options --workflow-id "$WORKFLOW_ID"   --event-id "$RESET_EVENT_ID" --reason "Rollback to v1"   --versioning-override-behavior pinned   --versioning-override-deployment-name orders --versioning-override-build-id v1
 ```
 
-The changed-target flag refreshes only after a Workflow Task completes.
-Sleeping Workflows do not wake because the target changed; Signal them or
-check after a normal Workflow Task. The old definition's emitted inputs must
-remain compatible with the new definition's first Workflow Task.
+### Opting into an upgrade at Continue-as-New
 
-## Drain and retire versions
+Pinned Workflows keep their version across Continue-as-New by default, and the public-preview SDK option lets them start the next run on the Target Version. The target-change flag refreshes after Workflow Tasks, so signal idle runs to wake them and pass arguments that the new Workflow can accept.
 
-Versions progress from Inactive to Active, then Draining while open pinned
-Workflows remain, and finally Drained. An Inactive version that was never
-Current or Ramping does not enter drainage.
+```ts
+import { InitialVersioningBehavior } from '@temporalio/common'
+import { makeContinueAsNewFunc, workflowInfo } from '@temporalio/workflow'
 
-`temporal worker deployment describe-version` exposes periodically refreshed
-drainage status. Stop that version's Workers after drainage completes. Closed
-pinned Workflow Queries can still require compatible Workers, so account for
-that access before shutdown.
-
-## Send tests to an unreleased build
-
-Synthetic tests can bypass normal production routing and start directly on an
-unreleased build by setting a pinned version override:
-
-```python
-versioning_override = PinnedVersioningOverride(
-    WorkerDeploymentVersion("orders", "candidate-build")
-)
+// Run this at a checkpoint inside the pinned processBatch Workflow.
+if (workflowInfo().targetWorkerDeploymentVersionChanged) {
+  return await makeContinueAsNewFunc<typeof processBatch>({
+    initialVersioningBehavior: InitialVersioningBehavior.AUTO_UPGRADE,
+  })(checkpoint)
+}
 ```
 
-## Manage the deployment-version cap
+### Continue-as-New on the ramping version
 
-Worker Deployments persist, but their versions are capped. The hosted service
-currently allows 100 versions per deployment.
+*Server 1.31.0.*
 
-When a new version reaches the cap, the Server deletes the oldest Drained
-version that had no pollers during the previous five minutes. If none
-qualifies, the new Worker's poll fails. Stop polling with an obsolete drained
-version, or increase the self-hosted limit.
+A new Continue-as-New versioning behavior can start the next Workflow run on the Ramping Version.
 
-Polling later with the same deployment name and Build ID recreates a deleted
-version.
+### Worker Deployment backlog labels
+
+Server 1.31.0 adds separate backlog metric labels for deployment name and build ID, so dashboards can group backlog by deployment or by build. [Server 1.31.0 release notes](https://github.com/temporalio/temporal/releases/tag/v1.31.0)
+
+## Drainage, reactivation, and deletion
+
+### Versioning Override reactivation defaults
+
+*Server 1.31.0.*
+
+By default, the transition from Inactive or Drained to Draining is disabled for Workflow starts and moves through a Versioning Override.
+
+*Server 1.32.*
+
+Pinning or moving a Workflow to a Drained or Inactive Deployment Version can now return the version to Draining by default. Set `history.enableVersionReactivationSignals` to `false` to disable this behavior.
+
+### Deployment Version demotion during upgrades
+
+*Server 1.32.*
+
+`matching.enableWorkerDeploymentVersionDemotionSignal` defaults to `false` in 1.32 and is expected to default to `true` in 1.33. Enabling it before older Deployment Version Workflows have Continued-as-New can leave versions stuck in `Draining`.
+
+### Retiring drained versions
+
+A version can remain `Draining` until the next status refresh after its last open pinned Workflow closes. Check for `Drained` before stopping Workers, and keep pollers if closed pinned executions still need to answer Queries.
+
+```bash
+temporal worker deployment describe-version --deployment-name orders --build-id v1
+```
+
+### Deployment version garbage collection
+
+At `matching.maxVersionsInDeployment` (100 in Cloud), a new version evicts the oldest Drained version that has had no pollers for five minutes, and its polls fail if no version qualifies. The deployment itself persists, and polling with a deleted version's original deployment name and Build ID recreates it.
+
+### Deleting an already-missing Deployment Version
+
+*Server 1.32.*
+
+Deleting a Deployment Version that is already missing now succeeds and removes any stale reference from its deployment.
+
+Source batches: `1.31.0`, `2026-09-temporalio-temporal-release-notes`, `2026-11-temporalio-temporal-release-notes`, `server-releases`, `worker-versioning`, `workflow-code-versioning`.

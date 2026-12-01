@@ -1,152 +1,129 @@
 # Language and Core Library
 
-## Iterators and templates
+## Generic methods, literals, and inference
 
-### Function-range protocol and adapters (1.23-guide)
+### Generic methods and interface implementation
 
-Go permits `for range` over `func(func() bool)`, `func(func(V) bool)`, and
-`func(func(K, V) bool)`. The iterator calls `yield` for each element and must
-stop when it returns false; an early loop exit makes the compiler-provided
-`yield` return false. `iter.Seq[V]` and `iter.Seq2[K, V]` name the one- and
-two-value forms; there is no `Seq0`.
-
-`iter.Pull` converts `iter.Seq[V]` to `next func() (V, bool)` and `stop`.
-Always call `stop` when consumption might finish early; `defer stop()` is the
-safest default for lockstep or partial consumption.
-
-Iterator-producing and consuming helpers include:
-
-- `slices.All`, `Values`, `Collect`, `AppendSeq`, `Backward`, `Sorted`,
-  `SortedFunc`, `SortedStableFunc`, and `Chunk`.
-- `maps.All`, `Keys`, `Values`, `Collect`, and `Insert`.
-
-For example, `slices.Sorted(maps.Keys(m))` collects sorted map keys. The module
-or source file must select language version 1.23 or later. Use
-`go get go@1.23`, `go mod edit -go=1.23`, or isolate syntax behind
-`//go:build go1.23`.
-
-### Template control flow and ranges (1.23.0, 1.24.0)
-
-`text/template` accepts `else with`, avoiding nested fallback blocks:
-
-```gotemplate
-{{with .Primary}}
-  {{.}}
-{{else with .Fallback}}
-  {{.}}
-{{else}}
-  unavailable
-{{end}}
-```
-
-Templates can also range over iterator functions and integer values.
-
-## Language syntax and inference
-
-### Initialized pointers and recursive constraints (1.26.0)
-
-`new(expression)` allocates a variable initialized from the expression and
-returns its pointer, which removes temporary variables for optional fields:
+(1.27) Methods can declare type parameters after the method name. For example, `(*rand.Rand).N` in `math/rand/v2` accepts any integer type and returns that same type, so `r.N(int32(10))` returns an `int32`.
 
 ```go
-person := Person{Age: new(yearsSince(born))}
-```
+type Box struct{}
 
-A generic type may refer to itself in its type-parameter list, enabling
-F-bounded constraints:
-
-```go
-type Adder[A Adder[A]] interface {
-	Add(A) A
+func (Box) Wrap[T any](value T) []T {
+    return []T{value}
 }
+
+var values = Box{}.Wrap(42)
 ```
 
-### Generic methods and broader inference (1.27.0)
+(1.27.0) Interface methods cannot declare type parameters. To implement an interface method, declare a non-generic method with the required signature.
 
-A method on a non-parameterized receiver may declare its own type parameters:
+### Field selectors in struct literals
+
+(1.27) A keyed struct literal accepts any valid field selector for the struct type. Use a promoted field name directly or a selector path to initialize a field in a named nested struct.
 
 ```go
-type Store struct{}
+type Habitat struct{ Burrow string }
+type Gopher struct{ Habitat }
+type Enclosure struct{ Home Habitat }
 
-func (Store) Identity[T any](value T) T { return value }
+var gopher = Gopher{Burrow: "Burrow #42"}
+var enclosure = Enclosure{Home.Burrow: "Burrow #42"}
 ```
 
-Parameterized receiver types still cannot add method type parameters, and a
-generic method cannot implement an interface method.
+### Function type inference in assignment contexts
 
-Struct literal keys may use any field selector valid for the struct type, not
-only directly declared top-level fields. Type inference also applies when a
-generic function is assigned or converted to a matching function type:
+(1.27) A destination function type can now infer generic function type arguments in all assignment contexts, including composite literals, conversions, and channel sends.
 
 ```go
 func identity[T any](value T) T { return value }
-var intIdentity func(int) int = identity
-```
 
-## Errors, time, and signals
+type IntFunc func(int) int
 
-### Wrapped errors and stricter parsing (1.23.0)
+var funcs = []IntFunc{identity}
+var fn = IntFunc(identity)
 
-Errors returned by `database/sql/driver.Valuer` are wrapped by `DB.Query`,
-`DB.Exec`, and `DB.QueryRow`; inspect their cause with `errors.Is` or
-`errors.As`.
-
-`time.Parse` and `time.ParseInLocation` reject out-of-range time-zone offsets.
-
-### Immediate nil checks (1.25.0)
-
-Dereferencing a possibly nil result before checking its accompanying error now
-panics at the required dereference point. Check the error immediately after the
-call.
-
-### Type-safe extraction and signal causes (1.26.0)
-
-`errors.AsType[E]` returns a matched error value and a boolean:
-
-```go
-if pathErr, ok := errors.AsType[*os.PathError](err); ok {
-	fmt.Println(pathErr.Path)
+func send(ch chan<- IntFunc) {
+    ch <- identity
 }
 ```
 
-`signal.NotifyContext` records an error identifying the received signal as the
-context cancellation cause; retrieve it with `context.Cause`.
+## AST, tokens, types, and compiler-visible identities
 
-## Reflection, source positions, and text
+### AST traversal and deprecated package APIs
 
-### Source inspection APIs (1.25.0, 1.26.0)
+(1.25.0) Use `ast.PreorderStack` when a traversal visitor needs the enclosing-node stack and control over descent. `parser.ParseDir` and the old package-level AST helpers `ast.FilterPackage`, `ast.PackageExports`, `ast.MergePackageFiles`, and `ast.MergeMode` are deprecated.
 
-`ast.PreorderStack` traverses with the enclosing-node stack;
-`token.FileSet.AddExistingFiles` builds a file set from existing files; and
-`types.Var.Kind` plus `types.LookupSelection` expose variable classification
-and method or field selections. Deprecated source APIs include AST
-package-merging helpers and `parser.ParseDir`.
+### End positions for AST literals
 
-`ast.ParseDirective` parses conventional directive comments such as
-`//go:generate`. `token.File.End` returns a file's end position.
-`ast.BasicLit.ValueEnd` records a literal's exact end; tools that change
-`ValuePos` must update or clear `ValueEnd` to avoid formatting differences.
+(1.26.0) `ast.BasicLit.ValueEnd` records the parsed literal’s precise end. When relocating a parsed literal by changing `ValuePos`, update or clear `ValueEnd` so formatting uses consistent positions.
 
-### Reflection iterators (1.26.0)
+### Reusing token files
 
-`reflect.Type` provides `Fields`, `Methods`, `Ins`, and `Outs` iterators;
-`reflect.Value` provides `Fields` and `Methods`. Value iteration yields both
-the field or method metadata and its corresponding `Value`.
+(1.25.0) Use `(*token.FileSet).AddExistingFiles` to assemble a new file set from existing `*token.File` values.
 
-### Relative line directives (1.27.0)
+### Type inspection
 
-Relative filenames in `//line` and `/*line*/` directives resolve against the
-directory containing the source file with the directive. Generators should
-make paths relative to the generated file, not the process working directory.
+(1.25.0) Use `(*types.Var).Kind` to distinguish package variables, receivers, parameters, results, local variables, and struct fields. Use `types.LookupSelection` to look up a field or method as a `*types.Selection`.
 
-### Regular-expression categories (1.25.0)
+### Type aliases in go/types
 
-`regexp/syntax` accepts `Any`, `ASCII`, `Assigned`, `Cn`, `LC`, and long Unicode
-category aliases. Names are case-insensitive and ignore spaces, underscores,
-and hyphens. `unicode.CategoryAliases` exposes aliases, and `C` includes the
-unassigned-code-point category `Cn`.
+(1.27.0) The `gotypesalias` GODEBUG setting was removed. `go/types` always represents aliases with `*types.Alias` nodes.
 
-### Unicode and UUID APIs (1.27.0)
+### Relative line directive filenames
 
-The `unicode` package and system-wide tables use Unicode 17 rather than
-Unicode 15. The new `uuid` package generates and parses UUIDs.
+(1.27.0) The compiler resolves a relative filename in a `//line` or `/*line*/` directive against the directory containing the source file with that directive.
+
+### Function literal names and code pointers
+
+(1.27.0) Function literals now keep the same generated name when their enclosing function is inlined, so tests that assert symbol names may need updates. Closures with different captured values can share a code pointer in more cases.
+
+## Reflection and core-library values
+
+### Reflection pointers for strings
+
+(1.23.0) `reflect.Value.Pointer` and `reflect.Value.UnsafePointer` now accept values of kind `reflect.String`.
+
+### Reflection iterators
+
+(1.26.0) Use `reflect.Type.Fields`, `Methods`, `Ins`, and `Outs` to iterate over type information. The value iterators yield both reflection metadata and a value, as in `for field, value := range v.Fields() { fmt.Println(field.Name, value) }` for a struct value `v`.
+
+### Standard-library UUIDs
+
+(1.27) Use the new `uuid` package to generate and parse UUIDs.
+
+### Time-zone offset validation
+
+(1.23.0) `time.Parse` and `time.ParseInLocation` now reject out-of-range time-zone offsets.
+
+## Templates and Unicode
+
+### Integer and iterator ranges in templates
+
+(1.24.0) `text/template` can range over integers and iterator functions. For example, `{{range 3}}{{.}}{{end}}` renders `012`.
+
+### Unicode property matching
+
+(1.25.0) In regex property classes `\p{...}` and `\P{...}`, names are case-insensitive and ignore spaces, underscores, and hyphens, so `\p{lowercase-letter}` matches `\p{Ll}`. Accepted names include `Any`, `ASCII`, `Assigned`, `Cn`, and `LC`.
+
+### Unicode categories
+
+(1.25.0) `unicode.CategoryAliases` provides long names such as `Letter`. The new `unicode.Cn` and `unicode.LC` tables match unassigned code points and cased letters respectively, and `unicode.C` now includes `Cn`.
+
+### Unicode 17 tables
+
+(1.27.0) Unicode tables and Unicode-aware operations across the standard library now use Unicode 17 data, up from Unicode 15.
+
+## Arithmetic and experimental SIMD
+
+### Fused arithmetic on AMD64
+
+(1.25.0) With `GOAMD64=v3` or higher, fused multiply-add can change exact floating-point results. Use `float64(a*b) + c` to force the intermediate rounding for `float64` operands.
+
+### Portable and architecture-specific SIMD
+
+(1.27) The new experimental `simd` package provides architecture-independent SIMD operations.
+
+(1.27.0) Build with `GOEXPERIMENT=simd` for both portable `simd` and architecture-specific `simd/archsimd`. The latter revises its amd64 API and adds 128-bit vectors for ARM64 Neon and WebAssembly. Some amd64 processors also support 256- and 512-bit vectors.
+
+(1.26.0) Build with `GOEXPERIMENT=simd` to use `simd/archsimd` on amd64. The experimental package exposes architecture-specific 128-, 256-, and 512-bit vectors such as `archsimd.Int8x16` and `archsimd.Float64x8`.

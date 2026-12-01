@@ -1,130 +1,189 @@
 # Companion crates: `tokio-util` and `tokio-stream`
 
-## `tokio-util`
+For toolchain and dependency floors, see [Compatibility and upgrade floors](compatibility.md#toolchain-and-dependency-floors).
 
-### Toolchain and Tokio floors
+## Framing and codecs
 
-- `tokio-util` 0.7.12 requires Rust 1.70 or newer.
-- `tokio-util` 0.7.17 requires Rust 1.71 or newer.
-- `tokio-util` 0.7.18 requires Tokio 1.44.0 or newer.
+### Choosing a length field by integer type
 
-### Simplex I/O
+Since 0.7.1, `LengthDelimitedCodec::builder().length_field_type::<u16>()` selects a two-byte frame length field. The integer type sets the width of the field used on the wire.
 
-Version 0.7.18 adds `tokio_util::io::simplex`, a one-direction asynchronous I/O
-primitive available directly from `tokio-util`.
+### Encoding borrowed byte slices
 
-### Join collections
+(2026-10-tokio-release-notes) `LengthDelimitedCodec` can encode `&[u8]` directly, so callers can frame borrowed payloads.
 
-- `JoinMap` is stable as of 0.7.16.
-- `tokio_util::task::JoinQueue` is available from 0.7.17 as another task
-  collection primitive.
+```rust
+use bytes::BytesMut;
+use tokio_util::codec::{Encoder, LengthDelimitedCodec};
 
-### Framed construction and capacity
+fn encode_frame(payload: &[u8]) -> std::io::Result<BytesMut> {
+    let mut frame = BytesMut::new();
+    LengthDelimitedCodec::new().encode(payload, &mut frame)?;
+    Ok(frame)
+}
+```
 
-Starting in 0.7.16, the capacity passed to `Framed::with_capacity` applies to
-the read buffer as well. Recheck code that assumed the value only affected
-another buffer.
+### Runtime frame length limits
 
-Version 0.7.17 removes unnecessary trait bounds from all `Framed`
-constructors, allowing a broader set of transport and codec types to be
-constructed directly.
+(2026-10-tokio-release-notes) `LengthDelimitedCodec::set_max_frame_length` now caps the requested limit to what the configured length field can represent. Choose a wider length field when the protocol needs a higher limit.
 
-### Cancellation composition
+### Framed read capacity
 
-- Version 0.7.12 adds `CancellationToken::run_until_cancelled`.
-- Version 0.7.14 adds its owned form.
-- Version 0.7.16 adds `FutureExt` cancellation adapters.
-- From 0.7.16, cancellation wins when the token and wrapped future become ready
-  simultaneously.
+Since 0.7.16, the capacity passed to `Framed::with_capacity` also applies to the read buffer. Large initial capacities can therefore allocate more memory when upgrading from earlier releases.
 
-### Borrowed cancellation guards
+### Framed constructor bounds
 
-Version 0.7.16 adds `DropGuardRef`. It borrows a `CancellationToken` and
-cancels the token when the guard is dropped.
+Version 0.7.17 relaxes the trait bounds on framed constructors, so generic code can construct the adapter before it needs the bounds for reading or writing frames.
 
-### Abort-on-drop task handles
+### Recovering one-sided framing buffers
 
-Version 0.7.12 adds `AbortOnDropHandle`, which aborts its task when the wrapper
-is dropped. Version 0.7.16 adds `detach`, allowing the task to continue
-independently.
+Since 0.7.17, call `into_parts()` on a `FramedRead` or `FramedWrite` to recover the underlying I/O object, codec, and buffered data when taking the adapter apart.
+
+### Framed reads after EOF or an error
+
+Since 0.6.6, `Framed` can resume after EOF when the underlying reader later supplies more data. Since 0.6.9, the stream returns `None` on the next poll after yielding an error.
+
+### Invalid UTF-8 at line EOF
+
+Use 0.7.13 or later to get the corrected UTF-8 error handling when `LinesCodec::decode_eof` encounters invalid bytes in the last buffered line.
+
+### Optional codec tracing
+
+Since 0.7.11, codecs can be built without `tracing`. Enable the `tracing` feature when the application relies on codec trace events.
+
+## I/O helpers, bridges, and sinks
+
+### Completing vectored writes
+
+Since 0.7.19, use `tokio_util::io::write_all_vectored` when every buffer in a vectored write must be sent. A single `write_vectored` call can consume only part of the buffers.
 
 ### Arc-backed exact reads
 
-Version 0.7.14 adds `tokio_util::io::read_exact_arc` for exact reads backed by
-an `Arc`.
+Version 0.7.14 adds `tokio_util::io::read_exact_arc` for reading an exact byte count into reference-counted storage.
 
-### Asynchronous writing through `Either`
+### Retrying interrupted I/O
 
-From 0.7.14, `Either` delegates `AsyncWrite` to its selected branch. It can
-satisfy asynchronous-write bounds without manual enum dispatch.
+(2026-10-tokio-release-notes) `tokio_util::io::read_exact_arc` and `write_all_vectored` now retry operations that return `std::io::ErrorKind::Interrupted`.
 
-### Terminal invalid UTF-8
+### Writing through either branch
 
-Version 0.7.13 fixes `LinesCodec::decode_eof` when invalid UTF-8 appears at the
-end of input. Require at least this version when malformed terminal bytes must
-be handled correctly.
+When both branches support the same sink item type, `tokio_util::either::Either` can be used as a `Sink` since 0.7.11. Since 0.7.14 it also implements `AsyncWrite` when both branches do.
 
-### Emptying a delay queue
+### Sending borrowed values through a sink
 
-From 0.7.12, removing the final `DelayQueue` item wakes a waiting consumer, so
-the consumer can observe the transition to an empty queue without another
-event.
+Since 0.7.11, `PollSender<T>` implements `Sink<T>` without requiring `T: 'static`. A bounded channel can serve as a sink for borrowed values while those borrows are valid.
 
-## `tokio-stream`
+### Buffered and seekable synchronous I/O
 
-### Toolchain and Tokio floors
+`SyncIoBridge` can satisfy synchronous APIs that require `std::io::BufRead` starting in 0.7.5, or `std::io::Seek` starting in 0.7.10, when the underlying async I/O supports the corresponding operation.
 
-- `tokio-stream` 0.1.13 requires Rust 1.56 or newer.
-- `tokio-stream` 0.1.15 requires Rust 1.63 or newer.
-- `tokio-stream` 0.1.16 requires Rust 1.70 or newer.
-- `tokio-stream` 0.1.14 requires Tokio 1.15 or newer so
-  `timeout_repeating` compiles.
+### Recovering a partially read stream chunk
 
-### Aggregate feature flag
+Since 0.7.1, use `let (stream, chunk) = reader.into_inner_with_chunk();` to recover the underlying stream and any unread part of the buffered chunk from a `StreamReader`.
 
-Version 0.1.13 adds `full` for opting into the complete crate feature set.
+### StreamReader EOF
 
-```toml
-tokio-stream = { version = "0.1.13", features = ["full"] }
+(2026-10-tokio-release-notes) Once its underlying stream returns `None`, `StreamReader` stops polling it and returns EOF on subsequent reads.
+
+## Cancellation and task collections
+
+### Running a future with a cancellation token
+
+`CancellationToken::run_until_cancelled` arrived in 0.7.12. Since 0.7.14, `token.run_until_cancelled_owned(work).await` can take ownership of the token, and 0.7.16 changes `run_until_cancelled` to favor the token when polling races with cancellation.
+
+### Cancellation token equality
+
+Since 0.7.19, `CancellationToken` implements `PartialEq` and `Eq`, so callers can compare token handles directly with `==`.
+
+### Joining tasks through a queue
+
+Version 0.7.17 adds `tokio_util::task::JoinQueue` for collecting task results. Since 0.7.19, probing it with `try_join_next()` preserves the waker registered by an existing waiter.
+
+### Joining keyed tasks
+
+`tokio_util::task::JoinMap` is stable as of 0.7.16. Version 0.7.19 adds `try_join_next()` to retrieve a completed keyed task without waiting.
+
+### Pinning a task to a worker thread
+
+Since 0.7.0, `LocalPoolHandle::spawn_pinned` takes a factory that creates a future on the chosen worker. The future can keep values such as an `Rc` across awaits.
+
+```rust
+use std::rc::Rc;
+use tokio_util::task::LocalPoolHandle;
+
+async fn run_local() -> Result<u32, tokio::task::JoinError> {
+    let pool = LocalPoolHandle::new(1);
+    pool.spawn_pinned(|| async {
+        let value = Rc::new(42);
+        tokio::task::yield_now().await;
+        *value
+    })
+    .await
+}
 ```
 
-### Watch streams that begin with changes
+### Running a future in a selected Tokio context
 
-`WatchStream::from_changes` is available from 0.1.12. Use it when a stream
-should wait for later watch-channel changes rather than first yielding the
-currently stored value.
+`TokioContext`, introduced in 0.4.0, enters a selected Tokio runtime while its wrapped future is polled. Use it when polling a future that needs access to a specific runtime's services.
 
-### Repeating stream timeouts
+## Delay queues
 
-Version 0.1.13 adds `StreamExt::timeout_repeating`, allowing timeout behavior
-to be driven by a repeating timer.
+### Polling delay expirations
 
-### Explicit close notifications
+Starting in 0.7.0, `DelayQueue::poll_elapsed` yields entries without a `Result` layer. Match an expired entry as `Poll::Ready(Some(expired))`.
 
-Version 0.1.13 adds `StreamNotifyClose`, which exposes the inner stream's
-closure as a notification before the wrapper itself terminates.
+### Inspecting delay deadlines and peek ordering
 
-### Timed chunks outside a runtime
+Since 0.7.8, use `DelayQueue::peek()` to get the next entry's key without removing it. Since 0.7.11, `queue.deadline(&key)` retrieves the deadline for a key.
 
-Starting in 0.1.11, `StreamExt::chunks_timeout` can be constructed outside a
-Tokio runtime. Pipelines using it can be assembled during synchronous setup.
+(2026-10-tokio-release-notes) Use 0.7.20 or later when relying on `DelayQueue::peek()` for deadline ordering. Earlier versions could return a key for an entry with a later deadline.
 
-### Batched `StreamMap` polling
+### Delay queue wakeups
 
-Version 0.1.16 adds `StreamMap::next_many` and `StreamMap::poll_next_many` for
-collecting multiple ready keyed items in one operation.
+Since 0.7.12, removing the last item in a `DelayQueue` wakes a pending consumer so it can observe the empty queue. Since 0.7.19, resetting an entry to an already expired deadline also wakes the consumer.
+
+(2026-10-tokio-release-notes) `DelayQueue::clear()` now wakes a pending consumer so it can observe that the queue is empty.
+
+## Stream adapters and multiplexing
 
 ### Public stream adapter types
 
-Version 0.1.16 makes stream adapter types public, allowing concrete adapter
-types to appear in signatures and stored state.
+Starting in 0.1.16, stream adapter types are public under `tokio_stream::adapters`. Use a concrete type such as `tokio_stream::adapters::ChunksTimeout<S>` when a signature needs to name the adapter.
 
-### Recovering a timed chunk
+### Batched `StreamMap` reads
 
-Version 0.1.18 adds `ChunksTimeout::into_remainder`, which recovers an
-incomplete buffered chunk when dismantling the adapter.
+Since 0.1.16, `next_many` appends up to `limit` `(key, item)` pairs to a caller-provided vector and returns the number appended. Use `poll_next_many` for the same operation from a custom `poll` implementation.
 
-### Receiver-stream size hints
+```rust
+async fn read_batch() {
+    let mut streams = tokio_stream::StreamMap::new();
+    streams.insert("source", tokio_stream::iter([10, 20]));
+    let mut batch = Vec::new();
+    let count = streams.next_many(&mut batch, 16).await;
+    assert_eq!(count, batch.len());
+}
+```
 
-From 0.1.18, `ReceiverStream` and `UnboundedReceiverStream` provide meaningful
-`Stream::size_hint` bounds instead of the trait default.
+### Explicit stream close notifications
+
+Since 0.1.13, wrap a source in `tokio_stream::StreamNotifyClose::new` to receive one final `None` as a stream item. In a `StreamMap`, match `Some((key, None))` from `next().await` to identify the source that ended.
+
+### Receiver stream size hints
+
+In 0.1.18, `ReceiverStream` and `UnboundedReceiverStream` implement `Stream::size_hint`. Use `tokio_stream::Stream::size_hint(&stream)` to query the item bounds before collecting.
+
+### Recovering a partial timed chunk
+
+Since 0.1.18, use `ChunksTimeout::into_remainder` to recover items buffered for the next chunk when you stop using the adapter.
+
+### Repeating stream timeouts
+
+`StreamExt::timeout_repeating` takes a `tokio::time::Interval` and can yield timeout errors while waiting for the upstream stream to produce items. The method arrived in 0.1.13, and 0.1.14 raises the minimum Tokio dependency to 1.15 so it compiles.
+
+### Constructing timed chunks outside a runtime
+
+Since 0.1.11, you can call `StreamExt::chunks_timeout` before entering a Tokio runtime. Poll the resulting adapter on a runtime with time enabled.
+
+### Throttling pinned streams
+
+Starting in 0.1.12, `Throttle` methods no longer require the underlying stream to implement `Unpin`.

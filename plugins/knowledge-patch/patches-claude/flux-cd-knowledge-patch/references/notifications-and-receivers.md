@@ -1,33 +1,44 @@
 # Notifications, Receivers, and Traces
 
-## Event metadata
+## Notification API migration and transport
 
-Annotations on Flux Kustomization and HelmRelease objects add metadata to
-notification events (since 2.5.0). An image-policy marker can update the
-`event.toolkit.fluxcd.io/image` annotation along with a workload value so the
-provider receives the complete image reference:
+### Notification APIs v1
+
+(2026-10-fluxcd-flux2-release-notes)
+
+Use `notification.toolkit.fluxcd.io/v1` for `Event`, `Alert`, and `Provider`. When migrating from `v1beta3`, move `Alert.spec.summary` to `Alert.spec.eventMetadata.summary` and use `Provider.spec.certSecretRef` and `Provider.spec.proxySecretRef` for TLS and proxy settings previously configured through `Provider.spec.secretRef`. The migration also drops `Provider.spec.interval` and support for static Azure Event Hubs JWTs.
+
+### Notification provider transport
+
+(2.7.0)
+
+Use `Provider.spec.proxySecretRef` to configure a proxy and `Provider.spec.certSecretRef` to configure mutual TLS for notifications.
+
+## Event metadata and commit statuses
+
+### Event metadata from resource annotations
+
+(2.5.0)
+
+Annotations named `event.toolkit.fluxcd.io/<key>` on a Kustomization or HelmRelease supply event metadata for notifications. An image automation marker can keep an annotation in sync with the deployed image.
 
 ```yaml
 metadata:
   annotations:
     event.toolkit.fluxcd.io/image: docker.io/org/my-app:1.0.0 # {"$imagepolicy": "apps:my-app"}
-spec:
-  values:
-    image:
-      tag: 1.0.0 # {"$imagepolicy": "apps:my-app:tag"}
 ```
 
-For change-request comment providers, set
-`event.toolkit.fluxcd.io/change_request`. For commit-status providers, set
-`event.toolkit.fluxcd.io/commit` (since 2.8.0).
+### Git commit statuses from OCI-backed Kustomizations
 
-## Commit statuses
+(2.5.0)
 
-Notification-controller can update Git commit statuses from events emitted by
-Kustomizations backed by OCIRepository sources (since 2.5.0).
+The notification controller can update Git commit statuses from events emitted by Kustomizations that use an OCIRepository as their source.
 
-Use `Provider.spec.commitStatusExpr` to derive a status identifier with CEL
-(since 2.6.0). This is useful for distinguishing clusters in a monorepo fleet:
+### Custom Git commit status identifiers
+
+(2.6.0)
+
+Set `spec.commitStatusExpr` on a notification Provider to compute the Git commit status identifier with CEL. Including a cluster name from event metadata gives each cluster its own status in a shared repository.
 
 ```yaml
 apiVersion: notification.toolkit.fluxcd.io/v1beta3
@@ -40,71 +51,114 @@ spec:
   address: https://github.com/my-gh-org/my-gh-repo
   secretRef:
     name: github-app-auth
-  commitStatusExpr: "(event.involvedObject.kind + '/' + event.involvedObject.name + '/' + event.metadata.clusterName)"
+  commitStatusExpr: "event.involvedObject.kind + '/' + event.involvedObject.name + '/' + event.metadata.clusterName"
 ```
 
-Commit-status reporting accepts events from every Flux API, including
-HelmReleases (since 2.8.0).
+### Commit status reporting from any Flux API
 
-## Pull- and merge-request comments
+(2.8.0)
 
-Since 2.8.0, these Provider types post and update a deduplicated deployment
-status comment directly, without an intermediary CI workflow:
+Annotate a Flux object such as a HelmRelease with `event.toolkit.fluxcd.io/commit` set to the commit SHA so a commit status provider can report its deployment status on that commit.
 
-- `githubpullrequestcomment`
-- `gitlabmergerequestcomment`
-- `giteapullrequestcomment`
+### Kustomization commit status events
 
-Use the `change_request` event annotation for comment providers and the
-`commit` annotation for status providers.
+(2026-10-fluxcd-flux2-release-notes)
 
-## Receiver targeting and authentication
+In Flux 2.9.6, set `--feature-gates=DisableCommitStatusEvent=true` on kustomize-controller to suppress commit status events from Kustomizations.
 
-### CEL resource filtering (since 2.5.0)
+## GitHub authentication and deployment comments
 
-A Receiver can filter its declared resources with a CEL expression, causing a
-webhook to reconcile only matching objects.
+### GitHub App authentication for notifications
 
-### Watched Receiver Secrets (since 2.7.0)
+(2.6.0)
 
-Notification-controller can immediately reconcile a Receiver when its
-referenced `secretRef` changes. Label that Secret with
-`reconcile.fluxcd.io/watch: Enabled`, or set a controller-wide
-`--watch-configs-label-selector`.
+The `github` and `githubdispatch` notification providers can authenticate with a GitHub App to post commit statuses and trigger workflows, respectively.
 
-### OIDC and CLI triggering (since 2.9.0)
+### Pull and merge request comment providers
 
-A generic Receiver can validate an OIDC ID token instead of an HMAC shared
-secret. Invoke it with `flux trigger receiver` rather than constructing the
-webhook request manually.
+(2.8.0)
 
-GCR Receivers require `email` and `audience` in their referenced Secret when
-upgrading to Flux 2.9.
+Set a notification Provider's `spec.type` to `githubpullrequestcomment`, `gitlabmergerequestcomment`, or `giteapullrequestcomment` and annotate the Flux object that emits the event with the PR or MR number. The provider updates its status comment on subsequent deployments.
 
-## Provider authentication and transport
+```yaml
+metadata:
+  annotations:
+    event.toolkit.fluxcd.io/change_request: "42"
+```
 
-Notification-controller supports Azure Workload Identity when publishing to
-Azure Event Hub (since 2.6.0). The `github` and `githubdispatch` Provider types
-can authenticate as a GitHub App in the same release.
+## Event delivery providers
 
-Since 2.7.0, a Provider can load proxy credentials from `spec.proxySecretRef`
-and mutual-TLS material from `spec.certSecretRef`. Zulip is also a supported
-Provider type. Object-level Workload Identity covers Azure DevOps, Azure Event
-Hub, and Google Pub/Sub through `Provider.spec.serviceAccountName`.
+### Zulip notifications
 
-## OpenTelemetry reconciliation traces
+(2.7.0)
 
-A Provider with `type: otel` converts Flux events into related spans (since
-2.7.0). Source objects create root spans; consuming Kustomizations and
-HelmReleases create child spans.
+Notification Providers can send Flux events to Zulip.
+
+### New notification providers
+
+(2026-10-fluxcd-flux2-release-notes)
+
+Notification controller can deliver Flux events through Zoom, incident.io, and Mastodon providers.
+
+## Receiver authentication, filtering, and ingress
+
+### GCR Receiver Secret requirements
+
+(2.9.0)
+
+GCR Receivers now require the `email` and `audience` keys in the referenced Secret.
+
+### OIDC-secured Receivers
+
+(2.9.0)
+
+Generic webhook Receivers can authenticate calls with an OIDC ID token presented by the caller.
+
+### Receiver filtering with CEL
+
+(2.5.0)
+
+A webhook Receiver can use a CEL expression to reconcile only matching objects from its declared resources.
+
+### Per-resource Receiver filters
+
+(2.9.0)
+
+Configure filters on individual Receiver resource entries to control which objects the webhook reconciles.
+
+### Trigger Receivers from the CLI
+
+(2.9.0)
+
+Use `flux trigger receiver` to invoke a Receiver webhook from the CLI or CI.
+
+### Webhook network policy
+
+(2.9.4)
+
+The CLI-generated `allow-webhooks` NetworkPolicy now allows ingress only to the receiver port. Use a separate policy rule for ingress to any other notification-controller port you need to expose.
+
+## OpenTelemetry traces
+
+### OpenTelemetry reconciliation traces
+
+(2.7.0)
+
+Use an `otel` notification Provider with an OTLP HTTP traces endpoint and reference it from an Alert. Events from GitRepository, HelmChart, OCIRepository, and Bucket form root spans, with related Kustomization and HelmRelease events forming child spans.
 
 ```yaml
 apiVersion: notification.toolkit.fluxcd.io/v1beta3
 kind: Provider
 metadata:
-  name: jaeger
+  name: traces
   namespace: flux-system
 spec:
   type: otel
-  address: http://jaeger-collector.jaeger:4318/v1/traces
+  address: http://otel-collector.monitoring:4318/v1/traces
 ```
+
+### Identifying reconciliation spans
+
+(2.7.0-update-2)
+
+The OpenTelemetry service identifier comes from the Flux Alert's name and namespace. Use that identifier to find its spans, and use Flux event metadata to filter by span attributes.

@@ -1,47 +1,50 @@
 # Pickup, freight, and supply chain
 
-## Smart Pickup surfaces
+## Smart Pickup API and widget
 
-The Smart Pickup API can trigger Smart Pickups independently of a merchant's
-platform integration.
+The Smart Pickup API lets an integration trigger pickups directly. The embeddable
+widget lets customers schedule pickups on your site and handles authentication
+and scheduling requests.
 
-The embeddable Smart Pickup Widget owns authentication, scheduling logic, and
-UPS API communication.
-
-The separate Pickup Notification Preferences API manages notification settings
-at account level.
+- [Smart Pickup API](https://developer.ups.com/tag?api=Smart-Pickup-Account-Management)
+- [Widget guide](https://developer.ups.com/api/reference/smartpickup/widget-guide)
 
 ## Lab Logistics Pickup Points
 
-UPS Lab Logistics Pickup Points lets clinics and laboratories schedule daily
-or date-specific Smart Pickups through a centralized API.
+Clinics and laboratories can use the Lab Logistics Pickup Points API to schedule
+daily or date-specific Smart Pickups.
+See the [Pickup Points API](https://developer.ups.com/tag?api=UPSPickupPoints).
 
-## Supply Chain Solutions ingestion
+## Pickup notification preferences
 
-### SCS Inventory
+Use the Pickup Notification Preferences API to manage notification settings at
+the account level.
+See [Pickup Notification Preferences](https://developer.ups.com/tag/Pickup-Notification-Preferences).
 
-SCS Inventory synchronizes WMS orders and updates for order and inventory
-visibility.
+## Pickup creation fields
 
-### SCS Logistics
+`PickupCreationRequest` adds `Notification`, and the API introduces
+`PickupCreationRequest_Notification`. `StateProvince` is now optional.
 
-SCS Logistics ingests operational events in near real time.
+## TradeDirect shipments
 
-### SCS Transportation
+The Shipping API supports the TradeDirect product, which also has a dedicated
+API for direct international shipments from manufacturers to consumers.
+See the [TradeDirect API](https://developer.ups.com/api/reference?loc=en_US&tag=TradeDirect).
 
-SCS Transportation sends TMS shipments and updates to the UPS Supply Chain
-Symphony datastore.
+## World Ease shipment creation
 
-## Forwarding API
+World Ease is contractual and consolidates shipments for one import country or
+a group of EU destinations. Create its master and child shipments with the
+Shipping API before using World Ease Shipment Management. The Shipping API
+supports Canada-origin World Ease package shipments.
 
-The Forwarding API creates and manages air, ocean, and ground
-freight-forwarding shipments.
+- [Shipping business rules](https://developer.ups.com/api/reference/shipping/business-rules)
+- [Shipping FAQ](https://developer.ups.com/api/reference/shipping/faq?loc=en_US)
 
-Shipments can be billed to a shipper, receiver, or third-party account.
+## Worldwide Economy master-carton linkage
 
-## TradeDirect API
-
-TradeDirect provides direct international shipping from manufacturers to end
-consumers.
-
-The Shipping API can create shipments for the product.
+Consolidated Worldwide Economy shipments are linked to their master carton by
+`MasterCartonID`, which lets integrations track the carton and the shipments it
+contains.
+See [Shipping business rules](https://developer.ups.com/api/reference/shipping/business-rules).

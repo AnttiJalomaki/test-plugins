@@ -1,171 +1,310 @@
 # Permissions and Dependency Security
 
-Use this reference for the following topic-specific compatibility details.
+## Network and import permissions
 
-## Automated vulnerability remediation (2.8-guide)
+### Default imports from user.githubusercontent.com (2.4.0-update-2)
 
-`deno audit fix` (also available as `deno audit --fix`) upgrades vulnerable npm packages to the nearest patched versions that still satisfy their declared constraints. Required major-version upgrades are reported separately instead of being applied.
+The default remote import policy allows imports from `user.githubusercontent.com:443`. [Release notes](https://deno.com/blog/v2.4#permission-changes)
 
-```sh
-deno audit fix
-```
+### Import deny rules after DNS resolution (2.9.6)
 
-## Case-insensitive trust-policy exclusions (2.9.1)
+Remote imports check DNS-resolved IP addresses against `--deny-import`. A hostname that passes the hostname check can still resolve to a blocked address. [Release change](https://github.com/denoland/deno/pull/36486)
 
-Package names in `trust-policy-exclude[]` are now matched case-insensitively.
+### Network deny rules after DNS resolution (2.8.1)
 
-## Default minimum dependency age (2.9-guide)
+`fetch()` and `WebSocket` check DNS-resolved IP addresses against `--deny-net`. A hostname that passes the hostname check can still resolve to an address that the policy blocks.
 
-The npm `min-release-age` policy is now enabled by default at 24 hours; explicit configuration still takes precedence. Set another duration in `.npmrc`, or use `0` to opt out.
+### Network deny rules for Node TCP binds (2026-09-denoland-deno-release-notes)
 
-```ini
-min-release-age=0
-```
+When a Node TCP socket binds by hostname, Deno checks the resolved IP against `--deny-net`. [Release change](https://github.com/denoland/deno/pull/36482)
 
-## Dependency security auditing (2.6-guide)
+### Network permission ranges (2.4-guide)
 
-`deno audit` scans the complete npm and JSR dependency graph against GitHub's CVE database. Experimental `deno audit --socket` also queries socket.dev, using `SOCKET_API_KEY` when present so organization policies can participate in the report.
+`--allow-net` accepts subdomain wildcards and CIDR ranges. For example, `deno run --allow-net='*.example.com,192.168.0.128/25' main.ts` grants access to matching subdomains and addresses in that subnet.
 
-## Environment-permission behavior (2.3.0)
+### Network permissions for fetch proxies (2.9.6)
 
-Programs may read `NO_COLOR` without `--allow-env`, so respecting the standard color opt-out does not require broader environment access. An explicit `--allow-env` also takes precedence over an overlapping `--deny-env` restriction.
+`fetch()` enforces network permissions on the proxy transport it opens. Make sure the network permission covers the configured proxy. [Release change](https://github.com/denoland/deno/pull/36217)
 
-## Experimental permission broker (2.6-guide)
+### Network permissions for multicast membership (2026-09-denoland-deno-release-notes)
 
-Setting `DENO_PERMISSION_BROKER_PATH` delegates permission requests to a separate broker process; while it is active, every `--allow-*`, `--deny-*`, and `--ignore-*` flag is ignored and requests go to the broker instead.
+Deno checks network permissions when a socket joins a multicast group. [Release change](https://github.com/denoland/deno/pull/36529)
 
-```sh
-DENO_PERMISSION_BROKER_PATH=/perm_broker.sock deno run untrusted_code.ts
-```
+### Node HTTP proxy destination permissions (2.9.0)
 
-## Ignored audit advisories (2.7-guide)
+Proxied requests made through `node:http` or `node:https` require `--allow-net` permission for the destination host. [Release change](https://github.com/denoland/deno/pull/35241)
 
-`deno audit --ignore` accepts comma-separated CVE IDs, allowing CI to suppress accepted risks or false positives.
+### Permissions for Node Unix socket listeners (2.9.1-update-2)
 
-```sh
-deno audit --ignore=CVE-2024-12345,CVE-2024-67890
-```
+Binding a Unix socket with a `node:net` server now requires network permission. [Release change](https://github.com/denoland/deno/pull/35564)
 
-## Import permissions (2.0.0)
+### Remote import permissions (2.0.0)
 
-The new `--allow-import` flag controls permitted module imports; `cdn.jsdelivr.net` is importable by default. Reading `Deno.mainModule` itself no longer requires a permission grant.
+Use `deno run --allow-import=example.com main.ts` to permit module imports from that host. `cdn.jsdelivr.net` is on the default import allowlist.
 
-```sh
-deno run --allow-import main.ts
-```
+### Remote import restrictions (2.4-guide)
 
-## Lifecycle-script approval (2.6-guide)
+Use `deno run --deny-import=esm.sh main.ts` to block imports from a host, including one on the default allowlist. Inspect import permission at runtime with `await Deno.permissions.query({ name: "import" })`.
 
-`deno approve-scripts` replaces `deno install --allow-scripts` with an interactive package-by-package approval flow. Decisions are persisted in the `allowScripts` field of `deno.json` so later installs have an explicit trust policy.
+### Scoped network permission for Node Unix sockets (2.9.2)
 
-## Lint-plugin permissions (2.6-guide)
+Use `deno run --allow-net=unix main.ts` to grant Unix-domain socket access to an app that uses `node:net`. [Release change](https://github.com/denoland/deno/pull/35835)
 
-Lint plugins can now use `env` and `read` permissions, allowing rules to inspect environment configuration and project files.
+### Unix socket paths in network permission rules (2026-09-denoland-deno-release-notes)
 
-## Linux pressure files and read permission (2.7.0)
+Deno parses socket paths in `unix:` rules as POSIX paths, as in `--allow-net=unix:/var/run/app.sock`. Socket path matching ignores case on case-insensitive filesystems. [POSIX paths](https://github.com/denoland/deno/pull/36785) [Case folding](https://github.com/denoland/deno/pull/36553)
 
-On Linux, `/proc/pressure/*` files are now accessible under `--allow-read`, allowing process-pressure monitoring without a permission workaround.
+### Unix socket permissions (2.9.0)
 
-## Masking denied reads and environment variables (2.6-guide)
+Unix-domain socket operations require `--allow-net`. This includes using a Unix socket as a proxy in `Deno.createHttpClient()`. [Unix socket permissions](https://github.com/denoland/deno/pull/34395) [HTTP client proxy permissions](https://github.com/denoland/deno/pull/35231)
 
-`--ignore-read` makes selected file access fail with `NotFound`, while `--ignore-env` makes selected environment reads return `undefined`, allowing dependencies to handle the resources as absent instead of receiving `NotCapable`. With partial `--allow-env`, `Deno.env.toObject()` now returns only the permitted variables.
+## Filesystem, environment, process, and system permissions
 
-```sh
-deno run --ignore-read=/etc --ignore-env=AWS_SECRET_KEY main.ts
-```
+### Commas in permission paths (2.0.0)
 
-## Minimum dependency age (2.6-guide)
+Double a literal comma in a path supplied to a permission flag. For example, `deno run --allow-read=data/a,,b.csv main.ts` grants read access to `data/a,b.csv`.
 
-`minimumDependencyAge` prevents installation or update to package releases younger than the configured threshold; values may be minutes, an ISO-8601 duration, or an RFC3339 date or timestamp, and `--minimum-dependency-age` provides the CLI equivalent.
+### CommonJS read permissions
 
-```json
-{ "minimumDependencyAge": "P2D" }
-```
+**2.9.6:** Deno checks read permissions while resolving CommonJS `require()` calls. Grant read access for local paths that the resolver needs to inspect. [Release change](https://github.com/denoland/deno/pull/36461)
 
-## Named permission sets (2.5-guide)
+**2.1.0-update-2:** Deno 2.1 can load CommonJS dependencies it discovers through static analysis without `--allow-read`. [Release notes](https://deno.com/blog/v2.1#better-commonjs-support)
 
-`deno.json` can define reusable named sets under `permissions`; select one with `--permission-set=<name>` or `-P=<name>`, and select a set named `default` with bare `-P`. The `test`, `bench`, and `compile` keys may instead contain inline permissions, but Deno refuses to apply configured permissions implicitly: opt in with `-P`, or supply explicit permission flags or `-A`.
+### Configured permission sets (2.5-guide)
+
+Select a named set from `deno.json` with `deno run -P=data main.ts` or `deno run --permission-set=data main.ts`, or use bare `-P` to select `default`. You can also put `permissions` under `test`, `bench`, or `compile` and use `-P` for that subcommand's configured permissions. With `test.permissions` configured, `deno test` needs `-P` or explicit permission flags such as `--allow-read`.
 
 ```json
 {
   "permissions": {
-    "process-data": {
-      "read": ["./data"],
-      "write": ["./data"]
-    }
-  },
-  "tasks": { "dev": "deno run -P=process-data main.ts" }
+    "data": {"read": ["./data"], "write": {"allow": ["./data"]}},
+    "default": {"read": ["./deno.json"]}
+  }
 }
 ```
 
-## Narrow allow rules over broad denies (2.6.0)
+### Current working directory (2.2-guide)
 
-A more-specific `--allow-*` rule now overrides a broader `--deny-*` rule, allowing a narrowly scoped exception without relaxing the surrounding denial.
+`Deno.cwd()` returns the current working directory without a read permission prompt or an `--allow-read` grant.
 
-```sh
-deno run --deny-read --allow-read=./data main.ts
-```
+### Environment file permissions (2.8.1)
 
-## Network and import permission controls (2.4-guide)
+`process.loadEnvFile()` now requires environment permission. Grant it with `--allow-env` when the program loads a dotenv file through this API.
 
-`--allow-net` accepts subdomain wildcards and CIDR ranges, while `--deny-import` can block remote import hosts that Deno otherwise permits by default. Runtime permission queries now accept `{ name: "import" }`, and `Deno.execPath()` no longer requires read permission.
+### Environment permission wildcards (2.1-guide)
 
-```sh
-deno run --allow-net='*.foo.localhost' subdomains.ts
-deno run --allow-net=192.168.0.128/25 cidr.ts
-deno run --deny-import=cdn.jsdelivr.net main.ts
-```
+`deno run --allow-env="APP_*" main.ts` grants read and write access to variables beginning with `APP_`. The wildcard goes at the end of the pattern.
 
-## No-downgrade npm trust policy (2.9-guide)
+### Executable path permissions (2.4-guide)
 
-Setting `trust-policy=no-downgrade` makes resolution fail when a newly published version has weaker publishing evidence than the strongest earlier version of that package, ranking staged 2FA publishing above trusted publishing with provenance and provenance alone. The policy is off by default; `trust-policy-ignore-after` exempts older releases by age and `trust-policy-exclude[]` exempts named packages.
+`Deno.execPath()` now works with default permissions. A script that uses it to spawn the current Deno executable can run with just `--allow-run=deno`.
 
-```ini
-trust-policy=no-downgrade
-```
+### Experimental permission broker (2.6-guide)
 
-## OpenTelemetry output and permission logs (2.8-guide)
+Set `DENO_PERMISSION_BROKER_PATH=/path/to/broker.sock` when launching Deno to send permission requests to a separate process. While the broker is active, Deno ignores all `--allow-*`, `--deny-*`, and `--ignore-*` flags.
 
-The built-in integration can print human-readable telemetry to stderr with the `console` protocol or export OTLP over gRPC. Setting `DENO_AUDIT_PERMISSIONS=otel` sends permission checks as span-correlated OTel log records.
+### Explicit permission requests with `--no-prompt` (2.0.0)
 
-```sh
-OTEL_DENO=true OTEL_EXPORTER_OTLP_PROTOCOL=console DENO_AUDIT_PERMISSIONS=otel deno run -A main.ts
-OTEL_DENO=true OTEL_EXPORTER_OTLP_PROTOCOL=grpc OTEL_EXPORTER_OTLP_ENDPOINT=https://otel.example.com:4317 deno run -A main.ts
-```
+`--no-prompt` also disables interactive prompts from `Deno.permissions.request()`.
 
-## Permission audit logging (2.5-guide)
+### FFI permission for canvas window handles (2.9.4)
 
-`DENO_AUDIT_PERMISSIONS=<path>` writes permission checks as JSONL records containing a timestamp, permission, and value. Combining it with `DENO_TRACE_PERMISSIONS=1` adds the requesting stack trace.
+Canvas operations that use native window handles require FFI permission (`--allow-ffi`). [Release change](https://github.com/denoland/deno/pull/36080)
 
-```sh
-DENO_AUDIT_PERMISSIONS=permissions.jsonl DENO_TRACE_PERMISSIONS=1 deno run -A main.ts
-```
+### File permissions for programmatic bundling (2.9.5)
 
-## Permission errors and subprocess environments (2.0.0)
+`Deno.bundle()` honors the calling runtime's file permissions. Grant access to the files the bundler needs. [Release change](https://github.com/denoland/deno/pull/36107)
 
-Permission failures now use the `NotCapable` error kind. Launching a subprocess with any `LD_`- or `DYLD_`-prefixed environment variable requires unrestricted `--allow-run`, not a command allowlist.
+### Lint plugin permissions (2.6-guide)
 
-## Permission tracing and scoped environment access (2.1-guide)
+Lint plugins have access to `env` and `read` permissions, so rules can read environment variables and files.
 
-Setting `DENO_TRACE_PERMISSIONS` adds call stacks to interactive permission prompts, but its stack collection is expensive and intended for diagnosis. Environment permission values may end in `*`, allowing a whole variable-name prefix, and `--env-file` may be supplied more than once.
+### More specific permission allows (2.6.0)
+
+An `--allow-*` entry overrides a matching `--deny-*` entry when the allow entry is more specific. For example, this command permits reads of `./data/public.json` while denying other reads under `./data`.
 
 ```sh
-DENO_TRACE_PERMISSIONS=1 deno run main.ts
-deno run --allow-env="AWS_*" --env-file=.env --env-file=.env.local main.ts
+deno run --deny-read=./data --allow-read=./data/public.json main.ts
 ```
 
-## Permission-free current directory (2.2-guide)
+### Multiple ignored read paths (2.9.2)
 
-`Deno.cwd()` no longer prompts for or requires `--allow-read`; revealing the current working-directory path is now unconditionally allowed.
+Pass a comma-separated path list to `--ignore-read`, as in `deno run --ignore-read=./optional-a,./optional-b main.ts`. [Release change](https://github.com/denoland/deno/pull/35661)
 
-## Self-signalling permission (2.9-guide)
+### Node environment property checks (2.6.0-update-2)
 
-`process.kill(process.pid, signal)` no longer requires `--allow-run`; signalling any other process still does.
+Checking a symbol key in `process.env` does not trigger an environment permission prompt. Enumeration includes permitted variables with empty-string values. [Symbol checks](https://github.com/denoland/deno/pull/30965) [Enumeration](https://github.com/denoland/deno/pull/30708)
 
-## Unix-socket network permissions (2.9.0)
+### Node inspector permission (2.1.0)
 
-Unix-domain socket operations, including Unix proxies used by `Deno.createHttpClient()`, now require network permission.
+Run `deno run --allow-sys=inspector main.ts` to grant the system permission used by Node inspector operations.
+
+### Permission checks that report missing data (2.6-guide)
+
+`deno run --ignore-read=./optional --ignore-env=OPTIONAL_CONFIG main.ts` makes matching file reads throw `Deno.errors.NotFound` and matching `Deno.env.get()` calls return `undefined`. With a restricted `--allow-env` list, `Deno.env.toObject()` returns only the allowed variables.
+
+### Permission errors in `process.env` (2.3.0)
+
+Accessing a variable through `process.env` without the required environment permission throws `Deno.errors.NotCapable`.
+
+### Permission flags on installation (2.0.0)
+
+`deno install` accepts runtime permission flags only for a global install. For example, `deno install -g --allow-net -n my-tool ./tool.ts` gives the installed command network access.
+
+### Permission forwarding to Deno subprocesses (2.9.0-update-2)
+
+Permission forwarding in `node:child_process` now also applies when the spawned Deno command includes a subcommand. [Release change](https://github.com/denoland/deno/pull/35443)
+
+### Permissions for documentation tests (2.8.3)
+
+`deno test --doc` forwards permission flags from the source file's shebang to its documentation tests.
+
+### Permissions for Linux process memory limits (2.9.5)
+
+Deno checks permissions before `process.constrainedMemory()` reads Linux cgroup files. [Release change](https://github.com/denoland/deno/pull/36218)
+
+### Read access to Linux pressure metrics (2.7.0)
+
+On Linux, `--allow-read` now permits reads of pressure-stall metrics under `/proc/pressure/`. For example, run `deno run --allow-read=/proc/pressure/cpu main.ts` to let a script read CPU pressure.
+
+### Read permission for dynamic imports in compiled executables (2026-10-deno-release-notes)
+
+Compiled executables now check read permissions when dynamically importing local files from disk. Grant the paths the executable needs with `deno compile --allow-read`. [Release change](https://github.com/denoland/deno/pull/36925)
+
+### Reading `NO_COLOR` (2.3.0)
+
+`Deno.env.get("NO_COLOR")` can read that variable without an `--allow-env` grant.
+
+### Scoped system permissions (2026-09-denoland-deno-release-notes)
+
+The CLI accepts the full set of valid system permission descriptors in scoped permission flags such as `--allow-sys`. [Release change](https://github.com/denoland/deno/pull/36753)
+
+### Signaling the current process (2.9-guide)
+
+`process.kill()` can signal its own PID without `--allow-run`. Signaling another process still requires the permission.
+
+### SQLite attachment limits under scoped permissions (2.9.1-update-2)
+
+With scoped permissions, `node:sqlite` caps the number of databases a connection can attach. [Release change](https://github.com/denoland/deno/pull/35232)
+
+### SQLite database paths (2026-09-denoland-deno-release-notes)
+
+Deno rejects symbolic links as SQLite database paths. Open the database using its actual path. [Release change](https://github.com/denoland/deno/pull/36357)
+
+### Subprocess environment restrictions (2.0.0)
+
+Passing environment variables prefixed with `LD_` or `DYLD_` to a subprocess requires unrestricted `--allow-run`. A command-specific run allowlist is insufficient.
+
+### Supplementary groups after a subprocess identity change (2026-09-denoland-deno-release-notes)
+
+Deno clears inherited supplementary groups before changing a subprocess's user or group identity. [Release change](https://github.com/denoland/deno/pull/36433)
+
+### System permission for DNS server lists (2.9.5)
+
+`getServers()` from `node:dns` requires system permission. For example, run a script that queries the DNS server list with `deno run --allow-sys main.ts`. [Release change](https://github.com/denoland/deno/pull/35941)
+
+### System permission for umask (2.9.4)
+
+Reading or changing the process file creation mask through `Deno.umask()` requires system permission (`--allow-sys`). [Release change](https://github.com/denoland/deno/pull/36222)
+
+### Windows verbatim paths in permissions (2.9.0-update-2)
+
+Permission checks treat a Windows verbatim path such as `\\?\C:\data` as equivalent to `C:\data`. [Release change](https://github.com/denoland/deno/pull/35096)
+
+### Write permission for file creation on open (2.9.6)
+
+Opening a file with creation enabled requires write permission. Grant `--allow-write` for the path when using an open operation that can create it. [Release change](https://github.com/denoland/deno/pull/36497)
+
+## Permission tracing and audit logs
+
+### Permission audit logs (2.5-guide)
+
+Set `DENO_AUDIT_PERMISSIONS=./permission.log` when launching Deno to log permission checks as JSONL with `v`, `datetime`, `permission`, and `value` fields. Also set `DENO_TRACE_PERMISSIONS=1` to include stack traces.
+
+### Permission audits as OpenTelemetry logs (2.8-guide)
+
+Set `OTEL_DENO=true DENO_AUDIT_PERMISSIONS=otel` to export permission checks as OpenTelemetry log events correlated with the active span.
+
+### Permission-prompt stack traces (2.1-guide)
+
+Run `DENO_TRACE_PERMISSIONS=1 deno run main.ts` to show the call stack in interactive permission prompts.
+
+## Dependency audits, age limits, and script approvals
+
+### Audit advisory exclusions (2.7-guide)
+
+`deno audit --ignore=CVE-2024-12345,CVE-2024-67890` filters out the listed CVE IDs from the audit.
+
+### Auditing npm registries under a path prefix (2.7.0)
+
+`deno audit` supports npm registries whose base URL includes a path prefix.
+
+### Automatic dependency audit fixes (2.8-guide)
+
+Run `deno audit fix` or `deno audit --fix` to upgrade affected npm dependencies to the nearest patched versions within their declared constraints. Review the separately reported packages that need an upgrade outside those constraints.
+
+### Case-insensitive npm trust exclusions (2.9.1-update-2)
+
+Deno matches package names in `trust-policy-exclude` without regard to case. [Release change](https://github.com/denoland/deno/pull/35520)
+
+### Dependency audits (2.6-guide)
+
+`deno audit` checks npm and JSR packages throughout the dependency graph for known vulnerabilities. Add the experimental `--socket` flag for supply-chain risk reports and set `SOCKET_API_KEY` to apply your organization's policies to those reports.
+
+### Lifecycle script approvals (2.6-guide)
+
+If `deno install` warns about unapproved npm lifecycle scripts, run `deno approve-scripts` to select the packages that may run them. Deno saves the selection as `allowScripts` in `deno.json`.
+
+### Lifecycle script exclusion selectors (2026-09-denoland-deno-release-notes)
+
+Deno validates package selectors supplied to `--ignore-scripts` and rejects invalid selectors. [Release change](https://github.com/denoland/deno/pull/36742)
+
+### Lifecycle scripts in compiled global installs (2.7.0)
+
+`deno install -g --compile` accepts `--allow-scripts` to let specified npm packages run their lifecycle scripts during installation.
 
 ```sh
-deno run --allow-net app.ts
+deno install -g --compile --allow-scripts=npm:esbuild npm:esbuild
+```
+
+### Minimum dependency age configuration and resolution
+
+**2.9.4:** `deno add` and `deno remove` honor `--minimum-dependency-age` when resolving dependencies. For example, `deno add --minimum-dependency-age=120 npm:chalk` applies the age limit while adding Chalk. [Release change](https://github.com/denoland/deno/pull/36099)
+
+**2.9.4:** `deno x` honors both `--minimum-dependency-age` and `minimumDependencyAge` in `deno.json` when resolving a package to run. For example, run `deno x --minimum-dependency-age=120 npm:prettier --version`. [Release change](https://github.com/denoland/deno/pull/36025)
+
+**2.9.3:** `--min-dep-age` is an alias for `--minimum-dependency-age`, so `deno install --min-dep-age=120` requires newly resolved versions to be at least 120 minutes old. Deno now rejects out-of-range values for `minimumDependencyAge`. [CLI alias](https://github.com/denoland/deno/pull/35914) [Configuration validation](https://github.com/denoland/deno/pull/36051)
+
+**2.9.2:** Use a wildcard in `minimumDependencyAge.exclude` in `deno.json` to exempt matching package names. For example, `{"minimumDependencyAge":{"exclude":["@example/*"]}}` exempts packages in the `@example` scope. [Release change](https://github.com/denoland/deno/pull/35746)
+
+**2.9.1-update-2:** Fallback to an age-eligible release also applies to dist-tags other than `latest` when the tagged version is too recent. [Release change](https://github.com/denoland/deno/pull/35561)
+
+**2.9-guide:** New npm resolutions default to a 24-hour minimum release age unless explicitly configured. Set `min-release-age=0` in `.npmrc` to opt out.
+
+**2.8.2:** The `minimumDependencyAge` configuration accepts an object that omits `age`. If the npm version tagged `latest` is too recent for the configured minimum age, resolution can fall back to an older eligible version.
+
+**2.6-guide:** Set `"minimumDependencyAge": "120"` in `deno.json` or run `deno install --minimum-dependency-age=120` to limit resolution to versions at least two hours old. Values can be minutes, an ISO 8601 duration like `P2D`, or an absolute cutoff such as `2025-09-16` or `2025-09-16T12:00:00+00:00`.
+
+### npm publishing trust policy (2.9-guide)
+
+Set `trust-policy=no-downgrade` in `.npmrc` to reject a version with weaker evidence than the strongest evidence from earlier versions of that package, ranked from staged publishing to trusted publishing with provenance to provenance alone. Use `trust-policy-ignore-after` in minutes to skip checks for older releases or `trust-policy-exclude[]=<package>` to exempt a package.
+
+### npm tarball locations in lockfiles (2026-09-denoland-deno-release-notes)
+
+Installation validates the origin and registry path of npm tarball URLs recorded in the lockfile. [Registry path validation](https://github.com/denoland/deno/pull/36473) [Origin validation](https://github.com/denoland/deno/pull/36430)
+
+### Skip scripts when running an npm binary (2.8.3)
+
+Run `deno x --ignore-scripts npm:prettier --version` to run a package binary without running its install lifecycle scripts.
+
+### TLS trust for dependency audits (2026-09-denoland-deno-release-notes)
+
+`deno audit` honors the configured certificate authority stores. For example, run `DENO_TLS_CA_STORE=system deno audit` to use the system trust store for the audit. [Release change](https://github.com/denoland/deno/pull/36728)
+
+### Version-scoped npm build script approval (2.5.0-update-2)
+
+When `deno install` skips an npm dependency’s build scripts, you can rerun the install with `--allow-scripts` scoped to the exact package version shown in the warning. [Release notes](https://deno.com/blog/v2.5#dependency-management)
+
+```sh
+deno install --allow-scripts=npm:sharp@0.34.3
 ```

@@ -1,151 +1,158 @@
 # Rules and expressions
 
-Use this reference when authoring matches, assignments, payload expressions, or
-ruleset generators.
+## Protocol dependencies and raw payload
 
-## Protocol dependencies and payload access (1.1.2, 1.1.6-guide)
+### Named sets can establish protocol dependencies (1.1.2)
 
-A named set typed as `meta l4proto` carries its protocol dependency into the
-rule. A membership test can therefore establish the context required by a later
-statement:
+A named set matched against `meta l4proto` can satisfy the transport protocol dependency of a statement such as `tproxy`.
 
 ```nft
-set protos {
-    typeof meta l4proto
-    elements = { tcp, udp }
+table inet test {
+    set protos {
+        typeof meta l4proto
+        elements = { tcp, udp }
+    }
+    chain prerouting {
+        type filter hook prerouting priority mangle; policy accept;
+        meta l4proto @protos tproxy to :1088
+    }
 }
-meta l4proto @protos tproxy to :1088
 ```
 
-Listings preserve required `meta nfproto` expressions and keep
-`meta l4proto` ahead of raw transport-header expressions such as `@th,0,16`.
-Do not remove these apparent redundancies from generated rules.
+### Raw payload after the transport header (1.1.6-guide)
 
-Raw payload selectors do not create or validate dependencies. `@ih,offset,length`
-addresses bits after the layer-4 header, while raw transport selectors such as
-`th dport` can reinterpret unrelated protocols. Exclude unsuitable protocols
-first:
+`@ih,offset,length` reads bits after the transport header. Supply an explicit transport protocol guard for raw payload matches and for the `th dport` shorthand.
 
 ```nft
-meta l4proto { tcp, udp } @th,16,16 { 53, 80 }
+meta l4proto udp @ih,0,8 0x80 counter
+meta l4proto { tcp, udp } th dport { 53, 80 } counter
 ```
 
-## Binary and bitfield expressions (1.1.2, 1.1.5, 1.0.6.1)
+## Bitwise assignments and comparisons
 
-Assignment right-hand sides can combine binary operations and variable
-operands. This requires Linux 6.13 or newer:
+### Compound bitwise assignments (1.1.2)
+
+Assignments can combine values from multiple packet expressions in bitwise operations. This requires Linux 6.13 or newer.
 
 ```nft
 ct mark set ct mark & 0xffff0000 | meta mark & 0xffff
 meta mark set meta mark & 0xffff0000 | meta cpu << 8 | iif
 ```
 
-Bitfield payload statements can also apply binary updates:
+### Bitwise updates to header bitfields (1.1.2)
+
+A payload assignment can apply a binary operation to a header bitfield. For example, `ip dscp set ip dscp | 0x1` sets the low DSCP bit.
+
+### XOR requires a constant right-hand operand (1.1.5)
+
+The evaluator rejects a nonconstant right-hand operand for `^`. For example, `meta mark set meta mark ^ 0x1` flips the low bit of the packet mark.
+
+### Binary operation chain limit (1.0.6.1)
+
+A single expression can chain at most 16 binary operations.
+
+### Shift counts beyond operand width (1.0.6.1)
+
+A shift count may exceed the bit width of its left operand.
+
+### Masked bitmask comparisons (nftables-reference-manual-current)
+
+`expression value / mask` tests whether the masked expression equals the given value. This rule matches when both SYN and ACK are set and both FIN and RST are clear.
 
 ```nft
-ip dscp set ip dscp | 0x1
+tcp flags syn,ack / syn,ack,fin,rst counter
 ```
 
-The XOR right operand must be a constant. An expression can chain at most 16
-binary operations; generators must split a larger computation.
+## Header fields and options
 
-With `-o` or `--optimize`, rules sharing a bitmask expression can be merged into
-a set-valued comparison:
+### VLAN priority updates (1.1.3)
+
+Rules can set the VLAN priority code point (PCP) with `vlan pcp set 3`.
+
+### IPv4 option address datatype (1.1.2)
+
+Address fields in IP options use the IPv4 address datatype (`ipv4_addr`).
+
+### IP option type matches are boolean (1.1.2-update-2)
+
+Matching the `type` field of a named IP option is treated as a boolean presence test.
+
+### Symbolic MPTCP subtypes (1.1.2)
+
+`tcp option mptcp subtype` accepts the symbols `mp-capable`, `mp-join`, `dss`, `add-addr`, `remove-addr`, `mp-prio`, `mp-fail`, `mp-fastclose`, and `mp-tcprst` for values 0 through 8 in that order. The selector also works in a set declaration such as `typeof tcp option mptcp subtype` with `elements = { mp-join, dss }`.
+
+### SCTP chunk matching (nftables-reference-manual-current)
+
+`sctp chunk init exists` tests for an INIT chunk. To match a field from that chunk, use a comparison such as `sctp chunk init num-inbound-streams 4 counter`.
+
+### Raw TCP option fields (nftables-reference-manual-current)
+
+Use `tcp option @number,offset,length` to read bits from a TCP option by number. The offset is measured from the start of the option. For example, `tcp option @254,8,8 4 counter` matches a length byte of 4 on option 254.
+
+### Removing TCP options (nftables-reference-manual-current)
+
+Use `reset tcp option` in a packet rule to remove an option. For example, `tcp flags syn reset tcp option sack-perm` removes SACK Permitted from packets with SYN set.
+
+## Packet metadata, time, and datatypes
+
+### Ingress bridge hardware address (1.1.6)
+
+`meta ibrhwaddr` matches the ingress bridge's MAC address, as in `meta ibrhwaddr 02:00:00:00:00:01 counter`.
+
+### Numeric cgroup v2 IDs (1.1.7)
+
+A `socket cgroupv2` match accepts a numeric ID, as in `socket cgroupv2 level 2 12345 counter`. On cgroup-v2-only hosts, `meta cgroup` returns zero.
+
+### Midnight-spanning hour ranges (1.1.4)
+
+`meta hour "21:00"-"02:00"` matches across midnight again. This range behavior regressed in 1.1.3.
+
+### Boolean datatype on big-endian systems (1.1.6-update-2)
+
+The boolean datatype now works correctly on big-endian systems.
+
+### Invalid octal tokens (1.0.6.1)
+
+Tokens that look octal but contain an invalid digit, such as `08`, are read as strings.
+
+## Chain policies and anonymous chains
+
+### Explicit chain policies are evaluated (1.1.5)
+
+The evaluator now processes an explicitly specified chain policy, such as `policy drop`.
+
+### Anonymous regular chains (nftables-reference-manual-current)
+
+Use a block of rules as the target of `jump` or `goto`. The chain belongs to the rule that defines it and is removed with that rule.
 
 ```nft
-tcp flags & (fin | syn | rst | ack | urg) == { fin, syn, ack }
+iifname "eth0" jump { tcp dport 443 counter; udp dport 53 counter; }
 ```
 
-## Native ranges and concatenations (1.1.2, 1.1.5)
+## Rule optimization
 
-Netlink represents a range as one `range eq` expression with start and end
-values rather than separate `gte` and `lte` comparisons. Do not require the old
-pair when parsing netlink expressions.
+### Optimization of masked matches (1.1.2)
 
-Range aggregation in concatenated sets retains the correct datatype. Ruleset
-generators can combine concatenated ranges without compensating for the earlier
-type-evaluation failure.
+`nft -c -o -f ruleset.nft` previews optimizer merges. Compatible rules comparing the same masked expression can be merged into a set or map, for example `tcp flags & (fin | syn | rst | ack | urg) == { fin | ack, syn | ack }`.
 
-## FIB and route checks (1.1.4)
+### Duplicate keys prevent optimizer merges (1.1.2-update-2)
 
-`fib ... check` produces `exists` or `missing`. Match it directly, dispatch
-through a verdict map, or include it in a map expression used by a statement:
+The optimizer skips a set or map merge if the resulting set or map would contain a duplicate key.
 
-```nft
-fib daddr . iif check missing
-fib daddr check vmap { missing : drop, exists : accept }
-meta mark set fib daddr check . ct mark map {
-    exists . 0x00000000 : 0x0000000a,
-    missing . 0x00000001 : 0x0000000b
-}
-```
+### Optimization of redirect and masquerade rules (1.0.6.1)
 
-Relational FIB expressions can be serialized to JSON.
+Rules that use `redirect` or `masquerade` are eligible for merging with `nft -o` when their matches and NAT actions are compatible.
 
-## Time, services, and field datatypes (1.1.2, 1.1.4, 1.0.6.1)
+### NAT map and variable handling in the optimizer (1.0.6.1-update-2)
 
-An overnight `meta hour` interval can cross midnight:
+When merging NAT rules, `nft -o` skips statements that already use a map or reference a ruleset variable.
 
-```nft
-meta hour "21:00"-"02:00"
-```
+## Rate limits and SYNPROXY validation
 
-`fib oifname` has the `ifname` datatype. IPv4 option address fields have the
-IPv4-address datatype. `ct proto-src` and `ct proto-dst` use `inet_service`, so
-service names and service-typed maps work:
+### Zero burst for byte-rate limits (1.0.6.1)
 
-```nft
-ct original proto-dst ssh accept
-```
+Byte-rate limits accept an explicit zero burst, as in `limit rate 1 mbytes/second burst 0 bytes`. Ruleset listings show the default burst when it applies.
 
-Conntrack timeout-policy values accept time specifications:
+### SYNPROXY window-scale validation (1.1.7)
 
-```nft
-ct timeout web-timeout {
-    protocol tcp
-    l3proto ip
-    policy = { established : 2h, close : 10s }
-}
-```
-
-## MPTCP and bridge metadata (1.1.2, 1.1.6)
-
-`tcp option mptcp subtype` supports these symbolic values:
-
-- `mp-capable`
-- `mp-join`
-- `dss`
-- `add-addr`
-- `remove-addr`
-- `mp-prio`
-- `mp-fail`
-- `mp-fastclose`
-- `mp-tcprst`
-
-The expression can type a set:
-
-```nft
-set mptcp_types {
-    typeof tcp option mptcp subtype
-    elements = { mp-join, dss }
-}
-```
-
-`meta ibrhwaddr` exposes the ingress-bridge hardware address for matching.
-
-## Policies, validation, and limits (1.1.2, 1.1.5, 1.0.6.1)
-
-An explicitly specified chain policy is always evaluated. Do not depend on an
-older path that skipped policy evaluation.
-
-The parser and evaluator enforce these boundaries:
-
-- text `typeof` expressions must be serializable;
-- stateful statements belong only in set or map definitions;
-- a NAT map that specifies a protocol is rejected;
-- byte-mode limits accept `burst 0 bytes`;
-- listings print the default byte-rate burst even when input omitted it.
-
-```nft
-limit rate 1 mbytes/second burst 0 bytes accept
-```
+The native ruleset parser rejects out-of-range values for the SYNPROXY `wscale` parameter.

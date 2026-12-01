@@ -1,176 +1,222 @@
 # Layout, text, and style
 
-Use this reference when splitting terminal areas, positioning rectangles,
-composing text, or building themes.
+## Constraints, spacing, and flex
 
-## Layout constraints and spacing
+### Flex spacing migration (batch `0.30-guide`)
 
-### Typed splitting
+Switch previous `Flex::SpaceAround` layouts to `Flex::SpaceEvenly` to keep equal gaps between items and at the edges. `Flex::SpaceAround` now gives interior gaps twice the edge spacing.
 
-`Rect::layout(&layout)` returns a fixed-size array whose length is inferred
-from the constraints, making destructuring compile-time checked (since 0.30.0):
+### Layout defaults with excess space
 
-```rust
-let layout = Layout::vertical([Constraint::Length(3), Constraint::Min(0)]);
-let [header, main] = area.layout(&layout);
-```
+Since 0.26, the default `Flex::Start` packs segments at the start, and `Min` constraints can grow to absorb spare space. Set `.flex(Flex::Legacy)` to retain the old behavior of stretching segments to fill the area.
 
-Use `Rect::try_layout` or `Layout::try_areas` for fallible fixed-array
-splitting. Use `Rect::layout_vec` when the result should remain a `Vec<Rect>`.
+### Constraint precedence
 
-### Fill and conflict behavior
-
-`Constraint::Fill(weight)` receives excess space and shares it
-proportionally with other fill constraints. For example, three `Fill`
-constraints weighted 1, 2, and 3 divide available space in a 1:2:3 ratio after
-higher-priority constraints have been satisfied.
-
-When constraints conflict, solver priority is:
-
-```text
-Min > Max > Length > Percentage > Ratio > Fill
-```
-
-An impossible set can still resolve nondeterministically. Do not depend on a
-particular rectangle winning a conflict.
-
-### Flex defaults and corrected spacing
-
-- `Layout` defaults to `Flex::Start`, and `Min` constraints grow to consume
-  excess space. To reproduce the pre-0.26 stretching behavior, explicitly use
-  `Flex::Legacy`.
-- `Flex::SpaceAround` follows CSS spacing in 0.30.0: gaps between items are
-  twice the edge gaps. `Flex::SpaceEvenly` preserves the former behavior of
-  equal gaps at edges and between items.
-- `Layout::split_with_spacers` returns both constrained areas and the spacer
-  rectangles created by flex and spacing:
+When constraints compete for space, Ratatui prioritizes `Min`, `Max`, `Length`, `Percentage`, `Ratio`, then `Fill`. An earlier segment requesting the full width still yields room to a later segment's minimum.
 
 ```rust
-let (panes, spacers) = Layout::horizontal([Length(20), Length(20)])
-    .flex(Flex::SpaceBetween)
-    .spacing(1)
+use ratatui::layout::{Constraint::{Min, Percentage}, Layout, Rect};
+
+let [main, sidebar] = Rect::new(0, 0, 80, 1)
+    .layout(&Layout::horizontal([Percentage(100), Min(20)]));
+assert_eq!((main.width, sidebar.width), (60, 20));
+```
+
+### Ratio operand types
+
+`Constraint::Ratio` takes a `u32` numerator and denominator. Convert dimensions from a `Rect` when using them to build a ratio.
+
+```rust
+use ratatui::layout::Constraint;
+
+let columns_per_panel = 20u16;
+let total_columns = 80u16;
+let width = Constraint::Ratio(u32::from(columns_per_panel), u32::from(total_columns));
+```
+
+### Overlapping layouts (batch `0.29-guide`)
+
+`Layout::spacing(-1)` overlaps neighboring segments by one terminal cell. `Spacing::Overlap` and `Spacing::Space` express overlap and separation explicitly. When borders share a cell, the last border drawn overwrites it.
+
+```rust
+let segments = Layout::horizontal([Constraint::Length(10); 3])
+    .spacing(-1)
+    .split(area);
+```
+
+### Layout spacer rectangles
+
+`Layout::split_with_spacers(area)` returns `(segments, spacers)`. Use the spacer rectangles to draw in the gaps, including the space that flex modes can place at either end.
+
+```rust
+use ratatui::layout::{Constraint::Length, Flex, Layout, Rect};
+
+let area = Rect::new(0, 0, 80, 1);
+let (_segments, spacers) = Layout::horizontal([Length(20); 2])
+    .flex(Flex::Center)
     .split_with_spacers(area);
+let gap_widths: Vec<_> = spacers.iter().filter(|gap| !gap.is_empty()).map(|gap| gap.width).collect();
+assert_eq!(gap_widths, [20, 20]);
 ```
 
-### Gaps and overlaps
+### Interactive constraint explorer
 
-`Layout::spacing` accepts ordinary nonnegative gaps, negative overlap, and
-`Spacing::{Space, Overlap}` (since 0.29.0). A negative value shares boundary
-cells between segments; a later widget rendered into the overlap overwrites
-the earlier cell.
+From a Ratatui checkout of the `latest` branch, run `cargo run -p constraint-explorer` to edit constraints and spacing and compare the resulting rectangles across flex modes.
+
+## Splitting and transforming rectangles
+
+### Alignment types (batch `0.30-guide`)
+
+Use `ratatui::layout::HorizontalAlignment` in place of `Alignment`. The layout module also provides `VerticalAlignment`.
+
+### Typed layout splitting (batch `0.30-guide`)
+
+With a two-constraint layout, `let [top, main] = area.layout(&layout);` infers the output array length. Use `area.try_layout(&layout)` or `layout.try_areas(area)` to handle a count mismatch, and `area.layout_vec(&layout)` when the count varies at runtime.
+
+### Centering with constraints (batch `0.30-guide`)
+
+`area.centered(Constraint::Ratio(1, 2), Constraint::Length(3))` computes a centered rectangle using separate horizontal and vertical constraints. Use `centered_horizontally` or `centered_vertically` to constrain only one axis.
+
+### Larger rectangle areas (batch `0.29-guide`)
+
+`Rect::area()` returns `u32`. `Rect::new` clamps the dimensions independently, so areas can exceed `u16::MAX`.
 
 ```rust
-let columns = Layout::horizontal(constraints).spacing(-1).split(area);
+assert_eq!(Rect::new(0, 0, 300, 300).area(), 90_000u32);
 ```
 
-## Rectangle geometry
+### Private rectangle iterator fields (batch `0.29.0`)
 
-- `Rect::centered`, `centered_vertically`, and `centered_horizontally` derive
-  centered areas from constraints. `Rect::outer` expands a rectangle by a
-  margin (since 0.30.0).
-- `Position::offset`, addition, and subtraction work with `Offset`. `Rect`
-  supports `Add`, `Sub`, `AddAssign`, and `SubAssign` with offsets; these move
-  the rectangle without changing its size.
-- `Rows` and `Columns` implement `DoubleEndedIterator`, so coordinate strips
-  can use `next_back()` or `.rev()` (since 0.29.0).
-- Canvas grids and ordinary rectangle areas can exceed `u16::MAX`; do not
-  impose a 65,535-cell limit. `Rect::area()` is `u32`.
+`Positions` fields `rect` and `current_position` are private, and `Columns` and `Rows` also now have private fields. Use `rect.positions()` to iterate over cells and the public iterator constructors for rows and columns.
+
+### Reverse rectangle iteration (batch `0.29-guide`)
+
+`Columns` and `Rows` implement `DoubleEndedIterator`, so you can use `.rev()` or pull rectangles from either end with `next()` and `next_back()`.
 
 ```rust
-let moved = Rect::new(1, 2, 3, 4) + Offset(1, 2);
+let mut columns = Columns::new(Rect::new(0, 0, 3, 2));
+assert_eq!(columns.next_back(), Some(Rect::new(2, 0, 1, 2)));
 ```
 
-## Text composition and measurement
+### Moving rectangles and positions (batch `0.30.0`)
 
-### Concatenation
-
-`Text` implements `AddAssign` (since 0.30.0):
+Apply a signed `Offset` to a `Position` or `Rect` with `+` or `-`. Rectangles also support `+=` and `-=`.
 
 ```rust
-text += other_text;
+use ratatui::layout::{Offset, Position, Rect};
+
+let delta = Offset::new(-1, 2);
+let cursor = Position::new(4, 3) + delta;
+let mut panel = Rect::new(4, 3, 10, 5);
+panel += delta;
 ```
 
-The appended value's top-level style and alignment are ignored. Styles and
-alignments attached to its lines and spans are preserved.
+### Scalar padding and margins (batch `0.30.1`)
 
-### Width and control characters
-
-`Text`, `Line`, and `Span` implement `UnicodeWidthStr`, exposing `width` and
-`width_cjk`. `Span` no longer renders Unicode control characters.
-
-An overlong `Line` honors alignment inherited from its parent `Text`, not only
-alignment set directly on the line. Parent-level centered or right-aligned
-text therefore keeps the corresponding portion when truncated (since 0.29.0).
-
-## Hierarchical styling
-
-Styles patch rather than replace one another in this order:
-
-```text
-Widget -> Text -> Line -> Span
-```
-
-At each level, specified colors replace inherited colors, added modifiers
-accumulate, and `sub_modifier` removes inherited modifiers. Thus an outer
-yellow color and an inner bold modifier combine:
+`Padding` and `Margin` implement `From<u16>`, so one number sets all four padding edges or both margin axes.
 
 ```rust
-let text = Text::from(Line::from("warning".bold())).yellow();
+use ratatui::{layout::Margin, widgets::Padding};
+
+let padding = Padding::from(2u16);
+let margin = Margin::from(2u16);
 ```
 
-Stylize methods are inherent on `Style`, enabling compile-time constants:
+## Constructing and aligning text
+
+### `Line` conversions from `Cow<str>` (batch `0.29-guide`)
+
+Pass a `Cow<str>` directly to `Line::from`. The added conversion can make previously inferred inputs ambiguous, so give the input a concrete type when needed, as in `Line::from(String::from("hello"))`.
+
+### Building text from slices (batch `0.1.1`)
+
+Pass a slice of span inputs to `Line::from` or a slice of line inputs to `Text::from`.
 
 ```rust
-const PANEL: Style = Style::new().blue().on_black();
+use ratatui::text::{Line, Text};
+
+let parts: &[&str] = &["left ", "right"];
+let line = Line::from(parts);
+let lines: &[Line<'_>] = &[line, Line::from("next")];
+let text = Text::from(lines);
 ```
 
-Applying a `Stylize` shorthand to an owned `String` consumes the string and
-returns `Span<'static>`. Clone before styling if the original is still needed:
+### Text concatenation (batch `0.30-guide`)
+
+`left += right` appends the lines of `right` to `left`. It preserves line and span styling and line alignment, while the result uses the left-hand `Text`'s top-level style and alignment.
+
+### Truncation with inherited alignment (batch `0.29.0`)
+
+A long `Line` without its own alignment uses its parent `Text` alignment to decide what to clip. For example, right-aligned `Text` keeps the right end of an overlong line, and an explicit line alignment takes precedence.
+
+### Control characters in spans (batch `0.30.0`)
+
+`Span` skips control characters during rendering. Use explicit `Line` values when constructing multiline text from spans.
+
+### `ToText` trait bounds
+
+Since 0.28, use the trait without a lifetime argument, as in `T: ToText` or `impl ToText for MyType`.
+
+## Measuring display width
+
+### Unicode display width (batch `0.29-guide`)
+
+Ratatui 0.29 pins `unicode-width` to `0.2.0`. Measure a joined emoji sequence such as `👩‍🔬` as a whole when aligning text, since measuring its component emoji separately can give a different width.
+
+### Unicode width dependency range
+
+Ratatui 0.30 accepts `unicode-width` 0.2.1, so projects upgrading from 0.29 can use that version in their own dependencies.
+
+### CJK display width (batch `0.30-guide`)
+
+`Text`, `Line`, and `Span` implement `UnicodeWidthStr`. With the trait in scope, use `width_cjk()` when ambiguous-width characters should count as wide.
+
+### Halfwidth Japanese marks (batch `0.1.1`)
+
+Ratatui counts halfwidth dakuten (`U+FF9E`) and handakuten (`U+FF9F`) as one terminal cell each, so measurements from `unicode-width` alone may differ.
+
+## Styles and color conversion
+
+### Resetting a style (batch `0.30.0`)
+
+Replace `some_style.reset()` with the associated function `Style::reset()` when migrating method-style reset calls.
+
+### Const style shorthand (batch `0.30-guide`)
+
+`Style` exposes the shorthand methods directly, so `const ACTIVE: Style = Style::new().blue().on_black();` works. Review generic `Styled` bounds that previously accepted `Style` itself.
+
+### Consuming text style methods
+
+Since 0.26, `patch_style` and `reset_style` on `Text`, `Line`, and `Span` take ownership and return the updated value. Keep the result with a binding such as `let line = line.patch_style(style);`.
+
+### Applying styles to owned strings
+
+Styling an owned `String` with a shorthand such as `.red()` consumes the string and produces a `Span<'static>`. Use `value.as_str().red()` when the span can borrow an existing string.
+
+### HSL conversion inputs (batch `0.29.0`)
+
+Enable the `palette` feature and pass one `ratatui::palette::Hsl` value to `Color::from_hsl` in place of three scalar arguments. Saturation and lightness are clamped before RGB conversion to `0.0..=1.0` for HSL and `0.0..=100.0` for HSLuv.
 
 ```rust
-let red = value.clone().red();
-let blue = value.blue();
+use ratatui::{palette::Hsl, style::Color};
+
+let green = Color::from_hsl(Hsl::new(120.0, 1.0, 0.5));
 ```
 
-## Color construction and interoperability
+### HSLuv colors (batch `0.29-guide`)
 
-With `palette`, `Color::from_hsl` accepts one `palette::Hsl`, not three `f64`
-components. Saturation and lightness use `0.0..=1.0`, and values are clamped
-before conversion (since 0.29.0):
+With Ratatui's `palette` feature enabled, pass the re-exported `Hsluv` type to `Color::from_hsluv` to produce an RGB terminal color.
 
 ```rust
-let green = Color::from_hsl(ratatui::palette::Hsl::new(120.0, 1.0, 0.5));
+use ratatui::{palette::Hsluv, style::Color};
+
+let black = Color::from_hsluv(Hsluv::new(0.0, 100.0, 0.0));
 ```
 
-The same feature supports HSLuv:
+### Color conversions (batch `0.30-guide`)
 
-```rust
-let color = Color::from_hsluv(ratatui::palette::Hsluv::new(0.0, 100.0, 0.0));
-```
+Enable the `anstyle` feature to use conversions such as `Color::from(anstyle::Ansi256Color(42))`. `Color::from` also accepts RGB and RGBA arrays and tuples, such as `Color::from([255, 0, 0, 255])`.
 
-With `anstyle`, Ratatui colors can be created from `anstyle` colors. `Color`
-also accepts RGB/RGBA arrays and tuples. Primitive values including numbers
-and `Cow<str>` implement `Styled`, so they can use helpers such as `.red()`.
+### Debug output for text and styles (batch `0.29-guide`)
 
-Built-in Tailwind families are available under
-`ratatui::style::palette::tailwind`; shade fields work in constants:
-
-```rust
-use ratatui::style::{palette::tailwind, Color};
-const ACCENT: Color = tailwind::BLUE.c900;
-```
-
-## Borders and cell symbols
-
-Overlapping borders merge automatically (since 0.30.0). Directly merge cell
-symbols with a chosen strategy:
-
-```rust
-Cell::new("┘").merge_symbol("┏", MergeStrategy::Exact);
-```
-
-`BorderType` includes light and heavy forms of double-, triple-, and
-quadruple-dashed borders.
-
-The public `Cell::symbol` is optional. A `None` cell compares and hashes like
-an empty symbol, while merging into it installs the incoming symbol directly.
+`Debug` output for `Text`, `Line`, `Span`, and `Style` now uses a compact format. Snapshots of `{:?}` output for these types may need updating.

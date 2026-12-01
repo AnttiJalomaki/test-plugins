@@ -1,253 +1,106 @@
 # Configuration, Modules, and Project Migration
 
-Batch attribution: `5.9.0`, `6.0.0`.
+## Defaults and project compilation
 
-## Contents
+### Compiler defaults (6.0)
 
-- [Start new configurations intentionally](#start-new-configurations-intentionally)
-- [Audit changed compiler defaults](#audit-changed-compiler-defaults)
-- [Choose module and resolution modes by runtime](#choose-module-and-resolution-modes-by-runtime)
-- [Remove legacy module and emit options](#remove-legacy-module-and-emit-options)
-- [Replace `baseUrl`-dependent lookup](#replace-baseurl-dependent-lookup)
-- [Adopt mandatory interop and strict-mode assumptions](#adopt-mandatory-interop-and-strict-mode-assumptions)
-- [Update module-adjacent syntax](#update-module-adjacent-syntax)
-- [Defer module evaluation](#defer-module-evaluation)
-- [Compile named files without accidentally bypassing config](#compile-named-files-without-accidentally-bypassing-config)
+The defaults are now `strict: true`, `module: esnext`, `target: es2025`, `noUncheckedSideEffectImports: true`, and `libReplacement: false`. Set `target` explicitly to pin the emit level, since its default follows the latest supported yearly ECMAScript edition.
 
-## Start new configurations intentionally
+### Additional options enabled by `tsc --init` (5.9)
 
-A flagless `tsc --init` emits a short, active configuration instead of a long
-commented option catalog. The generated config selects settings including:
+A plain `tsc --init` now sets `moduleDetection` to `force` and enables `verbatimModuleSyntax`, `isolatedModules`, and `noUncheckedSideEffectImports` in the generated config. It also enables `declaration` and `declarationMap` alongside `sourceMap`.
 
-```jsonc
-{
-  "compilerOptions": {
-    "module": "nodenext",
-    "target": "esnext",
-    "types": [],
-    "sourceMap": true,
-    "declarationMap": true,
-    "noUncheckedIndexedAccess": true,
-    "exactOptionalPropertyTypes": true,
-    "jsx": "react-jsx",
-    "verbatimModuleSyntax": true,
-    "isolatedModules": true,
-    "noUncheckedSideEffectImports": true,
-    "moduleDetection": "force",
-    "skipLibCheck": true
-  }
-}
-```
+### Project root for emitted paths (6.0)
 
-Treat this as a prescriptive starting point, not as documentation for every
-option. Remove or adjust settings that do not fit the runtime and build chain.
+With a `tsconfig.json`, `rootDir` now defaults to the config's directory. Set `"rootDir": "./src"` if relying on inference previously put `src/index.ts` at `dist/index.js` and the new default puts it at `dist/src/index.js`.
 
-## Audit changed compiler defaults
+### Global type packages are opt-in (6.0)
 
-The compiler defaults now include:
+The default `types` list is now empty, so add `"types": ["node", "jest"]` under `compilerOptions` when you need those installed packages' ambient declarations. Use `"types": ["*"]` to restore automatic discovery of all visible `@types` packages.
 
-- `strict: true`;
-- `module: "esnext"`;
-- a floating current-year `target`, currently `es2025`;
-- `noUncheckedSideEffectImports: true`; and
-- `libReplacement: false`.
+### Explicit input files with a project config (6.0)
 
-Set prior values explicitly when a project must preserve old behavior. In
-particular, projects using replacement library packages must opt back in with
-`libReplacement: true`.
+If `tsconfig.json` is present, `tsc foo.ts` reports TS5112. Run `tsc --ignoreConfig foo.ts` to compile the file on its own or `tsc -p tsconfig.json` to compile the configured project.
 
-### Pin `rootDir` to preserve output layout
+## Deprecated options and config migration
 
-When compilation uses a `tsconfig.json`, an omitted `rootDir` now means the
-directory containing that config. The compiler no longer derives the common
-source directory in this case. Command-line compilation without a config still
-uses inference.
+### Temporary suppression of 6.0 deprecations (6.0.0)
+
+Set `ignoreDeprecations` to `"6.0"` to keep using options that 6.0 deprecates and still supports. TypeScript 7.0 removes those deprecated options.
 
 ```json
 {
   "compilerOptions": {
-    "rootDir": "./src",
-    "outDir": "./dist"
-  },
-  "include": ["./src"]
-}
-```
-
-Set `rootDir` explicitly before upgrading if the inferred source root formerly
-determined the directory structure under `outDir`.
-
-### Opt in to global `@types` packages
-
-Omitting `types` now behaves like `types: []`; visible packages under
-`node_modules/@types` are not automatically added to the global scope.
-Declarations reached through imports are unaffected.
-
-```json
-{
-  "compilerOptions": {
-    "types": ["node", "jest"]
+    "ignoreDeprecations": "6.0"
   }
 }
 ```
 
-Use `types: ["*"]` only as a temporary way to restore automatic enumeration
-while identifying the packages the project actually needs.
+### Legacy targets and emit options (6.0)
 
-## Choose module and resolution modes by runtime
+The `es5` target and any explicit `downlevelIteration` setting, including `false`, are deprecated. Use an external compiler for ES5 output, or external build tooling for projects that depend on `outFile` or the legacy `amd`, `umd`, `systemjs`, or `none` module modes.
 
-### Pin Node.js 20 behavior
+### Path aliases without `baseUrl` (6.0)
 
-`module: "node20"` follows stable Node.js 20 semantics instead of acquiring
-future behavior. It implies `target: "es2023"` unless the target is overridden.
-By contrast, `nodenext` tracks current Node.js behavior and implies the floating
-`esnext` target.
+`baseUrl` is deprecated, and its implicit lookup root behavior is going away. Replace `"baseUrl": "./src"` and `"paths": { "@app/*": ["app/*"] }` with `"paths": { "@app/*": ["./src/app/*"] }`, adding `"*": ["./src/*"]` to `paths` only if you relied on bare imports resolving under `src`.
 
-```json
-{
-  "compilerOptions": {
-    "module": "node20"
-  }
-}
-```
+### CommonJS interop defaults (6.0)
 
-### Resolve `#/` package subpaths
+`esModuleInterop: false` and `allowSyntheticDefaultImports: false` are deprecated. With interop enabled, use a default import for callable CommonJS exports, for example `import express from "express"`.
 
-Both `moduleResolution: "nodenext"` and `"bundler"` resolve package `imports`
-mappings whose keys begin with `#/`, matching newer Node.js 20 releases.
+### Strict-mode parsing and emit (6.0)
 
-```json
-{
-  "imports": {
-    "#/*": "./dist/*"
-  }
-}
-```
+`alwaysStrict: false` is deprecated. Update scripts that depend on sloppy-mode syntax or sloppy-mode `this` behavior.
+
+### `ts5to6` config migration (6.0.0)
+
+The experimental codemod can adjust `baseUrl` and `rootDir` across a codebase during the upgrade. [ts5to6](https://github.com/andrewbranch/ts5to6)
+
+## Module resolution and imports
+
+### Replacing legacy module resolution (6.0)
+
+Migrate from `node` (also called `node10`) or `classic` to `--module nodenext` for direct Node.js execution, or pair `--moduleResolution bundler` with `--module preserve` for bundled projects. TypeScript 6.0 also accepts `--moduleResolution bundler --module commonjs` for projects that need CommonJS emit during the migration.
+
+### Node.js 20 module mode and implied target (5.9)
+
+Use `--module node20` to pin module behavior to Node.js 20. When `target` is omitted, this mode defaults to `es2023`.
+
+### Package subpath imports starting with `#/` (6.0)
+
+With `moduleResolution` set to `nodenext` or `bundler`, a package can use `"imports": { "#/*": "./dist/*" }` in `package.json` and write `import "#/utils.js"`. On Node.js 20, use a release that supports the `#/` prefix.
+
+### Module modes for `import defer` (5.9)
+
+Use `import defer` with `--module preserve` or `--module esnext`. TypeScript emits the namespace import as written, so the runtime or bundler needs to support it.
 
 ```ts
-import * as utils from "#/utils.js";
-```
+// feature.ts
+export const value = 42;
 
-### Combine bundler resolution with CommonJS when necessary
-
-`moduleResolution: "bundler"` may now be paired with `module: "commonjs"`.
-This is a migration path for projects that still emit CommonJS but must leave
-deprecated `node` or `node10` resolution.
-
-```json
-{
-  "compilerOptions": {
-    "module": "commonjs",
-    "moduleResolution": "bundler"
-  }
-}
-```
-
-For bundled ESM, generally move toward `module: "preserve"`. For code executed
-directly by Node.js, prefer `nodenext` or the pinned `node20` mode as appropriate.
-
-## Remove legacy module and emit options
-
-The transition is split between immediate removals and options that have only
-a temporary deprecation bridge:
-
-| Legacy setting or form | Status and action |
-| --- | --- |
-| `moduleResolution: "classic"` | Removed; choose a modern resolver |
-| `outFile` | Removed; emit modules separately and bundle when needed |
-| `module: "amd"`, `"umd"`, `"systemjs"`, or `"none"` | Rejected; choose a supported ESM or CommonJS mode |
-| `amd-module` directive | Inert; remove it |
-| `target: "es5"` | Deprecated during migration and removed by the native compiler; target at least ES2015 |
-| Explicit `downlevelIteration` | Deprecated; remove the explicit option and test runtime behavior |
-| `moduleResolution: "node"` or `"node10"` | Deprecated during migration and removed by the native compiler; use `bundler`, `nodenext`, or `node20` |
-
-For settings that remain deprecated rather than removed,
-`ignoreDeprecations: "6.0"` can temporarily unblock compilation. The native
-compiler removes those settings entirely, so the suppression is not a fix.
-
-## Replace `baseUrl`-dependent lookup
-
-`baseUrl` is deprecated and no longer creates an implicit root for arbitrary
-bare specifiers. `paths` does not require `baseUrl`; make each replacement
-config-relative instead:
-
-```json
-{
-  "compilerOptions": {
-    "paths": {
-      "@app/*": ["./src/app/*"]
-    }
-  }
-}
-```
-
-Remove `baseUrl`. Add a `"*"` mapping only when the old catch-all bare-import
-lookup was deliberate; otherwise a wildcard can mask missing dependencies.
-
-## Adopt mandatory interop and strict-mode assumptions
-
-`esModuleInterop` and `allowSyntheticDefaultImports` can no longer be set to
-`false`; CommonJS-to-ESM interop behavior is always enabled. JavaScript
-strict-mode semantics are also assumed for all code, and `alwaysStrict: false`
-is no longer accepted. Remove settings that try to disable these behaviors and
-repair code that relied on the old semantics.
-
-## Update module-adjacent syntax
-
-### Use namespaces for internal namespaces
-
-`module Foo {}` now produces a deprecation error. Write `namespace Foo {}`:
-
-```ts
-namespace Foo {
-  export const value = 1;
-}
-```
-
-Ambient external-module declarations such as `declare module "package-name"`
-remain supported.
-
-### Replace import assertions with attributes
-
-Static import assertions and the `assert` option on dynamic `import()` now
-error. Use `with` attributes:
-
-```ts
-import data from "./data.json" with { type: "json" };
-
-const later = import("./data.json", {
-  with: { type: "json" }
-});
-```
-
-### Replace the default-library reference directive
-
-`/// <reference no-default-lib="true"/>` is no longer the supported control.
-Use the `noLib` compiler option when no default library should be loaded, or
-use `libReplacement` when supplying replacement library packages.
-
-## Defer module evaluation
-
-`import defer` loads the requested module and its dependencies without
-evaluating them. Evaluation begins when code first accesses one of the imported
-namespace's exports.
-
-```ts
+// main.ts
 import defer * as feature from "./feature.js";
-
-feature.start(); // evaluation starts here
+console.log(feature.value);
 ```
 
-The syntax accepts only a namespace import. TypeScript emits it unchanged, so
-the compiler must use `module: "preserve"` or `"esnext"`, and the runtime or
-bundler must support the syntax.
+### Import attributes in dynamic imports (6.0)
 
-## Compile named files without accidentally bypassing config
+The deprecation of import assertions also covers the `assert` option in dynamic imports. Use `import("./config.json", { with: { type: "json" } })`.
 
-Running `tsc file.ts` in a directory containing `tsconfig.json` now reports
-TS5112 rather than silently ignoring the project config. Prefer normal project
-compilation. If compiling the named files with default options is deliberate,
-make that intent explicit:
+## Namespace syntax and declaration directives
 
-```sh
-tsc --ignoreConfig file.ts
-```
+### Namespace declarations (6.0)
+
+Replace the legacy `module Foo {}` syntax with `namespace Foo {}`. Use `declare module "foo" {}` for ambient modules.
+
+### Default library directives (6.0)
+
+Replace `/// <reference no-default-lib="true"/>` with `noLib` to omit the default library declarations, or use `libReplacement` to substitute library declarations.
+
+### AMD module names (6.0.0)
+
+TypeScript 6.0 ignores the triple-slash directive `/// <amd-module name="my-module" />`.
+
+### `skipDefaultLibCheck` and declaration directives (7.0.0)
+
+A `/// <reference no-default-lib="true" />` directive in a declaration file no longer exempts that file from checking under `skipDefaultLibCheck`.

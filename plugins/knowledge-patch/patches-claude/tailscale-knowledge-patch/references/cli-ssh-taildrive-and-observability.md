@@ -1,102 +1,216 @@
 # CLI, SSH, Taildrive, and Observability
 
-Use this reference for command behavior, machine-readable output, readiness
-checks, Tailscale SSH, Taildrive, and local client inspection.
+## CLI parsing, configuration, and node inspection
 
-## Configuration and lifecycle commands
+### Configuration CLI stability (1.80.0)
 
-### `tailscale configure` stability (since 1.80.0)
+The `tailscale configure` command and its subcommands graduate from alpha, with `tailscale configure kubeconfig` as the sole alpha subcommand.
 
-`tailscale configure` and its subcommands are no longer alpha except for
-`tailscale configure kubeconfig`. The Standalone macOS variant also provides
-programmatic system-extension management:
 
-```console
-tailscale configure sysext activate
-tailscale configure sysext deactivate
-tailscale configure sysext status
+### Interactive CLI confirmation (1.88.1)
+
+The CLI asks for `y/n` confirmation before significant actions. Account for the prompt when scripting commands that perform those actions.
+
+
+### Duplicate flags and container DNS settings (1.84.0)
+
+The CLI rejects command lines that repeat a flag starting in v1.84.0. Docker image v1.84.2 restores support for passing `--accept-dns` through `TS_EXTRA_ARGS`, which broke under the stricter parsing.
+
+```yaml
+environment:
+  TS_EXTRA_ARGS: "--accept-dns"
 ```
 
-### Disconnect reasons (since 1.84.0)
 
-`tailscale down` accepts `--reason`.
+### Disconnect reason flag (1.84.0)
 
-### Duplicate flags (since 1.84.0)
-
-CLI commands reject more than one occurrence of the same flag. Normalize
-arguments assembled across scripts, wrappers, and environment variables.
-
-### Interactive confirmation (since 1.88.1)
-
-The CLI requests `y/n` confirmation before significant actions. Audit
-unattended calls to affected commands for a supported non-interactive path.
-
-### Readiness and IP assertions (since 1.96.2)
-
-`tailscale wait [flags]` waits for Tailscale resources to become available for
-binding. `tailscale ip --assert=<specific-ip-address>` succeeds only when the
-address matches one of the node's Tailscale IP addresses.
+Use `tailscale down --reason` to supply a reason for disconnecting.
 
 ```console
-tailscale wait
-tailscale ip --assert=100.64.0.1
+tailscale down --reason "Network maintenance"
 ```
 
-### Release-candidate track (since 1.96.2)
 
-The `release-candidate` track is accepted by both version inspection and update
-commands:
+### JSON output for DNS commands (1.96.2)
+
+Pass `--json` to `tailscale dns query` or `tailscale dns status` for machine-readable output.
 
 ```console
-tailscale version --track=release-candidate
-tailscale update --track=release-candidate
+tailscale dns query --json example.com
+tailscale dns status --json
 ```
 
-## Inspection commands
 
-### Preferences, identity, and Services (since 1.102.2)
+### Waiting for bindable resources (1.96.2)
+
+Use `tailscale wait` before starting an application that needs to bind to a Tailscale resource. The command waits for the resource to become available for binding.
+
+
+### Asserting a node IP (1.96.2)
+
+Use `tailscale ip --assert` to check that a specific address is among the node's Tailscale IPs.
 
 ```console
-tailscale get
-tailscale whoami
-tailscale service list
+tailscale ip --assert=100.64.0.10
 ```
 
-These commands expose the current node's preferences, user and device identity,
-and visible Tailscale Services. `tailscale status --peers=false` includes the
-current device name.
 
-## Tailscale SSH
+### Current node preferences (1.102.2)
 
-### Publickey-first clients (since 1.80.0)
+Run `tailscale get` to read the current node's preferences in v1.102.1 and later.
 
-As of 1.80.2, Linux, macOS, and FreeBSD again accept clients that skip SSH
-`none` authentication and begin with `publickey`, restoring earlier behavior.
 
-### Direct IP without MagicDNS (since 1.88.1)
+### Current user and device (1.102.2)
 
-Tailscale SSH works when the destination is an IP address and MagicDNS is
-disabled.
+Run `tailscale whoami` to inspect both the current user and device in v1.102.1 and later.
 
-### Linux audit event (since 1.94.1)
 
-Successful Tailscale SSH authentication on Linux emits a `LOGIN` message to the
-kernel audit subsystem.
+### Services visible to a node (1.102.2)
 
-### Account and socket validation (since 1.102.2)
+Run `tailscale service list` to show the Tailscale Services visible to the current node in v1.102.1 and later.
 
-Unix-socket forwarding honors symlink permissions. Tailscale SSH rejects UIDs
-and numeric-only usernames, so replace numeric SSH identities with supported
-account names.
 
-## Taildrive
+### Local device name in status output (1.102.2)
 
-### Hosts without `su` (since 1.88.1)
+In v1.102.1, `tailscale status --peers=false` includes the current device name.
 
-Folder sharing works on Linux and other Unix-like systems without the `su`
-command, and shared files remain consistently accessible.
 
-### macOS GUI sharing (since 1.90.1)
+### Device tag changes from the CLI (1.98.1)
 
-The macOS client no longer provides `tailscale drive`. Share directories
-through the client GUI.
+Version 1.98.9 fixes unexpected logout when changing a device tag from the CLI.
+
+
+## Tailscale SSH permissions and session lifecycle
+
+### Tailscale SSH account names and socket forwarding (1.98.1)
+
+Version 1.98.9 rejects UIDs, numeric-only usernames, and usernames beginning with a dash for Tailscale SSH. Unix socket forwarding respects symlink permissions.
+
+
+### Tailscale SSH security updates (1.102.2)
+
+Version 1.102.1 fixes TS-2026-010 by passing Tailscale SSH environment variables to child processes through inherited file descriptors. Version 1.98.10 extends the account-name validation fixes for TS-2026-006 to additional cases.
+
+
+### Tailscale SSH Unix socket forwarding permissions (2026-10-tailscale-release-notes; client v1.104.4)
+
+Local and remote Unix socket forwards run with the authenticated user's permissions. The user must have permission to access the target socket. [TS-2026-014](https://tailscale.com/security-bulletins#ts-2026-014)
+
+
+### Tailscale SSH session memory (2026-10-tailscale-release-notes; client v1.104.4)
+
+Tailscale SSH bounds session memory usage and releases that memory when the peer disconnects, preventing session activity from exhausting `tailscaled` memory. [TS-2026-015](https://tailscale.com/security-bulletins#ts-2026-015)
+
+
+### Tailscale SSH check mode approval expiry (2026-11-tailscale-release-notes)
+
+Starting in v1.104.5, established Tailscale SSH sessions stay connected when a check mode approval expires. [Client release notes](https://tailscale.com/changelog/#2026-11-02-client)
+
+
+### Tailscale SSH restarts and background tasks (2026-11-tailscale-release-notes)
+
+Version 1.104.5 fixes an issue that could hang Tailscale SSH restarts or terminate background tasks. [Client release notes](https://tailscale.com/changelog/#2026-11-02-client)
+
+
+## SSH connectivity and login auditing
+
+### Publickey-first Tailscale SSH clients (1.80.0)
+
+On Linux, macOS, and FreeBSD, v1.80.2 restores support for SSH clients that skip the `none` authentication method and start with `publickey`.
+
+
+### Peer owner names and Tailscale SSH (1.80.0)
+
+Version 1.80.2 restores peer owner display names in cases where they went missing. Missing names in `tailscale status` could also prevent incoming Tailscale SSH connections from being accepted.
+
+
+### Tailscale SSH by IP address (1.88.1)
+
+With MagicDNS disabled, you can connect to a Tailscale SSH server using its tailnet IP address.
+
+
+### SSH login auditing on Linux (1.94.1)
+
+Successful Tailscale SSH authentication emits a `LOGIN` message to the Linux kernel audit subsystem.
+
+
+### SSH session recorder connections (1.90.1)
+
+Version 1.90.5 fixes a 10-second connection stall to `tsrecorder` on Linux in tailnets that use SSH session recording.
+
+
+## Taildrive and Taildrop
+
+### Taildrive without `su` (1.88.1)
+
+Linux and other Unix-like hosts can share folders through Taildrive even if `su` is missing.
+
+
+### Taildrive sharing on macOS (1.90.1)
+
+Use the macOS client GUI to share Taildrive directories. The `tailscale drive` command for sharing directories was removed on macOS.
+
+
+### macOS Taildrive folder picker (1.88.1)
+
+Version 1.88.3 restores the device list under **File Sharing > Choose Shared Folders**.
+
+
+### Taildrop from the macOS Share menu (1.92.1)
+
+macOS v1.92.2 restores sending files via Taildrop from the system Share menu.
+
+
+## Client and relay metrics
+
+### DERP and Peer Relay metrics (1.94.1)
+
+Use `tailscaled_home_derp_region_id` to monitor the client’s home DERP region. Peer Relay hosts expose `tailscaled_peer_relay_forwarded_packets_total` and `tailscaled_peer_relay_forwarded_bytes_total` for forwarded traffic.
+
+
+### Peer Relay endpoint metric (1.96.2)
+
+Peer Relay hosts expose the `tailscaled_peer_relay_endpoints` gauge.
+
+
+### Serve traffic metrics for Services (1.102.2)
+
+Client v1.102.1 exposes `tailscaled_serve_outbound_bytes_total` and `tailscaled_serve_inbound_bytes_total` to count bytes sent to and received from peers on Serve connections for Tailscale Services.
+
+
+## Session recording and Recorder operation
+
+### Session recording reliability (1.90.1)
+
+Recorder v1.90.5 restores `kubectl exec` recordings and keeps recording sessions that exceed one minute. Caching recordings also continues when it takes more than one minute.
+
+
+### Session recording search (1.90.1)
+
+The v1.90.5 recorder web interface supports filtering and free-text search over recording metadata such as user ID, date, and invoked commands.
+
+
+### Recorder auth keys from files (1.92.1)
+
+In `tsrecorder` v1.92.3, set `TS_AUTHKEY_FILE` to the path of a file containing the auth key, such as a mounted secret.
+
+```sh
+TS_AUTHKEY_FILE=/run/secrets/tailscale-authkey tsrecorder
+```
+
+
+### Recorder startup indexing (1.102.2)
+
+Recorder v1.102.2 skips empty recording placeholder files when building its index at startup.
+
+
+### Recorder container settings (changelog, 2026-12-01)
+
+Use `TS_STATE` or `--state` to select a Kubernetes Secret for `tsrecorder` state. Set `TSRECORDER_DST`, `TSRECORDER_BUCKET`, `TSRECORDER_HOSTNAME`, and `TSRECORDER_UI` for the recording destination, S3 bucket, hostname, and web UI respectively. [Recorder deployment](https://tailscale.com/kb/1263/session-recording-s3#deploy-the-recorder-node)
+
+
+## Aperture CLI and sandboxes
+
+### Aperture CLI and sandboxes (changelog, 2026-12-01)
+
+The alpha Aperture CLI applies gateway policy, guardrails, and observability when launching coding agents on devices inside or outside the tailnet. Sandboxes are in private alpha and can run ephemerally from chat or as longer-lived environments, with hosted and third-party options. [Aperture CLI](https://tailscale.com/docs/aperture/cli)

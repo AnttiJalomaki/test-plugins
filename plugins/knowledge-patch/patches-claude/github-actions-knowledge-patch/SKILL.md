@@ -10,196 +10,185 @@ metadata:
 
 # GitHub Actions Knowledge Patch
 
-Use this skill when writing, reviewing, securing, or operating GitHub Actions
-workflows and runner fleets. Check trust boundaries first for workflows that
-run with elevated permissions or consume pull-request-controlled input, then
-verify runner versions and preview availability before relying on newer
-interfaces.
+Load this skill when working on GitHub Actions workflow behavior, security
+policies, self-hosted runner maintenance, or hosted runner selection.
+Use the topic references for the full conditions and operational details.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [security-trust-and-policy.md](references/security-trust-and-policy.md) | Privileged pull-request refs, cache trust, checkout safeguards, approval holds, action allowlists, execution rulesets, and OIDC identity |
-| [self-hosted-runners.md](references/self-hosted-runners.md) | Registration and update gates, enforcement dates and brownouts, fleet discovery, custom autoscaling, and runner environment interfaces |
-| [workflow-semantics-and-limits.md](references/workflow-semantics-and-limits.md) | Concurrent steps, cancellation behavior, reusable-workflow limits, manual-dispatch inputs, and self-repository references |
-| [hosted-runner-images.md](references/hosted-runner-images.md) | Windows Server 2025 with Visual Studio 2026, macOS 26 Intel, and M2 macOS labels |
+| [Hosted Runner Images](references/hosted-runner-images.md) | Windows and Visual Studio image selection; Intel macOS preview; M2 larger runners |
+| [Security, Trust, and Policy](references/security-trust-and-policy.md) | Run holds; cache restrictions; fork checkout guards; allowlisting; execution protections; OIDC; Copilot coding agent |
+| [Self-Hosted Runners](references/self-hosted-runners.md) | Version enforcement and inventory; scale set client; ephemeral runner exit; internal Node.js runtime |
+| [Workflow Semantics and Limits](references/workflow-semantics-and-limits.md) | Pull request refs and environment rules; self-repository references; concurrency; limits; step metadata |
 
-## Apply this patch
+## Breaking behavior and upgrade requirements
 
-1. Identify the event, execution ref, actor trust, permissions, environment,
-   and cache scope before changing a workflow.
-2. Treat `pull_request_target` and pull-request-derived `workflow_run` jobs as
-   privileged contexts. Do not fetch or execute fork code without an explicit,
-   reviewed trust design.
-3. Keep the fork protection in `actions/checkout` enabled unless the workflow
-   has undergone a security review.
-4. For self-hosted runners, check both the registration minimum and the moving
-   release-age requirement; they are separate gates.
-5. Gate features that require runner `2.336.0`, including concurrent-step
-   behavior, new environment interfaces, and `$/` repository references.
-6. Confirm that public-preview images, clients, and policy controls are
-   available at the required repository or enterprise scope.
-7. Open the indexed reference before implementing security policy, scheduling
-   fleet work, or choosing a hosted-runner label.
+### Pull request execution and environment filters
 
-## Security and trust changes
+Since December 8, 2025, `pull_request_target` takes its workflow file and default
+checkout from the repository's default branch regardless of the pull request's
+base branch. `GITHUB_REF` points to the default branch and `GITHUB_SHA` to its
+latest commit.
 
-### Re-evaluate `pull_request_target` refs
+Environment branch rules match the execution ref in `GITHUB_REF`. Update filters
+to match `refs/pull/<number>/merge` for `pull_request`, `pull_request_review`, and
+`pull_request_review_comment`, or the default branch for `pull_request_target`.
 
-`pull_request_target` always loads its workflow and commit from the default
-branch. `GITHUB_REF` is the default branch and `GITHUB_SHA` is the latest
-commit on that branch, including when the pull request targets another base
-branch.
+### Default-branch cache restrictions
 
-Environment branch protections evaluate the execution ref rather than
-`HEAD_REF`. For `pull_request`, `pull_request_review`, and
-`pull_request_review_comment`, the execution ref is
-`refs/pull/number/merge`; for `pull_request_target`, it is the default branch.
-Update environment branch patterns that assumed the previous behavior.
+Actions cache access is read-only for untrusted triggers. The default-branch
+read-only rule applies when a non-collaborator can trigger the event and both
+execution and cache scope use the shared default-branch SHA, as in
+`pull_request_target`, `issue_comment`, and fork-PR `workflow_run` cascades.
 
-### Expect read-only caches in untrusted default-branch contexts
+Restores still work. When a save is denied, `actions/cache` logs a warning and
+continues the job. Populate the shared cache from a write-enabled trigger such
+as `push`, `schedule`, or `workflow_dispatch`. Events using other cache scopes,
+such as `pull_request` and `release`, retain read-write access.
 
-The cache token is read-only when an untrusted actor can trigger an event and
-both the execution and cache scope use the shared default-branch SHA. Restores
-still work. A blocked save emits a warning without failing the job.
+See [Security, Trust, and Policy](references/security-trust-and-policy.md) for
+the full list of write-enabled trigger examples.
 
-Populate required caches from a trusted workflow such as `push`; do not treat
-the warning as proof that a cache was updated. See the security reference for
-the events that retain read-write access.
+### Fork checkout guard and pinned action versions
 
-### Keep fork checkout protection enabled
+`actions/checkout@v7` refuses to fetch fork PR code on `pull_request_target` and
+on `workflow_run` when the originating event matches `pull_request*`.
+The guard checks whether `repository` points to the fork or `ref` resolves to
+the PR head or merge ref or SHA. The `allow-unsafe-pr-checkout` step input is
+an explicit opt-out for reviewed exceptions.
 
-`actions/checkout` v7 rejects fork pull-request head or merge checkouts in
-`pull_request_target` and in `workflow_run` when the originating event is a
-`pull_request*` event. Same-repository pull requests and ordinary
-`pull_request` runs are unaffected.
+The revised enforcement date for checkout backports was July 20, 2026, covering
+supported major versions above v1. Floating major tags pick up the fix
+automatically; commit SHA and minor or patch version pins require an explicit
+upgrade.
 
-Use `allow-unsafe-pr-checkout` only after explicit review. The checkout action
-cannot protect shell-based fetches or checkouts of unrelated repositories.
+### Self-hosted runner registration and updates
 
-### Account for automatic approval holds
+On the hosted service, self-hosted runners need version `2.329.0` or later to
+register or re-register. To keep receiving jobs, runners must apply available
+releases within 30 days, including patch releases. A critical security update
+pauses job queuing until the update is installed.
 
-On github.com, certain workflow runs identified as potentially malicious are
-automatically held in public repositories. A repository collaborator with
-write access must approve a held run through an authenticated web session.
-No repository configuration is required, and GitHub Enterprise Server is not
-covered.
+Auto-updating runners need access to the update service. For manually updated
+fleets, refresh installation scripts, deployment automation, and runner images
+as releases become available, and recreate runners built from stale templates.
 
-### Apply policy before a run starts
+See [Self-Hosted Runners](references/self-hosted-runners.md) for enforcement
+dates and version inventory through the REST API and registration audit events.
 
-Action and reusable-workflow allowlisting is available on Free, Team, and
-Enterprise plans. Repository policy can restrict execution to an explicitly
-selected set of actions and reusable workflows.
+### Internal Node.js runtime
 
-Public-preview workflow execution protections add rulesets at enterprise,
-organization, and repository scope. Actor and event rules are evaluated before
-a run starts. These protections are configured separately from general Actions
-settings under **Actions > Policies**.
+Starting in runner `2.338.0`, `hashFiles()`, `./run.sh --check`, and the `runsvc.sh`
+service wrapper use Node.js 24. To temporarily use Node.js 20 for `hashFiles()`
+and `./run.sh --check` only, set this in the runner's environment, for example
+in its `.env` file:
 
-Use evaluate mode to preview enforcement, and use custom properties to target
-repositories from organization-wide rulesets.
-
-### Bind OIDC decisions to a job
-
-OIDC tokens include `check_run_id` alongside claims such as `run_id` and
-`run_attempt`. Use `check_run_id` when an external authorization or audit
-system must identify the exact job and compute that requested a token.
-
-## Self-hosted runner enforcement
-
-### Enforce both version gates
-
-Runner `2.329.0` is the minimum for configuring or re-registering a
-self-hosted runner on the new platform. It is not a permanent execution floor.
-Every runner release, including patch releases, must be installed within 30
-days of publication or the service stops queuing jobs to that runner.
-
-Auto-update satisfies the moving requirement when its update service is
-reachable. Fleets with auto-update disabled need a regular manual upgrade
-process. A critical security release pauses job queuing until installed and
-does not receive the normal grace period.
-
-### Plan for cloud enforcement
-
-| Deployment | Full enforcement |
-| --- | --- |
-| Enterprise Cloud with Data Residency | July 31, 2026 |
-| Enterprise Cloud | September 25, 2026 |
-| Enterprise Server | Not affected |
-
-Registration-only and registration-and-runtime brownouts precede standard
-Enterprise Cloud enforcement. Consult
-[self-hosted-runners.md](references/self-hosted-runners.md) for every date and
-window before scheduling fleet work.
-
-### Audit the whole fleet
-
-Use the self-hosted-runners REST API with API version `2026-03-10` to obtain
-runner versions. Registration audit-log events include versions but are not a
-complete inventory because they exist only when a runner registers. Runtime
-annotations identify outdated runners before enforcement.
-
-### Separate autoscaling orchestration from infrastructure
-
-The public-preview `actions/scaleset` Go client handles runner scale-set API
-orchestration for custom autoscalers outside Kubernetes. Infrastructure setup,
-provisioning, scaling, and runner destruction remain the integrator's
-responsibility. Actions Runner Controller remains the recommended Kubernetes
-implementation.
-
-## Workflow behavior and limits
-
-### Coordinate concurrent steps explicitly
-
-Steps can run asynchronously with `background: true` while retaining separate
-logs. Use `wait` for a named earlier step, `wait-all` for all earlier
-background steps, and `cancel` for graceful termination. `parallel` starts a
-group as background steps and then waits for them.
-
-```yaml
-jobs:
-  integration:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Start service
-        run: ./serve
-        background: true
-      - name: Exercise service
-        run: ./test
+```dotenv
+ACTIONS_RUNNER_FORCED_INTERNAL_NODE_VERSION=node20
 ```
 
-On runner `2.336.0`, canceled background steps no longer affect the job result,
-and cancellation waits for the worker to finish. Gate runner versions when
-workflow correctness depends on these semantics.
+### Automatic workflow holds
 
-### Use the expanded workflow limits
+On the hosted service, runs flagged as potentially malicious in public
+repositories are automatically held before starting. A repository collaborator
+with write access must review and approve the run through an authenticated web
+session for it to proceed.
 
-- A run can nest up to 10 reusable workflows.
-- A run can call up to 50 reusable workflows in total.
-- `workflow_dispatch` accepts up to 25 top-level inputs, including API starts.
+## Workflow features and limits
 
-### Reference the current repository without checkout
+### Self-repository actions and reusable workflows
 
-A `uses:` value beginning with `$/` resolves an action or reusable workflow in
-the same repository at the exact commit being run. It works anywhere `./`
-references work, does not require checkout, is available on github.com, and
-requires runner `2.336.0` or later.
+On the hosted service, `uses: $/<path>` resolves an action or reusable workflow
+in the same repository at the exact commit being run. Internal references
+follow a caller's pinned SHA without a checkout. Runner `2.336.0` or later is
+required.
 
-## Runner interfaces and hosted images
+The syntax works in workflow steps, composite action steps, nested composition,
+and reusable workflow calls:
 
-Runner `2.336.0` supports `$GITHUB_ARTIFACTS` environment files and exposes the
-effective cache mode through `ACTIONS_CACHE_MODE`. Workflows and actions that
-consume either interface require that runner version or later.
+```yaml
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: $/.github/actions/build
+  test:
+    uses: $/.github/workflows/test.yml
+```
 
-Current hosted-runner choices in this patch include:
+### Concurrent steps
 
-- public-preview `windows-2025-vs2026` for Windows Server 2025 with Visual
-  Studio 2026 validation;
-- public-preview `macos-26-large` for macOS 26 on Intel larger runners; and
-- generally available M2 xlarge labels from macOS 13 through macOS 15,
-  including `macos-latest-xlarge`.
+Set `background: true` to start a step asynchronously and continue to the next
+step while keeping separate logs.
 
-Read [hosted-runner-images.md](references/hosted-runner-images.md) before
-selecting a label; preview status, architecture, and image migration affect
-reproducibility.
+```yaml
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Background work
+        run: sleep 5
+        background: true
+      - run: echo "Foreground work"
+```
+
+Use `wait` to join selected background steps, `wait-all` to join all prior
+background steps, `cancel` to stop a background step gracefully, or `parallel`
+to run a group concurrently and wait for it. In runner `2.336.0`, canceling a
+background step leaves the overall job result unaffected.
+
+### Workflow limits
+
+| Capability | Limit |
+| --- | --- |
+| Nested reusable workflows in a single workflow run | Up to 10 |
+| Total workflows called in a single workflow run | Up to 50 |
+| `workflow_dispatch` inputs for manual and API-triggered runs | Up to 25, up from 10 |
+
+### Step metadata and setup logging
+
+Runner `2.336.0` exposes the effective cache mode to steps through
+`ACTIONS_CACHE_MODE`, adds support for the `$GITHUB_ARTIFACTS` environment file,
+and reports lockfile use in the job setup log when running with locked
+dependencies.
+
+## Trust and policy controls
+
+Repository administrators on all plans can restrict which actions and reusable
+workflows are allowed to run.
+
+Public-preview workflow execution protection rulesets allowlist workflow
+actors and events at enterprise, organization, or repository scope and are
+evaluated before a run. Configure them under **Actions > Policies**. Use custom
+properties to target organization rulesets and evaluate mode to see what would
+be blocked before enforcing the rules.
+
+Actions OIDC tokens include `check_run_id` alongside `run_id` and `run_attempt`.
+Use `check_run_id` to associate an external authorization decision or audit
+record with the specific job that requested the token.
+
+Organizations can use Copilot coding agent with Actions disabled.
+
+## Runner selection and autoscaling
+
+| Hosted image | Selection and status |
+| --- | --- |
+| Windows Server 2025 with Visual Studio 2026 | Dedicated preview: `runs-on: windows-2025-vs2026` |
+| macOS 26 on Intel larger runners | Public preview: `runs-on: macos-26-large` |
+| M2 macOS larger runners | Generally available: `macos-latest-xlarge`, `macos-15-xlarge`, `macos-14-xlarge`, or `macos-13-xlarge` in `runs-on` |
+
+See [Hosted Runner Images](references/hosted-runner-images.md) for the announced
+Windows image availability and migration schedule.
+
+The standalone Go scale set client is in public preview for self-hosted runner
+autoscalers outside Kubernetes and supports multiple labels per scale set.
+It handles scale set API interactions; your automation implements provisioning,
+teardown, and scaling decisions. Multi-label support was also planned for
+Actions Runner Controller `0.14.0`.
+
+In runner `2.336.0`, an ephemeral runner exits if the broker returns
+`job-not-found` when the runner acknowledges a job.

@@ -1,54 +1,93 @@
 # Discovery, Networking, and Service Mesh
 
-## Deploy External Service Monitor without a local agent
+## Network addressing and traffic redirection
 
-Since 1.21.0, Consul External Service Monitor can connect directly to Consul servers over one outbound TCP connection. It no longer requires a colocated Consul agent and does not join cluster gossip. This reduces the network access needed for deployments in constrained environments.
+### IPv6 deployment support (1.22.0)
 
-## Drive health state from a session
+Consul supports IPv4 and IPv6 addresses in agent and service configurations on VMs and Kubernetes. Use one address family per datacenter, and use IPv4 on OpenShift, Nomad, and ECS.
 
-Since 1.21.0, a Consul session can update a health check's state. Use this when session lifecycle should directly affect the health presented through service discovery.
+### IPv6 loopback defaults (1.22.0)
 
-## Register and resolve multiple service ports
+`consul connect envoy` bootstrap uses `127.0.0.1` in IPv4-only environments and `::1` in IPv6 or dual-stack environments. With an IPv6 agent bind address, `upstream.local_bind_address` and `proxy.local_service_address` also default to `::1`.
 
-Since 1.22.0, service definitions accept an optional `ports` parameter for registering multiple catalog ports. Kubernetes Service sync also supports multi-port Kubernetes Services. Consul DNS exposes a `port` field so a lookup can target a specific service port.
+### Traffic redirection backends and migration
 
-Keep port names consistent across the workload, catalog registration, Kubernetes Service, DNS query, and mesh configuration.
+(1.22.0-update-2) Consul supports `ip6tables` for IPv6 and dual-stack traffic redirection.
 
-## Plan IPv6 and dual-stack deployments
+(2026-10-hashicorp-consul-release-notes) `consul connect redirect-traffic`, the Consul container images, and the `sdk/nftables` package now use `nft` with stateful NAT in `inet` chains for IPv4 and IPv6, which requires Linux 5.2 or a kernel with the feature backported. Before running the command during an in-place host or VM upgrade, remove the old Consul-managed `iptables` and `ip6tables` rules, update image scripts to use `nft`, and specify exclusions as numeric UIDs and outbound IP addresses or CIDRs.
 
-Since 1.22.0, agents and services on VMs and Kubernetes can use IPv4 or IPv6. Prefer a single address family within each datacenter. IPv6 is not supported on OpenShift, Nomad, or ECS for this behavior.
+### DNS SRV auto-join (2026-10-hashicorp-consul-release-notes)
 
-Envoy bootstrap selects loopback by environment:
+The `srv` cloud auto-join provider discovers join targets through DNS SRV records.
 
-- IPv4-only: `127.0.0.1`.
-- IPv6 or dual-stack: `::1`.
-- When the agent bind address is IPv6, `upstream.local_bind_address` and `proxy.local_service_address` also default to `::1`.
+## Service registration, discovery, and health
 
-Audit explicit loopback values when moving an existing datacenter to IPv6 or dual-stack.
+### Multi-port service discovery (1.22.0)
 
-## Keep Envoy versions compatible
+Use the optional `ports` field in a service definition to register multiple ports for catalog discovery. Kubernetes Service sync also registers multi-port Services, and Consul DNS lets clients select a specific service port using its `port` field.
 
-In 1.22.0, Consul bundles Envoy 1.35.3 and no longer supports Envoy 1.31.10. With Envoy 1.35 and later, generated configuration includes a TLS transport socket only when a CA bundle is present, avoiding startup failure when there is no bundle.
+### External Service Monitor deployment (1.21.0)
 
-In 2.0.0, the compatible service-mesh Envoy level is 1.37.2 or newer. This is especially important when Envoy is installed or pinned separately. Before a rolling upgrade, choose an Envoy version supported by both the old and new Consul versions when possible.
+Consul External Service Monitor (ESM) can run without a colocated Consul agent. ESM connects directly to the Consul servers over a single outbound TCP connection and no longer participates in cluster gossip.
 
-## Route Enterprise mesh traffic to named ports
+### Session-driven health check updates (1.21.0)
 
-Since 2.0.0, Enterprise sidecars can advertise named local ports through `proxy.local_service_ports`. An upstream selects a named service port through `proxy.upstreams[].destination_port`.
+A Consul session can update a health check's status directly.
 
-The application address depends on proxy mode:
+### Catalog deregistration for peered objects (2026-09-hashicorp-consul-release-notes)
 
-- Direct mode continues to dial `localhost:<bind-port>`.
-- Transparent proxy mode dials `<port-name>.<service>.virtual.consul`.
+`Catalog.Deregister` now rejects requests with a non-default `PeerName`. Peer-imported catalog objects are removed through Consul's peering subsystem.
 
-Do not substitute the virtual address into a direct-mode application configuration.
+### Enterprise catalog health check updates (2026-10-hashicorp-consul-release-notes)
 
-## Configure passive upstream health thresholds
+Updating an existing health check via `Catalog.Register` requires write permission on the node or service that owns the check.
 
-Since 2.0.0, Enterprise `PassiveHealthCheck` configuration adds:
+## Named-port routing and upstreams
 
-- `Consecutive5xx` for general HTTP 5xx responses.
-- `ConsecutiveGatewayFailure` for HTTP 502, 503, and 504 responses.
-- `EnforcingConsecutiveGatewayFailure` to control enforcement for that gateway-failure threshold.
+### Named-port service mesh routing (2.0.0)
 
-Use these values to tune Envoy outlier detection. Calibrate them to traffic volume and retry behavior so intermittent gateway errors do not eject a healthy upstream too aggressively.
+In Enterprise, sidecar proxies advertise the local service's named ports with `proxy.local_service_ports`, and upstreams select one with `proxy.upstreams[].destination_port`. Applications in direct mode dial `localhost:<bind-port>`, while transparent proxy mode can dial `<port-name>.<service>.virtual.consul`, for example `grpc.payments.virtual.consul`.
+
+### Enterprise discovery chains for named ports (2026-09-hashicorp-consul-release-notes)
+
+When a multiport service has a `service-router`, `service-splitter`, or `service-resolver`, upstreams targeting the default port or omitting the port follow the configured discovery chain. Upstreams that select another named port connect directly to that port on the root service.
+
+### Enterprise named ports across peers (2026-10-hashicorp-consul-release-notes)
+
+Upstreams can select a named port on a peered multiport service with `destination_port`.
+
+### Passive upstream health checks (2.0.0)
+
+Enterprise upstream defaults can set `Consecutive5xx`, `ConsecutiveGatewayFailure`, and `EnforcingConsecutiveGatewayFailure` in `PassiveHealthCheck` to tune Envoy outlier detection for 5xx responses and gateway failures (502, 503, and 504).
+
+### Proxy-local DNS listeners (2026-10-hashicorp-consul-release-notes)
+
+The proxy serves DNS for virtual IPs on UDP `127.0.0.1:8653` for explicit, intention-allowed transparent, and peered upstreams it can reach. When the agent has DNS recursors configured, the proxy also forwards DNS queries to them via UDP `127.0.0.1:8654`.
+
+## Federation and mesh gateways
+
+### Central mesh configuration in WAN federation (rolling-upgrade-procedures)
+
+Enable central service configuration on the client agents to centrally configure sidecars and mesh gateways in a WAN-federated mesh.
+
+```hcl
+enable_central_service_config = true
+```
+
+### Remote mesh gateways with DNS hostnames (2.0.0-update-2)
+
+For non-peered targets on EKS, remote-mode mesh gateways can use the DNS hostname assigned by a Network Load Balancer.
+
+## Mesh certificates and intention policy
+
+### Mesh leaf rotation without draining connections (2026-10-hashicorp-consul-release-notes)
+
+Connect sidecars and terminating gateways now receive their downstream Connect leaf certificates and CA roots over SDS. Established connections stay open during leaf rotation.
+
+### Default intention policy on servers (2026-10-hashicorp-consul-release-notes)
+
+The intention check CLI and API, service topology, and transparent proxy upstream discovery now honor a configured `default_intention_policy` when it differs from `acl.default_policy`. This lets the check and topology reflect the mesh policy and lets transparent proxies discover upstreams allowed by that policy.
+
+### Enterprise intention creation in admin partitions (2026-10-hashicorp-consul-release-notes)
+
+`consul intention create -partition team-a` creates or replaces intentions through the config-entry API. `-meta` still uses the legacy API and fails in non-default partitions, where metadata can instead be set in the entry-level `Meta` of a `service-intentions` entry via `consul config write`.

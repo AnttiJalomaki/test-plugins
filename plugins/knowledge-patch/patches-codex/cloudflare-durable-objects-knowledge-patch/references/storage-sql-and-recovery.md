@@ -1,90 +1,183 @@
 # Storage, SQL, and recovery
 
-## Exhaust SQL cursors before `await`
+## SQLite availability and schema migrations
 
-A `SqlStorageCursor` is not a stable snapshot across an `await`. If iteration
-resumes after the object yields, it can observe later mutations, including
-writes made in a later implicit transaction that ultimately rolls back.
-Materialize the result synchronously before yielding.
+### SQLite storage reaches general availability
 
-```ts
-const rows = this.ctx.storage.sql.exec("SELECT * FROM users").toArray();
-await fetch("https://example.com", {
-  method: "POST",
-  body: JSON.stringify(rows),
+*Attribution: `2025`.*
+
+SQLite-backed Durable Objects reached general availability with a 10 GB database limit per object. The release deferred migration of existing KV-backed classes to SQLite.
+
+### Track SQLite schema versions in a table
+
+Durable Object SQLite leaves `PRAGMA user_version` unsupported. Record applied migrations in a table and check it when each object instance initializes.
+
+### Per-object SQLite migrations with the Actors SDK
+
+Wrap `ctx.storage` in `Storage` to manage SQLite schema migrations in a Durable Object. Assign increasing `idMonotonicInc` values and await `runMigrations()` before querying with the `sql` tagged template.
+
+```js
+import { DurableObject } from "cloudflare:workers";
+import { Storage } from "@cloudflare/actors/storage";
+
+export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.storage = new Storage(ctx.storage);
+    this.storage.migrations = [{
+      idMonotonicInc: 1,
+      description: "Create users table",
+      sql: "CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY)"
+    }];
+  }
+
+  async fetch(request) {
+    await this.storage.runMigrations();
+    const id = new URL(request.url).searchParams.get("id") ?? "1";
+    return Response.json(this.storage.sql`SELECT id FROM users WHERE id = ${id}`);
+  }
+}
+```
+
+### SQLite access in Python Durable Objects
+
+Subclass `DurableObject` from `workers` and use the constructor's `ctx.storage.sql` to query the object's SQLite database. A row returned by `one()` exposes its columns as attributes.
+
+```python
+from workers import DurableObject, Response
+
+class Greeting(DurableObject):
+    def __init__(self, ctx, env):
+        self.ctx = ctx
+        self.env = env
+
+    def fetch(self, request):
+        row = self.ctx.storage.sql.exec("SELECT 'Hello' AS greeting").one()
+        return Response(row.greeting)
+```
+
+## SQL execution and cursors
+
+### Bind parameters in the final SQL statement
+
+When `ctx.storage.sql.exec()` runs several semicolon-separated statements, it binds arguments to the final statement and returns that statement's cursor. Use separate calls for earlier statements that need bindings.
+
+```js
+const row = ctx.storage.sql.exec(
+  "CREATE TABLE IF NOT EXISTS events (name TEXT); INSERT INTO events (name) VALUES (?) RETURNING name",
+  "ready",
+).one();
+```
+
+### Raw and object rows share a cursor
+
+`cursor.raw()` yields arrays of column values and advances the same cursor as iteration over row objects. `toArray()` consumes the remaining rows, and `one()` on a fresh cursor throws if the query returns zero or multiple rows.
+
+```js
+const cursor = ctx.storage.sql.exec("SELECT 1 AS n UNION ALL SELECT 2 AS n ORDER BY n");
+cursor.raw().next().value; // [1]
+cursor.toArray(); // [{ n: 2 }]
+```
+
+### Consume SQL cursors before awaiting
+
+A cursor resumed after an `await` can see changes made after the query started, including writes from a later implicit transaction that may still roll back. Materialize the rows synchronously with `cursor.toArray()` or `Array.from(cursor)` before yielding.
+
+```js
+const rows = ctx.storage.sql.exec("SELECT name FROM events").toArray();
+```
+
+### Large SQL integers can lose precision
+
+SQL numeric columns come back as JavaScript numbers, which can round 64-bit integers outside the safe integer range. Select `CAST(id AS TEXT)` when the application needs the exact value.
+
+### SQLite extension support
+
+Durable Object SQL includes SQLite's math functions and supports the FTS5 `fts5vocab` module for querying indexed terms.
+
+```sql
+CREATE VIRTUAL TABLE notes USING fts5(body);
+INSERT INTO notes VALUES ('hello');
+CREATE VIRTUAL TABLE note_terms USING fts5vocab(notes, 'row');
+SELECT term, doc, cnt FROM note_terms;
+```
+
+## Transactions and durability
+
+### Keep atomic storage writes in one transaction
+
+Consecutive SQLite writes issued without an intervening `await` are coalesced into one implicit transaction. Use `this.ctx.storage.transaction()` when multiple awaited storage writes must commit together.
+
+### Open SQL transactions through the storage API
+
+`ctx.storage.sql.exec()` rejects transaction-control statements such as `BEGIN TRANSACTION` and `SAVEPOINT`. Open the transaction with `ctx.storage.transactionSync()` or `ctx.storage.transaction()`.
+
+### SQLite transactions include direct storage calls
+
+On SQLite, SQL and KV operations on `ctx.storage` participate in the enclosing `transaction()` callback without using its `txn` argument. For synchronous storage operations, `transactionSync()` takes a synchronous callback and rolls back if it throws.
+
+```js
+const storage = ctx.storage;
+await storage.transaction(async () => {
+  storage.sql.exec("CREATE TABLE IF NOT EXISTS events (name TEXT)");
+  await storage.put("eventsSchemaReady", true);
 });
 ```
 
-## `exec()` and cursor semantics
+### Wait for unconfirmed writes to persist
 
-One `exec()` call may contain semicolon-separated statements, but parameter
-bindings apply only to the last statement and the returned cursor represents
-only that statement. The cursor's object iterator and `raw()` iterator consume
-the same position. `one()` throws unless the result has exactly one row.
+The `allowUnconfirmed` option lets outbound messages proceed while an asynchronous KV write is pending. The `put()` promise can resolve while the write is still buffered, so await `storage.sync()` before sending a message that depends on prior writes being durable.
 
-## Transactions use storage callbacks
-
-`sql.exec()` rejects transaction-control statements such as `BEGIN TRANSACTION`
-and `SAVEPOINT`. Use `transactionSync()` for synchronous SQL or synchronous KV
-operations. Its callback must not return a promise; its value becomes the
-transaction's return value, and a thrown exception rolls the transaction back.
-
-```ts
-this.ctx.storage.transactionSync(() => {
-  this.ctx.storage.sql.exec(
-    "UPDATE counters SET value = value + 1 WHERE id = ?",
-    counterId,
-  );
-});
+```js
+ctx.storage.put("checkpoint", 42, { allowUnconfirmed: true });
+await ctx.storage.sync();
 ```
 
-For SQLite-backed objects, direct `ctx.storage` operations—including SQL
-queries—participate in `transaction()`. The older `txn` wrapper is obsolete on
-this backend.
+## Synchronous and asynchronous KV access
 
-## Embedded SQLite extensions
+### Synchronous KV access
 
-The private database supports FTS5, including `fts5vocab`, as well as SQLite's
-JSON functions and operators and math functions. These can be called directly
-from the object's SQL.
+On SQLite-backed objects, `ctx.storage.kv` provides synchronous single-key `get()`, `put()`, and `delete()`, plus `list(options)`, which yields key-value pairs. The synchronous and asynchronous KV APIs share the same data, which is inaccessible through SQL even when `__cf_kv` appears in the table list.
 
-## Point-in-time recovery
-
-PITR bookmarks cover the whole SQLite database, including values written using
-the KV API. A bookmark can target approximately any point in the previous 30
-days. `onNextSessionRestoreBookmark()` schedules an exact restore for the next
-session and returns a pre-restore bookmark that can reverse it. Ordinary lexical
-string comparison orders bookmarks chronologically.
-
-```ts
-const DAY_MS = 24 * 60 * 60 * 1000;
-const target = await this.ctx.storage.getBookmarkForTime(
-  Date.now() - 2 * DAY_MS,
-);
-const undo = await this.ctx.storage.onNextSessionRestoreBookmark(target);
-this.ctx.abort("restore requested");
+```js
+const { kv } = ctx.storage;
+kv.put("job:ready", true);
+const jobs = Array.from(kv.list({ prefix: "job:", limit: 10 }));
 ```
 
-PITR is unavailable in local development. `ctx.abort()` forcibly resets the
-object and logs an uncatchable error carrying its optional message; it is also
-unavailable under `wrangler dev`.
+### Asynchronous KV batch limits
 
-## Synchronous KV on SQLite
+Multi-key `get()` and `delete()` and object-form `put()` accept up to 128 entries per call. A multi-key `get()` omits missing keys and sorts the returned `Map` by the keys' UTF-8 encodings.
 
-`ctx.storage.kv` supplies immediate `get`, `put`, `delete`, and `list` methods
-without promises. `list()` returns key-value pairs ordered by UTF-8 key bytes.
-Its bounds are inclusive `start`, exclusive `startAfter` and `end`, plus
-`prefix`, `reverse`, and `limit`. An unbounded list loads every matching value
-into memory, so apply a limit for large keyspaces.
+### Reverse KV scans keep the same bounds
 
-```ts
-this.ctx.storage.kv.put("profile:42", { name: "Ada" });
-const profile = this.ctx.storage.kv.get("profile:42");
+Both KV `list()` methods use UTF-8 key order, and `reverse: true` changes the traversal order while preserving the bounds. For descending pagination, use the last key from the previous page as the exclusive upper bound `end`.
+
+```js
+const page = await ctx.storage.list({ prefix: "job:", end: "job:050", reverse: true, limit: 25 });
 ```
 
-## Loopback Worker exports
+## Recovery and data deletion
 
-`ctx.exports` exposes loopback bindings to the Worker's own top-level exports
-with the same semantics as `ExecutionContext.ctx.exports`. Do not confuse this
-runtime property with Wrangler's deployment-time Durable Object lifecycle map,
-which is also named `exports`.
+### Restore SQL and KV from chronologically ordered bookmarks
+
+In a deployed SQLite-backed object, `getCurrentBookmark()` captures the current point and `getBookmarkForTime()` accepts a date or epoch milliseconds within the past 30 days. Await `onNextSessionRestoreBookmark()` and restart the object to restore its SQL and KV data. The call returns another bookmark that can undo the restore.
+
+```js
+const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
+const bookmark = await ctx.storage.getBookmarkForTime(oneDayAgo);
+await ctx.storage.onNextSessionRestoreBookmark(bookmark);
+ctx.abort("Restore storage bookmark");
+```
+
+Compare bookmarks from an object's storage history as strings to determine their order. The earlier bookmark sorts first.
+
+### Reset data and scheduled alarms
+
+*Attribution: `2026`.*
+
+On SQLite-backed objects, `deleteAll()` clears the entire SQL database and KV data atomically. A failed call on a legacy KV-backed object can leave some keys undeleted.
+
+With a Worker compatibility date of `2026-02-24` or later, `await this.ctx.storage.deleteAll()` clears stored data and the scheduled alarm on both SQLite-backed and KV-backed Durable Objects.
+
+Earlier compatibility dates require a separate `deleteAlarm()` call to clear the alarm unless the Worker opts in: add `delete_all_deletes_alarm` to the Worker's `compatibility_flags` to have `deleteAll()` clear the scheduled alarm.

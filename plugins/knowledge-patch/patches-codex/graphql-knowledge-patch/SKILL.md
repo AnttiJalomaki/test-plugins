@@ -8,238 +8,201 @@ metadata:
 ---
 
 
-
 # GraphQL Knowledge Patch
 
-Use this skill when implementing, reviewing, or debugging GraphQL schemas,
-execution engines, clients, servers, gateways, or GraphQL-over-HTTP behavior.
-Start with the compatibility checks below, then open the topic reference that
-matches the work.
+Use this skill for GraphQL executable documents, schema validation, input
+coercion, execution, introspection, subscriptions, and HTTP transport.
 
-## Working Method
+> [!CAUTION]
+> Prerelease guidance may change before stable release. The current prerelease
+> version is `GraphQL-over-HTTP draft 2026-07`.
 
-1. Identify whether the change concerns source syntax, schema validation,
-   execution, or HTTP transport.
-2. Inspect the implementation's declared GraphQL specification and
-   GraphQL-over-HTTP support before changing behavior.
-3. Apply the breaking and validation checks before adopting convenience
-   behavior.
-4. Keep transport errors distinct from GraphQL request and execution errors.
-5. Test custom-scalar coercion, non-null propagation, and content negotiation
-   explicitly when they are in scope.
-6. Consult the repository's code, tests, and pinned dependencies for
-   implementation-specific behavior.
-
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [language-and-schema.md](references/language-and-schema.md) | Unicode source text, escapes, schema coordinates, deprecation validation, stable ordering |
-| [execution.md](references/execution.md) | Request extensions, executable descriptions, default coercion, argument errors, response propagation |
-| [http-transport.md](references/http-transport.md) | Media negotiation, GET and POST envelopes, response status mapping, granular failures |
+| [GraphQL Execution](references/execution.md) | Request metadata, defaults, field errors, list propagation, response entries, subscription failures |
+| [GraphQL over HTTP](references/http-transport.md) | Media negotiation, response interpretation, status codes, request envelopes, GET mutations, authorization, persisted operations, schema selection |
+| [GraphQL Language and Schema](references/language-and-schema.md) | Descriptions, strings, coordinates, validation, deprecation, OneOf inputs, interface fragments, introspection order |
 
-## Breaking and Validation Checks
+## Breaking changes and validation constraints
 
-### Do not pass explicit null to non-null control arguments
+### Deprecation rules
 
-The built-in `@deprecated` directive's `reason` argument and introspection's
-`includeDeprecated` arguments are non-null but retain defaults. Omission is
-valid; explicitly supplying `null` is invalid.
+- `@deprecated` takes a non-null `reason`: omit it for the default or pass a string.
+- Explicit `reason: null` is invalid.
+- An implementing type may deprecate a field only if its interface field is also deprecated.
 
-Audit schema generation and introspection clients for patterns such as:
+### Introspection flags
 
-```graphql
-field: String @deprecated(reason: null)
-```
+Introspection's `includeDeprecated` arguments are non-null. Omit the argument
+for the default or pass `true` or `false`; explicit `includeDeprecated: null` is invalid.
 
-and:
+### Operation roots
 
-```graphql
-query {
-  __type(name: "Business") {
-    fields(includeDeprecated: null) {
-      name
-    }
-  }
-}
-```
+Validation rejects an operation if the schema lacks its corresponding root type.
+A mutation document therefore fails validation against a query-only schema.
 
-Omit these arguments to select their defaults.
+### Subscription root directives
 
-### Enforce interface deprecation consistency
+`@skip` and `@include` are forbidden in a subscription's root selection set.
+Put conditional selections below the root field.
 
-An object field cannot be deprecated unless the corresponding interface field
-is also deprecated. Reject a schema that deprecates only the implementing
-object's version of an interface field.
+### Schema and directive definitions
 
-When deprecating an implemented field:
+- Keep an explicit `schema` definition when the schema itself has a description,
+  even with conventional root type names.
+- Schema validation rejects defaults that recursively reapply themselves through
+  omitted input fields, including inside list items.
+- Validate directive definitions for self-references through other directives or
+  types as well as direct uses.
 
-1. Deprecate the interface field.
-2. Deprecate the corresponding fields on implementing objects as needed.
-3. Re-run schema validation before publishing the schema.
+## Input coercion and OneOf
 
-### Classify coercion failures by phase
+### Defaults and field arguments
 
-Variable coercion failures are request errors and prevent execution. Input
-coercion failures encountered while coercing a field's arguments are execution
-errors. The latter participate in partial-result handling and non-null
-propagation.
+Apply the declared type's input coercion to defaults for omitted variables and
+field arguments. A field argument supplied by a variable uses its already coerced
+value directly. Field argument coercion failures are execution errors at the
+field's response path, even if the input coercion rule calls them request errors.
 
-Do not collapse both paths into one pre-execution error category. Tests should
-assert whether resolvers run, whether partial `data` is present, and where
-errors are reported.
+### OneOf values and variables
 
-### Negotiate the preferred response media type
+- Check for exactly one entry with a non-null value before input-object coercion
+  and in the resulting map. The OneOf rule calls initial failures request errors
+  and final failures execution errors.
+- A variable used directly as a OneOf field value must have a non-null type,
+  even though the schema field is nullable.
+- Count variable-supplied fields when checking that a literal has exactly one field.
 
-A conforming client includes `application/graphql-response+json` in `Accept`.
-When server support is unknown, send:
+### Extending and inspecting OneOf inputs
+
+Apply `@oneOf` in the original input definition. Extensions can add nullable
+fields without defaults. `__Type.isOneOf` returns `true` for OneOf input objects,
+`false` for ordinary input objects, and `null` for other type kinds.
+
+## Language and schema tooling
+
+### Executable descriptions
+
+Put a string immediately before a named operation. Use explicit `query` to
+describe an anonymous query; put a variable description immediately before its
+`$name` and a fragment description immediately before `fragment`. Descriptions
+and comments on operation, fragment, and variable definitions do not affect
+validation, execution, or responses; tooling may use them for logging or documentation.
+
+### Strings and Unicode
+
+Use `"\u{1F680}"` for a supplementary character; `"\uD83D\uDE80"` also parses.
+Reject unpaired surrogates in raw source or escapes and escapes above U+10FFFF.
+LF and CR require escapes. Other raw control characters are accepted by the
+grammar; serializers should escape U+0000–U+001F and U+007F–U+009F.
+
+### Schema coordinates
+
+Coordinates identify types, members, field arguments, directives, or directive
+arguments. Their standalone grammar rejects whitespace, commas, comments, and
+other ignored tokens. A missing final element yields no value; a missing
+container or a containing type of the wrong kind raises an error. Resolution is
+undefined for meta-fields and introspection types. Use a union member's own type coordinate.
+
+### Stable ordering
+
+Implementations should preserve existing order in semantically unordered
+collections when possible. For schemas built from type system documents,
+introspection should preserve source order for object fields, input fields,
+arguments, enum values, directives, union members, and implemented interfaces.
+
+## Execution and subscriptions
+
+### Request and response metadata
+
+Put implementation-specific request metadata in optional `extensions`, with
+unique key prefixes. Clients must ignore unrecognized top-level entries in
+execution and request error results. Services put custom response metadata in `extensions`.
+
+### Error paths and propagation
+
+Report a list element's execution error once at its full indexed path, even
+when non-null propagation nulls an enclosing list or all of `data`. During
+propagation from a non-null response position, the executor may cancel sibling
+positions that have yet to yield values.
+
+### Subscription failures
+
+A field execution error appears in that event's `errors` list; later events
+can still arrive. A source stream failure or an internal exception during event
+execution completes the response stream with an error. An internal exception
+also cancels the source stream.
+
+### Interface fragments
+
+A fragment on a child interface can be spread in a selection on an interface it
+implements, even when the child has no concrete implementors.
+
+## HTTP transport quick reference
+
+### Required response media type
+
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
+
+Clients must include `application/graphql-response+json` in `Accept`. Servers
+must support it and choose the highest-priority supported type offered.
+When server support is unknown, the recommended header is:
 
 ```http
 Accept: application/graphql-response+json, application/json;q=0.9
 ```
 
-Servers support the preferred media type and select the highest-priority
-supported type. If no response type is acceptable, returning `406` and
-stopping is the recommended behavior in the cases detailed by the transport
-reference.
+### Interpreting responses
 
-### Do not assume every GraphQL response uses status 200
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-For `application/graphql-response+json`, response shape determines the status
-class:
+Clients should process `application/graphql-response+json` bodies as GraphQL
+responses regardless of status. If a server cannot generate a well-formed
+GraphQL response, it must omit that media type and should send an appropriate `4xx` or `5xx`.
 
-| Response shape | Status rule |
-| --- | --- |
-| `data` is non-null | Must be `2xx` |
-| `data` exists and `errors` is absent | Should be `200` |
-| `data` and `errors` both exist | Should be `294 Partial Success` |
-| `data` is absent | Must be an appropriate `4xx` or `5xx` |
+### GraphQL result status codes
 
-The custom `294` recommendation includes `data: null` with `errors`. A failure
-that prevents formation of a well-formed GraphQL response uses an appropriate
-`4xx` or `5xx` and must not claim the preferred GraphQL response media type.
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-## Language and Schema Quick Reference
+Non-null `data` requires `2xx`; `200` is recommended when `errors` is absent.
+Absent `data` requires an appropriate `4xx` or `5xx`. Responses with both entries,
+including `data: null`, have a recommendation of custom `294 Partial Success`;
+the field-error example still uses `200`.
 
-### Encode supplementary characters with scalar escapes
+### Request error status codes
 
-GraphQL source characters are Unicode scalar values through U+10FFFF. In
-quoted strings, prefer variable-width brace escapes for supplementary
-characters:
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-```graphql
-mutation {
-  send(message: "\u{1F4A9}")
-}
-```
+The draft recommends `400` for invalid JSON or an unparseable GraphQL document.
+It recommends `422` for malformed envelopes, GraphQL validation failure,
+failure to determine the operation unambiguously, or variable coercion failure.
 
-Fixed-width escapes and valid surrogate-pair escapes remain accepted. An
-unpaired surrogate is invalid. Escape sequences are interpreted in quoted
-strings, not block strings.
+### Optional request parameters
 
-### Use the schema-coordinate grammar
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-Schema coordinates are whitespace-free identifiers for schema elements:
+An empty optional GET parameter or JSON `null` optional POST parameter counts
+as omission. JSON-encode nonempty GET `variables` and `extensions` before URL
+encoding. `operationName=null` selects only an operation literally named `null`.
 
-```text
-Business
-Business.name
-Query.searchBusiness(criteria:)
-@private
-@private(scope:)
-```
+### JSON POST envelopes
 
-`Type.member` can identify a field, input field, or enum value. Parenthesized
-forms identify field or directive arguments. There is no coordinate for union
-membership, and meta-fields and introspection types are not schema elements.
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-### Preserve stable order without assigning semantics
+Servers must ignore unrecognized top-level JSON properties. Envelope validation
+requires a string `query` and checks known parameter types independently of
+GraphQL parsing and validation.
 
-Implementations should retain the order of semantically unordered collections
-where practical. This reduces needless churn for tools and people, but
-consumers must not treat the observed order as meaningful.
+### Mutations over GET
 
-## Execution Quick Reference
+> **Prerelease (`graphql-over-http-draft`):** This guidance may change before stable release.
 
-### Reserve top-level request fields
+When `query` and `operationName` select a mutation over `GET`, stop before
+execution and return an appropriate `4xx`. The draft recommends
+`405 Method Not Allowed`, which requires an `Allow` header.
 
-An execution request may include an `extensions` map for
-implementation-specific information. Do not invent other top-level request
-properties. Give extension keys unique prefixes to reduce collisions.
-
-### Keep executable descriptions non-semantic
-
-Descriptions and comments on operations, fragments, and variable definitions
-must not affect execution, validation, or response content. They may support
-logging or developer tooling only when that use has no observable execution
-effect.
-
-### Coerce defaults before runtime use
-
-When an omitted variable or field argument has a default, including `null`,
-coerce the default according to its declared input type before storing it or
-passing it to a resolver. For custom scalars, use the coerced runtime value,
-not the source literal. Schema argument-default coercion may be cached.
-
-### Report one error per response position
-
-If an execution error already made a response position `null`, propagation
-through non-null parents does not add duplicate errors. A failed item in
-`[T!]` nulls the entire list position; unresolved siblings may be cancelled.
-If non-null propagation reaches the root, `data` becomes `null`.
-
-## HTTP Request Quick Reference
-
-### Interpret optional parameters carefully
-
-For GET requests, non-empty `variables` and `extensions` values are JSON
-strings. An empty optional parameter means omission. The URL value
-`operationName=null` selects an operation literally named `null`; omit the
-parameter or use an empty value to select no operation name.
-
-In a JSON POST envelope, an optional parameter whose JSON value is `null` is
-treated as omitted.
-
-### Separate envelope validity from document validity
-
-Servers must support UTF-8 `application/json` POST bodies. Unknown JSON
-properties are ignored. A missing `query` or a parameter of the wrong type
-makes the transport request malformed.
-
-A string-valued `query` is transport-well-formed even if the contained GraphQL
-document later fails parsing or validation. A POST without `Content-Type`
-should receive an appropriate `4xx`.
-
-### Use phase-specific failure statuses
-
-Common mappings include:
-
-- `400` for invalid JSON or an unparseable GraphQL document.
-- `405` for a mutation over GET, and preferably for an unsupported method.
-- `406` when no response media type is acceptable.
-- `408`, `413`, `414`, and `431` for request-production timeout, an oversized
-  body, an oversized URI, and oversized headers.
-- `415` for an unsupported request media type.
-- `422` for malformed envelopes, validation failures, ambiguous operation
-  selection, or variable coercion failures.
-- An appropriate `401` or `403` for permission failures.
-- An appropriate `5xx` for maintenance or load shedding, preferably `503`.
-
-Open [http-transport.md](references/http-transport.md) before implementing
-status handling; the media type determines whether a body is safely
-recognizable as a GraphQL response independently of status.
-
-## Review Checklist
-
-- Validate non-null deprecation and introspection control arguments.
-- Validate interface and implementing-object deprecations together.
-- Test quoted-string scalar escapes separately from block strings.
-- Parse schema coordinates with their standalone grammar.
-- Coerce omitted defaults to runtime values before resolver invocation.
-- Distinguish variable coercion from field-argument coercion failures.
-- Deduplicate errors while propagating through non-null response positions.
-- Namespace request-extension keys and reject invented top-level fields.
-- Negotiate response media types before selecting response status behavior.
-- Treat GET and POST optional-parameter omission rules consistently.
-- Keep transport, GraphQL parsing, validation, and execution failures distinct.
-- Preserve stable collection order only as a presentation property.
+See [GraphQL over HTTP](references/http-transport.md) for all transport items,
+including negotiation fallback, request content types, authorization, persisted
+operations, and schema selection at a shared URL.

@@ -1,206 +1,149 @@
 # Tooling, debugging, and testing
 
-## Startup, imports, and interactive tools
+## Debugging, source lookup, and interactive sessions
 
-### Import-startup switches (`3.13.0`)
+### Post-mortem exception chains in `pdb` (3.13.0)
 
-`PYTHON_PRESITE=package.module` imports a module before `site.py`, but only in a
-debug build. `PYTHON_FROZEN_MODULES` mirrors `-X frozen_modules` and controls
-whether import machinery ignores frozen modules.
+Use `exceptions` to navigate chained exceptions in a post-mortem session. `p $_exception` prints the exception in the current debugging context.
 
-### `.pth` loading
+### Reused inline debugger sessions (whatsnew-3.14)
 
-`site` decodes `.pth` files as UTF-8 first and falls back to the locale encoding
-on `UnicodeDecodeError`. Dot-prefixed files and files with the hidden attribute
-are skipped.
+`breakpoint()` and `pdb.set_trace()` reuse the most recent `Pdb` instance that called `set_trace()`, preserving its displays and commands. Inline breakpoints stop in the calling frame even if that frame matches the debugger’s `skip` pattern.
 
-### Nested import resources
+### Local exit from an embedded console (3.13.0)
 
-`importlib.resources.is_resource()`, `open_binary()`, `open_text()`, `path()`,
-`read_binary()`, and `read_text()` accept multiple positional path components
-and are no longer deprecated. Text helper `encoding` and `errors` parameters
-are keyword-only.
+`code.interact(local_exit=True)` lets `exit()` and `quit()` return control to the caller with `sys.stdin` still open.
 
-```python
-read_text(pkg, "templates", "page.txt", encoding="utf-8")
-```
+### PyREPL prompt conversion (2026-10-python-release-notes-2)
 
-### Contained embedded REPL exits
+PyREPL converts `sys.ps1` and `sys.ps2` to strings before displaying them. If conversion raises, it uses the default prompts.
 
-`code.interact(local_exit=True)` keeps `exit()` and `quit()` local to the
-interactive session rather than closing `sys.stdin` or raising `SystemExit` in
-the embedding process.
+### Recovery from corrupt IDLE settings (2026-10-python-release-notes-1)
 
-### Command-line source and import timing
+If IDLE cannot parse a user configuration file, it renames the file with a `.bad` suffix, starts with defaults, and lists the affected files in a warning.
 
-`python -c` dedents its source before compilation. `-X importtime=2` reports
-imports satisfied from already-loaded modules.
+### Source lines for ZIP imports (2026-10-python-release-notes-1)
 
-### Auditable package startup files
+For a module imported from a ZIP archive on `sys.path`, `linecache.getline(module.__file__, lineno)` can retrieve the source line using the filename alone. The same lookup works for tools such as `pdb` and `doctest` when they have only the filename.
 
-Python 3.15 `.start` files contain `package.module:callable` entries that
-`site` invokes with no arguments after static path additions. Executable
-`import` lines in `.pth` files are silently deprecated and ignored when a
-matching `.start` file exists. `site.StartupState` provides the same batched
-path-then-code processing to custom callers.
+## Disassembly, profiling, and await graphs
 
-### Importer-defined discovery
+### Disassembly offsets and caches (whatsnew-3.13)
 
-In Python 3.15.0b3, `MetaPathFinder.discover()` and
-`PathEntryFinder.discover()` let custom importers enumerate module and
-submodule names without assuming a filesystem layout.
+`dis` now displays logical labels for jump targets and exception handlers. Add offsets with `python -m dis -O script.py` or `dis.dis(func, show_offsets=True)`. In `dis.get_instructions()`, inspect `Instruction.cache_info` for inline caches. That iterator now ignores the deprecated `show_caches` argument.
 
-### Import metadata surface
+### Import timing for cached modules (whatsnew-3.14)
 
-`importlib.metadata` 7 adds `Distribution.origin`, `EntryPoints.__repr__`, and a
-`diagnose` script, and removes deprecated numeric indexing of `EntryPoint`
-objects. In Python 3.15, a distribution directory without its metadata file
-raises `MetadataNotFound`.
+Use `python -X importtime=2 -c 'import json; import json'` to include imports of modules that are already loaded. Those rows contain `cached` in both timing columns, so import timing parsers must accept text there.
 
-## Command-line parsing, logging, and user interfaces
+### Sampling profiler CLI (3.15.0b3)
 
-### Optional and ordered `getopt`
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-`getopt` supports options with optional arguments and can return intermixed
-options and operands in their original order.
+Use `python -m profiling.sampling` to sample Python processes. The `dump` subcommand takes one stack snapshot. Use `--subprocesses` to collect separate profiles for spawned Python processes, `--live` for an interactive view, `--jsonl` for line-delimited data, or `--binary` to save a capture for the `replay` subcommand.
 
-### Changed argparse defaults
+### Sampling profiler binary compatibility (changelog-3-15)
 
-Python 3.15 `ArgumentParser(suggest_on_error=...)` defaults to `True`.
-`BooleanOptionalAction` supports single-dash long options and alternate prefix
-characters. For `add_argument("-f", "-foo")`, the inferred destination is
-`foo` rather than `f`; set `dest` explicitly to preserve the old name.
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-### Inline-code help markup
+Beta 4 changed the binary profile format, so recreate captures made with earlier prereleases for replay on later builds. For async-aware capture, use `--gecko --async-aware` because `--binary` rejects `--async-aware`.
 
-In Python 3.15.0b3, backticks in parser descriptions, epilogs, and option help
-mark inline code for highlighting when colored help is active.
+### Sampling profiler views (changelog-3-15)
 
-### Queue listener lifecycle
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-`logging.handlers.QueueListener` is a context manager in Python 3.14. Calling
-`start()` on an already-started listener raises `RuntimeError`.
+Use `--opcodes` to record the active bytecode instruction in supported output formats, `--heatmap` for line-level sampling, and `--diff-flamegraph` to compare two profiling runs.
 
-```python
-with QueueListener(queue, handler):
-    run_application()
-```
+### Deterministic profiling (whatsnew-3.15)
 
-### Formatter objects
+`profiling.tracing` contains the deterministic profiler and `cProfile` remains an alias. Migrate from `profile` to `profiling.tracing` before `profile` is removed in 3.17.
 
-Python 3.15.0b3 `logging.basicConfig(formatter=...)` accepts a formatter object,
-and `unittest.TestCase.assertLogs(..., formatter=...)` controls captured
-formatting. `logging.Formatter` and `Filter` have informative representations.
+### Timing calibration (changelog-3-15)
 
-### Typed Tk callbacks and text search
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-`tkinter.wantobjects` defaults to `2`, so callbacks receive appropriate Python
-values such as `int`, `float`, `bytes`, or `tuple` rather than always `str`.
-In 3.15.0b3, `tkinter.Text.search()` supports `-nolinestop` and `-strictlimits`,
-and `Text.search_all()` exposes Tcl's `-all` and `-overlap` modes.
+`timeit.Timer.autorange()` can use a configurable target duration. From the command line, run `python -m timeit --target-time 0.5 'sum(range(100))'` to set the calibration target to half a second.
 
-### IDLE behavior
+### Asyncio await graphs (whatsnew-3.14)
 
-In Python 3.15.0b3, IDLE saves Shell and Output windows as `.txt` by default,
-reads configuration and breakpoints as UTF-8, and does not add `idlelib` to the
-user process path. User-installed extensions can read settings and key bindings
-from `~/.idlerc`.
+Run `python -m asyncio ps PID` for a task table with coroutine stacks and awaiters, or `python -m asyncio pstree PID` for the tree. The tree command reports the paths of any await cycles it finds, and code running in the process can use `asyncio.capture_call_graph()` or `asyncio.print_call_graph()`.
 
-## Profiling, monitoring, and diagnostics
+## Logging lifecycle, rotation, and failures
 
-### Exception events
+### Timed log rotation with custom filenames (3.13.0)
 
-`sys.setprofile()` and `cProfile` account for generator `PY_THROW` events.
-`sys.monitoring` adds a `RERAISE` event for explicit and implicit re-raises.
+`logging.handlers.TimedRotatingFileHandler` can identify backups for deletion when a deterministic `namer` leaves the timestamp intact. Rollover also preserves an existing backup when a repeated time produces the same destination name.
 
-### Unified profilers
+### Timed log rotation after rollover failure (2026-10-python-release-notes-2)
 
-Python 3.15 introduces deterministic `profiling.tracing` and attachable
-`profiling.sampling`; `cProfile` remains an alias and `profile` is deprecated
-for removal in 3.17. The sampler can attach, run, or dump processes; sample
-wall, CPU, GIL, or exception time; reconstruct async tasks; and emit pstats,
-collapsed stacks, flame graphs, Gecko profiles, or heatmaps.
+`logging.handlers.TimedRotatingFileHandler` continues scheduling rollovers after a failed rollover or a backup filename collision, such as one caused by a daylight saving time change.
 
-### Sampling capture workflows
+### Queue listener lifetime (3.14.0)
 
-In Python 3.15.0b3, `profiling.sampling` follows child processes with
-`--subprocesses`, records adaptive bytecode operations with `--opcodes`, and
-stores compact `--binary` captures for later `replay`. It also supports
-sequential `--jsonl` output and differential flame graphs.
+`logging.handlers.QueueListener` supports `with listener:` to start the listener on entry and stop it on exit. Enter with a stopped listener, since starting a listener that is already running now raises `RuntimeError`.
 
-### Native thread diagnostics
+### Log file open failures (2026-10-python-release-notes-1)
 
-On Linux, `threading.Thread` propagates its name to the operating-system thread,
-and `faulthandler` includes thread names. Native stacks are available through
-`faulthandler.dump_c_stack()` or `faulthandler.enable(c_stack=True)`.
+During logging, `logging.FileHandler` and `logging.handlers.WatchedFileHandler` now honor `logging.raiseExceptions` when opening a log file fails.
 
-### Bounded traceback dumps
+### Syslog hostname resolution (2026-10-python-release-notes-1)
 
-Python 3.15.0b3 `faulthandler.dump_traceback()`, `dump_traceback_later()`,
-`enable()`, and `register()` accept `max_threads=` to cap emitted stacks.
+`logging.handlers.SysLogHandler` can be created even if the configured hostname cannot be resolved. It retries resolution when emitting a record.
 
-### Garbage-collector telemetry
+## Test discovery, skipped examples, and warnings
 
-Python 3.15.0b3 GC debug output again includes elapsed collection time and the
-unreachable-object count. `_remote_debugging.GCMonitor.get_gc_stats()` reads
-statistics from another Python process without constructing a full remote
-unwinder.
+### Skipped doctests (3.13.0)
 
-### Colored representations
+`doctest.DocTestRunner.run()` reports the skipped-example count as `result.skipped`. A `DocTestCase` with every example skipped is reported as skipped by `unittest`.
 
-`ast.dump(color=...)` and `difflib.unified_diff(color=...)` provide opt-in
-colored diagnostic output in Python 3.15.0b3.
+### Abstract unittest classes (3.15.0b3)
 
-### Configurable timeit targets
+> **Prerelease (`3.15.0b3`):** This guidance may change before stable release.
 
-`Timer.autorange()` has a configurable target duration, exposed by the
-command-line interface as `--target-time`.
+`unittest` loaders skip abstract `TestCase` subclasses. Keep shared tests in an abstract base and implement its abstract methods in the concrete classes you want to discover.
 
-## Debugging
+### Warnings inside unittest assertions (whatsnew-3.15)
 
-### Broader pdb targets
+`assertWarns()` and `assertWarnsRegex()` let warnings outside the expected category or pattern surface. Nest warning assertions when a call is expected to emit several warnings.
 
-Pdb can debug zipapps, accepts arguments with `pdb -m`, and resolves
-`break package.module`, allowing packaged and module-based targets without
-unpacking or rewriting them.
+## Monitoring, fault diagnostics, and Argument Clinic
 
-### Live and async debugging
+### Per-code exception monitoring (whatsnew-3.15)
 
-Python 3.14 Pdb accepts `-p PID` for same-version process attachment and offers
-`await pdb.set_trace_async()` inside coroutines. `python -m asyncio ps PID` and
-`pstree PID` inspect live task relationships; `asyncio.capture_call_graph()`
-and `print_call_graph()` provide in-process views.
+`sys.monitoring` can enable `PY_THROW`, `PY_UNWIND`, `RAISE`, `EXCEPTION_HANDLED`, and `RERAISE` per code object. Returning `sys.monitoring.DISABLE` from a callback now disables that event for the tool across the code object.
 
-### Pdb console and targets
+### Limiting faulthandler thread dumps (changelog-3-15)
 
-In Python 3.15.0b3, Pdb runs scripts supplied through anonymous
-process-substitution pipes and resolves async functions by name for breakpoints.
-Its CLI accepts the standard `--` separator, and PyREPL is the default input
-console.
+> **Prerelease (`changelog-3-15`):** This guidance may change before stable release.
 
-## Tests and common-library failures
+Pass `max_threads=` to `faulthandler.dump_traceback()`, `dump_traceback_later()`, `enable()`, or `register()` to cap the number of thread tracebacks emitted. For example, call `faulthandler.dump_traceback(max_threads=16)`.
 
-### Warning assertions
+### Previewing Argument Clinic changes (2026-10-python-release-notes-1)
 
-Python 3.15 `TestCase.assertWarns()` and `assertWarnsRegex()` propagate warnings
-that do not match the requested category or expression and support nesting.
-Tests that relied on incidental suppression need explicit filters or another
-assertion.
+Run Argument Clinic with `--dry-run` to list files it would change, or use `--diff` to print the proposed changes as a unified diff on standard output.
 
-### Complete module-cleanup failures
+## Parsing command-line arguments and CLI results
 
-`unittest.doModuleCleanups()` raises an `ExceptionGroup` when multiple cleanups
-fail instead of discarding every exception after the first.
+### Parser program names (3.14.0)
 
-### Warning-filter regular expressions
+`argparse.ArgumentParser` now derives its default `prog` from the invocation, so help for a module can show `python -m package.module`. A parent parser's custom `usage` has no effect on a subparser's default `prog`. Pass `prog=` explicitly to keep help output stable.
 
-Python 3.15 treats message and module fields in `-W` and `PYTHONWARNINGS` as
-regular expressions when enclosed in `/.../`. `compile()`, `ast.parse()`, and
-`symtable.symtable()` accept a module name so syntax warnings can be filtered
-unambiguously.
+### Optional arguments and ordered parsing in getopt (3.14.0)
 
-### Deferred backend failures
+Use `getopt.getopt(["--color"], "", ["color=?"])` to declare a long option with an optional value. For short options, append two colons, as in `"c::"`. Prefix the short-option specification with `-` in `getopt.gnu_getopt()` to return intermixed options and non-option arguments in input order.
 
-Guaranteed `hashlib` constructors remain present as attributes even when their
-backend is unavailable; they fail when called. Code that needs a particular
-algorithm should exercise construction, not only test attribute presence.
+### Nested argument groups (whatsnew-3.14)
+
+`argparse` now raises `ValueError` when `add_argument_group()` is called on an argument group, or when either group-creation method is called on a mutually exclusive group. Create display groups on the parser and place a mutually exclusive group inside a display group when needed.
+
+### Single-dash options in `argparse` (whatsnew-3.15)
+
+`parser.add_argument('-f', '-foo')` now infers `dest='foo'`, so pass `dest='f'` if callers expect the previous namespace attribute. `BooleanOptionalAction` also supports single-dash long options and alternate prefix characters.
+
+### `argparse` suggestions by default (whatsnew-3.15)
+
+`ArgumentParser` now defaults to `suggest_on_error=True`. Pass `suggest_on_error=False` when you need to suppress suggestions for mistyped arguments.
+
+### MIME-type command exit statuses (whatsnew-3.14)
+
+The public `python -m mimetypes` CLI exits with `1` for a failed lookup and `2` for invalid command-line arguments. Read error messages from stderr.

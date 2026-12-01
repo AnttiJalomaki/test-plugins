@@ -8,210 +8,206 @@ metadata:
 ---
 
 
-# .NET and C# Knowledge Patch
 
-Use this skill when writing, reviewing, upgrading, building, testing, publishing,
-or operating .NET and C# projects. It is especially useful when an apparently
-minor SDK or runtime change alters defaults, overload resolution, serialization,
-native loading, CLI output, restore behavior, or container output.
+# .NET and C# Compatibility Guidance
 
-## How to Apply This Patch
+Load this skill when updating .NET or C# code, reviewing API compatibility,
+or changing runtime, serialization, networking, SDK, build, and test workflows.
+Use the quick references below for common changes and the topic files for
+complete guidance and examples.
 
-1. Inspect the project files, `global.json`, target frameworks, language version,
-   package references, runtime identifiers, container bases, and test runner.
-2. Treat this as multi-product coverage: match guidance to the actual C# language,
-   SDK, runtime, ASP.NET Core, EF Core, desktop, or tooling component in use.
-3. Read the relevant reference file before changing code or configuration.
-4. Prefer the repository's manifests, tests, and observed behavior if they differ
-   from this guidance.
-5. For upgrades, audit changed defaults before adopting new APIs.
+> [!CAUTION]
+> Prerelease guidance may change before stable release. Individual entries
+> identify the guidance that is prerelease.
 
-## Reference Index
+## Topic index
 
 | Reference | Topics |
 | --- | --- |
-| [language.md](references/language.md) | C# language syntax, overload resolution, partial members, and compiler compatibility |
-| [runtime-and-io.md](references/runtime-and-io.md) | Core libraries, I/O, diagnostics, tensors, globalization, and intrinsics |
-| [sdk-cli-build-and-test.md](references/sdk-cli-build-and-test.md) | SDK and CLI defaults, NuGet, workloads, tools, MSBuild, testing, and servicing |
-| [security-networking-and-interop.md](references/security-networking-and-interop.md) | Cryptography, TLS, HTTP, certificates, native libraries, and COM |
-| [serialization-hosting-and-data.md](references/serialization-hosting-and-data.md) | JSON, XML, hosting, configuration, logging, and EF Core |
-| [deployment-and-ui.md](references/deployment-and-ui.md) | Containers, Native AOT, file-based apps, WPF, Windows Forms, and drawing |
+| [Language and compiler](references/language.md) | API compatibility, span receivers, lambdas, partial members, unions, closed hierarchies, extension indexers, control flow, memory safety |
+| [Runtime and I/O](references/runtime-and-io.md) | Layout, time, normalization, intrinsics, numerics, tensors, collections, streams, archives, processes, tracing, metrics |
+| [Security, networking, and interop](references/security-networking-and-interop.md) | Servicing, PKCS#12, key wrapping, post-quantum cryptography, OpenSSL, native lookup, TLS, HTTP, DNS, QUIC |
+| [Serialization, hosting, and data](references/serialization-hosting-and-data.md) | JSON contracts and streaming, XML, CBOR, AOT validation, asynchronous validation, startup options |
+| [SDK, CLI, build, and test](references/sdk-cli-build-and-test.md) | CLI defaults, tools, file-based apps, formatting, MSBuild, workloads, restore, watch, test runners, results |
+| [Deployment and UI](references/deployment-and-ui.md) | Console containers, local container runtimes, reproducible image digests, Blazor browser refresh |
 
-## Upgrade Priorities
+## Breaking changes and compatibility
 
-### Apply the Security Servicing Release
+### Ref returns and parameters
 
-Update deployed .NET runtimes and refresh container images to receive the current
-security fixes. Installing SDK `10.0.400`, `10.0.303`, or `10.0.111` also installs
-the matching updated .NET and ASP.NET Core runtimes. See
-[sdk-cli-build-and-test.md](references/sdk-cli-build-and-test.md) for the affected
-CVE inventory and exact servicing guidance.
+An ordinary nonvirtual method can change a `ref readonly` return to `ref`
+compatibly. Changing a virtual or interface method from `ref readonly` to
+`ref` is breaking, as is changing any writable `ref` return to `ref readonly`.
+Changing a `ref` parameter to `ref readonly` preserves explicit `ref` calls.
+Changing an `in` parameter to `ref readonly` can break builds that treat
+warnings as errors because callers that omitted `in` now get a warning.
 
-### Recheck Container Bases
+### Struct initialization and overload defaults
 
-Default .NET 10 container images use Ubuntu. Do not assume that package names,
-filesystem paths, or the package manager match an older base distribution. Pin
-the required base image or adapt installation steps. When publishing a console
-project, set `ContainerImageFormat` explicitly if downstream tooling requires
-Docker or OCI rather than an inferred format.
+Adding any instance field to a struct with only public fields or no fields
+can break callers that initialize a local field by field. Already compiled
+callers using `[SkipLocalsInit]` can leave the added field uninitialized, so
+initialize the whole local with `default` before assigning individual fields.
+When adding an overload, you can move the existing default to the new overload
+to avoid ambiguity: evolve `M(int a = 1)` into `M(int a)` and
+`M(int a = 1, int b = 2)` so `M()` still compiles and existing binaries keep
+their original target.
 
-### Audit Restore and Package Assumptions
+### Extension binding and union evolution
 
-Restore audits transitive packages. A versionless `PackageReference` is an error,
-direct references removed by pruning raise NU1510, and `PrunePackageReference`
-makes direct prunable references private. Also account for stricter package IDs,
-HTTP failures, runtime-asset omission from `deps.json`, and removal of the enhanced
-HTTP retry environment switch.
+C# 14 can infer `T` and convert an array to `ReadOnlySpan<T>` when binding a
+span extension method; the new conversions can change overload selection.
+Moving a C# 14 extension method from a `this` parameter declaration into an
+`extension` block preserves source and binary compatibility when the callable
+signature stays the same.
+Adding a union case makes switches that covered all the original cases
+non-exhaustive and can make compiled switch expressions throw on the new value.
+Removing a case removes its constructor, breaking callers that use it.
 
-### Separate Data from CLI Diagnostics
+### Runtime and native-library changes
 
-Non-command-relevant CLI output, including `dotnet watch` logging, goes to standard
-error. Scripts must capture stdout and stderr deliberately. Also expect
-`--interactive` to default to true in user scenarios and `dotnet package list` to
-restore before listing.
+- `BufferedStream.WriteByte` leaves flushing to the caller. Call `Flush()`
+  where subsequent code needs buffered bytes to reach the underlying stream.
+- Remove explicit `Size` from `StructLayout` on types marked with `InlineArray`.
+  The runtime requires size to follow from the element type and array length.
+- The runtime leaves termination signal handling to the application or host.
+  Register a handler if shutdown code depended on the runtime's default handlers.
+- Unix deployments using OpenSSL require version 1.1.1 or later. Switch macOS
+  callers of OpenSSL cryptographic primitives to platform-neutral APIs.
+- Use `DOTNET_OPENSSL_VERSION_OVERRIDE` for OpenSSL and
+  `DOTNET_ICU_VERSION_OVERRIDE` for ICU in launch environments.
+- Single-file deployment drops executable-directory search for native libraries.
+  `DllImportSearchPath.AssemblyDirectory` restricts lookup to the assembly
+  directory; configure an explicit location if deployment depended on prior probing.
 
-### Review Native Loading
+### Serialization and networking changes
 
-Single-file applications no longer probe the executable directory for native
-libraries. `DllImportSearchPath.AssemblyDirectory` searches only the assembly
-directory. Package native assets or configure an explicit, secure search path
-instead of relying on the executable location.
+- `XmlSerializer` includes properties marked with `ObsoleteAttribute` in normal
+  member selection. Use `[XmlIgnore]` when a property must stay out of the contract.
+- Publishing with `<PublishTrimmed>true</PublishTrimmed>` disables HTTP/3 by default.
+- Browser HTTP clients stream response bodies by default. Explicitly buffer
+  response content when the complete body is needed in memory.
+- Check `CoseSigner.Key` for null before dereferencing it.
+- Replace `SecretKey` with `PrivateKey` in renamed `MLDsa` and `SlhDsa` members.
 
-### Revalidate Serialization Contracts
+### SDK, restore, and build changes
 
-`System.Text.Json` detects property-name conflicts. `XmlSerializer` includes
-properties marked `ObsoleteAttribute` instead of ignoring them. Run contract and
-round-trip tests before deploying an upgrade, especially when reflection,
-inheritance, or generated contexts affect the shape.
+- When a project targets .NET 10 or later, package pruning is enabled for all
+  its target frameworks. Framework-supplied packages can disappear from
+  `.deps.json`; affected direct references get `PrivateAssets="all"` and
+  `IncludeAssets="none"`. Disable with
+  `<RestoreEnablePackagePruning>false</RestoreEnablePackagePruning>`.
+- The SDK defaults to workload sets mode. Scripts depending on loose manifests
+  must select that mode explicitly.
+- Target framework constants in `DefineConstants` are unavailable during project
+  evaluation. Use target framework properties for those evaluation-time conditions.
+- `dotnet restore` drops `project.json` support. Migrate its package references
+  to an SDK-style project file.
+- HTTP feed warnings are errors in `dotnet package list` and `dotnet package search`.
+  Use an HTTPS feed URL to avoid those failures.
+- The CLI permits prompts by default in interactive terminals, including
+  credential prompts. Pass `--interactive false` to disable prompting.
+- `dotnet` logs unrelated to command results and `dotnet watch` logs go to stderr.
+  Capture stderr if scripts collect those logs.
 
-## C# 14 Quick Reference
+## Common APIs and workflows
 
-### Extension Blocks
+### Security servicing
 
-A named receiver defines instance extension members; omit the receiver name for
-static extension members. Extension blocks can provide properties, methods, and
-operators.
+Update .NET 10 deployments to runtime `10.0.11` for the security fixes listed
+in the security reference. SDK versions `10.0.400`, `10.0.303`, and `10.0.111`
+include that runtime. The release recommends installing the latest update to
+Visual Studio 18.9 on Windows.
+
+### Strict JSON and AOT validation
+
+`JsonSerializerOptions.Strict` rejects unmapped and duplicate properties,
+binds property names case-sensitively, and honors nullable annotations and
+required constructor parameters. To reject duplicates alone, set
+`AllowDuplicateProperties = false` on `JsonSerializerOptions` or on
+`JsonDocumentOptions` when parsing with `JsonDocument`.
+Supply the display name to construct a `ValidationContext` for Native AOT:
+`new ValidationContext(instance, "Options", null, null)`.
+
+### Post-quantum keys
+
+`MLKem`, `MLDsa`, and `SlhDsa` generate and import keys through static methods
+such as `MLKem.GenerateKey(MLKemAlgorithm.MLKem768)`. Check the type's
+`IsSupported` property first: platform support requires OpenSSL 3.5+ or Windows
+CNG with post-quantum support. `MLDsa`, `SlhDsa`, and `CompositeMLDsa` carry
+experimental diagnostic `SYSLIB5006`; some `MLKem` methods are also experimental.
+
+### macOS client TLS
+
+Set `AppContext.SetSwitch("System.Net.Security.UseNetworkFramework", true)` or
+launch with `DOTNET_SYSTEM_NET_SECURITY_USENETWORKFRAMEWORK=1` to enable
+Network.framework-backed client TLS for `SslStream` and `HttpClient`.
+The new stack may drop TLS 1.0 and 1.1 support and may reject some Unicode
+hostnames, for which ASCII A-labels are preferable.
+
+### Tool invocation and command discovery
+
+`dotnet tool exec dotnetsay@0.1.0 "Hello"` pins a one-shot invocation's version.
+Without a pin, the CLI uses a nearby tool manifest's version when present and
+otherwise selects the latest version. It prompts before downloading a tool
+unavailable locally. Run `dotnet clean --cli-schema` for JSON argument, option,
+and subcommand definitions; the option also works on subcommands.
+
+### File-based app directives
+
+The .NET 10 SDK disallows double quotes in file-level directives. For example,
+use `#:property TargetFramework=net10.0`. The .NET 11 SDK supports quoted
+`#:property` values such as `#:property AssemblyTitle="Sample App"` and trailing
+`Name=Value` metadata on `#:package`, `#:project`, and `#:ref` directives.
+`dotnet format` supports file-based apps. In folder mode it discovers
+`.editorconfig` files only in ancestor directories of files included in the run.
+
+## Prerelease quick references
+
+### Collection expression arguments
+
+> **Prerelease (`net-and-c-csharp-whats-new-current`):** This guidance may change before stable release.
+
+Put `with(...)` first in a collection expression to pass arguments to its target
+type's constructor or factory method:
 
 ```csharp
-public static class SequenceExtensions
-{
-    extension<T>(IEnumerable<T> source)
-    {
-        public bool IsEmpty => !source.Any();
-    }
-}
+HashSet<string> names = [with(StringComparer.OrdinalIgnoreCase), "Ada", "ADA"];
 ```
 
-### Field-Backed Properties
+### Memory safety at member boundaries
 
-Use the contextual `field` token to access a compiler-synthesized backing field
-from an accessor. If the type already declares an identifier named `field`, use
-`@field` or `this.field` for that existing identifier.
+> **Prerelease (`net-and-c-csharp-whats-new-current`):** This guidance may change before stable release.
 
-```csharp
-public string Message
-{
-    get;
-    set => field = value ?? throw new ArgumentNullException(nameof(value));
-}
-```
+The preview compiler recognizes `safe` on `extern` members and explicit-layout
+fields. Assembly opt-in via `System.Runtime.CompilerServices.MemorySafetyRulesAttribute`
+and enforcement of `unsafe` at call sites are still pending.
 
-### Null-Conditional Assignment
+### Runtime Async opt-in
 
-`?.` and `?[]` may appear on the left of simple or compound assignment. The
-right-hand side runs only when the receiver is non-null. This form does not
-support `++` or `--`.
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-```csharp
-customer?.Order = GetCurrentOrder();
-customer?.Balance += payment;
-```
+Projects targeting `net11.0` can drop `<EnablePreviewFeatures>true</EnablePreviewFeatures>`
+if Runtime Async was their only reason to enable it.
 
-### Span Overload Changes
+### CLI and build server defaults
 
-Implicit conversions among arrays, `Span<T>`, and `ReadOnlySpan<T>` now compose
-more naturally and participate in generic inference. After changing language
-version, verify calls with span-aware overloads because a different overload may
-be selected.
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-### Other Language Changes
+The Native AOT CLI and MSBuild build server are enabled by default. Leaving
+`DOTNET_CLI_USE_MSBUILD_SERVER` unset allows the CLI to use the server.
 
-- `nameof(List<>)` returns `"List"` without a type argument.
-- Implicitly typed lambda parameters may use `scoped`, `ref`, `in`, `out`, or
-  `ref readonly`; `params` still requires explicit parameter types.
-- Instance constructors and events may be partial, with one defining declaration
-  and one implementing declaration.
-- A type may implement a dedicated compound-assignment operator.
+### Test run controls
 
-See [language.md](references/language.md) for defining/implementing declaration
-rules and compiler compatibility details.
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-## Runtime and Library Quick Reference
+`dotnet test` supports run-level `--timeout` and `--maximum-failed-tests` limits,
+`--use-current-runtime`, and runner selection through `DOTNET_TEST_RUNNER`.
 
-### Cryptography
+### Asynchronous data validation
 
-- Use the hash-algorithm-specific `FindByThumbprint` overload for non-SHA-1
-  certificate thumbprints and to avoid same-length hash ambiguity.
-- Use `ExportPkcs12` with a compatibility preset or custom PBE parameters to
-  choose the PFX protection scheme explicitly.
-- Check `IsSupported` before using `MLKem`, `MLDsa`, or `SlhDsa`; availability is
-  platform dependent and some APIs remain experimental.
-- `Aes` exposes RFC 5649 padded key-wrap operations.
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-### Strict JSON
-
-Set `AllowDuplicateProperties = false` to reject duplicate names. The
-`JsonSerializerOptions.Strict` preset also rejects unmapped members, retains
-case-sensitive binding, and enforces nullable annotations and required
-constructor parameters. Generated contexts can preserve reference cycles with
-`JsonKnownReferenceHandler.Preserve`.
-
-### Diagnostics and Hosting
-
-Telemetry sources and meters may carry schema URLs, activity serialization now
-includes events and links, and trace aggregation supports root-activity rate
-limits. Review sampling after an upgrade because `ActivitySource.CreateActivity`
-and `StartActivity` behavior changed. All of `BackgroundService.ExecuteAsync` now
-runs as a `Task`, which changes where synchronous startup work executes.
-
-## SDK and Deployment Quick Reference
-
-### One-Shot Tools and CLI Introspection
-
-`dotnet tool exec package@version` downloads and runs a tool without installing
-it. Omit `@version` for the latest version; expect confirmation before a new
-download. Any CLI command can emit its machine-readable command schema with
-`--cli-schema`.
-
-### File-Based Apps
-
-`dotnet publish app.cs` uses Native AOT by default. Add
-`#:property PublishAot=false` when dependencies are incompatible. File-based apps
-also support `#:project` references and executable extensionless shebang files.
-
-### Test Runner Selection
-
-Select Microsoft.Testing.Platform under `test.runner` in `global.json` when
-`dotnet test` should use it. Keep runner selection explicit in shared repositories
-so local and CI behavior agree.
-
-### Named EF Core Filters
-
-Define multiple named query filters for an entity when policies such as tenancy
-and soft deletion must be independently disabled. Disable only the named filter
-needed for a query instead of removing all filters for the entity.
-
-## Upgrade Validation Checklist
-
-- Build with the pinned SDK and inspect warnings as well as errors.
-- Run restore explicitly and review audit and pruning diagnostics.
-- Test scripts that parse CLI stdout or assume old solution or tool defaults.
-- Exercise native-library loading in single-file deployments.
-- Rebuild and scan container images after changing the base distribution.
-- Round-trip representative JSON and XML payloads.
-- Verify browser streaming, HTTP/3, mail-address validation, and macOS TLS where
-  those paths are used.
-- Run background-service startup, cancellation, and shutdown tests.
-- Recheck WPF, Windows Forms, and `System.Drawing` exception handling.
-- Validate cryptographic capability with runtime support checks on every target
-  platform.
+Use `AsyncValidationAttribute` for asynchronous attribute validators and
+`IAsyncValidatableObject` for object-level validation. Invoke validation through
+`Validator.ValidateObjectAsync`.

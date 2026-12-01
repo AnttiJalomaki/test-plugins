@@ -1,123 +1,255 @@
 # Cryptography, TLS, certificates, SSH, and SFTP
 
-## Cryptographic algorithms
+Attribution: **September notes** refers to `2026-09-erlang-otp-release-notes`.
 
-### ML-DSA and ML-KEM (since 28.1)
+Attribution: **October notes** refers to `2026-10-erlang-otp-release-notes`.
 
-When OTP is built with OpenSSL 3.5, `crypto:sign/4` and `crypto:verify/5` support ML-DSA through `mldsa44`, `mldsa65`, and `mldsa87`. ML-KEM is available through `crypto:encapsulate_key/2` and `crypto:decapsulate_key/3` with `mlkem512`, `mlkem768`, and `mlkem1024`; `public_key` and `ssl` integrate both families.
+## Cryptographic algorithms and key exchange
 
-### Additional TLS algorithms (since 28.3)
+### Post-quantum cryptography with OpenSSL 3.5 (28.1)
 
-TLS 1.3 supports the ML-KEM hybrid groups `x25519mlkem768`, `secp384r1mlkem1024`, and `secp256r1mlkem768`. The `public_key` and `ssl` applications also support SLH-DSA.
+Build OTP with OpenSSL 3.5 to enable ML-DSA and ML-KEM support in `crypto`, `public_key`, and `ssl`. Use `mldsa44`, `mldsa65`, or `mldsa87` with `crypto:sign/4` and `crypto:verify/5`, and `mlkem512`, `mlkem768`, or `mlkem1024` with `crypto:encapsulate_key/2` and `crypto:decapsulate_key/3`.
 
-### Preferred post-quantum defaults (since 29.0)
+### Hybrid ML-KEM groups in TLS 1.3 (28.3)
 
-`ssl` prefers `x25519mlkem768`, and `ssh` prefers `mlkem768x25519-sha256`, with fallback for peers that lack support. With a suitable certificate, `ssl` prefers ML-DSA signatures followed by `slh_dsa_sha2_256f`.
-
-### Structured unsupported-backend errors (since 29.0.3)
-
-When the crypto backend lacks EdDH or EdDSA, `crypto:compute_key/4` and `crypto:generate_key/2,3` raise `error:{notsup, Info, Description}`.
+`ssl` supports three hybrid ML-KEM key exchange groups in TLS 1.3. To select them explicitly, pass this option in the TLS options list.
 
 ```erlang
-try crypto:generate_key(eddh, x25519) of
-    Key -> Key
+[{supported_groups, [x25519mlkem768, secp384r1mlkem1024, secp256r1mlkem768]}]
+```
+
+### SLH-DSA signatures (28.3)
+
+`public_key` and `ssl` now support the post-quantum signature algorithm SLH-DSA.
+
+### TLS post-quantum preferences (29.0)
+
+The default `ssl` key exchange preference now starts with `x25519mlkem768`, and `secp384r1mlkem1024`, `secp256r1mlkem768`, `mlkem1024`, `mlkem768`, and `mlkem512` require explicit configuration. With matching certificates, ML-DSA signatures rank first, followed by `slh_dsa_sha2_256f`, with other SLH-DSA variants at the end of the preference list.
+
+### Negotiated TLS 1.3 group (September notes)
+
+In OTP 29.1, request the negotiated key exchange group for an established socket with `ssl:connection_information(Socket, [selected_group])`.
+
+### ECDHE-PSK with ChaCha20-Poly1305 (September notes)
+
+OTP 29.1 adds support for ECDHE-PSK cipher suites that use ChaCha20-Poly1305 in TLS 1.2 and earlier.
+
+### TLS 1.3 Brainpool groups (September notes)
+
+OTP 28.5.0.7 and 29.1.1 add support for Brainpool key exchange groups in TLS 1.3.
+
+### Explicit TLS Diffie–Hellman parameters (October notes)
+
+`ssl` again honors custom Diffie–Hellman parameters configured with `dh` or `dhfile`.
+
+### Hybrid post-quantum SSH key exchange (28.4)
+
+SSH supports the `mlkem768x25519-sha256` key exchange, which combines ML-KEM-768 with X25519.
+
+### Default SSH key exchange preference (29.0)
+
+SSH now prefers `mlkem768x25519-sha256` by default and can negotiate another algorithm with peers that lack support.
+
+### Structured errors for unsupported EdDH and EdDSA (29.0.3)
+
+`crypto:compute_key/4` and `crypto:generate_key/2,3` raise `error:{notsup, Info, Description}` when the crypto backend lacks the requested EdDH or EdDSA support. Match the three-element reason when handling this case.
+
+```erlang
+try crypto:generate_key(eddsa, ed25519) of
+    KeyPair -> {ok, KeyPair}
 catch
-    error:{notsup, Info, Description} ->
-        {unsupported, Info, Description}
+    error:{notsup, Info, Description} -> {error, {notsup, Info, Description}}
 end.
 ```
 
-### Input hardening (since 29.0.4)
+## Certificate validation and revocation
 
-`crypto:macN/5` no longer crashes when `MacLength` exceeds the underlying hash output. Invalid AEAD initialization no longer segfaults, and `chacha20_poly1305` key handling no longer reads past its key buffer.
+### Hostname verification requires a subject alternative name (29.0.1)
 
-## Certificate and PKI handling
+`public_key` now follows RFC 9525 and requires a matching subject alternative name (SAN) for hostname verification. Replace certificates that authenticated solely through their subject common name with certificates whose SAN matches the hostname.
 
-### Early PEM validation (since 28.1)
+### Separate name-constraint errors (29.0.1)
 
-TLS servers fail early when a configured PEM file is missing or invalid. Treat a bad path or bad contents as an immediate deployment or startup configuration failure.
+`public_key` now reports name-constraint failures for subject names and subject alternative names separately, and `ssl` reflects that distinction. Review error-handling patterns for both libraries when upgrading.
 
-### PKICMP ASN.1 support (since 28.2)
+### Certificate-path basic constraints (29.0.1)
 
-`public_key` 1.19 adds ASN.1 support for the Public-Key Infrastructure Certificate Management Protocol. If applying this application patch independently, first satisfy its dependency on the OpenSSL-backed `crypto` version shipped in OTP 28.1.
+`public_key` corrects RFC 5280 basic-constraint checks in certificate-path validation, which can change the validation result for existing chains.
 
-### SAN-only hostname validation (since 29.0.1)
+### X.509 v1 and v2 issuer certificates (October notes)
 
-`public_key` follows RFC 9525 and does not fall back to the subject common name during hostname validation (CVE-2026-42790). Certificates need a matching subject alternative name. Error matching should account for separate subject-name and subject-alternative-name constraint errors.
+During `public_key` path validation, an X.509 v1 or v2 certificate in issuer position is now rejected with `{bad_cert, missing_basic_constraint}`. These certificate versions are still eligible as leaf certificates.
 
-When patching applications separately, `ssl-11.7.1` requires matching `public_key-1.21.1`.
+### X.509 domain component encoding (September notes)
 
-### Path and OCSP validation (since 29.0.1)
+In OTP 29.1, `public_key` can handle certificate domain components encoded as `PrintableString`, which some issuers use where `IA5String` is expected.
 
-Expired OCSP responder certificates are rejected. Certificate-path basic-constraint validation is corrected for RFC 5280 (CVE-2026-42789).
+### Certificate policy-tree limit (29.0.4)
 
-### OCSP response limit (since 29.0.3)
+Certificate path validation in `public_key` and `ssl` rejects chains whose policy tree exceeds the node-count limit with `{bad_cert, policy_tree_exceeded}`.
 
-OCSP responses larger than 100 KB are rejected before ASN.1 decoding. Keep validation-service responses within that limit.
+### Certificate common-name length (29.0.6)
 
-### Bounded and acyclic chain construction (since 29.0.4)
+`public_key-1.21.5` restores relaxed length handling for certificate `CommonName` values.
 
-Certificate path validation caps policy-tree nodes and rejects crafted `policyMappings` chains with `{bad_cert, policy_tree_exceeded}` instead of allowing exponential memory use. TLS chain building also prevents cycles caused by invalid, unordered, or extraneous certificates.
+### OCSP responder certificate expiration (29.0.1)
 
-## TLS protocol behavior
+OCSP validation now rejects expired responder certificates.
 
-### Duplicate handshake messages (since 28.2)
+### OCSP response-size limit (29.0.3)
 
-`ssl` 11.4.2 rejects duplicate `change_cipher_spec` messages and a second certificate message with an unexpected-message alert. Malformed peers and negative tests now fail immediately instead of leaving corrupt handshake state. An independently patched `ssl` also requires matching `crypto` and `public_key` versions.
+Responses larger than 100 KB are rejected before ASN.1 decoding.
 
-### Alerts for malformed clients (since 29.0.1)
+### HTTP fetching of certificate revocation lists (29.0.6)
 
-SSL servers send an alert for bad-client cases that previously closed silently. Tests and clients can observe an alert where the initial 29.0 release produced only a disconnect.
+When optional HTTP fetching of certificate revocation lists is enabled, internal and loopback IP addresses are blocked by default. Use `allowed_hosts` to restrict the hosts the fetcher may contact.
 
-### TLS distribution LAN checks (since 29.0.2)
+### Earlier TLS PEM validation (28.1)
 
-TLS distribution enforces the same-LAN restriction when `check_ip` is enabled. Connections accepted by older patch levels can be rejected; verify the intended LAN boundary and certificate setup during rollout.
+TLS servers fail earlier if a configured PEM file is missing or invalid.
 
-### Handshake and ticket validation (since 29.0.3)
+### Incomplete TLS certificate chains (October notes)
 
-TLS clients reject application data injected in the handshake plaintext window and reject a second HelloRetryRequest. PSK binder/identity mismatches produce `illegal_parameter`. TLS 1.3 stateless tickets are checked against server lifetime and freshness data even when the client reports an age of zero.
+When `ssl` finds no path through an incomplete peer-supplied certificate chain, it again falls back to a trust-store lookup.
 
-### Pre-TLS 1.3 algorithm selection (since 29.0.4)
+### PKICMP ASN.1 support (28.2)
 
-Clients verify that a server-selected algorithm was among those the client offered. This closes a path that could allow a man-in-the-middle to bypass server-certificate validation.
+`public_key` supports the Public-Key Infrastructure Certificate Management Protocol (PKICMP) ASN.1 specification.
 
-## SSH key exchange and packet handling
+## TLS handshake validation
 
-### Hybrid key exchange (since 28.4)
+### TLS 1.3 handshake handling (28.2)
 
-SSH supports `mlkem768x25519-sha256`, combining ML-KEM-768 with X25519.
+TLS 1.3 rejects duplicate `change_cipher_spec` messages and a second Certificate message with the `unexpected_message` alert. When a ClientHello includes the pre-shared-key extension, OTP sends that extension last.
 
-### Explicit daemon services (since 29.0)
+### TLS alerts for rejected clients (29.0.1)
 
-`ssh:daemon/2` no longer enables shell, exec, or SFTP by default. Opt in explicitly.
+SSL servers now send a TLS alert for some bad-client connections that previously closed silently.
+
+### TLS client handshake validation (29.0.3)
+
+TLS clients reject plaintext application data received during the handshake. TLS 1.3 clients also reject a second `HelloRetryRequest`.
+
+### TLS pre-shared key alert (29.0.3)
+
+A mismatch between TLS pre-shared key identities and binders now produces an `illegal_parameter` alert.
+
+### TLS client algorithm-selection checks (29.0.4)
+
+For TLS versions before 1.3, the `ssl` client now rejects a server that selects an algorithm the client did not offer.
+
+### Unsolicited TLS 1.3 pre-shared keys (September notes)
+
+In OTP 28.5.0.7 and 29.1.1, TLS 1.3 clients reject an unsolicited `pre_shared_key` extension from the server.
+
+### Undecodable TLS certificate authority names (September notes)
+
+`ssl` in OTP 29.1 and 28.5.0.7 skips individual names it cannot decode in the `certificate_authorities` hint.
+
+### TLS 1.3 handshake extension validation (October notes)
+
+TLS 1.3 now checks extension encodings against their handshake message type. Automatic client ticket management ignores a `NewSessionTicket` whose `early_data` extension has the wrong format for that message.
+
+## TLS sessions and tickets
+
+### TLS 1.2 session reuse with peer verification (29.0.6)
+
+TLS 1.2 servers configured with `{verify, verify_peer}` now default to `{reuse_sessions, false}`. Pass `{reuse_sessions, true}` to opt in explicitly.
+
+### TLS session resumption and SNI (October notes)
+
+TLS 1.2 and DTLS 1.2 servers resume a cached session only when the requested SNI matches the original SNI, including when both handshakes omit it. A mismatch triggers a full handshake, and an SNI virtual service that sets `{verify, verify_peer}` needs an explicit `{reuse_sessions, true}` to enable resumption even when the listener defaults to reuse.
+
+### TLS 1.3 stateless ticket validation (29.0.3)
+
+The server checks stateless session tickets against its lifetime and freshness data even if the client reports a ticket age of zero.
+
+### Single-use automatic TLS 1.3 tickets (October notes)
+
+With `{session_tickets, auto}`, a TLS 1.3 client removes a stored session ticket as soon as it offers the ticket for resumption. Concurrent connections each get a separate ticket when enough tickets are available.
+
+## TLS distribution
+
+### Same-LAN checks for TLS distribution (29.0.2)
+
+With `check_ip` enabled, Erlang distribution over TLS now rejects node connections from outside the same LAN. Verify that peers expected to connect satisfy the LAN restriction before upgrading.
+
+### TLS distribution defaults to TLS 1.3 (29.0.6)
+
+Erlang distribution over TLS now prefers TLS 1.3 by default and retains TLS 1.2 as a fallback for rolling upgrades.
+
+## SSH daemon services and capacity
+
+### SSH daemon services require opt-in (29.0)
+
+Shell access, exec, and SFTP are disabled by default. Pass the options for the services your daemon needs.
 
 ```erlang
-ssh:daemon(Port, [
-    {shell, {shell, start, []}},
-    {exec, erlang_eval},
-    {subsystems, [ssh_sftpd:subsystem_spec([])]}
-    | Options
-]).
+ssh:daemon(Port, [{shell, {shell, start, []}},
+                  {exec, erlang_eval},
+                  {subsystems, [ssh_sftpd:subsystem_spec([])]} | Options]).
 ```
 
-### Removed OpenSSH 7.x workaround (since 29.0.3)
+### SSH daemon capacity defaults (September notes)
 
-SSH no longer applies the obsolete SHA-1 authentication workaround for OpenSSH 7.x. Retest legacy peers that depended on it.
+OTP 28.5.0.7 and 29.1.1 default to 256 channels per connection (`max_channels`), including session channels without an active subsystem, and 1024 concurrent connections (`max_sessions`). Set either limit explicitly in the daemon options, using `{max_channels, infinity}` or `{max_sessions, infinity}` to restore the previous unlimited setting for that option.
 
-### Diffie-Hellman validation (since 29.0.4)
+### SSH forwarding at the channel limit (October notes)
 
-SSH enforces `1 < e/f < p-1` and `1 < K < p-1` on every DH path. For DH-GEX, clients reject `P` below 2048 bits or `G` outside `(1, P-1)`, and the default `dh_gex_limits` minimum is 2048 for both clients and servers.
+In OTP 28.5.0.8 and 29.1.2, the SSH daemon rejects a `direct-tcpip` or `forwarded-tcpip` channel that would exceed `max_channels` with `SSH_MSG_CHANNEL_OPEN_FAILURE` and keeps the connection open. Applications that used disconnects to detect the limit must handle channel-open failures.
 
-### Cipher-block alignment (since 29.0.5)
+### SSH subsystem request ordering (September notes)
 
-The client and server in `ssh` 6.0.4 reject packets not aligned to the cipher block size. CBC uses a timing-safe discard path before disconnecting so structural errors cannot be distinguished from MAC failures; AEAD and encrypt-then-MAC disconnect immediately. This SSH application patch can be applied independently to a full OTP 29 installation.
+In OTP 28.5.0.7 and 29.1.1, the daemon accepts a `subsystem` request after an `env` or `pty-req` request on the same channel.
 
-## SFTP confinement
+### One SSH subsystem per channel (29.0.6)
 
-### `READLINK` root handling (since 29.0.2)
+An SSH channel now accepts only one successful subsystem request. Open a separate channel for each additional subsystem.
 
-SFTP `READLINK` does not reveal host paths outside the configured root; returned paths stay relative to that root.
+### Optional SSH channel callbacks (October notes)
 
-### `REALPATH` confinement and read bounds (since 29.0.3)
+SSH channel modules can omit `handle_call/3` and `handle_cast/2` without crashing the channel process when those callbacks are invoked. An `error:undef` raised inside an implemented callback propagates.
 
-`REALPATH` requests containing `..` no longer reveal whether out-of-root paths exist. Read requests are limited to 255 KiB, so clients must split larger reads.
+## SSH authentication and packet validation
+
+### OpenSSH 7.x authentication compatibility (29.0.3)
+
+OTP SSH removes the SHA-1 authentication workaround for OpenSSH 7.x. Peers that relied on it may need an upgrade to authenticate successfully.
+
+### SSH Diffie-Hellman value bounds (29.0.4)
+
+SSH now requires both public values and the shared secret to be strictly greater than 1 and strictly less than `P - 1` on all Diffie-Hellman key-exchange paths, where `P` is the group prime.
+
+### SSH group-exchange minimum and parameter checks (29.0.4)
+
+The default minimum in `dh_gex_limits` is now 2048 bits on both the client and the server. During Diffie-Hellman group exchange, the client rejects server groups whose prime `P` is smaller than 2048 bits or whose generator `G` falls outside the open interval `(1, P - 1)`.
+
+### SSH packet alignment enforcement (29.0.5)
+
+The `ssh-6.0.4` patch, which can be applied independently on a full OTP 29 installation, makes SSH clients and servers reject incoming packets that violate the cipher block alignment required by RFC 4253 §6. AEAD and encrypt-then-MAC modes disconnect immediately, while other CBC modes use timing-safe packet discard so structural errors and MAC failures are indistinguishable before disconnecting.
+
+### SSH hello-message size limit (28.2)
+
+SSH enforces the hello-message size limit independently of the platform's socket-buffer sizing.
+
+## SFTP confinement, reads, and results
+
+### SFTP readlink confinement (29.0.2)
+
+SFTP `READLINK` respects the configured server root and withholds host filesystem paths outside it.
+
+### SFTP `REALPATH` confinement (29.0.3)
+
+SFTP `REALPATH` honors the configured server root when resolving parent-directory components, so its replies no longer reveal whether paths outside that root exist.
+
+### SFTP read-size limit (29.0.3)
+
+The SFTP server caps each read request at 255 KiB. Clients can split larger reads into requests of at most 255 KiB each.
+
+### SFTP client results (October notes)
+
+`ssh_sftp` now treats an SFTP subsystem exit status of `0` as a normal stop. SFTP extension operations such as `statvfs@openssh.com` can now return the full binary reply payload.
+
+### License text in SSH key fixtures (28.3)
+
+Test files containing SSH keys can include the Erlang/OTP license text when read by `ssh_file`.

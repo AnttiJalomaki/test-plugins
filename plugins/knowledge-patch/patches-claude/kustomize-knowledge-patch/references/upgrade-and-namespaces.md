@@ -1,24 +1,28 @@
 # Upgrade and Namespace Propagation
 
-## Child kustomizations
+## Child namespace inheritance
 
-Kustomize 5.8.0 has a regression in propagation of namespaces to child
-kustomizations. Do not adopt 5.8.0 for workloads that rely on that behavior;
-wait for a patch release instead. (5.8.0)
+Kustomize 5.8.0 can fail to propagate namespaces to child kustomizations.
+If your builds depend on that inheritance, wait for a patch release before
+upgrading.
 
-Kustomize 5.8.1 completes the fix. Builds that require namespaces to reach
-child kustomizations can use 5.8.1 rather than avoiding the entire 5.8 release
-line. (5.8.1)
+Kustomize 5.8.1 restores namespace propagation to child kustomizations, so
+builds that rely on namespace inheritance can upgrade to this release.
 
-## Upgrade decision
+## Fetched OpenAPI schemas must be JSON
 
-Use the namespace requirement to choose between these outcomes:
+Kustomize reports an error when it fetches an OpenAPI schema in a format
+other than JSON. Serve remote schemas as JSON when referencing them through
+`openapi.path` (2026-09-kubernetes-sigs-kustomize-release-notes).
 
-| Requirement | Guidance |
-| --- | --- |
-| Namespace must propagate to child kustomizations | Avoid 5.8.0 |
-| Same requirement while adopting the 5.8 line | Use 5.8.1 |
+## Version reporting for Go builds
 
-The warning is specifically about child kustomizations. Namespace handling for
-Helm chart entries is covered separately in
-[helm-charts.md](helm-charts.md).
+When the build-time version flag and Go dependency metadata provide no
+version, `kustomize version` falls back to the main module version embedded
+in the binary (`BuildInfo.Main.Version`) (5.7.0-update-2).
+
+## Upgrading Kustomize embedded in kubectl
+
+Kustomize v5.8.3 removes dependencies and compressed blobs that interfered
+with upgrading the version embedded in `kubectl`
+(2026-10-kubernetes-sigs-kustomize-release-notes).

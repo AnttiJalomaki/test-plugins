@@ -1,77 +1,99 @@
 # Bounds, Projections, and Geodesy
 
-## Bounds Transformation APIs
+## Bounds transformations
 
-`proj_trans_bounds()` supports a CompoundCRS target (since 9.6.0).
-`proj_trans_bounds_3D()` was added at the same time for three-dimensional
-bounds.
+### Bounds transformation APIs (9.6.0)
 
-Further fixes affect which extrema are returned:
+`proj_trans_bounds()` now accepts a compound target CRS. Use `proj_trans_bounds_3D()` to transform bounds that include a third coordinate dimension.
 
-- Points within the source grid are sampled to avoid missing transformed
-  extrema (since 9.6.2). This includes worldwide EPSG:4326 bounds transformed
-  to ESRI:54099.
-- A `PJ*` created directly from a PROJ pipeline no longer triggers errors in
-  affected `proj_trans_bounds()` cases (since 9.6.2).
-- Geographic bounds crossing the antimeridian can again be transformed to a
-  projected CRS (since 9.7.0), fixing a regression introduced in 9.6.2.
+### Bounds transformation for the Spilhaus projection (9.6.2)
 
-When maintaining snapshot tests, expect corrected output to expand a box if
-interior samples reveal extrema that edge-only sampling missed.
+`proj_trans_bounds()` samples points inside the source bounds to capture extent that boundary sampling can miss. This matters for worldwide bounds transformed from `EPSG:4326` to `ESRI:54099` (Spilhaus).
 
-## Bounds Test Matrix
+### Bounds transformation with PROJ pipelines (9.6.2)
 
-Include:
+`proj_trans_bounds()` can succeed in cases that previously returned an error when given a `PJ*` constructed directly from a PROJ pipeline.
 
-- a normal projected envelope;
-- a geographic envelope crossing the antimeridian;
-- worldwide EPSG:4326 to ESRI:54099;
-- a directly constructed pipeline object;
-- a compound target CRS; and
-- a 3D envelope through `proj_trans_bounds_3D()`.
+### Bounds across the antimeridian (9.7.0)
 
-Record densification inputs, axis conventions, and the chosen operation so
-different sampling assumptions are not mistaken for regressions.
+`proj_trans_bounds()` again handles longitude and latitude bounds that cross the antimeridian when the target CRS is projected. This corrects a regression in 9.6.2.
 
-## New Projection Support
+## Projection parameters and changed results
 
-PROJ adds the Airocean projection, formerly called Dymaxion, and the Spilhaus
-projection (since 9.6.0). ESRI:54099 represents
-`WGS_1984_Spilhaus_Ocean_Map_in_Square`.
+### Peirce Quincuncial shape parameter
 
-The ellipsoidal Equidistant Cylindrical method EPSG:1028 is supported (since
-9.8.0). Do not substitute a spherical formula when the CRS calls for this
-ellipsoidal method.
+PROJ 9.0.0 replaces the projection's `+type` shape parameter from 8.2.1 with `+shape`. For example, use `+proj=peirce_q +shape=diamond`.
 
-## Corrected Projection Results
+### Exact inversion of authalic latitude (9.7.0)
 
-- Wagner VI parameters are corrected (since 9.6.1), so transformed coordinates
-  can differ from earlier output.
-- Inverse conversion from authalic latitude to geographic latitude is exact
-  for `+proj=aea`, `cea`, `laea`, `eqearth`, `healpix`, and `rhealpix` (since
-  9.7.0). Rebaseline inverse-roundtrip expectations where prior approximations
-  leaked into fixtures.
-- Spherical `tmerc` is numerically stable at `lat=lat_0` (since 9.8.0).
-  Include the latitude of origin in regression tests.
+Inverse projection now converts authalic latitude to geographic latitude exactly for `+proj=aea`, `+proj=cea`, `+proj=laea`, `+proj=eqearth`, `+proj=healpix`, and `+proj=rhealpix`. Inverse results can differ from earlier versions.
 
-Before accepting numeric drift, confirm ellipsoid, units, axis order, and
-pipeline. These corrections do not justify a blanket increase in tolerance.
+### Inverse Cassini-Soldner at false offsets (9.6.0)
 
-## Direct and Inverse Geodesics
+Inverse `+proj=cass` now converges on inputs where the easting equals the false easting or the northing equals the false northing.
 
-`proj_geod_direct()` performs a direct geodesic calculation using a `PJ`
-transformation object (since 9.7.0). Use a compatible geodetic object and follow
-the API’s coordinate and angular-unit conventions.
+### Wagner VI projection parameters (9.6.1)
 
-Geodesic inverse calculation supports meridional points on a prolate ellipsoid
-(since 9.7.0). Tests should include points on a shared meridian and an explicitly
-prolate ellipsoid rather than exercising only oblate Earth ellipsoids.
+PROJ corrects the Wagner VI projection parameters, which can affect projected coordinates.
 
-## Numerical Review Checklist
+### South-oriented Transverse Mercator (9.6.1)
 
-1. Capture the exact CRS and operation pipeline.
-2. Confirm whether the calculation is spherical or ellipsoidal.
-3. Test forward/inverse round trips away from and at singular-looking cases.
-4. Include interior sampling when validating bounds.
-5. Exercise antimeridian and worldwide envelopes.
-6. Use tighter, evidence-based tolerances after comparing corrected formulas.
+PROJ recognizes a south-oriented Transverse Mercator definition encoded as a regular Transverse Mercator with `Scale_Factor=-1`.
+
+### Spherical Transverse Mercator at the origin latitude (9.8.0)
+
+The spherical Transverse Mercator projection is numerically stable when the input latitude equals the latitude of origin (`lat=lat_0`).
+
+## Projection methods
+
+### Airocean projection (9.6.0)
+
+PROJ now supports the Airocean projection, formerly called Dymaxion.
+
+### Spilhaus projection (9.6.0)
+
+PROJ now supports the Spilhaus projection and can export `WGS_1984_Spilhaus_Ocean_Map_in_Square` (ESRI:54099) as a PROJ string.
+
+```sh
+projinfo -o PROJ ESRI:54099
+```
+
+### Ellipsoidal Equidistant Cylindrical (9.8.0)
+
+PROJ supports the ellipsoidal Equidistant Cylindrical projection method (EPSG method 1028).
+
+### Transverse Mercator Zoned Grid System (2026-09-osgeo-proj-release-notes)
+
+PROJ supports the Transverse Mercator Zoned Grid System for `EPSG:32600` and `EPSG:32700`.
+
+```sh
+projinfo EPSG:32600
+```
+
+### DSEA projection onto an icosahedron net (2026-09-osgeo-proj-release-notes)
+
+IVEA supports projecting DSEA onto an unfolded icosahedron net.
+
+### ISEA inverse
+
+PROJ 9.5.0 adds an inverse for the Icosahedral Snyder Equal-Area projection (`+proj=isea`).
+
+### Modified Krovak
+
+PROJ 9.4.0 adds the `+proj=mod_krovak` projection method for the Czech S-JTSK/05 coordinate reference system.
+
+## Geodesic calculations
+
+### Direct geodesic calculation (9.7.0)
+
+`proj_geod_direct()` computes a geodesic destination using a `PJ` transformation object.
+
+### Meridional geodesics on prolate ellipsoids (9.7.0)
+
+Inverse geodesic calculations support points on the same meridian of a prolate ellipsoid.
+
+## Projection factors
+
+### Projection factors from CRS objects
+
+`proj_factors()` accepts projected CRS objects starting in PROJ 8.2.0. PROJ 9.3.0 extends this to projected CRSs with non-metre units or northing/easting axis order, and 9.3.1 fixes its use with a compound CRS whose horizontal component is a projected CRS.

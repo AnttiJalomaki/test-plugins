@@ -2,9 +2,9 @@
   "patch": "mercur-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-24T23:43:40Z",
+  "built_at": "2026-12-01T02:04:21Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r3"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "0.9.0": {
@@ -23,6 +23,21 @@
       "build": "omitted"
     },
     "2.0.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-mercurjs-mercur-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-mercurjs-mercur-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-mercurjs-mercur-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

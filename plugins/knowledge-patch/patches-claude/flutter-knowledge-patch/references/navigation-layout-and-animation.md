@@ -1,151 +1,196 @@
 # Navigation, layout, and animation
 
-## Route completion and observation
+## Routes, sheets, and overlays
 
-Removing a route invokes `didComplete` as of 3.32.0. Futures and custom `Route`
-logic tied to completion therefore run after `Navigator.removeRoute` as well as a
-normal pop. Audit code that treated removal as silent disposal.
+### Cupertino sheets, nested navigation, and scrolling
 
-Use the selective `ModalRoute.opaqueOf(context)`,
-`ModalRoute.isActiveOf(context)`, `ModalRoute.isFirstOf(context)`, and
-`ModalRoute.popDispositionOf(context)` lookups when a widget needs one route
-property without rebuilding for every route change (3.35.0).
+(3.29.0)
 
-`Navigator.popUntilWithResult` pops multiple routes while delivering one result to
-the destination route (3.41-guide).
-
-## Material transitions and predictive back
-
-`FadeForwardsPageTransitionsBuilder` combines right-to-left motion with cross-fades
-for incoming and outgoing pages (3.29.0).
-
-By 3.38-guide, `MaterialApp` enables Android predictive-back transitions by default
-and replaces the old `ZoomPageTransitionsBuilder` default with
-`FadeForwardsPageTransitionsBuilder`. Override explicitly if an app must retain the
-old visual behavior.
-
-Shared-element transitions participate in Android predictive back (3.35.0).
-`FlutterFragment` and `FlutterFragmentActivity` later support predictive back in
-fragment and add-to-app hosts (3.44.0).
-
-`Hero` exposes customizable flight animation curves, so easing no longer requires
-replacing the whole transition (3.44.0).
-
-## Cupertino navigation bars and sheets
-
-### Navigation-bar additions (3.29.0)
-
-`CupertinoNavigationBar` and `CupertinoSliverNavigationBar` accept a `bottom`
-widget. The sliver's `bottomMode` chooses whether that widget resizes away while
-scrolling or stays visible. `CupertinoNavigationBar.large` provides a static
-large-title bar.
-
-### Sheet creation and dismissal
-
-`CupertinoSheetRoute` provides an iOS-style drag-to-dismiss modal route, while
-`showCupertinoSheet` creates the usual nested-navigation arrangement (3.29.0).
-Set `enableDrag: false` to disable drag-down dismissal (3.32-guide).
-
-`CupertinoSheet.showDragHandle` adds the native-styled handle (3.41-guide).
-Full-height sheets stretch upward by 3.38.0.
-
-### Scrolling and route identity
-
-Use `CupertinoSheetRoute.scrollableBuilder` so sheet content receives the route's
-managed `ScrollController` and coordinates scrolling with drag dismissal
-(3.44-guide). The old `builder` and `pageBuilder` parameters on
-`CupertinoSheetRoute` and `showCupertinoSheet` are deprecated.
+`CupertinoSheetRoute` presents an iOS-style modal sheet with drag-to-dismiss. Use `showCupertinoSheet` with `useNestedNavigation: true` to navigate between pages inside the sheet.
 
 ```dart
 showCupertinoSheet<void>(
   context: context,
-  scrollableBuilder: (context, controller) =>
-      ListView(controller: controller, children: const [Text('Content')]),
+  useNestedNavigation: true,
+  builder: (context) => const CupertinoPageScaffold(
+    child: Center(child: Text('Details')),
+  ),
 );
 ```
 
-`showCupertinoSheet.routeSettings` carries names and arguments for navigator
-observers (3.44.0).
+(3.32-guide)
 
-## Dialogs and overlays
+Pass `enableDrag: false` to `CupertinoSheetRoute` or `showCupertinoSheet` to disable the drag-down dismissal gesture.
 
-`fullscreenDialog` is available on `ModalRoute`, descendants, and `showDialog`
-(3.35-guide).
+(3.44-guide)
 
-`OverlayPortal.overlayChildLayoutBuilder` positions an overlay child from overlay
-and anchor geometry and rebuilds when its portal rebuilds (3.32.0).
+Replace `showCupertinoSheet.builder` and `CupertinoSheetRoute.pageBuilder` with `scrollableBuilder`. In the builder, pass the supplied `ScrollController` to your scrollable so its scrolling coordinates with sheet dragging. [Sheet builder](https://main-api.flutter.dev/flutter/cupertino/CupertinoSheetRoute/scrollableBuilder.html)
 
-Replace `OverlayPortal.targetsRootOverlay(...)` with `OverlayPortal(...)` and
-`overlayLocation: OverlayChildLocation.rootOverlay` (3.38-guide).
+### Completing removed routes and transition records
 
-Experimental desktop windowing can create a separate child window for Material
-`showDialog` (3.44-guide). Do not assume that production or unsupported targets
-provide this behavior.
+(3.32.0)
 
-## Slivers, grids, and caching
+`NavigatorState.removeRoute` now calls `didComplete`, so a caller awaiting the removed route's push future resumes. Use `navigator.removeRoute(route, result)` to supply the value returned to that caller.
 
-Control sliver paint order explicitly when z-order or overlap, such as sticky
-headers, must differ from child order (3.35-guide).
+(breaking-change-guides)
 
-Two-dimensional viewports can select a cache-extent type, including
-viewport-relative caching. `GridView` constructors accept `mainAxisExtent` for
-fixed main-axis tile size (3.41.0).
+In custom transition delegates, replace `record.markForRemove()` with `record.markForComplete()` when the route should complete as it leaves the navigator. [Route completion migration](https://docs.flutter.dev/release/breaking-changes/navigator-complete-route)
 
-`ScrollCacheExtent` supplies shared cache configuration across scroll views, and
-`PageView.scrollCacheExtent` caches pages outside the viewport explicitly
-(3.44.0).
+### Returning a result across multiple routes
 
-Lower-level sliver code can use `RenderSliver.getMaxPaintRect` rather than infer a
-maximum paint rectangle from current painted geometry (3.44.0).
+(3.41-guide)
 
-For continuous accessibility ordering, builder constructors on `SliverList`,
-`SliverGrid`, and `SliverFixedExtentList` accept `semanticIndexOffset` (3.38.0).
+Use `Navigator.popUntilWithResult` to unwind multiple routes and return a value to the destination in one call.
 
-## Alignment, borders, and geometry
+### Route state dependencies
 
-`AlignmentGeometry` has directional static members such as `.centerStart`
-(3.41.0), avoiding the need to spell them through `AlignmentDirectional`:
+(3.35.0)
+
+Use `ModalRoute.isActiveOf(context)`, `isFirstOf(context)`, `opaqueOf(context)`, or `popDispositionOf(context)` to subscribe to the specific route property a widget uses. [Route state aspects](https://github.com/flutter/flutter/pull/167324)
+
+### Overlay layout information and root placement
+
+(3.32.0)
+
+Use `OverlayPortal.overlayChildLayoutBuilder` when an overlay needs the portal child's laid-out size and paint transform to position itself. Its `overlayChildBuilder` receives that layout information together with the target overlay's size.
+
+(3.38-guide)
+
+`OverlayPortal.overlayChildLayoutBuilder` can now target an overlay higher in the widget tree. Replace the deprecated `OverlayPortal.targetsRootOverlay` constructor with `OverlayPortal(overlayLocation: OverlayChildLocation.rootOverlay, ...)`. [Overlay placement change](https://github.com/flutter/flutter/pull/174239)
+
+### Dialog focus, transitions, and fullscreen routing
+
+(3.32.0)
+
+Pass `requestFocus: false` to `showDialog` to keep it from requesting focus on entry. Set `animationStyle: AnimationStyle(duration: Duration(milliseconds: 150))` to customize the transition duration.
+
+(3.35-guide)
+
+`ModalRoute` and its subclasses now support `fullscreenDialog`. Pass `fullscreenDialog: true` to `showDialog` to give the dialog route fullscreen navigation behavior.
+
+### Modal bottom sheet animation curves
+
+(3.44.0)
+
+Set `curve` and `reverseCurve` on `showModalBottomSheet`'s `sheetAnimationStyle` to change the opening and closing motion. For example, pass `sheetAnimationStyle: const AnimationStyle(curve: Curves.easeOut, reverseCurve: Curves.easeIn)`. [Bottom sheet curves](https://github.com/flutter/flutter/pull/181403)
+
+## Android page transitions
+
+### Predictive-back transitions and fallback
+
+(3.38-guide; flutter-flutter-breaking-changes-current; 2026-12-flutter-framework-documentation)
+
+`MaterialApp` enables predictive-back route transitions by default on Android (3.38-guide). [Predictive-back default](https://github.com/flutter/flutter/pull/173860)
+
+To preserve that default in a custom `PageTransitionsTheme.builders` map, set `TargetPlatform.android` to `PredictiveBackPageTransitionsBuilder()`. The builder spelling follows the Flutter 3.38.0 implementation cited by the framework documentation. [Android page transition guide](https://docs.flutter.dev/release/breaking-changes/default-android-page-transition) · [Transition implementation](https://raw.githubusercontent.com/flutter/flutter/3.38.0/packages/flutter/lib/src/material/predictive_back_page_transitions_builder.dart)
+
+On Android 14 (U) and later, `PredictiveBackPageTransitionsBuilder` reveals the destination route during a back gesture, which the user can cancel by dragging back toward the screen edge. On unsupported platforms and for button-driven or programmatic navigation, it uses `FadeForwardsPageTransitionsBuilder`.
+
+### Fullscreen predictive-back transition
+
+(2026-12-flutter-framework-documentation)
+
+Set the Android entry in `PageTransitionsTheme.builders` to `PredictiveBackFullscreenPageTransitionsBuilder()` to select the fullscreen variant.
+
+### Android predictive back in fragment hosts
+
+(3.44.0)
+
+Android predictive back now works with `FlutterFragment` and `FlutterFragmentActivity`, extending support to apps that embed Flutter in a fragment. [Predictive back for fragments](https://github.com/flutter/flutter/pull/181124)
+
+### Upward page transition builders
+
+(3.41.0)
+
+`FadeUpwardsPageTransitionsBuilder` and `OpenUpwardsPageTransitionsBuilder` are available from `package:flutter/widgets.dart`, so widgets-layer code can use them directly. [Fade-upwards transition](https://github.com/flutter/flutter/pull/175560) · [Open-upwards transition](https://github.com/flutter/flutter/pull/177080)
+
+## Scrolling and focus traversal
+
+### Directional focus at scope edges
+
+(3.32.0)
+
+Set `FocusScopeNode(directionalTraversalEdgeBehavior: TraversalEdgeBehavior.closedLoop)` to let directional focus traversal wrap at the edges of a focus scope. Directional traversal defaults to `TraversalEdgeBehavior.stop`.
+
+### Keyboard dismissal for scroll views
+
+(3.32.0)
+
+A scroll view with no explicit `keyboardDismissBehavior` takes its default from `ScrollBehavior.getKeyboardDismissBehavior(context)`. Override that method on your app's scroll behavior to return `ScrollViewKeyboardDismissBehavior.onDrag` and apply it through `MaterialApp.scrollBehavior`.
+
+### Sliver paint order
+
+(3.35-guide)
+
+Set an explicit sliver paint order when overlapping slivers need a particular stacking order, such as a sticky header that must paint over the content below it. [Sliver paint order change](https://github.com/flutter/flutter/pull/164818)
+
+### Directional scrollbar padding
+
+(3.38.0)
+
+`RawScrollbar.padding` accepts `EdgeInsetsGeometry`, so you can use `EdgeInsetsDirectional.only(end: 8)` to follow the ambient text direction. [Scrollbar padding type](https://github.com/flutter/flutter/pull/172056)
+
+### Scroll cache extent migration
+
+(3.44.0)
+
+Use `ScrollCacheExtent` to configure the area a scroll view prepares outside the viewport. For example, `PageView(scrollCacheExtent: extent, children: pages)` accepts a `ScrollCacheExtent` for caching offscreen pages. [Scroll cache extent](https://github.com/flutter/flutter/pull/181092) · [PageView support](https://github.com/flutter/flutter/pull/180411)
+
+(flutter-flutter-breaking-changes-current)
+
+Flutter 3.44 deprecates `cacheExtent` and `cacheExtentStyle`. Use `ScrollCacheExtent` when migrating settings that use either parameter. [Scroll cache migration](https://docs.flutter.dev/release/breaking-changes/scroll-cache-extent)
+
+### Scrollable tab bar controller
+
+(3.44.0)
+
+Supply a `TabBarScrollController` via `TabBar.scrollController` to observe or control the scroll position of a scrollable tab bar. The `TabController` continues to manage tab selection. [Tab bar scroll controller](https://github.com/flutter/flutter/pull/180389)
+
+### Drag auto-scroll respects scroll physics
+
+(3.47)
+
+`EdgeDraggingAutoScroller` now follows the active scroll view's `ScrollPhysics`, so dragging at the edge of a locked list leaves it stationary.
+
+## Layout and animation
+
+### Dimension-specific media queries
+
+(3.35.0)
+
+Use `MediaQuery.widthOf(context)` or `MediaQuery.heightOf(context)` to rebuild for media-query changes to the dimension the widget reads. [MediaQuery dimensions](https://github.com/flutter/flutter/pull/167829)
+
+### Device orientation in nested layouts
+
+(3.41.0)
+
+Use `DeviceOrientationBuilder(builder: (context, orientation) => Text(orientation.name))` to build using the enclosing `MediaQuery`'s orientation, even inside a layout with differently shaped constraints. [Device orientation builder](https://github.com/flutter/flutter/pull/177437)
+
+### Zero-size widget layouts
+
+(3.44)
+
+`Hero`, `Icon`, `AnimatedPadding`, and `GridPaper` handle zero-width or zero-height constraints more reliably, including transitions that temporarily collapse a widget. [Hero](https://github.com/flutter/flutter/pull/180954) · [Icon](https://github.com/flutter/flutter/pull/181021) · [AnimatedPadding](https://github.com/flutter/flutter/pull/181235) · [GridPaper](https://github.com/flutter/flutter/pull/180906)
+
+### Underdamped spring migration
+
+(3.32-guide)
+
+After upgrading, a spring with damping ratio below 1 and mass other than 1 can bounce differently because of the corrected spring formula. To preserve the old motion, recalculate the parameters with the tool linked in the migration guide. [Underdamped spring migration](https://docs.flutter.dev/release/breaking-changes/spring-description-underdamped)
+
+### Declarative repeating animations
+
+(3.41-guide)
+
+Use `RepeatingAnimationBuilder<T>` with an `Animatable<T>` to loop a value without managing an animation controller. Set `repeatMode: RepeatMode.reverse` to alternate between forward and reverse playback.
 
 ```dart
-Align(alignment: .centerStart, child: child)
+RepeatingAnimationBuilder<Offset>(
+  animatable: Tween<Offset>(begin: Offset.zero, end: const Offset(1, 0)),
+  duration: const Duration(seconds: 1),
+  repeatMode: RepeatMode.reverse,
+  builder: (context, offset, child) =>
+      FractionalTranslation(translation: offset, child: child),
+  child: const FlutterLogo(),
+)
 ```
-
-Scrollbar padding accepts `EdgeInsetsGeometry` for direction-aware insets.
-`TableBorder` supports non-uniform side styles (3.38.0).
-
-Rounded-superellipse primitives include `RoundedSuperellipseBorder`,
-`ClipRSuperellipse`, `Canvas.drawRSuperellipse`, `Canvas.clipRSuperellipse`, and
-`Path.addRSuperellipse` (3.32-guide). They initially fell back to rounded
-rectangles off mobile; `CupertinoAlertDialog` and `CupertinoActionSheet` use the
-new shape. The web renderer gained native support in 3.35.0.
-
-`ShapedInputBorder` adapts any `ShapeBorder`, including
-`RoundedSuperellipseBorder`, for Material input decoration (3.44-guide).
-
-## Animation controls
-
-The corrected `SpringDescription` formula changes underdamped springs whose mass is
-not 1, especially near critical damping (3.32-guide). Retune parameters if an
-existing animation must preserve its old motion.
-
-`RepeatingAnimationBuilder` runs a continuous animation without an owned
-`AnimationController`. `RepeatMode.reverse` alternates direction (3.41-guide).
-
-Progress indicators can instead receive an external `AnimationController` when
-their motion must synchronize with application state (3.38.0).
-
-`Expansible` animation configuration moved from individual properties to a single
-`AnimationStyle` (3.41.0).
-
-## Layout verification
-
-- Exercise route removal completion, results across multiple pops, observer-visible
-  sheet settings, and selective route dependencies.
-- Test predictive back at partial gesture progress, cancellation, shared elements,
-  fragments, and add-to-app boundaries.
-- Exercise sheet content at top, middle, and end scroll positions before dragging.
-- Inspect overlay placement at viewport edges and root-overlay behavior.
-- Test sliver overlap, accessibility indexes, cache extent, fixed grid extent, and
-  custom maximum paint bounds.
-- Compare animation timing after spring migration and under reduced-motion
-  preferences.

@@ -1,26 +1,13 @@
 {
   "patch": "geodesy-wgs84-knowledge-patch",
-  "merged_at": "2026-07-12T20:14:56Z",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T01:21:03Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "wgs84-and-datums": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "itrf-and-etrs-reference-frames": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "reference-system-fundamentals": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "helmert-transformations": {
+    "coordinate-conversions": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -30,22 +17,47 @@
       "codex": "gaps",
       "build": "included"
     },
-    "coordinate-conversions": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "ellipsoidal-geodesics": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "vincenty-methods": {
+    "geodesy-libraries": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "geodesy-libraries": {
+    "helmert-transformations": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "itrf-and-etrs-reference-frames": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "proj-release-history": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "proj-transform-pipelines": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "pyproj-crs": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "pyproj-transformers": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "reference-system-fundamentals": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -60,22 +72,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "proj-transform-pipelines": {
+    "vincenty-methods": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "proj-release-history": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "pyproj-crs": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "pyproj-transformers": {
+    "wgs84-and-datums": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"

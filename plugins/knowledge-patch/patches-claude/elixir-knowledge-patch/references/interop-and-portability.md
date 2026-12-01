@@ -1,62 +1,82 @@
 # Interoperability and Portability
 
-## Browser Elixir (`interop-and-portability`)
+## Browser execution
 
-### Popcorn on AtomVM WebAssembly
+### Popcorn browser bridge
 
-Popcorn runs an extensive Elixir subset in the browser on AtomVM's WebAssembly
-target. A process can register with `Popcorn.Wasm` and call JavaScript directly.
+Attribution: `interop-and-portability`.
+
+Popcorn runs a subset of Elixir in the browser on AtomVM compiled to WebAssembly. Register a named process with `Popcorn.Wasm.register/1` and pass JavaScript function source to `Popcorn.Wasm.run_js/1` to execute it in the browser.
 
 ```elixir
-def init(_) do
-  Popcorn.Wasm.register(:main)
-  Popcorn.Wasm.run_js("""() => { document.body.textContent = "Hello"; }""")
-  :ignore
+defmodule HelloPopcorn do
+  use GenServer
+
+  def start_link(args), do: GenServer.start_link(__MODULE__, args, name: :main)
+
+  @impl true
+  def init(_args) do
+    Popcorn.Wasm.register(:main)
+    Popcorn.Wasm.run_js("() => { document.body.textContent = 'Hello from WASM'; }")
+    :ignore
+  end
 end
 ```
 
-Choose Popcorn when the AtomVM-compatible subset is sufficient and direct
-browser execution is the goal.
+### Hologram client actions
 
-### Hologram client-side components
+Attribution: `interop-and-portability`.
 
-Hologram is a Phoenix-based isomorphic framework. It transpiles Elixir syntax
-trees to JavaScript and supplies components, routing, templates, and
-client-server communication. Components render `~HOLO` templates and dispatch
-browser events to `action/3` entirely on the client.
+Hologram transpiles Elixir to JavaScript on top of Phoenix. Bind a browser event in a `~HOLO` template to an `action/3` clause and call `put_state/3` to update component state in the browser.
 
 ```elixir
-def template, do: ~HOLO"""<svg $pointer_down="start_drawing"></svg>"""
+defmodule PointerPosition do
+  use Hologram.Component
 
-def action(:start_drawing, _params, component) do
-  put_state(component, :drawing?, true)
+  def init(_props, component, _server), do: put_state(component, label: "Press here")
+
+  def template do
+    ~HOLO"""
+    <button $pointer_down="mark">{@label}</button>
+    """
+  end
+
+  def action(:mark, params, component) do
+    put_state(component, :label, "x = #{params.event.offset_x}")
+  end
 end
 ```
 
-Choose Hologram when Phoenix integration and isomorphic components matter more
-than an embedded VM subset.
+## Native function bindings
 
-## Native extensions (`interop-and-portability`)
+### Fine C++ NIF bindings
 
-### Fine for C++ NIFs
+Attribution: `interop-and-portability`.
 
-Fine wraps the C++ NIF API and derives argument and return conversion from the
-function signature. It supports Elixir structs and turns C++ exceptions into
-Elixir exceptions.
+Fine uses the C++ function signature to decode Elixir arguments and encode return values. It supports Elixir structs and translates C++ exceptions into Elixir exceptions.
 
 ```cpp
 #include <fine.hpp>
 
-int64_t add(ErlNifEnv *env, int64_t a, int64_t b) { return a + b; }
+int64_t add(ErlNifEnv *env, int64_t a, int64_t b) {
+  return a + b;
+}
+
 FINE_NIF(add, 0);
 FINE_INIT("Elixir.Example");
 ```
 
-### Zigler for inline Zig NIFs
+### Rustler function registration
 
-Zigler compiles embedded Zig at build time without separate build scripts or
-glue. `mix format` formats the Zig, its documentation appears through IEx `h`,
-and generated functions are exposed directly on the Elixir module.
+Attribution: `interop-and-portability`.
+
+Annotate functions with `#[rustler::nif]` and register them with `rustler::init!("Elixir.Example");`, supplying just the Elixir module name.
+
+### Inline Zig NIFs
+
+Attribution: `interop-and-portability`.
+
+Zigler compiles public Zig functions in `~Z` at build time and exposes them directly as Elixir functions, including in IEx and scripts. Zigler integrates with `mix format` for Zig source and with IEx's `h` for Zig documentation.
 
 ```elixir
 Mix.install([:zigler])
@@ -65,15 +85,22 @@ defmodule Example do
   use Zig, otp_app: :zigler
 
   ~Z"""
-  pub fn add(a: i64, b: i64) i64 { return a + b; }
+  pub fn add(a: i64, b: i64) i64 {
+    return a + b;
+  }
   """
 end
+
+Example.add(1, 2)
 ```
 
-## Embedded Python (`interop-and-portability`)
+## Embedded Python
 
-Pythonx embeds Python in the Elixir OS process, converts Python and Elixir data,
-and provisions Python and packages from a `uv` project declaration.
+### Pythonx sigil bindings
+
+Attribution: `interop-and-portability`.
+
+Import the `~PY` sigil to use Elixir bindings directly in embedded Python code. Pass project TOML to `Pythonx.uv_init/1` to provision Python and its dependencies with uv.
 
 ```elixir
 Mix.install([{:pythonx, "~> 0.4.0"}])
@@ -87,17 +114,18 @@ dependencies = ["numpy==2.2.2"]
 
 import Pythonx, only: :sigils
 x = 1
+
 ~PY"""
 import numpy as np
 np.int64(x) + np.int64(2)
 """
+# => #Pythonx.Object<np.int64(3)>
 ```
 
-Ordinary Python execution remains serialized by the GIL across Elixir
-processes. Native packages may release the GIL during CPU-intensive work or I/O.
+## Distributed Swift actors
 
-## Swift distributed nodes (`interop-and-portability`)
+### Swift actors over Erlang distribution
 
-The Swift Erlang Actor System lets Swift programs communicate with Erlang and
-Elixir as distributed nodes. Prefer it over implementing the distribution
-protocol directly when a Swift program must join the cluster.
+Attribution: `interop-and-portability`.
+
+Swift programs can communicate with Erlang and Elixir nodes through Erlang distribution. [Swift Erlang Actor System](https://github.com/otp-interop/swift-erlang-actor-system)

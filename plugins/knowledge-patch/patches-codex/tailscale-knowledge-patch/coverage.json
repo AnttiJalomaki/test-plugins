@@ -2,9 +2,9 @@
   "patch": "tailscale-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-22T06:10:30Z",
+  "built_at": "2026-12-01T01:34:45Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.80.0": {
@@ -52,16 +52,55 @@
       "codex": "gaps",
       "build": "included"
     },
+    "1.96.4": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "1.98.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
+    "1.98.2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "1.102.2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.102.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "changelog": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "github-releases": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-10-tailscale-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-tailscale-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "1.96.4",
+    "1.98.2",
+    "1.102.1"
+  ]
 }

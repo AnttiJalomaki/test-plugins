@@ -1,226 +1,189 @@
 ---
 name: sigstore-cosign-knowledge-patch
 description: Sigstore Cosign
-version: "3.1.2"
+version: "3.1.6"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Sigstore Cosign Knowledge Patch
+# Sigstore Cosign
 
-Use this skill when designing, migrating, debugging, or reviewing Cosign
-signing and verification workflows. It is especially relevant to bundles,
-trusted roots, signing configurations, transparency-log timestamps,
-attestations, OCI signature storage, and legacy-bundle acceptance.
+Use this skill when migrating Cosign commands or working with signing,
+verification, bundles, OCI storage, or signing service configuration.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [CLI and module migration](references/cli-and-module-migration.md) | Removed and deprecated commands and flags, Go module major, and migration planning |
-| [Bundles and OCI storage](references/bundles-and-storage.md) | Standardized bundles, required output paths, lifecycle operations, local images, attestations, annotations, and storage defaults |
-| [Signing and service configuration](references/signing-and-configuration.md) | TUF signing configuration, default services, base configuration, TSA mTLS, Rekor v2 timestamps, certificate signing, algorithms, and key handling |
-| [Verification and security](references/verification-and-security.md) | Legacy-bundle advisories, certificate-chain validation, explicit-key and security-key modes, identities, blob attestations, and checksums |
+| [CLI and module migration](references/cli-and-module-migration.md) | Deprecated flags and commands, initialization, annotation syntax, slot completion |
+| [Bundles and OCI storage](references/bundles-and-storage.md) | Bundle defaults, inspection and creation, downloads, referrers, local images, save/load, attached signatures |
+| [Signing and service configuration](references/signing-and-configuration.md) | Service configuration, overrides, timestamps, mutual TLS, certificates, bundle operation scope, Rekor prompt |
+| [Verification and security](references/verification-and-security.md) | Legacy bundle fixes, verification keys, digests, predicates, timestamps, offline verification, Dockerfiles |
 
-## Start here
+## Deprecations and migration
 
-1. Determine the installed Cosign CLI version and, for Go integrations, the
-   imported module major.
-2. Identify whether each artifact is a standardized protobuf bundle or a
-   legacy bundle before choosing compatibility behavior.
-3. Identify the verification trust path: trusted root, explicit key, security
-   key, certificate identity, and transparency-log evidence are distinct.
-4. Before accepting a legacy bundle, apply the minimum safe versions in
-   [Verification and security](references/verification-and-security.md).
-5. For Rekor v2 signing, provision a TSA and expect a signed timestamp to be
-   mandatory.
-6. Before preserving an old invocation, check
-   [CLI and module migration](references/cli-and-module-migration.md) for
-   removals and deprecations.
+### Custom payloads
 
-## Breaking changes and deprecations
+The `--payload` flag is deprecated on `cosign sign` and `cosign verify`.
+Migrate scripts that pass a custom payload before upgrading to v4, where
+deprecated functionality is slated for removal.
 
-### Treat the standardized bundle as the default
+### Attestation output
 
-Cosign v3 enables the standardized protobuf bundle format, trusted-root and
-signing-config inputs, and OCI Image 1.1 referring-artifact storage by default.
-Older behavior is opt-in compatibility.
+The `--output-attestation` flag is deprecated. Use `--bundle` when migrating
+an attestation workflow to write a Sigstore bundle.
 
-Do not assume a legacy bundle or storage workflow remains implicit. Select
-compatibility behavior deliberately and test every consumer against the chosen
-bundle representation.
+### Other deprecated options and commands
 
-### Always name the bundle output
+The `--use-signing-config` flag is deprecated in v3.1.4.
+The `--offline` flag was deprecated in v3.0.3.
 
-When a command produces a Sigstore bundle, `--bundle` is required. For blob
-signing, supply an explicit output path:
+The `--tlog-upload` and `--rekor-entry-type` flags and the `cosign copy` and
+`cosign triangulate` commands were deprecated in the v3.0 series. Check
+scripts for these options and commands before a v4 migration.
 
-```sh
-cosign sign-blob --bundle artifact.sigstore.json artifact.bin
-```
+### Initialization
 
-Treat a missing bundle path as an invocation error, not as a request for an
-implicit output location.
+Use `cosign initialize --staging` to initialize with staging TUF metadata.
+The `--out` option on `cosign initialize` was removed in v3.0.3.
 
-### Reject legacy bundles on vulnerable releases
+## Verification requirements and fixes
 
-Legacy-bundle verification has two version-sensitive security gates:
+### Legacy bundle upgrades
 
-- Do not use the pre-v3.0.4 legacy-bundle plus trusted-root path. Under
-  GHSA-whqx-f9j3-ch6m, an unrelated valid Rekor entry could satisfy
-  verification in some conditions.
-- GHSA-fx35-mq7g-6g98 covers a bypass involving an unexpected public key in a
-  legacy bundle. Where legacy bundles remain accepted, use at least 3.1.3 on
-  the v3 line or 2.6.5 on the v2 line.
+Use v3.0.4 or newer in the v3 series when verifying legacy bundles:
+v3.0.4 fixes the verification path affected by GHSA-whqx-f9j3-ch6m.
 
-Upgrade the verifier and rerun verification with the intended trust material.
-Do not compensate for either vulnerable path with assumptions about bundle
-contents or Rekor entries.
+For GHSA-fx35-mq7g-6g98, use v2.6.5 or later on the v2.6 line and v3.1.3
+or later on the v3.1 line when verifying legacy bundles. Verification
+commands in v3.1.x try to detect the bundle format automatically.
 
-### Remove the deleted initialize option
+### Signing predicate and local manifests
 
-`cosign initialize --out` has been removed. Delete it from scripts, examples,
-wrappers, and generated command lines.
+In v3.1.6, a signing attestation checked by `cosign verify` must use
+`https://sigstore.dev/cosign/sign/v1` as its `predicateType`.
 
-### Plan replacements for deprecated CLI surface
+Cosign v3.1.6 checks that each local manifest it reads matches its claimed
+digest. A digest mismatch causes verification to fail.
 
-The following flags are deprecated:
+### Legacy JSON and attestation timestamps
 
-- `--tlog-upload`
-- `--offline`
-- `--rekor-entry-type`
-- `--payload` on sign and verify commands
-- `--output-attestation`
+The legacy verifier in v3.1.6 matches JSON field names case-sensitively.
+Use the exact field names when supplying JSON to that verifier.
 
-The following commands are deprecated:
+In v3.1.6, Cosign gets the bytes for timestamp verification from the
+attestation payload.
 
-- `cosign triangulate`
-- `cosign copy`
+### Verification keys
 
-The deprecated functionality is slated for removal in v4. Keep compatibility
-shims localized so they can be removed without redesigning signing or
-verification policy.
+Choose either a supplied verification key or a hardware security key.
+Verification rejects commands that specify both. Verification with a
+hardware security key skips certificate identity validation.
 
-### Update Go imports to the v3 module major
+Since v3.0.4, an explicit verification key makes the trusted root file
+optional for offline verification.
 
-The Go module major is v3. A CLI upgrade does not update Go import paths;
-migrate module references and compile the integration against the v3 API.
+### Digests and checksums
 
-## Bundle and storage quick reference
+Cosign v3.1.3 auto-detects the default digest algorithm for public keys when
+the algorithm is left unspecified. `cosign verify-blob` honors a key's
+non-default hash algorithm when verifying a blob.
 
-### Use bundle-aware lifecycle operations
+Blob checksum comparisons in v3.1.3 treat checksum strings that differ only
+in letter case as equal.
 
-The standardized protobuf bundle format is supported by `clean`, `save`,
-`load`, `tree`, download, and attach operations. Preserve the selected format
-through the complete lifecycle and test the workflow's save/load or
-download/attach round trip.
+### Offline annotations and Dockerfiles
 
-### Inspect bundles directly
+Offline verification includes annotations when reconstructing the implied
+signature payload.
 
-Cosign 3.1.2 adds `cosign bundle inspect`. Use inspection when diagnosing
-format, contents, or interoperability; a filename or storage location is not
-proof of the representation.
+Dockerfile verification skips `FROM` references to earlier build stages,
+such as `FROM build AS final` when `build` is a stage in the same Dockerfile.
 
-### Handle local-image bundles explicitly
+## Bundles and OCI storage
 
-`--local-image` works with `--new-bundle-format` for both v2 and v3 signatures.
-This lets a local-image workflow exercise the new representation while
-handling signatures from either major generation.
+### Defaults and command support
 
-### Validate downloaded attestations
+Cosign v3 defaults to the standardized protobuf bundle and stores container
+signatures as OCI 1.1 referring artifacts. Workflows that need the legacy
+bundle format can set `--new-bundle-format=false`.
 
-Attestation downloads handle both bundle formats. For a new-format bundle,
-the download flow validates predicate type. Do not bypass that validation in
-surrounding automation.
+The `attach`, `clean`, `download`, `load`, `save`, and `tree` commands gained
+protobuf bundle support in v3.0.3. The `sign` command can write the new
+bundle with `--bundle` and uses `--upload` to control publishing it.
 
-### Preserve equals signs in annotations
+### Inspect, create, and download
 
-Cosign 3.1.2 accepts `=` inside annotation values. Keep tokens, encoded values,
-and other annotations with embedded equals signs intact.
+Use `cosign bundle inspect` to examine a Sigstore bundle.
+Cosign v3.1.4 adds `cosign bundle create-from-container` to create a Sigstore
+bundle from a container image.
 
-## Signing and configuration quick reference
+`cosign download attestation` handles both legacy and new bundle formats.
+It validates the predicate type when downloading an attestation in the
+new bundle format.
 
-### Let signing configuration supply service URLs
+### Local images and image indexes
 
-Service URLs are fetched from the TUF signing configuration by default.
-Trusted-root and signing-config creation can use default services. Avoid
-duplicating endpoints in wrappers unless intentionally overriding the
-configuration source.
+Since v3.0.5, `--local-image --new-bundle-format` works with both v2 and v3
+signatures. Local bundle discovery during verification supports OCI image
+indexes.
 
-### Understand base-configuration precedence
+Cosign writes OCI referrers for attestations attached to an image index so
+registry clients can discover them. OCI 1.1 signature referrer manifests
+include `artifactType`, so registry clients can filter them by artifact type.
 
-`--base-config` can seed a signing configuration, but service definitions are
-then overridden. Review the effective configuration when endpoint selection
-is security-sensitive.
+### Saving, loading, and attaching
 
-### Configure timestamps before Rekor v2 signing
+`cosign save` preserves the manifest's `artifactType` in the saved layout's
+`index.json`. `cosign load` uploads bundle layer blobs before publishing the
+manifest, letting registries that require referenced blobs to exist accept
+the bundle.
 
-TSA clients support mutual TLS when a signing configuration is used. Rekor v2
-entries automatically require a signed timestamp, and Rekor v2 signing with
-Fulcio enforces the TSA requirement. Treat missing TSA configuration or client
-authentication as a signing prerequisite failure.
+Cosign trims trailing whitespace from signatures supplied to attach
+operations through a file or standard input. OCI attestation layers carry
+the `org.opencontainers.image.title` annotation.
 
-### Select the signing mechanism deliberately
+## Signing and service configuration
 
-`sign-blob` can sign with a certificate, and signing exposes
-`--signing-algorithm`. Cosign 3.1.3 also supports OCI signing with an X.509
-certificate chain.
+### Default services and overrides
 
-Keep certificate choice, certificate-chain use, algorithm choice, and service
-configuration separate. Cosign 3.1.3 auto-detects the default digest algorithm
-for public keys, so callers should not impose one assumed default across key
-types. A missing matching PKCS#11 key pair returns an error rather than
-panicking and should be handled as a normal signing failure.
+Cosign v3 gets signing service URLs from the signing configuration
+distributed via TUF by default. Supply `--signing-config` for custom signing
+services and `--trusted-root` for custom verification roots.
 
-## Verification quick reference
+When creating a signing configuration, pass `--base-config base.json` to
+start from an existing configuration and override selected services.
+Services you leave unspecified are inherited from the base.
 
-### Require certificate-chain validation
+### Timestamps and mutual TLS
 
-Cosign 3.0.5 validates the certificate chain rather than only the leaf
-certificate. Do not reproduce leaf-only validation in wrappers or alternate
-verification code.
+Verification automatically requires a signed timestamp for Rekor v2 entries.
+Configure a timestamp authority when signing with Fulcio and Rekor v2.
+Signing with a signing configuration supports mutual TLS connections to
+the timestamp authority.
 
-### Keep verification modes distinct
+### Certificates and key selection
 
-- Offline verification with an explicit key does not require a trusted root.
-- Security-key verification skips identity validation.
-- Verification can accept multiple container identities.
+`cosign sign-blob` can use a supplied signing certificate as of v3.0.3.
+Cosign v3.1.3 supports supplying an X.509 certificate chain when signing
+OCI artifacts.
 
-Configure the mode that matches policy. In particular, do not assume identity
-validation occurred merely because security-key verification succeeded.
-Represent the complete accepted identity set directly and review every listed
-identity.
+In v3.1.3, selecting a PKCS#11 key with no matching key pair returns an
+error that callers can handle.
 
-### Fail closed on blob-attestation parsing
+### Bundle operation scope and privacy prompt
 
-GHSA-w6c6-c85g-mmv6 affects `verify-blob-attestation`: on affected releases, a
-payload parsing failure can produce a false positive. Treat every parsing
-failure as verification failure, and do not use an affected release as a
-policy gate.
+Pass one artifact per invocation when signing or attesting in bundle mode.
+Run a separate invocation for each artifact.
 
-### Accept equivalent checksum casing
+Cosign limits the public-instance privacy prompt to default public Rekor
+endpoints.
 
-Cosign 3.1.3 compares blob file checksums case-insensitively. Equivalent upper-
-and lower-case checksum encodings are accepted.
+## CLI details
 
-## Migration checklist
+Annotation values may contain `=`. For example, `-a 'query=mode=release'`
+sets `query` to `mode=release`.
 
-- Pin and record the actual CLI version used in CI and policy enforcement.
-- Update Go integrations to the v3 module major.
-- Add an explicit `--bundle` path to bundle-producing commands.
-- Test standardized-bundle handling across every lifecycle operation in use.
-- Decide whether OCI Image 1.1 referring-artifact storage works across every
-  registry in the path.
-- Remove `cosign initialize --out` immediately.
-- Track deprecated flags and commands for removal before v4.
-- Review effective service URLs after applying `--base-config`.
-- Provision TSA access, including mTLS where required, before Rekor v2 signing.
-- Reject vulnerable legacy-bundle verification paths.
-- Require certificate-chain validation rather than leaf-only validation.
-- Treat blob-attestation payload parse failure as a hard failure.
-- Confirm whether the selected verification mode performs identity validation.
-- Preserve embedded `=` characters in annotation values.
-- Handle PKCS#11 lookup errors as ordinary signing failures.
-- Accept checksum values independently of hexadecimal letter case.
+Shell completion offers values for the `--slot` option.

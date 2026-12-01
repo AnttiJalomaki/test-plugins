@@ -1,79 +1,82 @@
 # Migrations, Assets, and Tooling
 
-## Standalone Blazor WebAssembly migration
+> **Version scope:** Guidance attributed to `2026-12-asp.net-core-documentation` comes from Microsoft’s ASP.NET Core in .NET 11 development notes; preview behavior may change. Other explicitly versioned batches retain their own scope.
 
-### Select the environment at build or publish time
+## Boot assets and cache migration
 
-Standalone apps no longer use the `Blazor-Environment` header,
-`Properties/launchSettings.json`, or `ASPNETCORE_ENVIRONMENT` to select their
-environment (`10.0-migration`). Configure it in the project file:
+### Blazor WebAssembly boot configuration in `dotnet.js` (10.0-migration)
 
-```xml
-<WasmApplicationEnvironmentName>Staging</WasmApplicationEnvironmentName>
-```
+Blazor WebAssembly now embeds its boot configuration in `dotnet.js`. Workflows that read `blazor.boot.json` directly are affected, including the PowerShell script for checking published asset integrity and DLL extension customization for builds that disable Webcil.
 
-A build defaults to `Development`; a publish defaults to `Production`.
+### Custom Blazor boot-resource cache removed (10.0-migration)
 
-### Remove `blazor.boot.json` workflows
+Blazor relies on browser caching for fingerprinted client-side assets and has removed its custom boot-resource cache. Remove `BlazorCacheBootResources` from the client project file when upgrading.
 
-The boot configuration is inlined into `dotnet.js`, and the separate
-`blazor.boot.json` artifact no longer exists (`10.0-migration`). Direct
-inspection or mutation workflows must be redesigned. This includes the
-published-asset integrity script and DLL-extension customization; neither has a
-documented replacement.
+### Blazor boot scripts as static web assets (10.0)
 
-### Remove the custom boot-resource cache setting
+`blazor.web.js` and `blazor.server.js` are now static web assets, and their automatic inclusion requires at least one `.razor` file. In a project without components that needs the script, set `<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>` in the project file.
 
-Browser caching of fingerprinted client files replaces Blazor's custom cache
-(`10.0-migration`). Remove `BlazorCacheBootResources` from client projects; it
-is no longer available or effective.
+### Standalone Blazor WebAssembly asset fingerprinting (10.0)
 
-```diff
-- <BlazorCacheBootResources>...</BlazorCacheBootResources>
-```
-
-## Static web assets
-
-### Force Blazor script inclusion without components
-
-The Blazor script is a compressed, fingerprinted static web asset and is
-included automatically only if the project contains a `.razor` file (since
-10.0). A project that needs the script but has no component must opt in:
-
-```xml
-<RequiresAspNetWebAssets>true</RequiresAspNetWebAssets>
-```
-
-### Fingerprint standalone WebAssembly assets
-
-Enable HTML asset-placeholder replacement, add an import map, and place the
-fingerprint marker in the framework script filename (since 10.0):
-
-```xml
-<OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
-```
-
+Set `<OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>` in the project file, then use an import map in the head and a fingerprint placeholder in the boot script URL in `wwwroot/index.html`. For application modules, put the same placeholder before the extension and add a project item such as `<StaticWebAssetFingerprintPattern Include="JSModule" Pattern="*.js" Expression="#[.{fingerprint}]!" />` inside an `ItemGroup`.
 ```html
 <script type="importmap"></script>
 <script src="_framework/blazor.webassembly#[.{fingerprint}].js"></script>
 ```
 
-Developer modules can use the same `#[.{fingerprint}]` marker by defining a
-`StaticWebAssetFingerprintPattern`.
+### Blazor WebAssembly asset preloading (10.0)
 
-### Produce bundler-friendly published output
+In a Blazor Web App, put `<ResourcePreloader />` immediately after `<base>` in `App.razor` so preload URLs respect the base path, and remove it when a `loadBootResource` callback rewrites the URLs. In a standalone WebAssembly app, enable `OverrideHtmlAssetPlaceholders` and add `<link rel="preload" id="webassembly" />` to the head of `wwwroot/index.html`.
 
-Set the following project property when published WebAssembly output must be
-consumed by a JavaScript bundler such as Webpack or Rollup (since 10.0):
+### Service worker updates in Blazor PWAs (10.0.0)
 
-```xml
-<WasmBundlerFriendlyBootConfig>true</WasmBundlerFriendlyBootConfig>
+The PWA template bypasses the HTTP cache for service worker updates with the following registration. Apply it to existing PWAs whose workers can pick up stale scripts.
+```javascript
+navigator.serviceWorker.register('service-worker.js', { updateViaCache: 'none' });
 ```
 
-## Testing
+## WebAssembly build and hosting setup
 
-### Let the source generator expose `Program`
+### Standalone Blazor WebAssembly environment selection (10.0)
 
-For top-level-statement applications, the ASP.NET Core source generator emits
-the `public partial class Program` needed by test projects (since 10.0). Remove
-the manual declaration previously used for test visibility to avoid a duplicate.
+Set the environment at build time with a project property such as `<WasmApplicationEnvironmentName>Staging</WasmApplicationEnvironmentName>`, replacing any configuration through the `Blazor-Environment` header or `ASPNETCORE_ENVIRONMENT` in the launch profile. The defaults are `Development` for builds and `Production` for publishes.
+
+### Gateway for standalone Blazor WebAssembly (2026-12-asp.net-core-documentation)
+
+Replace `Microsoft.AspNetCore.Components.WebAssembly.DevServer` with `Microsoft.AspNetCore.Components.Gateway` to serve the app in development and production. Set `<StaticWebAssetSpaFallbackEnabled>true</StaticWebAssetSpaFallbackEnabled>` in the project to generate SPA fallback endpoints and remove `inspectUri` from launch profiles.
+
+### Blazor WebAssembly output for JavaScript bundlers (10.0)
+
+Set `<WasmBundlerFriendlyBootConfig>true</WasmBundlerFriendlyBootConfig>` in the project file to generate bundler-compatible output on publish.
+
+### WebAssembly Hot Reload by build configuration (10.0)
+
+`WasmEnableHotReload` defaults to `true` for the `Debug` configuration. For a custom configuration, set `<WasmEnableHotReload>true</WasmEnableHotReload>` in the project file to enable it.
+
+## Templates and testing
+
+### Blazor Web Worker template (2026-12-asp.net-core-documentation)
+
+The renamed template is available as `dotnet new blazorwebworker`. Its generated `WebWorkerClient` supports cancellation and timeouts for worker creation and calls, and exposes `InvokeVoidAsync` for calls without a result.
+
+### Blazor WebAssembly service defaults template (2026-12-asp.net-core-documentation)
+
+Run `dotnet new blazor-wasm-servicedefaults` to scaffold an Aspire service defaults library for Blazor WebAssembly apps.
+
+### Bundled MCP server template (2026-12-asp.net-core-documentation)
+
+Run `dotnet new mcpserver -o MyMcpServer` from the .NET SDK. The separate `Microsoft.McpServer.ProjectTemplates` install is no longer required.
+
+### Testing apps with top-level statements (10.0)
+
+A source generator supplies the public partial `Program` declaration for top-level-statement apps when it is missing, so a separate test project can use `WebApplicationFactory<Program>`. An analyzer flags the redundant manual declaration.
+
+## Local development certificates and hostnames
+
+### Local development hostnames (10.0)
+
+Kestrel binds configured `*.localhost` names to loopback, including names set in `applicationUrl` or `ASPNETCORE_URLS`. For HTTPS, the development certificate covers `*.dev.localhost`, and `dotnet new web -n MyApp --localhost-tld` configures that suffix in the generated launch profiles.
+
+### Development certificate trust in WSL (2026-12-asp.net-core-documentation)
+
+`dotnet dev-certs https --trust` run inside WSL now trusts the certificate in both WSL and Windows.

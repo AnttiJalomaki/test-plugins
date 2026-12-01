@@ -1,97 +1,65 @@
 # Trackers and tracking data
 
-## Standalone Tracker creation and identity
+## Tracker creation, identity, and carrier selection
 
-For `POST /v2/trackers`, omitting `carrier` invokes auto-detection. Ambiguous
-tracking codes can match multiple carriers, and selecting the carrier
-explicitly is faster. Some carriers require carrier-specific credentials for
-third-party tracking.
+### Standalone tracker identity
 
-Trackers are immutable. When the same user creates the same `tracking_code`
-and `carrier` within three months, EasyPost returns the original Tracker rather
-than a duplicate.
+Carriers recycle tracking codes. `POST /v2/trackers` returns the existing tracker when the same user submits the same `tracking_code` and `carrier` within three months of creation. Store the returned `trk_...` ID for later operations. Supply `carrier` when codes could match multiple carriers. Some carriers also require credentials to retrieve tracking updates for standalone trackers.
 
-`POST /v2/trackers/batch` creates up to 100 Trackers from tracking codes in one
-request.
+### Batch tracker creation
 
-## Status and event details
+Use `POST /v2/trackers/batch` to create trackers for up to 100 tracking codes per request. Split larger lists into multiple requests.
 
-The current Tracker `status` is one of:
+### Carrier values for tracker requests
 
-- `unknown`
-- `pre_transit`
-- `in_transit`
-- `out_for_delivery`
-- `delivered`
-- `available_for_pickup`
-- `return_to_sender`
-- `failure`
-- `cancelled`
-- `error`
+Use the documented `carrier` values such as `ColumbusLastMile` for CDL Last Mile Solutions, `DhlEcs` for DHL eCommerce Solutions, `FedexSmartPost` for FedEx SmartPost, `LaserShipV2` for LaserShip, `OntracV3` for OnTrac v3, `PassportGlobal` for Passport, `OmniParcel` for SEKO OmniParcel, `TforceConcise` for TForce Logistics, and `UspsShip` for USPS Ship.
 
-`status_detail` further distinguishes conditions including address correction,
-facility arrival and departure, damage, delay, delivery exceptions,
-expiration, holds, loss, missorting, refusal, transfer to a destination
-carrier, transit exceptions, and weather delay.
+### Carrier-specific tracker credentials
 
-Historical scans are stored in `tracking_details`. Scan timestamps use a local
-zone inferred from a sufficiently complete `tracking_location`; otherwise they
-use UTC.
+UniUni and `FirstMileConcise` support standalone tracker creation without a carrier account. DaiPost supports API-key authentication for tracking.
 
-`carrier_detail` can expose local delivery estimates, structured origin and
-destination locations, a guaranteed date, an asynchronously populated
-`alternate_identifier` for hybrid services, and `initial_delivery_attempt`.
+## Tracking states, scans, and delivery details
 
-Tracking responses can include the carrier code. Geocoded events can include a
-local timestamp and confidence score. FedEx Tracking API results can expose
-signature images and proof-of-delivery documents.
+### Tracking status and scan timestamps
 
-## Carrier API strings
+Read the current state from the tracker's `status` and the state at a historical scan from `tracking_details[].status`. Both have a separate `status_detail` field for sub-states such as `arrived_at_pickup_location`, `delivery_exception`, `transit_exception`, and `transferred_to_destination_carrier`. A scan's `datetime` uses the event location's time zone when it can be resolved and falls back to UTC when location information is insufficient.
 
-The `carrier` value is an API tracking string and is not always the display
-name.
+### Carrier delivery details
 
-| Display name | API string |
-| --- | --- |
-| CDL Last Mile Solutions | `ColumbusLastMile` |
-| DHL eCommerce Solutions | `DhlEcs` |
-| LaserShip | `LaserShipV2` |
-| Passport | `PassportGlobal` |
-| TForce Logistics | `TforceConcise` |
-| USPS Ship | `UspsShip` |
+When supplied, `carrier_detail.est_delivery_date_local` and `est_delivery_time_local` give the carrier's local delivery estimate. Structured origin and destination data are in `origin_tracking_location` and `destination_tracking_location`. For hybrid services, `carrier_detail.alternate_identifier` can contain a last-mile tracking number and may be populated after label purchase.
 
-## Deterministic test-mode states
+### Tracking response additions
 
-These test-mode codes create canned carrier-like tracking data and send an
-Event to a test-mode webhook URL.
+The tracking detail response includes a carrier code, and geocoded tracking exposes a local timestamp and a confidence score.
 
-| Tracking code | Status |
-| --- | --- |
-| `EZ1000000001` | `pre_transit` |
-| `EZ2000000002` | `in_transit` |
-| `EZ3000000003` | `out_for_delivery` |
-| `EZ4000000004` | `delivered` |
-| `EZ5000000005` | `return_to_sender` |
-| `EZ6000000006` | `failure` |
-| `EZ7000000007` | `unknown` |
+### Carrier delivery estimates
 
-## Lookup and list windows
+UniUni v2 tracking supports estimated delivery dates, and FirstMile tracking responses can include `estimated_delivery`. Better Trucks exposes an expected delivery date in its rate response.
 
-Find Trackers by code with `GET /v2/trackers` and the plural
-`tracking_codes` array, optionally narrowed by `carrier`.
-`GET /v2/trackers/:id` accepts only a Tracker ID.
+### FedEx signature proof of delivery
 
-The list defaults to records from one month ago through the end of the current
-day. If only one datetime bound is supplied, it defaults to a one-month span
-around that bound. Older matches require an explicit `start_datetime`.
-`page_size` defaults to 20 and caps at 100.
+Use the Tracking API with FedEx tracking credentials to retrieve signature images and proof-of-delivery documents.
 
-## Permanent deletion
+## Tracking webhooks, polling, and tests
 
-`DELETE /v2/trackers/:id` permanently removes a Tracker, stops all future
-webhook Event deliveries for it, and makes subsequent retrieval return
-`404 Not Found`.
+### Carrier tracking webhooks
 
-```json
-{"success": true}
-```
+Jitsu, `AxlehireV3`, and Veho support webhook-based tracking.
+
+### USPS Ship tracker polling
+
+Polling can be disabled for USPS Ship standalone trackers.
+
+### Deterministic tracking tests
+
+Create a tracker with a test API key and a canned code to receive a matching state and a webhook at the test-mode URL. The codes are `EZ1000000001` for `pre_transit`, `EZ2000000002` for `in_transit`, `EZ3000000003` for `out_for_delivery`, `EZ4000000004` for `delivered`, `EZ5000000005` for `return_to_sender`, `EZ6000000006` for `failure`, and `EZ7000000007` for `unknown`.
+
+## Searching and deleting trackers
+
+### Tracking-code search window
+
+Use `GET /v2/trackers` with the `tracking_codes` array and optional `carrier` to find trackers by tracking code. Its bounds filter tracker creation time. `start_datetime` defaults to one month ago or one month before a supplied `end_datetime`. `end_datetime` defaults to the end of the current day or one month after a supplied `start_datetime`. Supply both bounds to search a wider interval.
+
+### Permanent tracker deletion
+
+`DELETE /v2/trackers/:id` returns `{"success": true}`, permanently removes the tracker, and stops its future webhook deliveries. Retrieving the deleted ID returns `404 Not Found`.

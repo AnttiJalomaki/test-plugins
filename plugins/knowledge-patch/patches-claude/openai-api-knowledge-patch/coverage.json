@@ -2,9 +2,9 @@
   "patch": "openai-api-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T17:29:28Z",
+  "built_at": "2026-12-01T00:37:15Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "responses-api": {
@@ -17,12 +17,47 @@
       "codex": "gaps",
       "build": "included"
     },
-    "release-lifecycle": {
+    "2026-08-04-2026-08-13": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "api-changelog": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "tool-and-structured-output": {
+    "deprecations": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "flex-processing": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "function-calling": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gpt-5.6-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gpt-6": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "latest-model": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "priority-processing": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -32,7 +67,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "service-tiers": {
+    "prompt-caching-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "realtime": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -42,8 +82,58 @@
       "codex": "gaps",
       "build": "included"
     },
-    "2026-08-04-2026-08-13": {
-      "kind": "versioned",
+    "release-lifecycle": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "responses-migration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "service-tiers": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "streaming-responses": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "structured-outputs": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "tool-and-structured-output": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "changelog-2026-08": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "changelog-2026-09": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "changelog-2026-10": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "changelog-2026-11": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "latest-model-current": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     }

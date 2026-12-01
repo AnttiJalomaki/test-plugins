@@ -10,214 +10,218 @@ metadata:
 
 # nftables Knowledge Patch
 
-Use this skill when writing, reviewing, generating, parsing, building, or
-operating modern nftables rulesets. Start with the quick references below, then
-open only the topic files relevant to the task.
+Load this skill when writing or restoring nftables rulesets, managing sets and
+stateful objects, using JSON or libnftables, inspecting hooks, or building nftables.
+The references provide syntax, examples, validation rules, and behavior changes
+organized by task, with version-specific details beside the relevant guidance.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [references/expressions-and-protocols.md](references/expressions-and-protocols.md) | Protocol dependencies, bitwise operations, FIB, payloads, overlays, tunnels, and datatypes |
-| [references/sets-maps-and-state.md](references/sets-maps-and-state.md) | Sets, maps, intervals, timeouts, conntrack objects, dynamic updates, and resets |
-| [references/hooks-nat-and-packet-path.md](references/hooks-nat-and-packet-path.md) | Hooks, policies, NAT, table flags, wildcard devices, and tc ordering |
-| [references/cli-files-and-lifecycle.md](references/cli-files-and-lifecycle.md) | Listing, includes, variables, deletion, rule positions, errors, and file safety |
-| [references/json-monitoring-and-embedding.md](references/json-monitoring-and-embedding.md) | JSON schema, monitor output, netlink batches, and libnftables embedding |
-| [references/build-packaging-and-releases.md](references/build-packaging-and-releases.md) | Dependencies, archives, systemd, Python bindings, checks, and artifact verification |
+| [Build, packaging, and releases](references/build-packaging-and-releases.md) | Removed protocol support, dependencies, Python bindings, systemd, build checks, archives, signatures, checksums |
+| [CLI, files, and lifecycle](references/cli-files-and-lifecycle.md) | Includes, variables, table ownership, anonymous chains, rule placement, listing, resets, optimizer |
+| [Expressions and protocols](references/expressions-and-protocols.md) | Bitwise operations, protocol guards, raw payload, TCP options, SCTP, cgroups, tunnels, overlay headers |
+| [Hooks, NAT, and packet path](references/hooks-nat-and-packet-path.md) | FIB, NAT maps and prefixes, flowtables, device wildcards, priorities, forwarding, IPsec, hook order |
+| [JSON, monitoring, and embedding](references/json-monitoring-and-embedding.md) | JSON shapes and validation, trace data, listings, netlink behavior, libnftables, debugging |
+| [Sets, maps, and state](references/sets-maps-and-state.md) | Type checks, intervals, timeouts, capacity, queue and object maps, meters, conntrack, quotas, limits |
 
-## Breaking and migration-sensitive behavior
+## Compatibility changes first
 
-### Emit JSON flag arrays
+Remove DECnet rules from rulesets loaded with 1.0.6.1. Libnftables removed the
+`nft_bison_have_extended_errors` symbol in 1.1.7.
 
-Treat `flags` as an array even when it contains one item:
+Python bindings use setuptools with a PEP 517 build and are installed separately
+from the Autotools build. From the source tree, run `python3 -m pip install ./py`.
 
-```json
-{ "flags": ["interval"] }
-```
+Static-ruleset systemd unit installation is disabled by default. Enable it at
+configure time with `--with-unitdir=/usr/lib/systemd/system`, using the unit
+directory for the distribution. Ancillary systemd files are installed only when
+the service file is installed.
 
-A scalar shape appeared temporarily and was superseded. Parsers consuming
-historical output may accept both shapes, but generators should produce arrays.
+Libnftables no longer re-adds the default include directory. An application that
+clears the search path must explicitly add that directory if it still needs it.
 
-### Keep XOR right operands constant
+JSON flag shape depends on version: 1.1.4 emits a single flag as a string and
+multiple flags as an array for sets, FIB expressions, and SYNPROXY. In 1.1.5,
+array-valued fields retain their array shape even with one item, for example
+`"flags": ["interval"]`.
 
-The right side of XOR must be a constant. Do not generate computed or variable
-XOR operands; the evaluator rejects them.
+For 1.0.6.1, use a meter declaration that creates its own state: that stable-branch
+release reverts reuse of an existing metered set.
 
-### Limit binary-operation chains
+Rules shown with `xt match`, `xt target`, or `xt watcher` require xtables
+compatibility tools for management and restoration. Treat these entries as
+placeholders when preparing a native ruleset restore.
 
-One expression may contain at most 16 chained binary operations. Split larger
-generated calculations into multiple expressions or intermediate values.
+## Set and map validation
 
-### Do not generate DECnet rules
+Use serializable selectors in `typeof`; JSON set and map declarations also
+support these selectors. Only stateful statements are accepted in set and map
+definitions, including JSON set elements.
 
-DECnet protocol support was removed. Migrate or reject old DECnet-specific
-rules instead of carrying them into a new ruleset.
+Redeclarations under the same name must agree on container kind and declared
+types. Element keys are checked against the declared key type, and map values
+against the declared value type. Merging declarations must agree on
+`flags interval`.
 
-### Install Python bindings through PEP 517
+`auto-merge` requires a non-concatenated interval set. In 1.1.2 it skips elements
+with a timeout or expiration; in 1.1.3, intervals with different timeouts can
+merge again when `auto-merge` is enabled.
 
-Use a PEP 517-capable installer. The bindings use a `src` layout and
-`pyproject.toml`; the distutils and autotools-driven `setup.py` path is gone.
+`get element` returns the interval containing the lookup key, including its value
+for a map. `reset element` also accepts a key inside an interval. Open-interval
+lookups are corrected in 1.1.7.
 
-### Manage libnftables include paths explicitly
+## Packet-path updates and element lifetime
 
-Replacing the library include search path no longer causes the default include
-directory to be restored. Add every required directory explicitly.
+Declare a `size` for sets updated from rules with `add` or `update`. The `dynamic`
+and `interval` flags are mutually exclusive. Expired elements can occupy capacity
+until garbage collection reclaims them.
 
-### Opt in to the static-ruleset unit
-
-Upstream installation of the systemd static-ruleset unit is disabled by
-default. Configure a unit directory when the build should install it:
-
-```console
-./configure --with-unitdir
-```
-
-Ancillary systemd files are omitted when the service file is not installed.
-
-## Protocol and expression safety
-
-### Establish dependencies before raw payload access
-
-Raw payload selectors do not establish or validate protocol context. Guard a
-raw transport lookup first:
-
-```nft
-meta l4proto { tcp, udp } @th,16,16 { 53, 80 }
-```
-
-`@ih,offset,length` begins after the layer-4 header. Apply the same dependency
-discipline to convenient raw selectors such as `th dport`.
-
-### Let typed named sets establish layer-4 context
-
-A named set declared with `typeof meta l4proto` carries the protocol dependency
-into a membership test. A following protocol-dependent statement can use it:
+`update @recent { ip saddr }` requires timeout support, enabled by a declaration
+such as `timeout 1m`. Include `flags dynamic` if the update expression carries
+state, such as a per-element rate limit.
 
 ```nft
-set protos {
-    typeof meta l4proto
-    elements = { tcp, udp }
+set recent {
+    type ipv4_addr
+    flags dynamic,timeout
+    size 65535
+    timeout 1m
+    gc-interval 10s
 }
-meta l4proto @protos tproxy to :1088
 ```
 
-### Gate compound assignment expressions by kernel
+Maps accept `gc-interval` to control collection of expired entries. When restoring
+timeout-enabled sets or maps, `expires` is the remaining lifetime and `timeout`
+is the configured lifetime.
 
-Compound binary assignment right-hand sides require Linux 6.13 or newer:
+```sh
+nft 'add element inet filter blocked { 198.51.100.7 timeout 1h expires 12m }'
+```
+
+`create element` requires every supplied key to be new; it fails if any supplied
+key already exists. `reset set` and `reset map` reset counters and quotas attached
+to all elements of the named container.
+
+## Stateful objects and map values
+
+Maps can return named `ct helper`, `ct timeout`, and `ct expectation` objects.
+Object maps accept `typeof` key selectors, such as `typeof tcp dport : ct helper`.
+Use `queue` as the value selector in a `typeof` declaration for queue-number maps,
+then pass the lookup to the `queue` statement.
+
+Anonymous verdict-map elements can carry stateful statements such as counters;
+the optimizer preserves those counters. Set declarations can maintain a quota
+for each element.
+
+Connection limits can be named stateful objects. Place `ct state new` before
+`ct count` to evaluate the limit only on packets in the new conntrack state.
+
+Declare `protocol`, `dport`, `timeout`, and `size` on a named expectation object.
+`l3proto` defaults to the table's family. Assign the object on the control
+connection with `ct expectation set`.
+
+## Loading and validating rulesets
+
+`nft -f` accepts regular files and named pipes; `/dev/stdin` bypasses the file-type
+check. The ruleset `include` directive requires regular files.
+
+Loading a named file with `nft -f` puts that file's directory first on the include
+search path, before directories added with `-I`. A path starting with `./`
+resolves from the working directory and bypasses the include search path.
+
+Wildcard includes load in C-locale collation order, skip dotfiles, and succeed
+with zero matches. `-D name=value` works only with `-f`.
+
+```sh
+nft -c -D uplink=eth0 -f ruleset.nft
+nft -c -o -f ruleset.nft
+```
+
+The first command validates a ruleset that references `$uplink`; the second
+previews optimizer merges. The optimizer skips merges that would create duplicate
+keys. When merging NAT rules, it skips statements already using a map or a
+ruleset variable.
+
+## Expressions and protocol guards
+
+Compound bitwise assignments combining multiple packet expressions require
+Linux 6.13 or newer. The right-hand operand of `^` must be constant. A single
+expression can chain at most 16 binary operations; a shift count may exceed the
+bit width of its left operand.
 
 ```nft
 ct mark set ct mark & 0xffff0000 | meta mark & 0xffff
+meta mark set meta mark ^ 0x1
 ```
 
-### Restrict outer traffic before overlay traversal
-
-Geneve and VXLAN inner-header matching requires an explicit outer UDP
-restriction. Use the protocol's outer port before inspecting the inner packet:
+`@ih,offset,length` reads bits after the transport header. Supply an explicit
+transport protocol guard for raw payload matches and the `th dport` shorthand.
+A named set matched against `meta l4proto` can satisfy a statement's transport
+protocol dependency, including for `tproxy`.
 
 ```nft
-netdev filter ingress udp dport 6081 geneve tcp dport 80 counter
-netdev filter ingress udp dport 4789 vxlan vlan id 100 counter
+meta l4proto udp @ih,0,8 0x80 counter
+meta l4proto { tcp, udp } th dport { 53, 80 } counter
 ```
 
-## High-value set and map patterns
+Tunnel templates support VXLAN, ERSPAN, and Geneve. Tunnel source and destination
+addresses must be symbolic expressions; the source may be omitted. Specify each
+of `ip saddr` and `ip daddr` at most once and use one tunnel section per definition.
 
-### Bound packet-path updates
+For Geneve or VXLAN header expressions, match outer UDP first, typically on
+destination port 6081 or 4789, respectively. See the expressions reference for
+GRE, encapsulated Ethernet fields, and tunnel object operations.
 
-Sets updated by rules need finite storage and expiry. Declare `dynamic` and
-`timeout`, set both `size` and `timeout`, and choose a garbage-collection
-interval that reclaims expired capacity promptly:
+## Routing, NAT, and hooks
 
-```nft
-set recent_sources {
-    type ipv4_addr
-    flags dynamic, timeout
-    timeout 5m
-    gc-interval 30s
-    size 65536
-}
-```
+FIB `check` returns `exists` or `missing` and works in matches, map keys, and
+expressions assigned by a `set` statement. FIB `oif` and `oifname` results are
+available in prerouting, input, and forward. For a `type` result, `. iif` limits
+lookup to those hooks; `. oif` limits it to forward, output, and postrouting.
 
-Do not combine `dynamic` with `interval`. Expired elements occupy capacity
-until garbage collection runs.
+A NAT statement using a map rejects a separately specified NAT protocol operand.
+An `inet` NAT rule can infer its address family from the mapping value type.
+For a named map returning both an address range and a port range, declare
+`interval` on the value side of `typeof`; both range endpoints are included.
 
-### Select conntrack objects from maps
+Creating a flowtable requires a hook and a priority. Device prefix wildcards
+such as `eth*` work in netdev hooks and flowtable device lists. Existing `inet`
+ingress base chains can have their device bindings updated in place.
 
-Object-reference maps can select conntrack helpers, timeouts, or expectations:
+Netdev ingress runs after packet taps and `tc ingress`; netdev egress runs before
+`tc egress`. A packet redirected from ingress to another device's egress reaches
+netfilter egress only if it already passed through netfilter ingress.
 
-```nft
-map helpers {
-    type inet_service : ct_helper
-    elements = { 21 : "ftp-standard" }
-}
-ct helper set tcp dport map @helpers
-```
+With XFRM interfaces, place outbound IPsec policy matches in postrouting: the
+packet receives its IPsec metadata after the output hook in this setup.
 
-### Use typed NAT mappings in `inet` tables
+## Rule lifecycle and observation
 
-Typed mappings can supply the NAT family and interval values expand to ranges:
+`add rule` places a rule after the specified location; `insert rule` places it
+before. Native zero-based indices are resolved to handles before submission;
+concurrent edits can change the target's position or delete it and cause failure.
+JSON rule commands can use `handle` for the insertion point.
 
-```nft
-map targets {
-    type ipv4_addr : ipv4_addr
-    elements = { 192.0.2.10 : 10.0.0.10 }
-}
-dnat to ip daddr map @targets
-```
+`destroy` permits an absent rule or object. An existing chain must still be empty
+and unreferenced for `destroy chain`. Reset individual stateful objects by name.
+`reset rules [family] [table [chain]]` resets rule-local state in the selected scope.
+A reset with `-c` or `--check` is a dry run in 1.1.7.
 
-## Operational workflows
+`nft monitor trace` can emit connection direction, state, ID, and reported status
+flags on a `conntrack:` line. Use the conntrack ID to correlate across hooks.
+`nft list hooks ip` includes implicit kernel hooks in processing order and
+requires `CONFIG_NETFILTER_NETLINK_HOOK`, built in or available as `nfnetlink_hook`.
 
-### Prefer idempotent cleanup
+## Building and checking distributions
 
-`destroy` succeeds when the target is already absent and applies to tables,
-chains, rules, sets, maps, elements, flowtables, and named stateful objects:
+Use `make check` for the test suite. `make distcheck` works again, and build
+commands honor `CFLAGS` overrides supplied to `make`. Set `SOURCE_DATE_EPOCH`
+when running `./configure` to supply the build timestamp; use
+`./configure --enable-profiling` for profiling builds.
 
-```nft
-destroy table inet stale
-destroy element inet filter blocked { 192.0.2.1 }
-```
-
-Use `delete` when absence should remain an error.
-
-### Reset state without removing configuration
-
-Use `reset rules` to clear counters and quotas, optionally scoped by family,
-table, or chain. Resetting a set or map clears state attached to its elements
-without deleting the container.
-
-```nft
-reset rules inet filter input
-reset set inet filter recent_sources
-```
-
-### Treat rule indexes as race-sensitive
-
-Indexes are zero-based and resolved to handles in userspace. Concurrent changes
-can shift the effective location. With a location, `add` places a rule after it
-and `insert` places a rule before it. Prefer handles when correctness depends on
-a stable target.
-
-### Use table flags deliberately
-
-`owner` prevents other processes from changing a table and normally removes it
-when the owner exits. Add `persist` to retain the orphaned table for a future
-owner. `dormant` unregisters base chains; adding the table again without that
-flag reactivates it.
-
-### Monitor richer event streams
-
-Flowtable add/delete events are monitorable. Trace output can include conntrack
-direction, state, ID, and status. Monitor consumers must accept quoted device
-names in text and the corrected JSON object-delete event type.
-
-## Review checklist
-
-- Confirm raw payload and overlay expressions have explicit protocol guards.
-- Confirm generated XOR and long bitwise expressions satisfy evaluator limits.
-- Confirm dynamic sets have `size`, `timeout`, suitable flags, and timely GC.
-- Confirm JSON consumers tolerate the historical scalar flag shape if needed.
-- Confirm NAT maps are typed and do not specify a rejected protocol form.
-- Confirm include paths and glob semantics match the caller's working directory.
-- Confirm index-based rule edits cannot race with concurrent ruleset changes.
-- Confirm build dependencies and systemd installation options match packaging.
-- Confirm downloaded archives against their release-specific signature and digest.
-
+Use the signature key linked beside the release's `.sig` file. The build reference
+contains library requirements, archive suffixes, signature keys, and the published
+checksum lines and verification command.

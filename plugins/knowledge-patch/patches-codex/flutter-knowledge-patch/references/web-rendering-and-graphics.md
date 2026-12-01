@@ -1,100 +1,387 @@
 # Web, rendering, and graphics
 
-## Web renderers and image elements
+## Web migration and bootstrap
 
-- The HTML renderer is removed in 3.29.0. CanvasKit and skwasm both remain
-  Skia-backed; Impeller is not available on web (`rendering-and-web`).
-- `Image.network` no longer silently falls back to an HTML `<img>` after a CORS
-  failure. Choose disabled (default), fallback-on-failure, or preferred behavior
-  explicitly with `webHtmlElementStrategy` (3.29.0).
-- When WebGL is unavailable, the runtime can fall back to CanvasKit rather than
-  failing the original renderer path (3.38.0).
-- Rounded superellipses initially fell back to rounded rectangles off mobile
-  (`3.32-guide`); web gained real rounded-superellipse rendering in 3.35.0.
+### Legacy web library deprecations
 
-## WebAssembly deployment and compatibility
+(dart-3.7.0)
 
-- A Wasm app can run under ordinary response headers but remains single-threaded.
-  Cross-origin isolation headers are required for multithreading (3.29.0).
-- JavaScript builds perform a Wasm dry run and emit compatibility warnings. Use
-  `--no-wasm-dry-run` to suppress it or `--wasm-dry-run` explicitly
-  (`3.35-guide`).
-- Wasm requires Flutter 3.24+ and web initialization from Flutter 3.22+. Preserve
-  customizations, replace an older `web/` directory with the current template, and
-  run `flutter create . --platforms web` (`rendering-and-web`).
-- App or dependency use of `dart:html` or `package:js` prevents Wasm compilation;
-  migrate to `dart:js_interop` and `package:web`.
-- A `--wasm` build also emits a JavaScript fallback for browsers without WasmGC.
-  Detect the chosen path with
-  `const bool.fromEnvironment('dart.tool.dart2wasm')` (`rendering-and-web`).
-- Chrome extensions force Wasm single-threaded regardless of normal hosting
-  configuration (3.41.0). For regular development servers,
-  `flutter run --cross-origin-isolation` serves the required isolation headers.
+Dart 3.7 deprecates `dart:html`, `dart:indexed_db`, `dart:js`, `dart:js_util`, `dart:web_audio`, and `dart:web_gl`. Use `dart:js_interop` for JavaScript interoperability and `package:web` for browser APIs when migrating to WebAssembly-compatible libraries.
 
-## Stateful hot reload
+### Web initialization for older projects
 
-- In `3.32-guide`, Chrome hot reload required
-  `--web-experimental-hot-reload`; `r` reloaded and `R` restarted.
-- `3.35-guide` enabled it by default on Chrome, with temporary
-  `--no-web-experimental-hot-reload` opt-out; web-server was not yet supported.
-- `3.38-guide` enabled hot reload by default for
-  `flutter run -d web-server`, including multiple connected browsers.
-- Remove deprecated `--web-hot-reload` from commands (`3.44-guide`). Use the
-  current default workflow and retain the `--no-web-experimental-hot-reload` form
-  only where the applicable SDK still documents it.
+(flutter-flutter-wasm-docs-current)
 
-## Development and build configuration
+Before enabling Wasm on an older Flutter web project, update `web/index.html` to the web initialization scheme for Flutter 3.22 and later. [Web initialization requirement](https://docs.flutter.dev/platform-integration/web/wasm#modify-the-index-page)
 
-- Project-root `web_dev_config.yaml` shares host, port, TLS certificates, headers,
-  and path proxies for same-origin development (`3.38-guide`). Explicit command-
-  line HTTPS and header options take precedence (3.41.0).
-- `flutter run --base-href /app/` mirrors a production subpath during development
-  (`3.44-guide`).
-- Rename custom bootstrap option `entryPointBaseUrl` to `entrypointBaseUrl`
-  (3.35.0).
-- `flutter build web --web-define=NAME=value` injects template values (3.41.0).
-  `--static-assets-url` selects a separate static-asset base (3.38.0).
-- `--no-minify` controls JavaScript and Wasm minification; both use the same
-  default selection (3.35.0).
-- The generated service worker is self-cleaning and `--pwa-strategy` is deprecated
-  (3.41.0). Do not build new release scripts around the old strategy switch.
+### Web entrypoint URL setting
 
-## Filters and backdrop rendering
+(3.35.0)
 
-- Put compatible `BackdropFilter.grouped` widgets under one `BackdropGroup` to
-  share backdrop work. `ImageFilter.shader(fragmentShader)` applies a fragment
-  shader to child content and also works with backdrop filtering, unlike
-  `AnimatedSampler` from `package:flutter_shaders` (3.29.0).
-- `ColorFilter.saturation` replaces hand-written saturation matrices, while
-  `ImageFilterConfig` configures iOS-style blur (3.41.0).
-- `ImageFilter.blur` automatically chooses `tileMode` when omitted; pass a mode when
-  edge sampling must stay fixed (`breaking-change-guides`). Remove the former
-  `bounded` argument from `ImageFilterConfig.blur` (3.44.0).
+In custom web bootstrap configuration, change `entryPointBaseUrl` to `entrypointBaseUrl` to keep loading the compiled app from the configured base URL. [Entrypoint option rename](https://github.com/flutter/flutter/pull/170166)
 
-## Shader textures and bindings
+### Generated web service worker
 
-- `decodeImageFromPixelsSync` creates a shader texture in the same frame.
-  `Picture.toImageSync(targetFormat: ...)` supports float formats through 128 bits
-  before sampler attachment (`3.41-guide`).
-- Impeller and web shaders bind float, vector, and image sampler uniforms by name.
-  `FragmentShader.setImageSampler` accepts `FilterQuality` (3.41.0).
-- Flutter tooling supports shader flavors and asset transformers (3.44.0). Listing
-  one shader as both shader and normal asset is an error (3.41.0).
+(3.41.0)
 
-## Color and image precision
+Flutter deprecated `--pwa-strategy` and changed the generated service worker to clean up its own registration. Supply a custom service worker if your web app relies on offline caching. [Service worker cleanup](https://github.com/flutter/flutter/pull/176834) · [PWA flag deprecation](https://github.com/flutter/flutter/pull/177613)
 
-- Flutter GPU creation failures throw exceptions (3.32.0); catch them at resource
-  creation boundaries.
-- macOS supports Display P3. Float32 images preserve float32 through
-  `Image.toByteData()`, and web `Color.lerp` interpolates across differing color
-  spaces (3.44.0).
-- `FontLoader.addFont` processes fonts in call order, making dynamic registration
-  deterministic (3.38.0).
+### Conditional imports during interop migration
 
-## Web accessibility and selection
+(flutter-flutter-wasm-docs-current)
 
-- Web honors `prefers-reduced-motion` and reports form validation through
-  `aria-description` (`3.44-guide`). It also respects forced colors when
-  `ThemeData(useSystemColors: true)` and user text-spacing overrides.
-- `SelectableRegion` forwards constraints unchanged and multiline copy preserves
-  line breaks (`3.44-guide`). Test these behaviors on CanvasKit and skwasm.
+Keep a legacy JavaScript implementation available during migration by guarding it with `dart.library.js` and supplying the Wasm-compatible implementation under `dart.library.js_interop`. [Legacy import migration](https://docs.flutter.dev/platform-integration/web/wasm#3-migrate-legacy-imports)
+
+```dart
+import 'fallback.dart'
+    if (dart.library.js) 'legacy_web_interop.dart'
+    if (dart.library.js_interop) 'wasm_web_interop.dart';
+```
+
+### Disabling deprecated JavaScript interop
+
+(2026-11-flutter-release-notes)
+
+Pass `--no-deprecated-js-interop` to disable deprecated JavaScript interop in a Flutter web build. [WebAssembly guide](https://docs.flutter.dev/platform-integration/web/wasm)
+
+```sh
+flutter build web --no-deprecated-js-interop
+```
+
+## Web development and reload
+
+### Web hot reload and launch-flag migration
+
+(3.32-guide)
+
+For experimental web hot reload, opt in for a Chrome debug run, then press `r` to hot reload or `R` to hot restart. For VS Code, add `"-d", "chrome", "--web-experimental-hot-reload"` to the launch configuration's `args`.
+
+```sh
+flutter run -d chrome --web-experimental-hot-reload
+```
+
+(3.35-guide)
+
+Chrome debug runs now enable stateful hot reload by default. Remove `--web-experimental-hot-reload` from launch configurations. To opt out for one run, pass the flag below.
+
+```sh
+flutter run -d chrome --no-web-experimental-hot-reload
+```
+
+(3.38-guide)
+
+`flutter run -d web-server` now enables stateful hot reload by default for browsers opened manually, including multiple connected browsers. Temporarily opt out with `flutter run -d web-server --no-web-experimental-hot-reload`. [Web hot reload](https://docs.flutter.dev/platform-integration/web/building#hot-reload-web)
+
+(3.44-guide)
+
+Remove `--web-hot-reload` from launch configurations that explicitly enable web hot reload. [Flag deprecation](https://github.com/flutter/flutter/pull/181884)
+
+### Web development configuration and proxy
+
+(3.38-guide)
+
+Place `web_dev_config.yaml` at the project root to configure the `flutter run` web server's host, port, TLS certificate, and headers. Configure proxy paths in the same file to forward requests to another server while the browser calls endpoints on the Flutter dev server's origin. [Web development configuration](https://docs.flutter.dev/platform-integration/web/web-dev-config-file)
+
+### Web development setting precedence
+
+(3.41.0)
+
+Web headers and HTTPS settings passed on the command line take precedence over their counterparts in `web_dev_config.yaml`. [Web CLI precedence](https://github.com/flutter/flutter/pull/179639)
+
+### Cross-origin-isolated web development
+
+(3.41.0)
+
+Run `flutter run -d chrome --wasm --cross-origin-isolation` to enable cross-origin isolation on the development server and exercise threaded Wasm rendering where supported. [Cross-origin isolation flag](https://github.com/flutter/flutter/pull/180026)
+
+### Web base path in debug runs
+
+(3.44-guide)
+
+Use `flutter run -d chrome --base-href /app/` to test a web app under the same base path as its production build. [Web run support](https://github.com/flutter/flutter/pull/180692)
+
+### Chrome debug launch sandbox
+
+(3.41.0)
+
+`flutter run -d chrome` now launches Chrome with its sandbox enabled by default. [Chrome launch flags](https://github.com/flutter/flutter/pull/178670)
+
+### Web development server file scope
+
+(3.44.0)
+
+The web development server now limits file serving to the project. Local files outside the project are no longer available through that server. [Development server file scope](https://github.com/flutter/flutter/pull/180699)
+
+## Wasm compatibility, hosting, and debugging
+
+### Wasm hosting and cross-origin isolation headers
+
+(3.29.0)
+
+Flutter web builds can run Wasm single-threaded with standard HTTP response headers. Serve the app with cross-origin isolation headers to enable multithreaded Wasm.
+
+(rendering-and-web)
+
+For threaded Wasm rendering, Flutter accepts `credentialless` or `require-corp` as the `Cross-Origin-Embedder-Policy` value. Pair either value with `Cross-Origin-Opener-Policy: same-origin`. [Wasm hosting headers](https://docs.flutter.dev/platform-integration/web/wasm#serve-the-built-output-with-an-http-server)
+
+```http
+Cross-Origin-Embedder-Policy: credentialless
+Cross-Origin-Opener-Policy: same-origin
+```
+
+### WebAssembly readiness checks
+
+(3.35-guide)
+
+JavaScript web builds now run a Wasm compilation dry run and report compatibility findings as console warnings. Use the disable flag to skip the check.
+
+```sh
+flutter build web --no-wasm-dry-run
+```
+
+### Browser renderer compatibility
+
+(flutter-flutter-wasm-docs-current)
+
+Use Chromium 119 or later to test the Wasm renderer. The Flutter 3.47.2 docs flag renderer bugs that block Flutter/Wasm in Firefox 120 and later and in Safari, even where WasmGC is available. [Browser compatibility](https://docs.flutter.dev/platform-integration/web/wasm#learn-more-about-browser-compatibility)
+
+### Locate incompatible transitive imports
+
+(flutter-flutter-wasm-docs-current)
+
+When a build reports `Target dart2wasm failed`, look above the Flutter tool stack trace for the compiler’s `Context:` and `Detailed import paths` output. It shows the dependency chain and the file that imports the unsupported library. [Compiler dependency tree](https://docs.flutter.dev/platform-integration/web/wasm#2-isolate-the-compiler-dependency-tree)
+
+### Detecting the active Wasm build
+
+(rendering-and-web)
+
+Use the compile-time `dart.tool.dart2wasm` flag to tell whether the browser loaded the Wasm build or the JavaScript fallback. [Wasm browser detection](https://docs.flutter.dev/platform-integration/web/wasm#open-the-app-in-a-compatible-web-browser)
+
+```dart
+const isRunningWithWasm = bool.fromEnvironment('dart.tool.dart2wasm');
+```
+
+### WebAssembly in Chrome extensions
+
+(3.41.0)
+
+Flutter forces single-threaded Wasm rendering when the app runs inside a Chrome extension. [Chrome extension threading](https://github.com/flutter/flutter/pull/179400)
+
+### Release Wasm debugging
+
+(flutter-flutter-wasm-docs-current)
+
+Release Wasm builds strip debug symbols and omit source maps by default. Use `--source-maps` to generate `main.dart.wasm.map` for error tracking, or `--no-strip-wasm` to retain function names in browser stack traces. [Wasm production debugging](https://docs.flutter.dev/platform-integration/web/wasm#wasm-production-debugging)
+
+```sh
+flutter build web --wasm --source-maps
+flutter build web --wasm --no-strip-wasm
+```
+
+### Experimental deferred loading for Wasm
+
+(3.47)
+
+On the main channel, build with the deferred-loading flag to split a Flutter Wasm app into modules that load on demand.
+
+```sh
+flutter build web --release --wasm --enable-wasm-deferred-loading
+```
+
+### Release Wasm optimization default
+
+(3.32.0)
+
+Release Wasm builds now default to `-O2`.
+
+## Web build output and images
+
+### Web minification control
+
+(3.35.0)
+
+Use `flutter build web --no-minify` to disable compiler minification. The flag also works with `--wasm`, whose minification default now matches JavaScript builds. [JavaScript flag](https://github.com/flutter/flutter/pull/169102) · [Wasm flag](https://github.com/flutter/flutter/pull/171211) · [Wasm default](https://github.com/flutter/flutter/pull/171710)
+
+### Static asset URLs for web builds
+
+(3.38.0)
+
+Pass `flutter build web --static-assets-url=https://cdn.example.com/` to specify a URL for static assets served separately from the app. [Web build asset URL](https://github.com/flutter/flutter/pull/171638)
+
+### Web template variables
+
+(3.41.0)
+
+Pass `flutter build web --web-define=APP_TITLE=Example` to substitute a build-time value in a web template. [Web template definitions](https://github.com/flutter/flutter/pull/175805)
+
+### Content hashes for web assets
+
+(2026-11-flutter-release-notes)
+
+Use `--web-content-hash` to give built web assets content hashes for cache busting. [Web deployment](https://docs.flutter.dev/deployment/web)
+
+```sh
+flutter build web --web-content-hash
+```
+
+### Web image fallback
+
+(3.29.0)
+
+The automatic HTML image fallback from the 3.28 beta is off by default in 3.29. Set `Image.network`'s `webHtmlElementStrategy` to `WebHtmlElementStrategy.fallback` to try an HTML image element on fetch failure, or use `WebHtmlElementStrategy.prefer` to try the element first.
+
+## Shaders and image filters
+
+### SkSL bundling removal
+
+(3.32.0)
+
+Remove SkSL bundle inputs such as `--bundle-sksl-path` from build scripts. The tooling no longer bundles SkSL or uses the iOS SkSL build target.
+
+### OpenGLES render-to-texture coordinates
+
+(3.47)
+
+Remove backend-specific texture-coordinate flips from fragment shaders that sample render-to-texture outputs on OpenGLES. The vertex shader now performs the adjustment. [OpenGLES migration](https://docs.flutter.dev/release/breaking-changes/opengles-render-to-texture-top-down)
+
+### Skia shader diagnostics
+
+(3.44-guide)
+
+The shader compiler now warns when a fragment shader uses features incompatible with Skia, so you can catch renderer compatibility problems at build time. [Shader compiler diagnostics](https://github.com/flutter/flutter/pull/183146)
+
+### Shader backdrop filters
+
+(3.29.0)
+
+With Impeller, pass `ImageFilter.shader(shader)` to `BackdropFilter` to apply a custom fragment shader to the content behind a widget.
+
+```dart
+ClipRect(
+  child: BackdropFilter(
+    filter: ui.ImageFilter.shader(shader),
+    child: child,
+  ),
+)
+```
+
+### Automatic blur tile mode
+
+(breaking-change-guides)
+
+From Flutter 3.29, `ImageFilter.blur` selects a tile mode automatically when `tileMode` is omitted. Pass `tileMode` explicitly when the blur needs a specific edge behavior. [Blur tile mode guide](https://docs.flutter.dev/release/breaking-changes/image-filter-blur-tilemode)
+
+### Synchronous and floating-point shader textures
+
+(3.41-guide)
+
+Use `dart:ui`'s `decodeImageFromPixelsSync` when you need to bind a texture in the same frame. Flutter supports floating-point textures up to 128 bits per pixel, and `Picture.toImageSync` can render to a specific format such as single-channel 32-bit float.
+
+```dart
+import 'dart:ui' as ui;
+
+ui.Image bindFloatTexture(ui.Picture picture, ui.FragmentShader shader) {
+  final image = picture.toImageSync(
+    128,
+    128,
+    targetFormat: ui.TargetPixelFormat.rFloat32,
+  );
+  shader.setImageSampler(0, image);
+  return image;
+}
+```
+
+### Named shader uniforms
+
+(3.41.0)
+
+Set a scalar uniform by its shader name with `shader.getUniformFloat('uTime').set(1.0)`. Name-based access also supports vector uniforms and image samplers, including on the web. [Float uniforms](https://github.com/flutter/flutter/pull/176728) · [Vector uniforms](https://github.com/flutter/flutter/pull/179927) · [Sampler uniforms](https://github.com/flutter/flutter/pull/176749) · [Web support](https://github.com/flutter/flutter/pull/176980)
+
+### Shader sampler filtering
+
+(3.41.0)
+
+Choose the sampling quality for an image bound to a shader, for example `shader.setImageSampler(0, image, filterQuality: FilterQuality.low)`. [Sampler filter quality](https://github.com/flutter/flutter/pull/179760)
+
+### Shader matrix and array uniforms
+
+(3.44.0)
+
+Look up matrix uniforms by name on mobile, desktop, and web, for example with `shader.getUniformMat4('uTransform')`. Web also supports name-based lookup of uniform arrays, including matrix arrays. [Mobile and desktop matrices](https://github.com/flutter/flutter/pull/182117) · [Array lookup](https://github.com/flutter/flutter/pull/180647) · [Web matrices and matrix arrays](https://github.com/flutter/flutter/pull/182249)
+
+### Duplicate shader declarations
+
+(3.41.0)
+
+Declare a shader under `flutter.shaders` in `pubspec.yaml`. The build now fails if the same shader is also listed under `flutter.assets`. [Shader validation](https://github.com/flutter/flutter/pull/176866)
+
+### Shader flavors and transformers
+
+(3.44.0)
+
+Shader entries in `pubspec.yaml` can use `flavors` to limit which builds bundle a shader and `transformers` to process it at build time. [Shader asset options](https://github.com/flutter/flutter/pull/181889)
+
+```yaml
+flutter:
+  shaders:
+    - path: shaders/effect.frag
+      flavors:
+        - staging
+```
+
+## Rendering backends and graphics
+
+### Desktop Impeller defaults and debugging opt-outs
+
+(rendering-and-web)
+
+The Flutter 3.41.5 and 3.44.0 docs describe macOS Impeller as opt-in. Run `flutter run --enable-impeller` when debugging, or add this entry under the top-level `<dict>` in `Info.plist` for deployment. [macOS Impeller settings](https://docs.flutter.dev/perf/impeller#macos)
+
+```xml
+<key>FLTEnableImpeller</key>
+<true />
+```
+
+(3.47)
+
+Impeller is now the default on macOS, Windows, and Linux. macOS also enables wide-gamut color by default on supported hardware. [Impeller](https://docs.flutter.dev/perf/impeller)
+
+- macOS temporarily opts out by setting `FLTEnableImpeller` to false in `Info.plist`.
+- On Windows, call `project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);` in `main.cpp`.
+- On Linux, call `fl_dart_project_set_enable_impeller(project, FALSE);` in `my_application.cc`.
+
+(flutter-impeller-docs-current)
+
+Pass `--no-enable-impeller` to `flutter run` to disable Impeller for a debug run on macOS, Linux, or Windows. [macOS](https://docs.flutter.dev/perf/impeller#macos) · [Linux](https://docs.flutter.dev/perf/impeller#linux) · [Windows](https://docs.flutter.dev/perf/impeller#windows)
+
+```sh
+flutter run --no-enable-impeller
+```
+
+### macOS Display P3 output
+
+(3.44.0)
+
+Flutter on macOS now supports Display P3 output for wide-gamut colors. [macOS wide-gamut support](https://github.com/flutter/flutter/pull/181769)
+
+### Rounded superellipse drawing and platform support
+
+(3.32-guide)
+
+Use `RoundedSuperellipseBorder` for a widget shape, `ClipRSuperellipse` for clipping, or the drawing APIs `Canvas.drawRSuperellipse`, `Canvas.clipRSuperellipse`, and `Path.addRSuperellipse`. Flutter 3.32 renders the shape on iOS and Android and falls back to a rounded rectangle elsewhere.
+
+(3.35.0)
+
+Web rendering now supports `RSuperellipse`, so web apps can render the same rounded superellipse shapes used on mobile. [Web shape support](https://github.com/flutter/flutter/pull/171489)
+
+### Experimental Flutter GPU opt-in
+
+(3.35.0)
+
+Flutter GPU is off by default. Pass `--enable-flutter-gpu` to `flutter run` for an opt-in launch, or set `FLTEnableFlutterGPU` to true in the macOS runner's `Info.plist`. [Runtime default](https://github.com/flutter/flutter/pull/165337) · [Tool and macOS opt-in](https://github.com/flutter/flutter/pull/171404)
+
+### Flutter GPU resource creation failures
+
+(3.32.0)
+
+Flutter GPU now throws on resource creation failures. Handle the exception where you allocate GPU resources if the app can recover from a failed allocation.

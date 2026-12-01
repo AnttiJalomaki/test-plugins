@@ -1,89 +1,226 @@
 # Authorization, xDS, and Telemetry
 
-Use this reference when changing gRPC-Go RBAC policy handling or gRPC-Java xDS
-reporting, metrics, and control-plane connectivity.
+## Go RBAC configuration
 
-## Go RBAC permission matchers (`go-1.82.1`)
+### xDS RBAC validation of restricted header names
 
-gRPC-Go xDS RBAC supports the `Metadata` and `RequestedServerName` permission
-matcher fields. These fields are enforced in DENY rules rather than ignored.
-The earlier ignored behavior could fail open.
+_(go-1.83.1)_
 
-For each field, test:
+The xDS RBAC configuration rejects `:scheme` and `grpc-`-prefixed header matchers regardless of letter case, including inside nested `Principal` and `Permission` rules.
 
-- a matching value that activates the DENY rule;
-- a non-matching value that does not activate that rule;
-- an absent value where absence is possible; and
-- composition with the surrounding permission rule structure used in the
-  deployed policy.
+### xDS RBAC matching of mixed-case header names
 
-Audit existing DENY policies before an upgrade, especially policies that
-included either field but appeared not to affect requests.
+_(go-1.83.1)_
 
-## Deprecated `source_ip` compatibility (`go-1.82.1`)
+Header matchers accept mixed-case names such as `X-Role` and match the corresponding lowercase header `x-role`.
 
-gRPC-Go accepts the deprecated xDS RBAC principal identifier `source_ip` and
-treats it as equivalent to `direct_remote_ip`.
+### xDS RBAC mapping of `host` to `:authority`
 
-Accept legacy configuration that still supplies `source_ip`, but generate
-`direct_remote_ip` in new configuration. Keep equivalence coverage until the
-legacy input is no longer supported by the application or its control plane.
+_(go-1.83.1)_
 
-## Go RBAC header matcher hardening (`go-1.83.1`)
+Header matchers for `host`, including `Host`, match the HTTP/2 `:authority` pseudo-header. The mapping also applies inside nested `Principal` and `Permission` rules.
 
-Header-name validation and canonicalization apply to nested `Principal` and
-`Permission` rules and to non-lowercase names. gRPC-Go:
+### gRPC-Go xDS RBAC permission matchers
 
-- rejects `:scheme` matchers;
-- rejects matchers whose names begin with `grpc-`;
-- maps `host` to `:authority`; and
-- handles mixed-case header names instead of allowing them to silently match
-  nothing.
+_(go-1.82.1)_
 
-The mixed-case behavior matters most in DENY rules: a matcher that silently
-matched nothing could let a request fail open.
+gRPC-Go now evaluates the `Metadata` and `RequestedServerName` permission matcher fields. Earlier versions ignored these fields in DENY rules, which could cause the rules to fail open.
 
-Build a regression matrix covering a normal lowercase name, a non-lowercase
-name, `host`, `:scheme`, and a `grpc-`-prefixed name in both nested principal
-and permission locations used by the policy. Verify rejection for forbidden
-names, `host`/`:authority` equivalence, and enforcement of the intended DENY
-case.
+### gRPC-Go xDS RBAC source IP principal
 
-## ORCA-to-LRS propagation (`java-1.83.0`)
+_(go-1.82.1)_
 
-gRPC-Java enables ORCA-to-LRS propagation by default. Under gRFC A85, xDS
-configuration selects which fields from backend ORCA metric reports propagate
-into LRS load reports.
+gRPC-Go accepts the deprecated `source_ip` principal field and treats it as equivalent to `direct_remote_ip`.
 
-Review the selected fields as an explicit telemetry contract. Test that a
-selected field reaches the LRS report and that an unselected field does not.
-Also check the default-enabled path when application code has no separate
-opt-in.
+### Required prefix length in xDS RBAC CIDR ranges
 
-## Aggregate-cluster metric labels (`java-1.83.0`)
+_(2026-09-grpc-grpc-go-release-notes)_
 
-For xDS aggregate clusters, gRPC-Java uses the leaf cluster name, not the
-aggregate cluster name, as the backend-service metric label.
+gRPC-Go rejects xDS RBAC configurations with a `CidrRange` whose `prefix_len` is unset. Set `prefix_len` explicitly, including for a zero-length prefix.
 
-Update metric queries, dashboards, alerts, joins, and cardinality assumptions
-that group by this label. Test with an aggregate cluster whose leaf name is
-distinct so the expected dimension is unambiguous.
+## Route headers, authority, and listener matching
 
-## Channel-scoped control-plane connections (`java-1.83.0`)
+### xDS route header substring matching
 
-gRPC-Java does not reuse xDS control-plane connections across channels. This
-reverts the connection reuse behavior introduced earlier.
+_(2026-09-grpc-grpc-go-release-notes)_
 
-In deployments with many targets, channel-scoped connections can interact
-with the control plane's `MAX_CONCURRENT_STREAMS`. If the stream capacity is
-exhausted, new targets may fail to load resources and their channels may
-remain stuck in name resolution.
+gRPC-Go supports `contains_match` on xDS route header matchers to match a substring of the header value.
 
-Capacity and diagnosis checks should include:
+```yaml
+headers:
+  - name: x-release
+    contains_match: canary
+```
 
-1. Create a production-like number of channels and targets.
-2. Observe control-plane connections and concurrent streams.
-3. Track whether every target loads its resources.
-4. Correlate channels stuck in name resolution with stream capacity.
-5. Keep a smaller under-capacity case to distinguish configuration failure
-   from capacity exhaustion.
+### Empty xDS route header match strings
+
+_(2026-09-grpc-grpc-go-release-notes)_
+
+gRPC-Go handles empty `exact_match` strings during route matching and rejects routes with an empty `prefix_match` or `suffix_match` string.
+
+### Case-insensitive xDS route header names
+
+_(2026-10-grpc-grpc-go-release-notes)_
+
+gRPC-Go xDS route header matchers now match mixed-case names such as `X-Request-ID` against their lowercase HTTP/2 header names.
+
+### Core host-to-authority mapping
+
+_(2026-10-grpc-grpc-release-notes)_
+
+gRPC Core 1.85.0 introduces the `map_host_header_to_authority` experiment. Version 1.84.2 enables it, maps `host` to `:authority` during HPACK parsing, and uses a consistent authority value for xDS routing and RBAC. Version 1.85.1 updates the HPACK parser's handling of `host` and `:authority`.
+
+_(2026-11-grpc-grpc-release-notes)_
+
+gRPC Core 1.86.0 enables the `map_host_header_to_authority` experiment by default.
+
+### Wildcard ports in xDS server listeners
+
+_(2026-09-grpc-grpc-release-notes)_
+
+gRPC Core xDS servers can match a listener address that uses a wildcard port.
+
+### Wildcard LDS listener ports
+
+_(2026-10-grpc-grpc-java-release-notes)_
+
+In gRPC-Java 1.85.0, a port of zero in an xDS listener's LDS socket address matches any port.
+
+```yaml
+address:
+  socket_address:
+    address: "0.0.0.0"
+    port_value: 0
+```
+
+## Resource validation, discovery, and recovery
+
+### EDS drop policy denominators
+
+_(2026-09-grpc-grpc-go-release-notes)_
+
+gRPC-Go rejects an EDS resource if a drop policy uses an unsupported denominator.
+
+### EDS updates with no usable endpoints
+
+_(2026-11-grpc-grpc-java-release-notes)_
+
+gRPC-Java fails the CDS cluster if its Endpoint Discovery Service (EDS) update contains no usable endpoints.
+
+### Duplicate EDS endpoint addresses
+
+_(2026-11-grpc-grpc-java-release-notes)_
+
+gRPC-Java rejects EDS updates containing duplicate endpoint addresses.
+
+### xDS control-plane resource validation
+
+_(2026-11-grpc-grpc-java-release-notes)_
+
+gRPC-Java processes an xDS resource update only if it arrives on an Aggregated Discovery Service (ADS) stream from the control plane responsible for the resource.
+
+### xDS resource source validation
+
+_(2026-11-grpc-grpc-release-notes)_
+
+gRPC Core 1.86.0 checks that each xDS resource update comes from the control-plane server responsible for that resource.
+
+### Channel recovery after xDS resource deletion
+
+_(2026-10-grpc-grpc-java-release-notes)_
+
+In gRPC-Java 1.85.0, when deletion of an xDS resource puts a channel into `IDLE`, a new RPC can wake the channel after the control plane restores the resource.
+
+### LEDS list collections
+
+_(2026-11-grpc-grpc-java-release-notes)_
+
+gRPC-Java supports Locality Endpoint Discovery Service (LEDS) list collections under gRFC A95. An xDS control plane can use a collection to supply endpoints for a locality.
+
+## Load balancing, retries, and external processing
+
+### Addressless endpoints in random subsetting
+
+_(2026-09-grpc-grpc-go-release-notes)_
+
+The gRPC-Go `randomsubsetting` policy skips endpoints with no addresses when selecting a subset.
+
+### Custom backend metrics in weighted round robin
+
+_(2026-09-grpc-grpc-release-notes)_
+
+gRPC Core removes the environment variable opt-in for custom backend metrics in its weighted round robin load-balancing policy.
+
+### Subchannel connection scaling in service config
+
+_(2026-09-grpc-grpc-release-notes)_
+
+gRPC Core now enables the service config fields for subchannel connection scaling.
+
+### Route Lookup Service stale headers
+
+_(2026-09-grpc-grpc-java-release-notes)_
+
+gRPC-Java's Route Lookup Service client caches `header_data` from each `RouteLookupResponse`. When refreshing a stale cache entry, it sends that value as `stale_header_data` in the `RouteLookupRequest`.
+
+### Request payloads on xDS retries
+
+_(2026-10-grpc-grpc-java-release-notes)_
+
+In gRPC-Java 1.85.0, retries on regular xDS channels preserve the request payload. The raw-message interceptor runs only when enabled by the external processing flags.
+
+### Load balancer authority on retries
+
+_(2026-10-grpc-grpc-go-release-notes)_
+
+gRPC-Go uses the `:authority` selected by the load-balancing policy for each RPC attempt, including retries.
+
+### xDS external processing with an unready upstream
+
+_(2026-11-grpc-grpc-java-release-notes)_
+
+gRPC-Java fixes a hang in unary and server-streaming RPCs that use the xDS `ext_proc` filter when the upstream is unready.
+
+## Metrics and tracing
+
+### ORCA metrics in xDS load reports
+
+_(java-1.83.0)_
+
+gRPC-Java enables ORCA-to-LRS propagation by default. The xDS configuration selects which fields from ORCA backend metric reports appear in LRS load reports, as specified by gRFC A85.
+
+### Backend service labels for xDS aggregate clusters
+
+_(java-1.83.0)_
+
+For xDS aggregate clusters, the backend service label on gRPC-Java metrics now identifies the leaf cluster.
+
+### RPC attempt delay metrics and tracing
+
+_(2026-09-grpc-grpc-java-release-notes)_
+
+gRPC-Java's OpenTelemetry plugin records `grpc.client.attempt.delay.duration` and emits `Attempt Delay` child spans for RPC attempts delayed during load balancing, including with `pick_first`, `round_robin`, RLS, and xDS. Custom policies can report a delay type and reason with `LoadBalancer.PickResult.withNoResult(delayType, delayReason)`, and `ClientStreamTracer` exposes delay callbacks.
+
+### A94 subchannel metrics
+
+_(2026-09-grpc-grpc-release-notes)_
+
+gRPC Core exposes the subchannel metrics specified by gRFC A94.
+
+### OpenTelemetry subchannel metrics
+
+_(2026-09-grpc-grpc-go-release-notes)_
+
+gRPC-Go 1.84.0 removes the `grpc.lb.pick_first.*` metrics and replaces them with the `grpc.subchannel.*` instruments specified by gRFC A94.
+
+### Effective authority in client stats
+
+_(2026-10-grpc-grpc-go-release-notes)_
+
+In gRPC-Go 1.85.0, client `stats.OutHeader` events expose the effective authority sent in the HTTP/2 `:authority` pseudo-header.
+
+### Client cancellations in Channelz
+
+_(2026-11-grpc-grpc-java-release-notes)_
+
+gRPC-Java counts server calls canceled by the client as failed calls in Channelz.

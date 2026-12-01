@@ -1,7 +1,7 @@
 ---
 name: ubuntu-knowledge-patch
 description: Ubuntu
-version: "26.04"
+version: "26.10"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,213 +10,204 @@ metadata:
 
 # Ubuntu Knowledge Patch
 
-Use this skill when installing, upgrading, configuring, securing, or operating
-Ubuntu systems and images. Start with the breaking-change checks, then read the
-topic reference that matches the machine, service, or deployment being changed.
+Load this skill for Ubuntu upgrades, package migrations, installation,
+cloud provisioning, service configuration, and hardware compatibility.
+Use the topic references for release-specific behavior, complete migration
+details, and the linked documentation and issue workarounds.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [cloud-containers.md](references/cloud-containers.md) | Cloud-init, cloud images, Azure, Google Cloud, WSL, LXD, containerd, runc, Docker, Buildx, and Compose |
-| [desktop-experience.md](references/desktop-experience.md) | Desktop defaults, GNOME, Wayland, graphics, application replacements, permissions, Insights, and desktop-image behavior |
-| [installation-boot.md](references/installation-boot.md) | Installer and autoinstall, systemd boot, crash dumps, initramfs, GRUB, iPXE, encryption, and installation constraints |
-| [networking-security.md](references/networking-security.md) | Netplan, DNS readiness, OpenSSL, OpenSSH, SSSD, authd, AppArmor, Chrony, OVS TLS, VPN, and network services |
-| [services-data.md](references/services-data.md) | Web and mail services, Redis and Valkey, Samba, databases, Bacula, monitoring, diagnostics, and high availability |
-| [upgrades-packaging.md](references/upgrades-packaging.md) | Release upgrades, APT, package transitions, command providers, toolchains, lifecycle, and package snapshots |
-| [virtualization-platforms.md](references/virtualization-platforms.md) | Libvirt, QEMU, OVN, kernel facilities, Arm, IBM Z, POWER, RISC-V, Raspberry Pi, and confidential computing |
+| [Upgrades and packaging](references/upgrades-packaging.md) | Snap channels, APT, package snapshots, seeds, kernel packages, command replacements, maintenance |
+| [Installation and boot](references/installation-boot.md) | Autoinstall, sizing, TPM encryption, GRUB, initramfs, RAID, NVMe, firmware, iPXE |
+| [Desktop experience](references/desktop-experience.md) | GNOME sessions, remote access, terminals, Myna, graphics, NVIDIA, Insights |
+| [Cloud and containers](references/cloud-containers.md) | cloud-init, cloud image selection, Azure, Google Cloud, Docker, runc, LXD, WSL |
+| [Networking and security](references/networking-security.md) | Netplan, DHCP, Chrony, OpenSSH, SSSD, authd, ADSys, certificates, VPNs, AppArmor |
+| [Services and data](references/services-data.md) | Apache, HAProxy, Squid, PHP-FPM, databases, mail, Samba, backups, queues, clusters, diagnostics |
+| [Virtualization and platforms](references/virtualization-platforms.md) | libvirt, QEMU, OVS, OVN, FRRouting, Raspberry Pi, RISC-V, IBM Z, ROCm |
 
-## Breaking changes and upgrade gates
+## Upgrade blockers, removals, and compatibility
 
-### Check the direct upgrade path
+### Replace local System V startup scripts
 
-Do not assume every installed release can upgrade directly. For the latest LTS,
-only the immediately preceding interim release and the prior LTS are direct
-sources. LTS users receive the automatic offer at the first point release rather
-than on the initial release date. Read the lifecycle section before automating a
-fleet upgrade.
+Convert local `/etc/init.d` scripts to native systemd units before upgrading
+to Ubuntu 26.10 because `systemd-sysv-generator` has been removed.
 
-### Revalidate privileged commands and core utilities
+### TPM encryption and boot configuration
 
-Ubuntu 25.10 changes two foundational command providers:
+On systems with TPM-backed full-disk encryption, `snapd` manages boot
+configuration. Running `update-grub` after conventional GRUB customizations
+can leave the system unbootable.
 
-- `sudo-rs` provides `sudo` by default. Classic sudo binaries use a `.ws`
-  suffix, and `sudo-ldap` is removed; integrate LDAP authentication through PAM.
-- `rust-coreutils` provides the core operating-system utilities. GNU coreutils
-  remain selectable through managed diversions, but scripts that rely on edge
-  behavior need compatibility tests.
+Ubuntu Desktop 26.10 and 26.04.1 can install with TPM-backed encryption
+without a hardware root of trust if the TPM-backed key also has a PIN or
+passphrase. At the 26.10 release, systems using TPM-backed encryption could
+not upgrade from 26.04 LTS.
 
-Also stop assuming a server image directly contains `screen`, `wget`, `byobu`,
-`cloud-guest-utils`, or `dirmngr`. Use the seeded `wcurl` for simple downloads or
-install the package a workload actually requires.
+### Review boot partition layouts
 
-### Migrate APT keys and solver assumptions
+Subiquity applies new `/boot` requirements ahead of signed GRUB. Review
+encrypted `/boot`, RAID-5/6, Apple partition tables, and Btrfs, HFS+, XFS,
+or ZFS filesystems for `/boot` before future release upgrades: the bootloader
+is expected to drop support for these layouts.
 
-`apt-key` is removed. Store repository keys as files and configure verification
-according to `apt-secure(8)` instead of scripting the deleted command.
+### Select OpenSSH variants and retain residual configuration
 
-APT 3.0 tries the new solver only after the classic solver fails; APT 3.1 makes
-the new solver the default. Use these commands to explain its choices:
+Fresh Ubuntu 26.10 installations use standard OpenSSH builds without GSSAPI
+or Kerberos. Use `openssh-server-gssapi` and `openssh-client-gssapi` where
+needed; they replace their standard counterparts and are selected
+automatically on upgrade when Kerberos or GSSAPI use is detected.
 
-```sh
-apt why PACKAGE
-apt why-not PACKAGE
+When switching variants, a removed package can appear as `rc` in `dpkg`
+output. Leave its residual configuration until the package being purged
+includes the fix: purging it can delete files needed by the active client
+or server. See the purge issue in the networking reference.
+
+### Convert MySQL native-password accounts
+
+The Ubuntu upgrader blocks migration to MySQL 9.7 LTS while accounts or
+server configuration use `mysql_native_password`. Before upgrading, convert
+affected accounts and remove `mysql_native_password=ON` under `[mysqld]`
+in `/etc/mysql/mysql.conf.d/mysqld.cnf`.
+
+```sql
+ALTER USER 'user'@'host' IDENTIFIED WITH caching_sha2_password BY 'password';
 ```
 
-Deb822 repository definitions can use `Include` and `Exclude` to constrain which
-packages a repository supplies. Account for the automatic pager used by
-`apt show` and `apt list` in scripts and captured output.
+### Prepare RabbitMQ and Dovecot migrations
 
-### Convert removed service configuration
+Before upgrading to RabbitMQ 4.3.2, migrate Mnesia deployments and classic
+queues using v1 storage. Review removed partition-handling strategies and Erlang pins;
+this release uses Erlang 29.
 
-Treat these as migrations, not restart-only upgrades:
+Convert and review Dovecot 2.3 configuration before upgrading to 2.4, which
+changes syntax and renames settings. Dovecot 2.4.4 drops `login` from default
+`auth_mechanisms`; add it on servers with clients that require LOGIN.
 
-- Dovecot 2.4 substantially changes and renames 2.3 configuration syntax.
-- QEMU 9.2 removes old block-migration, compression, and 9pfs proxy interfaces;
-  QEMU 10.1 also removes old x86 and s390x machine types.
-- Samba 4.22 removes `nmbd proxy logon`, `cldap port`, and
-  `fruit:posix_rename`.
-- OpenSSH 10 removes DSA support, and strongSwan 6.0 removes NTRU.
-- HAProxy 3.0 rejects several previously tolerated forms and renames
-  `tune.ssl.ocsp-update` to `tune.ocsp-update`.
-- Containerd 2.0 removes 1.x-deprecated functionality, while runc 1.2 changes
-  mount validation and flag handling.
+### Update HAProxy configurations
 
-Complete any guarded Redis-to-Valkey migration before installing a release that
-removes `valkey-redis-compat`. Never delete `/etc/valkey/REDIS_MIGRATION` until
-the migrated configuration and data have been reviewed.
+For HAProxy 3.0, rename `tune.ssl.ocsp-update` to `tune.ocsp-update` and remove
+`enabled` from dynamic server configuration.
+
+The HAProxy 3.3/3.4 compatibility guidance calls for removing `program`
+sections and resolving duplicate `frontend`, `backend`, `listen`, `defaults`,
+and `log-forward` names, duplicate server names within a backend, and multiple
+`-m` match types in an ACL. Review the services reference for `http-send-name-header` targets
+and the deprecated `master-worker`, `dispatch`, and `option transparent`.
+
+HAProxy 3.4 defaults to `balance random` and `cpu-policy performance`; HTTP
+backends enable `option abortonclose` by default. Set `balance roundrobin`
+where a backend needs the previous balancing policy.
+
+### Migrate cryptography engines and database maps
+
+OpenSSL 4 adds Encrypted Client Hello and removes engines. Migrate
+configurations using the `pkcs11` engine to the provider shipped by
+`libengine-pkcs11-openssl` under `ossl-modules/`.
+
+Migrate Postfix Berkeley DB `hash:` and `btree:` maps to other supported
+formats because Postfix now warns on use of these map types.
+
+### Check container storage and virtualization compatibility
+
+Docker 26.1.3 removes `aufs`, legacy `overlay`, `devicemapper`, and V1
+registries. Check storage-driver and registry dependencies before upgrading.
+
+Ubuntu's QEMU 10.1 drops x86 machine types through 2.5 and s390x types
+through 4.1. Switch affected guests to a supported machine type before
+moving them to Ubuntu 25.10. QEMU 10 disallows configuring 64-bit guests on 32-bit hosts.
+
+QEMU 11 removes `qemu-system` and `qemu-user` builds for armhf and i386;
+libvirt drops its QEMU driver on 32-bit architectures. Replace
+`qemu-system-microblazeel` with `qemu-system-microblaze -M endianness=little`.
+
+### Migrate libvirt authorization and secrets
+
+Migrate group-based libvirt socket access to polkit using the package's
+`NEWS` instructions. A systemd oneshot service provisions keys for new
+encrypted secrets; plan a separate migration for existing plaintext secrets.
+
+### Update package and command dependencies
+
+Replace the removed `apt-key` in provisioning scripts with repository-specific
+keyrings as documented in `apt-secure(8)`. Replace `linux-lowlatency` with
+`linux-generic` and `lowlatency-kernel`; the latter configures GRUB's kernel
+command line for low-latency operation.
+
+In Ubuntu 25.10, all kernel modules ship in `linux-modules-<version>-<flavor>`;
+update scripts that explicitly install deprecated `linux-modules-extra-*`.
+`wget`, `screen`, `byobu`, `cloud-guest-utils`, and `dirmngr` leave the default
+server seed. Declare needed dependencies explicitly; `byobu` moved to Universe.
+
+### Check NVIDIA and ROCm compatibility
+
+NVIDIA 595 and 610, including server variants, upgrade to 615 through
+transitional DKMS and prebuilt module packages. The 615 series requires
+Turing or newer GPUs and ships open kernel modules; 580 offers both variants.
+
+For ROCm 10, use `clang-rocm`, `lld-rocm`, and `hipcc-rocm`, rebuild applications
+using AMD SMI for `libamd_smi.so.27`, and replace `rocsparse_indextype_u16`.
+
+## Installation and provisioning quick reference
 
 ### Declare cloud-init datasources on non-x86 images
 
-Cloud-init 25.3 disables itself on non-x86 systems unless a known datasource is
-declared during early boot through DMI, kernel parameters, filesystem
-configuration, or environment files. Image builders must make the declaration;
-otherwise a newly launched machine may be unreachable over SSH.
+cloud-init 25.3 disables itself on non-x86 systems unless early boot declares
+a known datasource through DMI, kernel parameters, filesystem configuration,
+or environment files. Custom images should declare the datasource so
+provisioning can install SSH keys and apply other instance configuration.
 
-Invoke cloud-init boot stages through their systemd units. The four stages share
-one Python process through `cloud-init-main.service`, and direct post-production
-stage invocation produces warnings and bypasses the intended lifecycle.
+### Continue autoinstall when the mirror is inaccessible
 
-### Account for boot-stack changes
-
-Systemd 256.5 refuses cgroup v1 unless the kernel command line contains:
-
-```text
-SYSTEMD_CGROUP_ENABLE_LEGACY_FORCE=1
-```
-
-It also ships `tmp.mount`, making `/tmp` a tmpfs, and places cryptsetup-related
-helpers in the separately installed `systemd-cryptsetup` package.
-
-Ubuntu Desktop 25.10 uses Dracut and systemd for initramfs generation. Server and
-Raspberry Pi desktop installations retain `initramfs-tools`; choose hooks and
-recovery procedures for the stack actually installed.
-
-## Installation quick reference
-
-### Make offline behavior explicit
-
-For an autoinstall that may have no reachable package mirror, configure:
+To continue installing from local media when the APT mirror is inaccessible,
+set this in the autoinstall configuration:
 
 ```yaml
 apt:
   fallback: offline-install
 ```
 
-Selecting NVIDIA drivers while offline installs Nouveau instead. Complete that
-installation with network access or change the graphics driver afterward.
+### Account for first-boot network readiness
 
-### Avoid known storage and firmware traps
+Netplan 1.1 configures `systemd-networkd-wait-online` to wait for link-local
+addresses and one routable interface. For Raspberry Pi server provisioning
+needing connectivity at first boot, set `optional: false` on at least one
+interface in `network-config` on the boot partition.
 
-- TPM-backed full-disk encryption cannot boot while Absolute/Computrace is
-  enabled and can omit hardware-specific modules such as `vmd`, hiding NVMe RAID.
-- ZFS encryption can fail to activate cryptoswap. OEM installation is not
-  supported in the affected desktop installer generation.
-- NVMe-over-TCP firmware installation can leave the target unbootable; apply the
-  dedicated autoinstall workaround or repair it before the first reboot.
-- U-Boot targets must have the matching newer U-Boot before installation because
-  Subiquity does not run `flash-kernel` or `update-grub` there.
-- Physical GRUB-to-iPXE boot needs `grub-ipxe` and the correct `ipxe.efi` or
-  `ipxe.lkrn`; QEMU's driver-only UEFI ROM still has to chainload full iPXE.
+On Raspberry Pi server images affected by the first-boot `wlan0` issue,
+run `sudo netplan apply` after boot to activate Wi-Fi. Use another connection
+for cloud-init tasks needing network access on the first boot.
 
-### Prevent installer network hangs
+### Allow Chrony NTS traffic or change sources
 
-The installer treats otherwise-unconfigured interfaces as DHCPv4. Remove
-disconnected interfaces from `/etc/netplan/50-cloud-init.conf` or mark them
-`optional: true`. A Raspberry Pi server that needs network-provided cloud-init
-data must instead leave at least one interface `optional: false`.
+Ubuntu 25.04's default Chrony sources require TCP 4460 for NTS key exchange
+and UDP 123 for NTP. If the network cannot reach the NTS service, switch to
+the listed plain NTP servers in `/etc/chrony/sources.d/ubuntu-ntp-pools.sources`
+or restore the previous source file.
 
-## Networking and security quick reference
+## Frequently used features
 
-### Make DNS and search-domain policy explicit
+### Diagnose APT decisions and restrict repository packages
 
-General systemd-networkd installations no longer add DHCP search domains unless
-`UseDomains=true` is configured. Ubuntu cloud images deliberately restore that
-behavior in `/etc/systemd/networkd.conf.d/50-cloudimg-settings.conf`.
+APT 3.1 defaults to the new dependency solver. Use `apt why PACKAGE` to see
+why it installed a package and `apt why-not PACKAGE` to see why it could not.
+`Include` allows only listed packages from a repository; `Exclude` prevents
+listed packages from being sourced there. For example, add
+`Include: example-agent` to an existing deb822 `.sources` stanza to restrict
+that source to `example-agent`.
 
-Netplan wait-online semantics also evolved: link-local and a routable interface
-matter, and configured DNS servers must be reachable before an interface is
-online. Mark interfaces and DNS dependencies deliberately.
+### Use cloud-init network options and templates
 
-### Update time synchronization rules
+The NetworkManager renderer supports `route-metric`. Azure provisioning
+can disable `set-name` and use the experimental `skip_ready_report` option.
+OpenNebula supports `SEARCH_DOMAIN` and `ETHx_ROUTES`. cloud-init 26.2 runs
+Jinja user-data rendering in a sandbox.
 
-Ubuntu's Chrony pool definitions live in
-`/etc/chrony/sources.d/ubuntu-ntp-pools.sources`. Avoid keeping duplicate pool
-entries in `chrony.conf` after an upgrade.
+### Install ROCm packages or try local dictation
 
-Ubuntu NTS uses TCP 4460 for key exchange and UDP 123 for time. Networks that
-cannot reach both need ordinary NTP sources. Chrony later becomes the seeded
-default; migrate an existing system with:
+Install the full ROCm 10 stack with `sudo apt install rocm`, or its development
+libraries and headers with `sudo apt install rocm-dev`.
 
-```sh
-apt-mark auto systemd-timesyncd
-apt install chrony
-```
-
-### Rehome SSH environment configuration
-
-SSH sessions no longer read `~/.pam_environment`. Move required values to a
-supported mechanism such as server `AcceptEnv` plus client `SendEnv`. Review
-post-quantum key exchange defaults and OpenSSH 10 match conditions before using
-strict allowlists or banner-based compatibility checks.
-
-## Cloud and virtualization quick reference
-
-### Validate container host compatibility
-
-Ubuntu 24.10 containers require cgroup v2 and an LXD build with
-systemd-credential support. Older hosts and affected LXD 5.0 installations need
-the documented kernel, channel, or nesting workaround; very old containers
-cannot run on that cgroup-v2 host.
-
-Docker inspection consumers must use `DNSNames`, not `Aliases`, to find the short
-container ID. IPv6 iptables is enabled by default for Linux bridge networks.
-
-### Preserve virtual-machine compatibility
-
-Before a QEMU upgrade, inventory machine types, serial arguments, 9pfs backends,
-block migration, compression, host bitness, and confidential-guest firmware.
-Before a libvirt upgrade, inventory split driver packages, default URI overrides,
-NVRAM format, migration storage, IOMMU scale, and CPU-model versioning.
-
-## Desktop quick reference
-
-Ubuntu Desktop 25.10 is Wayland-only. Its default image viewer and terminal are
-Loupe and Ptyxis, and Ubuntu Insights replaces Ubuntu Report without carrying
-forward prior consent. Test extensions against GNOME 50 on Ubuntu Desktop 26.04.
-
-For graphics, distinguish hardware enablement from installation conditions:
-VA-API may need `va-driver-all`, supported NVIDIA laptops enable Dynamic Boost
-only on AC power under load, and offline NVIDIA selection installs Nouveau.
-GTK4 rendering can regress under VirtualBox or VMware with 3D acceleration.
-
-## Working method
-
-1. Identify the exact Ubuntu release, architecture, image type, and upgrade path.
-2. Inventory package providers, removed options, custom service configuration,
-   initramfs tooling, network readiness rules, and cloud-init datasource setup.
-3. Read every matching topic reference before editing automation or images.
-4. Test boot, networking, authentication, storage, and service migrations on a
-   disposable instance that matches the target architecture and image seed.
-5. After an upgrade, review snap channels, time sources, package transitions,
-   crash-dump capacity, cloud-init state, and services intentionally left stopped.
+Myna is an optional technology preview for local speech-to-text on Ubuntu
+Desktop. Hold its configurable push-to-talk key to dictate into the focused app.

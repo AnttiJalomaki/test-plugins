@@ -1,99 +1,40 @@
 # Bundlers and Builds
 
-## Production builds and adapters
+## Turbopack setup and build validation
 
-### Turbopack production opt-in (`15.5.0`)
+### Production build opt-in
 
-Production Turbopack builds began as a beta opt-in. Turbopack development
-support did not make `next build` use it automatically.
+**15.3.0:** Version 15.3 adds an opt-in alpha for Turbopack production builds.
 
 ```sh
 next build --turbopack
 ```
 
-### Build adapters (`16.0.0`, `16.2.0`)
+### Turbopack configuration key
 
-The adapter hook first appeared as an alpha API configured through
-`experimental.adapterPath`:
-
-```js
-const nextConfig = {
-  experimental: { adapterPath: require.resolve('./my-adapter.js') },
-}
-
-module.exports = nextConfig
-```
-
-The build adapter API became stable in `16.2.0`. Deployment platforms and
-custom integrations can modify Next.js configuration or process build output
-without relying on the experimental API.
-
-### Stage timing (`16.0.0`)
-
-Production builds report the duration of each stage. Development request logs
-similarly separate compile time, which covers routing and compilation, from
-render time, which covers application and React rendering.
-
-## Filesystem and memory caches
-
-### Development cache transition (`16.0.0`, `16.1.0`)
-
-Turbopack's development filesystem cache initially required an experimental
-flag:
-
-```ts
-const nextConfig = {
-  experimental: { turbopackFileSystemCacheForDev: true },
-}
-
-export default nextConfig
-```
-
-It became stable, enabled by default, and persistent across `next dev`
-restarts in `16.1.0`. Build filesystem caching was not yet stable at that
-point.
-
-### Development memory eviction (`16.3.0`)
-
-Turbopack now evicts memory-backed compilation data into the development
-filesystem cache by default. The normal `turbopackMemoryEviction` value is
-`'full'`; disable it only while diagnosing cache or performance behavior.
+**15.3.0:** Move Turbopack settings from `experimental.turbo` to the top-level `turbopack` key in `next.config.ts`. The old key remains supported through 15.x. This example assumes `@svgr/webpack` is installed.
 
 ```ts
 export default {
-  experimental: { turbopackMemoryEviction: false },
+  turbopack: {
+    rules: {
+      '*.svg': { loaders: ['@svgr/webpack'], as: '*.js' },
+    },
+  },
 }
 ```
 
-### Build filesystem cache (`16.3.0`)
+### Route export validation
 
-Turbopack can persist work for `next build`. CI can reuse that work by
-restoring the generated `.next` directory between runs.
+**15.5.0:** Turbopack builds now type-check exports from pages, layouts, and Route Handlers. An invalid route option such as an unsupported `dynamic` value can fail `next build --turbopack`.
 
-```ts
-export default {
-  experimental: { turbopackFileSystemCacheForBuild: true },
-}
-```
+### Automatic Babel configuration
 
-## Compilation behavior
+**16.0.0:** Turbopack enables Babel automatically when it finds a Babel configuration file.
 
-### Babel detection (`16.0.0`)
+### Experimental Rust React Compiler
 
-When Turbopack finds a Babel configuration, it enables Babel automatically
-instead of terminating with an error.
-
-### Transitive external packages (`16.1.0`)
-
-Under Turbopack, `serverExternalPackages` can resolve and externalize
-transitive dependencies. An application no longer needs to add the package to
-its own `package.json` solely to externalize it.
-
-### Rust React Compiler (`16.3.0`)
-
-Turbopack can run the native Rust React Compiler instead of the Babel
-implementation when both the compiler and the experimental backend are
-enabled.
+**16.3.0:** Enable React Compiler and select the native Rust integration in Turbopack.
 
 ```ts
 export default {
@@ -102,110 +43,155 @@ export default {
 }
 ```
 
-### `import.meta.glob` (`16.3.0`)
+### Server minification
 
-Turbopack supports the Vite-compatible glob API. It returns path-keyed lazy
-import functions by default and eagerly imported modules with `eager: true`.
-Named, multiple, and negative patterns are supported. The API is unavailable
-with `--webpack`.
+**2026-10-next-release-notes:** Set `experimental.serverMinification` to `false` to disable server minification in a Turbopack build.
+
+### Experimental Rspack adapter
+
+**15.3.0:** The community-maintained `next-rspack` adapter lets Next.js projects try Rspack while retaining near-compatible Webpack APIs. [Example project](https://github.com/vercel/next.js/tree/canary/examples/with-rspack)
+
+## Build reuse and development behavior
+
+### Turbopack filesystem caching
+
+**16.1.0:** The Turbopack filesystem cache is stable and enabled by default for `next dev`. Restarting the development server can reuse the on-disk cache.
+
+**16.3:** The Turbopack filesystem cache is now enabled by default for `next build`.
+
+**16.3.0:** Set `experimental.turbopackFileSystemCacheForBuild: true` for Turbopack production builds. Restore the generated `.next` directory between CI runs to reuse the cache.
+
+### Development memory eviction
+
+**16.3:** Turbopack enables memory eviction by default during `next dev`. [Memory eviction configuration](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopackMemoryEviction)
+
+### Server Fast Refresh
+
+**16.2-guide:** Turbopack now enables Server Fast Refresh by default in development, so unedited server modules can retain state across edits. Edits to Proxy and Route Handlers reload the affected import chain.
+
+### Reload after missed startup CSS updates
+
+**2026-11-next-release-notes:** In 16.4.4, Turbopack reloads the page when it misses a CSS update during startup so the browser picks up the new styles. [16.4.4 release notes](https://github.com/vercel/next.js/releases/tag/v16.4.4)
+
+### Development and build output locks
+
+**16.0.0:** `next dev` and `next build` use separate output directories and can run concurrently in the same project. A lock prevents multiple instances of the same command from running in that project.
+
+## Module resolution, loaders, and imports
+
+### Server package externalization
+
+**16.1.0:** Turbopack can externalize a package listed in `serverExternalPackages` even when it is installed only through another dependency. You can remove a direct dependency declaration added solely to make externalization work.
 
 ```ts
-const posts = import.meta.glob('./posts/*.mdx')
-const eagerPosts = import.meta.glob('./posts/*.mdx', { eager: true })
-```
-
-### Subpath imports (`release-catalogs`)
-
-Turbopack accepts `#/` import specifiers when that prefix is mapped by the
-project instead of rejecting them during resolution.
-
-```ts
-import config from '#/config'
-```
-
-## Importers, workers, and generated scripts
-
-### Same-origin workers (`16.2-guide`)
-
-Turbopack workers report the application's domain in `location.origin` rather
-than an empty origin. Relative `importScripts()` and `fetch()` calls therefore
-resolve correctly, including calls made by WASM libraries.
-
-### Per-import loaders (`16.2-guide`)
-
-Import attributes can apply a loader to a single import rather than every
-matching file in `turbopack.rules`. Supported attributes are
-`turbopackLoader`, `turbopackLoaderOptions` as a JSON string, `turbopackAs`,
-and `turbopackModuleType`. Prefer global rules when they fit.
-
-```js
-import value from './data.js' with {
-  turbopackLoader: 'string-replace-loader',
-  turbopackLoaderOptions: '{"search":"PLACEHOLDER","replace":"value"}',
+// next.config.ts
+export default {
+  serverExternalPackages: ['sqlite'],
 }
 ```
 
-### Text imports (`release-catalogs`)
+**15.4.0:** Next.js now leaves `htmlrewriter` out of the server bundle automatically, so you can omit it from `serverExternalPackages`.
 
-Text import attributes are enabled by default under Turbopack, so text files
-need no custom loader.
+### Per-import loaders
 
-```js
-import notice from './notice.txt' with { type: 'text' }
+**16.2-guide:** Configure a loader for one import with `with` attributes. `turbopackLoaderOptions` takes a JSON string, and the attributes also support `turbopackAs` and `turbopackModuleType`.
+
+```ts
+import text from './data.txt' with {
+  turbopackLoader: 'raw-loader',
+  turbopackAs: '*.js',
+}
 ```
 
-### Pages Router service workers (`release-catalogs`)
+### Webpack loader compatibility
 
-The 16.3 canary line compiles service workers registered from Pages Router
-pages and emits their bundles under `/_next/static/`.
+**2026-10-next-release-notes:** Webpack-compatible loaders running under Turbopack can call `this.resolve()` and read `this.target` and `this.mode`.
 
-### Server Component HMR cancellation (`release-catalogs`)
+### Glob imports and project-rooted paths
 
-The experimental `serverComponentsHmrCancellation` option aborts a superseded
-Server Component refresh on the client and cancels its server-side work.
+**16.3.0:** Turbopack’s Vite-compatible `import.meta.glob()` returns an object keyed by matching paths, with async module loaders by default. Pass `{ eager: true }` to import the matches immediately.
+
+```ts
+const posts = import.meta.glob('./posts/*.mdx', { eager: true })
+```
+
+**2026-10-next-release-notes:** An import such as `/src/lib/config` resolves from the project directory. Turbopack also supports `/`-rooted and `../` patterns in `import.meta.glob()`.
+
+### Text modules
+
+**2026-10-next-release-notes:** Set `type: 'text'` in a Turbopack rule to import matching files as strings.
+
+```ts
+export default { turbopack: { rules: { '*.txt': { type: 'text' } } } }
+```
+
+### Ignoring module requests through aliases
+
+**2026-10-next-release-notes:** Set an entry under `turbopack.resolveAlias` to `false` to ignore matching module requests.
 
 ```ts
 export default {
-  experimental: { serverComponentsHmrCancellation: true },
+  turbopack: { resolveAlias: { 'optional-package': false } },
 }
 ```
 
-## Integrity and issue control
+### Synchronous module export condition
 
-### Subresource Integrity (`16.2-guide`)
+**16.3.0:** Turbopack now supports the `module-sync` condition in a package’s `exports` map.
 
-Turbopack can experimentally generate build-time integrity hashes for
-JavaScript. A CSP can then approve static scripts without forcing nonce-based
-dynamic rendering.
+### Tree shaking destructured dynamic imports
 
-```js
-const nextConfig = {
-  experimental: { sri: { algorithm: 'sha256' } },
-}
-
-module.exports = nextConfig
-```
-
-### Issue filtering (`16.2-guide`)
-
-`turbopack.ignoreIssue` suppresses selected streaming warnings or expected
-overlay errors. Rules can combine a path glob or regular expression with
-title and description string or regular-expression matches.
+**16.2-guide:** Turbopack now removes unused exports when you destructure the result of a dynamic import.
 
 ```ts
-const nextConfig = {
-  turbopack: {
-    ignoreIssue: [
-      { path: '**/vendor/**' },
-      { path: /generated\/.*\.ts/, description: /expected error/i },
-    ],
-  },
-}
-export default nextConfig
+const { cat } = await import('./lib')
 ```
 
-## Compiler package recovery (`release-catalogs`)
+### Web Worker origin
 
-Next.js 16.2.10 and 15.5.20 contained no code changes; they restored
-publication of `@next/swc-wasm-web`, accidentally omitted since 16.2.4 and
-15.5.15 respectively.
+**16.2-guide:** Turbopack workers now expose the app’s origin in `location.origin`, allowing relative `fetch()` and `importScripts()` calls to resolve on that origin.
+
+## Deployment adapters and build output
+
+### Build adapter configuration and stability
+
+**16.2.0:** Build adapters graduated from alpha to stable. [`adapterPath` configuration reference](https://nextjs.org/docs/app/api-reference/config/next-config-js/adapterPath)
+
+**16.0.0:** Set `experimental.adapterPath` to the resolved path of a custom adapter that modifies build configuration or processes build output.
+
+```js
+// next.config.js
+module.exports = {
+  experimental: { adapterPath: require.resolve('./my-adapter.js') },
+}
+```
+
+### Standalone server file traces
+
+**2026-09-next-release-notes:** Next.js 16.3.5 emits whole-app server file traces when `output: 'standalone'` is used with a build adapter. Adapters can use the traces to package the standalone server. [16.3.5 release notes](https://github.com/vercel/next.js/releases/tag/v16.3.5)
+
+### Collapsed route entries
+
+**release-catalogs:** Build adapters receive collapsed route entries by default in `16.4.0-canary.17`. [Route collapsing](https://github.com/vercel/next.js/pull/98218)
+
+### Additional roots
+
+**2026-10-next-release-notes:** Turbopack and deployment adapters support `additionalRoots` for files outside the primary project root. [Deployment adapter support](https://github.com/vercel/next.js/pull/99015)
+
+### Immutable assets
+
+**16.3:** Deployment adapters can opt in to reusing immutable static assets across deployments. [Immutable static assets for adapters](https://nextjs.org/docs/app/api-reference/adapters/immutable-static-assets)
+
+**2026-10-next-release-notes:** `output: 'export'` now supports immutable static assets.
+
+### Static export directories
+
+**2026-10-next-release-notes:** Static export preserves the configured output directories.
+
+### Explicit build IDs
+
+**2026-10-next-release-notes:** An explicit `generateBuildId` determines the build ID even when `deploymentId` is configured.
+
+### Build path exclusions
+
+**2026-10-next-release-notes:** For `next build --debug-build-paths`, prefix exclusions with `!` and include `src/` in patterns for files under that directory.

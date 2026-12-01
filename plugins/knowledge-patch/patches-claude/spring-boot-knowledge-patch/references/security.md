@@ -1,162 +1,95 @@
 # Security
 
-## Contents
+## Authorization APIs and multiple factors
 
-- [Security DSL and authorization migration](#security-dsl-and-authorization-migration)
-- [OAuth 2.0 and authorization server](#oauth-20-and-authorization-server)
-- [JWT resource servers](#jwt-resource-servers)
-- [Multi-factor authentication, WebAuthn, and one-time tokens](#multi-factor-authentication-webauthn-and-one-time-tokens)
-- [CSRF, login redirects, and gateway trust](#csrf-login-redirects-and-gateway-trust)
-- [SAML and LDAP](#saml-and-ldap)
-- [Context propagation and observations](#context-propagation-and-observations)
-- [TLS and session integrations](#tls-and-session-integrations)
+### Security module moves
 
-## Security DSL and authorization migration
+(4.0.0-framework-7) Spring Authorization Server and the Kerberos extension are now part of Spring Security. Add `spring-security-access` if your application still uses `AccessDecisionManager` or `AccessDecisionVoter`. [Security modules](https://docs.spring.io/spring-security/reference/whats-new.html#_modules)
 
-Spring Security 7 makes the following source-level changes (batch
-`4.0.0-framework-7`):
+### Authorization API migration
 
-- `AuthorizationManager#check` is removed; call `authorize`.
-- Legacy access-decision APIs moved to `spring-security-access`.
-- `AuthorizationManagerFactory` can supply managers for request- and method-based
-  authorization.
-- `HttpSecurity.and()` and `authorizeRequests` are removed.
-- Replace `MvcRequestMatcher` and `AntPathRequestMatcher` with
-  `PathPatternRequestMatcher`.
+(4.0.0-framework-7) Implement `AuthorizationManager.authorize` in place of `check`. Use `PathPatternRequestMatcher` in place of the removed `MvcRequestMatcher` and `AntPathRequestMatcher`.
 
-Servlet and WebFlux security configurations can be split into modules rather than
-assembled as one monolith.
+### Multiple authentication factors
 
-## OAuth 2.0 and authorization server
+(4.0.0-framework-7) Require multiple authorities with `AllAuthoritiesAuthorizationManager` or its reactive counterpart, `AllAuthoritiesReactiveAuthorizationManager`. In servlet MFA configurations, `DelegatingMissingAuthorityAccessDeniedHandler` can route a missing authority to its corresponding authentication mechanism. [Multi-factor authentication](https://docs.spring.io/spring-security/reference/servlet/authentication/mfa.html)
 
-### Broader client auto-configuration
+## OAuth 2 clients and authorization servers
 
-OAuth 2 client beans are auto-configured outside web applications as well as within
-them (since `3.5.0`). Servlet and reactive web-security setup lives in separate
-auto-configurations:
+### OAuth 2 client auto-configuration
 
-- servlet client configuration backs off only for a reactive web application; and
-- reactive client configuration backs off only for a servlet web application.
+(3.5.0) OAuth 2 client beans can now be auto-configured outside web apps. `OAuth2ClientAutoConfiguration` applies outside reactive web apps and `ReactiveOAuth2ClientAutoConfiguration` outside servlet web apps, with web security in the separate `OAuth2ClientWebSecurityAutoConfiguration` and `ReactiveOAuth2ClientWebSecurityAutoConfiguration` classes.
 
-### DPoP and confidential-client PKCE
+### OAuth 2 properties with a custom client registration repository
 
-Spring Security 6.5 clients support Demonstrating Proof of Possession. Servlet and
-reactive confidential clients opt into PKCE with
-`ClientRegistration.clientSettings.requireProofKey=true` (since `3.5.0`).
+(2026-10-spring-projects-spring-boot-release-notes) Boot makes `OAuth2ClientProperties` available when you provide a `ClientRegistrationRepository` bean, so the custom repository can consume Boot's bound client settings.
 
-### Client and authorization-server changes
+### PKCE for confidential clients
 
-In `4.0.0-framework-7`:
+(3.5.0) Set `requireProofKey` to `true` in a confidential client’s `ClientRegistration.clientSettings` to enable PKCE in servlet and reactive applications. [Client registration settings](https://docs.spring.io/spring-security/reference/6.5/servlet/oauth2/client/core.html#oauth2Client-client-registration-requireProofKey)
 
-- password-grant support is removed;
-- HTTP service clients gain OAuth 2.0 integration;
-- `@ClientRegistrationId` may be placed on a type;
-- dynamic client registration is supported;
-- `NimbusJwtDecoder` accepts a custom `JwkSource`;
-- `NimbusJwtEncoder` has a builder for EC or RSA key pairs and secret keys; and
-- Authorization Server enables PKCE by default.
+### OAuth 2 service client registration
 
-Spring Authorization Server is now a Spring Security module. The former Kerberos
-extension is also incorporated as a module.
+(4.0.0-framework-7) Set `@ClientRegistrationId` on an HTTP service interface to select the OAuth 2 registration for its methods. [HTTP service client OAuth 2 integration](https://docs.spring.io/spring-security/reference/features/integrations/rest/http-service-client.html)
 
-## JWT resource servers
+### Authorization server PKCE default
 
-Servlet and reactive resource servers can derive authorities from one or more SpEL
-expressions through
-`spring.security.oauth2.resourceserver.jwt.authorities-claim-expressions` (since
-`4.1.0`).
+(4.0.0-framework-7) PKCE is enabled by default in Spring Security's OAuth 2 Authorization Server. The authorization server also supports the OAuth 2.0 Dynamic Registration Protocol.
 
-This setting is mutually exclusive with authority claim-name and delimiter
-configuration. `authority-prefix` replaces the default `SCOPE_` prefix.
-Resource-server auto-configuration now also works in non-web applications.
+## JWT and resource servers
 
-## Multi-factor authentication, WebAuthn, and one-time tokens
+### Nimbus JWT key configuration
 
-### Multi-factor authentication
+(4.0.0-framework-7) `NimbusJwtDecoder` accepts a custom Nimbus JWK source. `NimbusJwtEncoder` can be built with an EC or RSA key pair or a secret key.
 
-Spring Security adds multi-factor authentication support. The default login page can
-expose factors through the `factor.type` and `factor.reason` parameters (batch
-`4.0.0-framework-7`).
+### JWT authority claim expressions
 
-### WebAuthn
+(4.1.0) Set `spring.security.oauth2.resourceserver.jwt.authorities-claim-expressions` to one or more SpEL expressions in servlet or reactive applications, in place of the `authorities-claim-name` and `authorities-claim-delimiter` settings under the same prefix. Set `spring.security.oauth2.resourceserver.jwt.authority-prefix` to override the default `SCOPE_` mapping prefix.
 
-Spring Security 6.5 adds JDBC persistence for WebAuthn/passkeys. The `webAuthn` DSL
-accepts a custom HTTP message converter and a custom
-`PublicKeyCredentialCreationOptionsRepository` (since `3.5.0`).
+### JWT authority claim delimiter
 
-### One-time tokens
+(2026-10-spring-projects-spring-boot-release-notes) `spring.security.oauth2.resourceserver.jwt.authorities-claim-delimiter` now applies even when `authorities-claim-name` is omitted. For example, split a comma-delimited default authority claim with this setting.
 
-`oneTimeTokenLogin()` can customize `GenerateOneTimeTokenRequest` creation through a
-`GenerateOneTimeTokenRequestResolver` (since `3.5.0`).
+```properties
+spring.security.oauth2.resourceserver.jwt.authorities-claim-delimiter=,
+```
 
-## CSRF, login redirects, and gateway trust
+### JWT decoding with a configured JWK set URI
 
-### SPA CSRF
+(2026-10-spring-projects-spring-boot-release-notes) When `spring.security.oauth2.resourceserver.jwt.jwk-set-uri` is configured, an empty `spring.security.oauth2.resourceserver.jwt.issuer-uri` no longer causes JWT rejection.
 
-Use the dedicated single-page-application mode (batch
-`4.0.0-framework-7`):
+### Servlet resource server startup with both token configurations
 
-~~~java
-http.csrf(csrf -> csrf.spa());
-~~~
+(2026-11-spring-projects-spring-boot-release-notes) In 4.1.3, a servlet application can start with both JWT and opaque-token resource server properties configured. [Resource server startup fix](https://github.com/spring-projects/spring-boot/pull/52311)
+
+## Browser authentication and SAML
+
+### SPA CSRF configuration
+
+(4.0.0-framework-7) Configure servlet CSRF handling for a single-page application with `http.csrf(csrf -> csrf.spa());`.
 
 ### Relative login redirects
 
-`LoginUrlAuthenticationEntryPoint` prefers relative redirects. This changes the
-`Location` value visible to clients and tests (batch
-`4.0.0-framework-7`).
+(4.0.0-framework-7) `LoginUrlAuthenticationEntryPoint` favors relative redirects by default. Check login redirect assertions and callers that expect an absolute `Location`.
 
-### Trusted gateway proxies
+### WebAuthn persistence and customization
 
-Spring Cloud Gateway no longer processes `X-Forwarded-*` or `Forwarded` headers by
-default. Configure a Java regular expression for trusted proxies; otherwise,
-client-supplied forwarding headers remain untrusted (batch
-`spring-cloud-2025.0.0`):
+(3.5.0) WebAuthn now offers JDBC persistence for passkeys. The `webAuthn` DSL accepts a custom `messageConverter`, and you can supply a custom `PublicKeyCredentialCreationOptionsRepository`. [Passkey persistence configuration](https://docs.spring.io/spring-security/reference/6.5/servlet/authentication/passkeys.html#passkeys-configuration-persistence)
 
-~~~properties
-spring.cloud.gateway.server.webflux.trusted-proxies=10\.0\.0\..*
-spring.cloud.gateway.server.webmvc.trusted-proxies=10\.0\.0\..*
-~~~
+### SAML 2 migration
 
-## SAML and LDAP
+(4.0.0-framework-7) Upgrade to OpenSAML 5 and use `AssertingPartyMetadata` in place of APIs based on `AssertingPartyDetails`. `Saml2AuthenticationTokenConverter` no longer accepts GET requests. A JDBC-backed `AssertingPartyMetadataRepository` is available, and single logout now returns a `LogoutResponse` even when validation fails.
 
-### SAML 2.0
+### SAML service provider metadata without a logout binding
 
-In `4.0.0-framework-7`:
+(2026-11-spring-projects-spring-boot-release-notes) Boot 4.0.10, 4.1.3, and 4.2.0 can generate SAML 2 service provider metadata when the single logout binding is omitted. [SAML metadata fix](https://github.com/spring-projects/spring-boot/issues/52775)
 
-- APIs based on `AssertingPartyDetails` are removed; use
-  `AssertingPartyMetadata`.
-- `Saml2AuthenticationTokenConverter` no longer accepts GET requests.
-- OpenSAML 5 replaces OpenSAML 4.
-- A JDBC `AssertingPartyMetadataRepository` is available.
-- Single logout returns a `<saml2:LogoutResponse>` even when validation fails.
+## TLS client configuration
 
-### LDAP tests and embedded servers
+### Mail server hostname verification
 
-`ApacheDsContainer` and related ApacheDS integration are removed; use UnboundID for
-LDAP tests and embedded setups (batch `4.0.0-framework-7`).
+(4.0.7) Mail auto-configuration now enables SSL hostname verification. Use a mail server hostname that matches the server certificate. [CVE-2026-40992](https://spring.io/security/cve-2026-40992)
 
-Set LDAP referral behavior with `spring.ldap.referral` (since `3.5.0`).
+### SSL bundle cipher and protocol settings
 
-The embedded LDAP server can serve LDAPS when an SSL bundle is selected with
-`spring.ldap.embedded.ssl.bundle` (since `4.1.0`).
-
-## Context propagation and observations
-
-Spring Security 6.5 can propagate the security context automatically with
-Micrometer. The observation key typo
-`security.security.reached.filter.section` is corrected to
-`spring.security.reached.filter.section`; migrate dashboards and reports that use
-the old key (since `3.5.0`).
-
-## TLS and session integrations
-
-### Mail
-
-Configure `JavaMailSender` TLS through an SSL bundle under `spring.mail.ssl.*`
-(since `3.4.0`).
-
-### Reactive indexed sessions
-
-Reactive web applications can use Spring Session's `indexed` repository type (since
-`3.4.0`). See the data reference for repository details.
+(2026-11-spring-projects-spring-boot-release-notes) Boot 4.0.10 and 4.1.3 apply the configured SSL bundle ciphers and enabled protocols to RabbitMQ and Kafka clients and to the auto-configured `JavaMailSender`. [RabbitMQ](https://github.com/spring-projects/spring-boot/issues/52414) · [Kafka](https://github.com/spring-projects/spring-boot/pull/52322) · [Mail](https://github.com/spring-projects/spring-boot/pull/52307)

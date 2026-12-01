@@ -1,199 +1,294 @@
 # Language and standard library
 
-Language, library, memory-model, and ABI additions from batches `6.1-guide`, `6.2-language`, and `6.3`.
+## Name lookup, imports, and closure captures
 
-## Contents
+### Forward references to local variables in closures
 
-- [Syntax and lookup](#syntax-and-lookup)
-- [Key paths](#key-paths)
-- [Memory safety and ownership](#memory-safety-and-ownership)
-- [Fixed-size and borrowed storage](#fixed-size-and-borrowed-storage)
-- [Observation, runtime, and utility APIs](#observation-runtime-and-utility-apis)
-- [ABI and optimization](#abi-and-optimization)
+Swift 6.4 rejects forward references to locals from closures, including in lazy local initializers, in initializers that a macro moves into an accessor, and in captures of local computed variables. Declare the local before the closure, or qualify an intended member reference with `self.`.
 
-## Syntax and lookup
+### Member lookup in closures before local shadowing
 
-### Trailing commas in delimited lists
-
-Since 6.1, accept trailing commas in any comma-separated list enclosed by `()`, `[]`, or `<>`, including calls, tuples, generic parameters, and string interpolation. Do not use them in undelimited lists such as enum cases.
+In Swift 6.4, an unqualified name in a closure resolves to an instance member before a same-named local is in scope, including inside the local's own initializer. After the declaration, the name resolves to the local.
 
 ```swift
-func add<T: Numeric,>(_ a: T, _ b: T,) -> T { a + b }
-let result = add(1, 5,)
+struct Counter {
+    var count: Int
+
+    func readings() -> [Int] {
+        let before = { count }()
+        let count: Int = { count + 1 }()
+        return [before, count]
+    }
+}
+
+Counter(count: 2).readings() // [2, 3]
 ```
 
-### File-scoped member imports
+### File-scoped visibility for imported members (6.1-guide)
 
-When the `MemberImportVisibility` upcoming feature is enabled, an extension member imported in one source file no longer leaks into other files. Import the defining module explicitly in every file that uses that API.
+Enable the `MemberImportVisibility` upcoming feature to make extension members from other modules available according to each file's imports. If a member becomes unavailable, import the module that defines it in the file that calls it.
 
-### Raw identifiers
-
-Since 6.2, a backtick-escaped identifier can contain spaces, start with digits, or contain operator characters. It cannot consist only of operator characters.
-
-```swift
-@Test func `Strip HTML tags from string`() { }
-enum HTTPError { case `401`, `404` }
-let error = HTTPError.`404`
+```sh
+swiftc -enable-upcoming-feature MemberImportVisibility main.swift
 ```
 
-### Default values in string interpolation
+### Module name selectors (6.3)
 
-Use `default:` to render a fallback for a `nil` optional. Unlike `??`, the fallback does not need the wrapped value's type.
+Use `Module::name` to resolve a reference in a specific imported module when modules expose the same name. The `Swift` selector also reaches the concurrency and string-processing APIs.
 
 ```swift
-let age: Int? = nil
-print("Age: \(age, default: "Unknown")")
+let task = Swift::Task { 42 }
 ```
 
-### `enumerated()` is a collection
+### Escaping captures of `inout` parameters
 
-The result of `enumerated()` now conforms to `Collection` whenever its base does. Pass it directly to collection-requiring APIs and slice it efficiently without first creating an `Array`.
+In Swift 1.0, a closure captures a local copy of an `inout` parameter, and Swift writes back that copy when the callee returns. Later calls to an escaped closure mutate the captured copy.
 
 ```swift
-let latterHalf = (1000..<2000).enumerated().dropFirst(500)
+func counter(inout value: Int) -> () -> Int {
+    func next() -> Int {
+        value += 1
+        return value
+    }
+    next()
+    return next
+}
+
+var count = 0
+let next = counter(&count) // count is now 1
+let result = next()       // result is 2, count is still 1
 ```
 
-### Module name selectors
+### Escaping autoclosures in Swift 1.2
 
-Since 6.3, disambiguate same-named declarations with `ModuleName::member`. The `Swift` module can qualify concurrency and string-processing APIs too.
+The Swift 1.2 parameter attribute `@autoclosure` implies `@noescape`. Use `@autoclosure(escaping)` to store the closure for later evaluation while callers continue to pass an expression.
 
 ```swift
-let a = ModuleA::getValue()
-let b = ModuleB::getValue()
-let task = Swift::Task { await doWork() }
+var pending: [() -> Bool] = []
+
+func enqueue(@autoclosure(escaping) condition: () -> Bool) {
+    pending.append(condition)
+}
+
+enqueue(1 == 2)
 ```
 
-## Key paths
+## Associated types, memory safety, and weak references
 
-### Metatype roots
+### Noncopyable and nonescapable associated types
 
-Since 6.1, static properties participate in key paths rooted at the metatype.
-
-```swift
-struct WarpDrive { static let maximumSpeed = 9.975 }
-let maximum: KeyPath<WarpDrive.Type, Double> = \.maximumSpeed
-```
-
-### Methods and initializers
-
-Since 6.2, key paths can refer to methods and initializers as well as properties and subscripts. Include `()` to invoke a zero-argument method through the key path; omit it to retrieve a bound function. Preserve argument labels to disambiguate overloads. Async and throwing methods are not supported.
+In Swift 6.4, declare an associated type with `~Copyable` or `~Escapable` to let a conformer supply a type without the corresponding capability. Migrate declarations that use the deprecated `SuppressedAssociatedTypes` experiment, whose syntax is source-incompatible with the accepted feature.
 
 ```swift
-let values = ["Hello", "world"]
-let uppercaseValues = values.map(\.uppercased())
-let prefixThrough = \Array<String>.prefix(through:)
-```
-
-## Memory safety and ownership
-
-### Strict memory-safety checking
-
-Opt-in strict memory safety introduces `@unsafe` and `@safe`. A call to an `@unsafe` API must be acknowledged with the `unsafe` keyword or it produces a warning. `@safe` is the default; write it mainly to override inherited unsafe classification.
-
-```swift
-let name: String? = "Blob"
-unsafe print(name.unsafelyUnwrapped)
-```
-
-Foreign types have additional strict-mode rules; see [c-family-interop.md](c-family-interop.md).
-
-### Immutable weak references
-
-Declare a stored property as `weak let` to fix the reference after initialization while still allowing it to become `nil` after object destruction. Unlike a mutable weak property, this can allow an otherwise suitable class to conform to `Sendable`.
-
-```swift
-final class Session: Sendable {
-    weak let user: User?
-    init(user: User?) { self.user = user }
+protocol Storage {
+    associatedtype Value: ~Copyable
+}
+struct TokenStore: Storage {
+    struct Value: ~Copyable {}
 }
 ```
 
-### Non-escapable types
+### Strict memory-safety checking (6.2-language)
 
-Declare a type `~Escapable` when it must not outlive the scope that provides its storage. The restriction prevents storage-dependent values from being retained or returned beyond a valid lifetime and underpins borrowed views such as `Span`.
-
-### Yielding accessors
-
-Use yielding accessors to provide read or write access to stored values without copying. They are particularly useful for noncopyable values and borrowed container views.
-
-## Fixed-size and borrowed storage
-
-### Integer generic parameters and `InlineArray`
-
-Integer generic parameters use `let` in a generic signature. `InlineArray<count, Element>` uses a static integer parameter for fixed-size, contiguous inline storage without its own implicit heap allocation.
+Opt-in strict checking warns at unsafe uses that lack an `unsafe` acknowledgement. Declare unsafe APIs with `@unsafe` and use `@safe` where a declaration needs to override an unsafe classification.
 
 ```swift
-var names: InlineArray<4, String> = ["Moon", "Mercury", "Mars", "Venus"]
-names[2] = "Jupiter"
-
-let inferred: InlineArray = [1, 2, 3] // InlineArray<3, Int>
+let count: Int? = 42
+unsafe print(count.unsafelyUnwrapped)
 ```
 
-An inline-array literal needs `InlineArray` context, must have exactly the static element count, and does not use `ExpressibleByArrayLiteral`; an unconstrained literal remains `Array`. `InlineArray` is neither `Sequence` nor `Collection`, so iterate with `indices`. It supplies checked and `unchecked:` subscripts, `count`, `isEmpty`, `swapAt`, closure-based initialization, and `init(repeating:)` for copyable elements. It can contain noncopyable elements and is conditionally `Copyable` and `Sendable` according to its element.
+### Immutable weak properties (6.2-language)
 
-### `Span`
+A `weak let` property is initialized once and reads as `nil` after the referent is deallocated. A checked `Sendable` class can store a `weak let` reference to a `Sendable` object.
 
-`Span<Element>` is a copyable but non-escapable, read-only borrow of initialized contiguous storage. It does not copy elements, always bounds-checks its normal integer subscript, and keeps the owner from being mutated or destroyed while the view is live.
+## Key paths, identifiers, and call syntax
+
+### Key paths to static properties (6.1-guide)
+
+Use the metatype as the root of a key path to a static property. This lets you pass the property to APIs that accept a `KeyPath`.
+
+```swift
+struct Limits {
+    static let maxConnections = 8
+}
+
+let maxConnections = \Limits.Type.maxConnections // KeyPath<Limits.Type, Int>
+```
+
+### Method key paths (6.2-language)
+
+A method component with parentheses invokes the method, while a component naming the method produces a bound function. Include argument labels to select an overload, and use synchronous, nonthrowing methods.
+
+```swift
+let words = ["hello", "world"]
+let uppercase = words.map(\.uppercased())
+let deferred = words.map(\.uppercased)
+let prefix = \Array<String>.prefix(upTo:)
+```
+
+### Numeric raw identifiers (6.2-language)
+
+For a numeric enum case in shorthand member syntax, put the dot outside the backticks. A raw identifier that contains operator characters must also contain a nonoperator character.
+
+```swift
+enum HTTPStatus: Int { case `404` = 404 }
+let missing: HTTPStatus = .`404`
+```
+
+### Trailing commas in capture lists and interpolations (6.1)
+
+Trailing commas are accepted in closure capture lists, string interpolation argument lists, and generic parameter lists.
+
+```swift
+let value = 42
+let render = { [value,] in "\(value,)" }
+```
+
+### String interpolation defaults (6.2-language)
+
+Use `default:` to render a string when an optional is `nil`, even when the wrapped type differs from the fallback string's type.
+
+```swift
+let quantity: Int? = nil
+print("Quantity: \(quantity, default: "Unknown")")
+```
+
+### Trailing closures with collection type shorthand
+
+Swift 6.4 accepts a trailing closure after `[Element]` or `[Key: Value]` when calling a matching initializer.
+
+```swift
+extension Array {
+    init(single makeElement: () -> Element) {
+        self = [makeElement()]
+    }
+}
+let labels = [String] { "Ready" }
+```
+
+### Function and method argument labels
+
+Swift 2.0 uses the same argument-label defaults for free functions and methods. The first parameter has no default label, later parameters use their declared names even when they have default values, and `_` suppresses a label in place of the old shorthand rules.
+
+```swift
+func format(value: String, prefix: String = "", _ suffix: String = "") -> String {
+    return prefix + value + suffix
+}
+let label = format("ready", prefix: "[", "]")
+```
+
+### Argument labels on curried functions
+
+Swift 1.2 allows each parameter group in a curried function to declare external argument labels.
+
+```swift
+func add(first a: Int)(second b: Int) -> Int { return a + b }
+let total = add(first: 1)(second: 2)
+```
+
+## Initialization, property observers, and wrapper arguments
+
+### Previous values of lazy properties
+
+Since Swift 5.3, a `lazy` property can have `willSet` and `didSet` observers. If `didSet` requests `oldValue`, the first assignment forces the lazy initializer when the property has never been read.
+
+### Projected arguments to wrapped parameters
+
+In Swift 6.1, a call such as `checkValue($value: binding)` to `func checkValue(@Binding value: Int)` invokes `Binding.init(projectedValue:)` even when `binding` already has the matching wrapper type. Account for the initializer's validation or other effects at the call site.
+
+### Early failure in initializers
+
+In Swift 2.0, a failable convenience initializer can return `nil` before calling `self.init`. A designated initializer in that release must initialize all its stored properties before returning `nil`.
+
+### Delegating from failable class initializers
+
+In Swift 1.0, a failable class initializer must finish initializing its stored properties and calling `self.init` or `super.init` as appropriate before it can explicitly `return nil`. Failure from a delegated failable initializer propagates automatically.
+
+## Collections, spans, and arithmetic
+
+### Inline-array literals and initialization (6.2-language)
+
+A literal in an `InlineArray` context can infer the integer count and diagnoses a mismatched explicit count at compile time. Initialize each element from its index or use `init(first:next:)` to derive it from a borrow of the previous element, including when elements are noncopyable.
+
+```swift
+let values: InlineArray<_, UInt8> = [2, 4, 8]
+let squares = InlineArray<4, Int> { $0 * $0 }
+let powers = InlineArray<4, Int>(first: 1) { $0 * 2 }
+for i in powers.indices { print(powers[i]) }
+```
+
+### Indexing a borrowed span (6.2-language)
+
+`Span<Element>` is a read-only view whose lifetime is constrained by its backing storage. Iterate over its zero-based `indices` and use the bounds-checked subscript to read elements.
 
 ```swift
 func sum(_ values: Span<Int>) -> Int {
-    var result = 0
-    for i in values.indices { result += values[i] }
-    return result
+    var total = 0
+    for i in values.indices { total += values[i] }
+    return total
 }
 ```
 
-`Span` is neither `Sequence` nor `Collection`; use `indices`. Use `subscript(unchecked:)` only when bounds are already proved. `isIdentical(to:)` and `indices(of:)` compare storage regions. `withUnsafeBufferPointer` and, for `BitwiseCopyable` elements, `withUnsafeBytes` provide scoped unsafe interoperation. The initial 6.2 API has no public initializer; obtain spans from storage-owning APIs.
+### Loading typed values from raw spans (6.2-language)
 
-### `RawSpan`
-
-`RawSpan` is a non-escapable view over initialized heterogeneous bytes. Obtain one from storage of `BitwiseCopyable` elements or from a corresponding `Span`. It exposes `byteCount`, `byteOffsets`, identity and subrange tests, and scoped `withUnsafeBytes` access.
-
-Use `unsafeLoad(fromByteOffset:as:)` for an aligned typed load and `unsafeLoadUnaligned(fromByteOffset:as:)` for an unaligned `BitwiseCopyable` load. The `fromUncheckedByteOffset:` variants also omit bounds checks. All these loads remain type-unsafe even when bounds are checked.
-
-## Observation, runtime, and utility APIs
-
-### Transactional observation
-
-`Observations` creates an `AsyncSequence` from a closure that reads `@Observable` state. It emits the initial value and subsequent transactional changes, and can coalesce simultaneous changes. If the observed value is optional, becoming `nil` can end iteration.
+`RawSpan` describes initialized bytes and exposes their length as `byteCount`. Its checked-offset loads validate bounds, while the caller must ensure a valid representation for the requested type and proper alignment for `unsafeLoad`. Use `unsafeLoadUnaligned` with `BitwiseCopyable` types when the byte offset may be unaligned.
 
 ```swift
-@Observable final class Player { var score = 0 }
-let player = Player()
-
-for await score in Observations({ player.score }) {
-    print(score)
+func readWord(_ bytes: RawSpan) -> UInt16? {
+    guard bytes.byteCount >= MemoryLayout<UInt16>.size else { return nil }
+    let word = unsafe bytes.unsafeLoadUnaligned(as: UInt16.self)
+    return UInt16(bigEndian: word)
 }
 ```
 
-### Runtime backtraces
+### Raw-byte access to spans
 
-Import the new `Runtime` module and call `Backtrace.capture()`. A capture is unsymbolicated by default; call `symbolicated()` for frames with function, file, and line data.
+Swift 6.3 marks the raw-byte accessors `bytes` and `mutableBytes` on spans and the generic `OutputRawSpan.append` overloads `@unsafe`. Use element or appended value types without internal or trailing padding, and when mutated bytes will be read back as elements, ensure every bit pattern is a valid element value.
 
-```swift
-import Runtime
-let frames = try? Backtrace.capture().symbolicated()?.frames
-```
+### Selecting discontiguous collection ranges
 
-### Regex lookbehind
-
-Swift regex literals support lookbehind assertions. The preceding context is required for the match but excluded from the result.
+Swift 6.0's `indices(where:)` returns a `RangeSet` that can select elements with a subscript or move them as a group with `moveSubranges(_:to:)`.
 
 ```swift
-let prices = "Coat $100, shoes $59.99"
-let amounts = prices.matches(of: /(?<=\$)\d+(?:\.\d{2})?/)
+var numbers = [1, 2, 3, 4]
+let evens = numbers.indices(where: { $0.isMultiple(of: 2) })
+let moved = numbers.moveSubranges(evens, to: numbers.startIndex)
+print(Array(numbers[moved])) // [2, 4]
 ```
 
-### Exact duration totals and clock epochs
+### Swift 2.0 collection names
 
-`Duration` exposes its total attoseconds as `Int128`, avoiding 64-bit range limits during exact conversion. `SuspendingClock` and `ContinuousClock` expose the exact instant each treats as zero, allowing their instants to be related to a defined epoch instead of only measuring relative durations.
+Replace `ExtensibleCollectionType` constraints with `RangeReplaceableCollectionType`, and migrate `extend()` and `splice()` to `appendContentsOf()` and `insertContentsOf()`. Use `sortInPlace()` for an in-place sort and `sort()` for the sorted copy formerly returned by `sorted()`.
 
-## ABI and optimization
+### Deferred checks in forced array casts
 
-### ABI-only declarations
+Swift 1.0 checks each element of a forced cast between arrays of class or `@objc` protocol types when the element is accessed. Reading an incompatible element can trap after the cast itself has succeeded.
 
-Use `@abi` in ABI-stable libraries to retain an existing binary-facing declaration while presenting a changed source API. Compatible uses include renaming a poor API or changing `rethrows` to typed throws without breaking already-compiled clients.
+```swift
+class Base {}
+class Child: Base {}
 
-### Client optimization controls
+let objects: [Base] = [Child(), Base()]
+let children = objects as [Child]
+let first = children[0]
+// Reading children[1] traps.
+```
 
-Since 6.3, use `@specialize` to provide pre-specialized implementations of generic APIs and `@inline(always)` to guarantee inlining of direct calls. Reserve guaranteed inlining for cases where the benefit justifies increased code size.
+### Integer SIMD operators
+
+Swift 2.0 imports Clang extended vectors. For integer vectors from `simd`, use the wrapping operators `&+`, `&-`, and `&*` for addition, subtraction, and multiplication.
+
+### Removed division and remainder operators
+
+Swift 1.2 removes `&/` and `&%`. When migrating code that relied on their special-case behavior, check for a zero divisor and for the signed minimum divided by `-1` before using `/` or `%`.
+
+## Library API optimization
+
+### Optimization attributes for library APIs (6.3)
+
+Use `@specialize` to provide concrete specializations of a generic API and `@inline(always)` to require inlining at direct call sites. In an ABI-stable library, use `@export(implementation)` to make a function body available for client-side optimization.
+
+```swift
+@export(implementation)
+public func doubled(_ value: Int) -> Int { value * 2 }
+```

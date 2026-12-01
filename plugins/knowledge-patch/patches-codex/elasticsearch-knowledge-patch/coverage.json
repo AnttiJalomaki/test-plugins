@@ -2,9 +2,9 @@
   "patch": "elasticsearch-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T05:59:55Z",
+  "built_at": "2026-12-01T02:40:15Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "8.18.0": {
@@ -42,7 +42,22 @@
       "codex": "gaps",
       "build": "included"
     },
+    "9.5.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "8.x-release-highlights": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "breaking-changes": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "breaking-changes-update-2": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -52,15 +67,60 @@
       "codex": "gaps",
       "build": "included"
     },
+    "deprecations-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "elasticsearch-9.0.0-release-notes-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "known-issues": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "9.5.1": {
+    "known-issues-update-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-notes-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-notes-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-notes-part-003": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-notes-part-004": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-elasticsearch-release-notes": {
       "kind": "versioned",
-      "codex": "fully-known",
-      "build": "omitted"
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-elasticsearch-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-elasticsearch-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
   "retire_candidates": [

@@ -1,191 +1,356 @@
 # Migrations and deprecations
 
-Removed, renamed, deprecated, and behavior-sensitive APIs, including focused upgrade guidance.
+## Renderer initialization and output APIs
 
-## Addon module migrations (migration guide)
+### Cube render targets in WebGPURenderer (r183)
 
-`USDZLoader` is deprecated in favor of `USDLoader`. `ParametricGeometries` became `ParametricFunctions`, and its former inner geometry classes were removed because the module now exports only parametric functions.
+Replace `WebGLCubeRenderTarget` with `CubeRenderTarget` in cube passes rendered by `WebGPURenderer`. Support for the WebGL target was removed.
 
-## AnimationClip parsing deprecation (r175)
+### WebGL reversed-depth option and shader defines
 
-`AnimationClip.parseAnimation()` is deprecated in r175; migrate callers away before it is removed.
+**r175.** `WebGLRenderer` now honors the `reverseDepthBuffer: true` constructor option.
 
-## Async loading and export migrations (migration guide)
+**r179–r180.** Use `reversedDepthBuffer` in the `WebGLRenderer` constructor in r179 and later. From r180, test `USE_REVERSED_DEPTH_BUFFER` and `USE_LOGARITHMIC_DEPTH_BUFFER` in custom GLSL in place of `USE_REVERSEDEPTHBUF` and `USE_LOGDEPTHBUF`. [r179](https://github.com/mrdoob/three.js/wiki/Migration-Guide#178--179) · [r180](https://github.com/mrdoob/three.js/wiki/Migration-Guide#179--180)
 
-`DRACOExporter.parse()` was replaced by `parseAsync()`, while `FileLoader.load()` and `ImageBitmapLoader.load()` no longer return a value and require their `onLoad` callbacks. `KTX2Loader.detectSupportAsync()` is deprecated; initialize the renderer with `await renderer.init()` and then call `detectSupport()`.
+### WebGPU initialization and synchronous rendering APIs
 
-## Clock deprecation (r183)
+**r181.** `renderAsync()` and `computeAsync()` are deprecated, and `waitForGPU()` was removed. Await renderer initialization once and then use `render()` or `compute()`.
 
-The core `Clock` module is deprecated. New and migrated timing code should use `Timer` instead.
+```js
+await renderer.init();
+renderer.render(scene, camera);
+```
 
-## ColorManagement method renames (migration guide)
+**r181.** Replace `clearAsync()`, `initTextureAsync()`, and `hasFeatureAsync()` with `clear()`, `initTexture()`, and `hasFeature()` after the renderer initializes. `renderer.setAnimationLoop()` handles initialization before running its callback.
 
-`ColorManagement.fromWorkingColorSpace()` became `workingToColorSpace()`, and `toWorkingColorSpace()` became `colorSpaceToWorking()`.
+### WebGPU output buffer options and getters
 
-## Deprecated code removal (r178)
+**r173.** Use `colorBufferType` to choose the intermediate color buffer type and `outputType` to choose the WebGPU backend's canvas output type.
 
-r178 removes previously deprecated code, so remaining uses of deprecated APIs must be migrated before upgrading.
+```js
+import { HalfFloatType, UnsignedByteType, WebGPURenderer } from 'three/webgpu';
 
-## Depth-of-field and temporal-AA node replacements (migration guide)
+const renderer = new WebGPURenderer({
+  colorBufferType: HalfFloatType,
+  outputType: UnsignedByteType,
+});
+```
 
-`DepthOfFieldNode` received a new implementation and API in r180, so setups using its former surface must be rebuilt. In r179, `TRAAPassNode` became `TRAANode` and likewise requires the new setup rather than a direct constructor rename.
+**r182.** In the `WebGPURenderer` constructor, replace the `colorBufferType` option with `outputBufferType`. [r182](https://github.com/mrdoob/three.js/wiki/Migration-Guide#181--182)
 
-## Direction helper migrations (migration guide)
+**r182.** Replace `renderer.getColorBufferType()` with `renderer.getOutputBufferType()`.
 
-TSL renamed `directionToColor()` to `packNormalToRGB()` and `colorToDirection()` to `unpackRGBToNormal()`. WebGL shader code should replace deprecated `inverseTransformDirection()` with `transformNormalByInverseViewMatrix()` for normals or `transformDirectionByInverseViewMatrix()` for directions.
+## Materials and lighting APIs
 
-## GLTFLoader image-format detection removal (r176)
+### Iridescence thickness bounds (2026-10-three-release-notes)
 
-`GLTFLoader` no longer performs WebP or AVIF support detection. Applications targeting environments that may not support those formats must handle compatibility before loading such assets.
+Set the minimum and maximum iridescence thickness separately on `MeshPhysicalMaterial`. The array-valued `iridescenceThicknessRange` property is deprecated.
 
-## GTAO and SSR output migrations (migration guide)
+### LightProbe deserialization (r182)
 
-The revised `GTAONode` produces darker, wider ambient occlusion, so existing scenes may need lower `radius` and `scale` values. `SSRNode` now has a revised API and optional denoiser, and its reflections should be composited additively instead of with `blendColor()`.
+`LightProbe.fromJSON()` was removed. Use `ObjectLoader.parse()` to restore a serialized light probe.
 
-## HemisphereLightNode normal rename (r177)
+### Line2NodeMaterial property removal (r179)
 
-`HemisphereLightNode` changed `normalView` to `normalWorld`; custom node code using the former name must migrate.
+`Line2NodeMaterial.lineWidth` was removed. Drop references to the unused property when upgrading.
 
-## Independent RenderTarget clones (migration guide)
+### Line2NodeMaterial vertex colors (r183)
 
-`RenderTarget.clone()` now performs a full structural clone without sharing texture resources with the original target.
+Replace `useColor` with `vertexColors`, as in `new Line2NodeMaterial({ vertexColors: true })`.
 
-## Legacy luminance formats removed (r176)
+### MeshGouraudMaterial deprecation and replacement
 
-`LuminanceFormat` and `LuminanceAlphaFormat` were removed. Textures that still select either legacy format must migrate to a supported format before upgrading.
+**r173.** The `MeshGouraudMaterial` addon is deprecated.
 
-## LightProbe deserialization removal (r182)
+**r173.** Use `MeshLambertMaterial` in place of `MeshGouraudMaterial`.
 
-`LightProbe.fromJSON()` was removed. Direct callers must migrate away from that method when upgrading to r182.
+### MeshPostProcessingMaterial removal (r183)
 
-## Line2NodeMaterial line-width removal (r179)
+Update materials that import or extend `MeshPostProcessingMaterial`, which was removed in r183. [r183](https://github.com/mrdoob/three.js/wiki/Migration-Guide#182--183)
 
-The unused `Line2NodeMaterial.lineWidth` property was removed. Code that still sets or reads that property must stop relying on it when upgrading.
+### PointsNodeMaterial replaces InstancedPointsNodeMaterial (r173)
 
-## Line2NodeMaterial vertex-color rename (r183)
+Use `PointsNodeMaterial` where WebGPU code previously used `InstancedPointsNodeMaterial`.
 
-`Line2NodeMaterial.useColor` was renamed to `Line2NodeMaterial.vertexColors`; update direct property access when upgrading.
+### Soft PCF shadows (r182 and r186)
 
-## LottieLoader deprecation (r176)
+Set `renderer.shadowMap.type = PCFShadowMap` to keep soft PCF shadows. `PCFSoftShadowMap` was deprecated for `WebGLRenderer` in r182 and removed for `WebGPURenderer` in r186. [r182](https://github.com/mrdoob/three.js/wiki/Migration-Guide#181--182) · [#33987](https://github.com/mrdoob/three.js/pull/33987)
 
-`LottieLoader` is deprecated; migrate to using the underlying library inline.
+## TSL names, imports, and shader migrations
 
-## LUT and pass constructor updates (migration guide)
+### Explicit tangent attributes (r182)
 
-`LUTImageLoader` now accepts only a loading manager; replace its removed `flipVertical` argument with `loader.flip = true`. The redundant width and height inputs were removed from the `SMAAPass` and `HalftonePass` constructors.
+TSL no longer generates missing vertex tangents automatically. Supply the geometry's `tangent` attribute when a node requires it, or call `geometry.computeTangents()` on indexed geometry with positions, normals, and UVs.
 
-## Manual world-matrix invalidation (migration guide)
+### GeometricContext in custom WebGL shaders (r157)
 
-`Object3D.updateWorldMatrix()` now honors `matrixWorldNeedsUpdate`; when `matrixAutoUpdate` is disabled and code changes `.matrix` directly, it must set `.matrixWorldNeedsUpdate = true` before requesting the world-matrix update.
+Update shaders that reuse three.js lighting chunks or patch them with `onBeforeCompile()` to remove references to the deleted `GeometricContext` struct. [#26805](https://github.com/mrdoob/three.js/pull/26805)
 
-## Matrix3 transform deprecations (r185)
+### Interleaved gradient noise import (r181)
 
-`Matrix3.scale()`, `Matrix3.rotate()`, and `Matrix3.translate()` are deprecated. Direct callers must migrate away from these methods.
+Update imports of the TSL interleaved gradient noise helper to use `PostProcessingUtils`.
 
-## MeshGouraudMaterial deprecation (r173)
+### Inverse view transforms in WebGL shaders (r185)
 
-The `MeshGouraudMaterial` addon is deprecated in r173 and should not be selected for new code.
+Replace deprecated `inverseTransformDirection()` calls with `transformNormalByInverseViewMatrix()` for normals and `transformDirectionByInverseViewMatrix()` for direction vectors. [#33351](https://github.com/mrdoob/three.js/pull/33351)
 
-## NodeBuilder observer rename (r173)
+### NodeBuilder observer rename (r173)
 
-`NodeBuilder.monitor` was renamed to `NodeBuilder.observer`; update direct property access when migrating to r173.
+Update custom node code that accesses `builder.monitor` to use `builder.observer`.
 
-## PeppersGhostEffect removal (r177)
+### Normal packing in TSL (r185)
 
-The `PeppersGhostEffect` addon was removed in r177; applications importing it must replace or vendor the effect before upgrading.
+Replace `directionToColor()` with `packNormalToRGB()` and `colorToDirection()` with `unpackRGBToNormal()`. [#33715](https://github.com/mrdoob/three.js/pull/33715)
 
-## PointsNodeMaterial replaces InstancedPointsNodeMaterial (r173)
+### Pixel-buffer-backed TSL storage (r171)
 
-`PointsNodeMaterial` now replaces `InstancedPointsNodeMaterial`. Code using the older material should migrate its imports and construction to `PointsNodeMaterial`.
+Use `storage(attribute, type, count).setPBO(true)` in place of the deprecated `storageObject()` helper. [r171](https://github.com/mrdoob/three.js/wiki/Migration-Guide#170--171)
 
-## Raw WebGL pixel-store state (migration guide)
+### Projection depth helper rename (2026-10-three-release-notes)
 
-Code that changes pixel-storage values through the raw WebGL 2 context must now call `renderer.state.pixelStorei()` so renderer state remains synchronized.
+Replace TSL calls to `getProjectionDepth()` with `projectionDepth()`.
 
-## Removed and deprecated addons (r185)
+### TSL alpha conversion and premultiplication rename
 
-The `TiledLighting` addon was removed, and `LWOLoader` is deprecated. Applications importing the former need a replacement, while new code should avoid the latter.
+**r177.** Use `premult()` to multiply color channels by alpha and `unpremult()` to recover straight-alpha colors.
 
-## Removed post-processing settings and nodes (migration guide)
+**r178.** Replace `premult(color)` with `premultiplyAlpha(color)`.
 
-`SSAAPassNode.clearColor` and `.clearAlpha` were removed, so clear colors must be configured on the renderer. `AnamorphicNode` was also removed; use `BloomNode` instead.
+### TSL API migrations (r182)
 
-## Renderer compatibility replacements (migration guide)
+Replace `DFGApprox` with `DFGLUT`. Use `Node` instances directly in TSL expressions and remove `nodeObject()` calls that wrap them.
 
-`MeshPostProcessingMaterial` was removed, and `WebGLCubeRenderTarget` can no longer be used with `WebGPURenderer`; use `CubeRenderTarget` there. With `WebGLRenderer`, deprecated `PCFSoftShadowMap` should be replaced by `PCFShadowMap`, which now produces soft shadows too.
+### TSL fog factors (r172)
 
-## Resolution-scale API migrations (migration guide)
+Replace `rangeFog(color, near, far)` with `fog(color, rangeFogFactor(near, far))` and `densityFog(color, density)` with `fog(color, densityFogFactor(density))`. [r172](https://github.com/mrdoob/three.js/wiki/Migration-Guide#171--172)
 
-`PassNode.setResolution()` and `.getResolution()` became `setResolutionScale()` and `getResolutionScale()`, and `WaterMesh.resolution` became `.resolutionScale`. The `resolution` properties of `ReflectorNode`, `AnamorphicNode`, and `GaussianBlurNode` likewise became scalar `resolutionScale` values rather than `Vector2` values.
+### TSL full-turn constant (r181)
 
-## Reversed- and logarithmic-depth identifiers (migration guide)
+Replace imports and uses of `PI2` with `TWO_PI`, as in `import { TWO_PI } from 'three/tsl';`.
 
-`WebGLRenderer` renamed the `reverseDepthBuffer` constructor parameter to `reversedDepthBuffer`. Custom shaders must also replace `USE_REVERSEDEPTHBUF` with `USE_REVERSED_DEPTH_BUFFER` and `USE_LOGDEPTHBUF` with `USE_LOGARITHMIC_DEPTH_BUFFER`.
+### TSL node names (r179)
 
-## RGBELoader renamed to HDRLoader (r180)
+Replace affected TSL `node.label('name')` calls with `node.setName('name')`.
 
-`RGBELoader` was renamed to `HDRLoader`; update addon imports and constructor names when migrating to r180.
+### TSL removed exports and back-side direction rename
 
-## RGBMLoader removal (r180)
+**r175.** The TSL `modInt()` helper is deprecated.
 
-`RGBMLoader` was removed. Applications that still import it must replace or vendor the loader before upgrading.
+**r185.** Remove uses of the TSL `string`, `arrayBuffer`, and `modInt` exports. Replace `directionToFaceDirection` with `negateOnBackSide`.
 
-## RoomEnvironment lighting shift (migration guide)
+### TSL scene and scriptable nodes (r183)
 
-`RoomEnvironment` changed its scene position, so PMREMs generated from it produce different lighting after the upgrade.
+Use TSL scene functions where custom code used `SceneNode` directly. The `scriptable` node and the `ScriptableNodeResources` export were removed.
 
-## Rotation and axis convention changes (migration guide)
+### TSL texture coordinate migrations (r178)
 
-Background and environment-map rotation now follows the same rotation convention as 3D objects. `FBXLoader` also converts +Z-up content to +Y-up automatically, so application-level corrective rotations should be removed.
+Replace `TriplanarTexturesNode` with `triplanarTextures()` and `EquirectUVNode` with `equirectUV()`. Use the `matcapUV` constant in place of `MatcapUVNode`.
 
-## SVG shape creation migration (migration guide)
+### TSL transformed names (r178)
 
-`SVGLoader.createShapes()` is deprecated; convert an SVG shape path with `shapePath.toShapes()` instead.
+The affected `transformed*` TSL identifiers drop the `transformed` prefix. Update imports and references to their unprefixed names.
 
-## Timer moved into core (r179)
+### TSL varying and vertex-stage methods (r173)
 
-`Timer` moved into the core library in r179. Imports that used its former addon location must be updated to the core export.
+Update chained calls from `node.varying()` to `node.toVarying()` and from `node.vertexStage()` to `node.toVertexStage()`.
 
-## TSL API migrations (r182)
+### WebGL vertex texture define removal (r182)
 
-`DFGApprox` was renamed to `DFGLUT`, and `nodeObject()` was removed for Node classes. Imports and node construction code using the former APIs must be updated.
+`WebGLRenderer` no longer defines `SUPPORTS_VERTEX_TEXTURES`. Update custom shaders that conditionally compile vertex texture reads based on that define.
 
-## TSL constants and effect inputs (migration guide)
+### Working color-space conversion names (r177)
 
-TSL renamed `PI2` to `TWO_PI`. `AfterImageNode.damp` is now a `Node<float>`, so `afterImage()` accepts a node constant or uniform instead of requiring a numeric value.
+Replace `ColorManagement.fromWorkingColorSpace()` with `workingToColorSpace()` and `ColorManagement.toWorkingColorSpace()` with `colorSpaceToWorking()`. [r177](https://github.com/mrdoob/three.js/wiki/Migration-Guide#176--177)
 
-## TSL function migrations (r178)
+## Loader and asset migrations
 
-`TriplanarTexturesNode` moves to `triplanarTextures()`, `EquirectUVNode` to `equirectUV()`, and `MatcapUVNode` to the `matcapUV` Fn constant. Affected `transformed*` names also lose that prefix.
+### Asynchronous Draco export (r185)
 
-## TSL geometry positions in vertex transforms (migration guide)
+Replace `DRACOExporter.parse()` with `await exporter.parseAsync(object, options)`. [#33789](https://github.com/mrdoob/three.js/pull/33789)
 
-When assigning `material.positionNode`, `positionLocal` does not include internal transforms such as skinning. Use `positionGeometry` when the node needs vertices from the pre-transformed geometry.
+### Draco and KTX2 loader URLs (r185)
 
-## TSL method renames (r173)
+`DRACOLoader` and `KTX2Loader` use relative file URLs by default for the decoder and transcoder assets. `DRACOLoader` exports URLs for the glTF decoder and deprecates `setDecoderConfig()`.
 
-TSL renamed `varying()` to `toVarying()` and `vertexStage()` to `toVertexStage()`; both old names must be replaced when upgrading.
+### File and image-bitmap load results (r184)
 
-## TSL removals and rename (r185)
+Read the result of `FileLoader.load()` or `ImageBitmapLoader.load()` through the `onLoad` callback. Both `load()` methods now return `undefined`. [#33380](https://github.com/mrdoob/three.js/pull/33380)
 
-TSL removes the `string` and `arrayBuffer` definitions, and renames `directionToFaceDirection` to `negateOnBackSide`. Imports and node code using those names must be updated.
+### HDRLoader rename (r180)
 
-## VTKLoader deprecation (r184)
+Update imports and constructor calls from `RGBELoader` to `HDRLoader`.
 
-`VTKLoader` is deprecated in r184; applications should plan to migrate away from it.
+```js
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 
-## WebGPU async API deprecations (r181)
+const loader = new HDRLoader();
+```
 
-`renderAsync()`, `computeAsync()`, and related asynchronous renderer methods are deprecated, and `waitForGPU()` was removed. Callers must stop relying on `waitForGPU()` and migrate away from the deprecated async entry points.
+### KTX2 feature detection (r181)
 
-## WebGPU output-buffer API rename (r182)
+Replace `KTX2Loader.detectSupportAsync()` with `detectSupport()` after WebGPU initialization. For setup outside the animation loop, use `await renderer.init()` followed by `loader.detectSupport(renderer)`. [r181](https://github.com/mrdoob/three.js/wiki/Migration-Guide#180--181)
 
-In the WebGPU renderer path, `getColorBufferType()` was renamed to `getOutputBufferType()`. `getPreferredCanvasFormat()` now uses `outputType` as its default when choosing the canvas format.
+### LDraw conditional line materials (r170)
 
-## WebGPU pipeline class renames (r183)
+Remove `LDrawLoader.setConditionalLineMaterial()` setup calls before loading LDraw assets. [r170](https://github.com/mrdoob/three.js/wiki/Migration-Guide#169--170)
 
-The WebGPU renderer renamed `Nodes` to `NodeManager`, `RenderPipeline` to `RenderObjectPipeline`, and `PostProcessing` to `RenderPipeline`. Imports and direct construction must use the final names.
+### Legacy texture formats removed (r176)
 
-## WebGPU premultiplied-alpha backgrounds (migration guide)
+`LuminanceFormat` and `LuminanceAlphaFormat` were removed. Update texture creation and any shader reads that depend on the legacy channel layout.
 
-The r185 premultiplied-alpha implementation can expose blending problems in `WebGPURenderer`; use an opaque `Scene.background` or opaque `renderer.setClearColor()` value unless the canvas must blend with the HTML background.
+### LottieLoader deprecation (r176)
+
+The `LottieLoader` addon is deprecated. Use the Lottie library directly for new integrations.
+
+### LUT image flipping (r175)
+
+`LUTImageLoader` takes only the loading manager in its constructor. Set `loader.flip = true` before loading a LUT that needs a vertical flip. [r175](https://github.com/mrdoob/three.js/wiki/Migration-Guide#174--175)
+
+### LWOLoader deprecation (r185)
+
+`LWOLoader` is deprecated.
+
+### Package assets and external dependencies (r185)
+
+The npm package omits `examples/fonts`. Serve any fonts your application uses as separate assets. `DRACOExporter`, `LottieLoader`, and `TTFLoader` use CDN dependencies in place of their bundled libraries.
+
+### PeppersGhostEffect removal (r177)
+
+The `PeppersGhostEffect` addon was removed. Replace imports of the addon when upgrading to r177.
+
+### RGBMLoader removal (r180)
+
+The `RGBMLoader` addon was removed. Assets that relied on it need a separate RGBM decoding path or conversion to a supported format.
+
+### SVG shape conversion (r185)
+
+Replace `SVGLoader.createShapes(path)` with `path.toShapes()` on each `ShapePath` loaded from the SVG. [#33503](https://github.com/mrdoob/three.js/pull/33503)
+
+### Texture source class (r186)
+
+Replace imports and instantiations of `Source` with `TextureSource`. [#34202](https://github.com/mrdoob/three.js/pull/34202)
+
+### USDZ loader migration (r179)
+
+Migrate `.usdz` loads from the deprecated `USDZLoader` to `USDLoader`.
+
+### VTKLoader deprecation (r184)
+
+The `VTKLoader` addon is deprecated.
+
+## Object, geometry, animation, and input migrations
+
+### AnimationClip parsing deprecation (r175)
+
+`AnimationClip.parseAnimation()` is deprecated. Avoid it when adding code to import animation clips.
+
+### Asynchronous mesh simplification (r186)
+
+Use `const simplified = await modifier.modify(geometry, count)` with `SimplifyModifier`. Compare output if exact simplified geometry matters, since the meshoptimizer implementation can produce a different mesh for the same input. [#34021](https://github.com/mrdoob/three.js/pull/34021)
+
+### CapsuleGeometry height and subdivisions (r176)
+
+`CapsuleGeometry` replaces its `length` parameter with `height`. Use the new `heightSegments` parameter to subdivide the straight section between the caps.
+
+### Controls connection target (r175)
+
+`Controls.connect()` now requires the DOM element that receives input.
+
+```js
+controls.connect(renderer.domElement);
+```
+
+### Custom Object3D disposal (r186)
+
+`Object3D` defines `dispose()`. Call `super.dispose()` inside disposal overrides in custom `Object3D` subclasses. [#34141](https://github.com/mrdoob/three.js/pull/34141)
+
+### Degenerate triangle queries (r160)
+
+Check for a `null` result from `Triangle.getBarycoord()` or `Triangle.getInterpolation()` before using the target, since a degenerate triangle returns `null` and zeroes the target vector. [r160](https://github.com/mrdoob/three.js/wiki/Migration-Guide#r159--r160)
+
+### Geometry compression helper inputs (r169)
+
+`GeometryCompressionUtils` functions take a geometry directly. Pass `mesh.geometry` when migrating code that previously passed the mesh. [r169](https://github.com/mrdoob/three.js/wiki/Migration-Guide#168--169)
+
+### In-place triangle conversion (r186)
+
+`BufferGeometryUtils.toTrianglesDrawMode()` modifies the supplied geometry's index in place. Clone the input explicitly when the original index is still needed. [#33878](https://github.com/mrdoob/three.js/pull/33878)
+
+```js
+import { TriangleStripDrawMode } from 'three';
+import { toTrianglesDrawMode } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const triangles = toTrianglesDrawMode(stripGeometry.clone(), TriangleStripDrawMode);
+```
+
+### InteractiveGroup event registration (r162)
+
+Use `listenToPointerEvents()` and `listenToXRControllerEvents()` to register the pointer and XR controller listeners required by an `InteractiveGroup`. [r162](https://github.com/mrdoob/three.js/wiki/Migration-Guide#r161--r162)
+
+### Matrix3 transform deprecations (r185)
+
+`Matrix3.scale()`, `.rotate()`, and `.translate()` are deprecated. To compose a translation, for example, use `matrix.premultiply(new Matrix3().makeTranslation(x, y))`.
+
+### Parametric geometry addon (r175)
+
+`ParametricFunctions` replaces `ParametricGeometries` and exports the surface functions. Build the geometry by passing a function from that module to `new ParametricGeometry(surface, slices, stacks)`. [r175](https://github.com/mrdoob/three.js/wiki/Migration-Guide#174--175)
+
+### Timer import, Clock replacement, and page visibility
+
+**r179.** `Timer` moved into the core package. Import it from `three`.
+
+```js
+import { Timer } from 'three';
+```
+
+**r183.** `Clock` is deprecated. Use `Timer` and call `timer.update()` once per frame before reading `timer.getDelta()`.
+
+**r174.** Call `timer.connect(document)` to use the Page Visibility API and avoid large deltas after an inactive tab becomes visible. [r174](https://github.com/mrdoob/three.js/wiki/Migration-Guide#173--174)
+
+## Post-processing API migrations
+
+### AnaglyphEffect stereo projection (r183)
+
+Rename `effect.screenDistance` to `effect.planeDistance`. `AnaglyphEffect` now uses `frameCorners()` for stereo projection.
+
+### Anamorphic bloom (r185)
+
+Replace the removed `AnamorphicNode` with `BloomNode` using the setup in the migration example. [#33600](https://github.com/mrdoob/three.js/pull/33600)
+
+### Clear color in SSAAPassNode (r185)
+
+`SSAAPassNode` removed its `clearColor` and `clearAlpha` properties. Configure both through `renderer.setClearColor(color, alpha)`. [#33478](https://github.com/mrdoob/three.js/pull/33478)
+
+### Depth-of-field setup (r180)
+
+`DepthOfFieldNode` was replaced with a new implementation and API. Use the updated WebGPU depth-of-field example to migrate the node graph. [Depth-of-field example](https://threejs.org/examples/webgpu_postprocessing_dof)
+
+### Pass and effect resolution scales (r180–r181)
+
+In r180, replace the vector `resolution` on `ReflectorNode`, `AnamorphicNode`, and `GaussianBlurNode` with a scalar `resolutionScale`, such as `0.5`. In r181, use `WaterMesh.resolutionScale` and replace `PassNode`'s `setResolution()` and `getResolution()` with `setResolutionScale()` and `getResolutionScale()`. [r180](https://github.com/mrdoob/three.js/wiki/Migration-Guide#179--180) · [r181](https://github.com/mrdoob/three.js/wiki/Migration-Guide#180--181)
+
+### RenderPipeline and earlier PostProcessing chains
+
+**r173.** A single renderer can now use multiple `PostProcessing` instances so each effect chain can have its own `outputNode`.
+
+**r183.** Use `RenderPipeline` from `three/webgpu` for a TSL post-processing chain that previously used `PostProcessing`.
+
+```js
+import { RenderPipeline } from 'three/webgpu';
+
+const pipeline = new RenderPipeline(renderer);
+```
+
+**r184.** `RenderPipeline` follows changes to `renderer.outputColorSpace` and `renderer.toneMapping` after the pipeline has been created.
+
+### SMAA and halftone pass constructors (r175)
+
+Remove explicit width and height arguments from `SMAAPass` and `HalftonePass`. Construct them as `new SMAAPass()` and `new HalftonePass(params)`. [r175](https://github.com/mrdoob/three.js/wiki/Migration-Guide#174--175)
+
+### SSAOPass ordering (r156)
+
+Put a `RenderPass` before `SSAOPass` in the composer. [r156](https://github.com/mrdoob/three.js/wiki/Migration-Guide#155--156)
+
+### TRAAPassNode migration (r179)
+
+Replace `TRAAPassNode` with `TRAANode` and follow the updated temporal antialiasing example for its node setup. [TRAA example](https://threejs.org/examples/webgpu_postprocessing_traa)

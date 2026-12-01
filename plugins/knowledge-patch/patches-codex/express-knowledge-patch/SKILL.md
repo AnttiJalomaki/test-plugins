@@ -10,228 +10,199 @@ metadata:
 
 # Express Knowledge Patch
 
-Use this skill when upgrading an Express application, reviewing route syntax,
-debugging request or response behavior, or adopting current file-response and
-handler features.
+Load this skill when migrating Express applications or working with route
+parameters, request parsing, responses, file serving, rendering, startup errors,
+or release behavior. Guidance labeled unreleased retains that status.
 
-Prefer the application's manifest, code, and tests when they disagree with
-general guidance. Check the installed Express version before applying behavior
-that changed in a patch release.
-
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Migration, routing, and handlers](references/migration-routing-and-handlers.md) | Runtime floor, codemods, route-path grammar, rejected promises, native promises, and `app.router` |
-| [Requests, middleware, and rendering](references/requests-middleware-and-rendering.md) | Parser defaults, request properties, dot-directories, Brotli requests, and asynchronous views |
-| [Responses and files](references/responses-and-files.md) | MIME mappings, stricter response APIs, binary bodies, file ETags, links, and redirects |
-| [Operations and release behavior](references/operations-and-release-behavior.md) | Listen failures, debug namespaces, npm lifecycle policy, and the query-parser reversion |
+| [Migration, routing, and handlers](references/migration-routing-and-handlers.md) | Codemods, route paths, parameter registration and objects, handler promises |
+| [Operations and release behavior](references/operations-and-release-behavior.md) | npm tags, support phases, listen errors, debug namespaces, error logs, package history |
+| [Requests, middleware, and rendering](references/requests-middleware-and-rendering.md) | Body parsers, nesting and size limits, query parser rollbacks and arrays, rendering |
+| [Responses and files](references/responses-and-files.md) | Binary responses, links, validators, headers, redirects, file options, dotfiles, MIME types |
 
-## Migration Priorities
+## Breaking changes and deprecations
 
-Start with the changes most likely to prevent an application from starting or
-matching requests:
+### Route registration and parameter callbacks
 
-1. Run on Node.js 18 or newer.
-2. Install the desired Express major explicitly during migration.
-3. Run the official upgrade codemod, then review its changes.
-4. Rewrite route strings that use unnamed wildcards, question-mark optionals,
-   or regexp characters.
-5. Recheck parser assumptions, writable request properties, and static
-   dot-directory access.
-6. Exercise asynchronous failure paths and server-startup failures.
+Express 4.22.0 throws when an HTTP method call registers a route without a path.
+Pass the path as the first argument.
 
-Install and run all available migrations:
+Express 5 removes the function-only `router.param(fn)` registration overload.
+Register callbacks by name; use `app.param('id', onId)` for a route parameter `:id`.
+Passing an array of names to `router.param()` throws
+`TypeError: argument name must be a string`. Register router names separately,
+or use an array with `app.param()` for application-level registration.
+
+```js
+router.param('id', loadParam)
+router.param('page', loadParam)
+```
+
+### String path syntax and parameter objects
+
+Escape literal `()[]?+!` in string paths. Double-quote parameter names outside
+JavaScript identifier syntax.
+
+```js
+app.get('/reports/summary\\(draft\\)', (req, res) => res.send('Draft'))
+app.get('/reports/:"report-id"', (req, res) => res.send(req.params['report-id']))
+```
+
+In Express 5, string routes produce a null-prototype `req.params` object;
+RegExp routes retain a standard object. Keys for unmatched optional parameters,
+including optional wildcards, are omitted.
+
+### File-serving options and hidden directories
+
+Express 5 removes `hidden` and `from` from `res.sendFile()` and `express.static()`.
+Replace `hidden: true` with `dotfiles: 'allow'`. Supply the directory through
+`res.sendFile()`'s `root` option or `express.static()`'s first argument.
+
+```js
+app.get('/build', (req, res) => {
+  res.sendFile('index.html', { root: '/srv/build', dotfiles: 'allow' })
+})
+app.use('/files', express.static('/srv/files', { dotfiles: 'allow' }))
+```
+
+The default `dotfiles: 'ignore'` also applies below dot-prefixed directories.
+Without `root`, an absolute `res.sendFile()` path is checked in full.
+With a configured root, both file-serving APIs check only the path below it.
+
+### Redirects, Location, and Vary
+
+- Express 5 removes special handling of `res.location('back')`. Preserve the
+  previous behavior with `res.location(req.get('Referrer') || '/')`.
+- Express 5.2.0 warns about `undefined` arguments to `res.redirect()`.
+  Provide a destination; use `res.redirect('/login')` for the default status.
+- `res.vary()` throws when the field is omitted. Pass a header name explicitly,
+  for example `res.vary('Accept-Encoding')`.
+
+### Separate body parsers
+
+The `body-parser` dependency removes the combined `bodyParser()` middleware.
+Register both parsers separately if the application accepts both formats.
+
+```js
+app.use(express.json())
+app.use(express.urlencoded({ extended: false }))
+```
+
+### Handler promises and rendering callbacks
+
+The router deprecates non-native promises returned by route handlers and
+middleware. Use an `async` function or return a native `Promise`.
+Express 5 defers rendering callbacks even when the view engine completes
+synchronously. Code needing the rendered output must wait for the callback.
+
+### Startup errors
+
+Express 5 passes startup errors such as `EADDRINUSE` to the supplied
+`app.listen()` callback. Check the error before reporting that the server listens.
+
+```js
+app.listen(8080, (error) => {
+  if (error) {
+    console.error(error)
+    process.exitCode = 1
+    return
+  }
+  console.log('Listening on port 8080')
+})
+```
+
+## Migration commands
+
+Pass a transform name to `@expressjs/codemod` for a targeted migration.
+Available transforms include `v4-deprecated-signatures`, `pluralized-methods`,
+`req-param`, and `magic-redirect`.
 
 ```sh
-npm install "express@5"
-npx @expressjs/codemod upgrade
+npx @expressjs/codemod v4-deprecated-signatures
 ```
 
-Run one named transform when a focused migration is preferable:
+Run the registry recipe through the Codemod CLI to apply Express 5 transforms
+together. Individual registry transforms include `@expressjs/sendfile-options`
+and `@expressjs/static-dotfiles`.
 
 ```sh
-npx @expressjs/codemod name-of-the-codemod
+npx codemod@latest @expressjs/v5-migration-recipe
 ```
 
-Codemods handle mechanical changes. Keep integration tests around routes,
-middleware ordering, parsing, static assets, errors, and startup because those
-areas also contain behavior changes.
+## Request parsing quick reference
 
-## Route-Path Grammar
+### Form nesting
 
-Name every wildcard. Use `/*splat` when the root path must not match, and use
-`/{*splat}` when it must:
+The URL-encoded body parser defaults to a maximum nesting depth of 32.
+Set `depth` to change the limit for nested forms parsed with `extended: true`.
+Express 4.20.0 changed this default from unlimited to 32.
 
 ```js
-app.get('/{*splat}', handler)
+app.use(express.urlencoded({ extended: true, depth: 16 }))
 ```
 
-Replace `?` optionals with braces:
+### Query parser fixes and limits
+
+- Express 4.22.1 fully reverted the extended query parser breaking change in
+  4.22.0. Use 4.22.1 or later to retain the previous behavior within Express 4.x.
+  The associated CVE-2024-51999 was rejected.
+- For apps using `app.set('query parser', 'extended')`, upgrade from Express
+  5.2.0 to 5.2.1 to restore the prior parsing behavior.
+- Express 4.22.2 restores arrays in `req.query` for more than 20 repeated values
+  of a key. Indexed keys such as `a[0]` support up to 1000 array items, up from 20.
+- Express 5.3.0 upgrades to `qs` `^6.16.0`, enforcing `arrayLimit` on
+  comma-separated values when comma parsing is enabled.
+
+## Responses and files quick reference
+
+### Binary bodies, per-file ETags, and links
+
+In Express 5.1.0, send `Uint8Array` bytes directly, disable ETag generation for
+an individual file with `etag: false`, and pass an array of URLs for one link
+relation to emit a separate `Link` header entry for each URL under that relation.
 
 ```js
-app.get('/:file{.:ext}', handler)
+res.send(new Uint8Array([0x01, 0x02, 0x03]))
+res.sendFile('report.pdf', { root: '/srv/reports', etag: false })
+res.links({ alternate: ['/feed.json', '/feed.xml'] })
 ```
 
-String paths no longer accept regexp characters. Use an array for explicit
-alternatives:
+### MIME lookup
 
-```js
-app.get(['/discussion/:slug', '/page/:slug'], handler)
-```
+Replace removed `express.static.mime.lookup()` with `require('mime-types').lookup()`.
+New mappings include `text/javascript` for `.js`, `application/json` for `.json`,
+`text/css` for `.css`, `application/xml` for `.xml`, `font/woff` for `.woff`,
+and `image/svg+xml` for `.svg`. HTML static responses include `charset=utf-8`.
 
-The characters `()[]?+!` are reserved in string paths and must be escaped when
-they are literal. Parameter names must be valid JavaScript identifiers or
-quoted names.
+### Validators with Transfer-Encoding
 
-## Asynchronous Error Handling
+In Express 5.3.0, `res.send()` can generate an `ETag` when `Transfer-Encoding`
+is set and ETag generation is enabled.
 
-Returned rejected promises reach error middleware as if the handler had called
-`next(err)`. An `async` handler can therefore throw or let an awaited promise
-reject:
+### Unreleased response behavior
 
-```js
-app.get('/user/:id', async (req, res) => {
-  const user = await loadUser(req.params.id)
-  res.json(user)
-})
+- `res.send()` generates `Content-Length` only when there is no `Transfer-Encoding`.
+- `req.fresh` evaluates validators for HTTP `QUERY`; a matching validator can
+  make `res.send()` return 304 for a conditional QUERY.
+- With `content-type` 2.x, `res.send()` preserves existing Content-Type parameters
+  when adding a charset. A parse failure during charset handling no longer throws.
+- HTML negotiated by `res.redirect()` includes a doctype, title, and body tags.
+  Update tests that match the generated HTML exactly.
+- With `content-disposition` 2.x, valid HTTP-token filenames appear without
+  quotes in Content-Disposition emitted by `res.download()`, `res.attachment()`,
+  and `res.sendFile()`.
 
-app.use((err, req, res, next) => {
-  res.status(500).send(err.message)
-})
-```
+## Diagnostics quick reference
 
-Return native promises from router handlers. Non-native promise-like return
-values are deprecated. Prefer `async` handlers or an actual `Promise`.
-
-## Parser and Request Defaults
-
-Audit code that depended on older parser behavior:
-
-- `express.urlencoded()` defaults `extended` to `false`.
-- The default query parser is `"simple"`.
-- `req.query` is a getter rather than a writable property.
-- Without body-parsing middleware, `req.body` is `undefined`.
-- `req.host` retains the port number.
-
-Do not infer complex query parsing from the presence of nested-looking query
-keys. Configure the intended parser behavior explicitly when the application
-depends on it.
-
-## Static Dot-Directories
-
-`express.static()` defaults `dotfiles` to `"ignore"`. A URL under a directory
-such as `/.well-known` therefore returns 404 unless it is intentionally
-allowed.
-
-Mount only the required dot-directory before the general static middleware:
-
-```js
-app.use(
-  '/.well-known',
-  express.static('public/.well-known', { dotfiles: 'allow' })
-)
-app.use(express.static('public'))
-```
-
-Avoid allowing all dotfiles merely to expose one public protocol directory.
-
-## Startup Errors
-
-`app.listen()` reports server error events to its callback. Treat a callback
-argument as failure and use the server only after that check:
-
-```js
-const server = app.listen(8080, '0.0.0.0', (error) => {
-  if (error) throw error
-  console.log(server.address())
-})
-```
-
-Test port conflicts or other bind failures so deployment code does not mistake
-a failed listener for a successful startup.
-
-## Response Tightening
-
-Review response calls for stricter behavior:
-
-- `res.clearCookie()` ignores supplied `maxAge` and `expires` options.
-- `res.status()` accepts only integer status codes from 100 through 999.
-- `res.vary()` throws when its field argument is missing.
-- `res.redirect()` warns when its status or URL argument is `undefined`.
-
-Validate dynamic redirect targets before calling `res.redirect()`:
-
-```js
-const target = getRedirectTarget(req)
-if (target === undefined) return res.sendStatus(400)
-res.redirect(303, target)
-```
-
-## File and Binary Responses
-
-`res.send()` accepts a `Uint8Array` as a binary response body:
-
-```js
-res.send(new Uint8Array([0x4f, 0x4b]))
-```
-
-Control ETag generation for an individual file with the `etag` option:
-
-```js
-res.sendFile('/srv/public/archive.zip', { etag: false })
-```
-
-Use array values with `res.links()` to send multiple targets for one relation:
-
-```js
-res.links({
-  alternate: ['/docs.en', '/docs.fi']
-})
-```
-
-For MIME lookup, import `mime-types`; `express.static.mime` no longer exists.
-Static files and `res.sendFile()` use the `mime-types` mappings.
-
-## Operational Checks
-
-To retain detailed router traces, enable both the Express and router debug
-namespace families:
+Router logs leave `express:*` in Express 5. In 5.1 and later, enable `router`
+for the base logger and `router:*` for layer and route loggers.
 
 ```sh
 DEBUG=express:*,router,router:* node index.js
 ```
 
-Do not rely on the brief extended-query-parser behavior from the initial 5.2.0
-release. Upgrade a deployment pinned there and verify query behavior against
-the installed patch version.
-
-`res.render()` always behaves asynchronously, even if the view engine exposes
-a synchronous implementation. Keep post-render logic in the asynchronous
-completion path.
-
-Request bodies may use Brotli encoding when sent by clients that support it.
-Include encoded-request coverage when middleware or infrastructure handles
-content encoding.
-
-## Verification Checklist
-
-- Confirm the Node.js runtime meets the minimum.
-- Search route strings for wildcards, optionals, regexp syntax, and reserved
-  characters.
-- Exercise root and non-root wildcard matching separately.
-- Verify rejected async work reaches the final error middleware.
-- Confirm handlers return native promises.
-- Test simple and application-configured query parsing.
-- Check behavior when no body parser has populated `req.body`.
-- Verify host-dependent logic with an explicit port.
-- Request intended `/.well-known` assets and unrelated dotfiles.
-- Simulate a listener bind error.
-- Validate status, cookie-clearing, `Vary`, and redirect calls.
-- Check MIME-sensitive static and file responses.
-- Verify binary responses, per-file ETags, and repeated link relations.
-- Run render completion logic through its asynchronous path.
-- Enable the router namespaces when comparing routing traces.
-
-Use the linked references for the complete compatibility details and precise
-batch attribution.
+Unreleased: the default error handler logs the full error object, preserving
+details such as `Error.cause` and custom error properties.

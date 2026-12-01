@@ -8,196 +8,210 @@ metadata:
 ---
 
 
-# Podman knowledge patch
+# Podman compatibility guidance
 
-Use this patch before changing Podman commands, configuration, Quadlets, machine workflows,
-Kubernetes replay, networking, storage, builds, or REST clients. Treat defaults, platform support,
-and machine-readable output as version-sensitive. Read the topic reference that matches the task
-instead of assuming Docker behavior or older Podman behavior.
+Load this skill when upgrading Podman, adapting scripts or API clients,
+configuring machines, authoring Quadlets, or replaying Kubernetes workloads.
+Use the topic references for complete commands, conditions, and version attribution.
 
 ## Reference index
 
-| Reference | Read for |
+| Reference | Topics |
 | --- | --- |
-| [APIs, bindings, and observability](references/apis-bindings-and-observability.md) | Libpod and Compat endpoints, Go bindings, remote connections, inspect/list output, events, and TLS |
-| [Containers and runtime](references/containers-and-runtime.md) | Create/run/update/exec, health checks, pods, signals, filters, checkpoint/restore, and runtime defaults |
-| [Images, builds, and artifacts](references/images-builds-and-artifacts.md) | Builds, image operations, signing, OCI artifacts, SBOMs, and artifact APIs |
-| [Kubernetes, network, and storage](references/kubernetes-network-and-storage.md) | `kube play/generate/down`, CDI, networks, volumes, secrets, host files, and storage checks |
-| [Machines and platforms](references/machines-and-platforms.md) | Machine providers, VM provisioning, host mounts, Windows/macOS support, TLS trust, and machine OS management |
-| [Migration and configuration](references/migration-and-configuration.md) | Upgrade prerequisites, removed stacks, unified config lookup and precedence, database migration, packaging, and security fixes |
-| [Quadlet](references/quadlet.md) | Unit types, installation, discovery, drop-ins, dependencies, resource keys, and generated-service behavior |
+| [Migration and configuration](references/migration-and-configuration.md) | Removed support, build requirements, BoltDB migration, configuration discovery, registry policy, security fixes |
+| [Machines and platforms](references/machines-and-platforms.md) | Providers, host mounts, provisioning, CA trust, macOS, Windows, WSL, guest OS updates |
+| [Quadlet](references/quadlet.md) | Installation, companion files, drop-ins, dependencies, container and pod keys, builds, volumes |
+| [Containers and runtime](references/containers-and-runtime.md) | Lifecycle, health checks, exec, checkpoints, namespaces, devices, secrets |
+| [Images, builds, and artifacts](references/images-builds-and-artifacts.md) | Build contexts, cache, pulls, pushes, signing, transfers, artifact lifecycle and mounts |
+| [Kubernetes, network, and storage](references/kubernetes-network-and-storage.md) | YAML replay, networking, DNS, published ports, volumes, storage integrity |
+| [APIs, bindings, and observability](references/apis-bindings-and-observability.md) | Go imports, REST routes, request and response changes, inspection, filters, events, diagnostics |
 
-## Breaking changes and migration hazards
+## Breaking changes and upgrade actions
 
-### Migrate BoltDB without competing processes
+- Podman 6 drops Intel Macs, Windows 10, cgroups v1, iptables, CNI, and
+  slirp4netns. Use cgroups v2, nftables, Netavark, and Pasta on supported hosts.
+  Remove the slirp4netns-specific global `--network-cmd-path` option.
+  The Podman 6.0.2 remote client can connect to a Podman service from a Linux
+  client host using cgroups v1.
+- Podman 6 requires SQLite and attempts to migrate an in-use BoltDB database
+  at startup. Automatic migration after reboot is available in Podman 5.8.
+  If automatic migration is unavailable, run `podman system migrate --migrate-db`
+  before upgrading to 6.0.
+- If Podman refuses to run because the database needs migration, prefer
+  rebooting to reduce races. For manual migration, stop all other Podman
+  commands and manually stop the systemd-activated API service
+  (`podman system service`) and any Quadlets. Migration retains legacy BoltDB
+  even if it fails.
+- For a partial 5.8.0 reboot migration, only if there are no persistent
+  containers, pods, or volumes, rename `db.sql` in Podman's storage directory
+  to `db.sql.bak` and reboot with 5.8.1 to retry migration.
+- Recreate existing Linux VMs after upgrading to Podman 6 to restore host
+  mounts: Linux machines now mount host volumes through systemd.
+- Podman 6 lists machines across installed providers by default. Remove
+  `--all-providers` from scripts. The configured provider applies to new VMs;
+  `podman machine init --provider=applehv NAME` overrides it. The macOS default
+  is now `libkrun`.
+- Change Go imports from `github.com/containers/podman/v5` to
+  `go.podman.io/podman/v6`. Remove `nameOrID` from `artifacts.Remove()` calls.
+- Podman 5.8.8 and 6.1.3 remove starting checkpoint images with `podman run`;
+  the old behavior could bypass requested sandboxing (CVE-2026-94603).
 
-Prefer a reboot so migration runs without other Podman processes. If manual migration is required,
-use Podman 5.8.1 or later when persistent Quadlets exist, then stop every Podman process—including
-socket-activated services and Quadlets—before running:
+## Deprecations and security-sensitive changes
 
-```console
-podman system migrate --migrate-db
-```
+- Remove `--cpu-rt-period` and `--cpu-rt-runtime` from scripts using `create`,
+  `run`, `update`, or `container clone`. These flags have had no effect since
+  cgroups v1 support was removed, are hidden, and are scheduled for removal
+  in Podman 7.
+- Use `securityContext.seccompProfile` in Kubernetes YAML. Annotation-based
+  seccomp configuration is deprecated and scheduled for removal in Podman 7.0.
+- `podman create` and `podman run` default to `--image-volume=anonymous` for
+  image-declared volumes; explicit `--image-volume=bind` emits a deprecation warning.
+- `podman machine init --volume-driver` is deprecated. Quadlet comment lines
+  start with `#` or `;`; replace a leading `:` used as a comment marker.
+- Remote image, artifact, and manifest pushes fail with `--sign-by` or
+  `--sign-by-sigstore-private-key`, preventing an unsigned push when signing
+  was requested.
+- Upgrade to 5.8.10 or 6.2.0 on the corresponding release line for fixes to
+  automatic systemd restarts, image digest and signature verification, and
+  enforcement of the default seccomp socket rule.
 
-The legacy database is retained on failure. The 5.8.0 path can leave a partial SQLite database and
-has no automatic recovery. Only move `db.sql` aside and retry on a fixed release when no persistent
-containers, pods, or volumes need to survive.
+## Changed defaults and script output
 
-### Remove unsupported platform and network assumptions
+- `podman volume prune` removes only unused anonymous volumes by default.
+  Use `--all` for unused named volumes and `--dry-run` to list candidates.
+  `podman volume list` requires all supplied filters to match; multiple
+  `label!=` filters combine with logical AND wherever supported.
+- `podman commit` pauses by default; use `--pause=false` if it must keep running.
+  `podman container checkpoint --leave-running` resumes only after root
+  filesystem and named volume diffs finish.
+- `podman container restore --publish` requires `--import` or a checkpoint
+  image; it is rejected for a local checkpoint without either input.
+- In `podman ps`, `podman pod ps`, and `podman volume ls`,
+  `--format '{{json .Labels}}'` represents labels as comma-separated `key=value`
+  pairs. Unset `MemorySwappiness` in container inspect output is nullable.
+- `podman export` emits `Export`; consumers watching for its `Mount` event
+  can switch to `Export`. For events stored by `journald`, use the journal
+  entry timestamp because the logged event payload now omits it.
 
-For Podman 6 engine deployments, require Linux kernel 5.2 or newer and migrate away from Intel
-macOS hosts, Windows 10, cgroups v1, iptables networking, CNI, and `slirp4netns`. Use cgroups v2,
-nftables, Netavark, and Pasta as applicable. The removed slirp-only global
-`--network-cmd-path` option has no replacement requirement under Pasta.
+## Configuration design and precedence
 
-A Podman 6 engine does not regain cgroups v1 support merely because remote-client operation on a
-cgroups v1 Linux host was restored in 6.0.2; that fix is client-side only.
+The Podman 6.0 configuration design selects the first existing main file for
+each of `containers.conf`, `storage.conf`, and `registries.conf` on Linux and
+macOS: user, system, then vendor. This also applies to root. Even an empty
+user main file suppresses system and vendor main files; drop-ins still load.
 
-### Apply unified configuration precedence exactly
+The design searches drop-in directories in vendor, system, then user order,
+with rootful or rootless variants at vendor and system locations. Later
+directories win for identical filenames, then surviving files load in one
+lexicographic order. A vendor `99-defaults.conf` can override a user `33-local.conf`.
 
-For each supported main configuration file, load only the highest-priority existing file: user,
-then administrator, then vendor. An empty user file still suppresses lower-tier main files.
+The design uses `CONTAINERS_CONF`, `CONTAINERS_STORAGE_CONF`, and
+`CONTAINERS_REGISTRIES_CONF` to replace normal discovery with a single file.
+The corresponding `_OVERRIDE` variable loads a final file after normal discovery.
+Arrays replace earlier values by default; the design extends string-array
+append syntax to storage and registry configuration.
 
-Then process drop-ins from all applicable tiers:
+The design drops `/etc/containers/containers.rootless.conf`; move settings to
+a `.conf` drop-in under `/etc/containers/containers.rootless.conf.d/`.
+It deprecates `rootless_storage_path` in favor of `graphroot` in a
+`storage.rootless.conf.d/` drop-in and requires V2 main registry syntax.
+It removes live configuration reload: restart `podman system service` to
+apply changes while containers are running. See the reference for exact
+paths, platform substitutions, library APIs, and policy lookup.
 
-1. Let later locations mask earlier same-named files.
-2. Sort the surviving files globally by filename.
-3. Let lexicographically later filenames win, regardless of tier.
+## Quadlet authoring and management
 
-Use `CONTAINERS_<NAME>_CONF` to select one file and disable normal loading. Use
-`CONTAINERS_<NAME>_CONF_OVERRIDE` to load one final override after the normal stack. Restart the
-Podman service after configuration changes; in-process configuration reload is gone.
+- Use `podman quadlet install ./app.container` to install for the current user;
+  `list`, `print`, and `rm` list units, show source, and remove units.
+  Use `--replace` to replace an installed unit and `--application` when
+  companion files are not Quadlet units.
+- Installation groups units and companion files in subdirectories, replacing
+  `.app` tracking files. Replacing a longer unit with a shorter one clears
+  trailing content; the fix also exists on the 5.8 series in 5.8.6.
+- Use `ServiceName=web` to generate `web.service` regardless of the Quadlet
+  filename. In `[Unit]`, references such as `Wants=my.container` translate to
+  generated services. `UpheldBy=` in `[Install]` establishes the inverse of
+  systemd's `Upholds=` relationship when enabled.
+- Rootless services wait for `podman-user-wait-network-online.service`.
+  `DefaultDependencies=false` disables the implicit network-online dependency.
+  `SetMountsDependency=` controls `RequiresMountsFor=`, `WantsMountsFor=`, or neither.
+- A `.build` unit builds an image for a `.container`; build services leave
+  active state on completion unless `[Service]` has `RemainAfterExit=yes`.
+  A `.artifact` unit manages an OCI artifact through systemd.
+- In `[Container]`, `Memory=512m` caps memory, `ReloadSignal=SIGHUP` sends a
+  reload signal, and `ReloadCmd=/usr/local/bin/reload` runs a reload command.
+  `Umask=0027` sets the container umask; `Entrypoint=""` clears the image entrypoint.
+- Given `app@.container`, a drop-in under `app@blue.container.d/` generates
+  the `blue` instance without an instance file or symlink.
 
-### Update configuration and Go consumers
+## Container health, exec, and updates
 
-- Stop using `/etc/containers/containers.rootless.conf`; use rootful/rootless drop-ins.
-- Replace storage `rootless_storage_path` with `graphroot` in a rootless drop-in.
-- Replace registries.conf V1 and `REGISTRIES_CONFIG_PATH` with V2 and
-  `CONTAINERS_REGISTRIES_CONF`.
-- Cache `DefaultStoreOptions()` in storage-library code; configuration reload/update/save APIs
-  were removed.
-- Move Go imports from `github.com/containers/podman/v5` to `go.podman.io/podman/v6`.
-- Remove the redundant `nameOrID` argument from binding calls to `artifacts.Remove()`.
+Use `podman update --health-cmd='test -f /tmp/ready' app` to add or replace a
+health check and `podman update --no-healthcheck app` to disable it.
+`--health-log-destination`, `--health-max-log-count`, and `--health-max-log-size`
+on `run` and `create` control health check logging.
 
-### Recheck changed defaults and output contracts
+Podman honors image `StartInterval`; `--health-start-interval` aliases
+`--health-startup-interval` on `create`, `run`, and `update`. With a startup
+interval and no separate startup command, the regular health check runs during startup.
+Paused containers do not run health checks. A timed-out check receives
+`SIGTERM`, then `SIGKILL` after a delay if still running.
 
-- Network isolation is enabled by default.
-- `podman volume prune` removes only unused anonymous volumes; use `--all` for the former scope and
-  `--dry-run` to preview.
-- Do not combine `volume prune --all` with label filters before the release that fixes filter loss.
-- `podman commit` pauses its container by default.
-- Repeated volume-list filters and supported repeated `label!=` filters combine with AND.
-- An unset inspected `MemorySwappiness` is `nil`, not `-1`.
-- `{{json .Labels}}` in container, pod, and volume list templates produces comma-separated
-  `key=value` text, not a JSON object.
-- Pod start/stop prints the caller-supplied identifier rather than necessarily printing a full ID.
-- SIGTERM no longer implies a successful Podman process exit.
-- A one-element inspected command can leave `Args` empty because the command appears only in
-  `Path`.
+Use `podman update --env APP_MODE=production --unsetenv OLD_MODE app` to change
+configured environment variables and `podman update --ulimit nofile=1024:4096 app`
+to change configured open-file limits. Attached `podman exec` sessions forward
+signals to the processes they start; Ctrl+C can terminate those processes.
 
-## Security-sensitive maintenance guidance
+## Kubernetes replay
 
-- Use 5.6.1 or later when replaying untrusted Kubernetes YAML; crafted `ConfigMap` or `Secret`
-  symlinks could otherwise overwrite host content. The same maintenance release restores startup
-  with runc 1.3.
-- Use 5.6.2 or later for non-root Containerfile builds that use cache mounts.
-- Use a release containing the runc arbitrary-write/procfs fix before exposing workloads to the
-  affected container-escape and denial-of-service path.
-- Use 5.8.2 or later for machine images on Windows Hyper-V, `unless-stopped` reboot behavior, and
-  corrected Quadlet entrypoint and health-command parsing.
-- Use 5.8.3 or later for untrusted Git or tar build contexts, and 5.8.4 or later when malformed image
-  environment entries may be present.
-- Use 5.8.6 or later for `podman quadlet install --replace`; older behavior can leave trailing
-  destination content.
-- Use 6.0.1 or later when testing experimental Pasta/Pesto rootless bridge forwarding so restarts
-  and reloads do not leave stale forwarding rules.
+Use `podman kube play db.yaml app.yaml` or `podman kube down app.yaml db.yaml`
+for multiple files. `--no-pod-prefix` preserves manifest container names;
+choose distinct pod and container names to avoid creation failures.
 
-## High-value current patterns
+`--validate` controls handling of unrecognized manifest fields. Use
+`podman kube play --multiple-pods deployment.yaml` for Deployment replicas and
+`podman kube play --label app=demo deployment.yaml` to label created containers,
+pods, volumes, and secrets. Replay rejects conflicting `hostPort` bindings.
 
-### Manage Quadlets locally
+`podman kube generate` can export health checks as `livenessProbe` and preserves
+user namespace settings and volume subpaths. Memory-backed `emptyDir` volumes
+are shared by the pod's containers and honor `sizeLimit`.
 
-Use `podman quadlet install`, `list`, `print`, and `rm` for current-user units. A bundled install
-file may contain several units; separate sections with `---` and start each with
-`# FileName=<name>`.
+## Networking and storage
 
-```ini
-# FileName=app.container
-[Container]
-Image=docker.io/library/alpine:latest
----
-# FileName=data.volume
-[Volume]
-```
+Network isolation is enabled by default, including in the Docker-compatible API.
+With `--net=host`, `host.containers.internal` resolves to `127.0.0.1`.
+Use `default_host_ips` in `containers.conf` for published ports without a host IP.
+Multiple attachments are configured in command-line order; repeat `ip=` for
+multiple static addresses on one network.
 
-Installed units and auxiliary files use subdirectories rather than a tracked `.app` file. For
-scripts, `podman quadlet list --format ...` suppresses headings, supports status filtering, and can
-report a container unit's pod. Quadlet management began as local-only; check transport coverage
-before using it through a remote client or API.
+Experimental: `rootless_port_forwarder = "pasta"` in `containers.conf` preserves
+client source IPs on rootless bridge published ports through Pesto.
+The default is `rootlessport`; Podman 6.0.1 fixes forwarding failures after
+container restarts and network reloads with this setting.
 
-### Update and run containers with explicit controls
+Use `subpath=` with `--mount type=volume` to expose a directory within a volume.
+Add `nocreate` to fail when the source volume is absent. Rename an unused local
+volume with `podman volume rename old-data new-data`; container references and
+external volume drivers prevent renaming. `podman system check` detects storage
+corruption and supports repair when possible; `--quick` skips layer digest verification.
 
-```console
-podman update --ulimit nofile=4096:8192 web
-podman update --no-healthcheck web
-podman exec --no-session web true
-podman wait --return-on-first ctr1 ctr2
-podman run --userns=keep-id:size=65536 IMAGE
-podman run --mount type=volume,src=myvol,dst=/mnt,nocreate IMAGE
-```
+## Images, builds, and API clients
 
-Update environment with `podman update --env` and `--unsetenv`; target the newest container with
-`--latest`. Bound health logs with the destination, maximum-count, and maximum-size options. A
-timed-out health check receives SIGTERM and then SIGKILL after a delay. Use `--gpus` for supported
-AMD GPU devices as well as other supported devices, and use `--log-opt label=...` only with the
-journald log driver.
+Use `podman push --platform linux/arm64 localhost/app:1 docker://registry.example.com/app:1`
+to publish one manifest from a multi-platform image. The Docker-compatible Image
+Push endpoint accepts the same selection through `platform`.
 
-### Use volume, network, and Kubernetes controls deliberately
+An explicitly empty `podman build --ignorefile` disables ignore rules even when
+the context contains `.containerignore` or `.dockerignore`. With a Containerfile
+from process substitution and no context, the build uses an empty temporary
+context; pass a context if `COPY` needs local files. Remote environment-backed
+build secrets read the value from the client environment.
 
-```console
-podman volume prune --dry-run
-podman run --net mynet:ip=10.0.0.2,ip=10.0.0.3 IMAGE
-podman network create --route 10.20.30.0/24,blackhole isolated
-podman kube play app.yaml worker.yaml
-```
-
-Use `subpath=` to expose one volume subdirectory and `nocreate` to require an existing named
-volume. Use `podman volume create --uid ... --gid ...` to set initial ownership. Repeat `ip=` to
-assign several addresses on one network; attachment order follows the command line. Use
-`--no-pod-prefix` carefully because a pod and container with the same resulting name conflict.
-
-### Consume stable OCI artifacts
-
-Manage artifacts with `podman artifact add`, `inspect`, `ls`, `pull`, `push`, and `rm`. Mount them
-with `type=artifact`; `name=` selects the exposed filename. A single-blob artifact mounts as a file
-when the destination does not already exist in the image.
-
-```console
-podman run --mount type=artifact,src=example.com/acme/data:latest,dst=/data,name=payload IMAGE
-```
-
-Use `.artifact` Quadlet units for systemd-managed artifacts. Distinguish service-local artifact
-loading from tar-body remote uploads when selecting an API endpoint.
-
-### Address machines by provider
-
-Treat the configured machine provider as the default for newly created VMs only. Every machine
-command can address VMs from every provider. Select the provider at creation and suppress
-default-connection prompts explicitly in automation:
-
-```console
-podman machine init --provider libkrun --update-connection=false dev
-```
-
-Recreate existing Linux machine VMs after adopting systemd-based host volume mounts. Use
-`--import-native-ca` when a VM must trust host CAs. Remember that `machine os update` is unavailable
-with WSL, and that WSL host port forwarding depends on `force_port_listen`.
-
-## Verification checklist
-
-- Read the relevant topic reference before editing commands or parsing output.
-- Confirm the installed maintenance release before relying on a security or compatibility fix.
-- Preview destructive storage work where supported and stop background services before database
-  migration.
-- Restart the system service after configuration changes.
-- Test remote and local clients separately when transport coverage differs.
-- Recheck scripts that parse identifiers, labels, statuses, image fields, or Compat responses.
+For Docker-compatible Image Inspect, read `Config`; `ContainerConfig` was removed.
+Send `"Healthcheck": {}` in Compat Container Create to inherit the image health
+check. Both Container Update APIs preserve omitted rlimits and restart policy.
+Use Libpod Secret Inspect for `showsecret`; Compat Secret Inspect no longer accepts it.
+Attaching with `stream=0&logs=1` retrieves logs without reinitializing the container
+or changing its status or exit code. The API reference retains exact routes,
+field spellings, empty-body behavior, streaming details, and binding changes.

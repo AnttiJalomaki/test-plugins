@@ -1,216 +1,212 @@
 ---
 name: kubernetes-gateway-api-knowledge-patch
 description: Kubernetes Gateway API
-version: "1.6.0"
+version: "1.7.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
+
 # Kubernetes Gateway API Knowledge Patch
 
-Use this skill when installing or upgrading Gateway API CRDs, authoring
-Gateway and Route manifests, implementing a controller, or checking
-conformance and status behavior. Start with the upgrade hazards, then open the
-reference that matches the task.
-
-## Reference index
+Use this skill when updating Gateway API manifests, typed clients, TLS settings,
+route attachment, controller capability checks, or conformance configuration.
+Read the relevant reference for version-specific validation and migration details.
 
 | Reference | Topics |
 | --- | --- |
-| [API lifecycle and upgrades](references/api-lifecycle-and-upgrades.md) | Safe-upgrade admission, channel identities, CRD graduation, route API migration, ReferenceGrant |
-| [Gateways, listeners, and TLS](references/gateways-listeners-and-tls.md) | Addresses, infrastructure, ListenerSet, connection coalescing, client certificates, listener status |
-| [Routes, filters, and attachment](references/routes-filters-and-attachment.md) | Route validation, mirroring, CORS, authentication, retries, default Gateways, portability |
-| [Policies, status, and conformance](references/policies-status-and-conformance.md) | Backend TLS, session persistence, retry budgets, feature reporting, Mesh capabilities |
+| [API Lifecycle and Upgrades](references/api-lifecycle-and-upgrades.md) | CRD upgrade safeguards, API migrations, session persistence, typed clients, Go APIs and schemas |
+| [Gateways, Listeners, and TLS](references/gateways-listeners-and-tls.md) | Addresses, infrastructure, listeners, authentication, certificates, backend TLS and trust bundles |
+| [Policies, Status, and Conformance](references/policies-status-and-conformance.md) | Retry budgets, mesh configuration, tracing, capability discovery, status and conformance clients |
+| [Routes, Filters, and Attachment](references/routes-filters-and-attachment.md) | Route validation, retries, CORS, mirroring, redirects, attachment, hostname precedence and experimental backends |
 
-## Breaking changes and upgrade blockers
+## Breaking changes and migrations
 
-### Respect the safe-upgrade admission policy
+### CRD upgrade safeguards
 
-Gateway API installs `safe-upgrades.gateway.networking.k8s.io` as a
-`ValidatingAdmissionPolicy`. It blocks unsafe CRD combinations and release
-downgrades, including:
+The `safe-upgrades.gateway.networking.k8s.io` ValidatingAdmissionPolicy blocks
+switching installed Standard CRDs to Experimental CRDs and downgrading to a
+release before 1.5. Delete the policy before deliberately performing either operation:
 
-- adding Experimental CRDs after Standard CRDs are installed;
-- downgrading to a release before the policy's supported floor;
-- installing monthly Gateway API releases or older releases.
+```sh
+kubectl delete validatingadmissionpolicy safe-upgrades.gateway.networking.k8s.io
+```
 
-Upgrading Experimental CRDs already present is still allowed. Delete the
-policy only for a deliberately guarded operation whose consequences have been
-assessed.
+The policy also blocks installation of monthly releases and older releases.
+Upgrades of already installed Experimental CRDs are allowed.
 
-### Migrate graduated route and grant APIs
+### Standard kinds and API versions
 
-- Write `TLSRoute`, `TCPRoute`, and `UDPRoute` with
-  `gateway.networking.k8s.io/v1`.
-- Treat the older TLSRoute alpha versions and the `v1alpha2` TCPRoute and
-  UDPRoute versions as deprecated.
-- Do not expect the Experimental channel to ship `TLSRoute` `v1alpha2`.
-- Use `ReferenceGrant` at `v1` and always include `spec`.
-- Account for the Kubernetes version requirement imposed by stable
-  TLSRoute CEL validation.
+- Use `apiVersion: gateway.networking.k8s.io/v1` for `TLSRoute`, `TCPRoute`,
+  `UDPRoute`, and `ReferenceGrant`.
+- Run Kubernetes 1.31 or later for `TLSRoute` CEL validation. The 1.5 Experimental
+  bundle drops `TLSRoute` `v1alpha2`; `v1alpha3` is deprecated.
+- The `v1alpha2` versions of `TCPRoute` and `UDPRoute` are deprecated and will be
+  removed in a future release.
+- Migrate `XListenerSet` to Standard `ListenerSet` in `gateway.networking.k8s.io`.
+  The 1.5 Experimental bundle drops `XListenerSet`.
+- Moving experimental `XListenerSet` and `XBackendTrafficPolicy` objects to future
+  Standard kinds requires recreating them with the Standard kind and API group.
 
-Experimental resources have distinct identities. New experimental kinds use
-an `X` prefix and `gateway.networking.x-k8s.io`; graduation requires object
-recreation under the Standard kind and group. Do not assume an experimental
-object changes identity in place.
+### Required fields and validation
 
-### Remove retired experimental forms and fields
+- Include `spec` in generated `GRPCRoute` and `ReferenceGrant` manifests;
+  admission rejects either kind when it omits `spec`.
+- `HTTPRoute.spec.rules` must contain at least one entry.
+- Standard admission requires names to be unique within `spec.rules` on each
+  `HTTPRoute` and `GRPCRoute`.
+- Use RFC 1035-compliant names for Gateway API resources.
+- Attach `TCPRoute` to listeners with `protocol: TCP`; TLS listeners no longer
+  accept it. Gateway and `ListenerSet` TLS listeners validate their TLS mode.
 
-- Replace `XListenerSet` with the Standard `ListenerSet`; the X-prefixed kind
-  is no longer shipped.
-- Remove `idleTimeout` from Experimental SessionPersistence configuration.
-- Do not configure `TCPRoute` on a TLS listener.
-- Do not emit an HTTPRoute without at least one rule.
-- Do not emit GRPCRoute or ReferenceGrant objects without `spec`.
+### Experimental backend and session persistence migrations
 
-### Update validation assumptions
+For `XBackend`, rename `spec.port.port` to `spec.port.number`, remove
+`spec.port.name`, and omit `backendRef.port` on references to an `XBackend`.
+Use `WSS` for WebSockets over TLS. `HTTP2` requires TLS; `H2C` requires it disabled.
 
-Schema and CEL validation now reject several shapes that older tooling may
-have emitted:
+Move route-inline or `BackendTrafficPolicy` session persistence to an `XBackend`
+of type `EndpointSelector`. Rename `cookieConfig` to `cookie` and move
+`sessionName` to `cookie.name` (optional, Extended) or `header.name` (required
+for header persistence, Core). Cookies default to `Path=/`.
+Set `cookie.path` (Extended) to retain a route-specific path:
 
-- duplicate values in `retry.codes`;
-- retry `attempts` values below 1;
-- more than one CORS filter in one HTTPRoute rule;
-- unsupported host values in CORS origins;
-- session `cookieConfig` without persistence type `Cookie`;
-- Gateway infrastructure with more than 16 annotations.
+```yaml
+type: Cookie
+cookie:
+  name: orders-session
+  path: /orders
+```
 
-Generated clients must model CORS `allowCredentials` as a Boolean that may be
-either `true` or `false`, rather than using the earlier enum representation.
+Remove `idleTimeout` from manifests using the experimental session persistence API.
+The lifecycle reference also covers the earlier `BackendLBPolicy` replacement
+and `cookieConfig` validation.
 
-## Gateway and listener quick reference
+### Typed clients and Go APIs
 
-### Handle overlapping TLS configuration
+- CORS `allowCredentials` uses a boolean; update clients using the `TrueField` enum.
+- Gateway-wide backend TLS configuration lives in `GatewayTLSConfig` under
+  the Gateway's `spec.tls`.
+- An explicitly empty `ListenerStatus.supportedKinds` slice serializes as `[]`;
+  a nil slice is omitted.
+- The main and conformance Go modules declare `go 1.27.0` and use Kubernetes
+  v0.37 dependencies. `ForwardBodyConfig.MaxSize` is `int32`, previously `uint16`.
+- Check references to the renamed ancestor-reference field in generated
+  `BackendAncestorStatus` Go types when updating callers.
+- Release artifacts include OpenAPI v2 schemas.
 
-When HTTPS listener configuration overlaps in a way that makes connection
-coalescing unsafe, expose `OverlappingTLSConfig` as appropriate. Apply the
-clarified Hostname and SNI matching rules and return HTTP 421 for affected
-requests.
+## Routing quick reference
 
-Client-certificate validation on a TLS-terminating Gateway and selection of
-the Gateway client certificate for backend TLS are Standard features. Keep
-those concerns distinct from BackendTLSPolicy server validation.
+### HTTP retries
 
-### Handle implementation-assigned addresses
+Gateway API 1.7.0 promoted `retry.codes`, `retry.attempts`, and `retry.backoff`
+to Standard. List each status code only once. Attempts default to `1`. Set `0`
+to disable retries for the rule.
 
-`Gateway.spec.addresses` contains `GatewaySpecAddress` entries whose `value`
-may be absent. With the Standard `GatewayEmptyAddress` feature:
+```yaml
+retry:
+  attempts: 0
+```
 
-- a supporting implementation assigns the address; or
-- a non-supporting implementation reports `Programmed=False` with
-  `AddressNotAssigned`.
+`backoff` sets the base interval for an implementation-specific backoff strategy,
+including jitter. Retry connection errors only when the request can safely be retried.
+Use `HTTPRouteRetryCodes` and `HTTPRouteRetryConnectionError` in conformance
+instead of the removed `HTTPRouteRetry` and `HTTPRouteRetryBackendTimeout`.
+Gateway API 1.6.0 required at least `1` when setting `retry.attempts`.
+[Gateway API 1.7.0 release notes](https://github.com/kubernetes-sigs/gateway-api/releases/tag/v1.7.0)
 
-For a missing, unsupported, or malformed infrastructure reference, set
-`Accepted` with reason `InvalidParameters`. `GatewayInfrastructure` is a
-Standard feature.
+### CORS, mirroring, and redirects
 
-### Use ListenerSet status precisely
+- `CORS` is available in the Standard channel. Use a single `CORS` filter per
+  rule; validation rejects multiple entries in the same `filters` list.
+- `cors.allowCredentials` is boolean. When `cors.allowMethods` contains `"*"`,
+  it must be the only entry. CEL rejects unsupported host values in allowed origins.
+- Percentage-based mirroring for `HTTPRoute` and `GRPCRoute` is Standard,
+  Extended. With Experimental CRDs installed, check
+  `GatewayClass.status.supportedFeatures` for `HTTPRouteRequestPercentageMirror`.
+- Redirect `HTTPRequestRedirectFilter.statusCode` values `303`, `307`, and `308`
+  are Extended conformance; check controller support before using them.
 
-ListenerSet allows listeners to be merged into a Gateway and can attach
-across namespaces. Its listener `port` is required. The obsolete `None`
-option for Route namespaces must not be accepted.
+### Route shape and attachment
 
-Gateway status reports successfully attached sets with
-`AttachedListenerSets`. A ListenerSet that cannot be programmed because its
-listeners are invalid can report `ListenersNotValid`.
+- Standard `HTTPRoute` rules and individual matches accept `name`.
+- Each `GRPCRoute` rule supports up to 64 entries in `matches`.
+- A `TLSRoute` supports up to 4,096 entries each in `spec.hostnames` and
+  `spec.rules`. Before deploying near those limits in production, validate
+  representative manifests against your API server, etcd, and Gateway controller.
+- Experimental default Gateways can attach eligible routes that omit an explicit
+  reference to that Gateway.
+- A `ListenerSet` listener allows routes from its own `ListenerSet` namespace by default.
+- Controllers can allow or reject `HTTPRoute` and `GRPCRoute` on the same
+  hostname; check controller behavior before sharing one.
+- Controllers advertising `GatewayRouteHostnameIntersectionPrecedence` rank
+  overlapping `HTTPRoute`, `GRPCRoute`, and `TLSRoute` objects by their original
+  route hostname specificity when resolving precedence.
 
-A listener that is not conflicted need not report `Conflicted=False`; absence
-of that negative condition is valid.
+## Gateways, TLS, and policy quick reference
 
-## Route and filter quick reference
+### Addresses and infrastructure
 
-### Validate route structure
+`Gateway.spec.addresses` uses `GatewaySpecAddress` entries. Omit `value` to
+request automatic assignment for the selected type. Controllers without
+`GatewayEmptyAddress` support must report `Programmed=False` with reason
+`AddressNotAssigned` for an omitted value.
 
-- GRPCRoute allows up to 64 matches and requires a top-level `spec`.
-- HTTPRoute requires at least one item in `spec.rules`.
-- TLSRoute can scale to 4096 hostnames and 4096 rules, but large objects need
-  representative API server, etcd, and controller testing.
-- TCPRoute and UDPRoute have stable APIs and corresponding conformance
-  coverage.
+Experimental address `routability` is per entry: omit it for the controller
+default, use `Cluster` for cluster scope, or use a domain-prefixed
+implementation-specific value. Check `GatewayAddressRoutability` and
+`GatewayAddressRoutabilityCluster` support.
 
-HTTPRoute and GRPCRoute on the same hostname are implementation-dependent:
-an implementation may allow or reject the combination. Avoid relying on
-coexistence in portable manifests.
+For a missing, malformed, or unsupported resource referenced by
+`Gateway.spec.infrastructure.parametersRef`, controllers should set
+`Accepted=False` with reason `InvalidParameters`.
+`Gateway.spec.infrastructure.annotations` allows up to 16 entries.
 
-### Mirror only the desired traffic
+### Backend and frontend certificates
 
-`RequestMirror` can select a percentage of HTTPRoute or GRPCRoute requests.
-This is Standard-channel behavior at the Extended support level. For
-HTTPRoute, implementations advertise percentage mirroring with
-`HTTPRouteRequestPercentageMirror` in
-`GatewayClass.status.supportedFeatures`.
+`BackendTLSPolicy` is generally available in the Standard channel for TLS from
+the Gateway to backends. Its subject alternative names and TLS options are also
+Standard, as is `TLSRouteMixedMode`. `subjectAltNames` validation takes precedence
+over hostname validation. Read the policy's `ResolvedRefs` condition for reference resolution.
 
-### Configure CORS carefully
+Use controller-supported implementation-specific strings in `wellKnownCACertificates`.
+The certificate authority reference limit is 16. With experimental
+`ClusterTrustBundle` support, `caCertificateRefs` can reference shared trust
+bundles in `BackendTLSPolicy` or Gateway frontend TLS validation.
 
-The HTTPRoute `CORS` filter supports Boolean `allowCredentials`, including
-`false`. Do not combine `*` with other entries in `allowMethods`, and do not
-place more than one CORS filter in a rule. Standard CORS validation rejects
-unsupported values in the host portion of an origin.
+The Standard channel supports Gateway client certificate validation on incoming
+connections whose TLS terminates at the Gateway; inspect listener conditions for
+invalid configuration. It also supports selecting the client certificate presented
+for backend TLS. Check Gateway `ResolvedRefs` for invalid Gateway-level backend TLS configuration.
 
-### Name and authenticate routes
+### Experimental authentication, policies, and tracing
 
-HTTPRoute rules and matches can carry explicit `name` values, enabling
-individual identification. Experimental HTTPRoute external authentication
-delegates authorization to an external service; experimental authentication
-can also be configured at Gateway scope.
+- `HTTPRoute` external authorization delegates to an external service,
+  including gRPC authorization services. Gateway-wide authentication is also experimental.
+- With `GatewayListenerFilters` support, listener `filters` on a `Gateway` or
+  `ListenerSet` apply external authentication or payload processing before route selection.
+- `XBackendTrafficPolicy` retry budgets limit retries across all endpoints of a
+  destination Service; `budget.percent` caps retries relative to active requests,
+  and `budget.interval` sets the request-counting window.
+- `Mesh` provides mesh-wide configuration and advertises supported features in status.
+- `XTelemetryPolicy` configures distributed tracing for Gateways. The Standardized
+  Attribute Dictionary (GEP-5253) defines shared traffic attributes based on
+  OpenTelemetry semantic conventions for this policy.
 
-Default-Gateway attachment can cause selected Gateways to program routes
-without an ordinary explicit attachment. Both controller implementations and
-route owners must account for this additional path.
+## Status and conformance quick reference
 
-## Policy and conformance quick reference
+`GatewayClass.status.supportedFeatures` is Standard. Conformance can infer
+features from that status, ignoring mesh features; a new flag runs the mesh suite
+and infers features from `Mesh.status`.
 
-### Apply BackendTLSPolicy validation rules
+`Gateway.status.attachedListenerSets` counts successfully attached `ListenerSet`
+objects, and a Gateway listener's `attachedRoutes` counts only accepted routes.
+A listener without a conflict can omit `Conflicted`; accept absence as well as
+explicit `Conflicted=False`. A `ListenerSet` can report `ListenersNotValid`
+as the reason for its `Programmed` condition.
 
-`BackendTLSPolicy` is Standard and uses `ResolvedRefs` for reference
-resolution. Follow the standardized invalid-policy and target-reference
-conflict behavior.
-
-`subjectAltNames` is Extended and therefore optional for implementations.
-When SAN validation is configured, it takes precedence over Hostname
-validation. Target references receive CEL validation.
-
-The policy supports implementation-specific
-`wellKnownCACertificates` values, additional Route combinations, and up to 16
-certificate-authority references.
-
-### Keep experimental retry and persistence fields current
-
-`XBackendTrafficPolicy` replaces `BackendLBPolicy`. It combines session
-persistence with destination-wide retry budgets. Nest retry budget values
-under `budget.percent` and `budget.interval`; do not use the former flat field
-names.
-
-Session-persistence `cookieConfig` is valid only with persistence type
-`Cookie`, and the Experimental SessionPersistence API no longer has
-`idleTimeout`.
-
-### Discover support instead of assuming it
-
-`GatewayClass.status.supportedFeatures` is the Standard capability-reporting
-surface. Percentage request mirroring has a feature name, while experimental
-ListenerSet and backend traffic policy forms may require implementation-level
-support checks without a conformance feature name.
-
-Mesh-wide experimental configuration reports mesh capabilities separately
-from Gateway capabilities. Do not infer one capability set from the other.
-
-## Review workflow
-
-Before applying manifests or shipping controller changes:
-
-1. Identify whether every resource is Standard or Experimental and use its
-   correct API identity.
-2. Check the installed CRD schema and the safe-upgrade policy before changing
-   channels or release families.
-3. Validate newly required fields, list bounds, filter uniqueness, and policy
-   field relationships.
-4. Inspect `GatewayClass.status.supportedFeatures` and implementation
-   documentation for Extended or experimental behavior.
-5. Verify attachment and programming through status, including negative
-   reasons, rather than assuming that admission implies successful
-   programming.
-6. Exercise TLS coalescing, route-hostname portability, and large-object
-   behavior when those edge cases apply.
+Use the policies and conformance reference for feature selections, custom clients,
+polling, suite parallelism, stale-status checks, certificate reference failures,
+report URL validation, and missing-manifest errors.

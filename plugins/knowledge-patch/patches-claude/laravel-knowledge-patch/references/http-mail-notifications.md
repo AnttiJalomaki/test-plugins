@@ -1,148 +1,290 @@
 # HTTP Client, Mail, Notifications, and Broadcasting
 
-## Broadcasting installs without lifecycle scripts (2026-04)
+## Creating HTTP request exceptions in tests
 
-The `install:broadcasting` command now invokes Yarn with `--ignore-scripts`, so package `postinstall` scripts are not executed during installation.
+Source: `2025-04`.
 
-## Cloudflare email delivery (2026-04)
+`Http::requestException('Unavailable', 503)` returns a Laravel HTTP client `RequestException` with a response you can use when stubbing a dependency that throws on HTTP errors.
 
-Laravel's mail system adds support for Cloudflare Email Service.
+## Custom Markdown extensions in mail
 
-## Conditional CORS bypasses (2026-01)
+Source: `2026-03-laravel-12`.
 
-`HandleCors::skipWhen()` accepts a callback for exempting selected requests from CORS handling.
+Markdown mail rendering can load custom CommonMark extensions for syntax used in mail templates.
 
-## Configurable mail transport retry periods (2025-04)
+## Custom queued notification jobs
 
-Round-robin and failover mail transports now allow their retry period to be configured, so applications can control when a temporarily failed transport becomes eligible again.
+Source: `2025-06`.
 
-## Custom Markdown extensions in mail (2026-03-laravel-12)
+Applications can replace `Illuminate\Notifications\SendQueuedNotifications`, the job class used to deliver notifications that implement `ShouldQueue`.
 
-Laravel's Markdown mail renderer now loads custom Markdown extensions, allowing mail rendering to use application-specific Markdown behavior.
+## Enum broadcast event names
 
-## Custom server-sent events (2025-03)
+Source: `2026-06`.
 
-`response()->eventStream()` now supports custom event names and start messages, allowing a stream to identify event types and send an initial message.
+An event's `broadcastAs()` method can return an enum case, such as `BroadcastEvent::ReportReady`, as its broadcast name.
 
-## Database notification read timestamps (12.0.0)
+## Fluent HTTP pool promises
 
-The database notification channel now supports setting the read timestamp through `readAt()`.
+Source: `2025-12`.
 
-## Delayed mail dispatch (2026-02)
+The HTTP client's asynchronous request methods return promises. Inside an `Http::pool()` callback, `FluentPromise` lets you chain response methods before the request completes. For example, `$pool->get('https://status.example.test')->throw()` applies the HTTP error check when the response arrives.
 
-`Mailable::later()` now applies its delay to the underlying `SendQueuedMailable` job.
+## HTTP batches, deferral, results, and failures
 
-## Encoded HTML strings in Markdown mail (2025-05)
+Source: `2025-09`.
 
-`Illuminate\Support\EncodedHtmlString` represents text that should be HTML-encoded when rendered while leaving existing `HtmlString` values untouched; Markdown mail rendering can toggle this encoding behavior.
-
-## Fluent asynchronous HTTP requests (2025-12)
-
-`PendingRequest` HTTP methods may now return promises, and pools use `FluentPromise` for cleaner chaining. `Pool` and `Batch` also expose `newRequest()` for constructing requests within those coordinators.
-
-## HTTP client lifecycle hooks (2025-12)
-
-`PendingRequest` adds `withRequestContext()`, and the HTTP client can run callbacks after building a response, providing explicit request-context and post-construction extension points.
-
-## HTTP query helpers (2026-07)
-
-The HTTP client provides `Http::query()`, while HTTP tests provide `query()` and `queryJson()` helpers for working with request query data.
-
-## HTTP response JSON flags (2026-01)
-
-HTTP client responses accept JSON decoding flags through `Response::json()`, including flags such as `JSON_BIGINT_AS_STRING` for preserving large integer values.
+`Http::batch()` groups concurrent HTTP requests and supports callbacks for batch outcomes. Schedule requests in the callback and call `send()` to dispatch the batch and get its responses.
 
 ```php
-$data = Http::get($url)->json(flags: JSON_BIGINT_AS_STRING);
+$responses = Http::batch(fn ($batch) => [
+    $batch->as('orders')->get('https://api.example.test/orders'),
+    $batch->as('inventory')->get('https://api.example.test/inventory'),
+])->send();
 ```
 
-## HTTP response override signatures (13.0-upgrade)
+Source: `2025-10`.
 
-Custom HTTP client response classes must keep overrides compatible with the newly declared callback parameters.
+Call `->defer()` on a configured HTTP batch to dispatch it after the response is sent. Use the batch callbacks to handle its results.
+
+Source: `2025-10`.
+
+HTTP batch results now follow the order in which the requests were added. Positional results can be matched to the input order even if requests finish in a different order.
+
+Source: `2026-10-laravel-framework-release-notes`.
+
+In 13.39, `Http::batch()` counts request failures from `retry()` and `throw()` as failures in the batch, so they reach batch failure handling.
+
+## HTTP connection exceptions
+
+Source: `2025-06`.
+
+The HTTP client surfaces SSL certificate and connection failures as `Illuminate\Http\Client\ConnectionException`. Catch that type when handling transport failures from `Http`.
+
+## HTTP pools and concurrency limits
+
+Source: `2025-10`.
+
+Pass `concurrency: 5` to `Http::pool($requests, concurrency: 5)` or call `Http::batch($requests)->concurrency(5)->send()` to keep at most five requests in flight. In both calls, `$requests` is the callback that defines the requests.
+
+Source: `13.0.0`.
+
+HTTP pools default to two simultaneous requests when the `concurrency` argument is omitted.
+
+## HTTP QUERY requests
+
+Source: `2026-07`.
+
+Laravel 13.19 supports the HTTP `QUERY` method with a request body. Use `Http::query($url, ['status' => 'ready'])` for an outbound request and `$this->queryJson('/reports/search', ['status' => 'ready'])->assertOk()` in a feature test expecting JSON. The HTTP test client also provides `query()`.
+
+## HTTP response callbacks
+
+Source: `2025-12`.
+
+Register an `afterResponse()` callback on a pending HTTP client request to inspect its response after Laravel constructs it.
 
 ```php
-public function throw($callback = null);
-public function throwIf($condition, $callback = null);
+Http::afterResponse(function ($response) {
+    logger()->info('Upstream response', ['status' => $response->status()]);
+
+    return $response;
+})->get('https://status.example.test');
 ```
 
-## Inline attachments through Resend (2025-08)
+Source: `2026-04`.
 
-The Resend mail transport now supports inline attachments, allowing mail rendered with embedded or content-ID assets to retain them when sent through Resend.
+An HTTP client's `afterResponse()` callback receives the original request as its second argument. The request is available for logging or inspecting what was sent.
 
-## Line-break rejection in email addresses (2026-05)
+## HTTP response JSON decoding flags
 
-Email addresses containing line breaks are now rejected instead of reaching mail handling.
+Source: `2026-01`.
 
-## Macroable notifications (2026-01)
+Pass PHP JSON decoding flags to `$response->json(flags: JSON_BIGINT_AS_STRING)` to preserve integers outside PHP's integer range as strings.
 
-`Notification` is now macroable, enabling application-specific extensions through the standard `macro()` API.
+## HTTP response override signatures
 
-## Normalized HTTP connection exceptions (2025-06)
+Source: `13.0-upgrade`.
 
-SSL certificate and connection failures from the HTTP client no longer leak as Guzzle exceptions; they are exposed through Laravel's HTTP client exception abstraction.
+Custom subclasses of `Illuminate\Http\Client\Response` must keep their overrides compatible with `throw($callback = null)` and `throwIf($condition, $callback = null)`.
 
-## Notification failure events (2025-04)
+## HTTP retries and middleware exceptions
 
-A failed notification send now dispatches `NotificationFailed`, allowing failure listeners to observe errors that occur while a channel sends a notification.
+Source: `2025-04`.
 
-## Notification sending lifecycle (2026-02)
+When using `Http::retry()`, exceptions thrown by HTTP middleware can now trigger another attempt under the configured retry policy.
 
-`sendNow()` preserves mutations a notification makes inside `via()`, and notifications may define `afterSending()` logic to run after delivery.
+Source: `laravel-13-framework-changelog-part-001`.
 
-## Optional mail configuration names (2026-07)
+In 13.25, asynchronous HTTP requests pass the HTTP method to the `retry()` callback. Retry policies can use the verb when deciding whether to repeat the request.
 
-Mail configuration options no longer require a `name` value.
+## Image responses and formats
 
-## Password reset mail subject (13.0-upgrade)
+Source: `laravel-13-framework-changelog-part-001`.
 
-The default password reset subject is now `Reset your password` instead of `Reset Password Notification`; update exact mail assertions and translation overrides.
+In 13.25, the framework's `Image` implements `Responsable`. Return the image object from a route or controller to send it as an HTTP response.
 
-## Per-request HTTP exception truncation (2025-06)
+Source: `laravel-13-framework-changelog-part-001`.
 
-An individual pending HTTP request can set its `RequestException` message truncation limit instead of relying only on the shared default.
+Laravel 13.24 adds HEIC support and expands AVIF support in its image processing API. Laravel 13.25 makes `Image::toFormat()` public for callers choosing an output format.
+
+## Initial database notification read timestamps
+
+Source: `12.0.0`.
+
+Define `initialDatabaseReadAtValue()` on a notification to set the initial `read_at` value for the database channel. Return `now()` to store the notification as already read.
+
+## Inline attachments in the `resend` transport
+
+Source: `2025-08`.
+
+The `resend` mail transport supports embedded images. In an HTML mail view, reference the content ID returned by `embed()` to display an attached image inline.
+
+```blade
+<img src="{{ $message->embed(public_path('images/logo.png')) }}" alt="Logo">
+```
+
+## Mail attachment URL schemes
+
+Source: `2026-05`.
+
+Versions 12.59 and 13.9 restrict the URL schemes accepted by `Attachment::fromUrl()`. Use an HTTPS URL for a remote attachment and `Attachment::fromPath()` for a local file.
+
+## Mail transport retry period
+
+Source: `laravel-12.0.0-framework-changelog-12-part-002`.
+
+Starting in 12.5, set `'retry_after' => 30` on a `failover` or `roundrobin` mailer in `config/mail.php` to wait 30 seconds before a failed transport is eligible for another attempt.
+
+## Mercure broadcasting
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+Laravel 13.32 adds a Mercure broadcasting driver and supports setting it up through `php artisan install:broadcasting`. Starting in 13.33, the Mercure hub URL can be relative.
+
+Source: `2026-10-laravel-framework-release-notes`.
+
+In 13.36, Mercure events broadcast synchronously by default, and the FrankenPHP Mercure hub works from the CLI.
+
+## Missing models in queued notifications
+
+Source: `13.0-upgrade`.
+
+Use `#[DeleteWhenMissingModels]` or set `$deleteWhenMissingModels = true` on a queued notification class to discard its job when a model is missing.
+
+## Named server-sent events
+
+Source: `2025-03`.
+
+Yield an `Illuminate\Http\StreamedEvent` from the `eventStream()` callback to set the event name that the client listens for. Yield it first to send an initial event.
 
 ```php
-Http::truncateExceptionsAt(240)->get($url)->throw();
+return response()->eventStream(function () {
+    yield new \Illuminate\Http\StreamedEvent(event: 'ready', data: 'Import started');
+});
 ```
 
-## PSR-compatible HTTP client (2026-06)
+## Notification failure events and transport exceptions
 
-Laravel 13's HTTP client can be used directly as a PSR client, allowing integrations that require the PSR client contract to accept Laravel's client.
+Source: `2025-04`.
 
-## Raw Resend attachments (2025-06)
+Listen for `Illuminate\Notifications\Events\NotificationFailed` to observe errors when sending notifications.
 
-The Resend mail transport can send raw, non-encoded attachment content, so callers do not have to pre-encode attachments for that transport.
+Source: `2025-07`.
 
-## Recording non-faked HTTP requests (2025-03)
+When a mail transport fails, a `NotificationFailed` listener can inspect the transport exception in `$event->data['exception']`.
 
-The HTTP client can record real requests without faking their responses, so tests and diagnostics can inspect traffic while it is still sent normally.
+## Notification post-send hooks
+
+Source: `2026-02`.
+
+Define `afterSending($notifiable, $channel, $response)` on a notification to act on the channel's response after sending.
+
+## Package scripts in broadcasting setup
+
+Source: `2026-04`.
+
+`php artisan install:broadcasting` suppresses package install scripts, including `postinstall`. This also applies when it uses Yarn.
+
+## Per-request HTTP exception truncation
+
+Source: `2025-06`.
+
+Set the response-body excerpt length for one request with `Http::truncateExceptionsAt(300)->get($url)->throw()`. This controls the message of the resulting `Illuminate\Http\Client\RequestException`.
+
+## Pooled HTTP requests with stray-request protection
+
+Source: `2025-05`.
+
+With `Http::preventStrayRequests()` enabled, `Http::pool()` now propagates the error for an unfaked request.
+
+## PSR-18 HTTP client
+
+Source: `2026-06`.
+
+Laravel's HTTP client can serve as a `Psr\Http\Client\ClientInterface` for libraries that accept a PSR-18 client.
+
+## Queue attributes on mailables
+
+Source: `2026-06`.
+
+`Mailable::queue()` and `Mailable::later()` honor the mailable's `#[Queue]` and `#[Connection]` attributes.
+
+## Queued notification channel defaults
+
+Source: `2025-11`.
+
+When `viaConnections()` or `viaQueues()` specifies overrides for only some channels, other channels fall back to the notification's configured connection or queue.
+
+## Raw attachments with Resend
+
+Source: `2025-05`.
+
+The Resend mail transport accepts raw attachment bytes. For example, a mailable can use `Attachment::fromData(fn () => $pdfBytes, 'invoice.pdf')->withMime('application/pdf')`.
+
+## Raw mail calls under MailFake
+
+Source: `2026-10-laravel-framework-release-notes`.
+
+In 13.39, `Mail::fake()` also intercepts `Mail::html()` and `Mail::plain()` calls.
+
+## Recording real HTTP requests
+
+Source: `2025-03`.
+
+Call `Http::record()` to collect request and response pairs while the client continues to send requests normally.
 
 ```php
 Http::record();
-Http::get('https://example.test');
-$recorded = Http::recorded();
+Http::get('https://example.test/status');
+$pairs = Http::recorded();
 ```
 
-## Redis cluster broadcasting (2025-08)
+## Redis Cluster broadcasting
 
-Laravel's Redis broadcaster now supports clustered Redis connections, so a cluster-backed application no longer needs a separate non-clustered connection solely for broadcasting.
+Source: `2025-08`.
 
-## Retrying HTTP middleware exceptions (2025-04)
+Laravel can broadcast events through a Redis Cluster connection. Use a named cluster from `database.redis.clusters` as the broadcaster's Redis backend.
 
-HTTP client requests configured with `retry()` now retry when client middleware throws an exception instead of limiting retries to response and connection failures.
+## SES v2 tenant support
 
-## SES tenant support (2026-07)
+Source: `2026-07`.
 
-The SES v2 mail transport supports SES tenants.
+The SES v2 mail transport in 13.23 can send messages under a configured SES tenant.
 
-## Single failover notifications (2026-01)
+## Streamed HTTP fake responses
 
-`CacheFailedOver` and `QueueFailedOver` now fire only for the first failure in a failover attempt, so listeners are not invoked once for every failed backend.
+Source: `2026-07`.
 
-## Stream bodies in HTTP fakes (2026-07)
+HTTP fakes in 13.22 accept stream bodies, so a test can return a stream to client code that consumes one.
 
-HTTP fake responses accept stream bodies, allowing tests to model streamed response content.
+## Unnamed HTTP pool and batch requests
 
-## Transport exceptions on notification failures (2025-07)
+Source: `2025-12`.
 
-`NotificationFailed` events now receive the originating `TransportException`, allowing failure listeners to inspect the underlying mail transport error.
+Call `newRequest()` inside a pool or batch callback to configure an unnamed pending request before choosing the HTTP method. For example, `$pool->newRequest()->acceptJson()->get('https://status.example.test')` sets headers on that request.
+
+## URL allowlists for stray HTTP requests
+
+Source: `2025-08`.
+
+Pass allowed URL patterns to `Http::preventStrayRequests(allowedUrls: ['https://status.example.test/*']);` to permit real requests to those URLs while stray-request protection is active. Fakes still handle their matching requests.

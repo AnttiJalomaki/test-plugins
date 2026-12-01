@@ -1,0 +1,32 @@
+{
+  "patch": "rtic-knowledge-patch",
+  "target": "codex",
+  "source": "codex",
+  "built_at": "2026-12-01T02:10:18Z",
+  "streams": {
+    "codex": "codex-gpt-6.2-sol"
+  },
+  "batches": {
+    "synchronization": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "task-runtime-and-macros": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "time-and-monotonics": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-rtic-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    }
+  },
+  "retire_candidates": []
+}

@@ -1,158 +1,154 @@
 # CLI, Configuration, and Execution
 
-## Script execution
+## Scenario selection and load shortcuts
 
-### Run TypeScript directly
+### Run selected scenarios
 
-k6 runs `.ts` files without a separate transpilation step (since 1.0.0):
+(2026-09-grafana-k6-release-notes)
 
-```typescript
-import http from 'k6/http';
+Use `--scenario` with comma-separated configured names on `k6 run`, `k6 cloud run`, or `k6 archive`. Selected scenarios keep their settings and archives retain the selection. Leave load shortcuts such as `--vus` and `--duration` unset. k6 warns and skips thresholds scoped to excluded scenarios while keeping global thresholds and other filters.
 
-interface Target { url: string }
-const target: Target = { url: 'https://quickpizza.grafana.com/' };
-
-export default function () {
-  http.get(target.url);
-}
+```bash
+k6 run --scenario homepage,contacts script.js
 ```
 
-```sh
-k6 run script.ts
+### Run one iteration per scenario
+
+(2026-09-grafana-k6-release-notes)
+
+Use `--once` on `k6 run`, `k6 cloud run`, or `k6 archive` to run a single iteration with one VU using `shared-iterations`, preserving the scenario's function and browser settings. It accepts scripts with at most one scenario by default. Combine it with `--scenario` to run each selected scenario once.
+
+```bash
+k6 run --once --scenario homepage,contacts script.js
 ```
 
-### Detect unsupported HTTP method arguments
+### Standalone VU override
 
-`http.get()` and `http.head()` warn about extra positional arguments (since
-1.8.0). The arguments remain ignored, but the warning identifies calls whose
-signatures should be corrected.
+(2.1.0)
 
-### Understand `--vus` with scenarios
+`k6 run script.js --vus 5` now overrides script-defined scenarios with a warning and runs a `shared-iterations` scenario with five VUs and five total iterations when used as a standalone execution shortcut.
 
-When a script defines scenarios, `k6 run script.js --vus N` warns and replaces
-them with one `shared-iterations` scenario containing `N` VUs and `N`
-iterations (since 2.1.0). It is no longer silently ignored.
+### Ramping-VU startup failures
+
+(2026-09-grafana-k6-release-notes)
+
+A failure to start a VU in a ramping-VU scenario now stops the test with an error.
+
+## Feature flags and experimental configuration behavior
+
+### Feature flags and native Trend histograms
+
+(2.1.0)
+
+Enable flags on `k6 run` or `k6 cloud run` with `--features` (comma-separated or repeated), `K6_FEATURES`, or the `features` key in `config.json`. Enabled flags appear as metric tags and carry over to archives and Cloud workers.
+
+```bash
+k6 features --json
+k6 run --features native-histograms script.js
+```
+
+`k6 features` lists flags and their lifecycle stages. The experimental `native-histograms` flag switches Trend metrics to native histograms.
+
+### Experimental run-tag merging
+
+(2.2.0)
+
+Run `k6 run --features merge-run-tags script.js` to merge run tags by key across config layers. Tags in `options.tags` survive when `--tag` or `K6_TAGS` adds other keys, and the higher-priority layer wins on conflicting keys.
+
+### Experimental frozen environment
+
+(2.2.0)
+
+Run `k6 run --features freeze-env script.js` to freeze `__ENV`. Attempts to modify it in strict mode throw a `TypeError`.
 
 ## End-of-test summaries
 
-### Disable summaries with a mode
+### End-of-test summary modes
 
-`--no-summary` and `K6_NO_SUMMARY` are deprecated. Use
-`--summary-mode=disabled` or `K6_SUMMARY_MODE=disabled` (since 1.3.0):
+(1.0.0)
 
-```sh
+The end-of-test summary groups metrics by scenario, group, and category. The default `compact` mode shows the essentials, and `full` shows more detail.
+
+```bash
+k6 run --summary-mode=full script.ts
+```
+
+### Group ordering in full summaries
+
+(1.1.0)
+
+The `full` end-of-test summary displays groups in script order and indents nested group results according to their depth.
+
+### Disabled summary mode
+
+(1.3.0)
+
+Use `--summary-mode=disabled` or `K6_SUMMARY_MODE=disabled` to suppress the end-of-test summary. The `--no-summary` flag and `K6_NO_SUMMARY` environment variable are deprecated.
+
+```bash
 k6 run --summary-mode=disabled script.js
 ```
 
-The `legacy` summary mode is also deprecated and planned for removal in v2;
-migrate to `compact` or `full` (since 1.3.0).
+### Legacy summary mode deprecation
 
-### Opt in to structured machine output
+(1.3.0)
 
-Use `--new-machine-readable-summary` or
-`K6_NEW_MACHINE_READABLE_SUMMARY` to select the structured shape shared by
-`--summary-export` and `handleSummary()` (since 1.5.0). That shape was planned
-to become the v2 default:
+Switch `--summary-mode=legacy` configurations to `compact` or `full`. k6 plans to remove `legacy` in v2.0.
 
-```sh
-k6 run script.js --new-machine-readable-summary --summary-export=summary.json
+### Opt-in machine-readable summaries
+
+(1.5.0)
+
+Set `--new-machine-readable-summary` or `K6_NEW_MACHINE_READABLE_SUMMARY=true` to opt into the new data format for `--summary-export` and `handleSummary()`. The format is scheduled to become the default in v2.
+
+```bash
+k6 run --new-machine-readable-summary --summary-export=summary.json script.js
 ```
 
-### Extend the summary callback timeout
+### Summary callback timeout
 
-Configure the former fixed 120-second `handleSummary()` budget with
-`handleSummaryTimeout` or `K6_HANDLE_SUMMARY_TIMEOUT` (since 2.2.0):
+(2.2.0)
+
+Set `handleSummaryTimeout` in script options or `K6_HANDLE_SUMMARY_TIMEOUT` in the environment to change the time limit for `handleSummary()`.
 
 ```javascript
 export const options = { handleSummaryTimeout: '5m' };
 ```
 
-## Feature flags and configuration behavior
+## Execution status and the HTTP API
 
-### Discover and enable features
+### Explicit failure execution status
 
-Enable experimental behavior with repeated or comma-separated `--features`,
-`K6_FEATURES`, or `features` in `config.json` (since 2.1.0). `k6 features` and
-`k6 features --json` show available flags and lifecycle state. Enabled flags
-become metric tags and survive archives and Cloud-worker execution.
+(1.6.0)
 
-The first flag, `native-histograms`, stores trend metrics in experimental
-native histograms:
+A run explicitly failed with `exec.test.fail()` now receives the execution status `ExecutionStatusMarkedAsFailed`.
 
-```sh
-K6_FEATURES=native-histograms k6 run script.js
+### Opt-in HTTP API server
+
+(2.0.0)
+
+Supply an address to start the HTTP API server, for example `k6 run --address=localhost:6565 script.js`. `K6_ADDRESS=localhost:6565` also enables it.
+
+### Read the execution result through the REST API
+
+(2026-09-grafana-k6-release-notes)
+
+`GET /v1/status` exposes `data.attributes.execution_result`. It is `null` until the exit code is known, then contains an `exit_code` field that monitoring tools can read while the process is still alive under `--linger`.
+
+```bash
+curl -s http://localhost:6565/v1/status | jq '.data.attributes.execution_result'
 ```
 
-### Merge tags or freeze the environment
+## Local configuration and input
 
-The experimental `merge-run-tags` flag merges tags per key across
-configuration layers, with higher-priority layers winning conflicts (since
-2.2.0). Without it, a higher layer replaces the whole tag map. The
-experimental `freeze-env` flag freezes `__ENV`; mutation raises `TypeError` in
-strict mode instead of leaking across iterations and scenarios:
+### TypeScript from standard input
 
-```sh
-k6 run --features merge-run-tags,freeze-env script.js
-```
+(1.4.0)
 
-## Failure and process status
+k6 can now execute TypeScript source supplied on standard input.
 
-### Identify an explicitly failed test
+### Owner-only configuration permissions
 
-Status consumers can distinguish a test marked by `execution.test.fail()`
-through `ExecutionStatusMarkedAsFailed` (since 1.6.0).
+(2.1.0)
 
-### Interpret Cloud aborts
-
-On v2, a Cloud run aborted by the system, a limit, a script error, the user, or
-a timeout exits `97`; successful runs remain `0` and threshold aborts remain
-`99` (since 2.0.0). CI must treat `97` as failure.
-
-## Local APIs and dashboards
-
-### Enable the HTTP API explicitly
-
-The HTTP API does not listen on `localhost:6565` by default in v2. Enable it
-with `--address` or `K6_ADDRESS` (since 2.0.0):
-
-```sh
-k6 run --address=localhost:6565 script.js
-```
-
-### Use the built-in web dashboard
-
-The web dashboard is built into the v2 binary; a separate xk6-dashboard
-extension is unnecessary (since 2.0.0):
-
-```sh
-k6 run --out=web-dashboard script.js
-```
-
-## Logging and diagnostics
-
-### Inspect complex values
-
-`console.log()` traverses nested arrays and objects, renders functions and
-classes as `"[object Function]"`, and marks cycles as `"[Circular]"` instead of
-collapsing the value (since 1.5.0). It also renders `ArrayBuffer` bytes and
-typed-array names, lengths, and values, including nested values (since 1.6.0).
-
-### Diagnose automatic provisioning
-
-Automatic extension provisioning emits normal k6 log entries for artifact
-resolution, cache hits, downloads, retries, and cache pruning at their
-corresponding levels (since 1.8.0).
-
-## Containers and release tags
-
-### Run as the numeric image user
-
-The container image selects numeric UID `12345` rather than the named `k6`
-user (since 1.1.0), avoiding a required `runAsUser` override in Kubernetes pod
-manifests.
-
-### Pin the intended release line
-
-In v2 release tooling, prereleases and maintenance releases from older majors
-do not update Docker `:latest` or GitHub's latest-release marker. Floating
-`:vN` tags such as `grafana/k6:v1` track a selected major line (since 2.0.0).
+k6 writes its config file with mode `0600` in a directory with mode `0700`. Existing configs get the new permissions on the next write, for example on the next `k6 cloud login`.

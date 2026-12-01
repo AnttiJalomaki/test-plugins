@@ -1,70 +1,57 @@
 # Storage, Reliability, and Observability
 
-## Dead-letter queues
+## Dead letter queue and restart persistence
 
-Invalid filesystem-backed chunks can be preserved in a dead-letter queue for
-inspection instead of being discarded (since 4.2.0). Stored chunks use safe
-deletion checks. Monitor quarantine growth and establish an explicit inspect,
-replay, and deletion procedure.
+### Dead letter queue (4.2.0)
 
-`storage_backlog` preserves dead-letter queue data across restarts (since
-5.0.0). Test an agent restart with quarantined chunks and verify that retention
-does not turn a persistent bad chunk into an unbounded storage problem.
+The dead letter queue preserves invalid chunks, including filesystem-backed chunks, for later inspection and troubleshooting.
 
-## Emitter backpressure
+### Dead letter queue persistence across restarts (5.0.0)
 
-With filesystem storage active, emitter-backed filters such as `rewrite_tag`
-automatically enable `storage.pause_on_chunks_overlimit` when the setting is
-otherwise unset (5.0-guide). They pause at `storage.max_chunks_up`. Set
-`storage.pause_on_chunks_overlimit off` explicitly on the relevant input only
-when the earlier over-limit accumulation behavior is actually required.
+Dead letter queue data in the storage backlog survives restarts and remains available for inspection.
 
-Pending emitter bytes count toward `mem_buf_limit`, and records remain queued
-while backpressure pauses the emitter (since 5.0.9). The Rewrite Tag filter
-also retains the original record when emitter backpressure or an enqueue error
-prevents retagging. Size memory limits for queued bytes, and account for the
-original record when reasoning about duplicates and route outcomes.
+## Emitter and uploader backpressure
 
-## Output wait and chunk latency
+### Filesystem emitter backpressure (5.0-guide)
 
-Output monitoring includes a histogram for chunk latency (since 4.0.6).
-Output metrics also expose time spent waiting on downstream backpressure
-(5.0-guide). Use both to distinguish pipeline processing delay from a slow or
-saturated destination.
+For filesystem-backed emitters such as those used by `rewrite_tag`, `storage.pause_on_chunks_overlimit` now defaults to on, pausing the emitter at `storage.max_chunks_up`. To preserve the previous behavior, explicitly set `storage.pause_on_chunks_overlimit off` on the relevant input.
 
-## Routing and operational accounting
+### Emitter buffering under backpressure (5.0.9)
 
-Routing metrics include performance plus matched, unmatched, and dropped event
-counts (since 4.2.0). Alert on unexpected unmatched and dropped growth after
-condition, input-instance, or output-label changes.
+The emitter counts pending queued bytes toward `mem_buf_limit` and retains buffered records while paused.
 
-S3 output accounting more accurately describes logical records (since 5.0.0).
-Metrics also provide clearer signals for grouped logs, retries, routed traffic,
-worker ownership, and ingress flow. Re-evaluate SLO, chargeback, and
-delivery-validation queries rather than assuming old counters have identical
-meaning.
+### Input pause and resume (4.1.0)
 
-## Reload metrics
+Input plugins including `tcp`, `event_type`, and `splunk` now support pause and resume.
 
-`fluentbit_hot_reloaded_times` is a counter rather than a gauge (5.0-guide).
-Prometheus queries and alerts should use counter functions such as `rate()` or
-`increase()` instead of gauge-oriented functions such as `delta()`.
+### S3 uploader cooldowns and spool backpressure in 5.2.1 [^november-notes]
 
-## Health endpoints
+The `s3` output persists uploader cooldowns and propagates backpressure from its spool.
 
-The built-in HTTP server exposes `/api/v2/health` and returns JSON
-(5.0-guide). It signals health with status `200` and failure with status `500`.
-Point agent-level health checks at this endpoint and validate the JSON and
-status behavior used by the monitor.
+## Health and operational metrics
 
-The HTTP input can separately expose `GET /health` as an ingestion readiness
-probe (since 5.0.4). Use it when a load balancer or orchestrator needs to know
-whether that listener is ready. Do not confuse input readiness with the
-built-in server's overall health endpoint.
+### JSON health endpoint (5.0-guide)
 
-## Output termination thresholds
+The built-in monitoring server's `/api/v2/health` endpoint returns JSON and responds with HTTP `200` when healthy or `500` when unhealthy.
 
-The Exit output has `time_count` in seconds and `record_count` thresholds
-(since 4.0.0). Use them for controlled test and bounded-run pipelines; make the
-selected exit condition explicit so production traffic cannot unexpectedly
-terminate the process.
+### Output chunk-latency histogram (4.0.6)
+
+The output metrics include a histogram of chunk latency. Use its buckets to monitor the distribution of chunk processing times.
+
+### Hot-reload metric type (5.0-guide)
+
+`fluentbit_hot_reloaded_times` changed from a gauge to a counter. Use counter functions such as PromQL `rate()` or `increase()` in dashboards and alerts.
+
+### Output backpressure duration (5.0-guide)
+
+Output backpressure duration metrics measure how long Fluent Bit spends waiting on downstream pressure.
+
+### Operational record accounting (5.0.0)
+
+The `s3` output accounts for logical records more accurately. Metrics also better account for grouped logs, retries, and routed traffic, which can affect comparisons with counts from earlier versions.
+
+### Routing metrics (4.2.0)
+
+The `/metrics` endpoint now includes routing metrics for matched and unmatched logs and dropped events.
+
+[^november-notes]: Source batch: `2026-11-fluent-fluent-bit-release-notes`.

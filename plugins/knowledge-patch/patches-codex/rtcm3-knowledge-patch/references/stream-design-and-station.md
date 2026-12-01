@@ -1,73 +1,56 @@
 # Stream design and station messages
 
-## Separate legacy and MSM streams
+## Reach-to-Reach correction output
 
-An RTK base stream needs at least one observation message and station or antenna information. Do not combine legacy observations (`1001`–`1004`, `1009`–`1012`) with MSM observations in one stream: the mixture can cause remote-rover problems. Serve separate streams when supporting both populations.
+Enable the required antenna reference point message 1006 at 0.1 Hz and keep GPS MSM4
+(1074) at 1 Hz as the recommended minimum observation message. The full profile also
+sends GLONASS MSM4 (1084), Galileo MSM4 (1094), BeiDou MSM4 (1124), and GLONASS
+code-phase biases (1230) at 1 Hz.
 
-## Reach-to-Reach profile
+## Legacy rover observation and station profiles
 
-For a Reach base and Reach rover, use station coordinates at a low rate, MSM4 observations every second for each supported constellation, and GLONASS code-phase biases. Type 1006 is mandatory, and at least GPS MSM4 type 1074 must remain enabled.
+For a Reach base feeding a legacy third-party rover, the documented profile uses 1004
+(GPS) and 1012 (GLONASS) at 1 Hz for legacy L1/L2 observations. It sends 1008 (antenna
+descriptor and serial number) and 1033 (receiver and antenna descriptors) at 0.1 Hz.
 
-```text
-1006  0.1 Hz  antenna-reference-point station coordinates
-1074  1 Hz    GPS MSM4
-1084  1 Hz    GLONASS MSM4
-1094  1 Hz    Galileo MSM4
-1124  1 Hz    BeiDou MSM4
-1230  1 Hz    GLONASS code-phase biases
-```
+The requested message set for an NTRIP stream feeding rovers without MSM4 support also
+includes `1006` for the base antenna reference point, alongside the legacy observations
+and station descriptors.
 
-## Reach profile for legacy third-party rovers
+For a bandwidth-limited L1-only feed, use the extended L1 messages `1002` (GPS) and
+`1010` (GLONASS) when the rover supports them. The more widely supported `1004` and
+`1012` can also carry observations when only L1 is available.
 
-For a legacy third-party receiver, use extended GPS and GLONASS observations at 1 Hz and antenna/receiver identification at 0.1 Hz. This is a different observation profile from the Reach-to-Reach MSM4 stream.
+## Serve legacy and MSM rover generations
 
-```text
-1004  1 Hz    extended L1/L2 GPS observables
-1008  0.1 Hz  antenna descriptor and serial number
-1012  1 Hz    extended L1/L2 GLONASS observables
-1033  0.1 Hz  receiver and antenna descriptors
-```
+Use separate mountpoints for legacy and MSM observations when serving both rover
+generations. The caster’s PFAT Translate feature can convert between legacy
+`1004`/`1012` and MSM in either direction starting with release 2-12.
 
-## Legacy observation variants
+## GLONASS biases and conditional omission
 
-The less common legacy variants form parallel GPS and GLONASS families. An extended variant adds C/N0.
+For full GLONASS interoperability, include a `1230` code-phase bias for every GLONASS
+FDMA signal carried in the feed, whether its observations are legacy or MSM. The
+receiver descriptors in `1033` can help a rover identify a calibration, and `1230`
+supplies the biases explicitly.
 
-```text
-GPS      1001 L1 basic | 1002 L1 extended | 1003 L1/L2 basic
-GLONASS  1009 L1 basic | 1010 L1 extended | 1011 L1/L2 basic
-```
+A dual-frequency, dual-constellation base–rover pair was reported to work with a base
+that lacked RTCM `1230` output. Before omitting `1230` on a bandwidth-limited link,
+verify RTK operation with GLONASS on the intended base–rover pair.
 
-Types 1001, 1003, 1009, and 1011 are generally unsupported. Types 1002 and 1010 are mainly useful on bandwidth-limited, L1-only links. The commonly deployed extended L1/L2 variants are 1004 and 1012.
+## OEM7 antenna coordinates and descriptors
 
-## Coordinates, offsets, and descriptors
+Use `THISANTENNAPCO` or `THISANTENNATYPE` to set phase-center offsets for the ARP
+coordinates in `1005` and `1006`. With offsets unset, both messages report the
+coordinates set by `FIX`.
 
-Type 1005 carries the ECEF position of the antenna reference point, not its phase center, and its datum field is undefined. Type 1006 adds antenna height. Type 1032 identifies the physical reference-station antenna position.
+The firmware always writes zero for the `1006` antenna height and null for the `1008`
+antenna serial number. It fills in the receiver type and firmware version in `1033`
+automatically. The documented OEM7 station-message pair is `1006` and `1033`.
 
-On OEM7, select antenna phase-center offsets with `THISANTENNAPCO` or `THISANTENNATYPE`. Otherwise, 1005 and 1006 carry the position passed to `FIX`. OEM7 always writes zero to the 1006 antenna-height field.
+## Message inventories and repeat intervals
 
-```text
-thisantennatype NOV702
-fix position 51.1136 -114.0435 1059.4
-log com2 rtcm1006 ontime 10
-```
-
-Type 1033 carries receiver type and firmware version as well as antenna information. A rover can use it to select phase-bias calibration and improve GLONASS ambiguity fixing. OEM7 fills 1033 automatically and recommends sending 1006 plus 1033. Its type 1008 antenna-serial field is always null.
-
-## Type 1013 stream catalog
-
-Type 1013 predates Ntrip and carries the transmitted message-type/rate table plus the current leap-second count, though few devices send it. In an Ntrip caster-table entry, `1004(1),1005(10)` advertises type 1004 every second and type 1005 every ten seconds. Parenthesized rates are optional.
-
-## Ephemeris scheduling
-
-Broadcast-orbit types are `1019` GPS, `1020` GLONASS, `1042` BeiDou, `1044` QZSS, `1045` Galileo F/NAV, and `1046` Galileo I/NAV. Ordinary RTK usually receives ephemerides from satellites, so these messages are optional. A separate ephemeris stream, often named `RTCM3EPH`, can reduce startup time.
-
-On OEM7, scheduling a non-`ASYNC` ephemeris log `ONTIME` emits one satellite per interval and cycles numerically. Scheduling the corresponding `ASYNC` log `ONCHANGED` emits new or changed ephemerides as soon as they are available.
-
-```text
-log rtcm1019 ontime 10
-log rtcm1019async onchanged
-```
-
-## Receiver-dependent type 1230
-
-GLONASS code-phase-bias type 1230 is not universally required. u-blox F9P and Topcon AGI-4 rovers have operated without it, and one NovAtel base could not emit it. On constrained links, omit it only for receiver combinations known to interpret the biases as zero; otherwise retain it for interoperability.
+RTCM `1013` advertises which message types the stream sends, their repeat intervals, and
+the current leap-second count. In an NTRIP `STR` format-details field such as
+`1004(1),1005(10),1012(1)`, the optional parenthesized values are repeat intervals in
+seconds.

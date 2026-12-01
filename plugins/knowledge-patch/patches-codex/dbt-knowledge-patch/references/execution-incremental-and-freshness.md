@@ -1,123 +1,181 @@
 # Execution, Incremental Models, and Freshness
 
-Use this reference for microbatch models, hooks and retries, source and model freshness, snapshots, seeds, and schema-only execution.
+## Size and bound microbatch runs
 
-## Microbatch incremental models (1.9-guides)
+### Microbatch sizing and lookback (`1.9-guides`)
 
-The `microbatch` incremental strategy divides large time-series models into independently replaceable batches. dbt automatically filters direct `ref()` and `source()` parents that declare `event_time`, so the model SQL describes one batch and does not need an `is_incremental()` filter.
-
-```sql
-{{ config(
-    materialized='incremental',
-    incremental_strategy='microbatch',
-    event_time='event_occurred_at',
-    begin='2020-01-01',
-    batch_size='day',
-    lookback=3,
-    full_refresh=false
-) }}
-
-select * from {{ ref('stg_events') }}
-```
-
-Set `event_time` independently on each direct parent that should be filtered:
+Initial and full-refresh builds start at the configured `begin`. Set `batch_size` to `hour`, `day`, `month`, or `year` and use `lookback` to reprocess batches before the latest bookmark for late-arriving data (default `1`).
 
 ```yaml
 models:
-  - name: stg_events
+  - name: events
     config:
-      event_time: my_time_field
+      materialized: incremental
+      incremental_strategy: microbatch
+      event_time: occurred_at
+      begin: '2024-12-01'
+      batch_size: hour
+      lookback: 2
 ```
 
-An unconfigured parent is scanned completely for every batch. Use `ref('stg_events').render()` to deliberately opt a configured parent out of automatic filtering.
+### Microbatch bounds (`1.9`)
 
-`begin`, `event_time`, and `batch_size` are required. Batch sizes are `hour`, `day`, `month`, or `year`. `lookback` defaults to one batch; `concurrent_batches: true` or `false` overrides automatic parallelism detection. PostgreSQL additionally requires `unique_key`, while Spark and BigQuery require `partition_by`.
+Supply `--event-time-start` and `--event-time-end` together, with the start before the end. For example, `dbt run --select events --event-time-start 2024-12-01 --event-time-end 2024-12-03` requests a bounded run.
 
-Backfills require both UTC bounds:
+### Bounded full refreshes (`microbatch`)
+
+Supply both event-time bounds with `--full-refresh` to choose the historical batches a microbatch model rebuilds.
 
 ```bash
-dbt run --event-time-start "2024-09-01" --event-time-end "2024-09-04"
+dbt run --select events --full-refresh --event-time-start 2024-01-01 --event-time-end 2024-02-01
 ```
 
-`event_time`, `begin`, and both CLI bounds are interpreted as UTC. `dbt retry` reruns only failed batches. A custom microbatch strategy macro also needs this project behavior flag:
+### Microbatch time zones (`1.9-guides`)
+
+dbt interprets `event_time`, `begin`, and both `--event-time-*` bounds as UTC.
+
+## Configure microbatch writes and input filters
+
+### Adapter requirements for microbatch (`1.9-guides`)
+
+With `dbt-postgres`, set `unique_key` to identify rows for the merge. With `dbt-spark` or `dbt-bigquery`, set `partition_by` for partition replacement.
+
+### Adapter write strategies (`microbatch`)
+
+Snowflake and Redshift microbatch writes use `delete+insert`. Databricks microbatch writes use `replace_where`.
+
+### Per-reference microbatch filtering (`1.9-guides`)
+
+dbt filters direct `ref()` and `source()` inputs that declare `event_time` on their own time columns, including the batch start and excluding the batch end. Use `{{ ref('upstream_model').render() }}` to read the whole relation for that reference.
+
+### Microbatch filters on derived relations (`2026-11-dbt-labs-dbt-release-notes`)
+
+In dbt 2.0.11, deriving a relation from a `ref()` with `include()`, `quote()`, `replace_path()`, `incorporate()`, or `without_identifier()` preserves its microbatch event-time filter.
+
+### Warning for missing microbatch filters (`1.9.0-update-2`)
+
+Starting in Core 1.9.2, dbt consistently warns when a microbatch model has no input configured with `event_time`.
+
+## Execute, retry, and inspect microbatches
+
+### Batch execution for custom microbatch strategies (`1.10-behavior-changes`)
+
+Core 1.12.0 enables `require_batched_execution_for_custom_microbatch_strategy` by default, so custom microbatch strategies execute in batches.
+
+### Microbatch concurrency (`1.9-guides`)
+
+Set `concurrent_batches: true` to override automatic detection and request parallel execution, or set `concurrent_batches: false` to run batches sequentially.
+
+### Concurrent microbatch failures (`2026-11-dbt-labs-dbt-release-notes`)
+
+In dbt 2.0.11, when a concurrent microbatch fails, dbt cancels that model's batches that have yet to start.
+
+### Microbatch hooks (`1.9`)
+
+Model pre-hooks run on the first batch and post-hooks on the last. During batch execution, Jinja can read the active batch through `model.batch`.
+
+### Retrying failed microbatches (`1.9-guides`)
+
+Run `dbt retry` to reprocess only the failed batches of a microbatch model.
+
+### Retrying microbatch time windows (`1.10`)
+
+From 1.10.20, `dbt retry` recalculates microbatch windows using the original invocation time so the retry uses the same time reference as the initial run.
+
+### Microbatch partial-success exit status (`1.9`)
+
+From 1.9.1, a `PartialSuccess` result makes the invocation exit with a nonzero status, so automation can detect a run with failed batches.
+
+### Per-batch SQL artifacts (`1.9.0`)
+
+For microbatch models, dbt writes compiled SQL and run SQL into separate files for each batch. Inspect the artifact for the batch you want to debug.
+
+## Run project and model hooks
+
+### Run hook failures (`1.9`)
+
+Set `flags: {skip_nodes_if_on_run_start_fails: true}` in `dbt_project.yml` to skip node execution when an `on-run-start` hook fails. The `results` exposed to `on-run-end` omit hook results.
+
+### Rendering hooks in properties YAML (`1.9.0`)
+
+Pre-hooks and post-hooks declared in properties YAML render their Jinja when the hooks run, so they can use values from the execution context.
+
+## Configure and check source freshness
+
+### Source freshness configuration (`1.9`)
+
+From 1.9.5, source freshness can be set under `config.freshness`. From 1.9.6, a table can use explicit `null` there to disable inherited freshness, and 1.9.8 keeps the source node's `freshness` and `config.freshness` values in sync.
 
 ```yaml
-flags:
-  require_batched_execution_for_custom_microbatch_strategy: true
+sources:
+  - name: raw
+    config:
+      freshness:
+        warn_after: {count: 24, period: hour}
+    tables:
+      - name: orders
+        config:
+          freshness: null
 ```
 
-## Microbatch context, hooks, and retries (1.10.0)
+### SQL-driven source freshness (`1.10`)
 
-Model Jinja receives a `batch` context object. Pre-hooks execute only on the first batch and post-hooks only on the last. `dbt retry` honors `--threads`. From Core 1.10.20, a retry recomputes batches with the original invocation time rather than the retry time.
-
-## Query-driven source freshness (1.10.0)
-
-Source and table configs accept `loaded_at_field` and `loaded_at_query`, so freshness may be calculated by a SQL query:
+Use `loaded_at_query` to return a single freshness timestamp from SQL. From 1.10.3, both `loaded_at_query` and `loaded_at_field` can go under source or table `config`, and from 1.10.13 dbt defers the initial rendering of a query configured there.
 
 ```yaml
 sources:
   - name: raw
     tables:
-      - name: events
+      - name: orders
         config:
-          loaded_at_query: "select max(_loaded_at) from raw.events"
+          freshness: {warn_after: {count: 24, period: hour}}
+          loaded_at_query: "select max(loaded_at) from raw.orders"
 ```
 
-## Model freshness (1.10.0 and 1.11.0)
+### Source freshness on adapters without metadata support (`1.11.0-update-2`)
 
-Model freshness for adaptive jobs is config-only. It is skipped without `build_after`. A time-driven `build_after` requires both `count` and `period`:
+Starting in Core 1.11.5, setting `loaded_at_query` suppresses the freshness configuration warning on adapters that lack metadata-based freshness support.
+
+### Project hooks on source freshness (`1.10`)
+
+`dbt source freshness` runs `on-run-start` and `on-run-end` hooks by default. Set `flags.source_freshness_run_project_hooks: false` in `dbt_project.yml` to restore the previous behavior.
+
+### BigQuery batched source freshness (`1.10-behavior-changes`)
+
+`dbt-bigquery` introduces batched source freshness in 1.11.0rc2 behind the disabled-by-default `bigquery_use_batch_source_freshness` flag.
+
+### BigQuery wildcard source freshness (`1.10-behavior-changes`)
+
+In `dbt-bigquery` 1.12.0, enable `bigquery_reject_wildcard_metadata_source_freshness` to reject metadata-based freshness checks on wildcard sources.
+
+### Freshness fallback (`2026-11-dbt-labs-dbt-release-notes`)
+
+Core 1.12.7 falls back to checking selected sources individually when a batched metadata freshness check fails.
+
+## Configure model freshness and adaptive builds
+
+### Model freshness for adaptive jobs (`1.10`)
+
+Set a model's adaptive build interval under `config.freshness.build_after`. The interval requires both `count` and `period`.
 
 ```yaml
 models:
   - name: orders
     config:
       freshness:
-        build_after:
-          count: 12
-          period: hour
+        build_after: {count: 1, period: hour}
 ```
 
-An update-driven trigger may instead specify `updates_on` without `count` or `period`:
+### Update-driven model freshness (`1.11`)
 
-```yaml
-models:
-  - name: orders
-    config:
-      freshness:
-        build_after:
-          updates_on: any
-```
+For update-driven model builds, set `config.freshness.build_after.updates_on` and omit `count` and `period`. A time interval also accepts zero, as in `build_after: {count: 0, period: hour}`.
 
-## Snapshot hard-delete handling (1.9-guides)
+### Model freshness parsing (`1.11.0`)
 
-`hard_deletes` accepts `ignore` (the default), `invalidate`, and `new_record`. `invalidate` closes a deleted row by setting `dbt_valid_to`; `new_record` records the deletion as a new row and adds `dbt_is_deleted`.
+dbt skips model freshness definitions that omit `build_after`. Move any legacy top-level model `freshness` property into `config` when upgrading.
 
-```yaml
-snapshots:
-  - name: my_snapshot
-    config:
-      unique_key: id
-      strategy: timestamp
-      updated_at: updated_at
-      hard_deletes: new_record
-```
+## Sample a build time window
 
-Legacy `invalidate_hard_deletes` remains supported but cannot be combined with `hard_deletes`. Existing snapshot tables are not migrated automatically; migrate their schema and data before changing modes, or use the new mode only for new snapshots. PostgreSQL, BigQuery, Snowflake, and Redshift support this config.
+### Time-window sampling for builds (`1.10`)
 
-## Empty-run context (1.9.0)
-
-Snapshots support `--empty`, and Jinja can inspect `flags.EMPTY`:
-
-```jinja
-{% if flags.EMPTY %}
-  -- schema-only execution
-{% endif %}
-```
-
-## Empty seed relations (1.12.0)
-
-`dbt seed --empty` creates selected seed tables without loading their rows, which supports schema-only setup:
-
-```bash
-dbt seed --empty --select customers
-```
+Use `dbt build --sample "3 days"` to build against a recent time window. Sampling can include referenced seeds, snapshots used as dependencies, and inputs to snapshots.

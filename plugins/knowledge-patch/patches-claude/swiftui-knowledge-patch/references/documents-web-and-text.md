@@ -1,122 +1,121 @@
 # Documents, Web Content, Images, and Text
 
-## Offer distinct document creation paths
+## Document scenes and creation
 
-Define `DocumentCreationSource` values and associate them with
-`NewDocumentButton`. The source selected at launch reaches the creation context
-passed by `DocumentGroup`, allowing separate blank, template, import, or other
-creation flows.
+### Document scene ordering
+
+*Source: `wwdc26-whats-new`.*
+
+Place `DocumentGroup` before `WindowGroup` in `App.body` when the app declares both. This opts the app into SwiftUI's document-based architecture.
+
+### Document creation sources
+
+*Source: `swiftui-2026`.*
+
+Give each launch-scene `NewDocumentButton` a `DocumentCreationSource` with its own ID. SwiftUI passes the selected source through the `DocumentGroup` creation context so the initializer can start the corresponding flow.
 
 ```swift
-extension DocumentCreationSource {
-    static let blank = Self(id: "blank")
-    static let photo = Self(id: "photo")
-}
-
 DocumentGroupLaunchScene("Create a Page") {
-    NewDocumentButton("Blank Page", source: .blank)
-    NewDocumentButton("Page from Photo…", source: .photo)
+    NewDocumentButton("Blank Page", source: DocumentCreationSource(id: "blank"))
+    NewDocumentButton("From Photo", source: DocumentCreationSource(id: "photo"))
+}
+DocumentGroup { document in
+    PageEditor(document: document)
+} { configuration, context in
+    PageDocument(configuration: configuration, context: context)
 }
 ```
 
-## Use snapshot-based document I/O
+## Reading, writing, and exporting documents
 
-The document architecture separates observable editing state from asynchronous
-serialization:
+### Snapshot-based document I/O
 
-- A `WritableDocument` declares its supported formats and produces its snapshot
-  asynchronously.
-- A `DocumentWriter` writes that snapshot.
-- `ReadableDocument` and `DocumentReader` provide the corresponding read path.
-- An `@Observable` document invalidates only views that read changed properties.
+*Source: `swiftui-2026`.*
 
-Declare `DocumentGroup` as the first scene in the app. A writer receives the
-destination URL, the current and previous snapshots for incremental output, and
-a consuming Foundation `Subprogress` for reporting work. It can branch on its
-configured content type to export alternate formats such as PNG.
+Use an `@Observable` model in `DocumentGroup` and conform it to `WritableDocument` to declare supported formats, supply `@MainActor func snapshot(contentType: UTType) async throws -> sending Snapshot`, and select a `DocumentWriter` using `configuration.contentType` in `writer(configuration:)`. The writer gets a destination URL, an optional previous snapshot for incremental writes, and Foundation `Subprogress` for reporting progress.
+
+For reading, `ReadableDocument` declares its supported formats and applies the snapshot returned by a `DocumentReader`.
 
 ```swift
-struct PageWriter: DocumentWriter {
-    typealias Snapshot = PageSnapshot
-
+struct DataWriter: DocumentWriter {
     nonisolated func write(
-        snapshot: sending PageSnapshot,
-        to destination: URL,
-        previous: sending PageSnapshot?,
-        progress: consuming Subprogress
+        snapshot: sending Data, to destination: URL,
+        previous: sending Data?, progress: consuming Subprogress
     ) async throws {
-        // Write changed parts and report progress.
+        try snapshot.write(to: destination)
     }
 }
 ```
 
-For a simpler file-wrapper implementation, use `FileWrapperDocumentReader` and
-`FileWrapperDocumentWriter`. `URLDocumentConfiguration` exposes the document URL
-and last modification date and coordinates access to additional files.
+### URL-based document access
 
-The
-`fileExporter(isPresented:document:contentType:defaultFilename:onCompletion:onCancellation:)`
-overload exports a `WritableDocument`.
+*Source: `framework-updates`.*
 
-## Display and control web content
+A `ReadableDocument` can read directly from the file URL, which lets it use URL-based frameworks or work with large files. Use `URLDocumentConfiguration` to get the file URL and last modification date and to coordinate additional file access.
 
-`WebView(url:)` directly displays a URL and reloads when the URL input changes.
-For observation and control, own an observable `WebPage`, pass it into
-`WebView`, and invoke its load APIs with a `URLRequest`, an HTML string and base
-URL, or data.
+### File-wrapper document adapters
+
+*Source: `swiftui-updates`.*
+
+Use `FileWrapperDocumentReader` and `FileWrapperDocumentWriter` when a `ReadableDocument` or `WritableDocument` uses file wrappers for its I/O.
+
+### Exporting writable documents
+
+*Source: `framework-updates`.*
+
+Pass a `WritableDocument` to `fileExporter(isPresented:document:contentType:defaultFilename:onCompletion:onCancellation:)` to export it to disk in the requested content type.
+
+## Web content and scrolling
+
+### WebPage navigation policy and bundled resources
+
+*Source: `swiftui-2025`.*
+
+Supply a `NavigationDecider` to `WebPage` to allow or cancel a navigation action and adjust its `NavigationPreferences`. To route external links out of the web view, cancel their navigation and hand the URL to SwiftUI’s `openURL` action. Use a `URLSchemeHandler` to serve bundled HTML and CSS through a custom scheme.
+
+### WebView scrolling defaults
+
+*Source: `swiftui-2025`.*
+
+`WebView` bounces on both axes even when the content fits. Use `.scrollBounceBehavior(.basedOnSize, axes: .horizontal)` to restrict horizontal bounce to overflow, and enable the `.look` input kind with `webViewScrollInputBehavior` on visionOS to opt into look-to-scroll.
+
+## Image loading
+
+### AsyncImage HTTP caching
+
+*Source: `swiftui-2026`.*
+
+On the 2027 OS releases, `AsyncImage` caches according to HTTP response headers by default. Use `AsyncImage(request: URLRequest(url: imageURL, cachePolicy: .returnCacheDataElseLoad))` for per-request control, or set a shared session configured with a custom `URLCache` on an ancestor using `.asyncImageURLSession(imageSession)`.
+
+## Text editing and search
+
+### Rich-text formatting rules
+
+*Source: `framework-updates`.*
+
+Use `AttributedTextFormattingDefinition` to define how attributed text can be styled in a particular editing context.
+
+### Find navigation in editable views
+
+*Source: `framework-updates`.*
+
+Use `FindContext` to create a find navigator in views that support text editing.
+
+### Text field completions
+
+*Source: `swiftui-updates`.*
+
+Add completion choices with `textInputSuggestions(_:)` and mark each choice with the text it should insert using `textInputCompletion(_:)`. The label can include details beyond the inserted value.
 
 ```swift
-@State private var page = WebPage()
-
-WebView(page)
-    .onAppear {
-        page.load(URLRequest(url: url))
+TextField("City", text: $city)
+    .textInputSuggestions {
+        Text("Paris, France").textInputCompletion("Paris")
     }
 ```
 
-Initialize a `WebPage` with a `NavigationDecider` to inspect each
-`NavigationAction`, modify `NavigationPreferences`, and allow or cancel the
-navigation. A `URLSchemeHandler` can serve bundled HTML and CSS through a custom
-scheme.
+### Editable search tokens
 
-`WebView` participates in `scrollBounceBehavior` and `findNavigator`. Use
-`webViewScrollPosition` for its scroll position and
-`webViewScrollInputBehavior` to configure input such as visionOS
-look-to-scroll.
+*Source: `swiftui-updates`.*
 
-## Control AsyncImage requests and caching
-
-On the 2027 platform releases, `AsyncImage` uses standard HTTP caching by
-default and respects server cache headers rather than reloading every time an
-image reappears.
-
-Apps built with Xcode 27 can pass a `URLRequest` and install a custom
-`URLSession` and `URLCache` with `asyncImageURLSession(_:)`.
-
-```swift
-AsyncImage(
-    request: URLRequest(
-        url: imageURL,
-        cachePolicy: .returnCacheDataElseLoad
-    )
-)
-.asyncImageURLSession(imageSession)
-```
-
-## Edit attributed text
-
-`TextEditor` accepts a binding to `AttributedString` and provides built-in
-rich-text controls. Apps can customize paragraph styles, transform attributes,
-and restrict which attributes editing permits. Rich text can be persisted with
-SwiftData and exported through `Transferable`.
-
-```swift
-@Binding var comment: AttributedString
-
-TextEditor(text: $comment)
-```
-
-Use `AttributedTextSelection` to represent attributed-text selections and
-`AttributedTextFormattingDefinition` to define the styling allowed in a given
-context. `FindContext` creates a find navigator for views that support text
-editing.
+Pass a binding to `editableTokens:` in `searchable(text:editableTokens:isPresented:placement:prompt:token:)`. The `token` closure receives a binding to the individual token so its view can edit it.

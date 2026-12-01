@@ -1,24 +1,50 @@
 # API values
 
-## Balance-transaction types
+## Payment responses
 
-Balance-transaction `type` parsers and enums must accept:
+From `developer-changelog`:
 
-- `application-fee`
-- `payment-fee`
+Accept `Cartes Bancaires` as a payment `cardLabel`.
 
-The API was already returning these values despite their previous omission
-from the documentation.
+The payment `feeRegion` can also be:
 
-## Locale values
+| Value |
+| --- |
+| `visa-debit-consumer-intra-eea` |
+| `mastercard-debit-consumer-inter` |
+| `visa-debit-consumer-inter` |
+| `cartes-bancaires-consumer` |
+| `cartes-bancaires-business` |
 
-The `locale` field accepts:
+## Balance transaction types
 
-- `en_BE`
-- `en_NL`
+From `developer-changelog`:
 
-## Payment-detail card fee regions
+A balance transaction's `type` can also be:
 
-Payment-detail card fee-region parsers must accept:
+| Value |
+| --- |
+| `api-payment-rolling-reserve-release` |
+| `post-payment-split-payment` |
+| `application-fee` |
+| `payment-fee` |
 
-- `visa-credit-consumer-inter`
+## Private beta Reports API
+
+From `2026-12-mollie-documentation`:
+
+Use `transaction-margin` for `reportType`.
+
+Accept these `statusReason.code` values:
+
+| Value |
+| --- |
+| `generation-failed` |
+| `empty-report` |
+| `validation-failed` |
+
+Update status reason handling from `report-validation-failed` to
+`validation-failed`.
+
+See [API operations](terminals-and-api-operations.md) for report completion
+response details and Get report errors.

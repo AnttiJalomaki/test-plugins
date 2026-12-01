@@ -1,149 +1,123 @@
 # Security, Networking, and Data Access
 
-## Intent hardening
+## Local networks and profile boundaries
 
-### Preserve nested-intent launch protection
+### Local-network protection testing (Android 16; api-36)
 
-Android 16 protects every app from unsafe nested-intent launches. If a
-legitimate flow breaks, code compiled against API 36 can call
-`removeLaunchSecurityProtection()` on the nested `Intent` before launching it.
-Use that escape hatch only after validating the flow because it restores the
-intent-redirection risk.
+On Android 16, opt in with the command below and reboot to test LAN socket failures without Nearby devices access, including native sockets, host-app WebView traffic, and multicast. The test applies within the app process, so operations performed out of process through APIs such as `NsdManager` are exempt during this phase.
 
-### Opt into strict incoming matching
-
-API 36 apps can require cross-app explicit intents to match the target
-component's filter and can prevent actionless intents from matching:
-
-```xml
-<application android:intentMatchingFlags="enforceIntentFilter" />
-```
-
-A component can override the application setting with `none`.
-`allowNullAction` selectively permits an absent action. Test callers before
-enforcing the setting because explicit intents that previously bypassed filter
-matching can be rejected.
-
-## Local-network access
-
-### Test denial on Android 16
-
-Android 16 local-network protection is opt-in rather than enforced. Enable the
-compatibility change and reboot:
-
-```shell
+```sh
 adb shell am compat enable RESTRICT_LOCAL_NETWORK com.example.app
+adb reboot
 ```
 
-The test gates in-process LAN TCP, UDP, multicast, broadcast, and native
-sockets, while internet traffic remains available. Out-of-process framework
-APIs such as `NsdManager` are not restricted in this test phase. Declaring and
-granting `NEARBY_WIFI_DEVICES` restores gated LAN access.
+Declare `android.permission.NEARBY_WIFI_DEVICES` and grant Nearby devices access in Settings to restore LAN access while the test is enabled.
 
-Exercise denial and revocation now rather than assuming the early behavior is
-the final permission contract.
+### Local network access requires a runtime grant (Android 17; api-37)
 
-### Request the dedicated permission for API 37
+Apps targeting API 37 or higher must declare and request `android.permission.ACCESS_LOCAL_NETWORK` for direct LAN discovery and connections. It belongs to `NEARBY_DEVICES`, so an existing grant in that group avoids another prompt, and system-mediated device pickers can provide access without requesting the permission.
 
-API 37 targets must declare and request `ACCESS_LOCAL_NETWORK`, in the
-`NEARBY_DEVICES` group, for LAN discovery and connections:
+### Cross-profile loopback is blocked (Android 17; api-37)
+
+Android 17 blocks loopback traffic between profiles by default, regardless of the app's target SDK. A loopback server and its client can still communicate inside a single profile.
+
+## Cross-app intent matching, launches, and URI grants
+
+### Receiver-controlled intent matching (Android 16; api-36)
+
+At target API 36, the receiving app can enforce stricter cross-app intent matching so explicit intents must match the target component’s filters and filter matching requires an action. Components can override the app-wide setting with `none` or use `enforceIntentFilter|allowNullAction` to permit actionless matches.
 
 ```xml
-<uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+<application android:intentMatchingFlags="enforceIntentFilter">
+    <!-- App components -->
+</application>
 ```
 
-An existing nearby-device grant avoids another prompt. Use the system-mediated
-device picker when the app can operate without direct permission.
+### Background activity launch restrictions extend to IntentSender (Android 17; api-37)
 
-### Cross-profile loopback is blocked
+At target API 37 or higher, account for background activity launch restrictions when using `IntentSender`. Replace `MODE_BACKGROUND_ACTIVITY_START_ALLOWED` with a scoped opt-in such as `MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE` when the launch should depend on caller visibility.
 
-Android 17 blocks loopback traffic between profiles for all apps regardless of
-target SDK. Loopback within one profile is unchanged. Replace cross-profile
-localhost channels with a supported cross-profile mechanism.
+### Explicit URI grants for sharing and image capture (Android 17; api-37)
 
-## TLS and cleartext
+Android 17 can flag implicit URI permission grants ahead of their removal in Android 18. Add `FLAG_GRANT_READ_URI_PERMISSION` to `ACTION_SEND` and `ACTION_SEND_MULTIPLE`, and add both read and write grant flags to `ACTION_IMAGE_CAPTURE`.
 
-### Encrypted Client Hello is target-gated
+```kotlin
+StrictMode.setVmPolicy(
+    StrictMode.VmPolicy.Builder()
+        .detectImplicitUriPermissionGrant()
+        .penaltyLog()
+        .build()
+)
+```
 
-For API 37 targets, TLS connections use ECH when both the networking library
-and server support it; otherwise they send ECH GREASE. Network Security
-Configuration accepts `<domainEncryption>` beneath `<base-config>` or
-`<domain-config>` to enable or disable ECH globally or per domain.
+## Health, location, and selected-media access
 
-### Certificate transparency defaults on
+### Granular health sensor permissions (Android 16; api-36)
 
-Certificate transparency is automatically enabled for API 37 targets. Unlike
-API 36 behavior, it requires no explicit opt-in. Test private PKI, interception,
-and exceptional endpoints before raising the target.
+At target API 36, APIs that required `BODY_SENSORS` or `BODY_SENSORS_BACKGROUND`, including heart-rate sensors and health foreground services, require the corresponding `android.permission.health` permissions such as `READ_HEART_RATE` for while-in-use access and `READ_HEALTH_DATA_IN_BACKGROUND` for background access. Mobile apps must declare an activity that displays the privacy policy to retain the granular grants.
 
-### Move cleartext exceptions into network configuration
+### Selected-media access can revoke app-owned media (Android 16; api-36)
 
-`android:usesCleartextTraffic` is planned to stop authorizing HTTP at a future
-target SDK. Move domain-specific exceptions to Network Security Configuration.
+On Android 16, when users grant limited photo and video access to an app targeting API 36 or higher, the picker preselects app-owned media. Deselecting those items also revokes the app’s access to them.
 
-Apps with a minimum API below 24 must temporarily keep both the manifest
-mechanism and network configuration. Apps with a minimum of 24 or later need
-only Network Security Configuration.
+### Session location grant through a system button (Android 17; api-37)
 
-## SMS and one-time passwords
+The system-rendered location button can be embedded through Jetpack and grants precise location for the current session when tapped. It requires `USE_LOCATION_BUTTON`.
 
-On Android 17, WebOTP messages are withheld for three hours from every app
-except the domain-verified recipient and exempt handlers, regardless of target
-SDK. API 37 targets also lose immediate access to ordinary OTP-bearing SMS.
+## OTP, password visibility, and contacts
 
-During the delay, both `SMS_RECEIVED_ACTION` delivery and SMS provider queries
-are filtered. Use SMS Retriever or SMS User Consent for OTP flows.
+### SMS OTP access can be delayed by three hours (Android 17; api-37)
 
-## Contacts and URI sharing
+On Android 17, unverified recipients of WebOTP messages face a three-hour delay regardless of target SDK, and at target API 37 or higher the delay also applies to standard SMS OTPs for most apps. The system withholds `SMS_RECEIVED_ACTION` and filters SMS provider queries during the delay, so migrate code extraction to SMS Retriever or SMS User Consent.
 
-### Join contact account data through RawContacts
+### Password visibility follows the input device (Android 17; api-37)
 
-For API 37 targets, `ContactsContract.Data` no longer exposes `ACCOUNT_NAME`,
-`ACCOUNT_TYPE`, or `ACCOUNT_TYPE_AND_DATA_SET`. Obtain these columns from
-`RawContacts` by joining on `RAW_CONTACT_ID`.
+At target API 37 or higher, `show_passwords_physical` hides every password character by default for physical input, while touchscreen input follows `show_passwords_touch`. Standard fields handle the settings automatically, and custom password fields can use `ShowSecretsSetting`.
 
-When querying `Data` without `READ_CONTACTS`, `StrictColumns` and
-`StrictGrammar` reject incompatible SQL with an exception. Do not depend on
-previously permissive projections or query syntax.
+### Contact account columns move out of the data view (Android 17; api-37)
 
-### Make URI grants explicit
+At target API 37 or higher, fetch `ACCOUNT_NAME`, `ACCOUNT_TYPE`, and `ACCOUNT_TYPE_AND_DATA_SET` from `ContactsContract.RawContacts`, joining on `ContactsContract.Data.RAW_CONTACT_ID`.
 
-Android 18 will stop implicitly granting URI access for `ACTION_SEND`,
-`ACTION_SEND_MULTIPLE`, and `ACTION_IMAGE_CAPTURE`. Android 17 adds
-`StrictMode.VmPolicy.Builder.detectImplicitUriPermissionGrant()` to expose
-dependencies before enforcement.
+### Contacts queries without permission use strict SQL checks (Android 17; api-37)
 
-Add `FLAG_GRANT_READ_URI_PERMISSION` to send intents. Add both read and write
-grant flags to image-capture intents.
+At target API 37 or higher, queries against `ContactsContract.Data` without `READ_CONTACTS` are subject to `StrictColumns` and `StrictGrammar`. Unsupported columns or query expressions cause the query to throw.
 
-## Media access and change tokens
+## Transport security, keys, and signing
 
-### Treat MediaStore versions as opaque
+### TLS Client Hello encryption (Android 17; api-37)
 
-For API 36 targets, `MediaStore.getVersion()` returns an app-specific value.
-Use it only as an opaque change token. Do not parse it or use it to infer device
-information.
+At target API 37 or higher, a networking library with Encrypted Client Hello support uses it with compatible servers and sends ECH GREASE when negotiation is unavailable. Set the `<domainEncryption>` mode to `enabled` or `disabled` in Network Security Configuration under `<base-config>` or `<domain-config>`.
 
-### App ownership does not override limited access
+### Certificate transparency defaults to enabled (Android 17; api-37)
 
-For API 36 targets on Android 16, the Photo Picker initially selects app-owned
-photos and videos when the user grants access to selected media only. The user
-can deselect those items and immediately revoke access despite app ownership.
-Handle loss of access on every reopen or query.
+Android 17 enables certificate transparency by default for apps targeting API 37 or higher.
 
-## Keystore and cryptography
+### Cleartext traffic configuration (Android 17; api-37)
 
-### Enforce per-app key budgets
+A future target SDK will deprecate `android:usesCleartextTraffic`. Migrate HTTP exceptions to per-domain Network Security Configuration, and also set `android:usesCleartextTraffic="true"` if the app still supports API levels below 24.
 
-Android 17 caps non-system API 37-targeted apps at 50,000 Android Keystore keys
-and other apps at 200,000. Creating another key throws `KeyStoreException`.
+### Per-app Android Keystore limits (Android 17; api-37)
 
-For API 37 targets, `getNumericErrorCode()` returns `ERROR_TOO_MANY_KEYS`.
-Older targets receive `ERROR_INCORRECT_USAGE`. Bound key creation and clean up
-obsolete keys instead of treating creation as unbounded.
+Android 17 caps non-system apps targeting API 37 or higher at 50,000 keys and other apps at 200,000. Creation beyond the limit throws `KeyStoreException`, with `getNumericErrorCode()` returning `ERROR_TOO_MANY_KEYS` at target API 37 or higher and `ERROR_INCORRECT_USAGE` at lower targets.
 
-### HPKE has a public provider interface
+### APK Signature Scheme v3.2 (Android 17; api-37)
 
-Android 17 exposes a public service-provider interface for hybrid public key
-encryption implementations. Use the public interface rather than private or
-platform-internal hooks.
+Android 17 introduces APK Signature Scheme v3.2 for hybrid signing with RSA or elliptic-curve signatures and ML-DSA.
+
+### Public HPKE provider interface (Android 17; api-37)
+
+Cryptographic providers can implement Hybrid Public Key Encryption through a public service provider interface on Android 17.
+
+## Native libraries and direct hardware access
+
+### Dynamically loaded native files must be read-only (Android 17; api-37)
+
+For apps targeting API 37 or higher, `System.load()` throws `UnsatisfiedLinkError` if the native library file is writable.
+
+### Direct NPU access requires a declared feature (Android 17; api-37)
+
+Apps targeting API 37 or higher must declare the `FEATURE_NEURAL_PROCESSING_UNIT` hardware feature to access the NPU directly.
+
+### Mali GPU driver access (Android 16; api-36)
+
+On devices that enforce Android 16’s Mali GPU policy, production builds block development-only and deprecated GPU IOCTLs and reserve profiling IOCTLs for the shell or debuggable apps. A SELinux `ioctl` denial on `/dev/mali0` can identify affected direct driver calls.

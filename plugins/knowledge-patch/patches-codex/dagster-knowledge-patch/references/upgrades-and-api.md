@@ -1,178 +1,313 @@
 # Upgrades and API migration
 
-## API lifecycle and package ownership
+## Runtime requirements and API lifecycle
 
-### Lifecycle decorators (since 1.10.0)
+### Runtime and integration requirements
 
-Dagster distinguishes `@preview`, `@beta`, and `@superseded` APIs, with
-matching annotations and warnings. `@experimental` and its annotations and
-warnings were removed; choose `@preview` or `@beta` instead.
+Dagster 1.9 drops Python 3.8 support and requires `pydantic>=2`. Upgrade both in environments that still use Python 3.8 and Pydantic 1.
 
-### Package support changes (since 1.10.0)
+*Source: `upgrade-guide`.*
 
-`dagster-blueprints` was removed. Components under development became its
-conceptual successor. `dagster-sdf` moved to the community-supported
-repository.
+`dagster` supports Python 3.13 from 1.11.2, includes `tzdata` from 1.11.7, supports Protobuf 6.x from 1.11.8, and drops the `click<8.2` cap in 1.11.14. `dagster-pandera` adds Pandera 0.24.0 support and drops 0.23.1 and earlier, and `dagster-deltalake` and `dagster-deltalake-polars` require `deltalake>=1.0.0` from 1.11.13.
 
-## Freshness migration
+*Source: `1.11.0`.*
 
-### New and legacy policy names (since 1.11.0)
+From 1.12.2, Dagster requires Python 3.10 or later. `dg plus deploy` supports Python 3.13 and 3.14 from 1.12.8, and core and most libraries support 3.14 from 1.12.9.
 
-The old `FreshnessPolicy` became `LegacyFreshnessPolicy`. On the 1.11 surface,
-importing `FreshnessPolicy` from top-level `dagster` errors; legacy code can
-temporarily import the deprecated alias from `dagster.deprecated`.
+*Source: `1.12.0`.*
 
-The `freshness_policy` field on assets and specs carries the new policy type,
-and `ResolvedAssetSpec` resolvers can set it.
+Dagster 1.13.30 requires Python 3.11 or later. Dagster+ Serverless stops publishing Python 3.10 base images, and existing Python 3.10 PEX code locations continue running on the last Python 3.10 base image.
 
-### Stable top-level imports (1.12-upgrade)
+*Source: `2026-11-dagster-io-dagster-release-notes`.*
 
-`FreshnessPolicy` and `apply_freshness_policy` moved out of preview and are
-exported by top-level `dagster`. Replace imports from
-`dagster.preview.freshness`:
+Dagster 1.13.28 supports Protobuf 7.
 
-```python
-from dagster import FreshnessPolicy, apply_freshness_policy
-```
+*Source: `2026-10-dagster-io-dagster-release-notes`.*
 
-The `FreshnessDaemon` runs by default to evaluate policies. Disable that
-behavior explicitly only when automatic evaluation is unwanted:
+### Yanked webserver release
 
-```yaml
-freshness:
-  enabled: false
-```
+Use 1.12.17 or later in the 1.12 series if upgrading past 1.12.15. The yanked 1.12.16 release omitted the UI from the published `dagster-webserver` package.
 
-### Remove legacy parameters (1.13-upgrade)
+*Source: `1.12.0`.*
 
-`@observable_source_asset` no longer accepts `legacy_freshness_policy` or
-`auto_observe_interval_minutes`. Use `automation_condition` with schedule- or
-sensor-based automation.
+### Integration package support
 
-Legacy freshness-policy parameters were also removed from `AssetsDefinition`,
-`AssetOut`, and `load_assets_from_*` helpers. dbt and Sling translators no
-longer expose `get_freshness_policy` or parse legacy freshness policies from
-integration configuration.
+`dagster-blueprints` was removed, and `dagster-sdf` moved to community support.
 
-## Asset API migration
+*Source: `1.10.0`.*
 
-### External asset helpers (1.13-upgrade)
+### API lifecycle decorators
 
-`external_asset_from_spec` and `external_assets_from_specs` were removed. Pass
-`AssetSpec` objects directly to `Definitions`, or construct an
-`AssetsDefinition` from them.
+Replace `@experimental` with `@preview` or `@beta`. The lifecycle also includes `@superseded`, with corresponding annotations and warnings.
+
+*Source: `1.10.0`.*
+
+## Definitions, dependencies, and external asset specs
+
+### External asset helpers removed
+
+`external_asset_from_spec` and `external_assets_from_specs` were removed. Pass specs directly to `Definitions`, or build an `AssetsDefinition` from the specs if you need an asset definition object.
 
 ```python
 from dagster import AssetSpec, Definitions
 
-defs = Definitions(assets=[AssetSpec("my_asset")])
+defs = Definitions(assets=[AssetSpec("upstream")])
 ```
 
-### Dependency sequences (1.13-upgrade)
+*Source: `1.13-upgrade`.*
 
-The `deps` argument no longer accepts one bare `AssetKey`. Wrap a dependency
-in a sequence, and use `AssetDep` when it needs configuration such as a
-partition mapping.
+### Asset dependencies require a sequence
+
+Wrap a single `AssetKey` passed to `deps` in a sequence. Use `AssetDep` for dependencies that need configuration such as a partition mapping.
 
 ```python
 from dagster import AssetDep, asset
 
 @asset(deps=[AssetDep("upstream")])
-def downstream(): ...
+def downstream():
+    ...
 ```
 
-### Asset-spec resolution (1.13-upgrade)
+*Source: `1.13-upgrade`.*
 
-`Definitions.get_all_asset_specs()` was removed. Call
-`Definitions.resolve_all_asset_specs()`.
+### Duplicate asset specifications
 
-### Asset-selection keyword (since 1.10.0)
+From 1.10.18, supplying different `AssetSpec` objects with the same key to asset definitions or `Definitions` emits a warning. Make the key unique or supply a single spec before upgrading to 1.11, where the conflict becomes an error.
 
-Use `include_external_assets` instead of the renamed `include_sources`
-keyword on `AssetSelection` APIs.
+*Source: `1.10.0`.*
 
-## Component migration
+### Transforming asset specs in Definitions
 
-### Definitions-folder loading (since 1.11.0)
-
-`load_defs` is deprecated and no longer public. Use
-`load_from_defs_folder(path)`.
-
-Sling and Airflow Components replaced `asset_post_processors` with top-level
-`post_processors`. `SlingReplicationCollectionComponent` receives
-`connections` directly rather than the deprecated `sling` YAML field or
-Python `resource` argument.
-
-### Loading helper names (since 1.12.0)
-
-`ComponentLoadContext.build_defs_at_path` and `load_component_at_path` became
-`build_defs` and `load_component`. The old names remained temporarily for
-compatibility.
-
-### Removed compatibility helpers (1.13-upgrade)
-
-`ComponentLoadContext.load_component_at_path` and `build_defs_at_path` are
-removed. Use `context.load_component(...)` and `context.build_defs(...)`.
-
-## CLI migration
-
-### Project scaffolding (since 1.11.0)
-
-`create-dagster project` superseded `dagster project scaffold` and creates the
-modern `src/` plus `defs/` layout.
-
-### Removed and renamed commands (since 1.12.0)
-
-- All `dagster project` commands are removed; use `create-dagster`.
-- Replace removed `dg docs integrations` with `dg utils integrations`.
-- Replace deprecated `dagster-cloud ci check` with
-  `dg plus deploy start`, which validates the deployment.
-
-### Further CLI changes (since 1.13.0)
-
-`dg utils integrations` is now removed. `dg api run launch` launches runs
-through the Dagster+ API.
-
-## Integration API migration
-
-### Airbyte removals (1.13-upgrade)
-
-Replace removed `AirbyteState` with `AirbyteJobStatusType`.
-`build_airbyte_assets()` no longer accepts `legacy_freshness_policy` or
-`auto_materialize_policy`.
-
-### Looker, Power BI, and Sigma loaders (1.13-upgrade)
-
-The following `build_defs` methods were removed:
-
-- `DagsterLookerResource.build_defs`;
-- `PowerBIWorkspace.build_defs`;
-- `SigmaOrganization.build_defs`.
-
-Call `load_looker_asset_specs`, `load_powerbi_asset_specs`, or
-`load_sigma_asset_specs`, and pass the returned specs to `Definitions`. These
-loaders require translator instances, not classes.
+In 1.10.19, `Definitions.map_asset_specs` dropped its `selection` argument. Use `Definitions.map_resolved_asset_specs` to transform a selection.
 
 ```python
-defs = Definitions(
-    assets=load_looker_asset_specs(
-        looker_resource,
-        dagster_looker_translator=MyTranslator(),
-    )
+from dagster import AssetSelection
+
+updated_defs = defs.map_resolved_asset_specs(
+    lambda spec: spec.replace_attributes(group_name="reporting"),
+    selection=AssetSelection.assets("daily_sales"),
 )
 ```
 
-Deprecated translator key helpers were also removed. Custom translators should
-implement `get_asset_spec(...)` and derive keys from its returned spec.
+*Source: `1.10.0`.*
 
-## Upgrade checks
+### Definitions lookup and resolution
 
-1. Search source and YAML for all removed method, field, and command names.
-2. Validate that Components use current loading helpers and state storage.
-3. Confirm freshness policies are imported from top-level `dagster` and that
-   daemon evaluation is intentional.
-4. Validate asset dependency sequences, external specs, partition mappings,
-   and duplicate asset keys.
-5. Run database migrations and declare PostgreSQL drivers explicitly.
-6. Exercise custom executors against resource initialization failures.
-7. Validate integration translator instances and generated asset specs.
+From 1.10.19, `Definitions.get_all_asset_specs()` returns specs only for assets supplied directly as `AssetSpec` or `AssetsDefinition` objects, and `get_assets_def()` returns a directly supplied definition without resolving it. `get_job_def()` warns when a job is unresolved or missing.
+
+*Source: `1.10.0`.*
+
+`Definitions.get_all_asset_specs()` was removed. Use `defs.resolve_all_asset_specs()` to retrieve the resolved specs.
+
+*Source: `1.13-upgrade`.*
+
+### Definitions validation at code location load
+
+From 1.8, constructing `Definitions` can succeed even when definitions conflict or a resource dependency is missing. Dagster raises these errors when it loads the code location, and tests can surface them earlier with `Definitions.validate_loadable(defs)`.
+
+*Source: `1.13.0-guide`.*
+
+### I/O managers for external asset specs
+
+When replacing a `SourceAsset` with an `AssetSpec` in 1.8 or later, carry over its I/O manager binding with the `dagster/io_manager_key` metadata entry.
+
+```python
+from dagster import AssetSpec
+
+upstream = AssetSpec("upstream", metadata={"dagster/io_manager_key": "warehouse_io"})
+```
+
+*Source: `1.10.0-guide`.*
+
+## Freshness API migration
+
+### Freshness imports and legacy policy arguments
+
+Use `from dagster.deprecated import FreshnessPolicy` to keep using the policy renamed `LegacyFreshnessPolicy`. The `freshness_policy` argument on `@asset` and `AssetSpec` now accepts the new policy type, and 1.11.14 adds support for that field to `ResolvedAssetSpec` and related resolvers.
+
+*Source: `1.11.0`.*
+
+In 1.11, pass an existing legacy policy with `legacy_freshness_policy=` in `@asset`, `@asset_check`, `AssetSpec.replace_attributes()`, `AssetSpec.merge_attributes()`, `AssetsDefinition.from_op()`, and `AssetsDefinition.from_graph()`. For policies keyed by output name, both `AssetsDefinition` factories renamed `freshness_policies_by_output_name=` to `legacy_freshness_policies_by_output_name=`.
+
+```python
+from dagster import AssetsDefinition
+
+orders_asset = AssetsDefinition.from_op(
+    orders_op,
+    legacy_freshness_policies_by_output_name={"result": legacy_policy},
+)
+```
+
+*Source: `1.11.0-guide`.*
+
+Replace imports from `dagster.preview.freshness` with top-level `dagster` imports when upgrading to 1.12.
+
+```python
+from dagster import FreshnessPolicy, apply_freshness_policy
+```
+
+*Source: `1.12-upgrade`.*
+
+`AssetsDefinition` drops `legacy_freshness_policies_by_output_name`, and `AssetOut`, `load_assets_from_modules`, `load_assets_from_current_module`, `load_assets_from_package_module`, and `load_assets_from_package_name` drop `legacy_freshness_policy`. Replace those legacy settings with freshness checks or automation conditions.
+
+*Source: `1.13-upgrade`.*
+
+### Legacy freshness configuration
+
+Use `FreshnessPolicy` for new freshness definitions because the `build_*_freshness_checks` helpers are superseded. `DagsterDbtTranslator` and `DagsterSlingTranslator` removed `get_freshness_policy` and automatic loading of legacy policies from integration configuration.
+
+*Source: `1.12.0`.*
+
+### Observable source asset arguments
+
+`@observable_source_asset` no longer accepts `legacy_freshness_policy` or `auto_observe_interval_minutes`. Configure automation with `automation_condition=` or use a schedule or sensor.
+
+*Source: `1.13-upgrade`.*
+
+## Resources, contexts, and callable annotations
+
+### Async resource lifecycles
+
+From 1.10.5, `ConfigurableResource` accepts an async generator for `yield_for_execution`. For direct invocation of code that uses such a resource, pass an `event_loop` to the context builder.
+
+```python
+from dagster import ConfigurableResource
+
+class AsyncResource(ConfigurableResource):
+    async def yield_for_execution(self, context):
+        yield self
+```
+
+*Source: `1.10.0`.*
+
+### Resource run property
+
+From 1.10.14, read `context.run` on `InitResourceContext`. The former `context.dagster_run` property is deprecated.
+
+*Source: `1.10.0`.*
+
+### Configurable resource unions
+
+From 1.11.14, `ConfigurableResource` fields accept union annotations such as `Foo | Bar`.
+
+*Source: `1.11.0`.*
+
+### Secret resource fields
+
+From 1.12.7, mark a resource field with `dagster__is_secret` to hide its value in the UI.
+
+```python
+from dagster import ConfigurableResource
+from pydantic import Field
+
+class ApiResource(ConfigurableResource):
+    api_token: str = Field(json_schema_extra={"dagster__is_secret": True})
+```
+
+*Source: `1.12.0`.*
+
+### Resource defaults in Launchpad
+
+From 1.12.18, select **Scaffold all default config** in Launchpad to view and edit optional resource defaults, which are now omitted from the initial editor contents.
+
+*Source: `1.12.0`.*
+
+### Asset and op context types
+
+In 1.9, `AssetExecutionContext` stopped inheriting from `OpExecutionContext`, so `isinstance(context, OpExecutionContext)` no longer matches an asset context. Use `AssetExecutionContext | OpExecutionContext` to annotate helpers that accept both.
+
+*Source: `1.10.0-guide`.*
+
+### Abstract collection input annotations
+
+From 1.13.4, op and asset inputs can use `typing.Mapping` and `typing.Sequence` annotations, for example `rows: Sequence[str]`.
+
+*Source: `1.13.0`.*
+
+### Custom signatures on callable objects
+
+From 1.13.24, when a callable object provides `__signature__`, Dagster uses it to interpret annotated resource parameters for assets and sensors.
+
+*Source: `2026-09-dagster-io-dagster-release-notes`.*
+
+### Output partition context properties
+
+From 1.8, replace `OpExecutionContext.asset_partition_key_for_output()`, `asset_partition_keys_for_output()`, `asset_partition_key_range_for_output()`, and `asset_partitions_time_window_for_output()` with `context.partition_key`, `context.partition_keys`, `context.partition_key_range`, and `context.partition_time_window`, respectively.
+
+*Source: `upgrade-guide`.*
+
+### Standard datetimes in public APIs
+
+From 1.8, values such as the bounds of `context.partition_time_window` are timezone-aware standard Python datetimes. Code that calls Pendulum methods can convert a bound first with `pendulum.instance(window_start)`.
+
+*Source: `1.13.0-guide`.*
+
+## I/O manager and versioning migration
+
+### I/O manager calls for outputs typed as `None` or `Nothing`
+
+From 1.6, Dagster skips `IOManager.handle_output` for outputs typed as `None` or `Nothing`, whether declared with a return annotation or through `Out`. For a dependency used only to order assets, declare `deps` on the downstream asset so Dagster skips `IOManager.load_input` as well.
+
+```python
+from dagster import asset
+
+@asset
+def upstream() -> None:
+    pass
+
+@asset(deps=[upstream])
+def downstream() -> None:
+    pass
+```
+
+*Source: `1.12.0-guide`.*
+
+### Default job I/O manager from Definitions
+
+From 1.3, a job that leaves `io_manager` unset in its own resource definitions uses the `io_manager` supplied to `Definitions` when one is present. `BindResourcesToJobs` has no effect after this change.
+
+*Source: `1.13.0-guide`.*
+
+### Op job memoization removed
+
+Dagster 1.8 removes `MemoizableIOManager`, `VersionStrategy`, `SourceHashVersionStrategy`, `OpVersionContext`, `ResourceVersionContext`, and `MEMOIZED_RUN_TAG`. Use asset `code_version`, data versions, and automation conditions for version-aware execution.
+
+*Source: `upgrade-guide`.*
+
+### Filesystem and cloud I/O managers for assets
+
+In 0.15, `fs_io_manager` replaces `fs_asset_io_manager` as the default for asset jobs and stores asset outputs under asset-key paths. Replace the removed `adls2_pickle_asset_io_manager`, `gcs_pickle_asset_io_manager`, and `s3_pickle_asset_io_manager` with the corresponding managers whose names end in `_pickle_io_manager`.
+
+*Source: `upgrade-guide`.*
+
+### Legacy intermediate storage configuration
+
+In 0.10, migrate pipeline run config from top-level `storage` or `intermediate_storage` to an I/O manager. Bind `fs_io_manager` as the `io_manager` resource and place the filesystem base directory at `resources.io_manager.config.base_dir`.
+
+*Source: `upgrade-guide`.*
+
+## Run identifiers and historical asset events
+
+### Custom run IDs must be UUIDs
+
+From 1.7, run creation rejects a custom `run_id` that is not a UUID. Update tests and tooling that supply literal IDs.
+
+*Source: `upgrade-guide`.*
+
+### Run tag key requirements
+
+From 1.7, use letters, digits, dashes, underscores, and periods in run tag keys. A key may have a slash-separated prefix, with a limit of 63 characters each for the prefix and main key.
+
+*Source: `1.10.0-guide`.*
+
+### Legacy asset-event serialization
+
+Dagster 1.2 removes query support for asset events stored with the pre-0.9.19 asset-key format. Contact Dagster support for tooling to migrate those legacy events before relying on them in queries.
+
+*Source: `1.12.0-guide`.*
+
+### Recovering missing asset catalog entries
+
+When upgrading directly from 0.9.22 or earlier to 0.11.0, assets that were never materialized on 0.9.16 or later can disappear from the catalog. Run `dagster instance reindex` or materialize the affected assets again to restore their entries while preserving their event history.
+
+*Source: `1.12.0-guide`.*

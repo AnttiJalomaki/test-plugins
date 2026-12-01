@@ -1,7 +1,7 @@
 ---
 name: php-knowledge-patch
 description: PHP
-version: "8.5.0"
+version: "8.6.0"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,189 +10,194 @@ metadata:
 
 # PHP Knowledge Patch
 
-Use this skill when PHP work touches the deprecations, runtime changes, extension
-behavior, build requirements, security releases, or new APIs documented here.
-Start with the breaking-change notes below, then open the topic reference that
-matches the code under review.
+Use this skill when migrating PHP code, updating extension integrations,
+investigating changed runtime behavior, or configuring PHP builds, CLI, and FPM.
+It covers compatibility changes, deprecations, extension APIs, and configuration.
+Use the topic references for complete guidance, version attribution, and library
+or platform conditions; the quick reference below highlights common migration work.
 
-## Reference index
+## Topic index
 
 | Reference | Topics |
 | --- | --- |
-| [Language and Runtime](references/language-and-runtime.md) | Syntax, types, constants, properties, cloning, attributes, errors, comparison, SPL, and core behavior |
-| [Database, Sessions, and Persistence](references/database-sessions-and-persistence.md) | MySQLi, PDO, PostgreSQL, Firebird, SQLite, DBA, ODBC, sessions, cookies, and security patch releases |
-| [Extensions, System APIs, and Builds](references/extensions-system-and-builds.md) | Extension deprecations, validation, PCNTL, OPcache, dependencies, configuration, streams, locale, and files |
-| [Networking, Crypto, Patterns, and I/O](references/networking-crypto-patterns-and-io.md) | cURL, OpenSSL, PCRE, filters, CSV, mail, Readline, and response headers |
-| [XML, SOAP, Text, and Media](references/xml-soap-text-and-media.md) | DOM, XMLReader/Writer, XSL, SOAP, SimpleXML, mbstring, Intl formatting, EXIF, and image metadata |
+| [Language and runtime](references/language-and-runtime.md) | Types, constants, cloning, reflection, lazy objects, containers, diagnostics, filtering, serialization |
+| [Database, sessions, and persistence](references/database-sessions-and-persistence.md) | PDO parsing and fetching, MySQLi, PostgreSQL, SQLite, session settings and handlers |
+| [Extensions, system APIs, and builds](references/extensions-system-and-builds.md) | Security upgrades, build dependencies, OPcache, INI, CLI, FPM, PCNTL, FFI, LDAP, dates, GMP, SNMP |
+| [Networking, crypto, patterns, and I/O](references/networking-crypto-patterns-and-io.md) | cURL, OpenSSL, TLS, Sodium, PCRE, sockets, streams, CSV, URI, mail, archives, compression |
+| [XML, SOAP, text, and media](references/xml-soap-text-and-media.md) | DOM, SimpleXML, XML, XSL, SOAP, Intl, MBString, GD, EXIF, image formats |
 
 ## Breaking changes and deprecations
 
-### Replace deprecated core syntax
+### Build and deployment changes
 
-- Replace `(boolean)`, `(integer)`, `(double)`, and `(binary)` with `(bool)`,
-  `(int)`, `(float)`, and `(string)`.
-- End `case` labels with `:` rather than `;`.
-- Replace backtick execution with `shell_exec()`.
-- Replace non-numeric string `++` with `str_increment()`.
-- Use an explicit empty-string key instead of a `null` array offset or a `null`
-  key passed to `array_key_exists()`.
+PHP 8.5 builds in and loads OPcache. Remove `--enable-opcache` and
+`--disable-opcache` from build scripts and the `zend_extension` line that loads
+`opcache.so` or `php_opcache.dll`. Control caching with `opcache.enable` and
+`opcache.enable_cli`.
 
-### Replace deprecated lifecycle and error paths
+PHP 8.5 removes the `-z` flag from CLI and CGI. Load external Zend extensions
+with `zend_extension` in INI configuration.
 
-- Do not produce output inside a user output handler.
-- Make `__debugInfo()` return an array.
-- Prefer `__serialize()` and `__unserialize()` over `__sleep()` and
-  `__wakeup()`; custom `SplFixedArray` subclasses should use the same modern
-  hooks instead of `SplFixedArray::__wakeup()`.
-- Replace `trigger_error($message, E_USER_ERROR)` with an exception for a
-  recoverable failure or `exit()` for an unrecoverable one.
-- Use `fpow()` when IEEE 754 behavior is wanted for zero raised to a negative
-  power.
+PHP 8.5.9 fixes a BCMath out-of-bounds write (CVE-2026-17544,
+GHSA-x692-q9x7-8c3f). See the system reference for the branch-specific security
+upgrade targets.
 
-### Update renamed entry points
+### Language and runtime checks
 
-| Deprecated form | Replacement |
-| --- | --- |
-| ISO-string `DatePeriod` constructor | `DatePeriod::createFromISO8601String()` |
-| Multi-argument Intl calendar setters/constructors | `setDate()`, `setDateTime()`, `createFromDate()`, or `createFromDateTime()` |
-| Multi-argument `ldap_connect()` / `ldap_exop()` | `ldap_connect_wallet()` / `ldap_exop_sync()` |
-| One-argument `ReflectionMethod::__construct()` | `ReflectionMethod::createFromMethodName()` |
-| Two-argument `stream_context_set_option()` | `stream_context_set_options()` |
-| `lcg_value()` | `Random\Randomizer::getFloat()` |
-| `mysqli_execute()` | `mysqli_stmt_execute()` |
-| `socket_set_timeout()` | `stream_set_timeout()` |
-| Local `$http_response_header` | `http_get_last_response_headers()` |
+In PHP 8.4, comparisons that encounter recursion throw a catchable `Error`.
+`__clone()` can still reinitialize a `readonly` property by direct assignment,
+but indirect modification, including binding a reference, is forbidden during cloning.
+`PHP_DEBUG` and `PHP_ZTS` are booleans; update strict comparisons expecting integers.
 
-### Stop explicitly closing object handles
+In PHP 8.5, destructuring a non-array with `[]` or `list()` emits a warning;
+a `null` right-hand side is exempt. Explicit and implicit casts to `int` warn
+when a float or float-like string falls outside the integer range. Casting
+`NAN` to another type also warns.
 
-`curl_close()`, `curl_share_close()`, `finfo_close()`, `imagedestroy()`, and
-`xml_parser_free()` are deprecated because their handle objects are freed
-automatically.
+Emitting output inside a user output handler is deprecated in PHP 8.5.
+Return the transformed text. The deprecation diagnostic bypasses that handler
+and can still pass through the next outer handler.
 
-### Revise closure rebinding
+Rename classes, functions, constants, and aliases named `let` or `is`, including
+aliases created with `class_alias()`. The language reference also covers the
+deprecated uses of `_`, `namespace`, and `readonly` as identifiers.
 
-Do not bind an instance to a static closure, bind a method to an unrelated
-object, unbind `$this`, bind to an internal-class scope, or rebind the scope of
-a closure created from a function or method. These operations are deprecated.
+A `return` inside `finally` is deprecated. Keep cleanup in `finally` and return
+from the enclosing function after the block. Returning a value from `__construct()`
+or `__destruct()` and declaring a nullable return type on `__debugInfo()` are deprecated.
 
-### Account for exception-based validation
+### Reflection and containers
 
-APIs that previously warned, coerced, or accepted invalid inputs may now throw
-`TypeError`, `ValueError`, or another exception. Validate input or catch the
-documented failure around numeric ranges, GD controls, gettext domains, Intl,
-mbstring, PCNTL, XML, sockets, SNMP, LDAP, POSIX, Tidy, and database edge cases.
+In PHP 8.5, guard `ReflectionClass::getConstant()` for an absent constant with
+`hasConstant()`, and `ReflectionProperty::getDefaultValue()` for a property without
+a default with `hasDefaultValue()`; the unguarded missing-value calls are deprecated.
 
-Recursive value comparison now throws `Error` instead of ending in an
-`E_ERROR` fatal error. Invalid `round()` modes throw `ValueError` rather than
-behaving as `PHP_ROUND_HALF_UP`.
+Using an object as backing storage for `ArrayObject` or `ArrayIterator` is
+deprecated in PHP 8.5, and `ArrayObject` rejects enum cases.
+Replace `SplObjectStorage::contains()`, `attach()`, and `detach()` with
+`offsetExists()`, `offsetSet()`, and `offsetUnset()` respectively.
 
-### Update resource and member checks
+`spl_classes()` and `spl_object_hash()` are deprecated. Use
+`(new ReflectionExtension('SPL'))->getClassNames()` for class names and
+`spl_object_id($object)` for object identity. The language reference lists the
+deprecated `ArrayIterator` methods.
 
-DBA connections, ODBC connections/results, and stream buckets are objects.
-Use explicit failure checks such as `=== false` instead of relying on
-`is_resource()` for returned handles.
+### Database connections and fetching
 
-`SoapClient::$httpurl` and `$sdl` are `Soap\Url` and `Soap\Sdl` objects, and
-`$typemap` is an array. Use null checks instead of resource checks for those
-members.
+In PHP 8.4, PostgreSQL DSN credentials take precedence over the corresponding
+`PDO` constructor arguments. Inside dollar-quoted SQL strings, use a single `?`
+for a literal question mark; the old `??` escape there is deprecated.
 
-### Audit readonly and clone behavior
+The `uri:` PDO DSN scheme is deprecated in PHP 8.5; pass the driver's DSN directly.
+`PDO::FETCH_CLASS` treats string keys in constructor arguments as parameter names
+and requires explicit references for by-reference parameters. Use named PDO fetch
+constants because several flag values changed.
 
-`__clone()` may reinitialize a readonly property but may not take an indirect
-reference to it. The function-form `clone($object, $withProperties)` can
-replace properties, including readonly properties, during cloning.
+Calling `setFetchMode()` inside `fetch()`, `fetchObject()`, or `fetchAll()` throws
+`Error`. `FETCH_PROPS_LATE` outside `FETCH_CLASS`, and `FETCH_INTO` with
+`fetchAll()`, throw `ValueError`. PDO_SQLITE quoting of a string containing a NUL
+byte raises an exception or warning according to the connection's error mode.
 
-### Rework OPcache and JIT configuration
+`mysqli_stmt_init()`, `mysqli::stmt_init()`, and constructing `mysqli_stmt` without
+a query are deprecated. Prepare directly with `$mysqli->prepare($sql)`.
+`mysqli_get_charset()` and `mysqli::get_charset()` are also deprecated.
 
-Setting only a nonzero JIT buffer no longer activates JIT. Select a JIT mode
-explicitly, for example:
+### Session configuration and handlers
 
-```ini
-opcache.jit=tracing
-opcache.jit_buffer_size=64M
-```
+Changing `session.sid_length` or `session.sid_bits_per_character` is deprecated
+in PHP 8.4. Prepare storage for 32-character hexadecimal IDs and remove overrides.
+Calling `session_set_save_handler()` with more than two arguments is deprecated;
+migrate individual callbacks to the two-argument handler form.
 
-OPcache is always built in and loaded. Remove legacy
-`zend_extension=opcache.so` and `php_opcache.dll` entries; `opcache.enable` and
-`opcache.enable_cli` remain available.
+In PHP 8.5, `session_start()` throws `ValueError` if its options array is not a map
+and `TypeError` if `read_and_close` has a value incompatible with `int`.
 
-## Database and session quick reference
+Session defaults enable strict mode and the HttpOnly cookie flag, with SameSite
+set to Lax: `session.use_strict_mode=1`, `session.cookie_httponly=1`, and
+`session.cookie_samesite=Lax`. Custom save handler objects must provide both
+`create_sid()` and `validateId()` to avoid deprecation, including implementations
+of `SessionHandlerInterface`.
 
-### Modernize PDO usage
+### Text, patterns, and I/O
 
-- Driver-specific constants and prefixed PostgreSQL/SQLite methods move from
-  `PDO` to the corresponding `Pdo\*` driver subclasses.
-- Do not use the remote `uri:` DSN scheme.
-- Treat string keys in `PDO::FETCH_CLASS` constructor arguments as named
-  arguments and provide references for by-reference parameters.
-- Do not change fetch mode during a fetch, combine `FETCH_PROPS_LATE` with
-  anything except `FETCH_CLASS`, or use `FETCH_INTO` with `fetchAll()`.
-- Do not hard-code fetch-flag integer values.
+PHP 8.4.25 and 8.5.10 forbid `\C` in UTF-8 regex patterns such as `/\C/u`.
+Use `.` for a Unicode character, with `s` if it should also match newlines.
+Use byte mode when a pattern needs to consume individual bytes.
 
-PDO drivers may expose concrete subclasses through `PDO::connect()` or direct
-construction. Driver-aware parsing recognizes MySQL backtick identifiers and
-hash comments, plus SQLite backtick literals and square-bracket identifiers.
+`SplFileObject::fgetcsv()`, `fputcsv()`, `setCsvControl()`, and `getCsvControl()`
+are deprecated. Use standalone CSV functions with an open stream for reads and
+writes. The I/O reference also covers escape defaults and `str_getcsv()` validation.
 
-### Clean up sessions and cookies
+The mbregex API and passing objects to `mb_convert_variables()` are deprecated.
+`strcoll()` and `SORT_LOCALE_STRING` are deprecated; use `Collator::compare()`,
+`Collator::sort()`, `Collator::asort()`, or `Collator::sortWithSortKeys()` as appropriate.
 
-- Do not call `session_set_save_handler()` with more than two arguments.
-- Stop changing deprecated session ID, cookie, and trans-SID settings; make
-  storage accept 32-character hexadecimal session IDs.
-- Ensure `session_start()` receives a hashmap and a `read_and_close` value with
-  a type compatible with `int`.
-- Treat `|` in a `$_SESSION` key as a warning condition during serialization.
-- Use the `partitioned` cookie option where partitioned cookies are needed.
+`trim()`, `ltrim()`, and `rtrim()` strip form feed (`\f`) by default. Supply an
+explicit character mask when those bytes need to be retained.
 
-## Frequently used additions
+### XML and SOAP integration
 
-### Constant expressions and declarations
+In PHP 8.4, `xml_set_object()`, bare method-name strings, and empty-string handler
+removal are deprecated. Register object methods as callables and pass `null` to
+clear a handler. Cloning a `DOMXPath` throws `Error`.
 
-Closures, first-class callables, and casts may appear in constant expressions,
-including attribute arguments and property or parameter defaults.
+In PHP 8.5, `SoapClient::__doRequest()` adds optional `?string $uriParserClass = null`.
+Update subclass overrides to accept it. Pass `Uri\Rfc3986\Uri::class` or
+`Uri\WhatWg\Url::class` to select the corresponding parser, or leave it `null`
+to use `parse_url()`.
+
+## Frequently used features and controls
+
+### Constants, cloning, and lazy initialization
+
+PHP 8.5 permits closures and first-class callables in constants, attribute arguments,
+and property or parameter defaults:
 
 ```php
+const DOUBLE = static function (int $n): int { return $n * 2; };
 const LENGTH = strlen(...);
-const ZERO = (int) 0.3;
 ```
 
-Attributes may decorate compile-time non-class constants, and
-`#[\Deprecated]` may mark them. `#[\Override]` may be applied to properties;
-static properties support asymmetric visibility; promoted constructor
-properties may be final.
+Pass a property map as the second argument to `clone()` to set values on the clone,
+including readonly properties during cloning.
 
-### cURL request controls
+Use `ReflectionProperty::skipLazyInitialization()` or
+`setRawValueWithoutLazyInitialization()` to exempt a property from triggering
+initialization. `ReflectionClass::SKIP_INITIALIZATION_ON_SERIALIZE` keeps
+serialization from triggering initialization. `ReflectionClass::SKIP_DESTRUCTOR`
+skips the destructor when resetting an object as a lazy ghost or proxy.
 
-Use `CURLOPT_PREREQFUNCTION` for a callback after connection establishment and
-before sending; return `CURL_PREREQFUNC_OK` to proceed or
-`CURL_PREREQFUNC_ABORT` to cancel. `CURLOPT_DEBUGFUNCTION` receives the handle,
-debug-message type, and message, but cannot be combined with
-`CURLINFO_HEADER_OUT`.
+### CLI configuration and PostgreSQL fetching
 
-`CURLOPT_FOLLOWLOCATION` accepts `CURLFOLLOW_OBEYCODE`,
-`CURLFOLLOW_FIRSTONLY`, and `CURLFOLLOW_ALL`. Persistent share handles permit
-safe connection reuse across requests.
+Run `php --ini=diff` in PHP 8.5 to list settings whose effective values differ
+from their built-in defaults. Set `opcache.file_cache_read_only` to `1` when
+deploying with a prebuilt file cache that PHP should only read.
 
-### Safer validation and localized output
+PHP 8.5 lets `Pdo\Pgsql` fetch without buffering the whole result set. Set
+`PDO::ATTR_PREFETCH` to `0` on the connection or an individual statement.
 
-`FILTER_THROW_ON_FAILURE` makes filter validation throw, but cannot be combined
-with `FILTER_NULL_ON_FAILURE`.
+### cURL callbacks and diagnostics
 
-`IntlListFormatter`, when ICU 67 or newer is available, formats localized AND,
-OR, or unit lists in wide, short, or narrow forms.
+`curl_version()['feature_list']` maps feature names to booleans, including `false`
+for known but unsupported features. The networking reference gives the libcurl
+requirements for HTTP/3 and transfer diagnostic fields.
 
-### XML, SOAP, and images
+The callback passed to `CURLOPT_DEBUGFUNCTION` receives a `CurlHandle`, an integer
+message type such as `CURLINFO_HEADER_OUT`, and the message string. Leave the
+separate `CURLINFO_HEADER_OUT` option unset on handles that use this callback.
 
-- DOM XPath and XSL PHP registration accept native callables.
-- Namespaced DOM XPath callbacks may use native XPath function syntax.
-- SOAP class-map keys may use Clark notation, and SOAP now serializes
-  `DateTimeInterface` values as date/time values.
-- XSL parameters honor namespaces and XSL evaluation limits are configurable.
-- EXIF and image-size inspection support HEIF/HEIC; with ext-libxml,
-  `getimagesize()` also recognizes SVG and reports dimension units.
+Register `CURLOPT_SEEKFUNCTION` to let cURL rewind a streamed body for redirects,
+multi-pass authentication, or retries on reused connections. Return
+`CURL_SEEKFUNC_OK`, `CURL_SEEKFUNC_FAIL`, or `CURL_SEEKFUNC_CANTSEEK`.
 
-## Security update
+### URI handling and stream errors
 
-Deployments on the affected PHP 8.2, 8.3, 8.4, or 8.5 branches should use the
-corresponding security patch release documented in the database and persistence
-reference. The PHP 8.5 patch specifically fixes the BCMath out-of-bounds write
-identified there.
+The URI extension is always enabled and handles RFC 3986 URIs and WHATWG URLs.
+Use `Uri\Rfc3986\Uri::getUriType()` for URI classification and
+`Uri\WhatWg\Url::isSpecialScheme()` for WHATWG special schemes; both expose
+`getHostType()`. `Uri\Rfc3986\UriBuilder` constructs RFC 3986 URIs.
+
+Configure stream context options `error_mode`, `error_store`, and `error_handler`
+to control stream errors. The API adds `StreamError`, `StreamException`, the enums
+`StreamErrorMode`, `StreamErrorStore`, and `StreamErrorCode`, and the functions
+`stream_last_errors()` and `stream_clear_errors()`.

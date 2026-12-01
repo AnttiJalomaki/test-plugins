@@ -1,75 +1,39 @@
 # Checkout API v72
 
-Source batch: `checkout-api-v72`.
+## Request validation and error handling
 
-## Stricter request-field validation
+### Stricter request validation
 
-Checkout API v72 rejects values that do not meet new validation requirements
-in requests such as `/payments` and `/sessions`. Audit these fields before
-upgrading:
+Requests such as `/payments` and `/sessions` now fail when values violate new validation rules. Review `billingAddress.postalCode`, `billingAddress.stateOrProvinceCode`, `captureDelayHours`, `dateOfBirth`, `deliveryAddress.postalCode`, `deliveryAddress.stateOrProvinceCode`, `entityType`, `metadata`, `reference`, `returnUrl`, `shopperEmail`, `shopperIP`, `shopperName.firstName`, `shopperName.lastName`, `socialSecurityNumber`, and `telephoneNumber` when upgrading.
 
-- `billingAddress.postalCode`
-- `billingAddress.stateOrProvinceCode`
-- `captureDelayHours`
-- `dateOfBirth`
-- `deliveryAddress.postalCode`
-- `deliveryAddress.stateOrProvinceCode`
-- `entityType`
-- `metadata`
-- `reference`
-- `returnUrl`
-- `shopperEmail`
-- `shopperIP`
-- `shopperName.firstName`
-- `shopperName.lastName`
-- `socialSecurityNumber`
-- `telephoneNumber`
+### Cardholder-name validation
 
-## Cardholder names reject card numbers
+For card payments, sending a card number in a cardholder-name field such as `holderName` now returns `Invalid card holder name`.
 
-For card payments, a card number sent in `holderName` is rejected with
-**Invalid card holder name**. This catches integrations that map PAN input
-into a cardholder-name parameter.
+### Line-item tax validation
 
-## `sdkData` precedence in Advanced flow
+A `/payments` line item that omits both `taxAmount` and `amountExcludingTax` now causes an error. If your integration relied on the API copying `amountIncludingTax` into `amountExcludingTax` in this case, supply valid tax and pre-tax amounts.
 
-For Drop-in or Components using Advanced flow, `/payments` uses values from
-`sdkData` when the same SDK-related information is supplied elsewhere. For
-example, `sdkData.checkoutAttemptId` wins over another supplied
-`checkoutAttemptId`.
+### Validation and rate-limit HTTP responses
 
-## Pix session validity
+Some failures that previously returned HTTP `500` now return `422` for validation errors or `429` for rate-limit errors. Route these responses through validation and throttling handling, respectively.
 
-The default Pix session validity is 24 hours in v72, increased from one hour.
-Integrations that depend on the former expiry window must set or enforce their
-intended timeout explicitly.
+## Advanced flow SDK data
 
-## Parameter deprecations and removals
+### SDK data precedence in Advanced flow
 
-V72 deprecates unused parameters and removes parameters that were already
-deprecated. Check the v71-to-v72 API diff and regenerate schema-derived
-clients before carrying old request fields into the upgrade.
+For Drop-in and Components using Advanced flow, `/payments` takes SDK-related values from `paymentMethod.sdkData` when the same fields are supplied separately. For example, `sdkData.checkoutAttemptId` overrides a conflicting `checkoutAttemptId`.
 
-## Validation and rate-limit status codes
+## Sessions, redirects, and partial payments
 
-Some validation and rate-limit failures now return HTTP `422` or `429`
-instead of `500`. Error handling and retry logic must recognize them as
-validation and throttling responses rather than server failures.
+### Drop-in Sessions redirect result
 
-## Sessions redirect result parameter
+When Drop-in uses `/sessions`, v72 fixes a redirect case that supplied `payload` on the return URL. Read the corrected `redirectResult` query parameter to complete the payment.
 
-In Drop-in `/sessions` flows, the redirect back no longer supplies the
-erroneous `payload` parameter in place of `redirectResult`. Use
-`redirectResult`, which is required to complete the payment.
+### Pix default session validity
 
-## Required line-item tax fields
+Pix sessions now default to 24 hours of validity, up from one hour.
 
-In `/payments` `lineItems`, omitting `taxAmount` and `amountExcludingTax` now
-produces an error. V72 no longer creates an incorrect `amountExludingTax`
-value equal to `amountIncludingTax`.
+### Order data after partial-payment authentication
 
-## Order data for 3DS2 partial payments
-
-API responses for partial payments that undergo 3D Secure 2 now include the
-order data, allowing the integration to continue with the returned order
-state.
+The API response now includes order data when a partial payment goes through 3D Secure 2 authentication. Use the returned order data to continue the partial-payment flow.

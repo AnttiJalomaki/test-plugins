@@ -1,130 +1,151 @@
 # Execution and Reliability
 
-Relevant source topics: `graph-api-overview`, `graph-api-usage`, and `1.2.11`.
+## Routing and task execution
 
-## Cache policy and cache backend
+### Tool routing with `Command`
 
-Node caching activates only when the node has a cache policy and the compiled
-graph has a cache. Omitting TTL means the entry never expires. Python's default
-key function hashes the pickled node input. JavaScript spells the settings
-`cachePolicy` and `keyFunc` and imports `InMemoryCache` from
-`@langchain/langgraph-checkpoint`.
+A `goto` returned by a tool schedules its destination alongside any static outgoing edges from the calling node. Use tool-driven routing alone when the tool should choose the next node.
+
+### JavaScript tool-call identity
+
+When a tool returns a `Command` with a tool result in its message update, set the result's `tool_call_id` to `runtime.toolCall.id` so it matches the call that produced it.
+
+### State for tools dispatched with Send
+
+*Source: `2026-11-langgraph-release-notes`.*
+
+In LangGraph 1.2.23 and `langgraph-prebuilt` 1.1.3, tool calls dispatched with `Send` receive the same graph state they would receive through an edge to `ToolNode`.
+
+### Deferred fan-in
+
+Register a Python node with `builder.add_node("collect", collect, defer=True)` so that, once triggered, it waits for pending tasks to finish. This lets a collector run once after branches of unequal length finish.
+
+### Recursion limit and step metadata
+
+Python 1.0.6 raised the default recursion limit to 1,000 super-steps. Read the current step in a node from `config["metadata"]["langgraph_step"]` in Python or `config.metadata?.langgraph_step` in JavaScript.
+
+### Returning state near the recursion limit
+
+Annotate a Python state field with `RemainingSteps` and route to `END` while enough steps remain to exit the loop cleanly.
 
 ```python
-from langgraph.cache.memory import InMemoryCache
-from langgraph.types import CachePolicy
+from langgraph.graph import END
+from langgraph.managed.is_last_step import RemainingSteps
 
-builder.add_node("expensive", expensive, cache_policy=CachePolicy(ttl=30))
-graph = builder.compile(cache=InMemoryCache())
+class State(TypedDict):
+    remaining_steps: RemainingSteps
+
+def route(state: State):
+    return END if state["remaining_steps"] <= 2 else "work"
+
+builder.add_conditional_edges("check", route, ["work", END])
 ```
 
-## Replay begins at node boundaries
+### Checkpointed tasks inside nodes
 
-After an interrupt or retry, LangGraph runs the affected node again from the
-beginning. Make side effects before the pause or failure idempotent. Tasks
-inside a node are checkpointed, so completed task results can be reused.
-Changing task or interrupt order before a resume point can pair execution with
-the wrong saved result.
+Graph API nodes can call Functional API tasks, and a checkpointer lets the node reuse completed task results on resume. Keep task and interrupt calls in the same order before the resume point so replay retrieves the intended values.
 
-## Default retry filtering
+### Awaited task results during streaming
 
-Attach `RetryPolicy` through `retry_policy=` in Python or `retryPolicy` in
-JavaScript. Python defaults exclude common programming and runtime exceptions,
-including `ValueError`, `TypeError`, `RuntimeError`, and `OSError`, and retry
-HTTP-library errors only for 5xx responses. JavaScript defaults exclude
-`TypeError`, `SyntaxError`, and `ReferenceError`. Use `retry_on` or `retryOn`
-when an application needs a deliberate exception selection.
+*Source: `2026-10-langgraph-release-notes`.*
 
-## Per-attempt Python node timeouts
+In 1.2.19, awaiting an async `@task` call returns the task's value while the graph is streaming.
 
-With `langgraph>=1.2`, an async node's `timeout=` accepts seconds, a
-`timedelta`, or `TimeoutPolicy(run_timeout=..., idle_timeout=...)`. A timeout
-raises `NodeTimeoutError`, discards buffered state writes and child-task
-scheduling, and may be retried with a fresh timer. Applying a timeout to a
-synchronous node fails graph compilation.
+## Node caching
+
+### JavaScript node caching
+
+Set `cachePolicy` when registering a node and provide a cache at compile time. The policy's optional `keyFunc` derives a key from the node input, and `ttl` is measured in seconds and defaults to no expiration.
+
+```ts
+import { InMemoryCache } from "@langchain/langgraph-checkpoint";
+
+builder.addNode("lookup", lookup, { cachePolicy: { ttl: 30 } });
+const graph = builder.compile({ cache: new InMemoryCache() });
+```
+
+### Checkpointing cached node results
+
+*Source: `2026-10-langgraph-release-notes`.*
+
+In 1.2.15, cache hits persist node writes to the checkpoint just as running the node would.
+
+## Retries, timeouts, recovery, and draining
+
+### Default retry filters
+
+Python's default retry filter excludes `OSError`, `RuntimeError`, `ValueError`, `TypeError`, `ArithmeticError`, `ImportError`, `LookupError`, `NameError`, `SyntaxError`, `ReferenceError`, `StopIteration`, and `StopAsyncIteration`. For HTTP status errors from libraries such as `requests` and `httpx`, it retries only 5xx responses. The JavaScript default excludes `TypeError`, `SyntaxError`, and `ReferenceError`.
+
+### Python per-attempt node timeouts
+
+In LangGraph 1.2+, pass `timeout=` when registering an async node. Seconds or a `timedelta` set a run limit, and `TimeoutPolicy` can set both run and idle limits. Each attempt gets its own timer, and a timed-out attempt discards its buffered writes and raises `NodeTimeoutError` (a subclass of `TimeoutError`) for the retry policy to handle.
 
 ```python
 from langgraph.types import TimeoutPolicy
 
-builder.add_node(
-    "call_model",
-    call_model,
-    timeout=TimeoutPolicy(run_timeout=120, idle_timeout=30),
-)
+builder.add_node("fetch", fetch, timeout=TimeoutPolicy(run_timeout=60, idle_timeout=15))
 ```
 
-## Post-retry Python error handlers
+### Python node error handlers
 
-With `langgraph>=1.2`, `add_node(error_handler=...)` installs a handler that
-runs only after the node fails and exhausts its retries. It receives current
-state plus a typed `NodeError` and may return a `Command` that updates state and
-routes to recovery.
+In LangGraph 1.2+, register `error_handler=` on a node to handle a failure after its retries are exhausted. The handler receives state and a `NodeError` and can return a `Command` to update state and route to recovery.
 
 ```python
 from langgraph.errors import NodeError
 from langgraph.types import Command
 
 def recover(state: State, error: NodeError) -> Command:
-    return Command(update={"status": str(error.error)}, goto="fallback")
+    return Command(update={"status": str(error.error)}, goto="finalize")
 
-builder.add_node("charge", charge, error_handler=recover)
+builder.add_node("fetch", fetch, error_handler=recover)
 ```
 
-## Graph-wide node defaults
+### Python graph-wide node defaults
 
-Python `langgraph>=1.2` adds `StateGraph.set_node_defaults()` for compile-time
-`retry_policy`, `timeout`, `cache_policy`, and `error_handler` defaults. An
-explicit per-node setting wins. Defaults do not flow into subgraphs. Retry and
-timeout defaults also apply to handler nodes; cache and error-handler defaults
-apply only to regular nodes.
+In LangGraph 1.2+, `StateGraph.set_node_defaults()` supplies `retry_policy`, `timeout`, `cache_policy`, and `error_handler` at compile time. Per-node settings take precedence and each subgraph needs its own defaults. Error-handler nodes get the retry and timeout defaults, while cache and handler defaults apply only to regular nodes.
+
+### Python drain status
+
+In LangGraph 1.2+, use `runtime.drain_requested` to skip expensive work once a run has been asked to drain. `runtime.drain_reason` carries the optional reason passed to `RunControl.request_drain()`.
+
+## Runtime diagnostics and visualization
+
+### Execution information in Python nodes
+
+Accept a `runtime: Runtime` argument using `Runtime` from `langgraph.runtime` to read `runtime.execution_info.thread_id`. The runtime also exposes `runtime.heartbeat` for refreshing an idle timeout.
+
+### Retry attempts and server identity
+
+In Python, `runtime.execution_info.node_attempt` starts at 1 and `node_first_attempt_time` stays fixed across retries. JavaScript exposes the corresponding fields as `runtime.executionInfo.nodeAttempt` and `nodeFirstAttemptTime`, along with `threadId`, `runId`, `checkpointId`, `checkpointNs`, and `taskId`. On Agent Server, `runtime.server_info` in Python or `runtime.serverInfo` in JavaScript provides the assistant ID, graph ID, and custom-auth user if present. Guard the server info access when running locally.
+
+### Node metadata
+
+For execution diagnostics, read `langgraph_node`, `langgraph_triggers`, `langgraph_path`, and `langgraph_checkpoint_ns` from the node's `config["metadata"]` in Python or `config.metadata` in JavaScript.
+
+### Per-node tracing policy
+
+*Source: `1.2.11`.*
+
+Python's `StateGraph.add_node()` accepts `trace_policy=` to configure tracing for the node being registered.
 
 ```python
-builder.set_node_defaults(
-    retry_policy=RetryPolicy(max_attempts=3),
-    timeout=TimeoutPolicy(run_timeout=30),
-    error_handler=recover,
-)
+builder.add_node("review", review, trace_policy=policy)
 ```
 
-## Execution identity and server metadata
+### Tool names in graph metadata
 
-Nodes can inspect execution identity and retry state through Python
-`runtime.execution_info` or JavaScript `runtime.executionInfo`. These include
-thread, run, checkpoint, task, attempt number, and first-attempt time.
+*Source: `2026-10-langgraph-release-notes`.*
 
-Server deployments additionally expose assistant, graph, and authenticated
-user data through `server_info` or `serverInfo`; this is absent in local
-execution. These surfaces require Python `langgraph>=1.1.5` or JavaScript
-`@langchain/langgraph>=1.2.8`.
+In 1.2.19, the graph node metadata for a `ToolNode` includes the names of its configured tools.
 
-## Graceful-drain awareness
+### JavaScript Mermaid PNG output
 
-Python `langgraph>=1.2` exposes `runtime.drain_requested` and
-`runtime.drain_reason` after a drain is requested. A node can avoid expensive
-work before execution reaches the next super-step boundary.
+Get the drawable graph with `getGraphAsync()`. Its `drawMermaidPng()` renders through Mermaid.ink and returns a blob.
 
-```python
-def node(state: State, runtime: Runtime):
-    if runtime.drain_requested:
-        return {"status": "skipped", "reason": runtime.drain_reason}
-    return {"status": do_work()}
-```
+```ts
+import { writeFile } from "node:fs/promises";
 
-## Deferred fan-in nodes
-
-In Python, `add_node(..., defer=True)` waits until every pending task is done
-instead of firing when the first incoming branch arrives. Use it as the final
-fan-in for parallel branches of different lengths.
-
-```python
-builder.add_node("finalize", finalize, defer=True)
-```
-
-## Per-node tracing
-
-Python `StateGraph.add_node()` exposes `trace_policy` in 1.2.11. Supply a trace
-policy while registering the individual node.
-
-```python
-builder.add_node("worker", worker, trace_policy=trace_policy)
+const drawable = await graph.getGraphAsync();
+const png = await drawable.drawMermaidPng();
+await writeFile("graph.png", new Uint8Array(await png.arrayBuffer()));
 ```

@@ -1,69 +1,113 @@
 # Realtime API
 
-Source batches: `realtime-api` and `release-lifecycle`.
+## Generally available Realtime migration
 
-## Models, endpoints, and session types
+### GA client credentials and WebRTC setup
 
-Use `gpt-realtime-2.1` on `/v1/realtime` for a voice agent that responds,
-calls tools, and maintains conversation state. Realtime 2 voice sessions expose
-`reasoning.effort`.
+Source batches: `realtime`.
 
-Use dedicated surfaces for other live workflows:
+Remove the `OpenAI-Beta: realtime=v1` header. Mint ephemeral credentials for browser or mobile clients with `POST /v1/realtime/client_secrets` and establish WebRTC sessions through `/v1/realtime/calls`.
 
-- Continuous translation uses `gpt-realtime-translate` on
-  `/v1/realtime/translations`.
-- Live transcript-delta workflows use `gpt-realtime-whisper`.
+### GA session fields and response events
 
-## Continuous translation lifecycle
+Source batches: `realtime`.
 
-Translation sessions stream translated audio and transcript deltas without the
-normal assistant-turn lifecycle. Do not send `response.create`, and do not wait
-for the client to commit a user turn before translation begins.
+Set `session.type` and move output audio settings under `session.audio.output`. Update stream handlers to listen for `response.output_text.delta`, `response.output_audio.delta`, and `response.output_audio_transcript.delta`.
 
-## Safety identifier transport
+### Realtime safety identifier header
 
-Realtime uses the `OpenAI-Safety-Identifier` header instead of the Responses
-`safety_identifier` parameter. Put the header on either:
+Source batches: `realtime`.
 
-- the server-side client-secret request that binds an ephemeral session, or
-- a trusted server's WebSocket or unified WebRTC connection.
+Send a stable, privacy-preserving per-user value in the `OpenAI-Safety-Identifier` header. With ephemeral credentials, set it on the server-side client-secret creation request. For trusted-server WebSocket or unified WebRTC connections, set it on the connection request. Send it for each session, reusing your Responses `safety_identifier` value where applicable.
 
-The value does not carry over from Responses requests or other sessions.
+## Reasoning, translation, and transcription
 
-## GA credentials and WebRTC
+### Realtime reasoning and streaming speech
 
-Browser and mobile clients obtain ephemeral credentials with:
+Source batches: `api-changelog`.
 
-```text
-POST /v1/realtime/client_secrets
+Realtime speech-to-speech sessions can use configurable reasoning. Streaming speech translation uses `/v1/realtime/translations`, and streaming speech-to-text uses `/v1/realtime/transcription_sessions`.
+
+### Voice-agent reasoning effort
+
+Source batches: `realtime`.
+
+Start production voice-agent sessions that support reasoning with low effort and tune it for the application's latency budget and task complexity.
+
+```json
+{"reasoning": {"effort": "low"}}
 ```
 
-GA WebRTC setup uses:
+### Continuous translation lifecycle
 
-```text
-/v1/realtime/calls
-```
+Source batches: `realtime`.
 
-## GA configuration and events
+Use `gpt-realtime-translate` to stream input audio and receive translated audio and transcript deltas continuously. The incoming audio starts translation, so omit `response.create` and user-turn commits. Use WebRTC for browser media or WebSockets for server media pipelines.
 
-GA session configuration sets `session.type` and nests output-audio settings
-under `session.audio.output`.
+### Realtime transcription model and delay
 
-Update stream handlers to these GA event names:
+Source batches: `realtime-api`, `realtime`.
 
-- `response.output_text.delta`
-- `response.output_audio.delta`
-- `response.output_audio_transcript.delta`
+Select `gpt-realtime-whisper` for a Realtime transcription session that streams transcript deltas with configurable delay.
 
-## Beta removal and future family migration
+Choose a lower delay setting to receive partial transcripts earlier, or a higher delay setting when transcript quality matters more than latency.
 
-The `OpenAI-Beta: realtime=v1` interface was removed May 12, 2026. The released
-Realtime interface differs from the beta.
+## SIP routing and keypad input
 
-On January 20, 2027, migrate families as follows:
+### Realtime SIP routing
 
-- `gpt-realtime` and GPT-4o realtime families to `gpt-realtime-2.1`
-- realtime mini variants to `gpt-realtime-2.1-mini`
-- GPT audio and GPT-4o audio families to `gpt-audio-1.5`
-- `gpt-4o-mini-transcribe-2025-03-20` to
-  `gpt-4o-mini-transcribe-2025-12-15`
+Source batches: `api-changelog`.
+
+Realtime SIP has dedicated IP ranges. The public SIP hostname uses GeoIP to direct traffic to the closest region.
+
+### Realtime DTMF reception
+
+Source batches: `api-changelog`.
+
+Realtime sideband connections receive keypad presses as `input_audio_buffer.dtmf_event_received` events.
+
+## Live sessions, delegation, and standby
+
+### Full-duplex voice sessions
+
+Source batches: `changelog-2026-09`.
+
+Use `gpt-live-1` on `/v1/live/sessions` to keep voice interaction running while a backend model or agent handles reasoning and tools, using Responses delegation for a Responses model or client delegation for your own backend. Voice costs $0.05 per minute, billed per second, with separate charges for backend model and tool usage.
+
+### November Live model ID
+
+Source batches: `changelog-2026-11`.
+
+Set `model` to `gpt-live-1.1` in your existing `/v1/live/sessions` configuration and describe in the session prompt when to delegate to your backend.
+
+### Standby for Live WebRTC sessions
+
+Source batches: `changelog-2026-11`.
+
+Configure standby for WebRTC sessions using `gpt-live-1` or `gpt-live-1.1` to pause inference during inactivity and resume it when someone speaks.
+
+### Decisions during Live sessions
+
+Source batches: `changelog-2026-10`.
+
+Use native delegation to let a Live session call Decisions directly, or have your app invoke Decisions as input or output transcript deltas arrive.
+
+### Outbound SIP calls from Live
+
+Source batches: `changelog-2026-11`.
+
+All organizations can place outbound SIP calls with `gpt-live-1` on `/v1/live/sessions` by connecting to a phone number through their SIP provider.
+
+## Custom voices and language options
+
+### Custom voices from text
+
+Source batches: `changelog-2026-10`.
+
+All API customers can create a custom voice from a text description through `/v1/audio/voices` and reuse it in `/v1/live/sessions`. Voice creation is free, and speech generation uses regular Live session billing.
+
+### Additional Live voice options
+
+Source batches: `changelog-2026-10`.
+
+Live sessions add Nuri, Juni, and Flitz for German, Brise and Sillage for French, Nira for Hindi, Harema and Shida for Japanese, and Noeul for Korean.

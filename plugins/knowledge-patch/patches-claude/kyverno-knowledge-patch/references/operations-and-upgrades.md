@@ -1,89 +1,113 @@
 # Operations and Upgrades
 
-## Helm Chart Pairing
+## Legacy policy enforcement ends
 
-Kyverno 1.16.0 uses Helm chart 3.6.0:
+(2026-11-kyverno-kyverno-release-notes)
+
+Kyverno 1.20 stops running legacy `kyverno.io` policies, including `ClusterPolicy` and legacy cleanup policies, in admission, background processing, and reporting. Creates and spec updates are blocked, the legacy CRD schemas are retained and frozen, and old report results can remain after upgrading.
+
+## Helm migration gate
+
+(2026-11-kyverno-kyverno-release-notes)
+
+Helm gates installs and upgrades by default when legacy policy resources remain and preserves their CRDs during pruning. Check for remaining legacy policies and orphaned webhook configurations before a GitOps or manifest-based upgrade.
+
+## Legacy Go policy API removal
+
+(2026-11-kyverno-kyverno-release-notes)
+
+The legacy `kyverno.io` policy types and their generated clients have been removed from the Go API.
+
+## Earlier legacy API deprecation plan
+
+(1.17.0)
+
+In 1.17.0, `ClusterPolicy` and `CleanupPolicy` were deprecated but remained functional. The release plan called for critical fixes only in 1.18 and 1.19, with removal planned for 1.20.
+
+## Deprecation warnings for legacy APIs
+
+(2026-09-kyverno-kyverno-release-notes)
+
+Kyverno now emits deprecation warnings for legacy CRD versions and supports enforcing deprecation warnings in the CLI. Update legacy `v2beta1` manifests to a supported API version for the resource kind.
+
+## Helm chart and Kyverno upgrade pairings
+
+(1.16.0)
+
+Use Helm chart `3.6.0` for Kyverno 1.16.0.
 
 ```bash
 helm repo update
-helm upgrade --install kyverno kyverno/kyverno \
-  -n kyverno \
-  --version 3.6.0
+helm upgrade --install kyverno kyverno/kyverno -n kyverno --version 3.6.0
 ```
 
-Kyverno 1.17.0 uses Helm chart 3.7.0:
+(1.17.0)
+
+Use Helm chart `3.7.0` for Kyverno 1.17.0.
 
 ```bash
 helm repo update
-helm upgrade --install kyverno kyverno/kyverno \
-  -n kyverno \
-  --version 3.7.0
+helm upgrade --install kyverno kyverno/kyverno -n kyverno --version 3.7.0
 ```
 
-Check the deployed application and chart versions independently before an
-upgrade. Render the chart with site-specific values and validate CRD/API
-availability before applying policy manifests that use a promoted API version.
+(2026-10-kyverno-kyverno-release-notes)
 
-## Policies Chart Customization
+Use Helm chart `3.9.2` to upgrade to Kyverno `v1.19.2` and pick up its security fixes.
 
-In 1.18.0, the policies Helm chart can configure `ValidatingPolicy` exclusions
-by:
+## Community patch support window
 
-- namespace;
-- subject;
-- resource rules;
-- match conditions.
+(1.18.0)
 
-It also supports `auditAnnotation` configuration and per-policy annotation
-overrides. Review rendered policies rather than assuming a chart-level
-exclusion maps directly to webhook routing; Kyverno-specific CEL
-`matchConditions` are evaluated by Kyverno.
+Community patches cover the current and immediately preceding minor releases, for roughly three months of support. Patches are limited to high and critical severity CVEs and other critical fixes.
 
-## API and SDK Consumers
+## Admission controller autoscaling
 
-As of 1.17.0, CEL API types live in the lighter-weight `kyverno/api`
-repository for Go consumers. The Kyverno SDK lives in `kyverno/sdk` for
-controllers and other integrations.
+(1.18.0)
 
-Update Go module imports intentionally when consuming policy types or
-embedding policy evaluation. The SDK can also support service-edge
-authorization integrations that load, compile, and evaluate policies.
+The admission controller supports memory-based scaling through a Horizontal Pod Autoscaler.
 
-## Legacy Policy Lifecycle
+## Initialization without report CRDs
 
-`ClusterPolicy` and `CleanupPolicy` are deprecated in 1.17.0. They remain
-functional, but the published schedule limits them to critical fixes in 1.18
-and 1.19 and plans removal in 1.20.
+(2026-09-kyverno-kyverno-release-notes)
 
-Migration priorities:
+When report CRDs are absent, `kyverno-init` skips the report-related step and continues initialization.
 
-1. replace legacy `validate.pattern` rules with CEL expressions in
-   `ValidatingPolicy`;
-2. choose the specialized validating, mutating, generating, image-validating,
-   or deleting kind;
-3. choose a namespaced kind when ownership and effects should stay within one
-   namespace;
-4. move manifests to `policies.kyverno.io/v1` where the installed CRDs serve
-   it;
-5. test policy behavior, exception semantics, reports, Events, and metrics.
+## Controller lifecycle hooks
 
-## Community Support Window
+(2026-11-kyverno-kyverno-release-notes)
 
-Starting with 1.18.0, community patch support covers only the current and
-immediately previous releases, for roughly three months. Patches in that
-window are limited to critical or high-severity CVEs and other critical fixes.
+The Helm chart supports configurable container lifecycle hooks for all controllers.
 
-Operators should schedule frequent upgrades. Environments that require a longer
-maintenance window need an explicit longer-term commercial support plan.
+## Policies Helm chart customization
 
-## Upgrade Verification Checklist
+(1.18.0)
 
-- Confirm the Kyverno application version and matching chart version.
-- Confirm which CEL policy API versions the installed CRDs serve.
-- Render chart customizations and inspect exclusions and annotations.
-- Update report integrations to `openreports.io`.
-- Review HTTP allowlists, blocklists, and the namespaced HTTP default.
-- Test image verification, including Cosign and private-registry credentials.
-- Exercise policies and exceptions with the CLI.
-- Verify report filtering, success Events, metrics TLS, and HPA behavior.
-- Track legacy-policy removal and the shortened community support window.
+The policies Helm chart supports exclusions for `ValidatingPolicy` by namespace, subject, resource rule, or match condition. It also supports `auditAnnotation` configuration and per-policy annotation overrides.
+
+## Pod Security Standards chart behavior
+
+(2026-10-kyverno-kyverno-release-notes)
+
+The policies Helm chart and the legacy `validate.podSecurity` rule now account for Pods that use user namespaces when applying Pod Security Standards.
+
+(2026-11-kyverno-kyverno-release-notes)
+
+The policies chart can select the Pod Security Admission version and includes the Baseline `disallow-host-probes` policy. Its Restricted CEL policies require dropping capability `ALL` and reject Pod-level `runAsNonRoot: false`.
+
+## Legacy generation authorization and ownership
+
+(2026-10-kyverno-kyverno-release-notes)
+
+Legacy generate rules enforce authorization checks and namespace scope for cloning. Kyverno also protects the controller-owned labels that track generated resources.
+
+## Generation label protection settings
+
+(2026-11-kyverno-kyverno-release-notes)
+
+Generation label protection is configurable, and its webhook honors `failurePolicy: Ignore`.
+
+## UpdateRequest cleanup TTL
+
+(2026-11-kyverno-kyverno-release-notes)
+
+Configure a cleanup TTL for `UpdateRequest` resources to control how long Kyverno retains them.

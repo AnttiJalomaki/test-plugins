@@ -2,9 +2,9 @@
   "patch": "h3-geospatial-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-07-29T05:56:04Z",
+  "built_at": "2026-12-01T02:04:09Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "4.2.0": {
@@ -12,26 +12,98 @@
       "codex": "gaps",
       "build": "included"
     },
+    "4.2.0-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "4.2.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "4.2.1-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "4.3.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
+    "4.3.0-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "4.4.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
+    "4.4.0-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "4.4.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "4.5.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.5.0-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "changelog": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "directed-edge-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "github-releases": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "inspection-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "regions-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "traversal-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-uber-h3-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "4.2.0-update-2",
+    "4.2.1-update-2",
+    "4.3.0-update-2",
+    "4.4.0-update-2",
+    "4.4.1",
+    "4.5.0-update-2"
+  ]
 }

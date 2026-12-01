@@ -1,251 +1,210 @@
 ---
 name: pytest-knowledge-patch
 description: pytest
-version: "9.1.0"
+version: "9.2.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# pytest Knowledge Patch
+# pytest knowledge patch
 
-Use this skill when maintaining pytest suites, plugins, configuration, or programmatic
-integrations. Start with migration checks, then load the matching reference.
+Load this skill when updating pytest tests, configuration, fixtures, plugins,
+or reports. It covers compatibility changes, deprecations, and behavior details
+for those tasks. Use the quick reference below, then read the relevant topic
+file for complete conditions, examples, and historical behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [migrations-and-deprecations.md](references/migrations-and-deprecations.md) | Python support, invalid tests, fixture and hook migrations, removed entry points |
-| [configuration-and-cli.md](references/configuration-and-cli.md) | Native TOML, strict mode, plugin loading, progress, stepwise, output, timeouts |
-| [fixtures-plugins-and-hooks.md](references/fixtures-plugins-and-hooks.md) | Fixture registration and precedence, doctests, plugin ini values, public APIs |
-| [collection-parametrization-and-subtests.md](references/collection-parametrization-and-subtests.md) | Collection boundaries, path arguments, parameter IDs, subtests |
-| [assertions-exceptions-and-logging.md](references/assertions-exceptions-and-logging.md) | Exception groups, `raises` checks, approximate values, string diffs, `caplog` |
-| [warnings-and-diagnostics.md](references/warnings-and-diagnostics.md) | Warning filters and limits, thread and unraisable errors, source display |
+| [Migrations and deprecations](references/migrations-and-deprecations.md) | Invalid tests, fixture and plugin migrations, removal warnings, runtime dependencies, source builds |
+| [Configuration and CLI](references/configuration-and-cli.md) | TOML, strictness, configuration types, terminal output, startup, stepwise runs, cache |
+| [Collection, parametrization, and subtests](references/collection-parametrization-and-subtests.md) | Collection paths and nodes, parameter IDs, grouping, markers, doctests, subtests |
+| [Fixtures, plugins, and hooks](references/fixtures-plugins-and-hooks.md) | Fixture scope and caching, finalizers, plugin loading, pytester, reporting hooks, runner packaging |
+| [Assertions, exceptions, and logging](references/assertions-exceptions-and-logging.md) | Exception groups, xfail, assertion output, approximate comparisons, output and log capture |
+| [Warnings and diagnostics](references/warnings-and-diagnostics.md) | Warning filters and limits, debugging, timeouts, test summaries, JUnit XML |
 
-## Migration triage
+## Breaking changes and deprecations
 
-Check these issues before changing tests or upgrading an environment.
+- Async tests fail without a suitable plugin. Tests returning a non-`None`
+  value fail, and a `yield` in a test function produces an explicit error.
+- Requesting an async fixture emits `DeprecationWarning` unless a
+  `pytest_fixture_setup` hook resolves it. Synchronous tests and async autouse
+  fixtures can be affected.
+- Class-scoped fixtures defined as instance methods are deprecated; this
+  also extends to `module`, `package`, and `session` scopes. Move them to
+  module level or use a class or static method when they belong on a class.
+  The class-scoped fixture's instance is separate from the test instances.
+- Place `@pytest.fixture` above `@classmethod` or `@staticmethod` in test
+  classes. Pytest warns when an outer decorator prevents fixture discovery.
+- Requesting a not-yet-requested fixture through `request.getfixturevalue()`
+  during teardown is deprecated and will error in pytest 10. Declare a fixture
+  dependency or request it during setup.
+- Non-`Collection` iterables such as generators and iterators are deprecated
+  as parametrization `argvalues`; use a collection such as a list.
+- Pass parametrization `indirect`, `ids`, and `scope` by keyword. Passing
+  them positionally raises `TypeError`.
+- `@pytest.yield_fixture` is scheduled for removal in pytest 10 or 11.
+  Use `@pytest.fixture` with `yield` for generator fixtures.
+- Read registered options with `config.getini("option_name")`; the private
+  `config.inicfg` attribute is deprecated.
+- Passing `baseid` to `FixtureDef` or a `nodeid` string to fixture registration
+  APIs is deprecated and will be removed in pytest 10. Pass the collection
+  node as `node=`, or `node=session` where you previously passed `nodeid=None`.
+- `FixtureDef.has_location` is deprecated and will be removed in pytest 10.
+- Hook configuration through pytest marks is scheduled for removal in pytest
+  10. Use implementation flags such as `@pytest.hookimpl(tryfirst=True)`.
+- `pytest.console_main()` is deprecated and will be removed in pytest 10.
+  Use `pytest.main(["-q"])` to run pytest from Python.
+- Switch private `_pytest.python.CallSpec2` imports to `_pytest.python.CallSpec`.
+  The old name remains an alias until removal in pytest 10 or 11.
+- The built-in `--pastebin` option is deprecated; `pytest-pastebin` provides
+  the same functionality.
+- An empty `@pytest.mark.usefixtures()` warns; a `usefixtures` mark inside
+  `pytest.param(..., marks=...)` raises an error.
 
-### Respect the Python support floor
+## Configuration and startup
 
-- Do not plan a pytest 9 environment on Python 3.9 or earlier; Python 3.10 is
-  the minimum.
-- Python 3.15 is supported for environments that have moved forward.
-- For pytest 8 environments, account for the removal of Python 3.8 and
-  addition of Python 3.14 support.
-
-### Fix invalid test shapes
-
-- An `async def` test needs an async-testing plugin; a test must return `None`.
-- Do not define test functions containing `yield`; pytest reports them as
-  invalid.
-
-### Resolve async fixtures explicitly
-
-A synchronous test must not consume an unresolved async fixture. Ensure an
-async plugin or custom `pytest_fixture_setup` hook resolves it, including for
-`autouse` fixtures.
-
-### Migrate fixture patterns before they become errors
-
-- Define class-scoped fixture methods as class methods.
-- Request every fixture dependency during setup; teardown must not discover a
-  new fixture through `request.getfixturevalue()`.
-- Materialize generator or iterator parameter values into a reusable
-  collection before parametrizing.
-- Move module-, package-, or session-scoped autouse fixtures used with
-  `--doctest-modules` into `conftest.py` when duplicate execution is unsafe.
-- Do not parametrize fixtures used by doctests.
-
-### Replace retiring interfaces
-
-- Configure plugin hooks with supported hook implementation decorators, not
-  markers.
-- Replace built-in `--pastebin` use with the external `pytest-pastebin`
-  plugin.
-- Replace `pytest.console_main()` with `pytest.main()`.
-- Convert `pkg_resources.declare_namespace()` packages to native PEP 420
-  namespaces before using `monkeypatch.syspath_prepend()`.
-
-## Configuration quick reference
-
-### Prefer native TOML
-
-Use `[tool.pytest]` in `pyproject.toml` for typed values:
+Use `[tool.pytest]` in `pyproject.toml` or `[pytest]` in `pytest.toml` or
+`.pytest.toml` for native TOML types. In `pyproject.toml`, choose one of
+`[tool.pytest]` and the INI-compatible `[tool.pytest.ini_options]`.
 
 ```toml
 [tool.pytest]
-minversion = "9.0"
 addopts = ["-ra", "-q"]
 testpaths = ["tests", "integration"]
 ```
 
-Alternatively use `[pytest]` in `pytest.toml` or `.pytest.toml`.
-`[tool.pytest.ini_options]` remains valid, but it cannot coexist with
-`[tool.pytest]`. Keep configuration in only one candidate file; pytest selects
-one and warns when several contain configuration.
+- `pytest -c PATH` raises a usage error for a missing path, a directory, or
+  an unsupported format. In `pytest.toml` and `.pytest.toml`, top-level
+  options without a `[pytest]` table raise an error.
+- Native TOML accepts integers for the assertion truncation limits, warning
+  limit, verbosity settings, retention count, logging levels, log indentation,
+  and faulthandler timeout listed in the configuration reference. Existing
+  string values work; `log_auto_indent` also accepts booleans.
+- In `[tool.pytest.ini_options]`, quote options registered as strings.
+  Non-string values emit `pytest.PytestRemovedIn10Warning` in 9.2 and will
+  raise `TypeError` in pytest 10.
+- `strict = true` or `--strict` enables `strict_config`, `strict_markers`,
+  `strict_parametrization_ids`, and `strict_xfail`. Individual settings
+  override the global setting; future strictness checks are included
+  automatically. `strict_xfail` aliases `xfail_strict`.
+- With `strict_markers`, register every marker used in a `-m` expression,
+  even when no test uses it. Duplicate parameter IDs are errors with
+  `strict_parametrization_ids`, which can also be enabled independently.
+- `config.getini()` raises `pytest.UsageError` for a configured value that
+  fails its registered type, and `ValueError` for an unregistered option.
+- `parser.addini()` accepts Python type expressions as well as existing
+  string tags. With `aliases=`, the canonical setting wins if both names
+  appear in a configuration file.
+- `pytest_plugins` and `PYTEST_PLUGINS` accept installed plugin entry point
+  names, as `-p` does; for example, `pytest_plugins = ["xdist"]`.
+- A plugin specified via `-p`, `pytest_plugins`, or `PYTEST_PLUGINS` that
+  cannot be found produces
+  `pytest.ExitCode.USAGE_ERROR` (`4`). A plugin failing during import,
+  including a missing dependency or broken `pytest11` entry point, produces
+  a traceback and `pytest.ExitCode.INTERNAL_ERROR` (`3`).
+- A single `pytest --version` prints the version before plugins load.
+  Use `pytest --version --version` for plugin information; `--version` must
+  be passed on the command line.
 
-### Enable strictness deliberately
+## Collection, parameters, and subtests
 
-Set `strict = true` or pass `--strict` to enable:
+- Attach parameter selectors to test nodes: `pytest 'x.py::test_case[a]'`.
+  A file-only selector such as `pytest x.py[a]` raises a usage error.
+- Repeating `pytest x.py x.py` collects the file once; `--keep-duplicates`
+  requests repeated file runs. Overlapping directory arguments collect the
+  entire parent tree in either argument order.
+- For auto-generated IDs of `str` and `bytes` values over 100 characters,
+  `parametrize_long_str_id_strategy` defaults to `short` (argument name plus
+  parameter index). `legacy` keeps the full value, `sha256` uses a SHA-256
+  hex digest, and `disallow` requires an explicit ID.
+- `@pytest.mark.parametrize("arg,", [(1,), (2,)])` unpacks the tuples into
+  values `1` and `2`, following the same rules as argument names `("arg",)`.
+- Above function scope, equal hashable parameter values group even across
+  separate parametrization calls. This can change order and reduce fixture
+  setups and teardowns. Unhashable values still group by parameter index.
+- `-k` no longer matches incidental function attributes such as `pytestmark`
+  and bookkeeping attributes from `functools.wraps` or `functools.lru_cache`.
+  Select by the actual marker name or test name.
+- Use `pytest.ParameterSet` for annotations and `isinstance()` checks on
+  values returned by `pytest.param()`.
 
-- `strict_config` and `strict_markers`
-- `strict_parametrization_ids` and `strict_xfail`
-
-An explicit individual option overrides the global setting. Duplicate
-parameter IDs become errors under `strict_parametrization_ids`. Expect new
-strictness options to join unified strict mode automatically.
-
-### Control plugin startup
-
-- Use `--disable-plugin-autoload` to block entry-point plugin autoloading;
-  `PYTEST_DISABLE_PLUGIN_AUTOLOAD` is the environment equivalent.
-- Persist the switch in `addopts` when isolation is the project default.
-- A single command-line `--version` avoids plugin loading.
-- Repeat it as `pytest --version --version` when plugin information is needed.
-- Do not expect `--version` in `PYTEST_ADDOPTS` or configured `addopts` to get
-  this early handling.
-
-### Configure execution behavior
-
-- `faulthandler_exit_on_timeout = true` interrupts pytest on timeout; its
-  default is false and only dumps tracebacks.
-- `--stepwise-reset` and `--sw-reset` discard saved stepwise state.
-- `--max-warnings` and `max_warnings` fail the run after the warning count
-  exceeds the configured threshold.
-- Disable terminal progress updates with `-p no:terminalprogress`.
-
-## Fixture and plugin quick reference
-
-### Register a fixture imperatively only when needed
-
-Plugins may call `pytest.register_fixture()` when a declarative
-`@pytest.fixture` cannot be discovered during collection. Prefer the decorator
-for ordinary fixtures.
-
-When plugin fixtures share a name, the fixture visible to the more specific collection
-node wins. Equal or incomparable visibility still uses last-registration-wins.
-
-### Define typed and renamed ini options
-
-`Parser.addini()` supports converted numeric values:
-
-```python
-def pytest_addoption(parser):
-    parser.addini("retries", type="int", default=2, help="retry count")
-    parser.addini("ratio", type="float", default=4.2, help="test ratio")
-```
-
-Use `aliases` when renaming an option. If both an alias and the canonical name
-are configured, the canonical value wins.
-
-### Use public annotations and reporters
-
-- `pytest.ScopeName` is public for fixture and hook annotations.
-- `pytest.TerminalReporter` is public in `pytest_terminal_summary` hooks.
-- The `pythonpath` option takes effect early enough to influence plugins loaded
-  with `-p`.
-
-## Collection and parametrization quick reference
-
-### Avoid accidental collection
-
-Set `collect_imported_tests = false` to collect test-looking classes and
-functions only when defined in the test file:
-
-```ini
-[pytest]
-collect_imported_tests = false
-```
-
-With `consider_namespace_packages = true`, `--pyargs` can discover tests in
-PEP 420 implicit namespace packages.
-
-### Make parameter IDs intentional
-
-Hide one parameter set from a generated test name with
-`pytest.HIDDEN_PARAM`, either as `pytest.param(..., id=...)` or inside
-`Metafunc.parametrize(..., ids=...)`:
+Use `subtests` for cases discovered during execution. Each `subtests.test(...)`
+block reports its own failure or error and lets the surrounding test continue.
+`unittest.TestCase.subTest` is also supported. The failure-report format is
+experimental. Subtest contexts under `pytest-xdist` can contain objects that
+cannot be JSON-serialized.
 
 ```python
-@pytest.mark.parametrize("value", [
-    pytest.param(1, id=pytest.HIDDEN_PARAM),
-    pytest.param(2, id="two"),
-])
-def test_value(value):
-    ...
+import pytest
+
+
+def test_names(subtests: pytest.Subtests):
+    for name in ("alpha", "beta"):
+        with subtests.test(name=name):
+            assert name.isalpha()
 ```
 
-An argname string ending in a comma is unpacked as a one-element tuple:
+## Fixtures and plugin hooks
 
-```python
-@pytest.mark.parametrize("arg,", [(1,), (2,)])
-def test_arg(arg):
-    ...
-```
+- With `--doctest-modules`, module-, package-, or session-scoped autouse
+  fixtures in a test module can run twice if both tests and doctests collect
+  that module. Move a fixture to `conftest.py` if it needs to run once for both.
+- `pytest.register_fixture()` supports programmatic registration when
+  declarative discovery is impractical. For definitions with the same name,
+  a more specific collection node's definition wins over a general one even
+  if the general one was registered later. Last registration wins for equal
+  or incomparable visibility.
+- Declare parametrized fixtures as test arguments or fixture dependencies
+  so pytest can generate cases during collection. First requesting one through
+  `request.getfixturevalue()` during execution reports a missing parameter.
+- Pytester subprocesses load plugin names in `pytester.plugins` and reject
+  non-string entries. Use names or `pytester.runpytest_inprocess()` for objects.
+- Annotate fixture scope names with `pytest.ScopeName` and the terminal
+  summary's `terminalreporter` argument with `pytest.TerminalReporter`.
 
-Do not put `pytest.mark.usefixtures` on `pytest.param`; it is an error. An
-empty `pytest.mark.usefixtures()` also warns.
+## Assertions, output, and logging
 
-### Use built-in subtests
+- `@pytest.mark.xfail(raises=pytest.RaisesGroup(ValueError))` expects a group
+  containing one `ValueError`. `raises=` also accepts `pytest.RaisesExc`,
+  which can apply a `check=` predicate to an individual exception.
+- `pytest.raises(..., match="")` warns because it matches every message;
+  use `match="^$"` for an empty message.
+- `pytest.approx` accepts `datetime` and `timedelta` values with an explicit
+  `timedelta` tolerance: `abs=` for datetimes, `abs=` or `rel=` for durations.
+- Mixed-type nested containers, such as a list of dictionaries, raise
+  `TypeError` with `pytest.approx()`. Compare individual rows or fields.
+- For `Decimal` comparisons, float tolerances can emit
+  `pytest.PytestApproxDecimalToleranceWarning` when widened to the exact binary
+  value of an inexact float. Use an exact tolerance such as `abs=Decimal("0.1")`.
+- Use `pytest.Approx` for annotations and `isinstance()` checks on
+  `pytest.approx()` results.
+- `capteesys` captures Python stdout and stderr while forwarding them to the
+  handler selected by `--capture=`. `pytest --capture=tee-sys` shows output live.
+- Loggers with `propagate = False` are captured in `caplog` and captured-log
+  reports. `caplog.set_level()` can override the fixture's capture level while
+  a failure report's captured-log section still uses the configured threshold.
+- Set `truncation_limit_lines` and `truncation_limit_chars` in `pytest.ini`
+  for assertion truncation. `pytest -vvv` shows untruncated function arguments.
 
-The `subtests` fixture reports dynamically discovered cases independently:
+## Warnings, reports, and resuming runs
 
-```python
-def test_values(subtests: pytest.Subtests):
-    for value in [1, 2, 3]:
-        with subtests.test(value=value):
-            assert value > 0
-```
-
-`unittest.TestCase.subTest` is supported as well.
-
-## Assertion quick reference
-
-### Match exception groups structurally
-
-Use `pytest.RaisesGroup` for the member types and nesting of an
-`ExceptionGroup`; nest `pytest.RaisesExc` for single-exception matching:
-
-```python
-with pytest.RaisesGroup(ValueError, TypeError):
-    raise ExceptionGroup("errors", [ValueError(), TypeError()])
-```
-
-Both matcher objects work in `pytest.mark.xfail(raises=...)`.
-
-### Add semantic exception checks
-
-`pytest.raises(..., check=fn)` runs the predicate after type and message
-matching:
-
-```python
-with pytest.raises(OSError, check=lambda exc: exc.errno == 13):
-    operation()
-```
-
-A false predicate rejects and propagates the exception. Avoid `match=""`,
-which warns because it matches every message; use `match="^$"` for an empty
-message.
-
-### Compare mixed and temporal values approximately
-
-`pytest.approx` accepts mixed numeric and non-numeric collections. It also
-supports `datetime.datetime` and `datetime.timedelta`. Use a `timedelta`
-tolerance; datetime comparisons do not support relative tolerance.
-
-## Reporting and diagnostics quick reference
-
-- `--force-short-summary` retains the condensed summary at any verbosity.
-- `truncation_limit_lines` and `truncation_limit_chars` control truncation.
-- `console_output_style = times` prints each test's execution time.
-- `assertion_text_diff_style` can show failed string equality as separate
-  `Left:` and `Right:` blocks.
-- Source highlighting is available by default; disable it with
-  `--code-highlight=no`.
-- Logging capture receives records from loggers with `propagate = False`.
-
-For lifecycle-wide warning behavior and thread or unraisable diagnostics, read
-[warnings-and-diagnostics.md](references/warnings-and-diagnostics.md).
+- `pytest --max-warnings=5` or `max_warnings = 5` fails a run emitting more
+  than five warnings. Warning filters cover plugin imports, configuration
+  hooks, and late cleanup; late unraisable or unhandled thread exceptions can
+  fail a run when their warnings are errors.
+- `pytest -vv --force-short-summary` keeps the final summary condensed.
+  `console_output_style = times` shows each test's execution time.
+- `--no-summary` suppresses pytest's own summary while still calling
+  `pytest_terminal_summary`, so plugins can print their summaries.
+- JUnit XML `<failure>` and `<error>` messages are shortened at whole-line
+  boundaries within 500 characters. The element text contains the full report.
+- Runs without `--stepwise` preserve its remembered failure. A changed
+  collected test count resets it; `--stepwise-reset` (alias `--sw-reset`)
+  resets it explicitly. `--stepwise-skip` enables stepwise mode and continues
+  past the first failure; `--sw-skip` is its alias.
+- `Cache.get()`, `Cache.set()`, and `Cache.mkdir()` reject keys resolving
+  outside the cache directory; `--cache-show` skips outside matches too.

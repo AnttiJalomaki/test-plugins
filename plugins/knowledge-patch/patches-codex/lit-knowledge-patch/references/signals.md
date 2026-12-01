@@ -1,130 +1,74 @@
 # Signals
 
-The experimental `@lit-labs/signals` package integrates the TC39 Signals
-proposal/polyfill with Lit. The `signals-guide` guidance distinguishes between
-whole-component tracking and binding-level tracking.
+## Host tracking and effects
 
-## Watch signals read during rendering
+### Name the SignalWatcher interface
 
-Create a component by applying `SignalWatcher` to `LitElement`:
+Starting in `@lit-labs/signals` 0.3.0, import the `SignalWatcherApi` type to name the API exposed in the `SignalWatcher` mixin's return type.
 
-```ts
-import {LitElement, html} from 'lit';
-import {SignalWatcher, signal} from '@lit-labs/signals';
+### Track signal reads across the update lifecycle
 
-const count = signal(0);
+`SignalWatcher` tracks reads in `shouldUpdate()`, `willUpdate()`, `update()`, `render()`, `firstUpdated()`, and `updated()`, as well as reactive controllers' `hostUpdate()` and `hostUpdated()`. Keep signal writes outside these callbacks to avoid update loops.
 
-class SharedCounter extends SignalWatcher(LitElement) {
-  render() {
-    return html`
-      <p>${count.get()}</p>
-      <button @click=${this.increment}>Increment</button>
-    `;
-  }
+### Schedule effects around DOM updates
 
-  increment() {
-    count.set(count.get() + 1);
-  }
-}
+Version 0.2.0 adds `this.effect(callback, options)` to `SignalWatcher` hosts and tracks signals read by the callback, including signals used only in watched bindings elsewhere. Effects run after DOM updates by default, including any pending host update. Set `beforeUpdate: true` to run the effect before DOM updates.
 
-customElements.define('shared-counter', SharedCounter);
-```
-
-Signals read during `render()` are observed. When one changes,
-`SignalWatcher` requests an update for the component.
-
-Use this mechanism when signal reads participate broadly in rendering or when
-the component should follow the usual Lit update lifecycle after a signal
-change.
-
-## Watch one template binding
-
-Use `watch()` when only the binding that consumes a signal should be processed:
-
-```ts
-import {LitElement, html} from 'lit';
+```js
+import {html, LitElement} from 'lit';
 import {SignalWatcher, signal, watch} from '@lit-labs/signals';
 
 const count = signal(0);
 
-class PinpointCounter extends SignalWatcher(LitElement) {
+class SignalCounter extends SignalWatcher(LitElement) {
+  firstUpdated() {
+    this.effect(() => console.log(count.get()), {beforeUpdate: true});
+  }
+
   render() {
-    return html`<p>${watch(count)}</p>`;
+    return html`<button @click=${() => count.set(count.get() + 1)}>
+      ${watch(count)}
+    </button>`;
   }
 }
+
+customElements.define('signal-counter', SignalCounter);
 ```
 
-`watch()` avoids requesting a whole-component update for that change. This is
-useful for a localized binding whose update does not need to recompute the
-rest of the component template.
+## Watched bindings and template tags
 
-## Refer to the mixin API type
+### Batch watched bindings independently of the host update
 
-Signals package 0.3.0 exports `SignalWatcherApi`, the interface used in the
-return type of the `SignalWatcher` mixin:
+Since 0.2.0, `watch(signal)` updates its binding without scheduling a reactive update for the element. Watched bindings render with a pending host update or in their own batch. A read of the same signal elsewhere in a tracked lifecycle callback still subscribes the host to its changes.
 
-```ts
-import type {SignalWatcherApi} from '@lit-labs/signals';
+### Watch a derived value
+
+`watch()` takes a signal. Wrap a derived expression in `computed()` and pass the resulting signal to `watch()` so changes to the inputs update the binding.
+
+```js
+import {html} from 'lit';
+import {computed, signal, watch} from '@lit-labs/signals';
+
+const price = signal(10);
+const quantity = signal(2);
+const total = computed(() => price.get() * quantity.get());
+const view = html`<p>Total: ${watch(total)}</p>`;
 ```
 
-Use this exported name in TypeScript APIs that accept or expose the mixin's
-capabilities. It avoids reconstructing the mixin interface locally.
+### Auto-watch signals in template tags
 
-## Coordinate effects with element updates
+The `html` export from `@lit-labs/signals` wraps signal objects passed directly into interpolations in `watch()`. Use `withWatch()` to add the same behavior to a composed tag, such as a tag that also processes static values.
 
-`SignalWatcher` provides `this.effect(callback, options)` for signal reactions
-that are independent of a reactive element update.
-
-By default, an effect runs after pending DOM and element updates. To run it
-before DOM updates, set `beforeUpdate: true`:
-
-```ts
-this.effect(
-  () => console.log(this.aSignal.get()),
-  {beforeUpdate: true},
-);
-```
-
-Choose timing according to what the callback reads or changes:
-
-- Keep the default for work that needs the pending element and DOM updates to
-  be complete.
-- Use `beforeUpdate: true` for work that must precede DOM updates.
-- Use a normal reactive update rather than an effect when the reaction's
-  purpose is to render component state.
-
-## Use signal-aware template tags
-
-The package's `html` tag automatically wraps interpolated signals in
-`watch()`. With that tag, interpolate the signal itself rather than calling
-its getter solely for template tracking.
-
-`withWatch()` adds the same automatic wrapping behavior to another template
-tag. It composes with wrappers such as `withStatic()`:
-
-```ts
+```js
 import {html as coreHtml} from 'lit';
 import {withStatic} from 'lit/static-html.js';
-import {signal, withWatch} from '@lit-labs/signals';
+import {withWatch} from '@lit-labs/signals';
 
 const html = withWatch(withStatic(coreHtml));
-const count = signal(0);
-
-html`<p>${count}</p>`;
 ```
 
-Keep wrapper construction explicit so readers can see that the local `html`
-identifier has both static-template and signal-watching behavior.
+## Polyfill interoperability
 
-## Selection checklist
+### Keep polyfill versions aligned
 
-1. Use `SignalWatcher(LitElement)` for signals read as part of component
-   rendering.
-2. Use `watch()` for a specific binding that should update independently.
-3. Use `effect()` for a reaction outside the reactive update, choosing its
-   before/after timing deliberately.
-4. Use the package's `html` tag or `withWatch()` when templates should
-   automatically turn interpolated signals into watched bindings.
-5. Use `SignalWatcherApi` when a public TypeScript type needs to name the
-   mixin's API.
-
+`@lit-labs/signals` depends directly on `signal-polyfill`. Use a single version on a page that shares signals across libraries, since loading multiple versions can break interoperability.

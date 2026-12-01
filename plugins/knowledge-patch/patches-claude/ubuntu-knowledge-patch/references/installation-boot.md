@@ -1,127 +1,93 @@
 # Installation, Boot, Filesystems, and Recovery
 
-## Boot and early userspace
+## Installation media, sizing, and dual boot
 
-### Crash dumps are pre-enabled
+### Desktop and Server installation sizing (Ubuntu 26.04)
 
-Kernel crash dumps are enabled by default on both desktop and server
-installations in Ubuntu 24.10. Capacity planning, storage cleanup, and operational
-checks must treat kdump as active rather than opt-in.
+For a comfortable Desktop installation, plan for a dual-core processor running at 2 GHz or faster, 6 GB of RAM, and 25 GB of free storage. Xubuntu and Lubuntu can run with 2 GB of RAM, and Ubuntu Server requirements start at 1.5 GB of RAM and 4 GB of storage, depending on the deployment.
 
-### systemd boot and filesystem defaults
+### 64 KiB-page arm64 installation media (Ubuntu 24.10)
 
-Ubuntu 24.10 ships systemd 256.5 with several operational changes:
+Use the `arm64+largemem` ISO for an Ubuntu installation with a 64 KiB-page kernel.
 
-- Boot with cgroup v1 is refused unless the kernel command line contains
-  `SYSTEMD_CGROUP_ENABLE_LEGACY_FORCE=1`.
-- The shipped `tmp.mount` makes `/tmp` a tmpfs by default.
-- Cryptsetup-related systemd tools are in the merely-suggested
-  `systemd-cryptsetup` package; install it when those tools are required.
-- `systemd-ssh-generator` can arrange socket-activated SSH over local `AF_VSOCK`
-  and `AF_UNIX` sockets.
+### Desktop dual boot with BitLocker (Ubuntu 25.04)
 
-In Ubuntu 25.04, systemd is built without utmp support and does not create
-`/run/utmp`. Do not depend on that record. System V service scripts are
-deprecated ahead of removal in systemd 258; convert local services and packages
-to native units.
+The installer can install alongside BitLocker-protected Windows if there is enough unallocated space or a sufficiently large resizable partition. Encrypted Ubuntu installations and other advanced storage options are available for dual boot.
 
-### Dracut on desktop systems
+## Autoinstall and initial network configuration
 
-Ubuntu Desktop 25.10 builds its initramfs with Dracut and systemd instead of
-`initramfs-tools`. This enables facilities such as Bluetooth and NVMe-oF in the
-initramfs. Ubuntu Server and Raspberry Pi desktop images continue to use
-`initramfs-tools`, and an ordinary desktop installation can switch back. Install
-hooks and recovery logic for the actual generator in use.
+### Local autoinstall imports on Desktop (Ubuntu 24.10)
 
-### GRUB and iPXE
+The Desktop installer accepts a local file path when importing an autoinstall configuration.
 
-Ubuntu 25.10 ships a pre-release beta of GRUB 2.14, which is relevant when
-triaging new boot regressions.
+### Offline server autoinstall (Ubuntu 24.10)
 
-For physical boot through GRUB, install `grub-ipxe` and use `ipxe.efi` for UEFI
-or `ipxe.lkrn` for x86 BIOS. UEFI ROMs in `ipxe-qemu` contain only network
-drivers; an x86-64 QEMU guest that runs iPXE scripts must chainload `ipxe.efi`
-from the `ipxe` package.
-
-## Installer automation
-
-### Local autoinstall input
-
-The Ubuntu 24.10 desktop installer can import an autoinstall configuration from
-a local file path; a remote source is no longer required for that workflow.
-
-### Offline package-mirror fallback
-
-When installation may proceed without a reachable mirror, make the fallback
-explicit:
+To continue installing from local media when the APT mirror is inaccessible, set this in the autoinstall configuration.
 
 ```yaml
 apt:
   fallback: offline-install
 ```
 
-In Ubuntu 25.10, choosing NVIDIA drivers during an offline installation installs
-Nouveau instead. Install with network access or update the graphics driver after
-installation.
+### Boot waits on unconfigured server interfaces (Ubuntu 24.10)
 
-### Network-dependent installation
+The server installer assumes DHCPv4 for interfaces left unconfigured. If an unused interface delays boot, remove it from `/etc/netplan/50-cloud-init.conf` or mark it `optional: true`. Edits persist on systems installed from ISO because cloud-init is disabled there.
 
-The Ubuntu 24.10 installer assumes otherwise-unconfigured interfaces use DHCPv4.
-Remove disconnected interfaces from `/etc/netplan/50-cloud-init.conf` or mark
-them `optional: true`. A Raspberry Pi server image whose cloud-init data depends
-on networking instead needs at least one interface marked `optional: false`.
+## TPM-backed encryption and bootloader compatibility
 
-### Desktop installation layouts and Arm media
+### TPM-backed Desktop encryption hardware requirements (Ubuntu 24.10)
 
-The Ubuntu 25.04 desktop installer can replace an existing Ubuntu installation
-and can install beside BitLocker-protected Windows where suitable free or
-resizable space exists. Encrypted and other advanced layouts are available for
-dual boot.
+Disable Absolute (Computrace) in firmware before installing with TPM-backed full-disk encryption to avoid a boot failure. The required kernel snap can lack modules such as `vmd`, so configurations that depend on NVMe RAID may require disabling RAID in firmware before installation.
 
-Its generic arm64 desktop ISO targets virtual machines, ACPI/EFI hardware, and
-Snapdragon Windows-on-Arm devices, with initial Snapdragon X Elite enablement.
+### TPM-backed disk encryption recovery (Ubuntu 25.10)
 
-## Encryption and storage constraints
+The installer supports passphrases for TPM-backed full-disk encryption. Use Security Center to manage the recovery key, including regenerating it.
 
-### Desktop encryption restrictions
+### TPM-backed disk encryption requirements (2026-12-ubuntu-documentation)
 
-For the Ubuntu 24.10 desktop installer:
+Ubuntu Desktop 26.10 and 26.04.1 can install with TPM-backed full-disk encryption on hardware without a hardware root of trust if the TPM-backed key also has a PIN or passphrase. At the 26.10 release, systems using TPM-backed encryption could not upgrade from 26.04 LTS. [Hardware requirements](https://ubuntu.com/desktop/docs/en/latest/reference/hardware-backed-disk-encryption-requirements/)
 
-- OEM installations are unsupported.
-- ZFS encryption fails to activate cryptoswap on new installations and upgrades.
-- TPM-backed full-disk encryption cannot boot while Absolute/Computrace is
-  enabled.
-- TPM-backed encryption can omit hardware-specific modules such as `vmd`, making
-  NVMe RAID unavailable unless the conflicting BIOS feature is disabled.
+### TPM-backed encrypted autoinstall (2026-12-ubuntu-documentation)
 
-Ubuntu 25.10 expands TPM-backed full-disk encryption with passphrase management,
-recovery-key regeneration, and improved firmware-update integration. Security
-Center can manage the recovery key after installation.
+Subiquity 26.10 adds the `accepted-errors` directive for TPM-backed encryption and recognizes the `no-hardware-root-of-trust` error kind. The `running-in-vm` exception can currently fail with an installer error. [Subiquity release notes](https://github.com/canonical/subiquity/releases/tag/26.10) · [Virtual machine issue](https://bugs.launchpad.net/bugs/2170594)
 
-### NVMe-over-TCP installation
+### GRUB configuration on TPM-encrypted systems (2026-12-ubuntu-documentation)
 
-An Ubuntu 25.10 installation to a remote NVMe drive through NVMe-over-TCP
-firmware can leave the target unbootable. Use the dedicated autoinstall
-workaround or correct the installed system manually before its first reboot.
+On systems with TPM-backed full-disk encryption, `snapd` manages boot configuration. Running `update-grub` after conventional GRUB customizations can leave the system unbootable. [Boot issue](https://bugs.launchpad.net/bugs/2157702)
 
-### Existing SAN metadata on POWER
+### Boot partition compatibility for signed GRUB (2026-12-ubuntu-documentation)
 
-An Ubuntu 25.04 POWER installation to SAN disks with existing metadata can fail.
-Run `wipefs` as appropriate before retrying the installation.
+Subiquity applies new `/boot` requirements ahead of signed GRUB. Review existing installations with encrypted `/boot`, RAID-5/6, Apple partition tables, or Btrfs, HFS+, XFS, or ZFS filesystems for `/boot` before future release upgrades, because the bootloader is expected to drop support for these layouts. [Upgrade issue](https://bugs.launchpad.net/bugs/2170211)
 
-## Architecture and firmware prerequisites
+## Boot services, storage, and firmware
 
-On U-Boot systems, update U-Boot to the Ubuntu 25.04 version before installation.
-Subiquity does not run `flash-kernel` or `update-grub` on those systems, so an
-older bootloader can leave the installation unusable.
+### systemd boot and package defaults (Ubuntu 24.10)
 
-The Ubuntu 24.10 `arm64+largemem` ISO uses a kernel with 64 KiB pages for
-throughput-oriented workloads. Check application and driver page-size
-compatibility before selecting it.
+systemd 256.5 requires cgroup v2 by default. For a legacy or hybrid cgroup hierarchy, the kernel command-line override is `SYSTEMD_CGROUP_ENABLE_LEGACY_FORCE=1`.
+`tmp.mount` now makes `/tmp` a tmpfs by default, and tools such as `systemd-cryptenroll` and `systemd-veritysetup` require the separate, suggested `systemd-cryptsetup` package.
 
-## Installation sizing
+### Desktop initramfs generator (Ubuntu 25.10)
 
-Ubuntu 26.04 Desktop lists a 2 GHz dual-core processor, at least 6 GB RAM, and
-25 GB storage for a comfortable experience. Ubuntu Server starts at 1.5 GB RAM
-and 4 GB storage, with actual needs determined by the workload. Internet access
-is recommended but not required for the initial installation.
+Ubuntu Desktop defaults to Dracut. Ubuntu Server and Raspberry Pi Desktop images continue to use `initramfs-tools`, which remains available for switching back on Desktop.
+
+### RAID boot package changes (Ubuntu 24.10)
+
+`kpartx` now provides the functionality formerly shipped in `kpartx-boot`. The `dmraid` package has been removed, so plan a migration if boot or storage assembly depends on it.
+
+### NVMe over TCP installation (Ubuntu 25.10)
+
+The installer can leave a system unbootable when installing to remote NVMe using firmware NVMe over TCP. Apply the documented autoinstall workaround or correct the target configuration before its first reboot. [Installer issue and workarounds](https://bugs.launchpad.net/bugs/2127072)
+
+### U-Boot installer prerequisite (Ubuntu 25.04)
+
+Update U-Boot to the Plucky version before installing on a U-Boot system. The installer skips the flash-kernel and GRUB update steps, so the first boot uses the device tree from the installed U-Boot.
+
+## Network boot
+
+### iPXE boot packages (Ubuntu 25.10)
+
+For GRUB boot on physical hosts, install `grub-ipxe` and use `ipxe.efi` for UEFI or `ipxe.lkrn` for x86 BIOS. On x86-64 QEMU guests with UEFI, the `ipxe-qemu` ROMs supply only network drivers, so chainload `ipxe.efi` from the `ipxe` package to run iPXE scripts.
+
+### iPXE boot changes (2026-12-ubuntu-documentation)
+
+iPXE 2.0 supports UEFI Secure Boot and can download and execute `autoexec.ipxe`. It also adds support for RISC-V and LoongArch64.

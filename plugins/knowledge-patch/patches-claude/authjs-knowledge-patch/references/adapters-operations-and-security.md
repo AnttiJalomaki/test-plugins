@@ -1,67 +1,84 @@
 # Adapters, Operations, and Security
 
-## Adapter surface by authentication flow
+## Malformed Bearer values in getToken()
 
-A local adapter may implement only the methods and tables exercised by enabled flows. An adapter distributed as an official package must implement the complete `Adapter` interface.
+Since 4.24.15, `getToken()` returns `null` when the `Authorization` header contains
+a malformed Bearer value. Handle it through the same path as a missing token.
 
-| Enabled flow | Required methods |
-| --- | --- |
-| User and account management | `createUser`, `getUser`, `getUserByAccount`, `updateUser`, `linkAccount` |
-| Database sessions | `createSession`, `getSessionAndUser`, `updateSession`, `deleteSession` |
-| Passwordless email | `getUserByEmail`, `createVerificationToken`, `useVerificationToken` |
+## NEXTAUTH_URL precedence in trusted-host mode
 
-Auth.js does not currently invoke `deleteUser` or `unlinkAccount`; do not design a local authentication flow around those methods being called.
+In 4.24.15, an explicitly configured `NEXTAUTH_URL` takes precedence over the
+host auto-detected from forwarded headers.
 
-## Normalize adapter values
+## CommonJS compatibility
 
-Official adapters must accept arbitrary user-supplied properties and convert database-native values to plain JavaScript objects in both directions. Base conversion on value type rather than a list of known field names. Custom models can introduce more fields that need conversion, including dates.
+The 4.24.15 release uses `uuid@^11.1.1`, restoring support for loading `next-auth`
+via `require()` on Node.js versions earlier than 20.19.
 
-## Custom logger precedence
+## GitHub OAuth issuer in NextAuth.js v4
 
-Supplying custom `logger` handlers makes the separate `debug` option ineffective. Route debug output through `logger.debug` alongside warning and error output.
+`next-auth@4.24.14` sets the built-in GitHub provider's default issuer to
+`https://github.com/login/oauth`. Upgrade if GitHub sign-in on an older v4 release
+fails when `openid-client` validates the `iss` authorization callback parameter.
+[Release notes](https://github.com/nextauthjs/next-auth/releases/tag/next-auth%404.24.14)
 
-```ts
-NextAuth({
-  logger: {
-    error: (code, ...message) => log.error(code, message),
-    warn: (code, ...message) => log.warn(code, message),
-    debug: (code, ...message) => log.debug(code, message),
-  },
+## Kysely adapter peer dependency
+
+`@auth/kysely-adapter@1.11.2` requires `kysely@^0.28.15` to address CVE-2026-33468.
+When upgrading the adapter, update the application's `kysely` dependency and
+lockfile to satisfy that range.
+[Release notes](https://github.com/nextauthjs/next-auth/releases/tag/%40auth%2Fkysely-adapter%401.11.2)
+
+## SvelteKit Nodemailer security update
+
+Upgrade to `@auth/sveltekit@1.11.1` or later for the Nodemailer security fix.
+[Release notes](https://github.com/nextauthjs/next-auth/releases/tag/%40auth%2Fsveltekit%401.11.1)
+
+## OAuth requests through a corporate proxy
+
+Set the provider's `[customFetch]` option to route its OAuth requests through a
+proxy. With Undici, pass a `ProxyAgent` as the fetch dispatcher.
+
+```js
+import NextAuth, { customFetch } from "next-auth"
+import GitHub from "next-auth/providers/github"
+import { fetch, ProxyAgent } from "undici"
+
+const dispatcher = new ProxyAgent("http://proxy.example.com:8080")
+export const { handlers, auth } = NextAuth({
+  providers: [
+    GitHub({
+      [customFetch]: (input, init) => fetch(input, { ...init, dispatcher }),
+    }),
+  ],
 })
 ```
 
-## Security and compatibility floors
+## Refreshing provider tokens with database sessions
 
-### SvelteKit Nodemailer update
+In `callbacks.session({ session, user })`, look up the provider account using
+`user.id` and compare its `expires_at` in Unix seconds with the current time.
+After a successful refresh, update the account identified by
+`(provider, providerAccountId)` with the new `access_token` and `expires_at`,
+preserving the stored `refresh_token` if the response omits a replacement.
 
-Upgrade `@auth/sveltekit` to `1.11.1` or later. That release addresses a security issue inherited from `nodemailer`.
+## Database adapter return values
 
-### NextAuth.js v4 GitHub issuer
+Return plain JavaScript objects from adapter methods and normalize ORM-specific
+values, such as converting serialized timestamps to `Date` on reads. Official
+adapters must implement the full `Adapter` interface and pass the shared adapter
+test suite.
 
-GitHub OAuth callbacks include an `iss` parameter that `openid-client` validates unconditionally. Earlier applications without an explicitly configured issuer can therefore fail authentication. `next-auth@4.24.14` sets the GitHub provider's default issuer to `https://github.com/login/oauth`; either upgrade to that release or later, or configure the issuer explicitly.
+## Framework integration scaffold
 
-### Kysely adapter SQL-injection floor
+Run the monorepo's `setup-fw-integration` script to create an integration package
+from the framework template. The package's main module needs a named export,
+and the deployed example lives under `apps/examples/<framework-name>`.
 
-Upgrade `@auth/kysely-adapter` to `1.11.2` and ensure the installed peer is `kysely@^0.28.15`. The raised peer floor addresses CVE-2026-33468, an SQL-injection vulnerability.
+```bash
+npm run setup-fw-integration -- my-framework
+```
 
-## v4.24.15 authentication hardening and compatibility
+## Custom logger precedence
 
-### Malformed Bearer tokens
-
-`getToken()` returns `null` when the `Authorization` header contains a malformed Bearer value (since 4.24.15). Treat the result as unauthenticated; do not depend on exception handling for this case.
-
-### Provider-bound OAuth check cookies
-
-OAuth state, nonce, and PKCE check cookies are bound to the provider that created them (since 4.24.15). A callback handled by another provider is rejected. A sign-in already in flight when an upgrade is deployed can fail once, then succeed when the user retries.
-
-### Unicode-normalized email validation
-
-Email sign-in applies NFKC normalization before validating an address (since 4.24.15). This prevents homoglyph forms of `@` from bypassing validation.
-
-### Explicit `NEXTAUTH_URL` precedence
-
-In trusted-host mode, an explicit `NEXTAUTH_URL` takes precedence over the auto-detected forwarded host (since 4.24.15). Treat the configured URL as authoritative even when forwarded-host information is present.
-
-### CommonJS-compatible `uuid`
-
-The v4 line pins `uuid` to `^11.1.1` (since 4.24.15). This restores `require()` compatibility on Node.js versions earlier than 20.19; `uuid` 14.x is ESM-only and breaks those CommonJS consumers.
+When you configure `logger`, Auth.js ignores the top-level `debug` option.

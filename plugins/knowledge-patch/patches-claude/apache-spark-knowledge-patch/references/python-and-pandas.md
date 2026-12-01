@@ -1,233 +1,558 @@
 # PySpark, Arrow, and pandas API on Spark
 
-Use this reference for Python dependency floors, type conversion, UDF and UDTF
-execution, pandas API migration, error handling, inference, and operation
-control.
+Guidance is grouped by task. Each attribution identifies the source batch for that behavior.
 
-## Runtime requirements
+## Contents
 
-### Python and library floors (4.0-migration)
+- [Pandas API on Spark](#pandas-api-on-spark)
+- [Arrow, pandas conversion, UDFs, and batch execution](#arrow-pandas-conversion-udfs-and-batch-execution)
+- [Schema inference, types, and DataFrame operations](#schema-inference-types-and-dataframe-operations)
+- [Sessions, APIs, RDDs, and diagnostics](#sessions-apis-rdds-and-diagnostics)
 
-Python 3.8 is unsupported. Minimum library versions are pandas 2.0.0, NumPy
-1.21, and PyArrow 11.0.0.
+## Pandas API on Spark
 
-### Updated requirements (4.1-migration, 4.2-migration)
+### ANSI mode in pandas API on Spark
 
-Python 3.9 is unsupported and minimum versions become pandas 2.2.0 and PyArrow
-15.0.0 in 4.1-migration. PyArrow rises to 18.0.0 and PyPy is no longer
-officially supported in 4.2-migration; use CPython.
+*Attribution: `4.1-migration`.*
 
-Python 3.14 is supported by Spark Classic, `pyspark-client`, and
-`pyspark-connect` (4.1.0).
+Pandas API on Spark supports ANSI mode by default with `compute.ansi_mode_support=True`. The `compute.fail_on_ansi_mode` safeguard takes effect only when `compute.ansi_mode_support` is `False`.
 
-## pandas API on Spark migrations
+### Column order in pandas-on-Spark stack
 
-### Removed or renamed methods (4.0-migration)
+*Attribution: `4.0-migration`.*
 
-- Use `Index` instead of `Int64Index` or `Float64Index`.
-- Use `items()` instead of `iteritems()`.
-- Use `ps.concat` instead of `DataFrame.append` or `Series.append`.
-- `DataFrame.mad` and `Series.mad` have no listed replacement.
-- Use `Index.astype` instead of `Index.asi8`.
-- Use `Index.isin` instead of `Index.is_type_compatible`.
-- Use `is_monotonic_increasing` instead of `is_monotonic`.
-- Use `DataFrame.dtypes.value_counts()` instead of
-  `DataFrame.get_dtype_counts`.
-- Use `DataFrameGroupBy.bfill` instead of `backfill` and
-  `DataFrameGroupBy.ffill` instead of `pad`.
-- `Index.is_all_dates` was removed.
-- Use `DataFrame.spark.to_spark_io` instead of `DataFrame.to_spark_io`.
+`DataFrame.stack()` in pandas API on Spark preserves the input column order. Code that relied on lexicographic order needs to sort explicitly.
 
-### Removed or renamed parameters (4.0-migration)
+### Default pandas API on Spark index
 
-- `na_sentinel` became `use_na_sentinel`.
-- Categorical and categorical-index mutation methods no longer accept
-  `inplace`.
-- `between_time` uses `inclusive` instead of `include_start`/`include_end`.
-- `date_range(closed=...)` is removed.
-- Plotting no longer accepts `sort_columns`.
-- CSV and Excel no longer accept `squeeze`.
-- `DataFrame.info(null_counts=...)` is removed; use `show_counts`.
-- Boolean `Series.between(inclusive=...)` uses `"both"` or `"neither"` rather
-  than booleans.
-- LaTeX no longer accepts `col_space`.
-- Excel no longer accepts `encoding`, `verbose`, `convert_float`, or
-  `mangle_dupe_cols`.
-- CSV no longer accepts `mangle_dupe_cols`.
+*Attribution: `3.3.0`.*
 
-### Result changes (4.0-migration)
+The default generated index is `distributed-sequence`. Set `compute.default_index_type` explicitly when code depends on another index type. [SPARK-37649](https://issues.apache.org/jira/browse/SPARK-37649), [SPARK-36709](https://issues.apache.org/jira/browse/SPARK-36709)
 
-Datetime index attributes use `int32`. `Series.str.replace` defaults `regex`
-to `False`, and a one-character pattern is treated as regex when regex is
-explicitly enabled. `value_counts` names its result `count` or `proportion` and
-names the index after the input.
+### Dropping missing labels in pandas API on Spark
 
-`MultiIndex.append` drops index names. List aggregation honors
-`as_index=False`. `DataFrame.stack` preserves column order instead of sorting.
-Applying `astype` to a decimal object converts an existing missing value to
-`True`, not `False`.
+*Attribution: `4.2-migration`.*
 
-### Koalas, datetime, and testing names (4.0-migration)
+`DataFrame.drop` and `Series.drop` now raise `KeyError` if any requested label is missing. Pass `errors="ignore"` to drop the labels that exist.
 
-Use `DataFrame.pandas_on_spark` instead of `.koalas`, and
-`DataFrame.pandas_api` instead of `.to_koalas()` or
-`.to_pandas_on_spark()`. Week access moved to
-`DatetimeIndex.isocalendar().week` and `Series.dt.isocalendar().week`.
-`pyspark.testing.assertPandasOnSparkEqual` moved to
-`pyspark.pandas.testing.assert_frame_equal`.
+### Inclusive boundaries in pandas API on Spark
 
-Frequency aliases `Y`, `M`, `H`, `T`, and `S` are deprecated in favor of
-`YE`, `ME`, `h`, `min`, and `s`.
+*Attribution: `4.0.0-update-2`.*
 
-### Cross-frame and ANSI defaults (4.0-migration, 4.1-migration)
+`pyspark.pandas.date_range` replaces `closed` with `inclusive`, as in `pyspark.pandas.date_range("2025-01-01", "2025-01-03", inclusive="left")`. `Series.between` now takes strings such as `"both"` or `"neither"` for `inclusive` and rejects booleans. [SPARK-43709](https://issues.apache.org/jira/browse/SPARK-43709), [SPARK-45180](https://issues.apache.org/jira/browse/SPARK-45180)
 
-`compute.ops_on_diff_frames` is enabled by default; set it to `false` to
-reject cross-frame operations.
+### List aggregation with pandas-on-Spark groupby
 
-Because ANSI SQL is enabled by default, earlier pandas API on Spark raises
-unless `spark.sql.ansi.enabled=false`. `compute.fail_on_ansi_mode=False` forces
-execution under ANSI but can produce unexpected behavior (4.0-migration).
-Later, pandas API on Spark supports ANSI mode because
-`compute.ansi_mode_support=True` by default; `compute.fail_on_ansi_mode` is
-consulted only when ANSI support is `False` (4.1-migration).
+*Attribution: `4.0-migration`.*
 
-### Missing labels (4.2-migration)
+`DataFrameGroupBy.agg()` with a list of aggregations honors `as_index=False`. In that case the grouping keys appear as columns.
 
-`DataFrame.drop` and `Series.drop` raise `KeyError` when any requested label is
-missing, rather than only when every label is missing. Validate labels or use
-`errors="ignore"`.
+### Missing decimal values cast to boolean
 
-## Python value and schema conversion
+*Attribution: `4.0-migration`.*
 
-### Map inference and intervals (4.0-migration)
+In pandas API on Spark, casting decimal data to boolean with `astype` converts missing values to `True`. The previous conversion yielded `False`.
 
-Map-column schema inference merges every key-value pair rather than using the
-first non-null pair. Restore first-pair inference with
-`spark.sql.pyspark.legacy.inferMapTypeFromFirstPair.enabled=true`.
+### pandas-on-Spark ANSI guard
 
-Collecting `YearMonthIntervalType` no longer returns underlying integers. Set
-`PYSPARK_YM_INTERVAL_LEGACY=1` for that legacy representation.
+*Attribution: `4.0-migration`.*
 
-### Imports (4.0-migration)
+Pandas API on Spark raises an exception when the underlying session uses ANSI mode. Set `spark.sql.ansi.enabled=false` for pandas-on-Spark workloads, or set the pandas-on-Spark option `compute.fail_on_ansi_mode` to `False` to bypass the guard while keeping ANSI mode enabled.
 
-`from pyspark.sql.functions import *` imports functions only. Import
-`DataFrame` and `Column` from `pyspark.sql`, and types such as `StructType` from
-`pyspark.sql.types`.
+### pandas-on-Spark cross-frame operations
 
-### DataFrame and type APIs (4.0.0)
+*Attribution: `4.0-migration`.*
 
-Readers accept time-travel options; writers have `clusterBy`; DataFrames have
-`groupingSets` and `metadataColumn`; and `createDataFrame` accepts a PyArrow
-`Table`. PySpark adds `DataType.fromDDL` and `CalendarIntervalType`.
+Operations across different frames are enabled by default. Set `compute.ops_on_diff_frames` to `False` to restore the earlier restriction.
 
-### Schema and Arrow fixes (4.0.1)
+### pandas-on-Spark equality assertions
 
-PySpark can infer a user-defined type when the first element is null. The Arrow
-converter handles multiple record batches in a single IPC stream.
+*Attribution: `4.0-migration`.*
 
-### Binary values (4.1-migration)
+Replace `pyspark.testing.assertPandasOnSparkEqual` with `pyspark.pandas.testing.assert_frame_equal` when comparing pandas-on-Spark DataFrames.
 
-`BinaryType` maps to Python `bytes` by default across DataFrame APIs, data
-sources, and regular or Arrow-optimized UDFs and UDTFs. Set
-`spark.sql.execution.pyspark.binaryAsBytes=false` for earlier `bytearray`
-mappings where applicable.
+### pandas-on-Spark MultiIndex append
 
-### NumPy and nullable integers (4.2-migration)
+*Attribution: `4.0-migration`.*
 
-`SparkSession.createDataFrame` from a NumPy `ndarray` requires PyArrow rather
-than pandas and converts through Arrow. Review schemas that formerly depended
-on NumPy dtype mapping, particularly when Arrow had been disabled.
+The result of `MultiIndex.append()` drops the index names. Reapply names explicitly if downstream operations depend on them.
 
-A nullable integer column containing nulls reaches a pandas UDF as nullable
-`Int8`, `Int16`, `Int32`, or `Int64` extension dtype instead of `float64`.
+### Row-wise pandas API on Spark operations
 
-### Arrow C data interface (4.2.0)
+*Attribution: `4.2.0`.*
 
-PySpark accepts PyCapsule values through the Arrow C data interface.
+`DataFrame.all`, `any`, `rank`, `idxmax`, `idxmin`, and `nunique` support `axis=1`. `DataFrame.update` accepts `filter_func` and `errors`.
 
-## UDF and UDTF execution
+### Unlimited rows in pandas-on-Spark styling
 
-### Named arguments and grouped Arrow (4.0.0)
+*Attribution: `3.2.3`.*
 
-Scalar Python and pandas UDFs and aggregate pandas UDFs accept named
-arguments. Grouped and cogrouped data can use `applyInArrow`.
+`DataFrame.style` accepts `compute.max_rows=None`. With `pyspark.pandas` imported as `ps`, use `ps.set_option("compute.max_rows", None)` to style all rows. [SPARK-40270](https://issues.apache.org/jira/browse/SPARK-40270)
 
-Python data sources support Data Source V2 table creation and writing,
-Arrow-based writers, metrics, and session-scoped registration.
 
-### Arrow UDT compatibility (4.1-migration)
+## Arrow, pandas conversion, UDFs, and batch execution
 
-Arrow-optimized Python UDFs handle user-defined type inputs and outputs through
-Arrow instead of falling back to regular UDF execution. To retain fallback,
-set `spark.sql.execution.pythonUDF.arrow.legacy.fallbackOnUDT=true`.
+### Arrow conversion from a pandas DataFrame
 
-Arrow-enabled UDFs and UDTFs avoid an unnecessary pandas conversion, which can
-change coercion when actual output differs from the declared schema. Restore
-the conversions with:
+*Attribution: `2.4.7`.*
 
-```properties
-spark.sql.legacy.execution.pythonUDF.pandas.conversion.enabled=true
-spark.sql.legacy.execution.pythonUDTF.pandas.conversion.enabled=true
+When `spark.createDataFrame(pdf)` uses Arrow, Spark slices the pandas rows by position so that custom index labels do not affect slicing. (SPARK-32098)
+
+### Arrow data exchange in SparkR
+
+*Attribution: `3.0.0`.*
+
+Set `spark.sql.execution.arrow.sparkr.enabled=true` to enable Arrow transfers for SparkR's `createDataFrame()`, `collect()`, `dapply()`, and `gapply()`. [SPARK-26759](https://issues.apache.org/jira/browse/SPARK-26759)
+
+### Arrow for PySpark data exchange
+
+*Attribution: `4.2-migration`.*
+
+PySpark uses Arrow by default for columnar data exchange with the JVM. Set `spark.sql.execution.arrow.pyspark.enabled=false` to use the previous row-based exchange.
+
+### Arrow optimization for regular Python UDFs and UDTFs
+
+*Attribution: `4.2-migration`.*
+
+Regular Python UDFs and UDTFs are Arrow-optimized by default. Set `spark.sql.execution.pythonUDF.arrow.enabled=false` for UDFs or `spark.sql.execution.pythonUDTF.arrow.enabled=false` for UDTFs to restore the previous execution defaults independently.
+
+### Arrow-native Python UDFs and UDTFs
+
+*Attribution: `4.1.0`.*
+
+PySpark provides Arrow-native UDF and UDTF decorators for functions that operate on PyArrow data. The standard `@udf` decorator also supports vectorized UDFs.
+
+### Arrow-optimized Python UDTF types
+
+*Attribution: `4.1.0-update-2`.*
+
+Arrow-optimized Python UDTFs support user-defined types. A UDTF with one output field can yield a scalar directly, such as `yield 7` for an integer field. [SPARK-52959](https://issues.apache.org/jira/browse/SPARK-52959), [SPARK-52934](https://issues.apache.org/jira/browse/SPARK-52934)
+
+### Barrier execution for Python batch mapping
+
+*Attribution: `3.5.0`.*
+
+Set `barrier=True` in `df.mapInPandas(fn, schema, barrier=True)` or `df.mapInArrow(fn, schema, barrier=True)` to launch all Python workers for the mapping stage together. [SPARK-42896](https://issues.apache.org/jira/browse/SPARK-42896)
+
+### Broadcast variables in Python UDFs with I/O encryption
+
+*Attribution: `3.3.2`.*
+
+Python UDFs can use broadcast variables when `spark.io.encryption.enabled=true`. [SPARK-40874](https://issues.apache.org/jira/browse/SPARK-40874)
+
+### Collated strings in Python UDFs
+
+*Attribution: `4.0.1`.*
+
+Python UDFs accept collated string columns directly as inputs.
+
+### Grouped Arrow functions
+
+*Attribution: `4.0.0`.*
+
+PySpark supports `applyInArrow` on grouped and cogrouped DataFrames. A grouped function can receive and return a PyArrow table, as in `spark.range(3).groupBy("id").applyInArrow(lambda group: group, "id long")`.
+
+### Grouped-map pandas UDF output labels
+
+*Attribution: `2.4.0`.*
+
+Spark matches string column labels in the returned pandas DataFrame to field names in the declared Spark schema. Return columns with the declared names, or use integer labels for positional matching. [SPARK-24324](https://issues.apache.org/jira/browse/SPARK-24324)
+
+### Grouping columns in pandas UDFs
+
+*Attribution: `3.0.1`.*
+
+Grouping column names for grouped and cogrouped pandas UDFs follow `spark.sql.caseSensitive`. With case-insensitive analysis, grouping by `key` can resolve an input column named `Key`. [SPARK-31915](https://issues.apache.org/jira/browse/SPARK-31915)
+
+### Integer returns from decimal Python UDFs
+
+*Attribution: `4.1.0-update-2`.*
+
+A PySpark UDF with a declared `DecimalType` return can return a Python `int`, which Spark coerces to the declared decimal type. [SPARK-52821](https://issues.apache.org/jira/browse/SPARK-52821)
+
+### Iterator returns from mapInPandas
+
+*Attribution: `2026-10-apache-spark-release-notes`.*
+
+A `mapInPandas` callback must return an iterator of pandas DataFrames. If the callback builds a list of output batches, return `iter(output_batches)` or yield the batches.
+
+### Large Arrow string and binary values
+
+*Attribution: `4.0.0`.*
+
+Set `spark.sql.execution.arrow.useLargeVarTypes=true` to use Arrow’s large variable-width string and binary types in pandas UDFs and Arrow conversions in `createDataFrame` and `toPandas`.
+
+### Legacy PySpark UDF registration
+
+*Attribution: `2.3.0`.*
+
+The UDF `register*` methods on PySpark `SQLContext` and `Catalog` are deprecated. Register Python UDFs through the Spark session with `spark.udf.register("my_udf", func)`.
+
+### Memory profiling for iterator pandas UDFs
+
+*Attribution: `3.5.1`.*
+
+PySpark skips iterator-based pandas UDFs when memory profiling is enabled. [SPARK-46663](https://issues.apache.org/jira/browse/SPARK-46663)
+
+### Multiple Arrow record batches per stream
+
+*Attribution: `4.0.1`.*
+
+Spark's Arrow converter can read multiple record batches from one IPC stream.
+
+### Nullable integers in pandas UDF batches
+
+*Attribution: `4.2-migration`.*
+
+A pandas UDF receives a nullable integer column as pandas `Int8`, `Int16`, `Int32`, or `Int64` when the batch contains nulls. Update UDF code that expected `float64` for those batches.
+
+### Output coercion for Arrow-optimized Python UDFs and UDTFs
+
+*Attribution: `4.1-migration`.*
+
+Arrow-optimized Python UDFs and UDTFs skip the pandas conversion step, which changes coercion when the actual output schema differs from the declared schema. Set `spark.sql.legacy.execution.pythonUDF.pandas.conversion.enabled=true` for UDFs or `spark.sql.legacy.execution.pythonUDTF.pandas.conversion.enabled=true` for UDTFs to restore the previous behavior.
+
+### Pandas conversion with zero partitions
+
+*Attribution: `2.4.7`.*
+
+Calling `toPandas()` on a Spark DataFrame with zero partitions returns an empty pandas DataFrame. (SPARK-32300)
+
+### PyArrow time-zone warning and logging
+
+*Attribution: `3.2.4`.*
+
+Spark can emit the `PYARROW_IGNORE_TIMEZONE` warning without disrupting the application's logging setup. [SPARK-41989](https://issues.apache.org/jira/browse/SPARK-41989)
+
+### PySpark Arrow interoperability
+
+*Attribution: `4.2.0`.*
+
+PySpark supports interchange through the Arrow C data interface via PyCapsule. Grouped aggregate UDFs can receive iterators of Arrow or pandas batches and can be registered for SQL use.
+
+### PySpark maps in Arrow transfers
+
+*Attribution: `3.1.1`.*
+
+PySpark can transfer `MapType` columns through Arrow when converting between Spark and pandas DataFrames. [SPARK-24554](https://issues.apache.org/jira/browse/SPARK-24554)
+
+### Python aggregate UDFs in grouping analytics
+
+*Attribution: `3.2.4`.*
+
+Spark resolves Python aggregate UDFs in queries that use `GROUPING SETS`, `ROLLUP`, or `CUBE`. [SPARK-42259](https://issues.apache.org/jira/browse/SPARK-42259)
+
+### Python data source Arrow schema validation
+
+*Attribution: `4.2-migration`.*
+
+Python data sources must return Arrow column types that match their declared schema. A column type mismatch raises `DATA_SOURCE_RETURN_SCHEMA_MISMATCH`.
+
+### Python UDFs after off-heap reads
+
+*Attribution: `2.4.8`.*
+
+Spark 2.4.8 fixes an executor crash that could occur when a Python or pandas UDF ran directly after an off-heap vectorized read. [SPARK-33277](https://issues.apache.org/jira/browse/SPARK-33277)
+
+### Python UDFs in subqueries
+
+*Attribution: `2.4.6`.*
+
+Spark 2.4.6 fixes a cast exception when a subquery calls a Python UDF. [SPARK-26293](https://issues.apache.org/jira/browse/SPARK-26293)
+
+### Query metrics for Arrow conversion to pandas
+
+*Attribution: `2.4.7`.*
+
+The SQL query UI shows metrics for `toPandas()` calls that use Arrow. (SPARK-31903)
+
+### Regular and pandas UDFs in one projection
+
+*Attribution: `2.4.0`.*
+
+A projection can contain both a regular Python UDF and a scalar pandas UDF. [SPARK-24624](https://issues.apache.org/jira/browse/SPARK-24624)
+
+### Resource profiles for Python batch mapping
+
+*Attribution: `4.0.0`.*
+
+Supply a `ResourceProfile` through `profile=profile` when calling `mapInPandas` or `mapInArrow` to specify resource requirements for the mapping stage.
+
+### Safe Arrow conversion by default
+
+*Attribution: `4.1-migration`.*
+
+PyArrow now raises errors on unsafe conversions such as integer overflow, floating-point truncation, and loss of precision during PySpark DataFrame creation and return-value serialization for Arrow-enabled UDFs and pandas UDFs. Set `spark.sql.execution.pandas.convertToArrowArraySafely=false` to restore the previous behavior.
+
+### Session-level PySpark UDF profiling
+
+*Attribution: `4.0.0`.*
+
+Set `spark.sql.pyspark.udf.profiler=perf` for performance profiling or `memory` for memory profiling. After an action executes the UDFs, use `spark.profile.show()` to inspect the collected profiles.
+
+### User-defined types in Arrow-optimized Python UDFs
+
+*Attribution: `4.1-migration`.*
+
+Arrow-optimized Python UDFs support user-defined types as inputs and outputs. Set `spark.sql.execution.pythonUDF.arrow.legacy.fallbackOnUDT=true` to use regular UDF execution for these types.
+
+
+## Schema inference, types, and DataFrame operations
+
+### Built-in list type hints on Python 3.11+
+
+*Attribution: `3.4.4`.*
+
+PySpark's type-hint handling recognizes built-in generic list annotations such as `list[int]` on Python 3.11 and later. [SPARK-45988](https://issues.apache.org/jira/browse/SPARK-45988)
+
+### DataFrame creation from NumPy arrays
+
+*Attribution: `4.2-migration`.*
+
+`SparkSession.createDataFrame` converts a NumPy `ndarray` directly to Arrow and requires PyArrow for this input. Check inferred schemas that previously relied on NumPy dtype mapping with Arrow disabled, since inference now follows Arrow's type mapping.
+
+### Dotted column names in PySpark
+
+*Attribution: `1.5.0`.*
+
+String column references now interpret dots as qualifiers or nested-field separators, as in `df["payload.score"]`. Quote an identifier containing literal dots with backticks, as in ``df["`payload.score`"]``.
+
+### Explicit values in PySpark `replace`
+
+*Attribution: `2.3.0`.*
+
+Pass `value` explicitly when `to_replace` is a scalar or list. To replace a string with null, use `df.replace("?", None)` or `df.replace({"?": None})`.
+
+### Inferred PySpark map schemas
+
+*Attribution: `4.0-migration`.*
+
+PySpark infers a map column's schema by merging types across all pairs in the map. Set `spark.sql.pyspark.legacy.inferMapTypeFromFirstPair.enabled=true` to infer from the first non-null pair only.
+
+### Invalid operators on PySpark columns
+
+*Attribution: `1.4.1`.*
+
+PySpark raises an exception for unsupported operators on DataFrame columns. Combine column predicates with `&`, `|`, and `~`. [SPARK-8573](https://issues.apache.org/jira/browse/SPARK-8573)
+
+```python
+df.filter((df.score > 0) & (df.score < 10))
 ```
 
-### Safe conversion (4.1-migration)
+### Non-ASCII characters in PySpark columns
 
-`spark.sql.execution.pandas.convertToArrowArraySafely` defaults to enabled.
-Integer overflow, floating-point truncation, and precision loss raise during
-Arrow UDF serialization and DataFrame creation. Set it to `false` for previous
-permissive conversion.
+*Attribution: `1.4.1`.*
 
-### Arrow-native APIs (4.1.0)
+PySpark adds support for non-ASCII characters in DataFrame columns. [SPARK-8766](https://issues.apache.org/jira/browse/SPARK-8766)
 
-Arrow UDF and UDTF decorators execute directly with PyArrow, without pandas.
-`@udf` can define vectorized UDFs, Arrow-optimized UDTFs may yield scalar
-values, and PySpark UDFs can coerce integer returns to `DecimalType`.
+### PySpark literals with cached DataFrames
 
-`applyInArrow` accepts an iterator of Arrow `RecordBatch` objects;
-`applyInPandas` accepts `Iterator[pandas.DataFrame]`.
+*Attribution: `2.4.8`.*
 
-### Arrow defaults (4.2-migration)
+Spark 2.4.8 fixes incorrect results that could occur when `pyspark.sql.functions.lit()` was used with DataFrame caching. [SPARK-32635](https://issues.apache.org/jira/browse/SPARK-32635)
 
-Columnar PySpark/JVM exchange and regular Python UDF and UDTF execution are
-Arrow-based by default. Disable individual paths with:
+### PySpark `TimestampNTZType` export
 
-```properties
-spark.sql.execution.arrow.pyspark.enabled=false
-spark.sql.execution.pythonUDF.arrow.enabled=false
-spark.sql.execution.pythonUDTF.arrow.enabled=false
+*Attribution: `3.4.1`.*
+
+The public exports of `pyspark.sql.types` include `TimestampNTZType`. Use `TimestampNTZType()` in a schema for timestamp values without a time zone. [SPARK-43759](https://issues.apache.org/jira/browse/SPARK-43759)
+
+### Python bytes for binary values
+
+*Attribution: `4.1-migration`.*
+
+PySpark consistently maps `BinaryType` to Python `bytes` by default. Set `spark.sql.execution.pyspark.binaryAsBytes=false` to restore `bytearray` for DataFrame APIs, data sources, and UDFs and UDTFs without Arrow optimization.
+
+### Year-month intervals in PySpark collect
+
+*Attribution: `4.0-migration`.*
+
+Spark 4.0 changes collection of `YearMonthIntervalType` values. Set `PYSPARK_YM_INTERVAL_LEGACY=1` to make `DataFrame.collect()` return their underlying integers.
+
+
+## Sessions, APIs, RDDs, and diagnostics
+
+### Cancelling PySpark session operations
+
+*Attribution: `4.0.0`.*
+
+Spark Classic exposes the session interruption APIs in PySpark. Use `spark.interruptOperation(operation_id)` for a single operation, `spark.interruptTag(tag)` for operations marked with `spark.addTag(tag)`, or `spark.interruptAll()` for all running operations in the session.
+
+### Complex metrics in PySpark observations
+
+*Attribution: `4.1.0-update-2`.*
+
+PySpark observations support complex results, so an observed metric can return a value such as an array from `collect_list`. [SPARK-53544](https://issues.apache.org/jira/browse/SPARK-53544)
+
+### Hangs with large PySpark broadcasts
+
+*Attribution: `1.2.2`.*
+
+Spark 1.2.2 fixes a hang when PySpark applications use large broadcast variables. [SPARK-5363](http://issues.apache.org/jira/browse/SPARK-5363)
+
+### Inferring nested Python dictionaries as structs
+
+*Attribution: `3.2.0`.*
+
+Set `spark.sql.pyspark.inferNestedDictAsStruct.enabled=true` before calling `createDataFrame` to infer nested dictionaries as `StructType`. The default infers them as `MapType`. [SPARK-35929](https://issues.apache.org/jira/browse/SPARK-35929)
+
+### Initial PySpark support
+
+*Attribution: `0.7.0`.*
+
+PySpark runs standalone programs and interactive shells on CPython, so Python code can call native libraries such as NumPy and SciPy. The initial API supports RDDs, accumulators, broadcast variables, and HDFS input and output. [Python programming guide](https://spark.apache.org/docs/0.7.0/python-programming-guide.html)
+
+### Iterators in grouped Python execution
+
+*Attribution: `4.1.0`.*
+
+Grouped `applyInArrow` accepts functions over iterators of PyArrow record batches. Grouped `applyInPandas` accepts functions over iterators of pandas DataFrames.
+
+### Large PySpark broadcasts
+
+*Attribution: `1.2.0`.*
+
+PySpark can broadcast values larger than 2 GB. [SPARK-3721](https://issues.apache.org/jira/browse/SPARK-3721)
+
+### Legacy inference for nested arrays
+
+*Attribution: `3.4.4`.*
+
+PySpark schema inference honors the legacy `inferArrayTypeFromFirstElement` setting at nested array levels, where the first element determines the inferred element type when the setting is enabled. [SPARK-48248](https://issues.apache.org/jira/browse/SPARK-48248)
+
+### Nested lambdas in PySpark and SparkR
+
+*Attribution: `3.1.2`.*
+
+Lambdas in nested higher-order DataFrame functions resolve their own arguments in PySpark and SparkR. For an array-of-arrays column in PySpark, use `df.select(F.transform("groups", lambda group: F.transform(group, lambda n: n + 1)))` with `pyspark.sql.functions` imported as `F`. [SPARK-35381](https://issues.apache.org/jira/browse/SPARK-35381), [SPARK-35382](https://issues.apache.org/jira/browse/SPARK-35382)
+
+### `None` keys in PySpark `partitionBy`
+
+*Attribution: `0.9.2`.*
+
+The default hash used by `partitionBy` now handles `None` keys. [SPARK-1468](https://issues.apache.org/jira/browse/SPARK-1468)
+
+### PySpark aggregation spills to disk
+
+*Attribution: `1.1.0`.*
+
+PySpark can now spill aggregation data to disk by default. Set `spark.shuffle.spill=false` to restore the previous behavior. [SPARK-2538](https://issues.apache.org/jira/browse/SPARK-2538)
+
+### PySpark `CapturedException` import
+
+*Attribution: `3.4.1`.*
+
+`pyspark.sql.utils` exports `CapturedException`, so exception handlers can use `from pyspark.sql.utils import CapturedException`. [SPARK-42078](https://issues.apache.org/jira/browse/SPARK-42078)
+
+### PySpark environments and RDD support
+
+*Attribution: `0.8.0`.*
+
+PySpark can run on Windows and in IPython, including the IPython Notebook. Python RDDs also support sampling and selecting a storage level.
+
+### PySpark exception identifiers
+
+*Attribution: `4.0.0-update-2`.*
+
+Use `PySparkException.getCondition()` to retrieve the structured error identifier. `getErrorClass()` is deprecated. [SPARK-50915](https://issues.apache.org/jira/browse/SPARK-50915)
+
+### PySpark Hadoop input and output
+
+*Attribution: `1.1.0`.*
+
+PySpark can use arbitrary Hadoop formats for input and output, including SequenceFiles and formats for HBase, Cassandra, and Avro. [SPARK-1416](https://issues.apache.org/jira/browse/SPARK-1416), [SPARK-2024](https://issues.apache.org/jira/browse/SPARK-2024)
+
+### PySpark partition random seeds
+
+*Attribution: `1.1.1`.*
+
+PySpark varies the random seed by partition, so partitions can start from different random sequences. [SPARK-4148](https://issues.apache.org/jira/browse/SPARK-4148)
+
+### PySpark pinned threads
+
+*Attribution: `3.2.0`.*
+
+Pinned-thread mode is enabled by default. Use `pyspark.inheritable_thread_target(fn)` when passing a target to a Python thread that needs the parent thread's Spark local properties. [SPARK-35303](https://issues.apache.org/jira/browse/SPARK-35303), [SPARK-35498](https://issues.apache.org/jira/browse/SPARK-35498)
+
+### PySpark RDD operations
+
+*Attribution: `0.9.1`.*
+
+PySpark RDDs gain `top`, `zip`, `foldByKey`, `repartition`, `coalesce`, `getStorageLevel`, `setName`, and `toDebugString`.
+
+### PySpark serialization batch size
+
+*Attribution: `1.2.0`.*
+
+`SparkContext` now defaults to `batchSize=0`, which picks the batch size based on serialized object size. Pass `batchSize=1024` to `SparkContext` to retain the previous fixed batch size.
+
+### PySpark shuffle parallelism
+
+*Attribution: `1.1.0`.*
+
+PySpark changes how it chooses shuffle parallelism when the application leaves it unspecified. Set `spark.default.parallelism` to the number of cores in the cluster to preserve the Spark 1.0 behavior, for example `spark.default.parallelism=64` on a 64-core cluster.
+
+### PySpark wildcard imports
+
+*Attribution: `4.0-migration`.*
+
+`from pyspark.sql.functions import *` now exports only functions. Import DataFrame, Column, and schema types from their defining modules.
+
+```python
+from pyspark.sql import Column, DataFrame
+from pyspark.sql.types import StructType
 ```
 
-### Grouped aggregate iterators (4.2.0)
+### Python formatting in SQL calls
 
-Arrow and pandas grouped-aggregation UDFs support iterator APIs and SQL
-registration.
+*Attribution: `3.3.0`.*
 
-## Operation control and diagnostics
+`spark.sql("SELECT * FROM {events}", events=df)` uses Python string formatting to refer to a DataFrame from the query. `pyspark.pandas.sql` also supports Python formatter placeholders. [SPARK-37516](https://issues.apache.org/jira/browse/SPARK-37516), [SPARK-37436](https://issues.apache.org/jira/browse/SPARK-37436)
 
-### Cancellation, tags, and artifacts (4.0.0)
+### Serializer errors in PySpark `RDD.zip`
 
-PySpark can interrupt one operation, all operations with a tag, or every
-operation. It provides add, remove, get, and clear tag APIs. `addArtifact` and
-`addArtifacts` support artifact management.
+*Attribution: `1.2.2`.*
 
-### Exception conditions (4.0.0, 4.2.0)
+PySpark can zip RDDs that previously failed with a serializer error. [SPARK-5973](http://issues.apache.org/jira/browse/SPARK-5973)
 
-Use `PySparkException.getCondition()` instead of deprecated `getErrorClass()`.
-`PySparkException` also exposes SQLSTATE information as of 4.2.0.
+### Session creation in PySpark Classic
 
-### Context logging (4.0.1)
+*Attribution: `4.2.0-update-2`.*
 
-The PySpark context logger no longer propagates records to stdout, preventing
-unexpected or duplicate console output.
+PySpark Classic supports the builder's `create()` method. For a local session, use `SparkSession.builder.master("local[2]").create()`.
 
-### Worker diagnostics (4.1.0)
+### Sorting an empty PySpark RDD
 
-Python worker logging covers pandas and Arrow UDFs, UDTFs, and driver-side
-workers. Spark can periodically dump worker tracebacks, profile iterator UDFs,
-redirect stdout and stderr into logging, and enable VizTracer on daemons and
-workers with a supplied script.
+*Attribution: `1.1.1`.*
 
-### UDF metrics (4.2.0)
+Calling `RDD.sortByKey()` on an empty pair RDD returns an empty RDD. [SPARK-4304](https://issues.apache.org/jira/browse/SPARK-4304)
 
-PySpark exposes a UDF processing-time metric. Spark SQL reports last-attempt
-metrics, and the web UI displays query IDs.
+### Sorting large PySpark partitions
+
+*Attribution: `1.4.0`.*
+
+PySpark's `sortBy` and `sortByKey` can hang if a single partition is larger than a worker's available memory. [SPARK-8202](https://issues.apache.org/jira/browse/SPARK-8202)
+
+### Spark configuration from PySpark
+
+*Attribution: `0.8.1`.*
+
+You can set Spark configuration properties directly from Python.
+
+### SQLSTATE for PySpark exceptions
+
+*Attribution: `4.2.0-update-2`.*
+
+`PySparkException.getSqlState()` can now return the SQLSTATE associated with a Python-side error when a code is available.
+
+### Stable hashes for `None` in PySpark
+
+*Attribution: `1.0.2`.*
+
+PySpark hashes `None` consistently across machines, so the same key can be routed to the same partition by different workers. [SPARK-2494](https://issues.apache.org/jira/browse/SPARK-2494)
+
+### Taking elements across empty PySpark partitions
+
+*Attribution: `1.1.1`.*
+
+PySpark fixes a memory-exhaustion case in `RDD.take(n)` when the action encounters empty partitions. [SPARK-3211](https://issues.apache.org/jira/browse/SPARK-3211)

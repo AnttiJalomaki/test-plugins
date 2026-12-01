@@ -1,223 +1,226 @@
 ---
 name: celery-knowledge-patch
 description: Celery
-version: "5.6.0"
+version: "5.7.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Celery Knowledge Patch
+# Celery Compatibility Guidance
 
-Use this skill when upgrading, configuring, operating, or testing Celery and
-the work can depend on recent worker, queue, broker, backend, scheduling, or
-task behavior.
-
-## How to use this skill
-
-1. Inspect the project's Celery version and its pinned Python, Kombu,
-   Billiard, broker-client, web-framework, and backend dependencies.
-2. Identify the affected surface: compatibility, brokers and backends, queues
-   and publishing, scheduling and testing, tasks and workflows, or workers and
-   shutdown.
-3. Read the matching reference file before recommending configuration or code.
-4. Prefer the project's manifest, lockfile, configuration, code, and observed
-   behavior when they disagree with general guidance.
-5. Treat settings that change delivery, acknowledgement, shutdown, or schema
-   creation semantics as rollout decisions, not mechanical renames.
-6. Verify the result with a representative worker and the actual broker or
-   result backend when practical.
+Load this skill when upgrading Celery or working on its workers, task workflows,
+queues, result backends, schedules, or CLI integrations. Use the quick reference
+for common changes and the topic files for detailed behavior and examples.
 
 ## Reference index
 
-| Reference | Topics |
+| File | Topics |
 | --- | --- |
-| [Compatibility and upgrade decisions](references/compatibility.md) | Runtime and dependency floors, support policy, SQS HTTP dependency, Django checks |
-| [Brokers and result backends](references/brokers-and-backends.md) | Redis recovery and credentials, Google Cloud Pub/Sub, database tables, DynamoDB, Azure Blob, redaction |
-| [Queues and publishing](references/queues-and-publishing.md) | Quorum queues, delayed delivery, auto-created queues, publisher timeouts, ETA memory limits |
-| [Scheduling and testing](references/scheduling-and-testing.md) | Crontab parsing and test-worker hostnames |
-| [Tasks and workflows](references/tasks-and-workflows.md) | Pydantic conversion and singleton-group unrolling |
-| [Workers and shutdown](references/workers-and-shutdown.md) | Soft and cold shutdown, signal remapping, gevent termination, timeout rejection, Django pools |
+| [Compatibility and upgrade decisions](references/compatibility.md) | Python support, dependency constraints, SQS dependency changes, yanked releases |
+| [Brokers and result backends](references/brokers-and-backends.md) | Broker connections, authentication, result keys and metadata, retries, expiration, storage integrations |
+| [Queues and publishing](references/queues-and-publishing.md) | RabbitMQ quorum queues, routing, native delayed delivery, publishing timeouts, signing keys |
+| [Scheduling and testing](references/scheduling-and-testing.md) | Cron and solar schedules, timezones, saved schedules, test workers, CLI integration |
+| [Tasks and workflows](references/tasks-and-workflows.md) | Pydantic, annotations, task requests and signals, chains, replacements, chords, Canvas stamps |
+| [Workers and shutdown](references/workers-and-shutdown.md) | Concurrency, acknowledgements, process loss, shutdown, ETA limits, prefetch, Django connections |
 
-## Upgrade decisions first
+## Upgrade-sensitive behavior
 
-### Check runtime floors before changing behavior
+Celery 5.7 requires Python 3.10 or later. Upgrade Python 3.9 environments before
+installing it. Celery 5.6 is the last series to support Python 3.9, and its
+supported PyPy versions start at 3.11.
 
-Do not begin an upgrade by copying new settings into an older environment.
-First check the Python implementation and version, then Kombu and Billiard.
-Also check redis-py, Django, SQLAlchemy, and the SQS transport dependency when
-those integrations are present.
+Celery 5.3.2 and 5.3.3 were yanked for breaking changes to SQL result children
+and eager-task name metadata; 5.3.4 reverted both changes. Celery 5.2.5 was also
+yanked after a regression in the switch to `importlib`.
 
-The Python floor moves between the relevant release lines. A deployment that
-runs on the oldest supported Python in one line may need a Python upgrade
-before moving to the next. See
-[Compatibility and upgrade decisions](references/compatibility.md) for the
-exact matrices.
+When `global_keyprefix` already ends in a separator, Celery uses it as supplied.
+For example, `myapp:` produces keys beginning with `myapp:celery-task-meta-`.
+This changes the keys used to look up results written with the extra separator.
 
-### Account for the SQS dependency reversal
+`database_create_tables_at_setup` defaults to `True`: the SQLAlchemy result
+backend creates tables during initialization. Set it to `False` to defer
+creation until the tables are needed.
 
-The SQS transport's HTTP dependency changes direction across these release
-lines. Rebuild images and dependency allowlists instead of assuming the prior
-replacement remains valid. Confirm that the required native build packages
-and runtime library are present before deploying SQS workers.
+When deciding whether to store a result, the task request's `ignore_result`
+value takes precedence over the task definition's setting. Retries preserve
+the request's override.
 
-### Treat the support window as an operating constraint
+See [compatibility](references/compatibility.md) for dependency constraints and
+[backends](references/brokers-and-backends.md) for result-storage behavior.
 
-Do not describe the 5.x line as LTS. Plan migration work with the documented
-end of 5.x support in mind, and do not propose Celery 4.x as a supported
-fallback.
+## Worker concurrency, acknowledgements, and process loss
 
-### Review changed lifecycle semantics
+Use `--concurrency=auto` to size the worker pool using cgroup limits:
 
-Several settings alter when work is rejected, requeued, allowed to finish, or
-cancelled. Before rollout, test hard time limits, cold shutdown, soft
-shutdown, idle workers, and the signals sent by the deployment platform.
+```sh
+celery -A proj worker --concurrency=auto
+```
 
-## High-value configuration
+The asynchronous prefork pool supports the `spawn` process start method.
 
-### Bound graceful termination
+For tasks with late acknowledgements, configure `acks_on_failure` and
+`acks_on_timeout` independently:
 
-Use a positive `worker_soft_shutdown_timeout` to give active tasks a bounded
-completion interval before cold shutdown. The feature is disabled when the
-timeout is zero. If idle workers must also enter soft shutdown, enable
-`worker_enable_soft_shutdown_on_idle` explicitly.
+```python
+@app.task(acks_late=True, acks_on_failure=True, acks_on_timeout=False)
+def divide(a, b):
+    return a / b
+```
 
-This is especially important with visibility-timeout brokers, where abrupt
-termination can delay redelivery. Match the timeout to orchestrator grace
-periods and task behavior. See
-[Workers and shutdown](references/workers-and-shutdown.md).
+With late acknowledgments enabled, exceeding the hard time limit rejects the
+task when `task_acks_on_failure_or_timeout = False`.
 
-### Align container signals with intended shutdown
+`task_retry_on_worker_lost` controls whether a task is requeued when the worker
+process executing it is lost:
 
-If the runtime sends `SIGTERM` but the desired worker path is the `SIGQUIT`
-path, set the supported `REMAP_SIGTERM` environment variable. Document this at
-the container or service boundary because it changes the meaning of the
-runtime's default stop signal.
+```python
+app.conf.task_retry_on_worker_lost = True
+```
 
-### Cap in-memory ETA work when necessary
+## Shutdown and scheduled-task memory
 
-Set `worker_eta_task_limit` when a worker can receive a large number of ETA or
-countdown tasks. The default is unlimited, so the setting only provides
-protection after an explicit finite value is chosen. Pair the limit with
-monitoring and publisher behavior; see
-[Queues and publishing](references/queues-and-publishing.md).
+A positive `worker_soft_shutdown_timeout` gives running tasks that many seconds
+to finish before cold shutdown cancels them. Its default is `0.0` (disabled).
+`worker_enable_soft_shutdown_on_idle` defaults to `False`; set it to `True` to
+apply the grace period even when no tasks are executing:
 
-### Choose queue types deliberately
+```python
+worker_soft_shutdown_timeout = 10.0
+worker_enable_soft_shutdown_on_idle = True
+```
 
-The default task queue remains classic unless configured otherwise. Native
-delayed delivery uses quorum queues by default, and workers can detect quorum
-queues automatically. Decide separately:
+Set `REMAP_SIGTERM=SIGQUIT` in the worker environment to make TERM request cold
+shutdown, preceded by soft shutdown if enabled:
 
-- the default task queue type;
-- the delayed-delivery queue type;
-- whether worker quorum detection is enabled; and
-- the queue and exchange types used for auto-created missing queues.
+```sh
+export REMAP_SIGTERM=SIGQUIT
+```
 
-Read [Queues and publishing](references/queues-and-publishing.md) before
-mixing classic, quorum, and auto-created queues.
+Workers keep sending configured broker heartbeats during warm shutdown while
+active tasks finish.
 
-### Make backend table ownership explicit
+`worker_eta_task_limit` defaults to `None`, so ETA and countdown tasks held in
+memory are unlimited unless you set a cap.
 
-The database result backend eagerly creates its tables during setup by
-default. Disable `create_tables_at_setup` when migrations or another schema
-owner must control table creation. See
-[Brokers and result backends](references/brokers-and-backends.md).
+See [workers and shutdown](references/workers-and-shutdown.md) for Django pool
+handling, prefetch, and task termination behavior.
 
-## Task authoring quick reference
+## Quorum queues and publishing
 
-### Pydantic-aware tasks
+Set `task_default_queue_type = "quorum"` for a quorum default task queue;
+otherwise it uses `"classic"`. `worker_detect_quorum_queues` is enabled by
+default. Detected quorum queues trigger native delayed delivery for ETA tasks,
+and `broker_native_delayed_delivery_queue_type` defaults to `"quorum"`.
 
-Set `pydantic=True` on a task to validate and convert annotated Pydantic input
-before invocation and serialize an annotated Pydantic result. Use the
-additional task options to select strict validation, provide validation
-context, or customize model dumping.
+Configured routing can select a RabbitMQ quorum queue for `task.apply_async()`
+without an explicit `queue=` argument.
 
-Type annotations remain part of the contract. Account for optional values and
-generic annotations rather than inserting manual conversion that duplicates
-the task wrapper. Full examples are in
-[Tasks and workflows](references/tasks-and-workflows.md).
+`Task.apply_async()` forwards `timeout` and `confirm_timeout` to Kombu's
+producer. `confirm_timeout` bounds the confirmation wait when publisher
+confirms are enabled:
 
-### Single-item groups in chains
+```python
+task.apply_async(timeout=10, confirm_timeout=5)
+```
 
-A single-item `group` chained into another signature unrolls to the contained
-signature. The next task receives the scalar task result, not a one-element
-list. Audit downstream tasks that normalize or index a list solely for this
-case.
+## Pydantic task arguments and results
 
-### Parse standard crontab text directly
+With `pydantic=True`, callers send serializable values such as dictionaries.
+The worker validates annotated arguments into Pydantic models and serializes
+an annotated model result to a dictionary:
 
-Use `crontab.from_string()` for a standard five-field expression. Month names
-can be supplied to `crontab` where that improves configuration readability.
-Keep validation at configuration boundaries; details are in
-[Scheduling and testing](references/scheduling-and-testing.md).
+```python
+from celery import Celery
+from pydantic import BaseModel
 
-## Broker and backend quick reference
+app = Celery("tasks")
 
-### Redis resilience and identity
+class TaskInput(BaseModel):
+    value: int
 
-Temporary Redis result-backend failures can be classified as safe to retry,
-and the broker stack includes improved disconnection recovery. Configure
-retry policy deliberately; resilience does not make every exception safe.
+class TaskResult(BaseModel):
+    doubled: int
 
-For managed Redis authentication, use
-`redis_backend_credential_provider`. Use `redis_client_name` to label backend
-connections for monitoring. Avoid embedding credentials in diagnostic output
-even though delayed-delivery broker URL logging sanitizes passwords.
+@app.task(pydantic=True)
+def double(arg: TaskInput) -> TaskResult:
+    return TaskResult(doubled=arg.value * 2)
 
-### Bound publisher I/O
+# A producer can publish with double.delay({"value": 4}).
+```
 
-Pass `timeout` and `confirm_timeout` through `apply_async()` when callers need
-bounds on broker I/O and publisher-confirm waits. Choose values with broker
-latency and retry behavior in mind.
+Task options include `pydantic_strict` (default `False`), `pydantic_context`
+for validation context, and `pydantic_dump_kwargs` for serialization.
+An annotation such as `Optional[Payload]` preserves `None` and applies model
+validation or serialization when a value is present.
 
-### Select the correct backend connection form
+A task with `pydantic=True` also accepts a model instance for an argument
+annotated with that model type. The [task reference](references/tasks-and-workflows.md)
+includes the `double.apply(args=(Payload(value=4),))` example and annotation
+handling details.
 
-The Google Cloud Pub/Sub broker uses the `gcpubsub` extra and a project URL.
-The DynamoDB result backend accepts a remote local-service host rather than
-requiring `localhost`. Azure Blob result storage can use managed credentials.
-Use the focused examples in
-[Brokers and result backends](references/brokers-and-backends.md).
+## Result backend controls
 
-## Worker behavior quick reference
+Set `redis_backend_credential_provider` to configure the Redis result backend's
+credential provider for authentication such as AWS ElastiCache IAM.
+Set `redis_client_name` to label result backend connections in Redis's client
+list. Redis Sentinel deployments support a named Redis ACL user and password.
 
-### Terminate gevent tasks intentionally
+Transient Redis connection errors are eligible for retry when backend retries
+are enabled. The Redis result backend can also be configured to treat
+additional exception types as connection errors.
 
-The gevent pool can terminate running requests and jobs, so a revoke with
-`terminate=True` can now stop active work. Treat forced termination as a
-last-resort operation because task code may not complete cleanup.
+Use `result_chord_expires` for Redis chord-tracking keys and
+`result_failure_expires` for stored failure results:
 
-### Validate hard-timeout acknowledgement policy
+```python
+app.conf.result_chord_expires = 3600
+app.conf.result_failure_expires = 86400
+```
 
-When `task_acks_on_failure_or_timeout` is false, a task that exceeds its hard
-time limit is rejected. Test redelivery and dead-letter behavior with the
-actual broker before changing this setting.
+The SQL result backend accepts retry configuration for database operations,
+honors `result_serializer`, and provides a `SessionManager` `engine_callback`
+hook for engine setup.
 
-### Avoid inherited Django connection pools
+The database, MongoDB, and Cassandra result backends support retaining the
+first `SUCCESS` result for a task ID when later attempts write to the same ID.
+When a worker processes a revocation, it immediately records `REVOKED` in the
+configured backend; callers can observe it through `AsyncResult.state`.
 
-Django psycopg3 pools are closed before worker forks to prevent inherited
-pools from timing out. If pool errors persist, verify that connection setup
-occurs in the correct post-fork lifecycle and inspect application-specific
-pool creation.
+## Canvas behavior
 
-### Do not infer cold-shutdown timeout failures
+Chaining a one-task `group` with `|` unwraps it: the next task receives the
+single task's result directly. Celery applies a chord's `link` and
+`link_error` options to its body signature.
 
-Cold shutdown skips timeout-failure handling. During shutdown incidents,
-distinguish tasks that complete, are requeued, or are actually timed out; do
-not classify every interrupted task as a timeout failure.
+With `worker_deduplicate_successful_tasks` enabled, a redelivery deduplicated
+as already successful still dispatches linked callbacks and remaining chain
+tasks. A cloned signature has independent task keyword arguments.
 
-## Verification checklist
+`Signature.stamp()` defaults to `append_stamps=False`; use `append_stamps=True`
+to accumulate multiple values for the same stamp. A visitor's `on_signature()`
+can return stamp values directly in a dictionary; `stamped_headers` is optional.
 
-- Confirm runtime and dependency floors from the deployed environment, not
-  only from a developer lockfile.
-- Inspect the effective queue declaration and exchange type on the broker.
-- Publish a task with the configured timeout and confirm policy.
-- Exercise ETA or countdown tasks under the configured memory cap.
-- Test soft, cold, and signal-remapped shutdown with active and idle workers.
-- Verify hard-timeout rejection and broker redelivery behavior.
-- Start workers against each configured result backend and authentication
-  mode.
-- Run a Pydantic task with valid, invalid, optional, and returned model data.
-- Exercise chained groups with both one item and multiple items.
-- Run scheduling and worker-hostname tests through the project's actual test
-  fixtures.
+## Schedules, startup, and testing
+
+`crontab.from_string()` accepts a five-field cron expression, and
+`month_of_year` accepts month names:
+
+```python
+from celery.schedules import crontab
+
+daily_at_nine = crontab.from_string("0 9 * * *")
+january_at_nine = crontab(minute=0, hour=9, month_of_year="jan")
+```
+
+Pass the global `--skip-checks` option before the subcommand to bypass Django's
+system checks at worker startup:
+
+```sh
+celery -A proj --skip-checks worker
+```
+
+For a custom test worker hostname, pass `hostname` to
+`celery.contrib.testing.worker.start_worker()` or provide it through the
+`celery_worker_parameters` fixture for `celery.contrib.pytest`.

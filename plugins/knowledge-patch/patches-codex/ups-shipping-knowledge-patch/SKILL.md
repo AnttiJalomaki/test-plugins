@@ -8,34 +8,37 @@ metadata:
 ---
 
 
-# UPS Shipping APIs
+# UPS Shipping
 
-Use this skill for current UPS API integration work involving shipping, rating,
-tracking, pickup, OAuth, webhooks, international compliance, freight, or
-supply-chain services.
+Load this skill when updating UPS API integrations for request or response
+changes, credentials, shipment compliance, tracking, or pickup workflows.
+Use the topic references for complete field names, conditions, and source links.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Migrations and platform](references/migrations-and-platform.md) | Track Alert v2, schema migrations, array consistency, certificates, OAuth, portal security, webhooks, and the UPS MCP server |
-| [Shipping, rating, and tracking](references/shipping-rating-and-tracking.md) | Error codes, surcharges, Time in Transit, Roadie, Delivery Intercept, and shipment linkage |
-| [Pickup, freight, and supply chain](references/pickup-freight-and-supply-chain.md) | Smart Pickup, Lab Logistics, SCS ingestion, Forwarding, and TradeDirect |
-| [International compliance and assurance](references/international-compliance-and-assurance.md) | Delivery tokens, customs, Windsor Lane, tax IDs, Global Checkout, Export Assure, and address confidence |
+| [Migrations and platform integration](references/migrations-and-platform.md) | Array behavior, TLS trust stores, OAuth, portal access, webhook credentials, API enrollment, MCP, YAML specifications |
+| [Shipping, rating, and tracking](references/shipping-rating-and-tracking.md) | Removed fields, tracking payloads and filters, versions, errors, fees, transit times, Roadie, service eligibility |
+| [International compliance and delivery assurance](references/international-compliance-and-assurance.md) | Customs, Windsor Lane, tax IDs, Paperless Invoice, Global Checkout, Export Assure, delivery confidence, protected delivery |
+| [Pickup, freight, and supply chain](references/pickup-freight-and-supply-chain.md) | Smart Pickup, pickup notifications and fields, TradeDirect, World Ease, Worldwide Economy |
 
-## Breaking changes and migration priorities
+## Migrations and changed contracts
 
-### Track Alert v2
+### Consistent arrays and deprecated paths
 
-Version 2 of Track Alert and Track Alert with Photo removes the `destination`
-object. Clients migrating to v2 must not require or deserialize that object.
+Use these versions to consistently receive arrays for fields documented as arrays:
 
-Both premium APIs are available globally. Their events include `gmtOffset` in
-`(-/+)HH.MM` form to explain local-time conversion.
+| APIs | Version |
+| --- | --- |
+| Shipping, Rating, Pickup, Dangerous Goods Chemical Reference Data | `v2403` |
+| Dangerous Goods Acceptance Audit Pre-check, Pre Notification, Paperless Documents, Locator, Quantum View, Ship Void, Address Validation, Landed Cost | `v2` |
 
-### Removed and relaxed schema fields
+Affected older paths are deprecated and retain the inconsistent behavior.
 
-Do not expect these fields on `LabelDelivery_EMail`:
+### Removed label email fields
+
+Remove these fields from `LabelDelivery_EMail`:
 
 - `UndeliverableEMailAddress`
 - `FromEMailAddress`
@@ -44,167 +47,143 @@ Do not expect these fields on `LabelDelivery_EMail`:
 - `Subject`
 - `SubjectCode`
 
-`Master_SoldTo.AttentionName` is no longer required.
+`AttentionName` is now optional in `Master_SoldTo`.
 
-Pickup creation adds `Notification` and
-`PickupCreationRequest_Notification`, and makes `StateProvince` optional.
+### Track Alert payloads
 
-Open Account adds:
+Track Alert v2 and Track Alert with Photo v2 omit `destination`.
+Both premium APIs are available globally and provide `gmtOffset` in
+`(-/+)HH.MM` format to show how the local time was calculated.
 
-- `RateTypeCode`
-- `RateConstructCode`
+### Locally maintained TLS trust stores
 
-Track by Reference Number adds:
+If the integration uses a locally maintained certificate trust store to connect
+to `onlinetools.ups.com`, follow the
+[certificate migration guide](https://developer.ups.com/assets/resources/pdf/DigiCert-Certificate-Migration-Guide.pdf)
+to update that store.
 
-- `destCountry`
-- `destZip`
-- `shipperNum`
+### Changed request requirements and eligibility
 
-### Consistent array response paths
+- Shipping requires tax ID information for Mexico shipments, as it does for
+  Indonesia and Vietnam shipments.
+- Rating updated valid-code descriptions and required request parameters for
+  `ImportControl` and `ReturnService`; check the current contract before sending
+  requests for either service.
+- Shipping updated the countries and territories eligible for Paperless Invoice;
+  check Appendix 2 for the current list before using it.
+- Shipping and Rating updated Delivery Confirmation origin–destination pairs;
+  check the current pairs before quoting or requesting the service.
 
-Use API versions that consistently return fields documented as arrays:
+The shipping and international references link the corresponding contracts
+and appendices.
 
-| Version | APIs |
-| --- | --- |
-| `v2403` | Shipping, Rating, Pickup, Dangerous Goods Chemical Reference Data |
-| `v2` | Dangerous Goods Acceptance Audit Pre-check, Pre Notification, Paperless Documents, Locator, Quantum View, Ship Void, Address Validation, Landed Cost |
+## Credentials and platform integration
 
-Older paths retain inconsistent scalar-or-array behavior for compatibility.
+### OAuth registration and specifications
 
-### Locally maintained certificate stores
-
-Clients connecting to `onlinetools.ups.com` with a locally maintained
-certificate trust store must follow the DigiCert migration guidance and update
-that store.
-
-Browser clients and systems that automatically trust public certificate
-authorities need no action.
-
-### Request requirements that can block or warn
-
-- Mexico shipment requests require tax-ID information, matching the existing
-  requirement for Indonesia and Vietnam.
-- Roadie rating requests require `AddressLine`.
-- Windsor Lane shipments require a commercial invoice or the API returns a
-  warning.
-
-## OAuth and developer platform quick reference
-
-### Callback registration
-
-Authorization-code callbacks may use localhost. A localhost callback must use
+In the application create/edit flow, enter multiple authorization-code redirect
+URLs as a comma-separated list with no spaces. A localhost redirect must use
 `http://` and include a port.
 
-Supplied `state` and `scope` query parameters are returned to the client.
-
-Enter multiple callback URLs as a comma-separated list with no spaces:
-
 ```text
-http://localhost:3000/callback,https://shop.example.com/ups/callback
+http://localhost:3000/callback,http://localhost:8080/callback
 ```
 
-### Steppingstone migrations
+The redirect echoes `scope` and `state` when supplied.
+Use the YAML for the application's grant type: authorization code and client
+credentials have separate files.
 
-Use OAuth Steppingstone mode when a migration cannot yet replace SOAP/XML
-payloads with REST payloads. It accepts the existing SOAP/XML format while
-moving authentication to OAuth 2.0.
+### Portal access and webhook credentials
 
-### Portal and credential controls
+Opening an application in the Developer Portal prompts for MFA reauthentication
+before its API credentials can be viewed.
+Configure and manage webhook credentials centrally in the Developer Portal.
 
-- Accessing API credentials or an application in the Developer Portal prompts
-  users to reauthenticate with MFA.
-- Commerce Guard and Global Checkout can be requested through the application
-  add/edit flow.
-- Manage Webhook Credentials configures and maintains webhook credentials
-  centrally instead of separately at each integration point.
-- UPS provides an MCP server with Track and Address Validation tools for agent
-  integrations.
+### API enrollment and agent tools
+
+Request Commerce Guard and Global Checkout through the Developer Portal's
+add/edit application flow. Delivery Intercept is also available there for a flat fee.
+The MCP server exposes Track and Address Validation as tools an agent can call.
 
 ## Shipping, rating, and tracking quick reference
 
-### Expanded known error codes
+### Shipping and Rating versions
 
-Error handlers must accept the following as known UPS codes:
+Shipping has a `v2409` version. Rating supports subversion `2409` and returns
+`Zone` in responses for versions `2409` and later.
 
-| Surface | Codes and changes |
-| --- | --- |
-| Shipping / Label Recovery | `9801061`, `9801062`, `9801064`, `9801065`, `9801067` |
-| Shipping | `120466`; description changed for `120200` |
-| Dangerous Goods | `9190048` |
-| Pre Notification | `9290059` |
+### Intercept eligibility and reference tracking
 
-### Fees and transit indicators
+Both Tracking and Delivery Intercept expose an eligibility endpoint. Check it
+before submitting a request to determine which intercept types are available.
+Track by Reference Number accepts `destCountry`, `destZip`, and `shipperNum`
+as filters.
 
-- Shipping and Rating recognize surcharge code `573` for the International
-  Process Fee.
-- Rating can return warning `112259` when the fee is added to a shipment.
-- Time in Transit requests accept `premierIndicator` to mark a shipment that
-  contains a Premier package.
+### Fees, Premier transit times, and Roadie
 
-### Roadie and RoadieXD
+- Shipping and Rating use surcharge code `573` for the International Process Fee.
+  Rating warning `112259` indicates that the fee was added to the shipment.
+- Set `premierIndicator` in a Time in Transit request for Premier transit-time
+  calculations when the shipment contains a Premier package.
+- Include `AddressLine` in Rating requests for Roadie.
+- For RoadieXD, Shipping adds service type and subtype codes, Rating adds service
+  codes, and both add accessorial and surcharge codes.
 
-Rating versions `2409` or newer return `Zone` for Roadie. Shipping and Rating
-also add RoadieXD service types, subtypes, accessorials, and surcharge codes.
+### Error codes and account rate fields
 
-### Delivery Intercept
+Shipping adds `120466`; Label Recovery adds `9801061`, `9801062`, `9801064`,
+`9801065`, and `9801067`. Dangerous Goods adds `9190048`, and Pre Notification
+adds `9290059`.
+Open Account adds `RateTypeCode` and `RateConstructCode`.
 
-Delivery Intercept supports automated intercept requests. Call its eligibility
-endpoint to determine which intercept type is valid before submitting a
-request. Add the API through the standard application add/edit flow.
+## Customs and delivery assurance
 
-### Master and child shipment linkage
+Use the Customs Detail API to look up current shipment compliance requirements
+before entering customs data.
+The Global Checkout GraphQL API provides a guaranteed quote for international
+fees, including duties and taxes, at checkout.
 
-- Create World Ease master and child shipments with the Shipping API,
-  including World Ease packages originating in Canada.
-- Relate consolidated Worldwide Economy packages to their master carton with
-  `MasterCartonID` for cross-level tracking.
+Interactive Description of Goods checks shipment descriptions and can ask for
+more detail. Commodity Compliance Guidance checks whether a commodity is
+prohibited in the destination country or needs additional customs documents.
 
-## International and delivery quick reference
+Use DeliveryDefense Address Confidence to score a delivery address before
+creating a label.
+Use the Protected Delivery Token API to tokenize a shipper-generated PIN;
+the recipient must verify the PIN before the package is released.
 
-### Windsor Lane
+For Windsor Lane shipment conditions, the commercial invoice requirement,
+warning, and the feed's field spellings, see the international reference.
 
-Shipping supports:
+## Pickup and consolidated shipments
 
-- Northern Ireland-to/from-GB routes where the GB postcode begins `BT`.
-- Northern Ireland-to/from-EU routes.
+### Pickup workflows
 
-The update adds `ConsgineeTypevalue` and `ShipmentRiskEnteringEU`.
+The Smart Pickup API lets an integration trigger pickups directly. Its embeddable
+widget lets customers schedule pickups on your site and handles authentication
+and scheduling requests.
+Clinics and laboratories can use the Lab Logistics Pickup Points API to schedule
+daily or date-specific Smart Pickups.
 
-### Choose the compliance or assurance surface
+Use the Pickup Notification Preferences API to manage notification settings at
+the account level.
+`PickupCreationRequest` adds `Notification`, and the API introduces
+`PickupCreationRequest_Notification`. `StateProvince` is now optional.
 
-| Need | Surface |
-| --- | --- |
-| Require a PIN before package release without exposing it directly | Protected Delivery Token |
-| Obtain current UPS-shipment compliance requirements before submission | Customs Detail |
-| Get guaranteed international duty-and-tax quotes at checkout | Global Checkout GraphQL API |
-| Guide goods descriptions and check destination-specific commodity compliance | Export Assure |
-| Get a pre-label address-confidence score based on delivery data | DeliveryDefense Address Confidence |
+### TradeDirect, World Ease, and Worldwide Economy
 
-Global Checkout country, province, and measurement-unit codes are defined in a
-dedicated appendix.
+The Shipping API supports TradeDirect, which also has a dedicated API for direct
+international shipments from manufacturers to consumers.
 
-## Pickup, freight, and supply-chain quick reference
+World Ease is contractual and consolidates shipments for one import country or
+a group of EU destinations. Create its master and child shipments with the
+Shipping API before using World Ease Shipment Management. The Shipping API
+supports Canada-origin World Ease package shipments.
 
-### Smart Pickup choices
+Consolidated Worldwide Economy shipments are linked to their master carton by
+`MasterCartonID`, which lets integrations track the carton and its shipments.
 
-- Smart Pickup API triggers Smart Pickups independently of a merchant's
-  platform integration.
-- Smart Pickup Widget owns authentication, scheduling logic, and UPS API
-  communication.
-- Pickup Notification Preferences API manages notification settings at the
-  account level.
-- UPS Lab Logistics Pickup Points lets clinics and laboratories schedule daily
-  or date-specific Smart Pickups through a centralized API.
+## Specification lookup
 
-### Freight and ingestion choices
-
-| Need | API |
-| --- | --- |
-| Create and manage air, ocean, or ground freight-forwarding shipments | Forwarding API |
-| Synchronize WMS orders and updates for order and inventory visibility | SCS Inventory |
-| Ingest operational events in near real time | SCS Logistics |
-| Send TMS shipments and updates to the UPS Supply Chain Symphony datastore | SCS Transportation |
-| Ship directly from manufacturers to international end consumers | TradeDirect |
-
-Forwarding shipments can be billed to a shipper, receiver, or third-party
-account. The Shipping API can create TradeDirect shipments.
+The platform reference links the product-specific YAML files and the specification
+index, including the products with paired `.yaml` and `-Ready.yaml` files.

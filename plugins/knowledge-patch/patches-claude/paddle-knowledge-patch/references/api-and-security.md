@@ -1,21 +1,12 @@
 # API and Security
 
-## API versions
+## Account default and upgrades
 
-### Sequential versions and defaults
+New accounts default to the latest API version at signup, currently `1`. Existing accounts keep their default when a breaking change introduces a new version and can opt in to an upgrade in the dashboard.
 
-Paddle increments its sequential API version only for breaking changes. The
-current version is `1`. Older versions are not automatically upgraded and are
-not currently deprecated.
+## Per-request version pinning
 
-New accounts default to the latest API version. Requests that do not specify a
-version use the account default.
-
-### Per-request version selection
-
-The `Paddle-Version` header overrides the account default for a request. It may
-select a later version to test it before changing the account default, but it
-cannot select a version earlier than the account default.
+Requests without a `Paddle-Version` header use the account default. The default is the earliest version the account can request, so the header can pin that version or test a later available version before upgrading.
 
 ```sh
 curl https://api.paddle.com/event-types \
@@ -23,40 +14,38 @@ curl https://api.paddle.com/event-types \
   -H "Paddle-Version: 1"
 ```
 
-Notification destinations have separate version behavior; see
-[Webhooks and operations](webhooks-and-operations.md#notification-destination-versions).
+## Webhook destination versions
 
-## OAuth apps and hosted MCP access
+Set the API version when creating a notification destination. Webhook payloads follow that destination's version independently of the account default.
 
-Apps can connect to Paddle with OAuth instead of API keys. Merchants can manage
-connected third-party apps in the dashboard.
+## OAuth apps
 
-The hosted Paddle MCP server uses browser-based OAuth for live accounts. It
-continues to require an API key for sandbox. Its remote codemode interface
-exposes the API through three tools.
+Third-party apps can connect to an account through OAuth. Manage authorized apps from the dashboard's Apps page.
 
-## API key controls
+## Remote MCP server authentication
 
-Enhanced API keys use a standardized format and support:
+The account MCP server is hosted and exposes the full API through three tools. Authorize the live server with browser-based OAuth and authenticate to the sandbox server with an API key.
 
-- permissions;
-- expiry dates;
-- usage tracking.
+## API key lifecycle
 
-Paddle can detect exposed keys in public GitHub repositories and alert or
-disable them. Its AWS Secrets Manager integration can rotate keys on a schedule
-without downtime.
+API keys use a standardized format and support permissions, expiry dates, and usage tracking. Keys exposed in public repositories can trigger alerts or be disabled automatically.
 
-## Client-side tokens
+## Scheduled API key rotation
 
-Paddle.js authenticates with client-side tokens instead of seller IDs. Paddle
-Retain can use the same token rather than requiring a separate Retain API key.
+Use the Secrets Manager integration to rotate API keys on a schedule without interrupting service.
 
-Client-side tokens can be created and managed through API operations. Those
-operations have corresponding webhooks.
+## API key inspection and rotation (2026-11-paddle-release-notes)
 
-## Paginated list totals
+Use the API to list and check account API keys and rotate a key's secret directly from your own tooling.
 
-For large datasets, the estimated total in paginated list responses is capped
-rather than exact. Consumers must not interpret the estimate as the complete
-result count.
+## Client-side token automation
+
+Manage client-side tokens through the API and subscribe to token lifecycle webhooks. The same client-side tokens can authenticate Billing and Retain.
+
+## Integration CLI (2026-10-paddle-release-notes)
+
+Use the CLI to work with integrations from the terminal, in scripts and CI/CD pipelines, or through AI agents.
+
+## Account settings API (2026-10-paddle-release-notes)
+
+Read and update account settings through the API or an AI agent. Configurable settings include the default payment link, payment methods, and tax settings.

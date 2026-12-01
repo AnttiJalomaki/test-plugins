@@ -1,229 +1,301 @@
 # HTTP and networking
 
-Use this reference for servers, routes, fetch, WebSockets, sockets, proxies, TLS, DNS, cookies, and network protocols.
+Read version-attributed behavior in its stated release context.
 
-## `NO_PROXY` with explicit proxies
+## Topics
 
-*Batch: `1.3.9`.*
+- [Server routing and lifecycle](#server-routing-and-lifecycle)
+- [File responses and caching](#file-responses-and-caching)
+- [HTTP requests, headers, and bodies](#http-requests-headers-and-bodies)
+- [Fetch connections and proxies](#fetch-connections-and-proxies)
+- [HTTP/2, HTTP/3, and QUIC](#http2-http3-and-quic)
+- [WebSocket clients](#websocket-clients)
+- [WebSocket servers](#websocket-servers)
+- [Cookies and CSRF](#cookies-and-csrf)
+- [TLS certificates and verification](#tls-certificates-and-verification)
+- [TCP, UDP, and DNS](#tcp-udp-and-dns)
 
-`fetch()` and `WebSocket` now honor `NO_PROXY` even when their `proxy` option is supplied explicitly, so matching destinations bypass that proxy.
+## Server routing and lifecycle
 
-```ts
-// With NO_PROXY=localhost, this connects directly.
-await fetch("http://localhost:3000/api", {
-  proxy: "http://proxy.example:8080",
+### Callback catch-all routes (1.2.6)
+
+A global `"/*"` route in `Bun.serve()` can now use a callback such as `routes: { "/*": () => new Response("Catch-all") }`.
+
+### Close idle HTTP connections (1.2.22)
+
+Call `server.closeIdleConnections()` on a `node:http` server to close sockets without an active request. During shutdown, call it after `server.close()`.
+
+### Content type for Unicode static responses (1.3.3)
+
+`Bun.serve()` static `Response` objects constructed from strings now include the default `Content-Type` header when the string contains Unicode characters.
+
+### Deferred HTTP connection acceptance (1.3.12)
+
+`Bun.serve()` uses `TCP_DEFER_ACCEPT` on Linux and the `dataready` accept filter on FreeBSD to defer accepting new TCP connections until the client sends data.
+
+### Directory routes (1.4)
+
+Use a `{ dir }` route in `Bun.serve()` to serve a directory with automatic `Content-Type`, `ETag`, `Last-Modified`, and byte-range handling. Directory requests resolve to `index.html`.
+
+```js
+Bun.serve({ routes: { "/static/*": { dir: "./public" } } });
+```
+
+### Disabled HTTP routes (1.4-4)
+
+In `Bun.serve()`, a route set to `false` returns 404 when there is no `fetch` fallback. For example, `Bun.serve({ routes: { "/legacy": false } })` returns 404 for `/legacy`.
+
+### Files as route values (1.2.16)
+
+Pass a `Bun.file()` directly as a route value in `Bun.serve()` to serve the file without reading it into a buffer first.
+
+```js
+Bun.serve({
+  routes: {
+    "/logo.png": Bun.file("./public/logo.png"),
+  },
 });
 ```
 
-## `TLSSocket.allowHalfOpen` compatibility
+### HTML imports, routing, and the static-to-routes rename
 
-*Batch: `1.2.11`.*
+**1.2.3 — Built-in HTTP routing.**
 
-When `TLSSocket` wraps a `net.Socket` or `stream.Duplex`, an `allowHalfOpen: true` option is ignored and the resulting property is `false`, matching Node.js.
-
-```js
-import { Socket } from "node:net";
-import { TLSSocket } from "node:tls";
-
-const socket = new TLSSocket(new Socket(), { allowHalfOpen: true });
-console.log(socket.allowHalfOpen); // false
-```
-
-## `URLPattern` Web API
-
-*Batch: `1.3.4`.*
-
-Bun now provides the `URLPattern` Web API for declarative URL matching. It supports string or `URLPatternInit` inputs, `test()`, `exec()`, component properties, named and wildcard groups, and `hasRegExpGroups`.
+The `static` option is now `routes`. The route map accepts HTML catch-alls, method-specific handlers, and dynamic segments exposed in `req.params`. Providing `routes` makes the top-level `fetch` handler optional.
 
 ```ts
+import page from "./index.html";
+
+Bun.serve({
+  routes: {
+    "/*": page,
+    "/api/users/:id": { GET: (req) => Response.json({ id: req.params.id }) },
+  },
+});
+```
+
+**1.2-guide — HTML imports and static HTTP routes.**
+
+In Bun 1.2, import an HTML file as `import homepage from "./index.html"` and pass `static: { "/": homepage }` to `Bun.serve()` to bundle and serve its linked scripts and styles. The same map accepts fixed `Response` objects, and `server.reload({ static: { "/health": new Response("OK") } })` replaces the map.
+
+### HTTP clustering on Linux (1.2-guide)
+
+Workers created with `node:cluster` can listen on the same HTTP port. Connection balancing through `reusePort` is effective on Linux.
+
+### HTTP server debugger migration (1.4-update-2)
+
+`Bun.serve()` ignores the removed `inspector` option. Start the server with `bun --inspect server.ts` to attach a debugger.
+
+### HTTP server protocol type (1.3.4)
+
+The TypeScript return type of `Bun.serve()` now includes the server's `protocol` property.
+
+### HTTP server shutdown
+
+**1.4-2 — HTTP server shutdown with idle connections.**
+
+`server.stop()` closes idle keep-alive connections immediately. An incomplete request can keep shutdown pending. Call `server.stop(true)` to force-close remaining connections, even after graceful shutdown has started.
+
+**1.2-guide — Awaitable HTTP server shutdown.**
+
+`await server.stop()` waits for in-flight HTTP connections to close.
+
+### Invalid server responses (1.4-4)
+
+`Bun.serve()` routes a returned `Response` through its `error()` handler if its body was already consumed or its status is outside 100–999. This includes `Response.error()`, which has status 0.
+
+### Method-specific routes and HEAD handling
+
+**1.4-2 — Method-specific HEAD routes.**
+
+A `Bun.serve()` route with a `GET` handler uses that handler for `HEAD` by default. Set an explicit `HEAD` handler when it needs different behavior.
+
+**1.2.14 — Method-specific static routes.**
+
+In `Bun.serve()`, method-specific routes accept HTML imports and fixed `Response` objects. Matching method-specific routes now take precedence over a global `"/*"` catch-all.
+
+```js
+import page from "./index.html";
+
+Bun.serve({
+  routes: {
+    "/": { GET: page },
+    "/health": { GET: new Response("OK") },
+  },
+});
+```
+
+### Unix socket listener lifecycle (1.3.12)
+
+For `Bun.listen()`, `Bun.serve()`, and `net.Server`, binding to an occupied Unix socket path now fails with `EADDRINUSE`, and stopping or closing the listener removes its socket file. On macOS, `Bun.serve()` and `fetch()` also accept `unix` paths longer than 104 bytes.
+
+## File responses and caching
+
+### File byte ranges and download resumption
+
+**2026-10-bun-release-notes-1 — Resume file downloads with `If-Range`.**
+
+Send the original response's `Last-Modified` value as `If-Range` alongside a `Range` such as `bytes=1000-`. For a valid range on a file served by `Bun.serve()`, an unchanged file yields `206` and a changed file yields `200` with the full body.
+
+**1.3.13 — HTTP byte ranges for file responses.**
+
+`Bun.serve()` automatically handles `Range` on whole-file `200` responses from static routes, dynamic handlers, and `fetch`. A valid single range returns `206` with `Content-Range`, including suffix and open-ended ranges. Invalid single ranges return `416`, and multi-range requests receive the full body.
+
+```js
+const server = Bun.serve({
+  port: 0,
+  routes: { "/video.mp4": new Response(Bun.file("./video.mp4")) },
+});
+const response = await fetch(new URL("/video.mp4", server.url), {
+  headers: { Range: "bytes=0-1023" },
+});
+```
+
+### File responses over TLS and on Windows (1.3.13)
+
+`Bun.serve()` streams file-backed `Response` bodies incrementally over TLS and on Windows, including static routes and responses returned from `fetch`.
+
+### Static and file response preconditions
+
+**1.4 — File response preconditions.**
+
+`Bun.serve()` applies conditional request headers to file responses as well as static routes. A matching `If-None-Match` or a satisfied `If-Modified-Since` check for an unchanged file yields `304`, and a failed `If-Match` or `If-Unmodified-Since` precondition yields `412`.
+
+**1.2.20 — Conditional requests for static responses.**
+
+`Bun.serve()` generates an `ETag` for static route responses. A request with a matching `If-None-Match` receives `304 Not Modified`.
+
+```js
+const server = Bun.serve({ port: 0, routes: { "/data": Response.json({ ok: true }) } });
+const url = new URL("/data", server.url);
+const etag = (await fetch(url)).headers.get("etag");
+const response = await fetch(url, { headers: { "If-None-Match": etag } });
+console.log(response.status); // 304
+await server.stop();
+```
+
+## HTTP requests, headers, and bodies
+
+### Cancel a fetch transfer (1.4-3)
+
+Cancelling a fetch body with `response.body.cancel()` or `reader.cancel()` aborts the underlying transfer and closes the connection, so the server can observe the cancellation.
+
+### CardDAV address book creation (1.3.13)
+
+`fetch()` sends the `MKADDRESSBOOK` method as supplied, and `Bun.serve()` accepts incoming requests that use it.
+
+### Compress request bodies in `fetch()` (1.4)
+
+Set `compress` to `true`, `"gzip"`, `"deflate"`, `"br"`, `"zstd"`, or an `{ encoding, level }` object. Bun compresses buffered bodies and sets `Content-Encoding` and the compressed `Content-Length` automatically. Streaming bodies pass through unchanged.
+
+```js
+await fetch("https://example.com/upload", {
+  method: "POST",
+  body: JSON.stringify({ message: "hello" }),
+  compress: { encoding: "gzip", level: 6 },
+});
+```
+
+### Duplicate and empty HTTP headers (1.4-2)
+
+`fetch()` responses and `Bun.serve()` requests join duplicate header values with commas, including custom headers. Empty fetch response headers read as `""`. Use `headers.getSetCookie()` to retrieve individual `Set-Cookie` values.
+
+### Fetch body errors and cloning (1.4-2)
+
+Clone a request or response before reading its body or locking its stream. Otherwise `clone()` throws `TypeError` with `ERR_BODY_ALREADY_USED`. Network failures from `fetch()` and body reads now reject with `TypeError` while preserving the system error `code`. A failed body read sets `bodyUsed`, so retry with a new fetch. Aborting also rejects pending or later body reads when the response had already arrived.
+
+### Fetch response-header deadline (1.4-update-2)
+
+`fetch()` applies its default 300-second idle timeout to receipt of the complete response header block. Receiving a partial header no longer resets the deadline.
+
+### Flush client headers before streaming the body (1.2.18)
+
+After calling `req.flushHeaders()` on a `node:http` client request, subsequent body writes are sent to the server.
+
+### GET request bodies in node:http (1.3.7)
+
+`node:http` supports sending a request body with the GET method.
+
+### HTTP body backpressure (1.4)
+
+`Bun.serve()` pauses incoming request bodies and outgoing response streams when the consumer falls behind, and `fetch()` applies backpressure to incoming response bodies. A response stream's `pull()` resumes when the socket can accept more data.
+
+### HTTP body writes for HEAD requests (1.2.10)
+
+With `node:http`, use `createServer({ rejectNonStandardBodyWrites: true })` to make `response.write()` throw for HEAD responses. With `false`, `undefined`, or the default options, the body write is ignored.
+
+### HTTP CONNECT data (1.3.6)
+
+The `node:http` server's `connect` event now delivers bytes sent in the same TCP segment as the request headers in its `head` argument.
+
+### HTTP CONNECT requests (1.2.23)
+
+Servers created with `node:http`'s `createServer()` now handle `CONNECT`, enabling HTTP proxies.
+
+### HTTP header count limit (1.3.7)
+
+The maximum number of headers in an HTTP request or response rises from 100 to 200.
+
+### HTTP parser binding compatibility (1.2.16)
+
+Dependencies that use the Node.js HTTP parser binding can access `HTTPParser` through `process.binding("http_parser")` or `node:_http_common`.
+
+### HTTP request framing in `Bun.serve()` (1.4-2)
+
+When using `Transfer-Encoding` on requests to `Bun.serve()`, send a single `chunked` coding. Unsupported or repeated codings get `400`. A single chunk with more than 16 KiB of extensions gets `413` and closes the connection.
+
+### HTTP/1.1 chunk extensions (1.2.14)
+
+Bun now accepts HTTP/1.1 chunked transfer encoding with chunk extensions.
+
+### HTTP/1.1 client and server options (1.4-3)
+
+`node:http` clients emit `'information'` for interim responses and support custom `createConnection` callbacks and protocol upgrades. Servers honor `headersTimeout`, `requestTimeout`, and `keepAliveTimeout` through the `connectionsCheckingInterval` sweep. They also honor `maxRequestsPerSocket` with pipelined requests and per-server `maxHeaderSize` and `insecureHTTPParser`.
+
+### Outgoing HTTP header casing (1.3.7)
+
+`fetch()` and `node:https` preserve the original casing of explicitly supplied header names on outgoing requests. This also applies to names passed to `Headers.set()`.
+
+### Override the fetch Connection header (1.2.19)
+
+Bun's HTTP client honors a caller-supplied `Connection` header, such as `fetch(url, { headers: { Connection: "close" } })`.
+
+### Streaming fetch uploads (1.2-guide)
+
+Bun accepts an async generator function directly as the request body, as in `await fetch(url, { method: "POST", body: async function* () { yield "hello"; } })`.
+
+### Streaming UTF-8 request and response text
+
+**1.4-update-2 — Stream text from requests.**
+
+`Request.textStream()` consumes the request body as a `ReadableStream<string>`. Use `for await (const chunk of request.textStream())` to process uploads as UTF-8 text without buffering the whole body.
+
+**1.4 — Stream response text.**
+
+`Response.textStream()` returns a `ReadableStream<string>` that decodes the body as UTF-8. Iterate it with `for await (const chunk of response.textStream())` to consume text incrementally.
+
+### URL pattern matching (1.3.4)
+
+The global `URLPattern` constructor accepts a pattern string or a `URLPatternInit` object. Use `test()` for a boolean match and `exec()` to get capture groups or `null`.
+
+```js
 const pattern = new URLPattern({ pathname: "/users/:id" });
 const match = pattern.exec("https://example.com/users/123");
 console.log(match?.pathname.groups.id); // "123"
 ```
 
-## Abortable `node:net` servers
+### Zstandard in fetch (1.2.14)
 
-*Batch: `1.2.5`.*
+Bun's default `Accept-Encoding` header is now `gzip, deflate, br, zstd`. The HTTP client automatically decompresses responses with `Content-Encoding: zstd`.
 
-`net.Server.listen()` accepts an `AbortSignal`; aborting it closes the server, while a signal that is already aborted closes it immediately.
+## Fetch connections and proxies
 
-```js
-import { createServer } from "node:net";
+### Custom proxy headers in `fetch()` (1.3.4)
 
-const controller = new AbortController();
-const server = createServer();
-server.listen({ port: 3000, signal: controller.signal });
-controller.abort();
-```
-
-## Automatic byte ranges for file responses
-
-*Batch: `1.3.13`.*
-
-`Bun.serve()` automatically handles a `Range: bytes=...` header when a static or dynamic handler returns a whole-file `200` response, producing `206` with `Content-Range` or `416` for an invalid range. Suffix and open-ended ranges are supported; multi-range requests fall back to the full response.
-
-```ts
-Bun.serve({
-  routes: { "/video.mp4": new Response(Bun.file("./video.mp4")) },
-});
-```
-
-## Automatic static-route ETags
-
-*Batch: `1.2.20`.*
-
-Static `Response` routes in `Bun.serve({ routes })` now receive an `ETag` automatically. A request with a matching `If-None-Match` is answered with `304 Not Modified` without application code handling the conditional request.
-
-## Automatic WebSocket client compression
-
-*Batch: `1.2.18`.*
-
-The built-in WebSocket client now enables and negotiates `permessage-deflate` compression by default when the server supports it. After the connection opens, `webSocket.extensions` reports the negotiated extension.
-
-## Built-in cookie APIs
-
-*Batch: `1.2.7`.*
-
-`Bun.serve()` requests expose a lazily parsed `CookieMap` as `request.cookies`; calling `set()` or `delete()` on it automatically adds the corresponding `Set-Cookie` headers to the returned response. Outside a server handler, `Bun.Cookie` represents a mutable, serializable cookie, while `Bun.CookieMap` manages multiple cookies and produces headers with `toSetCookieHeaders()`.
-
-```ts
-Bun.serve({
-  routes: {
-    "/sign-in": request => {
-      request.cookies.set("sessionId", "123", {
-        httpOnly: true,
-        sameSite: "strict",
-      });
-      return new Response("Signed in");
-    },
-    "/sign-out": request => {
-      request.cookies.delete("sessionId");
-      return new Response("Signed out");
-    },
-  },
-});
-
-const cookie = new Bun.Cookie("theme", "dark");
-console.log(cookie.serialize());
-
-const cookies = new Bun.CookieMap();
-cookies.set("theme", "dark");
-console.log(cookies.toSetCookieHeaders());
-```
-
-## Built-in HTTP routing
-
-*Batch: `1.2.3`.*
-
-`Bun.serve()` renames its `static` option to `routes`, whose values may be imported HTML, handlers with typed `req.params`, or method-specific handler maps. Supplying routes makes `fetch` optional.
-
-```ts
-Bun.serve({
-  routes: {
-    "/api/users/:id": req => Response.json({ id: req.params.id }),
-  },
-});
-```
-
-## Bundled CA certificate inspection
-
-*Batch: `1.2.17`.*
-
-`tls.getCACertificates()` returns Bun's bundled trusted root certificates as PEM strings. It does not yet include system-wide CA certificates.
+`fetch()` accepts `proxy: { url, headers }` alongside the existing proxy URL string. Bun sends the headers in `CONNECT` requests for HTTPS destinations and directly to the proxy for HTTP destinations, with an explicit `Proxy-Authorization` value taking precedence over credentials in the proxy URL.
 
 ```js
-import { getCACertificates } from "node:tls";
-
-const bundledRoots = getCACertificates();
-```
-
-## Callback-based global catch-all routes
-
-*Batch: `1.2.6`.*
-
-`Bun.serve()` routes can now use a callback handler for the global `/*` catch-all, rather than requiring a static `Response` value.
-
-```ts
-Bun.serve({
-  routes: { "/*": () => new Response("Global catch-all") },
-});
-```
-
-## Closing idle HTTP connections
-
-*Batch: `1.2.22`.*
-
-Node-compatible HTTP servers implement `closeIdleConnections()`, allowing graceful shutdown to immediately drop idle keep-alive sockets while active requests finish.
-
-```ts
-server.close();
-server.closeIdleConnections();
-```
-
-## Compressed fetch request bodies
-
-*Batch: `1.4`.*
-
-The Bun-specific `fetch()` `compress` option compresses buffered request bodies and sets `Content-Encoding` and the compressed `Content-Length` automatically. It accepts `true`, `"gzip"`, `"deflate"`, `"br"`, `"zstd"`, or an `{ encoding, level }` object; streaming bodies pass through unchanged.
-
-```ts
-await fetch(url, {
-  method: "POST",
-  body: largeJsonString,
-  compress: "gzip",
-});
-```
-
-## Cookie expiration precedence
-
-*Batch: `1.4-4`.*
-
-`Bun.Cookie` now serializes `Expires` as an RFC 6265 date, retains both `Expires` and `Max-Age` when parsing, and makes `isExpired()` give `Max-Age` precedence regardless of attribute order.
-
-## Cookies during WebSocket upgrades
-
-*Batch: `1.3.1`.*
-
-Cookies set with `req.cookies.set()` before `server.upgrade()` are now included as `Set-Cookie` headers on the `101 Switching Protocols` response, including when custom upgrade headers are supplied.
-
-## Correct `Socket.reload()` shape
-
-*Batch: `1.3.9`.*
-
-The TypeScript signature for `Socket.reload()` now matches runtime behavior: the replacement handler must be wrapped in a `socket` property.
-
-```js
-function replaceSocketHandler(socket, handler) {
-  socket.reload({ socket: handler });
-}
-```
-
-## Corrected socket and mapping parameters
-
-*Batch: `1.4-2`.*
-
-`Bun.Socket#setKeepAlive(true, initialDelay)` now interprets the delay as milliseconds, so one minute is `60_000`; values below 1000 leave `TCP_KEEPIDLE` unchanged. `Bun.mmap(path, { offset })` now exposes the requested byte at index zero instead of exposing the page-aligned boundary, so old manual offset compensation must be removed.
-
-## Credentials in WebSocket URLs
-
-*Batch: `1.3.7`.*
-
-Credentials embedded in a target URL such as `ws://user:pass@example.com/socket` are sent as a Basic `Authorization` header during the upgrade. An explicitly supplied `Authorization` header takes precedence.
-
-## CSRF token helpers
-
-*Batch: `1.2.5`.*
-
-`Bun.CSRF.generate` and `Bun.CSRF.verify` are built-in helpers for generating and verifying XSRF/CSRF tokens.
-
-## Custom proxy headers in `fetch()`
-
-*Batch: `1.3.4`.*
-
-The `proxy` option now accepts `{ url, headers }`; these headers are sent in HTTPS `CONNECT` requests and direct HTTP proxy requests. An explicit `Proxy-Authorization` header overrides credentials embedded in the proxy URL.
-
-```ts
-await fetch("https://example.com/data", {
+await fetch("https://example.com", {
   proxy: {
     url: "http://proxy.example.com:8080",
     headers: { "Proxy-Authorization": "Bearer token" },
@@ -231,117 +303,69 @@ await fetch("https://example.com/data", {
 });
 ```
 
-## Directory routes
+### Default fetch user agent (1.2.21)
 
-*Batch: `1.4`.*
+`bun --user-agent "MyApp/1.0" app.js` sets the default `User-Agent` for requests made with `fetch()` in the process.
 
-`Bun.serve()` routes can serve a directory, automatically handling `Content-Type`, validators, conditional and range requests, and directory `index.html` files. Paths are normalized before lookup, and Linux prevents symlinks inside the route from escaping its root.
+### Fetch connections over Unix sockets (1.4.1)
 
-```ts
-Bun.serve({
-  routes: { "/static/*": { dir: "./public" } },
-});
+`fetch(url, { unix, tls: { ca } })` honors the custom CA on TLS connections over a Unix socket. Fetch now keeps Unix socket connections alive for reuse and resolves relative socket paths correctly after `process.chdir()`.
+
+### Fetch proxy bypass and environment changes
+
+**1.3.12 — Proxy environment changes at runtime.**
+
+Changes to `HTTP_PROXY`, `HTTPS_PROXY`, or `NO_PROXY` through `process.env`, including lowercase variants, take effect on the next `fetch()`.
+
+**1.3.9 — Proxy bypass for explicit proxies.**
+
+Requests to destinations that match `NO_PROXY` bypass the proxy even when `fetch()` or `new WebSocket()` receives an explicit `proxy` option.
+
+**1.3.7 — Port-specific proxy bypass.**
+
+`NO_PROXY=localhost:8080` bypasses the fetch proxy only for requests to `localhost` on port `8080`.
+
+### Fetch proxy failures (2026-10-bun-release-notes-1)
+
+A non-2xx response to a proxy's `CONNECT` request now causes `fetch()` to reject with `ERR_PROXY_TUNNEL`. Read the proxy's reply from the error's `status` and `headers` properties.
+
+### HTTP agent connection reuse (1.3.4)
+
+`node:http` now honors `keepAlive: true` when pooling eligible connections for subsequent requests through the same `http.Agent`.
+
+### HTTP proxy requests on keep-alive connections (1.3.9)
+
+Bun's HTTP server accepts successive requests with absolute URLs in the request line on the same keep-alive connection. An HTTP proxy can serve multiple such requests without closing the connection after the first one.
+
+### HTTPS proxy tunnel reuse (1.3.12)
+
+`fetch()` can reuse a CONNECT tunnel across sequential HTTPS requests that match the proxy host and port, proxy credentials, target host and port, and TLS configuration.
+
+### Isolated fetch connection pools (2026-10-bun-release-notes-1)
+
+`Bun.FetchSession` gives a group of requests its own connection pool and TLS, proxy, and keep-alive defaults, which individual requests can override. Its bound `fetch` can be passed directly to a client, `tls.checkServerIdentity` runs once per connection, and `close()` or `using` closes idle connections.
+
+```js
+using session = new Bun.FetchSession({ tls: { servername: "example.com" } });
+const request = session.fetch;
+await (await request("https://example.com")).text();
 ```
 
-## Expanded `Bun.connect()` socket addresses
+### Preconnect for fetch at startup (release-index)
 
-*Batch: `1.2.9`.*
+Run `bun --fetch-preconnect https://api.example.com ./app.ts` to start opening a connection to the HTTP origin before the script makes its first request.
 
-Sockets passed to `Bun.connect()` handlers now expose `localAddress`, `localFamily`, `remoteFamily`, and `remotePort`, matching the same-named `node:net.Socket` properties; `localPort` and `remoteAddress` remain available.
+### URL objects as fetch proxies (1.3.5)
 
-## Expanded HTTP/2 compatibility
+`fetch()` accepts a `URL` instance as the `proxy` value, as in `{ proxy: new URL("http://localhost:8080") }`.
 
-*Batch: `1.4-3`.*
+## HTTP/2, HTTP/3, and QUIC
 
-`node:http2` now supports server push, raw headers, graceful shutdown, and `respondWithFD`. It also adds diagnostics-channel events, Alt-Svc and Origin frames, extended CONNECT, and `allowHTTP1` fallback on compatibility servers.
+### Forward TCP connections to an HTTP/2 server (1.3.9)
 
-## Experimental HTTP/2 and HTTP/3 `fetch()`
+A `net.Server` can pass accepted TCP sockets to a `node:http2` secure server by emitting `connection` on the HTTP/2 server with the raw socket.
 
-*Batch: `1.3.14`.*
-
-The Bun-specific `RequestInit.protocol` can force `"http1.1"`/`"h1"`, `"http2"`/`"h2"`, or `"http3"`/`"h3"`; forced HTTP/2 rejects with `HTTP2Unsupported` when unavailable, while HTTP/3 remains an early preview. `--experimental-http2-fetch` enables multiplexed HTTP/2 negotiation globally, while `--experimental-http3-fetch` enables per-origin upgrades after an `Alt-Svc: h3` response; HTTP/2 proxies, Unix sockets, and h2c are not supported.
-
-```ts
-await fetch("https://example.com", { protocol: "http2" });
-await fetch("https://example.com", { protocol: "http3" });
-```
-
-## Experimental HTTP/3 servers
-
-*Batch: `1.3.14`.*
-
-`Bun.serve({ tls, http3: true })` binds TCP for HTTP/1.1 and HTTP/2 plus UDP for HTTP/3 on the same port, reuses the same handlers, and advertises the QUIC endpoint with `Alt-Svc`. This is explicitly not production-ready yet and does not support WebSockets over HTTP/3, 0-RTT, trailers, or `Expect: 100-continue`.
-
-```ts
-Bun.serve({
-  port: 443,
-  tls: { cert, key },
-  http3: true,
-  fetch: () => new Response("hello"),
-});
-```
-
-## Fetch and server conformance changes
-
-*Batch: `1.4-2`.*
-
-Duplicate fetch-response and server-request headers are comma-joined except that `Set-Cookie` remains separately available through `getSetCookie()`; cloning a consumed or locked body throws immediately, and network failures reject with `TypeError` while marking a failed body as used. Method routes use `GET` for `HEAD` when no `HEAD` handler exists; `Bun.serve()` throws for invalid ports and routes an invalid response status through `error()` to a default `500`.
-
-## Fetch and WebSocket compatibility
-
-*Batch: `1.2.19`.*
-
-A `Request` now retains its `redirect` option, so `fetch(new Request(url, { redirect: "manual" }))` does not follow redirects. Accessing the body of affected `FormData` or stream-backed requests preserves `Content-Type`, `fetch()` permits an explicit `Connection` header, and WebSocket `error` events now carry an `Error` object rather than only a string.
-
-## Fetch cancellation and failure semantics
-
-*Batch: `1.4-3`.*
-
-Cancelling a fetch response reader now aborts the underlying request and closes the connection instead of draining the body. DNS failures report `ENOTFOUND` with `syscall: "getaddrinfo"`, and `redirect: "error"` rejects only actual redirect statuses rather than every 3xx response.
-
-## File-backed server routes
-
-*Batch: `1.2.16`.*
-
-`Bun.serve({ routes })` now accepts a `Bun.file()` value directly, serving the file without manually reading or buffering it.
-
-```ts
-Bun.serve({
-  routes: { "/report.pdf": Bun.file("./report.pdf") },
-});
-```
-
-## Graceful server shutdown
-
-*Batch: `1.2-guide`.*
-
-`server.stop()` now returns a `Promise<void>` that resolves after in-flight HTTP connections close, so shutdown can be awaited.
-
-## HSTS headers behind TLS proxies
-
-*Batch: `1.2.5`.*
-
-`Bun.serve()` and `node:http` no longer remove `Strict-Transport-Security` from responses sent over backend HTTP, allowing the header to survive when a reverse proxy terminates HTTPS.
-
-## HTTP and HTTPS client caveats
-
-*Batch: `nodejs-compatibility`.*
-
-Although `node:http` is listed as fully implemented, outgoing client request bodies are buffered rather than streamed. `node:https` APIs are implemented, but `Agent` is not always used, so code whose behavior depends on an agent is not fully compatible.
-
-## HTTP client compatibility
-
-*Batch: `1.2.18`.*
-
-An HTTP/2 client now emits `remoteSettings` even when the server sends an empty `SETTINGS` frame to select defaults, preventing consumers such as `grpc-js` from waiting indefinitely. Calling `flushHeaders()` on a `node:http` client request also no longer prevents its request body from being sent.
-
-## HTTP/2 handoff from `net.Server`
-
-*Batch: `1.3.9`.*
-
-Raw sockets accepted by `node:net` can now be handed to an `Http2SecureServer` by emitting its `connection` event, enabling custom HTTP/2 proxy and connection-upgrade servers.
-
-```ts
+```js
 import { readFileSync } from "node:fs";
 import { createSecureServer } from "node:http2";
 import { createServer } from "node:net";
@@ -350,344 +374,602 @@ const h2 = createSecureServer({
   key: readFileSync("key.pem"),
   cert: readFileSync("cert.pem"),
 });
-createServer(socket => h2.emit("connection", socket)).listen(8443);
+h2.on("stream", (stream) => {
+  stream.respond({ ":status": 200 });
+  stream.end("OK");
+});
+createServer((socket) => h2.emit("connection", socket)).listen(8443);
 ```
 
-## HTTP/2 server and client controls
+### HTTP/2 client stream IDs (1.2.14)
 
-*Batch: `1.2.14`.*
+Call `session.setNextStreamID(3)` on a new `node:http2` client session to set the ID for its next stream.
 
-`node:http2` servers now accept `maxSendHeaderBlockLength` to cap a single outgoing header block, and client sessions support `setNextStreamID()`.
+### HTTP/2 default peer settings (1.2.18)
+
+A session from `http2.connect()` emits `remoteSettings` even when the server sends an empty SETTINGS frame to use protocol defaults.
+
+### HTTP/2 in `Bun.serve()` (1.4.1)
+
+Set `http2: true` to serve HTTP/2 and HTTP/1.x on the same port with the same handler and routes. Set `http1: false` for HTTP/2 only, and use clients that negotiate via ALPN over TLS or send the HTTP/2 preface on cleartext connections (WebSockets and response trailers are unsupported over HTTP/2).
 
 ```js
-import http2 from "node:http2";
-const server = http2.createServer({
-  maxSendHeaderBlockLength: 1024 * 1024,
-});
+Bun.serve({ http2: true, fetch: () => new Response("ok") });
 ```
 
-## Increased HTTP header count
+### HTTP/2 in fetch (1.3.14)
 
-*Batch: `1.3.7`.*
+Opt in to experimental HTTP/2 negotiation over TLS with `bun run --experimental-http2-fetch app.js` or `BUN_FEATURE_FLAG_EXPERIMENTAL_HTTP2_CLIENT=1`. Per-request `protocol: "http2"` (or `"h2"`) works without the global opt-in and fails with `HTTP2Unsupported` if the server lacks HTTP/2 support. Use `"http1.1"` or `"h1"` to force HTTP/1.1. HTTP/2 currently requires direct HTTPS connections.
 
-The maximum number of request or response headers increased from 100 to 200.
+### HTTP/2 outbound header block limit (1.2.14)
 
-## Inspector server control
+Set `maxSendHeaderBlockLength` in `node:http2` server options to limit outgoing header blocks, for example `createServer({ maxSendHeaderBlockLength: 1024 * 1024 })` for a 1 MiB limit.
 
-*Batch: `1.4-3`.*
+### HTTP/2 port passed to `net.connect()` (1.2.11)
 
-`node:inspector` now implements `open()`, `url()`, `close()`, and `waitForDebugger()`, including Node-compatible discovery endpoints for Chrome DevTools and VS Code attachment.
+The HTTP/2 client passes the port as a string to `net.connect()`. For example, `http2.connect("http://localhost:80")` forwards `"80"` as the port.
 
-## Native UDP sockets
+### HTTP/2 push and protocol negotiation (1.4-3)
 
-*Batch: `1.2-guide`.*
+Use `pushStream()` or `createPushResponse()` for server push and `respondWithFD()` to send a file descriptor. Secure compatibility servers accept `allowHTTP1: true`, and HTTP/2 sessions support Alt-Svc and Origin frames, extended CONNECT, and `diagnostics_channel` instrumentation. On receipt of GOAWAY, `goawayCode` and `goawayLastStreamID` are available before the `'goaway'` event and remain readable after destruction.
 
-`Bun.udpSocket()` is the Bun-native alternative to `node:dgram`; its `socket.data` callback receives datagrams, `send()` transmits one, and `sendMany()` batches multiple datagrams into one syscall. A `socket.drain` callback signals that operating-system backpressure has cleared.
+### HTTP/2 settings limits (1.3.7)
 
-## Network and TLS compatibility
+`node:http2` enforces `maxHeaderListSize` using cumulative header size including HPACK entry overhead. The `customSettings` option accepts up to 10 custom settings.
 
-*Batch: `1.4-3`.*
+### HTTP/3 in Bun.serve (1.3.14)
 
-`net.Socket.end()` now half-closes, while `net.Socket.connect()` and `Bun.connect()` accept `localAddress` and `localPort` for binding outbound connections. TLS adds session and keylog events, structured OpenSSL errors, SNI and ALPN callbacks, PFX credentials, plus per-context `secureContext.addCACert()` and process-wide `tls.setDefaultCACertificates()`.
-
-## Network stream backpressure
-
-*Batch: `1.4`.*
-
-`Bun.serve()` now pauses streaming request and response bodies when the connection cannot accept more data, instead of buffering unsent chunks without bound. Receiving through `fetch()` follows the same rule, including pipelines using transform streams, subprocesses, `Bun.file().stream()`, and `Blob.stream()`.
-
-## Node DNS promise APIs
-
-*Batch: `1.3.12`.*
-
-`node:dns/promises` now exports `getDefaultResultOrder()` and `getServers()`; the former returns the configured `"ipv4first"`, `"ipv6first"`, or `"verbatim"` string. The callback-based `node:dns.getDefaultResultOrder()` now returns that string as well.
-
-## Node HTTP body-write rejection
-
-*Batch: `1.2.10`.*
-
-`node:http` now implements `rejectNonStandardBodyWrites` consistently with Node.js. When it is `true`, writing a response body for a `HEAD` request throws; when it is `false`, `undefined`, or omitted, the write is ignored.
+The experimental `http3: true` server option requires TLS and opens a UDP listener on the same port as TCP. Bun advertises it through `Alt-Svc`, and `http1: false` selects HTTP/3-only operation. WebSocket upgrades over HTTP/3 return `false`.
 
 ```js
-import http from "node:http";
-
-http.createServer({ rejectNonStandardBodyWrites: true }, (req, res) => {
-  if (req.method === "HEAD") res.write("body"); // throws
-});
-```
-
-## Node HTTP client and server parity
-
-*Batch: `1.4-3`.*
-
-`node:http` clients now use `net`/`tls` sockets, Node's HTTP parser, and an `Agent` pool instead of a `fetch()`-based shim, enabling Node-compatible keep-alive reuse, `Upgrade`/`CONNECT`, informational responses, and custom connections. Servers honor Node's timeout sweep, HTTP/1.1 pipelining through `maxRequestsPerSocket`, `insecureHTTPParser`, `maxHeaderSize`, and the normal `net.Socket` lifecycle.
-
-## Node HTTP keep-alive pooling
-
-*Batch: `1.3.4`.*
-
-`node:http` agents configured with `{ keepAlive: true }` now reuse pooled connections across requests. Bun also handles `Connection: keep-alive` headers case-insensitively, matching HTTP header semantics.
-
-## Node HTTP parser binding
-
-*Batch: `1.2.16`.*
-
-For packages that depend on Node's internal HTTP parser surface, Bun now exposes `process.binding("http_parser").HTTPParser` and also exports `HTTPParser` from `node:_http_common`.
-
-```js
-const { HTTPParser } = process.binding("http_parser");
-const parser = new HTTPParser();
-parser.initialize(HTTPParser.REQUEST, {});
-parser.execute(Buffer.from("GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"));
-```
-
-## Node network and callback semantics
-
-*Batch: `1.4-2`.*
-
-On Linux, `dns.lookup()`, its promise form, and `net.connect()` now use the system `getaddrinfo()` resolver, so `dns.setServers()` affects only `resolve*()` calls while `Bun.dns.lookup(host, { backend: "c-ares" })` remains available. Accepted `net.Server` and `tls.Server` sockets start paused and buffer early bytes, while exceptions thrown from `node:fs`, `node:dns`, or `crypto.pbkdf2()` callbacks reach `uncaughtException` rather than `unhandledRejection`.
-
-## Node-compatible socket addresses
-
-*Batch: `1.2.4`.*
-
-`node:net` now exports `SocketAddress`; `SocketAddress.parse()` parses an IP endpoint and exposes its `family`, `address`, and `port`.
-
-```ts
-import { SocketAddress } from "node:net";
-
-const address = SocketAddress.parse("[::1]:1234");
-console.log(address.family, address.address, address.port);
-```
-
-## Node-compatible socket descriptors
-
-*Batch: `1.3.3`.*
-
-Sockets from `node:net` and `node:tls` now expose their file descriptor as `_handle.fd`, enabling packages that depend on this Node.js compatibility surface.
-
-## Node-compatible Unix socket lifecycle
-
-*Batch: `1.3.12`.*
-
-`Bun.listen()`, `Bun.serve()`, and `net.Server` now throw `EADDRINUSE` instead of unlinking an existing Unix socket, and remove their own socket file when closed. Unix socket paths beyond macOS's normal 104-byte limit are also supported.
-
-## Operating-system CA roots
-
-*Batch: `1.2.23`.*
-
-`--use-system-ca` or `NODE_USE_SYSTEM_CA=1` adds the operating system's trusted roots to Bun's built-in Mozilla CA store, allowing TLS connections to corporate or locally installed authorities.
-
-```sh
-bun run --use-system-ca index.js
-```
-
-## Outbound HTTP header casing
-
-*Batch: `1.3.7`.*
-
-`fetch()` and `node:https` now preserve the spelling of request header names instead of lowercasing them, matching Node.js and supporting services that incorrectly require exact casing.
-
-## Runtime CA certificate bundles
-
-*Batch: `1.2.3`.*
-
-Bun now loads complete CA bundles from `NODE_EXTRA_CA_CERTS=/path/to/full/bundle.crt` for TLS connections, matching Node.js rather than requiring certificate-by-certificate configuration.
-
-## Runtime proxy environment changes
-
-*Batch: `1.3.12`.*
-
-Changes to `process.env.HTTP_PROXY`, `HTTPS_PROXY`, or `NO_PROXY`, including their lowercase forms, now affect the next `fetch()` instead of proxy configuration being fixed at process startup.
-
-## Runtime-wide fetch user agent
-
-*Batch: `1.2.21`.*
-
-The `--user-agent` runtime flag overrides the `User-Agent` header for every `fetch()` request made by the application.
-
-```sh
-bun --user-agent "MyApp/1.0" app.js
-```
-
-## Session-bound CSRF tokens
-
-*Batch: `1.4-2`.*
-
-`Bun.CSRF.generate()` and `verify()` accept `sessionId`, binding a token to a principal through HMAC associated data. Verification fails for another session or when only one side supplies `sessionId`, while tokens made without it retain their old behavior.
-
-## Socket error objects
-
-*Batch: `1.2.4`.*
-
-`node:net` socket `"error"` handlers now always receive JavaScript `Error` instances rather than leaked engine-internal exception objects, so `error instanceof Error` is reliable.
-
-## Static server routes
-
-*Batch: `1.2-guide`.*
-
-`Bun.serve({ static })` maps paths directly to cached `Response` objects before the dynamic `fetch` handler. `server.reload({ static: ... })` replaces the route table when generated responses need refreshing.
-
-```ts
-const server = Bun.serve({
-  static: { "/health": new Response("ok") },
-  fetch: () => new Response("dynamic"),
-});
-```
-
-## String ports in `net.Server.listen()`
-
-*Batch: `1.2.13`.*
-
-Node-compatible networking now coerces a numeric string passed as the port to a number, so `server.listen("3000")` listens on TCP port 3000.
-
-## System CA inspection and Windows trust stores
-
-*Batch: `1.3.14`.*
-
-`tls.getCACertificates("system")` now returns operating-system certificates without requiring `--use-system-ca`; that flag still controls whether system roots join the default trust set. On Windows, opting into system CAs now reads `ROOT`, `CA`, and `TrustedPeople` stores across user, machine, Group Policy, and enterprise locations, allowing locally cached intermediates to complete certificate chains.
-
-```ts
-import tls from "node:tls";
-const systemCertificates = tls.getCACertificates("system");
-```
-
-## TLS validation and identity defaults
-
-*Batch: `1.4-2`.*
-
-`fetch()` now runs `tls.checkServerIdentity` after the handshake but before sending any request bytes, and repeats it for every redirect hop. `tls.connect({ host })` uses `host` as the default SNI and certificate name, while `Bun.connect()`, `socket.upgradeTLS()`, `RedisClient`, and listener APIs with `requestCert: true` now enforce verification by default; pass the correct `ca`/`servername`, or a literal `rejectUnauthorized: false` only when verification is intentionally disabled.
-
-## UDP errors and truncation metadata
-
-*Batch: `1.3.12`.*
-
-On Linux, ICMP failures from `Bun.udpSocket()` now reach the socket's `error` handler without closing the socket. A fifth `flags` argument to `data` reports `flags.truncated` when a datagram exceeded the receive buffer.
-
-```ts
-const socket = await Bun.udpSocket({
-  socket: {
-    error(error) {
-      console.error(error.code);
-    },
-    data(_socket, data, _port, _address, flags) {
-      if (flags.truncated) discard(data);
-    },
-  },
-});
-```
-
-## UDP socket compatibility changes
-
-*Batch: `1.3.11`.*
-
-`node:dgram` now supports `reusePort: true` on macOS and implicitly binds an unbound UDP socket when `send()` is first called there. UDP sockets also no longer enable `SO_REUSEADDR` by default, so pass `reuseAddr: true` explicitly when port reuse is intended.
-
-## URL objects as fetch proxies
-
-*Batch: `1.3.5`.*
-
-The `fetch()` `proxy` option accepts a `URL` instance directly instead of mistaking it for the `{ url, headers }` object form.
-
-```ts
-await fetch("https://example.com/data", {
-  proxy: new URL("http://proxy.example.com:8080"),
-});
-```
-
-## WebSocket classes from `node:http`
-
-*Batch: `1.2.2`.*
-
-`node:http` now re-exports the global `WebSocket`, `CloseEvent`, and `MessageEvent` classes.
-
-```js
-const { WebSocket, CloseEvent, MessageEvent } = require("node:http");
-```
-
-## WebSocket connections through proxies
-
-*Batch: `1.3.6`.*
-
-The native `WebSocket` constructor accepts `proxy` as an HTTP/HTTPS URL or as `{ url, headers }`, including URL credentials and custom proxy authorization. Every `ws://`/`wss://` and HTTP/HTTPS proxy combination is supported, and `tls` accepts the same CA, certificate, key, and passphrase controls as `fetch()`.
-
-```ts
-const socket = new WebSocket("wss://example.com", {
-  proxy: {
-    url: "https://proxy.example:8443",
-    headers: { "Proxy-Authorization": "Bearer token" },
-  },
-  tls: { rejectUnauthorized: true },
-});
-```
-
-## WebSocket delivery results
-
-*Batch: `1.4-2`.*
-
-`server.publish()` and WebSocket publish variants return `0` when a message is dropped or has no subscribers, `-1` when any subscriber has backpressure, and otherwise the byte count. Sending an in-memory `Blob` now produces a binary frame, while a file-backed blob must be read first.
-
-## WebSocket handshake header overrides
-
-*Batch: `1.2.22`.*
-
-The client-side `WebSocket` constructor accepts a `headers` option that can override normally managed handshake headers such as `Host`, `Sec-WebSocket-Key`, and `Sec-WebSocket-Protocol`. Required headers are still generated when they are not supplied.
-
-```ts
-const ws = new WebSocket("ws://localhost:8080", {
-  headers: {
-    Host: "custom-host.example.com",
-    "Sec-WebSocket-Protocol": "chat, superchat",
-  },
-});
-```
-
-## WebSocket subprotocol negotiation
-
-*Batch: `1.2.22`.*
-
-The WebSocket client sends requested subprotocols, exposes the server's valid selection through `protocol`, and rejects invalid negotiation responses or a missing selection when one is required.
-
-```ts
-const ws = new WebSocket("ws://localhost:3000", ["chat", "superchat"]);
-ws.addEventListener("open", () => console.log(ws.protocol));
-```
-
-## WebSocket subscription inspection
-
-*Batch: `1.3.2`.*
-
-`ServerWebSocket.subscriptions` returns a de-duplicated array of the connection's current pub/sub topics. It reflects `subscribe()` and `unsubscribe()` calls and becomes an empty array after the socket closes.
-
-```ts
-ws.subscribe("chat");
-console.log(ws.subscriptions); // ["chat"]
-```
-
-## WebSocket upgrades in explicit routes
-
-*Batch: `1.2.5`.*
-
-Specific `Bun.serve()` route handlers can now upgrade WebSocket connections; upgrades are no longer restricted to the catch-all route.
-
-```ts
 Bun.serve({
-  routes: {
-    "/chat": (req, server) =>
-      server.upgrade(req)
-        ? undefined
-        : new Response("WebSocket required", { status: 400 }),
-  },
-  websocket: { message: (ws, message) => ws.send(message) },
+  port: 8443,
+  tls: { cert: Bun.file("cert.pem"), key: Bun.file("key.pem") },
+  http3: true,
+  fetch: () => new Response("OK"),
 });
 ```
 
-## WebSockets over Unix domain sockets
+### HTTP/3 in fetch (1.3.14)
 
-*Batch: `1.3.13`.*
+Pass `{ protocol: "http3" }` (or `"h3"`) as the second argument to `fetch()` to select experimental HTTP/3 directly. For automatic upgrades, enable `bun --experimental-http3-fetch app.ts` or set `BUN_FEATURE_FLAG_EXPERIMENTAL_HTTP3_CLIENT=1`. An HTTPS response advertising HTTP/3 via `Alt-Svc` can upgrade later requests to the same origin. Proxy, Unix socket, sendfile, and protocol-pinned requests are ineligible for automatic upgrades.
 
-The `WebSocket` client accepts `ws+unix://` and TLS-enabled `wss+unix://` URLs; append `:<request-path>` after the socket path when the handshake needs a non-root path. Unix-socket connections default `Host` to `localhost`, bypass configured proxies, and can perform a full TLS handshake.
+### Promisified HTTP/2 connections (1.3-guide)
 
-```ts
+Bun supports `util.promisify(http2.connect)` for awaiting a client connection from `node:http2`.
+
+### QUIC sessions and TLS configuration (1.4-3)
+
+`node:quic` supports raw QUIC and HTTP/3 applications, bidirectional and unidirectional streams, datagrams, 0-RTT resumption, and path migration. Pass `{ sni: { "*": { keys: [key], certs: [cert] } } }` as the second argument to `listen(onSession, options)` for a default certificate, or key the map by server name.
+
+### Secure HTTP/2 server shutdown and session access (2026-09-bun-release-notes)
+
+Bun 1.4.1 exposes `closeIdleConnections()` on `node:http2` secure servers, which Fastify uses for `forceCloseConnections: "idle"`. Server-side sessions expose their server through `session.server`.
+
+## WebSocket clients
+
+### `ws` event and server defaults (2026-10-bun-release-notes-2)
+
+Add an `'error'` listener to clients and accepted sockets because an unhandled error is now an uncaught exception. The default `maxPayload` is 100 MiB on clients and servers, and servers no longer inherit `Bun.serve()`'s idle timeout, automatic pings, or backpressure limit.
+
+### `ws` streams and transport options (2026-10-bun-release-notes-2)
+
+Bun's built-in `ws` now implements `createWebSocketStream()` with backpressure, honors `createConnection` and `lookup`, and supports `handshakeTimeout`, `closeTimeout`, `followRedirects`, `maxRedirects`, `origin`, `auth`, `protocolVersion`, `autoPong`, and `skipUTF8Validation`. Its `WebSocketServer` negotiates `perMessageDeflate` and can upgrade a `Duplex`, including sockets from secure HTTP/2 servers with `allowHTTP1: true`.
+
+### WebSocket client backpressure (1.4.1)
+
+On Bun's `WebSocket` client, `socket.pause()` and `socket.resume()` return booleans and stop or resume TCP reads. Check `socket.isPaused` for the current state and `socket.bufferedAmount` for queued outgoing bytes, and allow for already-decoded messages to arrive after pausing.
+
+### WebSocket client compression
+
+**1.3.14 — Disable WebSocket client compression.**
+
+Passing `{ perMessageDeflate: false }` to the built-in `WebSocket` or `ws` client omits the extension offer. Bun rejects a handshake if the server responds with extensions when the client offered none.
+
+**1.3.6 — WebSocket decompression limit.**
+
+The WebSocket client rejects compressed messages that exceed 128 MB after decompression.
+
+**1.2.18 — WebSocket client compression.**
+
+The built-in `WebSocket` client negotiates `permessage-deflate` by default with servers that support it. Read `socket.extensions` after the `open` event to see which extensions the connection negotiated.
+
+### WebSocket client errors and closure
+
+**2026-10-bun-release-notes-2 — Native WebSocket failure events.**
+
+Handshake, TLS, proxy, and protocol failures emit an `error` followed by a `close` with code 1006. Read `event.message` and `event.error.code` from the error event, while a TCP connection lost after `open` emits only the `close`.
+
+**2026-10-bun-release-notes-2 — Native WebSocket closing handshake.**
+
+The native client's `close` event waits for the closing handshake and reports 1006 on timeout, with a 30-second default configurable through `BUN_CONFIG_WS_CLOSE_TIMEOUT`. Calling `close()` without a code sends an empty Close frame and reports 1005 on both ends, while `terminate()` closes immediately.
+
+**1.4-2 — WebSocket control-frame limits.**
+
+`WebSocket#close()` accepts codes `1000`–`1003`, `1007`–`1014`, and `3000`–`4999`. Invalid codes throw `InvalidAccessError`, and reasons longer than 123 UTF-8 bytes throw `SyntaxError`. Client and server `ping()` and `pong()` throw `RangeError` for payloads longer than 125 bytes.
+
+**1.2.19 — WebSocket error objects.**
+
+The built-in WebSocket client's `error` event now carries an `Error` object.
+
+### WebSocket client handshake authentication and headers
+
+**1.4 — WebSocket handshake events.**
+
+The `ws` client emits `upgrade` and `unexpected-response`, allowing callers to handle the HTTP response during the handshake.
+
+**1.3.7 — WebSocket handshake credentials.**
+
+`new WebSocket("ws://user:pass@example.com/socket")` sends URL credentials as Basic authentication during the upgrade handshake. An explicit `Authorization` header in `options.headers` takes precedence.
+
+**1.2.22 — WebSocket handshake header overrides.**
+
+The client constructor's `headers` option can override `Host`, `Sec-WebSocket-Protocol`, and `Sec-WebSocket-Key`. Supply a Base64-encoded 16-byte value when overriding `Sec-WebSocket-Key`.
+
+```js
+const ws = new WebSocket("ws://localhost:8080", {
+  headers: { Host: "chat.example.com" },
+});
+```
+
+**1.2.22 — WebSocket client subprotocol negotiation.**
+
+Pass the offered protocols as the second argument, as in `new WebSocket(url, ["chat", "superchat"])`, and read the selected protocol from `ws.protocol`. The client rejects an invalid or missing required selection and emits `error` before `close` on handshake failure.
+
+### WebSocket clients over Unix domain sockets (1.3.13)
+
+Use `ws+unix://` or `wss+unix://` with `WebSocket`. Append `:` after the socket path to supply a request path and query. The client defaults the `Host` header to `localhost`, bypasses proxies, and negotiates TLS over the socket with `wss+unix://`.
+
+```js
 const ws = new WebSocket("ws+unix:///tmp/app.sock:/api/stream?x=1");
 ```
+
+### WebSocket constructors in `node:http` (1.2.2)
+
+`node:http` re-exports the global `WebSocket`, `CloseEvent`, and `MessageEvent` constructors.
+
+### WebSocket proxies and client agents
+
+**1.4-2 — WebSocket client agents and close events.**
+
+Use `import WebSocket from "ws"` if the client requires an `agent` option. With Bun's client, `close()` and `terminate()` queue the `close` event. Wait for that event before assuming `readyState` is `CLOSED`.
+
+**1.3.6 — Proxy agents in `ws`.**
+
+The `ws` module now honors its `agent` option for proxy connections.
+
+**1.3.6 — WebSocket client proxies.**
+
+The `WebSocket` client accepts a `proxy` URL with optional Basic credentials or an object with `url` and `headers`. Both `ws://` and `wss://` work through HTTP and HTTPS proxies, and `tls` accepts the same TLS options as `fetch()`.
+
+```ts
+new WebSocket("wss://example.com", {
+  proxy: { url: "http://proxy.example.com:8080", headers: { "Proxy-Authorization": "Bearer token" } },
+});
+```
+
+## WebSocket servers
+
+### Server WebSocket backpressure (2026-10-bun-release-notes-2)
+
+In `Bun.serve()`, call `ws.pause()` to stop reading from the socket and apply TCP backpressure to the sender. Call `ws.resume()` to resume reads.
+
+### Server WebSocket subscriptions and publishing
+
+**2026-10-bun-release-notes-2 — Server WebSocket error callback.**
+
+`Bun.serve()` passes the originating socket as the second argument to `websocket.error(error, ws)` when a WebSocket handler throws.
+
+**1.4-4 — Corked WebSocket callbacks.**
+
+`ServerWebSocket.cork()` passes the socket to its callback, so `ws.cork(socket => socket.send("ready"))` can use the callback argument directly.
+
+**1.4-2 — Server WebSocket publish results.**
+
+`server.publish()` and `ws.publish()` return `0` if there are no subscribers or any subscriber drops the message, `-1` if any subscriber is backpressured, and the byte count otherwise. The same applies to `ws.publishText()` and `ws.publishBinary()`.
+
+**1.3.2 — WebSocket subscription state.**
+
+`ServerWebSocket.subscriptions` returns a de-duplicated array of the socket's current pub/sub topics. It returns `[]` in the `close` handler.
+
+### Server WebSocket types (1.3-guide)
+
+`Bun.Server<Data>` takes the type of the WebSocket's `.data` as its type parameter. Use `Bun.Server<undefined>` for a server without WebSockets and migrate annotations from `Bun.ServeOptions` to `Bun.Serve.Options`.
+
+### WebSocket server binary messages
+
+**1.4.1 — Binary receive types on server WebSockets.**
+
+Set `ws.binaryType = "blob"` on a `ServerWebSocket` or built-in `ws` server socket to receive binary frames as `Blob` objects. For the built-in `ws` server, `"arraybuffer"` mode now delivers an `ArrayBuffer`.
+
+**1.4-update-2 — WebSocket Blob messages.**
+
+`ServerWebSocket.send()` and `publish()` transmit in-memory `Blob` values as binary frames. Read file-backed blobs first, for example with `ws.send(await Bun.file("payload.bin").arrayBuffer())`.
+
+### WebSocket upgrades in routes
+
+**1.4-2 — WebSocket upgrade validation.**
+
+`server.upgrade()` requires `Upgrade: websocket` and a well-formed `Sec-WebSocket-Key` to succeed. Unsupported `Sec-WebSocket-Version` values get `426`. Check the return value before treating the connection as upgraded.
+
+**1.2.5 — WebSocket upgrades in named routes.**
+
+A path-specific `Bun.serve()` handler receives the server as its second argument. Return `undefined` when `server.upgrade(req)` succeeds.
+
+```js
+Bun.serve({
+  routes: {
+    "/chat": (req, server) => {
+      if (server.upgrade(req)) return;
+      return new Response("WebSocket upgrade required", { status: 400 });
+    },
+  },
+  websocket: {
+    message(ws, message) {
+      ws.send(message);
+    },
+  },
+});
+```
+
+## Cookies and CSRF
+
+### Cookie serialization and initialization
+
+**1.2.15 — Initializing a cookie map from an object.**
+
+`new Bun.CookieMap({ theme: "dark" })` accepts a plain object of cookie names and values without applying HTTP header validation to the object.
+
+**1.2.7 — Standalone cookie serialization.**
+
+Outside `Bun.serve()`, use `Bun.Cookie.serialize()` for a single cookie and `Bun.CookieMap.toSetCookieHeaders()` for an array of header values. Both default to `Path=/` and `SameSite=Lax`.
+
+```js
+const cookie = new Bun.Cookie("theme", "dark");
+console.log(cookie.serialize()); // "theme=dark; Path=/; SameSite=lax"
+
+const cookies = new Bun.CookieMap();
+cookies.set("theme", "dark");
+console.log(cookies.toSetCookieHeaders()); // ["theme=dark; Path=/; SameSite=Lax"]
+```
+
+### Cookies on requests, clones, and upgrades
+
+**1.3.1 — Cookies on WebSocket upgrades.**
+
+Cookies set through `req.cookies.set()` before `server.upgrade(req)` appear as `Set-Cookie` headers on the HTTP 101 response, including when the upgrade specifies custom headers.
+
+**1.2.15 — Cookies and route parameters on request clones.**
+
+`BunRequest.clone()` now preserves the request's `cookies` and `params`.
+
+**1.2.7 — Cookies in `Bun.serve()`.**
+
+`request.cookies` is a `Bun.CookieMap` that parses the incoming `Cookie` header on first access. Bun adds `Set-Cookie` headers to the returned response when you mutate the map, including an expired cookie with an empty value when you call `request.cookies.delete("theme")`.
+
+```js
+Bun.serve({
+  routes: {
+    "/theme": {
+      POST: (request) => {
+        request.cookies.set("theme", "dark", { sameSite: "strict" });
+        return new Response("Theme saved");
+      },
+    },
+  },
+});
+```
+
+### CSRF token generation and session binding
+
+**1.4-2 — Session-bound CSRF tokens.**
+
+Pass the same `sessionId` to `Bun.CSRF.generate()` and `Bun.CSRF.verify()`. Verification fails if the value differs or only one call supplies it.
+
+```js
+const sessionId = "session-123";
+const token = Bun.CSRF.generate({ sessionId });
+Bun.CSRF.verify(token, { sessionId });
+```
+
+**1.2.5 — CSRF tokens.**
+
+Use `Bun.CSRF.generate` to issue CSRF tokens and `Bun.CSRF.verify` to validate submitted tokens before handling state-changing requests.
+
+### Multiple `Set-Cookie` headers in `node:http` (1.2.7)
+
+Pass separate `set-cookie` pairs in the header array accepted by `response.writeHead()` to send multiple cookies.
+
+```js
+import { createServer } from "node:http";
+
+createServer((_request, response) => {
+  response.writeHead(200, [
+    ["set-cookie", "theme=dark"],
+    ["set-cookie", "layout=compact"],
+  ]);
+  response.end("OK");
+}).listen(3000);
+```
+
+## TLS certificates and verification
+
+### Accepted sockets and TLS server options (1.4-2)
+
+`net.Server` and `tls.Server` buffer incoming data until the accepted socket is resumed or a `'data'` listener is attached. For `node:tls`, only literal `requestCert: true` requests client certificates and only literal `rejectUnauthorized: false` opts out of verification. By default an unverified client certificate triggers `'tlsClientError'` and closes the connection, regardless of `NODE_TLS_REJECT_UNAUTHORIZED`. A handshake timeout emits `'tlsClientError'` followed by the socket's `'timeout'` event and leaves that socket open.
+
+### Bundled TLS trust roots
+
+**2026-10-bun-release-notes-1 — Bundled TLS root certificates.**
+
+The bundled NSS 3.128 trust store adds SECOM and Telia roots and removes Entrust Root Certification Authority, ePKI, Atos TrustedRoot 2011, and SecureSign Root CA12.
+
+**1.3.10 — Bundled TLS trust roots.**
+
+The bundled root store moves to NSS 3.119 and removes CommScope Public Trust ECC Root-01, ECC Root-02, RSA Root-01, and RSA Root-02.
+
+### Certificate verification in Bun's TCP APIs (1.4-2)
+
+`Bun.connect({ tls })`, `socket.upgradeTLS()`, and `Bun.listen()` with `requestCert: true` default to `rejectUnauthorized: true`. On verification failure, the handshake handler sees `socket.authorized === false`, writes return `-1`, and the connection closes. Supply the trusted private CA in `tls.ca` when connecting to an internal server.
+
+### Default server name in `tls.connect()` (1.4-2)
+
+Omitting `servername` now uses `host` for SNI and certificate identity checks. If you connect by IP or through a local port forward, pass the certificate's hostname explicitly, as in `tls.connect({ host: "127.0.0.1", port: 5432, servername: "db.example.com", ca })`.
+
+### Fetch TLS identity checks
+
+**2026-10-bun-release-notes-1 — TLS verification during the handshake.**
+
+`fetch()`, `WebSocket`, `Bun.connect()`, `Bun.RedisClient`, and `Bun.SQL` now verify servers during the TLS handshake. In `fetch()`, supply a function for `tls.checkServerIdentity` and return a falsy value to accept the certificate. A truthy return value rejects the request.
+
+**1.4.1 — TLS server name in `fetch()`.**
+
+By default, `fetch()` uses the URL hostname for SNI and certificate verification. A custom `Host` header still goes to the HTTP server, and an explicit `tls.servername` overrides the TLS name when connecting by IP.
+
+```js
+await fetch("https://192.0.2.1/", { tls: { servername: "internal.example" } });
+```
+
+**1.4-2 — TLS identity checks in `fetch()`.**
+
+`tls.checkServerIdentity(hostname, cert)` runs after the handshake and before request bytes are sent, including on each redirect hop. Returning an `Error` rejects the fetch with that error. When pinning a specific host's certificate, use `redirect: "manual"` if redirects need separate validation.
+
+### Half-open TLS sockets (1.2.11)
+
+`new TLSSocket(socket, { allowHalfOpen: true })` from `node:tls` sets `allowHalfOpen` to `false` when `socket` is a `net.Socket`, a `stream.Duplex`, or `undefined`.
+
+### HSTS behind TLS-terminating proxies (1.2.5)
+
+Both `Bun.serve()` and `node:http` now preserve `Strict-Transport-Security` on plain HTTP responses, so the application can supply the header when a reverse proxy terminates TLS.
+
+### HTTPS certificate verification (1.3.14)
+
+`https.request()` honors a custom `checkServerIdentity` callback, and default TLS identity verification falls back to the subject Common Name when the certificate has no SAN entries. Set `requestCert: true` in `https.createServer()` to request client certificates even when you supply `ca`.
+
+### Keep-alive with custom TLS settings (1.3.10)
+
+`fetch()` and `bun install` automatically reuse HTTP connections with matching custom TLS settings, including client certificates and custom CA certificates.
+
+### Per-host client certificates in `Bun.serve()` (1.4-2)
+
+With a `tls` array, Bun enforces each `serverName` entry's `requestCert` and `rejectUnauthorized` settings for that host, including over QUIC with `http3: true`.
+
+### Server-side STARTTLS (1.4)
+
+Set `isServer: true` in `socket.upgradeTLS()` to switch an existing TCP socket to TLS in server mode.
+
+### Single-entry TLS arrays (1.2.21)
+
+`Bun.serve()` accepts a `tls` array with one configuration object, such as `tls: [{ cert, key }]`.
+
+### System and bundled CA inspection
+
+**1.3.14 — Windows system CA stores.**
+
+On Windows, system CA loading includes server-auth-eligible certificates from `ROOT`, `CA`, and `TrustedPeople`, including Group Policy and enterprise stores. This allows TLS clients using system trust to build chains with intermediates installed in Windows.
+
+**1.3.14 — Inspect system CA certificates.**
+
+`tls.getCACertificates("system")` loads the OS trust store on demand regardless of the default trust configuration.
+
+**1.3.2 — System CA paths for TLS.**
+
+TLS verification again loads the operating system's default CA paths, fixing a 1.3.0 regression that could cause `UNABLE_TO_GET_ISSUER_CERT_LOCALLY` for certificates trusted by the OS.
+
+**1.2.23 — Use the system TLS trust store.**
+
+Run `bun run --use-system-ca index.js` or set `NODE_USE_SYSTEM_CA=1` to use the operating system's trusted root certificates in addition to the bundled roots.
+
+**1.2.17 — Inspecting bundled TLS root certificates.**
+
+Call `getCACertificates()` from `node:tls` to retrieve Bun's bundled root CA certificates as an array of PEM strings.
+
+**1.2.3 — Runtime CA certificate bundles.**
+
+Set `NODE_EXTRA_CA_CERTS=/path/to/bundle.pem` to trust all CA certificates in a PEM bundle for runtime TLS connections.
+
+### TLS callbacks, events, and CA configuration (1.4-3)
+
+`node:tls` supports PFX credentials, `SNICallback`, `ALPNCallback`, and the socket events `'session'` and `'keylog'`. Call `tls.setDefaultCACertificates(certs)` to set process-wide defaults or `secureContext.addCACert(cert)` to add a CA to one context.
+
+### TLS certificate and protocol compatibility (1.2.6)
+
+Bun exposes `translatePeerCertificate()` from `_tls_common` for converting peer certificate data. TLS version validation reports `ERR_TLS_INVALID_PROTOCOL_VERSION` for invalid versions and `ERR_TLS_PROTOCOL_VERSION_CONFLICT` for conflicting settings.
+
+### TLS certificate verification errors and root validation
+
+**2026-11-bun-release-notes — Custom TLS root validation.**
+
+Bun validates custom TLS root certificates more strictly and may reject legacy roots that previously passed verification.
+
+**2026-11-bun-release-notes — TLS partial trust chains with revocation lists.**
+
+When `allowPartialTrustChain` is enabled and `crl` is supplied, the certificate chain must end at a self-issued certificate.
+
+**2026-11-bun-release-notes — TLS certificate expiration errors.**
+
+When a certificate is both expired and from an unknown issuer, TLS verification now reports `CERT_HAS_EXPIRED`.
+
+**1.3.6 — TLS certificate wildcards.**
+
+TLS hostname verification applies stricter wildcard matching under RFC 6125 §6.4.3.
+
+**1.2.9 — Certificate verification error code.**
+
+Update error-code checks from `UNKKNOW_CERTIFICATE_VERIFICATION_ERROR` to `UNKNOWN_CERTIFICATE_VERIFICATION_ERROR`.
+
+### TLS client certificate requests (2026-10-bun-release-notes-2)
+
+For mTLS with `Bun.serve()` or `Bun.listen()`, set `requestCert: true` alongside `ca`. Setting `ca` alone no longer triggers a certificate request.
+
+### TLS settings for HTTPS proxies (2026-10-bun-release-notes-2)
+
+With an HTTPS proxy, top-level `tls` settings apply to both connections by default. Set `proxy.tls` to give the proxy its own TLS configuration and reserve top-level `tls` for the origin.
+
+## TCP, UDP, and DNS
+
+### `net.SocketAddress` (1.2.4)
+
+Bun now implements `SocketAddress` from `node:net`. Use `SocketAddress.parse()` to read the address family, IP address, and port from a socket address string.
+
+```js
+import { SocketAddress } from "node:net";
+
+const addr = SocketAddress.parse("[0::1]:1234");
+console.log(addr.family, addr.address, addr.port); // ipv6 ::1 1234
+```
+
+### Aborting a TCP listener (1.2.5)
+
+Pass `server.listen({ port: 0, signal: controller.signal })` on a `node:net` server to close the listener when `controller.abort()` is called. A signal that is already aborted closes it immediately.
+
+### Bun UDP callbacks and addresses
+
+**1.3.12 — UDP errors and truncated datagrams.**
+
+On Linux, `Bun.udpSocket()` reports ICMP errors to the `socket.error` handler and keeps the socket open. The fifth argument to `socket.data` exposes the `truncated` flag.
+
+```js
+const socket = await Bun.udpSocket({
+  socket: {
+    data(_socket, payload, _port, _address, flags) {
+      if (!flags.truncated) console.log(payload.toString());
+    },
+  },
+});
+```
+
+**1.2.6 — UDP local address after connecting.**
+
+`Bun.udpSocket` and `node:dgram` now refresh their local address after connecting. For example, a wildcard-bound `node:dgram` socket connected to `127.0.0.1` reports `127.0.0.1` from `socket.address().address`.
+
+**1.2-guide — Native UDP sockets.**
+
+Create a socket with `await Bun.udpSocket({ port: 0, socket: { data(socket, data, port, address) {} } })`. Send a batch with `socket.sendMany([["hello", 12345, "127.0.0.1"]])` and set `socket: { drain(socket) { /* resume sending */ } }` in the options to resume sending after backpressure.
+
+### DNS promise exports (1.3.12)
+
+`node:dns/promises` exports `getDefaultResultOrder()` and `getServers()`. The `node:dns` version of `getDefaultResultOrder()` now returns `"ipv4first"`, `"ipv6first"`, or `"verbatim"`.
+
+### DNS resolution results (1.2.23)
+
+The `dns.resolve()` callback receives `(err, records)`. For A and AAAA lookups, `dns.promises.resolve()` returns an array of address strings.
+
+### Invalid custom DNS lookup results (1.2.18)
+
+When `net.connect()` expects a single address from a custom `lookup` callback, a non-string address emits a socket `error` with code `ERR_INVALID_IP_ADDRESS`.
+
+### Linux hostname resolution (1.4-2)
+
+`dns.lookup()` and `net.connect()` now use the system resolver on Linux, supporting system and VPN DNS configuration. Use `dns.resolve*()` or `Bun.dns.lookup(hostname, { backend: "c-ares" })` for lookups through c-ares. `dns.setServers()` controls c-ares resolution through `node:dns`.
+
+### Loopback resolution for `.localhost` names (1.4.1)
+
+`fetch()`, `WebSocket`, `Bun.connect()`, and `bun install` resolve `localhost` and `*.localhost` directly to loopback addresses on macOS, Windows, and Linux. This bypasses the system resolver for those APIs.
+
+### Outbound TCP binding and half-closes (1.4-3)
+
+Pass `localAddress` and `localPort` to `net.Socket#connect()` or `Bun.connect()` to bind the outbound socket locally. In `node:net` and `node:tls`, `socket.end()` now closes the write side while allowing reads from the peer.
+
+### Rejected TCP connection listeners (1.2.18)
+
+With `events.captureRejections = true`, a rejected promise from a `net.Server` connection listener destroys the incoming socket and emits `error` on that socket.
+
+### Socket file descriptors (1.3.3)
+
+`node:net` and `node:tls` sockets expose their file descriptor through `socket._handle.fd`.
+
+### Socket inactivity timeouts (1.3.13)
+
+`node:net` resets the inactivity timer from `socket.setTimeout()` when it receives data as well as when it sends data.
+
+### Socket reload options type (1.3.9)
+
+Call `socket.reload({ socket: handler })` to replace a Bun socket's callbacks. The TypeScript signature now requires the same `socket` property as the runtime.
+
+### String ports in `node:net` (1.2.13)
+
+`Server.listen()` accepts a numeric string as its positional port argument and converts it to a number. For example, `createServer().listen("3000")` opens TCP port 3000.
+
+### TCP and IPC connection option validation (1.2.18)
+
+`net.connect()` and `net.createConnection()` throw a `TypeError` with code `ERR_INVALID_ARG_TYPE` for a non-string `host` or IPC `path`. Connecting to a missing Unix socket path emits an `error` event with code `ENOENT`.
+
+### TCP keepalive delay (1.4-2)
+
+`Bun.Socket#setKeepAlive(true, delay)` takes milliseconds. For a 60-second delay, pass `60_000`. Values below `1000` leave the kernel's idle delay unchanged.
+
+### TCP server limits and address rules
+
+**1.2.16 — TCP connection limits and block lists.**
+
+`node:net` servers now honor `server.maxConnections`. Pass a `net.BlockList` as the `blockList` option to filter incoming connections on a server or outgoing connections from a socket.
+
+**1.2.12 — IP address rules with `node:net` `BlockList`.**
+
+Use `BlockList` to check whether an address matches rules added with `addAddress()`, `addRange()`, or `addSubnet()`.
+
+```js
+import { BlockList } from "node:net";
+
+const blocked = new BlockList();
+blocked.addSubnet("192.0.2.0", 24);
+console.log(blocked.check("192.0.2.10")); // true
+```
+
+### TCP servers listening on invalid descriptors (1.2.18)
+
+`net.Server.listen({ fd })` emits an `error` event if the supplied file descriptor is invalid.
+
+### TCP socket address fields (1.2.9)
+
+Sockets from `Bun.connect()` expose `localAddress`, `localFamily`, `remoteFamily`, and `remotePort` with the same meanings as on `node:net.Socket`.
+
+### TCP socket reset (1.3-guide)
+
+Call `socket.resetAndDestroy()` on a `node:net` TCP socket to close it with a TCP reset.
+
+### UDP port reuse and binding
+
+**1.4-2 — UDP socket error handling.**
+
+A second `node:dgram` `bind()` throws `ERR_SOCKET_ALREADY_BOUND` synchronously. Catch it around the call. `bind()`, `send()`, `address()`, `remoteAddress()`, and `close()` on a closed socket throw `ERR_SOCKET_DGRAM_NOT_RUNNING`.
+
+**1.3.11 — UDP binding and port reuse.**
+
+`node:dgram` supports `reusePort: true` on macOS, where the first `send()` on an unbound IPv4 socket also binds it to `0.0.0.0` with an ephemeral port. `createSocket()` sets `SO_REUSEADDR` only if you pass `reuseAddr: true`, so a conflicting bind can now return `EADDRINUSE` with the default options.
+
+**1.2.1 — UDP address and port reuse.**
+
+On Linux, set `reusePort: true` on each `node:dgram` socket to load-balance datagrams across processes bound to the same port. Use `reuseAddr: true` for address reuse on other platforms.
+
+```ts
+import { createSocket } from "node:dgram";
+
+const socket = createSocket({ type: "udp4", reusePort: true });
+socket.bind(8000);
+```
+
+### Writes to a closed socket handle (1.2.18)
+
+`net.Socket.write()` throws `EBADF` if its underlying handle has already closed.

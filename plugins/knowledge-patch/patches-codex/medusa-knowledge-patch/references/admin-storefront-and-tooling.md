@@ -1,150 +1,237 @@
 # Admin, storefront, and tooling
 
-## Admin UI capabilities
+## Admin components, views, and routes
 
-### React 19 compatibility for UI packages (2.2.0)
+### DataTable component
 
-The Medusa UI and icons packages include React 19 and React 19 RC in their peer
-dependencies.
+*(2.4.0)*
 
-### Opinionated UI data tables (2.4.0)
+`@medusajs/ui` adds `DataTable` for tables with pagination, sorting, filtering, row selection, and commands.
 
-`@medusajs/ui` provides a `DataTable` built on `Table` and
-`@tanstack/react-table`. It supplies pagination, sorting, filtering, row
-selection, and commands without requiring every Admin customization to
-assemble them.
+### View configuration APIs
 
-### Additional Admin languages (2.4.0)
+*(2.10.0)*
 
-Medusa Admin includes Macedonian, Romanian, Chinese, Persian, Czech, Arabic,
-and Mongolian translations.
+View configuration is feature-flagged and adds a Settings Module, API routes for view configuration, and an API for column introspection. [Feature flag](https://github.com/medusajs/medusa/pull/13171) · [View configuration routes](https://github.com/medusajs/medusa/pull/13177) · [Column introspection](https://github.com/medusajs/medusa/pull/13183)
 
-### New Admin configuration and metadata controls (2.5.0)
+### Additional columns in entity views
 
-Admins can update the default Sales Channel and Stock Location. Product
-Collection and Order pages expose metadata forms, including Order metadata
-editing.
+*(2.11.0)*
 
-### Product Tag metadata (2.10.0)
+Admin entity views support configurable additional columns. [Entity view columns](https://github.com/medusajs/medusa/pull/13566)
 
-Product Tags have a metadata field. Admin can create and edit those metadata
-values.
+### Admin route extension subpaths
 
-### Admin user deletion (2.12.0)
+*(2.7.0)*
 
-Admin users can delete other users. This predates the planned permissions
-system, so integrations must not assume fine-grained deletion permissions in
-this release.
+Admin route extensions now accept an empty subpath. [Route extension change](https://github.com/medusajs/medusa/pull/12030)
 
-### Dashboard upload size limit (2.12.0)
+### Admin extension routes
 
-The Admin dashboard limits file uploads to 1 MB and reports clearer upload
-errors. Do not submit larger files through that UI flow.
+*(2.12.0)*
 
-### Feed-only Admin notifications (2.13.0)
+Custom Admin routes support React Router's splat and optional segments. Admin also supports custom route ranking. [Route segments](https://github.com/medusajs/medusa/pull/13547) · [Route ranking](https://github.com/medusajs/medusa/pull/13946)
 
-The Admin notification drawer fetches only notifications whose channel is
-`feed`. Custom notifications for the drawer must use that channel. Other
-channels are excluded because their content does not follow the drawer's
-required format.
+### Right-to-left Admin layouts
 
-### Lithuanian locale (2.13.0)
+*(2.11.0)*
 
-Lithuanian (`lt-LT`) is included in the default locale list.
+The Admin dashboard supports right-to-left layouts. [Dashboard layout](https://github.com/medusajs/medusa/pull/11252)
 
-### Stock-location metadata in Admin (2.14.0)
+## Admin editing and operations
 
-Admin provides a Stock Location metadata form for operators to view and edit
-custom metadata.
+### Admin metadata forms
 
-### Admin locale updates (2.14.0)
+*(2.5.0)*
 
-Admin adds Croatian, completes Turkish translations, and adds British English
-with European-style date and time formatting.
+Edit metadata from the Product Collection and Order pages in Admin.
 
-## Plugins and Admin extensions
+### Product tag metadata
 
-### Plugin development and Admin extensions (2.3.0)
+*(2.10.0)*
 
-Plugin modules are merged. The plugin toolchain adds scaffolding through
-`create-medusa-app` plus develop, build, publish, add, and database-generation
-flows. Admin extensions load from plugin packages or source and participate in
-the plugin build path.
+Add and edit metadata on product tags from Admin. [Product tag metadata](https://github.com/medusajs/medusa/pull/13272)
 
-### Packaged Admin extensions require an export (2.7.0)
+### Stock location metadata in Admin
 
-Plugin builds emit Admin extensions as
-`.medusa/server/src/admin/index.mjs` and `index.js`. Expose them through
-`./admin`; otherwise the dashboard does not recognize the package as an
-extension source:
+*(2.14.0)*
 
-```json
-{
-  "exports": {
-    "./admin": {
-      "import": "./.medusa/server/src/admin/index.mjs",
-      "require": "./.medusa/server/src/admin/index.js",
-      "default": "./.medusa/server/src/admin/index.js"
-    }
-  }
-}
-```
+Edit `metadata` from the stock-location form in Admin. [Stock location metadata](https://github.com/medusajs/medusa/pull/15025)
 
-### Environment variables in plugin Admin extensions (2.11.0)
+### Admin defaults for sales channels and stock locations
 
-The Admin bundler forwards environment variables to Admin extensions supplied
-by plugins, allowing them to consume configured build-time values.
+*(2.5.0)*
 
-### Admin extension routing and labels (2.12.0)
+Admins can change the default sales channel and the default stock location in the dashboard.
 
-Custom Admin routes support React Router splat and optional segments and use
-route ranking to resolve custom-route matches. Menu-item extensions support
-internationalized labels.
+### Customer addresses in Admin
 
-## Store API and product behavior
+*(2.7.0)*
 
-### Store product-type and product-tag endpoints (2.4.0)
+Manage customer addresses from Admin or use the JS SDK's customer-address operations. [Customer address support](https://github.com/medusajs/medusa/pull/11871)
 
-The Store API exposes product-type and product-tag endpoints, making both
-resources available to storefront clients.
+### Admin user deletion
 
-### Variant updates preserve prices (2.5.0)
+*(2.12.0)*
 
-Updating variants no longer unintentionally unsets their prices. Integrations
-do not need to restore prices after an update.
+Admin users can delete other users. [User deletion](https://github.com/medusajs/medusa/pull/13960)
 
-### Product-variant search by product fields (2.8.0)
+### Locations and Shipping pagination
 
-Product-variant searches can match properties of the variant's product rather
-than only fields on the variant itself.
+*(2.11.0)*
 
-### Published-only cart additions (2.11.0)
+The Locations and Shipping settings can now display more than 20 locations. [Location listing](https://github.com/medusajs/medusa/pull/13571)
 
-`addToCartWorkflow` permits only published products. Attempts to add unpublished
-products do not proceed through the core flow.
+### Admin upload size limit
 
-### Variant identifier filters (2.14.0)
+*(2.12.0)*
 
-Store and Admin APIs support variant filtering by `sku`, `barcode`, `ean`, and
-`upc`.
+The Admin dashboard limits file uploads to 1 MB per file. [Dashboard upload limit](https://github.com/medusajs/medusa/pull/13981)
 
-### Product export behavior (2.14.0)
+### Admin notification channel
 
-Product export includes variant images and no longer fails when a
-`sales_channel_id` filter is supplied.
+*(2.13.0)*
 
-## SDK and project tooling
+The Admin notification drawer fetches notifications with `channel=feed`. Custom notifications intended for the drawer must use the `feed` channel and supply content in the format it expects. [Drawer filter](https://github.com/medusajs/medusa/pull/14549)
 
-### SDK token retrieval (2.9.0)
+## Store and Admin product queries
 
-The JS SDK client lets callers retrieve the token it holds, exposing that
-credential when an integration needs it outside normal client request helpers.
+### Store product type and tag endpoints
 
-### Package-manager-aware project creation (2.13.0)
+*(2.4.0)*
 
-`create-medusa-app` uses the package manager that launched it, including pnpm.
-Override the choice with `--use-npm`, `--use-yarn`, or `--use-pnpm`:
+Store API clients can now access product types and tags through dedicated endpoints.
+
+### Variant query inputs
+
+*(2.5.0)*
+
+Variant query parameters accept `sku`. In `StoreGetProductsParams`, the fields under `variants.options` are optional.
+
+### Variant search by product properties
+
+*(2.8.0)*
+
+Product Module variant searches can now match properties of the parent product. [Variant search](https://github.com/medusajs/medusa/pull/12391)
+
+### Variant identifier filters
+
+*(2.14.0)*
+
+The Store and Admin APIs can filter by variant `barcode`, `ean`, and `upc` alongside `sku`. [Variant filters](https://github.com/medusajs/medusa/pull/14826)
+
+### Store collection filtering
+
+*(2.11.0)*
+
+Filter `GET /store/collections` by `id` to fetch specific collections. [Collection filters](https://github.com/medusajs/medusa/pull/13555)
+
+### Deprecated options in Admin product updates
+
+*(2026-09-medusajs-medusa-release-notes)*
+
+In 2.21.2, Admin product update requests can omit the deprecated `options` field. [Product update request](https://github.com/medusajs/medusa/pull/16959)
+
+## Product CSV import and export
+
+### Product CSV metadata
+
+*(2.10.0)*
+
+Product CSV imports now accept metadata for products and variants. [CSV metadata handling](https://github.com/medusajs/medusa/pull/13304)
+
+### Product CSV export
+
+*(2.14.0)*
+
+Product exports now include variant images and handle the `sales_channel_id` filter. [Variant images](https://github.com/medusajs/medusa/pull/14886) · [Sales channel filter](https://github.com/medusajs/medusa/pull/14450)
+
+### Region prices in product CSV imports
+
+*(2026-10-medusajs-medusa-release-notes)*
+
+A product CSV export's region price columns can be imported back into Medusa. [Region price import](https://github.com/medusajs/medusa/pull/17464)
+
+### Filters on Admin product exports
+
+*(2026-10-medusajs-medusa-release-notes)*
+
+Exporting products from the Admin product list applies the active list filters to the export. [Filtered product exports](https://github.com/medusajs/medusa/pull/17469)
+
+## Admin languages, menu localization, and locales
+
+### Admin translations
+
+*(2.4.0)*
+
+Admin adds Macedonian, Romanian, Simplified Chinese, Persian, Czech, Arabic, and Mongolian.
+
+*(2.5.0)*
+
+Admin adds a Greek translation.
+
+*(2.7.0)*
+
+Admin adds Lithuanian, Vietnamese, and Korean translations.
+
+*(2.14.0)*
+
+Admin adds British English for European-style date and time formatting, adds Croatian, and completes the Turkish translation. [British English](https://github.com/medusajs/medusa/pull/14902) · [Croatian](https://github.com/medusajs/medusa/pull/14919) · [Turkish](https://github.com/medusajs/medusa/pull/14991)
+
+*(2026-09-medusajs-medusa-release-notes)*
+
+Admin adds Finnish (`fi`) and Swedish (`sv`) in 2.21.1. [Finnish](https://github.com/medusajs/medusa/pull/16746) · [Swedish](https://github.com/medusajs/medusa/pull/16808)
+
+### Admin menu localization
+
+*(2.12.0)*
+
+Admin menu item extensions support translated labels, and Admin registers a European Portuguese (`pt-PT`) locale. [Translated menu labels](https://github.com/medusajs/medusa/pull/13843) · [European Portuguese locale](https://github.com/medusajs/medusa/pull/13935)
+
+### Mongolian locale
+
+*(2.13.0)*
+
+The default locale list now includes `mn-MN`. [Locale registration](https://github.com/medusajs/medusa/pull/14487)
+
+## Project scaffolding, API specifications, and MCP
+
+### Project names cannot contain dots
+
+*(2.9.0)*
+
+`create-medusa-app` now rejects project names containing a dot. [Project name validation](https://github.com/medusajs/medusa/pull/13042)
+
+### Package manager selection for new projects
+
+*(2.13.0)*
+
+`create-medusa-app` installs dependencies with the package manager used to launch it. Override the choice with `--use-npm`, `--use-yarn`, or `--use-pnpm`. [Package manager support](https://github.com/medusajs/medusa/pull/14443)
 
 ```sh
 pnpm dlx create-medusa-app@latest
 ```
+
+### Monorepo scaffolding
+
+*(2.14.0)*
+
+`create-medusa-app` and `medusa new` now scaffold `dtc-starter` with separate backend and storefront packages. The standalone `medusa-starter-default` and `nextjs-starter-medusa` templates are deprecated. [Scaffolding change](https://github.com/medusajs/medusa/pull/14999)
+
+### Versioned OpenAPI output
+
+*(2.14.0)*
+
+The OpenAPI CLI can version generated specifications. [OpenAPI output versioning](https://github.com/medusajs/medusa/pull/15123)
+
+### MCP write access
+
+*(2026-11-medusajs-medusa-release-notes)*
+
+Medusa MCP supports write access through the **MCP and Connectors** settings. [MCP access settings](https://github.com/medusajs/medusa/pull/18010)
+
+### Docs MCP authentication
+
+*(2026-11-medusajs-medusa-release-notes)*
+
+The Docs MCP server can be accessed without authentication. [Docs MCP access](https://github.com/medusajs/medusa/pull/17981)

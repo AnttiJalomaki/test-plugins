@@ -1,80 +1,101 @@
 # Issuers and External Providers
 
-## Vault issuers
+## Issuer operation and CA signing
 
-### TLS server-name validation `(1.18)`
+### Larger RSA keys use stronger signing hashes
 
-Configure the server name used to validate the certificate presented by the Vault server when it differs from the connection address.
+*Source batches: `1.17`.*
 
-### Service-account token audiences `(1.20)`
+CA and SelfSigned issuers use SHA-384 for RSA keys from 3072 through 4095 bits and SHA-512 for keys of 4096 bits or more. Check that clients accept the new signatures before upgrading issuers that use large RSA keys.
 
-Service-account tokens generated for Vault issuers include the Vault server address among their default audiences.
+### Issuers retry sooner after Secret updates
 
-### AWS IAM authentication `(1.21)`
+*Source batches: `1.17`.*
 
-Vault issuers can authenticate with AWS identity from IRSA, EKS Pod Identity, or ambient EC2/ECS credentials instead of a long-lived AWS Secret.
+Issuers retry sooner when an update to their referenced Secret corrects an issuance problem.
 
-### Path traversal rejection `(1.21)`
+### Issuer resource short names
 
-Validation rejects `..` segments in `spec.vault.path` and authentication mount paths. Do not depend on path joining to resolve parent traversal.
+*Source batches: `1.18`.*
 
-## Venafi issuers
+Use `kubectl get iss` for namespaced Issuers and `kubectl get ciss` for ClusterIssuers.
 
-### Custom client IDs `(1.17)`
+### Issuer-reference field selectors
 
-Venafi username/password authentication can use a customized client ID instead of the fixed default.
+*Source batches: `1.20`.*
 
-### Layered custom fields `(1.20)`
+Filter by `spec.issuerRef.group`, `spec.issuerRef.kind`, or `spec.issuerRef.name`. This example lists Certificates referencing a specific ClusterIssuer. [CRD change](https://github.com/cert-manager/cert-manager/pull/8256)
 
-The `venafi.cert-manager.io/custom-fields` annotation on an Issuer or ClusterIssuer supplies base custom fields. Certificate-level values can override or append to that base.
-
-### Authentication conditions and backends `(1.21)`
-
-Venafi issuers use condition reason `AuthFailed` to distinguish invalid OAuth credentials from transient failures. PANW NGTS is supported as a backend.
-
-## Azure DNS issuers
-
-### Managed-identity tenant selection `(1.17)`
-
-The AzureDNS provider accepts `tenantID` when managed identities are used with service principals, allowing explicit tenant choice in multi-tenant environments.
-
-### Private zones `(1.20)`
-
-The Azure DNS-01 solver supports private zones through `zoneType: AzurePrivateZone`.
-
-## DNS issuer readiness
-
-### Validate Secrets before Ready `(1.21)`
-
-DNS issuer credentials are validated before an issuer is marked ready, surfacing Secret misconfiguration rather than accepting it silently.
-
-### Recover after a missing Secret `(1.21.1)`
-
-When a referenced ACME DNS-01 solver Secret is initially missing, 1.21.1 lets an Issuer or ClusterIssuer recover from `Ready=False` with reason `InvalidSolver` after the Secret is created. Version 1.21.0 can stay stuck.
-
-## Issuer API ergonomics
-
-### Short names `(1.18)`
-
-Issuer and ClusterIssuer have short names `iss` and `ciss`:
-
-```console
-kubectl get iss
-kubectl get ciss
+```sh
+kubectl get certificates -A --field-selector spec.issuerRef.kind=ClusterIssuer,spec.issuerRef.name=my-issuer
 ```
 
-### Field-selectable references `(1.20)`
+## Vault authentication and validation
 
-CRDs expose `.spec.issuerRef.group`, `.spec.issuerRef.kind`, and `.spec.issuerRef.name` as selectable fields:
+### Vault issuer authentication with AWS IAM
 
-```console
-kubectl get certificates --field-selector spec.issuerRef.name=example-issuer
-```
+*Source batches: `1.21`.*
 
-### Type-safe apply clients `(1.19)`
+The Vault issuer supports AWS IAM authentication with IAM Roles for Service Accounts (IRSA), EKS Pod Identity, or ambient EC2/ECS credentials. These options let the issuer authenticate without stored AWS access keys. [Issuer change](https://github.com/cert-manager/cert-manager/pull/8422)
 
-Generated apply-configuration types let clients construct type-safe server-side apply requests for cert-manager resources instead of unstructured payloads.
+### Vault AWS IAM credentials for namespaced Issuers
 
-### Removed ObjectReference `(1.21)`
+*Source batches: `2026-09-cert-manager-cert-manager-release-notes`.*
 
-The deprecated `ObjectReference` API type is removed. Migrate integrations that still compile against or emit it before upgrading.
+Starting in v1.21.2, a namespaced Vault `Issuer` using AWS IAM auth can use the controller's ambient AWS credentials only if the controller runs with `--issuer-ambient-credentials=true`. Use an explicit `serviceAccountRef` for IRSA or a `ClusterIssuer` for cluster-scoped ambient authentication. [v1.21.2 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.2)
+
+### Vault service-account token audience
+
+*Source batches: `1.20`.*
+
+Vault issuers now include the configured Vault server address among the default audiences on generated service-account tokens. [Issuer change](https://github.com/cert-manager/cert-manager/pull/8228)
+
+### Vault TLS server-name override
+
+*Source batches: `1.18`.*
+
+The Vault issuer can specify the server name to use when validating the Vault server's TLS certificate, for example when the connection address differs from the name on the certificate. [Issuer configuration](https://github.com/cert-manager/cert-manager/pull/7663)
+
+### Vault path validation
+
+*Source batches: `1.21`.*
+
+The webhook rejects `..` path segments in `spec.vault.path` and Vault auth mount paths. Replace relative segments with the intended paths before submitting an Issuer or ClusterIssuer. [Validation change](https://github.com/cert-manager/cert-manager/pull/8930)
+
+### Vault Issuer HTTP errors
+
+*Source batches: `2026-09-cert-manager-cert-manager-release-notes`.*
+
+In v1.21.2, a non-Vault HTTP response from `spec.vault.server` is reported by status code alone in the Issuer's Ready condition and Kubernetes Events. Vault error messages are truncated before being stored. [v1.21.2 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.2)
+
+## Venafi authentication and certificate backends
+
+### Custom Venafi client IDs
+
+*Source batches: `1.17`.*
+
+Venafi supports a custom client ID when authenticating with a username and password.
+
+### RSA 3072-bit enrollment with Venafi TPP
+
+*Source batches: `1.17`.*
+
+Venafi TPP certificate enrollment supports RSA keys of 3072 bits in v1.17.0.
+
+### Venafi custom-field defaults
+
+*Source batches: `1.20`.*
+
+Set `venafi.cert-manager.io/custom-fields` on an Issuer or ClusterIssuer to supply defaults. The same annotation on a Certificate can override individual fields and add new ones. [Issuer change](https://github.com/cert-manager/cert-manager/pull/8301)
+
+### Venafi OAuth authentication failures
+
+*Source batches: `1.21`.*
+
+Use the `AuthFailed` Issuer condition reason to distinguish bad Venafi OAuth credentials from transient infrastructure errors. [Issuer status change](https://github.com/cert-manager/cert-manager/pull/8808)
+
+### PANW NGTS backend
+
+*Source batches: `1.21`.*
+
+The Venafi issuer integration can use PANW NGTS as a certificate backend. [Issuer change](https://github.com/cert-manager/cert-manager/pull/8779)

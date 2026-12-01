@@ -1,188 +1,134 @@
 # Security and Support Policy
 
-Use this reference for upgrade planning, support expectations, controller
-authority, namespace isolation, network policy, and release verification.
+## Upgrade support and compatibility policy
 
-## Support window (`operations-and-security`)
+### Current-minor support and upgrade cadence
 
-ESO supports only its newest minor release; publishing the next minor
-automatically deprecates the previous one. The policy snapshot recorded 2.8 as
-the supported line, with Kubernetes 1.35 guaranteed and end of life when 2.9
-shipped. Image rebuilds, Go dependency updates, and security or bug fixes applied
-to that supported line. Upgrade one minor at a time and re-check the current
-support table rather than treating the snapshot as a permanent support claim.
+Source batch: `operations-and-security`.
 
-## Deprecation boundaries (`operations-and-security`)
+External Secrets Operator supports only its current minor release, with OS image rebuilds and Go dependency updates during that window, and guarantees Kubernetes support only for versions exercised by its test suite. Upgrade one minor at a time and check the tested Kubernetes version for each step.
 
-The protected surface comprises API object specs, status and conditions, enums
-and constants, controller flags and environment variables, metrics, and
-documented `ExternalSecret` update mechanics.
+### Compatibility guarantees
 
-Helm charts, releases, images, signatures, OLM builds, source imports, and
-unspecified behavior are outside the guarantee. Introducing a deprecation
-requires a minor release during 0.x or a major release from 1.x onward. Only
-in-scope removals inherit Kubernetes deprecation timelines.
+Source batch: `deprecation-policy`.
 
-The component policy classifies ESO as beta: features are enabled by default and
-considered safe to enable, but schemas or semantics can change incompatibly when
-migration instructions are supplied. The policy does not recommend beta software
-for production.
+External Secrets Operator applies the nine Kubernetes deprecation rules to API objects and fields (including `.spec`, `.status`, and `.status.conditions[]`), enums and constants, controller CLI flags and environment variables, metrics, and `ExternalSecret` update mechanics. See the [Kubernetes deprecation policy](https://kubernetes.io/docs/reference/using-api/deprecation-policy/) and its [rules for metrics](https://kubernetes.io/docs/reference/using-api/deprecation-policy/#deprecating-a-metric).
 
-Legacy beta API serving became configurable in 1.3.0 to aid migration. Do not
-confuse temporary serving compatibility with a broader stability promise.
+### Helm, imports, and release artifacts
 
-## Provider maturity is not feature parity (`operations-and-security`)
+Source batch: `deprecation-policy`.
 
-The 2.8 support table classified AWS Secrets Manager, AWS Parameter Store,
-Akeyless, Azure Key Vault, CyberArk Secrets Manager, GCP Secret Manager, HashiCorp
-Vault, IBM Cloud Secrets Manager, Oracle Vault, and Previder as stable. Kubernetes
-and SecretServer were beta; every other listed provider was alpha.
+Breaking changes can occur at any time in Helm charts, source-code imports, the release process, container images (including multi-architecture builds), image signatures (including provenance, signing providers, and keys), OLM-specific builds, and other features or behavior outside the listed scope. These changes still follow the project's [deprecation process](https://github.com/external-secrets/external-secrets/blob/main/DEPRECATING.md).
 
-Maturity does not guarantee find, metadata fetch, referent authentication, store
-validation, push, or merge/delete support. Check the capability table for the
-specific provider and release.
+### Deprecation notices and removal releases
 
-Stores whose provider has no explicit maintainer emit both controller and
-admission warning events. The
-`external-secrets.io/ignore-maintenance-checks: "true"` annotation suppresses only
-the controller warning.
+Source batch: `operations-and-security`.
 
-## Default pod security versus chart hardening (`operations-and-security`)
+The component policy calls for announcing deprecations in the next release, using a minor bump in 0.x and a major bump from 1.x onward. The release notes give the expected removal timeline when applicable, and the release that removes the feature records its removal.
 
-Default pod security contexts have followed the restricted profile since 0.8.2:
-non-root UID 1000, read-only root filesystem, privilege escalation disabled, all
-capabilities dropped, and `RuntimeDefault` seccomp.
+### Restricted pod defaults and chart support
 
-That does not make the chart a hardened deployment. NetworkPolicies and metrics
-TLS/authentication default off, while blanket ServiceAccount-token creation and
-aggregation into view, edit, and admin roles default on. Review the rendered RBAC,
-network paths, provider set, and monitoring endpoints for each installation.
+Source batch: `operations-and-security`.
 
-Relevant controls include secure metrics serving from 0.20.0, metrics
-authentication and authorization through `FilterProvider` from 2.5.0,
-`aggregateToAdmin` from 2.8.0, and an optional chart NetworkPolicy from 2.8.0.
+The chart has targeted the restricted Pod Security profile since v0.8.2, with non-root containers, all capabilities dropped, and the `RuntimeDefault` seccomp profile. The chart is provided as-is, and the support policy excludes misconfiguration, including misconfiguration that causes a security incident.
 
-## Namespace-scoped installation (`operations-and-security`)
+### Kubernetes versions tested by operator release
 
-Namespaced `ExternalSecret` and `SecretStore` resources cannot reference a
-`SecretStore`, Secret, or other namespaced referent across namespaces.
-Cluster-scoped resources require separate review because they can span namespace
-boundaries.
+Source batch: `stability-support`.
 
-For a namespace-only installation, scoped RBAC also disables cluster-scoped
-controllers:
+The support matrix lists Kubernetes 1.36 for ESO 2.9, 1.35–1.36 for 2.8, 1.35 for 2.7, and 1.34–1.35 for 2.0 through 2.6. For earlier upgrade steps, it lists 1.34 for 0.20.x through 1.3, 1.33 for 0.17.x through 0.19.x, 1.32 for 0.14.x through 0.16.x, and 1.19–1.31 for 0.10.x through 0.13.x. [Supported versions](https://external-secrets.io/latest/introduction/stability-support/#supported-versions)
+
+### Technical support channels
+
+Source batch: `stability-support`.
+
+The project offers deployment and upgrade assistance on a best-effort basis and provides security and bug fixes for supported versions. [Kubernetes Slack #external-secrets](https://kubernetes.slack.com/messages/external-secrets) · [GitHub Issues](https://github.com/external-secrets/external-secrets/issues) · [GitHub Discussions](https://github.com/external-secrets/external-secrets/discussions)
+
+## Provider maintenance and operation support
+
+### Warnings for unmaintained providers
+
+Source batch: `api-v1`.
+
+Both the controller and admission webhook warn about unmaintained providers. Add this annotation to a SecretStore or ClusterSecretStore to suppress the controller's warning events.
 
 ```yaml
-scopedRBAC: true
-scopedNamespace: payments
-```
-
-From 2.5.0, an omitted `scopedNamespace` defaults to `.Release.Namespace` when
-`scopedRBAC` is enabled. Prefer an explicit namespace when reviewing generated
-permissions.
-
-Use `ClusterSecretStore.spec.conditions` to restrict referencing namespaces.
-Label selectors, explicit names, and regular expressions are ORed, so satisfying
-any one grants access.
-
-## CRDs, reconcilers, and conversion (`operations-and-security`)
-
-CRD installation defaults on, but CRD and reconciler switches are independent.
-Pair each disabled `crds.create*` with the matching `process*` value. If disabling
-the webhook, disable CRD conversion too, or the API server continues to call a
-conversion endpoint that no longer exists.
-
-```yaml
-crds:
-  createPushSecret: false
-  conversion:
-    enabled: false
-processPushSecret: false
-webhook:
-  create: false
-```
-
-## ServiceAccount token delegation (`operations-and-security`)
-
-Provider authentication through `serviceAccountRef` requires TokenRequest access.
-The default controller role can create tokens for any ServiceAccount in scope.
-Disable blanket creation and grant it per referenced account:
-
-```yaml
-rbac:
-  serviceAccountTokenCreate: false
-```
-
-```yaml
-apiVersion: rbac.authorization.k8s.io/v1
-kind: Role
 metadata:
-  name: eso-token-provider-reader
-  namespace: payments
-rules:
-  - apiGroups: [""]
-    resources: ["serviceaccounts/token"]
-    resourceNames: ["provider-reader"]
-    verbs: ["create"]
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: eso-token-provider-reader
-  namespace: payments
-subjects:
-  - kind: ServiceAccount
-    name: external-secrets
-    namespace: external-secrets
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: Role
-  name: eso-token-provider-reader
+  annotations:
+    external-secrets.io/ignore-maintenance-checks: "true"
 ```
 
-The chart conditionally renders its token-create rule from 2.5.0. Provider
-TokenRequests also use the URL namespace consistently in the body from 2.6.0.
+### Provider stability and maintainers
 
-## Generic targets widen authority (`operations-and-security`)
+Source batch: `stability-support`.
 
-`genericTargets.enabled` defaults false. Enabling it grants create, update, and
-delete access to ConfigMaps and the configured verbs for each resource under
-`genericTargets.resources`. Treat each added API group as a privilege expansion;
-apply encryption and admission controls suitable for that target.
+The project maintains the Kubernetes provider at beta and the AWS Certificate Manager provider at alpha. SecretServer is also listed as beta, OpenBao as alpha, and Akeyless, CyberArk Secrets Manager, IBM Cloud Secrets Manager, Oracle Vault, and Previder as stable. The stability matrix names the maintainers for each provider. [Stability and Support](https://external-secrets.io/latest/introduction/stability-support/)
 
-## Network and exfiltration controls (`operations-and-security`)
+### Provider feature support
 
-The controller needs egress to the Kubernetes API and selected secret providers;
-webhook and cert-controller need the API. Prefer private provider endpoints. Allow
-DNS plus only the required API and provider destinations.
+Source batch: `stability-support`.
 
-Expected inbound ports are:
+Check the support matrix for the specific operations a store needs. Its feature entries include the following combinations. [Stability and Support](https://external-secrets.io/latest/introduction/stability-support/)
 
-- Controller: metrics 8080 and optional health 8082.
-- Webhook: admission 10250, metrics 8080, and health 8081.
-- Cert-controller: metrics 8080 and health 8081.
+- Discovery by both name and tags is listed for Akeyless, BeyondTrust Workload Credentials, Cloud.ru, CyberArk Secrets Manager, GitLab Variables, Oracle Vault, Scaleway, and 1Password. Tag discovery is also listed for the 1Password SDK.
+- Discovery by name is listed for Bitwarden Secrets Manager, Doppler, IBM Cloud Secrets Manager, Infisical, Keeper Security, Onboardbase, OpenBao, OVHcloud, and Passbolt.
+- `metadataPolicy: Fetch` is listed for AWS Secrets Manager, AWS Parameter Store, Azure Key Vault, Google Secret Manager, HashiCorp Vault, IBM Cloud Secrets Manager, and Kubernetes.
+- Referent authentication is listed for Akeyless, AWS Certificate Manager, Cloud.ru, CyberArk Secrets Manager, Fortanix, GitHub Actions and Dependabot Secrets, Infisical, OpenBao, OVHcloud, Passbolt, Previder, Pulumi ESC, SecretServer, Yandex Certificate Manager, and Yandex Lockbox.
+- Store validation is listed for Chef, Delinea, Fortanix, Nebius MysteryBox, Ngrok, Onboardbase, Previder, and Pulumi ESC.
+- `PushSecret` destinations include AWS Certificate Manager, Bitwarden Secrets Manager, Devolutions Server, Keeper Security, Ngrok, Oracle Vault, OVHcloud, and Scaleway.
+- `ExternalSecret` deletion policies `Merge` and `Delete` are listed for Akeyless, AWS Certificate Manager, Bitwarden Secrets Manager, Cloud.ru, Generic Webhook, Infisical, Nebius MysteryBox, Oracle Vault, OVHcloud, Scaleway, SecretServer, Senhasegura DSM, 1Password, and 1Password SDK.
 
-Policy engines should deny unused providers, constrain remote-key prefixes, and
-limit `ClusterSecretStore` references. HTTP/2 serving is configurable from 0.20.0
-and can be disabled when the security posture requires it.
+## Network policies and component ingress
 
-## Availability controls (`operations-and-security`)
+### Component-specific network policies
 
-The controller defaults to one replica, with leader election, liveness,
-readiness, and PodDisruptionBudget disabled. Webhook and cert-controller readiness
-is enabled, but each defaults to one replica with liveness and PDB disabled.
+Source batches: `2.8.0`, `operations-and-security`.
 
-Enable controls to meet the availability objective. Give independent ESO
-deployments in one namespace distinct lease IDs. Leader identity can be configured
-from 2.4.0, and lease timings from 2.8.0.
+The controller, webhook, and certificate controller each have an opt-in Helm policy under `networkPolicy`, `webhook.networkPolicy`, and `certController.networkPolicy` respectively. Populate their empty-by-default `egress` lists for DNS and the Kubernetes API server, and allow the core controller to reach the configured providers.
 
-## Release artifact identity (`operations-and-security`)
+### Webhook, probe, and metrics ingress
 
-ESO images carry keyless Cosign signatures, SLSA provenance attestations, and
-SPDX JSON SBOM attestations. Verify an immutable digest and check for certificate
-issuer `https://token.actions.githubusercontent.com` and the External Secrets
-release workflow subject on `refs/heads/main`.
+Source batch: `operations-and-security`.
 
-Signatures and provenance are themselves outside the deprecation guarantee. Their
-presence supports supply-chain verification but does not expand the supported API
-surface.
+With restrictive ingress, allow the API server to reach the webhook on TCP 10250. For enabled endpoints, allow monitoring on TCP 8080 for each component and health probes on TCP 8082 for the core controller or TCP 8081 for the webhook and certificate controller.
+
+## Image signatures, provenance, and SBOMs
+
+### Keyless image verification
+
+Source batch: `operations-and-security`.
+
+Verify the image by digest and match both the issuer and workflow subject. This uses the Cosign interface and signing identity documented for the `v0.8.1` image.
+
+```sh
+repository=ghcr.io/external-secrets/external-secrets
+digest=$(crane digest "$repository:v0.8.1")
+image="$repository@$digest"
+issuer=https://token.actions.githubusercontent.com
+subject=https://github.com/external-secrets/external-secrets/.github/workflows/release.yml@refs/heads/main
+
+COSIGN_EXPERIMENTAL=1 cosign verify "$image" |
+  jq -e --arg issuer "$issuer" --arg subject "$subject"     'any(.[]; .optional.Issuer == $issuer and .optional.Subject == $subject)'
+```
+
+### SLSA provenance attestation
+
+Source batch: `operations-and-security`.
+
+For the same image digest, verify the `slsaprovenance` attestation, check its reported signer against the release identity, and decode the payload to inspect the build inputs and image digest.
+
+```sh
+COSIGN_EXPERIMENTAL=1 cosign verify-attestation --type slsaprovenance "$image" |
+  jq '.payload | @base64d | fromjson'
+```
+
+### SPDX image SBOM
+
+Source batch: `operations-and-security`.
+
+The image SBOM is published as an `spdx` attestation. After verification and checking the signer, decode the attestation payload and parse its `predicate.Data` string as SPDX JSON.
+
+```sh
+COSIGN_EXPERIMENTAL=1 cosign verify-attestation --type spdx "$image" |
+  jq '.payload | @base64d | fromjson | .predicate.Data | fromjson'
+```

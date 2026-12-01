@@ -1,172 +1,119 @@
 # Operations, Topology, and Repair
 
-Use this reference for cluster lifecycle, topology, repair, guardrails, and
-management-interface behavior.
+## Topology, bootstrap, and failure detection
 
-## Gossip and topology
+### Token metadata consistency check
 
-### Protect fresh state after restart (since 5.0.3)
+(5.0.3)
 
-Delayed gossip shutdown messages no longer overwrite a restarted node's fresh
-startup state. A restarted node should not remain falsely marked down because an
-old shutdown update arrived late.
+Run `nodetool checktokenmetadata` to check whether the node's token metadata is in sync with its gossip endpoint state.
 
-### Check token metadata against gossip (since 5.0.3)
+### StorageService JMX during bootstrap
 
-`nodetool checktokenmetadata` checks whether `TokenMetadata` is synchronized
-with gossip endpoint state. Use it when ownership and endpoint state disagree.
+(5.0.5)
 
-```shell
-nodetool checktokenmetadata
-```
+The `StorageService` MBean is available through JMX while a node is bootstrapping.
 
-### Populate state for non-normal nodes (since 5.0.3)
+### Default maximum interval for the failure detector
 
-Gossip-only and bootstrapping nodes receive DC, rack, and host-ID endpoint
-state. Consumers should not assume those fields exist only after a node becomes
-normal.
+(5.0.7)
 
-### Converge concurrent endpoint updates (since 5.0.5)
+Cassandra corrects the calculation of the failure detector’s default maximum interval.
 
-Gossip converges when multiple endpoint-state fields are updated concurrently.
-Do not retain workarounds that serialize otherwise independent state updates.
+## Hint delivery and batchlog selection
 
-### Use the corrected failure-detector default (since 5.0.7)
+### Hint expiry timing
 
-The default maximum interval for the failure detector is calculated correctly.
-Clusters that did not override it can observe different failure-detection
-timing, so recalibrate alerts against current behavior.
+(5.0.3)
 
-## Hints, Paxos, and request handling
+A hint's TTL starts when the original request begins. Time spent waiting for the request to time out counts toward that TTL.
 
-### Calculate hint expiry from request start (since 5.0.3)
+### Hint delivery during schema mismatch
 
-Hint expiry uses request start time, not timeout time, when calculating TTL.
-Capacity and delivery reasoning should use the request's original clock origin.
+(5.0.3)
 
-### Deliver hints during schema mismatch (since 5.0.3)
+Cassandra can deliver hints while the sender's and recipient's schemas differ.
 
-A schema mismatch no longer categorically blocks hint delivery. Monitor schema
-agreement separately rather than inferring it from a lack of hint delivery.
+### Configurable batchlog endpoint strategies
 
-### Keep mixed-version Paxos progressing (since 5.0.4)
+(5.0.3)
 
-Mixed-version Paxos no longer hangs on TTL commits or enters an infinite loop.
-When validating an upgrade, include Paxos writes with TTLs in the test matrix.
+The batchlog endpoint selection strategy can be configured as `random_remote`, `prefer_local`, `dynamic_remote`, or `dynamic`.
 
-## Bootstrap, streaming, and transfer
+## Repair scheduling and progress
 
-### Use `StorageService` JMX during bootstrap (since 5.0.5)
+### Long-running repairs
 
-The `StorageService` JMX MBean is available while a node is bootstrapping.
-Bootstrap monitoring can use the standard management interface without waiting
-for the node to become normal.
+(5.0.4)
 
-### Honor parallel transfer limits (since 5.0.5)
+Long-running repairs can continue past the point where earlier versions failed them automatically.
 
-`MAX_PARALLEL_TRANSFERS` is honored correctly. Size transfer concurrency from
-the configured value rather than compensating for the former overrun.
+### Built-in automated repair
 
-### Fall back for legacy SSTables (since 5.0.7)
+(5.0.8)
 
-Zero-copy streaming is disabled automatically for legacy SSTables that use the
-old Bloom-filter format. They use a compatible streaming path instead; plan for
-the different performance profile until those files are rewritten.
+Cassandra 5.0.8 backports CEP-37, which lets Cassandra schedule repairs itself.
 
-## Management and observability
+### AutoRepair during major-version upgrades
 
-### Inspect SAI through table statistics (since 5.0.3)
+(5.0.8)
 
-`nodetool tablestats` reports selected SAI index state and query-performance
-metrics through the existing table-statistics command.
+The AutoRepair scheduler stops when it detects two Cassandra major versions in the cluster.
 
-```shell
-nodetool tablestats
-```
+### Disk protection for automated full repair
 
-### Manage guardrails with `nodetool` (since 5.0.5)
+(5.0.8)
 
-`nodetool getguardrailsconfig` and `setguardrailsconfig` expose guardrail
-configuration through their simplified command interface.
+Full repairs scheduled by AutoRepair respect disk protection.
 
-```shell
-nodetool getguardrailsconfig
-```
+### Minimum AutoRepair task duration
 
-### Start with a configured disk limit (since 5.0.5)
+(5.0.8)
 
-First boot no longer crashes when `data_disk_usage_max_disk_size` is configured
-before the data directory exists.
+The AutoRepair scheduler supports a configurable minimum repair task duration.
 
-### Drop prepared statements through JMX (since 5.0.6)
+### Previewing repaired data with AutoRepair
 
-`StorageService.dropPreparedStatements` is exposed through JMX. Operators can
-invalidate prepared statements through the management interface.
+(5.0.8)
 
-### Read the native connection cap through JMX (since 5.0.6)
+The `preview_repaired` AutoRepair type checks repaired data for inconsistencies without repairing it.
 
-`StorageProxyMBean` exposes `NativeTransportMaxConcurrentConnectionsPerIp` for
-management clients that inspect the per-IP native transport limit.
+### Planned and actual AutoRepair work
 
-### Do not expect heap dumps for handled exceptions (since 5.0.7)
+(5.0.8)
 
-Exceptions that Cassandra catches and handles no longer generate heap dumps.
-Incident collection must not wait for a dump artifact in this case.
+AutoRepair reports both expected and actual repair bytes and keyspaces, so operators can compare what was scheduled with what ran.
 
-### Disable a tripped disk guardrail (since 5.0.7)
+### Parallel AutoRepair
 
-The disk-usage guardrail can be disabled after its failure threshold has been
-reached. Operators can recover from a tripped state without keeping the
-guardrail enabled.
+(5.0.9)
 
-### Use corrected direct-memory metrics (since 5.0.7)
+AutoRepair can run with `parallel_repair_count` greater than `1` without triggering an assertion when checking whether a replica already has a repair in progress.
 
-`nodetool gcstats` reports direct-memory usage correctly. Update monitoring
-thresholds that were calibrated against the former incorrect values.
+## Paxos and startup integrity
 
-## Repair execution
+### Mixed-mode Paxos commits
 
-### Allow genuinely long repairs (since 5.0.4)
+(5.0.4)
 
-Long-running repairs are not failed automatically just because they exceed the
-former premature cutoff. Monitor progress and failure signals instead of elapsed
-time alone.
+Mixed-mode Paxos fixes a hang on commits that use a TTL and a separate infinite loop.
 
-### Schedule repair in-process (since 5.0.8)
+### Paxos v2 configuration
 
-Built-in AutoRepair provides an in-process scheduler for recurring repair work.
-External orchestration is no longer the only scheduling option, but ownership
-should remain unambiguous: avoid scheduling the same work twice.
+(4.1.12)
 
-### Set a minimum task duration (since 5.0.8)
+The shipped `cassandra.yaml` now includes the option and guidance for selecting Paxos v2.
 
-The AutoRepair scheduler has a minimum repair-task-duration setting. Use it to
-bound scheduled work by a minimum run time.
+### Heartbeat writes for the data resurrection check
 
-### Preview repaired data (since 5.0.8)
+(4.1.12)
 
-AutoRepair accepts `preview_repaired` as a repair type. Use it when the scheduled
-task should preview repaired-data consistency rather than perform a full repair.
+The data resurrection startup check writes its heartbeat file atomically when possible and has a fallback write path.
 
-### Stop during mixed-major upgrades (since 5.0.8)
+## Streaming legacy data
 
-The scheduler stops when it detects two Cassandra major versions. Provide
-separate repair coverage during a mixed-major-version upgrade and verify that
-scheduling resumes after the cluster converges on one major version.
+### Zero-copy streaming for legacy SSTables
 
-### Protect disk during full repair (since 5.0.8)
+(5.0.7)
 
-Disk protection guards full AutoRepair. Scheduled full repairs do not proceed
-without regard to disk-protection conditions.
-
-### Track expected and actual work (since 5.0.8)
-
-AutoRepair reporting includes expected versus actual repair bytes and expected
-versus actual keyspaces. Use both dimensions to detect stalled or incomplete
-scheduled work.
-
-### Run repairs in parallel (since 5.0.9)
-
-`parallel_repair_count` values greater than one no longer trigger an
-`AssertionError` in `hasReplicaWithOngoingRepair`. Parallel AutoRepair can run
-at the configured concurrency; continue sizing it for cluster capacity.
+Cassandra automatically falls back to regular streaming for legacy SSTables that use the old Bloom filter format.

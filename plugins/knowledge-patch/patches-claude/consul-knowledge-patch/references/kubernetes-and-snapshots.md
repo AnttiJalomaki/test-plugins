@@ -1,33 +1,31 @@
 # Kubernetes, OpenShift, and Snapshots
 
-## Store Kubernetes snapshots in Google Cloud
+## OpenShift and Kubernetes policies
 
-Since 1.21.0, the Enterprise snapshot-agent sidecar for Consul on Kubernetes can send snapshots to Google Cloud Storage. Local storage, Amazon S3, and Azure Blob Storage remain available targets.
+### OpenShift gateway resource migration (2.0.0)
 
-## Authenticate Azure snapshots without static credentials
+For OpenShift 4.19 and later, migrate existing Consul API Gateway resources that use the Kubernetes Gateway API `v1alpha` types to the new types in the `consul.hashicorp.com` API group.
 
-Since 1.22.0, the Enterprise snapshot agent can authenticate to Azure Blob Storage with Azure Managed Service Identity. Prefer this route when the workload identity and storage authorization are available, avoiding static storage credentials in snapshot configuration.
+### OpenShift compatibility (1.21.0)
 
-## Enforce Pod Security Admission by namespace
+Consul 1.21 supports OpenShift Container Platform 4.16, 4.17, and 4.18.
 
-Since 1.21.0, Consul can be deployed and configured under Kubernetes Pod Security Admission controls applied per namespace. Pod Security Admission replaces PodSecurityPolicy for minimum pod-security enforcement.
+### Kubernetes Pod Security Admission (1.21.0)
 
-Test all Consul components against the intended namespace policy before switching the policy to enforcement.
+Consul on Kubernetes supports Pod Security Admission policies configured per namespace.
 
-## Select a supported OpenShift platform
+## Kubernetes API Gateway scaling
 
-Consul 1.21.0 supports OpenShift Container Platform 4.16, 4.17, and 4.18.
+### Kubernetes API Gateway scaling (2.0.0)
 
-IPv6 behavior introduced later is not supported on OpenShift. Do not infer IPv6 support from VM or Kubernetes compatibility alone.
+Enterprise API Gateways on Kubernetes can scale past the previous limit of eight replicas. Set annotations on the Gateway resource to enable horizontal pod autoscaling.
 
-## Scale Enterprise API Gateways
+## Enterprise snapshot storage and authentication
 
-Since 2.0.0, Enterprise API Gateways on Kubernetes can scale beyond the former eight-replica limit. Horizontal Pod Autoscaling can be enabled through annotations on the Gateway resource.
+### Google Cloud Storage snapshots (1.21.0)
 
-Size the autoscaler and gateway limits together so replica growth does not overwhelm upstream services.
+On Kubernetes, the Consul Enterprise snapshot agent sidecar can store backups in Google Cloud Storage.
 
-## Migrate OpenShift gateway resources
+### Azure Managed Identity for snapshots (1.22.0)
 
-Since 2.0.0, newer Kubernetes resource types in the `consul.hashicorp.com` API group support OpenShift 4.19 and later. Earlier Kubernetes Gateway API `v1alpha` resources are incompatible with those OpenShift releases.
-
-Inventory existing gateway resources and migrate them to the new types during an OpenShift upgrade. Coordinate controller compatibility, resource conversion, and traffic cutover rather than treating the platform upgrade as an in-place API change.
+The Consul Enterprise snapshot agent can authenticate to Azure Blob Storage using Azure Managed Identity, allowing backups without static storage credentials in its configuration.

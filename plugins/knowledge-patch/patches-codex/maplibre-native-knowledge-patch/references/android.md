@@ -1,151 +1,205 @@
 # Android SDK
 
-Use this reference for Android dependency upgrades, renderer selection,
-sources, style behavior, snapshots, and offline storage.
+## Upgrade requirements, artifacts, and source builds
 
-## Upgrade and dependency gates
+### Minimum Android SDK 23
 
-### Minimum SDK and native loading
+*Attribution: `android-12.0.0`.*
 
-The `android-12.0.0` line raises the minimum Android SDK from 21 to 23. Set
-the application's `minSdk` to at least 23 before upgrading.
+Android 12.0.0 raises the minimum SDK from API 21 to API 23. Set the application's `minSdk` to at least `23` before upgrading. [Minimum SDK change](https://github.com/maplibre/maplibre-native/pull/3849)
 
-From 12.1, a failed `System.loadLibrary` call throws instead of leaving the
-native library silently unloaded. Handle the exception and diagnose package,
-ABI, or loader problems at startup.
+### Vulkan by default
 
-### Published renderer artifacts
+*Attribution: `android-13.0.0`.*
 
-The standard `org.maplibre.gl:android-sdk` artifact uses Vulkan beginning in
-the `android-13.0.0` line. Stay on OpenGL ES with the explicit artifact:
+Starting in Android 13.0.0, `org.maplibre.gl:android-sdk` uses Vulkan. To keep using OpenGL ES, depend on `android-sdk-opengl`.
 
 ```kotlin
-implementation("org.maplibre.gl:android-sdk-opengl:13.4.0")
+dependencies {
+    implementation("org.maplibre.gl:android-sdk-opengl:13.0.0")
+}
 ```
 
-Vulkan surface snapshots arrive in 13.3 and Vulkan custom layers in 13.4.
-Audit those capabilities when migrating from OpenGL ES.
+### Runtime graphics backend selection
 
-Android 13.5 adds a `multiBackend` Gradle flavor that can switch between
-OpenGL and Vulkan at runtime (`android-13.5.0`). It is distinct from the
-single-backend `opengl` and `vulkan` source-build flavors.
+*Attribution: `android-13.5.0`.*
 
-## Camera, symbols, and snapshots
+Use the `multiBackend` Android flavor to select OpenGL or Vulkan at runtime. [Backend switching](https://github.com/maplibre/maplibre-native/pull/4288)
 
-### Frustum offset and camera roll
+### Header-only Android Prefab package
 
-Android 12.2 can set a frustum offset so the renderer omits screen edges.
-Android 13.0 adds camera roll.
+Starting in Android 13.5.1, the SDK AAR's Prefab package supplies headers only. Native builds that previously obtained a library binary through Prefab need to link that binary separately. [Prefab change](https://github.com/maplibre/maplibre-native/pull/4483)
 
-### Snapshotter controls
+### Android ProGuard enum retention
 
-Android 12.0.1 allows snapshots to hide attribution, and 12.1 adds padding to
-`MapSnapshotter`.
+Android 13.4.0 narrows the SDK's ProGuard keep rule for enums. If app code relied on that rule to preserve enums used through reflection, add keep rules for those enums to the app. [Keep rule change](https://github.com/maplibre/maplibre-native/pull/4365)
 
-### Pitched-map icon offsets
+### Legacy annotation deprecation
 
-Android 13.1 disables icon scaling when icon offsets are used on pitched maps.
-Visually regress styles that combine pitch and icon offsets because placement
-can differ after upgrade.
+The core `org.maplibre.android.annotations` API has been deprecated since 7.0.0, including `Marker`, `Polyline`, `Polygon`, `MarkerOptions`, and `IconFactory`. The API reference directs new annotation code to the separate Android Annotation Plugin. [Annotation API](https://maplibre.org/maplibre-native/android/api/-map-libre%20-native%20-android/org.maplibre.android.annotations/-annotation/index.html)
 
-### Location-indicator bearing placement
+### Native library loading and local tests
 
-Android 13.5 can move the symbol location indicator bearing down the image
-stack, allowing the bearing element's relative placement to be configured.
+*Attribution: `android-12.0.0`.*
 
-## Sources and tile formats
+Starting in Android 12.1.0, a failed `System.loadLibrary` call surfaces as an exception during native library loading. [Library loading change](https://github.com/maplibre/maplibre-native/pull/3916)
 
-### PMTiles
+Android 12.1.3 suppresses `UnsatisfiedLinkError` during local tests. [Local test behavior](https://github.com/maplibre/maplibre-native/pull/3942)
 
-PMTiles-backed map data is supported from Android 11.8
-(`android-11.8.0`). From Android 13.3, PMTiles resources also participate in
-the ambient cache.
+### Debug Maven artifacts
 
-### MLT vector tiles
+*Attribution: `android-11.8.0`.*
 
-Android 12.1 parses vector-tile sources in MLT format. Android 13.4 also
-supports MLT tiles encoded with FastPFOR.
-
-### Synchronous GeoJSON updates
-
-Android 12.3 introduced synchronous GeoJSON source updates for callers that
-must observe a source change before execution continues. Android 13.0 then
-replaced the short-lived individual synchronous setter methods: construct the
-source with synchronous updates enabled and use the ordinary update methods.
+Starting in 11.8.7, Maven Central publishes SDK debug builds with a `-debug` suffix on the artifact ID. Use a debug build to collect diagnostic logs.
 
 ```kotlin
-GeoJsonOptions().withSynchronousUpdate(true)
+dependencies {
+    implementation("org.maplibre.gl:android-sdk-vulkan-debug:11.8.7")
+}
 ```
 
-Android 13.5 adds `setOverrideSynchronousUpdate` for sources that already
-exist, so construction-time `GeoJsonOptions` is no longer the only selection
-point.
+### Android native debug symbols
 
-### Binary custom vector sources
+The Android 13.6.0 release includes separate native debug-symbol archives for the `multiBackend`, `opengl`, and `vulkan` flavors. To symbolicate a crash, choose the archive that matches the SDK flavor and build type, including for release builds. [Release assets](https://github.com/maplibre/maplibre-native/releases/tag/android-v13.6.0)
 
-Android 13.5 exposes core `CustomVectorSource` support for delivering vector
-tile content as binary data.
+### NDK for SDK source builds
 
-## Layers, expressions, and feature state
+*Attribution: `android-11.8.0`.*
 
-### Color-Relief and hillshade
+Android 11.8.8 updates the NDK used to build the SDK to `28.1.13356709`. [Change](https://github.com/maplibre/maplibre-native/pull/3450)
 
-Android 13.0 adds Color-Relief layers and updates the hillshade algorithms.
-Version 13.0.1 fixes Color-Relief and hillshade layers becoming invisible
-above fill layers on Vulkan, the default backend for this release line.
+### Android source-build backend flags
 
-### Feature state
+For Android source builds, the `opengl` Gradle flavor sets `MLN_WITH_OPENGL=ON` and the `vulkan` flavor sets `MLN_WITH_VULKAN=ON`. The source-build guide lists `opengl` as its default flavor. [Android rendering backends](https://maplibre.org/maplibre-native/docs/book/platforms/android/android-rendering-backends.html)
 
-Android 13.4 adds runtime per-feature state. Android 13.5 also repaints symbol
-paint properties when the feature state they depend on changes; applications
-no longer need a separate style change to force that symbol repaint.
+### Subclassing Java Transform
 
-### Rounded fill extrusions
+*Attribution: `android-11.8.0`.*
 
-Android 13.4 adds a fill-extrusion property for rounded building corners.
+Android 11.8.6 removes `final` from the Java `Transform` class, allowing subclasses. [Change](https://github.com/maplibre/maplibre-native/pull/3332)
 
-### Expression additions
+## Synchronous GeoJSON updates
 
-Android 13.5 adds `split` and `join`. String expression processing is
-Unicode-aware, including non-ASCII text, and the core color parser accepts
-HSL colors with an alpha component.
+### Synchronous methods, source options, and existing-source overrides
 
-## Annotation migration
+*Attribution: `android-11.8.0`, `android-13.0.0`, `android-13.5.0`.*
 
-The core `Annotation` hierarchy has been deprecated since 7.0.0, including
-`Marker`, `Polyline`, `Polygon`, `MarkerOptions`, and `IconFactory`. Use the
-separate MapLibre Annotation Plugin for new overlay work.
+Android 11.11.0 exposes synchronous update methods on `GeoJsonSource`. Use them when subsequent code needs the source update to complete before proceeding. [Change](https://github.com/maplibre/maplibre-native/pull/3560)
 
-## Offline regions and ambient cache
+Android 13.0.0 replaces the separate synchronous update methods with a source-level option. Enable `withSynchronousUpdate(true)` on the `GeoJsonOptions` passed to the constructor, then use the regular source update methods. [Migration](https://github.com/maplibre/maplibre-native/pull/4092)
 
-### Explicit regions
+```kotlin
+val source = GeoJsonSource("my-source", GeoJsonOptions().withSynchronousUpdate(true))
+```
 
-`OfflineManager.getInstance(context)` manages persistent region definitions
-and opaque application metadata. Operations are asynchronous and callbacks
-arrive on the main thread. Attach a region observer for progress and errors.
+Android exposes `setOverrideSynchronousUpdate` to change the synchronous update setting on a source that already exists. [Source update override](https://github.com/maplibre/maplibre-native/pull/4366)
 
-- `setDownloadState` pauses or resumes fetching; already downloaded resources
-  remain usable.
-- `invalidate` revalidates the region's resources.
-- `updateMetadata` replaces the opaque application metadata.
-- `delete` removes the region definition and makes its resources eligible for
-  eviction.
+## Gestures and location indicators
 
-### Ambient cache
+### Move gesture threshold
 
-The ambient cache contains resources encountered during normal rendering and
-is separate from explicit regions.
+*Attribution: `android-11.8.0`.*
 
-- `setMaximumAmbientCacheSize` sets its byte limit.
-- `invalidateAmbientCache` revalidates cached resources.
-- `clearAmbientCache` evicts ambient data but retains resources required by
-  offline regions.
-- `putResourceWithUrl` prewarms it with response bytes and HTTP cache
-  metadata.
+Android 11.11.0 changes the default move gesture threshold from zero to a small positive value. A drag must now travel far enough to cross the threshold. [Change](https://github.com/maplibre/maplibre-native/pull/3573)
 
-### Database maintenance
+### Panning toward the horizon
 
-`packDatabase` compacts the offline database,
-`runPackDatabaseAutomatically` controls automatic compaction, and
-`resetDatabase` deletes and reinitializes the store. These asynchronous
-storage operations should not run during frame rendering.
+*Attribution: `android-13.0.0`.*
+
+Starting in Android 13.4.0, panning a pitched map clamps the pan offset to the horizon. [Pan clamping](https://github.com/maplibre/maplibre-native/pull/3105)
+
+### Location indicator bearing image order
+
+*Attribution: `android-13.5.0`.*
+
+The Android symbol location indicator can draw its bearing image lower in the image stack so other indicator images can appear above it. [Bearing image order](https://github.com/maplibre/maplibre-native/pull/4408)
+
+### Synchronizing with the animated location puck
+
+*Attribution: `2026-10-maplibre-maplibre-native-release-notes`.*
+
+On Android 13.7.1, read the puck’s current animated position with `LocationComponent.getUserLocation()`. Use `getUserLocationAnimationReferenceTime()` and `getUserLocationAnimationDuration()` to synchronize other graphics with its animation. [Location animation API](https://github.com/maplibre/maplibre-native/pull/4740)
+
+### Public Android location indicator layer
+
+*Attribution: `2026-11-maplibre-maplibre-native-release-notes`.*
+
+Android 13.8.0 makes `LocationIndicatorLayer` and `LocationPropertyFactory` public. Use them to add and style a location indicator directly in the style. [Location indicator API](https://github.com/maplibre/maplibre-native/pull/5026)
+
+## Snapshots and annotation queries
+
+### Hide attribution in snapshots
+
+*Attribution: `android-12.0.0`.*
+
+Starting in Android 12.0.1, the snapshotter can omit attribution from the generated image. [Snapshot attribution](https://github.com/maplibre/maplibre-native/pull/3878)
+
+### Snapshot camera padding
+
+*Attribution: `android-12.0.0`.*
+
+Starting in Android 12.1.0, `MapSnapshotter` supports padding when framing the map in a snapshot. [Snapshot padding](https://github.com/maplibre/maplibre-native/pull/3882)
+
+### Vulkan surface snapshots
+
+*Attribution: `android-13.0.0`.*
+
+Android 13.3.0 adds snapshot support for Vulkan surfaces. Android 13.3.1 corrects surface snapshot timing, and 13.4.0 corrects timing for headless Vulkan snapshots. [Surface snapshots](https://github.com/maplibre/maplibre-native/pull/4314) · [Surface timing fix](https://github.com/maplibre/maplibre-native/pull/4339) · [Headless timing fix](https://github.com/maplibre/maplibre-native/pull/4397)
+
+### Annotation query timeout
+
+*Attribution: `android-12.0.0`.*
+
+Android 12.0.1 adds a timeout to annotation queries, bounding how long a query waits for a result. [Annotation query timeout](https://github.com/maplibre/maplibre-native/pull/3874)
+
+## Renderer lifecycle and diagnostics
+
+### Asynchronous renderer teardown
+
+*Attribution: `android-13.0.0`.*
+
+Android 13.2.0 adds an option to delete the renderer backend asynchronously. When enabled, teardown can continue after deletion is requested. [Renderer deletion option](https://github.com/maplibre/maplibre-native/pull/4287)
+
+### Android Vulkan surface resizing and recovery
+
+*Attribution: `2026-10-maplibre-maplibre-native-release-notes`.*
+
+Vulkan `SurfaceView` resizing in Android 13.5.3 and 13.7.1 returns control to the UI thread before the render thread draws the resized frame. In 13.7.1, failed surface or swapchain rebuilds are retried on the next frame, and a surface lost during presentation is recreated. [Vulkan resize](https://github.com/maplibre/maplibre-native/pull/4705) · [Vulkan recovery](https://github.com/maplibre/maplibre-native/pull/4730)
+
+### Android render error messages
+
+*Attribution: `2026-11-maplibre-maplibre-native-release-notes`.*
+
+In Android 13.8.0, override `MapView.OnRenderErrorListener.onRenderError(String message)` to receive the render error text. Listeners implementing only `onRenderError()` still receive callbacks. [Listener overload](https://github.com/maplibre/maplibre-native/pull/5070)
+
+### Vulkan draw-call totals
+
+*Attribution: `2026-10-maplibre-maplibre-native-release-notes`.*
+
+In Android 13.7.1, `RenderingStats.totalDrawCalls` counts all Vulkan draw calls, including draws beyond the tile clipping masks. [Vulkan draw-call accounting](https://github.com/maplibre/maplibre-native/pull/4719)
+
+## HTTP integration and offline storage
+
+### HTTP packages and on-demand default client
+
+*Attribution: `android-13.0.0`.*
+
+The Android API reference reserves `org.maplibre.android.http` for SDK-internal use. It lists the modular HTTP API under `org.maplibre.android.module.http`. [Internal HTTP package](https://maplibre.org/maplibre-native/android/api/-map-libre%20-native%20-android/org.maplibre.android.http/index.html) · [Modular HTTP package](https://maplibre.org/maplibre-native/android/api/-map-libre%20-native%20-android/org.maplibre.android.module.http/index.html)
+
+Starting in Android 13.4.0, the SDK creates its default `OkHttpClient` on demand. An app that supplies its own client can avoid creating the default client. [HTTP client change](https://github.com/maplibre/maplibre-native/pull/4411)
+
+### Offline region lookup and import
+
+Call `OfflineManager` on the UI thread and handle asynchronous results in its main-thread callbacks. Use `getOfflineRegion` to look up a region by its database ID and `mergeOfflineRegions` to import regions from a second offline database. [OfflineManager API](https://maplibre.org/maplibre-native/android/api/-map-libre%20-native%20-android/org.maplibre.android.offline/-offline-manager/index.html)
+
+### Offline region retention and revalidation
+
+An inactive region can still serve downloaded resources. `OfflineRegion.invalidate` revalidates resources with the server and can reuse unchanged data, while `OfflineRegion.delete` makes the region's resources eligible for eviction. [OfflineRegion API](https://maplibre.org/maplibre-native/android/api/-map-libre%20-native%20-android/org.maplibre.android.offline/-offline-region/index.html)
+
+### Ambient cache controls
+
+Use `setMaximumAmbientCacheSize` to set the limit in bytes or `invalidateAmbientCache` to force revalidation. `clearAmbientCache` preserves resources required by explicit offline regions, and `putResourceWithUrl` can seed the cache with response bytes and HTTP cache metadata. [OfflineManager API](https://maplibre.org/maplibre-native/android/api/-map-libre%20-native%20-android/org.maplibre.android.offline/-offline-manager/index.html)
+
+### Offline database maintenance
+
+Use `packDatabase` to compact the database and `runPackDatabaseAutomatically` to control automatic compaction. `resetDatabase` deletes and reinitializes the offline database. [OfflineManager API](https://maplibre.org/maplibre-native/android/api/-map-libre%20-native%20-android/org.maplibre.android.offline/-offline-manager/index.html)

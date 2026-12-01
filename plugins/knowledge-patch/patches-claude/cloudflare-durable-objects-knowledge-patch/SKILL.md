@@ -10,167 +10,202 @@ metadata:
 
 # Cloudflare Durable Objects
 
-Use this skill when designing, configuring, deploying, migrating, or testing
-Cloudflare Durable Objects. Check the project configuration and compatibility
-date first, then use the topic reference that matches the task.
+Load this skill when changing Durable Object class lifecycle declarations,
+storage, alarms, placement, RPC, WebSockets, or Workers tests. It also covers
+code rollout, tracing, Preview profiling, spending limits, and Container TCP routing.
+Use the quick references below for compatibility-sensitive decisions and the
+topic files for complete conditions, limits, and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [deployment-lifecycle.md](references/deployment-lifecycle.md) | SQLite namespace creation, declarative exports, tombstones, renames, transfers, environments, and rollout compatibility |
-| [storage-and-sql.md](references/storage-and-sql.md) | SQL cursors and transactions, SQLite extensions, PITR, synchronous KV, and loopback exports |
-| [identity-and-placement.md](references/identity-and-placement.md) | Object names, jurisdictions, ID spaces, and placement hints |
-| [concurrency-eviction-and-alarms.md](references/concurrency-eviction-and-alarms.md) | Gates, atomic writes, hibernation eligibility, eviction, uniqueness, schema migration, shutdown, alarms, and local persistence |
-| [websocket-hibernation.md](references/websocket-hibernation.md) | Hibernation handlers, attachments, tags, auto-responses, event timeouts, and closing sockets |
-| [testing.md](references/testing.md) | Vitest configuration, binding types, HTTP integration, storage isolation, alarm execution, and eviction helpers |
+| [Deployment and class lifecycle](references/deployment-lifecycle.md) | Class exports, legacy migrations, rename and transfer sequencing, code rollout, development, logs, traces, profiles, spending limits |
+| [Storage and SQL](references/storage-and-sql.md) | SQLite availability, schema migrations, SQL cursors, transactions, KV APIs, recovery bookmarks, data and alarm deletion |
+| [Concurrency, eviction, and alarms](references/concurrency-eviction-and-alarms.md) | Initialization, Dynamic Workers, hibernation, pending I/O, shutdown, aborts, alarm retries |
+| [Identity and placement](references/identity-and-placement.md) | Named and serialized IDs, jurisdictions, location hints, loopback and Actors SDK routing, RPC retries, Container TCP routing |
+| [WebSocket hibernation](references/websocket-hibernation.md) | Tags, attachments, automatic responses, close handling, event limits, Python, local runtime requirements |
+| [Testing Durable Objects](references/testing.md) | Vitest dependencies and plugin setup, binding types, HTTP tests, shared storage, IDs, eviction, alarms |
 
-## Breaking and lifecycle decisions
+## Deployment constraints and compatibility changes
 
-### Create new namespaces with SQLite storage
+### Namespace provisioning and storage choice
 
-Use `new_sqlite_classes` in legacy migrations, or `storage: "sqlite"` in the
-declarative `exports` map. SQLite-backed objects are the recommended default
-for new classes and are the only backend with SQL and point-in-time recovery.
+Accounts without an existing KV-backed namespace must use SQLite for new
+namespaces. A legacy `new_classes` migration fails on those accounts; use
+`new_sqlite_classes` when using migrations.
 
-Do not assume an existing KV-backed namespace can be converted to SQLite.
-Accounts without an existing KV-backed namespace cannot create their first one
-with `new_classes`.
+For `exports`, new namespaces require `sqlite`. Adopt existing namespaces with
+their current backend: `storage: "sqlite"` for `new_sqlite_classes`, or
+`storage: "legacy-kv"` for `new_classes`. The backend is immutable after
+provisioning; a mismatch fails with `storage_type_mismatch`.
+Set `storage` on live and `expecting-transfer` entries; omit it on tombstones.
 
-```toml
-[[migrations]]
-tag = "v1"
-new_sqlite_classes = ["Room"]
-```
+### Class lifecycle declarations
 
-### Choose exactly one class-lifecycle system
+Use `exports` in place of `migrations`, keyed by class name. The default state
+is `created`; `deleted`, `renamed`, and `transferred` are tombstones, and
+`expecting-transfer` prepares the receiving class.
 
-Use either the ordered `migrations` array or Wrangler's current-state `exports`
-map in one Worker, never both. Existing Workers can retain migrations. Moving
-from migrations to exports preserves namespace data but is one-way, and the
-declared storage backend cannot later be changed in place.
+A code export alone does not provision a namespace. Every provisioned namespace
+needs a live entry or tombstone, and every live entry must name a code export.
+Removing both the entry and class leaves an orphaned namespace and fails deploy.
 
-```jsonc
-{
-  "exports": {
-    "Room": { "type": "durable-object", "storage": "sqlite" }
-  }
-}
-```
+After adopting `exports`, switching back to `migrations` is rejected. Omitting
+both fields reconciles against an empty map. Apply lifecycle changes with
+`wrangler deploy`: `wrangler versions upload` rejects configurations containing
+`exports` entries, gradual deployments cannot apply these changes, and rollbacks
+cannot cross an `exports` lifecycle change.
 
-Every desired or provisioned namespace needs an `exports` entry. Live entries
-need matching code plus `storage`; tombstones must omit `storage`.
+Named environments inherit top-level `exports` unless overridden with
+`env.<name>.exports`. Each environment has its own namespaces, so inherited
+tombstones act on that environment's namespaces when deployed.
 
-### Stage renames and transfers
+### Deletion, rename, and transfer sequencing
 
-For a zero-downtime rename, deploy an old-name code alias first. Then deploy an
-old-name `renamed` tombstone and the new live entry while keeping the alias.
-Remove the alias only after rollout.
+- For a `deleted` tombstone, remove the class export and local binding.
+  Other Workers must drop their bindings before the namespace and data are
+  permanently deleted. Redeploy Workers listed by
+  `tombstone_delete_blocked_by_external_bindings` without those bindings first.
+- For a rename, keep both names exported during rollout and make the destination
+  a live entry in the same map. Free an occupied destination with a `deleted`
+  tombstone in a prior deploy. Remove the old code alias only after rollout.
+- For an `exports` transfer, prepare the target with `expecting-transfer`
+  before adding its local binding, then commit from the source with `transferred`.
+  After source rollout, deploy the target with a live entry matching the backend
+  and add its binding. The Workers must share an account and dispatch namespace
+  context; the source must own the namespace and the target name must be available.
+- Remove old tombstones once Wrangler lists them under `Safe to remove from exports`.
+  A `stale_tombstone` can still be needed by external bindings.
 
-For a cross-Worker declarative transfer, deploy the target's
-`expecting-transfer` entry first, then the source's `transferred` tombstone.
-Make the target live and update bindings only after the handoff commits.
+See the deployment reference for the full rename, transfer, cancellation,
+binding cleanup, and legacy migration procedures.
 
-Keep lifecycle tombstones until reconciliation explicitly reports them safe to
-remove. Lifecycle changes require a full `wrangler deploy`; they cannot use a
-versions-only upload or gradual deployment, and rollback cannot cross them.
+### Alarm deletion and abort retries
 
-## Storage and transaction quick reference
+From Worker compatibility date `2026-02-24`, `deleteAll()` clears stored data and
+the scheduled alarm on both SQLite-backed and KV-backed objects. On earlier dates,
+enable `delete_all_deletes_alarm` in `compatibility_flags`, or call `deleteAlarm()`
+separately. SQLite data deletion is atomic; a failed legacy KV deletion can leave keys.
 
-### Materialize SQL cursors before yielding
+An in-progress alarm interrupted by `ctx.abort()` retries after reset by default.
+Pass `{ retryAlarm: false }` as the second argument on every abort path that should
+suppress it, including concurrent requests. Local use requires Wrangler 4.126.0
+or later. `ctx.abort()` immediately resets the object; its logged JavaScript
+`Error` bypasses application `catch` blocks.
 
-A SQL cursor is not a stable snapshot across `await`. Convert it to an array
-synchronously before external I/O so resumed iteration cannot observe later
-mutations or rolled-back writes.
+### WebSocket close compatibility
 
-```ts
-const rows = this.ctx.storage.sql.exec(
-  "SELECT * FROM users",
-).toArray();
-await sendRows(rows);
-```
+`web_socket_auto_reply_to_close` is enabled by default from compatibility date
+`2026-04-07`. With it disabled, call `ws.close(code, reason)` in
+`webSocketClose()` to avoid abnormal closure (`1006`).
 
-### Use storage transaction callbacks
+## Storage quick reference
 
-Do not send `BEGIN`, `SAVEPOINT`, or related transaction statements through
-`sql.exec()`. Use `transactionSync()` for synchronous SQL or KV work. Its
-callback must not return a promise; throwing rolls the transaction back.
+- `PRAGMA user_version` is unsupported. Track applied schema migrations in a table
+  and check it when each object instance initializes.
+- Consecutive SQLite writes without an intervening `await` share an implicit
+  transaction. Use `this.ctx.storage.transaction()` for awaited writes that must
+  commit together. SQL and KV operations on `ctx.storage` participate in that
+  callback without its `txn` argument.
+- `transactionSync()` takes a synchronous callback and rolls back if it throws.
+  `ctx.storage.sql.exec()` rejects transaction-control SQL such as
+  `BEGIN TRANSACTION` and `SAVEPOINT`.
+- Materialize SQL rows with `cursor.toArray()` or `Array.from(cursor)` before
+  yielding. A cursor resumed after `await` can see later changes, including
+  writes from an implicit transaction that may still roll back.
+- Multi-statement `ctx.storage.sql.exec()` binds arguments to the final statement
+  and returns its cursor. Use separate calls for earlier statements needing bindings.
+- `cursor.raw()` and object iteration advance the same cursor; `toArray()` consumes
+  remaining rows. On a fresh cursor, `one()` throws for zero or multiple rows.
+- SQL numbers can round large 64-bit integers. Select `CAST(id AS TEXT)` for an exact value.
+- SQLite `ctx.storage.kv` provides synchronous KV access to the same data as the
+  asynchronous API. That data is inaccessible through SQL, even if `__cf_kv` is listed.
+- The output gate holds outbound `fetch()` requests and replies until pending
+  storage writes commit. With `allowUnconfirmed`, await `storage.sync()` before
+  sending a message that depends on prior writes being durable.
+- In deployed SQLite-backed objects, recovery bookmarks restore SQL and KV.
+  `getBookmarkForTime()` accepts a date or epoch milliseconds within the past
+  30 days; await `onNextSessionRestoreBookmark()` and restart the object.
 
-Consecutive writes without an intervening `await` are coalesced into an atomic
-implicit transaction. Awaiting non-storage I/O allows another request to
-interleave, so revalidate dependent state before writing.
+## Concurrency, eviction, and code rollout
 
-### Treat destructive reset and restore as lifecycle events
+A `ctx.blockConcurrencyWhile()` callback resets the object if it exceeds
+30 seconds or lets an exception escape. Handle recoverable initialization errors
+inside it if the instance can continue safely. The runtime can deliver events the
+callback explicitly initiates while holding unrelated events until completion.
 
-On compatibility date `2026-02-24` or later, `ctx.storage.deleteAll()` also
-deletes the alarm. PITR applies to the whole SQLite database, including values
-written through the KV API, and a scheduled restore takes effect on the next
-session. PITR and `ctx.abort()` are unavailable in local development.
+Eligible objects can hibernate after 10 seconds of inactivity. A non-hibernatable
+idle object is normally evicted after 70–140 seconds. Active outbound TCP sockets
+opened with `connect()` and outbound WebSockets defer idle eviction for up to
+15 minutes per connection; reaching that cap does not close the connection.
 
-## Identity and placement quick reference
+From compatibility date `2026-10-01`, pending service binding requests, calls to
+other Durable Objects, `this.ctx.container.monitor()`, promises passed to
+`this.ctx.waitUntil()`, and pending timers prevent idle eviction for up to
+15 minutes per operation. Enable this on older dates with
+`durable_object_io_tasks_prevent_eviction`, or opt out with
+`durable_object_io_tasks_do_not_prevent_eviction`.
 
-Use `getByName()` when identity is derived from an application name. Such an
-object can read that name through `ctx.id.name`, subject to the documented
-access and length restrictions.
+After deployment, active objects can keep their code for up to 300 seconds by
+default. Hibernation within the window adopts new code on the next request while
+keeping hibernatable WebSockets connected; expiry resets the object. Runtime
+updates can reset it sooner. `max_delay` accepts 0–86400 seconds with millisecond
+precision in `durable_objects.code_update_strategy` using `mode = "deferred"`.
+Keep Worker and Durable Object RPC interfaces compatible across versions;
+version skew can last for the duration of a gradual deployment.
 
-Use `namespace.jurisdiction("us" | "eu" | "fedramp")` for residency. Each
-jurisdiction has a distinct ID space, so never pass a scoped ID to another
-scoped namespace. The unscoped namespace can resolve restricted IDs.
+## Identity, calls, and routing
 
-Location hints affect only first placement and never relocate an existing
-object. Treat every hint as best effort.
+`this.ctx.id.name` exposes names from `idFromName()` or `getByName()`, including
+in alarms. It is `undefined` for `newUniqueId()`, access through `idFromString()`,
+or names longer than 1,024 bytes. Restore serialized IDs through their original
+namespace; invalid strings or another namespace's IDs throw synchronously.
 
-## Concurrency and durability quick reference
+The `us` jurisdiction keeps execution and persisted data in the United States;
+calling Workers can access the object from anywhere. The same name produces
+different IDs in different jurisdictions and in the unscoped namespace.
+`getByName(name, { locationHint })` accepts a best-effort initial placement hint.
 
-Storage awaits receive input-gate protection; `fetch()`, R2, and other
-non-storage awaits do not. Output gates delay outgoing responses and requests
-until pending storage writes finish.
+Eligible `fetch()` and RPC delivery failures from Workers or other Durable Objects
+get up to four retries started within 10 seconds by default. Object-thrown
+exceptions and errors with `.overloaded` set to `true` are skipped. If delivery
+is uncertain, the object rejects a retry when the first attempt arrived; mark
+an idempotent method with `retryable()` to allow execution again in that case.
 
-Do not rely on process memory for durable truth. Eligible idle objects can
-hibernate, eviction discards memory, and there is no shutdown finalizer. Save
-checkpoints incrementally and rebuild transient state in the constructor.
+With Wrangler 4.158.0 or later, use `retryable()` and configure a stub's `retry`
+through `get()` or `getByName()`: `maxRetries` is 0–10 and `timeoutMs` is
+500–60,000. Set `maxRetries: 0` when the caller handles retries.
+The identity reference also covers loopback bindings, Actors SDK routing, and
+Spectrum's public beta for inbound TCP through a Durable Object to a Container.
 
-Run SQLite schema migrations in `blockConcurrencyWhile()` and track versions
-in a normal table because `PRAGMA user_version` is unsupported.
+## WebSockets and tests
 
-Alarms are at-least-once, non-recurring work. Make the handler idempotent and
-schedule the next alarm explicitly.
+Attachments store a structured-clone snapshot of up to 16,384 serialized bytes
+for a connection's lifetime, including hibernation. Save changes again with
+`ws.serializeAttachment(value)` and handle a missing attachment as `null`.
+Protocol Ping frames receive Pong without waking the object; control frames
+bypass `webSocketMessage()`. A single `WebSocketRequestResponsePair` can answer
+matching messages on all hibernatable sockets without waking the object.
 
-## WebSocket hibernation quick reference
+Tests in one file using the same object ID share persisted writes. Use fresh IDs
+when a test needs empty storage. Test eviction waits up to 30 seconds for requests
+to drain; the next stub call gets a fresh instance with persisted storage intact.
+WebSockets hibernate by default during eviction; `webSockets: "close"` closes them.
+`runDurableObjectAlarm(stub)` fires a pending alarm immediately and returns whether
+one ran. Restart `wrangler dev` after code edits when testing alarms.
+The testing reference preserves both Workers test integration and plugin setup,
+including their package dependencies, TypeScript types, and examples.
 
-For inbound hibernating WebSockets, accept the server endpoint with
-`ctx.acceptWebSocket()` and implement Durable Object handlers such as
-`webSocketMessage()` and `webSocketClose()`. Calling standard `ws.accept()`
-does not enable hibernation, and outbound WebSockets cannot hibernate.
+## Operational checks
 
-Persist small connection metadata with `serializeAttachment()` whenever it
-changes. Use Durable Object storage for state larger than 16,384 bytes or state
-that must outlive a closed connection.
+Starting in Wrangler 4.116.0, `wrangler check startup` reports raw and gzip bundle
+sizes plus local CPU timing. Deploy or upload a version for authoritative startup
+timing. Enabling `wrangler tail` or dashboard logs can replace a running object;
+WebSocket request logs arrive when the connection closes.
 
-Use tags for bounded grouping, auto-responses for simple request/response pairs
-that should not wake the object, and an event timeout when hibernatable handler
-runtime must be capped.
-
-## Deployment compatibility
-
-Worker and Durable Object code can be temporarily mismatched during rollout,
-for seconds to minutes and longer with gradual deployment. Keep HTTP and RPC
-contracts compatible across adjacent releases.
-
-Named environments inherit top-level lifecycle exports unless overridden, but
-each environment has separate namespaces and tombstones. Verify the intended
-environment before any rename, deletion, or transfer.
-
-## Testing quick reference
-
-Use the Workers Vitest configuration plugin, augment `ProvidedEnv` for typed
-bindings, call `exports.default.fetch()` for Worker-level integration, and use
-`env` bindings for direct stub tests.
-
-Eviction helpers reset running instances while retaining durable storage.
-Storage also persists across tests in the same test file for the same object
-ID, so use distinct IDs when isolation matters.
-
-Use `runDurableObjectAlarm(stub)` to execute a scheduled alarm immediately and
-assert its boolean result. Restart `wrangler dev` after editing alarm code if
-local alarm methods fail following a hot reload.
+Workers tracing follows JavaScript RPC calls into Durable Objects. Preview
+profiling uses that Preview's object IDs because each Preview has its own namespaces.
+Account-wide Durable Object spend limits count recorded spend for the current
+billing period. Reporting and blocking can lag, so spend can exceed the threshold;
+turn off **Block usage** for email alerts alone.

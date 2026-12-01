@@ -1,115 +1,260 @@
 # Security Advisories and Patch Floors
 
-## Contents
+Parenthetical batch identifiers attribute guidance; applicable versions and
+fix versions are stated in each entry.
 
-- [Minimum patch floors](#minimum-patch-floors)
-- [TLS and QUIC](#tls-and-quic)
-- [Certificate, PKCS, CMS, and S/MIME processing](#certificate-pkcs-cms-and-smime-processing)
-- [Key agreement and elliptic curves](#key-agreement-and-elliptic-curves)
-- [ASN.1 and input bounds](#asn1-and-input-bounds)
-- [Branch-specific command and validation regressions](#branch-specific-command-and-validation-regressions)
+## Branch upgrade floors
 
-Use upstream advisories and the deployment's exact build configuration for final exposure decisions. The entries below preserve the affected surfaces, minimum fixes, and important configuration qualifiers supplied with this patch.
+### September security upgrade (batch: 2026-09-openssl-openssl-release-notes)
 
-## Minimum patch floors
+Upgrade the 3.4, 3.5, 3.6, and 4.0 branches to at least 3.4.8, 3.5.9, 3.6.5, and 4.0.3, respectively. Each release includes high-severity security fixes. [3.4.8 release](https://github.com/openssl/openssl/releases/tag/openssl-3.4.8) · [3.5.9 release](https://github.com/openssl/openssl/releases/tag/openssl-3.5.9) · [3.6.5 release](https://github.com/openssl/openssl/releases/tag/openssl-3.6.5) · [4.0.3 release](https://github.com/openssl/openssl/releases/tag/openssl-4.0.3)
 
-| Branch or affected line | Minimum action covered here | Main reasons |
-| --- | --- | --- |
-| 4.0.0 | Upgrade to 4.0.1 | PKCS#7, OCSP, CMS, PKCS#12, QUIC, CMP/CRMF, DHX, ASN.1, S/MIME, and RSA-recipient flaws |
-| 3.5 | Upgrade to 3.5.5; use 3.5.6 for affected custom TLS group lists | Accumulated high-severity and memory-safety fixes; `DEFAULT` tuple flattening |
-| 3.4 | Upgrade to 3.4.4 | Accumulated high-severity and memory-safety fixes |
-| 3.6.0 | Upgrade to 3.6.1; use 3.6.2 for affected custom TLS group lists | CRL/OCSP regressions; `DEFAULT` tuple flattening |
+### Security upgrade floor (batch: 4.0.0)
 
-Do not treat this table as a substitute for later advisories or branch support status.
+Upgrade 4.0.0 or 4.0.1 deployments to at least 4.0.2. [4.0 advisory index](https://www.openssl-library.org/news/vulnerabilities-4.0/)
 
-## TLS and QUIC
+### OpenSSL 3.0 security upgrade floor (batch: 3.0.21)
 
-### TLS group tuples with `DEFAULT` (CVE-2026-2673)
+For deployments on the OpenSSL 3.0 branch, upgrade to at least 3.0.21 for fixes to
+CVE-2026-45447, CVE-2026-34182, CVE-2026-45445, CVE-2026-7383, CVE-2026-9076,
+CVE-2026-34180, CVE-2026-42766, CVE-2026-42770, and CVE-2026-45446.
+[3.0.21 release](https://github.com/openssl/openssl/releases/tag/openssl-3.0.21)
 
-OpenSSL 3.5.0 through 3.5.5 and 3.6.0 through 3.6.1 TLS 1.3 servers flatten built-in security tuples when `DEFAULT` is interpolated into a custom groups list. This can select a predicted lower-priority classical key share instead of requesting a mutually supported higher-priority group such as X25519MLKEM768.
+### OpenSSL 3.4 security upgrade floor (batch: 3.4.6)
 
-Use the unmodified default list, spell out the tuples, or update to 3.5.6 or 3.6.2.
+For deployments on the OpenSSL 3.4 branch, upgrade to at least 3.4.6 for fixes to
+CVE-2026-45447, CVE-2026-34182, CVE-2026-34183, CVE-2026-45445, CVE-2026-7383,
+CVE-2026-9076, CVE-2026-34180, CVE-2026-34181, CVE-2026-42766, CVE-2026-42768,
+CVE-2026-42769, CVE-2026-42770, and CVE-2026-45446.
+[3.4.6 release](https://github.com/openssl/openssl/releases/tag/openssl-3.4.6)
 
-### Empty protocol lists in `SSL_select_next_proto()` (CVE-2024-5535)
+### OpenSSL 3.5 security upgrade floor (batch: 3.5.7)
 
-Passing a zero-length client protocol list to `SSL_select_next_proto()` can return a pointer past the list, causing a crash or disclosure of up to 255 bytes when the result is sent to the peer. Keep the client list nonempty and correctly assigned; libssl already guarantees this for normal ALPN callback input. Update to 3.0.15, 3.1.7, 3.2.3, or 3.3.2.
+For deployments on the OpenSSL 3.5 branch, upgrade to at least 3.5.7 for fixes to
+CVE-2026-45447, CVE-2026-34182, CVE-2026-34183, CVE-2026-42764, CVE-2026-45445,
+CVE-2026-7383, CVE-2026-9076, CVE-2026-34180, CVE-2026-34181, CVE-2026-42766,
+CVE-2026-42767, CVE-2026-42768, CVE-2026-42769, CVE-2026-42770, and CVE-2026-45446.
+[3.5.7 release](https://github.com/openssl/openssl/releases/tag/openssl-3.5.7)
 
-### TLS 1.3 certificate compression and raw-key fixes
+### OpenSSL 3.6 security upgrade floor (batch: 3.6.3)
 
-OpenSSL 3.4.4 fixes a memory-safety issue in TLS 1.3 certificate compression among its accumulated fixes. OpenSSL 3.4.1 previously fixed raw-public-key handshakes and ECDSA timing. Deployments on the 3.4 branch should use 3.4.4 (security set attributed to batch `3.4.0`).
+For deployments on the OpenSSL 3.6 branch, upgrade to at least 3.6.3 for fixes to
+CVE-2026-45447, CVE-2026-34182, CVE-2026-34183, CVE-2026-35188, CVE-2026-42764,
+CVE-2026-45445, CVE-2026-7383, CVE-2026-9076, CVE-2026-34180, CVE-2026-34181,
+CVE-2026-42765, CVE-2026-42766, CVE-2026-42767, CVE-2026-42768, CVE-2026-42769,
+CVE-2026-42770, and CVE-2026-45446.
+[3.6.3 release](https://github.com/openssl/openssl/releases/tag/openssl-3.6.3)
 
-OpenSSL 3.5.5 also fixes the TLS 1.3 certificate-compression issue as part of its accumulated branch fixes. Deployments on the 3.5 branch should use 3.5.5 or newer (security set attributed to batch `3.5.0`).
+## CMS, PKCS#7, and timestamp verification
 
-### QUIC denial-of-service fixes
+### CMS AEAD parameter validation (batch: 3.5.0)
 
-OpenSSL 4.0.1 fixes unbounded memory growth when a peer floods a QUIC endpoint with `PATH_CHALLENGE` frames (CVE-2026-34183). It also fixes a QUIC server NULL dereference caused by an invalid Initial token when address validation is disabled (CVE-2026-42764).
+The high-severity CMS `AuthEnvelopedData` and `EnvelopedData` parsing fix shipped in 3.0.19, 3.3.6, 3.4.4, 3.5.5, and 3.6.1. Patch the OpenSSL library even in FIPS deployments, since CMS parsing happens outside the FIPS module and the flaw can occur before message authentication. [CVE-2025-15467](https://openssl-library.org/news/vulnerabilities/#CVE-2025-15467)
 
-### Stapled OCSP client failures and double-free
+### PKCS#7 verification BIO ownership (batch: 4.0.0)
 
-OpenSSL 4.0.1 fixes a double-free triggered in TLS clients by a malicious stapled OCSP response (CVE-2026-35188). It also fixes a crash when whole-chain OCSP checking and partial-chain verification are enabled together (CVE-2026-42765).
+Version 4.0.1 fixes a high-severity use-after-free in `PKCS7_verify()` that can occur when the function incorrectly frees a caller-owned BIO during PKCS#7 or S/MIME signature verification. [CVE-2026-45447](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-45447)
 
-OpenSSL 3.6.1 fixes stapled-OCSP handshakes that 3.6.0 servers could fail with various clients. Do not remain on 3.6.0 when relying on stapled OCSP interoperability.
+### CMS authenticated envelope validation (batch: 4.0.0)
 
-## Certificate, PKCS, CMS, and S/MIME processing
+Version 4.0.1 tightens cipher and authentication-tag length validation for CMS `AuthEnvelopedData`. On 4.0.0, `CMS_decrypt()` can accept envelopes that use an unauthenticated cipher or an insecurely short tag. [CVE-2026-34182](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-34182)
 
-### PKCS#7 verification use-after-free
+### RSA recipient selection in CMS and PKCS#7 (batch: 4.0.0)
 
-OpenSSL 4.0.1 fixes a high-severity use-after-free when `PKCS7_verify()` processes crafted PKCS#7 or S/MIME `SignedData` (CVE-2026-45447). Upgrade affected 4.0.0 deployments rather than attempting to validate hostile data in a wrapper.
+Version 4.0.1 enables implicit rejection for RSA PKCS#1 v1.5 key transport in `CMS_decrypt()` and `PKCS7_decrypt()`. Pass the recipient certificate to select the matching `RecipientInfo`, since omitting it can cause OpenSSL to select a substitute key and return invalid plaintext. [CVE-2026-42768](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-42768)
 
-### Authenticated-cipher edge cases
+### Password-based CMS decryption (batch: 4.0.0)
 
-OpenSSL 4.0.1 rejects CMS `AuthEnvelopedData` that substitutes a non-AEAD cipher or an undersized tag (CVE-2026-34182). It honors the caller's IV when AES-OCB is driven through one-shot `EVP_Cipher()` (CVE-2026-45445) and correctly authenticates AAD with an empty AES-SIV or AES-GCM-SIV ciphertext (CVE-2026-45446).
+Version 4.0.1 fixes memory-access errors when processing malformed password-encrypted CMS messages. This includes password-recipient unwrapping through `CMS_decrypt_set1_password()` or `openssl cms -decrypt -pwri_password`. [CVE-2026-42766](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-42766), [CVE-2026-9076](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-9076)
 
-### RSA recipient implicit rejection
+### Padded AES key unwrapping in CMS (batch: 4.0.0)
 
-OpenSSL 4.0.1 uses implicit rejection for RSA PKCS#1 v1.5 key transport in `CMS_decrypt()` and `PKCS7_decrypt()` to close a Bleichenbacher oracle (CVE-2026-42768). Supply the recipient certificate. Without it, the last `RecipientInfo` that yields a plausibly sized key can be selected, and decryption can return garbage content.
+Version 4.0.2 fixes a heap overflow in `CMS_decrypt()` when unwrapping padded AES keys from externally supplied CMS messages. [CVE-2026-63072](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-63072)
 
-### Password-based PKCS#12 and CMS validation
+### Timestamp and signed PKCS#7 verification
 
-OpenSSL 4.0.1 rejects PBMAC1-protected PKCS#12 input whose HMAC key is short enough to permit probabilistic forgery (CVE-2026-34181). It also fixes password-based CMS crashes caused by an omitted KDF field (CVE-2026-42766) and by selecting a stream-mode KEK for RFC 3211 unwrap (CVE-2026-9076).
+Upgrade to 3.0.19, 3.3.6, 3.4.4, 3.5.5, 3.6.1, or extended-support 1.1.1ze on the corresponding branch for validation fixes in `TS_RESP_verify_response()` and `PKCS7_digest_from_attributes()`, including when the latter is reached through signature verification. Extended-support 1.0.2 gets the PKCS#7 fix in 1.0.2zn. [CVE-2025-69420](https://openssl-library.org/news/vulnerabilities/#CVE-2025-69420) · [CVE-2026-22796](https://openssl-library.org/news/vulnerabilities/#CVE-2026-22796)
 
-### CMP and CRMF validation
+## PKCS#12 import and integrity validation
 
-OpenSSL 4.0.1 fixes a CRMF `EncryptedValue` NULL dereference when algorithm parameters are absent (CVE-2026-42767). It restores effective certificate validation for CMP `rootCaKeyUpdate`, preventing an authenticated registration authority from substituting an arbitrary trust anchor (CVE-2026-42769).
+### PBMAC1 checks during PKCS#12 import
 
-### Accumulated 3.4 branch fixes
+The PBMAC1 fix validates the PBKDF2 salt type and derived key length during MAC verification of PKCS#12 files. The affected branches first receive the fix in 3.4.4, 3.5.5, and 3.6.1. [CVE-2025-11187](https://openssl-library.org/news/vulnerabilities/#CVE-2025-11187)
 
-OpenSSL 3.4.4 fixes high-severity and memory-safety issues in PBMAC1 and PKCS#12, CMS `AuthEnvelopedData`, unknown-cipher lookup, TLS 1.3 certificate compression, line-buffer BIOs, low-level OCB, timestamp verification, and PKCS#7. The covered identifiers are CVE-2025-11187, CVE-2025-15467, CVE-2025-15468, CVE-2025-66199, CVE-2025-68160, CVE-2025-69418 through CVE-2025-69421, CVE-2026-22795, and CVE-2026-22796.
+### PKCS#12 friendly names, encrypted contents, and attributes
 
-This floor also includes OpenSSL 3.4.3 fixes for RFC 3211 unwrap, SM2, and HTTP `no_proxy` flaws and OpenSSL 3.4.1 fixes for raw-public-key handshakes and ECDSA timing.
+The first fixes for these PKCS#12 import paths are in 3.0.19, 3.3.6, 3.4.4, 3.5.5, 3.6.1, and extended-support 1.1.1ze. Audit `PKCS12_get_friendlyname()` calls separately from `PKCS12_parse()` because friendly-name conversion uses a distinct path, and use 1.0.2zn or later on extended-support 1.0.2 for the encrypted-contents fix. [CVE-2025-69419](https://openssl-library.org/news/vulnerabilities/#CVE-2025-69419) · [CVE-2025-69421](https://openssl-library.org/news/vulnerabilities/#CVE-2025-69421) · [CVE-2026-22795](https://openssl-library.org/news/vulnerabilities/#CVE-2026-22795)
 
-### Accumulated 3.5 branch fixes
+### PBMAC1 key validation in PKCS#12 (batch: 4.0.0)
 
-OpenSSL 3.5.5 fixes high-severity and memory-safety issues in PBMAC1 and PKCS#12, CMS `AuthEnvelopedData`, unknown-cipher lookup, `openssl dgst` inputs larger than 16 MiB, TLS 1.3 certificate compression, line-buffer BIOs, low-level OCB, timestamp verification, and PKCS#7. The covered identifiers are CVE-2025-11187, CVE-2025-15467 through CVE-2025-15469, CVE-2025-66199, CVE-2025-68160, CVE-2025-69418 through CVE-2025-69421, CVE-2026-22795, and CVE-2026-22796.
+Version 4.0.1 rejects insecurely short HMAC keys in PBMAC1-protected PKCS#12 files. A file accepted by 4.0.0 can fail integrity validation after the upgrade. [CVE-2026-34181](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-34181)
 
-OpenSSL 3.5.4 fixes out-of-bounds access in RFC 3211 unwrap and HTTP `no_proxy` handling plus an SM2 timing side channel on 64-bit Arm (CVE-2025-9230 through CVE-2025-9232). These fixes are present in later 3.5 releases.
+## TLS negotiation and certificate handling
 
-## Key agreement and elliptic curves
+### TLS 1.3 group preference with `DEFAULT`
 
-### FFC-DH peer validation
+OpenSSL 3.5.0–3.5.5 and 3.6.0–3.6.1 flatten the preference tuples when a TLS server includes `DEFAULT` in a custom group list, so a client that supports a preferred hybrid group can still negotiate a classical group if it initially sends only a classical key share. Upgrade to 3.5.6 or 3.6.2 or later on the respective branch to preserve the tuples and allow a HelloRetryRequest for the preferred group, or use the built-in list as-is or spell out the tuples explicitly. [CVE-2026-2673](https://openssl-library.org/news/vulnerabilities/#CVE-2026-2673)
 
-OpenSSL 4.0.1 fixes `EVP_PKEY_derive_set_peer()` validation for DHX keys so an attacker cannot supply a forged `q` and recover a long-lived private key through small-subgroup exchanges (CVE-2026-42770). Unlike most 4.0.1 issues in this set, the flaw also affects the FIPS module.
+### Receiving compressed TLS certificates (batch: 3.5.0)
 
-### Explicit binary-field curve parameters (CVE-2024-9143)
+The certificate size limit applies before decompression after the fixes in 3.3.6, 3.4.4, 3.5.5, and 3.6.1. On affected builds, TLS clients and servers that request client certificates can disable receive-side certificate compression with `SSL_CTX_set_options(ctx, SSL_OP_NO_RX_CERTIFICATE_COMPRESSION)`. [CVE-2025-66199](https://openssl-library.org/news/vulnerabilities/#CVE-2025-66199)
 
-Low-level `EC_GROUP_new_curve_GF2m()`, `EC_GROUP_new_from_params()`, and supporting `BN_GF2m_*()` APIs can access memory out of bounds when given an untrusted explicit field polynomial with a zero constant term. Named curves and X.509's X9.62 encoding cannot express the problematic input. Fixes are in 3.0.16, 3.1.8, 3.2.4, and 3.3.3.
+### TLS and DTLS raw public key verification
 
-## ASN.1 and input bounds
+When authenticating a server with RFC 7250 raw public keys on 3.2.0–3.2.3, 3.3.0–3.3.2, or 3.4.0, a successful handshake under `SSL_VERIFY_PEER` can still leave a failed verification result. Upgrade to 3.2.4, 3.3.3, or 3.4.1 or later on the respective branch, or require `SSL_get_verify_result(ssl) == X509_V_OK` before using the connection. [CVE-2024-12797](https://openssl-library.org/news/vulnerabilities/#CVE-2024-12797)
 
-### ASN.1 and S/MIME input bounds
+### ALPN protocol list validation
 
-OpenSSL 4.0.1 fixes oversized primitive DER input causing a heap over-read through `d2i_*()` on 64-bit Unix (CVE-2026-34180), crafted email input causing `X509_VERIFY_PARAM_set1_email()` to read out of bounds (CVE-2026-42771), and an integer overflow leading to a heap overflow in ASN.1 multibyte-string conversion (CVE-2026-7383).
+When calling `SSL_select_next_proto()` for ALPN, pass the peer's list as the client argument, validate that the configured server list is nonempty, and handle `OPENSSL_NPN_NO_OVERLAP` without using the fallback output. The empty-client-list overread was fixed in 3.0.15, 3.1.7, 3.2.3, and 3.3.2 on the affected 3.x branches. [CVE-2024-5535](https://openssl-library.org/news/vulnerabilities/#CVE-2024-5535)
 
-### Expected-name checks with `otherName` (CVE-2024-6119)
+### TLS raw public keys with no certificate (batch: 4.0.0)
 
-Comparing an expected DNS name, email address, or IP address with a certificate's malformed `otherName` subject alternative name can terminate the application. Chain validation without an expected-name check is unaffected. Fixes are in 3.0.15, 3.1.7, 3.2.3, and 3.3.2.
+For TLS clients or servers using raw public keys on 4.0.0 or 4.0.1, configure a certificate matching the local private key to avoid a crash during certificate signature algorithm negotiation. A self-signed certificate suffices, and key-only deployments require 4.0.2 for the fix. [CVE-2026-14457](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-14457)
 
-## Branch-specific command and validation regressions
+### TLS client OCSP response handling (batch: 4.0.0)
 
-### `x509` trust-rejection fix
+Version 4.0.1 fixes a TLS client double-free during stapled OCSP response checking. Version 4.0.2 fixes a separate leak when a response contains no entries and the client enables `X509_V_FLAG_OCSP_RESP_CHECK` or `X509_V_FLAG_OCSP_RESP_CHECK_ALL`. [CVE-2026-35188](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-35188), [CVE-2026-54876](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-54876)
 
-OpenSSL 3.5.0's `x509` command can add a trusted use when asked to add a rejected use (CVE-2025-4575). Use 3.5.1 or newer for correct trust-purpose output.
+### Whole-chain OCSP with partial chains (batch: 4.0.0)
 
-### CRL-check-all regression
+Use 4.0.1 or later when combining `X509_V_FLAG_OCSP_RESP_CHECK_ALL` with `X509_V_FLAG_PARTIAL_CHAIN`. On 4.0.0, verification can crash if the trusted anchor is not self-signed. [CVE-2026-42765](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-42765)
 
-OpenSSL 3.6.1 restores the behavior of `X509_V_FLAG_CRL_CHECK_ALL` that existed before 3.6.0. Do not remain on 3.6.0 when the application depends on that flag's established whole-chain behavior.
+### Context switching during a TLS handshake (batch: 2026-09-openssl-openssl-release-notes)
+
+Versions 3.4.8, 3.5.9, 3.6.5, and 4.0.3 fix an out-of-bounds access that can follow a call to `SSL_set_SSL_CTX()` during a handshake. [CVE-2026-72897](https://openssl-library.org/news/vulnerabilities/#CVE-2026-72897)
+
+## QUIC and DTLS resource handling
+
+### QUIC flow control and resource limits (batch: 2026-09-openssl-openssl-release-notes)
+
+Versions 3.4.8, 3.5.9, 3.6.5, and 4.0.3 enforce connection-level flow control for QUIC streams and fix excessive resource use in fragment reassembly, `STREAM` fragment metadata, and the `RETIRE_CONNECTION_ID` backlog. [CVE-2026-75804](https://openssl-library.org/news/vulnerabilities/#CVE-2026-75804) · [CVE-2026-42772](https://openssl-library.org/news/vulnerabilities/#CVE-2026-42772) · [CVE-2026-54873](https://openssl-library.org/news/vulnerabilities/#CVE-2026-54873) · [CVE-2026-84784](https://openssl-library.org/news/vulnerabilities/#CVE-2026-84784)
+
+### QUIC anti-amplification accounting (batch: 2026-09-openssl-openssl-release-notes)
+
+Versions 3.5.9, 3.6.5, and 4.0.3 correct QUIC amplification credit accounting before peer address validation. [CVE-2026-35191](https://openssl-library.org/news/vulnerabilities/#CVE-2026-35191)
+
+### DTLS retransmission and record handling (batch: 2026-09-openssl-openssl-release-notes)
+
+Versions 3.4.8, 3.5.9, 3.6.5, and 4.0.3 fix DTLS handshake retransmissions and a denial of service in DTLS 1.2 AEAD record handling. [CVE-2026-84782](https://openssl-library.org/news/vulnerabilities/#CVE-2026-84782) · [CVE-2026-75806](https://openssl-library.org/news/vulnerabilities/#CVE-2026-75806)
+
+### QUIC pending connection limit (batch: 4.0.0)
+
+Version 4.0.2 limits each QUIC listener to 256 connections waiting to be accepted by default. Applications can adjust the limit with `SSL_set_value_uint()`. [CVE-2026-14456](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-14456)
+
+### QUIC listener address validation (batch: 4.0.0)
+
+Keep the default address validation on 4.0.0 listeners. Using `SSL_LISTENER_FLAG_NO_VALIDATE` with `SSL_new_listener()` exposes a crash in initial-packet processing that 4.0.1 fixes. [CVE-2026-42764](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-42764)
+
+### QUIC packet handling fixes (batch: 4.0.0)
+
+Version 4.0.1 fixes memory exhaustion from `PATH_CHALLENGE` handling on clients and servers. Version 4.0.2 also fixes a listener double-free during connection creation and memory growth from retained ACK-only packet metadata. [4.0.1 release](https://github.com/openssl/openssl/releases/tag/openssl-4.0.1), [4.0.2 release](https://github.com/openssl/openssl/releases/tag/openssl-4.0.2)
+
+### DTLS future-epoch buffering (batch: 4.0.0)
+
+Version 4.0.2 fixes excessive memory use when DTLS buffers future-epoch records during the handshake. Capping concurrent associations also bounds the total exposure on earlier 4.0 versions. [CVE-2026-54874](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-54874)
+
+### Cipher lookup on QUIC connections
+
+Applications calling `SSL_CIPHER_find()` on QUIC connections should upgrade to the first fixed release on their branch, 3.3.6, 3.4.4, 3.5.5, or 3.6.1. The fix lets the caller handle an unrecognized cipher ID as a lookup failure. [CVE-2025-15468](https://openssl-library.org/news/vulnerabilities/#CVE-2025-15468)
+
+## Cipher and signature correctness
+
+### AES-OCB through low-level APIs
+
+Use EVP for OCB if calling `CRYPTO_ocb128_encrypt()` or `CRYPTO_ocb128_decrypt()` directly on a hardware-accelerated build, where a partial final block can be left unprotected. The low-level fixes first shipped in 3.0.19, 3.3.6, 3.4.4, 3.5.5, 3.6.1, and extended-support 1.1.1ze. [CVE-2025-69418](https://openssl-library.org/news/vulnerabilities/#CVE-2025-69418)
+
+### AES-OCB one-shot IV handling (batch: 4.0.0)
+
+On 4.0.0, `EVP_Cipher()` can discard the caller's AES-OCB IV, causing nonce reuse. Use `EVP_CipherUpdate()` and `EVP_CipherFinal_ex()` for AES-OCB, or upgrade to 4.0.1 for the one-shot fix. [CVE-2026-45445](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-45445)
+
+### One-shot AEAD with empty ciphertext (batch: 4.0.0)
+
+Use 4.0.2 or later if decryption relies on `EVP_Cipher()` to verify tags on empty ChaCha20-Poly1305 or AES-OCB ciphertexts. The same release fixes tag checking for empty ciphertext in CCM mode. [CVE-2026-75803](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-75803), [4.0.2 release](https://github.com/openssl/openssl/releases/tag/openssl-4.0.2)
+
+### Empty AES-SIV and AES-GCM-SIV messages (batch: 4.0.0)
+
+Version 4.0.1 fixes incorrect authentication of associated data when an application using AES-SIV or AES-GCM-SIV through EVP proceeds directly to `EVP_DecryptFinal_ex()` for an empty ciphertext. [CVE-2026-45446](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-45446)
+
+### AES-SIV authentication result (batch: 2026-09-openssl-openssl-release-notes)
+
+Versions 3.5.9, 3.6.5, and 4.0.3 fix an AES-SIV decryption bug where `EVP_DecryptFinal()` could report a stale success result after authentication failed. [3.5.9 release](https://github.com/openssl/openssl/releases/tag/openssl-3.5.9) · [3.6.5 release](https://github.com/openssl/openssl/releases/tag/openssl-3.6.5) · [4.0.3 release](https://github.com/openssl/openssl/releases/tag/openssl-4.0.3)
+
+### Non-NIST EC and SM2 timing (batch: 2026-09-openssl-openssl-release-notes)
+
+Versions 3.4.8, 3.5.9, 3.6.5, and 4.0.3 fix timing side channels in non-NIST EC scalar multiplication and SM2 signature generation. They also fix non-constant-time SM2 scalar multiplication on ARM64 and RISC-V. [CVE-2026-54872](https://openssl-library.org/news/vulnerabilities/#CVE-2026-54872) · [CVE-2026-77696](https://openssl-library.org/news/vulnerabilities/#CVE-2026-77696) · [CVE-2026-54875](https://openssl-library.org/news/vulnerabilities/#CVE-2026-54875)
+
+### One-shot signature verification in `openssl dgst` (batch: 3.5.0)
+
+Version 3.5.5 fixes silent truncation of inputs larger than 16 MiB on the `openssl dgst` one-shot path (CVE-2025-15469). OpenSSL 3.6.1 also fixes the one-shot CLI path used for Ed25519, Ed448, and ML-DSA. Reverify oversized files signed on an affected CLI with a full-message verifier, such as the library signing API's verification counterpart. [CVE-2025-15469](https://openssl-library.org/news/vulnerabilities/#CVE-2025-15469)
+
+### ECDSA signing in the FIPS provider
+
+The ECDSA timing fix also applies to the FIPS provider, including for NIST P-521 signing. The first fixed 3.x releases on the affected branches are 3.0.16, 3.1.8, 3.2.4, 3.3.3, and 3.4.1, so check the provider version separately when it is deployed independently of the library. [CVE-2024-13176](https://openssl-library.org/news/vulnerabilities/#CVE-2024-13176)
+
+### DHX subgroup validation (batch: 4.0.0)
+
+Use 4.0.1 or later for X9.42 DHX peer validation with `EVP_PKEY_derive_set_peer()`, particularly when using long-lived private keys. The fix checks subgroup membership against the local key parameters and also applies to the FIPS provider. [CVE-2026-42770](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-42770)
+
+## CMP and CRMF validation
+
+### CMP password protection (batch: 4.0.0)
+
+Version 4.0.2 fixes a crash when validating malformed password-based MAC parameters. This affects CMP servers that accept password-based protection and clients that verify it in server responses. [CVE-2026-63076](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-63076)
+
+### CMP expected-sender checks (batch: 4.0.0)
+
+Version 4.0.2 fixes a response-validation crash that can affect CMP clients with an explicit expected sender or a pinned server certificate. With a pinned certificate, its subject is the default expected sender. [CVE-2026-63073](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-63073)
+
+### CMP certificate caching (batch: 4.0.0)
+
+Version 4.0.2 discards `extraCerts` from rejected CMP messages. Servers that reuse an `OSSL_CMP_CTX` across requests can accumulate those certificates indefinitely on earlier 4.0 releases. [CVE-2026-63074](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-63074)
+
+### CMP root CA rollover (batch: 4.0.0)
+
+Use 4.0.1 or later for CMP root CA rollover with `OSSL_CMP_get1_rootCaKeyUpdate()`. The fix restores verification of the `newWithOld` certificate against the old root. [CVE-2026-42769](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-42769)
+
+### CRMF encrypted enrollment responses (batch: 4.0.0)
+
+Version 4.0.1 fixes a CMP client crash in CRMF `EncryptedValue` decryption when the response omits required cipher parameters. [CVE-2026-42767](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-42767)
+
+### CMP client revocation responses (batch: 2026-09-openssl-openssl-release-notes)
+
+Versions 3.4.8, 3.5.9, 3.6.5, and 4.0.3 fix a crash when a CMP client handles a revocation response. [CVE-2026-75805](https://openssl-library.org/news/vulnerabilities/#CVE-2026-75805)
+
+## X.509, CRL, and ASN.1 processing
+
+### Rejected certificate purposes (batch: 3.5.0)
+
+Use 3.5.1 or later when setting rejected purposes with `openssl x509`. In 3.5.0, asking the command to add a rejected purpose can add a trusted purpose (CVE-2025-4575).
+
+### Large ASN.1 inputs (batch: 4.0.0)
+
+Version 4.0.1 fixes an over-read in direct `d2i_*` parsing of DER primitive contents larger than 2 GiB on 64-bit Unix-like systems. It also fixes a separate overflow in multibyte string conversion affecting applications that accept very large inputs through `ASN1_mbstring_copy()`, `ASN1_mbstring_ncopy()`, or custom ASN.1 string types. [CVE-2026-34180](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-34180), [CVE-2026-7383](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-7383)
+
+### X.509 email verification parameters (batch: 4.0.0)
+
+Version 4.0.1 corrects the local-part length used by `X509_VERIFY_PARAM_set1_email()` and `X509_VERIFY_PARAM_add1_email()`. On 4.0.0, the 64-octet local-part limit can be missed, and validation can read beyond the input. [CVE-2026-42771](https://www.openssl-library.org/news/vulnerabilities-4.0/#CVE-2026-42771)
+
+### Relative CRL distribution points (batch: 2026-09-openssl-openssl-release-notes)
+
+Versions 3.4.8, 3.5.9, 3.6.5, and 4.0.3 fix excessive memory allocation when processing relative CRL distribution points. [CVE-2026-35189](https://openssl-library.org/news/vulnerabilities/#CVE-2026-35189)
+
+### Concurrent X.509 extension access (batch: 2026-09-openssl-openssl-release-notes)
+
+On the 4.0 branch, use 4.0.3 or later for the fix to a use-after-free in the X.509 extension cache under concurrent use. [CVE-2026-84783](https://openssl-library.org/news/vulnerabilities/#CVE-2026-84783)
+
+## BIO writes, key unwrapping, and HTTP handling
+
+### Line-buffering BIOs over short-writing BIOs
+
+Applications that explicitly stack `BIO_f_linebuffer()` over a BIO that can short-write should use 3.0.19, 3.3.6, 3.4.4, 3.5.5, or 3.6.1 or later on their respective branches. The fix also shipped in extended-support 1.1.1ze and 1.0.2zn. [CVE-2025-68160](https://openssl-library.org/news/vulnerabilities/#CVE-2025-68160)
+
+### Base64 BIO short writes (batch: 2026-09-openssl-openssl-release-notes)
+
+Version 4.0.3 fixes a regression introduced in 4.0 where the base64 encoding BIO filter could lose encoded data if a downstream BIO accepted only part of a write. [4.0.3 release](https://github.com/openssl/openssl/releases/tag/openssl-4.0.3)
+
+### RFC 3211, ARM64 SM2, and HTTP proxy exclusion fixes (batch: 3.5.0)
+
+Version 3.5.4 fixes RFC 3211 KEK unwrapping (CVE-2025-9230), an SM2 timing side channel on 64-bit ARM (CVE-2025-9231), and an out-of-bounds read in the HTTP client's `no_proxy` handling (CVE-2025-9232).
+
+The RFC 3211, ARM64 SM2, and HTTP proxy exclusion fixes also shipped in 3.2.6, 3.3.5, and 3.4.3. Version 3.0.18 fixes RFC 3211 and the HTTP issue, which concerns IPv6-literal URLs with `no_proxy` set and begins at 3.0.16, 3.2.4, and 3.3.3 on those branches. [CVE-2025-9230](https://openssl-library.org/news/vulnerabilities/#CVE-2025-9230) · [CVE-2025-9231](https://openssl-library.org/news/vulnerabilities/#CVE-2025-9231) · [CVE-2025-9232](https://openssl-library.org/news/vulnerabilities/#CVE-2025-9232)

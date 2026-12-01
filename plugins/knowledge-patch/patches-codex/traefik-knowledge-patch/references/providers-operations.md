@@ -1,86 +1,147 @@
 # Providers and operations
 
-## Use systemd socket activation
+## Container and service discovery
 
-Systemd can own listening sockets and pass them to Traefik (3.1.0). Coordinate
-socket units, service units, and Traefik entry points so only one component
-binds each address. Socket activation also supports UDP routing (3.4.0).
+### Docker and Swarm endpoint authentication (batch 3.2.0)
 
-## Connect infrastructure providers
+The Docker and Swarm providers can use HTTP Basic authentication when connecting to a remote Docker API endpoint.
 
-Docker and Swarm providers support HTTP Basic Authentication for protected
-provider endpoints (3.2.0). Store endpoint credentials outside committed
-configuration.
+### Docker and Swarm API negotiation (batch 3.7.0)
 
-The Nomad provider can watch catalog changes instead of polling, enabling
-event-driven configuration refreshes (3.2.0).
+The Docker and Swarm providers negotiate the Docker API version with the daemon. [Docker](https://github.com/traefik/traefik/pull/12256) · [Docker and Swarm](https://github.com/traefik/traefik/pull/12262)
 
-Docker, ECS, Docker Swarm, Consul Catalog, and Nomad label providers can set
-backend server URLs directly through labels (3.4.0). Validate label ownership
-because labels can now determine full upstream URLs.
+### Docker discovery of non-running containers (batch 3.6.0)
 
-ECS supports IPv6 endpoint discovery, while Docker can discover containers that
-are not currently running (3.6.0). Account for readiness separately from
-discovery.
+The Docker provider can include non-running containers in service discovery. [Docker discovery](https://github.com/traefik/traefik/pull/10645)
 
-Docker and Swarm providers negotiate the Docker API version automatically
-(3.7.0), reducing the need to pin a provider-side API version.
+### ECS IPv6 backends (batch 3.6.0)
 
-## Configure the HTTP provider safely
+The ECS provider supports routing to backends with IPv6 addresses. [ECS IPv6 support](https://github.com/traefik/traefik/pull/12179)
 
-HTTP-provider requests include a `Host` header, allowing host-routed endpoints
-to serve dynamic configuration correctly (3.3.0).
+### Backend URLs from labels (batch 3.4.0)
 
-The provider's `maxResponseBodySize` bounds downloaded configuration responses
-(3.7.0). Set it to limit memory and trust exposure without blocking legitimate
-configuration payloads.
+The Docker, Swarm, ECS, Consul Catalog, and Nomad providers accept explicit backend URLs in labels. For example, set `traefik.http.services.reports.loadbalancer.server.url=http://reports.internal:8080`.
 
-## Bound protocol resources
+### Nomad service watching (batch 3.2.0)
 
-The server's maximum incoming request-header size is configurable (3.2.0).
-Choose a limit that accommodates required headers while constraining oversized
-requests.
+Set `providers.nomad.watch: true` to watch Nomad for service changes.
 
-HTTP/2 servers expose HPACK table-size controls for tuning header compression
-(3.6.0). Treat these as capacity and interoperability settings rather than
-application routing policy.
+## Configuration providers
 
-FastProxy rejects CONNECT requests. Use the regular proxy path for CONNECT
-tunnels (3.7.11). Starting in 3.7.9, Traefik defers CONNECT payloads until the
-backend accepts the tunnel, discards CONNECT bodies before ForwardAuth, and
-does not return CONNECT requests to the connection pool.
+### HTTP provider Host header (batch 3.3.0)
 
-## Control plugin failure and authority
+Set `providers.http.headers.Host: config.example.com` to select the upstream virtual host when the HTTP provider fetches its configuration.
 
-`AbortOnPluginFailure` makes startup fail when a plugin cannot load rather than
-continuing without it (3.3.0). Enable it where the plugin is required for
-correctness or security.
+### HTTP provider response limit (batch 3.7.0)
 
-Plugin manifests can permit unsafe Yaegi operations (3.5.0), and plugins can
-use syscalls (3.6.0). Both capabilities expand executable authority. Review the
-manifest, code, provenance, and runtime isolation before enabling them.
+Set `providers.http.maxResponseBodySize` to bound the response body fetched from the HTTP configuration provider. [HTTP provider limit](https://github.com/traefik/traefik/pull/12788)
 
-## Maintain provider integrations
+### Redis configuration updates (batch 3.7.11)
 
-Authentication middleware warns when `maxBodySize` is unset (3.6.0). Treat the
-warning as a prompt to make body-forwarding limits explicit.
+Enable Redis keyspace notifications when using Redis as a configuration provider so it can detect changes. [Redis notification requirement](https://github.com/traefik/traefik/pull/13691)
 
-Traefik's Redis integration requires Redis keyspace notifications for update
-notifications. Enable them before relying on Redis-driven refresh behavior
-(3.7.11).
+### File provider configuration errors (release notes)
 
-## Select a maintained patch release
+Starting in 3.7.12, file provider configuration errors identify the file that produced the error. [Filename in errors](https://github.com/traefik/traefik/pull/13527)
 
-The 3.7 line accumulated security corrections after its initial release
-(3.7.0):
+## Knative workloads
 
-- 3.7.5 fixes CVE-2026-54761 and CVE-2026-54762.
-- 3.7.6 fixes CVE-2026-54763 through CVE-2026-54765.
-- 3.7.7 fixes three additional advisories.
-- 3.7.8 fixes GHSA-8rxv-jg7p-wvg3.
-- 3.7.9 fixes GHSA-3ccp-42pg-hgv6.
-- 3.7.10 fixes GHSA-fgjj-px3w-67xx, GHSA-62fc-8686-hfmq, and
-  GHSA-6765-c87h-8mrf.
+### Experimental Knative provider (batch 3.6.0)
 
-Deployments staying on that line should move to 3.7.11 rather than an earlier
-patch (3.7.11).
+Enable `experimental.knative` and configure `providers.knative` to discover and route traffic to Knative Serving workloads as they scale. Set `namespaces` to limit discovery to specific namespaces. [Knative provider](https://doc.traefik.io/traefik/v3.6/reference/install-configuration/providers/kubernetes/knative/)
+
+```yaml
+experimental:
+  knative: true
+providers:
+  knative:
+    namespaces: [serverless-apps]
+```
+
+### Knative compatibility (batch 3.7.0)
+
+The Knative provider supports Knative Serving v1.20.0. [Knative support](https://github.com/traefik/traefik/pull/12441)
+
+## Plugin startup and runtimes
+
+### Startup on plugin failure (batch 3.3.0)
+
+Set `experimental.abortOnPluginFailure: true` to fail startup if a configured plugin fails to load.
+
+### Plugin manifest unsafe support (batch 3.5.0)
+
+A Go plugin can opt in to Yaegi support for the `unsafe` package through its plugin manifest. [Plugin manifest change](https://github.com/traefik/traefik/pull/11589)
+
+### Go plugin syscall support (batch 3.6.0)
+
+Go plugins can use the `syscall` package. [Plugin syscall support](https://github.com/traefik/traefik/pull/11939)
+
+### Experimental Yaegi v2 plugin runtime (November release notes[^november])
+
+Version 3.8 makes Yaegi v2 available as an experimental plugin runtime. Its configuration includes `fileMapping` and `mounts` settings. [Yaegi v2](https://github.com/traefik/traefik/pull/14276) · [Runtime settings](https://github.com/traefik/traefik/pull/14303)
+
+## Inherited sockets
+
+### systemd socket activation (batch 3.1.0)
+
+A systemd socket unit can open a TCP listener and pass it to the proxy at activation time, allowing an entry point to use the inherited socket.
+
+### UDP systemd socket activation (batch 3.4.0)
+
+A systemd socket unit can pass a UDP listener to a UDP entry point. For example, pair `ListenDatagram=5353` with an entry point address of `:5353/udp`.
+
+## Entry point limits and protocol settings
+
+### Entry point request-header limit (batch 3.2.0)
+
+Set `entryPoints.<name>.http.maxHeaderBytes` to cap request headers in bytes for an entry point, for example `--entrypoints.web.http.maxheaderbytes=32768`.
+
+### Request header value limits (October release notes[^october])
+
+Traefik 2.11.61 and 3.7.17 add an entry point setting that limits the number of request header values independently of the existing byte limit. [Entry point option](https://github.com/traefik/traefik/pull/14111) · [v2.11 migration](https://doc.traefik.io/traefik/v2.11/migration/v2/#v21161) · [v3.7 migration](https://doc.traefik.io/traefik/v3.7/migrate/v3/#v3717)
+
+### HTTP/3 timeouts and request header limit (batch 2.11.56; release notes)
+
+In 2.11.56 and 3.7.12, the entry point's read timeout, idle timeout, and maximum request header size apply to HTTP/3 connections.
+
+[HTTP/3 limits](https://github.com/traefik/traefik/pull/13717)
+
+### Request header aliases (batch 2.11.56; release notes)
+
+In 2.11.56 and 3.7.12, an option lets you configure how each entry point handles aliasing request header names.
+
+[Entry point option](https://github.com/traefik/traefik/pull/13720)
+
+### Global request header aliasing default (October release notes[^october])
+
+In 3.7.17, a global `aliasHeadersStrategy` default can supply the strategy for entry points that omit their own. [Global default](https://github.com/traefik/traefik/pull/13919)
+
+### HTTP/2 HPACK table sizes (batch 3.6.0)
+
+HTTP/2 exposes options to configure HPACK header compression table sizes. [HPACK configuration](https://github.com/traefik/traefik/pull/12050)
+
+### Per-router responding timeouts (November release notes[^november])
+
+Version 3.8 can apply distinct responding timeouts to routers sharing the same entry point. The change includes support for Docker, Kubernetes Ingress, Kubernetes CRD, and Gateway API configurations. [Per-router timeouts](https://github.com/traefik/traefik/pull/13537)
+
+## Proxy mode and WebSocket compatibility
+
+### Experimental FastProxy (batch 3.2.0)
+
+Set `experimental.fastProxy.enabled: true` to opt in to the FastProxy mode for HTTP proxying.
+
+### Invalid backend status codes in FastProxy (batch 3.7.11)
+
+FastProxy now rejects backend responses with out-of-range HTTP status codes. [Backend status validation](https://github.com/traefik/traefik/pull/13635)
+
+### WebSocket upgrade workaround (batch 3.3.0)
+
+Set `GODEBUG=http2xconnect=0` in the proxy process environment to work around the WebSocket upgrade issue in this release.
+
+### WebSocket upgrades on h2c backends (batch 3.7.0)
+
+Version 3.7.6 fixes WebSocket upgrades when the backend server URL uses the `h2c` scheme. [h2c upgrades](https://github.com/traefik/traefik/pull/12967)
+
+[^october]: Source batch: 2026-10-traefik-traefik-release-notes.
+
+[^november]: Source batch: 2026-11-traefik-traefik-release-notes.

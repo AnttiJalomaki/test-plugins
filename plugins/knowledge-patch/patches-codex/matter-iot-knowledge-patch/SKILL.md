@@ -8,180 +8,211 @@ metadata:
 ---
 
 
-# Matter IoT Development Guide
+# Matter (IoT) compatibility guidance
 
-Use this skill when implementing or upgrading a Matter controller, commissioner,
-accessory, bridge, camera, network-infrastructure device, or certification
-harness. It emphasizes compatibility-sensitive behavior, SDK migrations, and
-the difference between specification capabilities and SDK implementation tags.
-
-## How to use this skill
-
-1. Identify whether the work targets the Matter specification, the
-   connectedhomeip SDK, or both.
-2. Confirm the exact specification and SDK tag used by the project.
-3. Read the topic reference that matches the subsystem being changed.
-4. Apply breaking migrations before enabling new features.
-5. Validate normative behavior against the authorized specification and test
-   plan for the product's certification target.
-6. Regenerate data-model code after XML or schema changes instead of preserving
-   stale generated artifacts.
-
-Public announcements and SDK release tags are useful implementation guides, but
-they do not replace normative conformance text, cluster definitions, test
-vectors, or certification requirements.
+Load this skill when implementing or migrating Matter commissioning flows,
+controller bindings, SDK clusters, camera media, transport, or platform builds.
+Use the topic references for complete guidance and release-specific attribution.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Commissioning and security](references/commissioning-and-security.md) | Setup flows, QR and NFC, BLE and Wi-Fi rendezvous, fabrics, credentials, access control, revocation, certification |
-| [SDK migration and platform integration](references/sdk-migration-and-platforms.md) | Renamed and removed APIs, generated code, delegates, platform configuration, controller and test-harness changes |
-| [Transport, discovery, and reliability](references/transport-discovery-and-reliability.md) | ICD lifecycle, MRP, TCP, BDX, discovery, reporting, endpoint identity, network handoff |
-| [Camera and media](references/camera-and-media.md) | Camera device types, WebRTC, streams, Push AV, recording, snapshots, chimes |
-| [Devices, energy, and climate](references/devices-energy-and-climate.md) | Robot vacuums, closures, EVSE, tariffs, metering, soil, thermostats, scenes, security sensors |
+| [Commissioning and Security](references/commissioning-and-security.md) | Setup payloads, NFC, consent, network commissioning, fabrics, access control, cryptography, certificates, certification |
+| [SDK Migration and Platform Integration](references/sdk-migration-and-platforms.md) | Providers, code-driven clusters, removed APIs, Python, Java, Darwin, embedded builds, examples, tests |
+| [Transport, Discovery, and Reliability](references/transport-discovery-and-reliability.md) | TCP, large payloads, ICDs, MRP, DNS-SD, Wi-Fi PAF, BDX, OTA, Groupcast |
+| [Camera and Media](references/camera-and-media.md) | Camera sessions, privacy, PTZ, WebRTC, Push AV, TLS, TV casting, chimes, media clusters |
+| [Devices, Energy, and Climate](references/devices-energy-and-climate.md) | Device metadata, scenes, robot vacuums, locks, sensors, EV charging, tariffs, thermostats, closures, network infrastructure |
 
-## Breaking changes and deprecations
+## Breaking API and integration changes
 
-Address these early in an SDK upgrade:
+### Data-model providers and cluster initialization
 
-- Update `BlePlatformDelegate` implementations for removed functions,
-  `CHIP_ERROR` returns, and explicit error handling.
-- Move APIs from `chip::app::InteractionModel` to
-  `chip::app::DataModel`.
-- Treat the former `DataModel` abstraction as `Provider`; implement invoke and
-  endpoint device-type reporting where required.
-- Remove dependencies on generated event-list-attribute support.
-- Convert Python commissionable discovery integrations to `asyncio`.
-- Remove all reads and writes of PASE verifier bits from
-  `RendezvousParameters`.
-- Update the TLS cluster class name to
-  `TLSCertificateManagementCluster`.
-- Generate Access Control metadata with cluster XML version 2.
-- Recheck ESP32 ICD configuration and the platform's TCP enablement.
-- Regenerate camera code and configuration after range, validation, or
-  recorded-clip sequencing changes.
+- SDK data-model APIs move from `chip::app::InteractionModel` to
+  `chip::app::DataModel`; the former `DataModel` interface is now `Provider`.
+  Include `DataModelTypes.h` for types previously provided by `basic-types.h`.
+- Providers enumerate metadata through span-based list iterators and use
+  `chip::ReadOnlyBuffer` in place of `DataModelProvider::MetadataList`.
+  The subject descriptor is a pointer; providers report endpoint device types
+  used by access control.
+- Register attribute overrides through the separate attribute-access registry.
+  The free functions in `InteractionModelEngine.h` were removed; classes
+  previously grouped in `AttributeAccessInterface.h` have separate headers.
+- Provider actions return `ActionReturnStatus`. `AddStatus` accepts
+  `ClusterStatusCode`; `StatusIB` and `StatusCode` use `std::optional`.
+  `StatusIB::InitFromChipError` was removed.
+- Code-driven clusters initialize before Ember callbacks. Move initialization
+  for migrated clusters from `emberAf*ClusterInitCallback` to
+  `ServerClusterInterface` initialization hooks.
+- Migrated clusters removed or renamed `emberAf*` attribute getters and setters.
+  Use replacement cluster APIs, including `GetDefault` where exposed.
+- `ServerClusterInterfaceRegistry` moves to `app/server-cluster`, with separate
+  registries for single- and multi-endpoint paths. Use `ServerClusterShim` when
+  registering a legacy code-generated Ember cluster through `ServerClusterInterface`.
+- Binding structures and classes move to `chip::app::Clusters`.
+  `ListAttributeWriteNotification` implementations need `accessingFabricIndex`.
 
-Do not infer released NFC behavior from a cherry-picked change that was reverted
-before an SDK tag. Check the final tag and the product's intended NFC mode.
+### Removed interfaces and C++ changes
 
-## Commissioning path selection
+- Replace `ArraySize(array)` with `MATTER_ARRAY_SIZE(array)` for C++ arrays.
+- Remove reads of `EventList` and dependencies on its generated symbols.
+- Remove `SoftwareVersionString` overrides from custom
+  `DeviceInstanceInfoProvider` implementations; that interface member was removed.
+- Remove dependencies on configuration version support when targeting 1.5.0.1.
+- `LoadKeypairFromRaw` moved to `P256Keypair`; use the class member.
+- `BlePlatformDelegate` operations return `CHIP_ERROR`; obsolete operations
+  were removed. Use a 64-bit `Long` for `CHIP_ERROR` in Java or Kotlin.
+- Replace `TlsCertificateManagementCluster` with `TLSCertificateManagementCluster`.
+- Replace `initWithXPConnectionBlock` with `initWithXPCConnectionBlock`.
+- `Cancelable::operator=` is explicitly deleted; update copy-assignment callers.
+- For string literals, replace `CharSpan::fromCharString("label")` with `"label"_span`.
+- In v1.5.0.0, formatted `CHIP_ERROR` text uses thread-local storage. Copy it into
+  owned storage before retaining it across formatting calls or passing it to
+  another thread.
 
-| Need | Applicable path | Critical constraint |
-| --- | --- | --- |
-| Standard printed onboarding | QR or numeric setup code | Keep a recoverable code available after installation |
-| One scan for a product multipack | Concatenated multi-device QR data | Commissioner and BLE platform must support multipack parsing and discriminators |
-| Tap to obtain onboarding data | NFC onboarding payload | The early tag-only form still needs another commissioning transport |
-| Commission without BLE | Wi-Fi USD | Both product and commissioner must support USD commissioning |
-| Complete commissioning over NFC | Bidirectional NFC | Supports the exchange even before a device is fully powered |
-| Manufacturer terms and consent | Enhanced Setup Flow | Preserve Custom Commissioning Flow fallback for commissioners without support |
-| Shared multi-controller administration | Joint Fabric | Controllers share one fabric identity and must coordinate common state |
+### Python controller migration
 
-When presenting user-directed commissioning data, honor the passcode display
-length supplied with the message. When commissioning asks Network
-Commissioning to join a new network, account for the SDK disconnecting the
-previous network first.
+- `GetConnectedDevice` and `DiscoverCommissionableNodes` support asyncio.
+  The former Bluetooth and `ChipStack` event-loop integration is no longer provided.
+- Migrate `ZCLReadAttribute`, `ZCLSubscribeAttribute`, and `ZCLSend` to the
+  controller's read, subscription, and command APIs. `Read` also accepts direct
+  attribute paths.
+- Automatic resubscription starts only after the initial subscription succeeds.
+  Callers must handle initial failure themselves.
+  `SubscriptionTransaction.TriggerResubscribeIfScheduled` can trigger a pending retry.
+- The Python controller automatically retries commands on a defunct secure session.
+- `MatterTestConfig` moves to `matter_test_config.py`, `SetupParameters` to
+  `commissioning.py`, and the argument parser and helpers to `runner.py`.
 
-## Security and privacy checks
+### Commissioning and transfer lifecycle changes
 
-- Consult device-attestation certificate revocation data during commissioning.
-- Support partitioned CRLs when scaling independently updated revocation data.
-- Perform Access Control authorization before revealing whether a protected
-  target exists.
-- Use Vendor ID verification payload generation, PEM encoding, signer
-  certificates, and Operational Credentials support as one coherent flow.
-- Apply corrected `AddNOC` ICAC behavior; do not require every commissioner
-  chain to contain an ICAC where the test case permits omission.
-- Treat Access Restriction Lists as controls for sensitive
-  network-infrastructure settings and data.
-- Preserve PSA-backed SPAKE2+ and persistent ICD key storage when the platform
-  uses PSA credentials.
+- `RendezvousParameters` no longer carries PASE verifier fields; remove references
+  to those fields when constructing or inspecting rendezvous parameters.
+- `RevokeCommissioning` tears down PASE. Establish a new PASE session before
+  retrying commissioning after revocation.
+- Network Commissioning disconnects from the previous network when attempting
+  a new one. If secondary network commissioning fails, the auto-commissioner
+  removes the primary network configuration.
+- A requested network scan allows the commissionee at least `ScanMaxTimeSeconds`.
+  Calling `StopPairing` before PASE is established reports an error.
+- The default FailSafe duration increases from 1 second to 20 seconds. Set an
+  explicit duration in commissioning flows or tests that rely on fast expiration.
+- Controller shutdown aborts in-progress BDX transfers as needed. Keep the
+  controller running until any required transfer completes.
+- A BDX Accept message is rejected if its `MaxBlockSize` exceeds the proposed size.
+  The OTA Provider binds the BDX transfer to the node that sent `QueryImage`;
+  use that same node for the download.
 
-Network-infrastructure products have concrete capacity and feature minima.
-Verify Thread and Wi-Fi requirements from the certification material, including
-the corrected Proxy ARP/NDP requirement rather than assuming Target Wake Time.
+### Camera and reporting migration
 
-## Transport and reliability checklist
+- Replace `IsPrivacyActive` with the appropriate hard privacy, soft livestream
+  privacy, or soft recording privacy check.
+- `WatermarkEnabled` and `OSDEnabled` are optional; allocation and modification
+  code must handle either field being absent.
+- Pass `MaxNetworkBandwidth` in bits per second when initializing Camera AV Stream
+  Management in the camera app; convert existing megabits-per-second values.
+- Camera AV Settings bases command responses on completion of the physical PTZ
+  action. Controllers should account for movement when choosing a command timeout.
+- The WebRTC Requestor delegate is `Delegate`, replacing
+  `WebRTCTransportRequestorDelegate`. On the Provider side, requested `StreamUsage`
+  must appear in `StreamUsagePriorities`.
+- `GroupKeyMap` has Changes Omitted (`C`) quality; wildcard subscription consumers
+  should account for omitted changes. Remove `GroupKeyMulticastPolicy` from
+  `GroupKeySetStruct` initializers and generated binding references.
+- Quieter Reporting covers more attributes and device types. Controllers may
+  receive fewer reports for intermediate or unchanged values.
 
-- Gate TCP server listening independently from other TCP behavior.
-- Enable keepalive on accepted server connections.
-- Close a connection after an oversized inbound message.
-- Do not advertise IPv4 when the IPv4 and IPv6 listening ports differ.
-- Size configurable Diagnostic Logs BDX blocks for both controller and device.
-- Use full TCP transport for large media, firmware, and data transfers where
-  supported.
-- Account for the increased default Thread MRP retry interval and MRP use in
-  Wi-Fi PAF commissioning.
-- Wire MRP analytics hooks into observability when diagnosing retransmissions.
-- Keep operational discovery running when continuous results are required.
-- Use asynchronous Python discovery rather than a blocking compatibility shim.
+## Onboarding and commissioning capabilities
 
-For intermittently connected devices, handle boot check-in, persistent
-subscriptions, check-in backoff, active and idle timing, and subscription-loss
-recovery together. The idle-mode getter returns the maximum applicable
-duration, not necessarily a single raw configured value.
+- Enhanced Setup Flow displays localized manufacturer terms and returns the
+  user's consent decision to the device, which can adjust functionality.
+  Preserve the Custom Commissioning Flow through the manufacturer's app for
+  commissioners without Enhanced Setup Flow support.
+- A compatible commissioner can scan one QR code containing setup information
+  for multiple devices. `parse-setup-payload` accepts concatenated QR payloads;
+  `MTRSetupPayload` exposes `concatenated` and `subPayloads`.
+- Manufacturers can store the QR onboarding payload on NFC tags; setup then
+  completes over the usual commissioning transport. Matter 1.6 supports the full
+  exchange over bidirectional NFC. Compatible fixtures and in-wall devices can
+  be provisioned before mounting or full power-up.
+- The final 1.5.1.0 SDK tag reverts the NFC commissioning backport from PR #71378.
+  Check behavior against the tagged SDK before relying on that cherry-pick.
+- Wi-Fi Unsynchronized Service Discovery enables commissioning without a
+  Bluetooth LE radio and requires a commissioner supporting USD commissioning.
+- `chip-tool` and Linux apps offer `--wifipaf`; this path uses MRP and defers PAF
+  sends while the Wi-Fi resource is unavailable.
+- The commissioner can request network credentials without a scan.
+  Android JNI exposes `ContinueCommissioningAfterConnectNetworkRequest`.
 
-## Reporting and controller identity
+## Large payloads, discovery, and sleepy devices
 
-Quieter Reporting may suppress unchanged or intermediate values for more
-attributes and device types. Do not interpret the absence of every intermediate
-report as a failed subscription.
+- Controller connection setup can select a transport for large payloads.
+  Python controller and script bindings expose `TransportPayloadCapability`.
+- Set `AllowLargePayload` on `InvokeCommandRequest` when an invocation needs
+  large-payload transport. `BufferedReadCallback` also accepts large payloads.
+- The TCP server listener can be enabled separately from TCP transport support.
+  Accepted connections use keepalive; oversized inbound messages close the connection.
+  A client disconnect marks the associated session for eviction.
+- Linux supports continuous operational discovery. Minimal mDNS keeps browsing
+  after the first result; mDNS can report results from all interfaces.
+- Thread builds use a longer default MRP retry interval. MRP backoff calculations
+  honor the peer's Sleepy Active Threshold, so retry timing can vary with that value.
+- Persistent subscriptions are disabled on Long Idle Time ICDs. Controllers
+  needing reports after restart should be prepared to establish a new subscription.
+- An unattached Thread ICD defers `ActiveMode` entry and Check-In dispatch until
+  its Thread interface attaches.
+- Applications can obtain `ActiveModeDuration`, `ActiveModeThreshold`, and
+  `IdleModeDuration`, including on Android. `ICDConfigurationData` exposes
+  `ShortIdleModeDuration` separately; the ICD getter returns the maximum
+  applicable `IdleModeDuration` value.
 
-Controllers should respond to node reconfiguration notifications by
-re-evaluating capability state without automatically recommissioning. Use
-persistent endpoint unique IDs to reconcile endpoints across recommissioning
-and avoid duplicate controller or cloud representations.
+## Fabrics, access, and Groupcast
 
-Standardized capability and operational-limit reporting should drive feature
-discovery and bounds checking. Avoid hard-coding support solely from the device
-type.
+- Joint Fabric lets controllers from multiple ecosystems share a fabric identity
+  and coordinate administration and datastore state using one fabric-table slot.
+  Administrators can be added or
+  removed independently of device enrollment; devices can also belong to
+  traditional ecosystem fabrics.
+- The Interaction Model checks access before revealing path existence for reads,
+  subscriptions, writes, and commands. The SDK enforces fabric filtering on all
+  fabric-sensitive attribute reads.
+- Groupcast is disabled by default. Enable `chip_enable_groupcast = true` at
+  build time; ESP32 builds use `CONFIG_ENABLE_GROUPCAST=y`.
+- Groupcast validates auxiliary ACL entries and endpoint-command privileges.
+- Ecosystems can check Certificate Revocation Lists during commissioning to
+  identify revoked Device Attestation Certificates and warn users or block setup.
+  Partitioned Certificate Revocation Lists allow independent partition updates.
 
-## Camera upgrade checklist
+## Camera, energy, climate, and device capabilities
 
-- Model allocated camera AV streams as persistent resources.
-- Enforce audio/video usage constraints during allocation and modification.
-- Start video with the allocated parameters and update range parameters on
-  reuse.
-- Report snapshot and video modifications correctly to subscribers.
-- Reject watermark or on-screen-display requests unless the capability is
-  advertised.
-- Install parsed ICE server configuration through `PeerConnection`.
-- Support multi-stream structured sessions when consumers need different media
-  qualities.
-- Validate pan/tilt ranges, edge-home behavior, recording combinations, and
-  recorded-clip upload order against current generated definitions.
-- Use HEIC for snapshots and HLS or DASH through CMAF Interface-2 where the
-  selected media-delivery mode requires them.
-- Distinguish selectable chime sounds from an always-default chime and include
-  integrated-chime/intercom signaling requirements.
+- A structured camera session can carry multiple audio and video streams,
+  including simultaneous recording, mobile, and analysis streams and multiple lenses.
+- Cameras can upload recorded video using HLS or DASH through CMAF Interface-2.
+  Push AV adds initial AV Analytics support and validates CMAF Interface 2 HLS uploads.
+- The camera WebRTC controller supports data channels alongside media streams.
+  Battery-powered camera offers may be deferred; controller flows should allow
+  the offer to arrive later.
+- Thermostats can evaluate suggestions against user preferences, demand-response
+  commitments, and recent manual changes, and return a standardized decline reason.
+  Controllers propose changes as time-bound suggestions tied to supported presets.
+- The electrical-energy tariff device type carries current and forecast prices,
+  tariffs, and carbon data. EV charging can be certified for state-of-charge
+  reporting and bidirectional charging.
+- Soil sensors measure soil moisture and can optionally report soil temperature.
+  Smoke and carbon monoxide alarms can report being unmounted; security sensors
+  can expose event history alongside current status.
+- Endpoint unique IDs are independent of the admin and survive recommissioning.
+  Devices can notify controllers when firmware or user changes alter node capabilities.
 
-## Device-domain highlights
+## Platform and conformance integration
 
-Robot Vacuum Cleaner implementations must use the dedicated operational states
-and errors and follow the revised sequential-command and job-transition state
-machine.
-
-Closure implementations compose sliding, rotating, and opening motions. Round
-targets to declared resolution and reject motion that violates secure-state or
-latching constraints.
-
-Energy applications can combine EVSE Plug and Charge, RFID, state-of-charge,
-bidirectional charging, commodity metering, electrical tariffs, grid data, and
-power limits. Treat groundwork in an SDK as distinct from a certifiable
-specification capability.
-
-Thermostats can expose suggestions and events. Context-aware control evaluates
-preferences, demand response, recent manual changes, and time-bounded presets,
-and can return a standardized reason for declining a suggestion.
-
-## Implementation discipline
-
-- Use the project manifest and lockfile to establish the actual SDK tag.
-- Inspect generated XML/schema outputs before changing application code.
-- Separate provisional attributes from stable certifiable behavior.
-- Treat SDK backports as tag-specific implementation behavior.
-- Exercise both supported and unsupported commissioner capability paths.
-- Test privacy-preserving error ordering with unauthorized callers.
-- Test transport failure paths, not only successful commissioning.
-- Re-run the appropriate certification scripts after discovery, credential,
-  or data-model changes.
+- Linux and Tizen default to C++20. Check aggregate initialization, including
+  braces around `NFCTag::Identifier` initializers.
+- Include the lwIP Git submodule when updating dependencies for lwIP builds.
+  For Thread-enabled Zephyr builds, use Zephyr's OpenThread integration.
+- `CHIP_CONFIG_LAMBDA_EVENT_ALIGN` uses `max_align_t`; custom callback event
+  storage must meet that alignment.
+- Use Core, Application Clusters, Device Type Library, and Standard Namespace
+  documents from the same Matter release for implementation and conformance checks.
+- The data-model errata engine can override a cluster revision at runtime.
+  Use the effective revision for runtime cluster-conformance checks.

@@ -1,39 +1,29 @@
 # Webhooks and Operations
 
-## Notification destination versions
+## Notification pagination and retention
 
-Webhook notification destinations do not use the account's default API
-version. Choose the API version when creating each destination.
+The list notification settings operation is paginated. The API returns events and notifications for at most 90 days.
 
-For request and account version behavior, see
-[API and security](api-and-security.md#api-versions).
+## Event and notification log filters (2026-09-paddle-release-notes)
 
-## Webhook simulation
+Search event and notification logs by an ID that appears in an event, an email address, or a partial value. Event logs also support filtering by date.
 
-The webhook simulator supports:
+## Webhook simulation data
 
-- individual events;
-- predefined scenarios;
-- configurable options;
-- existing Paddle IDs;
-- custom or partial payloads;
-- scenario data.
+Single-event simulations accept entity IDs to populate payloads and can also use partial payloads. Scenario simulations accept custom data and options for configuring the flow.
 
-## Replay and retention
+## Capped totals for large lists
 
-Notifications can be replayed.
+On large datasets, the estimated total in paginated list responses can be capped. Use the pagination controls to traverse the list.
 
-Events and notifications older than 90 days are unavailable through the API.
+## Price and transaction preview limits
 
-## Sandbox behavior
+Price and transaction preview operations support up to 1,000 requests per minute per IP address.
 
-Sandbox emails originate from `@paddle.com`.
+## Sandbox refund approvals
 
-Messages addressed to unregistered domains are forwarded to the account email.
+Sandbox refunds are automatically approved every ten minutes. Tests that depend on approval need to allow for that delay.
 
-Sandbox refunds are approved automatically every ten minutes.
+## Sandbox email delivery
 
-## Paddle Classic migration
-
-The dashboard can map a Paddle Classic catalog and migrate its subscription
-data into Paddle Billing.
+Sandbox emails addressed outside the registered domain are forwarded to the account's main email address.

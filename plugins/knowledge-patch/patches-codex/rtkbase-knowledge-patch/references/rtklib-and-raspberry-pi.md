@@ -1,133 +1,100 @@
 # RTKLIB and Raspberry Pi Operations
 
-## Bundled RTKLIB
+## RTKLIB selection and builds
 
-RTKBase bundles RTKLIB v2.5.0-EX since 2.7.0.
+### RTKLIB v2.5.0-EX
 
-## Building the console programs
+RTKBase 2.7.0.
 
-On a headless Raspberry Pi, build the real-time `str2str` and `rtkrcv` programs
-from their individual `gcc` directories and install them on `PATH`:
+RTKBase now uses RTKLIB v2.5.0-EX.
+
+### Console builds on a headless Pi
+
+Build `str2str` and `rtkrcv` from their own `gcc` directories under `app/consapp`. Older trees use `app/<program>/gcc` and provide `make -C app` to build all five console tools together.
 
 ```bash
 git clone https://github.com/rtklibexplorer/RTKLIB.git
-cd RTKLIB/app/consapp/str2str/gcc
-make
-sudo cp str2str /usr/local/bin/
-cd ../../rtkrcv/gcc
-make
-sudo cp rtkrcv /usr/local/bin/
+cd RTKLIB
+make -C app/consapp/str2str/gcc
+make -C app/consapp/rtkrcv/gcc
+sudo cp app/consapp/str2str/gcc/str2str app/consapp/rtkrcv/gcc/rtkrcv /usr/local/bin/
 ```
 
-`convbin`, `rnx2rtkp`, and `pos2kml` can be built from their corresponding
-directories. Running `make` in `RTKLIB/app` builds all five console programs as a
-group.
+### Qt GUI build
 
-## Qt GUI build on Linux
-
-The documented Ubuntu 20.04 build requires the compiler tools, PNG development
-files, Qt 5, and the Qt serial-port development package. For the updated demo5 Qt
-layout, build and install from `app/qtapp`:
+For demo5 trees with restored Qt support, build and install from `app/qtapp` in the repository. The documented Ubuntu 20.04 build uses `build-essential`, `libpng-dev`, `qt5-default`, and `libqt5serialport5-dev`. [Linux build guide](https://rtklibexplorer.wordpress.com/2020/12/18/building-rtklib-code-in-linux/)
 
 ```bash
-sudo apt update
-sudo apt install build-essential libpng-dev qt5-default libqt5serialport5-dev
-cd RTKLIB/app/qtapp
+cd app/qtapp
 qmake
 make
 ./install_qtapp
 ```
 
-The Qt interfaces may omit demo5-only fields even though the programs share the
-same core processing code. `RTKCONV` and `RTKPOST` are usable; `RTKPLOT` is not
-fully functional in this Qt port.
+## Raw captures and receiver-side RTK
 
-## U-Blox stream preparation
+### Inspecting and naming raw captures
 
-For RTKLIB raw logging, enable `UBX-RXM-SFRBX` navigation data and
-`UBX-RXM-RAWX` observations. Verify enabled constellations and measurement rate,
-then save the configuration to flash with `CFG`.
-
-NMEA is not required for later RINEX conversion. It is required when a VRS
-correction service needs GGA positions from the rover.
-
-Disable unused UARTs where practical. A low baud configured for a UART can
-constrain output bandwidth even when RTKLIB reads the receiver over USB.
-
-## Verifying and logging with `str2str`
-
-Read a serial input without an output as a quick stream check. Add a file output
-to record it; RTKLIB expands time keywords in the filename:
+Run `str2str -in serial://ttyACM0` to inspect the incoming bytes in the terminal. Add a file output with `%m%d_%h%M` in its name to include the starting month, day, hour, and minute.
 
 ```bash
-str2str -in serial://ttyACM0
 str2str -in serial://ttyACM0 -out rover_%m%d_%h%M.ubx
 ```
 
-Check an NTRIP input similarly by writing it to a temporary file and verifying
-nonzero transfer counts with no errors.
+### VRS corrections for receiver-side RTK
 
-## VRS GGA relay and receiver-fed corrections
-
-A VRS mount point normally waits for an approximate rover position in NMEA GGA.
-With GGA enabled on the receiver, `-b 1` relays serial GGA to the NTRIP input and
-the output sends received corrections back to the receiver:
+Enable GGA on the rover and use `-b 1` to relay its serial output back to the VRS while `str2str` writes corrections to the receiver at the configured baud rate. To generate GGA from a fixed position, use `-p <lat> <lon> <height> -n 1` in place of `-b 1`.
 
 ```bash
-str2str \
-  -in ntrip://username:password@caster.example:2101/VRS \
-  -b 1 \
-  -out serial://ttyACM0:115200:8:n:1
+str2str -in 'ntrip://user:password@caster.example:2101/MOUNT' \
+  -b 1 -out 'serial://ttyACM0:115200:8:n:1'
 ```
 
-Full serial settings prevent a baud mismatch. Alternatively,
-`-p <lat> <lon> <height> -n 1` supplies a fixed position and GGA request cycle.
-Appending `#1000` to the serial output path exposes the receiver-relayed stream
-on TCP port 1000 for another RTKLIB process.
+### Sharing the receiver's serial output over TCP
 
-## Real-time positioning with `rtkrcv`
+Append a port suffix such as `#1000` to the serial output URL (`serial://ttyACM0:115200:8:n:1#1000`) to expose the bytes read from the receiver. A second process on the Pi can read them from `127.0.0.1:1000` while `str2str` owns the serial device and delivers corrections.
 
-Start with demo5's `rtknavi_example.conf`. Configure the rover as the first input
-and the RTCM correction stream as the second. This single-frequency U-Blox
-example gets the base position from RTCM, requests VRS positions when needed,
-writes LLH solutions, and retains both raw inputs:
+## RTKRCV inputs, outputs, and diagnostics
+
+### Rover and base inputs for RTKRCV
+
+Start with demo5's `rtknavi_example.conf` and assign the rover's UBX stream to input 1 and the base's RTCM3 stream to input 2. `ant2-postype=rtcm` takes the base coordinates from RTCM, and `inpstr2-nmeareq=single` makes `rtkrcv` send GGA based on its single-point rover solution for a VRS. [Raspberry Pi guide](https://rtklibexplorer.wordpress.com/2022/11/10/raspberry-pi-based-ppk-and-rtk-solutions-with-rtklib/)
 
 ```ini
-pos1-posmode =kinematic
-pos1-frequency =l1
-pos1-navsys =13
-pos2-armode =fix-and-hold
-pos2-gloarmode =fix-and-hold
-ant2-postype =rtcm
-
-inpstr1-type =serial
-inpstr1-path =ttyACM0
-inpstr1-format =ubx
-inpstr2-type =ntripcli
-inpstr2-path =username:password@caster.example:2101/MOUNT
-inpstr2-format =rtcm3
-inpstr2-nmeareq =single
-
-out-solformat =llh
-outstr1-type =file
-outstr1-path =rtkrcv_%m%d_%h%M.pos
-outstr1-format =llh
-logstr1-type =file
-logstr1-path =rover_%m%d_%h%M.ubx
-logstr2-type =file
-logstr2-path =base_%m%d_%h%M.rtcm3
+ant2-postype=rtcm
+inpstr1-type=serial
+inpstr1-path=ttyACM0
+inpstr1-format=ubx
+inpstr2-type=ntripcli
+inpstr2-path=user:password@caster.example:2101/MOUNT
+inpstr2-format=rtcm3
+inpstr2-nmeareq=single
 ```
 
-Launch and inspect status:
+### RTKRCV solution output and raw logs
 
-```bash
-rtkrcv -s -o rtkrcv_pi.conf
+`outstr*` writes the computed solution and `logstr1` and `logstr2` record the original rover and base inputs for post-processing. Set `outstr2-format=nmea` and enable the second output with a type and path to publish NMEA alongside the position file.
+
+```ini
+outstr1-type=file
+outstr1-path=rtkrcv_%m%d_%h%M.pos
+outstr1-format=llh
+logstr1-type=file
+logstr1-path=rover_%m%d_%h%M.ubx
+logstr2-type=file
+logstr2-path=base_%m%d_%h%M.rtcm3
 ```
 
-At the prompt, enter `status 1` and verify that a base-position message such as
-RTCM 1005 is arriving. The `?` prompt lists diagnostics including `stream`,
-`satellite`, `observ`, `navidata`, and `error`.
+### RTKRCV output during correction loss
 
-Rerun with `-t 3` to create a trace file, use `shutdown` for a clean exit, and set
-`out-outsingle=on` when position output should continue in single mode while
-corrections are unavailable.
+Set `out-outsingle=on` to keep emitting positions when `rtkrcv` can compute only a standalone fix, such as when the NTRIP connection drops.
+
+### RTKRCV console diagnostics
+
+Run `rtkrcv -s -o rtkrcv_pi.conf` and enter `status 1` for one-second status updates, including counts for base position messages such as RTCM 1005. Press Ctrl+C to return to the prompt for `stream`, `observ`, `error`, or `shutdown`, and add `-t 3` to the launch command to write a trace file.
+
+## Recorded stream playback
+
+### Recorded stream playback in RTKNAVI
+
+Enable **Time Tags** both when recording a stream and when reopening it as a file input in RTKNAVI so playback can use the recorded timing.

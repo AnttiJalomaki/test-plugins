@@ -1,140 +1,112 @@
 # Frontend resources
 
-## Web3 authentication
+## Custom-flow errors and legacy authentication resources
 
-The frontend `Clerk` object provides wallet flows for MetaMask, Coinbase Wallet,
-OKX Wallet, Base, and Solana, plus generic `authenticateWithWeb3()`. Solana
-requires `walletName`. Sign-up-capable calls can include `unsafeMetadata` and
-`legalAccepted`.
+### Custom-flow errors
 
-```ts
-await clerk.authenticateWithWeb3({
-  strategy: 'web3_solana_signature',
-  walletName,
-  redirectUrl: '/dashboard',
-})
-```
+Use `errors.fields` for parsed field errors such as `errors.fields.identifier` on sign-in or `errors.fields.emailAddress` on sign-up. `errors.global` reports non-field errors, while `errors.raw` retains the original errors. Branch on the stable `code` and display `longMessage` when available.
 
-## Raw Google One Tap
+### Client Trust during legacy sign-in
 
-Pass a custom Google Identity Services credential to
-`authenticateWithGoogleOneTap()`, which returns a `SignIn` or `SignUp` resource.
-Complete routing with `handleGoogleOneTapCallback()`.
+Handle `needs_client_trust` when a user signs in from a new device. Read `signIn.clientTrustState` for the challenge state and prompt for the required second-factor verification before proceeding.
 
-```ts
-const attempt = await clerk.authenticateWithGoogleOneTap({ token })
-await clerk.handleGoogleOneTapCallback(attempt, {
-  signInUrl: '/sign-in', signUpUrl: '/sign-up',
-})
-```
+### Legacy OAuth and enterprise SSO redirects
 
-## Cross-device email links
+In `authenticateWithRedirect()`, set `continueSignIn` or `continueSignUp` to update the corresponding existing attempt, and pass `enterpriseConnectionId` for `enterprise_sso` when the instance has multiple enterprise connections.
 
-`handleEmailLinkVerification()` recognizes `__clerk_status` values `verified`,
-`failed`, `expired`, and `client_mismatch`. Success on another device may create
-the `__clerk_created_session` session without adding it to the initiating
-client's `Client.sessions`; handle `onVerifiedOnOtherDevice`.
+On the callback route, `await clerk.handleRedirectCallback({ transferable: false })` opts out of the default transfer from an unknown OAuth sign-in to sign-up.
 
-```ts
-await clerk.handleEmailLinkVerification({
-  redirectUrlComplete,
-  redirectUrl,
-  onVerifiedOnOtherDevice: showCrossDeviceSuccess,
-})
-```
+### Reauthorize a linked account
 
-## Enterprise SSO email linking
+Call `await externalAccount.reauthorize({ additionalScopes: ['calendar.read'], redirectUrl: '/sso-callback' })` to request additional scopes on an already linked account. The same method accepts `oidcPrompt` and `oidcLoginHint` for the provider redirect.
 
-`EmailAddress.createEnterpriseSSOLinkFlow()` returns separate start and cancel
-functions. It sends a link and polls for completion; custom UI must cancel
-polling during cleanup.
+### Legacy passkey sign-in
 
-```ts
-const { startEnterpriseSSOLinkFlow, cancelEnterpriseSSOLinkFlow } =
-  emailAddress.createEnterpriseSSOLinkFlow()
-await startEnterpriseSSOLinkFlow({ redirectUrl })
-```
+Use `await signIn.authenticateWithPasskey({ flow: 'autofill' })` for browser autofill or `flow: 'discoverable'` for user-initiated sign-in. A parameterless call requires an earlier `signIn.create({ strategy: 'passkey' })`.
 
-## Frontend API keys
+### Wallet signature strategies
 
-`clerk.apiKeys` lists, creates, and revokes user- or Organization-owned keys.
-Without `subject`, it prefers the Active Organization and falls back to the
-current User. Only the `create()` response contains the secret; capture it
-immediately.
+`clerk.authenticateWithWeb3()` supports strategies including `web3_base_signature`, `web3_okx_wallet_signature`, and `web3_solana_signature`. The Solana strategy requires `walletName`, as in `await clerk.authenticateWithWeb3({ strategy: 'web3_solana_signature', walletName, redirectUrl: '/dashboard' })`.
 
-```ts
-const key = await clerk.apiKeys.create({
-  name: 'Automation', secondsUntilExpiration: 3600,
-})
-await clerk.apiKeys.revoke({ apiKeyID: key.id })
-```
+On the legacy `SignIn` and `SignUp` resources, `authenticateWithWeb3()` takes the wallet address as `identifier` and a `generateSignature` callback that receives the `identifier` and `nonce` and returns a signature.
 
-## Session-token cache and Organization claims
+### One Tap credentials
 
-`Session.getToken()` caches one-minute tokens and retries transient failures,
-eventually throwing `ClerkOfflineError` when offline. `skipCache` forces a
-server call. `organizationId` creates claims for another Organization without
-changing the Active Organization.
+`clerk.authenticateWithGoogleOneTap({ token: credential })` accepts the credential returned by One Tap and resolves to a `SignIn` or `SignUp` resource. Pass that resource and the redirect options to `clerk.handleGoogleOneTapCallback(attempt, { signInUrl: '/sign-in', signUpUrl: '/sign-up' })` to finish the callback flow.
 
-```ts
-const token = await session.getToken({ organizationId, skipCache: true })
-```
+### Legacy password policy validation
 
-## User refresh and unsafe metadata
+Legacy `SignIn` and `SignUp` support `validatePassword(password, callback?)` for sign-up or password-reset forms. The check uses the instance policy, returns `boolean | undefined`, and passes a `string[]` of validation errors to the optional callback.
 
-`User.reload()` fetches current user data and forces session-token refresh.
-`User.update({ unsafeMetadata })` replaces the entire object; explicitly retain
-existing keys.
+### Legacy phone sign-up delivery channel
 
-```ts
-await user.update({
-  unsafeMetadata: { ...user.unsafeMetadata, ...patch },
-})
-await user.reload()
-```
+Choose the delivery channel when preparing the code. `await signUp.preparePhoneNumberVerification({ strategy: 'phone_code', channel: 'whatsapp' })` requests delivery through that channel. Use `channel: 'sms'` for SMS.
 
-## Multi-session behavior
+### Email-link polling and cross-device verification
 
-`useSessionList()` lists sessions registered on the current client device.
-`User.getSessions()` fetches every active session for that user and caches the
-network result after its first call. Bare `clerk.signOut()` signs the active
-user out of every session in a multi-session app; pass `sessionId` to target
-one.
+`createEmailLinkFlow()` returns `startEmailLinkFlow()` and `cancelEmailLinkFlow()`. Starting sends the link and polls for verification, while cancellation stops polling. Pass `{ redirectUrl, emailAddressId }` on the legacy `SignIn` resource or `{ redirectUrl }` on `SignUp` and `EmailAddress`.
 
-```ts
-await clerk.signOut({ sessionId })
-```
+On the landing route, `clerk.handleEmailLinkVerification({ redirectUrlComplete, redirectUrl, onVerifiedOnOtherDevice })` reads `__clerk_status` and any `__clerk_created_session` from the URL. The two URLs handle completed and incomplete same-device attempts, and the callback handles successful verification on another device. A session created on another device may be absent from `clerk.client.sessions`, and an expired or failed link causes an `EmailLinkError`. With same-device verification enabled, a device or browser mismatch yields `client_mismatch`.
 
-## Resource subscriptions
+### Enterprise SSO email linking
 
-`Clerk.addListener()` emits `client`, `session`, `user`, and `organization`
-immediately and on changes. Pass `skipInitialEmit` to receive only future
-changes. Invoke the returned unsubscribe function during cleanup.
+On an `EmailAddress` resource, call `createEnterpriseSSOLinkFlow()` and then `startEnterpriseSSOLinkFlow({ redirectUrl })` to send the link and poll for verification. Call the returned `cancelEnterpriseSSOLinkFlow()` to stop polling.
 
-```ts
-const unsubscribe = clerk.addListener(handleResources, {
-  skipInitialEmit: true,
-})
-```
+## User changes, resource notifications, and session activation
 
-## Safari-safe session activation
+### Frontend user mutations
 
-For custom navigation in `setActive()`, wrap the target with `decorateUrl()`.
-It may return an absolute Clerk URL to refresh Safari's ITP-limited `__client`
-cookie; use full-page navigation for an absolute URL and client routing for a
-relative one.
+`user.update({ unsafeMetadata })` replaces the metadata object. Preserve existing keys with `await user.update({ unsafeMetadata: { ...user.unsafeMetadata, ...changes } })`. `await user.reload()` refetches the user and forces a session-token refresh so updated claims can be used immediately.
+
+### Readiness and resource notifications
+
+`clerk.loaded` is true in both `ready` and `degraded` states. Use `clerk.on('status', handler, { notify: true })` for status changes and the last dispatched status, then remove the handler with `clerk.off('status', handler)`.
+
+`clerk.addListener(handler, { skipInitialEmit: true })` returns an unsubscribe function and passes `{ client, session, user, organization }` to the handler on resource changes. Omit the option to receive an immediate callback on registration.
+
+### Navigation after session activation
+
+Pass custom destinations through `decorateUrl()` in `setActive()` so the session cookie can be refreshed through the Frontend API when needed. Use full-page navigation for the absolute refresh URL and client-side routing for a relative path.
 
 ```ts
 await clerk.setActive({
-  session,
+  session: sessionId,
   navigate: ({ decorateUrl }) => {
     const url = decorateUrl('/dashboard')
-    return url.startsWith('http') ? window.location.assign(url) : router.push(url)
+    if (url.startsWith('http')) window.location.assign(url)
+    else router.push(url)
   },
 })
 ```
 
-## Agent-created sessions
+### Session lists and targeted sign-out
 
-When `Session.actor.type` is `agent`, `Session.agent` exposes the agent and Agent
-Task behind the session, distinguishing it from ordinary impersonation.
+`useSessionList()` returns sessions registered on the current client device, while `user.getSessions()` lists the user's active sessions as `SessionWithActivities` objects. For a multi-session client, use `await clerk.signOut({ sessionId })` to sign out one session. Omitting the ID signs out across the client's sessions.
+
+### Session token organization, caching, and Session Minter
+
+`session.getToken({ organizationId, skipCache: true })` requests a fresh token scoped to the specified organization while preserving the active organization. The normal frontend token lifetime is one minute, and exhausted retries while offline throw `ClerkOfflineError`. On the backend `Auth` object, `getToken({ template })` makes a network request that counts toward Backend API rate limits.
+
+In `@clerk/clerk-js` 6.3.3, `skipCache: true` sets `force_origin=true` in the `/tokens` request body so the Frontend API proxy routes the request to the origin. The SDK skips the `expired_token` retry when Session Minter is enabled.
+
+### Agent-created sessions
+
+`session.agent` is an `AgentActClaim | null` and exposes agent and task information when `session.actor` has `type: 'agent'`.
+
+## Reverification and API keys
+
+### Reverification checks and factor age
+
+`Auth.has()` on the server and `session.checkAuthorization()` on the client accept a `reverification` check, for example `has({ reverification: { level: 'second_factor', afterMinutes: 15 } })`. The `strict_mfa` preset requires both factors within 10 minutes, while `strict`, `moderate`, and `lax` check the second factor within 10 minutes, one hour, and one day respectively. The `reverification` check is in public beta.
+
+`factorVerificationAge` is a nullable `[firstFactorAge, secondFactorAge]` tuple in minutes. In the token's `fva` claim, `0` means verification within the last minute and `-1` in the second slot marks an unregistered second factor.
+
+### Reverification hook and custom UI
+
+`useReverification(actionOrFetcher)` retries the wrapped call after successful verification. Fetch the token inside the wrapped fetcher so the retry gets the updated token, and handle cancellation with `isReverificationCancelledError()`.
+
+The prebuilt UI is available on Expo web. For a custom UI, use `onNeedsReverification` to receive `level`, `complete`, `cancel`, and `inProgress`. Start with `await session.startVerification({ level })` and choose from the factors on the returned resource. For a first-factor email code, use `await session.prepareFirstFactorVerification({ strategy: 'email_code', emailAddressId })` followed by `await session.attemptFirstFactorVerification({ strategy: 'email_code', code })`. Call `complete()` after the required factors succeed.
+
+### Frontend API key ownership and secrets
+
+`clerk.apiKeys.create()` and `getAll()` default to the active organization, then the current user. For a fixed owner and a one-hour lifetime, use `const key = await clerk.apiKeys.create({ name: 'Reporting', subject: userId, secondsUntilExpiration: 3600 })`. Capture `key.secret` at creation, the only time it is returned. Omit `secondsUntilExpiration` or set it to `null` for a key that never expires. Revoke with `await clerk.apiKeys.revoke({ apiKeyID: key.id })`.

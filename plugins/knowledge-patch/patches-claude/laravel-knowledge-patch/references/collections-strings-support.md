@@ -1,142 +1,227 @@
 # Collections, Strings, Support APIs, and JSON Schema
 
-## Carbon arithmetic overflow control (2026-04)
+## AI SDK agents, images, and audio
 
-Carbon's `plus()` and `minus()` methods accept an `overflow` option for controlling rollover during date arithmetic.
+Source: `13.0.0`.
 
-## Carbon intervals for retry sleeps (2026-03-laravel-12)
-
-Retry sleep durations accept `CarbonInterval` values in addition to numeric durations.
+Call `make()->prompt()` on an application agent and cast the response to a string to get its generated text. Use `\Laravel\Ai\Image::of($prompt)->generate()` for images and `\Laravel\Ai\Audio::of($text)->generate()` for spoken audio.
 
 ```php
-retry(3, fn () => $client->send(), CarbonInterval::seconds(2));
+use App\Ai\Agents\SalesCoach;
+
+return (string) SalesCoach::make()->prompt('Analyze this sales transcript.');
 ```
 
-## Closure conditions for `when()` (12.0.0)
+Source: `laravel-13-release-notes`.
 
-The `when()` helper accepts a closure as its condition and evaluates the closure to choose the applicable branch.
+To read the raw image or audio content returned by the AI SDK's `generate()` call, use `$rawContent = (string) $response;`.
+
+## Capitalization of initials
+
+Source: `2026-07`.
+
+In 12.64 and 13.20, use `str('ada lovelace')->initials(capitalize: false)` to preserve the input's capitalization.
+
+## Carbon intervals for retry delays
+
+Source: `2026-03-laravel-12`.
+
+The `retry()` helper accepts a `CarbonInterval` for the delay between attempts. For example, `retry(3, $send, \Carbon\CarbonInterval::milliseconds(250))` sets a quarter-second delay.
+
+## Case normalization
+
+Source: `2026-05`.
+
+Pass `normalize: true` to request normalization with `Str::studly()` or `Str::pascal()`, for example `Str::pascal('API_response', normalize: true)`.
+
+## Chunking collections by consecutive values
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+In 13.30, `chunkBy()` starts a new chunk each time the grouping value changes. For example, `collect(['open', 'open', 'closed', 'open'])->chunkBy(fn ($status) => $status)` produces three chunks.
+
+## Closure conditions in `when()`
+
+Source: `12.0.0`.
+
+The `when()` helper evaluates a closure passed as its condition. `when(fn () => $count > 0, 'ready', 'empty')` selects the value based on the closure’s return value.
+
+## Closure selectors in collection plucks
+
+Source: `2025-07`.
+
+`Collection::pluck()` accepts a closure as either selector. For example, `collect([['id' => 7, 'name' => 'Ada']])->pluck(fn ($row) => strtoupper($row['name']), 'id')` returns the collection `[7 => 'ADA']`.
+
+## Depth-limited dot notation
+
+Source: `2026-03-laravel-12`.
+
+Pass `depth` to `Arr::dot()` to limit how far it descends when converting nested keys to dot notation. For example, use `Arr::dot($payload, depth: 1)` when deeper values should stay nested.
+
+## Empty needles in `Str::containsAll()`
+
+Source: `2026-07`.
+
+`Str::containsAll($text, [])` returns `false` in 13.20. If an empty list means no filter in your application, handle it before calling the method.
+
+## Enum collection keys
+
+Source: `2025-08`.
+
+`Collection::keyBy()` uses the value of a backed enum or the name of a pure enum when the key selector returns a case. For example, `$orders->keyBy('status')` works when `status` is an Eloquent enum cast.
+
+## Enum translation replacements
+
+Source: `2025-12`.
+
+Pass enum cases directly as translation replacements. For a string-backed enum, `__('orders.status', ['status' => OrderStatus::Pending])` substitutes the case's backing value for `:status`.
+
+## Global array helper conflicts
+
+Source: `13.0-upgrade`.
+
+On PHP versions below 8.5, `symfony/polyfill-php85` can define `array_first()` and `array_last()` before legacy helpers load. Use `\Illuminate\Support\Arr::first($items, fn ($item) => $item->active)` for the legacy callback-based lookup.
+
+## Higher-order static collection calls
+
+Source: `2025-06`.
+
+Higher-order collection operations can call static methods on items that are class names. For example, `collect([OrderStatus::class, PaymentStatus::class])->map->cases()` returns the cases of each enum.
+
+## Iterable Fluent objects
+
+Source: `2025-07`.
+
+`Illuminate\Support\Fluent` objects can be passed to parameters typed as `iterable`. A `foreach` loop yields the stored attribute keys and values.
+
+## JSON Schema contract
+
+Source: `2025-11`.
+
+Type-hint `Illuminate\Contracts\JsonSchema\JsonSchema` when defining a schema against Laravel's schema builder. For example, a `schema(JsonSchema $schema): array` method can return `['name' => $schema->string()->required()]`.
+
+## JSON Schema import and alternatives
+
+Source: `2026-06`.
+
+Illuminate JsonSchema can deserialize schemas from arrays in 12.62 and 13.14, and accepts a type union such as `{"type":["string","null"]}` in 12.62 and 13.15. Use `anyOf` for alternatives with different constraints starting in 13.16.
+
+## JSON Schema property dependencies
+
+Source: `2025-12`.
+
+Laravel's JSON Schema builder supports property dependencies. Use a dependency when one field's presence makes another field required, such as a billing address when a payment method is supplied.
+
+## JSON Schema unique array items
+
+Source: `2026-02`.
+
+Use `$schema->array()->uniqueItems()` to require distinct items in an array.
+
+Source: `2026-11-laravel-framework-release-notes`.
+
+In 12.74 and 13.43, `uniqueItems` compares scalar values strictly. A numeric `1` and a string `"1"` count as distinct array items.
+
+## JSON serialization of URIs
+
+Source: `2025-07`.
+
+`Illuminate\Support\Uri` implements `JsonSerializable`. Including a URI in a JSON response now encodes it as the URI string.
+
+## Lazy collection heartbeats
+
+Source: `2025-08`.
+
+Use `withHeartbeat()` to run a callback periodically while consuming a lazy collection. For example, `$orders->withHeartbeat(30, fn () => Log::info('Import running'))->each($importOrder);` checks for the next 30-second heartbeat as iteration advances.
+
+## Lazy collection timeout callbacks
+
+Source: `2025-09`.
+
+Pass a callback as the second argument to `takeUntilTimeout()` to handle the deadline being reached during iteration. For example, `$rows->takeUntilTimeout(now()->addSeconds(30), fn () => Log::warning('Import timed out'))->each($importRow)` logs when consumption is cut short.
+
+## Lazy exceptions in `throw_if()`
+
+Source: `2025-10`.
+
+Pass a closure as the exception argument to build the exception only when the condition is true.
 
 ```php
-$status = when(fn () => $ready, fn () => 'ready', fn () => 'waiting');
+throw_if($order->isLocked(), fn () => new \RuntimeException("Order {$order->id} is locked."));
 ```
 
-## Closure selectors for collection plucks (2025-07)
+## Literal delimiters in translations
 
-Both the value and key arguments to `Collection::pluck()` may be closures, allowing computed values and keys without a preceding `map()`.
+Source: `2026-01`.
 
-```php
-$names = $users->pluck(
-    fn (User $user) => $user->name,
-    fn (User $user) => $user->id,
-);
-```
+Pluralized translation messages can contain literal square brackets and curly braces in their message text.
 
-## Collection chunks without preserved keys (2025-03)
+## Locale-aware number parsing and failures
 
-`Collection::chunk()` can reindex each chunk instead of preserving the original keys.
+Source: `2025-05`.
 
-```php
-$chunks = $items->chunk(100, preserveKeys: false);
-```
+Use `Number::parseInt()` or `Number::parseFloat()` with the locale of the input. For example, `\Illuminate\Support\Number::parseFloat('1.234,5', locale: 'de')` returns `1234.5`.
 
-## Collection reduction into an accumulator (2026-07)
+Source: `laravel-12.0.0-framework-changelog-12-part-001`.
 
-Collections provide `reduceInto()` for reductions that build into an accumulator.
+Starting in 12.31, `Number::parseInt()` and `Number::parseFloat()` can return `false` on parsing failure. Check `=== false` so a valid zero still counts as a successful parse.
 
-## Count-aware strings (2026-07)
+## Lottery denominators
 
-`Str` and `Stringable` provide `counted()` for count-aware string generation.
+Source: `2025-06`.
 
-## Enum collection grouping (2025-09)
+The `outOf` argument to `Lottery::odds()` must be greater than zero. A zero denominator now fails validation when constructing the lottery.
 
-`Collection::countBy()` callbacks may return enum values, and `Collection::groupBy()` accepts `UnitEnum` values, so callers no longer need to convert enum grouping keys themselves.
+## Mismatched lengths in lazy collection combinations
 
-## Enum collection sorting (2026-04)
+Source: `2026-09-laravel-framework-release-notes`.
 
-Collection and `Arr` sorting operations accept the `SortDirection` enum.
+In 13.34, iterating the result of `LazyCollection::combine()` throws `ValueError` if the keys and values have different lengths.
 
-## Enum keys in collections (2025-08)
+## Multiline string patterns
 
-`Collection::keyBy()` accepts an enum returned as the key, normalizing it into a usable array key instead of requiring callers to convert it first.
+Source: `12.0.0`.
 
-```php
-$ordersByStatus = $orders->keyBy(
-    fn (Order $order) => $order->status,
-);
-```
+The `*` wildcard in `Str::is()` now spans line breaks. `Str::is('build-*', "build-first\nsecond")` returns `true`.
 
-## Flags for custom JSON encoders (2025-04)
+## Numeric multiples in JSON Schema
 
-Custom `Json::$encoder` callbacks now receive the JSON encoding flags, so replacements can honor the same options as the default encoder.
+Source: `2026-02`.
 
-## Iterable array helpers (2026-07)
+Use `$schema->number()->multipleOf(0.25)` to constrain a number to increments of 0.25.
 
-`Arr::every()`, `Arr::some()`, and `Arr::last()` support iterable inputs.
+## Pluralization conditions after spaced separators
 
-## Iterable fluent objects (2025-07)
+Source: `2026-11-laravel-framework-release-notes`.
 
-`Illuminate\Support\Fluent` is now iterable, so its attributes can be consumed directly with `foreach` and other iterable-aware code.
+In 12.74 and 13.43, `trans_choice()` recognizes conditions after a separator surrounded by spaces. For example, `{0} No reports | {1} One report | [2,*] :count reports` applies the explicit selectors for all three variants.
 
-## JSON-serializable URIs (2025-07)
+## Reindexing collection chunks
 
-`Illuminate\Support\Uri` now implements `JsonSerializable`, so URI instances can be passed directly to JSON encoders and JSON responses.
+Source: `2025-03`.
 
-## Lazy and proxy object helpers (2025-12)
+Pass `false` as the second argument to `Collection::chunk()` to give each chunk consecutive numeric keys starting at zero. For example, `collect([10 => 'a', 20 => 'b'])->chunk(1, false)` yields two chunks, each keyed from zero.
 
-The support layer now includes `lazy` and `proxy` object helpers, providing first-party entry points for lazy or proxied object usage.
+## Sort direction enums
 
-## Lazy collection heartbeats (2025-08)
+Source: `2026-04`.
 
-`LazyCollection::withHeartbeat()` can invoke a heartbeat while a lazy sequence is being consumed, allowing long-running iteration to renew a lease or report liveness.
+Collections and `Arr` accept `SortDirection` enum cases for sort direction.
 
-## Lazy collection timeout callbacks (2025-09)
+## Stepped lazy ranges
 
-`LazyCollection::takeUntilTimeout()` accepts a callback, allowing timeout-driven lazy iteration to trigger follow-up work when its time limit is reached.
+Source: `12.0.0`.
 
-## Lazy exceptions in `throw_if()` (2025-10)
+`LazyCollection::range(2, 8, 2)` yields `2`, `4`, `6`, and `8` using the third argument as the step.
 
-`throw_if()` accepts a closure for lazily constructing the exception when its condition is true.
+## Typed array getters
 
-```php
-throw_if($invalid, fn () => new DomainException('Invalid state'));
-```
+Source: `2025-04`.
 
-## Literal translation delimiters (2026-01)
+`Arr::array()`, `boolean()`, `float()`, `integer()`, and `string()` retrieve values with type checks. For example, `Arr::integer($options, 'retries', 3)` uses `3` when the key is missing and throws if the resolved value has the wrong type.
 
-Translation lines may now contain square brackets and curly braces without those characters being rejected simply because they resemble choice delimiters.
+## Typed translation reads
 
-## Locale-aware number parsing (2025-05)
+Source: `2026-06`.
 
-`Number::parseInt()` and `Number::parseFloat()` parse locale-formatted input, including locale-specific grouping and decimal separators; for example, `Number::parseFloat('1.234,56', locale: 'de')` returns `1234.56`.
-
-## Macroable URIs (2025-04)
-
-`Illuminate\Support\Uri` now supports the `Macroable` extension mechanism, so applications may register custom URI operations with `Uri::macro()`.
-
-## Multiline `Str::is()` matching (12.0.0)
-
-`Str::is()` patterns now match across line breaks in multiline strings.
-
-## Number parsing failures (2025-09)
-
-The locale-aware number parsing helpers may return `false`; callers of `Number::parseInt()` and `Number::parseFloat()` must account for parse failure rather than assuming a numeric result.
-
-## Page numbers in paginator links (2025-08)
-
-Serialized paginator link entries now include a `page` field, giving API clients a numeric page value without having to parse it from each link URL.
-
-## Static higher-order collection calls (2025-06)
-
-Higher-order collection proxies can call static methods when the collection contains class strings.
-
-```php
-$labels = collect([AdminRole::class, MemberRole::class])->map->label();
-```
-
-## Typed translation access (2026-06)
-
-Laravel's translation facilities expose typed accessors, avoiding manual narrowing of general translation results.
-
-## Unicode-aware string trimming (2025-05)
-
-`Str::trim()` now removes the full set of invisible characters instead of only conventional whitespace, changing results for strings containing Unicode formatting or zero-width characters.
+The translator provides typed accessors for callers that expect a particular result type, such as a string or an array.

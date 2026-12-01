@@ -1,238 +1,263 @@
 # Language and diagnostics
 
-## Records, types, and constants
+## Deprecations and variant warnings
 
-### Generic record updates
+### Ambiguous pipeline calls are deprecated
 
-Since 1.7.0, changing a record field may safely change the parameterised type
-of a generic record.
+(1.18.0-update-2) When `value |> add_by(2)` relies on the fallback meaning `add_by(2)(value)`, write the final call explicitly as `value |> add_by(2)()`. The language server offers a quick fix for the deprecated form.
 
 ```gleam
-pub type Named(element) {
-  Named(name: String, value: element)
+fn add_by(amount: Int) -> fn(Int) -> Int {
+  fn(value) { value + amount }
 }
 
-pub fn replace_value(data: Named(a), replacement: b) -> Named(b) {
-  Named(..data, value: replacement)
+pub fn add_two(value: Int) -> Int {
+  value |> add_by(2)()
 }
 ```
 
-Since 1.14.0, record-update syntax is valid in constants. Since 1.16.0,
-list-spread syntax can prepend values to another constant list.
+### Discard aliases are deprecated
+
+(1.13.0) Bind the value directly. The formatter rewrites a pattern such as `let _ as value = read()` to `let value = read()`.
+
+### Deprecate individual custom type variants
+
+(1.7.0) Put `@deprecated("…")` directly above a constructor to warn on uses of that constructor. Other variants of the type remain available without a warning.
 
 ```gleam
-pub const base = HttpConfig(host: "0.0.0.0", port: 8080)
-pub const dev = HttpConfig(..base, port: 4000)
-
-pub const mammals = ["dog", "cat", "human"]
-pub const all_mammals = ["platypus", "echidna", ..mammals]
+pub type Format {
+  @deprecated("Use Current instead")
+  Legacy
+  Current
+}
 ```
 
-Since 1.17.0, a constant may contain `todo`, allowing it to be type-checked and
-analysed while incomplete. Constants are evaluated at compile time, so a
-program containing such a constant cannot run.
+## Records and constants
 
-### Variant deprecation
+### Record updates can change generic type arguments
 
-Since 1.7.0, `@deprecated` can annotate one custom-type variant instead of a
-function or an entire type.
+(1.7.0) A record update can return a different instantiation of a generic type when the updated and retained fields fit the result type.
 
 ```gleam
-pub type HashAlgorithm {
-  @deprecated("Please upgrade to another algorithm")
-  Md5
-  Sha224
-  Sha512
+pub type Named(a) {
+  Named(name: String, value: a)
+}
+
+pub fn replace_value(record: Named(a), value: b) -> Named(b) {
+  Named(..record, value:)
+}
+```
+
+### Record access after matching a variant
+
+After a `case` establishes a value's variant, the branch can use dot access on fields specific to that variant. A known variant also permits destructuring with a plain `let` on a type with multiple variants.
+
+```gleam
+pub type Notice {
+  Message(text: String)
+  Empty
+}
+
+pub fn render(notice: Notice) -> String {
+  case notice {
+    Message(..) -> notice.text
+    Empty -> ""
+  }
+}
+```
+
+### Constant record updates
+
+(1.14.0) Use `Constructor(..base, field: value)` in a constant definition to derive a record from another constant and override selected fields.
+
+```gleam
+pub type HttpConfig {
+  HttpConfig(port: Int, use_tls: Bool)
+}
+
+pub const base_config = HttpConfig(port: 8080, use_tls: False)
+pub const dev_config = HttpConfig(..base_config, port: 4000)
+```
+
+### Prepend to a list in a constant
+
+(1.16.0) Use `..` in a constant list to prepend elements to another constant list.
+
+```gleam
+pub const default_ports = [80, 443]
+pub const local_ports = [8080, ..default_ports]
+```
+
+### Use todo in constants
+
+(1.17.0) Use `todo` as a placeholder in a constant initializer to keep the unfinished code available for type checking. Replace it before running the program, since constants are evaluated at compile time.
+
+```gleam
+pub const default_port: Int = todo
+```
+
+### Remove a redundant record spread
+
+(1.17.0) When an update supplies every field, the compiler warns that the spread is redundant. Invoke the code action anywhere in the update to turn `User(..old, name: "Ada", active: True)` into `User(name: "Ada", active: True)` for a `User` with those two fields.
+
+## Patterns, guards, and callbacks
+
+### Alternative patterns belong at the clause level
+
+Use `|` between complete case patterns, repeating the surrounding pattern when the choice is inside a list or record. Each alternative must bind the same names with the same types.
+
+```gleam
+pub fn drop_marker(values: List(Int)) -> List(Int) {
+  case values {
+    [1, ..rest] | [2, ..rest] -> rest
+    _ -> values
+  }
+}
+```
+
+### String concatenation in case guards
+
+(1.15.0) Use `<>` to concatenate strings inside a `case` guard.
+
+```gleam
+pub fn is_ping(version: String, message: String) -> Bool {
+  case message {
+    action if version <> ":" <> action == "v1:ping" -> True
+    _ -> False
+  }
+}
+```
+
+### Function-valued expressions in `use`
+
+The right side of `<-` can be an expression that yields a callback-taking function. A `case` there can select the function that receives the `use` callback.
+
+```gleam
+pub fn select(first: Bool) -> Int {
+  use number <- case first {
+    True -> fn(next) { next(1) }
+    False -> fn(next) { next(2) }
+  }
+  number + 10
 }
 ```
 
 ## Assertions, debugging, and placeholders
 
-### Assertion messages
+### Built-in Boolean assertions
 
-Since 1.7.0, append `as "message"` to a partial-pattern `let assert` to set its
-panic message.
-
-```gleam
-let assert Ok(regex) = regex.compile("ab?c+") as "This regex is always valid"
-```
-
-Since 1.11.0, `assert expression` panics when the expression is `False` and
-records the source expression and relevant operand or argument values for test
-frameworks. It also accepts a custom message with `as`.
+(1.11.0) `assert` panics when its expression evaluates to `False`. The panic carries the source expression and values such as operator operands or function arguments, which test frameworks can display alongside an optional `as` message.
 
 ```gleam
-assert telecom.is_up(key, strict, 2025) as "My internet must always be up!"
-```
-
-### `echo`
-
-Since 1.9.0, prefix an expression with `echo` to print its value and source
-location to standard error. It can occur in a pipeline without consuming the
-value. Publishing warns about `echo` expressions left in a project.
-
-Since 1.12.0, append `as "message"` to print contextual text with the location
-and value.
-
-```gleam
-echo 11 as "lucky number"
-```
-
-### Incomplete blocks
-
-Since 1.7.0, an empty block is accepted with an incomplete-block warning, so
-the surrounding program can still be type-checked.
-
-```gleam
-let value = {
-  // warning: incomplete block
+pub fn total_test() {
+  let total = 2 + 2
+  assert total == 4 as "Expected a total of four"
 }
 ```
 
-## Guards, pipelines, and formatting
+### Custom messages on `echo`
 
-### Guard expressions
-
-Since 1.15.0, string concatenation with `<>` is valid in case-clause guards.
-Rename, go-to-definition, hover, and find-references work on expressions inside
-guards.
+(1.12.0) Add `as "message"` to an `echo` expression to print a label beside its source location, above the value.
 
 ```gleam
-case message {
-  action if version <> ":" <> action == "v1:delete" -> handle_delete()
-  _ -> ignore_command()
+pub fn main() {
+  echo 11 as "lucky number"
 }
 ```
 
-### Pipeline fallback
+### Empty blocks compile with a warning
 
-For `value |> function(arguments)`, Gleam first tries
-`function(value, arguments)`. If that does not type-check, it calls
-`function(arguments)(value)`. Use a function capture when the piped value
-belongs in another argument position.
-
-### Formatter behavior
-
-Since 1.9.0, the formatter removes function-capture syntax when no extra
-arguments make it useful, such as rewriting `io.print(_)` to `io.print`.
-
-Since 1.12.0, a trailing comma before a list's closing bracket preserves
-multiline formatting. Removing the comma allows one-line formatting again, and
-blank lines within lists are preserved.
-
-Since 1.13.0, repeated Boolean and integer negations collapse, such as
-`!!!False` to `!False` and `--11` to `11`. Explicit blocks in case-clause guards
-are preserved.
-
-## Pattern rules and reachability
-
-### Alternative patterns
-
-Every case alternative separated by `|` must bind the same variable names with
-the same types. Alternatives cannot be nested within another pattern, so
-`[1 | 2 | 3]` is invalid.
+(1.7.0) Use `{}` as a placeholder expression while writing code. The compiler reports an incomplete-block warning and continues checking the surrounding code.
 
 ```gleam
-case item {
-  #(1, value) | #(2, value) -> value
-  _ -> 0
+pub fn label() -> String {
+  let text: String = {}
+  text
 }
 ```
 
-### Record accessors
+## Type and name diagnostics
 
-For a multi-variant custom type, `.field` works without refinement only if
-every variant has the field in the same position with the same type. A
-variant-specific field is available only when the exact variant is known, such
-as after pattern matching.
+### Result wrapping hints
 
-### String and variant analysis
+(1.8.0) When an expression produces a plain value where a `Result` is expected, the compiler can point to the expression and suggest wrapping it in `Ok(...)` or `Error(...)`.
 
-Since 1.10.0, exhaustiveness analysis detects a string pattern made unreachable
-by an earlier prefix pattern. The compiler also warns if a `let assert` pattern
-cannot match a value whose variant is already inferred.
+### Warnings for shadowed unqualified imports
+
+(1.12.0) The compiler warns when a local function or constant makes an unqualified import of the same name inaccessible. Qualify or alias the import to refer to the imported value.
+
+### Hints for discarded bindings
+
+(1.12.0) When an unknown variable such as `x` corresponds to a discarded binding such as `_x`, the diagnostic can point to the binding and suggest removing the underscore.
+
+### Missing labels in arity errors
+
+(1.12.0) When a call supplies too few arguments, the arity diagnostic lists the labels of omitted arguments that the call accepts.
+
+### Quick fix for private opaque types
+
+(1.13.0) A private declaration such as `opaque type Token` gets a dedicated error. The language server offers a quick fix that removes `opaque`.
+
+### Get qualifier suggestions for unknown values
+
+(1.17.0) When an unqualified name is out of scope, the compiler looks for it in modules already imported by the file. With `import gleam/io` in scope, an unknown-variable error for `println` can suggest `io.println`.
+
+### Type names in warnings follow imports
+
+(1.17.0) Warnings display type names using the current module's qualifications and aliases. For example, with `import user as visitor`, a `todo` type hint can display `visitor.User`.
+
+## Unused work and redundant comparisons
+
+### Warnings for discarded pure results
+
+(1.11.0) The compiler warns when a standalone call it recognizes as side-effect-free discards its result. For example, pass the request returned by `request.set_header` to the HTTP client to use the updated headers.
+
+### Arguments used only in recursive calls
+
+(1.13.0) The compiler warns when a function only forwards an argument to itself and never otherwise uses its value.
+
+### Warnings for redundant comparisons
+
+(1.12.0) The compiler warns when it can determine a comparison always succeeds or fails, such as `x == x`.
+
+### List-length warnings cover ordering comparisons
+
+(1.13.0) The compiler also warns about non-emptiness tests such as `0 < list.length(items)`. Use `items != []` to check without traversing the list.
+
+## Unreachable patterns and detached documentation
+
+### Unreachable string patterns
+
+(1.10.0) The compiler warns when an earlier string pattern covers a later clause. Here the prefix pattern already matches `"Hi, Sam"`.
 
 ```gleam
-case greeting {
-  "Hello, " <> name -> name
-  "Hello, Jak" -> "Jak" // Unreachable
-  _ -> "Stranger"
+pub fn greeting_name(greeting: String) -> String {
+  case greeting {
+    "Hi, " <> name -> name
+    "Hi, Sam" -> "Sam"
+    _ -> "Stranger"
+  }
 }
 ```
 
-### Bit-array reachability
+### Impossible `let assert` patterns
 
-Since 1.11.0, analysis detects a bit-array clause wholly covered by an earlier
-clause. Since 1.13.0, it warns about segments that can never match, including an
-out-of-range literal in the default one-byte integer segment.
+(1.10.0) The compiler warns when the inferred variant makes a `let assert` pattern impossible to match. For example, `let assert Ok(_) = value` warns if `value` was bound to `Error("failed")`.
 
-Since 1.14.0, numeric spellings are normalised and interference-based pruning
-finds equivalent string, decimal, binary, octal, and hexadecimal integer
-segments, such as `<<"a">>` and `<<97>>`.
+### Detached documentation warnings
 
-### Other warnings and deprecations
+(1.14.0) A regular `//` comment can interrupt a `///` documentation block, keeping the preceding documentation out of the generated docs. The compiler now warns when this happens.
 
-- Since 1.11.0, discarding the result of a side-effect-free call warns; this
-  catches immutable updates whose replacement value was accidentally ignored.
-- Since 1.11.0, an integer literal too large for its bit-array segment warns and
-  shows the truncated value; `<<258>>` produces `2` in the default byte segment.
-- Since 1.12.0, an unqualified function or constant import shadowed by a local
-  definition warns because the import is unreachable.
-- Since 1.12.0, a provably always-successful or always-failing comparison warns.
-- Since 1.13.0, an argument used only by forwarding it into recursive calls is
-  reported as unused.
-- Since 1.13.0, redundant `_ as value` patterns are deprecated and format as
-  plain `value`.
-- Since 1.13.0, more empty/non-empty tests that traverse a linked list through
-  `list.length`, including `0 < list.length(items)`, warn and recommend `[]`.
-- Since 1.14.0, a regular `//` comment between a `///` comment and its definition
-  warns because it detached that documentation.
+## Continuing analysis after errors
 
-## Bit-array construction and matching
+### Package-level fault tolerance
 
-`size(n)` counts units, and `unit` defaults to one bit. Integer segments default
-to 8 bits; float segments default to 64 bits. `bits` embeds a bit array of any
-size, while `bytes` requires byte alignment.
+(1.16.0) When a module fails to compile, Gleam skips the modules that depend on it and continues compiling modules that can still build. In a skipped module, the language server marks the import that leads to the failure.
 
-Since 1.12.0, UTF codepoint segments can specify endianness in construction and
-patterns, and bit-array pattern sizes may contain calculations.
+### Record update fault tolerance
 
-```gleam
-let assert <<size, data:bytes-size(size / 8 - 1)>> = payload
-```
+(1.16.0) The compiler continues analysing surrounding code after an invalid record update and gives a more specific diagnostic when the variant has no labelled fields.
 
-## Documentation syntax
+### Continue analysis after a list-prepend error
 
-Use `////` at the top of a module for module documentation. Use `///`
-immediately before a type or function to document that definition.
-
-```gleam
-//// Utilities for displaying greetings.
-
-/// Return a greeting for a name.
-pub fn greeting(name: String) -> String {
-  "Hello, " <> name
-}
-```
-
-## Float target differences
-
-Both targets use 64-bit floats. JavaScript overflow produces `Infinity` or
-`-Infinity` and can lead to `NaN`; BEAM overflow raises an error and provides no
-infinity or NaN values. Float division by zero produces zero rather than
-overflow.
-
-## External fallbacks
-
-A function with both an `@external` annotation and a Gleam body uses the
-external implementation when the current target provides one and otherwise
-runs the Gleam body.
-
-```gleam
-import gleam/list
-
-@external(erlang, "lists", "reverse")
-pub fn reverse(items: List(a)) -> List(a) {
-  list.reverse(items)
-}
-```
+(1.17.0) The compiler can recover from errors in list-prepend expressions so the language server can keep analysing surrounding code while you fix the expression.

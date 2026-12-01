@@ -2,9 +2,9 @@
   "patch": "nomad-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T16:27:13Z",
+  "built_at": "2026-12-01T00:49:25Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.10-upgrade": {
@@ -13,6 +13,11 @@
       "build": "included"
     },
     "1.10.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.10.0-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -27,6 +32,11 @@
       "codex": "gaps",
       "build": "included"
     },
+    "1.11.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "2.0-upgrade": {
       "kind": "versioned",
       "codex": "gaps",
@@ -37,12 +47,47 @@
       "codex": "gaps",
       "build": "included"
     },
+    "2.0.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.0.4": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.0.5": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "changelog": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-notes": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "upgrade-guide": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "upgrade-procedure": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "2.0.5": {
+    "2026-09-hashicorp-nomad-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-hashicorp-nomad-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

@@ -1,52 +1,56 @@
 # Server Startup, Debugging, and Lifecycle
 
-## Listen callback errors
+## Handle listen errors in the callback
 
-`app.listen()` passes server error events to its callback instead of throwing
-them. The callback must distinguish failure from successful listening:
+Express 5 passes server startup errors such as `EADDRINUSE` to the supplied
+`app.listen()` callback. Check the error before reporting that the server is
+listening (`5.0-migration`).
 
 ```js
-const server = app.listen(8080, '0.0.0.0', (error) => {
-  if (error) throw error
-  console.log(server.address())
+app.listen(8080, (error) => {
+  if (error) {
+    console.error(error)
+    process.exitCode = 1
+    return
+  }
+  console.log('Listening on port 8080')
 })
 ```
 
-This startup change is part of batch `5.0-migration`.
+## Enable router debug namespaces
 
-## Router debug namespaces
-
-Router traces moved out of `express:*`. In Express 5.1 and newer, use the
-`router`, `router:layer`, and `router:route` namespaces. Enable both namespace
-families to retain the detail previously obtained from the Express wildcard:
+The router logs leave the `express:*` namespace in Express 5. In 5.1 and
+later, enable `router` for the base logger and `router:*` for its layer and
+route loggers (`5.0-migration`).
 
 ```sh
 DEBUG=express:*,router,router:* node index.js
 ```
 
-## Default npm install
+## Select an npm distribution
 
-Express 5.1.0 moved the v5 line to npm's `latest` tag. An unversioned install
-therefore selects v5:
-
-```sh
-npm install express
-```
-
-Pin v4 explicitly when intentionally remaining on that major:
+Express 5.0.0 was published under npm's `next` dist-tag. To install this
+specific release, pin the version explicitly.
 
 ```sh
-npm install "express@4"
+npm install express@5.0.0
 ```
 
-## Lifecycle phases
+Express 5.1.0 moved to npm's `latest` tag, so `npm install express` began
+installing v5 and `npm install express@4` selects the v4 line.
 
-Under the lifecycle policy introduced with `5.1.0`:
+## Interpret the support plan
 
-1. A major stays `CURRENT` and remains off npm's `latest` tag for at least
-   three months.
-2. It stays `ACTIVE` and on `latest` for at least twelve months.
-3. It then enters `MAINTENANCE`, receiving only security and high-priority
-   fixes.
+The Express 5.1.0 release plan moved v4 into `MAINTENANCE` on April 1, 2025,
+with end of life proposed for no earlier than October 1, 2026.
 
-At the same transition, v4 entered maintenance.
+Under the proposed support policy, a new major spends at least three months
+in `CURRENT` before it can move to `ACTIVE` and hold npm's `latest` tag for
+at least 12 months. When a new major becomes `ACTIVE`, the previous major
+enters `MAINTENANCE` for 12 months of security patches and high-priority fixes.
+
+## Find release history
+
+The published npm package no longer includes `History.md` (since 5.2.0).
+Use the release notes if you previously read the history from the installed
+package.

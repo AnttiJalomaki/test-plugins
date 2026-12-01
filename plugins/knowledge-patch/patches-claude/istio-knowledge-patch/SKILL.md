@@ -1,195 +1,216 @@
 ---
 name: istio-knowledge-patch
 description: Istio
-version: "1.30.0"
+version: "1.32.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Istio Knowledge Patch
 
-Use this skill when configuring, upgrading, operating, or troubleshooting Istio.
-Determine the deployed Istio and Kubernetes versions before applying advice.
-Use only guidance introduced at or below the deployed Istio version, and prefer
-the manifests, rendered charts, CRDs, and observed runtime behavior when they
-disagree with compatibility guidance.
+# Istio knowledge patch
 
-## Reference map
+Use this skill when installing or upgrading Istio, configuring ambient or
+sidecar traffic, managing gateways, or diagnosing security and telemetry behavior.
+Load the topic reference for full settings, examples, defaults, and migration
+conditions; the quick reference below highlights consequential changes.
+
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [references/upgrades-and-migrations.md](references/upgrades-and-migrations.md) | Upgrade gates, removals, renamed settings, default changes, and mixed-version hazards |
-| [references/installation-and-cni.md](references/installation-and-cni.md) | Helm and istioctl installation, profiles, charts, CNI, nftables, resource scope, and platform integration |
-| [references/ambient-and-multicluster.md](references/ambient-and-multicluster.md) | Ambient enrollment, DNS capture, waypoints, ztunnel, service scoping, and cross-network behavior |
-| [references/gateways-and-traffic.md](references/gateways-and-traffic.md) | Gateway API, ServiceEntry, routing, retries, load balancing, traffic distribution, and extensions |
-| [references/security-and-identity.md](references/security-and-identity.md) | TLS, CA integration, JWT, AuthorizationPolicy, Wasm, debug authorization, and compliance |
-| [references/telemetry-and-observability.md](references/telemetry-and-observability.md) | Metrics, access logs, tracing, baggage, dashboards, and workload identity tags |
-| [references/operations-and-istioctl.md](references/operations-and-istioctl.md) | istioctl behavior, control-plane tuning, diagnostics, revision tags, and operational defaults |
+| [Upgrades and migrations](references/upgrades-and-migrations.md) | Removed APIs and flags, tracing providers, CRD prerequisites, native sidecars, Helm resource names, dashboard compatibility |
+| [Ambient mesh and multicluster](references/ambient-and-multicluster.md) | DNS capture, waypoint selection, ambient egress, service scope, cross-network routing, remote injection |
+| [Gateways and traffic](references/gateways-and-traffic.md) | Service discovery, DNS, traffic distribution, Gateway API, inference routing, retries, connection limits, extensions |
+| [Installation and CNI](references/installation-and-cni.md) | Helm settings, platform profiles, CNI reconciliation and cleanup, nftables, node readiness, injection |
+| [Security and identity](references/security-and-identity.md) | Authorization, JWT and JWKS, TLS, certificate issuance and revocation, debug access |
+| [Telemetry and observability](references/telemetry-and-observability.md) | Workload labels, waypoint telemetry, tracing, propagation, metrics, access logs |
+| [Operations and istioctl](references/operations-and-istioctl.md) | Analysis, proxy inspection, revisions, workload groups, waypoints, timeouts, bug reports |
 
-## Upgrade workflow
+## Breaking changes and upgrade prerequisites
 
-1. Record the current control-plane, gateway, ztunnel, CNI, and sidecar image
-   versions; do not assume they advance atomically.
-2. Render every Helm chart with production values and diff cluster-scoped RBAC,
-   webhook, Service, EndpointSlice, NetworkPolicy, and CNI resources.
-3. Upgrade external CRDs before the control plane when the target consumes a
-   newer Gateway API version.
-4. Review removed APIs, flags, annotations, and telemetry providers in
-   [references/upgrades-and-migrations.md](references/upgrades-and-migrations.md).
-5. Test mutating webhooks against native sidecars and validate mixed-version
-   ambient behavior before broad rollout.
-6. Ensure every ztunnel meets a feature's stated minimum version before
-   enabling new ambient xDS fields.
-7. Restart or reconcile workloads when a change depends on pod-time CNI or DNS
-   capture state.
-8. Validate Gateway status, proxy configuration, authorization, metrics, and
-   multicluster synchronization after each phase.
+### Gateway API CRDs and backend policies
 
-## Highest-risk upgrade changes
+Install Gateway API `v1.5.x` CRDs before upgrading to Istio 1.30, which reads
+`TLSRoute` and `ReferenceGrant` as `gateway.networking.k8s.io/v1`. Older CRDs
+leave those resources unseen by Istiod; TLS passthrough listeners can report
+`status.listeners[].attachedRoutes: 0` without a corresponding Envoy listener.
 
-### Prepare Kubernetes and Gateway API first
+```bash
+kubectl apply -k 'github.com/kubernetes-sigs/gateway-api/config/crd?ref=v1.5.1'
+```
 
-Istio 1.30 requires Kubernetes 1.32 or newer. Before that upgrade, install
-Gateway API v1.5.x CRDs; otherwise `TLSRoute` and `ReferenceGrant` objects in
-`gateway.networking.k8s.io/v1` are invisible to istiod. TLS passthrough can then
-show `attachedRoutes: 0` without programming an Envoy listener.
+For the Experimental channel, replace `config/crd?` with `config/crd/experimental?`.
+Before upgrading to 1.28, convert `v1alpha3` `BackendTLSPolicy` resources to `v1`.
+Istiod processes that policy independently of `PILOT_ENABLE_ALPHA_GATEWAY_API`.
 
-Use the standard or experimental v1.5 CRD channel consistently with the APIs
-you deploy. See the exact commands and listener changes in
-[references/upgrades-and-migrations.md](references/upgrades-and-migrations.md).
+### InferencePool migration and enablement
 
-### Migrate removed APIs and settings
+Istio 1.28 drops alpha and release candidate `InferencePool` APIs; switch to v1.
+When migrating from `v1.0.0-rc.1`, replace `spec.endpointPickerRef.portNumber`
+with `spec.endpointPickerRef.port.number`. Set the port explicitly when the
+reference kind is `Service` or omitted, including the previously inferred `9002`.
+In 1.29, the beta Inference Extension remains disabled by default; enable it
+with `ENABLE_GATEWAY_API_INFERENCE_EXTENSION=true` on Istiod.
 
-- Replace OpenCensus and Lightstep tracing providers with OpenTelemetry.
-- Remove reliance on `ENABLE_AUTO_SNI`.
-- Migrate InferencePool resources to v1 and use
-  `spec.endpointPickerRef.port.number`; specify the port explicitly.
-- Migrate `BackendTLSPolicy` from v1alpha3 to v1.
-- Replace `METRIC_ROTATION_INTERVAL` and
-  `METRIC_GRACEFUL_DELETION_INTERVAL` with
-  `sidecar.istio.io/statsEvictionInterval`.
-- Replace `sidecar.istio.io/statsCompression` with
-  `ProxyConfig.statsCompression`, globally or through a per-pod
-  `proxy.istio.io/config` override.
-- Replace `traffic.sidecar.istio.io/kubevirtInterfaces` with
-  `istio.io/reroute-virtual-interfaces`.
+### Native sidecars and ambient authorization
 
-### Account for data-plane rollout hazards
+Eligible pods get native sidecars by default starting in 1.27. Injection moves
+`istio-proxy` from `spec.containers` to `spec.initContainers`; test workloads
+whose mutating webhooks or controllers expect it in `spec.containers`.
+Set `ENABLE_NATIVE_SIDECARS=false` on Istiod to opt out.
 
-Eligible injected pods use native sidecars by default beginning with Istio
-1.27. Test admission webhooks and controllers that expect `istio-proxy` to be a
-regular container.
+Upgrade every ztunnel connected to an Istiod instance to 1.29 or later before
+setting `AMBIENT_ENABLE_DRY_RUN_AUTHORIZATION_POLICY=true` on that Istiod.
+Older ztunnels fully enforce any dry-run `AuthorizationPolicy` they receive.
 
-During an upgrade to 1.28, `ServiceEntry` resources with `resolution: NONE`
-produce a `PASSTHROUGH` service type that older ztunnels NACK. Existing config
-stays in place, but new entries can act absent until ztunnel is upgraded.
+### Metrics and tracing migrations
 
-Do not enable ambient dry-run authorization until every connected ztunnel is
-at least 1.29. Older ztunnels can fully enforce policy intended only for
-dry-run.
+Istio 1.29 removes `sidecar.istio.io/statsCompression`. Move to
+`ProxyConfig.statsCompression`, using `proxy.istio.io/config` for per-pod overrides.
+HTTP compression of the Envoy metrics endpoint is enabled by default and offers
+Brotli, gzip, and Zstandard according to the encodings the client accepts.
 
-### Review chart-owned object changes
+Istio 1.28 removes `METRIC_ROTATION_INTERVAL` and
+`METRIC_GRACEFUL_DELETION_INTERVAL`; use `sidecar.istio.io/statsEvictionInterval`.
+The Istio 1.25 upgrade guide records the loss of OpenCensus tracing support.
+The 1.27 upgrade guide confirms removal of the Lightstep and OpenCensus
+telemetry providers. Migrate configurations using either to OpenTelemetry
+before upgrading.
 
-The ztunnel chart briefly derived resource names from the Helm release in 1.25;
-1.26 restored static `ztunnel` names. Pin `resourceName` deliberately when
-crossing these releases.
+### Helm resource and runtime changes
 
-The base chart later stopped creating RBAC and service-account objects that are
-owned by the istiod chart. Names and suffix rules changed, so automation must
-not depend on the earlier object names. Also set `global.enableReaderRBAC` on
-both base and istiod when disabling multicluster reader resources.
+For a custom ztunnel release name, use `--set resourceName=ztunnel` when upgrading
+to 1.25 to preserve resource names and avoid downtime. The 1.26 chart again
+defaults names to `ztunnel`; for a custom `resourceName`, configure the istiod
+chart to use the same ztunnel resource name. The migration reference includes the base-chart
+RBAC and service-account removals and replacement names for the 1.29 upgrade.
 
-## High-value configuration
+Helm 4 upgrades omit `failurePolicy` from `ValidatingWebhookConfiguration` so
+the webhook controller retains ownership. When applying `helm template` output
+server-side, set `base.validationFailurePolicy: Fail` to avoid ownership conflicts.
+Istio 1.30 raises the minimum supported Kubernetes version to `1.32.x`.
+Istio 1.32.0 removes `GOMAXPROCS` from Helm charts; the Go runtime derives it from CPU limits.
 
-### Ambient enrollment and CNI
+### Removed command flags
 
-DNS capture is on by default for newly enrolled ambient workloads. Existing
-pods need restart or startup reconciliation; opt a pod out with
-`ambient.istio.io/dns-capture=false`. DNS traffic honors outbound IP-range and
-port exclusions for both TCP and UDP.
+Omit `--recursive` from `istioctl analyze`; analysis always recurses.
+The experimental `--xds-via-agents` flag was removed from `istioctl proxy-status`.
+The deprecated `ENABLE_AUTO_SNI` flag was also removed.
 
-Ambient iptables or nftables startup reconciliation became enabled by default
-in 1.29. Disable it only with
-`cni.ambient.reconcileIptablesOnStartup=false`. Safe in-place CNI restart
-handling separately prevents new pods from starting while the node agent
-restarts; `AMBIENT_DISABLE_SAFE_UPGRADE=true` disables that protection.
+## Ambient capture, waypoints, and multicluster
 
-Use `cni.istioOwnedCNIConfig=true` when Istio must own a combined primary and
-Istio conflist. Both ambient and chained CNI must be enabled, and a custom
-filename must sort before the primary CNI file.
+### DNS capture and reconciliation
 
-### Service discovery and traffic placement
+`cni.ambient.dnsCapture` defaults to `true` for new ambient pods. Set it to
+`false` or use `compatibilityVersion=1.24` to restore the previous default.
+The pod annotation `ambient.istio.io/dns-capture: "false"` or `"true"` overrides
+the global setting for TCP and UDP port 53. DNS traffic honors pod exclusions.
 
-Addressless `ServiceEntry` resources receive IPs in `status.addresses` when
-`PILOT_ENABLE_IP_AUTOALLOCATE` is enabled, which is the default. Proxies consume
-them only with DNS proxying. Configure allocation prefixes with
-`PILOT_IP_AUTOALLOCATE_IPV4_PREFIX` and
-`PILOT_IP_AUTOALLOCATE_IPV6_PREFIX`.
+Starting in 1.29, `cni.ambient.reconcileIptablesOnStartup` defaults to `true`;
+upgrading the CNI DaemonSet updates existing ambient pods' iptables or nftables
+rules in place. Set it to `false` or use `compatibilityVersion=1.28` to opt out.
+Upgrading `istio-cni` to 1.30 unenrolls already-enrolled ambient pods in namespaces
+listed in `excludeNamespaces`.
 
-`Service.spec.trafficDistribution` and the
-`networking.istio.io/traffic-distribution` annotation work across data planes.
-Namespace annotations provide inherited defaults, while a Service setting wins.
-`PreferSameNode` and `PreferSameZone` are supported, and `PreferClose` ignores
-subzone when selecting nearby endpoints.
+### Waypoint selection and cross-network routing
 
-Wildcard `DYNAMIC_DNS` routing has mode- and version-dependent constraints.
-Read [references/gateways-and-traffic.md](references/gateways-and-traffic.md)
-before using it, and trust only clients allowed to choose HTTP Host or TLS SNI.
+Set `istio.io/ingress-use-waypoint=true` on a namespace to opt waypoint-bound
+services into waypoint processing for ingress traffic. Root-namespace policies
+can target the `istio-waypoint` GatewayClass to supply waypoint defaults.
 
-### Gateway API and waypoints
+Alpha `ServiceScope` support in `MeshConfig` makes services local or global.
+Selectors in `serviceScopeConfigs` control service and workload discovery,
+including what waypoints and east-west gateways expose. Local services are
+discoverable in their own cluster; global services are discoverable across clusters.
 
-Gateway-generated workloads can customize their `Service`, `Deployment`,
-`ServiceAccount`, `HorizontalPodAutoscaler`, and `PodDisruptionBudget`.
-Generated resources inherit Gateway labels and annotations by default.
+`AMBIENT_ENABLE_MULTI_NETWORK_INGRESS=true` on Istiod lets ingress gateways
+route to exposed backends in remote ambient networks; it defaults to `false`.
+With `AMBIENT_ENABLE_MULTI_NETWORK=true`, an `istio-east-west` Gateway can
+serve sidecar multi-network traffic alongside HBONE in 1.31.4 and 1.32.0.
+Use a TLS passthrough listener on `15443`, or the listener option
+`gateway.istio.io/listener-protocol: auto-passthrough` on another port.
 
-Waypoints accept `TCPRoute`, can route to remote networks, and can receive
-policy defaults through the `istio-waypoint` `GatewayClass`. Namespace-level
-ingress waypoint selection uses the `istio.io/ingress-use-waypoint` label.
+## Service discovery and traffic policy
 
-Gateway API `BackendTLSPolicy` supports named Service ports and ServiceEntry
-targets. `FrontendTLSValidation` is supported, and TLSRoute termination and
-mixed mode are available with the graduated TLS listener behavior.
+### Address allocation and wildcard egress
 
-### Security defaults
+`PILOT_ENABLE_IP_AUTOALLOCATE` defaults to `true`; Istiod populates
+`status.addresses` for `ServiceEntry` objects when explicit addresses are absent. Proxies
+use them with DNS proxying enabled. `proxyMetadata.ISTIO_META_DNS_AUTO_ALLOCATE`
+is deprecated. Configure allocation ranges with `PILOT_IP_AUTOALLOCATE_IPV4_PREFIX`
+and `PILOT_IP_AUTOALLOCATE_IPV6_PREFIX` on Istiod.
 
-`FAIL_CLOSE` Wasm fetch failure installs deny-all RBAC. Wasm binary limits are
-enforced after gzip decompression, and bearer-token realm URLs are validated.
+Ambient wildcard `DYNAMIC_DNS` HTTP routing uses a waypoint configured as an
+egress gateway. TLS routing by SNI is alpha, requires
+`ENABLE_WILDCARD_HOST_SERVICE_ENTRIES_FOR_TLS=true`, and should use trusted
+clients because they supply the SNI. Sidecar wildcard DNS routing supports
+`MESH_INTERNAL` and `MESH_EXTERNAL`, selecting upstreams by HTTP Host or TLS SNI.
 
-JWT rules may omit `issuer` only when `jwksUri` is explicit. JWKS CIDR blocking
-is applied after DNS resolution and across redirects and issuer discovery;
-blocked or failed fetches reject JWT-authenticated requests.
+### Retries, load balancing, and connection limits
 
-Debug endpoints are authorized by default. Namespace-scoped access and the
-`DEBUG_ENDPOINT_AUTH_ALLOWED_NAMESPACES` allowlist affect monitoring and
-plaintext xDS tooling; the system namespace remains allowed.
+`DestinationRule` retry budgets limit concurrent retries against an upstream.
+An omitted `retryBudget.percent` defaults to 20%; subsets inherit a top-level
+budget and can override it with their own `retryBudget`.
+In 1.32.0, `meshConfig.defaultInboundHttpRetryPolicy` configures default retries
+on inbound sidecar HTTP routes; `defaultInboundHttpRetryPolicy: {}` disables them.
 
-### Telemetry defaults
+In 1.32.0, `backendUtilization` uses backend-reported ORCA load to shift requests
+away from busier endpoints. Outlier detection accepts `outlierDetectionHttpErrorCodes`
+and `failurePercentageThreshold` for HTTP error classification and rate-based ejection.
+In 1.31.2, `ProxyConfig.connectionSettings.globalDownstreamConnectionLimit` takes
+precedence over `ISTIO_META_GLOBAL_DOWNSTREAM_MAX_CONNECTIONS` and the deprecated
+`overload.global_downstream_max_connections` runtime flag.
 
-OpenTelemetry is the replacement for removed tracing providers.
-`disableContextPropagation` suppresses propagation headers without disabling
-span reporting, and `serviceAttributeEnrichment: OTEL_SEMANTIC_CONVENTIONS`
-adds standard service resource attributes.
+## Security and identity
 
-Gateway upstream spans default on in newer installations. Zipkin can propagate
-both B3 and W3C context and supports request timeouts plus literal or
-environment-sourced headers.
+### Route authorization and required JWT rules
 
-Envoy Prometheus endpoint compression defaults on through
-`ProxyConfig.statsCompression`. Circuit-breaker remaining-capacity metrics
-default off unless legacy behavior is selected.
+In 1.32.0, experimental `AuthorizationPolicy.spec.targetRefs` support for
+`HTTPRoute` applies `ALLOW` and `DENY` only to traffic matched by that route.
+Analyzer warning `IST0178` flags an `EnvoyFilter` inserting an HTTP filter
+alongside a route-targeted authorization policy.
+Set `presence: REQUIRED` on a JWT rule to reject requests missing that rule's
+token even when another JWT rule is satisfied.
 
-## Operational checks
+### JWKS validation and destination restrictions
 
-- Treat headers in `istioctl proxy-config all` and `ztunnel-config all` as part
-  of their tabular output contract.
-- Use root `--kubeclient-timeout` for Kubernetes-client calls; it does not alter
-  installation or command-specific timeouts.
-- Use `--proxy-admin-port` with commands that must reach a non-default proxy
-  admin endpoint.
-- Watch `istiod_remote_cluster_sync_status` for remote-cluster synchronization.
-- Expect istiod to derive `GOMEMLIMIT` as 90% of its container limit unless
-  `GOMEMLIMIT` or `AUTOMEMLIMIT` overrides it.
-- Review [references/operations-and-istioctl.md](references/operations-and-istioctl.md)
-  before scripting output or renamed flags.
+`BLOCKED_CIDRS_IN_JWKS_URIS` applies to redirects and issuer discovery.
+If any resolved JWKS address matches a blocked CIDR, Istio skips the fetch and
+rejects JWTs that would use those keys. `istioctl analyze` reports `IST0175`
+when `RequestAuthentication` exists and the setting is absent on Istiod.
+In 1.31.1, Istiod blocks link-local and known cloud metadata addresses by default
+and rejects invalid JWKS responses; set the CIDR variable to block private or
+loopback ranges as well. Periodic refresh validates JWKS shape before updating
+the cache in 1.30.8 and 1.31.4.
+
+### Debug access and certificate constraints
+
+On Istiod's port 15014, non-system callers can access only `config_dump`,
+`ndsz`, and `edsz` for proxies in their own namespace.
+With `ENABLE_DEBUG_ENDPOINT_AUTH=true`, `DEBUG_ENDPOINT_AUTH_ALLOWED_NAMESPACES`
+adds authorized namespaces alongside the system namespace. Authentication also
+applies to xDS `syncz` and `config_dump` on `15010`; `--plaintext` clients are
+affected. `ENABLE_DEBUG_ENDPOINT_AUTH=false` restores their previous access.
+
+On the experimental `EXTERNAL_CA=ISTIOD_RA_KUBERNETES_API` path,
+`MAX_RA_WORKLOAD_CERT_TTL` caps requested `ValidityDuration` at `48h` by default
+in 1.29.9, 1.30.6, and 1.31.2. Raise it on Istiod if longer certificates are needed.
+In 1.32.0, `PILOT_DISABLE_SELF_SIGNED_CA=true` makes CA startup fail if it would
+otherwise generate or reuse a self-signed root.
+
+## Telemetry and operations
+
+Set `disableContextPropagation: true` in a `Telemetry` tracing rule to stop
+forwarding trace context headers while continuing to report spans.
+`serviceAttributeEnrichment: OTEL_SEMANTIC_CONVENTIONS` derives `service.name`
+using OpenTelemetry Kubernetes conventions. Routes with TLS or PROXY policies
+skip baggage-based peer metadata discovery and may have incomplete peer telemetry
+in multicluster deployments.
+
+`istioctl proxy-status -n default -o yaml` reports status in the `default`
+namespace; use `-o json` for JSON. `istioctl waypoint status` waits for readiness
+by default; `istioctl waypoint status --all-namespaces --wait=false` returns the
+current status immediately. `istioctl bug-report --tail=500` limits logs to 500
+lines per container; the operations reference lists section-skipping flags.

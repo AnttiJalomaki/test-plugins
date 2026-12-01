@@ -1,53 +1,66 @@
 # Plugins, Authentication, and Observability
 
-## REST authentication and TLS
+## Decision-log fields, labels, and masking
 
-### Use AWS SSO credentials (`1.5.0`)
+### Mask fields inside decision-log arrays
 
-REST plugins can source AWS credentials from SSO. Deployments no longer need to
-substitute another credentials provider solely because the caller uses AWS SSO.
+*Source batch: `1.1.0`.*
 
-### Sign assertions with Azure Key Vault (`1.5.0`)
+Decision-log masking paths can address array elements by zero-based index. This policy removes the `token` field from the first element of `input.users` in the logged decision.
 
-REST clients can delegate client-assertion signing to Azure Key Vault, keeping
-the signing key in the vault rather than loading it into OPA.
+```rego
+package system.log
 
-### Move per-request authentication into `Prepare` (`1.15.0`)
+mask contains "/input/users/0/token"
+```
 
-`HTTPAuthPlugin.NewClient()` is called once for each `Client`, and its result is
-cached. Put request counters, transport wrapping, logging or metric side effects,
-and all other per-request work in `Prepare()`; work left in `NewClient()` runs
-only once.
+### Extra fields in decision logs
 
-### Control client-certificate rereads (`1.15.0`)
+*Source batch: `1.9.0`.*
 
-Set `cert_reread_interval_seconds` on REST plugins to control TLS client
-certificate reloads. The backward-compatible default reloads on every request.
-REST TLS configuration also inherits the server's minimum TLS version and
-cipher suites.
+OPA 1.7.0 supports custom decision-log fields and introduces an experimental field for intermediate results. Decision logs can also carry `BatchDecisionID` to correlate decisions from the same batch.
 
-### Sign with web-identity credentials (`1.15.0`)
+### Rule labels in decision logs
 
-REST-plugin AWS signing can use service-account Web Identity credentials when
-obtaining Assume Role credentials.
+*Source batch: `1.17.0`.*
 
-### Cache JWT verification tokens (`1.1.0`)
+OPA 1.17.0 puts a merged label map for each successfully evaluated rule in the top-level `rule_labels` array and deduplicates identical maps. More specific annotations win in the order `subpackages` < `package` < `document` < `rule`, and the runtime and Go SDK now process metadata annotations by default.
 
-The `io.jwt` verification built-ins support a configurable token cache. Tune the
-cache to exchange memory for less repeated verification work.
+```rego
+# METADATA
+# scope: package
+# labels:
+#   service: authz
+#   severity: info
+package example
 
-## Decision logs and runtime logging
+# METADATA
+# labels:
+#   severity: low
+allow if input.role == "admin"
+```
 
-### Mask values inside arrays (`1.1.0`)
+For input `{"role":"admin"}`, the log contains `"rule_labels":[{"service":"authz","severity":"low"}]`.
 
-Decision-log masking can address array keys, allowing sensitive values nested
-inside arrays to be removed from emitted events.
+### Trace and request fields in decision-log policies
 
-### Choose the event buffer (`1.3.0`)
+*Source batch: `2026-09-open-policy-agent-opa-release-notes`.*
 
-Set `decision_logs.reporting.buffer_type` to `event` to reduce lock contention
-under high request load. Unlike the default buffer, it does not give precise
-memory-footprint guarantees.
+OPA 1.21.0 exposes `trace_id`, `span_id`, and `request_context` in the decision-log event passed to policy evaluation, where masking and dropping rules can use them.
+
+### Decision-log policy input and masking
+
+*Source batch: `2026-10-open-policy-agent-opa-release-notes`.*
+
+OPA 1.22.0 includes `metrics` and `error` in the event supplied to decision-log mask and drop policies. Masking supports array-rooted `input` and `result`, and SDK decisions apply masking to the nondeterministic built-in cache.
+
+## Buffer and upload decision logs
+
+### Event-based decision-log buffering
+
+*Source batch: `1.3.0`.*
+
+Set `decision_logs.reporting.buffer_type` to `event` to reduce lock contention under heavy load. The event-based buffer relaxes the default buffer’s memory-footprint guarantees.
 
 ```yaml
 decision_logs:
@@ -55,17 +68,41 @@ decision_logs:
     buffer_type: event
 ```
 
-### Preserve upload limits (`1.5.0`)
+### Decision-log upload size configuration
 
-Decision-log uploads retain the adaptive uncompressed-size limit, and the
-plugin derives its configuration boundaries from `upload_size_limit_bytes`.
-Configured caps remain effective throughout upload handling.
+*Source batch: `1.5.0`.*
 
-### Upload when a chunk fills (`1.13.0`)
+OPA now applies bounds to the decision-log setting `upload_size_limit_bytes`.
 
-Set `decision_logs.reporting.trigger` to `immediate` to send events when the
-configured chunk-size criteria are reached. The upload delay still defines the
-latest an upload may happen.
+### Adaptive decision-log upload sizing
+
+*Source batch: `1.5.0`.*
+
+The decision-log plugin now preserves its adaptive limit for uncompressed batches when uploading decision logs.
+
+### Decision-log event size after compression
+
+*Source batch: `1.6.0`.*
+
+The decision-log plugin checks an individual event against `decision_logs.reporting.upload_size_limit_bytes` after compression. An event can fit the upload limit even if its raw JSON exceeds it.
+
+### Dropped decision logs after uploads
+
+*Source batch: `1.12.0`.*
+
+OPA 1.11.1 fixes a regression introduced in 1.9.0 where the decision-log buffer limit could reset to the 32 KB default upload limit after an upload. Check `counter_decision_logs_dropped_buffer_size_limit_bytes_exceeded` for unexpected event drops.
+
+### Decision-log size buffer after configuration changes
+
+*Source batch: `1.12.0`.*
+
+OPA 1.12.3 fixes a reconfiguration regression in the default `size` buffer that overwrote `decision_logs.reporting.buffer_size_limit_bytes` with `decision_logs.reporting.upload_size_limit_bytes`.
+
+### Immediate decision-log uploads
+
+*Source batch: `1.13.0`.*
+
+Set `decision_logs.reporting.trigger` to `immediate` to send logs as soon as the configured upload chunk size is reached. The configured upload delay still bounds how long a partially filled chunk waits.
 
 ```yaml
 decision_logs:
@@ -73,13 +110,13 @@ decision_logs:
     trigger: immediate
 ```
 
-### Route logs through a rotating file plugin (`1.15.0`)
+## Write runtime and plugin logs
 
-Logger plugins implement Go's `log/slog.Handler`. Select one with
-`server.logger_plugin` and set `decision_logs.plugin` to the same name when
-runtime and decision logs should share output. Built-in `file_logger` emits
-rotating structured JSON. Custom builds can register another handler and use
-`BufferedLogger` to retain startup messages emitted before plugin initialization.
+### Rotating file logs for runtime and decisions
+
+*Source batch: `1.15.0`.*
+
+Set `server.logger_plugin` for runtime logs and `decision_logs.plugin` for decision logs. Both can use the built-in `file_logger` for rotating JSON logs, and Go builds can register custom logger plugins based on `log/slog.Handler`.
 
 ```yaml
 server:
@@ -96,92 +133,171 @@ plugins:
     level: info
 ```
 
-### Attach rule labels (`1.17.0`)
+### Plugin-originated logs
 
-Metadata annotations accept `labels`. Labels from every successfully evaluated
-rule are merged with inner-scope precedence—`subpackages`, `package`,
-`document`, then `rule`—deduplicated, and emitted in top-level `rule_labels`.
-The runtime and Go SDK process these annotations by default.
+*Source batch: `1.17.0`.*
 
-```rego
-# METADATA
-# scope: package
-# labels:
-#   service: authz
-#   severity: info
-package myapp
+OPA 1.16.0 restores bundle download logs, Rego `print()` output, and other plugin-originated logs that could disappear in OPA 1.15.x.
 
-# METADATA
-# labels:
-#   severity: low
-#   team: platform
-allow if input.role == "admin"
-```
+## Export distributed traces
 
-The resulting labels include `service: authz`, `severity: low`, and
-`team: platform`.
+### Discovery plugin tracing
 
-## Metrics and tracing
+*Source batch: `1.2.0`.*
 
-### Tune bundle-loading histograms (`1.0.0`)
+With distributed tracing enabled, the discovery plugin emits spans for discovery operations.
 
-Prometheus configuration accepts custom buckets for
-`bundle_loading_duration_ns`. Choose buckets that separate expected download
-and activation times from slow bundle loads.
+### OpenTelemetry resource attributes
 
-### Trace discovery and identify resources (`1.2.0`)
+*Source batch: `1.2.0`.*
 
-The discovery plugin participates in distributed tracing. Server tracing also
-accepts extra OpenTelemetry resource attributes so spans can identify their
-deployment or service.
+OPA supports additional OpenTelemetry resource attributes so exported traces can carry deployment-specific metadata.
 
-### Send traces to HTTP collectors (`1.3.0`)
+### OpenTelemetry HTTP collectors and batching
 
-Set `distributed_tracing.type` to `http` for an HTTP collector. Finer-grained
-batch span processor settings are also available.
+*Source batch: `1.3.0`.*
+
+Set `distributed_tracing.type` to `http` to send traces to an HTTP collector. Distributed tracing configuration also exposes finer-grained controls for the batch span processor.
 
 ```yaml
 distributed_tracing:
   type: http
 ```
 
-### Count `http.send` network requests (`1.9.0`)
+### Exclude paths from tracing
 
-Topdown metrics expose a counter for actual outbound network requests made by
-the `http.send` built-in. Use it to distinguish evaluations from network use,
-including effects of caching.
+*Source batch: `2026-09-open-policy-agent-opa-release-notes`.*
 
-### Export Prometheus metrics over OTLP (`1.17.0`)
+Use `distributed_tracing.exclude_paths` in OPA 1.21.0 to omit selected request paths from distributed tracing.
 
-Distributed-tracing support can export Prometheus metrics via OTLP, allowing an
-OTLP collector to receive runtime metrics alongside telemetry.
+## Export metrics
 
-## Bundle and status plugin lifecycle
+### Bundle loading histogram buckets
 
-### Handle trigger failures at the call site (`1.0.0`)
+*Source batch: `1.0.0`.*
 
-The bundle plugin trigger method returns errors directly. Integrations can
-handle a failed trigger without relying only on later plugin state or logs.
+Set custom bucket boundaries for `bundle_loading_duration_ns` in OPA's Prometheus configuration to get finer resolution around the bundle load times you want to measure.
 
-### Bound status-plugin shutdown (`1.5.0`)
+### Count outbound `http.send` requests
 
-Configure the status plugin's graceful-shutdown timeout when process shutdown
-must complete within a known bound.
+*Source batch: `1.9.0`.*
 
-### Avoid the plugin-manager shutdown hang (`1.17.0`)
+Evaluation metrics include a counter for network requests made by `http.send`, so callers can track outbound traffic separately from built-in evaluations.
 
-OPA 1.16.0 restores bundle-download, `print()`, and other plugin-originated logs
-that 1.15.x dropped, but its plugin manager can hang while stopping. Use 1.16.1,
-which fixes the shutdown regression.
+### Prometheus metrics over OTLP
 
-## Outbound identity
+*Source batch: `1.17.0`.*
 
-### Update `User-Agent` matchers (`1.18.0`)
+OPA 1.16.0 can export Prometheus metrics through OTLP.
 
-Bundle, discovery, decision-log, status, `http.send`, and AWS KMS/ECR requests
-use the valid product token `Open-Policy-Agent/<version>` rather than
-`Open Policy Agent/<version>`. Update exact-match WAF and log rules.
+### Custom headers for OTLP metrics
 
-```text
-User-Agent: Open-Policy-Agent/<version> (<os>, <arch>)
-```
+*Source batch: `2026-09-open-policy-agent-opa-release-notes`.*
+
+The OPA 1.21.0 OTLP metrics exporter supports custom request headers for collectors that require them.
+
+### Decision-log Prometheus metrics
+
+*Source batch: `2026-10-open-policy-agent-opa-release-notes`.*
+
+OPA 1.22.0 exports decision-log buffer size and upload counters through the logs plugin, and decision-log status and drop counters through the status plugin.
+
+### Resource attributes for exported metrics
+
+*Source batch: `2026-10-open-policy-agent-opa-release-notes`.*
+
+OPA 1.22.0 supports resource attributes on OTLP metrics exports.
+
+## Authenticate outbound requests and configure TLS
+
+### Bearer authentication on redirects
+
+*Source batch: `1.2.0`.*
+
+The REST bearer authentication plugin skips adding the `Authorization` header to requests made in response to redirects.
+
+### AWS SSO credentials for REST services
+
+*Source batch: `1.5.0`.*
+
+OPA's REST client can use the AWS SSO credentials provider for AWS-authenticated service requests.
+
+### Azure Key Vault signing for client assertions
+
+*Source batch: `1.5.0`.*
+
+OPA's REST client can sign client assertions through Azure Key Vault, so the signing key can stay in Key Vault.
+
+### Per-request work in custom HTTP authentication plugins
+
+*Source batch: `1.15.0`.*
+
+OPA caches the result of `HTTPAuthPlugin.NewClient()` once per REST client instance. Move per-request authentication and side effects such as request counting to `Prepare()`.
+
+### TLS client certificate reload interval
+
+*Source batch: `1.15.0`.*
+
+Use `cert_reread_interval_seconds` in the REST client certificate configuration to control how often OPA rereads the certificate and key. By default, OPA rereads them on every request.
+
+### Server TLS policy for outbound REST connections
+
+*Source batch: `1.15.0`.*
+
+REST TLS configurations inherit the minimum TLS version and cipher suites configured for the OPA server.
+
+### Web identity credentials for AWS Assume Role
+
+*Source batch: `1.15.0`.*
+
+The REST client's AWS signing configuration accepts service-account web identity credentials as the source credentials for Assume Role.
+
+### Outbound User-Agent format
+
+*Source batch: `1.18.0`.*
+
+OPA now sends `Open-Policy-Agent/<version> (<os>, <arch>)` as its default `User-Agent` for bundles, discovery, decision logs, status, `http.send`, and AWS KMS/ECR. Update log filters and WAF rules that match the old `Open Policy Agent/` prefix.
+
+## Configure discovery and plugin lifecycle
+
+### Environment substitution in configuration and discovery
+
+*Source batch: `1.9.0`.*
+
+OPA 1.7.0 preserves unresolved environment substitutions and applies substitution to discovery configuration after policy evaluation. Starting in 1.8.0, a variable explicitly set to an empty string is treated as set.
+
+### Discovery polling after configuration changes
+
+*Source batch: `1.12.0`.*
+
+OPA 1.12.3 fixes reconfiguration of `discovery.polling.min_delay_seconds` and `discovery.polling.max_delay_seconds`, which could otherwise delay discovery updates far beyond the configured interval.
+
+### Disable a named inter-query built-in cache
+
+*Source batch: `1.15.0`.*
+
+OPA 1.14.0 adds a configuration option to disable a named inter-query built-in cache.
+
+### Handle bundle trigger errors directly
+
+*Source batch: `1.0.0`.*
+
+Callers that manually trigger the bundle plugin can handle errors returned by its trigger method.
+
+### Status plugin shutdown timeout
+
+*Source batch: `1.5.0`.*
+
+The status plugin now honors the graceful shutdown timeout when OPA shuts down.
+
+### Plugin manager deadlock during configuration
+
+*Source batch: `1.15.0`.*
+
+OPA 1.14.1 and 1.15.0 fix an intermittent plugin manager deadlock during `opa.configure`.
+
+### Plugin shutdown hang
+
+*Source batch: `1.17.0`.*
+
+OPA 1.16.1 fixes a plugin manager regression that could hang the service during shutdown.

@@ -1,83 +1,18 @@
 # Scopes and Authentication
 
-Use this reference when generating scoped resources, designing ownership-aware
-context APIs, nesting routes under an organization or tenant, or upgrading
-generated authentication. The generator-scope behavior is documented by the
-`1.8-guides` batch.
+## Selecting and configuring scopes
 
-## Generated scopes are data-access boundaries
+### Default scope selection
 
-Running:
+Source batch: `1.8-guides`.
 
-```console
-$ mix phx.gen.auth Accounts User users
-```
+`mix phx.gen.auth` makes its generated user scope the default if the app has no default scope. The schema, context, LiveView, HTML, and JSON generators automatically use the single scope marked `default: true`.
 
-creates an `Accounts.Scope` struct. Unless the application already has another
-default scope, the generator also registers a default user scope.
+### Named scopes with nested routes
 
-For browser requests, `fetch_current_scope_for_user` assigns the scope as
-`:current_scope`. Generated authentication provides the corresponding LiveView
-mount hook. Generated controllers and LiveViews then pass the scope as the
-first argument to context operations.
+Source batch: `1.8-guides`.
 
-After a default is configured, `phx.gen.schema`, `phx.gen.context`,
-`phx.gen.live`, `phx.gen.html`, and `phx.gen.json` generate ownership fields and
-scoped queries instead of unqualified data access:
-
-```elixir
-def list_posts(%Scope{} = scope) do
-  Repo.all(from post in Post, where: post.user_id == ^scope.user.id)
-end
-```
-
-Put generated authenticated LiveView routes in the authenticated
-`live_session`. The session's mount hook must establish the scope before any
-generated scoped operation runs.
-
-## Declare a generator scope
-
-Scopes are discovered from application configuration. An application may have
-only one default scope.
-
-```elixir
-config :my_app, :scopes,
-  user: [
-    default: true,
-    module: MyApp.Accounts.Scope,
-    assign_key: :current_scope,
-    access_path: [:user, :id],
-    schema_key: :user_id,
-    schema_type: :id,
-    schema_table: :users,
-    test_data_fixture: MyApp.AccountsFixtures,
-    test_setup_helper: :register_and_log_in_user
-  ]
-```
-
-The options have distinct responsibilities:
-
-- `module` identifies the scope struct module.
-- `assign_key` names the connection or socket assign.
-- `access_path` tells generated code how to read the owner identifier.
-- `schema_key`, `schema_type`, and `schema_table` define the generated
-  ownership column and association.
-- `test_data_fixture` supplies scope fixture data.
-- `test_setup_helper` names the setup function used by generated controller or
-  LiveView tests.
-
-The fixture module must implement `<name>_scope_fixture/0`; for the `user`
-scope, that is `user_scope_fixture/0`. The setup helper must be importable by
-the generated tests.
-
-Set `schema_migration_type` when the migration column type needs to differ from
-`schema_type`. Set `schema_table: nil` when the ownership value should be a
-plain scope-id column rather than a foreign key.
-
-## Use multiple and route-aware scopes
-
-Define multiple scopes when the application has more than one ownership
-boundary, then select a non-default scope with `--scope`:
+Select a named scope with `--scope`. Configure `access_path` for the database ownership key and `route_access_path` for the value interpolated into the generated route.
 
 ```elixir
 config :my_app, :scopes,
@@ -85,69 +20,145 @@ config :my_app, :scopes,
     module: MyApp.Accounts.Scope,
     assign_key: :current_scope,
     access_path: [:organization, :id],
-    route_prefix: "/organizations/:org",
-    route_access_path: [:organization, :slug],
     schema_key: :org_id,
     schema_type: :id,
     schema_table: :organizations,
+    route_prefix: "/organizations/:org",
+    route_access_path: [:organization, :slug],
     test_data_fixture: MyApp.AccountsFixtures,
     test_setup_helper: :register_and_log_in_user_with_org
   ]
 ```
 
 ```console
-$ mix phx.gen.live Blog Post posts title:string body:text --scope organization
+mix phx.gen.live Blog Post posts title:string --scope organization
 ```
 
-`route_prefix` nests generated routes. `route_access_path` selects the
-URL-facing value, such as a slug, independently of the database ownership key
-selected by `access_path`.
+### Default route interpolation
 
-For route-derived scopes:
+Source batch: `1.8-guides`.
 
-1. Start from the authenticated user scope.
-2. Load the requested organization through that existing scope so the lookup
-   itself remains authorization-aware.
-3. Update `:current_scope` in a browser plug.
-4. Perform the same update in a LiveView `on_mount` hook.
+When `route_prefix` is set and `route_access_path` is omitted, the generator drops the final key from `access_path` and uses the original path if that would leave it empty. For `access_path: [:organization, :id]`, Phoenix uses the organization struct, which can derive `Phoenix.Param` with `@derive {Phoenix.Param, key: :slug}`.
 
-This makes generated paths use the route value while preserving scoped access
-for both controller and LiveView requests.
+### Scopes without an ownership table
 
-## Magic-link-first authentication
+Source batch: `1.8-guides`.
 
-Generated authentication uses email confirmation and magic-link login first.
-Password authentication is opt-in, and registration no longer asks the user to
-choose a password.
+Set `schema_table: nil` to generate a plain ownership column for a scope with no backing table. For a session scope, `schema_key: :session_id`, `schema_type: :id`, and `schema_migration_type: :bigint` generate a `bigint` column named `session_id`.
 
-The generated `UserAuth` provides:
+### Foreign key type in scoped migrations
 
-- `fetch_current_scope_for_user` to establish the current scope;
-- `require_authenticated_user` to enforce sign-in; and
-- `require_sudo_mode` for sensitive operations that require recent
-  authentication.
+Source batch: `scopes-guide`.
 
-Run `fetch_current_scope_for_user` before `require_authenticated_user` in the
-browser pipeline.
+For a table-backed scope, `schema_type` sets the Ecto schema field type and the optional `schema_migration_type` sets the generated migration’s foreign key type. If you omit `schema_migration_type`, the generator uses the default migration foreign key type.
 
-## Generated-auth asset requirement
+### Scoped MySQL migrations
 
-The auth generator warns when esbuild is unavailable. Its generated features
-assume that `phoenix_html.js` is present in the JavaScript bundle, so verify the
-asset import rather than dismissing the warning.
+Source batch: `changelog`.
 
-## Migrate authentication generated before Phoenix 1.8
+Use Phoenix 1.8.6 or later to generate migrations for scoped resources with MyXQL. [PR #6635](https://github.com/phoenixframework/phoenix/pull/6635)
 
-Generated auth code is not updated automatically. To move from the earlier
-password-registration flow:
+### Umbrella authentication scopes
 
-1. Create a new migration that makes `hashed_password` nullable. Do not edit an
-   old migration that may already have run.
-2. Set `hashed_password` to `nil` for every account that is still unconfirmed.
-   This avoids credential pre-stuffing.
-3. Plan for the operation to invalidate a password chosen by someone who has
-   just registered but not confirmed.
+Source batch: `changelog`.
 
-Deploy the data migration during low traffic, or add magic-link login without
-fully replacing the existing flow when that invalidation window is
-unacceptable.
+In an umbrella project, Phoenix 1.8's `mix phx.gen.auth` uses the context application (`context_app`) for scope configuration.
+
+## Scoped context calls and LiveView integration
+
+### Scoped context calls
+
+Source batch: `scopes-guide`.
+
+Generated context functions take the scope struct as their first argument. A call such as `Blog.get_post!(scope, id)` raises `Ecto.NoResultsError` when the ID is outside that scope, which Phoenix renders as a 404 with `debug_errors: false`.
+
+```elixir
+scope = socket.assigns.current_scope
+posts = Blog.list_posts(scope)
+post = Blog.get_post!(scope, id)
+```
+
+### Assigning scope for nested routes
+
+Source batch: `1.8-guides`.
+
+Resolve the organization from the route parameter through the signed-in user's scope so the lookup enforces membership. Populate the organization in `:current_scope` after `fetch_current_scope_for_user` in the browser pipeline and in an `on_mount` hook after the authentication scope hook in the `live_session`.
+
+### Scope hooks for generated LiveViews
+
+Source batch: `scopes-guide`.
+
+Put generated LiveView routes for user-owned resources in the authentication generator’s `:require_authenticated_user` live session. On routes that allow anonymous visitors, use `{MyAppWeb.UserAuth, :mount_current_scope}` to load `:current_scope`, which is `nil` for signed-out visitors.
+
+```elixir
+scope "/", MyAppWeb do
+  pipe_through [:browser, :require_authenticated_user]
+
+  live_session :require_authenticated_user,
+    on_mount: [{MyAppWeb.UserAuth, :ensure_authenticated}] do
+    live "/posts", PostLive.Index, :index
+  end
+end
+```
+
+### Scoped PubSub in generated LiveViews
+
+Source batch: `release-blog`.
+
+A scoped `mix phx.gen.live` resource subscribes through its context, for example with `Blog.subscribe_posts(socket.assigns.current_scope)`. The generated LiveView handles `{:created, %Post{}}`, `{:updated, %Post{}}`, and `{:deleted, %Post{}}` messages for that scope in `handle_info/2`.
+
+## Generated scope tests
+
+### Generated scope test helpers
+
+Source batch: `1.8-guides`.
+
+The module named by `test_data_fixture` is imported into context tests and must provide a zero-argument fixture named after the scope, such as `organization_scope_fixture/0`, that returns a unique scope struct. The function named by `test_setup_helper` must be available to the generated controller and LiveView tests as an ExUnit setup callback that supplies `conn` and `scope`.
+
+## Authentication access and migration
+
+### Generated authentication access checks
+
+Source batch: `1.8-guides`.
+
+Generated authentication blocks unconfirmed accounts, and `UserAuth.require_sudo_mode` enforces recent authentication for sensitive routes. The generator provides `redirect_if_user_is_authenticated` only for controller-based authentication.
+
+### Migrating generated authentication to magic links
+
+Source batch: `1.8-guides`.
+
+Apps with authentication generated in Phoenix 1.7 or earlier can adopt scopes independently of the move to magic links. To migrate to passwordless registration, add a new migration making `hashed_password` nullable with `null: true`, then clear `hashed_password` to `nil` for every unconfirmed account when retiring the old password-recovery flow.
+
+### Return path after sign-in
+
+Source batch: `changelog`.
+
+Authentication generated with Phoenix 1.8.12 clears the stored return path after sign-in. If the path persists across sign-ins in an existing app, update its generated authentication code. [Issue #6798](https://github.com/phoenixframework/phoenix/issues/6798)
+
+## Authentication assets, delivery, and email storage
+
+### Authentication generator asset requirement
+
+Source batch: `1.8.0`.
+
+`mix phx.gen.auth` warns when run in a project without esbuild because its features expect `phoenix_html.js` in the JavaScript bundle. Include that asset when using a different build setup.
+
+### Authentication notifier delivery
+
+Source batch: `auth-generator-guide`.
+
+If the generated notifier logs account messages to the terminal, connect it to your delivery backend to send confirmation and sign-in links. In an app with the default `mix phx.new` Swoosh setup, open `/dev/mailbox` to view delivered mail in development.
+
+### Case-insensitive email lookup
+
+Source batch: `auth-generator-guide`.
+
+The generated SQLite3 migration uses `COLLATE NOCASE` on the email column. On PostgreSQL the migration creates the `citext` extension, so install `postgres-contrib` if your distribution packages the extension separately and the migration cannot find it.
+
+## Registration and account privacy
+
+### Registration and account privacy
+
+Source batch: `auth-generator-guide`.
+
+Generated registration reports when an email address is already registered. If your app needs to keep account membership private, account for both what the response reveals and how long it takes in registration, sign-in, and other flows that send notifications.

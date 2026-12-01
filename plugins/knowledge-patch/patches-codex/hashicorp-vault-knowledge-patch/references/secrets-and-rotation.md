@@ -1,196 +1,332 @@
 # Secrets Engines, Sync, and Rotation
 
-Use this reference for secrets-engine behavior, credential rotation, Secret
-Sync, database integrations, and secret delivery.
+## Rotation Manager scheduling and repair
 
-## Root and static credential rotation
+### Automated credential rotation
 
-### AWS secrets configuration updates (`1.19-changelog`)
+Source batches: `1.19`.
 
-AWS secrets-engine writes persist fields and support partial updates. Clear a
-field by writing its zero value. Enterprise supports cross-account static-role
-management. STS configuration has fallback endpoint/region fields, and root
-configuration has `sts_region`.
+Enterprise Rotation Manager can schedule root credential rotation for both the auth methods and secrets engines for AWS, Azure, GCP, and LDAP. Database plugins also support scheduled static-role rotation.
 
-### Automated root rotation (`1.19-changelog`)
+### Rotation schedules use UTC
 
-Rotation Manager schedules root rotation by schedule or TTL/period; schedules
-use UTC. Enterprise integrations include AWS auth and secrets, database
-secrets, and GCP auth and secrets. Snowflake later supports key-pair root
-rotation.
+Source batches: `1.19`.
 
-### Static-role rotation behavior (`1.19-changelog`)
+Starting in Enterprise 1.19.11, Rotation Manager interprets schedule strings in UTC. Review schedules written for local time when upgrading from a release where their interpretation could drift after restart.
 
-Enterprise database imports can skip the first automatic static-role rotation.
-PostgreSQL `rotation_statements` accepts multiline statements.
+### Rotation execution across clusters
 
-### LDAP, Active Directory, and RACF rotation (`1.19-changelog`)
+Source batches: `1.19-changelog`.
 
-Enterprise Active Directory root-password rotation supports `schema`, which
-defaults to `openldap` for compatibility. LDAP secrets static roles support IBM
-RACF password phrases.
+In Enterprise 1.19.13, scheduled rotations for shared paths run only on the primary cluster's active node. Rotations for local paths run on the active node of the cluster that owns the path.
 
-### Additional automated root-rotation targets (`1.19`)
+### Automated rotation retry policies
 
-Enterprise Rotation Manager schedules root rotation for the Azure and LDAP auth
-method and secrets-engine integrations.
+Source batches: `2.0`.
 
-### Rotation scheduling visibility (`1.21-changelog`)
+Use reusable Enterprise rotation policies to configure retries for failed automated credential rotations. Retries use exponential backoff and handle orphaned rotations, with support for LDAP static roles and engines that support root credential rotation.
 
-Enterprise Rotation Manager reports the time remaining until a scheduled
-rotation.
+### Rotation Manager job creation
 
-### Enterprise LDAP static roles (`2.0-changelog`)
+Source batches: `change-tracker`.
 
-Enterprise LDAP self-managed static roles can rotate using their own password
-without `bindpass`; they support schedules and retry policies. Existing static
-roles migrate from the plugin queue to Rotation Manager, with progress exposed
-at `static-migration`.
+For Enterprise deployments where Rotation Manager fails to create jobs, upgrade to 1.19.10 or 1.20.14 on the respective release line.
 
-### Rotation retry policies (`2.0-changelog`)
+### Namespace-local rotation entries and mount migration
 
-Enterprise Rotation Manager supports retry limits and can orphan entries after
-they exhaust the allowed attempts.
+Source batches: `1.19`, `important-changes`, `upgrade-safety`.
 
-### Linux local-account rotation (`2.0`)
+Enterprise 1.19.19 fixes incorrect routing of rotation entries for local mounts within namespaces. Mount migration can still cause Rotation Manager to lose track of entries in the 1.19 series.
 
-The OS secrets engine can automatically rotate credentials for Linux local
-accounts.
+Before upgrading an affected Enterprise performance primary to 2.0.3, set `disable_automated_rotation=true` on the affected root configuration or static role to remove its misplaced entry from shared storage. After upgrading, set it back to `false` to register the entry in local storage.
 
-### LDAP manual-rotation cadence (`upgrade-safety`)
+The namespace-local rotation entry repair also applies to upgrades to Enterprise 1.19.19, 1.20.13, and 1.21.8. Disable automated rotation on the affected configurations before upgrading to those patches and re-enable it afterward.
 
-In Enterprise 2.0+, manual LDAP static-role rotation no longer resets its
-automated TTL; the original schedule remains. To restart the cadence, set
-`disable_automated_rotation=true` and then `false`, recalculating
-`next_vault_rotation`.
+On Enterprise 1.20, 1.21, and 2.0, migrating a mount to a different name can deregister its rotation entries. Check the scheduled rotations for the renamed mount after migration.
 
-### LDAP self-managed static-role mount type (`upgrade-safety`)
+### Static-role rotation during upgrades
 
-Enterprise 2.0 self-managed roles do not work when the LDAP engine is mounted
-via the `openldap` alias. Mount type `ldap` and enable self-management:
+Source batches: `1.19`.
 
-```shell
-vault secrets enable -path=<mount_path> ldap
-vault write <mount_path>/config self_managed=true
+Early 1.19 releases could unexpectedly rotate database and LDAP static roles during upgrades or restarts. 1.19.3 fixes both cases and restores automated rotation after unseal.
+
+## LDAP static roles
+
+### LDAP static-role rotation
+
+Source batches: `2.0`.
+
+LDAP static roles support initial passwords, self-managed rotation, rotation schedules, and retries.
+
+### Migration and retry limits
+
+Source batches: `2.0-changelog`, `important-changes`.
+
+**2.0-changelog:** Enterprise LDAP moves existing static roles from the plugin-managed queue into Rotation Manager. Use the `static-migration` endpoint on the LDAP mount to inspect and manage migration progress.
+
+Migration during LDAP plugin initialization in Enterprise 2.0 can shift an existing static role's rotation time. After migration, failed rotations stop retrying at the role's configured retry limit.
+
+### Manual rotation and schedule reset
+
+Source batches: `change-tracker`, `important-changes`.
+
+Starting in Enterprise 2.0.0, manually rotating an LDAP static role leaves its rotation TTL intact. A scheduled rotation can still occur soon after a manual one.
+
+To reset the rotation schedule in Enterprise 2.0, set `disable_automated_rotation=true` on the LDAP static role, then set it back to `false`. Re-enabling rotation resets the initial rotation time and recalculates `next_vault_rotation`.
+
+### Self-managed mounts and the openldap alias
+
+Source batches: `2.0-changelog`, `change-tracker`, `important-changes`.
+
+A self-managed LDAP secrets engine configuration can omit `bindpass`, since static roles rotate with their own passwords. In 2.0.1, mounts using the `openldap` alias can also access licensed features.
+
+In Enterprise 2.0.0, LDAP self-managed static roles fail on mounts using the built-in `openldap` type alias.
+
+If the `openldap` alias reports a license error for self-managed static roles in Enterprise 2.0.0, enable a new mount using the `ldap` type and set `self_managed=true`.
+
+```sh
+vault secrets enable -path=ldap-self ldap
+vault write ldap-self/config self_managed=true
 ```
 
-### Azure static-credential rotation spacing (`upgrade-safety`)
+### LDAP rotations on standby check-in
 
-In Enterprise 1.21 and 2.0, rapid consecutive Azure `static-rotate` calls can
-race propagation, fail to remove the previous credential, and require manual
-cleanup. Wait several minutes between calls.
+Source batches: `1.20`.
 
-### Azure dynamic-role provisioning fixes (`upgrade-safety`)
+In 1.20.0, standby node check-in can trigger duplicate LDAP password rotations. The issue is fixed in 1.20.1.
 
-New service-principal propagation can intermittently break dynamic credential
-creation. Use 1.19.19, 1.20.13, 1.21.8, or 2.0.3 or later in the corresponding
-release line.
+### RACF static-role password phrases
 
-## Database and cloud secrets engines
+Source batches: `1.20-changelog`.
 
-### Active Directory secrets-engine retirement (`1.19`)
+Enterprise 1.20.3 adds RACF password phrase management for LDAP secrets engine static roles.
 
-The Active Directory plugin is retired in the 1.19 line. Migrate before
-upgrading.
+### Active Directory secrets engine
 
-### Snowflake key-pair credential refresh (`1.19`)
+Source batches: `deprecation-notices`.
 
-Snowflake credential refresh can fail with key-pair authentication. The issue
-is unresolved in 1.19.x; use the release-line workaround.
+The Active Directory secrets engine is listed as removed, with removal targeted for Q1 2025. Replace mounts that still use this engine before upgrading.
 
-### MSSQL revocation (`1.19-changelog`)
+## AWS secrets and STS
 
-MSSQL revocation requires only `VIEW ANY DEFINITION`, not `sysadmin`. Custom
-revocation statements execute as one batch rather than splitting at
-semicolons.
+### Static roles across accounts and listing
 
-### Snowflake password authentication deprecation (`1.20`)
+Source batches: `1.19`, `1.20-changelog`.
 
-Snowflake password authentication is deprecated; migrate away from password
-credentials.
+**1.19:** A single AWS secrets-engine mount can manage static-role credentials across multiple AWS accounts using STS AssumeRole.
 
-### Azure static roles (`1.21-changelog`)
+**1.20-changelog:** The AWS secrets engine supports listing its static roles. For a mount at `aws`, run `vault list aws/static-roles`.
 
-The Enterprise Azure secrets plugin supports static roles.
+### Configuration updates and STS endpoints
 
-### Private database connectivity (`1.21-changelog`)
+Source batches: `1.19-changelog`, `change-tracker`.
 
-Database secrets support Private Service Connect for GCP Cloud SQL MySQL and
-PostgreSQL, plus Private IP for MySQL.
+**1.19-changelog:** Writes preserve omitted AWS secrets-engine settings. To clear a stored value, send its zero value explicitly. STS configuration supports a fallback endpoint and region, and `sts_region` in the root configuration selects the region for STS calls.
 
-### Database static-role escaping (`1.21-changelog`)
+```sh
+vault write aws/config/root sts_region=us-west-2
+```
 
-Self-managed database static roles honor their configured `escaping` or
-`disable_escaping` setting.
+When configuring STS on an affected 1.19 release, supply the endpoint explicitly. AWS STS configuration can fail when endpoints are omitted, and 1.19.4 fixes that failure.
 
-### Snowflake password authentication retirement (`1.21`)
+### AWS secrets engine credential precedence
 
-Snowflake password authentication is retired and unavailable in 1.21.x.
+Source batches: `1.20-changelog`.
 
-### Azure role management (`2.0`)
+When workload identity federation is configured for the AWS secrets engine, it takes precedence over credentials from the environment and shared credential providers.
 
-The Azure secrets engine adds role metadata, separates static-credential
-import, and lowers the static-role minimum TTL to 30 days.
+### AWS credential response token
 
-### AWS session-token response field (`upgrade-safety`)
+Source batches: `deprecation-notices`.
 
-AWS AssumeRole and FederationToken consumers must read `session_token`;
-`security_token` is deprecated.
+Read `session_token` from AWS secrets engine AssumeRole and FederationToken credential responses. The previous response field, `security_token`, is deprecated.
 
-### Azure secrets password policies (`upgrade-safety`)
+## Azure credentials and application cleanup
 
-Azure `password_policy` is deprecated and unusable because Microsoft Graph
-generates passwords instead of accepting requested ones. Remove dependencies on
-Vault-generated Azure passwords.
+### Static roles, metadata, and imports
 
-## Secret Sync and delivery
+Source batches: `1.21`, `2.0`, `upgrade-safety`.
 
-### Secret Sync safety controls (`1.19-changelog`)
+**1.21:** Use static roles in the Azure secrets engine to manage long-lived Azure credentials. Initialize or import a credential for the role, then rotate it on demand.
 
-Enterprise GCP destinations support user-managed encryption keys; destination
-configuration supports IP and port allowlists. `force_delete` defaults false
-and can delete an unsyncable destination while leaving provider-side secrets
-orphaned. If the latest KV v2 version is removed, sync falls back to the highest
-active version rather than deleting the external secret.
+**2.0:** Azure roles support metadata, and importing static credentials is a separate operation. The minimum TTL for static roles is 30 days.
 
-### Cloud secrets import (`1.20`)
+Enterprise 1.21.1 fixes Azure static-role operations that fail in 1.21.0 because the engine cannot parse metadata as a map.
 
-Enterprise beta imports KV-compatible secrets from AWS, Azure, and GCP into
-Vault.
+### Static credential rotation spacing and cleanup
 
-### KV v2 version attribution (`1.21-changelog`)
+Source batches: `change-tracker`, `important-changes`.
 
-KV v2 versions carry attribution metadata visible through CLI and API.
+In Enterprise 1.21.x and 2.x, back-to-back rotations of the same Azure static credential can fail. Leave time between rotation requests. In Enterprise 2.0.0, wait a few minutes between rotations to allow changes to propagate, and remove any credentials orphaned by an earlier rotation directly in Azure.
 
-### GitHub Enterprise Secret Sync (`1.21-changelog`)
+### Separate the mount service principal from role credentials
 
-Secret Sync destinations accept `enterprise_url` for self-hosted GitHub
-Enterprise Server.
+Source batches: `change-tracker`, `important-changes`.
 
-### Protected secrets through the Vault Secrets Operator (`1.21`)
+The Azure secrets engine allows roles to target the service principal that Vault itself uses for the mount. Use a separate service principal for the role so rotating its credentials cannot affect the mount's own authentication.
 
-Vault Secrets Operator can mount secrets directly into application pods as CSI
-shared volumes, avoiding native Kubernetes Secret objects.
+For each Azure mount and namespace, check whether any static or dynamic role's `application_object_id` identifies the same application as the mount's `client_id`. Remove matching static roles and revoke their issued credentials in Azure, and revoke active leases under `<mount>/creds/<role>` before deleting matching dynamic roles.
 
-### Secret Sync workload identity (`2.0-changelog`)
+### Dynamic credentials and propagation
 
-Secret Sync supports workload identity federation and GUI configuration for
-AWS, Azure, and GCP. Disabling or deleting a secrets-engine mount immediately
-unsyncs its external secrets.
+Source batches: `1.20`, `release-notes`.
 
-### GCP Secret Sync KMS persistence (`2.0.4`)
+New Azure dynamic credentials for ephemeral service principals can be temporarily rejected as invalid. Enterprise 1.20.13 addresses this provisioning issue.
 
-GCP Secret Manager destinations retain their per-region KMS key across Vault
-restarts. Customer-controlled-encryption validation failures return HTTP 400,
-not 500.
+In 2.0.3, the Azure secrets engine creates the application and initial client secret in one request. This reduces the chance that Azure rejects a newly issued dynamic credential as invalid during propagation.
 
-## Client and infrastructure integrations
+### Dynamic service principal name collisions
 
-### Terraform ephemeral values (`1.20`)
+Source batches: `important-changes`, `upgrade-safety`.
 
-The Enterprise Vault provider supports ephemeral resources and write-only
-attributes for KV and database secrets engines.
+Enterprise 2.0.3 fixes intermittent Azure dynamic-role credential requests that failed in 2.0.0 with a service principal name already in use.
 
-### Terraform Cloud dynamic team tokens (`1.20`)
+For intermittent dynamic credential requests that fail because the service principal name is already in use, the fix was also backported to Enterprise 1.19.19, 1.20.13, and 1.21.8.
 
-The Terraform Cloud secrets engine generates dynamic team tokens.
+### Azure secrets engine password policy
+
+Source batches: `deprecation-notices`.
+
+Remove `password_policy` from Azure secrets engine configuration. The Graph API generates application and service principal passwords and returns them to Vault.
+
+### Azure application purge retries
+
+Source batches: `2026-11-hashicorp-vault-release-notes`.
+
+Retry a purge to finish permanent application cleanup after the active application has already been removed.
+
+### Azure group membership retries
+
+Source batches: `2026-11-hashicorp-vault-release-notes`.
+
+Vault retries transient `403` and `404` responses from the Graph API when adding newly created service principals to Azure groups.
+
+## Database and local account credentials
+
+### Static database account onboarding
+
+Source batches: `1.19`.
+
+Enterprise can onboard existing accounts as static database roles and defer the initial credential rotation.
+
+### Self-managed static-role escaping
+
+Source batches: `1.20-changelog`.
+
+Enterprise 1.20.5 applies the configured `disable_escaping` behavior to self-managed database static roles.
+
+### Snowflake authentication and credential rotation
+
+Source batches: `1.20`, `1.21`, `1.19`, `1.19-changelog`.
+
+Snowflake database password authentication is deprecated in 1.20. The database secrets engine supports key-pair authentication in Community as well as Enterprise.
+
+The Snowflake database plugin retires password authentication in 1.21.x. Move password-based connections to key-pair authentication before upgrading.
+
+Snowflake database mounts using key-pair authentication can encounter credential refresh failures. The issue dates to 1.18.4 and remains open in the 1.19 release notes.
+
+Enterprise 1.19.11 supports root credential rotation for Snowflake database connections using key-pair authentication.
+
+### SQL Server lease revocation
+
+Source batches: `1.19-changelog`, `2.0`.
+
+In 1.19.17, SQL Server lease revocation can use the `VIEW ANY DEFINITION` server permission in place of `sysadmin`. Vault sends custom revocation statements to SQL Server as one batch.
+
+For least-privilege MSSQL lease revocation in 2.0.1, the metadata lookup uses `VIEW SERVER STATE` alongside `VIEW ANY DEFINITION`.
+
+### PostgreSQL rotation SQL
+
+Source batches: `1.20-changelog`.
+
+Starting in 1.20.3, the PostgreSQL database plugin accepts multiline SQL in `rotation_statements`.
+
+### Private database connections
+
+Source batches: `1.21-changelog`.
+
+The database secrets engine supports Private Service Connect for both Cloud SQL MySQL and Cloud SQL PostgreSQL. The MySQL database plugin also supports private-IP connections.
+
+### Linux local account rotation
+
+Source batches: `2.0`.
+
+The Enterprise OS secrets engine manages and rotates Linux local account credentials. Vault 2.0.2 fixes a rotation failure that could return `context deadline exceeded` during account updates.
+
+## Secret Sync destinations and lifecycle
+
+### Activation and follower nodes
+
+Source batches: `change-tracker`, `upgrade-safety`.
+
+Starting in 1.16.0, Enterprise Secret Sync requires a one-time activation flag. Perform activation outside a chroot namespace.
+
+Follower nodes can retain a stale Secret Sync activation flag. If activation does not take effect on follower nodes, the fixes are 1.16.3 and 1.17.6 on those release lines.
+
+### Secret Sync private endpoints
+
+Source batches: `change-tracker`.
+
+Secret Sync's SSRF protection introduced in 1.17.3 can block private destination endpoints. For the Enterprise issue affecting private endpoints, the fixes are 1.16.16, 1.17.12, and 1.18.5 on their respective release lines.
+
+### Workload identity federation for Secret Sync
+
+Source batches: `2.0`.
+
+Configure workload identity federation for Secret Sync to publish secrets to external systems without storing static destination credentials.
+
+### Secret Sync workload identity federation in the GUI
+
+Source batches: `2.0-changelog`.
+
+In 2.0.1, the GUI can configure workload identity federation for AWS, Azure, and GCP Secret Sync destinations.
+
+### Forced Secret Sync destination deletion
+
+Source batches: `1.19-changelog`.
+
+Enterprise 1.19.13 adds `force_delete` to delete a destination even when its associations cannot be unsynced. The flag defaults to `false`. Secrets left at the provider require manual cleanup.
+
+### Secret Sync fallback after KV deletion
+
+Source batches: `1.19-changelog`.
+
+From Enterprise 1.19.13, deleting the latest KV v2 version causes Secret Sync to publish the highest remaining active version when one exists.
+
+### Unsyncing when a source mount is removed
+
+Source batches: `2.0-changelog`.
+
+Enterprise Secret Sync immediately unsyncs external secrets when their source mount is disabled or deleted. A destination that is already gone is treated as a successful unsync.
+
+### Secret Sync with self-hosted GitHub
+
+Source batches: `1.21-changelog`.
+
+For a GitHub Enterprise Server destination, set `enterprise_url` to the server's base URL, such as `https://github.example.com`.
+
+### GCP Secret Sync encryption
+
+Source batches: `2.0.4`.
+
+GCP Secret Manager destinations retain their per-region KMS key settings across Vault restarts. Enterprise validation failures for customer-controlled encryption return HTTP 400 in place of HTTP 500.
+
+## KV, cloud import, and Terraform Cloud
+
+### KV v2 version attribution
+
+Source batches: `1.21`.
+
+Query the key's KV v2 metadata to get the human-readable name of the user who created a specific secret version.
+
+### Cloud secrets import
+
+Source batches: `1.20`.
+
+The Enterprise beta can import KV-compatible secrets from AWS, Azure, and GCP into Vault.
+
+### Dynamic Terraform Cloud team tokens
+
+Source batches: `1.20`.
+
+The Terraform Cloud secrets engine can issue dynamic team tokens in Community as well as Enterprise.

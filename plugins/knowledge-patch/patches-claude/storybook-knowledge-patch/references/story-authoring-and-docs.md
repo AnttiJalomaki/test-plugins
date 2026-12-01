@@ -1,99 +1,71 @@
 # Story Authoring and Docs
 
-## React CSF factories
+## Docs deprecations
 
-React CSF factories reached Preview status in batch `9.0-10.0`. A typed preview
-can create component metadata and stories without separate `Meta` and
-`StoryObj` type declarations:
+### ExternalDocs deprecation
+
+Source batch: `10.5.0`.
+
+`ExternalDocs` is deprecated.
+
+## Story authoring
+
+### Story and test authoring in the UI
+
+Source batch: `9.0-10.0`.
+
+Storybook 9 can create and edit stories from the UI. With the Test Codegen addon, record interactions, add assertions, and save the generated test from Storybook.
+
+### React CSF Factories preview
+
+Source batch: `9.0-10.0`.
+
+CSF Factories are in Preview for React in Storybook 10. A factory-based preview infers the types for metadata and stories, and existing CSF files can stay in their current format.
 
 ```ts
 import preview from '../.storybook/preview';
 import Button from './Button';
 
 const meta = preview.meta({ component: Button });
-export const Primary = meta.story({
-  args: { label: 'Button', primary: true },
-});
+export const Primary = meta.story({ args: { label: 'Button', primary: true } });
 ```
 
-Older CSF formats remain supported. Migrate story files incrementally rather
-than coupling factory adoption to a repository-wide rewrite.
+### UI story authoring validation
 
-Factory stories can also attach experimental named tests through `.test()`;
-see [Testing and automation](testing-and-automation.md) for the testing
-context and test-only story behavior.
+Source batch: `2026-10-storybookjs-storybook-release-notes`.
 
-## Tags and filtering
+Storybook 8.6.19 and 9.1.21 limit component searches and story save paths to the project root. Story creation validates the component export name, and saving validates the story name and arg keys as identifiers.
 
-### Set the default filter state
+## Component metadata and composed stories
 
-Tag filters can exclude matching stories, and `main.ts` can establish the
-initial filter state (batch `9.0-10.0`):
+### Experimental React docgen service
 
-```ts
-export default {
-  tags: {
-    experimental: { defaultFilterSelection: 'exclude' },
-  },
-};
-```
+Source batch: `10.5.0`.
 
-Use this for initial presentation, not as a substitute for removing stories
-that must never be indexed.
+Set `features.experimentalDocgenServer` to `true` in `.storybook/main.ts` to share React component metadata across MCP, Docs, and Controls. In this mode, arg types inferred from initial args yield to docgen and explicit `argTypes`.
 
-### Type and propagate tags
+### Controls for composed stories
 
-CSF Next supports tag types (since `10.5.0`). A `skip` tag propagates to
-generated `.test` children, so tag inheritance can suppress both a story and
-its derived tests.
+Source batch: `10.5.0`.
 
-When a generated test is unexpectedly absent, inspect the parent story's tags
-before changing test registration.
+Controls load for stories from composed Storybook refs, including when a user opens a composed story through a direct link.
 
-## CSF modules and addon Docs
+## Docs blocks and actions
 
-Addon Docs can resolve CSF4 modules with no default export (since `10.5.0`). Do
-not add a synthetic default export only to make such a module visible to Docs.
+### CSF factory modules in Docs
 
-This is specifically a CSF4 module-resolution behavior; keep existing default
-exports where older formats or other tooling still rely on them.
+Source batch: `10.5.0`.
 
-## MDX and Docs APIs
+Docs blocks can resolve CSF factory modules that use only named exports.
 
-### Give standalone MDX an explicit identity
+### IDs for standalone MDX
 
-Standalone MDX accepts an explicit `id` on `Meta` (since `10.5.0`):
+Source batch: `10.5.0`.
 
-```mdx
-<Meta id="guides-introduction" title="Guides/Introduction" />
-```
+Set `id` on the standalone page’s `<Meta>` block to choose an explicit ID, for example `<Meta title="Guides/Setup" id="setup-guide" />`.
 
-Use a stable ID when other Docs content or automation addresses the page by
-identity rather than title.
+### Accessible Docs actions
 
-### Update Docs components
+Source batch: `10.5.0`.
 
-`ActionItem` accepts `ariaLabel` (since `10.5.0`). Supply it when the visible
-content does not provide an adequate accessible name.
-
-`ExternalDocs` is deprecated in `10.5.0`. Avoid introducing new uses and
-include replacement work in Docs migrations that currently depend on it.
-
-## Unified React component metadata
-
-Enable the experimental worker-backed React docgen service with
-`features.experimentalDocgenServer` (since `10.5.0`):
-
-```js
-export default {
-  features: { experimentalDocgenServer: true },
-};
-```
-
-When enabled, one service supplies React component metadata across MCP, Docs,
-and Controls. ArgTypes and Controls consume the service, including
-`react-component-meta` data.
-
-Use the flag when inconsistent metadata across those surfaces is more costly
-than adopting an experimental service. Verify generated ArgTypes and Controls
-for representative components before enabling it broadly.
+Set `ariaLabel` on a Docs `ActionItem` to give the action an accessible name, for example `ariaLabel: 'Open component source'`.

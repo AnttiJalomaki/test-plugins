@@ -2,12 +2,17 @@
   "patch": "grafana-loki-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T10:47:43Z",
+  "built_at": "2026-12-01T00:57:09Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "3.4.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "3.4.0-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -17,7 +22,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "3.5.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "3.6.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "3.6.0-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -27,11 +42,48 @@
       "codex": "gaps",
       "build": "included"
     },
+    "3.7.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "3.7.4": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "3.7.6": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-notes": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "upgrade-guide": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-grafana-loki-release-notes": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-10-grafana-loki-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-grafana-loki-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "2026-09-grafana-loki-release-notes"
+  ]
 }

@@ -1,123 +1,206 @@
 # Applications, Projects, and Sync
 
-## Comparison and reconciliation
+## Comparison and managed resource selection
 
-### Make changed defaults explicit
+### Comparison defaults
 
-In 3.0.0, comparison-option defaults changed from the 2.x behavior and known
-interim resources became excluded by default. Set options explicitly when
-transient-object participation or comparison behavior is operationally
-important.
+*Attribution: `3.0.0`.*
 
-Resource customization also applies to `CustomResourceDefinition` objects.
-Audit CRD-level customizations when comparison or health changes affect many
-resource instances.
+Argo CD 3.0 changes the built-in comparison defaults. Check diff output after upgrading installations that rely on implicit `resource.compareoptions` settings. [Change #22230](https://github.com/argoproj/argo-cd/pull/22230)
 
-### Preserve webhook-managed fields
+### Server-side diff with server-side apply
 
-In 3.4.6, diff filtering for webhook mutations preserves descendant fields
-owned by a manager. Annotation backfill also runs only when the live annotation
-is unset, so it no longer overwrites a value already present on the live
-resource. Diagnose ownership and live state before adding ignore rules to work
-around either older behavior.
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-2`.*
 
-### Understand reconciliation timeout zero
+Argo CD 3.6.0 defaults to Server-Side Diff for Applications using Server-Side Apply and removes Structured Merge Diff. Server-Side Diff honors configured impersonation. [Diff default #29103](https://github.com/argoproj/argo-cd/pull/29103) · [Impersonation #28821](https://github.com/argoproj/argo-cd/pull/28821)
 
-In 3.5.0, `timeout.reconciliation=0` disables soft expiry while still allowing
-the diff cache to be used. Do not interpret zero as disabling every cached-diff
-path.
+### Resource-level diff exceptions
 
-### Filter forbidden namespaces before caching
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-2`.*
 
-The server now discards objects from disallowed namespaces before they enter
-its cache (3.5.0). This changes both internal cache contents and what callers
-can retrieve; investigate namespace allowlists when resources disappear from
-queries.
+Use the ignore-differences annotation on an individual managed resource to scope a comparison exception to that resource. [Change #29616](https://github.com/argoproj/argo-cd/pull/29616)
 
-## Sync execution
+### Resource generation in server-side diff
 
-### Enable automated sync explicitly
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-1`.*
 
-Since 3.1.0, `SyncPolicy.automated.enabled` can state automation intent:
+Argo CD 3.5.7 excludes `metadata.generation` from server-side diff comparisons. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.7)
+
+### Server-side diff after another manager removes fields
+
+*Attribution: `2026-10-argoproj-argo-cd-release-notes`.*
+
+In Argo CD 3.4.12 and 3.5.6, server-side diff reports fields removed by other field managers as differences. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.6)
+
+### Managed fields in webhook-filtered diffs
+
+*Attribution: `3.4.6`.*
+
+When Argo CD filters webhook mutations from a diff, it preserves manager-owned descendant fields for comparison.
+
+### Diff after an Unknown sync status
+
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-3`.*
+
+Argo CD 3.6.2 recomputes the diff after a sync reports `Unknown` status. [3.6.2 release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.6.2)
+
+### Interim resources excluded by default
+
+*Attribution: `3.0.0`.*
+
+Argo CD excludes known interim resources by default. Check the effective `resource.exclusions` rules if a resource you previously tracked disappears from the application view after upgrading.
+
+### Managed resource filtering by label
+
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-2`.*
+
+Argo CD can exclude managed resources using a label selector. [Change #29423](https://github.com/argoproj/argo-cd/pull/29423)
+
+### Refresh after a managed CRD changes
+
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-3`.*
+
+In 3.4.15, 3.5.9, and 3.6.3, a change to a managed `CustomResourceDefinition` triggers a refresh of the Application that manages it. [3.6.3 release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.6.3)
+
+## Apply, replace, and resource field ownership
+
+### Server-side apply field-manager migration
+
+*Attribution: `3.1.0`.*
+
+Argo CD exposes field-manager migration options for existing resources moving to server-side apply. Use them to control how Argo CD takes over field ownership during the transition. [Change #23337](https://github.com/argoproj/argo-cd/pull/23337)
+
+### Server-side apply for RBAC resources
+
+*Attribution: `3.3.13`.*
+
+Syncs using `ServerSideApply=true` skip `kubectl auth reconcile` for Kubernetes RBAC resources.
+
+### Ignored differences during replace syncs
+
+*Attribution: `3.3.13`.*
+
+When a sync uses `Replace=true` with `RespectIgnoreDifferences=true`, Argo CD keeps the desired values for fields outside the ignore rules.
+
+### Annotation backfill preserves live values
+
+*Attribution: `3.4.6`.*
+
+Argo CD backfills an annotation only when it is unset on the live resource.
+
+## Sync windows, retries, rollback, and hooks
+
+### Sync window selector matching
+
+*Attribution: `3.0.0`.*
+
+Sync windows can opt into AND matching across selector types. A window with both application and cluster selectors can require a match in both.
+
+### Sync window overruns
+
+*Attribution: `3.5.0`.*
+
+Sync windows can control whether a sync that is already running may continue past the permitted window. [Change #25510](https://github.com/argoproj/argo-cd/pull/25510)
+
+### Terminating syncs blocked by a sync window
+
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-1`.*
+
+Argo CD 3.3.19, 3.4.13, and 3.5.7 can terminate a sync operation while a sync window is blocking it. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.7)
+
+### Retrying a failed sync with a newer revision
+
+*Attribution: `3.2.0`.*
+
+A failed sync can pick up a newer revision on retry. This allows a corrective commit to take effect during the retry cycle. [Change #23038](https://github.com/argoproj/argo-cd/pull/23038)
+
+### Sync retry status
+
+*Attribution: `2026-09-argoproj-argo-cd-release-notes`.*
+
+(In 3.4.9 and 3.5.3.) Argo CD updates the Application's `status.operationState` to reflect the retried sync attempt.
+
+### Preserving sync termination requests
+
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-3`.*
+
+The controller in 3.4.15, 3.5.9, and 3.6.3 preserves sync termination requests when a stale operation update still reports the sync as running. [3.6.3 release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.6.3)
+
+### Pruning during rollback
+
+*Attribution: `3.2.0`.*
+
+The Application rollback dialog has a prune option. Enable it to remove resources that are absent from the revision you are rolling back to. [Change #23932](https://github.com/argoproj/argo-cd/pull/23932)
+
+### Sync hook finalizer cleanup
+
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-1`.*
+
+Argo CD 3.4.13 and 3.5.7 can remove a sync hook finalizer when the live hook is absent from the reconciliation cache. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.7)
+
+### Deletion hook phase on AlreadyExists
+
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-3`.*
+
+In 3.4.15, 3.5.9, and 3.6.3, an `AlreadyExists` response leaves the Application deletion hook phase incomplete. [3.6.3 release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.6.3)
+
+## Project destinations
+
+### AppProject destination denies
+
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-2`.*
+
+In 3.4.14 and 3.5.8, a matching negated destination name or server vetoes an allow rule. The following destination rules allow all clusters except the one at the sandbox API endpoint. [3.4 fix #30895](https://github.com/argoproj/argo-cd/pull/30895) · [3.5 fix #30894](https://github.com/argoproj/argo-cd/pull/30894)
 
 ```yaml
 spec:
-  syncPolicy:
-    automated:
-      enabled: true
+  destinations:
+    - server: '*'
+      namespace: '*'
+    - server: '!https://sandbox.example.com'
+      namespace: '*'
 ```
 
-Use an explicit value in generated manifests and overlays when sync automation
-must not depend on legacy implicit behavior.
+### Destination service accounts in global projects
 
-### Skip missing-resource dry runs at Application scope
+*Attribution: `3.5.0`.*
 
-Since 3.1.0, an Application can declare the option once:
+Global AppProjects support `destinationServiceAccounts`, so matching projects can inherit destination service account rules. [Change #23059](https://github.com/argoproj/argo-cd/pull/23059)
 
-```yaml
-spec:
-  syncPolicy:
-    syncOptions:
-      - SkipDryRunOnMissingResource=true
-```
+## Application status and views
 
-Use it when the same sync creates an API type before its instances. Skipping a
-dry run also suppresses early validation for APIs that are genuinely absent.
+### Container images in sync results
 
-### Control server-side apply migration
+*Attribution: `3.1.0`.*
 
-Server-side apply gained field-manager migration controls in 3.1.0. Identify
-the existing and target managers, review shared fields, and inspect managed
-fields after migration.
+Consumers of Application status can read container images from individual resource entries in `status.operationState.syncResult.resources`.
 
-As of 3.3.13, selecting server-side apply no longer also runs auth reconcile.
-Keep expectations for that sync path aligned with server-side-apply semantics.
+### Revisions in multi-source sync events
 
-### Preserve fields on replace
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-1`.*
 
-The replace sync path no longer clobbers non-ignored fields as of 3.3.13. Avoid
-compensating patches that would reintroduce blanket field replacement.
+In 3.4.13 and 3.5.7, the sync completion event for a multi-source Application includes the source revisions. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.7)
 
-### Expect retry revision movement
+### Multi-source Application creation in the UI
 
-Since 3.2.0, the application controller can select a newer revision when it
-retries a failed sync. Record the revision for each attempt rather than
-assuming the original revision remains fixed throughout the retry sequence.
+*Attribution: `3.5.0`.*
 
-### Inspect images in sync results
+Use **New App** to create an Application with multiple sources from the web UI. [Change #27095](https://github.com/argoproj/argo-cd/pull/27095)
 
-Since 3.1.0, each resource recorded in a sync result includes its images. Use
-those records to establish what image accompanied a successful or failed
-deployment.
+### Multi-source panel defaults
 
-## Projects, destinations, and sync windows
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-3`.*
 
-### Document and combine sync-window selectors
+Argo CD 3.6.2 opens each source panel by default on the **Sources** tab of a multi-source Application. [3.6.2 release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.6.2)
 
-- AppProject sync windows have a `description` field since 3.1.0. Record the
-  purpose, owner, and exception procedure.
-- Sync-window matching has an opt-in AND operator since 3.0.0. Enable it only
-  when all configured selectors must match.
-- A 3.5.0 overrun option allows a sync already in progress to continue after
-  its window closes. Make the availability-versus-policy tradeoff explicit.
+### Node labels in the Application pod view
 
-### Use destination service accounts in global projects
+*Attribution: `3.1.0`.*
 
-Global project configuration supports `destinationServiceAccounts` in 3.5.0,
-extending destination service-account policy beyond individually defined
-projects. Reconcile global and local project rules so a broad global setting
-does not unintentionally widen destination access.
+Argo CD can optionally propagate node labels to the Application pod view so operators can see labels of the nodes hosting its pods. [Change #23260](https://github.com/argoproj/argo-cd/pull/23260)
 
-## Application state
+### Ingress links with TLS and a default certificate
 
-### Account for Redis-backed health
+*Attribution: `2026-11-argoproj-argo-cd-release-notes-1`.*
 
-Application health is stored in Redis by default as of 3.0.0. When health is
-stale or absent, include Redis availability, keys, and compression settings in
-the investigation rather than checking only the application controller.
-
-### Use core mode without `server.secretkey`
-
-In 3.5.0, the application controller can sync in core mode when
-`server.secretkey` is absent. Do not retain a synthetic secret solely to work
-around the older failure mode.
+Argo CD 3.3.19, 3.4.13, and 3.5.7 use `https` for Ingress links when TLS is enabled and `secretName` is omitted. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.7)

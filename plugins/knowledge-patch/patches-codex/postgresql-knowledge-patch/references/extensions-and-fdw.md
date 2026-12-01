@@ -1,71 +1,35 @@
 # Extensions, Modules, and Foreign Data Wrappers
 
-Use this reference when writing or deploying extensions, foreign data
-wrappers, test hooks, or bundled modules. Version-sensitive items are from the
-`17.0` and `18.0` batches.
+## C extension interfaces
 
-## Adapt extension and access-method integrations
+### Binary receive functions in C extensions
 
-PostgreSQL 17 supports custom wait-event registration. Foreign data wrappers
-and custom scans must also handle pushed-down joins that carry non-join
-qualifications.
+Source batch: `17.0`.
 
-Bundled access-method changes include:
+User-defined data type receive functions now get a length-delimited input buffer that may lack a terminating NUL. Read using the buffer length or make a terminated copy before calling a C string API.
 
-- `ltree` supports hash indexes, hash joins, and hash aggregation.
-- `unaccent.rules` can represent whitespace and quotes.
-- `pg_amcheck --checkunique` verifies unique constraints.
+### Index access method handlers
 
-PostgreSQL 18 adds `PG_MODULE_MAGIC_EXT`, allowing an extension to report its
-name and version through `pg_get_loaded_modules()`. Extensions can register
-custom `EXPLAIN` options and use cumulative statistics.
+Source batch: `2026-11-postgresql-release-notes`.
 
-## Use the expanded injection-point test API
+Use static storage for the routine structure returned by an index access method handler. Update extensions whose handlers allocate the structure dynamically.
 
-PostgreSQL 18 separates injection-point loading from execution through
-`INJECTION_POINT_LOAD()` and `INJECTION_POINT_CACHED()`. Injection points can
-receive runtime arguments, and `IS_INJECTION_POINT_ATTACHED()` tests whether a
-named point is attached.
+### Planner hooks
 
-## Inspect internals and manage shared-buffer caches
+Source batch: `2026-11-postgresql-release-notes`.
 
-PostgreSQL 18 adds `pg_logicalinspect` for inspecting logical snapshots and
-`pg_overexplain` for debug-level plan details. amcheck adds
-`gin_index_check()` for GIN verification.
+Extensions using the removed `get_relation_info_hook` need to port their logic to `build_simple_rel_hook`, which runs at a different point in planning.
 
-`pg_buffercache_evict_relation()` and `pg_buffercache_evict_all()` evict
-unpinned shared buffers. Treat these as operationally disruptive cache tools,
-not ordinary monitoring calls.
+## Foreign server authentication and transaction modes
 
-## Configure extension discovery
+### SCRAM passthrough for foreign servers
 
-`extension_control_path` selects the locations searched for extension control
-files in PostgreSQL 18. Account for it in packaging and deployment code rather
-than assuming the compiled-in extension directory is the only source.
+Source batch: `18.0`.
 
-## Use SCRAM passthrough for remote connections
+`postgres_fdw` can use the incoming client's SCRAM authentication for the remote connection with the foreign server option `use_scram_passthrough`, avoiding a stored password in the user mapping. Enable it on an existing foreign server with `ALTER SERVER accounting OPTIONS (ADD use_scram_passthrough 'true');`.
 
-PostgreSQL 18 `postgres_fdw` option `use_scram_passthrough` forwards the
-client's SCRAM authentication instead of storing remote credentials. It uses
-libpq's `scram_client_key` and `scram_server_key`; dblink supports the same
-passthrough.
+### Transaction modes in postgres_fdw
 
-`postgres_fdw_get_connections()` now reports transaction use, closed state,
-user name, and remote backend PID.
+Source batch: `2026-11-postgresql-release-notes`.
 
-## Tolerate bad file_fdw rows deliberately
-
-PostgreSQL 18 `file_fdw` adds `on_error`, `log_verbosity`, and `reject_limit`,
-matching tolerant `COPY` behavior. Bound rejections rather than allowing an
-unlimited number of malformed rows to disappear.
-
-## Configure bundled validation modules
-
-`passwordcheck.min_password_length` sets the minimum accepted password length.
-The `isn.weak` setting controls whether invalid check digits are accepted.
-
-## Select pgcrypto behavior
-
-PostgreSQL 18 pgcrypto supports `sha256crypt`, `sha512crypt`, and CFB cipher
-mode. `fips_mode()` reports server state, while `builtin_crypto_enabled` can
-disable built-in non-FIPS cryptographic functions.
+`postgres_fdw` passes the transaction's `READ ONLY` and `DEFERRABLE` status to remote sessions. A local `READ ONLY` transaction therefore cannot modify remote rows through the foreign server.

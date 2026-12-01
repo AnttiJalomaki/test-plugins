@@ -1,172 +1,162 @@
 # pyproj CRS and Transformers
 
-## Contents
+## CRS identity, components, and deprecation
 
-- [CF and coordinate-system export](#cf-and-coordinate-system-export)
-- [Dimensional promotion](#dimensional-promotion)
-- [Bound and compound CRS inspection](#bound-and-compound-crs-inspection)
-- [Authority matching and serialization](#authority-matching-and-serialization)
-- [Transformer construction and selection](#transformer-construction-and-selection)
-- [Transformation execution](#transformation-execution)
+### Authority-match confidence
 
-## CF and coordinate-system export
-
-`CRS.to_cf()` returns a CF 1.8 grid-mapping dictionary. `CRS.cs_to_cf()` returns a list of CF 1.8 coordinate-variable dictionaries for every coordinate system in the CRS. Keep grid mapping and axes separate.
-
-Use `to_cf(errcheck=True)` to warn about ignored parameters. When rebuilding with `CRS.from_cf()`, pass `ellipsoidal_cs`, `cartesian_cs`, and `vertical_cs` as applicable so axis definitions are not treated as part of the grid mapping alone.
+Since pyproj 3.2, `CRS.list_authority()` returns matches with `auth_name`, `code` (a string), and `confidence` on a 0–100 scale. The minimum confidence defaults to 70, and `auth_name` filters the search. For a bound CRS, search `source_crs` to identify the underlying CRS while retaining the bound CRS for transformations that need its operation. [Authority matching](https://pyproj4.github.io/pyproj/stable/api/crs/crs.html#pyproj.crs.CRS.list_authority)
 
 ```python
 from pyproj import CRS
 
-crs = CRS.from_epsg(32632)
+bound = CRS("+proj=geocent +datum=WGS84 +towgs84=0,0,0")
+matches = bound.source_crs.list_authority(auth_name="EPSG")
+```
+
+### Bound and compound CRS inspection
+
+For a bound CRS, `axis_info` comes from `source_crs`, and `target_crs` is the hub of its bound operation. For a compound CRS, `axis_info` combines the axes from `sub_crs_list`, and `is_geographic`, `is_projected`, and `is_vertical` inspect the components, so a compound CRS can be both projected and vertical. [Axis information](https://pyproj4.github.io/pyproj/stable/api/crs/crs.html#pyproj.crs.CRS.axis_info) · [Projected predicate](https://pyproj4.github.io/pyproj/stable/api/crs/crs.html#pyproj.crs.CRS.is_projected) · [Vertical predicate](https://pyproj4.github.io/pyproj/stable/api/crs/crs.html#pyproj.crs.CRS.is_vertical) · [Target CRS](https://pyproj4.github.io/pyproj/stable/api/crs/crs.html#pyproj.crs.CRS.target_crs)
+
+### Deprecated CRS alternatives
+
+Since pyproj 3.7, check `crs.is_deprecated` and use `crs.get_non_deprecated()` to retrieve a list of related non-deprecated CRS objects. Inspect the returned candidates before choosing a replacement. [Deprecation API](https://pyproj4.github.io/pyproj/stable/api/crs/crs.html#pyproj.crs.CRS.get_non_deprecated)
+
+## CRS axes, dimensions, serialization, and constructors
+
+### CF grid mappings and axis metadata
+
+`CRS.to_cf()` exports the CF 1.8 grid mapping, and `errcheck=True` warns about ignored parameters. Since pyproj 3.0, `cs_to_cf()` exports the coordinate-system metadata as a list of dictionaries, and `CRS.from_cf()` accepts `ellipsoidal_cs`, `cartesian_cs`, and `vertical_cs` when constructing a CRS with explicit axes. [Grid mapping export](https://pyproj4.github.io/pyproj/stable/api/crs/crs.html#pyproj.crs.CRS.to_cf) · [Axis export](https://pyproj4.github.io/pyproj/stable/api/crs/crs.html#pyproj.crs.CRS.cs_to_cf) · [Grid mapping import](https://pyproj4.github.io/pyproj/stable/api/crs/crs.html#pyproj.crs.CRS.from_cf)
+
+```python
+from pyproj import CRS
+
+crs = CRS(4326)
 grid_mapping = crs.to_cf(errcheck=True)
-coordinate_axes = crs.cs_to_cf()
-rebuilt = CRS.from_cf(
-    grid_mapping,
-    ellipsoidal_cs=crs.geodetic_crs.coordinate_system,
-    cartesian_cs=crs.coordinate_system,
-)
+axes = crs.cs_to_cf()
 ```
 
-## Dimensional promotion
+### Promoting and demoting CRS dimensions
 
-`CRS.to_3d()` adds an upward ellipsoidal-height axis in metres. It does not attach an orthometric-height datum or geoid model. `to_3d()` is available since pyproj 3.1; `to_2d()` was added in pyproj 3.6 to remove the extra dimension where meaningful. Both accept an optional replacement name.
-
-```python
-horizontal_3d = CRS.from_epsg(4326).to_3d(name="WGS 84 3D")
-horizontal_2d = horizontal_3d.to_2d()
-```
-
-## Bound and compound CRS inspection
-
-For a bound CRS, `axis_info` and the geocentric, geographic, projected, and vertical predicates inspect its source CRS.
-
-For a compound CRS, axes come from its components and the type predicates search those components. More than one predicate can be true. `utm_zone` likewise looks through projected, bound, and compound CRSs instead of only the top-level type.
+With PROJ 6 or later, use pyproj 3.1’s `to_3d()` on 2D endpoints when a transformation needs to account for ellipsoidal height. The added axis points up and uses metres. With pyproj 3.6 or later, use `to_2d()` to recover the horizontal CRS before constructing a compound CRS with a separate vertical datum. [Promotion](https://pyproj4.github.io/pyproj/stable/advanced_examples.html#promote-crs-to-3d) · [Demotion](https://pyproj4.github.io/pyproj/stable/advanced_examples.html#demote-crs-to-2d)
 
 ```python
+from pyproj import CRS
 from pyproj.crs import CompoundCRS
 
-compound = CompoundCRS(
-    "WGS 84 plus EGM2008 height",
-    [CRS.from_epsg(4326), CRS.from_epsg(3855)],
+ellipsoidal = CRS(4326).to_3d()
+orthometric = CompoundCRS(
+    "WGS 84 + EGM96 height", components=[ellipsoidal.to_2d(), CRS(5773)]
 )
-assert compound.is_geographic and compound.is_vertical
 ```
 
-## Authority matching and serialization
+### CRS string and WKT export
 
-### Authority matches
+`to_string()` prefers an authority identifier and falls back to the string form of the input. `to_wkt()` defaults to WKT2:2019, and since pyproj 3.6 its `output_axis_rule` can force axis output (`True`), suppress it (`False`), or let the CRS and WKT dialect determine it (`None`, the default). [String export](https://pyproj4.github.io/pyproj/stable/api/crs/crs.html#pyproj.crs.CRS.to_string) · [WKT export](https://pyproj4.github.io/pyproj/stable/api/crs/crs.html#pyproj.crs.CRS.to_wkt)
 
-`to_authority()` and `to_epsg()` return the best database match at a default minimum confidence of 70. `list_authority()` returns all qualifying `AuthorityMatchInfo` records.
+### WGS 84 defaults in custom CRS constructors
 
-A bound CRS may have no direct authority match even when `source_crs` does. The source code identifies only that source CRS; the bound CRS remains unequal because it also includes a hub CRS and an operation.
+`GeographicCRS()` defaults to the WGS 84 ensemble via `urn:ogc:def:ensemble:EPSG::6326`. `GeocentricCRS()` uses the default identifier `urn:ogc:def:datum:EPSG::6326`. Supply `datum=` explicitly when building a CRS for a particular realization. [Geographic constructor](https://pyproj4.github.io/pyproj/stable/api/crs/crs.html#pyproj.crs.GeographicCRS) · [Geocentric constructor](https://pyproj4.github.io/pyproj/stable/api/crs/crs.html#pyproj.crs.GeocentricCRS)
+
+### Named geoid models in vertical CRS definitions
+
+`VerticalCRS` takes a vertical `datum` and accepts a geoid model name such as `geoid_model="GEOID12B"`. The `geoid_model` argument requires PROJ 6.3 or later. [Vertical constructor](https://pyproj4.github.io/pyproj/stable/api/crs/crs.html#pyproj.crs.VerticalCRS)
+
+## CRS sharing and diagnostics
+
+### Sharing CRS objects across threads
+
+Pyproj 3.1 made `CRS` objects safe to share across threads. With earlier versions, create each CRS in the thread that uses it. [Thread safety](https://pyproj4.github.io/pyproj/stable/advanced_examples.html#multithreading)
+
+### PROJ diagnostics in Python logging
+
+Since pyproj 3.0, set `PROJ_DEBUG` to the desired verbosity and enable `DEBUG` on Python’s `pyproj` logger to see the internal PROJ diagnostics. [Debugging internal PROJ](https://pyproj4.github.io/pyproj/stable/advanced_examples.html#debugging-internal-proj)
 
 ```python
-bound = CRS("+proj=geocent +datum=WGS84 +towgs84=0,0,0")
-assert bound.to_epsg() is None
-assert bound.source_crs.to_epsg() == 4978
-assert bound != CRS.from_epsg(4978)
+import logging
+
+logger = logging.getLogger("pyproj")
+logger.addHandler(logging.StreamHandler())
+logger.setLevel(logging.DEBUG)
 ```
 
-### Geographic constructor default
+## Operation selection, inspection, and grid availability
 
-`GeographicCRS()` defaults its datum to `urn:ogc:def:ensemble:EPSG::6326`, the WGS 84 ensemble. Do not rely on that zero-argument default for a realization-specific WGS 84 CRS. Supply a datum accepted by `Datum.from_user_input()` and, when needed, an explicit ellipsoidal coordinate system.
+### Operation authority preferences
 
-```python
-from pyproj.crs import GeographicCRS
+With `Transformer.from_crs()` and `TransformerGroup()`, the default search follows the PROJ database's authority preferences for the source and target CRS authorities. Pass `authority="any"` to search across authorities without those preferences, or `authority="EPSG"` to restrict the search to EPSG operations. [Transformer options](https://pyproj4.github.io/pyproj/stable/api/transformer.html#pyproj.transformer.Transformer.from_crs) · [Group options](https://pyproj4.github.io/pyproj/stable/api/transformer.html#pyproj.transformer.TransformerGroup.__init__)
 
-wgs84_ensemble = GeographicCRS()
-```
+### Overriding the strict selection default
 
-### Strings, WKT, and PROJJSON
+Since pyproj 3.5 with PROJ 9.2 or later, pass `only_best=True` to `Transformer.from_crs()` to request strict operation selection. An explicit Boolean overrides the default set by `PROJ_ONLY_BEST_DEFAULT` or `only_best_default` in `proj.ini`. [Transformer options](https://pyproj4.github.io/pyproj/stable/api/transformer.html#pyproj.transformer.Transformer.from_crs)
 
-`CRS.srs` reflects the string form of the construction input. `CRS.to_string()` first attempts an authority string and falls back to that input form. Neither is a canonical equivalence key.
+### Database operations and concatenated URNs
 
-Conversion to a PROJ string or parameter dictionary can lose CRS information. `to_wkt()` defaults to WKT2:2019. Since pyproj 3.6, `output_axis_rule=True` forces axis clauses on, `False` forces them off, and `None` leaves them format-dependent.
-
-```python
-wkt = crs.to_wkt(version="WKT2_2019", output_axis_rule=True)
-projjson = crs.to_json_dict()
-```
-
-## Transformer construction and selection
-
-### Authority filtering
-
-With `Transformer.from_crs()`, omitting `authority` applies the `authority_to_authority_preference` restrictions associated with the source and target CRS authorities. Pass `authority="any"` to search without those restrictions, or a namespace such as `"EPSG"` to use operations from only that authority.
+`Transformer.from_pipeline()` accepts WKT, PROJJSON, operation names, and OGC URNs that reference a sequence of operations. It uses heuristics for ambiguous names, so use identifiers for exact selection. The short `AUTH:CODE` form, such as `EPSG:1671`, requires pyproj 3.1 or later. [Pipeline inputs](https://pyproj4.github.io/pyproj/stable/api/transformer.html#pyproj.transformer.Transformer.from_pipeline)
 
 ```python
 from pyproj import Transformer
 
-transformer = Transformer.from_crs(
-    "EPSG:4269", "EPSG:3438", authority="EPSG", allow_ballpark=False
+chain = Transformer.from_pipeline(
+    "urn:ogc:def:coordinateOperation,coordinateOperation:EPSG::3895,"
+    "coordinateOperation:EPSG::1618"
 )
 ```
 
-### `from_pipeline()` inputs
+### Inspecting the operation used for a point
 
-Despite its name, `Transformer.from_pipeline()` accepts all of the following:
-
-- PROJ strings, WKT, and PROJJSON.
-- Authority operation codes and URNs.
-- Concatenated-operation URNs.
-- Operation names.
-
-Names need not be unique, so pyproj uses heuristics to choose a match. Use a code or URN when the exact operation matters.
+After a transform call, `get_last_used_operation()` returns the operation used as a `Transformer`, whose `definition` or `description` you can inspect. This is available from pyproj 3.4 with PROJ 9.1 or later. [Operation lookup](https://pyproj4.github.io/pyproj/stable/api/transformer.html#pyproj.transformer.Transformer.get_last_used_operation)
 
 ```python
-operation = Transformer.from_pipeline("EPSG:1671")
+from pyproj import Transformer
+
+transformer = Transformer.from_crs(4269, 4326, always_xy=True)
+transformer.transform(-71.4, 41.8)
+operation = transformer.get_last_used_operation()
 ```
 
-### Last-used operation
+### TransformerGroup candidate ordering
 
-Since pyproj 3.4, `get_last_used_operation()` returns the operation used by the preceding transform call as another `Transformer`; it requires PROJ 9.1 or newer. Inspect it to learn the concrete runtime selection rather than relying only on the initial candidate description.
+Operations with reported accuracy are sorted by decreasing overlap with the area of interest, or with the CRS area of use if no area of interest is supplied. For equal overlap, smaller reported accuracy values come first. Operations with unknown accuracy come last regardless of overlap. [Group ordering](https://pyproj4.github.io/pyproj/stable/api/transformer.html#pyproj.transformer.TransformerGroup)
 
-```python
-transformer.transform(x, y, errcheck=True)
-used = transformer.get_last_used_operation()
-print(used.description)
-```
+### Superseded operation candidates
 
-### Supersession and thread safety
-
-`TransformerGroup` excludes superseded operations by default. `allow_superseded=True` admits superseded operations but not deprecated ones. `CoordinateOperation` and `Transformer` objects returned by a group are not thread-safe; do not share them concurrently.
+Since pyproj 3.6, `allow_superseded=True` can include non-deprecated superseded operations among the candidates. The default is `False`. [Group options](https://pyproj4.github.io/pyproj/stable/api/transformer.html#pyproj.transformer.TransformerGroup.__init__)
 
 ```python
 from pyproj.transformer import TransformerGroup
 
-group = TransformerGroup(source_crs, target_crs, allow_superseded=True)
+group = TransformerGroup(4269, 4326, allow_superseded=True)
 ```
 
-## Transformation execution
+### Thread safety of group results
 
-### Error handling
+Create the `TransformerGroup` in each thread that uses its results. The `Transformer` and `CoordinateOperation` objects returned by a group are unsafe to share across threads. [Group thread safety](https://pyproj4.github.io/pyproj/stable/api/transformer.html#pyproj.transformer.TransformerGroup)
 
-Both `transform()` and `itransform()` default to `errcheck=False`, returning `inf` for transformation errors instead of raising. Set `errcheck=True` when failures must be explicit.
+### Missing-grid download defaults
+
+By default, `TransformerGroup.download_grids()` downloads missing grids with a download URL and an open license to `pyproj.datadir.get_user_data_dir()`. Pass `open_license=False` to remove the license filter. [Grid downloads](https://pyproj4.github.io/pyproj/stable/api/transformer.html#pyproj.transformer.TransformerGroup.download_grids)
+
+## Streaming, angular units, arrays, and bounds
+
+### Streaming a time coordinate without height
+
+`itransform()` treats a three-value point as `(x, y, z)` by default. Pass `time_3rd=True` to send `(x, y, t)`. [Streaming transforms](https://pyproj4.github.io/pyproj/stable/api/transformer.html#pyproj.transformer.Transformer.itransform)
 
 ```python
-x2, y2 = transformer.transform(x1, y1, errcheck=True)
+from pyproj import Transformer
+
+transformer = Transformer.from_crs(4326, 3857, always_xy=True)
+(x, y, t), = transformer.itransform([(-71.4, 41.8, 2025.0)], time_3rd=True)
 ```
 
-### In-place arrays
+### Radians in pipeline transformations
 
-`transform(..., inplace=True)` writes into input arrays only when they are C-order and double precision. Other layouts or data types fail rather than providing a general zero-copy path.
+Pyproj 2 ignores the `radians` argument for pipelines in `transform()` and `itransform()`. Pyproj 3 honors it, so migrating code that sets `radians=True` can change the angular units for the same call. [Transform API](https://pyproj4.github.io/pyproj/stable/api/transformer.html#pyproj.transformer.Transformer.transform) · [Streaming API](https://pyproj4.github.io/pyproj/stable/api/transformer.html#pyproj.transformer.Transformer.itransform)
 
-```python
-import numpy
+### In-place array requirements
 
-x = numpy.asarray(x, dtype=numpy.float64, order="C")
-y = numpy.asarray(y, dtype=numpy.float64, order="C")
-x2, y2 = transformer.transform(x, y, inplace=True, errcheck=True)
-```
+`transform(..., inplace=True)` can overwrite its input arrays from pyproj 3.2 onward. For NumPy inputs, use writable, C-contiguous `float64` arrays. [Transform API](https://pyproj4.github.io/pyproj/stable/api/transformer.html#pyproj.transformer.Transformer.transform)
 
-### Streamed time ordinate
+### Densified bounds and antimeridian output
 
-`Transformer.itransform()` treats three-component points as `(x, y, z)` unless `time_3rd=True`; with that flag, the third component is time. Set it for lazy 3-tuples passed through a time-dependent operation.
-
-```python
-for x2, y2, epoch2 in transformer.itransform(
-    points, time_3rd=True, errcheck=True
-):
-    ...
-```
+`transform_bounds(left, bottom, right, top, densify_pts=21)` samples the edges before computing outermost bounds. For a geographic output in longitude–latitude order and degrees, `right < left` signals an antimeridian crossing. Split the result into `(left, bottom, 180, top)` and `(-180, bottom, right, top)`. [Bounds API](https://pyproj4.github.io/pyproj/stable/api/transformer.html#pyproj.transformer.Transformer.transform_bounds)

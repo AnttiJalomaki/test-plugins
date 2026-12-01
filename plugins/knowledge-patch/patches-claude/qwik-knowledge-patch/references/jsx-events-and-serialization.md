@@ -1,61 +1,61 @@
 # JSX, Events, and Serialization
 
-## Accessing raw store content
+Source batches: `core-changelog`, `router-changelog`, `v1.8-1.13`.
 
-`unwrapStore()` exposes the underlying contents of a store. Use it when an
-API such as structured cloning or IndexedDB cannot accept the reactive proxy.
+## Event listeners and diagnostics
 
-```ts
-import { unwrapStore } from '@builder.io/qwik';
+### Capture and passive listeners (v2 beta.32)
 
-const copy = structuredClone(unwrapStore(store));
-```
+Pair `capture:eventname` or `passive:eventname` with a matching JSX handler, including `document:on*$` and `window:on*$` handlers. For example, `<div capture:click onClick$={handleClick} />` listens in the capture phase and `<div passive:touchmove onTouchMove$={handleMove} />` registers a passive listener.
 
-The returned value bypasses the store proxy. Do not treat raw mutations as
-reactive store updates.
+### Optimizer diagnostic suppression (v2 beta.32)
 
-## Direct build-constant exports
+Use `// @qwik-disable-next-line preventdefault-passive-check` above the line with that diagnostic to suppress it locally.
 
-Import `isDev`, `isBrowser`, and `isServer` directly from
-`@builder.io/qwik`. The older `@builder.io/qwik/build` entry point remains
-available.
+### JSX custom event casing (v2 beta.12–20)
 
-```ts
-import { isBrowser, isDev, isServer } from '@builder.io/qwik';
-```
+JSX listeners lowercase the event name and preserve internal hyphens. A leading `-` after `on` preserves the rest of the name as written, so `on-MyEvent$` listens for `MyEvent`. Use kebab case in the separate `preventdefault:*` and `stoppropagation:*` attributes.
 
-## Qwik City MDX components
+### View transition event (v1.13)
 
-Imported MDX accepts a `components` prop for substituting custom components.
-MDX JavaScript expressions can use props, and Qwik honors default-exported
-MDX layout components.
+A `qviewTransition` custom event fires when a view transition starts.
+
+## Loader events and runtime containers
+
+### Loader compatibility and runtime containers (v2 beta.20)
+
+Serve both loader versions on pages that mix v1 and v2 containers. The v2 loader dispatches `qinit`, `qidle`, and `qvisible` for containers added at runtime. A component’s `qinit` and `qidle` handlers can run again after a rerender.
+
+## Attributes and prop types
+
+### Deferred attributes (v2 beta.9–14)
+
+JSX attributes accept promises, for example `<div title={Promise.resolve('Ready')} />`. SSR can also backpatch signal-driven attributes during in-order streaming.
+
+### JSX prop types (v2)
+
+Use `PropsOf` for element or component props when migrating from older HTML-specific exports, for example `type ButtonProps = PropsOf<'button'>`. `HTMLElementAttrs` and `SVGProps` were exported again in alpha.10.
+
+## Serialization and request locale
+
+### Serialization extensions (v2)
+
+`useSerializer$` and `createSerializer$` create signals for values requiring custom serialization. Objects marked with `NoSerializeSymbol` are omitted, and a `SerializerSymbol` hook can return a serializable object literal for an object. `SerializationWeakRef` wraps values that can be omitted from serialized state, and Qwik supports serializing `Temporal` values starting in beta.32.
+
+### Locale context across awaits (v2 beta.12)
+
+`withLocale()` retains the request’s locale across asynchronous work on servers with `AsyncLocalStorage`.
+
+## MDX rendering
+
+### MDX component overrides (v1.12.1)
+
+Pass a `components` map when rendering imported MDX to replace the components it renders.
 
 ```tsx
-import { component$ } from '@builder.io/qwik';
-import Content from './markdown.mdx';
-import MyComponent from './my-component';
-
-export default component$(() => (
-  <Content components={{ MyComponent }} />
-));
+<Content components={{ MyComponent }} />
 ```
 
-## View-transition event
+### MDX layouts (v1.10)
 
-Qwik dispatches a `CustomEvent` named `qviewTransition` when a view
-transition starts. Code listening for the transition should use that exact
-case-sensitive event name.
-
-## Reads without reactive subscriptions
-
-`untrack()` accepts a signal or store directly. Its callback form also
-accepts arguments:
-
-```ts
-const signalValue = untrack(signal);
-const plainStoreRead = untrack(store);
-const result = untrack((a, b) => a + b, 1, 2);
-```
-
-Use these forms for reads that must not subscribe the current reactive
-consumer.
+Qwik City applies the layout component exported as `default` from an MDX file when it renders that file.

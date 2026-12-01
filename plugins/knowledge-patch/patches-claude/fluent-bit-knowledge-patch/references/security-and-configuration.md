@@ -1,92 +1,101 @@
 # Security and Configuration
 
-## TLS protocol and cipher controls
+## TLS builds, negotiation, certificates, and ciphers
 
-TLS-enabled plugins accept `tls.min_version`, `tls.max_version`, and
-`tls.ciphers` since 4.0.0. Supported protocol values are asymmetric:
+### OpenSSL required for TLS builds in 2.0[^batch-1]
 
-- `tls.min_version`: `TLSv1.1`, `TLSv1.2`, or `TLSv1.3`
-- `tls.max_version`: `TLSv1.2` or `TLSv1.3`
-- `tls.ciphers`: explicit cipher selection through TLS 1.2
+Fluent Bit 2.0 removes mbedTLS support. If your source build linked against mbedTLS, link it against OpenSSL when upgrading.
 
-Choose a deliberate minimum and maximum that both endpoints support. Do not
-expect `tls.ciphers` to select TLS 1.3 cipher suites.
+### TLS protocol and cipher controls[^batch-2]
 
-Version 4.1.0 replaces NPN with ALPN support and adds explicit TLS session
-invalidation plus improved session cleanup. Retest protocol negotiation and
-long-lived reconnect behavior when upgrading a TLS endpoint.
+`tls.min_version` accepts `TLSv1.1`, `TLSv1.2`, or `TLSv1.3`, and `tls.max_version` accepts `TLSv1.2` or `TLSv1.3`. Use `tls.ciphers` to select the allowed ciphers for TLS through 1.2.
 
-## Input-side mutual TLS
+### TLS protocol negotiation and sessions[^batch-3]
 
-TLS-capable inputs can require and verify client certificates using
-`tls.verify_client_cert on` from the `5.0-guide` source batch. Configure it
-with the listener's normal certificate and key:
+ALPN replaces NPN for TLS application protocol negotiation. The TLS API adds session invalidation.
+
+### Mutual TLS on inputs[^batch-4]
+
+On a TLS-enabled input configured with `tls.crt_file` and `tls.key_file`, set `tls.verify_client_cert on` to require and validate the sender's certificate.
+
+### TLS certificate revocation lists in 5.1.3[^batch-5]
+
+Set `tls.crl_file` in a TLS-enabled plugin's configuration to check certificate revocation against a local certificate revocation list.
 
 ```yaml
-tls.verify_client_cert: on
-tls.crt_file: /path/to/server.crt
-tls.key_file: /path/to/server.key
+tls.crl_file: /etc/fluent-bit/revoked.pem
 ```
 
-Test a trusted client, an untrusted client, a missing certificate, and an
-expired certificate before making verification mandatory for a production
-listener.
+## Input token validation and authentication responses
 
-## OAuth 2.0
+### OAuth 2.0 validation on HTTP-based inputs[^batch-4]
 
-HTTP-based inputs, including HTTP and OpenTelemetry, can validate bearer tokens
-with the following `5.0-guide` settings:
+Inputs including `http` and `opentelemetry` can validate incoming bearer tokens with `oauth2.validate`, `oauth2.issuer`, and `oauth2.jwks_url`. Use `oauth2.allowed_audience`, `oauth2.allowed_clients`, and `oauth2.jwks_refresh_interval` to configure the accepted audiences and clients and how often the keys refresh.
 
-- `oauth2.validate`
-- `oauth2.issuer`
-- `oauth2.jwks_url`
-- `oauth2.allowed_audience`
-- `oauth2.allowed_clients`
-- `oauth2.jwks_refresh_interval`
+```yaml
+pipeline:
+  inputs:
+    - name: http
+      oauth2.validate: true
+      oauth2.issuer: https://issuer.example
+      oauth2.jwks_url: https://issuer.example/jwks.json
+```
 
-Keep issuer and audience comparison aligned with the token authority, restrict
-client identifiers, and choose a refresh interval that rotates signing keys
-without imposing needless JWKS traffic.
+### OAuth 2.0 JWKS buffer and deadlines in 5.2.0[^batch-6]
 
-The HTTP output enables client-credentials token acquisition with
-`oauth2.enable`. Its supported client-authentication methods are `basic`,
-`post`, and `private_key_jwt`. Select the method required by the authorization
-server and keep private keys out of inline configuration.
+The `http` and `opentelemetry` inputs can configure the buffer size and limit for JWKS retrieval. JWKS requests enforce connection and response deadlines.
 
-## File-backed environment values
+### Splunk HEC authentication responses[^batch-7]
 
-An `env` value can use `file://` to read a secret or bearer token from a file
-since 4.0.0. Normal `${...}` substitution applies after the file is read:
+The `splunk` input returns Splunk-compatible HTTP `401` or `403` responses for missing, malformed, or invalid HEC authentication.
+
+## Secure Forward and output authentication
+
+### Secure Forward handshake validation[^batch-7]
+
+Secure `forward` inputs validate `PING` messages, and `forward` outputs verify the server digest in `PONG`. Configure a shared key when setting a username and password on a `forward` output.
+
+### OpenTelemetry output request signing[^batch-3]
+
+The `opentelemetry` output can authenticate requests using AWS Signature Version 4 (SigV4).
+
+### OAuth 2.0 client credentials on HTTP outputs[^batch-4]
+
+Set `oauth2.enable on` on the `http` output to enable client-credentials token acquisition. It supports `basic`, `post`, and `private_key_jwt` client authentication.
+
+## YAML variables, generation, and anchors
+
+### File-backed configuration variables[^batch-2]
+
+A YAML `env` value starting with `file://` loads the variable from a file. Reference the resulting value as `${TOKEN}` elsewhere in the configuration.
 
 ```yaml
 env:
   TOKEN: file://mysecret.txt
-pipeline:
-  outputs:
-    - name: http
-      header: Bearer ${TOKEN}
 ```
 
-Limit file permissions to the Fluent Bit runtime identity and make secret-file
-rotation part of the configuration reload procedure.
+### YAML configuration from CLI options in 5.2.0[^batch-6]
 
-## Secure Forward validation
+Fluent Bit can generate a reusable YAML configuration from command-line options.
 
-Version 5.0.9 tightens both sides of the Secure Forward protocol:
+### YAML anchors in the service section in 5.2.1[^batch-6]
 
-- the input validates handshake PING messages;
-- the output validates the server digest in PONG messages;
-- username or password configuration on an output is rejected unless a shared
-  key is also configured; and
-- chunk acknowledgment tokens are base64-encoded 128-bit identifiers.
+Fluent Bit avoids duplicate configuration entries when processing anchors in the YAML `service` section.
 
-Update custom Forward peers to accept the acknowledgment-token representation
-and confirm their PING, PONG, and shared-key behavior before deploying the
-stricter peer.
+## JSON serialization and network configuration
 
-## Experimental Zig plugins
+### JSON Unicode escaping[^batch-3]
 
-Version 4.0.0 allows plugins to be written in Zig only when experimental
-features are enabled at build time. Zig plugin support is disabled by default
-and is not recommended for production use. Keep experiments isolated from the
-production plugin ABI and build pipeline.
+All plugins that emit JSON now honor `escape_unicode` when serializing strings.
+
+### Network keepalive in 1.5[^batch-1]
+
+Rename `keepalive` to `net.keepalive` when upgrading to 1.5. Network I/O keepalive is now enabled by default.
+
+[^batch-1]: upgrade-notes.
+[^batch-2]: 4.0.0.
+[^batch-3]: 4.1.0.
+[^batch-4]: 5.0-guide.
+[^batch-5]: 2026-10-fluent-fluent-bit-release-notes.
+[^batch-6]: 2026-11-fluent-fluent-bit-release-notes.
+[^batch-7]: 5.0.9.

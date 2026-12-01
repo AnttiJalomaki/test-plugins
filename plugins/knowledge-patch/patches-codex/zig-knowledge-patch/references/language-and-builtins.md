@@ -1,176 +1,160 @@
 # Language and builtins
 
-## Control flow and declaration literals
+## Migrating mixins and feature detection from `usingnamespace`
 
-### Labeled switch transitions
+Source batch: `0.15.1`.
 
-Since 0.14.0, `continue :label new_operand` can target a labeled `switch`; the
-operand becomes the next switch operand. `break :label` exits it. A switch that
-uses this transition executes at runtime unless placed in a `comptime` context.
+For a namespaced mixin, embed a zero-bit field such as `counter: CounterMixin(Foo) = .{}`, call `foo.counter.increment()`, and recover the containing object in the mixin with `const parent: *Foo = @alignCast(@fieldParentPtr("counter", self));`. For declarations that used to be conditionally present, use a `void` fallback such as `pub const foo = if (have_foo) 123 else {};` and check `@TypeOf(api.foo) != void` in place of `@hasDecl`.
+
+## Packed union field alignment
+
+Source batch: `0.15.1`.
+
+Delete field-level `align(...)` attributes from packed unions. The compiler now rejects those attributes.
+
+## Async language removal
+
+Source batch: `0.15.1`.
+
+The removal of the `async` and `await` keywords also removes the `@frameSize` builtin.
+
+## Conditional branch hints
+
+Source batch: `0.14.0-update-2`.
+
+Replace `@setCold(true)` with `@branchHint(.cold)` as the first statement of the function or conditional block being hinted. For a comptime-dependent function hint, pass the condition as part of the argument.
 
 ```zig
-state: switch (@as(u8, 1)) {
-    1 => continue :state 2,
-    2 => {},
-    else => unreachable,
+fn dispatch(comptime fallback: bool) void {
+    @branchHint(if (fallback) .cold else .none);
 }
 ```
 
-### Declaration literals
+## Replacing atomic fences
 
-Since 0.14.0, `.name` can resolve to a declaration or function on a known result
-type, not only to an enum field. This permits `.default`, `.empty`, `.init(...)`,
-and `try .init(...)`. It is also a safe replacement for interdependent default
-field values.
+Source batch: `0.14.0-update-2`.
+
+`@fence` was removed. For a sequentially consistent store/load barrier, give all participating stores and loads `.seq_cst` order. For reference counting, use `refs.fetchSub(1, .acq_rel)` and destroy the value when the old count is 1, or use a `.release` decrement followed by a `.acquire` load on the last-reference path.
+
+## Packed struct atomic exchange
+
+Source batch: `0.14.0-update-2`.
+
+Use a packed struct directly as the operand type to `@atomicRmw` for an exchange.
 
 ```zig
-const S = struct {
-    x: u32,
-    const default: S = .{ .x = 123 };
-};
-const value: S = .default;
+const Flags = packed struct(u8) { bits: u8 };
+var flags: Flags = .{ .bits = 0 };
+const previous = @atomicRmw(Flags, &flags, .Xchg, .{ .bits = 1 }, .seq_cst);
 ```
 
-A `struct`, `union`, `enum`, or `opaque` type may no longer give a field and a
-declaration the same name (since 0.14.0). Rename one side; lowercase fields and
-uppercase type declarations usually avoid the collision.
+## Calling convention stack alignment
 
-### Non-exhaustive enum switches
+Source batch: `0.14.0-update-2`.
 
-Since 0.15.1, a switch can combine explicit enum tags, `else`, and `_`. `else`
-handles remaining named tags; `_` handles unnamed integer values.
+`std.builtin.CallingConvention` is a tagged union, and `.c` resolves to the current target's default C calling convention. Replace `@setAlignStack` with a calling convention that specifies the stack alignment guaranteed by the caller, in bytes.
 
 ```zig
-switch (value) {
-    .A => {},
-    else => {},
-    _ => {},
+export fn callback() callconv(.withStackAlign(.c, 4)) void {}
+```
+
+## Typed inline assembly clobbers
+
+Source batch: `0.15.1`.
+
+Use a struct literal with a boolean field for each clobbered register. Run `zig fmt` to migrate legacy string clobber lists.
+
+```zig
+asm volatile ("nop" : : : .{ .rcx = true, .r11 = true });
+```
+
+## Non-exhaustive enum switches
+
+Source batch: `0.15.1`.
+
+A switch can group `_` in a prong with explicit tags. When `_` and `else` both appear, `_` covers unnamed values and `else` covers the remaining named tags.
+
+```zig
+const Code = enum(u8) { ok, retry, failed, _ };
+fn classify(code: Code) u8 {
+    return switch (code) {
+        .ok => 0,
+        _, .retry => 1,
+        else => 2,
+    };
 }
 ```
 
-## Removed language features
+## Boolean vector operators
 
-### `usingnamespace`
+Source batch: `0.15.1`.
 
-`usingnamespace` was removed in 0.15.1. Replace conditional inclusion with an
-unconditional or conditionally failing declaration and replace implementation
-switching with conditional declarations. Feature APIs can expose `{}` when
-unsupported and test `@TypeOf(api.feature) == void`. For mixins, embed a named
-zero-bit field whose methods recover the owner with `@fieldParentPtr`.
+Vectors of `bool` support element-wise `~`, `&`, `|`, `^`, and `!`.
 
-### Async keywords
+## Single-item pointers can cast to slices
 
-The `async` and `await` keywords and `@frameSize` were removed in 0.15.1. Async I/O
-is intended to come from standard-library interfaces rather than language syntax.
+Source batch: `0.15.1`.
 
-## Values, coercions, and aggregate rules
-
-### Array splats and static pointers
-
-Since 0.14.0, the result type can make `@splat` initialize an ordinary or
-sentinel-terminated array with a comptime- or runtime-known value. The declared
-sentinel remains unchanged.
-
-```zig
-const bytes: [16]u8 = @splat(0xff);
-const terminated: [2:0]u8 = @splat(10);
-```
-
-Container-level variables can hold forward or cyclic pointers to one another
-(since 0.14.0), enabling static linked structures without runtime initialization.
-
-### Anonymous structs and tuples
-
-Since 0.14.0, an untyped `.{ .field = value }` has a normal struct type tied to its
-AST node and structure rather than the old structurally coercible anonymous type.
-Tuples use structural equivalence, but cannot have non-`auto` layout, aligned
-fields, or non-comptime default values.
-
-### Sentinels and packed aggregates
-
-Array and slice sentinel values must be scalar and support equality (since
-0.14.0); aggregate sentinels are rejected. Packed structs can be compared with
-`==` and used directly with `@atomicRmw` without bit-casting to their backing
-integer.
-
-Packed-union fields cannot override alignment (since 0.15.1), matching packed
-struct behavior. Remove the ineffective `align` attribute.
-
-### Undefined arithmetic and integer-to-float coercion
-
-Since 0.15.1, only operations that can never cause Illegal Behavior may accept an
-`undefined` operand. Other arithmetic is Illegal Behavior at runtime and a
-compile error at comptime; avoid all operations on undefined values.
-
-Comptime integer-to-float coercion must be exact. When rounding is intentional,
-write a floating-point literal such as `123_456_789.0` to opt into it.
-
-### Boolean vectors
-
-Vectors of `bool` accept logical and bitwise `!`, `~`, `&`, `|`, and `^` directly
-since 0.15.1.
-
-## Builtins and reflection
-
-### Exports and branch hints
-
-Since 0.14.0, `@export` takes a pointer as its first operand; most migrations add
-`&` to the exported value.
-
-`@branchHint` replaces `@setCold` and must be the first statement of a conditional
-block or function. It accepts `.likely`, `.unlikely`, `.cold`, `.unpredictable`,
-and `.none`; a comptime expression can choose a hint for conditional coldness.
-
-### Atomic fences
-
-`@fence` was removed in 0.14.0. Strengthen the relevant atomic operation instead:
-for example, use an `.acq_rel` decrement in place of release decrement followed by
-acquire fence, or conditionally perform an acquire load. A sequentially consistent
-cross-variable barrier requires all related operations to use `.seq_cst`, or an
-explicit atomic read-modify-write used as the barrier.
-
-### Type information
-
-Since 0.14.0, `std.builtin.Type` tags are lowercase (`.int`, `.pointer`,
-`.comptime_int`), keyword tags require quoting (`.@"struct"`, `.@"union"`,
-`.@"enum"`), and `Pointer.Size` values are lowercase (`.one`, `.many`, and so on).
-Opaque-pointer fields became `default_value_ptr` and `sentinel_ptr`. Retrieve typed
-values through `StructField.defaultValue()` and `Pointer`/`Array.sentinel()`.
-
-`@FieldType(Container, "field")` returns the declared type of a struct, union, or
-tagged-union field and replaces `std.meta.FieldType` (since 0.14.0).
-
-`@src()` returns a `std.builtin.SourceLocation` whose new `module` field is the
-comptime module name; `file` is relative to that module's root (since 0.14.0).
-
-### Raw copies and function attributes
-
-Since 0.14.0, `@memcpy` only copies element types that are in-memory coercible.
-Comptime copies do not apply other coercions, and aliased source/destination
-arguments are rejected.
-
-A function's `callconv`, `align`, `addrspace`, and `linksection` expressions may no
-longer reference that function's parameters (since 0.14.0).
-
-### Pointer-to-slice casting
-
-Since 0.15.1, `@ptrCast` can infer a byte-equivalent destination slice from a
-single-item pointer. Its length covers the same byte count as the pointed-to value.
+`@ptrCast` can infer a slice length from the size in bytes of the pointed-to value.
 
 ```zig
 const value: u32 = 1;
 const bytes: []const u8 = @ptrCast(&value);
 ```
 
-## Inline assembly
+## Slice length in pointer casts
 
-Inline-assembly clobbers are a typed struct value rather than a list of register
-name strings in 0.15.1. `zig fmt` can migrate existing syntax.
+Source batch: `0.14.0-update-2`.
+
+`@ptrCast` can change the length of an existing slice to account for a different element size.
 
 ```zig
-return asm volatile ("syscall"
-    : [ret] "={rax}" (-> usize),
-    : [number] "{rax}" (number),
-      [arg1] "{rdi}" (arg1),
-    : .{ .rcx = true, .r11 = true });
+fn asBytes(words: []const u32) []const u8 {
+    return @ptrCast(words);
+}
+```
+
+## Arithmetic on `undefined`
+
+Source batch: `0.15.1`.
+
+An operator that can cause Illegal Behavior rejects an `undefined` operand at comptime and causes Illegal Behavior at runtime. This includes checked integer addition such as `0 + value` when `value: u32` is undefined.
+
+## Lossy comptime integer-to-float coercion
+
+Source batch: `0.15.1`.
+
+A comptime integer coerced to a float must be exactly representable. Write a float literal such as `const approx: f32 = 123_456_789.0;` to allow rounding.
+
+## Comptime memcpy checks
+
+Source batch: `0.14.0-update-2`.
+
+`@memcpy` requires in-memory-compatible element types even at comptime and now rejects aliasing comptime arguments. Use an element-wise loop when the copy needs to convert values.
+
+## Fallible declaration literals
+
+Source batch: `0.14.0-update-2`.
+
+With a known result type, `try .initCapacity(...)` can resolve a fallible constructor declared on that type. Initialize empty unmanaged lists and hash maps with `.empty` to migrate away from their deprecated field defaults.
+
+```zig
+var list: std.ArrayListUnmanaged(u32) = try .initCapacity(allocator, 8);
+defer list.deinit(allocator);
+```
+
+## Tuple and anonymous struct type identity
+
+Source batch: `0.14.0-update-2`.
+
+An untyped literal with named fields, such as `.{ .a = 123 }`, now gets an ordinary struct type tied to the literal's source node and structure. Tuples, including those declared with `struct { ... }`, use structural equivalence and require auto layout, natural field alignment, and comptime fields for any defaults.
+
+## Typed reflection accessors
+
+Source batch: `0.14.0-update-2`.
+
+When constructing type metadata, use `sentinel_ptr` on array and pointer descriptors and `default_value_ptr` on struct fields. When reading metadata, use `sentinel()` and `defaultValue()` to retrieve typed optionals.
+
+```zig
+const sentinel = @typeInfo([:0]const u8).pointer.sentinel().?;
 ```

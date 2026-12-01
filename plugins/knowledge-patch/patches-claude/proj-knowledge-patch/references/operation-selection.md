@@ -1,98 +1,87 @@
 # Coordinate Operation Selection
 
-## Realizations and regional transformations
+## Compound and vertical CRSs
 
-- EGM2008 grid-transformation records cover WGS 84 realizations (since 9.6.0).
-- Operation handling improves between ETRF realizations and between WGS 84
-  realizations (since 9.6.0).
-- NKG transformations include EUREF-FIN support for Finnish transformations
-  (since 9.6.0).
-- Transformations between NAD83(CSRS) realizations no longer route through
-  NAD83 (since 9.6.1). Reinspect selected pipelines and expected accuracies
-  rather than forcing the former intermediate datum.
-- Czechia operations from `transformations_czechia.sql` are enabled (since
-  9.7.1).
-- MTM with CGVD2013 and UTM with CGVD28 are supported for epochs 1997, 2002,
-  and 2010 (since 9.8.0).
+### Height transformation when the target is 2D
 
-## Vertical CRS and geoid models
+Since PROJ 9.1.0, transforming from a compound CRS to a 2D CRS skips the vertical transformation. Use `cs2cs --3d` to promote the 2D CRS when you need the height transformation, for example `cs2cs --3d EPSG:4326+5773 EPSG:4326`.
 
-- For a `PROJ {grid_name}` geoid model, `createOperations()` matches the
-  vertical datum when selecting an operation (since 9.6.0).
-- `getGeoidModels()` uses `vertical_crs.datum_code` to find matching vertical
-  CRSs even when their units differ (since 9.6.1).
-- Compound-to-compound operations can be created when the two vertical CRS
-  definitions are equivalent without being strictly identical (since 9.7.1).
-- A vertical transformation can chain through an intermediate same-datum
-  vertical CRS (since 9.8.1). For example, EPSG:5705 Baltic 1977 height to
-  EPSG:5706 Caspian depth can use the intermediate Baltic 1977 height to
-  Caspian height operation.
+### Helmert transformations involving a compound CRS
 
-Do not require literal object equality where PROJ accepts equivalent vertical
-CRSs. When an indirect vertical operation is selected, preserve the full chain
-in diagnostics and ensure each required resource is available.
+(9.6.0) `createOperations()` uses a 2D Helmert transformation when either the source or target CRS is compound.
 
-## Compound and dimensional operation creation
+### Compound-to-geographic candidate selection
 
-- Operation creation performs a 2D Helmert transformation when either source or
-  target CRS is compound (since 9.6.0).
-- Compound-to-geographic construction filters nonsensical transformations
-  (since 9.6.1).
-- Creation works when both CRSs are compound, one uses `TOWGS84`, and the
-  vertical CRSs use different units (since 9.7.0).
-- Compound-to-geographic selection applies the vertical transformation from
-  “PNG94 / PNGMG94 zone 54 + Kumul 34 height” to “WGS 84 (G2139)” (since
-  9.8.0).
-- Selection rejects 2D-only transformations when both interpolation source and
-  target are 3D CRSs (since 9.8.0).
+(9.6.1) PROJ filters out unsuitable candidate transformations when looking up operations from a compound CRS to a geographic CRS.
 
-Compare dimensionality at each interpolation endpoint, not only at the outer
-source and target. A pipeline that was previously returned may now be excluded
-because it loses a required vertical component.
+(9.8.0) PROJ can apply the vertical transformation from `PNG94 / PNGMG94 zone 54 + Kumul 34 height` to `WGS 84 (G2139)`. During operation selection, it excludes 2D-only transformations between the interpolation 3D CRS and the target 3D CRS.
 
-## National ETRS89 datums
+### Vertical units and equivalent vertical definitions
 
-Handling formerly specific to `ETRS89-NOR [EUREF89]` generalizes to other
-`ETRS89-XXX` national datums (since 9.8.0). Operation creation and accuracy
-calculation improve accordingly, and older EPSG WKT identification is restored
-alongside the newer national definitions.
+(9.7.0) `createOperations()` handles the case of two compound CRSs with different vertical units where one CRS uses `TOWGS84`.
 
-Before depending on this coverage, check the installed database: the bundled
-9.8.1 database rolls back the national records added with 9.8.0. Library code
-and database content must both support the desired path.
+(9.7.1) `createOperations()` can find operations between compound CRSs whose equivalent vertical CRS definitions differ in representation.
 
-## Time-dependent operations
+### Horizontal CRS handling
 
-Epoch values are set in more time-dependent transformation scenarios (since
-9.8.1). Provide the intended coordinate epoch and inspect the chosen operation;
-do not rely on the former behavior in which an affected transformation could
-proceed without its epoch.
+(proj-9.7.1-tagged-news) When finding coordinate operations between two compound CRSs, `createOperations()` now handles an additional case involving the horizontal CRS (#4582).
 
-Use `projinfo` time-dependence reporting to flag pipelines that need temporal
-inputs. Preserve epoch values through application data models rather than
-adding an arbitrary default at the final API call.
+### Geoid model lookup and operation selection
 
-## Extent and visualization filtering
+(9.6.0) For a `PROJ {grid_name}` geoid model, `createOperations()` uses the vertical datum to select a matching operation.
 
-- Concatenated operations honor `CRS_EXTENT_USE=NONE` (since 9.8.0). Disabling
-  CRS-extent use therefore affects their selection as well as simpler
-  operations.
-- `normalizeForVisualization()` skips extent checks for axis-swap operations
-  (since 9.8.0), preventing an extent filter from rejecting a normalization
-  step whose purpose is axis order.
+(9.6.1) `getGeoidModels()` can match vertical CRSs that share a datum even when they use different units.
 
-Log the option context used during operation discovery. The same source and
-target definitions can validly produce different candidate sets under
-different extent policies.
+### Vertical transformations through a shared datum
 
-## Verification procedure
+(9.8.1) PROJ can chain vertical transformations through an intermediate vertical CRS that shares a datum with an endpoint. For example, it can use Caspian height when finding a transformation from Baltic 1977 height (`EPSG:5705`) to Caspian depth (`EPSG:5706`).
 
-1. Record source and target WKT or PROJJSON, including dimensionality.
-2. Record the PROJ library and database revisions.
-3. Check vertical datum identity, equivalence, and units.
-4. Supply coordinate epochs for temporal cases.
-5. Confirm grids are installed, embedded, or downloadable.
-6. Capture the complete selected pipeline and reported accuracy.
-7. Repeat in the reverse direction when application behavior requires it.
-8. Treat a changed pipeline as potentially intentional until each correction
-   above has been excluded.
+### Belgian to Dutch compound transformations
+
+(2026-09-osgeo-proj-release-notes) `createOperations()` can again select the optimal transformation from BD72 + Ostend height to Amersfoort + NAP height.
+
+## Datums, realizations, and epochs
+
+### ETRF and WGS 84 realizations
+
+(proj-9.6.0-tagged-news) PROJ 9.6.0 improves transformations between different realizations of ETRF and between different realizations of WGS 84. The coordinate operation selected for an existing CRS pair in either family may change after upgrading.
+
+### NAD83(CSRS) realization routing and epoch changes
+
+(9.6.1) For transformations between NAD83(CSRS) realizations, `createOperations()` avoids routing through plain NAD83.
+
+PROJ 9.4.0 supports point motion operations that transform coordinates between observation epochs in NAD83(CSRS).
+
+### ETRS89 national datums and reported accuracy
+
+(9.8.0) PROJ extends the handling previously specific to `ETRS89-NOR [EUREF89]` to other ETRS89 national datums. `createCoordinateOperation()` can report different accuracy estimates for concatenated operations within ETRS89.
+
+### Geodetic datum and datum-ensemble operation selection
+
+(2026-09-osgeo-proj-release-notes) `createOperations()` may select different operations between a geodetic CRS based on a datum ensemble and a geodetic CRS based on another datum.
+
+### Setting epochs in time-dependent transformations
+
+(9.8.1) PROJ sets the epoch in additional time-dependent transformation scenarios that previously left it unset.
+
+### Observation time in Helmert and deformation definitions
+
+PROJ 6.0.0 removes `+t_obs` from Helmert and deformation definitions. Supply the observation time with the coordinate, or use `+dt` for a fixed time interval in a deformation definition.
+
+## Operation preferences, extent checks, and errors
+
+### Equal-accuracy candidates
+
+Starting in PROJ 8.1.0, when two candidate operations have equal accuracy and one area of use contains the other, `proj_trans()` and `cs2cs` prefer the operation with the smaller area.
+
+### CRS extents for concatenated operations
+
+(9.8.0) `CRS_EXTENT_USE=NONE` now disables use of CRS extents for concatenated operations as well.
+
+### Required best transformation and unavailable grids
+
+In PROJ 9.2.1, `proj_trans()` sets `PROJ_ERR_COORD_TRANSFM_NO_OPERATION` when `ONLY_BEST=YES` prevents it from falling back after a required grid is unavailable.
+
+### Visualization normalization of axis swaps
+
+(9.8.0) `normalizeForVisualization()` skips extent checks for axis-swap operations.

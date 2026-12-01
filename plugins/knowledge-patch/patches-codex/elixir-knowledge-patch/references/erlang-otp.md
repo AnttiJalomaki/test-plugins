@@ -1,278 +1,56 @@
 # Erlang/OTP Runtime and Libraries
 
-## Write Erlang source
+## Code paths and application archives
 
-### Keep documentation beside code
+### Current directory moves to the end of the code path (otp-29)
 
-OTP source documentation uses Markdown in `-doc` attributes beside the spec
-and implementation, rendered by ExDoc rather than maintained as separate
-Erl_Docgen XML (`otp-27`):
+The code server now searches `.` last by default, so a BEAM file in the working directory loses precedence over a same-named module on the OTP or application code path.
 
-```erlang
--doc """
-Returns `N` copies of `Elem`.
-""".
--spec duplicate(N, Elem) -> [Elem].
-```
+### Application archive deprecation (otp-27)
 
-### Use multiline strings and sigils
+Application archives on the code path, archive handling in `erl_prim_loader`, `code:lib_dir/2`, and the `-code_path_choice` flag are deprecated. OTP 27 defaults to `strict`, so use `erl -code_path_choice relaxed` if you still depend on loading application archives from the code path.
 
-Triple quotes delimit multiline strings. The indentation before the closing
-delimiter is removed from every content line, deeper indentation is preserved,
-and quotes and backslashes inside are literal (`otp-27`):
+### Reading files from escript archives (otp-27)
 
-```erlang
-Text = """
-       first line
-         indented line
-       """.
-```
+A single archive can still bundle an escript and its files. Use `escript:extract/2` to access the bundled archive for reading assets.
 
-String sigils choose representation and escaping:
+## Compiler warnings and call analysis
 
-- `~b` is an escaped UTF-8 binary; `~B` is an unescaped UTF-8 binary.
-- Bare `~` behaves like `~b` inline and `~B` with triple quotes.
-- `~s` and `~S` produce list strings with and without escaping.
+### Old-style catch warnings
 
-```erlang
-Utf8 = ~B[Greek: Γνῶθι σαυτόν],
-Tabbed = ~b"abc\txyz".
-```
+(otp-28)
 
-### Account for language feature changes
+Enable `warn_deprecated_catch` to flag `catch Expr` in OTP 28. To suppress a project-wide warning in a module during migration, add `-compile(nowarn_deprecated_catch).` to that module.
 
-The `maybe_expr` feature is enabled by default in `otp-27`; write the atom as
-`'maybe'`. Disable the feature only when necessary with
-`erlc -disable-feature maybe_expr` or `-feature(maybe_expr, disable)`.
+(otp-29)
 
-OTP `otp-28` adds arbitrary-base floating-point literals. A second `#`
-introduces the exponent marker:
+The compiler now warns by default on `catch Expr`. Migrate those expressions to `try … catch … end`.
 
-```erlang
-2#0.011.       %% 0.375
-16#0.011#e5.  %% 4352.0
-```
+### Warnings for unsafe calls (otp-29)
 
-## Build comprehensions
+The compiler warns by default about always-unsafe calls such as `public_key:decrypt_public/2`. Compile with `erlc +warn_possibly_unsafe_function my_module.erl` to also flag potentially unsafe calls such as `list_to_atom/1`.
 
-Strict generators from `otp-28` fail on an input that does not match their
-pattern instead of silently skipping it. Use `<:-` for list and map generators
-and `<:=` for binary generators; keep the relaxed operators when skipping is
-intentional.
+### Xref checks for unsafe and non-public calls (otp-29)
 
-```erlang
-[X || {ok, X} <:- [{ok, 1}, {ok, 2}]].
-```
+Run `xref:analyze(S, unsafe_function_calls)` to find calls to functions marked `-unsafe`. For calls across applications, use `undocumented_function_calls` to find targets without a `-doc` attribute and `private_function_calls` for targets whose `-doc` is `false` or `hidden`.
 
-Join generators with `&&` to zip them in parallel rather than form a Cartesian
-product. List, binary, and map generators may be combined with other
-generators and filters:
+### Opt-in warnings for boolean operators (otp-29)
 
-```erlang
-[{X, Y} || X <- [1, 2] && Y <- [a, b]].
-%% [{1,a},{2,b}]
-```
+Compile with `+warn_obsolete_bool_op` to flag uses of `and` and `or`.
 
-OTP `otp-29` adds two more forms:
+### Warnings for variables bound in subexpressions (otp-29)
 
-- A list comprehension may place multiple expressions before `||`, emitting
-  several values per iteration without temporary lists and flattening:
+The compiler now warns when a variable bound inside a subexpression is used later. If `open(File, Opts = [write])` binds `Opts` for later use, move `Opts = [write]` before the call.
 
-  ```erlang
-  [I, -I || I <- lists:seq(1, 5)].
-  %% [1,-1,2,-2,3,-3,4,-4,5,-5]
-  ```
+### Warnings for unifying constructors (otp-29)
 
-- With experimental `compr_assign` enabled, `Pattern = Expr` in the qualifier
-  list binds a computed value for later filters or output. It has the strict
-  semantics of `Pattern <-:- [Expr]`. Without the feature, a match in a
-  qualifier is rejected instead of treated as a Boolean filter.
+The compiler now warns when a match unifies two constructors. Rewrite a pattern like `{a, B} = {Y, Z}` as `{a = Y, B = Z}`.
 
-  ```erlang
-  -feature(compr_assign, enable).
+## TLS, SSH, and archive extraction
 
-  selected(List) ->
-      [H || E <- List, H = erlang:phash2(E), H rem 10 =:= 0].
-  ```
+### SSH daemon services become opt-in (otp-29)
 
-## Work with processes and messages
-
-### Label unregistered processes
-
-`proc_lib:set_label/1` assigns an arbitrary term to the current process, and
-`proc_lib:get_label/1` reads a process label. Labels appear in shell `i/0`,
-Observer, and crash dumps (`otp-27`).
-
-### Send priority signals
-
-A receiving process must opt in by creating a priority alias. Send to that
-alias with `erlang:send/3` and the `priority` option. Priority messages move
-ahead of ordinary messages while preserving signal ordering (`otp-28`):
-
-```erlang
-PrioAlias = alias([priority]),
-erlang:send(PrioAlias, urgent, [priority]),
-true = unalias(PrioAlias).
-```
-
-Use `exit/3` for priority exit signals. Pass `priority` to `erlang:link/2` or
-`erlang:monitor/3` to prioritize link- or monitor-generated signals.
-
-### Hibernate without unwinding
-
-`erlang:hibernate/0` reduces the current process's memory while it waits for
-the next message and preserves the current call stack. This differs from
-`erlang:hibernate/3`, which starts from a specified MFA (`otp-28`).
-
-```erlang
-erlang:hibernate().
-```
-
-## Use the shell and standard input
-
-Standard input is lazy in `otp-28`: it is read only when an operation such as
-`io:get_line/2` asks for it. Programs no longer need `-noinput` merely to stop
-eager consumption.
-
-`noshell` mode remains cooked by default, but a custom shell can select raw
-mode for keystrokes without Enter, line editing, or terminal echo:
-
-```erlang
-shell:start_interactive({noshell, raw}),
-Chars = io:get_chars("", 1024).
-```
-
-The shell accepts `fun Name/Arity` for auto-imported BIFs and shell-local
-functions, including a local function defined after the fun value was made:
-
-```erlang
-1> F = fun id/1.
-2> id(X) -> X.
-3> F(42).
-42
-```
-
-## Encode JSON
-
-STDLIB's `json` module provides `json:decode/1` and `json:encode/1` (`otp-27`).
-Decoded object keys are binaries by default, avoiding unbounded atom creation.
-
-```erlang
-Map = json:decode(<<"{\"ok\":true}">>),
-Json = json:encode(Map).
-```
-
-For custom behavior, `json:decode/3` accepts callbacks such as `object_push`.
-`json:encode/2` accepts a recursive custom encoder that can delegate to
-`json:encode_map/2` and `json:encode_value/2`.
-
-## Schedule work
-
-The `timer` fun APIs accept funs directly: `timer:apply_after/2,3`, the
-`apply_interval/*` family, and the `apply_repeatedly/*` family (`otp-27`). For
-timers that may survive hot-code upgrades, pass a remote fun and its arguments:
-
-```erlang
-timer:apply_after(1000, fun io:put_chars/1, ["done\n"]).
-```
-
-## Work with collections and storage
-
-### Sets, trees, arrays, and maps
-
-In `otp-27`, `sets`, `gb_sets`, and `ordsets` each add `is_equal/2`, `map/2`,
-and `filtermap/2`. Compare sets with `is_equal/2`, not term equality, because
-equal sets may have different internal representations.
-
-OTP `otp-29` validates the ordering passed to `gb_sets:from_ordset/1` and
-`gb_trees:from_orddict/1`, raising `badarg` rather than constructing corrupt
-data. Use `gb_trees:from_list/1` when input is not already ordered.
-
-The `array` module adds `concat/1,2`, `slice/3`, `shift/2`, fun-driven
-constructors `from/2,3`, index-bounded traversal forms such as `foldl/5`, and
-the `mapfold` families, including `mapfoldl/3` and `sparse_mapfoldr/5`.
-
-Map key order is still undefined, but in `otp-29` all traversal mechanisms for
-one map produce the same order, including `maps:keys/1`, `maps:to_list/1`, map
-comprehensions, and iterators.
-
-### Traverse and update ETS efficiently
-
-`ets:first_lookup/1`, `next_lookup/2`, `last_lookup/1`, and `prev_lookup/2`
-combine key traversal with object lookup (`otp-27`). `ets:update_element/4`
-adds a default object for a missing key:
-
-```erlang
-ets:update_element(Tab, Key, {2, Value}, {Key, Default}).
-```
-
-### Keep immutable graph versions
-
-The `graph` module in `otp-29` is the immutable counterpart to `digraph` and
-`digraph_utils`: each modifying operation returns a new graph, so prior
-versions remain usable.
-
-```erlang
-G0 = graph:new(),
-G1 = graph:add_vertex(G0, a),
-G2 = graph:add_vertex(G1, b),
-G3 = graph:add_edge(G2, a, b).
-```
-
-## Trace, profile, and measure coverage
-
-The unified `tprof` API in `otp-27` profiles call count, time, or allocation:
-
-```erlang
-tprof:profile(M, F, Args,
-              #{type => call_count | call_time | call_memory}).
-```
-
-Call counting covers all processes. Time and memory cover the caller and the
-processes it spawns.
-
-Kernel's `trace` module creates independent sessions with separate tracer,
-process, and function configuration. Use `trace:session_create/3`,
-`trace:process/4`, `trace:function/4`, and `trace:session_destroy/1`. Legacy
-`erlang:trace/3` clients still share one global session.
-
-On JIT-capable systems, Cover automatically uses low-overhead native coverage.
-Start coverage before regular module execution with
-`erl +JPcover function_counters`, and query it using
-`code:get_coverage(function, Module)`.
-
-## Harden archives, TLS, and SSH
-
-### Bound archive extraction
-
-Pass `{max_size, Size}` to `erl_tar` extraction to cap total extracted data
-and protect a destination from disk-filling archives (`otp-29`).
-
-### Migrate application archives
-
-Putting application archives on the code path is deprecated in `otp-27`, as
-are archive handling in `erl_prim_loader`, archive lookup through
-`code:lib_dir/2`, and `-code_path_choice`. Strict code-path choice is now the
-default; archive users can temporarily select `-code_path_choice relaxed`.
-
-A single archive embedded in an escript remains supported. Access its data
-files through `escript:extract/2` for forward compatibility.
-
-### Validate OCSP stapling
-
-Enable SSL client validation of a server's stapled OCSP response with
-`{stapling, staple}`, normally alongside trusted CA certificates (`otp-27`):
-
-```erlang
-ssl:connect(Host, 443,
-            [{cacerts, public_key:cacerts_get()}, {stapling, staple}]).
-```
-
-### Apply stronger defaults deliberately
-
-In `otp-29`, SSL and SSH prefer hybrid ML-KEM-768/X25519 key exchange and
-automatically fall back for older peers. SSH daemons no longer enable shell,
-exec, or SFTP by default; opt into only the required services:
+The SSH daemon disables shell, exec, and SFTP services by default. Include the options for the services the daemon needs.
 
 ```erlang
 ssh:daemon(Port, [{shell, {shell, start, []}},
@@ -281,79 +59,265 @@ ssh:daemon(Port, [{shell, {shell, start, []}},
                   | Options]).
 ```
 
-## Adopt OTP 29 language and safety features
+### Hybrid key exchange by default (otp-29)
 
-### Treat native records as experimental
+OTP's SSL and SSH applications now prefer hybrid ML-KEM-768 with X25519, with automatic fallback when the peer lacks support.
 
-`-record #name{}` declares a runtime-native record in `otp-29`. Construction,
-update, matching, and field access use familiar record syntax. Records are
-module-private unless listed in `-export_record`; external references use
-`#module:name{}`. The feature is experimental and may break between releases.
+### TLS client OCSP stapling (otp-27)
+
+Set `{stapling, staple}` in the options to `ssl:connect/3` to enable client-side verification of a stapled OCSP response.
+
+```erlang
+ssl:start().
+Connect = fun(Host) ->
+    ssl:connect(Host, 443, [{cacerts, public_key:cacerts_get()}, {stapling, staple}])
+end.
+```
+
+### Bounded, streaming tar extraction (otp-29)
+
+Extraction to disk now streams entries in 64 KB chunks by default. Pass options such as `erl_tar:extract("backup.tar", [{chunks, 65536}, {max_size, 10485760}])` to control chunk size and cap total extracted data. Relative symlinks such as `dir/link -> ../file` can now pass validation when they stay within the extraction directory.
+
+## String literals and sigils
+
+### Triple-quoted string indentation (otp-27)
+
+The whitespace before the closing `"""` is stripped from each content line, preserving relative indentation. Quotes and backslashes in the body are literal by default.
+
+```erlang
+Text = """
+       "first"
+         second
+       """.
+```
+
+### Default sigil escaping (otp-27)
+
+A bare `~` creates a UTF-8 binary and preserves the escape behavior of the original string literal. For example, `~"a\nb"` contains a newline, while a triple-quoted literal prefixed with `~` keeps `\n` as written. Use `~b` to interpret escapes in a triple-quoted binary or `~s` to do so in a triple-quoted character list.
+
+### Based floating-point literals (otp-28)
+
+Write `Base#Digits.Fraction` for a float in a given base. An optional `#e` exponent scales the value by a power of that base.
+
+```erlang
+2#0.011.      % 0.375
+16#0.011#e5.  % 4352.0
+```
+
+## JSON callbacks
+
+### JSON object decoder callbacks (otp-27)
+
+By default, decoded object keys are binaries. With `json:decode/3`, an `object_push` callback takes the key, value, and accumulator, and the decoder returns `{Value, Acc, Rest}`. Use `binary_to_existing_atom/1` when the expected keys already exist as atoms.
+
+```erlang
+Push = fun(K, V, Acc) -> [{binary_to_existing_atom(K), V} | Acc] end.
+{#{id := 7}, _, <<>>} =
+    json:decode(<<"{\"id\":7}">>, [], #{object_push => Push}).
+```
+
+### Recursive JSON encoders (otp-27)
+
+Pass a two-argument encoder to `json:encode/2` to handle custom terms at any nesting depth. Pass the supplied encoder through to `json:encode_map/2` for objects and `json:encode_value/2` for the default handling of other terms.
+
+```erlang
+Encode = fun({point, X, Y}, Recur) ->
+                 json:encode_map(#{x => X, y => Y}, Recur);
+            (Term, Recur) ->
+                 json:encode_value(Term, Recur)
+         end.
+iolist_to_binary(json:encode([{point, 4, 5}], Encode)).
+```
+
+## Comprehensions, guards, and native records
+
+### Strict comprehension generators (otp-28)
+
+Use `<:-` for list and map generators or `<:=` for binary generators when every item should match the pattern. A mismatched item raises a match error.
+
+```erlang
+[X || {ok, X} <:- [{ok, 1}, {ok, 2}]].
+```
+
+### Zip generators over mixed collections (otp-28)
+
+Join generators with `&&` to advance them in lockstep. A zip can combine any number of list, binary, and map generators, and raises if they finish on different steps.
+
+```erlang
+[{Tag, Byte} || Tag <- [a, b] && <<Byte:8>> <= <<1, 2>>].
+% [{a,1},{b,2}]
+```
+
+### Experimental assignment in comprehensions (otp-29)
+
+Enable `-feature(compr_assign, enable).` in a module or start the shell with `erl -enable-feature compr_assign`. A qualifier `Pattern = Expr` then acts as a strict single-element generator, and a mismatch raises.
+
+```erlang
+[Y || X <- [1, 2, 3], Y = X * X, Y > 2].
+% [4,9]
+```
+
+### Multi-valued comprehensions (otp-29)
+
+Separate output expressions with commas before `||` to emit several values per iteration. For example, `[I, -I || I <- [1, 2]]` produces `[1,-1,2,-2]`.
+
+### Inclusive integer range guard (otp-29)
+
+Use the guard BIF `is_integer(Value, Low, High)` to test the value's type and inclusive bounds together. For example, `is_integer(C, $0, $9)` accepts integer digit code points and excludes floats.
+
+### Experimental native records (otp-29)
+
+Declare a native record with `-record #name{...}.` and use the usual record syntax to construct, update, match, and access its fields. Records are private by default, although another module can match the record's identity with `#geom:vec{}`. Export the name to let callers construct `#geom:vec{x = 1.0}` and match its fields.
 
 ```erlang
 -module(geom).
 -export([make_vec/2]).
 -export_record([vec]).
--record #vec{x=0.0, y=0.0}.
+-record #vec{x = 0.0, y = 0.0}.
 
-make_vec(X, Y) -> #vec{x=X, y=Y}.
+make_vec(X, Y) -> #vec{x = X, y = Y}.
 ```
 
-### Audit unsafe calls and code-path assumptions
+## Collections and ETS
 
-The compiler warns for functions marked always unsafe. Enable
-`erlc +warn_possibly_unsafe_function` to diagnose conditionally dangerous
-calls such as atom creation. Xref understands `-unsafe` and adds the
-`unsafe_function_calls`, `undocumented_function_calls`, and
-`private_function_calls` analyses:
+### Comparing set contents (otp-27)
+
+Use `is_equal/2` in `sets`, `gb_sets`, and `ordsets` to compare membership. Sets with the same elements can have different underlying representations.
+
+### Ordered collection input validation (otp-29)
+
+`gb_sets:from_ordset/1` and `gb_trees:from_orddict/1` now reject unordered input. Use `gb_sets:from_list/1` or the new `gb_trees:from_list/1` if the input may be unsorted.
+
+### ETS traversal with lookup (otp-27)
+
+`ets:first_lookup(Tab)` and `ets:next_lookup(Tab, Key)` return the key and its matching objects together as `{Key, Objects}` when there is an entry. Use `ets:last_lookup/1` and `ets:prev_lookup/2` to traverse in reverse.
+
+### ETS updates with a default object (otp-27)
+
+`ets:update_element/4` accepts a default tuple for a missing key. For example, `ets:update_element(Tab, job, {2, ready}, {job, ready})` can set element 2 on an existing row or insert `{job, ready}` when the key is absent.
+
+### Array construction and traversal (otp-29)
+
+Use `array:from/2` or `from/3` to build an array by repeatedly calling a function, and forms such as `array:foldl(Low, High, Fun, Init, Array)` to traverse an index range. The module also provides combined map-and-fold operations such as `mapfoldl/3` and `sparse_mapfoldr/5`.
+
+### Consistent map iteration order (otp-29)
+
+Default traversal methods now agree on the order for the same map, including `maps:keys(M)`, `maps:to_list(M)`, the default iterator, and map generators. The order itself remains unspecified.
+
+### List shuffling (otp-29)
+
+Use `rand:shuffle(List)` to randomly reorder a list.
+
+### Functional directed graphs (otp-29)
+
+The `graph` module provides a functional counterpart to `digraph` and `digraph_utils`. Rebind or pass along the graph returned by each update.
 
 ```erlang
-xref:analyze(S, unsafe_function_calls).
+G0 = graph:new().
+G1 = graph:add_vertex(G0, a).
+G2 = graph:add_vertex(G1, b).
+G3 = graph:add_edge(G2, a, b).
 ```
 
-The code server now puts the current working directory last, so a local BEAM
-file cannot shadow an OTP or application module with the same name.
+## Processes, tracing, profiling, and coverage
 
-### Update warnings and guards
+### Priority messages and signals (otp-28)
 
-Old-style `catch Expr` warns by default in `otp-29`. In `otp-28`, opt into the
-same warning with `warn_deprecated_catch`, and suppress a project setting for
-one module with `-compile(nowarn_deprecated_catch)`. Prefer `try ... catch` to
-avoid unintentionally hiding runtime errors:
+Create a priority alias in the receiving process and pass `[priority]` when sending to it. Priority messages go ahead of ordinary messages in the mailbox and retain their arrival order within the priority group.
 
 ```erlang
--compile(warn_deprecated_catch).
-
-Result = try work()
-         catch
-             throw:Reason -> {error, Reason}
-         end.
+Alias = alias([priority]).
+erlang:send(Alias, urgent, [priority]).
 ```
 
-`warn_obsolete_bool_op` opts into warnings for `and` and `or`. The compiler
-also warns when a variable is bound inside a subexpression then used later, or
-when a match confusingly unifies constructors such as `{a,B} = {Y,Z}`. Move
-the binding outward and write the latter as `{a=Y,B=Z}`.
+Use the same option with `exit(Alias, Reason, [priority])` for exit signals, or with `erlang:link/2` and `erlang:monitor/3` for link and monitor notifications. Call `unalias(Alias)` in the receiver to deactivate that alias.
 
-Use `is_integer/3` to verify both integer type and bounds without accidentally
-accepting floats:
+### Inspecting process labels (otp-27)
+
+`proc_lib:set_label/1` assigns an arbitrary term to the calling process. Retrieve it with `proc_lib:get_label(Pid)` or inspect it through shell `i/0`, Observer, or the process dictionary section of a crash dump.
+
+### Independent trace sessions (otp-27)
+
+Each session in the Kernel `trace` module has its own tracer and process and function configuration. Legacy `erlang:trace/3` callers share the global session, and a session created by `trace:session_create/3` is released when its last reference is dropped or it is explicitly destroyed.
 
 ```erlang
-is_digit(C) -> is_integer(C, $0, $9).
+Tracer = spawn(fun Loop() -> receive Msg -> io:format("~p~n", [Msg]), Loop() end end).
+Session = trace:session_create(example, Tracer, []).
+trace:process(Session, self(), true, [call]).
+l(array).
+trace:function(Session, {array, '_', '_'}, [], [local]).
+array:new(10).
+trace:session_destroy(Session).
 ```
 
-### Produce ANSI terminal output
+### Profiling call time and allocation with tprof (otp-27)
 
-The `io_ansi` module builds styled terminal content. `format/2` returns a
-binary containing ANSI sequences, while `fwrite/2` writes it (`otp-29`):
+Switch the `type` in `tprof:profile(Module, Function, Args, Options)` among `call_count`, `call_time`, and `call_memory` to measure counts, time, or allocated words. Call counts include all processes, while the default call-time measurement follows the profiled process and processes it spawns.
 
 ```erlang
-io_ansi:fwrite([bold, red, "wrong answer: ", "~p\n"], [99]).
+tprof:profile(lists, seq, [1, 1000], #{type => call_memory}).
 ```
 
-## Recompile regular expressions
+### Coverage during runtime startup (otp-27)
 
-The `re` module uses PCRE2 in `otp-28`. Its stricter parser rejects formerly
-tolerated invalid escapes, while changed Unicode property data and
-branch-reset behavior can alter matches and splits. The internal result of
-`re:compile/2` changed and must not be reused across nodes or OTP versions.
+On a JIT-enabled runtime, start Erlang with `erl +JPcover function_counters` to count function calls from startup. In the shell, `code:get_coverage(function, init)` returns `{{Name, Arity}, Count}` pairs for the `init` module.
+
+## Terminal input, shell functions, and formatting
+
+### On-demand standard input (otp-28)
+
+With `-noshell`, standard input is read on request, such as a call to `io:get_line/2`. Keep `-noshell` and drop `-noinput` if the latter was only there to prevent the runtime from reading ahead.
+
+### Raw terminal input in noshell mode (otp-28)
+
+`noshell` defaults to cooked mode. An escript can opt into raw input to read individual keystrokes as they arrive, with terminal line editing and echo disabled.
+
+```erlang
+main(_) ->
+    shell:start_interactive({noshell, raw}),
+    io:format("~p~n", [io:get_chars("", 1)]).
+```
+
+### Late-bound shell function captures (otp-28)
+
+A shell capture using `fun Name/Arity` can refer to a shell-local function before it is defined. The call resolves the function when invoked.
+
+```erlang
+Id = fun id/1.
+id(X) -> X.
+Id(42).
+```
+
+### ANSI terminal formatting (otp-29)
+
+Pass style atoms and format text together to `io_ansi:format/2` to get an ANSI-formatted binary. Use `io_ansi:fwrite([bold, red, "Failed: ~p~n"], [99])` to write the styled text directly.
+
+## Regular expression portability
+
+### PCRE2 migration for re (otp-28)
+
+The `re` module now uses PCRE2, which rejects previously accepted escapes such as `\M`. Compile regex source on each node that needs it, since the compiled value from `re:compile/2` cannot be reused across nodes or OTP versions.
+
+Branch-reset captures can also change the result of a split.
+
+```erlang
+re:split("abcabc", ~S"(?|(abc)|(xyz))\1", [{return, list}]).
+% [[], "abc", []]
+```
+
+## Dialyzer nominal types
+
+### Dialyzer nominal type compatibility (otp-28)
+
+Use `-nominal` to make Dialyzer distinguish named types with the same representation. In this example it flags a `meter()` returned where `foot()` is specified, while a return spec of `integer()` accepts that `meter()` value.
+
+```erlang
+-nominal meter() :: integer().
+-nominal foot() :: integer().
+
+-spec meters(integer()) -> meter().
+meters(N) -> N.
+
+-spec distance() -> foot().
+distance() -> meters(24).
+```

@@ -1,421 +1,438 @@
 # Dependencies and Workspaces
 
-Use this reference for the following topic-specific compatibility details.
+## Workspaces, catalogs, and import maps
 
-## Additional `.npmrc` controls (2.8-guide)
+### Catalog entries in Deno imports (2.9.0)
 
-`.npmrc` can set `min-release-age`, `certfile` and `keyfile` for registry mTLS, and an `email` on legacy `_auth` entries. `NPM_CONFIG_REGISTRY` now overrides a registry selected in `.npmrc`.
+Reference workspace catalog entries in the `imports` field of `deno.json`. For example, if the default catalog defines `hono`, set `"imports": {"hono": "catalog:"}`. [Release change](https://github.com/denoland/deno/pull/35168)
 
-```ini
-min-release-age=72h
-```
+### Mixed Deno and npm workspaces (2.0-guide)
 
-## Age-filtered npm dist-tags (2.9.1)
-
-When minimum-dependency-age policy filters the version named by an npm dist-tag, resolution now falls back to an eligible version.
-
-## Automatic lockfile conflict resolution (2.9-guide)
-
-When `deno.lock` contains git conflict markers, Deno now unions additive sections and chooses the higher version for genuine specifier conflicts instead of rejecting the lockfile for manual repair.
-
-## Central workspace dependency catalogs (2.8-guide)
-
-A workspace root can define shared versions under `catalog`, or named groups under `catalogs`; members reference them with `catalog:` or `catalog:<name>`. Catalog references also work in package overrides and object-form workspaces.
+The `workspace` array in the root `deno.json` can list a directory with `package.json` alongside one with `deno.json`. For example, `web` can be an npm project and `shared` a Deno package.
 
 ```json
 {
-  "workspace": ["./packages/api"],
-  "catalogs": { "runtime": { "hono": "^4.6.0" } }
+  "workspace": ["./web", "./shared"]
 }
 ```
 
-```json
-{ "dependencies": { "hono": "catalog:runtime" } }
-```
+### Workspace aliases (2.8.3)
 
-## Clean frozen CI installs (2.8-guide)
+A `package.json` dependency using `workspace:` can refer to a workspace member under a different name. For example, use `{"dependencies": {"tools": "workspace:@example/tools@*"}}`.
 
-`deno ci` requires `deno.lock`, removes an existing `node_modules`, and installs with frozen-lockfile validation. It also accepts `--prod` and `--skip-types`.
+### Workspace dependency catalogs (2.8-guide)
 
-```sh
-deno ci
-```
-
-## Conditional npm package exports (2.4-guide)
-
-Deno resolves conditional `package.json` exports and uses `deno`, `node`, `import`, and `default` as its default conditions. `--conditions` adds arbitrary user-selected conditions such as the React Server Components condition.
-
-```sh
-deno run --conditions=react-server app.jsx
-```
-
-## Declared-dependency listing (2.9-guide)
-
-`deno list` reports declared dependencies and resolved versions rather than the complete module graph shown by `deno info`. `--depth`, `--prod`, `-r`, and wildcard package filters expand or narrow the dependency tree.
-
-```sh
-deno list --depth 2
-deno list --prod
-deno list -r
-deno list "*eslint*"
-```
-
-## Dedicated dependency updates (2.4.0)
-
-`deno update` is now a separate subcommand for updating project dependencies, so update workflows no longer need to run through `deno outdated --update`.
-
-```sh
-deno update
-```
-
-## Dependency path explanations (2.8-guide)
-
-`deno why <package>` prints every path from a direct npm or JSR dependency to the requested package; append a version to select one installed version.
-
-```sh
-deno why qs@6.15.1
-```
-
-## Empty project initialization (2.6-guide)
-
-`deno init --empty` creates only an empty `deno.json` for projects that do not want generated starter files.
-
-## Encoded npm subpaths (2.9.1)
-
-Subpaths in `npm:` specifiers are now percent-decoded during resolution.
-
-## Environment-selected package conditions (2.4.0)
-
-`DENO_NODE_CONDITIONS` can supply additional package-export conditions through the environment instead of a command-line flag.
-
-```sh
-DENO_NODE_CONDITIONS=react-server deno run app.ts
-```
-
-## Exact dependency versions (2.7-guide)
-
-`deno add --save-exact` (or `--exact`) records an exact version instead of the default caret range; the option also works with `deno install`.
-
-```sh
-deno add --save-exact npm:express
-```
-
-## Explicit `package.json` targeting (2.8-guide)
-
-In mixed-manifest projects, `--package-json` makes `deno add`, `install`, `remove`, or `uninstall` operate on `package.json` rather than the otherwise preferred `deno.json`.
-
-```sh
-deno add --package-json express
-```
-
-## Explicit packages for `deno x` (2.8-guide)
-
-`deno x --package` (or `-p`) selects the package when its published binary has a different name.
-
-```sh
-deno x --package npm:typescript tsc
-```
-
-## Global npm installation layout (2.7.0)
-
-Global installs accept `--node-modules-dir`; installing an `npm:` specifier can use a manual `node_modules` directory when the package needs a physical dependency tree.
-
-```sh
-deno install -g --node-modules-dir=manual npm:cowsay
-```
-
-## Global-install argument boundary and batching (2.6-guide)
-
-`deno install -g` now requires `--` before arguments intended for an installed script, so preceding flags remain installer flags. It can also install multiple global packages in one invocation, such as `deno install -g npm:prettier npm:typescript`.
-
-## Hybrid Deno and npm workspaces (2.0-guide)
-
-A root `deno.json` declares members with `workspace`; members may independently use `deno.json` or `package.json` and have separate dependencies, lint settings, and format settings.
+Set shared dependency ranges in the root `deno.json` under `catalog` or in named entries under `catalogs`. Workspace members use `catalog:` or `catalog:<name>` in `package.json` dependency declarations, and overrides can reference catalogs too.
 
 ```json
-{
-  "workspace": ["./add", "./subtract"]
-}
+{"workspace": ["./api"], "catalog": {"hono": "^4.6.0"}, "catalogs": {"tools": {"typescript": "^6.0.0"}}}
 ```
 
-Running `deno publish` at the workspace publishes its JSR members in dependency order, so their release order does not need to be managed manually.
+In `api/package.json`, use `{"dependencies": {"hono": "catalog:"}, "devDependencies": {"typescript": "catalog:tools"}}`.
 
-## Interactive dependency updates (2.2-guide)
+### Workspace member globs (2.1-guide)
 
-`deno outdated --update --interactive` allows selecting updates interactively. `--latest` is now valid without `--update`, and `deno outdated` can update dependencies stored in external import maps.
+The root `deno.json` can use `"workspace": ["./packages/*"]` to include matching package directories.
+
+### Workspace membership warnings (2.8.2)
+
+Workspace configuration emits a warning for missing member directories or when the starting directory is inside the workspace root but outside its listed members.
+
+### Workspace package links at the root (2.9.0)
+
+Deno links npm workspace members into the root `node_modules` by their package names. [Release change](https://github.com/denoland/deno/pull/35383)
+
+## Installing and updating dependencies
+
+### Additional npm configuration (2.8-guide)
+
+Set `min-release-age=72h` in `.npmrc` to require a minimum package age. Deno also honors `certfile` and `keyfile` for registry mutual TLS and `email` on `_auth` entries, and `NPM_CONFIG_REGISTRY` takes precedence over the registry in `.npmrc`.
+
+### Catalog dependencies in update commands (2.8.3)
+
+`deno outdated` and `deno update` now include dependencies declared through workspace catalogs.
+
+### Checking and updating dependencies (2.1-guide)
+
+`deno outdated` reports JSR and npm dependencies from both `deno.json` and `package.json`. Add `--update` to write updates within the declared ranges, `--latest` to allow versions outside those ranges, or `--recursive` to include workspace members.
 
 ```sh
-deno outdated --update --interactive
-deno outdated --latest
+deno outdated '@std/*'
+deno outdated '!@std/fmt'
+deno outdated --update chalk@5.2
 ```
 
-## JSR dependencies in `package.json` (2.7-guide)
+### Configuration for global installs (2.2.0-update-2)
 
-`package.json` dependencies can use `jsr:` version specifiers directly, so consuming a JSR package no longer requires `deno.json`.
+`deno install --global` warns when it discovers a configuration file automatically and leaves that file out of the installed command. Specify the configuration explicitly if the command depends on it. [Install change](https://github.com/denoland/deno/pull/27745)
 
-```json
-{ "dependencies": { "@std/path": "jsr:^1.0.9" } }
-```
+### Declared dependency listing (2.9-guide)
 
-## JSR publication guard (2.6-guide)
+`deno list` shows requirements and resolved versions from `deno.json` and `package.json`. Use `--depth 2` for two levels, `--prod` for production dependencies, `-r` for all workspace members, or a quoted filter such as `deno list "*eslint*"`.
 
-Setting `"publish": false` in a package's `deno.json` prevents `deno publish` from accidentally publishing that private or non-publishable workspace member.
+### Dependency paths (2.8-guide)
 
-```json
-{ "publish": false }
-```
+`deno why qs` shows the installed versions and the dependency paths that lead to each, across both npm and JSR. Use a version-qualified name such as `deno why qs@6.15.1` to narrow the result.
 
-## JSR template initialization (2.7.0)
+### Dependency saving with `deno add` (2.9.3)
 
-`deno init --jsr <package>` initializes a project from a JSR template package.
+Use `--no-save` to install a package without recording it in the project manifest. Use `--save-optional` to add an npm package to `optionalDependencies` in `package.json`. [Release change](https://github.com/denoland/deno/pull/36039)
 
 ```sh
-deno init --jsr @scope/template
+deno add --no-save npm:chalk
+deno add --save-optional npm:fsevents
 ```
 
-## Local npm package compatibility (2.3.0)
+### Dependency updates (2.4.0)
 
-`patch` entries may use absolute paths, and dependencies in a local `package.json` may use `file:` specifiers, covering local-package layouts that previously failed installation or resolution.
+Run `deno update` from your project to update its dependencies.
 
-## Local npm package links (2.4-guide)
+### Empty project initialization (2.6-guide)
 
-The `links` setting replaces `patch` for redirecting npm dependencies to local packages. Existing `patch` configuration still works but produces a deprecation warning.
+`deno init --empty` creates a `deno.json` containing `{}` without generating starter code.
 
-```json
-{
-  "links": ["../cowsay"]
-}
-```
+### Environment files for dependency commands (2.8.3)
 
-## Local npm package overrides (2.3-guide)
+Dependency and registry subcommands accept `--env-file`, as in `deno install --env-file=.env`. Set variables that control Deno itself in the process environment before launch.
 
-A project can redirect an npm dependency to a local package by enabling a local `node_modules` directory and listing the package path under `patch`. The package name must also exist in the npm registry; with `nodeModulesDir: "manual"`, rerun `deno install` after changing the local package.
+### Exact dependency versions (2.7-guide)
+
+Use `deno add --save-exact npm:express` to save a resolved version without a caret. `--exact` is an alias, and both forms also work with `deno install`.
+
+### Frozen CI installs (2.8-guide)
+
+`deno ci` requires `deno.lock`, removes any existing `node_modules`, and installs in frozen mode so manifest changes that require a lockfile update fail the command. It accepts `--prod` and `--skip-types`.
+
+### Global install arguments (2.6-guide)
+
+`deno install -g` requires `--` before arguments intended for the installed script, as in `deno install -g ./tool.ts -- --verbose`. A single invocation can also install multiple packages, as in `deno install -g npm:prettier npm:typescript`.
+
+### Global install root ending in `bin` (2.3.0)
+
+If `DENO_INSTALL_ROOT` already ends in `bin`, `deno install --global` puts executables directly in that directory.
+
+### Global npm install layout (2.7.0)
+
+Global installs of `npm:` packages now use a `node_modules` directory in `manual` mode. The `-g` form accepts `--node-modules-dir`, as in `deno install -g --node-modules-dir=manual npm:prettier`.
+
+### Global npm package selection (2.8.0)
+
+The npm default also applies to bare names in global installs, so `deno install -g prettier` selects the npm package. Use `jsr:` to select a JSR package explicitly.
+
+### Hoisted npm layout (2.8-guide)
+
+Set `{"nodeModulesDir": "manual", "nodeModulesLinker": "hoisted"}` in `deno.json` for tools that expect an npm-style hoisted `node_modules` layout. The default linker is `isolated`.
+
+### Importing other package managers' lockfiles (2.9-guide)
+
+When `deno.lock` is absent, `deno install` can seed it from `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, or `bun.lock`, carrying over resolved versions and integrity hashes.
+
+### Install reports (2.5.0)
+
+`deno add`, `deno cache`, and all forms of `deno install` print an install report. Package script and deprecation warnings appear after the report.
+
+### Interactive dependency updates (2.2-guide)
+
+Run `deno outdated --update --interactive` to select which dependencies to update. The command can now update entries in external import maps and preserves exact version specifiers when updating.
+
+### JSR dependencies in `package.json` (2.7-guide)
+
+Declare a dependency as `"dependencies": { "@std/path": "jsr:^1.0.9" }` in `package.json`, then run `deno install`. A project can use this form without a `deno.json`.
+
+### JSR initializer flag (2.7.0)
+
+Select a JSR initializer explicitly with `deno init --jsr <package>`.
+
+### JSR packages on disk (2.9-guide)
+
+Set `{"jsrDepsInNodeModules": true}` in `deno.json` to install JSR dependencies through the npm compatibility registry when using `node_modules`. The full package is available on disk and linked under its original `@scope/name`, so external tools can resolve it and the package can read its bundled assets via `import.meta.dirname`.
+
+### Latest-version checks (2.2-guide)
+
+`deno outdated --latest` can report versions outside the declared ranges without writing updates. `deno outdated` now errors when it finds no configuration files.
+
+### Lifecycle script workspace directory (2.8.2)
+
+When installing a workspace member’s dependency, the dependency’s lifecycle scripts receive that member’s directory in `INIT_CWD`.
+
+### Local file dependencies (2.3.0)
+
+`deno install` resolves `file:` dependencies declared in the local `package.json`, such as `"dependencies": {"my-package": "file:../my-package"}`.
+
+### Local package links and the deprecated patch setting
+
+**2.9-guide:** Run `deno link ../my-lib` to add the directory to the project's `links` and import it by the name in its `deno.json`. Remove it with `deno unlink my-lib` or `deno unlink ../my-lib`.
+
+**2.8.3:** Use a glob in `deno.json` to link multiple local packages, for example `{"links": ["../local-packages/*"]}`.
+
+**2.4-guide:** Rename `patch` to `links` in `deno.json` to avoid a deprecation warning for local package overrides. For example, set `"links": ["../cowsay"]`.
+
+**2.3-guide:** Add a local package directory to `patch` in `deno.json` to override a package whose name already exists in npm. Use `"nodeModulesDir": "auto"` or `"manual"`, and rerun `deno install` after each local package update in manual mode.
 
 ```json
 {
   "nodeModulesDir": "auto",
-  "patch": ["../path/to/local_npm_package"]
+  "patch": ["../local-npm-package"]
 }
 ```
 
-## Lockfile and cache changes (2.0.0)
+### Lockfile merge conflicts (2.9-guide)
 
-Lockfile v4 is the default and stores normalized version constraints in a terser form. The remote-module cache directory is renamed from `deps` to `remote`.
+Deno resolves Git conflict markers in `deno.lock` by merging additive sections and choosing the higher version for conflicting specifiers.
 
-## Lockfile v5 default (2.3.0)
+### Lockfile v5 (2.3.0)
 
-New lockfiles now default to version 5, so tools that read or transform `deno.lock` must understand the new format.
+Deno now writes lockfile version 5 by default. A lockfile entry can omit the tarball URL when it matches the registry default.
 
-## Lockfile-only dependency updates (2.8.0)
+### Lockfile-only dependency updates (2.8.0)
 
-`deno update --lockfile-only` now leaves dependency constraints in project configuration unchanged and updates only the lockfile.
+Run `deno update --lockfile-only` to update resolved dependency versions in `deno.lock` while leaving dependency declarations in the project manifests intact.
 
-```sh
-deno update --lockfile-only
-```
+### Lockfile-only installs (2.6-guide)
 
-## Lockfile-only installation (2.6-guide)
+`deno install --lockfile-only` updates `deno.lock` without downloading or installing the packages. Run `deno install` afterward to install from the updated lockfile.
 
-`deno install --lockfile-only` resolves dependencies and updates `deno.lock` without fetching or installing packages, allowing a later normal install to use the verified lockfile.
+### Manifest selection (2.8-guide)
 
-## Non-interactive npm initialization (2.6.0)
+In a project with both manifests, use `deno add --package-json express` to write the dependency to `package.json`. The same flag works with `install`, `remove`, and `uninstall`.
 
-`deno init --npm` accepts `--yes` to bypass its permission prompt, which allows npm project scaffolding to run unattended.
+### Noninteractive npm initialization (2.6.0)
 
-```sh
-deno init --npm vite --yes
-```
+Use `deno init --yes --npm vite` to skip Deno’s permission prompt for the npm initializer.
 
-## npm and JSR project creation (2.7-guide)
+### npm as the default CLI registry (2.8-guide)
 
-`deno create npm:<name>` resolves an npm `create-<name>` package, while a JSR template package must export `./create`.
+`deno add express` and `deno install express` now resolve bare package names through npm. Use `jsr:` for an explicit JSR dependency and `npm:` for a direct npm registry import such as `import express from "npm:express"`.
 
-```sh
-deno create npm:vite -- my-project
-deno create jsr:@std/http
-```
+### npm executable links after lifecycle scripts (2.1.0)
 
-## npm dependency overrides (2.7-guide)
+Deno sets up npm package `bin` entries again after lifecycle scripts run. This makes executable targets generated during installation available through their declared commands.
 
-Deno honors npm-style `package.json` `overrides`, including global transitive pins and overrides scoped beneath a particular parent dependency.
+### npm lifecycle commands with hoisted dependencies (2.9.2)
+
+With the hoisted npm layout, lifecycle scripts resolve binaries from their dependencies in the hoisted `node_modules` tree. [Release change](https://github.com/denoland/deno/pull/35762)
+
+### npm metadata in dependency updates (2.9.0-update-2)
+
+`deno update` refreshes npm registry metadata so it can discover versions published since the metadata was cached. [Release change](https://github.com/denoland/deno/pull/35380)
+
+### npm package information (2.8.3)
+
+`deno info --json` includes a `localPath` field on npm package entries. To apply a minimum dependency age during resolution, use a command such as `deno info --minimum-dependency-age=120 main.ts`.
+
+### npm peer version mismatches (2.3.0)
+
+Deno can resolve an npm peer dependency to a version outside its declared range and warn about the mismatch.
+
+### npm project initialization (2.1-guide)
+
+`deno init --npm vite` runs the npm project initializer and prompts before granting its script full permissions.
+
+### npm registries without checksum metadata (2.3.0)
+
+Deno can install packages from npm registries that omit both the shasum and integrity fields.
+
+### npm settings and package-manager detection (2.1-guide)
+
+`deno add` and `deno install` honor `.npmrc`. Deno sets `npm_config_user_agent` when running npm packages or tasks.
+
+### Package initializer reloads (2.2.0)
+
+When `deno init` runs an npm or JSR package initializer, it forces a reload so it fetches the initializer again.
+
+### pnpm lockfile seeding in workspaces (2.9.0-update-2)
+
+When Deno seeds `deno.lock` from a pnpm lockfile, it includes workspace member dependencies and catalog dependencies. [Release change](https://github.com/denoland/deno/pull/35376)
+
+### pnpm workspace migration (2.9-guide)
+
+`deno install` detects `pnpm-workspace.yaml` and migrates its package globs and catalogs into `package.json` or `deno.json`. Rerun the install when prompted.
+
+### Prereleases selected by npm dist-tags (2.9.1-update-2)
+
+When Deno adds an npm dependency by dist-tag and the tag selects a prerelease, Deno records the exact prerelease version. [Release change](https://github.com/denoland/deno/pull/35586)
+
+### Production installs (2.8-guide)
+
+Run `deno install --prod` to skip both `devDependencies` and `@types/*` packages.
+
+### Project templates with `deno create` (2.7-guide)
+
+`deno create npm:vite -- my-project` runs npm’s `create-vite` initializer with `my-project` as an argument. For JSR templates, `deno create jsr:@std/http` uses the package’s `./create` export.
+
+### Registry flags for `deno add` (2.3-guide)
+
+Use `--npm` or `--jsr` to choose the registry for unprefixed package names. Explicit specifiers can select a different registry in the same command, as in `deno add --npm chalk react jsr:@std/fs`.
+
+### Registry selection during installation (2.3.0)
+
+Use `deno install --npm chalk` or `deno install --jsr @std/path` to select the registry for an unprefixed dependency name.
+
+### Run package binaries with `deno x` (2.6-guide)
+
+Run `deno x cowsay "Hello"` or install the `dx` alias with `deno x --install-alias`. Bare package names default to npm, JSR packages need an explicit `jsr:` prefix, and local files are rejected. The command defaults to `--allow-all` when no permission flags are passed. Accepting a package download prompt also lets its lifecycle scripts run.
+
+### Selecting a package for a binary (2.8-guide)
+
+Use `deno x --package npm:typescript tsc` to select an npm package when the executable has a different name. The short form is `-p`.
+
+### Symlinked lockfiles (2.8.3)
+
+Deno writes lockfile updates through a `deno.lock` symlink to its target, preserving the symlink.
+
+### Targeted npm installs (2.8-guide)
+
+`deno install --os=linux --arch=arm64` selects optional native npm dependencies for Linux on Arm64 regardless of the host platform. Use npm platform names such as `win32` and architecture names such as `x64`.
+
+### Transitive npm dependency overrides (2.7-guide)
+
+Deno honors `overrides` in `package.json`. In this example, `cookie` is pinned throughout the dependency graph and `qs` is pinned under `express`.
 
 ```json
 {
-  "overrides": {
-    "cookie": "0.7.0",
-    "express": { "qs": "6.13.0" }
-  }
+  "dependencies": { "express": "^4.18.0" },
+  "overrides": { "cookie": "0.7.0", "express": { "qs": "6.13.0" } }
 }
 ```
 
-## npm executable and global-install resolution (2.9.0)
+### Type-only dependencies in lockfile updates (2.9.4)
 
-Global installs now resolve dependencies declared in the installed package's `package.json`. Deno also stops applying the active import map to an npm executable's main module, avoiding unintended rewrites of package binaries.
+When `deno outdated` updates dependencies, it retains lockfile entries for packages used only by type imports. [Release change](https://github.com/denoland/deno/pull/36140)
 
-## npm package documentation (2.8-guide)
+### Uninstalling several global tools (2.9.2)
 
-`deno doc` can render npm packages, including packages whose entry points do not ship type declarations.
+Pass multiple names to one invocation, for example `deno uninstall -g tool-a tool-b`. [Release change](https://github.com/denoland/deno/pull/29352)
 
-## npm prereleases through dist-tags (2.9.1)
+### Unscoped dependency aliases (2.9.5)
 
-When an npm dist-tag resolves to a prerelease, adding that dependency now pins the resolved prerelease version.
+Run `deno add --unscoped jsr:@std/collections` to add the package under the import alias `collections`. [Release change](https://github.com/denoland/deno/pull/36319)
 
-## npm scaffolding and dependency updates (2.1-guide)
+### Update dependencies by package pattern (2.4.0-update-2)
 
-`deno init --npm <name>` runs an npm-style project initializer and prompts before granting its script all permissions. `deno outdated` checks both `deno.json` and `package.json`; `--update` respects declared ranges by default, while `--latest` may cross them, package arguments select versions or filters, and `--recursive` covers a workspace.
+Pass a quoted glob as a positional argument to update matching dependencies, as in `deno update "@std/*"`. [Release notes](https://deno.com/blog/v2.4#easier-dependency-management-with-deno-update)
 
-```sh
-deno init --npm vite
-deno outdated --update
-deno outdated --recursive --update --latest
-deno outdated --update chalk@5.2 @std/async@1.0.6
-```
+### Vendoring with `deno ci` (2.8.2)
 
-## npm-compatible package script environment (2.9.0)
+When vendoring is enabled, `deno ci` includes dependencies referenced by type-only imports.
 
-Scripts from `package.json` now receive npm lifecycle environment variables, including `npm_execpath`, `npm_node_execpath`, and `npm_command`, improving compatibility with scripts that inspect how npm launched them.
+### Version bumps in directories with both manifests (2.8.3)
 
-## Package binaries with `dx` (2.6-guide)
+Run `deno bump-version -c deno.json patch` to select the Deno config when the same directory also contains `package.json`.
 
-`dx` is an `npx`-style runner for npm and JSR package binaries; install the alias with `deno x --install-alias`, and unqualified names default to `npm:` while local files are rejected. It grants all permissions unless another permission flag is supplied, prompts before downloading, and runs lifecycle scripts when that prompt is accepted.
+### Workspace-local dependency directories (2.9-guide)
 
-```sh
-dx cowsay "Hello, Deno!"
-```
+`deno install` creates a `node_modules` directory with a populated `.bin` for each workspace member, so tools launched from a member can find that member's dependencies.
 
-## Package engine warnings (2.9-guide)
+## Package resolution and registries
 
-`deno install` reads `package.json`'s `engines` field and warns, but does not fail, when the active Node or Deno version violates a declared constraint.
+### Abbreviated npm metadata in cached-only mode (2.9.6)
 
-## Package-command syntax (2.0.0)
+With `--cached-only`, Deno can resolve npm packages from abbreviated registry metadata already in the cache. [Release change](https://github.com/denoland/deno/pull/36526)
 
-JSR packages passed to `deno add` or `deno install` require the `jsr:` prefix, and `deno install --entrypoint` replaces `deno cache` for an explicit entrypoint. Permission flags on `deno install` require `-g`; without `-g`, `deno uninstall` aliases `deno remove`.
+### Bundled npm dependencies (2.5-guide)
 
-```sh
-deno add jsr:@scope/pkg
-deno install --entrypoint main.ts
-```
+Deno now supports npm packages that declare `bundleDependencies` in `package.json`.
 
-## Package-manager mode (2.0-guide)
+### Cached-only resolution of deprecated npm packages (2.9.3)
 
-`deno install` creates `node_modules` when a project has `package.json`; without one, dependencies stay in Deno's global cache. `deno add` and `deno remove` can update either `package.json` or `deno.json`, so these commands do not make a manifest mandatory for single-file programs.
+With `--cached-only`, resolving a deprecated npm package skips the registry request for its deprecation information. [Release change](https://github.com/denoland/deno/pull/35903)
 
-## Per-member workspace executables (2.9-guide)
+### Compiler option dependencies in the lockfile (2.1.0)
 
-In a workspace, `deno install` now creates `node_modules` in each member and populates its `.bin`, allowing tools launched inside that member to find its local dependencies and executables.
+`deno.lock` tracks dependencies specified in TypeScript compiler options, including dependencies referenced only through those options.
 
-## Persistent `package.json` preference (2.9.0)
+### Conditional npm exports (2.4-guide)
 
-Set `preferPackageJson` in `deno.json` to persistently target `package.json` for package-management commands instead of passing `--package-json` to each command.
+Use `deno run --conditions=react-server app.jsx` to select a custom `package.json` export condition. Without the flag, the default conditions are `deno`, `node`, `import`, and `default`. CommonJS `require()` also handles conditional exports.
 
-```json
-{
-  "preferPackageJson": true
-}
-```
+### Dependencies in global installs (2.9.0-update-2)
 
-## Private registries through `.npmrc` (2.0-guide)
+`deno install --global` now resolves dependencies declared in `package.json` when resolving imports for the entry point. [Release change](https://github.com/denoland/deno/pull/35135)
 
-Deno automatically reads scoped registry and authentication settings from `.npmrc`, with no Deno-specific registry configuration required.
+### Encoded npm package subpaths (2.9.1-update-2)
 
-```ini
-@mycompany:registry=http://mycompany.com:8111/
-//mycompany.com:8111/:_auth=secretToken
-```
+Deno percent-decodes the subpath of an `npm:` specifier before resolving it within the package. [Release change](https://github.com/denoland/deno/pull/35505)
 
-## Registry shortcuts for `deno install` (2.3.0)
+### Hoisting direct dependencies (2.8.2)
 
-The `--npm` and `--jsr` registry flags are accepted by `deno install` as well as `deno add`, so following unqualified package names use the selected registry.
+In a hoisted npm layout, a direct dependency takes precedence at the top level over a higher version required transitively.
 
-```sh
-deno install --npm chalk
-```
+### Import maps from external Deno configs (2.8.3)
 
-## Registry-wide `deno add` flags (2.3-guide)
+Workspace resolution can discover import maps from external `deno.json` files. [Discovery change](https://github.com/denoland/deno/pull/34803)
 
-`deno add --npm` and `deno add --jsr` apply a registry to following unqualified package names, making multi-package additions shorter; explicit specifiers may still be mixed into the command.
+### JSR export lookup (2.2.0-update-2)
 
-```sh
-deno add --npm chalk react jsr:@std/fs
-```
+Deno fetches a JSR package's exports for the version recorded in the lockfile. [Resolution change](https://github.com/denoland/deno/pull/27237)
 
-## Structured tasks and dependencies (2.1-guide)
+### JSR version tags in `deno add` (2.8.2)
 
-A task may be an object with `command`, `description`, and `dependencies`; descriptions replace the removed use of JSONC comments as task descriptions. Dependencies run in parallel before the task, cycles are rejected, and a shared dependency in a diamond is run only once.
+Use `deno add jsr:@std/path@latest` to select a JSR dependency by its `latest` tag.
 
-```json
-{
-  "tasks": {
-    "build": "deno run -RW build.ts",
-    "generate": "deno run -RW generate.ts",
-    "serve": {
-      "description": "Start the dev server",
-      "command": "deno run -RN server.ts",
-      "dependencies": ["build", "generate"]
-    }
-  }
-}
-```
+### Local paths in published npm metadata (2.8-guide)
 
-## Targeted and production npm installs (2.8-guide)
+Deno skips `file:` and `link:` dependency specifiers found in npm registry metadata, allowing installation to proceed when published packages still list local paths.
 
-`deno install --os=<os> --arch=<arch>` resolves platform-specific optional dependencies for a target other than the host. `deno install --prod` omits both `devDependencies` and `@types/*` packages for deployment installs.
+### Matching npm registry credentials (2.9.5)
 
-```sh
-deno install --os=linux --arch=arm64
-deno install --prod
-```
+Deno matches `.npmrc` credentials against the registry request's authority and path. For example, `//registry.example.com:8443/npm/:_authToken=${NPM_TOKEN}` scopes the token to that registry endpoint. [Release change](https://github.com/denoland/deno/pull/36359)
 
-## Task patterns and dependency-only groups (2.2-guide)
+### Native npm executables (2.8.2)
 
-A quoted `*` may appear anywhere in a task-name argument; every matching task runs in parallel. A task object may also omit `command` and exist only to group dependencies.
+An npm package’s `bin` entry can point to a native executable.
 
-```json
-{
-  "tasks": {
-    "dev-client": "deno run --watch client.ts",
-    "dev-server": "deno run --watch server.ts",
-    "dev": { "dependencies": ["dev-client", "dev-server"] }
-  }
-}
-```
+### npm and workspace resolution (2.2-guide)
 
-```sh
-deno task "dev-*"
-```
+Deno discovers `.npmrc` in the home and project directories and accepts `workspace:^` and `workspace:~` dependency specifiers for workspace members. For CommonJS detection problems, try `deno run --unstable-detect-cjs main.ts`.
 
-Signals are forwarded to subtasks on Unix and child processes are terminated with their task on Windows. Command-line arguments are passed only to the root task, not to its dependencies.
+### npm binary entry-point resolution (2.9.0)
 
-## Unprefixed npm package arguments (2.8-guide)
+Deno skips import-map resolution for the main module of an npm package binary. [Release change](https://github.com/denoland/deno/pull/35097)
 
-Package arguments to `deno add` and `deno install` now default to npm, while JSR packages still need `jsr:`. The `npm:` prefix remains valid on the CLI and remains required in explicit import specifiers.
+### npm executable names with path separators (2.9.1)
 
-```sh
-deno add express
-```
+Deno normalizes npm executable names that contain path separators. To specify a command name directly, use a plain key in the `bin` map and put the script path in its value, as in `{"bin": {"tool": "./bin/tool.js"}}`. [Release change](https://github.com/denoland/deno/pull/35555)
 
-## Workspace and ad-hoc task execution (2.1-guide)
+### npm package link names (2026-10-deno-release-notes)
 
-`deno task --recursive` runs a task across workspace members, `--filter` selects members, and `--eval` executes the task shell without a configured task. Workspace member declarations also accept wildcard package patterns, although task dependencies cannot yet cross packages.
+Deno now rejects invalid npm package link names. [Release change](https://github.com/denoland/deno/pull/37047)
 
-```sh
-deno task --recursive dev
-deno task --filter "client/" dev
-deno task --eval 'echo $(pwd)'
-```
+### npm tarball registry selection (2.9.4)
 
-## Workspace TypeScript configuration (2.3.0)
+Package tarball downloads that would use `registry.npmjs.org` now use the configured npm registry. [Release change](https://github.com/denoland/deno/pull/36187)
 
-`deno check` detects a `tsconfig.json` at the workspace root and supports TypeScript's `erasableSyntaxOnly` compiler option, allowing that restriction to participate in Deno type checking.
+### Package engine constraints (2.9-guide)
 
-```json
-{ "compilerOptions": { "erasableSyntaxOnly": true } }
-```
+`deno install` treats `package.json` `engines` constraints as advisory, warning if the current Node or Deno version falls outside its declared range.
 
-## Workspace-aware version bumps (2.8-guide)
+### Package export conditions from the environment (2.4.0)
 
-`deno bump-version patch|minor|major|prerelease` updates a package manifest; at a workspace root it bumps every member and rewrites matching `jsr:` constraints in root configuration and import maps. With no increment it derives per-package changes from Conventional Commits, while `--base`, `--start`, and `--dry-run` control the comparison and preview.
+Set `DENO_NODE_CONDITIONS=react-server` to supply a custom package export condition through the environment.
 
-```sh
-deno bump-version --base=main --dry-run
-```
+### Package manifest preference (2.9-guide)
+
+Set `{"preferPackageJson": true}` in `deno.json` to have `deno add`, `deno install`, and `deno remove` write dependency changes to `package.json`. Deno creates that manifest if needed.
+
+### Package subpath imports (2.6-guide)
+
+A `package.json` `imports` map can use keys beginning with `#/`. For example, `"imports": {"#/util": "./util.js"}` lets modules in the package use `import "#/util"`.
+
+### Remote module 404s (2.9.0)
+
+Deno caches HTTP 404 responses when loading remote modules. [Release change](https://github.com/denoland/deno/pull/35138)
+
+### Scoped npm registry credentials (2.8.2)
+
+Scoped registry credentials also apply when the npm registry serves the package tarball from the same origin.
+
+### Stable latest versions for JSR dependencies (2.9.5)
+
+`deno outdated` uses stable JSR releases when reporting the latest version. [Release change](https://github.com/denoland/deno/pull/36325)
+
+### Symlinked npm binary entry points (2.9.1-update-2)
+
+Deno resolves symlinks in an npm package binary's entry-point path before loading the module. [Release change](https://github.com/denoland/deno/pull/35554)
+
+### Symlinked npm package directories (2.9.4)
+
+Deno rejects symlinked destination directories when populating npm packages on disk. [Release change](https://github.com/denoland/deno/pull/36191)

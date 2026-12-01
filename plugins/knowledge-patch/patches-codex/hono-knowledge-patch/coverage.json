@@ -2,9 +2,9 @@
   "patch": "hono-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T12:11:30Z",
+  "built_at": "2026-12-01T02:00:43Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "4.8.0": {
@@ -32,17 +32,57 @@
       "codex": "gaps",
       "build": "included"
     },
+    "4.13.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.13.3": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.12.21": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.8.0-release-capture": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.9.0-release-capture": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "hono-blog-hono-rpc-current": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "hono-cli": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "routing-best-practices": {
+    "hono-cloudflare-blog-hono-story-current": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "hono-docs-middleware-third-party-current": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
     "rendering-and-streaming": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "routing-best-practices": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -57,7 +97,17 @@
       "codex": "gaps",
       "build": "included"
     },
-    "4.13.3": {
+    "2026-09-hono-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-hono-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-hono-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

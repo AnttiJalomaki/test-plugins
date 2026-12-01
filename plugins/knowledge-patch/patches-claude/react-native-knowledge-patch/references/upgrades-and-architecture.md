@@ -1,123 +1,154 @@
 # Upgrades and architecture
 
-## New Architecture enforcement
+## Build requirements and release upgrades
 
-The runtime is New Architecture-only from 0.82. Android
-`newArchEnabled=false` and iOS `RCT_NEW_ARCH_ENABLED=0` are ignored. Complete
-app migration and comparison testing on 0.81, the last version that can run the
-Legacy Architecture. The interop layer remains available for libraries that
-support both architectures. This transition comes from batch `0.82-0.85`.
+### Build-tool versions
 
-## Legacy implementation removal
+*Source batch: `0.77-0.81`.*
 
-iOS 0.83 can compile out Legacy code with `RCT_REMOVE_LEGACY_ARCH=1`, but this
-cannot be combined with precompiled binaries. Version 0.84 removes that code by
-default. Temporarily restore it by building core from source:
+0.81 requires Node.js 20.19.4 or newer and Xcode 16.1 or newer for iOS builds. React Native builds against Kotlin 2.0.21 in 0.77 and 2.1.20 in 0.80.
 
-```sh
-RCT_USE_PREBUILT_RNCORE=0 RCT_REMOVE_LEGACY_ARCH=0 bundle exec pod install
-```
+### Build-tool requirements
 
-Android 0.84 removes `LazyReactPackage`, `CxxModuleWrapper`, `CallbackImpl`,
-`BridgeDevSupportManager`, `LayoutAnimationController`, and
-`OnBatchCompleteListener`. Version 0.85 removes `CatalystInstanceImpl`, stubs
-`NativeViewHierarchyManager`, makes `ReactTextUpdate` internal, and deprecates
-`ReactZIndexedViewGroup` and `UIManagerHelper`.
+*Source batch: `0.82-0.85`.*
 
-## iOS application bootstrap
+0.82 upgrades the Android Gradle wrapper to 9.0.0. 0.84 requires Node.js 22.11 or later, and 0.85 supports the 20.x line from 20.19.4, the 22.x line and 24 or later.
 
-The 0.77 Community Template uses a Swift `AppDelegate`. Objective-C++ remains
-supported and is required when registration of pure C++ modules occurs there.
-Every `RCTAppDelegate`, including a retained Objective-C++ delegate, must
-install the dependency provider or third-party dependencies can fail at
-runtime:
+### React and Metro versions
 
-```objc
-#import <ReactAppDependencyProvider/RCTAppDependencyProvider.h>
-self.dependencyProvider = [RCTAppDependencyProvider new];
-```
+*Source batch: `2026-10-react-react-native-release-notes`.*
 
-React Native 0.78 adds `RCTReactNativeFactory` for brownfield applications to
-create a root view in a view controller without routing setup through the app
-delegate. `RCTDefaultReactNativeFactoryDelegate` supplies the development or
-bundled JavaScript URL:
+React Native 0.88.0 integrates React 19.3.0 and raises the minimum Metro version to 0.87.1.
 
-```swift
-reactNativeFactory = RCTReactNativeFactory(delegate: reactNativeDelegate!)
-view = reactNativeFactory?.rootViewFactory.view(withModuleName: "MyModule")
-```
+### Skipped patch release
 
-From 0.79, apps and libraries can register generated iOS native modules through
-`codegenConfig.ios.modulesProvider`. This avoids app-delegate edits and lets a
-Swift app delegate use pure C++ TurboModules through an Objective-C++ provider:
+*Source batch: `0.86.2`.*
 
-```json
-{
-  "codegenConfig": {
-    "ios": {"modulesProvider": {"NativeSample": "NativeSampleModuleProvider"}}
-  }
-}
-```
+React Native 0.86.1 was never published because of a Maven issue. Upgrade directly from 0.86.0 to 0.86.2.
 
-These bootstrap migrations belong to batch `0.77-0.81`.
+## iOS core builds and legacy interoperability
 
-## Hermes V1 and precompiled iOS builds
+### Experimental precompiled iOS builds
 
-In 0.80, `RCT_USE_RN_DEP=1` uses a prebuilt XCFramework for third-party
-dependencies such as Folly and GLog. In 0.81,
-`RCT_USE_PREBUILT_RNCORE=1` also precompiles React Native core. Core prebuilds
-prevent stepping into React Native internals, and Xcode 26 Beta additionally
-requires `SWIFT_ENABLE_EXPLICIT_MODULES=NO`.
+*Source batch: `0.77-0.81`.*
+
+In 0.80, set `RCT_USE_RN_DEP=1` during pod installation to use prebuilt third-party dependencies. To also use prebuilt React Native core in 0.81, run the following command and use source builds when you need to step into core code.
 
 ```sh
 RCT_USE_RN_DEP=1 RCT_USE_PREBUILT_RNCORE=1 bundle exec pod install
 ```
 
-Hermes V1 is an experimental source-build opt-in in 0.82 and 0.83. Pin the
-release's experimental `hermes-compiler`, set `hermesV1Enabled=true` on Android
-or `RCT_HERMES_V1_ENABLED=1` for iOS pod installation, and do not use
-`RCT_USE_PREBUILT_RNCORE`.
+For the 0.81 release's Xcode 26 beta workaround, set `SWIFT_ENABLE_EXPLICIT_MODULES=NO` in the Xcode project.
 
-Version 0.84 makes Hermes V1 the default engine and downloaded precompiled iOS
-`.xcframework` binaries the default. Set `RCT_USE_PREBUILT_RNCORE=0` during
-`pod install` to build core from source. From 0.83,
-`RCT_SYMBOLICATE_PREBUILT_FRAMEWORKS=1` downloads dSYMs for precompiled React
-Native code.
+### Precompiled iOS core by default
 
-Opting out of Hermes V1 requires resolving `hermes-compiler` to `0.15.0`, then
-setting `hermesV1Enabled=false` and building Android from source, or installing
-iOS pods with both `RCT_HERMES_V1_ENABLED=0` and
-`RCT_USE_PREBUILT_RNCORE=0`.
+*Source batch: `0.82-0.85`.*
 
-## Android platform targets
+Starting in 0.84, `pod install` uses the prebuilt React Native core `.xcframework` by default. Run `RCT_USE_PREBUILT_RNCORE=0 bundle exec pod install` to build core from source.
 
-With `targetSdk` 35, Android 15 forces edge-to-edge rendering. Account for
-system-bar insets; `react-native-safe-area-context` handles this case. React
-Native 0.77 supports devices using 16 KB memory pages, but every other native
-binary in the app must also be compatible.
+### Debugging precompiled iOS core
 
-React Native 0.81 targets Android 16/API 36. Edge-to-edge is mandatory on
-Android 16, while the `edgeToEdgeEnabled` Gradle property extends it to earlier
-Android versions. Predictive back is enabled by default, so migrate custom
-native `onBackPressed()` handling or use the documented temporary opt-out only
-during transition.
+*Source batch: `0.82-0.85`.*
 
-## Toolchain requirements
+From 0.83, refresh the CocoaPods cache, deintegrate the pods, and reinstall with `RCT_SYMBOLICATE_PREBUILT_FRAMEWORKS=1` and both prebuilt-build flags enabled. After stopping at a breakpoint, load the matching device or simulator `React.framework.dSYM` from `Pods/React-Core-prebuilt/React.xcframework` with LLDB's `add-dsym <path-to-dSYM>`. [Release instructions](https://reactnative.dev/blog/2025/12/10/react-native-0.83#experimental---debug-your-precompiled-binaries-on-ios)
 
-- React Native 0.77 builds against Kotlin 2.0.21.
-- React Native 0.80 moves to Kotlin 2.1.20.
-- React Native 0.81 requires Node.js 20.19.4 or later and Xcode 16.1 or later.
-- React Native 0.82 moves the Android build to Gradle 9.0.0.
-- React Native 0.84 requires Node.js 22.11 or later.
-- React Native 0.85 supports Node.js 20.19.4+, 22, and 24+, but rejects EOL
-  lines such as 21 and 23.
+### Compiling out Legacy Architecture code on iOS
 
-## Support and patch-release selection
+*Source batch: `0.82-0.85`.*
 
-At the 0.86.0 release snapshot, 0.86 and 0.85 were active, 0.84 was at the end
-of its cycle, and 0.83 and older were unsupported. The stated maintenance
-window is the latest three minor series.
+0.83 introduces `RCT_REMOVE_LEGACY_ARCH=1` for source builds during `bundle exec pod install`. In 0.84, iOS builds omit this code by default and retain the interoperability layer. To restore the compiled code for a native dependency, install pods with `RCT_USE_PREBUILT_RNCORE=0 RCT_REMOVE_LEGACY_ARCH=0`.
 
-React Native 0.86.1 was not published because of a Maven issue. The included
-`0.86.2` guidance therefore directs upgrades from 0.86.0 to 0.86.2 rather than
-to the absent patch release.
+### iOS legacy interoperability switches
+
+*Source batch: `2026-10-react-react-native-release-notes`.*
+
+CocoaPods and SwiftPM builds can set `RCT_REMOVE_LEGACY_MODULE_INTEROP` and `RCT_REMOVE_LEGACY_COMPONENT_INTEROP` to opt out of the corresponding legacy layers. Both flags default to off, and enabling both removes `RCTGetModuleClasses`, `RCTRegisterModule` and static module registration.
+
+### iOS prebuilt headers
+
+*Source batch: `2026-10-react-react-native-release-notes`.*
+
+The prebuilt `ReactNativeHeaders` artifact now contains the core React Native headers. Use `ReactNativeDependenciesHeaders.xcframework` for third-party headers when integrating the prebuilt artifacts directly, or get them through the `ReactNativeDependencies` pod.
+
+## JavaScript engines and symbolication
+
+### JavaScriptCore engine migration
+
+*Source batch: `0.77-0.81`.*
+
+The separately released `@react-native-community/javascriptcore` package is available starting with 0.79 and becomes required for JavaScriptCore apps in 0.81, when built-in JavaScriptCore is removed. [Installation guide](https://github.com/react-native-community/javascriptcore#installation)
+
+### iOS third-party JavaScriptCore builds
+
+*Source batch: `0.86.0`.*
+
+Pod installation skips Hermes pods when `USE_THIRD_PARTY_JSC` is enabled.
+
+### Experimental Hermes V1 opt-in
+
+*Source batch: `0.82-0.85`.*
+
+With source builds in 0.82 and 0.83, override `hermes-compiler` to `250829098.0.1` and `250829098.0.4` respectively using npm `overrides` or Yarn `resolutions`. On Android set `hermesV1Enabled=true` in `android/gradle.properties` and use the React Native source build. On iOS use `RCT_HERMES_V1_ENABLED=1 bundle exec pod install` with precompiled core disabled. [`0.83` Gradle setup](https://reactnative.dev/blog/2025/12/10/react-native-0.83#experimental---hermes-v1)
+
+### Hermes V1 opt-out in 0.84
+
+*Source batch: `0.82-0.85`.*
+
+With Hermes V1 now the default, pin `hermes-compiler` to `0.15.0` to use the previous Hermes release. On Android set `hermesV1Enabled=false` and build React Native from source. On iOS use `RCT_HERMES_V1_ENABLED=0 RCT_USE_PREBUILT_RNCORE=0 bundle exec pod install`.
+
+### Hermes V1 version
+
+*Source batch: `0.86.2`.*
+
+React Native 0.86.2 ships Hermes V1 `250829098.0.16`. For native crash symbolication, use the Hermes V1 dSYM for the matching Debug or Release build.
+
+### Hermes iOS symbolication
+
+*Source batch: `2026-10-react-react-native-release-notes`.*
+
+Use the Hermes V1 dSYM for `260318099.0.4` with React Native 0.88.0 and `260318099.0.5` with 0.88.1. Select the Debug or Release archive that matches the app build. [0.88.0 assets](https://github.com/react/react-native/releases/tag/v0.88.0) · [0.88.1 assets](https://github.com/react/react-native/releases/tag/v0.88.1)
+
+## iOS app lifecycle and embedding
+
+### iOS dependency provider
+
+*Source batch: `0.77-0.81`.*
+
+The 0.77 Community Template defaults to `AppDelegate.swift`. When upgrading an Objective-C++ app delegate, import `<ReactAppDependencyProvider/RCTAppDependencyProvider.h>` and set `self.dependencyProvider = [RCTAppDependencyProvider new];` before calling the superclass launch method.
+
+### iOS embedding from a view controller
+
+*Source batch: `0.77-0.81`.*
+
+In 0.78, a view controller can retain an `RCTReactNativeFactory` and its `RCTDefaultReactNativeFactoryDelegate` subclass to host React Native directly. Have the delegate supply the JavaScript bundle through `sourceURL(for:)` and `bundleURL()`, then initialize the controller's view with the name registered in `AppRegistry`.
+
+```swift
+let factory = RCTReactNativeFactory(delegate: reactNativeDelegate)
+view = factory.rootViewFactory.view(withModuleName: "MyApp")
+```
+
+### iOS scene lifecycle
+
+*Source batch: `2026-10-react-react-native-release-notes`.*
+
+React Native supports the `SceneDelegate` lifecycle on iOS. [Lifecycle support](https://github.com/react/react-native/commit/7bfe32fd331449270eafc5f0d71bade125097d59) · [Example app migrations](https://github.com/react/react-native/commit/609bdddabf9bfd87f6056a6f96eef52c9ee99266)
+
+## SwiftPM integration
+
+### SwiftPM deployment target
+
+*Source batch: `2026-10-react-react-native-release-notes`.*
+
+Generated SwiftPM manifests use the app's `IPHONEOS_DEPLOYMENT_TARGET`, so a dependency with a higher minimum iOS version can be autolinked when the app targets that version.
+
+### SwiftPM build settings
+
+*Source batch: `2026-10-react-react-native-release-notes`.*
+
+In 0.88.1, `spm add` and `spm update` write build settings to `ReactNativeSPM/ReactNativeSPM.xcconfig` and build scripts to `ReactNativeSPM/Scripts/`. In a custom xcconfig beside that directory, add `#include "ReactNativeSPM/ReactNativeSPM.xcconfig"`, and add `$(inherited)` to target settings that override React Native's values.
+
+### SwiftPM scheme upgrade
+
+*Source batch: `2026-10-react-react-native-release-notes`.*
+
+Run `npx react-native spm update` once after upgrading an existing SwiftPM project to 0.88.1 to regenerate the scheme's Sync SPM Autolinking pre-action.

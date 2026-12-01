@@ -2,12 +2,22 @@
   "patch": "matter-iot-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-07-29T09:25:13Z",
+  "built_at": "2026-12-01T01:20:44Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.4.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.4.1-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "1.4.2.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -17,7 +27,22 @@
       "codex": "gaps",
       "build": "included"
     },
+    "sdk-v1.4.2.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "1.4.2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.4.2-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.5.0.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -32,7 +57,27 @@
       "codex": "gaps",
       "build": "included"
     },
+    "1.5-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.5.0.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "1.5.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.5.1-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.5.1.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -46,7 +91,39 @@
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "1.6-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.6.0.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "csa-newsroom": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "sdk-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "specification-download": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-project-chip-connectedhomeip-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "1.4.1-update-2"
+  ]
 }

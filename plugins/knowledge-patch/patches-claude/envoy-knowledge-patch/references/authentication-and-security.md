@@ -1,116 +1,193 @@
 # Authentication and security
 
-Use this reference for OAuth2, JWT, API keys, credentials, RBAC, request hardening, authorization-adjacent identity, and security-sensitive migrations.
+## Internal addresses and CSRF
 
-## API-key identity forwarding (since 1.35.0)
+### Internal address classification (1.33.0)
 
-API Key Auth can forward the authenticated client identity in a custom header and can remove the API key before sending the request upstream.
+RFC1918 source addresses now require explicit `internal_address_config` to be treated as internal. The temporary compatibility setting is `envoy.reloadable_features.explicit_internal_address_config: false`.
 
-## Asynchronous credentials and JWK fetching (since 1.34.0)
+### CSRF handling of missing origins (1.33.0)
 
-AWS request-signing and Lambda extensions now wait while asynchronous credential providers are pending, failing only after all providers cannot retrieve credentials. The JWK fetcher sets `:scheme` from the URI rather than always using HTTP, reversible with `envoy.reloadable_features.jwt_fetcher_use_scheme_from_uri=false`.
+The CSRF filter treats `Origin: null` as absent origin information. Requests with a missing source origin now increment only `missing_source_origin`.
 
-## Authentication and metadata sources (since 1.33.0)
+## OAuth2 state and cookies
 
-A new API Key Auth filter authenticates requests using API keys. RBAC adds `sourced_metadata` so a metadata matcher can name its source, and the old `metadata` field is deprecated in its favor.
+### OAuth2 refresh-token default (1.33.0)
 
-## AWS credential chains (since 1.35.0)
+`use_refresh_token` is enabled by default. The temporary compatibility setting is `envoy.reloadable_features.oauth2_use_refresh_token: false`.
 
-AWS request signing can build a fully customized chain from every defined `AwsCredentialProvider`. AWS common components also add IAM Roles Anywhere support and `assume_role_credential_provider` for an additional role-assumption step before SigV4 signing.
+### OAuth2 callback state (1.33.0)
 
-## AWS credential selection (since 1.33.0)
+OAuth2 authorization `state` is now a base64url-encoded JSON object holding the original request URL and a CSRF nonce. The filter uses its HMAC secret to sign and verify the nonce for the double-submit cookie check.
 
-The AWS request-signing filter adds `credential_provider` to select the credential source and override credential-file or `AssumeRoleWithWebIdentity` behavior.
+### OAuth2 CSRF cookie recovery (1.35.0)
 
-## AWS signing controls and token rotation (since 1.37.0)
+When an existing CSRF cookie fails validation during a redirect to the authorization server, the filter issues a fresh token and continues the flow. This lets redirects recover from a stale cookie after an HMAC secret rotation.
 
-AWS request signing adds `match_included_headers` for positive header selection while excluding other non-required headers. Web-identity token file watching now picks up rotated tokens.
+### Token cookie encryption
 
-## Basic-auth composition and identity metadata (since 1.39.0)
+(1.35.0) The filter now encrypts access, ID, and refresh tokens in cookies using the HMAC secret. Set `envoy.reloadable_features.oauth2_encrypt_tokens: false` to restore the previous behavior temporarily.
 
-`allow_missing=true` lets requests without Basic credentials continue so Basic Auth can be OR-composed with another authentication filter, while still rejecting invalid Basic credentials. `emit_dynamic_metadata=true` writes the authenticated `username` under `envoy.filters.http.basic_auth` for later RBAC or other filters.
+(1.36.0) Set `disable_token_encryption: true` on the OAuth2 filter to store ID and access tokens in cookies as plaintext.
 
-## Deployment and credential-provider behavior (since 1.36.0)
+(1.38.0) `envoy.reloadable_features.oauth2_encrypt_tokens` was removed. Access, ID, and refresh token cookies are encrypted by default. Use `disable_token_encryption: true` in the filter configuration to opt out.
 
-The distroless image now runs as nonroot. The `AssumeRole` credentials provider now honors session name, session duration, and `external_id`.
+(1.39.0) Once all instances can read GCM cookies, set `envoy.reloadable_features.oauth2_use_gcm_encryption` to `true` (default `false`) to issue `gcm.`-prefixed cookies. After `oauth_legacy_cbc_decrypt` stops incrementing, set `envoy.reloadable_features.oauth2_legacy_cbc_decrypt_compat` to `false` (default `true`) to require GCM and reauthenticate users with remaining legacy cookies.
 
-## Dynamic-forward-proxy DNS and SSRF controls (since 1.39.0)
+### OAuth2 upstream cookie cleanup (1.35.0)
 
-`DnsCacheConfig.resolved_address_filter` removes addresses in configured CIDR ranges from DNS results, providing DNS-layer SSRF protection. Dynamic forward-proxy subclusters can also use `sub_clusters_config.dns_cluster_config` to create `envoy.cluster.dns` clusters with explicit TTL, refresh, failure-backoff, lookup-family, and resolver controls, while `DnsCluster.dns_min_refresh_rate` floors refresh intervals derived from very short DNS TTLs.
+The filter now strips `oauth_hmac`, `oauth_expires`, `refresh_token`, `oauth_nonce`, and `code_verifier` from requests forwarded upstream. Set `envoy.reloadable_features.oauth2_cleanup_cookies: false` to retain the previous forwarding behavior temporarily.
 
-## GCE metadata credentials (since 1.39.0)
+### OAuth2 passthrough cookies (1.36.0)
 
-The GCP authentication filter can fetch and inject bound access tokens, bound JWTs, or unbound access tokens from the GCE Metadata Server through the respective `Audience` fields `bound_access_token`, `bound_jwt`, and `access_token`.
+Requests matched by `pass_through_matcher` retain their OAuth2 cookies, so a later OAuth2 filter instance can still read them.
 
-## Header-mutation and RBAC hardening (since 1.38.0)
+### OAuth2 SameSite cookies (1.34.0)
 
-Values inserted by `query_parameter_mutations` are now URL-encoded, including formatter-derived values, under `envoy.reloadable_features.header_mutation_url_encode_query_params`. RBAC can validate repeated header values individually instead of matching their concatenation with `envoy.reloadable_features.rbac_match_headers_individually`.
+OAuth2 cookie settings accept `strict`, `lax`, and `none` for SameSite. The default, `disabled`, omits the attribute.
 
-## JWT authentication limits and statistics (since 1.34.0)
+### OAuth2 CSRF and PKCE cookie lifetimes (1.35.0)
 
-`jwt_max_token_size` makes the accepted JWT size limit configurable, and `stat_prefix` distinguishes multiple JWT authentication filters in one chain.
+Set `csrf_token_expires_in` and `code_verifier_token_expires_in` on the OAuth2 filter to control the two lifetimes independently. Both default to `600s`.
 
-## JWT extraction without validation (since 1.37.0)
+### OAuth2 token requests and cookies (1.37.0)
 
-JWT authentication adds `extract_only_without_validation`, which extracts claims and forwards them as headers without verifying the token signature.
+Use `endpoint_params` for additional form parameters in token requests. Set `CookieConfig.path` and `CookieConfig.partitioned` per cookie type to scope the cookie path or emit the `Partitioned` attribute for CHIPS.
 
-## OAuth2 client authentication and token forwarding (since 1.39.0)
+## OAuth2 authentication, redirects, and logout
 
-The OAuth2 filter adds RFC 7523 `PRIVATE_KEY_JWT`, using the PEM private key supplied through `token_secret` to sign the client assertion. `forward_id_token` can forward a validated OIDC ID token as Bearer authorization or in a custom header that Envoy strips from incoming traffic to prevent spoofing; Authorization forwarding is mutually exclusive with bearer-token forwarding and preservation.
+### OAuth2 PKCE (1.34.0)
 
-## OAuth2 cookie migration to AES-GCM (since 1.39.0)
+The OAuth2 filter supports Proof Key for Code Exchange in the authorization-code flow.
 
-OAuth2 token-cookie encryption adds an opt-in AES-256-GCM migration for CVE-2026-47775. First enable `envoy.reloadable_features.oauth2_use_gcm_encryption`, wait until every instance can read `gcm.` cookies and `oauth_legacy_cbc_decrypt` falls to zero, then disable `envoy.reloadable_features.oauth2_legacy_cbc_decrypt_compat`; reversing that order invalidates newly issued cookies, while leaving CBC fallback enabled preserves the vulnerable path.
+### Per-route OAuth2 configuration (1.38.0)
 
-## OAuth2 cookie protection and forwarding (since 1.35.0)
+The OAuth2 HTTP filter now supports route-level configuration. Its logout response also clears `OauthExpires`.
 
-OAuth2 access, ID, and refresh tokens stored in cookies are now encrypted with the HMAC secret; set `envoy.reloadable_features.oauth2_encrypt_tokens=false` to revert temporarily. The `oauth_hmac`, `oauth_expires`, `refresh_token`, `oauth_nonce`, and `code_verifier` cookies are no longer forwarded upstream unless `envoy.reloadable_features.oauth2_cleanup_cookies=false`.
+### OAuth2 mutual TLS client authentication (1.38.0)
 
-## OAuth2 defaults and CSRF state (since 1.33.0)
+Select `TLS_CLIENT_AUTH` for RFC 8705 client authentication and configure the token endpoint cluster for mTLS. `token_secret` is optional and ignored in this mode.
 
-`use_refresh_token` now defaults to enabled, with `envoy.reloadable_features.oauth2_use_refresh_token=false` as a temporary rollback. Authorization `state` is now a base64url-encoded JSON object containing the original URL and a nonce, and the nonce uses an HMAC-signed double-submit cookie; `cookie_domain` now also applies to ID-token and refresh-token cookies.
+### OAuth2 private-key client authentication (1.39.0)
 
-## OAuth2 flows, cookies, and statistics (since 1.34.0)
+Select `PRIVATE_KEY_JWT` and supply the PEM private key through the `token_secret` SDS configuration. The filter signs a JWT and sends it as `client_assertion` in the token request.
 
-The OAuth2 filter adds PKCE, sends a configured scope during `client_credentials` token requests, and accepts `strict`, `lax`, or `none` SameSite values for supported cookies; the default `disabled` emits no SameSite attribute. `stat_prefix` distinguishes multiple OAuth2 filters in one chain.
+### OAuth2 client assertions and credential injection (2026-10-envoyproxy-envoy-release-notes)
 
-## OAuth2 plaintext mode and cookie behavior (since 1.36.0)
+OAuth2 client assertions support configuring the audience and key ID. The credential injector supports TLS client authentication for OAuth2.
 
-`disable_token_encryption` permits unencrypted ID and access-token storage only for trusted environments, and OAuth2-generated `401` replies now carry response-code details. Requests accepted by `pass_through_matcher` no longer lose cookies needed by later OAuth2 filters, and cookies prefixed `__Secure-` or `__Host-` now receive the `Secure` attribute.
+### OAuth2 forwarding of ID tokens (1.39.0)
 
-## OAuth2 redirect, logout, and cookie controls (since 1.39.0)
+Set `forward_id_token` to pass a validated ID token upstream, using the `Bearer ` prefix for `Authorization`, which is mutually exclusive with `forward_bearer_token` and `preserve_authorization_header`. A custom header receives the raw token, with client-supplied values stripped even on passthrough requests.
 
-`original_request_uri` can build the post-login destination from formatter values, while `allowed_redirect_domains` allow-lists exact or wildcard hosts across formatted redirects and decoded callback state to prevent open redirects. `post_logout_redirect_uri` controls or disables the OIDC logout parameter, and `use_access_token_expiry_for_id_token_cookie` derives the ID-token cookie lifetime from the token response's `expires_in` instead of the ID token's `exp` claim.
+### OAuth2 redirect URL validation (1.39.0)
 
-## OAuth2 redirects, logout, and expiry (since 1.35.0)
+Set `original_request_uri` to format the post-login destination stored in OAuth2 state. A nonempty `allowed_redirect_domains` list checks the hosts in formatted `redirect_uri` and `original_request_uri` and in the destination decoded from state against case-insensitive exact hosts or `*.` wildcards, with HTTP 401 for a disallowed host or formatter output that fails to parse as an absolute URL.
 
-An invalid CSRF cookie during an authorization redirect is reset instead of failing the flow. `end_session_endpoint` enables RP-initiated OIDC logout when `openid` is in `auth_scopes`, while `csrf_token_expires_in` and `code_verifier_token_expires_in` configure the corresponding lifetimes and default to `600s`.
+```yaml
+original_request_uri: "%REQ(x-forwarded-proto)%://%REQ(x-forwarded-host)%%REQ(:path)%"
+allowed_redirect_domains:
+  - app.example.com
+```
 
-## OAuth2 routing, client authentication, and graceful failure (since 1.38.0)
+### OAuth2 failure matching (1.38.0)
 
-The OAuth2 HTTP filter supports per-route configuration and RFC 8705 `TLS_CLIENT_AUTH`; in that mode `token_secret` is optional and ignored, and the token-endpoint cluster must use mTLS. `allow_failed_matcher` can pass failed validation upstream unauthenticated after stripping OAuth cookies and adding `x-envoy-oauth-status: failed` plus `x-envoy-oauth-failure-reason`; matcher precedence is pass-through, allow-failed, deny-redirect, then default behavior.
+Use `allow_failed_matcher` to forward matching requests as unauthenticated when cookies or other OAuth credentials are missing, invalid, or expired. The filter strips OAuth cookies and adds `x-envoy-oauth-status: failed` and `x-envoy-oauth-failure-reason`. It evaluates `pass_through_matcher` first, then `allow_failed_matcher`, then `deny_redirect_matcher`.
 
-## OAuth2 token parameters and cookie attributes (since 1.37.0)
+### OAuth2 OIDC logout (1.35.0)
 
-OAuth2 `endpoint_params` adds custom token-request body parameters. Each cookie can set `path` and `partitioned`, the latter emitting the CHIPS `Partitioned` attribute for third-party `SameSite=None` scenarios.
+Set `end_session_endpoint` and include `openid` in `auth_scopes` to have requests matching `signout_path` redirect to the provider’s RP-initiated logout endpoint.
 
-## RBAC and server-name matching (since 1.35.0)
+### OIDC logout redirect control (1.39.0)
 
-HTTP and network RBAC filters now allow `FilterStateInput` in xDS matchers. A trie-based `ServerNameMatcher` is also available for server-name matching.
+Use `post_logout_redirect_uri.uri` to format the OIDC logout redirect, or choose `post_logout_redirect_uri.disabled` to omit the parameter.
 
-## SAN matching and RBAC principals (since 1.34.0)
+## JWT authentication and claims
 
-The string-matcher API can receive matching context, initially `StreamInfo` for SAN matching. RBAC adds a more specific mTLS-validation principal and an extension point for custom principals.
+### JWK fetch scheme (1.34.0)
 
-## Security-sensitive request handling (since 1.33.0)
+The JWK fetcher uses the URI scheme for the `:scheme` pseudo-header. The temporary fallback is `envoy.reloadable_features.jwt_fetcher_use_scheme_from_uri: false`.
 
-The custom-header original-IP extension no longer appends XFF automatically, restoring its earlier behavior. The CSRF filter treats `Origin: null` as missing origin information.
+### JWT size limit (1.34.0)
 
-## Unverified-JWT signaling (since 1.39.0)
+Set `jwt_max_token_size` to configure the JWT authentication filter’s maximum token size.
 
-For `ExtractOnlyWithoutValidation`, `verification_status_header` names a request header that is set to `false` when an extracted JWT fails signature verification; it defaults to `x-jwt-signature-verified`. The header is absent for valid or missing tokens, and `envoy.reloadable_features.jwt_authn_add_verification_status_header=false` disables it.
+### JWT claim extraction (1.37.0)
 
-## Upstream RBAC and host-selection SSRF checks (since 1.39.0)
+The JWT authentication requirement `extract_only_without_validation` forwards extracted claims as headers without verifying the token signature. Treat those claims as untrusted input.
 
-The new upstream RBAC HTTP filter evaluates policy after selecting the upstream host but before connecting, so `upstream_ip_port` can enforce default-deny address policy for static, EDS, strict-DNS, and dynamic-forward-proxy subclusters. Custom upstream filters also gain `onHostSelected()` to inspect the chosen host and issue a local rejection before connection establishment.
+### JWT extraction verification status (1.39.0)
 
+With `ExtractOnlyWithoutValidation`, a forwarded JWT that fails signature verification sets `x-jwt-signature-verified` to `false` by default. Set `verification_status_header` to change the name of the failure indicator, which is omitted for verified or absent tokens.
+
+### JWT claims in authentication and rate limits (2026-10-envoyproxy-envoy-release-notes)
+
+JWT authentication supports claim paths. A JWT-claim rate-limit descriptor can use a claim value for rate-limit decisions.
+
+### OAuth2 and JWT statistics prefixes (1.34.0)
+
+Set different `stat_prefix` values on OAuth2 or JWT authentication filter instances to distinguish their statistics within a filter chain.
+
+## BasicAuth and API keys
+
+### BasicAuth composition (1.39.0)
+
+Set `allow_missing: true` to let requests with absent or non-Basic credentials reach later authentication filters. Invalid Basic credentials still fail, and `emit_dynamic_metadata: true` publishes the authenticated `username` under `envoy.filters.http.basic_auth` for authorization rules.
+
+### API-key identity forwarding (1.35.0)
+
+The API Key Auth filter can forward the authenticated client identity in a configured header and optionally remove the API key before forwarding.
+
+## RBAC policy matching and upstream authorization
+
+### RBAC metadata sources (1.33.0)
+
+Migrate RBAC configurations that use the deprecated `metadata` matcher to `sourced_metadata`. It accepts a metadata matcher and an optional source.
+
+### Filter-state matching in RBAC (1.35.0)
+
+Use `FilterStateInput` in an xDS matcher for either HTTP or network RBAC.
+
+### Stable matcher APIs (1.37.0)
+
+The listener's `filter_chain_matcher` and the HTTP and network RBAC filters' `matcher` and `shadow_matcher` are now stable.
+
+### Upstream HTTP RBAC (1.39.0)
+
+Use upstream HTTP RBAC with `upstream_ip_port` to authorize the selected host before connecting, including for dynamic forward proxy subclusters, static, EDS, and strict DNS clusters. Custom upstream HTTP filters can perform similar checks in `UpstreamCallbacks::onHostSelected()` and reject through `sendLocalReply()`.
+
+## AWS credentials and signing
+
+### Request-signing credential sources (1.33.0)
+
+The `aws_request_signing` filter’s `credential_provider` selects a credential source explicitly and can override credential-file and `AssumeRoleWithWebIdentity` settings.
+
+### Credential lookup during signing (1.34.0)
+
+Request-signing and Lambda extensions wait for pending asynchronous credentials. Signing fails if the providers exhaust their credential sources.
+
+### AWS signing credentials and role chaining (1.35.0)
+
+`AwsCredentialProvider` can now use any of the defined providers to customize the AWS request-signing credential chain. Configure `assume_role_credential_provider` to assume an additional role before SigV4 signing.
+
+### IAM Roles Anywhere (1.35.0)
+
+The AWS Lambda and AWS Request Signing extensions can obtain credentials through IAM Roles Anywhere.
+
+### AssumeRole credential parameters (1.36.0)
+
+The `AssumeRole` credentials provider now includes the configured session name, session duration, and `external_id` in its role-assumption request.
+
+### AWS signing controls and token rotation (1.37.0)
+
+Use `match_included_headers` to include only matching optional headers in SigV4 signing while retaining mandatory signing headers. AWS signing components now pick up rotated web identity token files.
+
+## GCP credentials
+
+### Metadata-server credential selection (1.39.0)
+
+In the `gcp_authn` filter's `Audience` configuration, select `bound_access_token`, `bound_jwt`, or `access_token` for bound access tokens, bound JWTs, or unbound access tokens from the instance metadata server.
+
+### GCP authentication credentials (2026-10-envoyproxy-envoy-release-notes)
+
+The GCP authentication filter gains configurable scopes and audiences and can request IAM access tokens.

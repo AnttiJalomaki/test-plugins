@@ -1,96 +1,119 @@
 # UI components and styling
 
-## New Architecture CSS properties
+## Style migrations and compositing
 
-React Native 0.77 adds `display: 'contents'`,
-`boxSizing: 'content-box'`, `mixBlendMode` with `isolation: 'isolate'`, and the
-`outlineWidth`, `outlineStyle`, `outlineSpread`, and `outlineColor` properties.
-They require the New Architecture. `boxSizing` remains `border-box` by default;
-outlines render outside the border box and do not affect layout.
+### Absolute fill styles
+
+*Source batch: `0.82-0.85`.*
+
+0.85 removes `StyleSheet.absoluteFillObject`. Use `StyleSheet.absoluteFill` for the standard fill style, or define absolute positioning offsets directly for custom layouts.
+
+### Background styling
+
+*Source batch: `2026-10-react-react-native-release-notes`.*
+
+Migrate `experimental_backgroundSize`, `experimental_backgroundPosition` and `experimental_backgroundRepeat` to `backgroundSize`, `backgroundPosition` and `backgroundRepeat`.
+
+### CSS string validation
+
+*Source batch: `0.77-0.81`.*
+
+In 0.79, use units for nonzero lengths in shadow and filter strings, such as `1px 1px black` or `blur(2px)`. Write `hwb(0 0% 100%)` with spaces between its arguments.
+
+### New Architecture view styles
+
+*Source batch: `0.77-0.81`.*
+
+In 0.77, `display: 'contents'` lets a wrapper receive bubbled pointer events while its children lay out as if they were direct children of the wrapper's parent. Set `boxSizing: 'content-box'` to exclude padding and borders from declared dimensions, or set `isolation: 'isolate'` on an ancestor to confine descendant `mixBlendMode` effects to its stacking context.
+
+### Additive blending
+
+*Source batch: `0.86.0`.*
+
+Set `style={{mixBlendMode: 'plus-lighter'}}` on a `View` to use additive compositing.
+
+## Images and source dimensions
+
+### Android XML drawables in Image
+
+*Source batch: `0.77-0.81`.*
+
+In 0.78, `Image` can load build-time Android vector or shape drawables with `<Image source={require('./icon.xml')} style={{width: 24, height: 24}} />`. Set both dimensions explicitly, and rebuild the Android app when adding or moving a drawable because Metro cannot serve the XML over the network.
+
+### Legacy iOS Image load dimensions
+
+*Source batch: `0.77-0.81`.*
+
+On the iOS Legacy Architecture, 0.78 switches `Image` load-event width and height from logical units to source pixels.
+
+### Android image source dimensions
+
+*Source batch: `0.86.0`.*
+
+On Android, `Image.getSize` and `Image.getSizeWithHeaders` now return the original source image dimensions.
+
+## Text, input, and native colors
+
+### Variable font axes
+
+*Source batch: `2026-10-react-react-native-release-notes`.*
+
+For a variable font, set axes by tag on `Text` on Android and iOS, for example `<Text style={{fontVariationSettings: {wght: 650}}}>Title</Text>`. Android supports `fontVariationSettings` on `TextInput` too.
+
+### Android autofill hints
+
+*Source batch: `0.86.0`.*
+
+Android `TextInput` supports additional `autoComplete` hints and now uses `androidx.autofill` 1.3.0. [Autofill change](https://github.com/facebook/react-native/commit/ac598aff2b388d4fac9f42a2e2cef73542d2531d)
+
+### Android input accessory deprecation
+
+*Source batch: `2026-10-react-react-native-release-notes`.*
+
+`InputAccessoryView` is deprecated on Android.
+
+### Platform color fallback
+
+*Source batch: `2026-10-react-react-native-release-notes`.*
+
+`PlatformColor` supports a lazy raw color fallback when none of the native color tokens resolve. [Fallback API](https://github.com/react/react-native/commit/65008fcdd000d9f55229798526de15cdc2749523)
+
+### Platform API coverage in 0.84
+
+*Source batch: `0.82-0.85`.*
+
+0.84 adds HEIC and HEIF image support and supports `PlatformColor` in animated output ranges. On Android, `onKeyDown` and `onKeyUp` support hardware keyboards and TV remotes.
+
+## Pressable and Modal
+
+### Pressable listeners in hidden Activity trees
+
+*Source batch: `0.82-0.85`.*
+
+0.83 brings React 19.2's `<Activity>` to React Native. In 0.85, `Pressable` keeps its event listeners mounted inside an `Activity` in `hidden` mode.
+
+### Android ripple theme colors
+
+*Source batch: `0.86.0`.*
+
+On `Pressable`, set `android_ripple={{color: PlatformColor('?attr/colorControlHighlight')}}` to use a native theme color for the ripple.
+
+### Modal container styling
+
+*Source batch: `0.86.0`.*
+
+`Modal` forwards `style` to its inner container `View`. The `transparent` and `backdropColor` props still control the backdrop.
+
+## Experimental layout animation
+
+### Native-driver layout animations
+
+*Source batch: `0.82-0.85`.*
+
+Starting with 0.85.1 on the experimental release level, the Shared Animation Backend lets `Animated` drive layout properties such as `width`, Flexbox and position with `useNativeDriver: true`. [Experimental release level setup](https://reactnative.dev/docs/releases/release-levels)
 
 ```jsx
-<View style={{isolation: 'isolate'}}>
-  <View style={{boxSizing: 'content-box', mixBlendMode: 'multiply'}} />
-</View>
+const width = useAnimatedValue(100)
+// Render <Animated.View style={{width, height: 100}} />.
+Animated.timing(width, {toValue: 200, duration: 250, useNativeDriver: true}).start()
 ```
-
-React Native 0.86.0 adds `plus-lighter` as a `mixBlendMode` value:
-
-```jsx
-<View style={{mixBlendMode: 'plus-lighter'}} />
-```
-
-## Stricter CSS string syntax
-
-React Native 0.79 rejects unitless lengths in `box-shadow` and `filter`.
-Change values such as `1 1 black` to `1px 1px black`. It also rejects
-comma-separated `hwb()` colors: use `hwb(0 0% 100%)`, not
-`hwb(0, 0%, 100%)`. These changes are in batch `0.77-0.81`.
-
-## Android XML drawables
-
-Android `Image` can load vector or shape drawable XML through a static
-`require` or import from 0.78. XML resources are build-time-only, cannot be
-loaded from the network, require explicit dimensions, and permit only
-whole-image size or tint customization at runtime.
-
-```jsx
-<Image source={require('./img/my_icon.xml')} style={{width: 40, height: 40}} />
-```
-
-## Modal styling
-
-In 0.86.0, `Modal` forwards its `style` prop to the inner container `View`.
-The `transparent` and `backdropColor` props retain precedence over that style.
-
-## DOM-compatible native refs
-
-From 0.82, native component refs expose a subset of DOM node APIs while
-retaining legacy methods such as `measure`. Element refs support traversal and
-measurement through APIs such as `parentNode`, `children`,
-`getBoundingClientRect()`, and `ownerDocument`; text and document nodes are
-also exposed.
-
-```jsx
-const element = ref.current;
-const bounds = element.getBoundingClientRect();
-const other = element.ownerDocument.getElementById('some-view');
-```
-
-This is a DOM-compatible subset, not the complete browser DOM.
-
-## React 19.2 APIs
-
-React Native 0.83 adds React's `<Activity>` and `useEffectEvent`. A hidden
-Activity preserves state while hiding children, unmounting effects, and
-deferring updates. From 0.85, a `Pressable` inside a hidden Activity retains
-its event listeners. These details are from batch `0.82-0.85`.
-
-## Experimental shared animation backend
-
-Starting with 0.85.1 on the experimental release channel, the Shared Animation
-Backend lets `Animated` use the native driver for layout properties, including
-Flexbox and position properties; it also backs Reanimated. Pin the release
-channel because this is experimental.
-
-```jsx
-const width = useAnimatedValue(100);
-Animated.timing(width, {
-  toValue: 300,
-  duration: 500,
-  useNativeDriver: true,
-}).start();
-<Animated.View style={{width}} />
-```
-
-## Interactive text accessibility
-
-In 0.84, a `Text` with `onPress` or `onLongPress` automatically receives
-`accessibilityRole="link"`. In 0.85,
-`AccessibilityInfo.setAccessibilityFocus` is deprecated; use
-`AccessibilityInfo.sendAccessibilityEvent`.
-
-## Non-invertible transforms and touch handling
-
-From 0.86.0 on Android and iOS, a view with a non-invertible transform such as
-`scaleX: 0` or `scaleY: 0` no longer receives touches.

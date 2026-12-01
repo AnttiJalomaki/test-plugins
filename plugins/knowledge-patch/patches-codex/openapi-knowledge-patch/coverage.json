@@ -1,11 +1,18 @@
 {
   "patch": "openapi-knowledge-patch",
-  "merged_at": "2026-07-26T20:55:39Z",
+  "target": "codex",
+  "source": "codex",
+  "built_at": "2026-12-01T02:21:16Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "3.2.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-oai-openapi-specification-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

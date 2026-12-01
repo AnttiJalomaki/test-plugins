@@ -1,64 +1,111 @@
 # Storage, cache, and transfer operations
 
-## Central-cache paths are immutable inputs
+## Downloads and revision resolution
 
-The central cache stores content under `blobs` and exposes revision trees under
-`snapshots/{commit}` through links where supported. Editing a returned path can
-corrupt shared content or affect multiple snapshots. Copy cached content into
-a working directory before modifying it.
+### Download dry runs
 
-`local_dir` instead materializes selected files in the requested directory and
-writes resume metadata beneath `.cache/huggingface`. Exclude that metadata from
-publication. This mode generally provides less cross-project deduplication
-than the central cache.
+Pass `dry_run=True` to `hf_hub_download` or `snapshot_download` to get the download plan without transferring file contents.
 
-## Clean cache layers deliberately
+```python
+from huggingface_hub import snapshot_download
 
-Use supported commands to inspect and remove Hub cache content rather than
-deleting internal directories during active work:
-
-```console
-hf cache ls
-hf cache rm
-hf cache prune
+plan = snapshot_download("org/model", dry_run=True)
 ```
 
-The Xet chunk cache is separate from Hub snapshots and repository refs.
-Removing snapshots does not necessarily remove chunks, and clearing chunks
-does not update repository refs. Logging out does not remove downloaded
-private bytes, so credential lifecycle and data-retention cleanup must be
-handled separately.
+### Repository-scoped resolved revisions (2026-09-huggingface-hub-release-notes)
 
-## Resumable large-folder uploads
+A `ResolvedRevision` records the `repo_id` and `repo_type` it pins. Passing it to `resolve_revision` for the same repository returns the same object, while passing it for another repository resolves the original revision, such as `main`, against that repository.
 
-`upload_large_folder` persists hashing, pre-upload, and commit progress in the
-source folder's `.cache/huggingface`. Rerunning against the same folder and
-repository can reuse completed work.
+### Metadata timeout fallback
 
-- Keep the metadata available until the upload is finished.
-- Do not modify source files during the run.
-- Do not treat resumability as transactional atomicity.
+`HF_HUB_ETAG_TIMEOUT` sets how long the client waits for Hub metadata before falling back to available cached state. A short timeout can leave a mutable branch or tag resolved to an older cached commit.
 
-The operation may create multiple commits. For an all-or-nothing release,
-upload to a staging branch or repository, validate it, and promote it only
-after validation succeeds.
+### Download metadata in local directories
 
-## Process-local deferred uploads
+Downloads using `local_dir` write reuse metadata under `.cache/huggingface` inside the destination. Exclude that directory when publishing the downloaded tree.
 
-Calls with `run_as_future=True` return futures and preserve each client's queue
-order. They are background tasks in the current process, not durable remote
-jobs.
+### Offline downloads pinned to a revision (2026-10-huggingface-hub-release-notes)
 
-Keep the process alive until work finishes and retrieve every future's result
-so failures are observed. Stop scheduled commit helpers before process exit
-and verify their final commit.
+Version 2.2.0 fixes offline `snapshot_download` for cached snapshots addressed by a pinned revision. In 2.3.0, `hf_hub_download` with `HF_HUB_OFFLINE=1` can reuse an existing `local_dir` file at a pinned commit without a stale cached tree listing causing the file to be deleted.
 
-## Xet and legacy Git LFS
+### Forced snapshot downloads (2026-11-huggingface-hub-release-notes)
 
-Xet-backed repositories retain a compatibility bridge for legacy Git LFS
-clients, but Xet and LFS do not have identical storage or performance
-behavior.
+If Hub resolution fails, `snapshot_download(force_download=True)` surfaces the failure even when a cached snapshot exists.
 
-A successful generic Git clone may contain repository metadata or pointers
-without materializing the large-file bytes. Verify filter and pointer state,
-or use a Hub download API when the work requires actual content.
+### Hub redirects during file resolution (2026-09-huggingface-hub-release-notes)
+
+File resolution follows redirects between Hub hosts. A CDN redirect ends resolution at the Hub response, where the client can read the LFS metadata.
+
+## Cache and filesystem listings
+
+### Hub and Xet cache cleanup
+
+Use `hf cache ls` to inspect the Hub cache, `hf cache rm` to remove selected entries, and `hf cache prune` to remove unreferenced content. These operations can leave chunks in the separate cache configured by `HF_XET_CACHE`.
+
+### Cache sizes with shared blobs (2026-11-huggingface-hub-release-notes)
+
+Cache revision totals count each shared blob once. The cache CLI also deduplicates shared blobs when using `--limit` or `--filter`.
+
+### Refreshing HfFileSystem listings and cached misses (2026-10-huggingface-hub-release-notes)
+
+`exists(path, refresh=True)` and `invalidate_cache(path)` now clear a cached miss for a newly created repo, branch, or bucket. Refreshing a directory listing drops deleted entries, and `ls()` returns an empty list for a newly created empty bucket.
+
+### Live Bucket listings (2026-10-huggingface-hub-release-notes)
+
+`HfFileSystem(live_follow=True)` opens a background connection per listed bucket and invalidates affected listing and metadata caches as changes arrive. The option defaults to off and also works as an fsspec storage option. Use `refresh=True` to see new commits in model, dataset, and Space repositories.
+
+```python
+import fsspec
+
+fs = fsspec.filesystem("hf", live_follow=True)
+files = fs.ls("buckets/my-org/my-bucket/data", detail=False)
+```
+
+### Recursive listing controls (2026-10-huggingface-hub-release-notes)
+
+`HfFileSystem(max_workers=16)` is the default for parallel recursive listing requests. Set `max_workers=1` for sequential listing. `find()` and `glob()` apply `maxdepth` during traversal, limiting which levels the client requests.
+
+## Uploads and bucket transactions
+
+For the 2.0 removal of `upload_large_folder`, see [client migration](client-migration.md#removed-and-renamed-interfaces).
+
+### Resume large-folder uploads
+
+`upload_large_folder` stores progress in `.cache/huggingface` inside the source folder. Retry with the same folder and destination to reuse completed work, and use a staging destination if consumers must see the files together, since the upload can create multiple commits.
+
+### Background upload ordering
+
+Uploads queued with `run_as_future=True` run in order on the same client. Keep the process alive and call `future.result()` to surface any upload error.
+
+### Bucket write transactions (2026-11-huggingface-hub-release-notes)
+
+`HfFileSystem.transaction` uploads staged bucket writes on successful block exit and discards them if the block raises. Commit uploads files individually and can leave earlier files uploaded after a failure, while repository writes, `rm`, and `cp_file` raise `NotImplementedError` inside a transaction.
+
+```python
+from huggingface_hub import HfFileSystem
+
+fs = HfFileSystem()
+with fs.transaction:
+    with fs.open("buckets/my-org/my-bucket/output.txt", "wb") as f:
+        f.write(b"result\n")
+```
+
+## Transfer backends and interoperability
+
+### Xet transfer configuration
+
+In v1, remove the `hf_transfer` extra and `HF_HUB_ENABLE_HF_TRANSFER`. Use `HF_XET_HIGH_PERFORMANCE=1` to opt into Xet's high-performance transfer mode.
+
+### Legacy Git LFS interoperability
+
+Compatible legacy Git LFS clients can clone, pull, and push Xet-backed repositories through the Hub's LFS bridge. A successful Git clone can still leave large-file pointers in the working tree if the appropriate filter is missing.
+
+## Dataset queries
+
+### DuckDB dataset queries (2026-11-huggingface-hub-release-notes)
+
+`hf datasets sql` installs and loads the DuckDB extension for `hf_dataset('org/name')` and supports `COPY ... TO 'hf://datasets/username/dataset-name/...'` to write results back. The extension requires DuckDB 2.0 or later, and `read_parquet(...)` remains available if extension installation fails.
+
+```bash
+hf datasets sql "SELECT * FROM hf_dataset('stanfordnlp/imdb') LIMIT 3"
+```

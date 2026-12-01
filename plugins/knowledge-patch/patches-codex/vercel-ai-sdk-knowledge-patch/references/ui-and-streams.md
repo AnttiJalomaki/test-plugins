@@ -1,116 +1,223 @@
 # UI Messages, Chat, and Streams
 
-## Chat persistence
+## Chat transport, persistence, and request state
 
-Since 4.1.0, chat IDs can travel from the client to the server and server-assigned
-response message IDs can travel back to the client. Use `appendResponseMessages` to
-combine stored prior messages with returned response messages before persistence.
-Preserve the server's IDs rather than regenerating them on the client.
+### Direct and reactive chat (2026-07)
 
-## Custom data streams
+Pass `transport: new DirectChatTransport({ agent })` to React `useChat` to call an `Agent` directly. React callbacks use current props and state, and `sendAutomaticallyWhen` accepts async conditions. The Vue `useChat` composable replaces the deprecated `Chat` class.
 
-`createDataStreamResponse` (4.1.0) can emit arbitrary data and message annotations
-before and alongside model output. Merge a `streamText` result with
-`mergeIntoDataStream`; `useChat` can then read both custom data and annotations.
+### Persistent WebSocket chat transport (2026-10-ai-release-notes)
 
-```ts
-return createDataStreamResponse({
-  execute: async dataStream => {
-    dataStream.writeData({ type: 'source', url });
-    const result = streamText({ model, messages });
-    result.mergeIntoDataStream(dataStream);
+The persistent WebSocket transport correlates streamed responses with their requests. It supports cancellation and sequence-based resumption.
+
+### Chat persistence (4.1.0)
+
+Clients can forward the `useChat` chat ID to the server, and the server can send response message IDs back so both sides use the same IDs. Use `appendResponseMessages` to combine the conversation and the generated response messages before saving.
+
+### Message IDs on chat edits (2026-09)
+
+Starting in `ai@7.0.93`, a message replaced through `sendMessage` gets a new ID. Use the replacement's ID when persisting the edited message.
+
+### Typed completion bodies (2026-08)
+
+The Completion APIs support typed custom request bodies.
+
+### Chat regeneration, resumption, and status (2026-08)
+
+Regeneration preserves preceding assistant messages. Cancelling a chat stops pending and active resumed streams, and overlapping resumptions discard stale updates.
+
+Chat stays in `submitted` until response content starts streaming. Errors thrown by its `onFinish` callback propagate to the initiating request.
+
+### Chat resumption on visibility changes (2026-10-ai-release-notes)
+
+With `useChat({ resume: true })`, interrupted streams can resume when the page becomes visible again. Remounting with a shared chat that is already submitted or streaming leaves its active request in place.
+
+### Chat message queuing (2026-11-ai-release-notes)
+
+Use the `experimental_queue` option on `useChat` to queue messages sent during an active response. The queue waits for asynchronous `sendAutomaticallyWhen` decisions and retains request options when sending a tool approval first.
+
+## UI message validation and tool parts
+
+### UI message compatibility (2026-08)
+
+Validation accepts empty assistant `parts` arrays, including persisted error responses. Terminal `output-available` tool parts skip revalidation of their inputs, and UI message streams accept extra chunk fields from newer servers.
+
+### UI part identity (2026-08)
+
+Tool parts survive repeated tool-call IDs across steps. Reasoning UI parts retain the reasoning block IDs from the stream.
+
+### Persisted tool schemas (2026-08-2)
+
+In `ai@6.0.271`, validation checks persisted typed tool parts against the tool's current input and output schemas. Parts with schema-incompatible empty or error inputs, and terminal parts for tools that are no longer available, load as `dynamic-tool` parts.
+
+### Tool titles in validated UI messages (2026-09)
+
+UI-message validation in `ai@7.0.93` preserves the titles on tool parts, so a rendered message can still use its tool titles after validation.
+
+### Parsed values in validated UI messages (2026-09-ai-release-notes)
+
+`validateUIMessages` accepts inferred tool definitions and preserves parsed metadata and data values, including values transformed by their schemas.
+
+### UI message validation errors (2026-11-ai-release-notes)
+
+When a message or part is invalid, `validateUIMessages`, `safeValidateUIMessages`, and the agent stream helpers now stop at the first invalid message or part. Validation checks the schemas for the part's declared type.
+
+### Streamed data-part validation (2026-11-ai-release-notes)
+
+Register validators under the bare data-part name, such as `weather` in `dataPartSchemas` for a `data-weather` chunk. Invalid streamed data parts now raise `TypeValidationError`.
+
+### Tool output errors in UI messages (2026-09-ai-release-notes)
+
+The SDK exposes a stable UI message type and type guard for tool output errors. Read static tool input errors from `input` as of `ai@7.0.119`, following the deprecation of `rawInput` on `output-error` parts.
+
+### Tool error text in UI streams (2026-11-ai-release-notes)
+
+UI streams now send the same error text the model received for failed and invalid tool calls, so persisted messages can be replayed with matching history. Set `redactToolErrors: true` to restore masking, or `redactToolErrors: false` to preserve the model's text even if an `onError` callback is set.
+
+### Raw custom-tool input deltas (2026-10-ai-release-notes)
+
+Streamed custom-tool parts with `inputEncoding: 'text'` carry raw text deltas that can be displayed directly, and saved partial UI messages retain the encoding on resume. Final provider tool-call inputs stay JSON-encoded.
+
+### Text citations (2026-10-ai-release-notes)
+
+Read optional `citations` on generated text content, `text-end` events, and UI message text parts. Citations stay attached to the text through validation and persistence.
+
+## Transforms, custom data, and stream consumption
+
+### Server-side stream transforms (4.1.0)
+
+`streamText` takes a transform or an array of transforms in `experimental_transform`. You can combine a custom transform with `smoothStream()` to rechunk the transformed text before delivery.
+
+```js
+import { smoothStream, streamText } from 'ai';
+
+const result = streamText({
+  model,
+  prompt,
+  experimental_transform: [customTransform, smoothStream()],
+});
+```
+
+### Early termination in stream transforms (text-generation-and-tools)
+
+In AI SDK 6, `experimental_transform` runs before stream callbacks and result promises resolve, so both receive transformed output. When a custom transform calls `stopStream()`, it must enqueue `finish-step` and `finish` events to complete the stream and invoke its completion callbacks.
+
+### Non-blocking data streams (4.1.0)
+
+Return `createDataStreamResponse` immediately and write custom data from its async `execute` callback, then merge the `streamText` result into the same stream. The client reads custom values from `useChat().data` and message annotations from each message’s `annotations`.
+
+```js
+import { createDataStreamResponse, streamText } from 'ai';
+
+const response = createDataStreamResponse({
+  execute: async (dataStream) => {
+    const sources = await getRelevantContent(prompt);
+    for (const { url, title } of sources) {
+      dataStream.writeData({ type: 'source', url, title });
+    }
+    streamText({
+      model,
+      prompt,
+      onFinish: () => dataStream.writeMessageAnnotation({ sources }),
+    }).mergeIntoDataStream(dataStream);
   },
 });
 ```
 
-## Consume every text stream
+### Node.js response piping (2026-08)
 
-`streamText` starts immediately but honors consumer backpressure, so generation makes
-progress only while a returned stream is consumed. Generation errors are delivered to
-`onError` or as in-band `error` parts in the full event stream; they are not thrown by
-the initial call. Tool execution failures are `tool-error` parts and also appear in
-non-streaming `steps`. Schema failures and other `generateText` failures still throw.
+Await the response piping promise to catch stream read and write errors. Compressed UI-message and text responses now flush incrementally as they are piped.
 
-```ts
-const result = streamText({
-  model,
-  prompt,
-  onError: ({ error }) => log(error),
-});
+### Single-consumer text streaming (2026-10-ai-release-notes)
 
-// On v7 use result.stream; earlier API lines expose result.fullStream.
-for await (const part of result.stream) handle(part);
-```
+Use `experimental_streamTextLowMemory(options)` from 7.0.144 onward in place of the earlier `streamText({ ...options, experimental_lowMemory: true })`. Consume the stream once because it keeps neither a replay buffer nor retained final-content results.
 
-Response-piping helpers return promises as of 2026-08. Await them to catch failures
-while reading from the generation stream or writing to the response.
+## Retries, timeouts, cancellation, and reconnects
 
-## Time to first content
+### Retries after streaming begins (2026-09-ai-release-notes)
 
-Streaming generation supports per-step `firstChunkMs` (2026-08) for the first content
-chunk. Both `firstChunkMs` and the idle `chunkMs` budget are streaming-only and emit a
-warning when passed to `generateText`.
+Set `streamRetries` on `streamText` to recover from provider errors after streaming starts. The retry-aware `onError` callback (`StreamTextOnErrorRetryCallback`) can direct one recovery even with `streamRetries: 0`, and recovered results and metadata come from the successful attempt.
 
 ```ts
-const result = streamText({
-  model,
-  prompt,
-  timeout: { firstChunkMs: 5_000 },
-});
+import { streamText } from 'ai';
 
-for await (const part of result.stream) consume(part);
+const result = streamText({ model, prompt, streamRetries: 2 });
 ```
 
-## Stream transforms
+### Run, step, chunk, and tool timeouts (2026-07)
 
-`experimental_transform` accepts one transform or an ordered array. Transformed
-events are the values observed by later transforms, callbacks, and resolved result
-promises. A custom transform receives `tools` and `stopStream`. If it stops early, it
-must emit synthetic `finish-step` and `finish` events so downstream consumers settle.
+Configure `timeout: { totalMs: 60_000, stepMs: 10_000, chunkMs: 2_000, toolMs: 5_000 }` to bound the run, each step, the gap between chunks, and each tool by default. Use `timeout.tools` for per-tool limits. Abort reasons propagate to stream and UI consumers as `TimeoutError`.
+
+### Streaming first-content timeout (2026-08)
+
+Set `timeout.firstChunkMs` to cap the wait for the first content of each streaming step. Non-streaming `generateText` warns when it receives `firstChunkMs` or `chunkMs`.
 
 ```ts
-const result = streamText({
-  model,
-  prompt,
-  experimental_transform: [smoothStream(), redactTransform()],
-});
+const result = streamText({ model, prompt, timeout: { firstChunkMs: 2_000 } });
 ```
 
-## Direct agent chat
+### Streaming output timeouts (2026-10-ai-release-notes)
 
-`DirectChatTransport` (2026-07) connects `useChat` directly to an `Agent`, avoiding a
-separate route transport.
+`firstChunkMs` and `chunkMs` stop at the end of each model response and get fresh budgets on retry. Use `stepMs` to bound the complete step, including local tool execution.
 
-```ts
-const { messages, sendMessage } = useChat({
-  transport: new DirectChatTransport({ agent }),
-});
-```
+### Agent timeouts and cancellation (2026-08)
 
-UI flows can submit approval responses automatically, use asynchronous
-`sendAutomaticallyWhen` conditions, and preserve provider metadata across streams and
-turns.
+`ToolLoopAgent` honors timeouts configured in its settings. Cancelling generation during tool execution preserves the abort reason.
 
-## Realtime browser sessions
+### Abort signals in runtimes with a non-constructor global (2026-09)
 
-Experimental realtime hooks (2026-07) normalize direct browser WebSocket sessions,
-server-created ephemeral tokens, audio transcription, client-driven tools, and
-`UIMessage[]` state across realtime providers and the gateway.
+In `ai@7.0.93`, a caller can pass a signal for cancellation even when the runtime's global `AbortSignal` is not a constructor.
 
-```ts
-const realtime = experimental_useRealtime({
-  model: realtimeModel,
-  api: { token: '/api/realtime/setup' },
-  onToolCall: async ({ toolCall }) => handleToolCall(toolCall),
-});
-```
+### Stream abort callbacks (2026-09-ai-release-notes)
 
-Keep privileged provider credentials on the server and issue browser sessions only
-the ephemeral material required by the selected realtime transport.
+`streamText` passes the call ID and abort reason to `onAbort`. In a multi-step run, aborting skips the `onEnd` callback.
 
-## Completion and chat lifecycle
+### Interrupted finish reason (2026-10-ai-release-notes)
 
-Completion APIs accept typed custom request bodies as of 2026-08. Errors thrown by a
-`Chat` instance's `onFinish` callback propagate to the request that initiated the
-response. Chat status remains `submitted` until response content actually begins
-streaming, so do not interpret `submitted` as evidence that content has arrived.
+Handle `finishReason === 'interrupted'` in incomplete-response checks and exhaustive finish-reason types. When providers begin emitting it for streams that end without a completion signal, the SDK returns partial output and stops tool execution, agent continuation, and automatic UI follow-ups.
+
+### UI message stream outcomes (2026-08-2)
+
+In `ai@5.0.249` and `ai@6.0.271`, UI message stream end callbacks receive an outcome for the overall stream operation.
+
+### UI stream cancellation (2026-09-ai-release-notes)
+
+UI message stream end callbacks report consumer cancellation. A client disconnect cancels response streams.
+
+### UI stream reconnects (2026-09-ai-release-notes)
+
+Reconnecting continues active UI parts and preserves query parameters in the default reconnect URL. The default URL builder encodes chat IDs as path segments and rejects standalone `.` and `..` before fetching.
+
+### SSE heartbeats (2026-09-ai-release-notes)
+
+Enable optional SSE heartbeats to keep idle UI message streams open.
+
+### Typed model stream heartbeats (2026-11-ai-release-notes)
+
+Compatible providers emit typed heartbeats with `includePings: true`, which is off by default. Handle the new `ping` case in exhaustive core stream switches since pings pass through retries and are excluded from generated content and UI message streams.
+
+## Realtime sessions and transport ownership
+
+### Realtime browser sessions (2026-07)
+
+Use `experimental_useRealtime({ model: realtimeModel, api: { token: '/api/realtime/setup' }, onToolCall })` from `@ai-sdk/react` with an endpoint that issues ephemeral credentials. The hook returns UI messages for a browser WebSocket session and supports client-side handling of tool calls.
+
+### Continuous realtime sessions (2026-09-ai-release-notes)
+
+Compatible `experimental_realtime` factories support Live models over server WebSockets with client delegation. The application handles continuous audio and transcripts, runs its own agent and tools, and sends context back through the session.
+
+### Continuous session controls (2026-09-ai-release-notes)
+
+Continuous sessions reject `sendTextMessage`, `addToolOutput`, Responses delegation, and Live session updates, and the `autoContinueTools` option was removed. Use explicit relay transport mode for app-relayed WebSockets, and use `maxPlaybackBufferSeconds` only with continuous PCM playback.
+
+### Browser-direct WebRTC (2026-09-ai-release-notes)
+
+Experimental client-delegated Live sessions can use WebRTC by exchanging SDP through the application endpoint configured in `api.session`. The server sets data-channel permissions, and microphone tracks supplied by the caller remain caller-owned.
+
+### Provider-owned realtime transports (2026-11-ai-release-notes)
+
+Realtime providers can implement `createTransport` and declare the `provider` connection capability. Import `Experimental_RealtimeServerConnection`, `Experimental_RealtimeSessionIntent`, and `Experimental_RealtimeUsage` from `ai` for the server-side contract.
+
+### Direct WebSocket Live sessions (2026-11-ai-release-notes)
+
+Select the Live route with `gateway.experimental_realtime(modelId, { api: 'live' })` for IDs that need explicit routing and use `gateway.experimental_realtime.getToken` for a Live-bound client secret. Pass the token endpoint as `api.token` to `experimental_useRealtime` when the model declares the `client-secret-websocket` connection.

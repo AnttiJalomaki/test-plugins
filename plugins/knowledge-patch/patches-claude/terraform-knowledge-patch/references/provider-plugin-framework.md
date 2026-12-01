@@ -1,175 +1,168 @@
 # Terraform Plugin Framework
 
-## Provider-defined functions
+## Function APIs, schemas, and models
 
-Framework v1.5 introduces the `function` package and
-`provider.ProviderWithFunctions`. Compatibility protection begins in v1.8;
-upgrades across the earlier releases are source-breaking
-(`provider-plugin-framework`):
+### Provider function API migration
 
-- v1.6 changes variadic values from `types.List` to `types.Tuple` and replaces
-  `RunResponse.Diagnostics` with `FuncError`.
-- v1.7 requires every parameter to set `Name`.
-- v1.8 removes `Definition.Parameter()`.
+*Terraform Plugin Framework — `provider-plugin-framework`.*
 
-Framework v1.8 replaces `xattr.TypeWithValidate` with
-`xattr.ValidateableAttribute` and adds `function.ValidateableParameter`.
-Type-specific `ParameterValidator` and `ParameterWith...Validators` interfaces
-provide parameter-level validation (`provider-plugin-framework`).
+Framework 1.6 changed variadic arguments from `types.List` to a `types.Tuple` with homogeneous elements and switched `function.RunResponse` from diagnostics to `function.FuncError`. Framework 1.7 requires an explicit `Name` for every parameter, including the variadic parameter, and 1.8 removes `Definition.Parameter()` and adds typed parameter validators and `function.ValidateableParameter` for custom value types.
 
-## Schema value types
+### Dynamic and 32-bit schema values
 
-Framework v1.7 adds dynamic types, values, and attributes across resource,
-data-source, and provider schemas, functions, defaults, plan modifiers, and
-validators. Framework v1.10 provides equivalent native coverage for `Int32`
-and `Float32` (`provider-plugin-framework`).
+*Terraform Plugin Framework — `provider-plugin-framework`.*
 
-## Cross-resource-type state moves
+Framework 1.7 adds `DynamicAttribute` to resource, data source, and provider schemas, backed by `basetypes.DynamicValue` and available as `function.DynamicParameter` and `function.DynamicReturn` for functions. Framework 1.10 adds `Int32Attribute` and `Float32Attribute` to the same schemas, with matching function parameter and return types.
 
-Framework v1.6 adds `resource.ResourceWithMoveState` for Terraform cross-type
-moves. Framework-only providers need v1.12 or later because it fixes a server
-bug that prevented these moves (`provider-plugin-framework`).
+### Embedded model fields
 
-## Plan modification behavior
+*Terraform Plugin Framework — `provider-plugin-framework`.*
 
-Starting in Framework v1.9, child plan modifiers no longer turn a null or
-unknown nested object into a known object implicitly. Add an object-level
-modifier that makes the object known before child modifiers execute when that
-is required (`provider-plugin-framework`).
-
-Framework v1.15.1 changes every `UseStateForUnknown` modifier to preserve a
-known null prior value for an unconfigured attribute. Child modifiers on a new
-nested object can consequently produce an inconsistent plan. Framework v1.17
-adds `UseNonNullStateForUnknown`, which preserves only known non-null state and
-retains the earlier child-attribute behavior (`provider-plugin-framework`).
-
-## Experimental deferred operations
-
-Framework v1.9 adds experimental deferral fields to provider configuration,
-resource `Read`, `ModifyPlan`, and `ImportState`, and data-source `Read`, with
-matching `ClientCapabilities` on requests. This surface targets prerelease
-Terraform clients and has no compatibility guarantee
-(`provider-plugin-framework`).
-
-## Embedded structs in state and configuration
-
-Framework v1.11 promotes exported fields from embedded structs during
-`Config.Get`, `Plan.Get`, and similar reflection conversions. An embedded
-unexported struct that was ignored can now produce an unexpected-field
-diagnostic. Tag the embedded field to preserve the previous behavior
-(`provider-plugin-framework`).
+Framework 1.11 reflects exported fields promoted by embedded structs when reading and writing `tfsdk` models, including fields promoted by an unexported embedded type. Put `tfsdk:"-"` on the embedding to keep those fields out of schema conversion.
 
 ```go
 type thingModel struct {
-    embeddedModel `tfsdk:"-"`
+	ID            types.String `tfsdk:"id"`
+	embeddedModel `tfsdk:"-"`
+}
+
+type embeddedModel struct {
+	CachedID string
 }
 ```
 
-## Ephemeral resources
+## Planning and experimental deferral
 
-Framework v1.13 adds `ephemeral.EphemeralResource`, `ephemeral/schema`, and
-`provider.ProviderWithEphemeralResources`; compatibility protection begins in
-v1.14 (`provider-plugin-framework`). Implementations provide `Metadata`,
-`Schema`, and `Open`. Optional interfaces add configuration, validation,
-renewal, and close behavior, and `ConfigureResponse.EphemeralResourceData`
-carries configured provider clients.
+### Plan modifiers on unknown nested objects
 
-## Write-only managed-resource attributes
+*Terraform Plugin Framework — `provider-plugin-framework`.*
 
-Framework v1.14 adds `WriteOnly` for Terraform write-only arguments
-(`provider-plugin-framework`). A write-only attribute:
+Since Framework 1.9, the Framework skips child plan modifiers when a parent object's planned value is null or unknown. If child modifiers need to run, first make the parent a known object with an object-level plan modifier.
 
-- Must also be `Required` or `Optional`.
-- Cannot be `Computed` or use set nesting.
-- Requires all children of a write-only list-, map-, or single-nested
-  attribute to be write-only.
-- Must be read from configuration; prior, planned, and final state are forced
-  to null, and attempts to persist the value are discarded.
+### Preserving unknown child values
+
+*Terraform Plugin Framework — `provider-plugin-framework`.*
+
+Framework 1.15.1 made `UseStateForUnknown()` copy known nulls from prior state for unconfigured attributes, which can cause an inconsistent plan for children of newly added nested objects. In Framework 1.17 or later, use the type-specific `UseNonNullStateForUnknown()` modifier, such as `stringplanmodifier.UseNonNullStateForUnknown()`, when the child should stay unknown if prior state is null.
+
+### Experimental provider deferral
+
+*Terraform Plugin Framework — `provider-plugin-framework`.*
+
+Framework 1.9 exposes `ClientCapabilities` on provider configuration, resource read, plan modification and import, and data source read requests. Check those capabilities before setting the corresponding response's `Deferred` field, since this feature requires a prerelease Terraform client that supports deferral.
+
+## Ephemeral resources and write-only attributes
+
+### Ephemeral resource implementation
+
+*Terraform Plugin Framework — `provider-plugin-framework`.*
+
+Implement `ephemeral.EphemeralResource` for Terraform 1.10 or later using `ephemeral/schema` for configuration and results, with `Open` supplying `tfsdk.EphemeralResultData` and optional renewal and close hooks for leases. Starting in Framework 1.13, register constructors through `provider.ProviderWithEphemeralResources` and pass clients through `ConfigureResponse.EphemeralResourceData`.
+
+### Write-only attribute schema
+
+*Terraform Plugin Framework — `provider-plugin-framework`.*
+
+Starting in Framework 1.14, set `WriteOnly: true` together with `Required: true` or `Optional: true` and leave `Computed` false. Every child of a write-only list, map, or single nested attribute must also be write-only, and write-only arguments are unavailable for set attributes, set nested attributes, and children of set nested blocks.
 
 ```go
 "password_wo": schema.StringAttribute{
-    Optional:  true,
-    WriteOnly: true,
+	Required:  true,
+	WriteOnly: true,
 },
 ```
 
-A write-only value cannot create a normal plan difference.
-`RequiresReplace` is the exception: a configured value then triggers
-replacement. For rotation without replacement, pair the value with a stored
-version or keeper, or retain only a secure hash in private state.
-`PreferWriteOnlyAttribute` validators can direct users away from a legacy
-state-backed secret (`provider-plugin-framework`).
+### Write-only values during planning and apply
 
-## Managed resource identity
+*Terraform Plugin Framework — `provider-plugin-framework`.*
 
-Framework v1.15 adds `resource.ResourceWithIdentity`,
-`resource/identityschema`, `tfsdk.ResourceIdentity`, and identity fields on
-CRUD and import requests and responses (`provider-plugin-framework`). Identity
-schemas accept only primitive and list attributes, omit ordinary `Required`
-and `Computed` semantics, and require each attribute to choose exactly one of
-`RequiredForImport` or `OptionalForImport`.
+Read the value from request configuration, which can differ between plan and apply, while prior, planned, and final state carry null for that attribute. A keepers attribute or a secure hash in private state can drive change detection, while adding the write-only path to `RequiresReplace` during plan modification forces recreation on every plan.
 
-Set identity during `Create`, `Read`, and `Update`, and return it from `Read`
-so an incomplete import identity can be completed from provider configuration
-or remote data. Identity is immutable by default; opt into genuinely mutable
-remote identity with
-`MetadataResponse.ResourceBehavior.MutableIdentity = true`
-(`provider-plugin-framework`).
+### Prefer a write-only alternative
 
-For identity imports, `ImportStateRequest.ID` is empty and
-`ImportStateRequest.Identity` carries the input. Preserve non-empty ID handling
-for legacy imports, or use `resource.ImportStatePassthroughWithIdentity` when
-both forms map to the same state attribute (`provider-plugin-framework`).
+*Terraform Plugin Framework — `provider-plugin-framework`.*
 
-A Framework v1.15 upgrade also needs at least:
+Use `PreferWriteOnlyAttribute` from the Framework validators module to warn Terraform 1.11 or later users when they supply a non-null value for a legacy attribute. For example, attach `stringvalidator.PreferWriteOnlyAttribute(path.MatchRoot("password_wo"))` to the legacy string attribute, or call the resource-level validator with the legacy path followed by the replacement path.
 
-- `terraform-plugin-go` v0.28.0.
-- `terraform-plugin-mux` v0.20.0.
-- `terraform-plugin-sdk/v2` v2.37.0.
-- `terraform-plugin-testing` v1.13.1.
+## State moves and managed resource identity
 
-These floors avoid Terraform runtime errors with identity support
-(`provider-plugin-framework`).
+### State moves in Framework providers
 
-## Provider-defined actions
+*Terraform Plugin Framework — `provider-plugin-framework`.*
 
-Framework v1.16 adds `action.Action`, `action/schema`, and
-`provider.ProviderWithActions` for Terraform actions. Action schemas support
-attributes, nested blocks, and standard validation;
-`ConfigureResponse.ActionData` carries configured clients. Framework v1.17
-also permits write-only action arguments (`provider-plugin-framework`).
+Implement `resource.ResourceWithMoveState` on the destination resource to enable cross-type state moves with Terraform 1.8 or later. The interface arrived in Framework 1.6, and Framework 1.12 fixed cross-type moves for providers implemented entirely with the Framework.
 
-## Provider-side list resources
+### Managed resource identity schema
 
-Framework v1.16 adds `list.ListResource` and
-`provider.ProviderWithListResources` (`provider-plugin-framework`). Each list
-has its own configuration schema but is associated with a managed-resource type
-whose schema and identity describe results. `ConfigureResponse.ListResourceData`
-carries clients. `ListResourceWithRawV5Schemas` and
-`ListResourceWithRawV6Schemas` let list implementations target resources not
-implemented with the Framework.
+*Terraform Plugin Framework — `provider-plugin-framework`.*
 
-## Provider configuration deprecations
+With Framework 1.15, implement `resource.ResourceWithIdentity` and use `IdentitySchema` to define provider-computed data that identifies at most one remote object across all configurations of the provider. The schema accepts primitives and lists of primitives, and each attribute uses exactly one of `RequiredForImport` for a known, non-null import value or `OptionalForImport` to also allow null.
 
-Framework v1.18 permits provider configuration attributes and blocks to carry
-provider-authored deprecation messages (`provider-plugin-framework`).
+```go
+func (r ThingResource) IdentitySchema(_ context.Context, _ resource.IdentitySchemaRequest, resp *resource.IdentitySchemaResponse) {
+	resp.IdentitySchema = identityschema.Schema{
+		Attributes: map[string]identityschema.Attribute{
+			"id":     identityschema.StringAttribute{RequiredForImport: true},
+			"region": identityschema.StringAttribute{OptionalForImport: true},
+		},
+	}
+}
+```
 
-## Experimental state stores
+### Reading and writing resource identity
 
-Framework v1.18 adds experimental `statestore`, `statestore/schema`, and
-`provider.ProviderWithStateStores`. `ConfigureResponse.StateStoreData` is
-passed to each store's `Initialize` method. The API has no compatibility
-promise until matching Terraform Core support is generally available
-(`provider-plugin-framework`).
+*Terraform Plugin Framework — `provider-plugin-framework`.*
 
-## Go toolchain floors
+Use `req.Identity.Get` and `resp.Identity.Set` with a separate `tfsdk`-tagged identity model, and populate identity during `Create`, `Read`, and `Update` so that refresh and import return complete data. The Framework rejects unexpected identity changes by default, so set `resp.ResourceBehavior.MutableIdentity = true` in `Metadata` for remote objects whose identity can legitimately change in place.
 
-The minimum Go version rises as follows (`provider-plugin-framework`):
+### Provider handling of identity imports
 
-| Framework | Minimum Go |
-| --- | --- |
-| v1.6 | 1.21 |
-| v1.12 | 1.22 |
-| v1.15 | 1.23 |
-| v1.16 | 1.24 |
-| v1.19 | 1.25 |
+*Terraform Plugin Framework — `provider-plugin-framework`.*
+
+An identity import supplies `req.Identity` and an empty `req.ID`, and the CLI import command and ID-based import blocks still use the string ID path. When a single identity attribute and the legacy string ID both map to one state attribute, use the passthrough helper.
+
+```go
+func (r ThingResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	resource.ImportStatePassthroughWithIdentity(ctx, path.Root("id"), path.Root("id"), req, resp)
+}
+```
+
+### Resource identity dependency floors
+
+*Terraform Plugin Framework — `provider-plugin-framework`.*
+
+When upgrading to Framework 1.15 for Terraform 1.12 or later, upgrade the companion libraries you use to at least `terraform-plugin-go` 0.28.0, `terraform-plugin-mux` 0.20.0, `terraform-plugin-sdk/v2` 2.37.0, and `terraform-plugin-testing` 1.13.1 to avoid runtime errors.
+
+## List resources, actions, and experimental state stores
+
+### List resource implementation
+
+*Terraform Plugin Framework — `provider-plugin-framework`.*
+
+In Framework 1.16, implement `list.ListResource` with the managed resource's `Metadata` type name and a separate `ListResourceConfigSchema` for query filters. Register constructors through `provider.ProviderWithListResources`, pass clients through `ConfigureResponse.ListResourceData`, and use the managed resource's identity and state schemas for results, supplying raw schemas via `ListResourceWithRawV5Schemas` or `ListResourceWithRawV6Schemas` when the managed resource is implemented outside the Framework.
+
+```go
+func (p *ExampleProvider) ListResources(_ context.Context) []func() list.ListResource {
+	return []func() list.ListResource{NewThingListResource}
+}
+```
+
+### Action implementation
+
+*Terraform Plugin Framework — `provider-plugin-framework`.*
+
+For Terraform 1.14 actions, use Framework 1.16's `action.Action` and `action/schema`, register implementations through `provider.ProviderWithActions`, and pass provider clients through `ConfigureResponse.ActionData`. Framework 1.17 adds `WriteOnly` to action schemas.
+
+### Experimental state stores
+
+*Terraform Plugin Framework — `provider-plugin-framework`.*
+
+Framework 1.18 introduces `statestore` and `statestore/schema` and registers state stores through `provider.ProviderWithStateStores`. Pass provider data to a store's `Initialize` method through `ConfigureResponse.StateStoreData`, with compatibility still experimental until Terraform's `state_store` support is generally available.
+
+## Build toolchain requirements
+
+### Go toolchain requirements
+
+*Terraform Plugin Framework — `provider-plugin-framework`.*
+
+Framework 1.6 requires Go 1.21, 1.12 raises the build toolchain to Go 1.22, 1.15 to Go 1.23, 1.16 to Go 1.24, and 1.19 to Go 1.25.

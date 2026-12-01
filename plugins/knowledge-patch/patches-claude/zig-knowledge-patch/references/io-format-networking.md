@@ -1,86 +1,58 @@
 # I/O, formatting, compression, and networking
 
-## Concrete reader and writer interfaces
+## Buffered stream migration
 
-Zig 0.15.1 deprecates generic `std.io` streams in favor of non-generic
-`std.Io.Reader` and `std.Io.Writer`. Caller-provided buffers live in the interface.
-An old writer can temporarily bridge with `old_writer.adaptToNewApi(&.{})`.
+### Adapting and using buffered I/O interfaces
+
+Batch: `0.15.1`.
+
+The caller supplies the buffer for `std.Io.Reader` and `std.Io.Writer`, and the implementation sets its minimum size. For example, `reader.takeDelimiterExclusive('\n')` can report `error.StreamTooLong` when the line exceeds the buffer or `error.ReadFailed` when the underlying implementation has the error details.
 
 ```zig
-var buffer: [1024]u8 = undefined;
-var file_writer = std.fs.File.stdout().writer(&buffer);
-const stdout: *std.Io.Writer = &file_writer.interface;
-try stdout.print("{s}\n", .{"hello"});
-try stdout.flush();
+var adapter = old_writer.adaptToNewApi(&.{});
+const writer: *std.Io.Writer = &adapter.new_interface;
+try writer.print("{s}", .{"example"});
 ```
 
-The reader provides peeking, delimiter-taking, discarding, and file-transfer
-operations. The writer provides splatting and file transfer.
+### Removed stream wrappers
 
-## File I/O
+Batch: `0.15.1`.
 
-In 0.15.1, file I/O moved to concrete `File.Reader` and `File.Writer` interfaces.
-They track size, position, seek failures, and positional-versus-streaming access;
-pass them rather than bare handles for seeking or transfer.
+The new interfaces replace `std.io.GenericReader`, `GenericWriter`, `AnyReader`, and `AnyWriter`, and incorporate the buffering formerly provided by `BufferedReader` and `BufferedWriter`. For the removed `CountingWriter`, use `std.Io.Writer.Discarding` and its count, `std.Io.Writer.Allocating` and its accumulated length, or `std.Io.Writer.fixed` and its `end` position, depending on where the bytes go.
 
-- `fs.Dir.copyFile` no longer reports `error.OutOfMemory`.
-- `fs.Dir.atomicFile` requires a `write_buffer`, and `fs.AtomicFile` exposes a
-  `Writer`.
-- The old `File.writeFileAll*` APIs were removed.
-- `posix.sendfile` was replaced by `File.Reader.sendFile`.
-- No-buffer `File.reader` and `File.writer` are now `deprecatedReader` and
-  `deprecatedWriter`.
+### File I/O interfaces
+
+Batch: `0.15.1`.
+
+Use `std.fs.File.Reader` and `Writer` for operations that previously sought on a raw handle or used `std.io.SeekableStream`, and use `File.Reader.sendFile` in place of `std.posix.sendfile`. `Dir.atomicFile` now takes a `write_buffer` option and gives you a `File.Writer`, which also replaces the removed `File.writeFileAll` and `File.writeFileAllUnseekable` methods.
+
+### Removed FIFO and ring buffers
+
+Batch: `0.15.1`.
+
+`std.fifo.LinearFifo` and `std.RingBuffer` were removed. Use `std.Io.Reader` or `std.Io.Writer` for buffered byte-stream use cases.
 
 ## Formatting
 
-### Explicit custom formatting
+### Custom formatting state
 
-Since 0.15.1, `{f}` invokes a value's `format` method, `{any}` bypasses it, and
-plain `{}` is ambiguous for values that define custom formatting. A `format`
-method receives only the value and `*std.Io.Writer`, and returns
-`std.Io.Writer.Error!void`. Use `std.fmt.Alt` or a wrapper value when context needs
-an alternate representation.
+Batch: `0.15.1`.
 
-```zig
-const Value = struct {
-    number: u32,
-    pub fn format(value: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
-        try writer.print("{d}", .{value.number});
-    }
-};
-```
+Custom `format` methods receive `*std.Io.Writer` and return `std.Io.Writer.Error!void`. To pass per-call state, return `std.fmt.Alt(Context, Context.render)` with `.data` initialized to the context and print it with `{f}`.
 
-### Specifiers and alignment
+### Built-in formatting specifiers
 
-New 0.15.1 specifiers include `{t}` for an enum tag or error name and `{b64}` for
-standard Base64. Integer specifiers can call a custom `formatNumber`. Width and
-alignment now count bytes/ASCII rather than Unicode code points.
+Batch: `0.15.1`.
 
-### Removed helpers and renamed wrappers
+Use `{t}` for tag or error names, `{b64}` for standard base64, `{x}` or `{X}` for slice hex, `{B}` or `{Bi}` for byte sizes, and `{D}` for durations. Integer specifiers such as `{d}` dispatch to a custom type's `formatNumber` method, and alignment widths count bytes.
 
-The 0.15.1 replacements are:
+## Compression
 
-| Old API | Current API |
-|---|---|
-| `CountingWriter` | `Writer.Discarding`, `Writer.Allocating`, or `Writer.fixed` |
-| `BufferedWriter` | A buffer passed directly to a writer |
-| `std.fmt.Formatter` | `std.fmt.Alt` |
-| `std.fmt.format` | `Writer.print` |
-| Old escape helpers | `std.ascii.hexEscape` or `std.zig.fmtString` |
-| Slice hex wrappers | `{x}` or `{X}` |
-| Size wrappers | `{B}` or `{Bi}` |
-| Duration wrappers | `{D}` |
+### Flate decompression
 
-`SeekableStream`, `BitReader`, `BitWriter`, `LimitedReader`, and `BufferedReader`
-were removed.
+Batch: `0.15.1`.
 
-## Flate
-
-Flate was reorganized in 0.15.1. Initialize
-`std.compress.flate.Decompress` with a reader, format (`.zlib` or `.gzip`), and
-window buffer, then consume its `reader`. An empty buffer is suitable when
-immediately piping with `streamRemaining`. Standard-library flate compression was
-removed.
+`std.compress.flate.Decompress` takes an explicit container and a buffer. The standard library removed flate compression, and this decompressor leaves checksum calculation to the caller.
 
 ```zig
 var window: [std.compress.flate.max_window_len]u8 = undefined;
@@ -90,9 +62,23 @@ const decompressed: *std.Io.Reader = &decompress.reader;
 
 ## HTTP and TLS
 
-In 0.15.1, `std.http.Server` and `std.crypto.tls.Client` accept `std.Io.Reader`
-and `std.Io.Writer` rather than depending directly on `std.net`.
+### HTTP and TLS stream interfaces
 
-The HTTP client sequence is `request`, `sendBodiless`, `receiveHead`, then
-`response.reader(buffer)`. Inspect or copy response headers before creating the
-body reader, because that operation invalidates strings in `response.head`.
+Batch: `0.15.1`.
+
+`std.http.Server.init` takes the input and output interfaces, for example `std.http.Server.init(conn_reader.interface(), &conn_writer.interface)` for a network stream. `std.crypto.tls.Client` also depends on those I/O interfaces instead of file or network types.
+
+### HTTP client response lifetimes
+
+Batch: `0.15.1`.
+
+Use `request`, `sendBodiless`, and `receiveHead` for a GET. Read or copy any needed strings from `response.head` before calling `response.reader(buffer)`, which invalidates them.
+
+```zig
+var req = try client.request(.GET, uri, .{});
+defer req.deinit();
+try req.sendBodiless();
+var response = try req.receiveHead(&.{});
+var buffer: [1024]u8 = undefined;
+const body = response.reader(&buffer);
+```

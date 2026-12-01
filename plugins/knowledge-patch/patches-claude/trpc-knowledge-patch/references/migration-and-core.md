@@ -1,83 +1,51 @@
 # Migration and Core APIs
 
-## Contents
+The lazy-load retry and merged-router updates below come from batch `2026-11-trpc-server-release-notes`; their individual release versions are retained.
 
-- [Removed interop mode](#removed-interop-mode)
-- [Router composition](#router-composition)
-- [Runtime error and proxy compatibility](#runtime-error-and-proxy-compatibility)
-- [Direct in-process calls](#direct-in-process-calls)
-- [Lazy-loaded routers](#lazy-loaded-routers)
+## Client calls and type helpers
 
-## Removed interop mode
+### In-process client calls with `unstable_localLink`
 
-The temporary `.interop()` compatibility layer has been removed. If an
-application still uses it, first complete the older procedure migration to the
-router/procedure/middleware builder API, then upgrade. Do not recreate the
-compatibility layer locally.
-
-## Router composition
-
-### Inline sub-router shorthand
-
-A nested object in a router definition is a sub-router. Use an extra `router()`
-call only when it adds useful composition behavior.
-
-```ts
-import { publicProcedure, router } from './trpc';
-
-export const appRouter = router({
-  account: {
-    profile: publicProcedure.query(() => ({ name: 'Ada' })),
-  },
-});
-```
-
-The procedure remains available at `account.profile` and participates in type
-inference as if the nested value had been wrapped in `router()`.
-
-## Runtime error and proxy compatibility
-
-### Cross-context errors
-
-Errors created inside a Node `vm` context are recognized correctly after they
-cross into the main context (since 11.15.0). Do not rely on `instanceof`-only
-application workarounds to make tRPC classify these errors.
-
-### React proxy coercion
-
-The server proxy created through `createInnerProxy` tolerates React 19 coercion
-(since 11.17.0). React can inspect or coerce a proxy without making the tRPC
-server proxy unusable.
-
-## Direct in-process calls
-
-`unstable_localLink` is a terminating client link that runs queries, mutations,
-and subscriptions directly against a router. Use it when client semantics are
-useful but an HTTP hop is not.
+`unstable_localLink` terminates a client link chain with in-process queries, mutations, and subscriptions, including abort signal support. Its zero-argument `createContext` returns a promise for each procedure call, and the link also accepts `transformer` and `onError` options. [Local Link](https://trpc.io/docs/client/links/localLink)
 
 ```ts
 import { createTRPCClient, unstable_localLink } from '@trpc/client';
-import { appRouter, type AppRouter } from './server';
+import { appRouter } from './server';
 
-const client = createTRPCClient<AppRouter>({
+const client = createTRPCClient<typeof appRouter>({
   links: [
     unstable_localLink({
       router: appRouter,
-      createContext: async () => ({ requestId: crypto.randomUUID() }),
-      onError: ({ error, path }) => console.error(path, error),
+      createContext: async () => ({}),
+      onError({ error, path }) {
+        console.error(path, error);
+      },
     }),
   ],
 });
 ```
 
-Create context for every operation. The link retains ordinary client behavior,
-including abort signals, transformers, and `onError` handling; do not treat it
-as a raw direct function call.
+### Client resolver type exports (11.11.0)
 
-## Lazy-loaded routers
+`@trpc/client` now exports `SubscriptionResolver` and `ResolverDef`, so client-side helpers can use the library's resolver types directly.
 
-Wrap a dynamic import with `lazy()` to defer loading a child router. This can
-reduce cold-start work without changing the procedure path or call syntax.
+```ts
+import type { ResolverDef, SubscriptionResolver } from '@trpc/client';
+```
+
+### Subscription inference helpers (11.17.0)
+
+tRPC adds TypeScript helpers for deriving subscription types from procedure definitions. [#7303](https://github.com/trpc/trpc/pull/7303)
+
+### React 19 proxy coercion (11.17.0)
+
+React 19 can coerce tRPC proxy values created by `createInnerProxy` without triggering a proxy error. [#7336](https://github.com/trpc/trpc/pull/7336)
+
+## Router loading and composition
+
+### Lazy router imports
+
+A child router can use `lazy` from `@trpc/server` to load its module on demand while keeping the usual procedure paths. Return the import directly when the module exports exactly one router, or select the desired export when it exports several. [Dynamically load routers](https://trpc.io/docs/server/merging-routers#lazy-load)
 
 ```ts
 import { lazy } from '@trpc/server';
@@ -89,5 +57,59 @@ export const appRouter = router({
 });
 ```
 
-Import a module directly when it has exactly one router export. When the module
-has multiple exports, resolve the promise to the intended router explicitly.
+### Retry a failed lazy router load
+
+Starting in 11.29.8, a rejected `lazy()` router load can be retried when another request needs that router. [#8150](https://github.com/trpc/trpc/pull/8150)
+
+### Root options for merged routers
+
+As of 11.28.6, `mergeRouters` keeps the first router's root options. Put the router whose root options you want to use first. [#8068](https://github.com/trpc/trpc/pull/8068)
+
+## Standalone adapters
+
+### Standalone adapter base paths
+
+The standalone adapter's `basePath` defaults to `'/'` and strips the configured prefix from the request pathname before procedure lookup, so `'/trpc/'` maps `/trpc/post.list` to `post.list`. When sharing a Node server, check the prefix before forwarding requests to the tRPC handler. [Custom base path](https://trpc.io/docs/server/adapters/standalone#custom-basePath)
+
+```ts
+import { createServer } from 'node:http';
+import { createHTTPHandler } from '@trpc/server/adapters/standalone';
+import { appRouter } from './appRouter';
+
+const basePath = '/trpc/';
+const handler = createHTTPHandler({ router: appRouter, basePath });
+
+createServer((req, res) => {
+  if (req.url?.startsWith(basePath)) {
+    return handler(req, res);
+  }
+  res.statusCode = 404;
+  res.end('Not Found');
+}).listen(3001);
+```
+
+### Standalone HTTP/2 handler and context
+
+Pass the handler returned by `createHTTP2Handler` to Node's HTTP/2 server. The adapter's `CreateHTTP2ContextOptions` provides the HTTP/2 `req` and `res` objects and tRPC request metadata in `info`. [HTTP/2](https://trpc.io/docs/server/adapters/standalone#http2)
+
+```ts
+import { readFileSync } from 'node:fs';
+import { createSecureServer } from 'node:http2';
+import {
+  createHTTP2Handler,
+  type CreateHTTP2ContextOptions,
+} from '@trpc/server/adapters/standalone';
+import { appRouter } from './appRouter';
+
+const handler = createHTTP2Handler({
+  router: appRouter,
+  createContext({ req }: CreateHTTP2ContextOptions) {
+    return { headers: req.headers };
+  },
+});
+
+createSecureServer(
+  { key: readFileSync('key.pem'), cert: readFileSync('cert.pem') },
+  handler,
+).listen(3001);
+```

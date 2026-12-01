@@ -1,229 +1,218 @@
 ---
 name: opa-knowledge-patch
 description: Open Policy Agent (OPA)
-version: "1.18.0"
+version: "1.23.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Open Policy Agent (OPA) Knowledge Patch
+# Open Policy Agent compatibility guidance
 
-Use this skill when migrating, writing, embedding, building, or operating OPA.
-Determine the actual OPA and Rego versions from the project, bundle manifest,
-binary, or deployment configuration before applying version-dependent advice.
-Read the topic reference that matches the task; mixed-version bundles, Go
-embedders, and standalone servers have different compatibility boundaries.
+Load this skill when migrating Rego, building or signing bundles, using partial
+evaluation or data filters, embedding OPA in Go, or changing server configuration.
+It also covers testing, formatting, built-ins, authentication, logs, and tracing.
+Use the topic references for complete guidance, examples, and version attribution.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [rego-language-and-builtins.md](references/rego-language-and-builtins.md) | Rego v1 syntax, safety, rule behavior, strings, arrays, schemas, URI/time/graph built-ins |
-| [bundles-partial-evaluation-and-wasm.md](references/bundles-partial-evaluation-and-wasm.md) | Bundle versioning, optimized and plan bundles, Compile API SQL, partial evaluation, Wasm |
-| [cli-testing-and-formatting.md](references/cli-testing-and-formatting.md) | Migration checks, parsing, tests, coverage, formatter, debugger, REPL, build toolchains |
-| [go-sdk-ast-and-extensibility.md](references/go-sdk-ast-and-extensibility.md) | Go v1 imports, Rego/SDK options, AST and oracle behavior, custom built-ins and rule sources |
-| [plugins-auth-and-observability.md](references/plugins-auth-and-observability.md) | REST authentication, decision logs, logger plugins, metrics, tracing, bundle/status plugins |
-| [server-runtime-and-security.md](references/server-runtime-and-security.md) | Server binding and routing, runtime limits, configuration, HTTP behavior, security upgrades |
+| [Rego language and built-ins](references/rego-language-and-builtins.md) | Rule heads, language opt-ins, type checking, precision, strings, collections, JWT, URI, YAML, schemas |
+| [Bundles, partial evaluation, and Wasm](references/bundles-partial-evaluation-and-wasm.md) | Compatibility manifests, roots, signatures, optimization, plans, Wasm, residual policies, SQL and Solr filters |
+| [CLI, testing, and formatting](references/cli-testing-and-formatting.md) | Migration, compatibility flags, tests, coverage, formatting, inspection, debugging, automation |
+| [Go SDK, AST, and extensibility](references/go-sdk-ast-and-extensibility.md) | Transports, caches, AST, compiler stages, oracle, runtime extensions, bundle readers, query cleanup |
+| [Plugins, authentication, and observability](references/plugins-auth-and-observability.md) | Decision logs, masking, buffering, metrics, tracing, REST authentication, TLS, discovery, lifecycle |
+| [Server runtime and security](references/server-runtime-and-security.md) | Authorization, API metadata, HTTP, configuration, resource limits, source builds, security rebuilds |
 
-## Breaking changes and migration hazards
+## Breaking changes and deprecations
 
-### Rewrite policies for Rego v1
+### Preserve rule shapes during migration
 
-Rules with bodies require `if`; multi-value rules require `contains`. The
-keywords `in`, `every`, `if`, and `contains` are enabled by default, so their
-`future.keywords` imports add no compatibility behavior. Value assignments can
-still omit `if`, while solitary reference heads such as `p.a` are invalid.
-
-```rego
-package authz
-
-allow if input.user == "alice"
-
-reasons contains "missing role" if {
-	not input.role
-}
-
-limit := 10
-```
-
-Duplicate or shadowing imports now fail compilation, and `input` and `data`
-cannot be rule or variable names. The deprecated built-ins `any`, `all`,
-`re_match`, `net.cidr_overlap`, `set_diff`, the `cast_*` family, and
-`cast_null` are removed. Use the migration commands below before normal linting.
+Use the OPA 1.0 formatter to migrate legacy syntax, then validate both Rego versions
+with strict checking. The formatter's `--write` flag updates files in place.
 
 ```sh
-opa check --v0-v1
-opa check --v0-v1 --strict
-opa fmt --write --v0-v1
-regal lint
+opa fmt --write --v0-v1 ./policy
+opa check --v0-v1 --strict ./policy
 ```
 
-### Upgrade bundle producers first
+A legacy `p.a { true }` adds a set member: use `p contains "a" if { true }`.
+Changing it to `p.a if { true }` produces an object field instead.
+The deeper `q.a.b { true }` already produces a nested object; its bare form
+`q.a.b` needs an explicit assignment to preserve the `true` value.
 
-Upgrade producers before consumers so bundle manifests carry `rego_version`.
-Bundles built by OPA v0.64.0 or later embed it, and the embedded value takes
-precedence over `--v1-compatible`. While v0 consumers remain, keep policy
-v0-compatible and build from v1 with `--v0-compatible`, unless each module
-imports `rego.v1`. A v1 consumer of a bundle from an older producer also needs
-`--v0-compatible`.
+OPA 1.0 rejects shadowing imports and reserves `input` and `data` against rule
+declarations and variable assignments. Before migrating to Rego v1, replace
+`any`, `all`, `re_match`, `net.cidr_overlap`, `set_diff`, `cast_array`, `cast_set`,
+`cast_string`, `cast_boolean`, `cast_null`, and `cast_object`.
 
-### Update Go imports and registration order
+### Keep bundle syntax compatible with consumers
 
-Move all OPA imports to `/v1/` paths, including `rego`, `sdk`, `ast`, `bundle`,
-`compile`, `types`, and `topdown`:
-
-```go
-import "github.com/open-policy-agent/opa/v1/rego"
-```
-
-Legacy paths remain deprecated compatibility aliases. Register custom built-ins
-before any evaluations or concurrent registry users start because
-`RegisterBuiltin` is not thread-safe.
-
-### Recheck newly rejected policy forms
-
-OPA now rejects leading-zero numbers, unsafe reads on the right of `:=`, and a
-single rule name that mixes partial-set and partial-object definitions. Bind an
-assignment input before reading it:
-
-```rego
-allow if {
-	y = 7
-	x := y
-	x == 7
-}
-```
-
-Optimized bundle entrypoints must contain at least a package and rule, for
-example `opa build -O=1 -e=authz/allow .`. `opa check --bundle` also rejects
-overlap between JSON/YAML base documents and virtual documents.
-
-### Account for server-facing changes
-
-`opa run --server` binds to localhost. Set an explicit address when another
-host or container must connect:
+Consumers use the manifest's `rego_version` ahead of runtime compatibility mode.
+Upgrade producers first and use `--v0-compatible` while v0.x consumers remain.
+Use the same flag on v1.0 consumers loading unversioned bundles with legacy Rego.
 
 ```sh
-opa run --server --addr 0.0.0.0:8181
+opa build --v0-compatible ./policy
 ```
 
-The server uses Go's `http.ServeMux`, every HTTP server applies a 32-second
-`ReadHeaderTimeout`, and startup now warns about unknown configuration keys.
-Adapt direct router integrations, slow header senders, and configuration
-validation accordingly.
+On v0.x releases that write versioned manifests, `opa build --v1-compatible`
+builds Rego v1 policies and records `rego_version: 1`.
+When v0.x consumers support `rego.v1` and select syntax through module imports,
+add `import rego.v1` to each migrated module.
 
-## Security-sensitive actions
+### Update bundle roots and signatures
 
-### Patch standalone Data API servers
+OPA 1.23.0 roots a local bundle directory at its exact `.manifest`, even below the
+supplied path. Files above that directory are excluded; `opa build` and `opa sign`
+warn. For local tarballs, put `.manifest`, `.signatures.json`, and `patch.json`
+at the archive root. The bundle plugin still loads HTTP and OCI bundles and their
+persisted copies with misplaced descriptors, warning at each load.
+Rebuild affected bundles with `opa build -b ./bundle`, using the extracted manifest
+directory, before a future release rejects them.
 
-OPA 1.4.0 closes CVE-2025-46569, in which attacker-controlled Data API path
-text could inject Rego and redirect a request, force a result, or consume
-compute. Treat deployments as exposed when intermediaries pass untrusted text
-into paths or authorization policy does not exactly constrain `input.path`.
+OPA 1.23.0 signs bundle-root-relative paths with `/` separators. Re-sign directory
+bundles signed with older `opa sign` or `opa build -b`, and update
+`--exclude-files-verify` patterns. Sign merged builds separately to cover the new
+root manifest. OPA 1.22.0 requires the exact basename `.signatures.json` at any
+directory depth and rejects multiple such files; re-sign affected bundles so
+ordinary files ending in `signatures.json` are covered too.
 
-### Patch PostgreSQL SQL-filter encoders
+In OPA 1.21.3, a bundle or discovery `signing` block requires snapshot signatures.
+`signing.keyid` selects the verification key; top-level `keys` alone causes a
+startup warning. With verification enabled, delta bundles are rejected by default.
+To accept unsigned deltas, set `bundles.<name>.signing.allow_unsigned_delta_bundles`
+or `discovery.signing.allow_unsigned_delta_bundles` to `true`.
+Snapshot bundles still require signatures.
 
-Upgrade Compile API deployments that emit PostgreSQL filters. Corrected
-encoding quotes non-bare field-name segments and escapes embedded quotes;
-earlier encoders could insert caller-controlled dynamic keys into identifier
-positions and permit SQL injection.
+### Recheck type-sensitive policies and data
 
-### Prefer the fixed point releases
+- The right side of `:=` must be safe independently of its left side. Bind inputs
+  in another expression, or use `some k` followed by `v := obj[k]`.
+- OPA 1.22.0 rejects a `some … in` binding if its introduced variable appears in
+  the collection expression. Use a separate collection reference.
+- OPA 1.21.0 rejects iteration on literal empty collections. OPA 1.22.2 accepts
+  `some x in []` and lookups such as `m[_]` for `m := {}`; non-constant iteration
+  yields no bindings, while `[][0]` still raises `rego_type_error`.
+- OPA 1.21.0 checks `in` operands against collection types. Comparing `{}` or `[]`
+  to a statically nonempty value is a type error; use `count(x) == 0` for emptiness.
+  Set comparisons such as `{"foo"} == set()` still compile.
+- OPA 1.21.0 loads bare `y`, `n`, `yes`, `no`, `on`, and `off` as YAML strings in
+  `--data`, bundles, server configuration, and `yaml.unmarshal`.
+  Use `true` and `false` for booleans.
+- Partial set and partial object rules sharing a name are rejected. OPA 1.23.0
+  allows different rule kinds under a shared prefix when reference heads are disjoint.
 
-Use 1.4.2 when versioned capabilities matter; 1.4.1 omitted its capability
-file. Use at least 1.13.2 for its Go standard-library security rebuild, 1.16.1
-to avoid the 1.16.0 shutdown hang, 1.17.1 for the corresponding Go security
-rebuild, 1.18.1 or later for long-running servers affected by the
-`AnnotationSet` leak, and 1.19.1 for the later Go security rebuild.
+### Check filters, integrations, and artifacts
 
-## High-value current features
+Upgrade Compile API SQL emitters to OPA 1.19.0 or later for the SQL injection fix.
+OPA 1.23.0 rejects `startswith`, `endswith`, and `contains` for MySQL filters,
+including multitarget requests containing `mysql`: their former `LIKE` translation
+uses case- and accent-insensitive matching under default MySQL collations.
 
-### Compile queries into PostgreSQL filters
+OPA caches the result of `HTTPAuthPlugin.NewClient()` once per REST client
+instance. Move per-request authentication and side effects to `Prepare()`.
+Go integrations using `gorilla/mux` directly with
+OPA's router need to adapt to `net/http.ServeMux`.
+OPA 1.22.0 deprecates the `_static` binaries.
 
-The Compile API can emit a PostgreSQL `WHERE` filter. Mark unknown data
-references in document-scoped metadata and request
-`application/vnd.opa.sql.postgresql+json`:
+## Language features and built-ins
 
-```rego
-package filters
-
-# METADATA
-# scope: document
-# compile:
-#   unknowns: [input.fruits]
-include if input.fruits.name == input.favorite
-```
-
-### Use improved negation deliberately
-
-`import future.keywords.not` opts into semantics that place all expanded parts
-of a composite expression inside the negated body. Import it for policies using
-`not`; unlike older future-keyword imports, it changes Rego v1 behavior.
+OPA 1.22.0's `import rego.v2` enables `and`, `or`, and improved `not` semantics
+together, implies `rego.v1` in a v0 module, and requires `rego_v2_import`.
+Set the bundle manifest's `rego_version` to `2`, or select versions per module
+with `file_rego_versions`. Go callers can select `ast.RegoV2`.
+The `rego_v2` capability also implies `template_strings`
+and `keywords_in_refs`.
 
 ```rego
 package example
 
-import future.keywords.not
+import rego.v2
 
-blocked(name) if startswith(name, "blocked-")
-
-allow if {
-	not blocked(input.user)
-}
+allow if input.user.admin or not (input.user.suspended or input.user.locked)
 ```
 
-### Parameterize tests and control execution
+With `import future.keywords.not`, argument evaluation occurs inside negation,
+so `not` succeeds when a nested expression is undefined.
+Template strings use `$"...{expression}..."`; undefined expressions insert
+`<undefined>` and evaluation continues.
 
-Generate named cases from a test rule head. Each case is reported separately.
-Tests run in parallel by default using one execution thread per available CPU;
-set `--parallel=1` for order-sensitive suites.
+| Built-in | Behavior |
+| --- | --- |
+| `array.flatten` | Combines nested arrays; OPA 1.13.1 fixes single-item arrays |
+| `strings.split_n(s, delimiter, n)` | Positive counts select first fields; negative counts select last fields in original order; zero returns an empty array; oversized counts return all fields |
+| `uri.parse` / `uri.is_valid` | Parses RFC 3986 components, omitting empty ones; tests whether a URI can be parsed |
+| `json.match_schema` | Accepts array documents; supports `pattern` validation |
+| `json.pointer_escape` | Escapes one JSON Pointer token: `"a/b~c"` becomes `"a~1b~0c"` |
 
-```rego
-test_concat[note] if {
-	some note, tc in {
-		"empty": {"a": [], "b": [], "want": []},
-		"filled": {"a": [1], "b": [2], "want": [1, 2]},
-	}
-	array.concat(tc.a, tc.b) == tc.want
-}
+## Partial evaluation and data filtering
+
+The Go Rego API and Compile API can opt in to nondeterministic built-ins during
+partial evaluation; `http.send` can then run when its arguments are known.
+OPA 1.21.0 treats `json.verify_schema` and `json.match_schema` as nondeterministic.
+Opt in if those calls should run during partial evaluation.
+
+OPA 1.22.0 unrolls `every` over known collections when its body contains unknowns,
+with a 32-element limit across nested `every` expressions. The Compile API can
+translate the resulting conjunction of one condition per element for filtering.
+
+POST to `/v1/compile/<path>` with the SQL media type in `Accept` for SQL filters.
+OPA 1.23.0's `application/vnd.opa.lucene.solr+json` produces a query for Solr's
+`fq` or `q`. Use the searched document as the single unknown and request this
+target on its own. Declare multivalued fields with `schemas` annotations and
+match their elements with expressions such as `"a" in input.doc.tags`.
+
+## Tests, formatting, and inspection
+
+`opa test` runs in parallel by default with one worker per available CPU core.
+Named parameterized tests report each case and fail the rule if any case fails.
+
+```sh
+opa test . --parallel=1
+opa test --fail-on-empty -r 'test_allow' ./policy
+opa test --strict-builtin-errors ./policy
 ```
 
-### Configure structured rotating logs
+These commands select sequential execution, fail when no tests run, and surface
+built-in evaluation errors respectively. `opa test --coverage` reports source
+ranges and tracks inline rule heads and conjunction expressions; refresh coverage
+baselines and check report consumers. `opa inspect -a ./bundle` includes labels.
+`opa fmt --drop-v0-imports < policy.rego` applies import removal to stdin.
 
-Select `file_logger` for runtime logs and point decision logs at the same
-plugin. It writes rotating structured JSON; custom builds can register another
-`log/slog.Handler` and use `BufferedLogger` for messages emitted before plugin
-initialization.
+## Decision logs, metrics, and server operations
 
-```yaml
-server:
-  logger_plugin: file_logger
-decision_logs:
-  plugin: file_logger
-plugins:
-  file_logger:
-    path: /var/log/opa/server.log
-    max_size_mb: 100
-    max_age_days: 28
-    max_backups: 3
-    compress: true
-    level: info
-```
+Set `decision_logs.reporting.buffer_type` to `event` to reduce lock contention
+under heavy load; this relaxes the default buffer's memory-footprint guarantees.
+Set `decision_logs.reporting.trigger` to `immediate` to upload when the configured
+chunk size is reached; the configured delay still bounds a partially filled chunk's wait.
 
-### Use the pure-Go Wasm runtime
+Decision-log masking paths support zero-based array indexes. Mask and drop policy
+events include `trace_id`, `span_id`, and `request_context`; OPA 1.22.0 adds
+`metrics` and `error`, array-rooted `input` and `result` masking, and SDK masking
+of the nondeterministic built-in cache.
+Decision logs merge labels for each successfully evaluated rule and deduplicate
+identical maps; annotation precedence is
+`subpackages` < `package` < `document` < `rule`.
 
-The `wasm` evaluation target and WASM SDK use wazero, so Wasm-enabled builds no
-longer require cgo or a C toolchain. Re-test policies with corrected reference
-heads and preserve `print` explicitly when building bundles that need it.
+Set `distributed_tracing.type` to `http` for HTTP collectors and use
+`distributed_tracing.exclude_paths` to omit selected paths. OPA supports OTLP
+metrics exports with custom request headers and resource attributes.
+Set `--log-level-request=debug` to hide HTTP request/response entries at the
+general `info` level. OPA restarts its serving routine when reloading a changed
+configuration file to apply the updated configuration.
 
-## Working method
+## Go integration and Wasm lifecycle
 
-1. Identify the binary, module, bundle manifest, and Rego compatibility mode.
-2. Read the relevant topic reference before changing policy or configuration.
-3. Apply security and breaking-change guidance before adopting new features.
-4. Re-run policy checks, tests, partial evaluation, bundle validation, and any
-   affected Wasm or server integration tests.
-5. Prefer project manifests, source, tests, and observed runtime behavior when
-   they disagree with generic guidance.
+Use `EvalHTTPRoundTrip` for an evaluation or `WithHTTPRoundTrip` for a query.
+Their callback receives OPA's configured transport and returns the
+`http.RoundTripper` used by `http.send`. The SDK also supports a transport per
+`Decision`. `WithStageAfterID` takes an `ast.StageID`; update callers holding
+stage names in string variables.
+
+The `wasm` target and Wasm SDK use pure-Go `wazero`, removing their cgo build
+dependency. Linear memory is on the Go heap and appears in heap profiles.
+In OPA 1.23.0, `Rego.Eval` closes its Wasm engine after evaluation, and closing
+a prepared query closes the Wasm resolvers it loaded.

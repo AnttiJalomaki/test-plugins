@@ -8,216 +8,203 @@ metadata:
 ---
 
 
-# AWS SDK Knowledge Patch
+# AWS SDK compatibility guidance
 
-Use this skill when working with AWS SDK or CLI lifecycle changes, shared client
-defaults, recently added service operations, or changed request and response
-models. Identify the language, SDK major line, runtime, service client, and
-deployment environment before applying guidance.
+Use this skill when updating AWS SDK dependencies, configuring authentication
+or retries, or implementing the service APIs described in the references.
+Load the reference matching the task for full API names, conditions, and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [lifecycle-runtimes-and-packaging.md](references/lifecycle-runtimes-and-packaging.md) | SDK and tool lifecycle, runtime support, packaging, removed clients, and deprecated APIs |
-| [client-configuration-auth-and-retries.md](references/client-configuration-auth-and-retries.md) | Endpoints, retries, authentication, checksums, protocols, tracing, and compatibility-sensitive validation |
-| [compute-deployment-and-networking.md](references/compute-deployment-and-networking.md) | CloudFormation, compute, containers, databases, networking, streaming infrastructure, and disaster recovery |
-| [observability-security-and-governance.md](references/observability-security-and-governance.md) | Monitoring, logs, IAM, security services, compliance, certificates, and organization controls |
-| [data-marketplace-and-customer-services.md](references/data-marketplace-and-customer-services.md) | Analytics, data platforms, billing, Marketplace, Connect, media, and customer-facing APIs |
-| [serverless-ai-storage-and-cdk.md](references/serverless-ai-storage-and-cdk.md) | Lambda, AgentCore, Bedrock, SageMaker, vector storage, backup access, and CDK Mixins |
+| [Lifecycle, runtimes, and packaging](references/lifecycle-runtimes-and-packaging.md) | Maintenance and retirement, .NET migration, JavaScript packaging, language runtimes, wire protocols |
+| [Client configuration, authentication, and retries](references/client-configuration-auth-and-retries.md) | Credential refresh, signing, TLS, retry defaults, endpoints, identity and session APIs |
+| [Compute, deployment, and networking](references/compute-deployment-and-networking.md) | EC2, Auto Scaling, containers, CloudFormation, deployment, routing, edge delivery, recovery |
+| [Observability, security, and governance](references/observability-security-and-governance.md) | Metrics, logs, traces, security services, certificates, keys, organization controls |
+| [Serverless, AI runtimes, storage, and CDK](references/serverless-ai-storage-and-cdk.md) | Lambda durable execution, AgentCore, Agent Registry, Bedrock, SageMaker, S3, storage transfers, CDK |
+| [Data, marketplace, and customer services](references/data-marketplace-and-customer-services.md) | Databases, analytics, streaming, customer engagement, media, health, billing, licensing |
 
-## Breaking changes and migrations
+## Breaking changes and deprecations
 
-### Move .NET SDK v3 applications to v4
+### Dependency and packaging changes
 
-The .NET SDK v3 is unsupported. Upgrade every `AWSSDK.*` dependency together
-to 4.0.0 or later because v3 and v4 core and service packages cannot coexist.
+Maintenance releases contain only critical bug fixes and security updates;
+support for new Regions and service API changes freezes when maintenance starts.
+End of support stops releases, while published versions remain available
+through public package managers.
 
-.NET v4 collection properties default to `null` rather than empty collections.
-Null-check before iteration and preserve the difference between unset and
-explicitly empty request collections.
+Upgrade every `AWSSDK.*` package to 4.0.0 or later together. Mixing .NET V3 and V4
+service packages causes conflicts through their shared `AWSSDK.Core` dependency.
+V4 request and response collections default to `null`; check before iterating.
+Set `Amazon.AWSConfigs.InitializeCollections = true;` to retain V3 initialization
+during migration.
 
-```csharp
-if (response.Items is not null)
-{
-    foreach (var item in response.Items) { /* ... */ }
-}
-```
+Starting in 3.1076.0, configure JavaScript v3 bundlers to resolve `dist-es`.
+The `dist-cjs` build dropped bundler support, and 3.1077.0 removes its remaining
+React Native bundling instructions.
 
-During a staged migration, this compatibility switch temporarily restores the
-old initialization behavior:
+The SDK release removes `@aws-sdk/client-iot-events`,
+`@aws-sdk/client-iot-events-data`, `@aws-sdk/client-panorama`, and
+`@aws-sdk/client-simspaceweaver` in 3.1077.0. Version 3.1155.0 drops
+`@aws-sdk/client-finspace`, `@aws-sdk/client-finspace-data`, and
+`@aws-sdk/client-tnb` following their service shutdowns.
+Lookout for Equipment operations are deprecated starting in 3.1162.0;
+the service reached end of support on October 7, 2026.
 
-```csharp
-Amazon.AWSConfigs.InitializeCollections = true;
-```
+### Changed response shapes, limits, and defaults
 
-### Retire unsupported tools and APIs
+- Entity Resolution deletes return HTTP 404 with `ResourceNotFoundException`
+  for missing resources. Workflows treating absence as success must handle it.
+- Inspector2 removes `Tags` from code security integration and scan configuration
+  list results. RTB Fabric `GetResponderGateway` replaces `inboundLinksCount`
+  with `linksRequestedCount`.
+- GuardDuty AI Protection findings use a guardrails list; singular
+  `GuardrailArn` and `GuardrailVersion` fields are deprecated.
+- EKS deprecates `EncryptionConfig.resources`. Clusters running Kubernetes 1.28
+  or later apply envelope encryption to all Kubernetes API data by default.
+- EMR on EKS lowers the upper limit for both `maxInQueueDepth` and
+  `maxConcurrency` from 10,000 to 1,000.
+- Auto Scaling describe requests include managed resources by default.
+  Set `IncludeManagedResources` to `false` to exclude them.
+- CloudWatch `EnableTagEnrichment` defaults to `true`, adding resource ARN and
+  tag labels to vended metrics for PromQL. Set it to `false` for basic enrichment
+  without resource tags.
+- STS raises maximum session token size to 4,096 bytes and removes the packed
+  policy size limit. `PackedPolicySize` is deprecated.
+- Network Firewall introduces the Firewall Proxy API and deprecates the
+  Egress Proxy API in 3.1169.0.
 
-- Move AWS Tools for PowerShell v4 installations to v5.
-- Prefer AWS CLI v2 for upgrades and new deployments; CLI v1 is in maintenance.
-- Do not build new integrations on Amazon Cloud Directory.
-- Treat Amazon A2I `StartHumanLoop` as restricted to recognized existing
-  customers.
-- Replace deprecated Chime SDK Voice proxy-session and voice-connector proxy
-  operations.
+### Marketplace and protocol compatibility
 
-### Update JavaScript v3 packaging and clients
+For new SaaS integrations, `ResolveCustomer` omits `CustomerIdentifier`.
+Use `CustomerAWSAccountId` and `LicenseArn` in `BatchMeterUsage`.
+Metering records are accepted up to 24 hours after the event; the separate
+6-hour grace period at the end of a billing cycle still applies.
 
-- Bundlers must consume `dist-es`; `dist-cjs` is no longer a bundler target.
-- IoT Events, IoT Events Data, Panorama, and SimSpace Weaver clients were
-  removed. Migrate or hold the prior release deliberately.
-- Node.js 18 and pre-ES2023 targets are unsupported. Plan to leave Node.js 20
-  and pre-ES2024 before their scheduled support end.
+Smithy RPC v2 CBOR is added alongside existing JSON protocols for multiple
+clients. Account for CBOR when inspecting, decoding, or mocking their traffic.
+The packaging reference records the affected clients and the removal of CBOR
+from Pricing Calculator and Recommended Actions.
 
-### Handle changed response and validation behavior
+## Retry and client configuration
 
-- Entity Resolution delete operations now raise a 404
-  `ResourceNotFoundException` for missing resources; idempotent deletion must
-  catch it.
-- Inspector2 list responses no longer contain `Tags` on code-security
-  integrations or scan configurations.
-- New Marketplace metering integrations must use `CustomerAWSAccountId` and
-  `LicenseArn`, not `CustomerIdentifier`.
-- Outposts phone numbers, Organizations free text, DSQL Kinesis ARNs, and
-  headquarters country/subdivision pairs have stricter validation.
-- Connect WebRTC access denial is now `AccessDeniedException`, not an internal
-  server error.
+The announced November 2026 rollout changes `standard` and `adaptive` retry
+behavior even when either mode is explicitly configured. SDKs and tools that
+defaulted to `legacy`, including Java 2.x, Python, Ruby, PHP, C++, and the CLI,
+move to `standard`. JavaScript v3 enables this behavior in 3.1166.0.
 
-Read the lifecycle and client-configuration references before changing pinned
-dependencies, runtime targets, generated models, or exception handling.
+On releases with opt-in support, `AWS_NEW_RETRIES_2026=true` enables the change
+before rollout. After rollout the flag is ignored. Override individual settings
+such as `max_attempts` or backoff, or use `AWS_RETRY_MODE=legacy` where supported
+to restore legacy behavior.
 
-## Shared client defaults
+The updated quota contains 500 tokens. Transient retries cost 14 tokens and
+start from a jittered 50 ms base delay; throttling retries cost 5 tokens and
+start from a jittered 1,000 ms base delay. Quota exhaustion can stop retries
+before the attempt limit.
 
-### Regional STS endpoints
+DynamoDB and DynamoDB Streams default to four total attempts and a 25 ms
+transient-error base delay. Long-poll operations such as SQS `ReceiveMessage`
+apply backoff before returning an error when the retry quota is depleted.
 
-Python, PHP, C++, and .NET SDKs and AWS Tools for PowerShell now default to
-Regional STS endpoints. AWS CLI v1 remains the exception among generally
-available SDKs and CLIs. Do not assume implicit STS traffic routes through
-`us-east-1` after an upgrade.
+Generated JavaScript clients set a service-specific default socket timeout
+starting in 3.1162.0. SSO refresh throttling is scoped to each session, and
+the token provider awaits a refresh already in flight for concurrent callers.
+Login refreshes use the sign-in Region recorded in the cache from 3.1167.0.
 
-### Retry rollout
+## Authentication and endpoint selection
 
-Supporting releases can opt into revised `standard` and `adaptive` behavior:
+Set `auth_scheme_preference`, `AWS_AUTH_SCHEME_PREFERENCE`, or, in Java 2.x and
+Kotlin, `aws.authSchemePreference` to order `sigv4`, `sigv4a`, and `httpBearerAuth`.
+Choices are comma-separated; spaces and tabs are ignored. Unset preferences,
+or a service offering none of the preferred schemes, use service-model defaults.
 
-```sh
-export AWS_NEW_RETRIES_2026=true
-```
+Set `sigv4a_signing_region_set` or `AWS_SIGV4A_SIGNING_REGION_SET` for a default
+comma-separated Region set only when SigV4a is selected. If unset, the request
+determines the Region set. The authentication reference gives SDK support limits.
 
-The revised behavior becomes the default in November 2026. Explicit `legacy`,
-maximum-attempt, and backoff settings remain unchanged. Before rollout, unset
-the flag to revert; afterward, configure individual retry options or use
-`AWS_RETRY_MODE=legacy` where supported.
+The regional STS endpoint default applies to the Python, PHP, C++, and .NET SDKs
+and Tools for PowerShell. Use `legacy` where supported to retain the previous
+endpoint behavior. CLI v1 defaults to the global endpoint.
 
-Updated standard retries use a 500-token quota. Transient retries cost 14
-tokens and start at 50 ms; throttling retries cost 5 and start at 1,000 ms.
-DynamoDB and DynamoDB Streams start at 25 ms and use four attempts by default.
-Long-poll operations delay before surfacing quota exhaustion to prevent hot
-loops.
+The planned public HTTPS rollout requires TLS 1.3 or later and hybrid ECDH and
+ML-KEM key agreement support in the client TLS stack. SDK and CLI deployments
+may need TLS dependency updates. Existing certificates can be reused for hybrid
+key agreement on the managed TLS termination covered by the rollout plan.
 
-### Authentication-scheme preference
+## S3 transfers, vectors, and DynamoDB
 
-Current SDK lines and CLI v2 can prioritize supported signing schemes:
+`@aws-sdk/lib-transfer-manager` supports local directory uploads, file downloads,
+worker-thread downloads, and directory downloads. Version 3.1152.0 publishes it
+as a preview package. Its file-download `O_DIRECT` path is opt-in.
+Upload handling honors a file read stream's byte range; workers honor the
+declared checksum algorithm and retry `UploadPart`.
 
-```ini
-[default]
-auth_scheme_preference=sigv4a,sigv4
-sigv4a_signing_region_set=us-east-1,us-west-2
-```
+`@aws-sdk/lib-storage` corrects symlink stream sizing and aborts uploads when
+the part count does not match. Multipart abort handling includes
+`CompleteMultipartUpload` failures; CRC64NVME checksums are preserved through
+completion. The storage reference gives the respective release conditions.
 
-Environment equivalents are `AWS_AUTH_SCHEME_PREFERENCE` and
-`AWS_SIGV4A_SIGNING_REGION_SET`; the JVM property is
-`aws.authSchemePreference`. Valid preferences are `sigv4`, `sigv4a`, and
-`httpBearerAuth`. Unsupported legacy SDK lines keep their service defaults.
+Create an S3 Vectors bucket and index through `s3vectors`. Set dimension to the
+embedding model's output length and choose cosine or Euclidean distance.
+An index supports up to 2 billion vectors, and `--top-k` accepts up to 100.
+A vector can have up to 50 metadata keys; up to 10 can be designated
+non-filterable at index creation. Query embeddings use a `float32` JSON array.
+Metadata prefiltering for filtered queries can improve recall.
 
-### Transport and tracing
+DynamoDB `ExportTableToPointInTime` accepts `FilterExpression`,
+`ProjectionExpression`, and `KeyConditionExpression`. Use `StartBulkPutItems`
+to load an S3 dataset asynchronously into an existing table.
+Batch-get paginators in the low-level and document clients iterate results
+across requests when a batch has unprocessed keys.
 
-- Keep TLS 1.3 enabled and SDK, CLI, and TLS dependencies updatable for hybrid
-  ECDH plus ML-KEM negotiation. Existing certificates remain usable.
-- JavaScript v3 propagates W3C trace headers.
-- Protocol-capable clients may prefer Smithy RPC v2 CBOR over JSON. Do not
-  assume every service retained CBOR; Pricing Calculator and BCM Recommended
-  Actions rolled it back.
-- The checksum implementation set includes CRC32C and SHA-1.
+## Lambda durable execution
 
-## High-value service features
+Durable execution is a creation-time setting. Bundle the durable execution SDK
+with the deployment and use a supported runtime. Invoke a published function
+version to keep replay on the same code. Reusing the durable execution name
+makes repeated invocations return the existing execution.
 
-### Lambda durable execution
+Replay starts at the handler entry point and skips completed steps. Exceptions
+inside a step trigger its retry strategy; unhandled exceptions outside a step
+fail the execution. `context.logger` suppresses duplicate logs during replay.
 
-Choose durable execution when creating the function; it cannot be enabled
-later. Supported launch runtimes are Node.js 22 or 24 and Python 3.13 or 3.14.
-Bundle the durable SDK and publish production code as versions so replay uses
-the code version that began the execution.
+Use `context.wait()` for duration-based suspension and `context.wait_for_condition()`
+for polling. For external completion, create a callback, send its `callback_id`
+from a durable step, and call `callback.result()` to suspend. Complete it through
+`SendDurableExecutionCallbackSuccess` or `SendDurableExecutionCallbackFailure`.
 
-Use `context.step()` for checkpointed retryable work, `context.wait()` for
-compute-free suspension, `wait_for_condition()` for polling,
-`create_callback()` for external completion, and `parallel()` or `map()` for
-concurrency. An unhandled exception outside a step terminates the execution.
+Checkpoints, callback completion payloads, and error details can be up to 1 MB.
+Use `PauseDurableExecution`, `ResumeDurableExecution`, and `DeleteDurableExecution`
+to administer individual executions. The separate durable testing SDK supports
+local pytest runs without cloud credentials; use SAM CLI for integration testing.
 
-### S3 Vectors
+## AgentCore and infrastructure workflows
 
-Create vector buckets and indexes separately. Match the index dimension to the
-embedding source, use `float32`, and choose cosine or Euclidean distance.
+The `bedrock-agentcore-starter-toolkit` provides the CLI. `configure` can provision
+the IAM execution role and ECR repository. A `BedrockAgentCoreApp` handler with
+`@app.entrypoint` receives the JSON payload from `invoke`.
 
-```sh
-aws s3vectors create-index \
-  --vector-bucket-name "$BUCKET_NAME" \
-  --index-name "$INDEX_NAME" \
-  --data-type float32 \
-  --dimension "$DIMENSIONS" \
-  --distance-metric "$DISTANCE_METRIC"
-```
+Use `MemoryClient.create_memory_and_wait` with `strategies=[]` for short-term
+storage. Adding a strategy to an existing store applies it to new events.
+`IngestData` writes directly to long-term memory.
 
-Each vector supports up to 50 metadata keys, with at most 10 non-filterable.
-Queries filter only filterable metadata and can return up to 100 results with
-metadata and distances.
+Gateway exposes Smithy service models, Lambda functions, and OpenAPI
+specifications through MCP. Configure inbound caller authorization independently
+from outbound target authentication. Gateway MCP tool listing can disable
+pagination and return the entire list in one response in limited preview.
 
-### AgentCore runtime and gateway
+The starter toolkit enables observability in its generated configuration by
+default. Runtime trace delivery to CloudWatch requires account-wide Transaction
+Search and execution-role telemetry permissions.
 
-Wrap a framework in `BedrockAgentCoreApp`, keep local and cloud invocation
-payloads identical, and use the starter toolkit for roles, ECR, deployment, and
-status:
+CloudFormation `CreateStack` and `UpdateStack` automatically run pre-deployment
+validation unless `DisableValidation: true` is passed. Set `DeploymentConfig`
+to opt into Express mode, which completes stack operations once resource
+configuration is applied. `ForceRollback` in `ContinueUpdateRollback` can complete
+a rollback when individual resources cannot be reverted, recording them as skipped.
 
-```sh
-agentcore configure --entrypoint my_agent.py
-agentcore launch --local
-agentcore invoke --local '{"prompt":"hello"}'
-agentcore launch
-agentcore status
-```
-
-Use Memory for short- and long-term state, Identity for workload identities and
-vaulted credentials, and Gateway for MCP access to Smithy, Lambda, OpenAPI, and
-managed connector targets. Configure Transaction Search and execution-role
-permissions for CloudWatch trace delivery.
-
-### CloudFormation and deployment controls
-
-`CreateStack` and `UpdateStack` validate before deployment. Set
-`DisableValidation` only when validation must be skipped; use `DeploymentConfig`
-for Express mode. Also account for EKS version rollback and cancellation, ECS
-circuit-breaker thresholds, and EC2 fleet override fields before generating
-deployment request shapes.
-
-### Observability and governance
-
-- CloudWatch supports Logs-query alarms and wall-clock-aligned daily or weekly
-  windows with optional time zones.
-- AWS Config supports third-party cloud connectors; Inspector2 extends scanning
-  to supported Azure resources.
-- Observability Admin manages account and organization telemetry rules and can
-  propagate or encrypt centralized telemetry configuration.
-- IAM Policy Simulator now evaluates SCP conditions and resource scope more
-  accurately; explicit SCP denials return `explicitDeny`.
-
-## Working method
-
-1. Read the project manifest for its exact SDK packages and runtime; consult
-   lockfiles only when the manifest does not pin them.
-2. Check lifecycle, packaging, endpoint, retry, authentication, and transport
-   changes before editing dependencies or generated clients.
-3. Open the task-specific reference before emitting operation names, request
-   fields, enums, limits, or exception handling.
-4. Preserve explicit compatibility settings during migrations unless the task
-   explicitly removes them.
-5. Trust project manifests, code, tests, and observed current behavior when they
-   conflict with generalized guidance.
+CDK `aws-cdk-lib` composes reusable behavior on L1, L2, and custom constructs with
+`construct.with(mixin)`. Use `Mixins.of()` to select constructs within a scope
+by resource type or path pattern before applying a mixin.

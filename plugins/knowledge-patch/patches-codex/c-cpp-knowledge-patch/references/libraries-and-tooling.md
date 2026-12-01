@@ -1,122 +1,240 @@
 # Libraries and Tooling
 
-Use this reference for standard-library upgrades, modules, machine diagnostics, formatter configuration, compiler embedding, AST tooling, bindings, and plugins.
+## libstdc++ headers and iterator contracts
 
-## libstdc++ source migration
+### libstdc++ header dependencies
 
-### Include owning headers directly
+**Source: gcc-15.1-porting.**
 
-GCC 15 (`gcc-15.1-porting`) exposes fewer transitive headers. Include `<stdint.h>` for global fixed-width integer typedefs, `<cstdint>` for their `std::` forms, and `<ostream>` for stream declarations, `std::endl`, and `std::flush`.
+libstdc++ exposes fewer declarations through indirect includes. Add `<stdint.h>` for global fixed-width integer typedefs such as `int32_t`, `<cstdint>` for `std::int32_t` and related typedefs, and `<ostream>` for `std::endl` and `std::flush`.
 
-Remove compatibility headers that now warn: replace `<cstdbool>` and `<cstdalign>` with nothing, `<ccomplex>` with `<complex>`, and `<ctgmath>` with `<cmath>`, `<complex>`, or both.
+### Deprecated C++ compatibility headers
 
-### Constrain iterator adaptors accurately
+**Source: gcc-15.1-porting.**
 
-The GCC 15.1 (`gcc-15.1-porting`) `std::vector` range constructor recognizes C++20 iterator concepts and may select a stronger optimized path. An adaptor that exposes invalid operations unconditionally can fail during instantiation. Constrain each operation to the wrapped iterator's real capability, using equivalent SFINAE in older modes:
+libstdc++ now warns on `<cstdbool>`, `<cstdalign>`, `<ccomplex>`, and `<ctgmath>`. Remove `<cstdbool>` and `<cstdalign>` from modern C++ code, replace `<ccomplex>` with `<complex>`, and replace `<ctgmath>` with `<cmath>` or `<complex>` as needed.
+
+### C++20 iterator concepts in `std::vector` construction
+
+**Source: gcc-15.1-porting.**
+
+The iterator-pair constructor of `std::vector` now recognizes C++20 iterator concepts, so an adaptor can appear to satisfy a stronger concept and fail when the constructor instantiates an unsupported operation. Constrain optional operations such as decrement, indexing, and subtraction to the wrapped iterator’s capabilities.
 
 ```cpp
-iterator_adaptor& operator--()
-  requires std::bidirectional_iterator<Iter>
-{
-  --iter;
-  return *this;
-}
+#include <iterator>
+
+template<class Iter>
+struct iterator_adaptor {
+    Iter current;
+
+    iterator_adaptor& operator--() requires std::bidirectional_iterator<Iter> {
+        --current;
+        return *this;
+    }
+
+    decltype(auto) operator[](std::iter_difference_t<Iter> n) const
+        requires std::random_access_iterator<Iter> {
+        return current[n];
+    }
+};
 ```
 
-### Debug assertions
+## Library facilities and availability checks
 
-GCC 15 (`gcc-15.1`) enables libstdc++ debug assertions by default in unoptimized builds. Define `_GLIBCXX_NO_ASSERTIONS` only when the build intentionally needs the former unchecked behavior.
+### Detecting virtual base classes
 
-## Standard-library feature additions
+**Source: gcc-15.1.**
 
-### GCC 15 library facilities
+The experimental C++26 library provides `std::is_virtual_base_of` in `<type_traits>`.
 
-GCC 15 (`gcc-15.1`) adds experimental C++26 facilities including `views::concat`, `views::to_input`, `views::cache_latest`, constexpr sorting and raw-memory algorithms, `<stdbit.h>`, `<stdckdint.h>`, `std::is_virtual_base_of`, member `visit`, and compile-time type checking for `std::format` arguments.
+```cpp
+#include <type_traits>
+struct Base {};
+struct Derived : virtual Base {};
+static_assert(std::is_virtual_base_of<Base, Derived>::value);
+```
 
-Its C++23 library adds the `std` and `std.compat` modules, flat associative containers, range constructors and modifiers, and range and tuple formatting.
+### Extended integer traits in strict dialects
 
-### GCC 16 library facilities
+**Source: gcc-16.1.**
 
-GCC 16 (`gcc-16.1`) adds C++23 `std::mdspan`, starts/ends-with range algorithms, shift algorithms, and `allocate_at_least`.
+On targets supporting `__int128`, libstdc++ now reports `std::is_integral<__int128>::value` as true in strict ISO C++ modes as well as GNU modes. Trait-based overload selection can change when recompiling.
 
-C++26 additions include `std::simd`, `std::inplace_vector`, `std::optional<T&>`, `std::copyable_function`, `std::function_ref`, `std::indirect`, `std::polymorphic`, `std::owner_equal`, `<debugging>`, string-view overloads, padded `mdspan` layouts, `std::philox_engine`, and `std::atomic_ref::address()`.
+### Regular-expression matching stack
 
-## Modules and precompiled artifacts
+**Source: gcc-16.1.**
 
-Clang 20 (`clang-20.1`) makes `-fmodules-reduced-bmi` the non-experimental spelling for reduced BMIs.
+`std::regex` now uses a heap-based execution stack, so large matches can complete without exhausting the system stack.
 
-Clang 22 (`clang-22.1`) enables Reduced BMI mode by default for C++20 modules. Two-phase module builds must handle the reduced artifact, and projects must not depend on implementation details discarded from it.
+### C++23 library availability
 
-GCC 16 (`gcc-16.1`) adds `--compile-std-module` for experimental C++20 modules. It builds the `<bits/stdc++.h>` header unit and the `std` and `std.compat` modules before explicit inputs; after that header unit exists, eligible standard-header includes can become imports.
+**Source: gcc-16.1.**
 
-## Machine-readable diagnostics
+libstdc++ adds `std::mdspan`, `std::ranges::starts_with` and `ends_with`, `std::ranges::shift_left` and `shift_right`, and `allocate_at_least`.
 
-GCC 15 (`gcc-15.1`) deprecates the `json` value of `-fdiagnostics-format=` in favor of SARIF. `-fdiagnostics-add-output=` can emit several formats from one compilation, while `-fdiagnostics-set-output=` provides more explicit output control.
+### C++26 library availability
 
-GCC 16 (`gcc-16.1`) removes the JSON value entirely. Diagnostic consumers must use SARIF.
+**Source: gcc-16.1.**
 
-## Compiler discovery and embedding
+C++26 additions include `std::simd`, `std::inplace_vector`, `std::optional<T&>`, `std::copyable_function`, `std::function_ref`, `std::indirect`, `std::polymorphic`, and `std::owner_equal`. The library also adds `<debugging>`, padded `mdspan` layouts, `std::philox_engine`, and `std::atomic_ref<T>::address()`.
+
+### Constexpr math and explicit lifetime management
+
+**Source: c-and-c-clang-cxx-status-current.**
+
+Clang's C++23 status lists the `constexpr` math changes in P0533R9 and explicit lifetime management in P2590R2 as unsupported. Check the selected standard library and compiler before relying on constant evaluation in `<cmath>` or on `std::start_lifetime_as`.
+
+### Detecting references that bind to temporaries
+
+**Source: c-and-c-clang-cxx-status-current.**
+
+Clang 19 adds compiler support for the C++23 `std::reference_constructs_from_temporary` and `std::reference_converts_from_temporary` traits. Check `__cpp_lib_reference_from_temporary` for availability in the selected standard library.
+
+### C++23 extended floating-point types
+
+**Source: standards-status.**
+
+Clang's C++23 implementation lacks the extended floating-point type rules in P1467R9. Check the target and standard library before relying on optional `<stdfloat>` types such as `std::float16_t` and their overload-resolution rules.
+
+### Consume ordering
+
+**Source: c-and-c-clang-cxx-status-current.**
+
+Use `std::memory_order_acquire` for operations that use consume ordering with Clang. Clang already lowers consume as acquire, and version 24 implements the C++26 deprecation (P3475R2).
+
+## C++ modules and dependency discovery
+
+### Reduced BMIs for C++20 modules
+
+**Source: clang-22.1.**
+
+Reduced BMI mode is now the default. Check that two-phase builds support reduced BMIs when compiling module interfaces to object files.
+
+### Building standard-library modules from the driver
+
+**Source: gcc-16.1.**
+
+With experimental C++20 modules enabled, `g++ -std=c++20 -fmodules --compile-std-module -c main.cc` builds the `<bits/stdc++.h>` header unit and the `std` and `std.compat` modules before compiling `main.cc`. Once the header unit exists, importable standard header includes can be translated to imports.
+
+### Preprocessing module declarations
+
+**Source: c-and-c-clang-cxx-status-current.**
+
+Clang 21 permits `#line` before a module declaration, as needed in generated module sources. Clang 23 implements the restrictions from P3034R1, so spell module declarations directly in the source and keep macros out of their names.
+
+### The module attachment of main
+
+**Source: c-and-c-clang-cxx-status-current.**
+
+Clang 21 implements P3618R0, which attaches `main` to the global module even if its definition appears in the purview of a named module.
+
+### Module interfaces and translation-unit-local entities
+
+**Source: c-and-c-clang-cxx-status-current.**
+
+Clang's C++20 modules support implements only part of P1815R2. Keep translation-unit-local entities out of exported interfaces, and check the importing translation unit when adopting modules.
+
+### C++20 module dependency discovery
+
+**Source: 2026-07-clang-release-notes.**
+
+C++20 module builds can use the dependency-discovery rules from P1857R3 starting with Clang 23.
+
+### clangd indexing of module exports
+
+**Source: 2026-11-llvm-clang-release-notes.**
+
+clangd 23.1.6 indexes symbols declared inside C++ module `export` declarations.
+
+## Compiler libraries, bindings, and plugins
 
 ### GCC installation discovery
 
-Clang 22 (`clang-22.1`) warns with `-Wgcc-install-dir-libstdcxx` when automatic discovery selects the highest GCC installation but it lacks libstdc++ headers while another complete installation exists. Install or remove headers consistently, choose a tree with `--gcc-install-dir`, or deliberately suppress with `-Wno-gcc-install-dir-libstdcxx`.
+**Source: clang-22.1.**
+
+Clang warns when the auto-selected GCC installation lacks libstdc++ headers and another candidate has them. Run `clang -v` to list the candidates, then select an installation with `--gcc-install-dir=/path/to/gcc-installation` or suppress the warning with `-Wno-gcc-install-dir-libstdcxx`.
 
 ### Clang library dependencies
 
-Clang 22 (`clang-22.1`) moves option-related code from `clangDriver` into the new `clangOptions` library. Downstream tools may need both. `clangFrontend` no longer depends transitively on `clangDriver`, so consumers that use driver APIs must link it explicitly.
+**Source: clang-22.1.**
 
-## clang-format configuration
+Link `clangOptions` if you use options APIs previously supplied by `clangDriver`. Link `clangDriver` explicitly if you use driver APIs and previously obtained that dependency through `clangFrontend`.
 
-### Clang 20 schema
+### Precompiled-header override
 
-Clang 20 (`clang-20.1`) adds `BreakBinaryOperations`, `TemplateNames`, `RemoveEmptyLinesInUnwrappedLines`, `KeepFormFeed`, `AllowShortNamespacesOnASingleLine`, `VariableTemplates`, `WrapNamespaceBodyWithEmptyLines`, `IndentExportBlock`, and `PenaltyBreakBeforeMemberAccess`. GNU style enables `KeepFormFeed`.
+**Source: clang-21.1.**
 
-`AlignConsecutiveDeclarations` gains `AlignFunctionDeclarations`. `ReflowComments` gains `IndentOnly` and renames boolean values to `Never`/`Always`. Ignore files understand bash globstar. C becomes its own formatting language, and a top-of-file comment such as `// clang-format Language: ObjC` can force a header's language.
+The frontend option `-ignore-pch` overrides both `-include-pch` and `-emit-pch`.
 
-### Clang 21 schema
+### AST matcher migration
 
-Clang 21 (`clang-21.1`) adds `BreakBeforeTemplateCloser`, `BinPackLongBracedList`, `EnumTrailingComma`, `OneLineFormatOffRegex`, `SpaceAfterOperatorKeyword`, and `MacrosSkippedByRemoveParentheses`.
+**Source: clang-22.1.**
 
-### Clang 22 schema
+Remove uses of the `elaboratedType` and `dependentTemplateSpecializationType` matchers with their removed AST nodes. Set `MatchFinderOptions::IgnoreSystemHeaders` to skip system-header nodes during traversal.
 
-Clang 22 (`clang-22.1`) makes `AlignAfterOpenBracket` boolean; `AlwaysBreak` and `BlockIndent` are deprecated. It adds `SpaceInEmptyBraces`, `NumericLiteralCase`, `IndentPPDirectives: Leave`, `BreakAfterOpenBracket*`, `BreakBeforeCloseBracket*`, and `AlignPPAndNotPP`.
+### libclang binary operator queries
 
-Integer-separator `*MinDigits` keys become `*MinDigitsInsert`, and new `*MaxDigitsSeparator` keys set upper separator grouping limits.
+**Source: clang-21.1.**
 
-## libclang and Python bindings
+Replace `clang_Cursor_GetBinaryOpcode` with `clang_getCursorBinaryOperatorKind` and `clang_Cursor_getBinaryOpcodeStr` with `clang_getBinaryOperatorKindSpelling`.
 
-### Layout and pretty-printing APIs
+### Python strings, cursors, types, and library discovery
 
-Clang 20 (`clang-20.1`) adds `clang_isBeforeInTranslationUnit`, policy-controlled `clang_getTypePrettyPrinted`, `clang_visitCXXBaseClasses`, and `clang_getOffsetOfBase`. Python bindings expose pretty printing, base iteration, virtual-base queries, and base offsets.
+**Source: clang-20.1.**
 
-Affected Python string-returning interfaces return `""` rather than `None` when absent. Accessing `CompletionChunk` or `CompletionString` properties statically is an error.
+Some absent string results now arrive as `""`, so code testing only for `None` may miss them. Access properties of `CompletionChunk` and `CompletionString` on instances because class-level access now raises an error.
 
-### Method and assembly queries
+**Source: clang-21.1.**
 
-Clang 21 (`clang-21.1`) adds libclang inline-assembly queries, `clang_visitCXXMethods`, and `clang_getFullyQualifiedName`; duplicate binary-opcode APIs are deprecated.
+Test `Cursor.from_location` results against `None` before using them. It now returns `None` for absent cursors, and most `Cursor` methods assert on null cursors.
 
-Python's `Cursor.from_location` returns `None` rather than a null cursor, and most cursor methods reject null cursors. Bindings add hashable cursors, attribute/template queries, method visits, fully qualified names, and `File` equality.
+**Source: clang-22.1.**
 
-### Failure and null handling
+Handle `Token.cursor` yielding `None` and exceptions from `TranslationUnit.reparse`. Expect the underlying type in place of `TypeKind.ELABORATED` and remove uses of `AccessSpecifier.NONE`. Set `LIBCLANG_LIBRARY_PATH` to the library directory or `LIBCLANG_LIBRARY_FILE` to the library file.
 
-Clang 22 (`clang-22.1`) makes `Token.cursor` return `None` rather than a null cursor, stops producing `TypeKind.ELABORATED`, removes `AccessSpecifier.NONE`, and makes `TranslationUnit.reparse()` raise on errors.
+### Plugin diagnostic API migration
 
-`LIBCLANG_LIBRARY_PATH` and `LIBCLANG_LIBRARY_FILE` can select libclang. Bindings expose cursor language, inline-function queries, and previously missing cursor, type, and exception kinds.
+**Source: gcc-16.1-porting.**
 
-## AST tooling interfaces
+Diagnostic internals move under `gcc/diagnostics/`. Update plugins that use those internals to include the new headers and use the renamed types.
 
-Clang 22 (`clang-22.1`) makes `VarTemplateSpecializationDecl::getTemplateArgsAsWritten()` return null for implicit instantiations. Anonymous-record members are injected as invalid `IndirectFieldDecl`s even on name conflicts, while abbreviated function templates and generic lambdas receive valid begin locations.
-
-The `elaboratedType` and `dependentTemplateSpecializationType` matchers are removed. Additions include `MatchFinderOptions::IgnoreSystemHeaders`, `hasConditionVariableStatement` for `for`, `while`, and `switch`, and the `arrayTypeLoc` matcher.
-
-## GCC plugin migration
-
-GCC 16 (`gcc-16.1-porting`) moves diagnostic internals below `gcc/diagnostics/` and into the `diagnostics::` namespace. Plugins using context, path, sink, buffering, SARIF, printing, or edit internals need new headers and source changes. Major replacements include:
-
-| Old API | New API |
+| Old type | New type |
 | --- | --- |
 | `diagnostic_context` | `diagnostics::context` |
+| `diagnostic_info` | `diagnostics::diagnostic_info` |
 | `diagnostic_output_format` | `diagnostics::sink` |
 | `diagnostic_path` | `diagnostics::paths::path` |
 | `edit_context` | `diagnostics::changes::change_set` |
 | `sarif_output_format` | `diagnostics::sarif_sink` |
+
+## clang-format configuration
+
+### clang-format comment reflow
+
+**Source: clang-20.1.**
+
+Set `ReflowComments: IndentOnly` to correct multiline comment indentation while preserving the comment text. The named settings for the previous boolean choices are `Never` and `Always`.
+
+### clang-format header language
+
+**Source: clang-21.1.**
+
+C now has its own language mode. Put a comment such as `// clang-format Language: ObjC` near the top of a `.h` file to select its language explicitly.
+
+### clang-format bracket configuration
+
+**Source: clang-22.1.**
+
+`AlignAfterOpenBracket` is now boolean. Migrate `AlwaysBreak` and `BlockIndent` styles using the `BreakAfterOpenBracket*` and `BreakBeforeCloseBracket*` options. Both families have `BracedList`, `Function`, `If`, `Loop`, and `Switch` variants.
+
+```yaml
+AlignAfterOpenBracket: false
+BreakAfterOpenBracketFunction: true
+BreakBeforeCloseBracketFunction: true
+```
+
+### clang-format digit separators
+
+**Source: clang-22.1.**
+
+In `IntegerLiteralSeparator`, rename `BinaryMinDigits`, `DecimalMinDigits`, and `HexMinDigits` to their corresponding `MinDigitsInsert` keys. Each base also has a `MaxDigitsSeparator` key.

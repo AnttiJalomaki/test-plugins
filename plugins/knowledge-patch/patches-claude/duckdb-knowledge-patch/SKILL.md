@@ -1,247 +1,216 @@
 ---
 name: duckdb-knowledge-patch
 description: DuckDB
-version: "1.5.0"
+version: "2.0.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# DuckDB Knowledge Patch
 
-Use this skill when writing DuckDB SQL, upgrading an existing database,
-working with external files or lakehouse formats, configuring the CLI, or
-using spatial data. Inspect the project's DuckDB version and load the relevant
-topic reference before relying on defaults, return types, parser behavior,
-storage compatibility, or extension behavior.
+# DuckDB compatibility guidance
 
-## How to apply this skill
-
-1. Determine the exact DuckDB library, CLI, and extension versions in use.
-2. Review the compatibility checks below before changing existing SQL or files.
-3. Treat database storage versions separately from the engine version.
-4. Check extension and platform requirements before generating deployment steps.
-5. Load the topic reference that matches the task; it contains the complete
-   semantics and directional caveats behind the quick reference.
-6. Prefer project manifests, code, tests, and observed behavior if the project
-   is newer than the frontmatter version.
+Load this skill when migrating DuckDB applications or working with its SQL,
+CLI, database files, extensions, spatial data, and external catalogs.
+Use the quick reference below for migration decisions and the topic files
+for complete guidance and examples.
 
 ## Reference index
 
 | Reference | Topics |
-|---|---|
-| [Compatibility and migrations](references/compatibility-and-migrations.md) | Release-line support, changed SQL behavior, parser changes, deprecations, upgrade checks |
-| [SQL and types](references/sql-and-types.md) | `VARIANT`, maps, `date_trunc`, `UNPACK`, secrets, direct database scans |
-| [Storage, security, and remote files](references/storage-security-and-remote-files.md) | Storage versions, encryption, compression, external cache, CSV, Azure, `httpfs` |
-| [Lakehouses and connectors](references/lakehouses-and-connectors.md) | DuckLake, Delta, Iceberg, ODBC, Teradata, database-wide copies |
-| [CLI and platforms](references/cli-and-platforms.md) | Previous results, safe mode, direct file opening, installation, Linux requirements |
-| [Spatial and geometry](references/spatial-and-geometry.md) | Axis-order migration, core `GEOMETRY`, CRS typing, WKB boundaries |
+| --- | --- |
+| [Compatibility and migrations](references/compatibility-and-migrations.md) | Data correctness fixes, lambdas, SQL behavior, file compatibility, ICU, support dates |
+| [CLI and platforms](references/cli-and-platforms.md) | Installation, interactive results, CLI modes, parsers, extension APIs, builds, GPU execution |
+| [Lakehouses and connectors](references/lakehouses-and-connectors.md) | Iceberg, DuckLake, Delta, Glue, PostgreSQL, ODBC, Azure, Vortex |
+| [Spatial and geometry](references/spatial-and-geometry.md) | Core geometry, CRS-aware columns, spatial axis order |
+| [SQL and types](references/sql-and-types.md) | VARIANT, struct fields, nested schemas, triggers, CTEs, joins, grouping, JSON mutation |
+| [Storage, security, and remote files](references/storage-security-and-remote-files.md) | Storage versions, attachment, encryption, compression, caches, secrets, repository trust, Quack |
 
-## Compatibility checks first
+## Data correctness and migration priorities
 
-### Account for changed SQL results and types
+Use 2.0.1 when querying databases written by 1.x. DuckDB 2.0.0 could omit
+rows with `NULL` values during filtering; 2.0.1 also fixes compatibility
+issues with stored views and macros.
 
-- `date_trunc` on a `DATE` returns `TIMESTAMP`. Add an explicit cast when an
-  application, schema, or client contract still requires `DATE`.
-- `map['key']` returns the value itself and is equivalent to
-  `map_extract_value`. Use `map_extract` only when the required result is a
-  single-element list.
-- `current_time` and `current_date` use the local timezone and require ICU.
-- A fixed random seed does not reproduce sequences from engines that used the
-  earlier generator state.
-- Nested-structure serialization escapes quotes so values round-trip. Use
-  `array_to_string` when code deliberately needs the old unquoted display.
-
-```sql
-SELECT typeof(date_trunc('month', DATE '2026-03-27')); -- TIMESTAMP
-SELECT map(['k'], ['v'])['k'];                         -- 'v'
-SELECT map_extract(map(['k'], ['v']), 'k');           -- ['v']
-```
-
-### Migrate deprecated lambda syntax
-
-Prefer Python-style lambdas:
-
-```sql
-SELECT list_transform([1, 2, 3], lambda x: x + 1);
-```
-
-The single-arrow form `x -> x + 1` warns in 1.5. Use `lambda_syntax` only as
-a deliberate migration control:
-
-```sql
-SET lambda_syntax = 'ENABLE_SINGLE_ARROW';
-SET lambda_syntax = 'DISABLE_SINGLE_ARROW';
-```
-
-The arrow form is scheduled to be disabled by default in 2.0. Do not introduce
-new uses merely because the compatibility setting can suppress the warning.
-
-### Make spatial axis order explicit
-
-Distance, perimeter, area, within, and `ST_Transform` operations are migrating
-from legacy latitude/longitude coordinates to conventional x/y ordering. Set
-the behavior instead of accepting an unset-value warning:
-
-```sql
-SET geometry_always_xy = true;  -- x = longitude, y = latitude
-```
-
-Use `false` only to pin legacy x-as-latitude behavior during migration. The
-unset state is scheduled to become an error in 2.0, and `true` is scheduled to
-become the default in 2.1.
-
-### Audit parser and identifier assumptions
-
-- `AT` and `LAMBDA` are reserved identifiers and must be quoted when used as
-  names.
-- `GRANT` is no longer reserved.
-- RFC 4180-style strict CSV parsing is on by default. Opt out per irregular
-  input with `strict_mode = false`; do not disable it globally by habit.
-
-### Check runtime and release-line support
-
-- DuckDB 1.5 is a non-LTS release line scheduled to reach end of life on
-  2026-09-01.
-- DuckDB 1.4 is an LTS line supported through September 2026.
-- Beginning with 1.4, every other release line is LTS and receives one year of
-  community support.
-- Official Linux binaries from 1.3 require glibc 2.28 or newer. Extensions are
-  no longer published for `linux_amd64_gcc4`; older systems must build from
-  source.
-
-## High-value SQL and type features
-
-### Store heterogeneous values with `VARIANT`
-
-`VARIANT` stores a typed binary value per row rather than JSON text. Cast
-scalars, lists, and structs explicitly, inspect their type, and extract fields:
-
-```sql
-CREATE TABLE events (id INTEGER, data VARIANT);
-INSERT INTO events VALUES
-  (1, {'name': 'Alice', 'age': 30}::VARIANT);
-
-SELECT variant_typeof(data), variant_extract(data, 'name')
-FROM events;
-```
-
-Dot notation is also available for nested access. DuckDB reads Parquet
-`VARIANT` columns, including shredded data. DuckLake and Delta support the type;
-Iceberg support begins in 1.5.1.
-
-### Query database files without attaching them
-
-Use `read_duckdb` when the task is a direct scan rather than a persistent
-catalog attachment. It accepts glob patterns:
-
-```sql
-SELECT min(i), max(i)
-FROM read_duckdb('numbers*.db');
-```
-
-### Expand transformed column sets
-
-`UNPACK` expands a computed `COLUMNS(*)` expression after operations such as a
-cast, which the older leading `*COLUMNS(...)` form cannot do:
-
-```sql
-SELECT [UNPACK(COLUMNS(*)::VARCHAR)] AS values
-FROM tbl;
-```
-
-### Keep credentials out of literal SQL
-
-Fields in `CREATE SECRET` accept scalar expressions. Read a value from an
-environment variable or another expression instead of embedding it in SQL that
-may be logged:
-
-```sql
-CREATE SECRET http (
-    TYPE http,
-    BEARER_TOKEN getenv('MY_SECRET')
-);
-```
-
-## Storage and security decisions
-
-### Choose file compatibility deliberately
-
-New storage features do not automatically change the file format. Opt in by
-attaching with `STORAGE_VERSION`; that version becomes the oldest engine that
-can open the file:
-
-```sql
-ATTACH 'modern.db' (STORAGE_VERSION 'v1.2.0');
-SELECT database_name, tags FROM duckdb_databases();
-```
-
-To make an older-compatible copy, attach the destination with its required
-storage version and copy from the source database to that destination.
-
-### Encrypt all database-managed files
-
-`ENCRYPTION_KEY` on `ATTACH` encrypts the database, WAL, and temporary files.
-AES-256-GCM is the default. Loading `httpfs` selects the hardware-accelerated
-OpenSSL implementation instead of the built-in implementation:
-
-```sql
-LOAD httpfs;
-ATTACH 'encrypted.db' AS enc_db (ENCRYPTION_KEY 'quack_quack');
-```
-
-### Understand remote caching and HTTP behavior
-
-Remote file data is cached automatically within the global memory limit.
-Inspect it with `duckdb_external_file_cache()` or disable it for one connection:
-
-```sql
-FROM duckdb_external_file_cache();
-SET enable_external_file_cache = false;
-```
-
-The default `httpfs` backend uses curl. OpenSSL and settings such as
-`http_timeout` and `http_retries` remain available. Once curl-backed `httpfs`
-is loaded, later extension installations use HTTPS through it; downloading
-`httpfs` itself still uses `httplib`.
-
-## CLI essentials
-
-Reuse the previous query result as table `_` instead of rerunning work:
-
-```sql
-FROM ducks WHERE extinct_year IS NOT NULL;
-FROM _;
-```
-
-For untrusted or constrained interactive work, start with `-safe` or enter
-`.safe_mode`; safe mode blocks host-file-system interaction except for the
-database initially opened.
-
-Passing a Parquet, CSV, or JSON file in the database-path position creates a
-temporary in-memory database with a `file` view and another view named after
-the file stem:
+DuckDB 2.0.1 changes its bundled allocator to prevent silent data loss on
+affected Linux kernels. If you need to stay on an earlier version that uses
+the bundled allocator, apply the same setting when launching DuckDB:
 
 ```sh
-duckdb region.parquet -c 'FROM region;'
+DUCKDB_JE_MALLOC_CONF=muzzy_decay_ms:0 duckdb
 ```
 
-Load the CLI reference before choosing a package or installer, especially on
-musl Linux, older glibc systems, or Windows.
+When a target row matches multiple source rows in `MERGE` or
+`UPDATE ... FROM`, 2.0.1 updates it once per match. This restores the 1.x
+behavior after the change in 2.0.0.
 
-## Integration direction matters
+## Deprecations and changed defaults
 
-- `COPY` writes to Azure Blob Storage through `az://` and ADLSv2 through
-  `abfss://`.
-- Copying an entire Iceberg database into DuckDB or DuckLake works directly.
-  When copying in the other direction, create destination schemas first.
-- Iceberg `CREATE TABLE ... WITH (...)` accepts table properties, with
-  `format-version` and `location` promoted to dedicated fields.
-- Load the lakehouse reference for DuckLake specification behavior, Delta
-  write guarantees, Iceberg catalog headers, ODBC connection objects, and the
-  Teradata connector.
+The 2.0 default disables single-arrow lambdas. The old syntax and its
+opt-in setting are scheduled for removal in 2.1. In 1.5.0, arrow lambdas
+under the default `lambda_syntax` setting emit a deprecation warning;
+`SET lambda_syntax = 'ENABLE_SINGLE_ARROW';` suppresses that warning.
 
-For edge semantics, upgrade planning, storage compatibility, or connector
-configuration, read the full topic reference rather than relying only on this
-quick reference.
+The single-header, single-source amalgamation build is deprecated in 2.0.
+DuckDB and core extensions support `osx_amd64` in 2.0; community builds
+are available on a best-effort basis. DuckDB 2.1 will drop this platform.
+
+The `wasm_mvp` target was discontinued. Use `wasm_eh` for slim deployments
+or `wasm_threads` for threads and SIMD.
+
+Replace the removed `undecided` value of `allow_extension_repositories`.
+The new default is `hosts`; the repository modes are described below.
+
+## SQL behavior to check during migration
+
+- From 1.2, the optional one-based `list_reduce` index refers to the
+  right-hand input to the lambda.
+- A fixed seed produces different `random()` values in 1.2 than earlier
+  releases. Regenerate test outputs that assert specific values.
+- In 1.5.0, `date_trunc` on a `DATE` returns a `TIMESTAMP`. Cast back to
+  `DATE` when a caller expects the old type.
+- From 1.3, serialized list strings are quoted and escaped. For an old
+  unquoted representation, use `printf('[%s]', array_to_string(values_list, ', '))`.
+- In 1.3, quote `"AT"` and `"LAMBDA"` as identifiers; `GRANT` is no longer reserved.
+- DuckDB 1.4 materializes common table expressions by default.
+
+The CSV reader defaults to `strict_mode = true` in 1.2, so mixed newline
+styles can fail dialect detection. Use `strict_mode = false` for the
+mixed-newline example in the migration reference.
+Run `SET parquet_can_have_nan = true;` when reading Parquet files whose
+statistics omit `NaN` values.
+
+## Database files, compression, and local time
+
+Files created by 2.0 require a 2.0 or later reader. DuckDB 2.0 can read
+and write existing files while preserving their readability by older versions.
+`ATTACH ... (STORAGE_VERSION ...)` sets the minimum DuckDB version able to
+open the written file. Inspect `storage_version` in `duckdb_databases().tags`
+and copy into a new file to target an older format.
+
+`ATTACH OR REPLACE` switches the file behind an existing alias, including
+the alias selected by `USE`.
+
+Open or create an encrypted database with
+`ATTACH 'encrypted.db' AS enc (ENCRYPTION_KEY 'example-key');`.
+Default AES-256-GCM encryption covers the database, its write-ahead log,
+and temporary files.
+
+Checkpoint an in-memory database to reclaim space from deleted rows.
+Use `ATTACH ':memory:' AS mem (COMPRESS);` and create tables in `mem`
+to opt in to compression for in-memory tables.
+
+In 1.2, `current_time`, `current_date`, `get_current_time()`, and `today()`
+use the local time zone and require ICU to be loaded. The `icu` extension
+now implements time zones, calendars, and collations itself and bundles
+IANA time-zone data, removing the ICU library dependency.
+
+## Secrets and extension repositories
+
+A URL matches a host or bucket `SECRET` scope only if it equals the scope
+or continues with `/`. Use the complete host or bucket name and include
+any explicit port. `CREATE SECRET` accepts scalar expressions in option
+values; the CLI example in the storage reference uses `getenv('MY_TOKEN')`.
+
+Register a repository by its publisher's hostname:
+
+```sql
+CREATE EXTENSION REPOSITORY duckdb.org;
+INSTALL AND LOAD spatial FROM duckdb.org;
+```
+
+DuckDB reads `/.well-known/duckdb-extension-repo.json` on that host over
+verified HTTPS and follows its pointer to the repository publishing the
+signing keys. `hosts` permits hostname registration; `allowed` also permits
+prefix registration; `hosts_only` permits registration and trust only for
+host-resolved repositories; `forbidden` disables custom repositories.
+
+Prefix registration pins fetched RSA public keys and prints their SHA-256
+fingerprints for out-of-band verification. Repository syntax may change
+in a later release. The storage reference contains the prefix example.
+
+## SQL features and parser selection
+
+A `VARIANT` column can hold differently typed values in different rows;
+nested field extraction returns another `VARIANT`. Parquet reads and
+exports support shredded `VARIANT` values. Use `variant_type` for the
+value kind and `variant_keys` for an object's keys.
+
+Use `INSERT`, `UPDATE`, `DELETE`, and `COPY` as CTE steps. For a table `t(x)`:
+
+```sql
+WITH added AS (INSERT INTO t VALUES (42) RETURNING x) SELECT x FROM added;
+```
+
+Use an `AFTER` statement trigger with `REFERENCING OLD TABLE` and `NEW TABLE`
+to process affected rows. Use `FOR EACH STATEMENT` for `BEFORE` and `UPDATE`
+triggers in 2.0. Multiple triggers per event and `RETURNING` on tables with
+triggers are supported.
+
+Use `$name` for session variables in most expression positions, `NEAREST`
+joins for top-k similarity matching, and `UNNEST` in grouping expressions
+to group exploded values. `json_set`, `json_insert`, `json_replace`, and
+`json_remove` return modified copies of JSON documents.
+
+DuckDB 2.0 uses the PEG parser by default and lets extensions add SQL syntax.
+Use `SET enable_legacy_parser = true;` to switch back through the
+`legacy_parser` extension.
+
+## CLI and remote sessions
+
+Query `_` in the interactive CLI to reuse the previous query's result
+without rerunning it. The pager opens automatically above 50 rows;
+use Page Up/Page Down, or Fn + Up/Fn + Down on macOS, and Q to exit.
+
+Pass a Parquet, CSV, or JSON file as the CLI's database argument to query
+it through a temporary in-memory database. Views are named `file` and
+after the file's basename.
+
+The CLI detects agents and switches to agent mode. Force it with
+`duckdb -agent` or disable it with `duckdb -no-agent`. It prints compact
+Markdown tables, marks truncation, emits JSON errors, estimates long-query
+cost before execution, and can stop runaway queries early.
+
+Start a local Quack server with `duckdb -serve` and query its database
+from another terminal with `duckdb -connect`. SQL sessions can start a
+server with `quack_serve` and use `CONNECT` for an attached remote catalog,
+including Quack, PostgreSQL, or MySQL. The server listens on localhost by
+default; for access from other machines, use a TLS-terminating reverse proxy.
+
+## Spatial axis order and CRS-aware types
+
+`GEOMETRY` is a core type; the `spatial` extension provides most operations.
+Declare a CRS in the column type, for example `GEOMETRY('OGC:CRS84')`.
+Spatial functions enforce matching input CRSs, and loading `spatial`
+registers EPSG definitions.
+
+Set `geometry_always_xy = true` for longitude as X and latitude as Y in
+`ST_Distance_Spheroid`, `ST_Perimeter_Spheroid`, `ST_Area_Spheroid`,
+`ST_Distance_Sphere`, `ST_DWithin_Spheroid`, and `ST_Transform`.
+Set it to `false` for latitude first in the distance, perimeter, and area
+functions and CRS-defined axis order in `ST_Transform`. Leaving it unset
+keeps the old behavior and emits a warning.
+
+## External catalogs and execution
+
+The `iceberg` extension supports creating and populating tables with
+`CREATE TABLE AS SELECT` in an attached Iceberg REST catalog. Precreate
+destination schemas for database-wide copies into Iceberg. Supply
+`EXTRA_HTTP_HEADERS` for catalogs requiring additional HTTP headers.
+`iceberg_rewrite_data_files` now uses Spark's result column names; update
+callers that refer to the previous names.
+
+The `delta` extension supports table creation, partitioning, table
+properties, and time travel. The experimental `glue` extension attaches a
+Glue Data Catalog and reads and writes Hive tables backed by Parquet,
+CSV, JSON, or Avro on S3.
+
+Queries touching only one attached PostgreSQL database run entirely in
+PostgreSQL. To disable this behavior, set `pg_enable_remote_pushdown = false`
+before attaching the database.
+
+The `sirius` core extension runs queries on Linux x86-64 or arm64 with a
+GPU and a CUDA 12 or 13 driver. First load downloads the matching backend,
+about 1 GB; unsupported queries fall back to CPU execution. See the CLI
+and platforms reference for the load sequence.

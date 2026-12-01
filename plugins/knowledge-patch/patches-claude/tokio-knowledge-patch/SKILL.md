@@ -1,196 +1,211 @@
 ---
 name: tokio-knowledge-patch
 description: Tokio
-version: "1.52.0"
+version: "1.54.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Tokio Knowledge Patch
+# Tokio knowledge patch
 
-Use this skill for version-sensitive Tokio work: dependency selection, runtime
-construction, task behavior, channels, asynchronous I/O, networking, processes,
-signals, and the companion `tokio-util` and `tokio-stream` crates. Check the
-project manifest first and apply only guidance relevant to its pinned versions.
+Load this skill when upgrading Tokio or working with its runtime, tasks,
+synchronization, I/O, networking, processes, signals, or companion crates.
+Use the quick reference below for common compatibility decisions and the
+topic files for detailed behavior, feature gates, examples, and release attribution.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [compatibility.md](references/compatibility.md) | Toolchain floors, safe patch releases, target support, and unstable configuration |
-| [runtime-and-tasks.md](references/runtime-and-tasks.md) | Runtime construction, scheduling, task APIs, metrics, hooks, and diagnostics |
-| [synchronization.md](references/synchronization.md) | `watch`, `broadcast`, `mpsc`, `oneshot`, `Notify`, semaphores, and `RwLock` |
-| [io-and-filesystem.md](references/io-and-filesystem.md) | Async I/O types, files, pipes, AIO, io_uring, and standard output |
-| [networking-process-signals.md](references/networking-process-signals.md) | Sockets, target-specific networking, child processes, and signals |
-| [tokio-util-and-stream.md](references/tokio-util-and-stream.md) | Compatibility and APIs in `tokio-util` and `tokio-stream` |
+| [Compatibility and upgrade floors](references/compatibility.md) | Rust and dependency requirements, Cargo feature migrations, upgrade fixes, WebAssembly |
+| [Async I/O and filesystem](references/io-and-filesystem.md) | AsyncFd, readiness, buffers, adapters, file ownership and timestamps, unstable io_uring |
+| [Networking, processes, and signals](references/networking-process-signals.md) | Socket conversion and options, Unix sockets and pipes, peer credentials, child processes, signals |
+| [Runtime, tasks, and scheduling](references/runtime-and-tasks.md) | Runtime configuration, local tasks, cooperative polling, joins, metrics, tracing, unstable hooks and dumps, timers |
+| [Synchronization and channels](references/synchronization.md) | Broadcast, mpsc, watch, oneshot, Notify, SetOnce, semaphores, reader limits |
+| [Companion crates](references/tokio-util-and-stream.md) | Framing, I/O adapters, cancellation, task collections, delay queues, stream batching and timers |
 
-## Upgrade gates
+## Breaking changes and deprecations
 
-### Select safe patch releases
+### Toolchain and runtime migration
 
-- Use at least 1.42.1 when a `broadcast` channel may carry `Send` but `!Sync`
-  values; 1.42.0 has an unsynchronized-clone soundness bug.
-- On the 1.43 line, use 1.43.4 to include the pidfd, receiverless-broadcast,
-  and closed-and-drained `mpsc::try_recv` corrections.
-- Use at least 1.45.1 on `wasm32-unknown-unknown`; time-based metrics in 1.45.0
-  can make valid `Instant::now()` calls panic.
-- Use at least 1.46.1 when task hooks inspect `TaskMeta::spawned_at` for tasks
-  created with `tokio::spawn`.
-- On the 1.47 line, use 1.47.5 for channel length, permit wakeup, outstanding
-  permit, and `RwLock` limit behavior; 1.47.4 also fixes `recv_many` on a closed
-  channel, and 1.47.2 fixes `join!`/`try_join!` hygiene.
-- Use at least 1.51.1 when semaphore closure, Linux UDP pending errors, or
-  cancellable io_uring opens matter.
-- Do not remain on 1.52.0 when using `spawn_blocking`; require 1.52.1 to avoid a
-  sharded blocking-queue hang.
-- Use 1.53.1 for Windows signal support at the Rust 1.71 minimum and for the
-  unstable alternate-timer cancellation race fix.
+Tokio 1.54 and tokio-util 0.7.20 require Rust 1.85 or later.
+Upgrade the toolchain before moving to the Tokio 1.54 line.
+Earlier compiler floors and dependency requirements are in the compatibility reference.
 
-See [compatibility.md](references/compatibility.md) for exact patch-line floors
-and older-line backports.
+The unstable alternate multi-threaded runtime was removed.
+Switch to the regular multi-threaded runtime if code selected the alternate scheduler.
 
-### Enforce compiler and dependency floors
+### Descriptor registration and socket conversion
 
-| Package | Minimum toolchain or dependency |
-| --- | --- |
-| Tokio from 1.39.0 | Rust 1.70 |
-| Tokio from 1.48.0 | Rust 1.71 |
-| `tokio-util` 0.7.12 | Rust 1.70 |
-| `tokio-util` 0.7.17 | Rust 1.71 |
-| `tokio-util` 0.7.18 | Tokio 1.44.0 |
-| `tokio-stream` 0.1.16 | Rust 1.70 |
+Tokio 1.51.6, 1.53.3, and 1.54 add `AsyncFd::register(fd)` and
+`AsyncFd::register_with_interest(fd, interest)`. Migrate calls to the deprecated
+`new`, `with_interest`, `try_new`, and `try_with_interest` methods to these APIs.
 
-### Adjust rejected or changed code
+Passing a blocking socket to Tokio's socket `from_std` conversions can panic.
+Set the standard-library socket to nonblocking mode before converting it inside the runtime.
 
-- Put every standard-library socket into nonblocking mode before a Tokio
-  `from_std` conversion; blocking sockets panic from 1.44.0 onward.
+`tokio::net::TcpStream::set_linger` and `tokio::net::TcpSocket::set_linger`
+are deprecated. For an abortive TCP close, `stream.set_zero_linger()?`
+requests that behavior before closing; closing can discard unsent data and reset
+the connection at the peer.
 
-```rust
-let listener = std::net::TcpListener::bind(addr)?;
-listener.set_nonblocking(true)?;
-let listener = tokio::net::TcpListener::from_std(listener)?;
-```
+### Positive settings and acquisition limits
 
-- Keep `runtime::Builder::event_interval` nonzero; `event_interval(0)` panics
-  from 1.50.0 onward.
-- Keep blocking work out of futures and destructors polled or dropped by a
-  `LocalSet` from 1.46.0 onward. Use `spawn_blocking` or move it outside.
-- Replace deprecated `TcpStream::set_linger` and `TcpSocket::set_linger` calls.
-  Use `TcpStream::set_zero_linger()` for abortive close from 1.50.0.
-- Await, retain, or explicitly discard `JoinHandle::abort_handle()` and
-  `Notify::notified()` results; their types are `#[must_use]`.
-- Do not interpret a signal receive result of `None` as shutdown; signal
-  listeners remain open from 1.50.0 onward.
-- Expect task-owned state to be dropped before its `JoinHandle` completes from
-  1.50.0 onward.
-- Reuse or synchronize one Tokio standard-output handle when write ordering
-  matters; independent handles may reorder writes.
+- `tokio::runtime::Builder::global_queue_interval(0)` panics; pass a positive number of scheduler ticks.
+- `tokio::runtime::Builder::event_interval(0)` panics; pass a positive interval.
+- In Tokio 1.54, `Builder::max_io_events_per_tick` panics on zero.
+- Tokio 1.54 requires positive sizes for `File::set_max_buf_size`, `BufReader`
+  and `BufStream` capacities, in-memory pipe capacity, and both buffers passed
+  to `copy_bidirectional_with_sizes`.
+- Tokio 1.51.5 and 1.53.2 add an acquisition check against `Semaphore::MAX_PERMITS`;
+  keep requested permit counts within the limit.
+- Starting in 1.47.5, pass a positive reader limit to
+  `tokio::sync::RwLock::with_max_readers(value, max_readers)`.
 
-### Update unstable builds
+### Blocking and runtime entry
 
-- Select `taskdump` and `io_uring` with Cargo features from 1.48.0; replace the
-  former custom `--cfg` switches.
-- Pass `LocalOptions` by value to unstable `Builder::build_local` from 1.46.0.
-- Migrate off the removed unstable alternate multi-threaded runtime before
-  using 1.45.0 or newer.
-- Treat io_uring as opportunistic: Tokio may disable it after `EPERM`, and the
-  operations available through the backend depend on the Tokio release.
+`tokio::task::block_in_place` panics while a `LocalSet` is being polled or dropped.
+Move blocking work that can run on another thread to `tokio::task::spawn_blocking`.
+
+`runtime::EnterGuard` is `!Send`. Drop guards on the thread that entered the runtime
+and in reverse order when entries are nested; dropping them out of order panics.
+
+### Output and listener lifetime
+
+Writes through multiple `tokio::io::stdout()` handles can be reordered.
+Serialize writes through one handle when their order matters.
+
+Signal listeners retain the `Option` return type on `recv().await` and only yield
+`Some(())`. A receive stays pending between signals, so listener loops need a
+separate exit condition.
 
 ## Runtime and task quick reference
 
-### Choose local execution deliberately
+### Composing and joining work
 
-- Use stable `tokio::runtime::LocalRuntime` from 1.51.0 for thread-local
-  `!Send` tasks. Earlier forms were unstable.
-- The unstable macro flavor `#[tokio::main(flavor = "local")]` is available
-  from 1.48.0.
-- Use stable `runtime::id::Id` and `LocalSet::id()` from 1.49.0 for diagnostic
-  identity.
-- From 1.51.0, assign runtime names and use `runtime::worker_index()` for
-  per-worker diagnostic context.
+`tokio::time::timeout`, `tokio::join!`, and `tokio::select!` accept `IntoFuture`
+values directly, without an explicit `.into_future()` conversion.
+Put `biased;` before branches in `tokio::join!` or `tokio::try_join!` to poll
+them in declaration order.
 
-### Preserve cooperative scheduling
+`set.join_all().await` consumes a `tokio::task::JoinSet` and collects outputs
+in completion order. A join error makes it panic and aborts remaining tasks.
+Use a `join_next().await` loop to handle join errors individually.
+`JoinSet` also implements `Extend` for spawnable futures; call `extend` within a runtime.
 
-- `watch` receives and `broadcast::Receiver` participate in cooperative
-  scheduling from 1.41.0.
-- `select!` consumes cooperative budget from 1.44.0.
-- Use `task::coop` for custom asynchronous resources from 1.44.0;
-  `cooperative` and `poll_proceed` arrive in 1.47.0.
-- `yield_now` takes effect immediately inside `block_in_place` from 1.42.0.
+When awaiting a `JoinHandle` completes, Tokio has already dropped the task's future.
+This also applies when awaiting the handle after calling `abort()`.
 
-### Use current task primitives
+### Cooperative work
 
-- Use `tokio::sync::SetOnce` from 1.47.0 for asynchronously observable,
-  single-assignment state.
-- Use `Notify::notified_owned()` and `OwnedNotified` from 1.47.0 when the
-  notification future must not borrow its `Notify`.
-- Extend `JoinSet<T>` from an iterator from 1.49.0.
-- Sort `task::Id` values or use them as ordered keys from 1.48.0.
-- Use `LocalKey::try_get()` from 1.48.0 when missing task-local state should not
-  panic.
+Use `tokio::task::consume_budget().await` in work loops to yield when the task
+exhausts its cooperative budget. Wrap a future that does its own polling without
+accounting for Tokio's budget in `tokio::task::coop::cooperative(future).await`.
 
-### Interpret metrics carefully
+In custom polls, call `tokio::task::coop::poll_proceed(cx)` before attempting work.
+Propagate `Poll::Pending` when the budget is exhausted. Call `made_progress()` on
+the returned guard after making progress so dropping the guard keeps the budget charge.
 
-- Stable global queue depth arrives in 1.41.0; stable per-worker busy duration
-  and park/unpark counts arrive in 1.45.0.
-- Unstable spawned-task totals, combined park/unpark counts, and worker thread
-  IDs arrive in 1.39.0.
-- Unstable H2 histogram configuration and renamed histogram APIs arrive in
-  1.41.0.
-- Do not use `num_alive_tasks` as an exact concurrent invariant; its samples
-  are not strongly consistent.
+`tokio::select!` can yield before polling branches when the budget is exhausted,
+even if a branch is ready. `watch::Receiver::changed()` and
+`broadcast::Receiver::recv()` also participate in cooperative scheduling.
 
-Read [runtime-and-tasks.md](references/runtime-and-tasks.md) for task hooks,
-poll callbacks, task dumps, spawn locations, timers, and lifecycle ordering.
+### Local execution and diagnostics
+
+`tokio::runtime::LocalRuntime` is available in stable builds with the `rt` feature.
+Code using `--cfg tokio_unstable` solely for `LocalRuntime` can drop that flag.
+Call `tokio::task::spawn_local` inside `block_on` for a task capturing `!Send` state.
+
+Use `tokio::task::id()` inside a task and `JoinHandle::id()` from spawning code
+to correlate activity. Use `tokio::task::try_id()` if the caller may be outside a task.
+Treat `RuntimeMetrics::num_alive_tasks()` as an estimate while tasks are being
+spawned or completed concurrently.
+
+Starting in Tokio 1.54, `tokio::runtime::worker_index()` is available without
+`--cfg tokio_unstable`; use a worker's index to correlate work with per-worker metrics.
+Runtime task hooks and task dumps remain unstable guidance in the runtime reference.
+
+### Paused time
+
+A running `spawn_blocking` task suppresses automatic clock advancement on a paused
+runtime. Finish blocking work before relying on auto-advance to drive timers in tests.
+Tokio 1.51.6 and 1.53.3 fix premature clock advancement on a paused current-thread
+runtime when I/O wakes a task; the fix is also in 1.54.
 
 ## Synchronization quick reference
 
-- Await `broadcast::Sender::closed()` to stop producers after every receiver is
-  gone, and use `broadcast::WeakSender` when an observer must not keep the
-  channel open; both are available from 1.44.0.
-- Use `mpsc::Receiver::blocking_recv_many` from 1.41.0 for synchronous batched
-  receives.
-- After `Receiver::close()`, a drained `try_recv()` reports `Disconnected` from
-  1.43.4, except while outstanding permits can still send, where it reports
-  `Empty` from 1.47.5.
-- `watch::Sender<T>` implements `Default` when its value can be defaulted from
-  1.39.0.
-- Tokio mpsc types satisfy unwind-safety bounds from 1.40.0.
+### Closed channels and outstanding permits
 
-Read [synchronization.md](references/synchronization.md) before relying on close,
-permit, wakeup, or fairness semantics.
+After `Receiver::close()`, an mpsc receiver's `try_recv()` returns
+`TryRecvError::Disconnected` once buffered messages are drained and outstanding
+permits are released, even if a sender handle remains alive.
+With no queued messages but an outstanding send permit, a closed bounded channel's
+`try_recv()` returns `TryRecvError::Empty` because the permit can still send.
 
-## I/O and networking quick reference
+For `recv_many` with a positive limit, zero means closed and drained, even if the
+output vector still holds messages from previous calls. In synchronous code,
+`receiver.blocking_recv_many(&mut buffer, limit)` appends up to `limit` messages
+to a `Vec` and returns the number received.
 
-- Use `tokio::io::util::SimplexStream` from 1.40.0 or
-  `tokio_util::io::simplex` from `tokio-util` 0.7.18.
-- Name chained readers with public `tokio::io::Chain` and inspect file buffer
-  limits with `File::max_buf_size()` from 1.48.0.
-- Use Unix pipe endpoint `try_io` and `AioSource::register_borrowed` from 1.52.0
-  for immediate pipe operations and borrowed AIO registration.
-- Use `TcpStream::{quickack,set_quickack}` from 1.48.0 and IPv6 `TCLASS`
-  support from 1.49.0 where supported by the target.
-- Configure Unix child process groups with stable `Command::process_group` from
-  1.40.0. `Command::spawn_with` arrives in 1.45.0 and accepts `FnOnce` from
-  1.48.0.
+`broadcast::Sender::new(capacity)` starts closed because it has no receivers.
+Call `sender.subscribe()` to open it for delivery. Use `sender.closed().await`
+to wait until there are no broadcast receivers. A `broadcast::WeakSender` allows
+the send side to close when the last strong sender is dropped.
 
-Consult the I/O and networking references for target support, backend details,
-socket-address APIs, process races, and signal behavior.
+### Notification, publication, and semaphore guards
+
+`Arc<Notify>::notified_owned()` returns an `OwnedNotified` without a borrow lifetime.
+Use `notify.clone().notified_owned()` to move the wait into a spawned task while
+keeping your own `Arc`. `Notify::notify_last()` wakes the most recently queued waiter.
+
+`tokio::sync::SetOnce<T>` publishes a value with `set`; readers wait with `wait().await`.
+`SetOnce::wait()` is cancellation-safe: if another `tokio::select!` branch wins,
+a later call can still observe the published value.
+
+Tokio 1.54 adds blocking semaphore acquisition. In synchronous code, use
+`let permit = semaphore.blocking_acquire()?;` to hold a permit until the guard drops.
+Use `permit.split(n)` to transfer held permits into another guard and
+`permit.merge(other)` to combine guards from the same semaphore.
+
+## I/O quick reference
+
+`AsyncFd::try_io` and `try_io_mut` attempt a nonblocking operation for one readiness
+interest. They return `WouldBlock` without cached readiness or if the operation
+would block, and clear cached readiness when the operation returns `WouldBlock`.
+
+In Tokio 1.54, accepted sockets start with both read and write readiness;
+an immediate read after accepting can still return `WouldBlock`.
+`tokio::io::copy_buf` participates in cooperative scheduling and flushes the writer
+when the reader stalls in Tokio 1.54.
+
+With `io-util`, `tokio::io::simplex(capacity)` creates read and write halves of a
+bounded in-memory `SimplexStream` for one-way byte flow.
+`tokio::fs::File::try_clone().await` preserves the `set_max_buf_size` limit.
+Tokio 1.54 adds `tokio::fs::File::set_modified` and `File::set_times` with
+`tokio::fs::FileTimes` for file timestamps.
+
+Select unstable task dumps and io_uring with the `taskdump` and `io-uring` Cargo
+features and continue building with `RUSTFLAGS="--cfg tokio_unstable"`.
+The I/O reference details supported io_uring operations and fallback behavior.
 
 ## Companion crate quick reference
 
-- In `tokio-util`, compose cancellation with `run_until_cancelled`, its owned
-  form, or `FutureExt`; cancellation wins a simultaneous-ready tie from 0.7.16.
-- Use `AbortOnDropHandle` from 0.7.12 and detach it from 0.7.16.
-- Use stable `JoinMap` from 0.7.16 and `JoinQueue` from 0.7.17.
-- Recheck buffer assumptions: `Framed::with_capacity` applies its capacity to
-  both read and write buffers from 0.7.16.
-- In `tokio-stream`, batch `StreamMap` output with `next_many` or
-  `poll_next_many` from 0.1.16, recover timed-chunk remainder with
-  `ChunksTimeout::into_remainder` from 0.1.18, and use meaningful receiver
-  stream size hints from 0.1.18.
+Use `tokio_util::io::write_all_vectored` when every buffer in a vectored write must be sent;
+a single `write_vectored` call can consume only part of the buffers.
+`tokio_util::io::read_exact_arc` and `write_all_vectored` retry operations returning
+`std::io::ErrorKind::Interrupted`.
 
-Read [tokio-util-and-stream.md](references/tokio-util-and-stream.md) for all
-companion-crate features, fixes, and exact floors.
+`LengthDelimitedCodec::set_max_frame_length` caps the requested limit to what the
+configured length field can represent. Choose a wider length field for a higher limit.
+Use tokio-util 0.7.20 or later when relying on `DelayQueue::peek()` for deadline ordering.
+
+`CancellationToken::run_until_cancelled` favors the token when polling races with
+cancellation. `token.run_until_cancelled_owned(work).await` can take ownership of it.
+
+`StreamMap::next_many` appends up to `limit` `(key, item)` pairs to a caller-provided
+vector and returns the number appended; use `poll_next_many` from a custom `poll`.
+`ChunksTimeout::into_remainder` recovers buffered items when stopping the adapter.
+`StreamExt::chunks_timeout` can be constructed outside a Tokio runtime; poll the
+adapter on a runtime with time enabled.

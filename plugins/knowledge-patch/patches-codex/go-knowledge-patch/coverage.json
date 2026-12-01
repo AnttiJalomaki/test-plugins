@@ -2,15 +2,15 @@
   "patch": "go-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T10:36:44Z",
+  "built_at": "2026-12-01T01:16:48Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.23-guide": {
       "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "1.23.0": {
       "kind": "versioned",
@@ -42,6 +42,11 @@
       "codex": "gaps",
       "build": "included"
     },
+    "1.27": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "1.27.0": {
       "kind": "versioned",
       "codex": "gaps",
@@ -51,7 +56,14 @@
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "2026-11-go-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "1.23-guide"
+  ]
 }

@@ -1,39 +1,12 @@
 # Policies, Status, and Conformance
 
-Use this reference when configuring backend TLS, retry or persistence policy,
-or implementation capability reporting.
+## Traffic policies, mesh configuration, and tracing
 
-## Track BackendTLSPolicy feature levels
+### Experimental `XBackendTrafficPolicy` retry budgets
 
-In 1.3.0, `BackendTLSPolicy.subjectAltNames` moved from Core to Extended.
-Implementation support for the field is therefore optional. Target
-references also gained CEL validation.
+(1.3.0)
 
-BackendTLSPolicy graduated to the Standard channel in 1.4.0. It reports
-reference resolution with `ResolvedRefs`; invalid-policy behavior and
-target-reference conflict handling are standardized. SAN validation takes
-precedence over Hostname validation, so do not require both checks to decide
-the same policy outcome.
-
-## Select certificate authorities
-
-`BackendTLSPolicy.validation.wellKnownCACertificates` gained support for
-implementation-specific values in 1.5.0 in addition to standardized choices.
-Only emit a non-standard value after confirming the target implementation's
-contract.
-
-In 1.6.0, BackendTLSPolicy became usable with additional route types and the
-maximum number of certificate-authority references increased from 8 to 16.
-Clients and admission helpers should accept the larger list without assuming
-that every implementation-specific route combination is available.
-
-## Configure destination-wide retry budgets
-
-Experimental `XBackendTrafficPolicy` replaced `BackendLBPolicy` in 1.3.0. It
-combines the earlier session-persistence settings with retry budgets applied
-across all endpoints of a destination Service.
-
-The retry budget uses nested fields:
+A retry budget limits retries across all endpoints of a destination Service. Use `budget.percent` to cap retries relative to active requests and `budget.interval` to set the window for counting requests.
 
 ```yaml
 budget:
@@ -41,40 +14,98 @@ budget:
   interval: 10s
 ```
 
-Use `budget.percent` and `budget.interval`; the former flat
-`budgetPercent` and `budgetInterval` field names are obsolete.
+### Experimental `Mesh` resource
 
-`XBackendTrafficPolicy` is Extended and has no conformance feature name.
-Verify its presence and exact behavior with the implementation.
+(1.4.0)
 
-## Validate session persistence
+Use `Mesh` for mesh-wide configuration and read its status to discover which features the mesh implementation supports.
 
-A session-persistence `cookieConfig` is valid only when the associated
-persistence type is `Cookie` (1.5.0). Reject or repair mismatched
-configurations before submission.
+### Experimental Gateway tracing
 
-The Experimental SessionPersistence API removed `idleTimeout` in 1.6.0.
-Remove the field rather than attempting to translate it to a renamed
-SessionPersistence option.
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
 
-## Read GatewayClass capability status
+Use `XTelemetryPolicy` to configure distributed tracing for Gateways. The Standardized Attribute Dictionary (GEP-5253) defines shared traffic attributes based on OpenTelemetry semantic conventions for use by this policy.
 
-Percentage request mirroring introduced in 1.3.0 is a Standard-channel,
-Extended feature. HTTPRoute implementations advertise it with
-`HTTPRouteRequestPercentageMirror` in
-`GatewayClass.status.supportedFeatures`.
+## Capabilities and resource status
 
-The `supportedFeatures` reporting field itself graduated to the Standard
-channel in 1.4.0. Consumers can use it for implementation feature discovery,
-but must still use implementation-specific checks for experimental Extended
-features that have no feature name.
+### `GatewayClass` supported features reach Standard
 
-## Separate mesh and Gateway capabilities
+(1.4.0)
 
-The Experimental `Mesh` resource introduced in 1.4.0 provides mesh-wide
-configuration and reports supported features. It lets an implementation
-expose mesh capabilities separately from Gateway capabilities.
+Controllers can now advertise implementation capabilities through `GatewayClass.status.supportedFeatures` in the Standard channel.
 
-Capability consumers must query the appropriate status surface; a feature
-reported for a GatewayClass does not by itself establish a mesh capability,
-and a Mesh capability does not establish Gateway support.
+### `BackendTLSPolicy` reference status
+
+(1.4.0)
+
+Check the policy's new `ResolvedRefs` condition to see whether it could resolve its references.
+
+### Gateway attachment counts
+
+(1.5.0)
+
+`Gateway.status.attachedListenerSets` counts `ListenerSet` objects that successfully attached to the Gateway. A Gateway listener’s `attachedRoutes` count includes only accepted routes.
+
+### `ListenerSet` programming status
+
+(1.5.0)
+
+A `ListenerSet` can report `ListenersNotValid` as the reason for its `Programmed` condition.
+
+### Listener conflict status
+
+(1.6.0)
+
+A listener without a conflict can omit the `Conflicted` condition. When reading listener status, accept an absent condition as well as an explicit `Conflicted=False`.
+
+## Conformance feature selection
+
+### Conformance feature inference
+
+(1.4.0)
+
+The conformance suite can infer supported features from `GatewayClass` status, where it ignores mesh features. A new flag runs the mesh suite and infers supported features from `Mesh.status`.
+
+### TCP and UDP conformance
+
+(1.6.0)
+
+Use the `GATEWAY-UDP` profile to run UDP conformance tests. The suite adds the `SupportTCPRoute` feature and enables the TCP/UDP echo server in `echo-basic` through `UDP_ECHO_SERVER`.
+
+### Conformance feature selection
+
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
+
+Remove `HTTPRouteBackendRequestRedirect` from feature selections. The suite adds `GRPCRouteRequestHeaderModifier` and provisional coverage of `HTTPRouteBackendURLRewrite` for `URLRewrite` at the `HTTPBackendRef` level. From v1.6.3, stable `TCPRoute` and `UDPRoute` tests run without the provisional flag.
+
+## Conformance clients and execution
+
+### Custom gRPC conformance clients
+
+(1.6.0)
+
+`GRPCRouteWeight` uses a custom client supplied through `Options.GRPCClient` for its sampling requests. The request helper leaves injected clients open so callers can reuse and close them.
+
+### Conformance client configuration
+
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
+
+Set `ConformanceOptions.WebSocketDialer` to inject a dialer. The suite uses `websocket.Dial` by default. The gRPC `DefaultClient` now supports concurrent `SendRPC` calls and can be reused after `Close`.
+
+### Conformance polling interval
+
+(1.5.0)
+
+The conformance suite polls more frequently by default. Use `DefaultPollInterval` to override the interval.
+
+### Suite-level conformance test parallelism
+
+(2026-09-kubernetes-sigs-gateway-api-release-notes)
+
+The conformance suite can disable parallel test execution for an entire run.
+
+### Conformance status and harness validation
+
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
+
+`RouteMustHaveParents` now checks `observedGeneration` on the status it just read, so stale route status can fail conformance. A cross-namespace `certificateRef` to a missing Secret is expected to report `RefNotPermitted`. Conformance report `Implementation.URL` must now be a well-formed HTTP(S) URL, and a manifest missing from all configured filesystems produces an error.

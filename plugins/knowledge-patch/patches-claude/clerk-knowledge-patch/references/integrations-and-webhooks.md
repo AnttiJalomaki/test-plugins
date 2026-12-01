@@ -1,129 +1,178 @@
 # Integrations and webhooks
 
-## Verify webhook delivery
+## Framework route protection and auth state
 
-Clerk sends Svix-signed public `POST` requests without Clerk authentication
-state. Keep the route public and trust it only after `verifyWebhook()` succeeds.
-Store the endpoint secret as `CLERK_WEBHOOK_SIGNING_SECRET`. A `2xx` stops
-delivery; `4xx`, `5xx`, or no response triggers retries. Replay failed or
-missing deliveries from the Dashboard.
+### Express route protection
 
-```ts
-import { verifyWebhook } from '@clerk/nextjs/webhooks'
+`clerkMiddleware()` populates request auth state for `getAuth(req)`. `requireAuth()` redirects unauthenticated callers to the homepage. For a JSON API that should return 401, check `getAuth(req).isAuthenticated` and return the status from the handler.
 
-export async function POST(request: NextRequest) {
-  const event = await verifyWebhook(request)
-  if (event.type === 'user.created') await upsertUser(event.data)
-  return new Response(null, { status: 204 })
-}
-```
+### React Router framework middleware
 
-Use the integration's `/webhooks` export for Astro, Express, Fastify, Nuxt,
-React Router, or TanStack React Start. Express must expose the raw body with
-`express.raw({ type: 'application/json' })`. Narrow `event.type` before reading
-event-specific fields.
-
-## Inngest transformation
-
-The Dashboard Inngest template creates a webhook in Inngest's production
-environment and maps Clerk event names into the `clerk/` namespace. The original
-`data` remains `event.data`; several functions may consume one event.
+Set `future: { v8_middleware: true }` in `react-router.config.ts` and export the middleware array from the root route. Pass the full loader arguments to `getAuth(args)` when reading auth state in a loader.
 
 ```ts
-const syncUser = inngest.createFunction(
-  { id: 'sync-user-from-clerk' },
-  { event: 'clerk/user.created' },
-  async ({ event }) => database.users.upsert(event.data),
-)
-```
+import { clerkMiddleware } from '@clerk/react-router/server'
+import type { Route } from './+types/root'
 
-## Framework middleware
-
-React Router framework mode requires the v8 middleware future flag, then
-exports `clerkMiddleware()` from the root route. TanStack Start registers its
-middleware in `src/start.ts` through
-`createStart(() => ({ requestMiddleware: [clerkMiddleware()] }))`.
-
-```ts
-// react-router.config.ts
-export default { future: { v8_middleware: true } } satisfies Config
-
-// app/root.tsx
 export const middleware: Route.MiddlewareFunction[] = [clerkMiddleware()]
 ```
 
-## Clerk Skills and snippet MCP server
+### TanStack React Start request middleware
 
-Clerk distributes development Skills with `npx skills add clerk/skills`. Its
-separate snippet server at `https://mcp.clerk.com/mcp` uses Streamable HTTP, not
-SSE, and exposes `clerk_sdk_snippet` and `list_clerk_sdk_snippets`, including
-`b2b-saas`, `waitlist`, `custom-flows`, and `server-side` bundles.
-
-## OAuth-protected application MCP servers
-
-`@clerk/mcp-tools` connects an application's MCP server to Clerk OAuth. Most
-clients need Dynamic client registration. Next.js routes should accept only
-`oauth_token`, verify it with `verifyClerkToken()`, and expose the user ID to
-tools as `authInfo.extra.userId`.
-
-Publish a public protected-resource metadata route with
-`protectedResourceHandlerClerk({ scopes_supported: [...] })`. Older clients may
-also need a public `/.well-known/oauth-authorization-server` handler. Express
-uses `mcpAuthClerk` with `streamableHttpHandler(server)`. Browser clients need
-CORS to expose `WWW-Authenticate`.
-
-## Chrome extension clients
-
-Non-React extension pages initialize Clerk using `createClerkClient()` from
-`@clerk/chrome-extension/client`. Allow the extension redirect protocol for
-popup or side-panel use.
+In `src/start.ts`, register `clerkMiddleware()` in the `requestMiddleware` array so `auth()` can read auth state in server functions and API routes.
 
 ```ts
-const clerk = createClerkClient({ publishableKey })
+export const startInstance = createStart(() => ({
+  requestMiddleware: [clerkMiddleware()],
+}))
+```
+
+### Astro middleware route matching
+
+Export `onRequest = clerkMiddleware(...)` in `src/middleware.ts`. In its `(auth, context)` callback, pass `context.request` to the predicate returned by `createRouteMatcher()` and return `auth().redirectToSignIn()` when a matched route requires sign-in.
+
+### Astro auth controls on prerendered pages
+
+In server output mode, pair `prerender = true` with `isStatic={true}` on auth control components to read auth from client nanostores. In hybrid output mode, pair `prerender = false` with `isStatic={false}` to read auth from server middleware locals. Static controls emit a custom-element wrapper such as `<clerk-signed-in>`. Apply layout styles to that wrapper when it participates in a flex or grid layout.
+
+```astro
+---
+export const prerender = true
+---
+<Show when="signed-in" isStatic={true}>Signed in</Show>
+```
+
+### Nuxt page protection
+
+In Nuxt route middleware, pass the target route object to `createRouteMatcher()`'s predicate and read the auth ref with `isSignedIn.value`.
+
+```ts
+const isProtected = createRouteMatcher(['/dashboard(.*)'])
+export default defineNuxtRouteMiddleware((to) => {
+  const { isSignedIn } = useAuth()
+  if (isProtected(to) && !isSignedIn.value) return navigateTo('/sign-in')
+})
+```
+
+## Webhook verification, delivery, and Inngest
+
+### Webhook signature verification
+
+Keep the webhook POST route public to session middleware and verify the request with `verifyWebhook()` from the framework SDK's `/webhooks` entry point. Set the endpoint's `CLERK_WEBHOOK_SIGNING_SECRET` separately for each instance. Nuxt uses `NUXT_CLERK_WEBHOOK_SIGNING_SECRET` and passes the event to the verifier, while Astro passes `{ signingSecret: import.meta.env.CLERK_WEBHOOK_SIGNING_SECRET }` alongside the request.
+
+In Express, register the route before JSON parsing and use `express.raw()` to preserve the signed body.
+
+```ts
+import express from 'express'
+import { verifyWebhook } from '@clerk/express/webhooks'
+
+const app = express()
+
+app.post('/api/webhooks', express.raw({ type: 'application/json' }), async (req, res) => {
+  try {
+    const event = await verifyWebhook(req)
+    res.status(200).json({ type: event.type })
+  } catch {
+    res.sendStatus(400)
+  }
+})
+```
+
+### Webhook event typing
+
+Narrow the verified `WebhookEvent` on `event.type` to get its specific `event.data` type. For example, `event.type === 'user.created'` gives you the user JSON with fields such as `primary_email_address_id`. The top-level `instance_id` identifies the emitting instance and `timestamp` records the event time in milliseconds.
+
+### Webhook retries and replay
+
+Delivery uses the registered hostname as-is, so enter the exact endpoint URL, including its canonical hostname. Disabling or removing the endpoint also stops its retries. Under the endpoint's **Message Attempts**, **Replay** can resend one message or recover failed or missing messages from the first failure in the selected range.
+
+### Inngest webhook transformation
+
+In **Webhooks → Add Endpoint**, choose the **Inngest** transformation template, connect your account, and create the endpoint. The template creates the webhook in Inngest's production environment. Subscribe to `clerk/user.created` in the function's trigger, for example `{ event: 'clerk/user.created' }`. The function receives the original webhook's `data` as `event.data`. Use **Send to Dev Server** on a received event to replay it locally, with the option to edit the payload.
+
+## MCP snippets and endpoint authentication
+
+### Hosted SDK snippets over MCP
+
+The hosted MCP endpoint is `https://mcp.clerk.com/mcp` and uses Streamable HTTP exclusively. A stdio client can connect through `npx mcp-remote https://mcp.clerk.com/mcp`. Use `list_clerk_sdk_snippets` to discover snippets and bundles, then `clerk_sdk_snippet` to retrieve one.
+
+### Authenticating an MCP endpoint in Next.js
+
+Most MCP clients need dynamic client registration enabled. In an App Router MCP route, wrap the result of `createMcpHandler()` with `withMcpAuth()` and use `verifyClerkToken()` from `@clerk/mcp-tools/next` to make the authenticated user ID available as `authInfo.extra.userId` in tools.
+
+```ts
+import { auth } from '@clerk/nextjs/server'
+import { verifyClerkToken } from '@clerk/mcp-tools/next'
+import { withMcpAuth } from 'mcp-handler'
+
+export const POST = withMcpAuth(
+  handler,
+  async (_request, token) => verifyClerkToken(await auth({ acceptsToken: 'oauth_token' }), token),
+  { required: true, resourceMetadataPath: '/.well-known/oauth-protected-resource/mcp' },
+)
+```
+
+Serve public GET metadata at `/.well-known/oauth-protected-resource/mcp` using `protectedResourceHandlerClerk({ scopes_supported: ['profile', 'email'] })`. For legacy clients, also expose `authServerMetadataHandlerClerk()` at `/.well-known/oauth-authorization-server`. Export `metadataCorsOptionsRequestHandler()` as `OPTIONS` on the metadata routes for browser clients.
+
+### Authenticating an MCP endpoint in Express
+
+After `clerkMiddleware()` and `express.json()`, mount `app.post('/mcp', mcpAuthClerk, streamableHttpHandler(server))` using `@clerk/mcp-tools/express`. Mount `protectedResourceHandlerClerk({ scopes_supported: ['email', 'profile'] })` as a public GET at `/.well-known/oauth-protected-resource/mcp`. Expose the `WWW-Authenticate` response header in CORS so browser clients can discover the OAuth metadata when challenged.
+
+## Frontend API proxies and satellite applications
+
+### Frontend API proxy in Express
+
+Enable the built-in production proxy with `app.use(clerkMiddleware({ frontendApiProxy: { enabled: true } }))`. The middleware derives the server-side handshake URL. Configure the browser SDK with the public proxy URL so its requests use that route.
+
+### Manual Frontend API proxy
+
+Use a same-domain path in production, such as `/__clerk`. Strip that prefix when forwarding to `https://frontend-api.clerk.dev`, preserve the request body and headers, and set `Clerk-Proxy-Url` to the full public proxy URL, `Clerk-Secret-Key` to the server's secret key, and `X-Forwarded-For` to the original client IP. Once the proxy is running, register it in **Domains** or send `PATCH /v1/domains/{domain_id}` with `{"proxy_url":"https://app.example.com/__clerk"}` to trigger validation.
+
+### Proxied cookies and asset responses
+
+`@clerk/backend` 3.2.3 preserves multiple `Set-Cookie` headers through the Frontend API proxy. The same release fixes `ERR_CONTENT_DECODING_FAILED` on proxied assets by requesting uncompressed responses and removing headers invalidated by automatic decompression.
+
+### Satellite session synchronization
+
+Sign-in and sign-up run on the primary domain. With the default `satelliteAutoSync: false`, generate the satellite's auth links using `buildSignInUrl()` and `buildSignUpUrl()`. These helpers add the `__clerk_synced=false` sync trigger to the return URL. Set `satelliteAutoSync: true` to sync on the first visit by redirecting through the primary even for signed-out visitors. After initial sync, signing out from either domain signs out across the domains.
+
+`@clerk/clerk-js` 6.3.3 and `@clerk/backend` 3.2.3 fix a Core 3 regression where omitting `satelliteAutoSync` could still trigger automatic synchronization.
+
+### Satellite deployment and redirect configuration
+
+Share the instance keys across apps and add satellite origins to `allowedRedirectOrigins` on the primary provider. In development, point the satellite's `signInUrl` and `signUpUrl` to absolute URLs on the primary. When configuring a Next.js satellite through properties, apply the satellite options on both `<ClerkProvider>` and `clerkMiddleware()`. Next.js, TanStack Start, and Nuxt support server-rendered satellites. Other React setups can use client-only rendering.
+
+In production, add the satellite's `clerk` CNAME through the Dashboard's DNS instructions. For a proxied satellite, register the proxy URL on the satellite's domain record and use `proxyUrl` in place of `domain` in the satellite app.
+
+## Chrome extension clients and synchronization
+
+### Chrome extension background client migration
+
+For service workers in React or vanilla extensions, replace the deprecated `@clerk/chrome-extension/background` import with `@clerk/chrome-extension/client` and pass `background: true`.
+
+```ts
+import { createClerkClient } from '@clerk/chrome-extension/client'
+
+const clerk = await createClerkClient({
+  publishableKey: process.env.CLERK_PUBLISHABLE_KEY,
+  background: true,
+})
+const token = (await clerk.session?.getToken()) ?? null
+```
+
+### Chrome extension client for vanilla JavaScript
+
+Use `createClerkClient()` from `@clerk/chrome-extension/client` in a popup or side panel without React. Allow the extension URL scheme when loading the client.
+
+```ts
+import { createClerkClient } from '@clerk/chrome-extension/client'
+
+const clerk = createClerkClient({
+  publishableKey: process.env.CLERK_PUBLISHABLE_KEY,
+})
 await clerk.load({ allowedRedirectProtocols: ['chrome-extension:'] })
 ```
 
-The same entry point handles service workers with `background: true`; the
-`@clerk/chrome-extension/background` import is deprecated.
+### Chrome extension session synchronization
 
-```ts
-const clerk = await createClerkClient({ publishableKey, background: true })
-const token = clerk.session ? await clerk.session.getToken() : null
-```
-
-## Astro static and hybrid controls
-
-For Astro `server` output, a prerendered page must pass `isStatic={true}` to
-Clerk controls. For `hybrid` output, a page opted out of prerendering passes
-`isStatic={false}` so controls read server-side `locals`. Static controls render
-a `clerk-*` custom-element wrapper; put flex/grid classes on the control itself
-when the wrapper must participate in layout.
-
-## Frontend API proxy contract
-
-Manual proxying is production-only and the proxy must share the application's
-domain. Forward the body and every original header unchanged. Add the complete
-proxy URL as `Clerk-Proxy-Url`, the secret as `Clerk-Secret-Key`, and the
-original client IP as `X-Forwarded-For`. Enable the domain's `proxy_url` only
-after the proxy is live.
-
-Express can meet forwarding and redirect-rewrite requirements with
-`clerkMiddleware({ frontendApiProxy: { enabled: true } })`. For a satellite,
-configure `proxyUrl` or `CLERK_PROXY_URL`, not `domain`/`CLERK_DOMAIN`; these
-configurations are mutually exclusive.
-
-## Satellite synchronization
-
-`satelliteAutoSync` defaults to `false` in Core 3 as of `@clerk/clerk-js` 6.3.3
-and `@clerk/backend` 3.2.3. Set it to `true` explicitly when automatic sync is
-required.
-
-In the manual flow, sign-in/up occurs on the primary and satellite links must
-come from `buildSignInUrl()` or `buildSignUpUrl()`. These add
-`__clerk_synced=false`, which triggers import on return; hard-coded primary URLs
-omit the trigger. The primary `<ClerkProvider>` must list all satellites in
-`allowedRedirectOrigins`.
-
-Server-rendered multi-domain applications are supported for Next.js, TanStack
-Start, and Nuxt. Other React integrations must avoid server rendering and
-hydration in this topology.
+Set `syncHost` on the extension's `<ClerkProvider />` to the URL of the web app whose authentication state the extension should follow, for example `syncHost="https://app.example.com"`.

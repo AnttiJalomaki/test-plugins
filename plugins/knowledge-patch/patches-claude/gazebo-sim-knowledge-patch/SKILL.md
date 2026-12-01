@@ -1,7 +1,7 @@
 ---
 name: gazebo-sim-knowledge-patch
 description: Gazebo Sim
-version: "10.1.1"
+version: "10.7.0"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,51 +10,25 @@ metadata:
 
 # Gazebo Sim Knowledge Patch
 
-Use this skill when writing, migrating, building, configuring, or debugging Gazebo Sim applications, systems, GUI plugins, SDF worlds, transport integrations, physics behavior, or test fixtures.
+Use this skill when migrating Gazebo Sim code or GUI plugins, configuring
+simulation systems, or diagnosing runtime and build behavior. Load the relevant
+topic reference for detailed behavior, examples, and source attribution.
 
-Prefer the project's manifests, source, tests, and observed runtime behavior when they disagree with general guidance. Determine the installed Gazebo Sim and related library versions before applying version-sensitive changes.
-
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [GUI, Transport, and ROS](references/gui-transport-and-ros.md) | Qt6 GUI migration, QML, visualization, Zenoh, ROS interfaces, occupancy maps, Windows and WSLg |
-| [Migration, Build, and Packaging](references/migration-build-and-packaging.md) | Bazel, Bzlmod, package naming, standalone tools, runtime paths, component registration, relocatability |
-| [Physics, Sensors, and Environment](references/physics-sensors-and-environment.md) | Physics queries, inertia, gravity, wind, aerodynamics, collision commands, rendering and sensor fixes |
-| [Server, Runtime, and APIs](references/server-runtime-and-apis.md) | Shutdown, plugin registries, Python, services, ECM, reset, networking, WebSocket, invalid SDF |
-| [Systems, Control, and Modeling](references/systems-control-and-modeling.md) | Controllers, pose publication, entity semantics, detachable joints, drive systems, particle and state publishers |
+| [Migration, Build, and Packaging](references/migration-build-and-packaging.md) | Removed APIs, package names, Bazel, dependencies, release support, API and ABI compatibility |
+| [GUI, Transport, and ROS](references/gui-transport-and-ros.md) | Qt 6 plugins, GUI layouts, visualization, platform behavior, Zenoh, ROS interfaces, WebSocket schemas |
+| [Physics, Sensors, and Environment](references/physics-sensors-and-environment.md) | Geometry queries, inertia, forces, constraints, sensors, gravity, wind, particles |
+| [Server, Runtime, and APIs](references/server-runtime-and-apis.md) | Startup and shutdown, standalone commands, execution order, entity management, reset, test fixtures |
+| [Systems, Control, and Modeling](references/systems-control-and-modeling.md) | Velocity and joint control, vehicles, wheel slip, aerodynamics, batteries, mapping, entity semantics, SDF export |
 
-## Start With Compatibility Checks
+## Migrate removed and changed APIs
 
-1. Identify the installed `gz-sim` package and the versions of `gz-gui`, `gz-transport`, and SDF libraries used by the project.
-2. Inspect `CMakeLists.txt`, Bazel modules, package manifests, SDF files, and plugin loading paths.
-3. Separate migration failures from simulation-behavior changes: Qt, packaging, and API breaks often fail at build or startup, while physics changes alter results.
-4. For a regression claim, reproduce against the actual installed patch release before preserving a workaround.
-5. Use the topic references to check related changes that may affect the same subsystem.
+Replace the removed `config.hh` path macros with runtime accessors:
 
-## Breaking Migration Changes
-
-### Port custom GUI plugins to Qt6
-
-Jetty's `gz-gui10` uses Qt6. Port Qt5 GUI plugins and QML imports before debugging plugin logic.
-
-- Omit version numbers from Qt6 QML imports.
-- Update Qt6-sensitive types such as `FileDialog` and `TreeView`.
-- Access C++ objects exposed to QML with a leading underscore, for example:
-
-```qml
-_MyClass.FunctionFoo()
-```
-
-The C++ object itself does not need to be renamed.
-
-Treat `gz::gui::App()` as nullable. Check the returned pointer before use, and avoid manually calling `QCoreApplication::processEvents()` in Qt6 plugins.
-
-### Replace removed configuration macros
-
-Do not include the removed `config.hh` path or rely on install-directory macros. Use runtime path functions:
-
-| Removed macro | Runtime function |
+| Removed macro | Runtime accessor |
 | --- | --- |
 | `GZ_SIM_GUI_CONFIG_PATH` | `gz::sim::getGUIConfigPath()` |
 | `GZ_SIM_SYSTEM_CONFIG_PATH` | `gz::sim::getSystemConfigPath()` |
@@ -63,141 +37,172 @@ Do not include the removed `config.hh` path or rely on install-directory macros.
 | `GZ_SIM_GUI_PLUGIN_INSTALL_DIR` | `gz::sim::getGUIPluginInstallDir()` |
 | `GZ_SIM_WORLD_INSTALL_DIR` | `gz::sim::getWorldInstallDir()` |
 
-### Update component factory registration
+In `gz::sim::components::Factory`, replace the removed `std::string` overloads
+of `Register` with
+`Register(const char *, ComponentDescriptorBase *, RegistrationObjectId)`.
+Replace the no-argument `Unregister()` with `Unregister(registrationId)`, using
+the ID supplied to `Register`.
 
-The string-based `Factory::Register` overloads and parameterless `Unregister()` are gone. Register with a C-string type name and an explicit registration-object ID; unregister that same ID.
+- Update calls from `systemTimeISO` to `systemTimeIso`.
+- Since Gazebo Sim 8, `gz::sim::components::Component::typeName` has type
+  `const char *`. Construct a `std::string` where string member functions are needed.
+- When porting Gazebo Sim 6 `stats` subscribers, replace the header's `step`
+  entry with the `stepping` field on `WorldStatistics`.
 
-```cpp
-Register(const char *_type, ComponentDescriptorBase *_compDesc,
-         RegistrationObjectId _regObjId);
-Unregister(RegistrationObjectId _regObjId);
-```
+Where possible, Gazebo deprecates an API in one major release and removes it in
+the next. Use compile-time or runtime deprecation warnings to identify calls to
+migrate before upgrading again.
 
-### Update packaging and command assumptions
+See [migration details](references/migration-build-and-packaging.md).
 
-- Gazebo package dependencies use unversioned package names.
-- The `gz` tool uses standalone applications instead of Ruby-loaded CLI libraries.
-- Bazel consumers should use Bzlmod rather than legacy workspace setup.
-- Rename `systemTimeISO` calls to `systemTimeIso`.
+## Preserve control commands and execution order
 
-See [Migration, Build, and Packaging](references/migration-build-and-packaging.md) for the full migration and build guidance.
+Starting in Gazebo Sim 9, Physics deletes `*VelocityCmd` components after each
+time step. Reapply the command on every step that needs velocity control,
+including when the target velocity stays constant.
 
-## Build Quick Reference
+Starting in Gazebo Sim 9, `Physics::Update` and `UserCommands::PreUpdate` run
+before default-priority systems in their respective phases. Use the priority
+constants in `gz/sim/System.hh` when a custom system needs a specific order.
 
-### Know the Bazel boundaries
+Starting in Gazebo Sim 9, `ForceTorque` writes directly to the entity component
+manager during `Update` when the sensor entity has a `WrenchMeasured` component.
+It uses `gz::sim::systems::kPostPhysicsSensorPriority`, so a default-priority
+`Update` callback can read the current step's wrench after Physics and ForceTorque
+have run.
 
-Initial Bazel support covered only the core library, excluding GUI, physics, and systems. Systems were added later. Do not assume CMake and Bazel expose identical targets without checking the project version and module definitions.
+See [control systems](references/systems-control-and-modeling.md),
+[runtime ordering](references/server-runtime-and-apis.md), and
+[sensor behavior](references/physics-sensors-and-environment.md).
 
-Use Bazel 9.1.1 when following the repository default that declares it. Jetty and Ionic libraries and their required third-party packages are available through the Bazel Central Registry.
+## Migrate GUI plugins and layouts
 
-### Keep installed layouts relocatable
+Build GUI plugins for Gazebo Sim 10 against Qt 6. In `gz-gui10` plugin QML,
+prefix exposed C++ object names with `_` in method calls and property bindings:
+change `MyClass.FunctionFoo()` to `_MyClass.FunctionFoo()`.
 
-Use the runtime path APIs rather than compiled-in install paths. `gz-sim-main` supports relocation, so packaging should not reintroduce assumptions about its original installation prefix.
+Check whether `gz::gui::App()` returned `nullptr` before dereferencing it.
+Let Gazebo GUI run the Qt event loop and avoid calling
+`QCoreApplication::processEvents()` manually in Qt 6 plugins.
 
-## Runtime and API Quick Reference
+When migrating a Gazebo Sim 6 GUI layout, use `MinimalScene` for rendering and
+`GzSceneManager` to synchronize scene entities. Restore the other Scene3D controls
+through `EntityContextMenuPlugin`, `InteractiveViewControl`, `CameraTracking`,
+`MarkerManager`, `SelectEntities`, `Spawn`, and `VisualizationCapabilities`.
 
-### Handle shutdown and startup explicitly
+See [GUI migration and integration](references/gui-transport-and-ros.md).
 
-Gazebo Sim handles `SIGTERM` gracefully. Service managers and containers should send `SIGTERM` and allow cleanup time before escalating termination.
+## Account for packaging and changed runtime behavior
 
-Startup detects an already-running server. Treat that diagnostic as a distinct startup condition rather than a generic server failure.
+- Gazebo Sim 10 drops the major-version suffix from package names.
+- The installation no longer includes the vendored `backward` files.
+- The `gz` dispatcher replaces its Ruby-based CLI loader with direct launches
+  of standalone applications. Both `gz sim` and `gz model` have standalone
+  executables; `gz-sim-main` can run from a relocated installation.
+- `PosePublisher` suppresses messages when it has no poses to publish.
+  Subscribers should expect no message for an empty update.
+- A physics update message changes only the parameters it contains;
+  omitted parameters retain their current values.
+- Advanced LiftDrag uses a corrected moment calculation. Models tuned against
+  earlier results can produce different aerodynamic moments after upgrading.
+- A `UserCommands` service response reports the outcome of command execution,
+  so clients can detect a command that fails during execution.
 
-### Load statically registered plugins
+The references retain the individual behavior changes and their attribution.
 
-System plugins and physics engines can load from the static plugin registry. When dynamic discovery finds nothing, check static registration before diagnosing a missing plugin.
+## Configure inertia, forces, and constraints
 
-### Trust service results
-
-UserCommands services return the actual command status. Use the service result to decide whether a command succeeded; do not infer success merely from transport-level completion.
-
-### Reset through public APIs
-
-Simulation reset has a public callable API, and test fixtures support `ISystemReset`. Prefer those reset paths over reconstructing internal server state.
-
-### Reject invalid SDF safely
-
-Server handling for bad SDF files includes a regression fix. Do not treat behavior from an affected build as the intended invalid-input contract.
-
-See [Server, Runtime, and APIs](references/server-runtime-and-apis.md) for Python GIL, ECM, networking, and WebSocket details.
-
-## Physics and Environment Quick Reference
-
-### Use automatic inertia from mass
-
-With `inertial/@auto`, an SDF object may specify mass and let Gazebo derive density and inertial parameters:
+Set `<mass>` inside `<inertial auto="true">` on a link with collision geometry.
+Gazebo uses the supplied mass to compute density and inertial properties:
 
 ```xml
 <inertial auto="true">
-  <mass>5.0</mass>
+  <mass>2.0</mass>
 </inertial>
 ```
 
-Mesh inertia also works when loading from an SDF string and accepts mesh-optimization parameters.
+Loading from an SDF string registers the mesh inertia calculator, enabling
+automatic inertia calculation for meshes loaded this way. The calculator accepts
+mesh optimization parameters. Use the debug log to inspect automatically
+computed inertial values for a model.
 
-### Apply partial physics updates safely
+- Use `Link::AddForceInInertialFrame` for a force expressed in the link's inertial frame.
+- Physics has a parameter for enabling fixed-constraint enforcement.
+- Use `components::DetachableJointEnforceFixedConstraint` to request that
+  enforcement for a detachable joint. Removing a model also removes its detachable joints.
+- Custom systems can request collision-filter changes through
+  `components::CollideBitmaskCmd` for the collide mask and
+  `components::CategoryBitmaskCmd` for the category mask.
+- Physics supports ray intersection queries against simulated geometry;
+  Gazebo Sim can return a link AABB computed from its collision geometry.
 
-Physics update messages change only fields present in the message. Omitted parameters retain their previous values, so partial updates need not resend the complete physics configuration.
+See [physics and environment details](references/physics-sensors-and-environment.md).
 
-### Revalidate aerodynamic expectations
+## Control joints, vehicles, and environments
 
-The `LiftDrag` system supports reversible airfoils. Wind-influenced airspeed uses the wind triangle, and advanced LiftDrag moment calculation has been corrected. Rebaseline tests that depended on earlier results.
+- `JointController` can target a joint in a nested model and disable active
+  braking in force mode, allowing the joint to coast.
+- `JointPositionController` supports changing PID parameters during simulation.
+- `JointStatePublisher` exposes an update-rate parameter for joint-state publication.
+- `DriveToPoseController` drives a model to a target pose.
+- `MecanumDrive` controls mecanum-wheel vehicles and provides odometry and transform output.
+- `LookupWheelSlip` configures wheel slip from a slip map resolved through
+  `common::findFile`. It accepts an 8-bit RGB lookup image; assign friction
+  values to colors used for different surface patches.
+- `LiftDrag` supports reversible airfoils with airflow from either direction
+  along the chord.
+- Use the gravity set command to change world gravity during simulation;
+  the GUI also supports gravity updates. IMU measurements reflect those changes.
+- When a rendering engine lacks voxel cone tracing (VCT), the Sensors system
+  continues running with global illumination disabled.
 
-### Treat quaternion sign as equivalent orientation
+See [systems and modeling](references/systems-control-and-modeling.md) and
+[sensors and environment](references/physics-sensors-and-environment.md).
 
-Quaternion sign flips no longer produce angular-velocity spikes. Do not build downstream filters around those spikes as if they were physical motion.
+## Export occupancy maps and connect clients
 
-See [Physics, Sensors, and Environment](references/physics-sensors-and-environment.md) for collision bounds, gravity, wheel slip, sensors, and visualization behavior.
-
-## Systems and Control Quick Reference
-
-### Configure controllers deliberately
-
-- `JointController` can disable braking in force mode and can address nested joints.
-- `JointPositionController` accepts dynamic PID parameters.
-- `DriveToPoseController` provides drive-to-pose behavior.
-- `MecanumDrive` provides odometry and TF output.
-- Joint State Publisher has a configurable update rate.
-
-### Expect scoped pose output
-
-Pose Publisher can publish more than top-level model poses and suppresses empty poses. Consumers should tolerate the broader entity scope while not expecting placeholder entries.
-
-### Model entity meaning explicitly
-
-Use `EntitySemantics` to assign categories and tags to entities. Use `CollideBitmaskCmd` and `CategoryBitmaskCmd` components when commanding collision and category bitmasks.
-
-See [Systems, Control, and Modeling](references/systems-control-and-modeling.md) for detachable joints, particle emitters, static environments, and controller details.
-
-## GUI, Transport, and ROS Quick Reference
-
-### Select transport per process
-
-Set Zenoh as the Gazebo Transport implementation for a process with:
-
-```sh
-export GZ_TRANSPORT_IMPLEMENTATION=zenoh
-```
-
-### Export occupancy maps
-
-Use the `/scan_image` topic for occupancy-grid export. Start exploration with:
+The occupancy-grid system exports a map of occupied space from a simulated world.
+In a world configured with it, subscribe to `/scan_image` for the map image and
+publish a Boolean to `/start_exploration` to start the scan:
 
 ```sh
 gz topic -t /start_exploration -m gz.msgs.Boolean -p 'data: true'
 ```
 
-### Account for platform defaults
+Set `GZ_TRANSPORT_IMPLEMENTATION=zenoh` in the environment before launching Gazebo
+to select Zenoh transport. Jetty supports the ROS `simulation_interfaces` API
+through `ros_gz`, allowing ROS clients to use the same simulation interface across
+compatible simulators.
 
-The Quick Start dialog is disabled on Windows. In WSLg, rendering detection considers `WAYLAND_DISPLAY` as well as `XDG_SESSION_TYPE` and may force X rendering.
+The WebSocket server moved from `gz-launch` to Gazebo Sim. Its Protobuf
+definitions include top-level enums, allowing clients to resolve fields that
+reference those enums.
 
-See [GUI, Transport, and ROS](references/gui-transport-and-ros.md) for QML migration, plotting, visualization, ROS interfaces, and platform behavior.
+See [mapping](references/systems-control-and-modeling.md) and
+[transport integration](references/gui-transport-and-ros.md).
 
-## Diagnostic Checklist
+## Build, operate, and test
 
-- Build failure after migration: check Qt6 imports, package names, Bzlmod, runtime path APIs, component registration IDs, and `systemTimeIso` casing.
-- Plugin not found: check both dynamic discovery and the static system or physics registry.
-- Unexpected dynamics: check partial physics updates, gravity propagation, aerodynamic corrections, quaternion sign handling, and fixed-constraint settings.
-- Missing or changed messages: check pose suppression and scope, configured particle topics, Joint State Publisher rate, marker arrays, and WebSocket schemas.
-- Distributed entity mismatch: verify `NetworkManager` secondary creation behavior.
-- Rendering startup issue: check Windows defaults and WSLg Wayland environment variables.
-- Test reset issue: use the public reset API and `ISystemReset` support.
+When building Gazebo Sim from source, use the Jetty version of each dependency;
+the build uses explicit versions to find Jetty packages. Gazebo Sim supports
+building against Protocol Buffers v30.
+
+Declare Gazebo dependencies in `MODULE.bazel` using Bzlmod. The Bazel Central
+Registry carries Ionic and Jetty library releases and dependencies including
+DARTSim, Bullet, FreeImage, and Assimp. Gazebo Sim's Bazel module uses the Jetty
+release branches for Gazebo dependencies. Source builds with Bazel default to
+Bazel 9.1.1.
+
+Gazebo Sim handles `SIGTERM` as a graceful shutdown request and checks for an
+already-running server at startup. Applications can request a simulation reset
+through a public API, and `TestFixture` supports `ISystemReset` so fixture-based
+tests can exercise system reset callbacks.
+
+Each Gazebo codename keeps each library's major version fixed. Incompatible API
+or ABI changes require a new library major version. Within a major version, a
+binary built against one minor release can run against a newer minor release.
+Rotary is an experimental rolling distribution built nightly from every Gazebo
+library's `main` branch, with no scheduled end-of-life date.
+
+See [build and release guidance](references/migration-build-and-packaging.md) and
+[server and test APIs](references/server-runtime-and-apis.md).

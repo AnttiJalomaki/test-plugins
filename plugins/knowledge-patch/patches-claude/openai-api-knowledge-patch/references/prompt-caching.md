@@ -1,102 +1,187 @@
 # Prompt Caching
 
-Source batches: `prompt-caching` and `gpt-5.6`.
+## Cache fields and reusable boundaries
 
-## Explicit and implicit caching
+### Cache fields in shared request builders
 
-Implicit caching places a managed breakpoint near the latest user or tool
-message and no longer rounds at 128-token boundaries. A changing suffix can
-therefore displace a stable prefix.
+Source batches: `gpt-5.6-update-2`.
 
-For measured stable boundaries, use `prompt_cache_options` with
-`prompt_cache_breakpoint`. `prompt_cache_options.ttl` replaces deprecated
-`prompt_cache_retention` for GPT-5.6 and later. Cache writes appear as
-`cache_write_tokens` and cost 1.25 times uncached input.
+Scope `prompt_cache_options` and `prompt_cache_breakpoint` to the upgraded routes when the same builder also serves older models. Carry forward any existing `prompt_cache_key` on the upgraded routes.
 
-```json
-{
-  "prompt_cache_options": {
-    "mode": "explicit",
-    "ttl": "30m"
-  }
+### Explicit cache breakpoints
+
+Source batches: `gpt-5.6`.
+
+Use `prompt_cache_options.ttl` in place of `prompt_cache_retention`, and put `prompt_cache_breakpoint` on the content block that ends the reusable prefix. Set `prompt_cache_options.mode` to `explicit` to use only marked boundaries, or keep the default `implicit` mode for automatic caching alongside any marked boundaries.
+
+```python
+stable_block = {
+    "type": "input_text",
+    "text": "Reusable project instructions. " * 2048,
+    "prompt_cache_breakpoint": {"mode": "explicit"},
+}
+request_fields = {
+    "input": [{"role": "developer", "content": [stable_block]}],
+    "prompt_cache_options": {"mode": "explicit", "ttl": "30m"},
 }
 ```
 
-## Cache-key routing and sharding
+### Implicit cache boundaries and write charges
 
-On GPT-5.6 and later families, set `prompt_cache_key` to use the more reliable
-matching path for implicit and explicit caching. A shared key hits only when
-the exact prefix at a breakpoint matches.
+Source batches: `gpt-5.6`.
 
-Keep aggregate traffic across all prefixes sharing one key near 15 requests
-per minute. For busier workloads, shard with a stable mapping that keeps
-identical prefixes on the same key.
+Implicit caching places a managed breakpoint near the latest user or tool message, and the previous 128-token rounding no longer applies. A changing suffix can therefore reduce hits on a stable prefix, so track both `cached_tokens` and `cache_write_tokens` when migrating, as writes cost 1.25× the uncached input rate.
 
-```json
-{"prompt_cache_key":"tenant:acme:knowledge-base-v1"}
+### Cache keys for exact matching
+
+Source batches: `prompt-caching`.
+
+On generation 5.6 and later, set `prompt_cache_key` to enable matching on the key and exact prefix at both implicit and explicit breakpoints. Requests can still get automatic hits without a key. Partition high-volume workloads across stable keys to keep each key at roughly 15 requests per minute across all prefixes using it.
+
+### Supported breakpoint blocks
+
+Source batches: `prompt-caching`.
+
+Responses accepts markers on `input_text`, `input_image`, and `input_file`, and Chat Completions accepts them on `text`, `image_url`, `input_audio`, `file`, and `refusal`. A cacheable rendered prefix needs at least 1,024 tokens through the marked block, and a marker on an unsupported or non-cacheable block returns `400 invalid_request_error`.
+
+```python
+chat_request_fields = {
+    "messages": [
+        {
+            "role": "system",
+            "content": [
+                {
+                    "type": "text",
+                    "text": "Reusable support instructions. " * 1024,
+                    "prompt_cache_breakpoint": {"mode": "explicit"},
+                }
+            ],
+        },
+        {"role": "user", "content": "How do I reset my password?"},
+    ],
+}
 ```
 
-## Breakpoint write and read windows
+### Breakpoint placement in Responses
 
-A request can create at most four new cache writes:
+Source batches: `prompt-caching-update-2`.
 
-- Implicit mode spends one slot on its managed breakpoint and can write the
-  latest three explicit breakpoints.
-- Explicit mode can write the latest four explicit breakpoints.
-- Breakpoints inherited from earlier turns remain read-only.
+Put reusable top-level `instructions` in a developer message's `input_text` block if they need an explicit breakpoint. A tool result can also end a reusable prefix by marking a content block inside `function_call_output.output`, as in this continuation item.
 
-Lookup considers up to the latest 50 breakpoints, selects the longest matching
-prefix, and requires the rendered prefix to contain at least 1,024 tokens.
+```json
+{
+  "type": "function_call_output",
+  "call_id": "call_123",
+  "output": [
+    {
+      "type": "input_text",
+      "text": "Inventory check complete.",
+      "prompt_cache_breakpoint": {"mode": "explicit"}
+    }
+  ]
+}
+```
 
-## Breakpoint-compatible blocks
+### Breakpoint read and write limits
 
-`prompt_cache_breakpoint` ends the prefix after its annotated block and has
-only one valid mode: `explicit`.
+Source batches: `prompt-caching`.
 
-Supported Responses blocks:
+A request can create up to four new writes, covering up to the latest three explicit breakpoints in implicit mode or the latest four in explicit mode. Earlier-turn breakpoints are read-only, and cache lookup considers up to the latest 50 breakpoints and reads the longest matching prefix.
 
-- `input_text`
-- `input_image`
-- `input_file`
+### Disabling prompt caching
 
-Supported Chat Completions blocks:
+Source batches: `prompt-caching`.
 
-- `text`
-- `image_url`
-- `input_audio`
-- `file`
-- `refusal`
+To skip cache reads and avoid cache-write charges, select explicit mode and keep the conversation free of explicit breakpoints.
 
-Request-wide explicit mode with no markers disables caching and cache writes.
-Unsupported or non-cacheable blocks return `400 invalid_request_error`.
-Models before GPT-5.6 reject both `prompt_cache_breakpoint` and
-`prompt_cache_options`; leave their automatic caching behavior in place.
+### Visible token minimum and legacy boundaries
 
-## Retention semantics
+Source batches: `prompt-caching-update-2`.
 
-### GPT-5.6 and later
+Only visible input tokens count toward the minimum cacheable length. On releases earlier than generation 5.6, plan for 2,048 visible tokens, and on the 5.5 base and Pro variants expect implicit breakpoints at 2,048-token intervals measured from the start of the hidden system message.
 
-`prompt_cache_options.ttl` is a minimum lifetime, not a maximum-retention
-policy. `30m` is the only supported value and the default. A cached prefix may
-remain reusable longer.
+## Retention and regional reuse
 
-### Earlier models
+### Default minimum cache lifetime
 
-Earlier models use the maximum-policy field `prompt_cache_retention`:
+Source batches: `prompt-caching`.
 
-- `in_memory` normally survives 5–10 minutes of inactivity, with a one-hour
-  maximum.
-- `24h` has a 24-hour maximum.
+The only supported `prompt_cache_options.ttl` value is `"30m"`, which is also the default. It sets a minimum lifetime for every breakpoint written by the request, and the cache may retain prefixes longer.
 
-The `24h` policy is supported by:
+### 12-hour prompt-cache retention
 
-- `gpt-5.5` and `gpt-5.5-pro`
-- `gpt-5.4`
-- `gpt-5.2`
-- `gpt-5.1-codex-max`, `gpt-5.1`, `gpt-5.1-codex`,
-  `gpt-5.1-codex-mini`, and `gpt-5.1-chat-latest`
-- `gpt-5`, `gpt-5-codex`, and `gpt-4.1`
+Source batches: `changelog-2026-10`.
 
-The GPT-5.5 pair accepts only `24h`. On older models that accept both policies,
-omission defaults to `24h` without Zero Data Retention and to `in_memory` with
-Zero Data Retention.
+Responses requests can opt into 12-hour prompt caching. Writes at this retention cost 2.5× the input token price.
+
+### Cache lifetime after reuse
+
+Source batches: `prompt-caching-update-2`.
+
+A cache hit refreshes retention without another write charge, so the 30-minute minimum on generation 5.6 and later runs from the latest write or hit. On earlier releases, `"24h"` retention typically keeps a prefix available for around 30 minutes and can retain it for up to 24 hours.
+
+### Legacy retention compatibility
+
+Source batches: `prompt-caching`.
+
+The base and Pro variants of generation 5.5 accept only `prompt_cache_retention: "24h"`. On older models that offer both retention policies, omitting the field for an organization with Zero Data Retention selects `"in_memory"`.
+
+### Default caching outside Zero Data Retention
+
+Source batches: `api-changelog`.
+
+For organizations without Zero Data Retention, `prompt_cache_retention` defaults to `24h` in Responses, Chat Completions, and Batch as of May 29, 2026.
+
+### Cache reuse across processing regions
+
+Source batches: `prompt-caching-update-2`.
+
+Send requests that need to share a cached prefix to the same processing region. Cache entries are scoped to the region that wrote them, even for requests from the same organization.
+
+## Preserving a rendered prefix
+
+### Settings that affect the cached prefix
+
+Source batches: `prompt-caching-update-2`.
+
+Keep `parallel_tool_calls` and `text.verbosity` stable between requests that need to reuse a prefix. Changing either can alter the instructions included in the rendered prefix.
+
+### Tool availability and cache reuse
+
+Source batches: `prompt-caching-update-2`.
+
+Keep the `tools` list stable and set `tool_choice` to `"none"` to disable tool calls or use `allowed_tools` to restrict the callable subset. To introduce tools during a conversation, use deferred tool search so definitions append when discovered, or add a developer-role `additional_tools` input item at the desired turn.
+
+### Persistent effort updates without losing the cached prefix
+
+Source batches: `api-changelog`, `latest-model`.
+
+Responses can change reasoning effort between turns while retaining the cached prompt prefix.
+
+In standard, single-agent Responses requests, add a `configuration_update` input item to change effort and keep the request-level `reasoning.effort` unchanged to preserve the cached prefix. The new effort applies until another `configuration_update` overrides it.
+
+## Usage, billing, and diagnostics
+
+### Cache-write usage fields
+
+Source batches: `prompt-caching`.
+
+Read `cache_write_tokens` alongside `cached_tokens` in `usage.input_tokens_details` for Responses or `usage.prompt_tokens_details` for Chat Completions.
+
+### Input cost from usage
+
+Source batches: `prompt-caching-update-2`, `changelog-2026-09`.
+
+Subtract both cached and cache-write tokens from total input tokens to get the tokens billed at the ordinary input rate. The general generation 5.6-and-later cache-read rate is 0.1× the ordinary input rate; for `gpt-6.1-sol`, use its model-specific Standard rates of $0.10 per million cached input tokens and $2 per million input tokens for prompts of up to 272K input tokens.
+
+### Prompt Caching dashboard
+
+Source batches: `api-changelog`.
+
+The dashboard reports cache hit rate, reads per write, and cache-read, cache-write, and uncached token counts. Filter by model and service tier.
+
+### Prompt Cache Diagnostics
+
+Source batches: `changelog-2026-09`.
+
+Prompt Cache Diagnostics is generally available in Responses on supported models from generation 5.6 onward. Compare cache reuse with a previous response to identify cache misses and see suggested fixes.

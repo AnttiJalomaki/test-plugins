@@ -1,139 +1,265 @@
 # Nodes, Runtimes, and Kubelet
 
-## Cgroups, CPU, memory, and runtime support
+## Runtime compatibility, startup flags, and static Pods
 
-### Manual cgroup-driver selection is deprecated (1.34-guide)
+### CRI cgroup-driver discovery and runtime support schedule
 
-Kubelet should discover the driver through CRI. `cgroupDriver` and
-`--cgroup-driver` are deprecated. Kubernetes 1.35 is the final release
-supporting containerd 1.x; use `kubelet_cri_losing_support` to identify nodes
-needing a runtime upgrade.
+*Attribution: 1.34-guide.*
 
-### cgroup v1 nodes cannot run kubelet (1.35-guide)
+CRI cgroup driver discovery is stable in v1.34. Use a runtime that reports its cgroup driver through CRI. The kubelet's `cgroupDriver` config field is deprecated. The `kubelet_cri_losing_support` metric identifies nodes using runtimes approaching the end of support. The v1.34 release identified v1.35 as the last release supporting containerd 1.x.
 
-Kubelet fails to start on Linux without cgroup v2.
+*Attribution: 1.36.0.*
 
-### CPU Manager adds stricter reservation controls (1.33.0)
+The v1.36 guidance kept the deprecated kubelet configuration flags and cgroup-driver fallback through v1.36. Kubeadm's `ContainerRuntimeVersion` preflight check warns if the runtime lacks the CRI `RuntimeConfig` RPC. That guidance scheduled the end of containerd 1.7 support for v1.37.
 
-Static-policy `strict-cpu-reservation` reserves `reservedSystemCPUs` exclusively
-for daemons and interrupts. Guaranteed containers with exclusive integer CPUs
-run without CFS quota; set default-on `DisableCPUQuotaWithExclusiveCPUs=false`
-to restore quota.
+*Attribution: 1.34.10.*
 
-### Topology Manager can support more NUMA nodes (1.35-guide)
+The deprecated kubelet cgroup driver settings and the fallback for runtimes that cannot report their cgroup driver through CRI are scheduled for removal in v1.38. This keeps containerd 1.7 supported through v1.37.
 
-Stable `max-allowable-numa-nodes` lifts the old eight-NUMA limit, though affinity
-calculation can degrade as NUMA count grows.
+### CRI KeyValue JSON compatibility
 
-### Kubelet exports cgroup v2 pressure metrics (1.36-guide)
+*Attribution: 1.34.10.*
 
-Stable PSI support exposes CPU, memory, and I/O stall pressure.
+The CRI API restores the pre-v1.34 JSON encoding of the `value` field in `KeyValue`.
 
-### Memory QoS uses tiered cgroup v2 protection (1.36-guide)
+### CRI adds streaming inventory and stats calls
 
-Beta Memory QoS refines `memory.high` and `memory.min`, with metrics, livelock
-safeguards, and operator tunables for cgroup v2 memory protection.
+*Attribution: changelog-1.36-part-001.*
 
-### Cgroup CPU-priority conversion changed (project-news)
+The CRI RuntimeService adds `StreamPodSandboxes`, `StreamContainers`, `StreamContainerStats`, `StreamPodSandboxStats`, and `StreamPodSandboxMetrics`. The ImageService adds `StreamImages`.
 
-The cgroup v1 CPU-shares to cgroup v2 CPU-weight conversion uses an improved
-formula, changing CPU priority for affected workloads.
+### CRI client construction changes
 
-## User namespaces and operating systems
+*Attribution: changelog-1.36-part-001.*
 
-### Pod user namespaces are beta and enabled by default (1.33-guide)
+Pass a context when initializing the CRI client. Construct `LogOptions` directly because `NewLogOptions` has been removed.
 
-Linux Pods opt in with `hostUsers: false`. They need containerd 2.0+ or CRI-O,
-idmapped-mount support for root and every volume filesystem, and non-overlapping
-host ID ranges. NFS is unsupported; tmpfs Secret, ConfigMap, projected, and
-downward-API volumes need Linux 6.3.
+### Pod checkpoint and restore
 
-### Kubelet user-namespace ranges are configurable (1.33.0)
+*Attribution: 2026-08-kubernetes-release-notes-1.*
 
-`KubeletConfiguration.subidsPerPod` sizes each Pod's subordinate-ID range.
+CRI runtimes can implement the `CheckpointPod` and `RestorePod` RPCs on the `v1` RuntimeService to checkpoint and restore entire Pods.
 
-### User-namespaced Pods cannot use block devices (1.34.0)
+### Static Pod admission
 
-Pods with `hostUsers: false` are rejected when they declare `volumeDevices`.
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-001.*
 
-### Host-network Pods can use user namespaces (1.35.0)
+Kubelet now rejects static Pods that reference API objects such as ConfigMaps or Secrets. Check static manifests before upgrading, since an invalid reference can now prevent the Pod from starting.
 
-Default-off alpha `UserNamespacesHostNetworkSupport` permits Linux Pods to
-combine `hostNetwork` and a user namespace.
+### Kubelet flag removals
 
-## Kubelet configuration and startup
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-001.*
 
-### Kubelet eviction settings can inherit missing defaults (1.33.0)
+Remove `--cloud-config` and `--register-schedulable` from kubelet startup arguments. The `streamingConnectionIdleTimeout` field in `KubeletConfiguration` is deprecated.
 
-Set `mergeDefaultEvictionSettings: true` so explicitly configured hard/soft
-eviction, grace period, and minimum-reclaim signals override defaults while
-unspecified signals retain their defaults.
+### Removed kubelet sandbox-image flag
 
-### Kubelet drops legacy configuration (1.34.0)
+*Attribution: kubernetes-1.35.0-changelog-1.35-part-001.*
 
-Remove `--cloud-config` and `--register-schedulable` before upgrade.
-`StreamingConnectionIdleTimeout` is deprecated.
+Remove `--pod-infra-container-image` from kubelet startup arguments before upgrading, or the kubelet can fail to start. For kubeadm, also remove it from kubelet extra arguments because `init` and `join` can carry the setting into the kubelet environment file.
 
-### Remove kubelet's sandbox-image flag before upgrading (1.35.0)
+### Removed cAdvisor flags and application metrics
 
-`--pod-infra-container-image` is removed and prevents startup. Kubeadm attempts
-to remove it from generated flags, but custom `extraArgs` require cleanup.
+*Attribution: 2026-08-kubernetes-release-notes-1.*
 
-### The cgroup-v1 startup block has an explicit override (1.35.0)
+Remove `--application-metrics-count-limit`, `--boot-id-file`, `--container-hints`, `--containerd`, `--containerd-namespace`, `--enable-load-reader`, `--event-storage-age-limit`, `--event-storage-event-limit`, `--global-housekeeping-interval`, `--log-cadvisor-usage`, `--machine-id-file`, `--storage-driver-user`, `--storage-driver-password`, `--storage-driver-host`, `--storage-driver-db`, `--storage-driver-table`, `--storage-driver-secure`, and `--storage-driver-buffer-duration` to avoid kubelet startup failure. Update consumers of `/stats/summary` and `/metrics/cadvisor` because kubelet drops `userDefinedMetrics`, `container_application_*`, and `container_tasks_state`.
 
-The compatibility path requires both ignoring kubeadm `SystemVerification` and
-setting `failCgroupV1: false`; it is not a migration target.
+### Node kube-proxy version field removal
 
-### Kubelet configuration-flag removal moves to 1.38 (1.34.10)
+*Attribution: 1.33-guide.*
 
-Deprecated kubelet configuration flags and fallback behavior remain through
-1.37 to align with containerd 1.7 support. Remove reliance before 1.38.
+Node `.status.nodeInfo.kubeProxyVersion` has been removed. Inventory and upgrade checks that read the field need to obtain the version from the kube-proxy deployment.
 
-## Node state and capability discovery
+## User namespaces and subordinate ID allocation
 
-### Pods receive selected Node topology labels (1.33.0)
+### Linux user namespaces are enabled by default
 
-At binding, Kubernetes copies `topology.k8s.io/zone`,
-`topology.k8s.io/region`, and `kubernetes.io/hostname` to the Pod, enabling
-downward-API access without Node read permission.
+*Attribution: 1.33-guide.*
 
-### The node PodResources API lists only active Pods (1.34.0)
+A Pod opts in with `spec.hostUsers: false` on Linux nodes with a compatible runtime such as containerd 2.0+ or CRI-O and idmapped mount support on the filesystems used for its volumes and kubelet Pod storage. Projected volumes, including the default ServiceAccount token mount, along with Secret, ConfigMap, and downward API volumes use `tmpfs`, which gained idmapped mount support in Linux 6.3.
 
-Inactive Pods are excluded by default. Disable
-`KubeletPodResourcesListUseActivePods` only for temporary compatibility.
+### User namespace ID counts and upgrade-blocking ranges
 
-### Nodes can declare feature compatibility (1.35-guide)
+*Attribution: kubernetes-1.33.0-changelog-1.33-part-001.*
 
-Alpha `Node.status.declaredFeatures` lets schedulers, admission, and extensions
-keep feature-dependent Pods off incompatible nodes during skewed upgrades.
+Use `KubeletConfiguration.subidsPerPod` to set the number of subordinate IDs allocated to each Pod that uses a user namespace.
 
-### Strict supplemental groups expose support and identity (1.35-guide)
+*Attribution: kubernetes-1.35.0-changelog-1.35-part-001.*
 
-GA strict groups need containerd 2.0+ or CRI-O 1.31+ and advertise support at
-`Node.status.features.supplementalGroupsPolicy`. Kubelet reports initial UID,
-GID, and groups in `status.containerStatuses[*].user.linux`; privileged
-processes can later change identity.
+Kubelet now honors `userNamespaces.idsPerPod`. Review any existing override because earlier kubelets ignored it.
 
-### Kubelet restarts preserve Pod readiness (1.35-guide)
+*Attribution: 2026-11-kubernetes-release-notes.*
 
-After restart or upgrade, kubelet restores existing container runtime state
-instead of transiently marking healthy Pods NotReady.
+For Pods that use user namespaces, kubelet v1.37.3 lowers the default ID range's upper end by one `idsPerPod` block. It uses the default range if the `kubelet` user exists and `getsubids` is unavailable.
 
-### Pod sandbox readiness is reported earlier (1.36.0)
+Before upgrading, check the `kubelet` entries in `/etc/subuid` and `/etc/subgid`. Kubelet refuses to start if the configured range ends at or beyond `4294967295`. For example, with the default block size of 65,536, change `kubelet:65536:4294901760` to `kubelet:65536:4294836224`.
 
-`PodReadyToStartContainers=True` is set immediately after sandbox creation, not
-after image pulling. Do not treat it as proof images are available.
+*Attribution: 2026-11-kubernetes-release-notes.*
 
-### Node Readiness Controller accounts for infrastructure dependencies (project-news)
+The upgraded kubelet refuses to start if a Pod directory still records the invalid top ID block. Before upgrading, delete affected Pods stuck in `ContainerCreating` with a `FailedCreatePodSandBox` event, or drain the node.
 
-The controller extends binary Node Ready semantics for environments whose
-workload suitability also depends on network, storage, or other infrastructure
-agents.
+### Host networking with Pod user namespaces
 
-## CRI compatibility
+*Attribution: changelog-1.36-part-001.*
 
-### CRI `KeyValue.value` JSON encoding returns to its pre-1.34 form (1.34.10)
+Enable `UserNamespacesHostNetworkSupport` and `NodeDeclaredFeatures` to use host networking with a Pod user namespace. The container runtime must also advertise `UserNamespacesHostNetwork` for the runtime handler.
 
-The `cri-api` JSON form of `KeyValue.value` reverts the encoding introduced by
-earlier 1.34 patch releases. JSON-serializing integrations should expect the
-pre-1.34 representation after upgrading to 1.34.10.
+## CPU, memory, topology, and eviction
+
+### Linux kubelets require cgroup v2 by default
+
+*Attribution: 1.35-guide.*
+
+A v1.35 kubelet fails to start by default on a cgroup v1 node. Switch affected Linux hosts to cgroup v2 before upgrading their kubelets.
+
+### Raise the Topology Manager NUMA limit
+
+*Attribution: 1.35-guide.*
+
+For hosts with more than eight NUMA nodes, set `topologyManagerPolicyOptions.max-allowable-numa-nodes` in the kubelet configuration, for example to the string `"12"`. The option is stable in v1.35.
+
+### CPU quota for exclusive CPUs
+
+*Attribution: kubernetes-1.33.0-changelog-1.33-part-001.*
+
+With the static CPU Manager policy, containers in Guaranteed Pods with integer CPU requests get exclusive CPUs without a CFS quota by default. Set `DisableCPUQuotaWithExclusiveCPUs=false` to restore quota enforcement.
+
+### Strict reserved CPU isolation is stable
+
+> **Prerelease (`kubernetes-1.35.0-changelog-1.35-part-002`):** This guidance may change before stable release.
+
+*Attribution: kubernetes-1.35.0-changelog-1.35-part-002.*
+
+The static CPU Manager policy option `strict-cpu-reservation` is now stable. Enabling it keeps CPUs reserved for system use out of workload CPU assignments.
+
+### CPU weight conversion on cgroup v2
+
+*Attribution: project-news.*
+
+The revised conversion from cgroup v1 CPU shares can give workloads different cgroup v2 `cpu.weight` values for the same CPU requests. When comparing CPU allocation across systems that use different versions of the conversion, check the effective weights.
+
+### MemoryQoS protection and throttling
+
+*Attribution: 1.36.0.*
+
+Kubelet configuration adds `memoryReservationPolicy` for `MemoryQoS`. With tiered protection, kubelet uses `memory.min` for Guaranteed Pods and `memory.low` for Burstable Pods.
+
+*Attribution: 2026-08-kubernetes-release-notes-1.*
+
+With beta `MemoryQoS`, `memoryThrottlingFactor` defaults to nil. Set it explicitly to get a `memory.high` throttle.
+
+*Attribution: 2026-08-kubernetes-release-notes-2.*
+
+BestEffort containers now participate in `MemoryQoS` throttling through cgroup v2 `memory.high`.
+
+### Default eviction thresholds
+
+*Attribution: kubernetes-1.33.0-changelog-1.33-part-001.*
+
+Set `mergeDefaultEvictionSettings: true` in the kubelet configuration to inherit omitted signals in `evictionHard`, `evictionSoft`, `evictionSoftGracePeriod`, and `evictionMinimumReclaim`. Explicitly configured signals take precedence.
+
+### Hugepage-aware kubelet eviction
+
+*Attribution: 2026-08-kubernetes-release-notes-1.*
+
+Kubelet excludes hugepage-reserved RAM when calculating `memory.available`. The default-on `HugepageAwareEviction` gate can be set to `false` to restore the previous calculation.
+
+### Default Pod sysctls
+
+*Attribution: 2026-08-kubernetes-release-notes-1.*
+
+Enable the default-off alpha `DefaultPodSysctls` gate and set the corresponding kubelet configuration field to supply default Pod sysctls. The safe list now also includes `net.ipv4.tcp_slow_start_after_idle` and `net.ipv4.tcp_notsent_lowat`.
+
+*Attribution: 2026-08-kubernetes-release-notes-2.*
+
+For `DefaultPodSysctls`, kubelet treats an omitted `spec.hostUsers` as `true` when evaluating `user.*` sysctls.
+
+## Image credentials and registry authentication
+
+### Cached-image credential verification
+
+*Attribution: 1.33-guide.*
+
+The alpha credential-verification feature can require kubelet to check new registry credentials even for cached images used with `IfNotPresent` or `Never`.
+
+*Attribution: 1.35-guide.*
+
+V1.35 enables `KubeletEnsureSecretPulledImages` by default, so an image already on the node can still require valid pull credentials. Set `imagePullCredentialsVerificationPolicy` in the kubelet configuration to control the enforcement policy.
+
+*Attribution: kubernetes-1.33.0-changelog-1.33-part-001.*
+
+Kubelet persists records of successful image-pull credentials across restarts and reboots. When verification is required and there is no matching record, a Pod using `IfNotPresent` can trigger another pull, and a Pod using `Never` can fail to start.
+
+> **Prerelease (`changelog-1.36-part-002`):** This guidance may change before stable release.
+
+*Attribution: changelog-1.36-part-002.*
+
+`preloadedImagesVerificationAllowlist` now matches familiar image names such as `alpine` when the Pod and kubelet configuration use the same name.
+
+### ServiceAccount tokens and image credential providers
+
+*Attribution: 1.33-guide.*
+
+The kubelet image credential provider can now fetch a Pod's ServiceAccount token so a configured provider can use workload identity for registry authentication.
+
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-001.*
+
+When configuring a kubelet credential provider to use ServiceAccount tokens, set `tokenAttributes.cacheType` to `ServiceAccount` or `Token` in the v1 provider configuration. Kubelet image verification can reuse a successful pull for Pods with the same ServiceAccount UID, name, and namespace for that account's lifetime.
+
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-001.*
+
+`--image-credential-provider-config` accepts a directory. Kubelet merges its `.json`, `.yaml`, and `.yml` files in lexicographical order.
+
+## Kubelet lifecycle, node features, and status
+
+### Graceful Windows node shutdown
+
+*Attribution: 1.34-guide.*
+
+The Windows kubelet's beta shutdown handling is enabled by default. On a shutdown notification it starts normal Pod termination and honors configured lifecycle hooks and grace periods.
+
+### Kubelet preserves container readiness across restarts
+
+*Attribution: 1.35-guide.*
+
+When the v1.35 kubelet starts, it restores the state of running containers from the runtime. Healthy Pods can stay ready and continue serving traffic during a kubelet restart.
+
+### Node feature declarations (alpha)
+
+*Attribution: 1.35-guide.*
+
+With node feature declarations enabled, read `Node.status.declaredFeatures` to check which Kubernetes features a node supports before placing feature-dependent Pods in a mixed-version cluster.
+
+### Sandbox readiness can precede image pulls
+
+*Attribution: changelog-1.36-part-001.*
+
+The kubelet sets `PodReadyToStartContainers` to `True` as soon as the Pod sandbox is created. The condition can be true while images are still being pulled.
+
+### On-demand kubelet relisting is opt-in
+
+> **Prerelease (`changelog-1.36-part-002`):** This guidance may change before stable release.
+
+*Attribution: changelog-1.36-part-002.*
+
+`PLEGOnDemandRelist` is beta and off by default. Enable it on the kubelet to opt in to on-demand Pod relisting.
+
+### PodResources lists active Pods
+
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-001.*
+
+The kubelet PodResources `List` call reports only active Pods. Set `KubeletPodResourcesListUseActivePods=false` to restore the previous listing behavior.
+
+### First kubelet node status report
+
+> **Prerelease (`kubernetes-1.34.0-changelog-1.34-part-002`):** This guidance may change before stable release.
+
+*Attribution: kubernetes-1.34.0-changelog-1.34-part-002.*
+
+After startup, the first node status update can arrive up to half of `nodeStatusReportFrequency` earlier or later than its regular schedule. Allow for that jitter when checking startup timing.
+
+### Node event UIDs
+
+*Attribution: 2026-08-kubernetes-release-notes-2.*
+
+After the Node registers, kubelet populates `involvedObject.uid` on Node events when it can. It caches the resolved UID until restart, even if the Node is deleted and recreated.

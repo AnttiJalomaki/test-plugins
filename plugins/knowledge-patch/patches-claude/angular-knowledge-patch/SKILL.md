@@ -1,7 +1,7 @@
 ---
 name: angular-knowledge-patch
 description: Angular
-version: "22.0.0"
+version: "22.3.0"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,176 +10,223 @@ metadata:
 
 # Angular Knowledge Patch
 
-Use this skill when writing, reviewing, upgrading, or debugging a modern Angular application. Read the breaking changes and defaults first, then open the topic reference that matches the work.
+Use this skill when upgrading Angular or working on change detection, signals,
+forms, templates, server rendering, routing, tests, build tooling, or UI libraries.
+The quick reference highlights compatibility decisions and common APIs.
+Read the relevant topic reference for complete examples and version-specific details.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Compatibility, security, and releases](references/compatibility-security-and-releases.md) | Node.js, TypeScript, RxJS, browsers, support policy, migrations, CSP, sanitization, and i18n security |
-| [Core reactivity](references/core-reactivity.md) | Resources, effects, runtime bindings, zoneless change detection, services, signals, and HTTP behavior |
-| [Signal Forms](references/signal-forms.md) | Field trees, schemas, validation, submission, custom controls, and Material or Aria integration |
-| [SSR, hydration, and routing](references/ssr-hydration-and-routing.md) | Hybrid rendering, server routes, incremental hydration, pending work, transfer cache, engines, and router lifecycle |
-| [Templates and animations](references/templates-and-animations.md) | Template syntax, diagnostics, CSS enter and leave animation, defer triggers, and host-directive matching |
-| [Testing and tooling](references/testing-and-tooling.md) | Vitest, migrations, HMR, compiler checks, CLI tools, build changes, and removed test APIs |
-| [UI, platform, and DevTools](references/ui-platform-and-devtools.md) | Angular Aria, Material, CDK, locale data, profiling, and debugging visualizations |
+| [Compatibility, security, and releases](references/compatibility-security-and-releases.md) | Runtime and compiler requirements, browser support, upgrade policy, sanitization, CSP |
+| [Core reactivity](references/core-reactivity.md) | Change detection, render effects, signals, resources, dynamic components, dependency injection |
+| [Signal Forms](references/signal-forms.md) | Field trees, validation, submission, interaction state, classic forms, custom controls |
+| [SSR, hydration, and routing](references/ssr-hydration-and-routing.md) | Server routes, request state, pending work, transfer cache, HTTP, navigation, route resources |
+| [Templates and animations](references/templates-and-animations.md) | Expressions, control flow, deferred views, diagnostics, styles, error boundaries, animations |
+| [Testing and tooling](references/testing-and-tooling.md) | Test runners, fixtures, migrations, generation, builds, CLI MCP, WebMCP |
+| [UI, platform, and DevTools](references/ui-platform-and-devtools.md) | Aria, Material, CDK overlays, images, locale data, profiling, state inspection |
 
-## Breaking changes and defaults
+## Breaking changes and deprecations
 
-### Components default to OnPush
+Run `ng update` one major at a time for a multi-major upgrade. Each destination
+must still be supported for the hop to qualify under Angular's update policy.
+Choose Node.js, TypeScript, and RxJS ranges for the exact Angular minor; the
+compatibility reference preserves the individual ranges and support dates.
 
-An omitted `changeDetection` now means `OnPush`. Use the renamed eager strategy only for a component that truly requires full eager checking:
+New v22 applications use `OnPush` when a component omits `changeDetection`.
+Use `changeDetection: ChangeDetectionStrategy.Eager` for the strategy previously
+named `Default`. In 22.2.4, JIT-compiled components from libraries built before
+Angular 22 default to `Eager` when they omit a strategy.
 
-```ts
-@Component({
-  selector: 'legacy-widget',
-  template: `...`,
-  changeDetection: ChangeDetectionStrategy.Eager,
-})
-export class LegacyWidget {}
-```
+`ChangeDetectorRef.checkNoChanges()` was removed in 22.0.0. Use
+`fixture.detectChanges()` in component tests that called it. Replace
+`TestBed.getFixture()` with `TestBed.getLastFixture()` for the most recent fixture.
+The update migration adds an explicit `angularCompilerOptions.strictTemplates`
+setting; check it if the project relied on implicit template-checking defaults.
 
-Audit code that mutates plain fields without a recognized notification. Prefer signals, `markForCheck()`, `ComponentRef.setInput()`, template or host listeners, or attachment of an already-dirty view.
+Angular removed its Hammer.js integration. Applications depending on its
+Hammer-backed gesture events need to handle those gestures themselves.
+Angular CLI 19 removes the Protractor builder, requiring a different end-to-end
+test target for projects using it.
 
-### New applications are zoneless
+Angular v22 deprecates Webpack support, including the Webpack-based
+`@angular-devkit/build-angular` builders and `@ngtools/webpack`.
+The CLI's experimental Jest and Web Test Runner integrations are deprecated in
+v21, with removal planned for v22.
 
-Do not add ZoneJS by reflex. When migrating to the zoneless default, remove stale `provideZoneChangeDetection()` overrides, `zone.js` polyfills, and the package. `NgZone` stability events do not report render timing when zoneless; use `afterNextRender`, `afterEveryRender`, or a DOM observer.
+A bound `data` on `<object>` requires a trusted resource URL. Angular applies URL
+security checks to SVG animation attributes and rejects unsafe bindings.
+The compiler rejects translation of an iframe's `src`; translated form attributes
+are sanitized. The 22.2.1 URL sanitizer blocks `vbscript:` and accepts `data:` URLs
+only for allowlisted MIME types.
 
-Reactive Forms mutations emit through form observables but do not themselves schedule a zoneless refresh. Bridge the relevant observable to a template-read signal or call `markForCheck()`.
+Developer Preview and Experimental APIs can change even in patch releases;
+Experimental APIs may never stabilize. Critical security fixes can introduce
+breaking public API changes with explicit notice through Angular's official channels.
 
-For server rendering, register application-owned asynchronous work with `PendingTasks`; router navigations and `HttpClient` calls are already registered.
+## Change detection and render effects
 
-### Use the current server-route contract
+Angular 21 applications are zoneless by default unless configured with
+`provideZoneChangeDetection()`. TestBed still defaults to zone-based detection
+when test polyfills load `zone.js`; add `provideZonelessChangeDetection()` to the
+testing module's providers to force zoneless mode in that case.
+Await `fixture.whenStable()` to exercise application change notifications;
+forcing `fixture.detectChanges()` can hide a missing notification.
 
-Server route paths are slashless. Configure `renderMode`, and use `getPrerenderParams` for parameterized prerendering. Call `inject()` synchronously before any `await` in that callback.
+When removing the `zone.js` polyfill from `angular.json`, add
+`provideBrowserGlobalErrorListeners()` to bootstrap providers to forward uncaught
+browser errors and unhandled promise rejections to Angular's error handler.
 
-```ts
-export const serverRoutes: ServerRoute[] = [{
-  path: 'post/:id',
-  renderMode: RenderMode.Prerender,
-  fallback: PrerenderFallback.Client,
-  async getPrerenderParams() {
-    const posts = inject(PostService);
-    return (await posts.ids()).map(id => ({id}));
-  },
-}];
-```
+In zoneless mode, `NgZone.onMicrotaskEmpty`, `onUnstable`, and `onStable` never
+emit, and `NgZone.isStable` is always `true`. Use `afterNextRender()` for a one-time
+post-render callback or `afterEveryRender()` when the condition spans renders.
+`NgZone.run()` and `runOutsideAngular()` remain compatible with zoneless mode.
 
-The older `mode` and `getPrerenderPaths` names belong only to the preview contract. See the SSR reference before changing hybrid rendering, headers, status, or redirect behavior.
+In v19, view effects run before their component is checked, including effects
+from services provided by that component. Move layout reads or effects depending
+on non-signal view queries to `afterRenderEffect()`.
+Later render phases receive the preceding phase's result as a signal: call it.
+The callback runs only in the browser, and its component can still be dehydrated.
 
-### Removed and deprecated integrations
+## Signals, resources, and dynamic components
 
-- The built-in Protractor builder and Hammer.js integration are gone.
-- Experimental Jest and Web Test Runner integrations are deprecated; retained Jest suites need a community integration.
-- Webpack-based Angular builders and `@ngtools/webpack` are deprecated.
-- `TestBed.getFixture()` is now `TestBed.getLastFixture()`.
-- `ChangeDetectorRef.checkNoChanges()` is removed; use fixture-level test APIs.
+Use `isWritableSignal()` from `@angular/core` to narrow to `WritableSignal` before
+calling `.set()` or `.update()`. When using `linkedSignal`'s `previous` argument,
+supply both generic types as `linkedSignal<Source, Value>`; `previous.value`
+includes a manual selection, and `previous.source` is the prior source.
 
-### Security behavior is stricter
+A resource parameter change starts a fresh load and clears the old result;
+`reload()` keeps the prior result available during loading. Guard `value()` with
+`hasValue()` to narrow away `undefined` and avoid a runtime exception in the error state.
+In versions exposing `Resource.snapshot`, use `resourceFromSnapshots()` with a
+derived snapshot signal to expose it as a resource.
 
-Treat SVG animation URL attributes and `object[data]` as security-sensitive URL contexts. Translations cannot target `iframe src` or event attributes; translated form attributes and translated interpolated bindings are sanitized. Concrete host bindings also pass through the applicable sanitizer. Do not bypass these checks to preserve old behavior.
+Read request triggers in `params` and auxiliary signals inside `loader`.
+Changes to those auxiliary signals alone leave the current request in place.
+In 22.2.4, a change to a signal read by `params` triggers a load only if the
+returned parameter value changes. In 22.3.0, returning `undefined` cancels the
+in-flight load; pass the loader's `abortSignal` to the underlying operation so
+it can respond to cancellation.
 
-## High-value APIs
+`resource` and `httpResource` are stable in v22. The reference keeps the experimental
+signal-stream example and the v19.2 observable `loader` example with their own scope.
+For `httpResource` download progress, set `reportProgress: true`; in 22.2.1 the
+resource forwards the flag as `reportDownloadProgress`.
 
-### Choose the right resource primitive
+Pass `bindings` and `directives` to `createComponent()` to connect inputs and
+outputs and apply host directives. `inputBinding` takes a signal or getter;
+`twoWayBinding` takes a writable signal. Use `NgComponentOutlet`'s
+`environmentInjector` input to supply providers to the dynamic component.
 
-Use `resource` for asynchronous reads driven by reactive parameters. Returning `undefined` from `params` leaves it idle; changing parameters aborts the previous load.
+## Signal Forms and classic forms
 
-```ts
-const user = resource({
-  params: () => id() ? {id: id()} : undefined,
-  loader: ({params, abortSignal}) =>
-    fetch(`/api/users/${params.id}`, {signal: abortSignal})
-      .then(response => response.json()),
-});
-```
+Create a field tree with `form(writableSignal)` from `@angular/forms/signals`.
+The field-tree guide uses `FormField` and `[formField]`; the experimental API
+shipped in 21.0.0 uses `Field` and `[field]`. Signal Forms are stable in v22, and
+Angular Material controls support them. The reference preserves both binding examples.
 
-Check `hasValue()` before `value()` because `value()` throws in the error state. `reload()` keeps the prior value with `reloading` status; `set()` and `update()` mark the value `local`.
+Initialize every bindable property: absent or `undefined` properties have no
+field tree node. Keep nested objects present with empty leaf values.
+For arrays, use `applyEach()` for item rules, `minLength(path.items, 1)` to reject
+an empty array that passes `required()`, and track field nodes by identity.
 
-Use:
+The schema callback runs once. Put conditions in a rule's `when` callback and
+use a function for a changing numeric bound. Pending asynchronous validation
+can leave both `valid()` and `invalid()` false; read `errors()` as a list.
+`validateHttp()` starts after synchronous validation passes.
+Use `reloadValidation()` to retry async validation for the current field value;
+`validateAsync()` and `validateHttp()` accept a validator `debounce` option.
 
-- `httpResource` for `HttpClient`-backed reads with interceptors, cancellation, testing support, response-type helpers, and optional parsing.
-- `rxResource` when an Observable loader should publish each emission.
-- `stream` when a resource source publishes a signal of `{value}` or `{error}` items.
-- `resourceFromSnapshots` when transforming a resource's snapshot signal while preserving the resource interface.
+Where `FormRoot` is available, `[formRoot]` sets `novalidate` and routes native
+submit events through `submit()`. Manual `submit(contactForm, {action})` supplies
+or overrides the action. `reset()` clears touched and dirty state; passing a
+model value also replaces the data.
 
-Keep mutation commands out of read resources. To submit explicitly, copy draft state into the signal used by `params`; reads performed only inside `loader` do not become reload dependencies.
+A `FormValueControl` works with template-driven or Reactive Forms. Add `ngNoCva`
+on the control element to opt out of its `ControlValueAccessor`.
+In zoneless views, `setValue()`, `patchValue()`, and `FormArray.push()` update the
+form model without scheduling component change detection. Connect the relevant
+form observable to `ChangeDetectorRef.markForCheck()` or expose it as a signal
+that the template reads.
 
-### Put DOM work after rendering
+## SSR, hydration, and HTTP
 
-Signal writes are allowed in `effect`; the old write opt-in is unnecessary. Root effects run before component checks and view effects run before their component is checked. Use `afterRenderEffect` for DOM- or query-dependent work.
+Register the separate `ServerRoute[]` table with `provideServerRendering` and
+`withRoutes` from `@angular/ssr`. Add `withAppShell` for `RenderMode.Client` routes.
+The default hybrid configuration prerenders and emits a server entry point;
+`"outputMode": "static"` emits a fully static build without a server entry point.
 
-```ts
-afterRenderEffect({
-  earlyRead: () => host().nativeElement.getBoundingClientRect(),
-  write: rect => {
-    host().nativeElement.style.height = `${rect().width}px`;
-  },
-});
-```
+For catch-all prerender parameters, return the slash-separated path under `'**'`.
+The fallback defaults to `PrerenderFallback.Server`; select
+`PrerenderFallback.Client` for client rendering or `PrerenderFallback.None` to
+leave ungenerated paths unhandled. In `getPrerenderParams()`, call `inject()`
+before the first `await` when fetching parameter values through DI.
 
-Available phases are `earlyRead`, `write`, `mixedReadWrite`, and `read`; each later phase receives the prior phase result as a signal. The callback is client-only and can still run before its component hydrates.
+Top-level `useValue` server providers reuse the same value across requests.
+Use a factory for state belonging to each request. `REQUEST`, `RESPONSE_INIT`,
+and `REQUEST_CONTEXT` can be `null` during builds, prerendering, browser rendering,
+and route extraction during a development request.
+For custom asynchronous work that must finish before serialization, call the
+cleanup function returned by `PendingTasks.add()` in `finally`.
 
-### Build forms from writable model signals
+A nested hydration event hydrates dehydrated ancestors first. `hydrate when`
+can fire only with no dehydrated ancestor. `hydrate never` keeps the whole subtree
+dehydrated on the initial server-rendered load; regular triggers and placeholders
+still apply to subsequent client-side renders.
 
-Signal Forms turn a writable model signal into a callable typed field tree:
+Transfer-cache eligibility defaults to `GET` and `HEAD` without `Authorization`
+or `Proxy-Authorization`; cached responses omit headers by default. Use
+`includeHeaders` for selected response headers, `includePostRequests` for read-only
+POSTs, and `includeRequestsWithAuthHeaders` when auth headers leave content unchanged.
+`HTTP_TRANSFER_CACHE_ORIGIN_MAP` maps server API origins to browser API origins.
 
-```ts
-model = signal({email: '', password: ''});
-loginForm = form(this.model, path => required(path.email));
-```
+## Routing and templates
 
-```html
-<input [formField]="loginForm.email" />
-```
+Opt into Navigation API integration with
+`provideRouter(routes, withExperimentalPlatformNavigation())`.
+When a custom `RouteReuseStrategy` evicts a cached route, call
+`destroyDetachedRouteHandle(handle)`. Automatic cleanup of inactive route injectors
+is stable in 22.2.0.
 
-Every bindable field must exist in the initial model. Prefer empty leaf values over absent optional properties or `null` object branches. Track array fields by field identity so interaction and validation state survives reordering.
+Router resources are public in 22.2.0; call `reload()` on an `ActivatedRoute`
+resource to refresh it. In 22.3.0, resources react to input changes and can load
+in parallel as dependencies become available.
+Enable route error boundaries with `provideRouter(routes, withErrorBoundaries())`
+and set `errorComponent` on a route. The Router warns if a route sets it while
+the feature is disabled. Router view transitions are stable in 22.3.0;
+enable them with `provideRouter(routes, withViewTransitions())`.
 
-Schemas support built-in, custom, cross-field, HTTP, asynchronous, and Standard Schema validation, plus reactive disabled, hidden, and readonly rules. Read the forms reference before implementing arrays, submission, reset, custom controls, or validation timing.
+Stack consecutive `@case` labels for a shared body and use `@default never;`
+to report unhandled union members. An in-place change to an `@for` tracking key
+can leave the row view and child component instances alive when the same item
+object remains in place; the next check updates bindings and changed inputs.
 
-### Use native CSS enter and leave animation
+Angular 22.3.0 reports unknown properties on explicit `<ng-template>` elements:
+import the directive providing the input, or put DOM property bindings on the
+rendered element inside the template. It rejects attribute and property names
+starting with `:` and reports non-iterable `@for` collections and numeric CSS
+values on properties that require units.
+Use a unit in the style binding, such as `<div [style.width.px]="240"></div>`.
 
-For insertion and removal, attach classes with `animate.enter` and `animate.leave` instead of introducing the legacy animation DSL:
+## Testing, migrations, and UI tools
 
-```html
-@if (shown()) {
-  <div animate.enter="enter" animate.leave="leave">Content</div>
-}
-```
+New CLI projects in the platform guide use Vitest with `jsdom`. Configure
+`setupFiles` and `providersFile` on `@angular/build:unit-test`, and include the
+TypeScript files in `tsconfig.spec.json`. Use test-target `include` and `exclude`
+because the CLI overrides `test.projects` and `test.include` in custom Vitest config.
 
-Nested leave animations can run within the same component boundary.
+In versions with `TestBed.tick()`, provide `provideHttpClient()` before
+`provideHttpClientTesting()`. Call `TestBed.tick()` to issue an `httpResource`
+request before `HttpTestingController.expectOne()`. Flush the response and await
+`TestBed.inject(ApplicationRef).whenStable()` before asserting on `value()`.
 
-### Prefer Angular Aria for headless interactions
+Run `ng generate @angular/core:signals` to migrate decorator-based inputs, outputs,
+and queries together. The tooling reference also covers the experimental
+Jasmine-to-Vitest schematic and migrations for `RouterTestingModule`, `NgClass`,
+and `NgStyle`.
 
-`@angular/aria` provides unstyled directives for keyboard behavior, focus, ARIA state, screen-reader support, and RTL navigation. It covers autocomplete, listbox, select, multiselect, combobox, menu, menubar, toolbar, accordion, tabs, tree, and grid patterns. Keep markup, styling, and application behavior in the app.
-
-### Use runtime bindings without wrappers
-
-`createComponent` and `TestBed.createComponent` accept `inputBinding`, `outputBinding`, and `twoWayBinding`. Runtime-applied directives can have their own binding lists. `NgComponentOutlet` can receive an `EnvironmentInjector` for an isolated provider scope.
-
-### Use lazy global services intentionally
-
-Use `@Service()` as the concise root-singleton form when no deeper provider configuration or constructor injection is required. Such a service can be code-split with `injectAsync` and optionally prefetched on idle.
-
-```ts
-private exporter = injectAsync(() => import('./report-exporter'));
-```
-
-## Testing defaults
-
-New projects use Vitest with a Node DOM emulator. `ng test` watches by default. Configure global Angular providers through a default-exported `providersFile`; use `setupFiles` for general initialization. Real-browser execution supports the Playwright or WebdriverIO Vitest providers.
-
-Prefer `await fixture.whenStable()` in zoneless tests. Repeated unconditional `fixture.detectChanges()` can conceal missing change notifications; exhaustive no-change checks can expose them.
-
-The CLI owns important portions of the Vitest configuration even when `runnerConfig` points to a custom file. Read the testing reference for target options, browser naming, migration limitations, and output files.
-
-## Upgrade checklist
-
-1. Match Angular, Node.js, TypeScript, and RxJS using the exact compatibility row for the destination minor line.
-2. Move across majors one at a time with `ng update`, and ensure the destination is still supported.
-3. Run supplied migrations, including strict template checking and replacements for deprecated router-testing or styling constructs.
-4. Re-test locale-sensitive output, URL sanitization, translated attributes, server redirects, and hydration transfer caching.
-5. Verify zoneless notifications, pending SSR tasks, OnPush assumptions, and unit tests without relying on forced detection.
-6. Replace removed integrations and plan exits from deprecated test and build tooling.
-
-Preview APIs can change outside the normal deprecation guarantees. Confirm their current signatures before adopting them in long-lived libraries.
+Angular Aria is stable in v22, supports Signal Forms, and has test harnesses for
+its accessibility patterns. For profiling, run `ng.enableProfiling()` before
+recording in the browser Performance panel. Enable custom formatters in Chrome
+or Firefox DevTools to inspect a signal's current value.

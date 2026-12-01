@@ -1,134 +1,121 @@
 # Networking
 
-## Contents
+## NetworkManager profile migration and access
 
-- [Addressing, routing, and interface management](#addressing-routing-and-interface-management)
-- [DHCP, DNS, and time](#dhcp-dns-and-time)
-- [IPsec and transport controls](#ipsec-and-transport-controls)
-- [nftables and firewalld](#nftables-and-firewalld)
-- [Major-version profile migration](#major-version-profile-migration)
+### Legacy NetworkManager profiles (RHEL 10 adoption)
 
-## Addressing, routing, and interface management
+Convert ifcfg profiles under `/etc/sysconfig/network-scripts/` to keyfiles under `/etc/NetworkManager/system-connections/` before upgrading, and replace network teams with bonds. Update scripts that depend on `NetworkManager-initscripts-updown` and set `dhcp=internal` if a NetworkManager configuration selected the removed `dhclient`.
 
-### `iproute` and DPLL tooling
+### NetworkManager certificate paths (RHEL 9.8)
 
-`iproute` 6.17 adds port and DSCP masks to `ip rule`, bridge VLAN statistics to `ip stats`, FDB activity controls, and new neighbor and VXLAN attributes. The package includes `dpll` for managing and monitoring digital phase-locked-loop devices and pins over netlink. (9.8)
+Private connection profiles can reference only certificate paths the owning user can access. To require administrator authentication for system-wide profile changes by users outside `wheel`, create `/etc/polkit-1/rules.d/20-nm-non-root.rules` with this rule.
 
-### Fully supported HSR and PRP networking
+```javascript
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.freedesktop.NetworkManager.settings.modify.system" &&
+        !subject.isInGroup("wheel")) {
+        return polkit.Result.AUTH_ADMIN_KEEP;
+    }
+});
+```
 
-The kernel's HSR and PRP zero-recovery protocols move from Technology Preview to full support. NetworkManager exposes `hsr.interlink` for RedBox operation. VLAN interfaces can be layered on HSR or PRP interfaces, but supervision frames remain untagged. (9.8)
+## Interface names, forwarding, and redundancy
 
-### Nmstate interface alternative names
+### Nmstate interface alternative names (RHEL 10.2)
 
-Nmstate can add or remove interface alternative names with `alt-names`: (9.8)
+Use `alt-names` under the interface to add or remove a name while keeping the primary interface name.
 
 ```yaml
 interfaces:
   - name: enp1s0
     alt-names:
       - name: LAN
+      - name: internal-LAN
+        state: absent
 ```
 
-### Per-interface IPv4 forwarding
+### Onboard E8xx interface names (RHEL 9.8)
 
-NetworkManager and Nmstate control per-connection routing with `ipv4.forwarding`. The default `auto` enables forwarding while any shared connection is active and otherwise follows the kernel default, avoiding a separate per-interface `sysctl`. (9.8)
+Add `ice.rh_phys_port_name=1 i40e.rh_phys_port_name=1` to the kernel command line to let udev distinguish ports by `phys_port_name` when firmware reports duplicate onboard device identifiers. This naming behavior is opt-in on RHEL 9.
 
-### Parallel FRRouting versions
+### Per-interface IPv4 forwarding (RHEL 9.8)
 
-The `frr10` AppStream package supplies FRRouting 10 alongside the existing `frr` version 8 package, allowing adoption without replacing version 8. (9.8)
+Set `ipv4.forwarding` in a NetworkManager connection profile to control forwarding on that interface. The default `auto` enables forwarding when any shared connection is active and uses the kernel default otherwise. Nmstate can also configure per-interface forwarding.
 
-### Stable names for onboard Intel E8xx ports
+### NetworkManager in-place SR-IOV updates (RHEL 9.8)
 
-If firmware assigns every onboard E8xx port the same type instance, add `ice.rh_phys_port_name=1 i40e.rh_phys_port_name=1` to the kernel command line. The drivers expose `phys_port_name`, allowing `udev` to create distinct names with an `np<number>` suffix. This is off by default to preserve existing names. (9.8)
+Changes to `sriov.vfs` can now take effect with connection reapply as long as the total number of virtual functions stays the same.
 
-### `e1000e` K1 power-state default
+### Supported HSR and PRP networking (RHEL 10.2)
 
-K1 is disabled by default on Intel Meteor Lake and newer systems to avoid packet loss, but remains enabled on older platforms. Inspect with `ethtool --show-priv-flags <device>`. Disable explicitly with `ethtool --set-priv-flags <device> disable-k1 on`. (9.8)
+The `hsr` kernel module is fully supported for HSR and PRP, and placing a VLAN interface above either leaves supervision frames untagged. Set NetworkManager's `hsr.interlink` to configure a Redundancy Box.
 
-## DHCP, DNS, and time
+## IPsec and routing
 
-### Early-boot DHCP client identity
+### IPsec configuration API (RHEL 10 adoption)
 
-Use `rd.net.dhcp.client-id=<id>` to provide a DHCP client ID during early boot when the server identifies initramfs clients by that value. (9.8)
+RHEL 10 removes the kernel `PF_KEYv2` API. Move applications that program kernel IPsec state through it to netlink.
 
-### Chrony 4.8 controls
+### Native Libreswan defaults and on-demand IPsec (RHEL 10.2)
 
-Chrony 4.8 adds `maxunreach`, `chronyc -u`, `opencommands`, `local waitsynced`, `local waitunsynced`, an RTC refclock, and PHC refclock selection by interface name. Its command socket is hidden to reduce exposure to unsafe permission changes. (9.8)
+Set `nm-auto-defaults: false` in Nmstate to use Libreswan's defaults and `nm-connect-mode=ondemand` in the NetworkManager-libreswan profile to keep listening after an initial activation attempt fails. Use `libreswan-minimal` in containers that run without systemd.
 
-### Unbound 1.24 administration
+### Multiple subnets in a NetworkManager IPsec tunnel (RHEL 9.8)
 
-Unbound 1.24.2 adds `unbound-control cache_lookup <domains>`, `zone status` for authoritative zones, DNS Error Reporting options, and the `RESINFO` record type. `resolver.arpa` and `service.arpa` join the default locally served zone list. (9.8)
+The NetworkManager Libreswan plugin can carry multiple local and remote subnets through one IPsec tunnel, corresponding to Libreswan's `leftsubnets` and `rightsubnets` options.
 
-### Name-service cache replacement
+### FRRouting 10 package (RHEL 9.8)
 
-`nscd` is removed. Use `systemd-resolved` for DNS caching and SSSD for other name-service caching.
+Select FRRouting 10 with the AppStream package `frr10` and FRRouting 8 with `frr`.
 
-### SSSD dynamic DNS over TLS
+### iproute network controls (RHEL 9.8)
 
-SSSD can send dynamic DNS updates over TLS after installing `nsupdate` from `bind9.18-utils`. Configure `dyndns_dns_over_tls` and, when required, `dyndns_tls_ca_cert`, `dyndns_tls_cert`, and `dyndns_tls_key` in `sssd.conf`.
+The updated `iproute` accepts `extern_valid` in `ip neigh` and port and DSCP masks in `ip rule`, and reports bridge VLAN counters through `ip stats`. The package also provides `dpll` for monitoring and configuring digital phase-locked-loop devices and pins.
 
-### NetworkManager DHCP client removal
+### IP address monitoring workaround (RHEL 9.8)
 
-The external `dhclient` utility is removed, and `dhcp=dhclient` is invalid in `NetworkManager.conf`. Use NetworkManager's default `dhcp=internal` client.
+The default `ip monitor` invocation can fail when it tries to subscribe to multicast address events. Specify a valid category, such as `ip monitor link`, and avoid `maddress`.
 
-## IPsec and transport controls
+## Packet filtering and firewall roles
 
-### Multi-subnet IPsec and native Libreswan defaults
+### Legacy packet filtering modules (RHEL 10 adoption)
 
-The NetworkManager Libreswan plugin can place multiple `leftsubnets` and `rightsubnets` in one tunnel. In Nmstate YAML, `nm-auto-defaults: false` prevents NetworkManager from injecting defaults and lets Libreswan apply its own. It defaults to `true` for compatibility. (9.8)
+The kernel modules for `iptables`, `ip6tables`, `ipset`, `ebtables`, and `arptables` now ship in `kernel-modules-extra`. Include that package in images that still depend on those modules.
 
-### Minimal Libreswan packaging
+### Dynamic nftables interface hooks (RHEL 10.2)
 
-`libreswan-minimal` omits `systemd` and optional-tool dependencies from the full package, providing IPsec in smaller non-systemd container images. (10.2)
+A flowtable or netdev base chain can name absent interfaces or use a suffix wildcard. Hooks start inactive until a matching device appears, and `nft list hooks` shows their current bindings.
 
-### On-demand IPsec listeners
+### Firewalld policy sets (RHEL 10.2)
 
-Set the NetworkManager Libreswan profile property `nm-connect-mode` to `ondemand`. If the remote endpoint is unreachable, the tunnel keeps listening so an incoming peer can initiate it later. (10.2)
+The predefined `gateway` policy set supplies masquerading, connection tracking helpers, and forwarding between firewalld zones.
 
-### Lower TCP retransmission ceilings
+### Firewall role IPv6 ipsets (RHEL 9.8)
 
-The `tcp_rto_max_ms` sysctl can lower TCP's maximum retransmission timeout from the 120000 ms default. Per-socket `TCP_RTO_MAX_MS` takes precedence. (10.2)
+The firewall system role accepts IPv6 in `ipset_entries` for `hash:ip` and `hash:net`, with extra settings in `ipset_options`. Keep IPv4, IPv6, and MAC addresses in separate lists.
 
-### AF_VSOCK namespace isolation
+## Boot networking, DNS, and transports
 
-The read-only `net.vsock.ns_mode` reports whether a network namespace uses global or private-local CID allocation. Set the mode inherited by future children with `net.vsock.child_ns_mode`; its first write locks the value, and a local namespace cannot create global children. (10.2)
+### iPXE firmware drivers (RHEL 10 adoption)
 
-## nftables and firewalld
+RHEL 10 removes `ipxe-roms` and the iPXE binaries that include NIC drivers. Use `/usr/share/ipxe/ipxe-snponly-x86_64.efi` for UEFI or `/usr/share/ipxe/undionly.kpxe` for BIOS with a NIC driver supplied by the platform firmware.
 
-### Dynamic nftables netdev hooks
+### Early-boot DHCP client ID (RHEL 10.2)
 
-Netdev-family chains and flowtables can bind an interface name before the interface exists and can use suffix wildcards. Hooks activate as matching interfaces appear instead of failing the transaction. Inspect active bindings with `nft list hooks`. (10.2)
+Set `rd.net.dhcp.client-id` on the kernel command line when the initramfs must present a specific DHCP client ID.
 
-### Firewalld policy sets
+### Unbound cache and default local zones (RHEL 9.8)
 
-Firewalld policy sets are reusable policy collections. The `gateway` set enables masquerading, connection-tracking helpers, and forwarding between zones as a router baseline. (10.2)
+Use `unbound-control cache_lookup example.org` to inspect cached records for a domain. Unbound 1.24.2 serves `resolver.arpa` and `service.arpa` as local zones by default and adds status reporting for authoritative zones.
 
-### Firewalld lockdown removal
+### TCP retransmission timeout ceiling (RHEL 10.2)
 
-Firewalld's lockdown feature is removed because root processes could add themselves to its allowlist. Replace it with another privilege-control and service-isolation design.
+Set the `tcp_rto_max_ms` sysctl to lower the default 120000 ms maximum, or use `TCP_RTO_MAX_MS` for an individual socket. The socket option takes precedence.
 
-### Removed legacy networking interfaces
+### FOU and GUE packaging (RHEL 9.8)
 
-Kernel modules for iptables, ip6tables, ipset, ebtables, and arptables move to `kernel-modules-extra`; ATM is disabled. The obsolete `PF_KEYv2` IPsec API is removed, so applications must use netlink.
+The `fou` and `fou6` modules ship in `kernel-modules-extra` for Foo-over-UDP and Generic UDP Encapsulation. Both modules are outside the distribution's support scope.
 
-## Major-version profile migration
+### e1000e K1 power-state default (RHEL 9.8)
 
-### Network configuration migration
-
-Network teams, `teamd`, and `libteam` are removed. Convert team profiles to kernel bonds before upgrading. NetworkManager no longer supports ifcfg files under `/etc/sysconfig/network-scripts`; migrate connections to keyfiles under `/etc/NetworkManager/system-connections`.
-
-### iPXE firmware-driver dependency
-
-The `ipxe-roms` subpackage and generic driver-bearing iPXE EFI, disk, ISO, kernel, and USB images are removed. Use `ipxe-snponly-x86_64.efi` or `undionly.kpxe`; these depend on platform firmware for the NIC driver.
-
-### NetworkManager profile-file access mitigation
-
-Private profiles cannot reference another user's certificate, but a locally logged-in non-root user can still create a system profile that does. Restrict the PolicyKit action to administrators: (9.8)
-
-```javascript
-polkit.addRule(function(action, subject) {
-    if (action.id == "org.freedesktop.NetworkManager.settings.modify.system" &&
-        !subject.isInGroup("wheel"))
-        return polkit.Result.AUTH_ADMIN_KEEP;
-});
-```
+K1 is disabled by default on Meteor Lake and later systems and enabled on earlier platforms. Run `ethtool --set-priv-flags enp1s0 disable-k1 on` to disable K1 on an affected interface.

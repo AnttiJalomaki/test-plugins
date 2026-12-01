@@ -1,124 +1,104 @@
 # Observability, Statistics, and Planning
 
-Use this reference for server controls, I/O tuning, logging, progress views,
-statistics APIs, and plan inspection. It incorporates the operational changes
-from `17.0` and `18.0`.
+## Optimizer and statement statistics
 
-## Apply server safety and timeout controls
+### Default statistics targets
 
-PostgreSQL 17 adds:
+Source batch: `17.0`.
 
-- `allow_alter_system`, which can disable `ALTER SYSTEM`.
-- `transaction_timeout`, which limits total transaction duration.
-- `event_triggers`, which can temporarily disable event triggers for
-  debugging.
-- `huge_pages_status`, which reports whether huge pages are in use and is
-  especially useful with `huge_pages = try`.
+A default target appears as SQL `NULL` in `pg_attribute.attstattarget` and `pg_statistic_ext.stxstattarget`. Use `ALTER TABLE app.events ALTER COLUMN category SET STATISTICS DEFAULT;` to restore a column's default target.
 
-```conf
-allow_alter_system = off
-transaction_timeout = '10min'
-event_triggers = off
-```
+### Statement statistics resets and timestamps
 
-PostgreSQL 18 `num_os_semaphores` reports the operating-system semaphore
-requirement. `max_files_per_process` now counts only files opened by a backend.
+Source batch: `17.0`.
 
-## Configure SLRU caches and built-in collations
+Use `SELECT pg_stat_statements_reset(minmax_only => true);` to reset extrema while retaining other counters. Read `stats_since` for the entry's creation time and `minmax_stats_since` for the start of its current min/max collection window.
 
-PostgreSQL 17 provides platform-independent built-in `C` and `C.UTF-8`
-collations. It also makes SLRU caches configurable with
-`commit_timestamp_buffers`, `multixact_member_buffers`,
-`multixact_offset_buffers`, `notify_buffers`, `serializable_buffers`,
-`subtransaction_buffers`, and `transaction_buffers`. Commit-timestamp,
-transaction, and subtransaction caches otherwise scale with `shared_buffers`.
+### Optimizer statistics after `pg_upgrade`
 
-## Tune asynchronous I/O
+Source batch: `18.0`.
 
-PostgreSQL 18 selects its asynchronous I/O subsystem with `io_method`.
-`io_combine_limit` and `io_max_combine_limit` tune request combining, and
-`pg_aios` reports active file handles.
+`pg_upgrade` carries forward ordinary optimizer statistics by default. Extended statistics still need to be rebuilt with `ANALYZE`; use `pg_upgrade --no-statistics` to opt out of preservation, or run `vacuumdb --analyze-only --missing-stats-only appdb` as a superuser to fill missing statistics after the upgrade.
 
-`effective_io_concurrency` and `maintenance_io_concurrency` default to 16 and
-may be positive even on systems without `fadvise()` support. Do not preserve an
-old zero-default assumption in configuration generators.
+## Vacuum progress and shared statistics resets
 
-## Monitor vacuum and analyze
+### Vacuum progress counters
 
-PostgreSQL 17 `pg_stat_progress_vacuum` adds `indexes_total` and
-`indexes_processed`. Its compatibility renames are documented in the migration
-reference. Checkpoint statistics move from `pg_stat_bgwriter` to
-`pg_stat_checkpointer`, and `pg_wait_events` provides descriptions for wait
-events.
+Source batch: `17.0`.
 
-With PostgreSQL 18 `track_cost_delay_timing` enabled, vacuum/analyze delay time
-appears in progress views, verbose output, and logs. Table statistics add total
-time columns for manual and automatic vacuum/analyze.
+In `pg_stat_progress_vacuum`, use `max_dead_tuple_bytes` and `dead_tuple_bytes` for space accounting, and `num_dead_item_ids` for the item count. The view also exposes `indexes_total` and `indexes_processed` during index processing.
 
-## Reset statistics with the right scope
+### Shared statistics resets
 
-Since PostgreSQL 17, `pg_stat_reset_shared()` with no argument or `NULL` resets
-all shared statistics. Passing `'slru'`, or invoking `pg_stat_reset_slru()` with
-no argument, resets every SLRU statistic.
+Source batch: `17.0`.
 
-PostgreSQL 18 exposes per-backend work through
-`pg_stat_get_backend_io()` and `pg_stat_get_backend_wal()`;
-`pg_stat_reset_backend_stats()` resets those values.
+`pg_stat_reset_shared()` and `pg_stat_reset_shared(NULL)` reset all shared statistics. Use `SELECT pg_stat_reset_shared('slru');` or `SELECT pg_stat_reset_slru();` to reset all SLRU statistics specifically.
 
-## Follow I/O, WAL, and checkpoint view changes
+## I/O, WAL, and memory monitoring
 
-PostgreSQL 18 `pg_stat_io` gains byte counts and WAL activity and removes
-`op_bytes`. WAL timing moves into `pg_stat_io` from `pg_stat_wal`, whose
-write/sync columns are removed. Checkpoint, SLRU, and parallel-worker views add
-further counters. Consumers should select named columns rather than depending
-on a historical view shape.
+### I/O and WAL monitoring
 
-## Log connection and lock behavior
+Source batch: `18.0`.
 
-PostgreSQL 18 `log_connections` accepts fine-grained connection stages while
-retaining Boolean settings. `log_line_prefix` gains `%L` for the client IP
-address, and `log_lock_failures` records failures such as
-`SELECT ... NOWAIT`.
+`pg_stat_io` replaces `op_bytes` with `read_bytes`, `write_bytes`, and `extend_bytes`. Move monitoring of `wal_write`, `wal_sync`, `wal_write_time`, and `wal_sync_time` from `pg_stat_wal` to the WAL rows in `pg_stat_io`, where `track_wal_io_timing` now applies. Use `pg_stat_get_backend_io(pid)` and `pg_stat_get_backend_wal(pid)` for per-backend counters.
 
-## Restore or clear optimizer statistics
+### Memory context monitoring
 
-PostgreSQL 18 provides `pg_restore_relation_stats()`,
-`pg_restore_attribute_stats()`, `pg_clear_relation_stats()`, and
-`pg_clear_attribute_stats()` for per-relation and per-column optimizer
-statistics. These are distinct from dump/restore utility switches and from
-ordinary statistics reset functions.
+Source batch: `18.0`.
 
-## Read current EXPLAIN output
+`pg_backend_memory_contexts.path` records ancestry in place of `parent`. The root is now level 1 in both the view and output from `pg_log_backend_memory_contexts()`.
 
-PostgreSQL 17 `EXPLAIN` adds `MEMORY` for planner memory and `SERIALIZE` for the
-cost of converting rows to wire formats. `BUFFERS` includes local-block
-read/write timings, and JIT output includes `deform_counter` details:
+## Wait events and subscription errors
+
+### Wait-event descriptions in SQL
+
+Source batch: `release-catalog`.
+
+PostgreSQL 17 provides `pg_wait_events`. Join on both the event type and name to look up what a backend in `pg_stat_activity` is waiting for. [Wait-event view](https://www.postgresql.org/docs/17/view-pg-wait-events.html)
 
 ```sql
-EXPLAIN (ANALYZE, BUFFERS, MEMORY, SERIALIZE TEXT)
-SELECT * FROM orders;
+SELECT a.pid, a.wait_event, e.description
+FROM pg_stat_activity AS a
+JOIN pg_wait_events AS e
+  ON e.type = a.wait_event_type AND e.name = a.wait_event;
 ```
 
-PostgreSQL 18 `EXPLAIN ANALYZE` includes buffer statistics automatically and
-uses fractional row counts. It reports per-node index lookups, complete WAL
-buffer information, memory and disk usage for material/window/CTE nodes,
-window arguments, parallel bitmap cache activity, and disabled nodes.
+### Buffer wait events
 
-## Update pg_stat_statements integrations
+Source batch: `2026-11-postgresql-release-notes`.
 
-PostgreSQL 17 adds `local_blk_read_time`, `local_blk_write_time`, `stats_since`,
-and `minmax_stats_since`. A fourth `minmax_only` argument to
-`pg_stat_statements_reset()` resets only minimum/maximum values. Normalization
-uses placeholders for `CALL` arguments, savepoint names, two-phase commit GIDs,
-and tracked `DEALLOCATE` names.
+The wait-event type `BUFFERPIN` becomes `BUFFER`, and the event `BufferPin` becomes `BufferCleanup`. Update monitoring that matches `BufferContent` to handle the replacement events `BufferShared`, `BufferShareExclusive`, and `BufferExclusive`.
 
-PostgreSQL 18 assigns query IDs to `CREATE TABLE AS` and `DECLARE`, allowing
-them to be tracked. `SET` values are parameterized to prevent entry bloat. The
-view adds requested/launched parallel-worker counts and `wal_buffers_full`.
+### Subscription synchronization statistics
 
-## Inspect NUMA placement
+Source batch: `2026-11-postgresql-release-notes`.
 
-For a PostgreSQL 18 build configured with `--with-libnuma`, use
-`pg_numa_available()`, `pg_shmem_allocations_numa`, and
-`pg_buffercache_numa` to inspect whether NUMA support exists and how shared
-memory and buffers are placed.
+In `pg_stat_subscription_stats`, replace `sync_error_count` with `sync_table_error_count` for table synchronization errors. Sequence synchronization errors are tracked separately.
+
+## Cache and lock capacity
+
+### SLRU cache sizing
+
+Source batch: `17.0`.
+
+Configure the caches with `commit_timestamp_buffers`, `multixact_member_buffers`, `multixact_offset_buffers`, `notify_buffers`, `serializable_buffers`, `subtransaction_buffers`, and `transaction_buffers`. The automatic sizes for the commit timestamp, subtransaction, and transaction caches scale with `shared_buffers`.
+
+### Lock capacity after upgrade
+
+Source batch: `2026-11-postgresql-release-notes`.
+
+`max_locks_per_transaction` now defaults to 128. Double an explicit value carried over from an older release to keep equivalent lock capacity under the new allocation scheme.
+
+## Planner advice and JIT
+
+### Planner advice
+
+Source batch: `2026-11-postgresql-release-notes`.
+
+Use `pg_plan_advice` to guide the planner's choices and `pg_stash_advice` to store advice and automatically apply it to matching queries.
+
+### JIT defaults
+
+Source batch: `2026-11-postgresql-release-notes`.
+
+JIT compilation defaults to off. Set `jit = on` where query workloads benefit from it.

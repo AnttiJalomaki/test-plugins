@@ -2,9 +2,9 @@
   "patch": "dhl-shipping-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-25T00:19:45Z",
+  "built_at": "2026-12-01T01:52:59Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r3"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "ecommerce-americas": {
@@ -24,6 +24,11 @@
     },
     "parcel-germany-v2": {
       "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-dhl-shipping-apis-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }

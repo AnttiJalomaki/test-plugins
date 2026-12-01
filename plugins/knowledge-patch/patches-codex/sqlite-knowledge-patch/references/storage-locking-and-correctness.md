@@ -1,116 +1,199 @@
 # Storage, Locking, and Correctness
 
-Use this reference for optimizer maintenance, page access, expression indexes,
-locking, WAL, `VACUUM`, VFS behavior, and release-specific correctness fixes.
+## Blocking locks and timeout coordination
 
-## Analysis and indexes
+### Timeout for blocking database locks (batch `3.50.0`)
 
-### Bounded and all-table optimization (3.46.0)
+On builds that support blocking locks, `sqlite3_setlk_timeout()` sets their timeout independently of `sqlite3_busy_timeout()`. In 3.50.1, the blocking timeout also applies when opening a snapshot transaction or waiting for another process to finish recovery. [API reference](https://www.sqlite.org/c3ref/setlk_timeout.html)
 
-`PRAGMA optimize` temporarily limits analysis work so it does not run too long
-on large databases. It also reanalyzes tables that lack `sqlite_stat1` entries.
-Add option bit `0x10000` to consider every table rather than only tables used
-recently by the connection:
+### Connection mutex for `sqlite3_setlk_timeout()` (batch `3.50.2`)
+
+`sqlite3_setlk_timeout()` now holds the database connection mutex while setting the timeout, synchronizing the change with other operations that use the same mutex.
+
+### POSIX lock detection deadlock (batch `3.51.0`)
+
+SQLite 3.51.2 fixes a deadlock in the detection added in 3.51.0 for POSIX advisory locks released by `close()`. [POSIX locking reference](https://www.sqlite.org/howtocorrupt.html#posix_close_bug)
+
+### Busy callbacks for reserved locks
+
+SQLite 3.0.5 beta introduced `-DSQLITE_BUSY_RESERVED_LOCK` to make the busy handler run when a connection encounters contention for a `RESERVED` lock.
+
+## Transactions, checkpoints, and WAL recovery
+
+### Immediate and exclusive transactions with read-only attachments
+
+From 3.34.0, `BEGIN IMMEDIATE` and `BEGIN EXCLUSIVE` can start with one or more read-only database files attached. [Transaction modes](https://www.sqlite.org/lang_transaction.html#immediate)
+
+### Pending reads through `ROLLBACK`
+
+SQLite 3.8.7.2 allows pending reads to continue through `ROLLBACK` if it leaves the schema unchanged. If rollback changes the schema, stepping an affected statement can return `SQLITE_ABORT` or `SQLITE_ABORT_ROLLBACK`. [Transaction reference](https://www.sqlite.org/lang_transaction.html)
+
+### Deferring foreign-key `RESTRICT` checks
+
+From 3.12.0, `PRAGMA defer_foreign_keys=ON` also suppresses the immediate check imposed by `ON DELETE RESTRICT` or `ON UPDATE RESTRICT`. The foreign key must still be satisfied at commit. [Deferral pragma](https://www.sqlite.org/pragma.html#pragma_defer_foreign_keys) · [Foreign-key actions](https://www.sqlite.org/foreignkeys.html#fk_actions)
+
+### WAL checkpoint status (batch `3.51.0`)
+
+Use the `NOOP` checkpoint mode to report the WAL frame count and the number of frames already checkpointed. From C, pass `SQLITE_CHECKPOINT_NOOP` to `sqlite3_wal_checkpoint_v2()`. [PRAGMA reference](https://www.sqlite.org/pragma.html#pragma_wal_checkpoint) · [C API reference](https://www.sqlite.org/c3ref/wal_checkpoint_v2.html)
 
 ```sql
-PRAGMA optimize;
--- Include option bit 0x10000 when every table must be considered.
+PRAGMA wal_checkpoint=NOOP;
 ```
 
-### Expression-index repair (3.53.0)
+### Interrupting an active checkpoint
 
-Rebuild stale expression-index values explicitly with:
+From 3.16.0, `sqlite3_interrupt()` can interrupt an in-progress WAL checkpoint on the connection. [Interrupt API](https://www.sqlite.org/c3ref/interrupt.html) · [WAL checkpoints](https://www.sqlite.org/wal.html#ckpt)
 
-```sql
-REINDEX EXPRESSIONS;
-```
+### Truncating a fully checkpointed WAL
 
-SQLite can also self-heal stale expression indexes during normal operation.
+From 3.8.8.2, a successful `sqlite3_wal_checkpoint_v2()` in `SQLITE_CHECKPOINT_TRUNCATE` mode truncates the WAL file even when there are no frames left to checkpoint. [Checkpoint API](https://www.sqlite.org/c3ref/wal_checkpoint_v2.html)
 
-## Database pages and file generation
+### WAL checksums after savepoint rollback (batch `3.50.2`)
 
-### Resizing through `sqlite_dbpage` (3.47.0)
+SQLite avoids writing WAL frames without checksums when a savepoint is rolled back after dirty pages have already spilled to the WAL. [Forum report](https://sqlite.org/forum/forumpost/b490f726db)
 
-An `INSERT` on the `sqlite_dbpage` virtual table may increase or decrease the
-database file's size. Treat such writes as low-level file operations and verify
-the resulting page layout.
+### WAL reset corruption (batch `3.51.0`)
 
-### Reserve bytes in `VACUUM INTO` (3.53.0)
+SQLite 3.51.3 fixes a database corruption bug during WAL reset. [WAL reset bug](https://www.sqlite.org/wal.html#walresetbug)
 
-When the output is a URI filename, `reserve=N` sets its reserve amount. `N`
-must be from 0 through 255:
+### Master journal syncing with `synchronous=OFF`
+
+From SQLite 3.2.5, `PRAGMA synchronous=OFF` skips syncing the master journal for transactions spanning attached databases as well as each database's rollback journal.
+
+### Full sync in early Mac OS X builds
+
+SQLite 3.1.4 gated the Mac OS X full-sync path on `PRAGMA synchronous=FULL`. SQLite 3.1.5 corrected the `F_FULLFSYNC` ioctl constant used by that path.
+
+## Database copies and size boundaries
+
+### Reserved bytes in `VACUUM INTO` (batch `3.53.0`)
+
+With URI filenames enabled, put `reserve=N` in the destination URI to set the number of reserved bytes per page in the copy. The range is 0 through 255. [VACUUM INTO reference](https://www.sqlite.org/lang_vacuum.html#vacuuminto) · [Reserved bytes](https://www.sqlite.org/fileformat2.html#resbyte)
 
 ```sql
 VACUUM INTO 'file:copy.db?reserve=32';
 ```
 
-## Blocking locks and WAL
+### Synchronizing `VACUUM INTO` output
 
-### Independent blocking-lock timeout (3.50.0)
+From 3.40.0, `VACUUM INTO` honors `PRAGMA synchronous`. The connection's synchronous setting therefore matters when using `VACUUM INTO` to make a durable copy. [VACUUM INTO](https://www.sqlite.org/lang_vacuum.html#vacuuminto) · [Synchronous pragma](https://www.sqlite.org/pragma.html#pragma_synchronous)
 
-On builds that support blocking locks, `sqlite3_setlk_timeout()` controls a
-lock-wait timeout independently of `sqlite3_busy_timeout()`. Version 3.50.1
-extends it to opening snapshot transactions and waiting behind recovery. Use
-3.50.2 or later because it ensures the call holds the database mutex.
+### Databases near the maximum size (batch `3.50.2`)
 
-```c
-sqlite3_setlk_timeout(db, 5000);
+SQLite fixes a stack overflow that could occur when a database was within 60 pages of its maximum size.
+
+## VFS behavior, browser storage, and paths
+
+### Read-only opens in the JavaScript OPFS VFS (batch `3.47.0`)
+
+The JavaScript/WASM `opfs` VFS correctly honors `mode=ro` when opening a database.
+
+### OPFS SAHPool database compatibility (batch `3.50.0`)
+
+SQLite 3.50.0 can open OPFS SAHPool databases created by earlier releases. Databases created by the 3.50.0 or later SAHPool VFS require a VFS at least as new as 3.50.0.
+
+### Web Locks for OPFS in WASM (batch `3.53.0`)
+
+The `opfs-wl` VFS uses Web Locks for OPFS database locking. Select it with `vfs=opfs-wl` on browsers that provide `Atomics.waitAsync()`. [SQLite 3.53.0 release notes](https://sqlite.org/releaselog/3_53_0.html)
+
+### Hot journal recovery with `unix-dotfile` (batch `3.47.0`)
+
+The `unix-dotfile` VFS correctly rolls back hot journals.
+
+### Subpage reads in custom VFSes (batch `3.47.0`)
+
+SQLite 3.47.1 adds `SQLITE_IOCAP_SUBPAGE_READ` for VFS implementations to advertise support for subpage reads. This addresses compatibility issues from the switch to default-enabled `SQLITE_DIRECT_OVERFLOW_READ` in 3.45.0.
+
+### `SQLITE_FCNTL_NULL_IO` file control (batch `3.48.0-update-2`)
+
+SQLite 3.48.0 adds `SQLITE_FCNTL_NULL_IO` to the file-control opcodes for `sqlite3_file_control()`. [File-control reference](https://www.sqlite.org/c3ref/c_fcntl_begin_atomic_write.html#sqlitefcntlnullio)
+
+### Implementing pragmas in a custom VFS
+
+From 3.7.11, a VFS can implement new pragmas or override built-in pragmas by handling `SQLITE_FCNTL_PRAGMA` in its `xFileControl()` method. [File-control opcode](https://www.sqlite.org/c3ref/c_fcntl_begin_atomic_write.html#sqlitefcntlpragma)
+
+### Symbolic links in Unix database paths
+
+From 3.39.0, the Unix VFS canonicalizes database paths by resolving symbolic links. Passing `SQLITE_OPEN_NOFOLLOW` to `sqlite3_open_v2()` rejects a link anywhere in the path, including a parent directory. [Open flags](https://www.sqlite.org/c3ref/c_open_autoproxy.html)
+
+## In-memory databases, serialization, and temporary storage
+
+### Serialization build defaults
+
+From 3.36.0, `sqlite3_serialize()` and `sqlite3_deserialize()` are built by default. Use `-DSQLITE_OMIT_DESERIALIZE` to exclude them. Builds from 3.23.0 through 3.35.x required `-DSQLITE_ENABLE_DESERIALIZE`. [Omit option](https://www.sqlite.org/compile.html#omit_deserialize) · [Enable option](https://www.sqlite.org/compile.html#enable_deserialize)
+
+### Sharing a `memdb` database
+
+From 3.36.0, connections in the same process can share a `memdb` database when the database name starts with `/`. With URI filenames enabled, run the same attachment on each connection. [URI filenames](https://www.sqlite.org/uri.html)
+
+```sql
+ATTACH 'file:/shared?vfs=memdb' AS shared;
 ```
 
-### WAL maintenance fixes (3.50.0, 3.51.0)
+### Size limits for deserialized databases
 
-- Version 3.50.2 prevents checksum-free WAL frames after a savepoint rollback
-  involving spilled dirty pages.
-- Version 3.51.3 repairs a WAL-reset database-corruption bug. Deployments that
-  remain on the 3.51 line should use 3.51.3 or later.
-- Version 3.51.2 repairs a deadlock in broken POSIX-lock detection.
+From 3.27.0, use `SQLITE_FCNTL_SIZE_LIMIT` to configure the upper size bound of a database opened with `sqlite3_deserialize()`. The default is 1 GiB and can be overridden with the global `SQLITE_CONFIG_MEMDB_MAXSIZE` option or the `SQLITE_MEMDB_DEFAULT_MAXSIZE` build option. [File control](https://www.sqlite.org/c3ref/c_fcntl_begin_atomic_write.html#sqlitefcntlsizelimit) · [Global configuration](https://www.sqlite.org/c3ref/c_config_covering_index_scan.html#sqliteconfigmemdbmaxsize)
 
-## Browser and Unix VFS behavior
+### Temporary storage settings in SQLite 2
 
-### OPFS and unix-dotfile correctness (3.47.0)
+SQLite 2.8.14 makes `PRAGMA temp_store` and `PRAGMA default_temp_store` effective. It also adds the `sqlite_temp_directory` global for choosing the directory used for temporary files.
 
-SQLite 3.47.0 fixes a corruption-causing bug, read-only behavior, and
-browser-specific issues in the JavaScript `opfs` VFS. It also fixes hot-journal
-rollback in the uncommon `unix-dotfile` VFS.
+## File compatibility and legacy storage
 
-### Custom VFS subpage reads (3.47.0)
+### Selecting the legacy database file format
 
-From 3.47.1, a custom VFS can report `SQLITE_IOCAP_SUBPAGE_READ`. Use it when
-the VFS safely supports direct overflow reads; this avoids compatibility
-problems after direct overflow reads became the default in 3.45.0.
+From 3.31.0, `PRAGMA legacy_file_format` is a no-op. Use `SQLITE_DBCONFIG_LEGACY_FILE_FORMAT` with `sqlite3_db_config()` when writing files for legacy readers. [Connection configuration](https://www.sqlite.org/c3ref/c_dbconfig_defensive.html#sqlitedbconfiglegacyfileformat)
 
-### OPFS SAHPool format boundary (3.50.0)
+### File compatibility with `SQLITE_ENABLE_NULL_TRIM`
 
-The corrected filename-digest calculation is backward-readable: 3.50.0 can
-read databases made by older SAHPool implementations. The reverse is false;
-older implementations cannot read databases created by 3.50.0 or later.
+Building with `-DSQLITE_ENABLE_NULL_TRIM` can shrink database files written by SQLite 3.17.0 or later. Older SQLite readers may be unable to open files written with this option. [Build option](https://www.sqlite.org/compile.html#enable_null_trim)
 
-### Web Locks VFS (3.53.0)
+### Byte order of SQLite 2 database files
 
-The `opfs-wl` JavaScript/WASM VFS is functionally equivalent to `opfs` but
-uses Web Locks for fairer sharing. It requires `Atomics.waitAsync()`, so its
-browser baseline is newer than that of `opfs`.
+From SQLite 2.6.3, the library can read and write both big-endian and little-endian SQLite 2 databases. This lets applications move those files between machines with different byte orders.
 
-## Numeric and query correctness
+### Automatic SQLite 2.6 file conversion
 
-### Text-to-floating-point conversion (3.47.0)
+Opening a database created by SQLite 2.5.6 or earlier with SQLite 2.6.0 or a later 2.x library automatically and irreversibly converts the old index format. Open a backup copy if an older reader still needs the original file.
 
-Version 3.47.2 repairs x64/i386 conversion for affected values whose first 16
-significant digits are `1844674407370955`, a regression introduced in 3.47.0.
+### Relative database paths and `chdir()`
 
-### Query-planner maintenance fixes (3.47.0, 3.49.0, 3.50.0, 3.51.0)
+From SQLite 2.7.4, `sqlite_open()` remembers the full path even if called with a relative filename. The connection can continue using the database after the process changes its working directory.
 
-- 3.47.1 fixes wrong answers in some `IN` queries.
-- 3.49.2 fixes a `NOT NULL` optimization memory error, `DISTINCT`
-  count-of-view plans, and `IN` plans involving a `UNIQUE` constraint that
-  contains the primary-key column.
-- 3.50.2 fixes transitive `IS` constraints on `RIGHT JOIN`; 3.50.3 fixes an
-  over-optimized `AND` expression.
-- 3.51.1 and 3.51.2 repair nested `EXISTS` and `EXISTS`-to-join wrong results.
+### GDBM and `memory:` databases from SQLite 1
 
-## Withdrawn target
+SQLite 1.x provided a GDBM backend and a `memory:` backend. SQLite 2.0 removed both drivers, so opening old GDBM-backed files requires a build that still includes the GDBM driver.
 
-### Do not deploy 3.52.0
+### Integrity-check pragma in early SQLite 2
 
-SQLite 3.52.0 was withdrawn because new features caused backward-compatibility
-problems. Those planned features moved to 3.53.0; do not target 3.52.0.
+SQLite 2.4.0 renamed `PRAGMA sanity_check` to `PRAGMA integrity_check` and made it available in all builds.
+
+## Query result and optimizer correctness
+
+### Results of queries using `IN` (batch `3.47.0`)
+
+SQLite 3.47.1 fixes incorrect results for some `IN` queries affected by the new optimizations in 3.47.0.
+
+### DISTINCT results with the count-of-view optimization (batch `3.49.0`)
+
+SQLite 3.49.2 fixes incorrect results for queries with `DISTINCT` when the count-of-view optimization applies.
+
+### IN results when using a UNIQUE constraint (batch `3.49.0`)
+
+SQLite 3.49.2 fixes incorrect results that could occur when an `IN` operator uses a `UNIQUE` constraint that includes the table's primary-key column.
+
+### Memory error in the `NOT NULL` optimization (batch `3.49.2`)
+
+SQLite 3.49.2 fixes a memory error that could occur in the `NOT NULL` optimization introduced in 3.40.0.
+
+### `IS` constraints in `RIGHT JOIN` queries (batch `3.50.2`)
+
+SQLite corrects query results when transitive `IS` constraints are applied to a `RIGHT JOIN`.
+
+### Results of queries using `AND` (batch `3.50.3`)
+
+SQLite 3.50.3 fixes incorrect query results caused by over-optimizing an `AND` expression. [Forum report](https://sqlite.org/forum/forumpost/f4878de3e7dd4764)
+
+### Nested EXISTS query results (batch `3.51.0`)
+
+SQLite 3.51.1 fixes incorrect results in nested `EXISTS` queries affected by the new optimizer. SQLite 3.51.2 fixes additional problems in the `EXISTS`-to-join optimization.

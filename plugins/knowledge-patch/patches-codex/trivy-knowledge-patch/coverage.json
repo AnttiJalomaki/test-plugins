@@ -2,9 +2,9 @@
   "patch": "trivy-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-22T07:39:00Z",
+  "built_at": "2026-12-01T02:06:11Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "0.59.0": {
@@ -62,12 +62,22 @@
       "codex": "gaps",
       "build": "included"
     },
+    "0.69.2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "0.70.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
     "0.71.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.71.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -81,7 +91,29 @@
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "changelog": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "github-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-aquasecurity-trivy-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-aquasecurity-trivy-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "0.69.2"
+  ]
 }

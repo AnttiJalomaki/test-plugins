@@ -1,104 +1,279 @@
 # Helm, Operations, and Security
 
-## Chart composition and templating
+## RBAC and ServiceAccounts
 
-Both ServiceAccount annotation keys and values are evaluated through Helm
-`tpl`, so workload-identity annotations can derive values from the rest of the
-chart (`1.17`).
+### Helm removes controller self-token RBAC
 
-When cert-manager is a dependency, the chart-level `enabled` value lets a
-parent chart toggle it. Configured image pull Secrets are added to Deployments
-even when the chart does not create ServiceAccounts.
+*Attribution: 1.21.*
 
-PodDisruptionBudget values accept percentages for both `minAvailable` and
-`maxAvailable`:
+The Helm chart removes the default `tokenrequest` Role and RoleBinding that let the controller mint tokens for its own ServiceAccount. If `serviceAccountRef.name` points to that account, supply a Role and RoleBinding granting the controller `create` on `serviceaccounts/token` for that account, or use a dedicated ServiceAccount with its own RBAC. [Chart change](https://github.com/cert-manager/cert-manager/pull/8931)
+
+### TokenRequest RoleBinding name in the Helm chart
+
+*Attribution: 1.19-update-2.*
+
+The v1.19 chart changes the naming template for the `tokenrequest` RoleBinding. If automation refers to the binding by name, check the name in the rendered v1.19 manifests. [Helm change](https://github.com/cert-manager/cert-manager/pull/7761)
+
+### Direct ACME automation permissions
+
+*Attribution: 1.19; 1.20; 1.20.3.*
+
+Starting in v1.19.6 on the 1.19 branch and v1.20.3 on the 1.20 branch,
+the aggregate `cert-manager-edit` ClusterRole drops Challenge `create` and
+Order `create`, `patch`, and `update`. Automation that uses these verbs directly
+needs explicit RBAC grants. Challenge `patch` and `update` remain available for
+operations such as removing stuck finalizers. Use v1.20.3 or later on the 1.20
+branch for this security fix.
+[RBAC change](https://github.com/cert-manager/cert-manager/pull/8941) ·
+[Security advisory](https://github.com/cert-manager/cert-manager/security/advisories/GHSA-8rvj-mm4h-c258) ·
+[v1.20.3 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.20.3)
+
+### HTTP-01 RBAC option removed in v1.18.2
+
+*Attribution: 1.18.*
+
+v1.18.0 and v1.18.1 exposed `global.rbac.disableHTTPChallengesRole` to drop the controller's HTTP-01 permissions. Remove this Helm value when upgrading to v1.18.2 or a later v1.18 patch.
+
+### OpenShift upgrade RBAC
+
+*Attribution: 1.20.*
+
+Use v1.20.1 or later on OpenShift. It adds the issuer-finalizer permission missing from the order controller in v1.20.0. [RBAC fix](https://github.com/cert-manager/cert-manager/pull/8655)
+
+### ServiceAccount annotation rendering
+
+*Attribution: 1.17.*
+
+The chart evaluates both keys and values of ServiceAccount annotations with Helm’s `tpl` function.
 
 ```yaml
-podDisruptionBudget:
-  minAvailable: "50%"
+serviceAccount:
+  annotations:
+    'platform.example.com/{{ .Release.Name }}': '{{ .Release.Namespace }}'
 ```
 
-## Scheduling and runtime isolation
+*Attribution: 1.18-update-2.*
 
-### Common node selection
+The v1.18 Helm chart accepts boolean values in `serviceAccount.annotations` and renders them as strings in the ServiceAccount. [Chart fix](https://github.com/cert-manager/cert-manager/pull/7698)
 
-`global.nodeSelector` applies to all cert-manager chart components (`1.19`).
-Use 1.19.2 or later because it correctly merges the global selector with each
-component's selector.
+```yaml
+serviceAccount:
+  annotations:
+    example.com/enabled: true
+```
+
+## Pod identity, placement, and networking
+
+### Container UID and GID defaults
+
+*Attribution: 1.20.*
+
+The default container UID and GID are both `65532`, replacing UID `1000` and GID `0`. Check volume permissions that depend on the previous IDs. [Default change](https://github.com/cert-manager/cert-manager/pull/8408)
+
+### Experimental Pod user namespaces
+
+*Attribution: 1.19.*
+
+On Kubernetes 1.33 or later, opt in to user namespaces for Pods managed by the Helm chart with `global.hostUsers: false`. The chart leaves the field unset by default. [Helm change](https://github.com/cert-manager/cert-manager/pull/7973)
+
+```yaml
+global:
+  hostUsers: false
+```
+
+### RuntimeClass for cert-manager and HTTP-01 solver Pods
+
+*Attribution: 1.21.*
+
+The chart supports `runtimeClassName` for cert-manager components. Set `acmesolver.runtimeClassName` to the name of an existing RuntimeClass to select it for HTTP-01 solver Pods. [Component support](https://github.com/cert-manager/cert-manager/pull/8791) · [Solver Helm value](https://github.com/cert-manager/cert-manager/pull/8976)
+
+### Helm node selector values render as strings
+
+*Attribution: 1.18-update-2.*
+
+The v1.18 Helm chart quotes `nodeSelector` values in rendered manifests, so a numeric-looking node label value renders as a Kubernetes string. [Chart change](https://github.com/cert-manager/cert-manager/pull/7579)
+
+```yaml
+nodeSelector:
+  example.com/pool: '01'
+```
+
+### Global Helm node selector
+
+*Attribution: 1.19.*
+
+Use `global.nodeSelector` to set node labels for all chart components. v1.19.2 fixes how this value merges with component-specific node selectors. [Merge fix](https://github.com/cert-manager/cert-manager/pull/8233)
 
 ```yaml
 global:
   nodeSelector:
-    kubernetes.io/os: linux
+    example.com/pool: system
 ```
 
-### User namespaces and runtime classes
+### IPv6 in the default NetworkPolicy
 
-On Kubernetes 1.33 or later, experimental `global.hostUsers: false` runs all
-chart-managed cert-manager Pods in Kubernetes user namespaces. It is unset by
-default for compatibility with older Kubernetes releases.
+*Attribution: 1.19.*
 
-Runtime classes are configurable for components and HTTP-01 solver Pods in
-1.21. The solver chart value is:
+The default NetworkPolicy includes IPv6 rules for dual-stack and IPv6 clusters. [Policy change](https://github.com/cert-manager/cert-manager/pull/7726)
+
+### Helm NetworkPolicies
+
+*Attribution: 1.20.*
+
+The Helm chart can create NetworkPolicies for every cert-manager Deployment. [Chart change](https://github.com/cert-manager/cert-manager/pull/8370)
+
+## Environment, sidecars, and volumes
+
+### Extra environment variables for Helm components
+
+*Attribution: 1.17.*
+
+`webhook.extraEnv`, `cainjector.extraEnv`, and `startupapicheck.extraEnv` accept Kubernetes environment variable entries for their respective Pods.
 
 ```yaml
-acmesolver:
-  runtimeClassName: gvisor
+webhook:
+  extraEnv:
+    - name: EXAMPLE_SETTING
+      value: example
 ```
 
-### Container identities
+### Helm proxy environment values
 
-From 1.20, default container UID and GID are both `65532`, replacing UID `1000`
-and GID `0`. Adjust admission policies and volume permissions that encode the
-old identities.
+*Attribution: 2026-10-cert-manager-cert-manager-release-notes.*
 
-## NetworkPolicy
+The v1.21.3 Helm chart quotes `http_proxy`, `https_proxy`, and `no_proxy` when rendering the controller Deployment, so a value such as `*.example.com` produces valid YAML. [v1.21.3 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.3)
 
-The default chart network policy includes IPv6 rules from 1.19, supporting
-dual-stack and IPv6-only clusters without a patched cert-manager policy. From
-1.20, the chart can create NetworkPolicy resources for every cert-manager
-Deployment to apply isolation across all deployed components.
+### Controller sidecars
 
-## RBAC and controller scope
+*Attribution: 1.20.*
 
-### Namespace-scoped operation
+Set the Helm value `extraContainers` to a list of Kubernetes container specs to run sidecars in the controller Pod, such as a credential helper for Route 53 DNS-01. [Chart change](https://github.com/cert-manager/cert-manager/pull/8355)
 
-`--namespace=<namespace>` restricts cert-manager to that namespace and disables
-cluster-scoped controllers (`1.18`). Account for the unavailable cluster-wide
-reconcilers when choosing this mode.
+### Webhook configuration with extra volumes
 
-### Withdrawn HTTP challenge value
+*Attribution: 1.20.*
 
-`global.rbac.disableHTTPChallengesRole` appeared in 1.18.0 but was removed in
-1.18.2 because of a bug. Do not use it elsewhere in the 1.18 line.
+Use v1.20.2 or later if Helm values set both `webhook.config` and `webhook.volumes`. The combination produces invalid YAML in v1.20.0 and v1.20.1. [Chart fix](https://github.com/cert-manager/cert-manager/pull/8665)
 
-### ServiceAccount token permissions
+## Availability and startup jobs
 
-The 1.21 chart no longer creates controller-ServiceAccount token `Role` and
-`RoleBinding` resources. An issuer whose `serviceAccountRef.name` points to
-that account needs explicit RBAC or a dedicated ServiceAccount with its own
-permissions.
+### Percentages in Helm PodDisruptionBudgets
 
-From 1.19.6, aggregate `cert-manager-edit` permissions also exclude creating
-Challenges and creating, updating, or patching Orders. Direct internal-resource
-automation needs separate RBAC.
+*Attribution: 1.17.*
 
-## Component and Job cleanup
+The chart accepts percentage strings for PodDisruptionBudget availability.
 
-Set the opt-in `startupapicheck.ttlSecondsAfterFinished` value to let
-Kubernetes' TTL-after-finished controller clean up the completed startup API
-check Job (`1.21`).
+```yaml
+podDisruptionBudget:
+  enabled: true
+  minAvailable: '50%'
+```
 
-The `--acme-http01-solver-extra-labels` controller flag lets Helm
-`global.commonLabels` propagate to dynamically created solver Pods, Services,
-Ingresses, and Gateway API HTTPRoutes.
+### PodDisruptionBudget eviction policy
 
-## Version-specific chart hazards
+*Attribution: 1.20.*
 
-- On OpenShift, use 1.20.1 or later. Version 1.20.0 lacks issuer-finalizer RBAC
-  required by the Order controller.
-- Use 1.20.2 or later when both `webhook.config` and `webhook.volumes` are set;
-  prior releases can render invalid YAML.
-- Remove `prometheus.servicemonitor.targetPort`,
-  `prometheus.servicemonitor.path`, and `prometheus.podmonitor.path` before a
-  1.21 upgrade. Their fixed replacements are `/metrics` and `http-metrics`.
+The Helm chart supports `unhealthyPodEvictionPolicy` on its PodDisruptionBudgets. Use `AlwaysAllow` to let a node drain evict unhealthy Pods even when the budget would otherwise block eviction. [Chart change](https://github.com/cert-manager/cert-manager/pull/7728)
+
+### Private registry pulls for the startup API check
+
+*Attribution: 1.20.*
+
+The Helm chart's startup API check Job supports `imagePullSecrets`, so the hook can pull its image from a private registry. [Chart change](https://github.com/cert-manager/cert-manager/pull/8186)
+
+### Automatic cleanup of the startup API check Job
+
+*Attribution: 1.21.*
+
+Set `startupapicheck.ttlSecondsAfterFinished` in Helm to the number of seconds Kubernetes should retain the startup API check Job after it finishes. [Chart change](https://github.com/cert-manager/cert-manager/pull/8523)
+
+## Chart dependencies, images, and labels
+
+### Helm dependency toggle
+
+*Attribution: 1.17.*
+
+The chart accepts an `enabled` value for use as a Helm dependency condition. For a dependency named `cert-manager` with condition `cert-manager.enabled`, these parent chart values disable it.
+
+```yaml
+cert-manager:
+  enabled: false
+```
+
+### Helm image helper in umbrella charts
+
+*Attribution: 1.21-update-2.*
+
+The v1.21.0 Helm chart renames its image helper to avoid template name collisions when cert-manager is used as a subchart. [Chart fix](https://github.com/cert-manager/cert-manager/pull/8753)
+
+### Pull secrets with existing ServiceAccounts
+
+*Attribution: 1.17.*
+
+The Helm chart applies configured image pull secrets to Deployments even when ServiceAccount creation is disabled.
+
+### Labels on dynamically created HTTP-01 resources
+
+*Attribution: 1.21.*
+
+The controller flag `--acme-http01-solver-extra-labels` lets the chart propagate `global.commonLabels` to solver Pods, Services, Ingresses, and Gateway API HTTPRoutes. [Label propagation](https://github.com/cert-manager/cert-manager/pull/8761)
+
+## Controller scope and API requests
+
+### Namespace-scoped controllers
+
+*Attribution: 1.18.*
+
+Running the controller with `--namespace=<namespace>` limits it to that namespace and disables cluster-scoped controllers.
+
+### API rate limiting with Priority and Fairness
+
+*Attribution: 1.21.*
+
+Cert-manager disables client-side API rate limiting when Kubernetes API Priority and Fairness is enabled. [Rate-limiting change](https://github.com/cert-manager/cert-manager/pull/8757)
+
+## CA injection and feature gates
+
+### CA bundle merging
+
+*Attribution: 1.17.*
+
+Set `CAInjectorMerging=true` on cainjector to merge new CA certificates into the existing injected bundle. This lets both CAs remain trusted during issuer rotation.
+
+*Attribution: 1.19.*
+
+`CAInjectorMerging` graduates to beta, so cainjector merges new CA certificates into the existing injected bundle by default. To restore replacement behavior, pass `--feature-gates=CAInjectorMerging=false` to cainjector. [Feature gate change](https://github.com/cert-manager/cert-manager/pull/8017)
+
+*Attribution: 1.21.*
+
+`CAInjectorMerging` graduates to GA. Remove `CAInjectorMerging=false` from cainjector’s feature-gate settings. [Feature gate change](https://github.com/cert-manager/cert-manager/pull/8583)
+
+### Cainjector always uses server-side apply
+
+*Attribution: 1.21.*
+
+Cainjector uses server-side apply unconditionally and deprecates the `ServerSideApply` feature gate. [Cainjector change](https://github.com/cert-manager/cert-manager/pull/8692)
+
+### Namespaces excluded from cainjector’s Secret watch
+
+*Attribution: 1.21.*
+
+Pass `--ignore-namespaces=example` to cainjector to exclude a namespace when it watches Secrets used as injection sources. [Cainjector flag](https://github.com/cert-manager/cert-manager/pull/8614)
+
+### ValidateCAA deprecation and compatibility behavior
+
+*Attribution: 1.17.*
+
+Enabling `ValidateCAA` in v1.17 logs a warning. Removal is scheduled for v1.18.0.
+
+*Attribution: 1.18.*
+
+You can remove `ValidateCAA` from feature-gate settings on v1.18. The controller accepts the setting for compatibility and ignores its value.
+
+## Base image trust
+
+### CA trust changes in v1.20.5 and v1.21.3
+
+*Attribution: 2026-10-cert-manager-cert-manager-release-notes.*
+
+Both releases remove `emSign ECC Root CA - G3` from the base image trust store and use Go 1.26.10, whose `crypto/x509` rejects chains through the compromised intermediates. v1.20.5 moves its base images to Debian 13 and also drops the `AAA Certificate Services` root. [v1.20.5 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.20.5) · [v1.21.3 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.3)

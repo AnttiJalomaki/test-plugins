@@ -1,183 +1,222 @@
 ---
 name: codex-knowledge-patch
 description: Codex
-version: "0.144.0"
+version: "0.172.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Codex Knowledge Patch
 
-Use this skill when working with the Codex desktop app, CLI, TUI, remote app
-server, MCP integrations, cloud tasks, plugins, or collaborative agent
-workflows.
+# Codex compatibility guidance
 
-## Reference index
+Load this skill when working with Codex CLI, desktop or iOS workflows,
+remote sessions, app-server clients, MCP, plugins, or configuration migrations.
+Use the quick reference for common changes and the topic files for full details.
 
 | Reference | Topics |
 | --- | --- |
-| [app-and-collaboration.md](references/app-and-collaboration.md) | Desktop platforms, projects, skills, automations, imports, browser and voice context, image review, iOS |
-| [security-and-configuration.md](references/security-and-configuration.md) | Approval and sandbox modes, flags, feature settings, search, login, policy checks, diagnostics, Windows behavior |
-| [remote-mcp-and-connectors.md](references/remote-mcp-and-connectors.md) | Remote TUI security, app-server authentication, MCP, connectors, proxied WebSockets, plugin sign-in |
-| [cli-execution-and-cloud.md](references/cli-execution-and-cloud.md) | Scripted execution, resume and review, cloud tasks, plugin marketplaces, desktop launching |
-| [tui-and-session-controls.md](references/tui-and-session-controls.md) | Steering, prompt editing, themes, planning, conversation controls, status UI, background commands, subagents |
+| [App and collaboration](references/app-and-collaboration.md) | Desktop setup, projects, worktrees, skills, Automations, browser, Computer History, media, iOS |
+| [CLI execution and cloud](references/cli-execution-and-cloud.md) | Installation, daemon, resume, agents, review, Code Mode, cloud tasks, diagnostics, image and audio tools |
+| [Remote, MCP, and connectors](references/remote-mcp-and-connectors.md) | Remote TUI, WebSocket authentication, app-server APIs, MCP access and lifecycle, plugin marketplaces |
+| [Security and configuration](references/security-and-configuration.md) | Retirements, trust, permissions, Guardian, network policy, context, model providers |
+| [TUI and session controls](references/tui-and-session-controls.md) | Setting migrations, task navigation, composer, transcript, voice, usage, shortcuts |
 
-## Replace deprecated approval behavior
+## Breaking changes and migrations
 
-Choose among the supported `untrusted`, `on-request`, and `never` approval
-policies. `on-failure` is deprecated. `--full-auto` combines the `workspace-write`
-sandbox with `on-request` approvals. `--yolo` bypasses sandboxing and approval
-prompts, so reserve it for an externally isolated environment.
+Switch integrations from `codex mcp-server` to `codex app-server`.
+The former command was deprecated on August 24, 2026, and removed on
+September 5 along with the standalone `codex-mcp-server` binary.
 
-Read [security-and-configuration.md](references/security-and-configuration.md)
-before changing approval, sandbox, authentication, policy, or search settings.
+Use `agents.enabled` to disable subagent tools. Explicitly configuring
+`features.multi_agent` produces a warning.
 
-## Account for hosted Code Mode approvals
-
-Since `0.144.0`, Code Mode defaults to hosted mode. Every approval request
-causes an elicitation pause. The `writes` app-approval mode lets declared
-read-only app actions proceed without prompting but requires approval for
-writes.
-
-## Use interactive MCP authentication directly
-
-Since `0.144.0`, MCP tools may request interactive authentication without an
-experimental opt-in. App-server hosts may provide authentication at runtime,
-hosted login may redirect success to a hosted page, and long-running app
-sessions refresh expired authentication for the hosted `codex_apps` connector.
-
-Read [remote-mcp-and-connectors.md](references/remote-mcp-and-connectors.md)
-before configuring remote listeners, bearer tokens, MCP servers, connectors,
-or plugin authentication.
-
-## Expect image-generation routing
-
-Since `0.144.0`, image requests use the image-generation extension by default.
-Attach a reference with `--image` for edits, and quote the literal
-`$imagegen` name when invoking it from a shell:
-
-```bash
-codex --image existing.png '$imagegen Extend this asset'
+```toml
+[agents]
+enabled = false
 ```
 
-The desktop image viewer also supports Focused and Canvas views, annotations,
-individual selection, and targeted follow-up edits.
+Code Mode uses gRPC for all host connections; `code_mode_host_grpc` is deprecated.
+The standard shell executor replaces the bundled patched `zsh`.
+Configurations using retired shell flags receive a migration notice.
 
-## Run scripted work with explicit output contracts
+Move `disable_paste_burst` under `[tui]` in `config.toml`.
+The top-level key remains a fallback.
 
-Use `codex exec` for non-interactive work. Pass a prompt as an argument or use
-`-` to read stdin:
-
-```bash
-printf '%s\n' 'Inventory package licenses' | \
-  codex exec - --json --output-schema result.schema.json \
-  --output-last-message final.txt
+```toml
+[tui]
+disable_paste_burst = true
 ```
 
-- `--json` emits JSONL state-change events.
-- `--output-schema` constrains the final response with JSON Schema.
-- `--output-last-message` writes the final natural-language response alone.
-- `--ephemeral` avoids saving rollout files.
-- `--skip-git-repo-check` permits execution outside a Git repository.
+CLI 0.159.0 removed automatic follow-up prompt suggestions,
+`tui.prompt_suggestions`, and the bundled `plugin-creator` skill.
+Deprecated `friendly` and `pragmatic` settings no longer affect response style.
+Use `/personality` in the app, CLI, or IDE extension to choose a terse,
+pragmatic style or a more conversational style without changing capabilities.
 
-Resume the latest scripted session for the current directory with:
+For ChatGPT sign-in, the standard and mini models in the 5.4 series became
+unavailable starting August 31, 2026; API-key sessions retain access.
+Update workspace defaults, saved model settings, managed configurations,
+custom agents, and scheduled tasks that pin either model for account sign-in.
 
-```bash
-codex exec resume --last "Continue with the implementation"
+The 5.5 series retired for account-authenticated sessions on October 14 at
+19:00 UTC, with continued API-key access. Migrate pinned workspace defaults,
+managed settings, custom agents, scheduled tasks, and scripts to the supported
+6.1 replacement where available.
+
+The planning tool defaults to disabled. Enable it in `config.toml` with:
+
+```toml
+[tools.update_plan]
+enabled = true
 ```
 
-Interactive and scripted resume retain transcript, plan history, and
-approvals. Use `--all` to include other directories; use fork when a new thread
-should retain the source transcript without continuing the same session.
+## Trust, permissions, and approvals
 
-## Connect a remote TUI safely
+In an untrusted directory, `codex exec` leaves project configuration and MCP
+servers disabled even with `--sandbox workspace-write`. Save trust explicitly:
 
-Run the app server where the workspace lives and connect a TUI through an
-explicit `ws://` or `wss://` URL:
+```sh
+codex exec --trust "Summarize this repository"
+```
 
-```bash
+`--trust` is also available on `codex review`. The CLI loads project-level
+`AGENTS.md` only from trusted projects. Managed deny-read rules continue to
+apply after permission changes.
+
+Configure managed network constraints under `[permissions.network]`.
+A `prompt-user` command rule requires fresh human approval. A network approval
+prompt closes when its request ends; concurrent requests to the same endpoint
+prompt one at a time.
+
+Full Access skips Guardian review for confirmation-only actions. User approval
+mode skips background Guardian scoring and prewarming, while sensitive-action
+checks and user-input requests continue to apply. Updated user instructions or
+answers can invalidate an earlier approval.
+
+Approved commands retain explicit filesystem denials. `.aws` directories under
+writable roots are protected by default; Git metadata protections apply across
+writable roots on Linux and macOS.
+
+## Resume, queue, and worktrees
+
+`codex resume` and `codex resume --last` default to the current working
+directory. Use `codex resume --all` for the full local picker, or
+`codex resume --last --all` for the latest local session across directories.
+
+```sh
+codex exec resume --last --all "Continue the previous task"
+codex exec resume SESSION_ID -
+```
+
+The second form reads the follow-up from stdin. `codex exec resume` restores
+the saved working directory, workspace roots, and sandbox permissions unless
+explicitly overridden. The TUI restores saved Plan mode on resume.
+
+Use `codex queue` to message an existing local or remote session, including an
+idle one. Add `--resume` to load and resume the target after queueing.
+Use `codex --worktree` or `/worktree` to create an isolated checkout for a new
+or forked session and resume it later.
+
+Ask for delegation in the prompt to spawn subagents; configure their roles
+under `[agents]`. Nested subagent token use counts against the root goal's
+token budget. Interrupting a parent turn preserves queued child replies for
+delivery in the next turn.
+
+## Remote execution and MCP
+
+Run the app server on the host that owns the workspace, credentials, and
+command execution. Connect the TUI to an explicit WebSocket address.
+
+```sh
+# Workspace host
 codex app-server --listen ws://127.0.0.1:4500
+
+# TUI host, through an SSH forward to the workspace listener
 codex --remote ws://127.0.0.1:4500
 ```
 
-For non-local use, put authenticated connections behind TLS. Capability-token
-authentication uses `--ws-token-file` on the server and
-`--remote-auth-token-env` on the client. Signed bearer authentication uses an
-HS256 JWT with an `exp` claim and a shared secret of at least 32 bytes. The
-client sends bearer tokens only over `wss://` or loopback `ws://`.
+Non-interactive remote sessions also support resuming:
 
-## Apply invocation and feature overrides correctly
-
-Global options inherited by a subcommand go after the subcommand name.
-Repeatable `-c key=value` overrides parse JSON when possible and otherwise
-remain strings.
-
-```bash
-codex exec --profile work -c 'features.unified_exec=true' \
-  --full-auto "Run the checks"
+```sh
+codex exec --remote ws://127.0.0.1:4500 "Summarize this workspace"
 ```
 
-Use `--cd` to choose the working root without changing the parent shell, and
-repeat `--add-dir` for additional writable roots:
+For capability-token authentication, start the server with
+`--ws-auth capability-token --ws-token-file /abs/path/to/token`. Put the same
+token in the TUI host's environment and name the variable with
+`--remote-auth-token-env`. Signed bearer authentication, JWT requirements,
+claim validation, and handshake transport restrictions are in the remote reference.
 
-```bash
-codex --cd apps/frontend --add-dir ../backend --add-dir ../shared
+After an external app-server disconnect, the TUI reconnects and preserves
+drafts and transcripts. Queued submissions and submissions with uncertain
+delivery remain paused for review.
+
+Optional stdio MCP servers with cached tool lists wait until their first tool
+call to start by default. MCP OAuth refresh failures surface a login challenge;
+after reconnecting, manually retry the rejected tool call if still needed.
+In an active terminal session, use `/mcp login <name>` to start MCP sign-in.
+Remembered MCP tool approvals are scoped to the selected app account, and app
+tool calls honor explicit account selectors.
+
+## Terminal controls and diagnostics
+
+Open `/config` to search preferences, apply supported changes immediately,
+and see which changes need a restart. `/debug-config` shows config layers in
+ascending precedence and the policy sources supplying requirements.
+`codex features list` inspects flags; `enable` and `disable` persist changes
+in `~/.codex/config.toml` and target a selected `--profile` when supplied.
+
+During a running turn, Enter steers and Tab queues input for the next turn.
+The queue accepts prompts, slash commands, and `!` shell commands; queued
+slash commands are parsed when they run. Enable `instant_interrupt` with
+`codex features enable instant_interrupt` to steer during a model response
+or a long-running Code Mode call.
+
+The terminal workspace is enabled by default, with searchable document
+previews, image previews, and subagent transcripts beside the conversation.
+Drag the divider to resize panes; use the leader key followed by `z` to zoom
+the focused pane. `/keymap` configures the leader key, which defaults to Ctrl+X.
+
+`/clear` clears the visible transcript and starts a fresh conversation.
+`/new` starts a fresh conversation while keeping the terminal view.
+Ctrl+L clears the view while keeping the conversation; Ctrl+T shows earlier
+messages afterward. `/clear` and Ctrl+L are disabled during an active turn.
+
+Use `/copy` or Ctrl+O to copy the latest completed response, even while a new
+turn runs. The `/copy` picker also offers individual code blocks and blockquotes.
+With `unified_exec`, `/ps` shows background commands and up to three recent
+nonempty output lines each; `/stop` or `/clean` stops the session's background terminals.
+
+Run `codex doctor` for environment diagnostics or `codex doctor --network-only`
+for network configuration, connectivity, and WebSockets. In the terminal report
+editor, Ctrl+S saves a diagnostic ZIP locally even when uploads are disabled.
+
+## Providers, context, and desktop projects
+
+Choose the default provider for new terminal chats under **Sessions → Model
+providers**. Open and resumed chats keep their saved provider. New TUI threads
+honor server model, approval reviewer, provider, reasoning-summary, and verbosity
+defaults; explicit launch overrides take precedence where supplied.
+
+Vertex AI uses `model_provider = "gcp"`. Enable `gcp_setup_wizard` to set it up
+with Application Default Credentials or a credential file. Vertex AI sends
+incremental tool updates by default; opt out in `config.toml` with:
+
+```toml
+[features]
+incremental_tools_legacy_gcp = false
 ```
 
-Persist feature choices with `codex features list`, `enable`, and `disable`.
-Settings go to `~/.codex/config.toml` or the selected profile. `--search`
-requests live web search for one run; `web_search = "live"` or `"disabled"`
-persists the choice.
+Experimental context management defaults to false. Eligible Plus, Pro, or Pro
+Lite sessions signed in to the first-party backend can enable
+`[features.context_management]` with `experimental_mode = true` for
+token-budgeted context, history notes, and `new_context`. Structured threads
+must be persistent to qualify.
 
-## Submit, inspect, and apply cloud work
-
-`codex cloud` opens the task picker. Submit directly to an environment with
-one to four independent attempts:
-
-```bash
-codex cloud exec --env ENV_ID --attempts 3 "Summarize open bugs"
-codex cloud list --env ENV_ID --limit 20 --json
-codex apply TASK_ID
-```
-
-Submission failures exit nonzero. Listing supports cursor pagination, a limit
-from 1 through 20, and JSON containing a `tasks` array plus an optional
-`cursor`. Applying a task uses its latest diff, reports changed files, and
-exits nonzero on `git apply` conflicts.
-
-## Use the desktop collaboration boundary
-
-Desktop projects share projects, session history, and configuration with the
-CLI and IDE extension. Built-in Git worktrees isolate parallel agent threads.
-In a multi-folder project, the primary folder controls new chats, Git
-operations, and automatic discovery of `AGENTS.md`, skills, and `config.toml`;
-secondary folders remain searchable, readable, and editable.
-
-Automations combine instructions with optional skills and send scheduled
-results to a review queue. They require the local computer to remain open.
-Review aggregates repositories and changed lines across a multi-folder
-project.
-
-## Use interactive controls deliberately
-
-- Press `Enter` during a turn to inject instructions; press `Tab` to queue a
-  prompt, slash command, or `!` command for the next turn.
-- Use `Ctrl+G` for `VISUAL`/`EDITOR`, `@` for workspace-file search, and an
-  empty composer followed by `Esc` twice to edit and fork from prior prompts.
-- Use `/clear` for a new conversation and cleared view, `/new` for a new
-  conversation without clearing, and `Ctrl+L` to clear only the display.
-- Use `/copy` or `Ctrl+O` for the latest completed output, `/fork` to clone the
-  current transcript, and `/agent` to inspect or continue spawned threads.
-- Use `/plan [PROMPT]` before a task starts and `/fast on`, `/fast off`, or
-  `/fast status` for supported threads.
-- With `unified_exec`, use `/ps` to inspect background commands and `/stop` to
-  stop all background terminals for the session; `/clean` remains an alias.
-
-Subagents are created only when explicitly requested. Configure roles under
-`[agents]` in `config.toml`, and account for the separate model and tool work
-performed by every spawned agent.
-
-Read [tui-and-session-controls.md](references/tui-and-session-controls.md) for
-the complete interaction, appearance, status, terminal, and thread controls.
+In desktop **Edit project**, the primary folder controls where new chats start,
+Git operations run, and the app discovers `AGENTS.md`, skills, and `config.toml`.
+Secondary folders support search, reading, and editing; **Review** shows diffs
+across the project's repositories. The app reference includes desktop and iOS
+availability, eligibility, workflow controls, and the change in resume behavior.

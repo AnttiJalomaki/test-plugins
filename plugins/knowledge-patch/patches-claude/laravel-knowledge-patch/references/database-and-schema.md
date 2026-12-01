@@ -1,305 +1,486 @@
 # Database, Query Builder, Schema, and Transactions
 
-## Additional JSON Schema constraints (2026-02)
+## Aurora credential rotation
 
-Numeric schema types support `multipleOf`, while array schema types support `uniqueItems`.
+Source: `laravel-12.0.0-framework-changelog-12-part-002`.
 
-## Arbitrary SQLite pragmas (2025-09)
+In 12.9, Laravel recognizes connection failures caused by Aurora credential rotation as lost connections. Outside a transaction, the database connection can use its reconnect-and-retry path for these failures.
 
-SQLite connection configuration can set arbitrary pragmas. A follow-up attempt to move existing options into the pragmas configuration was reverted, so this support is additive and existing option locations remain valid.
+## Binary comparisons in queries
 
-## Attributes without query conditions (2025-03)
+Source: `laravel-13-framework-changelog-part-001`.
 
-Eloquent's `withAttributes()` can apply pending model attributes without also adding them as `where` clauses.
+Laravel 13.27 adds `whereBinary()` to the query builder for binary comparisons. For example, use `DB::table('tokens')->whereBinary('code', '=', $code)->first()` when the comparison must distinguish letter case.
 
-```php
-Post::query()
-    ->withAttributes(['tenant_id' => $tenantId], asConditions: false)
-    ->create(['title' => 'Draft']);
-```
+## Client certificates for MySQL schema dumps
 
-## Caller-defined query ordering (2026-03-laravel-12)
+Source: `2026-02`.
 
-Query builders provide `inOrderOf()` for ordering rows according to a supplied sequence of column values.
+MySQL schema dump and load commands honor the connection's client certificate and private key. Set `PDO::MYSQL_ATTR_SSL_CERT` and `PDO::MYSQL_ATTR_SSL_KEY` in the connection's PDO options.
 
-```php
-$orders = Order::query()
-    ->inOrderOf('status', ['pending', 'processing', 'complete'])
-    ->get();
-```
+## Current defaults for date and year columns
 
-## Castable enums (2025-09)
+Source: `2025-05`.
 
-Enum types may implement Laravel's `Castable` contract, enabling an enum to select its own custom Eloquent caster.
+Migrations can use `$table->date('placed_on')->useCurrent()` and `$table->year('fiscal_year')->useCurrent()` to default to the database's current date and year, respectively.
 
-## Collision-free migration timestamps (2026-07)
+## Database constructors and table prefixes
 
-`make:migration` generates collision-free, ordered timestamp prefixes when migrations are created close together.
+Source: `12.0-upgrade`.
 
-## Conditional migrations (2025-03)
-
-A migration may define `shouldRun()` to decide at runtime whether it should execute.
+Custom database code must pass an `Illuminate\Database\Connection` as the first constructor argument to `Illuminate\Database\Schema\Blueprint` and to grammar classes. `Grammar::setConnection()` and `Connection::withTablePrefix()` were removed. Replace calls to the deprecated `Blueprint::getPrefix()` and `Grammar::getTablePrefix()` with `$connection->getTablePrefix()`. `Grammar::setTablePrefix()` is also deprecated.
 
 ```php
-public function shouldRun(): bool
-{
-    return config('features.audit_log');
-}
-```
+use Illuminate\Database\Query\Grammars\MySqlGrammar;
+use Illuminate\Support\Facades\DB;
 
-## Configurable SQLite transaction modes (2025-08)
-
-SQLite connections may specify a transaction mode such as `DEFERRED`, `IMMEDIATE`, or `EXCLUSIVE`, allowing applications to choose when a transaction acquires its database lock.
-
-```php
-'transaction_mode' => 'IMMEDIATE',
-```
-
-## Current defaults for date and year columns (2025-05)
-
-Schema `date` and `year` columns now support `useCurrent()`, for example `$table->date('effective_on')->useCurrent()`.
-
-## Database reconnection handling (2025-12)
-
-Database reconnections now dispatch `ConnectionEstablished`, and an `SSL error: unexpected eof` is recognized as a lost connection.
-
-## Disabling SSL for MySQL schema operations (2025-05)
-
-MySQL migration squashing and restoration can explicitly disable SSL, which is needed when client defaults request TLS but the target server does not provide it.
-
-## Enum database connections (2025-09)
-
-Database manager methods and Eloquent model connection properties and methods accept enum connection selectors, avoiding manual conversion at each database call.
-
-## Failing transactional pivot operations (2026-03-laravel-12)
-
-`BelongsToMany` provides `*OrFail` transaction methods for pivot mutations that should fail atomically.
-
-```php
-$user->roles()->syncOrFail($roleIds);
-```
-
-## Filtering by attached models (2025-04)
-
-`whereAttachedTo()` filters an Eloquent query to models attached to a given model through a many-to-many relationship.
-
-```php
-$users = User::whereAttachedTo($role)->get();
-```
-
-## Instant column additions (2025-11)
-
-Schema operations now support instant column additions on compatible databases, avoiding the normal table-rebuild path where the database can apply the change instantly.
-
-## Iterable database-empty assertions (2026-07)
-
-`assertDatabaseEmpty()` accepts an iterable, allowing one assertion to verify multiple database targets.
-
-## Joined MySQL delete clauses (13.0-upgrade)
-
-MySQL joined deletes now include requested `ORDER BY` and `LIMIT` clauses instead of silently dropping them. Database variants that reject that syntax now raise `QueryException` rather than executing an unbounded delete.
-
-## JSON schema contract (2025-11)
-
-Laravel's JSON schema facilities now expose a contract alongside schema-generation improvements, allowing extensions to depend on an abstraction rather than a concrete implementation.
-
-## JSON Schema dependencies (2025-12)
-
-Laravel's JSON Schema facilities can now express dependencies between schema members instead of requiring dependent requirements to be modeled outside the schema.
-
-## JSON Schema deserialization and composition (2026-06)
-
-Illuminate JSON Schema can deserialize array schemas and multi-type unions, and schemas may use `anyOf` composition.
-
-## Literal values between columns (2025-07)
-
-Query builders can test whether a literal value falls between the values of two columns with `whereValueBetween()`.
-
-```php
-$active = Reservation::query()
-    ->whereValueBetween(now(), ['starts_at', 'ends_at'])
-    ->get();
-```
-
-## Low-level database constructors (12.0-upgrade)
-
-`Blueprint` and `Grammar` now require a `Connection` as their first constructor argument. `Grammar::setConnection()` and `Connection::withTablePrefix()` are removed; obtain prefixes with `$connection->getTablePrefix()` instead.
-
-```php
+$connection = DB::connection('mysql');
 $grammar = new MySqlGrammar($connection);
-$prefix = $connection->getTablePrefix();
 ```
 
-`Blueprint::getPrefix()` and `Grammar::getTablePrefix()` / `setTablePrefix()` are deprecated.
+## Database reconnection events
 
-## MariaDB UUID fallback (2025-04)
+Source: `2025-12`.
 
-Schema UUID columns use `char(36)` on MariaDB versions older than 10.7, where the native UUID type is unavailable.
+`Illuminate\Database\Events\ConnectionEstablished` now fires on reconnection as well as on the initial connection. Listeners can use it to reapply settings that belong to each database session.
 
-## MariaDB vector indexes (2026-06)
+## DatePeriod query ranges
 
-Laravel's schema support now includes MariaDB vector indexes.
+Source: `2026-02`.
 
-## Migration and locale event data (2025-12)
+Pass a PHP `DatePeriod` directly to `->whereBetween('created_at', $period)`. This also supports periods constructed with a recurrence count and no explicit end date.
 
-Laravel dispatches a `MigrationSkipped` event for skipped migrations, and `LocaleUpdated` now includes the previous locale for listeners that need both sides of the change.
+## Datetime precision defaults
 
-## Migration names in lifecycle events (2026-05)
+Source: `12.0.0`.
 
-`MigrationStarted` and `MigrationEnded` now include the migration name, allowing listeners to identify the migration being run.
+Schema grammars can supply their own default fractional-second precision for date and time columns. When a migration requires a specific precision across connections, pass it explicitly with a call such as `$table->dateTime('captured_at', 6)`.
 
-## Mode-less PostgreSQL full-text search (2025-11)
+## Direct database connections in migrations
 
-PostgreSQL full-text queries may now be issued without selecting a named search mode.
+Source: `2026-09-laravel-framework-release-notes`.
 
-## More prohibitable commands (2026-06)
+In 13.31, Eloquent operations within a migration keep using the direct connection when the migration runs against it.
 
-`cache:clear` and `queue:flush` now participate in Laravel's command-prohibition mechanism.
+## Dropping custom-named foreign IDs
 
-## Multi-schema database inspection (12.0-upgrade)
+Source: `12.0.0`.
 
-`Schema::getTables()`, `getViews()`, and `getTypes()` now inspect every schema by default and accept `schema:` as a string or array to narrow the query. `getTableListing()` returns schema-qualified names by default; pass `schemaQualified: false` to receive unqualified names.
+To reverse `foreignIdFor(User::class, 'author_id')`, call `$table->dropForeignIdFor(User::class, 'author_id')` with the same custom column name.
+
+## Failed SQL with bindings
+
+Source: `2025-03`.
+
+On a caught `Illuminate\Database\QueryException`, call `$exception->getRawSql()` to inspect the failed SQL with its parameter bindings substituted.
+
+## In-place index and foreign key changes
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+In 13.33, use `inplace()` to request the in-place DDL algorithm for MySQL-family index and foreign key operations. For example, `$table->index('status')->inplace()` requests it when adding the index.
+
+## Instant column additions
+
+Source: `2025-11`.
+
+Use the `instant()` column modifier when adding a column on a MySQL server that supports instant DDL. For example, use `$table->string('label')->nullable()->instant();` inside a `Schema::table()` callback.
+
+## Limits and offsets in chunked queries
+
+Source: `12.0.0`.
+
+`chunk()` now honors the query’s offset and total limit. For example, setting `offset(20)->limit(50)` skips the first 20 rows and processes at most 50 rows across all chunks.
+
+## Limits on lazy database queries
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+In 13.31, `lazy()` and `lazyById()` honor the query's `limit()` and `offset()`. For example, `Order::query()->limit(100)->lazyById()` yields at most 100 records.
+
+## Literal values between columns
+
+Source: `2025-07`.
+
+`whereValueBetween()` checks a supplied value against each row's two bounds. For example, `DB::table('plans')->whereValueBetween(100, ['minimum', 'maximum'])->get()` finds plans whose range includes `100`.
+
+## MariaDB vector indexes and distance queries
+
+Source: `2026-06`.
+
+Laravel 13.13 adds vector index support for MariaDB connections.
+
+Source: `laravel-13-framework-changelog-part-001`.
+
+Laravel 13.27 supports vector distance queries on MariaDB connections. Use this support when querying for the closest vectors stored in MariaDB.
+
+## Masking SQL bindings in exceptions
+
+Source: `laravel-13-framework-changelog-part-001`.
+
+Laravel 13.27 supports masking bound parameter values in query exception messages. This can keep those values out of logs that record the exception message.
+
+## Middleware for stale database reads
+
+Source: `2026-10-laravel-framework-release-notes`.
+
+In 13.38, apply `PreventStaleDatabaseReads` middleware where reads need protection from replica lag in a read/write database setup.
+
+## Migration filename ordering
+
+Source: `2026-07`.
+
+Starting in 13.20, `php artisan make:migration` assigns distinct, ordered timestamp prefixes to migrations generated in quick succession.
+
+## Migration names in events
+
+Source: `2026-05`.
+
+`MigrationStarted` and `MigrationEnded` carry the migration name, so listeners can identify which migration ran.
+
+## Multi-schema database inspection
+
+Source: `12.0-upgrade`.
+
+`Schema::getTables()`, `getViews()`, and `getTypes()` now inspect all schemas by default. Pass a schema name or an array of names to filter. `Schema::getTableListing()` also returns schema-qualified names by default, and `db:show` and `db:table` now include all schemas on MySQL, MariaDB, and SQLite.
 
 ```php
+use Illuminate\Support\Facades\Schema;
+
 $tables = Schema::getTables(schema: ['main', 'blog']);
 $names = Schema::getTableListing(schema: 'main', schemaQualified: false);
 ```
 
-The `db:table` and `db:show` commands likewise include every schema on MySQL, MariaDB, and SQLite.
+## MySQL DDL lock modes
 
-## MySQL query timeouts (2026-02)
+Source: `2026-01`.
 
-MySQL query builders now provide `timeout()` for applying a timeout to an individual query.
+MySQL schema operations support DDL lock options for choosing how concurrent access is handled during a schema change.
 
-## Native MariaDB CLI integration (12.0.0)
+## MySQL query timeout
 
-Database CLI operations for MariaDB now use native MariaDB commands, so environments invoking those operations must provide the corresponding binaries.
+Source: `2026-02`.
 
-## Non-empty upsert keys (13.0-upgrade)
+Set a per-query execution timeout on a MySQL SELECT with `DB::table('reports')->timeout($timeout)->get()`.
 
-MySQL and MariaDB `upsert()` calls now require a non-empty `uniqueBy` value and throw `InvalidArgumentException` otherwise, even though those drivers use table primary and unique indexes for conflict detection.
+## MySQL schema commands with SSL disabled
 
-## Online index creation (2025-08)
+Source: `laravel-12.0.0-framework-changelog-12-part-001`.
 
-Schema index definitions can request online creation. Laravel emits concurrent index creation for PostgreSQL and online index creation for SQL Server.
+Version 12.14 adds the option to disable SSL for MySQL schema dumps and restores. With SSL disabled, 12.52 uses `--ssl-mode=DISABLED` for modern MySQL clients.
+
+## MySQL straight joins
+
+Source: `laravel-13-framework-changelog-part-002`.
+
+Laravel supports MySQL's `STRAIGHT_JOIN`, which directs MySQL to read the left table before the right table.
+
+## Native MariaDB command-line clients
+
+Source: `12.0.0`.
+
+MariaDB connections use `mariadb` for the database shell and `mariadb-dump` for schema dumps. Install those clients on the `PATH` wherever you run the corresponding Artisan commands.
+
+## Native PostgreSQL pooling on Laravel Cloud
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+Laravel 13.33 adds opt-in native PostgreSQL pooling for Laravel Cloud. In 13.34, the connection preserves existing PDO options when enabling emulated prepares for the pool.
+
+## Native SQLite JSON column types
+
+Source: `2025-03`.
+
+The SQLite schema builder supports native `JSON` and `JSONB` column declarations through its `json()` and `jsonb()` helpers.
+
+## Non-empty upsert keys
+
+Source: `13.0-upgrade`.
+
+Pass a non-empty `uniqueBy` to `upsert()`, as in `DB::table('users')->upsert($rows, ['email'], ['name'])`, to avoid an `InvalidArgumentException`. MySQL and MariaDB detect conflicts using the table's primary and unique indexes.
+
+## Online index creation
+
+Source: `2025-08`.
+
+Use `$table->index('email')->online();` for concurrent index creation on PostgreSQL or online index creation on SQL Server. On PostgreSQL, set `public $withinTransaction = false;` on the migration because `CREATE INDEX CONCURRENTLY` must run outside a transaction.
+
+## Ordered or limited joined deletes
+
+Source: `13.0-upgrade`.
+
+The MySQL grammar includes `ORDER BY` and `LIMIT` when compiling joined deletes. Engines that reject these clauses on joined deletes can now throw a `QueryException`.
+
+## Ordering by a supplied value list
+
+Source: `2026-03-laravel-12`.
+
+Use the query builder's `inOrderOf()` to sort by the order of values in a list. For example, `DB::table('tickets')->inOrderOf('status', ['urgent', 'open', 'closed'])->get()` puts urgent tickets before open and closed tickets.
+
+Source: `laravel-13-framework-changelog-part-001`.
+
+Starting in 13.26, `inOrderOf()` accepts enum cases in its value list. For example, use `Ticket::query()->inOrderOf('status', [TicketStatus::Urgent, TicketStatus::Open])->get()` with a backed status enum.
+
+## Positioning polymorphic columns
+
+Source: `2025-08`.
+
+On MySQL or MariaDB, pass `after` to `morphs()` or `nullableMorphs()` to place the pair of polymorphic columns after an existing column. For example, `$table->nullableMorphs('subject', after: 'id');` places `subject_type` and `subject_id` after `id`.
+
+## PostgreSQL `tsvector` columns
+
+Source: `2026-03-laravel-12`.
+
+Declare a PostgreSQL full-text vector column in a migration with `$table->tsvector('search_vector')`.
+
+## PostgreSQL column conversions
+
+Source: `2026-07`.
+
+In 13.23, a PostgreSQL `change()` migration accepts `using()` for the SQL expression that converts existing values. For example, `$table->integer('score')->using('score::integer')->change()` converts a text column containing integer strings.
+
+## PostgreSQL connection keepalives
+
+Source: `laravel-13-framework-changelog-part-001`.
+
+Starting in 13.27, PostgreSQL connection DSNs support keepalive options for tuning how idle connections detect a broken peer.
+
+## PostgreSQL connection server options
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+PostgreSQL connection configuration accepts server options in 13.33, so startup settings can be supplied when opening the connection.
+
+## PostgreSQL extension tables during database wipes
+
+Source: `2026-11-laravel-framework-release-notes`.
+
+In 12.73 and 13.43, PostgreSQL's drop-all-tables operation preserves tables owned by extensions when commands such as `php artisan db:wipe` clear the schema.
+
+## PostgreSQL full-text queries with tsquery syntax
+
+Source: `2025-11`.
+
+Pass `['mode' => 'none']` to use PostgreSQL's `to_tsquery` through the query builder. For example, `->whereFullText('body', 'laravel & queues', ['mode' => 'none'])` accepts PostgreSQL's full-text operators.
+
+## PostgreSQL full-text search vectors
+
+Source: `2026-02`.
+
+Pass `['vector' => true]` when the search column already contains a `tsvector`. For example, `->whereFullText('search_vector', 'laravel', ['vector' => true])` searches the precomputed vector.
+
+## PostgreSQL spatial index operator classes
+
+Source: `2025-07`.
+
+Set a GiST operator class on a PostgreSQL spatial index with `$table->spatialIndex('location')->operatorClass('gist_geometry_ops_nd')` to support n-dimensional PostGIS geometry operators.
+
+## PostgreSQL transaction poolers
+
+Source: `2026-06`.
+
+Laravel 13.17 supports PostgreSQL connections through transaction-mode poolers.
+
+## PostgreSQL unique indexes that treat nulls as equal
+
+Source: `2025-03`.
+
+Use `$table->unique('external_id')->nullsNotDistinct()` on PostgreSQL to make null values participate in uniqueness checks as equal values.
+
+## PostgreSQL virtual generated columns
+
+Source: `2025-10`.
+
+Laravel's schema builder supports `virtualAs()` on PostgreSQL 18 and later. PostgreSQL computes the generated value when the column is read.
 
 ```php
-$table->index('email')->online();
+Schema::table('order_items', function (\Illuminate\Database\Schema\Blueprint $table) {
+    $table->integer('line_total_cents')->virtualAs('quantity * unit_price_cents');
+});
 ```
 
-## Parallel-test pre-migration setup (2025-12)
+## Prohibiting database seeding
 
-Parallel database testing has a pre-migration hook, allowing database preparation to run after a test database is selected but before its migrations execute.
+Source: `2025-04`.
 
-## Polymorphic pivot table inference (13.0-upgrade)
+In a service provider’s `boot()` method, call `\Illuminate\Database\Console\Seeds\SeedCommand::prohibit($this->app->isProduction())` to prevent `db:seed` from running in production.
 
-Inferred table names for polymorphic pivot models using custom pivot classes are now pluralized. Set the pivot model's table explicitly when retaining a previously inferred singular name.
+## Prohibiting schema dumps
 
-## Positioning polymorphic columns (2025-08)
+Source: `2025-11`.
 
-Schema blueprint `morphs()` and `nullableMorphs()` definitions accept an `after` argument, allowing both generated polymorphic columns to be positioned after an existing column.
+Call `\Illuminate\Database\Console\DumpCommand::prohibit($this->app->isProduction())` in a service provider's `boot()` method to block `schema:dump` in production.
+
+## Query builder PDO fetch modes
+
+Source: `12.0.0`.
+
+Set the fetch mode on an individual query with `fetchUsing()`. `DB::table('users')->fetchUsing(PDO::FETCH_ASSOC)->get()` returns rows as associative arrays.
+
+## Query builder pipes
+
+Source: `2025-03`.
+
+A query builder’s `pipe()` passes the builder to a callable and returns the callable’s result. For example, `DB::table('orders')->pipe(fn ($query) => $query->count())` returns the count.
+
+## Read and write PDO diagnostics
+
+Source: `2026-01`.
+
+Query events identify whether the read or write PDO ran the query. Query exception messages include connection details and use the read connection's details when a query fails on that connection.
+
+## Repeating migration repository installation
+
+Source: `laravel-12.0.0-framework-changelog-12-part-002`.
+
+Starting in 12.2, `php artisan migrate:install` handles an existing migrations table, so deployment scripts can rerun the command after the repository has been initialized.
+
+## Reporting multiple records from `sole()`
+
+Source: `2026-06`.
+
+Laravel reports `MultipleRecordsFoundException` from `sole()` through its exception handler, so duplicate matches can appear in application error reporting.
+
+## Savepoint rollback on concurrency errors
+
+Source: `2026-11-laravel-framework-release-notes`.
+
+In 13.40, Laravel rolls a nested transaction back to its savepoint when a concurrency error occurs.
+
+## Schema dumps without migration records
+
+Source: `2026-06`.
+
+Run `php artisan schema:dump --without-migration-data` to dump the schema without the migration history rows.
+
+## Scoped database stickiness
+
+Source: `2026-11-laravel-framework-release-notes`.
+
+In 13.43, use a connection's `withoutAffectingStickiness()` method for work that should be isolated from the surrounding sticky read routing state.
+
+## Shared schema blueprint resolver
+
+Source: `laravel-12.0.0-framework-changelog-12-part-002`.
+
+Starting in 12.12, a custom resolver registered with `Schema::blueprintResolver()` is shared across schema builder instances. A resolver used with multiple database connections should handle the connection passed to it.
+
+## Skipped migration events
+
+Source: `2025-12`.
+
+Listen for `Illuminate\Database\Events\MigrationSkipped` to observe migrations that Laravel skips, such as when a migration's `shouldRun()` returns `false`.
+
+## Skipped migrations in status output
+
+Source: `2026-10-laravel-framework-release-notes`.
+
+In 13.37, `php artisan migrate:status` excludes skipped migrations from the pending list. Deployment checks can use the pending list without counting migrations that Laravel has skipped.
+
+## Sort direction in queries
+
+Source: `2026-05`.
+
+Query builders accept a `SortDirection` enum case as the direction argument, for example `->orderBy('created_at', $direction)`.
+
+## SQL Server connection options
+
+Source: `laravel-13-framework-changelog-part-001`.
+
+SQL Server connections accept DSN connection strings in 13.30. Version 13.26 also honors `'readonly' => false` in a SQL Server connection configuration.
+
+## SQL Server limited and ordered writes
+
+Source: `laravel-13-framework-changelog-part-001`.
+
+Starting in 13.30.1, SQL Server updates honor the query builder's `limit()`. For example, `DB::connection('sqlsrv')->table('jobs')->where('state', 'queued')->limit(10)->update(['state' => 'running'])` updates at most ten matching rows.
+
+Source: `2026-11-laravel-framework-release-notes`.
+
+In 13.40, SQL Server applies `orderBy()` when selecting rows for an `update()` or `delete()` with `limit()`. The ordering controls which matching rows the write affects.
+
+## SQLite connection URIs
+
+Source: `2026-05`.
+
+In 13.12, an SQLite connection's `database` setting accepts a `file:` URI, for example `'database' => 'file:/var/lib/app/database.sqlite'`.
+
+## SQLite pragmas
+
+Source: `2025-09`.
+
+Set arbitrary SQLite pragmas in the connection's `pragmas` map in `config/database.php`. For example, add `'pragmas' => ['cache_size' => -20000]` to the SQLite connection.
+
+## SQLite transaction modes
+
+Source: `2025-08`.
+
+Set `'transaction_mode' => 'IMMEDIATE'` on an SQLite connection in `config/database.php` to acquire the write reservation at the start of a transaction. SQLite also supports `DEFERRED` and `EXCLUSIVE`.
+
+## Subqueries in range predicates
+
+Source: `2026-01`.
+
+Pass a scalar subquery as the value being tested by `whereBetween()` or `whereBetweenColumns()`.
 
 ```php
-$table->morphs('commentable', after: 'body');
+$amount = DB::table('adjustments')->selectRaw('max(amount)')
+    ->whereColumn('order_id', 'orders.id');
+
+$orders = DB::table('orders')->whereBetween($amount, [10, 100])->get();
 ```
 
-## PostgreSQL `tsvector` columns (2026-03-laravel-12)
+## Table inspection when schemas share a name
 
-The schema builder supports PostgreSQL `tsvector` columns directly.
+Source: `2025-08`.
+
+`php artisan db:table orders` prefers the current schema when several schemas contain an `orders` table. Use a qualified name such as `php artisan db:table reporting.orders` to select a different schema explicitly.
+
+## Timestamp column definitions
+
+Source: `2025-06`.
+
+The schema builder's `timestamps()` returns a collection of the two column definitions. For example, `$table->timestamps()->each->comment('Stored in UTC')` applies the comment to both columns.
+
+## Transaction rollback callbacks
+
+Source: `2025-09`.
+
+Register `DB::afterRollback()` inside an active transaction to run cleanup if it rolls back. For example, `DB::afterRollback(fn () => Storage::delete($stagedPath))` removes a file staged for the transaction.
+
+## Unique constraint exception details
+
+Source: `laravel-13-framework-changelog-part-001`.
+
+In 13.2, `UniqueConstraintViolationException` can expose the columns and index involved in a uniqueness failure. Exception handlers can use that metadata to identify the constraint involved.
+
+## Updating several timestamp columns with `touch()`
+
+Source: `2026-03-laravel-12`.
+
+Pass an array of timestamp columns to `touch()` to update them in one call, as in `->touch(['updated_at', 'last_seen_at'])`.
+
+## UUID columns on older MariaDB
+
+Source: `2025-04`.
+
+On MariaDB versions before 10.7.0, a schema builder `uuid()` column uses `CHAR(36)`.
+
+## Vector similarity queries
+
+Source: `13.0.0`.
+
+On PostgreSQL with `pgvector`, `whereVectorSimilarTo()` accepts a plain-text search string against an embedding column. To generate embeddings separately, use `\Illuminate\Support\Str::of($text)->toEmbeddings()`.
 
 ```php
-$table->tsvector('search_document');
+$documents = DB::table('documents')
+    ->whereVectorSimilarTo('embedding', 'Best wineries in Napa Valley')
+    ->limit(10)
+    ->get();
 ```
 
-## PostgreSQL conversion expressions (2026-07)
+## Vitess workload mode
 
-PostgreSQL migrations can use `->using(...)->change()` to supply a conversion expression when changing a column.
+Source: `2026-10-laravel-framework-release-notes`.
 
-## PostgreSQL precomputed full-text vectors (2026-02)
-
-`whereFullText()` accepts a vector option for querying precomputed `tsvector` columns instead of rebuilding the vector from source text.
-
-## PostgreSQL transaction poolers (2026-06)
-
-PostgreSQL connections now support transaction poolers.
-
-## PostgreSQL unique nulls-not-distinct indexes (2025-03)
-
-PostgreSQL unique indexes can treat null values as equal by using `nullsNotDistinct()`.
-
-```php
-$table->unique('external_id')->nullsNotDistinct();
-```
-
-## PostgreSQL virtual columns (2025-10)
-
-The PostgreSQL schema grammar now supports virtual columns, so schema definitions using them no longer require a PostgreSQL-specific workaround.
-
-## Prohibitable schema dumps (2025-11)
-
-The database schema dump command can now be blocked by Laravel's destructive-command prohibition.
-
-## Prohibiting database seeding (2025-04)
-
-`db:seed` is now a prohibitable command, so `DB::prohibitDestructiveCommands()` can prevent seeding along with other destructive database operations.
-
-## Query builder PDO fetch modes (12.0.0)
-
-Query builder operations can now select PDO fetch modes when retrieving results.
-
-## Query-builder sort directions (2026-05)
-
-Query builder ordering APIs now accept the `SortDirection` enum, extending enum-based directions beyond collection and `Arr` sorting.
-
-## Reporting non-unique `sole()` results (2026-06)
-
-`MultipleRecordsFoundException` instances raised by `sole()` are now reported, affecting exception reporting when a query unexpectedly returns multiple records.
-
-## Schema dumps without migration data (2026-06)
-
-The schema dump command accepts `--without-migration-data` to omit migration data from the dump.
-
-```shell
-php artisan schema:dump --without-migration-data
-```
-
-## SQLite JSON and JSONB columns (2025-03)
-
-The SQLite schema builder now supports native JSON and JSONB column types through its existing column helpers.
-
-```php
-$table->json('payload');
-$table->jsonb('snapshot');
-```
-
-## SQLite polymorphic exclusions (2025-11)
-
-SQLite connections now support Eloquent's `whereNotMorphedTo()` relationship query, bringing that polymorphic exclusion operation in line with other database drivers.
-
-## SQLite URI connections (2026-05)
-
-SQLite connections now accept URI-style database names using the `file:` prefix, allowing URI connection options to be supplied in the database value.
-
-## TLS credentials for MySQL schema operations (2026-02)
-
-MySQL schema dump and load commands can use configured SSL certificate and key values.
-
-## Touching multiple columns (2026-03-laravel-12)
-
-`touch()` accepts multiple columns, allowing one operation to update more than one timestamp column.
-
-```php
-$query->touch(['updated_at', 'indexed_at']);
-```
-
-## Transaction rollback callbacks (2025-09)
-
-Database connections support `afterRollback` callbacks for work that should run only after a transaction has rolled back.
-
-```php
-DB::afterRollback(fn () => releaseReservedResource());
-```
-
-## Unsetting JSON Schema flags (2026-05)
-
-Fluent JSON Schema boolean flags can now be unset after being enabled, which helps when refining or reusing a schema definition.
+In 13.36, `MySqlConnection::isVitess()` detects Vitess and `olap()` selects the OLAP workload mode on a Vitess connection.

@@ -1,96 +1,107 @@
 # Migration and Runtime
 
-## Runtime and browser floors (`16.0.0`)
+## Security upgrade targets
 
-Next.js 16 requires Node.js 20.9 or newer and TypeScript 5.1 or newer. Its supported browser floor is Chrome 111, Edge 111, Firefox 111, and Safari 16.4.
+### November security upgrade targets (2026-11-next-release-notes)
 
-## From Middleware to Proxy (`15.5.0`, `16.0-guide`)
+Upgrade to `next@15.5.29` on the 15.5 line or `next@16.4.5` on the 16.4 line for fixes affecting self-hosted response forwarding, SVG rejection in Image Optimization, and HttpOnly cookies on Edge routes. The 16.4.5 release also fixes cache disclosure or poisoning involving `unstable_cache`, shared fallback shells, and binary arguments, and includes a follow-up fix for nested `'use cache'` calls across root parameter values. [15.5.29 release notes](https://github.com/vercel/next.js/releases/tag/v15.5.29) [16.4.5 release notes](https://github.com/vercel/next.js/releases/tag/v16.4.5)
 
-Next.js 15.5 made the Node.js Middleware runtime stable, but it remained opt-in through `export const config = { runtime: 'nodejs' }`. Next.js 16 renamed Middleware to Proxy. Migrate to the new convention rather than preserving the old filename/runtime opt-in.
+### October security upgrade targets (2026-10-next-release-notes)
 
-Place the one supported `proxy.ts` beside `app` or `pages`, either at the project root or under `src`. Export a named `proxy` function or a default function.
+Upgrade to `next@15.5.28` or later on the 15.5 line, or `next@16.4.1` or later on the 16.4 line. Both patches address Image Optimization with SVGs and App Router Server Actions. The 16.4.1 release also addresses `'use cache'` functions that return typed arrays. [15.5.28 release notes](https://github.com/vercel/next.js/releases/tag/v15.5.28) [16.4.1 release notes](https://github.com/vercel/next.js/releases/tag/v16.4.1)
 
-```ts
-import { NextResponse, type NextRequest } from 'next/server'
+### September security upgrade targets (2026-09-next-release-notes)
 
-export function proxy(request: NextRequest) {
-  return NextResponse.redirect(new URL('/home', request.url))
-}
+Upgrade to `next@15.5.27` on the 15.5 line or `next@16.3.8` on the 16.3 line for fixes to App Router metadata image disclosure and SSG/ISR cache poisoning. The 16.3.8 release also fixes Image Optimization SSRF, Draft Mode content leaking into regular responses or persisted pages, data leaking between root parameter values in nested `'use cache'` calls, and disclosure through the development server's MCP endpoint. [15.5.27 release notes](https://github.com/vercel/next.js/releases/tag/v15.5.27) [16.3.8 release notes](https://github.com/vercel/next.js/releases/tag/v16.3.8)
 
-export const config = { matcher: '/about/:path*' }
-```
+### August security upgrade targets (15.5.24)
 
-Use Proxy for request-dependent rewrites, redirects, headers, and optimistic checks. Avoid slow data fetching and full authorization there. `fetch` cache, revalidation, and tag options have no effect in Proxy.
+To apply the August security fixes, run `npm install next@15.5.24` on the 15.5 Maintenance LTS line or `npm install next@16.3.3` on the 16.3 Active LTS line. [August 2026 security release](https://nextjs.org/blog/august-2026-security-release)
 
-## Asynchronous request APIs (`16.0.0`, `16.3.1`)
+### Security fix for Windows deployments using both routers (15.5.24)
 
-Synchronous request-bound access is removed. Pages must await `params` and `searchParams`; code must await `cookies()`, `headers()`, and `draftMode()`.
+Upgrade deployments on a Windows filesystem that use both the Pages Router and App Router with Cache Components disabled. Upgrading is the only documented fix for this critical remote code execution vulnerability. [CVE-2026-75604](https://www.cve.org/CVERecord?id=CVE-2026-75604)
 
-```tsx
-export default async function Page({ params }: PageProps<'/blog/[slug]'>) {
-  const { slug } = await params
-  return <h1>{slug}</h1>
-}
-```
+### July security upgrade targets (15.5.21)
 
-Metadata image routes receive asynchronous `params`, and every ID returned by `generateImageMetadata` is exposed as a `Promise<string>`.
-
-In 16.3.1, `headers()` again exposes a live view of the incoming request rather than a detached view. It remains asynchronous; code that needs current request headers should still await it.
-
-## Removed APIs and configuration (`15.4.0`, `15.5.0`, `16.0.0`)
-
-Remove or replace the following during a Next.js 16 migration:
-
-- AMP APIs and configuration.
-- `next lint`; use the ESLint CLI or another linter.
-- `serverRuntimeConfig` and `publicRuntimeConfig`; use environment variables.
-- `appIsrStatus`, `buildActivity`, and `buildActivityPosition` development-indicator options.
-- `experimental.ppr` and `export const experimental_ppr`.
-- `unstable_rootParams()`.
-- `experimental.turbopack`; move options to top-level `turbopack`.
-
-Before removal, `unstable_rootParams` was server-only and unsupported in Client Components. Do not preserve it while migrating.
-
-The 15.5.0 linter codemod converts `next lint` usage to the ESLint CLI:
+Upgrade the 15.5 Maintenance LTS line to `15.5.21` for the July security fixes. The same fixes shipped in `16.2.11` on Active LTS and in `16.3.0-canary.92` and `16.3.0-preview.7` on the 16.3 prerelease channels.
 
 ```sh
-npx @next/codemod@latest next-lint-to-eslint-cli .
+npm install next@15.5.21
 ```
 
-In 15.5, `next build` still validated lint when it found an ESLint configuration. In Next.js 16, `next build` no longer runs linting. New projects may select ESLint, Biome, or no linter.
+## Upgrade commands and codemods
 
-## Output isolation and project locks (`16.0.0`)
+### Built-in upgrade command (16.1.0)
 
-`next dev` and `next build` use separate output directories, allowing development and builds to run concurrently. A project lockfile still prevents conflicting instances of the same command.
-
-## Parallel-route fallback requirement (`16.0.0`)
-
-Every parallel-route slot must provide `default.js`. A missing fallback fails the build. Call `notFound()` or return `null` to preserve an intentionally empty fallback.
-
-```tsx
-import { notFound } from 'next/navigation'
-
-export default function Default() {
-  notFound()
-}
-```
-
-## Framework upgrade command (`16.1.0`)
-
-Upgrade Next.js directly with:
+Starting in 16.1, use `next upgrade` for subsequent Next.js upgrades. The 16.1 release instructions used `npx @next/codemod@canary upgrade latest` to upgrade from an older installation.
 
 ```sh
 next upgrade
 ```
 
-## Dynamic Pages API-route localization rollback (`16.3.1`)
+### Agent-assisted upgrades (2026-10-next-release-notes)
 
-Next.js 16.3.1 reverted the recent i18n localization change for dynamic Pages Router API routes and restored the prior behavior. Do not depend on the temporary localization behavior for routes such as `pages/api/[slug].ts`.
+Run `next upgrade --ai` for an agent-assisted upgrade. The workflow defaults to a separate worktree when Git is available, can skip React and ESLint upgrades, and prefers the project's declared package manager.
 
-## Restored WebAssembly compiler publication (`release-catalogs`)
+### Non-interactive upgrade codemods (release-catalogs)
 
-Next.js 16.2.10 and 15.5.20 contain no code changes. They restore publication of `@next/swc-wasm-web`, which had accidentally been omitted beginning with 16.2.4 and 15.5.15.
+In `16.4.0-canary.12`, the upgrade codemod honors non-interactive mode when it would otherwise prompt for input. [Upgrade prompt behavior](https://github.com/vercel/next.js/pull/98030)
 
-## React Server Components security updates (`release-catalogs`)
+### Codemods support `.mjs` files (release-catalogs)
 
-CVE-2025-66478 is a critical remote-code-execution vulnerability affecting Next.js 15.x and 16.x. CVE-2025-55184, a denial-of-service issue, and CVE-2025-55183, a source-code exposure issue, also affect 13.x and 14.x. Upgrade every affected application to a patched release immediately.
+Next.js codemods can transform `.mjs` files as of `16.4.0-canary.12`. [Codemod file support](https://github.com/vercel/next.js/pull/98029)
+
+### Migrate `next lint` scripts (15.5.0)
+
+`next lint` warns in 15.5 and is removed in 16. The codemod updates `package.json` scripts to call ESLint directly and installs the required dependencies.
+
+```sh
+npx @next/codemod@latest next-lint-to-eslint-cli .
+```
+
+## Runtime compatibility and request behavior
+
+### React 18 deprecation (2026-10-next-release-notes)
+
+React 18 support is deprecated for the Pages Router. Plan to upgrade Pages Router projects to React 19.
+
+### Live request headers (16.3.1)
+
+The object returned by `await headers()` is again a live view of the incoming request's headers.
+
+### HTTP 404 for unknown Server Action IDs (15.4.0)
+
+A request with an unknown Server Action ID now receives HTTP 404.
+
+### Automatic Route Handler response compression (2026-11-next-release-notes)
+
+Next.js 16.4.6 automatically compresses eligible uncompressed Route Handler responses. [16.4.6 release notes](https://github.com/vercel/next.js/releases/tag/v16.4.6)
+
+### Automatic tainting of `process.env` (release-catalogs)
+
+With `experimental.taint` enabled, Next.js taints the `process.env` object so a Server Component cannot pass the whole object to a Client Component. Pass only values intended for the browser. [Taint documentation change](https://github.com/vercel/next.js/pull/98145)
+
+```ts
+// next.config.ts
+export default { experimental: { taint: true } }
+```
+
+### Experimental offline recovery (16.3)
+
+With `experimental.useOffline` enabled, interrupted client navigations, data fetches, and Server Actions stay pending and retry when connectivity returns. With Partial Prefetching, a prefetched route can render its shell offline and stream its data after reconnection.
+
+```ts
+// next.config.ts
+export default { experimental: { useOffline: true } }
+```
+
+```tsx
+'use client'
+
+import { useOffline } from 'next/offline'
+
+export function OfflineBanner() {
+  return useOffline() ? <p>Offline. Retrying when you reconnect.</p> : null
+}
+```

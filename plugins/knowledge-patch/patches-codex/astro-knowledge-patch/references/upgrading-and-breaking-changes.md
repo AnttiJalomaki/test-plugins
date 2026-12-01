@@ -1,47 +1,126 @@
 # Upgrading and breaking changes
 
-Use this reference to identify runtime, dependency, configuration, and API migrations before debugging application behavior.
-
-## Output and rendering modes
-
-Since 5.0.0, the former `hybrid` mode is part of the default static output. Add an adapter and set `export const prerender = false` only on routes that need runtime rendering; leave other routes prerendered.
-
-Queued rendering began behind `experimental.queuedRendering.enabled` in 6.0.0. It is stable, automatic, and no longer configured experimentally in 7.0.0. Route caching likewise began under `experimental.cache` in 6.0.0, then moved to top-level `cache` and `routeRules` in 7.0.0.
-
 ## Runtime and dependency requirements
 
-Astro 5.0.0 moved to Vite 6 and exposed Vite's Environment API to integrations without normally requiring application changes.
+### Node.js minimum version
 
-Astro 5.8.0 supports Node.js 18 only at 18.20.8; otherwise it requires Node.js 20.3.0 or 22.0.0 and later. Node.js 19 and 21 are unsupported. Prefer pinning Node.js 22 because Astro 6 removes Node.js 18 support.
+(2026-10-astro-release-notes)
 
-Astro 6.0.0 requires Node.js 22 or later and upgrades to Vite 7, Shiki 4, and Zod 4. Update pinned Vite dependencies and import Zod from `astro/zod`, not `astro:content`.
+Astro 7.4.0 raised the minimum Node.js version to 22.22.0, and 7.4.2 raised it again to 22.23.4. Starting with 7.4.3, the CLI allows Node.js 22.22.0 or later inside WebContainers.
 
-Astro 6.1.0 warns when a project installs top-level Vite 8. Keep an Astro 6 override such as `{ "overrides": { "vite": "^7" } }`; `astro add cloudflare` adds it automatically. The Astro 7 alpha described in 6.2.0 moves to Vite 8, may break integrations that depend on Vite internals, and makes the Rust compiler the only compiler, so remove `experimental.rustCompiler` when testing it.
+### Updated Node.js requirements
 
-## Configuration promotion and replacement
+(5.8.0)
 
-- Configuration imports were introduced behind `experimental.serializeConfig` in 5.2.0 and became stable as `astro:config/client` and `astro:config/server` in 5.7.0. Remove the flag.
-- Sessions used `experimental.session` with top-level driver settings in 5.3.0, then became stable in 5.7.0. Remove the flag but keep `session` driver configuration.
-- Responsive layouts began behind `experimental.responsiveImages` in 5.0.0, expanded to Markdown and MDX in 5.4.0, and became stable under `image.responsiveStyles` and `image.layout` in 5.10.0.
-- CSP began under `experimental.csp` in 5.9.0 and moved to stable `security.csp` in 6.0.0.
-- Fonts began under `experimental.fonts` in 5.7.0 and moved to top-level `fonts` in 6.0-guides.
-- SVG optimization began as `experimental.svgo` in 5.16.0 and was replaced by pluggable `experimental.svgOptimizer` in 6.2.0.
-- Structured logging began under `experimental.logger` with `--experimentalJson` in 6.2.0; in 7.0.0 use top-level `logger` and `--json`.
+Astro 5.8 requires Node.js 20.3.0 or later in the 20.x line, or Node.js 22.0.0 or later, and temporarily supports Node.js 18.20.8. Use a supported version in local development and CI/CD.
 
-## Markdown processor migration
+### Dependency upgrades
 
-Astro 6.4.0 added pluggable `markdown.processor` configuration. The old top-level `remarkPlugins`, `rehypePlugins`, `remarkRehype`, `gfm`, and `smartypants` options are deprecated for removal in Astro 8; move them into `unified({ ... })`.
+(6.0.0)
 
-Astro 7.0.0 makes Sätteri the Markdown and MDX default with GFM enabled. Sätteri does not run remark or rehype plugins, so projects that need them must select `unified()` explicitly or port them to Sätteri MDAST/HAST plugins.
+Run Astro on Node.js 22 or newer and update any pinned Vite version to v7. Shiki 4 powers highlighting in `<Code />`, Markdown, and MDX, and content schemas use Zod 4 with `import { z } from 'astro/zod'`.
 
-## SVG component migration
+### Vite 8 configuration compatibility
 
-SVG imports first appeared behind `experimental.svg` in 5.0.0 and became stable in 5.7.0. Since 5.6.0, components no longer accept `title`, `size`, or `mode`, are always inline, and receive no default `role`. Use `aria-label`, explicit `width` and `height`, and an explicit accessibility role when needed.
+(7.0.0)
 
-## Environment behavior migration
+Astro 7 uses Vite 8 with Rolldown, so update any Vite 7 pin or override carried forward from Astro 6. Vite translates existing `esbuild` and `rollupOptions` settings to their Rolldown equivalents.
 
-The 5.12.0 `experimental.rawEnvValues` option stopped coercing raw `import.meta.env` strings but did not affect `astro:env`. In 5.13.0, `experimental.staticImportMetaEnv` superseded it by also inlining private values in Vite-compatible fashion. Remove `rawEnvValues` when enabling the newer behavior.
+### Vite 8 compatibility warning
 
-## Cookie API migration
+(6.1.0)
 
-Since 6.3.0, call the instance method `cookies.consume()`; the deprecated `AstroCookies.consume(cookies)` remains only for adapter compatibility. After the cookie v2 update in 7.0.1-7.2.4, URL-safe cookie values are no longer percent-encoded, while already encoded values still round-trip unchanged.
+`astro dev` warns at startup if Vite 8 is installed at the project root. `astro add cloudflare` adds `"overrides": { "vite": "^7" }` to `package.json` to keep Vite on the supported major version.
+
+### Node.js 18 deprecation on Vercel
+
+(5.15.0)
+
+The Vercel adapter deprecates Node.js 18 in favor of newer LTS versions.
+
+### Sharp minimum version
+
+(7.2)
+
+The minimum supported Sharp version is `0.35.4`.
+
+### Sharp installation with pnpm
+
+(7.0.1-7.2.4)
+
+Astro supports Sharp 0.35. When using that version, pnpm can install Sharp without approving its build script in `allowBuilds`.
+
+### Markdown Remark dependency updates
+
+(7.2.10)
+
+Astro now allows compatible versions of `@astrojs/markdown-remark`, so package managers can pick up updates within the dependency range when resolving the lockfile.
+
+### Astro package dependency ranges
+
+(2026-11-astro-release-notes)
+
+Astro 7.4.12 uses caret (`^`) ranges for its `@astrojs/*` dependencies, allowing a fresh dependency resolution to install newer matching versions.
+
+## Compiler and template behavior
+
+### Rust compiler and template validation
+
+(7.0.0)
+
+The Rust compiler is now the default for `.astro` files and preserves markup as written, reporting unclosed tags and unterminated attributes as errors. JSX whitespace rules apply by default, so insert `{' '}` where a line break between inline elements needs to render as a space.
+
+```astro
+<span>Hello</span>{' '}
+<span>World</span>
+```
+
+### Experimental Rust compiler
+
+(6.0.0)
+
+Install `@astrojs/compiler-rs` and enable `experimental.rustCompiler` to use the Rust compiler for `.astro` files.
+
+```js
+import { defineConfig } from 'astro/config';
+
+export default defineConfig({ experimental: { rustCompiler: true } });
+```
+
+### JSX whitespace compression
+
+(6.2.0)
+
+Set `compressHTML: 'jsx'` in `astro.config.mjs` to apply JSX whitespace rules to `.astro` templates. Multi-line indented text is joined with spaces between words, while whitespace inside `<pre>` is preserved.
+
+### Dynamic tag name validation
+
+(2026-11-astro-release-notes)
+
+For string tag names in `.astro` dynamic tags, JSX, and MDX, Astro renders only the leading valid element name. It throws if the string starts with no valid name, including when the string is empty.
+
+### Sparse array props in hydrated components
+
+(2026-11-astro-release-notes)
+
+Astro serializes holes in sparse array props as `undefined` when passing the props to hydrated framework components.
+
+## Queued rendering defaults
+
+### Queued rendering configuration
+
+(7.0.0)
+
+Queued rendering is stable and enabled by default, so projects can drop the `experimental.queuedRendering.enabled` opt-in.
+
+(6.0.0)
+
+Set `experimental.queuedRendering.enabled` to opt in to queued component rendering.
+
+```js
+import { defineConfig } from 'astro/config';
+
+export default defineConfig({
+  experimental: { queuedRendering: { enabled: true } },
+});
+```

@@ -1,129 +1,129 @@
 # Checkout, Orders, and Delivery
 
-## Checkout address persistence is configurable
+## Checkout creation, addresses, and line deletion
 
-Since 3.21.0, `saveBillingAddress` and `saveShippingAddress` are supported by
-`checkoutCreate`, both checkout address-update mutations, `draftOrderCreate`,
-and `draftOrderUpdate`. They apply when completing a checkout or draft order
-for a signed-in customer and must accompany a valid address input. Click &
-Collect does not save a shipping address. Without an override, checkouts save
-addresses and draft orders do not.
-
-## Refund and invoice mutation contracts change
-
-Since 3.21.0, `OrderGrantRefundCreateInput.transactionId` is required.
-`invoiceRequest` does not error when an app subscribed to `INVOICE_REQUESTED`
-is installed without the removed invoice plugin.
-
-## Read queries do not invoke tax or shipping integrations
-
-Since 3.21.0, `checkouts`, `checkoutLines`, and `me.checkouts` do not run
-`CHECKOUT_CALCULATE_TAXES`, `SHIPPING_LIST_METHODS_FOR_CHECKOUT`, or
-`CHECKOUT_FILTER_SHIPPING_METHODS`. Likewise, `orders`, `draftOrders`, and
-`me.orders` do not run `ORDER_CALCULATE_TAXES` or
-`ORDER_FILTER_SHIPPING_METHODS`. Integrations must not rely on read-query side
-effects.
-
-## No-op mutations suppress webhook work
-
-Since 3.21.0, `draftOrderUpdate` and `orderUpdate` do not emit update webhooks
-when nothing changed. `CHECKOUT_FILTER_SHIPPING_METHODS` and
-`ORDER_FILTER_SHIPPING_METHODS` are also skipped when a related mutation
-produces no available-method change, including when there is no shipping
-address.
-
-## Checkout exposes notes, metadata, and subscriptions
-
-Since 3.21.0, `Checkout.customerNote` and `CheckoutCustomerNoteUpdate` expose
-checkout customer notes. `CheckoutCreateInput` accepts `metadata` and
-`privateMetadata`; `CheckoutLinesUpdate` accepts per-line `metadata`.
-Filterable subscriptions are available for `checkoutCreated`,
-`checkoutUpdated`, `checkoutFullyPaid`, and `checkoutMetadataUpdated`.
-
-## Checkout shipping enforces currency compatibility
-
-Since 3.21.0, `Checkout.shippingMethods` and
-`Checkout.availableShippingMethods` omit external methods whose currency does
-not match the checkout currency. `checkoutShippingAddressUpdate` can update a
-checkout that does not require shipping without raising an error.
-
-## Order and draft-order inputs accept metadata and language
-
-Since 3.21.0, `draftOrderCreate`, `draftOrderUpdate`, and `orderUpdate` can
-write metadata and private metadata. `DraftOrderInput`,
-`DraftOrderCreateInput`, and `OrderUpdateInput` also accept `languageCode`.
-
-## Order-shipping mutations emit events for the actual order type
-
-Since 3.21.0, changing a draft order's shipping method with
-`orderUpdateShipping` emits `DRAFT_ORDER_UPDATED`, not `ORDER_UPDATED`. For an
-editable order, clearing the method with null emits `ORDER_UPDATED`. Updating
-variant metadata emits both `PRODUCT_VARIANT_METADATA_UPDATED` and
-`PRODUCT_VARIANT_UPDATED` when subscribed.
-
-## Draft and unconfirmed orders refresh base prices differently
-
-Since 3.21.0, order updates use denormalized base prices. `UNCONFIRMED` orders
-never refresh them, while `DRAFT` orders refresh them after a default of 24
-hours.
-
-## Delivery-option calculation is explicit
-
-Since 3.23.0, storefronts can call `deliveryOptionsCalculate` to deliberately
-run `SHIPPING_LIST_METHODS_FOR_CHECKOUT` and
-`CHECKOUT_FILTER_SHIPPING_METHODS` and receive `Delivery` objects.
-`Checkout.delivery` replaces deprecated `shippingMethod` and `deliveryMethod`,
-and `checkoutDeliveryMethodUpdate.deliveryMethodId` should receive a
-`CheckoutDelivery` ID.
-
-`Checkout.problems` reports a non-blocking
-`CheckoutProblemDeliveryMethodStale`, which calculation or completion
-revalidates, or a blocking `CheckoutProblemDeliveryMethodInvalid`, which
-requires assigning a valid delivery before completion.
-
-## Order shipping-method metadata is snapshotted
-
-Since 3.23.0, checkout-to-order conversion and draft-order finalization copy
-shipping method metadata and private metadata into dedicated order fields.
-Later edits or deletion of the source shipping method no longer change the
-order's `shippingMethod.metadata` view.
-
-## Async order events do not pre-fire synchronous webhooks
-
-Since 3.23.0, preparing asynchronous order, draft-order, or fulfillment events
-does not invoke synchronous hooks such as `ORDER_CALCULATE_TAXES` or
-`ORDER_FILTER_SHIPPING_METHODS`. Those hooks run only when their data is
-actually requested. Integrations must not depend on an async event producing
-those synchronous side effects.
-
-## Draft-order voucher input changes
-
-Since 3.23.0, draft-order inputs should replace the deprecated `voucher` field
-with `voucherCode`.
-
-## Checkout mutation contracts change
+### Empty checkout creation
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-`checkoutShippingAddressUpdate` and `checkoutBillingAddressUpdate` remove
-`checkoutId` in favor of `id`. `checkoutLineDelete` is replaced by
-`checkoutLinesDelete`, which accepts `linesIds` and only the checkout `id`.
-`checkoutCreate.lines` is optional; omitting it creates an empty checkout.
+Omit `lines` in `checkoutCreate` to create a checkout with no line items.
 
-## Shop and order configuration surfaces move
+### Customer address-book persistence (3.21.0)
 
-> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+Pass `saveBillingAddress` or `saveShippingAddress` with the corresponding valid address in `checkoutCreate`, `checkoutBillingAddressUpdate`, `checkoutShippingAddressUpdate`, `draftOrderCreate`, or `draftOrderUpdate`, where applicable. These flags control address-book writes on completion for signed-in customers. The default is to save at checkout completion and skip saving at draft-order completion. Click & Collect skips saving the shipping address regardless of the flag.
 
-`shopDomainUpdate` is replaced by the `PUBLIC_URL` environment variable. Order
-settings move from `orderSettingsUpdate` and the `orderSettings` query to
-`channelUpdate(orderSettings: ...)` and `channel.orderSettings`. The no-op
-`shopFetchTaxRates` mutation and `ShopFetchTaxRates` type are removed; tax
-configuration should use mutations such as `taxConfigurationUpdate`.
-
-## Deprecated order and checkout fields are removed
+### Checkout address update IDs
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-`orderAddNote` is replaced by `orderNoteAdd`,
-`Order.availableShippingMethods` by `shippingMethods`, and `Checkout.note` by
-`customerNote`.
+Use the checkout `id` argument in `checkoutShippingAddressUpdate` and `checkoutBillingAddressUpdate`. Both mutations drop the `checkoutId` argument.
+
+### Checkout line deletion
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+Replace `checkoutLineDelete` with `checkoutLinesDelete`. Pass the checkout `id` and a `linesIds` list, and remove any legacy `token` or `checkoutId` argument.
+
+```graphql
+mutation DeleteCheckoutLines($checkout: ID!, $lines: [ID!]!) {
+  checkoutLinesDelete(id: $checkout, linesIds: $lines) {
+    __typename
+  }
+}
+```
+
+## Checkout notes and subscriptions
+
+### Checkout notes and subscriptions (3.21.0)
+
+Write a checkout note with `checkoutCustomerNoteUpdate` and read it from `Checkout.customerNote`. The `checkoutCreated`, `checkoutUpdated`, `checkoutFullyPaid`, and `checkoutMetadataUpdated` subscriptions support filters.
+
+### Checkout note field
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+Replace selections of the removed `Checkout.note` with `Checkout.customerNote`.
+
+## Delivery calculation, validation, and snapshots
+
+### Explicit checkout delivery options (3.23.0)
+
+Call `deliveryOptionsCalculate` when the storefront needs fresh delivery options from `SHIPPING_LIST_METHODS_FOR_CHECKOUT` and `CHECKOUT_FILTER_SHIPPING_METHODS`. Pass the returned `CheckoutDelivery` ID as `deliveryMethodId` to `checkoutDeliveryMethodUpdate`, where `ShippingMethod` IDs are deprecated. Read the selected option from `Checkout.delivery` in place of the deprecated `Checkout.shippingMethod` and `Checkout.deliveryMethod`.
+
+### Stale and invalid delivery methods (3.23.0)
+
+Check `Checkout.problems` after changes such as editing the shipping address or applying a voucher. `CheckoutProblemDeliveryMethodStale` triggers revalidation at `checkoutComplete`, and the storefront can revalidate it sooner with `deliveryOptionsCalculate`. `CheckoutProblemDeliveryMethodInvalid` blocks completion until `checkoutDeliveryMethodUpdate` assigns a valid option.
+
+### Checkout shipping eligibility (3.21.0)
+
+`checkoutShippingAddressUpdate` accepts addresses for checkouts that require no shipping. `Checkout.shippingMethods` and `Checkout.availableShippingMethods` exclude external methods whose currency differs from the checkout currency.
+
+### Order shipping method metadata snapshots (3.23.0)
+
+Checkout-to-order conversion and draft-order finalization copy public and private shipping method metadata onto the order. The order's `shippingMethod.metadata` retains the saved values when the original method is later edited or deleted.
+
+### Order shipping methods field
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+Read `Order.shippingMethods` in place of the removed `Order.availableShippingMethods`.
+
+### Checkout payloads after delivery deletion
+
+From 3.23.38, checkout payload generation tolerates deletion of the assigned delivery. [Change details](https://github.com/saleor/saleor/pull/19821)
+
+## Order settings, notes, language, and notifications
+
+### Channel order settings
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+Read settings from `channel.orderSettings` and write them through the `orderSettings` input of `channelUpdate`. The top-level `orderSettings` query field and the `orderSettingsUpdate` mutation are removed.
+
+### Order note mutation
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+Replace `orderAddNote` with `orderNoteAdd`. Remove references to `OrderAddNote` and `OrderAddNoteInput`.
+
+### Order language inputs (3.21.0)
+
+Set `languageCode` in `DraftOrderInput`, `DraftOrderCreateInput`, or `OrderUpdateInput` when creating or updating an order through the corresponding mutation.
+
+### Staff notifications for completed draft orders
+
+Starting in 3.23.39, completing a draft order with `draftOrderComplete` sends a new-order notification when staff notifications are enabled. [Change details](https://github.com/saleor/saleor/pull/19864)
+
+## Checkout prices and order recalculation
+
+### Checkout line undiscounted prices (3.21.0)
+
+`CheckoutLine.undiscountedUnitPrice` and `undiscountedTotalPrice` use normalized checkout prices while those prices are current. After expiry they use the variant's channel listing price.
+
+### Order base-price refresh (3.21.0)
+
+Order updates use stored base prices permanently for `UNCONFIRMED` orders. `DRAFT` orders refresh their base prices after 24 hours by default.
+
+### Order payment status refresh
+
+3.23.34 refreshes an order's charge and authorization statuses when its prices are recalculated.
+
+### Order totals after a dropped tax calculation
+
+3.23.35 protects order totals from falling back to untaxed base prices when a tax calculation is dropped.
+
+## Stock availability and allocation
+
+### Direct warehouse-channel stock availability (3.23.0)
+
+Set `useLegacyShippingZoneStockAvailability: false` in `ShopSettingsInput` to resolve stock through direct warehouse-channel links. The setting is exposed on `Shop` and defaults to `true` for existing installations, which continue to filter stock by shipping zone and destination. It affects checkout stock validation and reservations, order and fulfillment allocation, product availability filters, and warehouse selection in checkout and fulfillment webhook payloads. The `address` argument on `ProductVariant.stocks`, `ProductVariant.quantityAvailable`, and `Product.isAvailable` is deprecated and ignored in direct-link mode.
+
+### Stock deallocation (3.21.0)
+
+Deallocation handles multiple lines in an order that share a variant and reduces existing allocations even when inventory tracking has since been disabled.
+
+### Stock quantities shared by multiple warehouses
+
+From 3.23.39, availability calculations count stock from each warehouse even when multiple warehouses hold the same quantity. This prevents false out-of-stock errors in that case. [Change details](https://github.com/saleor/saleor/pull/19877)
+
+Source batches: `3.21.0`, `3.23.0`, `upcoming-3.24`, `2026-09-saleor-saleor-release-notes`, `2026-10-saleor-saleor-release-notes`.

@@ -8,161 +8,214 @@ metadata:
 ---
 
 
-# Magento Open Source and Adobe Commerce Compatibility
+# Magento Open Source / Adobe Commerce
 
-Use this skill when upgrading, extending, operating, or integrating Magento Open
-Source or Adobe Commerce and the work touches current platform, GraphQL,
-extension, frontend, or operational behavior.
-
-Keep product-specific guidance separate: Adobe Commerce-only behavior is marked
-as such, while Magento Open Source guidance is identified independently.
+Load this skill when upgrading installations, adapting extensions, operating
+services, or updating storefront API clients for Magento Open Source or Adobe
+Commerce. The references contain the complete guidance and source attribution.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [platform-and-operations.md](references/platform-and-operations.md) | PHP and dependency floors, services, search, MySQL, security administration, indexing, ACL, configuration locks, CLI, cache, cron, Varnish, and regional configuration |
-| [graphql-cart-and-checkout.md](references/graphql-cart-and-checkout.md) | Cart pricing, addresses, checkout errors, payment visibility, website scope, and cart input behavior |
-| [graphql-customers-orders-and-returns.md](references/graphql-customers-orders-and-returns.md) | Customer confirmation and addresses, order fields and lookup, cancellation, totals, gifts, and returns |
-| [catalog-api-and-runtime.md](references/catalog-api-and-runtime.md) | Catalog GraphQL and REST behavior, stock, product images, reCAPTCHA, custom scalars, query complexity, tokens, and product layouts |
-| [extensions-and-frontend.md](references/extensions-and-frontend.md) | Braintree, editor and JavaScript migrations, extension compatibility, critical CSS, LESS, source maps, and static deployment |
+| [Platform and Operations](references/platform-and-operations.md) | PHP, databases, search, queues, caches, security, Admin, indexing, cron, maintenance, email, FedEx, support dates |
+| [Extensions and Frontend](references/extensions-and-frontend.md) | Libraries, storage adapters, editors, dependency injection, extension contracts, CSS, asset integrity, translations |
+| [Catalog APIs and GraphQL Runtime](references/catalog-api-and-runtime.md) | Catalog configuration, CSV, REST, SOAP, gallery inheritance, catalog queries, request processing, B2B |
+| [GraphQL Cart and Checkout](references/graphql-cart-and-checkout.md) | Cart mutations, stock errors, pickup, pricing, gifts, coupons, checkout agreements, Braintree |
+| [GraphQL Customers, Orders, Gifts, and Returns](references/graphql-customers-orders-and-returns.md) | Authentication, addresses, website scope, order history, guest lookup, cancellation, returns, credits, rewards, wishlists |
 
-## Upgrade gates
+## Breaking changes and deprecations
 
-### PHP and test tooling
+### Adobe Commerce platform and integrations
 
-Adobe Commerce supports PHP 8.4 and 8.3. PHP 8.2 is compatible only for an
-upgrade, and PHP 8.1 support is removed.
+- PHP 8.4 is supported alongside 8.3. PHP 8.2 is compatible for upgrades only;
+  sites on 8.1 must move to 8.3 before upgrading.
+- Composer moves to 2.8.x and PHPUnit moves from 9 to 10. Composer declares
+  `ext-ftp`, used for CSV imports over FTP.
+- Use OpenSearch 2.19 for on-premises and cloud infrastructure deployments.
+  Elasticsearch 7 and 8 are unsupported despite deprecated Admin entries and
+  modules and classes remaining in the codebase.
+- Installations using classic mirrored queues must migrate them to quorum
+  queues before upgrading RabbitMQ. RabbitMQ 4.x is supported.
+- When upgrading MySQL 8.0 to 8.4, disable `restrict_fk_on_non_standard_key`
+  to keep foreign keys referencing a non-unique or partial key usable.
+  The equivalent server flag is `--skip-restrict-fk-on-non-standard-key`.
+- Extensions must account for Monolog 3.x, `wikimedia/less.php` 5.x and Uppy
+  4.4.0. TinyMCE 5 is removed.
+- `laminas/laminas-file`, `laminas/laminas-mail`, `laminas/laminas-mime` and
+  `laminas/laminas-oauth` are replaced by other packages or native PHP functionality.
+- Key rotation moves from Admin to the CLI. The CLI also supports re-encrypting
+  affected system configuration, payment and custom-field data.
+- **System > Support > Data Collector** is removed. Braintree removes Sofort
+  and Giropay.
 
-An installation on PHP 8.1 must move to PHP 8.3 before the Commerce upgrade.
+### Magento Open Source extension dependencies and contracts
 
-Move custom test suites from PHPUnit 9 to PHPUnit 10.
+- `league/flysystem` moves from 2.x to 3.x. Extensions installing their own
+  storage adapter must use one compatible with Flysystem 3.
+- `php-amqplib/php-amqplib` moves to 3.x. Queue extensions must allow that
+  major version in their Composer constraints.
+- The legacy jQuery File Uploader library and ExtJS directory are removed.
+  Admin customizations referencing them can use Uppy for uploads and jsTree
+  for tree widgets. RequireJS is updated to 2.3.7.
+- The WYSIWYG editor and Page Builder use TinyMCE 7. Plugins can again return
+  widget objects with methods callable by their consumers.
+- `Magento\Catalog\Model\ProductRepository` again takes the product
+  initialization helper as its second constructor parameter.
+- `getShipmentsCollection()` and `getCreditmemosCollection()` return unloaded
+  collections. Apply additional filters or ordering before loading them.
 
-### Message queues and search
+### Adobe Commerce API contracts
 
-RabbitMQ 4 does not support classic mirrored queues.
+- `Magento_Sales` endpoints honor the website access assigned to the REST
+  admin token's user. `/V1/customers/password` enforces Admin reset constraints.
+- `updateCartItems` returns error details in a successful response; clients
+  must inspect the mutation payload. Stock feedback includes
+  `InsufficientStockError` and `CartItemInterface.not_available_message`.
+- `OrderTotal.subtotal` is deprecated in favor of `subtotal_excl_tax` and
+  `subtotal_incl_tax`.
+- Expired customer tokens return HTTP `401`. Guest lookup through `guestOrder`
+  and `guestOrderByToken` uses `lastname` in place of `postcode`.
+- Zero-total carts expose only the Free payment method.
 
-For cloud and on-premises deployments, migrate classic mirrored queues to
-quorum queues before moving to RabbitMQ 4.
+## Operations quick reference
 
-OpenSearch 2.19 is the search target. Elasticsearch is no longer compatible,
-although its Admin options and code remain deprecated.
+### Adobe Commerce administration and indexing
 
-### MySQL schema settings
+- Duo uses Web SDK v4 and Universal Prompt. Update Admin configuration with
+  a Client ID and Secret. The default **OTP Window** changes from `1` to `29`.
+- New ACL resources from custom modules require explicit grants to existing
+  roles. Design values locked through `bin/magento config:set --lock-env` or
+  `--lock-conf` can no longer be changed in Admin.
+- New indexers default to **Update by Schedule**; existing selections remain.
+  Customer Grid updates in scheduled mode appear after cron runs.
+- Switching to **Update on Save** drops unused changelog tables and marks
+  the index invalid. `MAGENTO_DC_INDEXER__USE_APPLICATION_LOCK=false` disables
+  application locking.
+- Maintenance mode accepts CIDR ranges in its IP allow list. Parsers of
+  `bin/magento maintenance:status` should expect `enabled` or `disabled`
+  instead of `active` or `not active`.
+- Valkey 8.x and Varnish 7.6.x are supported. Redis cache garbage collection
+  uses Lua mode by default; Admin offers **Export VCL for Varnish 7**.
+- With asynchronous sales email sending enabled, `async_sending_attempts`
+  limits failed-send attempts. Emails skipped while communication is disabled
+  are no longer sent when it is re-enabled.
+- Configure the separate FedEx Tracking API credentials for REST shipment tracking.
 
-MySQL schemas default to `utf8mb4` rather than deprecated `utf8mb3`.
+### Magento Open Source workers, sessions, and caches
 
-MySQL 8.4 enables `restrict_fk_on_non_standard_key` by default. Existing
-Commerce schemas require one of these settings during upgrade:
+- Cron maintenance clears `cron_schedule` entries for inactive or removed
+  modules. Logging captures stdout and stderr, including separate-process groups.
+- Analytics DataExport stages files in an instance-specific location under
+  the system temporary directory. Give the worker access to that directory.
+- Redis session connections can be retried; the session handler supports
+  `colinmollenhour/php-redis-session-abstract` 2.0.0.
+- Built-in full-page cache keys ignore marketing query parameters. Varnish
+  also ignores tracking parameters such as `gad_source`, `srsltid` and `msclkid`.
 
-```ini
-restrict_fk_on_non_standard_key=OFF
-```
+## Extension and frontend quick reference
 
-```text
---skip-restrict-fk-on-non-standard-key
-```
+- In Adobe Commerce, `bin/magento setup:di:compile` fails for preferences
+  pointing to nonexistent or excluded classes. `bin/magento dev:di:info` can
+  inspect a specific area. CLI integrations can use Symfony's
+  `CommandLoaderInterface` to defer constructing commands.
+- In Magento Open Source, `bin/magento setup:di:compile` generates correct
+  interceptor methods for plugins configured with a virtual type, matching
+  runtime compilation.
+- Adobe Commerce stores Subresource Integrity hashes under `pub/static` by
+  area (`adminhtml`, `base`, `frontend`). Cache flushing no longer requires
+  redeploying static content to restore hashes.
+- Adobe Commerce server-side Less generates source maps in developer mode;
+  Grunt maps omit `/pub`. The critical head block emits critical CSS before
+  assets, and final CSS excludes styles from disabled modules.
+- In Magento Open Source, `bin/magento i18n:collect-phrases -o` collects
+  multiline JavaScript and `.phtml` template phrases into the translation file.
 
-### Removed legacy assets and editor levels
+## Catalog and data quick reference
 
-Magento Open Source removes the jQuery/fileUploader and ExtJS folders after
-migration to Uppy and jsTree. Extensions must stop importing those assets.
+- Adobe Commerce's **Apply transliteration for product URL** controls
+  transliteration. **Product URL Rewrite Scope** offers **Store view** or
+  **Website** when product edits generate rewrites.
+- Adobe Commerce enforces a unique `(option_id, store_id)` pair in
+  `eav_attribute_option_value`. Single-Store Mode synchronizes the default
+  store view's product, category and design values with website scope.
+- Adobe Commerce product CSV export preserves datetime time components, and
+  import can update them. Product import enforces attribute uniqueness;
+  stock-source imports reject nonnumeric quantities that previously became zero.
+- In Magento Open Source, with **Share Customer Accounts** set to **Global**,
+  importing a customer updates the existing account for that email address.
+  Customer `created_at` exports use store timezone.
+- In a store-view product update, omitting `media_gallery_entries` or passing
+  `{"media_gallery_entries": null}` in product data preserves current gallery
+  inheritance. Setting an individual gallery-entry field such as `label` or
+  `position` to `null` restores that field's inheritance from global scope.
+- Adobe Commerce B2B sitemap generation respects public shared-catalog and
+  category permissions. REST shared-catalog assignments appear after partial
+  indexing; `sales_clean_quotes` preserves quotes used in purchase orders.
 
-Custom Magento Open Source editor integrations must target TinyMCE 7. Adobe
-Commerce uses TinyMCE 6.8.5 and removes TinyMCE 5.
+## GraphQL quick reference
 
-## Security, permissions, and locked settings
+### Catalog and request behavior
 
-Duo 2FA uses Web SDK v4 and Universal Prompt. Its Admin configuration requires
-a Client ID and Secret, and the OTP Window default is `29` rather than `1`.
+- Adobe Commerce supports custom scalar types; default maximum query
+  complexity rises from `300` to `1000`. Product queries support multi-field
+  sorting and matching result sets beyond 10,000 products.
+- Adobe Commerce `ProductInterface.quantity` returns available stock or
+  `null` according to Admin settings. `trackViewedProduct` is exposed to
+  guests and signed-in customers.
+- In Magento Open Source, when `products` is filtered by `category_uid`, set
+  `includeDirectChildrenOnly` to limit category aggregation to immediate children.
+- Magento Open Source header processors run once, after the header value
+  passes validation.
+  Responses omit `private_content_version` when sessions are disabled.
+- New queries expose encoded `uid` values for the applied customer group,
+  customer segments, and cart rules. B2B company management queries and
+  mutations have the restored `customer_id` field.
 
-Encryption-key changes and re-encryption of supported configuration, payment,
-and custom-field data are CLI-only.
+### Cart mutations, gifts, and pricing
 
-Permissions introduced by custom modules are not automatically granted to
-existing roles.
+- Magento Open Source's `clearCart` removes all items from a cart.
+  `setShippingAddressesOnCart` accepts a pickup location without `address`
+  or `customer_address_id`.
+- Magento Open Source's `CartItemInterface.is_available` reflects configurable
+  product availability and is false when requested quantity exceeds salable stock.
+  `cart.rules` returns an empty list when no active rule applies.
+- Adobe Commerce's `addProductsToCart` matches SKUs case-insensitively.
+  `CartPrices` adds `grand_total_excluding_tax`.
+- Select `OrderTotal.grand_total_excl_tax` for an order's tax-exclusive grand total.
+- `applyGiftCardToCart` returns specific errors for conditions such as expired
+  or zero-balance cards and rejects additional cards once the cart total is zero.
+- Removing the final cart item clears gift options. On sign-in, a guest cart
+  merging into an existing customer cart resolves gift options by priority,
+  so the merged cart can retain existing gift selections.
+- `applyCouponsToCart` enforces reCAPTCHA when enabled for the storefront coupon form.
 
-Values locked with `config:set --lock-env` or `--lock-conf` cannot be changed
-through Admin forms.
+### Customers, orders, and returns
 
-SRI hashes are stored under `pub/static` by area and survive cache flushes.
+- `exchangeExternalCustomerToken` authenticates via an integration token and
+  returns a customer token together with associated customer data.
+- `updateCustomer`, `updateCustomerV2`, and `contactUs` enforce reCAPTCHA
+  when enabled for the corresponding storefront form.
+- Magento Open Source customer and cart queries verify customer existence on
+  the requested website, including non-default websites.
+- Adobe Commerce's `customer.addressesV2` paginates saved addresses.
+  `OrderAddress` includes custom attributes in guest order responses as well.
+- Adobe Commerce registered customers use `cancelOrder`. Guests use
+  `requestGuestOrderCancel` with an order token, then `confirmCancelOrder`.
+  Customers cannot cancel partially shipped orders.
+- Commerce's `requestReturn` supports guest returns. Return eligibility
+  reflects quantities already in the return process.
+- Historical order items retain product details when purchased products
+  subsequently go out of stock. `clearWishlist` removes every wishlist item
+  in one request.
 
-## GraphQL client contract changes
+## Braintree checkout quick reference
 
-### Cart mutation errors
-
-`updateCartItems` returns a successful response containing mapped error details,
-including `InsufficientStockError`, instead of throwing.
-
-Clients must inspect the returned errors.
-
-### Customer and guest cancellation
-
-`cancelOrder` is available only to registered customers.
-
-Guest cancellation starts with `requestGuestOrderCancel`, which requires an
-order token, and completes with `confirmCancelOrder`.
-
-Partially shipped orders cannot be canceled.
-
-### Guest order lookup
-
-Guest order lookup uses `lastname` instead of `postcode`.
-
-Matching guest orders are associated with a customer account by email.
-
-### Totals and checkout
-
-`OrderTotal.subtotal` is deprecated in favor of `subtotal_excl_tax` and
-`subtotal_incl_tax`.
-
-Zero-total checkout exposes only the Free payment method.
-
-### Runtime behavior
-
-The default maximum GraphQL query complexity is `1000`, raised from `300`.
-
-Requests made with expired customer tokens return HTTP 401.
-
-## Indexing and operational behavior
-
-New indexers default to **Update by Schedule**; existing indexer modes are
-preserved.
-
-Switching an index back to **Update on Save** removes its unused changelog
-tables and marks the index invalid.
-
-Maintenance-mode IP allowlists accept CIDR ranges.
-
-`maintenance:status` reports **enabled/disabled** rather than **active/not
-active**.
-
-The built-in full-page cache removes marketing query parameters in the same
-way as Varnish. The Varnish exclusion set includes `gad_source`, `srsltid`, and
-`msclkid`.
-
-Redis cache garbage collection enables Lua mode by default to avoid cache-tag
-cleanup races.
-
-## Extension and frontend highlights
-
-The bundled Braintree extension moves shipping-method selection into PayPal and
-Google Pay modals and makes the review page optional.
-
-It removes Sofort and Giropay and sends PayPal carrier and tracking details when
-an order ships.
-
-A critical-head block places critical CSS before other assets.
-
-Developer-mode server-side LESS compilation emits source maps, and
-Grunt-generated source-map paths omit the `/pub` prefix.
-
-Static deployment excludes CSS belonging to disabled modules.
-
-## Applying the guidance
-
-Use the platform reference for environment and upgrade constraints, then select
-the GraphQL or extension reference that matches the integration being changed.
-
-Preserve distinctions between Adobe Commerce and Magento Open Source when
-applying dependency, editor, GraphQL, and bundled-extension behavior.
+- In Adobe Commerce, PayPal and Google Pay Express calculate shipping methods
+  from the wallet address and display choices in the modal. Merchants can
+  enable or disable the separate review page.
+- Apple Pay and Google Pay Express show itemized cart amounts in the modal.
+  PayPal shipments send carrier and tracking number to buyer and merchant
+  PayPal accounts.
+- Bundled Braintree SDKs move to PHP 6.21.0 and JavaScript 3.112.0. PayPal
+  button rendering receives `data-page-type` to identify the originating page.

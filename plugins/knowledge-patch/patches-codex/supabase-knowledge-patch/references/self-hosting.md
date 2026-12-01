@@ -1,124 +1,131 @@
 # Self-hosting
 
-## Opaque API keys and ES256 are opt-in for Docker
+## Docker upgrades, secrets, and service configuration
 
-The Docker stack can now add one `sb_publishable` and one `sb_secret` key alongside the legacy JWT keys with `utils/add-new-auth-keys.sh --update-env`. The script creates `JWT_KEYS` for Auth signing and `JWT_JWKS` for verification; enable them together in Auth, Realtime, and Storage, while PostgREST already falls back from `JWT_JWKS` to `JWT_SECRET`.
+### Docker upgrades include configuration
+
+Merge the release’s `.env.example` changes into `.env` and update the Compose files, active overlays, and any mounted configuration called out in the Docker changelog. Then pull and recreate the stack with `docker compose pull && docker compose down && docker compose up -d`, using the same `-f` files throughout if you use overlays.
+
+### Bootstrap secrets and rotate the database password
+
+On a new stack, `sh utils/generate-keys.sh` generates and writes the initial secrets to `.env`. For a running stack, `sh utils/db-passwd.sh` changes the database role passwords and updates `.env` together, then `docker compose up -d --force-recreate` loads the new password into the services.
+
+### Supavisor ports and tenant-qualified usernames
+
+The Docker stack exposes Supavisor on `POSTGRES_PORT` (5432 by default) for session mode and `POOLER_PROXY_PORT_TRANSACTION` (6543) for transaction mode. Use `psql 'postgres://postgres.your-tenant-id:<password>@db.example.com:5432/postgres'`, replacing `your-tenant-id` with `POOLER_TENANT_ID`.
+
+### Studio configuration and database role
+
+The March Docker release adds **Integrations → Data API** to Studio. Pass `PGRST_DB_SCHEMAS`, `PGRST_DB_EXTRA_SEARCH_PATH`, and `PGRST_DB_MAX_ROWS` into the Studio service in `docker-compose.yml`. On older stacks, check `POSTGRES_USER_READ_WRITE=postgres` in Studio’s environment, since objects created with the historical `supabase_admin` role may still have that owner.
+
+### Realtime metrics secret
+
+The March Docker release makes `METRICS_JWT_SECRET` mandatory for Realtime. Apply the matching Compose configuration, including the updated `docker-compose.s3.yml` when using that overlay.
+
+### Analytics ingress and Vector upgrade
+
+The February Docker release disables Logflare’s public `0.0.0.0:4000` listener and removes `/analytics/v1` from Kong’s default routes. Upgrade `docker-compose.yml`, `volumes/api/kong.yml`, and `volumes/logs/vector.yml` together. The Vector 0.53 configuration sends the Postgres sink directly to Analytics, bypassing Kong.
+
+## API keys and session verification
+
+### Opt in to opaque API keys and ES256 sessions
+
+With the legacy keys already configured, run `sh utils/add-new-auth-keys.sh --update-env` using OpenSSL and Node.js 16 or newer. When upgrading, take the updated `volumes/api/kong.yml` and `volumes/api/kong-entrypoint.sh` with the Compose changes, then enable these service environment entries and recreate the stack:
 
 ```yaml
-auth:
-  environment:
-    GOTRUE_JWT_KEYS: ${JWT_KEYS:-[]}
-realtime:
-  environment:
-    API_JWT_JWKS: ${JWT_JWKS:-{"keys":[]}}
-storage:
-  environment:
-    JWT_JWKS: ${JWT_JWKS:-{"keys":[]}}
+services:
+  auth:
+    environment:
+      GOTRUE_JWT_KEYS: '${JWT_KEYS:-[]}'
+  realtime:
+    environment:
+      API_JWT_JWKS: '${JWT_JWKS:-{"keys":[]}}'
+  storage:
+    environment:
+      JWT_JWKS: '${JWT_JWKS:-{"keys":[]}}'
 ```
 
-Self-hosted opaque keys are matched literally—the checksum is not validated—and, unlike hosted projects, only one key per role is supported. Changing `JWT_SECRET` also requires regenerating the JWKS because the legacy symmetric key is embedded in both generated values.
+PostgREST already selects `JWT_JWKS` when set. Both generated key sets embed the legacy `JWT_SECRET` for HS256 compatibility, so regenerate them if it changes. For external verifiers, `/auth/v1/.well-known/jwks.json` publishes only the EC public key.
 
-## Kong translates self-hosted opaque keys into role JWTs
+### Gateway compatibility for new and legacy keys
 
-For an API-key-only request, Kong replaces an `sb_` bearer value with an internal pre-signed `anon` or `service_role` ES256 JWT; a real user session JWT is passed through unchanged. Realtime WebSockets put the API key in `?apikey=`, while Storage and Functions routes do not require an API key at the gateway.
+Kong accepts the legacy keys alongside one opaque publishable key and one opaque secret key. It matches opaque keys as strings and supplies internal ES256 role tokens to services when a user JWT is absent. Existing user bearer JWTs pass through, and Realtime WebSocket requests carry the API key in `?apikey=`.
 
-## API-key and signing-key rotations have different blast radii
+### Rotate opaque keys independently of session keys
 
-`rotate-new-api-keys.sh` changes only the opaque keys and leaves user sessions valid. Re-running `add-new-auth-keys.sh` replaces the EC P-256 pair and invalidates ES256 sessions, while legacy HS256 sessions remain valid as long as `JWT_SECRET` is unchanged.
+Run `sh utils/rotate-new-api-keys.sh --update-env`, recreate the stack, and update clients to replace both opaque keys while preserving sessions. Running `sh utils/add-new-auth-keys.sh --update-env` again also replaces the EC pair and invalidates existing ES256 sessions. Legacy HS256 tokens keep working while `JWT_SECRET` is unchanged.
 
-```sh
-sh utils/rotate-new-api-keys.sh --update-env
-```
+### Edge Functions hybrid verification
 
-## Docker upgrades require configuration migrations
+The Docker Edge Runtime upgrade adds `SUPABASE_PUBLISHABLE_KEYS`, `SUPABASE_SECRET_KEYS`, and `SUPABASE_PUBLIC_URL` to the `functions` environment. Apply the updated Compose file and `volumes/functions/main/index.ts` together for the optional hybrid verification path that supports asymmetric sessions alongside the legacy configuration.
 
-Self-hosted updates cannot be handled safely by changing image tags alone: recent bundles require matching changes to Compose files and mounted configuration. Notable requirements include Realtime's mandatory `METRICS_JWT_SECRET`, Storage's `STORAGE_PUBLIC_URL` and named S3 volumes, Edge Runtime's `SUPABASE_PUBLISHABLE_KEYS`, `SUPABASE_SECRET_KEYS`, `SUPABASE_PUBLIC_URL`, and hybrid verifier, Studio's `PGRST_DB_SCHEMAS`/`PGRST_DB_EXTRA_SEARCH_PATH`/`PGRST_DB_MAX_ROWS`, the Vector 0.53 config rewrite, and removal of public Logflare `:4000` and the default Kong `/analytics/v1` route.
+## Function code, environments, and worker limits
 
-## Bootstrap and database-password helpers
+### Edge Function code and environment changes
 
-`generate-keys.sh` generates and applies the initial secrets, while `db-passwd.sh` changes the database roles and `.env` together before the services are recreated. Manual configuration has non-obvious constraints: `VAULT_ENC_KEY` is exactly 32 characters, `SECRET_KEY_BASE` is at least 64, and `DASHBOARD_PASSWORD` must contain a letter but no special characters.
+Put an entrypoint at `volumes/functions/<name>/index.ts`, then run `docker compose restart --no-deps functions` to load code changes. Pass custom variables through the `functions` service’s `env_file` or `environment` and apply changes with `docker compose up -d --force-recreate --no-deps functions`. Workers receive `SUPABASE_URL=http://kong:8000` for internal service calls and `SUPABASE_PUBLIC_URL` for links that clients can reach.
 
-```sh
-sh ./utils/generate-keys.sh
-sh ./utils/db-passwd.sh
-docker compose up -d --force-recreate
-```
+### Edge Function worker limits
 
-## Auth email templates are fetched over HTTP
+The shipped dispatcher uses 150 MB of memory and a 60-second timeout by default. Change `memoryLimitMb` and `workerTimeoutMs` in `volumes/functions/main/index.ts` and restart `functions` to adjust the limits.
 
-Self-hosted Auth does not read templates directly from mounted volumes; every `GOTRUE_MAILER_TEMPLATES_*` value must be a URL reachable from the Auth container and return a valid Go HTML template, with fetch or parsing failures falling back to the built-in template. A private Caddy file-server container can serve the mounted files, and notification templates additionally require their `GOTRUE_MAILER_NOTIFICATIONS_*_ENABLED` switch.
+## HTTPS proxies and private MCP access
+
+### HTTPS overlays and forwarded traffic
+
+Set `PROXY_DOMAIN`, `CERTBOT_EMAIL` for Nginx, and the HTTPS values of `SUPABASE_PUBLIC_URL` and `API_EXTERNAL_URL`. Keep `SITE_URL` set to the HTTPS app redirect. Start the proxy with `docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d`, or use `docker-compose.nginx.yml`. For a custom proxy, forward `X-Forwarded-*` headers and Realtime WebSocket upgrades to Kong on port 8000, use the direct Storage route from the proxy design, and remove Kong's host bindings when the proxy shares its Docker network.
+
+### Self-hosted MCP access over SSH
+
+Kong blocks `/mcp` by default. In `volumes/api/kong.yml`, replace that route’s `request-termination` block with its bundled `cors` and `ip-restriction` configuration, retaining `deny: []` and adding only trusted local IPs, including the Docker bridge gateway used by the SSH tunnel. Restart Kong, run `ssh -L localhost:8080:localhost:8000 user@host`, and point the client at `http://localhost:8080/mcp`. Keep the route off public proxies.
+
+## Auth providers, email, SMS, and MFA
+
+### Auth email templates over HTTP
+
+Serve valid Go HTML templates at URLs reachable by the `auth` container. Auth falls back to its built-in template if fetching or parsing a custom template fails. For example, set these in the `auth` service’s environment and recreate it:
 
 ```yaml
 GOTRUE_MAILER_TEMPLATES_INVITE: http://templates-server/invite.html
+GOTRUE_MAILER_SUBJECTS_INVITE: You have been invited
 GOTRUE_MAILER_NOTIFICATIONS_PASSWORD_CHANGED_ENABLED: 'true'
-GOTRUE_MAILER_TEMPLATES_PASSWORD_CHANGED_NOTIFICATION: http://templates-server/password_changed_notification.html
+GOTRUE_MAILER_TEMPLATES_PASSWORD_CHANGED_NOTIFICATION: http://templates-server/password-changed.html
 ```
 
-## Self-hosted MCP is default-deny and has no OAuth
+### OAuth provider configuration in Compose
 
-The Docker MCP route maps `/mcp` to Studio's internal `/api/mcp`, but Kong denies every connection by default and the server currently has no OAuth 2.1 authentication. Permit only a VPN or the Docker bridge gateway IP in Kong's `ip-restriction` plugin, retain `deny: []`, and reach it through an SSH tunnel rather than exposing it publicly.
+Pass each provider’s values into the `auth` container as `GOTRUE_EXTERNAL_<PROVIDER>_ENABLED`, `_CLIENT_ID`, `_SECRET`, and `_REDIRECT_URI`, using `${API_EXTERNAL_URL}/auth/v1/callback` for the provider callback. Keycloak additionally needs `GOTRUE_EXTERNAL_KEYCLOAK_URL` set to the full realm URL, and the LinkedIn and Slack OIDC integrations use `LINKEDIN_OIDC` and `SLACK_OIDC` as the provider names.
 
-```sh
-ssh -L localhost:8080:localhost:8000 you@your-supabase-host
-```
+### Phone signup and SMS codes
 
-## Functions deploy from a shared filesystem
+Compose enables phone signup by default, while OTP delivery needs an SMS provider such as `SMS_PROVIDER=twilio` and the matching `GOTRUE_SMS_*` mappings in `auth`. `SMS_OTP_EXP` is in seconds and defaults to 60, `SMS_OTP_LENGTH` defaults to 6 and accepts 6–10, and `SMS_MAX_FREQUENCY` defaults to `60s` per number. In development, map fixed OTPs with `SMS_TEST_OTP=16505551234:123456`, forward it as `GOTRUE_SMS_TEST_OTP`, and set `SMS_TEST_OTP_VALID_UNTIL` to an ISO 8601 expiry if needed.
 
-Self-hosted Functions live at `volumes/functions/<name>/index.ts`; Studio mounts the same directory, and adding or changing code requires restarting the `functions` service. Configuration changes require container recreation, `env_file` values load before explicit `environment` values, and the default per-invocation limits are 150 MB and 60 seconds in `volumes/functions/main/index.ts`.
+### Self-hosted MFA defaults
 
-```sh
-docker compose restart functions --no-deps
-docker compose up -d --force-recreate --no-deps functions
-```
+TOTP enrollment and verification are enabled by default. For phone MFA, set `MFA_PHONE_ENROLL_ENABLED=true` and `MFA_PHONE_VERIFY_ENABLED=true`, pass them through as `GOTRUE_MFA_*`, and configure SMS delivery. `MFA_MAX_ENROLLED_FACTORS` defaults to 10 per user.
 
-Inside a function, use the internal `SUPABASE_URL` (`http://kong:8000`) for service calls and `SUPABASE_PUBLIC_URL` only when constructing externally reachable links.
+## Storage backends and migration
 
-## OAuth settings need explicit Compose passthrough
+### S3 client endpoint and credentials
 
-Values placed in `.env` do not enter the Auth container unless matching `GOTRUE_EXTERNAL_*` entries exist under its Compose `environment`; every provider callback is `${API_EXTERNAL_URL}/auth/v1/callback`, and Auth must be recreated after changes. Keycloak additionally requires its full realm URL, while LinkedIn and Slack use the `LINKEDIN_OIDC` and `SLACK_OIDC` prefixes.
+The Compose configuration exposes `/storage/v1/s3` even with the default filesystem backend. Set `REGION`, `S3_PROTOCOL_ACCESS_KEY_ID`, and `S3_PROTOCOL_ACCESS_KEY_SECRET` for S3 clients. For operations scoped by the signed-in user’s RLS policies, use `STORAGE_TENANT_ID` as the access key ID, `ANON_KEY` as the secret access key, and the user JWT as the session token with path-style addressing.
 
-```yaml
-GOTRUE_EXTERNAL_KEYCLOAK_REDIRECT_URI: ${API_EXTERNAL_URL}/auth/v1/callback
-GOTRUE_EXTERNAL_KEYCLOAK_URL: ${KEYCLOAK_URL}
-```
+### S3 backend overlays and upgrades
 
-## Phone Auth and MFA defaults
+To change where objects are stored, set `STORAGE_BACKEND: s3` in `storage` and configure `GLOBAL_S3_BUCKET`, `REGION`, `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY`. For a compatible provider that requires a custom endpoint, also set `GLOBAL_S3_ENDPOINT` and, when needed, `GLOBAL_S3_FORCE_PATH_STYLE: 'true'`. The MinIO and RustFS overlays are `docker-compose.s3.yml` and `docker-compose.rustfs.yml`. The March 2026 overlays switch to named volumes, so preserve existing data when migrating from older mounts.
 
-Phone signup is enabled by default but cannot deliver codes until an SMS provider is passed into the Auth container; SMS OTPs default to six digits, a 60-second lifetime, and a 60-second per-number send interval. TOTP enrollment and verification are on by default, phone MFA is off, and users may enroll up to ten factors.
+### Proxied Storage and R2 resumable uploads
 
-Development numbers can bypass delivery through `SMS_TEST_OTP`, optionally bounded by `SMS_TEST_OTP_VALID_UNTIL`; production should remove these mappings.
+The March Storage configuration adds `STORAGE_PUBLIC_URL` for proxy deployments and requires updating `docker-compose.s3.yml` if you use it. If the R2 backend rejects TUS uploads with an `x-amz-tagging` error, set `TUS_ALLOW_S3_TAGS: 'false'` in the `storage` service environment.
 
-```dotenv
-SMS_TEST_OTP=16505551234:123456
-SMS_TEST_OTP_VALID_UNTIL=2026-12-31T23:59:59Z
-```
+### Copy hosted Storage objects through S3
 
-## Reverse proxies have a Supabase-specific routing contract
+After creating or restoring matching bucket definitions, configure both `/storage/v1/s3` endpoints as rclone S3 remotes with `provider = Other` and their own S3 credentials. Run `rclone copy platform:my-bucket self-hosted:my-bucket --progress` so the destination builds the Storage metadata for each object.
 
-A production proxy must forward normal traffic to Kong on port 8000, send Storage traffic directly to the Storage container, preserve `X-Forwarded` headers, and support Realtime WebSocket upgrades. The Docker bundle supplies Caddy and Nginx/Certbot overlays; after choosing one, set `SUPABASE_PUBLIC_URL`, `API_EXTERNAL_URL`, and `SITE_URL` to the same HTTPS origin.
+### Restore hosted data to older self-hosted services
 
-```sh
-docker compose -f docker-compose.yml -f docker-compose.caddy.yml up -d
-```
+For a Postgres 17 dump targeting Postgres 15, remove `SET transaction_timeout` from `data.sql` and reconcile unsupported `COPY` blocks such as `auth.oauth_clients` or newer `auth.flow_state` columns. Omit an unsupported table’s entire `COPY` block, from the `COPY` statement through the `\.` terminator, if its rows can be dropped. Restore over Supavisor’s session port. Auth accounts carry over, and users must sign in again when the destination uses different signing keys.
 
-## The S3 endpoint and S3 storage backend are independent
+### Self-hosted image transforms
 
-`/storage/v1/s3` is an S3-compatible client endpoint that can run over the default file backend, while `STORAGE_BACKEND=s3` can store objects in S3 without exposing that endpoint. The client endpoint uses `REGION`, `S3_PROTOCOL_ACCESS_KEY_ID`, and `S3_PROTOCOL_ACCESS_KEY_SECRET`; an AWS backend omits `GLOBAL_S3_ENDPOINT` and `GLOBAL_S3_FORCE_PATH_STYLE`, while Cloudflare R2 needs `TUS_ALLOW_S3_TAGS: "false"` for resumable uploads.
-
-For an RLS-scoped S3 client on self-hosted Storage, use `STORAGE_TENANT_ID` as the access-key ID, `ANON_KEY` as the secret, and the user's JWT as the session token.
-
-## Storage migrations must pass through the S3 protocol
-
-Copying downloaded objects into `volumes/storage` does not recreate Storage's internal layout or metadata. Pre-create matching destination buckets, then copy S3-to-S3; restoring the database first already supplies the bucket definitions but not the objects.
-
-```sh
-rclone copy platform:your-bucket self-hosted:your-bucket --progress
-```
-
-## Platform restores need self-hosted version cleanup
-
-Use `supabase db dump` rather than raw `pg_dump`, because the CLI filters internal schemas and reserved roles and makes the SQL idempotent. A hosted Postgres 17 dump can target the current Postgres 15 Docker image, but may require commenting out `transaction_timeout` and `COPY` blocks for newer Auth or Storage tables and columns; diagnose once without `--single-transaction`, then perform the corrected restore atomically.
-
-```sh
-sed -i 's/^SET transaction_timeout/-- &/' data.sql
-```
+Run imgproxy on an internal network and set `ENABLE_IMAGE_TRANSFORMATION=true` and `IMGPROXY_URL` to the internal imgproxy URL on the Storage service. Set `IMGPROXY_ENABLE_WEBP_DETECTION=true` on imgproxy to enable WebP negotiation.

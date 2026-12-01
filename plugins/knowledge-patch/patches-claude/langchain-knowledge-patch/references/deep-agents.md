@@ -1,114 +1,61 @@
 # Deep Agents
 
-## Harness and orchestration
+For delta checkpoint compatibility, see [LangGraph State, Execution, and Streaming](langgraph-workflows.md#delta-checkpoint-compatibility).
 
-`deepagents` is a standalone LangChain package. `create_deep_agent` builds a
-LangGraph-backed runnable and adds `write_todos` for adaptive plan tracking and
-`task` for context-isolated delegation to specialized subagents alongside
-caller-supplied tools.
+## Harness defaults and customization
 
-```shell
-pip install -U deepagents
-```
+### Deep Agents 0.7 prompt and planning defaults
 
-```python
-from deepagents import create_deep_agent
+The authored base prompt starts empty, and the default harness omits the `write_todos` tool, `todos` state channel, and planning instructions. Restore them with `create_deep_agent(..., middleware=[TodoListMiddleware()])`. A harness profile can also opt in.
 
-def get_weather(city: str) -> str:
-    return f"It's always sunny in {city}!"
+### Replacing Deep Agents middleware
 
-agent = create_deep_agent(
-    tools=[get_weather],
-    system_prompt="You are a helpful assistant",
-)
-result = agent.invoke({
-    "messages": [{"role": "user", "content": "What is the weather in SF?"}]
-})
-```
+In Deep Agents 0.7, pass a middleware instance with the same `.name` as a built-in through `middleware=[...]` to replace that built-in in place. The same applies to a subagent's `middleware`.
 
-## Filesystem mutation and backends
+### Deep Agents harness profiles
 
-### Control exposed filesystem operations
+Register a `HarnessProfile` per provider or model to have `create_deep_agent` apply its system-prompt, tool, middleware, and subagent settings when selecting a model.
 
-The Python v0.7 alpha adds `delete` for files and recursive directory removal.
-Backends without deletion support hide it automatically. `write_file` now
-overwrites existing paths rather than failing, while `edit_file` remains the
-targeted-edit tool. `FilesystemMiddleware(tools=...)` allowlists the filesystem
-tools exposed to the model.
+## Backends and files
 
-### Handle binary files and direct backend construction
+### Deep Agents 0.7 backend migration
 
-Python `read_file` handles PDFs, audio, and video as well as images. State and
-Store backends use a binary-capable stored-file format. Construct
-`StateBackend()` and `StoreBackend()` directly; factory forms such as
-`backend=lambda rt: StateBackend(rt)` are deprecated.
+Pass concrete `BackendProtocol` instances, supply an explicit `namespace` for `StoreBackend`, and use `ls`, `glob`, `grep`, and `ReadResult`. The old `BackendFactory`, `BACKEND_TYPES`, `FileFormat`, and `Unset` symbols were removed. New `FileData.content` values are strings. Existing `list[str]` content remains readable and converts on the next write.
 
-### Migrate JavaScript backends to protocol v2
+### Deep Agents filesystem permissions and writes
 
-`BackendProtocolV2` returns structured `ReadResult`, `LsResult`, `GrepResult`,
-and `GlobResult` objects. Failures appear in an `error` field rather than raw
-return values or exceptions. `read()` returns `ReadResult.content`; `readRaw()`
-returns binary data as `Uint8Array`. Rename `lsInfo`, `grepRaw`, and `globInfo`
-to `ls`, `grep`, and `glob`. `adaptBackendProtocol` bridges v1 implementations
-while v1 interfaces remain deprecated.
+In Deep Agents 0.7, `write_file` overwrites existing files, and `delete` can remove files and recursively remove directories. Use the `FilesystemMiddleware` tool allowlist to expose only the built-in tools the agent needs.
 
-### Compose storage and memory
+### Deep Agents filesystem output changes
 
-The virtual filesystem can use a custom backend or combine backends with
-composite routing. Persistent memory across conversation threads uses the
-LangGraph Memory Store.
+Update parsers for Deep Agents 0.7. Empty `ls` and `glob` output is now `No files found`, and `read_file` drops its fixed-width line-number gutter. Paginated reads report the total and remaining lines and next `offset`. `grep` and `glob` can return partial results with `truncated`, and `grep` caps results at 1,000 matches and supports context lines.
 
-`ContextHubBackend` stores skills, memories, and other agent files as
-LangSmith Hub commits. Each write receives commit history and durable storage
-without provisioning a separate LangGraph store.
+### JavaScript Deep Agents backend protocol v2
 
-## Middleware replacement and profiles
+In JavaScript Deep Agents 1.9.0-alpha.0, `BackendProtocolV2` uses structured results with an `error` field. Get text from `read().content` on the resolved result and use `readRaw()` for binary `Uint8Array` data. Rename `lsInfo`, `grepRaw`, and `globInfo` to `ls`, `grep`, and `glob`, or wrap an existing v1 backend with `adaptBackendProtocol`.
 
-A Python `middleware=` instance, including one attached to a subagent,
-replaces a default middleware in place when its `.name` matches the default.
-This customizes defaults without the former duplicate-middleware error.
+### Versioned Deep Agents context storage
 
-`HarnessProfile` registers provider- or model-specific bundles that
-`create_deep_agent` applies when selecting a model. A profile can alter the
-system prompt, tools, middleware, and subagent defaults without changing the
-agent-construction call site.
+Use `ContextHubBackend` to persist skills, memories, and other agent files with version history. Each write creates a Hub commit.
 
-## Background subagents
+## Execution and context management
 
-Python and JavaScript Deep Agents can launch non-blocking background subagent
-tasks while the user continues interacting with the parent. This facility
-requires LangSmith Deployment.
+### Non-interactive CLI runs
 
-## Code execution and sandboxes
+Use the Deep Agents CLI's `-n` flag to run a task in headless mode from a script.
 
-Python v0.6 adds experimental `CodeInterpreterMiddleware`. It provides code
-execution and programmatic tool calling in a scoped QuickJS runtime. Separate
-pluggable full-sandbox integrations are available through `langchain-modal`,
-`langchain-daytona`, and `langchain-runloop`.
+### Background subagents and multimodal reads
 
-## Context overflow and provider state
+Python Deep Agents 0.5 and JavaScript Deep Agents 1.9.0-alpha.0 can launch non-blocking subagents through LangSmith Deployment. In Python, `read_file` also accepts PDFs, audio, and video files alongside images, and State and Store backends can persist binary files.
 
-Conversation summarization runs inside the model node through
-`wrap_model_call`, leaving full message history in graph state. It also
-triggers automatically after `ContextOverflowError`; `langchain-anthropic`
-and `langchain-openai` are the integrations stated to support that error.
+### Deep Agents sandbox integrations
 
-Model strings beginning with `"openai:"` use the Responses API by default.
-To disable response storage, initialize the model explicitly with
-`store=False` and include encrypted reasoning content.
+Deep Agents 0.4 added pluggable sandboxes through packages such as `langchain-modal`, `langchain-daytona`, and `langchain-runloop`. Deep Agents 0.6 added experimental `CodeInterpreterMiddleware` for scoped QuickJS execution and programmatic tool calls.
 
-```python
-agent = create_deep_agent(
-    model=init_chat_model(
-        "openai:...",
-        use_responses_api=True,
-        store=False,
-        include=["reasoning.encrypted_content"],
-    )
-)
-```
+### Deep Agents overflow summarization
 
-## CLI automation
+Summarization in Deep Agents 0.4 runs inside `wrap_model_call` and retains the full message history in graph state. It can also trigger in response to `ContextOverflowError` from a model integration.
 
-The Deep Agents CLI is both an interactive coding agent and a scriptable
-runner. Pass `-n` when piping tasks for non-interactive execution.
+### Deep Agents Responses API default
+
+Deep Agents 0.4 uses the Responses API for `"openai:"` model strings. To disable provider-side storage while retaining encrypted reasoning context, pass an explicit model instance such as `init_chat_model(model_id, use_responses_api=True, store=False, include=["reasoning.encrypted_content"])` to `create_deep_agent`.

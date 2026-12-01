@@ -1,217 +1,453 @@
 # Apollo Router Caching, Traffic, Subscriptions, and Reloads
 
-Use this reference for backpressure, rate limits, persisted queries, query-plan/entity/response caches, Redis, and long-lived subscription traffic.
+## Response and entity cache setup and upgrades
 
-## Traffic shaping and connections
+### Redis-backed response caching — 2.8.0
 
-### Busy routers reject instead of queue
+Configure `preview_response_cache` with Redis on any plan to cache subgraph root-field fetches and individual entity representations using subgraph `Cache-Control` TTLs. Cache tags support targeted invalidation, and the cache debugger displays cache status, TTLs, and tags. [Setup guide](https://www.apollographql.com/docs/graphos/routing/performance/caching/response-caching/overview) · [Configuration renames for entity-cache migration](https://www.apollographql.com/docs/graphos/routing/performance/caching/response-caching/faq)
 
-For router-v2-migration, backpressure rejects work when busy instead of retaining it in memory. Stricter shaping may expose more 503/504 responses; monitor CPU and logs, then retune timeouts, concurrency, and rate limits.
+### Stable response-cache configuration — 2.10.0
 
-### Connector-specific traffic shaping
+Response caching is generally available. Use the top-level `response_cache` key in place of `preview_response_cache`.
 
-Since 2.1.0, set connector-wide rules under `traffic_shaping.connector.all` and source rules under `traffic_shaping.connector.sources` using a `subgraph_name.source_name` key. Connector shaping does not support `deduplicate_query`.
+### Preview entity-cache deprecation — 2.16.0
 
-### Entity cache keys changed
+The Router warns at startup when `apollo.preview_entity_cache` is enabled and will remove it in 3.0. Switch to `apollo.response_cache` with only one cache plugin enabled at a time.
 
-Since 2.1.0, entity-cache keys separate entity-key fields from representation variables, fixing directive cases such as `@requires`. Distributed query-plan caches use a changed hash, so expect regeneration cost on upgrade.
+### Redis requirements for response caching — 2.10.0
 
-### Entity caching supports multiple keys
+The Router checks Redis configuration and connects to Redis only when response caching is enabled. Each enabled subgraph cache needs Redis settings at startup, either inherited from `response_cache.subgraph.all` or supplied for that subgraph.
 
-Router 2.1.3 fixes entity caching for types with multiple `@key` directives using different fields.
+### Response-cache TTL configuration — 2.9.0
 
-### Subscription deduplication can ignore headers
+The unused `ttl` setting under `redis` was removed. Set cache-entry expiration on the subgraph cache configuration.
 
-Since 2.3.0, list event-irrelevant headers under `subscription.deduplication.ignored_headers`; differences in those headers no longer prevent otherwise identical subgraph subscription deduplication.
-
-### Local persisted-query manifest hot reload
-
-Since 2.1.0, `persisted_queries.hot_reload: true` watches local manifests independently of the Router's `--hot-reload` flag.
-
-### Persisted-query usage by ID
-
-Since 2.2.0, usage reporting groups persisted-query traffic by persisted-query ID.
-
-### Unknown persisted-query errors expose the operation name
-
-Since 2.4.0, with manifest safelisting and APQ disabled, `PERSISTED_QUERY_NOT_IN_LIST` includes `extensions.operation_name` when the request supplied one.
-
-### Safelisted operation bodies count toward persisted-query usage
-
-Since 2.7.0, persisted-query usage includes safelisted operations submitted by body, not only by ID.
-
-### HTTP connection-pool idle lifetime
-
-Since 2.13.0, `pool_idle_timeout` configures idle keep-alive eviction for subgraphs, connector sources, and coprocessors. Default is 15 seconds rather than the earlier fixed 5; `null` disables idle eviction.
-
-### Persisted-query IDs enter request context
-
-Since 2.13.0, the persisted-query layer stores the resolved ID in request context, making it available to Rhai.
-
-### Subgraphs over Unix domain sockets
-
-Since 2.13.0, a subgraph endpoint may use a Unix socket URL whose `path` query parameter carries the request path, for example `unix:///tmp/some.sock?path=some_path`.
-
-### `http2only` uses h2c for cleartext connections
-
-Since 2.13.0, outbound `experimental_http2: http2only` uses HTTP/2 prior knowledge without TLS. Plain `enable` over cleartext still uses HTTP/1.1 because h2c upgrade is unavailable.
-
-### Downstream response-size limits
-
-Since 2.15.0, `limits.subgraph` and `limits.connector` support global and per-destination `http_max_response_size`; no default applies. Old Router-level fields migrate under `limits.router`. An oversized streaming body stops with `SUBREQUEST_HTTP_ERROR`, increments `apollo.router.limits.subgraph_response_size.exceeded` or `apollo.router.limits.connector_response_size.exceeded`, and marks the response span aborted for `response_size_limit`.
-
-### File-upload operation-body timeout
-
-Since 2.15.0, multipart upload `operation_body_timeout` independently bounds reading the operations field. It has no default and returns 504 / `GATEWAY_TIMEOUT` on expiry.
-
-### Variable deduplication configuration deprecated
-
-Since 2.16.0, `traffic_shaping.deduplicate_variables` is deprecated, ignored, and warns at startup because variable deduplication is always enabled. Remove it.
-
-## Response and entity caching
-
-### Entity-cache response headers are normalized
-
-Since 2.6.0, one uncached entity fetch no longer forwards `Cache-Control` unchanged. It follows the common algorithm, emitting `max-age` without `s-maxage`.
-
-### Redis-backed response caching
-
-Since 2.8.0, `preview_response_cache` caches root query fields and entity representations in Redis, using subgraph `Cache-Control` for TTL and cache tags for targeted invalidation. Preview entity-cache deployments can migrate by renaming configuration.
-
-### Entity-cache expiry and key regeneration
-
-Since 2.8.0, an entity response whose `Age` exceeds `Cache-Control: max-age` is not stored. The cache-key version changed, so expect regeneration.
-
-### Redis clients metric replaces connections
-
-Since 2.8.0, `apollo.router.cache.redis.connections` is replaced by `apollo.router.cache.redis.clients`; it counts clients instead of underlying connections and removes `kind`.
-
-### Per-subgraph response-cache key context
-
-Since 2.9.0, `apollo::response_cache::key` may contain `subgraphs`. A subgraph entry replaces rather than merges with `all`, so repeat shared values there.
-
-```json
-{ "all": 1, "subgraphs": { "products": { "locale": "be" } } }
+```yaml
+preview_response_cache:
+  enabled: true
+  subgraph:
+    all:
+      enabled: true
+      ttl: 10m
+      redis:
+        urls: ["redis://localhost:6379"]
 ```
 
-### Uniform response-cache timeout code
+### Response cache keys and TTL — 2.12.0
 
-Since 2.9.0, both Tokio and Redis `apollo.router.operations.response_cache.*.error` metrics use code `timeout`.
+Schema updates generate new cache keys. A subgraph response with multiple root fields is cached as one unit, and the configured TTL applies when the response lacks `Cache-Control: max-age`.
 
-### Response-cache Redis TTL location
+### Entity cache keys and upgrade — 2.1.0
 
-Since 2.9.0, remove ineffective `redis.ttl`; put `ttl` on the relevant `preview_response_cache.subgraph` entry.
+The entity cache now distinguishes entity keys from representation variable values, including values supplied for `@requires`. Plan for cache regeneration during the upgrade if you use distributed query-plan caching, because the cache key hashing changed. Version 2.1.3 fixes entity caching for types with multiple `@key` directives that use different fields.
 
-### Response caching is generally available
+### Entity cache freshness and upgrade — 2.8.0
 
-Since 2.10.0, production configuration uses GA namespace `response_cache`, replacing `preview_response_cache`.
+The Router skips entity cache writes when the subgraph response's `Age` exceeds its `Cache-Control: max-age`. The upgrade changes entity cache keys, so expect a period of cache repopulation.
 
-### Clustered Redis read replicas
+## Cache keys and subgraph customization
 
-Since 2.10.0, read-only query-plan and response-cache commands go to Redis cluster replicas rather than primaries when replicas exist.
+### Per-subgraph response cache keys — 2.9.0
 
-### Selective response-cache invalidation
+The `apollo::response_cache::key` context entry accepts a `subgraphs` map. A matching entry takes precedence over the entire `all` value, so include any shared key data in each override that needs it.
 
-Since 2.10.0, the invalidation endpoint starts when invalidation is enabled globally or for any named subgraph; `response_cache.subgraph.all.invalidation.enabled` is unnecessary for selected-only invalidation.
+```json
+{
+  "all": 1,
+  "subgraphs": {
+    "my_subgraph": { "locale": "be" }
+  }
+}
+```
 
-### Subgraph-stage cache identity customization
+### Subgraph-stage response-cache customization — 2.10.0
 
-Since 2.10.0, Rhai and coprocessors can customize response-cache identity at subgraph request stage, for example by copying a header into context `private_id`.
+Rhai and coprocessors can customize response caching at the subgraph stage. For example, a Rhai subgraph request hook can set the cache's `private_id` from a subgraph request header.
 
-### Interface objects participate in response caching
+```rhai
+fn subgraph_service(service, subgraph) {
+    service.map_request(|request| {
+        if "private_id" in request.headers {
+            request.context["private_id"] = request.headers["private_id"];
+        }
+    });
+}
+```
 
-Since 2.10.0, Federation interface objects are entities for response caching, and their representations can form entity keys.
+### Interface-object cache keys — 2.10.0
 
-### Nullable entity keys can be cached
+Response caching now treats interface objects as entities and accepts them as cache keys.
 
-Since 2.11.0, response caching accepts nullable `@key` fields. Keep identity shapes unambiguous when a key value is `null`.
+### Nullable response-cache keys — 2.11.0
 
-### Response-cache invalidation failures are surfaced
+Response caching now supports entities whose `@key` includes nullable fields.
 
-Since 2.11.0, invalidation failures return errors instead of remaining silent and may increase `apollo.router.operations.response_cache.invalidation.error`.
+### Missing and nullable values in cache keys — 2.13.0
 
-### Invalidation payloads reject unknown fields
+Response and entity cache keys now support omitted nullable fields and null list items, extending the earlier support for explicitly null fields.
 
-Since 2.11.0, the invalidation endpoint returns 400 for payload fields outside its schema.
+## Cache directives and client response headers
 
-### Response-cache key and TTL semantics
+### Entity-cache response headers — 2.6.0
 
-Since 2.12.0, schema changes yield new cache keys; old entries miss rather than serve stale-schema data. Multi-root subgraph responses cache as one unit. Configured TTL is only a fallback when the subgraph omits `Cache-Control: max-age`.
+With subgraph entity caching enabled, the Router now normalizes the client-facing `Cache-Control` header even when a query makes a single uncached subgraph fetch. The normalized header uses `max-age` for freshness and strips `s-maxage`.
 
-### Additional nullable cache-key shapes
+### Client-facing Cache-Control header — 2.15.0
 
-Since 2.13.0, response/entity keys accept a missing nullable field or a nullable list item containing `null`, extending explicit-null support.
+Set `response_cache.include_cache_control_header_on_router_response` to `false` to omit `Cache-Control` from client-facing supergraph responses while using Redis-backed response caching. The option defaults to `true`.
 
-### GraphQL errors make cached responses `no-store`
+```yaml
+response_cache:
+  enabled: true
+  include_cache_control_header_on_router_response: false
+  subgraph:
+    all:
+      enabled: true
+      redis:
+        urls: ["redis://localhost:6379"]
+```
 
-Since 2.13.0, a response with GraphQL errors receives `Cache-Control: no-store` when the response-cache plugin would otherwise emit cache control.
+### GraphQL errors make cached responses `no-store` — 2.13.0
 
-### Cache plugins distinguish `no-store` and `no-cache`
+When the response cache plugin would set a merged `Cache-Control` header and the response contains any GraphQL errors, the plugin sets `Cache-Control: no-store`. This prevents intermediaries from caching partial responses with errors.
 
-Since 2.13.0, `no-store` may serve an existing entry but prevents storing a new one. `no-cache` prevents serving without revalidation yet permits storage; Router does not perform that revalidation.
+### Cache directives control reads and writes independently — 2.13.0
 
-### Client `Cache-Control` emission is optional
+For the response and entity cache plugins, `no-store` permits cache hits and prevents writes. `no-cache` bypasses lookups and permits writes.
 
-Since 2.15.0, `response_cache.include_cache_control_header_on_router_response` defaults to `true`; set `false` to suppress `Cache-Control` on client responses without changing Redis, TTL, cache keys, or debugger behavior.
+### Cache bypass for entity fields — 2.15.0
 
-### Selective response-cache invalidation indexes
+With response or entity caching enabled, requests carrying `Cache-Control: no-cache` now resolve entity fields through the subgraph's `_entities` query and omit cache hit and miss telemetry.
 
-Since 2.16.0, each subgraph can disable `subgraph`, `type`, or `cache_tag` invalidation indexes; all default on. Disabled kinds skip Redis writes and reject that invalidation request with 400. Re-enabling does not backfill: flush the affected namespace when older entries must participate immediately.
+### Response-cache Cache-Control handling — 2.16.0
 
-### Response-cache `Cache-Control` semantics
+The response cache accepts numeric `stale-if-error=N`, reads legacy boolean `stale-if-error` and `stale-while-revalidate` values from Redis, and expires entries with future creation times. It accepts `=` inside extension values, treats extension-only headers as `no-store`, permits caching with field-specific directives such as `no-cache="Authorization"`, keeps `s-maxage` separate from `max-age`, and emits `private` when both `public` and `private` are present.
 
-Since 2.16.0, response caching accepts numeric `stale-if-error`, preserves `s-maxage` separately from `max-age`, treats extension-only headers as `no-store`, permits field-qualified `no-cache`, expires future-dated entries, and lets `private` suppress `public`. It reads older boolean-serialized stale directives during rolling upgrades.
+## Invalidation endpoints and indexes
 
-### Redis replica routing with even replica counts
+### Per-subgraph response-cache invalidation — 2.10.0
 
-Since 2.16.0, Redis clients eagerly connect to replicas, preventing read failures, backend fallthrough, and CPU spikes from lazy round-robin routing with an even replica count.
+The invalidation endpoint starts when `response_cache.subgraph.all.invalidation.enabled` is true or any individual subgraph enables invalidation. Add these settings to an enabled response cache to turn on invalidation for `products` alone.
 
-## Rate limits and subscriptions
+```yaml
+response_cache:
+  invalidation:
+    listen: 127.0.0.1:4000
+    path: /invalidation
+  subgraph:
+    subgraphs:
+      products:
+        invalidation:
+          enabled: true
+          shared_key: "replace-with-a-secret"
+```
 
-### Enforced rate limits return HTTP 429
+### Response-cache invalidation failures — 2.11.0
 
-Since 2.11.0, enforced rate limits again returned 429 / `TOO_MANY_REQUESTS` rather than 503 / `SERVICE_UNAVAILABLE` used since Router 2.0. This was superseded by the later capacity behavior below.
+A failed response-cache invalidation now returns an error. The `apollo.router.operations.response_cache.invalidation.error` metric can increase after upgrading as more failures are surfaced.
 
-### Capacity rate limiting returns HTTP 503
+### Strict invalidation payloads — 2.11.0
 
-Since 2.13.0, exceeding router/subgraph rate limits or buffer capacity returns `503 Service Unavailable`, reverting the `429 Too Many Requests` change. Current clients, retries, and alerts should classify it as service load, not client-specific throttling.
+The response-cache invalidation endpoint returns HTTP 400 if the request payload contains an unknown field.
 
-### Subscription errors retain their protocol level
+### Response-cache invalidation indexes — 2.16.0
 
-Since 2.6.0, in multipart HTTP subscriptions, a GraphQL error immediately followed by termination remains a GraphQL error rather than becoming a fatal transport error.
+The `indexes` map under `response_cache.subgraph.all.invalidation` or `response_cache.subgraph.subgraphs.<name>.invalidation` controls the `subgraph`, `type`, and `cache_tag` indexes, each enabled by default. Disabling an index skips its Redis writes and makes invalidation requests of that kind return HTTP 400 for the affected subgraph.
 
-### WebSocket connection errors propagate without an ID
+```yaml
+response_cache:
+  subgraph:
+    subgraphs:
+      products:
+        invalidation:
+          indexes:
+            subgraph: false
+            type: false
+```
 
-Since 2.7.0, Router accepts spec-valid `graphql-transport-ws` `connection_error` messages with payload but no `id` and propagates their errors.
+Enabling an index covers entries written from then on. Clear the affected Redis namespace before enabling the index if it needs to cover the entire cache immediately.
 
-### Known-size responses retain `Content-Length`
+## Redis connections, replicas, and timeouts
 
-Since 2.9.0, known-size GraphQL responses use `Content-Length` instead of `transfer-encoding: chunked`; body-size hints are preserved client-to-router and router-to-subgraph.
+### Redis connection heartbeats — 2.3.0
 
-### Subscription event counter semantics
+The Router's Redis clients send `PING` every 10 seconds.
 
-Since 2.9.0, `apollo.router.operations.subscriptions.events` increments for events but not ping, pong, or close. Router relies on the WebSocket implementation's ping handling and avoids duplicate pongs before acknowledgement.
+### Clustered Redis read replicas — 2.10.0
 
-### WebSocket handshakes propagate trace context
+The Router sends read-only commands to replica nodes in clustered Redis. This applies to every Redis-backed cache, including query-plan and response caches.
 
-Since 2.11.0, the initial HTTP upgrade to a subgraph carries trace headers. Individual messages on the established connection cannot add propagation headers.
+### Redis replica connections — 2.16.0
 
-### Subscription request builders restore plugin compatibility
+For clustered Redis, the Router now establishes connections to routable replicas upfront, restoring replica reads for clusters with even replica counts.
 
-Since 2.11.0, external plugins/crates can again use `SubscriptionTaskParams` with `execution::Request` builders, including tests.
+### Redis timeouts — 2.12.0
 
-### Subgraph compression headers are added after debugging capture
+The Redis timeout and the threshold for reporting a connection as unresponsive both increase from 5 seconds to 10 seconds.
 
-Since 2.11.0, `traffic_shaping` compression sets `content-encoding`; subgraph requests advertise `gzip`, `br`, or `deflate` via `accept-encoding`. These are added after the debug stack and do not appear in Connectors Debugger.
+### Redis cluster inserts and health metrics — 2.8.0
 
-### AWS API Gateway can front multipart subscriptions
+Multi-item cache inserts now handle keys in different cluster hash slots and report insert failures. Monitor unresponsive servers with `apollo.router.cache.redis.unresponsive` and reconnects with `apollo.router.cache.redis.reconnection`, both labeled by cache purpose (`kind`) and Redis server (`server`).
 
-Since 2.13.0, HTTP multipart subscriptions work behind AWS REST API Gateway when response transfer mode is configured for streaming.
+## Traffic shaping, connection pools, and timeouts
 
-### Subscription deduplication can ignore JWT context
+### Backpressure, concurrency control, and overload responses — 2.0.0, router-v2-migration-update-2
 
-Since 2.15.0, decoded JWT claims independently contribute to subscription identity, so `ignored_headers` cannot make authenticated streams share a connection. Set `ignore_auth_context: true` only for non-personalized streams. Dedup defaults and overrides may be configured per subgraph.
+(2.0.0) Router 2.0 applies backpressure under load, improving enforcement of configured timeouts and traffic-shaping limits. [Traffic shaping migration guide](https://www.apollographql.com/docs/graphos/reference/upgrade/from-router-v1#traffic-shaping)
 
-### Maximum subscription lifetime
+(router-v2-migration-update-2) Under load, Router 2.x can reject requests that v1 would have queued in memory. Router 2.x adds concurrency control, and clients can see more HTTP 503 and 504 responses as traffic-shaping limits take effect.
 
-Since 2.15.0, `subscription.max_lifetime` closes a subscription at the configured duration with `SUBSCRIPTION_MAX_LIFETIME_EXCEEDED`; unset remains unlimited.
+### Rate-limit and buffer rejection status — 2.11.0, 2.13.0
+
+(2.11.0) A Router rate-limit rejection now returns HTTP 429 (`TOO_MANY_REQUESTS`). Earlier Router 2.x releases returned HTTP 503 for these rejections.
+
+(2.13.0) Router-level and subgraph-level traffic shaping now return HTTP 503 (`Service Unavailable`) when a rate limit or buffer capacity is exceeded. This replaces the HTTP 429 behavior introduced in 2.11.
+
+### HTTP header read timeout — 2.2.0
+
+Set `server.http.header_read_timeout` to control how long the Router waits for request headers. The default is `10s`.
+
+```yaml
+server:
+  http:
+    header_read_timeout: 30s
+```
+
+### TLS handshake timeout — 2.11.0
+
+Use `server.http.tls_handshake_timeout` to control how long the Router waits for an incoming TLS handshake before closing the connection. The default is `10s`.
+
+```yaml
+server:
+  http:
+    tls_handshake_timeout: 15s
+```
+
+### HTTP connection pool idle timeout — 2.13.0
+
+Idle keep-alive connections now expire after 15 seconds by default, up from 5 seconds. Set `pool_idle_timeout` on subgraph, connector, or coprocessor HTTP clients to override it, or use `null` to disable idle eviction.
+
+```yaml
+traffic_shaping:
+  all:
+    pool_idle_timeout: 30s
+  subgraphs:
+    products:
+      pool_idle_timeout: 60s
+  connector:
+    all:
+      pool_idle_timeout: 30s
+    sources:
+      catalog.products:
+        pool_idle_timeout: 60s
+coprocessor:
+  url: http://localhost:8081
+  client:
+    pool_idle_timeout: null
+```
+
+### Cleartext HTTP/2 for outbound traffic — 2.13.0
+
+Set `experimental_http2: http2only` to use HTTP/2 with prior knowledge (h2c) for cleartext subgraph, connector, and coprocessor connections. Cleartext connections with `experimental_http2: enable` use HTTP/1.1.
+
+### Subgraph compression headers in the debugger — 2.11.0
+
+The Router automatically sends `accept-encoding` for `gzip`, `br`, and `deflate` on subgraph requests and sets `content-encoding` when request compression is configured under `traffic_shaping`. It adds both headers after the Connectors Debugger captures the request.
+
+## Request, response, and batching limits
+
+### Router request limits move under `limits.router` — 2.15.0
+
+The configuration migration moves existing Router limits under `limits.router`, so the HTTP/2 header setting is now `limits.router.http2_max_headers_list_bytes`.
+
+### HTTP/2 header-list size limit — 2.9.0, 2.10.0
+
+(2.9.0) Set `limits.http2_max_headers_list_bytes` to cap the total size of an HTTP/2 request's headers. The default is 16 KiB, and requests that exceed the limit receive HTTP 431.
+
+```yaml
+limits:
+  http2_max_headers_list_bytes: "48KiB"
+```
+
+(2.10.0) The `limits.http2_max_headers_list_bytes` setting also applies to HTTP/2 requests on cleartext TCP and Unix domain socket listeners.
+
+### GET query size limit (2.16.1) — 2.16.0
+
+`http_max_request_bytes` also limits the byte length of a GET request's percent-encoded URI query string. A GET request that exceeds the limit receives HTTP 414.
+
+### Downstream HTTP response size limits — 2.15.0
+
+Set `http_max_response_size` for all subgraphs or Connector sources, with overrides by subgraph name or `subgraph.source` name. By default sizes are unlimited, and exceeding a configured limit aborts the streamed body read with GraphQL error code `SUBREQUEST_HTTP_ERROR`.
+
+```yaml
+limits:
+  subgraph:
+    all:
+      http_max_response_size: 10MB
+    subgraphs:
+      products:
+        http_max_response_size: 20MB
+  connector:
+    all:
+      http_max_response_size: 5MB
+    sources:
+      products.rest:
+        http_max_response_size: 10MB
+```
+
+Monitor limit violations with `apollo.router.limits.subgraph_response_size.exceeded` or `apollo.router.limits.connector_response_size.exceeded`. The corresponding span records `response_size_limit` on `apollo.subgraph.response.aborted` or `apollo.connector.response.aborted`.
+
+### Multipart operation-body timeout — 2.15.0
+
+Set `operation_body_timeout` to cap the time spent reading the `operations` field of a multipart upload, returning HTTP 504 with code `GATEWAY_TIMEOUT` on expiry. Leave it unset to use the overall Router timeout for this read.
+
+```yaml
+preview_file_uploads:
+  enabled: true
+  protocols:
+    multipart:
+      enabled: true
+      limits:
+        operation_body_timeout: 5s
+```
+
+### Client batch-size limit — 2.1.0
+
+Set `batching.maximum_size` to cap the number of operations in a client batch. The Router rejects an oversized batch in full with HTTP 422 and GraphQL error code `BATCH_LIMIT_EXCEEDED`. Omitting the option leaves the operation count unchecked.
+
+### Batching configuration defaults and validation — 2.15.0
+
+The Router defaults `batching.mode` to `batch_http_link`, so YAML can omit `mode`. It rejects unknown fields under `batching.subgraph`.
+
+## Subscription sharing and lifetime
+
+### Self-hosted subscription requirements — 2.11.0
+
+Self-hosted subscriptions are available on every GraphOS plan when the Router connects to GraphOS with an API key and a graph ref.
+
+### Header exclusions for subscription deduplication — 2.3.0
+
+Use `subscription.deduplication.ignored_headers` to exclude headers that can vary without changing the subscription's event data. Subscription deduplication defaults to enabled.
+
+```yaml
+subscription:
+  enabled: true
+  deduplication:
+    ignored_headers:
+      - x-transaction-id
+```
+
+### Subscription deduplication can ignore JWT claims — 2.15.0
+
+Set `ignore_auth_context: true` only for subgraphs whose subscription events are independent of JWT claims, so clients with different claims can share an upstream subscription. The option defaults to `false` and can be set globally under `all` and overridden under `subgraphs`.
+
+```yaml
+subscription:
+  deduplication:
+    all:
+      enabled: true
+    subgraphs:
+      stocks:
+        ignore_auth_context: true
+```
+
+### Shared WebSocket subscription lifetime — 2.5.0
+
+In WebSocket passthrough mode, a deduplicated subgraph subscription stays open until the last client using it disconnects.
+
+### Maximum subscription lifetime — 2.15.0
+
+Set `subscription.max_lifetime` to close subscriptions after a fixed duration with terminal error code `SUBSCRIPTION_MAX_LIFETIME_EXCEEDED`. Omit it for an unlimited lifetime.
+
+```yaml
+subscription:
+  enabled: true
+  max_lifetime: 10m
+  mode:
+    callback:
+      public_url: "https://router.example.com/subscription/callback"
+```
+
+### Subscription reconnects after hot reload — 2.5.0
+
+Once a reloaded schema or configuration is active, the Router closes existing subscriptions with `SUBSCRIPTION_SCHEMA_RELOAD` or `SUBSCRIPTION_CONFIG_RELOAD`, respectively. Clients can reconnect after either error to use the active schema and configuration.
+
+## Subscription transport and error behavior
+
+### WebSocket subscription handshake payloads — 2.4.0
+
+The Router now returns valid GraphQL payloads during WebSocket subscription handshakes, including `data` where required.
+
+### Multipart subscription errors — 2.6.0
+
+Multipart HTTP subscriptions now preserve the distinction between GraphQL errors and fatal transport errors. A GraphQL error followed immediately by the end of the subgraph subscription is serialized as a GraphQL error.
+
+### WebSocket connection errors without an ID — 2.7.0
+
+A subgraph WebSocket `connection_error` message with a `payload` can omit `id`. The Router now forwards the underlying connection error to the subscribing client.
+
+### Subscription event counting — 2.9.0
+
+`apollo.router.operations.subscriptions.events` now counts each subscription event and excludes ping, pong, and close messages. A WebSocket ping before connection acknowledgment now receives a single pong.
+
+### WebSocket trace propagation — 2.11.0
+
+The Router injects trace propagation headers into the initial HTTP upgrade request for subgraph WebSocket connections. Propagation is limited to the handshake.
+
+### UTF-8 WebSocket header values — 2.14.0
+
+WebSocket connections now accept UTF-8 header values containing non-ASCII characters.
+
+### Multipart subscriptions through API Gateway — 2.13.0
+
+Set the REST API integration's response transfer mode to streaming to serve HTTP multipart subscriptions through API Gateway.
+
+## Schema, manifest, and configuration reloads
+
+### Remote supergraph reloads — router-v2-migration
+
+Remove `--apollo-uplink-poll-interval` and `APOLLO_UPLINK_POLL_INTERVAL`. For periodic updates to a schema previously loaded with `--supergraph-urls` or `APOLLO_ROUTER_SUPERGRAPH_URLS`, periodically download it to a local file and configure the Router to hot-reload that file.
+
+### Local persisted-query manifest reload — 2.1.0
+
+Enable `persisted_queries.hot_reload` to watch local manifests and load changes while the Router runs. This setting works independently of `--hot-reload`.
+
+```yaml
+persisted_queries:
+  enabled: true
+  local_manifests:
+    - ./persisted-query-manifest.json
+  hot_reload: true
+```
+
+### OCI tag polling — 2.11.0
+
+The Router polls tag-based OCI references such as `artifacts.apollographql.com/my-org/my-graph:prod` and reloads the artifact when the tag points to a new version. This works for generated variant tags and custom tags.
+
+### HTTP registries for graph artifacts — 2.13.0
+
+Allowlist registry hostnames to let the Router pull graph artifacts from those hosts over HTTP.
+
+### Automatic reload retries — 2.15.0
+
+After a failed reload, the Router continues serving the previous configuration and retries up to five times at 10-second intervals by default. Each new reload trigger resets the budget, and `max_retries` accepts `0` to disable retries or `null` for unlimited retries.
+
+```yaml
+reload:
+  max_retries: 5
+  retry_delay: 10s
+```
+
+## Persisted queries and safelisting
+
+### Safelist enforcement logs — 2.3.0
+
+Logs for unknown operations include `enforcement_skipped`. A value of `true` identifies an operation allowed through with enforcement skipped. A value of `false` means enforcement applied.
+
+### Operation name on persisted-query misses — 2.4.0
+
+For manifest-based persisted-query safelisting with automatic persisted queries disabled, a request with an unknown operation ID returns `PERSISTED_QUERY_NOT_IN_LIST`. If the request explicitly supplies `operationName`, the error includes it in `extensions.operation_name`.
+
+### Client-scoped safelisting by operation body (2.16.1) — 2.16.0
+
+Body-based safelist matching tries entries scoped to the request's reported client name before entries with no `clientName` scope. The reported client name is unauthenticated.

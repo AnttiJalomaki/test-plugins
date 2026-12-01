@@ -2,13 +2,28 @@
   "patch": "geojson-ogc-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-07-29T04:58:54Z",
+  "built_at": "2026-12-01T01:57:19Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.0.0": {
       "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.0": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "geojson-rfc": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "json-fg-source": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     }

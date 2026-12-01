@@ -2,9 +2,9 @@
   "patch": "jaeger-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-07-29T21:30:35Z",
+  "built_at": "2026-12-01T00:45:37Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "2.0.0": {
@@ -72,17 +72,32 @@
       "codex": "gaps",
       "build": "included"
     },
-    "2.13.0": {
+    "1.76.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "2.13.0": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "2.14.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
+    "2.14.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "2.15.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.15.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -92,7 +107,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "2.16.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "2.17.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.17.0-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -102,7 +127,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "2.18.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "2.19.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.19.0-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -112,11 +147,79 @@
       "codex": "gaps",
       "build": "included"
     },
+    "2.20.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2-configuration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2-docs": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.12.0-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2.3.0-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2.4.0-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2.5.0-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2.6.0-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2.9.0-update-2": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "releases": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "v2-runtime-model": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "2026-09-jaegertracing-jaeger-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-jaegertracing-jaeger-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-jaegertracing-jaeger-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "2.13.0",
+    "2.14.1"
+  ]
 }

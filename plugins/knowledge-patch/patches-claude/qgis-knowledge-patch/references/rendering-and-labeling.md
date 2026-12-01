@@ -1,95 +1,85 @@
 # Rendering and labeling
 
-Use this reference for symbol extents, label formatting and placement, masks,
-temporal raster display, and reusable layer styles.
+## Symbol extents, line placement, and shared styles
 
-## Symbol rendering extent buffers (since 3.42)
+### Symbol rendering extent buffer (3.42)
 
-Symbols can request a configurable buffer around the canvas extent. Features
-outside the visible extent are then considered when generated symbols extend
-into view, fixing geometry-generator cases such as
-`buffer(@geometry, 7)`. Larger buffers improve correctness at a rendering-cost
-tradeoff.
+Set a symbol's extent buffer to include features outside the canvas whose rendered symbols extend into view. For example, a point outside the canvas can still render the visible portion of a geometry generator's `buffer(@geometry, 7)` polygon.
 
-## Raster pixel labeling (since 3.42)
+### Blank segments in line symbols (4.0)
 
-Raster layers can label pixels from a selected band through the standard
-labeling engine. This includes conflict handling, numeric formatting, text
-effects, priority, scale and pixel-size visibility, z-index, and optional
-values resampled over neighboring pixels.
+Use the blank-segment map tool to suppress markers or hashes along selected stretches of individual features. The segments are stored in a data-defined field or auxiliary field, and can be created with two clicks, resized by dragging an endpoint, or removed with **Delete**.
 
-## Custom label tab stops (since 3.42)
+### Marker and hash line placement (4.2)
 
-Label formatting can use a list of custom tab-stop distances instead of one
-distance for every tab.
+Marker and hash line symbol layers accept separate start and end trim distances. Add, move, rotate, or delete individual extra markers or hashes, which inherit the symbol layer's style, selection state, and visibility.
 
-## Expanded CSS for HTML labels (since 3.42)
+### Transferring all layer styles (4.0)
 
-The text renderer supports `background-color` and `background-image` on block
-or inline HTML, point-unit margins on blocks, and `line-height` in points or
-percent:
+Use **Copy All Styles** in a layer's context menu and **Paste All Styles** on another layer to transfer every named style definition in one operation.
 
-```html
-<div style="margin: 5pt 0pt 10pt 0pt; background-color: #fff; line-height: 120%">Text</div>
-```
+### Shared selective masking presets (4.0)
 
-Backgrounds do not work on curved text. Negative margins are limited to the
-bottom margin.
+Under **Mask Sources**, create a named preset and select it on each layer that should share those sources. Editing its checked sources updates every linked layer, while **Custom** stores sources on the individual layer.
 
-## Cross-layer label separation (since 3.44)
+## Label placement, collisions, and selections
 
-Vector labels can reserve a margin that prevents any other labels from being
-placed nearby. A separate duplicate-prevention option suppresses matching text
-within a minimum distance across all layers; its comparison is case-sensitive.
+### Label margins and duplicate suppression (3.44)
 
-## Accumulating temporal raster pixels (since 4.0)
+A vector layer's label margin keeps labels from other layers as well as its own labels at least that distance away. **Prevent duplicate labels** suppresses matching text within the configured distance across all layers, using case-sensitive comparisons.
 
-Raster layers in represent-temporal-values mode can accumulate pixels over
-time. This matches the existing cumulative single-date/time behavior for
-vector features, allowing raster and vector animation frames to accumulate
-together.
+### Whitespace in curved-label collisions (4.0)
 
-## Editable blank segments in line symbology (since 4.0)
+Enable **Ignore label whitespace when detecting collisions** to let other labels or obstacles overlap spaces and tabs in curved labels. By default whitespace participates in collision detection, and the option supports a data-defined override.
 
-The blank-segment map tool creates, selects, deletes, and resizes per-feature
-gaps where a templated line omits hashes or markers. Segments are stored in a
-data-defined field or auxiliary-storage property, backed by templated-line
-symbol-layer support.
+### Splitting labels across multipart features (4.0)
 
-## Bulk layer-style transfer (since 4.0)
+Select **Split label text lines over parts** to assign one line of text per geometry part after applying **Wrap on character**, with excess lines dropped. The other modes label only the largest part or repeat the same text on every part.
 
-The layer-tree menu can copy and paste all named styles between layers in one
-operation. Grouped style-category shortcuts transfer related sets of style
-properties.
+### Curved label placement modes (4.0)
 
-## Whitespace-aware curved-label collisions (since 4.0)
+For curved labels on line layers, use a data-defined placement mode to stretch character spacing, stretch word spacing, or place characters at successive vertices. Vertex placement follows the local line angle and the label's offset, and drops characters when it runs out of vertices.
 
-Curved placement has a data-definable option to ignore spaces and tabs during
-label/obstacle collision tests. It is off by default and is unavailable to
-non-curved placement modes.
+### Selected-feature label buffers (2026-11-qgis-release-notes)
 
-## Multipart label distribution (since 4.0)
+Labels rendered for selected features use a buffer in the layer's selection color, including on label-only layers using the null symbol renderer.
 
-Multipart labeling can use the largest part only, repeat the same text on every
-part, or split newline-delimited label lines across parts. Splitting happens
-after the existing wrap-character setting. Surplus lines are not rendered when
-the geometry has too few parts.
+### Live labels during geometry edits (2026-11-qgis-release-notes)
 
-## Curved-label placement modes (since 4.0)
+Moving, offsetting, rotating, scaling, or simplifying a feature shows a live label preview alongside the original placement. Final placement also accounts for obstacles and other labels, so it can differ from the preview.
 
-Curved labels can place successive characters at line vertices, stretch
-character spacing to the line length, or stretch word spacing to the line
-length. The mode can be data-defined per feature. Vertex placement drops
-excess characters when the line has too few vertices.
+## Text formatting and HTML labels
 
-## Shared selective-masking presets (since 4.0)
+### Custom label tab stops (3.42)
 
-Store mask sources in named presets to reuse them across layers. Editing a
-preset's source selection immediately updates every linked layer. Select
-`custom` to retain independent per-layer configuration.
+Set a list of tab-stop distances in the label's text format to space successive tab stops unevenly.
 
-## Editable templated-line items (since 4.2)
+### Backgrounds in HTML labels (3.42)
 
-Hash and marker line symbol layers have start/end trim distances. Templated-line
-tools can create, move, rotate, and delete extra hashes or markers that share
-the original item's style and state.
+Use `background-color` or `background-image` on block or inline elements in straight labels, for example `<span style="background-color: #fff">Station</span>`. Image backgrounds use `url(...)` with a local path, HTTP URL, or embedded base64 data, and HTML backgrounds render above the label's background shape and below buffers and shadows.
+
+### Margins in HTML labels (3.42)
+
+Block elements such as `div` and `p` accept margins in points, with negative values allowed only for the bottom margin. For example, `<div style="margin: 5pt 0pt -2pt 0pt">Station</div>` sets a positive top margin and a negative bottom margin.
+
+### Line height in HTML labels (3.42)
+
+Use points or percentages for `line-height` in HTML labels, for example `<div style="line-height: 120%">Station<br>Entrance</div>`.
+
+## Raster labels, temporal rendering, and vector fields
+
+### Raster pixel labels (3.42)
+
+Label pixels from a selected raster band using the normal labeling engine, including overlap handling, priority, z-index, text effects, and number formatting through `QgsNumericFormat`. Labels can be restricted by map scale or on-screen pixel size and can show values resampled over neighboring pixels.
+
+### Fixed raster date and time (3.44)
+
+In a raster layer's temporal properties, choose the fixed date/time mode to use one timestamp as both ends of the layer's temporal range.
+
+### Accumulating temporal raster pixels (4.0)
+
+In a raster layer's temporal properties, enable **Accumulate pixels** in **Represent temporal values** mode to keep earlier pixels visible as the temporal controller advances.
+
+### Raster vector field renderer (2026-11-qgis-release-notes)
+
+`QgsRasterVectorFieldRenderer` draws arrows, streamlines, traces, and wind barbs from separate X and Y bands or from one band containing integer-encoded cardinal directions. The single-band mode ignores values outside its encoding scheme.

@@ -8,211 +8,151 @@ metadata:
 ---
 
 
-# Google Pay web merchant integration
+# Google Pay
 
-Use this skill when working on Google Pay web merchant integrations that
-configure payment-sheet behavior, addresses, cards, payment methods, injected
-elements, buttons, callback intents, test cards, or direct-integration keys.
-
-Keep every implementation claim within the options and behavior documented
-here. In particular, do not infer option values that are not shown.
+Load this skill when working on Google Pay web merchant integrations involving
+payment-sheet behavior, addresses, card payment methods, testing, CSP nonces,
+button borders, sandboxed checkout, or direct integration signing keys.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Payment sheet and addresses](references/payment-sheet-and-addresses.md) | Administrative-area formatting, checkout labels, promo codes, and callback behavior |
-| [Cards, methods, and testing](references/cards-methods-and-testing.md) | Funding sources, gateway test cards, INTERAC, and PayPal requests |
-| [Security, buttons, and direct integration](references/security-buttons-and-direct.md) | CSP nonces, button borders, and ECv2 signing keys |
+| [Cards, payment methods, and testing](references/cards-methods-and-testing.md) | Funding source, localized gateway test cards, payment callbacks, Brazilian combo cards, PayPal |
+| [Payment sheet and addresses](references/payment-sheet-and-addresses.md) | ISO 3166 address fields, action labels, promo codes |
+| [Security, buttons, and direct integration](references/security-buttons-and-direct.md) | CSP nonce, button border, sandboxed iframe, ECv2 signing key |
 
-## Quick reference
+## CSP nonce for injected elements
 
-### Option and response map
-
-| API or object | Field or value | Documented behavior |
-| --- | --- | --- |
-| `PaymentOptions` | `nonce` | Applies the supplied CSP nonce to every dynamically injected `<style>` and `<script>` element |
-| `CardInfo` | `cardFundingSource` | Reports `UNKNOWN`, `CREDIT`, `DEBIT`, or `PREPAID` |
-| `BillingAddressParameters` | `format: "FULL-ISO3166"` | Requests the documented ISO 3166 address format |
-| `ShippingAddressParameters` | `format` | Makes address formatting available for shipping parameters |
-| `Address` | `iso3166AdministrativeArea` | Returns the ISO 3166 administrative area |
-| `IntermediateAddress` | `iso3166AdministrativeArea` | Returns the ISO 3166 administrative area |
-| `TransactionInfo` | `checkoutOption` | Selects the payment-sheet checkout label |
-| `ButtonOptions` | `borderButtonType` | Exposes border selection through supported button configuration |
-| `OfferInfo` | promo-code updates | Updates and displays promo codes on the payment sheet |
-| `CardParameters` | `allowedCardNetworks: ["INTERAC"]` | Requests the INTERAC network |
-| `PaymentMethod` request | `type` | Supports PayPal as a payment method |
-
-### Apply a CSP nonce
-
-`PaymentOptions` accepts `nonce`. When it is provided, the same CSP nonce is
-applied to every dynamically injected `<style>` and `<script>` element.
+Pass the current page’s Content Security Policy nonce as `PaymentOptions.nonce`
+when constructing the client.
+The client applies it to every dynamically injected `<script>` and `<style>`
+element.
 
 ```js
-const paymentOptions = {
-  nonce: cspNonce,
-};
+function createPaymentsClient(cspNonce) {
+  return new google.payments.api.PaymentsClient({
+    environment: "TEST",
+    nonce: cspNonce,
+  });
+}
 ```
 
-For the complete security and button notes, read
-[Security, buttons, and direct integration](references/security-buttons-and-direct.md).
+## Standardized billing and shipping addresses
 
-### Request ISO 3166 administrative areas
-
-Set `BillingAddressParameters.format` to `FULL-ISO3166` when using the
-documented billing-address format.
+Set `BillingAddressParameters.format` to `FULL-ISO3166` to request a
+standardized billing address.
 
 ```js
-const billingAddressParameters = {
-  format: "FULL-ISO3166",
-};
+cardParameters.billingAddressRequired = true;
+cardParameters.billingAddressParameters = { format: "FULL-ISO3166" };
 ```
 
-`ShippingAddressParameters` also has a `format` property. Returned `Address`
-and `IntermediateAddress` objects include `iso3166AdministrativeArea`.
+`ShippingAddressParameters` also has a `format` property.
+Both `Address` and `IntermediateAddress` can return
+`iso3166AdministrativeArea`.
 
-For the related payment-sheet settings, read
-[Payment sheet and addresses](references/payment-sheet-and-addresses.md).
+See [Payment sheet and addresses](references/payment-sheet-and-addresses.md)
+for the address and payment-sheet guidance.
 
-### Select the checkout label
+## Payment-sheet action labels
 
-Set `TransactionInfo.checkoutOption` according to the label the payment sheet
-must display:
+`TransactionInfo.checkoutOption` determines the payment-sheet button label.
 
-| Value | Label |
+| Value | Button label |
 | --- | --- |
-| `DEFAULT` | “Continue” |
-| `CONTINUE_TO_REVIEW` | “Review Order” |
-| `COMPLETE_IMMEDIATE_PURCHASE` | “Pay” |
+| `CONTINUE_TO_REVIEW` | Review Order |
+| `DEFAULT` | Continue |
+| `COMPLETE_IMMEDIATE_PURCHASE` | Pay |
+
+For **Review Order**:
 
 ```js
-const transactionInfo = {
-  checkoutOption: "CONTINUE_TO_REVIEW",
-};
+paymentDataRequest.transactionInfo.checkoutOption = "CONTINUE_TO_REVIEW";
 ```
 
-### Branch on card funding source
+## Card funding source
 
-Read `CardInfo.cardFundingSource` as one of:
+For a card payment, read
+`paymentData.paymentMethodData.info.cardFundingSource`.
+Its possible values are:
 
 - `UNKNOWN`
 - `CREDIT`
 - `DEBIT`
 - `PREPAID`
 
-The response lets pricing, discount, or surcharge logic distinguish the
-selected card's underlying funding type.
+Handle `UNKNOWN` when using this value for funding-source-specific pricing.
 
-### Request INTERAC
+See [Cards, payment methods, and testing](references/cards-methods-and-testing.md)
+for card and testing guidance.
 
-`CardParameters.allowedCardNetworks` supports `INTERAC`.
+## Liability shift and testing with payment callbacks
 
-```js
-const cardParameters = {
-  allowedCardNetworks: ["INTERAC"],
-};
-```
+Web integrations using payment authorization or Dynamic Price Updates
+callbacks can use liability shift and processor test cards.
 
-### Request PayPal
+Where compatible, the payment sheet follows the same experience as flows
+without callbacks, with `OFFER` callbacks as an exception.
 
-The `type` property of a `PaymentMethod` request supports PayPal as a payment
-method.
+See [Cards, payment methods, and testing](references/cards-methods-and-testing.md)
+for callback and test-card details.
 
-The documented guidance does not supply a literal value or request example;
-do not invent one from this skill.
+## Localized gateway test cards
 
-### Display promo codes
+Gateway test cards in the `TEST` environment support country-specific billing
+addresses in 27 markets.
 
-Use the `OfferInfo` API to update and display promo codes on the payment sheet.
+These include the UK, France, Germany, Spain, Japan, Hong Kong, and Brazil.
 
-### Account for callback feature parity
+See [Cards, payment methods, and testing](references/cards-methods-and-testing.md)
+for localized test-card guidance.
 
-Web integrations using `authorizePayments` or Dynamic Price Updates callback
-intents receive the non-callback payment-sheet UX except where that UX is
-incompatible. `OFFER` callbacks are an example of an incompatibility.
+## Dynamic button border
 
-Liability shift and processor test cards are also available to these callback
-integrations.
+Set `ButtonOptions.borderButtonType` on the options passed to `createButton()`
+to control the border treatment.
 
-### Configure a supported button border
+The border is drawn inset so it stays visible while loading and leaves the
+inner content size intact.
 
-Pass `borderButtonType` in the `ButtonOptions` supplied to `createButton()`.
-This exposes border selection through the supported button configuration.
+See [Button options](https://developers.google.com/pay/api/web/reference/request-objects#ButtonOptions)
+and [Security, buttons, and direct integration](references/security-buttons-and-direct.md).
 
-The documented guidance does not enumerate border values; do not add values
-from this skill.
+## Sandboxed checkout iframe
 
-### Test billing addresses across markets
+A web checkout can embed the payment integration in a sandboxed iframe that
+isolates its scripts from the parent DOM.
 
-In the `TEST` environment, gateway test cards support billing addresses from
-27 markets rather than only the US. Examples include:
+See [Sandboxed iframe setup](https://developers.googleblog.com/en/google-pay-inside-sandboxed-iframe-for-pci-dss-v4-compliance).
 
-- UK
-- France
-- Germany
-- Spain
-- Japan
-- Hong Kong
-- Brazil
+## Payment-sheet promo codes
 
-Use [Cards, methods, and testing](references/cards-methods-and-testing.md) for
-the complete card and payment-method notes.
+Use `OfferInfo` to update and display promo codes on the payment sheet.
 
-### Maintain ECv2 direct-integration keys
+See [Promo code tutorial](https://developers.google.com/pay/api/web/guides/tutorial#promo-codes)
+and [Payment sheet and addresses](references/payment-sheet-and-addresses.md).
 
-For `DIRECT` integrations, ECv2 permits a static, long-lived Google signing
-key. That key only needs updating every ten years.
+## Brazilian credit and debit combo cards
 
-## Task routing
+Configure Brazilian credit and debit combo card support through
+`CardParameters.allowedCardNetworks`.
 
-### Editing payment-sheet behavior
+See [Card parameters](https://developers.google.com/pay/api/web/reference/request-objects#CardParameters)
+and [Cards, payment methods, and testing](references/cards-methods-and-testing.md).
 
-1. Use `TransactionInfo.checkoutOption` for the checkout label.
-2. Use `OfferInfo` for payment-sheet promo codes.
-3. Check callback compatibility when using `authorizePayments` or Dynamic
-   Price Updates callback intents.
-4. Read
-   [Payment sheet and addresses](references/payment-sheet-and-addresses.md)
-   for the supported behavior.
+## PayPal payment method
 
-### Editing address requests or responses
+PayPal is a supported value for the `PaymentMethod.type` request field.
 
-1. Use `FULL-ISO3166` as the documented billing `format` value.
-2. Account for the shipping `format` property.
-3. Read `iso3166AdministrativeArea` from returned `Address` and
-   `IntermediateAddress` objects.
-4. Read
-   [Payment sheet and addresses](references/payment-sheet-and-addresses.md)
-   for the address notes.
+See [Payment method reference](https://developers.google.com/pay/api/web/reference/request-objects#PaymentMethod).
+The release attribution is in
+[Cards, payment methods, and testing](references/cards-methods-and-testing.md).
 
-### Editing card or method handling
+## ECv2 signing key for direct integrations
 
-1. Use `CardInfo.cardFundingSource` for funding-type distinctions.
-2. Include `INTERAC` in `allowedCardNetworks` when requesting that network.
-3. Account for PayPal support on the `PaymentMethod` request `type` property.
-4. Use the expanded gateway test-card billing-address markets in `TEST`.
-5. Read [Cards, methods, and testing](references/cards-methods-and-testing.md)
-   for the complete notes.
+ECv2 lets `DIRECT` integrations use a long-lived signing key from the payment
+service that only needs updating every ten years.
 
-### Editing initialization, buttons, or direct keys
-
-1. Supply `PaymentOptions.nonce` when applying a CSP nonce to injected
-   elements.
-2. Supply `ButtonOptions.borderButtonType` to expose supported border
-   selection in `createButton()`.
-3. Account for the documented ECv2 signing-key update interval for `DIRECT`
-   integrations.
-4. Read
-   [Security, buttons, and direct integration](references/security-buttons-and-direct.md)
-   for the complete notes.
-
-## Fidelity rules
-
-- Preserve exact identifiers and enum values shown in this skill.
-- Preserve the distinction between the `TEST` environment and general
-  integration behavior.
-- Preserve the callback exception: parity applies except where incompatible,
-  with `OFFER` callbacks given as an example.
-- Do not turn examples of supported test-card markets into a complete list.
-- Do not invent a PayPal `type` literal or `borderButtonType` values.
-- Do not shorten the ECv2 key statement into a different rotation schedule.
+See [Payment data cryptography](https://developers.google.com/pay/api/web/guides/resources/payment-data-cryptography)
+and [Security, buttons, and direct integration](references/security-buttons-and-direct.md).

@@ -1,90 +1,69 @@
 # Migrations and Compatibility
 
-## Release and API guarantees
+## Support guarantees and module imports
 
-### Semantic Versioning (since 1.0.0)
+### Versioning and support guarantees (1.0.0)
 
-k6 follows Semantic Versioning. Breaking changes are confined to major
-releases and receive deprecation warnings in advance. Each major receives
-critical fixes for at least two years, and k6 delineates the supported public
-API surface for extensions and integrations. Treat undocumented Go internals
-as outside that support guarantee.
+k6 follows Semantic Versioning 2.0 for its supported public API, with deprecation warnings before breaking changes in major releases. Each major version receives critical fixes for at least two years.
 
-### Stable core modules (since 1.0.0)
+### Stable modules (1.0.0)
 
-`k6/browser`, `k6/net/grpc`, and `k6/crypto` are stable and suitable for
-production use.
+The `k6/browser`, `k6/net/grpc`, and `k6/crypto` modules are stable in v1.0.
 
-## v2 removals
+### Removed experimental Web Crypto import (1.1.0)
 
-### Live test control (since 2.0.0)
+Remove imports from `k6/experimental/webcrypto` and use the global `crypto` object. The global API has been available since v0.58.0 and v1.0.0-rc1.
 
-The `externally-controlled` executor and the `k6 pause`, `resume`, `scale`, and
-`status` commands have been removed without replacements. A script using that
-executor will not start. Choose an executor such as `ramping-vus`,
-`constant-vus`, or `constant-arrival-rate`.
+### Experimental Redis module deprecation (1.5.0)
 
-### Extension and Cloud migration surface (since 2.0.0)
+`k6/experimental/redis` is deprecated and will be removed in a future release. Migrate to the Redis extension at `k6/x/redis`.
 
-For a complete v2 migration, also verify these topic-specific changes:
+### Stable WebSockets module (1.6.0)
 
-- Go imports use `go.k6.io/k6/v2` and extension JSON handling uses
-  `encoding/json`.
-- Cloud commands are explicit, Cloud options live under `options.cloud`, and
-  the old `loadimpact` configuration path is not read.
-- The local HTTP API is opt-in, and aborted Cloud runs exit with status `97`.
-- The old OpenTelemetry Rate fallback and extension-provisioning environment
-  switches are removed.
+Change imports from `k6/experimental/websockets` to `k6/websockets` to use the stable module with the same API. The experimental import path is scheduled for removal.
 
-See the corresponding extension, CLI, and output references for the exact
-commands and environment variables.
+## Execution and Cloud command migrations
 
-## Build toolchain
+### Removed live execution controls (2.0.0)
 
-### Go requirements by line
+k6 removed the `externally-controlled` executor and the `k6 pause`, `k6 resume`, `k6 scale`, and `k6 status` commands. To run a script that used this executor, switch to one that matches the load profile, such as `ramping-vus` or `constant-arrival-rate`.
 
-- Since 1.4.0, building k6 requires Go 1.24 or newer.
-- Since 1.7.0, building k6 requires Go 1.25 or newer, and the default build
-  toolchain is Go 1.26.
+### Removed top-level login commands (2.0.0)
 
-Use the requirement associated with the k6 line being built. Release binaries
-may use a newer toolchain than the minimum accepted for source builds.
+Replace `k6 login cloud` with `k6 cloud login`. Replace `k6 login influxdb` with direct configuration of the InfluxDB output through `K6_INFLUXDB_*` environment variables.
 
-## Containers
+### Explicit Cloud run and upload commands (2.0.0)
 
-### Numeric runtime user (since 1.1.0)
+Replace the positional `k6 cloud script.js` form with `k6 cloud run script.js`. Replace the old `--upload-only` invocation with `k6 cloud upload script.js`.
 
-The container image selects numeric UID `12345` rather than the named `k6`
-user. Kubernetes workloads no longer need to set `runAsUser` merely to resolve
-the image's configured user, but volume ownership and security policy should
-still permit UID `12345`.
+### Cloud configuration in scripts (2.0.0)
 
-### Major-line image selection (since 2.0.0)
+Move Cloud settings from `options.ext.loadimpact` into `options.cloud`.
 
-Prereleases and maintenance releases from older major lines do not update
-Docker `:latest`. Floating tags such as `grafana/k6:v1` track a selected major
-line. Pin a full image version for deterministic CI and deployments.
+```javascript
+export const options = { cloud: { projectID: 12345, name: 'My Test' } };
+```
 
-## HTTP compatibility
+### Legacy configuration file path (2.0.0)
 
-### Extra argument warnings (since 1.8.0)
+Move `{USER_CONFIG_DIR}/loadimpact/config.json` to `{USER_CONFIG_DIR}/k6/config.json` before upgrading. k6 removed automatic migration of that file.
 
-`http.get()` and `http.head()` warn when extra positional arguments are
-provided. The extra values remain ignored, but the warning identifies a call
-whose arguments do not match the supported signature; correct the call rather
-than suppressing the warning.
+### Run flags on the Cloud parent command (2.2.0)
 
-### HTTP/2 under Go 1.27 (since 1.8.1)
+Passing a run flag such as `--vus` directly to `k6 cloud` now reports `unknown flag` and exits with a nonzero status.
 
-When built with Go 1.27, k6 keeps VUs on HTTP/2, classifies connection and
-`GOAWAY` errors consistently with other Go versions, and preserves unknown
-HTTP/2 error buckets.
+## Metrics output deprecations
 
-## Experimental-output compatibility
+### Deprecated metrics outputs (2026-11-grafana-k6-release-notes)
 
-### TLS 1.3 default (since 1.2.0)
+The built-in `influxdb` and `experimental-prometheus-rw` outputs now log a deprecation warning and are scheduled for removal in k6 v3. Use `--out opentelemetry` to migrate to the OpenTelemetry metrics output.
 
-The experimental OpenTelemetry and Prometheus outputs default to TLS 1.3. This
-was a minor-release breaking change because the outputs were experimental.
-Legacy endpoints may require an explicit output-specific minimum-TLS setting
-where one is available.
+## Container compatibility
+
+### Numeric container user (1.1.0)
+
+The k6 container image now defaults to UID `12345`. Kubernetes can verify `runAsNonRoot: true` using the image's default UID, so the pod can omit `runAsUser`.
+
+### Floating major-version Docker tags (2.0.0)
+
+Docker `:latest` follows the newest stable major line. Use a floating tag such as `:v1` to receive updates within that major line.

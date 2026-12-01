@@ -1,188 +1,206 @@
 ---
 name: nvidia-isaac-ros-knowledge-patch
 description: NVIDIA Isaac ROS
-version: "4.5.0"
+version: "5.1.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# NVIDIA Isaac ROS
+# NVIDIA Isaac ROS compatibility skill
 
-Use this skill when selecting an Isaac ROS platform, upgrading packages,
-building accelerated perception or manipulation graphs, integrating NITROS,
-or diagnosing a quickstart that behaves differently across JetPack, desktop,
-DGX Spark, and Isaac Sim.
-
-Start with the project's pinned Isaac ROS package set and hardware target.
-Package availability, tested simulators, camera support, and workarounds are
-release-dependent. Prefer the installed package index, launch files, and
-observed runtime behavior when they differ from older examples.
+Load this skill when configuring Isaac ROS environments, migrating package or
+launch references, integrating cameras and inference, or diagnosing mapping,
+manipulation, teleoperation, and robot deployment workflows.
+Use the topic references for release-specific requirements and failure conditions.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Platforms and environments](references/platforms-and-environments.md) | JetPack, Jetson, x86_64, DGX Spark, Isaac Sim, Docker-free modes, camera platform boundaries |
-| [Perception, mapping, and localization](references/perception-mapping-and-localization.md) | Detection, segmentation, stereo depth, Nvblox, Visual SLAM, mapping, localization, SIPL cameras |
-| [NITROS, data, compression, and cloud control](references/nitros-data-and-compression.md) | GXF removal, CUDA streaming, point clouds, H.264, MCAP conversion, cloud-control packages |
-| [Manipulation, teleoperation, and robots](references/manipulation-teleoperation-and-robots.md) | Isaac for Manipulation, cuMotion, CloudXR, robot integrations, Unitree G1 |
-| [Troubleshooting](references/troubleshooting.md) | Conversion failures, missing output, simulator issues, GPU exhaustion, action stalls, model repositories |
+| [Platforms and environments](references/platforms-and-environments.md) | Development modes, CLI, platform matrices, simulator compatibility, installation and dependencies |
+| [Perception, mapping, and localization](references/perception-mapping-and-localization.md) | Cameras, stereo models, detection, segmentation, inference, visual SLAM and Nvblox |
+| [Manipulation, teleoperation, and robots](references/manipulation-teleoperation-and-robots.md) | Package migration, cuMotion, UR10e, GraspGenX, XR, G1 and policy deployment |
+| [NITROS, data, and compression](references/nitros-data-and-compression.md) | CUDA transport, bridging, H.264, MCAP-to-LeRobot, Nova and fleet integration |
+| [Troubleshooting](references/troubleshooting.md) | Camera and inference failures, missing outputs, visualization, stalled goals and hardware issues |
 
-## Breaking changes and compatibility boundaries
+## Breaking changes and deprecations
 
-### Treat NITROS as GXF-free
+### Package and environment migration
 
-NITROS sunset its GXF implementation in 4.5. Do not carry assumptions about
-the old GXF build or runtime foundation into new NITROS integrations. CUDA
-streaming is available for NITROS messaging; see the NITROS reference for the
-related point-cloud and compression changes.
+When migrating to Isaac ROS 4.4, replace `isaac_manipulator` with
+`isaac_ros_manipulation` in package references. Resolve older launch-file package
+references against the index for the target release. Isaac Manipulator is called
+Isaac for Manipulation as of 4.0.
 
-### Update coupled hand ordering
+Docker development container functionality moved from `isaac_ros_common` to the
+Isaac ROS CLI in 4.0. The 4.4 quickstarts, tutorials, and examples assume a
+CLI-managed environment, which installs the expected dependency versions.
 
-The cuMotion controller and Isaac ROS Teleop revised the hand order in their
-`PoseArray` interfaces together. When replaying data or connecting custom
-publishers, update both ends of the interface instead of compensating on only
-one side.
+Replace the legacy Docker image keys `humble` and `nav2` with `ros2_humble`.
+Isaac ROS 3.2 deprecates the Nova Calibration Tool.
 
-### Resolve package names before reusing launch files
+### Transport, stereo decoding, and queue behavior
 
-Mapping and localization package membership is release-dependent, and 4.4
-included package renames. Check old launch files against the installed package
-index before debugging missing executables or packages.
+Isaac ROS 4.5 retires the NITROS GXF implementation and adds CUDA streaming for
+NITROS messaging. ESS and FoundationStereo workflows move to the shared DNN
+stereo decoder in `isaac_ros_dnn_stereo_depth`; its package name is
+`isaac_ros_dnn_stereo_decoder`.
 
-### Keep simulator and platform support scoped to the package set
+In the 4.5 RealSense, ZED, and Isaac Sim stereo workflows, resizing uses the
+requested dimensions without preserving the input aspect ratio.
+`isaac_ros_tensor_rt` and `isaac_ros_triton` also change the default QoS queue size.
 
-JetPack, Jetson model, DGX Spark, Isaac Sim, camera SDK, and architecture
-support changed across releases. Do not infer compatibility from a nearby
-release. Use the platform reference to select the exact combination and note
-historical exclusions that later updates superseded.
+### Controller and G1 integration
 
-### Preserve fork assumptions in control integrations
+The 4.5 cuMotion controller `PoseArray` uses the revised Isaac ROS Teleop hand
+order. Update integrations that index hand poses by position.
 
-The bundled `topic_based_ros2_control` and Universal Robots dependencies in
-the 4.0 manipulation stack came from forks rather than their upstream package
-lines. Account for those forks when comparing APIs, applying upstream fixes,
-or replacing dependencies.
+The 4.5 `isaac_ros_robots` changes affect G1 bridge and bringup defaults, topic
+and frame names, controller configuration, GR00T launch behavior, and
+acknowledgement checks. Review existing launch overrides and topic remappings.
+Hardware RealSense namespaces in `isaac_ros_physical_ai` now match simulation.
 
-## Environment quick reference
+### Encoder and inference backend migration
 
-The runtime matrix snapshot in the platform reference distinguishes three
-tested families:
+When upgrading `isaac_ros_h264_encoder` to 5.1.0 on Jetson Thor, remove the
+`LD_PRELOAD` workaround for the VPI shutdown crash.
 
-- Jetson Thor on its specified JetPack release and NVMe capacity.
-- x86_64 with an Ampere-or-newer GPU, Ubuntu, CUDA, driver, GPU-memory, and
-  storage minimums.
-- DGX Spark on its specified DGX OS and storage minimum.
+Isaac ROS 4.1 excludes the Triton PyTorch backend. In 5.1.0,
+`isaac_ros_triton` restores that backend in source builds on `x86_64` and `aarch64`.
 
-Virtual Environment and Bare Metal modes remove the Docker requirement, but
-they do not remove the dependency or hardware matrix. Use the dedicated
-JetPack RealSense setup where required instead of treating a Docker-free mode
-as a camera-stack workaround.
+## Environment and platform checks
 
-## High-impact troubleshooting
+Isaac ROS 4.1 adds Virtual Environment and Bare Metal modes for development and
+deployment without Docker. Use the dependency versions and supported platform
+matrix for your release when setting up either mode.
 
-### Confirm the failure layer first
+For `x86_64`, the tested 4.6 platform matrix specifies CUDA 13.2 or newer and GPU
+driver 595 or newer. The 4.6 Jetson Orin matrix lists a 128 GB or larger NVMe SSD.
+Isaac Sim 6.0 is tested and recommended for 4.6; Isaac Sim 5.0 and 5.1 remain supported.
 
-Classify the problem before changing launch parameters:
+In 4.6, `isaac_ros_visual_slam` builds cuVSLAM from source on `x86_64` and `aarch64`,
+but cuVSLAM is unavailable on DGX Spark. WSL2 support introduced in the
+April 5, 2023 `isaac_ros_common` update is experimental.
 
-1. Verify the hardware, operating system, JetPack, driver, CUDA, simulator,
-   and storage combination.
-2. Check whether the package or backend is supported on that platform.
-3. Confirm image encodings, `CameraInfo`, frames, and timestamps at graph
-   boundaries.
-4. Check model conversion, TensorRT engine generation, and Triton repository
-   contents.
-5. Observe GPU memory, component-container exits, action-server occupancy,
-   and controller acknowledgement state.
+## Perception and mapping quick reference
 
-### Model conversion and inference
+### Stereo models and camera input
 
-- MobileSAM conversion under PyTorch 2.6 may require
-  `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1`.
-- SAM2 Virtual Environment dependency trouble has a version-specific NumPy
-  workaround in older packages and is fixed in 4.5.
-- FoundationStereo FP16 conversion, DOPE conversion on Thor, PeopleNet engine
-  generation, and Triton backend or repository failures have distinct causes.
-  Do not substitute one workaround for another.
+Use `isaac_ros_foundationstereo` for FoundationStereo package references.
+Fast-FoundationStereo is available for research in 4.5; use FoundationStereo for
+commercial applications.
 
-### Missing image, disparity, or point-cloud output
+`isaac_ros_sipl_camera` publishes images through NITROS with zero-copy publication.
+Its 5.1.0 support includes flexible multi-camera capture and scaling `CameraInfo`
+when resizing images. An Eagle VB1940 CoE stereo pair can intermittently show a
+timestamp difference of about 18 ms even when the frames arrive together.
+S56C VB1940 GMSL stereo pairing can match frames that arrive together despite
+one sensor's frame being several frame periods older than the other's.
 
-Trace synchronization and metadata before blaming the accelerator. Known
-failure modes include RealSense SDK instability, a decoder that does not
-synchronize `CameraInfo` with disparity tensors, `PointCloud2` or frame
-metadata problems in simulation, a `mono8`/`rgb8` mismatch, and a Jetson VPI
-backend exit.
+In 5.1.0, `isaac_ros_stereo_image_proc` accepts RGB8 and BGR8 input with
+`backend:=JETSON`, fixing `VPI_ERROR_INVALID_OPERATION` for those inputs.
 
-### Long-running and intermittent failures
+### Detection and segmentation packages
 
-Watch for live-camera SAM2 GPU growth, intermittent H.264 decoder starvation,
-Unitree hand motor-temperature limits, and manipulation goals that retain the
-action server after cancellation. These failures need resource or lifecycle
-diagnosis rather than repeated relaunches alone.
+GroundingDINO provides text-prompted detection; the package is
+`isaac_ros_grounding_dino`. YOLOv8 is `isaac_ros_yolov8`, and SegFormer is
+`isaac_ros_segformer`. `isaac_ros_image_segmentation` adds Segment Anything 2
+support in 4.0. The 4.5 SAM2 quickstart dependency fixes cover Virtual Environment
+and Bare Metal modes.
 
-## Perception and mapping routing
+### Mapping and localization packages
 
-Use the perception reference for:
+Use `isaac_mapping_ros` and `isaac_ros_visual_mapping` for mapping,
+`isaac_ros_visual_global_localization` for visual localization, and
+`isaac_ros_occupancy_grid_localizer` for occupancy-grid localization.
+Point-cloud utilities are in `isaac_ros_pointcloud_utils`.
 
-- FoundationStereo, Fast-FoundationStereo, ESS, and the stereo-decoder package.
-- GroundingDINO, RT-DETR, YOLOv8, DetectNet, DOPE, CenterPose, and
-  FoundationPose.
-- Segment Anything 2 and MobileSAM conversion or live-camera constraints.
-- Nvblox lidar dynamics and motion compensation.
-- RGB-D Visual SLAM, cuVSLAM build behavior, visual mapping, global
-  localization, occupancy-grid localization, and point-cloud utilities.
-- RealSense, ZED, Isaac Sim, SIPL, and Leopard Imaging stereo workflows.
+`isaac_ros_visual_slam` accepts RGB-D input in 4.1. `isaac_ros_nvblox` adds dynamic
+lidar mapping and lidar motion compensation in 4.1, and accepts both supported
+Isaac Sim semantic-label JSON formats in 4.5.
 
-Fast-FoundationStereo is research-only; use FoundationStereo for commercial
-work. Stereo resizing for RealSense, ZED, and Isaac Sim no longer preserves
-aspect ratio in the moved decoder workflows.
+## Manipulation, policy, and data quick reference
 
-## NITROS, data, and cloud routing
+The 4.5 `isaac_ros_cumotion` uses cuMotion 1.1.0 and adds axis-aligned bounding box
+clearing for drop-pose planning. `isaac_ros_manipulation` adds Flexiv Rizon support
+and a Bring Your Own Robot integration guide.
 
-Use the NITROS reference when changing transport or dataflow. It covers CUDA
-point-cloud support, CUDA streaming, native V4L2 H.264, dynamic image sizes,
-QoS revisions, and the MCAP-to-LeRobot converter's session, resampling, and
-effort-export behavior.
+In 5.1.0, `isaac_ros_grasping` uses GraspGenX to generate grasps from segmented
+point clouds with single-object and batch inference. `isaac_ros_deploy` can set
+input publish rates and output trajectory timing from LEAPP bundle metadata.
 
-Cloud-control integrations use separate scene-recording, VDA5050 client, and
-action-handler packages. Unitree G1 mission support is split between robot
-hardware and simulation; consult the manipulation reference before assuming
-the same mission types are available in both.
+The 5.1.0 `isaac_ros_physical_ai` restores the Unitree G1 GR00T reference
+architecture on ROS 2 Lyrical Luth, covering teleoperation, data collection,
+policy fine-tuning, and deployment. G1 cloud control in 4.6 supports navigation
+and GR00T manipulation missions on real hardware; in Isaac Sim it supports
+navigation missions only.
 
-## Manipulation and teleoperation routing
+`isaac_ros_mcap_lerobot_converter` is the MCAP-to-LeRobot converter package in
+`isaac_ros_data_tools`. The conversion added in 4.5 supports multi-session input,
+frame-rate resampling, and `action.effort` export.
 
-Use the manipulation reference to align:
+The Cloud Control repository includes `isaac_ros_vda5050_client` and
+`vda5050_action_handler` for receiving fleet tasks and actions and reporting
+progress, state, and errors. It also includes `isaac_ros_scene_recorder`.
 
-- The Isaac for Manipulation name with the `isaac_manipulator` package and
-  reference workflows.
-- cuMotion 1.1 planning behavior, ESDF consistency, AABB clearing, and hand
-  ordering.
-- CloudXR operation without Docker, Quest 3 input, raw controller data,
-  configurable XR transforms, and RViz visualization.
-- Flexiv Rizon, Universal Robots, Bring Your Own Robot, static-scene, and
-  cloud pick-and-place integrations.
-- Unitree G1 recording, GR00T deployment, teleoperation, bridge defaults,
-  firmware acknowledgements, cloud missions, and AGILE policy deployment.
+## Common failures and supported responses
 
-## Upgrade checklist
+### Model conversion and visualization dependencies
 
-Before accepting an upgrade:
+PyTorch 2.6 changed the `weights_only` default, which can break MobileSAM ONNX
+conversion. Set this in the shell that runs conversion to restore prior loading:
 
-- Re-resolve platform and simulator support for the target package set.
-- Compare camera SDK and backend boundaries for the exact Jetson platform.
-- Replace old NITROS/GXF assumptions and test CUDA stream propagation.
-- Audit renamed packages and moved stereo workflows in launch files.
-- Validate `PoseArray` hand ordering across teleop and cuMotion consumers.
-- Rebuild or relocate model artifacts using the workflow-specific guidance.
-- Exercise cancellation, shutdown, and recovery paths for manipulation goals.
-- Run perception with real timestamps, encodings, `CameraInfo`, and frames.
-- Monitor GPU memory and thermals during sustained live-camera or robot tests.
+```bash
+export TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1
+```
 
-## Working rule
+In 4.1 Virtual Environment mode, a NumPy mismatch can break SAM2 visualization.
+If it does, try downgrading NumPy in that environment:
 
-Treat the references as compatibility constraints, not as a substitute for
-the package set in the workspace. Apply advice only when its release,
-hardware, and workflow scope match the project, then verify the resulting
-graph with its real messages and lifecycle behavior.
+```bash
+python -m pip install numpy==1.26.4
+```
+
+The 4.5 PeopleNet quickstart may require generating the TensorRT engine manually
+if `trtexec` is installed somewhere other than `/usr/src/tensorrt/bin/trtexec`.
+
+### Missing stereo, mask, or detection output
+
+The 4.5 DNN stereo decoder can intermittently publish no disparity or point
+clouds because it fails to synchronize `CameraInfo` with disparity tensors in
+RealSense, ZED, and Isaac Sim workflows.
+
+In the 4.6 RealSense segmentation-mask workflow, `mono8` infrared input reaches a
+DNN image encoder expecting `rgb8`. The encoder exits on a fatal assertion and
+Visual SLAM receives no mask; the segmentation-mask tutorial provides a workaround.
+
+Stale or non-Triton models can prevent Triton initialization and DetectNet launch
+in 4.6. Before starting, remove unrelated models or place Triton models under
+`${ISAAC_ROS_WS}/isaac_ros_assets/models/triton`.
+
+After an object prompt is added, 4.6 live ZED or RealSense SAM2 pipelines can
+continue consuming GPU memory until CUDA runs out of memory.
+
+### H.264 startup and Nvblox visualization
+
+In the 5.1.0 RealSense H.264 workflow, the decoder can fail to subscribe with
+`failed to create accelerated channel topic` if the encoder is already
+publishing in the same process. Try starting the decoder before the encoder.
+
+The 5.1.0 Nvblox RealSense D455 example on Jetson Thor may repeatedly log
+`Invalid topic name` with `foxglove_bridge` 3.4.3 and `rmw_fastrtps_cpp` 9.4.9.
+Pass `run_foxglove:=False run_rviz:=True` to visualize in RViz.
+
+### Manipulation and G1 deployment
+
+For incorrect manipulation poses with ESS or FoundationStereo depth in 4.5,
+switch pose-estimation input to sensor depth from RealSense or another camera.
+
+In 4.6, a stalled multi-object pick-and-place goal can ignore cancellation and
+shutdown; the occupied action server can then reject subsequent goals.
+
+If `ros2_control_node` times out waiting for the first DDS robot-state message
+during G1 GR00T deployment in 4.5, verify the host-to-robot network connection.
+Reboot the host and robot if needed, then rerun `setup_network.py` before relaunching.

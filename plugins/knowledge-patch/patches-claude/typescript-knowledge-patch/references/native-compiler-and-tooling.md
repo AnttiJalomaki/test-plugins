@@ -1,64 +1,19 @@
 # Native Compiler and Tooling
 
-Batch attribution: `5.9.0`, `6.0.0`, `7.0-native-port`, `7.0.0`.
+## Installing the compiler and integrating tools
 
-## Contents
+### Native preview and compiler API compatibility (7.0-native-port)
 
-- [Choose the compiler package for the job](#choose-the-compiler-package-for-the-job)
-- [Preserve the JavaScript compiler API for dependent tools](#preserve-the-javascript-compiler-api-for-dependent-tools)
-- [Account for preview emit and watch limits](#account-for-preview-emit-and-watch-limits)
-- [Control checker-worker parallelism](#control-checker-worker-parallelism)
-- [Control parallel project builds](#control-parallel-project-builds)
-- [Disable all compiler parallelism](#disable-all-compiler-parallelism)
-- [Compare type ordering before a native migration](#compare-type-ordering-before-a-native-migration)
-- [Use richer hover tooling](#use-richer-hover-tooling)
-
-## Choose the compiler package for the job
-
-### Stable native compiler
-
-The stable native compiler installs from the standard `typescript` package and
-provides the `tsc` command:
+Install the native preview alongside TypeScript 6 to use `tsgo` for builds and keep the TypeScript 6 compiler API available to tools that depend on it. The preview supports `--incremental` and project-reference builds with `-b`.
 
 ```sh
-npm install -D typescript
-npx tsc --build
+npm install -D typescript@6 @typescript/native-preview
+npx tsgo --noEmit
 ```
 
-Nightly native builds likewise use the standard package's `next` tag:
+### Side-by-side installation for compiler API consumers (7.0.0)
 
-```sh
-npm install -D typescript@next
-```
-
-### Preview-era installations
-
-Projects still evaluating or unwinding a preview installation may have
-`@typescript/native-preview`, which provides `tsgo` and can run beside the
-JavaScript compiler. The preview command supports incremental compilation,
-project references, and build mode:
-
-```sh
-npm install -D @typescript/native-preview
-npx tsgo --build
-npx tsgo --incremental
-```
-
-VS Code can use the native language service through the
-`TypeScriptTeam.native-preview` extension. Keep the ability to toggle back to
-the built-in service while diagnosing preview-only editor behavior.
-
-## Preserve the JavaScript compiler API for dependent tools
-
-The native implementation does not support the existing JavaScript-based
-`typescript` compiler API. Its replacement API is not yet a stable integration
-surface. Linters, formatters, editor extensions, and build tools that import the
-old API need a JavaScript-based compiler package even if native `tsc` or `tsgo`
-performs type-checking.
-
-The `@typescript/typescript6` compatibility package exposes that API and a
-`tsc6` executable. npm aliases let API consumers continue importing the package
-name `typescript` while the native compiler uses another local name:
+Tools that use the programmatic compiler API, such as `typescript-eslint`, still need the 6.0 API. Use these `package.json` aliases to keep that API available at `typescript` and run the 7.0 compiler with `npx tsc` or the 6.0 compiler with `npx tsc6`.
 
 ```json
 {
@@ -69,87 +24,66 @@ name `typescript` while the native compiler uses another local name:
 }
 ```
 
-Use the native alias for fast checking and the compatibility package for work
-that invokes the compiler programmatically.
+### Nightly releases on `typescript@next` (7.0.0)
 
-## Account for preview emit and watch limits
+The 7.0 release announces a move from `@typescript/native-preview` to the `next` dist-tag on the standard `typescript` package for nightly builds. Once the move takes effect, install a nightly with `npm install -D typescript@next`.
 
-The native preview's downlevel JavaScript emit reaches only ES2021 and does not
-compile decorators. Projects targeting older runtimes therefore need the
-JavaScript compiler or another transpiler for emit.
+### Embedded language tooling (7.0.0)
 
-Preview watch mode can also be less efficient in some projects. If that becomes
-a bottleneck, let an external watcher invoke incremental checks:
+Keep TypeScript 6.0 for tooling that embeds the compiler in Vue, MDX, Astro, and Svelte workflows. Angular projects can use the 7.0 `tsc` for project-wide checks and keep 6.0 for editor template checking.
 
-```sh
-tsgo --incremental
-```
+## Editor integration and hovers
 
-Keep these constraints scoped to preview deployments; validate current stable
-behavior before retaining a workaround.
+### Native editor integration (7.0-native-port)
 
-## Control checker-worker parallelism
+The TypeScript 7 language service uses LSP. In VS Code, the `TypeScriptTeam.native-preview` extension can toggle back to the built-in TypeScript service for workspaces that use legacy language-service plugins.
 
-The experimental `--checkers` flag chooses the number of type-checker workers.
-Its default is `4`:
+### Language server activation (7.0.0)
 
-```sh
-tsc --checkers 8
-```
+Installing the TypeScript 7 extension in VS Code makes its language server the default. Use **Disable TypeScript 7 Language Server** or **Enable TypeScript 7 Language Server** in the Command Palette to switch, while the latest Visual Studio enables TypeScript 7 based on the workspace.
 
-Additional workers can consume substantially more memory. Rare order-dependent
-results also make a fixed worker count useful across local and CI environments.
-`--checkers 1` serializes type checking, but parsing and emit can still run in
-parallel.
+### Configurable hover length (5.9)
 
-## Control parallel project builds
-
-Under `--build`, experimental `--builders` controls how many referenced
-projects build concurrently:
-
-```sh
-tsc --build --checkers 2 --builders 2
-```
-
-Builder concurrency multiplies checker concurrency. For example,
-`--checkers 4 --builders 4` can run up to 16 checkers and may need substantial
-memory. Tune the product of the two settings, not each setting in isolation.
-
-## Disable all compiler parallelism
-
-`--singleThreaded` disables parallel parsing, checking, and emitting. Use it on
-resource-constrained machines or when a higher-level build tool already
-parallelizes compiler processes:
-
-```sh
-tsc --singleThreaded
-```
-
-## Compare type ordering before a native migration
-
-The temporary `--stableTypeOrdering` flag makes the JavaScript compiler order
-types and properties like the native compiler. It reduces declaration and
-editor-output churn and can reveal rare inference that depends on ordering:
-
-```sh
-tsc --stableTypeOrdering
-```
-
-The flag can slow checking by up to 25%. Use it diagnostically; when it exposes
-an inference error, add explicit type arguments or annotations instead of
-depending on incidental ordering.
-
-## Use richer hover tooling
-
-Supported editors can show expandable quick-info tooltips. The `+` and `-`
-controls expand referenced types in place and collapse back to the previous
-view, which avoids forcing every nested type into the initial hover.
-
-The language server also returns substantially longer hovers by default. VS
-Code can change the truncation limit with `js/ts.hover.maximumLength`:
+TypeScript 5.9 raises the default hover length. Set `js/ts.hover.maximumLength` in VS Code to control how much type information fits before a hover is truncated.
 
 ```json
 {
   "js/ts.hover.maximumLength": 10000
 }
 ```
+
+## Emit and build execution
+
+### JavaScript emit in the December 2025 preview (7.0-native-port)
+
+Use `es2021` or newer for JavaScript emit in that preview. Keep the existing `tsc` emitter or an external transpiler for older targets and decorator transforms.
+
+### Type-checker workers (7.0.0)
+
+The experimental `--checkers` flag sets the number of type-checking workers. It defaults to four and accepts values as low as one. Pin the count across environments if you need to avoid differences in order-dependent type-checking results.
+
+```sh
+npx tsc --checkers 1
+```
+
+### Parallel project-reference builds (7.0.0)
+
+With `--build`, the experimental `--builders` flag controls how many project-reference builds can run concurrently. Each active builder can use up to the number of workers set by `--checkers`, so this example can run up to 16 type-checking workers.
+
+```sh
+npx tsc --build --builders 4 --checkers 4
+```
+
+### Single-threaded compiler mode (7.0.0)
+
+Use `--singleThreaded` to run parsing, checking, and emit on one thread when debugging or running with constrained resources.
+
+```sh
+npx tsc --singleThreaded
+```
+
+## AST consumers
+
+### Native AST positions (7.0-native-port)
+
+Native AST node positions count UTF-8 bytes from the start of the file. Convert the offsets for consumers that expect UTF-16 code units.

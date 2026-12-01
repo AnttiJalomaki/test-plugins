@@ -1,75 +1,57 @@
 # Template Authoring
 
-## Package layout and identity
+## Template structure and options
 
-A Template folder has this minimum layout:
+### Template layout and manifest
 
-```text
-template/
-├── devcontainer-template.json
-└── .devcontainer/
-    └── devcontainer.json
-```
+Put `devcontainer-template.json` at the Template root and the required configuration in `.devcontainer/devcontainer.json`. The manifest's `id` must match the Template directory name and should be unique within its repository or published package. Use the `platforms` array to list supported languages and platforms.
 
-Package supporting files, including boilerplate and lifecycle scripts,
-alongside them. The manifest `id` must match the Template directory name and
-must be unique within its repository or published package.
+### Option defaults and substitution
 
-## Whole-template option substitution
+Declare `string` or `boolean` options in `devcontainer-template.json` and write defaults as strings, including `"true"` and `"false"`. For string options, use `proposals` to suggest values while allowing free-form input, or `enum` to restrict the allowed values. When applying the Template, tooling substitutes `${templateOption:<id>}` in Template file contents before copying them into the workspace.
 
-Supporting tools prompt for values described by the manifest's `options`.
-Before copying the Template into the project, replace every occurrence of
-`${templateOption:<optionId>}` in every file with the selected or default
-value.
+Declare the options in `devcontainer-template.json`.
 
 ```json
 {
   "options": {
-    "imageVariant": {
-      "type": "string",
-      "default": "17-bullseye"
-    }
+    "variant": {"type": "string", "proposals": ["bookworm", "trixie"], "default": "bookworm"},
+    "installTools": {"type": "boolean", "default": "false"}
   }
 }
 ```
 
-```json
-{
-  "image": "mcr.microsoft.com/devcontainers/java:0-${templateOption:imageVariant}"
-}
-```
-
-Substitution is whole-template behavior, not a transformation limited to
-`devcontainer.json`.
-
-## Optional output paths
-
-Before applying a Template, prompt whether to include each path listed in
-`optionalPaths`. Interpret paths relative to the Template root.
-
-- Name a file by its exact relative path.
-- Name a directory with a trailing `/*` to include its contents recursively.
+Reference the options in `.devcontainer/devcontainer.json`.
 
 ```json
 {
-  "optionalPaths": [
-    "GETTING-STARTED.md",
-    ".github/*"
-  ]
+  "image": "debian:${templateOption:variant}",
+  "containerEnv": {"INSTALL_TOOLS": "${templateOption:installTools}"}
 }
 ```
 
-## OCI references
+## Optional content and application
 
-Locate a published Template through an OCI registry that implements OCI
-Artifact Distribution. Use:
+### Optional file and directory paths
 
-```text
-<oci-registry>/<namespace>/<template>[:<semantic-version>]
+Declare `optionalPaths` relative to the Template root so tooling can ask which files and directories to include. Use the full relative path for a file with no leading or trailing slash, and append `/*` to a directory path so excluding it omits the directory and all its descendants.
+
+```json
+{
+  "optionalPaths": ["sample/README.md", ".github/*"]
+}
 ```
 
-For example:
+### Omitting optional Template paths
 
-```text
-ghcr.io/user/repo/go:1
-```
+Starting in CLI 0.68.0, pass `--omit-paths` to `devcontainer templates apply` to leave out optional files or directories when applying a Template. [PR #868](https://github.com/devcontainers/cli/pull/868)
+
+## Publishing and inspecting Templates
+
+### Template release versions
+
+Set each Template's SemVer independently in its `devcontainer-template.json`. Release tooling skips an already published exact version and updates major and minor tags according to SemVer.
+
+### Template metadata on OCI manifests
+
+Starting in CLI 0.68.0, Template authors can publish metadata on the OCI manifest, and consumers can read it with `devcontainer templates metadata`. CLI 0.69.0 also caches `files` on the manifest and resolves an `optionalPaths` directory containing exactly one file to that file’s full path. [PR #865](https://github.com/devcontainers/cli/pull/865) · [PR #866](https://github.com/devcontainers/cli/pull/866) · [PR #875](https://github.com/devcontainers/cli/pull/875)

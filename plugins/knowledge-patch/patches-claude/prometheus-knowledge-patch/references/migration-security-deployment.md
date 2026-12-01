@@ -1,112 +1,248 @@
 # Migration, Security, and Deployment
 
-## Major-version migration checklist (`3.0-migration`)
+## Startup flags and upgrade contracts
 
-### Remove promoted feature gates
+### Removed command-line flags
 
-Do not pass `promql-at-modifier`, `promql-negative-offset`,
-`new-service-discovery-manager`, `expand-external-labels`, or
-`no-default-scrape-port` in `--enable-feature`; those behaviors are default.
-External labels expand `$var` and `${var}`, undefined variables become empty,
-and `$$` escapes a dollar. Scrape target labels no longer gain ports inferred
-from their schemes.
+(3.0.0)
 
-Replace the former `agent` and `remote-write-receiver` gates with `--agent` and
-`--web.enable-remote-write-receiver`. Automatic `GOMEMLIMIT` and `GOMAXPROCS`
-sizing is default; opt out with `--no-auto-gomemlimit` or
-`--no-auto-gomaxprocs`.
+Remove `--storage.tsdb.allow-overlapping-blocks`, `--alertmanager.timeout`, and `--storage.tsdb.retention` from Prometheus startup arguments when upgrading.
 
-### Respect the TSDB downgrade floor
+### PromQL feature flags removed
 
-The data format prepared in v2.55 means a v3 data directory is readable only
-by v2.55 or newer. Upgrade through v2.55 as a safety step. Downgrading below it
-requires abandoning the v3 persistent data.
+(3-migration)
 
-### Choose UTF-8 validation deliberately
+Remove `promql-at-modifier` and `promql-negative-offset` from `--enable-feature`. Prometheus 3 enables both behaviors by default and logs a warning if those flag names are still passed.
 
-Metric and label names accept UTF-8, so an upgrade can ingest formerly invalid
-names and change exposed names. Preserve the old validation globally or per
-scrape job with `metric_name_validation_scheme: legacy`; use `utf8` when the
-new behavior is intended.
+### Agent and remote-write receiver flags
 
-### Update logs and normalized labels
+(3-migration)
 
-Logging uses `log/slog`, not the former `go-kit/log` shape. Parsers should
-accept `time`, `source`, and uppercase levels such as `level=INFO` rather than
-assuming `ts`, `caller`, and lowercase levels.
+Replace `--enable-feature=agent` with `--agent` and `--enable-feature=remote-write-receiver` with `--web.enable-remote-write-receiver` to keep those modes enabled across the upgrade.
 
-Classic histogram `le` and summary `quantile` label values are normalized to
-float-like strings across scrape protocols. Update exact matchers such as
-`le="1"` to `le="1.0"`; queries spanning the transition can still be uneven.
+### External label environment expansion
 
-### Require Alertmanager API v2
+(3-migration)
 
-Alertmanager API v1 configuration is unsupported. Run Alertmanager 0.16.0 or
-later and replace explicit `api_version: v1` with `api_version: v2`.
+Prometheus 3 expands `$VAR` and `${VAR}` in `global.external_labels` by default, so remove `expand-external-labels` from `--enable-feature`. An undefined variable expands to an empty string, and `$$` produces a literal dollar sign.
 
-## Removed and changed v3 assets (`3.0.0`)
+```yaml
+global:
+  external_labels:
+    cluster: '${CLUSTER}'
+    literal: '$$CLUSTER'
+```
 
-Remove `storage.tsdb.allow-overlapping-blocks`, `alertmanager.timeout`, and
-`storage.tsdb.retention` from startup arguments because they are rejected.
-The bundled console JavaScript and templates are also gone; console users must
-supply their own files.
+### Alertmanager version floor
 
-## Container filesystem changes (`3.3.0`)
+(3.0-migration)
 
-The container image's `/prometheus` directory is writable, so workloads do not
-need a custom image solely to make the data directory writable.
+Prometheus 3 requires Alertmanager 0.16.0 or later and uses the v2 API. Change explicit `api_version: v1` settings under `alerting.alertmanagers` to `api_version: v2`.
 
-## Distroless deployment (`3.10.0`)
+### TSDB downgrade floor
 
-Prometheus publishes `-busybox` and `-distroless` variants; the unsuffixed image
-remains the busybox variant. Distroless runs as UID/GID 65532 and declares no
-`VOLUME`. Adjust named-volume or bind-mount ownership before switching:
+(3-migration)
 
-```text
+Prometheus 2.55 is the oldest version that can read a Prometheus 3.0 TSDB. To verify a rollback target, you can upgrade to 2.55 and check it against the existing data before moving to 3.0.
+
+### Long-term support
+
+(3.5.0-update-2)
+
+The 3.5 release line is designated Long Term Support (LTS).
+
+## Process resources and logs
+
+### Automatic Go resource settings
+
+(3.0-migration)
+
+Prometheus derives `GOMEMLIMIT` from the Linux container memory limit, falling back to total system memory, and derives `GOMAXPROCS` from the container CPU quota. Disable the respective settings with `--no-auto-gomemlimit` and `--no-auto-gomaxprocs`.
+
+### Runtime memory-limit refresh
+
+(2026-09-prometheus-prometheus-release-notes)
+
+Set `--auto-gomemlimit.refresh-interval` to periodically redetect the container or system memory limit and update `GOMEMLIMIT` while Prometheus runs.
+
+### Startup garbage collection settings
+
+(3.5.0)
+
+Prometheus applies its `GOGC` setting before loading the TSDB. When the YAML configuration omits the `runtime` block, Prometheus honors the `GOGC` environment variable.
+
+### Garbage collection with an empty configuration
+
+(3.3.0-update-2)
+
+An empty configuration uses the default Go garbage collection setting (`GoGC`).
+
+### Log parser compatibility
+
+(3.0-migration)
+
+Update log consumers to read `time` and `source` in place of `ts` and `caller`, and expect uppercase levels such as `INFO`. Timestamps can carry a numeric timezone offset, and `source` can include a full file path and line number.
+
+### Reloadable process log level
+
+(2026-09-prometheus-prometheus-release-notes)
+
+In 3.15.0, set `runtime.log_level` for the process log level in place of the deprecated `--log.level` flag. Configuration reloads apply the new level.
+
+```yaml
+runtime:
+  log_level: debug
+```
+
+## Container images and source builds
+
+### Writable container data directory
+
+(3.3.0)
+
+The Docker image makes `/prometheus` writable for TSDB data.
+
+### Distroless container image
+
+(3.10.0)
+
+The `-distroless` image runs as UID/GID `65532:65532`. It has no `VOLUME` declaration, so mount `/prometheus` explicitly to persist data and give this identity write access to any reused named volume or bind mount.
+
+```sh
 docker run --rm -v prometheus-data:/prometheus alpine chown -R 65532:65532 /prometheus
 docker run -v prometheus-data:/prometheus prom/prometheus:latest-distroless
 ```
 
-## Required 3.11 patch level (`3.11.0`)
+### BusyBox container tags
 
-Deploy at least 3.11.3 on the 3.11 line. It prevents AzureAD remote-write
-OAuth `client_secret` disclosure through `/-/config` (CVE-2026-42151), enforces
-the declared-length limit for Snappy remote-read requests (CVE-2026-42154), and
-closes stored-XSS paths involving metric or label values in current and old UIs
-(CVE-2026-40179 and GHSA-fw8g-cg8f-9j28).
+(3.10.0-update-2)
 
-## Platform and credential fixes (`3.12.0`)
+The unsuffixed image tag `prom/prometheus:latest` uses BusyBox by default. Use `prom/prometheus:latest-busybox` to select the BusyBox variant explicitly.
 
-STACKIT service-discovery secrets are no longer exposed in plaintext through
-`/-/config`; users of that discovery should upgrade to a fixed release.
-Prometheus also supports the `aix/ppc64` build target.
+### OCI labels on the container image
 
-## UI and redirect security (`3.13.0`)
+(3.8.0-update-2)
 
-Prometheus 3.13.0 updates `sanitize-html` to fix CVE-2026-44990. Upgrade any
-deployment that exposes the UI.
+The Prometheus container image includes OpenContainers (OCI) labels that deployment tooling can read from its image metadata.
 
-HTTP clients strip authorization headers, basic and bearer credentials, OAuth2
-credentials, and configured headers when a redirect changes host. This applies
-to scraping, remote read and write, alerting, and service discovery and closes
-CVE-2025-4673 and CVE-2023-45289. Do not depend on cross-host credential
-forwarding.
+### Container images on GitHub Container Registry
 
-Relative paths inside the file supplied to `promtool --http.config.file` now
-resolve from that file's directory, not its parent. Fix layouts that relied on
-the former extra parent traversal.
+(3.13.0)
 
-Third-party npm licenses are served at `/assets/third-party-licenses.txt` from
-the binary. Tarballs and images no longer include `npm_licenses.tar.bz2`.
-Container images are also published through GitHub Container Registry.
+Prometheus container images are also published to `ghcr.io`.
 
-## Security and resilience follow-ups (`3.13.2-3.14.0`)
+### Go version required for source builds
 
-Prometheus 3.13.2 updates `golang.org/x/text` to v0.39.0 for CVE-2026-56852 and
-`google.golang.org/grpc` to v1.82.1 for GHSA-hrxh-6v49-42gf. Use 3.13.2 or
-later when either advisory affects the deployment.
+(2026-10-prometheus-prometheus-release-notes)
 
-The active query tracker is now preallocated, avoiding SIGBUS crashes when the
-data disk fills. Alerting and scrape managers also stop cleanly instead of
-spinning at 100% CPU during shutdown; the older alerting loop could postpone a
-graceful shutdown until an external timeout killed the process.
+Building Prometheus 3.13.5 from source requires Go 1.26 or later.
+
+### AIX PowerPC builds
+
+(3.12.0)
+
+Prometheus supports building from source for AIX with `GOOS=aix GOARCH=ppc64`.
+
+### Service-discovery build tags
+
+(3.10.0)
+
+Build with `remove_all_sd` to omit the removable service-discovery providers. Add an `enable_<name>_sd` tag for each provider your configuration uses.
+
+```sh
+go build -tags='remove_all_sd enable_kubernetes_sd' ./cmd/prometheus
+```
+
+### Third-party UI licenses
+
+(3.13.0)
+
+Retrieve third-party npm licenses from `/assets/third-party-licenses.txt`. Prometheus embeds them in the binary, replacing the `npm_licenses.tar.bz2` archive in release tarballs and container images.
+
+## Authentication and web routing
+
+### Credentials on cross-host redirects
+
+(3.13.0)
+
+Prometheus strips Authorization credentials and configured headers when following redirects to a different host. If scraping, remote read or write, alerting, or service discovery needs authentication at the destination, configure its URL directly.
+
+### JWT bearer OAuth2 grants
+
+(3.8.0)
+
+OAuth2 token requests can use a JWT assertion as the authorization grant under RFC 7523 §3.1.
+
+### Web redirects with a route prefix
+
+(3.7.0)
+
+Version 3.7.0 redirects to the path in `--web.external-url` when `--web.route-prefix` is configured. Version 3.7.3 restores the previous redirect behavior.
+
+### Default external URL scheme with TLS
+
+(2026-11-prometheus-prometheus-release-notes)
+
+When the configuration passed to `--web.config.file` enables TLS, Prometheus defaults the scheme of an inferred `--web.external-url` to `https`.
+
+## Security and trust updates
+
+### 3.11 security updates
+
+(3.11.0)
+
+Upgrade to 3.11.3 for fixes covering Azure AD OAuth client secret exposure through `/-/config`, oversized compressed remote-read requests, and stored XSS in the legacy heatmap. The 3.11.2 release fixes stored XSS in UI tooltips and the metrics explorer.
+
+### STACKIT discovery secret redaction
+
+(3.12.0)
+
+Version 3.12.0 fixes plaintext exposure of STACKIT service-discovery secrets through `/-/config` (GHSA-39j6-789q-qxvh).
+
+### Web UI security update
+
+(3.13.0)
+
+Version 3.13.0 fixes the web UI cross-site scripting vulnerability CVE-2026-44990 through an update to `sanitize-html`.
+
+### Security updates in 3.13.2
+
+(3.13.2-3.14.0)
+
+Prometheus 3.13.2 updates dependencies to address CVE-2026-56852 and GHSA-hrxh-6v49-42gf.
+
+### Security updates in 3.13.3
+
+(2026-09-prometheus-prometheus-release-notes)
+
+Prometheus 3.13.3 updates compression and cryptography dependencies to address GO-2026-5841 and GO-2026-6303.
+
+### HTTP/2 memory exhaustion in 3.13.4
+
+(2026-10-prometheus-prometheus-release-notes)
+
+Prometheus 3.13.4 updates gRPC to v1.83.1 to fix memory exhaustion from fragmented HTTP/2 DATA frames (GO-2026-6348).
+
+### Container CA trust changes
+
+(2026-10-prometheus-prometheus-release-notes)
+
+The 3.13.5 and 3.15.1 container images remove trust for `emSign ECC Root CA - G3` and `Comodo AAA Services root`. TLS connections that rely on either root can fail certificate verification in those containers.
+
+### Go standard-library security fixes
+
+(2026-10-prometheus-prometheus-release-notes)
+
+Prometheus 3.13.5 is built with Go 1.26.10 and 3.15.1 with Go 1.27.3 to pick up fixes in `net/http`, `net/textproto`, `crypto/tls`, and `html/template`.
+
+### HTTP/2 security fixes in 3.13.5 and 3.15.1
+
+(2026-10-prometheus-prometheus-release-notes)
+
+Both releases update `golang.org/x/net` to v0.60.0 to address GO-2026-6603, GO-2026-6610, GO-2026-6611, GO-2026-6612, and GO-2026-6617.
+
+### Exporter endpoint URLs in logs
+
+(2026-10-prometheus-prometheus-release-notes)
+
+Prometheus 3.13.5 updates OpenTelemetry to v1.45.0 to prevent exporter endpoint URLs from leaking into info logs (GO-2026-6505).

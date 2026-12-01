@@ -1,177 +1,170 @@
 # Routing and Rendering
 
-## Navigation-aware links (`15.3.0`)
+## Route matching, metadata, and parameters
 
-`Link` accepts `onNavigate`, which runs for client-side SPA navigations rather than every click. Its event supports `preventDefault()`, so use it for navigation guards and cancellation.
+### Strict App Router matching (2026-10-next-release-notes)
 
-```tsx
-<Link
-  href="/dashboard"
-  onNavigate={(event) => {
-    if (!window.confirm('Leave this page?')) event.preventDefault()
-  }}
->
-  Dashboard
-</Link>
-```
+Strict route matching is enabled by default. Give intercepted routes a canonical route, check for incompatible parallel route slots, and fix App Router pages that fail to match a route.
 
-The Client Component hook `useLinkStatus()` returns a `pending` boolean for an in-progress navigation. The component calling it must render as a descendant of the corresponding `Link`.
+### Dynamic Pages API routes with i18n (16.3.1)
 
-```tsx
-'use client'
+With built-in i18n configured, call dynamic Pages Router API routes at their unprefixed paths. For example, call `/api/posts/42` for `pages/api/posts/[id].ts`.
 
-import Link, { useLinkStatus } from 'next/link'
+### Global 404 page metadata (15.4.0)
 
-function Pending() {
-  const { pending } = useLinkStatus()
-  return pending ? <span>Loading...</span> : null
-}
-
-export function Navigation() {
-  return <Link href="/dashboard">Dashboard <Pending /></Link>
-}
-```
-
-## Explicit and renewable prefetching (`15.4.0`)
-
-`prefetch="auto"` is an explicit alias for the default `prefetch={undefined}` link behavior.
-
-`router.prefetch()` accepts `onInvalidate`, allowing code to react when prefetched data becomes stale and optionally warm it again.
-
-```tsx
-'use client'
-
-import { useRouter } from 'next/navigation'
-
-export function WarmDashboard() {
-  const router = useRouter()
-  return (
-    <button onMouseEnter={() => router.prefetch('/dashboard', {
-      onInvalidate: () => router.prefetch('/dashboard'),
-    })}>
-      Dashboard
-    </button>
-  )
-}
-```
-
-## Global not-found metadata (`15.4.0`)
-
-With `experimental.globalNotFound` enabled, `app/global-not-found.tsx` may export metadata for the global 404 page.
+Enable `experimental.globalNotFound` in your Next.js configuration, then export `metadata` from `app/global-not-found.tsx` to set the global 404 page’s title and other metadata.
 
 ```tsx
 export const metadata = { title: 'Page not found' }
 
 export default function GlobalNotFound() {
-  return <html><body><h1>Page not found</h1></body></html>
+  return (
+    <html lang="en">
+      <body><h1>Page not found</h1></body>
+    </html>
+  )
 }
 ```
 
-## Intercepted routes and partial prerendering (`15.4.0`)
+### Root parameter accessors (16.3)
 
-Partial prerendering supports intercepted dynamic routes, so these route patterns do not have to opt out of PPR.
-
-## Incremental segment prefetching (`16.0.0`)
-
-Modern prefetching downloads a shared layout once and requests only segments missing from the cache. It cancels work when a link leaves the viewport, reprioritizes hover and viewport re-entry, and prefetches again after invalidation. This can produce more individual requests while transferring less total data.
-
-## Smooth scrolling (`16.0.0`)
-
-Automatic handling of `scroll-behavior: smooth` is removed. Opt in explicitly on the document element.
+Import an async accessor from `next/root-params` for each dynamic segment above the root layout. Server Components can call these accessors inside `'use cache'` scopes, too.
 
 ```tsx
-<html data-scroll-behavior="smooth">
+// app/[lang]/components/language-label.tsx
+import { lang } from 'next/root-params'
+
+export default async function LanguageLabel() {
+  return <span lang={await lang()}>Language</span>
+}
 ```
 
-## Required parallel-route fallbacks (`16.0.0`)
+### Client Component restriction for `unstable_rootParams` (15.4.0)
 
-Every parallel-route slot needs a `default.js`; omission is a build failure. Call `notFound()` or return `null` for a deliberately empty fallback.
+Call `unstable_rootParams` in a Server Component and pass any values the Client Component needs as props.
 
-## Link view transitions (`16.2.0`)
+### Removed root parameter helper (16.0.0)
 
-In the App Router, `transitionTypes` passes every supplied string to `React.addTransitionType` during navigation.
+Next.js 16.0 removes `unstable_rootParams()`.
+
+## Loading shells and instant navigation
+
+### Partial Prerendering for intercepted dynamic routes (15.4.0)
+
+With Partial Prerendering enabled, intercepted routes with dynamic segments can be partially prerendered.
+
+### Loading shells on first-visit ISR (16.3)
+
+With Instant Navigations enabled, a URL omitted from `generateStaticParams` can serve its loading shell on the first visit while prerendering runs in the background. Later visitors get the completed content from the cache.
+
+### Instant Insights and blocking routes (16.3.0)
+
+The 16.3 Preview (`npm install next@preview`) reports blocking navigations as development errors with Cache Components enabled, and the overlay’s **Copy prompt** button copies the selected fix for a coding agent. Stream the slow subtree behind `<Suspense>`, cache eligible work with `'use cache'`, or allow the route to block with `export const instant = false` in its page or layout.
+
+### Playwright assertions for instant navigation (16.3.0)
+
+Wrap the link click and shell assertions in `instant()` from `@next/playwright` to check what appears without waiting for the network. Assert streamed content after the callback returns.
+
+```ts
+import { expect, test } from '@playwright/test'
+import { instant } from '@next/playwright'
+
+test('product shell appears immediately', async ({ page }) => {
+  await page.goto('/products/shoes')
+  await instant(page, async () => {
+    await page.locator('a[href="/products/hats"]').click()
+    await expect(page.getByText('Checking inventory...')).toBeVisible()
+  })
+  await expect(page.getByText('12 in stock')).toBeVisible()
+})
+```
+
+### Navigation Inspector (16.3.0)
+
+In Next.js DevTools, pause a navigation at its shell and click **Resume** to reveal the completed page. In the preview, reading route params inside a partially prefetched shell can block without triggering an Instant Insight, so check that case with the inspector or `instant()`.
+
+## Error boundaries and retry
+
+### Stable custom error boundary APIs (16.3)
+
+Import `catchError` from `next/error`. The fallback's `ErrorInfo` now provides `retry()` to refetch the boundary's children.
 
 ```tsx
-<Link href="/about" transitionTypes={['slide']}>About</Link>
+'use client'
+
+import { catchError, type ErrorInfo } from 'next/error'
+
+export default catchError(function Fallback(
+  { title }: { title: string },
+  { retry }: ErrorInfo,
+) {
+  return <button onClick={() => retry()}>Retry {title}</button>
+})
 ```
 
-Pages Router links silently ignore this prop, so a shared link component may still expose it.
+### Component-level error boundaries (16.2.0)
 
-## Component-level framework error boundaries (`16.2.0`)
-
-Client Components can use `unstable_catchError()` from `next/error` to place framework-aware error boundaries anywhere in the tree. The fallback receives its call-site props and `ErrorInfo`. Control-flow errors such as `redirect()` and `notFound()` pass through correctly, and navigation to another route clears the error state.
+In a Client Component module, pass a fallback to `unstable_catchError` from `next/error` and wrap the desired subtree with the resulting component. The fallback receives the caller’s props and an `ErrorInfo` argument, while the boundary lets `redirect()` and `notFound()` propagate and clears its error on client navigation to a different route.
 
 ```tsx
 'use client'
 
 import { unstable_catchError, type ErrorInfo } from 'next/error'
 
-function Fallback(
+export default unstable_catchError(function Fallback(
   { title }: { title: string },
   { error, unstable_retry }: ErrorInfo,
 ) {
-  return <button onClick={() => unstable_retry()}>{title}: {error.message}</button>
-}
-
-export default unstable_catchError(Fallback)
+  return (
+    <div>
+      <h2>{title}</h2>
+      <p>{error.message}</p>
+      <button onClick={() => unstable_retry()}>Try again</button>
+    </div>
+  )
+})
 ```
 
-## Server-aware retries (`16.2.0`)
+### Server-aware retry in `error.tsx` (16.2.0)
 
-An `error.tsx` component's `unstable_retry()` prop refreshes the router and resets its boundary inside a transition. It re-fetches data and re-renders the segment, including errors from data fetching or the Server Component phase. Prefer it to `reset()` for most retries.
+Call the `unstable_retry` prop to refresh the route and reset the boundary in a transition. This retries server rendering and data fetching for the failed segment.
 
 ```tsx
 'use client'
 
 import type { ErrorInfo } from 'next/error'
 
-export default function Error({ error, unstable_retry }: ErrorInfo) {
-  return <button onClick={() => unstable_retry()}>Retry: {error.message}</button>
+export default function Error({ unstable_retry }: ErrorInfo) {
+  return <button onClick={() => unstable_retry()}>Try again</button>
 }
 ```
 
-## Prefetch response and navigation experiments (`16.2.0`)
+## Scrolling, focus, and transitions
 
-`experimental.prefetchInlining` places all prefetched segment data for one route in a single response. This reduces prefetching to one request per link but duplicates shared-layout data instead of reusing it from the segment cache.
+### Smooth scrolling opt-in (16.0.0)
 
-```ts
-export default { experimental: { prefetchInlining: true } }
-```
+If your site sets `scroll-behavior: smooth`, add `data-scroll-behavior="smooth"` to the root `<html>` element to opt in to Next.js handling of smooth scrolling during navigation.
 
-`experimental.cachedNavigations` separately caches static and dynamic Server Component data from navigations and initial HTML loads for instant repeat visits. It requires Cache Components.
+### Removed App Router scroll option (2026-10-next-release-notes)
 
-```ts
-export default {
-  cacheComponents: true,
-  experimental: { cachedNavigations: true },
+Remove `experimental.appNewScrollHandler` from your Next.js configuration when upgrading to 16.4.
+
+### App Router focus handling (16.2.0)
+
+Set `experimental.appNewScrollHandler: true` to have App Router navigations blur the active element, matching browser navigation.
+
+### View Transition types on links (16.2.0)
+
+Pass an array of strings to `transitionTypes` on `next/link` to select animations for an App Router navigation. Next.js passes each type to `React.addTransitionType` during navigation, and the Pages Router silently ignores the prop.
+
+```tsx
+import Link from 'next/link'
+
+export default function AboutLink() {
+  return <Link href="/about" transitionTypes={['slide']}>About</Link>
 }
 ```
 
-## Browser-like focus handling (`16.2.0`, `release-catalogs`)
+### Removed View Transition flag (release-catalogs)
 
-`experimental.appNewScrollHandler: true` opted into reworked App Router scroll and focus management using React Fragment refs. After navigation it blurs the active element instead of focusing the first focusable descendant deep in the new segment, matching browser behavior.
-
-The reworked fragment-scroll and focus handler became the canary-line default in `release-catalogs`; do not continue treating the experimental opt-in as universally necessary after that transition.
-
-## Instant routes (`16.3.0`)
-
-With Cache Components enabled, the development overlay and terminal identify server work that delays navigation, and `next build` reports the same guidance when it stops prerendering. Put work behind `Suspense`, cache it with `use cache`, or explicitly accept a server-bound page or layout.
-
-```ts
-export const instant = false
-```
-
-## Partial Prefetching (`16.3.0`)
-
-The top-level `partialPrefetching` flag makes production prefetching fetch and session-cache one reusable loading shell per distinct route rather than one response per link. The Navigation Inspector can pause a navigation at that shell during development.
-
-```ts
-const nextConfig = {
-  cacheComponents: true,
-  partialPrefetching: true,
-}
-
-export default nextConfig
-```
-
-`<Link prefetch={true}>` additionally includes per-link synchronous or cached content known at build time. `export const prefetch = 'allow-runtime'` extends the work to request-time cached content, increasing server load.
+Remove `experimental.viewTransition` from your Next.js configuration when upgrading to `16.4.0-canary.13`, where the flag has already been removed. [Flag removal reference](https://github.com/vercel/next.js/pull/98116)

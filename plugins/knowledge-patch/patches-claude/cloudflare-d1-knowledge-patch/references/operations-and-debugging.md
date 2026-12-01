@@ -1,74 +1,66 @@
 # Operations and Debugging
 
-## HTTP API permissions
+## Write permissions
 
-An API token used for database writes through the D1 HTTP API must explicitly
-have `D1:Edit`. A token with `D1:Read` plus `Edit` on another Cloudflare product
-cannot write to D1.
+### Write permissions in the dashboard and HTTP API (2025)
 
-Coverage attribution: `2025`.
+Writes through the dashboard's Tables tab require a role with write access. HTTP API writes, including those submitted to `/query`, require `D1:Edit` even for tokens that previously worked with `D1:Read` and another product's `Edit` permission.
 
-## Automatic read-only retries
+## Read diagnostics
 
-D1 automatically attempts a retryable read-only query up to two additional
-times. The result metadata reports the number of execution attempts as
-`total_attempts`.
+### Detailed binding errors by Wrangler version
 
-Automatic read-only classification currently covers statements containing only:
+D1 database and prepared-statement methods throw an `Error` on failure. Log `error.message` for the detailed diagnostic. With Wrangler versions before 3.1.1, read `error?.cause?.message` for the detail.
 
-- `SELECT`
-- `EXPLAIN`
-- `WITH`
+### Binding error codes
 
-Applications should continue to retry other business-level idempotent queries
-themselves. If an attempted automatic retry makes a modification, D1 rolls it
-back to guard against side effects.
+`D1_ERROR` is a generic prefix. Read the rest of the message to identify the failure. `D1_EXEC_ERROR` includes the failing line number, `D1_TYPE_ERROR` can indicate a bound `undefined` (use `null` for SQL NULL), and `D1_COLUMN_NOTFOUND` identifies a missing selected column.
 
-## Execution metadata
+### HTTP query error statuses
 
-`D1Result.meta` includes:
+The D1 HTTP query API returns `400 Bad Request` for invalid SQL and `429 Too Many Requests` when the database is overloaded.
 
-- `served_by_region`, identifying the serving region;
-- `served_by_primary`, indicating whether the primary served the request;
-- `timings.sql_duration_ms`, measuring SQL execution inside the database and
-  excluding network time.
+## Retries and resource failures
 
-Serving-region fields appear on all remote D1 results whether or not Sessions or
-read replication are used. During local `wrangler dev`, they are `undefined`.
+### Automatic read-only query retries (2025)
 
-The result’s `results` field is an empty array when a query returns no rows and
-`null` when results do not apply.
+D1 makes up to two retries on retryable errors for queries it classifies as read-only, covering `SELECT`, `EXPLAIN`, and read-only `WITH` queries. Read `D1Result.meta.total_attempts` for the total execution attempts, including the initial attempt.
 
-## Reading error details
+### Transient errors and safe retries
 
-D1 database and prepared-statement methods throw ordinary `Error` objects. In
-current Wrangler versions, detailed diagnostics are in `message`. Versions
-before 3.1.1 instead put the detail in `cause.message`.
+D1 documents retrying the following failures. Retry at the application level only when the operation is idempotent.
 
-```ts
-try {
-  await env.DB.exec(sql);
-} catch (error) {
-  const e = error as Error & { cause?: { message?: string } };
-  console.error(e.cause?.message ?? e.message);
-}
+- `D1 DB reset because its code was updated.`
+- `Internal error while starting up D1 DB storage caused object to be reset.`
+- `Internal error in D1 DB storage caused object to be reset.`
+- `Network connection lost.`
+- `Cannot resolve D1 DB due to transient issue on remote node.`
+- `Can't read from request stream because client disconnected.` Keep the connection open through execution when retrying.
+
+If an automatic retry makes a database write, D1 rolls back that attempt.
+
+### Read replica disconnection
+
+`Replica disconnected from primary.` indicates a network error between a read replica and its primary. Apply the transient-error retry policy to this failure.
+
+### Storage timeouts, overload, and resource resets
+
+For `D1 DB storage operation exceeded timeout which caused object to be reset.`, `D1 DB is overloaded. Requests queued for too long.`, `D1 DB is overloaded. Too many requests queued.`, or `D1 DB's isolate exceeded its memory limit and was reset.`, optimize queries, spread requests over time, or shard the workload. For `D1 DB exceeded its CPU time limit and was reset.`, split the query into smaller shards.
+
+## Timing, analytics, and index recommendations
+
+### SQL execution timing
+
+Read `meta.timings.sql_duration_ms` for the query's execution time in milliseconds on the database instance, excluding network time.
+
+### Per-database metrics through GraphQL
+
+The GraphQL Analytics API exposes per-database read and write rates, query response sizes, and query latency percentiles.
+
+### D1 Insights index recommendations (2026-11-cloudflare-d1-release-notes)
+
+D1 Insights recommendations include a `CREATE INDEX` statement, the queries it is expected to speed up, and their usage metrics. You can enable or disable recommendations through the dashboard, the `cf` CLI, or the API.
+
+```sh
+npx cf@latest d1 insights recommendations
 ```
-
-## Choose remediation by error class
-
-Retry candidates include:
-
-- database code or storage resets;
-- lost connections;
-- transient remote-node resolution failures;
-- disconnected request streams.
-
-For a disconnected stream, also keep the connection open through query
-execution.
-
-Do not blindly retry resource and capacity failures:
-
-- Maximum account or database size requires deletion, a plan upgrade, or
-  sharding.
-- Storage timeouts, queue overload, isolate-memory resets, and CPU-limit resets
-  require query optimization, load spreading, smaller operations, or sharding.

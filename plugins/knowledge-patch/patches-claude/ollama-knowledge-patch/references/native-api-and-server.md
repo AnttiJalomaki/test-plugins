@@ -1,116 +1,125 @@
 # Native API and server operation
 
-## Thinking and tool messages
+## Thinking, tools, and generation behavior
 
-For thinking-capable models, both `POST /api/generate` and `POST /api/chat`
-accept `think` as a boolean or one of `"low"`, `"medium"`, `"high"`, and
-`"max"`. Chat responses place the reasoning trace in `message.thinking`,
-separate from the answer.
+### Thinking controls
 
-```sh
-curl http://localhost:11434/api/chat -d '{"model":"gpt-oss:20b","messages":[{"role":"user","content":"Solve this carefully."}],"think":"high","stream":false}'
-```
+For supported models, `POST /api/generate` and `POST /api/chat` accept a top-level `think` boolean or one of `"low"`, `"medium"`, `"high"`, and `"max"`. Chat puts the model's reasoning in `message.thinking`. [Generate request fields](sources/_index-rest-api.md#parameters) · [Chat request fields](sources/_index-rest-api.md#parameters-1)
 
-Tool calls may be streamed. After executing one, append its result to history
-with role `tool` and include `tool_name`; the name associates the result with
-the requested function.
+Starting in 0.40.17, a request to disable thinking selects the model’s lowest supported reasoning level. [Release notes](sources/2026-11-ollama-ollama-release-notes.md#v04017)
 
-```json
-{"role":"tool","content":"11 degrees celsius","tool_name":"get_weather"}
-```
+Attribution: `2026-11-ollama-ollama-release-notes`.
 
-## Blob upload and model creation
+### Read tool calls as chat streams
 
-`POST /api/create` can create a model from GGUF or Safetensors content uploaded
-to `POST /api/blobs/sha256:<digest>`. Use `HEAD` on the same blob path to avoid
-uploading content already present. In the create request, map each filename to
-its `sha256:<digest>` under `files`; put LoRA mappings under `adapters`.
+Collect `message.tool_calls` as chunks arrive on `POST /api/chat`. A tool call can arrive with `done: false`, with its `function.arguments` already a JSON object, and the final chunk can report `done_reason: "stop"`. [Streamed tool call example](sources/_index-rest-api.md#chat-request-streaming-with-tools)
 
-```sh
-digest=$(sha256sum model.gguf | cut -d ' ' -f 1)
-curl -T model.gguf -X POST "http://localhost:11434/api/blobs/sha256:$digest"
-curl http://localhost:11434/api/create -d "{\"model\":\"my-model\",\"files\":{\"model.gguf\":\"sha256:$digest\"}}"
-```
+### JSON Schema keywords in tool definitions
 
-The same create endpoint can quantize an unquantized source through
-`quantize`. Supported values are `q4_K_M`, `q4_K_S`, and `q8_0`; prefer
-`q4_K_M` or `q8_0`.
+Starting in 0.40.17, tool definitions sent through the API retain JSON Schema keywords beyond the fields the server explicitly models. [Release notes](sources/2026-11-ollama-ollama-release-notes.md#v04017)
 
-```sh
-curl http://localhost:11434/api/create -d '{"model":"llama3.2:quantized","from":"llama3.2:3b-instruct-fp16","quantize":"q4_K_M"}'
-```
+Attribution: `2026-11-ollama-ollama-release-notes`.
 
-For local Modelfile and CLI creation paths, see
-[Model creation](model-creation.md).
+### Manage context in raw generation
 
-## Embeddings
+With `raw: true`, `POST /api/generate` expects the complete templated prompt and omits the deprecated `context` array from the response. Keep any conversation state on the client in this mode. [Raw mode example](sources/_index-rest-api.md#request-raw-mode)
 
-`POST /api/embed` supersedes `/api/embeddings`. Its `input` accepts one string
-or a list of strings, and its response contains an embeddings matrix. Set
-`dimensions` when a smaller output vector is needed.
+### Runaway repetition threshold
 
-Input truncation is enabled by default. Set `truncate: false` to make an
-overlong input fail instead of being silently shortened.
+Starting in 0.34.1, the runaway repetition detector requires 100 repeated tokens, reducing false positives on output such as OCR transcriptions. [Release notes](sources/2026-09-ollama-ollama-release-notes.md#v0341)
+
+Attribution: `2026-09-ollama-ollama-release-notes`.
+
+## Lifecycle and download progress
+
+### Identify chat model load and unload responses
+
+Send `messages: []` to `POST /api/chat` to preload a model, or include `keep_alive: 0` with that empty array to unload it. The response uses `done: true` and sets `done_reason` to `"load"` or `"unload"`. [Load example](sources/_index-rest-api.md#load-a-model-1) · [Unload example](sources/_index-rest-api.md#unload-a-model-1)
 
 ```sh
-curl http://localhost:11434/api/embed -d '{"model":"all-minilm","input":["first text","second text"],"truncate":false}'
+curl -fsS http://localhost:11434/api/chat --json '{"model":"llama3.2","messages":[],"keep_alive":0}'
 ```
 
-## Native image generation
+### Resume a model pull and track its progress
 
-Experimental image generation uses `POST /api/generate`; the endpoint detects
-image-generation models automatically. Set `width`, `height`, and `steps` in
-the request. Streamed events expose `completed` and `total`; the final `image`
-value is base64-encoded.
+Retry a cancelled `POST /api/pull` request to resume the download. Concurrent pulls of the same model share progress, and each streamed layer update is keyed by `digest` and can omit `completed` before any bytes arrive. [Pull behavior](sources/_index-rest-api.md#pull-a-model) · [Progress response](sources/_index-rest-api.md#response-32)
+
+## Context configuration
+
+### Override the context window default
+
+The FAQ lists a 4,096-token default and documents `OLLAMA_CONTEXT_LENGTH` as the server-wide override. In an interactive session, use `/set parameter num_ctx 8192` to change the window for that session. [Context window settings](sources/ollama-faq.md#how-can-i-specify-the-context-window-size)
 
 ```sh
-curl http://localhost:11434/api/generate -d '{"model":"x/z-image-turbo","prompt":"a sunset over mountains","width":1024,"height":768}'
+OLLAMA_CONTEXT_LENGTH=8192 ollama serve
 ```
 
-This endpoint is subject to the version boundary documented under
-[Version boundaries for image generation](acceleration-images-and-scheduling.md#version-boundaries-for-image-generation).
+### Change context shift without reloading
 
-## Local-only server operation
+Starting in 0.40.17, changing the context shift setting takes effect without a model reload. [Release notes](sources/2026-11-ollama-ollama-release-notes.md#v04017)
 
-Disable hosted models and web search by setting `disable_ollama_cloud` in
-`~/.ollama/server.json`, or by launching the server with
-`OLLAMA_NO_CLOUD=1`. Restart the server after changing the JSON file. Confirm
-the effective setting in logs as `Ollama cloud disabled: true`.
+Attribution: `2026-11-ollama-ollama-release-notes`.
 
-```json
-{
-  "disable_ollama_cloud": true
-}
-```
+## Prompt timing and model inspection
 
-## Concurrency and queue limits
+### Cached prompt reporting and uncached evaluation time
 
-The server scheduling environment variables have these defaults:
+Starting in 0.33.3, the server reports a cached prompt-token count. [Release notes](sources/ollama-0.33.3-releases.md#whats-changed)
 
-| Variable | Default | Effect |
-| --- | --- | --- |
-| `OLLAMA_MAX_LOADED_MODELS` | Three times the GPU count, or three for CPU inference | Maximum resident models |
-| `OLLAMA_NUM_PARALLEL` | One per model | Parallel requests handled by each loaded model |
-| `OLLAMA_MAX_QUEUE` | 512 | Waiting requests before excess work receives HTTP 503 |
+On the final streamed `POST /api/generate` response, `prompt_eval_duration` measures only the evaluation of uncached prompt tokens. Subtract `prompt_eval_cached_count` from `prompt_eval_count` to get the token count for that duration. [Final streamed response fields](sources/_index-rest-api.md#response)
 
-Parallel requests multiply the model's context allocation and memory use by
-the parallel count. Size `OLLAMA_NUM_PARALLEL` together with context length,
-not independently.
+Attribution: `0.33.0`.
+
+### Discover a model’s thinking controls
+
+Starting in 0.34.3, `ollama show` reports the model’s thinking levels and default, and `/api/show` returns them as `thinking.values` and `thinking.default`. Set `MODEL` to the model you want to inspect. [CLI and API examples](sources/2026-09-ollama-ollama-release-notes.md#v0343)
 
 ```sh
-OLLAMA_MAX_LOADED_MODELS=2 OLLAMA_NUM_PARALLEL=4 OLLAMA_MAX_QUEUE=128 ollama serve
+ollama show "$MODEL"
+curl -fsS http://localhost:11434/api/show --json "{\"model\":\"$MODEL\"}"
 ```
 
-## Flash Attention and K/V cache memory
+Attribution: `2026-09-ollama-ollama-release-notes`.
 
-Flash Attention is selected automatically when supported. Force it on or off
-with `OLLAMA_FLASH_ATTENTION=1` or `OLLAMA_FLASH_ATTENTION=0`.
+### Inspect renderer, parser, and chat template source
 
-When Flash Attention is enabled, `OLLAMA_KV_CACHE_TYPE` changes the global K/V
-cache default. `f16` is the default; `q8_0` takes roughly half its memory, and
-`q4_0` roughly one quarter. Quantization trades increasing quality loss for
-the memory reduction.
+Starting in 0.40.7, `ollama show` reports a model’s renderer, parser, and chat template provenance. Read the same values from `renderer`, `parser`, and `template_source` in the `POST /api/show` response. [Model metadata](sources/2026-10-ollama-ollama-release-notes.md#v0407)
+
+Attribution: `2026-10-ollama-ollama-release-notes`.
+
+### Retrieve full tokenizer metadata
+
+Set `verbose: true` on `POST /api/show` to populate arrays such as `tokenizer.ggml.tokens`, `tokenizer.ggml.token_type`, and `tokenizer.ggml.merges` in `model_info`. [Show response example](sources/_index-rest-api.md#response-29)
 
 ```sh
-OLLAMA_FLASH_ATTENTION=1 OLLAMA_KV_CACHE_TYPE=q8_0 ollama serve
+curl -fsS http://localhost:11434/api/show --json '{"model":"llava","verbose":true}'
+```
+
+## Native embeddings
+
+### Set embedding length on the native endpoint
+
+Pass `dimensions` in `POST /api/embed` to request a specific number of values in each embedding. [Embedding request fields](sources/_index-rest-api.md#parameters-7)
+
+```sh
+curl -fsS http://localhost:11434/api/embed --json '{"model":"all-minilm","input":"A short example.","dimensions":128}'
+```
+
+## Reverse proxies, tunnels, and browser origins
+
+### Set the upstream Host header for a loopback server
+
+When forwarding to the loopback-bound server, set the upstream `Host` header to `localhost:11434`. Use `proxy_set_header Host localhost:11434;` in the reverse proxy configuration or set the header when opening a tunnel. [Reverse proxy](sources/ollama-faq.md#how-can-i-use-ollama-with-a-proxy-server) · [Tunnel flags](sources/ollama-faq.md#how-can-i-use-ollama-with-ngrok) · [Alternative tunnel flags](sources/ollama-faq.md#how-can-i-use-ollama-with-cloudflare-tunnel)
+
+```sh
+ngrok http 11434 --host-header="localhost:11434"
+cloudflared tunnel --url http://localhost:11434 --http-host-header="localhost:11434"
+```
+
+### Allow browser extension origins
+
+Add the extension origin to the server's comma-separated `OLLAMA_ORIGINS` setting. The wildcards below allow every extension from the three listed browser schemes. [Allowed origins](sources/ollama-faq.md#how-can-i-allow-additional-web-origins-to-access-ollama)
+
+```sh
+OLLAMA_ORIGINS='chrome-extension://*,moz-extension://*,safari-web-extension://*' ollama serve
 ```

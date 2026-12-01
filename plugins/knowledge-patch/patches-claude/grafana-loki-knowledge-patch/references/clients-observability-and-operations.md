@@ -1,95 +1,130 @@
 # Clients, observability, and operations
 
-## Lambda-promtail preprocessing (3.4.0)
+## Collectors and log forwarding
 
-Lambda-promtail accepts Prometheus-style relabel configuration. Use relabeling
-to mutate or filter entries before they are sent to Loki. Its Terraform
-deployment also exposes a variable for the S3 bucket-notification filter
-prefix.
+### Lambda-promtail relabeling (3.4.0)
 
-Lambda-promtail is not covered by Promtail's deprecation or removal; do not
-remove it merely because a Promtail migration is underway.
+Use Prometheus-style relabeling rules in lambda-promtail to rewrite labels or drop entries before forwarding them to Loki.
 
-## Logcli behavior
+### Lambda-promtail S3 notification filtering (3.4.0)
 
-### Proxy and common-label output (3.4.0)
+The lambda-promtail Terraform module accepts an S3 key prefix filter for bucket notifications. Set it to invoke the Lambda only for objects under the chosen prefix.
 
-`logcli` can opt in to `ProxyFromEnvironment`, allowing the environment's proxy
-settings to govern its connections. Its output includes common labels, so
-parsers should tolerate that additional label context.
+### Lambda-promtail S3 bucket ownership (3.4.0)
 
-### Delete operations (3.6.0)
+Lambda-promtail no longer verifies S3 bucket ownership when fetching logs.
 
-`logcli` includes commands for deletion workflows. Use the CLI commands rather
-than constructing deletion requests indirectly when an operational runbook can
-use the supported surface.
+### Promtail Kubernetes discovery (3.4.0-update-2)
 
-### Custom request headers (3.7.0)
+With API-level node filtering enabled, Promtail fetches pod metadata only for pods running on the current node.
 
-`logcli` can attach custom headers. This is useful when gateways require
-deployment-specific routing or authentication headers.
+### Fluentd gzip compression (3.6.0)
 
-## Ruler operations
+Set this directive in the Fluentd Loki output to compress push bodies. [Fluentd output change](https://github.com/grafana/loki/issues/18995)
 
-### Query attribution (3.4.0)
+```text
+compress gzip
+```
 
-Queries issued by the ruler carry the rule name and rule type in query tags.
-Use those tags to attribute query load and troubleshoot expensive rules.
+### Fluent Bit structured metadata (3.6.0)
 
-### Rule checking (3.6.0)
+The Fluent Bit v4 `out_loki` output plugin supports sending structured metadata with log entries. [Fluent Bit output change](https://github.com/grafana/loki/issues/17200)
 
-The ruler's rule checker can validate a namespace and group. Include this
-targeted validation in rule delivery workflows when a full rule-set check is
-unnecessary.
+## Logcli and diagnostic commands
 
-## Discovery and networking
+### Logcli environment proxy (3.4.0)
 
-### Configured memberlist interfaces (3.4.0)
+Logcli can opt in to reading the proxy settings from the environment, including `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY`.
 
-Memberlist respects configured interface names when choosing its advertise
-address. Set the intended interfaces explicitly on multi-homed hosts.
+### Logcli request headers (3.7.0)
 
-### IPv6 discovery (3.5.0)
+Logcli accepts custom HTTP request headers, which lets it query endpoints that require extra headers. [Logcli headers](https://github.com/grafana/loki/issues/20231)
 
-The query frontend can resolve IPv6 addresses. IPv6 interfaces listed in
-`common.instance_interface_names` are valid sources for memberlist's advertise
-address.
+### Common labels in Logcli (3.4.0-update-2)
 
-### Component-wide IPv6 enablement (3.6.0)
+Logcli can include labels shared by all returned streams in its query output.
 
-`common.instance_enable_ipv6` propagates to every component. Prefer the common
-setting when IPv6 behavior should be consistent throughout the deployment.
+### Logcli diagnostic logging (3.6.0)
 
-## Tracing migration (3.6.0)
+Use Logcli's `--log.level` flag to control diagnostic verbosity. [Log level flag](https://github.com/grafana/loki/issues/19136)
 
-Loki uses OpenTelemetry internally instead of OpenTracing. Existing operational
-configuration remains available through `JAEGER_`-prefixed environment
-variables, and traces are exported in Jaeger format. Update instrumentation
-expectations without unnecessarily renaming the retained configuration surface.
+### Logcli deletion commands (3.6.0)
 
-## Fluent outputs (3.6.0)
+Use Logcli's delete commands to manage log deletion requests from the command line. [Logcli deletion support](https://github.com/grafana/loki/issues/18375)
 
-Fluent Bit v4's `out_loki` plugin can send structured metadata. The Fluentd
-plugin accepts `compress gzip`. Validate receiver limits when enabling richer
-metadata or compressed transport.
+### Loki health command (3.7.0)
 
-## Health command (3.6.0)
+Use `loki health` to check health from the Loki CLI. [Health command](https://github.com/grafana/loki/issues/20313)
 
-Use `loki health` for command-line health checks. It provides a Loki-native
-health surface for probes and operator diagnostics.
+### Lokitool namespace filtering (3.7.0)
 
-## Operational UI architecture (3.6.0)
+Lokitool accepts regular expressions for matching rule namespaces. [Namespace filtering](https://github.com/grafana/loki/issues/20209)
 
-The Operational UI's JavaScript lives in a Grafana plugin, while its server
-APIs remain in Loki. Enabling the UI in the Helm chart enables those APIs on
-queriers, and the gateway forwards UI requests to them. Troubleshoot the
-plugin, querier API enablement, and gateway routing as separate layers.
+### Tenant output in data object inspection (3.6.0-update-2)
 
-## Canary and lokitool controls (3.7.0)
+The `dump` and `stats` subcommands of `dataobj-inspect` print tenant information alongside the object data. [Tenant output](https://github.com/grafana/loki/pull/19033)
 
-The canary accepts an arbitrary label set for its query, allowing its probe to
-match deployment-specific labels.
+## Docker logging integration
 
-`lokitool` adds regular-expression namespace filtering, uses the updated ruler
-path, and accepts alternative TLS environment variables. Check wrapper scripts
-for the path and environment-variable changes.
+### ARM64 Docker logging driver (3.4.0)
+
+The Loki Docker logging driver is available for ARM64 hosts.
+
+### Docker logging plugin publication (3.7.4)
+
+Loki resumed publishing its Docker logging plugin with this release. [Plugin publishing](https://github.com/grafana/loki/issues/22818)
+
+## Tracing, metrics, and query attribution
+
+### OpenTelemetry tracing (3.6.0)
+
+Loki uses OpenTelemetry for tracing and accepts `JAEGER_*` environment variables for exporting traces in Jaeger format. [Tracing change](https://github.com/grafana/loki/pull/17859)
+
+### Ruler query tags (3.4.0)
+
+Queries made by the ruler carry the rule name and rule type as query tags, so operators can attribute query activity to individual rules.
+
+### Analytics client TLS (3.4.0)
+
+The analytics client accepts TLS configuration for its outgoing connections.
+
+### Optional Thanos dashboard (3.6.0-update-2)
+
+The Loki mixin lets deployments omit the Thanos dashboard when generating dashboards. [Dashboard option](https://github.com/grafana/loki/issues/18749)
+
+### Canary query labels (3.7.0)
+
+Loki Canary accepts a custom set of labels for its queries. Use them to select the canary streams in your deployment. [Canary query labels](https://github.com/grafana/loki/issues/17008)
+
+## Network addresses and server TLS
+
+### Common IPv6 setting (3.6.0)
+
+Set the following to enable IPv6 through the common configuration for all components. [IPv6 configuration](https://github.com/grafana/loki/issues/18254)
+
+```yaml
+common:
+  instance_enable_ipv6: true
+```
+
+### Memberlist advertise address (3.4.0)
+
+Memberlist respects the configured interface names when selecting its advertise address.
+
+### Server TLS curve preferences (2026-11-grafana-loki-release-notes)
+
+Loki 3.7.10 lets you configure the server's TLS curve preferences to control which groups it uses for key exchange. [TLS curve preferences](https://github.com/grafana/loki/issues/25796)
+
+## Container paths, WAL recovery, and shutdown
+
+### Container working directory (3.7.0)
+
+The Loki container starts in `/`. Resolve relative paths against that directory when configuring the container. [Container working directory](https://github.com/grafana/loki/issues/19941)
+
+### Ingester WAL recovery (2026-10-grafana-loki-release-notes)
+
+Loki 3.7.9 preserves record order during concurrent appends to the ingester’s write-ahead log (WAL), preventing a failure that could make the WAL unrecoverable. [WAL ordering fix](https://github.com/grafana/loki/issues/25125)
+
+### Shutdown with the internal server enabled (2026-11-grafana-loki-release-notes)
+
+Loki 3.7.10 fixes a hang during shutdown when the internal server is enabled. [Shutdown fix](https://github.com/grafana/loki/issues/25721)

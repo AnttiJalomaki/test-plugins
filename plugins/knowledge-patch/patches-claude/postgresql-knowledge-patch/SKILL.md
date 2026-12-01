@@ -1,7 +1,7 @@
 ---
 name: postgresql-knowledge-patch
 description: PostgreSQL
-version: "18.0"
+version: "19.0"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,242 +10,215 @@ metadata:
 
 # PostgreSQL Knowledge Patch
 
-Use this skill when writing SQL, planning an upgrade, operating a cluster,
-building a client, or maintaining an extension. Start with the checks below, then open the topic reference that matches the task.
+Load this skill when writing or reviewing PostgreSQL SQL, upgrade plans,
+server configuration, replication, backup procedures, monitoring, client code,
+or extensions. Use the topic references for complete guidance and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Clients, Authentication, and Command-Line Tools](references/clients-and-cli.md) | MD5 migration, OAuth, TLS, libpq, wire protocol, psql, pgbench, notification failures |
-| [COPY, Backup, and Maintenance](references/copy-backup-and-maintenance.md) | Safe maintenance paths, inheritance-aware vacuum, tolerant COPY, incremental backup, dump/restore, file operations |
-| [Extensions, Modules, and Foreign Data Wrappers](references/extensions-and-fdw.md) | Extension discovery and APIs, injection points, bundled modules, postgres_fdw, file_fdw, pgcrypto |
-| [SQL/JSON and JSON Processing](references/json.md) | SQL-standard JSON query functions, JSON_TABLE, constructors, path conversions, null handling |
-| [Migration and Compatibility](references/migration-and-compatibility.md) | Removed settings, catalog changes, checksums, pg_upgrade, security repairs, build requirements, release availability |
-| [Observability, Statistics, and Planning](references/observability-and-planning.md) | Asynchronous I/O, vacuum progress, statistics, EXPLAIN, logging, NUMA |
-| [Replication and Recovery](references/replication-and-recovery.md) | Failover slots, standby synchronization, replica conversion, generated-column publication, apply conflicts |
-| [SQL, Types, and Schema Design](references/sql-and-schema.md) | UUIDv7, generated columns, RETURNING, MERGE, temporal constraints, privileges, collations, PL/pgSQL |
+| [Migration and compatibility](references/migration-and-compatibility.md) | Index and foreign-key repairs, locale changes, encoding, upgrade configuration, release availability and support |
+| [Clients and CLI](references/clients-and-cli.md) | Authentication, TLS, session identity, libpq, psql, pgbench, notification recovery |
+| [COPY, backup, and maintenance](references/copy-backup-and-maintenance.md) | COPY filters, dump compatibility, backups, maintenance privileges, autovacuum, I/O and caches |
+| [Observability and planning](references/observability-and-planning.md) | Monitoring changes, statistics resets and preservation, wait events, planner advice, JIT |
+| [Replication and recovery](references/replication-and-recovery.md) | WAL boundaries, standby replay, logical slots, failover, replication origins and values |
+| [SQL and schema](references/sql-and-schema.md) | Constraints, partitions, triggers, PL/pgSQL, time zones, UUIDs, collations |
+| [JSON](references/json.md) | Constructors, nulls, serialization, record validation, paths, SQL/JSON query functions, JSON_TABLE |
+| [Extensions and FDW](references/extensions-and-fdw.md) | C receive functions, index handlers, planner hooks, SCRAM passthrough, remote transaction modes |
 
-## Check breaking changes before migration
+## Breaking changes and upgrade actions
 
-### Checksums now start enabled
+### Authentication and dump compatibility
 
-`initdb` enables data checksums by default. If an unchecked cluster is
-intentional, say so explicitly:
+PostgreSQL 19 removes RADIUS authentication: replace `radius` rules in
+`pg_hba.conf` before upgrading. Successful MD5 password authentication issues
+a warning; `md5_password_warnings = off` suppresses it.
 
-```sh
-initdb --no-data-checksums -D new-cluster
-```
+PostgreSQL 19 fixes `standard_conforming_strings` at `on` and removes
+`escape_string_warning`. Regenerate older dumps made with
+`standard_conforming_strings = off` using version 19 or later of `pg_dump` or
+`pg_dumpall`, or create the dumps with the setting enabled.
+From 17.6, plain dump scripts can use `\restrict`; restore these scripts with
+a psql client that supports it.
 
-Source and destination checksum settings must match for `pg_upgrade`.
+### Upgrade blockers and lock capacity
 
-### Generated columns now default to virtual
+Before `pg_upgrade` to PostgreSQL 19, rename databases, roles, or tablespaces
+whose names contain carriage returns or line feeds. Drop indexes using
+`btree_gist` operator classes for `inet` or `cidr` before upgrading and recreate
+them with the built-in GiST operator classes, now the defaults for both types.
+Migrate databases using `MULE_INTERNAL` by dumping and restoring with a
+supported encoding.
 
-An omitted storage keyword means compute-on-read. Add `STORED` when the value
-must be materialized during writes:
+PostgreSQL 19 defaults `max_locks_per_transaction` to 128. Double an explicit
+value carried over from an older release to keep equivalent lock capacity
+under the new allocation scheme. Remove `io_workers` from carried-forward
+configuration; four settings replace it for automatic I/O worker scaling.
 
-```sql
-CREATE TABLE line_item (
-  quantity integer,
-  unit_price numeric,
-  total numeric GENERATED ALWAYS AS (quantity * unit_price) STORED
-);
-```
+### Index and constraint repairs
 
-### Parent maintenance includes children
+After updating to 14.24, run `REINDEX INDEX` on `btree_gist` indexes over
+`float4` or `float8` columns that might contain `NaN`, and over `bit` or
+`bit varying` columns. Also reindex B-tree indexes over `ltree` values with
+more than about 14,653 labels.
 
-`VACUUM` and `ANALYZE` on an inheritance parent process child relations. Use
-`ONLY` when parent-only behavior is required:
+After the relevant updates, drop and recreate affected detached-partition
+foreign keys referencing partitioned tables (17.1), and self-referencing
+foreign keys on partitioned tables that gained partitions after constraint
+creation (17.5). Correct violating rows first; use the 17.1 diagnostic query
+to identify affected detached-table constraints.
 
-```sql
-VACUUM (ONLY, ANALYZE) measurements;
-```
+For PostgreSQL 18, each referencing/referenced foreign-key column pair must
+both use deterministic collations or share the same nondeterministic collation.
+Correct incompatible pairs before dump/restore or `pg_upgrade`.
 
-### Maintenance uses a safe search path
+### Locale-dependent stored data
 
-Functions invoked by expression indexes or materialized views must qualify
-non-default objects or set their own path:
+After `pg_upgrade` to PostgreSQL 18, rebuild full-text search and `pg_trgm`
+indexes on clusters whose non-libc provider differs from libc for `LC_CTYPE`
+character handling.
 
-```sql
-ALTER FUNCTION app.normalize(text)
-  SET search_path = pg_catalog, app;
-```
+PostgreSQL 19 classifies characters during full-text search and `pg_trgm`
+parsing with each database's locale provider. After `pg_upgrade`, recompute stored `tsvector` values where
+that non-libc provider classifies characters differently from its `LC_CTYPE`.
+Also rebuild indexes using `dmetaphone()`, `dmetaphone_alt()`, `soundex()`,
+`metaphone()`, or `difference()` after upgrading.
 
-### Authentication and cluster definitions need review
+### COPY, foreign transactions, and empty JSON arrays
 
-- MD5 password authentication is deprecated; migrate password storage and
-  `pg_hba.conf` rules.
-- Unlogged partitioned tables are rejected.
-- Session time-zone abbreviations take precedence over
-  `timezone_abbreviations` entries.
-- Deferred `AFTER` triggers run as the role active when the event was queued.
-- Full-text-search and `pg_trgm` indexes may need reindexing after a
-  default-collation-provider change.
+In PostgreSQL 18, server-side `COPY FROM` treats `\.` in CSV files as data;
+in psql scripts feeding CSV to `COPY FROM STDIN`, a line containing only `\.`
+still ends input. Check `\copy` scripts using older psql clients against an
+18 server. PostgreSQL 19 rejects system columns in `COPY FROM ... WHERE`;
+rewrite affected filters to use ordinary columns.
 
-Read [Migration and Compatibility](references/migration-and-compatibility.md)
-before running upgrade automation; it covers removed settings, catalog
-renames, constraint repair, changed statistics preservation, and build floors.
+PostgreSQL 19 `postgres_fdw` passes `READ ONLY` and `DEFERRABLE` status to
+remote sessions, so local `READ ONLY` transactions cannot modify remote rows.
+`SELECT json_array(SELECT 1 WHERE false);` now returns `[]` in PostgreSQL 19;
+update callers that tested for SQL `NULL` on an empty result.
 
-## Use new schema primitives
+### Monitoring and extension interfaces
 
-### Create time-ordered UUIDs
+In PostgreSQL 18, `pg_stat_io` replaces `op_bytes` with `read_bytes`,
+`write_bytes`, and `extend_bytes`. Move `wal_write`, `wal_sync`,
+`wal_write_time`, and `wal_sync_time` monitoring from `pg_stat_wal` to WAL
+rows in `pg_stat_io`, where `track_wal_io_timing` applies.
 
-`uuidv7()` generates a time-ordered identifier. An optional interval shifts
-its embedded timestamp:
+For PostgreSQL 19, in `pg_stat_subscription_stats`, replace `sync_error_count`
+with `sync_table_error_count` for table synchronization errors. The wait-event type
+`BUFFERPIN` becomes `BUFFER`, and `BufferPin` becomes `BufferCleanup`;
+replace `BufferContent` matches with handling for `BufferShared`,
+`BufferShareExclusive`, and `BufferExclusive`.
 
-```sql
-SELECT uuidv7(), uuidv7(interval '-1 hour');
-```
+Use static storage for routine structures returned by index access method
+handlers in PostgreSQL 19. Port extensions using removed `get_relation_info_hook`
+to `build_simple_rel_hook`, which runs at a different planning point.
+Since 17.0, user-defined data type receive functions may get input without a terminating
+NUL; use the buffer length or make a terminated copy before C string APIs.
 
-Use `uuid_extract_timestamp()` for version 1 or 7 timestamps and
-`uuid_extract_version()` for RFC 9562 versions. Either returns `NULL` when the
-UUID form does not support the requested metadata.
+## Maintenance, recovery, and performance
 
-### Enforce temporal keys
+### Maintenance scope and privileges
 
-`WITHOUT OVERLAPS` makes the final primary/unique-key range non-overlapping.
-`PERIOD` on the final foreign-key column requires referenced ranges to cover
-the referencing range:
+Maintenance operations such as `CREATE INDEX`, `REFRESH MATERIALIZED VIEW`,
+and `VACUUM` use a restricted `search_path` in PostgreSQL 17. If a function
+called by an expression index or materialized view needs objects outside that
+path, give it an explicit path through trusted schemas.
+Grant `MAINTAIN` on a relation or grant `pg_maintain` across relations for
+`VACUUM`, `ANALYZE`, `REINDEX`, `REFRESH MATERIALIZED VIEW`, `CLUSTER`, and
+`LOCK TABLE`.
 
-```sql
-CREATE TABLE room_prices (
-  room_id bigint,
-  valid_at daterange,
-  UNIQUE (room_id, valid_at WITHOUT OVERLAPS)
-);
+In PostgreSQL 18, parent `VACUUM` and `ANALYZE` also process inheritance
+children. Use `ANALYZE ONLY public.events;` for the partitioned parent's
+statistics without analyzing each partition. PostgreSQL 19 provides
+`REPACK (CONCURRENTLY) public.events;` to reclaim disk space while keeping
+the table available for reads and writes.
 
-CREATE TABLE bookings (
-  room_id bigint,
-  stay daterange,
-  FOREIGN KEY (room_id, PERIOD stay)
-    REFERENCES room_prices (room_id, PERIOD valid_at)
-);
-```
+### Worker capacity and statistics preservation
 
-### Return row images directly
+In PostgreSQL 18, `autovacuum_worker_slots` reserves capacity at server start;
+adjust `autovacuum_max_workers` at runtime up to that count. Use
+`autovacuum_vacuum_max_threshold` to cap large-table dead-tuple thresholds.
+PostgreSQL 19's `autovacuum_max_parallel_workers` controls parallel index
+vacuuming by autovacuum. In parallel `VACUUM`, the leader and workers share
+`vacuum_cost_limit` when cost-based delay is enabled; tune for the whole operation.
 
-Data-changing statements expose `old` and `new` in `RETURNING`:
+PostgreSQL 18 `pg_upgrade` preserves ordinary optimizer statistics by default;
+extended statistics still need `ANALYZE`. Use `pg_upgrade --no-statistics` to
+opt out, or run `vacuumdb --analyze-only --missing-stats-only appdb` as a
+superuser to fill missing statistics. PostgreSQL 19 defaults JIT off;
+set `jit = on` where workloads benefit.
 
-```sql
-UPDATE products
-SET price = price * 1.05
-RETURNING id, old.price AS before, new.price AS after;
-```
+### Backup and logical replication
 
-`MERGE` also supports updatable views, `WHEN NOT MATCHED BY SOURCE`,
-`RETURNING`, and `merge_action()`.
+Enable `summarize_wal = on` and retain summaries with `wal_summary_keep_time`
+over the LSN range an incremental backup needs. `pg_combinebackup --link`
+can hard-link eligible input files into the output; use the default mode when
+input and output backups must be usable independently.
 
-## Ingest imperfect data deliberately
+Mark a subscription at creation with `WITH (failover = true)` or pass `true`
+as the fifth argument to `pg_create_logical_replication_slot()`. On the
+standby, use `sync_replication_slots` or call `pg_sync_replication_slots()`;
+on the publisher, `synchronized_standby_slots` holds logical delivery until
+specified physical slots confirm WAL.
+`pg_upgrade` can preserve valid publisher slots and subscriber state when
+the source cluster is already on 17 or later.
 
-`COPY FROM ... ON_ERROR ignore` skips conversion failures. Add `REJECT_LIMIT`
-so a bad file cannot discard an unlimited number of rows:
+PostgreSQL 19 can enable logical replication without restarting when already
+running with `wal_level = replica`, and can logically replicate sequence
+values. Use `WAIT` on a standby to wait for replay to reach the primary's write
+before reading the result.
+From 17.8, a server error processing a received `NOTIFY` closes the listening
+connection: reconnect, issue `LISTEN` again, and refresh application state if
+missed notifications could leave it stale.
 
-```sql
-COPY staging_orders FROM '/imports/orders.csv'
-WITH (
-  FORMAT csv,
-  ON_ERROR ignore,
-  REJECT_LIMIT 100,
-  LOG_VERBOSITY silent
-);
-```
+## SQL and client quick reference
 
-Monitor skipped rows through `pg_stat_progress_copy.tuples_skipped`. Be careful
-with `\.` in CSV: server-side files treat it as data, while psql recognizes an
-otherwise empty `\.` line as the end of `STDIN`.
+### SQL/JSON result semantics
 
-## Build incremental physical backups
+Query-fed `json_array` takes a single-column `SELECT` and always skips SQL
+`NULL` rows. The expression-list form supports `NULL ON NULL` or
+`ABSENT ON NULL`. Use `@?` or `jsonb_path_exists` for matching items, and
+`@@` or `jsonb_path_match` for a predicate emitting one Boolean or null result:
+even a false predicate result counts as an item for an existence check.
 
-Turn on WAL summaries, take an incremental relative to a prior manifest, then
-combine the chain into a synthetic full backup:
+`JSON_QUERY` defaults to unwrapped `jsonb`, so multiple matches trigger
+`ON ERROR`; `WITH WRAPPER` always wraps and `WITH CONDITIONAL WRAPPER` wraps
+multiple results. `JSON_VALUE` requires a single scalar, removes string quotes,
+and defaults to `text`. JSON null becomes SQL `NULL` with `JSON_VALUE` but
+stays JSON null with `JSON_QUERY`. Errors casting input to `jsonb` propagate
+before the SQL/JSON query functions' `ON ERROR` clauses apply.
 
-```conf
-summarize_wal = on
-```
+`JSON_TABLE` emits one row per row-path match and can directly reference a
+preceding `FROM` item. Sibling `NESTED PATH` matches contribute separate rows
+with `NULL` in the other sibling's columns. `FOR ORDINALITY` starts at 1,
+with a separate counter for each nested path.
 
-```sh
-pg_basebackup -D /backup/inc \
-  --incremental=/backup/full/backup_manifest
-pg_combinebackup /backup/full /backup/inc -o /backup/combined
-```
+### Constraint staging and UUID inspection
 
-Set `wal_summary_keep_time` for the backup cadence. Validate the result with
-`pg_verifybackup`; tar backups are accepted.
-
-## Query JSON with standard SQL
-
-Use `JSON_EXISTS` for path existence, `JSON_VALUE` for one scalar, and
-`JSON_QUERY` for JSON results and wrappers:
-
-```sql
-SELECT JSON_EXISTS(
-         payload,
-         'strict $.items[*] ? (@.qty > $minimum)'
-         PASSING 10 AS minimum
-       ),
-       JSON_VALUE(payload, '$.customer.id' RETURNING bigint)
-FROM orders;
-```
-
-Use `JSON_TABLE` for lateral relational projection with typed columns,
-`FOR ORDINALITY`, `EXISTS`, and nested paths. Its sibling nested paths form a
-union rather than a cross product.
-
-## Keep logical replication available through failover
-
-Create a failover-capable subscription and synchronize its slot to a standby:
-
-```sql
-CREATE SUBSCRIPTION orders_sub
-  CONNECTION 'host=publisher dbname=app'
-  PUBLICATION orders_pub
-  WITH (failover = true);
-```
-
-Coordinate `sync_replication_slots` with `synchronized_standby_slots` so
-decoded changes do not outrun the required physical standby. Bound abandoned
-slots with `idle_replication_slot_timeout`.
-
-Generated columns are published when named in a publication column list.
-Without a list, control them with `publish_generated_columns`.
-
-## Tune and observe asynchronous I/O
-
-Select the implementation with `io_method` and inspect active handles through
-`pg_aios`. Tune combining with `io_combine_limit` and
-`io_max_combine_limit`.
-
-`EXPLAIN ANALYZE` includes buffer statistics automatically and exposes richer
-memory, disk, WAL, window, bitmap-cache, and index-lookup details. Add `MEMORY`
-for planner memory and `SERIALIZE` to measure result conversion:
+PostgreSQL 18 supports named `NOT NULL` constraints in `pg_constraint`;
+`NOT VALID` checks new writes immediately and allows separate validation:
 
 ```sql
-EXPLAIN (ANALYZE, MEMORY, SERIALIZE TEXT)
-SELECT * FROM orders;
+ALTER TABLE accounts ADD CONSTRAINT accounts_email_nn NOT NULL email NOT VALID;
+ALTER TABLE accounts VALIDATE CONSTRAINT accounts_email_nn;
 ```
 
-Statistics consumers must account for I/O and WAL data moving between views,
-new per-backend reset functions, one-based memory-context levels, and renamed
-`pg_stat_statements` timing columns.
+`CHECK` and foreign key constraints declared `NOT ENFORCED` are recorded
+without checking writes. Inspect `pg_constraint.conenforced` for enforcement.
+Pass an optional `interval` to `uuidv7()` to shift its embedded timestamp.
+`uuid_extract_timestamp(uuid)` returns `timestamp with time zone` for UUID
+versions 1 and 7, and `NULL` otherwise; closeness to actual generation time
+depends on the generator. `uuid_extract_version(uuid)` returns `smallint`
+for supported RFC 9562 variants and `NULL` for other variants.
 
-## Secure client connections
+### psql and libpq
 
-For immediate TLS negotiation, use `sslnegotiation=direct` only when ALPN and
-the server version support it:
-
-```text
-host=db.example dbname=app sslmode=require sslnegotiation=direct
-```
-
-OAuth authentication uses `oauth` in `pg_hba.conf` and server validators from
-`oauth_validator_libraries`. Source builds that enable it need libcurl.
-
-Wire protocol 3.2 supports 256-bit cancel keys. Bound acceptable protocol
-versions when compatibility matters, and use the current libpq cancellation
-API when cancellation must retain encrypted transport.
-
-## Follow task-specific references
-
-Do not infer old defaults for generated-column storage, checksums, I/O
-concurrency, subscription streaming, or vacuum inheritance. Open the indexed reference whenever code, configuration, monitoring queries, or migration
-automation depends on one of these behaviors.
+Use `\startpipeline` to queue commands without waiting after each one and
+`\endpipeline` to collect results and return to normal execution.
+Use `\watch min_rows=1` to end a watch when the query returns zero rows.
+For libpq cancellation, create with `PQcancelCreate()`, use
+`PQcancelBlocking()` or drive `PQcancelStart()` and `PQcancelPoll()`, and
+release with `PQcancelFinish()`. The cancellation connection can use encryption
+when the original connection uses it.

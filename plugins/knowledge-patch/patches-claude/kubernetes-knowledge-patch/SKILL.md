@@ -1,230 +1,208 @@
 ---
 name: kubernetes-knowledge-patch
 description: Kubernetes
-version: "1.36.0"
+version: "1.37.3"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Kubernetes Knowledge Patch
+# Kubernetes compatibility guidance
 
-Use this skill before changing Kubernetes manifests, cluster configuration,
-controllers, scheduler plugins, node setup, clients, or operational tooling.
-Start with the upgrade hazards, then open the topic reference that matches the
-task. Prefer the cluster's manifests, code, tests, and observed behavior when
-they disagree with guidance.
+Load this skill when upgrading Kubernetes components, migrating API clients,
+editing workload manifests, configuring admission and identity, or working with
+DRA, storage, Services, Gateway API, kubectl, and kubeadm.
+Use the topic references for complete conditions, examples, and version-specific
+behavior. Feature maturity, defaults, and migration advice are scoped to the
+versions identified in each reference.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [API extensibility and clients](references/api-extensibility-and-clients.md) | CRDs, aggregated APIs, client-go, protobuf, serializers, streaming APIs |
-| [Control plane and observability](references/control-plane-and-observability.md) | API server, watches, APF, feature gates, metrics, diagnostics, audit, mixed-version proxy |
-| [Dynamic Resource Allocation](references/dynamic-resource-allocation.md) | ResourceClaims, ResourceSlices, DRA drivers, sharing, health, binding, quotas |
-| [Kubectl and kubeadm](references/kubectl-and-kubeadm.md) | kuberc, KYAML, command changes, kubeadm endpoints, probes, arguments |
-| [Networking and Gateway API](references/networking-and-gateway-api.md) | Services, EndpointSlices, kube-proxy, Gateway API, Ingress migration |
-| [Nodes, runtimes, and kubelet](references/nodes-runtimes-and-kubelet.md) | cgroup v2, runtime discovery, kubelet configuration, node capabilities, pressure |
-| [Security, identity, and admission](references/security-identity-and-admission.md) | authentication, authorization, ServiceAccounts, Pod identity, admission, audit |
-| [Storage](references/storage.md) | PVs, CSI, snapshots, VolumeAttributesClass, image volumes, migration |
-| [Workloads and scheduling](references/workloads-and-scheduling.md) | Pods, containers, Jobs, controllers, HPA, resize, scheduling, workload APIs |
+| [API extensibility and clients](references/api-extensibility-and-clients.md) | CRDs, validation, apply, discovery, informers, Go types, generators |
+| [Control plane and observability](references/control-plane-and-observability.md) | Startup configuration, watch caches, APF, diagnostics, metrics |
+| [Dynamic resource allocation](references/dynamic-resource-allocation.md) | DRA APIs, claims, drivers, partitions, taints, health, workload allocation |
+| [Kubectl and kubeadm](references/kubectl-and-kubeadm.md) | Preferences, CLI behavior, preflight, configuration migration, etcd |
+| [Networking and Gateway API](references/networking-and-gateway-api.md) | Services, EndpointSlices, proxy modes, DNS, Ingress conversion, Gateway policy |
+| [Nodes, runtimes, and kubelet](references/nodes-runtimes-and-kubelet.md) | Runtime compatibility, user namespaces, resource management, credentials, CRI |
+| [Security, identity, and admission](references/security-identity-and-admission.md) | Authorization, tokens, certificates, SELinux, CEL policies, webhooks, audit |
+| [Storage](references/storage.md) | Volume migration, image volumes, PVC lifecycle, CSI, snapshots |
+| [Workloads and scheduling](references/workloads-and-scheduling.md) | Resize, lifecycle, Jobs, StatefulSets, autoscaling, PodGroups, scheduler plugins |
 
-## Breaking changes and deprecations
+## Upgrade blockers and removals
 
-### Clear node startup blockers
+### Kubelet startup and runtime compatibility
 
-- Linux kubelets require cgroup v2. Treat `failCgroupV1: false` plus an
-  ignored kubeadm preflight error only as a temporary compatibility override.
-- Remove kubelet `--pod-infra-container-image`; leaving it configured prevents
-  startup.
-- Remove kubelet `--cloud-config` and `--register-schedulable`.
-  `StreamingConnectionIdleTimeout` is deprecated.
-- Let kubelet discover the cgroup driver from CRI. Manual `cgroupDriver` and
-  `--cgroup-driver` selection are deprecated; remaining configuration-flag
-  fallback is scheduled for removal in 1.38.
-- Upgrade old runtimes before relying on image volumes, strict supplemental
-  groups, user namespaces, or newer kubelet integrations.
+Before a v1.37.3 upgrade, check the `kubelet` ranges in `/etc/subuid` and
+`/etc/subgid`. Kubelet refuses to start if a configured range ends at or beyond
+`4294967295`. With the default 65,536-ID block, change
+`kubelet:65536:4294901760` to `kubelet:65536:4294836224`.
+Existing Pod directories recording the invalid top block also prevent startup:
+delete affected Pods stuck in `ContainerCreating` with `FailedCreatePodSandBox`,
+or drain the node before upgrading.
 
-### Migrate removed APIs and extension contracts
+A v1.35 Linux kubelet fails to start on cgroup v1 by default; switch hosts to
+cgroup v2 before upgrading. The cgroup-driver fallback removal is scheduled
+for v1.38, keeping containerd 1.7 supported through v1.37.
+Remove `--pod-infra-container-image` from kubelet startup and kubeadm extra
+arguments. The node reference lists the removed cAdvisor flags and metrics.
 
-- Use `resource.k8s.io/v1` for core DRA objects. Remove or recreate incompatible
-  alpha DRA data before crossing the documented upgrade boundaries.
-- Use `storage.k8s.io/v1` for `VolumeAttributesClass` and the `v1beta1`
-  `StorageVersionMigration` API; delete unsupported alpha objects first.
-- Use `admissionregistration.k8s.io/v1` for `MutatingAdmissionPolicy` and
-  migrate older stored objects before removing their served versions.
-- Use `scheduling.k8s.io/v1alpha2` for Workload and PodGroup objects. The
-  `v1alpha1` Workload API is removed.
-- Kubectl no longer accepts legacy beta CSR, EndpointSlice, Ingress, or
-  PodDisruptionBudget objects.
-- Kubernetes API Go types and extension protocols use standard protobuf.
-  Remove gogo registry and `ProtoMessage()` assumptions.
-- Scheduler extensions import framework types from
-  `k8s.io/kube-scheduler/framework` and must implement current preflight return
-  types and parallelism contracts.
+### API and configuration migrations
 
-### Remove obsolete configuration
+Kubeadm removes `kubeadm.k8s.io/v1beta3` and `PublicKeysECDSA` in v1.37.
+Use the v1.35 kubeadm binary to migrate existing configuration to `v1beta4`:
 
-- Delete removed feature-gate names. Components reject enabled features whose
-  dependencies are disabled.
-- Remove kube-apiserver cloud-provider flags and configure external cloud
-  integration separately.
-- Move leader-election locks from `configmapsleases` or `endpointsleases` to
-  `leases`.
-- Update metric names and API-group labels before upgrading dashboards and
-  alerts.
-- Configure `--peer-ca-file` before relying on mixed-version API-server
-  proxying.
-- When request-header and ordinary client CA bundles overlap, set
-  `--requestheader-allowed-names`.
-
-### Replace deprecated networking and volumes
-
-- Read Services through all labeled EndpointSlices, not the deprecated
-  Endpoints object.
-- Prefer kube-proxy `nftables`; IPVS is deprecated.
-- Replace `trafficDistribution: PreferClose` with `PreferSameZone` or
-  `PreferSameNode`.
-- Plan alternatives to `Service.spec.externalIPs` with LoadBalancer, NodePort,
-  or Gateway API.
-- Migrate Ingress NGINX deployments to Gateway API and review every approximate
-  ingress2gateway conversion.
-- Replace `gitRepo` volumes with an init container or git-sync. The old
-  feature-gate escape hatch is gone.
-- Migrate removed in-tree and flex-volume integrations to CSI before control
-  plane upgrades.
-
-### Update command and access assumptions
-
-- Write `kubectl exec POD -- COMMAND`; the separator is required.
-- Expect `kubectl debug` to use the `general` profile unless another profile is
-  selected.
-- Add `--show-events` when describing multiple objects and related events are
-  required.
-- Grant `create` on `pods/exec`, `pods/attach`, and `pods/portforward`;
-  WebSocket access no longer succeeds with only `get`.
-- Do not treat `PodReadyToStartContainers=True` as proof that image pulling is
-  complete.
-
-## Workload quick reference
-
-### Resize running Pods through the subresource
-
-`spec.containers[*].resources` is desired state; container status reports
-actual resources. Submit CPU and memory changes through the `resize`
-subresource and inspect `PodResizePending` or `PodResizeInProgress` conditions.
-
-```console
-kubectl edit pod <pod-name> --subresource resize
+```sh
+kubeadm config migrate --old-config kubeadm-v1beta3.yaml --new-config kubeadm-v1beta4.yaml
 ```
 
-Memory changes, swap, static CPU or Memory Manager policies, sidecars, init
-containers, and Pod-level resources have distinct restrictions. Read the
-workload reference before automating resize.
+Remove all `scheduling.k8s.io/v1alpha2` objects before upgrading from v1.36 to
+v1.37. Use `scheduling.k8s.io/v1beta1` for Workload and PodGroup; change
+`disruptionMode` to a struct, replace `podGroupTemplateRef` with `workloadRef`,
+and watch `PodGroupInitiallyScheduled` for first placement.
+Replace `GangScheduling` and `WorkloadAwarePreemption` overrides with
+`GenericWorkload` for core workload-aware scheduling.
 
-### Use Pod-level resource budgets deliberately
+### Volume and SELinux changes
 
-Pod-wide CPU, memory, and huge-page requests and limits simplify shared
-budgets and HPA calculations. They are unsupported on Windows, and topology
-manager integration depends on the active behavior.
+The `gitRepo` volume plugin is permanently disabled in v1.36, with its override
+removed. Migrate remaining workloads before upgrading nodes.
+For FlexVolume with kubeadm, configure a custom controller-manager image with
+the required tools, pass `--flex-volume-plugin-dir`, and mount
+`/usr/libexec/kubernetes/kubelet-plugins/volume/exec` through
+`controllerManager.extraVolumes` before upgrading.
 
-```yaml
-spec:
-  resources:
-    requests:
-      cpu: "2"
-      memory: 4Gi
-    limits:
-      cpu: "4"
-      memory: 8Gi
+`SELinuxMount` is stable and enabled by default in v1.37. Identify and fix
+affected workloads or opt out while still on v1.36. When same-node Pods share
+a volume but require different SELinux labels, use
+`spec.securityContext.seLinuxChangePolicy: Recursive` for recursive relabeling.
+
+### Networking and admission compatibility
+
+Reads and writes of `v1` Endpoints warn. Find a Service's EndpointSlices with:
+
+```sh
+kubectl get endpointslice -l kubernetes.io/service-name=myservice
 ```
 
-### Distinguish sidecars and restart rules
+Manually configured aggregated API backends need EndpointSlices. Service
+`proxy` requests also need them if EndpointSlice mirroring is disabled.
+`Service.spec.externalIPs` warns from v1.36, with removal planned for v1.43;
+migrate to LoadBalancer, NodePort, or Gateway API external routing.
+Kube-proxy deprecates IPVS in v1.35 and recommends nftables on Linux.
 
-- A native sidecar is an `initContainers` entry with container-level
-  `restartPolicy: Always`; it preserves init ordering, runs with the app, stops
-  in reverse order, and does not block Job completion.
-- Regular and init containers can have per-container restart policies and
-  exit-code rules. Restart-all rules can restart every container when a
-  selected source container exits.
-- `lifecycle.stopSignal` can override the image or runtime signal when the Pod
-  declares its OS.
+Before upgrading for WebSocket Pod streaming authorization, add `create` on
+`pods/exec`, `pods/attach`, and `pods/portforward` to custom roles granting those
+operations. The default-enabled `AuthorizePodWebsocketUpgradeCreatePermission`
+gate checks that permission for WebSocket requests as well as SPDY.
 
-### Choose Job semantics explicitly
+## Resource changes and workload behavior
 
-- Indexed Jobs can use `backoffLimitPerIndex`, `maxFailedIndexes`, `FailIndex`,
-  and `successPolicy`.
-- Set `podReplacementPolicy: Failed` to avoid overlapping a terminating Pod
-  with its replacement.
-- Suspended Jobs can accept resource and scheduling edits under the applicable
-  feature behavior; active Pods remain immutable.
-- `managedBy` delegates Job reconciliation but does not encode controller
-  parameters.
-- PodGroups provide all-or-nothing scheduling through the current
-  `scheduling.k8s.io` API and condition semantics.
+### In-place resize
 
-## Dynamic Resource Allocation quick reference
+Use the `resize` subresource with kubectl v1.32 or newer:
 
-### Select claim lifecycle correctly
+```sh
+kubectl edit pod mypod --subresource resize
+```
 
-- A direct `ResourceClaim` is namespaced, reusable by multiple Pods, and
-  manually managed.
-- A `ResourceClaimTemplate` creates one claim per Pod and deletes it with the
-  Pod.
-- Do not set `spec.nodeName` on DRA Pods. Use an exact hostname node selector
-  so scheduling still allocates and reserves devices.
-- Quota can charge device-class keys and mapped extended-resource keys.
+Compare `spec.containers[].resources` with
+`status.containerStatuses[].resources`. Replace readers of `status.resize`
+with `PodResizePending` (`Deferred` or `Infeasible`) and
+`PodResizeInProgress` (which can report `Error`).
+Container resize is stable in v1.35; deferred requests retry by priority,
+QoS class, then longest wait. Memory limit decreases use a best-effort usage check.
+In v1.36, `InPlacePodLevelResourcesVerticalScaling` is beta and on by default:
+resize the budget in `spec.resources` through the same subresource.
+Admission can reject a resize exceeding node allocatable capacity or lacking
+node OS support before an `Infeasible` status is recorded.
 
-### Account for advanced allocation
+### Jobs and StatefulSets
 
-Prioritized alternatives, device taints and tolerations, shared counters,
-consumable capacity, binding conditions, and extended-resource mapping affect
-eligibility and timing. Drivers can report device status and health, and DRA
-status writers need granular binding and driver subresource permissions.
+Indexed Jobs can use `spec.backoffLimitPerIndex` or a `podFailurePolicy` rule
+with `action: FailIndex`. Combining `succeededIndexes` and `succeededCount`
+in a success rule counts only successes within those indexes.
+For a previously running Job, wait for Pods to terminate after suspension
+before changing container requests or limits with the default-on beta
+`MutablePodResourcesForSuspendedJobs` in v1.36.
 
-## Security and identity quick reference
+`MaxUnavailableStatefulSet` is off by default in v1.36 and on again in v1.37.
+`spec.updateStrategy.rollingUpdate.maxUnavailable` accepts a positive integer
+or percentage and defaults to `1`; `spec.podManagementPolicy: Parallel` lets
+a rollout use a wider budget. In v1.37, `spec.updateStrategy.type: Recreate`
+deletes every Pod and waits for termination before creating the new revision.
 
-### Prefer bounded workload credentials
+### Identity, groups, and cached images
 
-- Bound ServiceAccount tokens carry JTI and node identity and can be restricted
-  to a designated node.
-- Kubelet image credential providers can request short-lived, audience-bound
-  ServiceAccount tokens.
-- Cached private images can require fresh credential verification through
-  `imagePullCredentialsVerificationPolicy`.
-- Pod certificates let kubelet generate, request, rotate, and project X.509
-  credentials; verify feature and API enablement before depending on them.
-- Put CSI ServiceAccount tokens in the secrets channel rather than routinely
-  logged volume context.
+Set `spec.securityContext.supplementalGroupsPolicy: Strict` for explicitly
+assigned groups. Check `Node.status.features.supplementalGroupsPolicy` for
+runtime support; `Merge` includes image `/etc/group` memberships.
+With `KubeletEnsureSecretPulledImages` enabled by default in v1.35, even a
+cached image can require valid pull credentials. Control enforcement with
+`imagePullCredentialsVerificationPolicy` in kubelet configuration.
 
-### Harden authorization and admission
+## Dynamic resource allocation
 
-- Selector-aware authorization can require field or label selectors for list,
-  watch, and delete-collection requests.
-- Restrict anonymous authentication to explicit health paths.
-- Constrained impersonation adds operation-specific checks while retaining
-  compatibility with existing `impersonate` rules.
-- Mutating admission policies use CEL apply configurations or JSON Patch and
-  require bindings; escape `/` and `~` in JSON Patch keys.
-- Restricted Pod security rejects probes and lifecycle handlers with an
-  explicit remote `host`.
-- `supplementalGroupsPolicy: Strict` prevents image `/etc/group` memberships
-  from being merged.
+The stable DRA objects use `resource.k8s.io/v1`. The v1.35 DRA storage version
+prevents downgrade to v1.33. Before a v1.34 upgrade, delete ResourceClaims,
+ResourceClaimTemplates, DeviceClasses, and ResourceSlices that may have been
+stored before v1.32; recreate them as needed on v1.32 or later.
+For v1.33 admin access, use `resource.k8s.io/admin-access: "true"`; from
+v1.34, use `resource.kubernetes.io/admin-access: "true"`. Keep the old alpha
+label during the rolling-upgrade rollback window.
 
-## Operations quick reference
+Use `firstAvailable` for ordered alternatives; `DRAPrioritizedList` is locked
+on in v1.37. In v1.37.1, an oversized alternative can fall through to a smaller
+one. A `DeviceTaintRule` with `spec.deviceSelector` omitted matches no devices
+in v1.37.1; use `spec.deviceSelector: {}` to target every DRA device.
+`DRADeviceTaintRules` controls rules independently of `DRADeviceTaints`.
+Workload claims are beta but still require `DRAWorkloadResourceClaims` in
+v1.37. See the DRA reference for granular permissions, shared counters,
+driver interfaces, readiness, and pool availability accounting.
 
-- Use `trafficDistribution` for Service locality and validate strict IP and
-  CIDR forms while accounting for relaxed Service-name rules.
-- Treat Gateway API Standard and Experimental channels as distinct identities;
-  experimental `X` resources must be recreated if they graduate.
-- Informers process events in order, and atomic list/relist updates let handlers
-  observe one resource version.
-- Large LIST operations consume APF seats according to memory size; WatchList
-  changes initial-list behavior.
-- Use `/flagz` and `/statusz` structured output for authorized diagnostics;
-  node log queries also require `enableSystemLogQuery: true`.
-- Keep personal kubectl behavior in `.kuberc`; use its credential-plugin policy
-  and allowlist when command overrides are shared.
-- Use `kubectl -o kyaml` for Kubernetes-oriented output when a less ambiguous
-  YAML representation is useful.
+## Storage and admission features
+
+Image volumes are beta and enabled by default in v1.35, with a compatible
+runtime such as containerd v2.1 or later. Use `subPath` or `subPathExpr` for an
+existing subdirectory; paths must be relative without `..` components.
+Workload Pod templates must set a nonempty `image.reference` in v1.37.
+For CSI drivers reading ServiceAccount tokens from `NodePublishVolume` secrets,
+set `CSIDriver.spec.serviceAccountTokenInSecrets: true` to keep tokens out of
+`volume_context`, which drivers may log.
+
+Stable mutating admission policies use `admissionregistration.k8s.io/v1`.
+A policy needs a nonempty `spec.mutations` list and a matching binding.
+`ApplyConfiguration` rejects changes to atomic structs, maps, and lists;
+JSON patches return `JSONPatch` values from `jsonPatch.expression`.
+Use `jsonpatch.escapeKey()` for JSON Pointer key segments containing `/` or `~`.
+For validating policy bindings with `spec.paramRef`, set
+`parameterNotFoundAction`. CEL errors under default `failurePolicy: Fail`
+apply the binding's `validationActions`; `failurePolicy: Ignore` skips them.
+
+## CLI and routing quick reference
+
+Kubectl preferences are enabled by default from v1.34. In credential plugin
+allowlists, use `command` instead of `name` in v1.36. Set `KUBERC=off` or
+`KUBECTL_KUBERC=false` to bypass preferences and their credential plugin policy
+for an invocation. `kubectl debug` defaults to `general` in v1.36; use
+`--profile=legacy` explicitly when its behavior is needed.
+
+```sh
+kubectl wait --for=condition=PodScheduled --for=condition=Ready pod/my-pod
+```
+
+Ingress NGINX reached end of support on March 24, 2026. Ingress2Gateway can
+convert manifests or live resources; review unsupported-annotation diagnostics
+and best-effort timeout and regex translations in the networking reference.
+
+```sh
+ingress2gateway print --providers=ingress-nginx --input-file ingress.yaml,other-ingress.yaml > gwapi.yaml
+```
+
+Gateway API v1.3 and v1.4 can be installed on Kubernetes 1.26 or later. Install
+Experimental channel CRDs for experimental resources or fields and check controller support.
+In v1.4, inspect `GatewayClass.status.supportedFeatures`; use the networking
+reference for delegated listeners, backend TLS, external authentication, mesh
+attachment, and conversion-specific behavior.

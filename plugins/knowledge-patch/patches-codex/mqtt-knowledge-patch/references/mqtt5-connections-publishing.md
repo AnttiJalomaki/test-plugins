@@ -1,131 +1,123 @@
 # MQTT 5 Connections and Publishing
 
-## CONNECT and CONNACK omission defaults
+## Connection establishment and Session State
 
-Apply omission defaults per property rather than using one generic rule.
+### CONNECT with a Password alone
 
-```text
-CONNECT absent: Session Expiry=0, Receive Maximum=65535,
-                Topic Alias Maximum=0, no added packet-size limit,
-                Request Response Information=0,
-                Request Problem Information=1
-
-CONNACK absent: Session Expiry=CONNECT value, Receive Maximum=65535,
-                Maximum QoS=2, Topic Alias Maximum=0,
-                no added packet-size limit,
-                Retain/Wildcard/Subscription-Identifier/
-                Shared-Subscription Available=1,
-                Server Keep Alive=CONNECT value
-```
-
-In particular, omitted Server Keep Alive inherits CONNECT Keep Alive
-[MQTT-3.2.2-22].
-
-## Maximum QoS and subscription requests
-
-Use Maximum QoS from CONNACK only to cap Client-to-Server PUBLISH packets.
-Exceeding it is a Protocol Error reported with DISCONNECT `0x9B`. Even a Server
-that cannot support QoS 1 or 2 publications must accept SUBSCRIBE requests for
-QoS 0, 1, or 2 [MQTT-3.2.2-9] [MQTT-3.2.2-10] [MQTT-3.2.2-11].
-
-## Will Delay, Session expiry, and takeover
-
-Publish the Will when Will Delay expires or when the Session ends, whichever
-comes first. Suppress it when the Client reconnects to the same Session before
-that point [MQTT-3.1.3-9].
-
-For ClientID takeover, suppress the old Will only if all three conditions hold:
-
-- the new CONNECT uses Clean Start `0`;
-- the old Will Delay is nonzero;
-- the old Session survives.
-
-Publish on takeover when delay is `0`, Clean Start is `1`, or the old Session
-Expiry is `0`.
-
-## CONNECT pipelining and authentication
-
-A Client may pipeline ordinary Control Packets after CONNECT before CONNACK.
-If CONNECT specifies Authentication Method, restrict that pre-CONNACK flow to
-AUTH or DISCONNECT [MQTT-3.1.2-30].
-
-If the Server rejects CONNECT, do not process pipelined packets following it,
-except AUTH packets [MQTT-3.1.4-6].
-
-## Request Problem Information
-
-Request Problem Information defaults to `1`. If the Client explicitly sends
-`0`:
-
-- User Property remains legal on PUBLISH, CONNACK, and DISCONNECT.
-- Reason String remains legal on CONNACK and DISCONNECT.
-- Both properties are forbidden on other packet types.
-
-Receiving a now-forbidden property is a Protocol Error handled with
-DISCONNECT `0x82` [MQTT-3.1.2-29].
-
-## Directional Topic Aliases
-
-Keep two independent mapping tables, one for each direction of a Network
-Connection. Never carry a mapping into another Network Connection
-[MQTT-3.3.2-7].
+MQTT 5 allows a `CONNECT` with the Password Flag set and the User Name Flag clear. Omit the User Name field and encode the Password as Binary Data (§§3.1.2.8–3.1.2.9, 3.1.3.6, [MQTT-3.1.2-16, MQTT-3.1.2-19]).
 
 ```text
-PUBLISH topic="sensors/a", Topic-Alias=1  # establish
-PUBLISH topic="",          Topic-Alias=1  # reuse sensors/a
-PUBLISH topic="sensors/b", Topic-Alias=1  # replace mapping
+10 11 00 04 4D 51 54 54 05 42 00 3C 00 00 01 63 00 01 70
 ```
 
-A nonempty Topic Name plus Topic Alias creates or replaces a mapping. An empty
-Topic Name may use only an established alias.
+This opens a clean Session for ClientID `c` with Keep Alive 60 seconds and a one-byte Password `0x70`.
 
-- Alias `0` or a value above the receiver's advertised maximum:
-  DISCONNECT `0x94`.
-- Unknown alias with an empty Topic Name: DISCONNECT `0x82`.
+### Pipelining before CONNACK
 
-These requirements are specified by [MQTT-3.3.2-8] through
-[MQTT-3.3.2-12].
+Without enhanced authentication, a Client can send control packets immediately after `CONNECT`, before it receives `CONNACK`. If the Server rejects `CONNECT`, it MUST leave subsequent Client data unprocessed, with an exception for `AUTH` [MQTT-3.1.4-6].
 
-## Message Expiry in transit
+### Session Present mismatches
 
-Delete a subscriber's copy if Message Expiry passes before onward delivery
-begins [MQTT-3.3.2-5]. Otherwise, put the received Message Expiry Interval
-minus time spent waiting at the Server on the outgoing PUBLISH
-[MQTT-3.3.2-6].
+A Client with no local Session State that receives Session Present `1` MUST close the Network Connection and can reconnect with Clean Start `1`. A Client that receives Session Present `0` MUST discard any old local Session State if it continues on that connection, and a Server sending a nonzero CONNACK Reason Code MUST set Session Present to `0` [MQTT-3.2.2-4, MQTT-3.2.2-5, MQTT-3.2.2-6].
 
-## Subscription Identifiers on PUBLISH
+### Server Session State at disconnect
 
-Reject a Subscription Identifier on Client-to-Server PUBLISH. Every
-Subscription Identifier on Server-to-Client PUBLISH must come from a
-SUBSCRIBE that caused that delivery [MQTT-3.3.4-6].
+The Server records the existence of even an empty Session and can optionally queue pending QoS 0 publications as part of Session State (§4.1). Both peers MUST preserve Session State while the Network Connection is open, and the Server MUST discard it once the connection is closed and the Session Expiry Interval has elapsed [MQTT-4.1.0-1, MQTT-4.1.0-2].
 
-For one outgoing PUBLISH representing overlapping matches, include all
-matching identifiers, including duplicate values. If sending separate copies,
-put the corresponding match's identifier on each copy when that subscription
-has one [MQTT-3.3.4-3] [MQTT-3.3.4-4] [MQTT-3.3.4-5].
+### Request Problem Information exceptions
 
-## Receive Maximum
+With CONNECT Request Problem Information set to `0`, the Server MUST omit Reason String and User Properties from packets other than PUBLISH, CONNACK, and DISCONNECT, where the normal property rules still apply. If the Client receives either property on another packet, it uses DISCONNECT `0x82` under §4.13 [MQTT-3.1.2-29, §3.1.2.11.7].
 
-Track Receive Maximum independently per Network Connection. Count only QoS 1
-and QoS 2 PUBLISH flows.
+## Wills and disconnects
 
-- Release a QoS 1 slot on PUBACK.
-- Release a QoS 2 slot on PUBCOMP.
-- Release either slot on a PUBREC failure reason of at least `0x80`.
-- Do not release a QoS 2 slot on successful PUBREC.
+### Will Delay on connection takeover
 
-Exceeding the peer's window causes DISCONNECT `0x93`. A full window must not
-delay any non-PUBLISH packet [MQTT-3.3.4-7] through [MQTT-3.3.4-10].
+Resuming the same Session before its Will Delay expires suppresses the old connection's Will. A stored Will is published when the old connection closes with a delay of zero, or when the old Session ends, including takeover with Clean Start `1` or an old Session Expiry Interval of zero [MQTT-3.1.2-8, MQTT-3.1.3-9, §3.1.4].
 
-## Compact publish acknowledgments
+### Retained Wills require retained-message support
 
-PUBACK, PUBREC, PUBREL, and PUBCOMP may omit both Reason Code and Property
-Length only for success with no properties. Those omissions imply Reason Code
-`0x00` and Property Length `0`.
+A Server without retained-message support MUST reject a `CONNECT` with Will Retain set, SHOULD send CONNACK `0x9A`, and MUST close the Network Connection [MQTT-3.2.2-13].
 
-```text
-Remaining Length 2: packet_identifier
-Remaining Length 3: packet_identifier | reason_code
-Remaining Length 4+: packet_identifier | reason_code
-                     | property_length | properties
-```
+### Server DISCONNECT requires successful CONNACK
+
+A Server can send DISCONNECT only after sending CONNACK with a Reason Code below `0x80`. This restriction also applies during initial enhanced authentication [MQTT-3.14.0-1].
+
+### Invalid Session Expiry changes in DISCONNECT
+
+If CONNECT used a Session Expiry Interval of zero, a Client DISCONNECT that sets a nonzero interval is invalid. The Server handles it as a Protocol Error (`0x82`), and any stored Will remains subject to publication even if that packet carried Reason Code `0x00` (§§3.14, 3.14.2.2.2, 3.14.4).
+
+### Authorization failures in DISCONNECT
+
+The `0x87` (Not authorized) DISCONNECT Reason Code is reserved for the Server (Table 3-10).
+
+## Publication metadata, size, and expiry
+
+### Topic Alias error codes
+
+A PUBLISH with alias zero or above the advertised Topic Alias Maximum uses DISCONNECT `0x94` (Topic Alias invalid). An in-range alias with no mapping and an empty Topic Name uses DISCONNECT `0x82` (Protocol Error) (§3.3.4).
+
+### Oversized outgoing publications
+
+If an outgoing publication would exceed the Client's Maximum Packet Size, the Server MUST discard the packet and treat sending that Application Message as complete [MQTT-3.1.2-24, MQTT-3.1.2-25].
+
+### Payload Format Indicator validation
+
+With Payload Format Indicator `1`, the payload MUST be well-formed UTF-8 and the Server MUST forward the indicator unchanged. Validation is optional. A receiver can report invalid format with Reason Code `0x99` in PUBACK, PUBREC, or DISCONNECT as applicable, and a Server validating a Will payload can use CONNACK `0x99` (§§3.1.3.2.3, 3.3.2.3.2, [MQTT-3.3.2-4]).
+
+### Message expiry before onward delivery
+
+The Server MUST drop a subscriber's copy if the interval elapses before onward delivery starts. When forwarding with a Message Expiry Interval, the Server MUST subtract the time the message waited in the Server from the received interval. For a Will, the configured interval becomes the publication's Message Expiry Interval when the Server publishes it [MQTT-3.3.2-5, MQTT-3.3.2-6, §3.1.3.2.4].
+
+### Message expiry during QoS 2
+
+Once the sender has sent the QoS 2 PUBLISH, it MUST NOT apply Message Expiry to the in-flight exchange. A receiver that applies expiry MUST still complete the QoS 2 acknowledgement sequence [MQTT-4.3.3-7, MQTT-4.3.3-13].
+
+### User Property order on publication
+
+A Server forwarding a PUBLISH MUST preserve every User Property unchanged and in order, including repeated names. When publishing a Will, it MUST also preserve the User Property order [MQTT-3.3.2-17, MQTT-3.3.2-18, MQTT-3.1.3-10].
+
+### Topic remapping and reply metadata
+
+The Server can remap a publication's Topic Name, and the outgoing Topic Name MUST match the receiving subscription's Topic Filter. The Server MUST forward `Response Topic` and `Correlation Data` unchanged [MQTT-3.3.2-3, MQTT-3.3.2-15, MQTT-3.3.2-16].
+
+### QoS 0 retained storage
+
+The Server SHOULD store a new nonempty retained QoS 0 publication and MAY discard it at any time. If it discards the replacement, the topic has no retained message (§3.3.1.3).
+
+### Rejecting publications with Disallowed Unicode
+
+A subscribing Client that rejects an otherwise well-formed publication for Disallowed Unicode in its Topic Name or Properties can end delivery with an applicable Reason Code of `0x80` or greater in `PUBACK` for QoS 1 or `PUBREC` for QoS 2. When subscribers enforce the Payload Format Indicator, the same guidance recommends validating the payload at the Server before forwarding (§§5.4.9–5.4.9.3, informative).
+
+## QoS exchanges and retransmission
+
+### PUBREC with no matching subscribers
+
+A Server that knows there are no matching subscribers MAY return PUBREC `0x10`. This accepts the QoS 2 publication, so the exchange continues with PUBREL and PUBCOMP (§3.5.2.1, Table 3-5).
+
+### Receiver deduplication by Packet Identifier
+
+After sending QoS 1 `PUBACK`, the receiver MUST treat a later `PUBLISH` with the same Packet Identifier as new even with `DUP=1`, and a QoS 2 receiver MUST also treat that identifier as new after sending `PUBREC` with a Reason Code of `0x80` or greater or after sending `PUBCOMP` [MQTT-4.3.2-5, MQTT-4.3.3-9, MQTT-4.3.3-12]. While an accepted QoS 2 publication awaits `PUBREL`, the receiver MUST answer repeated `PUBLISH` packets for that identifier with `PUBREC` and suppress duplicate onward deliveries [MQTT-4.3.3-10].
+
+### Retransmission only on Session resumption
+
+Both peers MUST resend unacknowledged QoS 1 and 2 `PUBLISH` packets and outstanding `PUBREL` packets with their original Packet Identifiers only on reconnect with Clean Start `0` and a present Session [MQTT-4.4.0-1]. A `PUBACK` or `PUBREC` with a Reason Code of `0x80` or greater completes the `PUBLISH` for retry purposes, and sending `PUBREL` also ends `PUBLISH` retransmission for that QoS 2 exchange [MQTT-4.4.0-2, MQTT-4.3.3-6].
+
+### Acknowledgements for ignored publications
+
+The Client MUST follow the incoming `PUBLISH` packet's QoS acknowledgement rules even if it discards the Application Message, including when a publication arrives during an unsubscribe or without a matching explicit subscription [MQTT-4.5.0-2, §4.5].
+
+### Client packet ordering
+
+The Client MUST replay QoS 1 and 2 `PUBLISH` packets in their original send order and send `PUBACK` and `PUBREC` in the receive order of the corresponding `PUBLISH` packets [MQTT-4.6.0-1, MQTT-4.6.0-2, MQTT-4.6.0-3]. It MUST send `PUBREL` in the receive order of the corresponding `PUBREC` packets [MQTT-4.6.0-4].
+
+### Ordered Topics for non-shared delivery
+
+For non-shared delivery, the Server MUST treat topics as ordered by default and MAY allow exceptions [MQTT-4.6.0-6]. On an Ordered Topic it MUST forward in receive order per publishing Client, Topic, and QoS [MQTT-4.6.0-5].
+
+For QoS 1, advertising Receive Maximum `1` at both ends of each connection keeps a duplicate from arriving after a later message. A replay can then produce `1,2,3,3,4`, while a larger window can allow `1,2,3,2,3,4` (§4.6, informative).
+
+### Send quota and reconnects
+
+Initialize the send quota on each Network Connection to a nonzero value at or below the peer's Receive Maximum, and keep processing and responding to other control packets when the quota is zero [MQTT-4.9.0-1, MQTT-4.9.0-3]. Every PUBACK or PUBCOMP and every PUBREC with Reason Code `0x80` or greater restores one slot up to the initial quota, so a PUBCOMP for a replayed PUBREL can arrive while the quota is already full (§4.9).
+
+A zero send quota blocks outgoing QoS 1 and 2 `PUBLISH` packets, and either peer MAY continue or pause its outgoing QoS 0 publications [MQTT-4.9.0-2, §4.9].

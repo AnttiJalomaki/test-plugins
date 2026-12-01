@@ -1,83 +1,130 @@
 # Native APIs and Source Builds
 
-## Building Nix from source
+Read each entry with its release or state-version condition. Batch labels attribute the guidance; historical migrations retain their original release context.
 
-### Meson and Ninja (since 2.26.0)
+## C++ headers and configuration
 
-Nix uses Meson and Ninja; the Make-based build system was removed. Update
-source-build automation and packaging to invoke the current build system.
+### C++ headers and public configuration macros
 
-## C++ consumers
+*Batch: 2.28.0.*
 
-### Namespaced headers and macros (since 2.28.0)
-
-Include installed headers as `nix/<component>/...`. Pkg-config now supplies
-`-I${includedir}` rather than a path ending in `/nix`. Configuration headers
-need not be force-included, and remaining public configuration macros have the
-`NIX_` prefix.
+Include headers via `nix/<component>/...` using the pkg-config include root `-I${includedir}`. Headers now include the configuration they need, so remove forced `-include` flags for Nix configuration headers and update direct uses of the surviving public macros, for example `HAVE_ACL_SUPPORT` to `NIX_SUPPORT_ACL`, `HAVE_BOEHMGC` to `NIX_USE_BOEHMGC`, and `SYSTEM` to `NIX_LOCAL_SYSTEM`.
 
 ```cpp
-#include <nix/store/derived-path.hh>
-#include <nix/util/configuration.hh>
-
-#if NIX_SUPPORT_ACL
-// ...
-#endif
+#include <nix/store/derived-path.hh>  // formerly derived-path.hh
+#include <nix/util/configuration.hh>  // formerly config.hh
 ```
 
-## Evaluator and flake C APIs
+*Batch: 2.28.0-update-2.*
 
-### Builder-scoped flake settings (since 2.28.0)
+When downstream code reads a Nix feature macro directly, include the corresponding component configuration header. The installed configuration headers now expose only public macros.
 
-`nix_flake_init_global` was removed. Add flake settings to each evaluator
-state builder with `nix_flake_settings_add_to_eval_state_builder`.
-
-```c
-nix_eval_state_builder *builder = nix_eval_state_builder_new(ctx, store);
-nix_flake_settings_add_to_eval_state_builder(ctx, settings, builder);
+```cpp
+#include <nix/store/config.hh>
+#include <nix/expr/config.hh>
 ```
 
-### Native flake loading and locking (since 2.29.0)
+## C evaluation, values, and flakes
 
-C consumers can load flakes and perform basic locking directly. Select lock
-modes with `nix_flake_lock_flags_set_mode_check`, `_virtual`, or
-`_write_as_needed`; `nix_flake_lock_flags_add_input_override` also enables
-virtual mode. The `nix-fetchers-c` library manages `nix.conf` settings for
-built-in fetchers.
+### C API symbols in plugins
 
-### Mutable indexed access (since 2.32.0)
+*Batch: 2.35.2.*
 
-`nix_get_attr_name_byidx` and `nix_get_attr_byidx` accept mutable
-`nix_value *`, because lookup may modify the value. The ABI remains compatible,
-but const-correct source may need adjustment.
+The `nix` binary exports symbols from its C bindings. A plugin using the C API can resolve them at load time without linking the corresponding `libnix*c.so` libraries.
 
-### Lazy collection access (since 2.32.0)
+### C primop errors are retained in thunks
 
-Use `nix_get_list_byidx_lazy`, `nix_get_attr_byname_lazy`, and
-`nix_get_attr_byidx_lazy` to retrieve list or attribute-set members without
-forcing them. This is useful when forwarding an unevaluated value into a
-collection or function call.
+*Batch: 2.34.0.*
 
-### Sticky primop errors (since 2.34.0)
-
-An error returned by a C primop is retained in its thunk, so forcing again
-does not retry and later succeed. Mark intentionally retryable errors with
-`NIX_ERR_RECOVERABLE`.
+A failed C API primop now leaves its error in the thunk that invoked it. Use `NIX_ERR_RECOVERABLE` when forcing the thunk again should retry the primop.
 
 ```c
 nix_set_err_msg(context, NIX_ERR_RECOVERABLE, msg);
 ```
 
-## Store C API and plugins
+### Evaluation state in C callbacks
 
-### Lookup and copy store paths (since 2.34.0)
+*Batch: 2.34.0.*
 
-`nix_store_query_path_from_hash_part()` resolves a hash part to a full store
-path. `nix_store_copy_path()` copies a path between stores with repair and
-signature-check controls.
+Nix 2.34.1 fixes the `EvalState *` passed to C primops and external-value JSON and XML printing callbacks. Calling C API functions such as `nix_alloc_value()` with this pointer could segfault in 2.34.0.
 
-### Dynamically resolved plugin symbols (since 2.35.2)
+### Fetcher configuration in the C API
 
-The `nix` executable exports its C-binding symbols. C API plugins may resolve
-them dynamically instead of linking the corresponding `libnix*c.so`
-libraries.
+*Batch: 2.29.0.*
+
+Use the `nix-fetchers-c` library to manage the `nix.conf` settings for built-in fetchers from C code.
+
+### Flake loading and locking in the C API
+
+*Batch: 2.29.0.*
+
+C callers can now load and lock flakes directly. Select a locking mode with `nix_flake_lock_flags_set_mode_check`, `nix_flake_lock_flags_set_mode_virtual`, or `nix_flake_lock_flags_set_mode_write_as_needed`. Calling `nix_flake_lock_flags_add_input_override` also selects virtual locking.
+
+### Flake settings in the C evaluator builder
+
+*Batch: 2.28.0.*
+
+`nix_flake_init_global` was removed. Attach flake settings to the evaluator builder after creating it and before building the evaluation state.
+
+```c
+nix_eval_state_builder *builder = nix_eval_state_builder_new(ctx, store);
+HANDLE_ERROR(ctx);
+nix_flake_settings_add_to_eval_state_builder(ctx, settings, builder);
+HANDLE_ERROR(ctx);
+```
+
+### Lazy list and attribute access in the C API
+
+*Batch: 2.32.0.*
+
+Use `nix_get_list_byidx_lazy()` to get a list element, `nix_get_attr_byname_lazy()` to look up an attribute by name, or `nix_get_attr_byidx_lazy()` to look it up by index. These functions let callers pass the resulting value to another collection or function without forcing it.
+
+### Mutable values for indexed C attribute access
+
+*Batch: 2.32.0.*
+
+Pass a mutable `nix_value *` to `nix_get_attr_name_byidx` and `nix_get_attr_byidx` because these functions may modify the value during lookup. Existing binaries are ABI-compatible.
+
+### Single-path copy and hash lookup in the C API
+
+*Batch: 2.34.0.*
+
+`nix_store_query_path_from_hash_part()` resolves a store path from its hash part. `nix_store_copy_path()` copies one path between stores and lets the caller select repair and signature checking.
+
+## Native libraries, source builds, and release images
+
+### mdBook 0.5 compatibility
+
+*Batch: 2.32.0-update-2.*
+
+The Nix manual can now be built with mdBook 0.5.
+
+### Meson and Ninja for source builds
+
+*Batch: 2.26.0.*
+
+Building Nix from source now uses Meson and Ninja. Update build scripts that depend on the removed Make-based build system.
+
+### Release container images on GHCR
+
+*Batch: 2.34.0.*
+
+`ghcr.io/nixos/nix` now publishes the same `amd64` and `arm64` release images as Docker Hub's `nixos/nix`. GHCR receives release images only.
+
+### Remote builds from applications using `libnixstore`
+
+*Batch: 2.25.0.*
+
+Applications that link `libnixstore` and use remote builders must put the `nix` executable on `PATH` or set `build-hook` explicitly. The Perl bindings also removed `getBinDir`.
+
+### S3 authentication in static builds
+
+*Batch: 2.34.0.*
+
+Static builds now support S3 authentication through the `libstore:s3-aws-auth` Meson option.
+
+### S3 cache build dependencies
+
+*Batch: 2.33.0.*
+
+For S3 support, build Nix with curl 7.75.0 or later. Include `aws-crt-cpp` to access authenticated buckets. Builds without it can still use public buckets that require no authentication.

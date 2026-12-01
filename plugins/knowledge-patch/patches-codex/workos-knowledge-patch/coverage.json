@@ -2,12 +2,17 @@
   "patch": "workos-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-22T05:20:24Z",
+  "built_at": "2026-12-01T02:11:56Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "node-sdk-releases": {
+    "10.10.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "api-and-sdk-contracts": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -17,7 +22,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "api-and-sdk-contracts": {
+    "engineering-and-product-blog": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "node-sdk-releases": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -27,12 +37,37 @@
       "codex": "gaps",
       "build": "included"
     },
-    "engineering-and-product-blog": {
+    "workos-docs-authkit-current": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "workos-docs-directory-sync-current": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "workos-docs-sdks-current": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "10.10.0": {
+    "workos-docs-sso-current": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-09-workos-workos-node-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-workos-workos-node-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-workos-workos-node-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

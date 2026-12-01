@@ -1,92 +1,366 @@
 # Rendering and components
 
-## Server-only and client-only pages
+## Hydration and conditional components
 
-Pages ending in `.client.vue` skip SSR for the entire page. Pages ending in `.server.vue` emit server-rendered HTML while still supporting client navigation and prefetch (3.11.0).
+### Delayed hydration triggers
 
-Experimental multi-app support can run multiple application instances in parallel behind `experimental.multiApp` (3.12.0). Treat it as unfinished compatibility-sensitive behavior.
+*Source: `3.16.0`.*
 
-## Lazy hydration
-
-Auto-imported lazy components support visibility, idle, interaction, media-query, and delay strategies through `hydrate-on-visible`, `hydrate-on-idle`, `hydrate-on-interaction`, `hydrate-on-media-query`, and `hydrate-after`. The `hydrated` event signals completion (3.16.0).
+On a `Lazy` component, use `hydrate-on-idle` for browser idle time, `hydrate-on-interaction` for a DOM event, `hydrate-on-media-query` for a CSS media query, or `hydrate-after` for a delay in milliseconds.
 
 ```vue
-<LazyChart hydrate-on-visible @hydrated="onHydrated" />
-<LazyMenu hydrate-on-interaction="mouseover" />
-<LazyFooter :hydrate-after="2000" />
-```
-
-Use `defineLazyHydrationComponent` for explicitly imported components (3.18.0):
-
-```vue
-<script setup lang="ts">
-const LazyHydrationChart = defineLazyHydrationComponent(
-  'visible',
-  () => import('./components/Chart.vue'),
-)
-</script>
-
 <template>
-  <LazyHydrationChart :hydrate-on-visible="{ rootMargin: '100px' }" />
+  <LazyChart hydrate-on-idle />
+  <LazyDropdown hydrate-on-interaction="mouseover" />
+  <LazyMobileMenu hydrate-on-media-query="(max-width: 768px)" />
+  <LazyFooter :hydrate-after="2000" />
 </template>
 ```
 
-Lazy-hydration macro transforms also work when Nuxt auto-imports are disabled or customized (3.19.0). Use `onPrehydrate` for browser work that must run during the hydration cycle immediately before Nuxt hydrates the page (3.12.0).
+### Delayed hydration completion
 
-## Server islands and server components
+*Source: `3.16-announcement`.*
 
-With `componentIslands.selectiveClient: 'deep'`, `nuxt-client` can appear anywhere inside a server-component tree. Server components emit `@error` on loading failure, and Nuxt auto-enables server-only components when the project or a layer contains one; these APIs began as experimental (3.11.0). Their `#fallback` slot is typed (3.12.0).
+Listen for `@hydrated` on a delayed-hydration component to run code once hydration completes.
 
-Server islands can update document head state while rendering, including SEO metadata (3.13.0). They can access shared state and the current route, nest normally, and run application plugins (4.0-platform-guide).
+```vue
+<LazyChart hydrate-on-visible @hydrated="onChartHydrated" />
+```
 
-Server components used by crawled pages are prerendered by default and can work on static hosting. This does not apply when a component first appears only after client navigation or requires runtime-changing props. Payload extraction allows eligible island payloads to be prefetched for navigation (4.0-platform-guide).
+### Lazy hydration for explicit imports
 
-Island props are serialized into the island request query string. They must be non-secret, serializable, small, and object-shaped; Nitro rejects non-object props (release-catalogs, 4.5.2).
+*Source: `3.18.0`.*
 
-At the 4.0-platform-guide snapshot, links inside server components required a client wrapper for SPA navigation. Since 4.5.2, island links navigate client-side directly. That patch also preserves payload keys containing underscores and supports Options API island components rendered with `v-for`.
+Use `defineLazyHydrationComponent` with a hydration strategy and a dynamic import to delay hydration of an explicitly imported component.
 
-Page-island rendering runs Nuxt middleware rather than bypassing it (3.21.0).
+```vue
+<script setup lang="ts">
+const LazyChart = defineLazyHydrationComponent('visible', () => import('./components/Chart.vue'))
+</script>
 
-## Head and runtime composables
+<template>
+  <LazyChart :hydrate-on-visible="{ rootMargin: '100px' }" />
+</template>
+```
 
-Import head composables through Nuxt auto-imports or `#app/composables/head`; direct `@unhead/vue` imports can lose async context (3.16.0). `useHead` accepts a `head` option to target a specific head instance (3.19.0).
+*Source: `3.19.0`.*
+
+The `defineLazyHydrationComponent` macro now works when `imports.autoImport` is set to `false`.
+
+*Source: `4.1-announcement`.*
+
+`defineLazyHydrationComponent` can use a dynamic import for a component even when `components: false` disables component discovery.
+
+### Pre-hydration browser hook
+
+*Source: `3.12.0`.*
+
+Use `onPrehydrate` to run browser code before Vue hydrates the server-rendered app.
+
+```vue
+<script setup lang="ts">
+onPrehydrate(() => {
+  document.documentElement.classList.add('js')
+})
+</script>
+```
+
+### Deep selective client hydration
+
+*Source: `3.11.0`.*
+
+Set `experimental.componentIslands.selectiveClient` to `'deep'` to use the `nuxt-client` attribute on client components nested anywhere in a server component's tree.
 
 ```ts
-useHead({ title: 'Preview' }, { head })
+export default defineNuxtConfig({
+  experimental: { componentIslands: { selectiveClient: 'deep' } },
+})
 ```
 
-`useResponseHeader` works with a response header from application code. `useRuntimeHook` registers a runtime hook through a composable API (3.14.0).
+### `ClientOnly` fallback tag validation
 
-## Built-in components
+*Source: `3.21.9`.*
 
-`<NuxtTime>` formats dates without server/client hydration mismatches (3.17.0). Relative mode also accepts `numeric` and `relativeStyle` (4.2.0).
+`<ClientOnly>` now validates the tag name passed through `fallback-tag`. Use a valid element name when choosing the fallback wrapper.
+
+### Typed server-component fallback slots
+
+*Source: `3.12.0`.*
+
+Server components now expose types for their `#fallback` slots.
+
+### Typed slots for conditional components
+
+*Source: `3.18.0`.*
+
+`<ClientOnly>` and `<DevOnly>` now expose typed slots for template checking and editor completion.
+
+## Server pages, islands, and streaming
+
+### Experimental SSR streaming
+
+*Source: `4.5`.*
+
+Set `experimental.ssrStreaming` to `true` to flush the HTML shell first, committing the HTTP status and headers before rendering finishes. Use `streaming: false` for routes that set status, headers, or cookies during rendering, and expect buffered responses for crawlers and routes with `redirect`, `cache`, `isr`, `swr`, `noScripts`, or `ssr: false`.
+
+```ts
+export default defineNuxtConfig({
+  experimental: { ssrStreaming: { botRegex: /googlebot|bingbot/i } },
+  routeRules: { '/account/**': { streaming: false } },
+})
+```
+
+### Server-only pages
+
+*Source: `3.11.0`.*
+
+A `.server.vue` page supplies server-rendered HTML during client navigation and can be prefetched when a link to it enters the viewport. Nuxt automatically enables experimental server components when the project or any of its layers contains a server-only component or page.
+
+### Server components on static hosting
+
+*Source: `4.0-platform-guide`.*
+
+Nuxt prerenders server components encountered while generating pages. For static hosting, crawl every page that uses them, render the components during generation, and keep their props fixed at runtime. With payload extraction enabled, Nuxt can prefetch those rendered components for linked pages.
+
+### App plugins in server components
+
+*Source: `4.0-platform-guide`.*
+
+Nuxt runs app plugins when it renders a server component. Account for plugin side effects during island rendering, where components can also access the current route and shared state.
+
+### Links inside server component HTML
+
+*Source: `4.0-platform-guide`.*
+
+A `<NuxtLink>` rendered as static server component HTML behaves like a regular anchor. For client-side routing, put the link in an interactive client slot or handle navigation in the hydrated parent.
+
+### Links inside server islands
+
+*Source: `4.5`.*
+
+From 4.5.2, internal links rendered inside islands use client-side navigation.
+
+### Options API loops in islands
+
+*Source: `4.5.2`.*
+
+Nuxt’s island transform now supports `v-for` in Vue Options API components.
+
+### Experimental multi-app flag
+
+*Source: `3.12.0`.*
+
+`experimental.multiApp` is available for testing the runtime support for parallel Nuxt app instances. Full multi-app support is still in development.
+
+## Island validation and errors
+
+### Dot segments in island URLs
+
+*Source: `2026-11-nuxt-release-notes`.*
+
+In Nuxt 4.7.1, the Nitropack builder rejects `.` and `..` path segments in a server island's `url`. [Builder scope](https://github.com/nuxt/nuxt/commit/302412661)
+
+### Error pages for island failures
+
+*Source: `3.16.0`.*
+
+Nuxt now displays its error page when an island page fails to render.
+
+### Island props must be objects
+
+*Source: `4.5.2`.*
+
+Pass island props as an object, for example `:props="{ id }"` on `<NuxtIsland>`. Nitro now rejects non-object island props.
+
+### Numeric loops in server islands
+
+*Source: `2026-10-nuxt-release-notes`.*
+
+Nuxt 4.6.3 clamps numeric `v-for` sources when it renders server islands. Validate island props before using them as loop counts.
+
+### Reserved server island props
+
+*Source: `release-catalogs`.*
+
+Nuxt 4.5.1 and 3.21.10 reject the top-level `as` prop on islands and reject `template` when the Vue runtime compiler is enabled. Rename custom island props that use those reserved names.
+
+### Server component loading errors
+
+*Source: `3.11.0`.*
+
+Listen for `@error` on a server component to handle failures loading it.
+
+### Server component root element
+
+*Source: `3.17-announcement`.*
+
+Nuxt warns when a server component has no root element. Give its template a root element to satisfy the check.
+
+## Head metadata
+
+### Explicit head instances
+
+*Source: `3.19.0`.*
+
+In 3.19.3, Nuxt's `useHead` accepts a head instance in its options, as in `useHead({ title: 'Preview' }, { head })`.
+
+### Explicit keys on head tags
+
+*Source: `4.3.0`.*
+
+Give declarative head tags the same `key` when one should replace another. Nuxt uses the key when deduplicating tags rendered through `<Head>`.
 
 ```vue
-<NuxtTime :datetime="date" relative numeric="auto" relative-style="short" />
+<template>
+  <Head>
+    <Meta key="summary" name="description" content="Catalog preview" />
+  </Head>
+</template>
 ```
 
-`<ClientOnly>` and `<DevOnly>` expose typed slots, and `<NuxtTime>` exports its prop types for wrappers (3.18.0). Auto-imported components can be passed directly to Vue's `h()` in render functions (4.2.0).
+### Head imports under Unhead v2
 
-## Error boundaries and error pages
+*Source: `3.16-announcement`.*
 
-`<NuxtErrorBoundary>` exposes `error` and `clearError` through its component instance and typed error slot (3.17.0):
+Use Nuxt's auto-imported head composables or import them from `#app/composables/head`. A direct import from `@unhead/vue` can lose Nuxt's async context.
+
+```ts
+import { useHead } from '#app/composables/head'
+```
+
+### Head metadata from server islands
+
+*Source: `3.13.0`.*
+
+Server component islands can contribute head entries such as SEO metadata when they render.
+
+*Source: `2026-10-nuxt-release-notes`.*
+
+Nuxt 4.6.2 applies `useHeadSafe` rules to head entries contributed by server islands.
+
+### Head updates during page transitions
+
+*Source: `4.4.0`.*
+
+From 4.4.5, Nuxt defers updates to the document head until the page transition finishes.
+
+### Unhead 3 inputs and types
+
+*Source: `4.5`.*
+
+Unhead 3 narrows the types accepted by `useHead` and removes promise input. Resolve asynchronous values before passing them to `useHead`.
+
+## Component styles
+
+### Default style inlining in Nuxt 4 compatibility
+
+*Source: `3.15-announcement`.*
+
+With `future.compatibilityVersion: 4`, Nuxt defaults to inlining styles only for Vue components.
+
+### Server-rendered component styles
+
+*Source: `2026-11-nuxt-release-notes`.*
+
+Nuxt 4.6.4 renders inlined component style blocks after stylesheet links, giving the component rules precedence when the cascade otherwise ties.
+
+### SSR style inlining with webpack and Rspack
+
+*Source: `3.21.0`.*
+
+The `features.inlineStyles` setting now also works with the webpack and Rspack builders.
+
+### Vite CSS extraction for server pages
+
+*Source: `3.21.9`.*
+
+Vite now extracts CSS for server-only pages when `features.inlineStyles` is disabled.
+
+### Vite style inlining for lazy imports
+
+*Source: `3.21.9`.*
+
+Vite now includes the CSS of lazy components imported explicitly from `#components` when inlining styles.
+
+## Time formatting, component names, and error boundaries
+
+### Component auto-imports in render functions
+
+*Source: `4.2-announcement`.*
+
+Nuxt now resolves auto-imported components used as arguments to Vue’s `h()` function.
+
+### Component names beginning with `Lazy`
+
+*Source: `3.13.0`.*
+
+Nuxt now emits a development warning when a user-defined component name begins with `Lazy`.
+
+### Error-boundary template refs
+
+*Source: `3.17-announcement`.*
+
+`<NuxtErrorBoundary>` exposes `error` and `clearError()` on its component instance, so controls outside the error slot can inspect or reset the boundary via `useTemplateRef`.
 
 ```vue
-<NuxtErrorBoundary>
-  <template #error="{ error, clearError }">
-    <p>{{ error.message }}</p>
-    <button @click="clearError">Try again</button>
-  </template>
-  <MyComponent />
-</NuxtErrorBoundary>
+<script setup lang="ts">
+const boundary = useTemplateRef('boundary')
+</script>
+
+<template>
+  <NuxtErrorBoundary ref="boundary"><slot /></NuxtErrorBoundary>
+  <button v-if="boundary?.error" @click="boundary?.clearError()">Retry</button>
+</template>
 ```
 
-In development, a custom application error page appears with a toggleable technical overlay, allowing the rendered result and stack trace to be inspected together (4.2.0). The overlay can be moved to a corner or minimized, and its state persists across reloads (4.3.0).
+*Source: `2026-11-nuxt-release-notes`.*
 
-`NuxtError` extends the standard `Error` type. Prefer `status` and `statusText` over deprecated `statusCode` and `statusMessage` (3.21.0, 4.3.0).
+The `<NuxtErrorBoundary>` error type in 4.7.1 exposes `NuxtError` fields to TypeScript.
 
-## Cleanup and component naming
+### Nested component names in Nuxt 4 compatibility
 
-Vue's `onWatcherCleanup` is auto-imported, allowing timers and other watcher-owned resources to be released without an explicit Vue import (3.18.0).
+*Source: `3.14.0`.*
 
-Under compatibility version 4, nested component paths contribute to runtime names: `components/App/Header.vue` becomes `AppHeader`. Review name-based `<KeepAlive>` filters and diagnostics when enabling those defaults (3.14.0).
+With `future.compatibilityVersion: 4`, `~/components/App/Header.vue` has the Vue component name `AppHeader`. Update any manual `<KeepAlive>` include or exclude patterns that match the previous name `Header`.
+
+### Page component names from route names
+
+*Source: `4.4-announcement`.*
+
+Set `experimental.normalizeComponentNames` to `true` to give page components the same names as their routes.
+
+```ts
+export default defineNuxtConfig({
+  experimental: { normalizeComponentNames: true },
+})
+```
+
+### Production SSR error details
+
+*Source: `2026-11-nuxt-release-notes`.*
+
+Nuxt 4.6.4 exposes an SSR rendering error's message and data in the production error page and payload only when the error comes from `createError()`. Use `createError()` for details intended for the client. [Release notes](https://github.com/nuxt/nuxt/releases/tag/v4.6.4)
+
+### Relative-time formatting in `NuxtTime`
+
+*Source: `4.2.0`.*
+
+With `relative` enabled, use `numeric="auto"` to allow phrases such as “yesterday” or `numeric="always"` to require a number. Set `relative-style` to `long`, `short`, or `narrow` to control the format.
+
+```vue
+<NuxtTime :datetime="Date.now() - 86_400_000" relative numeric="auto" relative-style="short" />
+```
+
+### SSR-safe timestamps
+
+*Source: `3.17.0`.*
+
+Pass a timestamp to `<NuxtTime>` using the `datetime` prop. The component prevents hydration mismatches even when the timestamp is evaluated during render.
+
+```vue
+<NuxtTime :datetime="Date.now()" />
+```
+
+*Source: `3.18.0`.*
+
+`<NuxtTime>` now exports its prop types for use in typed wrappers and extensions.

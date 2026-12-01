@@ -1,7 +1,7 @@
 ---
 name: langchain-knowledge-patch
 description: LangChain
-version: "1.1.0"
+version: "1.5.2"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,192 +10,200 @@ metadata:
 
 # LangChain Knowledge Patch
 
-Use this skill when implementing or migrating LangChain agents, tools,
-provider integrations, MCP clients, Deep Agents, or LangGraph workflows.
+Load this skill when migrating LangChain packages or working with agents,
+middleware, tools, structured output, provider integrations, MCP, Deep Agents,
+or LangGraph workflows in Python, TypeScript, or JavaScript.
 
-## Reference index
+Use the references for complete guidance, provider requirements, and examples.
 
-Read the reference that matches the code being changed. Several may apply to
-an agent that combines provider tools, MCP, and a LangGraph runtime.
+## References
 
 | Reference | Topics |
 | --- | --- |
-| [references/v1-migration.md](references/v1-migration.md) | Package moves, runtime floor, `create_agent`, middleware, structured output, content blocks, and model profiles |
-| [references/agents-and-tools.md](references/agents-and-tools.md) | Tool runtime injection, dynamic tools, custom state, middleware, routing, limits, and tracing |
-| [references/langgraph-workflows.md](references/langgraph-workflows.md) | Typed streams and results, fault tolerance, draining, state schemas, caching, deferred nodes, and resumable streams |
-| [references/mcp.md](references/mcp.md) | Session lifetime, structured results, resources, prompts, interceptors, callbacks, and elicitation |
-| [references/deep-agents.md](references/deep-agents.md) | Harness tools, filesystem backends, subagents, sandboxes, profiles, memory, context, and CLI use |
-| [references/openai.md](references/openai.md) | `ChatOpenAI`, Responses routing and tools, Azure endpoints, conversation state, compaction, caching, and token counting |
-| [references/anthropic.md](references/anthropic.md) | `ChatAnthropic`, schemas, tool streaming and discovery, caching, compaction, code execution, files, and remote MCP |
+| [v1 Migration and Core Types](references/v1-migration.md) | Package migration, Python and Core requirements, content blocks, provider integrations, core tracing |
+| [Agents, Middleware, Tools, State, and Runtime](references/agents-and-tools.md) | Structured output, model selection, runtime tools, summarization, approvals, content controls, tracing |
+| [Anthropic Integration](references/anthropic.md) | Schemas, tool execution, discovery, citations, caching, compaction, token usage |
+| [OpenAI Integration](references/openai.md) | Responses API tools, structured answers, search, multimodal content, continuation, caching |
+| [MCP Adapters and Workflows](references/mcp.md) | Adapter migration, authentication, results, resources, prompts, interceptors, callbacks, elicitation |
+| [Deep Agents](references/deep-agents.md) | Harness defaults, middleware replacement, backends, files, CLI, subagents, sandboxes, summarization |
+| [LangGraph State, Execution, and Streaming](references/langgraph-workflows.md) | State schemas, delta checkpoints, timeouts, recovery, shutdown, stream projections, interrupts |
 
-## Migration essentials
+## Migrations and compatibility
 
-### Build agents with `create_agent`
+### JavaScript package migration
 
-Use `langchain.agents.create_agent` for the LangGraph-backed model/tool loop.
-It supersedes the deprecated `create_react_agent` from `langgraph.prebuilt`.
+Install or upgrade with `npm install langchain @langchain/core`. Install `@langchain/classic` for
+legacy chains, retrievers, the indexing API, and former community re-exports. Imports from
+`langchain/chains` move to `@langchain/classic/chains`.
 
-```python
-from langchain.agents import create_agent
+### Python and Core version requirements
 
-agent = create_agent(
-    model="openai:gpt-5",
-    tools=[get_weather],
-    system_prompt="Fetch the weather.",
-)
-```
+LangChain 1.5.0 requires Python 3.11 or later and `langchain-core>=1.8.0`. On Python 3.10, the last
+supported series are `langchain` 1.4.x and `langchain-core` 1.7.x.
 
-The `system_prompt` may also be a `SystemMessage`, including one with advanced
-content blocks or cache-control blocks.
+### Python MCP package migration
 
-### Move legacy APIs to the classic package
+LangChain 1.4 replaces `MultiServerMCPClient` from `langchain-mcp-adapters` with `MCPAdapter` from
+`langchain.mcp`. Install with `pip install "langchain[mcp]"` and use `await
+MCPAdapter(target).list_tools()` for tools ready to pass to `create_agent`. The adapter infers the
+transport from a URL, a local stdio script, an in-process server, a multiserver `MCPConfig`, or a
+`fastmcp.Client`. Importing the beta namespace raises `LangChainBetaWarning`.
 
-The main Python package is limited to core abstractions. Install
-`langchain-classic` for legacy APIs. Python 3.9 is unsupported; use Python
-3.10 or newer.
+### FastMCP minimum version
 
-```shell
-uv pip install --upgrade langchain
-uv pip install langchain-classic
-```
+LangChain 1.4.4 raises the FastMCP minimum to `4.0.11`. Update older FastMCP pins when upgrading the
+MCP integration.
 
-In JavaScript, legacy chains, retrievers, indexing APIs, and community exports
-move to `@langchain/classic`; for example, replace `langchain/chains` with
-`@langchain/classic/chains`.
+### Consolidated Python generative AI integration
 
-```shell
-npm install langchain @langchain/core @langchain/classic
-```
+`langchain-google-genai` 4.0 supports the direct API and the enterprise agent platform through the
+same SDK interface. Check the [migration
+guide](https://github.com/langchain-ai/langchain-google/discussions/1422) when upgrading code that
+imports from `langchain-google-vertexai`, where the release introduces deprecations.
 
-### Use middleware at the agent-loop boundary
+### Deep Agents 0.7 backend migration
 
-Python custom middleware subclasses `AgentMiddleware`; JavaScript uses
-`createMiddleware`. The lifecycle hook pairs are:
+Pass concrete `BackendProtocol` instances, supply an explicit `namespace` for `StoreBackend`, and
+use `ls`, `glob`, `grep`, and `ReadResult`. The old `BackendFactory`, `BACKEND_TYPES`, `FileFormat`,
+and `Unset` symbols were removed. New `FileData.content` values are strings. Existing `list[str]`
+content remains readable and converts on the next write.
 
-| Python | JavaScript |
-| --- | --- |
-| `before_agent` | `beforeAgent` |
-| `before_model` | `beforeModel` |
-| `wrap_model_call` | `wrapModelCall` |
-| `wrap_tool_call` | `wrapToolCall` |
-| `after_model` | `afterModel` |
-| `after_agent` | `afterAgent` |
+### Deep Agents filesystem permissions and writes
 
-Bundled policies include PII redaction or blocking, summarization triggers,
-human decisions of `approve`, `edit`, or `reject`, model retries with
-exponential backoff, and OpenAI content moderation across user, model, and
-tool boundaries.
+In Deep Agents 0.7, `write_file` overwrites existing files, and `delete` can remove files and
+recursively remove directories. Use the `FilesystemMiddleware` tool allowlist to expose only the
+built-in tools the agent needs.
 
-JavaScript `dynamicSystemPromptMiddleware` returns are additive: strings and
-`SystemMessage` objects extend existing system messages rather than replacing
-them.
+### Deep Agents 0.7 prompt and planning defaults
 
-## Agent state and tools
+The authored base prompt starts empty, and the default harness omits the `write_todos` tool, `todos`
+state channel, and planning instructions. Restore them with `create_deep_agent(...,
+middleware=[TodoListMiddleware()])`. A harness profile can also opt in.
 
-### Inject `ToolRuntime`
+### Delta checkpoint compatibility
 
-A tool may declare a model-hidden `runtime: ToolRuntime` parameter. It exposes
-short-term `state`, immutable typed `context`, the long-term `store`,
-`stream_writer`, `config`, and `tool_call_id`. Both `config` and `runtime` are
-reserved argument names.
+`DeltaChannel` stores incremental writes, and `snapshot_frequency=K` saves a full snapshot every `K`
+steps. Deep Agents 0.6 uses this format for messages and files. Before downgrading, migrate
+persisted threads with
+[`delta-channel-dump`](https://github.com/langchain-ai/langgraph/tree/main/examples/delta-channel-dump)
+or discard them, since older releases cannot reconstruct delta checkpoints.
 
-Return a `Command` to mutate state. When the model needs the result, include a
-`ToolMessage` correlated with `runtime.tool_call_id`. State fields written by
-parallel tools need reducers.
+## Agents, tools, and structured output
 
-### Install runtime-discovered tools in both paths
+### Model binding with structured output
 
-Filtering tools already registered on `create_agent` only requires
-`wrap_model_call`. A tool discovered at runtime must also be installed on the
-`ToolCallRequest` in `wrap_tool_call`; showing the tool to the model does not
-make it executable.
+Pass unbound chat models to `create_agent` when using `response_format`. Middleware that switches
+models with `request.override(model=...)` must also supply an unbound model so the agent can
+configure structured output.
 
-### Define custom state as `TypedDict`
+### Runtime-discovered tools
 
-Custom agent state must extend `AgentState` as a `TypedDict`; Pydantic models
-and dataclasses are not accepted. Prefer middleware-owned `state_schema` when
-the middleware's hooks or tools use the fields. The `create_agent` argument
-remains a backwards-compatible shortcut for tool-only state.
+Expose a discovered tool to the model through `request.override(tools=...)` in `wrap_model_call`.
+For execution, match the requested name in `wrap_tool_call` and pass the tool to the handler through
+`request.override(tool=...)`. Tools registered at agent creation can be filtered in the model hook
+alone.
 
-### Set the `ToolNode` execution-error boundary explicitly
+### Injected tool runtime
 
-`ToolNode` catches invocation errors by default but re-raises errors from tool
-execution. Set `handle_tool_errors` to `True`, a model-visible error string, an
-exception-handling callable, or a tuple of exception types to catch execution
-failures.
+Declare `runtime: ToolRuntime` from `langchain.tools` to receive `state`, `context`, `store`,
+`config`, `stream_writer`, and `tool_call_id` in an agent or `ToolNode` tool. The injected parameter
+is hidden from the model's schema. Keep `runtime` and `config` reserved for framework injection in
+tool signatures.
 
-## Structured output and message content
+### ToolNode error handling
 
-Structured output participates in the agent's main model/tool loop.
-`response_format` selects tool-based or provider-native generation. Wrap a
-Pydantic schema in `ToolStrategy` for tool-based generation; use its
-`handle_errors` option (`handleErrors` in JavaScript) to control schema-parse
-failures and multiple structured-output tool calls.
+By default, `ToolNode` turns tool invocation errors into tool messages and re-raises errors from
+tool execution. Set `ToolNode(tools, handle_tool_errors=True)` to return an error message for either
+kind of failure. A string supplies a fixed message, an exception-type tuple selects which exceptions
+to catch, and a callable can format the message for its annotated exception type.
 
-Provider-native structured output can infer `ProviderStrategy` from the
-model's `.profile`. A profile declares capabilities such as structured output,
-function calling, and JSON mode; summarization middleware also consults it.
+### Agent-level strict structured output
 
-Messages expose provider-neutral `.content_blocks` for typed reasoning,
-citations, tool calls, and server-side tool calls. Check the migration
-reference before assuming every integration implements content blocks.
+In Python, pass `response_format=ProviderStrategy(schema=Answer, strict=True)` to `create_agent` for
+provider-enforced schema adherence on supported models. JavaScript's `providerStrategy` also exposes
+a `strict` option.
 
-When middleware dynamically changes models for an agent using structured
-output, replacement models must not be pre-bound with `bind_tools`.
+### JavaScript structured-output errors
 
-## LangGraph execution
+The structured-output tool strategy's `handleErrors` option controls both schema parsing failures
+and responses that make multiple structured-output tool calls.
 
-Use `stream_mode="messages"` to receive `(message_chunk, metadata)` tokens for
-model calls anywhere in a graph, even when node code calls `model.invoke()`.
-Filter by metadata such as `langgraph_node` or model tags.
+### Approval gate failures
 
-The opt-in Python `version="v2"` API returns typed stream parts and wraps
-invoke results in `GraphOutput`; event streaming `version="v3"` exposes typed
-run and chat-model projections. Read the workflow reference before changing a
-consumer because older modes remain unchanged.
+A human-in-the-loop approval gate blocks the gated action if the approval check fails.
 
-For async-node limits and recovery, configure `timeout=` and `error_handler=`
-on `add_node`. A timeout discards that attempt's writes and enters retry
-handling. For cooperative shutdown, `RunControl.request_drain()` saves a
-resumable checkpoint after the current superstep and raises `GraphDrained`.
+### Model routing and auto mode
 
-## Provider and protocol boundaries
+LangChain 1.5.0 adds agent middleware for model routing and auto mode. `ModelRouterMiddleware` is
+beta.
 
-`ChatOpenAI` follows official API schemas and does not preserve non-standard
-fields from compatible third-party endpoints. Use the endpoint-specific
-integration when those fields matter.
+## Middleware and conversation history
 
-Anthropic client-side bash, computer-use, text-editor, and memory
-specifications describe calls but do not execute them. Supply executors or the
-provided middleware implementations and return correlated tool results.
+### JavaScript middleware request replacement
 
-`MultiServerMCPClient` is stateless by default: every tool call gets a fresh
-session. Open `client.session()` explicitly when server context must persist
-across tools, resources, or prompts.
+In `wrapModelCall`, call `handler(request.replace(model, tools))` to change the model and tool list
+for that call. Middleware can make that choice using `request.runtime.context` with the agent's
+`contextSchema`.
 
-## Deep Agents essentials
+### JavaScript token-triggered summarization
 
-`create_deep_agent` produces a LangGraph-backed runnable with caller-supplied
-tools plus `write_todos` for adaptive planning and `task` for context-isolated
-subagent delegation.
+Set `trigger: { tokens: ... }` when adding `summarizationMiddleware` to summarize conversation
+history once it reaches a token threshold.
 
-Filesystem behavior is backend-sensitive. Unsupported deletion hides the
-`delete` tool; `write_file` overwrites existing paths; `edit_file` remains the
-targeted-edit tool. Use `FilesystemMiddleware(tools=...)` to allowlist exposed
-filesystem tools.
+### History preservation on summarization failure
 
-Python `StateBackend()` and `StoreBackend()` are directly constructible; the
-factory forms are deprecated. In JavaScript, `BackendProtocolV2` returns
-structured result objects with an `error` field, and
-`adaptBackendProtocol` bridges deprecated v1 implementations.
+`SummarizationMiddleware` preserves the conversation history if the summary call fails.
 
-## Final checks
+### Custom summarizer
 
-- Follow moved package and import boundaries before adapting APIs.
-- Keep custom state, runtime tool installation, and structured-output routing
-  within their documented constraints.
-- Preserve provider-returned compaction blocks when the relevant provider
-  reference requires them.
-- Distinguish server-executed tools from client-side tool specifications that
-  require an application executor.
-- Check session lifetime before relying on MCP server state.
+In 1.4.5, pass `summarizer=` to `SummarizationMiddleware` to supply custom summarization logic.
+
+### Additive JavaScript system prompts
+
+`createAgent` accepts a `SystemMessage` as `systemPrompt`, and `SystemMessage.concat` extends a
+system message. Strings and `SystemMessage` instances returned by `dynamicSystemPromptMiddleware`
+are merged into the existing prompt, so multiple middleware can add instructions.
+
+## Provider integrations
+
+### Native schema enforcement
+
+On supported models with `langchain-anthropic>=1.1.0`, use `model.with_structured_output(Schema,
+method="json_schema")` for native JSON schema output. The default method uses function calling. For
+ordinary tool calls, `model.bind_tools(tools, strict=True)` enforces the tool input schema and
+rejects unsupported schema features with HTTP 400.
+
+### OpenAI structured answers alongside tool calls
+
+Bind ordinary tools and a Pydantic output schema together with `llm.bind_tools([lookup],
+response_format=Answer, strict=True)`. A turn can return `response.tool_calls` or a structured
+answer in `response.additional_kwargs["parsed"]`.
+
+### Server-side tool search
+
+With `langchain-openai>=1.1.11`, add `{"type": "tool_search"}` alongside tools marked with
+`@tool(extras={"defer_loading": True})` in a Responses API agent. Discovery can return a tool
+definition and a call to that tool in the same response.
+
+## MCP results and graph execution
+
+### Structured MCP tool results
+
+The adapter places the server's `structuredContent` in an `MCPToolArtifact` under
+`ToolMessage.artifact["structured_content"]`. To expose it to the model, have an interceptor
+serialize the raw result's `structuredContent` and append it to `result.content` as an
+`mcp.types.TextContent` block.
+
+### Python LangGraph node timeouts
+
+On async nodes, pass `timeout=TimeoutPolicy(run_timeout=30, idle_timeout=5)` to
+`StateGraph.add_node` for a 30-second per-attempt limit and a 5-second idle limit that resets on
+progress. A `NodeTimeoutError` clears writes from that attempt before the retry policy runs.
+
+### Python v3 event stream projections
+
+LangGraph 1.2, LangChain 1.3 agents, and Deep Agents 0.6 support the beta `stream_events(...,
+version="v3")` and `astream_events(..., version="v3")` protocols. The returned run exposes
+`.values`, `.messages`, `.lifecycle`, and `.subgraphs`. The `.messages` projection yields one
+`ChatModelStream` per model call, with separate projections for text, reasoning, tool calls, and
+usage.

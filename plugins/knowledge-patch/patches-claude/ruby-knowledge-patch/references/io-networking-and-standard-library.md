@@ -1,102 +1,67 @@
 # I/O, Networking, and Standard Library
 
-## Socket connection behavior
+## Opening TCP connections and handling DNS failures
 
-### Fast fallback
+### TCP fast fallback (3.4.0)
 
-Since 3.4.0, Happy Eyeballs v2 is enabled for `Socket.tcp` and
-`TCPSocket.new`. It can be disabled:
+`Socket.tcp`, `TCPSocket.new`, and `TCPSocket.open` use Happy Eyeballs v2 by default to race IPv6 and IPv4 connection attempts. Disable it for one call with `fast_fallback: false`, or process-wide with `Socket.tcp_fast_fallback = false` or `RUBY_TCP_NO_FAST_FALLBACK=1`.
 
-- Globally with `RUBY_TCP_NO_FAST_FALLBACK=1`.
-- Globally with `Socket.tcp_fast_fallback = false`.
-- Per call with `fast_fallback: false`.
+### Local TCP binding with fast fallback (2026-11-ruby-release-notes)
 
-```ruby
-TCPSocket.new(host, port, fast_fallback: false)
-```
+Specifying a local port disables TCP fast fallback. Ruby 4.0.10 also fixes an IPv4 local bind address on the fast-fallback path when a local port is omitted.
 
-### Connection timeouts
+### TCP open deadlines (4.0.0)
 
-Since 4.0.0, `Socket.tcp` and `TCPSocket.new` accept `open_timeout:` for the
-initial connection.
+`Socket.tcp` and `TCPSocket.new` accept `open_timeout:` for the initial connection. `TCPSocket.new` raises `IO::TimeoutError` when the caller's timeout expires. OS-level timeouts and some `Socket.tcp` timeout paths can raise `Errno::ETIMEDOUT`.
 
-```ruby
-TCPSocket.new(host, port, open_timeout: 5)
-```
+### Socket resolution error codes (3.4.0)
 
-A user-specified timeout in `TCPSocket.new` consistently raises
-`IO::TimeoutError`. OS-level timeouts can still raise `Errno::ETIMEDOUT`, and
-`Socket.tcp` retains additional cases that can also raise it.
+`Socket::ResolutionError#error_code` exposes the code for a name-resolution failure.
 
-## URI and HTTP compatibility
+### Bundled `resolv` security update (ruby-ruby-news-current)
 
-### RFC 3986 parser
+Upgrade the `resolv` gem bundled with Ruby to address CVE-2026-80212 and CVE-2026-80213.
 
-Since 3.4.0, the URI library uses an RFC 3986-compliant default parser instead
-of the older RFC 2396 parser. Validation and interpretation of edge-case URIs
-can therefore change.
+### Ruby 4.0 DNS timeout fix (ruby-ruby-news-current)
 
-### Net::HTTP content type
+Ruby 4.0.5 fixes CVE-2026-46727, a use-after-free in the pthread-based `getaddrinfo` timeout handler. Upgrade Ruby 4.0 installations to 4.0.5 or later.
 
-Since 4.0.0, Net::HTTP does not automatically assign
-`Content-Type: application/x-www-form-urlencoded` to body-bearing requests.
-Set it explicitly when required by the receiving service.
+## Reading, opening, and inspecting files
 
-Deprecated Net::HTTP proxy, response-code, and receiver constants were removed
-in 3.4.0.
+### IO timeouts and pipe commands (4.0.0)
 
-## IO and filesystem behavior
+`IO.select` accepts `Float::INFINITY` for an indefinite wait. Ruby removes implicit subprocess creation via a leading `|` in `Kernel#open` and the affected `IO` class methods.
 
-### Select timeout and process opening
+### Negative IO read lengths (2026-11-ruby-release-notes)
 
-Since 4.0.0, `IO.select` accepts `Float::INFINITY` as its timeout.
+The Ruby 4.0.10 backport for `IO#sysread` and `IO#pread` adds a negative-length check for calls that supply an output buffer.
 
-The deprecated leading-`|` process creation behavior is removed from
-`Kernel#open` and IO class methods. Use an explicit process-opening API rather
-than treating a pipe-prefixed string as a subprocess.
+### Byte-limited IO reads (2026-11-ruby-release-notes)
 
-### Linux birth time
+With a `nil` separator, `IO#gets(nil, limit)` now reads past a `0xFF` byte that occurs before the limit.
 
-`File::Stat#birthtime` is available on Linux since 4.0.0 through `statx` when
-both the kernel and filesystem support it.
+### Anonymous temporary files (3.4.0)
 
-## Core and packaged libraries
+Use `Tempfile.create(anonymous: true)` when only an open file handle is needed. Ruby removes the temporary file's directory entry immediately, so the caller can use the handle without later cleaning up a pathname.
 
-### Pathname and Set
+### File creation time on Linux (4.0.0)
 
-Since 4.0.0, `Pathname` moves from a default gem to a core class, and `Set`
-moves from an autoloaded standard-library class to core.
+`File::Stat#birthtime` can return file creation time on Linux when both the kernel and filesystem support it through `statx`.
 
-Related Set changes:
+## Handling standard library and process behavior
 
-- `Set#inspect` renders as `Set[1, 2, 3]`.
-- Arguments to `Set#to_set` and `Enumerable#to_set` are deprecated.
-- `SortedSet` is no longer autoloaded; install and require the `sorted_set` gem
-  explicitly.
+### Negative timeouts (3.4.0)
 
-### Default gems becoming bundled gems
+`Timeout.timeout` rejects negative durations.
 
-Since 4.0.0, these libraries move from default gems to bundled gems:
+### URI parser default (3.4.0)
 
-- `ostruct`
-- `pstore`
-- `benchmark`
-- `logger`
-- `rdoc`
-- `win32ole`
-- `irb`
-- `reline`
-- `readline`
-- `fiddle`
+`URI` now parses with its RFC 3986 parser by default, changing behavior for code that depended on RFC 2396 parsing.
 
-Ruby 4.0 ships RubyGems 4.0.3 and Bundler 4.0.3.
+### Net::HTTP request content type (4.0.0)
 
-### CGI packaging
+`Net::HTTP` removes the automatic `application/x-www-form-urlencoded` fallback for requests with a body. Set the `Content-Type` header explicitly if the server expects one.
 
-Since 4.0.0, the full CGI library is no longer a default gem. Only
-`cgi/escape` remains. It provides:
+### Failed process launches on Windows (2026-11-ruby-release-notes)
 
-- escape and unescape helpers
-- HTML helpers
-- URI-component helpers
-- element helpers
+If `Process.spawn` fails to change to its `chdir:` directory on Windows, Ruby 4.0.10 restores the parent process's environment, umask, and redirections.

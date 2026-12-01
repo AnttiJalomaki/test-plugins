@@ -1,194 +1,233 @@
 # Data Sources, Databases, and QGIS Server
 
-## Catalogs, geocoding, and cloud assets
+## Database import, SQL, and table management
 
-### STAC search and footprints
+### Browser database import dialog (3.44)
 
-Since 3.42, the Data Source Manager STAC client searches catalogs, applies
-advanced result filters, shows or hides result footprints, and highlights the
-selected item's footprint.
+Dropping one layer onto a supported Browser destination opens import options for the table name, replacement, primary key, geometry column, CRS, and comment. Use **Import Vector Table…** on the target schema to select a project layer, or drop multiple layers for an immediate import. Oracle uses the legacy import workflow.
 
-Since 4.2, STAC can open cloud-optimized assets from Azure and Google storage
-and formats beyond GeoTIFF, including JPEG 2000, TileDB, and point clouds. The
-asset must carry a `cloud-optimized` MIME label or a supported asset-type
-declaration.
+### Database import field mapping and filtering (3.44)
 
-### Nominatim country filters
+Map each destination field to a source expression and choose its name and type, with options to omit or add fields or uppercase or lowercase all field names. Browser imports can filter by extent or expression, and the selected-features-only option is available when the source layer has a selection.
 
-Since 3.44, the Nominatim Geocoder Locator can restrict results to a
-comma-separated set of two-letter country codes.
+### SQL from the layer tree (3.42)
 
-### Planetary Computer authentication
+Run **Execute SQL** directly from a supported layer's context menu in the project layer tree.
 
-Since 4.0, the authentication manager supports SAS signing for the open
-Microsoft Planetary Computer and SAS plus OAuth2 for Pro GeoCatalogs. The auth
-configuration works with STAC, GDAL, and point-cloud layers and is preserved in
-their data-source URIs.
+### Browser SQL history and stored queries (3.44)
 
-## WMS and temporal sources
+Open query history from the Browser's **Execute SQL** action. In its SQL editor, use the stored-query toolbar actions to insert, save, or remove queries stored in the project or local user profile.
 
-### WMS-T group and raster ranges
+### SQL files in database dialogs (3.44)
 
-Since 3.44, a WMS-T layer-tree group can recursively derive a time dimension
-from its children. Disabling the dimension on a group stops its children's
-dimensions propagating upward. Group dimensions can include OGC WMS/ISO 8601
-date ranges; a raster can use one fixed date/time for both ends of its range.
+Use the toolbar in **Execute SQL** or **Update SQL** to save queries as `.sql` text files and load them back into the editor.
 
-### Persistent image formats
+### SQL Server query layers (3.44)
 
-Since 4.0, WMS connections detect server-advertised image formats and persist
-the preferred/default choice in settings.
+Load a SQL Server query as a map layer from the Browser. Use **Update SQL** to change the query for an existing query layer.
 
-### Highlight-label frames
+### Database table management in the Browser (4.0)
 
-Since 4.2, QGIS Server WMS requests can style highlight-label frames with
-`HIGHLIGHT_LABELFRAMEBACKGROUNDCOLOR`,
-`HIGHLIGHT_LABELFRAMEOUTLINECOLOR`,
-`HIGHLIGHT_LABELFRAMEOUTLINEWIDTH`, and `HIGHLIGHT_LABELFRAMESIZE`. Scope a
-parameter to a map when needed, for example
-`MAP0:HIGHLIGHT_LABELFRAMESIZE=5`.
+Move several selected tables to a different schema in one operation, edit **Table comment** on supported databases, or use **Manage** to create or drop a supported spatial index. Close a table in the current project before renaming it or renaming or deleting its fields from the Browser.
 
-## WFS, OAPIF, and SensorThings
+### DB Manager moved to a separate plugin (2026-11-qgis-release-notes)
 
-### WFS feature and request modes
-
-Since 3.44, WFS connection URIs and the UI accept `featureMode`. `default`
-keeps server behavior, `SimpleFeatures` simplifies results, and
-`ComplexFeatures` disables simplification. Each connection can use POST instead
-of the default GET.
-
-### Selectable OAPIF feature formats
-
-Since 4.0, OGC API Features connections can select advertised formats instead
-of always choosing GeoJSON. Choices include GML with or without a described
-schema or bulk-download link. Depending on feature mode, GML schema handling
-uses the simple parser or GDAL GMLAS; `lastFeatureFormatEncoding` supplies the
-default for new connections.
-
-The default QGIS Server OAPIF root changed in 4.0 from `/wfs3` to `/ogcapi`.
-Use `QGIS_SERVER_API_WFS3_ROOT_PATH` to configure another path. Since 4.2, the
-service can export FlatGeobuf.
-
-### SensorThings service detection
-
-Since 4.2, SensorThings layers support version 2.0 and the Sensing, Sampling,
-and Relations extensions. The Browser and Data Source Manager dynamically
-detect the service version and available extensions.
-
-## Database import and SQL
-
-### Database import mapping and filtering
-
-Since 3.44, imports can rename or exclude fields, set exact destination types,
-change source expressions, create fields, filter by extent/expression/current
-selection, and normalize field names to upper- or lowercase.
-
-Dragging one layer to a Browser data source opens controls for destination
-name, replacement, primary key, geometry column, CRS, and table comment.
-Multi-layer drops still import immediately. This dialog does not support
-Oracle.
-
-### SQL execution and persistence
-
-Since 3.42, supported layers can execute SQL from their project-layer context
-menu. Since 3.44, the Browser Execute SQL dialog can insert, save, and remove
-stored queries in the project or user profile, and exposes query history in the
-Browser workflow. Execute SQL and Update SQL dialogs can save and load `.sql`
-files.
-
-### SQL Server query layers
-
-Since 3.44, SQL Server queries can be loaded as map layers from the Browser,
-and the SQL of an existing query layer can be updated.
+Install the **DB Manager Community Edition** plugin to use DB Manager in QGIS 4.4. The former built-in entry directs users to the replacement. [Plugin listing](https://plugins.qgis.org/plugins/db_manager_community)
 
 ## PostgreSQL and PostGIS
 
-### Raster styles and overview visibility
+### PostgreSQL single-schema connections (3.44)
 
-Since 3.42, the PostgreSQL raster provider can save raster styles in PostGIS. A
-connection can hide raster overview tables listed by the PostGIS
-`raster_overviews` view from the Browser.
+Set one schema in a PostgreSQL connection to limit the tables listed in the Browser and the data source selection dialog.
 
-### Single-schema connections
+### PostgreSQL layer properties (4.0)
 
-Since 3.44, a PostgreSQL connection can be restricted to one schema, limiting
-both the Browser and data-source selector to matching tables.
+Check a PostgreSQL layer's properties for current-user table privileges, estimated row counts, and spatial index information.
 
-### Browser management
+### PostGIS raster style storage (3.42)
 
-Since 3.44, the Browser can rename, delete, duplicate, or move PostGIS-stored
-QGIS projects to another schema. It can also move PostgreSQL tables across
-schemas and rename their fields.
+Save raster layer styles to the PostGIS database through the PostgreSQL raster provider.
 
-Since 4.0, supporting providers let the Browser edit table comments and create
-or delete spatial indexes. PostgreSQL layer properties report the current
-user's table privileges, estimated row count, and spatial-index information.
+### Hiding PostGIS raster overviews (3.42)
 
-### Project import, comments, and history
+A PostGIS connection can hide raster overview tables from the Browser. It identifies overview tables through the PostGIS `raster_overviews` view.
 
-Since 4.0, the Browser can save the open project to a PostgreSQL schema or
-batch-import projects from a folder. Name collisions receive suffixes such as
-`_1`; stored-project comments appear in Browser tooltips. PostgreSQL projects
-can enable automatic history and use dialogs to save, load, edit, and restore
-earlier versions.
+### PostgreSQL project management in the Browser (3.44)
 
-### GeoPackage field domains
+Rename, delete, duplicate, or move a database-stored QGIS project to another PostgreSQL schema from the Browser.
 
-Since 4.0, GeoPackage field domains can be updated or deleted when QGIS uses
-GDAL 3.12 or later.
+### Saving and importing PostgreSQL projects (4.0)
 
-## Authentication and project safety
+From a PostgreSQL schema in the Browser, save the open project or batch import projects from a folder. Batch imports append suffixes such as `_1` on name collisions, and comments on database-stored projects appear in the Browser tooltip.
 
-### Extra OAuth2 tokens as headers
+### PostgreSQL project versioning (4.0)
 
-Since 3.44, advanced OAuth2 configuration can attach additional values returned
-by the token endpoint as HTTP(S) request headers for any OAuth2 service.
+Enable versioning for projects stored in PostgreSQL to save, load, edit, and restore historical versions through the project version management controls.
 
-### Automatic token refresh
+## File formats, field domains, and imagery
 
-Since 4.0, OAuth2 connections refresh tokens automatically while in use.
-Periodic cleanup and layer removal stop refresh for unused connections.
+### Compressed GeoPackage export (3.42)
 
-### Localized metadata
+QGIS can export or convert data directly to a compressed GeoPackage using the `.gpkg.zip` suffix.
 
-Since 4.0, key project and layer metadata participates in project translation,
-so translated values can feed layouts, map decorations, and other consumers.
+### GeoPackage field domain maintenance (4.0)
 
-## Browser presentation
+Use the GeoPackage field domain menu to update or delete existing domains with GDAL 3.12 or later.
 
-### ESRI REST consolidation
+### Boolean Shapefile fields (3.42)
 
-Since 4.2, the Browser collapses duplicate FeatureServer-vector and
-MapServer-raster entries into the FeatureServer item. Raster loading moves to
-its context menu. The MapServer `All layers` pseudo-layer is likewise replaced
-by a context-menu action on the map service.
+The Shapefile layer creation dialog accepts Boolean fields.
 
-## QGIS Server operation and metadata
+### GeoJSON export profiles (2026-11-qgis-release-notes)
 
-### Project cache sizing
+GeoJSON export offers **Legacy**, **RFC7946**, **JSON-FG**, and **JSON-FG-PLUS** profiles. Legacy is the default and supports CRSs beyond CRS84, while the JSON-FG profiles support exporting geometries with `M` and `ZM` coordinates.
 
-Since 3.44, `QGIS_SERVER_PROJECT_CACHE_SIZE` configures the QCache cost used by
-the server project cache instead of a hardcoded value.
+### RPC average-height positioning (3.44)
 
-### Layer-tree group metadata
+QGIS uses `HEIGHT_AVERAGE` from rational polynomial coefficient metadata when available to position satellite imagery, including DIMAP/Pleiades Neo products.
 
-Since 3.44, groups can publish keywords, data URL and format, attribution title
-and URL, metadata URLs, and legend URL and format in GetCapabilities, in
-addition to short name, title, and abstract. When no legend URL is set, QGIS
-generates a legend by default.
+## STAC, cloud storage, and authentication
 
-### Maptip-only HTML GetFeatureInfo
+### STAC catalog search and footprints (3.42)
 
-Since 4.0, a project-level server setting can make HTML GetFeatureInfo use only
-the layer maptip. The corresponding WMS vendor parameter is
-`WITH_MAPTIP=HTML_FI_ONLY_MAPTIP`.
+Search and filter connected STAC catalogs from the Data Source Manager. Search result footprints can be shown or hidden on the map, and the selected item's footprint can be highlighted.
 
-### Retrying bad layers
+### Cloud-optimized STAC assets (4.2)
 
-Since 4.0, `QGIS_SERVER_RETRY_BAD_LAYERS=true` makes every request retest layers
-previously accepted as bad and return them to service when dependencies
-recover.
+STAC connections can open assets in Azure and Google object stores, including supported JPEG2000, TileDB, and point cloud assets. Publish them with a MIME type labeled `cloud-optimized` or a supported asset type declaration.
 
-### Mesh GetFeatureInfo
+### Planetary Computer authentication (4.0)
 
-Since 4.0, QGIS Server can answer GetFeatureInfo requests for mesh layers.
+Use the Planetary Computer authentication method on a STAC connection or directly on a GDAL raster or point cloud layer. Open mode signs asset requests with SAS, while Pro GeoCatalogs also require OAuth2, and the layer URI carries the selected `authcfg`.
+
+### Azure SAS tokens in Browser connections (4.2)
+
+Set `AZURE_STORAGE_SAS_TOKEN` in a Browser cloud storage connection to authenticate with an Azure SAS token.
+
+### Additional OAuth2 response tokens as headers (3.44)
+
+In an OAuth2 authentication configuration's advanced options, attach extra tokens returned by the token endpoint, such as an OpenID token, as headers on subsequent requests.
+
+### OAuth2 token refresh (4.0)
+
+QGIS automatically refreshes OAuth2 tokens for active connections and clears unused refresh entries as layers are removed.
+
+## Feature service clients and SensorThings
+
+### WFS and OGC API Features geometry column names (3.42)
+
+The WFS and OGC API Features providers expose the geometry column name through `geometryColumnName()`.
+
+### WFS feature mode (3.44)
+
+Set the WFS connection's `featureMode` in the UI or URI. The URI fragment `featureMode='SimpleFeatures'` requests simplified features, `ComplexFeatures` disables simplification, and the default mode follows the server configuration.
+
+### WFS POST requests (3.44)
+
+Choose HTTP POST in the settings for an individual WFS connection when the service expects POST. The default method is GET.
+
+### OGC API Features format selection (4.0)
+
+Choose a server-advertised format in the connection dialog or set `outputFormat` in the connection URI, with `lastFeatureFormatEncoding` carrying the last choice into new connections. GML supports optional `rel=describedby` schemas and `rel=enclosure` bulk-download links, and **Feature mode** selects the QGIS simple schema parser or GDAL GMLAS.
+
+### Curves from OGC API Features (4.2)
+
+The OGC API Features provider can read curved geometries.
+
+### ArcGIS REST Browser actions (4.2)
+
+For a service exposed through both FeatureServer and MapServer, the Browser shows the feature-service item and offers raster loading in its context menu. Use the map service's context menu to load all layers.
+
+### SensorThings 2.0 discovery (4.2)
+
+The Browser and Data Source Manager detect the service version and expose the supported SensorThings 2.0 Sensing, Sampling, and Relations extensions when connecting.
+
+### SensorThings expansion controls (3.42)
+
+SensorThings can expand to MultiDatastreams. Remove expansions starting at the end of the chain and choose expansion targets other than the base entity type.
+
+### SensorThings geometry choices (3.42)
+
+SensorThings offers geometry for Datastream entities and non-polygon geometry choices for MultiDatastreams.
+
+### SensorThings authentication options (3.42)
+
+SensorThings connections support OAuth2 authentication configurations, and the provider's dedicated basic authentication option has been removed.
+
+## WMS clients and time dimensions
+
+### Year-only WMS time values (3.42)
+
+The WMS-T provider accepts year-only time values such as `2025` for the `YYYY` format.
+
+### Remembered WMS image formats (4.0)
+
+QGIS stores both the image formats advertised by a WMS and the preferred format for the individual connection.
+
+### WMS-T group time dimensions (3.44)
+
+Enable time dimension computation in a layer group's WMS properties to expose time values and ISO 8601 ranges derived recursively from its child layers. To propagate times through nested groups, enable computation on each group in the chain.
+
+### WMS group time defaults (2026-11-qgis-release-notes)
+
+Set a layer group's **Time** default to its minimum, maximum, or a reference value to handle `GetMap` requests that omit `TIME`. QGIS advertises that value as the `default` attribute on the `GetCapabilities` dimension, and **All values** uses the full time range.
+
+## Server configuration and WMS responses
+
+### QGIS Server project cache size (3.44)
+
+Set `QGIS_SERVER_PROJECT_CACHE_SIZE` in the server process environment to configure the project cache's maximum cost.
+
+```sh
+export QGIS_SERVER_PROJECT_CACHE_SIZE=100
+```
+
+### Retrying invalid QGIS Server layers (4.0)
+
+If the server is configured to ignore bad layers, set `QGIS_SERVER_RETRY_BAD_LAYERS=true` to check invalid project layers on each request and resume serving them when their data sources recover.
+
+### WMS metadata on layer-tree groups (3.44)
+
+Set keywords, data URL and format, attribution title and URL, metadata URLs, and legend URL and format in the group's server properties. QGIS advertises these in `GetCapabilities` and generates a legend URL by default.
+
+### Attribute form settings in GetFeatureInfo (3.42)
+
+QGIS Server applies **Use attribute form settings in GetFeatureInfo response** to GML output. JSON and GML GetFeatureInfo responses include the display name.
+
+### Map tips as the HTML GetFeatureInfo response (4.0)
+
+Enable the project's HTML GetFeatureInfo map-tip-only mode to return just the map tip for HTML responses, equivalent to the WMS request parameter `WITH_MAPTIP=HTML_FI_ONLY_MAPTIP`.
+
+### Mesh GetFeatureInfo responses (4.0)
+
+QGIS Server can return WMS `GetFeatureInfo` responses for mesh layers.
+
+### WMS highlight label frames (4.2)
+
+Set highlight label frame background, outline color, size, and width in WMS requests, with a `MAP0:` prefix to scope the options to map 0. For example, append these parameters for a red background and a blue outline.
+
+```text
+&MAP0:HIGHLIGHT_LABELFRAMEBACKGROUNDCOLOR=%23FF0000&MAP0:HIGHLIGHT_LABELFRAMEOUTLINECOLOR=%230000FF&MAP0:HIGHLIGHT_LABELFRAMESIZE=5&MAP0:HIGHLIGHT_LABELFRAMEOUTLINEWIDTH=2
+```
+
+## OGC API Features server
+
+### OGC API Features server root (4.0)
+
+The default OGC API Features root moves from `/wfs3` to `/ogcapi`. Set `QGIS_SERVER_API_WFS3_ROOT_PATH=/wfs3` to keep the previous path.
+
+### FlatGeobuf from OGC API Features (4.2)
+
+QGIS Server can return OGC API Features results in FlatGeobuf.
+
+### OGC API Features JSON profiles and time (2026-11-qgis-release-notes)
+
+QGIS Server exposes **RFC7946**, **JSON-FG**, and **JSON-FG-PLUS** profiles through OGC API Features and exposes feature time information.
+
+### OGC API Features schemas and references (2026-11-qgis-release-notes)
+
+Feature schemas include `x-ogc-role`, `format`, and `type` for supported widgets. `RelationReference` and `ValueRelation` fields can expose references with profiles, and enumerations and `ValueMap` fields can expose code lists.
+
+### OGC API Features CRS and extra geometries (2026-11-qgis-release-notes)
+
+QGIS Server supports CRS selection in requests and responses and advertises `storageCrs` and `storageCrsCoordinateEpoch` when available. Additional PostgreSQL geometry columns are returned as WKT transformed to the requested CRS.

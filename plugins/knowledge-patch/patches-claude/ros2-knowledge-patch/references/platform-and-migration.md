@@ -1,68 +1,57 @@
 # Platform, Middleware, and Migration
 
-Coverage attribution: `kilted-kaiju`.
+These items come from `kilted-kaiju`.
 
-## Supported platforms and language levels
+## CMake dependency linking
 
-Tier 1 targets are Ubuntu 24.04 on amd64 and arm64, plus Windows 10 with Visual
-Studio 2019 on amd64. RHEL 9 on amd64 is Tier 2. Debian 12 and macOS on amd64
-are Tier 3.
+Replace the deprecated `ament_target_dependencies()` macro with
+`target_link_libraries()` and exported CMake targets. Use the plain signature
+if the target already uses it, including when `ament_add_gtest()` calls it
+internally.
 
-The minimum language levels are C++17 and Python 3.9. Ionic is the recommended
-Gazebo release.
+```cmake
+find_package(rclcpp REQUIRED)
+target_link_libraries(my_node PUBLIC rclcpp::rclcpp)
+```
 
-Use the target tier to set support expectations, CI coverage, and release
-claims. In particular, do not infer arm64 support for a component solely from
-Ubuntu's Tier 1 status; middleware-specific architecture restrictions still
-apply.
+## Fast DDS dependency rename
 
-## Windows source dependencies
-
-The Windows source-install workflow uses Pixi/Conda together with pip. Keep
-dependencies isolated per workspace rather than installing them globally. This
-workspace boundary should be reflected in setup documentation and automation.
-
-## Default and Tier 1 middleware
-
-`rmw_fastrtps_cpp` remains the default RMW implementation and uses Fast DDS
-2.14.4.
-
-The Tier 1 middleware implementations are Fast DDS, Cyclone DDS 0.10.5,
-Connext DDS 7.3, and Zenoh 1.0.4. `rmw_zenoh_cpp` is newly Tier 1.
-
-Connext support excludes arm64. Its supported operating systems are limited to
-Ubuntu, Windows, and macOS. Apply both the operating-system and architecture
-constraints when creating a support matrix.
-
-## Middleware naming migration
-
-The name of the underlying `fastrtps` project changed to `fastdds`. RMW
-implementation names are unchanged, so an RMW identifier should not be renamed
-merely because of this migration. XML-profile environment-variable names did
-change; update those variables in shell profiles, launch environments,
-containers, CI, and deployment manifests.
+Update references to the `fastrtps` dependency package to `fastdds`. The RMW
+implementation names stay the same, and deployments that load XML profiles
+need to check the renamed environment variables.
 
 ## Connext Micro deprecation
 
-Connext Micro's `rmw_connextddsmicro` is deprecated and receives no further
-updates for this distribution. New deployments should select a maintained RMW
-implementation, and existing deployments should plan a migration rather than
-expecting later fixes on this package.
+`rmw_connextddsmicro` stops receiving updates in Kilted and is scheduled for
+removal in a future release.
 
-## Isolated RMW tests
+## Dynamic typesupport
 
-The `rmw_test_fixture` package defines an extension API for configuring
-communication isolation around an RMW test. Use the fixture boundary to keep
-test traffic from leaking into other concurrent ROS graphs.
+`rosidl_dynamic_typesupport` removes `float128` support. Update dynamic type
+descriptions that use it.
 
-`rmw_test_fixture_implementation` is responsible for discovering, loading, and
-invoking the provider-specific implementation. Keep provider mechanics in that
-implementation layer instead of coupling a test directly to one isolation
-provider.
+## Windows dependencies
+
+Kilted's Windows installation uses Pixi/Conda and pip for dependencies.
+Dependencies are installed per workspace, so each workspace has its own
+environment.
+
+## Zenoh middleware support
+
+`rmw_zenoh_cpp` is Tier 1 in Kilted, subject to the support tier of the platform
+it runs on. `rmw_fastrtps_cpp` remains the default RMW.
+
+## Connext DDS dependency
+
+Kilted's `rmw_connextdds` targets Connext DDS 7.3.0.
+
+## RMW-isolated test fixtures
+
+`rmw_test_fixture` defines the API for configuring communication isolation for
+tests. An RMW provider supplies the implementation, which
+`rmw_test_fixture_implementation` discovers, loads, and invokes.
 
 ## DDS topic instances
 
-ROS 2 supports DDS topic instances. Multiple objects of one logical kind can
-publish updates over a shared topic while retaining their object identity at
-the DDS instance level. Consider this capability before splitting a data model
-into one topic per object.
+Kilted supports DDS topic instances, so a DDS topic can carry separate updates
+for several objects of the same kind.

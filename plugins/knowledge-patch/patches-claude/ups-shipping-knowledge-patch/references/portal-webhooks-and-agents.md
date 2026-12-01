@@ -1,20 +1,22 @@
 # Portal, Webhooks, and Agent Integrations
 
-## Central webhook credential management
+## Developer Portal credential access
 
-Webhook credentials can be configured and maintained centrally through Manage
-Webhook Credentials instead of being managed separately at each integration
-point.
+Opening an application in the Developer Portal prompts for MFA reauthentication
+before you can view its API credentials.
 
-## Developer Portal authentication and onboarding
+## Webhook credential management
 
-Accessing API credentials or an application in the Developer Portal prompts
-users to reauthenticate with MFA.
+Configure and manage webhook credentials centrally in the Developer Portal:
+[Manage Webhook Credentials](https://developer.ups.com/update-webhook).
 
-Commerce Guard and Global Checkout can be requested directly through the
-application add/edit flow.
+## Application API enrollment
 
-## UPS MCP server
+Request Commerce Guard and Global Checkout directly through the Developer Portal's
+add/edit application flow. Delivery Intercept is also available through that flow
+for a flat fee.
 
-UPS provides an MCP server exposing Track and Address Validation tools for
-agent integrations.
+## Tracking and Address Validation through MCP
+
+The MCP server exposes Track and Address Validation as tools an agent can call:
+[MCP server guide](https://developer.ups.com/api/reference/mcp/guide).

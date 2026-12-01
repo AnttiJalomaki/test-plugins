@@ -1,144 +1,99 @@
 # Routing, Docking, and Behaviors
 
-## Route Server
+## Route Server availability and operations
 
-`nav2_route` computes and tracks routes over a predefined graph. It can replace
-free-space global planning or provide long-range graph structure while another
-planner produces a locally feasible path. Route progress can trigger contextual
-operations on node and edge events, such as changing a speed limit or activating
-equipment.
+### Route Server installation on Jazzy
 
-## Route corner smoothing
+Starting with 1.3.10, installing the `navigation2` metapackage on ROS 2 Jazzy also installs the Route Server.
 
-Route Server can replace graph corners with tangent circular arcs through
-`smooth_corners` and `smoothing_radius`. It falls back to linear interpolation
-for nearly straight edges or whenever an arc cannot fit inside its adjacent
-edges.
+### Route Server binary builds on Humble
 
-## Loopback simulation
+Nav2 1.1.20 fixes binary builds of Route Server on ROS 2 Humble.
 
-`nav2_loopback_sim` integrates commanded velocity into ideal odometry for tests
-and high-level simulation. It deliberately excludes physics and localization
-error.
+### Route tracking and event operations
 
-In Lyrical it becomes a C++ node with an embedded clock publisher. Launch only
-`loopback_simulator`, rather than a separate clock publisher. `speed_factor` is
-dynamically adjustable, and the simulator also supports `publish_scan`,
-`odom_publish_dur`, and `scan_noise_std`.
+The Kilted migration adds graph routing through `nav2_route`. Use route tracking when clients need progress feedback or when entering or leaving a node or edge should trigger an operation such as changing the speed limit.
 
-## Dock types and direction
+### Route corner smoothing
 
-Docking supports charging and non-charging static infrastructure as well as
-dynamic docks. The built-in options include `simple_non_charging_dock`, and
-RViz provides a docking panel.
+Set `smooth_corners: true` on the Lyrical Route Server and use `smoothing_radius` to size the tangent circular arc between adjacent edges. The server skips arcs for nearly straight transitions and where the arc would extend beyond either edge.
 
-Docking Server collision checking is enabled by default. The old server-wide
-`dock_backwards` setting moves to each plugin as `dock_direction`, whose values
-are `forward` (the default) or `backward`.
+## Behavior Server collision checking and motion
 
-For simple plugins, `reverse_to_dock: true` allows detection from a forward
-staging pose followed by dead-reckoned backward entry. This is distinct from a
-plugin whose normal docking direction is backward.
+### Behavior Server collision inputs
 
-## Docking plugin migration
-
-In Lyrical, external detection rotations for simple dock plugins change from
-Rz→Rx→Ry to Rx→Ry→Rz. Recalculate non-default configurations that use
-all three axes; reusing the old angles changes the composed rotation.
-
-Custom `ChargingDock` and `NonChargingDock` plugins must implement
-`startDetectionProcess()` and `stopDetectionProcess()`. Simple plugins add:
-
-- `detector_service_name`
-- `detector_service_timeout`
-- `subscribe_toggle`
-
-These parameters support on-demand perception and its service/subscription
-coordination.
-
-## Following Server
-
-The `opennav_following` server follows either a dynamically detected object or
-a named reference frame while maintaining a configured distance. It supports
-topic-based detections and TF-based tracking.
-
-## Behavior Server shared collision context
-
-Behavior plugins share the raw local and global costmaps, published footprints,
-and TF frames. The server runs plugins at `10.0` Hz by default with a `0.1`
-second transform tolerance.
+The Behavior Server takes separate raw costmap and footprint topics for local and global collision checks. The server-level `simulate_ahead_time` controls the collision lookahead for Spin, BackUp, and DriveOnHeading.
 
 ```yaml
 behavior_server:
   ros__parameters:
     local_costmap_topic: local_costmap/costmap_raw
-    global_costmap_topic: global_costmap/costmap_raw
     local_footprint_topic: local_costmap/published_footprint
+    global_costmap_topic: global_costmap/costmap_raw
     global_footprint_topic: global_costmap/published_footprint
-    local_frame: odom
-    global_frame: map
-    robot_base_frame: base_link
-    cycle_frequency: 10.0
-    transform_tolerance: 0.1
+    simulate_ahead_time: 2.0
 ```
 
-## Default behaviors and request-owned inputs
+### Recovery action collision option
 
-Without an override, Behavior Server loads Spin, BackUp, DriveOnHeading, and
-Wait. Configured plugin names become their action-server names.
+In Kilted, the `Spin`, `BackUp`, and `DriveOnHeading` action goals each accept `disable_collision_checks` (default `false`). This is set per action request.
+
+### BackUp and DriveOnHeading speed limits
+
+Set the acceleration and deceleration limits in m/s² under the corresponding behavior ID. BackUp applies these limits to the magnitude of reverse speed, so acceleration is positive, deceleration is negative, and the deadband `minimum_speed` is positive in m/s. DriveOnHeading uses the same sign convention.
 
 ```yaml
-behavior_plugins: [spin, backup, drive_on_heading, wait]
-spin:
-  plugin: nav2_behaviors::Spin
-backup:
-  plugin: nav2_behaviors::BackUp
-drive_on_heading:
-  plugin: nav2_behaviors::DriveOnHeading
-wait:
-  plugin: nav2_behaviors::Wait
+behavior_server:
+  ros__parameters:
+    backup:
+      acceleration_limit: 2.5
+      deceleration_limit: -2.5
+      minimum_speed: 0.10
+    drive_on_heading:
+      acceleration_limit: 2.5
+      deceleration_limit: -2.5
+      minimum_speed: 0.10
 ```
 
-Wait duration, Spin distance, and the BackUp or DriveOnHeading distance, speed,
-and time allowance belong to each action request rather than server parameters.
+### AssistedTeleop input and collision projection
 
-## Collision bypass and linear-motion limits
-
-Spin, BackUp, and DriveOnHeading accept `disable_collision_checks`, default
-`false`. BackUp and DriveOnHeading also support these defaults:
+Extend the server's default plugin list to expose the `assisted_teleop` action. Set the teleop input topic and collision projection parameters at server scope, with the projection horizon and step in seconds.
 
 ```yaml
-acceleration_limit: 2.5
-deceleration_limit: -2.5
-minimum_speed: 0.10
+behavior_server:
+  ros__parameters:
+    behavior_plugins: [spin, backup, drive_on_heading, wait, assisted_teleop]
+    spin:
+      plugin: nav2_behaviors::Spin
+    backup:
+      plugin: nav2_behaviors::BackUp
+    drive_on_heading:
+      plugin: nav2_behaviors::DriveOnHeading
+    wait:
+      plugin: nav2_behaviors::Wait
+    assisted_teleop:
+      plugin: nav2_behaviors::AssistedTeleop
+    cmd_vel_teleop: cmd_vel_teleop
+    projection_time: 1.0
+    simulation_time_step: 0.1
 ```
 
-Disabling checks transfers collision responsibility outside the behavior; keep
-the default for normal autonomous operation.
+## Docking integration
 
-## Spin motion limits
+### Non-charging docks and reverse approaches
 
-Spin projects collision risk `2.0` seconds ahead by default and bounds angular
-motion to `0.4`–`1.0` rad/s with a `3.2` rad/s² acceleration limit.
+Kilted adds `SimpleNonChargingDock` for installations such as pallets and conveyors. Replace the server's `dock_backwards` boolean with each plugin's `dock_direction: backward` or `forward` (default), and set `reverse_to_dock: true` on a simple dock plugin to detect the dock while facing forward at staging, then turn and reverse using the initial detection for dead reckoning.
 
-```yaml
-simulate_ahead_time: 2.0
-min_rotational_vel: 0.4
-max_rotational_vel: 1.0
-rotational_acc_lim: 3.2
-```
+### Dock external detection rotation order
 
-## Assisted teleoperation
+Lyrical's simple dock plugins apply external-detection offsets in X, Y, Z rotation order using `setRPY()`. Recalibrate offsets that combine nonzero yaw with nonzero roll or pitch, since older releases applied Z, X, Y rotation order.
 
-AssistedTeleop is not in the default behavior list. Add it explicitly when
-needed. It listens on `cmd_vel_teleop` and, by default, projects motion for
-`1.0` second in `0.1`-second steps.
+### Dock detector lifecycle hooks
 
-```yaml
-behavior_plugins: [spin, backup, drive_on_heading, wait, assisted_teleop]
-assisted_teleop:
-  plugin: nav2_behaviors::AssistedTeleop
-projection_time: 1.0
-simulation_time_step: 0.1
-cmd_vel_teleop: cmd_vel_teleop
-```
+Lyrical custom `ChargingDock` and `NonChargingDock` plugins must implement `startDetectionProcess` and `stopDetectionProcess`, returning `true` if no detector work is needed. The simple plugins expose `detector_service_name`, `detector_service_timeout`, and `subscribe_toggle` to limit detection to the perception phase.
+
+## Object following
+
+### Dynamic object following
+
+Lyrical's `opennav_following` package provides a Following Server that maintains a target distance from either a detection supplied by topic or a tracked reference frame.

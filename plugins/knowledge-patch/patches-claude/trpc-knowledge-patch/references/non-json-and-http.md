@@ -1,104 +1,72 @@
 # Non-JSON Inputs and HTTP Transport
 
-## Contents
+## Link transformers and request parsing
 
-- [Native procedure inputs](#native-procedure-inputs)
-- [Octet-stream bodies](#octet-stream-bodies)
-- [Choose links by input type](#choose-links-by-input-type)
-- [Preserve transformer behavior](#preserve-transformer-behavior)
-- [Limit server batch size](#limit-server-batch-size)
+### Non-JSON inputs with a server transformer
 
-## Native procedure inputs
-
-Procedures can receive `FormData` and binary values such as `Blob`, `File`, and
-`Uint8Array`. Apply an ordinary input validator to `FormData`.
+When the server has a transformer, TypeScript requires one on both HTTP links. Route `isNonJsonSerializable(op.input)` to `httpLink` with passthrough request serialization and the server's response deserializer, and use the full transformer on the `httpBatchLink` or `httpBatchStreamLink` branch. [Client setup](https://trpc.io/docs/server/non-json-content-types#client-setup)
 
 ```ts
-import { z } from 'zod';
-import { publicProcedure, router } from './trpc';
+import { createTRPCClient, httpBatchLink, httpLink, isNonJsonSerializable, splitLink } from '@trpc/client';
+import superjson from 'superjson';
+import type { AppRouter } from './server';
 
-export const appRouter = router({
-  submit: publicProcedure
-    .input(z.instanceof(FormData))
-    .mutation(({ input }) => {
-      const title = input.get('title');
-      return { title };
+const url = 'http://localhost:3000/trpc';
+const client = createTRPCClient<AppRouter>({
+  links: [
+    splitLink({
+      condition: (op) => isNonJsonSerializable(op.input),
+      true: httpLink({
+        url,
+        transformer: { serialize: (data) => data, deserialize: superjson.deserialize },
+      }),
+      false: httpBatchLink({ url, transformer: superjson }),
     }),
+  ],
 });
 ```
 
-## Octet-stream bodies
+### Request body parsing in adapters
 
-Use `octetInputParser` for an octet-stream request body. The parser exposes the
-body to the resolver as a `ReadableStream`.
+tRPC parses the request body according to `Content-Type` and needs access to it before host middleware consumes it. In Express, scope `express.json()` to other routes with `app.use('/rest', express.json())` when the tRPC handler is mounted at `/trpc`. [Server setup](https://trpc.io/docs/server/non-json-content-types#server-setup)
+
+### Empty POST bodies
+
+Starting in 11.25.2, tRPC treats an empty POST body as `undefined` input. As of 11.29.7, the Node HTTP adapter also treats an empty pre-parsed body as no input. [#7964](https://github.com/trpc/trpc/pull/7964) [#8139](https://github.com/trpc/trpc/pull/8139)
+
+## Binary inputs
+
+### Binary procedure inputs
+
+Use `octetInputParser` from `@trpc/server/http` for mutations that accept `Blob`, `Uint8Array`, or `File` as the raw input. The resolver receives a `ReadableStream`. [Binary inputs](https://trpc.io/docs/server/non-json-content-types#file-and-other-binary-type-inputs)
 
 ```ts
+import { initTRPC } from '@trpc/server';
 import { octetInputParser } from '@trpc/server/http';
 
-const upload = publicProcedure
-  .input(octetInputParser)
-  .mutation(async ({ input }) => {
-    for await (const chunk of input) {
-      await writeChunk(chunk);
-    }
-  });
-```
-
-Treat the stream as the input value; do not wrap it in a JSON object before
-sending it.
-
-## Choose links by input type
-
-`httpLink` carries non-JSON input directly. Neither `httpBatchLink` nor
-`httpBatchStreamLink` supports those bodies. Route each operation with
-`isNonJsonSerializable` and `splitLink`.
-
-```ts
-import {
-  httpBatchLink,
-  httpLink,
-  isNonJsonSerializable,
-  splitLink,
-} from '@trpc/client';
-
-const transport = splitLink({
-  condition: (op) => isNonJsonSerializable(op.input),
-  true: httpLink({ url: 'http://localhost:2022' }),
-  false: httpBatchLink({ url: 'http://localhost:2022' }),
-});
-```
-
-Apply this split before a non-JSON operation reaches a batching link. This rule
-also applies when the normal JSON branch uses `httpBatchStreamLink`.
-
-## Preserve transformer behavior
-
-A transformer such as SuperJSON must not serialize the non-JSON request body.
-Use an identity request serializer on the direct HTTP branch, but keep the
-transformer's response deserializer so results still decode consistently.
-
-```ts
-import superjson from 'superjson';
-
-splitLink({
-  condition: (op) => isNonJsonSerializable(op.input),
-  true: httpLink({
-    url,
-    transformer: {
-      serialize: (value) => value,
-      deserialize: (value) => superjson.deserialize(value),
-    },
+const t = initTRPC.create();
+export const appRouter = t.router({
+  upload: t.procedure.input(octetInputParser).mutation(async ({ input }) => {
+    const bytes = await new Response(input).arrayBuffer();
+    return { byteLength: bytes.byteLength };
   }),
-  false: httpBatchLink({ url, transformer: superjson }),
 });
 ```
 
-Use the same response semantics on both branches so dates and other rich
-values do not change shape based on the input transport.
+### Binary input in Node HTTP and Fastify
 
-## Limit server batch size
+Starting in 11.28.5, the Node HTTP adapter passes a pre-populated `Buffer` in `req.body` through as bytes. The Fastify plugin accepts binary inputs starting in 11.31.6. [#8061](https://github.com/trpc/trpc/pull/8061) [#8203](https://github.com/trpc/trpc/pull/8203)
 
-Impose a server-side maximum number of operations per request when unbounded
-batches would be unsafe (since 11.15.0). The server can reject an oversized
-batch even if a client fails to constrain its own batch size; do not depend on
-client configuration as the enforcement boundary.
+## HTTP request and response behavior
+
+### Server-side batch size limit (11.15.0)
+
+The server can cap the number of procedure calls in a single incoming batch request.
+
+### Preserve middleware response headers
+
+Starting in 11.32.1, tRPC preserves `Set-Cookie` headers already set before `responseMeta` and retains `Vary` set by middleware. [#8217](https://github.com/trpc/trpc/pull/8217) [#8216](https://github.com/trpc/trpc/pull/8216)
+
+### Trailing slashes in Express
+
+The Express adapter accepts request paths with a trailing slash as of 11.35.1. [#8240](https://github.com/trpc/trpc/pull/8240)

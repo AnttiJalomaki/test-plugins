@@ -1,126 +1,175 @@
 # Storage, security, and remote files
 
-Use this reference when creating database files, retaining compatibility with
-older readers, encrypting storage, scanning remote data, or parsing CSV. Source
-coverage comes from batches `1.2-1.4` and `1.5.0`.
+## Database files and attachments
 
-## Explicit storage versions
+### 2.0 database file compatibility
 
-New storage features remain disabled by default so files created by 1.2 remain
-readable by older releases. Opt into a storage format when attaching:
+_2026-10-duckdb-release-notes_
 
-```sql
-ATTACH 'modern.db' (STORAGE_VERSION 'v1.2.0');
-```
+Database files created by 2.0 require a 2.0 or later reader. DuckDB 2.0 can read and write existing database files while preserving their readability by older versions.
 
-The named storage version becomes the oldest release that can open the file.
-Inspect each attached database's selection through the `tags` column:
+### Explicit storage versions
+
+_1.2-1.4_
+
+`ATTACH ... (STORAGE_VERSION ...)` sets the minimum DuckDB version that can open the written file. Inspect the `storage_version` entry in `duckdb_databases().tags` and copy into a new file to target an older format.
 
 ```sql
-SELECT database_name, tags
-FROM duckdb_databases();
+ATTACH 'newer.db' AS newer;
+SELECT database_name, tags FROM duckdb_databases();
+ATTACH 'compat.db' AS compat (STORAGE_VERSION 'v1.0.0');
+COPY FROM DATABASE newer TO compat;
 ```
 
-To create an older-compatible copy, attach a destination with the required
-older storage version and copy from the source into it:
+### Replacing an attached database
+
+_1.2-1.4_
+
+`ATTACH OR REPLACE` switches the file behind an existing alias, including the alias selected by `USE`.
 
 ```sql
-ATTACH 'source.db' AS source;
-ATTACH 'compatible.db' AS destination (STORAGE_VERSION 'v1.2.0');
-COPY FROM DATABASE source TO destination;
+ATTACH 'taxi_v1.duckdb' AS taxi;
+USE taxi;
+ATTACH OR REPLACE 'taxi_v2.duckdb' AS taxi;
 ```
 
-Do not infer file readability only from the DuckDB engine used to create it;
-the explicit storage version controls the compatibility floor.
+### Reading database files with `read_duckdb`
 
-## Encrypted database files
+_1.5.0_
 
-Pass `ENCRYPTION_KEY` while attaching a database:
+Query DuckDB files directly with the `read_duckdb` table function. For example, `FROM read_duckdb('numbers*.db');` scans matching files without attaching each database.
+
+### Encrypted database files
+
+_1.2-1.4_
+
+Open or create an encrypted database with `ATTACH 'encrypted.db' AS enc (ENCRYPTION_KEY 'example-key');`. The default AES-256-GCM encryption covers the database, its write-ahead log, and temporary files.
+
+## Compression and space reclamation
+
+### Zstd compression for string columns
+
+_1.2-1.4_
+
+With a storage version that supports Zstd, set `zstd_min_string_length` to change the default 4096-character threshold for automatic selection, or request Zstd explicitly for a column.
 
 ```sql
-LOAD httpfs;
-ATTACH 'encrypted.db' AS enc_db (ENCRYPTION_KEY 'quack_quack');
+CREATE TABLE messages (body VARCHAR USING COMPRESSION 'zstd');
 ```
 
-Encryption covers the database, write-ahead log, and temporary files.
-AES-256-GCM is the default. Loading `httpfs` chooses its hardware-accelerated
-OpenSSL implementation instead of the built-in encryption implementation.
+### Checkpointing in-memory tables
 
-Keep the key out of committed SQL and logs. The expression-capable
-`CREATE SECRET` syntax described in [SQL and types](sql-and-types.md) is useful
-when a credential can be supplied indirectly.
+_1.2-1.4_
 
-## Compressed in-memory databases
+Checkpoint an in-memory database to reclaim space from deleted rows. To opt in to compression for in-memory tables, use `ATTACH ':memory:' AS mem (COMPRESS);` and create tables in `mem`.
 
-Checkpointing allows in-memory databases to use compression and reclaim space
-left by deletes or truncation. Compression is opt-in on the attachment:
+## CSV, Parquet, and remote file I/O
+
+### CSV parser compatibility
+
+_1.2-1.4_
+
+The CSV reader defaults to `strict_mode = true` in 1.2, so mixed newline styles can fail dialect detection. The reader also supports Latin-1 and UTF-16, accepts delimiters up to four bytes, and lifts the previous 8 MB row-size ceiling.
 
 ```sql
-ATTACH ':memory:' AS memory_compressed (COMPRESS);
-USE memory_compressed;
+FROM read_csv('mixed-newlines.csv', strict_mode = false);
+FROM read_csv('latin1.csv', encoding = 'latin-1', sep = '||');
 ```
 
-Use this form when memory recovery matters; a normal in-memory attachment does
-not silently acquire the option.
+### Parquet statistics and `NaN`
 
-## External file cache
+_2026-11-duckdb-release-notes_
 
-Remote file data is cached automatically within the global memory limit, so
-repeated scans can avoid a second download. Inspect cached entries with:
+Run `SET parquet_can_have_nan = true;` when reading Parquet files whose statistics omit `NaN` values.
+
+### Column types in `COPY ... TO` results
+
+_2026-11-duckdb-release-notes_
+
+Use `RETURN_COLUMN_TYPES` to request column types in the export result. [COPY options](https://duckdb.org/docs/2.0/sql/statements/copy.html#copy--to)
 
 ```sql
-FROM duckdb_external_file_cache();
+COPY (SELECT 42 AS id) TO 'example.parquet' (RETURN_COLUMN_TYPES true);
 ```
 
-Disable the cache for the current connection when freshness, memory policy, or
-testing requires it:
+### Writing to Azure storage
 
-```sql
-SET enable_external_file_cache = false;
-```
+_1.5.0_
 
-Account for cache memory when sizing a process; automatic caching participates
-in the global limit rather than being an unbounded side cache.
-
-## CSV compatibility controls
-
-`read_csv` accepts Latin-1 and UTF-16 input, and delimiters may be up to four
-bytes long:
-
-```sql
-FROM read_csv('legacy.csv', encoding = 'latin-1');
-FROM read_csv('utf16.csv', encoding = 'utf-16');
-FROM read_csv('data.dsv', sep = '🦆');
-```
-
-RFC 4180-style strict parsing is enabled by default. Disable it only for a known
-irregular file, such as one with mixed newline styles:
-
-```sql
-FROM read_csv('legacy.csv', encoding = 'latin-1', strict_mode = false);
-```
-
-## Azure writes
-
-`COPY` writes to Azure Blob Storage with `az://` and to ADLSv2 with
-`abfss://`:
+Use `COPY` with `az://` for Azure Blob Storage or `abfss://` for Azure Data Lake Storage Gen2.
 
 ```sql
 COPY my_table TO 'az://my_container/path/output.parquet';
-COPY my_table TO 'abfss://my_container/path/output.parquet';
+COPY my_table TO 'abfss://my_container/path/output.csv';
 ```
 
-Configure the relevant Azure credentials through DuckDB's secret or environment
-mechanisms rather than embedding them in a destination URI.
+### External file cache
 
-## Curl-backed `httpfs`
+_1.2-1.4_
 
-In 1.5.0, the default `httpfs` backend changes from `httplib` to curl. OpenSSL
-and settings such as `http_timeout` and `http_retries` remain unchanged.
+1.3 enables an external file cache subject to the DuckDB memory limit. Inspect cached ranges with `FROM duckdb_external_file_cache();` or turn caching off with `SET enable_external_file_cache = false;`.
 
-After curl-backed `httpfs` is loaded, subsequent extension installations use
-HTTPS through it. Downloading `httpfs` itself still uses `httplib`, because the
-new backend cannot be active before that extension has been obtained.
+## Secrets
 
-When diagnosing transport behavior, distinguish these phases rather than
-assuming every download used the same HTTP implementation.
+### Host and bucket scopes for secrets
+
+_2026-11-duckdb-release-notes_
+
+A URL matches a host or bucket `SECRET` scope only if it equals the scope or continues with `/`. Use the complete host or bucket name and include any explicit port. For example, `s3://bucket-1` matches `s3://bucket-1/data.parquet`.
+
+### Expressions in secret definitions
+
+_1.2-1.4_
+
+`CREATE SECRET` accepts scalar expressions in option values. In the CLI, read an environment variable with `CREATE SECRET http (TYPE http, BEARER_TOKEN getenv('MY_TOKEN'));`.
+
+## Extension downloads and trust
+
+### HTTPS extension downloads
+
+_1.5.0_
+
+The `httpfs` extension now defaults to curl. Once loaded with that backend, subsequent extension installs use HTTPS, with `https://extensions.duckdb.org` as the default core repository.
+
+### Trusted extension repositories
+
+_2026-10-duckdb-release-notes_
+
+Register a trusted repository to install and load organization-signed extensions. `CREATE EXTENSION REPOSITORY` pins the RSA public keys fetched from the repository prefix and prints their SHA-256 fingerprints for out-of-band verification. The repository syntax may change in a later release.
+
+```sql
+SET allow_extension_repositories = 'allowed';
+CREATE EXTENSION REPOSITORY my_repo WITH PREFIX 'https://extensions.example.org';
+INSTALL AND LOAD my_ext FROM my_repo;
+```
+
+### Extension repositories by hostname
+
+_2026-11-duckdb-release-notes_
+
+Register a repository by its publisher's hostname. DuckDB reads `/.well-known/duckdb-extension-repo.json` on that host over verified HTTPS and follows its pointer to the repository that publishes the signing keys. [Publishing an extension repository](https://duckdb.org/docs/2.0/extensions/publishing_extension_repositories.html)
+
+```sql
+CREATE EXTENSION REPOSITORY duckdb.org;
+INSTALL AND LOAD spatial FROM duckdb.org;
+```
+
+The new `allow_extension_repositories` default, `hosts`, permits registration by hostname. `allowed` also permits registration by prefix, `hosts_only` permits registration and trust only for host-resolved repositories, and `forbidden` disables custom repositories. Replace the removed `undecided` value in existing configurations.
+
+## Quack servers and remote catalogs
+
+### Quack servers and remote `CONNECT`
+
+_2026-10-duckdb-release-notes_
+
+Start a Quack server with `quack_serve` and use `CONNECT` to switch to an attached remote catalog, including Quack, PostgreSQL, and MySQL. The Quack server listens on localhost by default. For access from other machines, put it behind a TLS-terminating reverse proxy.
+
+```sql
+-- Server session
+CALL quack_serve(token = 'my_token');
+CREATE TABLE events AS SELECT 42 AS id;
+-- Client session
+ATTACH 'quack:localhost' AS qk (TOKEN 'my_token');
+CONNECT qk;
+SELECT * FROM events;
+```

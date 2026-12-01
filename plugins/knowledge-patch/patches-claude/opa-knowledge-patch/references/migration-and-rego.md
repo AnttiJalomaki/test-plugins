@@ -1,217 +1,344 @@
 # Migration and Rego
 
-Use this reference for Rego v1 conversion, language-level compatibility,
-changed compiler checks, and built-in behavior.
+Source-batch attributions accompany the guidance; explicit release numbers retain their stated scope.
 
-## Rego v1 migration
+## Rego compatibility and rolling upgrades
 
-### Use v1 rule syntax (`1.0-migration`)
+### Rewrite legacy policies for Rego v1
 
-`in`, `every`, `if`, and `contains` are keywords by default, so importing them
-from `future.keywords` is a no-op. A rule with a body requires `if`, and a rule
-that produces multiple values requires `contains`. Value assignments remain
-valid without `if`; a solitary reference head such as `p.a` is invalid.
+*Source batch: 1-announcement.*
+
+Use the OPA 1.0 formatter with `--v0-v1` to migrate legacy policies to Rego v1 syntax. `--write` updates the policy files in place.
+
+```sh
+opa fmt --write --v0-v1 ./policy
+```
+
+### Bundle Rego versions during a rolling upgrade
+
+*Source batch: 1.0-migration.*
+
+Bundle manifests have supported `rego_version` since OPA 0.64.0, and consumers use the declared version ahead of their runtime compatibility mode. Upgrade producers first and build with `--v0-compatible` while v0.x consumers remain, using the same flag on v1.0 consumers that still load unversioned bundles containing legacy Rego.
+
+```sh
+opa build --v0-compatible ./policy
+```
+
+### Build Rego v1 bundles with OPA v0.x
+
+*Source batch: 1-upgrade-guide.*
+
+On OPA v0.x releases that write versioned bundle manifests, use `opa build --v1-compatible` to build policies as Rego v1 and record `rego_version: 1` in the manifest.
+
+```sh
+opa build --v1-compatible ./policy
+```
+
+### Opt in to Rego v1 per module
+
+*Source batch: 1-upgrade-guide.*
+
+When v0.x consumers support `rego.v1` and rely on module imports to select the syntax, add `import rego.v1` to each migrated module. OPA 1.0 producers can build those modules in their default mode.
 
 ```rego
 package example
 
-allow if {
-	input.user == "alice"
-}
+import rego.v1
 
-reasons contains "missing role" if {
-	not input.role
-}
-
-limit := 10
+allow if input.user == "alice"
 ```
 
-### Account for former strict checks (`1.0-migration`)
+### Import and reserved-name checks are compilation defaults
 
-Duplicate imports and shadowing imports are compilation errors. Rules and
-variables cannot be named `input` or `data`; replacing those documents with
-`with input as ...` or `with data as ...` is still valid.
+*Source batch: 1.0-migration.*
 
-The removed deprecated built-ins are `any`, `all`, `re_match`,
-`net.cidr_overlap`, `set_diff`, `cast_array`, `cast_set`, `cast_string`,
-`cast_boolean`, `cast_null`, and `cast_object`.
-
-### Check and rewrite in dual-version mode (`1.0-migration`)
-
-Use an OPA v1 binary to expose syntax, compilation, and former strict-check
-problems before linting the rewritten source:
+OPA 1.0 rejects imports that shadow one another and reserves `input` and `data` against rule declarations and variable assignments. Use strict checking when validating against both Rego versions to catch these errors on the v0 side of the migration.
 
 ```sh
-opa check --v0-v1
-opa check --v0-v1 --strict
-opa fmt --write --v0-v1
-regal lint
+opa check --v0-v1 --strict ./policy
 ```
 
-### Coordinate bundle producers and consumers (`1.0-migration`)
+### Removed built-ins
 
-Upgrade bundle producers first. Bundles produced by OPA v0.64.0 or later can
-record `rego_version`, and that manifest value takes precedence over
-`--v1-compatible`.
+*Source batch: 1.0-migration.*
 
-While v0 consumers remain, keep policy v0-compatible and have v1 producers use
-`--v0-compatible`, unless their modules explicitly import `rego.v1`. A v1
-consumer loading a bundle from a v0 producer also needs `--v0-compatible`
-because that bundle cannot declare its Rego version.
+Replace calls to `any`, `all`, `re_match`, `net.cidr_overlap`, `set_diff`, `cast_array`, `cast_set`, `cast_string`, `cast_boolean`, `cast_null`, and `cast_object` before migrating policies to Rego v1.
 
-## Syntax and safety
+### Generate Rego v0 support modules during partial evaluation
 
-### Use keywords in dotted references (`1.6.0`)
+*Source batch: 1.1.0.*
 
-Keyword-named reference segments such as `package`, `if`, `else`, and `not`
-can appear in dotted references without bracket notation:
+`opa eval --partial` now honors `--v0-compatible` when generating support modules. Use the flag when the generated policy needs to run on a Rego v0 consumer.
+
+```sh
+opa eval --partial --v0-compatible --format=source -d legacy.rego 'data.example.allow'
+```
+
+### Rego v0 compatibility for custom bundles
+
+*Source batch: 1.2.0.*
+
+OPA now honors `--v0-compatible` for custom bundles that rely on the flag for legacy policy syntax.
+
+### Rego v1 feature in v0-compatible capabilities
+
+*Source batch: 1.4.0.*
+
+Capabilities generated in `--v0-compatible` mode now list `rego_v1` in `features`. This allows the v0-compatible profile to advertise support for modules that opt into Rego v1.
+
+### Rego versions during bundle deactivation in 1.0.1
+
+*Source batch: 1.0.0.*
+
+OPA 1.0.1 preserves module Rego versions through bundle deactivation. This fixes reload failures for v0 bundles on runtimes configured for Rego v1.
+
+### Rego version for REST policy uploads
+
+*Source batch: 1.0.0.*
+
+The REST policy API parses uploaded modules using the runtime's configured Rego version. A server started with `--v0-compatible` accepts legacy Rego syntax on upload.
+
+### Rego v0 mode for `opa parse`
+
+*Source batch: 1.6.0.*
+
+Pass `--v0-compatible` to `opa parse` to parse a module that uses legacy Rego syntax.
+
+```sh
+opa parse --v0-compatible legacy.rego
+```
+
+### CLI compatibility selection
+
+*Source batch: 2026-11-open-policy-agent-opa-release-notes.*
+
+OPA 1.23.0 introduces `--compatible=<version>` for selecting a Rego compatibility version on the CLI.
+
+## Rule heads, assignments, and recursion
+
+### Preserve set and object shapes when rewriting rule heads
+
+*Source batch: 1.0-migration.*
+
+A two-part v0 head such as `p.a { true }` adds a set member, so use `contains` to preserve the set because `p.a if { true }` produces an object field. A deeper head such as `q.a.b { true }` already produces a nested object, and its bare form `q.a.b` needs an explicit assignment to preserve the `true` value.
 
 ```rego
-allow if {
-	input.package.source == "internal"
+package migration
+
+# Was p.a { true }
+p contains "a" if { true }
+# Was q.a.b { true }
+q.a.b if { true }
+# Was r.a
+r contains "a"
+# Was s.a.b
+s.a.b := true
+```
+
+### Partial rule kinds and disjoint reference heads
+
+*Source batch: 1.19.0.*
+
+The compiler rejects partial set and partial object rules that share a name. Give the set and object separate names.
+
+```rego
+package example
+
+items contains "a"
+item_flags[k] := true if {
+    k := "b"
 }
 ```
 
-### Remove surplus leading zeros (`1.6.0`)
+*Source batch: 2026-11-open-policy-agent-opa-release-notes.*
 
-Primitive Rego numbers with surplus leading zeros always fail parsing. Replace
-values such as `0123` with `123`.
-
-### Make assignment sources safe (`1.19.0`)
-
-The right side of `:=` is a read and must be independently safe. A later
-constraint on the left-side variable cannot make the source safe, so
-`x := y; x = 7` fails with `rego_unsafe_var_error`. Bind `y` first:
+OPA 1.23.0 allows different rule kinds under a shared prefix when their reference heads are disjoint.
 
 ```rego
-allow if {
-	y = 7
-	x := y
-	x == 7
+package authz
+
+permissions.read contains "alice"
+permissions.write[user] := true if {
+    user := "bob"
 }
 ```
 
-Explicit reference iteration such as `some k; v := obj[k]` is unchanged.
+### Assignment safety
 
-### Do not mix partial sets and objects (`1.19.0`)
+*Source batch: 1.19.0.*
 
-The compiler rejects partial set rules and partial object rules with the same
-name. Rename one rule or make every definition produce the same rule kind:
+The right side of `:=` must be safe independently of the left side. To avoid `rego_unsafe_var_error`, bind inputs in another expression as below, or use reference iteration such as `some k` followed by `v := obj[k]`.
 
-```rego
-p contains "item" if true
-p["key"] := "value" if true
+```sh
+opa eval 'y := 7; x := y; x == 7'
 ```
 
-### Expect set elements as both key and value (`1.19.0`)
+### Binding variables in some-in expressions
 
-Two-variable membership treats a set element as both the key and value.
-Consequently, `"a", "a" in {"a"}` evaluates to true.
+*Source batch: 2026-10-open-policy-agent-opa-release-notes.*
 
-## Strings, numbers, arrays, and time
+OPA 1.22.0 rejects a `some … in` binding when the variable being introduced appears in the collection expression. Use a separate collection reference, as in `some x in input.items`.
 
-### Parse scientific unit values (`1.0.0`)
+### Recursion checks for variable rule heads
 
-The numeric portion accepted by `units.parse` can use scientific notation;
-for example, `units.parse("1e3KB")` is valid.
+*Source batch: 2026-09-open-policy-agent-opa-release-notes.*
 
-### Reject non-finite conversions (`1.0.0`)
-
-`to_number` rejects `"Inf"`, `"Infinity"`, and `"NaN"`; do not treat those
-strings as valid numeric values.
-
-### Interpolate Rego strings (`1.12.0`)
-
-Prefix a quoted template with `$` and embed expressions in `{...}`:
+OPA 1.21.0 distinguishes rule references that differ after a variable in the head, so the evaluator accepts an acyclic dependency like the one below. IR and Wasm targets still reject this example because both definitions share the same ground prefix.
 
 ```rego
-message := $"User {input.username} has role {input.role}"
+package example
+
+p[x].foo.bar if {
+    x := "a"
+    not p[x].foo.baz
+}
+
+p[x].foo.baz if {
+    x := "a"
+    false
+}
 ```
 
-An undefined expression inserts `<undefined>` rather than making the rule
-undefined.
+## Language opt-ins and expressions
 
-### Flatten arrays safely (`1.13.0`)
+### Composite negation and Rego v2
 
-Use `array.flatten` for nested arrays, but require at least 1.13.1: version
-1.13.0 mishandles single-item arrays.
+*Source batch: 1.17.0.*
 
-```rego
-flat := array.flatten([[1, 2], [3]])
-```
-
-### Avoid matching a fixed template error (`1.13.0`)
-
-`strings.render_template` no longer emits its former hard-coded missing-key
-error. Error handling for absent keys must not depend on that exact text.
-
-### Parse longer durations (`1.17.0`)
-
-`time.parse_duration_ns` accepts days, weeks, and years in addition to its
-earlier units.
-
-### Split leading or trailing fields (`1.19.0`)
-
-`strings.split_n` returns the first `n` split parts for positive `n` and the
-last `abs(n)` parts for negative `n`. If the magnitude exceeds the available
-parts, it returns every part; for zero it returns an empty array.
-
-```rego
-first := strings.split_n("a.b.c.d", ".", 2)   # ["a", "b"]
-last  := strings.split_n("a.b.c.d", ".", -2)  # ["c", "d"]
-```
-
-### Preserve large-integer precision (`1.19.0`)
-
-Arithmetic, aggregate operations, and `format_int` preserve precision for
-integers larger than 64 bits. Re-evaluate policies that previously observed
-rounding or truncation.
-
-## URIs and JSON Schema
-
-### Parse and validate URIs (`1.17.0`)
-
-`uri.parse` returns an RFC 3986 component object and omits empty components.
-Possible fields include `scheme`, `hostname`, `port`, `path`, `raw_path`,
-`raw_query`, and `fragment`. `uri.is_valid` returns a boolean for malformed
-input.
-
-```rego
-parsed := uri.parse("https://example.com:8080/api?q=1#top")
-valid := uri.is_valid("http://[invalid")
-```
-
-### Validate array-rooted documents (`1.13.0`)
-
-`json.match_schema` accepts arrays as the value being validated, so array-rooted
-JSON documents can be checked directly.
-
-### Use expanded schema support (`1.17.0`)
-
-OPA handles recursive JSON Schemas and `$ref` within `allOf`.
-`json.verify_schema` and `json.match_schema` enforce `pattern` validation.
-Generated schemas are also published for IR plans and bundle manifests so
-tooling can validate those artifacts.
-
-## Negation
-
-### Opt in to improved composite negation (`1.17.0`)
-
-`import future.keywords.not` places every compiler-expanded component of a
-composite expression inside the negated body. If a nested call or input is
-undefined, `not` succeeds rather than making the containing rule fail.
+In OPA 1.17.0, `import future.keywords.not` brings argument evaluation inside the negation, so `not` succeeds if a nested expression is undefined. In this policy, `deny` is true when `input.name` is missing.
 
 ```rego
 package example
 
 import future.keywords.not
 
-blocked(name) if startswith(name, "blocked-")
+deny if not startswith(lower(input.name), "svc-")
+```
+
+*Source batch: 2026-10-open-policy-agent-opa-release-notes.*
+
+In OPA 1.22.0, `import rego.v2` enables `and`, `or`, and the improved `not` semantics together and implies `rego.v1` in a v0 module. The import requires the `rego_v2_import` capability feature.
+
+```rego
+package example
+
+import rego.v2
+
+allow if input.user.admin or not (input.user.suspended or input.user.locked)
+```
+
+With OPA 1.22.0, set the bundle manifest's `rego_version` to `2` or select versions per module with `file_rego_versions`. Go callers can select `ast.RegoV2` when parsing, compiling, or formatting modules.
+
+```json
+{"rego_version": 2}
+```
+
+The `rego_v2` capability also implies `template_strings` and `keywords_in_refs`.
+
+*Source batch: 2026-11-open-policy-agent-opa-release-notes.*
+
+Under Rego v2, OPA 1.23.0 parses `not {"blocked"}[input.status]` as negation of a reference into a set literal.
+
+### Keywords in dotted Rego references
+
+*Source batch: 1.6.0.*
+
+Rego keywords can appear as field names after a dot. For example, `input.package.source` is valid in a rule body.
+
+```rego
+package example
 
 allow if {
-	not blocked(input.user)
+    input.package.source == "trusted"
 }
 ```
 
-Unlike earlier future-keyword imports under Rego v1, this import selects new
-behavior. Import it for policies that use `not` and need those semantics.
+### String interpolation and serialization
+
+*Source batch: 1.12.0.*
+
+Use `$"...{expression}..."` to interpolate Rego expressions. An undefined expression inserts `<undefined>` and evaluation continues.
+
+```rego
+package example
+
+greeting := $"Hello, {input.name}!"
+```
+
+OPA 1.12.2 fixes AST serialization of template strings containing escaped opening braces.
+
+### Brace-led expressions with `and` or `or` enabled
+
+*Source batch: 2026-09-open-policy-agent-opa-release-notes.*
+
+OPA 1.20.2 fixes spurious parse errors in statements such as `{y | some y in xs} == {1, 2, 3}`. The regression started in 1.20.0 and affected policies that opted into `and` or `or`, including through `import future.keywords`.
+
+## Collection types, membership, and parser checks
+
+### Empty collections: iteration, comparisons, and mocks
+
+*Source batch: 2026-09-open-policy-agent-opa-release-notes.*
+
+OPA 1.21.0 rejects lookups and iteration on literal empty collections, including `some x in []`. Comparing `{}` or `[]` with a value statically known to be nonempty is also a type error, so use `count(x) == 0` for emptiness checks. Set comparisons such as `{"foo"} == set()` still compile.
+
+*Source batch: 2026-11-open-policy-agent-opa-release-notes.*
+
+OPA 1.22.2 accepts `some x in []` and lookups such as `m[_]` for `m := {}`. Iteration with a non-constant key yields no bindings, comparisons and unifications against its elements compile, and constant lookups such as `[][0]` still raise `rego_type_error`.
+
+OPA 1.22.3 treats empty collections in the type of a rule targeted by `with` as `any`. A policy can read `flags.enabled` when a test replaces `default flags := {}` using `with flags as {"enabled": true}`.
+
+### Membership type checking
+
+*Source batch: 2026-09-open-policy-agent-opa-release-notes.*
+
+The OPA 1.21.0 compiler checks operands of `in` against the collection's types. Recheck policies that use membership tests with statically incompatible operands.
+
+### Two-variable set membership
+
+*Source batch: 1.19.0.*
+
+Both positions in a two-variable set membership check refer to the same element. The expression `"a", "a" in {"a"}` now evaluates to `true`.
+
+### Membership against sets with dynamic elements
+
+*Source batch: 2026-11-open-policy-agent-opa-release-notes.*
+
+OPA 1.22.1 fixes a regression where the evaluator could skip a rule containing `input.x in {"a", input.y}`. With `{"x":"b","y":"b"}`, the membership test now succeeds.
+
+### Rego parser recursion limit
+
+*Source batch: 1.5.0.*
+
+The Rego parser now rejects input that exceeds its recursion-depth limit. This can affect deeply nested generated policies.
+
+### Leading zeros in number literals
+
+*Source batch: 1.6.0.*
+
+The Rego parser now consistently rejects number literals with extra leading zeros. Rewrite `0123` as `123`.
+
+### Nested comprehensions using `some … in` or `every`
+
+*Source batch: 2026-09-open-policy-agent-opa-release-notes.*
+
+OPA 1.21.1 fixes a 1.21.0 compiler regression for comprehensions nested in object or set literals. For example, `{"k": [r.a | some r in input.xs]}` could fail with `rego_unsafe_var_error`, and `{[1 | every x in input.xs { x > 0 }]}` could cause a compiler panic.
+
+## Annotations, schemas, and YAML
+
+### Consecutive metadata annotations
+
+*Source batch: 1.17.0.*
+
+Starting in OPA 1.16.0, Rego accepts consecutive `# METADATA` blocks without a blank line between them.
+
+### Schema references in the Rego compiler
+
+*Source batch: 1.17.0.*
+
+The compiler supports recursive JSON Schemas starting in OPA 1.16.0. OPA 1.17.0 also allows `$ref` entries inside `allOf`.
+
+### YAML 1.2 core schema
+
+*Source batch: 2026-09-open-policy-agent-opa-release-notes.*
+
+OPA 1.21.0 parses bare `y`, `n`, `yes`, `no`, `on`, and `off` as strings in YAML loaded through `--data`, bundles, server configuration, and `yaml.unmarshal`. A document containing `on: push` now loads as `{"on":"push"}`. Use `true` and `false` for boolean values.

@@ -1,156 +1,108 @@
 # Configuration, Security, and Observability
 
-## Configuration and runtime
+## Authorization, passwords, and extension validation
 
-### Parameterized CIDR authorizer configuration
+### Parameters for `CassandraCIDRAuthorizer` (5.0.3)
 
-`CassandraCIDRAuthorizer` applies configured parameters instead of losing them
-(since 5.0.3). Keep parameterized authorizer settings in the intended
-configuration path and verify them after startup.
+`CassandraCIDRAuthorizer` accepts parameters in its authorizer configuration.
 
-### Startup validation for audit logging
+### Grants on virtual system keyspaces (5.0.5)
 
-`audit_logging_options` are sanitized and validated during startup (since
-5.0.3). Malformed audit settings should be treated as startup configuration
-errors.
+Roles can receive grants on `system_views` and `system_virtual_schema`. These statements give an existing `monitoring` role read access to both keyspaces.
 
-### Valid default YAML when options are uncommented
-
-Optional entries in the default `cassandra.yaml` remain parseable when
-uncommented (since 5.0.4), including when downstream configuration tooling
-processes the file.
-
-### Null tombstones in FQL batches
-
-Full Query Logging batch statements support null column-value tombstones
-(since 5.0.4). Logging and replay tooling must preserve these null entries.
-
-### Full Java 17 support
-
-Cassandra supports running fully on Java 17 (since 5.0.5). Align service,
-diagnostic, and build runtimes when standardizing on Java 17.
-
-### First boot with a disk-usage limit
-
-Configuring `data_disk_usage_max_disk_size` before the data directory exists
-does not crash a node on first boot (since 5.0.5).
-
-### Forced optimized index-status format
-
-`IndexStatusManager` can be forced to use the optimized index-status format
-when automatic selection is unsuitable (since 5.0.7).
-
-### Correct failure-detector maximum-interval default
-
-The failure detector calculates its default maximum interval correctly (since
-5.0.7). Clusters that retain the default may observe changed failure-detection
-timing after an upgrade.
-
-### Type checking for reflectively loaded extensions
-
-Cassandra verifies the required type of a reflectively loaded extension before
-initializing the class (since 5.0.9). An incompatible class is rejected before
-its initialization side effects occur.
-
-## Authorization and secrets
-
-### Stricter authorization boundaries
-
-Authorization is tighter for data-center and authorizer handling and for
-system keyspaces (since 5.0.3). Access inadvertently allowed by older releases
-may now be rejected; grant only the required permissions explicitly.
-
-### Grants on virtual system keyspaces
-
-Permissions can be granted on `system_views` and `system_virtual_schema`
-(since 5.0.5):
-
-```cql
-GRANT SELECT ON KEYSPACE system_views TO monitoring_role;
-GRANT SELECT ON KEYSPACE system_virtual_schema TO monitoring_role;
+```sql
+GRANT SELECT ON KEYSPACE system_views TO monitoring;
+GRANT SELECT ON KEYSPACE system_virtual_schema TO monitoring;
 ```
 
-### Superuser identity-binding restriction
+### Identity binding for superuser roles (5.0.7)
 
-A regular user cannot bind an identity to a superuser (since 5.0.7).
-Provisioning flows must use a suitably privileged actor for that association.
+Regular users cannot bind an identity to a superuser role.
 
-### Rate-limited password changes
+### Password change rate limiting (5.0.7)
 
-Password changes are rate-limited (since 5.0.7). Rotation automation should
-pace requests and handle a rate-limit rejection instead of assuming every
-rapid repeated change succeeds.
+Cassandra rate-limits password changes. Automated rotations that submit changes in quick succession can hit the limit.
 
-### Broader password obfuscation
+### Password redaction in CQL (4.0.21)
 
-`PasswordObfuscator` masks password forms that were previously missed (since
-5.0.9). Logs and diagnostics should no longer expose those forms, but callers
-must still avoid emitting secrets through unrelated fields.
+Cassandra masks passwords in CQL statement text that the password obfuscator previously missed.
 
-## Guardrails
+### Type validation for configured extensions (4.0.21)
 
-### Guardrail configuration commands
+Cassandra checks that a reflectively loaded extension class is assignable to the expected type before initializing it.
 
-`nodetool getguardrailsconfig` and `setguardrailsconfig` expose guardrail
-configuration with the simplified final command interface (since 5.0.5):
+## Configuration files and the settings virtual table
 
-```shell
-nodetool getguardrailsconfig
-```
+### Uncommented settings in the default YAML (5.0.4)
 
-### Disabling a tripped disk-usage guardrail
+Downstream tooling can parse the default `cassandra.yaml` after uncommenting the affected settings.
 
-The disk-usage guardrail can be disabled after its failure threshold has
-already been reached (since 5.0.7). Operators can recover configuration control
-without first clearing the tripped condition.
+### JSON values in `system_views.settings` (5.0.6)
 
-## Virtual tables and management interfaces
+Cassandra serializes complex settings as JSON in `system_views.settings`, so clients can parse those values as JSON.
 
-### JSON values in `system_views.settings`
+### Redaction in `system_views.settings` (5.0.6)
 
-Complex settings are represented as JSON in `system_views.settings` (since
-5.0.6). Parse those values as JSON instead of relying on the earlier
-representation.
+Cassandra redacts security-sensitive information in the `system_views.settings` virtual table.
 
-### Prepared-statement invalidation over JMX
+### Configuration coverage in `system_views.settings` (5.0.7)
 
-`StorageService.dropPreparedStatements` is exposed through JMX (since 5.0.6),
-allowing management clients to invalidate prepared statements.
+The settings virtual table now includes previously omitted configuration entries for backward compatibility.
 
-### Sensitive-settings redaction
+### Non-string keys in `system_views.settings` (5.0.9)
 
-`system_views.settings` redacts security-sensitive information (since 5.0.6).
-Monitoring and configuration-inventory consumers must not expect secret values
-from the view.
+Queries against `system_views.settings` succeed when a setting contains non-string keys.
 
-### Native connection cap over JMX
+## Disk usage and guardrails
 
-`StorageProxyMBean` exposes
-`NativeTransportMaxConcurrentConnectionsPerIp` (since 5.0.6), making the
-per-IP native transport connection limit available to JMX clients.
+### Disk usage limit on first boot (5.0.5)
 
-### Complete `system_views.settings` configuration coverage
+A node can start for the first time with `data_disk_usage_max_disk_size` set before its data directory has been created.
 
-Configuration rows previously missing from `system_views.settings` are
-included again for backward compatibility (since 5.0.7). Inventory consumers
-can discover those settings through the virtual table.
+### Guardrail configuration through `nodetool` (5.0.5)
 
-### Non-string keys in `system_views.settings`
+Use `nodetool getguardrailsconfig` to read the node’s guardrail configuration and `nodetool setguardrailsconfig` to update it.
 
-Queries against `system_views.settings` tolerate settings containing
-non-string keys (since 5.0.9). Consumers should still parse the resulting
-structured representation rather than assuming every key is a string.
+### Disabling a tripped disk usage guardrail (5.0.7)
 
-## Operational signals
+You can disable the disk usage guardrail even after disk usage reaches its failure threshold.
 
-### No heap dumps for handled exceptions
+## JMX and nodetool diagnostics
 
-Handled exceptions do not generate heap dumps (since 5.0.7). Incident tooling
-must not wait for or require a dump artifact when Cassandra catches and handles
-an exception.
+### StorageService JMX during bootstrap (5.0.5)
 
-### Correct direct-memory reporting in `nodetool gcstats`
+The `StorageService` MBean is available through JMX while a node is bootstrapping.
 
-`nodetool gcstats` reports direct-memory usage correctly (since 5.0.7).
-Monitoring should consume the corrected value after upgrading rather than
-applying compensation for the old output.
+### Prepared-statement invalidation through JMX (5.0.6)
+
+Invoke `dropPreparedStatements` on the `StorageService` MBean to invalidate prepared statements on the node.
+
+### Per-IP native connection limit through JMX (5.0.6)
+
+The `StorageProxyMBean` exposes `NativeTransportMaxConcurrentConnectionsPerIp`, the node's native-protocol connection limit per client IP address.
+
+### SAI metrics in `nodetool tablestats` (5.0.3)
+
+Run `nodetool tablestats` to see selected Storage-Attached Indexing (SAI) state and query-performance metrics alongside table statistics.
+
+### Direct memory in `nodetool gcstats` (5.0.7)
+
+The direct-memory statistic in `nodetool gcstats` now reports usage correctly.
+
+## Audit, query, and exception logging
+
+### Startup validation of audit logging (5.0.3)
+
+Cassandra sanitizes and validates `audit_logging_options` during startup.
+
+### Optional suppression of legacy-protocol exception logging (5.0.4)
+
+Cassandra can suppress exception logging when it encounters an invalid legacy-protocol magic value.
+
+### Null tombstones in full query logging (5.0.4)
+
+Full query logging (FQL) supports batch statements with null column values that represent tombstones.
+
+### Heap dumps for handled exceptions (5.0.7)
+
+Cassandra skips heap dump generation for handled exceptions.

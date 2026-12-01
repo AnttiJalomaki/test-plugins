@@ -1,77 +1,73 @@
 # Image automation
 
-## Pin mutable tags to digests
+## API, storage, and push compatibility
 
-Since 2.6.0, set `ImagePolicy.spec.digestReflectionPolicy` to `Always` to track
-the newest digest behind a tag. `ImageUpdateAutomation` can then write a full
-reference in the form `<registry>/<name>:<tag>@<digest>`.
+### Stable image automation APIs
 
-Use component markers when a custom resource stores the image parts in
-separate fields:
+Source batch: `2.7.0`.
+
+Use `image.toolkit.fluxcd.io/v1` for `ImageRepository`, `ImagePolicy`, and `ImageUpdateAutomation`. Replace removed image-reflector `autologin` flags with `ImageRepository.spec.provider` and migrate commit templates that use `.Updated` or `.Changed.ImageResult` to `.Changed.FileChanges` for per-file changes, `.Changed.Objects` for per-object changes, or `.Changed.Changes` for a flat list.
+
+### ImageRepository tag storage
+
+Source batch: `2026-10-fluxcd-flux2-release-notes`.
+
+Flux 2.10 defaults to the Flux artifact storage backend for the `ImageRepository` tag database. Switching backends wipes the local tag database and triggers a rescan of every ImageRepository on its first reconciliation. Set `--feature-gates=FluxStorage=false` on image-reflector-controller to keep BadgerDB.
+
+### Image automation push refspecs
+
+Source batch: `2.9.4`.
+
+ImageUpdateAutomation rejects force updates and deletions in `spec.git.push.refspec`. Remove the leading `+` from refspecs that request a force update and remove deletion refspecs such as `:refs/heads/old`.
+
+## Policy evaluation and generated updates
+
+### Image automation digest pinning
+
+Source batch: `2.6.0`.
+
+Set `spec.digestReflectionPolicy: Always` on an ImagePolicy to track changes to the selected tag's digest. ImageUpdateAutomation can write a combined `<registry>/<name>:<tag>@<digest>` reference or update a separate digest field using the `:digest` marker.
 
 ```yaml
 spec:
   values:
     image:
-      repository: docker.io/my-org/my-app # {"$imagepolicy": "flux-system:my-app:name"}
-      tag: latest # {"$imagepolicy": "flux-system:my-app:tag"}
-      digest: sha256:ec0119... # {"$imagepolicy": "flux-system:my-app:digest"}
+      digest: "sha256:ec01190000000000000000000000000000000000000000000000000000000000" # {"$imagepolicy": "flux-system:my-app:digest"}
 ```
 
-The `:digest` marker is specifically responsible for updating the digest
-field; retain `:name` and `:tag` markers for the other fields.
+### Pausing and reconciling image policies
 
-## Migrate to stable image APIs
+Source batch: `2.7.0`.
 
-The following resources are stable at `image.toolkit.fluxcd.io/v1` since
-2.7.0:
+Set `ImagePolicy.spec.suspend: true` to pause policy evaluation. The CLI adds `flux reconcile image policy`, `flux suspend image policy`, and `flux resume image policy`.
 
-- `ImageRepository`
-- `ImagePolicy`
-- `ImageUpdateAutomation`
+### Image update batching and push retries
 
-Run `flux migrate` before installing CRDs that remove beta storage versions.
-Upgrade the `ImageUpdateAutomation` CRD together with its controller when
-moving to 2.9.4 because that maintenance release changes its schema.
+Source batch: `2026-10-fluxcd-flux2-release-notes`.
 
-## Replace removed controller flags and template fields
+Set `ImageUpdateAutomation.spec.policyChangeDelay` to batch image policy changes into one update. The CLI exposes the same setting as `--policy-change-delay=1m` on `flux create image update`, and the controller retries rejected Git pushes.
 
-The image-reflector-controller `autologin` flags were removed in 2.7.0. Set
-`ImageRepository.spec.provider` to the appropriate cloud provider instead.
-
-Update commit-message templates that use the removed `.Updated` or
-`.Changed.ImageResult` fields. Use one of:
-
-- `.Changed.FileChanges` for changed files;
-- `.Changed.Objects` for changed Kubernetes objects;
-- the flat `.Changed.Changes` list for a consolidated view.
-
-## Suspend and scope automation
-
-Set `ImagePolicy.spec.suspend` to pause policy evaluation without deleting the
-policy. To use sparse checkout in `ImageUpdateAutomation`, enable the 2.7.0
-feature on image-automation-controller:
-
-```shell
---feature-gates=GitSparseCheckout=true
+```yaml
+spec:
+  policyChangeDelay: 1m
 ```
 
-The controller can use Kubernetes Workload Identity for Azure DevOps
-repositories, avoiding a static Git credential when the environment is
-configured for federated identity.
+### Image update commit summaries
 
-## Authenticate and sign Git writes
+Source batch: `2026-10-fluxcd-flux2-release-notes`.
 
-Image automation can authenticate to GitHub as an App installation by
-referencing a GitHub App Secret through
-`ImageUpdateAutomation.spec.git` configuration. Since 2.9.0, pushed commits
-can be SSH-signed with `ImageUpdateAutomation.spec.git.commit.signingKey`.
+Use `{{ .Changed.Summary }}` in `ImageUpdateAutomation.spec.git.commit.messageTemplate` to summarize the changes in the generated commit message.
 
-Use a signing key Secret appropriate for SSH commit signing; this is distinct
-from transport authentication to the repository.
+## Checkout and push branches
 
-## Remove unsafe refspec operations
+### Sparse checkout for image automation
 
-As of 2.9.4, `ImageUpdateAutomation` rejects refspecs that force-update or
-delete refs. Remove those operations before upgrading. Keep automation writes
-as normal non-forced updates to the intended branch.
+Source batch: `2.7.0`.
+
+Set `--feature-gates=GitSparseCheckout=true` on image-automation-controller to enable sparse checkout for image updates.
+
+### Relative symlink targets on image automation push branches
+
+Source batch: `2026-11-fluxcd-flux2-release-notes`.
+
+Image-automation-controller can check out its push branch even when that branch deletes the target of a relative symlink.

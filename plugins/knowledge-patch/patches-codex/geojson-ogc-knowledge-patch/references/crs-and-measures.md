@@ -1,106 +1,71 @@
 # Coordinate reference systems and measures
 
-## Choosing `geometry` and `place`
+## Coordinate system scope and order
 
-Keep an ordinary RFC 7946 geometry in WGS 84 in `geometry`, with `place` absent
-or JSON null.
+From batch `1.0.0`: declare `coordRefSys` only at the root. It applies to `place`
+and JSON-FG geometries in `properties`, including those in a collection.
+Follow the declared CRS's axis order.
 
-Put the primary geometry in `place` if it uses an alternate CRS, includes a
-measure coordinate, or has an extended JSON-FG type. In that case, `geometry`
-may be JSON null or may contain a distinct WGS 84 fallback for GeoJSON-only
-readers.
+When there is no declaration, use CRS84 for two spatial coordinates or CRS84h
+for three, excluding M from the count.
 
-The `geometry` value cannot carry `coordRefSys` or `measures`. Conversely, do
-not put an ordinary point, line, polygon, or geometry collection in CRS84 with
-no measures in `place`.
+## References, epochs, and local systems
+
+From batch `1.0.0`: `coordRefSys` accepts a URI, a `Reference` object with `href`
+and an optional decimal-year `epoch` for dynamic coordinates, or an array of
+such references for an ad hoc compound CRS.
+
+For a local CRS with an unknown definition, use
+`http://www.opengis.net/def/crs/OGC/0/Engineering2D` or
+`http://www.opengis.net/def/crs/OGC/0/Engineering3D`.
+
+```json
+{
+  "coordRefSys": [
+    {"type": "Reference", "href": "http://www.opengis.net/def/crs/EPSG/0/4258", "epoch": 2016.47},
+    "http://www.opengis.net/def/crs/EPSG/0/7837"
+  ]
+}
+```
+
+## Measure coordinates and inherited scope
+
+From batch `1.0.0`: the nearest `measures` object on the geometry, feature, or
+collection controls whether every position appends M after the spatial axes.
+It uses a required Boolean `enabled` and optional `unit` and `description`
+when enabled. Without a declaration, measures are disabled.
+
+Geometries directly embedded in `base` or `geometries` inherit the parent scope
+without their own `measures` member. Feature `place` declarations also have the
+schema constraint described below.
+
+Declare `measures` conformance whenever any JSON-FG object contains a
+`measures` member, even with `enabled: false`.
+
+## Feature place: reconciling Core and the schema
+
+Batch `1.0.0` states that a standard GeoJSON geometry type in `place` can use
+CRS84 or CRS84h only when that geometry itself has a `measures` member. Batch
+`1.0` identifies this as the Core 8.4.5 condition, but also reports that Annex
+B.3 rejects `measures` inside a feature's `place` object.
+
+For a standard GeoJSON geometry in a feature's `place`, declare `measures` on the feature or collection and use a CRS other than CRS84 or CRS84h. A projected CRS is one option. This schema-backed guidance
+from batch `1.0` takes precedence over the batch `1.0.0` example that puts
+`measures` inside `place`.
+[Feature schema](https://docs.ogc.org/is/21-045r1/21-045r1.html#schema-feature) ·
+[Core 8.4.5](https://docs.ogc.org/is/21-045r1/21-045r1.html#core_place-geometries)
 
 ```json
 {
   "type": "Feature",
   "conformsTo": [
-    "http://www.opengis.net/spec/json-fg-1/1.0/conf/core"
-  ],
-  "coordRefSys": "http://www.opengis.net/def/crs/EPSG/0/27700",
-  "geometry": {
-    "type": "Point",
-    "coordinates": [-6.2580609, 55.6824121]
-  },
-  "place": {
-    "type": "Point",
-    "coordinates": [132440.63, 651435.92]
-  },
-  "properties": {}
-}
-```
-
-## `coordRefSys`
-
-`coordRefSys` controls `place` and geometries in `properties`; it never
-controls `geometry`. Put it only on the root object. Consequently, all primary
-geometries in the root document share a CRS.
-
-The member accepts:
-
-1. A CRS URI string.
-2. A reference object:
-
-   ```json
-   {
-     "type": "Reference",
-     "href": "https://example.com/crs",
-     "epoch": 2017.23
-   }
-   ```
-
-   Use `epoch` for a dynamic CRS.
-3. An array of reference values describing an ad hoc compound CRS.
-
-If `coordRefSys` is absent, use OGC:CRS84 for two-dimensional positions and
-OGC:CRS84h for three-dimensional positions. Ignore any appended measure
-coordinate when deciding whether the spatial position is 2D or 3D.
-
-Coordinate order follows the axis order defined by the closest CRS. Do not
-assume longitude-first ordering for a CRS that defines different axes.
-
-For coordinates in a local system whose CRS is unknown, use the URI for OGC
-`Engineering2D` or `Engineering3D`, according to spatial dimension.
-
-## Measure declaration and position layout
-
-`measures` is an object with:
-
-- required Boolean `enabled`;
-- optional `unit`;
-- optional `description`.
-
-With measures enabled, every position appends M after the CRS coordinates:
-
-| Spatial CRS | Position |
-| --- | --- |
-| 2D | `[x, y, m]` |
-| 3D | `[x, y, z, m]` |
-
-The declaration applies recursively below its containing object. A geometry
-directly embedded in a `geometries` or `base` member cannot override the
-inherited declaration. When no declaration is present, no M coordinate is in
-scope.
-
-```json
-{
-  "type": "LineString",
-  "coordRefSys": "http://www.opengis.net/def/crs/OGC/0/CRS84",
-  "measures": {
-    "enabled": true,
-    "unit": "km",
-    "description": "distance from route origin"
-  },
-  "coordinates": [
-    [8.0, 50.0, 0.0],
-    [8.1, 50.1, 15.7]
-  ],
-  "conformsTo": [
     "http://www.opengis.net/spec/json-fg-1/1.0/conf/core",
     "http://www.opengis.net/spec/json-fg-1/1.0/conf/measures"
-  ]
+  ],
+  "coordRefSys": "http://www.opengis.net/def/crs/EPSG/0/27700",
+  "measures": {"enabled": true, "unit": "km"},
+  "geometry": null,
+  "place": {"type": "LineString", "coordinates": [[132440.63, 651435.92, 0], [133440.63, 651435.92, 1]]},
+  "properties": {}
 }
 ```

@@ -1,132 +1,157 @@
 # Synchronization and channels
 
-## Watch channels
+## Broadcast delivery and sender lifetimes
 
-### Default senders (1.39.0)
+### Broadcast cloning soundness
 
-`watch::Sender` implements `Default`, so it can participate in containers that
-derive `Default` when the stored value type satisfies the implementation's
-bounds.
+For broadcasting `Send + !Sync` values, use 1.42.1; on the 1.44 line, use 1.44.2 or later, and on the 1.38 line, upgrade to 1.38.2. These fixes synchronize receiver calls to `Clone::clone` on the same value. (Source batches: 1.42.0, 1.44.0, 1.38.2.)
 
-### Cooperative receives (1.41.0)
+### Receiverless broadcast senders in 1.43.3
 
-Watch receives consume Tokio's cooperative task budget. A loop over
-immediately ready changes cannot indefinitely monopolize an executor thread.
+(1.43.0) Starting in 1.43.3, a broadcast channel created with `broadcast::Sender::new(capacity)` starts closed because it has no receivers. Call `sender.subscribe()` to open it for delivery.
 
-## Broadcast channels
+### Waiting for broadcast receivers to leave
 
-### Cooperative receivers (1.41.0)
+(1.44.0) Use `sender.closed().await` to wait until there are no broadcast receivers, such as when a producer should stop generating values once its last subscriber leaves.
 
-`broadcast::Receiver` participates in cooperative scheduling and yields after
-the task budget is exhausted.
+### Weak broadcast senders
 
-### Synchronize cloning (1.42.0)
+(1.44.0) Use `sender.downgrade()` to keep a `broadcast::WeakSender` that allows the send side to close when the last strong sender is dropped. Call `weak.upgrade()` to get an `Option<Sender<T>>` before sending.
 
-Tokio 1.42.0 clones `Send` but `!Sync` broadcast values without
-synchronization. Require at least 1.42.1 when such values can be broadcast;
-that release synchronizes the clone operation.
+## mpsc batching, permits, closure, and wakeups
 
-### Receiverless construction (1.43.0)
+### Unwind-safe mpsc types
 
-Starting in 1.43.3, a `broadcast::Sender` created with `Sender::new()` is
-closed while it has no receivers. Its state therefore reflects receiverless
-construction.
+(1.40.0) Tokio mpsc types now implement `std::panic::UnwindSafe`, allowing them to be moved into `catch_unwind` closures that satisfy the other unwind-safety bounds.
 
-### Sender liveness (1.44.0)
+### Batched blocking mpsc receives
 
-- Await `broadcast::Sender::closed()` to detect when every receiver has gone
-  away.
-- Use `broadcast::WeakSender` for an observer or auxiliary handle that must not
-  keep the channel open.
-
-## MPSC channels
-
-### Unwind safety (1.40.0)
-
-Tokio mpsc types implement `UnwindSafe`, allowing them to satisfy bounds around
-panic-catching boundaries.
-
-### Blocking batched receives (1.41.0)
-
-`mpsc::Receiver::blocking_recv_many` receives multiple queued messages into a
-collection from blocking code.
-
-### Closed receivers (1.43.0)
-
-Starting in 1.43.4, after `Receiver::close()` and exhaustion of buffered
-messages, `try_recv()` returns `TryRecvError::Disconnected` even if sender
-handles remain.
+(1.41.0) Use `receiver.blocking_recv_many(&mut buffer, limit)` in synchronous code to append up to `limit` messages to a `Vec` and get the number received. For a positive limit, a return value of zero means the channel is closed and drained.
 
 ```rust
-let (_tx, mut rx) = tokio::sync::mpsc::channel::<u8>(1);
-rx.close();
-assert!(matches!(
-    rx.try_recv(),
-    Err(tokio::sync::mpsc::error::TryRecvError::Disconnected)
-));
+let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+tx.blocking_send(42).unwrap();
+let mut batch = Vec::new();
+assert_eq!(rx.blocking_recv_many(&mut batch, 8), 1);
 ```
 
-### `recv_many` on a closed channel (1.47.0)
+### Closed mpsc receivers in 1.43.4
 
-Tokio 1.47.4 fixes a panic when `recv_many` receives into a non-empty
-destination vector after the channel closes. Require at least that patch when
-using this pattern.
+(1.43.0) Starting in 1.43.4, after `Receiver::close()` the mpsc receiver's `try_recv()` returns `TryRecvError::Disconnected` once buffered messages are drained and outstanding permits are released, even if a sender handle remains alive.
 
-### Length observations (1.47.0)
+### Batched receives on closed mpsc channels
 
-Tokio 1.47.5 fixes an mpsc `len()` underflow. Require at least that patch when
-channel-length observations affect behavior or diagnostics.
+(1.47.0) In 1.47.4, `recv_many` can reuse a nonempty output vector when the channel is closed. With a positive limit, a return value of zero means the channel is closed and drained, even if the vector still holds messages from previous calls.
 
-### Outstanding permits (1.47.0)
+### Outstanding permits on closed mpsc channels
 
-Starting in 1.47.5:
+(1.47.0) Starting in 1.47.5, if a closed bounded mpsc channel has no queued messages and still has an outstanding send permit, `try_recv()` returns `TryRecvError::Empty` because the permit can still be used to send.
 
-- `mpsc::OwnedPermit::release()` wakes waiting receivers;
-- a closed channel with outstanding permits reports `TryRecvError::Empty`, not
-  `Disconnected`, because those permits can still send values.
+### Releasing owned mpsc permits wakes receivers
 
-### Receiver lifetime and reserve wakeups (1.53.1)
+(1.47.0) In 1.47.5, `OwnedPermit::release()` wakes a waiting receiver so that it can finish receiving when the channel is closed and drained and the last permit is released.
 
-In 1.53.0:
+### mpsc length underflow
 
-- dropping an `mpsc::Receiver` or `UnboundedReceiver` also drops its registered
-  waker even while senders remain;
-- a receiver is woken when a queued `reserve` or `reserve_many` operation
-  returns permits, avoiding a missed wakeup.
+(1.47.0) Tokio 1.47.5 fixes an underflow in mpsc `len()` that could produce an invalid queue length.
 
-## Notifications
+### Owned mpsc permit channel identity
 
-### Must-use notification futures (1.41.0)
+(1.46.0) Use `permit.same_channel(&other_permit)` to compare two `tokio::sync::mpsc::OwnedPermit` values, or `permit.same_channel_as_sender(&sender)` to compare a permit with a bounded `Sender`. Both compare the underlying channel.
 
-`Notified` is `#[must_use]`. Await, retain, or explicitly discard the future
-returned by `Notify::notified()`.
+### mpsc receiver waker lifetime
 
-### Owned notification futures (1.47.0)
+(1.53.0) Dropping an `mpsc::Receiver` or `mpsc::UnboundedReceiver` now releases its registered waker even if sender handles are still alive.
 
-`Notify::notified_owned()` returns `OwnedNotified` without a lifetime
-parameter. Store or move it without borrowing its `Notify`.
+### mpsc wakeups after cancelling reservations
+
+(1.53.0) Cancelling a queued `Sender::reserve()` or `Sender::reserve_many()` wakes a waiting receiver when the cancellation returns permits. A closed, drained receiver can then finish once the last permit is returned.
+
+## Oneshot state and single-assignment values
+
+### Oneshot receiver state
+
+(1.44.0) `Receiver::is_empty()` reports whether there is a value available now. `Receiver::is_terminated()` becomes true after the receiver yields a value or a closed-channel error through `.await` or `try_recv()`.
 
 ```rust
-let notify = std::sync::Arc::new(tokio::sync::Notify::new());
-let notified = notify.clone().notified_owned();
-notify.notify_one();
-notified.await;
+let (tx, mut rx) = tokio::sync::oneshot::channel();
+assert!(rx.is_empty());
+assert!(!rx.is_terminated());
+tx.send(42).unwrap();
+assert_eq!(rx.try_recv().unwrap(), 42);
+assert!(rx.is_terminated());
 ```
 
-## Single-assignment state (1.47.0)
+### Oneshot receiver waker lifetime
 
-`tokio::sync::SetOnce` provides single-assignment state similar to
-`std::sync::OnceLock`, including asynchronous waiting for the value to be set.
+(1.50.0-update-2) Dropping a polled `tokio::sync::oneshot::Receiver` now releases its registered waker even if the sender is still alive.
 
-## Locks and semaphores
+### Single-assignment values and cancellation-safe waiting
 
-### Nonzero `RwLock` reader limit (1.47.0)
+(1.47.0) `tokio::sync::SetOnce<T>` lets one caller publish a value with `set` and lets readers wait asynchronously for initialization with `wait().await`.
 
-Tokio 1.47.5 requires an explicitly configured `RwLock` maximum-reader limit
-to be nonzero. Do not pass zero to such a constructor.
+```rust
+async fn read_value() -> u32 {
+    let value = tokio::sync::SetOnce::new();
+    assert!(value.set(42).is_ok());
+    *value.wait().await
+}
+```
 
-### Closed semaphores and forgotten permits (1.51.0)
+(1.48.0-update-2) `tokio::sync::SetOnce::wait()` is cancellation-safe. If another `tokio::select!` branch wins, a later call to `wait()` can still observe the published value.
 
-Tokio 1.51.1 fixes a semaphore reopening after permits are forgotten. Require
-at least that patch when code combines semaphore closure with permit
-forgetting.
+## Notifications and watch values
+
+### Must-use notification futures
+
+(1.41.0) `Notify::notified()` returns a `Notified` future marked `#[must_use]`. Await or poll the future to wait for a notification.
+
+### Owned notification futures
+
+Since 1.47, `Arc<Notify>::notified_owned()` returns an `OwnedNotified` without a borrow lifetime. Use `notify.clone().notified_owned()` to move the wait into a spawned task while keeping your own `Arc`.
+
+### Most-recent-first notification
+
+Tokio 1.38 adds `Notify::notify_last()` to wake the most recently queued waiter. Use it when that waiter should run before older waiters.
+
+### `Notify` broadcast priority
+
+(1.51.0) When both can complete a `Notified` future, `Notify` gives `notify_waiters()` precedence over a single-waiter notification.
+
+### Default watch sender
+
+(1.39.0) `tokio::sync::watch::Sender<T>` implements `Default` when `T: Default`, with `T::default()` as the initial watched value.
+
+### Marking a watch value as seen
+
+Since 1.36, `watch::Receiver::mark_unchanged()` advances that receiver to the current version without borrowing the value. The next `changed().await` waits for a new version while the channel stays open.
+
+### Change status on a borrowed watch value
+
+Since 1.20, `watch::Ref::has_changed()` can report whether the borrowed value was new to the receiver when it was acquired. Read the flag from the `Ref` returned by `borrow_and_update()` to handle the same value that the receiver marked seen.
+
+### Cooperative watch and broadcast receivers
+
+(1.41.0) `watch::Receiver::changed()` and `broadcast::Receiver::recv()` now participate in cooperative scheduling. A loop receiving ready values can yield after it exhausts its task budget.
+
+## Semaphore permits and reader limits
+
+### Semaphore acquisition limit
+
+(2026-10-tokio-rs-tokio-release-notes) Tokio 1.51.5 and 1.53.2 add a check against `Semaphore::MAX_PERMITS` on acquisition. Keep requested permit counts within that limit.
+
+### Blocking semaphore acquisition
+
+(2026-10-tokio-rs-tokio-release-notes) Tokio 1.54 adds blocking acquisition to `tokio::sync::Semaphore`. In synchronous code, use `let permit = semaphore.blocking_acquire()?;` to hold a permit until the guard is dropped.
+
+### Splitting and merging semaphore permits
+
+Tokio 1.38 adds `permit.split(n)` to transfer held permits into a second guard. Use `permit.merge(other)` from 1.22 onward to combine guards from the same semaphore and release their permits together on drop.
+
+### Closed semaphores in 1.51.1
+
+(1.51.0) `Semaphore::forget_permits` now preserves the closed state after `close()`, so subsequent acquisitions still fail.
+
+### Positive `RwLock` reader limit
+
+(1.47.0) Starting in 1.47.5, pass a positive reader limit to `tokio::sync::RwLock::with_max_readers(value, max_readers)`.

@@ -1,63 +1,103 @@
 # Cards and Authentication
 
-Source batches: `adyen-web-releases-current`,
-`adyen-web-releases-history`.
+## Secured Fields setup, compatibility, and errors
 
-## WebAuthn and SPC in 3DS2 challenges
+### Secured Fields compatibility in Live (6.23.0)
 
-From v6.42.0, the 3DS2 iframe has the attributes needed to allow WebAuthn and
-Secure Payment Confirmation challenges in compatible browsers.
+Web 6.23.0 adopts Secured Fields 6.0.0, which updates the JWE version, drops the separate ACH bundle, and disallows the `compat` variant in Live.
 
-## Healthcare data in BIN lookup callbacks
+### Attached mount container for Secured Fields (6.30.0)
 
-From v6.41.0, the value passed to `onBinLookup` includes the `healthcare`
-field, so card integrations can consume it directly from the callback result.
+Mount Components that use Secured Fields into a container already attached to the document. Version 6.30.0 detects detached containers, where the iframe cannot receive its configuration message.
 
-## Ionic scheme support for Secured Fields
+### Ionic origins for Secured Fields (6.38.0)
 
-From v6.38.0, Secured Fields recognizes `ionic://` domains, enabling card
-fields in Ionic applications that use that URL scheme.
+Secured Fields now recognize `ionic://` origins. Use 6.38.0 or later when embedding card entry in a web view with that origin scheme.
 
-## Split funding sources with sessions
+### Secured Fields beta environment support (6.48.1)
 
-From v6.32.0, card components using split funding sources are supported in
-sessions integrations.
+Secured Fields URL validation now accepts URLs for `checkoutshopper-beta` environments.
 
-## Japanese bonus installments
+### Secured Fields cryptographic errors (6.31.1)
 
-From v6.31.0, card payments support Japanese bonus installments.
+The SDK now catches and propagates Secured Fields encryption and key generation errors.
 
-## ACH field behavior
+### Secured Fields hosting errors (6.48.0)
 
-Version 6.12.0 adds an account-type dropdown and an account-number
-verification input. Version 6.21.0 adds configuration for prefilling the
-account-holder name.
+The SDK reports invalid Secured Fields hosting as an analytics error event.
 
-## Card-level additional-details regression
+## Card brands and BIN lookup
 
-In v6.24.0, `onAdditionalDetails` does not fire when defined only on the Card
-component. Define it at Checkout level or update to v6.25.1, where the
-regression is fixed.
+### Dual-branded card selection (6.16.0–6.21.0)
 
-## Secured Fields upgrade boundaries
+Version 6.16.0 introduces a new brand switcher. Version 6.18.1 limits that UI to eligible brands returned by `/binLookup`. Starting in 6.21.0, the Card Component leaves the brand unselected outside Europe to preserve low-cost routing.
 
-Version 6.8.0 bundles Secured Fields 5.5.0 with `rem` font-size support.
+### Card number entry after BIN lookup (6.11.0)
 
-Version 6.11.0 stops using `/binLookup`'s `panLength` as the card-number
-input's `maxlength`.
+Shoppers can continue typing after `/binLookup` returns `panLength`. Secured Fields 5.5.1 stops applying that value as the card number field’s `maxlength`.
 
-Version 6.23.0 moves to Secured Fields 6.0.0, bumps the JWE version, drops the
-ACH bundle, and disallows the `compat` version on Live.
+### Healthcare information in BIN lookup (6.41.0)
 
-## TypeScript surface changes
+The `onBinLookup` callback now receives the `healthcare` field when present in the BIN lookup response.
 
-Version 6.9.0 adds `onAutoComplete` to `CustomCardConfiguration`.
+## Card callbacks and data types
 
-Version 6.20.0 adds billing-address and shopper-detail fields to `PaymentData`
-and `onAddressSelected` to `CardConfiguration`. The callback's typing is
-corrected in v6.22.0.
+### Card-level additional details callback (6.24.0–6.25.0)
 
-## Dual-branded card selection
+These versions skip `onAdditionalDetails` when you supply it only to the Card Component. Set it in the Checkout configuration or upgrade to 6.25.1, which restores the Card-level callback.
 
-From v6.21.0, the SDK does not preselect a brand for dual-branded cards
-outside Europe, preserving low-cost-routing choice.
+### Additional details from `createFromAction` (6.24.0)
+
+The `actions` argument in `onAdditionalDetails` works when the flow starts with `createFromAction` starting in 6.24.0.
+
+### Payment data and card callback types (6.20.0)
+
+`PaymentData` includes billing address and shopper details, and `CardConfiguration` includes the `onAddressSelected` callback type.
+
+### Custom Card autocomplete type (6.9.0)
+
+`CustomCardConfiguration` now declares the `onAutoComplete` callback.
+
+## 3DS2 challenges and browser information
+
+### 3DS2 challenge notification domain (6.41.0)
+
+The SDK detects a challenge token whose `threeDSNotificationURL` lacks a valid domain. A valid domain is required to receive the completion `postMessage`.
+
+### WebAuthn and Secure Payment Confirmation in 3DS2 (6.42.0)
+
+The 3DS2 challenge iframe now enables WebAuthn and Secure Payment Confirmation (SPC) challenges.
+
+### Duplicate 3DS2 challenge completion (6.48.0)
+
+The SDK ignores late 3DS2 challenge completion messages after the Component is removed from the DOM outside Preact's lifecycle, preventing duplicate `onAdditionalDetails` calls or payment details requests.
+
+### BrowserInfo and Java detection (6.12.0)
+
+BrowserInfo collection drops its call to `navigator.javaEnabled()`.
+
+## Installments, vouchers, and split funding
+
+### Installments in Sessions (6.41.0)
+
+In Sessions integrations, the SDK now warns and hides installment options defined at the Component level because the backend ignores them. Configure installment options on the Sessions side.
+
+### Installment amount requirement (6.32.0)
+
+The Installments component now requires an available payment amount before it is displayed.
+
+### Japanese bonus installments (6.31.0)
+
+The Card Component supports bonus installments for Japan starting in 6.31.0.
+
+### Installment plans without values (6.47.0)
+
+The Card Component now handles installment plans that omit installment values.
+
+### Brazilian meal vouchers (6.29.0)
+
+Brazilian meal vouchers no longer offer installments or Click to Pay.
+
+### Split-funding cards in Sessions (6.32.0)
+
+Sessions integrations now support Card Components configured for split funding sources.

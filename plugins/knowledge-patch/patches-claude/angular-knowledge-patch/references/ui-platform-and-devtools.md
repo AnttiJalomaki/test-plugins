@@ -1,107 +1,120 @@
 # UI Libraries, Platform Data, and DevTools
 
-## Material 3 theme mixins
+## Accessible widgets
 
-Angular Material 19 can emit a Material 3 theme through one `mat.theme` Sass mixin instead of separate core and component mixins (`19.0.0`). Component-specific `*-overrides` mixins replace selected design tokens without disturbing the rest of the configured theme.
+### Angular Aria toolbar directives
 
-```scss
-html {
-  @include mat.theme((
-    color: (primary: mat.$violet-palette),
-    density: 0,
-  ));
-}
+*Source: `21-platform-guides`.*
 
-@include mat.sidenav-overrides((
-  'content-background-color': purple,
-));
-```
-
-## Material time picker
-
-Angular Material 19 includes an accessible time-picker component (`19.0.0`). Prefer it over carrying a third-party picker solely to supply this capability.
-
-## Material context menus
-
-`MatMenu` can serve as a right-click context menu through `matContextMenuTriggerFor` (`20.0.0`):
+Install `@angular/aria` and add `Toolbar`, `ToolbarWidget`, and `ToolbarWidgetGroup` from `@angular/aria/toolbar` to the component's `imports`. The directives handle keyboard navigation and focus in your markup. Export a widget as `ngToolbarWidget` and bind its `selected()` signal to `aria-pressed` for a toggle or `aria-checked` for a radio widget.
 
 ```html
-<div [matContextMenuTriggerFor]="menu">Right-click here</div>
-<mat-menu #menu="matMenu">...</mat-menu>
+<div ngToolbar aria-label="Text formatting">
+  <button type="button" ngToolbarWidget value="bold" #bold="ngToolbarWidget"
+          [aria-pressed]="bold.selected()">Bold</button>
+  <div ngToolbarWidgetGroup role="radiogroup" aria-label="Alignment">
+    <button type="button" ngToolbarWidget role="radio" value="left"
+            #left="ngToolbarWidget" [aria-checked]="left.selected()">Left</button>
+    <button type="button" ngToolbarWidget role="radio" value="center"
+            #center="ngToolbarWidget" [aria-checked]="center.selected()">Center</button>
+  </div>
+</div>
 ```
 
-## Motion and imports
+*Source: `21.0.0`.*
 
-Angular Material automatically honors `prefers-reduced-motion` and provides dependency-injection control for disabling animation (`20.0.0`). Do not duplicate reduced-motion behavior with conflicting application rules.
+The developer preview of `@angular/aria` also includes directives for accordions, comboboxes, grids, listboxes, menus, tabs, and trees.
 
-`MatButton` and `MatAnchor` are combined, so consumers do not need to import both separately.
+*Source: `22`.*
 
-## Angular Aria (`21-platform-guides`)
+`@angular/aria` is stable in v22 and supports Signal Forms. Test harnesses are available for the accessibility patterns. [Accordion testing](https://angular.dev/guide/aria/accordion#testing)
 
-`@angular/aria` provides unstyled accessible interaction directives while the application owns markup, styling, and business logic. It implements keyboard interaction, ARIA attributes, focus management, screen-reader behavior, and right-to-left navigation for:
+## Material themes, menus, and overlays
 
-- autocomplete, listbox, select, multiselect, and combobox;
-- menu, menubar, and toolbar;
-- accordion and tabs; and
-- tree and grid.
+### Scoped Material token overrides
 
-Install the package explicitly:
+*Source: `19.0.0`.*
 
-```sh
-npm install @angular/aria
+Include a component’s Sass override mixin in a selector to change specific tokens within that scope while inheriting the theme values for the rest.
+
+```scss
+@use '@angular/material' as mat;
+
+.admin-shell {
+  @include mat.sidenav-overrides((
+    'content-background-color': purple,
+    'container-divider-color': orange,
+  ));
+}
 ```
 
-```ts
-import {Component} from '@angular/core';
-import {Toolbar, ToolbarWidget} from '@angular/aria/toolbar';
+### Material system-token utility classes
 
-@Component({
-  selector: 'editor-toolbar',
-  imports: [Toolbar, ToolbarWidget],
-  template: `<div ngToolbar aria-label="Formatting">
-    <button ngToolbarWidget value="bold" #bold="ngToolbarWidget"
-            [aria-pressed]="bold.selected()">Bold</button>
-  </div>`,
-})
-export class EditorToolbar {}
+*Source: `21.0.0`.*
+
+Apply Material Design system tokens directly in templates with the Material utility classes. [Theming guide](http://material.angular.dev/guide/theming-your-components)
+
+### Material context menus
+
+*Source: `20.0.0`.*
+
+The v20 minor updates let a right-click open a `mat-menu` through `matContextMenuTriggerFor`.
+
+```html
+<div [matContextMenuTriggerFor]="menu">Right-click for actions</div>
+<mat-menu #menu="matMenu">
+  <button mat-menu-item>Rename</button>
+</mat-menu>
 ```
 
-Angular Aria is stable in v22 and includes test harnesses for its interaction patterns (`22.0.0`). Signal Forms integrates with Angular Aria and Material.
+### Native popovers for CDK overlays
 
-## Material system-token utilities
+*Source: `21.0.0`.*
 
-Angular Material supplies utility classes that apply Material Design system tokens directly in templates (`21.0.0`). They provide an alternative to wiring every token through application CSS variables.
+CDK overlays use the browser's native popover API where supported, so those overlays can render in the browser's top layer.
 
-## CDK drag and drop
+### Per-side CDK overlay viewport margins
 
-CDK Drag and Drop can copy items between lists, not only move them (`21.0.0`). Choose the copy or move behavior explicitly so the data-model update agrees with the visual interaction.
+*Source: `21.0.0`.*
 
-## CDK overlay margins
+Configure viewport margins independently for each side of a CDK overlay, for example to leave room for a fixed toolbar at the top.
 
-CDK overlays can use a different viewport margin for each side (`21.0.0`). Use per-side margins when one edge needs clearance that should not constrain the other three.
+### Custom injectors for Material bottom sheets
 
-## Material bottom-sheet injectors
+*Source: `21.0.0`.*
 
-`MatBottomSheetConfig` accepts an injector (`21.0.0`), allowing bottom-sheet content to resolve dependencies from the caller's selected provider scope.
+Pass `injector` in the options to `MatBottomSheet.open()` to supply providers to the sheet component, for example `bottomSheet.open(DetailsSheet, {injector: detailsInjector})`.
 
-## Locale data
+## Images and locale data
 
-Angular 21 moves its CLDR support from v41 to v47 (`21.0.0`). Currency, date, number, and other locale-sensitive output can change after upgrade; run locale-focused regression tests rather than assuming formatting is byte-identical.
+### Custom srcset with NgOptimizedImage
 
-## Chrome performance tracks
+*Source: `2026-09-angular-core-release-notes`.*
 
-Call `ng.enableProfiling()` before recording a Chrome DevTools performance profile (`20.0.0`). Angular adds a track for component and provider creation, change-detection work, and event-listener execution alongside the browser timeline.
+With `disableOptimizedSrcset` set, `NgOptimizedImage` passes a bound `srcset` through to the image in 22.2.1. Use `<img ngSrc="hero.jpg" width="800" height="450" disableOptimizedSrcset [srcset]="heroSrcset">` to supply your own native srcset. [Image directive change](https://github.com/angular/angular/commit/ad2f291ba06a7d6807f1fde6641502f455f248e5)
 
-## Signals debugger formatter
+### Updated locale data
 
-Angular 21 includes a debugger formatter that makes signal values easier to inspect (`21.0.0`). Enable custom formatters in Chrome or Firefox to use it.
+*Source: `21.0.0`.*
 
-## Angular DevTools visualizations
+Angular updates its CLDR data from v41 to v47, so locale-sensitive date and currency formatting can change after the upgrade.
 
-Angular DevTools in v21 adds:
+## Profiling and state inspection
 
-- route visualization;
-- a signal graph for reactive dependencies; and
-- a Transfer State tab showing the `TransferState` passed from SSR to the client.
+### Angular track in Chrome DevTools
 
-Use the signal graph to distinguish a missing dependency edge from a change-detection scheduling problem, and the Transfer State tab to verify what hydration actually received.
+*Source: `20.0.0`.*
+
+Run `ng.enableProfiling()` in the DevTools console before recording in the Performance panel. The Angular track shows events such as component creation, change detection, and listener execution in the browser's timeline.
+
+### Signal values in browser DevTools
+
+*Source: `21.0.0`.*
+
+Enable custom formatters in Chrome or Firefox DevTools to see the current value when inspecting a signal.
+
+### Transfer State inspection
+
+*Source: `21.0.0`.*
+
+Open the Transfer State tab in Angular DevTools to inspect the data passed from the server to the client.

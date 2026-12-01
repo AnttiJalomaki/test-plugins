@@ -2,15 +2,15 @@
   "patch": "langchain-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-22T13:04:08Z",
+  "built_at": "2026-12-01T00:58:51Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.0-guide": {
       "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "1.0.0": {
       "kind": "versioned",
@@ -19,36 +19,6 @@
     },
     "1.1.0": {
       "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "release-feeds": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "agent-core": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "openai-provider": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "anthropic-provider": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "mcp-and-workflows": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "deep-agents": {
-      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
@@ -66,7 +36,54 @@
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "agent-core": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "anthropic-provider": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "deep-agents": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "mcp-and-workflows": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "openai-provider": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-feeds": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-langchain-ai-langchain-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-langchain-ai-langchain-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-langchain-ai-langchain-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "1.0-guide"
+  ]
 }

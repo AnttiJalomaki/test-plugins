@@ -2,9 +2,9 @@
   "patch": "consul-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T00:08:38Z",
+  "built_at": "2026-12-01T01:01:03Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.21-upgrade": {
@@ -17,7 +17,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "1.21.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "1.22.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.22.0-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -27,8 +37,18 @@
       "codex": "gaps",
       "build": "included"
     },
-    "rolling-upgrade-procedures": {
-      "kind": "unversioned",
+    "2.0.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.0.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.0.3": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
@@ -37,7 +57,27 @@
       "codex": "gaps",
       "build": "included"
     },
-    "2.0.3": {
+    "release-notes": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "rolling-upgrade-procedures": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "upgrade-guide": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-hashicorp-consul-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-hashicorp-consul-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

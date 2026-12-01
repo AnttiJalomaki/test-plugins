@@ -1,52 +1,105 @@
 # Storage and Filesystems
 
-## Mount semantics and Btrfs
+## Mount semantics and filesystem support
 
-Leap 16 `util-linux` uses the kernel `mountfd` API. An initially physical
-read-only mount prevents a later read-write mount of that filesystem. If later
-write access is required, make only the virtual layer read-only:
+### Read-only mounts with the new mount API
 
-```sh
-mount -oro=vfs
-```
+Leap 16.0 (`leap-16.0-guide`).
 
-On SLES 15 SP6, an empty Btrfs compression value restores the default instead
-of disabling compression. Use `none` or `no` to disable it.
-
-The supported SLES Btrfs feature set includes subvolumes, snapshots, qgroups,
-swap files, compression, multi-device layouts, and RAID 0/1/10. User, group,
-and project quotas, automatic defragmentation, RAID 5/6, device replacement,
-seeding devices, and in-band deduplication are outside the support boundary.
-
-Filesystem drivers refuse unsupported on-disk features, especially for
-read-write mounts. Setting `allow_unsupported=1` in `/etc/modprobe.d` or
-`/sys/module/MODULE/parameters/allow_unsupported` bypasses the gate but makes
-the kernel and entire system unsupported.
-
-## Encryption, page sizes, and removed filesystems
-
-SLES 15 SP6 fully supports LUKS2 in YaST Partitioner and AutoYaST partitioning
-profiles. On IBM Z, SLES 15 SP7 can select `paes-xts-plain64` with a configured
-Crypto Express adapter. CCA and EP11 modes are supported, EP11 requires CEX7S
-or newer, and LUKS2 may use an AES data key or AES cipher key.
-
-When changing Arm kernel page size, reinitialize swap, which destroys any
-suspend image:
+An initial `mount -o ro` can make the underlying filesystem read-only and prevent later read-write mounts of that filesystem. With Leap 16.0's `util-linux`, scope the first mount's read-only flag to the VFS layer.
 
 ```sh
-swapon --fixpgsz /dev/sdc1
+mount -o ro=vfs /dev/sdb1 /mnt/readonly
 ```
 
-A 4 KiB-block Btrfs filesystem works with the 64 KiB kernel. RAID 5 stripe size
-is bounded by `PAGE_SIZE`, so avoid RAID 5 in comparisons between 4 KiB and
-64 KiB kernel performance.
+### Temporary files across reboots
 
-SLES 16 removes quota v1, OCFS2, ReiserFS, HFS+, and UFS. Migrate OCFS2 to the
-read/write-capable GFS2 available only with SLE HA.
+Leap 16.0 (`leap-16.0-guide`).
 
-## XFS and EROFS
+`/tmp` uses `tmpfs` and loses its contents at reboot. Use a persistent location for state that a job needs after restarting.
 
-The later SLES 16.0 revision changes XFS log stripe-unit alignment. Revalidate
-storage provisioning that assumes the previous alignment behavior. It also
-removes `erofs` from the kernel module blacklist, so EROFS is no longer disabled
-by that default policy. (16.0-rev-2026-08-04)
+### Empty Btrfs compression value
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+An empty Btrfs file compression value resets the default. Use `none` or `no` to disable compression explicitly.
+
+### Filesystem support gate
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+Drivers can refuse to mount filesystems using unsupported features, especially for read-write mounts. The module parameter `allow_unsupported=1` in `/etc/modprobe.d`, or a value of `1` in `/sys/module/MODULE/parameters/allow_unsupported`, bypasses the gate and puts the system outside vendor support.
+
+### Filesystem mounts with `lklfuse`
+
+Leap 16.0 (`leap-16.0-guide`).
+
+The `lklfuse` technology preview supports one device per mount and is built without Btrfs support.
+
+### EROFS module availability
+
+SLES 16.0 (`16.0-rev-2026-08-04`).
+
+SLES 16.0 removed `erofs` from the kernel module blacklist, so the module can load without a blacklist override.
+
+### XFS log stripe-unit alignment
+
+SLES 16.0 (`16.0-rev-2026-08-04`).
+
+XFS log stripe-unit alignment changed. Review explicit log stripe-unit settings in filesystem creation scripts carried forward from earlier releases.
+
+### OCFS2 support removal
+
+SLES 16.0 (`16.0-rev-2026-08-04`).
+
+SLES 16.0 dropped OCFS2 from its supported filesystem list.
+
+### Removed file systems and quota format
+
+SLES 16 migration (`sles-16-migration`).
+
+Move ReiserFS, HFS Plus, and UFS volumes to a supported file system such as Btrfs, XFS, or ext4 before upgrading. Replace quota v1 where it is still in use.
+
+## Provisioning, encryption, and block devices
+
+### Reusing LVM during installation
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+YaST's default storage proposal no longer tries to reuse existing LVM configurations. Select reuse explicitly when the volume groups need to be preserved. [YaST storage proposal](https://documentation.suse.com/sles/15-SP6/single-html/SLES-deployment/#yast-installer-reuse-lvm)
+
+### LUKS2 in YaST
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+YaST Partitioner now fully supports LUKS2 for encrypted volumes. [AutoYaST partitioning](https://documentation.suse.com/sles/15-SP6/single-html/SLES-autoyast/#CreateProfile-Partitioning)
+
+### Obsolete SCSI block queue setting
+
+SLES 15 SP6 (`sles-15-sp6-release-notes-current`).
+
+Remove `scsi_mod.use_blk_mq` from inherited kernel command lines and modprobe configuration. SLES 15 SP4 removed the option, so the kernel always uses multiqueue block I/O and logs an unknown-parameter warning if it still sees the setting.
+
+### Software RAID5 with 64 KiB pages
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+The stripe size follows the kernel page size by default. On systems with a page size above 4 KiB, set `stripe_size` in 4 KiB multiples up to the page size.
+
+```sh
+echo 16384 > /sys/block/md1/md/stripe_size
+```
+
+## Storage automation and clients
+
+### libstoragemgmt plug-ins
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+Libstoragemgmt 1.9.8 folds the former NetApp plug-in subpackage into the main package and removes the NetApp ONTAP and NexentaStor nstor plug-ins. Review storage automation that names any of those plug-ins.
+
+### Ceph client packages in Legacy
+
+SLES 15 SP7 (`sles-15-sp7-release-notes`).
+
+Enable the Legacy Module to keep using `ceph-common`, `libcephfs-devel`, `python3-ceph-common`, `python3-rbd`, or `python3-rgw` on SP7.

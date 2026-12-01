@@ -1,93 +1,98 @@
 # Cryptography, Certificates, and Keys
 
-## Algorithm removals and changed defaults
+Each item is attributed to its source batch; release-note batch IDs are
+shown alongside the OpenSSH version they describe.
 
-### Remove legacy cryptography dependencies (batch 10.0-10.3)
+## Key exchange, cipher preference, and moduli
 
-- OpenSSH 10.0 removes DSA signature support entirely.
-- The server default `KexAlgorithms` no longer contains finite-field
-  `diffie-hellman-group*` or `diffie-hellman-group-exchange-*` methods. The
-  client default was not changed at the same time, so test each endpoint role.
-- A present moduli file with no suitable groups no longer falls back to
-  compiled-in groups.
-- OpenSSH 10.1 removes experimental XMSS keys.
-- OpenSSH 10.3 drops compatibility for peers that cannot rekey. Upgrade or
-  replace those peers rather than broadly weakening policy.
+### Finite-field Diffie–Hellman (10.0-10.3)
 
-### Adopt the new cryptographic defaults and warnings (batch 10.0-10.3)
+10.0 removes finite-field Diffie–Hellman from the default server `KexAlgorithms`. To accommodate a peer that requires a fixed group, explicitly enable the required method on the server, for example `KexAlgorithms +diffie-hellman-group14-sha256`. For group exchange, compiled-in groups are used as a fallback only if the moduli file is absent. If the file exists, it must contain a group in the client's requested range.
 
-- OpenSSH 10.0 makes `mlkem768x25519-sha256` the default key exchange.
-- Cipher preference is ChaCha20/Poly1305, AES-GCM 128/256, then AES-CTR
-  128/192/256.
-- From 10.1, a non-post-quantum negotiated key exchange produces a default-on
-  warning. Configure it with `WarnWeakCrypto`.
-- The client warns that SHA1 SSHFP records will eventually be ignored, and
-  `ssh-keygen -r` emits only SHA256 SSHFP records. Migrate DNS records and
-  consumers away from SHA1.
+### Client cipher preference (10.0-10.3)
 
-## Algorithm configuration
+The 10.0 client prefers ChaCha20-Poly1305, followed by AES-GCM and then AES-CTR.
 
-### Enable the composite signature explicitly (batch 10.4)
+### Server warnings for non-post-quantum key exchange (10.6; 2026-10-openssh-release-notes)
 
-OpenSSH supports an experimental composite post-quantum signature combining
-ML-DSA 44 with Ed25519. Generate the key with:
+`sshd` now logs when a client negotiates a key exchange that lacks post-quantum protection. The warning is enabled by default and can be disabled with `WarnWeakCrypto no` in `sshd_config`.
+
+### Screened moduli on standard output (10.0-10.3)
+
+In 10.0, `ssh-keygen -M screen -f candidates -` writes screened moduli to standard output.
+
+## Hybrid post-quantum signatures and migration
+
+### Experimental ML-DSA 44 and Ed25519 signatures (10.4)
+
+10.4 adds an experimental composite signature scheme combining ML-DSA 44 and Ed25519. To use it, explicitly add the algorithm to the relevant allow-lists, such as `HostKeyAlgorithms` for host authentication and `PubkeyAcceptedAlgorithms` for user authentication.
 
 ```sh
 ssh-keygen -t mldsa44-ed25519
 ```
 
-The scheme is disabled by default. Add it explicitly wherever it should be
-negotiated, including applicable `HostKeyAlgorithms` and
-`PubkeyAcceptedAlgorithms` lists. Key generation alone does not enable it.
+### Hybrid post-quantum signatures enabled (10.6; 2026-10-openssh-release-notes)
 
-### Validate cipher and MAC lists early (batch 10.4)
+10.6 enables `ssh-mldsa44-ed25519` by default. Regenerate or remove keys from the 10.4 experimental implementation and replace the old `@openssh.com` algorithm spelling in explicit allow-lists.
 
-Invalid cipher or MAC lists in configuration files and command-line arguments
-are rejected while processing configuration rather than at a later runtime
-operation. Validate generated lists at configuration-test time.
+### Hybrid post-quantum CA signatures (10.6p2; 2026-11-openssh-release-notes)
 
-### Keep ECDSA allowlists exact (batch 10.0-10.3)
+In 10.6p2, `ssh` accepts `ssh-mldsa44-ed25519` CA signatures on host certificates by default, and `sshd` does the same for user certificates.
 
-From 10.3, listing one ECDSA algorithm in `PubkeyAcceptedAlgorithms` or
-`HostbasedAcceptedAlgorithms` admits only that exact algorithm. Older releases
-could admit every ECDSA variant when any ECDSA name appeared. Audit whether an
-old configuration accidentally relied on that broader behavior.
+## Authentication algorithms, certificate principals, and revocation
 
-## Revocation and certificate principals
+### ECDSA authentication allow-lists (10.0-10.3)
 
-### Split revocation material across files (batch 10.0-10.3)
+In 10.3, `PubkeyAcceptedAlgorithms` and `HostbasedAcceptedAlgorithms` enforce the exact ECDSA variants listed, so an allow-list containing only `ecdsa-sha2-nistp384` restricts ECDSA authentication to that curve.
 
-From 10.3, client `RevokedHostKeys` and server `RevokedKeys` accept multiple
-files. External concatenation is unnecessary:
+### User certificate principal matching (10.0-10.3)
 
-```sshconfig
-RevokedKeys /etc/ssh/revoked-keys /etc/ssh/emergency-revoked-keys
-```
+In 10.3, a user certificate checked against an `authorized_keys` `principals=` restriction must contain a matching principal. Each certificate principal is checked as one name, including any embedded commas. Wildcards in certificate principals apply to host certificates only.
 
-### Enforce certificate principals correctly (batch 10.0-10.3)
+### Multiple revocation files (10.0-10.3)
 
-- A user certificate with an empty principals list is no longer a wildcard
-  when its CA is trusted through an `authorized_keys` `principals="..."`
-  restriction.
-- Principal wildcards are supported consistently for host certificates, not
-  for user certificates.
-- Matching correctly distinguishes a comma inside one certificate principal
-  from a configured list containing multiple principals.
+In 10.3, list multiple paths on one client `RevokedHostKeys` or server `RevokedKeys` line. For example, use `RevokedHostKeys /etc/ssh/revoked-hosts /etc/ssh/emergency-hosts` on clients or `RevokedKeys /etc/ssh/revoked-users /etc/ssh/emergency-users` on servers.
 
-Re-test user-certificate authorization that depended on empty principals,
-wildcards, or comma-containing names.
+### Certificate validity and daylight saving time (10.6; 2026-10-openssh-release-notes)
 
-## Key storage and hardware-backed keys
+`ssh-keygen` now accounts for daylight saving time when converting local dates for certificate validity, correcting expiry times that could previously be off by an hour or more.
 
-### Download mixed FIDO resident keys robustly (batch 10.4)
+## Token keys, FIDO applications, and user verification
 
-`ssh-keygen` and `ssh-add` skip unsupported key types while downloading
-resident keys from a FIDO token. A mixed token no longer aborts the whole
-download at the first unsupported key. Tooling should handle a partial set of
-supported results rather than treating the skipped types as a fatal failure.
+### Ed25519 token and export support (10.0-10.3)
 
-### Write Ed25519 keys as PKCS#8 (batch 10.0-10.3)
+10.1 adds Ed25519 keys on PKCS#11 tokens to `ssh` and `ssh-agent`. 10.3 adds Ed25519 PKCS#8 output, for example `ssh-keygen -e -m PKCS8 -f ~/.ssh/id_ed25519.pub`.
 
-From 10.3, `ssh-keygen` can write Ed25519 private keys in PKCS#8 format with
-`-m PKCS8`. Interoperability workflows no longer need to exclude Ed25519 solely
-because that output format was unavailable.
+### FIDO application allow-list (10.0-10.3)
+
+10.0 lets you replace the agent's default FIDO application ID allow-list, for example with `ssh-agent -Owebsafe-allow=ssh:work`.
+
+### WebAuthn signatures (10.0-10.3)
+
+10.3 completes support for FIDO WebAuthn signatures, including certificate handling, and enables acceptance of this signature format by default.
+
+### Mixed-type FIDO resident keys (10.4)
+
+When downloading resident keys from a FIDO token, `ssh-keygen` and `ssh-add` now skip unsupported key types and continue processing the remaining keys.
+
+### PIN entry when loading token keys (10.6; 2026-10-openssh-release-notes)
+
+Use `ssh-add -P` to skip PIN entry when loading from FIDO or PKCS#11 tokens that permit it, for example `ssh-add -P -K` for FIDO resident keys.
+
+### User verification for resident FIDO keys (10.6; 2026-10-openssh-release-notes)
+
+When importing resident keys, `ssh-keygen` and `ssh-add` check the credential's `credProtect` policy and preserve any requirement for PIN or biometric verification.
+
+## Signing, key export, and private-key storage
+
+### RSA signatures with SHA-256 (10.0-10.3)
+
+In 10.0, `ssh-keygen -Y sign` selects the RSA signature algorithm from the requested hash. For a signing backend that only supports SHA-256, use `ssh-keygen -Y sign -f ~/.ssh/id_rsa -n file -Ohashalg=sha256 artifact`.
+
+### Hexadecimal public-key export (10.6; 2026-10-openssh-release-notes)
+
+Use `ssh-keygen -e -m hexdump -f ~/.ssh/id_ed25519.pub` to print the SSH wire-format key blob in hexadecimal.
+
+### Private-key KDF rounds (10.6; 2026-10-openssh-release-notes)
+
+`ssh-keygen` now defaults to 32 KDF rounds, up from 24. Reading and writing OpenSSH-format private keys is subject to a 1M-round limit.

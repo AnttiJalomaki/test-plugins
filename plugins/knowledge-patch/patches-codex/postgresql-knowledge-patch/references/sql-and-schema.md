@@ -1,200 +1,132 @@
 # SQL, Types, and Schema Design
 
-Use this reference for keys, constraints, generated values, DML, privileges,
-collations, type behavior, and PL/pgSQL syntax. UUID guidance is attributed to
-`18-uuid-guide`; other versioned changes come from `17.0` and `18.0`.
+## Partitioning and constraint declarations
 
-## Generate and inspect UUIDv7 values
+### Exclusion constraints on partitioned tables
 
-PostgreSQL 18 `uuidv7([shift interval])` creates time-ordered UUIDs from a
-millisecond Unix timestamp, sub-millisecond timestamp data, and randomness.
-The optional interval shifts the embedded timestamp:
+Source batch: `17.0`.
 
-```sql
-SELECT uuidv7(),
-       uuidv7(interval '-1 hour');
-```
+Include all partition-key columns in the exclusion constraint and compare them for equality so conflicts land in the same partition. For a table partitioned by `room_id`, a constraint can use `EXCLUDE USING gist (room_id WITH =, occupied WITH &&)` with `btree_gist` installed for an integer `room_id`.
 
-`uuid_extract_timestamp(uuid)` returns `timestamp with time zone` for version
-1 or 7 UUIDs and `NULL` for other versions. The recovered timestamp depends on
-the generating implementation and need not exactly equal generation time.
-`uuid_extract_version(uuid)` returns a `smallint` version for RFC 9562 variants
-and `NULL` for other variants.
+### Partitioned-table access methods
 
-```sql
-WITH generated AS (SELECT uuidv7() AS id)
-SELECT uuid_extract_timestamp(id),
-       uuid_extract_version(id)
-FROM generated;
-```
+Source batch: `17.0`.
 
-## Design partitioned tables and indexes
+A partitioned table can set the default access method for new partitions that omit an explicit method. Use `ALTER TABLE app.events SET ACCESS METHOD DEFAULT;` to reset the parent's override.
 
-PostgreSQL 17 partitioned tables can have identity columns and table access
-methods. Their exclusion constraints are allowed when every partition-key
-column uses equality; other columns can use the constraint's exclusion
-operators.
+### Unenforced constraints
 
-PostgreSQL 18 unique non-B-tree indexes can support partition keys and
-materialized views when the access method provides equality semantics.
+Source batch: `18.0`.
 
-## Choose generated-column storage explicitly
+`CHECK` and foreign key constraints can be declared `NOT ENFORCED`, for example `ALTER TABLE orders ADD CONSTRAINT positive_total CHECK (total > 0) NOT ENFORCED;`. PostgreSQL records the constraint without checking writes against it. Inspect `pg_constraint.conenforced` to distinguish it from an enforced constraint.
 
-PostgreSQL 18 generated columns are virtual by default and compute on read.
-Add `STORED` for write-time materialization:
+### Named and staged `NOT NULL` constraints
+
+Source batch: `18.0`.
+
+`NOT NULL` constraints can be named and appear in `pg_constraint`. Add one with `NOT VALID` to check new writes immediately and validate existing rows separately.
 
 ```sql
-CREATE TABLE line_item (
-  quantity integer,
-  unit_price numeric,
-  total numeric GENERATED ALWAYS AS (quantity * unit_price) STORED
-);
+ALTER TABLE accounts ADD CONSTRAINT accounts_email_nn NOT NULL email NOT VALID;
+ALTER TABLE accounts VALIDATE CONSTRAINT accounts_email_nn;
 ```
 
-For a stored generated column, PostgreSQL 17 allows replacing its expression
-with `SET EXPRESSION`:
+## Login and deferred triggers
+
+### Login event triggers
+
+Source batch: `17.0`.
+
+`CREATE EVENT TRIGGER ... ON login` runs an event-trigger function when a client connects to that database. Set `event_triggers = off` to disable event triggers temporarily while debugging.
 
 ```sql
-ALTER TABLE order_lines
-  ALTER COLUMN total SET EXPRESSION AS (quantity * unit_price);
-```
-
-`ALTER COLUMN ... SET STATISTICS DEFAULT` replaces the older `-1` spelling,
-and `ALTER TABLE ... SET ACCESS METHOD DEFAULT` selects the configured default
-table access method.
-
-## Return old and new row images
-
-PostgreSQL 18 `INSERT`, `UPDATE`, `DELETE`, and `MERGE` can reference the
-special `old` and `new` aliases in `RETURNING`. Rename the aliases when they
-conflict with relation names:
-
-```sql
-UPDATE products
-SET price = price * 1.05
-RETURNING id, old.price AS previous_price, new.price AS current_price;
-```
-
-PostgreSQL 17 `MERGE` can target updatable views, use
-`WHEN NOT MATCHED BY SOURCE`, and return rows. `merge_action()` identifies
-whether each result came from an insert, update, or delete:
-
-```sql
-MERGE INTO inventory AS i
-USING current_stock AS s ON i.sku = s.sku
-WHEN MATCHED THEN UPDATE SET quantity = s.quantity
-WHEN NOT MATCHED THEN INSERT (sku, quantity) VALUES (s.sku, s.quantity)
-WHEN NOT MATCHED BY SOURCE THEN DELETE
-RETURNING merge_action(), i.*;
-```
-
-## Enforce temporal relationships
-
-PostgreSQL 18 `WITHOUT OVERLAPS` on the last column of a primary or unique key
-rejects overlapping ranges. `PERIOD` on the last foreign-key column requires
-referenced ranges to cover the referencing range:
-
-```sql
-CREATE TABLE room_prices (
-  room_id bigint,
-  valid_at daterange,
-  price numeric,
-  UNIQUE (room_id, valid_at WITHOUT OVERLAPS)
-);
-
-CREATE TABLE bookings (
-  room_id bigint,
-  stay daterange,
-  FOREIGN KEY (room_id, PERIOD stay)
-    REFERENCES room_prices (room_id, PERIOD valid_at)
-);
-```
-
-## Control constraint enforcement and inheritance
-
-PostgreSQL 18 `CHECK` and foreign-key constraints can be `NOT ENFORCED`; inspect
-`pg_constraint.conenforced`. `NOT NULL` constraints are represented in
-`pg_constraint`, can be named or marked `NOT VALID`, and support
-`ALTER CONSTRAINT ... [NO] INHERIT`. Partitioned tables also allow `NOT VALID`
-foreign keys and parent-only constraint drops.
-
-## Delegate access without ownership
-
-PostgreSQL 18 adds `pg_get_acl()` for ACL details and
-`has_largeobject_privilege()` for large-object permissions.
-`ALTER DEFAULT PRIVILEGES` can establish large-object defaults. Membership in
-`pg_signal_autovacuum_worker` permits signaling autovacuum workers.
-
-For maintenance delegation, PostgreSQL 17 adds table-level `MAINTAIN` and the
-predefined `pg_maintain` role.
-
-## Define login event triggers
-
-PostgreSQL 17 event triggers can fire on `login`, and `REINDEX` participates in
-event-trigger command reporting:
-
-```sql
-CREATE EVENT TRIGGER audit_login
-ON login
-EXECUTE FUNCTION app.record_login();
-```
-
-## Work with interval and enum values
-
-PostgreSQL 17 `interval` accepts positive and negative infinity. An enum value
-added in a transaction can be used immediately when the enum type itself was
-created earlier in that same transaction; this remains disallowed for a
-pre-existing enum type.
-
-## Use current time-zone syntax
-
-PostgreSQL 17 `to_timestamp()` format strings accept `TZ` for abbreviations or
-numeric offsets and `OF` for numeric offsets. `AT LOCAL` adds or removes
-time-zone information using the session zone:
-
-```sql
-SELECT timestamp '2024-09-26 12:00' AT LOCAL;
-```
-
-## Use expanded type references and procedural syntax
-
-PostgreSQL 17 `%TYPE` and `%ROWTYPE` references can be followed by array
-notation when the base type is not already an array. `%TYPE` can reference a
-column declared with a composite type:
-
-```plpgsql
-DO $$
-DECLARE
-  pending app.orders%ROWTYPE[];
-  destination app.shipments.address%TYPE;
+CREATE FUNCTION log_login() RETURNS event_trigger LANGUAGE plpgsql AS $$
 BEGIN
-  NULL;
-END $$;
+  RAISE LOG 'login by %', session_user;
+END;
+$$;
+CREATE EVENT TRIGGER log_login ON login EXECUTE FUNCTION log_login();
 ```
 
-PostgreSQL 18 PL/pgSQL cursor arguments accept `=>` as well as `:=`, and the
-regular-expression function family accepts named arguments.
+### Role for deferred `AFTER` triggers
 
-## Apply collation and foreign-table capabilities
+Source batch: `18.0`.
 
-PostgreSQL 18 `CREATE FOREIGN TABLE ... LIKE` derives a foreign table from a
-local one. `LIKE` and text-position functions accept nondeterministic
-collations. The built-in `PG_UNICODE_FAST` collation performs case mapping with
-code-point-order sorting.
+An `AFTER` trigger runs under the role active when its event was queued. If a transaction changes roles before `COMMIT`, deferred triggers still run under the role that queued each event.
 
-## Use Unicode, aggregate, formatting, and binary additions
+## Time zone input and interpretation
 
-PostgreSQL 18 `casefold()` performs Unicode-aware caseless transformation,
-including mappings that change length. Unicode case conversion supports
-conditional, title-case, and one-to-many mappings. `MIN()` and `MAX()` can
-aggregate arrays and composite values.
+### Time zone input for `to_timestamp`
 
-`to_number()` accepts the `RN` Roman-numeral pattern and `EXTRACT()` accepts
-`WEEK`:
+Source batch: `17.0`.
+
+In a `to_timestamp` format template, `TZ` accepts time zone abbreviations and numeric offsets, while `OF` accepts numeric offsets.
 
 ```sql
-SELECT to_number('XIV', 'RN');
+SELECT to_timestamp('2024-09-26 12:00 +02:00', 'YYYY-MM-DD HH24:MI OF');
 ```
 
-Integer-to-`bytea` casts use two's-complement representation, and reverse casts
-from `bytea` to integer types are supported.
+### Time zone abbreviation precedence
+
+Source batch: `18.0`.
+
+An ambiguous abbreviation now resolves against the session's `TimeZone` first. The server consults `timezone_abbreviations` when the session zone does not define the abbreviation.
+
+### Time zone changes in tzdata 2026c
+
+Source batch: `14.24`.
+
+`America/Edmonton` moves to year-round UTC−06 in November 2026, with `CST` as the abbreviation in this data release. `Africa/Casablanca` moves to year-round UTC+00 on September 20, 2026.
+
+## PL/pgSQL declarations
+
+### PL/pgSQL type references
+
+Source batch: `17.0`.
+
+Append `[]` to a non-array `%TYPE` or `%ROWTYPE` reference in a declaration, for example `ids orders.id%TYPE[];` or `rows orders%ROWTYPE[];`. A `%TYPE` reference can also name a field of a composite type.
+
+## UUID generation and inspection
+
+### Shifting the timestamp in a UUIDv7
+
+Source batch: `18-uuid-guide`.
+
+Pass an optional `interval` to `uuidv7()` to offset the timestamp embedded in the generated UUID.
+
+```sql
+SELECT uuidv7(interval '-1 hour');
+```
+
+### Extracting a UUID timestamp
+
+Source batch: `18-uuid-guide`.
+
+`uuid_extract_timestamp(uuid)` returns `timestamp with time zone` for UUID versions 1 and 7 and `NULL` for other versions. How closely the extracted timestamp matches the actual generation time depends on the UUID generator.
+
+```sql
+SELECT uuid_extract_timestamp('019535d9-3df7-79fb-b466-fa907fa17f9e'::uuid);
+```
+
+### Extracting a UUID version
+
+Source batch: `18-uuid-guide`.
+
+`uuid_extract_version(uuid)` returns the version as `smallint` for UUIDs with a supported RFC 9562 variant and `NULL` for other variants.
+
+```sql
+SELECT uuid_extract_version('41db1265-8bc1-4ab3-992f-885799a4af1d'::uuid); -- 4
+```
+
+## Pattern matching with collations
+
+### `LIKE` with nondeterministic collations
+
+Source batch: `release-catalog`.
+
+PostgreSQL 18 supports `LIKE` under a nondeterministic collation, so a case-insensitive ICU collation can apply to wildcard patterns. [Collation support](https://www.postgresql.org/docs/18/collation.html#COLLATION-NONDETERMINISTIC)
+
+```sql
+CREATE COLLATION app_ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+SELECT 'PostgreSQL' LIKE 'postgre%' COLLATE app_ci; -- true
+```

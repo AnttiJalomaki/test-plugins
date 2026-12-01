@@ -1,163 +1,146 @@
 # Build and Deployment
 
-## Optimizer syntax and transform ordering
+## Bundler configuration and optimizer behavior
 
-The optimizer understands `import ... with` and replaces enums with numeric
-values where possible. QRL grouping is delegated to Rollup, so other
-Rollup/Vite plugins, including CSS-in-JS transforms, can process code before
-the Qwik transform. Preserve the required plugin order when a transform must
-see the original source.
+### Vite 8 and Rolldown chunk groups (v2 beta.40)
 
-## Build asset paths
+Qwik requires Vite 8 and Rolldown. Migrate custom `output.manualChunks` rules to `output.codeSplitting.groups`. The plugin uses Rolldown’s `codeSplitting.includeDependenciesRecursively` setting for its chunking behavior.
 
-Default build assets use `assets/hash-name.ext`. Update deployment copy rules,
-CDN paths, and cache patterns that assumed earlier output locations.
+### Vite 7 (v1.16)
 
-## Library QRL file filtering
+Qwik updates its Vite integration to Vite 7.
 
-A custom `qwikVite()` `fileFilter` cannot exclude these library QRL suffixes:
+### Plugin transform ordering (v1.8)
 
-- `*.qwik.js`
-- `*.qwik.mjs`
-- `*.qwik.cjs`
+Qwik splits code during the transform phase and lets Rollup group the resulting QRL segments. Other Vite or Rollup plugins, such as CSS-in-JS plugins, can transform source code before Qwik runs.
 
-The optimizer always processes these files.
+### Import attributes (v1.8)
 
-## Experimental Vite features
+The optimizer accepts `import ... with` syntax, such as `import data from './data.json' with { type: 'json' }`.
 
-`qwikVite()` accepts an `experimental` array:
+### Library files and `fileFilter` (v1.8)
 
-```ts
-qwikVite({ experimental: ['noSPA', 'valibot', 'preventNavigate'] });
-```
+`qwikVite()` always processes `.qwik.js`, `.qwik.mjs`, and `.qwik.cjs` files, even when a custom `fileFilter` excludes them. This lets the optimizer process QRLs shipped by libraries.
 
-- `noSPA` is for MPA-only applications that do not use `Link`.
-- `valibot` enables the experimental `valibot$` validator.
-- `preventNavigate` enables `usePreventNavigate`. It can block SPA navigation
-  asynchronously and falls back to browser dialogs for other unsaved-state
-  navigation.
+### Vite lint default (v1.13)
 
-## Module-preload fetch priority
+The Qwik Vite plugin defaults `lint` to `false`. To run linting through the plugin, set `qwikVite({ lint: true })`.
 
-Prefetch strategies may set `linkFetchPriority` for generated
-`modulepreload` links. Use it when the browser should prioritize or
-deprioritize those module fetches.
+## Asset locations and output directories
 
-## Monorepo-aware integration installation
+### Built asset paths (v2 beta.38)
 
-`qwik add` accepts `projectDir`, allowing an integration to target a package
-or subproject rather than the repository root:
+Set the bundler’s `output.assetFileNames` to relocate built assets. Qwik’s handling of Vite’s `build.assetsDir` was removed.
 
-```sh
-qwik add --projectDir=packages/my-package
-```
+### Built asset filenames (v1.8)
 
-## Direct build-constant exports
+Builds emit assets under `assets/hash-name.ext` by default. Use that directory when configuring static asset hosting.
 
-Import `isDev`, `isBrowser`, and `isServer` directly from
-`@builder.io/qwik`. The older `@builder.io/qwik/build` entry point remains
-available.
+### Output directories and the public base URL (v2 beta.6–12)
 
-```ts
-import { isBrowser, isDev, isServer } from '@builder.io/qwik';
-```
+The Vite `base` setting leaves the default client output at `dist/`. Set Vite’s `build.outDir` or `qwikVite({ client: { outDir: 'dist/client' }, ssr: { outDir: 'dist/server' } })` to move it. Server chunks are emitted under their own `build/` subdirectory.
 
-## Tailwind integrations
+## Manifests and client build freshness
 
-The Tailwind integration supports Tailwind CSS 4. The CLI also permits
-projects to continue using Tailwind CSS 3; select the intended major rather
-than assuming the integration forces an upgrade.
+### Client build manifest (v2 beta.12 and beta.35–36)
 
-## Lint default
+Import `getClientManifest` from `@qwik.dev/core` to read the client manifest, replacing imports from `@qwik-client-manifest`. When an SSR build needs a nonstandard manifest location, set it with `qwikVite({ ssr: { manifestInputPath: 'dist/client/q-manifest.json' } })`.
 
-The Vite `lint` option defaults to `false`. Enable it explicitly when linting
-must be part of the build.
+### Build manifests and assets (v1.14–1.15)
 
-## Automatic bundle preloading
+The server has built-in client manifest support from v1.14, so you can drop manual `manifest` plumbing from the SSR entry. In v1.15, `q-manifest.json` lists generated assets and the preload bundle graph is emitted as a build asset.
 
-Qwik uses `modulepreload` links and a bundle graph containing dynamic imports
-and path-to-bundle mappings. The server has built-in manifest support. Do not
-expect the built-in service worker to provide the normal prefetch path.
+### Checking client build freshness (v1.16.1)
 
-## Service-worker migration
+Run `qwik check-client` to verify that the client bundle is up to date.
 
-The built-in service-worker components are deprecated. For an uncustomized
-worker:
+## Build environments, dependencies, and development updates
 
-1. Remove `service-worker.ts`.
-2. Keep `ServiceWorkerRegister` temporarily so already deployed workers and
-   caches are removed.
-3. Remove the registration component after the migration has reached users.
+### Multi-environment Vite builds (v2 beta.28)
 
-Custom worker logic prevents automatic unregistration. Keep or add the
-integration only when a legacy application needs a customizable worker:
+Use `vite build --app` to build multiple Vite environments together. Router adapters with a separate Vite configuration still need their own `build.server` run.
 
-```sh
-qwik add service-worker
-```
+### SSR dependency bundling (v2 beta.9–33)
 
-## Preload configuration
+When the Vite plugin reports a Qwik library as external, add it to `ssr.noExternal`, for example `ssr: { noExternal: ['my-qwik-library'] }`. The plugin checks this during build. Its dependency auto-detection reads `package.json` files upward from the Vite root, including workspace-root dependencies in a monorepo.
 
-SSR preload options include `debug` and `maxIdlePreloads`. The latter is the
-stable limit on concurrent idle preloads. `preloadProbability` is deprecated
-as of 1.16.1.
+### Server-only modules (v2 beta.37)
 
-```ts
-renderToStream(<Root />, {
+The client build rejects server-only modules. Keep imports of those modules in server code.
+
+### Client-only setup (v2 beta.10)
+
+Run `qwik add csr` to configure a client-only Qwik app.
+
+### State-preserving HMR (v2 beta.28)
+
+Vite dev updates can preserve component state, so development SSR sends component state for HMR. Use `qwikVite({ devTools: { hmr: false } })` for full-page reloads.
+
+## SSR delivery and request context
+
+### Inline loader option (v1.15–1.17)
+
+SSR loads the Qwik loader as a separate bundle by default starting in v1.15. From v1.17, pass `qwikLoader: 'inline'` to `renderToStream` to embed it in the document.
+
+### SSR nonces with strict CSP (v1.16)
+
+SSR applies the nonce in the additional places needed to support a Content Security Policy that uses `strict-dynamic`.
+
+### Locale context across awaits (v2 beta.12)
+
+`withLocale()` retains the request’s locale across asynchronous work on servers with `AsyncLocalStorage`.
+
+## Module preloads and service worker retirement
+
+### Module preloading and service worker retirement (v1.14–1.16)
+
+Qwik preloads bundles with `modulepreload`. Keep an existing `<ServiceWorkerRegister />` or `<PrefetchServiceWorker />` in the app so it unregisters the legacy worker and, from v1.16, removes the associated caches. Serve content-hashed files under `build/` and `assets/` with `Cache-Control: public, max-age=31536000, immutable` and adapt the cache rule if you customize filenames.
+
+### Custom service workers (v1.14–1.16.1)
+
+From v1.16.1, Qwik City preserves a service worker with custom logic. To retire a prefetch-only worker, remove the `service-worker.ts` files and keep `<ServiceWorkerRegister />` mounted while returning users still need the old worker removed. To scaffold a worker for offline support or custom caching, run `npm run qwik add service-worker`.
+
+### Removed service worker export (v2 beta.41)
+
+Remove imports from `@qwik.dev/router/service-worker`. `setupServiceWorker` has no effect in v2.
+
+### Removed SSR preload options (v2 beta.33)
+
+Remove `preloads.ssrPreloadProbability`, `preloads.preloadProbability`, `preloads.debug`, and the legacy service worker `prefetchStrategy` from `renderToStream` options.
+
+### Idle preload limits (v1.14–1.16)
+
+Set `preload: { maxIdlePreloads: 5 }` in the v1 SSR render options to limit simultaneous idle preload links. The limit is constant in v1.16.1, which deprecates the preload probability threshold.
+
+### Module preload fetch priority (v1.10)
+
+The SSR prefetch strategy accepts `linkFetchPriority` to control the fetch priority of the `modulepreload` links it emits.
+
+### Preload debug logging (v1.14)
+
+Enable preload diagnostics in the SSR entry with `preload.debug`.
+
+```tsx
+return renderToStream(<Root />, {
   ...opts,
-  preload: { debug: true, maxIdlePreloads: 5 },
+  preload: { ...opts.preload, debug: true },
 });
 ```
 
-## Static-asset cache headers
+## Static generation and server fallback
 
-Unless Rollup output naming has been customized, content-hashed files under
-`build/` and `assets/` should normally be served with:
+### Programmatic static generation (v2 beta.29–38)
 
-```http
-Cache-Control: public, max-age=31536000, immutable
-```
+Beta.29 adds `server/run-ssg.js` to rerun prerendering. Starting in beta.38, switch custom SSG builds from Vite’s `build()` to `createBuilder().buildApp()` to run the dedicated SSG environment.
 
-Do not apply that policy blindly to unhashed output.
+### Static generation and caught errors (v2 beta.43)
 
-## Qwikloader delivery
+Static generation marks a route as failed when `<ErrorBoundary>` catches during prerendering, even if the boundary renders a fallback.
 
-SSR normally loads Qwikloader from a separate bundle rather than embedding
-it. Testing or unusual network setups can opt back into inline delivery:
+### Prerendered URLs and trailing slashes (v2 beta.43)
 
-```ts
-renderToStream(<Root />, {
-  ...opts,
-  qwikLoader: 'inline',
-});
-```
+Prerendered routes redirect requests to the configured trailing-slash form. This applies both when the URL is missing a required slash and when it includes an unwanted one.
 
-## Manifest and preloader artifacts
+### Prerendered routes in the server build (v2 beta.38)
 
-The preloader bundle graph is emitted as an asset, and `q-manifest.json`
-includes generated assets. Current generation filters `core.js` and
-`preloader.js` references from both the manifest and bundle graph. Tools that
-inspect these artifacts must not require those entries.
-
-## Vite 7 toolchain
-
-Qwik core and Qwik City moved to Vite 7 in 1.16. Keep the application
-toolchain on that major to avoid integration and dependency incompatibility.
-
-## Client-bundle freshness check
-
-Use the CLI command below to verify that the client bundle is fresh:
-
-```sh
-qwik check-client
-```
-
-## Compiled internationalization
-
-Scaffold the compiled-i18 integration directly:
-
-```sh
-qwik add compiled-i18
-```
-
-Source batches: `v1.8-1.13`, `v1.14-1.19`.
+Production SSR omits routes that are fully prerendered and require no server code. If a prerendered route has no static file for a loader request, that request falls through to SSR.

@@ -1,93 +1,116 @@
 # API Lifecycle and Upgrades
 
-Use this reference when installing CRDs, changing release families or
-channels, or migrating manifests to graduated resource versions. Entries are
-grouped by upgrade task rather than release chronology.
+## CRD upgrade admission
 
-## Guard CRD installation and downgrade operations
+### Safe-upgrade admission policy
 
-Gateway API 1.5.0 installs
-`safe-upgrades.gateway.networking.k8s.io`, a
-`ValidatingAdmissionPolicy` that prevents two hazardous operations:
+(1.5.0)
 
-- adding Experimental CRDs after Standard CRDs have been installed; and
-- downgrading to a release before 1.5.
+The `safe-upgrades.gateway.networking.k8s.io` ValidatingAdmissionPolicy blocks switching installed Standard CRDs to Experimental CRDs and downgrading to a release before 1.5. Delete the policy before deliberately performing either operation.
 
-The policy still permits upgrades of Experimental CRDs already installed.
-Delete it only when deliberately performing a guarded operation after
-assessing the compatibility and data-safety consequences.
+```sh
+kubectl delete validatingadmissionpolicy safe-upgrades.gateway.networking.k8s.io
+```
 
-In 1.6.0, the policy also prevents installation of monthly Gateway API
-releases and older releases. A blocked installation is therefore expected
-policy behavior, not evidence that the CRD bundle itself is malformed.
+### Safe-upgrade admission checks
 
-## Keep Experimental and Standard identities distinct
+(1.6.0)
 
-Starting in 1.3.0, new experimental kinds use an `X` prefix and the
-`gateway.networking.x-k8s.io` API group. Experimental and Standard kinds can
-coexist. If an experimental kind graduates, recreate the object under the
-non-X kind and non-X API group; identity does not migrate in place.
+The safe-upgrade admission policy now also blocks installation of monthly releases and older releases. Upgrades of already installed Experimental CRDs are allowed.
 
-The first resources following this convention were `XListenerSet` and
-`XBackendTrafficPolicy`. Both were Extended features without conformance
-feature names, so support had to be checked with each implementation.
+## Standard kinds and API versions
 
-In 1.5.0, ListenerSet and the HTTPRoute CORS filter graduated to the Standard
-channel. `XListenerSet` stopped shipping in the Experimental channel. Migrate
-ListenerSet objects to their Standard identity instead of expecting the old
-CRD to remain available.
+### `TLSRoute` reaches Standard
 
-## Migrate TLSRoute schemas and versions
+(1.5.0)
 
-The Experimental TLSRoute schema changed in 1.4.0:
+Use `apiVersion: gateway.networking.k8s.io/v1` for `TLSRoute` and run Kubernetes 1.31 or later for its CEL validation. The 1.5 Experimental bundle drops `v1alpha2`, and `v1alpha3` is deprecated.
 
-- the API version moved to `v1alpha3`;
-- `hostnames` became required; and
-- `rules` was limited to one item.
+### `TCPRoute` and `UDPRoute` reach GA
 
-Migrate older manifests before submitting them to that schema.
+(1.6.0)
 
-TLSRoute became GA at `gateway.networking.k8s.io/v1` in 1.5.0.
-`v1alpha2` and `v1alpha3` are deprecated, and `v1alpha2` is no longer shipped
-in the Experimental channel. The stable TLSRoute CEL validation requires
-Kubernetes 1.31 or later, so verify the cluster version before installing
-those CRDs.
+Use `apiVersion: gateway.networking.k8s.io/v1` for both kinds. The `v1alpha2` versions are deprecated and will be removed in a future release.
 
-## Migrate TCPRoute and UDPRoute
+### `ReferenceGrant` moves to `v1`
 
-TCPRoute and UDPRoute graduated to `gateway.networking.k8s.io/v1` in 1.6.0.
-Their `v1alpha2` forms are deprecated and will be removed. Update manifests,
-generated clients, and controller watches to the stable group/version.
+(1.5.0)
 
-Conformance now includes a `GATEWAY-UDP` profile and a `SupportTCPRoute`
-feature. Use those surfaces when verifying that an implementation supports
-the graduated route types.
+Update `ReferenceGrant` manifests to `apiVersion: gateway.networking.k8s.io/v1`.
 
-## Migrate ReferenceGrant
+### `ReferenceGrant.spec` is required
 
-ReferenceGrant moved to `gateway.networking.k8s.io/v1` in 1.5.0. Update
-manifests and clients to the stable version.
+(1.6.0)
 
-Beginning with 1.6.0, `ReferenceGrant.spec` is mandatory. Objects that omit
-the field are rejected by schema validation, so generators must emit `spec`
-even when constructing the object incrementally.
+Include `spec` when generating a `ReferenceGrant` because admission now rejects manifests that omit it.
 
-## Prepare generated clients for schema corrections
+### Experimental resource names and API group
 
-In 1.4.0, GRPCRoute's top-level `spec` became required after having been
-accidentally optional through `omitempty`. Previously stored objects without
-`spec` were unusable; correct them before installing or enforcing the newer
-schema.
+(1.3.0)
 
-Also in 1.4.0, the Experimental CORS filter began accepting
-`allowCredentials: false`. Generated API libraries must represent the field
-as a Boolean rather than relying on the earlier enum representation.
+`XListenerSet` and `XBackendTrafficPolicy` use the `gateway.networking.x-k8s.io` API group and can coexist with Standard resources. Moving to future Standard kinds requires recreating the objects with the Standard kind and API group.
 
-In 1.5.0, `HTTPRoute.spec.rules` gained a minimum size of one. Admission now
-rejects an absent or empty rule list.
+### `ListenerSet` reaches Standard
 
-## Remove retired fields
+(1.5.0)
 
-The Experimental SessionPersistence API removed `idleTimeout` in 1.6.0.
-Remove that field from manifests, custom types, serialization tests, and
-generated configuration before upgrading the CRDs.
+Migrate `XListenerSet` objects to the Standard `ListenerSet` kind in the `gateway.networking.k8s.io` API group. The 1.5 Experimental bundle drops `XListenerSet`.
+
+### Resource names
+
+(1.6.0)
+
+Use RFC 1035-compliant names for Gateway API resources.
+
+## Session persistence migrations and validation
+
+### `BackendLBPolicy` replacement
+
+(1.3.0)
+
+Move backend session persistence configuration from `BackendLBPolicy` to `XBackendTrafficPolicy`.
+
+### Session persistence cookie validation
+
+(1.5.0)
+
+Session persistence permits `cookieConfig` only when `type` is `Cookie`.
+
+### Session persistence idle timeout removed
+
+(1.6.0)
+
+Remove `idleTimeout` from manifests that use the experimental session persistence API.
+
+### Experimental backend session persistence
+
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
+
+Move route-inline or `BackendTrafficPolicy` session persistence to an `XBackend` of type `EndpointSelector`. Rename `cookieConfig` to `cookie` and move `sessionName` to `cookie.name` (optional, Extended) or `header.name` (required for header persistence, Core). Cookies now default to `Path=/`. Set `cookie.path` (Extended) to retain a route-specific path.
+
+```yaml
+type: Cookie
+cookie:
+  name: orders-session
+  path: /orders
+```
+
+## Typed clients, Go APIs, and schemas
+
+### CORS typed client migration
+
+(1.4.0)
+
+Update typed clients that construct experimental CORS filters using the `TrueField` enum. The API now uses a boolean for `allowCredentials`.
+
+### `ListenerStatus.supportedKinds` serialization
+
+(1.5.0)
+
+The Go API now serializes an explicitly empty `supportedKinds` slice as `[]`. A nil slice is omitted.
+
+### Go consumer changes and OpenAPI schemas
+
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
+
+The main and conformance Go modules declare `go 1.27.0` and use Kubernetes v0.37 dependencies. `ForwardBodyConfig.MaxSize` is now `int32`, previously `uint16`. Check references to the renamed ancestor-reference field in generated `BackendAncestorStatus` Go types when updating callers. Release artifacts now include OpenAPI v2 schemas.

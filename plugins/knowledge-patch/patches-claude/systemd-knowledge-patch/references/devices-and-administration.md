@@ -1,145 +1,231 @@
 # Devices and Administrative Tools
 
-## Udev rules and safe testing
+## Device ownership compatibility
 
-### Side-effect-free tests and stable disk paths (256)
+### Device ownership settings require system identities (258)
 
-`udevadm test` and `test-builtin` do not modify sysfs, sysctls, interface
-settings, or the udev database. Storage receives nested
-`/dev/disk/by-path/<path>/by-<kind>/<value>` links to distinguish cloned or
-identically labeled media.
+Udev ignores `OWNER=` and `GROUP=` values that name non-system users or groups, and networkd refuses them in `User=` and `Group=` for TUN/TAP devices. Check existing rules with `udevadm verify` or `udevadm test`.
 
-### Case-insensitive matches and info fields (257)
+### Non-system device owners work again with warnings (260)
 
-Prefix a comparison value with `i` for case-insensitive matching. Parsers of
-`udevadm info` should accept device IDs on `J:` lines and driver subsystems on
-`B:` lines.
+Udev accepts non-system users and groups in `OWNER=` and `GROUP=` again, and networkd accepts them in `User=` and `Group=` in TUN/TAP `.netdev` files. Both log deprecation warnings for these assignments.
 
-```udev
-ATTR{vendor}==i"example"
-```
+## Access rules and input driver migration
 
-### ACL rules must survive change events (258)
+### Udev access rules must cover device changes (258)
 
-Because ACL handling is in udev, a `uaccess` rule must match `change` as well
-as `add`; an `ACTION=="add"`-only rule is insufficient. Sort it before rule 73:
+Logind now emits `change` events so that udev can update device ACLs. Put rules that assign `uaccess` in files with a numeric prefix below 73 and match every action except removal.
 
 ```udev
 ACTION!="remove", SUBSYSTEM=="hidraw", TAG+="uaccess"
 ```
 
-Trace with `udev.trace=` or `udevadm control --trace=`; `OPTIONS="dump"` logs
-the event state. `udevadm test` supports `--verbose`, `--json=`, and
-`--extra-rules-dir=`; use `udevadm verify` before deployment.
+### X11 input drivers take over special-key mappings (257-release-notes)
 
-### Exact builtins and CVM matching (258.10-261.2)
+Before upgrading to v258, update `xf86-input-evdev` to at least 2.11.0 and `xf86-input-libinput` to at least 1.5.0. The drivers preserve the X11 mappings for microphone mute and touchpad on, off, and toggle when udev stops remapping them to F20–F23.
 
-Udev accepts `CONST{cvm}` for confidential-VM matching. Builtin names must be
-exact; replace abbreviations that previously matched by prefix.
+## Udev control protocol migration
+
+### Udev control switches to Varlink (2026-09-systemd-systemd-release-notes)
+
+Clients of the old udev control protocol must migrate to Varlink, which `udevadm` now uses unconditionally. `/run/udev/control` is a symlink to the Varlink socket.
+
+## Rule matching and exact builtin names
+
+### Udev rules can ignore attribute case (257)
+
+Prefix the match string with `i` to match a sysfs attribute case-insensitively, as in `ATTR{foo}==i"abcd"`.
+
+### Confidential VM matches in udev rules (258.10-261.2)
+
+Use `CONST{cvm}` to match the confidential virtualization type independently of the VM's hypervisor type.
 
 ```udev
-SUBSYSTEM=="block", CONST{cvm}=="sev-snp", TAG+="cvm"
-SUBSYSTEM=="block", IMPORT{builtin}="path_id"
+CONST{cvm}=="tdx", ENV{CVM_TDX}="1"
 ```
 
-## Ownership, ACLs, and session access
+### Exact udev builtin names (258.10-261.2)
 
-### Device access defaults (257)
+Use the full builtin name in udev rules such as `IMPORT{builtin}="path_id"`. Builtin command names now require an exact match.
 
-Active local sessions get `uaccess` for `/dev/udmabuf` and recognized USB
-hardware wallets. MTD devices appear as `.device` units; serial ports do so
-only when backed by assigned I/O or memory. DeviceTree aliases and
-`firmware_node/sun` participate in predictable network names.
+## Rule tests, event diagnostics, and hardware database queries
 
-### Restricted ownership in v258
+### Udev test commands simulate rule effects (256)
 
-Udev ignores `OWNER=`/`GROUP=` values for non-system accounts, and networkd
-rejects non-system `User=`/`Group=` on Tun/Tap devices. Test affected rules.
-This restriction was partially reverted in v260 and may be backported to v259,
-so verify downstream behavior.
+`udevadm test` and `udevadm test-builtin` leave sysfs, sysctls, and the udev database untouched. For example, `udevadm test-builtin net_setup_link /sys/class/net/eth0` reports the matching `.link` file without changing link settings.
 
-### Private terminals and remote graphical access (258, 260)
+### Udev rules can dump an event as JSON (259)
 
-TTY and PTY nodes default to `0600` rather than `0620`, changing `mesg y` to
-`mesg n`; only `-Dtty-mode=0620` restores the old default. The `xaccess`
-tag extends foreground-seat `uaccess` to specially marked sessions, chiefly
-for remote users in local graphical sessions; PAM sets
-`XDG_SESSION_EXTRA_DEVICE_ACCESS=`.
+Use `OPTIONS="dump-json"` on a matching udev rule to dump the current event state, with output similar to `udevadm test --json=short`.
 
-### PTP read access (260)
+### Attribute existence filters in udevadm (258.10-261.2)
 
-`/dev/ptp*` defaults to `0664` rather than `0660`. Safe read-only access requires the PHC ioctl
-permission fix: kernel 6.15 or patched LTS releases at least 6.12.68, 6.6.122,
-6.1.162, 5.15.199, or 5.10.249.
+`udevadm info --export-db --attr-match=vendor` selects devices that have the `vendor` sysfs attribute. The attribute filter accepts a name without a value.
 
-## Stable device identity and defaults
+### Hardware database queries under an alternate root (258.10-261.2)
 
-### NVMe namespace links (257)
+`udevadm hwdb` honors `--root=` when querying the hardware database.
 
-Unqualified `/dev/disk/by-id/nvme-*` links refer only to namespace 1 and are
-absent if namespace 1 does not exist. Multi-namespace software must use
-qualified links.
+## Waiting for device removal
 
-### Virtual block, GPIO, and Wi-Fi identity (259)
+### Waiting for device removal (258.10-261.2)
 
-Loop, device-mapper, MD, zram, and other virtual block devices expose
-`ID_BLOCK_SUBSYSTEM`; GPIO devices gain `/dev/gpio/by-id/`. `net_id` provides
-predictable Wi-Fi names on DeviceTree systems.
+`udevadm wait --removed` takes precedence over initialization checks. In v261.2, `udevadm settle` rejects positional device arguments, so use `udevadm wait` for a particular device.
 
-### Integration and TPM identity (260)
+## Persistent device links and block subsystem identification
 
-For devices with `ID_BUS=`, `ID_INTEGRATION=` reports `internal` or `external`
-and replaces `ID_INPUT_JOYSTICK_INTEGRATION=`. The `tpm2_id` builtin records
-vendor/model information; inspect it with `systemd-analyze identify-tpm2`.
+### Disk links can distinguish cloned filesystems (256-release-notes)
 
-Backlight restoration now has a 1% boot-time minimum rather than 5%, and
-predictable naming uses the `mc` prefix for MCTP devices.
+Use `/dev/disk/by-path/<device-path>/by-uuid/<uuid>` or the corresponding `by-label` link to select a filesystem on a particular storage path when multiple devices have identical filesystem IDs.
 
-### Userspace MAC ownership (258.10-261.2)
+### Unqualified NVMe links now identify namespace 1 (257)
 
-Systemd networking no longer regenerates a MAC address already set by
-userspace, so early provisioning can rely on its assigned value.
+A `/dev/disk/by-id/nvme-*` link without a namespace identifier now targets namespace 1 and is omitted if that namespace is absent. Use the namespace-qualified link when identifying any other namespace.
 
-## Administrative lifecycle tools
+### Udev creates links by partition designator (258-release-notes)
 
-### Tmpfiles purge semantics (256, 257)
+The `dissect_image` builtin identifies partitions using the disk-image dissection rules. The shipped udev rules use those results to expose the discovered partitions under `/dev/disk/by-designator/`.
 
-Version 256 introduced `--purge` as broader than age-based cleanup and
-`--dry-run` as its preview. From 257 onward, purge requires named config files
-and removes only entries marked `$`. `L?` creates a symlink only when its
-source exists.
+### Udev identifies virtual block device subsystems (259)
 
-```text
-d$ /var/lib/example 0755 root root -
-L? /usr/local/bin/example - - - - /opt/example/bin/example
+`ID_BLOCK_SUBSYSTEM` identifies the subsystem for block devices without a regular bus, such as loop, device mapper, MD, and zram devices.
+
+### Udev creates persistent GPIO links (259-release-notes)
+
+Use the `/dev/gpio/by-id/` symlinks generated by udev to identify GPIO devices.
+
+## Device units, clock permissions, and integration properties
+
+### Serial and flash device units change visibility (257-release-notes)
+
+Serial ports get `.device` units only when they have an assigned I/O port or memory region. MTD flash devices now also get `.device` units.
+
+### PTP and RTC devices use the clock group (258-release-notes)
+
+Udev now assigns its standard `clock` group to PTP and RTC device nodes. Account for the new group when packaging services that need access to those clocks.
+
+### PTP device clocks are readable by unprivileged users (260)
+
+Udev sets `/dev/ptp*` to mode `0664`. Clock modification still requires write access on kernels with the PTP permission fix, which is in Linux 6.15 and was backported to 6.12.68, 6.6.122, 6.1.162, 5.15.199, and 5.10.249.
+
+### Udev identifies internal and external devices (260)
+
+Use `ID_INTEGRATION=internal` or `external` for devices with `ID_BUS=`. For USB, a port with `removable=fixed` is internal and a removable or unknown port is external. This property replaces `ID_INPUT_JOYSTICK_INTEGRATION=`.
+
+## Relative configuration paths
+
+### Tmpfiles and sysusers open relative paths directly (256)
+
+An argument such as `./app.conf` or `staging/app.conf` now opens the path relative to the working directory. Supply a bare filename to use the standard configuration search.
+
+## Tmpfiles purge and explicit opt-in
+
+### Tmpfiles can purge paths created by configuration (256)
+
+In v256, `--purge` removes files and directories created by the selected tmpfiles configuration. Preview the paths before undoing package setup.
+
+```sh
+systemd-tmpfiles --dry-run --purge ./app.conf
 ```
 
-### Fully locked sysusers accounts (257)
+### Tmpfiles purge requires explicit opt-in (257)
 
-Use the `!` modifier on a `u` line for a fully locked service identity. It
-blocks password and non-password interactive login, including SSH.
+`systemd-tmpfiles --purge` requires at least one named configuration file and only acts on entries marked with `$`. For example, put `d$ /var/lib/demo 0750 root root -` in `demo.conf` and preview with `systemd-tmpfiles --dry-run --purge ./demo.conf`.
 
-```text
-u! example - "Example service" /var/lib/example
-```
+## Tmpfiles exclusions, cleaning, validation, and symlinks
 
-### Factory reset (258)
+### Tmpfiles respects nested exclusions during removal (256)
 
-`systemd-factory-reset` requests or cancels reset on next boot;
-`factory-reset-now.target` starts immediately, and `systemd.factory_reset=`
-requests reset from the kernel command line. The reset target can include
-`systemd-tpm2-clear.service`, gated by `systemd.tpm2_allow_clear=`.
+With an `R /srv/app` stanza and an `x /srv/app/keep` stanza, removal now honors the exclusion for `/srv/app/keep`. Nested configuration also applies to `D` stanzas.
 
-### Polkit-capable tools (260)
+### Tmpfiles removal rules can use age during cleaning (2026-09-systemd-systemd-release-notes)
 
-Systemd-sysext and `varlinkctl` may request interactive Polkit authorization.
-Authorized unprivileged callers may also use `systemd-ask-password`.
+`systemd-tmpfiles --clean` now honors the age field on `r` and `R` lines.
 
-## Upgrade preparation
+### Tmpfiles rejects unused arguments (2026-09-systemd-systemd-release-notes)
 
-### Input and firmware interfaces (257)
+A non-empty argument field on a `tmpfiles.d` line type that does not consume it now fails validation. Remove previously ignored argument values from shipped snippets.
 
-Before v258, install `xf86-input-evdev` 2.11.0 or newer and
-`xf86-input-libinput` 1.5.0 or newer because F20-F23 microphone/touchpad
-remapping moved out of the hardware database. `SystemdOptions` and
-`bootctl systemd-efi-options` are deprecated; use credentials and confexts.
+### Tmpfiles can skip symlinks with missing targets (257)
+
+Use `L?` to create a symlink only when its target exists, as in `L? /etc/demo.conf - - - - /usr/share/demo/default.conf`.
+
+## Legacy lock directory packaging
+
+### Packages must arrange their own legacy lock directory (258-release-notes)
+
+Support for `/run/lock/` is deprecated and slated for removal in v259. Services can put locks in their `RuntimeDirectory=`, and packages that still require `/run/lock/` can create it through their own tmpfiles configuration.
+
+## Applying, verifying, saving, and reverting sysctls
+
+### Sysctl takes inline assignments (259-release-notes)
+
+Pass assignments as positional arguments with `--inline`. For example, `systemd-sysctl --inline 'vm.swappiness=10'` applies that setting directly.
+
+### Sysctl can verify applied values (2026-09-systemd-systemd-release-notes)
+
+Use `systemd-sysctl --verify --strict` on targeted settings to treat a failed or mismatched read-back as an error. Verification is off by default because the kernel can normalize values.
+
+### Sysctl can save and remove runtime snippets (2026-09-systemd-systemd-release-notes)
+
+`systemd-sysctl --save=FILENAME` writes the settings it is about to apply to a snippet in `/run/sysctl.d/`. `--revert=FILENAME` removes that snippet before loading the remaining configuration.
+
+## Module loading order
+
+### Modules-load processes configured modules in parallel (259)
+
+Systemd-modules-load now loads configured modules concurrently. Use explicit module dependencies where loading order matters.
+
+## First-boot setup and console prompts
+
+### First-boot credentials work with prompts disabled (256-release-notes)
+
+Pass `systemd.firstboot=no` on the kernel command line to suppress interactive first-boot questions while still applying first-boot configuration supplied through credentials.
+
+### First boot can provision without prompts (2026-09-systemd-systemd-release-notes)
+
+Pass `systemd.firstboot=headless` to suppress prompts while allowing automatic setup such as selecting the only installed locale or applying settings supplied as credentials.
+
+### First-boot keymap prompts can depend on the console (259)
+
+`systemd-firstboot --prompt-keymap-auto` asks for a keymap only on a local virtual console. `systemd-firstboot.service` now uses this mode.
+
+### Interactive first-boot tools mute console messages (259-release-notes)
+
+`systemd-firstboot` and `homectl` temporarily mute kernel and PID 1 console messages during interactive boot-time setup. Pass `--mute-console=no` to leave those messages visible.
+
+## Offline SELinux labeling
+
+### Offline image tools use the target SELinux policy (2026-09-systemd-systemd-release-notes)
+
+With `--root=` or `--image=`, systemd-firstboot, systemd-sysusers, systemd-tmpfiles, and related tools label paths using the target tree's SELinux policy. If the target's `/etc/selinux/config` sets `SELINUXTYPE=`, include that policy in the target tree.
+
+## Terminal queries, colors, console fonts, and backlight
+
+### Terminal size queries use CSI 18 (260-release-notes)
+
+Systemd queries terminal dimensions using `CSI 18`, which leaves the cursor in place. Terminal emulators need to respond to that sequence for these queries to work.
+
+### TTY-dependent color depth (260-release-notes)
+
+Set `SYSTEMD_COLORS=auto-16`, `auto-256`, or `auto-24bit` to choose a color depth for output to a non-dumb TTY. With any of these values, output to files, pipes, or dumb terminals is uncolored.
+
+### Console fonts support scaling (2026-09-systemd-systemd-release-notes)
+
+Set `FONT_SCALE=200%` in `vconsole.conf`, pass `vconsole.font_scale=200%` on the kernel command line, or supply the `vconsole.font_scale` credential. Values are rounded to the nearest supported scale of 100% or 200%.
+
+### Boot restores dimmer backlight levels (260-release-notes)
+
+Systemd now clamps restored backlight brightness to a minimum of 1% at boot, down from 5%. This clamp applies only when restoring brightness during boot.
+
+## Single-ID JSON output
+
+### Single-ID JSON and new IDs (258.10-261.2)
+
+In v261.2, `systemd-id128` honors JSON output for commands that produce a single ID and rejects `--app-specific=` with the `new` verb.
+
+## Interactive authorization
+
+### Interactive Polkit authorization (260-release-notes)
+
+`systemd-sysext` and `varlinkctl` now support interactive Polkit authorization. A new Polkit policy also lets authorized unprivileged callers use `systemd-ask-password`.

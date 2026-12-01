@@ -1,132 +1,214 @@
 # Migrations and Security
 
-## Contents
+## Checkpoint loading and repository trust
 
-- [Safe checkpoint loading](#safe-checkpoint-loading)
-- [Repository trust](#repository-trust)
-- [TorchScript and export migrations](#torchscript-and-export-migrations)
-- [ONNX exporter migrations](#onnx-exporter-migrations)
-- [PT2E moves to TorchAO](#pt2e-moves-to-torchao)
-- [Variable-length attention migration](#variable-length-attention-migration)
-- [CUDA linear algebra routing](#cuda-linear-algebra-routing)
+### Audit implicit `torch.load` call sites
 
-## Safe checkpoint loading
+*Source batch: serialization-security.*
 
-Since 2.6.0, `torch.load()` defaults to `weights_only=True`. The restricted
-unpickler does not import modules or call arbitrary functions and permits only
-the allowlisted types needed for plain-tensor `state_dict` files.
+Use TorchFix to find `torch.load` call sites that omit `weights_only` so you can set the intended loading policy explicitly before upgrading to 2.6. [Migration announcement](https://dev-discuss.pytorch.org/t/bc-breaking-change-torch-load-is-being-flipped-to-use-weights-only-true-by-default-in-the-nightlies-after-137602/2573)
+
+### Restricted checkpoint loading
+
+*Source batch: 2026-10-pytorch-pytorch-release-notes.*
+
+The default `torch.load(..., weights_only=True)` allowlist no longer includes jagged or strided nested tensors, or builtin exceptions previously allowlisted by importing `torch.distributed`. For a trusted jagged checkpoint, scope the allowlist to the load.
 
 ```python
-state_dict = torch.load("weights.pt")
-model.load_state_dict(state_dict)
+import torch
+from torch.nested._internal.nested_tensor import NestedTensor, _rebuild_njt
+
+with torch.serialization.safe_globals([_rebuild_njt, NestedTensor]):
+    tensor = torch.load("nested.pt", weights_only=True)
 ```
 
-Whole serialized `nn.Module` instances fail under this default. Load a legacy
-pickle with `weights_only=False` only when its source and contents are trusted,
-because pickle loading can execute code:
+### Restricted distributed object deserialization
+
+*Source batch: 2.14.0.*
+
+Pass `weights_only=True` to distributed object collectives to opt into restricted deserialization.
+
+### Sparse checkpoint validation
+
+*Source batch: 2.14.0.*
+
+`torch.load(..., weights_only=True)` now validates sparse tensor invariants regardless of the global sparse validation setting. Regenerate or repair checkpoints whose sparse tensors fail validation.
+
+### Safetensors loading
+
+*Source batch: 2.13.0.*
+
+`torch.load` now supports loading safetensors files. [Loading support](https://github.com/pytorch/pytorch/pull/170592)
+
+### `torch.hub` repository trust
+
+*Source batch: 2.11.0.*
+
+`torch.hub.load`, `torch.hub.list`, and `torch.hub.help` now default to `trust_repo="check"`, which prompts for repositories outside the trusted list. Replace `trust_repo=None` with `"check"`, or use `trust_repo=True` for a repository you have verified and need to load unattended.
+
+## Removed and deprecated interfaces
+
+### Sampler constructor
+
+*Source batch: 2.10.0-update-2.*
+
+`torch.utils.data.Sampler` drops its unused `data_source` argument. In custom samplers that keep a dataset, store it on the subclass and call `super().__init__()` without it.
+
+### DataPipe sharding imports
+
+*Source batch: 2.10.0-update-2.*
+
+Import `SHARDING_PRIORITIES` and `ShardingFilterIterDataPipe` from `torch.utils.data.datapipes.iter.sharding`. The deprecated aliases in `torch.utils.data.datapipes.iter.grouping` have been removed.
+
+### TorchScript deprecation
+
+*Source batch: 2.10.0-update-2.*
+
+User-facing `torch.jit` APIs now emit deprecation warnings, and Python 3.14 compatibility is unspecified. Use `torch.compile` for compilation or `torch.export` for graph export.
+
+### Named tensor removal
+
+*Source batch: 2.13.0.*
+
+Track dimensions by position. Python and C++ named tensor APIs were removed, including `Tensor.names`, `rename()`, `refine_names()`, `align_to()`, `align_as()`, `torch.align_tensors()`, factory `names=` arguments, and C++ `Dimname` and `DimnameList`.
+
+### Quantized dtype creation warnings
+
+*Source batch: 2.13.0.*
+
+Creating tensors with `torch.quint8`, `torch.qint8`, or `torch.qint32` now emits a deprecation warning in Python and C++. [Migration guidance](https://github.com/pytorch/pytorch/issues/184982)
+
+### Direct quantized convolution calls
+
+*Source batch: 2.13.0.*
+
+`onednn::qconv2d_pointwise.binary` and `.binary_tensor` return fresh tensors. Read the return value when calling these operators directly, since the `qaccum` input is now preserved.
+
+### PT2E quantization imports
+
+*Source batch: 2.11.0.*
+
+Run `pip install torchao` and update the imports for PT2E utilities and quantizers. The `torch.ao.quantization.pt2e` and `torch.ao.quantization.quantizer` modules were removed.
 
 ```python
-trusted_module = torch.load("legacy-module.pt", weights_only=False)
+from torchao.quantization.pt2e import convert_pt2e, prepare_pt2e
+from torchao.quantization.pt2e.quantizer.x86_inductor_quantizer import X86InductorQuantizer
 ```
 
-Tensor subclasses, NumPy arrays, and other non-default objects can remain on
-the restricted path by iteratively allowlisting the types named in the load
-error. Scope an allowlist with `torch.serialization.safe_globals(...)` or add
-it with `add_safe_globals(...)`. TorchFix can locate `torch.load` call sites
-that omit `weights_only`, allowing an upgrade audit before behavior changes.
+### Linear cross-entropy options
 
-## Repository trust
+*Source batch: 2.14.0.*
 
-Since 2.11.0, `torch.hub.list()`, `torch.hub.load()`, and `torch.hub.help()`
-default `trust_repo` to `"check"`. PyTorch prompts before executing code from
-an untrusted repository. `trust_repo=None` has been removed.
+Replace `torch.nn.LinearCrossEntropyOptions(acc_policy="balanced")`, which now raises `ValueError`, with `acc_policy="compact"`. The chunked path also accepts probability targets for `reduction="mean"` or `"sum"` when their dtype matches the input and they have `requires_grad=False`.
 
-Non-interactive callers must choose an explicit policy. Pass `True` only after
-establishing that the repository is trusted:
+### Removed Cholesky and QR entry points
 
-```python
-model = torch.hub.load("user/repo", "model", trust_repo=True)
-```
+*Source batch: 2.14.0.*
 
-## TorchScript and export migrations
+Replace `torch.cholesky` and `Tensor.cholesky` with `torch.linalg.cholesky(a)`, using `.mH` on the result for an upper factor. Replace `torch.qr` and `Tensor.qr` with `torch.linalg.qr(a, mode="reduced")` for `some=True` or `mode="complete"` for `some=False`.
 
-TorchScript is deprecated as of 2.10.0. Use `torch.export` for new export
-workflows.
+### Reinitializing PyTorch
 
-`torch.export.export_for_training()` was removed in 2.11.0. Replace it with
-`torch.export.export()`, which now produces the same graph previously returned
-by the training-specific entry point.
+*Source batch: 2026-10-pytorch-pytorch-release-notes.*
 
-## ONNX exporter migrations
+Reloading `torch` or retrying an import after initialization failed now raises `ImportError`. Restart the process before retrying initialization.
 
-In 2.11.0, `torch.onnx.export()` no longer accepts `fallback`. If a caller must
-retain the legacy exporter, catch failure from the dynamo exporter and call the
-legacy path explicitly rather than requesting automatic fallback.
+## Operator exceptions, output dtypes, and gradient changes
 
-Each `custom_translation_table` operator value must now be one callable, not a
-sequence of overload candidates. Put any type dispatch inside that callable:
+### Unsupported operator dtype exceptions
 
-```python
-custom_translation_table = {
-    torch.ops.aten.logical_and.default: custom_impl,
-}
-torch.onnx.export(
-    model,
-    args,
-    "model.onnx",
-    dynamo=True,
-    custom_translation_table=custom_translation_table,
-)
-```
+*Source batch: 2.8.0-update-2.*
 
-## PT2E moves to TorchAO
+Affected operators now raise `NotImplementedError` for unsupported dtypes, such as `torch.nn.Hardshrink` on an integer tensor. Use that class when dispatching on the specific error type.
 
-In 2.11.0, core PyTorch removed `torch.ao.quantization.pt2e` and
-`torch.ao.quantization.quantizer`, including quantizers, specifications,
-annotations, graph utilities, and the numeric debugger. Install TorchAO and use
-the replacements under `torchao.quantization.pt2e`:
+### Leaf views in custom autograd functions
 
-```python
-from torchao.quantization.pt2e import prepare_pt2e, convert_pt2e
-from torchao.quantization.pt2e.quantizer.x86_inductor_quantizer import (
-    X86InductorQuantizer,
-)
-```
+*Source batch: 2.8.0-update-2.*
 
-## Variable-length attention migration
+A custom `torch.autograd.Function` now raises `RuntimeError` if it mutates a view of a leaf tensor that requires gradients, even when it calls `ctx.mark_dirty`.
 
-The API-unstable `torch.nn.attention.varlen_attn()` added BF16/FP16 forward and
-backward support under `torch.compile` in 2.10.0 for NVIDIA A100-or-newer GPUs
-using the FlashAttention 2 backend.
+### Specific exceptions from `torch.cat`
 
-Its 2.11.0 signature makes every optional argument keyword-only, adds the
-softmax `scale`, and replaces `is_causal` with `window_size`:
+*Source batch: 2.9.1.*
 
-- `(-1, -1)` selects full attention.
-- `(-1, 0)` selects causal attention.
-- `(W, 0)` selects causal sliding-window attention of size `W`.
+In 2.9, `torch.cat` can raise `ValueError`, `IndexError`, or `TypeError` for invalid calls that previously raised `RuntimeError`. Update exception handlers that depend on the old exception type.
 
-```python
-output = varlen_attn(
-    query,
-    key,
-    value,
-    cu_seq_q,
-    cu_seq_k,
-    max_q,
-    max_k,
-    window_size=(-1, 0),
-    scale=1.0,
-)
-```
+### Clamp and min/max gradients at ties
 
-## CUDA linear algebra routing
+*Source batch: 2.14.0.*
 
-Selecting MAGMA through
-`torch.backends.cuda.preferred_linalg_library("magma")` is deprecated as of
-2.11.0. On CUDA, routing is now fixed for these operations regardless of the
-preference:
+At a scalar clamp bound, the input gradient at equality is now zero. Clamp with tensor bounds, `fmin`, and `fmax` split ordinary ties evenly, so use `torch.where(value >= bound, value, bound)` to give `value` the full gradient at a lower-bound tie.
 
-- `torch.linalg.svd()` and `torch.linalg.lstsq()` always use cuSOLVER.
-- `torch.linalg.solve_triangular()` and the legacy `triangular_solve()` always
-  use cuBLAS.
+### Complex promotion from BF16
+
+*Source batch: 2.14.0.*
+
+`torch.result_type(torch.ones(4, dtype=torch.bfloat16), 1j)` now returns `torch.bcomplex32`, a shell dtype with BF16 real and imaginary components and limited operator coverage. Cast the real input to `torch.complex64` before combining it with a complex scalar if you need the previous precision or operator coverage.
+
+### Complex dtype errors
+
+*Source batch: 2026-10-pytorch-pytorch-release-notes.*
+
+Undefined operations such as `torch.sort` on complex tensors now raise `TypeError`, so update callers that catch `RuntimeError` for those cases. An operation that is merely unimplemented for the dtype, such as `torch.nansum` on complex tensors, now raises `NotImplementedError`.
+
+### CUDA histogram output dtype
+
+*Source batch: 2026-10-pytorch-pytorch-release-notes.*
+
+`torch.histc(x, out=out)` now requires `out.dtype == x.dtype` on CUDA, including when `out` has a wider dtype. Use `out.copy_(torch.histc(x))` to keep a differently typed destination.
+
+## Custom autograd and activation checkpointing
+
+### Gradient dtype on leaf tensors
+
+*Source batch: 2.10.0-update-2.*
+
+A leaf tensor can now use a gradient dtype distinct from its own dtype. [Gradient dtype API](https://github.com/pytorch/pytorch/pull/164751)
+
+### Activation checkpoint side effects
+
+*Source batch: 2.10.0-update-2.*
+
+Dynamo's `skip_fwd_side_effects_in_bwd_under_checkpoint` flag allows compiled activation checkpointing to skip forward side effects during backward recomputation.
+
+### Early release of saved autograd tensors
+
+*Source batch: 2.11.0.*
+
+Set `clear_saved_tensors_on_access = True` on a `torch.autograd.Function` subclass to release the context’s references when backward first reads `ctx.saved_tensors`. Unpack the saved tensors once and reuse the local variables.
+
+### Selective activation checkpoint hooks
+
+*Source batch: 2.14.0.*
+
+With `use_reentrant=False`, pass `respect_saved_tensors_hooks=True` to `checkpoint` to let surrounding `saved_tensors_hooks` handle tensors retained by selective activation checkpointing. Pass `False` to bypass them explicitly, since the current default `None` bypasses them and emits `FutureWarning` when hooks are active.
+
+### Custom autograd output gradient dtypes
+
+*Source batch: 2.14.0.*
+
+In a custom `torch.autograd.Function`, call `ctx.set_output_grad_dtype(*dtypes)` once from `forward` or `setup_context`. Each dtype specifies how to cast an incoming gradient independently of the output’s storage dtype, with `None` keeping the incoming gradient dtype.
+
+### Autograd node creation hooks
+
+*Source batch: 2.14.0.*
+
+Use `with torch.autograd.graph.node_creation_hook(callback):` to receive each fully populated autograd node created on the current thread. The callback can attach metadata or register backward hooks, including on nodes created during checkpoint recomputation or higher-order differentiation.
+
+### Checkpointing ordered effects
+
+*Source batch: 2026-10-pytorch-pytorch-release-notes.*
+
+In eager selective activation checkpointing, `PREFER_RECOMPUTE` saves outputs of non-aliasing ordered-effect operators outside `c10d`, so backward skips replaying their effects. Return `CheckpointPolicy.MUST_RECOMPUTE` to replay the operator in eager mode and use a save policy under `torch.compile`, where `MUST_RECOMPUTE` on effectful operators raises.
+
+### In-place gradient accumulation in custom backward
+
+*Source batch: 2026-10-pytorch-pytorch-release-notes.*
+
+In `torch.autograd.Function.backward`, use a non-`None` entry from `ctx.input_grad_buffers` to accumulate that input’s gradient synchronously and return `None` for the input. Keep an out-of-place fallback because availability depends on backward order, and these buffers are unavailable with `create_graph=True`, anomaly detection, or post-hooks on the producing node.
+
+### Autograd at compiled-region boundaries
+
+*Source batch: compile-and-flexattention.*
+
+When calling `torch.autograd.grad(result, intermediate)`, compute `result` outside the compiled region that returns `intermediate`. Eager autograd receives gradients at the end of each compiled region's backward pass, so use Compiled Autograd if earlier gradient updates matter and the entire backward pass can be captured.

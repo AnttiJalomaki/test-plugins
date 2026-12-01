@@ -1,10 +1,31 @@
 # Structured outputs
 
-## Define recursive response schemas
+Use this reference for output modalities, response schemas, validation, and schema-constrained tool responses.
 
-Structured-output schemas may recurse. Point a nested value back to a recursive
-root with `$ref`; self-referential Pydantic models can provide the equivalent
-through `model_json_schema()`.
+## Response format and schema features
+
+### Typed output formats
+
+_Source: `interactions-2026-05`._
+
+Use a top-level `response_format` entry with a `type` discriminator, or an array of entries for multiple modalities. For structured JSON, move `response_mime_type` to the text entry's `mime_type` and put the schema under `schema`. Move `generation_config.image_config` fields into an image entry, and replace `response_modalities=["audio"]` with `{"type": "audio"}`. Set the voice with `generation_config={"speech_config": [{"voice": "Kore"}]}`.
+
+```python
+json_format = {
+    "type": "text", "mime_type": "application/json",
+    "schema": {"type": "object", "properties": {"summary": {"type": "string"}}},
+}
+text_and_image_format = [
+    {"type": "text"},
+    {"type": "image", "mime_type": "image/jpeg", "aspect_ratio": "1:1", "image_size": "1K"},
+]
+```
+
+### Recursive response schemas
+
+_Source: `structured-outputs`._
+
+Use `"$ref": "#"` to reference the root of `response_format.schema` from within that schema. For a tree, put the reference in the child array's `items` so each child has the same shape as its parent.
 
 ```json
 {
@@ -17,47 +38,99 @@ through `model_json_schema()`.
 }
 ```
 
-## Accumulate structured stream fragments
+### Response schema keywords
 
-With `stream=True`, structured output arrives in text step deltas as partial
-JSON strings. Concatenate fragments in order and validate only the completed
-document.
+_Source: `structured-outputs`._
 
-```python
-fragments = []
-for event in stream:
-    if event.event_type == "step.delta" and event.delta.type == "text":
-        fragments.append(event.delta.text)
-result = Result.model_validate_json("".join(fragments))
+Use `anyOf` for alternative object shapes and a type array such as `{"type": ["string", "null"]}` for a nullable field. The supported subset includes `prefixItems` for tuple positions, boolean or schema-valued `additionalProperties`, numeric `enum` values for `number` and `integer`, and string formats such as `date-time`, `date`, and `time`.
+
+### Streamed JSON fragments
+
+_Source: `structured-outputs`._
+
+Structured JSON supports `stream: true`. Concatenate the text from `step.delta` events with `delta.type` set to `"text"` and parse the completed JSON document once all its fragments have arrived.
+
+## Schema-constrained responses with tools
+
+### Structured final responses with custom functions
+
+_Source: `function-calling`._
+
+Third-generation models support custom function calling with a schema-constrained final response. Send the top-level `response_format` alongside `tools`.
+
+### Structured responses with built-in tools
+
+_Source: `structured-outputs`._
+
+In preview on third-generation models, use built-in tools such as `google_search` and `url_context` together with a schema-constrained final response. Add the tool entries alongside the request's `response_format`.
+
+```json
+{"tools": [{"type": "google_search"}, {"type": "url_context"}]}
 ```
 
-## Combine built-in tools with a structured final response
+### Structured responses with Code Execution and File Search
 
-As a preview limited to Gemini 3-series models, an interaction can execute
-built-in tools while constraining the final text to a response schema. Supply
-`tools` and JSON `response_format` in the same request.
+_Source: `structured-outputs-update-2`._
+
+Code Execution and File Search also support a schema-constrained final response on third-generation models. [Structured outputs with tools](https://ai.google.dev/gemini-api/docs/structured-output#tools)
+
+## Language-specific construction and validation
+
+### Structured response format in Java
+
+_Source: `structured-outputs-update-2`._
+
+Wrap a `TextResponseFormat` with `ResponseFormat.of(...)` and `CreateModelInteractionResponseFormat.of(...)`, then pass the result to `CreateModelInteraction.builder().responseFormat(...)`. The text format builder accepts the JSON Schema as a `Map<String, Object>`. [Java example](https://ai.google.dev/gemini-api/docs/structured-output#recipe)
+
+```java
+import com.google.genai.gaos.models.interactions.CreateModelInteractionResponseFormat;
+import com.google.genai.gaos.models.interactions.ResponseFormat;
+import com.google.genai.gaos.models.interactions.TextResponseFormat;
+import java.util.List;
+import java.util.Map;
+
+Map<String, Object> schema = Map.of(
+    "type", "object",
+    "properties", Map.of("status", Map.of("type", "string")),
+    "required", List.of("status"));
+var format = CreateModelInteractionResponseFormat.of(
+    ResponseFormat.of(TextResponseFormat.builder().schema(schema).build()));
+```
+
+### Validate JavaScript responses with Zod
+
+_Source: `structured-outputs-update-2`._
+
+Pass the JSON Schema object to the request and use `z.fromJSONSchema()` to build a Zod validator from the same object. Validate the parsed response with that validator. [JavaScript example](https://ai.google.dev/gemini-api/docs/structured-output#recipe)
+
+```javascript
+import * as z from "zod";
+
+const validator = z.fromJSONSchema(jsonSchema);
+const result = validator.parse(JSON.parse(interaction.output_text));
+```
+
+### Recursive Pydantic schemas in Python
+
+_Source: `structured-outputs-update-2`._
+
+Interactions accepts a recursive Pydantic model's `model_json_schema()` directly, including its generated `$defs` and local references. Use the same model to validate the returned JSON. [Recursive Pydantic example](https://ai.google.dev/gemini-api/docs/structured-output#recursive)
 
 ```python
+from pydantic import BaseModel, Field
+
+class Node(BaseModel):
+    name: str
+    children: list["Node"] = Field(default_factory=list)
+
 interaction = client.interactions.create(
-    model="MODEL_ID",
-    input="Read the supplied URL and extract the result.",
-    tools=[{"type": "url_context"}],
+    model=model_id,
+    input="Describe a small organization as a tree.",
     response_format={
         "type": "text",
         "mime_type": "application/json",
-        "schema": Result.model_json_schema(),
+        "schema": Node.model_json_schema(),
     },
 )
+tree = Node.model_validate_json(interaction.output_text)
 ```
-
-## Stay within the supported schema subset
-
-In addition to basic types and constraints, the subset includes:
-
-- Nullable unions such as `{"type": ["string", "null"]}`.
-- Boolean- or schema-valued `additionalProperties`.
-- String formats `date-time`, `date`, and `time`.
-- Numeric `minimum` and `maximum`.
-- Array `prefixItems`, `minItems`, and `maxItems`.
-
-Very large or deeply nested schemas can be rejected.

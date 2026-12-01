@@ -1,258 +1,373 @@
 # Assets, Styling, RSX, and UI Escape Hatches
 
-Use this reference for linker-discovered assets, directory assets, RSX
-attribute semantics, component forwarding, CSS and Tailwind, document-head
-elements, JavaScript evaluation, and browser/native UI escape hatches.
+## Bundled assets and runtime access
 
-## Asset declarations and retention
+### Manganis asset discovery
 
-### Current asset form
+(0.5)
 
-The unstable 0.5.0 Manganis form used `mg!`. Since 0.6.0, declare an asset with
-`asset!`; the linker discovers declarations even in an upstream library, and
-the CLI can minify and deduplicate CSS and emit content-hashed image variants.
-Paths begin with `/` and resolve from the current crate root, not the source
-file or process working directory.
+The separate beta `manganis` crate provides `mg!` to mark assets for the CLI to discover, bundle, and optimize.
 
-```rust
-let logo = asset!("/assets/logo.png");
-```
+### Bundled assets in apps and dependencies
 
-The hash argument previously required by `asset!` was removed in 0.7.0.
-Project-root `/public` files are copied to fixed output paths rather than
-content-hashed asset paths.
+(0.6)
 
-### Rust reachability controls bundling
+Migrate `mg!` references to `asset!`, for example `img { src: asset!("/assets/logo.png") }`. Assets registered by a dependency ship with the application on web and native targets, and the bundler hashes image filenames and processes CSS for minification and deduplication.
 
-An asset is bundled only if its returned `Asset` survives Rust optimization.
-Reference exported library assets from the final app, or mark an intentionally
-indirect static as used:
+### Computed and hashless assets
+
+(0.7.0)
+
+Asset paths can use macros such as `asset!(concat!("/assets/", "logo.png"))`, and newer Rust toolchains support source-relative paths. Assets can also be emitted without a hash suffix when the filename must stay stable.
+
+### Retaining unreferenced assets
+
+DX can omit a file when the app never uses its `Asset`, including when a library exports the asset. Mark a static declaration `#[used]` to retain a file that the app loads indirectly.
 
 ```rust
 #[used]
-static CERTS: Asset = asset!("/assets/keys.cert");
+static NOTICE: Asset = asset!("/assets/notice.txt");
 ```
 
-### Directories and runtime resolution
+### Bundling asset directories
 
-`asset!` can include a directory, but its emitted directory name is hashed.
-Build child paths from the formatted `Asset`:
+Pass a directory to `asset!` to bundle its contents. Append each file name to the returned `Asset`'s display path, which includes the directory's bundle hash.
 
 ```rust
-let logging_js = format!("{}/logging.js", asset!("/assets/posthog-js"));
+let player_js = format!("{}/player.js", asset!("/assets/player"));
 ```
 
-`read_asset_bytes` fetches on Web and reads the bundle on native targets.
-`asset_path` is limited to filesystem-backed targets and does not work on Web
-or Android.
+### Asset resolver feature and runtime reads
 
-### Processing options
+(0.7.3-update-2)
 
-The second argument is an `AssetOptions` builder. Use variant constructors for
-typed transformations, such as `AssetOptions::image()`; the old
-`ImageAssetOptions::new()` form does not apply.
+Enable the `asset` Cargo feature to use `dioxus::asset_resolver` for resolving bundled asset paths across platforms.
 
-```rust
-let image = asset!(
-    "/assets/image.png",
-    AssetOptions::image().with_format(ImageFormat::Avif),
-);
-let stable = asset!(
-    "/assets/static/ferrous_wave.png",
-    AssetOptions::builder().with_hash_suffix(false),
-);
-```
+Use `dioxus::asset_resolver::read_asset_bytes` to fetch a bundled asset on the web or read it from a native bundle, including Android. `asset_path` gives you a filesystem path on targets that bundle assets as ordinary files, such as Windows and macOS.
 
-Disabling the hash suffix gives a stable output name. Unrecognized files copy
-unchanged, and `.scss` assets are compiled and hot-reloaded.
+### Manganis assets in WebAssembly builds
 
-### Preview asset pipeline
+(0.7.3-update-2)
+
+Manganis supports bundling assets from WebAssembly modules that use passive data segments.
+
+### Generated assets
 
 > **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
 
-The asset pipeline no longer falls back to 0.7 behavior. Migrate projects that
-relied on that compatibility path. The pipeline also accepts generated assets,
-so build-produced inputs can participate in normal processing.
+The asset pipeline can bundle generated files alongside checked-in assets. [Generated asset support](https://github.com/DioxusLabs/dioxus/pull/5490)
 
-## RSX attributes and nodes
-
-### Spreads, merging, and precedence
-
-Since 0.5.0, `#[props(extends = element)]` can collect an element's normal
-attributes into a component and `..attributes` can forward them. Repeated
-attributes such as `class` merge with spaces where appropriate.
-
-General attribute spreads apply in source order, and later values override
-earlier ones. A dynamic `None` removes an attribute entirely; HTML boolean
-attributes normalize false values where appropriate.
-
-```rust
-rsx! {
-    div {
-        "aria-current": if active { Some("page") } else { None },
-        ..extra_attributes
-    }
-}
-```
-
-### Unknown attributes and web components
-
-Quote unknown names, including `data-*` and raw string event attributes, to
-bypass the compile-time attribute set. A dashed tag creates an untyped web
-component, so all of its attributes must be quoted.
-
-```rust
-rsx! {
-    my-web-component {
-        "name": "hello, {name}",
-        "age": age + 10,
-    }
-}
-```
-
-References to supported values have a blanket `IntoAttributeValue`
-implementation since 0.7.6, and `inert` is a recognized global attribute.
-
-### Props spreads and required optional props
-
-Inside a component invocation, `..props` spreads a constructed props value and
-explicit fields override it. `Option<T>` props are optional at the call site by
-default; `#[props(!optional)]` requires callers to pass even `None`.
-`#[props(into)]` enables `Into` conversion, while `String` already supports
-formatted RSX values.
-
-### Dynamic nodes and keys
-
-A braced expression accepts any `IntoDynNode`: strings, `Element`,
-`Option<T>`, and iterators of dynamic nodes can be inserted directly.
-
-```rust
-let warning = show_warning.then(|| rsx! { p { "Check this" } });
-let rows = items.iter().map(|item| rsx! {
-    li { key: "{item.id}", "{item.name}" }
-});
-rsx! { {warning} {rows} }
-```
-
-In a multi-node RSX body, only a key on the first node is effective; keys later
-in the body have warned since 0.7.2.
-
-### Preview SSR form attributes
+### Manganis on 32-bit Android
 
 > **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
 
-SSR translates `initial_value`, `checked`, and `selected` into their proper
-HTML attributes so generated form markup has browser-correct initial state.
+Manganis supports 32-bit Android targets in its JNI callback for asset handling. [32-bit Android asset support](https://github.com/DioxusLabs/dioxus/pull/5641)
 
-## CSS, scoped styles, and Tailwind
+### Asset paths in application bundles
 
-Scoped CSS and CSS modules have been available since 0.7.3 for
-component-isolated styles.
+(0.7.4)
 
-When a root `tailwind.css` exists, DX automatically downloads and runs the
-Tailwind 3 or 4 watcher. Tailwind 4 input must import Tailwind and explicitly
-scan Rust sources:
+`dx bundle` now sets asset paths correctly in generated application packages, fixing runtime asset lookups in bundles affected by the earlier path handling.
+
+## Static public files
+
+### Fixed-path public files
+
+(0.7.0)
+
+Put files such as `robots.txt` or `.well-known/security.txt` in the project-root `public/` directory. They are copied into the bundle as-is at the same relative URLs.
+
+### Static files from a custom directory
+
+Set `application.asset_dir` in `Dioxus.toml` to choose the directory DX copies into the build output.
+
+```toml
+[application]
+asset_dir = "site-files"
+```
+
+## CSS, document head, and Tailwind
+
+### Document head components
+
+(0.6)
+
+Render `dioxus::document` components such as `Title`, `Meta`, `Link`, and `Stylesheet` from the component that needs them. For example, `Stylesheet { href: asset!("/assets/main.css") }` adds the stylesheet to the document head, where fullstack SSR collects and deduplicates links.
+
+### Document links with a shared URL
+
+(0.7.3)
+
+`document::Link` can render multiple links with the same `href` when their `rel` values differ. For example, the same URL can appear in both a preload link and a stylesheet link.
+
+### Scoped CSS and CSS modules
+
+(0.7.3)
+
+Use scoped CSS or CSS modules to keep component styles from colliding with styles elsewhere in the app.
+
+### CSS module selectors in RSX
+
+Use `css_module!` to generate scoped class and ID constants, with CSS names converted to snake_case Rust identifiers. Dereferencing a selector value adds the stylesheet to the document.
+
+```rust
+use dioxus::prelude::*;
+use manganis::{AssetOptions, css_module};
+
+css_module!(Styles = "/my.module.css", AssetOptions::css_module());
+
+fn Header() -> Element {
+    rsx! { header { class: &*Styles::header, "Account" } }
+}
+```
+
+### CSS module stylesheets on repeated SSR requests
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+SSR includes CSS module stylesheets in the document head on subsequent requests as well as the first. [SSR stylesheet handling](https://github.com/DioxusLabs/dioxus/pull/5707)
+
+### SCSS stylesheets
+
+Pass `asset!("/assets/theme.scss")` as the `href` of `document::Stylesheet`. DX compiles it to CSS and recompiles it on edits during `dx serve`.
+
+### CSS hot reloading
+
+(0.5)
+
+The CLI watches CSS files in the asset directory when they are referenced in RSX. On web, desktop, and fullstack, this also reloads the generated stylesheet when a Tailwind watcher rewrites it.
+
+### Automatic Tailwind builds and output
+
+(0.7.0)
+
+Place `tailwind.css` at the project root and run `dx serve`. The CLI detects Tailwind v3 or v4 and starts its watcher automatically.
+
+(0.7.3)
+
+The CLI uses the file selected by `tailwind_input` to detect whether the project uses Tailwind v3 or v4.
+
+DX writes the generated stylesheet to `assets/tailwind.css` by default. Include that file in the document head, using the configured path if you set `tailwind_output` in `Dioxus.toml`.
+
+```rust
+rsx! { document::Stylesheet { href: asset!("/assets/tailwind.css") } }
+```
+
+### Tailwind v4 with a separate watcher
+
+In a project-root `input.css`, point Tailwind at the Rust source files so it picks up classes from RSX. Run the Tailwind CLI alongside `dx serve`.
 
 ```css
 @import "tailwindcss";
 @source "./src/**/*.{rs,html,css}";
 ```
 
-DX writes generated CSS to `/assets/tailwind.css` by default. Include it with a
-document stylesheet; `tailwind_input` and `tailwind_output` in `Dioxus.toml`
-override the paths.
-
-```rust
-rsx! {
-    document::Stylesheet { href: asset!("/assets/tailwind.css") }
-}
+```sh
+npx @tailwindcss/cli -i ./input.css -o ./assets/tailwind.css --watch
 ```
 
-For editor completion, configure the Tailwind extension to treat Rust as HTML
-and recognize Dioxus class syntax:
+### Tailwind completion in Rust
+
+Map Rust to HTML in the Tailwind CSS editor extension and configure its class regex to recognize RSX `class` strings.
 
 ```json
 {
   "tailwindCSS.experimental.classRegex": ["class: \"(.*)\""],
-  "tailwindCSS.includeLanguages": { "rust": "html" }
+  "tailwindCSS.includeLanguages": {
+    "rust": "html"
+  }
 }
 ```
 
-## Document-head elements
+### Styles and scripts for development builds
 
-Since 0.6.0, `dioxus::document` provides `Title`, `Link`, `Stylesheet`, `Style`,
-`Meta`, and related elements across renderers. Server rendering collects,
-deduplicates, and minifies head entries, so nested components may declare their
-own metadata and preload links.
+The `style` and `script` lists under `[web.resource]` include stylesheets and scripts in the web page. Use the same keys under `[web.resource.dev]` to include files during `dx serve` and omit them during `dx serve --release`.
 
-Custom renderers can implement the `Document` service from `dioxus-document`
-to support those elements plus scripts and evaluation.
+```toml
+[web.resource]
+style = ["/site.css"]
 
-## JavaScript evaluation
-
-`eval` moved out of the prelude in 0.6.0; call `document::eval`. The Rust handle
-deserializes directly with `.recv::<T>().await` and sends with `.send(...)`.
-Inside the evaluated JavaScript, use `dioxus.send(...)` to send to Rust and
-`await dioxus.recv()` to receive from Rust.
-
-```rust
-let mut eval = document::eval(r#"
-    dioxus.send("ready");
-    console.log(await dioxus.recv());
-"#);
-let ready = eval.recv::<String>().await.unwrap();
-eval.send(format!("received {ready}")).unwrap();
+[web.resource.dev]
+script = ["/dev-tools.js"]
 ```
 
-This message bridge works on Web and Desktop.
+## RSX attributes and children
 
-## Browser and native UI escape hatches
+### RSX element builders and name resolution
 
-### Renderer-specific event data
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
 
-Use `event.downcast::<T>()` when portable event data is insufficient. Raw
-quoted event attributes run JavaScript directly; this is particularly useful
-in LiveView for latency-sensitive handlers and browser-default cancellation.
+Alpha.2 moves HTML element builders out of `dioxus_elements` into ordinary Rust name resolution. Qualify an element when its name collides with an item in scope, as with `html::main` in a crate with a `main` function. [RSX element builders](https://github.com/DioxusLabs/dioxus/pull/5554)
+
+```rust
+use dioxus::{html, prelude::*};
+
+fn app() -> Element {
+    rsx! { html::main { "Home" } }
+}
+```
+
+`rsx!` expands to a const builder API that you can call directly, and `dioxus::html::define_elements!` defines elements for the trait-based API. Alpha.3 adds `html` and the element exports needed by RSX to `dioxus_native::prelude`. [Const builders](https://github.com/DioxusLabs/dioxus/pull/5554) · [Native prelude exports](https://github.com/DioxusLabs/dioxus/pull/5927)
+
+### Text children and hydration
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+Alpha.2 removes comment-node placeholders and markers from rendered and hydrated output, so children of `textarea` render correctly as text. Update DOM code or tests that expect those marker nodes. [Markerless rendering](https://github.com/DioxusLabs/dioxus/pull/5554)
+
+### Native boolean attributes and namespaces
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+HTML attributes default to the empty namespace in alpha.2. Dioxus Native removes false boolean attributes such as `disabled: false`, so checking for attribute presence gives the expected result. [Attribute namespaces](https://github.com/DioxusLabs/dioxus/pull/5851) · [Native boolean attributes](https://github.com/DioxusLabs/dioxus/pull/5913)
+
+### Forwarding element attributes
+
+(0.5)
+
+Use a `Vec<Attribute>` prop with `#[props(extends = img)]` to accept calls such as `Image { src: "/logo.png", alt: "Logo" }`. Spread the collected attributes into the target element with `..`.
+
+```rust
+#[derive(Props, Clone, PartialEq)]
+struct ImageProps {
+    #[props(extends = img)]
+    attributes: Vec<Attribute>,
+}
+
+fn Image(props: ImageProps) -> Element {
+    rsx! { img { ..props.attributes } }
+}
+```
+
+### Building attribute lists with `attributes!`
+
+The `dioxus_attributes::attributes!` macro builds a `Vec<Attribute>` from element syntax, including event handlers and quoted custom attributes, for spreading onto another RSX element.
+
+```rust
+use dioxus::prelude::*;
+use dioxus_attributes::attributes;
+
+fn Example() -> Element {
+    let attrs = attributes!(button {
+        class: "primary",
+        "data-action": "save",
+        onclick: |_| println!("clicked"),
+    });
+    rsx! { button { ..attrs, "Save" } }
+}
+```
+
+### Attribute shorthand
+
+(0.5)
+
+RSX accepts bare identifiers for same-name element attributes and component props. For example, `img { class, id, src }` uses the values of those three variables.
+
+### Signals as RSX attribute values
+
+(0.5.0)
+
+RSX can take a signal directly as an element attribute value, including in attribute shorthand.
+
+```rust
+use dioxus::prelude::*;
+
+fn Card() -> Element {
+    let class = use_signal(|| String::from("card"));
+    rsx! { div { class, "Content" } }
+}
+```
+
+### Borrowed RSX attribute values
+
+(0.7.6)
+
+The blanket `IntoAttributeValue` implementation for references lets you pass a borrowed value directly to an element attribute. [Reference conversion](https://github.com/DioxusLabs/dioxus/pull/5447)
+
+```rust
+let tab_index = 0_i64;
+rsx! { div { tabindex: &tab_index, "Settings" } }
+```
+
+### Conditional class merging
+
+(0.5)
+
+Repeated `class` attributes are joined with spaces. In `div { class: "card", class: if selected { "selected" } }`, the second class is included only when `selected` is true.
+
+### Attribute spread precedence
+
+RSX merges spread attribute lists in order. In `button { ..defaults, ..overrides, "Save" }`, values from `overrides` win when the same attribute appears in both lists.
+
+### Inline CSS properties
+
+Use snake_case element attributes for individual CSS properties. For example, `div { background_color: "navy", font_size: "1rem", "Details" }` sets two inline styles.
+
+### Global `inert` attribute
+
+(0.7.6)
+
+Set `inert: true` on an element to prevent interaction with it and its descendants, including keyboard focus. [Global HTML attribute](https://github.com/DioxusLabs/dioxus/pull/5476)
+
+```rust
+rsx! { section { inert: true, button { "Continue" } } }
+```
+
+### Keys in RSX fragments
+
+(0.7.2)
+
+Put a multi-node fragment's `key` on its first node. Keys on later nodes are ignored and now produce a warning.
 
 ```rust
 rsx! {
-    input { "oninput": "console.log('input changed!')" }
+    for id in [1, 2] {
+        p { key: "{id}", "Item {id}" }
+        p { "Details" }
+    }
 }
 ```
 
-### Mount handles and browser observers
+### Optional RSX child expressions
 
-`onmounted` yields a live element handle after first mount for focus and
-scrolling. `onresize` and `onvisible` create browser observation without custom
-JavaScript.
+A braced child expression can yield `Option<T>` when `T` implements `IntoDynNode`. `None` renders a placeholder.
 
-### Custom index templates
-
-A custom web `index.html` participates in hot reload but must retain the mount
-point:
-
-```html
-<div id="main"></div>
+```rust
+rsx! { div { {show_hint.then(|| rsx! { p { "Press Enter" } })} } }
 ```
 
-### Preview native DOM clicks
+### Web components in RSX
 
-> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+Use the dashed tag name directly for a registered web component and quote every attribute name, as in `user-badge { "user-id": 42 }`. Quoted attribute names also work for custom attributes on standard elements.
 
-The native DOM can synthesize click events, allowing programmatic dispatch
-without physical pointer input.
+## JavaScript evaluation and bundling
 
-## Hot reload versus asset and code rebuilds
+### JavaScript return values from `eval`
 
-`dx serve` has watched CSS referenced by RSX on Web, Desktop, and Fullstack
-since 0.5.0. By 0.6.0 RSX hot reload covered formatted text, attributes,
-component props, primitive literal props, and nested RSX in loops,
-conditionals, and children across Web, Desktop, and Mobile.
+Await `document::eval` itself to get the JavaScript function body's return value. Use `dioxus.send(value)` inside the script to emit intermediate messages.
 
-Do not confuse RSX hot reload with Rust hot-patching. In the stable 0.7
-workflow, `dx serve --hotpatch` patches the tip crate, while dependency or
-other workspace-crate edits require rebuilding even though RSX hot reload
-spans the workspace. Existing globals survive a code patch; renamed globals
-become new globals, and changed static initializers are not observed. Later
-workspace and preview behavior is detailed in
-[renderers-testing-internals.md](renderers-testing-internals.md).
+```rust
+let title = document::eval("return document.title;").await;
+```
+
+### Typed JavaScript messages
+
+(0.6)
+
+On the handle returned by `document::eval`, use `eval.recv::<T>().await` to receive and deserialize the next JavaScript message as `T`.
+
+### Sending messages to evaluated JavaScript
+
+On desktop and web, send a value from Rust with `Eval::send`. Inside the script, `await dioxus.recv()` reads that value.
+
+```rust
+let eval = document::eval("document.title = await dioxus.recv(); return document.title;");
+eval.send("Settings").unwrap();
+eval.await.unwrap();
+```
+
+### JavaScript module detection
+
+(0.7.7)
+
+DX now detects the module format of JavaScript snippets and bundles only ES modules (ESM). CommonJS, UMD, and plain scripts keep their original format. [Release notes](https://github.com/DioxusLabs/dioxus/releases/tag/v0.7.7)

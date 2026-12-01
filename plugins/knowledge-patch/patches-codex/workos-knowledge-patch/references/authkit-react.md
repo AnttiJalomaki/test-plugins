@@ -1,45 +1,42 @@
 # AuthKit for React
 
-Use this reference for browser-side provider configuration, hosted sign-in,
-authentication state, organization switching, token refresh, and redirects.
+## Setup and sign-in routing
 
-## Configure the provider
+### Browser React setup and external sign-in
 
-Initialize `@workos-inc/authkit-react` with a public client ID, a redirect URI
-registered in the dashboard, and the application's allowed origin.
+Configure both the callback Redirect URI and the app's origin under allowed origins. For dashboard impersonation and other external login flows, also register the app's `/login` URL as the sign-in endpoint and have that route call `signIn()` inside `AuthKitProvider`.
 
-Set `AuthKitProvider.apiHostname` to an owned Authentication API domain in
-production. `devMode` stores tokens in local storage; it turns on automatically
-only for `localhost` and `127.0.0.1`.
+```jsx
+import { useAuth } from '@workos-inc/authkit-react';
+import { useEffect } from 'react';
 
-## Provide a login endpoint
+export function LoginRoute() {
+  const { signIn } = useAuth();
+  useEffect(() => {
+    signIn();
+  }, [signIn]);
+  return <p>Redirecting…</p>;
+}
+```
 
-Externally initiated sign-in and impersonation flows require a dashboard
-sign-in endpoint such as `/login`. That route must call `signIn()` to start the
-hosted OAuth flow.
+### Browser React redirect state and sign-in options
 
-## Read authentication state
+Pass an object directly as `signIn({ state: { returnTo: '/dashboard' } })` and read it from the provider's `onRedirectCallback(({ state }) => …)`. The `signIn` and `signUp` options also accept `organizationId`, `loginHint`, `invitationToken`, and `screenHint`. Use `getSignInUrl()` or `getSignUpUrl()` to obtain the URL for a link.
 
-`useAuth()` exposes:
+## Token lifecycle and claims
 
-- the current user and organization;
-- `role`, `roles`, permissions, and feature flags;
-- the impersonator and authentication method;
-- token-aware `getAccessToken` and synchronous `getUser`;
-- URL-only `getSignInUrl` and `getSignUpUrl`; and
-- `switchToOrganization({ organizationId, signInOpts? })`.
+### Browser React token storage and refresh
 
-Sign-in and sign-up options accept state, organization, login hint, invitation
-token, and screen hint.
+`AuthKitProvider` accepts `apiHostname` for a custom authentication domain. `devMode` stores tokens in `localStorage` and is enabled automatically on `localhost` and `127.0.0.1`. Set `refreshBufferInterval` in seconds before token expiry, return `false` from `onBeforeAutoRefresh` to skip automatic refresh, or use `onRefreshFailure={({ signIn }) => { signIn(); }}` to prompt for reauthentication. `onRefresh(response)` runs after a successful refresh.
 
-## Redirect state
+### Browser React access tokens and claims
 
-React auth state may be an object and is recovered in `onRedirectCallback`.
-This differs from the Next.js helper, whose callback state is an opaque string.
+`getAccessToken()` refreshes as needed and throws `LoginRequiredError` when no user is authenticated. The package's `getClaims(accessToken)` decodes claims such as `org_id` and `permissions`.
 
-## Refresh and inspect tokens
+## Organization switching and auth state
 
-Use `onRefresh`, `onRefreshFailure`, `onBeforeAutoRefresh`, and
-`refreshBufferInterval` to control renewal. `getClaims(token)` decodes access
-token claims. Calling `getAccessToken()` while signed out throws
-`LoginRequiredError`; handle that error explicitly.
+### Browser React organization switching
+
+Change organization with `await switchToOrganization({ organizationId, signInOpts })`, where `signInOpts` is optional. `useAuth()` exposes `isLoading` during initialization and supplies `organizationId`, `role`, `roles`, `permissions`, `featureFlags`, `impersonator`, and `authenticationMethod`.
+
+Source batches: `authkit-frameworks`.

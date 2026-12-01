@@ -1,221 +1,282 @@
 # Browser Testing
 
-## Locator selection and actionability
+## Finding elements and working with frames
 
-### Count and positional selection (since 1.1.0)
+### Semantic browser locators (1.2.0)
 
-`Locator.count()` returns the number of matches immediately and does not wait
-for visibility. Use `first()`, `nth(index)`, or `last()` to narrow a locator
-that matches multiple elements.
+`page.getByRole(role, options)` matches ARIA roles and supports filters such as `name` (string or regular expression), `checked`, and `level`. The page also supports `getByLabel()` for HTML and ARIA labels, `getByAltText()`, `getByPlaceholder()`, `getByTitle()`, `getByTestId()` for `data-testid`, and `getByText()`, each accepting a string or regular expression.
 
 ```javascript
-const rows = page.locator('tr');
-console.log(await rows.count());
-await rows.nth(2).click();
+await page.getByLabel('Username').fill('admin');
+await page.getByRole('button', { name: /^Submit$/ }).click();
 ```
 
-### String option labels (since 1.2.0)
+### Scoped semantic locators (1.3.0)
 
-`locator.selectOption()` accepts string labels directly, so an option can be
-selected by its displayed label without constructing another selector.
-
-### Text filters (since 1.3.0)
-
-`locator.filter()` accepts `hasText` and `hasNotText`. The same filters can be
-passed when creating locators from a page, frame, locator, or `FrameLocator`.
+The `getBy*()` methods are now available on frames, locators, and `FrameLocator` instances. Use them to search within the selected frame or element.
 
 ```javascript
-const wanted = page.locator('li').filter({ hasText: 'Product 2' });
-const others = page.locator('li').filter({ hasNotText: /Product 2/ });
+await page.locator('form.checkout').getByLabel('Email').fill('user@example.com');
 ```
 
-### Visibility retries (since 1.3.0)
+### Text-filtered locators (1.3.0)
 
-Locator actionability APIs retry when a target is temporarily hidden rather
-than failing immediately. Keep using locators when an element becomes visible
-asynchronously.
-
-### Evaluation and DOM order (since 1.4.0)
-
-`locator.evaluate()` runs a function in the page context with the matching
-element and an optional argument. `locator.evaluateHandle()` returns a
-`JSHandle`. Browser `QueryAll` methods return matches in DOM order.
+`locator.filter()` creates a new locator with `hasText` or `hasNotText` filters, each accepting a string or regular expression. The same filters can be passed when creating locators from a page, frame, locator, or `FrameLocator`.
 
 ```javascript
-const text = await page.locator('#name')
-  .evaluate((element, suffix) => element.textContent + suffix, '!');
-const handle = await page.locator('#name').evaluateHandle(element => element);
+const products = page.locator('#inventory');
+const available = products.locator('li', { hasNotText: /sold out/i });
+await available.filter({ hasText: 'Green apples' }).click();
 ```
 
-### Character-by-character input (since 1.5.0)
+### Counting browser locator matches (1.1.0)
 
-`locator.pressSequentially()` emits `keydown`, `keypress`, and `keyup` for
-every character and accepts a `delay`. Use it for autocomplete and
-per-character validation. `fill()` performs simple form filling, while
-`type()` types gradually without the complete keyboard-event sequence.
+`locator.count()` returns the current number of matching elements immediately, including hidden matches.
 
 ```javascript
-await page.locator('#search').pressSequentially('pizza', { delay: 100 });
+const count = await page.locator('input').count();
 ```
 
-## Frames
+### Selecting browser locator matches by position (1.1.0)
 
-### Locator-based iframe access (since 1.3.0)
-
-`locator.contentFrame()` returns a `FrameLocator`. Its `locator()` keeps normal
-locator auto-retry behavior inside the iframe.
+Use `locator.nth(index)`, `locator.first()`, or `locator.last()` to narrow a locator to a single match by position.
 
 ```javascript
-const payment = page.locator('iframe[name="payment-form"]').contentFrame();
-await payment.locator('input[name="card-number"]').fill('4111111111111111');
+const items = page.locator('li');
+const item = await items.nth(4);
+const first = await items.first();
+const last = await items.last();
 ```
 
-### Chainable frame locators (since 1.6.0)
+### DOM order in browser query results (1.4.0)
 
-`frameLocator()` is available on pages, frames, locators, and frame locators.
-Chain it to address nested iframes without manually switching context.
+The browser’s `QueryAll` methods now return matching elements in DOM order.
+
+### Locator-based iframe access (1.3.0)
+
+Call `contentFrame()` on the locator for an iframe to get a `FrameLocator`. Use its `locator()` method to target elements inside the iframe.
 
 ```javascript
-const frame = page.frameLocator('#payment-iframe');
-await frame.frameLocator('#nested-frame').locator('#submit').click();
+const frame = page.locator('iframe[name="checkout"]').contentFrame();
+await frame.locator('button[type="submit"]').click();
 ```
 
-## Routing and network waits
+### Nested browser frame locators (1.6.0)
 
-### Intercept requests (since 1.2.0)
-
-`page.route()` intercepts matching requests before transmission. The handler
-can abort, continue with changes, or fulfill with a mocked response.
+`frameLocator(selector)` is available on pages, frames, locators, and frame locators. Chain calls to target elements inside nested iframes.
 
 ```javascript
-await page.route('**/api/users', route => route.fulfill({
-  status: 200,
-  contentType: 'application/json',
-  body: JSON.stringify([{ id: 1, name: 'Mock User' }]),
-}));
+const inner = page.frameLocator('#outer-frame').frameLocator('#inner-frame');
+await inner.locator('#nested-content').click();
 ```
 
-### Wait for responses (since 1.3.0)
+## Input, geometry, and page evaluation
 
-`page.waitForResponse()` accepts an exact URL string or regular expression.
-Arm the wait alongside the triggering action to avoid missing a fast response.
+### Selecting browser options by label (1.2.0)
+
+`locator.selectOption()` supports matching option labels by string.
+
+### Character-by-character locator input (1.5.0)
+
+`locator.pressSequentially(text, { delay })` fires `keydown`, `keypress`, and `keyup` for each character. Set `delay` in milliseconds to exercise input handlers that depend on the time between keystrokes.
+
+```javascript
+await page.locator('#search').pressSequentially('test query', { delay: 100 });
+```
+
+### Locator geometry (1.3.0)
+
+`await locator.boundingBox()` uses locator auto-waiting and returns `{ x, y, width, height }`. It returns `null` for an invisible element.
+
+### Browser viewport intersection (2.1.0)
+
+`locator.isInViewport({ ratio, timeout })` waits up to `timeout` for the element to attach, then measures its viewport intersection once. Set `ratio` from `0` to `1` to require a visible fraction of the element, or use the default of `0` to match any visible pixel.
+
+```javascript
+const inView = await page.locator('#submit').isInViewport({ ratio: 0.5 });
+```
+
+### Evaluating JavaScript through locators (1.4.0)
+
+`locator.evaluate(fn, arg)` runs the function in the page context with the matching element first and the optional argument second. `locator.evaluateHandle(fn, arg)` returns a `JSHandle` for the result.
+
+```javascript
+const title = page.locator('h1');
+const text = await title.evaluate((element, suffix) => element.textContent + suffix, '!');
+const handle = await title.evaluateHandle((element) => ({ text: element.textContent }));
+console.log(await handle.jsonValue());
+```
+
+## Waiting and request events
+
+### Waiting for a browser URL (1.2.0)
+
+Pages and frames support `waitForURL()` with a string pattern or regular expression. It waits for the load state if the current URL already matches, or waits for a matching navigation otherwise. `waitForNavigation()` also accepts a `url` option.
 
 ```javascript
 await Promise.all([
-  page.waitForResponse(/\/api\/.*\.json$/),
-  page.click('button[data-testid="load-data"]'),
+  page.waitForURL(/\/contacts\.php/),
+  page.locator('a[href^="/contacts.php"]').click(),
 ]);
 ```
 
-### Wait for requests and remove routes (since 1.4.0)
+### Waiting for browser responses (1.3.0)
 
-`page.waitForRequest()` accepts an exact URL or regular expression and should
-also be started with the triggering action. `page.unroute(url)` removes routes
-registered with the exact same matcher; `page.unrouteAll()` removes all routes.
+`page.waitForResponse()` accepts an exact URL string or a regular expression. Start the wait before the action that triggers the request.
 
 ```javascript
-const matcher = /.*\/api\/pizza/;
-await page.route(matcher, route => route.continue());
-await page.unroute(matcher);
+await Promise.all([
+  page.waitForResponse(/\/api\/orders$/),
+  page.getByRole('button', { name: 'Load orders' }).click(),
+]);
 ```
 
-### Wait for page events (since 1.5.0)
+### Waiting for browser requests (1.4.0)
 
-`page.waitForEvent()` accepts a predicate directly or an options object with a
-predicate and timeout. Create the promise before the emitting action.
+`page.waitForRequest()` resolves with the outgoing request when its URL matches an exact string or a regular expression. Start the wait before triggering the request.
 
 ```javascript
-const responsePromise = page.waitForEvent('response', {
-  predicate: response => response.url().includes('/api/data'),
+const [request] = await Promise.all([
+  page.waitForRequest(/\/api\/orders$/),
+  page.getByRole('button', { name: 'Load orders' }).click(),
+]);
+```
+
+### Waiting for browser page events (1.5.0)
+
+`page.waitForEvent(event, predicateOrOptions)` resolves with a matching event, such as a console message or response. Pass a predicate directly or use an options object with `predicate` and `timeout` in milliseconds. Start the wait before triggering the event.
+
+```javascript
+const pending = page.waitForEvent('console', {
+  predicate: message => message.text().includes('ready'),
   timeout: 5000,
 });
-await page.click('button#fetch-data');
-const response = await responsePromise;
+await page.evaluate(() => console.log('ready'));
+const message = await pending;
 ```
 
-## Request lifecycle and redirects
+### Browser request completion events (1.6.0)
 
-### Completion and failure events (since 1.6.0)
-
-Observe unsuccessful and completed requests with `requestfailed` and
-`requestfinished` page events.
+Register `requestfailed` for network errors or aborted requests and `requestfinished` for successfully completed requests. Both handlers receive the browser request object.
 
 ```javascript
-page.on('requestfailed', request => console.log('failed', request.url()));
-page.on('requestfinished', request => console.log('finished', request.url()));
+page.on('requestfailed', request => console.log('Failed', request.url()));
+page.on('requestfinished', request => console.log('Finished', request.url()));
 ```
 
-### Complete redirect chains (since 1.7.0)
+### Browser events across redirects (1.7.0)
 
-`response` and `requestfinished` handlers cover every request in a redirect
-chain, not only the terminal request.
+`page.on('response')` and `page.on('requestfinished')` now report intermediate requests in a redirect chain as well as the final request.
 
-### Redirect metric emission (since 1.8.0)
+### Locator visibility retries (1.3.0)
 
-Browser redirects emit request metrics only for the applicable hop. Earlier
-hops are no longer re-emitted, so results no longer contain duplicate request
-samples for redirects.
+Locator actions that require visibility now retry when the matched element is hidden, so an action can proceed if the element becomes visible before the timeout.
 
-### Raw response headers (since 2.2.0)
+### Browser waits for absent elements (2026-09-grafana-k6-release-notes)
 
-Browser response header accessors return raw wire headers, including
-`Set-Cookie` and security headers, associated with the correct redirect hop.
-`headerValues()` matches names case-insensitively and splits repeated values on
-newlines, not commas. Browser sent/received byte metrics include raw header
-bytes.
+Waiting for the `hidden` or `detached` state now succeeds when the element is already absent.
 
-## Browser environments
+### Missing element handles in v1.8.3 (2026-11-grafana-k6-release-notes)
 
-### Per-context proxy (since 2.1.0)
+Calling `click()` on a missing browser element handle now throws a catchable `TypeError`.
 
-`browser.newContext()` accepts a `proxy` object. `proxy.server` is required;
-`proxy.bypass` can exclude destinations.
+## Routing requests and reading headers
+
+### Browser request routing (1.2.0)
+
+Register `page.route(pattern, handler)` with a glob string or regular expression to intercept matching requests. The handler can call `route.abort()`, `route.continue()` with request overrides, or `route.fulfill()` with a mock response.
+
+```javascript
+await page.route('**/api/users', async (route) => {
+  await route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify([{ id: 1 }]),
+  });
+});
+```
+
+### Undefined headers in browser routes (1.3.0)
+
+`route.continue()` and `route.fulfill()` now omit headers whose values are `undefined`.
+
+### Browser request event overrides (2026-11-grafana-k6-release-notes)
+
+Request objects reflect URL, method, header, and body overrides from `route.continue()` by the time request events are emitted.
+
+### Removing browser routes (1.4.0)
+
+Pass the same pattern to `page.unroute()` that you used to register the route. Call `await page.unrouteAll()` to remove every route registered on the page.
+
+```javascript
+await page.route(/\/api\/orders$/, (route) => route.continue());
+await page.unroute(/\/api\/orders$/);
+```
+
+### Raw browser response headers (2.2.0)
+
+`response.allHeaders()`, `headerValue()`, `headerValues()`, and `headersArray()` now return wire headers, including `Set-Cookie`, for the corresponding redirect hop. `headerValues()` matches names case-insensitively and splits repeated values on newlines, and `browser_data_sent` and `browser_data_received` now count raw header bytes.
+
+## Browser contexts and remote sessions
+
+### Browser context proxies (2.1.0)
+
+Pass `proxy` to `browser.newContext()` to route that context's traffic through a proxy. The option requires `server` and accepts a comma-separated `bypass` list.
 
 ```javascript
 const context = await browser.newContext({
-  proxy: {
-    server: 'http://proxy.test:8080',
-    bypass: 'localhost,127.0.0.1',
-  },
+  proxy: { server: 'http://proxy.test:8080', bypass: 'localhost,127.0.0.1' },
 });
 ```
 
-### Browser failures in Cloud Logs (since 2.1.0)
+### Connecting to a running Chromium browser (2.2.0)
 
-Browser API failures in Grafana Cloud Logs carry `module=browser`, so filters
-can separate them from other log sources.
-
-### Attach over CDP (since 2.2.0)
-
-`chromium.connectOverCDP()` attaches to a running Chromium-based browser using
-a runtime WebSocket endpoint. This differs from the static
-`K6_BROWSER_WS_URL` setting. k6 closes the returned browser connection at
-iteration end, or the script can close it sooner.
+`chromium.connectOverCDP()` from `k6/browser` takes a WebSocket endpoint at runtime, so an iteration can use a session URL obtained in `setup()`. k6 closes the connection at the end of the iteration, or you can release it earlier with `browser.close()`.
 
 ```javascript
 import { chromium } from 'k6/browser';
 
 export default async function () {
-  const remote = await chromium.connectOverCDP(
-    'ws://localhost:9222/devtools/browser/<id>'
-  );
-  const page = await remote.newPage();
-  await page.goto('https://quickpizza.grafana.com/');
-  await page.close();
-  await remote.close();
+  const browser = await chromium.connectOverCDP(__ENV.BROWSER_CDP_URL);
+  const page = await browser.newPage();
+  await page.goto('https://example.com/');
 }
 ```
 
-## Web-vital migration
+### Browser context page order (2026-11-grafana-k6-release-notes)
 
-### Replace FID with INP (since 1.3.0)
+`browserContext.pages()` returns pages in attachment order, and closing a page preserves the relative order of the remaining pages.
 
-First Input Delay was scheduled to warn in the 1.4 line and be removed in v2.
-Replace `browser_web_vital_fid` thresholds and integrations with Interaction to
-Next Paint.
+## Screenshots and browser measurements
+
+### Browser screenshot timeouts (2026-09-grafana-k6-release-notes)
+
+When a browser command stalls during screenshot capture, the script can catch the timeout and run cleanup while the page is still open.
+
+### Browser screenshot output values (2026-11-grafana-k6-release-notes)
+
+`K6_BROWSER_SCREENSHOTS_OUTPUT` now preserves embedded `=` characters in configuration values.
+
+### Planned FID metric removal (1.3.0)
+
+Replace `browser_web_vital_fid` with `browser_web_vital_inp` in thresholds and downstream integrations. k6 plans to warn about FID use starting in v1.4.x and remove the metric in v2.0.
 
 ```javascript
 export const options = {
-  thresholds: { browser_web_vital_inp: ['p(95)<200'] },
+  thresholds: {
+    browser_web_vital_inp: ['p(95)<200'],
+  },
 };
 ```
+
+### Browser redirect metrics (1.8.0)
+
+The browser module emits metrics once for each request in a redirect chain. Earlier redirects no longer contribute duplicate samples when later redirects occur.
+
+### Web Vitals across same-tab navigation (2026-09-grafana-k6-release-notes)
+
+Browser results now include Web Vitals from intermediate pages when a test navigates multiple times in one tab.
+
+### Browser received-data thresholds (2026-11-grafana-k6-release-notes)
+
+In v2.4.0, `browser_data_received` uses the encoded transfer size reported by DevTools when each response finishes, including redirects. Recheck thresholds and baselines, especially for compressed responses.

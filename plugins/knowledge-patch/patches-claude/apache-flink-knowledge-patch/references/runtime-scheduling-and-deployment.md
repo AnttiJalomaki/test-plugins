@@ -1,112 +1,178 @@
 # Runtime, Scheduling, and Deployment
 
-Use this reference for schedulers, resources, partitioning, watermarks,
-Kubernetes/YARN, application lifecycle, REST contracts, and the Web UI.
+## Java and runtime dependencies
 
-Batch attribution: `1.20.1`, `2.0-migration`, `1.20.2`, `1.20.3`, `2.0.1`,
-`2.2-migration`, `1.20.4`, `2.3-migration`, `2.3.0`.
+### Java 11 is the minimum and Java 17 is the default (2.0.0)
 
-## Classpath and deployment migration
+Flink switches the default and recommended Java version from 11 to 17 for Docker images and source builds. Java 21 is officially supported, and support for Java 8 ends.
 
-- Flink 1.20.1 follows symlinks in `usrlib`, so linked files participate in
-  user-library loading.
-- Per-job deployment is removed in 2.0. Use application mode. SQL Gateway can
-  execute SQL jobs in that mode.
-- Kubernetes application submission uses
-  `flink run -t kubernetes-application`; the `run-application` action is gone.
-- Native Kubernetes starts jobs whose JAR is on the system classpath as of
-  2.0.1. The embedded-mode SQL Client deployment script also avoids the
-  affected Kubernetes `FileNotFoundException`.
-- `flink run -sae` no longer kills the submitted task on the 1.20 line after
-  the 1.20.3 fix.
-- Python CLI arguments work for session-mode submission as of 1.20.4; see the
-  connector/Python reference for packaged environments.
+### Pekko RPC uses Netty 4 (1.20.1)
 
-## Adaptive Scheduler and TaskManagers
+Flink upgrades Pekko from 1.0.1 to 1.1.2 and removes Netty 3. Netty 4 allocates slightly more memory by default, which can affect deployments with tight memory limits.
 
-- Adaptive Scheduler local recovery follows
-  `execution.state-recovery.from-local`, default `false`. Set it to `true`
-  when task-local recovery is required.
-- `jobmanager.adaptive-scheduler.executing.resource-stabilization-timeout`
-  controls the delay after a resource change while sufficient resources
-  stabilize. `jobmanager.adaptive-scheduler.min-parallelism-increase` is
-  deprecated.
-- On Kubernetes, downscaling prefers maximum TaskManager utilization and thus
-  fewer active TaskManagers by default as of 1.20.2. Set
-  `jobmanager.adaptive-scheduler.prefer-minimal-taskmanagers: false` to retain
-  the earlier strategy.
-- A balanced scheduling strategy can spread task load across TaskManagers to
-  reduce bottlenecks.
-- The 1.20.4 failover fix prevents slot reallocation from launching extra
-  TaskManagers and releasing a wanted TaskManager as failed.
+### LZ4 dependency version (2.2.1)
 
-## Network partitioning and batch edges
+Flink updates its `lz4-java` dependency to `1.10.3`. [FLINK-39139](https://issues.apache.org/jira/browse/FLINK-39139)
 
-- The adaptive partitioner is opt-in through
-  `taskmanager.network.adaptive-partitioner.enabled` (default `false`). It
-  selects the least-loaded downstream channel when a subtask is slow.
-- `taskmanager.network.adaptive-partitioner.max-traverse-size` controls how
-  many channels are examined and defaults to `4`.
-- Adaptive target selection applies to both `RebalancePartitioner` and
-  `RescalePartitioner` in 2.3.0.
-- Batch jobs with broadcast edges in their `JobGraph` execute correctly, and
-  binary shuffle keys route records correctly after the 2.0.1 fixes.
+## Application lifecycle and high availability
 
-## Watermarks, idleness, and source assignment
+### Application lifecycle and archives (2.3-migration)
 
-- Idleness does not count time when a source or split is backpressured or
-  blocked by watermark alignment. This prevents premature idle marking and
-  false late data. Custom generators can use
-  `WatermarkGeneratorSupplier.Context#getInputActivityClock()`.
-- Watermark alignment no longer deadlocks when no more splits remain to assign
-  (fixed in 2.0.1). A custom `WatermarkStrategy` can use `MetricGroup` without
-  stack overflow.
-- Watermark alignment delays its pause decision by
-  `pipeline.watermark-alignment.buffer-size` update intervals. The default `3`
-  improves backlog processing at the cost of a slightly later pause and
-  modestly more operator state; `0` restores the 2.2 behavior.
-- Split enumerators can inspect current runtime split distribution and rebalance
-  assignments while running.
+Applications group jobs and have their own **Applications** tab, with links from jobs to their owning application. The REST API supports listing, inspection, cancellation, and asynchronous submission. [FLINK-38755](https://issues.apache.org/jira/browse/FLINK-38755)
 
-## Kubernetes, YARN, and containers
+- `GET /applications/overview`
+- `GET /applications/:applicationid`
+- `POST /applications/:applicationid/cancel`
+- `POST /jars/:jarid/run-application`
 
-- On dual-network YARN deployments, explicit `rest.bind-address` is honored as
-  of 1.20.4.
-- Affected Kubernetes deployment resources are released rather than leaked as
-  of 1.20.4.
-- Docker images use the Dockerfile `USER` instruction instead of `gosu` as of
-  1.20.4. Update derived images and entrypoints that invoked or depended on
-  `gosu`.
+Archives are keyed by both cluster and application ID. `cluster.id` defaults to the all-zero UUID, `historyserver.archive.clean-expired-applications` to `false`, and `historyserver.archive.retained-applications` to `-1`. The default `execution.terminate-application-on-any-job-terminated-exceptionally: true` terminates an application when any of its jobs terminates exceptionally. [Application lifecycle](https://nightlies.apache.org/flink/flink-docs-release-2.3/docs/internals/application_lifecycle/)
 
-## Applications as lifecycle resources
+### Application high-availability recovery (2.3-migration)
 
-- Flink applications can contain multiple batch jobs and are visible in an
-  Applications Web UI. Incomplete session-mode applications can re-execute
-  during HA recovery.
-- REST supports `GET /applications/overview`,
-  `GET /applications/:applicationid`,
-  `POST /applications/:applicationid/cancel`, and asynchronous submission via
-  `POST /jars/:jarid/run-application`.
-- Application REST data includes failures and JobManager configuration.
-- `execution.terminate-application-on-any-job-terminated-exceptionally`
-  defaults to `true`; `cluster.id` defaults to an all-zero UUID.
-- `historyserver.archive.clean-expired-applications` defaults to `false`, and
-  `historyserver.archive.retained-applications` defaults to `-1`.
+During HA recovery, Flink automatically re-executes incomplete session-mode applications and matches jobs by name when recovering an application with multiple batch jobs. The REST API also exposes application-level failures and JobManager configuration. [FLINK-38972](https://issues.apache.org/jira/browse/FLINK-38972)
 
-## REST and Web UI compatibility
+## Submission, user libraries, and Kubernetes deployment
 
-- TaskManager REST responses no longer contain
-  `metrics.memorySegmentsAvailable` or `metrics.memorySegmentsTotal`.
-- `/jobs/:jobid/config` no longer returns `execution-mode`; vertex, subtask,
-  and TaskManager response families no longer expose `host`.
-- The internal `/jars/:jarid/run` `claimMode` and `restoreMode` type is
-  `RecoveryClaimMode`; their JSON representation is unchanged.
-- Set `web.adaptive-scheduler.rescale-history.size` above default `0` to retain
-  per-job rescale records. They include vertex parallelism, slot allocation,
-  scheduler transitions, and termination reasons.
-- Rescale data appears in the Web UI **Rescales** tab and at
-  `/jobs/:jobid/rescales/overview`, `/history`, `/details/:rescaleuuid`, and
-  `/summary` beneath the same job rescale path.
-- Job-graph nodes remain clickable in Chrome 144 and later. Job overview
-  business, backpressure, and skew metrics no longer show `N/A` solely because
-  some nodes have finished (1.20.4).
+### User-library symlinks are followed (1.20.1)
+
+Flink follows symbolic links in `usrlib` when loading user libraries.
+
+### Native Kubernetes accepts job JARs on the system classpath (2.0.1)
+
+Jobs in native Kubernetes mode can start with a job JAR already on the system classpath. [FLINK-33926](https://issues.apache.org/jira/browse/FLINK-33926)
+
+### Embedded SQL Client deployment works on Kubernetes (2.0.1)
+
+Flink fixes a `FileNotFoundException` when deploying the SQL Client in embedded mode on Kubernetes. [FLINK-37337](https://issues.apache.org/jira/browse/FLINK-37337)
+
+### `flink run -sae` preserves the job at submission (1.20.3)
+
+Flink fixes a regression where submitting a job with `flink run -sae` could kill the job during submission. [FLINK-38098](https://issues.apache.org/jira/browse/FLINK-38098)
+
+## YARN filesystem and REST configuration
+
+### YARN jobs accept `fs.default-scheme` (1.20.1)
+
+Flink jobs can run on YARN with `fs.default-scheme` set.
+
+### REST binding on dual-network YARN clusters (1.20.4)
+
+Flink honors an explicitly configured `rest.bind-address` on Hadoop YARN clusters with two networks. [FLINK-35332](https://issues.apache.org/jira/browse/FLINK-35332)
+
+## Scheduling, resource changes, and partition selection
+
+### Adaptive Scheduler can wait for resources before scaling (2.0-migration)
+
+`jobmanager.adaptive-scheduler.executing.resource-stabilization-timeout` controls how long the JobManager can wait after a resource change for sufficient resources before scaling. `jobmanager.adaptive-scheduler.min-parallelism-increase` is deprecated.
+
+### Kubernetes downscaling packs tasks onto fewer TaskManagers (1.20.2)
+
+During downscaling, the Adaptive Scheduler now tries by default to concentrate tasks on fewer TaskManagers so that whole TaskManagers can be released. Set this option to retain the previous placement strategy. [FLINK-33977](https://issues.apache.org/jira/browse/FLINK-33977)
+
+```yaml
+jobmanager.adaptive-scheduler.prefer-minimal-taskmanagers: false
+```
+
+### Balanced task scheduling (2.2-migration)
+
+Flink offers a scheduling strategy that spreads task load across TaskManagers. [Balanced task scheduling](https://nightlies.apache.org/flink/flink-docs-release-2.2/docs/deployment/tasks-scheduling/balanced_tasks_scheduling/)
+
+### TaskManager allocation after failover (1.20.4)
+
+Flink fixes a failover case where slot reallocation could start extra TaskManagers and then fail to release them. [FLINK-37813](https://issues.apache.org/jira/browse/FLINK-37813)
+
+### Adaptive downstream channel selection
+
+**2.3-migration.**
+
+Enable `taskmanager.network.adaptive-partitioner.enabled` to select the least-loaded channel among those examined. The option defaults to `false`, and `taskmanager.network.adaptive-partitioner.max-traverse-size` defaults to four channels. [FLINK-31655](https://issues.apache.org/jira/browse/FLINK-31655)
+
+**2.3.0.**
+
+Adaptive downstream channel selection applies to edges that use `RebalancePartitioner` or `RescalePartitioner`. [FLIP-339](https://cwiki.apache.org/confluence/x/nYyzDw)
+
+## Watermark idleness and alignment
+
+### Backpressure pauses watermark idleness accounting (1.20.1)
+
+Time spent backpressured or blocked is excluded from a subtask's watermark idleness timeout.
+
+### Watermark alignment buffers updates by default (2.3-migration)
+
+`pipeline.watermark-alignment.buffer-size` defaults to `3`, delaying alignment by three update intervals so sources pause later during backlog processing. This can increase state in windowed and temporal operators. Set it to `0` to restore Flink 2.2 behavior. [FLINK-37399](https://issues.apache.org/jira/browse/FLINK-37399)
+
+### Watermark alignment progresses after split assignment (1.20.2)
+
+Flink fixes a watermark-alignment deadlock that could occur when the source had no more splits to assign. [FLINK-37670](https://issues.apache.org/jira/browse/FLINK-37670)
+
+### Custom watermark strategies can use metrics (1.20.2)
+
+Using a `MetricGroup` in a custom `WatermarkStrategy` works without the stack overflow fixed in this release. [FLINK-37545](https://issues.apache.org/jira/browse/FLINK-37545)
+
+## Batch job graphs and exchanges
+
+### Batch job graphs accept broadcast edges (2.0.1)
+
+Batch jobs can start when their submitted `JobGraph` contains a broadcast edge. [FLINK-37576](https://issues.apache.org/jira/browse/FLINK-37576)
+
+### Batch exchanges shuffle binary keys correctly (1.20.2)
+
+Batch SQL exchanges route records correctly when the shuffle key is binary. [FLINK-37833](https://issues.apache.org/jira/browse/FLINK-37833)
+
+## Kubernetes Operator deployment and job lifecycle
+
+### `FlinkDeployment` reports a `Running` condition (Kubernetes Operator 1.15.0)
+
+The operator exposes a Kubernetes `Running` condition in `FlinkDeployment.status.conditions`, so scripts and controllers can wait for the deployment to become ready.
+
+```sh
+kubectl wait flinkdeployment/my-job --for=condition=Running --timeout=120s
+```
+
+### Supported Flink versions (Kubernetes Operator 1.15.0)
+
+Kubernetes Operator 1.15.0 supports Flink 2.2.x, 2.1.x, 2.0.x, 1.20.x, and 1.19.x.
+
+### Stateful upgrades tolerate slow JobManager startup (Kubernetes Operator 1.15.0)
+
+Savepoint and last-state upgrades preserve job state when the JobManager is slow to start.
+
+### Health checks respect terminal job states (Kubernetes Operator 1.15.0)
+
+Cluster and job health checks leave jobs in `FINISHED` or `FAILED` state stopped.
+
+### Session-job deletion can cancel a running job (Kubernetes Operator 1.15.0)
+
+The operator can be configured to cancel a running session job when its `FlinkSessionJob` resource is deleted. Deletion cleanup can proceed when the session cluster is temporarily unreachable.
+
+### Recovered session clusters retain JobManager ownership (Kubernetes Operator 1.15.0)
+
+JobManager Deployments recreated during session-cluster recovery receive `ownerReferences` so Kubernetes can garbage-collect them.
+
+### Archived Kubernetes Operator Helm charts
+
+The release archive publishes the operator's versioned Helm chart as `flink-kubernetes-operator-<version>-helm.tgz`. The 1.14.0 chart is available for deployments pinned to that operator release, which lists Flink 1.19.x, 1.20.x, 2.0.x, and 2.1.x as compatible runtimes. [Archived Helm chart](https://archive.apache.org/dist/flink/flink-kubernetes-operator-1.14.0//flink-kubernetes-operator-1.14.0-helm.tgz) [Operator 1.14.0 downloads](https://flink.apache.org/downloads/#apache-flink-kubernetes-operator-1140)
+
+## Flink Agents distribution and submission
+
+### Flink 2.3 is the default distribution (Flink Agents 0.3.1)
+
+Flink Agents 0.3.1 adds a distribution for Flink 2.3 and makes it the default. [#856](https://github.com/apache/flink-agents/pull/856)
+
+### Custom job names (Flink Agents 0.3.0)
+
+Flink Agents jobs can be submitted with a custom name.
+
+### Installation Import Wizard (Flink Agents 0.3.0)
+
+Flink Agents adds an Import Wizard for installation.
+
+## Flink archives and maintenance policy
+
+### Flink binary and source archives
+
+The Flink 2.3.0 binary is `flink-2.3.0-bin-scala_2.12.tgz` and the source archive is `flink-2.3.0-src.tgz`. Use the release archive for older builds such as 2.0.2, including their checksums and signatures. [Flink 2.3.0 downloads](https://flink.apache.org/downloads/#apache-flink-230) [Release archive](https://archive.apache.org/dist/flink/)
+
+### Maintenance window for older Flink minors
+
+The current and previous minor lines receive critical bug fixes. When a new minor ships, the line leaving that window gets one final patch release for resolved critical or blocker issues. [Update policy](https://flink.apache.org/downloads/#update-policy-for-old-releases)

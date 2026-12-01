@@ -1,100 +1,111 @@
 # Payments, Transactions, and Discounts
 
-## Legacy invoicing and Stripe plugins are removed
+## Payment gateway migration
 
-Since 3.21.0, the invoicing plugin and deprecated
-`mirumee.payments.stripe` plugin are gone. Custom deployments must use an
-invoice app and migrate Stripe references to `saleor.payments.stripe`.
+### Removed payment gateway plugins (3.23.0)
 
-## Transaction metadata updates merge maps
+Migrate the Adyen and NP Atobarai payment gateway plugins to their corresponding apps. Remove `Payment.partial` from GraphQL selections because the field was removed. [Adyen app](https://docs.saleor.io/developer/app-store/apps/adyen/overview) · [NP Atobarai app](https://docs.saleor.io/developer/app-store/apps/np-atobarai/overview)
 
-Since 3.21.0, `transactionUpdate` merges supplied `metadata` and
-`privateMetadata` into the existing maps instead of replacing them.
-
-## Gift-card inputs accept metadata
-
-Since 3.21.0, `GiftCardCreate` and `GiftCardUpdate` can write metadata and
-private metadata through their input types.
-
-## Discounts expose line-level and replacement totals
-
-Since 3.21.0, `OrderLine.discounts` returns `OrderLineDiscount` entries and
-`OrderDiscount.total` replaces deprecated `OrderDiscount.amount`.
-`draftOrderInput.discount` is deprecated. `useLegacyLineVoucherPropagation`
-lets specific voucher types retain the old line-propagation behavior.
-
-## Transaction webhook amounts have a fallback contract
-
-Since 3.21.0, `TransactionAction.amount` is non-null in refund, charge, and
-cancelation request subscription payloads, and cancelation requests carry a
-decimal amount instead of null. Apps may omit `amount` from responses to
-`TRANSACTION_CHARGE_REQUESTED`, `TRANSACTION_REFUND_REQUESTED`,
-`TRANSACTION_CANCELATION_REQUESTED`, `TRANSACTION_INITIALIZE_SESSION`, and
-`TRANSACTION_PROCESS_SESSION`; Saleor then uses the payload's `action.amount`.
-
-## Transactions expose structured payment-method details
-
-Since 3.22.0, payment apps can supply `PaymentMethodDetails` through
-transaction mutations or webhooks. The object can include card brand, first
-and last four digits, expiration, or a non-card method name. Transactions
-created before 3.22 are not backfilled, and apps must explicitly support the
-fields. Integrations that stored these values in `TransactionItem` metadata
-should migrate to the structured object.
-
-## Money exposes exact fractional representation
-
-Since 3.22.0, `Money.fractionalAmount` and `Money.fractionDigits` let payment
-integrations use an integer amount plus currency precision instead of relying
-on floating-point operations.
-
-## Refund reasons can be required and centrally configured
-
-Since 3.22.0, a Model Type and its Models can define allowed refund reasons and
-require staff to choose one while issuing a refund. A custom refund message
-remains available alongside the configured reason.
-
-## Zero-total orders do not create manual charge artifacts
-
-Since 3.22.0, manually charging a zero-total order creates neither a
-`Transaction` nor a legacy `Payment`, and emits no
-`OrderEvents.ORDER_MARKED_AS_PAID` event. When a webhook response creates a
-transaction event for a zero-gross checkout, Saleor also skips
-`WebhookEventAsyncType.CHECKOUT_FULLY_PAID` processing because the checkout is
-already considered fully paid.
-
-## Legacy payments cannot be mixed with transactions
-
-Since 3.22.0, creating a legacy `Payment` for a checkout that already has a
-`Transaction` is rejected. Do not combine the old and new payment APIs on one
-checkout.
-
-## Transactions support gift cards and richer queries
-
-Since 3.23.0, gift cards can be used as a payment method through the
-Transaction API. `transactions` can sort by `CREATED_AT` or `MODIFIED_AT` and
-filter by transaction creation or modification ranges, or by event type and
-creation time.
-
-## Legacy payment gateways and fields are removed
-
-Since 3.23.0, the Adyen and NP Atobarai gateway plugins are removed in favor of
-their apps. The Adyen-specific `Payment.partial` field is gone.
-
-## More legacy payment gateway plugins are removed
+### Removed payment gateway plugins
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-The built-in Authorize.Net, Razorpay, Braintree, Dummy, and Dummy Credit Card
-plugins (`mirumee.payments.authorize_net`, `.razorpay`, `.braintree`, `.dummy`,
-and `.dummy_credit_card`) are removed. Deployments still using them must
-migrate before upgrading.
+Remove these plugin IDs from deployment configuration before upgrading. The removed IDs are `mirumee.payments.authorize_net`, `mirumee.payments.razorpay`, `mirumee.payments.braintree`, `mirumee.payments.dummy`, and `mirumee.payments.dummy_credit_card`.
 
-## Gift-card and voucher exports and webhooks are removed
+## Transaction payment methods, amounts, and history
+
+### Structured transaction payment methods (3.22.0)
+
+Payment apps can supply `PaymentMethodDetails` on transactions through mutations or webhooks. Card details include the brand, first and last four digits, and expiration date. Other payment methods can supply a method name. Move integrations that store payment details in `TransactionItem` metadata to the structured object. Transactions created before 3.22 have no structured details, and new transactions have them when the payment app supplies them.
+
+### Money in minor units (3.22.0)
+
+Use `Money.fractionalAmount` and `Money.fractionDigits` when passing amounts to payment providers that use minor units.
+
+### Gift cards in the Transaction API (3.23.0)
+
+Checkouts using the Transaction API can use gift cards as a payment method. [Gift cards in checkout](https://docs.saleor.io/developer/gift-cards#using-gift-cards-in-checkout)
+
+### Transaction sorting and filtering (3.23.0)
+
+On `transactions`, sort by `CREATED_AT` or `MODIFIED_AT`. Filter by the transaction's `createdAt` or `modifiedAt` range or by a transaction event's `type` or `createdAt`.
+
+### Customer-facing order payment history
+
+Use the new `Order.transactionSummaries` field to show customers their order payment history in 3.23.32. [Change details](https://github.com/saleor/saleor/pull/19724)
+
+## Transaction action webhook amounts and idempotency
+
+### Transaction webhook amounts (3.21.0)
+
+`TransactionAction.amount` is a non-null decimal in the `TransactionRefundRequested`, `TransactionChargeRequested`, and `TransactionCancelationRequested` subscription payloads. Omitting response `amount` uses the request's `action.amount` for `TRANSACTION_CHARGE_REQUESTED`, `TRANSACTION_REFUND_REQUESTED`, `TRANSACTION_CANCELATION_REQUESTED`, `TRANSACTION_INITIALIZE_SESSION`, and `TRANSACTION_PROCESS_SESSION`.
+
+### Idempotency keys for transaction action webhooks
+
+3.23.36 adds `idempotencyKey` to transaction action requested webhooks. Use the key when implementing idempotent handling in a payment app.
+
+## Zero-total payments and legacy payment creation
+
+### Zero-total order and checkout payment events (3.22.0)
+
+Zero-total orders stop creating a manual charge `Transaction` or `Payment` and stop emitting `OrderEvents.ORDER_MARKED_AS_PAID`. A checkout with zero gross total is already fully paid when a transaction event is created from a webhook response, so that path stops triggering `CHECKOUT_FULLY_PAID` processing.
+
+### Legacy payment creation on checkouts with transactions (3.22.0)
+
+A checkout that already has a `Transaction` rejects attempts to create a legacy `Payment`.
+
+## Refund transactions and reasons
+
+### Granted refunds require a transaction (3.21.0)
+
+Supply the transaction ID in `OrderGrantRefundCreateInput.transactionId`, which is now required.
+
+### Required refund reasons (3.22.0)
+
+Create a Model Type for refund reasons and a model for each selectable reason, then configure refunds to require staff to select one. Staff can also enter a custom refund message.
+
+## Discounts and vouchers
+
+### Discount schema changes (3.21.0)
+
+Read line-level discounts from `OrderLine.discounts` (`OrderLineDiscount`) and the order discount total from `OrderDiscount.total`. `OrderDiscount.amount` and `DraftOrderInput.discount` are deprecated. `TaxableObjectDiscount` now exposes `type`.
+
+### Voucher propagation and manual line discounts (3.21.0)
+
+`useLegacyLineVoucherPropagation` controls legacy propagation for applicable voucher types. Manual line discounts take precedence over line-level vouchers.
+
+### Draft-order voucher input (3.23.0)
+
+Use `voucherCode` in `DraftOrderInput` and `DraftOrderCreateInput` in place of the deprecated `voucher` field.
+
+### Voucher rejection details
+
+From 3.23.39, read `CheckoutError.voucherDetails` to explain why a checkout rejected a voucher. [Change details](https://github.com/saleor/saleor/pull/19872)
+
+## Exports and gift-card tags
+
+### Export mutations (3.23.0)
+
+`exportProducts`, `exportGiftCards`, and `exportVoucherCodes` are deprecated. Fetch the data through GraphQL and format the export in an app or external tool.
+
+### Gift-card and voucher export removal
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-`exportGiftCards` and `exportVoucherCodes` and their input/output types are
-removed. Callers must fetch `giftCards` or `voucher` data and format it
-themselves. Completion webhook and subscription types for those exports are
-also removed. Migration deletes existing subscriptions to those events,
-leaving a webhook with no other events inactive.
+The `exportGiftCards` and `exportVoucherCodes` mutations and their input and payload types are removed. Get the export data from the `giftCards` and `voucher` queries.
+
+The migration deletes subscriptions to `GIFT_CARD_EXPORT_COMPLETED` and `VOUCHER_CODE_EXPORT_COMPLETED`, so webhooks subscribed only to those events stop firing. The GraphQL subscription types `GiftCardExportCompleted` and `VoucherCodeExportCompleted` are also removed.
+
+### Gift-card bulk creation preserves existing tags
+
+`giftCardBulkCreate` preserves tags on previously created gift cards in 3.23.35 and 3.22.70.
+
+## Tax configuration
+
+### Tax rate fetching removed
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+Remove calls to `shopFetchTaxRates` and references to its `ShopFetchTaxRates` type. Configure taxes through mutations such as `taxConfigurationUpdate`.
+
+Source batches: `3.21.0`, `3.22.0`, `3.23.0`, `upcoming-3.24`, `2026-09-saleor-saleor-release-notes`, `2026-10-saleor-saleor-release-notes`.

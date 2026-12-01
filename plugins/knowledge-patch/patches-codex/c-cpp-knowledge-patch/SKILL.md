@@ -8,163 +8,201 @@ metadata:
 ---
 
 
-# C and C++ Compatibility Guide
+# C and C++ Compatibility Guidance
 
-Use this skill when upgrading Clang, GCC, libstdc++, compiler-facing tools, or target-specific C and C++ builds. It focuses on source, ABI, optimizer, diagnostics, library, tooling, and offload changes that are easy to miss when a build merely continues to compile.
+Load this skill when migrating Clang or GCC builds, checking C or C++ language
+support, updating libstdc++ or compiler tooling, or configuring diagnostics,
+sanitizers, target options, and offloading.
 
-## Working method
-
-1. Identify the compiler family and exact release used by every compile and link step.
-2. Read the project manifest and build configuration before assuming a language dialect, standard-library mode, target, or sanitizer set.
-3. Pin language modes explicitly; compiler defaults are not a portability contract.
-4. Treat object files, static libraries, modules, plugins, and generated bindings as compatibility boundaries.
-5. Prefer project code, compiler probes, and tests when behavior differs across targets or newer releases.
-6. Open the topic reference that matches the task, then apply only the compiler- and target-specific guidance.
+The references contain the detailed guidance and examples. Use the topic index
+to locate compiler-specific behavior and its release attribution.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Language and standards](references/language-and-standards.md) | C23, C2y, C++20/23/26/29, constexpr, templates, reflection, modules, conformance limits |
-| [Migration and ABI](references/migration-and-abi.md) | Default dialect changes, removals, source breaks, mangling, record layout, mixed-object hazards |
-| [Diagnostics and safety](references/diagnostics-and-safety.md) | Warnings, analyzers, aliasing, overflow, lifetime checks, sanitizers, suppression behavior |
-| [Code generation and builtins](references/codegen-and-builtins.md) | Optimizer controls, assembly, LTO, attributes, allocation contracts, compiler builtins |
-| [Libraries and tooling](references/libraries-and-tooling.md) | libstdc++, modules, diagnostic formats, clang-format, libclang, Python bindings, plugins |
-| [Targets and offload](references/targets-and-offload.md) | Architecture defaults, ABI details, CUDA/HIP, OpenMP, OpenACC, WebAssembly, OpenCL |
+| [Migration and ABI](references/migration-and-abi.md) | Dialect defaults, source migrations, mangling, calling conventions, Solaris, library ABI and random sequences |
+| [Language and Standards](references/language-and-standards.md) | C and C++ modes, declarations, initialization, templates, constant evaluation, reflection, implementation gaps |
+| [Code Generation and Builtins](references/codegen-and-builtins.md) | Pointer arithmetic, allocation, type queries, floating point, assembly, linking, optimized debugging |
+| [Diagnostics and Safety](references/diagnostics-and-safety.md) | Warning changes, SARIF, lifetime and format annotations, thread safety, Static Analyzer, sanitizers |
+| [Libraries and Tooling](references/libraries-and-tooling.md) | libstdc++, modules, compiler libraries, Python bindings, plugins, clang-format |
+| [Targets and Offload](references/targets-and-offload.md) | Arm, X86, LoongArch, RISC-V, WebAssembly, Windows, CUDA/HIP, OpenCL, OpenACC, OpenMP, Swift interoperability |
 
-## Highest-priority upgrade checks
+## Breaking changes and deprecations
 
-### Pin both C and C++ dialects
+### Pin the intended C++ dialect
 
-GCC changed its implicit C mode to GNU C23 and later changed its implicit C++ mode to GNU C++20. Add explicit `-std=` choices to reproducible builds, including configure tests, generated build rules, examples, and plugin test harnesses.
+GCC 16.1 defaults to `-std=gnu++20`. Set `-std=gnu++17` or `-std=c++17`
+explicitly to stay on C++17. Older Autoconf scripts can introduce an unintended
+`-std=gnu++11` through `AC_PROG_CXX`; regenerate with Autoconf 2.73 or later
+to correct the detection.
 
-For C, audit empty parameter lists and identifiers that became keywords. For C++, audit code that was relying on pre-C++20 parsing, overload, and library behavior.
+### Check pointer arithmetic before forming the pointer
 
-Do not infer full standards conformance from acceptance of `-std=c23`, `-std=c++23`, `-std=c++2c`, or `-std=c++2d`. Probe required facilities and preserve target-specific fallbacks.
+Clang can fold `ptr + unsigned_offset < ptr` to false. Check the offset against
+the available distance first, or use `uintptr_t` arithmetic for byte-address
+wraparound. In Clang 20.1, `-fwrapv` covers signed integer overflow alone;
+`-fwrapv-pointer` covers pointer overflow and `-fno-strict-overflow` enables both.
+Clang 21.1 preserves legacy null-based `offsetof` idioms while optimizing null
+arithmetic more aggressively; intentional null arithmetic can use
+`-fwrapv-pointer` or `-fno-delete-null-pointer-checks`.
 
-### Rebuild across ABI boundaries
+### Match ABI workarounds to the affected interface
 
-Several Clang upgrades alter mangling, C++ record returns, Arm argument passing, or Windows destructor entry points. GCC and libstdc++ changes affect Solaris integer identities, a narrow `std::variant` layout, and multiple formerly experimental C++20 components.
+For Clang 20.1's changed Itanium construction-vtable and member-like friend
+template spellings, use `-fclang-abi-compat=19` when linking against old symbols.
+For Clang 21.1's changed return convention for larger C++ records, use
+`-fclang-abi-compat=20` across affected interfaces. Clang 22.1's MSVC ABI changes
+require rebuilding binaries that share classes with virtual destructors;
+`-fclang-abi-compat=21` restores the old behavior for `::delete`.
+See the ABI reference for Arm, Solaris, layout, and libstdc++ interface changes.
 
-When affected types or classes cross a boundary, rebuild the complete boundary together:
+### Preserve union padding when required
 
-- application objects and static libraries;
-- shared-library producers and consumers;
-- plugins and their host compiler;
-- generated bindings and native extensions;
-- module interfaces and consumers.
+With GCC 15.1, outside static-storage-duration initialization, `{0}` initializes
+the union's first member and can leave padding uncleared. Use `{}` where valid
+or `-fzero-init-padding-bits=unions` when padding must be zero.
 
-Use compatibility switches only as temporary migration aids. Record them in the build configuration and remove them after all producers and consumers are rebuilt.
+### Handle diagnostics that became errors
 
-### Audit undefined-behavior assumptions
+Clang 21.1 treats chained comparisons and comparison folds as errors by default.
+Use `a < b && b < c` for a range test, or `-Wno-error=parentheses` to downgrade.
+Clang 22.1 makes `-Wincompatible-pointer-types` an error by default;
+`-Wno-error=incompatible-pointer-types` keeps it a warning during migration.
+Remove redundant template heads in Clang 20.1, or downgrade the default error
+with `-Wno-error=extraneous-template-head`.
 
-Clang performs stricter pointer type-based alias analysis and more aggressive pointer-overflow and null-pointer-arithmetic optimization. Avoid overflow tests based on forming an overflowing pointer. Validate offsets before addition or use integer-domain checks, and run the relevant sanitizers during migration.
+### Remove obsolete template and relocation interfaces
 
-Do not depend on whole-object bytes being zero after automatic union `{0}` initialization. Padding may remain indeterminate; initialize or clear representation storage deliberately before hashing, serialization, comparison, or exposure.
+Clang 21.1 removes `-frelaxed-template-template-args`, its negative form, and
+`__is_referenceable`. Clang 22.1 removes `trivially_relocable_if_eligible`,
+`replaceable_if_eligible`, and `__builtin_is_replaceable`. It retains
+`__builtin_is_cpp_trivially_relocatable` and `__builtin_trivially_relocate`
+with P2786 semantics and no syntax for explicitly declaring a type relocatable.
 
-Do not copy merely relocatable C++ objects with `memcpy`. Use the supported relocation builtin where applicable, and account for the later removal of explicit relocatability marking.
+### Update libstdc++ includes and iterator adaptors
 
-### Treat new errors as migration signals
+For GCC 15.1, include `<stdint.h>` for global fixed-width integer typedefs,
+`<cstdint>` for their `std::` forms, and `<ostream>` for `std::endl` and `std::flush`.
+Remove `<cstdbool>` and `<cstdalign>` from modern C++; replace `<ccomplex>` with
+`<complex>` and `<ctgmath>` with `<cmath>` or `<complex>` as needed.
+Constrain optional iterator-adaptor operations to the wrapped iterator's
+capabilities: `std::vector`'s iterator-pair constructor now recognizes C++20
+iterator concepts.
 
-Clang upgrades make several formerly tolerated constructs errors by default, including incompatible C pointer types, chained comparisons, invalid GNU assembly casts, some template headers, and C++ array comparisons. Fix the source when practical; if staged migration requires demotion, use the narrow warning group's `-Wno-error=` form.
+### Move GCC diagnostic consumers to SARIF
 
-GCC warning levels for unused-but-set variables and parameters became more sensitive. Level 1 is the closest staged-migration setting, but the long-term fix is to remove writes whose prior value is never observed.
+GCC 15.1 can add SARIF alongside text with
+`gcc -fdiagnostics-add-output=sarif -c input.c`. GCC 16.1 removes
+`-fdiagnostics-format=json`; switch machine-readable output and its consumers
+to SARIF. The diagnostics reference also explains unused-but-set warning levels.
 
-### Move machine diagnostics to SARIF
+### Keep the intended sanitizer checks
 
-GCC first deprecated and then removed the JSON value of `-fdiagnostics-format=`. Convert parsers and CI consumers to SARIF. When multiple outputs are needed, use the additive or explicit output controls supported by the relevant release.
+In Clang 21.1, use `-fsanitize=undefined,vptr` to retain vptr checking alongside
+the undefined-behavior group, which now excludes it. In Clang 22.1, trapping
+UBSan emits detailed trap reasons in debug info by default. Optimized builds
+can merge traps and lose individual reasons; disable merging for the relevant
+checks with `-fno-sanitize-merge=` to preserve them.
 
-### Make modules build-system aware
+### Migrate clang-format settings
 
-Clang's reduced BMI spelling stabilized and reduced BMIs later became the default. Two-phase module builds must understand the reduced artifact and must not depend on implementation details intentionally discarded from it.
+In Clang 22.1, `AlignAfterOpenBracket` is boolean. Migrate `AlwaysBreak` and
+`BlockIndent` with `BreakAfterOpenBracket*` and `BreakBeforeCloseBracket*` options.
+Under `IntegerLiteralSeparator`, rename `BinaryMinDigits`, `DecimalMinDigits`,
+and `HexMinDigits` to their corresponding `MinDigitsInsert` keys. See the tooling
+reference for bracket variants, separator limits, and comment reflow settings.
 
-GCC can prebuild its experimental standard modules before other inputs. Treat those module artifacts as compiler- and library-specific generated products, not portable cached objects.
+### Update target and offload options
 
-## Task-oriented guidance
+For Clang 22.1, replace width-suffixed AVX10 options and feature names with
+unsuffixed forms, and remove `evex512` feature requests. The driver also removes
+`-mevex512` and `-mno-evex512`. Use `--target=wasm32-wasip1` for WASI.
+Clang 20.1's default CUDA driver enables device LTO and `-fgpu-rdc` with static
+libraries, but its RDC binaries are incompatible with those produced by `nvcc`.
+Select the old driver with `--no-offload-new-driver`.
 
-### Upgrading Clang
+## Frequently used features and support checks
 
-1. Read [Migration and ABI](references/migration-and-abi.md) for mixed-object hazards and removed compatibility paths.
-2. Read [Diagnostics and safety](references/diagnostics-and-safety.md) for default-error, analyzer, aliasing, and sanitizer changes.
-3. Read [Code generation and builtins](references/codegen-and-builtins.md) if the code uses compiler builtins, inline assembly, allocation hooks, or optimizer flags.
-4. Read [Libraries and tooling](references/libraries-and-tooling.md) for modules, embedding libraries, formatter schemas, AST tooling, or Python bindings.
-5. Read [Targets and offload](references/targets-and-offload.md) for architecture, CUDA/HIP, OpenMP, OpenACC, OpenCL, or WebAssembly builds.
+### Select C modes with their implementation limits
 
-### Upgrading GCC or libstdc++
+Clang 18 first supports both `-std=c23` and inferred object declarations such
+as `auto count = 3;`. Require Clang 19 or later for C23 `#embed`; Clang 19 also
+adds C23 `constexpr` objects and accepts `-std=c2y`.
+Clang supports type operands in `_Generic` from version 17, named loops from
+version 22, and C2y initializer declarations in `if` from version 24.
+Keep `static_assert` in declaration contexts with Clang: its C2y implementation
+lacks the expression form. GCC 16.1 supports that form in C2Y mode.
 
-1. Pin the intended C and C++ modes before investigating downstream failures.
-2. Regenerate old Autoconf outputs if they inject an unintended C++ mode.
-3. Add direct standard-library includes instead of relying on transitive headers.
-4. Review debug-assertion, allocator-assumption, random-sequence, and library ABI changes.
-5. Migrate diagnostic consumers from JSON to SARIF.
-6. Review target removals, Solaris changes, and AArch64 deprecations for platform builds.
+### Initialize flexible-array counts before accessing elements
 
-### Maintaining a stable binary interface
+Clang's `__builtin_counted_by_ref` takes a flexible-array member expression and
+returns a pointer to its `counted_by` field. Set the count before array access;
+use `_Generic` in macros to handle the `void *` result for an unannotated member.
+GCC 16.1 also permits `counted_by` on a pointer member, associating it with the
+structure member that stores the element count.
 
-Inventory every type that crosses the interface and every compiler/runtime combination that produces or consumes it. Pay particular attention to:
+### Express lifetime and format contracts
 
-- virtual destructors under the Windows C++ ABI;
-- record returns and explicitly aligned empty classes;
-- template or construction-vtable mangling;
-- fixed-width integer aliases on Solaris;
-- library types whose formerly experimental representation changed;
-- module and plugin interfaces tied to compiler internals.
+Apply `[[clang::lifetimebound]]` to a named parameter. Use
+`[[clang::lifetime_capture_by(out)]]` when another parameter can retain a
+reference to the argument. For a function that receives a format string and
+supplies the arguments itself, Clang 21.1's `format_matches` checks callers
+against a reference format and uses that format to check the forwarding call.
+See the diagnostics reference for examples and attribute placement restrictions.
 
-Add a clean-build job that rejects stale object files. ABI compatibility flags can keep an emergency build working, but they do not make arbitrary mixtures safe.
+### Check module build behavior
 
-### Adopting newer language facilities
+Clang 22.1 defaults to reduced BMIs; check that two-phase builds support them
+when compiling module interfaces to object files. Clang's C++20 modules support
+implements only part of P1815R2: keep translation-unit-local entities out of
+exported interfaces and check the importing translation unit.
+With GCC 16.1's experimental C++20 modules enabled,
+`g++ -std=c++20 -fmodules --compile-std-module -c main.cc` builds the
+`<bits/stdc++.h>` header unit and the `std` and `std.compat` modules before
+compiling `main.cc`.
 
-Check [Language and standards](references/language-and-standards.md) for the exact implemented subset. Distinguish these cases:
+### Distinguish C++ language availability by compiler
 
-- a standard feature implemented only by one compiler;
-- an extension accepted in older language modes;
-- syntax accepted while lowering or runtime support is incomplete;
-- a feature-test macro that lags actual implementation;
-- a proposal implemented and later rolled back or revised.
+GCC 16.1 provides reflection and splicing with `-std=c++26 -freflection`.
+Clang's C++2c support still lacks reflection and contracts, exceptions in
+constant evaluation, the trivial-union and union lifetime changes, and the
+erroneous-behavior rules for uninitialized reads. Keep explicit initialization
+and lifetime management for Clang code that would rely on those changes.
+Use `-std=c++2d` for Clang's draft C++29 mode; the language reference records
+the missing support for defaulted postfix operators and for declaring both
+`return_value` and `return_void` on one coroutine promise type.
 
-Use small configure-time compile probes for required syntax and semantics. For ABI-sensitive facilities, also link and run a probe built through the real toolchain.
+### Use type queries and standard-library availability checks
 
-### Hardening and sanitizer work
+Clang 22.1's `__builtin_dedup_pack` keeps the first occurrence of each type;
+expand it with `...` in template argument lists or base specifiers in a template.
+For the C++23 temporary-reference traits supported by Clang 19, check
+`__cpp_lib_reference_from_temporary` in the selected standard library.
+Clang 19 begins alias-template deduction while `__cpp_deduction_guides` still
+reports the older level; use a compile probe for the alias form you need.
 
-Use [Diagnostics and safety](references/diagnostics-and-safety.md) to choose explicit sanitizer groups. In particular, undefined-behavior sanitization no longer implies virtual-pointer checks, and optimizer merging can reduce the distinct trap reasons visible to a debugger.
+### Debug optimized code with the appropriate controls
 
-Keep suppression mappings ordered deliberately: newer Clang uses the last matching rule. Review ignorelists when adopting positive entries or finer overflow and local-bounds controls.
+With debug info enabled, Clang 20.1's `-fextend-variable-liveness=this` helps
+keep `this` visible; use `-fextend-variable-liveness=all` or the bare flag for
+all user variables. Clang 21.1's `-Og` automatically extends variable liveness.
+Its `-gkey-instructions` enables steadier DWARF stepping with a supporting
+debugger and implies `-g`, as does `-gno-key-instructions`. In Clang 22.1,
+`-gkey-instructions` defaults on for optimized plain C or C++ emitting DWARF.
 
-Use realtime checks only around functions whose nonblocking contract is meaningful, and treat the type sanitizer as experimental. Allocation-token instrumentation is specialized allocator tooling, not a general memory-safety replacement.
+### Preserve the intended floating-point behavior
 
-### Compiler integration and formatting tools
+In Clang 20.1, use `-ffp-model=aggressive` for the old `-ffp-model=fast` behavior.
+The revised `fast` allows infinities and NaNs and uses promoted complex division
+where possible. Selecting `-fveclib=ArmPL` or `-fveclib=SLEEF` also enables
+`-fno-math-errno`.
 
-Read [Libraries and tooling](references/libraries-and-tooling.md) before upgrading formatter configuration, libclang consumers, Python bindings, AST matchers, embedded frontend tools, or GCC plugins.
+### Check library support and embedded resources
 
-Do not rely on transitive compiler-library linkage. Link the driver/options libraries used directly. Expect bindings to distinguish absence with `None` or empty strings according to the particular API and release, and handle reparse failures as exceptions.
-
-### Architecture and offload builds
-
-Read [Targets and offload](references/targets-and-offload.md) before changing a target compiler. Verify:
-
-- selected CPU, architecture, ABI, vector width, and code model;
-- runtime compatibility for GPU code-object or RDC formats;
-- target-specific feature macros in each offload compilation;
-- deprecated target triples and feature-flag spellings;
-- frontend-only language support versus executable lowering;
-- OpenMP runtime build assumptions and address-mapping behavior.
-
-Do not assume an `asm goto` label is a valid register-controlled branch target under branch-target enforcement. Do not assume a header-only feature macro describes the currently active offload target.
-
-## Verification checklist
-
-- [ ] Compiler family and exact release are recorded for compile and link steps.
-- [ ] C and C++ language modes are explicit.
-- [ ] Configure-generated flags select the intended language mode.
-- [ ] Full clean rebuild covers every affected ABI boundary.
-- [ ] Removed options, targets, headers, tools, checkers, and matchers are replaced.
-- [ ] Warning demotions are narrow, documented, and temporary.
-- [ ] Alias, overflow, null arithmetic, padding, lifetime, and relocation assumptions are tested.
-- [ ] Machine-readable diagnostics use supported formats.
-- [ ] Module artifacts are rebuilt and build-system compatible.
-- [ ] Standard-library includes name their owning headers directly.
-- [ ] Feature probes cover facilities whose standards tables remain partial.
-- [ ] Sanitizer groups and ignorelists are selected explicitly.
-- [ ] Target CPU, ABI, vector width, feature macros, and runtime requirements are verified.
-- [ ] Formatter, libclang, AST, Python, plugin, and embedding integrations have dedicated tests.
-- [ ] CUDA/HIP, OpenMP, OpenACC, OpenCL, and WebAssembly assumptions are checked where relevant.
+Clang's C++23 status lists the `constexpr` math changes and explicit lifetime
+management as unsupported; check the selected library and compiler before
+relying on constant evaluation in `<cmath>` or `std::start_lifetime_as`.
+For Clang dependency scans, use `-MG` to defer missing-file errors from `#embed`.
+When a C++2d embedded resource needs a starting offset, prepare a sliced build
+input: Clang lacks the standard `offset` parameter.

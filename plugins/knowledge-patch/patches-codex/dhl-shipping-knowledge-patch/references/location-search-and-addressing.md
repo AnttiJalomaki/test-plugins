@@ -1,123 +1,91 @@
 # Location Search and Addressing
 
-## Search filters and ordering
+## Unified Location Finder
 
-Location Finder queries can filter by `providerType`, `serviceType`, `locationType`, `hideClosedShops`, `radius`, and `limit`. Address and coordinate searches return the nearest locations in distance order. Use `providerType=parcel` for Post & Parcel results when Express locations must be excluded.
+### Search modes and bounds
 
-```text
-/find-by-geo?latitude=50.7169763&longitude=7.1329916&providerType=parcel&serviceType=parcel%3Apick-up&radius=2500&limit=20
+Use `/find-by-address` with `countryCode` and at least three characters across `addressLocality`, `postalCode`, and `streetAddress` combined, or use `/find-by-geo` with `latitude` and `longitude`. Both order results by distance. The default `radius` is 5,000 meters and the maximum is 1,000,000 meters. Use `limit` to cap the result count.
+
+### Country filters and coverage
+
+Passing the optional `countryCode` to `/find-by-geo` confines results to that country. A valid country code outside coverage can return HTTP 200 with no locations, whereas an invalid code returns HTTP 400.
+
+Post & Parcel Germany and eCommerce cover AT, BE, BG, CY, CZ, DE, DK, EE, ES, FI, FR, GB, GR, HR, HU, IT, LT, LU, LV, NL, NO, PL, PT, RO, SE, SI, and SK. Express has its own coverage list, including `KV` for Kosovo, `XC` for Ceuta, and `XM` for Montenegro.
+
+### Provider and location filters
+
+Use `providerType=parcel` to select the Post & Parcel network for German checkout, and `hideClosedShops` to suppress closed shops. The `locationType` filter accepts `servicepoint`, `postoffice`, `postbank`, `locker`, `pobox` for last-mile PO boxes, and `postbox` for first-mile mail collection boxes. Postbank locations gained `letter-service` in 1.9.8.
+
+### Service filters and meta-filters
+
+Repeated `serviceType` parameters require a match for every requested filter. `parcel:pick-up-all` and `parcel:drop-off-all` each match any service in their respective parcel family. Read the actual offerings from response `serviceTypes`, which lists the underlying service codes.
+
+```sh
+curl --get 'https://api.dhl.com/location-finder/v1/find-by-geo' \
+  --header "DHL-API-Key: ${LOCATION_FINDER_API_KEY}" \
+  --data-urlencode 'latitude=50.7169763' \
+  --data-urlencode 'longitude=7.1329916' \
+  --data-urlencode 'providerType=parcel' \
+  --data-urlencode 'serviceType=parcel:pick-up-all' \
+  --data-urlencode 'serviceType=handicapped-access' \
+  --data-urlencode 'radius=2500' \
+  --data-urlencode 'limit=20'
 ```
 
-## Conjunctive services and meta-services
+### German checkout pickup queries
 
-Repeated `serviceType` parameters form an AND condition. The query-only values `parcel:pick-up-all` and `parcel:drop-off-all` each match any service in their family and are not returned as service values.
+To retrieve the two exact direct-delivery service classes, query `parcel:pick-up` for shops, post offices, and Postbank locations, and `parcel:pick-up-registered` for Packstations in a separate call. Combine the results in checkout because each German location offers at most one of those two services.
 
-In Germany, shops with `parcel:pick-up` and lockers with `parcel:pick-up-registered` require separate calls whose results are merged. As an alternative, `parcel:pick-up-all` can be combined with another requirement such as `handicapped-access`.
+### Regional locker service codes
 
-```text
-?serviceType=parcel%3Apick-up-all&serviceType=handicapped-access
-```
+`parcel:pick-up-registered` identifies German lockers serving registered recipients. For unregistered locker users elsewhere in Europe, the service codes are `parcel:pick-up-unregistered` and `parcel:drop-off-unregistered`. Version 1.9.3 reverted the automatic mapping of ordinary `parcel:pick-up` to `parcel:pick-up-unregistered`.
 
-## Location types and locker flags
+### Express drop-off and label-free services
 
-Returned `location.type` values are:
+Use `express:drop-off-account` for account holders without a label, `express:drop-off-easy` for customers without an account, and `express:drop-off-prelabeled` for account holders with an online-created label, including returns. Filter QR-code or other label-free drop-off by `express:drop-off-unlabeled` for Express and `parcel:drop-off-unlabeled` for Parcel.
 
-- `servicepoint`
-- `postoffice`
-- `postbank`
-- `locker`
-- `pobox`, a last-mile collection box
-- `postbox`, a first-mile outgoing-mail box
+### Swedish driving distance
 
-A locker can have `leanLocker` for app-only operation without a keyboard or `dfLocker` for a gray DeinFach partner-network locker.
+Starting in 1.14.0, `countryCode=SE` searches on `/find-by-address` and `/find-by-geo` return `routingDistance` for driving distance alongside the straight-line `distance`.
 
-## Service identifiers
+### Locker and opening-hours response fields
 
-Parcel service filters distinguish:
+For `locker` locations, `leanLocker` marks app-only operation and `dfLocker` identifies DeinFach. Locker results can include `availableCapacity`, and German lockers can report average capacity by day of the week where data is available. Location results can include `containedInPlace`. Allow for breaks in Italian and Greek `openingHours` and read temporary closures from `closurePeriods`.
 
-- `parcel:pick-up`
-- `parcel:pick-up-registered`, for Germany-only locker service
-- `parcel:pick-up-unregistered`, for non-German European locker service
-- `parcel:drop-off`
-- `parcel:drop-off-unregistered`
-- `parcel:drop-off-unlabeled`, for label-free drop-off
+### Keyword ID lookup
 
-Express service filters distinguish:
+The `/find-by-keyword-id` endpoint accepts formatted postal codes such as Portugal's `4705-097` as of 1.9.4. Version 1.9.10 corrected handling of country-specific characters in place names such as `Budaörs`.
 
-- `express:pick-up`
-- `express:drop-off`
-- `express:drop-off-account`
-- `express:drop-off-easy`
-- `express:drop-off-prelabeled`
-- `express:drop-off-unlabeled`
+### Direct-address eligibility
 
-Other filterable facilities include `letter-service`, `postbank`, `cash-on-delivery`, `franking`, `cash-service`, `packaging-material`, `postident`, `age-verification`, `handicapped-access`, and `parking`.
+Offer direct parcel delivery only where the response provides a designated `location.keywordId`, and supply the recipient's email for pickup notification. Read the location identifier from `location.ids[].locationId` and its paired `provider`, and use `location.keywordId` for the shipment address. The address formats below apply to Parcel shipments.
 
-## Operational response fields
+### Addressing German Packstations and branches
 
-Alongside name, address, geolocation, and airline `distance`, responses expose:
+Use the location's postcode, city, and country from `place.address`. Put `Packstation` or `Postfiliale` in the street field and the `keywordId` in the house-number field. The recipient's PostNumber goes in the second name or additional-address field and is required for Packstation delivery and optional for Postfiliale delivery.
 
-- `location.ids[]` with provider-specific IDs;
-- `keyword` and `keywordId`;
-- `serviceTypes`;
-- `openingHours`;
-- `closurePeriods`;
-- `containedInPlace`.
+### Addressing lockers and service points elsewhere in Europe
 
-Locker responses can include `availableCapacity`. German lockers can include average capacity by weekday when source data exists. Italian and Greek locations can include break hours.
+For a locker, use `location.keyword` as the street and `location.keywordId` as the house number, for example `DHL Packstation` and `NL-110151`. For a staffed service point, use its physical street and house number from `place.address.streetAddress` and put the keyword and ID together in the additional-address field, for example `DHL Parcelshop NL-110603`. For both formats, use the country, postal code, and city from `place.address`.
 
-## Road distance in Sweden
+### Location Search Europe migration
 
-For `countryCode=SE`, `/find-by-address` and `/find-by-geo` can return `routingDistance` with car-based road distance in addition to ordinary airline distance. Prefer it when road proximity determines ranking or display.
+Location Search Europe has been decommissioned. In Unified Location Finder, map `zipCode` to `postalCode`, `city` to `addressLocality`, and `street` plus `houseNo` to the combined `streetAddress` under `place.address`. Country codes appear uppercase in the response.
 
-## Eligibility for direct shipment addressing
+- Map `keyWord` to `location.keyword`, `primaryKeyZipRegion` to `location.keywordId`, `shopType` to `location.type`, `shopName` to `name`, and `id` to `location.ids[].locationId`.
+- Map `psfServicetypes`, `psfTimeinfos`, and `psfClosureperiods` to `serviceTypes`, `openingHours`, and `closurePeriods`, respectively.
+- The migration map leaves `routingCode`, `primaryKeyDeliverySystem`, and `systemID` unmapped.
 
-The documented addressing schemes do not apply to DHL Express. A shipment may be sent only to a location with a designated Postfiliale number exposed as `keywordId`. Supply the recipient email address so the pickup notification can be delivered.
+### Location Data storage and display restrictions
 
-## German Packstation and Postfiliale
+The Location Data terms restrict use to contexts involving other carriers' location data and require displaying every returned location available at the searched address without singling out locations in ways that conflict with the operator's business interests. The terms prohibit storing or modifying Location Data and require prior written consent for competitive analysis or derivation.
 
-For a German locker, use `Packstation` as the street, its `keywordId` as the house number, and the recipient PostNumber as the second-name or additional-address line.
+## MyDHL Express
 
-For a German shop, use `Postfiliale` and its `keywordId` in the same street and house-number positions. The PostNumber is optional.
+### Exact address matching
 
-```text
-Max Sample                 Max Sample
-987654321                  987654321  (optional)
-Packstation 145            Postfiliale 502
-53113 Bonn                 53113 Bonn
-DE                         DE
-```
+Shipment and Rates can request exact matching of the shipper and receiver postal addresses. The Address operation checks pickup or delivery capability and supports a county or suburb name.
 
-## Other European locker and service-point addresses
+### Express Service Point lookup
 
-For a European locker outside Germany, use the response's country-specific `keyword` as the street and `keywordId` as the house number.
-
-For a staffed service point, put `<keyword> <keywordId>` in the additional-address line and retain the location's physical street and house number.
-
-```text
-Max Sample                 Max Sample
-DHL Packstation NL-110151  DHL Parcelshop NL-110603
-1101DZ Amsterdam           Holendrechtplein 14
-NL                         1106LN Amsterdam
-                           NL
-```
-
-## Migration from Location Search Europe
-
-Location Search Europe is decommissioned. Map its fields to Unified v1 as follows:
-
-```text
-zipCode             -> postalCode
-city                -> addressLocality
-street + houseNo    -> streetAddress
-keyWord             -> keyword
-shopType            -> type
-shopName            -> name
-primaryKeyZipRegion -> keywordId
-id                  -> locationId
-psfServicetypes     -> serviceTypes
-psfTimeinfos        -> openingHours
-psfClosureperiods   -> closurePeriods
-```
-
-`routingCode`, `district`, `area`, `additionalInfo`, `primaryKeyDeliverySystem`, and `systemID` have no Unified equivalent.
+The MyDHL Service Point operation searches Express pickup and drop-off locations by postal address, service point ID, or geocode.

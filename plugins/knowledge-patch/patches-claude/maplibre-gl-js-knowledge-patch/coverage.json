@@ -2,9 +2,9 @@
   "patch": "maplibre-gl-js-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T11:35:09Z",
+  "built_at": "2026-12-01T01:32:04Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "5.0.0": {
@@ -37,7 +37,7 @@
       "codex": "gaps",
       "build": "included"
     },
-    "migration-v5-v6": {
+    "6.0.0-22": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -47,7 +47,97 @@
       "codex": "gaps",
       "build": "included"
     },
+    "6.0.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "migration-v5-v6": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "6.1.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "6.2.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "6.3.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "6.4.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "6.1.0-6.4.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "6.5.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "6.6.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "6.7.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "5-to-v6-migration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "6.0.0-21": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "changelog-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "changelog-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "changelog-part-003": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "github-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-maplibre-gl-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-maplibre-gl-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-maplibre-gl-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

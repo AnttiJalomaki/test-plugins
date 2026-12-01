@@ -1,209 +1,217 @@
 ---
 name: trpc-knowledge-patch
 description: tRPC
-version: "11.18.0"
+version: "11.35.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# tRPC Knowledge Patch
+# tRPC knowledge patch
 
-Use this skill to choose current tRPC APIs and transport patterns. Read the
-reference that matches the task before changing an integration; transport,
-subscription, and cache behavior often depend on one another.
+Load this skill for tRPC integration, migration, and compatibility work involving
+routers, HTTP transport, streaming, subscriptions, OpenAPI, React Query, or Next.js.
+Use the topic references for complete guidance, version-specific behavior, and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [migration-and-core.md](references/migration-and-core.md) | Removed compatibility APIs, nested and lazy routers, in-process calls, runtime fixes |
-| [non-json-and-http.md](references/non-json-and-http.md) | `FormData`, binary bodies, link routing, transformers, server batch limits |
-| [openapi.md](references/openapi.md) | Static OpenAPI generation, recursive schemas, document cleanup, generated clients |
-| [streaming-and-retry.md](references/streaming-and-retry.md) | Async generators, batch streaming, headers, runtimes, keepalives, retry policies |
-| [subscriptions.md](references/subscriptions.md) | SSE and WebSocket recovery, credentials, liveness, React state, mobile support, types |
-| [tanstack-and-nextjs.md](references/tanstack-and-nextjs.md) | TanStack-native keys and options, RSC hydration, Server Actions |
+| [Migration and Core APIs](references/migration-and-core.md) | Lazy routers, merged root options, local client calls, resolver types, React proxy coercion |
+| [Non-JSON Inputs and HTTP Transport](references/non-json-and-http.md) | Transformers, body parsing, binary inputs, standalone adapters, paths, response headers, batch limits |
+| [OpenAPI](references/openapi.md) | Static generation, schema support, procedure mapping, Hey API clients, transformer-aware types |
+| [Streaming and Retry Links](references/streaming-and-retry.md) | Streamed batches, error handling, async generators, keepalives, runtime setup, retry policies |
+| [Subscriptions](references/subscriptions.md) | React hooks, async iterables, output validation, cursors, errors, SSE, WebSockets |
+| [TanStack Query and Next.js](references/tanstack-and-nextjs.md) | React integration migration, key prefixes, load handles, Server Components, Server Actions, caching |
 
-## Working method
+## Deprecations and migration
 
-1. Identify whether the operation is a request/response call, an incremental
-   result, or an ongoing subscription.
-2. Choose the terminating link from the input and response semantics. Do not
-   send non-JSON bodies through either batching link.
-3. Configure authentication at connection creation time and decide whether a
-   reconnect must refresh it.
-4. Keep router types as the source of truth for client, subscription, and
-   OpenAPI types.
-5. Check runtime stream support before selecting a streaming link.
-6. Preserve cache-key prefixes across query, mutation, invalidation, and
-   mutation-option helpers.
+### Classic React Query integration
 
-## Breaking changes and deprecations
+The 11.28.6 release marks every published version of `@trpc/react-query` deprecated
+on npm. The classic and TanStack-native integrations can coexist in one app,
+allowing migration one component at a time.
 
-### Remove `.interop()`
+The classic proxy hooks cannot be linted correctly under the Rules of Hooks,
+and passing them as props can break under React Compiler.
 
-The temporary compatibility mode no longer exists. Finish the builder-API
-migration before upgrading code that still calls `.interop()`; do not try to
-shim it in a current router.
+### Pausing React subscriptions
 
-### Pause subscriptions with `skipToken`
+Pass `skipToken` from `@tanstack/react-query` in the input position to pause
+`useSubscription`. Its `enabled` option is deprecated for removal in v12.
 
-Pass TanStack Query's `skipToken` as the subscription input. Treat the older
-`enabled` option as deprecated.
-
-```tsx
+```ts
 import { skipToken } from '@tanstack/react-query';
 
-const result = trpc.postFeed.useSubscription(
-  paused ? skipToken : undefined,
-  { onData: handlePost },
-);
+const subscription = trpc.onPostAdd.useSubscription(paused ? skipToken : undefined);
 ```
 
-### Route non-JSON inputs away from batching
+## HTTP inputs and response headers
 
-Use `httpLink` for `FormData`, `Blob`, `File`, `Uint8Array`, and octet-stream
-inputs. `httpBatchLink` and `httpBatchStreamLink` do not carry these inputs.
+### Non-JSON inputs with a transformer
 
-```ts
-splitLink({
-  condition: (op) => isNonJsonSerializable(op.input),
-  true: httpLink({ url }),
-  false: httpBatchLink({ url }),
-});
-```
+When the server has a transformer, TypeScript requires one on both HTTP links.
+Route `isNonJsonSerializable(op.input)` to `httpLink` with passthrough request
+serialization and the server's response deserializer. Use the full transformer
+on the `httpBatchLink` or `httpBatchStreamLink` branch.
 
-### Choose non-streaming responses for result-dependent headers
+tRPC parses bodies according to `Content-Type` and needs access before host
+middleware consumes them. With tRPC mounted at `/trpc`, scope Express JSON parsing
+to other routes, for example `app.use('/rest', express.json())`.
 
-`httpBatchStreamLink` commits headers before procedure results exist.
-Procedures cannot set result-dependent headers or cookies after streaming
-starts, and streamed `responseMeta` receives no `data` property. Use
-`httpBatchLink` when headers depend on returned data.
+### Binary mutations
 
-## Native inputs
+Use `octetInputParser` from `@trpc/server/http` for mutations accepting `Blob`,
+`Uint8Array`, or `File` as raw input. The resolver receives a `ReadableStream`.
+The HTTP reference covers pre-populated Node `Buffer` bodies and Fastify support.
 
-Validate `FormData` normally. Parse an octet-stream request with
-`octetInputParser`; its procedure input is a `ReadableStream`.
+### Headers on streamed batches
 
-```ts
-import { octetInputParser } from '@trpc/server/http';
-import { z } from 'zod';
+With `httpBatchStreamLink`, the server sends headers before result data is available, so
+`responseMeta` receives no procedure results in `data`. Use `httpBatchLink`
+for procedures that set response headers such as `Set-Cookie`.
 
-const appRouter = router({
-  uploadForm: publicProcedure
-    .input(z.instanceof(FormData))
-    .mutation(({ input }) => consumeForm(input)),
-  uploadBytes: publicProcedure
-    .input(octetInputParser)
-    .mutation(({ input }) => consumeStream(input)),
-});
-```
+The server can cap the number of procedure calls in a single incoming batch.
+Set `streamHeader` on `httpBatchStreamLink` to choose which request header
+signals that the client accepts a streamed batch response.
 
-When a transformer is configured, keep the request serializer as identity on
-the non-JSON branch while retaining the transformer's response deserializer.
-See [non-json-and-http.md](references/non-json-and-http.md) for the complete
-split-link configuration.
+## Router composition and local calls
 
-## Streaming query and mutation results
+### Lazy routers and merged root options
 
-Return an async generator from a query or mutation and use
-`httpBatchStreamLink`. The resolved client result is an `AsyncIterable`.
+Use `lazy` from `@trpc/server` to load a child router module on demand while
+keeping its usual procedure paths. Return the import directly for a module
+exporting exactly one router; select the desired export if it exports several.
 
-```ts
-const numbers = publicProcedure.query(async function* () {
-  yield 1;
-  yield 2;
-});
+Starting in 11.29.8, a rejected `lazy()` load can be retried when another request
+needs that router. As of 11.28.6, `mergeRouters` keeps the first router's root
+options; put the router whose root options you want to use first.
 
-const values = await client.numbers.query();
-for await (const value of values) process(value);
-```
+### In-process client link
 
-Keep this distinct from subscriptions: an incremental procedure result ends
-with that call, while a subscription represents an ongoing event source.
-Configure runtime stream primitives, JSONL keepalives, and retry policy using
-[streaming-and-retry.md](references/streaming-and-retry.md).
+`unstable_localLink` terminates a client link chain with in-process queries,
+mutations, and subscriptions, including abort signal support. Its zero-argument
+`createContext` returns a promise for each procedure call. The link also accepts
+`transformer` and `onError` options.
 
-## Resumable subscriptions
+### Standalone adapter paths
 
-Prefer SSE as the first subscription transport unless bidirectional WebSocket
-behavior is required. Implement a generator and yield `tracked(id, data)` so
-SSE and WebSocket links can resume from `lastEventId`.
+The standalone adapter's `basePath` defaults to `'/'` and strips the configured
+prefix before procedure lookup: `'/trpc/'` maps `/trpc/post.list` to `post.list`.
+When sharing a Node server, check the prefix before forwarding to the handler.
+Return `''` from a custom `pathExtractor` when the request has no path to extract.
 
-```ts
-const feed = publicProcedure
-  .input(z.object({ lastEventId: z.string().nullish() }).optional())
-  .subscription(async function* (opts) {
-    const live = on(events, 'post', { signal: opts.signal });
-    yield* replayAfter(opts.input?.lastEventId);
-    for await (const [post] of live) yield tracked(post.id, post);
-  });
-```
+## Streaming and retries
 
-Attach the live listener before querying missed records, or an event can fall
-between replay and listening. Expect thrown server errors in the 5xx class to
-reconnect and resume; let other errors stop and reach the client callback.
+### Streamed values and keepalives
 
-Use a ponyfill for arbitrary request headers. Place `retryLink` before
-`httpSubscriptionLink` when a reconnect must rerun URL or credential callbacks.
-Read [subscriptions.md](references/subscriptions.md) before implementing auth,
-liveness, completion state, or React Native support.
+A query can return an async generator through `httpBatchStreamLink`. Await the
+query to get the iterable, then consume values as they arrive. Already-buffered
+result chunks remain readable after the response stream closes.
 
-## TanStack-native integration
+Set `jsonl.pingMs` in the root server configuration to keep streamed batch
+responses alive while waiting for results.
 
-Prefer `@trpc/tanstack-react-query` for new React work and migrate incrementally
-from classic hook wrappers. Apply a common prefix consistently to generated
-query and mutation keys. Router-prefix mutation options can supply defaults to
-all matching procedures.
+### Retry policy
 
-Use the RSC helpers to start a procedure on the server and let the client adopt
-the pending promise while hydrating the query cache. This avoids adding a
-server-to-client request waterfall.
+Place `retryLink` before the terminating link and supply
+`retry({ op, error, attempts })`. The initial failed call counts as attempt 1,
+so `attempts <= 3` allows three retries. The optional `retryDelayMs(attempt)`
+callback sets the delay in milliseconds, which defaults to zero.
 
-For a suspense infinite query, `skipToken` is valid even when
-`getNextPageParam` is omitted.
+When the retry policy approves another attempt for an SSE subscription using
+`tracked()`, `retryLink` carries the last received event ID into the new request
+through `httpSubscriptionLink`, allowing the procedure to resume from that ID.
 
-## Next.js App Router actions
+### Runtime setup
 
-Use `experimental_caller` with `experimental_nextAppDirCaller` to expose a
-procedure as a directly callable Server Action. Because the call bypasses HTTP:
+React Native needs a streaming-capable `fetch` plus `TextDecoder` and
+`TextDecoderStream` polyfills. Also polyfill `ReadableStream` and `WritableStream`
+if the decoder polyfill leaves them unavailable.
 
-- inject request-specific context in middleware;
-- derive an observability path with `pathExtractor` and procedure metadata;
-- do not assume an adapter-provided router path exists.
+AWS Lambda needs response streaming enabled in its infrastructure; otherwise
+the link behaves like `httpBatchLink`. Cloudflare Workers need `ReadableStream`
+constructors enabled through `streams_enable_constructors`.
 
-```ts
-const actionProcedure = t.procedure
-  .experimental_caller(
-    experimental_nextAppDirCaller({
-      pathExtractor: ({ meta }) => meta?.span ?? '',
-    }),
-  )
-  .use(async (opts) => opts.next({ ctx: await createActionContext() }));
-```
+## Subscription cursors, validation, and reconnection
 
-Keep action construction and RSC/TanStack setup aligned with
-[tanstack-and-nextjs.md](references/tanstack-and-nextjs.md).
+### Cursor input and procedure errors
 
-## OpenAPI generation
+For SSE and WebSockets, accept `lastEventId` in procedure input. The client can
+supply an initial cursor; on reconnect, read `input.lastEventId` to fetch missed
+events. A generator error reaches the server's `onError`. A 5xx procedure error
+triggers automatic client reconnection; other procedure errors end the
+subscription and reach the client's `onError`.
 
-Use the alpha `@trpc/openapi` generator for a static OpenAPI 3.1 document. It
-analyzes an exported router type without running the application or requiring
-route annotations and output schemas. It maps queries to `GET`, mutations to
-`POST`, and omits subscriptions.
+### Output validation and async iteration
 
-Generated clients need tRPC-aware query-input encoding plus response and error
-decoding. For Hey API, install the tRPC type resolvers during generation and
-configure the runtime client with the same transformer used by the server.
-Read [openapi.md](references/openapi.md) for recursive schemas and server URLs.
+Subscription procedures support output validators for runtime schemas.
+A Zod 4 output schema can wrap the async iterable and validate each yield.
+Use `isTrackedEnvelope` to validate the envelope, then rewrap the parsed payload
+with `tracked(id, payload)` to preserve its cursor.
 
-## Final checks
+Starting in 11.25.0, calling a client's `.subscribe()` without callbacks returns
+an async iterable that can be consumed with `for await...of`.
 
-- Verify every non-JSON input takes the direct HTTP branch.
-- Verify stream-capable `fetch` and stream primitives in non-browser runtimes.
-- Verify subscription replay attaches its live listener before reading history.
-- Verify refreshed credentials recreate the subscription connection.
-- Verify cache prefixes match across all TanStack helpers.
-- Verify streamed procedures do not depend on late response headers.
-- Verify generated API clients use tRPC-aware encoding and the server transformer.
+### SSE connection settings
+
+Native `EventSource` reconnection reuses the original URL and options.
+A `retryLink` before `httpSubscriptionLink` can retry a procedure error such as
+`UNAUTHORIZED` with a fresh `EventSource`, rerunning `url` and
+`eventSourceOptions` factories to pick up renewed credentials.
+
+SSE subscriptions reconnect automatically when the server closes the stream at
+the configured `maxDurationMs`. Set `sse.client.reconnectAfterInactivityMs` to
+reconnect after silence. Pings count as activity, so set `sse.ping.intervalMs`
+below that timeout when enabling pings.
+
+## TanStack Query and Next.js
+
+### Keys, prefetching, and hydration
+
+Query Key Prefixing namespaces generated query keys under a chosen key in a
+shared QueryClient. Generated mutation options include the configured prefix
+in `mutationKey`, allowing mutation filters to scope matches to that prefix.
+
+Configure `createTRPCOptionsProxy` with a request-scoped QueryClient getter,
+the local `router`, and a `ctx` callback for in-process queries. For a separately
+hosted router, pass a tRPC `client` alongside `queryClient`.
+
+Start a query with the React Server Component prefetch helpers. The client can
+hydrate its React Query cache from the pending promise even if the procedure
+is still running when the server component renders. With unprefixed keys, use
+`queryKey[1]?.type === 'infinite'` to select the matching prefetch method.
+
+### Experimental Server Actions
+
+Pair `.experimental_caller(...)` with `experimental_nextAppDirCaller` to export
+a mutation as a typed async function from a `'use server'` module, including
+support for the argument shift introduced by React's `useActionState`.
+
+Actions bypass the HTTP adapter: load session context in `.use()` and map
+`.meta()` to an action path with `pathExtractor` for logging and tracing.
+The Next.js reference details input normalization and `onError` behavior.
+`experimental_nextCacheLink` can reuse results across requests.
+
+## OpenAPI documents and clients
+
+### Static generation
+
+The alpha `@trpc/openapi` package statically analyzes an exported TypeScript
+router type to emit OpenAPI 3.1, inferring return types when `.output()` is omitted.
+It carries Zod `.describe()` text and JSDoc on routers and procedures into the spec.
+
+Queries map to `GET /procedure.path`, mutations to `POST /procedure.path`, and
+subscriptions are omitted. For a custom client generator, encode GET input as
+a single `input` query parameter containing JSON and use the server's transformer
+for input and output when configured.
+
+### Hey API setup
+
+Call `configureTRPCHeyApiClient` for tRPC request serialization, response parsing,
+and error deserialization even with plain JSON. Queries take `{ query: { input } }`
+and mutations take `{ body }`. Pass the server's transformer in the runtime options.
+
+For native types such as `Date` in the generated SDK, configure the TypeScript
+plugin's `~resolvers` with `createTRPCHeyApiTypeResolvers()`.

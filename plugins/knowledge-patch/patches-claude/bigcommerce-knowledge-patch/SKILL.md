@@ -10,168 +10,201 @@ metadata:
 
 # BigCommerce Knowledge Patch
 
-Use this skill for BigCommerce development involving Storefront GraphQL,
-Customer Segmentation REST responses, B2B quote webhooks, Catalyst checkout
-session sync, Stencil category content, or customer-group pricing rules.
+Load this skill when changing BigCommerce storefronts, themes, APIs, apps, or
+integrations. Use the topic references for complete field lists, conditions,
+examples, and product-specific behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [API responses and webhooks](references/api-responses-and-webhooks.md) | B2B quote event payloads and Customer Segmentation response contracts |
-| [GraphQL schema](references/graphql-schema.md) | Alpha, deprecated, removed, and newly stable Storefront GraphQL fields and mutations |
-| [Storefront and themes](references/storefront-and-themes.md) | Catalyst session-sync failures and Stencil custom-field visibility |
-| [Catalog pricing](references/catalog-pricing.md) | Early-access customer-group markup rules |
+| [API Responses and Webhooks](references/api-responses-and-webhooks.md) | App starters, credentials, Gadget hosting, MCP access, REST carts and orders, UCP profiles and webhooks, payments, tax dates, geography, customer administration |
+| [Catalog Pricing](references/catalog-pricing.md) | Image formats, category cleanup, backorders, inventory operations, price snapshots and deletion, B2B quotes, combo promotions and validation |
+| [GraphQL Schema](references/graphql-schema.md) | Company addresses, order sorting and statuses, order prices and promotions, shopping list errors and channels, display currency, search pagination |
+| [Storefront and Themes](references/storefront-and-themes.md) | Catalyst routing, runtime, hosting and CLI, Stencil localization and failures, checkout themes, wallets, widgets, Makeswift, analytics, Buyer Portal, Brand Agent, labs |
 
-## Breaking and deprecated contracts
+## Breaking changes, deprecations, and migrations
 
-### Parse quote-specific webhook identifiers
+### Catalyst redirect imports
 
-B2B quote events provide these fields in `data`:
+In Catalyst 1.11.0, move `redirect` and `permanentRedirect` imports from
+`~/i18n/routing` to `~/i18n/navigation-server` and await both functions.
+Catalyst also removes `i18n/locales.ts`.
 
-- `quote_id`
-- `quote_uuid`
+```ts
+import { redirect, permanentRedirect } from '~/i18n/navigation-server';
+```
 
-They do not provide the previously documented `type` and `id` fields. Webhook
-consumers must parse the quote-specific fields.
+### Company address search
 
-### Update Customer Segmentation status handling
+Use `CompanyAddressFiltersInput.searchTerm` for free-text search on
+`customer.activeCompany.addresses`. If both filters are sent, `searchTerm`
+wins. The deprecated `searchQuery` has no removal date yet.
 
-Segment and Shopper Profile delete or remove operations return `200` with a
-batch envelope. Invalid input returns `422`; do not expect the formerly
-documented empty `204` response.
+### App credentials and hosting
 
-Create and update validation failures also return `422`, not `400`.
+In **App information → Client credentials**, the refresh icon on **Client Secret**
+rotates the secret. The old secret expires immediately, so deploy the replacement
+for new installs and signed-payload verification. Existing installs retain their
+issued access tokens.
 
-Create, update, add, and remove responses contain:
+The Developer Portal's **Standard** Metafields Access setting omits the metafield
+OAuth scope; **Full** adds `store_metafield_write_all`. Reinstall or reauthorize
+apps whose authorization URL included literal `Standard` and caused `Invalid scope(s)`.
 
-- `data`
-- `errors`
-- `meta`, including `total`, `success`, and `failed`
+Existing Gadget-hosted apps run through March 31, 2027. New app creation on that
+service is disabled, and the Developer Portal has removed its Gadget setup and
+app details links.
 
-Paginated list responses include `links`.
+### Analytics names and catalog image formats
 
-### Remove Stencil `is_visible` references
+If you copied the earlier BODL example, rename `subscribeOnBodlEvents` and its
+call sites to an app-specific name such as `subscribeMyAppToBodlEvents`.
+The native GA4 integration uses `subscribeOnBodlEvents`.
 
-The redundant `is_visible` property on custom-field overrides in Stencil's
-`category_content` resource is deprecated and will stop being returned.
-Remove theme references to it. There is no replacement field.
+Starting November 9, the API and control panel are rolling out rejection of WBMP
+and XBM uploads for products and variants. Use BMP, GIF, JPEG, PNG, or WebP.
 
-### Do not use removed alpha company-user fields
+### REST write constraints
 
-The following alpha Storefront GraphQL fields have been removed:
+Set `external_id` on `POST /v2/orders` to associate an external order ID.
+It is read-only after creation; including it in `PUT /v2/orders/{order_id}`
+returns HTTP 400.
 
-- the `companyUser` query
-- the `updateCompanyUser` mutation
-- the `CompanyOrdersFiltersInput.search` filter
+For cart updates, send `product_options` with `product_id` to change selections
+while retaining the line item ID. Set `gift_wrapping` to null to remove wrapping;
+read it as `giftWrapping`. Use singular `custom_item` and `gift_certificate`
+objects for those updates; plural array keys return HTTP 422.
 
-## Non-production GraphQL surface
+Promotions create and update return HTTP 422 for `start_date` at or after
+`2038-01-19T03:14:07+00:00`. Later `end_date` values are saved at that cutoff.
+A rule `condition` with `customer` returns 422 with
+`Not a supported condition: customer`; supported conditions are `cart`, `and`,
+`or`, and `not`.
 
-### Payment methods and shipment labels
+## Catalyst deployment and localization
 
-`Site.paymentMethods` is a new connection containing payment methods enabled
-for the store and channel. Its `PaymentMethod` nodes expose:
+### Hosting upgrades and environment files
 
-- `entityId`
-- `name`
+In Catalyst CLI 1.6.0, Storefront Hosting bundles `proxy.ts` directly with
+`@opennextjs/cloudflare` 1.20.15, and `catalyst build` defaults to Wrangler 4.156.0.
+Older projects can keep `middleware.ts`. If `catalyst upgrade` brings back
+`proxy.ts` alongside it, move custom middleware into `proxy.ts` before accepting
+the deletion prompt. The upgrade stages removals of `middleware.ts` and
+`instrumentation.ts`.
 
-`OrderShipment.shippingProviderDisplayName` adds a human-readable shipping
-provider label.
+In Catalyst 1.14.0, `instrumentation.ts` routes spans from Next.js and
+`~/lib/otel/tracer` to Workers tracing on the Workers runtime. Catalyst CLI 1.6.0
+preserves `instrumentation.ts` and `@vercel/otel` during Storefront Hosting setup
+when the hook already routes spans there.
 
-Both fields are alpha, deprecated, and not for production use.
+When `--env-path` is passed, build and deploy use it as their only environment
+file. Deploy ships its variables even with `--prebuilt`; `.env.local` and `.env`
+are excluded from both build and worker runtime. Precedence is `--secret`, then
+`--env-path`, then values saved with `catalyst env add`. The CLI lists saved keys
+overridden by the file.
 
-### Delete a stored payment instrument
+```sh
+catalyst deploy --env-path .env.production
+```
 
-Authenticated customers can call the alpha
-`CustomerMutations.deleteStoredPaymentInstrument` mutation with
-`DeleteStoredPaymentInstrumentInput.token`.
+`catalyst domains add` prints A and CNAME values, including with `--wait`.
+Save the output for DNS setup: the command returns the values only when adding
+the domain. `catalyst deploy` reconnects when the status stream drops and reports
+success after deployment completes.
 
-The result exposes typed `errors`; an empty list indicates success. The schema
-marks the mutation deprecated because it is not production-ready.
+### Locale caching and security
 
-### Update a stored payment instrument
+In Catalyst 1.10.1 customized routes, call `setRequestLocale` before fetching
+page data in `generateMetadata` so regeneration caches the correct language.
+Product, category, and brand pages keep their requested locale after incremental
+static regeneration.
 
-The alpha `CustomerMutations.updateStoredPaymentInstrument` mutation accepts:
+Catalyst 1.11.0 reads merchant-configured locale subfolders at runtime and caches
+them in KV. Localized URLs can resolve without redeployment when build-time
+locale data was incomplete. Its in-memory KV entries expire after 60 seconds,
+allowing later reads to pick up shared KV updates; capacity is 4,096 entries.
 
-- a token
-- optional `billingAddress`
-- optional `setAsDefault`
+Catalyst 1.14.0 upgrades Next.js to 16.4.3 to address the `next/og` vulnerability
+CVE-2026-94545. Native hosting supports incremental static regeneration
+revalidation, and `revalidateTag` invalidates tagged regional-cache responses.
 
-`setAsDefault` can promote an instrument to the default, but it cannot unset
-the existing default. The result includes the updated instrument, the
-resulting default token, and typed errors. The mutation is not intended for
-production use.
+## Pricing, inventory, and GraphQL
 
-### Manage company addresses
+### Catalog-priced B2B quotes
 
-Authenticated company users gain these alpha `CompanyMutations` fields:
+For `quoteCreate` to calculate and save prices, omit `subtotal`, `discount`, and
+`grandTotal` on `quoteData`, and `basePrice`, `discount`, and `offeredPrice` on
+every `productList` item. This requires a nonempty list of valid catalog products
+or variants. Saved prices reflect the shopper's customer group, channel, and
+currency, including bulk pricing and tax. Supplied prices are subject to
+store-configured validation.
 
-- `addAddress`
-- `updateAddress`
-- `deleteAddress`
+### Backorders and order prices
 
-`CompanyQueries` and `ActiveCompany` also gain single-address lookup by
-`entityId`. These mutations and lookups are deprecated and not for production
-use.
+Backorder messaging is generally available on product pages, the cart, checkout,
+and order confirmation. Storefront Cart and Checkout REST responses expose
+`stockPosition` on physical and digital line items, with `quantityOnHand`,
+`quantityBackordered`, `quantityOutOfStock`, and `backorderMessage`.
 
-Address connections add these filters:
+Storefront GraphQL `unitPrice` on physical and digital order line items is before
+product-based discounts. Tax inclusion follows the order's tax display setting.
+Use `status.value`, such as `COMPLETED`, for logic. On stores without a
+multilingual storefront, `status.label` returns the storefront-language name for
+default statuses as the fix rolls out; custom statuses use the saved label.
 
-- `city`
-- `state`
-- `country`
-- `companyIds`
+### Shopping list validation and channel assignment
 
-`CompanyAddress` adds nullable `createdAt` and `updatedAt` fields.
+B2B shopping list queries and mutations are rolling out `errors[].extensions.code`
+with codes `400`, `403`, `404`, `429`, and `500`. A missing list on a single-list
+query returns `null`. Item quantities outside 0–1,000,000 produce a GraphQL error
+with a `path` in an HTTP 200 response.
 
-## GraphQL additions and production-ready fields
+On `shoppingLists`, `customerShoppingLists`, and their `products` fields, keep
+`first` and `last` within 0–50 and `offset` nonnegative. Omit `offset` with `before`;
+use a nonnegative `after` cursor, also decodable when paired with `offset`.
 
-The following fields have graduated from alpha, are no longer deprecated, and
-are production-ready:
+As the change rolls out, `customerShoppingListsCreate` uses the default channel
+when `channelId` is omitted, null, or 0. Single-channel stores always use the
+default. Multi-storefront stores use the specified enabled channel or create an
+unassigned list when the supplied ID is unknown or disabled.
 
-- `Locale.fullPath`
-- `Locale.path`
-- `Product.featuredPromotions`
+## Storefront themes and wallets
 
-`Country.stateRequired` reports whether addresses for a country require a
-state or province. The `currencyCode` enum adds `MRU` and `STN`.
+Stencil cart and Quick View option labels use saved `items[].options[].name`.
+If a cart created with explicit `locale` via `POST /v3/carts` is opened through a
+`redirect_urls` link in another language, `{{name}}` follows the cart's locale.
+Hosted checkout takes its text and styling from the headless channel's assigned
+theme; the storefront reference links the channel-specific theme-file guide.
 
-## Catalyst session-sync diagnosis
+When Stencil category product search fails, the page returns an uncached HTTP 503
+with `Retry-After` and exposes `category.search_error`. Facet failure still renders
+products and pagination without the sidebar and still applies URL filters.
 
-Checkout session sync can fail with `Invalid JWT token` or `404` under any of
-these conditions:
+For Catalyst requests, Storefront GraphQL `paymentWallets` omits Google Pay and
+Amazon Pay; supported wallets such as PayPal remain available. For stores using
+Stripe's vault-all-wallet-payments setting, affected Apple Pay or Google Pay
+buttons are receiving a card-saving notice. In custom Stencil cart and mini cart
+templates, treat the extra `additional_checkout_buttons` entry as notice content
+when counting or styling entries.
 
-- checkout or login-token routes use the edge runtime
-- `BIGCOMMERCE_STOREFRONT_TOKEN` contains an OAuth token
-- the channel and custom domain do not match
-- the domain is not primary
-- the domain is not fully propagated and verified
-- the redirect exceeds the JWT's 30-second lifetime
+## MCP access and UCP webhooks
 
-Inspect these JWT claims when diagnosing configuration mismatches:
+Store Management MCP is in early access for all stores. The owner enables
+**Management MCP** under **Settings → API and MCP → MCP** and accepts the terms.
+Access defaults to none; an administrator grants needed scopes to each user.
 
-- `channel_id`
-- `redirect_to`
-- `eat`
+Use `https://api.bigcommerce.com/mcp` to select a store after signing in, or
+`https://api.bigcommerce.com/stores/{store_hash}/mcp` to connect directly to a
+store the user can access.
+Both share an allowance per user and per store based on the store plan;
+throttled responses report seconds to wait and carry `Retry-After`.
+Storefront MCP is available to guests, customers, and B2B buyers on every store;
+B2B Edition adds shopping list and quote tools.
 
-## Customer-group markup
-
-Customer groups can apply an early-access `markup` entry in `discount_rules`.
-Its `method` is one of:
-
-- `percent`
-- `price`
-
-The rule raises member prices across the entire catalog. It cannot coexist
-with other discount-rule types and must be enabled by support.
-
-## Task routing
-
-- For webhook or REST response parsing, use
-  [API responses and webhooks](references/api-responses-and-webhooks.md).
-- For Storefront GraphQL schema status, inputs, results, removals, filters,
-  country behavior, or currencies, use
-  [GraphQL schema](references/graphql-schema.md).
-- For checkout session sync or Stencil theme migration, use
-  [Storefront and themes](references/storefront-and-themes.md).
-- For customer-group price increases, use
-  [Catalog pricing](references/catalog-pricing.md).
+Over REST and MCP, UCP checkout, cart, order, validation, and error shapes follow
+`ucp.version` in the platform profile referenced by `UCP-Agent`. Order webhooks
+retain the checkout's version and are signed against that version's profile.
+An unserved version returns `version_unsupported` before checkout creation.
+Carts created through UCP checkout are excluded from abandoned-cart tracking
+and its reminder emails.

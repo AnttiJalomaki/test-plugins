@@ -1,127 +1,209 @@
 # Modules, transforms, and environments
 
-Use this reference when configuring ESM, CommonJS interop, TypeScript, Babel,
-JSON imports, or custom JSDOM environments.
+## Transforms and source files
 
-## Native ESM and TypeScript
+### Babel peer dependency floor
 
-Native ESM execution supports `import.meta.*` and `file://` URLs. Jest
-configuration files can be written in TypeScript, and `.mts` and `.cts` work
-without additional extension configuration.
+Source: `30.0.0`.
 
-When Node.js native TypeScript type stripping is active, Jest does not load a
-transformer merely to remove types. Do not assume a configured transformer ran
-just because a TypeScript file executed.
+Both `babel-jest` and `babel-preset-jest` now require `@babel/core` in the `^7.11` range.
 
-## Requiring ES modules
+### Babel transformer configuration type
 
-On Node.js 24.9 and newer, Jest supports `require()` of ES modules. A `.js`
-file containing ESM syntax can fall back to native ESM without a
-`"type": "module"` marker, including when the CommonJS parser rejects the file
-during `require()`.
+Source: `30.1-30.3`.
 
-Test this fallback on the actual Node.js version used by CI. Older runtimes
-must not be expected to provide the same `require()` behavior.
+TypeScript code that configures `babel-jest` can import its `TransformerConfig` type directly.
 
-## CommonJS imported from ESM
-
-The final interop semantics in `30.4.0` are:
-
-- the complete `module.exports` value is always the default export;
-- Jest does not perform Babel-style `__esModule` default unwrapping;
-- named imports include own properties attached to a function assigned to
-  `module.exports`;
-- importers share the same CommonJS singleton.
-
-For example:
-
-```js
-function main() {}
-function helper() {}
-module.exports = Object.assign(main, {helper});
+```ts
+import type {TransformerConfig} from 'babel-jest';
 ```
 
-An ESM consumer can use:
+### Babel coverage for TypeScript module extensions
+
+Source: `30.4.0`.
+
+`babel-jest` can collect coverage from `.mts` and `.cts` files.
+
+### TypeScript files without a transformer (`main`)
+
+Source: `changelog`.
+
+Jest uses Node's type stripping for `.ts`, `.mts`, and `.cts` source files that have no matching Jest transformer.
+
+## Native ESM metadata, identity, and import attributes
+
+### Native ESM metadata and file URLs
+
+Source: `30-guide`.
+
+Jest's native ESM mode supports `import.meta` and `file://` URLs for module-relative references.
+
+### Module specifier resolution in native ESM
+
+Source: `30.0.0`.
+
+Use `import.meta.resolve(specifier)` to resolve a specifier relative to the current module in Jest's native ESM mode. That mode also exposes `import.meta.filename` and `import.meta.dirname` for the current file's path and directory.
+
+### Test files as module entry points
+
+Source: `changelog`.
+
+`import.meta.main` is `true` in the ES module test file and `false` in its dependencies. Jest now also provides a non-null `require.main` in CommonJS test files.
+
+### ES module identity with query strings and fragments
+
+Source: `changelog`.
+
+Jest uses the full URL as the ES module identity, so distinct query strings or fragments produce separate module instances. The suffix is also visible in `import.meta.url`.
+
+### ESM import attributes
+
+Source: `30.4.0`.
+
+Jest validates TC39 import attributes on ESM imports.
 
 ```js
-import main, {helper} from './module.cjs';
+import settings from './settings.json' with {type: 'json'};
 ```
 
-If old tests expected `exports.default` to be unwrapped because
-`__esModule` was set, update the expectation to the complete
-`module.exports` value.
+## Loading ES modules and CommonJS interoperability
 
-## Import attributes
+### Detecting support for requiring ES modules
 
-Jest validates TC39 import attributes on ESM imports. JSON modules use:
+Source: `30.1-30.3`.
 
-```js
-import data from './data.json' with {type: 'json'};
-```
+In the Jest test environment, `process.features.require_module` is `false`, so feature checks take the fallback branch for CommonJS `require()` of ES modules.
 
-Use `with`, include the correct `type`, and treat invalid attributes as module
-loading errors rather than transformer failures.
+### Requiring ES modules
 
-## Babel preset behavior
+Source: `30.4.0`.
 
-`babel-jest` normally applies `babel-preset-jest`. Set `excludeJestPreset` when
-the project deliberately needs to opt out:
+On Node 24.9 and later, Jest supports CommonJS `require()` of ES modules that can be evaluated synchronously, with no top-level `await` in the module or its dependencies.
+
+### ESM syntax in unmarked JavaScript files
+
+Source: `30.4.0`.
+
+Jest can load a `.js` file with ESM syntax as native ESM even without a `"type": "module"` declaration. On Node 24.9 and later, `require()` also tries the ESM loader if the CommonJS parser rejects the file's ESM syntax.
+
+### Transformed ES modules on older Node versions
+
+Source: `changelog`.
+
+On Node versions older than 24.9, `require()` of a file marked as ESM can fall back to a configured transform that converts it to CommonJS. If it still contains untransformed ESM syntax, Jest reports `ERR_REQUIRE_ESM`.
+
+### Explicit CommonJS module boundaries
+
+Source: `changelog`.
+
+Untransformed ESM syntax in a `.cjs` file or in a `.js` file in a `"type": "commonjs"` package produces a CommonJS parse error.
+
+### Importing CommonJS from ESM
+
+Source: `30.4.0`.
+
+In 30.4.0, Jest unwraps Babel-style `__esModule` defaults and shares the CommonJS module instance across ESM importers. In 30.4.1, the default import is always `module.exports`, and in 30.4.2, named imports also work for own properties on function-valued `module.exports`.
+
+## Resolution and package mappings
+
+### Detecting synchronous resolution and transformation
+
+Source: `30.4.0`.
+
+`Resolver.canResolveSync()` returns false for a custom resolver that exposes only an async hook. `ScriptTransformer.canTransformSync(filename)` lets a caller check whether it can transform a particular file synchronously.
+
+### Mapped resolution with explicit paths
+
+Source: `30.4.0`.
+
+`require.resolve(specifier, {paths})` now honors Jest's `moduleNameMapper` when resolving the specifier with explicit search paths.
+
+### Mapping built-in module specifiers (30.5.1)
+
+Source: `changelog`.
+
+`moduleNameMapper` matches the specifier as written again, reversing the 30.5.0 normalization of built-in names. Use a pattern such as `^(?:node:)?fs$` to match both `fs` and `node:fs`.
+
+### Package imports in native ESM (30.5.1)
+
+Source: `2026-09-jest-release-notes`.
+
+Jest again resolves ESM specifiers such as `import '#dep'` using the package's `"imports"` map in `package.json`. [Jest change #16413](https://github.com/jestjs/jest/pull/16413)
+
+### Preserving symlinks during resolution
+
+Source: `changelog`.
+
+Jest's default resolver honors Node's `--preserve-symlinks` flag and `NODE_PRESERVE_SYMLINKS` environment variable. For example, run `NODE_PRESERVE_SYMLINKS=1 npx jest` to preserve symlink paths during resolution.
+
+### Package exports with the module-sync condition
+
+Source: `changelog`.
+
+Jest recognizes the `module-sync` condition in a package's `exports`, allowing `require()` to select the synchronous ES module entry point that Node would select.
+
+### Custom resolvers written as ES modules
+
+Source: `changelog`.
+
+The Jest `resolver` option can point to an ES module. `require()` of an ES module with an async-only custom resolver throws `ERR_REQUIRE_ASYNC_MODULE`.
+
+## ES module mocks
+
+### Virtual ESM mocks
+
+Source: `30.4.0`.
+
+Virtual module registrations made with `jest.unstable_mockModule()` now take effect for ESM imports.
+
+### Explicit mock factories for ES modules
+
+Source: `changelog`.
+
+`jest.unstable_mockModule()` now applies when `require()` loads the mocked ES module directly. On Node 24.9 and later it also applies to static imports of mocked `data:` URLs.
+
+### Automocking native ES modules
+
+Source: `changelog`.
+
+On Node 24.9 and later, static imports, dynamic `import()`, and `require()` honor automocking and manual `__mocks__` for synchronously evaluable ES module graphs. Automocking uses the real module namespace and requires a graph without top-level `await`, an async-only resolver, or an async-only transformer.
+
+### Isolating ES module mocks
+
+Source: `changelog`.
+
+ES module mock instances first loaded inside `jest.isolateModules()` or `jest.isolateModulesAsync()` stay scoped to the callback.
+
+## Custom environments and global cleanup
+
+### Custom jsdom environments
+
+Source: `30-guide`.
+
+The jsdom upgrade can break tests that mock `window.location`. Use `@jest/environment-jsdom-abstract` to compose a custom environment with your own jsdom implementation.
+
+### jsdom 27 in custom environments
+
+Source: `30.1-30.3`.
+
+A custom environment based on `@jest/environment-jsdom-abstract` can use jsdom 27 as its implementation.
+
+### jsdom types for custom environments
+
+Source: `changelog`.
+
+`@jest/environment-jsdom-abstract` now declares `@types/jsdom` as a peer dependency. Include it when installing the package for a custom environment.
+
+### Global cleanup between test files
+
+Source: `30-guide`.
+
+Set `testEnvironmentOptions.globalsCleanup` to `'on'` to clean up globals, keep the default `'soft'` for warnings, or use `'off'` to disable the feature. Use `protectProperties(globalThis.myCache)` from `jest-util` to protect a specific global object.
 
 ```js
 export default {
-  transform: {
-    '^.+\\.[jt]sx?$': ['babel-jest', {excludeJestPreset: true}],
+  testEnvironmentOptions: {
+    globalsCleanup: 'on',
   },
 };
 ```
-
-Opting out can remove transformations or hoisting supplied by the preset, so
-run mock-hoisting and syntax tests after enabling it.
-
-In `30.0.0`, both `babel-jest` and `babel-preset-jest` declare
-`@babel/core` with peer range `^7.11`. Resolve peer-dependency failures by
-installing a compatible Babel core rather than bypassing the package manager.
-
-## Babel integration types and coverage
-
-`babel-jest` exports the `TransformerConfig` interface. TypeScript transformer
-integrations should import this public type instead of reaching into internal
-paths or maintaining a duplicate interface.
-
-`babel-jest` collects coverage from `.mts` and `.cts`. Verify that collection
-patterns include the files and that an unrelated ignore rule is not excluding
-them.
-
-## Bundled and custom JSDOM
-
-The bundled `jest-environment-jsdom` uses JSDOM 26, up from JSDOM 21. This can
-change observable DOM behavior; `window.location` mocks deserve explicit
-review.
-
-`@jest/environment-jsdom-abstract` provides the abstraction for environments
-that need a custom JSDOM version. It later gained JSDOM 27 support in the
-`30.1-30.3` update. This does not change the bundled environment to JSDOM 27;
-it enables a custom environment to supply it.
-
-When selecting a custom JSDOM:
-
-1. Extend the abstract environment package.
-2. Pin a compatible JSDOM implementation.
-3. Test globals, URLs, navigation, serialization, and teardown.
-4. Keep environment-specific expectations out of Node-only projects.
-
-## Module and environment checklist
-
-- Confirm the Node.js version before relying on ESM `require()`.
-- Verify whether Node or a transformer strips TypeScript.
-- Test `import.meta.*` and `file://` behavior in native ESM.
-- Update CommonJS default-import expectations.
-- Check named imports attached to function exports.
-- Confirm all importers observe one CommonJS singleton.
-- Use and validate JSON import attributes.
-- Opt out of the Jest Babel preset only deliberately.
-- Satisfy the Babel core peer range.
-- Import `TransformerConfig` from `babel-jest`.
-- Collect coverage from `.mts` and `.cts`.
-- Distinguish bundled JSDOM 26 from custom JSDOM 27 support.
-- Re-test `window.location` mocks and environment teardown.

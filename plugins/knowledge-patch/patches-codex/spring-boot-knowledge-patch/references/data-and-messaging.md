@@ -1,339 +1,265 @@
 # Data Access, Persistence, and Messaging
 
-## Contents
+## Repository APIs and projections
 
-- [Spring Data repositories and portable values](#spring-data-repositories-and-portable-values)
-- [JDBC, data sources, and jOOQ](#jdbc-data-sources-and-jooq)
-- [JPA and Hibernate](#jpa-and-hibernate)
-- [MongoDB](#mongodb)
-- [Cassandra](#cassandra)
-- [Redis, KeyValue, and sessions](#redis-keyvalue-and-sessions)
-- [JMS, Pulsar, Kafka, and RabbitMQ](#jms-pulsar-kafka-and-rabbitmq)
-- [Batch, Liquibase, and other integrations](#batch-liquibase-and-other-integrations)
+### Repository Value Expression migration
 
-## Spring Data repositories and portable values
+**spring-data-2025.0.0:** Migrate custom repository evaluation code to the Value Expressions API. `QueryMethodEvaluationContextProvider`, its reactive variants, and `SpelEvaluator` are deprecated for removal in the next major release.
 
-### Value Expression migration
+### Interface projection nullability
 
-Repository extensions should migrate away from
-`QueryMethodEvaluationContextProvider`, its reactive variants, and `SpelEvaluator`.
-Those pure-SpEL APIs are deprecated for removal in the next major Spring Data
-release; use their Value Expression replacements (batch
-`spring-data-2025.0.0`).
+**spring-data-2025.0.0:** When nullability constraints are enabled, a projection getter declared non-null throws an exception if the backing value is null. Declare a getter nullable when the projection can legitimately receive null.
 
-### Portable vectors
+### JPA DTO constructor expressions
 
-`Vector` represents floating-point or quantized int8 embeddings independently of a
-store. It supports portable entity mappings plus store-specific conversions:
+**spring-data-2025.0.0:** Spring Data JPA can rewrite a string-based JPQL query for a DTO return type into a constructor expression. An entity selection uses the DTO constructor parameter names, while a multi-select supplies the selected expressions in their original order.
 
-~~~java
-Vector embedding = Vector.of(model.getVectorOutput());
-~~~
+```java
+record UserDto(String firstname, String lastname) {}
 
-This domain type was added in `spring-data-2025.0.0`.
+interface UserRepository extends Repository<User, Long> {
+    @Query("select u from User u")
+    List<UserDto> findAllAsDto();
 
-### Projection nullability
-
-When nullability constraints are enabled, a non-null interface-projection getter
-throws if the projected value is `null` rather than returning it (batch
-`spring-data-2025.0.0`).
-
-### JPA DTO query rewriting
-
-Spring Data JPA can rewrite string JPQL queries returning DTO projections into
-constructor expressions. Selecting the entity alias derives arguments from the
-primary DTO constructor; a multi-select is wrapped without changing its selected
-expressions (batch `spring-data-2025.0.0`):
-
-~~~java
-@Query("SELECT u FROM User u WHERE u.lastname = :lastname")
-List<UserDto> findByLastname(String lastname);
-// Rewritten to SELECT new UserDto(u.firstname, u.lastname) ...
-~~~
-
-## JDBC, data sources, and jOOQ
-
-### Sequence-generated aggregate identifiers
-
-Put `@Sequence` on a Spring Data JDBC aggregate ID and name the database sequence to
-generate identifiers from it (batch `spring-data-2025.0.0`).
-
-### Streaming aggregate access
-
-`JdbcAggregateOperations` offers `Stream`-returning methods for incremental
-aggregate consumption (batch `spring-data-2025.0.0`). Close the stream so its
-database resources are released.
-
-### Data-source and client configuration
-
-Since `3.5.0`:
-
-- `jdbc:aws-wrapper:` URLs select the AWS Advanced JDBC Wrapper;
-- most pooled data sources can auto-configure without `spring-jdbc`, while an
-  unpooled embedded database still requires it;
-- `spring.jooq.config` supplies jOOQ configuration;
-- `spring.r2dbc.pool.acquire-retry` controls acquisition retries;
-- `JdbcTemplate` exposes `ignoreWarnings`, `skipResultsProcess`,
-  `skipUndeclaredResults`, and `resultsMapCaseInsensitive`; and
-- `DataSourceBuilder` supports Vibur DBCP.
-
-Framework `JdbcClient` supports per-statement fetch size, maximum rows, and query
-timeout (since `4.0.0-framework-7`).
-
-### Persistence exception translation
-
-The Boot property moved from `spring.dao.exceptiontranslation.enabled` to
-`spring.persistence.exceptiontranslation.enabled` (since `4.0.0`).
-
-### Lazy physical connections
-
-`spring.datasource.connection-fetch=lazy` wraps an auto-configured pooled data
-source in `LazyConnectionDataSourceProxy`. A physical pool connection is not
-checked out until a JDBC statement needs it; eager acquisition remains the default
-(since `4.1.0`).
-
-### jOOQ runtime floor
-
-The managed jOOQ line requires Java 21 or newer (since `4.1.0`). Applications that
-do not use jOOQ may remain on Boot's lower Java floor.
-
-## JPA and Hibernate
-
-### JPA injection and Hibernate packages
-
-With JPA 3.2, `LocalContainerEntityManagerFactoryBean` supplies both the
-`EntityManagerFactory` and a default or qualified shared `EntityManager`. A
-`SharedEntityManagerBean` is usually unnecessary.
-
-Native Hibernate support moved from `org.springframework.orm.hibernate5` to
-`org.springframework.orm.jpa.hibernate` and targets Hibernate ORM 7.1/7.2 (since
-`4.0.0-framework-7`).
-
-### Persistence-unit and session bootstrapping
-
-`MutablePersistenceUnitInfo` no longer implements
-`jakarta.persistence.spi.PersistenceUnitInfo`. Custom bootstrapping should call
-`SpringPersistenceUnitInfo#asStandardPersistenceUnitInfo()`. Entity-manager factory
-beans accept a JPA 3.2 `PersistenceConfiguration`.
-
-`LocalSessionFactoryBean` exposes injectable transactional `Session` and
-`StatelessSession` proxies. Hibernate 7.2 is recommended for the stateless proxy
-(since `4.0.0-framework-7`).
-
-### Boot JPA bootstrap behavior
-
-Since `4.1.0`:
-
-- `spring.data.jpa.repositories.bootstrap-mode=deferred` fails when no suitable
-  `AsyncTaskExecutor` exists;
-- `lazy` mode no longer assigns the auto-configured entity-manager factory a
-  bootstrap executor;
-- `spring.jpa.bootstrap` enables asynchronous background bootstrapping; and
-- `EntityManagerFactoryBuilder` can apply several
-  `PersistenceUnitPostProcessor` instances.
-
-## MongoDB
-
-### Vector indexes and search
-
-`SearchIndexOperations` creates a `VectorIndex`, while
-`VectorSearchOperation` adds `$vectorSearch` to an aggregation pipeline (batch
-`spring-data-2025.0.0`):
-
-~~~java
-VectorIndex index = new VectorIndex("vector_index")
-        .addVector("embedding", v -> v.dimensions(1536).similarity(COSINE))
-        .addFilter("year");
-mongoTemplate.searchIndexOps(Movie.class).createIndex(index);
-
-VectorSearchOperation search = VectorSearchOperation.search("vector_index")
-        .path("embedding").vector(vector).numCandidates(150).limit(10)
-        .quantization(SCALAR).withSearchScore("score");
-~~~
-
-### Validation callbacks
-
-Bean Validation uses `ValidatingEntityCallback` and
-`ReactiveValidatingEntityCallback` rather than application events. This coordinates
-validation failures with reactive flows. `ValidatingMongoEventListener` is
-deprecated (batch `spring-data-2025.0.0`).
-
-### Sorted single-document mutations
-
-On MongoDB 8.0 or newer, attach a `Sort` to a `Query` to choose which matching
-document a replace-first/one or update-first/one operation affects (batch
-`spring-data-2025.0.0`).
-
-### Big-number representation
-
-Spring Data keeps unannotated `BigDecimal` and `BigInteger` properties string-backed
-by default, but `MongoCustomConversions` can change the global representation. An
-explicit `@Field(targetType = ...)` wins (batch `spring-data-2025.0.0`):
-
-~~~java
-MongoCustomConversions.create(adapter ->
-        adapter.bigDecimal(MongoCustomConversions.BigDecimalRepresentation.DECIMAL128));
-~~~
-
-Boot exposes `spring.data.mongodb.representation.big-decimal` for the same storage
-choice (since `4.0.0`).
-
-### Health, JMX, and protocol configuration
-
-Spring Data MongoDB JMX support is deprecated in 4.5 for removal in 5.0; use
-Actuator endpoints, optionally exposed through JMX (batch
-`spring-data-2025.0.0`).
-
-MongoDB health indicators no longer require Spring Data MongoDB. They moved from
-`spring-boot-data-mongodb` into `spring-boot-mongodb`, including package changes
-(since `4.0.0`). `spring.data.mongodb.protocol` selects the protocol (since
-`3.5.0`).
-
-### Spring Batch on MongoDB
-
-`spring-boot-batch-data-mongo` auto-configures Spring Batch metadata storage in
-MongoDB. Set `spring.batch.data.mongo.schema.initialize=true` for the default schema,
-or supply a custom newline-delimited JSON schema script (since `4.1.0`).
-
-## Cassandra
-
-### Cassandra 5 and storage-attached indexes
-
-Spring Data Cassandra 4.5 builds against Cassandra 5.0 and uses driver 4.19.
-Programmatic APIs generate `CREATE INDEX ... USING 'sai'`, and `@SaiIndexed`
-declares text or vector Storage-Attached Indexes (batch
-`spring-data-2025.0.0`).
-
-### Vector mapping and ANN search
-
-Mapped properties may use Cassandra `CqlVector` or Spring Data `Vector`.
-`@VectorType` declares dimensions, `@SaiIndexed` declares the index, and
-`VectorSort.ann(...)` expresses approximate-nearest-neighbor ordering (batch
-`spring-data-2025.0.0`):
-
-~~~java
-@VectorType(dimensions = 5)
-@SaiIndexed
-Vector vector;
-
-Query query = Query.select(columns).limit(3)
-        .sort(VectorSort.ann("vector", Vector.of(embedding)));
-~~~
-
-## Redis, KeyValue, and sessions
+    @Query("select u.firstname, u.lastname from User u")
+    List<UserDto> findNamesAsDto();
+}
+```
 
 ### Negative KeyValue query keywords
 
-Map-backed repositories derive `Not`, `NotIn`, and `NotLike` queries (batch
-`spring-data-2025.0.0`):
+**spring-data-2025.0.0:** Map-backed Spring Data KeyValue repositories can derive queries with `Not`, `NotIn`, and `NotLike`, such as `findByFirstnameNotIn(List<String> names)`.
 
-~~~java
-Person findByFirstnameNot(String firstname);
-Person findByFirstnameNotLike(String firstname);
-Person findByFirstnameNotIn(List<String> names);
-~~~
+### Vector domain values
 
-### Redis URL precedence and read routing
+**spring-data-2025.0.0:** Declare embedding properties as Spring Data's `Vector` in modules that support vector mapping. Wrap an embedding with `Vector.of(embedding)` so the domain type can stay the same across stores.
 
-When `spring.data.redis.url` is present, its database is authoritative. A URL
-without a database selects database `0`, and `spring.data.redis.database` is ignored.
-Choose Lettuce read routing with `spring.data.redis.lettuce.read-from` (since
-`3.5.0`).
+### Persistence exception-translation property
 
-### Reactive indexed sessions
+**4.0.0:** Move `spring.dao.exceptiontranslation.enabled` to `spring.persistence.exceptiontranslation.enabled`.
 
-Spring Session auto-configuration supports the `indexed` repository type in reactive
-web applications (since `3.4.0`).
+### Auto-configured transaction manager customization
 
-### Static replicas and tracing
+**2026-11-spring-projects-spring-boot-release-notes:** Boot 4.0.10 and 4.1.3 apply `TransactionManagerCustomizers` to auto-configured Pulsar, Kafka, and R2DBC transaction managers. Boot 4.1.3 also applies them to the `MongoTransactionManager` created for Spring Batch, and 4.2.0 includes the Pulsar change. [4.1.3 fixes](https://github.com/spring-projects/spring-boot/releases/tag/v4.1.3)
 
-Configure a static Lettuce master/replica topology through
-`spring.data.redis.masterreplica.nodes`. Redis instrumentation now auto-configures
-`MicrometerTracing` instead of `MicrometerCommandLatencyRecorder`, emitting metrics
-and spans through the Observation API (since `4.0.0`).
+## JPA and Hibernate
 
-### Redis listeners
+### JPA bootstrap modes
 
-Boot discovers `@RedisListener` endpoints and creates a
-`RedisMessageListenerContainer` when none exists. Configure it under
-`spring.data.redis.listener.*` or reuse the defaults in a custom container through
-`RedisMessageListenerContainerConfigurer`. The Redis starter now includes
-`spring-messaging` (since `4.1.0`).
+**4.1.0:** With `spring.data.jpa.repositories.bootstrap-mode=deferred`, Boot now requires a suitable `AsyncTaskExecutor` for the auto-configured entity manager factory, and startup fails without one. In `lazy` mode Boot leaves the factory’s bootstrap executor unset by default, and `spring.jpa.bootstrap` lets you configure background initialization explicitly.
 
-## JMS, Pulsar, Kafka, and RabbitMQ
+### Shared EntityManager injection
 
-### JMS destination resolution and client API
+**4.0.0-framework-7:** `LocalContainerEntityManagerFactoryBean` exposes the shared `EntityManager` for `@Autowired` or `@Inject` alongside the factory. Use qualifiers to select a persistence unit and remove redundant `SharedEntityManagerBean` definitions.
 
-`SimpleDestinationResolver` is the Framework default for `JmsTemplate` and listener
-containers. It caches `Queue` and `Topic` instances resolved through a `Session`;
-configure `DynamicDestinationResolver` for fresh resolution.
+### Programmatic persistence units
 
-`JmsClient` delegates to `JmsTemplate` and creates reusable send/receive handles with
-QoS settings (since `4.0.0-framework-7`). Boot auto-configures `JmsClient` while
-retaining `JmsTemplate` and `JmsMessagingTemplate` support (since `4.0.0`).
+**4.0.0-framework-7:** Pass a JPA 3.2 `PersistenceConfiguration` to `LocalEntityManagerFactoryBean` for standalone setup without `persistence.xml`, or to `LocalContainerEntityManagerFactoryBean` to merge it into the default unit. For custom provider bootstrapping use `SpringPersistenceUnitInfo.asStandardPersistenceUnitInfo()`. `MutablePersistenceUnitInfo` no longer implements the JPA SPI interface and is used by `PersistenceUnitPostProcessor`.
 
-### Embedded ActiveMQ Classic
+### Native Hibernate integration
 
-Embedded ActiveMQ Classic is supported, but the starter remains client-only. Add
-`org.apache.activemq:activemq-broker` explicitly to run an embedded broker (since
-`3.4.0`).
+**4.0.0-framework-7:** Move supported native Hibernate imports such as `LocalSessionFactoryBean` and `HibernateTransactionManager` from `org.springframework.orm.hibernate5` to `org.springframework.orm.jpa.hibernate`. `LocalSessionFactoryBean` exposes transactional `Session` and `StatelessSession` proxies for injection. Hibernate 7.2 lets Spring derive the latter from the current transactional session.
 
-### Pulsar defaults and concurrency
+## JDBC access and connections
 
-Unqualified topics can inherit `spring.pulsar.defaults.topic.tenant` and
-`.namespace`. Disable this with `spring.pulsar.defaults.topic.enabled=false`.
-Additional settings include:
+### JDBC sequence-generated IDs
 
-- client I/O and listener threads under `spring.pulsar.client.threads.*`;
-- listener-container concurrency at `spring.pulsar.listener.concurrency`; and
-- application of `spring.pulsar.consumer.subscription.name` to the auto-configured
-  listener container.
+**spring-data-2025.0.0:** Put `@Sequence` on an aggregate's ID property and specify the database sequence name to generate IDs from that sequence.
 
-These controls were added in `3.4.0`.
+### Streaming JDBC aggregates
 
-### Kafka controls
+**spring-data-2025.0.0:** `JdbcAggregateOperations` offers `Stream`-returning methods for incremental consumption of query results. Close the stream with try-with-resources.
 
-Since `3.5.0`, Kafka adds
-`spring.kafka.listener.auth-exception-retry-interval` and
-`spring.kafka.consumer.max-poll-interval`. Since `4.1.0`, `KafkaTemplate` also
-configures `closeTimeout` and `allowNonTransactional`.
+### Kotlin JDBC varargs
 
-### RabbitMQ Streams
+**4.0.0-framework-7:** The Kotlin extensions for `JdbcOperations.queryForObject` and `queryForList` now take varargs. Spread an existing arguments array with `*args` at the call site.
 
-Enable RabbitMQ Streams TLS with `spring.rabbitmq.stream.ssl.enabled` or select an
-SSL bundle at `spring.rabbitmq.stream.ssl.bundle`. Testcontainers may declare
-`@ServiceConnection(type = RabbitStreamConnectionDetails.class)`. Docker Compose
-detection requires the stream plugin and mapped port 5552 (since `4.1.0`).
+### JDBC statement settings
 
-## Batch, Liquibase, and other integrations
+**4.0.0-framework-7:** Set fetch size, maximum rows, and query timeout per `JdbcClient` statement when calls need different settings.
 
-### Batch and Liquibase controls
+### Lazy JDBC connection acquisition
 
-Since `3.5.0`:
+**4.1.0:** Set `spring.datasource.connection-fetch=lazy` to wrap the auto-configured pooled data source in a `LazyConnectionDataSourceProxy`. It obtains a physical connection from the pool when the first JDBC statement is needed.
 
-- Spring Batch accepts a custom `JobParametersConverter` bean and exposes
-  `spring.batch.jdbc.validate-transaction-state`.
-- Liquibase adds `spring.liquibase.analytics-enabled` and
-  `spring.liquibase.license-key`.
+### Hikari JMX with lazy JDBC connections
 
-### Couchbase certificates
+**2026-11-spring-projects-spring-boot-release-notes:** In 4.1.3, Hikari can register its MBeans with JMX enabled and lazy JDBC connection fetching configured. [Hikari MBean registration](https://github.com/spring-projects/spring-boot/pull/52373)
 
-Couchbase auto-configuration can authenticate a cluster with client certificates
-instead of username/password credentials (since `3.4.0`).
+## Spring Batch storage
 
-Capella's embedded CA is no longer trusted automatically. Put the CA in an SSL
-bundle and attach it to Couchbase (since `3.5.0`):
+### MongoDB-backed Spring Batch
 
-~~~yaml
-spring:
-  ssl:
-    bundle:
-      pem:
-        couchbase-bundle:
-          truststore:
-            certificate: classpath:com/couchbase/client/core/env/capella-ca.pem
-  couchbase:
-    env:
-      ssl:
-        bundle: couchbase-bundle
-~~~
+**4.1.0:** Boot provides MongoDB-backed Spring Batch auto-configuration in `spring-boot-batch-data-mongo`. Set `spring.batch.data.mongo.schema.initialize=true` to initialize the schema at startup with the built-in schema or a custom newline-delimited JSON script.
+
+### Spring Batch JDBC database type
+
+**2026-11-spring-projects-spring-boot-release-notes:** Boot 4.0.10 and 4.1.3 let you configure the database type for Spring Batch JDBC auto-configuration. Set it explicitly to avoid the startup connection used to detect the type. [Database type configuration](https://github.com/spring-projects/spring-boot/issues/52320)
+
+## MongoDB mapping and queries
+
+### MongoDB vector indexes and search
+
+**spring-data-2025.0.0:** Create a `VectorIndex` through the collection's search index operations. Query it with a `VectorSearchOperation` aggregation stage and use `withSearchScore` to project the similarity score into a result field.
+
+```java
+VectorIndex index = new VectorIndex("movie_vectors")
+        .addVector("embedding", field -> field.dimensions(1536).similarity(COSINE))
+        .addFilter("year");
+mongoTemplate.searchIndexOps(Movie.class).createIndex(index);
+
+VectorSearchOperation search = VectorSearchOperation.search("movie_vectors")
+        .path("embedding").vector(queryVector)
+        .numCandidates(150).limit(10)
+        .withSearchScore("score");
+mongoTemplate.aggregate(Aggregation.newAggregation(Movie.class, search),
+        MovieWithSearchScore.class);
+```
+
+### MongoDB Bean Validation callbacks
+
+**spring-data-2025.0.0:** Replace the deprecated `ValidatingMongoEventListener` with `ValidatingEntityCallback` for imperative operations or `ReactiveValidatingEntityCallback` for reactive operations. Reactive validation errors propagate through the operation's error signal.
+
+### Sorted MongoDB replacement and updates
+
+**spring-data-2025.0.0:** On MongoDB 8.0 or later, pass a `Sort` on the `Query` for a replacement or single-document update to choose which matching document to change, for example `query.with(Sort.by("priority").descending())`.
+
+### MongoDB big-number mapping and configuration
+
+**spring-data-2025.0.0:** `BigDecimal` and `BigInteger` still use strings by default in 4.5. Configure `MongoCustomConversions` to use Decimal128 by default, with explicit `@Field(targetType = …)` mappings taking precedence.
+
+```java
+MongoCustomConversions.create(adapter ->
+        adapter.bigDecimal(MongoCustomConversions.BigDecimalRepresentation.DECIMAL128));
+```
+
+**4.0.0:** Set `spring.data.mongodb.representation.big-decimal` to control the representation Spring Data MongoDB uses for both `BigDecimal` and `BigInteger`.
+
+### MongoDB JMX migration
+
+**spring-data-2025.0.0:** Spring Data MongoDB's JMX support is deprecated in 4.5 and scheduled for removal in 5.0. Switch monitoring to Spring Boot Actuator endpoints and expose them over JMX if needed.
+
+## Cassandra mapping and queries
+
+### Cassandra driver upgrade
+
+**spring-data-2025.0.0:** Spring Data Cassandra 4.5 uses driver 4.19 and builds against Cassandra 5.0.
+
+### Cassandra storage-attached indexes
+
+**spring-data-2025.0.0:** Use `@SaiIndexed` to declare storage-attached indexes for text or vector fields. The programmatic schema API can also generate `CREATE INDEX … USING 'sai'`.
+
+### Cassandra vector mapping and search
+
+**spring-data-2025.0.0:** Map embedding fields as `CqlVector` or Spring Data's `Vector` and declare their dimensions with `@VectorType`. Use `VectorSort.ann` to order results by approximate nearest neighbor and project a similarity score with `Columns.select`.
+
+```java
+// On the mapped entity
+@VectorType(dimensions = 5)
+@SaiIndexed
+Vector embedding;
+
+// In the query
+Columns columns = Columns.empty().include("comment").select("embedding",
+        column -> column.similarity(queryVector).cosine().as("similarity"));
+Query query = Query.select(columns).limit(3).sort(VectorSort.ann("embedding", queryVector));
+```
+
+## Redis topology, listeners, and database selection
+
+### Redis database selection
+
+**3.5.0:** When `spring.data.redis.url` is set, put the database index in that URL, as in `redis://localhost:6379/2`. Boot ignores `spring.data.redis.database` in this case and selects database 0 when the URL has no index.
+
+### Static Redis primary and replica nodes
+
+**4.0.0:** For a static Redis primary and replica topology, list the addresses under `spring.data.redis.masterreplica.nodes`. Boot supports this topology with Lettuce.
+
+```properties
+spring.data.redis.masterreplica.nodes=redis-primary:6379,redis-replica:6379
+```
+
+### Lettuce cluster topology refresh
+
+**2026-11-spring-projects-spring-boot-release-notes:** In 4.0.10 and 4.1.3, Lettuce cluster refresh settings apply even when the cluster topology is provided outside `spring.data.redis.cluster` configuration. [Cluster refresh fix](https://github.com/spring-projects/spring-boot/pull/52190)
+
+### Redis listener auto-configuration
+
+**4.1.0:** Boot discovers `@RedisListener` endpoints and supplies a default `RedisMessageListenerContainer` when the application has none. Configure it under `spring.data.redis.listener.*` or apply Boot’s defaults to custom containers with `RedisMessageListenerContainerConfigurer`.
+
+## Couchbase, Elasticsearch, and LDAP
+
+### Couchbase Capella certificate trust
+
+**3.5.0:** Capella’s embedded CA now requires an explicit SSL bundle. To keep trusting the bundled certificate, configure it as the bundle’s trust store.
+
+```properties
+spring.ssl.bundle.pem.capella.truststore.certificate=classpath:com/couchbase/client/core/env/capella-ca.pem
+spring.couchbase.env.ssl.bundle=capella
+```
+
+### Elasticsearch API-key authentication
+
+**4.0.0:** To authenticate the auto-configured Elasticsearch client with an API key, set `spring.elasticsearch.api-key=${ELASTICSEARCH_API_KEY}` and provide the key through that environment variable.
+
+### Elasticsearch passwords in connection URIs
+
+**2026-10-spring-projects-spring-boot-release-notes:** Passwords containing a colon now work with authentication configured through `spring.elasticsearch.uris`.
+
+### Embedded LDAPS
+
+**4.1.0:** Set `spring.ldap.embedded.ssl.bundle` to the name of an SSL bundle to enable TLS for the auto-configured embedded LDAP server.
+
+## Pulsar
+
+### Apache Pulsar deprecation
+
+**2026-11-spring-projects-spring-boot-release-notes:** Spring Boot 4.2.0 deprecates its Apache Pulsar integration. [Deprecation](https://github.com/spring-projects/spring-boot/issues/52752)
+
+### Pulsar topic defaults
+
+**3.4.0:** Set `spring.pulsar.defaults.topic.tenant` and `spring.pulsar.defaults.topic.namespace` to qualify short topic names for both producers and consumers. Use `spring.pulsar.defaults.topic.enabled=false` to disable these defaults or supply a `PulsarTopicBuilder` bean to customize how names are resolved.
+
+### Pulsar listener configuration
+
+**3.4.0:** `spring.pulsar.consumer.subscription.name` now also applies to the auto-configured listener container. Set `spring.pulsar.listener.concurrency` for container concurrency and `spring.pulsar.client.threads.io` or `spring.pulsar.client.threads.listener` for the client's broker I/O and listener thread pools.
+
+## JMS and embedded brokers
+
+### JMS client auto-configuration
+
+**4.0.0:** JMS auto-configuration now provides an injectable `JmsClient` alongside `JmsTemplate` and `JmsMessagingTemplate`.
+
+### JMS destination caching
+
+**4.0.0-framework-7:** The default `SimpleDestinationResolver` caches session-resolved queues and topics for `JmsTemplate` and listener containers. Configure a `DynamicDestinationResolver` if each call needs fresh resolution.
+
+### JMS listener idle limits
+
+**3.4.0-framework-6.2:** With the default executor, `DefaultMessageListenerContainer` applies `idleReceivesPerTaskLimit` to surplus consumers above `concurrentConsumers`. Set `maxMessagesPerTask` as well to apply the idle limit to core consumers.
+
+### Simple JMS listener container factory
+
+**4.1.0:** Use Boot’s simple JMS listener container factory configurer to apply Boot’s settings when building a factory for `SimpleMessageListenerContainer`. [JMS container selection](https://docs.spring.io/spring-framework/reference/7.0/integration/jms/using.html#jms-mdp)
+
+### Embedded ActiveMQ Classic broker
+
+**3.4.0:** Add `org.apache.activemq:activemq-broker` to enable embedded broker auto-configuration. The ActiveMQ starter supplies only the client.
+
+### Embedded Artemis temporary directory
+
+**4.0.7:** The temporary directory created by Artemis auto-configuration no longer has a predictable path. Configure the broker's data directory explicitly if you need a fixed location. [CVE-2026-41001](https://spring.io/security/cve-2026-41001)
+
+## RabbitMQ addresses and Streams
+
+### Percent-encoded RabbitMQ addresses
+
+**2026-11-spring-projects-spring-boot-release-notes:** Boot 4.0.10, 4.1.3, and 4.2.0 decode percent-encoded values in RabbitMQ address properties. AMQP URI values are decoded even when the port is omitted. [Address properties](https://github.com/spring-projects/spring-boot/issues/52631) · [URIs without a port](https://github.com/spring-projects/spring-boot/issues/52777)
+
+### RabbitMQ port with TLS enabled
+
+**2026-11-spring-projects-spring-boot-release-notes:** In 4.0.10 and 4.1.3, RabbitMQ addresses with no explicit port use the AMQPS port when TLS is enabled, including when an SSL bundle enables it. [TLS port](https://github.com/spring-projects/spring-boot/pull/52523) · [SSL bundle port](https://github.com/spring-projects/spring-boot/pull/52437)
+
+### RabbitMQ Streams TLS and service connections
+
+**4.1.0:** Set `spring.rabbitmq.stream.ssl.enabled=true` or name an SSL bundle with `spring.rabbitmq.stream.ssl.bundle`. For Testcontainers, expose port `5552` and use `@ServiceConnection(type = RabbitStreamConnectionDetails.class)`. For Docker Compose, publish container port `5552`, with `rabbitmq_stream` enabled in both setups.

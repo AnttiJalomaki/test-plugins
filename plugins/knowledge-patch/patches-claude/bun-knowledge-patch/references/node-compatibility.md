@@ -1,380 +1,843 @@
 # Node.js compatibility
 
-## Compatibility boundary
+Each item identifies its source batch; version-specific behavior is kept with the relevant API.
 
-### Known differences (`nodejs-compatibility`)
+## Native addons, buffers, and V8
 
-The compatibility snapshot measured Bun against Node.js v23. Later releases
-closed several gaps, so distinguish persistent differences below from the
-closures in the next section.
+### ArrayBuffer-backed native addon buffers (1.2.18)
 
-- `node:wasi` remains partial.
-- `module.register()` is not implemented; use `Bun.plugin`. CJS
-  `module._extensions`, `_pathCache`, and `_cache` exist but are no-ops.
-  Overriding `require.cache` works for ESM and CJS. `syncBuiltinESMExports` and
-  `Module#load()` are missing.
-- `node:v8` serialize/deserialize use JavaScriptCore structured-clone bytes,
-  not V8's wire format. Do not persist or exchange them across Node and Bun.
-- Promise hooks behind `async_hooks.createHook()` do not fire; APIs built on
-  `AsyncLocalStorage` or `AsyncResource` work.
-- Worker options `stdin` and `trackedUnmanagedFds` remain ignored;
-  `moveMessagePortToContext` is missing. Child-process `Stream`, `proc.uid`, and
-  `proc.gid` were listed as missing; spawning now accepts uid/gid, but no later
-  entry adds the result properties or Stream export.
-- `process.loadEnvFile` is absent. `getActiveResourcesInfo`,
-  `getActiveResources`, and `setSourceMapsEnabled` are no-op stubs.
-- Assigning `process.title` was a no-op on macOS and Linux in the compatibility
-  snapshot; later guidance changes its default value but does not state that
-  assignment became effective.
-- Missing exports include util `getSystemErrorMap`, `getSystemErrorMessage`,
-  `transferableAbortSignal`, and `transferableAbortController`; crypto
-  `secureHeapUsed`, `setEngine`, and `setFips`; TLS `createSecurePair`.
+`napi_create_buffer_from_arraybuffer` creates a buffer that shares the input ArrayBuffer's memory, so a write through either view affects both.
 
-### Gaps closed (`1.4`, `1.4-3`)
+### Bounded Buffer searches (1.4-3)
 
-`node:sqlite`, `node:repl`, `node:trace_events`, and `node:domain` are
-implemented. Worker `resourceLimits`, `stdout`, `stderr`, and `eval` now work.
-Socket STARTTLS supports `upgradeTLS({ isServer: true })`, and cluster shares
-listeners.
+Buffer instances support the `end` bound in `indexOf()`, `lastIndexOf()`, and `includes()`.
 
-The direct socket-based `node:http` client closes earlier buffering and custom
-Agent gaps. Worker transfer marking, cross-thread messaging, IPC socket-handle
-passing through cluster, and util `getCallSites` also arrived later.
+### Buffer size limit (nodejs-compatibility)
 
-Playwright, vitest pools/coverage, Datadog profiling, and OpenTelemetry HTTP/fs
-instrumentation consequently run under Bun.
+A single `Buffer` can hold at most 4 GiB (`buffer.constants.MAX_LENGTH` is `2 ** 32`).
 
-## Reported Node version and ABI
+### Disable native addons (1.2.13)
 
-### Version transitions (`1.2.18`, `1.4-2`, `1.4-3`)
+Run `bun --no-addons app.js` to disable native addon loading. With the flag set, `process.dlopen()` throws `ERR_DLOPEN_DISABLED` and package export resolution skips the `"node-addons"` condition.
 
-Bun first moved its reported Node version to v24.3.0 so Node 24 prebuilds could
-load. Bun 1.4 reports Node.js 26, `process.versions.modules` 147, and Node-API
-version 10 with Node 26 headers and five experimental `node_api_*` functions.
-Native addons therefore need the corresponding ABI build.
+### DuckDB native addon compatibility (1.2.2)
 
-`res.writeHeader()` is gone; use `res.writeHead()`. In paused streams,
-`readable.read()` without a size returns one buffered chunk rather than all
-content, unless `setEncoding()` is active.
+Bun now loads the DuckDB native addon. The fix handles Node-API addons whose `napi_register_module_v1` entry point returns a null pointer.
 
-## Modules and resolution
-
-### Node path and CommonJS hooks (`1.2.2`, `1.2.9`)
-
-- Runtime bare imports search `NODE_PATH`; `bun build` also honors it
-  (`1.2.18`).
-- `--preserve-symlinks` and `NODE_PRESERVE_SYMLINKS=1` make a symlinked package
-  resolve dependencies from its real location.
-- `require.extensions[ext]` may call `module._compile`, and
-  `require.resolve(id, { paths })` works.
+### libuv functions for native add-ons (1.2.9)
 
-### Module metadata and hooks (`1.2.6`, `1.2.19`, `1.3.2`)
+Node-API add-ons can use `uv_mutex_init`, `uv_mutex_init_recursive`, `uv_mutex_destroy`, `uv_mutex_lock`, `uv_mutex_trylock`, `uv_mutex_unlock`, `uv_hrtime`, and `uv_once`.
 
-`module.children` is populated. `node:module` exports `SourceMap` and
-`findSourceMap()` with payload and line/column lookup.
+### Native addons using V8 APIs (1.2-guide)
 
-`Module._resolveFilename` overrides receive `options`, and Bun honors
-`options.paths`, rejecting non-arrays with `ERR_INVALID_ARG_TYPE`.
+The partial V8 C++ API implementation lets `cpu-features` load in Bun 1.2. Support for `node-canvas@v2` and `node-sqlite3` is still pending in this release.
 
-`process.binding("http_parser")` exposes the llhttp-backed `HTTPParser`, also
-re-exported by `node:_http_common` (`1.2.16`).
+### Node-API async work (1.2.9)
 
-### Namespace and feature properties (`1.2.19`, `1.2.21`)
+`napi_create_async_work` returns `napi_invalid_arg` for a null execute callback and permits a null completion callback. `napi_cancel_async_work` can cancel queued work before execution starts, and any completion callback receives `napi_cancelled`.
 
-`process.features.typescript` is `"transform"`; `require_module` and
-`openssl_is_boringssl` are true. ESM namespace objects do not inherit
-`Object.prototype`, so properties such as `toString` are absent.
+### Node-API buffer recognition (1.2.3)
 
-`@types/bun` detects whether `tsconfig.json` includes DOM libs. Without them,
-EventSource, Performance, and BroadcastChannel extend Node-compatible types
-rather than empty interfaces. The types also work with TypeScript 5.9 without
-`skipLibCheck`; sqlite transaction return types infer from callbacks
-(`1.2.20`).
+`napi_is_buffer()` reports true for `Buffer`, `Uint8Array`, `BigUint64Array`, and `DataView` instances. `napi_is_typedarray()` reports true for both of those typed arrays.
 
-### Compile cache (`1.4-3`)
+### Node-API module state (1.2.5)
 
-`module.enableCompileCache(dir)` and `NODE_COMPILE_CACHE` persist bytecode
-between runs. This is separate from `bun build --bytecode`.
+Each native Node-API module receives its own `napi_env`, so multiple modules that store per-environment data can coexist in one process.
 
-## HTTP, HTTPS, HTTP/2, and cluster
+### Node-API version, finalizers, and explicit process exit (1.4.1, 1.4-3)
 
-### Direct Node HTTP client (`1.4-3`)
+**1.4.1:**
 
-`http.ClientRequest` now uses net/TLS sockets, Node's parser, and an Agent pool.
-Bodies stream, custom Agents and lookup functions are honored, and keepalive,
-Upgrade, CONNECT, 1xx information events and `createConnection` behave like
-Node.
+Calling `process.exit()` on the main thread now skips native addon finalizers and cleanup hooks. Complete any essential cleanup before explicitly exiting.
 
-On the server, `headersTimeout`, `requestTimeout`, and `keepAliveTimeout` fire;
-timeouts emit raw 408 responses and use `connectionsCheckingInterval`.
-Pipelining and `maxRequestsPerSocket` work, sockets are real `net.Socket`s, and
-per-server `insecureHTTPParser`/`maxHeaderSize` are respected.
+**1.4-3:**
 
-### Earlier HTTP additions (`1.2-guide`, `1.2.10`, `1.2.23`)
+Bun reports Node-API version 10 and provides Node 26's five experimental `node_api_*` functions. At process exit, `napi_wrap` finalizers run in reverse registration order and may call `napi_delete_reference()`.
 
-- `node:http2` secure servers and gRPC work; `node:dgram` and `node:cluster`
-  are available. Cluster `reusePort` was Linux-only at introduction.
-- `createServer({ rejectNonStandardBodyWrites: true })` throws when writing a
-  body for HEAD; default behavior discards it.
-- HTTP servers handle CONNECT.
-- `http.Server.closeIdleConnections()` is implemented (`1.2.22`).
+### V8 APIs for native addons (1.2.19)
 
-### HTTP/2 and cluster expansion (`1.4-3`)
+Addons can now use `v8::Array::New`, `v8::Object::Get`, `v8::Object::Set`, and `v8::Value::StrictEquals` on Bun.
 
-- HTTP/2 supports push, HTTP/1 fallback, AltSvc/Origin frames, extended
-  CONNECT, and diagnostics channels.
-- Cluster implements round-robin descriptor passing, `SCHED_NONE`, UDP
-  clustering, and `worker.send(message, socket)` handle passing.
-
-## Workers and child processes
-
-### Worker environment and events (`1.2.13`)
-
-`setEnvironmentData` snapshots values into workers created later;
-`getEnvironmentData` reads them. `process` emits `worker` on creation. Worker
-was not marked stable at that point.
-
-Worker error events carry a real `Error` rather than a Web Worker `ErrorEvent`
-string (`1.2.14`). `Worker.getHeapSnapshot()` arrived in `1.2.15`.
-
-### Cross-thread behavior (`1.4-3`)
-
-- `postMessageToThread(threadId, value)` delivers a `workerMessage` event to
-  another thread.
-- `env: SHARE_ENV` makes process environments live and shared.
-- `markAsUntransferable` and `markAsUncloneable` work.
-- Workers expose heap statistics, CPU usage, and CPU profiling.
-- `terminate()` resolves only after descendant workers stop, with queued
-  messages delivered first.
-- Unsettled top-level await exits 13; worker `process.abort()` stops only that
-  worker; positional postMessage transfer lists transfer rather than clone.
+### V8 serialization format (nodejs-compatibility)
 
-### Spawn and fork compatibility (`1.2.9`, `1.2.17`, `1.3.2`, `1.4-3`)
-
-- `maxBuffer` applies to Bun and child-process spawn APIs and kills the child
-  after the threshold.
-- `child_process.fork()` honors `execArgv`; `process._eval` contains `-e` code.
-- Synchronous spawn uses an isolated event loop, so timers/microtasks do not run
-  during it. Types expose `detached`, `lazy`, and `onDisconnect` under
-  `Bun.Spawn.BaseOptions`; `Spawn.OptionsObject` is deprecated.
-- Bun and child-process spawn honor uid/gid, drop supplementary groups first,
-  throw `EPERM` synchronously, and return `ENOTSUP` on Windows.
-- `child_process.spawn()` ignores `options.encoding`; output streams always
-  emit Buffer objects (`1.4-2`).
+Read and write `node:v8` serialized data with the same runtime because Bun's `serialize()` and `deserialize()` use a wire format incompatible with Node.js. The `Serializer` and `Deserializer` classes are unavailable.
 
-### No native addons (`1.2.13`)
+### V8 value checks for native addons (1.3.5)
 
-`--no-addons` makes `process.dlopen()` throw `ERR_DLOPEN_DISABLED` and disables
-the `node-addons` export condition so packages may choose JS fallbacks.
+Native addons can use `v8::Value::IsMap()`, `IsArray()`, `IsInt32()`, and `IsBigInt()`.
 
-## Test API
+### Zero-filled buffer allocations (1.2.1)
 
-### Initial implementation (`1.2.6`)
+Run `bun --zero-fill-buffers script.js` to zero-fill new buffers, including those created by `Buffer.allocUnsafe()`.
 
-`node:test` runs through Bun's test runner. At introduction, subtests, mocks,
-snapshots, timers, reporters and the programmatic API were missing.
+## Cryptography
 
-### Expanded Node test support (`1.4-3`)
+### Argon2 in `node:crypto` (1.4.1)
 
-Subtests through `t.test`, `t.describe`, or nested top-level test calls execute
-inline. Supported additions include plans, waitFor, getTestContext, mock timers,
-mocked properties, runtime skip/todo, tags, registered assertions, callback
-tests, and a per-test `t.mock` tracker.
+Bun implements `argon2()` and `argon2Sync()` for `argon2d`, `argon2i`, and `argon2id`. The async form runs on the thread pool and takes a callback.
 
-Programmatic `run()` launches one child per file and returns a TestsStream with
-Node event ordering. `expectFailure` treats a throw as success and a pass as
-`expectedFailure`.
+```js
+import { argon2Sync } from "node:crypto";
 
-## Filesystem and path APIs
+const key = argon2Sync("argon2id", {
+  message: "pw", nonce: "saltsalt", parallelism: 1,
+  tagLength: 32, memory: 8, passes: 1,
+});
+```
 
-### Glob evolution (`1.2.2`, `1.2.17`, `1.2.18`, `1.2.19`)
+### Cloning cryptographic keys (1.2.11)
 
-Node `fs.glob`, sync glob, and promise glob are implemented. The promise form is
-an async iterator. Initially one pattern was accepted and `withFileTypes` was
-missing; options later became optional, results began including directories,
-and the pattern argument gained arrays. `exclude` accepts a predicate or glob
-array, with `ignore` as an alias.
+`structuredClone()` accepts both `node:crypto` `KeyObject` and Web Crypto `CryptoKey` instances. The `KeyObject` hierarchy includes `SecretKeyObject`, `PublicKeyObject`, and `PrivateKeyObject`.
 
-### Watches and file handles (`1.3.1`, `1.3.14`, `1.4-3`, `1.4-4`)
+```js
+import { generateKeySync } from "node:crypto";
 
-- `FileHandle.readLines()` gives backpressure-aware async line iteration.
-- Recursive Linux watches include directories created after start and
-  re-created files emit changes.
-- `fs.watch` accepts an ignore predicate; promise watch accepts AbortSignal.
-- On Linux/Windows kernel queue overflow, every live watcher receives
-  `("change", null)` rather than silently losing events.
-- `fs.mkdtempDisposable()` and FileHandle `pull()`/`writer()` are implemented.
+const key = generateKeySync("aes", { length: 128 });
+console.log(key.equals(structuredClone(key))); // true
+```
 
-### Filesystem behavior changes (`1.2.13`, `1.4-2`, `1.4-3`)
+### Default digest for EC signatures (2026-09-bun-release-notes)
 
-- Recursive `mkdirSync` on Windows returns the first created directory with the
-  `\\?\` prefix.
-- `fs.rmdir({ recursive: true })` rejects; use `fs.rm`.
-- `appendFile({ flag: "w" })` truncates. `fs.rm` rejects explicitly undefined
-  options; `fs.open` rejects an object `flags` value.
-- Errors expose Node's stable syscall names such as `stat` or `utime`, not raw
-  platform calls.
+In Bun 1.4.1, `crypto.sign(null, data, ecKey)` uses SHA-256 when signing with an elliptic-curve key.
 
-## Crypto, V8, VM, and WebAssembly
+### Default return type for prime generation (1.2.11)
 
-### Crypto additions (`1.2.1`, `1.2.6`, `1.2.11`, `1.3.13`, `1.4`)
+By default, `generatePrimeSync()` returns an `ArrayBuffer` and `generatePrime()` passes an `ArrayBuffer` to its callback. Use `Buffer.from(prime)` when you need Buffer methods.
 
-- X25519 key-pair generation works; it previously threw NotSupportedError.
-- HKDF, prime generation/checking, and `vm.compileFunction()` are implemented.
-- Crypto key objects are real Secret/Public/PrivateKeyObject instances;
-  KeyObject and CryptoKey survive structured cloning and cloned keys compare
-  equal through `.equals()`.
-- SHA3-224/256/384/512 work in hashes, HMAC and WebCrypto. X25519
-  `deriveBits()` accepts null or zero length for all 32 bytes.
-- WebCrypto and node crypto expose post-quantum ML-DSA signatures and ML-KEM
-  encapsulation.
+### HKDF key derivation (1.2.6)
 
-### VM modules and bytecode (`1.2.12`, `1.2.15`, `1.2.16`, `1.2.19`, `1.4-3`)
+Bun implements `hkdf()` and `hkdfSync()` from `node:crypto`.
 
-- `vm.Script` can produce, create, and consume cached data.
-- `SourceTextModule` and `SyntheticModule` support linking, evaluation and
-  namespaces; vm.Module cached-data properties are implemented.
-- `vm.constants.DONT_CONTEXTIFY` creates a normally behaving global context.
-- Node 26 linking adds `linkRequests`, `instantiate`, `moduleRequests`,
-  `hasTopLevelAwait`, and `microtaskMode: afterEvaluate`.
+### Node crypto algorithms and controls (nodejs-compatibility)
 
-### V8 and inspector (`1.2-guide`, `1.3.7`, `1.4-3`)
+`node:crypto` has no `ed448`, `x448`, `rsa-pss`, `dsa`, or `dh` key types, supports only P-224/256/384/521 EC curves, and lacks CCM, OCB, and XTS ciphers. Use Web Crypto for ChaCha20-Poly1305, which is absent from `node:crypto`, and account for `setFips()` being a no-op, `setEngine()` throwing, and `secureHeapUsed()` returning `undefined`.
 
-Heap snapshots are available through `node:v8`; some V8 C++ API addons work
-despite JavaScriptCore. Inspector supports callback/promise Profiler-domain
-sampling. Later it adds a CDP server through `open`, `url`, `close`, and
-`waitForDebugger`, and v8 adds `GCProfiler` and
-`isStringOneByteRepresentation`.
+### Post-quantum signatures and Web Crypto key encapsulation (1.4, 1.4-2)
 
-### Async local storage (`1.4-3`)
+`crypto.subtle` and `node:crypto` support ML-DSA signatures (1.4).
 
-`new AsyncLocalStorage({ name, defaultValue })` supports Node 26 constructor
-options. `withScope(value)` returns a disposable scope, so `using` can delimit
-storage without nesting a `run()` callback.
+Bun 1.4.0 adds ML-KEM key-pair generation to `node:crypto`. Use `crypto.subtle` for ML-KEM-768 and ML-KEM-1024 encapsulation and decapsulation. The 1.4.0 release notes list the Node Crypto `encapsulate()` and `decapsulate()` methods as planned for a later release.
 
-### WebAssembly (`1.2.20`, `1.4-3`)
+```js
+const algorithm = { name: "ML-KEM-768" };
+const { publicKey, privateKey } = await crypto.subtle.generateKey(
+  algorithm, true, ["encapsulateBits", "decapsulateBits"]
+);
+const { ciphertext } = await crypto.subtle.encapsulateBits(algorithm, publicKey);
+const secret = await crypto.subtle.decapsulateBits(algorithm, privateKey, ciphertext);
+```
 
-Streaming compile/instantiate accept a Fetch promise. JavaScript Promise
-Integration is enabled by default through `WebAssembly.Suspending` and
-`WebAssembly.promising`. Memory64, multi-memory, relaxed SIMD, interpreter SIMD,
-and streaming `compileOptions` are implemented.
+### Prime generation and checking (1.2.6)
 
-## Streams, timers, and event loop
+Bun implements `generatePrime()`, `generatePrimeSync()`, `checkPrime()`, and `checkPrimeSync()` from `node:crypto`.
 
-### Stream operators (`1.4-3`)
+### RSA signature digests (2026-11-bun-release-notes)
 
-With `--experimental-stream-iter`, `node:stream/iter` and `node:zlib/iter`
-provide iterator-style operators such as map and filter.
+RSA signatures in `node:crypto` now support SHA-3, SHA-512/224, SHA-512/256, and RIPEMD-160. These digests previously raised `ERR_OSSL_RSA_UNKNOWN_ALGORITHM_TYPE` for RSA signatures.
 
-### Socket half-close (`1.4-3`)
+### RSA verification algorithm default (1.2.22)
 
-`net.Socket.end()` half-closes; call `destroy()` if complete teardown was
-intended. Net and Bun connect accept `localAddress`/`localPort`.
+`crypto.verify()` from `node:crypto` defaults to SHA-256 for RSA keys when its algorithm argument is `null` or `undefined`.
 
-### Timers (`1.2.16`, `1.2.18`, `1.3.7`)
+### SHA-3 hashing and HMAC (1.3.13)
 
-`node:timers/promises` accepts an AbortController directly in the options slot.
-`clearImmediate` no longer clears timeouts or intervals, although timeout and
-interval clear functions still clear all three. Timer handles expose Node's
-`_idleStart` monotonic timestamp.
+`node:crypto` supports `sha3-224`, `sha3-256`, `sha3-384`, and `sha3-512` in `createHash()`, `createHmac()`, and `getHashes()`. Web Crypto accepts the corresponding `SHA3-*` names for `subtle.digest()` and as the hash for HMAC signing and verification.
 
-### Compression streams and zlib (`1.2-guide`, `1.2.17`, `1.3.3`, `1.4-3`)
+```js
+import { createHash } from "node:crypto";
+const input = new TextEncoder().encode("hello");
+const hex = createHash("sha3-256").update(input).digest("hex");
+const digest = await crypto.subtle.digest("SHA3-256", input);
+```
 
-Node zlib supports Brotli and zstd, including streaming, and later their
-dictionaries. Web `CompressionStream`/`DecompressionStream` support standard
-gzip/deflate formats plus Bun-only `brotli` and `zstd` names.
+### Signing with ML-DSA in `node:crypto` (1.4-update-2)
 
-## Process, OS, and diagnostics
+Generate keys with `ml-dsa-44`, `ml-dsa-65`, or `ml-dsa-87` and pass `undefined` as the algorithm to `sign()` and `verify()`. ML-DSA public keys exported as JWK use `kty: "AKP"`.
 
-### Process ref control (`1.2.11`)
+```js
+import { generateKeyPairSync, sign, verify } from "node:crypto";
 
-`process.ref()`/`unref()` invoke an object's methods or its
-`Symbol.for("nodejs.ref")`/`unref` hooks and accept native handles.
+const { publicKey, privateKey } = generateKeyPairSync("ml-dsa-65");
+const message = Buffer.from("hello");
+const signature = sign(undefined, message, privateKey);
+console.log(verify(undefined, message, publicKey, signature)); // true
+```
 
-`util.parseArgs({ allowNegative: true })` makes `--no-foo` set a boolean option
-false; omitted `args` defaults to `process.argv`.
+### Undefined options in `cipher.setAAD()` (1.2.10)
 
-### Process behavior (`1.2.4`, `1.2.19`, `1.3.13`, `1.3.14`, `1.4-2`)
+`node:crypto` now treats an explicit `undefined` for `encoding` or `plaintextLength` in the `cipher.setAAD()` options as an omitted property.
 
-- Eval/print `process.argv` omits the old cwd `[eval]` placeholder and retains
-  all user arguments.
-- IPv6 network-interface `scope_id` became `scopeid`.
-- `process.ppid` calls `getppid()` on access so orphan detection stays current.
-- `process.execve()` replaces the process image, inherits stdio, closes other
-  fds, resets the signal mask, warns once, rejects workers, and is unavailable
-  on Windows. Worker use throws `ERR_WORKER_UNSUPPORTED_OPERATION`; Windows
-  throws `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`, and first use emits an
-  ExperimentalWarning.
-- `process.title` defaults to invoked `argv[0]`; `reallyExit()` does not emit
-  exit. Warnings print in Node format and listeners do not suppress default
-  output; use `--no-warnings`.
+### X25519 key agreement in Web Crypto (1.3.13)
 
-### Environment and time zone (`1.4-3`)
+`crypto.subtle.deriveBits()` accepts X25519 keys and rejects small-order public keys. Pass `null` or `0` for the full 32-byte secret.
 
-Changing `process.env.TZ` affects existing Date objects. Assigned environment
-values coerce to strings and structured cloning works. Warning-control flags
-for suppression, traces, redirect, and selected disabling are wired up.
+```js
+const local = await crypto.subtle.generateKey("X25519", false, ["deriveBits"]);
+const peer = await crypto.subtle.generateKey("X25519", false, ["deriveBits"]);
+const secret = await crypto.subtle.deriveBits(
+  { name: "X25519", public: peer.publicKey }, local.privateKey, null,
+);
+```
 
-### OS values (`1.3.12`, `1.3.13`)
+### X25519 key generation (1.2.1)
 
-Linux availableParallelism/hardwareConcurrency and Bun's worker/JIT pools honor
-cgroup CPU quotas. `os.freemem()` uses Linux `MemAvailable`, including
-reclaimable page cache.
+`node:crypto` supports `"x25519"` in `generateKeyPair()` and `generateKeyPairSync()` for Diffie–Hellman key exchange. For DER-encoded keys, use SPKI for the public key and PKCS#8 for the private key.
 
-### Diagnostics and tracing (`1.2.15`, `1.2.22`, `1.4-3`)
+```ts
+import { generateKeyPairSync } from "node:crypto";
 
-`perf_hooks.createHistogram()` was initially unavailable, then gained
-`record`, `min`, `max`, `mean`, `stddev`, `totalCount`, and `percentile`, with
-`lowest`, `highest`, and `figures` options. `monitorEventLoopDelay()` was later
-implemented too. Trace events write Chrome-format logs under the standard Node
-flags and categories.
+const { publicKey, privateKey } = generateKeyPairSync("x25519", {
+  publicKeyEncoding: { type: "spki", format: "der" },
+  privateKeyEncoding: { type: "pkcs8", format: "der" },
+});
+```
 
-### TLS APIs (`1.4-3`)
+## Workers, child processes, and clustering
 
-`node:tls` adds session and keylog events, `SNICallback`, `ALPNCallback`, PFX,
-structured OpenSSL errors with code/library/reason, per-context
-`addCACert()`, and process-wide `setDefaultCACertificates()`.
+### Child process IPC and stdio (nodejs-compatibility)
 
-## Utilities and web-platform compatibility
+Use JSON serialization for IPC between Bun and Node.js because `serialization: "advanced"` requires Bun at both ends. IPC supports `net.Socket`, `net.Server`, and `dgram.Socket` handles but excludes HTTP servers, `subprocess.channel.ref()` and `.unref()` are unavailable, and `spawnSync()` omits extra stdio pipes from `output`.
 
-### Utility functions (`1.2.11`, `1.2.13`, `1.4-2`, `1.4-3`)
+### Preload a module in a Worker (release-index)
 
-- `util.parseArgs` accepts `allowNegative`; omitted args default to
-  `process.argv`.
-- `util.promisify()` warns on promise-returning functions and preserves name.
-- `util.styleText()` returns plain text for a non-TTY unless
-  `validateStream: false`.
-- `node:util` adds getCallSites, hex styleText colors, and `tty.WriteStream`.
+Pass `preload` when constructing a Bun `Worker` to run a setup module before the worker's entry point.
 
-### Text and Buffer (`1.2.12`, `1.4-3`)
+```js
+const worker = new Worker("./worker.ts", { preload: ["./setup.ts"] });
+```
 
-TextDecoder rejects labels with NUL, normalizes `.encoding`, and coerces
-`fatal`. It later supports every WHATWG encoding and all documented labels.
-Buffer search methods accept an `end` parameter.
+### Process event for worker creation (1.2.13)
 
-`node:dns/promises` exports `getDefaultResultOrder()` and `getServers()`
-(`1.4-3`).
+Register `process.on("worker", (worker) => console.log(worker.threadId))` before creating a `node:worker_threads` worker to observe its creation. The listener receives the `Worker` instance.
 
-### TTY lifecycle (`1.2.22`)
+### Runtime flags for forked processes (1.2.17)
 
-Opening `/dev/tty` after stdin closes no longer fails with `ESPIPE`, and
-`tty.ReadStream` exposes `ref()` and `unref()`.
+Pass Bun runtime flags in the `execArgv` option to `fork()` from `node:child_process`. The child can read them through `process.execArgv`.
 
-### Structured clone and namespace values (`1.4-2`)
+```js
+import { fork } from "node:child_process";
 
-`structuredClone` preserves shared identity for Date, RegExp, Error subclasses,
-Blob, File, CryptoKey and similar values, and rejects non-object transfer-list
-entries with TypeError.
+fork("./child.js", { execArgv: ["--smol"] });
+```
 
-### Miscellaneous additions
+### Transferred worker message ports (1.2.23)
 
-- `node:net` exports `SocketAddress.parse()` (`1.2.4`).
-- `DOMException` accepts `{ name, cause }` as its second argument (`1.2.13`).
-- `URLPattern` is built in with test, exec, component patterns and regexp-group
-  reporting (`1.3.4`).
-- `readline/promises` interfaces are disposable; stdout/stderr are async
-  iterable (`1.3-guide`).
-- `--zero-fill-buffers` makes unsafe Buffer allocation zero-filled (`1.2.1`).
-- `Math.sumPrecise()` performs precise summation (`1.2.18`).
-- Iterator helpers include `Iterator.prototype.includes`; cyclic Array join or
-  toString throws RangeError (`1.4-4`).
+After transferring a `MessagePort` to a `node:worker_threads` worker, receive messages with either `port.on("message", handler)` or `port.addEventListener("message", handler)`.
+
+### Uncaught exceptions in Node.js workers (1.2.14)
+
+When a `node:worker_threads` worker throws an uncaught exception, its `"error"` listener receives an `Error` object with the original error message.
+
+### Worker constructor options (1.4)
+
+`Worker` from `node:worker_threads` supports `resourceLimits`, `stdout`, `stderr`, and `eval`.
+
+### Worker environment data (1.2.13)
+
+Use `setEnvironmentData()` from `node:worker_threads` before creating a worker to make structured data available to it through `getEnvironmentData()`.
+
+```js
+// main.js
+import { Worker, setEnvironmentData } from "node:worker_threads";
+setEnvironmentData("config", { timeoutMs: 1000 });
+new Worker("./worker.js");
+```
+
+```js
+// worker.js
+import { getEnvironmentData } from "node:worker_threads";
+console.log(getEnvironmentData("config").timeoutMs); // 1000
+```
+
+### Worker heap snapshots (1.2.15)
+
+Call `worker.getHeapSnapshot()` on a `node:worker_threads` worker to capture its heap in V8 snapshot format.
+
+### Worker messaging, environment, and profiling (1.4-3)
+
+`node:worker_threads` supports `postMessageToThread()` with the receiving thread's `process` event `'workerMessage'`, plus `markAsUntransferable()` and `markAsUncloneable()`. Pass `{ env: SHARE_ENV }` to share a live, writable environment. A worker exposes `getHeapStatistics()`, `cpuUsage()`, and `startCpuProfile()`.
+
+### Worker shutdown (1.4-3)
+
+`await worker.terminate()` resolves with the exit code after the worker and any nested workers have stopped. Messages posted before exit are delivered before `'exit'`. An unsettled top-level `await` exits with code 13, and `process.abort()` inside a worker stops only that worker.
+
+### Worker startup event order (2026-09-bun-release-notes)
+
+In Bun 1.4.2, a `node:worker_threads` worker emits `'online'` before delivering its first `'message'`. The parent can await `'online'` before attaching its message listener, even when the worker posts during startup.
+
+### Worker thread options and message ports (nodejs-compatibility)
+
+`Worker` ignores `trackUnmanagedFds`, and `execArgv` only populates the worker's `process.execArgv`. Import `node:worker_threads` before calling EventEmitter-style methods such as `port.on()` on a global `MessagePort`.
+
+## Modules, VM contexts, and loaders
+
+### `createRequire()` from virtual paths (1.2.2)
+
+`createRequire()` from `node:module` can now resolve dependencies from a virtual file path that does not exist on disk. For example, `createRequire("file:///app/@vue/server-renderer")("vue")` resolves `vue` from that location in a Nuxt project under `/app`.
+
+### Cached code in `node:vm` scripts (1.2.12)
+
+`vm.Script` supports the `produceCachedData` and `cachedData` options and exposes `createCachedData()`. Pass the cache back when constructing a script from the same source.
+
+```js
+import { Script } from "node:vm";
+
+const source = "40 + 2";
+const script = new Script(source, { produceCachedData: true });
+const cachedData = script.createCachedData();
+const result = new Script(source, { cachedData }).runInNewContext();
+```
+
+### CommonJS child modules (1.2.6)
+
+`module.children` now contains the child modules loaded by the current CommonJS module through `require()`.
+
+### CommonJS detection (1.2-guide)
+
+A leading `"use strict"` marks an otherwise ambiguous module as CommonJS. Bun rewrites `require.main === module` to `import.meta.main`, so that entrypoint check can coexist with ESM imports.
+
+### CommonJS entrypoint ID (1.2.6)
+
+`module.id` is `"."` in the CommonJS entrypoint and the file's absolute path when it is loaded as a dependency.
+
+### CommonJS loader for unknown extensions (1.3-guide)
+
+`require()` loads files with unrecognized extensions as JavaScript. Review calls such as `require("./asset.custom")` if they relied on the file loader.
+
+### Compile cache file permissions (1.4-4)
+
+Files written to `NODE_COMPILE_CACHE` have mode `0600`.
+
+### Compiling functions with `node:vm` (1.2.6)
+
+Bun implements `vm.compileFunction()` for compiling a function body with named parameters. For example, `vm.compileFunction("return value * 2", ["value"])(4)` returns `8`.
+
+### Custom CommonJS extensions (1.2.9)
+
+Register a loader in `require.extensions` to handle a custom file suffix. For example, with `message.custom` beside the script, compile a CommonJS export when that file is required.
+
+```js
+require.extensions[".custom"] = (module, filename) => {
+  module._compile('module.exports = "hello";', filename);
+};
+
+console.log(require("./message.custom")); // hello
+```
+
+### Dynamic imports of unsupported Node built-ins (1.3.10)
+
+In CommonJS, a dynamic import of an unsupported `node:` module now rejects at runtime, so `try`/`catch` around `await import("node:sqlite")` can handle the failure.
+
+### ECMAScript modules in `node:vm` (1.2.15)
+
+Use `vm.SourceTextModule` to evaluate an ES module in a VM context. Resolve static imports with `link()`, then call `evaluate()` and read the module's exports from `namespace`.
+
+```js
+import vm from "node:vm";
+
+const context = vm.createContext({ multiplier: 5 });
+const entry = new vm.SourceTextModule(
+  `import { n } from "./dep.js"; export const result = n * multiplier;`,
+  { context },
+);
+await entry.link(async (specifier) => {
+  if (specifier === "./dep.js") {
+    return new vm.SourceTextModule("export const n = 10;", { context });
+  }
+  throw new Error(`Unknown import ${specifier}`);
+});
+await entry.evaluate();
+console.log(entry.namespace.result); // 50
+```
+
+### Explicit `undefined` in `node:vm` options (1.2.7)
+
+`vm.runInNewContext()` applies the default when `timeout`, `cachedData`, or `produceCachedData` is explicitly `undefined`.
+
+### Importing after a failed synchronous load (1.3.2)
+
+If `require()` or `import.meta.require()` throws while loading an ES module with top-level `await`, Bun evicts the failed load from the cache. A later `import()` can evaluate the module normally.
+
+### Module loader hooks (nodejs-compatibility)
+
+Use `Bun.plugin()` for loader customization because `module.register()` has no effect and `registerHooks()` is missing. `Module#load()`, `findPackageJSON()`, `stripTypeScriptTypes()`, and `getSourceMapsSupport()` / `setSourceMapsSupport()` are also unavailable, and `syncBuiltinESMExports()` is a no-op.
+
+### Module lookup through `NODE_PATH` (1.2.2)
+
+Set `NODE_PATH` to make packages outside the normal `node_modules` lookup tree available to Bun's module resolver.
+
+```sh
+NODE_PATH=/path/to/global/modules bun run my-script.js
+```
+
+### Module resolution hooks (1.3.2)
+
+`Module._resolveFilename` forwards the options object to overridden implementations and uses `options.paths` for lookup. A supplied `paths` value must be an array or resolution throws `ERR_INVALID_ARG_TYPE`.
+
+### Node.js built-in modules (1.4)
+
+Bun implements `node:repl`, `node:trace_events`, and `node:domain`. The `node:quic` and `node:sqlite` modules are also available.
+
+### Persistent compile cache (1.4-3)
+
+Run `NODE_COMPILE_CACHE=~/.cache/bun bun app.js` or call `enableCompileCache()` from `node:module` to cache bytecode on disk across runs.
+
+### Preserving symlinks during module resolution (1.2.9)
+
+Run `bun --preserve-symlinks app.js` or set `NODE_PRESERVE_SYMLINKS=1` to resolve dependencies relative to symlinked module paths. A package linked into an application's `node_modules` can then resolve dependencies from that directory.
+
+### Programmatic sourcemap lookup (1.2.19)
+
+Import `SourceMap` and `findSourceMap()` from `node:module`. Use `new SourceMap(payload).findEntry(line, column)` to map a generated position to its original location, or use `findSourceMap()` to retrieve a map associated with a file.
+
+### Search locations for `require.resolve()` (1.2.9)
+
+Pass `paths` to resolve a package from explicit search locations, as in `require.resolve("my-package", { paths: ["./lib", "./src"] })`.
+
+### Synthetic modules in `node:vm` (1.2.16)
+
+Use `vm.SyntheticModule` to expose values computed in JavaScript as module exports. Declare their names in the constructor and set their values with `this.setExport()` in the evaluation callback.
+
+```js
+import vm from "node:vm";
+
+const synthetic = new vm.SyntheticModule(["answer"], function () {
+  this.setExport("answer", 42);
+});
+await synthetic.link(() => {});
+await synthetic.evaluate();
+console.log(synthetic.namespace.answer); // 42
+```
+
+### Unknown built-in module errors (1.2.6)
+
+Bun preserves the `node:` prefix during resolution. Importing an unknown built-in such as `node:nonexistent` throws `ERR_UNKNOWN_BUILTIN_MODULE`.
+
+### VM contexts with ordinary globals (1.2.19)
+
+With `vm` imported from `node:vm`, create a context using `const context = vm.createContext(vm.constants.DONT_CONTEXTIFY)`. In that context, `vm.runInContext("globalThis", context) === context` is true.
+
+### VM import results and memory accounting (nodejs-compatibility)
+
+If `importModuleDynamically` returns a promise that fulfills with a `vm.Module`, `import()` resolves to the module object itself. `vm.measureMemory()` reports whole-heap figures for each context.
+
+### VM module linking and microtasks (1.4-3)
+
+`vm.SourceTextModule` supports `moduleRequests`, `linkRequests()`, `instantiate()`, and `hasTopLevelAwait()`. Use `vm.createContext({}, { microtaskMode: "afterEvaluate" })` to drain context microtasks after evaluation.
+
+### Writable `require.main` type (1.2.20)
+
+Bun's TypeScript declarations allow assignment to `require.main`.
+
+## Files, globs, and watchers
+
+### `fs.Dir` error handling (1.2.2)
+
+Closing an already-closed directory now produces `ERR_DIR_CLOSED`. `dir.read()` raises a `TypeError` for an invalid callback argument.
+
+### BigInt file descriptor stats (1.2.1)
+
+`fs.fstatSync(fd, { bigint: true })` returns `BigIntStats` with integer fields such as `size` and nanosecond timestamps such as `mtimeNs` as `bigint` values.
+
+### Defaults for an empty `fs.Stats` (1.2.1)
+
+Constructing `new fs.Stats()` without arguments gives `undefined` for numeric fields such as `size` and `mtimeMs`, and `Invalid Date` for date fields such as `mtime`.
+
+### Directory matches in filesystem globs (1.2.18)
+
+`fs.glob()`, `fs.globSync()`, and `fs.promises.glob()` now include matching directories by default. Code that opens every match as a file should filter out directories first.
+
+### Disposable temporary directories and file handles (1.4-3)
+
+`node:fs/promises` supports `await using tmp = await mkdtempDisposable("./scratch-")` for a temporary directory removed at scope exit. `FileHandle` also exposes `pull()` and `writer()`.
+
+### File watcher overflow notifications (1.4-4)
+
+On Linux and Windows, `fs.watch()` emits a `change` event with a `null` filename when the kernel event queue overflows. Rescan the watched paths if you maintain an index from watch events.
+
+### Filesystem watch options (1.4-3)
+
+Pass an `ignore` predicate to `fs.watch()` or `fs.promises.watch()` to omit matching paths. The promise API also accepts a `signal` to cancel the async iterator, as in `watch("./src", { recursive: true, ignore: path => path.includes("node_modules"), signal })`.
+
+### Multiple patterns in filesystem globs (1.2.19)
+
+`fs.glob()`, `fs.globSync()`, and `fs.promises.glob()` now accept arrays of inclusion patterns and glob strings in the `exclude` array. With `globSync` imported from `node:fs`, use `globSync(["**/*.js", "**/*.ts"], { exclude: ["dist/**"] })`.
+
+### Named pipe access on Windows (1.3.4)
+
+On Windows, `fs.access()` and `fs.accessSync()` from `node:fs` can check named pipe paths such as `\\.\pipe\my-pipe`.
+
+### Node-style filesystem globbing (1.2.2)
+
+Bun implements `fs.glob()`, `fs.globSync()`, and `fs.promises.glob()`. In this release, pass one pattern per call and work with path strings.
+
+```js
+import { glob } from "node:fs/promises";
+
+for await (const path of glob("**/*.js", {
+  cwd: "./src",
+  exclude: (path) => path.includes("node_modules"),
+})) {
+  console.log(path);
+}
+```
+
+### Optional glob options (1.2.17)
+
+`fs.glob()`, `fs.promises.glob()`, and `fs.globSync()` now accept calls that omit the options argument. For example, `globSync("*.js")` from `node:fs` searches the current directory.
+
+### Path glob matching (nodejs-compatibility)
+
+`path.matchesGlob()` matches dotfiles with `*` and lacks extglob support.
+
+### Polling file watcher events (1.2.18)
+
+An `fs.watchFile()` watcher emits `stop` on the next tick after `watcher.stop()`. Changes to access time alone no longer emit a `change` event.
+
+### Read lines from a file handle (1.3.1)
+
+`FileHandle.readLines()` from `node:fs/promises` lets you iterate over lines with `for await`. It accepts stream options such as `encoding` and handles empty lines and CRLF line endings.
+
+```js
+import { open } from "node:fs/promises";
+
+const file = await open("file.txt");
+try {
+  for await (const line of file.readLines({ encoding: "utf8" })) {
+    console.log(line);
+  }
+} finally {
+  await file.close();
+}
+```
+
+### Recursive `mkdirSync()` paths on Windows (1.2.13)
+
+When recursively creating an absolute path on Windows, `fs.mkdirSync()` returns the first directory it created with the `\\?\` prefix. For example, `mkdirSync("C:\\path\\to\\directory", { recursive: true })` returns `\\?\C:\path` if `C:\path` is the first directory created.
+
+### Recursive file watching on Linux (1.3.14)
+
+`fs.watch(dir, { recursive: true })` picks up subdirectories created after the watch starts. A watched file that is deleted and recreated emits `change` again on subsequent edits.
+
+### Recursive removal with `node:fs` (1.4-2)
+
+`fs.rmdir(path, { recursive: true })` now throws `ERR_INVALID_ARG_VALUE`. Use `await fs.rm(path, { recursive: true, force: true })` with `node:fs/promises`. Omit unset `recursive`, `force`, `retryDelay`, and `maxRetries` options instead of passing `undefined` explicitly.
+
+### Temporal file timestamps (nodejs-compatibility)
+
+`fs.Stats` lacks `atimeInstant`, `mtimeInstant`, `ctimeInstant`, and `birthtimeInstant`.
+
+## Streams, terminals, encoding, and compression
+
+### `TextDecoder` encoding labels (1.2.12)
+
+Encoding labels containing a NUL byte now throw a `RangeError`. The `.encoding` property returns the normalized name for every supported encoding, so `new TextDecoder("utf-16be").encoding` returns `"utf-16be"`.
+
+### `TextDecoder` fatal option coercion (1.2.12)
+
+`TextDecoder` now coerces `fatal` to a boolean. In JavaScript, `new TextDecoder("utf-8", { fatal: 1 }).fatal` is `true`, and passing `0` or `null` makes it `false`.
+
+### Async iteration on standard output and error (1.2.20)
+
+`process.stdout` and `process.stderr` expose `[Symbol.asyncIterator]` when backed by a TTY or pipe.
+
+### Compression dictionaries (1.4-3)
+
+`node:zlib` supports Brotli and Zstandard dictionaries.
+
+### Disposable promise-based readline interfaces (1.2.21)
+
+`createInterface()` from `node:readline/promises` now implements `Symbol.dispose` and can be declared with `using` to close it at scope exit.
+
+### Experimental iterable streams (1.4-3)
+
+Run `bun --experimental-stream-iter app.js` to import `node:stream/iter` and `node:zlib/iter`.
+
+### Interactive input after piped stdin (1.2.22)
+
+After piped stdin ends, `createReadStream("/dev/tty")` can read interactive input from the controlling terminal. `tty.ReadStream` also supports `ref()` and `unref()` to control whether it keeps the event loop alive.
+
+### Legacy encodings in TextDecoder (1.4-3)
+
+`TextDecoder` recognizes every WHATWG encoding label, including previously missing single-byte encodings such as `new TextDecoder("iso-8859-5")`.
+
+### Monitor Web Stream completion (1.4-4)
+
+`finished(stream, callback)` from `node:stream` accepts WHATWG `ReadableStream` and `WritableStream` instances.
+
+### Raw terminal input on Windows (1.2.23)
+
+On Windows, `process.stdin.setRawMode(true)` now handles virtual terminal control sequences, including bracketed paste.
+
+### Readline commit errors (1.2.11)
+
+In `node:readline/promises`, `Readline.commit()` now rejects on write errors. Handle the rejection when applying queued terminal operations such as `clearLine()`.
+
+### Stream state checks (nodejs-compatibility)
+
+`stream.isReadable()`, `stream.isWritable()`, `stream.isErrored()`, and `Readable.isDisturbed()` work only with Node.js streams.
+
+### Terminal resize events on Windows (1.3.3)
+
+When the Windows terminal changes size, `process.stdout` emits a `resize` event and the process receives `SIGWINCH`.
+
+### TTY streams on redirected descriptors (nodejs-compatibility)
+
+`node:tty` streams extend filesystem streams. Constructing one on a non-terminal file descriptor succeeds with `isTTY` set to `false`.
+
+### Zstandard in `node:zlib` (1.2.17)
+
+`node:zlib` now supports Zstandard compression and decompression through its synchronous, asynchronous, and streaming APIs.
+
+## Diagnostics, instrumentation, and profiling
+
+### ArrayBuffer heap snapshots (1.3.10)
+
+Pass `"arraybuffer"` as the second argument to `Bun.generateHeapSnapshot("v8", ...)` to get UTF-8 JSON bytes that can go straight to disk.
+
+```js
+await Bun.write("heap.heapsnapshot", Bun.generateHeapSnapshot("v8", "arraybuffer"));
+```
+
+### Chrome DevTools inspector (1.4-3)
+
+Open a discoverable inspector with `inspector.open(9229, "127.0.0.1")` from `node:inspector`, get its endpoint with `inspector.url()`, and use `waitForDebugger()` to block until a debugger attaches. The inspector also supports the V8 `Profiler` coverage methods.
+
+### Continuous profiling with `dd-trace` (1.4)
+
+`dd-trace` supports request tracing on Bun, and `@datadog/pprof` supports continuous CPU profiling.
+
+### Diagnostics channels (nodejs-compatibility)
+
+Keep a reference to a `Channel` while using it because a subscription alone does not keep it alive. Built-in `http.server.*`, `net`, `module`, `console`, `child_process`, and `worker_threads` channels and `boundedChannel()` are unavailable.
+
+### HTTP and filesystem instrumentation (1.4)
+
+OpenTelemetry's `@opentelemetry/instrumentation-http` and `@opentelemetry/instrumentation-fs` export spans for `node:http` and `node:fs`. Their `shimmer` and `require-in-the-middle` dependencies can patch bundled code.
+
+### Inspector session commands (nodejs-compatibility)
+
+`node:inspector` and `node:inspector/promises` sessions support `Profiler`, `Runtime.enable`, and `NodeTracing`. `Runtime.evaluate` and `HeapProfiler` are unavailable through `Session`, and `inspector.open()` throws in a worker.
+
+### Node trace event files (1.4-3)
+
+Run `bun --trace-events-enabled --trace-event-categories=node.fs.async,node.http app.js` to capture filesystem and HTTP events. Bun writes Chrome trace data to `node_trace.<rotation>.log` by default. Change the filename with `--trace-event-file-pattern`.
+
+### Performance histograms and event-loop delay (1.2.5, 1.2.15, 1.2.22)
+
+**1.2.5:**
+
+Calling `monitorEventLoopDelay()` or `createHistogram()` from `node:perf_hooks` now throws because these functions are pending implementation.
+
+**1.2.15:**
+
+`createHistogram()` is now implemented. Set `lowest`, `highest`, and `figures` to configure the recording range and precision.
+
+```js
+import { createHistogram } from "node:perf_hooks";
+
+const histogram = createHistogram({ lowest: 1, highest: 1_000_000, figures: 3 });
+histogram.record(100);
+histogram.record(200);
+console.log(histogram.percentile(50));
+```
+
+**1.2.22:**
+
+`monitorEventLoopDelay()` from `node:perf_hooks` is now implemented. Use `histogram.enable()` and `histogram.disable()` to control sampling, and read values such as `histogram.percentile(99)` in nanoseconds.
+
+### Performance observation (nodejs-compatibility)
+
+Use `PerformanceObserver` from `node:perf_hooks` to observe `function`, `net`, `http`, and `http2` entries. The runtime emits no `gc`, `dns`, or `resource` entries, and importing `node:perf_hooks` adds `timerify()`, a zero-valued `eventLoopUtilization()`, and placeholder `nodeTiming` to global `performance`.
+
+### Process diagnostics and control (nodejs-compatibility)
+
+`process.getActiveResourcesInfo()`, `_getActiveHandles()`, and `_getActiveRequests()` return empty arrays, and `process.report.writeReport()` writes nothing. Setting `process.title` has no effect on macOS and Linux, and `process.setSourceMapsEnabled()` is a no-op.
+
+### Programmatic CPU profiling (1.3.7)
+
+`node:inspector` and `node:inspector/promises` support `Profiler.enable`, `Profiler.disable`, `Profiler.start`, `Profiler.stop`, and `Profiler.setSamplingInterval`. Stopping returns the CPU profile in Chrome DevTools Protocol format.
+
+```js
+import inspector from "node:inspector/promises";
+
+const session = new inspector.Session();
+session.connect();
+await session.post("Profiler.enable");
+await session.post("Profiler.start");
+const { profile } = await session.post("Profiler.stop");
+session.disconnect();
+```
+
+### Trace timing and categories (nodejs-compatibility)
+
+Bun writes `node:trace_events` output at process exit. The `node.async_hooks` category records timers only, and the `v8` category is a placeholder.
+
+### V8 profiling and string inspection (1.4-3)
+
+`node:v8` provides `GCProfiler` and `isStringOneByteRepresentation()`.
+
+## Process, timers, async context, and remaining differences
+
+### Async hooks and message context (nodejs-compatibility)
+
+Low-level async IDs are always `0`, including `EventEmitterAsyncResource.asyncId`, and `createHook()` callbacks are limited to `init` for `process.nextTick()`. `AsyncLocalStorage` context does not propagate into `MessagePort`, `BroadcastChannel`, or `Worker` events.
+
+### Async stack frames in native errors (1.3.12)
+
+Errors from native APIs such as `Bun.write()`, `node:fs`, `node:http`, and `node:dns` can now include asynchronous caller frames. `Error.captureStackTrace()` also includes async frames.
+
+### Available memory on Linux (1.3.13)
+
+`os.freemem()` uses `MemAvailable` from `/proc/meminfo`, which includes reclaimable page cache.
+
+### Clearing immediates and timers (1.2.18)
+
+Use `clearImmediate()` for `setImmediate()` handles. Use either `clearTimeout()` or `clearInterval()` for handles from `setTimeout()` and `setInterval()`.
+
+### Console output capture (nodejs-compatibility)
+
+The global console writes directly to the stdout and stderr file descriptors, bypassing replacements for `process.stdout.write` and `process.stderr.write`. `console.trace()` writes to stdout, and `console.time*()` writes to stderr.
+
+### CPU limits in Linux containers (1.3.12)
+
+`os.availableParallelism()` and `navigator.hardwareConcurrency` now account for Linux cgroup CPU limits, so applications can size worker pools to their container quota.
+
+### Environment files in Node mode (1.4-2)
+
+When Bun runs as `node` through `bun --bun`, `bunx --bun`, or a `node` symlink, it skips automatic loading of `.env`, `.env.local`, and mode-specific env files. Pass `node --env-file=.env ./app.js` to load a file explicitly.
+
+### Exceptions in native callbacks (1.4-2)
+
+Exceptions thrown inside `node:fs`, `node:dns`, or `crypto.pbkdf2()` callbacks now reach `uncaughtException`. Handle recoverable exceptions inside the callback or update error monitoring to listen for that event.
+
+### IPv6 interface scope IDs (1.2.19)
+
+Read the IPv6 scope ID from `scopeid` on entries returned by `os.networkInterfaces()`. Code that read `scope_id` needs the new field name.
+
+### Late rejection handlers (1.2.17)
+
+`process.on("rejectionHandled", handler)` now observes promises that acquire a rejection handler after being reported as unhandled.
+
+### Legacy assertion semantics (nodejs-compatibility)
+
+Legacy `assert.deepEqual()` applies `Bun.deepEquals()` rules and skips Node's loose `==` coercion. Function-valued and printf-style assertion messages receive no special formatting.
+
+### Legacy domain error handling (nodejs-compatibility)
+
+`Domain` catches synchronous exceptions inside `run()` and `bind()` and errors from emitters passed to `add()`. Errors from timers, `process.nextTick()`, promises, and other async callbacks bypass the domain.
+
+### Live parent process IDs (1.3.13)
+
+`process.ppid` reflects the current parent process on each read, so it can observe reparenting after the original parent exits.
+
+### Native error classification for pnpm (1.2.2)
+
+`util.types.isNativeError()` now returns `true` for Bun's `ResolveMessage` and `BuildMessage` errors, allowing pnpm to run under Bun.
+
+### Negated options and default arguments in `util.parseArgs()` (1.2.11)
+
+Set `allowNegative: true` to accept `--no-<name>` for a boolean option and set its value to `false`. When `args` is omitted, `parseArgs()` reads the command-line arguments from `process.argv`.
+
+```js
+import { parseArgs } from "node:util";
+
+const { values } = parseArgs({
+  args: ["--no-color"],
+  options: { color: { type: "boolean" } },
+  allowNegative: true,
+});
+console.log(values.color); // false
+```
+
+### Node-compatible interactive mode (1.4-3)
+
+Run `bun --interactive` to open the Node-compatible `node:repl` with top-level `await`, completion, and persistent history.
+
+### Node.js 25 types (1.3.5)
+
+`@types/bun` supports `@types/node@25`, including the `process.noDeprecation` declaration in `@types/node@25.0.2`.
+
+### Node.js 26 compatibility (1.4-2)
+
+`process.versions.modules` is `147`, so packages that select native addon binaries by `NODE_MODULE_VERSION` need a build for that ABI. Replace `res.writeHeader()` with `res.writeHead()`. A paused binary readable's size-less `read()` returns one buffered chunk, so drain it until `read()` returns `null`. Streams configured with `setEncoding()` still return their full buffered string.
+
+### OS user information (nodejs-compatibility)
+
+`os.userInfo()` takes `username`, `shell`, and `homedir` from `USER`, `SHELL`, and `HOME`. On Linux ARM64, `os.machine()` returns `"arm64"`.
+
+### Passing an AbortController to promise timers (1.2.16)
+
+Functions in `node:timers/promises` now accept an `AbortController` directly as the options argument. For example, `setTimeout(100, undefined, controller)` rejects with an `AbortError` if `controller.abort()` is called before the timer completes.
+
+### Process environment and warning flags (1.4-3)
+
+Assigning `process.env.TZ` changes the local-time rendering of existing `Date` instances, values assigned to `process.env` become strings, and `structuredClone(process.env)` works. Bun honors `--no-warnings`, `--trace-warnings`, `--trace-deprecation`, `--redirect-warnings`, and `--disable-warning`.
+
+### Process memory-pressure notifications (1.4)
+
+Listen for `memoryPressure` on `process` to release caches when the OS is low on memory. macOS reports `warning` or `critical`, and Linux and Windows report `critical`.
+
+```js
+const cache = new Map();
+process.on("memoryPressure", () => cache.clear());
+```
+
+### Process reports on Windows (1.2.23)
+
+On Windows, `process.report.getReport()` now returns diagnostics that include system information, JavaScript heap statistics, stack traces, and loaded libraries.
+
+### Promisifying promise-returning functions (1.2.13)
+
+`util.promisify()` now warns when the wrapped function already returns a promise. Call promise-returning functions directly to avoid the warning.
+
+### Referencing event-loop resources (1.2.11)
+
+Use `process.unref(resource)` to let the process exit while the resource is still active and `process.ref(resource)` to make it keep the process alive again. The functions accept timers and custom objects with `ref()` and `unref()` methods or `Symbol.for("nodejs.ref")` and `Symbol.for("nodejs.unref")` hooks.
+
+```js
+const interval = setInterval(() => {}, 1000);
+process.unref(interval);
+```
+
+### Reported Node.js version (1.2.18)
+
+`process.version` now returns `"v24.3.0"` and `process.versions.node` returns `"24.3.0"`.
+
+### Runtime feature detection (1.2.19)
+
+`process.features.typescript` is `"transform"`. The `require_module` and `openssl_is_boringssl` properties on `process.features` are both `true`.
+
+### Scoped async context (1.4-3)
+
+`AsyncLocalStorage` accepts `defaultValue` and `name`. Use `withScope()` with `using` to restore the previous context when the block ends.
+
+```js
+import { AsyncLocalStorage } from "node:async_hooks";
+const requestId = new AsyncLocalStorage({ defaultValue: "-", name: "requestId" });
+{
+  using scope = requestId.withScope("abc");
+  console.log(requestId.getStore()); // abc
+}
+console.log(requestId.getStore()); // -
+```
+
+### Structured clone transfer limits (nodejs-compatibility)
+
+Only `ArrayBuffer` and `MessagePort` are transferable, so web streams cannot go in a transfer list for `postMessage()` or `structuredClone()`. Cloned `Error` objects lose their `cause`.
+
+### Suppress process warnings (1.2.19)
+
+Bun now honors `NODE_NO_WARNINGS=1` when running scripts.
+
+### Utility API gaps (nodejs-compatibility)
+
+`node:util` lacks `diff()`, `transferableAbortSignal()`, and `transferableAbortController()`. `debuglog()` ignores its callback and returns a logger without an `enabled` property.
+
+### WASI commands and process exit (nodejs-compatibility)
+
+Run a WASI command with `bun ./program.wasm`, or use the `WASI` instance's `wasiImport` when instantiating it yourself. `getImportObject()` and `initialize()` are unavailable, and the `version`, `returnOnExit`, `stdin`, `stdout`, and `stderr` options are ignored, so a guest call to `proc_exit` exits the host process.
+
+### Windows console signals (1.3.14)
+
+On Windows, `process.on("SIGHUP", handler)` handles console-window closure and `process.on("SIGBREAK", handler)` handles Ctrl+Break.

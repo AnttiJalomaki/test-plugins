@@ -1,33 +1,23 @@
 # Troubleshooting
 
-### Localizing a udev hotplug failure
-Trace hotplug across its boundaries: confirm the USB add/remove in `lsusb` and kernel logs, then look for `gpsd.hotplug` invocation, and finally for the daemon receiving the add over its control socket. A packaged installation can be isolated with a foreground daemon and a manual handler call; if the handler runs but the daemon sees no add, check that both use the same control-socket path.
+## Isolate gpsd from systemd socket activation
+
+Stop both `gpsd.socket` and `gpsd.service` before launching a foreground test, since a connection to an active socket can start the daemon again. If the packaged daemon still comes back, the troubleshooting guide disables both units and reboots before testing.
 
 ```sh
-gpsd -N -n -F /run/gpsd.sock -D 5
-cd /lib/udev
-./gpsd.hotplug add /dev/ttyUSB0
+sudo systemctl stop gpsd.socket gpsd.service
 ```
 
-### Systemd socket activation owns the daemon lifecycle
-Stopping `gpsd.service` alone is insufficient because `gpsd.socket` can activate it again; stop both units for a temporary shutdown. For isolated manual debugging on a packaged Debian system that reactivates them, disable both as well and reboot before launching the foreground daemon.
+## Start polling at boot under systemd
 
-```sh
-systemctl stop gpsd.socket gpsd.service
-systemctl disable gpsd.socket gpsd.service
-```
+On Debian and Ubuntu, set `DEVICES` and include `-n` in `GPSD_OPTIONS` in `/etc/default/gpsd`, then enable the service itself at boot so polling can begin before a client connects. Save the unit as `/etc/systemd/system/gpsd.service`, run `sudo systemctl daemon-reload`, and apply its install settings with `sudo systemctl reenable gpsd.service`.
 
-### Always-on systemd service
-Debian-family packages normally let a client connection activate GPSD through `gpsd.socket`; a time-service host that must poll before any client connects can install an always-on service using the packaged environment and `-n` in `GPSD_OPTIONS`. After creating the unit, run `systemctl daemon-reload` and `systemctl reenable gpsd.service`.
-
-```systemd
+```ini
 [Unit]
 Requires=gpsd.socket
-After=chronyd.service
 
 [Service]
 EnvironmentFile=-/etc/default/gpsd
-EnvironmentFile=-/etc/sysconfig/gpsd
 ExecStart=/usr/sbin/gpsd -N $GPSD_OPTIONS $DEVICES
 
 [Install]
@@ -35,32 +25,69 @@ WantedBy=multi-user.target
 Also=gpsd.socket
 ```
 
-### Remote access with a systemd-owned socket
-`-G` makes GPSD accept non-loopback clients, but it is not enough when systemd owns the listening sockets: set `GPSD_OPTIONS="-Gn"`, use `systemctl edit --full gpsd.socket` to replace the loopback TCP listener, open port 2947 in the firewall, and restart both units.
+## Remote access with a systemd-owned socket
 
-```systemd
+When systemd opens the listeners, set `-G` in `GPSD_OPTIONS` and use `sudo systemctl edit --full gpsd.socket` to replace the IPv4 loopback listener with a reachable address. Retain the installed Unix control socket path and restart both units with `sudo systemctl restart gpsd.socket gpsd.service`.
+
+```ini
 [Socket]
 ListenStream=/run/gpsd.sock
+ListenStream=[::1]:2947
 ListenStream=0.0.0.0:2947
 SocketMode=0600
 ```
 
-### USB-serial hotplug false positives
-Because USB has no GPS or generic USB-to-serial device class, the hotplug rules match known bridge-chip vendor/product IDs and may stash a modem or microcontroller path as a possible GPS. GPSD delays device configuration until it recognizes a sensor and uses exclusive-open checks, but a losing process can still hit an open race; disable GPSD hotplug and start it with the GPS path explicitly if that conflict matters.
+## Trace udev registration
 
-### Minimal reproducible receiver captures
-Capture untouched receiver data with `gpscat` or raw `gpspipe`, replay it through `gpsfake`, repeatedly halve the log to the smallest reproducer, and use `gpsfake -l` to identify the triggering sentence or packet. For decoder crashes, verify that the minimized input also fails under `gpsdecode`; useful annotated logs prefix only `#` header lines and identify the receiver, chipset/firmware, date, and location.
+If the kernel creates the tty but gpsd sees no add event, watch the foreground daemon while invoking the installed hotplug handler in a second terminal. If the manual call works, check the adapter's USB vendor and product IDs against `gpsd.rules` and check how udev invokes the handler. If the call never reaches gpsd, compare the handler's control-socket path with `-F`.
 
 ```sh
-gpspipe -R -n 100 > receiver.log
+sudo gpsd -N -n -D 5 -F /run/gpsd.sock
 ```
 
-### Distinguishing receiver clock-lag signatures
-A fixed leap-second-sized lag present immediately after startup usually means the receiver forgot its leap-second correction; wait up to about 20 minutes for the almanac update. SiRF binary timestamps that start correct and progressively fall behind instead indicate that a full report flood cannot clear a 4800-baud link before the next epoch, so raise it to at least 9600 baud.
+```sh
+cd /lib/udev
+sudo ./gpsd.hotplug add /dev/ttyUSB0
+```
 
-### SiRF static-navigation control
-For a SiRF receiver whose reported speed fluctuates while stationary, the interactive `M` command in `gpsmon` enables static-navigation mode. It freezes the solution after three seconds below 1.2 m/s and resumes updates above 1.4 m/s.
+## Verify that a registered tty opened
 
-### Stable device paths across suspend
-During suspend/resume, Linux can recreate a still-open USB serial receiver under a different `/dev/ttyUSBn`, leaving GPSD attached to the old descriptor. Define a udev-managed stable symlink keyed to that receiver and give the symlink, rather than the enumerated tty name, to GPSD.
+The log message `stashing device /dev/ttyUSB0 at slot 0` can appear even before the device node exists. While a client is watching, use `sudo lsof /dev/ttyUSB0` to confirm gpsd opened it or identify a competing process such as ModemManager.
 
+## Garmin binary USB on Linux
+
+If a Garmin binary USB receiver fails to attach, check whether the `garmin_gps` kernel module is blacklisted. After removing the blacklist entry, load the module with `sudo modprobe garmin_gps`.
+
+## Preset framing for hotplugged receivers
+
+GPSD tries the tty's existing speed and framing first, including for devices added with `gpsdctl`. Preset a port before registration when automatic probing struggles with an unusual frame such as 115200 baud at 8O1.
+
+```sh
+stty -F /dev/ttyS0 115200 cs8 parenb parodd -cstopb
+```
+
+## Keep a stable USB receiver path across suspend
+
+Linux can assign a different `ttyUSB` number on resume while gpsd still holds the old device open. Match the receiver's USB vendor ID from `lsusb` in the persistent udev rule and give gpsd the symlink the rule maintains. [Persistent USB GPS rules](https://gpsd.gitlab.io/gpsd/70-persistent-usb-gps.rules)
+
+## SiRF receiver time errors
+
+If SiRF binary timestamps are correct at startup and fall progressively behind at 4800 baud, raise the line speed to at least 9600 baud so each reporting burst can finish before the next fix. A persistent one-second offset can occur with firmware `2.3.2-GSW2-2.05.024-C1Prod1.1`, which can send a malformed `MID52` leap-second report and leave gpsd using its compiled-in offset.
+
+## SiRF static navigation thresholds
+
+With static navigation enabled, a SiRF receiver freezes position after three seconds below 1.2 m/s and resumes position updates above 1.4 m/s. Account for that behavior when investigating missing movement at walking speed.
+
+## Check whether SBAS corrections are in use
+
+The sky view can show an SBAS satellite such as PRN 138 even when its corrections are unused, and some receivers apply corrections without marking the satellite as used. GGA fix quality `2` in field 6 confirms differential corrections, which usually means SBAS on a standalone consumer receiver.
+
+## Annotate a reproducible receiver capture
+
+Keep the smallest packet span that still reproduces the problem in `gpsfake`, with the receiver bytes unchanged after the LF-terminated header. Include the receiver and chipset or firmware in the header, and use colon-free comment lines to identify any no-fix, stationary-fix, and moving-fix spans.
+
+```text
+# Name: Receiver model
+# Chipset: Chipset and firmware revision
+# Capture begins without a fix
+```

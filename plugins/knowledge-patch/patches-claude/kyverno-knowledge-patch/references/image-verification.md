@@ -1,108 +1,119 @@
 # Image Verification
 
-## Dedicated Image Policy
+## `ImageValidatingPolicy` and dynamic attestors
 
-`ImageValidatingPolicy` separates image verification into
-`policies.kyverno.io/v1alpha1` in 1.14.0. Use the API version served by the
-target cluster; the family moved to `v1beta1` in 1.16.0 and stable `v1` in
-1.17.0.
+(1.14.0)
 
-The policy can:
-
-- select image references with globs or CEL;
-- verify signatures and attestations, including SBOMs;
-- extract images from arbitrary JSON payloads rather than only Pod-shaped
-  resources;
-- obtain certificates dynamically through CEL;
-- inspect OCI registry metadata with CEL.
-
-Example with a certificate loaded from a ConfigMap:
+`ImageValidatingPolicy` can extract image references from JSON, match references using globs or CEL, and verify signatures and attestations. This policy denies Pod creation when a matched container image lacks a verified Notary signature. Store the PEM certificate in the `certificate` key of the `keys` ConfigMap in the Pod's namespace.
 
 ```yaml
-apiVersion: policies.kyverno.io/v1
+apiVersion: policies.kyverno.io/v1alpha1
 kind: ImageValidatingPolicy
 metadata:
-  name: check-images
+  name: verify-ghcr-images
 spec:
+  validationActions: [Deny]
   matchConstraints:
     resourceRules:
-      - apiGroups: [""]
+      - apiGroups: ['']
         apiVersions: [v1]
         operations: [CREATE]
         resources: [pods]
+  matchImageReferences:
+    - glob: ghcr.io/*
   variables:
     - name: cm
       expression: resource.Get("v1", "configmaps", object.metadata.namespace, "keys")
-  matchImageReferences:
-    - glob: ghcr.io/*
   attestors:
     - name: notary
       notary:
         certs:
           expression: variables.cm.data.certificate
   validations:
-    - expression: images.containers.map(
-        image,
-        verifyImageSignatures(image, [attestors.notary])
-      ).all(e, e > 0)
-      message: failed to verify image with notary cert
+    - expression: >-
+        images.containers.map(img, verifyImageSignatures(img, [attestors.notary])).all(count, count > 0)
+      message: Each matched image must have a verified Notary signature
 ```
 
-Grant only the resource-read permissions needed by dynamic certificate lookup.
-Offline testing must supply or emulate the external resource data.
+Set `attestors[].notary.certs.value` for a literal certificate. To reference an SBOM published as an OCI referrer, declare a named entry in `spec.attestations` with `referrer.type: sbom/cyclone-dx`.
 
-## Namespaced Verification
+## Image policy match constraints
 
-`NamespacedImageValidatingPolicy` arrived in 1.16.0. It mirrors
-`ImageValidatingPolicy` but applies only in its own namespace, enabling
-team-owned enforcement and narrower RBAC. Kyverno 1.18.0 disables HTTP calls
-from namespaced policies by default, so any HTTP-dependent verification must be
-explicitly enabled and restricted.
+(2026-11-kyverno-kyverno-release-notes)
 
-## Exception-Provided Images
+Kyverno rejects an `ImageValidatingPolicy` with empty `matchConstraints`. Declare the resources the policy should match.
 
-Since 1.16.0, `PolicyException.spec.images` may carry allowed image patterns.
-A referenced policy reads them through `exceptions.allowedImages`, allowing
-the policy to bypass verification only for a listed image rather than exempting
-the entire workload.
+## Image validation webhook settings
 
-```cel
-string(container.image) in exceptions.allowedImages
+(1.14.0-update-2)
+
+Set `spec.webhookConfiguration.timeoutSeconds` on an `ImageValidatingPolicy` to configure the admission webhook timeout. Set `spec.failurePolicy` to `Ignore` to allow admission to continue if evaluation fails.
+
+```yaml
+spec:
+  webhookConfiguration:
+    timeoutSeconds: 20
+  failurePolicy: Ignore
 ```
 
-Combine this with `policyRefs` and narrow CEL `matchConditions`. Decide whether
-the matching exception should report the default `skip` or set
-`spec.reportResult: pass`.
+## Wildcard image extraction and array filtering
 
-## Cosign Compatibility
+(2026-09-kyverno-kyverno-release-notes)
 
-Image verification supports Cosign v3 features as of 1.17.0, maintaining
-compatibility with the evolving Sigstore ecosystem. Test existing attestors and
-verification material when upgrading Cosign-dependent workflows.
+Wildcard image extraction skips scalar branches when expanding a wildcard path.
 
-## Legacy ClusterPolicy Registry Credentials
+(2026-10-kyverno-kyverno-release-notes)
 
-For legacy `ClusterPolicy` image verification in 1.18.0,
-`imageRegistryCredentials.secrets` accepts cross-namespace Secret references in
-`namespace/name` form:
+Use the `filter` field on an `imageExtractors` entry to restrict which elements of a wildcard-matched array contribute image references.
+
+## Keyless signing certificate extensions
+
+(2026-10-kyverno-kyverno-release-notes)
+
+`ImageValidatingPolicy` supports `additionalExtensions` in its keyless signing configuration to check additional signing certificate extensions.
+
+## Cosign versions and signature annotations
+
+(1.17.0)
+
+Image verification supports signatures from Cosign v3.
+
+(2026-10-kyverno-kyverno-release-notes)
+
+Kyverno now correctly verifies signature annotations with both Cosign v2 and v3.
+
+## Admission-time image verification
+
+(2026-10-kyverno-kyverno-release-notes)
+
+Kyverno verifies images at admission even when earlier processing supplied verification metadata. It also caps registry reads during verification.
+
+## Image attestations and referrers
+
+(2026-11-kyverno-kyverno-release-notes)
+
+`ImageValidatingPolicy` selects the newest matching attestation. Image verification fails closed for unverified OCI referrers.
+
+## Namespaced image policy credentials
+
+(2026-11-kyverno-kyverno-release-notes)
+
+Registry credentials for a namespaced image policy are scoped to its namespace.
+
+## Legacy ClusterPolicy registry credentials
+
+(1.18.0)
+
+A `verifyImages` entry accepts `namespace/name` references in `imageRegistryCredentials.secrets`. Image verification also uses the Pod's `imagePullSecrets` automatically for registry authentication.
 
 ```yaml
 imageRegistryCredentials:
   secrets:
-    - tenant-a/registry-credentials
+    - team-a/regcred
 ```
 
-Kyverno also automatically uses a Pod's `imagePullSecrets` as registry
-credentials. This allows each namespace to manage access to its own private
-registries. Preserve least privilege when Kyverno reads cross-namespace
-Secrets.
+## Background scans for autogenerated image policies
 
-## CLI and Reports
+(2026-09-kyverno-kyverno-release-notes)
 
-Since 1.14.0, the CLI can evaluate `ImageValidatingPolicy` against arbitrary
-JSON payloads, such as a Dockerfile represented as JSON. This permits
-pre-cluster verification of images extracted from non-Kubernetes payloads.
-
-Generated `PolicyReport` results identify the producing policy type, for
-example `source: KyvernoImageValidatingPolicy`, and link results to evaluated
-resources through owner references.
+Background scans now discover workloads matched by autogenerated `ImageValidatingPolicy` and `NamespacedImageValidatingPolicy` rules. Reports can include existing workloads evaluated through those rules.

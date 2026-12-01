@@ -1,190 +1,223 @@
 ---
 name: keycloak-knowledge-patch
 description: Keycloak
-version: "26.7.0"
+version: "26.8.2"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Keycloak Knowledge Patch
 
-Use this skill for Keycloak implementation, configuration, authentication,
-administration, extension, operation, and upgrade work. Establish the exact
-server, Operator, adapter, and client-library versions before applying
-version-dependent guidance. Prefer the deployment's manifests, configuration,
-code, and observed behavior when they differ from general guidance.
+# Keycloak compatibility guidance
+
+Load this skill when configuring Keycloak, upgrading deployments or extensions,
+building authentication flows, or integrating its administration and token APIs.
+Use the quick references below for common changes and the topic references for
+complete conditions, examples, permissions, and release-specific behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Admin, Account, and Organization APIs](references/admin-account-and-organizations.md) | Client Admin API, Account REST, SCIM, organizations, permissions, realm search, and corrected API behavior |
-| [Identity and Authentication](references/identity-and-authentication.md) | Redirects, origins, consent, logout delivery, browser flows, passkeys, assurance, session limits, X.509, and authorization resources |
-| [Protocols, Token Exchange, and Brokering](references/protocols-token-exchange-and-brokering.md) | Standard and legacy exchange, external tokens, OID4VCI, ID-JAG, SSF, AuthZEN, SAML step-up, delegation, DPoP, and parameterized scopes |
-| [Server, Operator, and Observability](references/server-operator-and-observability.md) | Quarkus configuration, builds, health, queues, trust, datasources, clustering, caches, proxies, metrics, storage, Kubernetes, and shutdown |
-| [Upgrades, Extensions, and Themes](references/upgrades-extensions-and-themes.md) | Major-version migrations, JavaScript, themes, User Profile, representations, SPIs, events, registration, feature changes, and extension lifecycle |
-
-## Working method
-
-1. Identify the exact Keycloak image and Operator versions from deployment
-   manifests, build metadata, or startup output.
-2. Identify separately versioned consumers such as `keycloak-js`, Java
-   extensions, themes, adapters, generated clients, and custom resources.
-3. Load the reference matching the task. For an upgrade, load both the
-   operational and extension/theme references, plus any protocol reference
-   used by the deployment.
-4. Treat preview and experimental features as explicit opt-ins. Verify their
-   feature flags and profile before depending on endpoints or persisted data.
-5. Test authentication, token refresh, logout, proxy, readiness, database, and
-   rolling-upgrade behavior at their actual boundaries.
-6. Preserve exact option spelling and distinguish build-time options from
-   runtime configuration.
+| [Admin, Account, and Organization APIs](references/admin-account-and-organizations.md) | Client API filters, account consent, delegated administration, organizations, SCIM, workflows |
+| [Identity and Authentication](references/identity-and-authentication.md) | Flow construction, step-up, WebAuthn, session limits, profiles, LDAP, credentials, authorization |
+| [Protocols, Token Exchange, and Brokering](references/protocols-token-exchange-and-brokering.md) | Standard and legacy exchange, delegation, scopes, brokering, client policies, logout, SSF |
+| [Server, Operator, and Observability](references/server-operator-and-observability.md) | Configuration, containers, HTTP, TLS, databases, clustering, Operator, metrics, events |
+| [Upgrades, Extensions, and Themes](references/upgrades-extensions-and-themes.md) | Session migration, imports, Java APIs, JavaScript adapters, testing, themes |
 
 ## Breaking changes and deprecations
 
-### Preserve sessions during major upgrades
+- Replace `--features=dynamic-scopes` with `--features=parameterized-scopes`.
+  Migrate custom `ClientScopeModel` code to the `parameterized` methods and
+  constants. REST payloads use `parameterized.scope.type`; custom regexps use
+  `parameterized.scope.regexp` without the scope-name prefix.
+- Remove `--features=token-exchange-external-internal:v2` and use standard token
+  exchange. Remove `spi-user-sessions--infinispan--use-batches` and
+  `spi-user-sessions--infinispan--max-batch-size` from server configuration.
+- Multi-cluster v1 (`--features=multi-site`) is deprecated in favor of
+  `--features=stateless`. Multi-cluster v2 and `stateless` are supported, with
+  `stateless` disabled by default.
+- Volatile sessions, `clusterless`, and reliance on the route in the
+  `AUTH_SESSION_ID` cookie for sticky sessions are deprecated. Deployments can
+  opt out of session caching.
+- **Full scope allowed**, legacy switches under **OpenID Connect Compatibility
+  Modes**, and non-OIDC client registration providers are deprecated.
+- The Realm Operator has reached end of life.
+- In 26.8.0, client private keys are no longer stored in the database, and the
+  endpoints that generate them are deprecated.
+- Custom providers must migrate away from the removed
+  `IdentityProviderModel.getOrganizationId()` with multiple organization links.
+- The `view-system` role was removed. Full server information requires a trusted
+  user or service account in the `master` realm with `manage-realm`.
+- Admin REST updates cannot change an existing identity provider alias and return
+  HTTP 400 for such attempts. Choose the alias when creating the provider.
 
-- When carrying online sessions forward, take the required intermediate
-  persistence migration path; enabling persistence after the migration point
-  cannot safely merge persisted and non-persisted sessions.
-- Expect incompatible cache-marshalling changes to clear caches. Verify that
-  sessions are database-backed before the cache transition.
-- Apply explicit bounds to custom session caches instead of assuming the
-  standard cache limits carry over.
+For migration details, load the upgrades reference and the relevant API reference.
 
-### Replace legacy hostname and proxy settings
+### Sessions, adapters, and extension migrations
 
-- Use hostname v2 semantics. Supply a full frontend URL when scheme, port, or
-  path matters, and always give the admin hostname as a full URL.
-- Replace `proxy` with one trusted `proxy-headers` format plus the required
-  hostname and HTTP settings.
-- Enable dynamic backchannel resolution only with a full frontend URL.
+To preserve online sessions when moving to 26, first complete the migration to
+database-backed sessions in 25. Version 26 clears caches when moving to Infinispan
+Protostream, so memory-only sessions are lost. Persistent sessions no longer have
+the previous two-minute idle-timeout grace period; add two minutes to realm
+session and client idle timeouts if preserving the effective timeouts is needed.
 
-### Migrate browser integrations and themes
+Install `keycloak-js` with the app or self-host the ES module. The server's `/js/`
+adapter files, UMD global, and theme `keycloakJsUrl` are gone. Use HTTPS or localhost,
+pass client configuration explicitly, and await `login()`, `createLoginUrl()`, and
+`createRegisterUrl()`. Migrate OIDC logout callers from `redirect_uri` to
+RP-Initiated Logout with `post_logout_redirect_uri`.
 
-- Import browser code from `keycloak-js` or `keycloak-js/authz`; do not rely on
-  deep imports, a server-hosted script, or a UMD/global build.
-- Pass configuration explicitly, run in a secure context, and await login and
-  URL-construction APIs.
-- Move maintained themes to the current parent and shared-resource paths, and
-  test custom FreeMarker templates against the newer compatibility level.
+A session's transaction can start only once. The server starts it before the REST
+endpoint even if a filter created the session. An asynchronous endpoint's initiating
+`KeycloakSession` closes immediately; asynchronous work needs its own session and
+transaction management.
 
-### Update authentication and logout entry points
+### Credentials and security-sensitive API changes
 
-- Use OIDC RP-Initiated Logout instead of legacy `redirect_uri` behavior.
-- Use `prompt=create` for registration and the supported
-  `/forgot-credentials` authorization-path variant for credential reset.
-- Do not deep-link into `/login-actions` or `/broker`.
-- Replace the boolean WebAuthn discoverable-credential option with
-  `required`, `preferred`, or `discouraged`.
+Allow at least 86 characters for newly generated client secrets. Supported secret
+rotation uses client policies to keep up to two secrets active during a transition.
+Disabling rotation invalidates the previously rotated OIDC secret. Admin REST
+suppresses Vault-resolved rotated secret values.
 
-### Update extensions and API representations
+The Admin API checks access-token audience. Dynamic Client Registration protects
+built-in identity and role claims such as `sub`, `aud`, and `realm_access.roles`
+from registered protocol mappers, and rejects OIDC-to-SAML protocol changes
+authorized by a Dynamic Client Registration access token. A Client Registration
+GET authorized only by `view-clients` no longer returns the confidential secret.
 
-- Treat `UserRepresentation.getAttributes()` as custom attributes only; use
-  dedicated root properties or server-side `getRawAttributes()` as needed.
-- Query identity providers through their dedicated endpoint rather than
-  expecting them in ordinary realm representations.
-- Do not restart a request transaction. Asynchronous work must own a separate
-  session and transaction lifecycle.
-- Replace removed token convenience methods and update provider-factory and
-  test-builder APIs before recompiling extensions.
+Automatic account linking by email and organization domain checks require verified
+brokered email. SAML Holder-of-Key assertions require proof of key possession;
+the broker honors upstream `ProxyRestriction` when deciding whether it can issue
+a downstream assertion. With `starttls=true`, SMTP requires TLS before credentials
+or mail are sent.
 
-### Remove obsolete configuration and dependencies
+## Authentication flows and step-up
 
-- Remove obsolete token-exchange and persistent-session batching switches.
-- Replace `dynamic-scopes` with `parameterized-scopes`.
-- Supply removed drivers and frontend libraries explicitly, and migrate away
-  from removed handlers, BOMs, test helpers, admin clients, and brokers.
-- Replace deprecated bootstrap administrator variables with
-  `KC_BOOTSTRAP_ADMIN_USERNAME` and `KC_BOOTSTRAP_ADMIN_PASSWORD`.
+A **Required** execution skips **Alternative** siblings at the same level. Put
+alternatives in a separate subflow when another step must always run. A
+**Conditional** subflow acts as **Required** only when all conditions pass; it is
+**Disabled** when any condition fails or there are no conditions.
 
-## Security-critical quick reference
+The built-in **Browser - Conditional 2FA** uses **Condition - credential** to skip
+2FA after passwordless WebAuthn. Set the disabled **WebAuthn Authenticator** or
+**Recovery Authentication Code Form** executions to **Alternative** to offer them.
+For a passwordless Browser flow, place **WebAuthn Passwordless Authenticator** and
+a password-and-OTP subflow as **Alternative** siblings in a **Required** subflow
+after **Username Form**. Enable and assign **WebAuthn Register Passwordless** for
+passkey enrollment; require **Password Form** and **OTP Form** in the password branch.
 
-### Redirects, origins, and logout
+Order **Conditional - Level Of Authentication** subflows from lowest to highest.
+The first level runs on fresh login regardless of the requested level; keep levels
+cumulative and consistent across flows. **Max Age** is in seconds; `0` limits the
+level to the current authentication. `acr_values=gold` is nonessential; an essential
+`acr` request uses the `claims` parameter and errors if no listed ACR can be supplied.
 
-- Match redirect URIs exactly and case-sensitively unless the registered value
-  has a trailing wildcard.
-- Force exact matching when a wildcard request contains userinfo or `/../`,
-  and never use a full `*` pattern in production.
-- Treat token-embedded Web Origins as adapter-specific behavior, not portable
-  OIDC client metadata.
-- Validate `post_logout_redirect_uri`; logout confirmation presents it as a
-  continuation instead of automatically redirecting.
+The supported `step-up-authentication-saml` feature lets a service provider request
+an authentication context class. When enabling it after realm creation or migration,
+create and assign the `AuthnContextClassRef` scope and mapper manually.
 
-### Token exchange
+Put **User session count limiter** after user identification in each applicable
+Browser, Direct Grant, Reset Credentials, and Post Broker Login flow. CIBA is outside
+its supported flows. Per-user realm and client maxima are independent; `0` disables
+the corresponding check. Reaching the concurrent session limit is excluded from
+brute-force login failure counts.
 
-- Use standard token exchange v2 only with confidential, authenticated
-  requesters that explicitly enable the capability.
-- Treat `audience` as a filter, never as a way to add an audience, and do not
-  send the unsupported `resource` parameter.
-- Require the original sender and matching DPoP proof or mTLS certificate for
-  sender-constrained subject tokens.
-- Restrict legacy exchange permission to trusted clients because its external
-  JWT path does not validate `aud`.
+## Standard token exchange and delegation
 
-### Authentication assurance
+`token-exchange-standard:v2` is enabled on the server by default. A same-realm
+confidential requester must enable **Standard token exchange** and authenticate.
+The subject access token must list the requester in `aud` or have been issued to it;
+**Consent required** clients need prior consent for all requested scopes.
 
-- Order conditional LoA subflows from lowest to highest.
-- Use an essential `claims` request when failure is required; `acr_values` is
-  non-essential.
-- Protect browser-carried assurance requests with PAR or a request object and
-  verify the returned `acr`.
-- Place the session limiter after the user is known and avoid checking normal
-  SSO-cookie reuse a second time.
+`scope` adds optional scopes to requester defaults. `audience` filters audiences
+and client roles; scopes without client-role mappings survive that filter.
+Repeat `audience` for multiple clients. Every requested audience must be available
+from resolved scopes or the request fails. Neither V1 nor V2 supports `resource`.
 
-### Secrets, trust, and client credentials
+Exchange can issue scopes and audiences absent from the subject token by default.
+Apply `downscope-assertion-grant-enforcer` to limit scopes to already granted ones.
+Only the original recipient can exchange a DPoP- or mTLS-bound subject token, using
+a valid DPoP proof or matching certificate. Standard exchange requires the client
+certificate when the requester is configured to receive mTLS-bound access tokens.
 
-- Use `KCRAW_` for literal environment values containing dollar signs, and do
-  not define its `KC_` counterpart simultaneously.
-- Never place secrets in build options because build values are persisted in
-  plaintext.
-- Trust the authenticator CA for direct WebAuthn attestation.
-- Anchor X.509 client credentials to an exact CA subject DN and move away from
-  regex subject matching.
-- Allow at least 86 characters in stores receiving newly generated client
-  secrets, and verify rotated-secret invalidation behavior.
+For refresh tokens, set **Allow refresh token in Standard Token Exchange** to
+**Same session** and request `urn:ietf:params:oauth:token-type:refresh_token`.
+The existing user session must be online and non-transient; omit `offline_access`.
+Revocation of a still-valid subject token invalidates the exchange chain's refresh
+tokens, while exchanged access tokens expire independently. Refresh fails when the
+audience client is disabled, and exchanged tokens have finite expiration.
 
-## High-value features
+Delegation is preview and uses Fine-Grained Admin Permissions V2 exclusively.
+Admin delegation uses `delegation:user` with **Users → delegate** or
+**Groups → delegate-members** with a policy selecting the permitted actor.
+The optional `delegation:client` scope supports consent for
+a client acting on a user's behalf; `act` identifies that client without granting
+Admin API access. Standard exchange rejects subject tokens with delegation claims.
 
-### Declarative client administration
+## Administration, organizations, and provisioning
 
-- Enable Client Admin API v2 for strictly validated OIDC and SAML client
-  management over REST, Java, generated JavaScript, CLI, or Operator resources.
-- Use its management-interface OpenAPI document as the schema contract.
-- Apply `q` filtering to the full representation before `fields` projection.
+Enable the Client Admin API v2 preview with `--features=client-admin-api:v2` or
+`--features=preview`. Its Operator resources `KeycloakOIDCClient` and
+`KeycloakSAMLClient` are also preview. The API exposes an OpenAPI specification on
+the management interface and supports declarative OIDC and SAML client management.
 
-### Organizations and provisioning
+On `GET /admin/api/{realmName}/clients/v2`, `q` uses a subset of SCIM filter syntax
+with case-sensitive strings. Invalid syntax, fields, or unsupported operators return
+HTTP 400 with a JSON `error`. `fields` projects the response after full-client filtering.
 
-- Separate organization write, read, and query roles, and combine member
-  listing with user-view permission.
-- Use fine-grained organization resources for per-organization delegation.
-- Enable group-role mappings when organization group roles must appear in
-  realm, client, and organization token claims.
-- Enable `scim-api` for preview user and group provisioning, PATCH, filtering,
-  pagination, extensions, and schema discovery.
+Account consent `POST` and `PUT` both upsert and require `manage-account` or
+`manage-consent`. Supply realm client scope IDs, or the internal client ID for its
+own consent-requiring scope; unknown or parameterized scope IDs return HTTP 400.
+Read, delete, feature-gate, and representation rules are in the account reference.
 
-### Policy, credential, and event protocols
+Members inherit realm and client roles assigned to organization groups. Enable
+**Add group role mappings** on the **Organization Group Membership** mapper for roles per organization
+in `organization`. A shared identity provider can link to several organizations;
+auto-membership requires the organization to claim the user's email domain. New
+links default to Unmanaged membership; existing links migrate as Managed.
 
-- Enable `authzen` for single or batch authorization-policy evaluations.
-- Enable `ssf` for signed CAEP or RISC events delivered through durable push
-  or poll streams.
-- Enable `identity-assertion-jwt` only for the receiving authorization-server
-  role; the complete ID-JAG flow is not implemented.
-- Configure OID4VCI refresh separately from credential lifetime, and use the
-  dedicated client-attestation feature when required.
-- Enable token-exchange delegation only when consent and refresh-time
-  reassessment match the intended impersonation policy.
+SCIM is supported and handles multivalued user attributes. Reads and writes enforce
+User Profile permissions; search filters respect Fine-Grained Admin Permissions.
+Use `name.formatted` in user representations instead of the earlier `name.formated`.
+Supported YAML workflows automate resource lifecycles; `invite-user` sends an
+action-token email on user creation, defaulting to password update and verification.
 
-### Operational resilience
+## Server configuration and operation
 
-- Route traffic with `/health/ready`; startup and liveness may be UP while
-  asynchronous initialization remains incomplete.
-- Bound queued requests with `http-max-queued-requests` to shed excess work
-  with HTTP 503.
-- Give provider JARs deterministic modification times before optimized builds.
-- Treat the synchronously replicated database and its invalidation outbox as
-  central to stateless multi-cluster operation.
-- Roll clustered shutdowns one node at a time and account for cache-rebalance
-  time.
+Use `KCRAW_` for literal `$`, `$$`, and `${…}` values. Defining both `KC_` and
+`KCRAW_` for the same key fails startup. Pair `KC_<name>` with `KCKEY_<name>` when
+automatic underscore mapping would change the intended key.
+
+`kc.sh build` persists build options in plaintext even from the Java KeyStore source.
+Supply secrets such as `db-password` at runtime. Run `kc.sh build` before
+`start --optimized`; changed build options require rebuilding. Fix provider JAR
+timestamps before building optimized containers if Docker changes their timestamps.
+
+Set `http-max-queued-requests` to bound the otherwise unbounded pending queue;
+excess requests immediately receive HTTP 503. During asynchronous bootstrap,
+startup and liveness may be `UP` while readiness is `DOWN`. Use `/health/ready`
+for load-balancer checks, or `--server-async-bootstrap=false` to defer listeners.
+
+Multi-cluster v2 uses embedded Infinispan, a synchronously replicated database as
+the source of truth, and load-balancer outage detection, removing external cache
+and fencing requirements. Login failures persist in the database by default;
+`multi-site` and `clusterless` deployments still use external Infinispan for them.
+
+## Additional protocol features
+
+Identity Brokering API V2 is supported and opt-in; deprecated V1 is enabled by
+default. V2 uses authenticated confidential-client `POST` requests, **Allow retrieve
+external tokens**, and an identity provider allowlist in place of per-user broker roles.
+
+OID4VCI is preview through `--features=oid4vc-vci` or `--features=preview`.
+Revoking a refresh token can revoke issued credentials. Wallet presentation support
+through `--features=oid4vc-vp`, mdoc through `--features=oid4vc-mdoc`, and the separate
+REST credential offer endpoint through `--features=oid4vc-vci-rest-credential-offer`
+are experimental. Load the identity reference for attestation and refresh intervals.
+
+`--features=identity-assertion-jwt` enables experimental receiving-side ID-JAG.
+`--features=ssf` enables experimental signed Security Event Token transmission with
+push or poll delivery; each realm opts in individually. `--features=authzen` exposes
+experimental single and batch authorization evaluation endpoints.

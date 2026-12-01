@@ -10,164 +10,196 @@ metadata:
 
 # WooCommerce Knowledge Patch
 
-Use this skill for WooCommerce core, extension, payment, subscription, theme,
-order, inventory, product-editor, and release-compatibility work.
-
-## How to use this patch
-
-1. Identify whether the work concerns core behavior, an extension security
-   update, or a feature compatibility boundary.
-2. Read the matching reference file before changing an integration.
-3. Apply version-specific guidance only where the item names that version.
-4. Preserve `may`, `should`, and `must` conditions when carrying guidance into
-   implementation or review.
-5. Do not extend a stated compatibility boundary to unrelated capabilities.
-
-## Reference index
+Load this skill when upgrading WooCommerce or working on extensions, storefront
+blocks, checkout, orders, admin workflows, payments, or subscriptions.
+Use the topic references for complete guidance, examples, and version attribution.
 
 | Reference | Topics |
 | --- | --- |
-| [Core, orders, and admin](references/core-orders-admin.md) | Order-item metadata and removal, failed-order stock, Shop queried objects, shipping classes, product editor |
-| [Payments and subscriptions](references/payments-subscriptions.md) | Stripe for WooCommerce, Adaptive Pricing, WooCommerce Subscriptions, PayPal Standard |
-| [Features and release policy](references/features-release-policy.md) | Secure core release policy, COGS, MCP beta, Interactivity API Mini-Cart, email previews |
+| [Core, Orders, and Admin](references/core-orders-admin.md) | Order lifecycle, stock, REST and Store APIs, checkout, shipping, fulfillments, sessions, HPOS, Analytics, admin compatibility, and database migrations. |
+| [Features and Release Policy](references/features-release-policy.md) | Editor migrations, feature flags, storefront blocks, galleries, emails, MCP, GraphQL, Agentic Commerce, release availability, and update recovery. |
+| [Payments and Subscriptions](references/payments-subscriptions.md) | Payment settings, WooPayments, BACS, PayPal Standard, coupons, currencies, Stripe, and Subscriptions security updates. |
 
-## Breaking core changes
+## Breaking changes, deprecations, and security fixes
 
-### Reserved order-item metadata
+### Editor integrations and retired flags
 
-WooCommerce 11.0.0 no longer persists reserved order-item meta keys entered
-through the admin's Add meta button.
+- WooCommerce 11.0 completes the Product Editor Beta deprecation. Move integrations
+  that depend on the beta editor to the classic product editor.
+- Remove dependencies on `__experimentalWooProductFieldItem`,
+  `__experimentalWooProductSectionItem`, `__experimentalWooProductTabItem`,
+  `__experimentalProductSectionLayout`, and `__experimentalProductFieldSection`
+  from `@woocommerce/components`.
+- Some stable WooCommerce Admin features load directly. For affected retired flags,
+  `Features::is_enabled()` and `window.wcAdminFeatures` return compatibility values
+  and emit deprecation warnings; remove extension gates relying on those flags.
+- React Payments settings are standard for all stores. Remove
+  `reactify-classic-payments-settings` overrides from
+  `woocommerce_admin_get_feature_config` because the flag was removed.
+- Admin scripts reading `wcSettings.admin.onboarding` must stop relying on the
+  removed `euCountries` and `local_Info` keys.
+- Replace deprecated `wc_current_theme_is_fse_theme()` with `wp_is_block_theme()`.
 
-Admin tooling must use non-reserved keys for custom order-item data.
+### Order saves, stock, and metadata
 
-### Removed order-item lifecycle
+- REST order line-item edits automatically adjust stock for orders in `processing`,
+  `on-hold`, or `completed`. Take this into account if the integration also adjusts stock.
+- In WooCommerce 11.0, moving an order to `failed` restores stock reduced for that
+  order. Review custom stock-restoration logic running on this transition.
+- WooCommerce 11.0.0 changes `woocommerce_removed_order_items` action timing.
+  Database deletion is deferred until the order's `save()`; review callbacks that
+  depend on when deletion is persisted.
+- `WC_Abstract_Order::remove_order_items()` records IDs present when removal is
+  requested, so replacements added before `$order->save()` survive the save.
+  Extensions with custom order data stores should review `get_item_ids()` and
+  `delete_items_by_ids()` implementations.
+- Starting with WooCommerce 11.0.0, the order editor discards reserved order item
+  meta keys entered through **Add meta** when saving. Update workflows relying on this.
+- WooCommerce 11.2 changes product save and reorder lifecycle hooks. Test extensions
+  relying on callbacks during either operation before upgrading.
 
-WooCommerce 11.0.0 changes when `woocommerce_removed_order_items` runs while
-deferring order-item database deletion until `save()`.
+### API validation and access
 
-Integrations that observe removed items must account for the new save-time
-lifecycle.
+- The Store API product and product review collection endpoints require `per_page`
+  to be at least `1`. Replace `per_page=0` with a positive size and fetch remaining
+  pages using `page`.
+- Order queries with default `status=any` omit checkout drafts. Request
+  `status=checkout-draft` explicitly when an integration needs them.
+- For new sessions, the Store API persists a draft later in checkout, closer to
+  placement. Extensions looking up persisted drafts should handle checkout having
+  started before a draft exists.
+- `PUT /wc/v2/orders/{id}` and `PUT /wc/v3/orders/{id}` reject updates when the ID's
+  record type differs from `shop_order`.
+- `wc/v3/orders/<id>/actions/send_order_details` rejects an `email` parameter that
+  differs from the billing email already on the order.
+- The v4 Products REST API omits download details, cost of goods sold, and purchase
+  notes for callers without product management capabilities. The REST API blocks
+  unauthenticated access to fulfillment records for guest orders.
+- WooCommerce 11.3 validates REST API refund allocations. Test allocation payloads
+  your integration sends before upgrading.
+- Custom admin requests to `product_ordering()` and `term_ordering()` require a valid nonce.
 
-### Failed-order stock restoration
+### Block, asset, and controller compatibility
 
-Starting in WooCommerce 11.0, moving an order to `failed` restores stock that
-the order previously reduced.
+- WooCommerce skips block type and pattern registration on requests that cannot
+  render or edit blocks, including Store API and REST requests. Extensions rendering
+  blocks on those requests can opt back in with `woocommerce_should_register_blocks`.
+- With the WordPress Core Breadcrumbs block, the second argument to
+  `woocommerce_get_breadcrumb` can be `null`; check it before calling object methods.
+- Declare script dependencies explicitly with the new `wc-` handles, such as
+  `wc-accounting` and `wc-jquery-payment`.
+- `wc-admin` and `wc-analytics` REST namespaces load on demand. Extensions relying on
+  their controllers on every REST request should test against the new behavior.
+- Upgrading to WooCommerce 10.4 switches existing Mini Cart blocks to the
+  Interactivity API implementation in development and production. Test extensions
+  customizing Mini Cart behavior against it.
+- Delete and reinsert Product Gallery beta blocks placed before 10.0 because the
+  compatibility bridge was scheduled for removal in 10.2.
+- WooCommerce 10.8 requires WordPress 6.9 or later.
 
-Custom order and inventory handlers must avoid duplicating that restock.
+### Security and integration updates
 
-### Shop queried-object type
+- WooCommerce 8.1 through 10.4.2 can expose guest order details to authenticated
+  users through the Store API. Upgrade to 10.4.3 or later for the fix.
+- WooCommerce 10.5.3 closes a Store API batch nonce-check bypass by validating parsed
+  URL paths and restricting subrequests to `/wc/store` routes. Update to 10.5.3 for
+  the fix on the 10.5 release line.
+- Update Stripe for WooCommerce for the August 6, 2026 security fix. On stores using
+  Adaptive Pricing, update the extension for the July 14, 2026 payment-validation patch.
+- Update WooCommerce Subscriptions to 9.1.0 on both production and staging sites.
+- WooCommerce 11.3 changes MCP connections. Follow the
+  [migration guide](https://developer.woocommerce.com/2026/10/21/woocommerce-11-3-mcp/)
+  when updating an existing connection.
 
-In WooCommerce 11.0, `get_queried_object()` on the Shop page returns a
-`WP_Post` rather than a `WP_Post_Type`.
+## Checkout, shipping, and fulfillment quick reference
 
-Update type checks and property access that assumed the previous object type.
+- Set `description` and `delivery_time` on `WC_Shipping_Rate` through
+  `woocommerce_package_rates`. Shipping selectors in the Cart and Checkout blocks can
+  display both; the Cart block sidebar displays delivery time.
+- Enable the built-in shipping setting to hide other rates when free shipping is
+  available. A rate with no cost specified defaults to `'0'` in 9.9.4.
+- Return `true` from `woocommerce_shipping_prices_include_tax` to treat configured
+  shipping prices as tax-inclusive and keep the total shipping charge fixed across
+  VAT rates. A custom callback can enable this based on the customer's location.
+- Additional Checkout Fields support required checkboxes and custom unchecked errors.
+  JSON Schema conditions in PHP can make fields required based on cart, order, or
+  customer data. Checkout omits fields hidden by a rule from submission.
+- The Store API can evaluate experimental hiding rules for additional fields; both
+  Store API and frontend forms can evaluate experimental validation rules.
+- Shareable `/checkout-link/` URLs accept comma-separated `ID:quantity` pairs in
+  `products` and an optional `coupon`. Use variation IDs for specific variations.
+  Opening the link adds items, applies the coupon, and redirects to checkout.
+- Fractional quantities work in Store API and block Cart and Checkout when enabled
+  by an extension. Store API honors hooks such as `woocommerce_quantity_input_args`.
+- When Store API checkout rate limiting is enabled, only checkout `POST` requests
+  count toward the limit. Payment method switches and checkout data updates use `PUT`.
+- Order Fulfillments is beta: enable it to track shipments, split orders across
+  fulfillments, and send shipping updates. Draft status prepares a shipment without
+  sending a notification. See the core reference for WP-CLI, PHP methods, and hooks.
 
-### Product shipping-class visibility
+## Product and storefront quick reference
 
-WooCommerce 11.0 makes `product_shipping_class` non-public.
+- Place Product Filters inside Product Collection to filter without page reloads;
+  filters appear in a modal on mobile. Category, Brand, and Tag filters can combine.
+- Product Collection's **Order by** for a **Default** query affects every collection
+  using that default query. Carousel layout is manually scrollable.
+- Third-party blocks supporting Product Collection client-side navigation can opt in
+  through `supports.interactivity.clientNavigation` in `block.json`.
+- New stores and newly inserted Cart blocks use Product Collection's Cross-Sells by default.
+  Existing soft-deprecated Cart Cross-Sells blocks can use **Transform** to switch.
+- Native variation image galleries are enabled for every store. The Additional
+  Variation Images extension is being retired, and the experimental toggle is gone.
+- Product gallery videos are beta, disabled by default, and support locally uploaded
+  videos in classic and block-based galleries when enabled in feature settings.
+- Product Image lazy-loads by default; `woocommerce_product_image_loading_attr`
+  overrides its loading attribute.
+- On-Sale Badge can display discount amount, discount percentage, or custom text,
+  with built-in styling controls in product collections and galleries.
 
-Extensions must not rely on that taxonomy being publicly exposed.
+## API, reporting, and email quick reference
 
-## Deprecations and migrations
+- Variation lists accept `include_status`, `exclude_status`, `virtual`, and
+  `downloadable`. `/wp-json/wc/v3/variations` lists variations without a parent ID
+  in the path. Allow product names to be omitted from API responses for private or draft products.
+- All Store API endpoints support batching, including `GET` subrequests. Cross-origin
+  browser clients can read the `Cart-Token` response header.
+- Enable stable Cost of Goods Sold in settings to track product and order costs;
+  cost data is exposed through REST and programmatic APIs.
+- Use `woocommerce_export_report_controller_map` for custom report controllers and
+  `woocommerce_export_report_data_endpoint` to add or replace export data endpoints.
+  Background export jobs receive currency and custom filters from the report URL.
+- Sales API calculations include refunds. Analytics surfaces failed historical
+  imports and lets merchants retry them.
+- MCP beta clients can discover store operations as tools, subject to authentication
+  and store permissions. Extensions can expose their own read-only abilities.
+- The code and GraphQL API includes an externally usable GraphQL engine. GraphQL
+  settings under **WooCommerce → Settings → Advanced** include a GET endpoint toggle.
+- Email Improvements defaults on for new installations. Automatic opt-in of existing
+  stores was paused in 9.9.4; remaining stores receive a manual prompt and already
+  opted-in stores keep the new templates.
+- With the experimental block email editor enabled, email blocks support `alignfull`
+  and WordPress embeds render as rich cards, up to five per email. Reset actions restore
+  the current plugin template and stamp sync metadata; see the features reference
+  for the reset endpoint and filters.
+- Enable opt-in **Customer Review Request** in feature settings and configure its
+  delay under **WooCommerce → Settings → Emails**. Action Scheduler queues it after
+  completion and cancels it for cancelled, refunded, or trashed orders.
+- Open **WooCommerce → Status → Logs** for transactional email send attempts,
+  success status, and available local failure details. Abandoned Cart emails are experimental.
 
-### Product editor beta
+## Database updates and operations
 
-WooCommerce 10.9 begins the final deprecation window for the product editor
-beta. WooCommerce 11.0 removes it, and stores continue with the classic product
-editor.
-
-Extensions must not depend on the beta editor remaining available after 11.0.
-
-### PayPal Standard
-
-PayPal Standard is sunsetting.
-
-Plan a migration away from it using the upgrade path available in PayPal
-4.1.0.
-
-## Security updates
-
-### Stripe for WooCommerce
-
-Update Stripe for WooCommerce to the latest available release to receive the
-August 2026 security update.
-
-### WooCommerce Subscriptions
-
-Update every production and staging site running WooCommerce Subscriptions to
-version 9.1.0.
-
-### Stripe Adaptive Pricing
-
-Patched Stripe for WooCommerce releases correct a payment-validation issue
-affecting some stores that use Adaptive Pricing.
-
-Those stores should upgrade to a patched release.
-
-### Core release support
-
-The release index marks WooCommerce 11.0.1, released on 2026-08-10, as stable
-and says only the latest core version is considered fully secure.
-
-Treat downloadable legacy point releases as packages, not as evidence of a
-fully secure supported branch.
-
-## Feature compatibility
-
-### Cost of goods sold and MCP beta
-
-WooCommerce 10.3.0 is where cost of goods sold came to core and MCP entered
-beta.
-
-Use 10.3.0 as the compatibility boundary for integrations that depend on
-those capabilities.
-
-### Interactivity API Mini-Cart
-
-WooCommerce 10.4.0 is where the Interactivity API Mini-Cart went live.
-
-Test theme and extension compatibility for that Mini-Cart implementation
-against 10.4.0 or newer.
-
-### Email previews
-
-WooCommerce 9.8.0 introduced email previews alongside modernized designs.
-
-Use 9.8.0 as the minimum release when relying on the preview workflow.
-
-## Review checklist
-
-### Orders and inventory
-
-- Check admin order-item metadata for reserved keys.
-- Check removed-item observers against the save-time lifecycle.
-- Check custom failed-order handlers for duplicate restocking.
-
-### Store and product integrations
-
-- Check Shop-page queried-object type assumptions.
-- Check extensions for reliance on public `product_shipping_class` exposure.
-- Check product-editor dependencies for reliance on the removed beta editor.
-
-### Payments and subscriptions
-
-- Apply the Stripe for WooCommerce security update.
-- Apply the WooCommerce Subscriptions 9.1.0 security update to production and
-  staging sites.
-- Upgrade affected Adaptive Pricing stores to a patched Stripe for
-  WooCommerce release.
-- Plan the PayPal Standard migration through the PayPal 4.1.0 upgrade path.
-
-### Feature dependencies
-
-- Use 10.3.0 for integrations that depend on core cost of goods sold or the
-  MCP beta.
-- Test Interactivity API Mini-Cart compatibility against 10.4.0 or newer.
-- Require 9.8.0 when relying on email previews.
-
-### Core release assessment
-
-- Do not treat availability of a legacy point-release package as evidence of
-  a fully secure supported branch.
-- Use the release-index statement that only the latest core version is
-  considered fully secure.
+- Database updates and migrations run in the background by default on all stores.
+  Return `false` from `woocommerce_enable_auto_update_db` to opt out.
+- HPOS datastore caching is a standard opt-in feature for frequently accessed order
+  data on stores using HPOS. Return true from `woocommerce_pre_refresh_order_count_cache` to skip the
+  order count cache refresh when your extension manages the cache itself.
+- Import and export core settings under **WooCommerce → Settings → Advanced → Blueprints**
+  or WP-CLI. Use existing data import/export tools for products, orders, and customers.
+- WooCommerce 11.0 bundles Action Scheduler 4.0.0; extensions using the bundled
+  scheduler should verify their scheduled jobs against this version.
+- During an update to 10.9.0, WordPress can show a fatal-error notice or send a
+  recovery email. After completion, reload admin; if the error persists, clear the
+  site or server cache or ask the host to restart PHP or flush OPcache.
+- Use the latest core release for security updates; the release index considers
+  only the latest version fully secure.

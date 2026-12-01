@@ -1,21 +1,21 @@
 # Vue Ecosystem Tooling
 
-## Nuxt custom data fetchers
+## Nuxt integration
 
-Nuxt 4.4 supports custom data-fetcher instances. Use separately configured
-clients when a feature needs distinct base URLs, headers, authentication, or
-other behavior instead of routing every request through one shared default.
+### Vue Router 5 in Nuxt 4.4
 
-## Vite 8 and Rolldown
+Nuxt 4.4 ships with Vue Router 5.
 
-Vite 8 replaces its esbuild-in-development and Rollup-in-production split with
-Rolldown. Framework applications generally inherit the bundler transition,
-while tools that integrate directly with Vite should validate their plugin,
-build, and output assumptions against Rolldown.
+### Custom data fetchers in Nuxt 4.4
 
-## Vite+ unified toolchain
+Nuxt 4.4 supports custom data-fetcher instances.
 
-Vite+ is an open-source, MIT-licensed frontend toolchain based on Vite and Oxc.
-Its `vp` CLI covers building, linting, formatting, type checking, packaging,
-testing, Node-version management, and package management. It consolidates
-toolchain configuration in `vite.config.ts`.
+## Build tooling and deployment
+
+### Vite+ CLI and configuration
+
+Vite+ provides the `vp` CLI for builds, linting, formatting, type checking, packaging, and testing, and for managing Node versions and packages. It can consolidate tool configuration in `vite.config.ts`.
+
+### Void Cloud Vite integration
+
+Void Cloud integrates through a Vite plugin, so existing Vite apps and Vite-based meta-frameworks can use its services, including queues and scheduled jobs. Deployments run on Cloudflare.

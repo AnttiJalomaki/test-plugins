@@ -1,69 +1,35 @@
 # Core WebAssembly
 
-## Evergreen standards
+## Find the current core specification
 
-### WebAssembly 2.0 (`wasm-2.0`)
+Starting with Wasm 2.0, the W3C Candidate Recommendation Draft serves as the
+current core standard and is updated in place for subsequent language
+versions. The upstream specification includes the latest corrections.
+(Source batch: `wasm-2.0-update-2`.)
 
-WebAssembly 2.0 reached W3C Candidate Recommendation in December 2024 after
-the language specification was completed in early 2022. Candidate
-Recommendation 2.0 is maintained in place as an evergreen standard; use the
-GitHub-hosted specification for the latest fixes and formats.
+[W3C draft](https://www.w3.org/TR/wasm-core-2/) ·
+[Upstream specification](https://webassembly.github.io/spec/)
 
-The backward-compatible standard includes:
+## Use 64-bit memories and tables
 
-- 128-bit SIMD;
-- bulk memory and table operations;
-- multi-value results and block inputs;
-- first-class function and external references with multiple typed tables;
-- non-trapping float-to-integer conversions; and
-- sign-extension instructions.
+Memories and tables can declare `i64` as their address type. On the web,
+each 64-bit memory is capped at 16 GiB. (Source batch: `wasm-3.0`.)
 
-### WebAssembly 3.0 (`wasm-3.0`)
+## Dispatch exceptions to labels
 
-WebAssembly 3.0 is the live standard. It completes memory64, multi-memory,
-garbage collection, typed references, tail calls, native exception handling,
-relaxed SIMD, a deterministic profile, and text annotations. Its JavaScript
-embedding also includes string builtins.
+An exception handler is a block with a dispatch list mapping tags to branch
+labels; it can also specify a catch-all label. A tag declares the types of
+the payload passed to its matching handler. (Source batch: `wasm-3.0`.)
 
-## Memory64 and 64-bit tables
+## Use the deterministic execution profile
 
-Memories and tables may select `i64` instead of `i32` for their address type.
-This increases the theoretical address space from 4 GiB to 16 EiB. The web
-embedding imposes a smaller limit: a 64-bit memory is capped at 16 GiB.
+Engines that implement the deterministic profile use prescribed behavior
+for otherwise nondeterministic instruction results, including generated
+floating-point NaNs and relaxed SIMD edge cases.
+(Source batch: `wasm-3.0`.)
 
-Treat the address type and the embedding's size limit as separate constraints.
+## Carry custom text annotations
 
-## Multiple memories
-
-A module may define or import multiple memories, address them directly, and
-copy data between them. This removes the former multi-memory constraint from
-module-merging tools and permits intentionally separate address spaces.
-
-## Native exception dispatch
-
-Exception tags declare their payload. A handler block uses a dispatch list of
-tag/label pairs, or catch-all labels, to choose where execution continues after
-a throw. This keeps exception handling portable within Wasm rather than
-requiring control to escape to the host.
-
-## Deterministic execution profile
-
-The deterministic profile specifies results where base semantics allow several
-legal outcomes. It currently covers floating-point NaN generation and relaxed
-SIMD edge cases.
-
-Reproducibility is guaranteed only between platforms that choose to implement
-the profile. Without it, ordinary relaxed SIMD may choose any specified legal
-outcome.
-
-## Custom text annotations
-
-The text format accepts generic, optionally ignored annotations analogous to
-binary custom sections. Core Wasm assigns no semantics to them; downstream
-standards may define concrete meanings.
-
-## JavaScript string builtins
-
-The JavaScript API exposes an importable primitive library for directly
-accessing and manipulating JavaScript strings passed to Wasm as external
-references.
+The text format can carry annotations analogous to binary custom sections.
+Downstream standards can define their meaning, and a Wasm implementation
+can ignore them. (Source batch: `wasm-3.0`.)

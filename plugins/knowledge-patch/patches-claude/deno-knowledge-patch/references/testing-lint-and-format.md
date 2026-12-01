@@ -1,77 +1,265 @@
 # Testing, Coverage, Linting, and Formatting
 
-Configure tests, benchmarks, coverage, lint rules and plugins, and multi-language formatting.
+Use the batch attributions beside each topic for version-specific behavior.
 
-## Automatic and selectively ignored test coverage (2.3-guide)
+## Test execution, snapshots, and selection
 
-`deno test --coverage` now generates a report when the test run finishes; add `--coverage-raw-data-only` to retain the old raw-data-only workflow. `DENO_COVERAGE_DIR` selects the storage directory, and ignore comments can exclude a line, a region, or an entire file.
+### Accessing the active Node test context
 
-```ts
-// deno-coverage-ignore
-unreachablePlatformBranch();
+(2.9.2) Import `getTestContext` from `node:test` and call it in a helper running within a test to retrieve the active test's context without passing it through each call. [Release change](https://github.com/denoland/deno/pull/35678)
 
-// deno-coverage-ignore-start
-generatedBranchingCode();
-// deno-coverage-ignore-stop
-```
+### Additional Node test APIs
 
-Use `// deno-coverage-ignore-file` for a whole file.
+(2.8.0) `node:test` supports Node-compatible TAP output and `test.expectFailure`. Its mock APIs include `mock.getter()`, `mock.setter()`, and `mockImplementation()` on a mock function’s `.mock` context.
 
-## Benchmark critical sections (2.0-guide)
+### Deno test declarations in scripts
 
-`deno bench` supports critical sections for isolating the code that should be measured more precisely.
+(2.9.0) `Deno.test` sub-methods such as `Deno.test.each` are no-ops under `deno run`. [Release change](https://github.com/denoland/deno/pull/35344)
 
-## Broader formatter input (2.0-guide)
+### Dependency-aware test selection
 
-`deno fmt` can format HTML, CSS, and YAML in addition to JavaScript and TypeScript.
+(2.9-guide) Use `deno test --changed` for uncommitted changes, `deno test --changed=origin/main` for changes since branching, or `deno test --related=src/util.ts` for tests that depend on a specific file. Selection follows imports across workspace members, with a full run when a lockfile, config, import map, or `package.json` changes.
 
-## Built-in snapshots (2.9-guide)
+### Documentation code examples
 
-Test contexts now provide `t.assertSnapshot()` without an import, store snapshots under `__snapshots__`, and update or prune them with `deno test --update-snapshots` (`-u`) without requiring read/write permissions for the default location. `node:test` contexts also expose `t.assert.fileSnapshot()`.
+(2.8.3) `deno test --doc` forwards permission flags from the source file's shebang to its documentation tests.
 
-```ts
-Deno.test("renders", async (t) => {
-  await t.assertSnapshot(renderHeader());
+(2.8.3) `deno test --doc` picks up fenced code examples inside Markdown blockquotes.
+
+(2.9.1) Deno strips the leading `>` quote markers when extracting code blocks from JSDoc blockquotes. [Release change](https://github.com/denoland/deno/pull/34866)
+
+### Grouping and assertions in Node tests
+
+(2.3.0) Deno's `node:test` supports basic `suite()` and `describe()` groups. The test context exposes assertions through `t.assert`.
+
+```js
+import { describe, test } from "node:test";
+
+describe("arithmetic", () => {
+  test("addition", (t) => t.assert.strictEqual(1 + 2, 3));
 });
 ```
 
-## Change-aware test selection (2.9-guide)
+### Native test lifecycle hooks
 
-`deno test --changed` selects tests affected by uncommitted changes, `--changed=<ref>` compares with a branch point, and `--related=<file>` follows dependencies from a specified file across workspace members. Changes to project configuration, the lockfile, import maps, or `package.json` conservatively force a full run.
+(2.5-guide) `Deno.test.beforeAll()` and `Deno.test.afterAll()` run once, while `Deno.test.beforeEach()` and `Deno.test.afterEach()` run around each test.
 
-```sh
-deno test --changed=origin/main
-deno test --related=src/util.ts
+```ts
+let count = 0;
+Deno.test.beforeEach(() => { count = 0; });
+Deno.test("starts at zero", () => {
+  if (count++ !== 0) throw new Error("Expected zero");
+});
 ```
 
-## Checked files in lint JSON (2.1.0)
+### Nested Node tests
 
-`deno lint --json` now includes a list of checked files, allowing output consumers to distinguish clean inputs from files that were not examined.
+(2.9.0) Calling the imported `test()` inside a running `node:test` test registers a subtest of that test. [Release change](https://github.com/denoland/deno/pull/35406)
 
-## Coverage and test-report behavior (2.6-guide)
+### Node assertion call tracking
 
-Coverage collection now includes code executed in workers and excludes Blob URLs. JUnit output no longer contains ANSI escape sequences, so it can be consumed as clean XML by CI systems.
+(2.4.0-update-2) Import `CallTracker` from `node:assert` to verify that functions were called the expected number of times. [Release change](https://github.com/denoland/deno/pull/29271)
 
-## Coverage outside the test runner (2.4-guide)
+### Node assertion messages
 
-`deno run --coverage` collects coverage for ordinary script execution, so subprocess entry points can be instrumented explicitly rather than being missed by `deno test`; `deno coverage` then renders the collected data.
+(2026-10-deno-release-notes) Deno's Node compatibility layer supports assertion message functions and format arguments. [Release change](https://github.com/denoland/deno/pull/36944)
 
-```sh
-deno run --coverage main.ts
-deno coverage
+### Node test controls
+
+(2.9-guide) `node:test` supports `mock.module()`, `mock.timers`, `t.assert.fileSnapshot()`, and `TestContext.runOnly()`. Unhandled rejections and exceeded timeouts now fail tests.
+
+### Node test hooks and skips
+
+(2.4-guide) Deno implements `before()` and `after()` from `node:test` and supports `t.skip()`, `t.todo()`, and `t.assert.ok()` on its test context.
+
+### Node test mocks and resets
+
+(2.7-guide) The `node:test` mock API is now available in Deno.
+
+(2.8.3) Use `mock.property(object, "name", replacement)` from `node:test` to replace an object property in a test.
+
+(2.9.0) `node:test` mock timers also control `AbortSignal.timeout()`. [Release change](https://github.com/denoland/deno/pull/35474)
+
+(2.9.1-update-2) `mock.reset()` in `node:test` resets mock timers along with the other mocks. [Release change](https://github.com/denoland/deno/pull/35588)
+
+(2026-10-deno-release-notes) In `node:test`, `mock.reset()` now restores the original implementations of methods replaced by `mock.method()`. [Release change](https://github.com/denoland/deno/pull/36886)
+
+### Node test reporters
+
+(2.8.2) The `node:test/reporters` built-in is available to programs that use the Node test runner.
+
+### Parameterized tests
+
+(2.9-guide) `Deno.test.each(cases)(name, fn)` registers an independently filterable test per case and also works as `Deno.test.only.each` or `Deno.test.ignore.each`. Name templates support `%#` for the index, printf-style placeholders for arguments spread from array rows, and `$key` or `$key.nested` for object rows passed as one argument.
+
+```ts
+import { assertEquals } from "jsr:@std/assert";
+
+Deno.test.each([[1, 2, 3], [2, 3, 5]])("add(%i, %i) = %i", (a, b, sum) => {
+  assertEquals(a + b, sum);
+});
 ```
 
-## Dependency lint defaults (2.5-guide)
+### Per-test timeouts
 
-The recommended, default `no-unversioned-import` rule rejects `npm:` and `jsr:` imports without a version requirement. The new automatically selected `workspace` rule set includes `no-import-prefix`, which rejects inline `npm:`, `jsr:`, and `https:` dependencies when a manifest is present and instead requires declaring them in `deno.json` or `package.json` and importing a bare specifier.
+(2.8-guide) Pass a millisecond limit to `Deno.test()`, as in `Deno.test("request completes", { timeout: 500 }, checkRequest)`, to fail that test if it exceeds the limit.
 
-## EditorConfig formatting defaults (2.9-guide)
+### Tags on Node tests
 
-`deno fmt` fills unset options from `.editorconfig`, with precedence CLI flags → `deno.json` → `.editorconfig` → built-in defaults.
+(2.9.5) Pass a `tags` array to label a test from `node:test`, as in `test("smoke", { tags: ["smoke"] }, () => {})`. [Release change](https://github.com/denoland/deno/pull/36292)
 
-## Embedded-language formatting and additional formatter controls (2.3-guide)
+### Test process exits
 
-`deno fmt` formats CSS, HTML, and SQL inside tagged templates; SQL formatting still requires `--unstable-sql`. New controls are `bracePosition`, `jsx.bracketPosition`, `jsx.forceNewLinesSurroundingContent`, `jsx.multiLineParens`, `newLineKind`, `nextControlFlowPosition`, `operatorPosition`, `quoteProps`, `singleBodyPosition`, `spaceAround`, `spaceSurroundingProperties`, `trailingCommas`, `typeLiteral.separatorKind`, and `useBraces`.
+(2.8.2) A top-level `Deno.exit()` in a test module no longer terminates the entire test runner. An exit inside a test with `sanitizeExit: false` aborts the run with a diagnostic.
+
+### Test retries and repeats
+
+(2.9-guide) Use `deno test --retry=2` for up to two extra attempts on failure (a pass after retry is reported as flaky), or `deno test --repeats=5` for five extra runs that must all pass. A per-test option such as `Deno.test({ name: "check", retry: 0, fn: check })` overrides the CLI for that test.
+
+### Test sanitizers are opt-in
+
+(2.8-guide) `Deno.test()` now defaults both `sanitizeOps` and `sanitizeResources` to `false`. Enable them per test with `{ sanitizeOps: true, sanitizeResources: true }`, per module with `Deno.test.sanitizer({ ops: true, resources: true })`, or project-wide under `test` in `deno.json`.
+
+### Test sharding
+
+(2.9-guide) Run `deno test --shard=2/3` for the second of three balanced groups of test files. Shards are 1-based, assigned before shuffling, and an empty shard exits successfully.
+
+### Test snapshots
+
+(2.9-guide) Inside `Deno.test()`, `t.assertSnapshot()` compares a value with a snapshot in `__snapshots__/<test file>.snap` without requesting filesystem permissions for that path. Use `deno test --update-snapshots` or `deno test -u` to regenerate snapshots, pruning stale entries on a full update run.
+
+```ts
+Deno.test("status", async (t) => {
+  await t.assertSnapshot({ status: "ok" });
+});
+```
+
+## Coverage and benchmarks
+
+### Coverage gates
+
+(2.9-guide) Use `deno coverage --threshold=90 coverage/` or `deno test --coverage --coverage-threshold=90` to make a coverage shortfall fail the command. For separate percentages per metric set `{"coverage": {"thresholds": {"lines": 90, "branches": 80, "functions": 90}}}` in `deno.json`.
+
+### Coverage ignore directives
+
+(2.3-guide) Put `// deno-coverage-ignore` before the line to omit, or `// deno-coverage-ignore-file` at the top of a file to omit it entirely. Bracket a block with the start and stop directives to omit its lines and branches.
+
+```js
+// deno-coverage-ignore-start
+if (Deno.args.includes("--verbose")) {
+  console.log("Verbose logging enabled");
+}
+// deno-coverage-ignore-stop
+```
+
+### Coverage reports and accounting
+
+(2.3-guide) `deno test --coverage` generates a report when the tests finish. Use `deno test --coverage --coverage-raw-data-only` to collect only raw coverage data, and set `DENO_COVERAGE_DIR` to choose where coverage data is stored.
+
+(2.4-guide) Run `deno run --coverage main.ts` followed by `deno coverage` to report coverage for a script. Set `DENO_COVERAGE_DIR` to collect coverage from Deno subprocesses that inherit it.
+
+(2.6-guide) Coverage includes code executed in workers and excludes blob URLs. JUnit XML reports omit ANSI escape codes.
+
+(2.8-guide) `deno coverage` adds a function-coverage column to the text summary and reports function coverage in HTML.
+
+(2.9.0-update-2) Coverage reports merge observations for the same module loaded with different URL query strings or fragments. [Release change](https://github.com/denoland/deno/pull/35354)
+
+(2.9.2) A branch-junction line counts as covered when either arm executes, which can affect line coverage thresholds. [Release change](https://github.com/denoland/deno/pull/35858)
+
+(2.1.0-update-2) Deno omits comment-only lines from coverage reports. [Release change](https://github.com/denoland/deno/pull/25939)
+
+### Empty benchmark suites
+
+(2.2.0) Run `deno bench --permit-no-files` to let a benchmark job succeed when discovery finds no benchmark files.
+
+### Exact benchmark iteration counts
+
+(2.2-guide) Set `warmup` and `n` on a benchmark to choose the exact numbers of unmeasured warmup runs and measured runs, respectively.
+
+```ts
+Deno.bench({ warmup: 1_000, n: 100_000 }, () => {
+  new URL("./foo.js", import.meta.url);
+});
+```
+
+### Explicit watch paths for formatting, linting, and benchmarks
+
+(2.9.2) `deno fmt`, `deno lint`, and `deno bench` accept paths in `--watch`. For example, use `deno fmt --watch=src/` to watch `src/`. [Release change](https://github.com/denoland/deno/pull/35720)
+
+### Markdown report tables
+
+(2.4-guide) `deno bench` and `deno coverage` print Markdown-compatible tables.
+
+## Lint rules and plugins
+
+### Checked files in lint JSON
+
+(2.1.0) The output of `deno lint --json` includes the list of files the linter checked, including files with no diagnostics.
+
+### Empty formatter and linter inputs
+
+(2.3-guide) `deno fmt --permit-no-files` and `deno lint --permit-no-files` succeed when discovery finds no files.
+
+### Formatter and linter ignores
+
+(2.1-guide) `deno fmt` and `deno lint` skip files listed in `.gitignore`. Put `# deno-fmt-ignore-file` at the top of a YAML file to exempt it from formatting.
+
+### JSX and React lint rule tags
+
+(2.2-guide) Add `jsx` and `react` to `lint.rules.tags` to enable checks such as `jsx-key` and `react-rules-of-hooks`. For example, use `"lint": {"rules": {"tags": ["recommended", "jsx", "react"]}}` to include Deno’s recommended rules.
+
+### Lint plugins
+
+(2.2-guide) The unstable lint plugin API loads local JavaScript or TypeScript modules and `jsr:` or `npm:` packages through `lint.plugins`, as in `"lint": {"plugins": ["./lint-plugin.ts"]}`. The default export defines a name and a rules map, and each rule’s `create(context)` returns AST visitors keyed by node type or CSS-like selectors.
+
+```ts
+export default {
+  name: "project",
+  rules: {
+    "no-foo": {
+      create(context) {
+        return {
+          'VariableDeclarator[id.name="foo"]'(node) {
+            context.report({ node, message: "Choose a more descriptive name" });
+          },
+        };
+      },
+    },
+  },
+} satisfies Deno.lint.Plugin;
+```
+
+(2.2.0) An unstable lint plugin can supply multiple edits in one diagnostic's fix. This lets a rule apply related changes together.
+
+(2.2.0) Calling `Deno.lint.runPlugin()` from a script launched with `deno run` now throws.
+
+(2.3-guide) Use `.<field>` in a lint plugin selector to match a node by its field on the parent. For example, `VariableDeclarator > Identifier.id` selects the identifier in a declarator's `id` field.
+
+(2.4-guide) A lint visitor can read top-level comments through `Program` node’s `comments` property. Use `context.sourceCode.getAllComments()` for every comment, or `getCommentsBefore(node)`, `getCommentsAfter(node)`, and `getCommentsInside(node)` on `context.sourceCode` for comments relative to a node.
+
+(2.6-guide) Lint plugins have access to `env` and `read` permissions, so rules can read environment variables and files.
+
+### Lint rule listing
+
+(2.2-guide) `deno lint --rules` lists all available rules and marks those enabled by the current configuration. With `--json`, the listing links to each rule’s documentation page in place of embedding Markdown.
+
+### Manifest-declared imports
+
+(2.5-guide) The new `workspace` lint set applies automatically when Deno discovers `deno.json` or `package.json`. Its `no-import-prefix` rule flags inline `npm:`, `jsr:`, and `https:` specifiers, so declare the dependency in a manifest and import by its bare name.
+
+### Node global lint rules
+
+(2.8-guide) `no-process-global` and `no-node-globals` are opt-in. To keep flagging Node-only globals in portable code, set `{"lint": {"rules": {"include": ["no-process-global", "no-node-globals"]}}}` in `deno.json`.
+
+### Versioned imports
+
+(2.5-guide) The default `recommended` lint set includes `no-unversioned-import`, which requires a version requirement in direct `npm:` and `jsr:` imports, such as `npm:chalk@5`.
+
+## Formatting
+
+### Additional formatter options
+
+(2.3-guide) The `fmt` settings in `deno.json` accept `bracePosition`, `jsx.bracketPosition`, `jsx.forceNewLinesSurroundingContent`, `jsx.multiLineParens`, `newLineKind`, `nextControlFlowPosition`, `operatorPosition`, `quoteProps`, `singleBodyPosition`, `spaceAround`, `spaceSurroundingProperties`, `trailingCommas`, `typeLiteral.separatorKind`, and `useBraces`.
 
 ```json
 {
@@ -83,240 +271,52 @@ The recommended, default `no-unversioned-import` rule rejects `npm:` and `jsr:` 
 }
 ```
 
-## Empty benchmark discovery (2.2.0)
+### EditorConfig formatting
 
-`deno bench --permit-no-files` permits a run that discovers no benchmark files, which is useful for CI jobs where benchmarks are optional or generated.
+(2.9-guide) `deno fmt` fills in formatting settings from `.editorconfig` before falling back to built-in defaults. CLI flags take precedence over `deno.json`, which takes precedence over `.editorconfig`.
 
-```sh
-deno bench --permit-no-files
-```
+(2.9.6) `deno fmt` applies `.editorconfig` when reading from stdin, including with `deno fmt --ext=ts -`. [Release change](https://github.com/denoland/deno/pull/36267)
 
-## Empty formatter and linter inputs (2.3-guide)
+### Formatting without a project configuration
 
-`--permit-no-files` now works with `deno fmt` and `deno lint`, allowing globbed or generated CI inputs to match no files without failing the command.
+(2.5.0) With no paths and no configuration file, `deno fmt` asks for confirmation in an interactive terminal. Use `deno fmt .` to explicitly format the current directory in CI and other noninteractive runs.
 
-```sh
-deno lint --permit-no-files 'generated/**/*.ts'
-```
+### JSON trailing commas
 
-## Enforced coverage thresholds (2.9-guide)
+(2.8.3) The JSON formatter in `deno fmt` has a trailing-comma setting. [Formatter configuration](https://github.com/denoland/deno/pull/33383)
 
-Coverage commands can exit nonzero below a global percentage, while `deno.json` can set separate line, branch, and function thresholds.
+### Markup and stylesheet formatting
 
-```sh
-deno test --coverage --coverage-threshold=90
-deno coverage --threshold=90 coverage/
-```
+(2.9-guide) `deno fmt` now formats HTML by default and drops indented `.sass` support. Markup, CSS, and SQL formatters change only whitespace and pass malformed input through.
 
-```json
-{
-  "coverage": {
-    "thresholds": { "lines": 90, "branches": 80, "functions": 90 }
-  }
-}
-```
+### Named imports and exports formatting
 
-## Expanded `node:test` support (2.3.0)
+(2.5-guide) Setting `"fmt": {"spaceSurroundingProperties": false}` in `deno.json` now removes spaces inside named import and export braces, for example `import {foo} from "bar";`. The setting defaults to `true`.
 
-The compatibility layer adds basic `suite` and `describe` support, exposes `assert` on the test context, and makes `test` available on the module's default export.
+(2.9-guide) Set `{"fmt": {"sortNamedImports": "maintain", "sortNamedExports": "caseSensitive"}}` in `deno.json` to control the order of named specifiers within each statement. Both settings accept `"maintain"`, `"caseSensitive"`, and the default `"caseInsensitive"`.
 
-## Expanded `node:test` surface (2.9-guide)
+### SQL formatting
 
-The compatibility layer adds `mock.module()`, `mock.timers`, and `TestContext.runOnly()`, and now treats unhandled rejections and timeouts as test failures while applying hooks in Node's order.
+(2.1-guide) `deno fmt --unstable-sql query.sql` formats SQL files. For project-wide opt-in, set `"unstable": ["fmt-sql"]` in `deno.json`. Put `-- deno-fmt-ignore-file` at the top of a SQL file to exempt it.
 
-## Fail-fast formatting checks (2.7-guide)
+### Stop formatting checks at the first failure
 
-`deno fmt --check --fail-fast` stops after finding the first unformatted file instead of scanning and reporting every mismatch.
+(2.7-guide) `deno fmt --check --fail-fast` stops at the first file that needs formatting.
 
-## Fixed benchmark iteration counts (2.2-guide)
+### Tagged-template formatting
 
-`Deno.BenchDefinition.n` and `warmup` are restored. Setting them disables automatic iteration selection and runs exactly the requested warmup and measured counts.
+(2.3-guide) `deno fmt` formats CSS and HTML inside tagged templates such as `styled.div` and `html`. Formatting `sql` templates requires `--unstable-sql`.
 
-```ts
-Deno.bench({ warmup: 1_000, n: 100_000 }, () => {
-  new URL("./mod.ts", import.meta.url);
-});
-```
+### TypeScript in Astro inline scripts
 
-## Formatter CLI behavior (2.3.0)
+(2.9.2) `deno fmt` formats inline scripts in `.astro` files as TypeScript. [Release change](https://github.com/denoland/deno/pull/35852)
 
-`deno fmt --ext` accepts `vto` and `njk`, and a formatting failure now produces a nonzero exit status so automation can detect it reliably.
+### UTF-8 byte order marks in formatted files
 
-## Function coverage (2.8-guide)
+(2.4.0) `deno fmt` removes a leading UTF-8 byte order mark when formatting a file.
 
-`deno coverage` reports function coverage alongside line and branch coverage in both text and HTML output.
+### XML, SVG, and Mustache formatting
 
-```sh
-deno test --coverage=cov
-deno coverage cov
-```
+(2.4-guide) `deno fmt` discovers and formats `.xml` and `.svg` files by default. Enable `.mustache` formatting with `deno fmt --unstable-component` or set `"unstable": ["fmt-component"]` in `deno.json`.
 
-## HTML coverage reports (2.0-guide)
-
-`deno coverage` can produce HTML reports.
-
-## JavaScript lint plugins (2.2-guide)
-
-Unstable lint plugins may be local TypeScript or JavaScript modules or npm/JSR packages, configured through `lint.plugins`. A plugin default-exports a named `Deno.lint.Plugin`; rules can use AST visitors or CSS-like selectors, but ESLint compatibility is not complete.
-
-```json
-{
-  "lint": {
-    "plugins": ["./my-plugin.ts", "jsr:@scope/lint-plugin", "npm:@scope/other-plugin"]
-  }
-}
-```
-
-## JSON trailing-comma policy (2.9-guide)
-
-`fmt.json.trailingCommas` accepts `"never"` (the default), `"always"`, `"maintain"`, or `"jsonc"`; the last choice adds commas in JSONC and omits them in JSON.
-
-```json
-{
-  "fmt": {
-    "json": { "trailingCommas": "jsonc" }
-  }
-}
-```
-
-## JSX and React lint rules (2.2-guide)
-
-The built-in linter adds the `jsx` and `react` tags and 15 rules: `jsx-boolean-value`, `jsx-button-has-type`, `jsx-curly-braces`, `jsx-key`, `jsx-no-children-prop`, `jsx-no-comment-text-nodes`, `jsx-no-duplicate-props`, `jsx-no-unescaped-entities`, `jsx-no-useless-fragment`, `jsx-props-no-spread-multi`, `jsx-void-dom-elements-no-children`, `no-useless-rename`, `react-no-danger-with-children`, `react-no-danger`, and `react-rules-of-hooks`. `deno lint --rules` now always lists every rule and marks enabled ones; its JSON form links to rule documentation instead of embedding Markdown.
-
-## Lint-plugin authoring surface (2.2.0)
-
-The unstable JavaScript lint-plugin API now provides source-code helpers plus typed AST and visitor APIs aligned with TSESTree, with rule context closer to ESLint. Plugins can also use a destroy hook and return multiple fixes.
-
-## Lint-plugin comment access (2.4-guide)
-
-Lint-plugin visitors can access node comments, and `context.sourceCode` now provides `getAllComments()`, `getCommentsBefore()`, `getCommentsAfter()`, and `getCommentsInside()` helpers.
-
-## Lint-plugin field selectors (2.3-guide)
-
-Lint-plugin selector syntax now accepts field selectors such as `.<field>`, allowing a rule to target nodes occupying a particular AST field.
-
-## Lint-plugin permissions (2.6-guide)
-
-Lint plugins can now use `env` and `read` permissions, allowing rules to inspect environment configuration and project files.
-
-## Named import and export sorting (2.9-guide)
-
-`sortNamedImports` and `sortNamedExports` select `"caseInsensitive"` (the default), `"caseSensitive"`, or `"maintain"` ordering for named specifiers.
-
-```json
-{
-  "fmt": {
-    "sortNamedImports": "maintain",
-    "sortNamedExports": "caseSensitive"
-  }
-}
-```
-
-## Named import and export spacing (2.5-guide)
-
-When `fmt.spaceSurroundingProperties` is `false`, the formatter now removes spaces inside named import and export braces as well as property braces, producing forms such as `import {foo} from "bar"`. The option still defaults to `true`.
-
-## Node SQLite and test APIs (2.8.0)
-
-`DatabaseSync` adds its `limits` property plus `serialize()` and `deserialize()`. `node:test` adds `test.expectFailure()` and the mock APIs `mock.getter()`, `mock.setter()`, and `mockImplementation()`.
-
-## Parameterized tests (2.9-guide)
-
-`Deno.test.each()` creates an independently filterable test for every array or object case; arrays are spread as arguments and objects are passed whole. Names accept printf tokens, `%#` for the case index, and `$key.nested` object interpolation, and the API composes with `only` and `ignore`.
-
-```ts
-Deno.test.each([
-  [1, 1, 2],
-  [1, 2, 3],
-])("add(%i, %i) = %i", (a, b, expected) => {
-  if (a + b !== expected) throw new Error("unexpected sum");
-});
-```
-
-## Per-test timeouts (2.8-guide)
-
-`Deno.test()` accepts a millisecond `timeout` and fails only that test when the deadline expires.
-
-```ts
-Deno.test("request", { timeout: 1_000 }, async () => {
-  await new Promise((resolve) => setTimeout(resolve, 2_000));
-});
-```
-
-## SQL formatting and ignored files (2.1-guide)
-
-Unstable SQL formatting is enabled with `--unstable-sql` or the `fmt-sql` unstable feature. A first-line `-- deno-fmt-ignore-file` preserves SQL, the equivalent YAML directive starts with `#`, and both the formatter and linter now skip files listed in `.gitignore`.
-
-```json
-{ "unstable": ["fmt-sql"] }
-```
-
-```sh
-deno fmt --unstable-sql
-```
-
-## Template formatting and editor configuration (2.0.0)
-
-The formatter recognizes `.vto` and `.njk` files. The language server's unstable-feature setting accepts a list, and type auto-imports use `import type`.
-
-## Test lifecycle hooks (2.5-guide)
-
-`Deno.test.beforeAll()`, `beforeEach()`, `afterEach()`, and `afterAll()` register setup and teardown around tests.
-
-```ts
-Deno.test.beforeAll(() => {});
-Deno.test.beforeEach(() => {});
-Deno.test.afterEach(() => {});
-Deno.test.afterAll(() => {});
-Deno.test("example", () => {});
-```
-
-## Test retries and repeats (2.9-guide)
-
-A test's `retry` option or the run-wide `--retry` flag allows extra attempts and reports a test that later passes as flaky; `--repeats` runs every test additional times and requires all runs to pass. Per-test values, including `0`, override the CLI settings.
-
-```ts
-Deno.test({
-  name: "eventually consistent",
-  retry: 2,
-  fn: async () => { /* ... */ },
-});
-```
-
-```sh
-deno test --retry=2
-deno test --repeats=5
-```
-
-## Test sharding (2.9-guide)
-
-`deno test --shard=<index>/<count>` assigns discovered test files to balanced, 1-based shards before shuffling, making CI fan-out native to the runner. An excess shard receives no files and still exits successfully.
-
-```sh
-deno test --shard=2/3
-```
-
-## Token-preserving non-JavaScript formatting (2.9-guide)
-
-The HTML, XML, SVG, CSS, SCSS, Less, and SQL formatters now change only whitespace and pass malformed input through instead of failing or rewriting tokens. Indented `.sass` syntax is no longer supported; CSS-family and SQL formatting retain their existing unstable gates.
-
-## Toolchain and lint baseline (2.8-guide)
-
-Deno 2.8 embeds TypeScript 6.0.3 and V8 14.9; `deno check`, the language server, bundling, and compilation all use the new TypeScript version. The `no-process-global` and `no-node-globals` lint rules are no longer enabled by default and must be included explicitly for browser-portable code.
-
-```json
-{ "lint": { "rules": { "include": ["no-process-global", "no-node-globals"] } } }
-```
-
-## UTF-8 BOM removal during formatting (2.4.0)
-
-`deno fmt` now removes a leading UTF-8 byte-order mark instead of preserving it, so formatting a BOM-prefixed file changes its encoding bytes.
-
-## XML, SVG, and Mustache formatting (2.4-guide)
-
-`deno fmt` automatically recognizes `.xml` and `.svg`; `.mustache` formatting is available behind `--unstable-component` or the `unstable.fmt-component` configuration option.
-
-```sh
-deno fmt diagram.svg
-deno fmt --unstable-component template.mustache
-```
+(2.9.5) Use `deno fmt --ext=xml - < input.xml` to format XML from stdin, or set `--ext=svg` for SVG. [Release change](https://github.com/denoland/deno/pull/36149)

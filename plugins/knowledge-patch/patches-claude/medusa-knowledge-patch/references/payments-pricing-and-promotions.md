@@ -1,160 +1,296 @@
 # Payments, pricing, and promotions
 
-## Payments and refunds
+## Payment Module and provider contracts
 
-### Ad-hoc order refunds and refund reasons (since 2.11.0)
+### Removed Payment Module fields (2.3.0)
 
-Orders can now be refunded without a return, exchange, or negative difference due. Admin-managed Refund Reasons categorize these refunds, which create corresponding order credit lines and cannot exceed the captured amount; upgrades must run `npx medusa db:migrate` for the schema changes.
+Remove direct references to `region_id` on Payment Collection and to `cart_id`, `order_id`, and `customer_id` on Payment. The Payment Module no longer exposes these fields.
 
-### Captured payment sessions during cart completion (since 2.13.0)
+### Typed payment provider inputs and errors (2.5.0)
 
-Cart completion can now process a payment session that is already in the `captured` state instead of failing because the session has advanced past authorization.
+Update `IPaymentProvider` methods to take a single typed input object. This applies to `initiatePayment`, `updatePayment`, `deletePayment`, `authorizePayment`, `capturePayment`, `refundPayment`, `retrievePayment`, `cancelPayment`, and `getPaymentStatus`, as well as the optional `listPaymentMethods` and `savePaymentMethod` methods. Throw errors from provider methods so the Payment Module can handle them. [Provider input and return types](https://github.com/medusajs/medusa/blob/4065a41e1bf5f65ce24f4cc838a854dbcdd9995e/packages/core/types/src/payment/provider.ts)
 
-### Fulfillment- and payment-status filters removed (since 2.6.0)
+```ts
+function refund(provider: IPaymentProvider, input: RefundPaymentInput) {
+  return provider.refundPayment(input)
+}
+```
 
-HTTP validators and request types no longer expose fulfillment- and payment-status filters, so clients must stop sending those fields in filtered requests.
+### Optional payment account holders (2.5.0)
 
-### Multiple payment account holders per customer (since 2.7.0)
+Payment providers can implement `createAccountHolder(input: CreateAccountHolderInput)` and `deleteAccountHolder(input: DeleteAccountHolderInput)` to manage customer accounts with a payment processor.
 
-A customer can now have account holders for multiple payment providers. Custom payment code must replace `customer.account_holder` with `customer.account_holders` and select the entry matching the desired `provider_id`; projects without account-holder customizations are unaffected.
+### Multiple payment account holders (2.7.0)
 
-### Order cancellation settles associated payments (since 2.2.0)
+Custom payment integrations must replace `customer.account_holder` with `customer.account_holders`. Select the entry whose `provider_id` matches the payment provider in use.
 
-Canceling an order now also cancels its payments. Uncaptured payments are canceled immediately; captured payments trigger an attempted refund for the captured amount.
+```ts
+const accountHolder = customer.account_holders.find(
+  (holder) => holder.provider_id === providerId
+)
+```
 
-### OXXO payments through Stripe (since 2.12.0)
+### Saved payment-method listing (2.3.0)
 
-The Stripe payment provider now supports OXXO payments with a configurable expiration period.
+The Payment Module can list a customer's saved payment methods through the Stripe payment provider.
 
-### Payment model fields removed (since 2.3.0)
+### Payment method creation (2.4.0)
 
-The Payment Module no longer stores `region_id` on Payment Collections or `cart_id`, `order_id`, and `customer_id` on payments. Code and integrations that read or write those fields must be updated when moving to 2.3.0.
+The Payment Module now supports creating payment methods.
 
-### Payment-method creation (since 2.4.0)
+### Prefixed payment provider IDs
 
-The Payment Module now supports creating payment methods, so integrations can register them through the module rather than only listing existing saved methods.
+(2026-09-medusajs-medusa-release-notes)
 
-### Payment-provider contract redesigned for V2 (since 2.5.0)
+2.21.2 preserves payment provider IDs that already start with `pp_` during prefix normalization. [Payment provider prefix](https://github.com/medusajs/medusa/pull/16899)
 
-Payment-provider methods now take dedicated single input objects such as `InitiatePaymentInput`, `AuthorizePaymentInput`, `CapturePaymentInput`, and `RefundPaymentInput`; this also applies to update, delete, retrieve, cancel, status, list-method, and save-method operations. Providers must throw errors instead of returning them to the Payment Module, and custom providers must update their implementations to the new signatures.
+### Payment rounding
 
-Providers can optionally implement `createAccountHolder` and `deleteAccountHolder`. The Store API endpoint `POST /store/payment-collections/:id/payment-sessions` no longer accepts a caller-supplied `context`, so storefronts must remove that field from session-creation requests.
+(2026-10-medusajs-medusa-release-notes)
 
-### Retryable cart completion and payment recovery (since 2.8.0)
+Payments round to the currency's precision independently of the server locale. [Locale-independent rounding](https://github.com/medusajs/medusa/pull/17452)
 
-`completeCartWorkflow` is now stored but non-idempotent, so a completed failed execution can be retried with the same cart transaction ID after its constraints are corrected; the transaction ID still serializes concurrent attempts. Payment authorization now runs after first-party checks, failure compensation recreates the Medusa payment session, and a capture webhook can authorize, create, and capture a payment when Medusa has no corresponding payment yet.
+## Provider capabilities and setup
 
-### Saved payment-method listing (since 2.3.0)
+### Shared payment tokens (2.11.0)
 
-The Payment Module and Stripe provider now support listing saved payment methods, so integrations no longer need a provider-specific workaround merely to enumerate them.
+The `payment-stripe` provider accepts shared payment tokens. [Shared payment tokens](https://github.com/medusajs/medusa/pull/13632)
 
-### Zero-balance and recoverable payment completion (since 2.7.0)
+### OXXO payments (2.12.0)
 
-A cart whose balance is zero can now complete without a payment. Payment handling also preserves sessions through certain Stripe errors so webhooks can reconcile them, and attempts to cancel payment when webhook-driven cart completion fails.
+The `payment-stripe` provider supports OXXO with a configurable payment expiration. [OXXO provider support](https://github.com/medusajs/medusa/pull/13805)
 
-## Pricing and currency
+### Adyen off-session payments
 
-### Custom-price items without variant prices (since 2.13.0)
+(2026-11-medusajs-medusa-release-notes)
 
-Adding a custom-price line item no longer throws when its variant has no stored prices. Custom pricing can therefore supply the effective price without requiring a variant price record.
+The Adyen provider can initiate charges without the customer present at checkout, enabling recurring and deferred payments. [Off-session payment support](https://github.com/medusajs/medusa/pull/17587)
 
-### Dynamic pricing-context workflow hooks (since 2.7.0)
+### Medusa Payments version requirement
 
-Pricing-sensitive cart, order, shipping-option, claim, exchange, order-edit, and return workflows now expose `hooks.setPricingContext`. The hook returns a `StepResponse` whose fields participate in pricing-rule selection:
+(2026-11-medusajs-medusa-release-notes)
+
+Use Medusa 2.23.0 or later for Medusa Payments setup. [Updated Payments version requirement](https://github.com/medusajs/medusa/pull/18017)
+
+## Payment sessions and checkout recovery
+
+### Payment session requests (2.5.0)
+
+Remove `context` from the body of `POST /store/payment-collections/:id/payment-sessions`. The Payment Module restricts provider context to known fields.
+
+### Payment session client data
+
+(2026-10-medusajs-medusa-release-notes)
+
+In 2.22.1, you can attach client data such as a browser fingerprint or 3D Secure result to an existing payment session after creation. This lets checkout keep the same session while the client completes additional payment steps. [Payment session update](https://github.com/medusajs/medusa/pull/17432)
+
+### Payment recovery during cart completion (2.8.0)
+
+Cart completion authorizes payment after the other checkout checks. On failure, compensation can void or refund an active provider payment and recreate the payment session so the customer can attach new payment details. [Payment compensation](https://github.com/medusajs/medusa/pull/12263)
+
+### Payment webhook recovery (2.7.0)
+
+Certain payment-provider errors now leave the payment session available for webhook reconciliation. If cart completion fails in a payment webhook, the workflow attempts to cancel the payment. [Session preservation](https://github.com/medusajs/medusa/pull/11798) · [Payment cancellation](https://github.com/medusajs/medusa/pull/11832)
+
+### Auto-capture webhooks (2.8.0)
+
+When a capture webhook arrives before a corresponding payment exists locally, the handler attempts to authorize, create, and capture the payment. This supports providers that capture the payment automatically.
+
+### Cart completion from payment webhooks (2.12.0)
+
+The payment webhook skips cart completion when the cart already has an order. [Webhook behavior](https://github.com/medusajs/medusa/pull/14108)
+
+### Captured payment sessions at checkout (2.13.0)
+
+Cart completion accepts payment sessions with status `captured`, allowing checkout to finish when the provider has already captured the payment. [Cart completion change](https://github.com/medusajs/medusa/pull/14527)
+
+## Cancellation and refunds
+
+### Payment handling on order cancellation (2.2.0)
+
+Canceling an order immediately cancels uncaptured payments and attempts to refund captured payments for the captured amount.
+
+### Manual order refunds (2.11.0)
+
+Use the refund drawer on the Admin order page to issue an ad-hoc refund regardless of the order's difference due and select a configurable refund reason. The refund creates a corresponding order credit line. Run the schema migrations when upgrading.
+
+```sh
+npx medusa db:migrate
+```
+
+## Pricing rules and workflow context
+
+### Pricing context and promotion rules (2.2.0)
+
+Price calculations consider only attributes defined in price rules. Promotion evaluation skips the rule-condition check when there are no conditions to evaluate.
+
+### Dynamic pricing context hooks (2.7.0)
+
+Register `hooks.setPricingContext` to supply custom rule attributes when a workflow calculates variant or shipping-option prices. For example, return a `location_id` that matches a location-based price rule.
 
 ```ts
 import { addToCartWorkflow } from "@medusajs/medusa/core-flows"
 import { StepResponse } from "@medusajs/workflows-sdk"
 
-addToCartWorkflow.hooks.setPricingContext(() =>
-  new StepResponse({ location_id: "loca_1234" })
-)
+addToCartWorkflow.hooks.setPricingContext(() => {
+  return new StepResponse({ location_id: "loca_1234" })
+})
 ```
 
-The hook is also available on `createCartsWorkflow`, `listShippingOptionsForCartWorkflow`, `refreshCartItemsWorkflow`, `updateLineItemInCartWorkflow`, `addLineItemsToOrderWorkflow`, `createOrderWorkflow`, and the shipping-method workflows for claims, exchanges, order edits, and returns.
+The hook is also available on `createCartsWorkflow`, `listShippingOptionsForCartWorkflow`, `refreshCartItemsWorkflow`, `updateLineItemInCartWorkflow`, `addLineItemsToOrderWorkflow`, `createOrderWorkflow`, `createOrderEditShippingMethodWorkflow`, `updateOrderEditShippingMethodWorkflow`, `updateClaimShippingMethodWorkflow`, `updateExchangeShippingMethodWorkflow`, `createCompleteReturnWorkflow`, and `updateReturnShippingMethodWorkflow`.
 
-### Full pricing context for draft-order items (since 2.14.0)
+### Pricing-hook context precedence (2.12.0)
 
-Adding items to a draft order now resolves them with the full pricing context, so context-dependent prices are selected consistently during draft-order creation and editing.
+Core Flows preserve the customer and region already in the pricing context when merging a `setPricingContext` hook result. Use the hook to add pricing attributes. [Pricing context change](https://github.com/medusajs/medusa/pull/14022)
 
-### Multiple-value pricing rules (since 2.9.0)
+### Multiple pricing rule values (2.9.0)
 
-Price calculation now correctly handles rules that contain multiple values.
+Price calculation now handles multiple rule values when resolving a price. [Pricing rule values](https://github.com/medusajs/medusa/pull/13079)
 
-### Pacific franc currency support (since 2.9.0)
+### Price rule filters
 
-Pacific franc is now included among Medusa's supported currencies.
+(2026-10-medusajs-medusa-release-notes)
 
-### Pricing-context identity precedence (since 2.12.0)
+TypeScript price rule filters now accept `attribute`, `value`, and `operator`. [Filter types](https://github.com/medusajs/medusa/pull/17428)
 
-A `setPricingContext` hook result no longer overrides the customer and region established by the core flow, so custom pricing context can be supplied without replacing those built-in values.
+### Sale price precedence (2.3.0)
 
-### Repository-wide currency-code normalization (since 2.14.0)
+A price list of type `sale` preserves a lower price that is already available to the price calculation.
 
-Currency-code formatting, validation, and storage are now normalized consistently across commerce modules and APIs, including cart, order, payment, and pricing behavior.
+### Explicit IDs in price list updates
 
-### Sale price lists preserve lower prices (since 2.3.0)
+(2026-10-medusajs-medusa-release-notes)
 
-A Sale-type price list no longer overrides an already lower applicable price, so sale pricing does not inadvertently make an item more expensive.
+Price list updates now apply when the payload carries explicit IDs. [Price list updates](https://github.com/medusajs/medusa/pull/17439)
 
-### Variant updates preserve prices (since 2.5.0)
+### Variant price preservation (2.5.0)
 
-Updating variants no longer unintentionally unsets their prices, changing the expected behavior for integrations that previously had to restore prices after an update.
+Updating a variant through Core Flows preserves existing prices when the update omits prices.
 
-### Zero-priced custom line items (since 2.6.0)
+## Promotion lifecycle, limits, and budgets
 
-Core Flows now accept `unit_price: 0` for custom line items instead of treating zero as an absent or invalid value.
+### Promotion status defaults (2.3.0)
 
-## Promotions
+Promotions now support `active`, `inactive`, and `draft` statuses. The upgrade sets existing promotions to `active`, and new promotions default to `draft` unless you supply a different `status`.
 
-### Cart-wide `once` promotion allocation (since 2.11.0)
+### Promotion uniqueness after soft deletion (2.6.0)
 
-The new `once` allocation method applies a promotion to at most `max_quantity` items across the whole cart rather than per line item. It requires `max_quantity`, prioritizes the lowest-priced eligible items, and distributes the allocation sequentially until that quota is exhausted.
+The promotion uniqueness index excludes soft-deleted records, allowing their codes to be reused.
 
-### Currency-aware promotion actions (since 2.9.0)
+### Invalid promotion codes return HTTP 400 (2.9.0)
 
-Promotion action calculation now checks currency when determining applicable actions, so currency participates in promotion applicability.
+Applying an invalid promotion code now fails with HTTP `400` and a message such as `The promotion code HELLOWORLD is invalid`. Handle this response when submitting a promotion code from the storefront. [Promotion code validation](https://github.com/medusajs/medusa/pull/13140)
 
-### Fixed-value Buy/Get promotions (since 2.14.0)
+### Promotion-level usage limits (2.12.0)
 
-Buy/Get promotion handling now supports the fixed discount type instead of assuming only the previously handled discount behavior.
+Set a usage limit directly on an individual promotion to cap its total redemptions. This cap is available independently of campaign-level and per-customer campaign budgets. [Promotion usage limits](https://github.com/medusajs/medusa/pull/13760)
 
-### Free-shipping promotions by Shipping Option Type (since 2.10.0)
+### Per-attribute promotion budgets (2.11.0)
 
-Admin promotions can now grant free shipping only for selected Shipping Option Types, allowing rules such as free Standard shipping without also making Express shipping free.
+Set a campaign budget to `USE_BY_ATTRIBUTE` and choose an `attribute` such as `customer_id` or `email`. The budget's `limit` applies separately to each attribute value. Cart completion records usage in `CampaignBudgetUsage`, available through the budget's `usages` relation. [Per-customer promotion limits](https://github.com/medusajs/medusa/pull/13451)
 
-### Invalid promotion codes fail the request (since 2.9.0)
+### Per-attribute campaign spend budgets
 
-Applying an invalid promotion code now throws instead of succeeding without applying it. Storefronts should handle an HTTP 400 response whose message identifies the invalid code rather than checking the cart's promotions after the request.
+(2026-10-medusajs-medusa-release-notes)
 
-### Per-customer promotion limits (since 2.11.0)
+The Promotion Module now tracks and enforces `spend_by_attribute` campaign budgets. [Budget tracking and enforcement](https://github.com/medusajs/medusa/pull/17446)
 
-Campaign budgets can use the new `USE_BY_ATTRIBUTE` type and an attribute such as `customer_id` or `email`; the budget's `limit` then applies separately to each attribute value. Usage is stored in `CampaignBudgetUsage` and registered during cart completion.
+### Promotion metadata (2.12.0)
 
-### Promotion carry-over on exchanges (since 2.12.0)
+Promotions now have a `metadata` column for application-specific data. [Promotion metadata](https://github.com/medusajs/medusa/pull/13999)
 
-The exchange flow now offers a **Carry over promotions** option. Enabling it applies the original promotions to outbound exchange items so the customer is not charged again for the discounted amount.
+### Automatic promotion rules for missing attributes
 
-### Promotion lifecycle statuses (since 2.3.0)
+(2026-11-medusajs-medusa-release-notes)
 
-Promotions can now be `active`, `inactive`, or `draft`. Existing promotions migrate to `active`, while newly created promotions default to `draft` unless a status is explicitly supplied.
+An automatic promotion's `ne` (not equal) rule can match when the attribute is missing. [Promotion rule evaluation](https://github.com/medusajs/medusa/pull/17965)
 
-### Promotion metadata (since 2.12.0)
+## Discount allocation and calculations
 
-The Promotion model now has a metadata column for storing custom values directly on a promotion.
+### Cart-wide promotion allocation (2.11.0)
 
-### Promotion-code management in the JS SDK (since 2.14.0)
+Set the allocation to `once` and supply `max_quantity`. The promotion covers up to that many eligible units across the whole cart and starts with the lowest-priced eligible units. [Once allocation](https://github.com/medusajs/medusa/pull/13700)
 
-The JavaScript SDK now exposes methods for managing promotion codes, so clients no longer need to make raw requests for those operations.
+### Percentage promotions (2.7.0)
 
-### Promotion-level usage limits (since 2.12.0)
+Buy/get promotions now account for the configured percentage. Promotion calculation also handles the case where multiple eligible percentage promotions apply. [Buy/get percentages](https://github.com/medusajs/medusa/pull/11799) · [Multiple percentage promotions](https://github.com/medusajs/medusa/pull/11992)
 
-A promotion can now have its own usage limit, independently of campaign-wide and per-customer or per-email campaign limits.
+### Fixed buy-get discounts (2.14.0)
 
-### Soft-delete-aware promotion uniqueness (since 2.6.0)
+Buy-get promotions now apply the configured amount for fixed discounts. [Fixed buy-get calculation](https://github.com/medusajs/medusa/pull/14939)
 
-Promotion uniqueness now applies only to non-deleted promotions, so a unique value held by a soft-deleted promotion can be reused.
+### Buy-get promotion ranking
 
-### Tax-inclusive promotion adjustment basis (since 2.9.0)
+(2026-10-medusajs-medusa-release-notes)
 
-In a tax-inclusive context, a line item's promotion `applicableTotal` is now based on its total including tax, matching the basis used for the promotion value. Previous versions used the tax-exclusive subtotal and could calculate an incorrect adjustment.
+Buy-get promotions rank eligible items by unit price when allocating the discount. [Unit-price ranking](https://github.com/medusajs/medusa/pull/17444)
+
+### Tax-inclusive buy-get promotions
+
+(2026-10-medusajs-medusa-release-notes)
+
+Buy-get promotions honor `is_tax_inclusive` when calculating discounts. [Tax-inclusive discounts](https://github.com/medusajs/medusa/pull/17447)
+
+### Tax-inclusive promotion adjustments (2.9.0)
+
+For tax-inclusive prices, promotion calculations now use the line item's tax-inclusive amount to determine the maximum discount it can receive. [Promotion tax calculations](https://github.com/medusajs/medusa/pull/12960)
+
+### Currency checks for promotions (2.9.0)
+
+Promotion action calculation now checks the currency when evaluating currency-specific promotions. [Promotion currency check](https://github.com/medusajs/medusa/pull/13084)
+
+### Free shipping promotions (2.10.0)
+
+Create a free shipping promotion in Admin and target specific shipping option types, such as Standard shipping. [Free shipping promotions](https://github.com/medusajs/medusa/pull/13263)
+
+### Promotions on exchanges (2.12.0)
+
+Enable **Carry over promotions** when creating an exchange in Admin to apply the original order's promotions to the outbound items. [Exchange promotion toggle](https://github.com/medusajs/medusa/pull/14128)
+
+## Loyalty, gift cards, and account credit
+
+### Loyalty plugin installation (2.14.0)
+
+Install `@medusajs/loyalty-plugin` to add gift cards and account credits to a self-hosted application. Register the plugin in `medusa-config.ts`, then run `npx medusa db:migrate` to create its tables. [Loyalty plugin](https://github.com/medusajs/medusa/pull/14711)
+
+```ts
+import { defineConfig } from "@medusajs/framework/utils"
+
+export default defineConfig({
+  plugins: [{ resolve: "@medusajs/loyalty-plugin", options: {} }],
+})
+```
+
+### Loyalty store credit
+
+(2026-09-medusajs-medusa-release-notes)
+
+In 2.21.1, Admin can debit a store-credit account and create one from the customer's details page. The store-credit payment option is disabled for guests and when the outstanding amount is zero. [Store credit changes](https://github.com/medusajs/medusa/releases/tag/v2.21.1) · [Payment eligibility](https://github.com/medusajs/medusa/pull/16852)
+
+### Gift card decimal amounts
+
+(2026-11-medusajs-medusa-release-notes)
+
+Loyalty gift card creation accepts amounts with a comma as the decimal separator. [Gift card amount input](https://github.com/medusajs/medusa/pull/17978)
+
+## Currency handling
+
+### Currency code normalization (2.14.0)
+
+Currency codes are normalized consistently across commerce modules and APIs, including carts, orders, payments, and pricing. Run the upgrade migrations to normalize stored codes. [Currency normalization](https://github.com/medusajs/medusa/pull/13975)
+
+### CFP franc support (2.9.0)
+
+The supported currency list now includes the CFP franc (`XPF`). [Pacific franc support](https://github.com/medusajs/medusa/pull/13086)
+
+### Haitian gourde support
+
+(2026-10-medusajs-medusa-release-notes)
+
+Admin and the Loyalty plugin now support the Haitian gourde (`HTG`). [Currency support](https://github.com/medusajs/medusa/pull/17459)
+
+### Aruban florin support
+
+(2026-11-medusajs-medusa-release-notes)
+
+The currency utilities, Admin dashboard, and Loyalty plugin support the Aruban florin (`AWG`). [Currency support](https://github.com/medusajs/medusa/pull/17613)

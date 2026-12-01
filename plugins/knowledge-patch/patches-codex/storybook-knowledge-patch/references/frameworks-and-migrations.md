@@ -1,111 +1,139 @@
 # Frameworks and migrations
 
-## Runtime and migration prerequisites
+## Angular builders and dependencies
 
-### ESM-only packages
+### Angular on Vite (Preview)
 
-Storybook 10 packages are ESM-only (batch `9.0-10.0`). The runtime must support
-loading ESM through `require()`:
+Source batch: `10.5.0`.
 
-- Node.js 20.16 or newer on the 20.x line;
-- Node.js 22.19 or newer on the 22.x line;
-- Node.js 24 or newer.
+Set `framework: '@storybook/angular-vite'` in `.storybook/main.ts` to use Vite for Angular stories, docs, and component tests. The Angular-to-Vite automigration installs `@analogjs/vite-plugin-angular`, preserves `zone.js`, and configures the Vitest addon when applicable.
 
-Check `node --version` before investigating configuration when the process
-fails during startup. Do not patch installed packages back to CommonJS.
+### Angular 22 on Webpack
 
-## Angular
+Source batch: `10.5.0`.
 
-### Choose the Angular framework deliberately
+The Webpack-based `@storybook/angular` framework supports Angular 22.
 
-The preview `@storybook/angular-vite` framework provides Vite-based Angular
-development, Docs, and testing (since `10.5.0`):
+### Angular Vite peer dependencies
 
-```js
-export default {
-  framework: '@storybook/angular-vite',
-};
+Source batch: `10.5.1`.
+
+In 10.5.1, `@storybook/angular-vite` adds TypeScript 6 peer support and drops its peer dependency on `@angular/platform-browser-dynamic`.
+
+### Angular Vite plugin minimum
+
+Source batch: `2026-10-storybookjs-storybook-release-notes`.
+
+Starting in Storybook 10.6.2, `@storybook/angular-vite` requires `@analogjs/vite-plugin-angular` 2.7.3 or later.
+
+## Svelte and SvelteKit
+
+### Svelte 5 snippets in Svelte CSF
+
+Source batch: `9.0-10.0`.
+
+Svelte CSF supports Svelte 5 runes and snippets. Use a `template` snippet to render a story with its supplied args.
+
+```svelte
+<Story name="Default" args={{ exampleProp: true }}>
+  {#snippet template(args)}
+    <MyComponent {...args} />
+  {/snippet}
+</Story>
 ```
 
-An Angular-to-Vite migration should:
+### Svelte async components and SvelteKit state mocks
 
-- preserve `zone.js`;
-- install `@analogjs/vite-plugin-angular`;
-- configure addon Vitest.
+Source batch: `9.0-10.0`.
 
-Verify all three after running the migration. The Webpack framework separately
-supports Angular 22, so that Angular version does not force a Vite migration.
+Storybook 10 supports Svelte async components and can mock SvelteKit’s `$app/state` module.
 
-### Angular-Vite dependencies
+## React Native and Preact
 
-As of `10.5.1`, `@storybook/angular-vite` no longer declares
-`@angular/platform-browser-dynamic` as a peer dependency. Do not install it
-solely to satisfy Storybook. Its TypeScript peer range also accepts TypeScript
-6.
+### Shared React Native and web stories
 
-## Next.js
+Source batch: `9.0-10.0`.
 
-### Vite-powered framework
+Storybook 9 lets React Native and React Native Web run side by side in one mobile project. Use the same stories on devices or simulators and with the web Docs and Test addons.
 
-`@storybook/nextjs-vite` supplies Next.js navigation, route, image, and font
-mocks on Vite (batch `9.0-10.0`). It integrates with Storybook Test and Vitest:
+### Preact 11 support
 
-```ts
-export default {
-  framework: '@storybook/nextjs-vite',
-};
-```
+Source batch: `2026-10-storybookjs-storybook-release-notes`.
 
-Compatibility includes Next.js 16 and Vitest 4 while retaining older supported
-versions.
+Storybook 10.6.2 adds support for Preact 11.
 
-### Link behavior
+## Next.js mocks
 
-The `next/link` mock supports `as` and calls the provided `onClick` before it
-prevents the default action (since `10.5.0`). The Next.js Vite framework also
-provides a Link mock compatible with `useLinkStatus`.
+### Next.js link mocks
 
-When a click assertion depends on ordering, assert the handler effect before
-checking prevented navigation.
+Source batch: `10.5.0`.
 
-## Svelte and React Native
+`@storybook/nextjs-vite` mocks `next/link` and supports `useLinkStatus`. The Next.js link mock supports `as` and calls the supplied `onClick` before preventing default navigation.
 
-### Svelte support
+### Next.js 16.4 App Router mock
 
-Svelte CSF supports Svelte 5 runes and snippets (batch `9.0-10.0`). Storybook 10
-also supports async Svelte components and SvelteKit mocking for `app/state`.
+Source batch: `2026-10-storybookjs-storybook-release-notes`.
 
-### Paired native and web workflows
+Storybook 10.6.3 updates its App Router mock to work with Next.js 16.4.
 
-React Native and React Native Web Storybooks can run side by side (batch
-`9.0-10.0`). The same story set can serve devices or simulators while web-based
-Storybook supplies Docs and Test addons.
+## TanStack preview and router integration
 
-## TanStack Router
+### TanStack preview typing
 
-### Types, route options, and removed mocks
+Source batch: `10.5.0`.
 
-`@storybook/tanstack-react` exports `TanStackPreview` for CSF Next typing (since
-`10.5.0`). `RouteOptions` accepts either `id` or `path`, and route groups are
-normalized. The integration no longer provides an Outlet mock, so provide
-explicit route layout behavior where a story needs one.
+Import `TanStackPreview` from `@storybook/tanstack-react` to type a CSF factory preview.
 
-### Hydration and routing behavior
+### TanStack Router mocks
 
-`@storybook/tanstack-react` exports `Hydrate` as of `10.5.1`:
+Source batch: `10.5.0`.
 
-```ts
-import { Hydrate } from '@storybook/tanstack-react';
-```
+The integration uses TanStack Router’s real `Outlet` for nested routes. The `createRoute` mock normalizes route groups, and a route mock defined with `RouteOptions` takes either `id` or `path`.
 
-The inherited Vite configuration removes `@cloudflare/vite-plugin`. Story
-routing also:
+### TanStack pathless layout routes
 
-- waits for the router to load before proceeding;
-- preserves explicit route and layout IDs when cloning routes;
-- honors component overrides supplied through `routeOverrides`;
-- resolves mock redirects through Vite;
-- renders real `href` values from the Link mock.
+Source batch: `10.5.1`.
 
-These behaviors matter to tests that inspect links, redirect resolution, or
-cloned route identity.
+Starting in 10.5.2, story routing supports pathless layout routes defined with an `id` and no `path`.
+
+### TanStack route IDs
+
+Source batch: `10.5.1`.
+
+In 10.5.5, Storybook preserves explicit IDs when it clones TanStack routes that have a path. In 10.5.9, it also preserves the layout ID when it clones a standalone index file route.
+
+### TanStack route component overrides
+
+Source batch: `10.5.1`.
+
+Starting in 10.5.5, stories render the replacement route component specified in `routeOverrides`.
+
+### TanStack Hydrate support
+
+Source batch: `10.5.1`.
+
+Stories can use `Hydrate` with the TanStack React integration starting in 10.5.2.
+
+### TanStack router loading
+
+Source batch: `10.5.1`.
+
+Starting in 10.5.8, the TanStack integration waits for the router to load before rendering the story.
+
+### TanStack Link mock hrefs
+
+Source batch: `10.5.1`.
+
+Starting in 10.5.9, the TanStack `Link` mock renders real hrefs. Interaction tests can assert the destination on the rendered anchor.
+
+### TanStack Router path interpolation
+
+Source batch: `2026-09-storybookjs-storybook-release-notes`.
+
+Starting in Storybook 10.6.1, the TanStack integration supports both signatures of TanStack Router's `interpolatePath`.
+
+### Cloudflare Vite plugin in TanStack projects
+
+Source batch: `10.5.1`.
+
+Starting in 10.5.8, Storybook’s TanStack React framework strips `@cloudflare/vite-plugin` from the Vite config it inherits from the app.

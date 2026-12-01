@@ -37,6 +37,7 @@ Cloudflare D1
 Cloudflare Durable Objects
 Cloudflare Workers
 Codex
+Cortex-M
 DHL Shipping
 DNF5
 Dagster
@@ -55,6 +56,7 @@ EasyPost
 Elasticsearch
 Electron
 Elixir
+Embassy
 Envoy Proxy
 Erlang/OTP
 Expo
@@ -75,7 +77,6 @@ GitHub Actions
 GitLab CI/CD
 Gleam
 Go
-Google Cloud Platform
 Google Gemini API
 Google Pay
 Gradle
@@ -135,6 +136,7 @@ NestJS
 Next.js
 Nix
 Node.js
+Nordic nRF (Rust)
 Nuxt
 OAuth 2.0 / OIDC
 Ollama
@@ -159,6 +161,7 @@ PostGIS
 PostgreSQL
 Posti / Matkahuolto
 PrestaShop
+Prettier
 Prisma
 Prometheus
 Protocol Buffers
@@ -170,8 +173,11 @@ Qdrant
 Qwik
 R / CRAN
 RHEL
+RISC-V embedded (Rust)
 ROS 2
+RP2040 / RP235x (Rust)
 RTCM 3
+RTIC
 RTKBase
 RabbitMQ
 Ratatui
@@ -190,6 +196,7 @@ SLSA
 SQLAlchemy
 SQLite
 SQLx
+STM32 (Rust)
 SUSE / openSUSE
 Saleor
 Sentry JavaScript SDK
@@ -225,6 +232,7 @@ TypeScript
 UPS Shipping
 Ubuntu
 Unbound
+Valkey
 Vendure
 Vercel AI SDK
 Vite
@@ -244,17 +252,25 @@ Zitadel
 cert-manager
 chrony
 cloud-init
+critical-section / portable-atomic
 dbt Core
+defmt
+embedded-hal
+embedded-test
+esp-hal
 gRPC
 gpsd
+heapless
 htmx
 iOS SDK
 lavaan / CFA
 nftables
 pgvector
 pnpm
+probe-rs
 pytest
 shadcn/ui
+smoltcp
 systemd
 tRPC
 three.js

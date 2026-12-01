@@ -1,65 +1,64 @@
 # Remote queries and commands
 
-The versioned remote-function behavior in this reference is attributed to
-`sveltekit-2.53.0`, `sveltekit-2.54.0`, `sveltekit-2.65.0`, and
-`sveltekit-2.66.0`.
+## Optional inputs and template rendering
 
-## Inputs and invocation context
+### Optional inputs for remote functions
 
-### Optional inputs
+Remote `query`, `command`, and `prerender` accept schemas with optional input in SvelteKit 2.53.2. The handler can use a default value when the validated input is `undefined`. [Release change](https://github.com/sveltejs/kit/pull/15293)
 
-The input types of remote `query`, `command`, and `prerender` functions may be
-optional. Omit an input when its declared type permits omission.
+```ts
+import { query } from '$app/server';
+import * as v from 'valibot';
 
-### Request URL
-
-A remote function receives URL information for the request that invoked it.
-URL-dependent logic should use that invocation URL.
-
-### Await template calls explicitly
-
-Calling a remote function in a template does not by itself delay rendering.
-Use `await` when the call must finish before output is rendered:
-
-```svelte
-<p>{await getSummary()}</p>
+export const greet = query(v.optional(v.string()), (name) => {
+  return `Hello, ${name ?? 'world'}!`;
+});
 ```
 
-## Refresh and invalidation
+_Source batch: `sveltekit-2.53.0`._
+
+### Awaiting remote functions in templates
+
+A remote function call in a template no longer delays server rendering unless the template awaits it. Use `await` in the template when rendering needs the result. [Release change](https://github.com/sveltejs/kit/pull/15280)
+
+_Source batch: `sveltekit-2.54.0`._
+
+## Refreshing queries and reconnecting live queries
 
 ### Cross-query refreshes
 
-A remote query can refresh other remote queries. Use this to keep related
-cached results synchronized when one query refreshes.
+A remote query can trigger a refresh of another remote query while it runs. Use this when running one query should also update another query's result. [Release change](https://github.com/sveltejs/kit/pull/16012)
 
-### `invalidateAll` reset timing
+_Source batch: `sveltekit-2.65.0`._
 
-Navigation with `invalidateAll` resets remote queries before navigation begins,
-so the next route does not start with stale query state.
+### Query resets before navigation
 
-### Live reconnects
+As of 2.65.1, navigation with `invalidateAll: true` resets remote queries before navigating. [Release change](https://github.com/sveltejs/kit/pull/16014)
 
-Active `for await` consumers of `query.live` survive reconnects. Reconnect
-completion settles even if the query is offline or interrupted, preventing
-`invalidateAll()` from deadlocking. If a reconnect completes without yielding a
-value, the query retains its last value.
+_Source batch: `sveltekit-2.65.0`._
 
-## Response policy and failures
+### Live-query reconnects
 
-### Private, non-stored responses
+Existing `for await...of` loops stay subscribed across `query.live` reconnects, and a reconnected stream that finishes without yielding preserves the last value. The reconnect promise also settles on offline or interrupted attempts, allowing `invalidateAll()` to finish. [Release change](https://github.com/sveltejs/kit/pull/16022)
 
-Remote function responses send `cache-control: private, no-store`. Preserve
-that policy for personalized query results rather than exposing them to a shared
-cache.
+_Source batch: `sveltekit-2.66.0`._
 
-### Transport errors retain details
+## Response caching and failures
 
-When a remote request fails in transport, SvelteKit preserves the HTTP status
-and error body. For example, a `401` or `403` produced by a `handle` hook does
-not become a generic `500`.
+### Remote response caching
 
-### Consume failures without awaiting
+SvelteKit 2.65.2 sends `Cache-Control: private, no-store` on remote function responses, preventing shared caches from storing personalized query results. [Release change](https://github.com/sveltejs/kit/pull/16020)
 
-Reading a failed remote function through `current` or `error` consumes the
-failure without causing an unhandled promise rejection. Awaiting the function
-is not the only safe consumption path.
+_Source batch: `sveltekit-2.65.0`._
+
+### Remote transport errors
+
+SvelteKit 2.65.2 preserves the HTTP status and error body when a remote function request fails in transport. For example, callers can distinguish a `401` or `403` returned by a `handle` hook. [Release change](https://github.com/sveltejs/kit/pull/16021)
+
+_Source batch: `sveltekit-2.65.0`._
+
+### Remote failures read through properties
+
+In 2.65.2, consuming a remote function failure through its `current` and `error` properties avoids an unhandled promise rejection. [Release change](https://github.com/sveltejs/kit/pull/16018)
+
+_Source batch: `sveltekit-2.65.0`._

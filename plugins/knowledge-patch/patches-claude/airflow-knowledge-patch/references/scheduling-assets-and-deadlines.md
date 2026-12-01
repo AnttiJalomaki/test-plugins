@@ -1,136 +1,243 @@
 # Scheduling, Assets, and Deadlines
 
-Use this reference for timetable semantics, scheduler behavior, backfills, partitions, Assets, Dag versions, and Deadline Alerts.
+## Schedules, logical dates, and intervals
 
-## Scheduling semantics
+### Default DAG schedule (release-notes-part-004)
 
-### Scheduling defaults changed
+Airflow 3.0 defaults an omitted schedule to `None`, so a DAG that relied on the old implicit `@once` needs `schedule="@once"` to run once automatically.
 
-During the 3.0 upgrade, note that `catchup_by_default` now defaults to `False`. `create_cron_data_intervals` also defaults to `False`, so a bare cron `schedule=` uses `CronTriggerTimetable` rather than `CronDataIntervalTimetable`. If tasks depend on interval boundaries or derived `ds`/`ts` values, set it to `True` before upgrading. Switching it back after Airflow 3 runs already exist skips one scheduled run to avoid a duplicate `logical_date`.
+### Bare cron schedules change timetable (3.0-upgrade)
 
-### Pool capacity limits priority weight
+Bare cron strings now use `CronTriggerTimetable`, which changes data intervals and can shift logical-date templates such as `ds` and `ts`. Set `create_cron_data_intervals=True` before upgrading to keep `CronDataIntervalTimetable` for those schedules, since switching back after Airflow 3 runs exist can skip one scheduled run due to a logical-date collision.
 
-A task's effective `priority_weight` is capped by available pool slots. An arbitrarily high weight cannot override the pool resource constraint during task ordering.
+### Timedelta schedules and data intervals (release-notes-part-004)
 
-### `ALL_DONE_MIN_ONE_SUCCESS` trigger rule
+Airflow 2.11.0 defaults `schedule=timedelta(...)` to `DeltaDataIntervalTimetable`. Set the following in 2.11 to opt in to `DeltaTriggerTimetable`. Airflow 3.0 defaults the option to `False`, so set it to `True` if your timedelta schedules need the old data intervals.
 
-Since 3.1.0, this rule runs a task after every upstream task finishes and at least one succeeds. Skipped upstream tasks retain normal skip propagation.
-
-### Scheduler run limits can count only idle loops
-
-Use `airflow scheduler --only-idle` to make `--num-runs` count only idle scheduler loops. A run-limited scheduler can finish processing triggered Dags and queued tasks before exiting.
-
-```bash
-airflow scheduler --num-runs 1 --only-idle
+```ini
+[scheduler]
+create_delta_data_intervals = False
 ```
 
-### Continuous Dags no longer need a start date
+### Manual runs and logical dates (3.0-upgrade)
 
-Since 3.2.0, a Dag with `schedule="@continuous"` may omit `start_date` and begins running as soon as it is unpaused.
+Use `logical_date` for the date supplied on a manual run, including runs created by `TriggerDagRunOperator`. The trigger path and timetable determine `data_interval_start` and `data_interval_end`.
 
-## Dag versions, reruns, and backfills
+### Runs without a logical date (3.0.0)
 
-### Backfills are scheduler-managed
+Asset-triggered runs and REST-triggered runs that omit `logical_date` can have no logical date or data interval. Read `dag_run.logical_date` (which can be `None`) and use `context.get("data_interval_start")` or `context.get("data_interval_end")` when the interval is optional. Airflow can create multiple runs with `logical_date=None`.
 
-Since 3.0.0, backfills are no longer separate CLI jobs. The scheduler manages them as ordinary Dag runs with versioning and observability; start and monitor them through the UI or REST API.
+### Future logical dates are removed (3.0.0)
 
-### DAG structures are versioned
+Remove `[scheduler] allow_trigger_in_future` from configuration. To trigger a run immediately, supply `logical_date=None` instead of a future date.
 
-Task renames, dependency changes, and other Dag structure changes are persisted, and historical versions are exposed through the UI and API. The triggerer does not initialize Dag bundles, so trigger implementations cannot live only in a bundle; they must be importable elsewhere on `sys.path`.
+### Continuous schedules without a start date (3.2.0)
 
-### Reruns can select the Dag bundle version
+A DAG with `schedule="@continuous"` can omit `start_date` and starts running as soon as it is unpaused.
 
-Since 3.3.0, `rerun_with_latest_version` decides whether clear, rerun, backfill, and `TriggerDagRunOperator` rerun operations use the original or latest bundle. Precedence is request parameter or CLI flag, Dag setting, `[core] rerun_with_latest_version`, then `False` for clear/rerun and `True` for backfill.
+### Monthly and yearly data intervals without catchup (release-notes-part-001)
 
-### Provider example Dags use dedicated bundles
+In Airflow 3.3.1, monthly and yearly schedules that use data intervals keep their interval boundaries aligned when `catchup=False`.
 
-Provider example Dags now use bundles named `apache-airflow-providers-<distribution>-example-dags`, or `<distribution>-example-dags` for third-party providers. API clients that located examples by filtering for `dags-folder` must change their filters. `[core] load_examples` still controls registration.
+### Cron trigger schedules after unpausing (release-notes-part-005)
 
-## Asset references and events
+From 2.7.1, `CronTriggerTimetable` with `catchup=False` can still schedule the previous cron occurrence after a DAG is unpaused. Keep the DAG paused for the entire cron period to skip that run.
 
-### Asset event maps require typed references
+### Past events and catchup (release-notes-part-005)
 
-Since 3.0.0, string keys do not work with `inlet_events`, `outlet_events`, or `triggering_asset_events`. Address an Asset or alias through `Asset`, `AssetAlias`, or `Asset.ref`, or use the lookup helpers.
+In 2.8.1, a DAG using `EventsTimetable` with `catchup=False` skips past events when deciding which runs to schedule.
+
+### Custom timetable hooks (release-notes-part-003)
+
+Airflow 3.1.1 calls a custom timetable's `generate_run_id()` for manually triggered runs and restores enforcement of the timetable's `active_runs_limit`.
+
+### Restrict allowed DAG run types (release-notes-part-002)
+
+Use `allowed_run_types` in Airflow 3.2.0 to restrict which run types a DAG accepts.
+
+### Drain a DAG before pausing (2026-11-apache-airflow-release-notes)
+
+Set `scheduling_state` to `draining` to stop new scheduled and asset-triggered runs, keep explicit triggers available, and automatically pause the DAG when outstanding runs finish. For manual triggers, backfills, and asset materialization on paused DAGs, send `"drain_dag": true` in the REST body or select **Drain** in the UI, and resume any paused backfills whose unfinished runs prevent draining from completing.
+
+## Backfills and rerun code selection
+
+### Scheduler-managed backfills (3.0.0)
+
+Create and monitor backfills in the UI or through the REST API. The scheduler now runs them as regular DAG runs. As of 3.0.2, the UI enables backfill only for DAGs with a defined schedule.
+
+### Backfill without task retries (release-notes-part-006)
+
+Use `--disable-retry` with `airflow dags backfill` to suppress task retries for that backfill.
+
+### Backfills use the latest DAG version by default (3.1.0)
+
+Starting with 3.1.6, `run_on_latest_version` defaults to `True`. Set it explicitly to `False` when a backfill needs to retain the earlier version.
+
+### Backfill configuration on existing runs (release-notes-part-002)
+
+In 3.2.2, backfill parameters override an existing DAG run's configuration, and backfill dry runs validate the supplied configuration.
+
+### Clear a DAG with newer bundle code (3.0.0)
+
+In 3.0.2, clearing tasks for a rerun can select the latest DAG bundle version. Use this when the rerun needs code changes made after the original run.
+
+### DAG bundle version selection for reruns (3.3.0)
+
+Airflow checks an explicit request parameter or CLI flag first, then the DAG's `rerun_with_latest_version`, then `[core] rerun_with_latest_version`. With all three unset, clear and rerun use the original bundle version, and backfill keeps its existing default. This resolution also applies to reruns via `TriggerDagRunOperator`.
+
+### Rerun version selection for non-versioned bundles (release-notes-part-001)
+
+The UI hides the run-on-latest-version option for DAG bundles without versioning.
+
+## Asset definitions and event lookup
+
+### Asset event mappings need typed keys (3.0.0)
+
+Replace string lookups in asset event mappings with `Asset`, `AssetAlias`, or `Asset.ref(...)`. For outlet lookups, `outlet_events.for_asset(name="orders")` and `outlet_events.for_asset_alias(name="exports")` are shortcuts for an asset reference and an alias respectively.
 
 ```python
-outlet_events[Asset.ref(name="myasset")]
-outlet_events[AssetAlias(name="myalias")]
-outlet_events.for_asset(name="myasset")
-outlet_events.for_asset_alias(name="myalias")
+from airflow.sdk import Asset
+
+outlet_events[Asset.ref(name="orders")].extra = {"rows": 42}
 ```
 
-### Asset aliases can be shared across DAG files
+### Dataset timetable and listener migrations (3.0.0)
 
-Use `create_asset_aliases()` to define aliases shared across Dag files.
+Import `AssetOrTimeSchedule` from `airflow.timetables.assets` and `AssetTriggeredTimetable` from `airflow.timetables.simple`. Rename dataset listener methods to `on_asset_created` and `on_asset_changed` in the `airflow.listeners.spec.asset` interface. Rename custom manager settings to `[core] asset_manager_class` and `asset_manager_kwargs`.
 
-### Asset API response key renamed
+### Asset metadata through aliases (release-notes-part-003)
 
-Since 3.1.0, Asset API responses use `scheduled_dags`, not `consuming_dags`. It means Dags that place the Asset in their `schedule`, not every Dag that otherwise uses it.
+From 3.1.5, publishing an asset through an `AssetAlias` preserves the asset's `Asset.extra` metadata.
 
-## Partitioned scheduling
+### Query historical inlet events (release-notes-part-002)
 
-### Assets can be scheduled by partition
+In 3.2.0, inlet events support lazy time-range filtering, ordering, and limits. Apply those constraints before consuming the events when a task only needs a subset of the history.
 
-Since 3.2.0, Asset-aware scheduling can trigger downstream Dags for only the updated partition. Use `AllowedKeyMapper` to validate keys and `ChainMapper` to compose mappings. Temporal mapper names use `StartOfXXXMapper`, not `ToXXXMapper`. Inlet events support lazy filtering by time, order, and limit, and listeners can receive Asset-emission events.
+### Dataset URI normalization (release-notes-part-004)
 
-### Partition mapping supports fan-out, rollup, and runtime keys
+From 2.9.0, Airflow validates and normalizes dataset URIs at DAG parse time. Review identifiers that rely on a case-sensitive scheme or URI user information. From 2.9.2, ordinary validation failures produce warnings, and strict URI checks can still raise exceptions.
 
-Airflow 3.3.0 adds `RollupMapper`, `FanOutMapper`, categorical `FixedKeyMapper`, and `SegmentWindow`. Mappings can use temporal windows, `WaitForAll` or `MinimumCount(n)`, and forward or backward fan-out. `[scheduler] partition_mapper_max_downstream_keys` provides a global downstream-key cap with a per-mapper override. `PartitionedAtRuntime` assigns partition keys when a Dag run starts.
+### Unreferenced datasets (release-notes-part-006)
 
-### Partitioned Dags can be cleared and backfilled by partition
+Airflow soft-deletes a dataset once it has no references from DAG schedules or task outlets.
 
-The REST API adds `clearPartitions` and bulk `/dags/{dag_id}/clearDagRuns`, with `partition_key` and `partition_date` window selectors. CLI clear and backfill commands accept partition ranges. Producer partition dates and task-emitted partition keys propagate through Asset events to partitioned consumers.
+## Asset scheduling and event lifecycle
 
-### Dag and Dag-run APIs gained state and partition controls
+### One run per asset event (2026-11-apache-airflow-release-notes)
 
-Since 3.3.1, the Dag-run API can filter by partition date, the Dags list can filter by any Dag-run state including failed and successful, and clearing a Dag run can preserve task instances already in finished states.
+Single-asset and asset OR schedules now create one run per event, including with `AssetOrTimeSchedule` and `PartitionedAssetTimetable`, while already serialized timetables retain batching until reparsed. To preserve batching after reparse, set `batch_asset_events=True` on the timetable or enable `[scheduler] batch_asset_events`, and leave batching enabled for asset AND, asset lists, and `RollupMapper`, which reject `batch_asset_events=False`.
 
-### Partition mapper types have public convenience imports
+### Combined asset and time schedule (2026-11-apache-airflow-release-notes)
 
-Since 3.3.1, `FanOutMapper` and partition wait policies have direct public imports.
+Use `AssetAndTimeSchedule` when a schedule must combine an asset condition with a time condition.
+
+### Historical asset events and catchup (3.3.1)
+
+Asset-triggered DAGs now honor the DAG's `catchup` setting when deciding whether to schedule runs for historical asset events.
+
+### Dataset events while a DAG is inactive (release-notes-part-004)
+
+From 2.10.0, a dataset event can satisfy a DAG's schedule only if the DAG was active when the event occurred. Unpausing or restoring the DAG no longer schedules a run from events emitted during its inactive period.
+
+### Pending asset events (2026-11-apache-airflow-release-notes)
+
+`airflow db clean` also removes deleted asset events from downstream scheduling queues, which can prevent a waiting multi-asset condition from being met. An event already queued for a DAG can still trigger it and appear among its triggering events after the asset is removed from the DAG's schedule.
+
+## Partition mappers, windows, and metadata
+
+### Asset partitioning (3.2.0)
+
+Partition-aware scheduling lets an asset update trigger downstream work for the affected partition. Use `AllowedKeyMapper` to validate partition keys and `ChainMapper` to compose mappings. The timezone-aware temporal mappers use `StartOf…Mapper` names in place of `To…Mapper`.
+
+### Partition mappers and wait policies (3.3.0)
+
+Use `RollupMapper` for many-to-one mapping, `FanOutMapper` for one-to-many mapping, and `FixedKeyMapper` with `SegmentWindow` for categorical rollups. Set `wait_policy` to `WaitForAll` to wait for every upstream partition in a window or use `wait_policy=MinimumCount(2)` to run after two arrive.
+
+### Partition windows and fan-out limits (3.3.0)
+
+Time windows can span days, weeks, months, quarters, or years. Set `forward=True` on a `Window` to fan out forward in time, use a plugin to register custom `Window` subclasses, and set `max_fan_out` on a mapper to override the `[scheduler] partition_mapper_max_downstream_keys` cap.
+
+### Runtime partition assignment (3.3.0)
+
+Use the `PartitionedAtRuntime` timetable when a DAG's partition keys are assigned at run start. Tasks can emit partition keys on asset events for downstream scheduling.
+
+### Partition metadata in tasks and events (3.3.0)
+
+Read the current run's `partition_key` from task context and upstream keys from `triggering_asset_events` or `dag_run.consumed_asset_events`. Producer runs pass `partition_date` to consumers of partitioned assets, and runs with a composite key can have a `partition_date` when the key has a single time-based dimension.
+
+### Partition key restrictions for asset aliases (3.3.1)
+
+The create asset events API rejects a partition key on an asset alias event. Attach the partition key to an event for the asset itself.
+
+### Rollup mapper and window validation (3.3.1)
+
+Airflow rejects incompatible rollup mapper and window combinations at DAG parse time.
+
+### Partition mapper imports (3.3.1)
+
+`airflow.partition_mappers` now exports `FanOutMapper` and the wait policies.
 
 ```python
-from airflow.partition_mappers import FanOutMapper, MinimumCount, WaitForAll
+from airflow.partition_mappers import FanOutMapper
 ```
 
-## Clearing, routing, and retention
+### Reprocess or reset partitions (3.3.0)
 
-### Dag clearing, imports, and database maintenance gained controls
+Use `airflow dags clear` to reprocess a partition range, or use backfill to run a partition-date range. To reset DAG-run partition fields, use `airflow partitions clear` or the REST API's `clearPartitions` operation. The API also supports `partition_key` and `partition_date` window selectors on `POST /dags/{dag_id}/clearDagRuns`.
 
-Since 3.2.0, Dag clear accepts `only_new` to clear only newly added task instances. `pools import` and `connections import` accept `--action-on-existing-key`; `airflow db init` again accepts `--use-migration-files`; database cleaning can explicitly include or exclude Dags.
+## Deadline Alert callbacks
 
-### Triggers can be assigned to queued triggerers
+### Deadline Alerts (3.1.0)
 
-The `trigger` command accepts `--queues` to route triggers by task queue to particular Triggerer hosts. `max_trigger_to_select_per_loop` limits per-loop selection in high-availability Triggerer deployments.
+Experimental Deadline Alerts use a DAG run's queued time, logical date, or a fixed datetime as the reference and accept a positive or negative offset. In 3.1, configure the response as an `AsyncCallback` using an asynchronous notifier or custom callback.
 
-### Rendered-field retention is now Dag-run based
+### Synchronous and multiple Deadline Alerts (3.2.0)
 
-`max_num_rendered_ti_fields_per_task` is renamed to `num_dag_runs_to_retain_rendered_fields`; the old name is deprecated. Retention counts newest Dag runs rather than task executions, so sparse or conditional tasks may retain fewer records.
+`SyncCallback` runs through the executor and accepts an optional `executor` selection. A DAG can pass `deadline=[first_alert, second_alert]` and mix `SyncCallback` and `AsyncCallback` in the same list. Deadline Alerts are still experimental, and metadata-database Connections are unavailable to synchronous callbacks.
 
-### Backfill authorization uses Dag-run permission
+### Deadline callback configuration (3.3.0)
 
-`BaseAuthManager.is_authorized_backfill` is removed. Backfills use `requires_access_dag` for `DagAccessEntity.Run`. Update policies that granted Backfill permission without Dag-run permission.
+`SyncCallback` can now resolve Connections and Variables, and callbacks may be defined in the same module as the DAG. Use `callback_execution_timeout` to limit callback execution time.
 
-## Deadline Alerts
+### Deadline Alert validation (2026-11-apache-airflow-release-notes)
 
-### Deadline Alert callbacks are experimental and asynchronous
+`DeadlineAlert` accepts exact `AsyncCallback` or `SyncCallback` instances at parse time. Numeric second counts are deprecated and booleans are rejected, so use `timedelta` or `VariableInterval`.
 
-In 3.1.0, a deadline can be relative to Dag-run queued time or logical date, or to a fixed datetime, using a positive or negative interval and notification callback. The feature is experimental and accepts only `AsyncCallback`; synchronous callbacks are not supported there.
+### Deadline callback arguments on workers (2026-11-apache-airflow-release-notes)
 
-### Deadline Alerts support synchronous callbacks and lists
+Deadline callback kwargs are decoded where the callback runs, in the triggerer for `AsyncCallback` and on the worker for `SyncCallback`. Upgrade core and `apache-airflow-task-sdk` together on workers that run synchronous Deadline Alerts.
 
-In 3.2.0, experimental `SyncCallback` executes on an executor selectable through its `executor` parameter. A Dag's `deadline` can be a list mixing synchronous and asynchronous callbacks. At that version, synchronous callbacks cannot read Connections from the metadata database.
+### Deadline interval resolution (3.3.0)
 
-### Synchronous deadline callbacks can use runtime secrets
+Deadline Alert intervals can be resolved dynamically from Variables, and `DeadlineReference.AVERAGE_RUNTIME` now uses only successful runs to calculate its reference time.
 
-Since 3.3.0, `SyncCallback` deadline handlers can access Connections and Variables. Deadline Alerts also support names, Variable-resolved intervals, Core API endpoints, and a `callback_execution_timeout` setting.
+## Custom deadline references and administration
 
-## Multi-team scheduling
+### Public Deadline reference extensions (2026-09-apache-airflow-release-notes)
 
-### Multi-team deployments are experimental
+`BaseDeadlineReference` and `deadline_reference` are part of the Task SDK's public interface for custom deadline references.
 
-Airflow 3.2.0 introduces experimental isolation for each team's Dags, Connections, Variables, pools, executors, resources, and permissions within one deployment.
+### Custom deadline reference registration (release-notes-part-002)
 
-### Multi-team enforcement extends to assets, pools, and triggers
+In 3.2.2, register custom `DeadlineReference` subclasses in an Airflow plugin's `deadline_references` list. Deserializing an unregistered reference raises `DeadlineReferenceNotRegistered`.
 
-Since 3.3.0, Asset `access_control` replaces `allow_producer_teams`; `AssetAccessControl` adds `consumer_teams` and `allow_global`. The XCom Execution API and Asset queries are team-scoped. Pool scheduling enforces ownership, pool CLI commands accept `--team-name`, and triggerers can be assigned and filtered by team.
+```python
+from airflow.plugins_manager import AirflowPlugin
+from my_deadlines import BusinessHoursReference
+
+class DeadlinePlugin(AirflowPlugin):
+    name = "business_deadlines"
+    deadline_references = [BusinessHoursReference]
+```
+
+### Deadline reference decorator (3.3.1)
+
+The bare `@deadline_reference` form works when you have no decorator arguments to supply.
+
+### Custom deadline reference arguments (2026-11-apache-airflow-release-notes)
+
+Implement `_evaluate_with()` with a `dagrun` parameter in place of declaring `required_kwargs`.
+
+### Deadlines administration (3.3.0)
+
+Open **Browse → Deadlines** to inspect alerts if the role has `can_read` and `menu_access` on **Dag Runs**. Deadline information is also available through API endpoints.

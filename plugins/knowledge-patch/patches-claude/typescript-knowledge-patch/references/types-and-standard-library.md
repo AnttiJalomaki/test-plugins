@@ -1,143 +1,87 @@
 # Types and Standard Libraries
 
-Batch attribution: `5.9.0`, `6.0.0`, `7.0-native-port`.
+## Inference and assignability
 
-## Contents
+### Stricter buffer assignability (5.9.0)
 
-- [Repair `ArrayBuffer` and typed-array relationships](#repair-arraybuffer-and-typed-array-relationships)
-- [Stabilize generic inference explicitly](#stabilize-generic-inference-explicitly)
-- [Let methods that ignore `this` contribute earlier](#let-methods-that-ignore-this-contribute-earlier)
-- [Target the ES2025 library surface](#target-the-es2025-library-surface)
-- [Select built-in `Temporal` declarations](#select-built-in-temporal-declarations)
-- [Use `Map` and `WeakMap` upsert methods](#use-map-and-weakmap-upsert-methods)
-- [Rely on iterable DOM declarations from `dom`](#rely-on-iterable-dom-declarations-from-dom)
-- [Preserve complete Unicode code points in template inference](#preserve-complete-unicode-code-points-in-template-inference)
-
-## Repair `ArrayBuffer` and typed-array relationships
-
-`ArrayBuffer` is no longer a supertype of several typed arrays, including
-Node.js `Buffer` subtypes. Existing code can therefore report new errors around
-`ArrayBufferLike`, `BufferSource`, or `Uint8Array<ArrayBufferLike>`.
-
-For Node.js `Buffer` failures, update `@types/node` first. Otherwise expose the
-actual backing buffer type or pass the backing buffer when an API specifically
-requires `ArrayBuffer`:
+TypeScript 5.9 tightens buffer assignability, so a plain `Uint8Array` with its default `ArrayBufferLike` backing type can fail a DOM `BufferSource` check. Specify `Uint8Array<ArrayBuffer>` for views backed by an `ArrayBuffer`, pass `.buffer` to APIs that take the backing buffer, and update `@types/node` first if errors involve Node.js `Buffer`.
 
 ```ts
-declare function consume(buffer: ArrayBuffer): void;
+declare function useSource(source: BufferSource): void;
+declare function useBuffer(buffer: ArrayBuffer): void;
 
-const data: Uint8Array<ArrayBuffer> = new Uint8Array([0, 1, 2]);
-consume(data.buffer);
+const bytes: Uint8Array<ArrayBuffer> = new Uint8Array([0, 1, 2]);
+useSource(bytes);
+useBuffer(bytes.buffer);
 ```
 
-Do not erase the distinction with a broad cast when the API can accept a typed
-array or `ArrayBufferLike` directly.
+### Generic type argument inference changes (5.9)
 
-## Stabilize generic inference explicitly
+Fixes for leaked type variables can change inferred types or cause new errors in existing generic calls. Pass the intended type arguments explicitly when inference changes after the upgrade.
 
-Generic type-argument inference now prevents some type variables from escaping
-their intended scope. Calls that previously inferred through that leak can gain
-errors or receive a different inferred type. Add explicit type arguments at the
-call site when the intended relationship is unambiguous:
+### Function expressions in generic JSX calls (6.0.0)
 
-```ts
-declare function choose<T>(factory: () => T, use: (value: T) => void): void;
+TypeScript 6.0 can report new type errors in function expressions passed to generic calls, especially callbacks passed to generic JSX components. If checking a JSX callback fails because of inference, supply the component's type argument explicitly.
 
-choose<number>(() => 1, value => value.toFixed());
-```
+### Inference from methods with an unused `this` (6.0)
 
-Prefer a local annotation or explicit type argument over widening the generic
-constraint solely to recover an old inference artifact.
-
-## Let methods that ignore `this` contribute earlier
-
-A method with unannotated parameters is no longer treated as contextually
-sensitive merely because it has an implicit `this`. If its body does not use
-`this`, it can participate in generic inference earlier, even when a consumer
-method appears before the producer:
+A producer method with explicitly typed parameters that leaves `this` unused can supply the inferred type for a consumer listed earlier in the object literal.
 
 ```ts
-declare function callIt<T>(obj: {
-  produce: (x: number) => T;
-  consume: (y: T) => void;
-}): void;
+function connect<T>(callbacks: {
+  consume(value: T): void;
+  produce(input: number): T;
+}): void {
+  callbacks.consume(callbacks.produce(2));
+}
 
-callIt({
-  consume(y) {
-    y.toFixed();
-  },
-  produce(x: number) {
-    return x * 2;
-  }
+connect({
+  consume(value) { value.toFixed(); },
+  produce(input: number) { return input * 2; },
 });
 ```
 
-Here `y` is inferred as `number`. If a method really depends on `this`, annotate
-that relationship instead of relying on the earlier inference path.
+### Unicode template-literal inference (7.0-native-port)
 
-## Target the ES2025 library surface
-
-Both `target` and `lib` accept `es2025`. The target adds no new syntax
-transformations, while the library declares newer APIs such as `RegExp.escape`.
-It also moves `Promise.try`, iterator methods, and set methods out of `esnext`
-and into the stable ES2025 library group.
-
-```json
-{
-  "compilerOptions": {
-    "target": "es2025"
-  }
-}
-```
-
-As with any library declaration, ensure the runtime or a polyfill supplies the
-APIs the program calls.
-
-## Select built-in `Temporal` declarations
-
-The compiler supplies `Temporal` declarations through any of these choices:
-
-- `target: "esnext"`;
-- `lib: ["esnext"]`; or
-- the granular `lib: ["esnext.temporal"]` entry alongside other required
-  libraries.
+When inferring across an empty delimiter in a template literal type, the checker advances by one Unicode code point.
 
 ```ts
-const tomorrow = Temporal.Now.instant().add({ hours: 24 });
+type First<S> = S extends `${infer H}${string}` ? H : never;
+type Emoji = First<"😀abc">; // "😀"
 ```
 
-## Use `Map` and `WeakMap` upsert methods
+## Comparing and checking declarations
 
-The `esnext` library declares `getOrInsert` and `getOrInsertComputed` on both
-`Map` and `WeakMap`. The computed form invokes its callback only when the key is
-missing and passes that missing key to the callback:
+### Stable type ordering for migration checks (6.0)
 
-```ts
-const lengths = new Map<string, number>();
-const length = lengths.getOrInsertComputed("answer", key => key.length);
-```
+Run `tsc --stableTypeOrdering` to use TypeScript 7.0's type ordering when comparing declaration output or diagnostics. If the flag exposes an inference error, try an explicit type argument or an annotation on the value passed to the generic function.
 
-Use the non-computed form when the fallback value is already available; use the
-computed form when creating it is expensive or depends on the key.
+### Mandatory stable type ordering (7.0.0)
 
-## Rely on iterable DOM declarations from `dom`
+TypeScript 7.0 always uses stable type ordering. Remove any `stableTypeOrdering: false` setting when upgrading.
 
-`lib.dom.d.ts` now includes declarations formerly split across `dom.iterable`
-and `dom.asynciterable`. A project can iterate DOM collections with only
-`lib: ["dom"]`. The two older library names remain accepted for compatibility
-but point to empty files, so they no longer add declarations.
+### Declaration conflicts under `skipLibCheck` (7.0-native-port)
 
-## Preserve complete Unicode code points in template inference
+The compiler reports declaration conflicts at every contributing declaration. A conflict involving a source file can now report an error there even with `skipLibCheck` enabled.
 
-When an empty placeholder is inferred through a template-literal type, the
-native checker consumes a full Unicode code point rather than one UTF-16 code
-unit. Supplementary characters such as emoji are therefore not split into
-surrogate halves:
+### `skipDefaultLibCheck` and declaration directives (7.0.0)
 
-```ts
-type Head<S extends string> = S extends `${infer H}${string}` ? H : never;
-type Emoji = Head<"😀abc">; // "😀"
-```
+A `/// <reference no-default-lib="true" />` directive in a declaration file no longer exempts that file from checking under `skipDefaultLibCheck`.
 
-Review type-level string utilities whose expected output was based on UTF-16
-code units, especially tests that use supplementary characters.
+## Standard-library declarations
+
+### ES2025 library declarations (6.0)
+
+Use `es2025` as a `target` or `lib` value to pick up declarations for APIs such as `RegExp.escape`, `Promise.try`, iterator helpers, and the newer `Set` methods.
+
+### Built-in Temporal declarations (6.0)
+
+Enable `Temporal` types with `target: esnext` and the default libraries, or include `esnext.temporal` in your `lib` array. With runtime support, use expressions such as `Temporal.Now.instant().add({ hours: 24 })`.
+
+### Map and WeakMap upsert declarations (6.0)
+
+The `esnext` library declares `getOrInsert` and `getOrInsertComputed` on both `Map` and `WeakMap`. For example, `cache.getOrInsertComputed(key, compute)` calls `compute(key)` only when the key is absent.
+
+### DOM iteration declarations move into `dom` (6.0)
+
+The `dom` library now includes the synchronous and asynchronous iterable declarations for DOM APIs. Existing `dom.iterable` and `dom.asynciterable` entries can be dropped because those libraries are empty in 6.0.

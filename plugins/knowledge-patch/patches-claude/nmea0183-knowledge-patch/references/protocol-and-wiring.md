@@ -1,64 +1,97 @@
 # Protocol and Wiring
 
-Use this reference when wiring devices, selecting adapters, configuring serial ports, validating frames, or bridging marine networks.
+## Electrical interfaces and listener loading
 
-## Differential electrical contract
+### Differential polarity and shielding
 
-NMEA 0183 v2.x and later use an EIA-422-A differential `A`/`B` pair. A conforming listener:
+Connect talker `A/+` to listener `A/+` and talker `B/-` to listener `B/-`. At idle and for a logic `1`, including the stop bit, `A` is negative relative to `B`. A logic `0`, including the start bit, puts `A` positive relative to `B`.
 
-- is optically isolated;
-- recognizes a 2.0 V differential signal while drawing no more than 2.0 mA; and
-- tolerates the legacy +/-15 V range.
+### Listener input limits
 
-Use shielded twisted-pair cable and bond the shield only to the talker chassis.
+A v2.0+ listener must be opto-isolated and receive a 2.0 V differential signal while drawing at most 2.0 mA at that voltage. Its input must withstand ±15 V differential from legacy talkers without damage.
 
-At idle (`STOP`, logical 1), `A` is negative with respect to `B`; with no load, typical values are 0 V on `A` and 5 V on `B`. The `START`/logical-0 state reverses that polarity. `A`/`B` may instead be labeled `Data+`/`Data-`, but connector assignments and wire colors are not standardized. Follow the device pinout.
+### Cable shield termination
 
-## Legacy single-ended interoperability
+Use shielded twisted pair and bond each listener cable shield to the talker chassis only.
 
-Version 1.x talkers are RS-232-like single-ended outputs with one data wire referenced to ground and signaling as high as +/-15 V. Some devices emit v2-format sentences from a 5 V single-ended output, so neither sentence syntax nor product labeling establishes electrical compliance.
+### Single-ended talker to differential listener
 
-For the common direct connection cases:
+Check the physical port because some devices emit v2.0+ sentences over a single-ended output. Connect the talker's data output to listener `RX A/+` and its signal ground to `RX B/-` to complete the isolated input circuit.
+
+### Differential talker to single-ended listener
+
+For a ground-referenced differential talker, connect `TX A/+` to the listener's data input and connect the signal grounds, leaving `TX B/-` open. Grounding a driven `TX B/-` can overload the driver, so use `B/-` as the return only when the output is explicitly rated for that wiring.
+
+### Talker drive and listener load
+
+Talkers keep driving the line during idle, so feed each talker into a separate multiplexer input when combining streams. Some talker outputs can drive only one or two listeners, so use a buffer if the combined listener load exceeds the talker's drive rating.
+
+### Isolated computer interfaces
+
+Connect a PC serial port through an opto-isolated NMEA-to-RS-232 adapter, or use an isolated NMEA-to-USB interface, to keep the computer and instrument signal grounds separate. A USB-to-RS-232 adapter can supply the computer side of a serial isolator.
+
+## Serial ports and NMEA 0183-HS
+
+### High-speed port settings
+
+Version 3.0 added NMEA 0183-HS at 38,400 baud for AIS and ARPA. Some equipment also offers 115,200 baud for NMEA sentence output, so configure both ends for a rate supported by the actual ports.
+
+### NMEA 0180 and 0182 ports
+
+NMEA 0180 and 0182 use different baud rates and transmission parameters, so an 0183 port cannot directly receive those streams.
+
+### Shared sentence definitions for NMEA 0183-HS
+
+Version 4.30 includes NMEA 0183-HS as an appendix. Use the main standard’s sentence definitions on both standard-speed and high-speed ports.
+
+## Sentence framing, checksums, and queries
+
+### Legacy checksum acceptance
+
+A v1.5 `APB` sentence can end after the last data field with `<CR><LF>`, whereas later `APB` examples use `*hh` before the terminator. If a reader has to support v1.5 input, allow the omitted checksum on that path and validate any checksum present.
+
+### Query sentence addressing
+
+Put the requester’s two-character ID first and the addressed talker’s ID second, then append `Q`, a comma, and the requested sentence mnemonic. In the documented GPS example, `$CCGPQ,GGA` followed by `\r\n` asks `GP` to emit `GGA` once per second until a different query is received.
+
+### Blank fields in checksum validation
+
+Verify the raw sentence before normalizing fields. This receiver leaves the magnetic-course value in `VTG` as a literal ASCII space, which contributes to the checksum.
 
 ```text
-differential talker -> single-ended listener: A/+ -> Data In; Ground -> Ground; leave B/- open
-single-ended talker -> differential listener: Data Out -> A/+; Ground -> B/-
+$GPVTG,309.62,T, ,M,0.13,N,0.2,K,A*23
 ```
 
-Never connect a conventional differential talker's driven `B/-` output to ground. Doing so can overload or damage the driver.
+## NMEA 2000 wiring and certification
 
-## Talkers, listeners, buffers, and multiplexers
+### NMEA 2000 drop and node limits
 
-An NMEA 0183 pair has one continuously driving talker and may feed multiple listeners. Do not place two talkers on one pair: their unsynchronized outputs contend.
+On a single backbone, allow up to 50 devices and 6 m per drop cable, with all drops totaling at most 78 m. Count drop cable separately from the backbone, which can run up to 100 m with Micro cable.
 
-- Use a multiplexer to combine several talkers into one output stream.
-- Use a buffer to fan one talker out as separately isolated outputs when its driver cannot supply every listener.
+### Backbone power and cable ratings
 
-## Serial modes and character range
+Feed the backbone from a grounded 9–16 V DC supply, typically the vessel's 12 V supply. DeviceNet Mini (Thick) cable is rated up to 8 A and Micro (Thin) cable with a five-pin M12 connector up to 3 A, so use the cable ratings when sizing a powered backbone.
 
-The normal asynchronous link is `4800 8N1`. NMEA 0183 v3 added `38400 8N1` as NMEA 0183-HS for higher-volume ARPA and AIS traffic. Some equipment also supports 115200 baud for PC-oriented high-rate use. Configure both endpoints identically.
+### Certification classes and conditional approval
 
-Sentence data uses printable ASCII `0x20` through `0x7e`, with the high data bit clear.
+Class 1 devices have one NMEA 2000 interface, and Class 2 devices have two for redundancy. Check the device's supported PGNs separately from certification, and use products labeled “Certified for use with” with the specific approved product or certified gateway indicated on the label.
 
-## Delimiters, termination, and checksums
+## NMEA 2000 transport and engine captures
 
-Sentences start with `$` or `!` and end with CRLF. Version 2.0 and later require a two-hex-digit checksum; it was optional in version 1.5.
+### Fast Packet reassembly
 
-Calculate the checksum as the 8-bit XOR of every byte, including commas, between but excluding the opening delimiter and `*`:
+A Fast Packet carries up to 223 payload bytes, and every fragment keeps the original PGN in its CAN identifier. Group fragments by CAN identifier and the sequence counter in byte 0, order them by the frame counter in that same byte, and pass the number of payload bytes declared in frame 0's byte 1 to the PGN decoder after stripping the transport bytes.
 
 ```text
-$yyXXX,fields*HH\r\n
-HH = XOR(bytes after '$' and before '*')
+Frame 0          00 09 11 22 33 44 55 66
+Frame 1          01 77 88 99 FF FF FF FF
+Decoded payload  11 22 33 44 55 66 77 88 99
 ```
 
-For `!` sentences, apply the same rule after `!`. Preserve empty fields and their delimiting commas because each comma participates in both field position and checksum calculation.
+### Engine PGNs on an NMEA 2000 capture
 
-## Isolated computer connections
+An engine gateway may publish a subset of J1939 engine data under NMEA 2000 PGNs. For example, engine speed in J1939 PGN `61444` (`0xF004`) can appear in NMEA 2000 PGN `127488` (`0x1F200`). Decode any original J1939 PGNs in the same capture with a J1939 DBC.
 
-A direct NMEA-to-PC serial connection may appear to work while exposing the computer to induced voltage spikes and destructive ground-loop current. Use an optically isolated NMEA-to-RS-232/RS-422 adapter or an isolated NMEA-to-USB gateway. A TTL-level USB serial cable is not an electrical substitute.
+### Capturing original engine traffic
 
-## Protocol gateways
-
-NMEA 0183-HS remains the same serial protocol at a higher bit rate. It is unrelated to NMEA 2000's 250 kbps CAN network and binary PGNs. Do not mix the wires.
-
-Use a gateway that maps sentences to PGNs and vice versa. A multiplexer or electrical adapter alone does not perform protocol conversion. Older NMEA 0180 and 0182 links are likewise transmission-incompatible with NMEA 0183.
+For engine PGNs missing from the backbone capture, log the engine's J1939 diagnostic bus directly on a separate CAN input. Verify the diagnostic connector pinout before attaching the logger because two common nine-pin connector variants look nearly identical and use different pin assignments.

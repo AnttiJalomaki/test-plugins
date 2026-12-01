@@ -1,116 +1,121 @@
 # Gateways, Listeners, and Status
 
-Use this reference when reconciling Gateway infrastructure, listener
-attachment, route compatibility, TLS connection reuse, or status conditions.
+## Request Gateway addresses
 
-## TLS connection coalescing
+### Automatic assignment
 
-Gateway listeners may report `OverlappingTLSConfig` when overlapping TLS
-configuration makes connection coalescing unsafe (since 1.3.0).
-Implementations should apply the clarified HTTPS Hostname and SNI matching
-rules and return HTTP 421 for affected request cases.
+In 1.3.0, `Gateway.spec.addresses` uses `GatewaySpecAddress` entries. Omitting
+`value` requests automatic assignment for the selected address type.
+Controllers without `GatewayEmptyAddress` support must report
+`Programmed=False` with reason `AddressNotAssigned` for an omitted value.
 
-Do not reduce this to ordinary hostname conflict handling: connection
-coalescing can reuse an existing TLS connection, so the status and response
-behavior need to reflect the unsafe reuse case.
+```yaml
+spec:
+  addresses:
+    - type: IPAddress
+```
 
-## Gateway infrastructure
+### Experimental address routability
 
-### Report invalid parameters consistently
+Set `routability` per entry in `Gateway.spec.addresses` to request different
+scopes on the same Gateway. Omit it for the controller default, use `Cluster`
+for cluster scope, or use a domain-prefixed implementation-specific value.
+Check for `GatewayAddressRoutability` and `GatewayAddressRoutabilityCluster`
+support (`2026-10-kubernetes-sigs-gateway-api-release-notes`).
 
-`GatewayInfrastructure` is a Standard feature (since 1.3.0). When a Gateway
-infrastructure reference is missing, unsupported, or malformed, its
-`Accepted` condition should use reason `InvalidParameters`.
+```yaml
+spec:
+  addresses:
+    - type: IPAddress
+      routability: Cluster
+```
 
-### Limit infrastructure annotations
+## Configure Gateway infrastructure
 
-Gateway infrastructure objects may contain at most 16 annotations (since
-1.6.0). Validate generated annotation sets before applying them.
+For a missing, malformed, or unsupported resource referenced by
+`Gateway.spec.infrastructure.parametersRef`, controllers should set
+`Accepted=False` with reason `InvalidParameters`. `GatewayInfrastructure`
+is classified as Standard in conformance (1.3.0).
 
-## Implementation-assigned addresses
+`Gateway.spec.infrastructure.annotations` allows up to 16 entries (1.6.0).
 
-`Gateway.spec.addresses` uses `[]GatewaySpecAddress`, whose `value` is optional
-(since 1.3.0). `GatewayEmptyAddress` is a Standard feature.
+## Extend Gateway listeners and attach routes
 
-When an address entry omits `value`:
+### Listener resources
 
-- A supporting implementation should assign an address.
-- An implementation without that support must set `Programmed=False` with
-  reason `AddressNotAssigned`.
+The experimental `XListenerSet` can add listeners to an existing Gateway,
+including across namespaces when the Gateway permits it. Each listener
+must specify a `port` (1.3.0). See
+[API migration](api-lifecycle-and-upgrades.md) for migration to Standard
+`ListenerSet` in 1.5.0.
 
-Consumers should inspect status rather than interpreting an empty value as
-either success or failure on its own.
+A listener in a `ListenerSet` allows routes from the `ListenerSet`'s own
+namespace by default (1.6.0).
 
-## Default Gateway attachment
+### Experimental default Gateways
 
-The Experimental default-Gateway API lets Gateways program selected Routes by
-default (since 1.4.0). This creates an attachment path beyond an explicitly
-declared route-to-Gateway relationship. Controller implementations and route
-owners must account for the additional attachment behavior when determining
-which Gateways may claim a Route.
+A default Gateway can attach eligible routes that omit an explicit
+reference to that Gateway (1.4.0).
 
-## ListenerSet lifecycle and behavior
+### TLS listener validation
 
-### Experimental XListenerSet
+Gateway and `ListenerSet` listeners with `protocol: TLS` validate their TLS
+mode. Attach `TCPRoute` to listeners with `protocol: TCP`, since TLS
+listeners no longer accept it (1.5.0).
 
-`XListenerSet` can merge listeners into a single Gateway and attach across
-namespaces (since 1.3.0). Each delegated listener requires `port`.
+### Experimental pre-routing filters
 
-The accidentally introduced `None` option for Route namespaces was removed
-before the final 1.3.0 API. Do not generate or accept manifests based on that
-pre-release option.
+With `GatewayListenerFilters` support, set `filters` on a `Gateway` or
+`ListenerSet` listener to apply external authentication or payload
+processing before route selection
+(`2026-10-kubernetes-sigs-gateway-api-release-notes`).
 
-As an Experimental `X` resource, `XListenerSet` is Extended and has no
-conformance feature name. Confirm support with the selected implementation.
+## Interpret listener and attachment status
 
-### Standard ListenerSet and status
+### Attachment counts and programming failures
 
-`ListenerSet` graduated to the Standard channel in 1.5.0, and
-`XListenerSet` stopped shipping in the Experimental channel.
+In 1.5.0, `Gateway.status.attachedListenerSets` counts `ListenerSet` objects
+that successfully attached to the Gateway. A Gateway listener's
+`attachedRoutes` includes only accepted routes.
 
-Gateway status reports `AttachedListenerSets`, the number of ListenerSets that
-attached successfully. ListenerSet programming can report reason
-`ListenersNotValid` when delegated listeners fail validation.
+A `ListenerSet` can report `ListenersNotValid` as the reason for its
+`Programmed` condition (1.5.0).
 
-## Listener and Route compatibility
+### Optional conflict conditions
 
-### TLS listeners do not accept TCPRoute
+A listener without a conflict can omit `Conflicted`. When reading listener
+status, accept an absent condition as well as an explicit `Conflicted=False`
+(1.6.0).
 
-TLS listeners no longer support `TCPRoute` (since 1.5.0). Use the Route type
-supported for TLS listeners rather than relying on earlier permissive
-behavior.
+### TLS connection coalescing
 
-### HTTP and gRPC may conflict on one hostname
+Gateway listener status can report `OverlappingTLSConfig` when TLS settings
+overlap in a way that can interfere with HTTP/2 connection reuse.
+Controllers are advised to return HTTP `421 Misdirected Request` when the
+hostname and SNI matching rules make a coalesced HTTPS request misdirected
+(1.3.0).
 
-An implementation may either allow or reject `HTTPRoute` and `GRPCRoute`
-resources on the same hostname (since 1.6.0). Portable configurations must not
-assume coexistence. Separate the hostnames or verify and test the selected
-implementation's behavior.
+## Resolve overlapping route hostnames
 
-## Listener status
+Controllers that advertise `GatewayRouteHostnameIntersectionPrecedence`
+rank overlapping `HTTPRoute`, `GRPCRoute`, and `TLSRoute` objects by their
+original route hostname specificity when resolving precedence
+(`2026-10-kubernetes-sigs-gateway-api-release-notes`).
 
-A listener that is not conflicted no longer needs to report an explicit
-`Conflicted=False` condition (since 1.6.0). Status readers must treat absence
-according to the current condition contract instead of requiring a negative
-condition for every healthy listener.
+Controllers can allow both `HTTPRoute` and `GRPCRoute` on the same hostname
+or reject the combination. Check controller behavior before sharing a
+hostname between them (1.6.0).
 
-## Capability status
+## Discover capabilities and configure tracing
 
-Feature reporting through `GatewayClass.status.supportedFeatures` is Standard
-since 1.4.0. Use it to discover optional controller capabilities, including
-Extended features with an assigned feature name.
+`GatewayClass.status.supportedFeatures` is available in the Standard
+channel for controllers to advertise implementation capabilities (1.4.0).
 
-The Experimental `Mesh` resource introduced in 1.4.0 provides mesh-wide
-configuration and reports supported features separately from Gateway
-capabilities. Do not conflate its capability report with the GatewayClass
-feature list.
+Use the experimental `Mesh` resource for mesh-wide configuration and read
+its status to discover which features the mesh implementation supports
+(1.4.0).
 
-## Reconciliation checklist
-
-1. Validate infrastructure references and annotation count.
-2. Distinguish implementation-assigned addresses from explicit addresses.
-3. Include default-Gateway attachment in ownership calculations.
-4. Validate delegated listeners and report attachment counts and reasons.
-5. Enforce Route compatibility for each listener protocol.
-6. Apply HTTPS Hostname and SNI rules before allowing coalesced connections.
-7. Read optional capabilities from the appropriate Gateway or mesh status.
+Use experimental `XTelemetryPolicy` to configure distributed tracing for
+Gateways. The Standardized Attribute Dictionary (GEP-5253) defines shared
+traffic attributes based on OpenTelemetry semantic conventions for use by
+this policy (`2026-10-kubernetes-sigs-gateway-api-release-notes`).

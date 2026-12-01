@@ -1,79 +1,69 @@
 # Template Authoring
 
-Source batch: `template-authoring`.
+## Template layout and option substitution
 
-## Package layout and identity
+### Template layout and manifest
 
-A Template directory has the manifest at its root and the Dev Container
-configuration beneath `.devcontainer`:
+Source: `template-authoring`.
 
-```text
-template/
-├── devcontainer-template.json
-└── .devcontainer/
-    └── devcontainer.json
-```
+Put `devcontainer-template.json` at the Template root and the required configuration in `.devcontainer/devcontainer.json`. The manifest's `id` must match the Template directory name and should be unique within its repository or published package. Use the `platforms` array to list supported languages and platforms.
 
-Boilerplate, lifecycle scripts, and other supporting files are packaged beside
-them. The manifest `id` must match the Template directory name and be unique
-within its repository or published package.
+### Option defaults and substitution
 
-## Whole-template option substitution
+Source: `template-authoring`.
 
-Supporting tools prompt for values from the manifest's `options`. They then
-replace every `${templateOption:<optionId>}` occurrence with the selected or
-default value throughout every file before copying the Template into a project.
+Declare `string` or `boolean` options in `devcontainer-template.json` and write defaults as strings, including `"true"` and `"false"`. For string options, use `proposals` to suggest values while allowing free-form input, or `enum` to restrict the allowed values. When applying the Template, tooling substitutes `${templateOption:<id>}` in Template file contents before copying them into the workspace.
+
+Declare the options in `devcontainer-template.json`.
 
 ```json
 {
   "options": {
-    "imageVariant": {
-      "type": "string",
-      "default": "17-bullseye"
-    }
+    "variant": {"type": "string", "proposals": ["bookworm", "trixie"], "default": "bookworm"},
+    "installTools": {"type": "boolean", "default": "false"}
   }
 }
 ```
 
-The substitution can appear in `devcontainer.json`:
+Reference the options in `.devcontainer/devcontainer.json`.
 
 ```json
 {
-  "image": "mcr.microsoft.com/devcontainers/java:0-${templateOption:imageVariant}"
+  "image": "debian:${templateOption:variant}",
+  "containerEnv": {"INSTALL_TOOLS": "${templateOption:installTools}"}
 }
 ```
 
-It also applies to all other text files in the package, not only JSON.
+## Optional content when applying Templates
 
-## Optional output paths
+### Optional file and directory paths
 
-Before applying a Template, tooling must prompt whether to include each entry in
-`optionalPaths`.
+Source: `template-authoring`.
 
-Paths are relative to the Template root:
-
-- A file uses its exact path.
-- A directory uses a trailing `/*` and includes its contents recursively.
+Declare `optionalPaths` relative to the Template root so tooling can ask which files and directories to include. Use the full relative path for a file with no leading or trailing slash, and append `/*` to a directory path so excluding it omits the directory and all its descendants.
 
 ```json
 {
-  "optionalPaths": [
-    "GETTING-STARTED.md",
-    ".github/*"
-  ]
+  "optionalPaths": ["sample/README.md", ".github/*"]
 }
 ```
 
-## OCI references
+### Omitting optional Template paths
 
-A published Template is addressed as:
+Source: `cli-changelog`.
 
-```text
-<oci-registry>/<namespace>/<template>[:<semantic-version>]
-```
+Starting in CLI 0.68.0, pass `--omit-paths` to `devcontainer templates apply` to leave out optional files or directories when applying a Template. [PR #868](https://github.com/devcontainers/cli/pull/868)
 
-The registry must implement OCI Artifact Distribution. For example:
+## Publishing Templates and reading metadata
 
-```text
-ghcr.io/user/repo/go:1
-```
+### Template metadata on OCI manifests
+
+Source: `cli-changelog`.
+
+Starting in CLI 0.68.0, Template authors can publish metadata on the OCI manifest, and consumers can read it with `devcontainer templates metadata`. CLI 0.69.0 also caches `files` on the manifest and resolves an `optionalPaths` directory containing exactly one file to that file’s full path. [PR #865](https://github.com/devcontainers/cli/pull/865) · [PR #866](https://github.com/devcontainers/cli/pull/866) · [PR #875](https://github.com/devcontainers/cli/pull/875)
+
+### Template release versions
+
+Source: `template-authoring`.
+
+Set each Template's SemVer independently in its `devcontainer-template.json`. Release tooling skips an already published exact version and updates major and minor tags according to SemVer.

@@ -1,87 +1,114 @@
 # Streamable HTTP, Sessions, and Resumption
 
-## Streamable HTTP endpoint (`2025-03-26-compat`)
+## Send and route HTTP requests
 
-Streamable HTTP replaces HTTP+SSE with one MCP endpoint supporting POST and
-GET. Every client message gets a fresh POST with both accepted response media
-types:
+### Streamable HTTP POST body shapes (2025-03-26-compat)
 
-```http
-POST /mcp HTTP/1.1
-Accept: application/json, text/event-stream
-Content-Type: application/json
+Send JSON-RPC messages by POST to the MCP endpoint with `Accept: application/json, text/event-stream`. The body can be a single message, a nonempty batch of requests and notifications in any combination, or a nonempty batch of responses such as the following.
 
-{"jsonrpc":"2.0","id":1,"method":"ping"}
+```json
+[
+  {"jsonrpc": "2.0", "id": 1, "result": {}},
+  {"jsonrpc": "2.0", "id": 2, "result": {}}
+]
 ```
 
-Accepted notification-only or response-only input returns an empty 202. A
-request returns either one JSON response or an SSE stream, and clients must
-support both forms.
+### Streamable HTTP POST outcomes (2025-03-26-compat)
 
-A client may separately GET the endpoint with
-`Accept: text/event-stream` for server-initiated traffic. A server without
-that stream returns 405. The GET stream must not carry ordinary JSON-RPC
-responses except while replaying a previous request's stream.
+For a POST containing only notifications or only responses, the server must return HTTP 202 with an empty body on acceptance or an HTTP error on rejection, optionally with a JSON-RPC error response with the `id` member omitted. For a POST containing a JSON-RPC request, the client must support both `application/json` and `text/event-stream` responses.
 
-## SSE event identity, resumption, and cancellation (`2025-03-26-compat`)
+### Negotiated version on HTTP requests (2025-06-18)
 
-Servers may assign SSE event IDs unique across the session, or across the
-client when sessions are absent. A reconnecting client sends `Last-Event-ID`
-on GET. Replay is confined to the disconnected stream.
-
-A dropped stream does not cancel its request. Send an explicit
-`CancelledNotification` to cancel it.
-
-## Stateful HTTP sessions (`2025-03-26-compat`)
-
-A server may return `Mcp-Session-Id` with the initialization response. The
-client must repeat it on every later HTTP request. Use these status semantics:
-
-- A required but missing session ID produces HTTP 400.
-- A terminated or expired ID produces HTTP 404; start a new initialization
-  without that ID.
-- A client should request cleanup with DELETE. The server may reject deletion
-  with 405.
-
-## HTTP protocol version and message framing (`2025-06-18-compat`)
-
-Each Streamable HTTP POST body contains exactly one JSON-RPC request,
-notification, or response. A top-level JSON-RPC batch is invalid on this
-transport.
-
-After initialization, the client must send the negotiated version on every
-later HTTP request:
+After initialization, send the negotiated revision in `MCP-Protocol-Version` on each subsequent HTTP request.
 
 ```http
 MCP-Protocol-Version: 2025-06-18
 ```
 
-Absent other version information, a missing header means `2025-03-26`. An
-invalid or unsupported value produces HTTP 400.
+### HTTP version fallback and rejection (2025-06-18-compat)
 
-## Pollable SSE streams (`2025-11-25-compat`)
+If `MCP-Protocol-Version` is absent and the server cannot determine the version from session state or another source, it should assume `2025-03-26`. A supplied invalid or unsupported version must receive HTTP 400.
 
-For an SSE response, a server should first send an event ID with empty data.
-After assigning that ID, it may close the HTTP connection without terminating
-the logical stream. Before closing, it should send an SSE `retry` delay.
+### Invalid Origin responses (2025-11-25)
 
-The client must honor the delay and reconnect with GET plus `Last-Event-ID`,
-whether the original logical stream came from POST or GET.
+A Streamable HTTP server must return HTTP 403 Forbidden when the `Origin` header is invalid.
 
-## Legacy HTTP+SSE compatibility
+### Streamable HTTP routing headers (2026-07-28)
 
-### Original fallback (`2025-03-26-compat`)
+Streamable HTTP POSTs use the standard routing headers `Mcp-Method` and `Mcp-Name`. Tool parameters can supply custom headers through `x-mcp-header`.
 
-A server supporting old clients should retain the legacy SSE and POST
-endpoints alongside the new MCP endpoint. A client given an unknown server URL
-first POSTs an `InitializeRequest` with the Streamable HTTP `Accept` header.
-Success selects Streamable HTTP. Under this original rule, a 4xx response
-triggers GET; an initial `endpoint` event identifies the `2024-11-05`
-HTTP+SSE transport for later communication.
+```http
+Mcp-Method: tools/call
+Mcp-Name: export_report
+```
 
-### Tightened fallback (`2025-11-25-compat`)
+## Manage sessions and cross-call state
 
-The later compatibility rule narrows fallback to an initial Streamable HTTP
-POST failing with 400, 404, or 405. Only then issue GET and expect an
-`endpoint` event. Other 4xx responses do not trigger legacy transport
-detection.
+### HTTP session IDs and recovery (2025-03-26-compat)
+
+A server can return an `Mcp-Session-Id` header with `InitializeResult` using only visible ASCII (`0x21`–`0x7E`), and the client must echo it on every subsequent HTTP request. A server requiring the header should return HTTP 400 if a subsequent request omits it, and an HTTP 404 on a request carrying it requires a fresh `InitializeRequest` with the header omitted.
+
+### Client-initiated HTTP session termination (2025-03-26-compat)
+
+Clients should send `DELETE` with `Mcp-Session-Id` when finished. Servers may return HTTP 405 if client-initiated termination is unavailable.
+
+### Session removal and cross-call state (2026-07-28)
+
+Streamable HTTP drops MCP sessions and the `Mcp-Session-Id` header. The tools, prompts, and resources lists can no longer vary by connection. Carry cross-call state with explicit server-minted handles passed as ordinary tool arguments.
+
+## Route streamed messages and subscriptions
+
+### SSE message routing (2025-03-26-compat)
+
+A GET to the MCP endpoint with `Accept: text/event-stream` opens a standalone SSE stream for server requests and notifications or returns HTTP 405 if standalone streaming is unavailable. The server must send each message on just one stream and may send JSON-RPC responses on a GET stream only when resuming an earlier request’s stream.
+
+### SSE request stream lifetime (2025-06-18-compat)
+
+On a POST response stream, server requests and notifications should relate to the client request that opened it. The server should keep that stream open until it sends the JSON-RPC response unless the session expires, then close it after sending the response.
+
+### Subscription stream (2026-07-28)
+
+Use the long-lived POST response to `subscriptions/listen` in place of the HTTP GET stream and `resources/subscribe` and `resources/unsubscribe`. Opt in with `toolsListChanged`, `promptsListChanged`, `resourcesListChanged`, or `resourceSubscriptions`. The server acknowledges the subscription and tags its notifications with `io.modelcontextprotocol/subscriptionId`. Request-scoped progress and log messages continue on their own request's response stream.
+
+## Resume or retry interrupted streams
+
+### SSE resumption (2025-03-26-compat)
+
+To resume after disconnection, the client should GET the MCP endpoint with `Last-Event-ID`, and the server may replay messages only from the disconnected stream. If the server assigns event IDs, they must be unique across all streams in the session or across all streams for that client when session management is disabled.
+
+```http
+GET /mcp HTTP/1.1
+Host: api.example.com
+Accept: text/event-stream
+Last-Event-ID: event-42
+Mcp-Session-Id: session-id
+```
+
+### Pollable SSE streams (2025-11-25)
+
+Streamable HTTP servers can close SSE streams to let clients poll, including streams opened by GET. Server-initiated closure counts as a disconnect and can be resumed via GET regardless of the opening method. Event IDs should encode the stream identity.
+
+### SSE priming and reconnect delays (2025-11-25-compat)
+
+When a POST opens an SSE stream, the server should immediately send an event ID with an empty `data` field to establish a resume cursor. Before closing a POST or GET connection while its stream remains active, the server should send an SSE `retry` field, and the client must wait that many milliseconds before reconnecting.
+
+```text
+id: stream1-0
+data:
+retry: 1500
+
+```
+
+### Broken SSE streams (2026-07-28)
+
+Streamable HTTP removes SSE event IDs, `Last-Event-ID` resumption, and message redelivery. A broken response stream loses the in-flight request, so the client must issue a new request with a fresh JSON-RPC ID.
+
+## Migrate HTTP transports
+
+### Legacy HTTP+SSE fallback (2025-03-26-compat)
+
+Try a Streamable HTTP `InitializeRequest` POST to the supplied URL, then on any HTTP 4xx, GET the same URL and switch to legacy HTTP+SSE if the first SSE event is `endpoint`. Servers supporting both transports can keep the legacy SSE and POST endpoints alongside the MCP endpoint or share the POST endpoint.
+
+### HTTP+SSE deprecation (2026-07-28)
+
+Legacy HTTP+SSE is formally classified as Deprecated. Migrate to Streamable HTTP.

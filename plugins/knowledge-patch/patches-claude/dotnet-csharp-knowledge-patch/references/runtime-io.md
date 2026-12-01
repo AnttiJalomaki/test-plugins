@@ -1,97 +1,105 @@
 # Runtime, I/O, and Core Libraries
 
-Compatibility items are attributed to `10.0-guides`; new API items marked below are
-from `10.0`.
+## Streams, filesystems, and in-memory data
 
-## Buffered I/O and Shutdown
+### Buffered single-byte writes (`10.0-guides`)
 
-`BufferedStream.WriteByte` no longer implicitly flushes. Call `Flush`/`FlushAsync` or
-dispose the stream at the point durability or downstream visibility is required.
+`BufferedStream.WriteByte` leaves flushing to the caller. Call `Flush()` where subsequent code needs the buffered bytes to reach the underlying stream.
 
-The runtime no longer installs default termination-signal handlers. Applications that
-depend on graceful signal handling must own the lifecycle behavior and verify it in
-their deployment environment.
+### Linux filesystem names (`10.0-guides`)
 
-## Tracing, Filesystems, TAR, and LDAP
+On Linux, `DriveInfo.DriveFormat` now returns Linux filesystem type names. Update comparisons that rely on the previous values.
 
-The default trace-context propagator is the W3C standard. Check interoperability with
-systems that expect a different propagation format and configure propagation
-explicitly when required.
+### Streams over in-memory data
 
-On Linux, `DriveInfo.DriveFormat` reports filesystem types. Code that assumed a blank
-or generic value should accept concrete filesystem names.
+`ReadOnlyMemoryStream`, `WritableMemoryStream`, `ReadOnlySequenceStream`, and `StringStream` expose existing in-memory data as a `Stream` without copying it.
 
-`GnuTarEntry` and `PaxTarEntry` omit `atime` and `ctime` by default. Populate those
-timestamps explicitly when archive consumers require them.
+### BitArray construction from spans
 
-`ActivitySource.CreateActivity` and `StartActivity` sampling behavior changed. Re-run
-sampling tests and avoid assuming that the same listeners or parent context produce
-the previous creation/start result.
+`BitArray` constructors accept `ReadOnlySpan<bool>`, `ReadOnlySpan<byte>`, and `ReadOnlySpan<int>`, so callers can pass an existing span directly.
 
-LDAP `DirectoryControl` parsing is stricter. Reject or repair malformed controls
-instead of depending on permissive parsing.
+## Compression and archives
 
-## Core Types and Metadata
+### TAR access and change timestamps (`10.0-guides`)
 
-Generic-math shift operations now behave consistently. Re-test custom numeric types
-whose operators depended on earlier inconsistent shift semantics.
+Supply `atime` and `ctime` explicitly when `GnuTarEntry` or `PaxTarEntry` needs to carry them. Both entry types now omit them by default.
 
-An explicit struct size cannot be combined with `InlineArray`. Remove the explicit
-size and let the inline-array layout be defined by its supported contract.
+### Compression and archive support
 
-`FilePatternMatch.Stem` is non-nullable. Update nullable annotations and eliminate
-branches that exist only for a null stem unless another source can introduce null.
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-`Type.MakeGenericSignatureType` performs additional argument validation. Pass a valid
-generic type definition and suitable signature arguments; expect formerly tolerated
-invalid combinations to fail.
+`System.IO.Compression` supports Zstandard, and ZIP entry reads now validate CRC32 checksums. TAR support includes GNU sparse format 1.0.
 
-`System.Linq.AsyncEnumerable` is part of the core libraries. Check namespace and
-package collisions where a separate async-LINQ surface was previously referenced.
+### Reusable compression encoders and decoders
 
-Reflection and trimming annotations were tightened or removed on several APIs. Treat
-new warnings as migration work: preserve required members, update annotations, and
-test trimmed publications instead of suppressing warnings wholesale.
+Call `Reset()` to reuse a streamless Deflate, ZLib, or GZip encoder or decoder for another payload.
 
-## Numeric String Ordering
+### Zstandard dictionary creation
 
-In `10.0`, `CompareOptions.NumericOrdering` compares embedded digit sequences
-numerically: `"2"` sorts before `"10"`, and `"2"` compares equal to `"02"`.
+Zstandard dictionary training returns raw bytes. Pass those bytes to `ZstandardDictionary.Create` to construct the dictionary.
 
-```csharp
-int order = CultureInfo.InvariantCulture.CompareInfo.Compare(
-    "2", "10", CompareOptions.NumericOrdering);
-```
+## Time and text
 
-Do not use `NumericOrdering` with index or prefix operations such as `IndexOf`,
-`StartsWith`, or `IsPrefix`; those combinations are unsupported.
+### Integral millisecond overloads (`10.0`)
 
-## `TimeSpan.FromMilliseconds` Overload
+`TimeSpan.FromMilliseconds(1000L)` now binds to a dedicated `long` overload, including in expression trees. The `FromMilliseconds(long, long)` overload now requires its microseconds argument.
 
-In `10.0`, a real `FromMilliseconds(long)` overload works in expression trees. The
-second parameter of the existing two-`long` overload is no longer optional.
+### Span-based Unicode normalization (`10.0`)
 
-```csharp
-Expression<Action> expression = () => TimeSpan.FromMilliseconds(1000L);
-```
+`StringNormalizationExtensions` can check whether a `ReadOnlySpan<char>` is normalized and compute the required destination length with `input.GetNormalizedLength(form)`. Use `input.TryNormalize(destination, out int charsWritten, form)` to write the result into a `Span<char>`.
 
-Recompile calls that relied on the optional second parameter so overload binding is
-verified under the current API surface.
+## Layout and hardware intrinsics
 
-## Tensor Contracts and Slices
+### Inline array layout (`10.0-guides`)
 
-In `10.0`, `System.Numerics.Tensors` is no longer experimental and includes the
-nongeneric `IReadOnlyTensor` contract. Slicing returns a non-copying view; access made
-after the source storage changes observes those changes. Copy when an independent
-snapshot is required.
+Remove the explicit `Size` from `StructLayout` on types marked with `InlineArray`. The runtime requires inline array size to follow from the element type and array length.
 
-Tensor arithmetic operators are available only when the element type implements the
-corresponding generic-math interfaces. Add suitable constraints to generic code that
-uses those operators.
+### Arm64 SVE nonfaulting loads (`10.0-guides`)
 
-## AVX10.2 Intrinsics
+Pass an explicit mask to the Arm64 SVE nonfaulting-load intrinsics when rebuilding callers.
 
-The `10.0` x64 intrinsics are under
-`System.Runtime.Intrinsics.X86.Avx10v2`, but JIT support remains disabled by default
-because capable hardware was not yet available. Do not make this API's presence a
-proxy for executable hardware/JIT support; retain a tested fallback path.
+### AVX10.2 intrinsics (`10.0`)
+
+`System.Runtime.Intrinsics.X86.Avx10v2` exposes the x64 intrinsics, but the JIT disables AVX10.2 support by default in .NET 10.
+
+### SIMD lane operations
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+`CreateGeometricSequence`, `Zip`, `Unzip`, and the `Concat` family are available across `Vector64<T>`, `Vector128<T>`, `Vector256<T>`, `Vector512<T>`, and `Vector<T>`.
+
+## Tensors and numeric operations
+
+### Stable tensor APIs and shared slices (`10.0`)
+
+The stable APIs still come from the `System.Numerics.Tensors` package, and slices share their source storage. Use nongeneric `IReadOnlyTensor` for shape and stride metadata. Arithmetic such as `tensor + tensor` depends on the element type implementing the corresponding generic math interface.
+
+### Overlapping tensor storage
+
+`System.Numerics.Tensors` rejects unsupported overlapping storage layouts. Custom strides that yield such layouts can now fail.
+
+### Decimal floating-point and complex numbers
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+`System.Numerics` adds the IEEE 754 decimal floating-point types `Decimal32`, `Decimal64`, and `Decimal128`, plus `Complex<T>` for generic complex arithmetic.
+
+### Generic numeric parsing and random values
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+Use `INumberBase<TSelf>.TryParsePartial` for delimiter-aware numeric parsing. `Random.NextInteger<T>` and `Random.NextBinaryFloat<T>` generate values for generic integer and binary floating-point types, respectively.
+
+## Joins and equality
+
+### LINQ join results
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+`Enumerable`, `Queryable`, and `AsyncEnumerable` support `FullJoin` and offer tuple-returning `Join` and `GroupJoin` overloads that omit a result selector.
+
+### Key-based equality comparers
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+`EqualityComparer<T>.Create` can build a comparer from a key selector, deriving equality and hash codes from the selected key.

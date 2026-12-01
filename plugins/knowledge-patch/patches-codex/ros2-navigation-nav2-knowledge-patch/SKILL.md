@@ -8,200 +8,209 @@ metadata:
 ---
 
 
-# Nav2 Knowledge Patch
+# Nav2 Migration and Configuration
 
-Use this skill when configuring, migrating, extending, or troubleshooting Nav2.
-Start with the breaking interface and parameter changes below, then open the
-topic reference that matches the subsystem being changed. Treat the running
-distribution's packages, interfaces, and tests as authoritative when a mixed or
-backported installation differs from these defaults.
+Load this skill when migrating Nav2 configurations or custom plugins, composing
+navigation behavior trees, or configuring planning, control, collision monitoring,
+costmaps, localization, routing, docking, and behaviors.
+Use the topic references for complete settings and configuration examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Migration and integration](references/migration-and-integration.md) | Distribution status, messages, namespaces, ROS wrappers, simulation, RViz, lifecycle, and test builds |
-| [Behavior Trees](references/behavior-trees.md) | Error propagation, node and port renames, selectors, subtrees, cancellation, validation, and replanning |
-| [Planning and control](references/planning-and-control.md) | Planner/controller selection, server behavior, MPPI, RPP, SMAC, Rotation Shim, goal checking, and smoothing |
-| [Costmaps, localization, and mapping](references/costmaps-localization-and-mapping.md) | Costmap APIs, layers, transports, clearing, inflation, AMCL, footprints, and vector objects |
-| [Routing, docking, and behaviors](references/routing-docking-and-behaviors.md) | Route Server, docking, Following Server, Behavior Server, loopback simulation, and motion behaviors |
-| [Collision Monitor](references/collision-monitor.md) | Command pipeline, fail-safe timing, zones, sources, runtime controls, debounce, and costmap input |
+| [Behavior Trees](references/behavior-trees.md) | Navigator parameters, node migration, selectors, recovery, control flow, pause/resume, multi-pose actions |
+| [Collision Monitor](references/collision-monitor.md) | Velocity wiring, freshness, runtime controls, zones, observation sources, Collision Detector |
+| [Costmaps, Localization, and Mapping](references/costmaps-localization-and-mapping.md) | AMCL, footprints, transforms, layers, filters, map inputs, inflation, clearing |
+| [Migration and Integration](references/migration-and-integration.md) | Distribution context, launch, simulation, lifecycle interfaces, introspection, RViz, tests |
+| [Planning and Control](references/planning-and-control.md) | Plugin APIs, path handlers, checkers, timing, Smac, DWB, RPP, Rotation Shim, MPPI, smoothers |
+| [Routing, Docking, and Behaviors](references/routing-docking-and-behaviors.md) | Route Server installation and operations, behavior collision inputs, teleoperation, dock plugins, following |
 
-## Migration triage
+## Breaking changes and configuration migrations
 
-Check these first when moving launch files, parameter files, plugins, or trees:
+### Bringup, velocity commands, and navigator errors
 
-- `cmd_vel` uses `geometry_msgs/TwistStamped` by default. Set
-  `enable_stamped_cmd_vel: false` on every affected node only for a deliberately
-  retained `Twist` pipeline.
-- Replace BT Navigator's removed `error_code_names` with
-  `error_code_name_prefixes`, and wire both `error_code_id` and `error_msg` on
-  relevant action nodes.
-- Multi-pose actions now carry `nav_msgs/Goals`; use `poses.goals` or
-  `goals.goals`. Preserve the parallel `WaypointStatus` list through pruning
-  nodes.
-- Remove `use_namespace` from `nav2_bringup`. `namespace` is always applied,
-  defaults to `/`, and relative topics resolve inside it.
-- Move `Costmap2DROS.map_topic` to the `StaticLayer`; use the consolidated
-  `Costmap2DROS(name, parent_namespace, use_sim_time)` constructor.
-- Treat `control_frequency` as startup-only configuration.
-- In Rotation Shim, nest the primary controller's `plugin` and parameters
-  beneath `primary_controller`.
-- In MPPI, configure a named motion-model plugin group rather than legacy
-  `DiffDrive`, `Omni`, or `Ackermann` string values.
-- Replace `ValidatePath.check_full_path` with the oppositely worded
-  `stop_at_first_collision`; old `false` maps to new `true`.
-- Move controller-specific plan transformation and pruning parameters to
-  Controller Server's path-handler plugin.
-- Retune Constrained Smoother weights because its corrected objective is
-  `weight * residual²`.
-- Move navigator blackboard-ID parameters beneath each navigator plugin, and
-  rename `TruncatePathLocal.robot_frame` to `robot_base_frame`.
+From Kilted, update the base driver and simulator for
+`geometry_msgs/msg/TwistStamped` on the existing velocity-command topics.
+To retain `Twist`, set `enable_stamped_cmd_vel: false` on every participating
+Nav2 publisher and subscriber.
 
-See [Migration and integration](references/migration-and-integration.md) and
-[Behavior Trees](references/behavior-trees.md) for the complete migration set.
+In Kilted, remove `use_namespace` from bringup calls and pass `namespace`
+directly (default `/`). Use relative topic names for per-robot topics in shared
+Nav2 and RViz configurations.
 
-## Action error propagation
+Replace `error_code_names` with `error_code_name_prefixes` in Kilted's
+`bt_navigator` parameters: the old key causes a startup exception. Bind each
+action's `error_code_id` and `error_msg` outputs to its configured
+`<prefix>_error_code` and `<prefix>_error_msg` blackboard keys.
 
-Configure contextual action errors with prefixes:
+### Lifecycle and custom plugin interfaces
 
-```yaml
-error_code_name_prefixes: [compute_path, follow_path, spin, route]
-```
+For Lyrical, depend on `nav2_ros_common` and use `nav2::LifecycleNode` for
+custom Nav2 plugins and servers. Its factories provide publisher/subscription
+QoS overrides through `allow_parameter_qos_overrides` and service/action
+introspection through `introspection_mode`.
 
-Expose matching tree ports:
+The subscription factory takes the callback before optional QoS. For service
+clients, `async_call()` replaces `async_send_request()`; service callbacks
+take an `rmw_request_id_t` header before the request and response. Remove
+`action_server_result_timeout` from Nav2 action-server configurations.
+See the integration reference for factory call examples and action interfaces.
 
-```xml
-<FollowPath path="{path}" error_code_id="{follow_path_error_code}"
-            error_msg="{follow_path_error_msg}"/>
-```
+Lyrical custom `BaseGlobalPlanner` implementations must add the
+`std::vector<geometry_msgs::msg::PoseStamped>` viapoints argument to
+`createPath()` for `ComputePathToPose`. `ComputePathThroughPoses` still connects
+plans for consecutive poses end to end.
 
-The removed `error_code_names` parameter causes a startup exception rather
-than silently falling back.
+### Controller path handling
 
-## Namespaces and message interfaces
+In Lyrical, configure pruning and optional inversion or rotation handling on the
+Controller Server's path handler. Update custom plugin APIs as follows:
 
-- Prefer relative topics such as `scan` for namespaced robots. Keep `/scan`
-  only when the source is intentionally global.
-- Costmap layers that must resolve relative to their parent costmap can use
-  `joinWithParentNamespace()` instead of their private layer namespace.
-- With stamped velocity enabled, preserve timestamps through smoothing and
-  safety nodes so stale commands can be rejected.
-- For dynamic footprints, enable `subscribe_to_stamped_footprint` only when
-  publishing `PolygonStamped`; the subscription type changes from `Polygon`.
+| API | Change |
+| --- | --- |
+| `GoalChecker::isGoalReached()` | Add the transformed and pruned `const nav_msgs::msg::Path &` argument. |
+| `Controller::setPlan()` | Replace with `newPathReceived(const nav_msgs::msg::Path & raw_global_path)`. |
+| `computeVelocityCommands()` | Add the processed path and final `const geometry_msgs::msg::PoseStamped & global_goal`. |
 
-## Planning and control quick reference
+Remove `transform_tolerance` from DWB, RPP, Graceful, and MPPI plugin configs,
+and `max_robot_pose_search_dist` from RPP, Graceful, and MPPI. Move MPPI's
+`prune_distance`, `enforce_path_inversion`, `inversion_xy_tolerance`, and
+`inversion_yaw_tolerance` into the handler. The planning reference also lists
+DWB's removed path parameters and its added `path_length_tolerance`.
 
-- Use NavFn, Smac 2D, or Theta Star primarily for circular differential or
-  omnidirectional robots. Use Smac Hybrid-A* for footprint-aware,
-  curvature-constrained platforms and Smac Lattice for explicit kinematic
-  control sets.
-- DWB normally serves differential and omnidirectional bases. RPP and Vector
-  Pursuit do not support omnidirectional motion; MPPI and TEB span differential,
-  omnidirectional, Ackermann, and legged platforms.
-- Controller Server's costmap freshness timeout defaults to `0.3` seconds;
-  Planner Server's defaults to `1.0` second.
-- Controller exception tolerance defaults to disabled (`failure_tolerance:
-  0.0`); `-1.0` tolerates failures indefinitely.
-- `use_realtime_priority: true` requests thread priority `90` and requires an
-  adequate process-user `rtprio` limit.
-- `PositionGoalChecker` ignores orientation. Axis, symmetric-yaw, and adaptive
-  goal checkers cover more specialized completion semantics.
-- Partial multi-pose planning is opt-in with `allow_partial_planning`; inspect
-  `last_reached_index` before accepting a returned prefix.
-- Keep Velocity Smoother limits at least as permissive as Dynamic Window Pure
-  Pursuit's controller limits.
+Register handler IDs with `path_handler_plugins: [PathHandler]`, matching the
+handler parameter block. Select a registered handler or goal checker through
+`path_handler_id` or `goal_checker_id` in the `FollowPath` action goal.
 
-Open [Planning and control](references/planning-and-control.md) before changing
-planner, controller, goal-checker, smoother, or path-handler plugins.
+### Controller and smoother settings
 
-## Behavior Tree quick reference
+| Component | Migration |
+| --- | --- |
+| RPP in Lyrical | Rename `desired_linear_vel` to `max_linear_vel` (default `0.5` m/s); align the velocity smoother's `max_velocity`, `min_velocity`, `max_accel`, and `max_decel` with controller limits. |
+| Goal statefulness | Kilted's RPP `stateful: true` latches XY convergence for yaw alignment. In Lyrical, set `stateful` on the goal checker; `isGoalXYReached` shares the behavior across RPP, Graceful, and Rotation Shim. |
+| Rotation Shim in Lyrical | Make `primary_controller` a map containing the underlying controller's `plugin` and parameters. |
+| MPPI in Lyrical | Replace built-in `DiffDrive`, `Omni`, and `Ackermann` names with a plugin ID and nested class declaration, even for default ID `diff_drive`. |
+| MPPI statistics in Lyrical | `visualize: true` automatically publishes `~/critics_stats`, replacing `publish_critics_stats`. |
+| Graceful in Kilted | Replace `motion_target_dist` with `min_lookahead` and `max_lookahead`; migrate `final_rotation` to `prefer_final_rotation`. |
+| Controller Server in Kilted | Configure loop frequency before running; dynamic parameter updates can no longer change it. |
+| Constrained Smoother in Lyrical | Retune weights: the objective uses each weight times squared cost, replacing squared weight times the fourth power of cost. |
 
-- `NonblockingSequence` ticks later children while an earlier child is still
-  `RUNNING`.
-- `PauseResumeController` combines pause/resume services with
-  `PersistentSequence`, whose bidirectional child-index port resumes progress.
-- `RoundRobin` now defaults to `wrap_around="false"` and fails after the last
-  child unless wrapping is explicitly enabled.
-- The default navigation tree can select progress checker, goal checker, path
-  handler, controller, and planner IDs through selector topics.
-- The default near-goal fallback retains a valid remaining plan when the goal
-  is unchanged and nearby; it replans when any guard fails.
-- Reusable subtree files come from `bt_search_directories`; select trees by a
-  unique ID rather than a shared `MainTree`.
+### Behavior trees and multi-pose actions
 
-Open [Behavior Trees](references/behavior-trees.md) when modifying XML or BT
-Navigator parameters; it includes all action/condition renames and port changes.
+In Lyrical, move blackboard-ID parameters into each navigator plugin namespace
+within `bt_navigator`. Use `goal_blackboard_id` under `navigate_to_pose`,
+`goals_blackboard_id` and `waypoint_statuses_blackboard_id` under
+`navigate_through_poses`, and `path_blackboard_id` under each applicable navigator.
 
-## Costmap and localization quick reference
+| Lyrical BT change | Action |
+| --- | --- |
+| Condition nodes become actions | Replace `IsStopped`, `IsPathValid`, and `IsPoseOccupied` with `CheckStopStatus`, `ValidatePath`, and `CheckPoseOccupancy`; these nodes can return `RUNNING`. |
+| Path validation | For `ValidatePath` and the `IsPathValid` service, replace `check_full_path` with its inverse, `stop_at_first_collision` (default `true`). |
+| Local truncation | Rename `TruncatePathLocal` input `robot_frame` to `robot_base_frame`; omission uses the navigator's `robot_base_frame` parameter. |
+| Recovery cycling | `RoundRobin` defaults to `wrap_around="false"` and fails when its last child fails; set `wrap_around="true"` to preserve wrapping to the first child. |
 
-- Keep costmap filters in `filters`, separate from ordinary `plugins`; filters
-  run after the layered costmap has been combined.
-- A selective clear request is atomic: an invalid or non-clearable named plugin
-  makes the request fail without clearing anything.
-- `transport_type` may select compressed point-cloud transports; `raw` remains
-  the default.
-- `custom_inscribed_radius: 0.0` bypasses the inscribed region and is unsafe for
-  ordinary planners or controllers that expect standard cost semantics.
-- AMCL `random_seed: -1` remains nondeterministic; a nonnegative seed makes
-  particle-filter runs repeatable.
-- `always_reset_initial_pose: true` requires a new initial pose after reset;
-  `first_map_only: true` ignores replacement maps.
+In Kilted, multi-pose action arrays become `nav_msgs/msg/Goals` messages with
+a header: populate `goal.poses.goals` for `NavigateThroughPoses` and
+`goal.goals.goals` for `ComputePathThroughPoses`.
 
-Open [Costmaps, localization, and mapping](references/costmaps-localization-and-mapping.md)
-for conversion values, startup transform timing, visualization, mapping, and
-layer details.
+`NavigateThroughPoses` feedback and results contain one `WaypointStatus` entry
+per original goal, even as the active list shrinks. Connect both status ports on
+`RemovePassedGoals` and `RemoveInCollisionGoals` to the blackboard key selected
+by `waypoint_statuses_blackboard_id`. Waypoint Follower also replaces
+`MissedWaypoint` with `WaypointStatus` in Kilted.
 
-## Routing, docking, and behavior quick reference
+### Costmaps, docking, and lifecycle defaults
 
-- Route Server plans over a predefined graph, emits node/edge events, and can
-  smooth corners with tangent arcs when geometry permits.
-- Docking collision checking is enabled by default. Configure direction per
-  plugin with `dock_direction`; use `reverse_to_dock` only for the staged
-  forward-detection/backward-entry workflow.
-- Custom charging and non-charging dock plugins must implement detection start
-  and stop hooks.
-- Behavior Server loads Spin, BackUp, DriveOnHeading, and Wait by default;
-  AssistedTeleop must be added explicitly.
-- `disable_collision_checks` defaults to `false` for Spin, BackUp, and
-  DriveOnHeading. Do not disable it casually.
-- The loopback simulator is for ideal odometry tests, not physics or localization
-  error modeling.
+In Kilted, put `map_topic` under the Static Layer's plugin ID; the costmap
+node's own key was removed. Replace the docking server's `dock_backwards`
+boolean with each plugin's `dock_direction: backward` or `forward` (default).
 
-Open [Routing, docking, and behaviors](references/routing-docking-and-behaviors.md)
-for server parameters, action-owned inputs, route operations, and following.
+Lyrical custom `ChargingDock` and `NonChargingDock` plugins must implement
+`startDetectionProcess` and `stopDetectionProcess`, returning `true` if no
+detector work is needed. Simple dock plugins now apply external-detection
+offsets in X, Y, Z rotation order using `setRPY()` instead of Z, X, Y.
+Recalibrate offsets combining nonzero yaw with nonzero roll or pitch.
 
-## Collision Monitor safety checklist
+Lyrical raises `bond_heartbeat_period` from `0.1` to `0.25` seconds for Nav2
+lifecycle nodes, including the lifecycle manager. Update explicit overrides in
+both places when adopting the new period.
 
-- Put Collision Monitor after smoothing in the command pipeline and publish its
-  safety-adjusted output on the robot command topic.
-- Keep `source_timeout` enabled unless another fail-safe owns stale-source
-  handling. A stale observation source stops the robot.
-- `base_shift_correction` should remain enabled for fast robots or modest sensor
-  rates.
-- Overlapping zones resolve to the most restrictive action. For velocity
-  polygons, order overlaps deliberately and finish with a catch-all range.
-- Migrating Humble thresholds requires `min_points = max_points + 1`.
-- Costmap source cost `255` follows `treat_unknown_as_obstacle`, separately from
-  `cost_threshold`.
-- Runtime `Toggle` disables polygons but leaves sensor checking active.
+## Runtime configuration quick reference
 
-Open [Collision Monitor](references/collision-monitor.md) before changing zone
-geometry, temporal debounce, observation filters, source types, or fail-safe
-timers.
+### Navigation trees and recovery
 
-## Verification workflow
+The default tree uses topic-based plugin selectors. Pass planner selection to
+`ComputePathToPose.planner_id` and controller selection to
+`FollowPath.controller_id`; the BT reference includes all five selector nodes.
 
-After a migration or configuration change:
+The default `NavigateToPose` tree reuses its path when the goal is unchanged,
+`IsGoalNearby` succeeds, and validation succeeds on the forward remainder.
+Contextual planner and controller recoveries gate costmap clearing through
+their matching recovery-help conditions, with one retry each. The default tree
+allows up to six navigation retries and enters system recovery only if either
+recovery-help condition succeeds. A new goal halts active recovery through `GoalUpdated`.
 
-1. Confirm each renamed or moved parameter is absent from its old scope.
-2. Inspect actual action, service, topic, and BT port types instead of assuming
-   an older interface.
-3. Verify relative topic resolution under the intended robot namespace.
-4. Exercise failure paths: stale sensors, controller exceptions, partial plans,
-   invalid clear-plugin names, and BT cancellation.
-5. Check visualization and introspection only after functional behavior; both
-   are optional and may be disabled by default.
-6. Run isolated middleware tests with
-   `--cmake-args -DUSE_ISOLATED_TESTS=ON` when a separate Zenoh router is not
-   part of the test environment.
+Lyrical can load trees by ID or filepath from `bt_search_directories`. Give each
+tree a unique ID for ID-based selection or multi-file subtrees.
+
+### Server timing and collision monitoring
+
+| Setting | Behavior and default |
+| --- | --- |
+| `costmap_update_timeout` | Bounds the wait for a current costmap: `1.0` s on `planner_server`, `0.3` s on `controller_server`. |
+| `failure_tolerance` | Controller velocity-computation failure tolerance in seconds: `0.0` aborts on the first failure; `-1.0` allows indefinite retries. |
+| `odom_duration` | Controller odometry buffer duration; default `0.3` s. |
+| `search_window` | Controller closest-point search distance along the path; default `2.0` m. |
+| `source_timeout` | Collision Monitor stops for stale enabled sources after `2.0` s by default; `0.0` skips freshness checks at the configured scope. |
+| `stop_pub_timeout` | Collision Monitor continues publishing zero commands after stopping for `1.0` s by default. |
+
+Collision Monitor's `min_points` is inclusive and defaults to `4`. When migrating
+Humble's `max_points`, use its old value plus one. Consecutive trigger and release
+cycles are controlled by `trigger_consecutive_points` and
+`release_consecutive_points`, both defaulting to one.
+
+Velocity-dependent polygons use the first matching sub-polygon. Put a polygon
+covering the full command range last as a fallback. With `holonomic: false`,
+linear bounds match signed x velocity; with `holonomic: true`, they match
+nonnegative planar speed and can constrain direction in radians.
+
+### Planning, control, and route operations
+
+Lyrical's dynamic `allow_partial_planning: true` accepts a path ending at the
+last reachable input pose; inspect `last_reached_index` in the
+`ComputePathThroughPoses` result. Multiple Smac instances can coexist for
+runtime planner selection. State Lattice detects `motion_model: "omni"` in
+primitive metadata, uses holonomic analytic expansion and smoothing, and
+disables `allow_reverse_expansion`.
+
+Lyrical validates MPPI's winning trajectory through an
+`OptimalTrajectoryValidator` plugin; the default
+`DefaultOptimalTrajectoryValidator` checks collisions. `open_loop: true`
+initializes velocity from the last command. Axis delay settings and trajectory
+visualization details are in the planning reference.
+
+Use route tracking for progress feedback or operations triggered by entering or
+leaving nodes or edges. Lyrical's `smooth_corners: true` uses `smoothing_radius`
+to size tangent circular arcs, skipping nearly straight transitions and arcs
+that would extend beyond either edge.
+
+### Localization, layers, and behavior inputs
+
+Set AMCL `random_seed` to a nonnegative integer for repeatable particle sampling;
+negative values, including default `-1`, seed from the clock. AMCL can reuse
+its last pose after reset by default; `always_reset_initial_pose: true` requires
+an initial pose on the `initial_pose` topic or through the `initial_pose`
+parameters with `set_initial_pose: true`.
+
+Costmap `filters` run after ordinary `plugins` layers are combined. In Lyrical,
+costmap-clearing requests can select layer IDs through `plugins: [obstacle_layer]`;
+an empty list clears all eligible layers, and an unknown or non-clearable ID
+fails the whole request. Keep the footprint-derived `custom_inscribed_radius`
+setting for global planners and footprint-dependent configurations.
+
+The Behavior Server uses separate local/global raw costmap and footprint
+topics. Its server-level `simulate_ahead_time` controls collision lookahead for
+Spin, BackUp, and DriveOnHeading. BackUp and DriveOnHeading acceleration limits
+are positive, deceleration limits negative, and `minimum_speed` positive.
+The behavior reference includes the AssistedTeleop plugin and projection setup.

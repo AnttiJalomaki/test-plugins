@@ -1,33 +1,42 @@
 # cargo-leptos
 
-## Install a pinned prebuilt CLI
+## Prebuilt cargo-leptos binaries
 
-`cargo-leptos` releases provide prebuilt binaries for Apple Silicon and Intel
-macOS, x64 Windows, and ARM64/x64 GNU and MUSL Linux. Each archive has a
-SHA-256 checksum. Prefer the release's shell or PowerShell installer for a
-pinned version over compiling the CLI locally.
+Install cargo-leptos 0.2.44 with the shell installer on macOS or Linux, or the
+PowerShell installer on Windows.
 
-```shell
-curl --proto '=https' --tlsv1.2 -LsSf \
-  https://github.com/leptos-rs/cargo-leptos/releases/download/v0.3.7/cargo-leptos-installer.sh \
-  | sh
+```sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/leptos-rs/cargo-leptos/releases/download/v0.2.44/cargo-leptos-installer.sh | sh
 ```
 
 ```powershell
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/leptos-rs/cargo-leptos/releases/download/v0.3.7/cargo-leptos-installer.ps1 | iex"
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/leptos-rs/cargo-leptos/releases/download/v0.2.44/cargo-leptos-installer.ps1 | iex"
 ```
 
-Pin the URL to the intended release and verify the downloaded archive against
-the published checksum before use.
+For manual installation, the release provides .tar.gz archives and matching
+.sha256 checksums for Apple Silicon and Intel macOS, x64 Windows (MSVC), and
+ARM64 and x64 Linux (GNU and musl).
 
-## Use stable Rust for hot reloading
+## Development component erasure
 
-Development hot reloading works on stable Rust (since 0.8.0). Do not select a
-nightly toolchain solely to support the hot-reload loop.
+The `cargo-leptos` release paired with Leptos 0.8.0 enables
+`--cfg=erase_components` for development by default. With Trunk, set the flag
+explicitly for development builds.
 
-## Keep lazy loading support aligned
+## Hot reloading on stable Rust
 
-The `#[lazy]` and `#[lazy_route]` facilities require a matching
-`cargo-leptos` release. Lazy output can use hashed filenames, so keep the CLI
-and application-side lazy-loading support compatible. See
-[Server functions and lazy loading](server-functions-and-lazy-loading.md).
+View hot reloading works on the stable toolchain starting in 0.8.4.
+
+## Source locations in release builds
+
+Starting in 0.7.1, opt in to reactive source locations in release builds with
+`--cfg locations`.
+
+```sh
+RUSTFLAGS="--cfg locations" cargo build --release
+```
+
+## Automatic live-reload protocol
+
+The `auto` live-reload protocol option is available again in 0.9.0-beta. It selects
+the WebSocket protocol to match the page's HTTP or HTTPS scheme.

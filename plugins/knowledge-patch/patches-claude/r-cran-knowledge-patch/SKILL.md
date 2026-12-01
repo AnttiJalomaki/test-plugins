@@ -8,200 +8,202 @@ metadata:
 ---
 
 
-# R and CRAN Knowledge Patch
+# R and CRAN Compatibility Guidance
 
-Use this skill when writing, reviewing, upgrading, building, or submitting R
-code and R packages. Check the project's R requirement, native-code build
-settings, package metadata, and target repository before applying a rule.
-
-## Reference index
+Use this skill when maintaining R packages, preparing CRAN submissions,
+updating native code, or working with R runtime, statistics, graphics, and
+documentation behavior. Load the reference for the task at hand.
 
 | Reference | Topics |
 | --- | --- |
-| [language-and-runtime.md](references/language-and-runtime.md) | Base functions, argument matching, strings, tables, session options, archives, methods, bindings, and corrected edge cases |
-| [statistics-and-graphics.md](references/statistics-and-graphics.md) | Statistical inference, GLMs, time-series decomposition, matrix factorization, plotting, and graphics behavior |
-| [package-build-and-native-code.md](references/package-build-and-native-code.md) | C++ defaults, native APIs, package formats, integrity and signing, build requirements, checks, and vignette engines |
-| [documentation-and-weaving.md](references/documentation-and-weaving.md) | Rd links and equations, generated references, installed README files, LaTeX compatibility, Sweave, and tangling |
-| [cran-policy.md](references/cran-policy.md) | Source and licensing, names, dependencies, downloads, Internet resources, compatibility, API coordination, and submission cadence |
+| [CRAN policy](references/cran-policy.md) | Licensing, source distribution, dependencies, installation, storage, submission checks, reverse dependencies, maintenance |
+| [Package builds and native code](references/package-build-and-native-code.md) | C++ defaults, C interfaces, experimental bindings, graphics devices, binary repositories, signing, build tools |
+| [Language and runtime](references/language-and-runtime.md) | Validation, strings, sequences, tables, files, downloads, dates, S4, Tcl/Tk |
+| [Statistics and graphics](references/statistics-and-graphics.md) | Model diagnostics, Wilcoxon inference, stratified tests, numerical edge cases, plotting, fonts |
+| [Documentation and weaving](references/documentation-and-weaving.md) | Rd links and rendering, bibliographies, vignette engines, Sweave, LaTeX |
 
-## Quick reference: breaking and compatibility-sensitive changes
+## Breaking changes and deprecations
 
-### Native package builds
+### C++ builds and removed C interfaces
 
-- The default C++ dialect is C++20 where available, with C++17 as the
-  fallback. A package may explicitly request C++17.
-- Existing C++11 or C++14 declarations in `src/Makevars` now select the
-  default dialect instead of those removed standards.
-- The `R CMD config` variable families `CXX11` and `CXX14` are defunct.
-- Remove uses of `Rf_isFrame`, `VECTOR_PTR`, and non-API `DATAPTR`.
-- Replace `Rf_isFrame` with `Rf_isDataFrame`.
-- Treat the pointers returned by `CHARACTER_DATA` and `CHARACTER_POINTER`
-  as `const`.
-- Include object-table definitions from `R_ext/ObjectTable.h`, not
-  `R_ext/Callbacks.h`.
-- Reinstall packages that provide graphics devices because the graphics
-  engine is version 17.
+R selects C++20 by default when available, falls back to C++17, and requires
+one of the two for C++ support. Packages that need C++17 can set
+`CXX_STD = CXX17` in `src/Makevars`. Requests for C++11 or C++14 use the
+default; the `CXX11` and `CXX14` families of `R CMD config` variables are defunct.
 
-See [package-build-and-native-code.md](references/package-build-and-native-code.md)
-for supported replacements, new device helpers, and stronger check diagnostics.
+Use `Rf_isDataFrame` in place of the removed `Rf_isFrame` and include
+`R_ext/ObjectTable.h` for `R_ObjectTable`. `R_ext/PrtUtil.h` is no longer
+installed, and `VECTOR_PTR` is removed. Installed headers drop declarations
+of `DATAPTR`, `LOGICAL0`, `INTEGER0`, `REAL0`, `COMPLEX0`, and `RAW0`.
+The deprecated `CHARACTER_DATA` and `CHARACTER_POINTER` macros return const
+pointers. Additional entry points, including `FRAME`, `ENCLOS`, `OBJECT`,
+and `SET_BODY`, are hidden and their declarations have been removed.
 
-### Runtime and method behavior
+`R CMD check` warns on additional non-API calls; uses of non-API variables
+receive a note. The native-code reference lists the affected calls.
+Use `DATAPTR_RW()` only in ALTREP `Dataptr` implementations.
+Reinstall packages that provide graphics devices for graphics engine version 17.
 
-- `weighted.residuals()` on a `glm` now returns weighted working residuals,
-  not deviance residuals.
-- `influence.glm()` exposes both `wt.res` and `dev.res`; related influence
-  measures use Pearson residuals and handle fixed-dispersion models without
-  leave-one-out dispersion estimates.
-- `plot.lm()` no longer adds a smoother to the
-  residuals-versus-leverage panel unless `panel.raw = panel.smooth` restores
-  it explicitly.
-- `as.table.ftable()` defaults to `named.dim = FALSE`.
-- `structure(NULL, name = value)` is defunct.
-- `tk*.slaves()` is deprecated; use `tk*.child()`, which requires Tcl/Tk
-  8.6 or later.
-- Assigning attributes to a primitive function is an error.
-- Changing a primitive function's environment is ignored with a warning and
-  is planned to become an error.
-- Invalid or unmet `requireNamespace(versionCheck = ...)` requests no longer
-  pass quietly; unmatched arguments also error even if the namespace is
-  already loaded.
-- Values returned by active bindings are marked non-mutable so complex
-  assignment cannot modify the returned object in place unintentionally.
+### Runtime validation and mutation
 
-### Documentation compatibility
+`structure(NULL, label = "empty")` is defunct. Assigning attributes to a
+primitive function raises an error; setting its environment warns and leaves
+the function untouched.
 
-- Cross-package S4 links use `\linkS4class[pkg]{Class}` and require a
-  dependency on R 4.6.0 or later.
-- Use `\linkS4methods{}` for S4 method documentation and
-  `\manual{name}{node}` for a section in an R manual.
-- The bundled `jss.cls` works with `hyperref` 7.01q.
+`requireNamespace()` rejects invalid `versionCheck` values and unmatched
+arguments even when the namespace is loaded. It returns `FALSE` when the
+installed package fails the version requirement.
 
-### Package distribution
+`cut(1:11, {})` and `all(quote(x))` raise errors. Non-ASCII abbreviations
+generated by `abbreviate()` can change with wide-character case handling.
 
-- Binary package tooling must accept custom types named
-  `<system>.binary.<build>` and the supported compressed tar extensions.
-- Tar-based packages can carry a `SHA256` manifest and detached
-  `SHA256.sig`; signing uses GnuPG keyrings under `R_HOME/etc/keyrings`.
-- A rebuilt binary can supersede the same package version through the
-  timestamp in `Built`.
-- `R CMD check` diagnoses `clang -Wkeyword-macro`, including macros that mask
-  `bool`, `true`, `false`, or `nullptr`.
+### Tcl/Tk deprecations
 
-## Quick reference: CRAN submission constraints
+Treat the patch component of `tcltk::tclVersion()` as optional when parsing
+versions such as `8.7a5` and `9.0b1`. The `tk*.slaves()` functions are deprecated
+in favor of `tk*.child()`, which require Tcl/Tk 8.6 or later.
 
-### Source and licensing
+### Statistical and plotting behavior
 
-- Supply source, or material readily convertible back to source, for every
-  package component. This includes generated `configure` files, PDF
-  documentation, and Java bytecode.
-- Put Java sources in a top-level `java` directory, or explain there how to
-  obtain them.
-- Ensure direct and indirect dependencies do not restrict users or usage.
-- The package license must permit CRAN to distribute the package in
-  perpetuity, and a license change must be highlighted on submission.
+`weighted.residuals()` returns weighted working residuals for GLMs;
+`influence.glm()` exposes them as `wt.res` and deviance residuals as `dev.res`.
+Several GLM influence measures use Pearson residuals and omit leave-one-out
+dispersion estimates for fixed-dispersion models. `influence.measures()` now
+picks up the changes already applied to `dffits()`, `dfbetas()`, and `covratio()`.
 
-### Names and dependencies
+The Edgeworth correction in `wilcox.test(..., exact = FALSE, correct = k)`
+includes the previously missing `dnorm(z)` factor for one- and two-sample
+tests, changing affected approximate p-values.
 
-- Check a proposed name case-insensitively against current and past CRAN
-  packages and current Bioconductor packages.
-- Package names persist. A takeover normally needs the former maintainer's
-  written agreement unless the package is formally orphaned.
-- Strong dependencies in `Depends`, `Imports`, and `LinkingTo` should come
-  from CRAN or the Bioconductor software repository.
-- Do not make an orphaned CRAN package a direct or indirect strong
-  dependency. Conditional use through `Suggests` is allowed but discouraged.
-- Document access to nonstandard `Suggests` or `Enhances` dependencies and
-  use them conditionally when they are not readily installable on major
-  platforms.
+`plot.lm()` omits the smoother by default in the residuals versus leverage
+plot. Restore it with `plot(fit, which = 5, panel.raw = panel.smooth)`.
 
-### Network, native libraries, and compatibility
+## CRAN submissions and maintenance
 
-- Prefer a suitable installed external library, then bundled source.
-- Download only fixed source versions. Precompiled downloads are a last
-  resort and require agreement from the CRAN team.
-- Windows and macOS builds must use static libraries.
-- Make installation and startup downloads secure, and raise the timeout for
-  downloads larger than a few megabytes.
-- Internet-dependent code must fail informatively when a shared resource is
-  unavailable or changes, without causing a check warning or error.
-- Minimize shared-resource use and avoid rate-limit responses such as HTTP
-  429 and 403.
-- Target current released CRAN and Bioconductor dependencies, not
-  development versions.
+### Build and check the submitted tarball
 
-### Coordination and cadence
+Create the source tarball using current R-patched or the current R release,
+then run `R CMD check --as-cran` on that exact tarball with current R-devel.
+If R-devel is unavailable, use current R-patched or the current release and
+explain the fallback in the submission.
 
-- Agree on significantly disruptive changes with CRAN maintainers well
-  before publicizing them.
-- Before changing an API, notify affected reverse-dependency maintainers and
-  allow at least two weeks, preferably longer, for updates.
-- Use a higher version for every published-package update; increasing it
-  after each unsuccessful submission is preferred.
-- Established packages should normally update no more often than every one
-  to two months, and must not send a replacement while a submission is
-  pending.
-- After publication, wait for the CRAN check page to finish updating before
-  submitting a correction; this can take at least 48 hours.
+Before an update, check reverse strong dependencies and reverse suggests,
+plus their recursive strong dependencies where possible. Use
+`tools::check_packages_in_dir()` with `reverse = list()` for the checks and
+`tools::check_packages_in_dir_changes()` to compare check status.
 
-See [cran-policy.md](references/cran-policy.md) for repository metadata,
-archival risk, back-compatibility-package restrictions, and macbuilder
-guidance.
+```r
+tools::package_dependencies(
+  "ggplot2", reverse = TRUE, which = "most", recursive = "strong"
+)
+```
 
-## Quick reference: commonly used additions
+Agree on significantly disruptive changes with CRAN well before publicizing
+them. For an API change affecting dependent packages, suggest changes to
+their maintainers at least two weeks before submission and identify the
+affected packages and outreach in the submission.
 
-### Base R
+For established packages, aim to submit updates at most once every one to
+two months. Wait until the CRAN check page is fully updated after publication
+before submitting corrections; this can take at least 48 hours. Use
+[macbuilder](https://mac.r-project.org/macbuilder/submit.html) before resubmission
+if the check page shows a `macos-arm64` issue or an `M1mac` additional issue.
 
-- `list.files(..., fixed = TRUE)` matches `pattern` literally.
-- `substring()` and `substr()`, including replacement forms, accept an ending
-  index of `NULL` to mean through the end of the string.
-- `read.dcf()` ignores lines beginning with `#`.
-- `ftable()` and `as.table.ftable()` accept `perm`.
-- `match.arg(several.ok = "all")` selects the new all-values sentinel.
-- `sequence()` can jointly recycle `nvec`, `from`, and `by` with
-  `recycle = TRUE` or `R_sequence_recycle`; its default remains
-  backward-compatible for now.
-- `options(netrc = path)` selects a netrc file for basic HTTP authentication
-  with the `"libcurl"` download method.
-- The logical `quiet` option reflects `R --quiet` initially and can be
-  changed during the session.
+### Dependencies, downloads, and storage
 
-### Statistics and plots
+Strong dependencies (`Depends`, `Imports`, `LinkingTo`) should be available on
+CRAN or in Bioconductor's software repository. Keep orphaned CRAN packages
+out of direct and transitive strong dependencies; conditional use through
+`Suggests` is permitted but discouraged.
 
-- `wilcox.test()` can perform exact conditional inference with ties and can
-  add up to three Edgeworth correction terms to asymptotic inference.
-- `stats::free1way()` supports likelihood- and permutation-based inference
-  for distribution-free stratified K-sample layouts.
-- `barplot(orderH = ...)` can order each stack by size.
-- Histograms, bar plots, `bxp()`, and box plots support `panel.first`;
-  bar plots, `bxp()`, and box plots also support `panel.last`.
-- `plot.default(lim2 = TRUE)` derives limits from jointly finite x/y pairs.
-- `plot.data.frame()` accepts a formula, and `hatvalues()` has an `nls`
-  method.
+For external libraries, look for a suitably versioned installed library
+first, then prefer compiling bundled source. Use a fixed source version if
+it is too large to bundle and must be downloaded. Use static libraries on
+Windows and macOS; obtain CRAN's agreement before downloading precompiled
+software as a last resort.
 
-### Documentation and packaging
+Use secure transport for software or data downloads during installation or
+startup, with a sufficiently long timeout for downloads larger than a few MB.
+On R 4.0 or later, store user-specific data, configuration, and cache files
+in their respective `tools::R_user_dir()` directories, with an R version
+requirement or conditional use. Keep default storage small and actively
+manage files, including removing outdated material.
 
-- Rd can generate citations and reference lists from `bibentry` data or
-  R/BibTeX bibliographic databases.
-- `tools::deparseLatex(math = ...)` can convert `$...$` fields to Rd equation
-  markup.
-- Package `README.md` files are installed and displayed in HTML help.
-- `tools::analyze_license()` computes SPDX license identifiers.
-- `R CMD build` installs a package that provides its own vignette engine
-  before building the vignettes.
+## Package builds and native APIs
 
-## Quick reference: corrected edge cases
+### Binary packages and integrity
 
-- `stl()` validates its 3-by-3 tuning parameters at R level;
-  `s.window = 0` no longer crashes and `s.window = 1` works.
-- `zapsmall(x, digits = Inf)` returns `x` when `x` contains `Inf` instead of
-  producing all `NaN`.
-- Asymptotic `wilcox.test(..., exact = FALSE, correct = k)` includes the
-  required `dnorm(z)` factor, including in the two-sample case.
-- `as.matrix()` on `POSIXlt` again returns a numeric matrix, while `c()` and
-  subassignment handle more objects without a `"tzone"` attribute.
-- Pivoted `chol()` zeroes the trailing submatrix after stopping early, so
-  positive-semidefinite reconstruction remains correct when rank is at
-  least two below dimension.
+Custom package types use `<system>.binary.<build>`: lowercase letters in
+`system`, and alphanumerics or dashes in `build`.
+For example, `type = "linux.binary.release"` uses `bin/linux/release/contrib/4.6`.
+Binary updates consider the `Built` timestamp even when versions are identical.
 
-Use the topic references for the remaining method, formatting, graphics,
-archive, weaving, native API, and package-policy details.
+`R CMD build --sha256` adds a `SHA256` manifest of hashes, lengths, and paths.
+`R CMD INSTALL --build` generates it by default for binaries. For tar-based
+source or binary packages, put a detached signature of the entire manifest
+in `SHA256.sig`, or build and sign a binary with
+`R CMD INSTALL --build --sign pkg.tar.gz`.
+Installation verifies signatures with `gpg` or the command selected by `GPG`.
+
+### Native attribute and environment access
+
+Use `R_getAttributes` for the C equivalent of `attributes()`, or `R_mapAttrib`
+to iterate over attributes. `R_getVar` and `R_getVarEx` cover most uses of
+`Rf_findVar` and `Rf_findVarInFrame`. The native-code reference also covers
+ALTREP class queries and the experimental C binding API.
+
+## Runtime quick reference
+
+| Task | Supported behavior or syntax |
+| --- | --- |
+| Match a literal filename pattern | `list.files(pattern = "data.csv", fixed = TRUE)` includes the dot literally. |
+| Take a substring through the end | `substr()`, `substring()`, and their replacement forms accept `NULL` for the stop position. |
+| Negate membership | Base R provides `%notin%`. |
+| Recycle sequence inputs jointly | Opt in for `nvec`, `from`, and `by` via `R_sequence_recycle` or `recycle = TRUE`. |
+| Match multiple arguments | `match.arg()` accepts `several.ok = "all"`. |
+| Preserve flat-table dimension-vector names | Use `as.table(ft, named.dim = TRUE)` for the earlier naming behavior. |
+| Request character counts in summaries | `summary(c("a", "b", "a"), character.method = "factor")` requests factor-style counts. |
+| Change quiet behavior during a session | `--quiet` sets logical option `quiet`, which defaults to `FALSE`; use `options(quiet = TRUE)`. |
+| Provide basic HTTP credentials with `libcurl` | Set `options(netrc = "/path/to/netrc")`. |
+
+Date and date-time parsing handles character `"Inf"`. Concatenating `POSIXlt`
+values preserves subsecond precision; subassignment converts incoming
+timestamps to the target's time zone before inserting them.
+`strptime()` ignores consecutive digits immediately after `%OS`; out-of-range
+seconds parsed with `%OS` yield `NA`.
+
+## Statistics and graphics quick reference
+
+`wilcox.test()` can perform exact conditional inference with ties, and its
+asymptotic p-values can include up to three Edgeworth correction terms.
+Exact p-values near 0 or 1 are less susceptible to cancellation.
+
+Use `stats::free1way()` for likelihood- or permutation-based inference in
+distribution-free stratified K-sample one-way layouts. Use
+`power.free1way.test()` for approximate power or sample-size planning,
+`rfree1way()` for simulation, and `plot()` or `ppplot()` for diagnostics.
+
+`hist()`, `barplot()`, and `bxp()` accept `panel.first`. `barplot()` and `bxp()`
+also accept `panel.last`, with both hooks available through `boxplot()`.
+Use `plot(x, y, lim2 = TRUE)` for default limits from observations where both
+coordinates are finite, and `orderH` to sort segments within each stacked bar
+by size in `barplot()`.
+
+## Documentation and weaving quick reference
+
+Use `\linkS4class[methods]{classRepresentation}` for class help in another
+package and `\linkS4methods` for method documentation. The cross-package class
+syntax requires a formal dependency such as `Depends: R (>= 4.6.0)`.
+Use `\manual{R-exts}{}` to link to a manual's top, or specify a node in the
+second argument. Rd citations and references can be generated from R or
+BibTeX bibliographic databases.
+
+`R CMD build` installs a package that provides its own vignette engine so the
+engine is available during the build. `RweaveLatex` accepts variables from
+earlier evaluated chunks for logical or numeric chunk options; `Rtangle`
+warns and uses the option's default for weaving options set this way.
+
+Set `ignore.on.weave = TRUE` to skip even parsing a chunk during weaving and
+still tangle it verbatim, or `ignore.on.tangle = TRUE` to omit it from tangled
+output. The aliases `weave = FALSE` and `tangle = FALSE` do the same;
+`ignore = TRUE` skips both.

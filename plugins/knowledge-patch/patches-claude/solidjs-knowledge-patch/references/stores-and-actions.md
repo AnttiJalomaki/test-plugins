@@ -1,70 +1,104 @@
 # Stores, Actions, and Submissions
 
-## Action lifecycle and results
+## Store representation and mutation
 
-Actions support `onComplete`, expose errors, and return their fully processed
-responses. Use `onComplete` for completion handling, and do not assume the raw
-handler return value is the action's final result.
+### Frozen values in stores (`2026-11-solid-js-release-notes`)
 
-Navigation clears only completed actions. Pending actions remain observable, so
-application cleanup must not depend on every action disappearing when a route
-changes.
+From 2.0.1, a store wraps and tracks frozen plain objects and arrays at the same granularity as unfrozen values. Use `createStore(value, { shallow: true })` to keep nested values plain.
 
-## Action and async-data names
+### Keeping class instances out of store wrapping (`2026-11-solid-js-release-notes`)
 
-User-provided names are honored by both `action` and `createAsync`. An action
-hashes its supplied name instead of forcing every action to the fixed name
-`"mutate"`. Code that keys diagnostics, submissions, or UI state by name must
-accept the hashed action identity.
-
-## Submission and parameter exports
-
-`Submission` is exported from the package top level. Import it there rather
-than from an internal path.
-
-`SearchParams` is also a public exported type. Search-parameter values may be
-optional or arrays, and `Params` values may be optional. Reflect those unions
-when an action derives input from route state.
-
-## Form bodies
-
-Form actions use URL-encoded bodies by default. `URLSearchParams` is accepted
-when the encoding is not `multipart/form-data`:
+From 2.0.3, `markRaw(MyClass)` from `solid-js` keeps instances of the class and its subclasses out of store wrapping. Use it for objects with private fields or their own subscriptions.
 
 ```ts
-const body = new URLSearchParams({ title: "Example" });
+import { markRaw } from "solid-js";
+
+class Counter {
+  #value = 0;
+
+  increment() {
+    return ++this.#value;
+  }
+}
+
+markRaw(Counter);
 ```
 
-Do not pass `URLSearchParams` for a multipart form; construct the body that
-matches the selected encoding.
+### Batched modifiers for mutable stores
 
-## Revalidation sentinels
+In Solid 1.4, pass a mutable store or nested mutable node to `modifyMutable` to apply a modifier such as `reconcile` in one batch.
 
-An empty string or an empty array means no revalidation. Preserve these values
-as intentional sentinels rather than expanding them into a default route or
-global invalidation.
+```ts
+import { createMutable, modifyMutable, reconcile } from "solid-js/store";
 
-## Response processing and redirects
+const state = createMutable({ user: { name: "Ada" } });
+modifyMutable(state.user, reconcile({ name: "Grace" }));
+```
 
-Response helpers return `Response` objects, while router data and action
-helpers filter or process those objects under their own contracts. Account for
-that processing before reading a returned value as a raw `Response`.
+## Async stores, hydration, and transitions
 
-Absolute redirects produced inside server-side calls using the former `cache`
-helper are forwarded to the client. When migrating those calls to `query`,
-retain redirect forwarding and use `query().handleResponse()` when response
-headers must survive processing.
+### Seeds for client-sourced stores
 
-Redirect responses can carry multiple `Set-Cookie` headers. Preserve every
-header rather than joining them incorrectly or retaining only one.
+> **Prerelease (`solidjs-solid-releases-current`):** This guidance may change before stable release.
 
-## Single-flight mutation navigation
+Client-sourced stores stay pending during hydration until their first client result. Use `seedLoadingValue` to expose the seed as the initial committed value.
 
-Solid Router can combine mutation, redirect, and destination loading through
-the server-function transport (solidstart-1.0.0). After the mutation, the
-router starts loading the destination and streams that data in the mutation
-response while the browser performs the redirect.
+### Reads from server projections
 
-Use this flow when the next route depends on the mutation. It avoids a
-sequential mutation-response, redirect, and next-page-fetch waterfall while
-keeping destination data loading in the router lifecycle.
+> **Prerelease (`solidjs-solid-releases-current`):** This guidance may change before stable release.
+
+Pending server projections suspend on ordinary and symbol reads, membership checks, enumeration, and property descriptor reads. Once a projection rejects, ordinary property reads throw the original error.
+
+### Store reads during held transitions
+
+> **Prerelease (`solidjs-solid-releases-current`):** This guidance may change before stable release.
+
+`deep()` and `snapshot()` read the committed store view while a transition holds an async update, just like per-key reads. They can still see ordinary staged writes synchronously.
+
+### Pending stores returned by server derives (`2026-11-solid-js-release-notes`)
+
+In 2.0.4, a `createProjection` or derived `createOptimisticStore` callback can return a pending async store directly. SSR waits for that store, so `<Loading>` can show its fallback and stream the result once ready.
+
+### Synchronous derives after hydration (`2026-11-solid-js-release-notes`)
+
+Starting in 2.0.4, synchronous `createProjection` and `createOptimisticStore` derives that waited on a pending async source during SSR recompute against the hydrated source and follow later writes to it.
+
+## Optimistic actions and transactions
+
+### Optimistic writes expire when the action settles (`2026-11-solid-js-release-notes`)
+
+Writes through `createOptimistic` or `createOptimisticStore` revert when the action settles, including on success. Refresh or write the source of truth to retain the result.
+
+### Optimistic store transactions
+
+> **Prerelease (`solidjs-solid-releases-current`):** This guidance may change before stable release.
+
+An async optimistic-store update holds its transaction open until the result settles, including when there are no readers. Bare optimistic writes and the arriving result join that transaction.
+
+## Router actions and submissions
+
+### Action completion and pending submissions
+
+Actions gained an `onComplete` hook in 0.15. From 0.15.2, navigation clears completed submissions while preserving pending ones. To follow an action bound with `.with(...)`, pass the bound action to `useSubmission`.
+
+### Form action body types
+
+Router forms default to URL encoding. An action can accept `URLSearchParams` for that encoding as of 0.15.4. Use `enctype="multipart/form-data"` when the action needs a `FormData` body, such as for a file upload.
+
+### Single-flight mutations (`solidstart-1.0.0`)
+
+After a mutation, Solid Router can start loading data for the redirect destination on the server and stream it in the mutation response while the client follows the redirect.
+
+## Revalidation
+
+### Revalidation before a same-tick refetch
+
+From 0.16.2, `revalidate(key)` forces a cache miss synchronously. A `refetch()` called immediately afterward can fetch fresh data without awaiting the revalidation transition.
+
+### Skipping response-driven revalidation
+
+The `json` response helper forwards its `revalidate` option. From 0.14.9, an empty array or empty string opts out of revalidation.
+
+```ts
+return json({ saved: true }, { revalidate: [] });
+```

@@ -1,121 +1,112 @@
 # Clients, Authentication, and Command-Line Tools
 
-Use this reference for connection security, libpq and protocol compatibility,
-interactive psql workflows, pgbench, and failure handling. Version-dependent
-items below retain the full `17.0` and `18.0` batch attribution.
-
 ## Authentication and TLS
 
-### Move away from MD5 authentication
+### Session authorization after a privilege change
 
-MD5 password authentication is deprecated in PostgreSQL 18. Setting an MD5
-password with `CREATE ROLE` or `ALTER ROLE` warns unless
-`md5_password_warnings` is disabled. Migrate both stored passwords and
-`pg_hba.conf` rules instead of suppressing the warning indefinitely.
+Source batch: `17.0`.
 
-PostgreSQL 18 accepts `oauth` as a `pg_hba.conf` method. Server token
-validation is provided by libraries listed in `oauth_validator_libraries`, and
-libpq has matching OAuth connection options. A source build with OAuth support
-requires `--with-libcurl`.
+`SET SESSION AUTHORIZATION` checks whether the original login role is a superuser at the time the command runs. A promotion or demotion after login can therefore change which session identities the connection can assume.
 
-TLS configuration adds `ssl_tls13_ciphers`. The former `ssl_ecdh_curve` name
-still works, but `ssl_groups` is the multi-valued replacement and defaults to
-a set that includes X25519.
+### OAuth validator configuration
 
-### Negotiate TLS directly
+Source batch: `18.0`.
 
-Since PostgreSQL 17, `sslnegotiation=direct` starts TLS immediately and avoids
-the usual negotiation round trip:
+Use the `oauth` authentication method in `pg_hba.conf` and configure the token-validator library in `oauth_validator_libraries`. An OAuth-enabled source build uses `--with-libcurl`.
 
-```text
-host=db.example dbname=app sslmode=require sslnegotiation=direct
+### Accepting delegated Kerberos credentials
+
+Source batch: `release-catalog`.
+
+On PostgreSQL 16, enable `gss_accept_delegation` on the server to accept Kerberos credentials that GSSAPI clients delegate. [Server setting](https://www.postgresql.org/docs/16/runtime-config-connection.html#GUC-GSS-ACCEPT-DELEGATION)
+
+```conf
+gss_accept_delegation = on
 ```
 
-Direct negotiation requires ALPN and a PostgreSQL 17-or-newer server. Later
-17.x libpq releases also discard unauthenticated server error text received
-before SSL or GSS negotiation.
+### Password expiration warnings
 
-### Treat encoding and TLS debug output as sensitive
+Source batch: `2026-11-postgresql-release-notes`.
 
-Updated 17.x libpq escaping functions validate the input encoding, so the
-application and intermediary must agree on that encoding. PostgreSQL 18 adds
-`sslkeylogfile` for exporting TLS key material during debugging; protect that
-file because it can make captured traffic decryptable.
+`password_expiration_warning_threshold` sets how early the server warns that a password is about to expire. It defaults to seven days.
 
-## libpq and wire protocol
+### MD5 authentication warnings
 
-### Use the current cancellation and result APIs
+Source batch: `2026-11-postgresql-release-notes`.
 
-PostgreSQL 17's replacement cancel API supports blocking and nonblocking
-cancellation while reusing the encrypted connection. This avoids the old
-blocking, unencrypted-only cancellation behavior.
+Successful MD5 password authentication now issues a warning. Set `md5_password_warnings = off` to suppress it.
 
-Other PostgreSQL 17 additions are:
+### RADIUS authentication removal
 
-- `PQsetChunkedRowsMode()` to return results in chunks.
-- `PQsendPipelineSync()` to queue a pipeline synchronization point without
-  necessarily flushing immediately.
-- `PQchangePassword()` to hash a new role password before sending it.
+Source batch: `2026-11-postgresql-release-notes`.
 
-### Bound protocol compatibility deliberately
+PostgreSQL 19 removes RADIUS authentication. Replace any `radius` rules in `pg_hba.conf` before upgrading.
 
-Wire protocol 3.2 in PostgreSQL 18 supports 256-bit cancel keys. Use
-`PQfullProtocolVersion()` and the new connection parameters or environment
-variables to bound acceptable protocol versions when compatibility matters.
+### TLS configuration
 
-Clients are notified when `search_path` changes, and `PQtrace()` can trace
-authentication and every other protocol message. Public APIs affected by the
-type cleanup use `int64_t` rather than deprecated `pg_int64`.
+Source batch: `18.0`.
 
-## psql prepared statements and pipelines
+`ssl_groups` accepts a colon-separated list such as `ssl_groups = 'X25519:prime256v1'`, defaults to a list that includes X25519, and accepts `ssl_ecdh_curve` as a compatibility alias. Set TLS 1.3 cipher suites separately with `ssl_tls13_ciphers`, also as a colon-separated list.
 
-PostgreSQL 18 psql adds `\parse`, `\bind_named`, and `\close_prepared` for
-named prepared statements. Its explicit pipeline commands are
-`\startpipeline`, `\syncpipeline`, `\sendpipeline`, `\endpipeline`,
-`\flushrequest`, `\flush`, and `\getresults`. `%P` and the
-`PIPELINE_*_COUNT` variables expose pipeline state.
+## libpq cancellation and pipelines
 
-PostgreSQL 17 also added `\syncpipeline`, which explicitly sends a pipeline
-synchronization message from a pgbench script.
+### Encrypted and nonblocking libpq cancellation
 
-## psql display, watch, and connection behavior
+Source batch: `17.0`.
 
-PostgreSQL 17 psql behavior includes:
+Create a cancellation connection with `PQcancelCreate()`, use `PQcancelBlocking()` or drive `PQcancelStart()` and `PQcancelPoll()`, then release it with `PQcancelFinish()`. The cancellation connection can use encryption when the original connection uses it.
 
-- `\watch` has a `min_rows` stopping condition.
-- Control-C can cancel a connection attempt.
-- `FETCH_COUNT` applies to row-returning statements beyond `SELECT`.
-- Backslash-command output honors `\pset null`.
-- `\dp` shows `(none)` for explicitly empty privileges while leaving default
-  privileges blank.
+### Buffered libpq pipeline synchronization
 
-PostgreSQL 18 adds `WATCH_INTERVAL` as the default `\watch` delay. Appending
-`x` to list commands requests expanded output, `\conninfo` uses a richer
-tabular display, function/operator descriptions show leakproof status,
-partition descriptions show access methods, and `\dx` shows each extension's
-default version.
+Source batch: `17.0`.
 
-## pgbench compatibility
+`PQsendPipelineSync(conn)` queues a pipeline synchronization point and can send buffered data when the output buffer reaches its size threshold. Use `PQflush(conn)` to drive immediate transmission.
 
-The old PostgreSQL 17 `pgbench -d` debug spelling became `--debug`; `-d` now
-selects the database and `--dbname` is its long spelling. `--exit-on-abort`
-stops the run after any client aborts.
+## psql interaction and pipelines
 
-## Client-side failure semantics
+### Stopping a psql watch on a row count
 
-### Reconnect after notification-consumption errors
+Source batch: `17.0`.
 
-In updated 17.x releases, any error while consuming asynchronous `NOTIFY` is
-promoted to `FATAL` and closes the connection. Reconnect because a notification
-may have been lost; continuing on the same connection is not possible.
+Use `\watch min_rows=1` after a query to end the watch when the query returns zero rows.
 
-### Respect trusted PL/Perl restrictions
+### Inspecting configuration in psql
 
-Updated trusted PL/Perl rejects changes to `%ENV`; only `plperlu` retains that
-capability.
+Source batch: `release-catalog`.
 
-## Session time-zone parsing
+Use `\dconfig work_mem` in psql to display the value of a named server configuration parameter. [psql `\dconfig`](https://www.postgresql.org/about/featurematrix/detail/psql-dconfig/)
 
-PostgreSQL 18 gives session time-zone abbreviations precedence over entries in
-`timezone_abbreviations`. Audit applications that depend on a conflicting
-abbreviation definition.
+### psql pipelines
+
+Source batch: `18.0`.
+
+Use `\startpipeline` to queue commands without waiting after each one and `\endpipeline` to collect results and return to normal execution.
+
+```text
+\startpipeline
+SELECT 1;
+SELECT 2;
+\endpipeline
+```
+
+### Null values in psql crosstabs
+
+Source batch: `2026-11-postgresql-release-notes`.
+
+`\crosstabview` now uses the display string set with `\pset null`.
+
+## Benchmark command options
+
+### pgbench database and debug options
+
+Source batch: `17.0`.
+
+In scripts, use `pgbench --debug shop` to turn on debug output. The short option `-d` now takes the database name, as does `--dbname`.
+
+## Notification connection recovery
+
+### Notification processing errors
+
+Source batch: `17.0`.
+
+From 17.8, a server error while processing a received `NOTIFY` closes the listening connection. Reconnect, issue `LISTEN` again, and refresh application state if missed notifications could leave it stale.

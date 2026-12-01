@@ -8,211 +8,220 @@ metadata:
 ---
 
 
-# Microsoft Azure compatibility guide
 
-Use this skill when changing Azure infrastructure, automation, authentication,
-or service configuration. Start with the quick-reference guidance below, then
-open the topic reference that matches the resource or tool being changed.
+# Microsoft Azure compatibility guidance
+
+Load this skill when updating or troubleshooting Azure infrastructure,
+authentication, deployment scripts, or service migrations. Use the topic
+references for the complete conditions, API names, and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Application platform](references/application-platform.md) | App Configuration, App Service, Functions, Container Apps, API Management, AI Foundry, Service Connector, Service Fabric, and HDInsight |
-| [ARM, Bicep, and CLI](references/arm-bicep-and-cli.md) | Bicep language and tooling, deployment operations, cloud environments, API versions, and provider registration |
-| [Compute and images](references/compute-and-images.md) | VMs, VM scale sets, disks, snapshots, restore points, images, galleries, and scheduled events |
-| [Containers and Kubernetes](references/containers-and-kubernetes.md) | AKS, ACR, Azure Container Storage, Azure CNI, and Azure Red Hat OpenShift |
-| [Data, storage, and backup](references/data-storage-and-backup.md) | Azure Storage and Files, Backup, NetApp Files, Cosmos DB, MySQL, PostgreSQL, SQL, and messaging services |
-| [Identity and security](references/identity-and-security.md) | Azure Identity SDKs, Azure PowerShell, CLI sign-in, Entra, Microsoft Graph, MFA, RBAC, Key Vault, and managed identities |
-| [Networking](references/networking.md) | Virtual networks, subnets, IPAM, gateways, VPN, load balancers, NAT, public IPs, Application Gateway, WAF, Private Link, and network appliances |
-| [Service operations and retirements](references/service-operations-and-retirements.md) | Azure CLI runtime support, Batch, monitoring, output compatibility, retirements, and retirement inventory |
-| [Terraform and AzAPI](references/terraform-and-azapi.md) | AzureRM 4 migration, AzAPI 2 migration, state moves, imports, preflight, sensitive data, and retry behavior |
-
-## Working method
-
-1. Identify the controlling client: AzureRM, AzAPI, Azure CLI, Azure
-   PowerShell, a Bicep binary, an Identity SDK, or a direct ARM API.
-2. Read the project's manifest and lockfile before choosing syntax. Keep a
-   deliberately pinned API or client behavior unless the change requires a
-   migration.
-3. Confirm the Azure cloud, tenant, subscription, region, resource provider,
-   and API version. Public-cloud assumptions do not always hold in sovereign
-   clouds.
-4. Make changed defaults explicit in reproducible automation. Treat JSON and
-   table output as interfaces and test consumers against the current shape.
-5. For stateful or networking migrations, inspect the service-specific
-   transition rules before applying. Some changes require deallocation,
-   replacement, downtime, or an explicit outbound path.
+| [Application platform](references/application-platform.md) | App Service, Functions, API Management, App Configuration, service connections, Cognitive Services, and Foundry |
+| [ARM, Bicep, and CLI](references/arm-bicep-and-cli.md) | Resource providers, deployments, stacks, Bicep parameters and outputs, CLI installation and output, cloud configuration |
+| [Compute and images](references/compute-and-images.md) | VMs, scale sets, disks, images, galleries, capacity, Batch, and Batch AI |
+| [Containers and Kubernetes](references/containers-and-kubernetes.md) | AKS, Container Registry, Container Apps, Container Instances, OpenShift, and Service Fabric |
+| [Data, storage, and backup](references/data-storage-and-backup.md) | SQL, PostgreSQL, MySQL, Cosmos DB, Redis, NetApp Files, Storage, backup, and analytics |
+| [Identity and security](references/identity-and-security.md) | Entra, Graph, MFA, language-specific Azure Identity SDKs, Azure PowerShell, CLI authentication, Key Vault, and access control |
+| [Networking](references/networking.md) | Explicit egress, Basic SKU migrations, gateways, load balancers, private endpoints, DNS, and network CLI settings |
+| [Service operations and retirements](references/service-operations-and-retirements.md) | Advisor retirement discovery, service deadlines, SQL API retirement, monitoring, messaging, IoT, and consumption |
+| [Terraform and AzAPI](references/terraform-and-azapi.md) | AzureRM resource migrations, AzAPI request bodies, outputs, retries, validation, imports, and state moves |
 
 ## Breaking changes and deprecations
 
-### AzureRM 4 provider setup
+### AzAPI request bodies, outputs, and authentication
 
-- Every provider instance needs `subscription_id` or
-  `ARM_SUBSCRIPTION_ID`; Azure CLI authentication no longer supplies the
-  active subscription implicitly.
-- Choose `resource_provider_registrations` from `core`, `extended`, `all`,
-  `none`, or the transitional `legacy` set. Add an exact custom list through
-  `resource_providers_to_register`.
-- Migrate removed SQL resources to `azurerm_mssql_*`, MySQL Single Server to
-  Flexible Server, and other removed services or resources to the replacements
-  listed in the Terraform reference.
-- Update renamed AKS, diagnostic-setting, Cosmos DB, Service Bus, networking,
-  Container Registry, and VMSS fields before upgrading.
-- Remove positional indexing where AzureRM changed lists to sets. Pin values
-  that must not follow changed security, SKU, network, or upgrade defaults.
+AzAPI 2.0 requires an HCL object for `body`; remove `jsonencode`.
+Managed-resource `output` also returns an HCL object, so remove `jsondecode`
+and access exported fields directly. `use_msi` defaults to `false`; set
+`use_msi = true` in the provider block to keep using managed identity.
+See [Terraform and AzAPI](references/terraform-and-azapi.md).
 
-```hcl
-provider "azurerm" {
-  subscription_id                 = var.subscription_id
-  resource_provider_registrations = "core"
-  resource_providers_to_register  = ["Microsoft.ContainerService"]
-  features {}
-}
+### AzAPI retries and ignored fields
+
+Remove `multiplier` and `randomization_factor` from `retry` starting in v2.6,
+and remove `maximum_busy_retry_attempts` from the provider block starting in
+v2.6.1. The provider uses its defaults for these deprecated settings and
+plans to remove the arguments in the next major version.
+AzAPI 2.0 replaces `ignore_body_changes` with Terraform's
+`lifecycle.ignore_changes`; v2.12 restores `ignore_body_changes` on
+`azapi_resource` for selected request-body fields.
+
+### AzureRM subnet and routing migrations
+
+In `azurerm_virtual_network.subnet`, replace `address_prefix` with
+`address_prefixes` for one or more IPv4 or IPv6 CIDRs. An upgrade may show a
+replacement warning for the inline subnet change even though the update
+should be in place. The VNet's `address_space` is an unordered set.
+Replace `disable_bgp_route_propagation` with `bgp_route_propagation_enabled`
+using the inverse Boolean value.
+
+### AzureRM AKS stable API changes
+
+The stable API switch drops custom CA trust settings, `message_of_the_day`,
+and the `KataMshvVMIsolation` workload runtime from affected cluster and
+node pool resources. It removes `api_server_access_profile.vnet_integration_enabled`
+and `api_server_access_profile.subnet_id` from the cluster resource.
+AzAPI can still configure preview features, but changes to a cluster
+managed through both providers can cause recurring diffs or replacement plans.
+See [Terraform and AzAPI](references/terraform-and-azapi.md) for all affected fields.
+
+### User authentication and MFA
+
+Starting October 1, 2025, Phase 2 gradually requires MFA for user-authenticated
+create, update, and delete operations on `https://management.azure.com/`.
+Read-only operations and direct Graph API calls fall outside Phase 2.
+Move automation that signs in as a user to a managed identity or service
+principal, which are exempt in both phases. The rollout covers public Azure;
+Azure for US Government and other sovereign clouds are outside its scope.
+See [Identity and security](references/identity-and-security.md) for claims
+challenges, client compatibility, enforcement, and password-grant migrations.
+
+### Managed identity login selectors
+
+Passing a managed identity ID with `az login --identity --username` is
+deprecated. Use `--client-id`, `--object-id`, or `--resource-id` to match the ID.
+
+```sh
+az login --identity --client-id "$client_id"
 ```
 
-### AzAPI 2 provider behavior
+### Key Vault management APIs and authorization
 
-- Use native HCL objects for `body` and consume `output` as an HCL object;
-  remove surrounding `jsonencode` and `jsondecode` calls.
-- Replace `ignore_body_changes` with a precise
-  `lifecycle.ignore_changes` path. Build any former global naming prefix or
-  suffix into each resource name.
-- Managed identity is opt-in because `use_msi` defaults to `false`.
-- Review state after the default-output change, or set
-  `disable_default_output = true` when computed response output is unwanted.
-- Remove deprecated `retry.multiplier`, `retry.randomization_factor`, and
-  provider-level `maximum_busy_retry_attempts`; current retry defaults replace
-  them.
+Key Vault control plane APIs earlier than `2026-02-01` retire on
+February 27, 2027. Update ARM, Bicep, Terraform, and direct REST management calls.
+API version `2026-02-01` defaults new vaults to Azure RBAC; explicitly select
+access policies when required. An existing vault's access model requires
+an explicit update. The CLI's RBAC default applies independently, starting
+with `az keyvault create` in Azure CLI 2.61.0.
+Keep current data-plane SDK versions for key, secret, and certificate operations
+when upgrading management SDKs for this retirement.
 
-### Authentication and authorization
+### Private subnets and explicit outbound connectivity
 
-- Do not use `az login --username` for a user-assigned managed identity. Pass
-  `--client-id`, `--object-id`, or `--resource-id`.
-- `az role assignment delete` no longer means delete everything when selection
-  criteria are absent. Always specify the intended assignments.
-- Azure Resource Manager enforces MFA server-side for affected user write
-  operations. A claims challenge can follow a sign-in that is sufficient for
-  reads; use challenge-capable clients or move unattended jobs to workload
-  identities.
-- Username/password authentication cannot satisfy mandatory MFA and is
-  deprecated across Identity SDKs and MSAL clients.
-- Azure AD Graph is retired. Use Microsoft Graph endpoints and the Microsoft
-  Graph application-manifest shape.
-- `Get-AzAccessToken` returns a `SecureString` token. PowerShell scripts must
-  not assume plaintext output.
+The virtual network API version released after March 31, 2026 defaults
+`defaultOutboundAccess` to `false` for subnets in new virtual networks.
+VMs in those subnets need explicit egress for internet and public Azure endpoints.
+VMs in existing nonprivate subnets, including newly added VMs, remain eligible
+for default outbound IPs. New deployments can explicitly select nonprivate subnets.
+When changing subnet privacy, stop and deallocate affected VMs so their NICs
+pick up the change. See [Networking](references/networking.md) for egress
+exceptions, delegated subnets, and Basic SKU migration procedures.
 
-### Azure CLI output and defaults
+### App Service defaults and runtime discovery
 
-- Re-test parsers for disk, snapshot, gallery application, resource-list,
-  access-restriction, ACR token, Key Vault key, and consumption output.
-- `az webapp list-runtimes` returns structured objects rather than flat
-  strings; filter with `--runtime` and `--support`.
-- AKS creation now follows `--no-ssh-key` behavior by default.
-- VM and VMSS creation defaults to `Standard_D2s_v5` when no size is supplied.
-- Linux App Service plans default to `P0V3`, and App Service plan creation
-  defaults to Linux unless Windows is selected explicitly.
-- The core CLI no longer supplies CDN commands; install and manage the CDN
-  extension where automation depends on them.
+`az appservice plan create` defaults to Linux when `--hyper-v` is omitted.
+Pass `--is-linux false` for a Windows plan. For Linux web apps, the omitted
+`--sku` defaults to `P0V3`.
+`az webapp list-runtimes` returns objects with `os`, `runtime`, `version`,
+`config`, `support`, and `end_of_life`. Use `--runtime` and `--support` to
+filter; remove `--linux` and `--show-runtime-details`.
+In CLI 2.93.0, the `config` separator changes from `|` to `:` for Linux and
+Windows entries in JSON, table, and TSV output.
 
-### Network and service retirements
+### CLI command removals
 
-- Basic Load Balancer and Basic public IP are retired and unsupported. Plan a
-  resource-specific migration to matching Standard SKUs, including NSG and
-  explicit outbound requirements.
-- New virtual networks created with the newer API default subnets to private
-  outbound behavior. Configure NAT Gateway, a Standard load-balancer outbound
-  rule, a Standard public IP, or firewall/NVA routing as appropriate.
-- Deallocate existing VMs after changing a subnet's default-outbound setting
-  so the NIC configuration receives the change.
-- API Management's direct management API and ADAL-based developer-portal
-  identity providers are retired. Use ARM-based management and MSAL with
-  authorization code plus PKCE.
-- Key Vault control-plane APIs older than `2026-02-01` retire on February 27,
-  2027. New vaults created through the current stable API default to RBAC
-  unless `enableRbacAuthorization` is explicitly false.
-- Azure SQL Database control-plane API `2014-04-01` retires on June 30, 2027;
-  some old operation groups require workflow redesign rather than an API-version
-  substitution.
+Azure CLI 2.93.0 deprecates `az webapp up` and `az acr pack`.
+It removes `az netappfiles subvolume` and `--enable-subvolumes` from
+`az netappfiles volume create` and `update`.
+It stops accepting `--resource-tags` on `az batch pool create`; 2.80.0 had
+listed the flag as removed while still accepting it.
+See the application, container, data, and compute references for related changes.
 
-## Common workflows
+### JavaScript browser callbacks and managed identity options
 
-### Build and parse Azure resource IDs
+`@azure/identity` 4.14.1 upgrades `@azure/msal-node` to `^7.1.0`, making
+`form_post` callbacks mandatory for interactive browser authentication.
+Custom redirect handlers must accept an HTTP form POST.
+Upgrade from 4.14.0 to 4.14.1 if `DefaultAzureCredential` is pinned to managed
+identity through `AZURE_TOKEN_CREDENTIALS` and you supply
+`managedIdentityClientId` or `managedIdentityResourceId`; 4.14.1 restores
+forwarding for those constructor options.
 
-With Terraform 1.8 or later, prefer provider functions over string assembly.
-AzureRM supplies `normalise_resource_id` and `parse_resource_id`; AzAPI adds
-scope-specific builders and an API-type-aware parser. Preserve caller-owned
-name casing when normalizing Azure-controlled ID segments.
+### Developer credential process execution
 
-### Validate AzAPI before deployment
+Python's `AzureCliCredential` and `AzureDeveloperCliCredential` launch `az`
+and `azd` directly from 1.20.0. Starting in JavaScript 4.13.2, developer
+credentials execute their commands directly. If automation relied on a shell
+alias or function, make the executable available on the corresponding process's `PATH`.
 
-Set `enable_preflight = true` to validate supported resource properties during
-planning. Use `ignore_not_found` plus `exists` for absence-aware reads, and use
-`sensitive_body` or `sensitive_response_export_values` for secret payloads.
-For list reconciliation, identify entries with `list_unique_id_property`
-before allowing unmanaged remote items.
+### Bicep registry compatibility
 
-### Register resource providers deliberately
+Bicep CLI 0.43.1 rejects custom module registry hostnames with `BCP446`.
+Use an allowed hostname: `*.azurecr.io`, `*.azurecr.cn`, `*.azurecr.us`,
+`mcr.microsoft.com`, `mcr.azure.cn`, or `ghcr.io`, then rerun `bicep restore`.
+The public registry has retired modules outside Azure Verified Modules;
+migrate those references to their equivalents under `br/public:avm/`.
 
-Registration completes independently by region. A provider may remain
-globally `Registering` while a target region is usable. Register only required
-providers, and query each resource type's metadata for API versions and
-locations instead of assuming a provider-wide value.
+## Deployment and configuration quick reference
 
-```bash
-az provider show --namespace Microsoft.Batch \
-  --query "resourceTypes[?resourceType=='batchAccounts'].apiVersions | [0]" \
-  --output tsv
-```
+### Resource provider registration
 
-### Author and test Bicep
+`resource_provider_registrations` selects `core`, `extended`, `all`, `none`,
+or `legacy`. `resource_providers_to_register` entries are additive; select
+`none` to register only the explicitly listed namespaces.
+ARM template and Bicep deployments automatically register providers for
+declared resource types. Manually register still-unregistered providers for
+supporting resources omitted from the template.
 
-- Layer parameter files with `extends`; only parameter assignments inherit,
-  and object or array values require explicit spread-based merging.
-- Mark string or object outputs with `@secure()` to keep values out of
-  deployment history and command output.
-- Use direct `bicep snapshot` for deterministic local deployment snapshots and
-  `bicep console` for expression experiments. Neither feature is an
-  `az bicep` substitute.
-- Module identity syntax is recognized but is not yet deployable by the
-  backend service.
+### AzAPI preflight and state moves
 
-### Keep AKS and ACR automation explicit
+Set `enable_preflight = true` on the provider to validate resource configuration
+before deployment. From v2.10, enabled preflight runs on updates as well as
+creates and requires only read permission.
+Starting in v2.1, a Terraform `moved` block can transfer a supported AzureRM
+resource to a declared `azapi_resource`.
 
-- Pin node VM size, OS SKU, outbound type, storage mode, SSH-key behavior, and
-  upgrade availability when those choices affect cluster invariants.
-- Treat ACNS, deployment safeguards, managed namespaces, Automatic clusters,
-  Managed Gateway API, artifact streaming, control-plane metrics, and rollback
-  as separate opt-in workflows with their documented command flags.
-- ACR token audience, endpoint protocol, content-trust deprecation, regional
-  endpoint login, cache identity, and writable cache settings can affect login
-  and repository automation.
+### Deployment validation and stack previews
 
-### Choose a credential chain intentionally
+Pass `--validation-level` to deployment `create`, `validate`, or `what-if`
+at resource group, subscription, management group, or tenant scope.
+Preview deployment stack changes with `az stack-whatif group`,
+`az stack-whatif sub`, or `az stack-whatif mg` at the corresponding scope.
 
-Set `AZURE_TOKEN_CREDENTIALS=dev`, `prod`, or a credential class name to
-constrain `DefaultAzureCredential`. Account for the managed-identity IMDS retry
-window when sizing startup timeouts. Claims-challenge support differs among
-Azure CLI, Azure PowerShell, Azure Developer CLI, and language credentials;
-do not assume one tool-backed credential can substitute for another.
+### Bicep parameter inheritance
 
-### Stabilize data-service provisioning
+From Bicep CLI 0.44.1, a `.bicepparam` file can reuse parameter assignments
+from one parent with `extends`. Use `using none` in root and intermediate
+files and bind the leaf to the template. Derived assignments replace entire
+inherited values; use `base.<parameter>` and spread `...` to retain properties
+or array elements. Spread each nested object to merge it and put overrides
+after the spread. Variables, types, and imported functions stay local.
 
-- Pass MySQL version, IOPS scaling, storage redundancy, backup interval, and
-  maintenance choices explicitly where supported; remove options that later
-  commands have dropped.
-- For PostgreSQL, verify engine capability, compute tier, storage type, network
-  mode, HA terminology, and mirroring restrictions for the operation being
-  performed.
-- Treat Azure Files OAuth, NFS, encryption-in-transit, user-delegation SAS,
-  and provisioned-share controls as distinct authorization and protocol paths.
-- Review SQL, Cosmos DB, Backup, and NetApp Files references before changing
-  retention, restore, replication, encryption, or network behavior.
+### Bicep outputs and deployment names
 
-### Inventory retirements
+From Bicep 0.35.1, `@secure()` on a `string` or `object` output keeps its value
+out of logs, deployment history, the portal, and CLI output; parent templates
+can consume it through module `outputs`. Wrap sensitive arrays or numbers in
+a secure object or serialize them to a secure string.
+Concurrent deployments reusing a nested deployment name at the same scope
+can read the wrong outputs. Omit module `name` to generate a unique name;
+the `no-module-name` linter rule flags explicit names.
 
-Use Azure Advisor retirement metadata and impacted-resource APIs for public
-Azure, then query the Resource Graph `advisorresources` table for affected
-resource IDs and dates. Filter out upgrade-only recommendations that have no
-retiring feature. Advisor coverage is incomplete, so use the retirement
-analyzer for sovereign and national-partner clouds.
+### Function App migration and container images
+
+Use `az functionapp flex-migration start` for an in-place Consumption v1 to
+Flex Consumption upgrade and `az functionapp flex-migration revert` to roll it back.
+In CLI 2.93.0, `--deployment-image` on `az functionapp create` or
+`az functionapp deployment config set` deploys a container image on Flex Consumption.
+See [Application platform](references/application-platform.md) for registry
+authentication, runtime management, deployment checks, and migration details.
+
+### Credential selection and AKS identity bindings
+
+`AZURE_TOKEN_CREDENTIALS` can select credential groups or individual credentials;
+the supported versions and validation options differ by language.
+Use [Identity and security](references/identity-and-security.md) for each SDK.
+Stable Python `azure-identity` 1.27.0 exposes AKS identity binding mode
+exclusively through a directly constructed `WorkloadIdentityCredential`.
+
+### Retirement discovery
+
+Advisor groups retirement recommendations under **Reliability → Service Upgrade
+and Retirement**. Its subscription recommendation list shows entries with
+impacted-resource data; use recommendation metadata to find retirement types
+without resource matches. See [Service operations and retirements](references/service-operations-and-retirements.md)
+for the distinct metadata and recommendation filters, Resource Graph query,
+service deadlines, and sovereign-cloud discovery guidance.

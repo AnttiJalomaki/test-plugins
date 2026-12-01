@@ -1,181 +1,224 @@
 ---
 name: clickhouse-knowledge-patch
 description: ClickHouse
-version: "26.7"
+version: "26.11.6.4"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# ClickHouse Knowledge Patch
+# ClickHouse knowledge patch
 
-Use this skill when writing, reviewing, upgrading, or operating ClickHouse SQL and server configurations. Start with the compatibility-sensitive items below, then load the topic reference that matches the task.
-
-## How to apply this skill
-
-1. Inspect the target server version, table engines, client settings, and relevant feature flags before generating SQL.
-2. For upgrades, review changed defaults and removed compatibility paths before adopting new syntax.
-3. Treat experimental features as explicit opt-ins and keep their configuration easy to remove.
-4. For distributed or object-storage work, distinguish query settings, engine settings, server settings, named collections, and access-control grants.
-5. Validate optimizer choices with `EXPLAIN`; do not assume a projection, index, cache, or parallel-replica path is selected merely because it exists.
-6. Preserve operational safety around background work, credential inheritance, deduplication, and remote-query execution.
-
-## Reference index
+Load this skill when upgrading ClickHouse, adapting SQL or table definitions,
+configuring access and integrations, or investigating changed query behavior.
+Use the quick reference for common migration and implementation tasks; load the
+topic reference for detailed conditions, examples, and version attributions.
 
 | Reference | Topics |
-|---|---|
-| [Upgrades, security, and settings](references/upgrades-security-and-settings.md) | Credential inheritance, removed settings, deduplication migration, changed defaults, access changes, terminal output |
-| [Query language and functions](references/query-language-and-functions.md) | CTEs, `EXPLAIN`, time functions, aggregates, query parameters, dictionary lookup, hashing, JSON extraction |
-| [Tables, indexes, and views](references/tables-indexes-and-views.md) | `MergeTree`, projections, text and hypothetical indexes, semi-structured types, constraints, refresh chains |
-| [External data and formats](references/external-data-and-formats.md) | Object storage, lakehouse catalogs, URL dispatch, remote databases, Arrow Flight, GeoJSON, PNG |
-| [Operations, integrations, and tooling](references/operations-integrations-and-tooling.md) | Background controls, workloads, Kafka and NATS, Keeper, dictionaries, PromQL, local listeners, streaming |
-| [Vectors, geometry, and classifiers](references/vectors-geometry-and-classifiers.md) | `QBit`, quantization, Hadamard transforms, embedding generation, Naive Bayes, geometry and vector tiles |
+| --- | --- |
+| [Upgrades, security, and settings](references/upgrades-security-and-settings.md) | Credentials, grants, authentication, TLS, constraints, startup compatibility |
+| [Tables, indexes, and views](references/tables-indexes-and-views.md) | Schema changes, inserts, mutations, TTL, projections, text indexes, refreshes |
+| [Query language and functions](references/query-language-and-functions.md) | SQL syntax, joins, parallel replicas, aggregates, JSON, date and numeric semantics |
+| [External data and formats](references/external-data-and-formats.md) | Iceberg, Delta Lake, Paimon, Hudi, catalogs, object storage, file formats |
+| [Operations, integrations, and tooling](references/operations-integrations-and-tooling.md) | Clients, HTTP, Keeper, queues, Prometheus, workloads, backups, logs, disks, codecs |
+| [Vectors, geometry, and classifiers](references/vectors-geometry-and-classifiers.md) | QBit, vector indexes, geometry, AI functions, dictionary classifiers |
 
-## Breaking and security-sensitive changes
+## Breaking changes and upgrade preparation
 
-### Do not assume user queries inherit server cloud credentials
+### Credentials and named collections
 
-User SQL that accesses S3 must supply credentials or use `NOSIGN`. Named collections default `use_environment_credentials` to `0`. Restoring environment lookup requires both:
+User SQL accessing S3 needs explicit or operator-provisioned credentials or
+`NOSIGN`; named collections default `use_environment_credentials` to `0`.
+`allow_server_credentials_in_user_queries` is the new name for
+`s3_allow_server_credentials_in_user_queries` and also controls use of the
+server's Azure workload or managed identity. An explicit
+`extra_credentials(role_arn = ...)` can assume that role with
+`s3_allow_server_credentials_in_user_queries = 0`.
 
-```text
-use_environment_credentials = 1
-s3_allow_server_credentials_in_user_queries = 1
-```
+Overriding a stored named collection key requires `SHOW NAMED COLLECTIONS SECRETS`.
+Before upgrading, remove stored tables' `SETTINGS` or alias overrides of
+`NOT OVERRIDABLE` keys, or make those keys overridable, to prevent startup failure.
+Adding new keys remains allowed. Persistent object-storage clients retain their
+credential mode; see the security reference for session restrictions and reattachment.
 
-The second setting is off by default. Persistent S3-backed objects denied server credentials load anonymously during startup or `RESTORE` while `s3_load_table_anonymously_if_credentials_restricted` remains enabled.
+Kafka rejects file-based `librdkafka` settings from SQL-created named collections
+in 26.10.14.14 and 26.11.2.4. Before upgrading, move those collections into server
+configuration or use inline PEM settings such as `kafka.ssl_ca_pem` for TLS material.
 
-### Complete the insert-deduplication migration before upgrading
+### Configuration and removed features
 
-Only the unified insert hash is accepted. A server configured with `old_separate_hashes` or `compatible_double_hashes` fails at startup. Before the final upgrade from a legacy setting:
+Unknown top-level server configuration elements fail startup and
+`SYSTEM RELOAD CONFIG` with `UNKNOWN_ELEMENT_IN_CONFIG`. To keep accepting them,
+use `<skip_check_for_incorrect_settings>1</skip_check_for_incorrect_settings>` or
+`--skip_check_for_incorrect_settings=1`.
 
-1. Run an intermediate release with `compatible_double_hashes`.
-2. Keep it active for at least `replicated_deduplication_window_seconds` on replicated tables, or for `non_replicated_deduplication_window` inserts on non-replicated tables.
-3. Remove `insert_deduplication_version` or set it to `new_unified_hash`.
+Migrate ignored `resources` and `workload_classifiers` configuration sections to
+`CREATE RESOURCE` and `CREATE WORKLOAD`. The `read_resource` and `write_resource`
+disk options are removed; attach resources in SQL, for example
+`CREATE RESOURCE io (READ DISK fast, WRITE DISK fast)`.
 
-### Replace removed and changed SQL behavior
+The analyzer remains active at every `compatibility` value; assigning `0` to
+`enable_analyzer` or `allow_experimental_analyzer` is rejected. Drop experimental
+`WINDOW VIEW` definitions before upgrading; `WATCH` and `windowID` are removed.
+Move library-source dictionaries to a supported source before upgrading.
 
-- Replace `snowflakeToDateTime`, `snowflakeToDateTime64`, `dateTimeToSnowflake`, and `dateTime64ToSnowflake` with the corresponding names containing `SnowflakeID`; the deprecated-function switch no longer restores the old names.
-- `toTime` returns `Time` with the default `use_legacy_to_time = 0`. Use `toTimeWithFixedDate` or explicitly enable the legacy behavior when fixed-date output is required.
-- Use only `hasColumnInTable(database, table, column)`; the remote overload with host and credentials is gone.
-- `DateTime64` has a much wider calendar range, but precisions 8 and 9 remain bounded by `Int64` ticks and nanosecond precision still tops out at `2262-04-11`.
+Before the CatBoost removal, rewrite persisted `catboostEvaluate` expressions,
+replace `system.models` references, and drain queued
+`SYSTEM RELOAD MODEL(S) ON CLUSTER` commands. Revoke `SYSTEM RELOAD MODEL` from
+users and roles, including Keeper-backed access storage, remove it from
+`users.xml`, and regenerate affected `BACKUP ... ACCESS` backups.
 
-### Update server and table configuration
+### Insert deduplication and rolling upgrades
 
-- Server-config `resources` and `workload_classifiers` sections are ignored with a warning. Define scheduling through `CREATE RESOURCE` and `CREATE WORKLOAD`.
-- `AggregatingMergeTree` rejects ordinary columns that are neither sorting-key dimensions nor aggregate-state measures. Use `allow_dimensions_outside_sorting_key = 1` only as a deliberate compatibility escape hatch.
-- Asynchronous inserts are enabled by default; verify latency, acknowledgment, buffering, and deduplication assumptions in small-insert clients.
-- Direct object-storage backups do not accept `zip` or `zipx`; choose a tar-based archive such as `tar.gz`.
+To migrate a legacy `insert_deduplication_version`, first run an intermediate
+release with `compatible_double_hashes` for at least
+`replicated_deduplication_window_seconds` on replicated tables (one hour by
+default), and at least `non_replicated_deduplication_window` inserts on
+non-replicated tables with a positive window. Before upgrading to 26.7, remove
+the setting or use `new_unified_hash`; `old_separate_hashes` and
+`compatible_double_hashes` prevent startup there.
 
-## Query planning and indexing essentials
+During a rolling upgrade from before 26.8, keep `patch_parts_version = 'v1'` or
+pin `compatibility` to the earlier version until all replicas are upgraded.
+Choose a `text_index_version` the oldest reader supports. New text indexes
+default to `text_index_posting_list_codec = 'pfor'`; servers older than 26.10
+cannot read those parts, so use an older `compatibility` pin while upgrading.
 
-### Measure plans, not just estimates
+`enable_hard_links` defaults to enabled for `plain_rewritable` disks. Set it to
+`0` before upgrading if servers older than 26.10 must keep reading the disk;
+they cannot read it after the first hard link is created. Packed MergeTree
+parts must stay disabled while older servers need to read newly written parts.
 
-`EXPLAIN ANALYZE SELECT ...` executes the query and adds runtime metrics to the standard plan. For static inspection, `pretty=1` renders a tree and `compact=1` collapses expression steps:
+### Persisted expressions and changed types
 
-```sql
-EXPLAIN indexes=1, pretty=1, compact=1
-SELECT number FROM numbers(10);
-```
+Unquoted JSON numbers for `DateTime` and `DateTime64` are Unix seconds and can
+have a fractional part. Producers sending scaled `DateTime64` ticks must send
+seconds or a supported timestamp string instead.
 
-### Reuse expensive CTEs
+`Nullable(Tuple(...))` is enabled by default. Missing tuples extracted from
+Variant, Dynamic, JSON, or nullable tuples return a whole-tuple `NULL`. For
+existing keys, TTL expressions, or indexes depending on extracted Dynamic or
+Variant tuples, set `allow_nullable_tuple_in_extracted_subcolumns = 0` or older
+`compatibility` in the default profile before first startup, and reattach any
+parts already detached.
 
-Enable `enable_materialized_cte`, then force one evaluation into a temporary table:
+`toStartOfInterval`, `time_bucket`, and `date_bin` preserve the input type and
+`DateTime64` scale. Use `to_start_of_interval_preserves_argument_type = 0` for
+old expressions whose return type depends on the interval unit, including
+partition or sorting keys. `arrayFirst` and `arrayLast` with no match, and
+`arrayMin` and `arrayMax` on an empty array, use the lowest Enum member. Rebuild
+persisted keys, indexes, projections, and `MATERIALIZED` or `DEFAULT` values
+computed with the previous behavior.
 
-```sql
-WITH expensive AS MATERIALIZED (
-    SELECT key, sum(value) AS total FROM source GROUP BY key
-)
-SELECT * FROM expensive AS a JOIN expensive AS b USING (key);
-```
+### Access and storage checks
 
-### Test and target data skipping
+Duplicate usernames across user directories reject logins in 26.8.51.4,
+26.9.42.15, 26.10.18.3, and 26.11.6.4. Handler administrators relying on old
+`CREATE`, `ALTER`, or `DROP` groups need explicit handler privileges after the
+move to `HANDLER ADMIN`. Workload and resource administration also requires
+explicit grants when roles previously relied on those groups.
 
-- Filtered projections may include `WHERE`; the optimizer can use one when the query predicate implies the projection predicate.
-- `CREATE HYPOTHETICAL INDEX` plus `EXPLAIN WHATIF` evaluates a session-local skip index without persisting it. Candidate construction reads data and counts against limits and quotas.
-- A granularity-1 MinMax index can be generated for every numeric column with `add_minmax_index_for_numeric_columns = 1`.
-- Text indexes require an explicit tokenizer and `enable_full_text_index = 1`; token postprocessors can normalize tokens after tokenization.
+Each storage policy must use distinct data directories; an invalid policy can
+prevent startup even when no table uses it. A writable `table_disk = true` disk
+belongs to one table; before upgrading, recreate all but one existing writer
+over a read-only disk. The operations reference details cache sizing, codec
+migrations, filesystem isolation, and disk compatibility.
 
-## External data and lakehouse essentials
+## Query planning and SQL
 
-### Route URLs by scheme deliberately
+`parallel_hash` is an obsolete alias of `hash`. With `hash_join_layout = 'auto'`,
+the build is serial below `parallel_hash_join_threshold` and parallel at or
+above it or when the right-hand row estimate is unknown. Use `'serial'` or
+`'parallel'` to override selection. `max_bytes_before_external_join` and
+`max_bytes_ratio_before_external_join` control hash-join spilling;
+`max_rows_in_join` and `max_bytes_in_join` are hard caps. `grace_hash` requires
+a nonzero spill threshold.
 
-The `URL` engine and `url` function dispatch `file://`, standard S3-family, Azure, and `hdfs://` schemes to specialized implementations after applying `url_base`; HTTP(S) stays on `URL`. Non-default S3-compatible schemes still require the `s3` engine or function.
+`EXPLAIN ANALYZE` executes the query and reports measured execution metrics.
+`EXPLAIN WHATIF` evaluates session-local hypothetical indexes and projections.
+For hypothetical skip indexes, candidate construction reads table data into
+memory, and those reads count against session limits and quotas.
 
-### Use remote queries as read-only sources
-
-The `mysql`, `postgresql`, and `sqlite` engines and table functions accept `(SELECT ...)` or `query('SELECT ...')` instead of a table name. ClickHouse infers the result structure, and the resulting source is read-only.
-
-### Account for object-storage path and access behavior
-
-- `data/**/file.txt` now matches `data/file.txt` as well as deeper paths.
-- `extra_credentials(role_arn = '...')` selects an IAM role for `s3`; grants can be scoped to an `S3('url-pattern')` resource.
-- `partition_strategy = 'hive'` plus `PARTITION BY` writes Hive-style directories.
-- Parallel replicas can automatically distribute cluster file processing; set `parallel_replicas_for_cluster_engines = 0` to opt out.
-
-## Operations and streaming essentials
-
-### Control background activity consistently
-
-Use engine-agnostic `SYSTEM STOP`, `START`, `PAUSE`, `CANCEL`, and `REFRESH`, including `ALL BACKGROUND` forms, for queue engines and refreshable views. Treat these as service-impacting commands.
-
-For NATS JetStream, acknowledgment follows successful insertion. `nats_wait_for_flush_interval` keeps consumption open through a flush interval, while `nats_commit_on_select` makes direct reads acknowledge consumed messages.
-
-### Define workload memory through SQL
-
-```sql
-CREATE RESOURCE memory (MEMORY RESERVATION);
-```
-
-Workload hierarchies accept `max_memory` limits and `weight` shares; route queries with `SETTINGS workload = 'name'`.
-
-### Use local and continuous execution intentionally
-
-- In `clickhouse-local`, `SYSTEM START LISTEN TCP` and `SYSTEM START LISTEN HTTP` expose the current session; stop each listener explicitly when finished.
-- With `enable_streaming_queries = 1`, `SELECT ... STREAM` remains open for new rows. A `CURSOR` can resume from `block_number` and `block_offset`.
-- `QueryRunner` executes queries represented by inserted rows, which suits generated batches, benchmarks, fuzzing, routing, and shadow traffic.
-
-## Common SQL additions
-
-### Typed settings parameters
-
-```sql
-SELECT count()
-FROM events
-SETTINGS max_threads = {threads:UInt64};
-
-SET max_threads = {threads:UInt64};
-```
-
-### Tuple aggregation and time-zone postfixes
-
-```sql
-SELECT sumTuple((a, b)) FROM t;
-SELECT ts AT TIME ZONE 'UTC', ts AT LOCAL FROM t;
-```
-
-The `-Tuple` combinator aggregates corresponding tuple elements independently and preserves element names. Multi-argument aggregates pair positions across input tuples.
-
-### Schema changes without restating definitions
+With `enable_materialized_cte = 1`, `AS MATERIALIZED` evaluates a CTE once and
+shares its temporary result across references:
 
 ```sql
-ALTER TABLE events
-    MODIFY CONSTRAINT IF EXISTS positive_value CHECK value > 0;
-
-ALTER TABLE events
-    MODIFY COLUMN kind ADD ENUM VALUES('archived' = 5);
+SET enable_materialized_cte = 1;
+WITH sample AS MATERIALIZED (SELECT rand() AS n)
+SELECT a.n, b.n FROM sample AS a CROSS JOIN sample AS b;
 ```
 
-### Preserve unrelated access settings
+Chain `|>` stages, for example
+`FROM numbers(5) |> WHERE number > 1 |> AGGREGATE count() AS n`.
+With `ORDER BY` defining stream order, `LIMIT n AFTER cond` starts at the first
+match and `LIMIT UNTIL cond` stops before the first match.
+`INSERT ... RETURNING (SELECT ...)` streams a result over the inserted rows,
+including generated values; omitting `FROM` or naming the destination table
+inside that `SELECT` reads this insert's rows.
 
-`ALTER USER`, `ALTER ROLE`, and `ALTER SETTINGS PROFILE` accept `SET name = value` as an alias for `MODIFY SETTING name = value`. Unlike a bare `SETTINGS` clause, this form leaves all other settings intact.
+## Tables, indexes, and refreshes
 
-## Vector and geometry guardrails
+Asynchronous inserts buffer data until a timeout, size threshold, or queued-insert
+threshold is reached. `max_insert_threads` defaults to `auto`; set it to `1` or
+use `compatibility` below `26.8` for the earlier default.
 
-- `QBit(Int8)` stores quantized vectors; strided `QBit(T, dimension, stride)` separates dimension groups into streams so transposed searches can read only an initial `used_dims` subset.
-- Transposed and quantized distance functions are approximate. Keep the original precision available when recall or exact reranking matters.
-- `randomHadamardTransform` is deterministic for a fixed seed and preserves norm; optional output truncation provides random projection before quantization.
-- Experimental embedding functions require an explicit server-side credential collection and `allow_experimental_ai_functions = 1`.
-- `geometryIntersectCartesian` and `geometryIntersectSpherical` accept differing supported geometry types, including the generic `Geometry` type.
+Enable beta text indexes with `enable_full_text_index = 1` and specify the
+tokenizer explicitly. `hasAllTokens` can use the index. `keyValuePairs` on a
+`Map(String, String)` supports predicates such as `attrs['service'] = 'api'`.
 
-Open the indexed references for complete syntax, settings, defaults, feature gates, and edge behavior before implementing a production change.
+A filtered projection stores rows satisfying its `WHERE`; the optimizer can
+choose it when the query's `WHERE` implies that predicate. Its `ORDER BY` can
+use columns outside the projection's `SELECT` list.
+
+Use `REFRESH DEPENDS ON` without a timer on downstream refreshable materialized
+views to cascade upstream refreshes. `REFRESH EVERY 1 MINUTE APPEND INCREMENTAL`
+appends source rows committed since the last refresh. Iceberg targets commit
+the cursor atomically with the snapshot, providing exactly-once refresh.
+
+## External data and formats
+
+Iceberg writes are experimental with `allow_experimental_insert_into_iceberg = 1`.
+REST and Glue catalogs support writes and `DROP TABLE`. Dropping `IcebergLocal`
+leaves its underlying files in place; `DROP TABLE` in `DataLakeCatalog` honors
+query-level `iceberg_delete_data_on_drop`.
+
+Delta Lake reads always use Delta Kernel; `allow_delta_kernel_rs` and
+`allow_experimental_delta_kernel_rs` are obsolete. GCS reads relying on
+`http_client = 'gcp_oauth'` and Azure blob names with leading `/` are unsupported.
+Delta writes throw on out-of-range schema casts; `delta_lake_accurate_write_cast = 0`
+or `compatibility` below 26.9 restores truncation.
+
+Use `partition_strategy = 'hive'` with `PARTITION BY` for Hive-partitioned S3
+writes. Persistent `S3`, `AzureBlobStorage`, `HDFS`, and data lake tables take
+format settings from the server and their table definitions; put overrides in
+table DDL to retain them across sessions and restarts.
+`Arrow` and `ArrowStream` always use native readers and writers; ORC input always
+uses the native decoder. The external-data reference covers schema and append rules.
+
+## Operations, vectors, and AI
+
+Without `--path`, `clickhouse-local` retains data between runs. Use `--tmp` for
+a fresh directory removed on exit, or separate `--path` directories for concurrent
+persistent instances. `workload_admission_timeout_ms` bounds admission waits;
+its default `0` is unbounded, and `max_execution_time` excludes that wait.
+
+Set `log_query_plans = 1` to record the executed plan and per-step runtime
+statistics in `system.query_log.query_plan`. `system.connections` includes idle
+sessions. TimeSeries, PromQL, and `timeSeries*` aggregates are private preview;
+use `enable_time_series_table` and `enable_time_series_aggregate_functions` in profiles.
+
+QBit supports prefix search, approximate inner products, and quantized distances.
+`vector_similarity` limits `hnsw_max_connections_per_layer` to 512 and
+`hnsw_candidate_list_size_for_construction` to 3200; drop and recreate indexes
+exceeding those limits before upgrading so existing tables load.
+
+AI functions and `ai_function_*` settings are beta;
+`allow_experimental_ai_functions` is obsolete. Set `allow_ai_functions = 0` to
+disable them. Calls require the function privilege and `NAMED COLLECTION` access
+to the credentials. Input-token, output-token, and API-call caps default to `0`
+for unlimited usage. Token caps are best-effort; the API-call cap is exact, with
+each distributed server or fragment enforcing its own limits. AI functions are
+prohibited in MergeTree keys, TTL, skip indexes, projections, background-computed
+`DEFAULT` and `MATERIALIZED` expressions, and mutations; populate columns with
+lightweight `UPDATE` or `INSERT ... SELECT`.

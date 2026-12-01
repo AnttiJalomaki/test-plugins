@@ -1,120 +1,149 @@
 # Inference, endpoints, and Spaces
 
-## Routed providers are not dedicated deployments
+## Dedicated endpoints
 
-`InferenceClient(..., provider="auto")` selects an available provider for a
-supported model and task under current Hub routing rules. Model-page
-serverless availability and a dedicated Inference Endpoint are separate
-capabilities.
+For the 2.0 replacement of the protected endpoint type, see [client migration](client-migration.md#removed-and-renamed-interfaces).
 
-The common client surface does not guarantee the same processor, region,
-isolation, scaling, billing, or optional chat features across routes. Choose a
-named provider when those constraints matter, or explicitly target a deployed
-endpoint URL.
+### Discover deployable endpoint hardware (1.28.0)
+
+`hf endpoints hardware` lists valid combinations of vendor, region, accelerator, instance type, and instance size. By default it shows hardware your namespace can deploy on, with the hourly price per replica and accelerator quota. The SDK returns the combinations as a flat list of `InferenceEndpointHardware` objects.
+
+```bash
+hf endpoints hardware --vendor "$VENDOR" --region "$REGION"
+```
 
 ```python
-from huggingface_hub import InferenceClient
+from huggingface_hub import HfApi
 
-client = InferenceClient("org/model", provider="auto", token=token)
+hardware = HfApi().list_inference_endpoints_hardware()
 ```
 
-## Route-specific inference credentials
+### Engine-keyed images for endpoint creation and updates (1.28.0)
 
-Hub-routed inference can use a Hugging Face token carrying the required
-inference permissions and billing association. A direct partner-provider route
-uses that provider's key as documented for the route. Never send a partner
-credential to an arbitrary model repository URL.
+Both `create_inference_endpoint` and `update_inference_endpoint` accept `custom_image` as a flat container dictionary with a top-level `url` or as a dictionary keyed by the API engine name, such as `vLLM`, `sGLang`, `tgi`, or `tei`. The client forwards dictionaries without a top-level `url` directly to the API, including engine-specific tuning options in the nested container fields.
 
-## Dedicated endpoint lifecycle
-
-Creating or updating an Inference Endpoint is asynchronous. Poll the returned
-remote state, handle terminal failure, and direct traffic only after the state
-is ready.
-
-- `scale_to_zero` retains configuration and permits a later request to
-  cold-start serving.
-- `pause` requires an explicit resume.
-- Endpoint exposure is configured independently of whether the source model
-  repository is private.
-
-## Discover deployable endpoint hardware
-
-Since `1.28.0`, `hf endpoints hardware` lists mutually valid vendor, region,
-accelerator, instance-type, and instance-size combinations. Results include
-hourly price, namespace quota, and availability. By default the command shows
-hardware the namespace can deploy immediately, and filters can narrow it.
-
-```console
-hf endpoints hardware --vendor aws --region eu-west-1
+```python
+custom_image = {"vLLM": container_fields}
 ```
 
-The SDK exposes the flattened results as `InferenceEndpointHardware` objects
-through `list_inference_endpoints_hardware()`.
+### Endpoint engine and parallelism flags (1.28.0)
 
-## Managed engine image payloads
+`hf endpoints deploy` and `hf endpoints update` accept `--engine`, `--tensor-parallel-size`, and `--data-parallel-size`. The update command also accepts `--custom-image`, `--health-route`, and `--port`. vLLM and SGLang default to one accelerator, so configure parallelism to use all allocated accelerators on a multi-accelerator instance. The API rejects the single-accelerator default on those instances.
 
-Inference Endpoint `custom_image` payloads can be keyed by an engine name such
-as `vLLM`, `sGLang`, `tgi`, `tei`, `llamacpp`, or `hfServe`, with
-engine-specific tuning alongside container fields. A dictionary without a
-top-level `url` is forwarded unchanged, allowing newly supported API engines
-without a client upgrade. `update_inference_endpoint` accepts the same payload
-shapes as endpoint creation.
+```bash
+hf endpoints deploy my-endpoint --repo "$MODEL_REPO" --framework custom \
+  --vendor "$VENDOR" --region "$REGION" --accelerator gpu \
+  --instance-type "$INSTANCE_TYPE" --instance-size x8 \
+  --engine vllm --custom-image vllm/vllm-openai:v0.23.0 --tensor-parallel-size 8
 
-The undocumented
-`huggingface_hub.constants.INFERENCE_ENDPOINT_IMAGE_KEYS` constant was removed;
-stop reading it directly.
-
-## Multi-accelerator endpoint parallelism
-
-`hf endpoints deploy` and `hf endpoints update` accept `--engine`,
-`--tensor-parallel-size`, and `--data-parallel-size`. The update command also
-accepts `--custom-image`, `--health-route`, and `--port`.
-
-Set parallelism explicitly when vLLM or SGLang receives a multi-accelerator
-instance. These engines default to one accelerator, and the API rejects the
-mismatch.
-
-```console
-hf endpoints deploy ENDPOINT_NAME --repo ORG/MODEL \
-  --framework custom --accelerator gpu --instance-size x8 \
-  --instance-type INSTANCE_TYPE --region REGION --vendor VENDOR \
-  --engine vllm --custom-image IMAGE \
-  --tensor-parallel-size 8
-
-hf endpoints update ENDPOINT_NAME \
-  --tensor-parallel-size 4 --data-parallel-size 2
+hf endpoints update my-endpoint --tensor-parallel-size 4 --data-parallel-size 2
 ```
 
-## DeepInfra task support
+### Optional task in endpoint creation (1.28.0)
 
-The DeepInfra inference provider supports text-to-speech and
-feature-extraction requests through the Hub provider integration.
+When the task is unset, endpoint creation now omits `model.task` from the API request.
 
-## Space metadata controls
+### Dedicated endpoint lifecycle
 
-README fields `suggested_hardware` and `suggested_storage` recommend choices
-to users duplicating or configuring a Space. Actual hardware and persistent
-storage are allocated separately through runtime settings.
+Creating or updating an endpoint can return before the new replicas are ready. Wait for the deployment to become ready and handle terminal failures before sending traffic. `scale_to_zero` preserves the configuration and lets an incoming request trigger a cold start. A paused endpoint requires an explicit resume.
 
-`preload_from_hub` can stage narrowly selected, revision-pinned Hub files
-during build or startup. It does not replace dependency declarations. Custom
-HTTP headers are limited to the documented allowlist.
+### Dedicated endpoint exposure
 
-## Space persistence and stopped states
+Set the endpoint's public, protected, or private mode independently of the model repository's visibility. Configure callers with the application token or private network access required by the endpoint.
 
-A Space's ordinary filesystem is ephemeral across restarts and rebuilds.
-Durable state belongs on separately provisioned persistent storage at its
-documented mount or in an external service.
+### Credentials on returned inference endpoints (2026-11-huggingface-hub-release-notes)
 
-A sleeping Space wakes on access. A paused Space requires an explicit restart
-or resume, and restarting does not guarantee preservation of ephemeral files.
+Inference endpoints returned by `HfApi` use the originating client's token for subsequent endpoint operations.
 
-## Space secrets and OAuth authorities
+## Inference requests and providers
 
-Space variables are visible to users with settings access. Secrets become
-write-only through the settings UI or API after creation. Both are normally
-injected into the runtime as environment variables.
+### DeepInfra inference tasks (1.28.0)
 
-README `hf_oauth` configuration can provision OAuth callback and client
-settings plus requested scopes for user login. It does not automatically
-authorize the Space's server process to access private repositories.
+The `deepinfra` inference provider now supports text-to-speech and feature extraction.
+
+### Chat completion model eligibility (2026-09-huggingface-hub-release-notes)
+
+The `hf-inference` provider accepts models with a `text-generation` or `image-text-to-text` pipeline tag for chat completion, even without the `conversational` tag.
+
+### Chat completions through the Hub router (2026-11-huggingface-hub-release-notes)
+
+With a Hub token and an explicit `provider`, `chat_completion` sends requests to the Hub router at `/v1/chat/completions` with `model` set to `org/model:provider`. Calls authenticated with a provider API key go directly to that provider.
+
+### Inference timeout exceptions (2026-10-huggingface-hub-release-notes)
+
+In 2.3.0, handle inference request timeouts with `InferenceTimeoutError`.
+
+## Space configuration and runtime
+
+### Space resource suggestions
+
+`suggested_hardware` and `suggested_storage` in README front matter show resource recommendations when someone duplicates or configures a Space. Allocate hardware and persistent storage through the Space settings or Hub API.
+
+### Space build preloads
+
+Use `preload_from_hub` in README front matter to fetch selected Hub files during the build. Pin the source revision so a rebuild fetches the same files.
+
+### Space OAuth
+
+Enable OAuth in README front matter to provision the Space's OAuth client and callback configuration. Configure the app's server credentials separately for access to private Hub repositories.
+
+```yaml
+hf_oauth: true
+```
+
+### Space OAuth with PKCE (2026-11-huggingface-hub-release-notes)
+
+Space OAuth always uses S256 PKCE and runs as a public client with `token_endpoint_auth_method="none"` when `OAUTH_CLIENT_SECRET` is absent. Cookies are signed with a key derived from the Hub-injected `SPACE_SIGNING_SECRET`, which persists across restarts and replicas, and existing users must sign in again after upgrading.
+
+### Space sleep and pause
+
+Access wakes a sleeping Space and can incur a cold start. A paused Space requires an explicit restart. Hardware requests are asynchronous, so check the runtime state before relying on the requested hardware.
+
+### Space visibility (2026-11-huggingface-hub-release-notes)
+
+Read `SpaceInfo.visibility` for a Space's visibility setting.
+
+## Jobs and runtime stages
+
+### Scheduled job filters (2026-09-huggingface-hub-release-notes)
+
+`hf jobs scheduled ls` defaults to active jobs and accepts `--status active|suspended`, repeatable `-l`/`--label key=value`, and `--name NAME` as shorthand for `--label name=NAME`. In 1.30, `-f`/`--filter` becomes a no-op with a warning, and `HfApi.list_scheduled_jobs` gains a `labels` argument.
+
+```bash
+hf jobs scheduled ls --status suspended --name hourly-task --label env=prod
+```
+
+### Job metrics default to a snapshot (2026-10-huggingface-hub-release-notes)
+
+In 2.2.0, `hf jobs stats` and `HfApi.fetch_job_metrics` return the latest sample per job by default. Use `-f`/`--follow` or `follow=True` to stream until completion. For raw API metrics in CLI snapshots, use `--format json`, `--format agent`, or `--format quiet`.
+
+```bash
+hf jobs stats --follow "$JOB_ID"
+```
+
+### Job log streaming and queue status (2026-10-huggingface-hub-release-notes)
+
+`hf jobs run` reconnects to the log stream until the remote job reaches a final stage. Ctrl+C exits the CLI immediately and leaves the remote job running. In interactive terminals, `hf jobs run`, `hf jobs uv run`, and `hf jobs rerun` show the scheduling status and elapsed wait while the job is queued for hardware.
+
+### Default job namespace (2026-11-huggingface-hub-release-notes)
+
+When `HfApi.list_jobs()` is called without a namespace, it resolves the namespace using that client instance.
+
+### Job and Space stage types (2026-11-huggingface-hub-release-notes)
+
+Handle both enum members and raw strings when reading `JobStatus.stage` or `SpaceRuntime.stage`.
+
+## Experimental sandboxes
+
+### Shared sandboxes (2026-09-huggingface-hub-release-notes)
+
+The Sandbox API and CLI are experimental. Share a sandbox only among workloads within the same trust boundary.
+
+### Sandbox network policies (2026-11-huggingface-hub-release-notes)
+
+Pass `network="none"` to `Sandbox.create` or `pool.create` to block outbound connections while retaining volumes, or pass `network={"allow": [...]}` to allow specific CIDR ranges, IP addresses, or hostnames, with optional ports on individual addresses or hostnames. The policy covers every sandbox process, and creation raises `SandboxError` if the server cannot enforce it.
+
+```bash
+hf sandbox create --network none
+hf sandbox create --network 10.0.0.0/8,huggingface.co:443
+```

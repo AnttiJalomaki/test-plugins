@@ -1,286 +1,529 @@
 # Router Configuration, Security, and Deployment
 
-## Configuration and lifecycle
+## Configuration upgrades, validation, and reloads
 
-### Configuration upgrades are explicit (router-v2-migration)
+### Configuration upgrade and schema commands
 
-Router v2 does not apply upgrade migrations while loading configuration.
-Preview with `router config upgrade --diff router.yaml`, materialize and commit
-the upgraded file, and use `router config schema` instead of removed `--schema`.
+*Apollo Router; source batch: router-v2-migration.*
 
-### Automatic minor-version configuration migration (2.2.0)
+Router 2 no longer applies major-version configuration migrations at startup. Preview and write the upgrade explicitly, and replace the old `--schema` flag with `router config schema`.
 
-Within one Router major, YAML migrations are applied automatically. Cross-major
-migrations are not; regularly materialize changes with `router config upgrade`
-before a major-version boundary.
+```bash
+router config upgrade --diff router.yaml
+router config upgrade router.yaml > router.next.yaml
+mv router.next.yaml router.yaml
+router config schema
+```
 
-### Busy routers reject instead of queue (router-v2-migration)
+### Configuration validation
 
-V2 backpressure rejects work rather than retaining it in memory, and stricter
-traffic shaping can expose more HTTP 503/504 responses. Monitor CPU and logs,
-then retune timeouts, concurrency, and rate limits for the workload.
+*Apollo Router; source batch: 2.1.0.*
 
-### Remote supergraph polling was removed (router-v2-migration)
+Validate a configuration file without starting the Router by passing the file as a positional argument.
 
-Remove `--apollo-uplink-poll-interval` and `APOLLO_UPLINK_POLL_INTERVAL`.
-Supergraphs from `--supergraph-urls` or `APOLLO_ROUTER_SUPERGRAPH_URLS` no longer
-hot reload; download remote schemas periodically to a local file when reloads
-are needed.
+```sh
+router config validate router.yaml
+```
 
-### OCI tag references reload when their target changes (2.11.0)
+### Automatic minor-version configuration migrations
 
-The Router can poll mutable OCI tags—including generated variant and custom
-tags—and reload when the referenced digest changes, enabling promotion by tag,
-for example `artifacts.apollographql.com/my-org/my-graph:prod`.
+*Apollo Router; source batch: 2.2.0.*
 
-### Failed reloads retry automatically (2.15.0)
+The Router now applies YAML configuration migrations automatically within the same major version. Use `router config upgrade` to write the migrated configuration ahead of the next major upgrade.
 
-Transient schema or related reload failures enter a retrying state. Defaults
-are `reload.max_retries: 5` and `retry_delay: 10s`; zero disables retries, null
-allows unlimited retries, and a new trigger resets the budget.
+### Remote supergraph reloads
 
-### Proxied Router release downloads (2.1.0)
+*Apollo Router; source batch: router-v2-migration.*
 
-Release downloads can use a remote proxy mirror when GitHub is unreachable from
-the deployment environment.
+Remove `--apollo-uplink-poll-interval` and `APOLLO_UPLINK_POLL_INTERVAL`. For periodic updates to a schema previously loaded with `--supergraph-urls` or `APOLLO_ROUTER_SUPERGRAPH_URLS`, periodically download it to a local file and configure the Router to hot-reload that file.
 
-### Bookworm builders for DIY Docker images (2.10.0)
+### OCI tag polling
 
-Pin custom Rust builders to a Bookworm variant such as
-`rust:1.91.1-slim-bookworm` so builder and runtime glibc match. Generic builders
-can produce `GLIBC_2.39 not found` at startup.
+*Apollo Router; source batch: 2.11.0.*
 
-### Helm deployment annotations (2.7.0)
+The Router polls tag-based OCI references such as `artifacts.apollographql.com/my-org/my-graph:prod` and reloads the artifact when the tag points to a new version. This works for generated variant tags and custom tags.
 
-Use chart `deploymentAnnotations` for Deployment metadata and `podAnnotations`
-for pod metadata.
+### HTTP registries for graph artifacts
 
-### Helm `ServiceMonitor` names follow the Router fullname (2.13.0)
+*Apollo Router; source batch: 2.13.0.*
 
-`ServiceMonitor.metadata.name` uses the `router.fullname` helper and honors
-`nameOverride`/`fullnameOverride`; a default release `my-release` changes from
-`my-release` to `my-release-router`.
+Allowlist registry hostnames to let the Router pull graph artifacts from those hosts over HTTP.
 
-### Insecure graph-artifact registries can be allowlisted (2.13.0)
+### Automatic reload retries
 
-Explicitly allow trusted registry hostnames when graph artifacts must be pulled
-over HTTP, such as a private registry or pull-through cache.
+*Apollo Router; source batch: 2.15.0.*
 
-## HTTP listeners, paths, and connections
+After a failed reload, the Router continues serving the previous configuration and retries up to five times at 10-second intervals by default. Each new reload trigger resets the budget, and `max_retries` accepts `0` to disable retries or `null` for unlimited retries.
 
-### Supergraph endpoint parameters use braces (router-v2-migration)
+```yaml
+reload:
+  max_retries: 5
+  retry_delay: 10s
+```
 
-Use `/foo/{bar}/baz` instead of `:bar`; wildcards must be named and braced, for
-example `/foo/{*rest}`.
+## HTTP endpoints, connections, and size limits
 
-### Trailing-slash-tolerant supergraph paths (2.14.0)
+### Supergraph endpoint parameters and wildcards
 
-`supergraph.path` matching normalizes a trailing slash, so `/graphql` and
-`/graphql/` reach the same configured endpoint.
+*Apollo Router; source batch: router-v2-migration.*
 
-### Configurable HTTP header-read timeout (2.2.0)
+In `supergraph.path`, write `{name}` for named parameters and `{*name}` for wildcards. For example, migrate `/api/:tenant/*` to the following.
 
-`server.http.header_read_timeout` controls header read time and defaults to the
-previous hard-coded 10 seconds.
+```yaml
+supergraph:
+  path: /api/{tenant}/{*rest}
+```
 
-### HTTP/2 header-list size limit (2.9.0)
+### Trailing slashes on the supergraph endpoint
 
-`limits.http2_max_headers_list_bytes` caps total HTTP/2 request-header size,
-defaults to 16 KiB, and returns HTTP 431 when exceeded.
+*Apollo Router; source batch: 2.14.0.*
 
-### HTTP/2 header limits cover every listener (2.10.0)
+The Router strips trailing slashes from both `supergraph.path` and the incoming request path when matching the endpoint. Either `/graphql` or `/graphql/` in configuration accepts requests to both forms.
 
-`limits.http2_max_headers_list_bytes` applies to TLS, cleartext TCP, and Unix-domain-socket
-listeners; before 2.10 it covered TLS only.
+### Header insertion paths
 
-### GET request content-type hardening (2.12.0)
+*Apollo Router; source batch: router-v2-migration.*
 
-Router 2.12.1 rejects GraphQL GET requests with any `Content-Type` other than
-`application/json` plus optional parameters, returning 415. Omitting the header
-is still valid subject to CSRF checks. Treat this as security-critical for
-cookie or Basic-authenticated graphs.
+Start body selectors in header insertion rules with the JSONPath root `$`.
 
-### Subgraphs over Unix domain sockets (2.13.0)
+```yaml
+headers:
+  all:
+    request:
+      - insert:
+          name: from_app_name
+          path: $.extensions.metadata[0].app_name
+```
 
-Subgraph URLs may use Unix sockets. Put the HTTP request path in the URL's
-`path` query parameter, for example `unix:///tmp/some.sock?path=some_path`.
+### Empty Content-Type response
 
-### HTTP connection-pool idle lifetime (2.13.0)
+*Apollo Router; source batch: router-v2-migration.*
 
-`pool_idle_timeout` controls idle keep-alive eviction for subgraphs, Connector
-sources, and coprocessors. It defaults to 15 seconds rather than 5; null disables
-idle eviction.
+An empty `Content-Type` header now triggers CSRF validation earlier and returns HTTP 400 where v1 returned 415. Clients can send `Content-Type: application/json` or supply `x-apollo-operation-name` or `apollo-require-preflight` as appropriate.
 
-### `http2only` uses h2c for cleartext connections (2.13.0)
+### HTTP header read timeout
 
-`experimental_http2: http2only` uses HTTP/2 prior knowledge without TLS for
-subgraph, Connector, and coprocessor traffic. Plain `enable` without TLS remains
-HTTP/1.1 because no h2c upgrade is performed.
+*Apollo Router; source batch: 2.2.0.*
 
-### Known-size responses retain `Content-Length` (2.9.0)
+Set `server.http.header_read_timeout` to control how long the Router waits for request headers. The default is `10s`.
 
-Known-size GraphQL bodies keep `Content-Length` instead of chunked encoding;
-body-size hints survive client-to-router and router-to-subgraph paths.
+```yaml
+server:
+  http:
+    header_read_timeout: 30s
+```
 
-### Downstream response-size limits (2.15.0)
+### Disabling the health-check endpoint
 
-Set `limits.subgraph` and `limits.connector` global/per-destination
-`http_max_response_size`; there is no default. Old Router-level fields migrate
-under `limits.router`. Oversized streaming bodies stop early with
-`SUBREQUEST_HTTP_ERROR`, increment the corresponding
-`apollo.router.limits.subgraph_response_size.exceeded` or
-`apollo.router.limits.connector_response_size.exceeded` metric, and mark the response
-span aborted for `response_size_limit`.
+*Apollo Router; source batch: 2.3.0.*
 
-### File-upload operation-body timeout (2.15.0)
+Disabling the health check now prevents the Router from creating its HTTP endpoint.
 
-`preview_file_uploads.protocols.multipart.limits.operation_body_timeout` bounds
-only reading the operations field. It has no default and returns HTTP 504 with
-`GATEWAY_TIMEOUT` when exceeded.
+### MCP default port
 
-## CORS and request authentication
+*Apollo Router; source batch: 2.8.0.*
 
-### Per-origin CORS policies (2.5.0)
+The MCP server now defaults to port `8000`. Update clients or deployment settings that relied on the previous default of `5000`.
 
-`cors.policies` applies distinct rules using literal `origins` or regex
-`match_origins`, so trusted sites can receive credentials or broader headers
-while a catch-all remains restrictive.
+### HTTP/2 header-list size limit
 
-### Private Network Access per CORS policy (2.9.0)
+*Apollo Router; source batch: 2.9.0.*
 
-Each `cors.policies` entry can enable `private_network_access`; `access_id` and `access_name`
-are optional.
+Set `limits.http2_max_headers_list_bytes` to cap the total size of an HTTP/2 request's headers. The default is 16 KiB, and requests that exceed the limit receive HTTP 431.
 
-### Security validation is stricter (router-v2-migration)
+```yaml
+limits:
+  http2_max_headers_list_bytes: "48KiB"
+```
 
-`limits.introspection_max_depth: true` is the default; disable only for legitimate deep
-introspection. Invalid CORS prevents startup. Empty `Content-Type` is rejected
-earlier as possible CSRF with HTTP 400 rather than 415.
+### HTTP/2 header limits on TCP and Unix sockets
 
-### JWT failures can be nonfatal (2.1.0)
+*Apollo Router; source batch: 2.10.0.*
 
-`authentication.router.jwt.on_error` defaults to `Error`. `Continue` ignores
-JWT-processing errors, leaves claims unset, and records the outcome in
-`apollo::authentication::jwt_status`.
+The `limits.http2_max_headers_list_bytes` setting also applies to HTTP/2 requests on cleartext TCP and Unix domain socket listeners.
 
-### Multiple JWT issuers per JWKS (2.2.0)
+### Router request limits move under `limits.router`
 
-Each `authentication.router.jwt.jwks` entry accepts `issuers`. Singular `issuer` auto-migrates during
-Router 2.x but should be upgraded before the next major.
+*Apollo Router; source batch: 2.15.0.*
 
-### JWT audience validation (2.4.0)
+The configuration migration moves existing Router limits under `limits.router`, so the HTTP/2 header setting is now `limits.router.http2_max_headers_list_bytes`.
 
-Each JWKS entry can declare `audiences`; a token is rejected when its `aud`
-matches none.
+### GET query size limit (2.16.1)
 
-### JWT audience arrays and stricter claim types (2.11.0)
+*Apollo Router; source batch: 2.16.0.*
 
-`aud` may be a string or string array and passes when any value matches;
-`null`/other types fail. `iss` must be string or null, and a string must match
-configured issuers.
+`http_max_request_bytes` also limits the byte length of a GET request's percent-encoded URI query string. A GET request that exceeds the limit receives HTTP 414.
 
-### Per-JWKS missing-expiry policy (2.14.0)
+### TLS handshake timeout
 
-`allow_missing_exp: true` on a JWKS entry accepts tokens lacking `exp`; supplied
-expiry values are still validated.
+*Apollo Router; source batch: 2.11.0.*
 
-### Multiple matching JWKS candidates (2.14.0)
+Use `server.http.tls_handshake_timeout` to control how long the Router waits for an incoming TLS handshake before closing the connection. The default is `10s`.
 
-When JWKS entries reuse signing keys, issuer/audience failure on the first
-signature match does not end validation; remaining matching entries are tried.
+```yaml
+server:
+  http:
+    tls_handshake_timeout: 15s
+```
 
-### Client-awareness metadata is validated (2.13.0)
+### Subgraph URLs over Unix domain sockets
 
-Invalid client library names or versions in headers or operation extensions are
-rejected. Metadata producers must emit valid values.
+*Apollo Router; source batch: 2.13.0.*
 
-### Root-type authorization directives are graph-wide (2.15.0)
+For subgraph and coprocessor socket URLs, put the socket in the URL path and the HTTP endpoint in the `path` query parameter, as in `unix:///tmp/products.sock?path=/graphql`.
 
-`@authenticated`, `@requiresScopes`, or `@policy` on a subgraph root type
-composes onto the shared supergraph root and affects fields from all subgraphs.
-Apply directives to individual root fields for subgraph-local policy.
+### HTTP connection pool idle timeout
 
-### Fully unauthorized requests return null data (2.13.0)
+*Apollo Router; source batch: 2.13.0.*
 
-If every selected field is unauthorized, the Router returns `data: null` and
-honors configured `errors.response` (`errors`, `extensions`, or `disabled`) and
-`errors.log`, matching partial-authorization behavior.
+Idle keep-alive connections now expire after 15 seconds by default, up from 5 seconds. Set `pool_idle_timeout` on subgraph, connector, or coprocessor HTTP clients to override it, or use `null` to disable idle eviction.
 
-### Fine-grained subgraph error inclusion (2.2.0)
+```yaml
+traffic_shaping:
+  all:
+    pool_idle_timeout: 30s
+  subgraphs:
+    products:
+      pool_idle_timeout: 60s
+  connector:
+    all:
+      pool_idle_timeout: 30s
+    sources:
+      catalog.products:
+        pool_idle_timeout: 60s
+coprocessor:
+  url: http://localhost:8081
+  client:
+    pool_idle_timeout: null
+```
 
-`include_subgraph_errors.all` can define message redaction and an extension
-allowlist, then named `subgraphs` can refine it. Named rules may extend the
-allowlist or `exclude_global_keys`; `deny_extensions_keys` overrides the global
-allowlist, `false` redacts everything, and an omitted subgraph inherits `all`.
-Prefer allowlists because denylists can expose unforeseen sensitive fields.
+### Cleartext HTTP/2 for outbound traffic
 
-### Warning-state licenses enforce restrictions (2.11.0)
+*Apollo Router; source batch: 2.13.0.*
 
-Restricted features are blocked even in license warning state; using one now
-returns an error rather than continuing.
+Set `experimental_http2: http2only` to use HTTP/2 with prior knowledge (h2c) for cleartext subgraph, connector, and coprocessor connections. Cleartext connections with `experimental_http2: enable` use HTTP/1.1.
 
-## Resource and traffic limits
+### Downstream HTTP response size limits
 
-### Client batch-size limits (2.1.0)
+*Apollo Router; source batch: 2.15.0.*
 
-`batching.maximum_size` rejects an oversized whole client batch with HTTP 422
-and `BATCH_LIMIT_EXCEEDED`; unset remains unlimited.
+Set `http_max_response_size` for all subgraphs or Connector sources, with overrides by subgraph name or `subgraph.source` name. By default sizes are unlimited, and exceeding a configured limit aborts the streamed body read with GraphQL error code `SUBREQUEST_HTTP_ERROR`.
 
-### Enforced rate limits return HTTP 429 (2.11.0)
+```yaml
+limits:
+  subgraph:
+    all:
+      http_max_response_size: 10MB
+    subgraphs:
+      products:
+        http_max_response_size: 20MB
+  connector:
+    all:
+      http_max_response_size: 5MB
+    sources:
+      products.rest:
+        http_max_response_size: 10MB
+```
 
-At this point in the release line, rate-limit enforcement returned HTTP 429
-`TOO_MANY_REQUESTS` rather than the Router 2.0-era 503
-`SERVICE_UNAVAILABLE`. Update retry and alert
-classification when running this version.
+Monitor limit violations with `apollo.router.limits.subgraph_response_size.exceeded` or `apollo.router.limits.connector_response_size.exceeded`. The corresponding span records `response_size_limit` on `apollo.subgraph.response.aborted` or `apollo.connector.response.aborted`.
 
-### Capacity rate limiting returns HTTP 503 (2.13.0)
+## Traffic shaping and operation batching
 
-Router 2.13 again returns HTTP 503 when router/subgraph rate or buffer capacity
-is exceeded. Classify this as service load rather than client-specific
-throttling. This supersedes the 2.11 behavior for later versions.
+### Backpressure, concurrency control, and overload responses
 
-### Recursive-selection limit (2.16.0)
+*Apollo Router; source batches: 2.0.0, router-v2-migration-update-2.*
 
-`limits.router.max_recursive_selections` sets the fragment-expansion ceiling;
-default remains 10,000,000. `limits.router.warn_only: true` warns instead of
-rejecting, and `APOLLO_ROUTER_DISABLE_SECURITY_RECURSIVE_SELECTIONS_CHECK`
-remains an escape hatch.
+Router 2.0 applies backpressure under load, improving enforcement of configured timeouts and traffic-shaping limits. [Traffic shaping migration guide](https://www.apollographql.com/docs/graphos/reference/upgrade/from-router-v1#traffic-shaping)
 
-### Sensitive-header masking (2.16.0)
+Router 2.x adds concurrency control and can reject requests that v1 would have queued in memory. Clients can see more HTTP 503 and 504 responses as traffic-shaping limits take effect.
 
-Header masking is active even without a `masking` block across logs, telemetry,
-coprocessors, and Apollo trace-header forwarding. The built-in case-insensitive
-list combines with global/per-subgraph additions unless `replace_defaults: true`;
-Connectors inherit their parent subgraph. Telemetry selectors may override with
-`redact: mask` or `redact: allow`. The shared `http_client` layer applies only
-global rules, and secrets copied into coprocessor body/context are not masked.
+### Rate-limit and buffer rejection statuses
 
-### Resource-exhaustion query vulnerabilities (2.1.0)
+*Apollo Router; source batches: 2.11.0, 2.13.0.*
 
-Router 2.1.1 fixes simple-query denial-of-service paths. Earlier releases need
-all three mitigations: persisted queries enabled, safelist enabled, and
-`require_id: true`.
+**Router 2.11.0.** A Router rate-limit rejection now returns HTTP 429 (`TOO_MANY_REQUESTS`). Earlier Router 2.x releases returned HTTP 503 for these rejections.
 
-### Variable deduplication configuration deprecated (2.16.0)
+**Router 2.13.0.** Router-level and subgraph-level traffic shaping now return HTTP 503 (`Service Unavailable`) when a rate limit or buffer capacity is exceeded. This replaces the HTTP 429 behavior introduced in 2.11.
 
-Remove `traffic_shaping.deduplicate_variables`. It is deprecated, ignored, and
-warns at startup because variable deduplication is always enabled.
+### Client batch-size limit
 
-## TLS, proxies, and service connectivity
+*Apollo Router; source batch: 2.1.0.*
 
-### SigV4 configurations recover from the 2.3 regression (2.4.0)
+Set `batching.maximum_size` to cap the number of operations in a client batch. The Router rejects an oversized batch in full with HTTP 422 and GraphQL error code `BATCH_LIMIT_EXCEEDED`. Omitting the option leaves the operation count unchecked.
 
-Router 2.4 fixes the 2.3.0 regression that rejected some valid SigV4
-configuration and blocked SigV4 services.
+### Batching configuration defaults and validation
 
-### Subgraph compression headers are added after debugging capture (2.11.0)
+*Apollo Router; source batch: 2.15.0.*
 
-`traffic_shaping` sets `content-encoding`; every subgraph request advertises
-`gzip`, `br`, or `deflate` through `accept-encoding`. These are added after the
-debug stack, so they do not appear in the Connectors Debugger.
+The Router defaults `batching.mode` to `batch_http_link`, so YAML can omit `mode`. It rejects unknown fields under `batching.subgraph`.
 
-### GraphOS OTLP exporters honor HTTP proxies (2.14.0)
+### Variable deduplication configuration
 
-HTTP-based GraphOS OTLP export respects `HTTP_PROXY`, `HTTPS_PROXY`, and
-`NO_PROXY`. TLS-inspecting proxies require their root certificate in the Router
-trust store.
+*Apollo Router; source batch: 2.16.0.*
+
+Remove `traffic_shaping.deduplicate_variables` from Router YAML. Variable deduplication is always enabled and setting the deprecated key emits a startup warning.
+
+## CORS policies
+
+### CORS validation at startup
+
+*Apollo Router; source batch: 2.0.0.*
+
+Invalid CORS values such as a malformed regular expression or an unknown entry in `allow_methods` now prevent the Router from starting.
+
+### Per-origin CORS policies
+
+*Apollo Router; source batch: 2.5.0.*
+
+Use `cors.policies` to configure CORS rules per origin. Match literal origins with `origins`, regular expressions with `match_origins`, and set `origins: ["*"]` for a fallback policy.
+
+```yaml
+cors:
+  policies:
+    - origins: ["https://app.example.com"]
+    - match_origins: ['^https://(dev|staging)\.example\.com$']
+      allow_credentials: true
+      allow_headers: ["content-type", "authorization"]
+    - origins: ["*"]
+      allow_credentials: false
+      allow_headers: ["content-type"]
+```
+
+### Private Network Access for CORS
+
+*Apollo Router; source batch: 2.9.0.*
+
+Enable Private Network Access on a `cors.policies` entry with `private_network_access`. The `access_id` and `access_name` fields are optional.
+
+```yaml
+cors:
+  policies:
+    - origins: ["https://app.example.com"]
+      private_network_access:
+        access_id: "01:23:45:67:89:0A"
+        access_name: "Example device"
+```
+
+## JWT authentication and key selection
+
+### JWT failure handling
+
+*Apollo Router; source batch: 2.1.0.*
+
+Set `authentication.router.jwt.on_error` to `Continue` to let requests proceed without JWT claims after a JWT error. The default `Error` returns the failure to the client. Whenever JWT processing runs, the Router records the result in `apollo::authentication::jwt_status`.
+
+Starting in 2.1.3, malformed JWT header errors identify the header and the missing prefix or token without exposing the header value.
+
+### Multiple JWT issuers per JWKS
+
+*Apollo Router; source batch: 2.2.0.*
+
+A JWKS entry now accepts an `issuers` list. The automatic configuration migration turns an existing `issuer` value into a one-element list.
+
+```yaml
+authentication:
+  router:
+    jwt:
+      jwks:
+        - url: https://auth.example.com/.well-known/jwks.json
+          issuers:
+            - https://issuer-one.example.com
+            - https://issuer-two.example.com
+```
+
+### JWT authentication failure log level
+
+*Apollo Router; source batch: 2.3.0.*
+
+JWT authentication failures are logged at `info` again.
+
+### JWT audience validation
+
+*Apollo Router; source batch: 2.4.0.*
+
+Set the optional `audiences` list on a JWKS entry to require the JWT's `aud` claim to match at least one listed value. With the default JWT error policy, an audience mismatch rejects the request.
+
+```yaml
+authentication:
+  router:
+    jwt:
+      jwks:
+        - url: https://auth.example.com/.well-known/jwks.json
+          audiences:
+            - https://api.example.com
+            - https://partner-api.example.com
+```
+
+### JWT audience arrays and claim types
+
+*Apollo Router; source batch: 2.11.0.*
+
+A present `aud` claim must be a string or an array of strings, and a present `iss` claim must be a string or `null`. For an array of audiences, any element matching the JWKS entry's configured `audiences` list satisfies the audience check.
+
+### JWTs with no expiration claim
+
+*Apollo Router; source batch: 2.14.0.*
+
+Set `allow_missing_exp: true` on a JWKS entry to accept otherwise valid tokens that omit `exp`. The Router still checks the expiration of tokens carrying `exp`.
+
+```yaml
+authentication:
+  router:
+    jwt:
+      jwks:
+        - url: https://auth.example.com/.well-known/jwks.json
+          allow_missing_exp: true
+```
+
+### JWKS entries with shared signing keys
+
+*Apollo Router; source batch: 2.14.0.*
+
+If a JWKS entry verifies a token's signature but its configured issuer or audience fails to match, the Router continues validation against the other matching JWKS candidates. This supports configurations where issuers or policies share signing keys.
+
+### JWT issuer requirement (2.16.1)
+
+*Apollo Router; source batch: 2.16.0.*
+
+When a JWKS entry specifies an `issuers` allowlist, the Router requires a matching, non-null `iss` claim.
+
+### JWKS key-ID matching (2.16.1)
+
+*Apollo Router; source batch: 2.16.0.*
+
+When a JWT's `kid` matches one or more JWKS entries, the Router validates only those entries. It still tries all entries with that `kid`, including entries that share signing material but impose different issuer or audience constraints.
+
+## Authorization, error visibility, and header masking
+
+### Subgraph error redaction
+
+*Apollo Router; source batch: 2.2.0.*
+
+`include_subgraph_errors` supports message redaction and extension-key filtering globally and per subgraph. Unlisted subgraphs inherit `all`. A subgraph can extend the global allow list, remove entries with `exclude_global_keys`, replace it with a deny list that forwards unlisted keys, or redact everything with `false`.
+
+```yaml
+include_subgraph_errors:
+  all:
+    redact_message: true
+    allow_extensions_keys: [code]
+  subgraphs:
+    product:
+      redact_message: false
+      allow_extensions_keys: [reason]
+      exclude_global_keys: [code]
+    account:
+      deny_extensions_keys: [classification]
+    review: false
+```
+
+### Fully unauthorized requests return null data
+
+*Apollo Router; source batch: 2.13.0.*
+
+When all requested fields are unauthorized, the Router returns `data: null` and honors `errors.response` (`errors`, `extensions`, or `disabled`) and `errors.log`.
+
+### Subgraph SigV4 request scope
+
+*Apollo Router; source batch: 2.15.0.*
+
+An `aws_sig_v4` entry under `authentication.subgraph.subgraphs` now signs only HTTP requests to that configured subgraph, preventing its credentials from overwriting authorization on other requests in the operation.
+
+### Authorization on federated operation roots
+
+*Apollo Router; source batch: 2.15.0.*
+
+Applying `@authenticated`, `@requiresScopes`, or `@policy` to a root operation type in one subgraph applies that directive to every field on the merged supergraph root, including fields from other subgraphs. Apply directives to individual root fields to scope their effect.
+
+### Sensitive header masking
+
+*Apollo Router; source batch: 2.16.0.*
+
+The Router masks header values as `***MASKED***` by default in logs, telemetry, coprocessor debug logs, and hosted trace reports, matching built-in names such as `authorization`, `cookie`, `set-cookie`, and `x-api-key` case-insensitively. Configure request and response masking independently under `headers.all` or `headers.subgraphs.<name>` with `enabled` and additive `sensitive_headers` lists, or set `replace_defaults: true` to replace the built-in list for that block.
+
+```yaml
+headers:
+  all:
+    request:
+      masking:
+        sensitive_headers: [x-custom-secret]
+  subgraphs:
+    products:
+      response:
+        masking:
+          sensitive_headers: [x-internal-trace-id]
+```
+
+Connectors inherit their parent subgraph's rules, and the shared `http_client` layer uses the global rules. A subgraph that enables masking still gets the built-in list when global masking is disabled, and any values copied into a coprocessor body or context remain visible in its debug logs.
+
+## Deployment, licensing, and platform behavior
+
+### Release download proxy
+
+*Apollo Router; source batch: 2.1.0.*
+
+The release installer accepts a remote proxy mirror for deployments without direct access to release downloads. [Installer change](https://github.com/apollographql/router/pull/6667)
+
+### Helm metrics resource configuration
+
+*Apollo Router; source batch: 2.2.0.*
+
+The Helm chart writes the metrics service name to `telemetry.exporters.metrics.common.resource.service.name` in its generated ConfigMap.
+
+### Docker image on Cloud Run
+
+*Apollo Router; source batch: 2.2.0.*
+
+The standard Router Docker image now starts on Cloud Run with its bundled entrypoint.
+
+### Linux binary compatibility
+
+*Apollo Router; source batch: 2.2.0.*
+
+The prebuilt Linux binaries for 2.2.1 require glibc 2.28 or newer, restoring support for distributions with older glibc releases.
+
+### Default allocator on macOS
+
+*Apollo Router; source batch: 2.6.0.*
+
+Router builds on macOS now enable jemalloc by default, making it available for memory profiling.
+
+### Helm Deployment annotations
+
+*Apollo Router; source batch: 2.7.0.*
+
+Set `deploymentAnnotations` at the top level of the Helm values to annotate the Kubernetes Deployment. `podAnnotations` applies to the Pods.
+
+```yaml
+deploymentAnnotations:
+  example.com/owner: platform
+```
+
+### Bookworm builders for DIY Docker images
+
+*Apollo Router; source batch: 2.10.0.*
+
+The DIY Dockerfile pins the Rust builder to Bookworm to match the runtime's glibc. For custom builds that also run on Bookworm, use a matching builder tag such as `rust:1.91.1-slim-bookworm`.
+
+### Warning-state license restrictions
+
+*Apollo Router; source batch: 2.11.0.*
+
+The Router enforces feature entitlements even when the license is in a warning state. Deployments using restricted features return an error.
+
+### Helm ServiceMonitor names
+
+*Apollo Router; source batch: 2.13.0.*
+
+The chart now names its `ServiceMonitor` with `router.fullname`, so a release named `my-release` can produce `my-release-router`. The resource also honors `nameOverride` and `fullnameOverride`.
+
+### Zero-valued Helm disruption budgets
+
+*Apollo Router; source batch: 2.14.0.*
+
+The Helm chart renders `podDisruptionBudget.minAvailable: 0` and `podDisruptionBudget.maxUnavailable: 0` when explicitly set. If both fields are set, the chart renders `maxUnavailable`.
+
+### Hosted Router retirement
+
+*Apollo Router; source batch: 2.16.0.*
+
+The hosted serverless and dedicated Router services have been retired.

@@ -1,103 +1,95 @@
 # Node SDK Migrations and Contracts
 
-Use this reference when upgrading `@workos-inc/node` or depending on exact SDK
-types, pagination, errors, events, or request behavior.
+## API values and typed responses
 
-## v9 migration
+### API timestamp values
 
-- The minimum runtime is Node.js 22.11. Node.js 20 is no longer supported.
-- The legacy FGA package, deprecated in v8.4, was removed. Replace it with
-  authorization resources, organization roles, and role-assignment APIs.
-- The Admin Portal namespace changed from `portal` to `adminPortal`.
-- v9.1.1 restored the established Authorization method names after generated
-  renames and corrected the endpoint for
-  `listEffectivePermissionsByExternalId`.
+v12.0.0 deserializes API timestamps as JavaScript `Date` objects. Update consumers that parse or compare these fields as strings. [Release change](https://github.com/workos/workos-node/issues/1736)
 
-## v10 migration
+### Nullable SSO profile fields
 
-- `Group.createdAt` and `Group.updatedAt` deserialize to `Date`, not `string`.
-- Construct webhook helpers with the WorkOS client:
-  `new Webhooks(workos)`, not a `CryptoProvider`.
-- `listResources` no longer accepts `search`.
-- `vault.listObjects` is an auto-paginatable object-summary collection, not the
-  earlier list-digest response. Generated Vault key and object response fields
-  use camel-cased SDK names.
+In v12.0.0, nullable fields on the SSO `Profile` type are required properties that can hold `null`. Handle `null` in profile consumers and supply it for missing values in typed fixtures. [Release change](https://github.com/workos/workos-node/issues/1737)
 
-## Authorization and resource contracts
+### API enums and nullability
 
-The SDK exposes environment and organization roles, authorization resources,
-and resource-scoped custom roles. Permissions and roles expose
-`resourceTypeSlug`; `createOrganizationRole` accepts `resource_type_slug`; and
-`CreateAuthorizationResourceOptions` provides typed resource creation.
+v12.0.0 aligns SDK enums and nullable types with the API spec. Check exhaustive enum branches and nullable response fields when upgrading. [Release change](https://github.com/workos/workos-node/issues/1735)
 
-Resource and group role-assignment endpoints are available. Filter assignment
-lists with `resource` and `role_slug`; inspect returned `source` to distinguish
-direct assignments from group-derived assignments. Invitations accept
-`role_slug`.
+## Event handlers and listing
 
-## Events and preserved payload data
+### Expanded event union and unknown events
 
-Typed event contracts cover organization roles and permissions, feature flags,
-Vault, groups, and domain-verification failures. In particular:
+v12.0.0 adds `UnknownEvent` to the SDK's `Event` union. Include a fallback for unrecognized event types in exhaustive event handlers. [Release change](https://github.com/workos/workos-node/issues/1734)
 
-- handle `vault.byok_key.verification_completed`;
-- read `resourceTypeSlug` on deserialized organization-role events;
-- handle API-key deletion as `api_key.revoked`, replacing
-  `api_key.deleted`;
-- preserve SSO context on authentication events; and
-- preserve `verification_prefix` on organization domains.
+v12.0.0 adds 28 SDK event types defined in the API spec. Review exhaustive handlers against the expanded union. [Release change](https://github.com/workos/workos-node/issues/1739)
 
-Webhook signature verification accepts raw request bytes. Supply the original
-bytes rather than a decoded, normalized, or reserialized body. Webhook endpoint
-CRUD is also available through the SDK.
+### Agent lifecycle event types
 
-## Users, sessions, identities, and errors
+v12.0.0 types agent blueprint, instance, and registration events for SDK consumers. [Release change](https://github.com/workos/workos-node/issues/1729)
 
-- Organization memberships expose `directoryManaged`.
-- `Profile`, `User`, and `Actions` expose `name`.
-- User Management values carry `signalsId`.
-- `CookieSession` is exported from the package root.
-- Server and authentication errors retain typed data.
-- `isAuthenticationErrorData` recognizes every supported authentication-error
-  shape.
-- Exported `ConflictException` values include `code`.
-- Identity deserialization returns `GitHubOAuth`, not `GithubOAuth`.
+### API key revocation event
 
-The SDK's `getAuthorizationUrl` accepts `claimNonce`, `invitationToken`, and
-`max_age` for nonce-bound claims, invitation flows, and requested
-authentication age.
+Starting with v8.3.1, match `api_key.revoked` in handlers that previously matched `api_key.deleted`.
 
-## Pagination and request handling
+### Event ordering option and removal
 
-- `listEvents` accepts `order`.
-- Vault object listing forwards `order` and `before`.
-- Authorization list endpoints use standardized pagination.
-- Connect auto-pagination serializes its pagination options.
-- Vault provides object-list filters, rekey support, and version checks when
-  deleting objects.
+The SDK added an `order` option to `listEvents()` in v8.10.0, but the later removal notes describe the option as unsupported. When upgrading to v12.2.0, drop `order` from `listEvents()` calls. The SDK removes the option because the endpoint does not support it. [Release change](https://github.com/workos/workos-node/issues/1747)
 
-## Additional SDK contracts (10.10.0)
+## HTTP requests and exceptions
 
-- Action contexts expose the authentication method so handlers can inspect how
-  the current authentication occurred.
-- The Agents module adds `linkClaimAttemptToExternalUser`, methods for reading
-  agent registrations and validating credentials, and the agent registration
-  ID in API-key validation results.
-- User API-key methods are available. `ApiKey.owner` includes the user variant
-  and `organizationId`.
-- `CookieSession.refresh()` distinguishes retryable transient failures from
-  terminal refresh failures.
-- `AuthenticationFactor.totp` is optional on values returned by list
-  operations, matching the response contract.
-- The HTTP client supports configurable automatic request retries.
-- Pipes adds API-key installation plus Data Integration operations and models.
-- DELETE requests retain parameters supplied through `{ query: ... }`.
+### API request redirects
 
-## Product modules exposed by the SDK
+Starting in v12.3.0, SDK API requests stop at HTTP redirect responses. [Release change](https://github.com/workos/workos-node/issues/1752)
 
-- Groups endpoints and group events are available.
-- Radar is available, including Radar fields on headless AuthKit methods,
-  challenge completion, and typed challenge-error handling.
-- Connect is available and supports pagination options during automatic
-  pagination.
-- Audit Log schemas can be listed with `auditlogs.listSchemas`.
+### Path parameter encoding in legacy modules
+
+From v10.14.0, legacy modules URL-encode caller-supplied path parameters. Pass raw parameter values so the SDK encodes them once. [Release change](https://github.com/workos/workos-node/issues/1710)
+
+### Request timeouts cover response bodies
+
+From v10.14.0, the SDK's request timeout also covers reading the response body. A slow body can time out after the response headers have arrived. [Release change](https://github.com/workos/workos-node/issues/1711)
+
+### Query parameters on DELETE requests (since 10.10.0)
+
+DELETE requests now forward query parameters supplied through the `query` option.
+
+### Configurable HTTP retries (since 10.10.0)
+
+The SDK's HTTP client supports configurable automatic retries.
+
+### HTTP 422 exception fields
+
+From v10.12.0, read the response's `error` field and request ID from the SDK exception for an HTTP 422.
+
+### Conflict exceptions
+
+v9 exports `ConflictException` from the SDK and exposes its `code` field for handling specific conflicts.
+
+### Successful whitelisting
+
+Starting in v12.0.0, successful whitelisting completes without the previous exception. [Release change](https://github.com/workos/workos-node/issues/1716)
+
+## Automatic pagination
+
+### Automatic pagination cursors
+
+From v12.0.0, automatic pagination drops the initial `before` cursor on follow-up requests. [Release change](https://github.com/workos/workos-node/issues/1720)
+
+### First page in automatic pagination
+
+From v12.2.0, `autoPagination()` starts with the page already returned by the list call and fetches subsequent pages as needed. [Release change](https://github.com/workos/workos-node/issues/1748)
+
+## Webhook endpoints and signature verification
+
+### Webhook endpoint management
+
+v10 adds webhook endpoint creation, retrieval, update, and deletion. When constructing `Webhooks` directly, pass the SDK client as in `new Webhooks(sdk)` in place of the previous crypto provider argument.
+
+### Raw webhook signature payloads
+
+From v9.3.1, pass the raw request bytes to webhook signature verification. Preserve the request body before JSON parsing if the framework would otherwise discard it.
+
+### Webhook timestamp validation
+
+v12.0.0 rejects malformed webhook timestamps and timestamps in the future during webhook verification. [Release change](https://github.com/workos/workos-node/issues/1723)
+
+Source batches: `2026-10-workos-workos-node-release-notes`, `node-sdk-releases`, `2026-11-workos-workos-node-release-notes`, `2026-09-workos-workos-node-release-notes`, `10.10.0`.

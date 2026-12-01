@@ -1,7 +1,7 @@
 ---
 name: trino-knowledge-patch
 description: Trino
-version: "483"
+version: "484"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,202 +10,202 @@ metadata:
 
 # Trino Knowledge Patch
 
-Use this skill when a task involves Trino SQL, upgrades, configuration,
-connectors, clients, or plugin development. Start with the quick references
-below, then open the topic file that matches the task.
+Load this skill when upgrading Trino, writing SQL, configuring connectors or storage,
+integrating JDBC and CLI clients, or updating connector and event listener plugins.
+Use the quick reference for common migrations and open the relevant topic file for
+the full guidance, examples, correctness fixes, and version-specific behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [upgrade-and-correctness.md](references/upgrade-and-correctness.md) | Unsafe releases, runtime requirements, removals, migrations, and correctness fixes |
-| [sql-language-and-functions.md](references/sql-language-and-functions.md) | SQL syntax, types, functions, JSON, geospatial behavior, planning, and lineage |
-| [lakehouse-and-storage.md](references/lakehouse-and-storage.md) | Delta Lake, Hive, Hudi, Lakehouse, object storage, exchange storage, Parquet, and ORC |
-| [iceberg.md](references/iceberg.md) | Iceberg catalogs, table properties, metadata, maintenance, v3, and safety |
-| [connectors.md](references/connectors.md) | Database, analytics, synthetic-data, messaging, and specialized connectors |
-| [operations-security-and-clients.md](references/operations-security-and-clients.md) | Runtime, config, auth, resource groups, observability, Web UI, JDBC, and CLI |
-| [spi-and-plugins.md](references/spi-and-plugins.md) | Connector SPI, event APIs, types, blocks, functions, pushdown, and pruning |
+| [Upgrade and correctness](references/upgrade-and-correctness.md) | Runtime requirements, packaging, removed server settings, aggregation and execution fixes |
+| [SQL language and functions](references/sql-language-and-functions.md) | Query syntax, predicates, defaults, JSON, intervals, geometry, functions and UDFs |
+| [Operations, security, and clients](references/operations-security-and-clients.md) | Resource groups, exchanges, authentication, observability, JDBC, CLI and Web UI |
+| [Lakehouse and storage](references/lakehouse-and-storage.md) | Lakehouse, Delta Lake, Hive, Hudi, native file systems, caches, Parquet and ORC |
+| [Iceberg](references/iceberg.md) | Table properties, metadata, maintenance, views, REST catalogs and encryption |
+| [Other connectors](references/connectors.md) | Database requirements, type mappings, writes, Faker, connector settings and removals |
+| [SPI and plugin development](references/spi-and-plugins.md) | Connector lifecycle, metadata, pages, blocks, types, dynamic filters and access control |
 
-## How to apply this patch
+## Upgrade and breaking changes
 
-1. Determine the deployed Trino version and the versions of clients and plugins.
-2. For upgrades, read the upgrade reference before changing configuration.
-3. For SQL behavior, check both syntax and correctness notes; several changes
-   alter results rather than merely enabling new syntax.
-4. For lakehouse catalogs, separate shared native-file-system settings from
-   connector-specific settings.
-5. For custom plugins, compile against the target SPI and migrate removed APIs;
-   deprecated compatibility paths are not sufficient for current releases.
-6. Prefer the repository's manifests, configuration, code, and tests if they
-   show behavior more specific than this general guidance.
+### Runtime and deployment
 
-## Breaking changes first
+- Use JDK 25 to build Trino and run the server; run the JDBC driver and CLI on Java 11 or later.
+- Deploy each catalog on every node; the server enforces this requirement.
+- The server RPM package was removed. Use the server tarball or container image,
+  or build an RPM using the [packaging repository](https://github.com/trinodb/trino-packages).
+- The example HTTP connector is absent from the server tarball and Docker image.
+  Deploy the HTTP server event listener plugin separately if your configuration uses it.
+- The hardened Docker runtime lacks `grep`, `dnf`, and `useradd`; the `ppc64le` image is removed.
+  With `run-trino` removed, set `node.id=${ENV:HOSTNAME}` in custom `node.properties` files.
+- When running the BigQuery or Snowflake connector, add `--sun-misc-unsafe-memory-access=allow`
+  to the server JVM configuration. For Ignite, add `--add-opens=java.base/java.util=ALL-UNNAMED`.
 
-### Avoid release 473
+### Correctness and external systems
 
-Do not deploy release 473. Large `GROUP BY` or `DISTINCT` operations with more
-than 33 million unique groups can return incorrect results. Release 474 fixes
-that defect, but 474 can overcount memory and raise
-`EXCEEDED_LOCAL_MEMORY_LIMIT`; release 475 fixes the memory accounting.
+Avoid release 473: `GROUP BY` or `DISTINCT` queries with more than 33 million unique
+groups can return incorrect results. Release 474 fixes that corruption but can cause
+spurious `EXCEEDED_LOCAL_MEMORY_LIMIT` failures; release 475 fixes that memory accounting error.
 
-### Use the required Java runtime
+- Remove Kinesis and Vertica catalogs before upgrading; Kudu and Phoenix connectors were also removed.
+- The ClickHouse connector requires ClickHouse 24.3 or later, or Altinity 22.3 or later.
+  The PostgreSQL and Cassandra connectors require PostgreSQL 12 or later and Cassandra 4.0 or later, respectively.
+- MySQL and SingleStore drop read support for `BIT(n)` columns with `n > 1`.
+- MySQL and SQL Server stop pushing down character inequalities and ranges.
+  SQL Server `DELETE` and `UPDATE` fail when they require that pushdown.
 
-Build and run current Trino with JDK 25. JDBC and CLI need Java 11 or newer.
-When BigQuery or Snowflake is installed, include:
+### Removed and renamed settings
 
-```text
---sun-misc-unsafe-memory-access=allow
-```
+- Replace HTTP client prefixes `workerInfo` and `memoryManager` with `worker-info` and `memory-manager`.
+- Remove `optimizer.optimize-hash-generation` and the `optimize_hash_generation` session property.
+- Remove `task.statistics-cpu-timer-enabled` and the `prefer_streaming_operators` session property.
+- Remove `enable-large-dynamic-filters`, `dynamic-filtering.small*`, and
+  `dynamic-filtering.large-broadcast*`, plus the `enable_large_dynamic_filters` session setting.
+- Remove `deprecated.http-server.authentication.oauth2.groups-field`.
+- Use plain `EXPLAIN`; `EXPLAIN (TYPE LOGICAL)` and `EXPLAIN (TYPE DISTRIBUTED)` are deprecated.
+- `system.runtime.tasks` adds `internal_network_input_bytes` and drops `raw_input_bytes`
+  and `raw_input_rows`; update queries and dashboards that select the dropped columns.
 
-When Ignite is installed, also include:
+### SQL compatibility
 
-```text
---add-opens=java.base/java.util=ALL-UNNAMED
-```
+- Mixed `char` and `varchar` expressions coerce `char` to `varchar`, trimming its trailing spaces.
+  Comparisons then use `varchar` semantics, where trailing spaces are significant.
+  Restore the old direction with `deprecated.legacy-varchar-to-char-coercion=true`, or use
+  `SET SESSION legacy_varchar_to_char_coercion = true` for the current session.
+- Decimal arithmetic uses revised precision and scale inference. Set
+  `deprecated.legacy-arithmetic-decimal-operators=true` to restore the previous behavior.
+- Remove `OMIT QUOTES` from `JSON_QUERY` with `RETURNING json`; use a character return type
+  if scalar string results need their quotes omitted.
+- Quote identifiers named `"JSON_SERIALIZE"` and qualify user-defined functions named `json`.
+- Geometry input requires OGC-conforming WKT. The legacy repair setting for topologically
+  invalid overlay inputs is documented in the SQL reference.
+- `GRANT`, `REVOKE`, `SET AUTHORIZATION`, and `CREATE SCHEMA` preserve user name case.
+  Match the authenticated spelling, such as `Alice`, and use lowercase role names.
 
-### Remove retired components
+## Storage and connector migrations
 
-- Kinesis, Kudu, Phoenix, and Vertica connectors have been removed.
-- The `glue-v1` metastore type and deprecated Databricks Unity Catalog
-  integrations have been removed.
-- RPM packages are not distributed.
-- The HTTP server event-listener plugin is not bundled with the server or image.
-- Every catalog must be installed on every node.
+### Native storage, authentication, and caching
 
-### Migrate native object storage
+Migrate Delta Lake, Hive, Iceberg, and Lakehouse catalogs to native file systems for
+Azure Storage, Google Cloud Storage, IBM Cloud Object Storage, S3, and S3-compatible systems.
+`fs.hadoop.enabled` now applies only to HDFS. Migrate fault-tolerant exchanges off Alluxio storage;
+Alluxio use in Delta Lake, Hive, Hudi, and Iceberg is limited to file-system caching.
 
-Delta Lake, Hive, Iceberg, and Lakehouse catalogs must use native clients for
-Azure Storage, GCS, IBM Cloud Object Storage, S3, and S3-compatible storage.
-`fs.hadoop.enabled` applies only to HDFS. Alluxio exchange and file-system
-support is gone, although its file-system cache remains supported.
+- In Delta Lake, Hive, Hudi, and Iceberg, replace `s3.socket-read-timeout` with `s3.socket-timeout`.
+- In Delta Lake, Hive, Hudi, Iceberg, and Lakehouse, set `s3.auth-type=IAM_ROLE` when
+  `s3.iam-role` is configured; migrate `s3.use-web-identity-token-credentials-provider` to
+  `s3.auth-type=WEB_IDENTITY`. Use `s3.auth-type=ANONYMOUS` to read public buckets.
+- In Delta Lake, Hive, Hudi, and Iceberg, use `gcs.auth-type=APPLICATION_DEFAULT` for
+  application default credentials. `SERVICE_ACCOUNT` requires credentials; remove `gcs.use-access-token`.
+- Replace catalog `fs.cache.preferred-hosts-count` with coordinator `node-scheduler.cache-preferred-hosts-count`.
+- Configure the shared cache with `cache-manager.config-files`. For Hive, Delta Lake, Iceberg,
+  and Lakehouse, enable `fs.cache.enabled` in the catalog and move `fs.cache.directories`,
+  `fs.cache.max-sizes`, `fs.cache.max-disk-usage-percentages`, `fs.cache.ttl`, and
+  `fs.cache.page-size` into the `alluxio` cache manager configuration.
 
-For S3, make authentication explicit:
+### Table formats and Iceberg properties
 
-```properties
-s3.auth-type=WEB_IDENTITY
-```
+- New Delta Lake data files default to `ZSTD`, previously `SNAPPY`.
+- Hive and Lakehouse default `hive.storage-format` to `PARQUET`; set `hive.storage-format=ORC` to keep ORC.
+- Delta Lake disallows `DROP TABLE` for UniForm tables. `system.vacuum` supports deletion-vector tables.
+- Iceberg uses the `rollback_to_snapshot` table procedure; `system.rollback_to_snapshot` is deprecated.
+- Set Iceberg `compression_codec` on the table; remove uses of its session property.
+- Move Iceberg `target_max_file_size` and `parquet_writer_row_group_size` from session settings
+  to table properties. The `parquet_writer_block_size` session alias is removed.
+- Replace Iceberg `experimental_split_size` with catalog `iceberg.max-split-size` or session `max_split_size`.
+- Iceberg `$files` exposes `lower_bounds` and `upper_bounds` as typed rows; use named field access
+  instead of field-ID map lookups and map-to-JSON casts where individual bounds are needed.
+- Remove `iceberg.equality-deletes-blocks-hash-enabled` from Iceberg and Lakehouse configurations.
+- With `iceberg.rest-catalog.vended-credentials-enabled=true`, enable the warehouse's native file system.
+  For `GOOGLE` security in Iceberg and Lakehouse, migrate catalog service-account keys from
+  `gcs.json-key-file-path` to `iceberg.rest-catalog.google-json-key-file-path` or `iceberg.rest-catalog.google-json-key`.
 
-Use `ANONYMOUS` for public buckets and `IAM_ROLE` whenever `s3.iam-role` is set.
-Replace `s3.use-web-identity-token-credentials-provider`; it is removed.
+## Plugin migration essentials
 
-For GCS, use `gcs.auth-type`, not removed `gcs.use-access-token`. Application
-default credentials use:
-
-```properties
-gcs.auth-type=APPLICATION_DEFAULT
-```
-
-### Remove defunct core settings
-
-Delete the following before or during migration:
-
-- `optimize_hash_generation` and `optimizer.optimize-hash-generation`
-- `prefer_streaming_operators`
-- `task.statistics-cpu-timer-enabled`
-- `enable-large-dynamic-filters` and `enable_large_dynamic_filters`
-- `dynamic-filtering.small*` and `dynamic-filtering.large-broadcast*`
-- `deprecated.http-server.authentication.oauth2.groups-field`
-
-Also rename HTTP client prefixes `workerInfo` and `memoryManager` to
-`worker-info` and `memory-manager`.
-
-## Correctness triage
-
-When investigating suspicious results, first check the fixes involving:
-
-- Delta deletion vectors, `vacuum`, replacement DDL, indexed-Parquet deletes,
-  and failed-write cleanup
-- Iceberg change tables, equality deletes, concurrent `MERGE`, partition
-  evolution, and optimization of invalid `NOT NULL` data
-- spilled grouping, row types, row-pattern `FIRST`, window `DISTINCT`, and
-  `IS NOT DISTINCT FROM`
-- high-precision JSON, `number` values, decimal casts, floating underflow, and
-  rows wider than 64 fields
-- spatial joins, geometry tiling, and the Esri-to-JTS geometry migration
-- old-PyArrow Parquet, mismatched decimal metadata, and Hive SerDe timestamps
-
-Read the full correctness matrix before attributing these symptoms to data
-corruption.
+- Implement `ConnectorPageSource.getNextSourcePage()` returning `SourcePage`;
+  remove deprecated `ConnectorPageSource.getNextPage()` implementations.
+- Update `ConnectorSplitManager.getSplits` to receive dynamic filter columns instead of `DynamicFilter`.
+  `ConnectorSplitSource.getNextBatch` receives the current predicate in `DynamicFilterSnapshot`.
+- Use `ConnectorExpressionEvaluator` for partition and split pruning; the predicate was removed from `Constraint`.
+- Page sources can report memory through the engine-provided `MemoryContext`. Report memory shared
+  by page sources through the `MemoryContext` parameter to `ConnectorPageSourceProviderFactory.createPageSourceProvider()`.
+  `ConnectorPageSourceProvider.getMemoryUsage()` is removed; `createMergeSink()` requires a `MemoryContext`.
+- Direct block construction uses bit-packed validity bitmaps. Direct `BooleanType` block access
+  and construction changes from `ByteArrayBlock` to `BitArrayBlock`.
+- Replace `Slice` with `io.trino.json.Json` for native JSON values. Day-time intervals use microseconds;
+  recompile for changed `StandardTypes.INTERVAL_DAY_TO_SECOND` and `StandardTypes.INTERVAL_YEAR_TO_MONTH` values.
+- Update `ConnectorMetadata.finishMerge()` to return `Optional<ConnectorOutputMetadata>`.
+- See the SPI reference for the remaining removed methods, type parameter migrations, and access checks.
 
 ## SQL quick reference
 
-Per-query properties use `WITH SESSION`:
+### Query-local settings and grouping
+
+`WITH SESSION` applies properties to a `SELECT` and is rejected on non-`SELECT` statements.
+Bind values with `?` in `WITH SESSION`, `SET SESSION`, and `CALL`.
 
 ```sql
-WITH SESSION query_max_execution_time = '2m'
-SELECT * FROM system.runtime.queries;
+WITH SESSION query_max_execution_time = '10m'
+SELECT 1;
 ```
 
-Columns can be positioned where the connector supports it:
+Use `GROUP BY AUTO` to group by non-aggregated `SELECT` columns; it supports aggregations
+nested in other expressions. Use `CORRESPONDING` to align set-operation columns by name.
+`NEAREST` joins by approximate matches; `PIVOT` turns distinct row values into output columns.
+
+### JSON and intervals
+
+`JSON(...)` constructs native JSON from text, `json_scalar()` constructs it from a SQL scalar,
+and `JSON_SERIALIZE` serializes it. `JSON_EXISTS`, `JSON_VALUE`, `JSON_QUERY`, and `JSON_TABLE` accept native `json` input.
+JSON columns support dotted access, subscripts, scalar accessors, and `j.*` for a JSON array
+of top-level members. `json_parse()` and JSON literals preserve object member order and duplicate keys.
 
 ```sql
-ALTER TABLE customers
-ADD COLUMN middle_name varchar AFTER first_name;
+SELECT JSON_VALUE(JSON('{"price":12.30}'), 'lax $.price' RETURNING decimal(4,2));
+SELECT JSON_SERIALIZE(JSON('[1,2]') RETURNING varchar);
 ```
 
-Name-aligned sets and automatic grouping are available:
+Interval types support leading-field precision and up to 12 fractional-second digits.
+Extraction requires a field in the qualifier and returns the full leading field.
 
 ```sql
-SELECT orderkey, totalprice FROM current_orders
-UNION CORRESPONDING
-SELECT orderkey, totalprice FROM archived_orders;
-
-SELECT region, status, count(*)
-FROM orders
-GROUP BY AUTO;
+SELECT INTERVAL '1 02:03:04.123456789012' DAY(3) TO SECOND(12);
 ```
 
-Recent relational and expression syntax includes `PIVOT`, `NEAREST` joins,
-`MATCH`, `UNIQUE`, `OVERLAPS`, `AT LOCAL`, named function arguments, method-style
-functions, predicate `CASE` arms, and named row fields.
+### Types, predicates, and views
 
-JSON supports dotted and subscript access with typed methods:
+- Use `number` for numeric values beyond `decimal` precision; Python UDFs can use it.
+- Use `MATCH`, `UNIQUE`, `BETWEEN SYMMETRIC`, Boolean truth tests, and predicates in simple `CASE`.
+- `AT LOCAL` converts a zoned datetime to the session time zone; `OVERLAPS` tests time periods.
+- `CREATE VIEW IF NOT EXISTS` supports idempotent creation; `ALTER VIEW ... REFRESH` refreshes stored metadata.
+- Add `EXCLUDE` to window frames to remove rows from the frame used by the window function.
 
-```sql
-SELECT j.customer.name, j.items[0].price.decimal(18,2), j.*
-FROM orders;
-```
+## Iceberg and Lakehouse quick reference
 
-`number` interoperates with boolean, JSON, Python UDFs, and Iceberg materialized
-views. Character coercion now flows from `char` to trimmed `varchar` semantics;
-use the legacy coercion setting only as a temporary bridge.
+Create a Lakehouse catalog with `connector.name=lakehouse`. Run format-appropriate maintenance
+through Lakehouse, including `system.sync_partition_metadata`, `system.vacuum`, `optimize`, and `expire_snapshots`.
+Iceberg v3 supports writes, deletes, column defaults, row lineage, `optimize`, `expire_snapshots`, and `remove_orphan_files`.
+Iceberg v3 `variant` support is experimental; v3 also supports nanosecond timestamps, `geometry`, and `geography` columns.
 
-## Iceberg quick reference
+- Use `$entries` and `$all_entries` for current-snapshot and cross-snapshot manifest entries.
+- Use `optimize_manifests` to rewrite manifests. `optimize(sorted_by => ARRAY['event_time'])`
+  sets the sort order used when rewriting Iceberg files in Iceberg and Lakehouse.
+- Set `gc_enabled=false` to prevent snapshot expiration, orphan removal, and `DROP TABLE` from deleting files.
+- Pass `metadata_location` to `register_table` for metadata outside the default metadata directory.
+- Iceberg supports metadata tables for materialized views, comments on them, and table procedures on them.
 
-- Prefer table-level `rollback_to_snapshot`; the system procedure is deprecated.
-- Use `optimize_manifests`; it works on tables without snapshots.
-- Iceberg v3 supports writes, deletes, maintenance, column defaults, row lineage,
-  nanosecond timestamps, spatial types, and experimental variants.
-- `$files` bounds are typed rows, so update numeric subscripts and JSON casts.
-- REST catalogs support IAM/SigV4, OAuth exchange, BigLake, vended credentials,
-  custom headers, prefixed paths, and Application Default Google credentials.
-- `OPTIMIZE` now fails safely when invalid nulls occur in `NOT NULL` columns.
+## Operations and client quick reference
 
-## Operations quick reference
-
-- The redesigned Web UI is at `/ui`; the former UI is at `/ui/legacy` and needs
-  `web-ui.legacy.enabled=true`.
-- `log.console-format=JSON` enables structured console logging.
-- `tracing.exporter.protocol=http/protobuf` selects HTTP protobuf trace export.
-- `retry-policy.allowed` restricts user-selectable retry policies.
-- `query.max-write-physical-size` caps physical writes.
-- ANNOUNCE discovery can automatically provision internal TLS.
-- OAuth domain filtering uses `http-server.authentication.oauth2.domain-hint`.
-- Persistent JDBC external-auth tokens use
-  `externalAuthenticationTokenCache=SYSTEM`.
-
-## Plugin migration quick reference
-
-Current plugin code must account for these removals and replacements:
-
-- `ConnectorPageSource.getNextPage()` to `getNextSourcePage()` and `SourcePage`
-- `TypeSignatureParameter` family to `TypeParameter`
-- `Type.getObject` and `Type.appendTo`
-- connector-scoped event listeners and several event-listener statistics
-- old connector page/sink/table-function provider methods
-- old dynamic-filter parameters to columns plus `DynamicFilterSnapshot`
-- boolean null arrays to bit-packed block validity
-
-Java functions can expose static and instance method syntax with `@StaticMethod`
-and `@InstanceMethod`, and name arguments with `@Name`. Connector expression
-pushdown supports `COALESCE` and lambdas.
+- Set `query.max-output-data-size=1GB` to cap query output; `query.max-write-physical-size` or
+  session `query_max_write_physical_size` limits physical writes.
+- `optimizer.max-reordered-joins` and `max_reordered_joins` accept at most `62`.
+- With `retry-policy=TASK`, loss of spooled exchange data fails the query after a single task retry.
+- Use `{user}` in file-based access-control `catalog`, `schema`, or `table` patterns.
+- Forward selected extra credentials to OPA with `opa.identity.extra-credentials-keys`.
+- JDBC OAuth client credentials use `oauth2ClientId`, `oauth2ClientSecret`, `oauth2TokenEndpoint`,
+  and `oauth2Scope`; CLI equivalents are `--oauth2-client-id`, `--oauth2-client-secret`,
+  `--oauth2-token-endpoint`, and `--oauth2-scope`.
+- JDBC `ResultSet.getTime()` and `getTimestamp()` throw `SQLException` for incompatible column types.
+- The redesigned Web UI is at `/ui`; enable `web-ui.legacy.enabled=true` for `/ui/legacy`.
+  The legacy UI is disabled by default. Use CLI `--theme` to select colorized output.

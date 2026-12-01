@@ -1,145 +1,121 @@
 # Costmaps and localization
 
-## Static Layer and composition
+## AMCL configuration
 
-Configure `map_topic` on the Static Layer, not on `Costmap2DROS`.
+### Repeatable AMCL particle-filter runs
 
-```yaml
-static_layer:
-  plugin: "nav2_costmap_2d::StaticLayer"
-  map_topic: my_map
-```
+Set AMCL `random_seed` to a nonnegative integer for repeatable particle-filter sampling. Negative values seed from the clock, including the default `-1`.
 
-The consolidated constructor is
-`Costmap2DROS(name, parent_namespace = "/", use_sim_time = false)`; the node
-name determines the local namespace. The Plugin Container Layer groups selected
-layers before combining them into the parent costmap.
+### AMCL initial pose after reset
 
-Costmap layers can use `joinWithParentNamespace()` when a relative topic should
-resolve beneath the robot namespace rather than beneath a layer's private
-namespace.
-
-## Layers and filters
-
-Costmap entries in `filters` are loaded as plugins but remain separate from
-ordinary `plugins`. Filters are applied after the normal layers have been
-combined, so keepout, speed, and binary policies do not interfere with the
-ordinary layer update process. Every listed filter name must have a matching
-namespaced `plugin` parameter.
-
-```yaml
-filters: [keepout_filter, speed_filter]
-keepout_filter:
-  plugin: "nav2_costmap_2d::KeepoutFilter"
-speed_filter:
-  plugin: "nav2_costmap_2d::SpeedFilter"
-```
-
-## Selective clearing
-
-Requests for `ClearEntireCostmap`, `ClearCostmapAroundRobot`,
-`ClearCostmapAroundPose`, and `ClearCostmapExceptRegion` accept a `plugins`
-list. An empty list clears everything. Named entries clear only loaded,
-clearable plugins. If any name is invalid or not clearable, the entire request
-fails without clearing anything.
-
-## Point-cloud transport
-
-Obstacle and voxel layers can consume compressed `point_cloud_transport`
-streams. `transport_type` defaults to `raw`; supported alternatives include
-`zstd`, `zlib`, and `draco`.
-
-```yaml
-pointcloud:
-  data_type: "PointCloud2"
-  topic: /camera/points
-  transport_type: "zstd"
-```
-
-Collision Monitor can use the same transport setting for its point-cloud
-sources.
-
-## Cost conversion
-
-`inscribed_obstacle_cost_value` defaults to `99`. It controls conversion of
-`INSCRIBED_INFLATED_OBSTACLE` between `Costmap2D` and `OccupancyGrid`, avoiding
-the earlier `253→99→251` mismatch.
-
-## Inflation options
-
-An asymmetric inflation field can bias a path-dependent Voronoi boundary for
-keep-left or keep-right behavior.
-
-`custom_inscribed_radius` defaults to `-1.0`, which leaves the radius derived
-from the footprint. A value such as `0.0` bypasses the inscribed region and is
-unsafe for ordinary planners or controllers unless they were explicitly
-designed for that cost representation.
-
-## Speed-zone anticipation
-
-Speed Filter's `enable_path_lookahead` mode is disabled by default. When
-enabled, it examines a velocity-dependent window along the planned path and
-applies the strictest speed limit early, allowing the robot to decelerate before
-entering a restricted zone.
-
-## Timestamped footprints
-
-`subscribe_to_stamped_footprint: true` changes a costmap's footprint
-subscription from `Polygon` to `PolygonStamped`. Dynamic footprint updates can
-then carry their own timestamp and frame.
-
-```yaml
-local_costmap:
-  local_costmap:
-    ros__parameters:
-      subscribe_to_stamped_footprint: true
-```
-
-## Startup transform deadline
-
-During configuration, a costmap waits `initial_transform_timeout` seconds for
-the robot-base-to-global-frame transform. The default is `60.0`; expiration
-aborts configuration.
-
-```yaml
-initial_transform_timeout: 60.0
-```
-
-## Visualization height
-
-`map_vis_z` changes only the rendered costmap's vertical offset, not planning
-data. A small value such as `-0.008` can stop coplanar RViz displays from
-flickering.
-
-```yaml
-map_vis_z: -0.008
-```
-
-## Repeatable AMCL runs
-
-`random_seed` controls the AMCL particle-filter random-number generator. Any
-nonnegative value makes runs repeatable. The default `-1` seeds from the current
-time and preserves nondeterministic behavior.
-
-```yaml
-amcl:
-  ros__parameters:
-    random_seed: 42
-```
-
-## AMCL reset and map policy
-
-AMCL normally reuses its last pose after reset and accepts replacement maps.
-Set `always_reset_initial_pose: true` to require a new pose from the
-initial-pose topic or from `initial_pose` together with
-`set_initial_pose: true`. Set `first_map_only: true` only when later maps on
-`map_topic` must be ignored.
+By default, AMCL can reuse its last known pose on reset. Set `always_reset_initial_pose: true` to require an initial pose on reset, supplied on the `initial_pose` topic or through the `initial_pose` parameters with `set_initial_pose: true`.
 
 ```yaml
 amcl:
   ros__parameters:
     always_reset_initial_pose: true
     set_initial_pose: true
-    initial_pose: {x: 1.0, y: 2.0, z: 0.0, yaw: 0.5}
-    first_map_only: false
+    initial_pose:
+      x: 1.0
+      y: 2.0
+      z: 0.0
+      yaw: 0.0
 ```
+
+### AMCL map replacement
+
+Keep `first_map_only: false` (the default) for AMCL to accept replacement maps on `map_topic` when Map Server's `LoadMap` service is used. On distributions before Humble, the parameter is `first_map_only_`.
+
+### AMCL motion model plugin names
+
+From Humble onward, set `robot_model_type` to a fully qualified plugin type such as `nav2_amcl::OmniMotionModel` or the default `nav2_amcl::DifferentialMotionModel`. Galactic and earlier use the keys `omnidirectional` and `differential`.
+
+### AMCL lifecycle bond heartbeat
+
+AMCL publishes its lifecycle bond heartbeat on `/bond` every `0.25` s by default. Set `bond_heartbeat_period` to `0.0` or a negative value to disable it.
+
+## Footprints and costmap startup
+
+### Timestamped costmap footprint updates
+
+Set `subscribe_to_stamped_footprint: true` on the costmap to send `geometry_msgs/msg/PolygonStamped` on its `~/footprint` topic. The default `false` uses `geometry_msgs/msg/Polygon`.
+
+### Path validation footprint geometry
+
+A polygon set through `footprint` makes `isPathValid` check collisions with the full footprint. With no polygon configured, `robot_radius` supplies the circle for collision checking.
+
+### Costmap startup transform deadline
+
+`initial_transform_timeout` sets how many seconds the costmap waits for the transform from `robot_base_frame` to `global_frame` during configuration. If it is still missing at the deadline, configuration aborts. The default is `60.0` s.
+
+## Layer configuration and cloud transport
+
+### Static Layer map topic
+
+In Kilted, set `map_topic` under the Static Layer's plugin ID in the costmap YAML. The costmap node's own `map_topic` key was removed.
+
+```yaml
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      static_layer:
+        plugin: nav2_costmap_2d::StaticLayer
+        map_topic: my_map
+```
+
+### Costmap layer groups
+
+Kilted's Plugin Container Layer groups multiple costmap plugins into a single layer. Use separate containers when different sets of layers need to combine independently before contributing to the parent costmap.
+
+### Obstacle Layer point-cloud transport
+
+Lyrical also supports `transport_type` under each `PointCloud2` observation source in an Obstacle Layer. Configure `draco`, `zlib`, or `zstd` to match a compressed source, or use the default `raw`.
+
+### Voxel layer point-cloud transport
+
+Set `transport_type` under the point-cloud observation source ID in a `VoxelLayer`. Supported values are `raw`, `zlib`, `draco`, and `zstd`.
+
+## Costmap filters and inflation
+
+### Costmap filter placement
+
+The costmap applies `filters` after combining the ordinary `plugins` layers. Put each filter ID in `filters` and declare its class under that ID's `plugin` parameter.
+
+```yaml
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      filters: [keepout_filter]
+      keepout_filter:
+        plugin: nav2_costmap_2d::KeepoutFilter
+```
+
+### SpeedFilter path lookahead
+
+Set `enable_path_lookahead: true` on the Lyrical SpeedFilter to apply the strictest speed limit inside a velocity-dependent window along the path. By default, the filter applies the limit at the robot's current pose.
+
+### Asymmetric inflation
+
+Lyrical's asymmetric inflation field shifts the costmap's low-cost corridor according to the global path, allowing a keep-right or keep-left bias.
+
+### Custom inscribed radius
+
+Lyrical's Inflation Layer accepts `custom_inscribed_radius` for controllers designed around a custom cost distribution. The default `-1.0` uses the footprint-derived radius, and `0.0` starts the cost decay immediately outside lethal cells. Keep the footprint-derived setting for global planners and footprint-dependent configurations.
+
+## Inspection, visualization, and clearing
+
+### Costmap visualization height
+
+`map_vis_z` sets the visualization height and defaults to `0.0`. A small offset such as `map_vis_z: -0.008` can reduce flicker where layers overlap in RViz.
+
+### Inscribed obstacle value in occupancy grids
+
+`inscribed_obstacle_cost_value` sets the `OccupancyGrid` value representing `INSCRIBED_INFLATED_OBSTACLE` during costmap conversion. It defaults to `99`.
+
+### Cost inspection in RViz and services
+
+In Kilted, use the RViz costmap inspection tool to display the cost at a clicked cell. Use `nav2_msgs/srv/GetCosts` for programmatic queries at a footprint pose.
+
+### Selective costmap clearing
+
+In Lyrical, requests for `ClearEntireCostmap`, `ClearCostmapAroundRobot`, `ClearCostmapAroundPose`, and `ClearCostmapExceptRegion` accept `plugins: [obstacle_layer]` to clear specific loaded layer IDs. An empty list clears all eligible layers, and any unknown or non-clearable ID fails the whole request.

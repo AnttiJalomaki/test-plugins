@@ -1,31 +1,23 @@
 # Build systems, tooling, and types
 
-Select builders, diagnose builds, and account for TypeScript, CSS, HMR, source-map, and bundle behavior.
+## Builders, environments, and dependency optimization
 
-## Builders, plugins, and CSS
+### Node.js built-ins in browser code
 
-### Disabling built-in PostCSS plugins (since 3.19.0)
+(3.10.0)
 
-The default `autoprefixer` and `cssnano` plugins can now be disabled explicitly in PostCSS configuration.
+Experimental browser polyfills support both `node:` and bare built-in imports. If a dependency expects `Buffer` or `process` as globals, assign the imported values to `globalThis` in a client-only plugin.
 
 ```ts
-export default defineNuxtConfig({
-  postcss: {
-    plugins: {
-      autoprefixer: false,
-      cssnano: false,
-    },
-  },
-})
+import { Buffer } from 'node:buffer'
+import process from 'node:process'
 ```
 
-### Experimental Rolldown-backed Vite (since 3.19.0)
+### Experimental Rspack builder
 
-Nuxt's Vite integration has experimental support for `rolldown-vite`, so projects can evaluate Rolldown while retaining Nuxt's Vite builder integration.
+(3.14.0)
 
-### Experimental Rspack builder (since 3.14.0)
-
-Nuxt now has a first-class experimental Rspack builder. Install `@nuxt/rspack-builder` and select it by its short builder name.
+Install `@nuxt/rspack-builder` and select it in `nuxt.config.ts` to build the app with Rspack.
 
 ```ts
 export default defineNuxtConfig({
@@ -33,58 +25,89 @@ export default defineNuxtConfig({
 })
 ```
 
-### Inline styles with webpack and Rspack (since 3.21.0)
+### Builder upgrades
 
-Nuxt's `inlineStyles` feature now works with the webpack and Rspack builders as well as Vite.
+(4.5)
 
-### Narrower style inlining under v4 defaults (since 3.15.0)
+Nuxt 4.5 uses Vite 8 with Rolldown, so check custom Vite plugins and config for compatibility. The `builder: 'rspack'` option now uses Rspack 2 and an Rsbuild middleware dev server, which can affect custom Rspack configuration.
 
-With the v4 defaults enabled, Nuxt now limits default style inlining to styles from Vue components.
+### Experimental Rolldown support
 
-### Opt-in Vite Environment API (since 4.2.0)
+(3.19.0)
 
-Nuxt can experimentally run its Vite environments through the Vite Environment API. The integration may still change and must be enabled explicitly.
+With the Vite builder, override the `vite` dependency with an alias to `rolldown-vite` to try the experimental bundler.
 
-```ts
-export default defineNuxtConfig({ experimental: { viteEnvironmentApi: true } })
+```json
+{
+  "overrides": { "vite": "npm:rolldown-vite@^7" }
+}
 ```
 
-### Server files in builder watch events (since 4.3.0)
+### Rolldown peer dependency
 
-Changes under `server/` now reach the `builder:watch` hook, so modules listening to that hook can respond to server-file edits.
+(4.5.2)
 
-## Bundles, source maps, HMR, and development
+Nuxt now declares `rolldown` as a peer dependency so it can share Vite’s copy.
 
-### Build profiling (since 4.4.0)
+### Opting into the Vite Environment API
 
-`nuxt build --profile` records duration, RSS, and heap changes for build phases, modules, and bundler plugins, writing `.nuxt/perf-trace.json`, `.nuxt/perf-report.json`, and `nuxt-build.cpuprofile`. Use `--profile=verbose` to also print detailed timings.
+(4.2-announcement)
 
-```sh
-nuxt build --profile
-```
-
-### Client-side Node.js built-ins (since 3.10.0)
-
-Client code can experimentally import Node built-ins through `node:` specifiers, but Nuxt does not install them as globals because doing so would increase every client bundle. Import only what is needed, or assign imports to `globalThis` in a client plugin when a dependency requires globals.
-
-```ts
-import { Buffer } from 'node:buffer'
-import process from 'node:process'
-```
-
-### Experimental decorator support (since 3.16.0)
-
-Enable the new experimental decorator support before using decorators in application code.
+Enable the experimental Vite Environment API in `nuxt.config.ts` to run multiple environments through one Vite development server.
 
 ```ts
 export default defineNuxtConfig({
-  experimental: { decorators: true },
+  experimental: { viteEnvironmentApi: true },
 })
 ```
 
-### Hashed-only client chunk names (since 3.11.0)
+### Deprecated Vite hooks
 
-Client chunks now default to `_nuxt/[hash].js` instead of `_nuxt/[name].[hash].js` to avoid name-based ad-blocker matches. Restore named chunks through the client Vite output configuration when stable readable names are required.
+(4.2.0)
+
+The Nuxt hooks `vite:extend`, `vite:extendConfig`, and `vite:configResolved` are deprecated as part of the Vite Environment API transition.
+
+### Vite dependency optimization in the server environment
+
+(4.2.0)
+
+Nuxt clears the shared `vite.optimizeDeps.include` list for Vite’s server environment. Packages listed there are opted into client-side prebundling only.
+
+### Vite dependency prebundling diagnostics
+
+(4.4-announcement)
+
+When Vite discovers new dependencies during development and reloads the page, Nuxt prints a `nuxt.config.ts` snippet that opts them into prebundling. Startup warnings flag unresolvable entries.
+
+### Entry import maps and browser targets
+
+(3.19.0)
+
+Set `experimental.entryImportMap: true` to let Vite-built client chunks refer to entry chunks through an import map, so an entry filename changing between builds does not invalidate their references. In 3.19.3, mapped URLs preserve the configured `app.cdnURL`.
+
+(4.1-announcement)
+
+Nuxt 4.1 enables Vite entry import maps by default and automatically disables them if `vite.build.target` includes a browser without native import map support. To opt out explicitly, set `experimental.entryImportMap` to `false` in `nuxt.config.ts`.
+
+### Resolved environment name
+
+(4.5)
+
+`import.meta.envName` exposes the Nuxt environment selected by `--envName` or the resolved default in Vite, webpack, and Rspack builds. Branch on it with expressions such as `import.meta.envName === 'staging'`.
+
+### Proxy variables in the builder
+
+(4.5)
+
+The builder environment honors the system `HTTP_PROXY` and `HTTPS_PROXY` variables.
+
+## Build output, assets, and styles
+
+### Hash-only client chunk names
+
+(3.11.0)
+
+Client JavaScript now defaults to `_nuxt/[hash].js`. Set both Rollup output patterns in the Vite client configuration to restore names in the filenames.
 
 ```ts
 export default defineNuxtConfig({
@@ -103,75 +126,163 @@ export default defineNuxtConfig({
 })
 ```
 
-### HMR for virtual files and page metadata (since 3.15.0)
+### Custom public asset prefixes
 
-Hot module replacement now covers Nuxt virtual files such as routes, plugins, and generated files, as well as content inside `definePageMeta`. Route and page-metadata changes can therefore take effect during development without a page reload.
+(3.11.0)
 
-### Lightweight project initializer (since 3.16.0)
+Vite builds now resolve public assets registered in `nitro.publicAssets` under their configured URL prefixes.
 
-`create-nuxt` is a new single-file, streamlined alternative to `nuxi init`.
+### Disabling built-in PostCSS plugins
 
-```sh
-npm create nuxt
-```
+(3.19.0)
 
-### Newly ignored directories (since 4.3.0)
+Set `postcss.plugins.cssnano` or `postcss.plugins.autoprefixer` to `false` in `nuxt.config.ts` to disable the corresponding built-in plugin.
 
-Nuxt 4.3.1 adds direnv and `vendor` directories to its default ignore set, avoiding unnecessary processing of environment and vendored files.
+### Style inlining, extraction, and cascade order
 
-### Original-source server maps (since 3.13.0)
+(3.15-announcement)
 
-After the Nitro build, server source maps now point back to the original source files instead of Vite's intermediate output when Node runs with `--enable-source-maps`. Disable unused server maps to reduce build work.
+With `future.compatibilityVersion: 4`, Nuxt defaults to inlining styles only for Vue components.
+
+(3.21.0)
+
+The `features.inlineStyles` setting now also works with the webpack and Rspack builders.
+
+(3.21.9)
+
+Vite now includes the CSS of lazy components imported explicitly from `#components` when inlining styles.
+
+(3.21.9)
+
+Vite now extracts CSS for server-only pages when `features.inlineStyles` is disabled.
+
+(2026-11-nuxt-release-notes)
+
+Nuxt 4.6.4 renders inlined component style blocks after stylesheet links, giving the component rules precedence when the cascade otherwise ties.
+
+### Optional Vite bundle visualizer
+
+(4.4.0)
+
+The Vite builder declares `rollup-plugin-visualizer` as an optional peer dependency. Install it explicitly for Vite bundle analysis when your package manager leaves optional peers uninstalled.
+
+### Workspace-relative Vite cache
+
+(3.21.9)
+
+Nuxt now resolves Vite's default cache directory from the workspace root.
+
+### Vite serving paths and layer assets
+
+(2026-11-nuxt-release-notes)
+
+The Vite server in 4.7.1 serves and renders requests relative to `app.baseURL`. When Nitro is disabled, Vite resolves public assets from layer directories.
+
+## Development serving, watching, and discovery
+
+### Vite development request timeout
+
+(3.19.0)
+
+Set `vite.viteNode.requestTimeout` in milliseconds to give slow Vite Node requests more time during development.
 
 ```ts
 export default defineNuxtConfig({
-  sourcemap: { server: false, client: true },
+  vite: { viteNode: { requestTimeout: 120_000 } },
 })
 ```
 
-### Server-side test flag (since 4.5.2)
+### Vite proxy rules in development
 
-Server code now has `import.meta.test` defined, allowing test-only server branches to use the same build-time flag directly.
+(3.20.0)
 
-```ts
-if (import.meta.test) {
-  // server-side test setup
-}
-```
-
-### Stable entry chunks through import maps (since 4.1.0)
-
-Vite builds now inject an import map for `#entry` by default, preventing an entry-file hash change from cascading into otherwise unchanged chunks. Nuxt disables this when `vite.build.target` includes browsers without native import-map support; it can also be disabled explicitly.
+Nuxt 3.20.1 applies `vite.server.proxy` rules in Vite’s development middleware.
 
 ```ts
 export default defineNuxtConfig({
-  experimental: {
-    entryImportMap: false,
+  vite: {
+    server: {
+      proxy: { '/backend': 'http://localhost:8080' },
+    },
   },
 })
 ```
 
-## Diagnostics and profiling
+### Development server host allowlist
 
-### Development warning changes (since 3.13.0)
+(2026-11-nuxt-release-notes)
 
-Data-fetching composables used in middleware no longer trigger a development warning, while user component names beginning with `Lazy` now do.
+Webpack and Rspack dev servers reject unexpected `Host` headers in 4.6.4, matching Vite's behavior. Add custom hostnames or tunnel hostnames to `devServer.allowedHosts`. [Configuration change](https://github.com/nuxt/nuxt/commit/3e1c7964e)
 
-### Editable sources from Chrome DevTools (since 3.18.0)
+```ts
+export default defineNuxtConfig({
+  devServer: { allowedHosts: ['preview.example.com'] },
+})
+```
 
-Chrome DevTools workspace integration lets edits made to Nuxt sources in DevTools update the actual project files.
+### Workspace directory discovery
 
-### Nuxt DevTools v2 configuration tracing (since 3.16.0)
+(2026-11-nuxt-release-notes)
 
-Nuxt DevTools v2 can inspect resolved configuration and trace how modules changed it; it also supports custom editor selection and restores the schema generator.
+If `workspaceDir` is unset, Nuxt 4.6.4 widens it beyond `rootDir` only to a declared workspace root or the nearest Git repository root. Set `workspaceDir` explicitly if your project needs a different directory.
 
-### Nuxt hook timings in Chromium profiles (since 3.15.0)
+### Hot reload for generated files and page metadata
 
-In development, Nuxt now publishes hook timings through the Chrome DevTools extensibility API, making them visible in the Performance panel of Chromium-based browsers.
+(3.15.0)
 
-### Request-scoped SSR logs in the browser (since 3.11.0)
+Nuxt hot-reloads its virtual files, including generated routes and plugins, and updates to page metadata inside `definePageMeta`.
 
-During development, server-side `console.log` output associated with a request is forwarded to the browser console. The `dev:ssr-logs` hook can handle these logs on either server or client; set `features.devLogs` to `false` to disable the feature or `'silent'` to keep the hook without printing in the browser.
+### Vue declaration files in source scans
+
+(3.20.0)
+
+Nuxt 3.20.2 skips `.d.vue.ts` declaration files during source discovery.
+
+### Default discovery ignore patterns
+
+(4.3.0)
+
+Nuxt 4.3.1 adds `.direnv/` and `vendor/` to its default ignore patterns for file discovery.
+
+(2026-10-nuxt-release-notes)
+
+Nuxt 4.6.1 adds `.wrangler/` to its default ignore patterns.
+
+### Server files in builder watches
+
+(3.21.0)
+
+In 3.21.1, changes under `server/` also fire the `builder:watch` hook during development.
+
+### Shared Vite file watcher
+
+(4.5)
+
+Set `experimental.watcher: 'builder'` to reuse Vite's watcher for Nuxt. This is the default with `future.compatibilityVersion: 5`.
+
+### External component directories in development
+
+(release-catalogs)
+
+Nuxt 4.5.1 and 3.21.10 watch configured component directories outside the project during development.
+
+## Diagnostics, profiling, and documentation tools
+
+### Server diagnostics and data-fetching warnings
+
+(3.10.0)
+
+Calling `setInterval` on the server now throws. In development, Nuxt warns about data-fetching composable misuse, such as calls outside setup or a plugin, and warns when the Vue Router integration runs without `<NuxtPage />`.
+
+(3.13.0)
+
+Nuxt now suppresses the development warning for data-fetching composables called in route middleware.
+
+### Request-scoped SSR logs
+
+(3.11.0)
+
+Development SSR logs associated with a request appear in the browser console. Set `features.devLogs` to `false` to disable forwarding or to `'silent'` to handle logs through the `dev:ssr-logs` hook in Nuxt or Nitro.
 
 ```ts
 export default defineNuxtConfig({
@@ -179,58 +290,103 @@ export default defineNuxtConfig({
 })
 ```
 
-### Selective debug categories (since 3.16.0)
+### Source maps for server traces and Nitro errors
 
-`debug` can now be an object selecting `templates`, `modules`, `watchers`, client or server `hooks`, `nitro`, `router`, and `hydration` logs; `debug: true` still enables everything.
+(3.13.0)
 
-```ts
-export default defineNuxtConfig({
-  debug: { modules: true, hooks: { server: true } },
-})
-```
+With `node --enable-source-maps`, server stack traces can resolve to the original Vue source files after the Nitro build.
 
-## TypeScript and generated declarations
+(3.16-announcement)
 
-### Context-specific TypeScript overrides (release-catalogs)
+Nitro now applies source maps when rendering errors with default Node options.
 
-Nuxt 4 exposes `typescript.nodeTsConfig` and `typescript.sharedTsConfig` for customizing the generated Node and shared-code TypeScript projects independently.
+### Nuxt hook timings in browser DevTools
 
-```ts
-export default defineNuxtConfig({
-  typescript: {
-    nodeTsConfig: { compilerOptions: { noUncheckedIndexedAccess: true } },
-    sharedTsConfig: { compilerOptions: { noUncheckedIndexedAccess: true } },
-  },
-})
-```
+(3.15.0)
 
-### Experimental Nuxt TypeScript plugins (since 4.2.0)
+In development, record a trace in the Performance panel of a Chromium-based browser to see Nuxt hook timings.
 
-`experimental.typescriptPlugin` automatically installs and configures `@dxup/nuxt` plugins for component renames, definitions for dynamic imports and Nitro routes, runtime-config navigation, and auto-import navigation. VS Code must use the workspace TypeScript version.
+### Configuration tracing in Nuxt DevTools
 
-```ts
-export default defineNuxtConfig({ experimental: { typescriptPlugin: true } })
-```
+(3.16-announcement)
 
-### Generated TypeScript defaults (since 3.21.0)
+Nuxt DevTools v2 can inspect the resolved Nuxt configuration and show how individual modules changed it.
 
-Generated TypeScript configuration now enables `allowArbitraryExtensions`, and the Nitro server configuration enables `noUncheckedIndexedAccess`, which can reveal new server type errors. The latter can be explicitly disabled when necessary.
+### Selective debug categories
+
+(3.16-announcement)
+
+Pass a `debug` object to select categories from `templates`, `modules`, `watchers`, `hooks.client`, `hooks.server`, `nitro`, `router`, and `hydration`. Set `debug: true` to enable them all.
 
 ```ts
 export default defineNuxtConfig({
-  nitro: {
-    typescript: { tsConfig: { compilerOptions: { noUncheckedIndexedAccess: false } } },
-  },
+  debug: { watchers: true, hooks: { server: true } },
 })
 ```
 
-### TypeScript 5.4 module preservation (since 3.12.0)
+### Development error overlay and positioning
 
-When TypeScript 5.4 is installed locally, Nuxt's generated `tsconfig.json` now sets `module` to `preserve`.
+(4.2-announcement)
 
-### TypeScript bundler resolution by default (since 3.10.0)
+During development, Nuxt displays a toggleable technical overlay with stack traces alongside your custom error page.
 
-Nuxt now opts into TypeScript's `bundler` module resolution so subpath imports match Nuxt's actual resolver more closely. Packages with incomplete `package.json` entries can require a temporary opt-out.
+(4.3-announcement)
+
+Drag the development error overlay to a corner, where it snaps to the screen edges, or minimize it to a pill button. Its position and minimized state persist across page reloads.
+
+### Chrome DevTools workspace edits and loopback access
+
+(3.18.0)
+
+During development, edits saved in a Chrome DevTools workspace can write back to the Nuxt project's source files.
+
+(release-catalogs)
+
+From 4.5.1 and 3.21.10, the Chrome DevTools workspace endpoint requires a loopback connection. Open the development app locally when using workspace edits to save source files.
+
+### Build profiling
+
+(4.4-announcement)
+
+Run `nuxt build --profile` to record timings and memory changes for build phases, modules, and bundler plugins. It writes `.nuxt/perf-trace.json`, `.nuxt/perf-report.json`, and `nuxt-build.cpuprofile`. Use `--profile=verbose` to print timing breakdowns in the console.
+
+### SSR tracing channels
+
+(4.5)
+
+Set top-level `tracingChannel: true` or `tracingChannel: { nuxt: true }` in `nuxt.config.ts` to publish diagnostics-channel traces for `nuxt.render`, `nuxt.island`, `nuxt.data`, and `nuxt.plugin`. Channel names and payloads may change.
+
+### Stable diagnostic codes
+
+(4.5)
+
+Nuxt build and runtime diagnostics now carry searchable codes, such as `NUXT_E1001` for calling a composable outside a Nuxt context. Production builds strip the explanatory text and retain the code.
+
+### Import protection diagnostics
+
+(4.4.0)
+
+When Nuxt blocks an import across a runtime boundary, the diagnostic shows the import chain, the offending source line, and suggestions for resolving the import.
+
+### Raw documentation package
+
+(3.17-announcement)
+
+Install `@nuxt/docs` to access the Markdown and YAML source files used to build the documentation site.
+
+### Nuxt framework documentation integrations
+
+(release-catalogs)
+
+The Nuxt framework docs expose an MCP server with tools for querying the documentation and publish an `llms.txt` index. [Nuxt MCP guide](https://nuxt.com/blog/building-nuxt-mcp)
+
+## TypeScript resolution and generated contexts
+
+### TypeScript bundler resolution
+
+(3.10.0)
+
+The generated TypeScript configuration now uses `bundler` module resolution by default. If a dependency has incompatible package metadata, opt out in `nuxt.config.ts`.
 
 ```ts
 export default defineNuxtConfig({
@@ -238,18 +394,133 @@ export default defineNuxtConfig({
 })
 ```
 
-### Vue type-augmentation compatibility (since 3.13.0)
+### Generated TypeScript module setting
 
-Nuxt now follows Vue's recommended `vue` augmentation target instead of `@vue/runtime-core`. Libraries that still augment the old target can break merged types; until they update, bridge the Vue interfaces from a root `declarations.d.ts`:
+(3.12.0)
+
+With a local TypeScript 5.4 installation, the generated `tsconfig.json` sets `module` to `'preserve'`.
+
+### Vue type augmentation compatibility
+
+(3.13.0)
+
+Nuxt now augments `vue` directly. If a dependency still augments `@vue/runtime-core` and causes type errors with Vue Router, add this compatibility declaration at the project root.
 
 ```ts
+// declarations.d.ts
 import type {
-  ComponentCustomOptions as _ComponentCustomOptions,
-  ComponentCustomProperties as _ComponentCustomProperties,
+  ComponentCustomOptions as VueComponentCustomOptions,
+  ComponentCustomProperties as VueComponentCustomProperties,
 } from 'vue'
 
 declare module '@vue/runtime-core' {
-  interface ComponentCustomProperties extends _ComponentCustomProperties {}
-  interface ComponentCustomOptions extends _ComponentCustomOptions {}
+  interface ComponentCustomOptions extends VueComponentCustomOptions {}
+  interface ComponentCustomProperties extends VueComponentCustomProperties {}
 }
 ```
+
+### Context-specific TypeScript projects
+
+(4.0.0)
+
+Maintain a single `tsconfig.json` at the project root. Nuxt generates separate TypeScript projects for app code, server code, `shared/`, and build-time code so each context gets its own types.
+
+### `.data` excluded from type checking
+
+(3.17-announcement)
+
+Nuxt now excludes the `.data` directory from type checking.
+
+### Type checking server code from layers
+
+(3.20.0)
+
+In 3.20.2, the generated `.nuxt/tsconfig.server.json` includes each layer’s server directory.
+
+### Indexed-access checks in Nitro
+
+(3.21.0)
+
+Nitro's server TypeScript config now enables `noUncheckedIndexedAccess`, so unchecked lookups can include `undefined` in their inferred types. To opt out, set `nitro.typescript.tsConfig.compilerOptions.noUncheckedIndexedAccess` to `false`.
+
+### TypeScript imports with arbitrary extensions
+
+(3.21.0)
+
+Nuxt Kit and Nitro now enable `allowArbitraryExtensions` in the generated TypeScript configuration, allowing imports of files with nonstandard extensions when matching declarations are available.
+
+### Auto-import types for shared code
+
+(4.3.0)
+
+Nuxt generates auto-import declarations for the `shared/` TypeScript context. In 4.3.1, names that resolve to different imports in the app and server are excluded from those declarations. Use an explicit import for such names in `shared/`.
+
+### Legacy TypeScript project exclusions
+
+(4.4.0)
+
+Nuxt 4.4.6 honors `typescript.tsConfig.exclude` in the legacy generated `.nuxt/tsconfig.json`. Nuxt 4.4.7 keeps Node-context files in that project.
+
+### Node and shared TypeScript projects
+
+(4.4.0)
+
+The 4.4.7 docs list `typescript.nodeTsConfig` and `typescript.sharedTsConfig` for configuring their respective generated projects.
+
+```ts
+export default defineNuxtConfig({
+  typescript: {
+    sharedTsConfig: { compilerOptions: { noUnusedLocals: true } },
+  },
+})
+```
+
+### Nitro types with NodeNext
+
+(2026-10-nuxt-release-notes)
+
+In 4.6.1, `nitropack/types` declarations resolve with TypeScript's `NodeNext` module resolution.
+
+### Experimental decorators
+
+(3.16-announcement)
+
+Enable decorator syntax in `nuxt.config.ts`.
+
+```ts
+export default defineNuxtConfig({
+  experimental: { decorators: true },
+})
+```
+
+## Editor support, checking, and tests
+
+### Experimental TypeScript plugins
+
+(4.2-announcement)
+
+Set `experimental.typescriptPlugin` to `true` to have Nuxt install and configure `@dxup/nuxt` for component renames and editor navigation to dynamic imports, Nitro routes, runtime config, and auto-imports. In VS Code, run **TypeScript: Select TypeScript Version** and choose **Use Workspace Version**.
+
+```ts
+export default defineNuxtConfig({
+  experimental: { typescriptPlugin: true },
+})
+```
+
+### CLI type-checker selection
+
+(4.5)
+
+`nuxt typecheck` detects Golar when it is installed or a `golar.config.*` file exists. Select a checker explicitly with `nuxt typecheck --checker=golar` or `nuxt typecheck --checker=vue-tsc`. The CLI can also offer to install missing `vue-tsc` and `typescript` packages.
+
+### Nuxt end-to-end test configuration
+
+(release-catalogs)
+
+Keep `defineVitestProject` out of the configuration for Nuxt end-to-end tests. [Testing guide update](https://github.com/nuxt/nuxt/pull/35926)
+
+### Server-side test flag
+
+(4.5)
+
+From 4.5.2, Nitro server code can use `if (import.meta.test)` for test-only branches.

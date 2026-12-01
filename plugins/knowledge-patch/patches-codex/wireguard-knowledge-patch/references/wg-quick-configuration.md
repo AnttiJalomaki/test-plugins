@@ -1,104 +1,57 @@
 # `wg-quick` configuration and lifecycle
 
-Use this reference for configuration discovery, secret-loading hooks, hook
-parsing, DNS setup, and Linux interface creation.
+## Distribution-specific configuration search paths
 
-## Configuration discovery from an interface name
+When given an interface name, `wg-quick` checks
+`/etc/wireguard/INTERFACE.conf` first, then any distribution-specific search
+paths. For example, `wg-quick up wg0` checks `/etc/wireguard/wg0.conf` before
+any distribution-provided locations. (1.0.20260223-guide)
 
-In the `1.0.20260223-guide` behavior, a name-only invocation such as:
+## Interface name syntax in `wg-quick`
 
-```sh
-wg-quick up wg0
-```
+`wg-quick` accepts interface names matching `[a-zA-Z0-9_=+.-]{1,15}`, so a
+configuration file named `vpn+lab.conf` is valid for the interface `vpn+lab`.
 
-first searches:
+## Private keys loaded by `PreUp`
 
-```text
-/etc/wireguard/INTERFACE.conf
-```
-
-For `wg0`, that first candidate is `/etc/wireguard/wg0.conf`. If the
-configuration is not found there, lookup continues through distro-specific
-search paths.
-
-The search is ordered, so the `/etc/wireguard` candidate takes precedence.
-Do not treat that directory as the only possible location for a name-only
-invocation.
-
-## Merging configuration after `PreUp`
-
-Since `1.0.20260223`, `wg-quick` uses `wg addconf` rather than `wg setconf`
-when applying configuration to a newly created interface.
-
-This matters when `PreUp` installs a WireGuard setting that is intentionally
-omitted from the file. The later configuration step merges the file's
-settings and leaves the hook-installed setting intact.
-
-For example, load a private key from a secret store:
+During `wg-quick up`, the tool applies the file with `wg addconf` after running
+`PreUp`. A private key loaded by the hook stays in place when the file omits
+`PrivateKey`. (1.0.20260223)
 
 ```ini
 [Interface]
-Address = 10.0.0.1/24
-PreUp = wg set %i private-key <(pass WireGuard/private-keys/%i)
+PreUp = wg set %i private-key /etc/wireguard/%i.key
 ```
 
-The private key set by `PreUp` survives because the stripped configuration
-does not replace the entire interface state.
+## Hash characters in lifecycle hooks
 
-## Shell-aware lifecycle hooks
-
-Since `1.0.20260223`, values of all four lifecycle hooks are passed to the
-shell without first being cut off at `#`:
-
-- `PreUp`
-- `PostUp`
-- `PreDown`
-- `PostDown`
-
-Shell syntax now decides what the hash character means.
+The shell interprets `#` in `PreUp`, `PostUp`, `PreDown`, and `PostDown`.
+Quoted or escaped hashes reach the command as literal characters, and shell
+comments still work. (1.0.20260223)
 
 ```ini
-PostUp = printf '%s\n' 'wg#ready' # shell comment
+[Interface]
+PostUp = printf '%s\n' 'wg#ready' # Log the interface status
 ```
 
-Here, the quoted hash is part of the string and the later unquoted hash starts
-a shell comment. Escaped hash characters likewise remain part of the command.
+## Repeated `DNS` entries in `wg-quick`
 
-When reviewing an existing hook, apply shell quoting rules to the complete
-value; do not assume that `wg-quick` truncates it independently.
+`wg-quick` accepts multiple `DNS` lines in `[Interface]`. IP addresses supply
+DNS servers and hostnames supply DNS search domains.
 
-## Resolvconf prefix selection
-
-Since `1.0.20260223`, Linux `wg-quick` uses the legacy `tun.` interface-prefix
-workaround from:
-
-```text
-/etc/resolvconf/interface-order
+```ini
+[Interface]
+DNS = 192.0.2.53
+DNS = vpn.example.net
 ```
 
-only when the `resolvconf` executable is not a symlink.
+## DNS registration through a symlinked `resolvconf`
 
-This distinguishes a legacy resolvconf installation from a system that has
-migrated to a systemd resolver wrapper but still has a stale
-`interface-order` file. In the migrated case, the stale file no longer forces
-a bogus `tun.` prefix that makes `DNS=` setup fail.
+On Linux, `wg-quick` registers `DNS=` settings under the plain interface name
+when the `resolvconf` executable is a symlink. A stale
+`/etc/resolvconf/interface-order` file can no longer introduce a legacy
+interface prefix after a migration to the systemd resolver. (1.0.20260223)
 
-When diagnosing this path, consider both:
+## OpenBSD DNS through `resolvd`
 
-1. whether `/etc/resolvconf/interface-order` contains the workaround; and
-2. whether the active `resolvconf` executable is a symlink.
-
-## Keyword-like interface names on Linux
-
-Since `1.0.20250521`, Linux `wg-quick` supplies `dev` explicitly when it
-creates a link. This prevents an interface name that overlaps an `ip-link`
-keyword from being parsed as part of the command syntax.
-
-For example:
-
-```sh
-wg-quick up type
-```
-
-The name `type` is treated as the interface name. A keyword-like name does not
-by itself require a workaround or rename.
+On OpenBSD, `wg-quick` uses `resolvd(8)` to apply DNS settings for the tunnel.

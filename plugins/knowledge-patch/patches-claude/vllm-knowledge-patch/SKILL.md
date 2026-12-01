@@ -1,218 +1,218 @@
 ---
 name: vllm-knowledge-patch
 description: vLLM
-version: "0.26.0"
+version: "0.32.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# vLLM Knowledge Patch
+# vLLM compatibility guidance
 
-Use this skill when changing, deploying, extending, or debugging vLLM. Start
-with the quick references below, then load the topic file that matches the
-work. Treat a project's manifests, runtime help, logs, and tests as the final
-authority when behavior depends on the installed build or accelerator.
+Load this skill when upgrading vLLM deployments, changing engine configuration,
+integrating serving clients, configuring distributed caches or speculative
+decoding, or extending models and quantization methods.
+Use the topic references for detailed compatibility conditions and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Engine, Runtime, and Configuration](references/engine-runtime.md) | V1 architecture, scheduling, compilation, batching, configuration, sampling, Model Runner V2, dependencies, and removals |
-| [Serving APIs, Operations, and Security](references/serving-apis.md) | HTTP, Responses, Chat, embeddings, speech, parsers, Rust frontend, gRPC, metrics, logging, TLS, validation, and security |
-| [Distributed Execution, Parallelism, and Cache Topology](references/distributed-cache.md) | TP/PP/DP/EP, Ray and multiprocessing, disaggregation, KV connectors, offloading, fault tolerance, and RDMA |
-| [Models, Multimodal Integration, Adapters, and Lifecycle](references/models-adapters.md) | Model and task coverage, multimodal processing, loading, LoRA, pooling, lifecycle, and RL integrations |
-| [Quantization Formats, Hardware, and Extensions](references/quantization-hardware.md) | Checkpoint formats, KV-cache quantization, hardware support, custom quantization plugins, wheels, and accelerators |
-| [Speculative Decoding](references/speculative-decoding.md) | Methods, configuration, acceptance, heterogeneous vocabularies, structured output, and evolving execution combinations |
+| [Engine and runtime](references/engine-runtime.md) | Configuration migrations, scheduling, model runners, compilation, attention, installation and dependencies |
+| [Distributed execution and caches](references/distributed-cache.md) | Parallelism, Ray and native clusters, disaggregated transfer, offloading, prefix caching, layouts and cache metrics |
+| [Models and adapters](references/models-adapters.md) | Model extensions, LoRA, media processing, pooling, weight updates and sleep lifecycle |
+| [Quantization and hardware](references/quantization-hardware.md) | Checkpoint formats, backend migrations, hardware compatibility, cache precision and extension contracts |
+| [Serving APIs](references/serving-apis.md) | HTTP and gRPC, Python and Rust frontends, generation, tools, scoring, validation, metrics and benchmarks |
+| [Speculative decoding](references/speculative-decoding.md) | Proposers, drafters, sampling, parallelism, verification and acceptance metrics |
 
-## Breaking changes and migration checks
+## Breaking changes and deprecations
 
-### Assume V1-only interfaces
+### Launch scripts and engine configuration
 
-- Do not build new integrations around `AsyncLLMEngine`, `LLMEngine`,
-  `MQLLMEngine`, V0 executors, or V0 attention backends. The remaining V0
-  interfaces and backends were removed after V1 became the default.
-- Custom model `forward` methods must obtain KV-cache and attention metadata
-  through `forward_context`; the old `kv_cache` and `attn_metadata` arguments
-  are gone.
-- Recheck extensions that depended on legacy PagedAttention, old tokenizer or
-  chat-template import locations, or legacy `api_server.py` placement.
+Replace `python -m vllm.entrypoints.openai.api_server` with `vllm serve "$MODEL"`.
+V1 is the only engine after V0 removal. Model Runner V2 is a separate migration:
+V2 became the default across model families with feature-dependent V1 runner
+fallbacks; ROCm now defaults to V2 with its model-specific V1 exceptions removed.
 
-### Audit removed and renamed settings
+| Existing setting or interface | Supported change |
+| --- | --- |
+| `VLLM_ATTENTION_BACKEND` | Migrate to `--attention-backend`. |
+| Old `-O.xx` syntax | Use optimization levels `-O0` through `-O3`. |
+| `max_num_partial_prefills`, `max_long_partial_prefills` | Remove these settings and their `--max-num-partial-prefills` and `--max-long-partial-prefills` flags. |
+| `calculate_kv_scales`, `override_attention_dtype` | Remove these engine settings; runtime KV-scale calculation was removed. |
+| `PassConfig.enable_sp`, `fuse_gemm_comms`, `sp_min_token_num` | Remove them; the `torch.compile` sequence parallelism and AsyncTP passes were removed. |
+| `--mamba-cache-mode all` | This value now fails validation. |
+| `--disable-cascade-attn` | Remove the flag; cascade attention was removed. The flag warns before its scheduled removal in 0.33. |
+| Pause calls using `wait_for_inflight_requests` | Pass `mode="wait"`. |
 
-- Replace `VLLM_ATTENTION_BACKEND` with `--attention-backend` or
-  `AttentionConfig`/`attention_config`.
-- Replace `--convert reward` with `--convert embed`.
-- Replace non-GPU-specific metric names carrying a `gpu_` prefix and migrate
-  from removed `vllm:time_per_output_token_seconds` to
-  `vllm:inter_token_latency_seconds`.
-- Remove use of `num_lookahead_slots`, `best_of`, LoRA extra vocabulary,
-  `swap_space`, per-request logits processors, `reasoning_content`,
-  `VLLM_ALL2ALL_BACKEND`, BitBlas, Marlin 24, DeepSpeedFp8, and RTN where the
-  deployed version no longer accepts them.
-- Do not depend on vLLM mutating `CUDA_VISIBLE_DEVICES`; pass `device_ids` for
-  explicit placement. Existing visibility masks change how integer device IDs
-  are interpreted.
+Remove calls to `AsyncLLM.pause_generation()`, `IOProcessor.output_to_response`,
+and `vllm.scripts.main()`, and imports of `vllm._rust_tool_parser`.
+Throughput benchmarks must stop using `--dataset` and the `sonnet` dataset.
+The engine reference retains earlier removals and migration details.
 
-### Re-pin environment dependencies on upgrade
+### Client protocols and browser access
 
-- Rebuild images and native extensions when the PyTorch, CUDA, Triton,
-  Transformers, compiler, or manylinux baseline changes.
-- Ray is no longer guaranteed as a default dependency; install the executor
-  extras explicitly when using Ray.
-- Treat cgroup memory and `/dev/shm` checks as startup requirements in
-  constrained containers.
+CORS defaults to an empty origin allowlist in both frontends. Configure
+`--allowed-origins` for browser clients on a separate origin:
 
-## Defaults that can change output or availability
+```sh
+vllm serve "$MODEL" --allowed-origins '["https://app.example.com"]'
+```
 
-### Make sampling explicit
+Update Responses streaming handlers from `response.reasoning_part.added` and
+`response.reasoning_part.done` to `response.content_part.added` and
+`response.content_part.done`; reasoning parts have `part.type == "reasoning_text"`.
+On render requests, migrate `return_mm_kwargs` to `mm_payload`.
+Idle SSE streams can emit keep-alive comments; clients should skip those lines.
 
-- V1's seed default became deterministic. Set the seed deliberately when
-  comparing runs, and do not assume caller RNG isolation when V1
-  multiprocessing is disabled.
-- Use `top_k=0` to disable top-k sampling; `-1` is only a compatibility
-  sentinel on releases that still accept it.
-- Set temperature and other sampling values explicitly when model
-  `generation_config` defaults must not alter behavior after a model change.
-- Treat `generation_config.max_tokens` as a request default, not necessarily a
-  hard ceiling; explicit request values can override it on newer releases.
-- Unsupported speculative-decoding sampling parameters can be rejected rather
-  than ignored.
+### Model, adapter, and quantization integrations
 
-### Re-evaluate scheduler and cache defaults
+Custom model `forward` signatures no longer take `kv_cache` or `attn_metadata`;
+the attention backend reads both from `forward_context`.
+Custom integrations referencing `FusedMoE` need `FusedMoEFactory`.
+LoRA loading applies PEFT `rank_pattern` and `alpha_pattern` and rejects
+unsupported PEFT features. Migrate LoRA adapters away from Tensorizer.
 
-- Async scheduling became default for many supported configurations after an
-  earlier period with corruption hazards. Opt out with
-  `--no-async-scheduling` when the deployed combination is unsupported.
-- Pipeline parallelism is supported with async scheduling on newer releases,
-  but other exclusions can remain hardware- and method-specific.
-- V1 enables prefix caching cheaply for ordinary supported models, while
-  hybrid models keep it opt-in and RISC-V forces it off with chunked prefill.
-- KV-connector load failures default to failing the request on newer releases;
-  configure recomputation explicitly if that is the intended policy.
-- Cascade attention is no longer assumed enabled, and backend defaults differ
-  across Blackwell, SM90+, sparse MLA, and KV-cache formats.
+Ensure the GGUF quantization plugin is available. Install the out-of-tree
+bitsandbytes plugin to continue loading bitsandbytes checkpoints.
+The GPTQ backend previously named `gptq_marlin` is consolidated under `auto_gptq`.
+Replace `VLLM_TEST_FORCE_FP8_MARLIN` with explicit `--linear-backend` or
+`--moe-backend` selection. The PyAV video decoder was removed; switch to
+OpenCV or TorchCodec. TorchCodec reports a runtime error if system FFmpeg is missing.
 
-### Understand automatic sizing
+### Cache transfer and monitoring migrations
 
-- `--max-model-len auto` selects a context length that fits available GPU
-  memory.
-- Scheduler token and sequence defaults vary by device class, offline versus
-  server use, and performance mode. Explicit limits take precedence.
-- Automatic batched-token limits account for model context, multimodal media,
-  sequence limits, and chunked-prefill support.
-- Use startup `GPU KV cache size` and maximum-concurrency estimates as capacity
-  signals, not promises independent of request shape.
+The default KV load failure policy changed from `recompute` to `fail`.
+Set `recompute` explicitly to rebuild missing KV after a failed transfer.
+NIXL also applies that policy on handshake failure. Configure prefill and decode
+peers with matching push or pull transfer modes. `P2pNcclConnector` was removed.
 
-## Configuration quick reference
+Update monitoring queries from `vllm:time_per_output_token_seconds` to
+`vllm:inter_token_latency_seconds`. Replace `kv_offload_tiering_block_queries`
+and `kv_offload_tiering_block_hits` with `kv_offload_tiering_chunk_queries`
+and `kv_offload_tiering_chunk_hits`; the counters now measure chunks.
 
-### Prefer structured configuration
+## Runtime and engine configuration
 
-- Dataclass-backed CLI options accept a whole JSON object or dotted keys, such
-  as `--attention-config.flash_attn_version=2`.
-- Size values accept decimal `k/m/g/t` and binary `K/M/G/T` suffixes in the
-  supported batch, scheduling, KV-memory, and prefetch settings.
-- Nested YAML configuration is supported; use it for repeatable deployments
-  instead of long unreviewable command lines.
-- Speculation shorthands `--spec-method`, `--spec-model`, and `--spec-tokens`
-  populate `--speculative-config`, but must not duplicate fields already set
-  in the JSON object.
+vLLM 0.32 requires Python 3.11–3.14, `transformers>=5.16.1,<5.20.0`, and
+`tokenizers>=0.23.2`. CUDA source builds require GCC 13.
+Run `vllm download-kernels` to install precompiled FlashInfer kernels;
+`vllm preload --preload-autotune` preserves the autotune table across restarts.
+The engine reference records platform-specific runtime and wheel requirements.
 
-### Choose execution topology deliberately
+Pass nested configuration as JSON or use dotted flags. Numeric suffixes use
+lowercase `k/m/g/t` for decimal and uppercase `K/M/G/T` for binary units.
+Do not duplicate CUDA graph capture limits or the attention backend across
+dedicated flags and nested configuration fields; the engine rejects duplicates.
 
-- Prefer pipeline parallelism with `tensor_parallel_size=1` when GPU counts do
-  not divide model layers cleanly or the GPUs lack fast interconnects such as
-  NVLink.
-- Native multi-node launch requires the multiprocessing DP backend and an
-  `nnodes` count that evenly divides `DP × PP × TP`.
-- External data-parallel balancing is MoE-only, forces local DP size to one,
-  and requires an explicit or inferred rank.
-- Fault tolerance requires external balancing or an explicit DP rank; it is
-  not available with internal balancing.
-- Keep Ray cluster traffic on private per-node addresses. Its transport is not
-  an untrusted-network boundary.
+```sh
+vllm serve "$MODEL" --compilation-config.max_cudagraph_capture_size=1024
+vllm serve "$MODEL" --max-model-len auto
+```
 
-## Serving quick reference
+`--max-model-len auto` sizes the context limit to available GPU memory at startup.
+The default `max_num_batched_tokens` rises from 8192 to 16384 in 0.28.0;
+set it explicitly if a deployment depends on the lower cap.
+Automatic limits also depend on entry point and configuration; see the engine reference.
+Cap the pending queue by request count, token count, or both:
 
-### OpenAI-style endpoints
+```sh
+vllm serve "$MODEL" --max-num-queued-reqs 128 --max-num-queued-tokens 32768
+```
 
-- The request `model` field can be optional. Supported surfaces include
-  Chat/Completions, Responses, `/score`, embeddings, reranking, transcription,
-  batch chat, and extensible endpoints; exact availability is version- and
-  frontend-dependent.
-- Completions `suffix` and Chat `image_url.detail` are unsupported. Chat's
-  `user` is accepted but ignored.
-- `parallel_tool_calls=false` limits output to at most one tool call; `true`
-  permits but cannot force multiple calls.
-- Responses can be retrieved and cancelled by response ID. Newer surfaces add
-  structured outputs, reasoning events, prompt embeddings, namespace tools,
-  tool streaming, and chat-template parameters.
-- Validate frontend parity before switching between Python and Rust; the Rust
-  path has its own rollout of auth, CORS, pause/resume, TLS, multimodal, and
-  benchmark support.
+`--shutdown-timeout` defaults to `0`, aborting in-flight requests on shutdown.
+A positive number of seconds lets requests finish within that window.
+The engine respects cgroup memory limits and fails early if `/dev/shm` is too small.
 
-### Operations and observability
+## Serving requests and structured outputs
 
-- A dead engine returns HTTP 503 from health checks. Use `/server_info`,
-  `/load`, `/is_sleeping`, pause/resume, cache-reset, and tokenizer-info routes
-  only where supported by the selected frontend.
-- `--enable-log-requests` logs identifiers and parameters at INFO and prompt
-  content at DEBUG. Choose `VLLM_LOGGING_LEVEL` with that disclosure boundary
-  in mind.
-- Use `--aggregate-engine-logging` for aggregate DP statistics and
-  `--fail-on-environ-validation` to make validation failures fatal.
-- Rotate TLS keys through the server facility where supported; configure
-  cipher policy and graceful-shutdown timeouts explicitly.
-- Treat the gRPC interface described as private-use as unsuitable for an
-  exposed network even when a later frontend adds TLS or mTLS.
+Both frontends support `hf` tool and reasoning parsers using the checkpoint's
+`response_template`. Tool parser compatibility is checked at server startup.
 
-## Model, multimodal, and adapter quick reference
+```sh
+vllm serve "$MODEL" --tool-call-parser hf --reasoning-parser hf
+```
 
-- V1 out-of-tree multimodal support uses the merged processor plus the
-  appropriate `get_*_embeddings` methods. The legacy input mapper is not a
-  future-proof extension point.
-- Multimodal preprocessing, processor caches, prefix hashes, and encoder
-  caches are distinct reuse layers; size and secure them independently.
-- Model Runner V2 is selected automatically for increasing model families and
-  can fall back when a requested feature is unsupported. Verify the runner in
-  logs before attributing behavior to it.
-- LoRA support spans sharded MoE, multimodal towers/connectors, remote
-  resolvers, quantized adapters, audio adapters, and target-module filtering,
-  but each path has model and backend constraints.
-- Use `LLM.sleep`, `LLM.wake_up`, pause/resume, weight reload/update, and
-  synchronization APIs according to the integration's request-preservation
-  and serialization requirements.
+For strict function calling, set `"strict": true` inside `tools[].function` in
+Chat Completions, or on the function object in `tools[]` in Responses.
+`tool_choice="required"` supports streaming. XGrammar supports `propertyNames`;
+schemas nested more than 64 levels return HTTP 400.
+A terminal grammar can end generation before `min_tokens` is reached.
 
-## Quantization and speculation quick reference
+`max_tokens` caps generated tokens; prompt admission budgets the prompt
+independently of that requested output cap. Responses accept `min_p` and
+`stop_token_ids`. Supply `SamplingParams.prompt_logprob_token_ids` per row.
+`/inference/v1/generate` accepts `{"output_mode":"text"}`, can return
+`stop_reason`, and uses integer token IDs for logprobs.
 
-- Check both the quantization format and accelerator generation. A format name
-  alone does not establish kernel availability, KV-cache support, or LoRA
-  compatibility.
-- Per-layer `QuantSpec` configuration separates `linear` and `moe` choices;
-  out-of-tree methods register a `QuantizationConfig` and return layer-specific
-  method implementations.
-- TurboQuant KV cache currently forces FlashAttention 2 when an incompatible
-  version is selected implicitly.
-- In speculative decoding, use `draft_tensor_parallel_size` inside
-  `speculative_config`; target-model `tensor_parallel_size` is not a substitute.
-- Heterogeneous-vocabulary speculation is draft-model-only and greedy-only.
-  Token distribution can remain lossless while individual log probabilities
-  still vary with precision and batching.
-- Cloud-storage model URIs skip automatic speculator detection; configure the
-  method and proposer explicitly.
+`X-Vllm-Priority` overrides the JSON `priority` field on Completions, Chat
+Completions, and Responses requests. Nonzero priorities require priority scheduling.
+With engine-level watermarking configured, omitting the request watermarking
+field enables it; pass `false` to opt out.
 
-## Debugging order
+`--api-key` protects a subset of routes. Enforce authentication at ingress when
+every route requires it. Supplied `cache_salt` values must be nonempty and at most
+1024 characters; `stop_token_ids` must be in vocabulary.
+Chat templates undergo static validation and use `VLLM_CHAT_TEMPLATE_RENDER_TIMEOUT`.
+Responses reject user-supplied `chat_template` inside `chat_template_kwargs`.
 
-1. Confirm the installed vLLM build, frontend, runner, accelerator, wheel, and
-   dependency versions.
-2. Capture the resolved engine configuration and startup capacity logs.
-3. Make sampling, scheduling, attention, cache, and topology settings explicit.
-4. Reduce to one frontend and one execution topology before testing adapters,
-   quantization, or speculative decoding.
-5. For distributed failures, verify ranks, private addresses, `/dev/shm`,
-   locked memory, Ray membership, and NCCL transport selection.
-6. For output drift, compare generation configuration, seed, parser, chat
-   template, tokenizer, speculative method, and logprob mode.
-7. Load the matching reference file before changing a deprecated interface or
-   assuming support for a model, hardware generation, or endpoint.
+## Distributed execution and cache topology
+
+Native multi-node launches use matching parallel sizes and `--master-addr`.
+Rank 0 serves requests; workers use `--headless`. With `--nnodes` greater than 1,
+use `--data-parallel-backend mp` and a zero-based `--node-rank` below `--nnodes`.
+The node count must evenly divide the product of data, pipeline, and tensor parallel sizes.
+
+Built-in external data-parallel balancing with more than one replica requires
+a MoE model. For dense models behind an external balancer, launch independent servers.
+The distributed reference provides native launch, Ray, and Kubernetes examples.
+
+NIXL supports mixed KV-cache block sizes. Its disaggregated MLA path supports
+decode context parallelism and prefill context parallelism on prefill producers.
+`MultiConnector` merges `kv_transfer_params` from its constituent connectors.
+KV offloading supports configurable tiers, per-request filtering, and pluggable
+eviction policies; see the connector-specific conditions in the cache reference.
+
+For multi-turn KV reuse, preserve the shared prompt prefix and reuse the same
+image; the cache key includes its hash. The initial `NONE_HASH` is deterministic
+by default, so distributed caches can drop the fixed `PYTHONHASHSEED` used for it.
+
+## Speculative decoding
+
+Use `--spec-method`, `--spec-model`, and `--spec-tokens` for `method`, `model`,
+and `num_speculative_tokens`. Set each once across shorthand and `--speculative-config`.
+Custom proposer classes are experimental; their constructor must accept
+`VllmConfig`, and they must implement `propose`.
+
+`rejection_sample_method` defaults to `standard` and supports `standard`,
+`synthetic`, and `block`. Synthetic verification accepts per-position
+`synthetic_acceptance_rates` or a `synthetic_acceptance_length`, mutually exclusively.
+Adaptive verification currently requires a DSpark drafter and supports logprobs.
+Use `--per-request-spec-decode-metrics` on a server configured for speculation
+to include acceptance statistics in compatible API responses.
+
+Combining LoRA and speculation requires `max_num_batched_tokens` to be at least
+`max_num_seqs * (num_speculative_tokens + 1)` or startup fails.
+TLI uses `use_heterogeneous_vocab` with `method: "draft_model"`; the drafter
+proposes shared-vocabulary tokens only and must use greedy draft sampling.
+Generated output and log probabilities can vary with batch size or numerical precision,
+including between runs with and without speculation.
+
+## Training lifecycle and low-precision execution
+
+Training clients can mark weight synchronization with `/start_weight_update`
+and `/finish_weight_update`. The `sharded_rdt` backend lets workers pull their
+own tensor- or expert-parallel shards over NIXL or Ray Direct Transport.
+The `modelexpress` weight-transfer backend, `POST /weight_checker`, token-level
+weight-version spans, and communicator release while serving are also supported.
+
+Use `--sleep-preserve-parameter-names 'draft.*'` to preserve matching parameters.
+`sleep_mode_offload_cudagraph` opts in to CUDA graph offloading; level 2 sleep
+preserves FP8 KV scales. Invalid sleep levels return HTTP 400.
+
+`--quantization-config` configures `linear` and `moe` separately and carries
+ignore patterns. `--quantization-config.linear fp8_per_channel` re-quantizes
+linear layers online. Humming is preferred over Marlin on SM90; MXFP4 W4A4
+checkpoints fall back to W4A16 with a warning when a W4A4 kernel is unavailable.
+Use the hardware reference for the format, accelerator, and extension constraints.

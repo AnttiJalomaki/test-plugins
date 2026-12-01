@@ -1,27 +1,130 @@
 # Upgrading and compatibility
 
-## Choose the intended release channel
+## Upgrade commands and support
 
-For a Nuxt 3 application, stay on the v3 channel while deduplicating related packages (3.20.0):
+### Upgrading with dependency deduplication
+
+*Source: `3.16-announcement`.*
+
+Run `npx nuxi@latest upgrade --dedupe` to refresh the lockfile and pick up Nuxt's updated transitive dependencies.
+
+### Upgrading within Nuxt 3
+
+*Source: `3.20.0`.*
+
+Pass `--channel=v3` to stay on the Nuxt 3 release line. If your installed CLI lacks `--channel`, run the same upgrade through `npx nuxi@latest`.
 
 ```sh
 npx nuxt upgrade --dedupe --channel=v3
 ```
 
-If the installed CLI does not recognize `--channel`, run `npx nuxi@latest` for the first upgrade. Nuxt 3 security and critical-fix support was extended through July 31, 2026 (3.21.0). Use `npx nuxt upgrade --nightly` only when deliberately testing nightly packages (3.19.0).
+### Nuxt 4 migration recipe
 
-For a Nuxt 4 migration, align dependencies and the lockfile, then optionally run the migration recipe (4.0.0):
+*Source: `4.0.0`.*
+
+Run the optional codemod to automate common Nuxt 3-to-4 migration steps. Review the resulting changes for steps that still need manual work.
 
 ```sh
-npx nuxt upgrade --dedupe
 npx codemod@latest nuxt/4/migration-recipe
 ```
 
-The codemod covers common changes, not every application-specific migration. `npm create nuxt` is the lightweight single-file initializer for new projects (3.16.0).
+### Nuxt 4 migration codemod version
 
-## Keep Nuxt and Nitro majors independent
+*Source: `3.20.0`.*
 
-Nuxt 4 did not initially adopt Nitro 3; the dependency-major change was planned with Nuxt 5. Do not infer Nitro's major from Nuxt's major (4.0-platform-guide). That platform guide estimated Nuxt 4 maintenance through mid-2026; treat the date as a planning snapshot and verify the applicable support policy. The `future.compatibilityVersion: 5` switch opts into the first Nuxt 5 break and later v5 changes as they arrive, potentially including Nitro 3. Use it for experiments, not as a fixed migration target (4.2.0).
+The Nuxt 3.20 migration instructions pin the Nuxt 4 migration recipe to `codemod@0.18.7`.
+
+### Cache purge after the security upgrade
+
+*Source: `4.5`.*
+
+Run `npx nuxt upgrade --dedupe` to pick up the security fixes shipped in 4.5.1. If routes use `cache`, `swr`, or `isr`, purge their CDN or edge caches after upgrading because earlier `_payload.json` responses may still be cached.
+
+### DevTools dependency in the security upgrade
+
+*Source: `release-catalogs`.*
+
+The security release accompanying Nuxt 4.5.1 and 3.21.10 includes a separate fix in `@nuxt/devtools` 3.3.1. Refresh the lockfile and check the resolved DevTools version when upgrading. [Release notes](https://github.com/nuxt/nuxt/releases/tag/v4.5.1)
+
+### Nuxt 4.6 security upgrade
+
+*Source: `2026-10-nuxt-release-notes`.*
+
+Upgrade to 4.6.3 for Vite dev-server and Nitro request-path security fixes. This release also applies `redirect` route rules to page islands. [Nuxt 4.6.3 release notes](https://github.com/nuxt/nuxt/releases/tag/v4.6.3)
+
+### h3 security update
+
+*Source: `nitro-2.13.2`.*
+
+Nitro 2.13.2 upgrades h3 to `1.15.9`, which includes security fixes.
+
+### Nuxt 3 maintenance window
+
+*Source: `3.21.0`.*
+
+The 3.21 release extends security updates and critical bug fixes for Nuxt 3 through July 31, 2026.
+
+### Nuxt 4 release tag
+
+*Source: `2026-10-nuxt-release-notes`.*
+
+The 4.6.1 release workflow publishes Nuxt 4.x to npm's `latest` dist-tag.
+
+## Compatibility settings and removed APIs
+
+### Removed experimental options
+
+*Source: `3.12.0`.*
+
+Remove `experimental.treeshakeClientOnly`, `experimental.configSchema`, `experimental.polyfillVueUseHead`, and `experimental.respectNoSSRHeader` from your config. Use an application plugin for VueUse head compatibility and server middleware for the no-SSR header if you relied on those options.
+
+### Web API names for Nuxt errors
+
+*Source: `3.21.0`.*
+
+In app code, use `createError({ status: 404, statusText: 'Not Found' })`. The older `statusCode` and `statusMessage` names are deprecated, and Nuxt 3.21.1 adds `status` and `statusText` getters to `NuxtError`.
+
+### `mergeModels` auto-import removal
+
+*Source: `4.2.0`.*
+
+Nuxt removed `mergeModels` from its auto-imports. Code that calls this Vue helper directly must import it from `vue`.
+
+### Nuxt Kit compatibility with Nuxt 2
+
+*Source: `4.0-announcement`.*
+
+Nuxt 4 removes Nuxt 2 compatibility from `@nuxt/kit`, affecting modules that relied on Kit to support Nuxt 2.
+
+### Reserved runtime configuration namespace
+
+*Source: `3.17.0`.*
+
+Nuxt now warns when custom runtime configuration uses the reserved `runtimeConfig.app` namespace. Put custom keys in a separate namespace.
+
+### Automatic detection of the Nuxt 3 layout
+
+*Source: `4.0-announcement`.*
+
+Nuxt 4 detects an existing Nuxt 3 layout automatically, so you can keep your app files at the project root when upgrading to the release that defaults to `app/`.
+
+### Nuxt 4 compatibility and async-data reactivity
+
+*Source: `3.12.0`.*
+
+Set `future.compatibilityVersion` to `4` to try the upcoming Nuxt 4 defaults on Nuxt 3. One change under this flag is shallow reactivity for async-data payloads.
+
+```ts
+export default defineNuxtConfig({
+  future: { compatibilityVersion: 4 },
+})
+```
+
+### Nuxt 5 compatibility preview
+
+*Source: `4.2-announcement`.*
+
+For testing, set `future.compatibilityVersion` to `5` to enable the Vite Environment API and opt into future Nuxt 5 breaking changes, including Nitro v3 once its integration ships.
 
 ```ts
 export default defineNuxtConfig({
@@ -29,68 +132,41 @@ export default defineNuxtConfig({
 })
 ```
 
-## Nuxt 4 source layout
+### Vue Options API under Nuxt 5 compatibility
 
-New Nuxt 4 projects default application code to `app/`; `content/`, `public/`, `server/`, `shared/`, and `nuxt.config.ts` remain at the project root. Nuxt detects existing Nuxt 3 layouts, so moving directories is optional unless the migration explicitly adopts the new structure (4.0.0).
+*Source: `release-catalogs`.*
 
-```text
-app/
-├─ assets/
-├─ components/
-├─ composables/
-├─ layouts/
-├─ middleware/
-├─ pages/
-├─ plugins/
-├─ utils/
-├─ app.vue
-├─ app.config.ts
-└─ error.vue
-```
-
-Compatibility version 4 also changes component naming: `components/App/Header.vue` is named `AppHeader`, not `Header`, which matters to name-based `<KeepAlive>` filters (3.14.0). Under v4 defaults, automatic style inlining is limited to styles originating in Vue components (3.15.0).
-
-## TypeScript compatibility shifts
-
-Nuxt uses TypeScript `bundler` module resolution so subpath imports match its resolver. Packages with incomplete export metadata may need the temporary `future.typescriptBundlerResolution: false` escape hatch (3.10.0). With local TypeScript 5.4, generated configuration uses `module: preserve` (3.12.0).
-
-Nuxt 4 creates separate application, server, shared, and builder/configuration TypeScript projects behind the root `tsconfig.json`; this can reveal invalid cross-context imports and previously hidden errors (4.0.0). Current Nuxt 4 also exposes `typescript.nodeTsConfig` and `typescript.sharedTsConfig` for independent overrides (release-catalogs).
-
-Vue type augmentation now targets `vue`, not `@vue/runtime-core` (3.13.0). If a dependency still augments the legacy target, bridge it temporarily from a root declaration file:
+Nuxt 4.5.1 adds `vue.optionsApi` and defaults it to `false` at compatibility version 5 and later. Explicitly enable it if your app or a dependency uses the Options API.
 
 ```ts
-import type {
-  ComponentCustomOptions as LegacyOptions,
-  ComponentCustomProperties as LegacyProperties,
-} from 'vue'
-
-declare module '@vue/runtime-core' {
-  interface ComponentCustomProperties extends LegacyProperties {}
-  interface ComponentCustomOptions extends LegacyOptions {}
-}
+export default defineNuxtConfig({
+  future: { compatibilityVersion: 5 },
+  vue: { optionsApi: true },
+})
 ```
 
-## Removed experimental settings
+## Dependency migration boundaries
 
-The `experimental.treeshakeClientOnly`, `experimental.configSchema`, `experimental.polyfillVueUseHead`, and `experimental.respectNoSSRHeader` options were removed (3.12.0). Client-only tree shaking and configuration schemas remain enabled. Re-create the two formerly disabled behaviors with a user plugin or server middleware when needed. Page-meta scanning became enabled by default.
+### ESM-only dependency upgrades
 
-Do not keep removed settings as documentation: deleting inert configuration makes the active compatibility behavior clear.
+*Source: `3.16-announcement`.*
 
-## Dependency and API migrations
+The upgraded versions of `db0` (0.3), `ohash` (2), `untyped` (2), `c12` (3), `pathe` (2), and `cookie-es` (2) ship as ESM. Use ESM imports in code that loads these versions directly.
 
-- Nuxt 3.15 moved to Vite 6; check plugins and dependencies that pin a Vite major (3.15.0).
-- Nuxt 3.16 moved `db0` to 0.3 and `ohash`, `untyped`, `c12`, `pathe`, and `cookie-es` to ESM-only majors. It also adopted `unenv` v2, `unimport` v4, esbuild 0.25, and chokidar 4; audit modules coupled to these transitive packages (3.16.0).
-- Import head composables from Nuxt auto-imports or `#app/composables/head`; direct `@unhead/vue` imports can lose Nuxt async context after the Unhead v2 integration (3.16.0).
-- Import Vue's `mergeModels` explicitly because Nuxt no longer auto-imports it (4.2.0).
-- Avoid new use of deprecated Vite `extend`, `extendConfig`, and `configResolved` hooks in module and builder integrations (3.20.0).
-- Prefer Web API names `status` and `statusText`; `statusCode` and `statusMessage` still work but are deprecated, and `NuxtError` exposes getters for the new names (3.21.0).
-- Nuxt uses Vue Router v5 and no longer depends on `unplugin-vue-router`; direct users can remove that dependency (4.4.0).
-- Nuxt Kit no longer supports Nuxt 2, so modules that still target Nuxt 2 need a separate compatible Kit line (4.0.0).
+### Nitro and h3 upgrade boundary
 
-## Compatibility enforcement and diagnostics
+*Source: `4.0-platform-guide`.*
 
-Consumers can opt into errors for modules whose declared compatibility requirements do not match; this became the Nuxt 4 default (3.17.0). Development diagnostics also became stricter: rootless server components, the reserved `runtimeConfig.app` namespace, core auto-import preset overrides, and multiple `definePageMeta` calls are reported. Use one page-meta call per file.
+Nuxt 4 initially keeps the existing Nitro and h3 major versions. The roadmap targets Nitro 3 and h3 2 for the Nuxt 5 upgrade.
 
-Install `@nuxt/docs` when a tool needs the raw Markdown and YAML documentation sources rather than scraping the documentation site (3.17.0).
+### Unhead on Nuxt 4.4.8
 
-After an upgrade, regenerate types and verify initial SSR, client navigation, the selected builder, and the real deployment preset.
+*Source: `release-catalogs`.*
+
+Nuxt 4.4.8 reverted its Unhead dependency to v2. Match any direct `@unhead/vue` dependency to that major when using 4.4.8.
+
+### Vue Router 5
+
+*Source: `4.4-announcement`.*
+
+Nuxt now uses `vue-router` v5. You can remove a direct dependency on `unplugin-vue-router` when upgrading. Typed routes remain experimental.

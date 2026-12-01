@@ -1,126 +1,150 @@
 # Shipment, Label, and Manifest Lifecycle
 
-## eCommerce Americas request and response fields
+## eCommerce Americas
 
-### International labels
+### Consignee delivery instructions
 
-International Shipping Label requests support `additionalPartyAddress` and `itemReferences` inside `customsDetails`. Item reference values should use the published Item Reference Type Codes.
+Set the optional `deliveryInstructions` field inside `consigneeAddress` in the Label request.
 
-### Restricted domestic customs details
+### PDF labels and label voiding
 
-Domestic Label requests accept the `customsDetails` array only for APO, FPO, DPO, and non-continental US destinations. Omit it for other domestic shipments.
+Label supports PDF output. Use the Void Label endpoint to void an existing label.
 
-### Product-scoped closeout
+### Domestic and hazmat label layouts
 
-The Manifest request accepts optional `products` to close out packages by product. Use it when closeout must be limited or grouped by selected products.
+Domestic label samples show 2D barcodes and revised Custom Label Text placement, and the hazmat samples omit the sort code from the indicia block and include a category `09` Small Quantity Provision example. Use the April 2026 samples for the revised permit indicia, service-level, and destination ZIP presentation on domestic and hazmat labels.
 
-### Delivery and tracking locations
+### Product-scoped manifest closeout
 
-Label requests can put optional `deliveryInstructions` in `consigneeAddress`, carrying last-mile guidance with the consignee address rather than as an unrelated shipment note.
+Pass the optional `products` field on a Manifest request to close out all packages by product. Domestic Auto-Manifest is available for clients.
 
-Each Tracking response `events` object can include `postalCode` and `country`. Preserve these fields when displaying or processing event location.
+## MyDHL Express
 
-## MyDHL shipment behavior
+### Request validation
 
-### Shipment and invoice additions
+MyDHL checks the request schema before applying business rules and returns validation errors in the service result message.
 
-Shipment creation supports:
+### Customer reference validation
 
-- a fallback for label-free shipments where label-free service is unavailable;
-- dangerous-goods declaration package counts;
-- custom dangerous-goods descriptions of up to 1,000 characters.
+In 3.3.0, Shipment and Add Piece validate shipment-level and package-level customer reference types against CI Mask reference data. The `customerShipmentReferenceType` dataset now indicates whether a reference type allows multiple entries.
 
-Courier requests can carry `shipperDetails` for the manifest's shipper role. Notification emails can print up to 100 customer references of type `CU`.
+### Customer references in notifications
 
-### Standard packaging and Add Piece
+Shipment notification emails can print up to 100 customer references of type `CU` from 3.3.0.
 
-For DHL Express standardized packaging, providing the package type code lets Rating and Shipment omit dimensions because the code populates them. An export-declaration line item needs either gross or net weight, not both. `addPiece` can extend a shipment only before DHL has picked it up or recorded a scan.
+### Pickup instructions and shipper details
 
-### Dimensions and pickup instructions
+A Shipment pickup request supports three additional pickup instructions of up to 80 characters each. From 3.3.0, Shipment can pass `shipperDetails` on courier requests to populate the shipper role on the shipment manifest.
 
-Package dimensions must be positive and greater than `0.001`. A shipment pickup request supports three additional pickup instructions, each no more than 80 characters.
+### Standard packaging dimensions
 
-### Validation without label creation
+In Shipment and Rates, supplying the package type code for standardized Express packaging lets the API populate that package's dimensions. When supplying explicit Shipment dimensions, use values greater than `0.001` to satisfy the positive-dimension validation.
 
-Declarable non-document shipments require `exportDeclaration`. For non-declarable shipments, currency code and incoterm are optional. Shipment data can be validated without creating a label. Monetary, weight, duty, tax, and additional-charge values must be positive.
+### Adding pieces to an existing shipment
 
-### Customer roles and label linkage
+Use Add Piece before the shipment has been picked up or scanned.
 
-Shipment and Invoice support Broker, Ultimate Consignee, and `manufacturerDetails` customer roles. Request `linkLabelsByPieces` under `getAdditionalInformation.typeCode` to add the fields that associate each piece reference with its transport-label or waybill image.
+### Shipment validation without label creation
 
-## Parcel Germany shipment input
+Shipment can run data validation without generating a label. The Shipment request field `function` was removed in 2.3.1.
 
-### Parcel and field invariants
+### Label-free shipments
 
-Each physical parcel is one shipment; multipackage shipments are unsupported. `costCenter` values such as `1/2` and `2/2` can visually relate separate labels.
+Shipment supports label-free returns. From 3.3.0, it also supports a fallback where label-free service is unavailable at the location.
 
-Weight is mandatory in grams or kilograms. Dimensions are optional, but unit, length, width, and height must all be supplied together. Missing consignee phone or email must be omitted or sent as `null`, not whitespace.
+### Matching pieces to their labels
 
-### Address encoding and warnings
+Request `linkLabelsByPieces` as a `getAdditionalInformation` type code on Shipment. The response includes fields linking each piece's reference number to its transport label or waybill image.
 
-A Packstation address is identified with `lockerID`. Address-supplement fields generally do not print, except on some country-specific international labels.
+### Transport label output
 
-Warnings do not invalidate an accompanying label. An unencodable street can incur a surcharge and produce a routing code ending in six or more zeros. Set `mustEncode=true` when label creation must require an encodable address.
+Shipment can fit PDF labels to A4, accepts external license-plate barcode identifier types, and can render `provinceName` on transport labels and waybills. Transport labels also account for agreed services on the shipper account, including `TF` (Verified Delivery), CIN2, and GoGreen or GoGreen+.
 
-## Parcel Germany manifest and edit lifecycle
+## Parcel Germany Shipping
 
-Created shipments remain editable only until their data is manifested to DHL. Cancel with `DELETE /orders` and recreate with `POST /orders`; manifested shipments cannot be changed.
+### Billing number and product selection
 
-International parcels must be manifested before physical handoff. Trigger closeout with `POST /manifests` for a selected `billingNumber`, or leave it to the configured daily run, normally 17:45. An additional DHL Paket International run occurs at 20:45 for shipments created after the regular run.
+On `POST /orders`, the API checks `product` against the procedure embedded in `billingNumber`. Treat that number as a 14-character string composed of the 10-digit EKP, two-character procedure, and two-character participation, for example `12345678905301` for `1234567890`, `53`, and `01`. A merchant can have multiple participations per product, and service eligibility depends on the product, contract, and user permissions.
 
-## Label retrieval lifetime
+### Order validation and batch correlation
 
-The `/labels` URL works until manifesting. If the label was initially downloaded, its cached copy remains available for 48 hours after manifesting; after that, the URL returns HTTP `500`.
+Use `POST /orders?validate=true` to validate before creating a shipment or label. The response has an array even for a single order and preserves request order. For multi-order validation, the documented response may omit `shipmentRefNo`, so correlate by array position. Save a valid order body to `shipment.json` and set `PARCEL_TOKEN` to the access token.
 
-As the longer fallback, `GET /orders` with the shipment number can retrieve the label for up to three days after manifesting.
+```sh
+curl 'https://api-sandbox.dhl.com/parcel/de/shipping/v2/orders?validate=true' \
+  --header "Authorization: Bearer ${PARCEL_TOKEN}" \
+  --header 'Content-Type: application/json' \
+  --data-binary @shipment.json
+```
 
-## Label formats and rendering
+### Parcel count, weight, and dimensions
 
-Do not scale labels. Thermal formats assume 203 dpi. Supported standard values are:
+Create one shipment per physical parcel. For a multi-parcel order, `costCenter` can print sequence markers such as `1/2` and `2/2` on separate labels. Supply weight in `kg` or `g`. Dimensions are optional and require a unit, length, width, and height when provided.
 
-- `A4`
-- `910-300-700`
-- `910-300-700-oz`
-- `910-300-710`
-- `910-300-600`
-- `910-300-610`
-- `910-300-400`
-- `910-300-410`
-- `910-300-300`
-- `910-300-300-oz`
+### Consignee request fields
 
-PDF is the default implementation. Common Label requires separate DHL approval. The 100 x 70 mm format is restricted to DHL Kleinpaket and Warenpost International and omits some sender or recipient name lines because of its size.
+Use `lockerID` for a Packstation consignee in the Shipping v2 request. Omit optional `phone` and `email` values or send JSON `null` when unavailable. Whitespace-only strings can cause business validation to reject the label.
 
-## Portal defaults and print controls
+### Saved shipper references
 
-Portal settings provide defaults. Request fields `printFormat`, `retourePrintFormat`, and `combine` override them for one shipment. v2.1.14 also adds `printDhlLogo` and `printDhlLogoRetoure`; omission falls back to portal settings.
+Create a sender entry under **Parcel & Goods → Shipping → Address Book → Senders** in the Business Customer Portal and pass its reference as `shipperRef`. A reference with a saved address can supply the shipper details on its own. An unknown reference returns HTTP 400.
 
-The API cannot return label information in place of an actual label, although its response exposes generated printed attributes such as shipment number and routing code.
+### Sender references with an explicit shipper
 
-## Shipper references in v2.1.14
+Since the June 26, 2026 update to 2.1.14, a logo-only `shipperRef` adds its logo to the explicit shipper. When the reference has a saved address and logo, electronic shipment data (PAN) records the reference as the regulator and the explicit shipper as the depositor. The depositor address controls the shipping label and the destination for undeliverable returns.
 
-`shipperRef` addresses are configured in the Business Customer Portal. An unknown reference returns HTTP `400`.
+### Address encoding and usable labels with warnings
 
-A reference and an individual shipper can be supplied together. A logo-only reference adds its logo. PAN data records the reference as regulator and the individual shipper as depositor; the depositor address controls the label and undeliverable-return destination.
+Set `mustEncode=true` on `POST /orders` if labels must have encodable addresses. Without it, an unmatched street can produce a usable label and a warning, with possible surcharges. A routing code ending in six or more zeros indicates this case. A label returned with a format adjustment or a Warenpost-to-Kleinpaket substitution warning remains valid.
 
-## Product behavior
+### Kleinpaket product and country
 
-DHL Kleinpaket replaced Warenpost on January 1, 2025. `Consignee.ContactAddress.country` is mandatory for Kleinpaket as an ISO 3166-1 alpha-3 code rather than defaulting to `DEU`.
+Kleinpaket replaced domestic Warenpost on January 1, 2025. Since October 15, 2025, Kleinpaket requests must explicitly set `Consignee.ContactAddress.country` to an ISO 3166-1 alpha-3 country code, such as `DEU`. The previous `DEU` default was removed.
 
-A requested `premium=false` can still become Premium when the destination has no Economy product, as in most EU countries. Switzerland offers both.
+### Print settings and logo controls
 
-## Returns and cash on delivery
+The API inherits the Business Customer Portal's printer settings. Use `printFormat`, `retourePrintFormat`, and `combine` to override settings for one request. From 2.1.14, set `printDhlLogo` and `printDhlLogoRetoure` for outbound and return-label logo control. Omission uses the portal settings.
 
-Shipping v2 can create an enclosed national return label with the outbound shipment. International returns require the separate Parcel DE Returns API.
+### Label stock and rendering
 
-Cash on delivery requires EUR. Depending on portal permissions, bank details may need to be stored in the portal and selected with `AccountReference`.
+Print at the original scale and use 203 dpi for thermal labels. Available format values include `A4`, `910-300-700`, `910-300-710`, `910-300-300` (laser), `910-300-600` and `910-300-400` (thermal fanfold), and `910-300-610` and `910-300-410` (thermal roll). The `910-300-700-oz` and `910-300-300-oz` variants omit supplementary labels. PDF is the standard implementation. Rendering your own labels to the Common Label Specification requires separate approval.
 
-## Response and schema changes
+### Compact 100 × 70 mm labels
 
-Responses include `status` with the same value as `statusCode`. Shipment creation can return recipient and return routing codes plus `returnShipmentNo` for a booked return. v2.1.14 adds a shipment UUID for stable identification during maintenance.
+Only Kleinpaket and Warenpost International support this format. It omits shipper `name2` and `name3` and German consignee `name3`. International addresses have six printed lines, with the destination country on the last line.
 
-The version check does not disclose patch-level updates. `officeOfOrigin` is deprecated. Follow the corrected `GET /labels`, `GET /manifests`, `shippingConditions`, and `product` schemas.
+### Shipment documents and identifiers
 
-## GoGreen deadlines
+`GET /orders` retrieves shipping labels, return labels, and export documents. The response carries generated attributes alongside the label, including the shipment number and, since 2.1.9, the consignee routing code. The documented `/orders` response added `returnRoutingCode` in 2.1.13 and the shipment UUID in 2.1.14.
 
-GoGreen ends on August 31, 2026, and its logo must be removed by that date. The existing GoGreen Plus logo must be removed by September 27, 2026. A new GoGreen Plus claim is optional, while the service remains available for national outbound and return shipments.
+### Label download and recovery
+
+`POST /orders` can return a public `GET /labels` PDF URL that is usable before manifesting. It can remain usable for up to 48 hours after manifesting only if the label was downloaded before manifesting. Expired URLs can return HTTP 500. Use `GET /orders` with the shipment number to retrieve the label for up to three days after manifesting.
+
+### Closeout and cancellation
+
+Use `POST /manifests` for explicit closeout, including closeout by `billingNumber`, and `GET /manifests` to retrieve reports with sheet numbers associated with billing and shipment numbers. `/manifests` can return HTTP 200 when no shipments are available for closeout. Before closeout, correct a shipment by calling `DELETE /orders` and creating a replacement with `POST /orders`. Once manifested, the shipment is locked.
+
+### Automatic closeout times
+
+The regular automatic closeout is at 17:45 by default or at the time configured in the Business Customer Portal. Paket International has an additional daily closeout at 20:45 for orders created after the regular closeout. Manifest these shipments before physical handover to the international postal operator.
+
+### Domestic return labels
+
+Book a domestic in-box return label while creating the outbound shipment. From 2.1.3, the return shipment number is in `returnShipmentNo`, and from 2.1.10 the return label prints `name2` and `name3`. Use Parcel Germany Returns for on-demand return labels and international returns.
+
+### Cash on delivery
+
+Use EUR for cash on delivery. Depending on user permissions, you may need to save the bank account in the Business Customer Portal and supply an account reference (`AccountReference`).
+
+### International Premium
+
+For destinations with no Economy product, `premium=false` can still yield a Premium label.
+
+### Shipment notifications and recipient signature
+
+Use Paketankündigung for shipment notifications. The older Versandbestätigung stopped being supported in 2.1.6 and was removed from value-added services in 2.1.7. Since July 1, 2023, book Empfängerunterschrift per shipment when a recipient signature is required.
+
+### GoGreen Plus and label artwork
+
+GoGreen Plus was introduced for domestic outbound shipments and returns in 2.1.13. GoGreen ended August 31, 2026, with the old logo due off labels by that date. The old GoGreen Plus logo was due off labels by September 27, 2026, and the replacement GoGreen Plus claim is optional.

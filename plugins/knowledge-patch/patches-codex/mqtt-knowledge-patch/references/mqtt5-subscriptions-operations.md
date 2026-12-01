@@ -1,125 +1,132 @@
 # MQTT 5 Subscriptions and Operations
 
-## Shared-subscription options and retained messages
+## Subscription validation and updates
 
-Treat No Local on a Shared Subscription as a Protocol Error
-[MQTT-3.8.3-4]. Never send retained messages when creating or joining a Shared
-Subscription, regardless of Retain Handling. An identical shared filter adds
-the Session to the existing Shared Subscription.
+### Advertised subscription capabilities
 
-## Subscription Identifier updates
+Using a feature that CONNACK declares unavailable is a Protocol Error. For SUBSCRIBE, the DISCONNECT codes are `0x9E` for shared subscriptions, `0xA1` for Subscription Identifiers, and `0xA2` for wildcards, while a Server that supports wildcards MAY use SUBACK `0xA2` to reject a particular wildcard request (§§3.2.2.3.11–3.2.2.3.13).
 
-A SUBSCRIBE may contain at most one Subscription Identifier, in
-`1..268435455`. Store its value or absence on every subscription created or
-modified by that packet.
+### Maximum QoS and subscription requests
 
-When the same filter is subscribed again with a different identifier or none,
-remove the old identifier. A retransmitted PUBLISH may still carry the old or
-new value, but once the Server sends the new value it cannot revert to the old
-one.
+A Server that advertises Maximum QoS `0` or `1` MUST still accept Requested QoS values `0`, `1`, and `2` in SUBSCRIBE. For CONNECT with a Will QoS above its capabilities, the Server MUST reject and close the connection and SHOULD send CONNACK `0x9B` [MQTT-3.2.2-10, MQTT-3.2.2-12].
 
-## QoS downgrade and duplicates
+### SUBSCRIBE option validation
 
-Set delivery QoS to the minimum of the original publication QoS and the
-Server-granted Maximum QoS [MQTT-3.8.4-8]. If an original QoS 1 publication is
-delivered at granted QoS 0, the Server may send duplicate copies even though
-the outgoing PUBLISH has QoS 0.
+Setting No Local on a Shared Subscription is a Protocol Error. A Server MUST classify a nonzero reserved bit (bit 6 or 7 of the Subscription Options byte) as a Malformed Packet [MQTT-3.8.3-4, MQTT-3.8.3-5].
 
-## Pre-CONNACK failure reporting
+### RETAIN on subscription replay
 
-The Server must not send DISCONNECT until it has sent a successful CONNACK
-whose Reason Code is below `0x80` [MQTT-3.14.0-1]. Report connection-attempt
-failures with CONNACK.
+Retained messages replayed when a subscription is established always carry `RETAIN=1`, including when Retain As Published is `0`. Retain Handling controls only the replay at subscription time (§3.8.3.1).
 
-AUTH Reason Code `0x00` Success is Server-only. Treat a Client-originated AUTH
-success as invalid.
+### Delivery before SUBACK and during replacement
 
-## Reconnect-only retransmission
+A Server can start sending matching PUBLISH packets before it sends SUBACK. When a SUBSCRIBE replaces an identical non-shared filter with Retain Handling `0`, the Server MUST replay matching retained messages and preserve Application Messages through the replacement (§3.8.4, [MQTT-3.8.4-3, MQTT-3.8.4-4]).
 
-On an established Network Connection, neither peer may resend QoS 1/2 PUBLISH
-or PUBREL merely because an acknowledgment timer expires. The required resend
-occurs only after reconnect with Clean Start `0` and a present Session, using
-the original Packet Identifiers [MQTT-4.4.0-1].
+### Multiple filters are processed in sequence
 
-## Client flow ordering
-
-The Client must:
-
-- resend PUBLISH packets in original send order;
-- send PUBACK and PUBREC in the order their PUBLISH packets arrived;
-- send PUBREL in the order their PUBREC packets arrived
-  [MQTT-4.6.0-1] through [MQTT-4.6.0-4].
-
-An ordered QoS 1 stream can still appear as `1,2,3,2,3,4` after reconnect.
-Configure Receive Maximum `1` in both directions when an older retransmission
-must never follow a later message.
-
-## Shared-subscription lifetime
-
-A Shared Subscription is Server-scoped and remains alive while at least one
-Session is associated, even if its creating Session ends. Session termination
-or UNSUBSCRIBE of the full Shared Subscription filter detaches that Session.
-The last detachment deletes the Shared Subscription and its undelivered
-messages. Re-subscribing the same Session changes its options without adding a
-second membership.
-
-## Shared-delivery failures
-
-If the selected consumer disconnects during QoS 2 delivery, finish with that
-same Session after reconnect. Do not transfer the message, and do not transfer
-it if that Session ends [MQTT-4.8.2-4] [MQTT-4.8.2-5].
-
-For QoS 1, the Server may reroute immediately or wait for reconnect and should
-reroute if the chosen Session then ends. If PUBACK or PUBREC reports an error,
-discard the message rather than trying another subscriber [MQTT-4.8.2-6].
-
-## Request/response publications
-
-Implement request/response with ordinary publications:
+Process each filter in SUBSCRIBE or UNSUBSCRIBE as a separate request in packet order, then send one acknowledgement with a result in the same position for each filter. For example, unsubscribing twice from the same existing filter `t` in one packet gives Success (`0x00`) followed by No subscription existed (`0x11`) [MQTT-3.8.4-5, MQTT-3.9.3-1, MQTT-3.10.4-6, MQTT-3.11.3-1, Table 3-9].
 
 ```text
-request  topic=rpc/get       Response-Topic=client/c1/reply  Correlation-Data=2a
-response topic=client/c1/reply                                Correlation-Data=2a
+A2 09 00 2A 00 00 01 74 00 01 74    # UNSUBSCRIBE: t, t
+B0 05 00 2A 00 00 11                # UNSUBACK: Success, No subscription existed
 ```
 
-The request carries Response Topic and optional Correlation Data. The response
-uses that Topic, copies Correlation Data, and omits Response Topic. Subscribe
-to the response topic before requesting when a response must not be lost; the
-Server performs normal routing and does not deliver a response with no
-subscriber.
+### Delivery after UNSUBSCRIBE
 
-## Response Information
+After removing a subscription, the Server MUST stop queuing new messages for it and MUST finish any QoS 1 or 2 deliveries already started. It MAY still deliver messages already buffered for the Client [MQTT-3.10.4-2, MQTT-3.10.4-3, §3.10.4].
 
-Set Request Response Information to `1` in CONNECT to ask for optional UTF-8
-Response Information in CONNACK. Its content is unspecified. It may describe
-a globally unique portion of the topic tree reserved for the Client for at
-least the Session lifetime.
+### Duplicates after downgrade to QoS 0
 
-## Server Reference
+A Server MAY send duplicate QoS 0 copies of an Application Message originally published at QoS 1. For a message originally published at QoS 2 and delivered at QoS 0, the informative guidance says the Server should send at most one copy (§3.8.4).
 
-Parse Server Reference as a UTF-8, space-separated list for redirection. The
-individual reference grammar is unspecified; `host[:port]` and bracketed IPv6
-are recommendations only, and a Client may ignore the property.
+## Subscription Identifiers
+
+### Subscription Identifiers on client publications
+
+A Client-to-Server `PUBLISH` MUST omit Subscription Identifiers. In a Server-to-Client `PUBLISH`, an identifier that did not come from a `SUBSCRIBE` that triggered the delivery is a Protocol Error [MQTT-3.3.4-6, §3.3.4].
+
+### Subscription Identifiers for overlapping filters
+
+If the Server sends one PUBLISH for overlapping matches, it MUST include the identifier of every matching subscription that has one, including repeated values. If it sends separate copies, each copy MUST carry the identifier of its corresponding subscription when one exists [MQTT-3.3.4-3, MQTT-3.3.4-4, MQTT-3.3.4-5].
+
+### Subscription Identifiers on retransmission
+
+Replacing a subscription's filter entry with a SUBSCRIBE carrying a new identifier or no identifier updates or removes the Server's stored association. A retransmitted PUBLISH may use the old or the new identifier, but once the Server sends a PUBLISH with the new one it cannot revert to the old one (§3.8.4).
+
+### Client-side Subscription Identifier mappings
+
+The Server retains Subscription Identifiers as protocol Session State. A Client can maintain its own identifier-to-filter or callback mappings outside protocol Session State, removing mappings for unsubscribed filters and clearing them when CONNACK reports Session Present `0` (§3.8.4).
+
+## Shared subscriptions
+
+### Shared subscriptions use the full filter as their key
+
+The Server treats each `$share/{ShareName}/{filter}` as a distinct shared subscription, including when two filters overlap under the same ShareName (§4.8.2). For example, `$share/workers/jobs/+` and `$share/workers/jobs/#` each independently select a recipient for `jobs/new`, and a matching non-shared subscription can deliver another copy (§4.8.2).
+
+### Shared-subscription membership follows the Session
+
+Membership survives a dropped Network Connection while the Session persists, and another `SUBSCRIBE` to the same full filter updates the existing membership. A single `UNSUBSCRIBE` using the full filter or the end of the Session removes that Session, and the shared subscription and its undelivered messages are deleted when its last member leaves (§4.8.2).
+
+### Retained replay and granted QoS on shared subscriptions
+
+Joining a shared subscription skips replay of retained messages even for the first member. The Server can grant different Maximum QoS values to members and MUST use the chosen member's grant as the delivery cap [MQTT-4.8.2-3, §4.8.2].
+
+### Shared subscription recovery by QoS
+
+After a connection breaks during QoS 1 delivery, the Server MAY immediately choose another subscriber or wait to retry with the chosen Client, and it SHOULD reassign the message if that Session expires. For QoS 2 it MUST complete delivery when the chosen Client reconnects and MUST NOT reassign it if that Session ends, while a PUBACK or PUBREC of `0x80` or greater requires discarding the message without reassignment at either QoS [MQTT-4.8.2-4, MQTT-4.8.2-5, MQTT-4.8.2-6, §4.8.2].
+
+### Oversized shared publications
+
+If a shared publication exceeds some subscribers' advertised Maximum Packet Size and fits others, the Server can deliver it to an eligible subscriber or discard it for that shared subscription (§3.1.2.11.4).
+
+## Request/reply and redirection
+
+### Correlation Data on replies
+
+Publish the reply to the request's `Response Topic` and copy any `Correlation Data` to the reply. The basic pattern omits `Response Topic` on the reply itself (§4.10.1, informative).
+
+### Response Information opt-in
+
+A Client can request a CONNACK `Response Information` string with `Request Response Information` in `CONNECT`. A Server can use that optional, implementation-defined string to advertise a Client-specific topic subtree for replies (§4.10.2, informative).
+
+### Redirection and Server Reference lists
+
+A Client receiving `CONNACK` or `DISCONNECT` with `0x9C` (Use another server) SHOULD switch temporarily, while `0x9D` (Server moved) calls for a permanent switch. The destination can be one the Client already knows, and the Server MAY supply a `Server Reference` that the Client can choose to ignore (§4.11).
+
+A Server Reference in CONNACK or DISCONNECT can carry a space-separated list of alternatives. The format of individual references is implementation-defined, with an optional port and square brackets around IPv6 literals recommended (§4.11, with the example syntax informative).
 
 ```text
-myserver.xyz.org:8883 10.10.151.22:8883 [fe80::9610:3eff:fe1c]:1883
+broker.example:8883 [2001:db8::1]:8883
 ```
 
-## Re-authentication
+## Enhanced authentication
 
-A Client that supplied Authentication Method may begin re-authentication after
-CONNACK with AUTH reason `0x19` and the same method
-[MQTT-4.12.1-1]. Ordinary packets may continue under the prior authentication
-during this exchange. On failure, the Client or Server should send DISCONNECT
-and must close the Network Connection [MQTT-4.12.1-2].
+### Enhanced authentication requires a Client-supplied method
 
-## Malformed Packets and Protocol Errors
+If `CONNECT` omits `Authentication Method`, both peers MUST omit `AUTH` packets and the Server MUST omit `Authentication Method` from `CONNACK` [MQTT-4.12.0-6, MQTT-4.12.0-7]. If the Server does not support the supplied method, it MUST close the connection and MAY first send `CONNACK` `0x8C` (Bad authentication method) or `0x87` (Not Authorized) [MQTT-4.12.0-1].
 
-When the specification supplies a Reason Code, a Server detecting a Malformed
-Packet or Protocol Error must close the affected Network Connection. It may
-first send CONNACK for a CONNECT error and should send DISCONNECT for another
-packet [MQTT-4.13.1-1].
+### Enhanced authentication before CONNACK
 
-A Client should also close the affected connection. It may first send
-DISCONNECT for an AUTH error and should do so for another packet. Do not affect
-other Sessions.
+A Client that puts Authentication Method in CONNECT MUST restrict subsequent packets to AUTH or DISCONNECT until CONNACK, and both peers MUST repeat the same method in every AUTH and any successful CONNACK [MQTT-3.1.2-30, MQTT-4.12.0-5]. Challenge steps use AUTH `0x18` in either direction, and initial success is CONNACK `0x00` [MQTT-4.12.0-2, MQTT-4.12.0-3, §4.12].
+
+### Traffic during re-authentication
+
+After a successful CONNACK, the Client can start re-authentication with AUTH `0x19` using the original method and continue ordinary traffic under the previous authentication until the Server replies with AUTH `0x00` or re-authentication fails. On failure the endpoint MUST close the Network Connection and SHOULD first send DISCONNECT with an appropriate Reason Code [MQTT-4.12.1-1, MQTT-4.12.1-2, §4.12.1].
+
+### AUTH Success and Authentication Method
+
+AUTH framing defines `F0 00` as implicit Success (§3.15.2.1). The AUTH property rules classify an omitted or duplicated Authentication Method as a Protocol Error, so send explicit Success with exactly one Authentication Method to satisfy the property requirement (§3.15.2.2.2).
+
+```text
+F0 06 00 04 15 00 01 6D    # AUTH Success with the negotiated method "m"
+```
+
+## Error handling
+
+### Malformed Packet and Protocol Error responses
+
+When the specification gives a Reason Code for the error, the Client SHOULD close the Network Connection and SHOULD first send `DISCONNECT` with that code, with `DISCONNECT` optional for an error in `AUTH` (§4.13.1). The Server MUST close the connection and MAY first send `CONNACK` for an error in `CONNECT` or SHOULD first send `DISCONNECT` for an error in another packet [MQTT-4.13.1-1, §4.13.1].
+
+### Error scope of acknowledgement and connection packets
+
+For other errors, an acknowledgement with a Reason Code of `0x80` or greater reports failure for its Packet Identifier and leaves other exchanges unaffected. Selecting a `CONNACK` or `DISCONNECT` Reason Code in that range requires closing the Network Connection, even if the notification is omitted [MQTT-4.13.2-1, §4.13.2].

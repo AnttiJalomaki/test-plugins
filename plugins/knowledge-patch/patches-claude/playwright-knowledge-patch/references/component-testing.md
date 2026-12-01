@@ -1,23 +1,29 @@
 # Component Testing
 
-## Story-and-gallery workflow
+## Package removals and migration
 
-Component testing uses stories for concrete component scenarios and a served
-gallery that renders those stories on demand (since 1.62.0). Define reusable
-story states instead of arranging each scenario entirely inside the test.
+### Svelte component testing package removed (1.59.1)
 
-The `mount` fixture opens a story by id and returns a locator scoped to that
-story's root:
+`@playwright/experimental-ct-svelte` is no longer available in this release.
+
+### Experimental component packages stop receiving updates (2026-09-playwright-test-release-notes)
+
+`@playwright/experimental-ct-react`, `@playwright/experimental-ct-react17`, and `@playwright/experimental-ct-vue` will no longer receive updates. Migrate to story-based component tests for continued updates. [Migration guide](https://playwright.dev/docs/test-components#migration-from-the-experimental-packages)
+
+## Stories, galleries and types
+
+### Component tests with stories and galleries (1.62.0)
+
+Serve a gallery page that renders component stories by ID, with each story defining a scenario with its own props, mock data, or providers. The `mount` fixture returns a locator scoped to the story root with `update(props)` and `unmount()` methods, and accepts a story type parameter for prop checking.
 
 ```ts
-test('click should expand', async ({ mount }) => {
+test('expands on click', async ({ mount }) => {
   const component = await mount('components/Expandable/Stateful');
   await component.getByRole('button').click();
   await expect(component.getByTestId('expanded')).toHaveValue('true');
 });
 ```
 
-Because the mounted component is a scoped locator, use its normal locator APIs
-for interactions and assertions. It additionally exposes `update(props)` for
-changing the mounted story's props and `unmount()` for explicit teardown.
-Supply a story type as a type argument when the compiler should check props.
+### Typed component story IDs (2026-09-playwright-test-release-notes)
+
+The generated `Stories` registry can type the story IDs passed to the `mount` fixture.

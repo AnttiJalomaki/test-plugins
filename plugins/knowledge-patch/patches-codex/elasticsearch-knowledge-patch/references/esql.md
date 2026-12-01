@@ -1,113 +1,304 @@
 # ES|QL
 
-## Joins, views, and branching
+## Lookup joins, enrichment, and views
 
-### `LOOKUP JOIN` enrichment (8.18.0)
+### ES|QL `LOOKUP JOIN`
 
-The technical-preview `LOOKUP JOIN` combines an ES|QL result with records from
-a lookup index. Use it to add reference data or correlate events.
+*Attribution: 8.18.0.*
 
-### Join aliases, operations, and restrictions (9.1.0)
+`LOOKUP JOIN` is available in technical preview. It enriches rows in an ES|QL pipeline with matching records from a lookup index.
 
-`LOOKUP JOIN` accepts aliases and mixed numeric join fields. A remote `ENRICH`
-cannot follow a `LOOKUP JOIN`, and search functions are rejected on
-non-standard index modes. This release also adds a technical-preview
-`COMPLETION` command, slow logging, and list/get query APIs.
+### Nanosecond lookup join keys
 
-### Multi-field, expression, and remote joins (9.2.0)
+In 9.0.3, ES|QL `LOOKUP JOIN` accepts `date_nanos` join keys. [Release note reference](https://github.com/elastic/elasticsearch/pull/127962)
 
-`LOOKUP JOIN` accepts multiple fields and technical-preview expression
-predicates. Input may include remote indices, and a remote `ENRICH` may now
-follow the join.
+### ES|QL lookup compatibility
+
+*Attribution: 9.1.0.*
+
+`LOOKUP JOIN` accepts lookup-index aliases and compatible mixed numeric key types. Put remote `ENRICH` before the lookup join because the pipeline rejects it afterward.
+
+### ES|QL lookup join conditions and remote input
+
+*Attribution: 9.2.0.*
+
+`LOOKUP JOIN` accepts multiple key fields and cross-cluster input. Comparison expressions in `ON` are in technical preview, and remote `ENRICH` can now follow a lookup join.
 
 ```esql
-FROM index1
-| LOOKUP JOIN lookup_index ON field1, field2
+FROM index1 | LOOKUP JOIN lookup_index ON field1, field2
+FROM index1 | LOOKUP JOIN lookup_index ON left_field1 > right_field1 AND left_field2 <= right_field2
+FROM logs-*, remote:logs-* | LOOKUP JOIN clients ON ip
 ```
 
-### Full-text predicates after joins (9.3.0)
+### Ordering ES|QL lookup results
 
-Full-text functions and Lucene-pushable conditions can operate on lookup-index
-fields after `LOOKUP JOIN`.
+In 9.4.0, ES|QL warns when a `SORT` appears before `LOOKUP JOIN`. To order the joined output, place `SORT` after the join.
 
-### `FORK` (9.1.0)
+### Full-text filters on ES|QL lookup fields
 
-Technical-preview `FORK` sends every input row through multiple branches,
-merges their output, and adds an `_fork` discriminator.
+*Attribution: 9.3.0.*
+
+Full-text functions and other Lucene-pushable conditions can reference fields added by `LOOKUP JOIN`. The `KQL` function also accepts an options map.
+
+### ES|QL remote enrichment ordering
+
+In 9.1.1, a remote-only `ENRICH` cannot follow `FORK`. In 9.1.5, it also cannot follow the sequence `LIMIT ... | MV_EXPAND ...`. Move the enrichment earlier in the pipeline where the query permits. [FORK restriction](https://github.com/elastic/elasticsearch/pull/131945) · [LIMIT and MV_EXPAND restriction](https://github.com/elastic/elasticsearch/pull/135051)
+
+### ES|QL views
+
+*Attribution: 9.4.0.*
+
+A view exposes the columns of a saved ES|QL pipeline as a virtual index. A `FROM` clause can mix views, indices, and wildcard patterns, for example `FROM recent_orders, daily_totals, archived-orders-*`.
+
+### ES|QL view privileges
+
+*Attribution: 9.4.0.*
+
+View create, read, update, and delete operations are authorized as index actions, and one delete request can remove multiple views. Querying views is unavailable with document-level or field-level security.
+
+### ES|QL views on serverless
+
+In 9.5.0, the views REST API is available on serverless deployments.
+
+## Full-text predicates and scoring
+
+### ES|QL full-text options and scoring
+
+*Attribution: 9.0.0.*
+
+`MATCH` and `QSTR` accept options maps. Full-text predicates can be combined with `OR` and still contribute to the score when the query requests `METADATA _score`.
+
+```esql
+FROM articles METADATA _score
+| WHERE MATCH(title, "quick fox", {"operator": "and"}) OR MATCH(body, "quick fox")
+| SORT _score DESC
+```
+
+### ES|QL full-text functions
+
+*Attribution: 9.1.0.*
+
+`MATCH_PHRASE(message, "brown fox")` is in technical preview. Full-text predicates can be used in `STATS`, and search functions require indices in `standard` mode.
+
+### KQL predicates in ES|QL
+
+The `KQL` function is in technical preview in 9.0.0. Use `FROM access-logs | WHERE KQL("status: 500")` to apply a KQL filter in an ES|QL pipeline. [Release note](https://github.com/elastic/elasticsearch/pull/119730)
+
+### ES|QL matching with no analyzed terms
+
+In 9.2.7 and 9.3.2, `MATCH` accepts the `zero_terms_query` option. Use `MATCH(message, "the", {"zero_terms_query": "all"})` to match all documents if the analyzer removes every search term.
+
+### Full-text search on ES|QL expressions
+
+In 9.5.0, `MATCH` and `:` can analyze a computed `text` expression row by row. For example, `ROW status = "service ready" | WHERE MATCH(TO_TEXT(status), "ready")` can match a row without an indexed field.
+
+### ES|QL full-text casts on indexed fields
+
+*Attribution: 2026-10-elasticsearch-release-notes.*
+
+In 9.5.5, `MATCH` and `MATCH_PHRASE` honor `TO_STRING` and `TO_TEXT` on indexed fields. [String casts](https://github.com/elastic/elasticsearch/pull/159416) · [Text casts](https://github.com/elastic/elasticsearch/pull/159269)
+
+### ES|QL full-text predicates after a union
+
+*Attribution: 2026-10-elasticsearch-release-notes.*
+
+In 9.5.5, ES|QL rejects a full-text function after a union of subqueries if a branch has a top-N operation, such as `SORT` followed by `LIMIT`. [Release note](https://github.com/elastic/elasticsearch/pull/158578)
+
+### ES|QL full-text validation
+
+*Attribution: 9.4.0.*
+
+Put full-text predicates before `MV_EXPAND`. The query argument to `TOP_SNIPPETS` must be foldable, for example a string literal, and `TOP_SNIPPETS`, `CHUNK`, and `RERANK` accept multi-valued fields.
+
+## Branches, fusion, and row limits
+
+### ES|QL `FORK`
+
+*Attribution: 9.1.0.*
+
+In technical preview, `FORK` runs each branch on the same input and combines their rows. The `_fork` column identifies the branch as `fork1`, `fork2`, and so on.
 
 ```esql
 FROM test
-| FORK
-  ( WHERE content:"fox" )
-  ( WHERE content:"dog" )
+| FORK (WHERE content:"fox") (WHERE content:"dog")
 | SORT _fork
 ```
 
-Cross-cluster `FORK` is supported as of 9.3.0. In 9.4.0, `FORK` and subquery
-branches no longer receive implicit limits.
+### ES|QL branch limits
 
-### ES|QL views (9.4.0)
+*Attribution: 9.4.0.*
 
-Views are virtual indices whose fields come from reusable ES|QL pipelines.
-`FROM` can mix indices, views, and wildcards, and each named view runs its own
-pipeline. View CRUD uses index-action authorization; deletion can target
-multiple views. Views cannot be queried under document- or field-level
-security.
+Use an explicit `LIMIT` inside a `FORK` or subquery branch to cap its output. Branches no longer receive individual implicit row limits.
 
-## Full-text, inference, and vector processing
+### Per-group limits in ES|QL
 
-### Full-text scoring (9.0.0)
+*Attribution: 9.4.0.*
 
-Use `METADATA _score` to expose scores. ES|QL scores disjunctions of full-text
-functions, permits full-text and non-full-text conditions in the same
-disjunction, and supports scoring outside snapshot builds.
+`LIMIT BY` is in technical preview and accepts grouping expressions such as `BUCKET`. Use `FROM logs-* | SORT @timestamp DESC | LIMIT 2 BY host.name` to keep up to two rows per host in timestamp order.
 
-### Query functions (9.0.0)
+### ES|QL fusion keys
 
-ES|QL adds technical-preview `KQL`, a term query, hash functions, and options
-for `MATCH` and `QSTR`. Named identifier and pattern parameters are available
-outside snapshot builds.
+In 9.3.0, `FUSE KEY BY` takes a list of qualified names. `FUSE GROUP BY` accepts dotted names such as `service.name` and identifier parameters such as `??group_field`.
 
-### Full-text expressions (9.1.0)
+### ES|QL `FUSE` availability
 
-Technical-preview `MATCH_PHRASE`, list-form `LIKE`, `ROUND_TO`, `::date` inline
-casts, and arbitrary `DATE_TRUNC` intervals are available. Full-text functions
-work in `STATS`, and `LIMIT` accepts parameters.
+`FUSE` is generally available in 9.5.0.
 
-### Text and inference functions (9.3.0)
+### ES|QL duplicate removal
 
-Technical-preview `CHUNK` accepts optional `chunking_settings`, and
-technical-preview `TOP_SNIPPETS` returns high-scoring field snippets.
-`TEXT_EMBEDDING` and `SCORE` are enabled in release builds; the inference
-command supports cross-cluster search; `COMPLETION` and `RERANK` have usage
-limits.
+In 9.5.0, `DEDUP` keeps one row per distinct key, for example `FROM events | DEDUP event.id`.
 
-### Vector and KNN support (9.2.0)
+## Parameters, patterns, unmapped fields, and external sources
 
-ES|QL supports `dense_vector`, a KNN function, `v_hamming` for Hamming distance,
-and `v_magnitude` for vector magnitude.
+### ES|QL parameters for identifiers and limits
 
-### Vector and full-text querying (9.3.0)
+*Attribution: 9.1.0.*
 
-Vector-similarity functions are available. KNN accepts `k` and
-`visit_percentage`.
+Use a double marker for an identifier, as in `KEEP ??field`, and a value parameter for a row limit, as in `LIMIT ?limit`.
 
-### Vector and reranking support (9.4.0)
+### Empty list parameters in ES|QL
 
-Dense vectors support equality, inequality, `COALESCE`, arithmetic, `SUM`,
-`COUNT`, `PRESENT`, and `ABSENT`. Dense-vector functions, `TEXT_EMBEDDING`, and
-`RERANK` are generally available. ES|QL adds an MMR diversification command,
-and the MMR retriever accepts `semantic_text`.
+In 9.4.1 and 9.3.5, named parameters reject empty lists. In 9.4.4, empty list query parameters are treated as null.
 
-## Time-series and metric analysis
+### ES|QL wildcard pattern lists
 
-### Sliding-window aggregations (9.3.0)
+*Attribution: 9.1.0.*
 
-Time-series aggregations accept an optional window as their second argument.
-In this release, the window must be a multiple of the `TBUCKET` or `BUCKET`
-interval and defaults to that interval. `TRANGE` is available; `DATE_TRUNC`,
-`BUCKET`, `TBUCKET`, and `DATE_DIFF` accept timezones; `DATE_PARSE` accepts
-locale and timezone arguments.
+Use `WHERE service.name LIKE ("api-*", "worker-*")` to match either wildcard pattern.
+
+### ES|QL regular-expression lists
+
+*Attribution: 9.2.0.*
+
+`RLIKE` accepts a list of alternative regex patterns, as in `WHERE service.name RLIKE ("api-.*", "worker-.*")`.
+
+### ES|QL patterns and branches
+
+*Attribution: 9.3.0.*
+
+`LIKE` and `RLIKE` accept parameterized patterns, as in `WHERE service.name RLIKE ?pattern`. `GROK` accepts multiple patterns, and `FORK` supports a single branch and cross-cluster queries.
+
+### ES|QL pattern lists on keyword and wildcard fields
+
+*Attribution: 2026-09-elasticsearch-release-notes.*
+
+Version 9.5.4 corrects `LIKE` and `RLIKE` with pattern lists on `keyword` fields mapped with `index: false` and fixes errors for these lists on `wildcard` fields. [Release note](https://github.com/elastic/elasticsearch/pull/158228)
+
+### ES|QL unmapped field policies
+
+In 9.3.0 technical preview, use `SET unmapped_fields = "nullify";` to resolve unmapped field references to null, or `SET unmapped_fields = "fail";` to reject them.
+
+### Loading unmapped fields in ES|QL
+
+*Attribution: 9.4.0.*
+
+The technical-preview `unmapped_fields="load"` mode loads unmapped values from `_source`, including synthetic source. In this mode, partially mapped `keyword` fields trigger loading automatically, and partially mapped fields of other types can be projected.
+
+```esql
+SET unmapped_fields = "load";
+FROM logs-* | KEEP extra_tag
+```
+
+### Loading unmapped fields in ES|QL branches
+
+In 9.5.0, `SET unmapped_fields = "load";` works with views, subqueries, and `FORK`. Full-text functions can use loaded unmapped fields, and partially unmapped values that cannot be implicitly converted yield null.
+
+### Flattened fields in ES|QL
+
+In 9.5.0 technical preview, `FIELD_EXTRACT` takes the literal key of a `flattened` field, including any dots. It returns a `keyword`, which is multivalued when the key holds multiple values.
+
+```esql
+FROM events
+| EVAL hostname = FIELD_EXTRACT(attributes, "host.name")
+```
+
+### ES|QL external data sources
+
+*Attribution: 9.4.0.*
+
+The external source framework supports CSV, TSV, NDJSON, Parquet, and ORC. For public object storage, the Azure, GCS, and S3 connectors accept `auth=none`.
+
+### ES|QL external source formats
+
+In 9.4.0, the external-source framework adds support for gzip, bzip2, Zstandard, LZ4, Snappy, and Brotli compression. The CSV reader supports configurable error handling and bracket-delimited multivalues.
+
+### Experimental ES|QL data federation
+
+In 9.5.0, enabling managed external data sources for S3 requires `esql.federation.enabled: true` in the server configuration and `xpack.dataFederation.enabled: true` in the UI configuration.
+
+### ES|QL external data partition options
+
+*Attribution: 2026-10-elasticsearch-release-notes.*
+
+In 9.5.5, ES|QL applies `partition_detection` and `partition_path` when querying external data. [Release note](https://github.com/elastic/elasticsearch/pull/157208)
+
+### ES|QL external dataset schema width
+
+*Attribution: 2026-11-elasticsearch-release-notes.*
+
+Version 9.5.7 caps the number of columns in schemas for external CSV, TSV, and Parquet datasets. [Release note](https://github.com/elastic/elasticsearch/pull/160944)
+
+## Aggregations, sampling, and analytics
+
+### ES|QL categorization with multiple grouping keys
+
+*Attribution: 9.0.0.*
+
+`CATEGORIZE` handles null inputs and can be combined with other grouping expressions. For example, use `STATS total = COUNT(*) BY category = CATEGORIZE(message), service.name` to count message categories by service.
+
+### ES|QL `INLINESTATS`
+
+*Attribution: 9.2.0.*
+
+The technical-preview `INLINESTATS` command adds aggregate columns while retaining input rows. It supports aggregate filters and cross-cluster queries. `TS` queries reject it.
+
+```esql
+FROM logs-* | INLINESTATS events = COUNT(*) BY host.name
+```
+
+### ES|QL `TOP` output field
+
+*Attribution: 9.3.0.*
+
+`TOP` accepts an extra output field. It ranks by the input field and returns the corresponding values from the output field.
+
+### ES|QL aggregate input types
+
+In 9.5.0, `FIRST`, `EARLIEST`, `LAST`, and `LATEST` support spatial types, `version`, `unsigned_long`, `dense_vector`, `exponential_histogram`, and `tdigest`. `TOP` also accepts `keyword` and `text` when an output field is supplied.
+
+### ES|QL unsigned extrema
+
+In 9.2.0, `MIN` and `MAX` accept `unsigned_long` inputs. [Release note reference](https://github.com/elastic/elasticsearch/pull/131694)
+
+### ES|QL sampling
+
+In 9.1.0, ES|QL adds random row sampling and a separate `SAMPLE` aggregation for sampling values within groups. [Random sampling](https://github.com/elastic/elasticsearch/pull/125570) · [Sample aggregation](https://github.com/elastic/elasticsearch/pull/127629)
+
+### ES|QL approximate analytics
+
+In 9.4.0, use the `SET approximate` query setting to opt into approximate analytical queries. [Release note reference](https://github.com/elastic/elasticsearch/pull/139908)
+
+### ES|QL approximation coverage
+
+In 9.5.0, approximate queries support `FORK`, `LOOKUP JOIN`, and `INLINESTATS`.
+
+### Grouped ES|QL change detection
+
+In 9.5.0, `CHANGE_POINT` accepts a `BY` clause to detect changes separately for each group.
+
+```esql
+FROM service-metrics
+| SORT @timestamp
+| CHANGE_POINT latency BY service.name
+```
+
+## Time-series queries and PromQL
+
+### Sliding windows in ES|QL time-series aggregations
+
+*Attribution: 9.3.0.*
+
+Pass the window as the second argument to a time-series aggregation. The window must be a multiple of the grouping bucket, and omitting it uses the bucket width.
 
 ```esql
 TS metrics
@@ -115,134 +306,341 @@ TS metrics
 | STATS avg(rate(requests, 10m)) BY TBUCKET(1m), host
 ```
 
-### Flexible windows and counter resets (9.4.0)
+### Time-series window widths
 
-Windows may be smaller than their bucket and need not be exact multiples.
-Target-count `TBUCKET` may omit bounds when the request provides a timestamp
-range.
+*Attribution: 9.4.0.*
+
+A time-series aggregation window can be shorter than the bucket width or any other duration that is valid for the aggregation, even when it is not an exact multiple. For a `10m` bucket, both `RATE(requests, 5m)` and `RATE(requests, 15m)` are valid.
 
 ```esql
 TS metrics | STATS AVG(RATE(requests, 15m)) BY TBUCKET(10m), host
 ```
 
-The default `aggregate` downsampling method stores a counter's first value and
-auxiliary reset documents so later rate calculations preserve resets.
-`last_value` retains its storage-oriented behavior.
+### ES|QL time-series grouping
 
-### Metric and series discovery (9.4.0)
+*Attribution: 9.3.0.*
 
-After `TS`, `METRICS_INFO` emits one row per metric with data stream, unit,
-metric and field types, and dimensions. `TS_INFO` emits one row per metric and
-series, with a `dimensions` JSON object for labels.
+In a `TS` query, `GROUP BY ALL` groups by the time-series dimensions and returns those dimensions as columns. `MV_EXPAND` is disallowed before `STATS` in a `TS` query.
 
-```esql
-TS my_data_stream
-| TS_INFO
-| SORT metric_name, dimensions
-```
+### ES|QL `FORK` placement in time-series queries
 
-### `aggregate_metric_double` semantics (9.4.0)
+*Attribution: 2026-11-elasticsearch-release-notes.*
 
-Non-native aggregations such as `STD_DEV` consume the average derived from the
-`sum` and `value_count` subfields. Native `min`, `max`, `sum`, `avg`, and
-`count` use their corresponding subfields.
+In 9.5.7, `TS` pipelines reject `FORK` before the first `STATS`. Put the first `STATS` ahead of `FORK` when using both commands. [Release note](https://github.com/elastic/elasticsearch/pull/165906)
 
-## Analytics, fields, and row behavior
+### ES|QL implicit timestamps and grouping
 
-### Analytics and spatial functions (9.0.0)
+*Attribution: 2026-11-elasticsearch-release-notes.*
 
-ES|QL adds `STD_DEV`, spatial extent aggregation, `ST_ENVELOPE`, `ST_XMIN`,
-`ST_XMAX`, `ST_YMIN`, and `ST_YMAX`, plus some statistics over
-`aggregate_metric_double`.
+In 9.4.10 and 9.5.7, ES|QL leaves the implicit `@timestamp` column out of `STATS` grouping keys. Specify timestamp grouping explicitly when needed. [Release note](https://github.com/elastic/elasticsearch/pull/164602)
 
-### `date_nanos` coverage (9.0.0)
+### Time-series metric discovery
 
-`date_nanos` works with `IN`, date extraction, formatting and difference,
-bucketing, comparisons with millisecond dates, and implicit casting.
+*Attribution: 9.4.0.*
 
-### Schema and output behavior (9.0.0)
+`TS metrics | METRICS_INFO` returns one row per metric with `metric_name`, `data_stream`, `unit`, `metric_type`, `field_type`, and `dimension_fields`. Use `TS metrics | TS_INFO` for one row per metric and series, including a `dimensions` column with the series’ dimension names and values as a JSON object.
 
-`CATEGORIZE` accepts nulls and multiple groupings. Initial unmapped-field
-support is present. `CASE`, `GREATEST`, and `LEAST` implicitly cast numbers.
-`RENAME` processes sequentially like `EVAL`, and text formats omit null columns.
+### Target bucket counts
 
-### Sampling and change detection (9.1.0)
+*Attribution: 9.4.0.*
 
-ES|QL adds a `SAMPLE` aggregation, random sampling, and `change_point`.
+`TBUCKET` accepts a numeric target bucket count with explicit start and end dates. Use `TBUCKET(100)` when Kibana supplies the timestamp range filter.
 
-### `INLINE STATS` (9.2.0)
+### ES|QL missing time-series values
 
-`INLINE STATS` is available in release builds as a technical preview, with
-filters and cross-cluster search.
+In 9.2.0, `ABSENT_OVER_TIME` detects missing values over a time-series aggregation interval. [Release note reference](https://github.com/elastic/elasticsearch/pull/134475)
 
-### Monitoring, patterns, and spatial fields (9.2.0)
+### `aggregate_metric_double` in ES|QL
 
-Use `ABSENT`, `ABSENT_OVER_TIME`, and list-form `RLIKE`. `MIN` and `MAX` support
-unsigned longs. Geohash, geotile, and geohex grids work with spatial processing,
-including `ST_INTERSECTS` and `ST_DISJOINT`.
+*Attribution: 9.4.0.*
 
-### Language additions (9.3.0)
+Native aggregations such as `MIN`, `MAX`, `SUM`, `AVG`, and `COUNT` use the stored metric components. Operations without native support, such as `STD_DEV`, use each input’s `sum / value_count`.
 
-ES|QL adds `MV_INTERSECTION`, `GROUP BY ALL`, `network_direction`, multiple
-patterns for `GROK`, parameterized `LIKE` and `RLIKE`, and `TOP.outputField`.
-The histogram type is available in release builds.
+### ES|QL time-series arithmetic
 
-### Functions and field coverage (9.4.0)
+In 9.4.0, `TS | STATS` accepts arithmetic across time-series aggregates, as in `TS metrics | STATS per_minute = AVG(RATE(requests)) * 60 BY TBUCKET(1m)`. Binary operators can also take `aggregate_metric_double` operands.
 
-New functions include `JSON_EXTRACT`, `MV_UNION`, `MV_DIFFERENCE`,
-`MV_INTERSECTS`, `USER_AGENT`, `REGISTERED_DOMAIN`, `URI_PART`, and a sparkline
-aggregation. Spatial additions are `ST_DIMENSION`, `ST_GEOMETRYTYPE`,
-`ST_ISEMPTY`, `ST_BUFFER`, `ST_SIMPLIFY`, and
-`ST_SIMPLIFYPRESERVETOPOLOGY`. `date_range` fields and timezone-aware date
-formatting, conversion, and arithmetic are supported.
+### Time-series metric casts
 
-### Group and row behavior (9.4.0)
+In 9.5.0, ES|QL can explicitly interpret a metric as a counter with `TO_COUNTER(requests)` or `requests::counter`, or as a gauge with `TO_GAUGE(temperature)` or `temperature::gauge`.
 
-Technical-preview `LIMIT BY` limits rows per group and accepts evaluatable
-grouping functions such as `BUCKET`. `SET approximate` enables approximate
-analytics. `ROW` can reference fields created earlier in the same row,
-`MV_EXPAND` is generally available, and technical-preview
-`unmapped_fields="load"` loads partially mapped fields.
+### PromQL in ES|QL
 
-## External sources and Prometheus
+*Attribution: 9.4.0.*
 
-### External data sources (9.4.0)
-
-External sources include Azure and Google Cloud Storage plugins,
-multi-endpoint Arrow Flight, and ORC in addition to Parquet, CSV/TSV, and
-NDJSON. Compression support includes GZIP, Zstandard, BZIP2, LZ4, Snappy, and
-Brotli. Azure, GCS, and S3 sources accept anonymous `auth=none`; CSV supports
-bracketed multivalues and configurable error policies.
-
-### PromQL and Prometheus-compatible APIs (9.4.0)
-
-Technical-preview `PROMQL` runs PromQL as a source and pipes its result into
-the remainder of an ES|QL query.
+`PROMQL` is a technical-preview source command. Name the result column before the parenthesized expression to reference it later in the pipeline.
 
 ```esql
 PROMQL index=k8s-downsampled start="2026-02-17T08:00:00Z" end="2026-02-17T09:00:00Z" step=30m avg_bytes=(avg(rate(network.total_bytes_in[30m])))
 | SORT avg_bytes DESC, step
 ```
 
-The default-enabled Prometheus plugin provides technical-preview remote write
-at `POST /_prometheus/api/v1/write`, plus instant-query, range-query, series,
-and label endpoints below `/_prometheus/api/v1/`.
+### PromQL duration parameters
 
-## Request, metadata, and cross-cluster behavior
+In 9.4.0, PromQL query durations accept parameters, so clients can vary durations without rewriting the expression.
 
-### Partial query results (9.0.0)
+### PromQL native histograms
 
-EQL supports partial shard results. Async ES|QL can return partial results on
-demand, async get supports formatting, and in-progress cross-cluster responses
-include CCS metadata.
+In 9.5.0, PromQL can query `exponential_histogram` fields with `increase()`, `sum()`, `histogram_quantile()`, `histogram_avg()`, `histogram_count()`, and `histogram_sum()`.
 
-### Cross-cluster querying is generally available (8.19.0)
+### PromQL on nanosecond timestamps
 
-ES|QL cross-cluster querying is generally available rather than technical
-preview.
+In 9.5.1, PromQL can query indices whose timestamp field is mapped as `date_nanos`.
 
-### Request and metadata controls (9.2.0)
+### PromQL union
 
-ES|QL adds `SET`, multivalued query parameters, and
-`include_execution_metadata`; `_tsid` is available through `METADATA`.
-Profiling requests are rejected for text response formats.
+In 9.5.0, PromQL supports the top-level `or` set operator, such as `process_cpu_seconds_total or node_cpu_seconds_total`.
+
+### ES|QL cumulative T-Digest warnings
+
+*Attribution: 2026-10-elasticsearch-release-notes.*
+
+In 9.5.5, encountering a cumulative T-Digest histogram produces an ES|QL warning and the query can continue. [Release note](https://github.com/elastic/elasticsearch/pull/160534)
+
+## Date, numeric, multivalue, and string expressions
+
+### Sequential ES|QL renaming
+
+*Attribution: 9.0.0.*
+
+Each rename in a `RENAME` command sees the result of earlier renames in that command. `ROW a = 1 | RENAME a AS b, b AS c` returns the single column `c`.
+
+### References within `ROW`
+
+*Attribution: 9.4.0.*
+
+A `ROW` expression can reference a column defined earlier in the same command, for example `ROW a = 1, b = a + 1`.
+
+### ES|QL nanosecond dates
+
+*Attribution: 9.0.0.*
+
+`date_nanos` works with `IN`, `BUCKET`, `DATE_DIFF`, `DATE_EXTRACT`, and `DATE_FORMAT`. Comparisons can mix nanosecond and millisecond date values.
+
+### ES|QL date expressions
+
+*Attribution: 9.1.0.*
+
+`DATE_TRUNC` accepts arbitrary intervals such as `DATE_TRUNC(7 minutes, @timestamp)`. Inline casts accept the `::date` spelling.
+
+### ES|QL time zones, locales, and date operations
+
+*Attribution: 9.3.0.*
+
+The request `time_zone` applies to `KQL` and `QSTR`. `DATE_TRUNC`, `BUCKET`, `TBUCKET`, and `DATE_DIFF` support time zones, and `DATE_PARSE` accepts locale and time-zone arguments.
+
+In 9.4.0, `DATE_FORMAT`, `TO_DATETIME`, `TO_DATE_NANOS`, `TO_STRING`, and `TRANGE` support time zones, and the query response formats dates using the requested time zone. In 9.3.0, `DATE_TRUNC` can be used in `TS` queries.
+
+### ES|QL `TRANGE` null arguments
+
+*Attribution: 2026-10-elasticsearch-release-notes.*
+
+Versions 9.4.8 and 9.5.5 reject `TRANGE` queries when either the start or the offset is null. [Release note](https://github.com/elastic/elasticsearch/pull/159125)
+
+### Date ranges in ES|QL
+
+In 9.5.0 technical preview, ES|QL supports `date_range` with `TO_DATE_RANGE`, `TO_RANGE`, `RANGE_MIN`, `RANGE_MAX`, `RANGE_CONTAINS`, `RANGE_INTERSECTS`, and `RANGE_WITHIN`. These fields also work with generic functions such as `COUNT`, `PRESENT`, `ABSENT`, and multivalue functions.
+
+### Geographic decay origins in ES|QL
+
+In 9.5.0, a `geo_point` origin for `DECAY` uses latitude followed by longitude.
+
+### ES|QL rounding points
+
+In 9.1.0, `ROUND_TO` rounds values down to points you supply. For example, `ROW value = 17 | EVAL band = ROUND_TO(value, 0, 10, 20)` returns a band of `10`. [Release note reference](https://github.com/elastic/elasticsearch/pull/128278)
+
+### Mixed numeric arguments in ES|QL
+
+`CASE`, `GREATEST`, and `LEAST` implicitly convert mixed numeric inputs to a common type. For example, `ROW result = GREATEST(1, 2.5)` returns `2.5`. [Release note](https://github.com/elastic/elasticsearch/pull/122601)
+
+### ES|QL `CASE` conditions with list values
+
+*Attribution: 2026-11-elasticsearch-release-notes.*
+
+In 9.4.9 and 9.5.6, `CASE` accepts a single-element boolean list as a condition, as in `ROW result = CASE([true], "yes", "no")`. Conditions with multiple values emit the `single-value function encountered multi-value` warning. [Release note](https://github.com/elastic/elasticsearch/pull/157956)
+
+### ES|QL multivalue set operations
+
+ES|QL adds `MV_INTERSECTION` in 9.3.0 and `MV_UNION`, `MV_DIFFERENCE`, and `MV_INTERSECTS` in 9.4.0. For example, `ROW a = [1, 2], b = [2, 3] | EVAL shared = MV_INTERSECTION(a, b), overlaps = MV_INTERSECTS(a, b)` returns the shared value and whether the inputs overlap.
+
+### Multivalue containment in ES|QL
+
+In 9.2.0, `MV_CONTAINS` tests whether one multivalued expression contains every value in another. For example, `ROW tags = ["web", "prod", "us"] | WHERE MV_CONTAINS(tags, ["web", "prod"])`. [Release note reference](https://github.com/elastic/elasticsearch/pull/133636)
+
+### Hashing values in ES|QL
+
+Use `HASH` with an algorithm and a string, as in `ROW digest = HASH("SHA-256", "hello")`. [Release note](https://github.com/elastic/elasticsearch/pull/117989)
+
+### ES|QL base64 decoding
+
+In 9.4.5 and 9.5.1, `FROM_BASE64` returns null with a warning when the decoded bytes are invalid UTF-8.
+
+### Reversing strings with CRLF in ES|QL
+
+*Attribution: 2026-09-elasticsearch-release-notes.*
+
+In 9.4.7 and 9.5.4, string reversal treats CRLF as a single unit. A `\r\n` pair keeps that order in the result. [Release note](https://github.com/elastic/elasticsearch/pull/158745)
+
+### ES|QL circuit breaking for large values
+
+*Attribution: 2026-10-elasticsearch-release-notes.*
+
+In 9.4.8 and 9.5.5, memory allocations by the Base64 functions, `MV_CONCAT`, and `MV_ZIP` can trip a circuit breaker. [Release note](https://github.com/elastic/elasticsearch/pull/159659)
+
+## Parsing, JSON, IP, and spatial operations
+
+### ES|QL JSON extraction
+
+`JSON_EXTRACT` is generally available in 9.5.0. Calling it on `_source` produces a warning when `_source` is null.
+
+### ES|QL geolocation
+
+In 9.5.0, use the ES|QL `IP_LOCATION` command to enrich IP addresses with geolocation data.
+
+### ES|QL event parsing
+
+In 9.4.0, ES|QL provides the `USER_AGENT`, `REGISTERED_DOMAIN`, and `URI_PART` commands to parse browser details, registered domains, and URI components. In 9.3.0, the `NETWORK_DIRECTION` function classifies traffic direction from IP addresses.
+
+### ES|QL Grok timeout
+
+In 9.3.8 and 9.4.4, a watchdog limits the time ES|QL `GROK` spends matching a pattern.
+
+### ES|QL `GROK` conversion warnings
+
+*Attribution: 2026-10-elasticsearch-release-notes.*
+
+In 9.4.8 and 9.5.5, ES|QL `GROK` emits a warning when a capture fails conversion to the type declared in the pattern. [Release note](https://github.com/elastic/elasticsearch/pull/160574)
+
+### ES|QL spatial functions
+
+In 9.4.0, `ST_CENTROID_AGG` accepts `geo_shape` and `cartesian_shape`. ES|QL also adds `ST_DIMENSION`, `ST_GEOMETRYTYPE`, `ST_ISEMPTY`, `ST_BUFFER`, `ST_SIMPLIFY`, and `ST_SimplifyPreserveTopology` for inspecting and transforming geometries.
+
+### ES|QL spatial set operations
+
+In 9.5.0, ES|QL provides `ST_UNION`, `ST_INTERSECTION`, `ST_DIFFERENCE`, and `ST_SYMDIFFERENCE` for combining or comparing geometries.
+
+### Spatial bounds in ES|QL
+
+Use `ST_ENVELOPE(geometry)` for the bounds of one geometry and `ST_EXTENT_AGG(geometry)` for the bounds across rows. For example, `FROM places | STATS bounds = ST_EXTENT_AGG(location) | EVAL west = ST_XMIN(bounds)` reads one coordinate of the aggregate bounds. `ST_XMAX`, `ST_YMIN`, and `ST_YMAX` are also available. [Extent aggregation](https://github.com/elastic/elasticsearch/pull/117451) · [Envelope and accessors](https://github.com/elastic/elasticsearch/pull/116964)
+
+### Collecting spatial values in ES|QL
+
+`VALUES` accepts spatial fields, so `FROM places | STATS locations = VALUES(location) BY region` can collect distinct geometries by region. [Release note](https://github.com/elastic/elasticsearch/pull/122886)
+
+### ES|QL geographic grid predicates
+
+In 9.2.0, `ST_INTERSECTS` and `ST_DISJOINT` accept geohash, geotile, and geohex grid values. [Release note reference](https://github.com/elastic/elasticsearch/pull/133546)
+
+## Vectors, inference, and snippets
+
+### ES|QL vector queries
+
+*Attribution: 9.2.0.*
+
+ES|QL supports `dense_vector` fields and the `KNN` search function. Use `V_HAMMING` to compute Hamming distance between dense vectors and `V_MAGNITUDE` to get a vector’s magnitude.
+
+### ES|QL `KNN` search breadth
+
+*Attribution: 9.3.0.*
+
+The `KNN` options map accepts `k` and `visit_percentage`, for example `KNN(embedding, [1.0, 0.0], {"k": 10, "visit_percentage": 5})`.
+
+### Dense vectors in ES|QL
+
+*Attribution: 9.4.0.*
+
+`dense_vector` values support equality, scalar and vector arithmetic, `COALESCE`, `SUM`, `COUNT`, `PRESENT`, and `ABSENT`. Dense-vector functions, including `TEXT_EMBEDDING`, and the `RERANK` command are generally available.
+
+### ES|QL `COMPLETION`
+
+*Attribution: 9.1.0.*
+
+The technical-preview `COMPLETION` command runs text generation through an inference endpoint from within a query pipeline.
+
+### ES|QL inference availability
+
+*Attribution: 9.3.0.*
+
+`TEXT_EMBEDDING` is available in release builds. Inference commands support cross-cluster queries, and `COMPLETION` and `RERANK` have usage limits.
+
+### ES|QL text chunks and snippets
+
+*Attribution: 9.3.0.*
+
+`CHUNK` and `TOP_SNIPPETS` are in technical preview. `CHUNK` accepts an optional `chunking_settings` argument, and `TOP_SNIPPETS` returns the best snippets for a field.
+
+### ES|QL snippets
+
+In 9.5.0, `TOP_SNIPPETS` supports highlighting, analyzer selection, and ordering.
+
+### Unresolved ES|QL MMR query vectors
+
+*Attribution: 2026-09-elasticsearch-release-notes.*
+
+In 9.4.7 and 9.5.4, an unresolved query vector for ES|QL `MMR` returns HTTP `400`. [Release note](https://github.com/elastic/elasticsearch/pull/158301)
+
+## Metadata, response formats, and asynchronous queries
+
+### ES|QL request options
+
+*Attribution: 9.2.0.*
+
+Query parameters can be multivalued, and `include_execution_metadata` requests execution metadata. Text response formats reject `profile`.
+
+### ES|QL metadata
+
+In 9.4.0, ES|QL can expose project metadata for cross-project search and the mapper-size plugin's `_size` metadata. For an index with that plugin and field enabled, use `FROM events METADATA _size | KEEP _size`. In 9.3.0, `include_execution_metadata` also returns execution metadata for local-only queries.
+
+### Time-series identifier metadata in ES|QL
+
+In 9.2.0, select `_tsid` as metadata to use the time-series identifier in the pipeline, for example `FROM metrics-* METADATA _tsid | KEEP _tsid`. [Release note reference](https://github.com/elastic/elasticsearch/pull/135204)
+
+### ES|QL `METADATA` in subqueries and views
+
+*Attribution: 2026-10-elasticsearch-release-notes.*
+
+Version 9.5.5 fixes the handling of `METADATA` with subqueries and extends it to logical views. [Release note](https://github.com/elastic/elasticsearch/pull/157233)
+
+### Null columns in ES|QL text output
+
+Text response formats omit columns whose values are all null. Consumers that require a fixed set of columns can request JSON. [Release note](https://github.com/elastic/elasticsearch/pull/117643)
+
+### ES|QL Arrow date output
+
+In 9.5.0, Arrow output supports `date_nanos` and `date_range` columns.
+
+### ES|QL Arrow output and all-null columns
+
+*Attribution: 2026-11-elasticsearch-release-notes.*
+
+In 9.5.6, Arrow responses honor `drop_null_columns`. Set `"drop_null_columns": true` in the query request body to omit columns whose values are all null. [Release note](https://github.com/elastic/elasticsearch/pull/163009)
+
+### Async ES|QL results
+
+*Attribution: 9.0.0.*
+
+Clients can request partial results while an async query is running and inspect cross-cluster metadata before completion. Async retrieval supports response formatting, for example `GET /_query/async/<id>?format=csv`.
+
+### ES|QL async expiry
+
+In 9.2.8 and 9.3.3, expiry cancels an ES|QL async query that is still running.
+
+### Cancelled ES|QL queries
+
+*Attribution: 2026-11-elasticsearch-release-notes.*
+
+In 9.4.10 and 9.5.7, cancellation fails the query even when partial results are enabled. [Release note](https://github.com/elastic/elasticsearch/pull/163047)
+
+## Cross-cluster availability and licensing
+
+### ES|QL cross-cluster licensing
+
+*Attribution: 9.0.0.*
+
+Cross-cluster ES|QL queries require an Enterprise license.
+
+### ES|QL cross-cluster querying is generally available
+
+*Attribution: 8.19.0.*
+
+Cross-cluster ES|QL queries move from technical preview to general availability in 8.19.0 and 9.1.0.

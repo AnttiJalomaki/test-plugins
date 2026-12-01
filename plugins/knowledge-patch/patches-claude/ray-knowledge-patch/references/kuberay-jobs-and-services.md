@@ -1,94 +1,95 @@
 # KubeRay Jobs and Services
 
-## Bootstrap a RayCluster and reach the head service
+## RayJob submission and retries
 
-Installing the `kuberay/ray-cluster` chart creates a RayCluster custom resource.
-The operator creates its head and worker Pods. Select cluster Pods with
-`ray.io/cluster=<name>`. The generated head service exposes the Dashboard and
-Ray Jobs endpoint on port 8265.
+### RayJob submission modes
 
-```sh
-helm install raycluster kuberay/ray-cluster --version 1.6.0
-kubectl get pods --selector=ray.io/cluster=raycluster-kuberay
-kubectl port-forward service/raycluster-kuberay-head-svc 8265:8265
-ray job submit --address http://localhost:8265 -- python app.py
-```
-
-## Choose a RayJob cluster model
-
-A RayJob can embed `rayClusterSpec`, causing KubeRay to create a cluster, or use
-`clusterSelector` to target an existing RayCluster. The operator submits
-`entrypoint` after the cluster becomes ready.
-
-`runtimeEnvYAML` is a multiline YAML string. `jobId`, `metadata`, and entrypoint
-CPU, GPU, and custom-resource fields map to Ray Jobs submission options.
+`K8sJobMode` (the default) creates a submitter Kubernetes Job, `HTTPMode` submits from the operator, and alpha `InteractiveMode` waits for the user to submit to the cluster. `SidecarMode` injects the submitter into the head Pod and requires `restartPolicy: Never` on that Pod. It excludes `clusterSelector`, `submitterPodTemplate`, and `submitterConfig`.
 
 ```yaml
 spec:
-  rayClusterSpec: ...
-  entrypoint: python /home/ray/app.py
-  runtimeEnvYAML: |
-    pip:
-      - requests==2.26.0
-    env_vars:
-      KEY: "VALUE"
+  submissionMode: SidecarMode
+  rayClusterSpec:
+    headGroupSpec:
+      template:
+        spec:
+          restartPolicy: Never
 ```
 
-## Choose a submission mode
+### Custom RayJob submitters
 
-- `K8sJobMode` is the default and creates a submitter Kubernetes Job.
-- `HTTPMode` makes the operator submit directly.
-- `InteractiveMode` is alpha and waits for user submission.
-- `SidecarMode` injects the submitter into the head Pod. It requires the head
-  Pod restart policy to be `Never` and does not support `clusterSelector`,
-  `submitterPodTemplate`, or `submitterConfig`.
-
-`submitterPodTemplate` applies only to `K8sJobMode`. KubeRay injects
-`RAY_DASHBOARD_ADDRESS` as `$HEAD_SERVICE:$DASHBOARD_PORT` and
-`RAY_JOB_SUBMISSION_ID` from `RayJob.Status.JobId`.
-
-## Separate retry scopes and deadlines
-
-Top-level `backoffLimit`, added in KubeRay 1.2.0, defaults to zero. Each retry
-creates a new RayCluster. `submitterConfig.backoffLimit` instead retries the
-submitter Kubernetes Job and defaults to two.
-
-`preRunningDeadlineSeconds` fails a job with `PreRunningDeadlineExceeded` when
-deployment does not reach `Running`; zero disables this deadline.
-`activeDeadlineSeconds` bounds the time to reach `Complete` or `Failed` and
-reports `DeadlineExceeded`. Completion is represented separately as
-`status.jobStatus: SUCCEEDED` and `status.jobDeploymentStatus: Complete`.
-
-## Configure cleanup and suspension
-
-`shutdownAfterJobFinishes` defaults to false. `ttlSecondsAfterFinished` applies
-only when shutdown is enabled. With shutdown enabled, setting the operator
-environment variable `DELETE_RAYJOB_CR_AFTER_JOB_FINISHES=true` also deletes the
-RayJob custom resource and everything it created.
-
-KubeRay 1.6.0 provides beta `deletionStrategy` behind the
-`RayJobDeletionPolicy` feature gate. Rules can trigger `DeleteWorkers`,
-`DeleteCluster`, `DeleteSelf`, or `DeleteNone` for `SUCCEEDED` or `FAILED`, with
-an optional per-rule TTL. This enables staged cleanup.
-
-Rules-based cleanup is incompatible with `shutdownAfterJobFinishes` and the
-global `ttlSecondsAfterFinished`. The older `onSuccess` and `onFailure` style is
-deprecated.
-
-Setting `suspend: true` deletes the RayCluster and submitter. Do not change it
-manually when Kueue controls RayJob scheduling.
-
-## Reach RayService applications
-
-RayService manages an underlying RayCluster and Ray Serve applications.
-`serveConfigV2` supports multi-application Serve configuration. Once Serve has
-endpoints, RayService reports `Ready=True` and creates:
-
-- A head service for Dashboard access on port 8265.
-- A Serve service for application HTTP traffic on port 8000.
+`submitterPodTemplate` applies only in `K8sJobMode`. KubeRay injects `RAY_DASHBOARD_ADDRESS` as the head Service hostname and Dashboard port, and `RAY_JOB_SUBMISSION_ID` as the RayJob's `status.jobId`.
 
 ```sh
-kubectl get rayservice
+ray job submit --address="http://$RAY_DASHBOARD_ADDRESS" --submission-id="$RAY_JOB_SUBMISSION_ID" -- python /home/ray/samples/sample_code.py
+```
+
+### RayJob retry scopes
+
+`spec.backoffLimit` defaults to `0` and creates a new RayCluster for each RayJob retry. `spec.submitterConfig.backoffLimit` defaults to `2` and retries the submitter Kubernetes Job.
+
+### RayJob deployment deadlines
+
+`spec.preRunningDeadlineSeconds` fails the deployment with `PreRunningDeadlineExceeded` if it fails to reach `Running` in time, and `0` disables the deadline. `spec.activeDeadlineSeconds` fails the deployment with `DeadlineExceeded` if it fails to reach `Complete` or `Failed` in time.
+
+## Suspension, shutdown, and deletion policies
+
+### RayJob suspension
+
+Setting `spec.suspend: true` deletes the RayCluster and submitter created for the RayJob. Let Kueue manage this field when it schedules the RayJob.
+
+### RayJob shutdown and resource deletion
+
+Enable `spec.shutdownAfterJobFinishes` to delete the RayCluster after the job finishes and `spec.ttlSecondsAfterFinished` elapses (default `0`). To also delete the RayJob and its owned resources, set `DELETE_RAYJOB_CR_AFTER_JOB_FINISHES=true` on the KubeRay operator and enable `shutdownAfterJobFinishes` on the RayJob.
+
+### Status-based RayJob cleanup
+
+With the `RayJobDeletionPolicy` feature gate enabled, KubeRay 1.6.0 supports beta `spec.deletionStrategy.deletionRules` for `SUCCEEDED` or `FAILED` jobs. Actions are `DeleteWorkers`, `DeleteCluster`, `DeleteSelf`, or `DeleteNone`. When using rules, omit `shutdownAfterJobFinishes` and `ttlSecondsAfterFinished` and set delays on the individual rules.
+
+```yaml
+spec:
+  deletionStrategy:
+    deletionRules:
+      - policy: DeleteWorkers
+        condition:
+          jobStatus: SUCCEEDED
+      - policy: DeleteCluster
+        condition:
+          jobStatus: SUCCEEDED
+          ttlSeconds: 300
+```
+
+## RayService readiness and endpoints
+
+### RayService readiness and endpoints
+
+Inspect the RayService's `Ready` condition for `True` with reason `NonZeroServeEndpoints`. Use `<rayservice>-serve-svc` for application HTTP traffic (typically port 8000) and `<rayservice>-head-svc` for the active RayCluster's Dashboard (port 8265).
+
+```sh
 kubectl describe rayservices.ray.io rayservice-sample
 kubectl port-forward svc/rayservice-sample-head-svc 8265:8265
 ```
+
+## Authentication, scaling, and diagnostics
+
+### Kubernetes token and RBAC configuration
+
+**Kubernetes token authentication (2.54.0).**
+
+Kubernetes token authentication now uses separate configuration in place of `RAY_AUTH_MODE=k8s` and reads tokens from a dedicated service-account path. Update the Kubernetes authorization verb to `ray:write`.
+
+**KubeRay service-account naming for RBAC (2.55.0).**
+
+Use the `RayCluster` name as the `ServiceAccount` name when configuring Kubernetes RBAC authentication for Ray.
+
+### Kubernetes in-place worker scaling (2.56.0)
+
+Autoscaler v2 supports in-place CPU and memory resizing of existing worker pods on Kubernetes 1.35 through the KubeRay in-place pod resizing provider.
+
+### Autoscaler v2 worker groups (2.56.0)
+
+Autoscaler v2 supports selecting worker groups by priority. On KubeRay, `noDriverTimeoutSeconds` controls cluster termination after a period without a driver.
+
+### Kubernetes Pod events in the Dashboard (2.58.0)
+
+The Ray Dashboard head captures Kubernetes Pod events for cluster troubleshooting.

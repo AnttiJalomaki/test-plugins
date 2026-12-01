@@ -10,115 +10,118 @@ metadata:
 
 # TypeScript Knowledge Patch
 
-Use this guide when upgrading compiler configuration, choosing module settings,
-adopting the native compiler, or repairing newly exposed type and JavaScript
-checking errors. Follow the linked references when a migration needs all edge
-cases and compatibility details.
+Load this skill when upgrading TypeScript configuration, resolving changed type
+checks, migrating JavaScript and JSDoc, or adopting the native compiler and its
+editor tooling. Follow the topic references for complete guidance and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Configuration, modules, and project migration](references/configuration-and-modules.md) | Generated configs, changed defaults, module modes, resolution, removed options, syntax migrations, and explicit-file compilation |
-| [JavaScript and JSDoc migration](references/javascript-and-jsdoc.md) | Parameter checking, removed JSDoc forms, constructor functions, variadics, overloads, expandos, CommonJS, and declaration emit |
-| [Native compiler and tooling](references/native-compiler-and-tooling.md) | Stable and preview packages, compiler API compatibility, editor support, emit/watch limits, worker controls, build concurrency, and hover tooling |
-| [Types and standard libraries](references/types-and-standard-library.md) | Buffer typing, inference changes, ES2025, Temporal, collection upserts, iterable DOM declarations, and Unicode template inference |
+| [Configuration and modules](references/configuration-and-modules.md) | Compiler defaults, emitted paths, ambient types, deprecated options and syntax, module resolution, imports, CLI inputs |
+| [JavaScript and JSDoc](references/javascript-and-jsdoc.md) | Declaration output, required arguments, JSDoc types and scope, overloads, classes, expando properties, CommonJS |
+| [Native compiler and tooling](references/native-compiler-and-tooling.md) | Installation, compiler API consumers, nightlies, editors, preview emit limits, compiler workers, native AST offsets |
+| [Types and standard libraries](references/types-and-standard-library.md) | Buffer assignability, generic inference, type ordering, declaration checks, Unicode inference, library APIs |
 
-## Migration-first quick reference
+## Breaking changes and deprecations
 
-### Re-pin configuration that relied on old defaults
+### Compiler defaults and output paths
 
-Compiler defaults now favor modern, strict projects. Audit every inherited or
-omitted option before accepting an upgrade:
+The compiler defaults are `strict: true`, `module: esnext`, `target: es2025`,
+`noUncheckedSideEffectImports: true`, and `libReplacement: false`. Set `target`
+explicitly to pin the emit level: its default follows the latest supported
+yearly ECMAScript edition.
 
-| Setting | New behavior | Typical migration action |
-| --- | --- | --- |
-| `strict` | Defaults to `true` | Fix strictness errors or explicitly preserve the old value temporarily |
-| `module` | Defaults to `esnext` | Choose a runtime-appropriate mode explicitly |
-| `target` | Floats with the current year and is currently `es2025` | Pin a target when reproducible output matters |
-| `noUncheckedSideEffectImports` | Defaults to `true` | Add declarations for intentional side-effect-only imports |
-| `libReplacement` | Defaults to `false` | Set `true` only when replacement library packages are required |
-| `rootDir` | Defaults to the `tsconfig.json` directory | Set the previous source root explicitly to preserve output paths |
-| `types` | Omission behaves like `[]` | List global packages such as `node` or `jest` explicitly |
+With a `tsconfig.json`, `rootDir` defaults to the config's directory. Set
+`"rootDir": "./src"` if earlier inference emitted `src/index.ts` as
+`dist/index.js` and the new default emits it as `dist/src/index.js`.
 
-Imported declarations still work when `types` is empty. Use `types: ["*"]` only
-as a temporary compatibility bridge for automatic global `@types` discovery.
+The default `types` list is empty. Add `"types": ["node", "jest"]` under
+`compilerOptions` when those installed packages' ambient declarations are needed.
+Use `"types": ["*"]` to restore discovery of all visible `@types` packages.
 
-### Replace retired resolution and emit choices
+A plain `tsc --init` sets `moduleDetection` to `force` and enables
+`verbatimModuleSyntax`, `isolatedModules`, `noUncheckedSideEffectImports`,
+`declaration`, `declarationMap`, and `sourceMap` in the generated config.
 
-| Old choice | Replacement or action |
-| --- | --- |
-| `moduleResolution: "node"` or `"node10"` | Use `bundler`, `nodenext`, or `node20` |
-| Classic module resolution | Migrate; it is removed |
-| `module: "amd"`, `"umd"`, `"systemjs"`, or `"none"` | Move to a supported ESM or CommonJS strategy |
-| `outFile` | Use per-module output and a bundler when one artifact is needed |
-| `target: "es5"` | Target at least ES2015 |
-| Explicit `downlevelIteration` | Remove the deprecated setting and validate emitted iteration behavior |
-| `baseUrl` as a bare-import search root | Remove it and put config-relative prefixes directly in `paths` |
+### Buffer types and generic inference
 
-`ignoreDeprecations: "6.0"` is only a temporary bridge for options that are
-still deprecated rather than removed. Do not build a long-term configuration
-around it.
+A plain `Uint8Array` with its default `ArrayBufferLike` backing type can fail a
+DOM `BufferSource` check. Specify `Uint8Array<ArrayBuffer>` for views backed by
+an `ArrayBuffer`, pass `.buffer` to APIs taking the backing buffer, and update
+`@types/node` first if errors involve Node.js `Buffer`.
 
-### Update syntax whose legacy form now errors
+Fixes for leaked type variables can change inferred types or cause new errors
+in existing generic calls. Pass intended type arguments explicitly when
+inference changes after upgrading.
 
-```ts
-namespace Utilities {
-  export const ready = true;
-}
+TypeScript 6.0 can report new errors in function expressions passed to generic
+calls, especially generic JSX component callbacks. If a JSX callback fails
+because of inference, supply the component's type argument explicitly.
 
-import data from "./data.json" with { type: "json" };
-const lazyData = import("./data.json", { with: { type: "json" } });
-```
+### Replace deprecated configuration
 
-- Replace `module Foo {}` with `namespace Foo {}`. Ambient
-  `declare module "name"` declarations remain supported.
-- Replace static and dynamic import assertions with `with` attributes.
-- Replace `/// <reference no-default-lib="true"/>` with `noLib` or
-  `libReplacement` configuration.
-- Remove attempts to disable `esModuleInterop`,
-  `allowSyntheticDefaultImports`, or strict-mode semantics.
+- The `es5` target and any explicit `downlevelIteration` setting, including
+  `false`, are deprecated. Use an external compiler for ES5 output.
+- Use external build tooling for projects depending on `outFile` or the legacy
+  `amd`, `umd`, `systemjs`, or `none` module modes.
+- Migrate from `node` / `node10` or `classic` resolution to `--module nodenext`
+  for direct Node.js execution, or pair `--moduleResolution bundler` with
+  `--module preserve` for bundled projects.
+- `baseUrl` is deprecated and its implicit lookup root behavior is going away.
+  Replace `"baseUrl": "./src"` plus `"paths": { "@app/*": ["app/*"] }` with
+  `"paths": { "@app/*": ["./src/app/*"] }`. Add `"*": ["./src/*"]` to `paths`
+  only if bare imports previously relied on resolution under `src`.
+- `esModuleInterop: false` and `allowSyntheticDefaultImports: false` are
+  deprecated. With interop enabled, use a default import for callable CommonJS
+  exports, such as `import express from "express"`.
+- `alwaysStrict: false` is deprecated. Update scripts depending on sloppy-mode
+  syntax or sloppy-mode `this` behavior.
 
-### Preserve project layout and config intent
+Set `ignoreDeprecations` to `"6.0"` to keep using options that TypeScript 6.0
+deprecates and still supports. TypeScript 7.0 removes those deprecated options.
 
-An omitted `rootDir` in a project config now means the config directory, not
-the inferred common source directory. Pin it when using `outDir`:
+### Syntax, directives, and compiler inputs
 
-```json
-{
-  "compilerOptions": {
-    "rootDir": "./src",
-    "outDir": "./dist"
-  },
-  "include": ["./src"]
-}
-```
+Replace `module Foo {}` with `namespace Foo {}`. Use `declare module "foo" {}`
+for ambient modules. The deprecation of import assertions also covers dynamic
+imports' `assert` option; use
+`import("./config.json", { with: { type: "json" } })`.
 
-Running `tsc file.ts` beside a `tsconfig.json` reports TS5112 because named
-files would otherwise bypass the config. Use the project normally, or use
-`tsc --ignoreConfig file.ts` when default compilation is intentional.
+Replace `/// <reference no-default-lib="true"/>` with `noLib` to omit default
+library declarations, or use `libReplacement` to substitute library declarations.
+TypeScript 6.0 ignores `/// <amd-module name="my-module" />`.
 
-### Repair typed-array and backing-buffer errors
+If `tsconfig.json` is present, `tsc foo.ts` reports TS5112. Run
+`tsc --ignoreConfig foo.ts` to compile the file on its own, or
+`tsc -p tsconfig.json` to compile the configured project.
 
-Do not assume that a typed array or Node.js `Buffer` is an `ArrayBuffer`.
-Update `@types/node` first for `Buffer` failures, then make the backing type or
-conversion explicit:
+### JavaScript and JSDoc migration
 
-```ts
-declare function consume(value: ArrayBuffer): void;
+For the native port, review generated JavaScript `.d.ts` files before publishing:
+their shape can change, especially with source errors or errors suppressed by
+`@ts-ignore` or `@ts-expect-error`.
 
-const bytes: Uint8Array<ArrayBuffer> = new Uint8Array([1, 2, 3]);
-consume(bytes.buffer);
-```
+- Required parameters typed `any`, `unknown`, or `undefined` must be supplied
+  even with `strict: false`; calls may still omit a parameter typed `void`.
+- Use `typeof value` for a value's type in JSDoc. Use `any` and `string`
+  explicitly where code relied on the old treatment of `Object` and `String`.
+- JSDoc `{...number}` means `{number[]}`. Variadic calls need a declared rest
+  parameter even when the function reads `arguments`.
+- TypeScript 7 ignores `@overload` on arrows and other function expressions.
+  Declare multiple call signatures in a variable-level `@type`, with an
+  implementation return annotation satisfying all signatures.
+- Migrate constructor functions and prototype assignments to `class` syntax,
+  including functions tagged with `@class` or `@constructor`.
+- Replace postfix `T!` in JSDoc types with `T`.
 
-Review APIs mentioning `ArrayBufferLike`, `BufferSource`, or
-`Uint8Array<ArrayBufferLike>` rather than hiding the error with a cast.
+The JavaScript reference includes the remaining JSDoc, property-initialization,
+and CommonJS migration rules and examples.
 
-### Keep API-dependent tools on a compatible compiler
+### Compiler API and embedded tooling
 
-The native compiler does not implement the JavaScript `typescript` compiler
-API. Type-check with the native compiler, but keep the compatibility package
-for linters, formatters, or extensions that import that API:
+Tools using the programmatic compiler API, such as `typescript-eslint`, still
+need the 6.0 API. Keep that API at `typescript` with these package aliases:
 
 ```json
 {
@@ -129,80 +132,84 @@ for linters, formatters, or extensions that import that API:
 }
 ```
 
-This alias gives API-dependent tools the package name they expect while the
-native compiler remains separately addressable.
+Run the 7.0 compiler with `npx tsc` or the 6.0 compiler with `npx tsc6`.
+Keep TypeScript 6.0 for tooling that embeds the compiler in Vue, MDX, Astro,
+and Svelte workflows. Angular projects can use the 7.0 `tsc` for project-wide
+checks and keep 6.0 for editor template checking.
 
-## Module selection
+The TypeScript 7 language service uses LSP. In VS Code, the
+`TypeScriptTeam.native-preview` extension can toggle back to the built-in
+TypeScript service for workspaces using legacy language-service plugins.
 
-| Project shape | Recommended settings |
-| --- | --- |
-| Node.js 20 with pinned semantics | `module: "node20"`; the implied target is `es2023` unless overridden |
-| Node.js tracking current behavior | `module: "nodenext"`; its implied target floats at `esnext` |
-| Bundled ESM | Prefer `module: "preserve"` with `moduleResolution: "bundler"` |
-| CommonJS during a resolver migration | `module: "commonjs"` with `moduleResolution: "bundler"` is supported |
+## Migration checks and tools
 
-Both `nodenext` and `bundler` resolution understand package `imports` entries
-beginning with `#/`:
+In TypeScript 6.0, run `tsc --stableTypeOrdering` to use TypeScript 7.0's type
+ordering when comparing declaration output or diagnostics. If it exposes an
+inference error, try an explicit type argument or an annotation on the value
+passed to the generic function. TypeScript 7.0 always uses stable type ordering;
+remove any `stableTypeOrdering: false` setting when upgrading.
 
-```json
-{
-  "imports": { "#/*": "./dist/*" }
-}
-```
+The native compiler reports declaration conflicts at every contributing
+declaration. A conflict involving a source file can report an error there even
+with `skipLibCheck` enabled. A declaration file's
+`/// <reference no-default-lib="true" />` no longer exempts it from checking
+under `skipDefaultLibCheck` in TypeScript 7.0.
 
-## Deferred module evaluation
+The experimental [ts5to6](https://github.com/andrewbranch/ts5to6) codemod can
+adjust `baseUrl` and `rootDir` across a codebase during the upgrade.
 
-`import defer` loads a module graph but postpones evaluation until code first
-reads an export. It accepts only a namespace import and is emitted unchanged:
+## Module and library features
+
+### Module modes and imports
+
+Use `--module node20` to pin module behavior to Node.js 20. When `target` is
+omitted, this mode defaults to `es2023`.
+
+TypeScript 6.0 also accepts `--moduleResolution bundler --module commonjs` for
+projects needing CommonJS emit during migration.
+
+With `moduleResolution` set to `nodenext` or `bundler`, a package can use
+`"imports": { "#/*": "./dist/*" }` in `package.json` and write
+`import "#/utils.js"`. On Node.js 20, use a release supporting the `#/` prefix.
+
+Use `import defer` with `--module preserve` or `--module esnext`. TypeScript
+emits the namespace import as written, so runtime or bundler support is needed.
 
 ```ts
 import defer * as feature from "./feature.js";
-
-feature.start(); // first export access triggers evaluation
+console.log(feature.value);
 ```
 
-Use `module: "preserve"` or `"esnext"`, and confirm that the runtime or bundler
-supports the emitted syntax.
+### Standard-library declarations
 
-## Standard-library additions
+- Use `es2025` as a `target` or `lib` value for declarations including
+  `RegExp.escape`, `Promise.try`, iterator helpers, and newer `Set` methods.
+- Enable `Temporal` types with `target: esnext` and the default libraries, or
+  include `esnext.temporal` in `lib`. With runtime support, use expressions
+  such as `Temporal.Now.instant().add({ hours: 24 })`.
+- The `esnext` library declares `getOrInsert` and `getOrInsertComputed` on both
+  `Map` and `WeakMap`. `cache.getOrInsertComputed(key, compute)` calls
+  `compute(key)` only when the key is absent.
+- The `dom` library includes synchronous and asynchronous iterable declarations
+  for DOM APIs. Existing `dom.iterable` and `dom.asynciterable` entries can be
+  dropped because those libraries are empty in TypeScript 6.0.
 
-- `target` and `lib` accept `es2025`; the target adds no syntax transforms,
-  while its library contains APIs including `RegExp.escape`.
-- `Temporal` declarations are available through an `esnext` target, the
-  `esnext` library, or the granular `esnext.temporal` library.
-- `Map` and `WeakMap` expose `getOrInsert` and `getOrInsertComputed` in
-  `esnext`; the computed callback runs only for a missing key.
-- `lib.dom.d.ts` now contains iterable and async-iterable DOM declarations,
-  so listing `dom.iterable` or `dom.asynciterable` is unnecessary.
+## Native build controls and editor hovers
 
-## Inference checks
+The experimental `--checkers` flag sets the number of type-checking workers,
+defaults to four, and accepts values as low as one. Pin the count across
+environments if you need to avoid differences in order-dependent checking results.
 
-If an upgrade changes a generic result, first add explicit type arguments or
-annotations. Inference now prevents type variables from escaping their scope,
-and methods that do not use `this` can contribute to inference earlier.
+With `--build`, experimental `--builders` controls concurrent project-reference
+builds. Each active builder can use up to the number of workers set by
+`--checkers`; this command can run up to 16 type-checking workers:
 
-For migration comparisons, `tsc --stableTypeOrdering` aligns type and property
-ordering with the native checker. It can slow checking substantially, so use it
-diagnostically and repair order-sensitive inference rather than enabling it by
-default.
+```sh
+npx tsc --build --builders 4 --checkers 4
+```
 
-## Native build controls
+Use `--singleThreaded` to run parsing, checking, and emit on one thread when
+debugging or running with constrained resources.
 
-- `--checkers N` sets experimental checker workers; the default is `4`.
-  Use a fixed count for reproducibility or `--checkers 1` to serialize checking.
-- `--builders N` sets concurrent project builds under `--build`. Its
-  concurrency multiplies with `--checkers`, so budget memory for the product.
-- `--singleThreaded` disables parallel parsing, checking, and emit.
-
-Use [Native compiler and tooling](references/native-compiler-and-tooling.md)
-for package selection, preview limitations, nightly installs, and editor
-settings.
-
-## JavaScript migration checkpoint
-
-JavaScript checking now follows TypeScript-shaped rules more closely. Treat
-`any`, `unknown`, and `undefined` parameters as required unless the source makes
-them optional; use `typeof` when a JSDoc type refers to a value; replace legacy
-constructor functions with classes; and use real rest parameters for variadic
-functions. See [JavaScript and JSDoc migration](references/javascript-and-jsdoc.md)
-before switching a JavaScript-heavy project to the native checker.
+TypeScript 5.9 raises the default hover length. Set `js/ts.hover.maximumLength`
+in VS Code to control how much type information fits before a hover is truncated.

@@ -1,94 +1,111 @@
 # Application Evolution and Profiles
 
-The `6.7.0-6.8.5` source batch is organized here by application-maintenance
-task rather than as a release inventory.
+## Windows deployment
 
-## Modernized WinForms architecture
+### Windows build architecture
 
-The 6.7 line retained the two-process AgIO plus AgOpenGPS design while changing
-the development baseline:
+Source batch: `6.7.0-6.8.5`.
 
-- projects use SDK style;
-- x86 builds were removed;
-- shared facilities moved into `AgLibrary`;
-- logging was centralized.
+AgOpenGPS dropped x86 builds in 6.7.0. The 6.8.x releases require 64-bit Windows.
 
-Review extensions coupled to the 6.6.x project structure or internal classes.
-The WPF example did not change production guidance away from WinForms. When a
-deployment must use the 6.7 line, prefer 6.7.1 because it corrects several
-6.7.0 behaviors.
+### WinForms release selection
 
-## Section timing and machine nudge
+Source batch: `6.7.0-6.8.5`.
 
-Section control became switch-based in 6.7. Machine nudge is custom PGN 222.
-From 6.8.1 onward, section processing runs at a fixed 10 Hz, independently of
-the render-frame rate. Diagnose section latency against that processing loop,
-not display performance.
+The WinForms line entered maintenance in 6.8.2 and continued to receive stability and critical fixes. Select an official release tag for deployment, using 6.7.1 as the 6.7 baseline or 6.8.5 for the `6.7.0-6.8.5` batch's 6.8 maintenance fixes.
 
-## Deployment and operator capabilities
+### Updater rollback
 
-6.8.0 made the desktop line 64-bit-only and overhauled configuration and
-profile workflows. It also added or expanded:
+Source batch: `6.7.0-6.8.5`.
 
-- track import and boundary creation from tracks;
-- AgShare;
-- headland detection and hotkeys;
-- field input/output and ISOXML support;
-- AgDiag diagnostics;
-- an updater with rollback;
-- Smart WAS zero calibration.
+The updater introduced in 6.8.2 includes rollback handling.
 
-Account for the 64-bit requirement in packaging, dependencies, and support
-instructions.
+## Profiles and environment settings
 
-## Independent configuration domains
+### Vehicle, tool, and environment settings
 
-Starting in 6.8.2, settings no longer live in one vehicle file. Vehicle and
-implement profiles can be selected and recombined independently:
+Source batch: `6.7.0-6.8.5`.
 
-```text
-VehicleProfiles/{name}.xml  # steering, IMU, GPS, hardware brand
-ToolProfiles/{name}.xml     # sections, tramlines, relays, Arduino Machine
-Environment/environment.xml # display, sound, window position
-```
+From 6.8.2 onward, select vehicle and implement profiles independently and keep display preferences in the environment settings.
 
-The converter reads legacy profiles from `Vehicles/` and can convert without
-a tool profile. In 6.8.3, profile switching first saves the current profile,
-and nudge step size is stored per tool. Migration code must preserve each
-domain separately and tolerate a missing legacy tool.
+- `VehicleProfiles/{name}.xml` holds steering, IMU, GPS, and hardware-brand settings.
+- `ToolProfiles/{name}.xml` holds section, tramline, relay, and Arduino Machine settings.
+- `Environment/environment.xml` holds display, sound, and window-position settings.
 
-## ISOBUS Task Controller transport
+Use the included converter to migrate legacy profiles from `Vehicles/`. A tool profile is optional during conversion.
 
-The ISOBUS Task Controller added in 6.8.2 launches through AgIO. It communicates
-with AgOpenGPS over the existing UDP/custom-PGN channel. Integrations should
-follow the repository's PGN framing rather than assume that Task Controller
-traffic uses a separate application transport.
+### Profile switching
 
-## Easy Drive lifecycle
+Source batch: `6.7.0-6.8.5`.
 
-Easy Drive, added in 6.8.4, provides quick guidance without creating a field.
-It deliberately:
+From 6.8.3 onward, switching profiles saves the current profile first.
 
-- uses a rigid single-section tool;
-- disables field-dependent features;
-- writes no session data to disk;
-- restores the original vehicle and tool settings when exited.
+### Per-tool nudge increment
 
-Treat it as temporary runtime state, not a shortened normal field workflow.
+Source batch: `6.7.0-6.8.5`.
 
-## Maintained classic line
+From 6.8.3 onward, set the nudge increment on the tool profile so each implement can use its own step size.
 
-Feature development moved to the Avalonia rewrite after 6.8.2, and 6.8.3
-marked WinForms maintenance-only. Critical fixes nevertheless continued in
-6.8.4 and 6.8.5. Use an official unprefixed release tag rather than a moving
-branch and prefer 6.8.5 for a 6.8 deployment.
+### Profile recovery at startup
 
-AgValoniaGPS and AgOpenWeb are separate version lines. Do not compare their
-date-like internal versions numerically with 6.8.x.
+Source batch: `2026-08-agopengps-release-notes`.
 
-## Data-preserving fixes
+When an AgIO, vehicle, or tool profile is missing or unreadable at startup, 6.8.6 loads the last known good backup.
 
-In 6.8.5, AgShare downloads preserve local `Sections.txt`, Flags, Headland,
-and Contour data rather than replacing them with empty placeholders. The same
-release restores the original path when an already-triggered U-turn is
-cancelled and accepts comma-decimal locales for Drive In distance.
+## Field geometry and data loading
+
+### Tracks, boundaries, and headlands
+
+Source batch: `6.7.0-6.8.5`.
+
+6.8.0 supports track import, boundary creation from tracks, and headland detection. 6.8.2 improves track import, and 6.8.4 redesigns track copying for touch input.
+
+### ISOXML field workflows
+
+Source batch: `6.7.0-6.8.5`.
+
+6.8.0 includes ISOXML support for field workflows. Use 6.8.3 or later for the corrected ISOXML guidance-pattern IDs.
+
+### AgShare cloud field loading
+
+Source batch: `6.7.0-6.8.5`.
+
+6.8.3 adds cloud field loading. From 6.8.5 onward, AgShare downloads preserve local `Sections.txt`, Flags, Headland, and Contour data.
+
+### AgShare cloud field coordinates
+
+Source batch: `2026-08-agopengps-release-notes`.
+
+AgOpenGPS 6.8.6 corrects an east–west coordinate shear that could skew field geometry downloaded through AgShare Cloud Load. [6.8.6 release notes](https://github.com/AgOpenGPS-Official/AgOpenGPS/releases/tag/6.8.6)
+
+### Loading malformed section data
+
+Source batch: `2026-08-agopengps-release-notes`.
+
+6.8.6 handles malformed `Sections.txt` data during field loading without crashing.
+
+## Guidance operations
+
+### Easy Drive
+
+Source batch: `6.7.0-6.8.5`.
+
+6.8.4 introduces Easy Drive for temporary guidance without opening a field, using a rigid single-section tool with field-dependent features disabled. It saves no session data to disk and restores the original vehicle and tool settings on exit.
+
+### Cancelling a triggered U-turn
+
+Source batch: `6.7.0-6.8.5`.
+
+In 6.8.5, cancelling a U-turn after it has triggered restores the original guidance path.
+
+### Drive In distance with decimal commas
+
+Source batch: `6.7.0-6.8.5`.
+
+In 6.8.5, Drive In accepts distance values in locales that use a comma as the decimal separator.
+
+### Simulator handoff to live GPS
+
+Source batch: `2026-08-agopengps-release-notes`.
+
+Once a live GPS fix arrives, 6.8.6 ignores stray simulator coordinates that could otherwise overwrite the live position, cause jumps, and disengage autosteer.

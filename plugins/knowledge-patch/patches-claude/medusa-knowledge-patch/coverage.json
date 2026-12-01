@@ -2,9 +2,9 @@
   "patch": "medusa-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-24T23:49:14Z",
+  "built_at": "2026-12-01T00:59:48Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r3"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "2.2.0": {
@@ -68,6 +68,21 @@
       "build": "included"
     },
     "2.14.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-medusajs-medusa-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-medusajs-medusa-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-medusajs-medusa-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

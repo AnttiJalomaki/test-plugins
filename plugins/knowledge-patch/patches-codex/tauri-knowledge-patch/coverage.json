@@ -1,16 +1,18 @@
 {
   "patch": "tauri-knowledge-patch",
-  "merged_at": "2026-07-15T02:46:42Z",
+  "target": "codex",
+  "source": "codex",
+  "built_at": "2026-12-01T01:38:19Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "2.0.0-migration": {
+    "2.0.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "2.0.0": {
+    "2.0.0-migration": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -40,27 +42,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "configuration-reference": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "project-setup-and-distribution": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "ipc-state-and-tray": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "capabilities-permissions-and-security": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "plugin-development": {
+    "configuration-reference": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -70,8 +57,48 @@
       "codex": "gaps",
       "build": "included"
     },
+    "ipc-state-and-tray": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "plugin-development": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "project-setup-and-distribution": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "stable-v1-to-v2-migration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "tauri-blog-current": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "verso-runtime": {
       "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-tauri-apps-tauri-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-tauri-apps-tauri-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-tauri-apps-tauri-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }

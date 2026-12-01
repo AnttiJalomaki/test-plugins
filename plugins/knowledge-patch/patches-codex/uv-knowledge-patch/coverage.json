@@ -2,9 +2,9 @@
   "patch": "uv-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-22T10:36:01Z",
+  "built_at": "2026-12-01T02:08:06Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "0.6-0.8": {
@@ -23,6 +23,21 @@
       "build": "included"
     },
     "0.12.5": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-uv-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-uv-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-uv-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

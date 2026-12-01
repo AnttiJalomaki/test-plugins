@@ -1,51 +1,97 @@
 # Package integrations
 
-## Model-adapter identifiers and defaults
+Source batches: `2026-09-llamaindex-python-release-notes`, `2026-11-llamaindex-python-release-notes`, `0.14.24`.
 
-Several independently versioned adapters change supported identifiers or
-defaults:
+## Resolve dependencies for compatible provider adapters
 
-- `llama-index-llms-anthropic` 0.11.10 supports `claude sonnet 5`, allowlists
-  `claude opus 5`, corrects function calling for `claude sonnet 5`, and reports
-  a one-million-token context window for `claude opus 4.6`.
-- `llama-index-llms-bedrock-converse` 0.14.18 supports `claude sonnet 5`,
-  allowlists `claude opus 5`, and accepts thinking type `disabled`.
-- `llama-index-llms-google-genai` 0.10.0 uses `gemini 3.7 flash` as the library
-  and documentation default. Pin the model identifier to retain older
-  behavior.
-- `llama-index-llms-openai` 0.7.10 recognizes `gpt-5.6` identifiers, so they no
-  longer fail unknown-model validation.
+### Provider adapters require `llama-index-llms-openai-like` 0.8.x
 
-## Protocol compatibility boundary
+The 0.14.25 release set raises the `llama-index-llms-openai-like` dependency to 0.8.x for the `llama-index-llms-` packages ending in `aibadgr`, `apertis`, `asi`, `cometapi`, `contextual`, `databricks`, `deepseek`, `featherlessai`, `groq`, `helicone`, `heroku`, `llama-api`, `localai`, `meta`, `minimax`, `modelslab`, `nebius`, `netmind`, `neutrino`, `opea`, `paieas`, `pipeshift`, `sarvam`, `stepfun`, `together`, and `vercel-ai-gateway`.
 
-`llama-index-tools-mcp` 0.5.0 moves to MCP 2.x. Treat this as a dependency and
-API compatibility boundary when upgrading an MCP tool integration.
+### Compatibility with `llama-index-llms-openai` 0.8.x
 
-## Vector-store client compatibility
+The updated `llama-index-embeddings-anyscale` and `llama-index-llms-` packages ending in `anyscale`, `baseten`, `deepinfra`, `everlyai`, `fireworks`, `keywordsai`, `monsterapi`, `nvidia`, `openrouter`, `ovhcloud`, `perplexity`, `portkey`, `upstage`, and `yi` allow `llama-index-llms-openai` 0.8.x. `llama-index-llms-openai-like` 0.8.1 also supports that dependency series. [Integration constraints](https://github.com/run-llama/llama_index/pull/24125) · [Compatibility in 0.8.1](https://github.com/run-llama/llama_index/pull/23249)
 
-- `llama-index-vector-stores-pinecone` 0.8.1 supports client major versions 8
-  and 9.
-- `llama-index-vector-stores-qdrant` 0.10.3 restores compatibility with
-  `qdrant-client` 1.19.0 and preserves falsy shard identifiers such as `0` in
-  `aquery()`.
-- Azure AI Search indexing retains falsy node-metadata values.
-- Weaviate retrieval exposes real collection properties as node metadata even
-  for collections created before the integration managed them.
-- `llama-index-vector-stores-vertexaivectorsearch` 0.5.0 broadens V2 API
-  coverage in `VertexAIVectorStore`.
+### SDK 3.x compatibility
 
-Test false, zero, and empty metadata explicitly; truthiness-based compatibility
-workarounds can hide the corrected behavior.
+`llama-index-llms-openai` 0.8.4 allows the `openai` 3.x SDK in its dependencies.
 
-## Optional async AWS dependency
+## Configure Bedrock embeddings and Converse
 
-`llama-index-embeddings-bedrock` 0.8.3 and
-`llama-index-llms-bedrock-converse` 0.14.18 no longer require `aioboto3`
-unconditionally. Install it only when the selected asynchronous AWS access path
-needs it.
+### Optional asynchronous SDK dependency (0.14.24)
 
-## Effective local context window
+`llama-index-embeddings-bedrock` and `llama-index-llms-bedrock-converse` make `aioboto3` optional. Install it separately when using their asynchronous SDK paths.
 
-`llama-index-llms-llama-cpp` 0.6.1 reports the loaded model's effective context
-window. Size prompts against that reported value instead of nominal or stale
-metadata.
+### Local validation of embedding payloads (0.14.24)
+
+`llama-index-embeddings-bedrock` rejects empty embedding payloads before making a service request.
+
+### Disabled thinking (0.14.24)
+
+`llama-index-llms-bedrock-converse` accepts `"type": "disabled"` in the thinking configuration.
+
+### Forced tool choice in Converse requests
+
+`llama-index-llms-bedrock-converse` 0.15.5 stops forcing `toolChoice` for the newly supported model that rejects forced tool selection. [Affected model and change](https://github.com/run-llama/llama_index/pull/23208)
+
+### Temperature in Converse requests
+
+`llama-index-llms-bedrock-converse` 0.15.5 omits `temperature` from requests for the newly supported models that reject it. [Affected models and change](https://github.com/run-llama/llama_index/pull/23212)
+
+### Block binding in thinking configuration
+
+`llama-index-llms-bedrock-converse` 0.15.5 supports `block_binding` in its thinking configuration for compatible models. [Configuration change](https://github.com/run-llama/llama_index/pull/23476)
+
+## Configure Google GenAI defaults and function responses
+
+### Omitted generation settings (0.14.24)
+
+`llama-index-llms-google-genai` leaves unspecified generation parameters out of its request, allowing the service defaults to apply.
+
+### Default model selection (0.14.24)
+
+`llama-index-llms-google-genai` 0.10.0 changes the model selected when none is specified. Set `model` explicitly to preserve your choice across the upgrade.
+
+### Default temperature by model generation
+
+`llama-index-llms-google-genai` 0.11.3 supplies its default `temperature` only for models older than generation 3. Generation 3 and later use the service default when the caller leaves `temperature` unset.
+
+### Function response IDs in `google-genai`
+
+`llama-index-llms-google-genai` 0.11.2 preserves tool request IDs so function responses can be matched to the originating calls.
+
+### Image attachments in `google-genai` function responses
+
+`llama-index-llms-google-genai` 0.11.2 retains images returned in function responses, allowing the model to receive them as part of the tool result.
+
+## Retain Responses API tool attachments
+
+### Image and file attachments in Responses API tool results
+
+`llama-index-llms-openai` 0.8.1 retains images and files returned by tools when using the Responses API.
+
+## Budget local model context
+
+### Effective context window (0.14.24)
+
+`llama-index-llms-llama-cpp` reports the effective model context window for token budgeting.
+
+## Update instrumentation and tool SDKs
+
+### OpenTelemetry instrumentation minimum (0.14.24)
+
+`llama-index-observability-otel` 0.6.4 requires `llama-index-instrumentation>=0.5.0`.
+
+### MCP SDK major version (0.14.24)
+
+`llama-index-tools-mcp` 0.5.0 moves to the `mcp` 2.x SDK. Update application dependency pins when upgrading the integration.
+
+## Resolve vector-store client compatibility
+
+### Pinecone client compatibility (0.14.24)
+
+`llama-index-vector-stores-pinecone` 0.8.1 supports client major versions 8 and 9.
+
+### Qdrant client compatibility (0.14.24)
+
+`llama-index-vector-stores-qdrant` 0.10.3 restores compatibility with `qdrant-client` 1.19.0.

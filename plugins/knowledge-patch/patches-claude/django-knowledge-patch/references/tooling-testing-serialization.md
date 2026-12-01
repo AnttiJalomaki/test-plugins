@@ -1,92 +1,88 @@
 # Tooling, Testing, and Serialization
 
-Load this reference for the interactive shell, management commands, test
-isolation, fixtures, pagination, serializers, scaffolding, static files, and
-protocol output.
+## Shell imports
 
-## Control automatic shell imports
+### Custom shell imports (5.2-guide)
 
-The `shell` command imports models from every installed application.
-`--verbosity 2` lists the imports and `--no-imports` disables them. A custom
-shell command can extend the defaults by overriding `get_auto_imports()` with
-fully qualified paths. (`5.2-guide`)
+Override `get_auto_imports()` in a custom `shell` command and extend the default model imports with dotted paths. To import an alias, expose it as a module attribute and add that attribute’s dotted path.
 
 ```python
+from pathlib import Path as FilePath
+
 from django.core.management.commands import shell
+
 
 class Command(shell.Command):
     def get_auto_imports(self):
-        return [*super().get_auto_imports(), "django.conf.settings"]
+        return [*super().get_auto_imports(), f"{__name__}.FilePath"]
 ```
 
-In addition to app models, the shell imports `settings`, `connection`, `models`,
-`reset_queries`, `functions`, and `timezone` by default. (`6.0-guide`)
+### Additional automatic shell imports (6.0-guide)
 
-## Construct test requests
+In addition to project models, `manage.py shell` imports `settings`, `connection`, `models`, `reset_queries`, `functions`, and `timezone`. Run `python manage.py shell -v 2` to see the import paths.
 
-`RequestFactory`, `AsyncRequestFactory`, `Client`, and `AsyncClient` accept a
-`query_params` mapping for every HTTP method. (`5.1`)
+## Management command hooks
+
+### Migration autodetector hook (5.2)
+
+Set `Command.autodetector` on a subclass of the `makemigrations` or `migrate` command to use a custom autodetector class.
+
+### Command system-check options (5.2)
+
+Override `BaseCommand.get_check_kwargs()` to customize the options passed to system checks, for example to opt into database-dependent checks.
+
+### Non-ASCII filenames in `makemessages` (2026-11-django-release-notes)
+
+On Windows, `makemessages` can process files with non-ASCII names on Python 3.15 and later, or on older Python versions with UTF-8 mode enabled.
+
+## Tests and debugging
+
+### Threaded database access in simple tests (5.1)
+
+`SimpleTestCase` now enforces its database-access restriction in threads, so threaded tests that need a database require a database-enabled test case.
+
+### Transaction test fixtures in class setup (5.2)
+
+`TransactionTestCase.setUpClass()` can access fixture data and data restored from migrations with `serialized_rollback=True`.
+
+### Test debugger entry point (5.2-guide)
+
+Django hides its custom assertion frames, so `manage.py test --pdb` enters the debugger at the failing assertion in the test method.
+
+## Serialization
+
+### Custom deserializers (5.2)
+
+Each serialization format now exposes a `Deserializer` class that custom formats can subclass.
+
+### YAML key sorting (2026-11-django-release-notes)
+
+Django's YAML serializer accepts the `sort_keys` option again in 6.1.3.
 
 ```python
-self.client.post("/items/1", query_params={"action": "delete"})
+from django.core import serializers
+
+yaml_data = serializers.serialize("yaml", queryset, sort_keys=False)
 ```
 
-## Select the right test case
+## Static files and file storage
 
-Database connections used from threads are rejected in `SimpleTestCase`. Use an
-appropriate database-enabled test class for threaded database tests. (`5.1`)
+### Staticfiles finder keyword (5.2)
 
-Django's custom assertions hide internal stack frames, so failures point at the
-calling test. `test --pdb` therefore opens in the failing test method rather
-than an assertion helper. (`5.2-guide`)
+Use `find(path, find_all=True)` in `django.contrib.staticfiles.finders`. The `all` keyword is deprecated.
 
-`TransactionTestCase.fixtures` data and migrations using
-`serialized_rollback=True` are available during
-`TransactionTestCase.setUpClass()`. (`5.2`)
+### Per-file static collection output (6.0)
 
-`DiscoverRunner` supports parallel execution when multiprocessing uses the
-`forkserver` start method. (`6.0`)
+Use `collectstatic --verbosity 2` to see skipped files and files deleted by `--clear`. Verbosity 1 now reports summaries for those files.
 
-## Extend management commands
+### File names on save (5.1)
 
-`makemigrations` and `migrate` command subclasses can replace
-`Command.autodetector`. Custom commands can override
-`BaseCommand.get_check_kwargs()` to control system checks. (`5.2`)
+Saving a nameless file through `FileField` now raises `FieldError`, so supply a name when creating an in-memory upload, for example `ContentFile(b"report", name="report.txt")`.
 
-`runserver` warns that it is unsuitable for production. Set
-`DJANGO_RUNSERVER_HIDE_WARNING=true` to suppress only that warning. (`5.2`)
+### Image dimensions after storage resizing (5.1)
 
-`startproject` and `startapp` create a missing custom target directory.
-(`6.0`)
+`ImageField` records the dimensions before storage saves the file. If a custom storage backend resizes the image, the width and height fields can differ from the stored image’s dimensions.
 
-## Interpret static-file command output (`6.0`)
+### File overwrite configuration (5.1)
 
-Static manifests have deterministic path ordering. At verbosity 1,
-`collectstatic` summarizes skipped and `--clear`-deleted files; use verbosity 2
-for per-file output.
-
-## Extend deserialization (`5.2`)
-
-Every serialization format exposes a `Deserializer` class rather than a function.
-Custom formats can subclass it to extend deserialization behavior.
-
-The JSON serializer always terminates output with a newline, even when `indent`
-is not specified. (`6.0`)
-
-Migration serialization supports `zoneinfo.ZoneInfo` and deconstructible-object
-keyword names that are not valid Python identifiers. A squashed migration can be
-squashed again before it becomes a normal migration. (`6.0`)
-
-## Paginate asynchronously
-
-`AsyncPaginator` and `AsyncPage` provide async counterparts to `Paginator` and
-`Page`. (`6.0`)
-
-Passing `orphans >= per_page` to either paginator is deprecated and becomes
-unsupported at the Django 7.0 boundary. (`6.0`, `deprecation-roadmap`)
-
-## Account for protocol behavior (`6.0`)
-
-ASGI accepts multiple `Cookie` headers in HTTP/2 requests. If protocol tests or
-custom request adapters previously collapsed these headers, add a multi-header
-case.
+Replace overrides of the deprecated `FileSystemStorage.OS_OPEN_FLAGS` attribute used for overwrites with `FileSystemStorage(allow_overwrite=True)`.

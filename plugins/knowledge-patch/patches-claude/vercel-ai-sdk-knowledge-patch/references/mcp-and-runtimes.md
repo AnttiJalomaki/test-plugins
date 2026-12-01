@@ -1,112 +1,165 @@
 # MCP and Provider-Managed Runtimes
 
-## Choose a transport and own the lifecycle
+## MCP protocol, transport, and authentication
 
-Create clients with `createMCPClient` from `@ai-sdk/mcp`. It accepts built-in HTTP or
-SSE configuration, or a custom `MCPTransport`. Prefer HTTP for deployments and stdio
-only for local servers. The lightweight adapter does not provide session management,
-resumable streams, or notification reception. Keep the client open throughout
-generation and close it afterward.
+### MCP client protocol and transport (2026-07)
+
+MCP clients support protocol `2025-11-25`, server metadata and instructions, and public `listTools()`. Tool definitions can expose `outputSchema`, responses can return `structuredContent`, and tool results and prompts can contain `resource_link` content. HTTP and SSE redirects error by default, and transports support custom `fetch`.
+
+### MCP transport compatibility
+
+The built-in HTTP and SSE transports accept `authProvider` for OAuth, and `createMCPClient` also accepts transport instances such as `StreamableHTTPClientTransport` from `@modelcontextprotocol/sdk/client/streamableHttp.js`. Session management, stream resumption, and server notifications require a full MCP client.
 
 ```ts
-const client = await createMCPClient({
-  transport: {
-    type: 'http',
-    url: 'https://example.com/mcp',
-    headers: { Authorization: `Bearer ${token}` },
-  },
-});
+import { createMCPClient } from '@ai-sdk/mcp';
+import { Experimental_StdioMCPTransport } from '@ai-sdk/mcp/mcp-stdio';
 
-try {
-  await generateText({ model, tools: await client.tools(), prompt });
-} finally {
-  await client.close();
-}
+const localClient = await createMCPClient({
+  transport: new Experimental_StdioMCPTransport({
+    command: 'node',
+    args: ['./mcp-server.js'],
+  }),
+});
 ```
 
-## Select tools and validate output
+## MCP tools and definition drift
 
-Calling `tools()` without schemas discovers every server tool without static input
-types. Passing `schemas` fetches only named tools and gives them typed inputs. Represent
-zero-argument tools with `z.object({})`.
+### Selective MCP tools and typed results
 
-A declared `outputSchema` validates `structuredContent`, then falls back to JSON parsed
-from text. It throws when neither produces a valid value. Without an output schema,
-tool execution returns the raw `CallToolResult`.
+Use `tools({ schemas })` to load only the named tools with local input schemas, using `z.object({})` for tools with zero arguments. Calls return a raw `CallToolResult` by default, and a local `outputSchema` returns validated data from `structuredContent` or, when that field is absent, from JSON parsed from text content, throwing when content is missing or fails validation.
 
 ```ts
-const tools = await client.tools({
+import { z } from 'zod';
+
+const tools = await mcpClient.tools({
   schemas: {
-    search: {
-      inputSchema: z.object({ query: z.string() }),
-      outputSchema: z.object({ matches: z.array(z.string()) }),
+    'get-status': {
+      inputSchema: z.object({}),
+      outputSchema: z.object({ healthy: z.boolean() }),
     },
-    ping: { inputSchema: z.object({}) },
   },
 });
+const status = await tools['get-status'].execute(
+  {},
+  { messages: [], toolCallId: 'status-1' },
+);
 ```
 
-## Treat resources and prompts differently
+### MCP tool-definition drift (2026-07)
 
-Resources are application-selected context. Use the list, read, and template methods
-to decide which resources enter the application. Server prompts are user-selected
-templates obtained through the experimental prompt APIs, with optional arguments.
+With 7.0.19, use `fingerprintTools` to record a trusted tool set's descriptions, input schemas, and titles, then use `detectToolDrift` on later fetches before exposing the tools to the model. The application stores the baseline and decides how to handle changes.
+
+## MCP resources, prompts, and elicitation
+
+### MCP resources
+
+The application fetches MCP resources and decides when to pass their contents to the model. List concrete resources or URI templates, then read a resource by URI.
 
 ```ts
-const resources = await client.listResources();
-const resource = await client.readResource({
-  uri: 'file:///example/document.txt',
-});
-const templates = await client.listResourceTemplates();
+const resources = await mcpClient.listResources();
+const templates = await mcpClient.listResourceTemplates();
+const resource = await mcpClient.readResource({ uri: 'file:///example/document.txt' });
+```
 
-const prompts = await client.experimental_listPrompts();
-const prompt = await client.experimental_getPrompt({
+### Experimental MCP prompts
+
+Retrieve messages from a server-defined prompt by name, passing any template parameters in `arguments`.
+
+```ts
+const prompts = await mcpClient.experimental_listPrompts();
+const prompt = await mcpClient.experimental_getPrompt({
   name: 'code_review',
-  arguments: { code: 'function add(a, b) { return a + b; }' },
+  arguments: { code: 'const total = 1 + 2;' },
 });
 ```
 
-## Handle elicitation explicitly
+### MCP elicitation
 
-For a server to request user input during tool execution, the client must advertise
-elicitation support and register a handler. The handler receives a message and a JSON
-Schema, then returns `accept` with content, `decline`, or `cancel`.
+Advertise `capabilities: { elicitation: {} }` and register `onElicitationRequest` with `ElicitationRequestSchema` to handle requests for user input during tool execution. Return `accept` with `content` matching `requestedSchema`, `decline` when the user withholds the data, or `cancel` when the user cancels the operation.
 
 ```ts
+import { createMCPClient, ElicitationRequestSchema } from '@ai-sdk/mcp';
+
 const client = await createMCPClient({
-  transport: { type: 'http', url: 'https://example.com/mcp' },
+  transport: { type: 'sse', url: 'https://example.com/sse' },
   capabilities: { elicitation: {} },
 });
 
-client.onElicitationRequest(ElicitationRequestSchema, async request => ({
-  action: 'accept',
-  content: await collectInput(
-    request.params.message,
-    request.params.requestedSchema,
-  ),
-}));
+client.onElicitationRequest(ElicitationRequestSchema, async ({ params }) => {
+  const content = await getInputFromUser(params.message, params.requestedSchema);
+  return { action: 'accept', content };
+});
 ```
 
-## Render MCP Apps safely
+## MCP app rendering
 
-MCP integrations can separate model-visible tools from app-only tools. Render app
-resources in sandboxed iframes with `experimental_MCPAppRenderer`. Clients support MCP
-protocol version `2025-11-25`, public `listTools()`, `outputSchema`,
-`structuredContent`, and `resource_link` content. Treat HTTP and SSE redirects as
-errors. (since 2026-07)
+### MCP Apps (2026-07)
 
-```tsx
-<MCPAppRenderer
-  part={part}
-  sandbox={{ url: '/mcp-app-sandbox' }}
-  loadResource={app => fetch(`/api/mcp-apps?uri=${app.resourceUri}`)}
-  handlers={{ allowedTools: ['refreshDashboard'] }}
-/>
+Use `experimental_MCPAppRenderer` from `@ai-sdk/react` for app-bearing tool UI parts. Supply `part`, `sandbox: { url: '/mcp-app-sandbox' }`, a `loadResource` callback for `app.resourceUri`, and `handlers: { allowedTools: ['refreshDashboard'] }`. Apps render in sandboxed iframes and can keep app-only tools separate from model-visible tools.
+
+## Sandboxes, harnesses, and uploaded skills
+
+### Portable sandbox sessions (2026-07)
+
+Pass a `SandboxSession` as `experimental_sandbox` to generation or override it per step. A tool gets the session from its execution options and can call `experimental_sandbox.run({ command: 'node --version' })` when a session is configured.
+
+### Sandbox file operations and paths (2026-10-ai-release-notes)
+
+`Experimental_SandboxSession` adds `stat`, `listDirectory`, and `deleteFile`. Relative paths, including a `workingDirectory` supplied to `run` or `spawn`, resolve from the sandbox's default working directory.
+
+### External agent harnesses (2026-07)
+
+Import `HarnessAgent` from `@ai-sdk/harness/agent` and construct it with `{ harness, sandbox, instructions, skills, tools }`, using a compatible adapter and sandbox. The resulting `Agent` supports the standard `generate` and `stream` APIs. Harness sessions can be parked and resumed, including interrupted turns.
+
+### Uploaded skill references (2026-07)
+
+Call `uploadSkill({ api: provider.skills(), files: [{ path, content }], displayTitle })` with the skill's files, including its `SKILL.md`. In the provider's container options, reference the uploaded skill as `{ type: 'custom', providerReference }` in `container.skills` for providers using that layout.
+
+## Computer tools
+
+### Computer tool screenshot results (4.0.0)
+
+The beta `tools.computer_20241022()` factory takes display dimensions and an application-supplied `execute` callback. Map screenshot results to image content with `experimental_toToolResultContent`, then pass the configured tool as `tools: { computer }` to `generateText`.
+
+```js
+const computer = provider.tools.computer_20241022({
+  displayWidthPx: 1920,
+  displayHeightPx: 1080,
+  execute: async ({ action, coordinate, text }) => {
+    if (action === 'screenshot') {
+      return { type: 'image', data: getScreenshot() };
+    }
+    return executeComputerAction(action, coordinate, text);
+  },
+  experimental_toToolResultContent: (result) =>
+    typeof result === 'string'
+      ? [{ type: 'text', text: result }]
+      : [{ type: 'image', data: result.data, mimeType: 'image/png' }],
+});
 ```
 
-## Detect remote tool-definition drift
+## Realtime browser and server sessions
 
-Before exposing remotely described tools, use `fingerprintTools` to record a trusted
-baseline of server-controlled string descriptions, input schemas, and titles. Compare
-later definitions with `detectToolDrift` before they reach the model. The application
-owns baseline storage and the response policy when drift is found. (since 2026-07)
+### Realtime browser sessions (2026-07)
+
+Use `experimental_useRealtime({ model: realtimeModel, api: { token: '/api/realtime/setup' }, onToolCall })` from `@ai-sdk/react` with an endpoint that issues ephemeral credentials. The hook returns UI messages for a browser WebSocket session and supports client-side handling of tool calls.
+
+### Direct WebSocket Live sessions (2026-11-ai-release-notes)
+
+Select the Live route with `gateway.experimental_realtime(modelId, { api: 'live' })` for IDs that need explicit routing and use `gateway.experimental_realtime.getToken` for a Live-bound client secret. Pass the token endpoint as `api.token` to `experimental_useRealtime` when the model declares the `client-secret-websocket` connection.
+
+### Continuous realtime sessions (2026-09-ai-release-notes)
+
+Compatible `experimental_realtime` factories support Live models over server WebSockets with client delegation. The application handles continuous audio and transcripts, runs its own agent and tools, and sends context back through the session.
+
+### Continuous session controls (2026-09-ai-release-notes)
+
+Continuous sessions reject `sendTextMessage`, `addToolOutput`, Responses delegation, and Live session updates, and the `autoContinueTools` option was removed. Use explicit relay transport mode for app-relayed WebSockets, and use `maxPlaybackBufferSeconds` only with continuous PCM playback.
+
+### Browser-direct WebRTC (2026-09-ai-release-notes)
+
+Experimental client-delegated Live sessions can use WebRTC by exchanging SDP through the application endpoint configured in `api.session`. The server sets data-channel permissions, and microphone tracks supplied by the caller remain caller-owned.
+
+### Provider-owned realtime transports (2026-11-ai-release-notes)
+
+Realtime providers can implement `createTransport` and declare the `provider` connection capability. Import `Experimental_RealtimeServerConnection`, `Experimental_RealtimeSessionIntent`, and `Experimental_RealtimeUsage` from `ai` for the server-side contract.

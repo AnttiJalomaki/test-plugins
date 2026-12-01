@@ -1,168 +1,223 @@
 # Billing, Invoicing, and Subscriptions
 
-## Invoice schema and reconciliation
+## Metered usage, migration, and alerts
 
-### Pricing, tax, and provenance (`2025-03-31.basil`)
+### Legacy usage-based billing removal (2025-03-31.basil)
 
-Top-level price fields on Invoice Items and Invoice Line Items are replaced by
-the newer price model. Top-level tax properties are also replaced on Invoices,
-Invoice Line Items, and Credit Note Line Items. Migrate serializers and field
-access to the replacement representations. Manual tax amounts expose
-jurisdiction level and taxability reason, and invoicing resources have a
-`parent` field describing how they were generated.
+Migrate legacy usage-based subscriptions to Billing Meters and report usage through meter events before upgrading. [Legacy usage-based billing](https://docs.stripe.com/changelog/basil/2025-03-31/deprecate-legacy-usage-based-billing)
 
-Invoices can receive multiple partial payments, so reconciliation must not
-assume that one payment settles an invoice.
+### Meter event ingestion (2024-09-30.acacia)
 
-### Payment capture outcomes (`2025-03-31.basil`)
+The v2 namespace adds dedicated Meter Event endpoints for reporting usage in streams.
 
-Partial capture or payment cancellation no longer creates a Refund. Derive the
-outcome from the payment objects instead of waiting for a Refund. Vault and
-Forward upstream timeouts return HTTP 402.
+### Last-value meter aggregation (2025-03-31.basil)
 
-### Rendering, line operations, and timing (`2024-09-30.acacia`)
+Set the meter aggregation formula to `last` to use the final event's value in the billing time range as the total usage. [Meter aggregation](https://docs.stripe.com/changelog/basil/2025-03-31/meters-last-agg-formula)
 
-Invoice Rendering Templates are API resources with retrieve and archive
-operations, references on Invoices and Customers, and template versions.
-Persist both the template and intended version when rendering must be
-reproducible.
+### Usage-based billing alerts (2024-09-30.acacia)
 
-Invoices also support bulk line-item operations, events for becoming due or
-overdue, and automatic finalization at a configured time. These contracts can
-replace per-line mutation and external due-date polling.
+Use the Alerts API to set thresholds for metered usage. Billing alerts support contextual filters and can apply to subscriptions and subscription items. Subscribe to the billing alert trigger event to react when a threshold is reached.
 
-### Upstream invoice presentation (`2026-07-29.dahlia`)
+### Meter and billing credit webhooks (2025-03-31.basil)
 
-Subscription Schedules and Quotes can specify invoice descriptions, footers,
-and custom fields. Generated invoices can carry those presentation settings.
-Invoice previews also accept subscription metadata, allowing preview callers to
-include the intended subscription context.
+Subscribe to the new Billing Meter and billing credit events to receive webhook notifications for these resources. [Meter events](https://docs.stripe.com/changelog/basil/2025-03-31/billing-meter-webhooks) · [Billing credit events](https://docs.stripe.com/changelog/basil/2025-03-31/billing-credit-webhooks)
 
-## Subscriptions, schedules, discounts, and portal
+## Credit grant eligibility, allocation, and lifecycle
 
-### Item-level periods and API removals (`2025-03-31.basil`)
+### Credit grant eligibility and scope
 
-Billing periods move from the Subscription to individual Subscription Items.
-Use item-level periods. Upcoming Invoice methods are replaced by Create Preview
-Invoice, and legacy usage-based billing is removed; migrate both before taking
-this contract.
+Billing credit grants apply to subscription items with metered prices that report through Billing Meters. Use `applicability_config.scope` to restrict a grant to selected metered prices. At finalization the currency must match, the grant must have an available balance, and the invoice's `period_end` must be at or after `effective_at` and strictly before `expires_at` when an expiration is set. One-off invoices, one-time subscription add-ons, licensed prices, and legacy Usage Records are ineligible. [Credit eligibility](https://stripe.com/docs/billing/subscriptions/usage-based/billing-credits#credit-grant-eligibility) · [Price-level applicability](https://stripe.com/docs/billing/subscriptions/usage-based/billing-credits#price-level-applicability)
 
-Subscription-mode Checkout Sessions postpone Subscription creation until
-payment completes. Code must not assume the Subscription exists while checkout
-is in progress, and billing details may change after an initial payment attempt.
+### Credit allocation at invoice finalization
 
-### Coupon and multi-discount contracts (`2025-03-31.basil`)
+Grants apply after discounts and before taxes and the customer's `invoice_credit_balance`. Finalization consumes credits, so simultaneous draft or preview invoices can each show the same credits and the invoice that finalizes first gets them. Within an invoice, credits follow line order. Eligible grants sort by lower `priority` number, earlier `expires_at`, `promotional` category first, earlier `effective_at`, then earlier `created`. [Credit allocation](https://stripe.com/docs/billing/subscriptions/usage-based/billing-credits#apply-credit-grants)
 
-Discount coupons without an end time are no longer supported. The singular
-coupon and promotion-code parameters used with stackable discounts are also
-removed. Use the remaining duration and multi-discount contracts.
+### Credit grant expiration and restoration
 
-### Schedule and discount-source migrations (`2025-09-30.clover`)
+A grant takes effect immediately if `effective_at` is omitted and lasts until depleted or explicitly expired if `expires_at` is omitted. Void applies only to grants that have never been applied to an invoice. Use the expire operation for the remainder of a partially spent grant. Voiding an invoice reinstates the applied credit on the original grant, where it expires immediately if the grant is past expiration. Restoring credits after issuing a credit note requires a new grant. [Grant lifecycle](https://stripe.com/docs/billing/subscriptions/usage-based/billing-credits#credit-grants) · [Voids and credit notes](https://stripe.com/docs/billing/subscriptions/usage-based/billing-credits#void-invoices-and-issue-credit-notes)
 
-Subscription Schedules remove `iterations`. Billing-cycle-anchor changes now
-affect phase-end computation, so stop sending `iterations` and allow projected
-phase dates to change when an anchor resets.
+### Credit balance and grant limits
 
-Promotion Codes reference Coupons through a polymorphic promotion field.
-Discounts add `source` and remove `coupon`; resolve discount origin through the
-source representation.
+Use Credit Balance Summary for ledger versus spendable balances and Credit Balance Transactions to reconcile each grant's debits and credits. Creation fails once a customer has 100 unused grants. An unvoided, unexpired grant counts if it is pending or has a positive ledger balance, even if a draft invoice makes its available balance appear to be zero. [Balance resources](https://stripe.com/docs/billing/subscriptions/usage-based/billing-credits#credit-balance-summaries-and-transactions) · [Unused grant limit](https://stripe.com/docs/billing/subscriptions/usage-based/billing-credits#unused-credit-grants-limit)
 
-### Flexible billing default (`2025-09-30.clover`)
+## Discounts and proration reporting
 
-New Subscriptions default to flexible billing mode. Set the intended mode
-explicitly when lifecycle behavior must remain stable across an API-version
-upgrade.
+### Coupon duration (2025-03-31.basil)
 
-### Trials, proration, and pending updates
+Discount coupons must have a specified end time. Review integrations that create open-ended discounts. [Coupon duration](https://docs.stripe.com/changelog/basil/2025-03-31/restrict-coupon-duration)
 
-Customer Portal configuration adds trial behavior and proration discount
-amounts can be itemized (`2025-09-30.clover`). Accept both the control and the
-breakdown instead of assuming aggregate discounts only.
+### Stackable discounts (2025-03-31.basil)
 
-Subscription Schedule phases add a `trial` property, and pending subscription
-updates support item-level discounts (`2026-07-29.dahlia`). Preserve phase-level
-trial configuration and do not assume pending discounts are subscription-wide.
+Migrate affected requests from the singular `coupon` and `promotion_code` parameters to the stackable discounts input. [Discount parameters](https://docs.stripe.com/changelog/basil/2025-03-31/deprecate-singular-coupon-promotion-code)
 
-### Billing Portal updates (`2024-09-30.acacia`)
+### Promotion Code coupon references (2025-09-30.clover)
 
-Billing Portal subscription-update configuration no longer has to update
-products and prices. Other subscription-update behavior can be enabled without
-forcing catalog changes.
+Promotion Codes reference coupons through a polymorphic promotion field. Update coupon lookups to read the nested promotion. [Promotion Code coupon reference](https://docs.stripe.com/changelog/clover/2025-09-30/polymorphic-coupon)
 
-## Usage metering and alerts
+### Discount source (2025-09-30.clover)
 
-### Alerts and Meter Events v2 (`2024-09-30.acacia`)
+Discount objects replace `coupon` with `source`. Read the coupon from the source when interpreting a coupon-backed discount. [Discount source](https://docs.stripe.com/changelog/clover/2025-09-30/add-discount-source-property)
 
-Billing Alert resources and endpoints support contextual filters scoped to
-subscriptions and subscription items, plus triggered-alert events and webhooks.
-Usage thresholds can be configured and observed through the API instead of
-being polled externally.
+### Itemized proration discounts
 
-New v2 endpoints accept Meter Events. Treat them as a distinct v2 contract; do
-not assume v1 meter-event request or response shapes.
+Proration discounts can be itemized (2025-09-30.clover). When enabled, invoice reconciliation should account for the separately reported discount amounts. [Proration discount itemization](https://docs.stripe.com/changelog/clover/2025-09-30/itemize-proration-discount-amounts)
 
-### Meter aggregation and events (`2025-03-31.basil`)
+On subscription create or migrate, set `billing_mode[type]=flexible` and `billing_mode[flexible][proration_discounts]=itemized` with `2025-06-30.basil` or later to report gross proration amounts and separate discounts. The `included` setting gives net proration amounts and zero monetary discount amounts. [Proration discount settings](https://stripe.com/docs/billing/subscriptions/billing-mode#itemize-proration-discounts)
 
-Meters add a `last` aggregation formula, billing from the final event in a time
-range instead of summing events. New webhook event types cover Billing Meters
-and billing credits.
+### Add-on invoice item discounts (2026-07-29.dahlia)
 
-## Billing-credit grants (`billing-and-payments-v2`)
+Set discount eligibility per add-on invoice item in Subscriptions and Invoice Preview requests. [Invoice item discount eligibility](https://docs.stripe.com/changelog/dahlia/2026-05-27/invoice-items-discount-eligibility)
 
-### Scope and invoice eligibility
+## Flexible billing and subscription schedules
 
-Credit grants can represent prepaid or promotional credit for the business's
-own products and services, but not gift cards, stored value, third-party
-payments, or digital-wallet balances. They apply only to Meter-reported metered
-subscription items—not one-off invoices, one-time setup items, licensed prices,
-or legacy Usage Records.
+### Flexible billing default (2025-09-30.clover)
 
-Eligibility requires matching currency, balance at finalization, and
-`period_end >= effective_at`; when an expiry exists, it also requires
-`period_end < expires_at`.
+New subscriptions created on this API version default to flexible billing mode. Choose classic mode explicitly on creation if your integration depends on classic lifecycle behavior. [Flexible billing default](https://docs.stripe.com/changelog/clover/2025-09-30/billing-mode-default-flexible)
 
-### Allocation and ordering
+### Flexible billing migration
 
-Credits apply after discounts but before taxes and `invoice_credit_balance`.
-They can be scoped to selected metered prices. Draft and preview allocations
-are provisional because credit commits only at invoice finalization.
+Use `billing_mode[type]=flexible` on subscription creation or `POST /v1/subscriptions/{id}/migrate` with API version `2025-06-30.basil` or later. Migration is one-way and applies only to new activity, so pending proration Invoice Items retain their amounts. Credit prorations use the original debited amount, metered usage is billed at the price in effect when reported, and the billing cycle anchor changes only when explicitly set. [Migration behavior](https://stripe.com/docs/billing/subscriptions/billing-mode#what-changes-after-migration) · [Migrate API](https://stripe.com/api/subscriptions/migrate)
 
-Allocation follows invoice finalization order, line order within an invoice,
-then lower numeric grant priority, earlier expiration, promotional category,
-earlier effective time, and earlier creation time.
+### Dashboard billing mode and subscription schedules
 
-### Lifecycle, reversals, and ledgers
+Dashboard creation and migration can set flexible mode regardless of the integration's API version. The Dashboard's **Default billing mode** controls new Dashboard subscriptions, including those from Dashboard-generated Payment Links and Pricing Tables. [Dashboard billing mode](https://stripe.com/docs/billing/subscriptions/billing-mode#create-a-new-subscription-with-flexible-billing-mode)
 
-Grants progress through pending, granted, depleted, expired, or voided states.
-Void a grant only before any portion has been applied; otherwise expire its
-remaining credit. Voiding an invoice restores the applied balance and
-immediately expires it if the grant is already past `expires_at`. A Credit Note
-does not restore credit and requires a new grant.
+Use the migrate API for subscriptions with an active schedule, which it updates along with the subscription. Cancel and recreate a future schedule that has no active subscription. When creating a schedule with `from_subscription`, omit `billing_mode` to inherit it and avoid a request error. [Subscription schedules](https://stripe.com/docs/billing/subscriptions/billing-mode#billing-mode-and-subscription-schedules)
 
-Credit Balance Summary separates available balance from ledger balance backed
-by immutable, append-only Credit Balance Transactions. A customer can have at
-most 100 unused grants, counted from pending state or positive ledger balance,
-not available balance. A grant reserved on a draft invoice can still count when
-its available balance is zero.
+### Subscription Schedule phase iterations (2025-09-30.clover)
 
-## Flexible billing migration (`billing-and-payments-v2`)
+Subscription Schedules remove the `iterations` parameter. Update requests that use it to set phase length. [Iterations removal](https://docs.stripe.com/changelog/clover/2025-09-30/remove-iterations)
 
-Migration requires API version `2025-06-30.basil` or later and is irreversible.
-It affects only new activity and does not recalculate existing resources such
-as pending proration Invoice Items. After migration, credit prorations use the
-originally debited amount, usage is charged at the price in effect when
-reported, and the billing-cycle anchor is never reset automatically.
+### Schedule phase end dates (2025-09-30.clover)
 
-An active subscription with a schedule can migrate only through the migrate
-API, not the Dashboard; the schedule's `billing_mode` updates automatically. A
-not-yet-started schedule without an active subscription must be canceled and
-recreated as flexible. A schedule created with `from_subscription` inherits the
-mode and rejects an explicitly supplied `billing_mode`.
+Subscription Schedule phase end-date calculations now account for changes to the billing cycle anchor. Recheck expected phase boundaries when a schedule changes the anchor. [Phase end-date calculation](https://docs.stripe.com/changelog/clover/2025-09-30/billing-cycle-anchor-resets-during-phase-computation)
 
-## Billing payment-method surfaces
+### Subscription Schedule phase trials (2026-07-29.dahlia)
 
-Billing adds Multibanco (`2024-09-30.acacia`). Hosted Invoice Pages add Klarna
-and configurable payment-method saving for one-time payments
-(`2025-03-31.basil`), then add MB WAY (`2026-07-29.dahlia`). Send-invoice
-Invoices and Subscriptions also support Alipay (`2026-07-29.dahlia`). Preserve
-each method on the surface where it is documented.
+Subscription Schedule phases expose a `trial` property. [Schedule phase trial property](https://docs.stripe.com/changelog/dahlia/2026-07-29/subscription-schedule-phases-trial-property)
+
+## Subscription billing, updates, and previews
+
+### Subscription prebilling (2026-07-29.dahlia)
+
+Specify billing schedules when creating, updating, or previewing a subscription to collect payment before a future billing period begins. In the public preview, explicitly include the subscription item's `billed_until` property when you need the prebilling boundary. [Billing schedules](https://docs.stripe.com/changelog/dahlia/2026-05-27/subscriptions-billing-schedules) · [Preview include behavior](https://docs.stripe.com/changelog/dahlia/2026-05-27/subscription-item-billed-until-includable)
+
+### Pending subscription updates (2026-07-29.dahlia)
+
+Pending subscription updates expose metadata and discount fields. July Dahlia preserves item-level discounts through a pending update. [Pending metadata](https://docs.stripe.com/changelog/dahlia/2026-05-27/pending-subscription-update-metadata) · [Discount fields](https://docs.stripe.com/changelog/dahlia/2026-05-27/pending-subscription-updates-discount-and-discounts-properties) · [Item-level discount preservation](https://docs.stripe.com/changelog/dahlia/2026-07-29/item-level-discounts-for-pending-updates)
+
+### Invoice and subscription state fields (Node SDK; 2026-10-stripe-release-notes)
+
+`Invoice` and `Subscription` expose `status_details`, and `Subscription.pending_update` exposes `cancel_at_period_end`. Invoice Item updates accept `invoicing_rules`. [Billing fields](https://github.com/stripe/stripe-node/pull/2832)
+
+### Subscription metadata in invoice previews (2026-07-29.dahlia)
+
+Pass subscription metadata in an Invoice Preview request. [Invoice preview metadata](https://docs.stripe.com/changelog/dahlia/2026-07-29/adds-subscription-metadata-support-to-invoice-preview)
+
+## Subscription pauses and trials
+
+### Public preview of subscription pause (2026-07-29.dahlia)
+
+Pause an active subscription to suspend service and invoice generation until resumption, or preview the pause to see its effects on billing and subscription state. [Pause subscription](https://docs.stripe.com/changelog/dahlia/2026-05-27/pause-subscriptions) · [Pause preview](https://docs.stripe.com/changelog/dahlia/2026-06-24/preview-invoices-before-pausing-subscription)
+
+### Stable subscription pause and schedule previews (Node SDK; 2026-10-stripe-release-notes)
+
+September Endive exposes `Subscription.pause`, `subscription_details.pause` on invoice previews, `payment_behavior` on resume, and `pause_schedules` on subscription schedules. October Endive also accepts `schedule_details.pause_schedules` in invoice previews and makes `pause_schedules` required on the returned `SubscriptionSchedule` type. [September Endive](https://github.com/stripe/stripe-node/pull/2832) · [October Endive](https://github.com/stripe/stripe-node/pull/2893)
+
+### Public preview of Trial Offers (2026-07-29.dahlia)
+
+Use Trial Offers to manage trials at the subscription item level. Retrieve an offer by ID or list offers with filters for price and creation date. [Subscription item Trial Offers](https://docs.stripe.com/changelog/dahlia/2026-03-25/trial-offers-on-subscription-items) · [Trial Offer queries](https://docs.stripe.com/changelog/dahlia/2026-07-29/adds-list-and-retrieve-api-methods-for-trial-offers)
+
+### Trial offers and billing anchors (Node SDK; 2026-10-stripe-release-notes)
+
+Endive adds create and update to `ProductCatalog.TrialOffer` and adds `current_trial` to subscription item inputs, responses, and invoice preview inputs. Use the generated `billing_cycle_anchor` types for subscription update, resume, and invoice preview, and set `trial_settings.end_behavior.billing_cycle_anchor` on subscription create or update with `missing_payment_method` optional. [Trial and anchor contracts](https://github.com/stripe/stripe-node/pull/2832)
+
+## Customer portal controls
+
+### Billing Portal subscription updates (2024-09-30.acacia)
+
+Billing Portal subscription updates can omit product and price changes. [Optional product and price updates](https://docs.stripe.com/changelog/acacia/2024-09-30/billing-portal-updates-optional)
+
+### Customer Portal trial behavior (2025-09-30.clover)
+
+Customer Portal configurations can control how a subscription trial is handled when the customer updates the subscription. [Portal trial behavior](https://docs.stripe.com/changelog/clover/2025-09-30/customer-portal-trial-behavior)
+
+### Billing Portal pause and session expiry (Node SDK; 2026-10-stripe-release-notes)
+
+Enable `features.subscription_pause` on the portal configuration and set `flow_data.type` to `subscription_pause` when creating a session for that flow. Portal session creation also accepts `after_expiration`. [Portal session and configuration inputs](https://github.com/stripe/stripe-node/pull/2893)
+
+## Invoice resource contracts and line items
+
+### Invoice pricing fields (2025-03-31.basil)
+
+Invoice Items and Invoice Line Items replace their top-level price fields with a pricing model. Update price lookups on both resources. [Invoice pricing](https://docs.stripe.com/changelog/basil/2025-03-31/invoice-pricing-configurations)
+
+### Invoice and credit note tax fields (2025-03-31.basil)
+
+Invoices, Invoice Line Items, and Credit Note Line Items replace their top-level tax fields with a new tax model. Update tax reporting that reads those fields. [Invoice tax model](https://docs.stripe.com/changelog/basil/2025-03-31/invoice-tax-configurations)
+
+### Manual invoice tax amounts (2025-03-31.basil)
+
+Manual invoice tax amounts can specify the jurisdiction level and taxability reason. [Manual tax fields](https://docs.stripe.com/changelog/basil/2025-03-31/invoice-manual-tax-amount-fields)
+
+### Invoice provenance (2025-03-31.basil)
+
+Read `parent` on invoicing resources to determine how they were generated. [Invoicing parent field](https://docs.stripe.com/changelog/basil/2025-03-31/adds-new-parent-field-to-invoicing-objects)
+
+### Decimal invoice quantities (2026-07-29.dahlia)
+
+Invoice Items and Invoice Line Items accept fractional quantities with up to 12 decimal places on create and update. Preserve decimal precision when passing or storing these values. [Decimal quantities](https://docs.stripe.com/changelog/dahlia/2026-03-25/invoice-items-decimal-quantity)
+
+### Credit Note line item metadata (2026-07-29.dahlia)
+
+Credit Note Line Items support their own `metadata`, so reconciliation identifiers can be stored at the line level. [Credit Note line item metadata](https://docs.stripe.com/changelog/dahlia/2026-03-25/adds-metadata-field-to-credit-note-line-items)
+
+### Bulk invoice line item operations (2024-09-30.acacia)
+
+Use the bulk line item operations to apply changes to multiple lines of one invoice in a single API call. [Bulk operations](https://docs.stripe.com/changelog/acacia/2024-09-30/invoicing-bulk-line-item-operations)
+
+## Invoice payments and reconciliation
+
+### Multiple invoice payments (2025-03-31.basil)
+
+An invoice can receive multiple payments, including partial payments. Reconcile all payments associated with the invoice and account for any remaining balance. [Partial invoice payments](https://docs.stripe.com/changelog/basil/2025-03-31/add-support-for-multiple-partial-payments-on-invoices)
+
+### Externally paid invoice amounts (2026-07-29.dahlia)
+
+Read `amount_paid_off_stripe` on an Invoice to reconcile payments made outside the platform. [Externally paid amounts](https://docs.stripe.com/changelog/dahlia/2026-05-27/invoice-object-amount-paid-off-stripe-property)
+
+### Hosted Invoice Page payment methods (2025-03-31.basil)
+
+The Hosted Invoice Page accepts Klarna. For one-time invoice payments, you can configure whether to save the payment method for reuse. [Klarna support](https://docs.stripe.com/changelog/basil/2025-03-31/klarna-send-invoice) · [Saving payment methods](https://docs.stripe.com/changelog/basil/2025-03-31/hosted-payment-method-save)
+
+### Invoice payment method availability (2026-07-29.dahlia)
+
+MB WAY works on the Hosted Invoice Page. Alipay works on invoices and subscriptions that use the `send_invoice` collection method. [MB WAY on hosted invoices](https://docs.stripe.com/changelog/dahlia/2026-07-29/hosted-invoice-page-mb-way-support) · [Alipay invoice collection](https://docs.stripe.com/changelog/dahlia/2026-07-29/alipay-support-for-invoices-and-subscriptions-with-sendinvoice-collection)
+
+## Invoice presentation, notifications, and test clocks
+
+### Invoice Rendering Templates (2024-09-30.acacia)
+
+Assign Invoice Rendering Templates to invoices and customers. The template resource supports versioning, retrieval, and archiving. [Template assignment](https://docs.stripe.com/changelog/acacia/2024-09-30/invoice-rendering-template-parameter)
+
+### Invoice settings for subscriptions, schedules, and quotes (2026-07-29.dahlia)
+
+Set the description, footer, and custom fields once through the Subscriptions API to apply them to every generated invoice. The Subscription Schedules and Quotes APIs also accept these invoice settings. [Subscription invoice settings](https://docs.stripe.com/changelog/dahlia/2026-06-24/invoice-description-footer-and-custom-fields) · [Schedule and Quote invoice settings](https://docs.stripe.com/changelog/dahlia/2026-07-29/invoice-description-footer-and-custom-fields)
+
+### Invoice due and overdue events (2024-09-30.acacia)
+
+Billing exposes webhook events for invoice due and overdue timing. [Due-date webhooks](https://docs.stripe.com/changelog/acacia/2024-09-30/billing-due-date-webhooks)
+
+### Test Clock advancement status (2024-09-30.acacia)
+
+Test Clock responses require status details. The advancing state exposes `target_frozen_time`, the destination time of the advance.
+
+## Product marketing and tax invoice reporting
+
+### Product marketing feature loss message (Node SDK; 2026-11-stripe-release-notes)
+
+Set `marketing_features[].loss_message` on Product creation or update and read it from the returned Product. [Product marketing features](https://github.com/stripe/stripe-node/pull/2919)
+
+### Report run tax invoice month (Node SDK; 2026-11-stripe-release-notes)
+
+Set `parameters.tax_invoice_month` when creating a Reporting Report Run. The returned `Reporting.ReportRun` exposes it under the same path. [Report run parameters](https://github.com/stripe/stripe-node/pull/2919)

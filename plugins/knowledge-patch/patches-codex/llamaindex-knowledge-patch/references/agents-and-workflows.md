@@ -1,121 +1,120 @@
 # Agents and Workflows
 
-## Choose an Agent for the Tool Interface
+## Memory and chat history
 
-`FunctionAgent` requires an LLM with compatible native function or tool calling.
-`ReActAgent` uses text-based reasoning and action parsing when native calls are
-unavailable. Use `CodeActAgent` for code-action scenarios.
+### Agent memory deprecations
 
-Current agents accept ordinary synchronous or asynchronous callables as tools.
-They derive tool schemas from type hints and docstrings; use `FunctionTool` when
-explicit metadata or adaptation is required.
+Source batch: `llamaindex-v0.11-v0.12-api`.
 
-```python
-from llama_index.core.agent.workflow import FunctionAgent
+Later documentation recommends `Memory` for new agents and marks `ChatMemoryBuffer`, `ChatSummaryMemoryBuffer`, and `VectorMemory` as deprecated.
 
-def multiply(a: float, b: float) -> float:
-    """Multiply two numbers."""
-    return a * b
+### Multiblock chat history
 
-agent = FunctionAgent(tools=[multiply], llm=llm)
-```
+Source batch: `0.14.24`.
 
-## Treat Runs as Streamable Awaitables
+Chat history writes retain all blocks in a message.
 
-`agent.run(...)` and `workflow.run(...)` return workflow handlers, not completed
-results. Retain the handler to consume live events and then await that same
-handler for its final result.
+### Streaming response text in memory
 
-```python
-handler = agent.run("What is 12 times 34?")
-async for event in handler.stream_events():
-    ...
-result = await handler
-```
+Source batch: `0.14.24`.
 
-## Create Agent Memory Explicitly
+The streaming chat response exposes its accumulated text when the response is written to memory.
 
-Create current `Memory` instances with `Memory.from_defaults` and pass them to
-`run`. Conversation history and memory blocks are distinct from workflow
-`Context`, which contains per-run execution state and events.
+### Fact memory condensation
 
-```python
-from llama_index.core.memory import Memory
+Source batch: `0.14.24`.
 
-memory = Memory.from_defaults(session_id="session-123", token_limit=40000)
-response = await agent.run("...", memory=memory)
-```
+The `FactExtractionMemoryBlock` condense prompt requests a full snapshot of retained facts. Use the condensed result as a replacement snapshot.
 
-`ChatMemoryBuffer`, `ChatSummaryMemoryBuffer`, and `VectorMemory` are deprecated.
+### Custom asynchronous chat stores
 
-## Use Workflow-Based Agent Imports
+Source batch: `0.14.24`.
 
-The current agents are asynchronous workflow components imported from
-`llama_index.core.agent.workflow`. Older agent, runner, and worker examples do
-not match this execution model.
+`Memory` accepts any `AsyncDBChatStore` implementation, including application-provided stores.
+
+## Workflow configuration and execution
+
+### Standalone Workflows package
+
+Source batch: `llamaindex-v0.11-v0.12-api`.
+
+Install `llama-index-workflows` to use the standalone import below. `llama-index-core` includes a compatible dependency and keeps `llama_index.core.workflow` available.
 
 ```python
-from llama_index.core.agent.workflow import (
-    AgentWorkflow,
-    FunctionAgent,
-    ReActAgent,
-)
+import workflows
 ```
 
-## Redesign Query Pipelines as Workflows
+### Agent-level structured output in workflows
 
-Workflows are not a mechanical rename of `QueryPipeline`. They express control
-flow through typed Pydantic events, asynchronous `@step` methods, event branches
-and loops, `Context` state, streaming, and checkpointed durable execution.
+Source batch: `0.14.24`.
 
-Core applications use `llama_index.core.workflow`. Standalone applications can
-install `llama-index-workflows` and import from `workflows`.
+`AgentWorkflow` honors `output_cls` and `structured_output_fn` configured on the agent.
 
-## Build Dynamic Concurrency with Context Events
+### Finite event batches
 
-A finite fan-out may return a list of events. For dynamic fan-out, emit work
-with `Context.send_event`; use `Context.collect_events` for fan-in and wait for
-the expected event set. Results do not necessarily arrive in input order.
+Source batch: `llamaindex-agents-workflows`.
 
-## Keep State and External Resources Distinct
+A workflow step can return a list of typed events to dispatch a finite batch. A downstream step can consume the collected results together.
 
-Put serializable per-run state in the asynchronous `ctx.store` get/set/edit
-interface. Put clients, indexes, models, and configuration in workflow
-resources. Resource factories and validation provide dependency injection
-without treating live objects as checkpointable state.
+### Shared state within a workflow run
 
-## Validate the Typed Event Graph
+Source batch: `llamaindex-agents-workflows`.
 
-`workflow.validate()` checks start and stop paths, produced events with no
-consumers, consumed events with no producers, and dead ends. Run it in tests or
-as a startup check.
+Steps in the same run share an asynchronous key/value store at `ctx.store`. Use the store's edit pattern for coordinated updates when steps run concurrently.
 
 ```python
-workflow = RagFlow(timeout=60)
-workflow.validate()
+await ctx.store.set("attempt", 1)
+attempt = await ctx.store.get("attempt")
 ```
 
-## Agent, Memory, and Protocol Corrections in 0.14.24
+### Workflow resource factories
 
-### Tool schemas and structured outputs
+Source batch: `llamaindex-agents-workflows`.
 
-Tool-schema generation no longer marks `*args` or `**kwargs` as required.
-Within `AgentWorkflow`, agent-level `structured_output_fn` and `output_cls` are
-now honored. Remove workarounds that patched these schemas or bypassed the
-configured structured output.
+Use workflow resources to inject dependencies such as clients, indexes, or models. Resource factories support dependency validation and let tests supply replacements while the context store holds serializable run state.
 
-### Asynchronous stores and streaming memory
+### Event graph validation
 
-`Memory` accepts any `AsyncDBChatStore`. Streaming chat writes preserve
-multiblock histories and populate response text. `SimpleChatStore` persists
-non-ASCII content without escaping it.
+Source batch: `llamaindex-agents-workflows`.
 
-Test custom asynchronous stores against the same history and streaming paths
-used in production.
+Workflows validate the event graph inferred from step annotations before execution. Call `workflow.validate()` in tests or at startup to catch routing issues such as events with no producer or consumer.
 
-### Multimodal AG-UI input and safer state
+## Function tools
 
-`llama-index-protocols-ag-ui` 0.4.0 accepts user-supplied images, audio, video,
-and documents, and persists frontend tool messages. Missing tool call identity
-now raises `ValueError` instead of fabricating a `tool_call_id`; callers must
-handle the invalid input. Initial state copies are isolated between runs.
+### Variadic parameters in tool schemas
+
+Source batch: `0.14.24`.
+
+Generated tool schemas exclude `*args` and `**kwargs` from the list of required inputs.
+
+### Failed function tools run once per invocation
+
+Source batch: `2026-09-llamaindex-python-release-notes`.
+
+Core 0.14.25 skips automatic retries when a function tool fails. Handle transient failures explicitly if a tool needs retries.
+
+## AG-UI protocol and conversation history
+
+### AG-UI tool result IDs
+
+Source batch: `0.14.24`.
+
+Supply the matching `tool_call_id` on tool result messages. AG-UI raises `ValueError` when the ID is missing.
+
+### AG-UI frontend tool result history
+
+Source batch: `2026-09-llamaindex-python-release-notes`.
+
+`llama-index-protocols-ag-ui` 0.4.0 persisted frontend tool messages in conversation history. `llama-index-protocols-ag-ui` 0.5.0 excludes frontend tool results from server-side conversation history. Applications that need to retain those results must store them separately.
+
+### Multimodal AG-UI input
+
+Source batch: `0.14.24`.
+
+AG-UI user messages can carry images, audio, video, and documents.
+
+### AG-UI 1.0 producer content
+
+Source batch: `2026-11-llamaindex-python-release-notes`.
+
+`llama-index-protocols-ag-ui` 0.6.0 converts producer content using the AG-UI 1.0 protocol. Clients that consume this content should handle the 1.0 format.

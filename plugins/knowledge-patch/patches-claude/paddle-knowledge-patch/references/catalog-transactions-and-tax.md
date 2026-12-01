@@ -1,49 +1,49 @@
 # Catalog, Transactions, and Tax
 
-## Transaction discounts
+## Product and price snapshots
 
-A transaction can receive a one-off discount object without creating a catalog
-discount.
+A subscription item's product and complete price objects represent the state at the time the item was added. Fetch the catalog entities separately if the current data is needed.
 
-Discount groups organize catalog discounts. They can be fetched, renamed, or
-archived through the API.
+## Non-catalog charge items
 
-Discount codes are case-insensitive.
+Supply price or product attributes to charge non-catalog items on transactions and one-time subscription charges. Recurring non-catalog items can also be added when updating a subscription.
 
-## Tax-aware adjustments
+## One-off transaction discounts
 
-For a partial refund, setting `tax_mode` allows amounts to be supplied
-tax-exclusive so Paddle can calculate tax.
+Pass a discount object when creating or updating a transaction to apply a discount without creating a catalog entry.
 
-Adjustment webhooks include `tax_rates_used`. It groups subtotal, tax, and
-total by rate.
+## Discount groups
 
-Transaction totals expose the tax charged after credits.
+Use the API to create groups and assign discounts to them. Groups can also be fetched by ID, renamed, and archived.
 
-## Non-catalog transactions and charges
+## Case-insensitive discount codes
 
-Transactions and one-time subscription charges can use inline product or price
-attributes without catalog entries.
+Treat different casings of the same discount code as equivalent in both the API and checkout.
 
-Recurring non-catalog subscription items and stored snapshots are covered in
-[Subscriptions and portal](subscriptions-and-portal.md#recurring-non-catalog-items-and-snapshots).
+## Subscription proration and signed totals
 
-## Transaction payment lifecycle
+Prorated subscription changes are recorded on transactions. Transaction item quantities, item amounts, and totals can be negative.
 
-Transactions have a `paid` status. Paddle emits `transaction.paid` before
-completed processing.
+## Automatic tax localization
 
-`transaction.completed` includes the fields required for provisioning. This
-separates successful payment from completion of Paddle's post-payment
-processing.
+Prices can display tax-inclusive or tax-exclusive amounts based on the customer's location. Set automatic tax localization as the account default in the dashboard to apply it to new prices.
 
-## Post-purchase documents
+## Tax after credits
 
-After a transaction completes, the following details can be revised for its
-generated PDFs:
+Use the tax-after-credits field in transaction totals to read the tax the customer was charged after applying credits.
 
-- customer or business names;
-- address details;
-- tax identifiers.
+## Tax-exclusive partial refunds
 
-Refunds and credits automatically produce credit notes.
+Set `tax_mode` on a partial refund adjustment to specify that the amounts exclude tax. The service calculates tax on those amounts.
+
+## Full-transaction adjustments
+
+Create a refund or credit for the transaction grand total without enumerating its items.
+
+## Adjustment webhook tax breakdown
+
+Read `tax_rates_used` on adjustment webhooks for subtotals, taxes, and totals grouped by tax rate.
+
+## Completed-transaction documents
+
+Revise customer or business names, supplement address details, or add a tax or VAT number on PDFs for completed transactions. The PDF URL operation can request either inline browser display or an attachment download.

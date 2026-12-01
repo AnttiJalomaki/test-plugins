@@ -1,216 +1,217 @@
 # Security, identity, and cryptography
 
-## Contents
+## FIPS and TLS policy migration
 
-- [Host integrity and policy enforcement](#host-integrity-and-policy-enforcement)
-- [OpenSSH and privileged execution](#openssh-and-privileged-execution)
-- [Crypto policy and post-quantum migration](#crypto-policy-and-post-quantum-migration)
-- [Encrypted storage and device onboarding](#encrypted-storage-and-device-onboarding)
-- [Identity Management administration](#identity-management-administration)
-- [SSSD, PAM, and authentication](#sssd-pam-and-authentication)
-- [Directory Server](#directory-server)
-- [Compliance tooling and previews](#compliance-tooling-and-previews)
+### FIPS installation and detection (RHEL 10 adoption)
 
-## Host integrity and policy enforcement
+RHEL 10 removes `fips-mode-setup` and `/etc/system-fips`. Pass `fips=1` on the installer kernel command line and check `/proc/sys/crypto/fips_enabled` for the running mode.
 
-### AIDE 0.19 configuration migration
+### TLS crypto policy migration (RHEL 10 adoption)
 
-AIDE 0.19.2 replaces `libmhash` with `libnettle`. Rename `database`, `summarize_changes`, and `grouped` to `database_in`, `report_summarize_changes`, and `report_grouped`. Replace `verbose` and `--verbose` with `log_level` and `report_level`. New capabilities include `fstype`-restricted rules, Linux-capability attributes, `--dry-init`, and `--path-check`. (9.8)
+`DEFAULT` disables static RSA TLS key exchange, which a custom subpolicy or `LEGACY` can restore. The `SHA1` subpolicy was removed, and legacy peers that need SHA-1 in OpenSSL TLS now require both `LEGACY` and an application cipher string or custom policy with `@SECLEVEL=0`.
 
-### `fapolicyd` filters and database sizing
+### Hybrid-only FUTURE key exchange (RHEL 10.2)
 
-`fapolicyd` 1.4.3 adds file-rule filtering, filter testing, checks for ignored mounts, and the `fapolicyd-filter.conf(5)` documentation. Set `db_max_size = auto` for automatic database sizing. Default database and subject-cache sizes are larger. (9.8)
+The system-wide `FUTURE` policy permits only hybrid ML-KEM key exchange. TLS connections to the distribution CDN fail under this policy, as do Java TLS connections that lack a shared hybrid group.
 
-### SELinux relabeling controls
+### OpenSSL private-key migration (RHEL 10 adoption)
 
-`restorecon -c` prints the number of relabeled files and exits successfully only if it changed at least one file. `setfiles -A` lowers memory use on large file systems by disabling conflict tracking for multiply hard-linked inodes. (10.2)
+For pre-standard ML-KEM or ML-DSA private keys from the RHEL 10.0 OQS provider, convert to standard PKCS #8 for OpenSSL 3.5 with `openssl pkcs8 -in old.pem -nocrypt -topk8 -out standard.pem`.
 
-### SELinux policy modules for EPEL
+### GnuTLS post-quantum TLS (RHEL 9.8)
 
-Policies used only by EPEL packages move to `selinux-policy-targeted-extra` and `selinux-policy-mls-extra` in CodeReady Linux Builder. Enable the appropriate CRB content so EPEL dependencies can install these modules.
+The `PQ` system-wide crypto subpolicy allows GnuTLS 3.8.10 to negotiate hybrid ML-KEM key exchange and ML-DSA-44, ML-DSA-65, and ML-DSA-87 signatures with compatible peers. GnuTLS can export PKCS #12 bundles using PBMAC1, which you should select explicitly when the recipient runs in FIPS mode.
 
-### Live-patch CVE reporting
+### Restored CA certificate bundles (RHEL 10.2)
 
-`kpatch` reports which CVEs are fixed by live patches on the running base kernel, allowing compliance tooling to distinguish a live-patched system from a vulnerable on-disk kernel version. (9.8)
+The certificate bundles under `/etc/pki/tls` and `/etc/ssl` are restored for applications that load them directly. The transition to directory hashes is deferred to a future major release.
 
-### Certificate handling in SOS cleanup
+### Remote PKCS #11 client packaging (RHEL 10.2)
 
-`sos clean --treat-certificates` can remove, obfuscate, or retain the original binary form of TLS certificates in a report, allowing certificate material to be handled separately from other scrubbed data. (9.8)
+Install `p11-kit-client` for `p11-kit-client.so`, which moved out of `p11-kit-server`. The updated headers expose PKCS #11 3.2 post-quantum definitions.
 
-## OpenSSH and privileged execution
+### OpenCryptoki token compatibility (RHEL 9.8)
 
-### OpenSSH 9.9 behavior and controls
+OpenCryptoki 3.26 adds token-specific ML-DSA and ML-KEM support. The software token requires OpenSSL 3.5 or a configured OQS provider, CCA requires library 8.4 or newer, and EP11 requires host library 4.2 or newer and a CEX8P card with minimum firmware of 9.6 on z17 or 8.39 on z16.
 
-The 9.8 release moves from OpenSSH 8.7 to 9.9. `ssh-keygen` defaults to Ed25519, except under FIPS where it uses RSA. Review `ChannelTimeout`, `PerSourcePenalties`, `CanonicalMatchUser`, `PAMServiceName`, and `EnableEscapeCommandline` for session and authentication policy. The server is split into `sshd` and `sshd-session`; disabling privilege separation or daemon re-execution is unsupported. (9.8)
+## SSH authentication, key exchange, and credentials
 
-### Server-side GSSAPI credential delegation control
+### OpenSSH host key permissions (RHEL 10 adoption)
 
-Set `GSSAPIDelegatedCredentials no` in `sshd_config` to refuse forwarded credentials. The default is `yes` for compatibility. (10.2)
+Set SSH host private keys to mode `0600` and remove dependencies on the former `ssh_keys` group. The `ssh-keysign` helper now uses setuid.
 
-### SSH host-key ownership
+### OpenSSH 9.9 defaults and controls (RHEL 9.8)
 
-SSH host keys return to mode `0600`, and the `ssh_keys` group is removed. `ssh-keysign` uses SUID instead of SGID. Audit custom permissions and group-based access assumptions.
+`ssh-keygen` defaults to Ed25519 or to RSA in FIPS mode, and `sshd` now delegates each session to `sshd-session`. Use `PAMServiceName` to select the PAM stack, `PerSourcePenalties` to tune penalties for failed or incomplete authentication, and `ChannelTimeout global=15m` to close all channels after 15 minutes of shared inactivity.
 
-### Sudo 1.9.17 policy controls
+### SSH key exchange in FIPS mode (RHEL 10.2)
 
-Sudoers supports regular expressions, `log_subcmds`, `intercept`, compact JSON logging, a configurable denial message, and separate stdin, stdout, stderr, and TTY logging controls. `sudo -N` performs a no-update operation. (9.8)
+OpenSSH supports `mlkem768nistp256-sha256` and `mlkem1024nistp384-sha384` in FIPS mode, and system crypto policy enables them there. FIPS mode also permits GSSAPI key exchange with `gss-group14-sha256`, `gss-group16-sha512`, and `gss-nistp256-sha256`.
 
-## Crypto policy and post-quantum migration
+### Canonical OpenSSH user matching (RHEL 10.2)
 
-### Post-quantum TLS and SSH policy
+Set `CanonicalMatchUser yes` in `sshd_config` to evaluate `Match User` against the name resolved through the account database, so AD username aliases and capitalization follow the same restrictions. The `sshd` system role exposes `sshd_CanonicalMatchUser`.
 
-GnuTLS 3.8.10 supports hybrid ML-KEM exchange and ML-DSA-44, -65, and -87 signatures when the `PQ` system-wide subpolicy is active. TLS certificate compression is available but disabled by default. The same subpolicy enables OpenSSH `mlkem768x25519-sha256` exchange when the peer supports it. (9.8)
+### Server-side GSSAPI delegation (RHEL 10.2)
 
-### Post-quantum-only `FUTURE` policy
+Set `GSSAPIDelegatedCredentials no` in `sshd_config` to reject delegated credentials at the server. The server defaults to `yes`.
 
-The `FUTURE` crypto policy removes traditional key exchange and permits only hybrid ML-KEM methods. It intentionally breaks broad interoperability: affected hosts cannot reach the Red Hat CDN, and Java clients cannot connect to TLS servers under this policy. (10.2)
+### libssh hybrid key exchange (RHEL 10.2)
 
-### Cryptographic API migrations
+The system crypto policy prioritizes `mlkem768x25519-sha256` for libssh by default. Libssh 0.12 also adds `GSSAPIKeyExchange` and `GSSAPIKexAlgorithms` and raises its minimum RSA key size to 1024 bits.
 
-OpenSSL's ENGINE API is deprecated, `engine.h` is removed, and builds see `OPENSSL_NO_ENGINE`; migrate to providers. Replace deprecated `oqsprovider` and `liboqs` with OpenSSL 3.5 PQC. Every GnuTLS crypto policy except `LEGACY` disables RSA PKCS #1 v1.5 encryption and decryption. (10.2)
+## Host policy, integrity, and onboarding
 
-### CA trust and FIPS-mode layout
+### SELinux policies for EPEL (RHEL 10 adoption)
 
-Software that reads `/etc/pki/tls/certs/ca-bundle.crt` directly should use `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`. `fips-mode-setup` and `/etc/system-fips` are removed. Install with the `fips=1` kernel argument and verify runtime state in `/proc/sys/crypto/fips_enabled`.
+On RHEL 10.1 and later, EPEL-related policy modules are in the CRB packages `selinux-policy-targeted-extra` and `selinux-policy-mls-extra`, replacing the RHEL 10.0 `selinux-policy-epel` package.
 
-### OpenSSL compatibility and PKCS #11 migration
+### SELinux policy files in image mode (RHEL 10 adoption)
 
-`compat-openssl11` is removed; build applications against OpenSSL 3. `pkcs11-provider` replaces the `openssl-pkcs11` engine package. Apache removes the engine-based `SSLCryptoDevice` directive, while PKCS #11 URIs remain available through the provider.
+Use `/etc/selinux/targeted` to locate the installed policy modules in image mode. `rpm -ql` reports `/var/lib/selinux/targeted` for these modules.
 
-### Stricter cryptographic-policy interoperability
+### SELinux relabeling controls (RHEL 10.2)
 
-`DEFAULT` rejects TLS suites that use RSA key exchange. Select `LEGACY` or a custom subpolicy only for a peer that requires them. `DEFAULT:SHA1` is removed, and even `LEGACY` disallows SHA-1 in TLS unless the application also uses `@SECLEVEL=0`. TLS 1.0 or 1.1 therefore needs both `LEGACY` and that lower security level.
+`restorecon -c PATH` relabels, prints the count, and returns zero only when it relabels at least one file. Use `setfiles -A` when memory is constrained and skipping hard-link context conflict tracking is acceptable.
 
-### Post-quantum private-key conversion
+### Valkey SELinux domain (RHEL 9.8)
 
-OpenSSL 3.5 uses standardized ML-KEM and ML-DSA private-key formats instead of older `oqsprovider` encoding. Convert an old unencrypted key with `openssl pkcs8 -in <old-key> -nocrypt -topk8 -out <standard-key>`.
+Valkey processes now run under `redis_t`, so local SELinux rules for that domain also apply to Valkey.
 
-### Sequoia OpenPGP bundle import limitation
+### AIDE 0.19 configuration migration (RHEL 9.8)
 
-`rust-rpm-sequoia` aborts a multi-certificate import if any included key is forbidden by the active crypto policy, so later certificates are not processed. Remove disallowed keys from the bundle before importing it. (10.2)
+Replace `database`, `summarize_changes`, and `grouped` with `database_in`, `report_summarize_changes`, and `report_grouped`. Replace `verbose` and `--verbose` with `log_level` and `report_level`. Use `aide --dry-init` to test initialization without writing a database and `--path-check` to test rule matching.
 
-### PKCS #11 client packaging
+### fapolicyd filters and database sizing (RHEL 10.2)
 
-`p11-kit-client.so` moves from `p11-kit-server` into the new `p11-kit-client` subpackage; account for this on minimal hosts and containers. Version 0.26.1 headers implement PKCS #11 3.2 post-quantum definitions, and module configuration can specify an RPC server address. (9.8)
+Use `fapolicyd-cli --file` with `--filter` and test filter rules with `fapolicyd-cli --test-filter`. Set `db_max_size = auto` to let the daemon size its database, and use `fapolicyd-cli --check-ignore_mounts --verbose` to review mount exclusions.
 
-## Encrypted storage and device onboarding
+### OpenSCAP command and library changes (RHEL 10 adoption)
 
-### Trustee-bound LUKS unlocking
+Use `--skip-validation` in place of `--skip-valid`, and update automation that used the removed `oscap ds` composing and splitting subcommands (`sds-compose`, `sds-add`, `sds-split`, `rds-create`, `rds-split`). The `openscap-devel` package is removed and `libopenscap` is now an internal library.
 
-`clevis-pin-trustee` releases LUKS keys through remote attestation against a Trustee KBS. The `60clevis-pin-trustee` Dracut module supports root-volume unlock. Bind with `clevis luks bind -d <device> trustee '<config>'`; combine the pin with `tang` or `tpm2` for multi-policy unlock. (9.8)
+### Go-based FIDO Device Onboarding (RHEL 10.2)
 
-### LUKS keys across crash kernels
+The supported implementation ships as `go-fdo-client`, `go-fdo-server`, and the `go-fdo-server-{manufacturer,owner,rendezvous}` packages. Deploy these components together since the older `fdo-*` RPMs and container images use an incompatible Technology Preview implementation.
 
-The `/etc/crypttab` option `link-volume-key=` links an activated LUKS2 key into a kernel keyring for another service. On x86_64, `kdumpctl setup-crypttab` uses it so the crash kernel can reopen an encrypted target and save `vmcore` without another passphrase. (9.8)
+## Local accounts, PAM, and authorization
 
-### Supported Go FDO implementation
+### Authselect ownership of PAM and NSS (RHEL 10 adoption)
 
-The `go-fdo-client`, `go-fdo-server`, `go-fdo-server-manufacturer`, `go-fdo-server-owner`, and `go-fdo-server-rendezvous` packages provide fully supported FIDO Device Onboarding. They are incompatible with the older Technology Preview `fdo-*` RPMs and containers; do not mix the implementations. (10.2)
+PAM requires `authselect`, and `authselect-libs` owns `/etc/nsswitch.conf` and the managed PAM stacks. `authselect` overwrites direct edits without prompting when it reapplies a managed profile, so store changes in a custom profile or take ownership with `authselect opt-out`.
 
-## Identity Management administration
+### Local identity and the SSSD files provider (RHEL 10 adoption)
 
-### IdM character-credit password policies
+New installations default to the `authselect` profile `local`, and upgrades migrate `minimal` to `local`. The SSSD files provider and the `with-files-domain` and `with-files-access-provider` profile features were removed, so use the SSSD proxy provider for local accounts that need smart-card authentication or session recording.
 
-IdM password policies add `--dcredit`, `--ucredit`, `--lcredit`, and `--ocredit`. Negative values require a minimum count of the character class; positive values credit minimum password length. Do not combine them with `--minclasses`. (9.8)
+### Account lockout persistence (RHEL 9.8)
 
-### IdM system accounts and passkeys
+Jobs run by `crond` and `systemd-user` no longer clear `faillock` counters. A locked account stays locked until the timeout expires or an administrator clears it.
 
-Use `ipasysaccount` for LDAP-authenticated service accounts and `iparole` to grant them password-management privileges. Passwords reset by these external agents do not force a change at next login. `ipapasskeyconfig` controls passkey user verification; user, host, service, and configuration modules accept `passkey` authentication types or indicators. (9.8)
+### Sudo policy and auditing controls (RHEL 9.8)
 
-### IdM and Active Directory administration
+Sudo 1.9.17p2 supports regular expressions in `sudoers`, the `log_subcmds` and `intercept` settings, and `json_compact` logging. Use `sudo -N` to avoid updating cached credentials, and use `log_stdin`, `log_stdout`, `log_stderr`, `log_ttyin`, and `log_ttyout` for finer I/O logging control.
 
-`ipa-certupdate --force-server <server-fqdn>` refreshes CA trust through a selected reachable IdM server. IdM supports cross-forest trust with Windows Server 2025. `adcli delete-computer --recursive` removes computer objects with children such as BitLocker metadata. CEP/CES enrollment supports GSSAPI channel bindings required by Windows Server 2025 defaults. (9.8)
+### Name-service caching (RHEL 10 adoption)
 
-### `ipa-migrate` omits SSH public keys
+RHEL 10 removes `nscd`. Install and enable `systemd-resolved` for DNS caching, or use SSSD for caching other name-service lookups.
 
-`ipa-migrate` does not copy user or ID-override SSH keys. Export them with `ipa user-find --all` or `ldapsearch`, then restore them at the destination with `ipa user-mod --sshpubkey`; otherwise key authentication fails after migration. (9.8)
+## SSSD, Kerberos, and identity-provider integration
 
-### Cross-domain IdM automount discovery
+### SSSD dynamic DNS over TLS (RHEL 10 adoption)
 
-`ipa-client-automount --domain <idm-domain>` selects the DNS domain used to discover IdM, avoiding reliance on the client's own DNS domain in cross-domain deployments. (10.2)
+Install an `nsupdate` build with DNS-over-TLS support and set `dyndns_dns_over_tls = true` in the SSSD domain configuration. Use `dyndns_tls_ca_cert` for custom CA trust and `dyndns_tls_cert` and `dyndns_tls_key` for client credentials.
 
-### IdM 4.13 lifecycle defaults
+### SSSD LDAP discovery (RHEL 10 adoption)
 
-New IdM deployments enable random certificate serial numbers and remove certificates 30 days after expiry. NIS server emulation is removed and the Schema Compatibility Tree plugin is deprecated. IdM supports the full 32-bit ID range and permits duplicate CA subject names under constrained trust and nickname conditions. (10.2)
+RHEL 10.1 adds `ldap_read_rootdse`, which defaults to an anonymous read before authentication. Set `ldap_read_rootdse = authenticated` to defer the read until authentication or use `never` to skip it entirely.
 
-### Post-quantum and HSM-backed IdM certificates
+### Direct identity provider login (RHEL 10.2)
 
-Directory Server accepts TLS certificates using ML-DSA-44, -65, and -87. Certificate System can issue ML-DSA keys and signatures at those levels. On HSM installations, Lightweight CA certificates and private keys are generated on the HSM with token-prefixed names such as `mytoken:lwca`. (10.2)
+SSSD's generic IdP Technology Preview reads users and groups directly from Keycloak or Entra ID and authenticates using the OAuth 2.0 Device Authorization Grant. For the GDM authentication selector Technology Preview, enable `with-switchable-auth` in `authselect` and configure SSSD for the desired methods.
 
-### `ansible-freeipa` collection naming
+### Kerberos PKINIT (RHEL 10 adoption)
 
-The `ansible-freeipa` RPM installs only `freeipa.ansible_freeipa`. Use fully qualified names such as `freeipa.ansible_freeipa.ipahbacrule`. From release 10.1, the RPM collection can also run playbooks written for `redhat.rhel_idm`.
+MIT Kerberos removes RSA-mode PKINIT, making `kinit -X flag_RSA_PROTOCOL` ineffective. PKINIT now uses Diffie–Hellman by default.
 
-### HSM-backed IdM installation constraint
+### FreeRADIUS support scope (RHEL 10 adoption)
 
-Install IdM CAs and KRAs with HSM-resident keys by passing `--token-name` and `--token-library-path` to `ipa-server-install`. An existing software-backed CA or KRA cannot be migrated to an HSM; reinstall it with keys on the device.
+Supported FreeRADIUS deployments use IdM as the backend through Kerberos, LDAP, or PAM, or use FreeRADIUS as an authentication source for IdM through the Python 3 module. The MySQL, PostgreSQL, SQLite, unixODBC, Perl, and REST modules are outside the RHEL 10 offering.
 
-### IdM DNSSEC and LDAP-discovery controls
+### Active Directory computer removal (RHEL 9.8)
 
-IdM DNSSEC is always enabled because `dnssec-enable: no;` is removed, although `dnssec-validation: no;` remains. If an LDAP server prohibits anonymous RootDSE reads, set SSSD `ldap_read_rootdse = authenticated` to defer the read until login or `never` to suppress it.
+Add `--recursive` to `adcli delete-computer` when the computer object has child objects such as BitLocker recovery metadata. This deletes the child objects along with the computer.
 
-### FIPS IdM replica blocker
+## IdM deployment, trust, and migration
 
-A FIPS-mode release 10 replica cannot join an IdM deployment whose Kerberos master key still uses AES HMAC-SHA1, as can happen in environments created on release 8.6 or earlier. Do not plan the replica until a supported master-key upgrade path exists or the deployment is replaced; no completed SHA-1-to-SHA-2 procedure is provided.
+### FreeIPA Ansible collection names (RHEL 10 adoption)
 
-### Windows Server 2012 R2 trust removal
+The `ansible-freeipa` RPM installs roles and modules under `freeipa.ansible_freeipa`, for example `freeipa.ansible_freeipa.ipahbacrule`. Beginning with RHEL 10.1, the RPM also supports playbooks that reference the `redhat.rhel_idm` collection names.
 
-IdM no longer supports configuring Active Directory trusts with Windows Server 2012 R2. (10.2)
+### IdM authorities backed by an HSM (RHEL 10 adoption)
 
-## SSSD, PAM, and authentication
+Provision a new CA or KRA with HSM-backed keys using `--token-name=HSM-TOKEN` and `--token-library-path=/path/to/pkcs11.so` with `ipa-server-install` when installing both authorities. Moving an existing CA or KRA onto an HSM requires reinstalling that authority with keys on the HSM.
 
-### Generic SSSD identity providers preview
+### FIPS IdM replica compatibility (RHEL 10 adoption)
 
-The Technology Preview `sssd-idp` provider reads users and groups from Keycloak or Entra ID and authenticates them with the OAuth 2.0 Device Authorization Grant. See `sssd-idp(5)` for configuration. (10.2)
+A RHEL 10 replica in FIPS mode cannot join a deployment whose Kerberos master key uses AES HMAC-SHA1. Check deployment history before adding the replica, since domains initialized on RHEL 8.6 or earlier can retain that key after server upgrades.
 
-### Removed authentication interfaces
+### IdM lifecycle and trust changes (RHEL 10.2)
 
-`pam_console` is replaced by `systemd-logind`. AD and IdM enumeration can no longer make `getent passwd` or `getent group` list every directory identity. MIT Kerberos removes RSA PKINIT; `kinit -X flag_RSA_PROTOCOL` has no effect and Diffie-Hellman PKINIT is used.
+IdM 4.13 defaults to RSNv3 random certificate serials and removes expired certificates after 30 days. NIS server emulation is removed, and the AD trust support matrix adds Windows Server 2025 and drops Windows Server 2012 R2.
 
-### Mandatory `authselect` ownership
+### IdM ID ranges (RHEL 9.8)
 
-`authselect-libs` owns `/etc/nsswitch.conf` and selected PAM files, and PAM requires it. Later `authselect` calls overwrite edits outside authselect without prompting or needing `--force`. Put special behavior in a maintained custom profile, or leave management explicitly with `authselect opt-out`.
+IdM 4.13 supports the full 32-bit ID range. Use `ipa-idrange-fix` to identify users and groups outside existing ranges and propose ranges for them.
 
-### Local identities after the SSSD files-provider removal
+### IdM client CA trust refresh (RHEL 9.8)
 
-The SSSD `files` provider and the `with-files-domain` and `with-files-access-provider` profile options are removed. Use the proxy provider when SSSD must handle local identities. New installations use the authselect `local` profile; upgrades convert the former `minimal` profile to `local`.
+Run `ipa-certupdate --force-server ipa2.example.org` to refresh the local CA trust store from a specific replica when the configured default server is unreachable.
 
-### Reduced FreeRADIUS support scope
+### IdM migration and SSH keys (RHEL 9.8)
 
-Release 10 does not support the FreeRADIUS MySQL, PostgreSQL, SQLite, unixODBC, Perl, or REST modules. Supported deployments center on IdM through Kerberos, LDAP, or PAM, or Python 3 authentication used as the source of truth for IdM.
+`ipa-migrate` omits SSH public keys from user accounts and ID overrides. Export them from the source with `ipa user-find --all` or `ldapsearch` and reapply them to the corresponding entries on the destination.
 
-## Directory Server
+### Modern IdM web UI (RHEL 9.8)
 
-### Online Directory Server certificate refresh
+The Modern Web UI Technology Preview is available at `/ipa/modern-ui` and from the existing IdM login page.
 
-After replacing a Directory Server certificate, run `dsconf <instance> config refresh-certs` to activate it for new TLS connections without restarting `dirsrv`. Existing sessions stay open, though clients can drop LDAPS connections if the CA changed. (10.2)
+## IdM passwords and passkeys
 
-### Directory Server dynamic groups
+### IdM password character credits (RHEL 10.2)
 
-Dynamic LDAP groups are off by default. Enable `nsslapd-dynamic-lists-enabled` and configure the object class, membership-URL attribute, and result attribute with `nsslapd-dynamic-lists-oc`, `nsslapd-dynamic-lists-url-attr`, and `nsslapd-dynamic-lists-attr`. (10.2)
+IdM password policies accept `--dcredit`, `--ucredit`, `--lcredit`, and `--ocredit`, all mutually exclusive with `--minclasses`. A negative value sets the required count for that class, while a positive value credits characters toward minimum length.
 
-### Directory Server replication and MemberOf controls
+### IdM system accounts for password resets (RHEL 9.8)
 
-`dsconf <instance> repl-conflict delete-all "<suffix>"` deletes all replication-conflict entries for a suffix. Narrow MemberOf processing with `memberOfSpecificGroupFilter` and `memberOfSpecificGroupOC`; add exclusions with `memberOfExcludeSpecificGroupFilter`. (10.2)
+Use the `ipasysaccount` module to manage a dedicated LDAP-authenticated account and `iparole` to assign password-management privileges. Resets by a configured password reset agent leave the user's password-change-required flag unset.
 
-### CIDR trust ranges for Directory Server HAProxy
+### IdM passkey automation (RHEL 9.8)
 
-The multi-valued `nsslapd-haproxy-trusted-ip` accepts mixed IPv4 and IPv6 CIDR ranges and individual addresses, avoiding one setting per trusted proxy. (10.2)
+Use `ipapasskeyconfig` to set the user-verification requirement for passkeys. The `ipauser` module accepts `passkey` as an authentication type, and `ipahost` and `ipaservice` accept it as an authentication indicator.
 
-### Directory Server LMDB migration
+## Directory Server storage, TLS, and membership
 
-New `389-ds-base` instances use LMDB; migrate existing BDB instances. Tune `nsslapd-mdb-max-size`, `nsslapd-mdb-max-readers`, and `nsslapd-mdb-max-dbs` under `cn=mdb,cn=config,cn=ldbm database,cn=plugins,cn=config`. Too small a maximum prevents storing the intended data; an excessive memory-mapped size can reduce performance.
+### Directory Server LMDB migration (RHEL 10 adoption)
 
-### Directory Server subtree-move control removal
+Migrate Berkeley DB instances to LMDB for `389-ds-base` on RHEL 10. LMDB settings `nsslapd-mdb-max-size`, `nsslapd-mdb-max-readers`, and `nsslapd-mdb-max-dbs` live under `cn=mdb,cn=config,cn=ldbm database,cn=plugins,cn=config`.
 
-`nsslapd-subtree-rename-switch` is removed, so it can no longer disable cross-subtree moves. Enforce an equivalent restriction with an access-control instruction.
+### Directory Server LMDB sizing (RHEL 9.8)
 
-## Compliance tooling and previews
+Both `dscreate` and `dsconf` accept `k`, `m`, `g`, and `t` size suffixes for the LMDB size limit and align the result to a page boundary. For example, run `dsconf INSTANCE backend config set --mdb-max-size 4g`.
 
-### OpenSCAP 1.4 migration
+### Directory Server subtree moves (RHEL 10 adoption)
 
-`libopenscap` is internal and has no supported development subpackage or ABI. `oscap` removes `sds-*`, `rds-*`, `cve`, `cvss`, and `cvrf`, and replaces `--skip-valid` with `--skip-validation`. SCAP Workbench is removed; use `oscap` and `autotailor`. OSPP, CCN Basic, and CCN Intermediate profiles are no longer shipped.
+The `nsslapd-subtree-rename-switch` setting was removed. Use an access control instruction to restrict moves between subtrees.
 
-### Current preview features
+### Directory Server online TLS refresh (RHEL 10.2)
 
-The IdM Modern Web UI is a Technology Preview at `/ipa/modern-ui` for non-production evaluation. `linux-mcp-server`, which exposes system logs and performance information to MCP clients for troubleshooting, is a Developer Preview. (9.8)
+After deploying renewed certificates, run `dsconf INSTANCE config refresh-certs` to use them for new TLS connections without restarting `dirsrv`. If the CA changes, existing LDAPS clients can disconnect with `SERVER_DOWN`.
+
+### Directory Server dynamic groups (RHEL 10.2)
+
+Under `cn=config,cn=ldbm database,cn=plugins,cn=config`, set `nsslapd-dynamic-lists-enabled` to `on`. By default, the server evaluates the LDAP search URLs in `memberUrl` on `groupOfURLs` entries and exposes the resulting DNs through `member`.
+
+### Directory Server MemberOf group scope (RHEL 10.2)
+
+Set the multivalued `memberOfSpecificGroupFilter`, `memberOfExcludeSpecificGroupFilter`, and `memberOfSpecificGroupOC` attributes in `cn=MemberOf Plugin,cn=plugins,cn=config` to select or exclude specific groups within a suffix. LMDB instances ignore `memberOfDeferredUpdate`.

@@ -1,157 +1,166 @@
 # Migration and Compatibility
 
-## Contents
+Parenthetical batch identifiers attribute guidance; applicable versions and
+fix versions are stated in each entry.
 
-- [Removed architecture and APIs](#removed-architecture-and-apis)
-- [Opaque and const-correct interfaces](#opaque-and-const-correct-interfaces)
-- [Time and lifetime APIs](#time-and-lifetime-apis)
-- [Build, packaging, and platform changes](#build-packaging-and-platform-changes)
-- [Output and version compatibility](#output-and-version-compatibility)
-- [API stability and support policy](#api-stability-and-support-policy)
-- [TLS-library integration comparisons](#tls-library-integration-comparisons)
+## Public API removals and deprecations
 
-## Removed architecture and APIs
+### ENGINE removal
 
-### Permanently disabled ENGINE support
+OpenSSL 4.0 removes ENGINE support and always defines `OPENSSL_NO_ENGINE`. Guard legacy ENGINE code with that macro when also targeting 3.x, and use providers for integrations on 4.x.
 
-OpenSSL 4.0 removes ENGINE support. Builds behave as if `no-engine` were selected and always define `OPENSSL_NO_ENGINE`. Migrate integrations that provided cryptography through custom engines to providers.
+### Opaque ASN.1 strings
 
-### Removed custom EVP methods
+`ASN1_STRING` becomes opaque in OpenSSL 4.0. Replace direct structure member access with the corresponding accessors.
 
-OpenSSL 4.0 removes deprecated custom `EVP_CIPHER`, `EVP_MD`, `EVP_PKEY`, and `EVP_PKEY_ASN1` method support. Implement new algorithms through the provider architecture rather than legacy method hooks.
+### Const qualifiers in public APIs
 
-### Removed fixed-version TLS methods
+OpenSSL 4.0 adds `const` qualifiers to arguments and return types across public APIs, including X.509 interfaces. Update declarations, function pointers, and locals that relied on the previous signatures.
 
-OpenSSL 4.0 removes deprecated fixed SSL/TLS-version method functions. Use generic TLS methods and configure the minimum and maximum protocol versions.
+### Certificate validity checks
 
-### Removed compatibility commands and BIO
+In OpenSSL 4.0 use `X509_check_certificate_times()` to check certificate validity dates. `X509_cmp_time()`, `X509_cmp_current_time()`, and `X509_cmp_timeframe()` are deprecated.
 
-OpenSSL 4.0 removes the `c_rehash` script; use `openssl rehash`. The `ca` command no longer accepts deprecated `msie-hack`, and `BIO_f_reliable()` is removed without replacement.
+### Removed BIO filter and error-state functions
 
-### Opaque error state
+OpenSSL 4.0 removes the `BIO_f_reliable()` filter and the `ERR_get_state()`, `ERR_remove_state()`, and `ERR_remove_thread_state()` functions. `ERR_STATE` is always opaque.
 
-OpenSSL 4.0 removes `ERR_get_state()`, `ERR_remove_state()`, and `ERR_remove_thread_state()`. `ERR_STATE` is always opaque. Use the supported error-queue APIs and do not retain pointers to internal thread error state.
+### Legacy public-key ASN.1 method deprecation
 
-### Deprecated BIO method getters
+OpenSSL 3.6 deprecates the functions associated with `EVP_PKEY_ASN1_METHOD`, which affects applications that register custom ASN.1 methods for public keys.
 
-All `BIO_meth_get_*()` functions are deprecated as of 3.5.0. Preserve callback metadata within the application or redesign the custom BIO rather than introspecting a `BIO_METHOD` through these getters.
+### Deprecated BIO method getters (batch: 3.5.0)
 
-## Opaque and const-correct interfaces
+All `BIO_meth_get_*()` functions are deprecated as of 3.5.0.
 
-### Opaque `ASN1_STRING`
+### Timestamp verification context setters (batch: 3.4.0)
 
-`ASN1_STRING` is opaque in OpenSSL 4.0. Replace direct field access with public accessors.
+Replace deprecated `TS_VERIFY_CTX_set_*()` calls with the corresponding `TS_VERIFY_CTX_set0_*()` setters when migrating timestamp verification code.
 
-### Const-correct API signatures
+## Cleanup and return-value compatibility
 
-Numerous public functions, including X.509 APIs, add `const` qualifiers to arguments and return types in OpenSSL 4.0. Update C declarations, wrappers, FFI bindings, and callback types that relied on mutable pointers even when the underlying operation is unchanged.
+### Automatic library cleanup (batch: 3.3.0)
 
-### Timestamp verification setters
+The `atexit` configuration switch controls whether `OPENSSL_cleanup()` is registered to run when libcrypto is unloaded.
 
-Replace deprecated `TS_VERIFY_CTX_set_*` functions with the corresponding `TS_VERIFY_CTX_set0_*` functions, which have improved ownership semantics (since 3.4.0). Audit ownership rather than mechanically renaming the call.
+OpenSSL 4.0 stops registering `OPENSSL_cleanup()` via `atexit()`. Automatic cleanup now runs from a global destructor where applicable, so applications that depend on cleanup ordering should revisit their teardown.
 
-### Certificate-time checking
+### Null stack push result (batch: 3.3.0)
 
-Replace deprecated `X509_cmp_time()`, `X509_cmp_current_time()`, and `X509_cmp_timeframe()` with `X509_check_certificate_times()` in OpenSSL 4.0 code.
+`OPENSSL_sk_push()` and the typed `sk_*_push()` wrappers now return `0` for a null stack. Update checks that expected `-1` for that input.
 
-## Time and lifetime APIs
+### BIO type index exhaustion (batch: 3.3.0)
 
-### Y2038-safe session timestamps
+`BIO_get_new_index()` returns `-1` once it exhausts the available indices. It can allocate up to 127 indices before reaching `BIO_TYPE_MASK`.
 
-Use `SSL_SESSION_get_time_ex()` and `SSL_SESSION_set_time_ex()`, which take `time_t`, for Y2038-safe session timestamps on 32-bit systems configured with 64-bit time (since 3.3.0).
+### ASN.1 time input lengths (batch: 3.3.0)
 
-### Y2038-safe session-cache flushing
+`d2i_ASN1_GENERALIZEDTIME()`, `d2i_ASN1_UTCTIME()`, and `ASN1_TIME_check()` now enforce the minimum input lengths specified by X.690.
 
-Use `SSL_CTX_flush_sessions_ex()` instead of deprecated `SSL_CTX_flush_sessions()` on platforms with Y2038-safe `time_t` (since 3.4.0).
+### HTTP response header limit (batch: 3.3.0)
 
-### Global cleanup lifetime
+The HTTP client limits responses to 256 header lines by default.
 
-OpenSSL 4.0 no longer cleans globally allocated libcrypto data through `atexit()`. By default, `OPENSSL_cleanup()` runs from a global destructor where one is available, or is not run automatically. Do not assume cleanup executes during library unload, and avoid ordering dependencies between application destructors and OpenSSL global cleanup.
+### Release-build version number (batch: 3.5.0)
 
-## Build, packaging, and platform changes
+Version 3.5.4 restores the earlier 3.x semantics of the synthesized `OPENSSL_VERSION_NUMBER` in release builds. This restores compatibility for applications that rely on the documented encoding.
 
-### CMake package export
+## Build options and platform support
 
-OpenSSL supplies a CMake package exporter on Unix and Windows in addition to pkg-config (since 3.3.0). Prefer the exported package targets over manually reconstructing library paths and transitive settings.
+### Elliptic curve build options (batch: 2026-10-openssl-openssl-release-notes)
 
-### Runtime OpenSSL directories on Windows
+OpenSSL 4.1.0 removes the `no-ecdsa` and `no-ecdh` Configure options. Use `no-ec` to disable elliptic curve support altogether.
 
-`OPENSSLDIR`, `ENGINESDIR`, and `MODULESDIR` are not necessarily fixed at build time on Windows. Registry keys can define them at runtime (since 3.4.0), so do not assume a compiled path is the effective deployment path.
+```sh
+./Configure no-ec
+```
 
-### Fedora 41 ENGINE development headers
+### Deprecated TLS groups and explicit EC curves (batch: 3.5.0)
 
-Fedora 41 retains `ENGINE_*` symbols in `libcrypto.so` for ABI compatibility, so existing binaries and engines can continue to run, but moves `<openssl/engine.h>` from `openssl-devel` to the deprecated `openssl-engine-devel` package (source batch `4.0-guide`). Existing RPMs can temporarily add:
+Use `no-tls-deprecated-ec` to disable TLS groups deprecated by RFC 8422.
+
+```sh
+./Configure no-tls-deprecated-ec
+```
+
+OpenSSL 4.0 disables RFC 8422-deprecated TLS curves and explicit EC curves at build time by default. Where compatibility requires them, enable the corresponding options independently. This build enables both.
+
+```sh
+./Configure enable-tls-deprecated-ec enable-ec_explicit_curves
+```
+
+### OpenSSL 3.6 build requirements
+
+Building OpenSSL 3.6 requires a compiler with C99 support. The release drops VxWorks targets.
+
+### OpenSSL 4.0 platform builds
+
+Windows builds can use either static or dynamic Visual C++ runtime linkage. The `darwin-i386`, `darwin-ppc`, and `darwin-ppc64` targets and their `-cc` variants are removed.
+
+### Windows builds with MSVC 2013 (batch: 2026-10-openssl-openssl-release-notes)
+
+OpenSSL 4.1.0 adds `VC-WIN32-MSVC2013` for 32-bit Windows and `VC-WIN64A-MSVC2013` for x64 Windows. These targets supply the C99 compatibility functions needed by MSVC 2013.
+
+```bat
+perl Configure VC-WIN64A-MSVC2013
+```
+
+### Removed Windows build targets (batch: 2026-10-openssl-openssl-release-notes)
+
+OpenSSL 4.1.0 removes `VC-WIN64I` for Windows on Itanium and `VC-CE` for Windows CE. Build scripts targeting either platform must use a release that still supplies the target.
+
+### Perl dependency for `tsget` (batch: 2026-10-openssl-openssl-release-notes)
+
+Install `Net::Curl::Easy` from the `Net-Curl` CPAN distribution before upgrading deployments that use `tsget`. OpenSSL 4.1.0 switches the utility from `WWW::Curl::Easy` to that module.
+
+### Elbrus2000 builds (batch: 2026-10-openssl-openssl-release-notes)
+
+OpenSSL 4.1.0 adds initial support for the Elbrus2000 (`e2k`) architecture.
+
+### CMake package exports (batch: 3.3.0)
+
+OpenSSL supplies a CMake package exporter on Unix and Windows alongside its pkg-config exporter.
+
+### Runtime directory selection on Windows (batch: 3.4.0)
+
+Windows installations can set `OPENSSLDIR`, `ENGINESDIR`, and `MODULESDIR` at runtime through registry keys. This allows deployments to relocate the configuration, engines, and provider modules after the build.
+
+### Fedora 41 ENGINE development headers (batch: 4.0-guide)
+
+Fedora Linux 41 moves `<openssl/engine.h>` from `openssl-devel` to `openssl-engine-devel`, which declares `Provides: deprecated()`, and existing ENGINE applications can still use the `ENGINE_*` symbols exported by `libcrypto.so`. Fedora packaging rules allow the build dependency below for existing RPMs that still need the header and bar new packages from depending on deprecated packages.
 
 ```spec
 BuildRequires: openssl-engine-devel
 ```
 
-Do not introduce this dependency for new Fedora packages; packaging rules prohibit new dependencies on deprecated packages, and new integrations must use providers.
+## Support and compatibility policy
 
-### Retired Darwin targets
+### OpenSSL support windows
 
-OpenSSL 4.0 removes the `darwin-i386`, `darwin-i386-cc`, `darwin-ppc`, `darwin-ppc-cc`, `darwin-ppc64`, and `darwin-ppc64-cc` configuration targets.
+The published strategy lists 3.5 LTS support through 2030-04-08. Its end-of-support dates are 2026-04-09 for 3.3, 2026-09-07 for 3.0 LTS, 2026-10-22 for 3.4, and 2026-11-01 for 3.6. LTS releases get at least five years of support with only security fixes guaranteed in the final year, and non-LTS releases after 3.5 get 13 months of support. (Release strategy.)
 
-### Windows VC runtime linkage
+### Accessor backports and public API removals
 
-OpenSSL 4.0 builds can select static or dynamic Visual C runtime linkage. Match the choice to the rest of the process and packaging model rather than relying on a single implicit runtime variant.
+Minor and patch releases preserve API and ABI compatibility, and patch releases can backport accessors. When a major release makes a structure opaque, required new accessors are added in feature releases of the current LTS and supported intermediate branches. Public interface removal requires a replacement in a stable LTS release and at least five years of documented deprecation. (Release strategy.)
 
-### OpenSSL 3.6 build and platform requirements
-
-An ANSI-C-only compiler is insufficient for OpenSSL 3.6; use a toolchain with C99 support. OpenSSL 3.6 also removes VxWorks platform support.
-
-## Output and version compatibility
-
-### Release-build version-number compatibility
-
-OpenSSL 3.5.4 reverted a synthesized `OPENSSL_VERSION_NUMBER` change because it broke applications relying on the earlier 3.x release-build semantics documented by `OpenSSL_version(3)`. Do not reproduce the short-lived behavior in compatibility code.
-
-### Hexadecimal output changes
-
-OpenSSL 4.0 no longer adds an extra leading `00:` when a printed key value's most-significant byte is at least `0x80`. Hex dumps use 24-byte rows for signatures and 16-byte rows elsewhere. Replace text-layout parsers with structured formats or direct APIs.
-
-### libc-backed `BIO_snprintf()`
-
-`BIO_snprintf()` uses the platform libc `snprintf()` in OpenSSL 4.0 instead of OpenSSL's internal implementation. Expect host-specific formatting behavior at the same edge cases as direct libc calls.
-
-## API stability and support policy
-
-### Public API stability and removal policy
-
-Within a major version at 3.0 or later, OpenSSL guarantees public API and ABI compatibility, although a patch release can backport accessor functions. A public interface cannot be removed until its replacement has shipped in a stable LTS release and the old interface has been deprecated for at least five years. When a structure becomes opaque, newly necessary accessors are added to the extant LTS feature release and all supported intermediate successors.
-
-### Branch support deadlines
-
-OpenSSL 3.3 support ended on 2026-04-09. Published end dates for retained branches are 2026-10-22 for 3.4, 2026-11-01 for 3.6, and 2030-04-08 for 3.5 LTS. Treat an ended support line as requiring migration even when no specific advisory currently affects the deployment.
-
-### Support cadence after OpenSSL 3.5
-
-The policy plans an LTS every two years in April of odd-numbered years. LTS lines receive at least five years of support, but only security fixes are promised in the final year. Post-3.5 non-LTS lines receive 13 months of full support, with at least the latest two releases fully supported regardless of LTS status.
-
-## TLS-library integration comparisons
-
-Use these notes for source and feature compatibility decisions; they are not claims of drop-in equivalence.
-
-### OpenSSL 3.5 QUIC API compatibility
-
-OpenSSL 3.5's native QUIC API is not source-compatible with the de facto BoringSSL QUIC API used by AWS-LC, wolfSSL, LibreSSL, and existing QUIC integrations. A stack targeting the older callback API needs a distinct OpenSSL 3.5 integration rather than a relink.
-
-### HAProxy `limited-quic` on stock OpenSSL
-
-HAProxy's `limited-quic` path provides server-side QUIC on unpatched OpenSSL by obtaining TLS secrets through the keylog callback. It avoids rebuilding the TLS library but does not support 0-RTT.
+## TLS library and HAProxy migrations
 
 ### HAProxy with AWS-LC
 
-The HAProxy AWS-LC port supports modern TLS and QUIC and otherwise matches its OpenSSL 1.1.1 feature set, except that AWS-LC omits CCM, DHE, and ENGINE support. AWS-LC has no general LTS branch; its FIPS branches are maintained for five years. Plan regular upgrades and rebuilds for non-FIPS use.
+When switching an HAProxy build from OpenSSL to AWS-LC, check for configurations that depend on CCM or finite-field DHE cipher suites or on ENGINE integration. Those facilities are unavailable in the AWS-LC integration. [AWS-LC compatibility](https://www.haproxy.com/blog/state-of-ssl-stacks#aws-lc)
 
 ### HAProxy with LibreSSL
 
-LibreSSL 3.6.0 implements the BoringSSL QUIC API and is built and tested by HAProxy CI, but incomplete OpenSSL API coverage prevents full HAProxy feature parity.
+HAProxy's LibreSSL QUIC port worked with LibreSSL 3.6.0. LibreSSL omits TLS early data, so this backend lacks 0-RTT. [LibreSSL compatibility](https://www.haproxy.com/blog/state-of-ssl-stacks#libressl)
 
 ### HAProxy with wolfSSL
 
-wolfSSL's OpenSSL compatibility layer became viable for simple or embedded HAProxy deployments in 5.6.6, but behavior and configuration can differ. Debian and Ubuntu packages omit build options required by the HAProxy port, so this combination needs a separately maintained wolfSSL build.
+The HAProxy port was usable for simple deployments by wolfSSL 5.6.6. The Debian and Ubuntu packages described in the comparison omit build options required by HAProxy, so those deployments need a separate wolfSSL build. [wolfSSL compatibility](https://www.haproxy.com/blog/state-of-ssl-stacks#wolfssl)
 
-### Rustls capabilities and integration boundary
+### Rustls migration from OpenSSL
 
-Rustls exposes Rust and C APIs, defaults to `aws-lc-rs`, and supports FIPS operation, post-quantum key exchange, client-side ECH, and OS trust verification. HAProxy's evaluation found the `rustls-openssl-compat` ABI incomplete; using the native Rustls API instead would require an extensive rewrite.
+The `rustls-openssl-compat` ABI was too incomplete for HAProxy in the reported integration. Rustls exposes its own C and Rust APIs, so using those interfaces requires porting the TLS integration. [HAProxy integration](https://www.haproxy.com/blog/state-of-ssl-stacks#other-libraries) · [Rustls APIs](https://www.memorysafety.org/blog/rustls-performance-outperforms/#try-rustls)
+
+### Rustls backend and TLS features
+
+Rustls defaults to the `aws-lc-rs` cryptographic backend. It offers FIPS support, post-quantum key exchange, client-side ECH, and OS trust verifier support. [Rustls features](https://www.memorysafety.org/blog/rustls-performance-outperforms/#try-rustls) · [Default backend](https://www.memorysafety.org/blog/rustls-performance-outperforms/#thank-you)

@@ -1,76 +1,72 @@
 # Charts, Templates, and Values
 
-## Chart creation
+## Chart APIs
 
-### Select experimental chart API v3 explicitly
+Helm 4 adds support for multiple chart API versions (4.2.3 batch).
 
-The Helm 4 SDK handles multiple chart API versions (since 4.2.3). Helm 4.2
-exposes `helm create --chart-api-version` when the experimental chart v3 gate
-is enabled.
+### Experimental chart API v3
 
-Use both the environment gate and the version option:
+Set `HELM_EXPERIMENTAL_CHART_V3` to enable `helm create --chart-api-version`
+for creating experimental v3 charts (4.2.3 batch).
 
 ```sh
-HELM_EXPERIMENTAL_CHART_V3=1 helm create demo --chart-api-version v3
+HELM_EXPERIMENTAL_CHART_V3=1 helm create demo --chart-api-version=v3
 ```
 
-The option does not enable experimental v3 by itself. Preserve the gate in
-scripts and test environments that create v3 charts, and do not assume SDK
-code will only encounter one chart API version.
+## Template functions and diagnostics
 
-## Template command cleanup
+### TOML rendering with error propagation
 
-### Remove deprecated note flags
+Helm 4.2 adds `mustToToml`. It renders a value as TOML and fails template
+execution if encoding fails (4.2.3 batch).
 
-Helm 4.2 deprecates two unused `helm template` flags (since 4.2.3):
+```gotemplate
+{{ dict "port" 8080 | mustToToml }}
+```
 
-- `--hide-notes`
-- `--render-subchart-notes`
+### Empty chart files
 
-Remove these flags from scripts, wrappers, CI commands, and documentation.
-They should not be retained as required compatibility switches because they
-are unused.
+In Helm 3.21.4, `.Files.Lines` accepts an empty chart file without panicking
+during template rendering.
 
-## Values coalescing
+### Empty lookup results
 
-### Retest chart-default nil handling
+Helm 4.3.0 logs when the `lookup` template function returns an empty result.
+Enable `--debug` when troubleshooting a template that depends on a cluster
+lookup (batch `2026-09-helm-helm-release-notes`).
 
-Helm 4.2 changes how chart-default nil values are coalesced (since 4.2.3):
+### Duration functions
 
-- A chart-default `nil` value is no longer copied into the coalesced values.
-- `nil` is preserved when the chart default is an empty map.
+Helm 4.3.0 adds functions for working with durations in chart templates.
+The changelog links the [upstream change](https://github.com/helm/helm/pull/31695).
 
-Retest charts whose overrides rely on nil cleanup, empty-map defaults, or
-subchart coalescing. Inspect the final coalesced values and the rendered
-manifests; do not assume cleanup follows the earlier behavior.
+### Deprecated notes flags
 
-Useful fixtures include:
+The unused `helm template` flags `--hide-notes` and `--render-subchart-notes`
+are deprecated. Remove them from template invocations (4.2.3 batch).
 
-1. A scalar or key whose chart default is explicitly `nil`.
-2. A key whose chart default is an empty map and whose override is `nil`.
-3. A parent/subchart values case that previously depended on nil cleanup.
+## Values and coalescing
 
-## Chart file access
+### Explicit null overrides and chart defaults
 
-### Iterate empty files safely
+Helm 4.2 preserves an explicit `null` override when the chart default is an
+empty map (`{}`). It omits chart-default `null` values when copying defaults
+into the coalesced result (4.2.3 batch).
 
-Helm 3.21.4 prevents `.Files.Lines` from panicking when the requested chart
-file is empty. Charts that iterate optional or generated files no longer need
-to add content solely to avoid this crash.
+### Values files ending at a block boundary
 
-Keep an empty-file fixture when the chart supports generated or optional
-files. The template should iterate the file successfully and produce the
-chart-defined empty result rather than requiring filler content.
+Helm 4.3.0 reads values files whose size is an exact multiple of 4096 bytes.
+Earlier code could silently drop these values.
 
-## Chart verification
+## Chart constraints and archive files
 
-When changing creation, templates, or values:
+### Version range syntax and diagnostics
 
-1. Set `HELM_EXPERIMENTAL_CHART_V3=1` and pass
-   `--chart-api-version v3` together for experimental v3 chart creation.
-2. Exercise SDK code with every chart API version that the application uses.
-3. Remove the deprecated `helm template` note flags from automation.
-4. Compare final coalesced values for nil defaults, empty-map defaults, and
-   parent/subchart overrides.
-5. Render the resulting manifests, not only the intermediate values.
-6. Run `.Files.Lines` against an empty chart file on maintained Helm 3 code.
+Helm 4.3.0 accepts `||` without surrounding spaces in chart version constraints,
+as in `--version '1.2.3||2.0.0'`. When Helm resolves a range, `--debug` reports
+the version it selected.
+
+### Per-file decompression limit
+
+Helm 4.3.0 removes the per-file decompression size limit for files in chart
+archives.

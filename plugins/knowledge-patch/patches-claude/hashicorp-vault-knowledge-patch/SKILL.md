@@ -1,224 +1,217 @@
 ---
 name: hashicorp-vault-knowledge-patch
 description: HashiCorp Vault
-version: "2.0"
+version: "2.2.2"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# HashiCorp Vault Knowledge Patch
+# HashiCorp Vault compatibility guidance
 
-Use this skill when planning, implementing, reviewing, or troubleshooting modern
-Vault deployments, clients, plugins, policies, authentication, secrets engines,
-PKI, integrated storage, or upgrades. Prefer the repository's manifests,
-configuration, running-server behavior, and tests when they disagree with this
-guidance.
+Load this skill when upgrading Vault, changing server or policy configuration,
+integrating authentication or secrets engines, or investigating cluster behavior.
+Use the topic references for release-specific conditions, defaults, fixes, and
+commands. Enterprise, Community, beta, and experimental qualifiers apply only
+where stated.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Audit, events, billing, and UI](references/audit-events-billing-and-ui.md) | Audit records, event delivery, quotas, billing and utilization, telemetry, and UI behavior |
-| [Authentication, identity, and policy](references/auth-identity-and-policy.md) | Auth methods, identity and SCIM, OAuth, MFA, ACLs, namespaces, and proxy certificate handling |
-| [Migration and known issues](references/migration-and-known-issues.md) | Breaking changes, retirements, upgrade blockers, compatibility switches, and workarounds |
-| [PKI, Transit, and managed keys](references/pki-transit-and-managed-keys.md) | PKI issuance, ACME/SCEP, Transit algorithms, KMIP, managed keys, and cryptographic modes |
-| [Plugins, agents, and delivery](references/plugins-agents-and-delivery.md) | Plugin registration, containers, Vault Agent and Proxy, SDK helpers, Terraform, and VSO delivery |
-| [Secrets, rotation, and synchronization](references/secrets-rotation-and-sync.md) | Cloud and database engines, Rotation Manager, static roles, Secret Sync, imports, and recovery |
-| [Server, cluster, and storage](references/server-cluster-and-storage.md) | Listeners, Raft, seals, storage backends, diagnostics, limits, and cluster health |
+| [Migration and known issues](references/migration-and-known-issues.md) | Upgrade planning, removals, HCL and list-policy migration, operator authentication, canonical paths, regressions |
+| [Authentication, identity, and policy](references/auth-identity-and-policy.md) | ACLs, identity templates, entities, SCIM, LDAP, cloud and certificate auth, MFA, SPIFFE, Agentic IAM, OAuth |
+| [Server, cluster, and storage](references/server-cluster-and-storage.md) | Listeners, quotas, storage authentication, Raft, seals, diagnostics, snapshot recovery |
+| [Secrets, rotation, and synchronization](references/secrets-rotation-and-sync.md) | Rotation Manager, database and cloud credentials, LDAP static roles, KV, OS accounts, Secret Sync |
+| [PKI, Transit, and managed keys](references/pki-transit-and-managed-keys.md) | RSA limits, certificate constraints, ACME, SCEP, External CA, cryptographic operations, managed keys, KMIP |
+| [Plugins, agents, and delivery](references/plugins-agents-and-delivery.md) | Containers, plugin installation, Vault Client, Agent, Proxy, CLI, Go APIs, SDK, Terraform, Secrets Operator |
+| [Audit, events, billing, and UI](references/audit-events-billing-and-ui.md) | Audit permissions and data, events, telemetry, licensing, utilization, client counts, GUI workflows |
 
-## Upgrade blockers first
+## Breaking changes and deprecations
 
-### Remove duplicate HCL attributes
+### HCL and policy migration
 
-Duplicate attributes in server configuration and policy HCL are hard parse
-errors. The temporary compatibility environment variable is gone. Find and
-remove duplicates before starting an upgraded server.
+- Consolidate repeated attributes within each HCL configuration or ACL policy
+  block. In 2.0.4, duplicate attributes are unconditional parse errors and
+  `VAULT_ALLOW_PENDING_REMOVAL_DUPLICATE_HCL_ATTRIBUTES` is removed. Before
+  upgrading, search server logs for `policy contains duplicate attributes`;
+  creating or using a token referencing an affected policy can fail once unique
+  attributes are enforced.
+- Whole-list exact matching for `allowed_parameters` and `denied_parameters` is
+  retired in 1.21.x. Migrate to per-element matching. During the 1.21 deprecation
+  window, `VAULT_LEGACY_EXACT_MATCHING_ON_LIST` temporarily retains whole-list
+  comparison when set in the server environment.
+- In 2.0.1, identity-template expansion that introduces `+` or `*` causes
+  `permission denied`. Use concrete identity metadata and keep intentional
+  wildcards directly in the policy path. The global
+  `deny_slash_in_templated_path` option rejects slashes introduced by rendered
+  templates when enabled; it defaults to `false`.
+- Vault lowercases policy names in the `policies` request parameter before
+  checking `allowed_parameters` and `denied_parameters`. Use lowercase policy
+  names in constraints on that field.
+- Explicit ACL `deny` rules match paths case-insensitively under the usual
+  path-specificity rules. Enterprise LIST requests with trailing slashes honor
+  more-specific deny rules in 1.20.13, which can introduce permission errors.
 
-### Set integrated-storage memory locking explicitly
+### API callers and operator workflows
 
-When using integrated storage, configure `disable_mlock` explicitly as `true`
-or `false`; omission prevents startup. Current containers cannot call
-`mlock()`, so container deployments normally set it to `true` and prevent swap
-at the host or runtime layer.
+- Normalize request paths. Vault 2.0.0 rejects `/../`, `/./`, and `//` components;
+  patched 1.x releases differ between rejection and canonical redirects. Consult
+  the migration reference for the behavior of the target patch.
+- Vault 2.0.0 requires a valid token alongside seal or recovery key fragments for
+  rekey, root-token generation, and DR operation-token generation. Include the
+  in-progress operation's nonce when cancelling a rekey on affected releases.
+- The TCP listener's `max_token_header_size` defaults to 8192 bytes and caps
+  `X-Vault-Token` and `Authorization: Bearer` values. In Enterprise 2.0, oversized
+  requests return HTTP 431 before token validation. Increase the setting in the
+  existing TCP listener stanza when JWT or OIDC tokens exceed the default.
+- Vault enforces an 8192-bit RSA modulus ceiling on affected releases, including
+  use or signing of existing keys. Audit and replace larger keys before upgrading;
+  see the PKI reference for the release-specific limits and SSH behavior.
 
-### Migrate retired authentication and credential modes
+### Retired authentication and integrations
 
-- The Active Directory secrets plugin is retired; migrate its workloads.
-- Snowflake password authentication is retired; use key-pair authentication.
-- Centrify authentication is no longer officially supported.
-- Exact-match list policy comparison is retired; use per-element matching.
-- The Vault Agent API proxy is deprecated; use Vault Proxy.
-- Remove the obsolete LDAP `deny_null_bind` setting.
+- Move Snowflake password-based database connections to key-pair authentication
+  before upgrading to 1.21.x. Key-pair authentication is supported in Community
+  as well as Enterprise.
+- LDAP login requires a nonempty password, including on mounts configured with
+  `deny_null_bind=false`. Remove `deny_null_bind` from provisioning for the major
+  upgrade targeted by the April 2026 removal notice.
+- Move Vault Agent API proxy traffic to Vault Proxy; the notice targets Q2 2026
+  for removal of the Agent feature. Centrify support has ended, and the Active
+  Directory secrets engine is listed as removed. Replace affected workflows
+  before upgrading to a release that removes the relevant feature.
+- Newly deprecated built-in plugins warn on unseal and affected API responses.
+  Pending-removal built-in auth and secrets plugins cause immediate core
+  shutdown. In an emergency, `VAULT_ALLOW_PENDING_REMOVAL_MOUNTS` can temporarily
+  restore deprecated behavior for eligible mounts.
+- Read `session_token` from AWS AssumeRole and FederationToken credential
+  responses; `security_token` is deprecated. Remove `password_policy` from Azure
+  secrets engine configuration; the Graph API generates and returns passwords.
 
-### Check plugin signing compatibility
+## Server, container, and plugin operations
 
-Enterprise releases 1.19.17, 1.20.11, 1.21.6, and 2.0.1 cannot verify the
-renewed signing key used by Enterprise plugins released on or after April 21,
-2026. Upgrade to the patched release in the same line before registering such
-plugins.
+Vault 1.20 requires explicit `disable_mlock` configuration with integrated storage.
+This setting disables memory locking:
 
-### Account for changed API schemas and statuses
+```hcl
+disable_mlock = true
+```
 
-- Managed-key usage values are names such as `encrypt` and `sign`, not integers.
-- Activity exports use `token_creation_time` instead of `timestamp`.
-- Utilization bundles use `snapshot_records` and `decoded_snapshot`.
-- Invalid cross-cluster consistency tokens may return HTTP 403 instead of 412.
-- External-CA `pem_bundle` certificate fields can include a private key.
-- AWS credential consumers should read `session_token`, not `security_token`.
+Container capability requirements vary by patch. The Enterprise 1.20.12 image
+removes the binary's memory-lock capability: set `disable_mlock = true` for that
+image and disable host swapping if memory must stay out of swap. The official
+2.0.2 OCI images run as the non-root `vault` user with `IPC_LOCK` removed.
+Bind-mounted paths need permissions allowing the container user to access them.
 
-See [Migration and known issues](references/migration-and-known-issues.md) for
-the complete upgrade checklist and unresolved release-line issues.
+For the Enterprise 2.0.0 startup error
+`unable to set CAP_SETFCAP effective capability`, set `SKIP_SETCAP=1` in the
+container environment. The plugin and delivery reference lists the affected
+older Enterprise images and other patch-specific capability requirements.
 
-## Authentication, identity, and ACL quick reference
+If an external plugin fails to load at startup or unseal, restore the missing
+binary or registration and reload the plugin to resume writes while Vault runs.
+Enterprise 2.0.1 can return `openpgp: key expired` when registering an external
+Enterprise plugin released from April 21, 2026 onward and signed with the renewed
+key. Upgrade to 2.0.2 or a later patch before registering an affected plugin.
+External-plugin environment settings override inherited server variables.
+Enterprise official plugin download endpoints and `vault plugin register -download`
+are beta features in the guidance that introduces them.
 
-### Harden privileged and forwarded authentication
+`/sys/health` reports 530 for removed nodes and 474 for standbys unable to send
+heartbeats to the active node; override these with `removedcode` and
+`haunhealthycode`. A removed Raft node needs a clean Raft data directory to rejoin.
+Use `post_unseal_trace_directory` for diagnostics of slow cluster startup.
 
-- Root generation, DR operation-token generation, and rekey endpoints
-  authenticate callers by default. Opt into legacy unauthenticated access only
-  with `enable_unauthenticated_access`.
-- Vault strips Vault tokens from forwarded `Authorization` headers unless the
-  header is explicitly configured for passthrough.
-- Certificate auth accepts RFC 9440 forwarded certificate headers and can work
-  behind a TLS-terminating proxy even when listener TLS is disabled.
-- Validate and constrain trusted proxy headers; `X-Forwarded-For` values must be
-  valid IP addresses.
+## Credential rotation and synchronization
 
-### Update identity and policy controls
+Enterprise Rotation Manager can schedule root credential rotation for AWS, Azure,
+GCP, and LDAP auth methods and secrets engines. Database plugins support
+scheduled static-role rotation. Schedule strings use UTC from Enterprise
+1.19.11. Shared-path rotations run only on the primary cluster's active node;
+local-path rotations run on the owning cluster's active node in Enterprise
+1.19.13. Reusable rotation policies configure retries with exponential backoff
+for LDAP static roles and engines supporting root credential rotation.
 
-- Entity merges require `sudo`; merges involving SCIM-managed entities are
-  rejected.
-- Enable `force_identity_deduplication` only when intentionally resolving
-  duplicate entities and groups by rename.
-- `allowed_parameters` and `denied_parameters` use per-element list matching.
-  Policy names are lowercased before constraint evaluation.
-- Set `deny_slash_in_templated_path = true` when rendered identity values must
-  never create additional path segments.
-- Wildcards in rendered identity templates are rejected, and `resultant-acl`
-  includes segment-wildcard paths in `glob_paths`.
+- For an affected Enterprise performance primary, disable automated rotation on
+  the affected root configuration or static role before upgrading to a patch
+  that repairs namespace-local entries. Re-enable it afterward to register the
+  entry in local storage. The secrets reference gives the exact repair targets.
+- Check scheduled rotations after renaming a mount: migration can deregister
+  rotation entries. In Enterprise 2.0, manually rotating an LDAP static role
+  preserves its rotation TTL. To reset its schedule, toggle
+  `disable_automated_rotation` to `true`, then `false`; this recalculates
+  `next_vault_rotation`.
+- Leave time between Azure static credential rotations. In Enterprise 2.0.0,
+  wait a few minutes for propagation and remove orphaned credentials in Azure.
+  Use a separate service principal for roles so their rotation cannot affect
+  the mount's own authentication. The secrets reference includes the audit and
+  cleanup procedure for roles sharing the mount's application credentials.
+- AWS secrets-engine writes preserve omitted settings; send an explicit zero
+  value to clear a stored value. Configured workload identity federation takes
+  precedence over environment and shared-provider credentials.
+- Secret Sync can use workload identity federation without storing static
+  destination credentials. Forced destination deletion with `force_delete`
+  defaults to `false`; secrets left at the provider require manual cleanup.
+  Deleting the latest KV v2 version publishes the highest remaining active
+  version when one exists. Disabling or deleting the source mount immediately
+  unsyncs external secrets in Enterprise.
 
-### Adopt workload identity features deliberately
+## Identity, authentication, and agent authorization
 
-Vault can authenticate SPIFFE JWTs and X.509 identities and can issue JWT-SVIDs.
-Its OAuth resource server can authorize registered agents with JWTs and apply
-Rich Authorization Request constraints. Enterprise SCIM manages entities,
-aliases, and groups but preserves a strict ownership boundary around managed
-entities.
+Azure auth roles must bind at least one group or service principal ID from
+1.20.0. Supplied `resource_group_name`, `vm_name`, and `vmss_name` values in Azure
+auth login requests must match the corresponding token claims.
+For Kubernetes auth, set the role's `audience` to match the service account token.
+Set `enable_self_enrollment=true` in Enterprise TOTP login MFA to allow enrollment
+during sign-in. Certificate-auth renewal requires the session certificate from
+1.21.3; directly configured non-CA certificate login compares the full certificate.
 
-See [Authentication, identity, and policy](references/auth-identity-and-policy.md)
-for exact fields, endpoints, and auth-method behavior.
+Enterprise SCIM provisions entities and groups. Entity merges require `sudo` on
+`identity/entity/merge` in 1.19.17; Enterprise 2.0.4 rejects merges involving any
+SCIM-managed entity. Entity batch deletion is scoped to the request namespace.
+The auth reference covers SCIM filters, PATCH operations, and group recovery.
 
-## Server and storage quick reference
+Agentic IAM is generally available in Enterprise 2.1.0; neither it nor the OAuth
+resource server API requires activation. Registered agents can authorize Vault
+requests with OAuth 2.0 JWTs. Set `issuer_id` when creating a resource server
+profile because updates cannot change it. Vault token revoke APIs revoke an
+OAuth JWT for use with Vault; other services can still accept that JWT.
 
-### Detect removed or unhealthy nodes
+## Recovery, PKI, and delivery
 
-Use `sys/health`, `sys/seal-status`, and `vault status` to distinguish a removed
-node from an unhealthy standby. Do not reuse Raft data from a removed node:
-join rejects it, and removed nodes stop serving requests and seal.
+Enterprise snapshot recovery can restore individual secrets on a running cluster.
+Supported data and copy destinations depend on the engine and release. Recovery
+requests support `RECOVER`, `POST`, and `PUT`; pass the snapshot ID with
+`X-Vault-Recover-Snapshot-Id`. The `recover_snapshot_id` query parameter is deprecated.
+Use `-from=secret/old-path` with `vault recover` to specify a different source path.
 
-### Bound requests and queues
+Set a PKI issuer's `leaf_not_after_behavior` to `always_enforce_err` to reject
+requests extending past issuer expiration, including CA issuance and ACME.
+ACME challenge IP ranges can be restricted with `challenge_permitted_ip_ranges` and
+`challenge_excluded_ip_ranges`. Transit ML-DSA and SLH-DSA signature support is
+experimental. The KMIP request API is also experimental.
 
-- Configure JSON nesting, string, object-entry, and array-element limits.
-- Configure `max_token_header_size`; it defaults to 8 KB and `-1` disables it.
-- Event subscriber queues are unbuffered by default. A positive
-  `VAULT_EVENT_NOTIFICATIONS_BOUNDED_QUEUE_SIZE` enables a bounded buffer up to
-  1000 but can trade backpressure for missed events.
-- Large random-byte responses use correspondingly more memory.
+Vault Agent rerenders templates when PKI External CA certificates are issued or
+renewed and keeps their `percent_renew_before_expiry` schedule across auto-auth
+reauthentication. Vault Proxy supports TPM in `auto_auth`. Vault Client is the
+generally available client-only Enterprise distribution containing Vault Agent,
+Vault Proxy, and selected Vault CLI commands.
 
-### Operate snapshots and seals safely
+## Audit, events, and usage reporting
 
-Enterprise snapshot loading supports delegated recovery and recovery into a
-different path. Automated snapshots can be autoloaded, and a forced unload can
-clear a stuck snapshot. Seal HA requires every seal to be healthy before
-persisting the barrier keyring.
+File audit devices reject executable permission bits on affected releases; use
+a mode such as `0600`. Existing-file behavior during unseal varies by patch.
+User-Agent headers are logged raw by default; enable HMAC if they should be masked.
+Supplemental audit fields are HMACed by default.
 
-See [Server, cluster, and storage](references/server-cluster-and-storage.md) for
-health codes, listener settings, Raft details, storage credentials, and
-diagnostics.
+Event consumers should handle missing `vault_index`: it is included when event
+metadata has `modified=true`. Bounded subscriber queues default to unbuffered
+delivery and can lose events when full. Enterprise Vault Proxy uses event indexes
+to refresh static-secret cache entries from performance secondaries before
+trying to forward reads to the primary.
 
-## Secrets and rotation quick reference
-
-### Treat partial updates and rotations explicitly
-
-- AWS secrets configuration writes preserve omitted fields; send a zero value
-  to clear an existing field.
-- Rotation Manager schedules are UTC. Configure retries and monitor orphaned
-  entries after exhausted attempts.
-- Manually rotating an LDAP static role does not reset its automated TTL.
-  Toggle `disable_automated_rotation` to start a new cadence.
-- Space Azure static-role rotations by several minutes to avoid propagation
-  races and orphaned credentials.
-
-### Protect synchronization and recovery
-
-Secret Sync destinations support workload identity, network allowlists, and GCP
-customer-managed encryption keys. `force_delete` can leave provider-side
-secrets orphaned, while disabling or deleting a source mount unsyncs secrets
-immediately. Snapshot recovery supports KV v1, KV v2, cubbyhole, database
-static-role, and SSH CA recovery where applicable.
-
-See [Secrets, rotation, and synchronization](references/secrets-rotation-and-sync.md)
-for engine-specific migration and operational details.
-
-## PKI and cryptography quick reference
-
-### Enforce issuance constraints
-
-PKI enforces issuer extensions, name constraints, chain validation, path length,
-and configured maximum TTLs. Use `leaf_not_after_behavior =
-"always_enforce_err"` when overlong leaf lifetimes must fail even for CA and
-ACME issuance. Bound CRL growth with `max_crl_entries`.
-
-### Handle modern algorithms and managed keys
-
-Transit supports post-quantum signatures, RSA PKCS#1 v1.5 encryption, AES-CBC,
-envelope encryption, and managed-key operations according to edition and
-feature maturity. PKCS#11 `slot` and `token_label` are mutually exclusive; clear
-the old selector while setting the new one.
-
-### Treat certificate bundles as secrets
-
-External CA responses requested as `pem_bundle` can place the private key in the
-`certificate` field. Protect logs, caches, and parsers that handle that field.
-
-See [PKI, Transit, and managed keys](references/pki-transit-and-managed-keys.md)
-for algorithms, protocols, constraints, and managed-key endpoint support.
-
-## Plugins, agents, delivery, and UI
-
-### Register plugins from the intended artifact
-
-External plugin registration expects an extracted artifact in the plugin
-directory. Official-plugin automatic downloads are beta, and Enterprise can
-override pinned versions when mounting or tuning supported backends. Prefer the
-detailed registration client APIs; the older `RegisterPlugin` variants are
-deprecated.
-
-### Prepare minimal containers
-
-Containers run as the `vault` user, lack built-in `IPC_LOCK`, and UBI images no
-longer include `gnupg`, `openssl`, or `procps`. Supply required operational tools
-separately rather than assuming they exist in the image.
-
-### Update UI links and automation
-
-Secrets-engine UI routes use `/secrets-engines`, and the list no longer supports
-bulk deletion. Pagination has a known issue when page size changes away from
-page 1. Root-token GUI access under an EGP can fail for the UI mounts endpoint;
-use CLI/API access or explicitly permit that endpoint.
-
-See [Plugins, agents, and delivery](references/plugins-agents-and-delivery.md)
-and [Audit, events, billing, and UI](references/audit-events-billing-and-ui.md)
-for delivery mechanisms, UI capabilities, reporting, and event semantics.
-
-## Review workflow
-
-1. Identify the exact Vault edition, release, enabled plugins, and storage type.
-2. Read the migration reference before changing binaries or container tags.
-3. Validate listener, seal, storage, and policy configuration in a non-production
-   environment.
-4. Exercise authentication, rotation, lease, event, and recovery workflows that
-   the deployment actually uses.
-5. Update clients for changed fields, endpoints, status codes, and retry rules.
-6. Inspect audit, billing, utilization, and rotation evidence after rollout.
+Update activity export consumers to read `token_creation_time` instead of `timestamp`.
+The billing and UI reference covers query-date normalization, cumulative namespace
+counts, license utilization metrics, and report schema changes.

@@ -1,42 +1,36 @@
 # Terminal, locations, and devices
 
-## Terminal defaults
+## Terminal checkout capabilities by region
 
-`PaymentOptions.autocomplete` defaults to `true`.
+`CreateTerminalCheckout` supports linked orders in Canada, the UK, and Australia.
+Localized order receipts with itemization and ID are generally available in
+Japan and the EU. App fees, delayed capture, statement descriptors, team member
+IDs, and tips are supported in Australia, Canada, Japan, and the UK.
+(connect-api-2025)
 
-## Terminal regional capabilities
+[Terminal checkout features](https://developer.squareup.com/docs/terminal-api/additional-payment-checkout-features)
 
-Linked-order Terminal checkouts expanded to Canada, the UK, and Australia.
-Localized order receipts became generally available in Japan and the EU.
+## Terminal capture default
 
-Terminal checkout support for the following capabilities expanded to
-Australia, Canada, Japan, and the UK:
-
-- App fees
-- Delayed capture
-- Statement descriptors
-- Team-member IDs
-- Tip money
-
-The Terminal API can add credit-card surcharges in the US.
+`PaymentOptions.autocomplete` defaults to `true` when omitted. (connect-api-2025)
 
 ## Location address validation
 
-`Location` address fields reject emojis, control characters, and special
-symbols.
+`Location` address fields reject emojis, control characters, and special symbols.
+(connect-api-2025)
 
-## Location receipt fields
+[Address validation](https://developer.squareup.com/docs/build-basics/common-data-types/working-with-addresses#address-validation)
 
-Beta `Location.custom_receipt_text` and `Location.return_policy` can be read
-with `RetrieveLocation` or `ListLocations` and set or cleared with
-`UpdateLocation`. Each field is limited to 1,000 characters.
+## Location receipt text (Beta)
 
-## Devices API hardware details
+Read `Location.custom_receipt_text` and `Location.return_policy` with
+`RetrieveLocation` or `ListLocations`, and set or clear them with `UpdateLocation`.
+Each field accepts up to 1,000 characters. (connect-api-2026)
 
-Devices API adds `DeviceType.HANDHELD` for Square Handheld. It also adds a
-`mac_address` field to both `WifiDetails` and `EthernetDetails`.
+[Receipt fields](https://developer.squareup.com/docs/locations-api#receipt-fields)
 
-## GraphQL devices
+## Device discovery and hardware fields
 
-Square GraphQL adds `devices` for retrieving a seller's POS and peripheral
-devices.
+Use the GraphQL `devices` entry point to retrieve a seller's POS and peripheral
+devices. The Devices API recognizes `DeviceType.HANDHELD` and exposes
+`mac_address` on both `WifiDetails` and `EthernetDetails`. (connect-api-2025)

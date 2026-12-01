@@ -1,76 +1,125 @@
 # Credentials and Enrollment
 
-## Encrypted credentials
+## Credential formats, sealing, and null-key policy
 
-### User-bound credentials (256)
+### Encrypted credentials use base64 with systemd-creds cat (257)
 
-`systemd-creds encrypt` and `decrypt` accept `--user` and `--uid=` to bind
-encrypted service credentials to a specific unprivileged user.
+`systemd-creds cat` now expects encrypted credentials in the same base64 format as `decrypt` and `LoadCredentialEncrypted=`. Update producers that still write the raw encrypted blob.
 
-### Base64 input for `systemd-creds cat` (257)
+### Null-key credential decoding
 
-`systemd-creds cat` expects base64-encoded encrypted credentials, consistent
-with `decrypt` and `LoadCredentialEncrypted=`. Encode callers' raw binary
-credential data first.
+(256) `systemd-creds --with-key=null` is the new name for the fixed-key `tpm2-absent` mode. Treat those credentials as unauthenticated plaintext. Decoding them with `systemd-creds decrypt` requires `--allow-null`.
 
-### Null-key policy (256, 259)
+(259) Use `systemd-creds decrypt --refuse-null` to reject null-key credentials even with Secure Boot off, or `--allow-null` to accept them explicitly. With neither switch set, decryption still accepts null keys when UEFI Secure Boot is reported off. The Varlink `Decrypt()` call offers equivalent controls.
 
-The key selector formerly called `tpm2-absent` is `null`; it provides neither
-confidentiality nor integrity. Decryption requires an intentional policy.
-`--allow-null` accepts it and `--refuse-null` rejects it. If neither is set,
-acceptance remains conditional on UEFI Secure Boot being reported off, so
-automation should always choose explicitly.
+### TPM sealing in automatic credential mode (258.10-261.2)
 
-### User services and sandboxed system services (258)
+With `systemd-creds encrypt --with-key=auto`, TPM2 sealing failure alone no longer prevents encryption. Select an explicit TPM2 key mode when sealing to the TPM is required.
 
-Encrypted credentials work for user services. A system service restricted by
-`PrivateDevices=` or `DeviceAllow=`/`DevicePolicy=` decrypts through
-`systemd-creds.socket` instead of receiving automatic TPM device access.
+### TPM-sealed credentials use the storage root key (2026-09-systemd-systemd-release-notes)
 
-## LUKS and hardware enrollment
+New TPM-sealed credentials are pinned to the TPM storage root key, which allows their use with a PIN-protected owner hierarchy. Keep a compatible credential if the system must boot with an older systemd release, since older releases cannot read the new format and v262 can read both formats.
 
-### Implicit cryptenroll target (256)
+### Boot credential policy can restrict the null key (2026-09-systemd-systemd-release-notes)
 
-With no device argument, `systemd-cryptenroll` derives a block device from the
-backing device of `/var`, commonly the root LUKS volume. Automation should pass
-the device explicitly when that inference is unsafe. Enrollment also supports
-PKCS#11 public keys and EC keys and can add a new slot while unlocking the old
-one through TPM2.
+Set `systemd.credentials_boot_policy=strict` to reject null-key boot credentials, or use `tofu` to accept them on first boot or when TPM2 is absent. The default `relaxed` accepts them when Secure Boot is disabled or TPM2 is absent, and `off` always accepts them. The policy applies only to null-key credentials.
 
-### FIDO2 and compound PCR controls (257)
+## Credential users, imports, and providers
 
-Crypttab `password-cache=yes|no|read-only` controls password caching.
-`fido2-pin=`, `fido2-up=`, and `fido2-uv=` separately govern PIN, user
-presence, and verification. Unlocking may combine vendor-signed PCR policy
-with local pcrlock policy. Probe TPM2 through `systemd-analyze has-tpm2`.
+### Encrypted credentials can target an unprivileged user (256)
 
-### Empty TPM PCR enrollment defaults (258)
+Use `systemd-creds encrypt --user input.txt secret.cred` to prepare a user-scoped credential. The `--uid=` option targets a specific user.
 
-New cryptenroll, repart, and creds TPM2 enrollments use an empty PCR mask,
-not literal PCR 7. Add managed pcrlock and signed PCR 11 policy when those
-guarantees are needed.
+### Imported credentials can be renamed (257)
 
-### Recovery keys for existing homed users (259)
+Use `ImportCredential=upstream-token:app-token` in `[Service]` to expose an imported credential under the name the service expects.
 
-`homectl update --recovery-key=` adds a recovery key after account creation.
-First-boot homed no longer asks for login shell or supplementary groups unless
-its prompt controls request them.
+### Device and network configuration from credentials (256-release-notes)
 
-## Image keys and certificates
+`systemd-udev-load-credentials.service` loads udev rules and `udev.conf` drop-ins from credentials. `systemd-network-generator` also accepts `.netdev`, `.link`, `.network`, and `networkd.conf` configuration from system credentials, and networkd can obtain WireGuard secrets from credentials.
 
-### Repart encryption input (259)
+### Socket-backed credentials in credential directories (258.10-261.2)
 
-Partition definitions accept `TPM2PCRs=` for TPM-bound encryption and
-`KeyFile=` for binary LUKS keys. Repart is also exposed over Varlink.
+The service manager can obtain credentials by connecting to sockets found in credential directories.
 
-### Integrity and volume-key pinning (260)
+### Initrd can carry trusted system credentials (2026-09-systemd-systemd-release-notes)
 
-Repart `Integrity=`/`IntegrityAlgorithm=` enables dm-integrity for LUKS.
-Image dissection policy can require `encryptedwithintegrity`. Crypttab
-`fixate-volume-key=` pins an entry to a hash derived from the volume key, and
-repart can generate the required data.
+Place credentials in `/.extra/system_credentials/` in the initrd to make them available through `$CREDENTIALS_DIRECTORY` and `LoadCredential=`. With `systemd-vmspawn --coco=sev-snp`, vmspawn appends the credentials there in a cpio archive covered by the launch measurement, so the guest needs support for this path and the host or VMM can still read the credentials.
 
-### Certificate and public-key extraction (260)
+### Sandboxed services use the credential broker (258)
 
-Use `systemd-keyutil extract-certificate` for X.509 output and
-`extract-public` for a public key. The old `public` verb remains an alias.
+Units with `PrivateDevices=`, `DevicePolicy=`, or `DeviceAllow=` use `systemd-creds.socket` to decrypt their credentials, so systemd no longer adds TPM device access to their allowlists. User services can now load encrypted service credentials, including TPM-backed credentials.
+
+### Varlink credential encryption can select its key binding (259-release-notes)
+
+Set `withKey` in the Varlink `Encrypt()` request to select what the credential is bound to, using the same mode as the CLI's `--with-key=` option.
+
+## Selecting and unlocking enrollment devices
+
+### Cryptenroll can infer the enrollment device (256)
+
+With no device argument, `systemd-cryptenroll` derives it from the block device backing `/var`. Supply the target explicitly when enrolling a different LUKS volume.
+
+### TPM2 can unlock a volume during enrollment (256-release-notes)
+
+`systemd-cryptenroll` can unlock a LUKS volume with an existing TPM2 enrollment while adding a new slot. New PIN-less TPM enrollments opt out of dictionary-attack protection to avoid lockouts after unexpected PCR changes.
+
+### TPM token selection on LUKS volumes (258.10-261.2)
+
+Cryptsetup and cryptenroll continue to the next TPM token when the current token does not match the local TPM. Cryptsetup also skips tokens whose JSON cannot be parsed.
+
+### Cryptenroll supports unattended unlock during enrollment (2026-09-systemd-systemd-release-notes)
+
+`systemd-cryptenroll --unlock-empty` attempts an empty passphrase without prompting. `--unlock-headless` selects `--unlock-tpm2` when a TPM is available and `--unlock-empty` otherwise. The optional `systemd-cryptenroll-firstboot.service` offers additional recovery enrollment for unattended TPM-encrypted systems.
+
+## TPM policy and PIN enrollment
+
+### TPM enrollments start with an empty PCR mask (258)
+
+New TPM enrollments made by `systemd-cryptenroll`, `systemd-repart`, and `systemd-creds` default to an empty mask. Use a managed `systemd-pcrlock` policy when enrollment must depend on PCR 7, so routine Secure Boot policy changes can be handled without pinning one literal measurement.
+
+### Disk unlock can require both vendor and local PCR policies (257)
+
+Systemd-cryptenroll and systemd-cryptsetup can combine a signed PCR policy with a local systemd-pcrlock policy, binding unlock to both the vendor's trusted OS measurements and locally managed measurements.
+
+### TPM2 PIN enrollment defaults to Argon2id (2026-09-systemd-systemd-release-notes)
+
+`systemd-cryptenroll --tpm2-with-pin=yes` now uses Argon2id. Use `--tpm2-with-pin=direct` for the legacy mode, or tune Argon2id with `--tpm2-argon2id-memory=`, `--tpm2-argon2id-iterations=`, `--tpm2-argon2id-parallelism=`, and `--tpm2-argon2id-iter-time=`.
+
+## PKCS#11 and FIDO2
+
+### PKCS#11 enrollment accepts EC and bare public keys (256-release-notes)
+
+`systemd-cryptenroll` can enroll a PKCS#11 public key directly. Both enrollment and unlocking now support PKCS#11 EC keys alongside RSA.
+
+### Crypttab can control FIDO2 verification (257-release-notes)
+
+Use `fido2-pin=`, `fido2-up=`, and `fido2-uv=` to control the PIN prompt, user-presence check, and user verification independently. For example, `fido2-uv=yes` requests user verification when unlocking the volume.
+
+## Crypttab caching, keyrings, and measurements
+
+### Crypttab can reuse an unlock password without caching new ones (257)
+
+Add `password-cache=read-only` to a crypttab entry to read cached passwords without storing a newly entered password. Use `password-cache=no` to disable both.
+
+### Crypttab can link a volume key into a keyring (256-release-notes)
+
+Add the `link-volume-key=` option to a `crypttab` entry to put the volume key in a kernel keyring when cryptsetup opens the volume.
+
+### Crypttab can measure the unlocking keyslot into an NvPCR (259)
+
+Set `tpm2-measure-keyslot-nvpcr=cryptsetup` in a `crypttab` entry's options to measure the LUKS keyslot used for unlock into that NvPCR. GPT auto-discovery uses the `cryptsetup` NvPCR for its generated configuration.
+
+### Crypttab volume-key measurement chooses PCR banks automatically (2026-09-systemd-systemd-release-notes)
+
+Remove `tpm2-measure-bank=` from `/etc/crypttab`. The option has no effect because systemd-pcrextend selects all suitable banks for volume-key measurements.
+
+### Crypttab can pin the expected volume key (260)
+
+Use `fixate-volume-key=` in `/etc/crypttab` to pin an entry to a hash derived from the encrypted volume's key. Repart can help generate the pin.
+
+## Extracting keys and certificates
+
+### Keyutil extraction verbs (260-release-notes)
+
+Use `systemd-keyutil extract-certificate` to print the X.509 certificate. The `public` verb has been renamed to `extract-public`, with `public` still accepted as an alias.

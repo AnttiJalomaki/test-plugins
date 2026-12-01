@@ -1,7 +1,7 @@
 ---
 name: tauri-knowledge-patch
 description: Tauri
-version: "2.5.0"
+version: "2.13.0"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,148 +10,220 @@ metadata:
 
 # Tauri Knowledge Patch
 
-## Apply the patch
-
-1. Inspect `tauri.conf.json`, `Cargo.toml`, capability files, plugin permissions, and the frontend API imports before changing code.
-2. Identify whether the work concerns migration, configuration, windows/webviews, IPC, security, plugin development, a core plugin, or the experimental runtime.
-3. Read every matching reference from the index; cross-cutting work commonly needs both the configuration and security references.
-4. Keep platform branches explicit. Many window, filesystem, installer, and mobile APIs are target-specific.
-5. Validate capability grants and scope enforcement separately: permission to invoke a command does not make its scoped arguments safe.
-
-## Route common tasks
-
-- For an application migration, read the migration, configuration, windows/webviews, and capabilities references together.
-- For a new command, read the IPC and capabilities references; add the plugin reference when the command is plugin-owned.
-- For mobile-native work, read the plugin reference plus the relevant configuration, filesystem, or window section.
-- For release packaging, read configuration/distribution and the updater section of the core-plugin reference.
-- For runtime replacement, read the Verso boundary before assuming ordinary Wry behavior is available.
+Load this skill for Tauri migration, capabilities, configuration, IPC, plugins,
+mobile integration, webviews, native windows, and distribution work. Use the
+topic references for complete API details, platform limits, and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [configuration-security.md](references/configuration-security.md) | Configuration hierarchy, app manifests, capabilities, permissions, scopes, CSP, asset protocol, remote origins, command pruning |
-| [core-plugins.md](references/core-plugins.md) | Dialog, filesystem, HTTP, store, and updater behavior |
-| [ipc-state-tray.md](references/ipc-state-tray.md) | Commands, raw requests, serialization, channels, events, managed state, tray icons |
-| [migration.md](references/migration.md) | Rust, Cargo, asset-provider, handle, argument, and feature migrations |
-| [plugin-mobile-development.md](references/plugin-mobile-development.md) | Plugin scaffolding, typed configuration, ACL generation, native mobile bridges, OS permissions, official plugin surfaces |
-| [project-distribution.md](references/project-distribution.md) | Project setup, build hooks, frontend assets, bundle resources, installers, signing inputs, build/bundle workflow |
-| [verso-runtime.md](references/verso-runtime.md) | Experimental Servo-based runtime setup and compatibility boundary |
-| [windows-webviews-runtime.md](references/windows-webviews-runtime.md) | Native windows versus webviews, application lifecycle, paths, protocols, platform behavior, WebView2 and Apple options |
+| [Configuration, Capabilities, Permissions, and Security](references/configuration-security.md) | Configuration formats, command gates, capability matching, scopes, CSP, assets, response headers |
+| [Core Plugins](references/core-plugins.md) | Dialogs, filesystem access, HTTP grants, stores, updater signing and feeds |
+| [IPC, State, and Tray Icons](references/ipc-state-tray.md) | Commands, serialization, channels, managed state, events, menu actions, tray icons |
+| [Migration](references/migration.md) | Configuration moves, allowlist conversion, Cargo features, environment variables, Rust APIs, sidecars |
+| [Plugin and Mobile Development](references/plugin-mobile-development.md) | Plugin scaffolding, permissions, native commands, Android activities, mobile call contexts, build setup |
+| [Project Setup and Distribution](references/project-distribution.md) | Toolchains, native dependencies, scaffolding, build hooks, resources, installers, signing |
+| [Verso Runtime](references/verso-runtime.md) | Experimental runtime setup, supported integration features, limitations, scripts |
+| [Windows, Webviews, and Application Runtime](references/windows-webviews-runtime.md) | Profiles, navigation, protocols, paths, window options, event loops, exit and restart |
 
-## Breaking migration rules
+## Breaking changes and deprecations
 
-### Separate native windows from webviews
+### Configuration and capability migration
 
-- Use Rust `WebviewWindow`/`WebviewWindowBuilder` for the former window-containing-a-webview behavior. Rust `Window` now means the native container independently of its webviews.
-- In JavaScript, normally use `getAllWebviewWindows` and `getCurrentWebviewWindow`; `getAllWindows` and `getCurrentWindow` return native-window handles.
-- Treat multiwebview support as unstable and enable the Cargo `unstable` feature when using it.
-- Replace `FileDropEvent` and `WindowEvent::FileDrop` with `DragDropEvent` and `WindowEvent::DragDrop`, and use the four `tauri://drag-*` frontend events.
+Move `tauri.pattern` to `app.security.pattern` and `build.withGlobalTauri` to
+`app.withGlobalTauri`. Replace `build.devPath` with the URL-only `build.devUrl`,
+and `build.distDir` with `build.frontendDist`; its Rust type becomes `FrontendDist`.
+Move updater configuration from `tauri.bundle.updater` to `plugins.updater`.
+Remove the updater's `active` and `dialog` options; core `UpdaterEvent` was removed.
 
-### Migrate configuration before debugging APIs
+`cargo tauri migrate` converts the v1 allowlist into a capability file under
+`src-tauri/capabilities`. Tauri checks permission before command dispatch and
+attaches the configured scope. The receiving command must interpret and enforce
+that scope itself.
 
-- Put `productName`, `version`, and `identifier` at the root; rename `tauri` to `app`; move bundle settings to root `bundle`.
-- Rename build keys to `frontendDist` and `devUrl`. `devUrl` must be a URL.
-- Move the security pattern to `app.security.pattern`, the global frontend API switch to `app.withGlobalTauri`, and updater settings to `plugins.updater`.
-- Move platform bundle settings under `bundle.macOS.dmg`, `bundle.linux.deb`, and `bundle.linux.appimage`; use `bundle.license` and `bundle.licenseFile` for shared licensing.
-- Replace the old file-drop flag with `app.window.dragDropEnabled`.
+### Rust interfaces and build requirements
 
-### Update renamed Rust APIs and Cargo features
+Use `WebviewWindow` and `WebviewWindowBuilder` for the v1 window abstraction
+that includes a webview. Multiple webviews in one native window require `unstable`.
+Import types formerly in `tauri::command` from `tauri::ipc`, while retaining
+`#[tauri::command]`. Import `WebviewAttributes` from `tauri-runtime` after removal
+of Tauri's re-export.
 
-- Get paths through `Manager::path()` and `tauri::path::PathResolver`; use `tauri::ipc` for command/IPC types.
-- Replace `tauri::Icon` with `tauri::image::Image` and old path/plugin result aliases with `tauri::Result` or an application result type.
-- Use `tauri::scope::fs::{Scope, Pattern, Event}`; filesystem checks resolve symlinks, and the old HTTP, shell, and IPC scope types no longer exist.
-- Rename features: `default-tls` to `native-tls`, `system-tray` to `tray-icon`, `window-data-url` to `webview-data-url`, and `icon-ico`/`icon-png` to `image-ico`/`image-png`.
-- Remove `reqwest-*` features. `linux-protocol-headers` is always active; `linux-libxdo` opts native Linux editing menu items into `libxdo`.
-- Rename the automation variable to `TAURI_WEBVIEW_AUTOMATION`.
+Tauri 2.13 requires Rust 1.92 or newer. When exchanging native types with Tauri,
+match its native crate versions; the distribution reference records the specific
+dependencies and their release-specific requirements. Official plugin major
+versions track Tauri's major, but individual plugins can break APIs in a minor.
 
-### Choose close, exit, and restart deliberately
+### Managed state and event-loop cleanup
 
-- `WebviewWindow::close()` emits a close-requested event; call `destroy()` for forced closure.
-- `AppHandle::exit()` and restart paths emit exit-request events. After `cleanup_before_exit()`, exit immediately and make no further Tauri calls.
-- Prefer `AppHandle::request_restart()` when exit-event delivery matters. Direct `restart()` waits for `RunEvent::Exit` before relaunching.
-- Use `App::run_return()` when the host process must continue and receive the exit code. Do not build a polling loop around deprecated `run_iteration()`.
+`Manager::unmanage` is deprecated because removing managed values can invalidate
+outstanding references. Keep a container such as `Mutex<Option<T>>` registered
+and update its contents under the lock when state must be cleared or replaced.
+`InvokeMessage::state` and `InvokeMessage::state_ref` are deprecated; inject
+`tauri::State<'_, T>` into a command instead.
 
-## Security and capability quick reference
+Use `App::run_return` for an exit code and host cleanup after the loop finishes;
+on iOS it falls back to `App::run`. `App::run_iteration` is deprecated because
+calling it in a loop can busy-wait. Use `AppHandle::request_restart()` when
+restart cleanup depends on reliable exit-event delivery. A manual call to
+`cleanup_before_exit` must be followed by immediate exit.
 
-### Register controllable application commands
+### Browser origins and profile migration
 
-Commands present only in `invoke_handler` are callable by every window and webview. Put application command names in the build-time `AppManifest` before expecting capabilities to restrict them.
+The default custom-protocol scheme changed from `https` to `http` on Windows
+and Android. Update affected origin checks and CSP entries. When migrating a
+Windows app that used the v1 HTTPS origin, set `useHttpsScheme` to `true` to retain
+IndexedDB, localStorage, and cookies; v1 `dangerousUseHttpScheme` data uses HTTP.
 
-```rust
-tauri_build::try_build(
-    tauri_build::Attributes::new()
-        .app_manifest(tauri_build::AppManifest::new().commands(&["save_file"])),
-)
-.unwrap();
-```
+Use `profileIdentifier` or the builders' `profile_identifier` for browsing
+profiles. Migrate from deprecated `dataStoreIdentifier`, `data_store_identifier`,
+`fetchDataStoreIdentifiers`, and `removeDataStore` APIs, including their Rust
+counterparts. The webview reference includes legacy platform and format limits.
 
-### Enforce scope inside the command
+### Menu and tray migrations
 
-Capabilities decide whether an invocation reaches a command and attach configured scope. The command or plugin must interpret `CommandScope`/`GlobalScope` and enforce the allow/deny data; deny entries win. Native application code can use `WebviewWindow::resolve_command_scope` for runtime checks.
+Replace `TrayIconBuilder::menu_on_left_click` with
+`TrayIconBuilder::show_menu_on_left_click`. Use `iconIsTemplate` in place of
+`iconAsTemplate`; both names set macOS template rendering when `true`.
+Use `TrayIconBuilder::icon_templated` or `TrayIcon::set_icon_templated` to update
+the image and template flag together. In 2.13, `linux-libxdo` is a no-op, so you
+can remove it and the `libxdo-dev` build dependency.
 
-### Understand capability selection
+## Command permissions and security
 
-- If `app.security.capabilities` is absent or empty, all files in `./capabilities/` are included. Once populated, the list becomes an explicit selection of identifiers or inline objects.
-- Use capability `platforms` for target filters and `remote.urls` only when matching remote origins must invoke commands. Bundled content has access by default; remote content does not.
-- Enable the `config-json5` feature before relying on `.json5` capability files.
-- Treat `build.removeUnusedCommands` cautiously: runtime-added ACLs are invisible to build-time pruning.
+Commands registered with `Builder::invoke_handler` are callable by default from
+the app's windows and webviews. To gate one, enroll it in the build manifest,
+define its permission, and grant that permission in the intended capability.
+The configuration reference contains the complete build and permission example.
 
-## IPC, state, and events quick reference
+A populated `app.security.capabilities` list selects the entire active set:
+include every capability file identifier the build should use. Matching a
+capability's `windows` grants it to every webview in that window. For access by
+individual webview label, omit `windows` and match `webviews` instead.
 
-### Register one invoke handler
+Set `remote.urls` to opt matching remote pages into a capability. A deny applies
+only when its capability matches the caller's local or remote execution context.
+Scope-only plugin permissions contribute to the plugin's global scope; adding `commands.allow`
+binds a scope to selected commands, with matching denies taking precedence.
 
-Each `invoke_handler(...)` call replaces the previous handler. Put every application command in one `generate_handler![...]` list.
+`build.removeUnusedCommands` prunes commands using declared capabilities.
+Include commands needed by dynamic capabilities in build-time capabilities too.
+With `dynamic-acl`, scopes from `add_capability` remain separate from unrelated
+build-time command scopes.
 
-### Select the right transport
+`app.security.headers` applies to non-error HTTP responses served to the webview;
+IPC bypasses it. `app.security.csp` applies in development unless `devCsp` is set.
+Tauri injects asset nonce and hash sources by default; `dangerousDisableAssetCspModification`
+can disable injection for selected directives or, with `true`, all directives.
 
-- Pass `ArrayBuffer` or `Uint8Array` to `invoke` for a raw `InvokeBody::Raw`; inject `tauri::ipc::Request` to read the unprocessed body and headers.
-- Implement `SERIALIZE_TO_IPC_FN` for custom JavaScript argument serialization. Tauri's DPI classes already use it.
-- Use events for asynchronous JSON broadcasts without replies or strong typing. Rust payloads must implement `Serialize + Clone`.
-- Use `Channel` for ordered, higher-throughput streams and raw/custom serialization. Capabilities do not finely filter event or channel payload data.
+## IPC, events, and state
 
-### Manage state by exact type
+Use a `Result<T, E>` return type for an async command with borrowed arguments such
+as `&str` or `State<'_, T>`. Requesting `State<T>` for an unregistered type produces
+an invocation error.
+For binary input, pass an `ArrayBuffer` or `Uint8Array` as `invoke`'s second
+argument and inject `tauri::ipc::Request` to match `InvokeBody::Raw` in Rust.
 
-Register `Mutex<T>`, not `Arc<Mutex<T>>` merely to add shared ownership; Tauri supplies it. State lookup uses the exact registered type. Clone an `AppHandle` into a thread, then retrieve state through `Manager` there. Do not call deprecated `Manager::unmanage`.
+For an object passed to `invoke`, its `[SERIALIZE_TO_IPC_FN]()` return value controls
+its IPC serialization when the method is present.
+`invoke` accepts a `Headers` instance in its third argument; non-ASCII characters
+in `options.headers` cause the call to throw. Use `tauri::command_metadata!(greet)`
+for the name, documentation, deprecation information, and argument names of a command
+named `greet`. Enable `specta` to describe commands accepting `tauri::ipc::Request`
+or returning `tauri::ipc::Response` in generated bindings.
 
-## Configuration and distribution quick reference
+`emit` broadcasts to all listeners; use `emit_to` or JavaScript's `emitTo` for a
+specific target. Use `Emitter::emit_str` for already serialized JSON and
+`Emitter::emit_filter` to select listeners by target kind and label.
+Destroying a window or webview removes Rust `listen` and `once` handlers on that
+target; destroying a webview also removes its JavaScript listeners from the backend.
 
-- `build.frontendDist` accepts an embedded directory, an array flattened into the asset root, or a custom-protocol/remote URL with no embedded assets. Without `devUrl`, the CLI can serve it with simple hot reload.
-- Hook values may be strings or `{ script, cwd }`; `beforeDevCommand` also accepts `wait`, defaulting to `false`. Use the `TAURI_ENV_*` variables for target-aware hooks.
-- `tauri build` bundles by default. Use `--no-bundle`, followed by `tauri bundle`, to separate compilation from packaging.
-- Resource arrays preserve paths; resource maps control destinations, but glob matches in a map are flattened into the destination.
-- Updater verification is mandatory. Preserve the private signing key, provide public-key/signature contents rather than paths, and inject the private key through `TAURI_SIGNING_PRIVATE_KEY`.
-- Keep WiX `upgradeCode` stable across product renames, and remember Windows bundles allow downgrades unless `allowDowngrades` is `false`.
+Queued channel payloads and large invoke responses are readable only by their
+owning webview and are purged when it closes. A JavaScript `Channel` continues
+delivery when `onmessage` throws; the exception is rethrown asynchronously and
+still surfaces as an uncaught error.
 
-## Window and webview quick reference
+## Webviews, paths, and native windows
 
-- Window creation and `setup` run only after the event loop is ready. The page-load hook receives a `Webview` for both start and finish; inspect `PageLoadPayload::event`.
-- Webviews start focused. Configure `devtools` per webview/window and use `WebviewBuilder::focused` when initial focus differs.
-- On Windows and Android, custom protocols default to `http://<scheme>.localhost`; opt into HTTPS with `useHttpsScheme` or the builder method.
-- Webviews sharing a Windows data directory must agree on WebView2 settings. Distinct `additionalBrowserArgs`, extension state, or scrollbar styles require distinct directories.
-- Creation-only constraints such as `preventOverflow`, its margin builder variant, initialization scripts for all frames, Apple link previews, and iOS accessory views must be set before `build()`.
+`profileIdentifier` selects a WebKit data store on macOS and iOS, or a WebView2
+named profile on Windows. Windows profiles can share a data directory and browser
+process while isolating cookies and storage. Use `fetchProfileIdentifiers` and
+`removeProfile`, or their Rust equivalents, to list and delete profiles.
 
-## Plugin and mobile quick reference
+Use `WindowConfig::on_new_window` for declarative new-window handling. Its `urls`
+scope matches globs by default and uses URLPattern with the `url-pattern` feature.
+On macOS, iOS, and Linux, include the trailing slash in `tauri://localhost/` when
+comparing against `location.href`.
 
-- Official plugin major versions follow Tauri's major, but a plugin may still document breaking minor releases.
-- Register plugin commands on the plugin builder and invoke them as `plugin:<name>|<command>`; registration does not bypass permissions.
-- Use the second plugin `Builder` generic for typed `plugins.<name>` configuration and read it from the `PluginApi` passed to `setup`.
-- Generate allow/deny permissions and scope schemas in `build.rs`. Commands must inspect injected scope values themselves.
-- Call Kotlin or Swift commands with `PluginHandle::run_mobile_plugin`. There is no native-to-Rust reverse bridge; use JNI on Android or C FFI on iOS when suspended-webview work must enter Rust.
-- Use NDK 28 or newer for Android 16 KB page alignment, or add the documented linker maximum-page-size flag.
+Set `app.appDirectoriesOverride` for one-root or per-directory overrides of
+`app_*_dir` paths; Tauri and plugins using those APIs share the override. Use
+`Context::config_mut` to configure it at runtime. Resolve a listed sidecar with
+`PathResolver::resolve_external_bin` or JavaScript's `resolveExternalBin`.
 
-## Core-plugin traps
+On Linux, HTML audio and video elements can play `asset://` URLs when
+`app.security.assetProtocol.enable` is `true`.
+The GStreamer plugin reads media directly, independently of
+`app.security.assetProtocol.scope`. See the webview reference for its package
+locations and the AppImage and development-build requirements.
 
-- Filesystem grants need both an operation permission and a matching path scope. `$APPDATA/*` covers direct children, not the directory plus its full tree.
-- `http:default` enables the fetch workflow but grants no origins; add URL allow scopes and narrower denies.
-- Store instances are shared by path across Rust and JavaScript; options from later `load()` calls are ignored until Rust closes the resource.
-- Updater endpoints advance only after non-2xx responses, not malformed successful responses. Static manifests are validated in full before version comparison.
-- Windows `quiet` updater installation cannot request elevation and therefore needs a per-user install or an already elevated process.
+Off the main thread, `WryHandle::display_handle` waits for the event loop. Both
+threads can block if the main thread synchronously waits for a worker making
+this call. On macOS, Liquid Glass uses `Regular` or `Clear`; on macOS 27.0 and newer,
+enable the window effects `interactive` option for visual responses to interaction.
 
-## Final checks
+## Native plugins and mobile integration
 
-- Confirm every frontend invoke has the intended command registration, permission, capability, window/webview binding, and scope enforcement.
-- Test configuration on each target represented by platform-specific settings.
-- Exercise close, exit, restart, and updater paths using their real event-loop mode.
-- Rebuild generated mobile projects when native frameworks or platform metadata require regeneration.
-- Treat `tauri-runtime-verso` as experimental and verify each required API against its documented compatibility boundary.
+Generate plugin permissions from the command list in the plugin's `build.rs`,
+register the commands with its invoke handler, and grant namespaced permissions
+in the app capability. Typed `CommandScope` and `GlobalScope` expose `.allows()`
+and `.denies()`; the plugin reference includes scope schema generation.
+
+Use `PluginHandle::run_mobile_plugin_with_webview` or
+`run_mobile_plugin_with_webview_async` to supply the calling webview's host.
+Presentation helpers return `nil` or `null` when the contextual host is gone.
+A contextual call fails with `ORIGIN_UNAVAILABLE` if the webview disappears
+before native dispatch. Late mobile plugin responses are discarded when the
+caller has stopped waiting, including after an async timeout.
+
+Handle `RunEvent::ActivityRequested` and pass its `activity_id` to the window
+builder to attach a window to an Android activity. Android handles Back itself
+when neither webview back history nor a `back-button` listener is present.
+Run `tauri ios dev --host` when an iOS app cannot reach the server at `localhost`.
+Declare Swift `@_cdecl` functions called from Rust as `public` for Xcode 27 release builds.
+
+## Plugin data and release packaging
+
+`http:default` grants fetch commands with an empty URL allowlist; add URL grants.
+`fs:default` permits recursive reads in AppConfig, AppData, AppLocalData, AppCache,
+and AppLog and creation of those base directories with `mkdir`. Grant
+`fs:allow-appdata-write-recursive` for those writes and account for the default
+deny protecting `$APPLOCALDATA/EBWebView`.
+
+Stores loaded for a path are shared between Rust and JavaScript; later loads
+ignore new options. `autoSave` defaults to a 100 ms debounce. With `autoSave` set to `false`,
+graceful exit still saves changes, and `await store.save()` writes immediately.
+
+Updater signature verification is mandatory. Put public key contents in
+`plugins.updater.pubkey`; supply `TAURI_SIGNING_PRIVATE_KEY` in the build process
+environment outside `.env`. A static feed validates every listed platform before
+comparing versions. A dynamic feed returns `204 No Content` or `200 OK` with
+top-level `version`, `url`, and `signature`. A 2xx response stops endpoint fallback.
+
+Use `build --no-bundle` to compile once, then `bundle` for each release channel's
+formats and configuration. Pin `bundle.windows.wix.upgradeCode` to the existing
+MSI GUID before renaming a product; the default GUID derives from `productName`.
+See the distribution reference for NSIS downgrade enforcement and custom language strings.
+
+## Tray interaction and experimental runtime
+
+Enable `linux-ksni` for Linux StatusNotifierItem left and middle tray clicks and tooltips.
+`showMenuOnRightClick` defaults to `true`; disable it in tray configuration or
+through the builder or runtime setter. `TrayIcon::show_menu` or `await tray.showMenu()`
+opens the menu at the cursor. Use `autosaveName` for stable macOS tray positions.
+
+The experimental `tauri-runtime-verso` replaces `tauri-runtime-wry`. In the
+March 2025 integration, build Verso for `versoview`, set its executable path and
+optional resource directory before creating webview windows, and register
+`INVOKE_SYSTEM_SCRIPTS`. The Verso reference records supported features, planned
+window options, and document-start scripts loaded from disk.

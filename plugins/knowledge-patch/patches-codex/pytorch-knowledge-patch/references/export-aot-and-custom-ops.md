@@ -1,222 +1,315 @@
 # Export, AOTInductor, and Custom Operators
 
-## Contents
+## ONNX export, lowering, and migration
 
-- [Choose strict or non-strict export](#choose-strict-or-non-strict-export)
-- [Specify dynamic shapes](#specify-dynamic-shapes)
-- [Constrain data-dependent values](#constrain-data-dependent-values)
-- [Represent control flow](#represent-control-flow)
-- [Choose export IR](#choose-export-ir)
-- [Inspect dynamic-shape failures](#inspect-dynamic-shape-failures)
-- [AOTInductor artifacts and packaging](#aotinductor-artifacts-and-packaging)
-- [ONNX export capabilities](#onnx-export-capabilities)
-- [Compiler-aware custom operators](#compiler-aware-custom-operators)
+### ONNX preservation of custom composite operators
 
-## Choose strict or non-strict export
+*Source batch: 2.7.1.*
 
-`torch.export.export(..., strict=False)` traces by executing through the Python
-interpreter, so ordinary Python constructs rejected by strict Dynamo analysis
-may pass. Non-tensor operations are not recorded, however: their trace-time
-results can be frozen into the graph. Inspect the `ExportedProgram` for
-accidental specialization.
+The ONNX exporter now preserves custom operators registered under `CompositeImplicitAutograd` during decomposition, so an ONNX lowering can target the original operator.
+
+### ONNX opsets and dependency requirement
+
+*Source batch: 2.8.0-update-2.*
+
+With `dynamo=False`, `torch.onnx.export` now defaults to opset 18. Pass `opset_version=17` to retain the previous opset. With `dynamo=True`, install `onnxscript>=0.3.1` and select from opsets 18 through 23.
+
+### TorchScript inputs to the Dynamo ONNX exporter
+
+*Source batch: 2.8.0-update-2.*
+
+The `dynamo=True` exporter removes JIT trace conversion and support for traced or scripted modules. Give it the original `nn.Module` or a `torch.export.ExportedProgram`.
+
+### Symbolic ONNX nodes in `forward`
+
+*Source batch: 2.8.0-update-2.*
+
+The Dynamo exporter can emit `torch.onnx.ops.symbolic` and `torch.onnx.ops.symbolic_multi_out` calls as ONNX nodes. Guard them with `torch.onnx.is_in_onnx_export()` when the module also runs eagerly.
 
 ```python
-ep = torch.export.export(model, example_args, strict=False)
-print(ep)
+import torch
+
+class Model(torch.nn.Module):
+    def forward(self, x):
+        if torch.onnx.is_in_onnx_export():
+            return torch.onnx.ops.symbolic(
+                "custom_domain::CustomOp", (x,), {}, dtype=x.dtype, shape=x.shape, version=1
+            )
+        return x
+
+torch.onnx.export(Model(), (torch.ones(2),), dynamo=True)
 ```
 
-## Specify dynamic shapes
+### ONNX exporter defaults
 
-Since 2.6.0, `Dim.AUTO` lets export infer minimum and maximum ranges,
-relationships between dimensions, and whether each dimension is static or
-dynamic. Choose markers according to the intended contract:
+*Source batch: 2.9.1.*
 
-- `Dim.AUTO` permits either dynamism or specialization.
-- `Dim.DYNAMIC` requires a dimension to remain dynamic and raises if tracing
-  forces it constant.
-- `Dim.STATIC` explicitly specializes a dimension.
+In 2.9, `torch.onnx.export` defaults to `dynamo=True` and ONNX opset 20. Pass `dynamo=False` to use the TorchScript exporter, or `opset_version=18` if the downstream runtime requires opset 18.
 
-A sample size of 0 or 1 specializes even when marked `AUTO`, because those
-sizes have non-generalizable behavior such as broadcasting. Use a sample size
-greater than 1 when a dimension must vary.
+### Opt-in ONNX draft export
 
-At the input level, `None` makes every tensor dimension static and is required
-for non-tensor inputs. Dimension-level `None` is deprecated; use `Dim.STATIC`.
-An integer dimension specification is static and also validates the sample
-against that integer.
+*Source batch: 2.9.1.*
+
+The Dynamo ONNX exporter no longer falls back to `torch.export.draft_export` after both regular export attempts fail. Set `TORCH_ONNX_ENABLE_DRAFT_EXPORT=True` when running the export script to enable that diagnostic path.
+
+### Removed ONNX entry points
+
+*Source batch: 2.9.1.*
+
+Replace `torch.onnx.dynamo_export` with `torch.onnx.export` and remove calls to `torch.onnx.enable_fake_mode`, since the Dynamo exporter uses fake tensors by default. The `onnxrt` backend for `torch.compile` is also removed in 2.9.
+
+### ONNX export migration
+
+*Source batch: 2.10.0-update-2.*
+
+`torch.onnx.export` now defaults to `fallback=False`. Pass `fallback=True` to retain the 2.9 behavior when Dynamo export fails. For Dynamo export, use `dynamic_shapes` in place of the deprecated `dynamic_axes`.
+
+### ONNX fallback removal
+
+*Source batch: 2.11.0.*
+
+Drop the `fallback` keyword from `torch.onnx.export`. To retain fallback behavior, catch the Dynamo export failure and make a separate call with `dynamo=False`.
+
+### ONNX custom translations
+
+*Source batch: 2.11.0.*
+
+In `torch.onnx.export(custom_translation_table=...)`, map each operator to one callable. Sequence values now raise `TypeError`, so handle any type-dependent dispatch inside that callable.
+
+### ONNX dynamic shape inference
+
+*Source batch: 2.11.0.*
+
+Use `InputObserver.infer_dynamic_shapes()` to infer `dynamic_shapes` from observed inputs. The observer can force the first dimension to be dynamic and account for custom empty tensor shapes. [InputObserver](https://github.com/pytorch/pytorch/pull/172838)
+
+## Export entry points and serialization
+
+### Exported module shape guards
+
+*Source batch: 2.9.1.*
+
+In 2.9, `ExportedProgram.module()` adds input shape guards by default. Pass `check_guards=False` to omit the guard submodule, or pass `prefer_deferred_runtime_asserts_over_guards=True` to `torch.export.export` to prefer deferred runtime assertions. The latter replaces `allow_complex_guards_as_runtime_asserts`.
+
+### Removal of `export_for_training`
+
+*Source batch: 2.11.0.*
+
+Replace `torch.export.export_for_training(model, args)` with `torch.export.export(model, args)`. The replacement produces the same graph as the removed entry point.
+
+### Recurrent model export
+
+*Source batch: 2.11.0.*
+
+`torch.export` can capture recurrent modules such as `nn.LSTM` and `nn.GRU` on GPUs. LSTM export also supports dynamic shapes.
+
+### Export serialization types
+
+*Source batch: 2.12.0.*
+
+`torch.export.save` supports Microscaling (MX) formats, including `torch.float8_e8m0fnu` scales. Export serialization also supports `torch.uint32`, `torch.uint64`, and nested lists of floats.
+
+## Dynamic shape specifications, guards, and decompositions
+
+### Dynamic integer export inputs
+
+*Source batch: 2.8.0-update-2.*
+
+`torch.export` can now accept a Python integer input marked dynamic, so the exported program can take other values within its constraints.
+
+### Inferring shape relationships with `Dim.AUTO`
+
+*Source batch: export-and-custom-ops.*
+
+`Dim.AUTO` can infer relationships involving multiple axes, such as a vector length equal to the product of two input dimensions. Tracing with a sample size of 0 or 1 can specialize that axis even under `Dim.AUTO`, so use a sample size of at least 2 for an axis that should vary.
 
 ```python
-from torch.export.dynamic_shapes import Dim
+import torch
+from torch.export import Dim, export
 
-ep = torch.export.export(
-    model,
-    (x,),
-    dynamic_shapes={"x": (Dim.DYNAMIC, Dim.STATIC)},
+class AddFlattened(torch.nn.Module):
+    def forward(self, x, y):
+        return x.flatten() + y
+
+ep = export(
+    AddFlattened(),
+    (torch.ones(3, 4), torch.ones(12)),
+    dynamic_shapes={"x": (Dim.AUTO, Dim.AUTO), "y": (Dim.AUTO,)},
 )
+ep.module()(torch.ones(5, 6), torch.ones(30))
 ```
 
-Named dimensions form checked shape contracts. Reusing one requires equality.
-A derived dimension may be a univariate linear expression `A * dim + B`; a
-dimension specified as `4 * d` therefore also requires divisibility by four.
+### Fixed sizes in dynamic shape specs
 
-```python
-d = Dim("d", min=4, max=256)
-h = Dim("h", max=512)
-dynamic_shapes = {
-    "x": (d, Dim.STATIC),
-    "y": (2 * d, h),
-}
-ep = torch.export.export(model, (x, y), dynamic_shapes=dynamic_shapes)
+*Source batch: export-and-custom-ops.*
+
+An integer in a dimension spec, as in `dynamic_shapes={"x": {0: Dim.AUTO, 1: 4}}`, fixes that axis and checks that the sample input matches. Use `Dim.STATIC` to take the size from the sample input, since per-dimension `None` is deprecated.
+
+### Tracing the origin of shape guards
+
+*Source batch: export-and-custom-ops.*
+
+Run with `TORCH_LOGS=+dynamic` and copy the expression from the relevant `[guard added]` line into `TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED` for a more detailed trace. To trace a symbol back to its creation, set `TORCHDYNAMO_EXTENDED_DEBUG_CREATE_SYMBOL` to its logged name, such as `u0`.
+
+```bash
+TORCH_LOGS=+dynamic TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED='Eq(s2, s4)' python export_model.py
 ```
 
-Export raises `ConstraintViolation` when tracing proves the contract
-impossible. Its suggested fixes can make a dimension constant or replace one
-named dimension with another.
+### Bounds for tensor-derived indices
 
-## Constrain data-dependent values
+*Source batch: export-and-custom-ops.*
 
-Values produced by `item()`, `tolist()`, or `unbind()` can remain in an export
-graph as unbacked symbols. Export fails when an unknown value is needed for a
-Python branch or to prove an operation valid. `torch._check()` both emits a
-runtime assertion and supplies equality or range facts to the symbolic-shape
-solver:
+Use `torch._check` before indexing to give export the bounds of an index read from a tensor. The checks also enforce those bounds at runtime.
 
 ```python
-def forward(self, index, values):
-    i = index.item()
-    torch._check(i >= 0)
-    torch._check(i < values.shape[0])
-    return values[i]
+import torch
+
+class Select(torch.nn.Module):
+    def forward(self, index, values):
+        i = index.item()
+        torch._check(i >= 0)
+        torch._check(i < values.shape[0])
+        return values[i]
+
+ep = torch.export.export(Select(), (torch.tensor(2), torch.arange(5)))
+ep.module()(torch.tensor(3), torch.arange(5))
 ```
 
-Checks can relate an unbacked value to a shape or constant, refine lower and
-upper bounds, and prove a branch condition. Bounds appear in the exported
-program's `range_constraints`.
+### Repeating tensors by a data-dependent count
 
-Avoid explicit `int(symbolic_value)` and implicit concretization such as
-`range(symbolic_value)`. Both require a trace-time integer and can cause a
-specialized-integer export failure. Prefer tensor operations accepting the
-symbolic value, or use `torch._check(value == constant)` only for deliberate
-specialization.
+*Source batch: export-and-custom-ops.*
+
+Python `range(n)` requires a concrete integer when export traces a loop. Tensor `repeat` can keep a count from `.item()` symbolic and inserts a runtime check for a nonnegative count.
 
 ```python
-def forward(self, count, y):
-    n = count.item()
-    return y.unsqueeze(0).repeat(n, 1) + n
+import torch
+
+class RepeatRows(torch.nn.Module):
+    def forward(self, count, row):
+        return row.unsqueeze(0).repeat(count.item(), 1)
+
+ep = torch.export.export(RepeatRows(), (torch.tensor(2), torch.ones(4)), strict=False)
+ep.module()(torch.tensor(3), torch.ones(4))
 ```
 
-## Represent control flow
+### Overriding a Core ATen decomposition
 
-Replace data-dependent Python `if` statements with `torch.cond`. Its predicate
-must be a Boolean or one-element tensor. Operands must be tensors; both branches
-must match the operand signature and return one tensor with identical metadata.
-Branches cannot mutate inputs or globals or capture closure variables other
-than `self`.
+*Source batch: export-and-custom-ops.*
+
+Use `torch.export.default_decompositions()` to get an editable Core ATen decomposition table. Set the entry for a specific operator overload, then pass the table to `run_decompositions`.
 
 ```python
-def forward(self, x):
-    return torch.cond(
-        x.sum() > 0,
-        lambda x: torch.sin(x),
-        lambda x: torch.cos(x),
-        [x],
+import torch
+
+def lower_conv2d(
+    x, weight, bias=None, stride=(1, 1), padding=(0, 0), dilation=(1, 1), groups=1
+):
+    return torch.ops.aten.convolution.default(
+        x, weight, bias, stride, padding, dilation, False, (0, 0), groups
     )
+
+ep = torch.export.export(torch.nn.Conv2d(3, 4, 3), (torch.randn(1, 3, 8, 8),))
+table = torch.export.default_decompositions()
+table[torch.ops.aten.conv2d.default] = lower_conv2d
+decomposed = ep.run_decompositions(decomp_table=table)
 ```
 
-The API-unstable control-flow library introduced for compiled and exported
-programs in 2.8.0 also provides `while_loop`, `scan`, `associative_scan`, and
-`map`. These cover tensor-dependent loops and dynamic-shape flow. They target
-inference and export; training works except for `while_loop` in 2.8.
+## AOTInductor packaging and deployment
 
-## Choose export IR
+### Beta CPU freezing in AOTInductor
 
-The generic ATen IR returned by `export()` may contain mutation and aliasing and
-can be trained through eager autograd. Run decompositions with an empty table
-to functionalize without further lowering:
+*Source batch: 2.4.0.*
+
+AOTInductor can serialize MKLDNN weights on CPU, so freezing now works for models that use operators such as MKLDNN convolution and linear. Set the flag before compiling the model.
+
+```bash
+export TORCHINDUCTOR_FREEZING=1
+```
+
+### Beta AOTInductor PT2 archives
+
+*Source batch: 2.6.0.*
+
+A PT2 archive bundles the files needed to run an AOTInductor-compiled model in another environment. One archive can hold multiple models and additional metadata.
+
+### Beta AOTInductor minifier
+
+*Source batch: 2.6.0.*
+
+Use the AOTInductor minifier to reduce a failing model to a minimal `nn.Module` that reproduces the AOTInductor error.
+
+### Beta ABI-compatible AOTInductor artifacts
+
+*Source batch: 2.6.0.*
+
+In ABI-compatible mode, AOTInductor generates code against stable libtorch C interfaces so compiled models can run with newer libtorch versions without recompilation.
+
+### Prototype CUTLASS and CK backends in AOTInductor
+
+*Source batch: 2.6.0.*
+
+AOTInductor can autotune CUTLASS and CK GEMM kernels for deployment in a C++ runtime, including for models with dynamic shapes.
+
+### Ahead-of-time compilation for Windows CPU
+
+*Source batch: 2.9.1.*
+
+AOTInductor adds CPU deployment support on Windows in 2.9.
+
+### AOTInductor Windows cross-compilation
+
+*Source batch: 2.10.0-update-2.*
+
+AOTInductor supports cross-compiling Windows artifacts with MinGW.
+
+### CPU Triton models in AOTInductor
+
+*Source batch: 2.13.0.*
+
+Package CPU models that use Triton kernels with `torch._inductor.aoti_compile_and_package` and load them with `torch._inductor.aoti_load_package`. The archive now includes the multiple shared libraries emitted per kernel.
+
+### External AOTInductor constants
+
+*Source batch: 2.14.0.*
+
+The C API `AOTInductorModelContainerCreateWithExternalConstants` constructs a container from caller-owned weight tensors for uses such as zero-copy sharing over CUDA IPC. The caller retains ownership and the container skips loading constants from the package.
+
+### AOTInductor package runners
+
+*Source batch: 2026-10-pytorch-pytorch-release-notes.*
+
+Use `torch._inductor.aoti_load_package("model.pt2", num_runners=2, use_stream_affinity=True)` to keep each non-null CUDA or XPU stream on the same model instance across calls. The loader also accepts an extracted package directory.
+
+## Custom operator schemas, aliasing, and exceptions
+
+### Custom operator output storage
+
+*Source batch: 2.9.1.*
+
+In 2.9, a registered custom operator whose result shares storage with an input can silently produce incorrect results under `torch.compile`. Clone a returned view to give the result independent storage, and use `torch.library.opcheck` to catch aliasing that violates the operator schema.
+
+### Bare PyObject in operator schemas
+
+*Source batch: 2.13.0.*
+
+Schema parsing now rejects bare `PyObject` in argument and return types, including a schema such as `foo(PyObject x) -> ()` that parsed in 2.12.
+
+### Custom operator mutation tags
+
+*Source batch: 2.13.0.*
+
+Use `torch.Tag.inplace` for an operator whose first positional argument is its sole mutable tensor and whose return aliases that tensor. Use `torch.Tag.out` for a caller-supplied output tensor. Both tags get generated fake kernels, and `torch.compile` can functionalize tagged in-place custom operators. [Custom operator tutorial](https://docs.pytorch.org/tutorials/advanced/python_custom_ops.html)
 
 ```python
-functional_ep = ep.run_decompositions(decomp_table={})
+import torch
+
+lib = torch.library.Library("example_ops", "DEF")
+lib.define("increment_(Tensor(a!) x) -> Tensor(a!)", tags=(torch.Tag.inplace,))
+lib.impl("increment_", lambda x: x.add_(1), "CPU")
+torch.ops.example_ops.increment_(torch.zeros(2))
 ```
 
-Use `default_decompositions()` to lower toward the smaller Core ATen operator
-set for backends:
+### Native custom operator exceptions
 
-```python
-from torch.export import default_decompositions
+*Source batch: 2026-10-pytorch-pytorch-release-notes.*
 
-table = default_decompositions()
-table[torch.ops.aten.conv2d.default] = custom_conv_lowering
-core_aten_ep = ep.run_decompositions(decomp_table=table)
-```
-
-The table is mutable; assign a callable to an operator key before passing it to
-`run_decompositions()` to override that lowering.
-
-## Inspect dynamic-shape failures
-
-Enable dynamic logs to see symbol creation, operation guards, and the user lines
-that emitted them:
-
-```sh
-TORCH_LOGS='+dynamic' python export_model.py
-TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED='Eq(s0, s1)' python export_model.py
-```
-
-Use `torch._logging.set_logs(dynamic=10)` interactively. Copy one guard into
-`TORCHDYNAMO_EXTENDED_DEBUG_GUARD_ADDED` for deeper attribution. Export errors
-may recommend `draft_export()` to collect a broader set of failures before
-fixing the program.
-
-## AOTInductor artifacts and packaging
-
-The PT2 archive format introduced in 2.6.0 is a zip containing everything
-needed to consume an AOTInductor artifact in another environment. One archive
-can contain multiple programs and additional metadata. The AOTInductor minifier
-can reduce an API failure to a minimal reproducing `nn.Module`.
-
-ABI-compatible code generation restricts output to stable C interfaces in
-libtorch, allowing an AOTInductor artifact to continue running with newer
-PyTorch versions. The C++ runtime can choose dynamic-shape CUTLASS and CK GEMM
-autotuning kernels without compiling duplicate kernel binaries.
-
-API-unstable helpers compile an `ExportedProgram` into a PT2 package and load it
-for Python execution. The loaded callable takes tensor inputs as a list:
-
-```python
-import torch._inductor
-
-with torch.no_grad():
-    package = torch._inductor.aoti_compile_and_package(ep)
-
-compiled = torch._inductor.aoti_load_package(package)
-result = compiled([input_tensor])
-```
-
-Intel GPUs gained AOTInductor and `torch.export` deployment on Linux in 2.7.0,
-including full-graph PT2E post-training quantization pipelines. In 2.11.0, XPU
-adds AOTInductor standalone compilation and multi-architecture kernel paths.
-
-## ONNX export capabilities
-
-In 2.11.0, exported programs can serialize nested tensors. RNN modules,
-including LSTM and GRU, can export on GPUs, and LSTM tracing supports dynamic
-shapes.
-
-The ONNX exporter also adds `ExportableModule` and `InputObserver` for inferring
-dynamic shapes, including forcing the leading dimension dynamic and providing
-custom shapes for empty tensors. It can export `while_loop` and
-`invoke_subgraph`. After export, use `ONNXProgram.rename_axes()` to rename
-dimensions.
-
-For removed ONNX arguments and translation-table changes, read
-[migrations-and-security.md](migrations-and-security.md#onnx-exporter-migrations).
-
-## Compiler-aware custom operators
-
-Since 2.6.0, wrap a user-defined Triton kernel with `torch.library.triton_op` so
-it has a standard custom-operator boundary while remaining visible to
-`torch.compile` for inspection and optimization.
-
-In 2.11.0, `check_out_variant` checks whether a custom operator's out variant is
-compatible with Inductor's out-variant pass. `to_out_variant` resolves an
-`OpOverload` to the corresponding out variant.
+Calls through `torch.ops.*` and `torch._C._dispatch_call_boxed` now use PyTorch exception translation, bypassing custom pybind11 translators. Use `TORCH_CHECK_VALUE` in C++ when Python callers need `ValueError`, and account for `TORCH_WARN` reaching Python’s warnings system, including under `-W error`.

@@ -1,109 +1,90 @@
 # WASI Interface Migration
 
-Use this reference when deciding whether to migrate a 0.2 component or when
-rewriting I/O, HTTP, sockets, filesystems, clocks, and CLI interfaces. The
-migration details come from source batch `wasi-0.3-guide`.
+## Pin the released Preview 2 WIT definitions
 
-## Interoperation with WASI 0.2
+From `wasi-0.2.0-update-2`: the WASI repository collected the released `@0.2.0`
+WIT definitions under `preview2/`. Pin the repository to
+`256b651a3108610c076a12ec1915d9f9ca46e6b9` to generate bindings against the
+original release definitions.
 
-WASI 0.3 is additive, not a mandatory migration. Hosts can continue exposing
-0.2. A 0.3 runtime can polyfill 0.2 by translating its imports into native 0.3
-primitives at the host boundary.
+## Host existing and newer components together
 
-Migration is mainly required when a design needs composable cross-component
-async behavior or the reshaped 0.3 interfaces.
+From `wasi-0.3-guide`: existing 0.2 components can keep using their 0.2 imports.
+A 0.3 runtime can implement those imports with 0.3 primitives at the host
+boundary. `wasmtime serve` supports both versions from the same executable by
+dispatching per component.
 
-## Replace `wasi:io`
+## Replace the removed I/O package
 
-The `wasi:io` package has no 0.3 release. Translate its main resources and
-operations as follows:
+From `wasi-0.3-guide`: WASI 0.3 has no `wasi:io` package.
 
-| WASI 0.2 | WASI 0.3 |
+| Previous API | Replacement |
 | --- | --- |
-| `pollable` | `future<T>` |
-| `input-stream` | `stream<u8>` |
-| `output-stream` | A `stream<u8>` supplied to a call |
-| Polling | Awaiting a future |
-| `subscribe()` | Returning a future from the operation |
+| `pollable` and `subscribe()` | A future returned by the operation; await it for completion |
+| `input-stream` | A returned `stream<u8>` |
+| `output-stream` | A `stream<u8>` parameter |
 
-## Read data and completion independently
+See [async operations](async-component-model.md) for read completion and
+stream-based writes.
 
-A read-like operation returns a data stream and a separate terminal-result
-future:
+## Replace split socket operations
 
-```wit
-read-via-stream: func(offset: filesize)
-    -> tuple<stream<u8>, future<result<_, error-code>>>;
-```
-
-The future resolves even if the caller reads only part of the stream or drops
-it. The caller therefore need not drain all data to learn whether the operation
-succeeded. Stdin, TCP receive, and directory-listing APIs use the same shape.
-
-## Pass write data toward the host
-
-The guest no longer obtains a host-owned `output-stream` and pushes bytes into
-it. Instead, pass a `stream<u8>` to the host and receive a future that completes
-after the host consumes the stream:
+From `wasi-0.3-guide`: replace the 0.2 `start-foo` and `finish-foo` pair with one
+call. TCP `connect` is an `async func`, while `bind` and `listen` are plain
+functions.
 
 ```wit
-write-via-stream: func(data: stream<u8>)
-    -> future<result<_, error-code>>;
+connect: async func(remote-address: ip-socket-address) -> result<_, error-code>;
 ```
 
-Stdout, stderr, filesystem write, and TCP send operations use this direction.
+## Update socket capabilities and incoming connections
 
-## Collapse two-step operations
+From `wasi-0.3-guide`: network access is granted at the world level. Remove the
+`network` resource argument from bind, connect, and DNS lookup calls. Update
+socket imports to the consolidated `types` and `ip-name-lookup` interfaces.
+Consume the `stream<tcp-socket>` returned by TCP `listen` for incoming
+connections.
 
-Replace a 0.2 `start-foo`/`finish-foo` pair and its intervening `pollable` with
-one operation. A host-suspending operation such as TCP connect becomes
-`async func`:
+## Migrate HTTP resources and handler worlds
 
-```wit
-connect: async func(remote-address: ip-socket-address)
-    -> result<_, error-code>;
-```
-
-An operation whose split only enabled nonblocking dispatch, such as bind or
-listen, may become an ordinary `func`.
-
-## Reshape HTTP
-
-`wasi:http` reduces nine request, response, body, out-parameter, and future
-resources to `request` and `response`. Bodies use `stream<u8>`, and trailers
-use a future. The handler returns the response directly:
+From `wasi-0.3-guide`: `wasi:http` uses `request` and `response` resources, with
+`stream<u8>` bodies and a future for trailers. The handler returns the
+response directly.
 
 ```wit
 handle: async func(request: request) -> result<response, error-code>;
 ```
 
-The `service` world replaces `proxy`. The new `middleware` world both imports
-and exports the handler.
+Move from `proxy` to `service` when exporting a handler. Use `middleware` when
+the component also imports a handler.
 
-## Move socket capabilities to the world
+From `wasi-0.3.0`: the `service` and `middleware` worlds both import
+`wasi:http/client` for outbound requests. A runtime can wire the `middleware`
+world's imported `handler` directly to a downstream component in the same
+process.
 
-`wasi:sockets` removes the `network` resource that 0.2 passed through bind,
-connect, and name lookup. Grant network access at the world level instead.
+## Rename clock imports and types
 
-Seven socket interfaces consolidate into `types` and `ip-name-lookup`. TCP
-`listen` returns `stream<tcp-socket>` directly rather than requiring a distinct
-accept loop.
+From `wasi-0.3-guide`: update `wasi:clocks` imports from `wall-clock` to
+`system-clock` and use the renamed `instant` type in place of `datetime`.
 
-## Account for other interface changes
+## Use shared CLI types
 
-- Some filesystem methods become `async func`.
-- `wasi:clocks` renames `wall-clock` to `system-clock`.
-- `wasi:clocks` renames `datetime` to `instant`.
-- CLI interfaces share the new `wasi:cli/types` interface.
+From `wasi-0.3-guide`: use the new `wasi:cli/types` interface for types shared
+among the CLI interfaces.
 
-## Initial toolchain requirements
+## Work with Phase 2 proposals
 
-For the initial 0.3 release:
+From `wasi-releases`: Phase 2 proposals must publish their WIT in an OCI
+registry and document portability criteria. Timezone conversion and outbound
+HTTP 1xx response handling are separate Phase 2 proposals for Clocks and HTTP.
 
-- Use Wasmtime 46 or newer; WASI 0.3 and `component-model-async` are enabled by
-  default there.
-- Use `wit-bindgen` 0.46 or newer with its `async` feature.
-- Use `wkg` 0.15 or newer for 0.3 packages.
-- Use jco's `preview3-shim` for JavaScript host bindings.
-- Use nightly Rust while stable Rust bundles a `wasm-component-ld` too old for
-  the 0.3 output generated by `wit-bindgen` 0.58.
+See [Phase 2 proposals](https://wasi.dev/releases#phase-2---proposed-spec-text-available-cg--wg).
+
+## Test runtime conformance
+
+From `wasi-releases`: use `wasi-testsuite` to test WASI 0.1 and 0.3 interfaces
+across runtimes. Its runner provides adapters for Wasmtime, jco, and WAMR,
+among others.
+
+See the [test suite](https://github.com/WebAssembly/wasi-testsuite).

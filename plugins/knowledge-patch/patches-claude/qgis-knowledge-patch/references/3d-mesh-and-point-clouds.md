@@ -1,181 +1,203 @@
 # 3D, mesh, and point clouds
 
-Use this reference for 3D scene configuration, mesh workflows, virtual point
-clouds, point-cloud editing and rendering, and conditional PDAL operations.
+## 3D symbols, models, and materials
 
-## View-dependent mesh color ranges (since 3.42)
+### Categorized and rule-based 3D symbology (4.2)
 
-Mesh color-ramp minimum and maximum values can be calculated from the current
-canvas extent. Lock the range to one canvas or let it follow the active canvas,
-matching raster-rendering behavior.
+Use categorized or rule-based rendering in a vector layer's **3D Symbology** to assign different 3D symbols by category or rule.
 
-## Mesh editing and elevation controls (since 3.42)
+### Creating 3D symbology from 2D symbology (2026-11-qgis-release-notes)
 
-Adding a mesh vertex can Delaunay-refine adjacent triangles by flipping
-nonconforming edges. Selection actions cover all vertices or isolated vertices
-only. New-vertex Z values can prefer the mesh then a Z widget or terrain,
-always use project terrain, or always use the Z widget. Selected vertices can
-also infer Z from project terrain.
+Choose **From 2D Symbology** to replace the current 3D style using a supported single-symbol, categorized, or rule-based 2D renderer. The conversion carries over categories or rules and maps simple symbol properties such as fill color, opacity, and marker size.
 
-## Mesh dataset-group management (since 3.42)
+### Physically based 3D materials (4.2)
 
-Externally added dataset groups may share names and are numbered automatically
-to disambiguate them. These groups can be removed; groups belonging to the
-original mesh source cannot.
+The metal–roughness material accepts textures for base color, metalness, roughness, and ambient occlusion. It supports opacity and optional solid emission with adjustable strength, and accepts data-defined base and emission colors.
 
-## Virtual point-cloud overview behavior (since 3.42)
+### Data-defined 3D texture transforms (4.2)
 
-VPC layers render an overview when one exists, otherwise extents when zoomed
-out. The styling panel can force extents only, overview only, or both.
+Set texture scale, rotation, and offset per polygon using data-defined properties on either metal–roughness or textured Phong materials.
 
-## 3D cross sections (since 3.44)
+### Reusable 3D material presets (4.2)
 
-The cross-section tool takes start, end, and thickness points from the 2D
-canvas, removes everything outside that possibly rotated region from the 3D
-view, and moves the camera to a side view. Toggling the section does not reload
-the entire scene.
+Save 3D materials in the Style Manager to reuse them across symbols and organize them with tags and favorites.
 
-## Globe scenes (since 3.44)
+### Up and forward axes for 3D point models (4.2)
 
-A 3D scene can use globe mode with a mesh following the project ellipsoid. Any
-map layer can supply its 2D texture; tiled-scene and point-cloud 3D renderers
-are supported. A suitable project CRS and ellipsoid can represent a celestial
-body other than Earth.
+Set the model file's up and forward axes on the 3D point symbol when its convention differs from Z up and Y forward. This lets symbols share rotation and scale settings or expressions across models with different axis conventions.
 
-## COPC Processing output (since 3.44)
+## Scene lighting and effects
 
-PDAL Processing algorithms can write Cloud Optimized Point Cloud outputs
-directly.
+### Skybox environmental lighting (4.2)
 
-## Point-cloud editing in 3D (since 3.44)
+A cube-map skybox supplies environmental lighting for physically based materials from its textures. Disable the effect in the scene settings when using a skybox solely as a background.
 
-Choose an attribute and target value, then select points in a 3D view using a
-polygon, paintbrush, or above/below-line tool. An expression filter can limit
-which selected points are modified.
+### 3D color grading and bloom (4.2)
 
-## Annotation editing and 3D billboards (since 4.0)
+In the 3D map's **Effects** tab, use **Color Grading** to set tone mapping, exposure, and gamma. Enable bloom to make bright surfaces and emissive materials glow.
 
-The annotation selection tool can multi-select, move, delete, resize, and
-rotate items. Annotation layers can render markers and text as 3D billboards.
-Marker billboards support terrain clamping, offsets, and callout lines; text
-billboards use a separately configurable 3D text format.
+## Views, cameras, cross sections, and interaction
 
-## Expanded 3D scene controls (since 4.0)
+### 3D cross sections (3.44)
 
-Cross sections can use a fixed editable width and be nudged left or right.
-Scene export can omit terrain, extruded polygons can include floors, and a 3D
-view can show a camera-centered 2D map overlay with an optional camera frustum.
+In the 2D map, click the start and end of the section, then a third point to set its thickness. The 3D view clips the scene to that rectangle and moves the camera to view the section from the side.
 
-## Esri I3S scene layers (since 4.0)
+### Fixed-width 3D cross sections (4.0)
 
-The tiled-scene provider opens I3S 1.7+ `3DObject` and `IntegratedMesh` data
-from ArcGIS REST services or local SLPK files in both 2D and 3D. Global
-EPSG:4326 and local projected-CRS datasets are supported.
+Lock the tolerance to create a cross section with two endpoint clicks, then edit that tolerance or nudge the active section left or right.
 
-## Virtual point-cloud conversion, access, and editing (since 4.0)
+### Orthographic 3D views (4.0)
 
-Build VPC can convert LAS/LAZ inputs to COPC so the result is fully renderable.
-VPC styling controls how early actual points replace extents or overviews.
-Remote VPCs open directly, but editing requires both the VPC and every linked
-COPC file to be local.
+Use the orthographic camera for a parallel view of 3D features, including cross sections. This projection mode is usable again in 4.0.
 
-## M3C2 point-cloud comparison (since 4.0)
+### 3D globe view (3.44)
 
-Compare Point Clouds computes signed multiscale distances along locally
-estimated surface normals through PDAL `filters.m3c2`. It is available only in
-QGIS builds shipping PDAL later than 2.10.
+Globe view builds its mesh from the project ellipsoid and drapes map layers as 2D textures. It supports the 3D renderers of tiled scene and point cloud layers, and a suitable project CRS can define a globe for another celestial body.
 
-## Point-cloud normalization and cleanup (since 4.0)
+### 3D camera coordinates (4.2)
 
-Height Above Ground adds `HeightAboveGround` or replaces Z using nearby or
-triangulated ground points classified as class 2. Processing also provides
-SMRF ground classification, statistical and radius noise filters, and point
-cloud translation, rotation, and scaling.
+The camera controls dialog sets a target XYZ in the 3D map CRS, plus pitch, heading, and distance from that target. **Live update** applies edits to the view immediately, and navigating the view always refreshes the dialog values.
 
-## Continuous point-cloud profile lines (since 4.0)
+### Vertical-axis inversion by navigation mode (4.2)
 
-Elevation profiles can draw a point cloud as a continuous elevation line
-instead of points; tolerance controls sparse results. A lockable
-distance:elevation scale ratio can replace the usual 1:1 navigation ratio.
+Set vertical-axis inversion separately for terrain navigation, dragging in walk mode, and captured-mouse walk mode in the global 3D settings. The C++ preference interface uses flags, and existing Python calls remain compatible.
 
-## Point-cloud TIN edge limits (since 4.0)
+### Vector feature limits in 3D (4.0)
 
-PDAL Export to Raster (TIN) can omit triangles whose edges exceed a configured
-maximum. This parameter requires PDAL 2.6+ and wrench 1.2.2+.
+Set **Maximum features per chunk** to control how many vector features a chunk can load as the 3D view subdivides the layer at different zoom levels.
 
-## Categorized and rule-based 3D rendering (since 4.2)
+### PyQGIS 3D interaction (4.0)
 
-Vector 3D symbology supports categorized and rule-based renderers with controls
-modeled on their 2D counterparts.
+Subclass `Qgs3DMapTool` for custom 3D canvas interaction, and use `Qgs3DMapCanvas.castRay()` to retrieve ray hits with the consolidated `QgsRay3D` type. The 3D cross-section API also lets Python apply four clipping planes from the view's map coordinates.
 
-## Physically based 3D materials (since 4.2)
+## Scene sources and exports
 
-The physically based material supports base-color, metalness, roughness, and
-ambient-occlusion texture maps. Metal-rough materials also support opacity,
-solid emission color and strength, and data-defined base/emission colors.
-Metal-rough and Phong textures expose data-defined scale, rotation, and offset.
-Save 3D materials as tagged or favorited style-database presets.
+### I3S scene layers (4.0)
 
-## Configurable 3D model axes (since 4.2)
+Load scene layers from ArcGIS REST through the Browser or Data Source Manager, or open a local `.slpk` in the Scene source tab. The provider renders I3S 1.7 or later in 2D and 3D for `3DObject` and `IntegratedMesh` datasets in geographic global mode or projected local mode.
 
-3D point-model symbols can explicitly select up and forward axes instead of
-assuming Z-up/Y-forward. This avoids corrective rotations that interfere with
-reusable rotation, scale, and data-defined settings.
+### 3D Tiles instancing and composite tiles (4.2)
 
-## 3D environmental lighting and effects (since 4.2)
+Both 2D and 3D views render 3D Tiles 1.0 composite (`cmpt`) and instanced (`i3dm`) tiles, as well as 3D Tiles 1.1 glTF GPU instancing. Instancing requires unquantized positions and rotations without octahedral encoding, and ignores feature IDs.
 
-A cube-map skybox can generate environmental lighting dynamically for
-physically based materials. This is optional and does not apply to
-fixed-gradient backgrounds. The 3D Effects settings also provide tone mapping,
-exposure, gamma, light bloom, global MSAA, and configurable gradient
-backgrounds.
+### Implicit 3D Tiles subdivision (4.2)
 
-## Expanded 3D Tiles support (since 4.2)
+QGIS reads 3D Tiles 1.1 implicit tilesets using quadtree subdivision.
 
-QGIS renders instanced meshes from 3D Tiles 1.0 `i3dm` and 1.1 glTF GPU
-instancing in 2D and 3D, including projected-CRS rotation correction.
-Quantized positions, oct-encoded rotations, and feature IDs are unsupported.
-It also reads 1.1 implicit tiling with quadtree subdivision and 1.0 composite
-`cmpt` tiles.
+### Terrain in 3D scene exports (4.0)
 
-## Coordinate-based 3D camera controls (since 4.2)
+The 3D scene export dialog controls terrain inclusion independently of whether terrain is drawn in the view. Terrain resolution applies to DTM and online terrain sources.
 
-The camera dialog accepts target XYZ in map-CRS coordinates plus pitch,
-heading, and distance. Optional live update pushes edits to the view; displayed
-values always follow camera movement. Vertical-axis inversion is configurable
-independently for walk dragging, captured-mouse walk mode, and terrain mode.
+### STL scene export (4.2)
 
-## STL scene export (since 4.2)
+Export a 3D scene as STL to save its geometry without textures.
 
-3D scenes export to STL as well as OBJ. STL is simpler and does not preserve
-textures.
+## Annotation billboards
 
-## Multi-overview and zipped VPC (since 4.2)
+### Annotation billboards in 3D (4.0)
 
-Build VPC accepts optional `--overview-length`. Readers recognize every asset
-with the `overview` role regardless of ID and render multiple overviews when
-zoomed out. `QgsPointCloudLayer.overviews()` and
-`QgsVirtualPointCloudProvider.overviews()` return lists. Open zipped VPC data
-from `.vpz` files.
+In an annotation layer's **3D** properties, enable billboard rendering for markers and text, with terrain clamping, vertical offset, and optional callout lines to the ground. Line and rectangle text appear at the center of their geometry and use a separate 3D text format.
 
-## Per-layer point-cloud elevation shading (since 4.2)
+### Picture annotations in 3D (2026-11-qgis-release-notes)
 
-Point-cloud 2D symbology can apply elevation shading per layer instead of via
-the map-wide effect, preventing unrelated map elements from being blended into
-the shading.
+Picture annotation items can render as fixed-size or perspective-scaled billboards. Set the billboard size separately from the picture's 2D size.
 
-## Point-cloud color expressions (since 4.2)
+## Virtual point clouds and overview selection
 
-Renderers can modify base color with any point attribute and `@point_color`.
-Color arithmetic operates channel by channel on RGBA. Multiplication allows
-the color on either side; other operators require it on the left:
+### Virtual point-cloud overview default (3.42)
+
+When zoomed out in 2D, a virtual point cloud defaults to displaying its overview when available and its extents otherwise. The layer styling controls can show only extents, only the overview, or both.
+
+### COPC conversion when building a VPC (4.0)
+
+In **Build virtual point cloud (VPC)**, enable **Convert input files to COPC format** to make LAS or LAZ inputs fully renderable through the resulting VPC in 2D and 3D. The algorithm warns when unconverted LAS or LAZ inputs are included.
+
+### Switching from VPC overviews to points (4.0)
+
+The 2D and 3D style settings can switch from tile extents or overview points to source points **Later**, at **Normal** zoom, **Earlier**, or **Much earlier**.
+
+### Remote VPC loading and local editing (4.0)
+
+QGIS can open a remotely hosted `.vpc` directly. Editing requires a local VPC and locally stored COPC tiles.
+
+### Multiple virtual point cloud overviews (4.2)
+
+QGIS renders all VPC assets with the `overview` role when zoomed out, regardless of their IDs. Use `overviews()` on `QgsPointCloudLayer` or `QgsVirtualPointCloudProvider` to retrieve the list, and use the optional `--overview-length` argument when building a VPC.
+
+### Compressed virtual point clouds (4.2)
+
+QGIS can open a `.vpz` archive containing a zipped `.vpc` file.
+
+## Point cloud styling and attribute edits
+
+### Per-layer point cloud elevation shading (4.2)
+
+Set elevation shading for each point cloud in its **2D Symbology** so it can be shaded independently of other map layers.
+
+### Point cloud color expressions (4.2)
+
+The renderer's color modifier exposes its base color as `@point_color` and makes the point's attributes available as variables. Arithmetic operates on the RGBA channels, with multiplication accepting the color on either side and other operators requiring it on the left.
 
 ```qgis
-@point_color * (@intensity / 65535)
+@point_color * scale_linear(@NumberOfReturns, 0, 8, 0.5, 1)
 ```
 
-## Elevation profiles in 3D (since 4.2)
+### Point cloud attribute editing in 3D (3.44)
 
-Show Profile in 3D Views displays the profile curve in 3D, derives Z limits
-from data within the curve, and links cursor position through line or polygon
-rubber bands.
+Choose an attribute and its replacement value in a 3D map view, then select points by polygon, paintbrush, or above or below a line. A QGIS expression can limit which selected points receive the new value.
+
+## Point cloud processing
+
+### COPC output from point cloud Processing (3.44)
+
+PDAL Processing algorithms can write Cloud Optimized Point Cloud (COPC) outputs directly.
+
+### M3C2 point cloud comparison (4.0)
+
+Use **Compare point clouds (M3C2)** for signed distances along locally estimated surface normals. It requires a QGIS build with PDAL newer than 2.10.
+
+### Point cloud height above ground (4.0)
+
+**Height above ground** requires ground points with `Classification = 2` and estimates terrain from nearby ground points or a triangulation. It adds `HeightAboveGround` and can also replace the points' Z values with the calculated heights.
+
+### Ground classification in Processing (4.0)
+
+**Classify ground points** uses a Simple Morphological Filter (SMRF) to separate ground returns from features such as vegetation and buildings.
+
+### Point cloud noise filtering (4.0)
+
+Processing provides separate statistical and radius-based filters for identifying and removing point cloud outliers.
+
+### Point cloud alignment in Processing (4.0)
+
+Use **Transform point cloud** to align survey layers through translation, rotation, and scaling.
+
+### Point cloud TIN edge limit (4.0)
+
+In PDAL **Export to raster (TIN)**, set `max-triangle-edge-length` to discard triangles with an edge longer than the threshold. This needs PDAL 2.6.0 or later and wrench 1.2.2 or later.
+
+## Mesh rendering, editing, and export
+
+### Canvas-based mesh color ranges (3.42)
+
+The mesh color-ramp renderer can derive its minimum and maximum from a fixed canvas extent or update them as the active canvas extent changes.
+
+### Delaunay refinement when editing a mesh (3.42)
+
+Enable Delaunay refinement when adding a vertex to a mesh face to let the editor flip edges of nearby triangles that violate the Delaunay condition.
+
+### Mesh dataset-group management (3.42)
+
+A mesh can load groups with the same name from different URIs, with duplicates receiving numbered suffixes such as `_1`. Only groups added separately from the original mesh source can be removed.
+
+### Mesh vertex selection (3.42)
+
+Mesh editing can select all vertices or select only isolated vertices that belong to no face.
+
+### Mesh vertex elevation assignment (3.42)
+
+In **Digitize Mesh Element**, choose **Prefer Mesh, then Z Widget** or **Prefer Mesh, then Terrain** to interpolate Z inside a mesh face and use the selected fallback elsewhere. **Project Terrain** and **Z Widget** always use their named sources, and **Transform Mesh Vertices** can assign project terrain elevations to an existing selection.
+
+### Mesh surface export (3.42)
+
+Use **Mesh: Surface to Polygon** to export a mesh surface as a MultiPolygon.

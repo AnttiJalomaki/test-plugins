@@ -1,293 +1,238 @@
 # MQTT-SN Migration and Wire Format
 
-Use this reference for MQTT-SN encoders, decoders, packet validation, and
-migration from MQTT-SN 1.2. Source batch attributions:
-`mqtt-sn-2.0-csd01-foundations` and `mqtt-sn-2.0-csd01`.
+## Protocol migration and optional capabilities
 
-## MQTT-SN 1.2 migration
+### Will and sleep packet changes
 
-The newer terminology is Topic Alias, Packet Identifier, and Packet Type, in
-place of Topic Id, Message Id, and Message Type. Will data moves into CONNECT,
-the Will control-packet exchange is removed, Short Topic Name is removed from
-ordinary publishing, and DISCONNECT never receives a response.
+> **Prerelease (`2.0-csd01`):** This guidance may change before stable release.
 
-An implementation may accept the legacy MQTT-SN 1.2 QoS −1 PUBLISH from
-either Clients or Servers as a PUBWOS equivalent. It needs neither Session nor
-Virtual Connection, is handled as QoS 0, has `DUP=0`, and retains normal
-RETAIN behavior:
+Carry the Will in `CONNECT` and drop the MQTT-SN 1.2 Will-message exchange. Request sleep with `SLEEPREQ` and handle the `SLEEPRESP` reply. `DISCONNECT` now acts as a one-way notification (§1.1.1).
 
-```text
-QoS bits       = 0b11
-Topic Type     = 0b00 full Topic Name
-               | 0b01 Predefined Topic Alias
-               | 0b10 two-byte Short Topic Name
-full name data = u16 name_length || UTF-8 name
-reserved flag bits = 0
-```
+### MQTT 5 features adopted by MQTT-SN
 
-## Packet framing and primitive encoding
+> **Prerelease (`2.0-csd01`):** This guidance may change before stable release.
 
-Every packet begins with total Length and a one-byte Packet Type. Length
-includes its own bytes:
+MQTT-SN 2.0 adopts Session Expiry, Maximum Packet Size, Assigned Client Identifier, and the `SUBSCRIBE` options No Local, Retain Handling, and Retain as Published. Enhanced Authentication uses `CONNECT`, `CONNACK`, and the new `AUTH` packet (§1.1.1).
+
+### Optional packet support
+
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
+
+Support for `ADVERTISE`, `SEARCHGW`, `GWINFO`, and `PUBWOS` is optional. Forwarder and Protection Encapsulation are also optional capabilities. Direct Client-to-Server reachability can remove the need for Forwarder Encapsulation, and an authenticated channel such as DTLS can supply authenticity without Protection Encapsulation (§4.15).
+
+### Legacy QoS −1 PUBLISH compatibility
+
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
+
+A deployment can optionally accept or send the Appendix C MQTT-SN 1.2 compatibility form and process received messages at QoS 0. Set flags bits 5–6 to `0b11`, clear DUP and reserved bits 2–3, and set bit 4 for Retain as needed. Topic Type `0b00` carries a length and UTF-8 Topic Name, `0b01` carries a Predefined Topic Alias, and `0b10` carries a two-byte Short Topic Name (§C.6, informative).
 
 ```text
-short:    total_length:u8 | packet_type:u8 | variable_part
-extended: 0x01 | total_length:u16be | packet_type:u8 | variable_part
+60  Flags for Topic Name, QoS −1, Retain clear
+61  Flags for Predefined Topic Alias, QoS −1, Retain clear
+62  Flags for Short Topic Name, QoS −1, Retain clear
 ```
 
-Both forms must be accepted. Extended Length reaches 65,535; short Length is
-more efficient through 255. Two Byte and Four Byte Integers are unsigned
-big-endian. MQTT-SN supplies no fragmentation or reassembly, so the underlying
-network's packet limit is effective.
+## Packet framing and fields
 
-The CSD01 Packet Type registry is:
+### Packet Type values
+
+> **Prerelease (`2.0-csd01`):** This guidance may change before stable release.
+
+Read one Packet Type byte after the Length field. CSD01 changes the 1.2 assignments and reserves `0x00` and `0x19`–`0xFC` (Fig. 2-4).
 
 ```text
-0x01 CONNECT       0x02 CONNACK       0x03 PUBLISH
-0x04 PUBACK        0x05 PUBREC        0x06 PUBREL
-0x07 PUBCOMP       0x08 SUBSCRIBE     0x09 SUBACK
-0x0A UNSUBSCRIBE   0x0B UNSUBACK      0x0C PINGREQ
-0x0D PINGRESP      0x0E DISCONNECT    0x0F AUTH
-0x10 REGISTER      0x11 REGACK        0x12 PUBWOS
-0x13 SLEEPREQ      0x14 SLEEPRESP     0x15 WAKEUP
-0x16 ADVERTISE     0x17 SEARCHGW      0x18 GWINFO
-0xFD Forwarder Encapsulation
-0xFE Session Encapsulation
-0xFF Protection Encapsulation
+01 CONNECT       02 CONNACK       03 PUBLISH        04 PUBACK
+05 PUBREC        06 PUBREL        07 PUBCOMP        08 SUBSCRIBE
+09 SUBACK        0A UNSUBSCRIBE   0B UNSUBACK       0C PINGREQ
+0D PINGRESP      0E DISCONNECT    0F AUTH           10 REGISTER
+11 REGACK        12 PUBWOS        13 SLEEPREQ       14 SLEEPRESP
+15 WAKEUP        16 ADVERTISE     17 SEARCHGW       18 GWINFO
+FD Forwarder Encapsulation
+FE Session Encapsulation
+FF Protection Encapsulation
 ```
 
-Types `0x00` and `0x19..0xFC` are reserved and forbidden. Session Encapsulation
-is a Client-to-Server envelope that adds Session identification.
+### Both Packet Length encodings are mandatory to receive
 
-## Packet Identifiers
+> **Prerelease (`2.0-csd01`):** This guidance may change before stable release.
+
+Length counts the whole packet, including the Length field itself. An initial `0x01` means the next two bytes are the big-endian total length (up to 65,535 bytes). Any other first byte is the total length. Clients and Servers MUST accept both forms [MQTT-SN-2.1.2-1]. Use the underlying network's packet limit when sending because MQTT-SN has no fragmentation or reassembly (§2.1.2, informative).
 
 ```text
-required:    CONNECT CONNACK AUTH
-             PUBACK PUBREC PUBREL PUBCOMP
-             REGISTER REGACK SUBSCRIBE SUBACK UNSUBSCRIBE UNSUBACK
-             PINGREQ PINGRESP SLEEPREQ SLEEPRESP
-conditional: PUBLISH only when QoS > 0
-optional:    DISCONNECT
-absent:      ADVERTISE SEARCHGW GWINFO PUBWOS WAKEUP
-             Forwarder Encapsulation Protection Encapsulation
+04 0C 00 01          # PINGREQ, Packet Identifier 1, one-byte Length
+01 00 06 0C 00 01    # Same PINGREQ with a three-byte Length
 ```
 
-A QoS 0 PUBLISH omits the field. Newly allocated Client identifiers and new
-Server QoS 1/2 PUBLISH identifiers are nonzero and unused. PUBLISH, SUBSCRIBE,
-and UNSUBSCRIBE share one identifier set per sender; the peers allocate
-independently and may use the same number concurrently.
+### Packet Identifier presence
 
-Reuse is allowed after PUBACK for QoS 1; PUBCOMP or a failure PUBREC for QoS 2;
-and SUBACK or UNSUBACK for their requests. Flow acknowledgments and
-SUBACK/UNSUBACK echo the initiating identifier.
+> **Prerelease (`2.0-csd01`):** This guidance may change before stable release.
 
-## Topic encoding and UTF-8
+A Packet Identifier is a two-byte big-endian value. `CONNECT`, `CONNACK`, `AUTH`, `REG{ISTER,ACK}`, `PING{REQ,RESP}`, and `SLEEP{REQ,RESP}` carry one, as do the subscribe and unsubscribe exchanges and the publish acknowledgements. `DISCONNECT` has an optional identifier. `PUBLISH` carries one at QoS 1 or 2 and MUST omit it at QoS 0 (Fig. 2-5, [MQTT-SN-2.2-2]).
 
-Topic Type has this exact two-bit mapping:
+### CONNECT flags and mandatory fields
+
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
+
+Set Protocol Version to `0x02`. Encode Clean Start, Will, Authentication, Session Expiry, Default Awake Messages, Allow Network Address Changes, and Allow Server Suggested Values in bits 0 through 6 respectively. Clear bit 7. The Will, Authentication, Session Expiry, and Default Awake Messages bits control field presence (§§3.1.2–3.1.9).
 
 ```text
-0b00 Session Topic Alias
-0b01 Predefined Topic Alias
-0b10 reserved
-0b11 Topic Name or Topic Filter
+01 00 2A 02 00 1E 01 00 6E 6F 64 65
+# CONNECT body: Clean Start, identifier 42, version 2, Keep Alive 30 s,
+# Maximum Packet Size 256, Client Identifier "node"
 ```
 
-All UTF-8 fields must be well formed and must not encode surrogate code points
-or U+0000. Either violation makes the packet Malformed. Other C0/C1 controls
-and Unicode noncharacters are discouraged but may be accepted. Bytes
-`EF BB BF` mean U+FEFF and must not be stripped. Because peers may differ on
-the discouraged characters, reject them consistently at the Server or make
-subscribers tolerate/discard them without repeatedly dropping connections.
+### CONNACK flags and negotiated values
 
-## CONNECT wire contract
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
 
-CONNECT uses protocol version `0x02`. Reserved flags are zero. A Server must
-support present Client Identifiers of 1–23 UTF-8 bytes when they contain only
-ASCII letters and digits.
+Bits 0–3 are Session Present, Session Expiry present, Server Keep Alive present, and Authentication present. The individual definitions assign bits 2 and 3 even though §3.2.2 includes them in its reserved range (§§3.2.2.1–3.2.2.4).
+
+Set CONNECT bit 6 to let the Server replace Keep Alive and Session Expiry in CONNACK and Sleep Duration in SLEEPRESP. With bit 6 clear, the Server MUST omit those fields. Both peers use any replacement supplied, with omitted replacements falling back to the Client's values (§§3.1.2.7, 3.2.5–3.2.6, 3.16.3).
+
+### Maximum Packet Size receive limit
+
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
+
+CONNECT advertises a two-byte limit on the whole control packet sent to the Client. The draft assigns `0` the meaning “no additional limit” and separately requires a value of at least `10`. Use a value of at least `10` to advertise a finite limit. The Server MUST discard an oversized outgoing packet and treat delivery of its Application Message as complete. A Client receiving an oversized packet sends DISCONNECT `0x95` (§3.1.7).
+
+### PUBLISH and PUBWOS body encoding
+
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
+
+In PUBLISH, bits 0–1 select Topic Type, bit 4 is Retain, bits 5–6 encode QoS, and bit 7 is DUP at QoS 1 or 2 and reserved at QoS 0. Bits 2–3 are reserved, as is QoS value 3 for native PUBLISH. After the flags and any Packet Identifier, encode a two-byte alias or a two-byte name length followed by the UTF-8 Topic Name. The payload consumes the remainder and can be empty (§§3.6.2–3.6.3).
 
 ```text
-Connect Flags:
-bit 0 Clean Start          bit 4 Default Awake Messages present
-bit 1 Will present         bit 5 Allow Network Address Changes
-bit 2 Authentication      bit 6 Allow Server Suggested Values
-bit 3 Session Expiry      bit 7 reserved
-
-CONNECT =
-  flags:u8 | [will_flags:u8] | packet_id:u16 | 0x02:u8
-  | keep_alive:u16 | maximum_packet_size:u16
-  | [default_awake_messages:u8] | [session_expiry:u32]
-  | [will_topic_alias_or_name_length:u16 | will_topic_name?
-     | will_payload_length:u16 | will_payload]
-  | [auth_method_length:u8 | auth_method
-     | auth_data_length:u16 | auth_data]
-  | [client_identifier]
-
-Will Flags:
-bits 1..0 Topic Type | bits 3..2 Will QoS | bit 4 Will Retain
+03 00 01 74 78          # QoS 0 PUBLISH body for topic "t", payload "x"
+23 00 2A 00 01 74 78    # QoS 1 body for the same message, identifier 42
 ```
 
-Will QoS `0b11` is malformed. Every presence flag must agree with its field;
-when Authentication is set, both Authentication Method and Data are present.
+PUBWOS uses only Topic Type and Retain in the flags. It allows a Topic Name or Predefined Topic Alias. Either endpoint can send it, and a Gateway forwarding it to MQTT MUST use QoS 0. Use the packet type registry for PUBLISH and PUBWOS. Figure 3-7 lists conflicting values (§3.6).
 
-Keep Alive is mandatory in `1..65535` seconds; zero is a Protocol Error. An
-idle Client sends PINGREQ. After 1.5 times the negotiated interval without a
-packet, the Server deletes the Virtual Connection. A Client that exhausts
-PINGREQ retries deletes its connection through DISCONNECT.
+## Topics and subscription fields
 
-Maximum Packet Size is zero for no added limit or at least 10. A Server never
-sends a larger packet. A Client receiving one uses DISCONNECT `0x95`. If an
-Application Message cannot fit, the Server discards it and proceeds as though
-that delivery completed.
+### Full Topic Names, Topic Types, and alias pools
 
-## Will, takeover, and CONNACK
+> **Prerelease (`2.0-csd01`):** This guidance may change before stable release.
 
-The CONNECT Will is Session State and is published when the Virtual Connection
-is deleted or the Session ends. Client DISCONNECT reason `0x00` first deletes
-it. The Server removes the Will after publication or normal disconnection.
+> **Prerelease (`mqtt-sn-2.0-csd01-foundations`):** This guidance may change before stable release.
 
-If a successful CONNECT takes over a connected Client Identifier, the Server
-sends the old Client DISCONNECT `0x8E`, deletes the old Virtual Connection, and
-publishes its Will.
+Use a full Topic Name or a two-byte Topic Alias for native 2.0 publish packets. The native format removes the 1.2 Short Topic Name and supports both Session and Predefined Topic Aliases (§§1.1.1, 1.3, 1.6.1).
 
-CONNECT bit 6 authorizes Server overrides as one group: Keep Alive and Session
-Expiry in CONNACK, and Sleep Duration in SLEEPRESP. If clear, all override
-fields are forbidden. A present override controls both peers; an absent one
-leaves the Client request in effect.
+The two-bit Topic Type is `0b00` for a Session Topic Alias, `0b01` for a Predefined Topic Alias, and `0b11` for a Topic Name or Topic Filter. Value `0b10` is reserved, and Session and Predefined aliases use separate pools, with the Predefined mappings configured on both peers (§2.4, Fig. 2-8).
 
 ```text
-CONNACK flags:
-bit 0 Session Present       bit 2 Server Keep Alive present
-bit 1 Session Expiry present
-bit 3 Authentication fields present
+06 03 00 00 07 78    # QoS 0 PUBLISH, Session Topic Alias 7, payload "x"
+06 03 01 00 07 78    # QoS 0 PUBLISH, Predefined Topic Alias 7, payload "x"
 ```
 
-Session Present `1` when the Client has no Session State requires connection
-deletion. Session Present `0` when the Client has state requires discarding
-that state if it continues. A nonzero CONNACK reason requires Session Present
-zero.
+### SUBSCRIBE flags and topic field
 
-## REGISTER and REGACK
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
 
-Alias ownership makes the forms directional:
+Encode Topic Type in bits 0–1, Retain Handling in bits 2–3, Retain as Published in bit 4, Maximum QoS in bits 5–6, and No Local in bit 7. Retain Handling and Maximum QoS each reject the value 3 as a Protocol Error. Follow the Packet Identifier with the two-byte alias or a nonempty UTF-8 Topic Filter that consumes the packet remainder (§3.7).
 
 ```text
-Client REGISTER = flags(alias_present=0) | packet_id | topic_name
-Server REGISTER = flags(alias_present=1) | packet_id | alias | topic_name
-Server REGACK   = flags(topic_type, alias_present)
-                  | packet_id | [alias] | reason
-Client REGACK   = flags(topic_type, alias_present=0)
-                  | packet_id | reason
+B7 00 2A 73 2F 2B   # SUBSCRIBE body for filter "s/+", identifier 42
+                    # Retain Handling 1, Retain as Published, QoS 1, No Local
 ```
 
-A successful Server REGACK returns the alias for a Client request. Client
-REGACK omits it. REGACK Topic Type is limited to Session or Predefined Alias.
+### SUBACK alias selection
 
-## Publish packet forms
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
+
+SUBACK bit 2 signals an alias, and bits 0–1 give its type. With no alias, clear bit 2 and set Topic Type to Predefined Topic Alias. Omit the alias for a wildcard Topic Filter or a subscription to a Predefined Topic Alias. If SUBACK returns an alias, the Server MUST use it in subsequent PUBLISH packets for that topic to the Client (§3.8).
+
+### UNSUBSCRIBE with an alias
+
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
+
+Encode Topic Type in bits 0–1, then send the Packet Identifier and either the two-byte alias or the UTF-8 filter as the packet remainder. A Server MUST resolve an alias to its Topic Name before doing an exact character-by-character match against the Session's filters. It sends UNSUBACK even when no subscription was removed (§3.9).
+
+## UTF-8 validation
+
+### UTF-8 validation and U+FEFF
+
+> **Prerelease (`mqtt-sn-2.0-csd01-foundations`):** This guidance may change before stable release.
+
+UTF-8 fields MUST be well formed and MUST exclude surrogate encodings (`U+D800`–`U+DFFF`) and `U+0000`. Violations are Malformed Packets, and receivers MUST preserve `EF BB BF` as `U+FEFF` even at the start of a string [MQTT-SN-1.7.4-1, MQTT-SN-1.7.4-2, MQTT-SN-1.7.4-3].
+
+### Disallowed Unicode policy
+
+> **Prerelease (`mqtt-sn-2.0-csd01-foundations`):** This guidance may change before stable release.
+
+Senders SHOULD NOT include `U+0001`–`U+001F`, `U+007F`–`U+009F`, or Unicode noncharacters, and receivers MAY treat a packet containing them in a UTF-8 field as malformed (§1.7.4). When subscribers reject these code points, the informative guidance recommends validating at the Server before forwarding or using subscribers that tolerate these code points, since QoS 1 or 2 redelivery can repeatedly trigger Virtual Connection deletion (§5.4.9).
+
+## Diagnostics and Reason Code scopes
+
+### DISCONNECT presence flags and diagnostics
+
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
+
+Bits 0–2 signal Packet Identifier, Session Expiry Interval, and Reason Code respectively. The optional UTF-8 Reason String occupies the packet remainder. An omitted Reason Code defaults to `0x00` and clears the Server's stored Will on receipt from the Client. Either endpoint can report a missing Virtual Connection with DISCONNECT `0xF4`. The Server can echo the offending Packet Identifier for diagnosis (§§3.13–3.13.4, 3.13.6–3.13.7).
 
 ```text
-PUBWOS        = flags | topic_datum:u16 | [topic_name] | payload
-PUBLISH QoS 0 = flags | topic_datum:u16 | [topic_name] | payload
-PUBLISH QoS 1/2
-               = flags | packet_id:u16 | topic_datum:u16
-                 | [topic_name] | payload
-
-flags: bits 1..0 Topic Type | bit 4 RETAIN
-       bits 6..5 QoS (PUBLISH)
-       bit 7 DUP (defined for retransmitted QoS 2)
+05 00 2A F4    # DISCONNECT body: identifier 42, No Virtual Connection Exists
 ```
 
-The topic datum is an alias or a Topic Name byte length; the name follows only
-for the latter. PUBWOS permits Topic Name or Predefined Alias. PUBLISH also
-permits Session Alias. Bit 7 is reserved for QoS 0, and QoS `0b11` is reserved.
+Clients alone can send the four-byte Session Expiry Interval in DISCONNECT. If CONNECT used expiry zero, a nonzero expiry in DISCONNECT triggers `0x82`. The sender MUST stop sending on the Virtual Connection and delete it. The receiver MUST stop sending on it and SHOULD delete it (§§3.13.5, 3.13.7).
 
-When one message matches multiple subscriptions in a Session, deliver at the
-maximum QoS across all matches. The Server may additionally send one copy for
-each further match at that subscription's QoS.
+### MQTT-SN Reason Code scopes
 
-## SUBSCRIBE, UNSUBSCRIBE, and DISCONNECT
+> **Prerelease (`2.0-csd01`):** This guidance may change before stable release.
 
-```text
-SUBSCRIBE flags:
-bit 7 No Local | bits 6..5 Maximum QoS
-bit 4 Retain As Published | bits 3..2 Retain Handling
-bits 1..0 Topic Type
+Responses can carry a one-byte Reason Code, with `0x00`–`0x7F` indicating success and `0x80` or greater indicating failure. `DISCONNECT` also allows a diagnostic Reason String (§§1.1.1, 2.3).
 
-SUBSCRIBE = flags | packet_id:u16
-            | (topic_alias:u16 | topic_filter:utf8-to-packet-end)
-```
+- `0x1A` (Topic Alias Exists) is a `REGACK` success code when a Session Topic Alias was requested and a Session or Predefined Topic Alias already exists.
+- `0x83` (Implementation specific error) and `0x87` (Not authorized) are also valid on `REGACK`.
+- `0x91` (Packet identifier in use) applies to `REGACK`, `PINGRESP`, and `SLEEPRESP` as well as `PUBACK`, `PUBREC`, `SUBACK`, and `UNSUBACK`.
+- `0x94` (Topic alias invalid) is limited to a Transparent Gateway's Server-to-Client `DISCONNECT`.
 
-Retain Handling `0b11` and Maximum QoS `0b11` are Protocol Errors. No Local
-blocks forwarding from a Virtual Connection with the same Client Identifier.
-An identical filter replaces options rather than adding a subscription.
-Retain Handling zero resends matching retained messages, but replacement
-cannot lose queued Application Messages.
+### Unknown alias and congestion Reason Codes
 
-UNSUBSCRIBE expands aliases before character-for-character comparison. It
-stops adding new matches, finishes started QoS 1/2 deliveries, may deliver
-already buffered matches, and sends UNSUBACK even if no subscription existed.
+> **Prerelease (`mqtt-sn-2.0-csd01-foundations`):** This guidance may change before stable release.
 
-```text
-DISCONNECT flags:
-bit 0 Packet Identifier present
-bit 1 Session Expiry present
-bit 2 Reason Code present
+`0xF0` (Unknown Topic Alias) applies to `PUBACK`, `PUBREC`, `SUBACK`, `UNSUBACK`, and `REGACK`. `0xF1` (Congestion) signals that a request can be tried again later and applies to `CONNACK`, `PUBACK`, `PUBREC`, `SUBACK`, and `REGACK` (Fig. 2-7).
 
-DISCONNECT = flags | [packet_id:u16] | [reason:u8]
-             | [session_expiry:u32] | [reason_string:utf8]
-```
+### Packet size and quota Reason Code scopes
 
-Reason String is inferred from packet length; an absent reason is `0x00`.
-Server DISCONNECT cannot include Session Expiry. A Client whose CONNECT expiry
-was zero cannot change it to nonzero here. After sending or receiving
-DISCONNECT, send nothing further. The sender must delete the Virtual
-Connection; the receiver should delete it.
+> **Prerelease (`mqtt-sn-2.0-csd01-foundations`):** This guidance may change before stable release.
 
-## Sleep packet forms
+`0x95` (Packet too large) is valid on `CONNACK` and `DISCONNECT`. `0x97` (Quota exceeded) is valid on `REGACK`, `SUBACK`, and `DISCONNECT` (Fig. 2-7).
 
-SLEEPREQ duration is a strictly positive `u32`; flag bit zero requests
-retention of Session Topic Aliases:
+### Transparent Gateway Reason Codes
 
-```text
-SLEEPREQ  = flags | packet_id:u16 | sleep_duration:u32
-SLEEPRESP = flags(bit 0 Sleep Duration present)
-            | packet_id:u16 | [sleep_duration:u32] | [reason:u8]
-```
+> **Prerelease (`mqtt-sn-2.0-csd01-foundations`):** This guidance may change before stable release.
 
-Successful SLEEPREQ suspends Keep Alive and starts, or restarts, sleep timing
-without deleting the Virtual Connection. A replacement duration is legal only
-when CONNECT allowed Server-suggested values. Absent SLEEPRESP Reason Code
-means success.
+Figure 2-7 limits the following codes to Transparent Gateways. Each is valid on Server-to-Client `DISCONNECT` and in the additional packet scopes shown below.
 
-## Packet-scoped Reason Codes
+- `0x99` (Payload format invalid) on `PUBACK` or `PUBREC`.
+- `0x9A` (Retain not supported) and `0x9B` (QoS not supported) on `CONNACK`.
+- `0x9E` (Shared subscription not supported), `0xA1` (Subscription identifiers not supported), and `0xA2` (Wildcard subscription not supported) on `SUBACK`.
 
-Reason Codes are not interchangeable:
+## Encapsulation and gateway discovery
 
-```text
-04 Disconnect with will message  Client DISCONNECT
-10 No matching subscribers       PUBACK, PUBREC; accepted
-11 No subscription existed       UNSUBACK
-1A Topic Alias Exists            REGACK
-91 Packet identifier in use      PUBACK/PUBREC/SUBACK/UNSUBACK/REGACK/
-                                 PINGRESP/SLEEPRESP
-92 Packet identifier not found   PUBREL, PUBCOMP; recovery, not error
-E6 Only PROTECTION supported     except Protection/Forwarder Encapsulation
-E7 Protection scheme invalid     DISCONNECT
-E8 Unknown Sender Id             DISCONNECT
-F0 Unknown Topic Alias           PUBACK/PUBREC/SUBACK/UNSUBACK/REGACK
-F1 Congestion                    SUBACK/REGACK/CONNACK/PUBACK/PUBREC
-F2 Protection unsupported       DISCONNECT
-F3 Forwarder unsupported        DISCONNECT
-F4 No Virtual Connection        DISCONNECT
-F5..FF                          reserved for MQTT-SN
-```
+### Connection Encapsulation and address changes
 
-Transparent Gateways additionally scope `0x94` Topic alias invalid to Server
-DISCONNECT; `0x99` Payload format invalid to PUBACK, PUBREC, or Server
-DISCONNECT; `0x9A` Retain not supported and `0x9B` QoS not supported to
-CONNACK or Server DISCONNECT; and `0x9E`, `0xA1`, and `0xA2` to unsupported
-shared, identifier, and wildcard subscriptions through SUBACK or Server
-DISCONNECT.
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
 
-The CSD01 Maximum connect time registry entry is internally inconsistent:
-decimal `160` does not equal hexadecimal `0xAD`. Do not silently treat those
-representations as the same value.
+Only a Client that set CONNECT bit 5 can use this envelope to associate a new network address with its existing Virtual Connection. With bit 5 clear, the Server sends DISCONNECT and deletes the Virtual Connection on receiving the envelope. The allowed inner packets are PUBLISH, SUBSCRIBE, UNSUBSCRIBE, REGISTER, DISCONNECT, SLEEPREQ, and PINGREQ. Process the inner packet normally after identifying the Virtual Connection (§§3.1.2.6, 3.18).
+
+### Connection and Forwarder Encapsulation lengths
+
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
+
+Set the outer Length to the number of bytes through the end of the Client Identifier for Connection Encapsulation or the Client Addressing Information for Forwarder Encapsulation. The independently framed inner packet starts at that byte offset. For example, with the short Length form and Client Identifier `node`, encode an outer Length of `6`. A Gateway can return the Forwarder's addressing bytes unchanged so the Forwarder can route a reply (§§3.18.1–3.18.3, 3.19.1–3.19.3).
+
+### SEARCHGW network information
+
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
+
+SEARCHGW can contain only the header, or it can append transport-specific search information whose presence and size come from packet Length. For a network such as ZigBee that uses a broadcast radius, a one-byte radius can go in that field (§3.20.2).
+
+### Gateway discovery and duplicate suppression
+
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
+
+A Gateway should advertise or answer discovery only when it can accept subscriptions and forward messages. Clients can populate a Gateway list from `ADVERTISE` and `GWINFO`, and use the advertised Duration to age out entries after consecutive missed advertisements. Example values are an interval above 15 minutes for network-wide advertisements and two to three missed advertisements (§§C.3, C.7, informative).
+
+Before broadcasting `SEARCHGW`, wait a random SEARCHGW Delay and suppress the send if an identical search arrives. A Client replying with cached Gateway information waits a random GWINFO Delay and suppresses its reply if any `GWINFO` arrives during the wait, giving Gateways priority. The example delay settings are five seconds each. Back off exponentially before retrying an unanswered search (§§C.3, C.7, informative).

@@ -8,166 +8,203 @@ metadata:
 ---
 
 
-# Axum Knowledge Patch
+# Axum compatibility guidance
+
+Load this skill when migrating Axum handlers, routing, extractors, responses,
+or streaming code, or adjusting axum-extra and axum-core integrations.
+Use the topic references for details and examples; unreleased changes are
+explicitly labeled where they appear.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [routing-and-serving.md](references/routing-and-serving.md) | Handler and service bounds, path arity, generic listeners, static and typed routing, trailing-slash redirects |
-| [extractors-and-request-bodies.md](references/extractors-and-request-bodies.md) | Native async extractors, optional extraction, validation errors, strict JSON, body limits, multipart, typed headers, Host and Scheme |
-| [websockets-and-streaming.md](references/websockets-and-streaming.md) | WebSocket payloads and closure, HTTP/2 routing, subprotocols, fused streams, SSE |
-| [responses-and-middleware.md](references/responses-and-middleware.md) | Response status parts, unknown-size bodies, redirects, body normalization, content disposition, tracing |
-| [dependency-and-release-compatibility.md](references/dependency-and-release-compatibility.md) | Rust version requirements, yanked releases, axum-extra feature flags, prost compatibility, axum-macros fix |
-
-## Apply this patch
-
-1. Check `Cargo.lock` and feature selections before changing code; companion-crate behavior differs by patch release and several APIs are unreleased.
-2. Address breaking routing, extractor, serving, and WebSocket changes first.
-3. Read the matching reference before changing multipart, typed routing, response-body types, or feature flags.
-4. Preserve rejection semantics: distinguish an absent value from malformed credentials, invalid input, and operational failure.
-5. Avoid pinning a yanked release; see the compatibility reference for the affected versions.
+| [Dependency and release compatibility](references/dependency-and-release-compatibility.md) | Rust requirements, yanked dependencies, Cargo features, Protobuf, derive compatibility |
+| [Extractors and request bodies](references/extractors-and-request-bodies.md) | Optional extraction, paths, Host, multipart, body limits, rejection diagnostics |
+| [Responses and middleware](references/responses-and-middleware.md) | Status and body size, response parts, middleware bodies, redirects, downloads |
+| [Routing and serving](references/routing-and-serving.md) | Handler bounds, listeners, CONNECT, typed routing, trailing-slash redirects |
+| [WebSockets and streaming](references/websockets-and-streaming.md) | Close frames, HTTP/2 upgrades, subprotocols, SSE, streaming JSON |
 
 ## Breaking changes and deprecations
 
-### Remove `#[async_trait]` from custom extractors
+### Stored handlers and services require Sync
 
-Axum 0.8 uses return-position `impl Trait` in `FromRequestParts` and `FromRequest`. Implement their methods with native `async fn`; do not retain the old `#[async_trait]` annotation.
+`Router` and `MethodRouter` require `Sync` for the handlers and Tower
+services they store. When migrating a closure handler, check that its
+captured values are `Sync`.
 
-### Make routed handlers and services `Sync`
+### Optional extractors must opt in
 
-Anything added to `Router` or `MethodRouter` must now satisfy `Sync`. Audit:
+`Option<T>` is an extractor only if `T` implements
+`OptionalFromRequestParts` or `OptionalFromRequest`. For optional
+authentication, an implementation can return `Ok(None)` for absent
+credentials and a rejection for invalid credentials or a database error;
+Axum propagates that rejection to the client.
 
-- handler captures;
-- shared application state;
-- custom services passed to routing APIs; and
-- values held across handler futures when they affect the routed type's bounds.
+### Tuple path extraction needs the exact capture count
 
-Replace non-thread-safe captures or wrap state in an appropriately thread-safe representation.
+`Path<(A, B)>` and tuple-struct extractors require the number of captured
+parameters to equal the tuple length. Three captures reject `Path<(A, B)>`
+even when the first two values deserialize successfully.
 
-### Match tuple paths at exact arity
+### Host migration and extractor removals
 
-`Path<(A, B)>` and tuple-struct targets reject a route match unless the number of captured parameters is exact. Do not depend on extra captures being ignored. Align the route pattern and extractor target, or use a named struct that represents every capture.
+Add the `axum-extra` dependency and import `axum_extra::extract::Host` to
+keep using the `Host` extractor after its move out of Axum.
 
-### Preserve meaningful optional-extractor failures
+**Unreleased — axum-extra.** The next release removes `Host`, `Scheme`,
+`OptionalPath`, `HostRejection`, and its `FailedToResolveHost` variant.
+`Host` and `Scheme` were deprecated in axum-extra 0.12.4, and
+`OptionalPath` was deprecated in axum-extra 0.10.0.
 
-`Option<T>` no longer converts every `T` rejection to `None`. `T` must implement `OptionalFromRequestParts` or `OptionalFromRequest` so true absence can become `None` while invalid input or operational failures remain error responses.
+### Configure accepted TCP streams through the listener
 
-Do not use `Option<Query<T>>`: `Query` does not implement `OptionalFromRequestParts`. Later 0.8 releases support optional `Json`, `Extension`, and `Multipart` extraction.
+`axum::serve` is generic over the listener and its I/O type.
+`Serve::tcp_nodelay` and `WithGracefulShutdown::tcp_nodelay` were removed;
+use `axum::serve::ListenerExt` to configure accepted TCP streams before
+serving them.
 
-### Update `Host` usage carefully
+### Send explicit WebSocket close frames
 
-Axum 0.8 moves `Host` from `axum::extract` to `axum_extra::extract::Host`. Axum-extra 0.12.4 then deprecates `Host` and `Scheme`, and its unreleased line removes both. Also account for these details:
+The inherent `WebSocket::close` method was removed. Send
+`socket.send(Message::Close(None)).await?`, or pass a `CloseFrame` with a
+code and reason in `Some`.
 
-- the authority returned by versions that still contain `Host` includes the port;
-- the unreleased removal also covers `HostRejection` and `FailedToResolveHost`; and
-- `OptionalPath` is removed in that unreleased line as well.
+### Select axum-extra utility features explicitly
 
-### Configure streams through the listener
+In axum-extra 0.12, `Cached`, `OptionalPath`, and `WithRejection` require
+`cached`, `optional-path`, and `with-rejection`, respectively. Handler,
+middleware, and routing utilities require `handler`, `middleware`, and
+`routing`. Remove the deleted `async-stream` feature when upgrading.
 
-`axum::serve` is generic over listener and IO types. `Serve::tcp_nodelay` and `WithGracefulShutdown::tcp_nodelay` no longer exist; apply TCP and stream settings through `axum::serve::ListenerExt`.
+From axum-extra 0.12.3, `typed-routing` also enables `routing`, so users
+of typed routing can omit a separate `routing` feature entry.
 
-### Convert WebSocket payloads and send close frames
+### Adjust middleware response-body bounds
 
-`Message` now uses `Bytes` instead of `Vec<u8>` and `Utf8Bytes` instead of `String`. Convert owned values where needed:
+In axum-extra 0.12, services wrapped with `option_layer` return responses
+with body type `axum::body::Body`. Update bounds that still expect the
+original response body type.
 
-```rust
-socket.send(Message::Text("hello".into())).await?;
-```
+### Use brace-style validated paths
 
-`WebSocket::close` is removed. Close explicitly:
+From axum-extra 0.12.6, `vpath!` rejects legacy `:var` and `*var` captures
+at compile time. Use brace-style captures such as `vpath!("/users/{id}")`.
 
-```rust
-socket.send(Message::Close(None)).await?;
-```
+## Common extraction and response checks
 
-For HTTP/2 WebSockets, route with a method-agnostic handler so the HTTP/2 connection method is accepted:
+### Check optional built-in extractor availability
 
-```rust
-Router::new().route("/ws", any(ws_endpoint))
-```
+Stable Axum 0.8.0 only supports `Query<T>` as a required extractor, and
+`Option<Path<T>>` can reject malformed captures. `Option<Json<T>>` and
+`Option<Extension<T>>` start in Axum 0.8.3; `Option<Multipart>` starts in
+Axum 0.8.5.
 
-### Enable axum-extra 0.12 utilities explicitly
+### Set body limits before buffering
 
-Select the feature for each utility you use: `cached`, `handler`, `middleware`, `optional-path`, `routing`, or `with-rejection`. The accidental `async-stream` feature is gone. Since 0.12.3, `typed-routing` also enables `routing`.
+From axum-core 0.5.3, a custom extractor can call `DefaultBodyLimit::apply`
+on the mutable request before passing it to a buffering extractor.
+From axum-core 0.4.4, `DefaultBodyLimit::max` and
+`DefaultBodyLimit::disable` can be used in a const context.
 
-The axum-extra `multipart` feature is no longer enabled by default. Enable it explicitly when using `axum_extra::extract::Multipart`.
+From axum-extra 0.12.5, `JsonLines` enforces Axum's default request body
+limit. Configure `DefaultBodyLimit` for routes accepting larger
+newline-delimited JSON streams.
 
-### Use brace-style static captures
+### Finish multipart fields before advancing
 
-As of axum-extra 0.12.6, `vpath!` rejects `:var` and `*var` syntax at compile time. Use braces:
+With axum-extra's `Multipart`, finish processing or drop the current field
+before calling `next_field()` again; exclusivity is checked at runtime.
+From axum-extra 0.10.0, enable `multipart` to use
+`axum_extra::extract::Multipart`.
 
-```rust
-vpath!("/users/{user_id}")
-```
+### Inspect parse failures and JSON trailing data
 
-### Account for response-body normalization
+`Query` and `Form` use `serde_path_to_error`; parse rejections can include
+the path of the field that failed. For named path parameters, match
+`ErrorKind::DeserializeError { key, value, message }` on
+`FailedToDeserializePathParams::kind()` for the name, value, and message.
 
-Axum-extra 0.12 `option_layer` maps the wrapped service response body to `axum::body::Body`. Remove constraints that require another concrete response-body type after that layer.
+From Axum 0.8.5, `Json<T>` rejects non-whitespace bytes after a valid JSON
+document. Send a single document per request body.
 
-## High-use extractor and request behavior
+### Account for response headers and exact bodies
 
-### Surface precise input errors
+Axum defers setting `Content-Length` until after middleware runs.
+Middleware that adds a body can leave the automatic header unset.
+From Axum 0.8.5, constructing a `Redirect` with a location that cannot be
+encoded as a header succeeds, but converting it into a response returns
+HTTP 500.
 
-`Query` and `Form` use `serde_path_to_error`, so rejections can identify the failing field path. Path extraction can return `ErrorKind::DeserializeError` with the named parameter's key, value, and deserializer message. Include that variant in exhaustive matching and use its context in diagnostics.
+From axum-extra 0.12.3, `ErasedJson::pretty` appends a newline to the body;
+include it in snapshots and exact body comparisons.
 
-The `Json` extractor now rejects trailing content after a valid JSON document. Send exactly one document per request body.
+## Routing and streaming quick reference
 
-### Apply limits consistently
+### Accept HTTP/1.1 and HTTP/2 WebSocket upgrades
 
-Use `DefaultBodyLimit::apply` inside a custom extractor when it must change the default limit; this has been available since axum-core 0.5.3.
+Register a `WebSocketUpgrade` handler with
+`.route("/ws", axum::routing::any(ws_endpoint))` to accept HTTP/1.1 GET
+upgrades and HTTP/2 extended CONNECT on the same path.
 
-Axum-extra's `JsonLines` observes the default body limit as of 0.12.5. Its multipart extractor enforces field exclusivity at runtime and, as of 0.12.6, reports body-limit overflow with a specific error.
+### Inspect WebSocket stream state and protocols
 
-### Distinguish missing typed headers
+From Axum 0.8.5, `WebSocket` implements `FusedStream`; use
+`is_terminated()` in a loop that polls several streams to check whether
+the stream has ended.
 
-Use `TypedHeaderRejection::is_missing` or `TypedHeaderRejectionReason::is_missing` to distinguish an absent header from a malformed one.
+From Axum 0.8.9, inspect offers with
+`WebSocketUpgrade::requested_protocols()` and select one with
+`set_selected_protocol` before `on_upgrade`.
 
-## High-use routing and streaming features
+### Use SSE byte data without requiring tokio
 
-### Negotiate WebSocket subprotocols explicitly
+From Axum 0.8.5, SSE data fields can contain arbitrary bytes, including
+bytes that cannot be represented in a Rust string. Disabling Axum's
+`tokio` feature leaves the `sse` module and `Sse` type available.
 
-Use `WebSocketUpgrade::requested_protocols` to inspect client offers, `set_selected_protocol` to choose one dynamically, and `selected_protocol` to read the result. `WebSocket` also implements `FusedStream` for consumers that need termination-aware stream behavior.
+### Route CONNECT requests
 
-### Emit binary SSE data without Tokio coupling
+Use `routing::connect(handler)`, `routing::connect_service(service)`, or
+the corresponding `MethodRouter` methods. `MethodFilter::CONNECT` is
+available for method filters. Axum 0.8.9 corrects CONNECT endpoint
+registration in `MethodRouter`.
 
-SSE events accept arbitrary binary payload data. The `sse` module and `Sse` type no longer require axum's `tokio` feature, which permits `default-features = false` configurations without enabling that feature solely for SSE.
+`RouterExt::typed_connect` derives a CONNECT route from its `TypedPath`
+extractor; it is available in axum-extra 0.9.5 and in the 0.10 line.
 
-### Use expanded typed routing
+## Unreleased APIs and behavior
 
-Use `RouterExt::typed_connect` for typed `CONNECT` routes and `TypedPath::with_query_params` to construct typed paths with query parameters. Typed paths support custom rejection types, including `WithRejection<TypedPath, _>`.
+### Response status through response parts
 
-In the unreleased axum-extra API, `route_with_tsr` installs redirects only for methods present on its `MethodRouter`, so separate method routers can share a path without duplicate method-independent redirects.
+**Unreleased — axum-core.** An `IntoResponseParts` implementation can read
+the status with `ResponseParts::status` and change it through `status_mut`.
 
-## High-use response behavior
+### Unknown-size response bodies
 
-### Change status from response parts
+**Unreleased — axum-core.** Use `Body::unknown` for a `HEAD` response if
+the size of the corresponding `GET` body is unknown.
 
-The unreleased axum-core API exposes `ResponseParts::status` and `status_mut` to `IntoResponseParts` implementations:
+**Unreleased — axum-core.** Converting `()` to a response produces an
+unknown-size body, also affecting standalone `HeaderMap` and `Extensions`
+responses. An automatic `Content-Length: 0` is no longer inferred.
 
-```rust
-*response_parts.status_mut() = StatusCode::CREATED;
-```
+### Request bodies with trailers
 
-### Represent unknown-size bodies
+**Unreleased — axum-core.** `BytesMut` skips non-data frames such as
+trailers in custom request bodies, matching `Bytes`.
 
-The unreleased `Body::unknown()` represents a body with unknown size, including useful `HEAD` response cases. Converting `()` into a response, directly or through response parts such as `HeaderMap` and `Extensions`, now yields an unknown-size body.
+### Method-specific redirects and typed query routing
 
-### Expect response-time redirect validation
+**Unreleased — axum-extra.** `RouterExt::route_with_tsr` redirects only
+requests whose method the supplied `MethodRouter` handles. Separate GET
+and POST registrations on the same path can coexist because redirects
+are registered by method.
 
-An invalid header value passed to a `Redirect` constructor does not panic immediately. Its `IntoResponse` conversion produces HTTP 500.
+**Unreleased — axum-extra.** The typed routing API adds
+`axum_extra::routing::RouterExt::typed_query`.
 
-### Preserve exact bytes intentionally
+### Multipart disposition parameters
 
-Since axum-extra 0.12.3, `ErasedJson::pretty` appends a newline. Update exact-body assertions and byte-preserving consumers.
-
-Axum-extra 0.12.6 escapes backslashes and double quotes in `Attachment` and `FileStream` filenames. Its unreleased multipart implementation also escapes `Content-Disposition` parameters and rejects newlines in field names and filenames.
-
-## Compatibility checkpoints
-
-- Use Rust 1.75 or newer for axum 0.8.0, 1.78 or newer from 0.8.5, and 1.80 or newer from 0.8.9.
-- Avoid yanked axum 0.8.2, axum-core 0.5.1, and axum-extra 0.11.0.
-- Align axum-extra 0.12 `Protobuf` integrations and generated message types with `prost` 0.14.
-- Axum-macros 0.5.1 fixes `TypedPath` derivation when `OptionalFromRequestParts` is imported.
-- Enable axum-extra's `tracing` feature to log built-in extractor rejections at the `axum::rejection=trace` target.
-
+**Unreleased — axum-extra.** Multipart `Content-Disposition` parameters
+are escaped; field names and filenames containing newlines are rejected.

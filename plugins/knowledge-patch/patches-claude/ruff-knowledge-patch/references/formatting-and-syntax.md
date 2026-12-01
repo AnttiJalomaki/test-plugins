@@ -1,137 +1,220 @@
 # Formatting and syntax
 
-Use this reference when an upgrade changes formatter output, syntax errors, or
-file types selected for formatting.
+Parenthetical labels identify source batches; release-specific and preview conditions remain in the guidance.
 
-## Stable formatter styles
+## Formatter style and expression layout
 
-### 2025 style
+### 2025 stable formatter style
 
-Ruff 0.9.0 uses the stabilized 2025 formatter style. Upgrades can produce diffs
-in all of these cases:
+(0.9.0)
 
-- expressions inside f-string elements are formatted; inner strings can use
-  alternate quotes, while hexadecimal casing in debug expressions is kept;
-- quote style is chosen per literal in an implicitly concatenated f-string,
-  and an implicit concatenation is joined into one literal when it fits;
-- the `ISC001` incompatibility warning is removed;
-- an `assert` message is preferably parenthesized instead of breaking the
-  assertion expression;
-- overlong `if` guards in `match` cases are automatically parenthesized, and
-  `match` patterns are formatted more consistently;
-- unnecessary parentheses around return type annotations are removed;
-- an opening parenthesis stays on the same line as `if` in a comprehension
-  whose condition begins with a comment;
-- a single-context-manager `with` is formatted more consistently on Python
-  3.8 and older; and
-- docstring code blocks correctly account for width when
-  `max-doc-code-line-length = "dynamic"`.
+Ruff now formats expressions inside f-strings, can alternate quotes for nested strings, preserves hex escape casing in debug expressions, and chooses quote style per literal in implicitly concatenated f-strings. Implicitly concatenated strings are joined when they fit on a single line, and the formatter no longer warns about selecting `ISC001`.
+Long `assert` messages get parentheses in preference to breaking the assertion expression. The formatter also parenthesizes long `match` guards and adjusts case patterns, return annotation parentheses, comprehension filters with leading comments, single-manager `with` statements targeting Python 3.8 or older, and dynamic widths for docstring code blocks.
 
-The formatter changes again in 0.10.0-guide: it no longer adds unnecessary
-parentheses to a single-manager `with` statement with a trailing comment.
+### Single-context-manager formatting
 
-### 2026 style
+(0.10.0)
 
-The preview formatter behavior from the 0.14 series becomes the stable 2026
-style in 0.15.0. Stable output can now:
+The formatter omits unnecessary parentheses around a single context manager with a trailing comment.
 
-- remove parentheses around multiple exception types on Python 3.14+;
-- permit newlines after function headers without docstrings;
-- avoid extra parentheses around long `match` patterns with `as` captures;
-- format fluent method chains;
-- keep lambda parameters on one line while parenthesizing an expanded body,
-  while preserving parentheses required by the lambda body;
-- omit extra spaces between escaped quotes and closing triple quotes; and
-- enforce blank lines before decorated classes in stub files.
+### Preview formatter changes
 
-Ruff 0.15.9 also adds the `nested-string-quote-style` formatter option.
+(0.14.0)
 
-## F-strings and parser compatibility
+From 0.14.1, the preview formatter can emit `except ValueError, TypeError:` when targeting Python 3.14 or newer. From 0.14.4 it preserves blank lines after function headers without docstrings and avoids extra parentheses around long `match` patterns with `as` captures. Version 0.14.10 adds fluent formatting of method chains and keeps lambda parameters together when the lambda body wraps.
 
-Ruff 0.12.0 avoids placing a line break after a format specifier in a
-multiline f-string. Python 3.13.4 made that break a syntax error, so upgrading
-can change these f-strings even without other style changes.
+### 2026 stable formatter style
 
-Preview in 0.11.0 accepts `py314`, including deferred-annotation behavior and
-Python 3.14's unparenthesized exception tuples. By 0.11.13, parser and formatter
-support includes template strings:
+(0.15.0)
 
-```toml
-[tool.ruff]
-target-version = "py314"
+The 2026 style brings the preview behavior for wrapped lambdas, unparenthesized exception lists on Python 3.14+, blank first lines in function bodies, and long `match` captures into stable formatting. It also allows omitting padding between an escaped quote and the closing triple quotes, and enforces a blank line before decorated classes in stub files.
+
+### Multiline f-string format specifiers
+
+(0.12.0)
+
+The formatter keeps the closing `}` on the same line as the format specifier in a multiline f-string, matching the grammar in Python 3.13.4. From 0.12.1, Ruff rejects newlines in format specifiers of f-strings and t-strings delimited by a single pair of quotes.
+
+### Nested string quotes
+
+(0.15.0)
+
+From 0.15.9, `format.nested-string-quote-style` controls quoting for nested string literals. Run `ruff config format.nested-string-quote-style` to see the choices supported by the installed version.
+
+### Nested strings in format specifications
+
+(2026-09-astral-sh-ruff-release-notes)
+
+From 0.16.7, the formatter alternates nested string quotes inside expressions interpolated into format specifications.
+
+### Formatter width and exclusions
+
+(0.15.0)
+
+Version 0.15.13 raises the maximum accepted `line-length`. From 0.15.21, `ruff format --extend-exclude 'generated/**' .` adds a command-line exclusion alongside the configured exclusions. The preview formatter also preserves whitespace in comments from 0.15.21.
+
+## Formatting suppressions, pragmas, and warnings
+
+### Format suppression on single lines
+
+(0.14.0)
+
+From 0.14.6, `# fmt: skip` applies to single-line compound statements such as `if ready: run()  # fmt: skip`. From 0.14.12, it also applies to multiple statements sharing a logical line.
+
+### Type-checker pragmas
+
+(0.12.0)
+
+Ruff treats `ty:` comments as pragmas.
+
+### Trailing pragmas and line length
+
+(2026-10-astral-sh-ruff-release-notes)
+
+In stable 0.17.0, the formatter and `I001`, `E501`, and `W505` exclude trailing pragma comments from their line-length calculations. This can change how existing import statements wrap.
+
+### Identifiers in formatter warnings
+
+(2026-09-astral-sh-ruff-release-notes)
+
+From 0.16.8, formatter incompatibility warnings include both the rule name and code.
+
+## Markdown code blocks
+
+### Markdown code-block formatting
+
+(0.15.0)
+
+Use `ruff format --preview README.md` to format Python code blocks in Markdown. From 0.15.1, preview skips unlabeled blocks and supports `pycon` fences, Quarto language markers such as `{python}`, and formatting through the language server. From 0.15.5, preview discovers Markdown files by default.
+
+### Markdown formatting by default
+
+(0.16.0)
+
+`ruff format` now formats Python code blocks in Markdown by default, so `ruff format README.md` works in stable mode.
+
+### Markdown fence labels
+
+(0.16.0-update-2)
+
+Ruff recognizes the fenced code block labels `python`, `py`, `python3`, `py3`, `pyi`, and `pycon`. It formats `pyi` blocks as stub files and `pycon` blocks as REPL sessions.
+
+### Markdown formatting suppressions
+
+(0.16.0-update-2)
+
+Use `<!-- fmt: off -->` and `<!-- fmt: on -->` around a region of a Markdown document. Inside a Python fence, use `# fmt: off` and `# fmt: on`. Add `"*.md"` to `extend-exclude` to opt out for Markdown files entirely.
+
+````markdown
+<!-- fmt: off -->
+```py
+x =      "keep spacing"
+```
+<!-- fmt: on -->
+````
+
+## Syntax diagnostics and target versions
+
+### Preview syntax-version diagnostics
+
+(0.9.0)
+
+0.9.8 starts reporting syntax unsupported by the Python target in preview, and 0.9.9 gates those diagnostics in editors on preview mode. Version 0.9.10 adds checks for assignment expressions, positional-only parameters, and tuple unpacking in `return` and `yield` before Python 3.8, assignment expressions in decorators before 3.9, `except*` before 3.11, `type` statements and type parameter lists before 3.12, and type parameter defaults before 3.13.
+
+### Version-specific syntax diagnostics
+
+(0.11.0)
+
+Preview adds checks for tuple unpacking in `for` iterables and parenthesized `with` item lists before Python 3.9, starred annotations and subscripts before 3.11, and PEP 701 f-strings before 3.12. From 0.11.9, these diagnostics default to Ruff's latest supported Python version when no target is supplied or inferred.
+
+### Compile-time syntax diagnostics
+
+(0.11.0)
+
+From 0.11.3, preview reports errors that can arise after parsing, such as duplicate type parameter names, repeated name captures in `match` patterns, or an irrefutable `case` before the final case. Later patches add checks for duplicate mapping-pattern keys and class-pattern attributes, duplicate function parameters, and module-level `nonlocal`.
+
+### Stable syntax diagnostics and Python defaults
+
+(0.12.0)
+
+Stable linting now reports compiler-level and version-specific syntax errors, such as using `match` before Python 3.10. Without an explicit or inferred target, syntax checks use Python 3.13 while lint rules still use Python 3.9.
+
+### Template string version checks
+
+(0.12.0)
+
+Preview reports template strings as unsupported syntax when the target is older than Python 3.14.
+
+### Python 3.14 support
+
+(0.11.0)
+
+Use `target-version = "py314"` from 0.11.8, which supports unparenthesized exception lists such as `except ValueError, TypeError:`. Version 0.11.9 accounts for deferred annotations, and 0.11.13 supports parsing and formatting template strings such as `t"Hello {name}"`.
+
+### Syntax errors inside quoted types
+
+(changelog)
+
+From 0.16.4, Ruff reports semantic syntax errors in string type definitions under `F722`.
+
+### Duplicate keywords and nonlocal parameters
+
+(changelog)
+
+From 0.16.4, Ruff reports duplicate keyword arguments and parameters declared `nonlocal` as syntax errors.
+
+### Writes to `__debug__` attributes
+
+(2026-11-astral-sh-ruff-release-notes)
+
+From 0.17.4, Ruff's syntax checks also flag writes to `__debug__` on attribute targets such as `obj.__debug__ = True`.
+
+## Python syntax, type recognition, and Unicode
+
+### Python 3.15 syntax and lazy imports
+
+(0.15.0)
+
+Version 0.15.6 adds parsing and semantic checks for `lazy import` and initial support for starred comprehensions such as `[*chunk for chunk in chunks]`. Import sorting retains `lazy`, preview `TID254` can require or ban lazy imports, and 0.15.13 adds a preview check for lazy imports that are evaluated eagerly. Version 0.15.14 completes PEP 798 support. From 0.15.8, `frozendict` is recognized as a builtin when targeting Python 3.15 or later.
+
+### Unary plus in match patterns
+
+(changelog)
+
+From 0.16.6, Ruff accepts unary plus in match patterns when targeting Python 3.15.
+
+```python
+match 1:
+    case +1:
+        pass
 ```
 
-Preview in 0.15.0 supports Python 3.15 lazy imports and PEP 798 star-unpacking
-of comprehensions, validates lazy-import syntax, and preserves `lazy` during
-import sorting. `TID254` can require or ban lazy imports, another preview check
-detects eager evaluation of lazy imports, and `RUF017` uses starred unpacking
-on Python 3.15+.
+### Python 3.15 generics and implicit names
 
-## Syntax validation
+(2026-09-astral-sh-ruff-release-notes)
 
-Preview checks in 0.11.0 report compile-time errors including:
+From 0.16.7, Ruff recognizes generic forms of `slice` and `frozendict`. It drops `__cached__` from the implicit module globals when targeting Python 3.15.
 
-- duplicate parameters or type parameters;
-- invalid `match` patterns;
-- illegal starred expressions and invalid annotations;
-- module-level `nonlocal`; and
-- assignment to or deletion of `__debug__`.
+### TypedDict class keywords
 
-They version-gate PEP 701 f-strings, parenthesized context managers, starred
-annotations and indexes, tuple unpacking in `for` iterators, and
-unparenthesized exception tuples. If no Python version applies to a
-version-related preview diagnostic, Ruff uses the latest supported version.
+(2026-09-astral-sh-ruff-release-notes)
 
-In 0.12.0, these checks become regular checks. They include CPython compiler
-errors such as placing an irrefutable `match` pattern before the final case.
-With no target configured, version-related syntax checks assume Python 3.13,
-while other lint behavior assumes Python 3.9. Pin `target-version` to the
-project's actual baseline.
+From 0.16.8, Ruff recognizes the PEP 728 `TypedDict` class keywords `closed` and `extra_items`.
 
-Ruff 0.14.0 advances its implicit default and latest baselines for Python 3.14
-and accepts Python 3.15 as a preview target. This can change syntax, rule, and
-format decisions even if configuration did not otherwise change.
+### Quoted `TypeForm` arguments
 
-## Preview formatter corrections
+(2026-09-astral-sh-ruff-release-notes)
 
-In 0.11.0 preview, Ruff no longer adds trailing whitespace to a docstring after
-an escaped quote. It also formats `match` cases using `[]` and `_` consistently.
+From 0.16.8, Ruff recognizes string arguments to `typing.TypeForm`, such as `TypeForm["MyType"]`, as types.
 
-The 0.14.0 preview behavior removes exception-tuple parentheses on Python
-3.14+, permits header newlines, changes long `match` patterns, introduces fluent
-chains, and revises lambda layout as described above. Later fixes preserve
-parentheses required for lambda semantics.
+### Unicode data
 
-## Markdown formatting
+(2026-10-astral-sh-ruff-release-notes)
 
-Preview formatting in 0.15.0 processes labeled Python blocks in Markdown,
-including `pycon` and Quarto language markers, but leaves unlabeled blocks
-untouched. The language server supports the same behavior. Markdown discovery
-starts by default in preview in 0.15.5, and `.qmd` must be explicitly mapped:
+Ruff 0.17.0 uses Unicode 17 for identifier normalization and named character escapes such as `\N{...}`.
 
-```toml
-[tool.ruff]
-extension = { qmd = "markdown" }
-```
+### Template strings in lint checks
 
-In 0.16.0-guide, Python blocks in Markdown are formatted by default without a
-preview opt-in. Include documentation files in formatter-diff review.
+(0.13.0)
 
-## Formatting commands
-
-Since 0.11.0, this command writes changes but returns nonzero if it changes any
-files:
-
-```console
-ruff format --exit-non-zero-on-format .
-```
-
-In 0.16.0-guide, `ruff format --check` supports linter output formats such as
-`github` and `gitlab`:
-
-```console
-ruff format --check --output-format github .
-```
-
-Check-output changes can include fix diffs, so wrappers should not assume the
-older human-readable shape.
+From 0.13.1, token-based lint rules and suppression comments handle template strings. `RUF016` also recognizes template strings, generator expressions, and lambdas when checking index types.

@@ -1,89 +1,61 @@
 # Secrets and Filtering
 
-## Secret inspection modes
+## Configure secret scanning and exclusions
 
-### Client/server analysis
+### Secret scanner exclusions
 
-In client/server mode, the configuration analyzer performs secret inspection
-(since 0.60.0). Do not assume secret scanning is restricted to a local
-analysis path.
+(0.71.0) Secret scanner configuration can customize which directories, files, and file extensions the scanner skips.
 
-### Input safety and locations
+### Secret scanner configuration files
 
-Secret scanning validates UTF-8 before protobuf marshaling and reports corrected
-line numbers for multiline secrets (since 0.65.0).
+(0.71.0) Secret scans skip the configuration file used to configure the secret scanner.
 
-### Python metadata directories
+### Python package metadata in secret scans
 
-Secret scanning ignores `.dist-info` directories (since 0.62.0).
+(0.62.0) Secret scans skip Python package metadata directories ending in `.dist-info`.
 
-## Detector quality and new rules
+### Client/server secret inspection
 
-### Meaningful matches and examples
+(0.60.0) Secret scans in client/server mode inspect the data handled by the configuration analyzer.
 
-Secret matches must have meaningful length, and example strings can remain
-unflagged (since 0.63.0). This reduces low-information and intentional-example
-findings.
+## Interpret secret findings
 
-### Token and framework patterns
+### Secret match length
 
-Secret scanning recognizes the Symfony default secret key and applies improved
-word-boundary handling to Hugging Face tokens (since 0.69.0).
+(0.63.0) Secret detection filters matches by length, so short example values may stop producing findings.
 
-It adds Azure secret rules and detects passwords and passphrases in Maven
-`settings.xml` and `settings-security.xml` (since 0.71.0).
+### UTF-8 in secret scans
 
-Rules also recognize OpenAI API secrets and the stateless form of GitHub
-App installation tokens (since 0.72.0).
+(0.65.0) Secret scanning validates UTF-8 to prevent invalid text from causing protobuf marshalling failures.
 
-## Secret-scan exclusions
+### Multiline secret locations
 
-Skipped folders, files, and file extensions are configurable (since 0.71.0).
-The secret scanner skips its own configuration file, preventing detector
-configuration from becoming a finding source.
+(0.65.0) Secret findings report corrected line numbers for matches that span multiple lines.
 
-## Misconfiguration ignores
+## Recognize credential formats
 
-### Inline ignores
+### Symfony default secret key
 
-Inline-comment ignores work when scanning Dockerfiles and Helm content (since
-0.59.0).
+(0.69.0) Secret scanning detects Symfony's default secret key.
 
-### Chart paths
+### Azure secret detection
 
-Ignore rules retain chart-relative path semantics when a chart lives in a
-subdirectory (since 0.66.0).
+(0.71.0) Secret scans include additional rules for Azure credentials.
 
-### Case and aliases
+### Maven secret detection
 
-Misconfiguration ignore IDs are matched case-insensitively (since 0.71.0).
-When `.trivyignore` names a check alias, filtering suppresses the corresponding
-check (since 0.70.0).
+(0.71.0) Secret scans can detect passwords and passphrases in Maven's `settings.xml` and `settings-security.xml`.
 
-### Ignore-marker values
+### OpenAI secret detection
 
-A value used as an ignore marker must be both known and non-null (since
-0.68.0). Unknown or null expressions do not activate the ignore.
+(0.72.0) Secret scans can detect OpenAI credentials.
 
-## Vulnerability and package filtering
+### GitHub App installation tokens
 
-### Image-history check selection
+(0.72.0) Secret scans recognize the stateless format for GitHub App installation tokens.
 
-Image-history scanning does not run check `AVD-DS-0007` (since 0.60.0).
+## Filter findings with Rego
 
-### Package-type filtering
+### Rego finding filters
 
-License scanning respects the package-types option, so selecting package types
-also filters license findings (since 0.65.0).
-
-### Third-party operating-system packages
-
-Debian packages are classified as third-party using maintainer metadata.
-Distribution vulnerability matching skips third-party packages on Debian and
-Ubuntu (since 0.69.0), and the common vulnerability path applies the same
-third-party exclusion (since 0.70.0).
-
-### Rego result filtering
-
-Rego processing can ignore findings by type, and misconfiguration scanning
-accepts a configurable Rego error limit (since 0.68.0).
+(0.68.0) Rego ignore policies can filter findings by type.

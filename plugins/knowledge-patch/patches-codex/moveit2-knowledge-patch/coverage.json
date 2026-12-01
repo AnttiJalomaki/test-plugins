@@ -2,18 +2,18 @@
   "patch": "moveit2-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T12:58:27Z",
+  "built_at": "2026-12-01T01:18:52Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "motion-planning-foundations": {
-      "kind": "unversioned",
+    "jazzy-release": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "ompl-and-pilz-plugins": {
-      "kind": "unversioned",
+    "2.15.0": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
@@ -22,7 +22,17 @@
       "codex": "gaps",
       "build": "included"
     },
-    "moveit-task-constructor": {
+    "distribution-status": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "motion-planning": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "motion-planning-foundations": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -32,17 +42,42 @@
       "codex": "gaps",
       "build": "included"
     },
+    "moveit-task-constructor": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "ompl-and-pilz-plugins": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "planner-plugins": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "planning-pipelines": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "ros-distribution-matrix": {
       "kind": "unversioned",
       "codex": "fully-known",
       "build": "omitted"
     },
-    "jazzy-release": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
+    "servo": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
-    "2.15.0": {
+    "task-constructor": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-11-moveit-2-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

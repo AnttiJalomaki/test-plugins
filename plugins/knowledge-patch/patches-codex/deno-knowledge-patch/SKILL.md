@@ -1,223 +1,205 @@
 ---
 name: deno-knowledge-patch
 description: Deno
-version: "2.9.0"
+version: "2.9.8"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Deno Knowledge Patch
+# Deno Compatibility Guidance
 
-Use this skill when choosing Deno APIs, CLI flags, configuration, dependency behavior, or compatibility surfaces. Read the relevant topic reference before changing a project because several commands, APIs, stability gates, and defaults changed during Deno 2.
-
-## Working approach
-
-1. Inspect `deno --version`, `deno.json` or `deno.jsonc`, `package.json`, `deno.lock`, workspace configuration, and CI commands.
-2. Open every reference relevant to the requested change; later version-attributed guidance supersedes earlier behavior only where it explicitly says so.
-3. Preserve the project's chosen manifest and node-modules layout. Keep manifest and lockfile changes together.
-4. Keep permissions narrow. Do not add `-A` merely to silence a failure.
-5. Verify with the smallest applicable commands: `deno check`, `deno lint`, `deno fmt --check`, `deno test`, and the requested build, package, or deploy command.
+Load this skill when migrating Deno code, managing dependencies and workspaces,
+configuring permissions, building executables, or working with Deno's tools and
+runtime APIs. Use the topic references for complete guidance and examples;
+their batch attributions distinguish version-dependent behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Build, publish, and deploy](references/build-publish-and-deploy.md) | `deno compile`, bundling, transpilation, tarballs, publication, and deployment |
-| [Dependencies and workspaces](references/dependencies-and-workspaces.md) | Manifests, registries, npm/JSR resolution, lockfiles, installs, updates, catalogs, and workspaces |
-| [Desktop and ecosystem](references/desktop-and-ecosystem.md) | Desktop applications, Jupyter, Fresh, Deploy, Sandbox, JSR consumers, and platform releases |
-| [Deno 2 migration](references/migration.md) | Removed APIs, configuration validation, changed defaults, and runtime baselines |
-| [Networking, servers, and observability](references/networking-and-observability.md) | HTTP, sockets, TLS, WebSockets, QUIC, OpenTelemetry, inspectors, and profiling |
-| [Node compatibility](references/node-compatibility.md) | CommonJS, globals, timers, Node modules, filesystem, workers, networking, SQLite, tests, and diagnostics |
-| [Permissions and dependency security](references/permissions-and-security.md) | Permission sets, precedence, tracing, brokers, audits, lifecycle trust, and dependency hardening |
-| [Runtime and Web APIs](references/runtime-and-web-apis.md) | Filesystem, WebAssembly, Temporal, cryptography, graphics, subprocesses, events, and Web APIs |
-| [Testing, coverage, linting, and formatting](references/testing-lint-and-format.md) | Tests, snapshots, retries, sharding, coverage, benchmarks, lint plugins, and formatting |
-| [Type checking, tasks, CLI, and editor tooling](references/tooling-and-editor.md) | TypeScript configuration, checking, tasks, caching, upgrades, and language-server behavior |
+| [Migration](references/migration.md) | Configuration, command placement, caches, changed declarations |
+| [Dependencies and workspaces](references/dependencies-and-workspaces.md) | npm and JSR, manifests, registries, lockfiles, catalogs, local links |
+| [Permissions and security](references/permissions-and-security.md) | Scoped permissions, import and network checks, audits, dependency age, scripts |
+| [Build, publish, and deploy](references/build-publish-and-deploy.md) | Compile assets, bundles, declarations, npm tarballs, JSR publishing, deployment |
+| [Testing, lint, and format](references/testing-lint-and-format.md) | Native and Node tests, snapshots, coverage, lint plugins, formatting |
+| [Tooling and editor](references/tooling-and-editor.md) | Type checking, tasks, preloads, watching, debugger, upgrades, editor, Jupyter |
+| [Networking and observability](references/networking-and-observability.md) | Servers, fetch, TLS, proxies, WebSockets, QUIC, OpenTelemetry |
+| [Runtime and Web APIs](references/runtime-and-web-apis.md) | Imports, workers, cloning, streams, Web Crypto, graphics, files, subprocesses |
+| [Node compatibility](references/node-compatibility.md) | Modules, filesystem, SQLite, HTTP/TLS, processes, workers, crypto, native addons |
+| [Desktop and ecosystem](references/desktop-and-ecosystem.md) | Desktop windows and packaging, Fresh, Sandbox, Deploy, Subhosting, KV |
 
-## Migrate breaking surfaces first
+## Breaking changes and deprecations
 
-### Replace removed commands and flags
+- The `importMap` field in `deno.json` accepts local files only. Save a remote
+  map alongside the config and set `"importMap": "./import_map.json"`.
+- Deno rejects unsupported `compilerOptions`. Type checking enables
+  `noImplicitOverride` by default; overriding methods need `override`.
+  The override check is skipped for remote modules.
+- Put subcommand flags after the subcommand: `deno run --allow-read main.ts`.
+  Putting `--allow-read` before `run` produces an error.
+- Rename `patch` to `links` in `deno.json` to avoid a deprecation warning for
+  local package overrides, for example `"links": ["../cowsay"]`.
+- Global `setTimeout()` and `setInterval()` return Node timer objects by
+  default. Use `ReturnType<typeof setTimeout>` for a stored timeout handle.
+- Deno removed `fs.promises.fstat`. Call `fileHandle.stat()` for a file opened
+  with `node:fs/promises`.
+- The `Hash` and `Hmac` constructors are deprecated. Use `createHash()` and
+  `createHmac()` from `node:crypto`.
+- `Duplex.toWeb()` from `node:stream` emits `DEP0201` when called with the
+  `type` option.
+- `deno fmt` formats HTML by default and drops indented `.sass` support.
+  Markup, CSS, and SQL formatters change only whitespace and pass malformed
+  input through.
+- `deno publish` continues processing a workspace after one package fails.
+  A failed publish command can leave some packages published.
 
-- Remove `deno vendor` workflows.
-- Do not assume `deno bundle` is still absent: it returned as an experimental esbuild-backed command with npm and JSR support.
-- Replace `deno cache <entrypoint>` with `deno install --entrypoint <entrypoint>` when an explicit entry point must be cached.
-- Remove obsolete `--allow-hrtime`, `--allow-none`, `--trace-ops`, `--ts`, generic `--unstable`, and `--lock-write` uses.
-- Distinguish the removed generic `--jobs` flag from the later `deno task --jobs` workspace-concurrency option.
-- Use feature-specific unstable flags or configuration entries where a feature remains gated.
+## Changed defaults in tests and HTTP servers
 
-### Replace removed runtime APIs
+`Deno.test()` defaults both `sanitizeOps` and `sanitizeResources` to `false`.
+Enable them per test with `{ sanitizeOps: true, sanitizeResources: true }`,
+per module with `Deno.test.sanitizer({ ops: true, resources: true })`, or
+project-wide under `test` in `deno.json`.
 
-- Replace `Deno.run()` with `Deno.Command` or the current subprocess APIs.
-- Replace `Deno.serveHttp()` with `Deno.serve()`.
-- Replace `Deno.isatty()` with the applicable terminal property.
-- Use `Deno.FsFile` methods, Web streams, and current filesystem helpers instead of removed resource IDs, `Deno.File`, `Deno.Buffer`, reader/writer interfaces, and resource-oriented free functions.
-- Do not construct `Deno.FsFile` directly or read `.rid` properties.
-- Move WebGPU window dimensions to the `UnsafeWindowSurface` constructor.
-- Replace removed TLS certificate-file and certificate-chain option fields with current TLS options.
+Automatic response compression in `Deno.serve()` is off by default. Set
+`DENO_SERVE_AUTOMATIC_COMPRESSION=1` process-wide or enable it per server:
 
-### Reconcile stricter checking and configuration
-
-- Unsupported `compilerOptions` now fail validation.
-- Add `override` where `noImplicitOverride` requires it.
-- Narrow caught values before use because catch variables are `unknown`.
-- Do not use remote import maps or the removed `files` field in `deno.json`.
-- Account for `tsconfig.json` discovery, project references, `rootDirs`, `paths`, `types`, `extends`, `include`, `exclude`, and per-workspace-member compiler options.
-- Update Buffer and typed-array annotations when generic backing-buffer types expose `ArrayBuffer` versus `SharedArrayBuffer` differences.
-- Do not remain on Deno 2.3.0 when its incorrect build metadata matters; upgrade to 2.3.1.
-
-### Recheck changed defaults
-
-- Timer handles are Node-style `NodeJS.Timeout` objects, not numeric IDs.
-- Run `deno fmt .` when formatting without discovered configuration or explicit files.
-- Test operation and resource sanitizers default off; enable them when a suite relies on leak checks.
-- `Deno.serve()` response compression is opt-in through `automaticCompression` or `DENO_SERVE_AUTOMATIC_COMPRESSION`.
-- `Deno.listenDatagram()` defaults to `0.0.0.0`; specify a hostname if binding all interfaces is undesirable.
-- npm dependency resolution applies a default minimum release age unless configuration changes or disables it.
-- Automatically decompressed responses retain `content-encoding` and `content-length`; the latter is not the decoded body size.
-
-## Manage dependencies deliberately
-
-### Choose the target manifest
-
-- Let package commands use Deno's selected project manifest, or force `package.json` with `--package-json`.
-- Set `preferPackageJson` when package-management commands should consistently target `package.json`.
-- Package arguments without a registry prefix default to npm; use `jsr:` for JSR packages and explicit imports.
-- Use `--save-exact` or `--exact` when the default caret range is too broad.
-- Use `.npmrc` for scoped registries, authentication, mTLS, minimum release age, and trust-policy controls.
-
-### Install and update reproducibly
-
-```sh
-deno install
-deno update
-deno update --lockfile-only
-deno ci
+```ts
+Deno.serve({ automaticCompression: true }, () => new Response("Hello"));
 ```
 
-- `deno ci` requires a lockfile, removes `node_modules`, and enforces frozen resolution.
-- `deno install --lockfile-only` resolves and updates the lock without fetching or installing packages.
-- `deno install --prod` omits development dependencies and type packages.
-- Use `--os` and `--arch` to resolve target-specific optional dependencies for another platform.
-- Inspect declared dependencies with `deno list` and resolution paths with `deno why`.
+Relying on `Deno.serve()` aborting `request.signal` after a successful response
+triggers a one-time deprecation warning. Run with `--unstable-no-legacy-abort`
+or set `{"unstable": ["no-legacy-abort"]}` in `deno.json` to opt into the new
+behavior where a successful response leaves the signal unaborted.
 
-### Configure workspaces and local packages
+Streamed HTTP response bodies must emit `Uint8Array` chunks. Pipe a string
+stream through `new TextEncoderStream()` before passing it to `Response`.
+Deno truncates a streaming response at its declared `Content-Length`.
+If the stream's byte count is unknown, let the server choose its framing.
 
-- A workspace may combine `deno.json` and `package.json` members.
-- Put shared versions in `catalog` or named `catalogs`; members use `catalog:` specifiers.
-- Use `links` for local npm redirects; older `patch` configuration is deprecated.
-- Choose isolated or hoisted `node_modules` through `nodeModulesLinker` based on tool expectations.
-- Set `jsrDepsInNodeModules` only when Node-oriented tools need complete JSR tarballs and physical assets.
+## Permission configuration and checks
 
-## Build and distribute
+- Select a named permission set with `deno run -P=data main.ts` or
+  `deno run --permission-set=data main.ts`; bare `-P` selects `default`.
+  Permissions under `test`, `bench`, or `compile` also use `-P`.
+  With `test.permissions` configured, `deno test` needs `-P` or explicit flags.
+- A more specific `--allow-*` entry overrides a matching `--deny-*` entry:
+  `deno run --deny-read=./data --allow-read=./data/public.json main.ts`.
+- `--no-prompt` also disables prompts from `Deno.permissions.request()`.
+- Double literal commas in permission paths: granting
+  `--allow-read=data/a,,b.csv` permits reads of `data/a,b.csv`.
+- Unix-domain socket operations require `--allow-net`, including Unix socket
+  proxies. Rules can use `--allow-net=unix:/var/run/app.sock`.
+- `fetch()` and `WebSocket` check resolved IPs against `--deny-net`;
+  remote imports check resolved IPs against `--deny-import`.
+- Opening a file with creation enabled requires write permission.
+  CommonJS resolution checks read permissions for paths it needs to inspect.
+  Compiled executables check read permissions for dynamic local imports from
+  disk; grant needed paths with `deno compile --allow-read`.
+- The experimental permission broker uses `DENO_PERMISSION_BROKER_PATH`.
+  While active, it ignores all `--allow-*`, `--deny-*`, and `--ignore-*` flags.
 
-### Bundle or transpile
+## Dependencies, workspaces, and supply-chain controls
 
-```sh
-deno bundle --platform browser --outdir dist app.ts
-deno transpile src/mod.ts --outdir dist --source-map separate --declaration
-```
+Bare names in `deno add`, `deno install`, and global installs resolve through
+npm. Use `jsr:` for explicit JSR dependencies. A root `workspace` array can
+mix directories containing `package.json` and `deno.json` and can use globs.
 
-- Use `deno bundle` for a dependency graph; use `deno transpile` to strip types without bundling, rewriting modules, or loading project configuration.
-- HTML bundle entries discover module scripts and global CSS and rewrite them to hashed assets.
-- Use `--declaration` for rolled-up declaration output and `--keep-names` when generated names must remain stable.
+- `deno ci` requires `deno.lock`, removes existing `node_modules`, and installs
+  in frozen mode. It accepts `--prod` and `--skip-types`.
+- `deno install --prod` skips both `devDependencies` and `@types/*` packages.
+- `deno update --lockfile-only` updates resolved versions in `deno.lock`
+  while leaving manifest declarations intact.
+- `deno list` shows requirements and resolved versions; `deno why qs` shows
+  installed versions and the dependency paths leading to them.
+- Root `catalog` and `catalogs` entries define shared dependency ranges.
+  Members use `catalog:` or `catalog:<name>` in `package.json` declarations.
+- Set `{"preferPackageJson": true}` in `deno.json` to direct `deno add`,
+  `deno install`, and `deno remove` changes to `package.json`.
+- New npm resolutions default to a 24-hour minimum release age unless
+  configured. Set `min-release-age=0` in `.npmrc` to opt out.
+- `--min-dep-age` aliases `--minimum-dependency-age`.
+  `deno install --min-dep-age=120` requires newly resolved versions to be at
+  least 120 minutes old; out-of-range configuration values are rejected.
+- `deno audit` checks npm and JSR dependencies for known vulnerabilities.
+  `deno audit fix` upgrades affected npm dependencies to the nearest patched
+  versions within their constraints and separately reports upgrades outside them.
+- `deno approve-scripts` selects packages allowed to run lifecycle scripts
+  and saves `allowScripts` in `deno.json`.
+- `deno x` defaults to `--allow-all` when no permission flags are passed.
+  Accepting its download prompt also allows lifecycle scripts to run.
+  `deno x --ignore-scripts npm:prettier --version` skips install scripts.
 
-### Compile executables
+## Tests, snapshots, coverage, and lint
 
-```sh
-deno compile --include assets/ --output app main.ts
-```
+- `t.assertSnapshot()` inside `Deno.test()` compares against
+  `__snapshots__/<test file>.snap` without requesting filesystem permissions
+  for that path. `deno test -u` regenerates snapshots; full updates prune stale entries.
+- `deno test --changed`, `deno test --changed=origin/main`, and
+  `deno test --related=src/util.ts` select tests through dependency relationships.
+  Lockfile, config, import map, or `package.json` changes trigger a full run.
+- `deno test --retry=2` permits two extra attempts on failure;
+  `deno test --repeats=5` requires five extra runs to pass.
+- `deno test --shard=2/3` selects the second of three balanced groups.
+  Shards are 1-based, assigned before shuffling; an empty shard succeeds.
+- `Deno.test.each(cases)(name, fn)` registers a filterable test for each case.
+- `deno test --coverage --coverage-threshold=90` fails on a coverage shortfall.
+  `deno test --coverage --coverage-raw-data-only` collects only raw data.
+- `no-unversioned-import` is in the recommended lint set. The automatic
+  `workspace` set's `no-import-prefix` flags inline `npm:`, `jsr:`, and `https:`
+  specifiers; declare dependencies in a manifest and import by bare name.
+- `no-process-global` and `no-node-globals` are opt-in lint rules.
+  The lint plugin API remains unstable; plugins have `env` and `read` permissions.
 
-- Use `--include` for resolved embedded assets and `--include-as-is` for verbatim files or directories.
-- Put reusable asset selection under `compile.include` and `compile.exclude` in `deno.json`.
-- Use `--self-extracting` when native add-ons or Node APIs need a real filesystem.
-- Experimental `--bundle` with `--minify` can shrink npm-heavy executables through tree shaking.
-- Set `--app-name` when compiled KV, local-storage, or Cache data needs stable application identity.
+## Build, publish, and deploy
 
-### Package, publish, and deploy
+- `deno compile --include ./names.csv --include ./data/ main.ts` embeds assets.
+  Read them with filesystem APIs and paths relative to `import.meta.dirname`.
+- `deno compile --include-as-is dist/ --allow-read server.ts` embeds assets
+  verbatim alongside modules processed by `--include`.
+- `deno compile .` detects supported frameworks, runs `deno task build`, and
+  generates a standalone entry point.
+- The unstable `deno compile --bundle --minify main.ts` bundles and minifies
+  before embedding; workers receive separate bundles.
+- `deno bundle --outdir dist index.html` bundles referenced scripts,
+  rewrites their paths, and links bundled CSS imported by scripts.
+- `deno bundle mod.ts --outdir dist --declaration` emits JavaScript and one
+  declaration file per entry point with re-exports inlined.
+- `Deno.bundle()` is experimental and requires `--unstable-bundle`.
+  It honors the calling runtime's file permissions.
+- `deno pack --output my-package.tgz` creates an npm-publishable tarball.
+  It preserves `Deno.*` calls and no longer injects `@deno/shim-deno`;
+  include that shim explicitly if the npm package relies on it under Node.
+- `deno publish` at the workspace root determines package order from
+  dependencies. Set `"publish": false` to exclude a package from JSR publishing.
+- `deploy.include` and `deploy.exclude` control uploaded files.
+  `deno deploy` selects the latest deploy CLI release from JSR.
 
-- `deno pack` emits an npm tarball with transpiled exports, declarations, rewritten specifiers, and selected publish assets.
-- Set `"publish": false` on private workspace members.
-- Packages containing text or byte imports cannot be published.
-- Deployment `include` and `exclude` filters select uploaded files, including workspace-member entries.
+## Tasks, imports, and runtime features
 
-## Test, lint, and format
+Task `dependencies` name prerequisites in the same package; independent tasks
+run in parallel, shared prerequisites run once, and cycles are rejected.
+`deno task --recursive --jobs 1 build` runs workspace tasks sequentially.
+`deno task --if-present build` succeeds when the task is missing.
+For command tasks, `files` and optional `output` globs enable caching when
+at least one input file matches; see the task reference for cache-key inputs.
 
-```sh
-deno check .
-deno lint
-deno fmt --check .
-deno test --coverage
-```
+Text imports using `with { type: "text" }` work without an unstable flag.
+Byte imports using `with { type: "bytes" }` and CSS stylesheet imports using
+`with { type: "css" }` require `--unstable-raw-imports`.
+`Temporal` and `BroadcastChannel` are stable.
 
-- Use lifecycle hooks, per-test timeouts, retries, repeats, parameterized cases, and built-in snapshots instead of recreating those mechanisms.
-- Use `--changed`, `--related`, and `--shard=<index>/<count>` for selective or distributed test runs.
-- Configure line, branch, and function coverage thresholds when CI must enforce minimums.
-- Coverage can include ordinary `deno run` entry points and workers and can report function coverage.
-- Configure lint plugins through `lint.plugins`; their selector, comment, fix, and permission surfaces are Deno-specific and not fully ESLint-compatible.
-- Set explicit formatter policies for named-specifier sorting, JSON trailing commas, embedded languages, and `.editorconfig` precedence.
+Set `OTEL_DENO=1` to enable stable OpenTelemetry instrumentation without
+`--unstable-otel`. Instrumentation covers `console.log()`, `Deno.serve()`,
+and `fetch()`; custom metrics and spans use `npm:@opentelemetry/api`.
+The networking reference covers exporters, sampling, and span limits.
 
-## Use Node compatibility intentionally
+## Desktop and ecosystem entry points
 
-- Deno can run ESM Node projects with `package.json`, npm workspaces, `node_modules`, and Node-API add-ons under Deno permissions.
-- Let `.js` CommonJS detection follow the nearest `package.json`; enable compatibility fallback only when automatic detection is insufficient.
-- Prefer `node:` for built-in imports even though bare built-ins now resolve without a flag.
-- Expect global `Buffer`, `global`, `setImmediate`, and `clearImmediate`, plus Node-style timer handles.
-- Check the Node reference before adding shims: filesystem, workers, IPC, module hooks, VM modules, networking, TLS, SQLite, tests, diagnostics, and cryptography have expanded.
-- Use synchronous `module.registerHooks()` for supported custom resolution and loading; the deprecated `module.register()` API is intentionally unavailable.
-
-## Keep permissions and supply-chain controls narrow
-
-```json
-{
-  "permissions": {
-    "local-data": { "read": ["./data"], "write": ["./data"] }
-  }
-}
-```
-
-```sh
-deno run -P=local-data main.ts
-deno audit
-```
-
-- Named permission sets are never selected implicitly; opt in with `-P`.
-- Use `--ignore-read` or `--ignore-env` when a dependency should observe a denied resource as absent.
-- `DENO_TRACE_PERMISSIONS` is diagnostic and expensive; `DENO_AUDIT_PERMISSIONS` records checks.
-- Use `deno approve-scripts` for explicit persisted lifecycle-script trust.
-- Combine audits, vulnerability fixes, minimum release age, and `trust-policy=no-downgrade` according to the project threat model.
-- An active permission broker replaces CLI allow, deny, and ignore flags.
-
-## Operate servers and telemetry
-
-- Configure `DENO_SERVE_ADDRESS`, `DENO_AUTO_SERVE`, `--open`, startup callbacks, backlog, and explicit compression for the hosting environment.
-- Custom `Deno.HttpClient` transports support Unix sockets, Linux vsock, proxies, and bound local addresses; grant network permission where required.
-- Happy Eyeballs connection racing is on by default; disable it only when the environment requires sequential address-family selection.
-- Deno-specific WebSockets can send custom headers or use an HTTP client, unlike browser WebSocket constructors.
-- Enable built-in OpenTelemetry with `OTEL_DENO`; select OTLP or console output and configure sampling and limits with the documented environment variables.
-- Protect inspector captures, CPU profiles, permission logs, and TLS session-key logs because they can contain sensitive data.
-
-## Use modern runtime features
-
-- Use stable `Temporal` directly.
-- Import Wasm as a typed module, or use source-phase syntax for a compiled `WebAssembly.Module`.
-- Text import attributes are stable; byte and CSS imports retain stability gates.
-- Prefer `using` for disposable resources when lexical cleanup fits.
-- Transfer streams, requests, and responses rather than serializing them when worker ownership can move.
-- Feature-detect newer cryptographic algorithms with `SubtleCrypto.supports()`.
-- Use Web Locks for named shared or exclusive coordination scoped to an async callback.
-
-## Automate tasks and editor workflows
-
-- Object-form tasks can declare descriptions and dependencies; dependencies run first and shared dependencies run once.
-- Add `files` and `output` to cache deterministic tasks, including every environment input that affects the result.
-- Control workspace parallelism with `deno task --jobs`; use `--if-present`, wildcards, exclusions, and `--env-file` as needed.
-- Run `deno check` without arguments for the current project, `--watch` for continuous checking, and `--check-js` for JavaScript without file comments.
-- Expect project-local formatting and compiler settings to affect the language server and auto-import discovery.
-- Verify upgrades by checksum when required; prefer stable runtime artifacts over pull-request builds for production.
-
-## Treat desktop support as experimental
-
-- Use `deno desktop` only when experimental APIs and packaging are acceptable.
-- Choose the operating-system webview for smaller native integration or CEF for a bundled, consistent browser engine.
-- Read the desktop reference before using windows, trays, docks, dialogs, bindings, deep links, auto-update, cross-target packaging, or framework adapters.
+`deno desktop main.ts` opens an experimental native desktop app.
+The system webview is the default backend; `--backend cef` bundles Chromium.
+`Deno.BrowserWindow`, `Deno.Tray`, macOS `Deno.Dock`, and `Deno.autoUpdate()`
+provide window, tray, dock, and update APIs. The desktop reference contains
+framework integration, packaging, binding, Fresh, Sandbox, and hosting guidance.

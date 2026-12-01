@@ -1,48 +1,62 @@
 # Activity and Effect Events
 
-The Activity and Effect Event behavior below is attributed to batch `19.2-guide`.
+## Activity visibility and hydration
 
-## Pre-render and hydrate with Activity
+### Activity pre-rendering and hydration
 
-An initially hidden `<Activity>` renders its children at low priority without mounting their Effects. It can warm Suspense-enabled data, `lazy` code, or a cached Promise read with `use`; a fetch started from an Effect does not run while the Activity is initially hidden.
+*Source batch: `19.2-guide`.*
 
-```jsx
-<Activity mode={activeTab === "posts" ? "visible" : "hidden"}>
-  <Posts />
-</Activity>
-```
+An initially hidden `<Activity>` can pre-render lazy components and warm Suspense-enabled data on the client. Fetches started in Effects wait until the boundary becomes visible. Server HTML omits the children of hidden boundaries, and even an always-visible `<Activity>` lets React hydrate its children separately and prioritize them when a user interacts.
 
-Hidden children retain component and DOM state. React cleans up their Effects while hidden and recreates those Effects when the Activity is revealed.
+### Hidden Activity DOM behavior
 
-Server rendering depends on the initial mode:
+*Source batch: `19.2-guide`.*
 
-- A hidden Activity is omitted from the response and client-rendered while the visible page hydrates.
-- A visible Activity remains in the HTML, but forms a selective-hydration boundary whose contents are deprioritized until needed. An always-visible Activity can therefore isolate slower hydration work.
-
-## Clean up DOM-owned behavior
-
-Hidden Activity content uses `display: none` and retains its DOM. Browser-owned behavior in `<video>`, `<audio>`, and `<iframe>` elements can continue after React cleans up Effects. Components that use these elements must stop that behavior explicitly in Effect cleanup. Apart from retained component and DOM state, treat hidden Activity children conceptually as unmounted.
-
-## Keep Effect Events local
-
-`useEffectEvent` returns a callback that reads the latest committed props and state without turning those values into Effect dependencies.
+A hidden Activity that renders only bare text produces no DOM output. Retained DOM elements such as `<video>` can keep playing after they are hidden, so use a layout Effect cleanup when playback needs to stop as the UI hides.
 
 ```jsx
-const onConnected = useEffectEvent(() => {
-  showNotification("Connected", theme);
-});
+import { useLayoutEffect, useRef } from "react";
 
-useEffect(() => {
-  const connection = connect(roomId, onConnected);
-  return () => connection.disconnect();
-}, [roomId]);
+function Video({ src }) {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const video = ref.current;
+    return () => video.pause();
+  }, []);
+  return <video ref={ref} controls src={src} />;
+}
 ```
 
-The returned callback intentionally changes identity on every render. Follow all of these constraints:
+### Hidden Activity boundaries
 
-- Do not put it in a dependency array.
-- Do not call it during render or from an ordinary event handler.
-- Do not pass it to another component or Hook.
-- Call it only from an Effect or another Effect Event in the same component.
+*Source batch: `2026-09-react-release-notes`.*
 
-`useEffect`, `useLayoutEffect`, and `useInsertionEffect` may call Effect Events. A custom Hook can wrap a callback it receives in its own `useEffectEvent`, keeping that event local to the custom Hook's Effect.
+Hiding an `<Activity>` now hides its portals, prevents metadata hoisting from its subtree, and keeps render errors inside the hidden boundary from reaching the visible UI. React 19.3 also adds Activity support to the Server Components renderer. [Portals](https://github.com/react/react/pull/35091) · [Metadata](https://github.com/react/react/pull/34983) · [Errors](https://github.com/react/react/pull/35074) · [Server Components](https://github.com/react/react/pull/34697)
+
+## Effect Events and Effect lifetimes
+
+### Effect Event identity
+
+*Source batch: `19.2-guide`.*
+
+`useEffectEvent` returns a new function identity on every render, so omit it from dependency arrays. Keep calls local to the defining component or custom Hook, inside `useEffect`, `useLayoutEffect`, `useInsertionEffect`, or another Effect Event. An Effect can register a listener that calls the event later and reads the latest committed values.
+
+### Strict Mode Effects during hydration and Fast Refresh
+
+*Source batch: `2026-09-react-release-notes`.*
+
+Strict Mode replays Effects in development during hydration and after Fast Refresh. Moving an already-mounted child by itself now preserves its Effects. [Hydration](https://github.com/react/react/pull/35961) · [Fast Refresh](https://github.com/react/react/pull/35962) · [Moved children](https://github.com/react/react/pull/36948)
+
+## Transition scheduling and suspended reads
+
+### Independent transitions
+
+*Source batch: `2026-09-react-release-notes`.*
+
+Unrelated transitions render independently. If one transition suspends, another can commit while the first is still pending. [Transition scheduling](https://github.com/react/react/pull/37290)
+
+### Conditional `use()` warning
+
+*Source batch: `2026-09-react-release-notes`.*
+
+React warns in development when a suspended component appears to unblock by skipping a conditional `use()` call. Keep the read on any branch where rendering needs to wait for that value. [Conditional use warning](https://github.com/react/react/pull/37104)

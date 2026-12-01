@@ -1,83 +1,111 @@
 # Testing Durable Objects
 
-## Configure Workers Vitest 4
+## Workers test integration dependencies and bindings
 
-Install `vitest@^4.1.0` with `@cloudflare/vitest-pool-workers`. Add
-`cloudflareTest()` to the Vite plugin list and point it to the Wrangler
-configuration that declares the Durable Object bindings and migrations.
+### Vitest dependency for Durable Object tests
 
-```ts
-export default defineConfig({
-  plugins: [
-    cloudflareTest({
-      wrangler: { configPath: "./wrangler.jsonc" },
-    }),
-  ],
-});
+Install Vitest 4.1 or a compatible 4.x version with the Workers test integration.
+
+```sh
+npm i -D vitest@^4.1.0 @cloudflare/vitest-pool-workers
 ```
 
-## Type test bindings
+### Type the test environment bindings
 
-Include `@cloudflare/vitest-pool-workers/types` in the test TypeScript
-configuration. Augment `cloudflare:workers` so the test runtime's `env` uses
-the project's binding types.
+Set `moduleResolution` to `bundler` and include `@cloudflare/vitest-pool-workers/types` in the test TypeScript configuration's `compilerOptions.types`. Include the generated Worker declarations and augment `ProvidedEnv` in `cloudflare:workers` with the Worker's binding interface.
 
 ```ts
+// test/env.d.ts
+import type { Env } from "../src/index";
+
 declare module "cloudflare:workers" {
   interface ProvidedEnv extends Env {}
 }
 ```
 
-## Test the Worker or a stub at the right boundary
+## Workers Vitest plugin setup
 
-Use `exports.default.fetch()` to test the default Worker's HTTP handler and its
-Durable Object routing. Use a binding from `env` when the test should call a
-Durable Object stub directly.
+### Workers Vitest plugin dependency and types
 
-```ts
-const response = await exports.default.fetch(
-  "http://example.com?id=http-test",
-  { method: "POST" },
-);
+Install `@cloudflare/vitest-plugin` for the `cloudflareTest()` setup. In `test/tsconfig.json`, include `@cloudflare/vitest-plugin/types` in `compilerOptions.types`.
+
+```sh
+npm i -D @cloudflare/vitest-plugin
 ```
 
-## Account for storage persistence and isolation
+### Workers Vitest plugin configuration
 
-Repeated access to the same named object across tests in one file sees earlier
-stored data. Distinct object IDs have independent storage. Evicting instances
-does not delete this persisted data.
-
-## Run scheduled alarms immediately
-
-`runDurableObjectAlarm(stub)` immediately executes a scheduled future alarm and
-returns `true`. It returns `false` when no alarm remains.
+Register `cloudflareTest()` from `@cloudflare/vitest-plugin` in `vitest.config.ts` and point it at the Wrangler configuration. In test files, import `env` from `cloudflare:workers` and Durable Object test helpers from `cloudflare:test`.
 
 ```ts
-const ran = await runDurableObjectAlarm(stub);
-expect(ran).toBe(true);
-expect(await runDurableObjectAlarm(stub)).toBe(false);
+import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import { defineConfig } from "vitest/config";
+
+export default defineConfig({
+  plugins: [cloudflareTest({ wrangler: { configPath: "./wrangler.jsonc" } })],
+});
 ```
 
-## Exercise eviction paths
+## Requests, storage, and object IDs
 
-`@cloudflare/vitest-pool-workers` 0.16.20 and later exports
-`evictDurableObject` and `evictAllDurableObjects` from `cloudflare:test`
-(2026). The targeted helper normally simulates eviction with WebSocket
-hibernation; pass `{ webSockets: "close" }` to test the non-hibernating path.
+### Exercise the Worker's HTTP handler from a test
+
+Import `exports` from `cloudflare:workers` to send requests through the Worker's default handler and exercise its routing to Durable Objects.
 
 ```ts
-import {
-  evictAllDurableObjects,
-  evictDurableObject,
-} from "cloudflare:test";
+import { exports } from "cloudflare:workers";
 
-const stub = env.COUNTER.getByName("my-counter");
-await evictDurableObject(stub);
+const response = await exports.default.fetch("http://example.com?id=http-test", {
+  method: "POST",
+});
+```
+
+### Durable Object storage is shared within a test file
+
+Tests in the same file that use the same object ID see each other's persisted writes. Use a fresh ID for each test that needs empty storage.
+
+### List Durable Object IDs in a test namespace
+
+Call `listDurableObjectIds()` from `cloudflare:test` with the namespace binding to inspect the IDs of objects created during tests. Compare returned IDs with `id.equals()`.
+
+```ts
+import { listDurableObjectIds } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+
+const ids = await listDurableObjectIds(env.COUNTER);
+```
+
+## Eviction and alarms
+
+### Evict objects and reset instance state
+
+Attribution: `2026`.
+
+Starting with `@cloudflare/vitest-pool-workers` 0.16.20, `cloudflare:test` can evict an object by stub or evict all running objects in evictable namespaces. WebSockets hibernate by default during eviction, and `webSockets: "close"` closes them.
+
+```ts
+import { evictDurableObject, evictAllDurableObjects } from "cloudflare:test";
+
 await evictDurableObject(stub, { webSockets: "close" });
 await evictAllDurableObjects();
 ```
 
-Before teardown, `evictDurableObject()` waits up to 30 seconds for in-flight
-requests to drain. It resets in-memory state but preserves durable storage.
-`evictAllDurableObjects()` likewise resets running instances without deleting
-persisted data.
+Test-triggered eviction waits up to 30 seconds for in-flight requests to drain. The next call through the same stub uses a fresh instance with its persisted storage intact.
+
+### Run a scheduled alarm on demand
+
+`runDurableObjectAlarm(stub)` fires a pending alarm immediately. It resolves to `true` if an alarm ran or `false` if none was scheduled.
+
+```ts
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { expect } from "vitest";
+
+await runInDurableObject(stub, async (_, state) => {
+  await state.storage.setAlarm(Date.now() + 60_000);
+});
+expect(await runDurableObjectAlarm(stub)).toBe(true);
+```
+
+### Restart local Wrangler after alarm code changes
+
+Durable Object alarm methods may fail after hot reload under `wrangler dev`. Restart the dev process after editing code when testing alarms.

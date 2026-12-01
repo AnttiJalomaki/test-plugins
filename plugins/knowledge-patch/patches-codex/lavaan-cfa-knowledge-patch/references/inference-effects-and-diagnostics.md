@@ -1,142 +1,145 @@
 # Inference, Effects, and Diagnostics
 
-Use this reference for missing-data auxiliaries, residual analysis, effects,
-structured-after-measurement inference, corrected tests, fit measures,
-prediction, modification diagnostics, and internal parameter inspection.
+## Model tests and fit measures
 
-## Auxiliary and conditional variables with missing data
+### Browne's residual-based test with ML
 
-Supply auxiliary variables for missing-data estimation with `aux`. In
-single-level continuous models, the following missing-data approaches support
-`conditional_x = TRUE`:
+*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
 
-- full-information maximum likelihood;
-- two-stage handling; and
-- robust two-stage handling.
+With `estimator = "ML"`, lavaan now computes the model-based normal-theory residual test (`"browne.residual.nt.model"`) by default and shows it alongside the conventional chi-square test in the summary.
 
-That support includes standard errors and the appropriate Gamma/NACOV matrix,
-not only parameter estimation. Keep `conditional_x` explicit when conditional
-covariate treatment is part of the analysis.
+### Corrected model-test statistics
 
-## Residual analysis
+*Attribution: `0.7-2`.*
 
-`lavResiduals(output = "text")` can display tables of the largest residuals.
-Residual output now includes per-element standard errors and z-tests.
+Foldnes–Moss–Grønneberg tests are now available. Select a Hayakawa test with `test = "mean.var.adjusted.corrected"` or `test = "scaled.shifted.corrected"`. See `?lavTest` and `?lavTestLRT`.
 
-```r
-residual_report <- lavResiduals(fit, output = "text")
-```
+### Robust score and Wald tests
 
-Residual analysis also supports:
+*Attribution: `0.7-2`.*
 
-- `conditional_x`;
-- multilevel models; and
-- a user-supplied saturated model through `h1`.
+With a robust estimator, `lavTestScore()` and `lavTestWald()` also report scaled, adjusted, and robust versions of their test statistics.
 
-Use the elementwise uncertainty when prioritizing residuals instead of ranking
-raw magnitudes alone.
+### Nesting and equivalence checks
 
-## Effects and defined-parameter uncertainty
+*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
 
-`lavEffects()` computes total, indirect, and direct effects. Its standard
-errors may use the delta method, Monte Carlo simulation, or bootstrap.
+Use `lavTestNET()` to test model nesting and equivalence. `lavTestLRT()` checks nesting with `check_nested = TRUE` and warns when the models were fitted to different data.
 
-For parameters defined with `:=`, set `se_def = "mc"` to request Monte Carlo
-standard errors and confidence intervals. Enable `se_delta_second_order` when
-the defined parameter requires the second-order delta option.
+### Goodness-of-fit index names
 
-Keep the effect calculation and its uncertainty method together when
-reporting results; the same point estimate can be paired with materially
-different uncertainty workflows.
+*Attribution: `0.7-2`.*
 
-## Structured-after-measurement inference
+`fitMeasures()` adds the Maydeu-Olivares et al. (2024) GFI. To retrieve the previous GFI and AGFI, use `lavaan::fitMeasures(fit, c("gfi_lisrel", "agfi_lisrel"))`.
 
-`sam()` supports several inference paths:
+### Fit indices with full-information ML
 
-- cluster-robust standard errors for clustered single-level data;
-- local standard errors and a corrected structural test for two-level models;
-- the Yuan-Chan rescaled test with `sam_method = "global"`;
-- `conditional_x = TRUE` with continuous or categorical data;
-- experimental `se = "twostep.huber.white"`;
-- `se = "local"` with PML; and
-- integration with fit measures, residuals, and modification-index tooling.
+*Attribution: `cfa-modeling`.*
 
-Select the standard-error and structural-test path from the sampling structure
-and SAM method rather than treating all `sam()` output as one inference mode.
+With `missing = "ML"` for continuous data, lavaan automatically fits the unrestricted (H1) model so the usual fit indices remain available.
 
-## Corrected and robust test statistics
+## Robust standard errors
 
-Foldnes-Moss-Gronneberg test statistics are available. Hayakawa statistics are
-selected with either of these exact values:
+### Robust standard errors for ordered and mixed data
 
-```r
-fit_mean_variance <- cfa(
-  model,
-  data = dat,
-  test = "mean.var.adjusted.corrected"
-)
+*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
 
-fit_scaled_shifted <- cfa(
-  model,
-  data = dat,
-  test = "scaled.shifted.corrected"
-)
-```
+WLSMV, ULSMV, and related estimators now use observed information for the sandwich bread with ordered data. Mixed ordered and continuous data also use observed derivatives for the continuous variables. Set `information_bread = "expected"` to reproduce the 0.7-2 standard errors.
 
-When a robust estimator is active, `lavTestScore()` and `lavTestWald()` report
-scaled, adjusted, and robust versions of their statistics.
+### Sandwich information and small-sample corrections
 
-## Goodness-of-fit index names
+*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
 
-`fitMeasures()` now reports the Maydeu-Olivares et al. GFI. The measures that
-previously occupied the GFI and AGFI names are now `gfi_lisrel` and
-`agfi_lisrel`.
+Use `information_bread` to choose the information matrix for the sandwich bread independently of the meat. Use `information_meat_hc` to select an HC1, HC2, or HC3 small-sample correction for robust standard errors.
 
-Request the intended name explicitly in downstream extraction code. A script
-that asks only for a generic GFI label may otherwise compare different
-statistics across lavaan versions.
+## Effects and defined parameters
 
-## Prediction and casewise distance diagnostics
+### Effect estimates and standard errors
 
-`lavPredict()` can return standard errors for categorical factor scores. It
-also accepts `newdata` for two-level models.
+*Attribution: `0.7-2`.*
 
-The `mdist` casewise Mahalanobis-distance diagnostics exposed through
-`lavPredict()` and `lavInspect()` support categorical and ordered data. These
-diagnostics therefore need not be restricted to continuous-only fits.
+`lavEffects()` estimates total, indirect, and direct effects with delta-method, Monte Carlo, or bootstrap standard errors.
 
-## Modification indices and equality constraints
+### Uncertainty for defined parameters
 
-`modindices()` examines candidate parameters that are currently fixed to
-zero. It does not provide the release test for equality constraints. Use
-`lavTestScore()` when the proposed change is to release one or more equality
-constraints.
+*Attribution: `0.7-2`.*
 
-```r
-mi <- modindices(fit, sort = TRUE, maximum_number = 5)
-loading_mi <- mi[mi$op == "=~", ]
+For parameters defined with `:=`, set `se_def = "mc"` to obtain Monte Carlo standard errors and confidence intervals. The new `se_delta_second_order` option enables the second-order delta method.
 
-score <- lavTestScore(fit)
-```
+## Structured-after-measurement models
 
-Choose the diagnostic from the current restriction:
+### Structured-after-measurement inference
 
-| Current restriction | Diagnostic |
-| --- | --- |
-| Parameter fixed to zero | `modindices()` |
-| One or more equality constraints | `lavTestScore()` |
+*Attribution: `0.7-2`.*
 
-## Inspecting the internal parameterization
+`sam()` now supports cluster-robust standard errors for single-level clustered data and local standard errors and a corrected structural test for two-level models. `sam_method = "global"` gains the Yuan–Chan rescaled test.
 
-With no `what` argument, `lavInspect()` returns model matrices whose nonzero
-integers identify free parameters. This makes the default result a free-
-parameter map rather than a matrix of fitted estimates.
+`conditional_x = TRUE` now works with continuous and categorical data, including ordinal indicators and ordered outcomes, with a corrected structural test and robust standard errors. `se = "twostep.huber.white"` is experimental, and `se = "local"` now also works with `estimator = "PML"`.
+
+### Missing data and truncation in local SAM
+
+*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+
+Local `sam()` models with latent interactions now accept `missing = "ml"`. The local options `lambda1_floor` and `lambda2_floor` provide debiased truncation of the lambda correction for small samples or low reliability, with standard errors that account for the truncation.
+
+### Inference for the local SAM structural model
+
+*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+
+Adjusted Hayakawa test statistics are now available for the structural part of local `sam()` models. With `se = "local"`, the structural sandwich now uses observed information for its bread.
+
+### Diagnostics for SAM fits
+
+*Attribution: `0.7-2`.*
+
+Pass a `sam()` fit to `fitMeasures()`, `lavResiduals()`, or `modindices()`.
+
+## Residuals and factor-score prediction
+
+### Residual diagnostics
+
+*Attribution: `0.7-2`.*
+
+`lavaan::lavResiduals(fit, output = "text")` shows tables of the largest residuals. The function provides standard errors and z-tests for individual residuals, supports conditional-x and multilevel models, and accepts a user-supplied saturated model through `h1`.
+
+### Factor-score prediction
+
+*Attribution: `0.7-2`.*
+
+`lavPredict()` can now return standard errors for categorical factor scores and accepts `newdata` for two-level models.
+
+### Factor-score transformation with categorical or incomplete data
+
+*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+
+`lavPredict(fit, transform = TRUE)` now also works for categorical fits and fits using `missing = "ml"`.
+
+### Casewise Mahalanobis distances
+
+*Attribution: `0.7-2`.*
+
+The `mdist` diagnostics in `lavPredict()` and `lavInspect()` now support categorical and ordered data.
+
+## Inspection and refitting
+
+### Parameter table extraction
+
+*Attribution: `cfa-groups-diagnostics`.*
+
+Use `what = "list"` to retrieve the parameter table with free-parameter indices, labels, starting values, estimates, and standard errors. The result is equivalent to `parTable(fit)`.
 
 ```r
-free_map <- lavInspect(fit)
-starts <- lavInspect(fit, what = "start")
-parameter_table <- lavInspect(fit, what = "list")
+lavaan::lavInspect(fit, what = "list")
 ```
 
-`what = "start"` returns starting-value matrices. `what = "list"` returns the
-full parameter table and is equivalent to `parTable(fit)`.
+### Inspection selectors for data, constraints, and random starts
+
+*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+
+`lavInspect()` and `lavTech()` now accept `what` selectors such as `"sampling_weights"` and `"patterns_stats"`, `"constraints"` and `"con_jac"` for constraints and their Jacobian, and `"rstarts"` for random-start results.
+
+### Unrestricted sample statistics for refitting
+
+*Attribution: `2026-10-lavaan-and-confirmatory-factor-analysis-release-notes`.*
+
+`lavH1()` computes unrestricted sample statistics with optional standard errors. Set `output = "lavMoments"` to obtain input for refitting from summary statistics alone, including two-stage and least-squares estimation.

@@ -1,224 +1,145 @@
 # CLI, Cloud, and Configuration
 
-## End-of-test summaries
+## Selecting scenarios and execution shortcuts
 
-### Disable the summary explicitly (since 1.3.0)
+### Run selected scenarios (2026-09-grafana-k6-release-notes)
 
-`--no-summary` and `K6_NO_SUMMARY` are deprecated. Select the `disabled`
-summary mode instead.
+Use `--scenario` with comma-separated configured names on `k6 run`, `k6 cloud run`, or `k6 archive`. Selected scenarios keep their settings and archives retain the selection. Leave load shortcuts such as `--vus` and `--duration` unset. k6 warns and skips thresholds scoped to excluded scenarios while keeping global thresholds and other filters.
 
-```sh
-k6 run --summary-mode=disabled script.js
-K6_SUMMARY_MODE=disabled k6 run script.js
+```bash
+k6 run --scenario homepage,contacts script.js
 ```
 
-The `legacy` mode is also deprecated and was planned for removal in v2. Use
-`compact` or `full` for human-readable summaries.
+### Run one iteration per scenario (2026-09-grafana-k6-release-notes)
 
-### Structured summary data (since 1.5.0)
+Use `--once` on `k6 run`, `k6 cloud run`, or `k6 archive` to run a single iteration with one VU using `shared-iterations`, preserving the scenario's function and browser settings. It accepts scripts with at most one scenario by default. Combine it with `--scenario` to run each selected scenario once.
 
-An opt-in machine-readable shape is shared by `--summary-export` and
-`handleSummary()`. Enable it with `--new-machine-readable-summary` or
-`K6_NEW_MACHINE_READABLE_SUMMARY`. The shape was planned to become the v2
-default, so consumers should validate the schema they receive.
-
-```sh
-k6 run script.js --new-machine-readable-summary --summary-export=summary.json
+```bash
+k6 run --once --scenario homepage,contacts script.js
 ```
 
-### Summary callback timeout (since 2.2.0)
+### Standalone VU override (2.1.0)
 
-The former fixed 120-second `handleSummary()` budget is configurable through
-the `handleSummaryTimeout` option or `K6_HANDLE_SUMMARY_TIMEOUT`.
+`k6 run script.js --vus 5` now overrides script-defined scenarios with a warning and runs a `shared-iterations` scenario with five VUs and five total iterations when used as a standalone execution shortcut.
 
-```javascript
-export const options = { handleSummaryTimeout: '5m' };
+### Ramping-VU startup failures (2026-09-grafana-k6-release-notes)
+
+A failure to start a VU in a ramping-VU scenario now stops the test with an error.
+
+## Feature flags and configuration layers
+
+### Feature flags and native Trend histograms (2.1.0)
+
+Enable flags on `k6 run` or `k6 cloud run` with `--features` (comma-separated or repeated), `K6_FEATURES`, or the `features` key in `config.json`. Enabled flags appear as metric tags and carry over to archives and Cloud workers.
+
+```bash
+k6 features --json
+k6 run --features native-histograms script.js
 ```
 
-## Cloud account and project selection
+`k6 features` lists flags and their lifecycle stages. The experimental `native-histograms` flag switches Trend metrics to native histograms.
 
-### Default stack (since 1.6.0)
+### Experimental run-tag merging (2.2.0)
 
-Cloud login can save a default Grafana Cloud stack. Commands use its slug or ID
-to resolve the default project. Override it with `K6_CLOUD_STACK_ID` or
-`options.cloud.stackID`. Stack information was announced as mandatory for v2.
+Run `k6 run --features merge-run-tags script.js` to merge run tags by key across config layers. Tags in `options.tags` survive when `--tag` or `K6_TAGS` adds other keys, and the higher-priority layer wins on conflicting keys.
 
-```sh
+### Experimental frozen environment (2.2.0)
+
+Run `k6 run --features freeze-env script.js` to freeze `__ENV`. Attempts to modify it in strict mode throw a `TypeError`.
+
+## Cloud stacks, projects, tests, and load zones
+
+### Cloud stack configuration
+
+**1.6.0:**
+
+Select a default stack during `k6 cloud login` so Cloud runs can resolve the stack's default project when `projectID` is omitted. Override the stack for a run with `K6_CLOUD_STACK_ID` or `options.cloud.stackID`. An explicit project must belong to the selected stack, and k6 plans to require stack information for Cloud runs in v2.
+
+```bash
 k6 cloud login --token "$MY_TOKEN" --stack my-stack-slug
 K6_CLOUD_STACK_ID=12345 k6 cloud run script.js
 ```
 
-### Explicit Cloud commands (since 2.0.0)
+**2.0.0:**
 
-The top-level `k6 login`, positional `k6 cloud script.js`, and `--upload-only`
-were removed. Use explicit commands.
+All `k6 cloud` commands require a configured stack, including `k6 cloud upload`. For noninteractive `k6 cloud login`, pass `--token` and `--stack` together.
 
-```sh
-k6 cloud login
-k6 cloud run script.js
-k6 cloud upload script.js
+### Cloud project listing (2.0.0)
+
+`k6 cloud project list` prints a table. Use `k6 cloud project list --format=json` for scripts that consume the project list.
+
+### Cloud load-test listing (2.1.0)
+
+`k6 cloud test list` selects a project from `--project-id`, then `K6_CLOUD_PROJECT_ID` (Cloud config `projectID`), then the configured stack's default project. It prints a table by default, and `--json` emits a JSON array.
+
+```bash
+k6 cloud test list --project-id 12345 --json
 ```
 
-Supply InfluxDB credentials through `K6_INFLUXDB_*` variables rather than
-`k6 login influxdb`.
+### Cloud load-zone listing (2.2.0)
 
-### Cloud option namespace (since 2.0.0)
+`k6 cloud load-zone list` shows public and private load zones for the configured stack in a table. Use `k6 cloud load-zone list --json` to get a JSON array.
 
-`options.ext.loadimpact` is no longer accepted. Move its fields into
-`options.cloud`.
+## Local execution, secrets, and Cloud run credentials
 
-```javascript
-export const options = {
-  cloud: { projectID: 12345, name: 'My Test' },
-};
+### Cloud secret defaults by release line
+
+**2.0.0:**
+
+With `k6 cloud run --local-execution`, `secrets.get()` can fetch Cloud-managed secrets by default. Opt out with `k6 cloud run --local-execution --no-cloud-secrets script.js`.
+
+**1.8.1:**
+
+The Cloud secret source defaults to off for `k6 cloud run --local-execution` in v1.8.1. Scripts can use their explicitly configured secret sources again, resolving the `no secret source with name "default" is configured` error.
+
+### Reusing a Cloud run during local execution (2.0.0)
+
+Set `K6_CLOUD_PUSH_REF_ID` to reuse an existing Cloud run, for example `K6_CLOUD_PUSH_REF_ID="$RUN_ID" k6 cloud run --local-execution script.js`.
+
+### Cloud secret lookup on reused runs (2.2.0)
+
+If Cloud secret lookup fails during a local-execution run reused via `K6_CLOUD_PUSH_REF_ID`, the error now points to `K6_CLOUD_SECRETS_TOKEN` and `K6_CLOUD_SECRETS_ENDPOINT`.
+
+### Scoped Cloud push credentials (2.2.0)
+
+An orchestrator that provisions a Cloud run can pass its scoped credentials to `k6 cloud run --local-execution` using `K6_CLOUD_METRICS_PUSH_URL` and `K6_CLOUD_TEST_RUN_TOKEN`.
+
+### Cloud logs during local execution (2.2.0)
+
+`k6 cloud run --local-execution` now streams k6 logs to the Cloud run by default and emits a `k6 dropped N log messages` warning if the Cloud log buffer overflows. Opt out with `k6 cloud run --local-execution --no-cloud-logs script.js`.
+
+## Runtime status and exit codes
+
+### Opt-in HTTP API server (2.0.0)
+
+Supply an address to start the HTTP API server, for example `k6 run --address=localhost:6565 script.js`. `K6_ADDRESS=localhost:6565` also enables it.
+
+### Read the execution result through the REST API (2026-09-grafana-k6-release-notes)
+
+`GET /v1/status` exposes `data.attributes.execution_result`. It is `null` until the exit code is known, then contains an `exit_code` field that monitoring tools can read while the process is still alive under `--linger`.
+
+```bash
+curl -s http://localhost:6565/v1/status | jq '.data.attributes.execution_result'
 ```
 
-### List projects (since 2.0.0)
+### Cloud run abort exit codes (2.0.0)
 
-List Grafana Cloud k6 projects as a table or JSON.
+Cloud runs aborted by the system, a limit, a script error, the user, or a timeout now exit with code `97`. Threshold aborts use `99`.
 
-```sh
-k6 cloud project list
-k6 cloud project list --format=json
-```
+### Explicit failure execution status (1.6.0)
 
-### List tests (since 2.1.0)
+A run explicitly failed with `exec.test.fail()` now receives the execution status `ExecutionStatusMarkedAsFailed`.
 
-`k6 cloud test list` resolves its project in this order: `--project-id`,
-`K6_CLOUD_PROJECT_ID` or cloud `projectID`, then the configured stack's default
-project. Output is a table unless `--json` is supplied.
+## Installation and local configuration
 
-```sh
-k6 cloud test list --project-id 12345
-k6 cloud test list --json
-```
+### TypeScript from standard input (1.4.0)
 
-### List load zones (since 2.2.0)
+k6 can now execute TypeScript source supplied on standard input.
 
-`k6 cloud load-zone list` reports the public and private load zones available
-to the configured stack. It produces a table by default or a JSON array with
-`--json`.
+### WinGet support (1.4.0)
 
-```sh
-k6 cloud load-zone list
-k6 cloud load-zone list --json
-```
+k6 now supports Windows installation through WinGet.
 
-## Local Cloud execution
+### Owner-only configuration permissions (2.1.0)
 
-### Cloud secret source behavior (since 2.0.0)
-
-On the 2.0 line, `k6 cloud run --local-execution` automatically enabled the
-built-in Cloud secret source, letting `k6/secrets` retrieve Grafana Cloud
-secrets without `--secret-source=cloud`. `--no-cloud-secrets` opted out.
-
-### Maintenance-line secret correction (since 1.8.1)
-
-On the 1.8 maintenance line, local Cloud execution no longer enables the
-Grafana Cloud secret source by default. This avoids an implicit default source
-breaking scripts that configure their own source; configure the desired source
-explicitly.
-
-### Reuse an existing run (since 1.8.0)
-
-Local execution honors `K6_CLOUD_PUSH_REF_ID`. Provide an existing run ID to
-reuse the Cloud test run instead of creating another one.
-
-```sh
-K6_CLOUD_PUSH_REF_ID="$RUN_ID" k6 cloud run --local-execution script.js
-```
-
-### Stream or suppress Cloud logs (since 2.2.0)
-
-Locally executed Cloud tests stream logs into the Grafana Cloud test run. Pass
-`--no-cloud-logs` to keep logs local. Otherwise, use Grafana secrets management
-and redaction for sensitive values that might reach the stream.
-
-```sh
-k6 cloud run --local-execution script.js
-k6 cloud run --local-execution --no-cloud-logs script.js
-```
-
-### Scoped orchestrator credentials (since 2.2.0)
-
-An orchestrator that already provisioned a test run can pass a scoped metrics
-destination and token to local execution through
-`K6_CLOUD_METRICS_PUSH_URL` and `K6_CLOUD_TEST_RUN_TOKEN`.
-
-## Exit status and local control
-
-### Cloud abort status (since 2.0.0)
-
-A Cloud run aborted by the system, a limit, a script error, the user, or a
-timeout exits with status `97`, not `0`. Successful runs remain `0`, and
-threshold aborts remain `99`. Update CI to treat `97` as failure.
-
-### Opt-in HTTP API (since 2.0.0)
-
-The k6 HTTP API no longer listens on `localhost:6565` by default. Enable it
-with `--address` or `K6_ADDRESS`.
-
-```sh
-k6 run --address=localhost:6565 script.js
-```
-
-## Configuration files and precedence
-
-### Legacy path removal (since 2.0.0)
-
-k6 no longer reads, migrates, or falls back to
-`{USER_CONFIG_DIR}/loadimpact/config.json`. Move the file to
-`{USER_CONFIG_DIR}/k6/config.json`, or regenerate it with `k6 cloud login`.
-
-### `--vus` replaces configured scenarios (since 2.1.0)
-
-`k6 run script.js --vus N` warns and replaces script-defined scenarios with a
-`shared-iterations` scenario containing `N` VUs and `N` iterations. It is no
-longer silently ignored when scenarios exist.
-
-## Feature flags
-
-### Enable and inspect flags (since 2.1.0)
-
-Pass repeated or comma-separated `--features`, set `K6_FEATURES`, or use the
-`features` key in `config.json`. Enabled features are added to metric tags and
-preserved in archives and Cloud workers. Use `k6 features` or
-`k6 features --json` to inspect flags and lifecycle status.
-
-The first flag, `native-histograms`, makes trend metrics use experimental
-native histograms.
-
-```sh
-k6 run --features native-histograms script.js
-K6_FEATURES=native-histograms k6 run script.js
-```
-
-### Merge tags and freeze the environment (since 2.2.0)
-
-The experimental `merge-run-tags` flag merges tags per key across
-configuration layers, with the higher-priority layer winning individual
-conflicts instead of replacing the entire tag map. The experimental
-`freeze-env` flag freezes `__ENV`; mutation throws `TypeError` in strict mode
-instead of persisting across iterations and scenarios.
-
-```sh
-k6 run --features merge-run-tags,freeze-env script.js
-```
-
-## Bundled dashboard and image tags
-
-### Built-in web dashboard (since 2.0.0)
-
-The web dashboard is included in the k6 binary and no longer needs the
-separate xk6-dashboard extension.
-
-```sh
-k6 run --out=web-dashboard script.js
-```
-
-### Major-line Docker tags (since 2.0.0)
-
-Prereleases and maintenance releases from older major lines no longer update
-Docker `:latest` or the GitHub latest-release marker. Floating tags such as
-`grafana/k6:v1` follow a selected major line; pin a full tag for reproducible
-execution.
+k6 writes its config file with mode `0600` in a directory with mode `0700`. Existing configs get the new permissions on the next write, for example on the next `k6 cloud login`.

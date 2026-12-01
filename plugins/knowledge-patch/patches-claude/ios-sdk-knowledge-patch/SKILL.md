@@ -8,121 +8,116 @@ metadata:
 ---
 
 
-# iOS SDK Compatibility Guidance
+# iOS SDK Knowledge Patch
 
-Use this skill when maintaining, rebuilding, or migrating Apple-platform code
-whose behavior depends on recent iOS SDKs or Xcode toolchains. It is especially
-useful for SDK-linked behavior changes, Swift concurrency diagnostics, StoreKit,
-network security, text and scene behavior, C/C++ interoperability, and test or
-distribution failures.
-
-## How to use this skill
-
-1. Identify the Xcode version, SDK used to build, deployment target, and runtime.
-2. Separate compile-time or link-time failures from SDK-linked runtime behavior.
-3. Check deprecations and removals before applying a compatibility workaround.
-4. Open the topic reference that matches the affected subsystem.
-5. Test both an existing binary and a fresh rebuild when behavior is SDK-linked.
-
-Do not infer behavior solely from the runtime OS. Several changes below activate
-only when an app is linked against a newer SDK, while other fixes belong to a
-specific Xcode-bundled Simulator runtime.
+Use this skill when updating Apple-platform code, resolving build or runtime
+compatibility issues, or preparing App Store submissions. Open the relevant
+reference for detailed conditions, platform distinctions, and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Commerce, distribution, and services](references/commerce-distribution-and-services.md) | StoreKit, AdAttributionKit, enterprise apps, Background Nearby Interaction, Broadcast Extensions, Push to Talk, App Store uploads |
-| [Language, runtime, and interoperability](references/language-runtime-and-interop.md) | Swift concurrency and modules, Objective-C races, C and C++ compatibility, fileports, semaphores, formatting |
-| [Networking, data, and security](references/networking-data-and-security.md) | URLSession, TLS, IKEv2, Core Data, libxml2, Metal residency |
-| [Toolchain, build, and testing](references/toolchain-build-and-testing.md) | Xcode requirements, device support, linker behavior, Simulator limits, package builds, diagnostics, Swift Testing |
-| [UI, text, scenes, and documents](references/ui-text-scenes-and-documents.md) | SwiftUI, UIKit, TextKit, Writing Tools, navigation, gestures, layout and text direction |
+| [Commerce, distribution, and services](references/commerce-distribution-and-services.md) | StoreKit, AdAttributionKit, App Store submissions and automation, age ranges, Nearby Interaction, broadcast extensions, device support, enterprise apps |
+| [Language, runtime, and interoperability](references/language-runtime-and-interop.md) | C allocation and availability, fileports, C++ layout and Swift interop, dates, UTF-16, nonatomic properties, Metal |
+| [Networking, data, and security](references/networking-data-and-security.md) | Core Data, TLS, IKEv2, URLSession loading, Push to Talk, APNs trust, named semaphores |
+| [Toolchain, build, and testing](references/toolchain-build-and-testing.md) | Xcode requirements, explicit modules, caching, package builds, linker and header issues, diagnostics, simulators, watch installation |
+| [UI, text, scenes, and documents](references/ui-text-scenes-and-documents.md) | SwiftUI controls and navigation, gestures, search, localization, text direction, TextKit, Writing Tools |
 
-## Breaking changes and required migrations
+## Breaking changes and deprecations
 
-### Remove obsolete Core Data ubiquity options
+### Remove legacy Core Data ubiquity options
 
-New SDK builds reject the old `NSPersistentStoreUbiquitous*` options and related
-metadata-removal option. Remove them, preserve the local store, and migrate cloud
-synchronization to `NSPersistentCloudKitContainer` or SwiftData. See the data
-reference for the full key list and build-dependent behavior.
+Remove the legacy ubiquity keys listed in the networking and data reference
+from persistent-store options. Opening a store with those keys produces errors
+for apps rebuilt with the iOS or macOS 26 SDK and warnings for older builds.
+Removing the options preserves access to the local store and ends legacy sync.
 
-### Keep managed objects within their context
+### Replace libxml2 custom allocators
 
-The current Core Data imports expose `NSManagedObject` as nonisolated and
-non-`Sendable`, while contexts are `Sendable` and `perform` closures are
-`Sendable`. Treat a managed object as context-confined rather than silencing new
-concurrency diagnostics. Use `-com.apple.CoreData.ConcurrencyDebug 1` to expose
-violations during testing.
+The 18.4 SDK deprecates the libxml2 custom allocation API. Replace its allocator
+calls as follows:
 
-### Replace deprecated StoreKit entitlement lookup
+| Deprecated allocator | Replacement |
+| --- | --- |
+| `xmlMalloc`, `xmlMallocAtomic` | `malloc` |
+| `xmlRealloc` | `realloc` |
+| `xmlFree` | `free` |
+| `xmlMemStrdup` | `strdup` |
 
-Replace `Transaction.currentEntitlement(for:)` with
-`Transaction.currentEntitlements(for:)`. The singular API can omit
-family-shared transactions. Also do not treat introductory-offer ineligibility
-as meaningful when no App Store account is signed in.
+Remove assignments to those allocator globals and calls to `xmlMemSetup`,
+`xmlMemGet`, `xmlGcMemSetup`, and `xmlGcMemGet`. Both libxml2 and libxslt now use
+the system allocator internally.
 
-### Update localized text construction
+### Enumerate all product entitlements
 
-When interpolating a nonlocalized value into `LocalizedStringResource`,
-`String(localized:)`, or `AttributedString(localized:)`, supply a localized value
-or deliberately use `String(describing:)`. Replace `Text` concatenation with
-interpolation so translators can reorder the content.
+Replace the deprecated `Transaction.currentEntitlement(for:)` with
+`Transaction.currentEntitlements(for:)`. The plural API returns all transactions
+that entitle the user to the product, including Family Sharing transactions
+the single-result API can miss.
 
-### Replace legacy platform and entitlement APIs
+```swift
+var verifiedEntitlements: [Transaction] = []
+for await result in Transaction.currentEntitlements(for: product.id) {
+    if case .verified(let transaction) = result {
+        verifiedEntitlements.append(transaction)
+    }
+}
+```
 
-- Replace `UIScreen.mainScreen` with a screen obtained from the relevant scene or
-  window context.
-- Move apps from the unrestricted VoIP PushKit Push to Talk entitlement to the
-  Push to Talk framework.
-- Replace libxml2 custom allocation calls and allocator configuration with the
-  system allocation functions.
+### Update Push to Talk and network configuration
 
-### Audit C++ ABI boundaries
+Apps built with the iOS 26 SDK or later must replace
+`com.apple.developer.pushkit.unrestricted-voip.ptt` with the Push to Talk framework
+introduced in iOS 16.
 
-Rebuilding with Xcode 26 can change layouts involving `std::unordered_map`,
-`std::unordered_set`, their multi variants, or `std::deque` when empty allocator
-or `[[no_unique_address]]` relationships are involved. Do not pass affected
-types across binary boundaries without rebuilding and validating both sides.
+Update IKEv2 client and server proposals to drop DES, 3DES, SHA1-96, SHA1-160,
+and Diffie–Hellman groups below 14. These choices are unsupported on version 26.
 
-## SDK-linked behavior checks
-
-### Network security
-
-Apps linked on or after iOS 26 default `URLSession` and Network framework
-connections to TLS 1.2. Prefer upgrading legacy endpoints. If transition support
-is unavoidable, set the minimum explicitly with
+For apps linked with the iOS or macOS 26 SDK, the default minimum for URLSession
+and Network framework connections rises from TLS 1.0 to 1.2. For a legacy
+endpoint that cannot be updated, configure the minimum explicitly with
 `URLSessionConfiguration.tlsMinimumSupportedProtocolVersion` or
 `sec_protocol_options_set_min_tls_protocol_version`.
 
-IKEv2 profiles and servers must also avoid DES, 3DES, SHA1-96, SHA1-160, and
-Diffie-Hellman groups below 14.
+### Address localization and screen API deprecations
 
-### Text direction
+Interpolating nonlocalized types into `LocalizedStringResource`,
+`String(localized:)`, or `AttributedString(localized:)` now produces a deprecation
+warning. Interpolate a localized value, or use `String(describing: value)` when
+the nonlocalized representation is intentional.
 
-`Text`, `TextEditor`, and `TextField` infer each paragraph's base writing
-direction from its content in new SDK builds. Set
-`AttributedString.writingDirection` per paragraph or apply
-`.writingDirection(strategy: .layoutBased)` when layout direction should win.
+The 26 SDK formally deprecates `UIScreen.mainScreen` on iOS, tvOS, and visionOS.
 
-TextKit 2 indentation follows the resolved paragraph direction under the same
-SDK-linked behavior; compare old and newly linked binaries before treating a
-difference as a regression.
+## API and behavior quick reference
 
-### Picker, navigation, and gesture behavior
+### Keep Core Data work on its context's queue
 
-- Button-like `Picker` styles use fitted sizing; call `buttonSizing(_:)` when the
-  picker should fill its container.
-- `NavigationLink` is a single view in list contexts. Put
-  `containerValue(_:_:)` outside the link if the value must propagate.
-- Use `highPriorityGesture(_:isEnabled:)` to precede a native recognizer and
-  `simultaneousGesture(_:isEnabled:)` for equal priority.
+The 26 SDK imports `NSManagedObject` as nonisolated and non-Sendable, and
+`NSManagedObjectContext` as nonisolated and Sendable. Context `perform` methods
+now require Sendable closures, so keep managed objects on their context's queue
+and use the context to schedule work there.
 
-## High-value additions
+### Override introductory-offer eligibility
 
-### Opt into the new URL loading mode
+Pass a compact JWS signed by your server in
+`Product.PurchaseOption.introductoryOfferEligibility(compactJWS:)`. The signed
+payload can block redemption or apply the offer even when the customer would
+otherwise be ineligible.
 
-The new HTTP loading path is opt-in through the configuration:
+```swift
+let result = try await product.purchase(options: [
+    .introductoryOfferEligibility(compactJWS: signedEligibility)
+])
+```
+
+`isEligibleForIntroOffer(for:)` returns `false` when the user has no signed-in
+App Store account. Have the user sign in before requesting eligibility again.
+
+### Opt in to the new HTTP loading mode
+
+Set the configuration before creating the session. A future release will make
+this mode the default.
 
 ```swift
 let configuration = URLSessionConfiguration.default
@@ -130,83 +125,76 @@ configuration.usesClassicLoadingMode = false
 let session = URLSession(configuration: configuration)
 ```
 
-Exercise representative redirects, authentication, caching, uploads, and proxy
-paths before changing an app-wide session factory.
+### Adapt SwiftUI controls and navigation
 
-### Apply StoreKit offer controls and metadata
+- `ControlSize` is comparable and `controlSize(_:)` accepts a range to clamp
+  the size inherited from the environment, such as `.controlSize(.small ... .large)`.
+- Pickers that render as buttons fit their content by default with the iOS and
+  macOS 26 SDKs. Apply `.buttonSizing(.flexible)` to fill the available width.
+- With the version 26 SDKs, a `NavigationLink` forms a single view in view-list
+  contexts. Apply `containerValue` to the link itself when the enclosing container
+  needs a value previously set on the label or by the link's `ButtonStyle`.
+- On iOS and iPadOS, place inspector columns in a `NavigationSplitView` hierarchy
+  for presentation. Rebuilding with the 26 SDK can also make inspector toolbar
+  items depend on navigation.
+- With the iOS, macOS, tvOS, and visionOS 26 SDKs, plain SwiftUI gestures yield to
+  a view's existing UIKit and AppKit recognizers as well as its SwiftUI gestures.
+  Use `highPriorityGesture(_:isEnabled:)` to take precedence or
+  `simultaneousGesture(_:isEnabled:)` for equal priority.
+- The `onPreferenceChange` callback no longer requires `@Sendable`, removing the
+  extra restriction on closures that access main-actor-isolated values.
 
-Advanced Commerce purchase support and
-`introductoryOfferEligibility(compactJWS:)` allow a server-signed compact JWS to
-request or block introductory-offer redemption. Account for the newer
-`appTransactionID`, `originalPlatform`, and `period` metadata, and use
-`AppStore.Platform`; its platform model combines watchOS with iOS.
+### Set paragraph writing direction
 
-### Use section actions and control-size ranges
+`Text`, `TextEditor`, and `TextField` now derive each paragraph's base direction
+from its contents. Set `AttributedString.writingDirection` for individual
+paragraphs, or apply `.writingDirection(strategy: .layoutBased)` to follow the
+view's layout direction throughout.
 
-`sectionActions(content:)` attaches actions to a `Section`. They remain trailing
-on macOS but render as individual form rows on iOS and iPadOS. `ControlSize` is
-also `Comparable`, and `controlSize(_:)` can clamp the environment to a range.
+## Build and testing quick reference
 
-### Support background UWB ranging
+### Configure modules and caching
 
-An active Live Activity permits Nearby Interaction Ultra Wideband ranging while
-the app is in the background. Design the activity lifecycle and ranging session
-together so the background capability is not assumed after the activity ends.
+Xcode 26 enables Swift explicit modules by default, including for targets using
+Swift/C++ interop. Language modes older than Swift 5 keep their disabled default,
+and `SWIFT_ENABLE_EXPLICIT_MODULES = NO` opts a target out.
 
-### Exercise Swift Testing termination paths
+Enable compilation caching for Swift and C-family code through the **Enable
+Compilation Caching** build setting or through the per-user project settings.
 
-Swift Testing exit tests cover code that invokes `precondition()`,
-`fatalError()`, or otherwise terminates its process. Save attachments to a known
-directory with:
+### Troubleshoot automatic swift-syntax prebuilts
 
-```sh
-swift test --attachments-path <directory>
-```
-
-## Toolchain triage
-
-### Confirm host and device floors first
-
-Before debugging an installation or launch failure, verify the host macOS floor,
-the SDK bundled with the selected Xcode, and the minimum OS supported for device
-debugging. These constraints changed between Xcode 16.3, 16.4, and 26; the exact
-matrix is in the toolchain reference.
-
-### Distinguish known tool failures
-
-- Safari extensions are absent from iOS and visionOS Simulator; use a device.
-- The Xcode 16.3 `-stack_size` linker failure can affect app-bundle targets.
-- Xcode 16.4 fixes iOS 18.3 Simulator `NSURLSession` requests that always timed
-  out.
-- `devicectl diagnose` collects from the Mac and every available device by
-  default, so plan for broader collection time and output.
-
-### Control explicit modules deliberately
-
-Swift explicit modules are enabled by default for most Swift targets in Xcode
-26, except pre-Swift-5 language modes and Swift/C++ interoperability. For a
-severe compatibility failure, `SWIFT_ENABLE_EXPLICIT_MODULES=NO` is a temporary
-escape hatch; diagnose the incompatible dependency before keeping the opt-out.
-
-### Preview the shared package builder carefully
-
-Enable the preview package build implementation with:
+Xcode 26 downloads a prebuilt swift-syntax library by default for Swift macro
+builds. If troubleshooting an affected build involving `_SwiftSyntaxCShims` or
+legacy preview execution, quit Xcode, disable prebuilts, clear the project's
+DerivedData, and rebuild after reopening Xcode.
 
 ```sh
-defaults write com.apple.dt.Xcode IDEEnableNewPackagePIFBuilder -bool YES
+defaults write com.apple.dt.Xcode IDEPackageEnablePrebuilts NO
 ```
 
-Keep the setting explicit in reproduction notes because this builder is a
-preview and is intended to become the default later.
+### Save Swift Testing attachments
 
-## Verification checklist
+Specify a destination for Swift Testing attachments when running a package's tests:
 
-- Rebuild cleanly with the target Xcode and record the SDK actually selected.
-- Run concurrency checks around Core Data and nonatomic Objective-C properties.
-- Test localized, right-to-left, and mixed-direction text with the rebuilt app.
-- Exercise TLS and IKEv2 endpoints against the stronger defaults.
-- Validate StoreKit with signed-in, signed-out, and family-sharing scenarios.
-- Test Simulator-only failures on a physical device where the limitation says
-  the Simulator is insufficient.
-- Recheck C++ layouts and linked binary compatibility after a toolchain change.
-- Confirm distribution builds meet the current App Store SDK requirement.
+```sh
+swift test --attachments-path ./test-attachments
+```
+
+## Submission quick reference
+
+- Since April 28, 2026, App Store Connect uploads for iOS, iPadOS, tvOS, visionOS,
+  and watchOS require Xcode 26 or later and at least the version 26 SDK for the
+  app's platform.
+- Since January 31, 2026, submitting updates requires answering the revised
+  age-rating questions for each app under **App Information** in App Store Connect.
+- App updates for EU distribution have required trader status since October 16,
+  2024. Since February 17, 2025, an app can stay available in EU storefronts only
+  after its trader status is provided and verified.
+- Since February 18, 2025, uploading a macOS app for TestFlight or App Store
+  distribution requires removing the `com.apple.quarantine` extended attribute
+  from all files in the app bundle.
+
+The commerce reference also covers Game Center submission requirements,
+receipt-signing certificates, App Store Connect REST API migration, and
+subscription report versions.

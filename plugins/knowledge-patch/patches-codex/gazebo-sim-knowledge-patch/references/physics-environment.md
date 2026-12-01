@@ -1,124 +1,125 @@
 # Physics and Environment
 
-## Geometry and physics queries
+## Geometry queries and automatic inertia
 
-### Query ray intersections
+### Physics ray intersections (9.1.0)
 
-The Physics system supports ray-intersection queries (9.1.0). Use the
-simulation capability directly when implementing picking, ranging, or
-geometry checks.
+The Physics system supports ray intersection queries against simulated geometry. [Pull request #2514](https://github.com/gazebosim/gz-sim/pull/2514)
 
-### Derive link bounds from collisions
+### Collision-derived link bounds (9.2.0)
 
-A link's axis-aligned bounding box can be obtained from its collision geometry
-(9.2.0). This makes collision-derived bounds available at link scope.
+Gazebo Sim can return a link’s axis-aligned bounding box (AABB) computed from its collision geometry. [Pull request #2787](https://github.com/gazebosim/gz-sim/pull/2787)
 
-### Load mesh inertia from every supported source
+### Mass-based automatic inertia (jetty-highlights)
 
-`MeshInertialCalculator` is registered when a simulation is loaded from an
-SDF string, so mesh-inertia calculation works on that loading path (9.2.0).
-The calculator also accepts mesh-optimization parameters; pass them when
-tuning the inertia mesh rather than preprocessing the source unconditionally.
-
-### Prefer mass-based automatic inertia when appropriate
-
-With `inertial/@auto` enabled, an object may specify mass instead of density.
-Gazebo derives density and inertial parameters (jetty-highlights):
+Set `<mass>` inside `<inertial auto="true">` on a link with collision geometry. Gazebo uses the supplied mass to compute density and inertial properties. [Pull request #1513](https://github.com/gazebosim/sdformat/pull/1513)
 
 ```xml
 <inertial auto="true">
-  <mass>5.0</mass>
+  <mass>2.0</mass>
 </inertial>
 ```
 
-## Constraints, joints, and contacts
+### Mesh inertia from SDF strings (9.2.0)
 
-### Configure fixed-constraint enforcement
+Loading a simulation from an SDF string now registers the mesh inertia calculator, enabling automatic inertia calculation for meshes loaded this way. [Pull request #2754](https://github.com/gazebosim/gz-sim/pull/2754)
 
-The Physics system has a parameter for enforcing fixed constraints (10.0.0).
-For detachable joints, the ECS also provides the
-`DetachableJointEnforceFixedConstraint` component (10.5.0); use the component
-when enforcement belongs in entity state.
+### Mesh inertia optimization parameters (9.2.0)
 
-### Rely on detachable-joint cleanup
+The mesh inertia calculator accepts mesh optimization parameters for automatic inertia calculation. [Pull request #2770](https://github.com/gazebosim/gz-sim/pull/2770)
 
-Removing a model also removes its detachable joints (9.1.0). Cleanup logic
-should not treat leftover detachable joints as intended behavior.
+### Automatically computed inertia in debug logs (9.1.0)
 
-### Use collision bitmask commands
+Use the debug log to inspect the inertial values computed automatically for a model. [Pull request #2749](https://github.com/gazebosim/gz-sim/pull/2749)
 
-The ECS provides `CollideBitmaskCmd` and `CategoryBitmaskCmd` components for
-collision and category bitmask commands (10.5.0).
+## Forces, constraints, and collision filtering
 
-### Treat tactile failures as a fixed regression
+### Forces in the link inertial frame (10.0.0)
 
-The tactile plugin regression is fixed (10.5.0). Do not encode behavior from
-affected builds as the plugin's intended contract.
+Use `Link::AddForceInInertialFrame` to apply a force expressed in the link’s inertial frame. [Pull request #2816](https://github.com/gazebosim/gz-sim/pull/2816)
 
-## Aerodynamics, wind, and gravity
+### Fixed-constraint enforcement (10.0.0)
 
-### Model reversible airfoils
+The Physics system has a parameter for enabling fixed-constraint enforcement. [Pull request #2984](https://github.com/gazebosim/gz-sim/pull/2984)
 
-The `LiftDrag` system supports reversible airfoils (9.3.0). Configure this for
-aerodynamic surfaces whose operation reverses rather than approximating the
-reverse regime externally.
+### Fixed-constraint enforcement for detachable joints (10.5.0)
 
-### Use wind-aware airspeed
+Use `components::DetachableJointEnforceFixedConstraint` to request fixed-constraint enforcement for a detachable joint. [Pull request #3644](https://github.com/gazebosim/gz-sim/pull/3644)
 
-Airspeed under wind influence is calculated with the wind triangle (9.3.0).
-Update expectations for windy conditions instead of comparing against a
-wind-agnostic result.
+### Detachable-joint cleanup (9.1.0)
 
-### Account for corrected LiftDrag moments
+Removing a model also removes its detachable joints. [Pull request #2686](https://github.com/gazebosim/gz-sim/pull/2686)
 
-The advanced `LiftDrag` implementation corrects its moment calculation
-(10.5.0). Revalidate results that were calibrated against the earlier,
-incorrect computation.
+### Collision-filter command components (10.5.0)
 
-### Propagate runtime gravity changes
+Custom systems can request collision-filter changes through `components::CollideBitmaskCmd` for the collide mask and `components::CategoryBitmaskCmd` for the category mask. [Pull request #3672](https://github.com/gazebosim/gz-sim/pull/3672)
 
-The IMU system reacts to gravity changes. GUI-based gravity updates and the
-gravity-setting command also propagate correctly (10.1.0), so sensors and
-tests should observe the changed gravity without a restart.
+## Runtime physics changes
 
-## Terrain, friction, and environment data
+### Runtime gravity updates (10.1.0)
 
-### Export occupancy grids
+Use the gravity set command to change world gravity while a simulation is running. The GUI also supports gravity updates. [Pull request #3192](https://github.com/gazebosim/gz-sim/pull/3192) · [Pull request #3198](https://github.com/gazebosim/gz-sim/pull/3198)
 
-Occupancy-grid maps can be exported from the `/scan_image` topic. Start
-exploration by publishing (jetty-highlights):
+### Partial physics-parameter updates (10.5.0)
 
-```sh
-gz topic -t /start_exploration -m gz.msgs.Boolean -p 'data: true'
-```
+A physics update message changes only the parameters it contains. Omitted parameters retain their current values. [Pull request #3686](https://github.com/gazebosim/gz-sim/pull/3686)
 
-### Configure texture-driven wheel slip
+### Per-link kinematic control (2026-11-gazebo-sim-release-notes)
 
-`LookupWheelSlip` maps colors in an 8-bit RGB lookup image to material-friction
-values, allowing surface friction to vary spatially (jetty-highlights). Its
-slip-map lookup uses `common::findFile` (10.0.0), so configure resources for
-that resolution path rather than assuming a process-relative filename.
+Gazebo Sim adds a component that systems can use to turn kinematic behavior on or off for an individual link. [Pull request #4176](https://github.com/gazebosim/gz-sim/pull/4176)
 
-### Visualize static environments
+### Quaternion sign flips and angular velocity (10.5.0)
 
-`EnvironmentPreload` can visualize static environments (10.1.0). Use its
-visualization path when inspecting preloaded environment data.
+Sign flips between equivalent quaternion orientations no longer produce spurious angular-velocity spikes. [Pull request #3834](https://github.com/gazebosim/gz-sim/pull/3834)
 
-## Runtime physics updates and numerical behavior
+## Wind and aerodynamic models
 
-### Send partial physics updates safely
+### Wind information topics (9.2.0)
 
-Physics update messages modify only parameters present in the message;
-omitted parameters retain their existing values (10.5.0). Send a sparse update
-when changing one setting instead of reconstructing the entire parameter set.
+Gazebo Sim publishes wind information to both Gazebo Transport and ROS topics. [Pull request #2767](https://github.com/gazebosim/gz-sim/pull/2767)
 
-### Ignore quaternion representation sign flips
+### Wind-aware airspeed (9.3.0)
 
-Quaternion sign flips no longer create angular-velocity spikes (10.5.0).
-Spikes caused only by equivalent `q` / `-q` representations are not expected
-simulation output.
+The simulator uses the wind triangle to calculate airspeed as the magnitude of ground-relative velocity minus wind velocity. [Pull request #2844](https://github.com/gazebosim/gz-sim/pull/2844)
 
-### Load statically registered physics engines
+### Reversible airfoils (9.3.0)
 
-Physics-engine plugins can be loaded from the static plugin registry
-(10.0.0). Static integration does not require a separate dynamic-plugin path.
+The `LiftDrag` system can model reversible airfoils, which can operate with airflow from either direction along the chord. [Pull request #2970](https://github.com/gazebosim/gz-sim/pull/2970)
+
+### Advanced LiftDrag aerodynamic moments (10.5.0)
+
+The Advanced LiftDrag system uses a corrected moment calculation. Models tuned against earlier results can produce different aerodynamic moments after upgrading. [Pull request #3817](https://github.com/gazebosim/gz-sim/pull/3817)
+
+### LiftDrag with no entity specified (9.2.0)
+
+Adding the `LiftDrag` plugin without specifying an entity no longer crashes the simulator. [Pull request #2913](https://github.com/gazebosim/gz-sim/pull/2913)
+
+## Environment rendering and visualization
+
+### Static environment visualization (10.1.0)
+
+Use `EnvironmentPreload` to visualize static environments. [Pull request #3138](https://github.com/gazebosim/gz-sim/pull/3138)
+
+### Frustum visualization (9.1.0)
+
+Use Visualize Frustum to display a frustum in the simulation view. [Pull request #2707](https://github.com/gazebosim/gz-sim/pull/2707)
+
+### Global illumination debug visualization (10.1.0)
+
+Disabling global illumination while a debug visualization is active updates the GUI to reflect that global illumination is disabled. [Pull request #3062](https://github.com/gazebosim/gz-sim/pull/3062)
+
+### Rendering sensors without global illumination (2026-11-gazebo-sim-release-notes)
+
+When the rendering engine lacks voxel cone tracing (VCT), the Sensors system continues running with global illumination disabled. [Pull request #4204](https://github.com/gazebosim/gz-sim/pull/4204)
+
+### Particle scatter ratio (2026-11-gazebo-sim-release-notes)
+
+The rendering scene now applies the configured particle scatter ratio. [Pull request #4201](https://github.com/gazebosim/gz-sim/pull/4201)
+
+### Contact visualization marker arrays (10.5.0)
+
+Contact visualization now groups contact markers into marker arrays. [Pull request #3737](https://github.com/gazebosim/gz-sim/pull/3737)
+
+### Server-side light visuals (9.2.0)
+
+The simulation server stops creating visual representations of lights. [Pull request #2888](https://github.com/gazebosim/gz-sim/pull/2888)

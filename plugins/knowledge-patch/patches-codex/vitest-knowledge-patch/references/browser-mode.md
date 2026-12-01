@@ -1,109 +1,287 @@
 # Browser Mode
 
-## Providers, configuration, and instances
+## Configuring browser projects
 
-Browser instances moved into `test.browser.instances` in 3.0.0. Each instance selects a browser and can override options such as `launch`, `setupFiles`, and `provide`; do not model each browser as a project.
+### Provider choice and WebdriverIO removal (browser-mode; 2026-09-vitest-release-notes)
 
-Provider configuration changed again in 4.0.0: install a provider-specific package, import its factory, call it, and import runtime context APIs from `vitest/browser` rather than `@vitest/browser/context`. The provider packages include `@vitest/browser`, so it need not remain a direct dependency solely for that purpose.
+The Preview provider simulates browser interactions. Vitest 5 removes `@vitest/browser-webdriverio`. Use Playwright for CI and headless runs; migrate headless browser projects to the Playwright provider.
+
+### Browser provider packages (4.0.0)
+
+The following provider-package migration and WebdriverIO example apply to 4.x; Vitest 5 removes the WebdriverIO provider.
+
+Use the provider factory from its own package, such as `webdriverio()` from `@vitest/browser-webdriverio` or `preview()` from `@vitest/browser-preview`. Provider packages supply `@vitest/browser` transitively, and the legacy `@vitest/browser/context` import remains available through 4.x as tests migrate to `vitest/browser`.
 
 ```ts
+import { webdriverio } from '@vitest/browser-webdriverio'
 import { defineConfig } from 'vitest/config'
-import { playwright } from '@vitest/browser-playwright'
 
 export default defineConfig({
   test: {
     browser: {
-      provider: playwright({ launchOptions: { slowMo: 100 } }),
+      enabled: true,
+      provider: webdriverio(),
+      instances: [{ browser: 'chrome', capabilities: { browserVersion: '82' } }],
+    },
+  },
+})
+```
+
+### Per-instance Browser Mode settings (3.0.0)
+
+In 3.0.0, the configuration uses the string provider form shown below.
+
+Set `test.browser.instances` to run a project's browser tests in multiple setups. Set `provider` on `test.browser`, and put Playwright `launch` options, `setupFiles`, and `provide` directly on the instances that need them.
+
+```ts
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  test: {
+    browser: {
+      provider: 'playwright',
       instances: [
-        { browser: 'chromium' },
-        { browser: 'firefox', setupFiles: ['./setup.firefox.ts'] },
+        { browser: 'chromium', launch: { devtools: true } },
+        {
+          browser: 'firefox',
+          setupFiles: ['./setup.firefox.ts'],
+          provide: { profile: 'firefox' },
+        },
       ],
     },
   },
 })
 ```
 
-`vitest init browser` installs the required dependencies and creates a browser configuration. A manual setup must define a provider. `@vitest/browser-preview` simulates local events; use Playwright or WebdriverIO for CI and headless automation.
+### Playwright provider contexts (4.1.0)
 
-Since 3.2.0, `--browser` fails when the config has no browser option. Select an existing instance explicitly:
+The Playwright provider supports persistent browser contexts and accepts `launchOptions` alongside `connectOptions`.
 
-```sh
-npx vitest --browser=chromium --browser.headless
-```
+### Browser CLI configuration (browser-mode)
 
-## Browser server and runtime
+Since Vitest 3.2, `--browser` requires a `test.browser` block in the config. Use the configured browser name when selecting an instance, for example `npx vitest --browser=chromium` with a Playwright Chromium instance.
 
-The browser server defaults to port `63315`; configure it through `browser.api`. The CLI does not print its Vite server URL automatically, so press `b` in watch mode to display it.
+### Browser compatibility (browser-mode)
 
-Browser Mode inherits Vite's target requirements and also requires `BroadcastChannel`, native ESM, dynamic import, and `import.meta`. The documented browser minimums are Chrome 87, Firefox 78, Safari 15.4, and Edge 88.
+Browser Mode requires native ES modules, dynamic imports, `import.meta`, and `BroadcastChannel`. The guide lists Chrome 87+, Firefox 78+, Safari 15.4+, and Edge 88+.
 
-Synchronous dialogs such as `alert` and `confirm` are pre-mocked because native dialogs block communication with the test page and can hang a run. Mock them explicitly when a test depends on their return value.
+### UI for headless tests (browser-mode)
 
-## Locators and actions
+With a headless-capable provider configured, install `@vitest/ui` and run `npx vitest --browser.headless --ui` to open the UI while the tests run headlessly.
 
-Custom locators arrived in 3.2.0. Extend the vocabulary with `locators.extend`; a method can return a Playwright locator string that becomes chainable and parent-scoped, or use `this: Locator` to compose locator operations and actions. Use the current `vitest/browser` import path.
+### Browser UI layout (4.1.0)
 
-```ts
-import { locators, page } from 'vitest/browser'
+Set `test.browser.detailsPanelPosition` to `'bottom'` or `'right'` to choose where the Browser UI shows test details. The layout toggle also switches the panel position during a run.
+
+### Browser server URL and port (browser-mode; 2026-11-vitest-release-notes)
+
+As of Vitest 5.1.0, the Browser Mode server defaults to port `23315`. Set `test.browser.api` to change it, or press `b` in watch mode to print the server URL.
+
+### Browser instances count toward `maxWorkers` (2026-10-vitest-release-notes)
+
+Vitest runs browser instances as workers and applies `maxWorkers` to them. Upgrading can reduce how many browsers run at once, including with default settings.
+
+### Global setup across browser instances (2026-10-vitest-release-notes)
+
+With multiple browser instances configured, Vitest runs global setup once for the browser project.
+
+### Browser server plugin startup (2026-10-vitest-release-notes)
+
+Browser Mode runs Vite plugin `buildStart` hooks when it creates the browser server.
+
+## Locators, assertions, and interactions
+
+### Exact Browser Mode text matching (2026-09-vitest-release-notes)
+
+Browser Mode enables `test.browser.locators.exact` by default. Use an explicit `{ exact: false }` for a text locator that depends on a substring match, as in `page.getByText('Save', { exact: false })`. For assertions, use `toHaveTextContent('Saved')` for exact text and `toMatchTextContent('Saved')` for a substring.
+
+### Browser locator objects (2026-09-vitest-release-notes)
+
+Browser Mode represents locators as structured objects. Update custom integrations that accept locators to handle the object representation instead of treating locators as selector strings.
+
+### Custom Browser Mode locators (3.2.0)
+
+Register methods with `locators.extend` to call them on `page` or any locator. A returned Playwright selector string becomes a chainable locator scoped to its parent. Methods can also compose existing locator methods through `this`, which refers to the receiver.
+
+```js
+import { locators, page } from '@vitest/browser/context'
 
 locators.extend({
-  getByCommentsCount: (count: number) => `.comments :text("${count} comments")`,
+  getByCommentsCount(count) {
+    return `[data-comments-count="${count}"]`
+  },
 })
 
-await expect.element(page.getByCommentsCount(1)).toBeVisible()
+const comments = page.getByRole('article').getByCommentsCount(2)
 ```
 
-With the Playwright provider, `page.frameLocator` returns a `FrameLocator` for querying inside an iframe. Locators expose `length` and work directly with `toHaveLength` (4.0.0).
+### Viewport visibility assertions (4.0.0)
 
-```ts
-const frame = page.frameLocator(page.getByTestId('iframe'))
-await frame.getByText('Hello World').click()
-await expect.element(page.getByText('Item')).toHaveLength(3)
-```
-
-`toBeInViewport` uses `IntersectionObserver`; pass `ratio` to require a proportion of the element to be visible (4.0.0).
+Use `toBeInViewport({ ratio })` to require a minimum visible fraction of an element. Omit `ratio` to check for intersection with the viewport.
 
 ```ts
 await expect.element(page.getByText('Welcome')).toBeInViewport({ ratio: 0.5 })
 ```
 
-WebdriverIO and Preview actions became strict in 4.1.0. An action throws when its locator matches multiple elements; opt into prior first-match behavior per action only when it is intentional:
+### Iframe locators (4.0.0)
+
+With the Playwright provider, pass an iframe locator to `page.frameLocator()` and query inside the returned frame to get a locator for interactions.
 
 ```ts
-await page.getByRole('button').click({ strict: false })
+const frame = page.frameLocator(page.getByTestId('checkout-frame'))
+await frame.getByRole('button', { name: 'Pay' }).click()
 ```
 
-## Spying on native ESM exports
+### Locator match counts (4.0.0)
 
-Browser module namespace objects are sealed, so `vi.spyOn` cannot patch an imported namespace. Mock the module with `{ spy: true }` to wrap each export without replacing its implementation, then configure the typed function.
+Browser locators expose a `length` property, so you can assert how many elements match a locator.
 
 ```ts
-import { vi } from 'vitest'
-import * as api from './api.js'
-
-vi.mock('./api.js', { spy: true })
-vi.mocked(api.method).mockImplementation(() => 'stubbed')
+await expect.element(page.getByText('Item')).toHaveLength(3)
 ```
 
-Exported variables cannot be mocked this way. Expose a function that changes the live binding when a test must alter one.
+### Strict WebdriverIO and Preview locators (4.1.0)
 
-## Debugging and UI
+The WebdriverIO behavior below applies to 4.1.0; Vitest 5 removes that provider.
 
-Playwright and WebdriverIO browser tests can start with `vitest --inspect` and attach through DevTools. Inspection automatically disables `browser.trackUnhandledErrors`. The official editor extension also provides a Debug Test action for browser tests (4.0.0).
+An action such as `locator.click()` now throws if multiple elements match in WebdriverIO or Preview. Pass `locator.click({ strict: false })` to act on the first match.
 
-Set the Browser UI details panel to the bottom or right, or use the UI layout toggle (4.1.0):
+### Browser text assertions without an argument (2026-10-vitest-release-notes)
+
+Browser Mode accepts an omitted expected-text argument in `await expect.element(locator).toHaveTextContent()`.
+
+### Locators for external renderers (browser-mode)
+
+Pass the renderer's DOM root to `page.elementLocator()` to scope Browser Mode locators to it. Use those locators for provider-backed interactions and retrying DOM assertions.
 
 ```ts
-export default defineConfig({
-  test: { browser: { detailsPanelPosition: 'bottom' } },
+import { render } from '@marko/testing-library'
+import { expect, test } from 'vitest'
+import { page } from 'vitest/browser'
+import Greeting from './greeting.marko'
+
+test('renders a greeting', async () => {
+  const { baseElement } = await render(Greeting, { name: 'Marko' })
+  const screen = page.elementLocator(baseElement)
+  await expect.element(screen.getByText('Hello, Marko!')).toBeInTheDocument()
 })
 ```
 
-The Playwright provider also accepts `launchOptions` together with `connectOptions` and supports persistent contexts (4.1.0).
+### Qwik SSR tests (browser-mode)
 
-## Playwright traces
+Register `testSSR()` from `vitest-browser-qwik/ssr-plugin` before `qwikVite()` to enable SSR testing. The `vitest-browser-qwik` package exposes `renderSSR` for SSR renders.
 
-The 4.0-guides trace workflow records every test or retains trace data only around retries and failures. `browser.trace` accepts a mode directly or an object with a root-relative `tracesDir`; trace archives are exposed to reporters as annotations.
+```ts
+import { qwikVite } from '@builder.io/qwik/optimizer'
+import { playwright } from '@vitest/browser-playwright'
+import { testSSR } from 'vitest-browser-qwik/ssr-plugin'
+import { defineConfig } from 'vitest/config'
+
+export default defineConfig({
+  plugins: [testSSR(), qwikVite()],
+  test: {
+    browser: {
+      enabled: true,
+      provider: playwright(),
+      instances: [{ browser: 'chromium' }],
+    },
+  },
+})
+```
+
+### Browser pointer API (2026-11-vitest-release-notes)
+
+Browser Mode adds an experimental `pointer` API for pointer interactions. [Pointer API](https://github.com/vitest-dev/vitest/issues/10780)
+
+### Blocking browser dialogs (browser-mode)
+
+Browser Mode supplies default mocks for synchronous dialogs such as `alert` and `confirm` so they cannot stall the runner. Provide a test-specific mock when the code depends on a particular return value.
+
+### Undefined browser command arguments (2026-10-vitest-release-notes)
+
+Custom browser commands receive explicitly passed `undefined` arguments as `undefined`.
+
+### Synthetic `pagehide` in Browser Mode (2026-10-vitest-release-notes)
+
+Browser Mode ignores synthetic `pagehide` events for its own lifecycle handling, so tests can dispatch the event without triggering Browser Mode teardown.
+
+## Visual regression and snapshot artifacts
+
+### Visual regression baselines (4.0-guides)
+
+In Browser Mode, `toMatchScreenshot` captures the whole page when asserted on `page` and a single element when asserted on a locator. A missing baseline is created on the first run, which fails for review. Review and commit the PNG, then use `vitest --update` to refresh it after intentional changes.
+
+```ts
+import { expect } from 'vitest'
+import { page } from 'vitest/browser'
+
+await expect(page.getByTestId('hero')).toMatchScreenshot('hero')
+```
+
+Vitest stores references beside the test in `__screenshots__/<test-file>/<name>-<browser>-<platform>.png`. If the name is omitted, Vitest derives it from the test name.
+
+### Screenshot comparison options (4.0-guides)
+
+The following `pixelmatch` options and example are from 4.0-guides; 4.1.0 describes screenshot assertions using BlazeDiff.
+
+Set defaults under `test.browser.expect.toMatchScreenshot` and override them in the assertion's options. With `pixelmatch`, `threshold` controls the color difference allowed per pixel on a 0–1 scale. If both `allowedMismatchedPixels` and `allowedMismatchedPixelRatio` are set, the stricter limit applies.
+
+```ts
+await expect(page.getByTestId('hero')).toMatchScreenshot('hero', {
+  comparatorName: 'pixelmatch',
+  comparatorOptions: { threshold: 0.2, allowedMismatchedPixelRatio: 0.01 },
+})
+```
+
+### Screenshot capture controls (4.0-guides)
+
+With the Playwright provider, screenshot assertions default to `screenshotOptions.animations: 'disabled'` and accept locators in `screenshotOptions.mask` to cover dynamic content. Set a consistent viewport with `await page.viewport(1280, 720)` or with `viewport: { width: 1280, height: 720 }` on a browser instance.
+
+```ts
+await expect(page.getByTestId('profile')).toMatchScreenshot({
+  screenshotOptions: { mask: [page.getByTestId('last-seen')] },
+})
+```
+
+### Screenshot stability and failure artifacts (4.0-guides)
+
+Vitest compares captures against the reference or the previous capture until they match or time runs out. If a capture stabilizes after retries, Vitest compares it with the reference again. The 4.0-guides artifact location for the actual image and any generated diff on a mismatch is `.vitest-attachments/<test-file>/`. For Vitest 5, see the attachment destinations in [Reporters and integrations](reporters-and-integrations.md).
+
+### Browser screenshot comparisons and artifacts (4.1.0)
+
+Browser screenshot assertions use BlazeDiff for image comparisons. Failure screenshots are available as test artifacts, and an assertion's screenshot artifacts take precedence over a separate failure capture.
+
+### Screenshot reference location (2026-09-vitest-release-notes)
+
+Set `test.browser.expect.toMatchScreenshot.screenshotDirectory` to choose where reference images are stored. Custom screenshot path resolvers also receive a project reference in `ToMatchScreenshotResolvePath`.
+
+### Browser failure screenshots (2026-11-vitest-release-notes)
+
+Browser Mode keeps failure screenshots for each attempt. As of 5.1.2, it also saves them separately for each browser instance.
+
+### Snapshots with a strict browser CSP (2026-09-vitest-release-notes)
+
+Browser Mode evaluates snapshot files on the server, so snapshot assertions work with a Content Security Policy that disallows `'unsafe-eval'`.
+
+## Module mocks and fake timers
+
+### Browser setup-file mocks (2026-10-vitest-release-notes)
+
+Browser Mode waits for setup-file mocks to finish registering before it imports the test file. Those mocks are available to the test file's imports.
+
+### Browser module mocks (2026-11-vitest-release-notes)
+
+Browser Mode uses an import map for module mocks. As of 5.1.2, it can mock assets and imports whose `import()` specifier is computed at runtime.
+
+### Fake timers in Browser Mode actions and assertions (2026-11-vitest-release-notes)
+
+Browser actions and `expect.element()` advance the fake clock when fake timers are enabled.
+
+## Tracing and debugging
+
+### Playwright trace capture (4.0-guides)
+
+With the Playwright provider, set `test.browser.trace` to `'on'` to capture every test, or choose `'on-first-retry'`, `'on-all-retries'`, or `'retain-on-failure'` for selective capture. Use `vitest --browser.trace=on` to enable it from the CLI.
 
 ```ts
 import { playwright } from '@vitest/browser-playwright'
@@ -112,55 +290,48 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     browser: {
+      enabled: true,
       provider: playwright(),
-      trace: {
-        mode: 'retain-on-failure',
-        tracesDir: './playwright-traces',
-      },
+      instances: [{ browser: 'chromium' }],
+      trace: { mode: 'on', tracesDir: './playwright-traces' },
     },
   },
 })
 ```
 
-Selective modes are `on-first-retry` and `on-all-retries`. `trace: 'on'` or `--browser.trace=on` records every test. Without `tracesDir`, archives go to `__traces__` beside the test file.
+The default output is `__traces__/` beside the test file. Set `tracesDir` relative to the project root to collect the archives in one directory grouped by test file. Names include the project, test, repeat index, and retry index, as in `chromium-my-test-0-0.trace.zip`. Reporters receive traces as test annotations.
 
-Browser assertions and interactions are grouped at their triggering test lines in traces; ordinary Node-side assertions are not. Add named points with `page.mark()` or `locator.mark()`, group a flow with a callback, and wrap reusable helpers in `vi.defineHelper()` so trace entries point at each helper call site.
+### Trace markers and helper attribution (4.0-guides)
+
+Use `page.mark(name)` or `locator.mark(name)` for a named marker, and `page.mark(name, callback)` to group actions. Wrap a reusable helper with `vi.defineHelper()` to associate its trace entries with the line where the test calls it.
 
 ```ts
-const signIn = vi.defineHelper(async () => {
-  await page.mark('sign in', async () => {
-    await page.getByRole('textbox', { name: 'Email' }).fill('me@example.com')
-    await page.getByRole('button', { name: 'Sign in' }).click()
+import { vi } from 'vitest'
+import { page } from 'vitest/browser'
+
+const clickSave = vi.defineHelper(async () => {
+  const save = page.getByRole('button', { name: 'Save' })
+  await save.mark('save button')
+  await page.mark('save changes', async () => {
+    await save.click()
   })
 })
+
+await clickSave()
 ```
 
-## Screenshot baselines
+### Trace source locations (4.0-guides)
 
-The 4.0-guides visual-regression workflow uses asynchronous `toMatchScreenshot` assertions on pages or locators. A missing reference is created under `__screenshots__` beside the test and the run deliberately fails. Review and commit the browser-and-platform-specific baseline, then regenerate deliberate changes with `vitest --update`.
+Vitest links `expect.element(...)` assertions, browser interactions, and screenshots to the lines that triggered them. To see the linked source, run `npx playwright show-trace <trace.zip>` on the machine that recorded the trace.
 
-```ts
-await expect(page.getByTestId('hero')).toMatchScreenshot('hero-section', {
-  screenshotOptions: { mask: [page.getByTestId('last-seen')] },
-})
-```
+### Browser trace viewer and failure timelines (2026-10-vitest-release-notes; 2026-11-vitest-release-notes)
 
-Vitest captures repeatedly until the image stabilizes or the test times out, so control continuously changing content. The Playwright provider disables screenshot animations by default and can mask dynamic regions.
+The Browser Mode trace viewer is stable and defaults to showing failed tests. It captures ARIA snapshots, and on failure Vitest can print the trace step timeline for each attempt in the terminal.
 
-In the 4.0-guides comparator configuration, Pixelmatch accepted a color `threshold` and either `allowedMismatchedPixelRatio` or `allowedMismatchedPixels`; there was no default mismatch allowance, and the stricter limit applied when both were set. Put these settings globally under `browser.expect.toMatchScreenshot` or pass the same comparator settings to an individual assertion.
+The trace viewer highlights multiple elements matched by a selector and provides fit and zoom controls.
 
-```ts
-browser: {
-  expect: {
-    toMatchScreenshot: {
-      comparatorName: 'pixelmatch',
-      comparatorOptions: {
-        threshold: 0.2,
-        allowedMismatchedPixelRatio: 0.01,
-      },
-    },
-  },
-}
-```
+### Browser test debugging (4.0.0)
 
-Vitest 4.1.0 changed screenshot comparison from Pixelmatch to BlazeDiff, so existing visual results can change after upgrading. Failure screenshots now go through the artifacts API, allowing the HTML reporter to process their attachments.
+The provider support described here is from 4.0.0; Vitest 5 removes the WebdriverIO provider.
+
+The VS Code extension's **Debug Test** action supports Browser Mode. With the Playwright or WebdriverIO provider, run `vitest --inspect` to attach DevTools manually through `chrome://inspect` and automatically disable `trackUnhandledErrors`.

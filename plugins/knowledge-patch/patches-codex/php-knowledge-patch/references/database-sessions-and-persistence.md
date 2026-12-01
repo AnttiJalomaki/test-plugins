@@ -1,182 +1,171 @@
 # Database, Sessions, and Persistence
 
-## MySQLi operations and timeout handling
+## PDO connections, SQL parsing, and fetch modes
 
-### Deprecated administrative APIs
+### PDO URI DSNs (8.5-migration)
 
-Source batch: `8.4-migration`.
+The `uri:` DSN scheme is deprecated. Pass the driver's DSN directly to the PDO constructor.
 
-`mysqli_ping()` / `mysqli::ping()`, the MySQLi kill and refresh APIs, explicit
-`mysqli_store_result()` mode, and their associated compatibility constants are
-deprecated. Issue SQL `KILL` or `FLUSH` when those operations are needed.
+### Boolean PDO driver attributes (8.4-migration)
 
-`mysqli_execute()` is deprecated; use `mysqli_stmt_execute()` (source batch
-`8.5-migration`).
+PDO attribute getters and setters now use booleans for `Pdo\Dblib::ATTR_STRINGIFY_UNIQUEIDENTIFIER` and `Pdo\Dblib::ATTR_DATETIME_CONVERT`, for `PDO::ATTR_AUTOCOMMIT` on Firebird and MySQL, and for `PDO::ATTR_EMULATE_PREPARES` and `PDO::MYSQL_ATTR_DIRECT_QUERY` on MySQL.
 
-### Timeout error codes
+### Driver-specific PDO SQL parsing (8.4.0)
 
-With MySQL server 8.0.24 or newer, mysqlnd reports server wait timeouts as error
-`4031` rather than `2006`. Retry and disconnect detection must recognize the
-new code (source batch `8.4-migration`).
+PDO's fallback parser recognizes doubled delimiters in single- and double-quoted literals, `--` comments, and non-nested block comments, while MySQL also recognizes backslash escapes in quoted strings, doubled backticks in identifiers, and `#` comments and requires whitespace after `--`. PostgreSQL recognizes `E'…'` literals and accepts `??` as an escape for the `?` operator, and SQLite recognizes doubled backticks and square-bracketed identifiers.
 
-### Constructor failure
+### PDO fetch constructor arguments (8.5-migration)
 
-Re-running the MySQLi constructor on an initialized object now throws (source
-batch `8.5-migration`).
+`PDO::FETCH_CLASS` interprets string keys in the constructor arguments array as parameter names and requires explicit references for by-reference parameters. For a constructor with an `&$count` parameter, pass `['count' => &$count]` as the third argument to `setFetchMode(PDO::FETCH_CLASS, ...)`.
 
-## PostgreSQL API and SQL parsing
+### PDO fetch modes (8.5-migration)
 
-Source batch: `8.4-migration`.
+Calling `setFetchMode()` from inside `fetch()`, `fetchObject()`, or `fetchAll()` now throws `Error`. `FETCH_PROPS_LATE` with a mode other than `FETCH_CLASS`, and `FETCH_INTO` with `fetchAll()`, now throw `ValueError`. Use the named PDO fetch constants because several flag values changed.
 
-The two-argument forms of `pg_fetch_result()`, `pg_field_prtlen()`, and
-`pg_field_is_null()` should use the three-argument form with `row: null`.
+### PDO Firebird build requirements (8.4-migration)
 
-In dollar-quoted PDO_PGSQL SQL, stop escaping question marks as `??`.
+Building PDO_FIREBIRD now requires a C++ compiler and fbclient 3.0 or newer.
 
-PDO_PGSQL credentials embedded in the DSN now override credentials supplied to
-the constructor.
+### PDO ODBC server information
 
-## PDO drivers, DSNs, and members
+PHP 8.1 implements `PDO::ATTR_SERVER_VERSION` and `PDO::ATTR_SERVER_INFO` for `PDO::getAttribute()` on ODBC connections.
 
-### Driver-specific connections
+## MySQL and MySQLi
 
-Source batch: `8.4.0`.
+### MySQL wait-timeout error code (8.4-migration)
 
-PDO drivers may expose driver-specific subclasses. Obtain them through
-`PDO::connect()` or by directly constructing the corresponding subclass. The
-connection's concrete type can represent database-specific functionality.
+With MySQL Server 8.0.24 or newer, mysqlnd now reports a server wait timeout as error `4031`, previously reported as `2006`.
 
-### Driver-aware SQL parsing
+### MySQLi result buffering mode (8.4-migration)
 
-Source batch: `8.4.0`.
+Omit the `mode` argument to `mysqli_store_result()`. Passing it explicitly is deprecated, along with `MYSQLI_STORE_RESULT_COPY_DATA`.
 
-PDO may use driver-specific SQL parsers instead of only its generic parser. The
-MySQL parser recognizes backtick identifiers and hash comments. The SQLite
-parser recognizes backtick literals and square-bracket identifiers. Their
-contents are therefore not mistaken for SQL syntax such as placeholders.
+### MySQLi statement initialization (2026-11-php-release-notes)
 
-### Attribute types and connection requirements
+`mysqli_stmt_init()`, `mysqli::stmt_init()`, and constructing `mysqli_stmt` without a query are deprecated. Prepare the query directly with `$mysqli->prepare($sql)`.
 
-Source batch: `8.4-migration`.
+### MySQLi charset metadata (2026-11-php-release-notes)
 
-The following PDO attributes accept and return booleans rather than integers:
+`mysqli_get_charset()` and `mysqli::get_charset()` are deprecated.
 
-- PDO_DBLIB unique-identifier and date-time attributes.
-- PDO_FIREBIRD autocommit.
-- PDO_MYSQL autocommit, emulated-prepare, and direct-query attributes.
+### Directory-scoped MySQL file loading
 
-Building PDO_FIREBIRD requires a C++ compiler and fbclient 3.0 or newer.
+PHP 8.1 lets MySQLi restrict `LOAD DATA LOCAL INFILE` to a directory. Leave `MYSQLI_OPT_LOCAL_INFILE` disabled and set `mysqli_options($mysqli, MYSQLI_OPT_LOAD_DATA_LOCAL_DIR, '/srv/imports')` before connecting.
 
-### Deprecated DSNs, constants, and prefixed methods
+## PostgreSQL connections and results
 
-Source batch: `8.5-migration`.
+### PDO PostgreSQL credentials (8.4-migration)
 
-The remote `uri:` PDO DSN scheme is deprecated for security reasons.
+Credentials supplied in a PostgreSQL DSN now take precedence over the corresponding `PDO` constructor arguments.
 
-Move driver-specific constants on `PDO` to `Pdo\Dblib`, `Pdo\Firebird`,
-`Pdo\Mysql`, `Pdo\Odbc`, `Pdo\Pgsql`, or `Pdo\Sqlite`. Move the prefixed
-PostgreSQL and SQLite methods on `PDO` to the same-purpose methods on their
-driver subclasses. The unusable `PDO::PGSQL_TRANSACTION_*` constants are also
-deprecated.
+### PDO PostgreSQL dollar quoting (8.4-migration)
 
-### Fetch semantics
+Write a single `?` for a literal question mark inside a dollar-quoted SQL string. PDO_PGSQL recognizes dollar quotes, and the old `??` escape inside them is deprecated.
 
-Source batch: `8.5-migration`.
+### PostgreSQL field lookups (8.4-migration)
 
-`PDO::FETCH_CLASS` constructor arguments use normal `call_user_func_array()`
-semantics. String keys are named arguments, and by-reference parameters require
-references in the argument array.
+The two-argument forms of `pg_fetch_result()`, `pg_field_prtlen()`, and `pg_field_is_null()` are deprecated. Pass `null` in the row position to preserve implicit row selection, as in `pg_fetch_result($result, null, 'id')`.
 
-Changing fetch mode during a fetch now throws. Do not hard-code the changed
-fetch-flag integer values. Combine `FETCH_PROPS_LATE` only with `FETCH_CLASS`,
-and do not use `FETCH_INTO` with `fetchAll()`.
+### PostgreSQL conversion errors
 
-## SQLite and Firebird behavior
+In PHP 8.3, type errors reported by `pg_convert()` and `pg_insert()` as warnings can now throw `ValueError` or `TypeError`. Update warning-only error handling around these calls.
 
-Source batch: `8.5-migration`.
+### Lazy PostgreSQL PDO fetching
 
-Firebird rejects overlong cursor names. SQLite PDO rejects NUL bytes in quoted
-strings and throws when a collation callback returns the wrong type.
-
-### Configurable SQLite transactions
-
-Source batch: `8.5.0`.
-
-`Pdo\Sqlite::ATTR_TRANSACTION_MODE` selects deferred, immediate, or exclusive
-behavior for subsequent `beginTransaction()` calls.
+PHP 8.5 lets `Pdo\Pgsql` fetch rows without buffering the whole result set. Set `PDO::ATTR_PREFETCH` to `0` on the connection or for an individual statement.
 
 ```php
-$pdo->setAttribute(
-    Pdo\Sqlite::ATTR_TRANSACTION_MODE,
-    Pdo\Sqlite::TRANSACTION_MODE_IMMEDIATE,
-);
-$pdo->beginTransaction();
+$stmt = $db->prepare('SELECT generate_series(1, 100000)', [PDO::ATTR_PREFETCH => 0]);
+$stmt->execute();
+while (($row = $stmt->fetch(PDO::FETCH_NUM)) !== false) {
+    echo $row[0], "\n";
+}
 ```
 
-## DBA and ODBC handles
+### PostgreSQL PDO chunked fetching (2026-11-php-release-notes)
 
-Source batch: `8.4-migration`.
+Set `Pdo\Pgsql::ATTR_CHUNK_SIZE` to the number of rows to fetch per chunk.
 
-DBA connections are `Dba\Connection` objects. ODBC connections and results are
-`Odbc\Connection` and `Odbc\Result`. Replace `is_resource()` return checks with
-explicit failure checks such as `=== false`.
+### PostgreSQL persistent connection cleanup (2026-11-php-release-notes)
 
-`odbc_fetch_row()` warns and returns `false` when its row number is zero or
-negative.
+PDO_PGSQL clears session-local state as part of disconnect-equivalent cleanup. The persistent connection cleanup also fixes the loss of PgBouncer prepared statements caused by `DISCARD ALL`.
 
-Passing `null` or `false` to `dba_key_split()` is deprecated. Validate the
-input instead of relying on the old fallback behavior.
+### PostgreSQL large object offsets (2026-11-php-release-notes)
 
-## Session storage and configuration
+`pg_lo_truncate()` and `pg_lo_tell()` support 64-bit lengths and offsets when the server supports them.
 
-### Deprecated configuration
+### PostgreSQL protocol traces
 
-Source batch: `8.4-migration`.
+PHP 8.3 accepts `PGSQL_TRACE_SUPPRESS_TIMESTAMPS` and `PGSQL_TRACE_REGRESS_MODE` as trace flags. For a trace without timestamps, call `pg_trace('/tmp/pg.trace', 'w', $connection, PGSQL_TRACE_SUPPRESS_TIMESTAMPS)`.
 
-Calls to `session_set_save_handler()` with more than two arguments are
-deprecated.
+## SQLite connections and statements
 
-Stop changing `session.sid_length` and `session.sid_bits_per_character`, and
-make storage accept 32-character hexadecimal IDs. Stop changing these
-deprecated cookie and trans-SID settings:
+### SQLite PDO quoting (8.5-migration)
 
-- `session.use_only_cookies`
-- `session.use_trans_sid`
-- `session.trans_sid_tags`
-- `session.trans_sid_hosts`
-- `session.referer_check`
+With PDO_SQLITE, `PDO::quote()` now raises an exception or warning for a string containing a NUL byte, according to the connection's error mode.
 
-`SID` is deprecated as well.
+### SQLite transaction modes (8.5.0)
 
-Session configuration emits warnings for a non-positive
-`session.gc_divisor` or a negative `session.gc_probability`.
-
-### Session input validation
-
-Source batch: `8.5-migration`.
-
-Serializing `$_SESSION` with a key containing `|` now warns instead of failing
-silently. `session_start()` requires its options to be a hashmap and requires
-`read_and_close` to have a type compatible with `int`.
-
-## Partitioned cookies
-
-Source batch: `8.5.0`.
-
-`session_set_cookie_params()`, `session_get_cookie_params()`,
-`session_start()`, `setcookie()`, and `setrawcookie()` recognize the
-`partitioned` cookie option.
+Set `Pdo\Sqlite::ATTR_TRANSACTION_MODE` to choose how `beginTransaction()` starts a transaction. The modes are `TRANSACTION_MODE_DEFERRED`, `TRANSACTION_MODE_IMMEDIATE`, and `TRANSACTION_MODE_EXCLUSIVE`.
 
 ```php
-setcookie('sid', $value, ['partitioned' => true]);
+$db = new Pdo\Sqlite('sqlite::memory:');
+$db->setAttribute(Pdo\Sqlite::ATTR_TRANSACTION_MODE, Pdo\Sqlite::TRANSACTION_MODE_IMMEDIATE);
+$db->beginTransaction();
 ```
 
-## Security patch releases
+### SQLite PDO statement diagnostics
 
-Source batch: `8.2.33-8.5.9-security`.
+PHP 8.5 adds `Pdo\Sqlite::ATTR_BUSY_STATEMENT` for checking whether a statement is still executing and `Pdo\Sqlite::ATTR_EXPLAIN_STATEMENT` for choosing an explain mode. For a query plan, call `$stmt->setAttribute(Pdo\Sqlite::ATTR_EXPLAIN_STATEMENT, Pdo\Sqlite::EXPLAIN_MODE_EXPLAIN_QUERY_PLAN)` before executing the statement.
 
-PHP 8.2.33, 8.3.33, 8.4.24, and 8.5.9 are security releases. Deployments on
-any of those branches should upgrade to the corresponding patch version.
+### SQLite3 defensive mode at runtime
 
-PHP 8.5.9 specifically fixes the BCMath out-of-bounds write vulnerability
-GHSA-x692-q9x7-8c3f / CVE-2026-17544.
+PHP 8.2 makes `sqlite3.defensive` a `PHP_INI_USER` directive. A script can set it with `ini_set()` before opening its SQLite3 connection.
+
+### SQLite statement authorization
+
+PHP 8.0 adds `SQLite3::setAuthorizer()` for accepting or denying SQL operations on a connection.
+
+```php
+$db = new SQLite3(':memory:');
+$db->setAuthorizer(static fn (int $action): int =>
+    $action === SQLite3::DELETE ? SQLite3::DENY : SQLite3::OK);
+```
+
+### SQLite3 text with NUL bytes (2026-11-php-release-notes)
+
+SQLite3 TEXT results preserve embedded NUL bytes. Code reading a string can see bytes after the NUL.
+
+## Session configuration and handlers
+
+### Session ID configuration (8.4-migration)
+
+Changing `session.sid_length` or `session.sid_bits_per_character` is deprecated. Prepare session storage for 32-character hexadecimal IDs and remove overrides of these settings.
+
+### Session URL propagation (8.4-migration)
+
+Changing `session.use_only_cookies`, `session.use_trans_sid`, `session.trans_sid_tags`, `session.trans_sid_hosts`, or `session.referer_check` is deprecated. The `SID` constant is also deprecated.
+
+### Session save handler callbacks (8.4-migration)
+
+Calling `session_set_save_handler()` with more than two arguments is deprecated. Migrate individual callbacks to the two-argument handler form.
+
+### Session startup options (8.5-migration)
+
+`session_start()` now throws `ValueError` when its options array is not a map and `TypeError` when `read_and_close` has a value incompatible with `int`.
+
+### Session defaults (2026-11-php-release-notes)
+
+PHP now enables session strict mode and the HttpOnly cookie flag by default and sets SameSite to Lax. The corresponding INI defaults are `session.use_strict_mode=1`, `session.cookie_httponly=1`, and `session.cookie_samesite=Lax`.
+
+### Session save handler validation (2026-11-php-release-notes)
+
+`SessionHandler::validateId()` now implements validation for strict mode on the built-in handler. Custom save handler objects must provide both `create_sid()` and `validateId()` to avoid deprecation, including implementations of `SessionHandlerInterface`.
+
+### Session cookie settings (2026-11-php-release-notes)
+
+`session.cookie_samesite` accepts `Strict`, `Lax`, `None`, or an empty string. Invalid lifetime values and NUL bytes in `session.cookie_path`, `session.cookie_domain`, or `session.cache_limiter` are now rejected with warnings.
+
+### Nested session file cleanup (2026-11-php-release-notes)
+
+Session file garbage collection now descends into subdirectories when `session.save_path` uses its directory-depth prefix.

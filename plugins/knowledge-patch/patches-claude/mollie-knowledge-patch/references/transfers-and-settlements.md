@@ -1,46 +1,34 @@
 # Transfers and settlements
 
-## Draft Transfers API
+## Draft Transfers API availability and validation
 
-The Draft Transfers API is available again and is generally available.
+The Draft Transfers API is generally available with `pending-review`
+replacing `awaiting-initiation`. Account holder names are limited to
+70 characters, and both debtor and creditor IBANs must be valid.
 
-Integrations must use `pending-review` instead of `awaiting-initiation`.
-Account-holder names are limited to 70 characters. Both the debtor IBAN and
-the creditor IBAN must be valid.
+Source: `developer-changelog`.
 
-Use these requirements together when constructing or validating Draft
-Transfers requests:
+## Direct Business Account integrations
 
-- status value: `pending-review`;
-- maximum account-holder name length: 70 characters;
-- debtor IBAN: valid; and
-- creditor IBAN: valid.
+Business Account holders can use the Draft Transfers API to create, list,
+or cancel drafts. Verify Payee checks an IBAN and beneficiary name and
+reports a match, partial match, or no match.
 
-## Settlement cost and revenue subtotal methods
+Source: `2026-12-mollie-documentation`.
 
-The `method` field on settlement cost subtotals can be either:
+## Settlement refund status
 
-- `refund`; or
-- `chargeback`.
+Accept `failed` as a settlement refund `status`.
 
-The `method` field on settlement revenue subtotals can also be either:
+Source: `developer-changelog`.
 
-- `refund`; or
-- `chargeback`.
+## Balance transaction types
 
-Integrations that use closed enums for either subtotal context must accept
-both values.
+A balance transaction's `type` can also be:
 
-## Open-settlement identifier
+- `api-payment-rolling-reserve-release`
+- `post-payment-split-payment`
+- `application-fee`
+- `payment-fee`
 
-The open-settlement convenience endpoint returns the literal `open` in its
-`id` field. This is not a normal settlement identifier.
-
-Preserve `open` when parsing or validating this endpoint's response.
-
-## Next-settlement identifier
-
-The next-settlement convenience endpoint returns the literal `next` in its
-`id` field. This is not a normal settlement identifier.
-
-Preserve `next` when parsing or validating this endpoint's response.
+Source: `developer-changelog`.

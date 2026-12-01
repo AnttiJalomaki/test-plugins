@@ -1,230 +1,113 @@
 # Posti Merchant Operations
 
-## Versioned gateway and support lifetime
+## Legacy OAuth certificate change
 
-The specification identifies API version `2026-04.0`. Its production base URL
-is:
+The TLS certificate replacement covers `oauth.posti.com` and `oauth.posti.fi`. Deployments using those hosts should review their TLS configuration. `oauth2.posti.com` is unaffected. [TLS certificate change notice](https://api.posti.fi/ssl-tls-certificate-change.html)
 
-```text
-https://gateway.posti.fi/2026-04
+## Versioned gateway and token request
+
+API version 2026-04.0 uses the production base URL `https://gateway.posti.fi/2026-04` and is supported through 2029-04-30. POST the gateway credentials as form fields to `https://gateway-auth.posti.fi/api/v1/token` and send the returned access token as `Authorization: Bearer <access_token>` on gateway requests.
+
+```sh
+curl 'https://gateway-auth.posti.fi/api/v1/token' \
+  --data 'grant_type=client_credentials' \
+  --data-urlencode "client_id=$POSTI_CLIENT_ID" \
+  --data-urlencode "client_secret=$POSTI_CLIENT_SECRET"
 ```
 
-Posti promises LTS support through 2029-04-30. All operations in this version
-require a bearer token.
+## Service-account token endpoints, lifetime, and lockout
 
-## Versioned-gateway OAuth profile
+A service account requires a carrier contract. Its token endpoint takes the account username and password via HTTP Basic, plus `grant_type=client_credentials`. Use `https://oauth2.posti.com/oauth/token` in production and `https://oauth2.barium.posti.com/oauth/token` for both QA and UAT. [Request a service account](https://www.posti.fi/yritysasiakaspalvelu)
 
-Exchange `client_id` and `client_secret` as form fields at
-`https://gateway-auth.posti.fi/api/v1/token`:
-
-```http
-POST /api/v1/token HTTP/1.1
-Host: gateway-auth.posti.fi
-Content-Type: application/x-www-form-urlencoded
-
-grant_type=client_credentials&client_id=CLIENT_ID&client_secret=CLIENT_SECRET
+```sh
+curl 'https://oauth2.posti.com/oauth/token' \
+  --header 'Accept: application/json' \
+  --user "$POSTI_SERVICE_ACCOUNT:$POSTI_SERVICE_PASSWORD" \
+  --data 'grant_type=client_credentials'
 ```
 
-## Service-account OAuth profile
+A service-account token can cover multiple services authorized for the account. Its default lifetime is one hour. The token endpoint returns HTTP `401` with `Bad credentials` for incorrect credentials or an account lockout. Five invalid login attempts trigger a one-hour lockout.
 
-The separate Posti service-account flow requires both a Posti contract and an
-account obtained through customer service. Send `accountname:secret` with HTTP
-Basic authentication to `https://oauth2.posti.com/oauth/token`. QA and UAT use
-`oauth2.barium.posti.com`; production uses `oauth2.posti.com`.
+## Gateway error responses
 
-```http
-POST /oauth/token?grant_type=client_credentials HTTP/1.1
-Host: oauth2.posti.com
-Accept: application/json
-Authorization: Basic BASE64_ACCOUNTNAME_COLON_SECRET
-```
+Gateway errors use `errorCode`, `message`, and `details`, which can be `null`. HTTP `401` codes are `UNAUTHORIZED` for a missing token, `EXPIRED` for an expired token, and `INVALID_TOKEN` for an invalid token. HTTP `403` uses `FORBIDDEN`. The same envelope is declared for `400` validation errors and `500` server errors. Other declared codes are `JSON_DECODE_ERROR`, `VALIDATION_ERROR`, `CLIENT_ERROR`, `MISSING_HEADER`, `INTERNAL_SERVER_ERROR`, and `UNKNOWN`.
 
-Service-account tokens expire after one hour by default. Five invalid logins
-lock the account for one hour.
+## Pickup-point search modes and headers
 
-Installations still using `oauth.posti.com` or `oauth.posti.fi` must account
-for their replaced TLS certificate. `oauth2.posti.com` needs no
-certificate-related change.
+POST JSON to `/pickuppoints` with `searchCriteria` and an optional top-level integer `limit`. The pickup-point POST and GET routes accept optional `X-Posti-LogisticsId` and `Accept-Language` headers. The allowed languages are `fi` (default), `sv`, `da`, `en`, `et`, `lv`, and `lt`.
 
-## Pickup-point search modes
-
-POST `/pickuppoints` with required `searchCriteria`. It supports:
-
-- street and postcode location;
-- coordinate and radius;
-- rectangle;
-- free text;
-- parcel-locker search.
-
-`Accept-Language` defaults to `fi` and accepts `fi`, `sv`, `da`, `en`, `et`,
-`lv`, or `lt`. `X-Posti-LogisticsId` is an optional header.
+- For address search, put `street`, `postcode`, `city`, and `countryCode` in `searchCriteria.location`. The postal-code-only example supplies `postcode` and `countryCode`.
+- For free text, set `searchCriteria.searchText`. For a bounding box, set `searchCriteria.rectangle` with numeric `swLatitude`, `swLongitude`, `neLatitude`, and `neLongitude`.
+- For the documented radius search, put `coordinates` and `radius` inside `searchCriteria.location` as shown below. The schema also declares both fields directly under `searchCriteria`.
 
 ```json
 {
   "searchCriteria": {
     "location": {
-      "coordinates": { "latitude": 60.168954, "longitude": 24.934123 },
-      "radius": { "unit": "m", "value": 450 }
-    },
-    "parcelLocker": true,
-    "serviceFilters": {
-      "outdoorLocker": false,
-      "product": { "code": "2103" },
-      "lockerReservable": true
+      "coordinates": {"latitude": 60.168954, "longitude": 24.934123},
+      "radius": {"unit": "m", "value": 450}
     }
   },
   "limit": 15
 }
 ```
 
-Other service filters are `wheelchairAccessibility`, `openOnWeekends`,
-`ADRLimitedQuantities`, and `saturdayDelivery`.
+## Pickup-point checkout filters
 
-A rectangular search uses `searchCriteria.rectangle` with all four of
-`swLatitude`, `swLongitude`, `neLatitude`, and `neLongitude`.
+Set `searchCriteria.parcelLocker` to `true` for lockers. To exclude outdoor lockers, add `"serviceFilters": {"outdoorLocker": false}` inside `searchCriteria`. The same `serviceFilters` object accepts the boolean fields `wheelchairAccessibility`, `openOnWeekends`, `ADRLimitedQuantities`, `saturdayDelivery`, and `lockerReservable`, plus `product` as an object with a string `code`.
 
-## Pickup-point search extensions
+## Pickup-point lookup and pagination
 
-Searches can request a delivery estimate and average locker occupancy in
-`extensions`. The estimate requires:
+Use `GET /pickuppoints/{id}` for the full ID or `GET /pickuppoints/{countryCode}/{pupCode}` for a country and pickup-point code. The country listing `GET /pickuppoints/{countryCode}` takes a two- or three-letter country code such as `FI`, optionally followed by an ID prefix starting with a digit, as in `FI12345`. Pass the returned `pagingContinuationToken` as a query parameter of the same name to fetch the next page.
 
-- `time`;
-- origin `postcode` and `countryCode`;
-- `product.code`.
+## Pickup-point response fields
 
-The origin may also carry `pickuppointId` or `gln`. The product may carry
-`additionalServicesCodes`.
+Search, listing, and single-point lookup all return a `pickupPoints` array. An item has `id`, `publicName`, `careOf`, `parcelLocker`, `capabilities`, `location`, and `availability`. It may also have `pupCode`, `externalId`, `routingServiceCode`, and `distanceInMeters`. The `location` object includes the street address, municipality, country code, and coordinates, with optional `specificLocation` and `routingPostcode`.
+
+Use `availability.openingHours` and `availability.exceptions` to display hours, or `availability.humanReadableOpeningHours` when supplied. Each regular hours entry contains `dayOfWeek`, `open24h`, and `closed`, with nullable `opens` and `closes`.
+
+## Delivery estimates in pickup-point search
+
+Add `extensions.estimate` at the top level of the search body to get a delivery estimate for each point. It requires `time`, `origin` with `postcode` and `countryCode`, and `product` with a string `code`. The origin can also carry `pickuppointId` or `gln`, and the product accepts `additionalServicesCodes`. Read the result from `pickupPoints[].extensions.estimate.time`.
 
 ```json
 {
-  "searchCriteria": {
-    "location": { "postcode": "00100", "countryCode": "FI" }
-  },
+  "searchCriteria": {"location": {"postcode": "00100", "countryCode": "FI"}},
   "extensions": {
     "estimate": {
-      "time": "2025-09-02T16:30:00Z",
-      "origin": { "postcode": "01530", "countryCode": "FI" },
-      "product": { "code": "2103" }
-    },
-    "averageLockerOccupancyRate": true
+      "time": "2026-12-02T09:00:00Z",
+      "origin": {"postcode": "01530", "countryCode": "FI"},
+      "product": {"code": "2103"}
+    }
   }
 }
 ```
 
-Matching response extensions contain `estimate.time` and locker-occupancy
-`averageRate` plus `description`.
+## Average locker occupancy
 
-## Pickup-point retrieval and pagination
-
-Use these targeted lookup operations:
-
-- GET `/pickuppoints/{id}`;
-- GET `/pickuppoints/{countryCode}/{pupCode}`.
-
-GET `/pickuppoints/{countryCode}` lists points and returns a reusable
-`pagingContinuationToken`.
-
-Despite its name, the `{countryCode}` path value accepts either a two- or
-three-letter country code, or that code followed by a digit-led alphanumeric
-pickup-point ID prefix. It matches:
-
-```regex
-^[a-zA-Z]{2,3}([0-9][0-9a-zA-Z]*)?$
-```
-
-These GET operations accept the same `Accept-Language` and optional
-`X-Posti-LogisticsId` headers as search.
-
-## Pickup-point response fields
-
-Responses wrap results in `pickupPoints`. Each point requires:
-
-- `id`;
-- `publicName`;
-- `careOf`;
-- `parcelLocker`;
-- availability;
-- location;
-- capabilities.
-
-Optional fields include `routingServiceCode`, `distanceInMeters`, extensions,
-`pupCode`, and `externalId`.
-
-Availability contains regular opening hours and exceptions. Location includes
-country, street, postcode, city, municipality, coordinates, and optional
-`specificLocation` and `routingPostcode`.
+Add `"extensions": {"averageLockerOccupancyRate": true}` at the top level of the pickup-point search. Each point can return `extensions.averageLockerOccupancyRate` with nullable string fields `averageRate` and `description`.
 
 ## Standalone delivery estimates
 
-POST `/estimate` with an `estimate` object containing required date-time
-`time`, origin, destination, and product. Origin and destination each require
-`countryCode` and may identify a `postcode`, `pupCode`, or `gln`. Product
-requires `code` and may include `additionalServicesCodes`.
+POST JSON to `/estimate` with an `estimate` object containing a date-time `time`, `origin`, `destination`, and `product`. Both locations require `countryCode` and accept `postcode`, `pupCode`, and `gln`. The product requires a string `code` and can include a string array `additionalServicesCodes`. Read the nullable date-time from `estimates[].time`.
 
 ```json
 {
   "estimate": {
-    "time": "2025-09-02T16:30:00Z",
-    "origin": { "postcode": "01530", "countryCode": "FI" },
-    "destination": { "pupCode": "001003200", "countryCode": "FI" },
-    "product": { "code": "2103" }
+    "time": "2026-12-02T09:00:00Z",
+    "origin": {"countryCode": "FI", "postcode": "01530"},
+    "destination": {"countryCode": "FI", "pupCode": "001003200"},
+    "product": {"code": "2103"}
   }
 }
 ```
 
-Optional context is:
-
-- `logisticsPhase`, with `event` and `reason` together;
-- `shipmentSeq`;
-- `senderAgreement`;
-- `payerAgreement`;
-- `shipmentType`;
-- `partyName`.
-
-The response is an `estimates` array whose entries contain a possibly null
-delivery `time`.
+For shipment-specific estimates, `estimate` also accepts `logisticsPhase` with string `event` and `reason`, plus string fields `shipmentSeq`, `senderAgreement`, `payerAgreement`, `shipmentType`, and `partyName`.
 
 ## Labelless sending codes
 
-POST `/labelless` with a tracking number to obtain a sending code. Optional
-`validation.noEdiCheck` defaults to `false`.
-
-GET `/labelless/{trackingNumber}` performs the same lookup by tracking number.
-GET `/labelless/shipment/{sendingCode}` resolves a sending code back to
-shipment data.
+POST `/labelless` with `searchCriteria.trackingNumber` to request a sending code. The optional `validation.noEdiCheck` is a nullable boolean with a declared default of `false`. Look up an existing code with `GET /labelless/{trackingNumber}` or look up a shipment by code with `GET /labelless/shipment/{sendingCode}`. All three endpoints return `shipments` entries with `trackingNumber` and `sendingCode`.
 
 ```json
-{
-  "searchCriteria": { "trackingNumber": "TRACKING_NUMBER" },
-  "validation": { "noEdiCheck": false }
-}
+{"searchCriteria": {"trackingNumber": "YOUR_TRACKING_NUMBER"}}
 ```
-
-All three operations return `shipments`, an array of objects that each require
-`trackingNumber` and `sendingCode`.
-
-## Validation and authentication errors
-
-Request objects declare `additionalProperties: false`; omit undeclared JSON
-fields.
-
-API errors require `errorCode`, `message`, and `details`, even when `details`
-is null. Error codes are:
-
-- `JSON_DECODE_ERROR`;
-- `VALIDATION_ERROR`;
-- `INTERNAL_SERVER_ERROR`;
-- `CLIENT_ERROR`;
-- `UNAUTHORIZED`;
-- `FORBIDDEN`;
-- `EXPIRED`;
-- `INVALID_TOKEN`;
-- `UNKNOWN`;
-- `MISSING_HEADER`.
-
-Every operation documents `400` validation, `401` authentication, `403`
-forbidden, and `500` internal-server responses.
-
-The `401` examples distinguish a missing token as `UNAUTHORIZED`, an expired
-token as `EXPIRED`, and an invalid token as `INVALID_TOKEN`. Other
-authentication failures use `403` with `FORBIDDEN`.

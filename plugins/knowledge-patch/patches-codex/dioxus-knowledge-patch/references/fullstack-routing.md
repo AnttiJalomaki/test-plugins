@@ -1,242 +1,369 @@
 # Fullstack, Server Functions, Routing, and Navigation
 
-Use this reference for Fullstack feature isolation, Axum composition, endpoint
-types, authentication, forms, errors, SSR and hydration, streams, file
-transfers, WebSockets, routing, history, SSG, and native clients.
+## Server entry points and request registration
 
-## Fullstack target isolation
+### Axum server functions
 
-DX builds a Fullstack app twice: the client enables `web`, while the backend
-enables `server`. A server-function body runs only on the server, but adjacent
-constants, modules, secrets, and native dependencies are not hidden
-automatically. Gate both code and optional dependencies.
+(0.7.0)
 
-```toml
-[dependencies]
-tokio = { version = "1", optional = true }
-
-[features]
-web = ["dioxus/web"]
-server = ["dioxus/server", "dep:tokio"]
-```
-
-Server functions have worked from Desktop and Mobile clients since 0.6.0.
-Development points native clients at localhost; production must set the
-deployed server URL before launch.
-
-## Axum server composition
-
-Since 0.7.0, `dioxus::serve` and the method route macros map path and query
-parameters into handler arguments. Any valid Axum handler can serve as a
-server function, and JSON is the default codec.
+Use `dioxus::serve` as the server entry point for hot-patchable Axum 0.8 routers. Server functions accept Axum handler arguments, use JSON as the default body codec, and can declare a stable URL with named path and query arguments.
 
 ```rust
 #[get("/api/{name}/?age")]
-async fn get_message(name: String, age: i32) -> Result<String> {
-    Ok(format!("Hello {name}, you are {age} years old!"))
+async fn greeting(name: String, age: i32) -> Result<String> {
+    Ok(format!("Hello {name}, age {age}!"))
 }
 ```
 
-`dioxus::server::router(app)` assembles static files, collected server
-functions, and the SSR fallback. Ordinary Axum routes added to it take
-precedence over the fallback.
+### Mounting server functions on a custom Axum router
+
+Import the `DioxusRouterExt` trait and call `register_server_functions()` to mount the collected server-function handlers on an existing Axum router. Use `serve_dioxus_application(config, App)` when the router should also serve the rendered app.
 
 ```rust
-#[cfg(feature = "server")]
-dioxus::serve(|| async move {
-    use dioxus::server::axum::routing::get;
-    Ok(dioxus::server::router(app)
-        .route("/health", get(|| async { "ok" })))
+let router = axum::Router::new().register_server_functions();
+```
+
+### Selective server-function registration
+
+Use `ServerFunction::collect()` to mount a subset of server functions on a custom Axum router. If you also serve the app, its SSR handler is a fallback, so explicit Axum routes take precedence.
+
+```rust
+let mut router = axum::Router::new();
+for function in ServerFunction::collect() {
+    if function.path() == "/api/status" {
+        router = function.register_server_fn_on_router(router);
+    }
+}
+```
+
+### Server-only extractors in anonymous server functions
+
+(0.7.3)
+
+Anonymous server functions can take server-only extractor arguments. The server obtains those values from the incoming request, so they can be used without adding parameters to the client call.
+
+### Request-only server-function arguments
+
+Declare extracted arguments in the route attribute so they are absent from the client's function signature. These arguments can use Axum's `FromRequestParts` or, when there is no client-supplied body, `FromRequest`.
+
+```rust
+#[get("/api/headers", headers: dioxus::fullstack::HeaderMap)]
+async fn get_headers() -> Result<String> {
+    Ok(format!("{headers:?}"))
+}
+```
+
+### Request extraction in direct backend calls
+
+(0.7.1)
+
+Server functions called directly from backend code can use `extract()` outside the request runtime. Dioxus supplies a blank `GET` request to the extractor in that context.
+
+### Custom HTTP bodies and responses
+
+A single custom body argument can implement Axum's `FromRequest` and Dioxus's `IntoRequest` alongside path and query arguments. For custom results, pair Axum's `IntoResponse` with Dioxus's `FromResponse`, using the same state parameter as `IntoRequest` if it differs from the default `ClientResponse`.
+
+A third-party Axum response with only an `IntoResponse` implementation can be converted with `.into_response()` and returned as `Result<axum::response::Response>`.
+
+### Middleware on one server function
+
+Use the `#[middleware]` attribute to attach an Axum layer to an individual server function. A layer attached to `dioxus::server::router(App)` can also cover the SSR fallback and static asset routes.
+
+### Server-function tracing context
+
+(0.7.1)
+
+Server functions inherit the current `tracing` span, so diagnostics emitted inside the function retain the enclosing span context.
+
+### Lazily initialized server resources
+
+Dioxus's `Lazy<T>` accepts an async initializer for a shared server resource, such as a database pool. First access blocks the current thread until initialization completes, and subsequent accesses dereference to the stored value.
+
+```rust
+static DATABASE: Lazy<sqlx::SqlitePool> = Lazy::new(|| async move {
+    dioxus::Ok(sqlx::SqlitePool::connect("sqlite::memory:").await?)
 });
 ```
 
-For a fully custom setup, use `DioxusRouterExt`, or iterate
-`ServerFunction::collect()` and call `register_server_fn_on_router` for only the
-desired endpoints.
+### Server-only SQLite connections
 
-During development, the CLI reverse-proxies a custom server. Bind it to
-`dioxus_cli_config::fullstack_address_or_localhost()` rather than a fixed
-address. The former `dioxus/axum` feature is now `dioxus/server`.
+Make `rusqlite` optional and enable it through the app’s `server` feature so the browser build omits it. Gate the connection declaration with `#[cfg(feature = "server")]` and use `thread_local!` to give each server thread its own connection to the same database file.
 
-### Async server globals
+```toml
+[dependencies]
+rusqlite = { version = "0.32.1", optional = true }
 
-Fullstack `Lazy<T>` initializes a static through an async closure, implements
-`Deref<Target = T>`, and blocks an accessing thread until initialization
-finishes. Use it as a concise alternative to threading Axum `Extension` or
-`State<T>` through a custom entrypoint.
-
-## Authentication and server-only extractors
-
-Dioxus does not supply authentication or a session store. Use an Axum or Tower
-layer to resolve the session and insert it into request extensions. Anonymous
-server functions have accepted server-only extractors since 0.7.3, so an
-extension can be hoisted into the macro arguments without entering the client
-payload.
+[features]
+server = ["dioxus/server", "dep:rusqlite"]
+```
 
 ```rust
-#[post("/api/user/login", auth: auth::Session)]
-pub async fn login() -> Result<()> {
-    auth.login_user(2);
+use dioxus::prelude::*;
+
+#[cfg(feature = "server")]
+thread_local! {
+    static DB: rusqlite::Connection = {
+        let db = rusqlite::Connection::open("notes.db").expect("open notes database");
+        db.execute_batch("CREATE TABLE IF NOT EXISTS notes (body TEXT NOT NULL)")
+            .expect("create notes table");
+        db
+    };
+}
+
+#[server]
+async fn save_note(body: String) -> Result<()> {
+    DB.with(|db| db.execute("INSERT INTO notes (body) VALUES (?1)", [&body]))?;
     Ok(())
 }
 ```
 
-## Forms and multipart uploads
+## Client transport and request formats
 
-### Typed forms
+### Native server URLs and backend upgrades
 
-An endpoint accepts a Serde payload through Axum `Form<T>`.
-`FormEvent::parsed_values()` constructs the same type from controls whose
-`name` attributes match fields. Prefer POST for structured data because GET
-puts form values in the URL.
+(0.6)
+
+Desktop and mobile clients can call server functions, with `dx serve` pointing them at localhost during development. In a production native client, call `server_fn::client::set_server_url("https://api.example.com")` before `dioxus::launch` to direct calls to the deployed server.
+
+Set the backend origin with `dioxus::fullstack::set_server_url("https://api.example.com")` before the native client makes requests. Give distributed clients explicit method and path attributes such as `#[post("/api/v1/profile")]`, since the hash in an anonymous `#[server]` URL can change when the implementation changes.
+
+Native components render locally, so `FullstackContext` and hydration data are unavailable during their renders.
+
+### Changing the fullstack server URL
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+Call `set_server_url` again to replace the fullstack client's server URL after initial setup. [Server URL update](https://github.com/DioxusLabs/dioxus/pull/5704)
+
+### Native fullstack TLS provider
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+On native fullstack targets, alpha.3's `dioxus::launch` installs ring as the process-wide rustls provider if none is already installed. Install your chosen provider before calling `launch` to override that default. [Fullstack transport changes](https://github.com/DioxusLabs/dioxus/pull/5935)
+
+### Fullstack HTTP dependency types
+
+> **Prerelease (`2026-10-dioxus-release-notes-alpha`):** This guidance may change before stable release.
+
+In alpha.3, `ClientRequest::new_gloo_request` returns a `RequestBuilder` from `gloo-net` 0.7. For integrations that use the fullstack HTTP dependencies directly, alpha.3 uses `axum-server` 0.8, `axum-extra` 0.12, `reqwest` 0.13, and `tungstenite` 0.29. [Web request builder](https://github.com/DioxusLabs/dioxus/pull/5957) · [Native HTTP dependencies](https://github.com/DioxusLabs/dioxus/pull/5935)
+
+### Fullstack WebAssembly servers
+
+(0.7.0)
+
+A fullstack server can target `wasm32`, allowing deployment to hosts that execute server-side WebAssembly.
+
+### Server-function query strings
+
+(0.7.1)
+
+Server-function query parameters use Dioxus's `serde_qs` decoder. Nested fields can use bracket notation, for example `?filter[limit]=10`.
+
+### Preserving URL-encoded POST requests
+
+(0.7)
+
+For integrations that still send URL-encoded POST bodies, set the server-function protocol explicitly to preserve the request format and return JSON. [Migration guide](https://dioxuslabs.com/learn/0.7/migration/to_07/#change-default-server-function-codec-to-json)
 
 ```rust
-#[derive(Serialize, Deserialize)]
-struct LoginForm {
-    username: String,
-    password: String,
-}
-
-#[post("/api/login")]
-async fn login(form: Form<LoginForm>) -> Result<()> {
-    Ok(())
+#[server(protocol = Http<PostUrl, Json>)]
+async fn echo(name: String) -> ServerFnResult<String> {
+    Ok(name)
 }
 ```
 
-Web form submission is allowed by default in the current stable behavior. Call
-`event.prevent_default()` synchronously in `onsubmit` before awaiting a server
-function. Desktop blocks page navigation separately.
+## Errors and HTTP status
 
-### Multipart forms
+### Server-function errors on the client
 
-Convert a `FormEvent` into `MultipartFormData` to retain files. Multipart
-payloads are untyped: consume `next_field()` asynchronously and inspect each
-field's name, filename, content type, and bytes.
+For an HTTP call to an endpoint returning the prelude's `Result<T>`, downcast the client-side error to `ServerFnError`. Use `ServerFnResult<T>` to match it directly, for example on `ServerFnError::ServerError { code, .. }` for an HTTP status or `ServerFnError::Request(_)` for a request failure.
+
+### Custom server-function error types
+
+A custom error type must implement `Serialize`, `Deserialize`, and `AsStatusCode`. Provide `From<ServerFnError>` so client request failures can be represented in the same type.
+
+```rust
+#[derive(Debug, thiserror::Error, serde::Serialize, serde::Deserialize)]
+enum LookupError {
+    #[error("Item not found")]
+    NotFound,
+    #[error(transparent)]
+    Server(#[from] ServerFnError),
+}
+
+impl AsStatusCode for LookupError {
+    fn as_status_code(&self) -> StatusCode {
+        match self {
+            Self::NotFound => StatusCode::NOT_FOUND,
+            Self::Server(error) => error.as_status_code(),
+        }
+    }
+}
+```
+
+### Converting failures to HTTP errors
+
+Import `OrHttpError` to turn a failed `Result`, a missing `Option`, or a false `bool` into an `HttpError`. Dioxus extracts the status even if the endpoint wraps the error in `anyhow::Error`.
+
+```rust
+#[get("/api/featured")]
+async fn featured() -> Result<String> {
+    let title: Option<String> = None;
+    Ok(title.or_http_error(StatusCode::NOT_FOUND, "No featured item")?)
+}
+```
+
+### GET server-function errors
+
+(0.7.5)
+
+A `#[get]` server function now returns its HTTP error response directly, so callers can handle the error status from the original request. [Server response change](https://github.com/DioxusLabs/dioxus/pull/5429)
+
+### HTTP errors when decoding response parts
+
+(0.7.4-update-2)
+
+Fullstack clients now surface HTTP errors when decoding a response through `FromResponseParts`. Handle the error from the server-function call before using the returned response parts. [Response handling change](https://github.com/DioxusLabs/dioxus/pull/5243)
+
+### Response-body read errors
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+A failure while reading the response body now propagates to the caller. Handle body-read failures as well as failures that occur before the response arrives. [Response-body error propagation](https://github.com/DioxusLabs/dioxus/pull/5595)
+
+### HTTP status from an SSR error boundary
+
+An error that reaches the root during SSR sets the response status, with 500 as the fallback when Dioxus cannot extract a status. When an `ErrorBoundary` catches the error, commit the status explicitly before returning its fallback UI.
+
+```rust
+rsx! {
+    ErrorBoundary {
+        handle_error: move |errors: ErrorContext| {
+            let error = FullstackContext::commit_error_status(errors.error().unwrap());
+            rsx! { "Request failed ({error.status})" }
+        },
+        Outlet::<Route> {}
+    }
+}
+```
+
+## Forms, streams, and file transfer
+
+### Typed form submission
+
+Deserialize a `FormEvent` with `parsed_values()`, using input `name` attributes to match the fields of the payload struct. Wrap the result in `Form` for the server-function call.
+
+```rust
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ProfileFields {
+    display_name: String,
+}
+
+#[post("/api/profile")]
+async fn save_profile(form: Form<ProfileFields>) -> Result<String> {
+    Ok(form.0.display_name)
+}
+
+fn ProfileForm() -> Element {
+    rsx! {
+        form {
+            onsubmit: move |event: FormEvent| {
+                event.prevent_default();
+                async move {
+                    save_profile(Form(event.parsed_values()?)).await?;
+                    dioxus::Ok(())
+                }
+            },
+            input { name: "display_name" }
+            button { "Save" }
+        }
+    }
+}
+```
+
+### Reading multipart form fields
+
+Convert the submit event with `upload(event.into()).await`. On the server, read parts with `next_field().await` and inspect each part's `name()`, `file_name()`, or `content_type()` before consuming its contents.
 
 ```rust
 #[post("/api/upload")]
 async fn upload(mut form: MultipartFormData) -> Result<()> {
-    while let Ok(Some(field)) = form.next_field().await {
-        let name = field.name().unwrap_or("<none>").to_string();
+    while let Some(field) = form.next_field().await? {
         let bytes = field.bytes().await?;
-        // Store `bytes` under `name`.
+        println!("Received {} bytes", bytes.len());
     }
     Ok(())
 }
 ```
 
-## Errors and HTTP semantics
-
-The prelude `Result<T>` is `anyhow::Result<T>`. Its concrete server error is
-erased at the client into Dioxus `ServerFnError`; an error without a recognized
-HTTP representation defaults to status 500.
-
-- Use `ServerFnError` to distinguish transport from server failures.
-- Use `OrHttpError` to attach a status inline.
-- For a stable domain contract, use a Serde error implementing `AsStatusCode`
-  and `From<ServerFnError>`.
-- Since 0.7.5, errors from `#[get]` functions remain errors rather than being
-  converted into redirects.
-
-```rust
-#[post("/api/private")]
-async fn private_data() -> Result<()> {
-    authorize()
-        .or_http_error(StatusCode::UNAUTHORIZED, "Log in first!")?;
-    Ok(())
-}
-```
-
-An uncaught render error automatically contributes its status to SSR. If an
-`ErrorBoundary` catches it, the fallback must call
-`FullstackContext::commit_error_status` to recommit that status.
-
-### Preview response-body failures
+### Initial form state in SSR
 
 > **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
 
-Failures while reading a response body propagate to the caller. Consumers must
-handle those errors instead of assuming successful body materialization.
+Server-rendered forms translate RSX `initial_value` into HTML `value` and emit the HTML boolean attributes for `checked` and `selected`. This preserves the initial control state in the served HTML. [SSR form attributes](https://github.com/DioxusLabs/dioxus/pull/5493)
 
-## Custom endpoint transports
+### Streaming server functions
 
-Inputs may be a group of Serde values or one body implementing Axum
-`FromRequest` plus Dioxus `IntoRequest`. Outputs may be Serde values or types
-implementing Axum `IntoResponse` plus Dioxus `FromResponse`. If a third-party
-Axum result lacks the client trait, convert it and return an erased
-`axum::response::Response`.
+(0.5)
+
+Server functions can stream data in either direction. For a text response, select `StreamingText` as the output codec and wrap the chunk stream in `TextStream`.
 
 ```rust
-#[get("/api/video", range: RangeHeader)]
-async fn video_endpoint() -> Result<axum::response::Response> {
-    Ok(get_chunk_from_range(range).into_response())
+#[server(output = StreamingText)]
+pub async fn messages() -> Result<TextStream, ServerFnError> {
+    Ok(TextStream::new(futures_util::stream::empty()))
 }
 ```
 
-Fullstack endpoints have supported redirects, middleware, custom transports,
-headers, status capture, and typed status-bearing errors since 0.7.0.
+### Fullstack streams and forms
 
-## Hydration, suspense, streaming, and SSG
+(0.7.0)
 
-### Deterministic hydration
+Use `ServerEvents<T>` for server-sent events, `Streaming<T>` for a typed stream, and `FileStream` for streaming file uploads or downloads. Server functions can also accept typed `Form<T>` fields or `MultipartFormData` for multipart requests.
 
-Hydration reruns the component tree in the client, so its rendered tree must
-match the server exactly. Put synchronous nondeterminism in
-`use_server_cached`, async nondeterminism in a server future or loader, and
-browser-only reads in `use_effect`. Server-cached and server-future closures
-must be side-effect-free because hydration may deserialize their result without
-executing them.
+### Text, byte, and structured HTTP streams
 
-### Streaming commit boundary
-
-Out-of-order HTML streaming is opt-in with
-`ServeConfig::enable_out_of_order_streaming`. The router normally waits for
-suspense above it and calls `commit_initial_chunk()`. After the first chunk,
-response headers and status are frozen. Head elements discovered in later
-chunks are installed only after hydration and are invisible to crawlers and
-no-JavaScript clients.
-
-Suspense boundaries and streamed boundary chunks have existed since 0.6.0.
-Fullstack control added in 0.7.0 makes the router and enclosing suspense
-boundary part of the initial commit decision.
-
-### Static and incremental generation
-
-The 0.6.0 SSG path exposes a JSON `static_routes` server function and builds
-with:
-
-```sh
-dx build --platform web --ssg
-```
-
-It is built on the experimental incremental renderer. Configure
-`IncrementalRendererConfig`; uncached ISG routes render on demand and are
-stored on disk. Use `Routable::SITE_MAP.flatten()` for route tooling, but
-expand only fully static entries into SSG routes.
-
-### Preview HTTPS SSG behavior
-
-> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
-
-SSG preserves HTTPS while processing static routes instead of treating their
-URLs as HTTP.
-
-## Typed streams, files, and WebSockets
-
-### Typed streams
-
-The original 0.5.0 streaming server function selected `StreamingText` and
-returned a `TextStream`. The current `Streaming<T, E>` encodes each item;
-built-ins include JSON, CBOR, Postcard, and MessagePack, with `TextStream` and
-`ByteStream` specializations. `Streaming::spawn` supplies an unbounded sender,
-and `Streaming::new` adapts an existing futures `Stream`.
+Use `TextStream` for UTF-8, `ByteStream` for raw bytes, or specify an encoding with `Streaming<T, E>`. Supply an existing stream to `new` or produce chunks from a sender with `spawn`.
 
 ```rust
-#[get("/api/numbers")]
-async fn numbers() -> Result<Streaming<u32, JsonEncoding>> {
-    Ok(Streaming::spawn(|tx| async move {
-        for number in 0..10 {
-            if tx.unbounded_send(number).is_err() {
+#[get("/api/counts")]
+async fn counts() -> Result<Streaming<u32, JsonEncoding>> {
+    Ok(Streaming::spawn(|sender| async move {
+        let _ = sender.unbounded_send(1);
+    }))
+}
+```
+
+### Reading typed streams
+
+(0.7.2)
+
+A fullstack client can deserialize successive values from `Streaming<T, E>`. Calling `Streaming::into_inner()` also preserves the underlying stream's values.
+
+### Creating file streams
+
+Open a server file with `FileStream::from_path("public/manual.pdf").await?` or convert a client-side `FileData` with `file.into()` for an upload. `FileStream` supplies file metadata in headers including `Content-Disposition` and `X-Content-Size`.
+
+### HTTP errors when opening a file stream
+
+(0.7.2)
+
+`FileStream::from_response` checks the HTTP status when opening the stream and reports an error for an HTTP error response. Handle that result before consuming the file contents.
+
+## WebSockets
+
+### Typed fullstack WebSockets
+
+(0.7.0)
+
+Accept `WebSocketOptions` and return a typed `Websocket` from the upgrade callback. In a component, `use_websocket(|| echo(WebSocketOptions::new()))` provides async `send` and `recv` methods and a reactive `status()`, and `recv` waits for the connection.
+
+```rust
+#[get("/api/echo_ws")]
+async fn echo(options: WebSocketOptions) -> Result<Websocket<String, String, CborEncoding>> {
+    Ok(options.on_upgrade(|mut socket| async move {
+        while let Ok(message) = socket.recv().await {
+            if socket.send(message).await.is_err() {
                 break;
             }
         }
@@ -244,124 +371,209 @@ async fn numbers() -> Result<Streaming<u32, JsonEncoding>> {
 }
 ```
 
-### File streams
+### WebSockets as streams and sinks
 
-`FileStream` uses native paths rather than buffering a whole file. Construct it
-with `FileStream::from_path(...).await` or convert browser `FileData` for an
-upload; it carries `Content-Disposition` and `X-Content-Size`. Since 0.7.2,
-`FileStream::from_response` checks the HTTP status and rejects unsuccessful
-responses.
+(0.7.4)
 
-### Typed WebSockets
+Fullstack `Websocket` implements the futures `Stream` and `Sink` traits. Use stream combinators to process incoming messages and sink combinators to send outgoing messages.
 
-A WebSocket function takes `WebSocketOptions` and returns
-`Websocket<In, Out, Encoding>`. Its upgrade future runs on a Tokio `LocalSet`
-and need not be `Send`. Calling it creates the client connection;
-`use_websocket` adds reactive status, `send`, and `recv`, and `.set()` restarts
-a failed connection. WebSocket handles also implement stream and sink traits
-since 0.7.4.
+### Fullstack WebSocket failures
+
+(0.7.4-update-2)
+
+Fullstack WebSockets return errors for some failures that previously panicked. The update also fixes an `AlreadyBorrowed` panic in `recv()`. [WebSocket error handling](https://github.com/DioxusLabs/dioxus/pull/5248) · [Receive panic fix](https://github.com/DioxusLabs/dioxus/pull/5300)
+
+### WebSocket upgrades and reconnection
+
+The `on_upgrade` future runs on a Tokio `LocalSet` and can capture values that are not `Send`. To restart a failed connection, replace the WebSocket held by the `use_websocket` handle with its `.set()` method.
+
+## SSR, hydration, and HTML streaming
+
+### Hydrating suspended server futures
+
+For fullstack SSR, `use_server_future` suspends automatically and serializes its result for the client to deserialize during hydration. Read reactive inputs in the outer closure before constructing the future so changes to those inputs restart it.
 
 ```rust
-#[get("/api/echo")]
-async fn echo(options: WebSocketOptions) -> Result<Websocket> {
-    Ok(options.on_upgrade(|mut socket| async move {
-        while let Ok(message) = socket.recv().await {
-            _ = socket.send(message).await;
-        }
-    }))
+let selected = use_signal(|| 21_u32);
+let doubled = use_server_future(move || {
+    let value = selected();
+    async move { value * 2 }
+})?;
+```
+
+### Hydrating synchronously computed server values
+
+Use `use_server_cached` for a synchronous value computed during server rendering and serialized into the page for the client to reuse during hydration.
+
+```rust
+let region = use_server_cached(|| std::env::var("DEPLOY_REGION").unwrap_or_default());
+```
+
+### Loader reruns and hydration side effects
+
+`use_loader` can load data for SSR and rerun after hydration without suspending the page again. Keep side effects out of `use_server_cached` and `use_server_future` closures, since hydration can reuse their serialized return values and skip running the closures on the client.
+
+### Fullstack HTML streaming mode
+
+Set `ServeConfig`'s streaming mode to `OutOfOrder` to send the initial HTML with suspense placeholders and stream resolved boundaries independently. The default `Disabled` mode waits for pending server-rendered data before sending HTML.
+
+### Fullstack HTTP status and streaming
+
+(0.7.0)
+
+Server functions support redirects, middleware, custom `Transport` implementations, and HTTP status codes from custom errors. Fullstack routing returns 404 if route parsing fails, and streamed HTML waits for the router to render before sending the first chunk.
+
+### Committing the first streamed HTML chunk
+
+Enable HTML streaming with `ServeConfig::builder().enable_out_of_order_streaming()` and render critical head elements before the first chunk, since later head elements are inserted by the client after hydration. The first chunk locks the HTTP status and headers, so resolve status-setting work before it commits and call `commit_initial_chunk()` yourself when rendering without `Router`.
+
+## Static generation and deployment
+
+### Static generation and incremental page caching
+
+(0.6)
+
+In a fullstack app, expose the `static_routes` JSON server function and enable incremental rendering in the server configuration. Run `dx build --platform web --ssg` to prerender the listed paths as HTML, or use the incremental renderer to generate pages on demand and cache them on disk.
+
+```rust
+#[server(endpoint = "static_routes", output = server_fn::codec::Json)]
+async fn static_routes() -> std::result::Result<Vec<String>, ServerFnError> {
+    std::result::Result::Ok(vec![String::from("/")])
+}
+
+fn main() {
+    dioxus::LaunchBuilder::new()
+        .with_cfg(server_only! {
+            ServeConfig::builder()
+                .incremental(IncrementalRendererConfig::new())
+                .build()
+                .unwrap()
+        })
+        .launch(App);
 }
 ```
 
-## Native-client compatibility
+### Publishing a static bundle
 
-Native clients support server functions, files, streams, and WebSockets but
-not server rendering, hydration payloads, `FullstackContext`, HTML streaming,
-or SSG. Anonymous `#[server]` functions receive generated, code-dependent
-URLs, so durable native clients should use explicit method routes and evolve
-them with optional arguments or versioned paths.
+Keep the incremental renderer's output in the `public` directory beside the server binary so generated pages and static assets end up together. Run `dx bundle --web --ssg` and publish the resulting `public` directory to the static host.
 
-```rust
-#[post("/api/v1/do_it")]
-async fn do_it(name: Option<String>) -> Result<()> {
-    Ok(())
-}
-```
-
-### Preview repeated endpoint configuration
-
-> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
-
-The Fullstack server URL may be set more than once; a later configuration can
-replace or repeat an earlier endpoint assignment.
-
-## Typed routing
-
-### Routable enums
-
-`#[derive(Routable)]` parses and formats URLs and dispatches each `#[route]`
-variant to an in-scope component of the same name; a second route argument can
-select another component. Mount `Router::<Route> {}` and navigate with typed
-variants.
-
-```rust
-#[derive(Clone, PartialEq, Routable)]
-enum Route {
-    #[route("/")]
-    Home,
-    #[route("/post/:id")]
-    Post { id: u64 },
-}
-```
-
-### Segment grammar and precedence
-
-- `:id` uses `FromStr + Display` and falls through if parsing fails.
-- Final `:..parts` catch-alls use `Vec<String>` or route-segment traits.
-- `?:page&:sort` and `?:..query` capture query data; `#:section` captures a
-  hash.
-- Missing or malformed typed query/hash values default rather than reject the
-  route.
-- Path precedence is static, dynamic, then catch-all; enum order breaks ties.
-
-Web base-path resolution has trimmed surrounding slashes since 0.7.2.
-
-### Nests, layouts, and redirects
-
-`#[nest("/prefix")]` prefixes variants through `#[end_nest]`. A nest cannot
-contain catch-all or query segments. Dynamic nest fields are passed to every
-child route and layout. Layouts render `Outlet::<Route> {}` and can receive
-those fields or call `use_route`. `#[redirect]` maps a path and parsed
-parameters to a `NavigationTarget`.
-
-### Preview child URL preservation
-
-> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
-
-Child routes preserve query and hash segments instead of dropping those URL
-fragments.
-
-## Navigation and history
-
-`Link` and `Navigator::{push, replace}` accept `NavigationTarget`, which may be
-a typed route or external URL. The navigator also moves backward and forward.
-Histories exist for memory, LiveView, browser paths, and browser hashes.
-Hash-history support arrived in 0.7.0 for static hosts that cannot provide path
-fallbacks.
-
-Configure the history provider explicitly when URL behavior matters; the
-nominal default is `MemoryHistory`, and feature selection does not guarantee
-browser history. LiveView routing does not synchronize route state with browser
-history.
-
-`RouterConfig::on_update` runs after router state changes but before dependent
-components update. Returning a target replaces the location without invoking
-the callback again; failures bypass it. Native apps can render `GoBackButton`
-and `GoForwardButton`, but `WebHistory` cannot reliably disable them at history
-boundaries and can leave the app's history.
-
-### Preview external-navigation interception
+### HTTPS for static site generation
 
 > **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
 
-Applications can opt into a handler for external URLs and intercept or
-customize navigation that leaves the app.
+The CLI uses HTTPS for static route requests during site generation when HTTPS is enabled. [Static route HTTPS fix](https://github.com/DioxusLabs/dioxus/pull/5553)
+
+### Static generation rebuilds
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+Rebuilding a statically generated site no longer produces duplicate SSG output. [SSG rebuild fix](https://github.com/DioxusLabs/dioxus/pull/5702)
+
+### Fullstack web bundle deployment
+
+For a single-package app, deploy the `target/dx/<package>/release/web/` directory from `dx bundle --web --release` and run `server` beside its `public/` directory. The default launcher reads `IP` and `PORT` and binds to `127.0.0.1` by default, so set `IP=0.0.0.0` to accept connections forwarded into a container.
+
+```sh
+IP=0.0.0.0 PORT=8080 ./server
+```
+
+## Routes, parameters, and redirects
+
+### Explicit route components
+
+Pass a component as the second argument to `#[route]` to override the component inferred from the variant name. For example, `#[route("/about", AboutPage)] About {}` renders `AboutPage` for `/about`.
+
+### Path matching and catch-all segments
+
+The router tries static segments before dynamic segments and dynamic segments before catch-alls, breaking ties by enum declaration order and trying the next route when path parsing fails. Use `#[route("/files/:..parts")] Files { parts: Vec<String> }` to collect the remaining path segments at the end of the path, or implement `FromRouteSegments` and `ToRouteSegments` to parse and format a custom catch-all type.
+
+### Defaults for query fields and fragments
+
+For a named query argument or fragment of a type implementing `FromStr + Default`, a parse failure yields the type's default and the route still matches. A missing named query argument also uses the default, so a `page: usize` field becomes `0` for both `/search` and `/search?page=bad`.
+
+### Named query fields, whole queries, and fragments
+
+Use `?:page&:sort` for named query fields parsed with `FromQueryArgument`, `?:..query` to pass the entire query string to `FromQuery`, and `/#:section` for a fragment parsed with `FromHashFragment`. Match the binding names in the route strings to the enum fields.
+
+```rust
+#[derive(Routable, Clone, PartialEq)]
+enum Route {
+    #[route("/search?:page&:sort")]
+    Search { page: usize, sort: String },
+    #[route("/filters?:..query")]
+    Filters { query: String },
+    #[route("/article/#:section")]
+    Article { section: String },
+}
+```
+
+### Dynamic parameters in nested layouts
+
+A dynamic parameter in a `#[nest]` prefix is available to every route and layout under that prefix. Declare the parameter as a prop on the layout and a field on the route variant, and close the prefix with `#[end_nest]` or the end of the enum.
+
+```rust
+#[derive(Routable, Clone, PartialEq)]
+enum Route {
+    #[nest("/teams/:team")]
+    #[layout(TeamLayout)]
+    #[route("/settings")]
+    Settings { team: String },
+}
+
+#[component]
+fn TeamLayout(team: String) -> Element {
+    rsx! { h1 { "{team}" } Outlet::<Route> {} }
+}
+```
+
+### Parameterized redirects
+
+A `#[redirect]` closure receives the parameters parsed from the old URL and returns a navigation target. Place `#[redirect("/old/:id", |id: u32| Route::Article { id })]` on a variant to redirect `/old/42` to the URL for `Route::Article { id: 42 }`.
+
+### External navigation targets
+
+`Navigator::push` and `replace` accept `NavigationTarget::External` and can fail for external destinations. Use `Link { to: "https://example.com", "Open site" }` to let the browser or webview follow the generated anchor.
+
+### External URL navigation handler
+
+> **Prerelease (`0.8.0-alpha.0`):** This guidance may change before stable release.
+
+Applications can opt in to a navigation handler for external URLs. [External navigation change](https://github.com/DioxusLabs/dioxus/pull/5531)
+
+### Query strings and fragments on child routes
+
+> **Prerelease (`0.8.0-alpha.1`):** This guidance may change before stable release.
+
+The router preserves the query string and `#fragment` when routing through a child route. [Child-route URL handling](https://github.com/DioxusLabs/dioxus/pull/5613)
+
+### Unmatched URLs
+
+`Router::<Route>` renders nothing when the URL matches no route. Add a root catch-all such as `#[route("/:..segments")] PageNotFound { segments: Vec<String> }` and a matching `PageNotFound` component to render a page for those URLs.
+
+### Static paths from the route tree
+
+`Routable::SITE_MAP` exposes the enum's route tree. Use `Route::SITE_MAP.iter().flat_map(|root| root.flatten())` to enumerate paths and generate files for those made entirely of static segments.
+
+## Navigation history and callbacks
+
+### Hash-based web routing
+
+(0.7.0)
+
+Web apps can use hash history for routes such as `/#/settings`, so a static host can serve the same document for every client route.
+
+### History providers and history buttons
+
+Use `MemoryHistory` for in-memory navigation, `LiveviewHistory` for LiveView, or `WebHistory` for the browser's URL and session history. With `WebHistory`, `GoBackButton` and `GoForwardButton` can stay enabled at the ends of the history stack and can take users to entries outside the app.
+
+### Route-update callbacks
+
+`RouterConfig`'s `on_update` runs after the router changes its internal state and before it updates dependent hooks and components. Returning a `NavigationTarget` replaces the current location, and the router skips the callback for that replacement and for navigation failures.
+
+### LiveView routing and browser history
+
+(0.5)
+
+The Dioxus router now works in LiveView apps using the regular router component.
+
+LiveView tracks route changes independently of the browser's session history, so the browser's Back and Forward buttons follow page history.

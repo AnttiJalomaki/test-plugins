@@ -1,117 +1,132 @@
 # Build, packages, and tools
 
-## Build graph behavior
+## Package configuration and dependencies
 
-### Inherited stdio serialization
+### Package names and fingerprints
 
-Since 0.13.0, a `Step.Run` configured with inherited stdio holds the documented
-global lock, preventing other build steps from running concurrently while the
-child owns stdout or stderr. The step is side-effecting, always runs when it is in
-the graph, and fails on a crash or nonzero exit.
+Batch: `0.14.0-update-2`.
 
-### Object-copy section retention
+In `build.zig.zon`, package names must be bare Zig identifiers and both name and version are limited to 32 bytes. Keep the toolchain-generated `fingerprint` across releases of a package. For a fork of a maintained upstream, remove the field and run `zig build` to obtain a new fingerprint.
 
-`Step.ObjCopy` accepts only one section to keep (since 0.13.0). This matches
-`zig objcopy`, where repeated `-j` options retain only the last section.
+### Minimal project initialization
 
-### Source updates
+Batch: `0.15.1`.
 
-`WriteFile` stopped mutating source files in 0.14.0. Use
-`b.addUpdateSourceFiles()` instead of `b.addWriteFiles()` for copy/update
-operations whose destination is in the source tree.
-
-## Modules, artifacts, and generated paths
-
-In 0.14.0, `addExecutable`, `addTest`, and related artifact constructors moved to
-an existing module passed as `root_module`. Direct `root_source_file`, `target`,
-and `optimize` options are deprecated. Create one module with
-`b.createModule(...)` to reuse its imports and configuration across artifacts.
-
-A package can expose any generated `LazyPath` with
-`b.addNamedLazyPath("name", path)`. A dependent build retrieves it with
-`dependency.namedLazyPath("name")`, allowing generated paths to cross a package
-boundary without publishing an entire artifact or module.
-
-## Headers, paths, and installation
-
-Build APIs increasingly require `LazyPath` in 0.14.0, including
-`Compile.installHeader`, `b.addInstallHeaderFile`, header-directory installation,
-and `addRemoveDirTree`. Wrap a configured relative removal path as
-`.{ .cwd_relative = path }`.
-
-`installConfigHeader` no longer takes a subpath; it uses `include_path`. Generated
-`-femit-h` output is not implicitly wired for installation: when required, set
-`install_artifact.emitted_h = artifact.getEmittedH()`.
-
-Since 0.13.0, installed Windows DLLs default to `<prefix>/bin/` beside executables
-so the loader finds them without `lib` on `PATH`. Their import libraries remain in
-`<prefix>/lib/`.
-
-## Packages and caches
+`zig init --minimal` (or `-m`) creates `build.zig.zon` and adds a stub `build.zig` if one is absent.
 
 ### ZIP dependencies
 
-Since 0.13.0, `build.zig.zon` package dependencies may use `.zip` archives, and
-`std.zip` can extract ZIP files.
+Batch: `0.13.0-update-2`.
 
-### Package identity hashes
+Package dependency URLs in `build.zig.zon` can point to ZIP archives.
 
-Since 0.14.0, package hashes encode the name, version, fingerprint component, and
-unpacked size. Package names and versions are limited to 32 bytes, and names must
-be bare Zig identifiers. Preserve the auto-generated `fingerprint`; a maintained
-upstream fork should delete it and run `zig build` to generate a new identity.
+### Named paths from dependencies
 
-### Local cache path
+Batch: `0.14.0-update-2`.
 
-The project-local cache directory became `.zig-cache` in 0.13.0. `zig-out` did not
-change.
+Expose a source or generated `LazyPath` with `b.addNamedLazyPath` and retrieve it with `Dependency.namedLazyPath`.
 
-## Watching, incremental compilation, and diagnostics
-
-`zig build --watch` was added in 0.14.0. It keeps the runner alive, watches known
-inputs, and reruns only dirty steps. `--debounce <ms>` changes the default 50 ms
-debounce interval.
-
-Incremental compilation is experimental and opt-in through `-fincremental`. It is
-best paired with watch mode and a build option that skips binary emission because
-compiler-state serialization and general linker output are not ready. It is not
-compatible with `usingnamespace`.
-
-```sh
-zig build -Dno-bin -fincremental --watch
+```zig
+// Dependency's build script
+b.addNamedLazyPath("schema", b.path("schema.json"));
+// Consumer's build script
+const schema = b.dependency("tool", .{}).namedLazyPath("schema");
 ```
 
-In 0.15.1, watch mode works reliably on macOS. `zig build --webui` keeps the build
-process running with a rebuild UI; adding `--time-report` exposes timing for build
-steps and declarations there.
+## Build steps and installed artifacts
 
-## Testing and fuzzing
+### Installing build headers
 
-The 0.14.0 build runner added alpha-quality in-process fuzzing and a live coverage
-UI. Register with `std.testing.fuzz(context, function, .{})`, run the test step as
-`zig build test --fuzz`, and use `--port` to choose its listening port.
+Batch: `0.14.0-update-2`.
 
-Since 0.15.1, `zig test-obj` compiles tests directly to an object file. The build
-API equivalent is `emit_object` on `std.Build.addTest`; use it for external test
-harnesses or later link steps.
+Pass a `LazyPath` to `Compile.installHeader`, `Compile.installHeadersDirectory`, and `b.addInstallHeaderFile`. Call `artifact.installConfigHeader(config_h)` to use the config header's `include_path`, or `artifact.installHeader(config_h.getOutput(), "foo.h")` to set a different subpath. If you need the compiler-emitted header installed, set `install_artifact.emitted_h = artifact.getEmittedH()` explicitly.
 
-## Initialization and CLI environment
+### Windows DLL installation
 
-In 0.15.1, the default `zig init` template creates a reusable module and an
-executable. `zig init --minimal` (or `-m`) emits `build.zig.zon` with a valid
-fingerprint and, when necessary, a stub `build.zig`.
+Batch: `0.13.0-update-2`.
 
-Since 0.13.0, use `CLICOLOR_FORCE`, not `YES_COLOR`, to force color when stdout is
-not a terminal. `zig env` reports `CLICOLOR_FORCE`.
+`b.installArtifact` places Windows DLLs beside executables under `<prefix>/bin/`, where the Windows loader looks for them. Import libraries go under `<prefix>/lib/`.
 
-## Linker and output behavior
+### Build steps that modify files
 
-Since 0.14.0, x86 `ReleaseSmall` defaults to keeping frame pointers
-(`-fno-omit-frame-pointer`). Opt out explicitly only when size matters more than
-stack-unwinding support.
+Batch: `0.14.0-update-2`.
 
-ELF shared objects that are actually GNU ld scripts require `-fallow-so-scripts`
-in 0.14.0. Ordinary builds skip the additional filesystem probing by default.
+Use `b.addUpdateSourceFiles()` for a step that writes back to the source tree. Migrate directory removal to a `LazyPath`, for example `b.addRemoveDirTree(.{ .cwd_relative = tmp_path })`.
 
-`zig objcopy` has reduced functionality in 0.15.1; some formerly supported
-operations fail with `unimplemented`, so do not assume the previous feature set.
+### Build steps that inherit stderr
+
+Batch: `0.13.0-update-2`.
+
+With `run_step.stdio = .inherit`, the build runner takes a global lock so only one subprocess at a time owns stdout and stderr. The step always runs when it appears in the build graph and fails if the subprocess crashes or exits with a nonzero status.
+
+### Test object files
+
+Batch: `0.15.1`.
+
+Use `zig test-obj src/root.zig` or set `.emit_object = true` in `b.addTest` to produce a linkable object. In this mode the build runner does not communicate with the test runner, and the default runner reports failures over stderr.
+
+## Watch mode, diagnostics, and timing
+
+### Watch debounce
+
+Batch: `0.14.0-update-2`.
+
+`zig build --watch` waits 50 ms by default after detecting a file change. Set a different delay with `--debounce <ms>`.
+
+### macOS watch mode
+
+Batch: `0.15.1`.
+
+`zig build --watch` now works with typical editors on macOS through the File System Events API.
+
+### Build web interface and timing
+
+Batch: `0.15.1`.
+
+`zig build --webui` keeps the build process alive and exposes build steps and a manual rebuild control. Add `--time-report` for per-step timing and compile-step breakdowns by phase, file, and declaration.
+
+### Incremental diagnostics without emitting a binary
+
+Batch: `0.15.1`.
+
+Incremental compilation remains experimental. For diagnostics-only builds, use `-fincremental -fno-emit-bin`, or `zig build --watch -fincremental -Dno-bin` if the build script exposes `-Dno-bin`.
+
+### Incremental builds that emit binaries on x86-64 Linux
+
+Batch: `2026-10-zig-release-notes`.
+
+With the ELF linker's incremental support in Zig 0.17.0, most projects targeting `x86_64-linux` can use `zig build -fincremental --watch` to rebuild binaries incrementally as source files change.
+
+## IDE build integration
+
+### Build Server Protocol
+
+Batch: `2026-10-zig-release-notes`.
+
+Run `zig build --listen=-` to serve the configured build graph to IDEs and other tools. Clients can inspect steps, configured options, and dependencies (the list of exposed module names is still pending), request specific steps, and receive step start and completion events with errors and generated files.
+
+### ZLS compatibility
+
+Batch: `2026-10-zig-release-notes`.
+
+The split of build configuration and execution into separate processes breaks ZLS compatibility with Zig 0.17.0.
+
+## Object copying and terminal output
+
+### Single-section objcopy
+
+Batch: `0.13.0-update-2`.
+
+`Step.ObjCopy` now takes one section name to keep. Repeated `-j` options to `zig objcopy` keep only the last section named.
+
+### Objcopy support regression
+
+Batch: `0.15.1`.
+
+Some previously supported `zig objcopy` operations now return an `unimplemented` error.
+
+### Forced color in redirected output
+
+Batch: `0.13.0-update-2`.
+
+Replace `YES_COLOR` with `CLICOLOR_FORCE=1` to force color when output is redirected. `zig env` now reports `CLICOLOR_FORCE`.

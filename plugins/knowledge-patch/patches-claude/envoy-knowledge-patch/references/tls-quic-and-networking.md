@@ -1,164 +1,307 @@
 # TLS, QUIC, and networking
 
-Use this reference for TLS policy and certificates, QUIC, listeners, TCP and UDP proxying, PROXY protocol, sockets, namespaces, and connection transport.
+## Certificate validation, policies, and key exchange
 
-## c-ares UDP-channel rotation (since 1.36.0)
+### Empty trusted CA configuration (1.35.0)
 
-The c-ares resolver's `max_udp_channel_duration` periodically recreates the UDP channel to avoid stale socket state and distribute queries across UDP ports.
+An empty trusted CA file or inline string is rejected during configuration. The temporary compatibility guard is `envoy.reloadable_features.reject_empty_trusted_ca_file`.
 
-## Delayed TCP connections and reset propagation (since 1.38.0)
+### RSA key usage enforcement
 
-TCP proxy configurations using `upstream_connect_mode` values other than `IMMEDIATE` must now set `max_early_data_bytes` explicitly; use `0` to retain delayed connection establishment without buffering early data. Tunneling also propagates upstream TCP resets downstream, controlled temporarily by `envoy.reloadable_features.propagate_upstream_rst_through_tunneled_tcp_proxy` and `envoy.reloadable_features.map_http_stream_reset_to_tcp_rst`.
+(1.38.0) `enforce_rsa_key_usage` now defaults to `true`. A TLS handshake fails if an RSA certificate has a `keyUsage` extension that is incompatible with its TLS use.
 
-## Directional listener draining (since 1.34.0)
+(1.39.0) `enforce_rsa_key_usage` is deprecated and ignored. TLS always enforces the `keyUsage` extension when an RSA peer certificate specifies it.
 
-The admin `/drain_listeners` endpoint can combine its `inbound_only` and graceful query parameters, enabling graceful draining limited to inbound listeners.
+### TLS compliance policies (1.34.0)
 
-## Downstream transport controls (since 1.35.0)
+TLS parameters can specify a compliance policy to enforce its restrictions, such as a FIPS policy.
 
-The PostgreSQL proxy can require downstream SSL. Listener socket addresses add `network_namespace_filepath` for opening the listener in a specified network namespace.
+### SPIFFE trust bundles (1.34.0)
 
-## Empty trusted-CA rejection (since 1.35.0)
+The SPIFFE certificate validator accepts a trust bundle mapping as a `DataSource` in `trust_bundles`. It takes precedence over `trust_domains` when both are supplied.
 
-TLS configuration now rejects an empty trusted-CA file or inline value instead of accepting it and validating any certificate chain. The temporary rollback is `envoy.reloadable_features.reject_empty_trusted_ca_file=false`.
+### TLS certificate selection (1.38.0)
 
-## Experimental reverse tunnels (since 1.36.0)
+The upstream TLS transport socket can use the on-demand certificate selector to fetch certificates via SDS. The SPIFFE validator can select a workload trust domain using per-connection filter state.
 
-Envoy can establish persistent reverse tunnels from downstream Envoy instances to upstream instances that cannot directly reach them, including deployments behind NAT or firewalls; the feature remains experimental.
+### TLS validation and connection attributes (1.39.0)
 
-## Fair-share bandwidth and connection jitter (since 1.39.0)
+Use `connection.peer_certificate_valid` in CEL to require a downstream peer certificate that was both presented and validated, including under `trust_chain_verification: ACCEPT_UNTRUSTED`. Read the established upstream TLS SNI through `upstream.server_name` in CEL or `%UPSTREAM_SERVER_NAME%` in access logs.
 
-The new HTTP bandwidth-share filter fairly divides request and response bandwidth among weighted tenants with filter-chain or per-route limits. `HttpConnectionManager.drain_timeout_jitter` and `HttpProtocolOptions.max_connection_duration_jitter` randomize drain and maximum-duration deadlines to stagger reconnects.
+### TLS compliance policies and negotiated groups (1.39.0)
 
-## HTTP virtual-host, cookie, and client-certificate matching (since 1.37.0)
+`CNSA1_202603` and `CNSA2_202603` are accepted compliance policies. Use `%DOWNSTREAM_TLS_GROUP%` and `%UPSTREAM_TLS_GROUP%` to log the negotiated group.
 
-`RouteConfiguration.vhost_header` selects an alternate header for virtual-host matching, and route matches can inspect individual cookies structurally. `HttpConnectionManager.forward_client_cert_matcher` selects XFCC handling per request, falling back to the static client-certificate forwarding settings when no action matches.
+### Suppressing client CA names in TLS handshakes (1.39.0)
 
-## HTTP/1.1 proxy CONNECT formatting (since 1.36.0)
+Set `CertificateValidationContext.suppress_client_ca_list` to `true` to omit CA names from the handshake while the built-in or SPIFFE validator continues to use the configured CAs.
 
-The HTTP/1.1 proxy transport socket now sends RFC 9110 `CONNECT` requests with a `Host` header by default and prefers `hostname:port` over `IP:port` when endpoint metadata provides a hostname. Set `envoy.reloadable_features.http_11_proxy_connect_legacy_format=true` to temporarily restore the headerless format.
+### TLS server certificate curves (1.33.0)
 
-## HTTP/2 and QUIC resource tuning (since 1.37.0)
+TLS server certificates can now use elliptic curves P-384 and P-521.
 
-`enable_huffman_encoding` controls HTTP/2 header Huffman encoding. QUIC `max_sessions_per_event_loop` caps new sessions per event-loop iteration and defaults to the prior hard-coded value of `16`.
+### Default hybrid TLS key exchange (2026-10-envoyproxy-envoy-release-notes)
 
-## Linux worker and socket locality (since 1.39.0)
+The upstream and downstream TLS defaults now include `X25519MLKEM768`, including in FIPS builds. To restore the earlier defaults, set `envoy.reloadable_features.pqc_default_ecdh_curves` to `false`.
 
-`enable_worker_cpu_affinity` pins Linux worker threads to CPUs in the process affinity mask. With affinity and reuse-port enabled, listener `cpu_locality_balance` can steer connections to the worker on the receiving CPU; a separate sockmap socket interface can accelerate same-host TCP on Linux 4.18+ while falling back to normal TCP for remote peers.
+## Certificate loading, compression, and data
 
-## Listener keepalive controls (since 1.37.0)
+### File-backed SDS generic secrets (1.34.0)
 
-Primary and additional listener addresses accept `tcp_keepalive`; additional addresses inherit the listener setting unless overridden. Setting any keepalive field to `0` disables keepalive for the applicable address.
+SDS watches the file that supplies a `GenericSecret` for changes.
 
-## Listener socket options and file-backed SDS secrets (since 1.34.0)
+### SDS certificate loading (1.37.0)
 
-Socket options attached only to an additional listener address are now applied even when the listener itself has no `socket_options`. SDS now watches file-backed `GenericSecret` resources for changes.
+Use the on-demand certificate selector in the downstream TLS transport socket to fetch certificates via SDS when needed. File-backed SDS TLS certificates can now recover automatically when files missing at initial load appear.
 
-## Mandatory RSA key-usage and TLS-version checks (since 1.39.0)
+### Watched-directory updates on in-place writes (1.39.0)
 
-`enforce_rsa_key_usage` is now deprecated and ignored: peer certificates always have their `keyUsage` extension enforced, even when configuration says `false`. TLS Inspector also rejects ClientHello versions outside TLS 1.0–1.3 unless `envoy.reloadable_features.tls_inspector_enforce_client_tls_version=false` temporarily restores the old behavior.
+Set `WatchedDirectory.watch_modify` to `true` to receive both in-place modification and move events. This permits SDS rotation when a writer updates certificate files directly.
 
-## Network-namespace and post-handshake filter state (since 1.37.0)
+### TLS certificate configuration (2026-10-envoyproxy-envoy-release-notes)
 
-Connections accepted on a listener with `network_namespace_filepath` now expose read-only `envoy.network.network_namespace` filter state, and a shared filter-state extension can override the upstream bind-address Linux namespace. The Set Filter State network filter also adds `on_downstream_tls_handshake`, allowing values such as peer-certificate SANs to be populated only after TLS completes.
+TLS parameters can be configured per certificate, and an upstream TLS context can use a certificate selector with multiple certificates. SPIFFE validation supports upstream SAN checks, SDS can poll certificate files, and the upstream TLS session cache is scoped by SNI.
 
-## Network-namespace matching (since 1.36.0)
+### Certificate compression
 
-`NetworkNamespaceInput` exposes a listener socket's `network_namespace_filepath` to `filter_chain_matcher` and network or HTTP RBAC matchers; it yields an empty value on non-Linux platforms, causing default-filter-chain selection. The TLS inspector also publishes dynamic metadata when `ClientHello` parsing fails.
+(1.38.0) Brotli and zlib certificate compression are now available for both QUIC and TCP TLS. Setting `envoy.reloadable_features.tls_certificate_compression_brotli` to `false` leaves QUIC with zlib and disables TCP TLS certificate compression.
 
-## Proxy buffering and HTTP/3 connection behavior (since 1.36.0)
+(1.39.0) `envoy.reloadable_features.tls_certificate_compression_brotli` now defaults to `false`, so QUIC defaults to zlib and TCP TLS defaults to uncompressed certificates.
 
-The generic-proxy codec now disconnects when its buffer, sized to the connection buffer limit, is exceeded; set `envoy.reloadable_features.generic_proxy_codec_buffer_limit=false` to revert. Upstream HTTP/3 Happy Eyeballs is now disabled through `envoy.reloadable_features.http3_happy_eyeballs`, while Envoy Mobile drains connections on network changes independently of DNS refresh unless `envoy.reloadable_features.decouple_explicit_drain_pools_and_dns_refresh=false`.
+### TLS issuer and peer certificate data (1.38.0)
 
-## Proxy Protocol v2 custom TLVs (since 1.34.0)
+Log the verified downstream issuer with `%DOWNSTREAM_PEER_ISSUER_FINGERPRINT_256%` and `%DOWNSTREAM_PEER_ISSUER_SERIAL%`. Lua exposes the same data with `sha256PeerCertificateIssuerDigest()` and `serialNumberPeerCertificateIssuer()` on `downstreamSslConnection()`. The `connection.peer_certificate` and `upstream.peer_certificate` attributes expose the PEM-encoded downstream and upstream peer certificates.
 
-Upstream transport sockets can add custom TLVs from endpoint typed metadata in `envoy.transport_sockets.proxy_protocol` or from `ProxyProtocolConfig.added_tlvs`, with host entries overriding configuration entries of the same type. TCP proxy's `proxy_protocol_tlvs` adds TLVs to the Proxy Protocol state that is emitted in the upstream v2 header.
+### TLS revocation diagnostics (1.38.0)
 
-## PROXY-protocol binary TLVs (since 1.39.0)
+For CRL verification failures, `%DOWNSTREAM_TRANSPORT_FAILURE_REASON%` and `%UPSTREAM_TRANSPORT_FAILURE_REASON%` now include the certificate's CRL distribution points.
 
-`encoding: BASE64` stores a PROXY-protocol TLV's raw bytes as base64 in dynamic metadata or filter state. The default continues to sanitize the value as UTF-8.
+### TLS certificate expiration metrics (1.35.0)
 
-## PROXY-protocol TLV handling (since 1.37.0)
+TLS and CA certificate expiration times are emitted as seconds since the Unix epoch. Look for each certificate’s metrics under `cluster.<cluster_name>.ssl.certificate.<cert_name>.` or `listener.<address>.ssl.certificate.<cert_name>.`.
 
-Duplicate PROXY protocol v2 TLVs with the same key are now retained unless `envoy.reloadable_features.proxy_protocol_allow_duplicate_tlvs=false`. `tlv_location=FILTER_STATE` stores TLVs under `envoy.network.proxy_protocol.tlv`, where a value is addressable as `%FILTER_STATE(envoy.network.proxy_protocol.tlv:FIELD:key)%`; the default remains `DYNAMIC_METADATA`.
+## TLS and HTTP inspection
 
-## QUIC key logging and session resumption (since 1.39.0)
+### TLS ClientHello JA4 fingerprinting (1.35.0)
 
-QUIC can emit NSS TLS key-log lines with the same IP-list filtering as TCP TLS when `key_log` is configured and `envoy.restart_features.quic_keylog_support=true`. It can also resume sessions across instances from configured `session_ticket_keys` when `envoy.reloadable_features.quic_session_ticket_support=true`; both guards default to disabled.
+Set `enable_ja4_fingerprinting: true` on the TLS inspector to compute a JA4 fingerprint from the client hello.
 
-## QUIC SCONE support (since 1.38.0)
+### TLS inspection and failure details (1.37.0)
 
-`QuicProtocolOptions.enable_scone` enables SCONE, while Envoy Mobile adds `EngineBuilder.enableScone()` and reports SCONE bandwidth and timestamp data through `scone_max_kbps` and `scone_timestamp_ms`.
+TLS inspector can cap the accepted ClientHello size and extracts SNI before the handshake completes, enabling SNI logging when a later handshake step fails. Inspector errors are available in `%DOWNSTREAM_TRANSPORT_FAILURE_REASON%`. That formatter and `%UPSTREAM_TRANSPORT_FAILURE_REASON%` now include specific certificate verification reasons.
 
-## QUIC-LB connection IDs (since 1.34.0)
+### TLS Inspector version checks (1.39.0)
 
-A new extension provides draft QUIC-LB connection-ID generation.
+The TLS Inspector checks the client version against the range TLS 1.0 through 1.3. Set `envoy.reloadable_features.tls_inspector_enforce_client_tls_version` to `false` for the temporary compatibility behavior.
 
-## QUIC-LB server identifiers (since 1.36.0)
+### HTTP Inspector parser default (1.39.0)
 
-QUIC-LB configuration can now use a base64-encoded server ID.
+The HTTP Inspector listener filter uses Balsa by default and checks the request-line method prefix before parsing so non-HTTP traffic can pass through promptly. Set `envoy.reloadable_features.http_inspector_use_balsa_parser` to `false` for the temporary legacy parser.
 
-## Socket and network-filter extension points (since 1.34.0)
+## HTTP/3 and QUIC
 
-The default socket interface gains an `io_uring` option. `ExtensionWithMatcher` can wrap network filters with only `SkipFilter` supported; when enabled, `envoy.reloadable_features.connection_close_through_filter_manager` lets a network filter prevent connection close, and the guard defaults to false.
+### HTTP/3 and QUIC certificates (2026-10-envoyproxy-envoy-release-notes)
 
-## TCP proxy idle-timeout start (since 1.36.0)
+HTTP/3 is stable in 1.40.0 for upstream and downstream use, including the QUIC extensions. QUIC listeners can authenticate clients with mTLS, upstream QUIC connections can present client certificates, and QUIC supports P-384 and P-521 ECDSA curves.
 
-The downstream idle timer now starts as soon as a TCP proxy connection is created, including while its upstream connection is still pending; set `envoy.reloadable_features.tcp_proxy_set_idle_timer_immediately_on_new_connection=false` to restore the old timing temporarily.
+### UDP GRO for QUIC clients (1.33.0)
 
-## TCP tunneling identity and transport metadata (since 1.36.0)
+QUIC client connections enable UDP GRO by default. Set `envoy.reloadable_features.prefer_quic_client_udp_gro: false` to disable it.
 
-TCP proxy tunneling can generate and propagate request IDs with `request_id_extension`; `request_id_header` and `request_id_metadata_key` override the defaults `x-request-id` and `tunnel_request_id`. PROXY-protocol TLVs can obtain dynamic values from a `format_string`, and `max_downstream_connection_duration_jitter_percentage` spreads configured downstream connection expiry.
+### QUIC-LB connection IDs (1.34.0)
 
-## TCP-proxy connection timing (since 1.37.0)
+A QUIC extension can generate connection IDs according to the QUIC-LB draft.
 
-TCP proxy adds `upstream_connect_mode` and `max_early_data_bytes` to control when the upstream connection opens and how much early data is buffered, permitting inspection of SNI or certificate data before connecting upstream.
+### QUIC-LB server ID encoding (1.36.0)
 
-## TCP-proxy route, drain, and duration controls (since 1.39.0)
+QUIC-LB configuration now accepts base64-encoded server IDs.
 
-`envoy.reloadable_features.tcp_proxy_delay_route_selection` delays route choice until immediately before the upstream connection, according to `upstream_connect_mode`. `check_drain_close` closes downstream connections with `FlushWrite` when draining, and TCP access logs now populate `COMMON_DURATION` points `DS_CX_BEG`, `DS_CX_END`, `US_CX_BEG`, and `US_CX_END`.
+### HTTP/3 QPACK control (1.34.0)
 
-## TLS builds and RSA key usage (since 1.38.0)
+Set `Http3ProtocolOptions.disable_qpack: true` to try the experimental mode with QPACK compression disabled.
 
-FIPS builds must replace `--define=boringssl=fips` with `--config=boringssl-fips`; Envoy can also be built against OpenSSL with `--config=openssl`, although that disables HTTP/3 and the resulting build is not covered by Envoy's security policy, and published contrib binaries now report versions ending in `-contrib`. `enforce_rsa_key_usage` now defaults to `true`, making a present but incompatible certificate `keyUsage` extension fail the handshake.
+### HTTP/3 pseudo-header validation (1.35.0)
 
-## TLS certificate and upstream-SNI controls (since 1.33.0)
+HTTP/3 pseudo-headers are now validated. Set `envoy.restart_features.validate_http3_pseudo_headers: false` to disable the new check.
 
-TLS servers now support P-384 and P-521 certificate curves. Upstream TLS can set SNI to the configured hostname and validate certificate SANs against the actual SNI sent, and IP SAN operations now work even when the host OS does not support that IP version.
+### HTTP/3 connection-level flow control (1.35.0)
 
-## TLS certificate selection, compression, and SPIFFE (since 1.38.0)
+Set `disable_connection_flow_control_for_streams: true` in HTTP/3 protocol options to try the experimental mode that lets individual streams make progress without a shared connection-level flow-control limit.
 
-Upstream TLS can fetch certificates on demand through SDS using the on-demand certificate selector, and active health checks now wait for required upstream TLS SDS secrets unless `envoy.reloadable_features.health_check_after_cluster_warming=false`; SPIFFE validation can select a workload trust domain from per-connection filter state and watch Kubernetes-style atomic file updates through `watched_directory`. Certificate compression adds Brotli for QUIC and Brotli plus zlib for TCP TLS; `envoy.reloadable_features.tls_certificate_compression_brotli=false` restores zlib-only QUIC and no TCP compression.
+### Upstream HTTP/3 Happy Eyeballs (1.36.0)
 
-## TLS certificate-compression default (since 1.39.0)
+Upstream HTTP/3 Happy Eyeballs is disabled by default. Set `envoy.reloadable_features.http3_happy_eyeballs: true` to re-enable it.
 
-`envoy.reloadable_features.tls_certificate_compression_brotli` now defaults to disabled, so QUIC uses zlib-only certificate compression and TCP TLS uses none. Set the guard to `true` to restore Brotli support introduced in 1.38.
+### HTTP/2 header encoding and QUIC controls (1.37.0)
 
-## TLS ClientHello fingerprinting (since 1.35.0)
+Set `enable_huffman_encoding: false` in HTTP/2 protocol options to turn off outgoing header Huffman encoding. QUIC `max_sessions_per_event_loop` caps new sessions per loop iteration and defaults to `16`. Set `envoy.reloadable_features.use_migration_in_quiche: false` to restore prior QUIC migration behavior for path degradation and server-preferred addresses.
 
-The TLS inspector's `enable_ja4_fingerprinting` option computes a JA4 fingerprint from the ClientHello.
+### QUIC SCONE (1.38.0)
 
-## TLS compliance, groups, and CA-list suppression (since 1.39.0)
+Enable SCONE in `QuicProtocolOptions` with `enable_scone: true` or use `EngineBuilder.enableScone()` in the mobile client. Read the resulting bandwidth and timestamp from `scone_max_kbps` and `scone_timestamp_ms` in `envoy_stream_intel`.
 
-TLS compliance policy accepts `CNSA1_202603` and `CNSA2_202603`. `%DOWNSTREAM_TLS_GROUP%` and `%UPSTREAM_TLS_GROUP%` expose the negotiated key-exchange group, while `CertificateValidationContext.suppress_client_ca_list` omits trusted CA names from `CertificateRequest` without changing validation, including with the SPIFFE validator.
+### QUIC key logging (1.39.0)
 
-## TLS identity exposure (since 1.38.0)
+Configure `key_log` and enable the restart guard `envoy.restart_features.quic_keylog_support` to write QUIC secrets in NSS key log format. The local and remote IP filters work as for TCP TLS.
 
-`%DOWNSTREAM_PEER_ISSUER_FINGERPRINT_256%` and `%DOWNSTREAM_PEER_ISSUER_SERIAL%` expose the verified issuer certificate, and the Go HTTP filter adds `DownstreamSslConnection()` for downstream TLS details. Attributes add PEM certificates as `connection.peer_certificate` and `upstream.peer_certificate`, while transport-failure formatters now include CRL distribution points in CRL validation errors.
+### QUIC session tickets (1.39.0)
 
-## TLS inspection, certificate delivery, and diagnostics (since 1.37.0)
+Enable `envoy.reloadable_features.quic_session_ticket_support` and configure `session_ticket_keys` to resume QUIC sessions using shared TLS ticket keys.
 
-TLS Inspector can cap the accepted ClientHello size, and downstream TLS can fetch certificates on demand through SDS with the on-demand certificate selector. SNI and transport-failure reasons are now available for more pre-handshake failures, certificate-validation log reasons are more specific, and SDS recovers automatically when certificate files missing at initial load later appear.
+## Listeners, filter chains, and connection state
 
-## TLS policy and SPIFFE trust bundles (since 1.34.0)
+### Listener options for additional addresses (1.34.0)
 
-TLS configuration can enforce a named compliance policy such as FIPS. The SPIFFE certificate validator adds a `trust_bundles` `DataSource` mapping, which takes precedence over `trust_domains` when both are configured.
+Socket options on an additional listener address now apply even when the listener has no top-level `socket_options`.
 
-## Transport-socket and composite cluster selection (since 1.37.0)
+### Listener socket network namespace (1.35.0)
 
-Cluster `transport_socket_matcher` uses the xDS matcher framework to select a named entry from `transport_socket_matches` using endpoint metadata, locality metadata, or transport-socket filter state. The new composite cluster selects successive sub-clusters by retry attempt and fails once attempts exceed its configured cluster list.
+Set `network_namespace_filepath` on a listener’s `SocketAddress` to bind the socket in that network namespace.
 
-## WebSocket response handling and timeouts (since 1.36.0)
+```yaml
+socket_address:
+  address: 0.0.0.0
+  port_value: 8080
+  network_namespace_filepath: /var/run/netns/edge
+```
 
-WebSocket handshake `4xx` and `5xx` responses now pass through the filter chain, and route plus per-try timeouts apply while waiting for an upgrade response. Set `envoy.reloadable_features.websocket_allow_4xx_5xx_through_filter_chain=false` or `envoy.reloadable_features.websocket_enable_timeout_on_upgrade_response=false` to disable the respective behavior.
+### Matching the listener network namespace (1.36.0)
 
+`NetworkNamespaceInput` exposes the listener address’s `network_namespace_filepath` to `filter_chain_matcher` and to both HTTP and network RBAC matchers. On non-Linux platforms the input is empty, and filter-chain selection uses the default chain.
+
+### Listener keepalive (1.37.0)
+
+Set `tcp_keepalive` on the listener and override it per additional address as needed. Setting any keepalive field to zero disables keepalive for that address or, on the listener, for the primary address and additional addresses that inherit the setting.
+
+### Connection filter state (1.37.0)
+
+Accepting a connection on a listener with `network_namespace_filepath` populates the read-only `envoy.network.network_namespace` filter-state key. An upstream bind extension can override the Linux network namespace using shared filter state. To populate connection state from downstream peer certificate data, use `on_downstream_tls_handshake` in the network `set_filter_state` filter.
+
+### Matching network filters (1.34.0)
+
+`ExtensionWithMatcher` can wrap a network filter. `SkipFilter` is the supported match action.
+
+### Connection closing through network filters (1.34.0)
+
+Set `envoy.reloadable_features.connection_close_through_filter_manager: true` to allow network filters to suppress a connection close. The guard defaults to `false`.
+
+## TCP upstream connection timing and draining
+
+### TCP proxy retry backoff (1.34.0)
+
+Set `backoff_options` on the TCP proxy to configure backoff between connection retries.
+
+### Early reads in TCP proxy filters (1.34.0)
+
+Set the filter-state object with key `envoy.tcp_proxy.receive_before_connect` to allow filters to read downstream data before the upstream connection opens.
+
+### TCP proxy upstream connection timing (1.37.0)
+
+Use `upstream_connect_mode` to defer opening the upstream connection until downstream information is available, such as SNI or client certificate details. Set `max_early_data_bytes` to control how much early downstream data can be buffered.
+
+### Required TCP early-data limit (1.38.0)
+
+The TCP proxy rejects configurations that omit `max_early_data_bytes` when `upstream_connect_mode` is `ON_DOWNSTREAM_DATA` or `ON_DOWNSTREAM_TLS_HANDSHAKE`. Use an explicit zero to delay the upstream connection with early-data buffering disabled.
+
+```yaml
+upstream_connect_mode: ON_DOWNSTREAM_TLS_HANDSHAKE
+max_early_data_bytes: 0
+```
+
+### TCP proxy idle timeout (1.36.0)
+
+The TCP proxy starts the downstream idle timer as soon as the downstream connection is created, including while the upstream connection is still being established. Set `envoy.reloadable_features.tcp_proxy_set_idle_timer_immediately_on_new_connection: false` to restore the previous behavior.
+
+### TCP proxy timeout and reset handling (1.38.0)
+
+The `envoy.reloadable_features.tcp_proxy_set_idle_timer_immediately_on_new_connection` guard and its delayed idle-timer path were removed.
+
+The TCP proxy propagates remote upstream TCP resets downstream, including over HTTP tunnels. Remote-originated HTTP stream resets and connection failures are mapped to TCP remote resets. Set `envoy.reloadable_features.map_http_stream_reset_to_tcp_rst` to `false` to disable the mapping or `envoy.reloadable_features.propagate_upstream_rst_through_tunneled_tcp_proxy` to `false` to disable propagation.
+
+### TCP proxy late route selection (1.39.0)
+
+Enable `envoy.reloadable_features.tcp_proxy_delay_route_selection` to defer route selection until the upstream connection is about to be established, with timing set by `upstream_connect_mode`.
+
+### TCP proxy drain handling (1.39.0)
+
+Set `check_drain_close` to flush pending writes and close the downstream connection when draining is requested during a read or write.
+
+### TCP connection duration jitter (1.36.0)
+
+Set `max_downstream_connection_duration_jitter_percentage` on the TCP proxy to stagger closures caused by the maximum downstream connection duration.
+
+### TCP tunnel request IDs (1.36.0)
+
+Configure `request_id_extension` to generate and propagate IDs on HTTP requests synthesized for TCP tunneling. `request_id_header` defaults to `x-request-id` and `request_id_metadata_key` defaults to `tunnel_request_id`.
+
+## PROXY protocol TLVs and TCP logging
+
+### Upstream PROXY protocol v2 TLVs (1.34.0)
+
+Set transport-socket defaults with `ProxyProtocolConfig.added_tlvs` and use typed endpoint metadata under `envoy.transport_sockets.proxy_protocol` to add or override values by TLV type. The TCP proxy can also add TLVs to the upstream v2 header through `proxy_protocol_tlvs`.
+
+### Dynamic PROXY protocol TLVs (1.36.0)
+
+In the TCP proxy’s PROXY protocol TLV configuration, use `format_string` to derive a value from stream information. For example, `%DOWNSTREAM_REMOTE_ADDRESS%` inserts the downstream address.
+
+### PROXY protocol TLV filter state (1.37.0)
+
+Set the listener filter's `tlv_location: FILTER_STATE` to expose TLVs in one filter-state object at `envoy.network.proxy_protocol.tlv`. HTTP matchers can read it with `FilterStateInput`, and formatters can select a value with `%FILTER_STATE(envoy.network.proxy_protocol.tlv:FIELD:key)%`. The default `DYNAMIC_METADATA` keeps TLVs in dynamic metadata.
+
+### TCP proxy logging and PROXY protocol TLVs (1.38.0)
+
+The TCP proxy can emit an access-log entry at connection acceptance. Set `proxy_protocol_tlv_merge_policy` to control how `proxy_protocol_tlvs` merge with existing PROXY protocol state. The default is `ADD_IF_ABSENT`. Use `OVERWRITE_BY_TYPE_IF_EXISTS_OR_ADD` to replace by type or `APPEND_IF_EXISTS_OR_ADD` to append.
+
+### Binary PROXY protocol TLVs (1.39.0)
+
+Set a TLV's `encoding` to `BASE64` to preserve its raw bytes as base64 in dynamic metadata or filter state. The default sanitizes the value to UTF-8.
+
+## UDP sessions
+
+### UDP session routing (1.33.0)
+
+A UDP session filter can choose a cluster through the per-session state key `envoy.udp_proxy.cluster`. A single proxy can send some sessions to dynamic clusters using `envoy.upstream.dynamic_host` and others to static clusters using the cluster key alone.
+
+### UDP tunnel retry backoff (1.33.0)
+
+Set `backoff_options` to configure the UDP proxy’s retry backoff when tunneling over HTTP.
+
+### UDP proxy outlier detection (1.34.0)
+
+The UDP proxy supports outlier detection. Set `envoy.reloadable_features.enable_udp_proxy_outlier_detection: false` to disable the new support.
+
+## Reverse tunnels
+
+### Experimental reverse tunnels (1.36.0)
+
+Persistent reverse tunnels let Envoy peers carry traffic when direct upstream connectivity is unavailable, including deployments behind NAT or firewalls.
+
+### Reverse tunnel cluster validation (1.37.0)
+
+Set `required_cluster_name` to validate the initiator's `x-envoy-reverse-tunnel-upstream-cluster-name` header. A mismatch returns `400 Bad Request`.
+
+### Reverse tunnel tenant isolation (1.38.0)
+
+Set `enable_tenant_isolation: true` in the reverse tunnel network filter to scope cached sockets by `<tenant>@<node>` and `<tenant>@<cluster>`. Handshake identifiers containing `@` are rejected.
+
+### Graceful reverse-tunnel draining (1.39.0)
+
+Set `enable_drain_with_goaway` on the drain-aware HTTP connection manager to have the tunnel initiator dial a replacement after peer GOAWAY while the old tunnel finishes in-flight streams. For `envoy.clusters.reverse_connection`, enable the drain-aware HTTP/2 upstream codec through `typed_extension_protocol_options`.
+
+### Reverse-tunnel handshake and maintenance (2026-10-envoyproxy-envoy-release-notes)
+
+Reverse tunnels can authenticate handshakes with JWTs, configure a maintain interval, and fail closed on invalid identifiers. The `auto_close_connections` setting is deprecated.
+
+## Address handling and socket I/O
+
+### Mobile connection draining (1.36.0)
+
+Mobile network-change events now drain connections independently of DNS cache refreshes. The compatibility setting is `envoy.reloadable_features.decouple_explicit_drain_pools_and_dns_refresh: false`.
+
+### Non-IP addresses with Happy Eyeballs (1.38.0)
+
+`additional_addresses` can now contain non-IP addresses. Set `envoy.reloadable_features.happy_eyeballs_sort_non_ip_addresses` to `false` to restore the earlier restriction.
+
+### io_uring socket flow control (1.39.0)
+
+io_uring writes can now return `EAGAIN` above `write_high_watermark_bytes` (default 128 KiB) and resume at or below `write_low_watermark_bytes` (default 16 KiB). Multishot reads require Linux 6.0 or later.

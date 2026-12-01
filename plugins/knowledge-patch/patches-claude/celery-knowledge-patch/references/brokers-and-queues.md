@@ -1,88 +1,124 @@
 # Brokers, Queues, and Publishing
 
-## RabbitMQ quorum queues and delayed delivery
+Parenthesized batch IDs attribute guidance to its source context.
 
-The default task queue remains a `classic` queue. To opt the default task
-queue into quorum semantics:
+## Kombu dependency constraints
 
-```python
-task_default_queue_type = "quorum"
-```
+### Kombu 5.5 requirement (5.5-2)
 
-Quorum queues support ETA tasks. Workers detect quorum queues by default and
-automatically enable native delayed delivery. Native delayed delivery itself
-defaults to quorum queues:
+> **Prerelease (`5.5-2`):** This guidance may change before stable release.
 
-```python
-broker_native_delayed_delivery_queue_type = "quorum"
-worker_detect_quorum_queues = True
-```
+Celery 5.5.0rc5 raises the minimum Kombu version to the 5.5 series and uses Kombu 5.5.0rc3 for this release candidate.
 
-These settings are part of the `5.5-guide` behavior. Keep queue declarations,
-broker policies, and worker settings aligned.
+### Stable Kombu dependency (5.5.0)
 
-## Auto-created queue and exchange types
+Celery 5.5.0 moves to Kombu `5.5.2` and constrains Kombu to the `5.5.x` series. Update any separate Kombu prerelease pin when upgrading.
 
-Choose the type Celery uses when it creates a missing queue:
+### Kombu prerelease dependency (5.6.0b1)
 
-```python
-task_create_missing_queue_type = "quorum"
-```
+> **Prerelease (`5.6.0b1`):** This guidance may change before stable release.
 
-Supported choices include `quorum` and `classic`. Configure
-`task_create_missing_queue_exchange_type` when auto-created queues need a
-specific exchange type as well.
+Celery `5.6.0b1` uses Kombu `5.6.0b2`. Update any separate Kombu pin when installing this beta.
 
-## ETA task memory limits
+### Kombu prerelease dependency (5.6.0b2)
 
-`worker_eta_task_limit` caps how many ETA or countdown tasks a worker holds in
-memory:
+> **Prerelease (`5.6.0b2`):** This guidance may change before stable release.
 
-```python
-worker_eta_task_limit = 1000
-```
+This beta moves to Kombu `5.6.0rc1`. Update any separate Kombu pin when installing it.
 
-The default is `None`, meaning unlimited. Select a finite value when producers
-can deliver large backlogs of future tasks.
+### Kombu dependency range (5.6-3)
 
-## Redis broker recovery
+> **Prerelease (`5.6-3`):** This guidance may change before stable release.
 
-Kombu 5.5 resolves long-standing Redis broker disconnections.
+Celery 5.6.0rc1 moves to Kombu `5.6.0` and removes the `<5.7` upper bound.
 
 ## Google Cloud Pub/Sub
 
-Install the Google Cloud Pub/Sub transport through the `gcpubsub` extra:
+### Google Cloud Pub/Sub broker (5.5-2)
 
-```console
-pip install "celery[gcpubsub]"
+> **Prerelease (`5.5-2`):** This guidance may change before stable release.
+
+Install the `gcpubsub` extra and set `broker_url` to your Google Cloud project.
+
+```sh
+pip install "celery[gcpubsub]==5.5.0rc5"
 ```
-
-Configure the project in the broker URL:
 
 ```python
 broker_url = "gcpubsub://projects/project-id"
 ```
 
-## SQS dependency reversal
+## SQS transport dependencies
 
-Celery 5.5 moved from `pycurl` to `urllib3`. In the `5.6-guide`, the SQS
-transport reverses that migration and uses `pycurl` again. Celery 5.6 SQS
-deployments must therefore provide the restored `pycurl` dependency.
+### Kombu minimum for SQS in Celery 5.3.6 (changelog)
 
-## Publisher timeouts
+Celery 5.3.6 requires Kombu 5.3.4 or newer for compatibility with the JSON request format used by the SQS client. Update any separate Kombu pin when upgrading to this release.
 
-Task publishing forwards `timeout` and `confirm_timeout` to
-`Producer.publish()`. Bound both broker I/O and publisher-confirm waiting when
-required:
+### SQS uses `urllib3` (5.5-2)
+
+> **Prerelease (`5.5-2`):** This guidance may change before stable release.
+
+The SQS broker transport uses `urllib3` through Kombu. SQS deployments can remove `pycurl` from their Celery dependencies.
+
+### SQS requires pycurl again (5.6.0b1)
+
+> **Prerelease (`5.6.0b1`):** This guidance may change before stable release.
+
+Kombu's SQS transport returns to `pycurl`. Reinstall `pycurl` if you removed it when upgrading to Celery 5.5.
+
+## RabbitMQ queues and native delayed delivery
+
+### RabbitMQ quorum queues (5.5-guide)
+
+Set `task_default_queue_type = "quorum"` to use a quorum queue for the default task queue, which otherwise uses `"classic"`. With `worker_detect_quorum_queues` enabled by default, detected quorum queues trigger native delayed delivery for ETA tasks, and `broker_native_delayed_delivery_queue_type` defaults to `"quorum"` for the delayed-delivery queues.
+
+### Failover brokers with RabbitMQ quorum queues (5.5-3)
+
+With RabbitMQ quorum queues, Celery 5.5.1 accepts a list of failover URLs in `broker_url`. This configuration could previously raise `AttributeError: 'list' object has no attribute 'strip'`.
+
+### Publishing to RabbitMQ quorum queues (5.5-4)
+
+`task.apply_async()` can publish to a RabbitMQ quorum queue selected by the configured routing without an explicit `queue=` argument.
+
+### Queue and exchange types for auto-created queues (5.6.0b1)
+
+> **Prerelease (`5.6.0b1`):** This guidance may change before stable release.
+
+`task_create_missing_queue_type` selects `"classic"` or `"quorum"` for RabbitMQ queues Celery creates on demand. Set `task_create_missing_queue_exchange_type` to choose their exchange type.
+
+```python
+app.conf.task_create_missing_queue_type = "quorum"
+app.conf.task_create_missing_queue_exchange_type = "topic"
+```
+
+### RabbitMQ delayed-delivery queue bindings (5.6-3)
+
+> **Prerelease (`5.6-3`):** This guidance may change before stable release.
+
+When a native delayed-delivery binding fails, the worker still attempts to bind the remaining queues.
+
+### Broker credentials in native delayed-delivery logs (5.6-4)
+
+> **Prerelease (`5.6-4`):** This guidance may change before stable release.
+
+Celery sanitizes broker URLs in native delayed-delivery logs to keep broker credentials out of plaintext log output.
+
+## Publishing and worker transport options
+
+### Task publishing timeouts (5.5.0)
+
+`Task.apply_async()` forwards `timeout` and `confirm_timeout` to Kombu's producer. The latter bounds the confirmation wait when publisher confirms are enabled.
 
 ```python
 task.apply_async(timeout=10, confirm_timeout=5)
 ```
 
-This behavior was fixed in `5.5.0`; do not assume either option is only a task
-execution timeout.
+### Worker broker transport options (5.5-4)
 
-## Broker URL redaction
+Worker broker connections can use transport options that differ from the options used for publishing tasks.
 
-The delayed-delivery mechanism sanitizes passwords in broker URLs in all log
-output rather than exposing them in plaintext.
+## Redis Sentinel authentication
+
+### Redis Sentinel ACL authentication (5.6-5)
+
+Celery 5.6.1 supports authenticating with a named Redis ACL user and password in Redis Sentinel deployments.

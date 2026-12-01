@@ -8,182 +8,201 @@ metadata:
 ---
 
 
-# Paddle Knowledge Patch
+# Paddle Integration Guidance
 
-Use this skill when implementing or reviewing Paddle Billing integrations that
-touch API versioning, authentication, subscriptions, checkout, pricing, tax,
-transactions, reporting, payouts, webhooks, or migration from Paddle Classic.
+Use this skill when working on Paddle API integrations, checkout, subscriptions,
+catalog data, payments, reporting, or webhook operations. Load the relevant topic
+reference for the full guidance; use the sections below for common decisions.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [API and security](references/api-and-security.md) | API defaults and per-request pinning, OAuth apps, hosted MCP authentication, API keys, client-side tokens, pagination totals |
-| [Subscriptions and portal](references/subscriptions-and-portal.md) | History, trials, scheduled changes, retries, resumption, proration, consent, portal sessions, recurring non-catalog items |
-| [Checkout and storefront](references/checkout-and-storefront.md) | Express and recovery flows, domains, Paddle UI, iOS purchase flows, regional methods, localization, Paddle.js updates and previews |
-| [Catalog, transactions, and tax](references/catalog-transactions-and-tax.md) | Transaction discounts, discount groups, tax-aware adjustments, non-catalog transactions, payment lifecycle, post-purchase documents |
-| [Reporting, payments, and payouts](references/reporting-payments-and-payouts.md) | Reports, account metrics, payment details, payout details, reconciliation, operational limits |
-| [Webhooks and operations](references/webhooks-and-operations.md) | Destination versions, simulation, replay, retention, sandbox behavior, Paddle Classic migration |
+| [API and security](references/api-and-security.md) | API versions, OAuth, MCP authentication, API keys, client-side tokens, CLI, account settings |
+| [Catalog, transactions, and tax](references/catalog-transactions-and-tax.md) | Snapshots, non-catalog items, discounts, signed totals, taxes, refunds, transaction PDFs |
+| [Checkout and storefront](references/checkout-and-storefront.md) | Payment availability, domains, wallets, consent, localization, appearance, recovery, React components |
+| [Reporting, payments, and payouts](references/reporting-payments-and-payouts.md) | Regional payments, currencies, payment details, reconciliation, metrics, reports |
+| [Subscriptions and portal](references/subscriptions-and-portal.md) | Trials, billing changes, payment failures, history, portal sessions, Cancellation Flows, migration |
+| [Webhooks and operations](references/webhooks-and-operations.md) | Retention, log filters, simulations, pagination, preview limits, sandbox behavior |
 
-## Highest-impact compatibility rules
+## Compatibility checks
 
-### Pin API behavior deliberately
+### Account, request, and webhook versions
 
-Paddle increments its sequential API version only for breaking changes. The
-current version is `1`; older versions are neither automatically upgraded nor
-currently deprecated. New accounts default to the latest version, and a
-request without an explicit version uses its account default.
+New accounts default to the latest API version at signup, currently `1`.
+Existing accounts keep their default when a breaking change introduces a new
+version and can opt in to an upgrade in the dashboard.
 
-`Paddle-Version` overrides the account default for one request. It can select a
-later version for testing before the account default changes, but cannot select
-a version earlier than that default.
+Requests without `Paddle-Version` use the account default. That default is the
+earliest version the account can request. Use the header to pin that version
+or test a later available version before upgrading.
 
-```sh
-curl https://api.paddle.com/event-types \
-  -H "Authorization: Bearer $PADDLE_API_KEY" \
-  -H "Paddle-Version: 1"
-```
+Set an API version when creating a notification destination. Webhook payloads
+follow that destination's version independently of the account default.
 
-Webhook notification destinations are different: select an API version when
-creating each destination because they do not use the account default.
+### Snapshots, signed totals, and list traversal
 
-### Do not treat estimated list totals as exact
+A subscription item's product and complete price objects reflect the state
+when the item was added. Fetch catalog entities separately for current data.
+Prorated subscription changes are recorded on transactions; transaction item
+quantities, item amounts, and totals can be negative.
 
-For large datasets, the estimated total in a paginated list response is capped.
-Do not interpret that estimate as the complete result count.
+Estimated totals in paginated list responses can be capped on large datasets.
+Use pagination controls to traverse the list. The list notification settings
+operation is paginated, and events and notifications are returned for at most
+90 days.
 
-### Provision on transaction completion
+### Subscription updates and failed payments
 
-Transactions now have a `paid` status. Paddle emits `transaction.paid` after
-successful payment but before its post-payment processing completes.
-`transaction.completed` contains the fields needed for provisioning.
+Updates such as item changes, one-time charges, and billing date changes can
+be applied to automatically collected subscriptions even when payment fails.
+Failed subscription payments on saved methods are retried by default,
+including on accounts without Retain enabled.
 
-### Account for negative proration values
+Manually collected subscriptions become past due when a renewal invoice's
+payment terms elapse. A subscription can be updated while its pause or
+cancellation is still scheduled.
 
-Proration is represented on a transaction rather than as separate adjustments.
-Transaction quantities, amounts, and totals may therefore be negative.
+## Subscription trials and billing
 
-A subscription permits at most 20 chargeable updates per hour and 100 per day.
-Pausing a subscription cancels past-due renewal transactions so they are not
-collected when the subscription resumes.
+A price can carry a lower trial-period charge and the full recurring charge.
+The subscription renews at the full price after the trial. Cardless trials
+are in developer preview and let customers start a subscription trial without
+supplying a payment method.
 
-### Respect event and notification retention
+Pausing cancels past-due renewal transactions for unfinished billing periods.
+Trialing subscriptions can pause at trial end and leave trial when resumed.
+When resuming a paused subscription, choose whether to start a new billing
+period or continue the existing one.
 
-Notifications may be replayed, but events and notifications older than 90 days
-are unavailable through the API.
+A billing frequency change, such as monthly to annual, can be applied without
+proration or billing. Each subscription is limited to 20 chargeable updates
+per hour and 100 per day when those updates generate an immediate charge.
 
-## Authentication quick reference
+Supply price or product attributes for non-catalog items on transactions and
+one-time subscription charges. Recurring non-catalog items can also be added
+when updating a subscription.
 
-### Server-side and app access
+Subscription history records changes chronologically, including when and why
+they happened and who made them. Classic subscription migration to Billing
+through dashboard catalog mapping is in early access.
 
-Apps may connect through OAuth instead of API keys, and merchants can manage
-connected third-party apps in the dashboard. The hosted Paddle MCP server uses
-browser-based OAuth for live accounts, requires an API key for sandbox, and
-exposes the API through three tools in its remote codemode interface.
+## Checkout payments and presentation
 
-Enhanced API keys have a standardized format and support permissions, expiry
-dates, and usage tracking. Paddle may detect exposed keys in public GitHub
-repositories and alert or disable them. An AWS Secrets Manager integration can
-rotate keys on a schedule without downtime.
+Price and transaction previews show payment methods valid for the items and
+location. Restrict methods when opening checkout and handle checkout payment
+errors when no valid methods are available.
 
-### Browser access
+Use the checkout domains API to inspect domain approval and trigger Apple Pay
+verification. Verify the domain so customers can launch the Apple Pay modal
+directly from checkout. When creating a transaction, a URL on an approved
+domain can be specified as its checkout payment link.
 
-Paddle.js authenticates with client-side tokens instead of seller IDs. Paddle
-Retain can use the same token instead of a separate Retain API key. Client-side
-tokens can be created and managed through API operations, with corresponding
-webhooks.
+Express checkout prioritizes Apple Pay on mobile and can capture information
+from Apple Wallet. It also prioritizes Google Pay on Android and Chrome and
+can display up to four one-click payment methods.
 
-## Subscription quick reference
+Listen for the JavaScript SDK checkout payment dismissal event when a customer
+closes the Apple Pay modal before paying. Track these as abandoned payments
+separately from declines.
 
-### Lifecycle and retries
+Read `consent_requirements` on subscriptions for South Korean renewal consent.
+At subscription checkout, customers must explicitly consent to saving their
+payment method; California customers also confirm subsequent recurring charges.
 
-The subscription history API records changes chronologically across a
-subscription's lifetime, including when each change occurred, why it occurred,
-and who made it.
+Omit location in a JavaScript price preview to have the SDK detect the visitor's
+location and return localized prices. Set `locale` to `"pt-BR"` for Brazilian
+Portuguese in checkout, the customer portal, customer emails, and Retain.
 
-Subscriptions with a scheduled pause or cancellation may still be updated.
-Resuming a paused subscription may start a new billing period or continue the
-existing one. Failed automatically collected subscription payments are retried
-even when Paddle Retain is not enabled.
+Set separate light and dark mode colors for inline and hosted checkouts through
+the dashboard or API. After opening checkout, pass updated custom data to the
+checkout SDK to add or change metadata.
 
-### Trials and consent
+Upsell checkout offers one-click additional purchases after the initial purchase
+in early access. Custom subdomains for hosted checkout URLs are also in early
+access. Automated abandoned-checkout emails can include a recovery discount.
 
-Paid trials can charge a reduced trial-period amount while retaining trial and
-recurring amounts on the same price. Cardless trials let customers begin
-without a payment method.
+## Regional payments and currencies
 
-Subscription checkout requires explicit consent before saving a payment
-method. California customers see confirmation for later recurring charges.
-South Korean subscriptions expose renewal-consent state through
-`consent_requirements` in API and webhook data.
+Enable Pix for Brazilian subscription payments through a Pix Automático mandate
+set up at checkout. Enable UPI for one-time and recurring INR payments in India
+on desktop and mobile.
 
-### Portal and cancellation
+Korean local cards and wallets support KRW purchases by customers in Korea;
+KakaoPay and Naver Pay also support subscriptions. WeChat Pay supports one-time
+purchases in China, Alipay supports subscriptions, and Bancontact supports
+one-time EUR purchases in Belgium.
 
-Customer portal sessions produce authenticated links that automatically log a
-customer in. Legacy subscription management-link responses now return customer
-portal links. Cancellation Flows can run within the portal as the subscription
-offboarding experience.
+CLP, PEN, and Vietnamese dong are supported for prices, discounts, transactions,
+and subscriptions. Sellers in eligible countries can hold account balances in
+AUD or CAD.
 
-## Checkout quick reference
+## Discounts, tax, and refunds
 
-### Checkout modes
+Pass a discount object when creating or updating a transaction to apply a
+discount without a catalog entry. Discount codes are case-insensitive in both
+the API and checkout. The API can create discount groups, assign discounts,
+fetch groups by ID, rename them, and archive them.
 
-Express checkout prioritizes Apple Pay on mobile and Google Pay on Android and
-Chrome. Early-access post-purchase upsell checkout supports reduced-friction
-one-click purchases. Automated abandoned-checkout emails may include an
-optional recovery discount.
+Prices can display tax-inclusive or tax-exclusive amounts based on customer
+location. Set automatic tax localization as the account default in the
+dashboard to apply it to new prices. The tax-after-credits field in transaction
+totals gives the tax charged after applying credits.
 
-Hosted checkout can use branded custom subdomains as an early-access feature.
-Four API operations list and inspect approved checkout domains and trigger
-Apple Pay verification.
+Set `tax_mode` on a partial refund adjustment to specify amounts that exclude
+tax; the service calculates tax on those amounts. Refunds or credits can cover
+the transaction grand total without enumerating items. Adjustment webhooks
+expose `tax_rates_used` with subtotals, taxes, and totals grouped by tax rate.
 
-### Open-checkout updates and errors
+## Customer portal and cancellation
 
-Paddle.js can update items, discounts, customer information, and custom data on
-an open checkout. Checkout events distinguish invalid or missing input from
-payment errors such as no valid payment method, allowing separate frontend
-fallback handling.
+Create a customer portal session for an authenticated customer link.
+Subscription management links for payment updates and cancellation point to
+the portal. Subscription and portal session responses include a link directly
+to the subscription details in the portal.
 
-### Previews and method selection
+Cancellation Flows can run without passing a customer to Retain first and are
+available for customer portal cancellations. Create multiple flows, prepare
+new flows as drafts, set a default for the portal, and pass a flow ID to the
+JavaScript SDK to select the flow shown on your site.
 
-Price previews return localized, formatted prices with tax and discount
-calculations. Paddle.js can preview complete transaction totals without a
-server call. Preview responses can report valid payment methods, and checkout
-can be restricted to a selected set.
+Set up, preview, and test Cancellation Flows in sandbox before enabling them
+on a live account. A cancellation flow sessions report shows cancellation
+reasons, feedback, and whether the flow saved the subscription.
 
-## Pricing, tax, and catalog quick reference
+## Account access and tooling
 
-A transaction may receive a one-off discount object without a catalog discount.
-Discount groups organize catalog discounts and can be fetched, renamed, or
-archived through the API. Discount codes are case-insensitive.
+Third-party apps can connect to an account through OAuth. Manage authorized apps
+from the dashboard's Apps page. The hosted account MCP server exposes the full API
+through three tools. Authorize the live server with browser-based OAuth; authenticate
+to the sandbox server with an API key.
 
-For partial refunds, setting `tax_mode` allows tax-exclusive amounts so Paddle
-can calculate tax. Adjustment webhooks include `tax_rates_used`, grouping
-subtotal, tax, and total by rate. Transaction totals expose tax charged after
-credits.
+API keys support permissions, expiry dates, and usage tracking. Keys exposed
+in public repositories can trigger alerts or be disabled automatically. Use
+Secrets Manager integration for scheduled rotation without interrupting service,
+or use the API to list and check keys and rotate a key's secret from your tooling.
 
-Transactions and one-time subscription charges may use inline product or price
-attributes without catalog entries. Recurring non-catalog items may be added
-when updating a subscription. Subscription items preserve complete price and
-product snapshots from when each item was added.
+Manage client-side tokens through the API and subscribe to lifecycle webhooks.
+The same tokens can authenticate Billing and Retain. Use the CLI from the
+terminal, scripts, CI/CD pipelines, or AI agents. Account settings can be read
+and updated through the API or an AI agent, including default payment link,
+payment methods, and tax settings.
 
-## Reporting and operational quick reference
+## Metrics, reports, and operational limits
 
-Paddle offers subscriptions, checkouts, balance, catalog, and transaction or
-adjustment line-item reports, along with seven API operations for account
-time-series metrics. Reports can be created and downloaded through the API, and
-webhooks are available for report workflows.
+Seven metrics API operations return time series for account data. Use Explore
+in the dashboard or the API to filter and break down metrics. In an AI client
+supporting MCP Apps, ask the connected MCP server for interactive charts of
+revenue, refunds, chargebacks, or checkout conversion in the conversation.
 
-Payout reconciliation reports connect payouts to transaction-linked sales,
-tax, fee, and foreign-exchange movements. They can be filtered by payout period
-and movement category. Report creation is limited to 100 per day; price and
-transaction preview operations allow 1,000 requests per minute per IP address.
+Subscriptions reports describe subscription state and details; filters support
+scheduled cancellation, pause, resume, or no scheduled change. Checkouts reports
+provide conversion data by checkout session. Payout reconciliation reports
+reconcile payout movements against transactions and adjustments, with filters
+for payout period and movement category.
 
-## Applying the patch
-
-1. Identify the integration surface involved.
-2. Open every indexed reference that matches that surface.
-3. Apply the specific compatibility rules and limits from those references.
-4. Preserve distinctions between live and sandbox, account and destination
-   defaults, payment and completion, recurring and one-time behavior, and
-   stable and early-access features.
+Create up to 100 reports per day via the API and dashboard. Price and transaction
+preview operations support up to 1,000 requests per minute per IP address.
+Sandbox refunds are automatically approved every ten minutes; tests depending
+on approval need to allow for that delay. Sandbox emails addressed outside the
+registered domain are forwarded to the account's main email address.

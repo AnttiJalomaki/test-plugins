@@ -1,113 +1,202 @@
 # Sessions, Cookies, and Request Security
 
-## Stateless and database-free sessions
+## Session persistence and freshness
 
-Omitting `database` enables stateless session management (since 1.4.0). Access-token, account-info, and refresh-token endpoints remain available, and `account.storeAccountCookie` can defer account persistence into a signed cookie.
+### Session persistence at sign-up
+
+_Source: `1.3.0`._
+
+`signUp` accepts `rememberMe` to control session persistence when creating an account.
+
+### Session freshness starts at creation
+
+`session.freshAge` now measures time from the session's `createdAt`. When that window expires, actions that require a fresh session can prompt for a new sign-in even if the session has been refreshed regularly.
+
+### Updating additional session fields
+
+_Source: `1.5-guide`._
+
+Update custom session fields through `/update-session` without signing in again. For a session with a configured `theme` field, call `await authClient.updateSession({ theme: "dark" })`. The endpoint also syncs updates to secondary storage.
+
+### Client session revalidation
+
+Configure `createAuthClient({ sessionOptions: { refetchInterval: 30, refetchOnWindowFocus: true, refetchWhenOffline: false } })` to control session polling and revalidation. By default, polling is off (`0` seconds), refetching on focus is on, and refetching while offline is off.
+
+### Session placement with secondary storage
+
+Configuring `secondaryStorage` moves session storage there by default. Set `session.storeSessionInDatabase: true` to also persist sessions in the primary database. Set `session.preserveSessionInDatabase: true` to retain those database records after revocation clears the secondary store.
+
+### Session revocation across stores
+
+_Source: `2026-11-better-auth-release-notes`._
+
+As of 1.7.18, bulk revocation with `secondaryStorage` and `storeSessionInDatabase` covers sessions absent from the cached list and those created during revocation, with an exception for sessions created by a `session.delete.after` hook. In 1.7.28, revocation fails if the targeted session survives or if a bulk operation cannot clear the cached sessions. [Store checks](https://github.com/better-auth/better-auth/pull/12198) · [Concurrent sessions](https://github.com/better-auth/better-auth/pull/12259) · [Revocation failures](https://github.com/better-auth/better-auth/pull/12858)
+
+### Custom session response inference
+
+Pass the auth options as the second argument to `customSession` to infer fields from other plugins in its callback. The callback runs on every session fetch, including cache hits. Use `customSessionClient<typeof auth>()` for the resulting client type, and pass `{ shouldMutateListDeviceSessionsEndpoint: true }` as the third server argument to shape the multi-session device list too.
+
+## Cookie caches and stateless sessions
+
+### Stateless authentication
+
+_Source: `1.4.0`._
+
+Omit `database` from the auth configuration to use stateless sessions. With social sign-in, `authClient.getAccessToken()`, `authClient.accountInfo()`, and the refresh-token endpoint also work without a database.
+
+### Account data in cookies
+
+_Source: `1.4.0`._
+
+Set `account.storeAccountCookie: true` to keep account data in a cookie for stateless flows or to defer database persistence.
+
+### Decrypted OAuth account cookie
+
+With account-cookie storage enabled, read the decrypted payload using `await getAccountCookie(ctx)` inside an auth hook or middleware. Import the helper from `better-auth/cookies`. Storage defaults to enabled when no database is configured.
+
+### Session cookie cache
+
+_Source: `1.4.0`._
+
+The 1.4 release announcement describes the session-store cookie cache as using JWE by default without distinguishing deployment modes. The later session-management documentation specifies `"compact"` as the general cookie-cache strategy default and shows `"jwe"` in the automatic no-database stateless configuration. Explicitly set `session.cookieCache.strategy` when the encoding or confidentiality matters.
+
+### Session cache encoding and revocation
+
+For a database-backed session cache, `session.cookieCache.strategy` defaults to `"compact"`. Both `"compact"` and `"jwt"` are signed and readable, while `"jwe"` encrypts the payload. On a cache hit, revoked sessions can appear active until the cache expires. Use `await auth.api.getSession({ headers: request.headers, query: { disableCookieCache: true } })` when a current lookup is required.
+
+### Stateless cookie-cache lifetime
+
+In stateless mode, the session cookie cache now uses `session.expiresIn` as its `maxAge`.
+
+### Stateless cache renewal and invalidation
+
+In cookie-only deployments, `session.cookieCache.refreshCache: true` renews the cached session when roughly 20% of its lifetime remains. Use `refreshCache: { updateAge: 60 }` to renew with 60 seconds remaining. Bump `session.cookieCache.version` to invalidate cookies issued under the previous version.
+
+## Deferred refresh, session handoff, and multiple accounts
+
+### Deferred session refresh and responses
+
+_Source: `1.5-guide`._
+
+Use `deferSessionRefresh` for read-replica setups or `setShouldSkipSessionRefresh` to skip refresh for an individual request. Plugins reading sessions directly from secondary storage must account for the removal of the stored `id` field.
+
+With deferred refresh enabled, `GET /get-session` returns `needsRefresh: true` when the session needs a write. The built-in client follows up with a POST so the GET can run against a read replica.
+
+### One-time session handoff tokens
+
+`oneTimeToken` generates a single-use token attached to the current session, and verification returns that session. `expiresIn` is in minutes and defaults to three, `disableClientRequest: true` limits issuance to server calls, and `storeToken: "hashed"` changes the default plaintext storage.
 
 ```ts
-export const auth = betterAuth({
-  socialProviders: { google: { clientId, clientSecret } },
-  account: { storeAccountCookie: true },
+import { oneTimeToken } from "better-auth/plugins/one-time-token"
+
+oneTimeToken({ disableClientRequest: true, storeToken: "hashed" })
+
+const { token } = await auth.api.generateOneTimeToken({ headers })
+const session = await auth.api.verifyOneTimeToken({ body: { token } })
+```
+
+### Bearer session tokens
+
+With `bearer()` enabled, capture the `set-auth-token` response header at sign-in, send that session token as `Authorization: Bearer <token>`, and pass the incoming headers to `auth.api.getSession({ headers })` for lookup. Set `bearer({ requireSignature: true })` to accept only signed tokens.
+
+### Multi-session account switching
+
+Use `authClient.multiSession.listDeviceSessions()` to list the browser's sessions, then pass `{ sessionToken }` to `multiSession.setActive` or `multiSession.revoke`. `signOut()` revokes all tracked sessions and `maximumSessions` defaults to five per device.
+
+## Base URLs, cookie scope, and trusted origins
+
+### Request-derived base URLs
+
+_Source: `1.5-guide`._
+
+Pass an object as `baseURL` to resolve the auth URL from the request host. `allowedHosts` accepts wildcard patterns, `fallback` supplies a fixed URL, and `protocol: "auto"` derives the scheme. When the client has no explicit `baseURL`, it can also fall back to `VERCEL_URL` or `NEXTAUTH_URL`.
+
+```ts
+import { betterAuth } from "better-auth";
+
+const auth = betterAuth({
+  baseURL: {
+    allowedHosts: ["example.com", "preview-*.example.com"],
+    fallback: "https://example.com",
+    protocol: "auto",
+  },
 });
 ```
 
-Cookies are chunked automatically when needed, and the session-store cookie cache uses JWE by default. Client sessions can refetch by polling or on window focus; `disableSignal` turns off the client's default abort signal.
+### Base URL paths and forwarded headers
 
-## Cookie cache refresh, invalidation, and freshness
+A path embedded in `baseURL` takes precedence over `basePath`. With neither a configured nor an environment-provided base URL, `advanced.trustedProxyHeaders: true` lets `X-Forwarded-Host` and `X-Forwarded-Proto` determine the origin used for callbacks and verification links. The request origin is the fallback. Enable this only behind a proxy that controls both headers.
 
-`cookieCache.refreshCache: true` refreshes after 80% of `maxAge`; the object form refreshes when `updateAge` seconds remain. Increment `cookieCache.version` to invalidate every stateless session carrying an older value.
+### Cookie scope with dynamic hosts
+
+Dynamic `baseURL.allowedHosts` entries also become trusted origins. With `advanced.crossSubDomainCookies.enabled: true` and no explicit `domain`, the resolved request hostname becomes the cookie domain. Set `domain: "example.com"` to share a cookie between sibling hosts such as `auth.example.com` and `app.example.com`.
+
+### Cookie security with dynamic protocols
+
+For a dynamic base URL, a fixed `protocol: "https"` or `"http"` determines the cookie's `Secure` flag. With `"auto"`, the flag follows `NODE_ENV === "production"`. Override it with `advanced.useSecureCookies`.
+
+### Trusted-origin callbacks and patterns
+
+`trustedOrigins` can be an async callback. It receives `undefined` at initialization and on direct `auth.api` calls, so return the appropriate default allowlist for those calls. HTTP(S) patterns match the origin, and `https://*.example.com` spans nested subdomains over HTTPS. Custom-scheme entries without wildcards match prefixes, while wildcard patterns are evaluated against the whole URL. `?` matches one character within a path segment, `*` spans zero or more characters within a segment, and `**` can span slashes.
 
 ```ts
-session: {
-  cookieCache: {
-    enabled: true,
-    maxAge: 300,
-    refreshCache: { updateAge: 60 },
-    version: "2",
+const auth = betterAuth({
+  trustedOrigins: async (request) => {
+    const defaults = ["https://app.example.com", "myapp://"];
+    if (!request) return defaults;
+    return [...defaults, ...(await lookupTrustedOrigins(request))];
   },
-}
+});
 ```
 
-`freshAge` is measured from `createdAt`, not `updatedAt`, so refresh cannot keep a session fresh indefinitely (since 1.6.0). The stateless cache's `maxAge` follows session `expiresIn`.
+### Trailing-slash route matching
 
-## Secondary-storage placement
+Set `advanced.skipTrailingSlashes: true` to ignore trailing slashes during auth route matching. The default is `false`.
 
-When secondary storage is configured, sessions live there rather than in the primary database by default. `storeSessionInDatabase` retains database storage; `preserveSessionInDatabase` keeps database records on revocation.
+## CSRF, proxy IPs, and rate limiting
 
-```ts
-secondaryStorage,
-session: {
-  storeSessionInDatabase: true,
-  preserveSessionInDatabase: true,
-}
-```
+### First-login CSRF checks
 
-Sessions read from secondary storage do not contain `id` (since 1.5-guide). Fields from `customSession` bypass cookie and secondary caches, so its callback runs on every fetch; use `customSessionClient<typeof auth>()` for client inference when the server auth type is importable.
+On cookieless email sign-in and sign-up, Fetch Metadata blocks cross-site navigations and triggers `Origin` or `Referer` validation for same-site and same-origin requests. Clients without Fetch Metadata are subject to the fallback origin check when cookies are present.
 
-Custom additional session fields can be changed without reauthentication through `authClient.updateSession()`. Session refresh also supports read replicas, per-request refresh skipping, and deferred refresh work.
+### Scope of the security flags
 
-## Verification storage
+`advanced.disableCSRFCheck` disables the Fetch Metadata and cookie-origin checks. `advanced.disableOriginCheck` disables redirect URL validation and also disables CSRF protection for compatibility.
 
-Verification data can live only in secondary storage or be retained in the database. Identifiers can be plain or hashed globally, with per-purpose overrides such as `email-verification` and `password-reset` (since 1.5-guide).
+### Client IP headers
 
-```ts
-verification: {
-  storeIdentifier: "hashed",
-  storeInDatabase: false,
-}
-```
+Set `advanced.ipAddress.ipAddressHeaders` to the header names your trusted proxy writes for IP-based rate limiting and session tracking. The documented default is `X-Forwarded-For`. With no usable header, development and test fall back to `127.0.0.1`.
 
-## Rate limits
+### Default rate-limit activation
 
-Rejected requests do not consume quota. Default sign-in/sign-up limits are three requests per 10 seconds; password-reset and OTP limits are three per 60 seconds. IPv6 addresses can be grouped through `advanced.ipAddress.ipv6Subnet`.
+Rate limiting defaults to enabled in production and disabled in development. The general rule is `max: 100` requests per `window: 10` seconds, with stricter limits on specific endpoints.
 
-Counters use process memory by default. Select database, secondary, or custom storage for multi-instance deployments. `customRules` accepts exact or wildcard paths, async limit functions, and `false` exemptions; rejection reports retry seconds in `X-Retry-After`.
+### Rate-limit defaults and IPv6 prefixes
 
-Plugins may contribute their own path rules, which are combined with the core limiter configuration.
+_Source: `1.5-guide`._
 
-```ts
-rateLimit: {
-  storage: "secondary-storage",
-  customRules: {
-    "/get-session": false,
-    "/two-factor/*": async () => ({ window: 10, max: 3 }),
-  },
-}
-```
+Sign-in and sign-up default to three requests per 10 seconds. Password reset and OTP default to three per 60 seconds. Requests rejected by the limiter are excluded from its counters, and plugins can define their own rules. Set `advanced.ipAddress.ipv6Subnet` to a prefix length such as `64` to count IPv6 addresses by subnet.
+
+### Rate limits on HTTP requests
+
+The built-in limiter applies to HTTP requests handled by Better Auth. Apply any required limits separately when calling `auth.api` from your own routes. Set `rateLimit.customRules` by auth-relative path, for example `{ "/two-factor/*": async (request) => ({ window: 10, max: 3 }) }`, and read `X-Retry-After` on a 429 for the delay in seconds.
+
+### Shared rate-limit counters
+
+Counters are in memory by default. Use `rateLimit.storage: "secondary-storage"` with a configured shared store, or `storage: "database"` with a migrated `rateLimit` table. A plugin supplies its own rate-limit rules as `rateLimit: [{ pathMatcher: (path) => path === "/my-plugin/action", limit: 10, window: 60 }]`.
 
 ## Secret rotation
 
-Use an ordered `secrets` array so the first key encrypts new data while older keys remain available for decryption. The environment form is `BETTER_AUTH_SECRETS="2:new-secret,1:old-secret"` (since 1.5-guide).
+### Versioned secret rotation
 
-```ts
-secrets: [
-  { version: 2, value: "new-secret-key-at-least-32-chars" },
-  { version: 1, value: "old-secret-key-at-least-32-chars" },
-]
+_Source: `1.5-guide`._
+
+Configure `secrets` as an ordered array of `{ version, value }` entries or set `BETTER_AUTH_SECRETS` to comma-separated `version:value` entries. Put the new key first for writes and retain previous keys for decryption during a rollout.
+
+```sh
+BETTER_AUTH_SECRETS="2:replace-with-new-secret-of-at-least-32-characters,1:replace-with-previous-secret-value"
 ```
 
-## CSRF, origins, and proxy-derived URLs
+### Legacy ciphertext during secret rotation
 
-CSRF and origin validation are independent (since 1.5.0). Cookie-less email sign-in/sign-up form navigations use Fetch Metadata against first-login CSRF; non-browser clients using cookies should send `Origin` or `Referer`.
-
-`disableCSRFCheck` disables only CSRF defenses. `disableOriginCheck` also disables callback/redirect validation and, for compatibility, CSRF defenses. Wildcards are accepted in `trustedOrigins`.
-
-When neither config nor environment supplies `baseURL`, `advanced.trustedProxyHeaders` derives it from `X-Forwarded-Host` and `X-Forwarded-Proto`. Enable this only behind a proxy that strips attacker-supplied values, and keep origins allowlisted. Async `trustedOrigins` must handle an undefined request during initialization and direct `auth.api` calls.
-
-```ts
-advanced: { trustedProxyHeaders: true },
-trustedOrigins: async (request) =>
-  request ? await queryTrustedDomains() : ["https://app.example.com"],
-```
-
-Alternatively, `baseURL` accepts an allowlisted dynamic configuration with `allowedHosts`, `fallback`, and `protocol`; server-side clients also fall back to `VERCEL_URL` and `NEXTAUTH_URL`.
-
-## OAuth token storage
-
-Provider access and refresh tokens are plaintext by default. Prefer `account.encryptOAuthTokens: true` for built-in encryption. A custom account `create.before` hook can instead encrypt on write when application-specific handling is needed; decrypt correspondingly on reads.
-
-## API-key and bearer session safety
-
-API-key validation consumes rate limits and optional budgets. Let configured API-key headers feed `getSession` once; manually calling `verifyApiKey` before `getSession` counts twice. API-key mock sessions were disabled by default in 1.4.0 and require explicit `enableSessionForAPIKeys`.
-
-The bearer plugin authenticates with the session token returned in `set-auth-token`, not a JWT-plugin token. `requireSignature` defaults to false; enable it when unsigned bearer session tokens are unacceptable.
+Keep the previous singular `secret` alongside versioned `secrets` during migration if you still need to decrypt ciphertext written before the versioned envelope was introduced. The singular secret serves as the fallback for that legacy data.

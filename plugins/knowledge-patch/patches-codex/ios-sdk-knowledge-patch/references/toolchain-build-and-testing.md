@@ -1,94 +1,81 @@
 # Toolchain, Build, and Testing
 
-## Xcode, SDK, and Host Compatibility
+## Host, SDK, and device requirements
 
-### Xcode 16.3
+### Xcode 16.3 host and device requirements (18.4)
 
-Xcode 16.3 bundles the iOS and iPadOS 18.4 SDKs and requires macOS Sequoia
-15.2 or later. On-device debugging supports iOS and tvOS 15 or later, watchOS 7
-or later, and visionOS.
+Xcode 16.3 requires macOS Sequoia 15.2 or later and includes SDKs for iOS and iPadOS 18.4, tvOS 18.4, watchOS 11.4, macOS 15.4, and visionOS 2.4. On-device debugging supports iOS 15+, tvOS 15+, watchOS 7+, and visionOS.
 
-### Xcode 16.4
+### Xcode 16.4 host and SDK requirements (18.5)
 
-Xcode 16.4 bundles the iOS and iPadOS 18.5 SDKs and requires macOS Sequoia
-15.3 through macOS Tahoe 26.1.
+Xcode 16.4 runs on macOS Sequoia 15.3 through macOS Tahoe 26.1. It includes SDKs for iOS, iPadOS, and tvOS 18.5, watchOS 11.5, macOS 15.5, and visionOS 2.5.
 
-### Xcode 26
+### Xcode 26 host and device requirements (26.0)
 
-Xcode 26 bundles Swift 6.2 and the iOS, iPadOS, tvOS, watchOS, macOS Tahoe, and
-visionOS 26.0 SDKs. It requires macOS Sequoia 15.6 or later. On-device debugging
-supports iOS and tvOS 15 or later, watchOS 8 or later, and visionOS.
+Xcode 26 requires macOS Sequoia 15.6 or later and includes Swift 6.2 and the version 26 SDKs. On-device debugging supports iOS 15+, tvOS 15+, watchOS 8+, and visionOS.
 
-## Compiler and Build Defaults
+## Compilation and modules
 
-### Swift Explicit Modules Are Enabled by Default
+### Xcode compilation caching (26.0)
 
-Xcode 26 enables Swift explicit modules by default for Swift targets. Targets
-using a pre-Swift-5 language version or Swift/C++ interoperability are exempt.
-For a severe compatibility failure, temporarily set:
+Enable compilation caching for Swift and C-family code through the **Enable Compilation Caching** build setting or through the per-user project settings.
 
-```text
-SWIFT_ENABLE_EXPLICIT_MODULES=NO
+### Swift explicit-module defaults (26.0)
+
+Xcode 26 enables Swift explicit modules by default, including for targets using Swift/C++ interop. Language modes older than Swift 5 keep their disabled default, and `SWIFT_ENABLE_EXPLICIT_MODULES = NO` opts a target out.
+
+## Packages and macros
+
+### Automatic swift-syntax prebuilts (26.0)
+
+Xcode 26 downloads a prebuilt swift-syntax library by default for Swift macro builds. If troubleshooting an affected build involving `_SwiftSyntaxCShims` or legacy preview execution, quit Xcode, disable prebuilts, clear the project's DerivedData, and rebuild after reopening Xcode.
+
+```sh
+defaults write com.apple.dt.Xcode IDEPackageEnablePrebuilts NO
 ```
 
-Use the opt-out to unblock diagnosis, then address the incompatible dependency
-or build assumption.
+### Preview Swift package builds (26.0)
 
-### Preview the Shared Swift Package Builder
-
-Xcode 26 includes a preview package builder shared with Swift Package Manager;
-it is planned to become the default later. Enable it with:
+Opt in to Xcode 26's preview implementation for package builds, which shares its build logic with Swift Package Manager.
 
 ```sh
 defaults write com.apple.dt.Xcode IDEEnableNewPackagePIFBuilder -bool YES
 ```
 
-Exercise package builds in CI-like conditions before adopting the preview for
-critical workflows.
+## Tests and diagnostics
 
-## Linking and Runtime Loading
+### `devicectl diagnose` collection scope (18.5)
 
-### Drop the Obsolete Debug-Dylib Workaround
+`devicectl diagnose` now collects a sysdiagnose from the host Mac and every available device by default.
 
-With Xcode 16.3, using `LD_CLIENT_NAME` no longer requires
-`ENABLE_DEBUG_DYLIB=NO` to avoid the missing debug-dylib runtime crash. Remove
-the workaround when it exists only for that defect.
+### Swift Testing attachment output (26.0)
 
-The `-stack_size` linker flag can still fail for an app-bundle target in Xcode
-16.3; do not assume the same release resolves that separate linker issue.
-
-## Diagnostics and Simulator Behavior
-
-### Expect `devicectl diagnose` to Collect Every Device
-
-In Xcode 16.4, running the command below obtains a sysdiagnose from the Mac and
-all available devices by default:
+Specify a destination for Swift Testing attachments when running a package's tests.
 
 ```sh
-devicectl diagnose
+swift test --attachments-path ./test-attachments
 ```
 
-Account for collection time, output volume, and the broader device scope.
+## Linking and runtime lookup
 
-### Use the Correct Runtime for the URLSession Fix
+### Xcode linker stack-size flag (18.4)
 
-Xcode 16.4 fixes the iOS 18.3 Simulator defect in which `NSURLSession` requests
-always timed out and failed. Confirm the failing test actually uses the fixed
-runtime.
+Linking an app bundle target with `-stack_size` can fail in Xcode 16.3.
 
-## Swift Testing
+### Xcode debug dylib lookup with `LD_CLIENT_NAME` (18.4)
 
-### Test Exiting Code Paths
+Xcode 16.3 fixes the runtime debug-dylib lookup failure that `LD_CLIENT_NAME` could trigger. Remove `ENABLE_DEBUG_DYLIB=NO` if it was set to work around that failure.
 
-Swift Testing in Xcode 26 adds exit tests for code that invokes
-`precondition()`, `fatalError()`, or otherwise terminates the test process.
+## Simulator and device testing
 
-### Choose the Attachment Directory
+### Safari extension testing in Simulator (18.4)
 
-Pass an explicit output directory when running Swift tests:
+Safari extensions do not appear in the iOS or visionOS simulator in this release. Test them on a device.
 
-```sh
-swift test --attachments-path <directory>
-```
+### URLSession in the iOS 18.3 Simulator (18.5)
 
-This selects where Swift Testing attachments are saved.
+Xcode 16.4 fixes the issue that caused all `URLSession` requests to time out in iOS 18.3 simulator runtimes.
+
+### Companion watch app installation (26.0)
+
+A watch app with `MinimumOSVersion` set to watchOS 26 and an iOS companion can fail to install through the iPhone's Watch app. Install directly to the watch from Xcode.

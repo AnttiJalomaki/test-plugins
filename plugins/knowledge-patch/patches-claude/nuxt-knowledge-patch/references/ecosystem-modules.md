@@ -2,91 +2,274 @@
 
 ## Nuxt Scripts
 
-Nuxt includes composable stubs that prompt installation of `@nuxt/scripts` when a Scripts composable is used (3.12.0).
+### Consent and interaction triggers
 
-### Typed, SSR-safe script access
+*Source: `module-major-launches`.*
 
-`useScript` exposes load state and a typed proxy. Calls made during SSR or before loading are deferred safely. Scripts load during hydration by default; set a trigger to delay them (module-major-launches).
+Override script loading with `trigger`. Element event triggers can wait for interactions such as a click or form submission, and `load()` starts loading manually.
 
-```ts
-declare global {
-  interface Window {
-    helloWorld: { greeting: () => void }
-  }
-}
-
-const { proxy, onLoaded } = useScript('/hello.js', {
-  trigger: 'onNuxtReady',
-  use: () => window.helloWorld,
-})
-
-onLoaded(api => console.log(api))
-proxy.greeting()
-```
-
-Registry composables wrap common providers with typed APIs, development-time option validation, and environment-variable support. Accessible, unstyled facade components for services such as YouTube, Google Maps, and Intercom render lightweight stand-ins and hydrate the integration when its script loads (module-major-launches).
-
-### Consent, interaction, and bundling
-
-Load scripts through a custom trigger or explicit `load()`. `useScriptTriggerConsent()` gates loading on consent; element-event triggers defer it until clicks, scrolling, or form submission (module-major-launches).
-
-```ts
+```vue
+<script setup lang="ts">
 const consent = useScriptTriggerConsent()
-const { proxy } = useScript<{ greeting: () => void }>('/hello.js', {
-  trigger: consent,
-})
+useScript('/hello.js', { trigger: consent })
+</script>
 
-proxy.greeting()
-consent.accept()
+<template>
+  <button type="button" @click="consent.accept()">Accept cookies</button>
+</template>
 ```
 
-Set `bundle: true` to copy a remote script into public output and serve it from the same origin at `/_scripts/{hash}` (module-major-launches).
+### First-party script bundling
 
-## Nuxt Icon v1
+*Source: `module-major-launches`.*
 
-`<Icon>` supports CSS and SVG rendering per icon, and both render during SSR. CSS mode emits CSS without a client runtime; SVG mode inlines the icon in server HTML (module-major-launches).
+Set `bundle: true` to ship a remote script with the app and serve it from the site's own `/_scripts/{hash}` URL.
 
-Dynamic resolution checks the client bundle or SSR payload, then the application server endpoint and server bundle. Unknown icons fall back to Iconify through the cached server endpoint instead of each browser querying Iconify directly (module-major-launches).
+```ts
+useScript('https://cdn.jsdelivr.net/npm/js-confetti@latest/dist/js-confetti.browser.js', {
+  bundle: true,
+})
+```
+
+### Nuxt Scripts installation prompts
+
+*Source: `3.12.0`.*
+
+Calling a Nuxt Scripts stub composable prompts installation of the `@nuxt/scripts` module.
+
+### Script facade placeholders
+
+*Source: `module-major-launches`.*
+
+Script facades provide accessible, unstyled placeholders that activate the third-party widget on interaction. Customize the YouTube player's placeholder with `#awaitingLoad`.
+
+```vue
+<template>
+  <ScriptYouTubePlayer video-id="d_IFKP1Ofq0">
+    <template #awaitingLoad>Play video</template>
+  </ScriptYouTubePlayer>
+</template>
+```
+
+### Script registry option validation
+
+*Source: `module-major-launches`.*
+
+Registry integrations accept environment-variable configuration and validate their options at runtime in development.
+
+### Typed access to third-party script APIs
+
+*Source: `module-major-launches`.*
+
+Pass a `use()` callback to `useScript` to expose the script's browser API. The typed `proxy` is safe to call during SSR and queues early client calls until the script loads. Use `onLoaded` when you need direct access to the loaded API.
+
+```js
+// public/hello.js
+window.helloWorld = { greeting: () => console.log('Hello, world!') }
+```
+
+```ts
+// Inside <script setup lang="ts">
+const { proxy } = useScript('/hello.js', {
+  use: () => (window as Window & { helloWorld: { greeting(): void } }).helloWorld,
+})
+proxy.greeting()
+```
+
+## Nuxt Icon
+
+### Dynamic icon sources
+
+*Source: `module-major-launches`.*
+
+Nuxt Icon checks the client bundle and SSR payload first. A missing icon goes through the app's icon endpoint, which checks the server bundle and then falls back to the public Iconify API.
+
+### Server-rendered icon modes
+
+*Source: `module-major-launches`.*
+
+Choose CSS or SVG rendering per `<Icon>` instance. Both render on the server. CSS mode emits the icon in CSS, and SVG mode inlines it in the HTML.
 
 ## Nuxt Content v3
 
-Content v3 replaces file-backed storage with SQL while retaining Markdown, YAML, JSON, zero-config development, server use, and static generation. Serverless deployments choose a persistent adapter from the configured database type. In browsers, the first query downloads a dump into WASM SQLite and later queries run locally (module-major-launches).
+### Collection-specific navigation and search
 
-### Typed collections and queries
+*Source: `module-major-launches`.*
 
-Define collections in `content.config.ts`; collection type, source glob, and Zod schema determine the database shape and generated utility types (module-major-launches).
+Use `queryCollectionNavigation('posts')` for generated navigation, `queryCollectionItemSurroundings('posts', '/blog/intro')` for siblings around a page, and `queryCollectionSearchSections('posts')` for searchable sections.
+
+### Content queries in the browser
+
+*Source: `module-major-launches`.*
+
+The first browser content query downloads a generated dump and initializes SQLite in WebAssembly. Later queries in that browser session run against the local database.
+
+### Content v3 databases and deployment
+
+*Source: `module-major-launches`.*
+
+Development, server hosting, and static generation still work without database setup. For serverless hosting, select a persistent adapter through the Content database configuration, such as Postgres on Vercel or D1 on NuxtHub.
+
+### Integrated Content preview API
+
+*Source: `module-major-launches`.*
+
+Content v3 includes the preview API. Point `content.preview.api` at Studio or another compatible preview provider.
 
 ```ts
+export default defineNuxtConfig({
+  content: { preview: { api: 'https://api.nuxt.studio' } },
+})
+```
+
+### Markdown slots
+
+*Source: `module-major-launches`.*
+
+Replace `ContentSlot` with `Slot` in Content v3. Use the unwrapping directive for components that need to unwrap Markdown content while working in both Vue and Markdown.
+
+### Typed collection fields
+
+*Source: `module-major-launches`.*
+
+Use the `z` export from `@nuxt/content` to define a collection's custom fields. The schema drives the types returned by the query utilities.
+
+```ts
+// content.config.ts
 import { defineCollection, z } from '@nuxt/content'
 
 export const collections = {
   posts: defineCollection({
     type: 'page',
     source: 'blog/**/*.md',
-    schema: z.object({ date: z.date() }),
+    schema: z.object({ image: z.object({ src: z.string(), alt: z.string() }) }),
   }),
 }
 ```
 
-Use the typed `queryCollection`, `queryCollectionNavigation`, `queryCollectionItemSurroundings`, and `queryCollectionSearchSections` APIs (module-major-launches).
+## Nuxt Image v2
+
+### Custom image directories in layers
+
+*Source: `nuxt-image`.*
+
+A Nuxt layer can now use a custom image directory for its images.
+
+### Custom provider exports
+
+*Source: `nuxt-image`.*
+
+Replace the named `getImage` export with a default export created by `defineProvider` from `@nuxt/image/runtime`. Define `getImage` inside the wrapper to get type inference for the provider's options and modifiers.
 
 ```ts
-const { data: posts } = await useAsyncData('blog', () =>
-  queryCollection('posts').all(),
-)
+import { defineProvider } from '@nuxt/image/runtime'
+
+export default defineProvider({
+  getImage(src) {
+    return { url: new URL(src, 'https://images.example.com').href }
+  },
+})
 ```
 
-### Rendering and Preview API
+### Custom provider URL formatters
 
-Render queried content with `ContentRenderer`; `Slot` replaces `ContentSlot`, Prose components handle MDC, and document-driven mode is removed. Studio no longer needs a separate module: configure the provider-neutral Preview API under `content.preview` (module-major-launches).
+*Source: `nuxt-image`.*
 
-## Nuxt UI
+Replace `joinWith` with the `formatter` function when using `createOperationsGenerator` to format provider URL parameters. [Migration guide](https://image.nuxt.com/get-started/migration#url-formatter-changes)
 
-### v3 rewrite
+### GitHub avatars
 
-Nuxt UI v3 replaces Headless UI with Reka UI primitives and integrates Tailwind CSS v4. Its interactive components provide keyboard navigation, ARIA behavior, focus management, and screen-reader support (nuxt-ui).
+*Source: `nuxt-image`.*
 
-Semantic colors include `primary`, `secondary`, `success`, `info`, `warning`, `error`, and `neutral`, with utilities such as `bg-muted`, `text-highlighted`, and `text-muted`. Global slots and default variants configured through app config are type-checked (nuxt-ui).
+With `provider="github"`, pass the GitHub username as `src`. You can supply width alone or omit dimensions to use the provider's default size.
+
+```vue
+<NuxtImg provider="github" src="unjs" width="512" />
+```
+
+### Image URLs in Nitro endpoints
+
+*Source: `nuxt-image`.*
+
+Call `useImage()` directly in a Nitro handler to generate a URL with the configured provider.
+
+```ts
+// server/api/og-image.ts
+export default defineEventHandler(() => {
+  const img = useImage()
+  return { url: img('/hero.jpg', { width: 1200, height: 630, fit: 'cover' }) }
+})
+```
+
+### IPX deployment binaries
+
+*Source: `nuxt-image`.*
+
+Nuxt Image v2 uses IPX v3, which automatically selects the `sharp` binaries for the deployment architecture.
+
+### Minimum Nuxt version
+
+*Source: `nuxt-image`.*
+
+Nuxt Image v2 requires Nuxt 3.1 or later. Upgrade Nuxt first if the app still runs 3.0.x.
+
+### Native image element ref
+
+*Source: `nuxt-image`.*
+
+A template ref on `<NuxtImg>` exposes the rendered `<img>` through `imgEl`.
+
+```vue
+<script setup>
+const image = useTemplateRef('image')
+onMounted(() => console.log(image.value?.imgEl))
+</script>
+
+<template>
+  <NuxtImg ref="image" src="/image.jpg" />
+</template>
+```
+
+### Removed providers
+
+*Source: `nuxt-image`.*
+
+Switch configurations using `layer0` or `edgio` to another provider before upgrading. Both provider keys were removed in v2.
+
+### Responsive image breakpoints
+
+*Source: `nuxt-image`.*
+
+The default breakpoints now match Tailwind CSS. Restore the `xs` (320 px) and `xxl` (2560 px) entries in your image configuration if your `sizes` values rely on them. [Migration guide](https://image.nuxt.com/get-started/migration#screen-size-changes)
+
+### Shopify provider
+
+*Source: `nuxt-image`.*
+
+Use `shopify` and set `image.shopify.baseURL` to the store URL.
+
+```ts
+export default defineNuxtConfig({
+  image: {
+    provider: 'shopify',
+    shopify: { baseURL: 'https://your-store.myshopify.com' },
+  },
+})
+```
+
+### Type-checked provider options
+
+*Source: `nuxt-image`.*
+
+Provider options in `nuxt.config.ts` are checked against the provider's types. For example, a `bunny` options object requires `baseURL`.
+
+## Nuxt UI v3
+
+### v3 component theme overrides
+
+*Source: `nuxt-ui`.*
+
+In `app.config.ts`, customize a component under `ui.<component>`. Use `slots` for element classes and `defaultVariants` for defaults applied when a caller omits the corresponding props.
 
 ```ts
 export default defineAppConfig({
@@ -99,52 +282,61 @@ export default defineAppConfig({
 })
 ```
 
-Nuxt UI v3 also works in ordinary Vue applications through `@nuxt/ui/vite`, with theming, auto-imports, and TypeScript. With pnpm, enable `shamefully-hoist=true` or install `tailwindcss` at the project root (nuxt-ui).
+### v3 semantic colors
 
-### Unified v4 package
+*Source: `nuxt-ui`.*
 
-Nuxt UI v4 folds the formerly separate Pro suite into free `@nuxt/ui`; most v3 component code remains compatible because the primary migration is package unification (nuxt-ui).
+Components use the semantic color aliases `primary`, `secondary`, `success`, `info`, `warning`, `error`, and `neutral`. Use utilities such as `bg-muted`, `text-muted`, and `text-highlighted` to style surrounding markup with colors that adapt to light and dark modes.
+
+### v3 Tailwind CSS dependency with pnpm
+
+*Source: `nuxt-ui`.*
+
+Install `tailwindcss` in the project root or set `shamefully-hoist=true` in `.npmrc` when installing Nuxt UI v3 with pnpm.
+
+### v3 Vite integration for Vue
+
+*Source: `nuxt-ui`.*
+
+In a Vue project, add the plugin from `@nuxt/ui/vite` alongside the Vue plugin to enable Nuxt UI component auto-imports, theming, and TypeScript support.
+
+```ts
+// vite.config.ts
+import { defineConfig } from 'vite'
+import vue from '@vitejs/plugin-vue'
+import ui from '@nuxt/ui/vite'
+
+export default defineConfig({
+  plugins: [vue(), ui()],
+})
+```
+
+## Nuxt UI v4
+
+### v4 AI SDK v5 chat
+
+*Source: `nuxt-ui`.*
+
+Nuxt UI v4 chat components support AI SDK v5's `Chat` class and message format. Read message content from `message.parts` when updating a chat integration.
+
+### v4 documentation integrations
+
+*Source: `nuxt-ui`.*
+
+Connect an editor to the Nuxt UI MCP server to query component documentation and metadata. The docs also provide `llms.txt` files covering components and theming. [MCP setup](https://ui.nuxt.com/docs/getting-started/ai/mcp) · [llms.txt files](https://ui.nuxt.com/docs/getting-started/ai/llms-txt)
+
+### v4 package unification
+
+*Source: `nuxt-ui`.*
+
+Use `@nuxt/ui` v4 for former Nuxt UI Pro components such as `UHeader`, `UPageHero`, and `UPricingPlans`. The same package includes prose components that integrate with Nuxt Content.
+
+### v4 project templates
+
+*Source: `nuxt-ui`.*
+
+Use `npm create nuxt@latest -- -t ui` for the starter. For a specialized template, pass its repository under `github:nuxt-ui-templates/` as the template name.
 
 ```sh
-npm create nuxt@latest -- -t ui
-npm install @nuxt/ui@latest
+npm create nuxt@latest -- -t github:nuxt-ui-templates/dashboard
 ```
-
-The v4 AI chat components use Vercel AI SDK v5's `Chat` class and `parts`-based message shape (nuxt-ui).
-
-## Nuxt Image v2
-
-Nuxt Image v2 requires Nuxt 3.1 or later and types `$img`, `useImage()`, module options, and provider requirements such as mandatory `baseURL` fields. Upgrade with `npm install @nuxt/image@latest` (nuxt-image).
-
-### Custom providers
-
-Default-export a provider made with `defineProvider`; the v1 named `getImage` export no longer satisfies the contract (nuxt-image).
-
-```ts
-import { defineProvider } from '@nuxt/image/runtime'
-
-export default defineProvider({
-  getImage(src, { baseURL = '' }) {
-    return { url: `${baseURL}${src}` }
-  },
-})
-```
-
-`useImage()` is available in Nitro event handlers for provider-aware URLs (nuxt-image):
-
-```ts
-export default defineEventHandler(() => {
-  const img = useImage()
-  return { url: img('/hero.jpg', { width: 1200, height: 630, fit: 'cover' }) }
-})
-```
-
-### Components, providers, and layers
-
-A `<NuxtImg>` ref exposes the native element as `imgEl`. Custom default slots on `<NuxtImg>` and `<NuxtPicture>` are typed and expose `imgAttrs`, `isLoaded`, and computed `src` (nuxt-image).
-
-Nuxt Image v2 adds a Shopify provider configured by store `baseURL` and a GitHub provider for avatars and user content. Layers may include custom image directories and carry their own assets (nuxt-image).
-
-### Provider migration
-
-Remove the retired `layer0` and `edgio` providers. Replace custom-provider `joinWith` URL operations with a `formatter` and `createOperationsGenerator`. The default screen map follows Tailwind CSS and omits the former `xs` 320px and `xxl` 2560px breakpoints (nuxt-image).

@@ -1,129 +1,147 @@
 # Images, fonts, and styles
 
-## Cropping and responsive layouts (5.0.0)
+## Responsive images
 
-With the default Sharp service, Astro 5's
-`experimental.responsiveImages` adds `fit` and `position` for cropping to
-requested dimensions and predefined responsive layouts that generate
-appropriate `srcset` and `sizes` values.
+### Layouts and default styles
 
-```astro
-<Image src={logo} fit="cover" width={200} height={200} />
-<Image src={rocket} width={800} height={600} layout="responsive" />
-```
+**Stable responsive images (5.10.0).**
 
-In 5.4.0 the same flag makes standard Markdown and MDX images responsive.
-
-## Stable responsive images and priority (5.10.0)
-
-Responsive images no longer need a flag. Set site defaults under `image`; a
-component's `layout` overrides the global default. `priority` applies
-`loading="eager"`, `decoding="sync"`, and `fetchpriority="high"`.
+Remove `experimental.responsiveImages` and replace `image.experimentalDefaultStyles` with `image.responsiveStyles`. Set `image.layout` to `'constrained'`, `'fixed'`, or `'full-width'` for the project default and override it with the `layout` prop on `<Image>` or `<Picture>`.
 
 ```js
+import { defineConfig } from 'astro/config';
+
 export default defineConfig({
-  image: {
-    responsiveStyles: true,
-    layout: 'constrained',
-  },
+  image: { layout: 'constrained', responsiveStyles: true },
 });
 ```
 
-```astro
-<Image src="/hero.jpg" alt="Mountain panorama" layout="full-width" priority />
-```
+**Experimental responsive image layouts (5.0.0).**
 
-While using the Astro 5 experimental form, the low-specificity generated
-styles default on. Set `image.experimentalDefaultStyles: false` if those
-unlayered rules conflict with application CSS or Tailwind cascade layers
-(5.9.0).
-
-## Imported SVG components (5.0.0)
-
-Astro 5 initially required `experimental.svg` for default imports of local SVG
-files as inline Astro components. Native `<svg>` attributes such as `width`,
-`height`, `fill`, and `stroke` become component props.
-
-SVG components are stable from 5.7.0 and no longer need the flag. Since 5.6.0
-they do not accept `title`, `size`, or `mode`, are always inline, and receive
-no default `role`. Use an accessible label, role, and explicit dimensions:
+Set `experimental.responsiveImages: true` in `astro.config.mjs` and pass `layout="responsive"` to `<Image>` to generate `srcset` and `sizes` automatically.
 
 ```astro
-<Logo aria-label="My company logo" role="img" width={64} height={64} />
+---
+import { Image } from 'astro:assets';
+import rocket from './rocket.jpg';
+---
+<Image src={rocket} width={800} height={600} layout="responsive" alt="Rocket" />
 ```
 
-Use the built-in `SvgComponent` type when passing an imported component
-through a typed API (5.14.0):
+**Disabling default responsive image styles (5.9.0).**
 
-```ts
-import type { SvgComponent } from 'astro/types';
-
-type IconProps = { icon: SvgComponent };
-```
-
-## SVG optimization (5.16.0)
-
-The original build-time optimizer used `experimental.svgo: true` for SVGO's
-recommended settings or a custom SVGO configuration object for plugin control.
-
-Astro 6.2 replaces that option with pluggable `experimental.svgOptimizer`.
-Any `SvgOptimizer` implementation is accepted; `svgoOptimizer()` supplies the
-built-in SVGO implementation (6.2.0):
+Since 5.8.1, `image.experimentalDefaultStyles` defaults to `true`. Set it to `false` to supply your own CSS while keeping experimental responsive image attributes, for example when styling images with Tailwind 4 cascade layers.
 
 ```js
-import { defineConfig, svgoOptimizer } from 'astro/config';
-
-export default defineConfig({
-  experimental: {
-    svgOptimizer: svgoOptimizer({
-      plugins: ['preset-default', { name: 'removeViewBox' }],
-    }),
-  },
-});
+export default {
+  image: { experimentalDefaultStyles: false },
+  experimental: { responsiveImages: true },
+};
 ```
 
-Optimization applies to imported SVG components at build time.
+**Experimental responsive images in Markdown and MDX (5.4.0).**
 
-## Safe SVG image processing (6.3.0)
+With `experimental.responsiveImages` enabled, Astro generates responsive image attributes and styles for Markdown image syntax in Markdown and MDX files.
 
-The image pipeline does not rasterize SVG image sources by default because SVG
-can contain active content. Only trusted projects should restore the previous
-behavior:
+### Responsive image cascade layer (7.0.1-7.2.4)
 
-```js
-export default defineConfig({
-  image: { dangerouslyProcessSVG: true },
-});
+Astro places its generated responsive image styles in `@layer astro.images`, so normal declarations in an unlayered rule or a higher-priority layer can override them.
+
+### Priority image loading (5.10.0)
+
+For a critical image, the `priority` prop sets `loading="eager"`, `decoding="sync"`, and `fetchpriority="high"`.
+
+```astro
+---
+import { Image } from 'astro:assets';
+import hero from './hero.jpg';
+---
+<Image src={hero} alt="Mountain panorama" priority />
 ```
 
-Importing an SVG as a component is unaffected.
+### Responsive variants in `getImage()` (2026-09-astro-release-notes)
 
-## Remote image redirects (6.3.0)
+The options type for `getImage()` now requires choosing between `widths` and `densities` when generating responsive variants. Remove one of the options from calls that pass both.
 
-Remote optimization follows at most ten redirects. Every URL in the chain
-must match `image.domains` or `image.remotePatterns`; Astro throws if any hop
-leaves the allowlist.
+### Experimental image cropping (5.0.0)
+
+With `experimental.responsiveImages` and the default Sharp image service, use `fit="cover"` to crop to the requested dimensions and `position` to control which part of the image is kept.
+
+```astro
+---
+import { Image } from 'astro:assets';
+import logo from './logo.png';
+---
+<Image src={logo} fit="cover" width={200} height={200} alt="Logo" />
+```
+
+## Image sources and services
+
+### Remote image optimization in Markdown and MDX (5.4.0)
+
+Astro optimizes eligible remote images written with Markdown image syntax by default. Use a raw HTML `<img>` tag to opt out for an individual image.
+
+### Redirects during remote image optimization (6.3.0)
+
+Astro follows up to 10 redirects when fetching a remote image for optimization. Every URL in the chain must match `image.domains` or `image.remotePatterns`, and Astro throws if a redirect destination is outside the allowlist.
 
 ```js
+// astro.config.mjs
+import { defineConfig } from 'astro/config';
+
 export default defineConfig({
   image: { domains: ['example.com', 'cdn.example.com'] },
 });
 ```
 
-## Image backgrounds and resize kernels (5.17.0)
+### Animated PNG imports (7.2)
 
-Image transformations accept any CSS color in `background`, allowing a
-transparent source converted to JPEG to use a chosen background instead of
-black. The option works with `<Image>` and `getImage()`.
+Import `.apng` files as image metadata and render them with a native `<img>` to preserve animation. Astro’s image components reject APNG sources, and the content collection `image()` schema recognizes the `apng` format.
 
 ```astro
-<Image src={product} format="jpeg" background="white" alt="Product" />
+---
+import animation from './animation.apng';
+---
+<img src={animation.src} width={animation.width} height={animation.height} alt="Loading indicator" />
 ```
 
-Sharp's site-wide `kernel` selects the resize algorithm; the default for
-downsizing is `lanczos3`. It cannot be set per image.
+### Separate build and runtime image services (2026-10-astro-release-notes)
+
+Set `image.service.build` for dev and prerendered pages, and `image.service.runtime` for deployed on-demand pages and the image endpoint. For example, to pair Sharp with a project’s image CDN service, set `image` in `astro.config.mjs` as follows.
 
 ```js
+export default {
+  image: {
+    service: {
+      build: { entrypoint: 'astro/assets/services/sharp' },
+      runtime: { entrypoint: 'my-image-cdn-service' },
+    },
+  },
+};
+```
+
+Integration authors can read the effective runtime service with `'runtime' in service ? service.runtime : service`. `updateConfig()` replaces the service when changing between the single-service and split-service shapes.
+
+### Background color for image transformations (5.17.0)
+
+Pass `background` as a CSS color to `<Image>` or `getImage()` to fill transparent areas when converting to an opaque format such as JPEG.
+
+```astro
+---
+import { Image } from 'astro:assets';
+import product from './product.png';
+---
+
+<Image src={product} format="jpeg" background="#f8fafc" alt="Product" />
+```
+
+### Sharp resize kernel (5.17.0)
+
+Set `image.service.config.kernel` for the Sharp image service to select a resize kernel site-wide. The default for downsizing is `lanczos3`.
+
+```js
+import { defineConfig } from 'astro/config';
+
 export default defineConfig({
   image: {
     service: {
@@ -134,12 +152,13 @@ export default defineConfig({
 });
 ```
 
-## Sharp codec defaults (6.1.0)
+### Sharp codec defaults (6.1.0)
 
-Sharp global service configuration accepts `jpeg`, `webp`, `avif`, and `png`
-encoding defaults. A component's `quality` still wins over these settings.
+Set per-format Sharp encoder defaults under `image.service.config` for images processed at build time. An explicit per-image `quality` overrides the configured quality.
 
 ```js
+import { defineConfig } from 'astro/config';
+
 export default defineConfig({
   image: {
     service: {
@@ -154,102 +173,287 @@ export default defineConfig({
 });
 ```
 
-Astro supports Sharp 0.35; pnpm projects on that release no longer need to
-approve Sharp's build script (7.0.1-7.2.4).
+### Sharp dependency support
 
-## Experimental Fonts API (5.7.0)
+**Sharp minimum version (7.2).**
 
-The Astro 5 `experimental.fonts` array supports local fonts and built-in
-Google, Fontsource, and Bunny providers, optimizes files, generates fallbacks,
-and can expose a CSS variable. `<Font>` from `astro:assets` controls applying
-and preloading the family.
+The minimum supported Sharp version is `0.35.4`.
+
+**Sharp installation with pnpm (7.0.1-7.2.4).**
+
+Astro supports Sharp 0.35. When using that version, pnpm can install Sharp without approving its build script in `allowBuilds`.
+
+## SVG components and processing
+
+### Component imports and migration
+
+Import local `.svg` files as components. Props become native `<svg>` attributes and can override the file's dimensions. This required `experimental.svg: true` in 5.0.0:
+
+```astro
+---
+import Logo from './logo.svg';
+---
+<Logo width={100} height={100} fill="blue" />
+```
+
+For the experimental migration in 5.6.0, SVG components always render inline: set `experimental.svg: true`, remove `mode` from config and component props, replace `title` with `aria-label` and `size` with `width` and `height`, and set `role` explicitly wherever the former default was needed.
+
+```astro
+---
+import Logo from './logo.svg';
+---
+<Logo aria-label="Company logo" role="img" width={64} height={64} />
+```
+
+Remove `experimental.svg` from `astro.config.mjs` to migrate to stable SVG components (5.7.0).
+
+### Experimental optimization
+
+**Experimental SVG optimizer (6.2.0).**
+
+Replace `experimental.svgo` with `experimental.svgOptimizer` to optimize imported SVG components at build time. Use `svgoOptimizer()` from `astro/config` with optional SVGO settings, or supply an implementation of `SvgOptimizer` to use a different optimizer.
+
+```js
+import { defineConfig, svgoOptimizer } from 'astro/config';
+
+export default defineConfig({
+  experimental: { svgOptimizer: svgoOptimizer() },
+});
+```
+
+**Experimental SVG optimization (5.16.0).**
+
+Set `experimental.svgo` to `true` in `astro.config.mjs` to optimize SVG assets during builds using SVGO's recommended settings. Pass an SVGO options object, such as one with a `plugins` list, to customize the optimization.
+
+```js
+import { defineConfig } from 'astro/config';
+
+export default defineConfig({
+  experimental: { svgo: true },
+});
+```
+
+**SVG ID prefixes (7.2).**
+
+When the experimental `svgOptimizer` uses SVGO’s `prefixIds` plugin, it generates a unique prefix per file so separately imported SVGs can use the same source IDs.
+
+### SVG rasterization requires opt-in (6.3.0)
+
+Astro's Sharp image service now throws when asked to rasterize an SVG, such as when `<Image>` converts it to PNG. Set `image.dangerouslyProcessSVG: true` to enable rasterization for trusted SVG sources.
+
+```js
+// astro.config.mjs
+import { defineConfig } from 'astro/config';
+
+export default defineConfig({
+  image: { dangerouslyProcessSVG: true },
+});
+```
+
+## Font configuration and delivery
+
+### Registering and rendering fonts
+
+**Stable font configuration (6.0-guides).**
+
+Register font families in the top-level `fonts` array in `astro.config.mjs`. Built-in provider support includes Adobe, Fontshare, Google Icons, and NPM.
+
+**Experimental Fonts API (5.7.0).**
+
+Define fonts from local files or supported providers such as Google, Fontsource, and Bunny in `experimental.fonts`. Render `Font` from `astro:assets` in the document head with the configured `cssVariable`, then use that variable in CSS.
+
+```js
+// astro.config.mjs
+import { defineConfig, fontProviders } from 'astro/config';
+
+export default defineConfig({
+  experimental: {
+    fonts: [
+      {
+        provider: fontProviders.google(),
+        name: 'Roboto',
+        cssVariable: '--font-roboto',
+      },
+    ],
+  },
+});
+```
+
+```astro
+---
+import { Font } from 'astro:assets';
+---
+<head>
+  <Font cssVariable="--font-roboto" preload />
+  <style>
+    body {
+      font-family: var(--font-roboto);
+    }
+  </style>
+</head>
+```
+
+### Local font variants (6.0-guides)
+
+With `fontProviders.local()`, define each face in `options.variants` and list its file paths in `src`. Astro tries to infer `weight` and `style` when omitted.
 
 ```js
 import { defineConfig, fontProviders } from 'astro/config';
 
 export default defineConfig({
-  experimental: {
-    fonts: [{
-      provider: fontProviders.google(),
-      name: 'Roboto',
-      cssVariable: '--font-roboto',
-    }],
-  },
+  fonts: [
+    {
+      provider: fontProviders.local(),
+      name: 'DistantGalaxy',
+      cssVariable: '--font-distant-galaxy',
+      options: {
+        variants: [
+          {
+            src: ['./src/assets/fonts/DistantGalaxy.woff2'],
+            weight: 'normal',
+            style: 'normal',
+          },
+        ],
+      },
+    },
+  ],
 });
 ```
 
-From 5.15.0, `<Font preload>` may be an array of filters over `weight`,
-`style`, and `subset`. Fields within a filter intersect; separate filters add
-matches. A requested weight matches a variable font range containing it.
+### Selective font downloads (6.0-guides)
+
+Register multiple entries with the same `name`, `cssVariable`, and `provider` to select specific weight and style combinations. Astro merges the entries and downloads only the selected variants.
+
+```js
+import { defineConfig, fontProviders } from 'astro/config';
+
+export default defineConfig({
+  fonts: [
+    {
+      name: 'Roboto',
+      cssVariable: '--font-roboto',
+      provider: fontProviders.google(),
+      weights: [500, 600],
+      styles: ['normal'],
+    },
+    {
+      name: 'Roboto',
+      cssVariable: '--font-roboto',
+      provider: fontProviders.google(),
+      weights: [500],
+      styles: ['italic'],
+    },
+  ],
+});
+```
+
+### Provider font options (6.0-guides)
+
+The Google provider’s Roboto example defaults to `weights: [400]`, `styles: ['normal', 'italic']`, `subsets: ['latin']`, `formats: ['woff2']`, and `fallbacks: ['sans-serif']`. Set `subsets` or `formats` on the font entry to control which font files are downloaded.
+
+### Astro fonts in Tailwind (6.0-guides)
+
+To use a configured Astro font as `font-sans`, map its CSS variable with `@theme inline` in Tailwind CSS 4 or `theme.fontFamily.sans` in Tailwind CSS 3.
+
+```css
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-roboto);
+}
+```
+
+```js
+// tailwind.config.mjs (Tailwind CSS 3)
+export default {
+  content: ['./src/**/*.{astro,html,js,jsx,md,mdx,svelte,ts,tsx,vue}'],
+  theme: {
+    fontFamily: { sans: ['var(--font-roboto)'] },
+  },
+};
+```
+
+### Font asset caching (6.0-guides)
+
+Astro serves downloaded provider fonts from your site and copies font files to `_astro/fonts` in build output. To clear cached fonts, remove `.astro/fonts` for development or `node_modules/.astro/fonts` for builds.
+
+### Preload filters and variable ranges
+
+**Experimental font preload filters (5.15.0).**
+
+Pass an array of filters to `<Font preload>` to select variants by `weight`, `style`, or `subset`. A variant must match every field in at least one filter, and a weight filter also matches a variable font whose range includes that weight.
 
 ```astro
+---
+import { Font } from 'astro:assets';
+---
 <Font
   cssVariable="--font-roboto"
   preload={[{ subset: 'latin', style: 'normal' }, { weight: '400' }]}
 />
 ```
 
-In 5.14.0, `getFontData('--font-roboto')` exposes family and generated source
-URLs for consumers such as Open Graph renderers.
+**Variable font preload ranges (2026-11-astro-release-notes).**
 
-## Stable top-level fonts (6.0-guides)
+A `<Font preload>` weight filter can select a narrower range within a variable font’s weight range. For example, `preload={[{ weight: '400 700' }]}` matches a variable font covering `400 900`.
 
-Astro 6 moves families to top-level `fonts`. Provider files are downloaded and
-served locally. Built-ins cover Adobe, Bunny, Fontshare, Fontsource, Google,
-Google Icons, NPM, and local files. Provider defaults are weight 400, normal
-and italic styles, Latin subset, a sans-serif fallback, and WOFF2.
+### Programmatic font data (5.14.0)
 
-The local provider declares `options.variants`; its `src` can list alternate
-formats, and omitted weight and style are inferred:
+With the experimental Fonts API, pass a configured CSS variable to `getFontData()` from `astro:assets` to access the font data and its file URLs. In an endpoint, resolve a source URL against the request origin to fetch the font bytes.
 
 ```js
-import { defineConfig, fontProviders } from 'astro/config';
+import { getFontData } from 'astro:assets';
+
+export async function GET({ url }) {
+  const [font] = getFontData('--font-roboto');
+  return fetch(new URL(font.src[0].url, url.origin));
+}
+```
+
+### Experimental font file URLs during prerendering (6.2.0)
+
+Use `experimental_getFontFileURL(fontPath, requestURL)` from `astro:assets` to fetch the bytes of an Astro-managed font during prerendering, for example when generating an Open Graph image. Read the source path from `fontData` using the font's configured CSS variable.
+
+```js
+import { experimental_getFontFileURL, fontData } from 'astro:assets';
+
+export const prerender = true;
+
+export async function GET({ url }) {
+  const fontPath = fontData['--font-roboto']?.[0]?.src[0]?.url;
+  if (!fontPath) throw new Error('Configured font source is missing.');
+
+  const response = await fetch(experimental_getFontFileURL(fontPath, url));
+  return new Response(await response.arrayBuffer());
+}
+```
+
+### Font provider property validation (2026-10-astro-release-notes)
+
+A custom `FontProvider` can implement `getFontProperties({ familyName })` and return `{ weights, styles, subsets, formats }` for that family. Astro warns when configured values are unavailable. Built-in providers implement the callback, and Astro 8 will require it for custom providers.
+
+### Font provider requests (2026-10-astro-release-notes)
+
+Use the `fetch` function from a font provider's `init(context)` to retry transient API failures. A provider wrapping Unifont can initialize the wrapped provider by passing Astro's context directly, as in `await provider(context)`.
+
+## Style and script output
+
+### Experimental style and script order (5.5.0)
+
+Set `experimental.preserveScriptOrder: true` to emit `<style>` and `<script>` tags in declaration order. Update any tags you reordered to compensate for Astro's previous reversed output.
+
+```js
+import { defineConfig } from 'astro/config';
 
 export default defineConfig({
-  fonts: [{
-    provider: fontProviders.local(),
-    name: 'Poppins',
-    cssVariable: '--font-poppins',
-    options: {
-      variants: [{
-        src: [
-          './src/assets/fonts/Poppins-regular.woff2',
-          './src/assets/fonts/Poppins-regular.woff',
-        ],
-      }],
-    },
-  }],
+  experimental: { preserveScriptOrder: true },
 });
 ```
 
-`fontData` from `astro:assets` is keyed by CSS variable and exposes generated
-variant source URLs:
+### Bundling root-relative scripts (2026-11-astro-release-notes)
 
-```ts
-import { fontData } from 'astro:assets';
+A root-relative `<script src>` can bundle a project file outside `src/`, such as `/lib/analytics.ts`. Use `is:inline` for a script served from `public/`.
 
-const url = fontData['--font-roboto'][0].src[0].url;
-```
-
-To request non-Cartesian weight/style combinations, repeat a family with the
-same name, variable, and provider but different selectors. Astro merges them;
-for example, one declaration can request normal 500/600 and another italic
-500 without downloading italic 600.
-
-Builds copy fonts to `_astro/fonts`. Clear `.astro/fonts` for the development
-cache or `node_modules/.astro/fonts` for the build cache.
-
-## Fetchable font URLs during prerendering (6.2.0)
-
-`experimental_getFontFileURL(path, context.url)` resolves an Astro-managed
-`fontData` path against the request during prerendering. Build-time image
-generators such as Satori can then fetch the public URL:
-
-```ts
-import { fontData, experimental_getFontFileURL } from 'astro:assets';
-
-const path = fontData['--font-roboto'][0]?.src[0]?.url;
-if (path === undefined) throw new Error('Font not found');
-const url = experimental_getFontFileURL(path, context.url);
-const data = await fetch(url).then((response) => response.arrayBuffer());
+```astro
+<script src="/lib/analytics.ts"></script>
 ```

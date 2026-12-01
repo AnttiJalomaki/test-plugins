@@ -8,168 +8,146 @@ metadata:
 ---
 
 
-# Mollie Knowledge Patch
 
-Use this skill when implementing, reviewing, or updating Mollie integrations,
-API response models, generated SDKs, terminal pairing flows, settlement logic,
-or Mollie Components types.
+# Mollie knowledge patch
 
-Keep enum handling open to every value documented here. Preserve the exact
-literal identifiers and status values described by this patch.
+Load this skill when working with Mollie payments, refunds, reports,
+Business Accounts, draft transfers, Components, or partner and Web App views.
+Use the topic references for the associated request requirements,
+response values, access rules,
+and interface behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [transfers-and-settlements.md](references/transfers-and-settlements.md) | Draft Transfers requirements, settlement subtotal methods, and open/next settlement identifiers |
-| [api-values-and-terminals.md](references/api-values-and-terminals.md) | Balance-transaction values, locales, card fee regions, terminal pairing-code behavior, and rate-limit visibility |
-| [sdk-and-components.md](references/sdk-and-components.md) | Generated payment-method operations and Mollie Components type deprecations |
+| [API values and terminal behavior](references/api-values-and-terminals.md) | Alma billing address, Peppol identifiers, refund metadata, payment enums, private beta Reports API |
+| [SDK and Components](references/sdk-and-components.md) | Wero availability in Components and existing integrations |
+| [Transfers and settlements](references/transfers-and-settlements.md) | Draft Transfers availability and validation, direct integrations, Verify Payee, settlement refunds, balance transaction types |
+| [Accounts and signing](references/api-values-and-terminals.md#accounts-api-and-request-signing) | Accounts API access, OAuth, live request signing, Business Account creation, webhook notifications |
+| [Web App and partner tools](references/api-values-and-terminals.md#web-app-and-partner-tools) | Client List, client Overview, Partner Insights, Inbox filters, Pay by Bank consumer IBAN |
 
-## Apply compatibility changes first
+## Changed statuses and response handling
 
-### Retire deprecated Mollie Components types
+### Draft transfer status
 
-The old `ComponentType` values for Card and Express components in the
-private-beta Mollie.js v2 are deprecated. Those component types are being
-renamed ahead of public release.
+The Draft Transfers API is generally available. `pending-review` replaces
+`awaiting-initiation`.
 
-Treat the old Card and Express values as deprecated. Do not invent replacement
-names from this guidance; it does not provide the new names.
+### Private beta Reports API status reasons
 
-See [sdk-and-components.md](references/sdk-and-components.md) for the exact
-scope of the deprecation.
+Update status reason handling from `report-validation-failed` to
+`validation-failed`.
 
-### Update Draft Transfers requests
+Accept these `statusReason.code` values:
 
-The Draft Transfers API is available again and is generally available.
+- `generation-failed`
+- `empty-report`
+- `validation-failed`
 
-For Draft Transfers integrations:
+Use `transaction-margin` for `reportType`.
+Get report can return `400` and `403` errors.
 
-- use `pending-review` instead of `awaiting-initiation`;
-- limit account-holder names to 70 characters;
-- provide a valid debtor IBAN; and
-- provide a valid creditor IBAN.
+### Private beta Reports API completion response
 
-Apply all four requirements together when updating a request path. See
-[transfers-and-settlements.md](references/transfers-and-settlements.md).
+When Create report resolves to an already-completed report, its response
+omits these fields:
 
-### Expand closed API enums
+- `completedAt`
+- `downloadExpiresAt`
+- `_links.download`
 
-Do not reject these values in parsers or closed enums:
+### Refund metadata and settlement status
 
-| Field or context | Values to accept |
-| --- | --- |
-| Balance-transaction `type` | `application-fee`, `payment-fee` |
-| Settlement cost subtotal `method` | `refund`, `chargeback` |
-| Settlement revenue subtotal `method` | `refund`, `chargeback` |
-| `locale` | `en_BE`, `en_NL` |
-| Payment-detail card fee region | `visa-credit-consumer-inter` |
+`metadata` is optional when creating a refund.
+The refund response schema requires `metadata`.
 
-The balance-transaction API was already returning `application-fee` and
-`payment-fee` even though they had been omitted from the documentation.
+Accept `failed` as a settlement refund `status`.
 
-Read [api-values-and-terminals.md](references/api-values-and-terminals.md) for
-balance transactions, locales, and card fee regions. Read
-[transfers-and-settlements.md](references/transfers-and-settlements.md) for
-settlement subtotal methods.
+## Accounts API access and Business Accounts
 
-## Preserve special settlement identifiers
+Businesses can access the Accounts API without a partner agreement. Sign
+Accounts API requests in live mode. For direct Business Account integrations,
+Advanced Access Tokens support Ed25519 signing. Mollie documents OAuth for
+partner integrations. Authorized partners can create Business Accounts.
 
-The `id` returned by the open-settlement convenience endpoint is the literal
-`open`.
+Authorized partners can create a Business Account through the Accounts API.
+Subscribe to the `business-account.created` webhook event to receive
+creation notifications.
 
-The `id` returned by the next-settlement convenience endpoint is the literal
-`next`.
+Business Account holders can use the Accounts API to read balances and
+transaction history. They can use the Draft Transfers API to create, list,
+or cancel drafts.
 
-Neither value is a normal settlement identifier. Models and validators for
-these convenience endpoints must therefore preserve their respective literal
-value rather than require a normal settlement identifier.
+## Payment and invoice request requirements
 
-See [transfers-and-settlements.md](references/transfers-and-settlements.md).
+### Alma billing address
 
-## Handle terminal pairing-code outcomes
+When creating an `alma` payment, include all of these fields in
+`billingAddress`:
 
-Requesting a terminal pairing code returns `403` when the organization is
-ineligible.
+- `givenName`
+- `familyName`
+- `addressLine1`
+- `postalCode`
+- `locality`
+- `countryCode`
+- `email`
 
-Revoked and expired pairing codes are retained for one month.
+### Peppol recipient identifiers
 
-After a pairing code is permanently deleted:
+For `eInvoice` delivery, `organizationNumber` or `vatNumber` must match the
+recipient's registered Peppol identifier.
+Use `vatNumber` for recipients in Germany.
 
-- fetching it returns `404`; and
-- list responses omit it.
+## Transfer validation and payee checks
 
-Keep the one-month retained state distinct from permanent deletion when
-handling fetch and list results.
+Account holder names for the Draft Transfers API are limited to
+70 characters. Both debtor and creditor IBANs must be valid.
 
-See [api-values-and-terminals.md](references/api-values-and-terminals.md).
+Verify Payee checks an IBAN and beneficiary name and reports a match,
+partial match, or no match.
 
-## Account for API limits and usage visibility
+## Additional response values
 
-Mollie is introducing API rate limits. Integrations should account for those
-limits.
+### Payment card and fee region
 
-Mollie is also introducing a Mollie Web App section that exposes usage
-visibility. Integrations should monitor their usage there.
+Accept `Cartes Bancaires` as a payment `cardLabel`.
+The payment `feeRegion` can also be:
 
-Do not turn this guidance into a specific numeric limit; no numeric limit is
-provided here.
+- `visa-debit-consumer-intra-eea`
+- `mastercard-debit-consumer-inter`
+- `visa-debit-consumer-inter`
+- `cartes-bancaires-consumer`
+- `cartes-bancaires-business`
 
-See [api-values-and-terminals.md](references/api-values-and-terminals.md).
+### Balance transaction type
 
-## Generate payment-method operations
+A balance transaction's `type` can also be:
 
-The profile ID path parameter no longer uses a union schema for operations
-that enable or disable payment methods and payment-method issuers.
+- `api-payment-rolling-reserve-release`
+- `post-payment-split-payment`
+- `application-fee`
+- `payment-fee`
 
-This change allows all four operations to be generated in language SDKs.
+## Wero in Components
 
-When reviewing generated SDK coverage, include the enable and disable
-operations for both payment methods and payment-method issuers.
+Components supports Wero for online payments in the Netherlands, Germany,
+Belgium, and Luxembourg. Existing Components integrations can offer it
+without additional integration work.
 
-See [sdk-and-components.md](references/sdk-and-components.md).
+## Partner and Web App views
 
-## Review checklist
+The Client List shows each client's payment volume and net revenue for the
+last 30 days, with changes from the preceding 30 days. The client's Overview
+shows its balance, performance, and onboarding actions.
 
-### Request construction
+Partner Insights provides portfolio and per-client metrics with
+multi-client, date range, and currency filters and year-over-year comparisons.
 
-- Draft Transfers use `pending-review`, not `awaiting-initiation`.
-- Account-holder names do not exceed 70 characters.
-- Debtor and creditor IBANs are valid.
+Notifications now live in Inbox in the main menu, where you can filter by
+topic. The URL preserves the selected topic, and **Mark all as read** applies
+only to that topic.
 
-### Response parsing
-
-- Balance-transaction `type` accepts both added fee values.
-- Settlement cost and revenue subtotal `method` accepts `refund` and
-  `chargeback`.
-- Locale handling accepts `en_BE` and `en_NL`.
-- Card fee-region handling accepts `visa-credit-consumer-inter`.
-- Open and next settlement endpoints preserve `open` and `next` as their
-  respective `id` values.
-
-### Terminal behavior
-
-- An ineligible organization can receive `403` when requesting a pairing
-  code.
-- Revoked and expired codes remain retained for one month.
-- Permanently deleted codes return `404` on fetch and disappear from lists.
-
-### SDK and web integration
-
-- Generated SDKs include all four enable/disable operations for payment
-  methods and payment-method issuers.
-- Old Card and Express `ComponentType` values in private-beta Mollie.js v2 are
-  treated as deprecated.
-- Integrations account for Mollie API rate limits.
-- Usage is monitored in the Mollie Web App section that exposes usage
-  visibility.
-
-## Scope discipline
-
-Use the exact values and behaviors above. Where this patch does not state a
-replacement name, numeric limit, or additional response behavior, leave that
-detail unspecified rather than deriving it from adjacent API behavior.
-
-Open the topic reference before changing code in that area; the references
-separate request rules, response values, endpoint lifecycle behavior, and SDK
-or component changes.
+The Web App shows consumer IBAN details for Pay by Bank payments in the
+Netherlands and the UK.

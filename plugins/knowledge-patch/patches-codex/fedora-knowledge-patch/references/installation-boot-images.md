@@ -1,154 +1,97 @@
 # Installation, Boot, and Installation Images
 
-## Contents
+## Installer interfaces and remote access
 
-- Anaconda interfaces and configuration
-- Storage layout and encryption
-- Boot loaders and early boot
-- Live media, images, and architectures
+### Workstation installer storage controls (42)
 
-## Anaconda interfaces and configuration
+Workstation defaults to the Anaconda web installer, which adds guided partitioning and a Reinstall Fedora option. For detailed partitioning, open the storage editor from the three-dot menu on the Installation Method step. [Installer notes](https://web.archive.org/web/2025/https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#_anaconda_webui_enabled_by_default_on_workstation)
 
-### Workstation's new installer flow (42)
+### Anaconda WebUI expands to Spins (43)
 
-Workstation uses Anaconda's PatternFly web UI and ordered wizard. Its storage
-flow includes goal-based guided partitioning, a **Reinstall Fedora** path,
-improved dual-boot handling, and an advanced storage editor under **Installation
-Method**.
+The browser-based Anaconda installer is now the default on KDE Plasma Desktop and most Fedora Spins. [Release announcement](https://fedoramagazine.org/announcing-fedora-linux-43/) · [KDE installation](https://linuxiac.com/fedora-43-officially-released/)
 
-### Remote installation moves from VNC to RDP (42)
+### Plasma Setup after installation (44)
 
-Anaconda is Wayland-native. TigerVNC support, `inst.vnc`, `inst.vncpassword`,
-`inst.vncconnect`, and the Kickstart `vnc` interface are removed. Use an
-RDP-capable client with `inst.rdp`, `inst.rdp.username`, and
-`inst.rdp.password`.
+On Fedora KDE variants, complete initial system configuration in Plasma Setup after installation. Anaconda omits the settings covered by that setup application. [KDE setup](https://fedoraproject.org/wiki/Changes/Unified_KDE_OOBE)
 
-### Anaconda's web UI expands to Fedora Spins (43)
+### Remote Anaconda installation over RDP (42)
 
-The PatternFly web UI is the default for most Spins and Editions, although an
-individual Spin can defer the transition. Automation and user guidance should
-not assume the former GTK installer flow.
+Anaconda runs natively on Wayland and uses RDP for remote graphical installation. Update boot arguments to `inst.rdp inst.rdp.username=USER inst.rdp.password=PASSWORD` and remove `inst.vnc`, `inst.vncpassword`, `inst.vncconnect`, and the `vnc` Kickstart command.
 
-### Anaconda stops creating profiles for untouched network devices (44)
+## Kickstart, disk layout, encryption, and network provisioning
 
-Anaconda creates NetworkManager profiles only for devices configured through
-boot options, Kickstart, or the installer UI. A merely present wired device no
-longer receives a default connection profile.
+### Anaconda uses DNF5 and drops modularity (43)
 
-### KDE setup moves out of Anaconda (44)
+Anaconda now uses DNF5 for RPM installation and drops support for DNF modules. Remove module-stream selections from Kickstarts that will be used with Fedora 43. [DNF5 backend](https://fedoraproject.org/wiki/Changes/Switch_Anaconda_installer_to_DNF5) · [Modularity removal](https://fedoraproject.org/wiki/Changes/Remove_DNF_modularity_support_from_Anaconda)
 
-Fedora KDE variants perform post-install configuration in Plasma Setup;
-redundant setup choices are disabled in Anaconda.
+### GPT default on all installer architectures (42)
 
-## Storage layout and encryption
+Anaconda extends GPT as the default disk label to every supported architecture, including `ppc64le` and `s390x`. Update provisioning that relies on Anaconda choosing MBR on those architectures.
 
-### OPAL2 drive encryption in Anaconda (41)
+### GPT required for x86 UEFI installation (43)
 
-Anaconda can configure native hardware encryption on TCG OPAL2-compliant
-self-encrypting drives as an installer option, in addition to software-backed
-disk encryption.
+Anaconda now requires a GPT disk label when installing Fedora in UEFI mode on x86. Prepartitioned MBR targets need GPT before they can be used for a new x86 UEFI install. [Partition table requirement](https://fedoraproject.org/wiki/Changes/Anaconda_Drop_Support_UEFI_on_MBR)
 
-### GPT is the installer default on every architecture (42)
+### Default /boot partition size (43)
 
-Anaconda creates GPT partition tables by default on ppc64le and s390x as well
-as x86_64. Provisioning that assumed MBR on those architectures must request or
-handle GPT.
+Anaconda’s default `/boot` allocation rises from 1 GiB to 2 GiB. Account for the larger partition when sizing disks for automatic partitioning. [Partition size change](https://fedoraproject.org/wiki/Changes/2GbootPartition)
 
-### The default `/boot` partition is 2 GiB (43)
+### OPAL2 encryption in Anaconda (41)
 
-Anaconda's default layout allocates 2 GiB rather than 1 GiB to `/boot`. Give
-custom partitioning and image definitions enough space.
+When configuring disk encryption during installation, Anaconda can optionally use native hardware encryption on TCG OPAL2 drives.
 
-### x86 UEFI installations require GPT (43)
+### Anaconda network profiles (44)
 
-Anaconda does not install Fedora in UEFI mode to an MBR-partitioned x86 disk;
-use GPT. This restriction does not apply to ARM or RISC-V installations.
+On fresh installations, Anaconda creates persistent NetworkManager profiles only for devices configured through boot options, Kickstart, or the installer UI. Explicitly configure each wired interface that needs a profile on the installed system. [Installer networking](https://fedoraproject.org/wiki/Changes/StopCreatingDefaultNetworkProfilesByAnaconda)
 
-### Fedora Cloud makes `/boot` a Btrfs subvolume (44)
+### Kickstart files are available as OCI artifacts (42)
 
-Fedora Cloud images no longer use a separate `/boot` partition. `/boot` is a
-subvolume in the Btrfs layout, so image and provisioning tools must not depend
-on the old partition boundary.
+Bare-metal network installs of Fedora bootable containers can fetch the matching release’s Kickstart files from an OCI repository. The files are also available through the Fedora RPM repositories. [Change page](https://web.archive.org/web/20251209014623/https://fedoraproject.org/wiki/Changes/KickstartOciArtifacts)
 
-### TPM-backed LUKS unlock on Atomic Desktops (41)
+## Live media and architecture-specific images
 
-Atomic Desktop initramfs images contain the early-boot components required to
-unlock LUKS volumes through the TPM. TPM enrollment no longer requires
-layering those missing components.
+### EROFS on live media (42)
 
-## Boot loaders and early boot
+Fedora live images now use EROFS in place of SquashFS. Update tooling that extracts or inspects the live root filesystem to handle EROFS.
 
-### bootupd and static GRUB on Atomic Desktops (41)
+### Initial live media changes UEFI boot entries (42)
 
-UEFI Atomic Desktops apply boot-loader updates automatically with `bootupd`.
-New installations use a static GRUB configuration driven by Boot Loader
-Specification entries instead of regenerating GRUB configuration on every
-update.
+Booting the original Fedora 42 live media in UEFI mode can add a firmware boot entry even without installing Fedora. The common issue entry documents avoiding the change and removing the added entry. [Common issue](https://discussion.fedoraproject.org/t/148774)
 
-### Plymouth uses simpledrm early in boot (42)
+### Automatic device-tree selection on AArch64 (44)
 
-Plymouth draws through the EFI framebuffer before the full GPU driver loads
-and estimates HiDPI scaling from resolution. Restore the former timing when
-the splash behaves poorly:
+Fedora's AArch64 live ISOs select the device-tree blob at EFI boot for supported Windows-on-Arm laptops. [Device-tree selection](https://fedoraproject.org/wiki/Changes/Automatic_DTB_selection_for_aarch64_EFI_systems)
 
-```console
-sudo grubby --update-kernel=ALL --args="plymouth.use-simpledrm=0"
-```
+### Unofficial RISC-V images (42)
 
-### Initramfs images use zstd (43)
+Fedora 42 has unofficial RISC-V images for server, cloud, and container deployments. [Image announcement](https://web.archive.org/web/20251209014623/https://discussion.fedoraproject.org/t/fedora-42-risc-v-non-official-images-are-available/148866)
 
-Dracut compresses initramfs images with zstd by default across Fedora
-variants. Custom inspection, unpacking, and repacking tools must support zstd.
+## Deployed boot loaders
 
-### Boot-loader updates are decoupled from package transactions (44)
+### Automatic bootloader updates on Atomic Desktops (41)
 
-The first boot-loader unification phase moves GRUB and shim toward one updater,
-likely `bootupd`, instead of writing `/boot` or `/boot/efi` directly during RPM
-transactions. zipl and systemd-boot are unchanged.
+At release, `bootupd` automatically updates the bootloader at startup on UEFI Atomic Desktops. Fresh installations use a static GRUB configuration that reads Boot Loader Specification entries.
 
-### `mkosi-initrd` is packaged as an alternative initrd builder (44)
+### Boot-loader file updates and loader-specific procedures
 
-Fedora packages `mkosi-initrd` for local initrd generation and supplies a
-`kernel-install` plugin that can rebuild the initrd when a kernel package is
-installed.
+**44:**
 
-## Installation security
+Fedora begins decoupling GRUB and shim package transactions from updates to the actual boot-loader files in `/boot` and `/boot/efi`. Check the deployed boot loader separately from its installed RPM version. [Boot-loader update change](https://fedoraproject.org/wiki/Changes/BootLoaderUpdatesPhase1)
 
-### FIPS mode becomes an install-time choice (42)
+**44-update-2:**
 
-`fips-mode-setup` is removed. Create a FIPS-mode system by booting Anaconda
-with `fips=1`, selecting an Image Builder customization, or preparing a bootc
-image. Post-install switching can leave LUKS and host keys noncompliant. The
-kernel `fips=1` flag is the source of truth and crypto policy follows it;
-compliance-oriented disabling requires reinstallation.
+For systems that boot with `zipl` or `systemd-boot`, continue to use the update procedure for that boot loader. [Fedora 44 change set](https://fedoraproject.org/wiki/Releases/44/ChangeSet#Unification_of_boot_loader_updates,_phase_1)
 
-```toml
-[customizations]
-fips = true
-```
+## Initramfs generation and boot display
 
-## Live media, images, and architectures
+### Dracut defaults to zstd (43)
 
-### Live media switch to EROFS (42)
+Dracut now compresses initramfs images with zstd by default across Fedora variants. Update tools that unpack these images and assume a specific compression format. [Initramfs change](https://fedoraproject.org/wiki/Changes/InitrdZstdDefault)
 
-Fedora live environments store their read-only filesystem as EROFS rather than
-SquashFS. Custom live-media inspection and repacking tools must recognize the
-new format.
+### mkosi-initrd and kernel-install (44)
 
-### AArch64 live media selects DTBs automatically (44)
+The accepted Fedora 44 change packages `mkosi-initrd` for local initrd builds and specifies a `kernel-install` plugin to generate an initrd when installing a kernel RPM. [Initrd builder change](https://fedoraproject.org/wiki/Changes/mkosi-initrd)
 
-AArch64 live images select the correct device tree at boot, enabling direct
-boot on supported Windows-on-Arm laptops.
+### Plymouth framebuffer and boot splash scaling (42)
 
-### Atomic Desktops drop ppc64le images (42)
-
-Fedora no longer publishes Atomic Desktop images for ppc64le. Use a
-package-mode installation or build an Atomic image from the available ppc64le
-Bootable Containers.
-
-### Kickstart assets are available as OCI artifacts (42)
-
-Fedora publishes network and bare-metal bootc installation files in a
-versioned OCI repository. Deployments can obtain both the bootable container
-and Kickstart assets from registries without extracting the assets from an RPM
-repository.
+Plymouth uses `simpledrm` by default, drawing the splash with the EFI framebuffer and choosing a scale based on resolution. To wait for the GPU driver, run `sudo grubby --update-kernel=ALL --args="plymouth.use-simpledrm=0"`, or set `plymouth.force-scale=1` or `plymouth.force-scale=2` on the kernel command line to override scaling on all displays.

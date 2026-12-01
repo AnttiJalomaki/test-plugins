@@ -1,153 +1,247 @@
 # SPI and plugin development
 
-Use this reference when compiling a connector, event listener, function
-plugin, or other extension against a newer Trino SPI. Several migrations are
-staged as deprecation followed by removal; target the final API directly.
+## Contents
 
-## Connector lifecycle and context
+- [Connector lifecycle, metadata, and authorization](#connector-lifecycle-metadata-and-authorization)
+- [Page sources, sinks, and memory accounting](#page-sources-sinks-and-memory-accounting)
+- [Types, blocks, and native representations](#types-blocks-and-native-representations)
+- [Views, event listeners, and write metadata](#views-event-listeners-and-write-metadata)
+- [Splits, expression pushdown, functions, and caching](#splits-expression-pushdown-functions-and-caching)
 
-- Connector-level event listeners are no longer supported, and
-  `Connector.getEventListeners()` was removed (469).
-- `Connector.getInitialMemoryRequirement()` was removed (471).
-- `Connector.shutdown()` no longer has a default implementation; every
-  connector must implement it (478).
-- `NodeManager.getEnvironment`, `CatalogHandle`, and `@Experimental` were
-  removed (477).
-- `NodeManager.getCurrentNode` is deprecated; obtain the node from
-  `ConnectorContext.getCurrentNode` (477).
+## Connector lifecycle, metadata, and authorization
 
-## Page sources, sinks, and blocks
+### Column addition SPI
 
-### SourcePage migration
+(472)
 
-`SourcePage` and `ConnectorPageSource.getNextSourcePage()` were introduced in
-batch 473-474, with `getNextPage()` deprecated. `getNextPage()` was removed in
-477; implementations must now return `SourcePage`.
+Connector plugins must use `ConnectorMetadata.addColumn(ConnectorSession, ConnectorTableHandle, ColumnMetadata, ColumnPosition)`. The deprecated three-argument overload was removed.
 
-Deprecated methods were removed from `ConnectorPageSourceProvider`,
-`ConnectorPageSinkProvider`, and `TableFunctionProcessorProvider` (482).
-Connector page sources receive a `MemoryContext` for reporting memory use
-(482).
+### Column defaults in SPI metadata copies
 
-### Block APIs
+(479)
 
-- `LazyBlock` was removed (475).
-- `getSizeInBytes()` now estimates a block's complete data size (476).
-- `RowBlockBuilder` and `ArrayBlockBuilder` have non-callback entry builders
-  (479).
-- All block types consistently expose raw-array and offset accessors (483).
-- Null representation for directly constructed blocks uses bit-packed
-  validity bitmaps instead of boolean arrays (483). Code that uses block
-  builders does not need a direct-construction migration.
+`ColumnMetadata.builderFrom` preserves the original column's default value.
 
-## Type SPI
+### Connector event listener SPI removal
 
-`Type.appendTo` was deprecated in 478. The deprecated `Type.getObject` and
-`Type.appendTo` methods were both removed in 481.
+(469)
 
-The `Type.getObjectValue` signature no longer takes `ConnectorSession` (477).
+Connector plugins must remove their `Connector.getEventListeners()` overrides. Connector-level event listeners were removed from the SPI.
 
-The following classes were removed in 480:
+### Connector memory requirement SPI removal
 
-- `TypeSignatureParameter`
-- `ParameterKind`
-- `NamedType`
-- `NamedTypeSignature`
-- `NamedTypeParameter`
+(471)
 
-Use `TypeParameter`, including `TypeParameter.Type`,
-`TypeParameter.Numeric`, and `TypeParameter.Variable`.
+Remove overrides of `Connector.getInitialMemoryRequirement()` when updating a connector plugin to SPI 471.
 
-The SPI defines the Iceberg `variant` type (481), supporting experimental
-Iceberg v3 variant use.
+### Connector shutdown SPI
 
-## Connector metadata
+(478)
 
-### Columns
+Provide a `Connector.shutdown()` implementation when building against SPI 478. The interface no longer supplies a default implementation.
 
-The deprecated
-`ConnectorMetadata.addColumn(ConnectorSession, ConnectorTableHandle,
-ColumnMetadata)` overload was removed (472). Use the overload that also takes
-`ColumnPosition`.
+### Node discovery SPI
 
-`ColumnMetadata.builderFrom` preserves the source column default (479).
-`ColumnMetadata.comment` and `ColumnMetadata.extraInfo` use
-`Optional<String>` (480).
+(477)
 
-### Materialized views
+Replace the deprecated `NodeManager.getCurrentNode` with `ConnectorContext.getCurrentNode`. Remove uses of `NodeManager.getEnvironment`, which was removed.
 
-`ConnectorMetadata.refreshMaterializedView` was removed (477).
-`beginRefreshMaterializedView` and `finishRefreshMaterializedView` no longer
-receive handles from other catalogs, and
-`delegateMaterializedViewRefreshToConnector` is deprecated.
+### Other SPI removals
 
-`MaterializedViewFreshness.getLastFreshTime()` is deprecated; use
-`getLastKnownFreshTime()` (480).
+(477)
 
-### Access control and branches
+Remove references to the unused SPI `CatalogHandle` class and the `@Experimental` annotation.
 
-Table-level `ConnectorAccessControl.checkCanXxx` methods receive a
-`tableBranch` parameter (481). Apply authorization to the selected branch,
-not only to the base table name.
+### SPI access checks for table branches
 
-## Splits, pruning, and pushdown
+(481)
 
-- `ConnectorSplit.getSplitInfo` was removed (478).
-- `ConnectorSplitManager.getSplits` receives dynamic-filter columns rather
-  than a `DynamicFilter` (482).
-- `ConnectorSplitSource.getNextBatch` receives the current predicate as a
-  `DynamicFilterSnapshot` (482).
-- `Constraint` no longer contains a predicate. Use
-  `ConnectorExpressionEvaluator` for partition and split pruning (482).
-- Connector expression pushdown accepts `COALESCE` (481) and lambdas (482).
-- Connector table functions can declare descriptions (482).
-- Table functions can return large pass-through columns without failing
-  (482).
+Account for the new `tableBranch` parameter when implementing table-level `ConnectorAccessControl.checkCanXxx` methods.
 
-Treat the dynamic-filter migration as one coordinated change: discovery gets
-the relevant columns, batch fetching gets a snapshot of the current filter,
-and pruning evaluates connector expressions explicitly.
+### SPI column metadata
 
-## Scalar function declarations
+(480)
 
-Java scalar functions can declare method-like invocation syntax (482):
+Handle `ColumnMetadata.comment` and `ColumnMetadata.extraInfo` as `Optional<String>`.
 
-- `@StaticMethod` supports `T::method(args)`.
-- `@InstanceMethod` supports `expr.method(args)`.
-- `@Name` declares function argument names for `name => value` calls.
+### SPI security principal migration
 
-These annotations implement the SQL method and named-argument syntax described
-in the SQL reference.
+(2026-10-trino-release-notes)
 
-## Event-listener SPI
+Use `TrinoPrincipal.getPrincipalName()` to preserve user name case because `getName()` is deprecated. `TrinoPrincipal` and `RoleGrant` no longer support JSON serialization. [#30567](https://github.com/trinodb/trino/issues/30567) [#30610](https://github.com/trinodb/trino/issues/30610)
 
-- Connector-level listeners and `Connector.getEventListeners()` were removed
-  (469).
-- `QueryCompletedEvent` exposes dynamic-filter statistics, and input-table
-  metadata includes additional metrics (475).
-- `EventListener.splitCompleted` is no longer supported (477).
-- `QueryStatistics.totalBytes` and `QueryStatistics.totalRows` were removed
-  (477).
-- `QueryInputMetadata#connectorMetrics` exposes connector split-source
-  metrics (481).
-- Event listeners receive query time spent in `FINISHING` (479).
 
-Move server-wide listeners into event-listener plugins rather than returning
-them from connectors.
+## Page sources, sinks, and memory accounting
 
-## Upgrade checklist for a plugin
+### Page source memory accounting SPI
 
-1. Implement `shutdown()` and remove connector-returned event listeners.
-2. Move page sources to `SourcePage`; update provider interfaces and memory
-   reporting.
-3. Replace removed type APIs and type-parameter classes.
-4. Update block construction, especially null validity and raw access.
-5. Update `addColumn`, column metadata optionals, defaults, and
-   materialized-view refresh hooks.
-6. Migrate split enumeration, dynamic filters, pruning, and expression
-   pushdown together.
-7. Add branch-aware authorization if the connector implements table access
-   control.
-8. Compile and test event-listener consumers against removed statistics and
-   callbacks.
+(482)
 
+Connector page sources can report their memory usage through the engine-provided `MemoryContext`.
+
+### Page-source API migration
+
+(473)
+
+Implement `ConnectorPageSource.getNextSourcePage()` to return a `SourcePage`. `ConnectorPageSource.getNextPage()` is deprecated for removal.
+
+(477)
+
+Remove implementations of the deprecated `ConnectorPageSource.getNextPage()` method when updating to SPI 477.
+
+### Removed provider SPI methods
+
+(482)
+
+Update implementations that relied on deprecated methods of `ConnectorPageSourceProvider`, `ConnectorPageSinkProvider`, or `TableFunctionProcessorProvider`. Those methods were removed in this release.
+
+### SPI page provider memory accounting
+
+(2026-10-trino-release-notes)
+
+Report memory shared by page sources through the `MemoryContext` parameter passed to `ConnectorPageSourceProviderFactory.createPageSourceProvider()`. `ConnectorPageSourceProvider.getMemoryUsage()` was removed, and `ConnectorPageSinkProvider.createMergeSink()` now requires a `MemoryContext`. [#29955](https://github.com/trinodb/trino/issues/29955) [#29956](https://github.com/trinodb/trino/issues/29956)
+
+
+## Types, blocks, and native representations
+
+### Block size estimation in the SPI
+
+(476)
+
+`Block.getSizeInBytes()` returns an estimate of the full data size of the block.
+
+### Block validity bitmaps
+
+(483)
+
+The block SPI now uses bit-packed validity bitmaps for nulls. Update plugins that construct blocks directly to use the bitmap representation or the block builder API.
+
+### `LazyBlock` SPI removal
+
+(475)
+
+`LazyBlock` was removed from the connector SPI.
+
+### Non-callback SPI block entry builders
+
+(479)
+
+`RowBlockBuilder` and `ArrayBlockBuilder` support building entries without an entry-writing callback.
+
+### Raw block access
+
+(483)
+
+All SPI block types expose raw array and offset accessors.
+
+### SPI block types
+
+(2026-10-trino-release-notes)
+
+Update direct `BooleanType` block access and construction from `ByteArrayBlock` to `BitArrayBlock`. `DictionaryBlock.compact()` and `compactRelatedBlocks()` now return `Block` and may return a simpler representation. [#30299](https://github.com/trinodb/trino/issues/30299) [#30536](https://github.com/trinodb/trino/issues/30536)
+
+### SPI JSON and interval representations
+
+(2026-10-trino-release-notes)
+
+Replace `Slice` with `io.trino.json.Json` in plugins that use native JSON values. Day-time intervals use microseconds, and plugins must recompile for the changed values of `StandardTypes.INTERVAL_DAY_TO_SECOND` and `StandardTypes.INTERVAL_YEAR_TO_MONTH`. [#30341](https://github.com/trinodb/trino/issues/30341) [#6754](https://github.com/trinodb/trino/issues/6754)
+
+### SPI type parameters
+
+(480)
+
+Replace `TypeSignatureParameter` with `TypeParameter` and migrate away from `ParameterKind` to `TypeParameter.Type`, `TypeParameter.Numeric`, and `TypeParameter.Variable`. Replace `NamedType`, `NamedTypeSignature`, and `NamedTypeParameter` with `TypeParameter.Type`.
+
+### Type method deprecation and removal
+
+(478)
+
+`io.trino.spi.type.Type.appendTo` is deprecated.
+
+(481)
+
+Update connector implementations and callers that use `Type.getObject` or `Type.appendTo`. Both methods were removed from the `Type` interface.
+
+### Type value access SPI
+
+(477)
+
+Drop the `ConnectorSession` parameter when calling or implementing `Type.getObjectValue`.
+
+
+## Views, event listeners, and write metadata
+
+### Event listener SPI removals
+
+(477)
+
+Remove `EventListener.splitCompleted` overrides and migrate consumers off `totalBytes` and `totalRows` in `io.trino.spi.eventlistener.QueryStatistics`.
+
+### Iceberg write summaries and SPI return type
+
+(2026-10-trino-release-notes)
+
+Iceberg includes the commit summary in event listener output metadata for `MERGE`, `UPDATE`, and `DELETE`. Connector implementations must update `ConnectorMetadata.finishMerge()` to return `Optional<ConnectorOutputMetadata>`. [#30934](https://github.com/trinodb/trino/issues/30934)
+
+### Materialized view refresh SPI
+
+(477)
+
+Update `ConnectorMetadata.beginRefreshMaterializedView` and `ConnectorMetadata.finishRefreshMaterializedView` implementations to omit table handles from other catalogs. Remove overrides of `ConnectorMetadata.refreshMaterializedView` and migrate away from the deprecated `ConnectorMetadata.delegateMaterializedViewRefreshToConnector`.
+
+### SPI materialized view freshness
+
+(480)
+
+Use `MaterializedViewFreshness#getLastKnownFreshTime` in place of the deprecated `getLastFreshTime`.
+
+
+## Splits, expression pushdown, functions, and caching
+
+### `COALESCE` pushdown
+
+(481)
+
+The connector SPI supports pushing down `COALESCE` expressions. The PostgreSQL connector can evaluate these expressions in the underlying database.
+
+### Connector table function descriptions
+
+(482-update-2)
+
+Connector authors can supply an optional description for a table function through the SPI. [#29830](https://github.com/trinodb/trino/issues/29830)
+
+### Dynamic filter SPI
+
+(482)
+
+Update `ConnectorSplitManager.getSplits` to receive the set of dynamic filter columns in place of `DynamicFilter`. `ConnectorSplitSource.getNextBatch` receives the current predicate in a `DynamicFilterSnapshot`.
+
+### Lambda pushdown SPI
+
+(482)
+
+Connector expression pushdown supports lambda expressions.
+
+### Partition and split pruning SPI
+
+(482)
+
+Use `ConnectorExpressionEvaluator` for expression evaluation during partition and split pruning. The predicate was removed from `Constraint`.
+
+### Scalar method SPI
+
+(482)
+
+Use `@StaticMethod` to register a scalar function on a named type as `T::method(args)` and `@InstanceMethod` to register one on its receiver as `expr.method(args)`.
+
+### SPI cache plugins
+
+(2026-10-trino-release-notes)
+
+Plugins can provide file caching for connectors through the blob cache manager SPI. [#29184](https://github.com/trinodb/trino/issues/29184)
+
+### Split information SPI
+
+(478)
+
+Remove calls to and overrides of `ConnectorSplit.getSplitInfo` when updating to SPI 478. The deprecated method has been removed.

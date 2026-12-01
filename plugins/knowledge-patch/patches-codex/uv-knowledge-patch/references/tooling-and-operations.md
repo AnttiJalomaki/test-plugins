@@ -1,109 +1,149 @@
 # Tooling and Operations
 
-Use this reference for release compatibility, subprocess behavior, `uvx`,
-ephemeral runs, formatting, audits, exports, caches, and runtime controls.
+## Type checking and formatting
 
-## Release and API Boundaries
+### Preview type checking, fixes, and project selection
 
-### Treat uv's release scheme as stable but non-semantic
+`uv check` runs ty and uses the locked ty version when one is available. `uv --preview check --package api` checks a selected workspace member, and `uv --preview check --all-packages` checks the whole workspace. `--script` uses the script's locked dependencies, and `--no-sync` still allows uv to update the lockfile. Set `TY` or `RUFF` to a binary path for `uv check` or `uv format`, respectively. (0.11.32)
 
-uv is stable despite its `0.x` version. Minor releases may contain breaking
-changes, while patch releases contain fixes, enhancements, and other intended
-non-breaking changes. The public `uv.lock` schema changes only in a breaking
-minor release, but internal cache formats may change in either a minor or
-patch release. (Since `0.11.32`.)
+Use `uv check --fix` for automatic fixes or `uv check --no-install-project` (also `UV_NO_INSTALL_PROJECT=1`) to install dependencies without building or installing the project. Script checking now requires `--script`, and the ty subprocess honors uv's color, progress, and quiet settings. (0.12.5)
 
-### Distinguish Rust crate release numbers from API stability
+`uv check` works outside workspaces and in projects managed without uv, and honors `--python` and `UV_PYTHON`. When it selects members of a virtual workspace automatically, it respects ty exclusions. (2026-09-uv-release-notes)
 
-The `uv`, `uv-build`, and `uv-version` crates follow the CLI's release
-numbering. The Rust interfaces of `uv` and `uv-build` do not promise semantic
-versioning. Other uv crates have no stability guarantee, use `0.0.x`, and
-increment their patch version on every uv release. (Since `0.11.32`.)
+### Formatter version selection
 
-## Subprocess and Tool Execution
+`uv format` in 0.10.0 uses Ruff 0.15.0 and its 2026 style. Use `uv format --version 0.14.14` to retain the earlier style. Starting in 0.10.3, preview mode supports Ruff version constraints and `exclude-newer`. (0.9-0.10)
 
-### Read the invoking uv executable from `UV`
+## Tool execution and upgrades
 
-uv sets `UV` to its own executable path in every subprocess it launches and
-overwrites any previous value. Child processes should treat it as the uv
-executable path, not as caller-owned application configuration. (Batch
-`0.6-0.8`.)
+### Executable provenance and local Python versions in `uvx`
 
-### Verify `uvx` command provenance
+`uvx foo` requires the requested distribution or one of its dependencies to provide the `foo` executable. Explicit `--from` allows running a command from `PATH` with the requested tool environment. (0.6-0.8)
 
-`uvx <name>` errors unless the named package or one of its dependencies
-provides the requested executable, preventing an unrelated command on `PATH`
-from running. Use `uvx --from <package> <command>` when the package and command
-names intentionally differ. (Batch `0.6-0.8`.)
+`uvx` can run tools with CPython builds whose versions contain a local identifier, such as a custom build with a `+local` suffix. (2026-11-uv-release-notes)
 
-### Account for the ephemeral top layer
+### Preview tool lock upgrades
 
-`uv run --with` caches the environment containing requested requirements but
-executes through a fresh empty environment layered over that cache. Runtime
-inspection or mutation no longer operates directly on the cached layer.
-(Batch `0.6-0.8`.)
+`uv tool upgrade` supports tools installed with `tool-install-locks` enabled. Changed upgrade settings are saved even when the installed tool version stays the same. (2026-10-uv-release-notes)
 
-### Set the child open-file limit
+### Finding uv from subprocesses
 
-`UV_RUN_RLIMIT_NOFILE` controls the open-file resource limit inherited by
-commands launched through `uv run`. (Since `0.12.5`.)
+uv sets `UV` to the path of its executable for any subprocess it launches, replacing a caller-supplied value. Read that variable to invoke the same uv executable from the subprocess. (0.6-0.8)
 
-```console
-UV_RUN_RLIMIT_NOFILE=4096 uv run python app.py
+## Preview dependency audits and malware checks
+
+### Audit services, selection, and reports
+
+`uv audit` checks dependencies against OSV and includes links in its reports. The preview command appears in CLI help starting in 0.10.12. (0.9-0.10)
+
+`uv audit` supports JSON and SARIF, reports adverse project statuses, and checks the dependency set selected by extras and groups. Use `--script` for inline-script dependencies, `--ignore` or `--ignore-until-fixed` to suppress advisories, and `--service-url` or `--service-format` to select the audit service. (0.11.32)
+
+`uv audit --no-default-groups` excludes default groups, and advisory reports prefer PYSEC IDs, then GHSA IDs, then CVEs. Both `uv audit` and `uv tool audit` error in offline mode. (2026-10-uv-release-notes)
+
+`uv audit` groups aliased OSV records into one vulnerability. It also reports quarantined packages when the index URLs differ only in redacted query values. (2026-11-uv-release-notes)
+
+### Preview malware checks
+
+uv can block installation of a locked package flagged as malware. The `audit.malware-check` and `audit.malware-check-url` settings control the check and its endpoint. (0.11.32)
+
+### Preview tool audit and malware checks
+
+`uv tool audit` can audit one or all installed tools. Preview malware checks for locked tools run before cache reuse. (0.12.5)
+
+## Configuration and automation
+
+### Preview settings in configuration files
+
+Preview features can be configured in `uv.toml` or `pyproject.toml`. (0.11.32)
+
+### Environment controls for automation
+
+Set `UV_NO_SYSTEM_CONFIG=1` to skip system configuration or `UV_NO_PROJECT=1` to skip project discovery. `UV_NO_INSTALL_PROJECT`, `UV_NO_INSTALL_WORKSPACE`, and `UV_NO_INSTALL_LOCAL` expose the corresponding sync installation exclusions to CI jobs. (0.11.32)
+
+### Environment overrides for boolean settings
+
+Use `UV_NO_CACHE=false`, `UV_OFFLINE=false`, or `UV_SYSTEM_CERTS=false` to override the corresponding `true` value in configuration. (2026-10-uv-release-notes)
+
+### Settings inspection
+
+`--show-settings` prints the settings and exits before running the command. (2026-09-uv-release-notes)
+
+### Pip install and sync checks with JSON output
+
+`uv pip install --check` and `uv pip sync --check` report planned changes without modifying the environment. Both commands support `--output-format json` with `--check` and `--dry-run`. (2026-09-uv-release-notes)
+
+```sh
+uv pip sync --check --output-format json requirements.txt
 ```
 
-### Use the preferred working-directory variable
+### Package-operation exit codes
 
-Use `UV_WORKING_DIR` as the environment equivalent of `--directory`. (Batch
-`0.9-0.10`.)
+Package operations return exit status `1` for expected failures and `2` for recognized operational and internal failures. (2026-09-uv-release-notes)
 
-## Formatting and Auditing
+## Cache behavior and compatibility
 
-### Run preview formatting from the project root
+### Preview cache size and cleanup reports
 
-Preview `uv format` runs from the project root, respects `--project`, and
-supports `--no-project` or unmanaged projects. (Batch `0.6-0.8`.)
+`uv cache size --output-format` selects automatic formatting, human-readable sizes, or raw bytes. The `cache-physical-space` feature reports physically reclaimed space during cleanup and falls back to logical file sizes if the filesystem lacks physical-space accounting. (0.12.5)
 
-It accepts Ruff version constraints and `exclude-newer`. The default moved to
-Ruff 0.15 and the 2026 style guide, which can alter formatting; pin earlier
-behavior with `uv format --version 0.14.14` when required. (Batch
-`0.9-0.10`.)
+### Cache and build backend on upgrade
 
-### Audit projects and installed tools
+After upgrading to 0.13, uv may download or rebuild dependencies as it repopulates changed cache entries. Multiple uv versions can still share a cache directory, and projects that cap `uv_build` below 0.13 can update the build requirement to `uv_build>=0.13.0,<0.14` to adopt the new backend. (2026-10-uv-release-notes)
 
-Preview `uv audit` appears in CLI help, queries OSV in batches, and supports
-linked findings plus output and report formatting. (Batch `0.9-0.10`.)
+### Release, cache, lockfile, and crate compatibility
 
-Preview `uv tool audit` audits one or all installed tools. Preview malware
-screening can check locked tools before cache reuse through
-`audit.malware-check` and `audit.malware-check-url`. (Since `0.12.5`.)
+Breaking changes bump uv's minor version, and patch releases can include enhancements. Cache formats can change in either release, while the public `uv.lock` schema version changes only in a breaking minor release. The `uv`, `uv-build`, and `uv-version` crates follow uv's policy, with CLI versioning for `uv` and `uv-build` and an unstable Rust API. Other uv crates use `0.0.x` and bump the patch on every uv release without a stability guarantee. (0.11.32)
 
-## Machine-Readable Output
+## Distribution acceptance and archive handling
 
-### Export SBOM and sync changes
+### Distribution acceptance
 
-`uv export` can produce CycloneDX SBOM data. Preview `uv sync` output can
-summarize package changes as JSON, including changes made by the operation.
-(Batch `0.9-0.10`.)
+uv may reject malformed or ambiguous ZIP and TAR archives accepted by earlier releases. Wheels with multiple `.dist-info` directories and wheels or source distributions with mismatched package names are rejected. (0.11.32)
 
-CycloneDX exports include distribution artifact URLs and hashes by default.
-(Since `0.12.5`.)
+### Supported distribution archives
 
-### Select cache-size output
+Source distributions must use `.tar.gz` or legacy `.zip`, including those referenced by existing lockfiles. ZIP entries, including wheel entries, must use stored, DEFLATE, or zstd compression. (0.12.5)
 
-`uv cache size --output-format` selects automatic, human-readable, or raw-byte
-output for terminal or script consumption. (Since `0.12.5`.)
+### Reserved interpreter names in wheels
 
-```console
-uv cache size --output-format raw-byte
-```
+uv rejects wheel entry points that match reserved interpreter names case-insensitively, including names such as `Python`, `python.py`, and `Python.exe`. It also rejects wheel data files whose installation would overwrite an interpreter. (0.12.5)
 
-## Operational Checklist
+### Wheel acceptance checks
 
-- Confirm whether every formatter, audit, sync-output, tool-audit, malware,
-  or other preview feature is acceptable for the workflow.
-- Pin formatter and image behavior when output reproducibility matters.
-- Keep subprocess assumptions compatible with uv's `UV` overwrite and the
-  fresh `uv run --with` top layer.
-- Treat cache formats as internal and avoid cross-version cache contracts.
-- Validate SBOM provenance fields and JSON output before downstream parsing.
+uv rejects wheels advertised by an index under a different package name and wheels whose ZIP data descriptor and central directory disagree on compressed size. (2026-11-uv-release-notes)
+
+### Tar archive handling and sdist hashes
+
+uv 0.13 stabilizes `tar-codec` for archive extraction, sdist builds, and publish-time metadata reads, with stricter validation and potentially different sdist bytes and hashes. Set `UV_LEGACY_TAR_BACKEND=1` for archives that require the legacy reader. uv 0.13.1 restores support for sdists with hard links or full-length tar user or group names. (2026-10-uv-release-notes)
+
+## Containers, downloads, release binaries, and source builds
+
+### Docker tool installation directory
+
+Derived uv images set `UV_TOOL_BIN_DIR=/usr/local/bin`. When running `uv tool install` as a non-root user, set `UV_TOOL_BIN_DIR` to a writable directory on that user’s `PATH`. (0.6-0.8)
+
+### Container tags and Python versions
+
+The default Debian and Alpine images moved to Trixie and Alpine 3.22 in 0.9. In 0.10, switch from `uv:bookworm` and `uv:bookworm-slim` to the corresponding Trixie or Debian tags, from `uv:alpine3.21` to `uv:alpine3.22`, and from `uv:python3.8-*` to a newer Python tag. (0.9-0.10)
+
+Python 3.15-based uv images have stable tags, and uv stopped publishing new Python 3.9- and 3.10-based images. The pip versions bundled upstream with CPython 3.9 and 3.10 still trust the affected eMudhra/emSign root. (2026-10-uv-release-notes)
+
+### Default installer and interpreter download mirror
+
+Starting in 0.10.8, standalone installers download uv from the project's release mirror, and managed CPython downloads also use the project's mirror by default. `uv format` starts downloading Ruff from the mirror in 0.10.10. (0.9-0.10)
+
+### Signed release binaries
+
+Starting with 0.12.12, executables in the macOS and Windows release archives and in `uv` and `uv_build` wheels for those platforms are code-signed. macOS executables are Developer ID-signed and notarized, and Windows executables have timestamped Authenticode signatures. (2026-09-uv-release-notes)
+
+### Big-endian PowerPC binaries
+
+On big-endian PPC64, build uv from source starting with 0.10, when prebuilt releases for that architecture end. (0.9-0.10)
+
+### Rust version for source builds
+
+Building uv from source requires Rust 1.98 or later. (2026-11-uv-release-notes)
+
+### Rust URL API opt-in
+
+Enable the `unsafe-url` feature of `uv-pep508` to use its raw `url::Url` APIs. (2026-10-uv-release-notes)

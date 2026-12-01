@@ -1,206 +1,211 @@
 ---
 name: esp-idf-knowledge-patch
 description: ESP-IDF
-version: "6.0"
+version: "6.1.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# ESP-IDF Knowledge Patch
+# ESP-IDF compatibility guidance
 
-Use this skill when updating an ESP-IDF application, component, build, or tool
-integration and the failure may come from a renamed API, removed component,
-changed default, or stricter contract. Start with the breaking-change triage,
-then open the topic reference that matches the affected subsystem.
+Load this skill when migrating ESP-IDF projects, resolving changed build or
+driver interfaces, or checking runtime, networking, security, and hardware
+behavior. Use the topic references for complete API details, configuration
+conditions, examples, and release-specific fixes.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [build-and-components.md](references/build-and-components.md) | Toolchains, warnings, Kconfig, dependencies, managed components, tools, size output, bootloader |
-| [drivers-and-hardware.md](references/drivers-and-hardware.md) | Touch, TWAI, legacy-driver replacements, GPIO, MCPWM, I2C, DMA, LCD, SPI, PSRAM, flash |
-| [connectivity.md](references/connectivity.md) | Bluetooth, Ethernet, esp-netif, DHCP, SNTP, ping, provisioning, Wi-Fi, NAN, HTTP server |
-| [security-and-crypto.md](references/security-and-crypto.md) | SHA, ESP-TLS, Mbed TLS, PSA Crypto, secure boot, BluFi, NVS encryption |
-| [runtime-and-diagnostics.md](references/runtime-and-diagnostics.md) | Logging, VFS, libc, sleep, app trace, SystemView, gcov, FreeRTOS, core dumps, OTA |
+| [Build, toolchains, and components](references/build-and-components.md) | Installation, compiler and linker changes, dependencies, CMake targets, development tools |
+| [Connectivity](references/connectivity.md) | HTTP, MQTT, ESP-NETIF, Ethernet, Wi-Fi, provisioning, Thread, Zigbee, Bluetooth |
+| [Drivers and hardware](references/drivers-and-hardware.md) | Silicon revisions, GPIO, peripheral migrations, DMA, storage hardware, displays, sleep, LP cores |
+| [Runtime and diagnostics](references/runtime-and-diagnostics.md) | FreeRTOS, heap, libc, VFS, filesystems, NVS, logging, tracing, core dumps, headers |
+| [Security and cryptography](references/security-and-crypto.md) | PSA, TLS, secure boot, TEE, BluFi, NVS encryption, OTA |
 
-## Breaking-change triage
+## Build and dependency breaks
 
-Check failures in this order:
+For 6.0, build with Python 3.10 or later and CMake 3.22.1 or later. If the
+system CMake is too old, install the supported tool:
 
-1. Treat warnings, orphan sections, and Kconfig parser failures as real build
-   blockers. Fix the diagnostic or placement; use compatibility switches only
-   as temporary migration aids.
-2. Audit `idf_component.yml`, `REQUIRES`, and `PRIV_REQUIRES`. Split drivers and
-   formerly built-in libraries no longer arrive through broad transitive
-   dependencies.
-3. Replace removed legacy drivers with their handle-based or channel-based
-   successors. Do not mix the legacy and event-driven TWAI drivers.
-4. Add FreeRTOS headers explicitly where public driver or event headers used to
-   supply them indirectly.
-5. Review networking callbacks and structures. Several callback arguments,
-   flexible-array fields, and init/error semantics changed.
-6. Initialize PSA Crypto before direct cryptographic or certificate use, and
-   ensure NVS is initialized before persistent PSA keys are accessed.
-7. Revalidate libc assumptions, constructor ordering, IRAM placement, and
-   scripts that parse `idf.py size` output.
-
-## Build and dependency essentials
-
-### Make warnings and linker placement explicit
-
-- Correct warning-producing code first. In particular, call allocation APIs
-  with the element count before the element size: `calloc(n, sizeof(int))`.
-- Linker orphan sections are errors by default. Place them with a linker
-  fragment rather than depending on incidental linker behavior.
-- Default warnings are errors. A global warning-disable setting can unblock a
-  port temporarily, but it also hides diagnostics introduced by a new
-  toolchain.
-- Project Kconfig files must satisfy esp-idf-kconfig v3 syntax.
-
-### Declare what each component uses
-
-Name every `esp_driver_*` dependency used by a component. Also add direct
-dependencies for headers that moved behind component boundaries, including
-`esp_common`, `esp_usb_cdc_rom_console`, `esp_trace`, and managed components
-where applicable.
-
-Common manifest migrations include:
-
-| Former assumption | Current dependency or approach |
-| --- | --- |
-| Built-in `json` | `espressif/cjson`; keep using `cJSON.h` |
-| Built-in ESP-MQTT | `espressif/mqtt`; keep using `mqtt_client.h` |
-| Built-in provisioning | `espressif/network_provisioning` |
-| Built-in SystemView | `espressif/esp_sysview` |
-| Built-in gcov | `espressif/esp_gcov` and `esp_gcov.h` |
-| Bundled Catch2 | Managed Catch2 3.x component |
-
-## Driver migration essentials
-
-Use these replacements as entry points; the hardware reference carries field,
-callback, and configuration details.
-
-| Removed or legacy interface | Preferred interface |
-| --- | --- |
-| ADC legacy driver | `esp_adc` |
-| MCPWM legacy driver | `esp_driver_mcpwm` |
-| Timer group | `driver/gptimer.h` |
-| Legacy I2S | `driver/i2s_std.h`, `i2s_pdm.h`, or `i2s_tdm.h` |
-| PCNT | `driver/pulse_cnt.h` |
-| RMT legacy API | `driver/rmt_tx.h`, `rmt_rx.h`, and `rmt_encoder.h` |
-| DAC legacy API | one-shot, continuous, or cosine DAC headers |
-| Sigma-delta legacy API | `driver/sdm.h` |
-| `gdma_new_channel` | `gdma_new_ahb_channel` or `gdma_new_axi_channel` |
-| `ledc_timer_set` | `ledc_timer_config` or `ledc_set_freq` |
-
-The redesigned touch driver is `esp_driver_touch_sens` with
-`driver/touch_sens.h`. The event-driven TWAI interface uses `esp_driver_twai`,
-`esp_twai.h`, and `esp_twai_onchip.h`; receive from `on_rx_done` with
-`twai_node_receive_from_isr`.
-
-## Connectivity migration essentials
-
-- Replace unsafe assumptions around `esp_netif_next`. Prefer
-  `esp_netif_find_if`; otherwise execute traversal in a controlled TCP/IP
-  context.
-- Configure SoftAP DNS offers at runtime with `esp_netif_dhcps_option` and
-  `esp_netif_set_dns_info`.
-- Replace old ping helpers with sessions from `ping/ping_sock.h`, and include
-  `esp_sntp.h` instead of `sntp.h`.
-- Use Wi-Fi events for DPP, PHY APIs for antenna control, and
-  `esp_now_set_peer_rate_config` for ESP-NOW peer rates.
-- Initialize newly added structure fields with designated initializers,
-  especially NAN USD and off-channel request structures.
-- A repeated `esp_wifi_init` is an error; do not use it as an idempotent
-  initialization probe.
-
-## Security migration essentials
-
-### PSA and TLS
-
-Call `psa_crypto_init()` before direct cryptographic, certificate, or TLS use.
-Normal startup performs initialization, but code that runs outside that path
-must not assume it. Import hardware-backed ECDSA keys with `psa_import_key` and
-an `esp_ecdsa_opaque_key_t` representation.
-
-If a non-mbedTLS transport is required, enable `CONFIG_ESP_TLS_CUSTOM_STACK`,
-implement `esp_tls_stack_ops_t`, and register it before opening connections.
-Create connections from an `esp_tls_t` returned by `esp_tls_init`; the old HTTP
-connection convenience function is unavailable.
-
-### SHA and persistent keys
-
-Select the SHA mode with `esp_sha_set_mode` before calling the block or DMA
-sub-functions. Persistent PSA storage uses NVS, so initialize NVS first and
-handle its availability as a dependency of persistent key operations.
-
-## Runtime and tooling essentials
-
-### Logging
-
-Prefer `ESP_LOG_BUFFER_HEX` and `ESP_LOG_BUFFER_CHAR`. Device-side log colors
-are off by default because IDF Monitor colors on the host; either enable device
-colors for another monitor or use `idf.py monitor --disable-auto-color`.
-
-Log V2 is selected with `CONFIG_LOG_VERSION`. In a V2 handler use `esp_log` and
-`esp_log_va` for internal formatting. Dynamic formatting and execution-context
-detection are V2-only, so keep shared code within the V1-compatible subset when
-both modes must work.
-
-### Libc, sleep, and memory placement
-
-PicolibC shares stdin, stdout, and stderr globally. Select full Newlib when code
-depends on task-local Newlib reentrancy internals; the compatibility switch is
-not a complete emulation. Use standard `<signal.h>` and `<dirent.h>` includes.
-
-Use `esp_sleep_get_wakeup_causes()` when more than one wake source can fire and
-test the returned bitmap with `BIT(cause)`. If interrupt-time code requires
-FreeRTOS or ring-buffer functions in IRAM, enable the respective IRAM options
-explicitly.
-
-### Tool-facing contracts
-
-- Supply `--port` or `ESPPORT` to every `idf.py efuse*` command.
-- Consume `idf.py size --format json2`; its region and part data are
-  hierarchical rather than flat.
-- Treat core dumps as ELF with SHA-256 only.
-- Enable the partial-download option before relying on partial HTTPS OTA.
-
-## High-value new behavior
-
-### Dynamic HTTP request headers
-
-`CONFIG_HTTPD_MAX_REQ_HDR_LEN` is an allocation ceiling. The HTTP server now
-allocates request-header memory according to the received header size up to
-that limit, so capacity planning should consider peak concurrent requests
-rather than assuming a fixed per-request allocation.
-
-### Multiple wakeup causes
-
-```c
-uint32_t causes = esp_sleep_get_wakeup_causes();
-if (causes & BIT(ESP_SLEEP_WAKEUP_TIMER)) {
-    handle_timer_wakeup();
-}
+```sh
+./tools/idf_tools.py install cmake
 ```
 
-### Explicit constructor priority
+All targets use GCC 15.1.0 in 6.0. Default compiler warnings are errors with
+`CONFIG_COMPILER_DISABLE_DEFAULT_ERRORS=n`; set
+`CONFIG_COMPILER_DISABLE_GCC15_WARNINGS=y` to suppress new GCC 15 warnings.
+Unmapped ELF input sections fail the link by default. Place custom sections
+with a linker fragment or remove unused sections at the source;
+`CONFIG_COMPILER_ORPHAN_SECTIONS` also offers `warning` and `place` modes.
 
-Unprioritized `.init_array` and legacy `.ctors` ordering changed. Express a
-real dependency with `__attribute__((constructor(PRIO)))`—lower priorities run
-first—or move the dependency into explicit startup registration.
+The compiler defaults to `gnu23` for C and `gnu++26` for C++ in 6.0.0.
+Review code and diagnostics when components relied on previous language modes.
 
-## Migration workflow
+Every component in `REQUIRES` or `PRIV_REQUIRES` must resolve to a registered
+component, even when none of its symbols are used. In 6.0, declare each used
+`esp_driver_*` component explicitly: `driver` no longer supplies most split
+drivers transitively. Include FreeRTOS headers explicitly, including
+`freertos/queue.h` and `freertos/semphr.h` when previously supplied by
+`esp_event.h`. In 6.1, peripheral public headers also stop including FreeRTOS
+headers transitively.
 
-1. Pin the failing target and reproduce with a clean configure/build.
-2. Classify the failure as build/dependency, driver, connectivity, security,
-   or runtime/tooling.
-3. Open the matching reference and apply every related structure, callback,
-   dependency, and default change together.
-4. Remove temporary suppression switches once the code compiles cleanly.
-5. Exercise hardware and error paths; many migrations change runtime semantics
-   even when the replacement compiles.
-6. Re-run host tooling and schema consumers, especially monitor, efuse, size,
-   unit-test, core-dump, and OTA workflows.
+For 6.0, remove `json` from CMake dependencies and declare
+`espressif/cjson: "^1.7.19"` in the `dependencies` map of `idf_component.yml`.
+Add MQTT with `idf.py add-dependency espressif/mqtt`.
+For component moves, binary-generation hooks, and tool properties, use the
+[build reference](references/build-and-components.md).
+
+## Removed and deprecated peripheral interfaces
+
+The following legacy headers are removed in 6.0:
+
+| Old interface | Migration |
+| --- | --- |
+| `driver/adc.h` | Oneshot, continuous, or calibration headers in `esp_adc` |
+| `driver/timer.h` | `driver/gptimer.h` |
+| `driver/rmt.h` | RMT TX/RX and encoder headers |
+| `driver/pcnt.h` | `driver/pulse_cnt.h` |
+| `driver/mcpwm.h` | `driver/mcpwm_prelude.h` |
+
+The legacy I2S, DAC, temperature-sensor, and sigma-delta headers are also gone.
+The legacy `driver/i2c.h` is end-of-life in 6.0 and scheduled for removal in 7.0.
+Use the [driver reference](references/drivers-and-hardware.md) for all replacement
+headers, I2C slave callbacks, GPIO changes, and LCD/DMA configuration changes.
+
+For the new TWAI driver, add `esp_driver_twai` and include `esp_twai.h` and
+`esp_twai_onchip.h`. Choose either this driver or legacy `driver/twai.h` per
+application. Mixing them can cause crashes even when
+`CONFIG_TWAI_SKIP_LEGACY_CONFLICT_CHECK=y` suppresses the startup check.
+Replace `twai_read_alerts()` with `on_state_change` and `on_error`; call
+`twai_node_receive_from_isr()` only inside `on_rx_done`.
+
+In 6.0, I2C master NACKs return `ESP_ERR_INVALID_RESPONSE` instead of
+`ESP_ERR_INVALID_STATE` for the transmit and defined-operation APIs listed
+in the driver reference. In 6.0.0, remove `ESP_INTR_FLAG_SHARED` from SPI
+master or slave interrupt allocation flags.
+
+## Cryptography and security compatibility
+
+For 6.0, port legacy Mbed TLS primitives to PSA Crypto. ESP-IDF initializes
+PSA during normal startup; code doing crypto, parsing a certificate or key,
+or starting TLS before that initialization must call `psa_crypto_init()` itself.
+Initialize NVS before first use of PSA persistent keys. In 6.1, re-import
+persistent PSA ECDSA and HMAC opaque keys stored by earlier ESP-IDF versions
+because their storage format changed.
+
+Update TLS or DTLS 1.2 peers requiring finite-field DHE, RSA key exchange,
+or static ECDH for 6.0, and replace certificates using curves below 250 bits.
+ATECC608 integration with ESP-TLS is unavailable in 6.0.0 after the PSA
+migration; firmware requiring ATECC608-backed TLS is incompatible with that release.
+
+ECDSA Secure Boot V2 is disabled on ESP32-H2, ESP32-C5, and ESP32-P4 in
+v5.5.5 because of a vulnerability in its secure boot flow; the restriction
+also applies in v6.1. The affected targets differ for other releases, including
+v5.4.5, which disables it on ESP32-H2. See the
+[security reference](references/security-and-crypto.md) for the precise
+release and target conditions, including preview targets in v5.2.8 and v5.3.6.
+
+Before a direct Mbed TLS connection that verifies the server certificate,
+call `mbedtls_ssl_set_hostname()` with the expected hostname and check its result.
+ESP-TLS handles hostname setup for its callers. For 6.0.0, check endpoints
+depending on the bundled trust store, which drops deprecated CA certificates.
+
+## Network and client migration
+
+The built-in HTTP server accepts only HTTP/1.1 in the final 5.4 release;
+HTTP/1.0 support returns in 5.5.0. Starting with v6.0.3, the default accepted
+request-body cap is 16 MB; set `CONFIG_HTTPD_MAX_REQ_BODY_LEN_KB` to change it.
+v6.1.1 also applies this cap and fixes `Content-Length` value truncation.
+
+For 6.0, replace `esp_netif_next()` with `esp_netif_find_if(predicate, ctx)`
+for lookup, or traverse with `esp_netif_next_unsafe()` inside the TCP/IP context.
+In 6.0.0, handle errors returned by `esp_netif_receive()`; the suppression
+option was removed. The default lwIP IPv6 input hook drops all IPv6 packets
+on interfaces without a link-local IPv6 address, even if a global address exists.
+
+Update firmware and BluFi clients together for the PSA-backed negotiation:
+the protocol sub-version changes from `0x03` to `0x04` in 6.0, and older clients
+may fail negotiation. Custom clients need SHA-256, 3072-bit FFDHE keys, and AES-256.
+
+In v5.4.5, update both ESP Wi-Fi peers for IEEE 802.11-2020 BIP replay-counter
+(IPN) byte order. Older firmware drops protected broadcast management frames
+from updated firmware after 256 frames per IGTK, including deauthentication
+and disassociation frames.
+
+BLE ISO and BLE Audio use LSB-first addresses in v6.1.1. Reverse byte order
+when passing addresses between these APIs and native Bluedroid APIs, which
+use MSB-first order. The [connectivity reference](references/connectivity.md)
+also covers BLE Audio return types, codec lengths, and ISO sent-callback fields.
+
+## Runtime defaults and memory placement
+
+Picolibc is the default in 6.0, with `stdin`, `stdout`, and `stderr` shared
+across tasks. Select `CONFIG_LIBC_NEWLIB=y` when task-local stream reassignment
+is needed. `CONFIG_COMPILER_ASSERT_NDEBUG_EVALUATE` defaults off, so `assert()`
+expressions are skipped with `NDEBUG`; move required calls or state changes outside them.
+
+Most FreeRTOS and ring-buffer functions default to flash in 6.0. Use
+`CONFIG_FREERTOS_IN_IRAM=y` and `CONFIG_RINGBUF_IN_IRAM=y` when the corresponding
+functions must reside in IRAM. `CONFIG_SPI_MASTER_IN_IRAM` depends on
+`CONFIG_FREERTOS_IN_IRAM`. Use `xRingbufferReceiveSplit()` or
+`xRingbufferReceiveSplitFromISR()` for allow-split ring buffers.
+
+`MALLOC_CAP_EXEC` can be absent at compile time with memory protection enabled;
+guard requests with `#ifdef MALLOC_CAP_EXEC` and handle unavailable executable heap
+allocation. For PSRAM stacks, replace `CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y`
+with `CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y`.
+
+See the [runtime reference](references/runtime-and-diagnostics.md) for task
+cleanup and snapshot changes, VFS behavior, filesystem defaults, and heap tracking.
+
+## OTA and hardware conditions
+
+For 6.0, set `CONFIG_ESP_HTTPS_OTA_ENABLE_PARTIAL_DOWNLOAD=y` before enabling
+partial HTTP downloads in the OTA configuration. In v6.1.1 and v5.4.5,
+`esp_https_ota` rejects `http://` URLs by default; explicitly enable HTTP
+downloads if the update server uses plain HTTP.
+
+ESP32-P4 builds target silicon revision v3.0 by default in 6.0.0. For earlier
+hardware, set `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y` in `sdkconfig` before
+reconfiguring or building. On ESP32-P4 with v6.0 through v6.0.3, LP-SPI
+full-duplex and LSB-first master/slave transfers can return stale or zero MISO
+data. Use 3-wire (SIO) transfers on those releases or upgrade to v6.1 for the fix.
+
+On ESP32-C2 revision v2.0 with v6.1-beta1, Wi-Fi packet transmission may fail
+with light sleep enabled. Disable light sleep when transmission is needed on
+that combination. Wi-Fi Aware Pairing and Security on iOS is experimental;
+pairing may fail on any model in the iPhone 17 lineup.
+
+## Build, monitor, and feature quick reference
+
+Use the Installation Manager to install v6.1 by tag or its tools for a checkout:
+
+```sh
+eim install -i v6.1
+eim install -p esp-idf-v6.1
+```
+
+Enable the `MINIMAL_BUILD` build property to restrict built components;
+`TEST_COMPONENTS` can still select test components. Use `idf_diag.py` to
+collect ESP-IDF environment information and diagnostics for a failed build.
+
+Supply an explicit port to monitor without resetting the device:
+
+```sh
+idf.py -p /dev/ttyUSB0 monitor --no-reset
+```
+
+Select Log V2 with `CONFIG_LOG_VERSION`; guard V2-specific formatting with
+`ESP_LOG_VERSION == 2` in code supporting V1. Select V2 before enabling binary
+logging. Core dumps in 6.0 use ELF with SHA-256 checks; binary dumps and CRC32 are gone.
+
+Use `esp_sleep_get_wakeup_causes()` to inspect simultaneous wakeup sources as
+a bitmap indexed by `esp_sleep_wakeup_cause_t`. Applications can attach and
+detach sleep-retention modules at runtime in 6.1.
+
+For image processing, v6.0.3 adds `esp_async_color_convert` for asynchronous
+RGB/YUV conversion using DMA2D. RAW ISP input from memory is available in
+v6.0.3, v5.5.6, and v6.1.1, allowing ISP tuning without a live sensor.

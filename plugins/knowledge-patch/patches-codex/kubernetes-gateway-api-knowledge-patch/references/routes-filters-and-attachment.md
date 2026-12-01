@@ -1,115 +1,193 @@
 # Routes, Filters, and Attachment
 
-Use this reference when authoring Route objects, implementing match and
-filter behavior, or evaluating how Routes attach to Gateways.
+## Route shape, names, and limits
 
-## Validate GRPCRoute structure and match counts
+### Nonempty `HTTPRoute` rules
 
-The maximum number of GRPCRoute matches increased from 8 to 64 in 1.3.0.
-Controllers and generated clients should accept the larger list while still
-enforcing the upper bound.
+(1.5.0)
 
-GRPCRoute `spec` became required in 1.4.0 after having been accidentally
-optional through `omitempty`. Existing objects without `spec` were unusable
-and must be corrected before they can pass the newer schema.
+`HTTPRoute.spec.rules` must contain at least one entry.
 
-## Validate HTTPRoute rules and retries
+### Named `HTTPRoute` rules and matches
 
-`HTTPRoute.spec.rules` requires at least one item as of 1.5.0. An absent or
-empty rules list is invalid.
+(1.4.0)
 
-Retry configuration validation tightened in 1.6.0:
+The Standard channel now accepts `name` on both rules and individual matches.
 
-- every entry in `retry.codes` must be unique; and
-- `attempts` must be at least 1.
+```yaml
+spec:
+  rules:
+    - name: orders
+      matches:
+        - name: orders-path
+          path:
+            type: PathPrefix
+            value: /orders
+      backendRefs:
+        - name: orders
+          port: 8080
+```
 
-Deduplicate generated code lists rather than depending on a controller to
-normalize them after admission.
+### Unique route rule names
 
-## Mirror a percentage of requests
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
 
-Beginning with 1.3.0, `RequestMirror` can mirror a percentage of requests for
-both HTTPRoute and GRPCRoute. Percentage mirroring is Standard-channel
-behavior at the Extended feature level.
+Standard admission now requires names to be unique within `spec.rules` on each `HTTPRoute` and `GRPCRoute`.
 
-For HTTPRoute, an implementation advertises the capability as
-`HTTPRouteRequestPercentageMirror` in
-`GatewayClass.status.supportedFeatures`. Check that feature before emitting a
-portable configuration that depends on partial mirroring.
+### `GRPCRoute.spec` is required
 
-## Configure CORS filters
+(1.4.0)
 
-The HTTPRoute `CORS` filter began as an Experimental, Extended feature in
-1.3.0 with no feature name or conformance test. Its `allowCredentials` field
-is Boolean, and `allowMethods` cannot contain `*` together with other
-methods.
+Admission now rejects a `GRPCRoute` that omits `spec`. Include it when generating route manifests.
 
-Gateway API 1.4.0 explicitly permits:
+### `GRPCRoute` match limit
+
+(1.3.0)
+
+Each `GRPCRoute` rule now supports up to 64 entries in `matches`, up from 8.
+
+### `TLSRoute` v1alpha3 validation
+
+(1.4.0)
+
+Set `spec.hostnames` when migrating a route to `v1alpha3`, and keep `spec.rules` to one entry.
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1alpha3
+kind: TLSRoute
+metadata:
+  name: app-tls
+spec:
+  parentRefs:
+    - name: edge
+      sectionName: tls
+  hostnames: [app.example.com]
+  rules:
+    - backendRefs:
+        - name: app
+          port: 443
+```
+
+### `TLSRoute` hostname and rule limits
+
+(1.6.0)
+
+A `TLSRoute` can now contain up to 4,096 entries each in `spec.hostnames` and `spec.rules`. Before deploying manifests near those limits in production, validate representative manifests against your API server, etcd, and Gateway controller.
+
+## Attachment and hostname precedence
+
+### Experimental default Gateways
+
+(1.4.0)
+
+A default Gateway can attach eligible routes that omit an explicit reference to that Gateway.
+
+### Default namespace for `ListenerSet` routes
+
+(1.6.0)
+
+A listener in a `ListenerSet` allows routes from the `ListenerSet`’s own namespace by default.
+
+### `HTTPRoute` and `GRPCRoute` on the same hostname
+
+(1.6.0)
+
+Controllers can now allow both kinds of route on the same hostname or reject the combination. Check controller behavior before sharing a hostname between them.
+
+### Hostname precedence for overlapping routes
+
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
+
+Controllers that advertise `GatewayRouteHostnameIntersectionPrecedence` rank overlapping `HTTPRoute`, `GRPCRoute`, and `TLSRoute` objects by their original route hostname specificity when resolving precedence.
+
+## HTTP retries and conformance features
+
+### `HTTPRoute` retry validation
+
+(1.6.0)
+
+List each status code only once in `retry.codes`. In Gateway API 1.6.0, an explicit `retry.attempts` had to be at least `1`. [Gateway API 1.6 changelog](https://github.com/kubernetes-sigs/gateway-api/blob/v1.6.1/CHANGELOG/1.6-CHANGELOG.md)
+
+```yaml
+retry:
+  codes: [502, 503]
+  attempts: 2
+```
+
+### `HTTPRoute` retries reach Standard
+
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
+
+Gateway API 1.7.0 promoted `retry.codes`, `retry.attempts`, and `retry.backoff` to Standard, set the default number of attempts to `1`, and lowered the minimum to `0`. Set `0` to disable retries for the rule. [Gateway API 1.7.0 release notes](https://github.com/kubernetes-sigs/gateway-api/releases/tag/v1.7.0)
+
+```yaml
+retry:
+  attempts: 0
+```
+
+`backoff` sets the base interval for an implementation-specific backoff strategy, including jitter. For conformance, use `HTTPRouteRetryCodes` and `HTTPRouteRetryConnectionError` in place of the removed `HTTPRouteRetry` and `HTTPRouteRetryBackendTimeout` features. Retry connection errors only when the request can safely be retried.
+
+## CORS filters and validation
+
+### Experimental `HTTPRoute` CORS filter
+
+(1.3.0)
+
+Controllers that support the `CORS` rule filter accept a boolean in `cors.allowCredentials`. When `cors.allowMethods` contains `"*"`, it must be the only entry.
 
 ```yaml
 allowCredentials: false
+allowMethods: ["*"]
 ```
 
-Generated libraries written for the earlier enum representation need to
-adopt the Boolean shape.
+### `HTTPRoute` CORS reaches Standard
 
-CORS graduated to the Standard channel in 1.5.0. CORS origins also gained
-CEL validation that rejects unsupported values in the host portion, so
-validate generated origins before submitting the Route.
+(1.5.0)
 
-As of 1.6.0, a single HTTPRoute rule cannot contain more than one filter with
-type `CORS`. Consolidate the configuration into one filter.
+The `CORS` filter is now available in the Standard channel. CEL validation rejects unsupported values in the host portion of allowed origins.
 
-## Delegate external authentication
+### One CORS filter per rule
 
-Experimental HTTP external authentication became available for HTTPRoute in
-1.4.0. It lets the Route delegate authorization to an external service.
-Treat availability as implementation-dependent experimental behavior.
+(1.6.0)
 
-Experimental authentication expanded to Gateway-level configuration in
-1.5.0. When both levels are available, evaluate which scope owns the
-authentication decision instead of assuming the Route is the only policy
-attachment point.
+`HTTPRoute` validation rejects multiple `CORS` entries in the same rule’s `filters` list. Combine the settings in a single filter.
 
-## Name rules and matches
+## Mirroring, redirects, and external authorization
 
-Standard-channel `HTTPRouteRule` and `HTTPRouteMatch` gained a `name` field
-in 1.4.0. Name individual rules and matches when controllers, policies, or
-observability need a stable explicit identifier.
+### Percentage-based request mirroring
+
+(1.3.0)
+
+Percentage-based mirroring for `HTTPRoute` and `GRPCRoute` is now in the Standard channel as an Extended feature. With the Experimental CRDs installed, check `GatewayClass.status.supportedFeatures` for `HTTPRouteRequestPercentageMirror`.
+
+### Extended HTTP redirect status codes
+
+(2026-09-kubernetes-sigs-gateway-api-release-notes)
+
+`HTTPRequestRedirectFilter.statusCode` values `303`, `307`, and `308` are Extended conformance. Check controller support before using these values in an `HTTPRoute` redirect.
+
+### Experimental HTTP external authorization
+
+(1.4.0)
+
+`HTTPRoute` can delegate request authorization to an external service. The experimental configuration covers gRPC authorization services as well.
+
+## Experimental backend selection, ports, and protocols
+
+### Experimental `XBackend` endpoint selection
+
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
+
+Use the `EndpointSelector` backend type to route to in-cluster Pods selected by label. The API validates the label keys in `endpointSelector.matchLabels`.
 
 ```yaml
-rules:
-- name: api
-  matches:
-  - name: get-v1
+endpointSelector:
+  matchLabels:
+    app: orders
 ```
 
-## Account for default Gateway attachment
+### Experimental `XBackend` ports and protocols
 
-The Experimental default-Gateway API introduced in 1.4.0 lets Gateways
-program selected Routes by default. This creates an attachment path in
-addition to ordinary explicit attachment.
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
 
-Controller implementations must evaluate default eligibility, and Route
-owners must account for a Route being programmed through that mechanism.
-Do not infer that the lack of an ordinary explicit attachment necessarily
-means the Route is unattached.
-
-## Scale TLSRoute only after representative testing
-
-A TLSRoute can contain up to 4096 hostnames and 4096 rules as of 1.6.0.
-Before relying on those limits in production, validate representative large
-objects against:
-
-- API server admission and request sizing;
-- etcd storage and update behavior; and
-- the target controller's reconciliation behavior.
-
-The schema limit describes accepted shape, not a performance guarantee.
-
-## Keep HTTP and gRPC hostname use portable
-
-Starting in 1.6.0, implementations may either allow or reject HTTPRoute and
-GRPCRoute resources on the same hostname. Portable configurations must not
-assume coexistence. Separate hostnames or verify the selected
-implementation's behavior.
+Rename `spec.port.port` to `spec.port.number`, remove `spec.port.name`, and omit `backendRef.port` on references to an `XBackend`. Use `WSS` for WebSockets over TLS. Protocol validation requires TLS for `HTTP2` and requires it to be disabled for `H2C`.

@@ -1,116 +1,222 @@
 # Diagnostics and Safety
 
-Use this reference for optimizer-sensitive safety assumptions, compiler warning migrations, Static Analyzer changes, and sanitizer selection.
+## Warning behavior and diagnostic output
 
-## Pointer and object-model safety
+### Warning suppression precedence
 
-### Stricter pointer alias analysis
+**Source: clang-22.1.**
 
-Clang 20 (`clang-20.1`) emits distinct type-based alias-analysis tags for incompatible pointer types by default. Strict-aliasing violations can therefore change behavior without a diagnostic after an upgrade. Fix the aliasing violation; `-fno-pointer-tbaa` restores the earlier optimization behavior only as a migration aid. Experimental `-fsanitize=type` can detect violations of C and C++ type-based aliasing rules.
+`--warning-suppression-mappings=` now uses the last matching entry. Put specific patterns after overlapping general patterns when the specific entries should take precedence.
 
-### Pointer overflow and null arithmetic
+### Incompatible pointer diagnostics
 
-Clang 20 (`clang-20.1`) more aggressively treats pointer-addition overflow as undefined. Checks such as `ptr + offset < ptr` can fold to false. Validate the offset before pointer addition, use integer-domain arithmetic where appropriate, or diagnose the path with `-fsanitize=pointer-overflow`.
+**Source: clang-22.1.**
 
-`-fwrapv` now covers only signed integers, `-fwrapv-pointer` covers pointers, and `-fno-strict-overflow` implies both. Pointer-overflow sanitization no longer reports `NULL + 0` in C.
+`-Wincompatible-pointer-types` now defaults to an error. Use `-Wno-error=incompatible-pointer-types` to keep the diagnostic as a warning during migration.
 
-Clang 21 (`clang-21.1`) also optimizes null-pointer arithmetic more aggressively. Old-style `offsetof` idioms remain preserved, while `-fwrapv-pointer` or `-fno-delete-null-pointer-checks` defines the arithmetic more generally.
+### Chained comparisons
 
-### Lifetime diagnostics
+**Source: clang-21.1.**
 
-Clang 20 (`clang-20.1`) rejects `[[clang::lifetimebound]]` on types, unnamed parameters, explicit-object member functions, and parameters or implicit objects of void-returning functions instead of ignoring it. The compiler automatically applies the annotation to parameters of `std::span` and `std::string_view` constructors, producing additional dangling-reference diagnostics.
+Chained comparisons such as `a < b < c` and folds over a comparison operator are errors by default. Write `a < b && b < c` for a range test, or use `-Wno-error=parentheses` to downgrade the diagnostic.
 
-`-Wdangling-assignment-gsl` is enabled by default in the same release.
+### Unterminated C character arrays
 
-### Union padding is not initialized by `{0}`
+**Source: clang-21.1.**
 
-For automatic C or C++ unions, GCC 15 (`gcc-15.1-porting`) initializes the first member with `{0}` but does not guarantee that every padding byte becomes zero. Do not hash, serialize, compare, or expose the entire representation on that assumption. Use `{}` where supported, clear representation storage explicitly, or temporarily use `-fzero-init-padding-bits=unions` as a controlled compatibility measure.
+With `-Wextra`, `char tag[3] = "abc";` triggers `-Wunterminated-string-initialization` because the terminator will not fit. Declare `char tag[3] __attribute__((nonstring)) = "abc";` for intentional fixed-width data. The separate `-Wc++-unterminated-string-initialization` diagnostic still fires under `-Wc++-compat`.
 
-## Warning and error migrations
+### Flag enums in switch statements
 
-### Clang 20 warning groups
+**Source: gcc-15.1.**
 
-Clang 20 (`clang-20.1`) adds or changes these controls:
+Mark a bitmask enum with `[[gnu::flag_enum]]` so switch warnings account for combinations of flags. With `enum [[gnu::flag_enum]] Mode { Read = 1, Write = 2 };`, a switch on `Mode` can use `case Read | Write:`.
 
-- `-Warray-compare` diagnoses array comparisons before C++20.
-- `-Warray-compare-cxx26` diagnoses them from C++26 and is an error by default.
-- `-Wnontrivial-memcall` checks memory-function destinations that are not trivially copyable and is implied by `-Wnontrivial-memaccess`.
-- `-Winvalid-gnu-asm-cast` is enabled and defaults to an error.
-- `-fheinous-gnu-extensions` is deprecated as an alias for demoting that assembly diagnostic.
+### C2y compatibility and extension diagnostics
 
-### Clang 21 compatibility diagnostics
+**Source: clang-20.1.**
 
-Clang 21 (`clang-21.1`) makes chained comparisons such as `a < b < c`, and fold expressions over comparison operators, errors by default. `-Wno-error=parentheses` narrowly demotes them.
+In C modes, `i` and `j` imaginary suffixes and `case lo ... hi:` ranges are treated as C2y features, so `-Wgnu-imaginary-constant` and `-Wgnu-case-range` have no effect there. C2y mode also stops issuing `-Wgnu-empty-struct`, and `register void` in a parameter list is now rejected in every C mode.
 
-`-Wextra` now includes `-Wunterminated-string-initialization`. C can mark an intentionally non-terminated array with `nonstring`; the C++-compatibility form cannot be suppressed that way. `-Wc++-compat` adds checks for implicit `void *` and integer-to-enum conversions, C++ keywords and hidden tags, tentative definitions, default initialization of `const` objects, and jumps bypassing initialization. `-Wundef-true` is enabled by default before C23.
+**Source: clang-22.1.**
 
-Other additions are `-Wunique-object-duplication`, `-Wshift-bool`, `-Wunnecessary-virtual-specifier` under `-Wextra`, and `-Wunsafe-buffer-usage-in-libc-call`. Thread-safety analysis adds opt-in `-Wthread-safety-pointer` and reentrant capabilities; the pointer check does not perform alias analysis.
+C2y mode allows static functions or variables within an `extern inline` function without `-Wstatic-in-inline`. `__COUNTER__` now follows C2y rules, with a pedantic extension warning in other modes and an error after more than 2147483647 expansions.
 
-### Clang 22 warning behavior
+### SARIF outputs and JSON migration
 
-Clang 22 (`clang-22.1`) makes incompatible C pointer types an error by default. Prefer fixing the type mismatch; use `-Wno-error=incompatible-pointer-types` only for staged migration.
+**Source: gcc-15.1.**
 
-Pedantic function-effect redeclaration checks move to `-Wfunction-effect-redeclarations`, while `-Wperf-constraint-implies-noexcept` leaves `-Wall`. New warnings include `-Walloc-size`, `-Wenum-compare-typo`, and `-Wshadow-header`. `ACQUIRED_BEFORE` and `ACQUIRED_AFTER` no longer need `-Wthread-safety-beta`.
+Use `gcc -fdiagnostics-add-output=sarif -c input.c` to emit SARIF alongside the usual text diagnostics, and use `-fdiagnostics-set-output=` for finer output control. The `json` value of `-fdiagnostics-format=` is deprecated.
 
-`-Wformat-nonliteral` can identify wrappers that lack `format` or `format_matches` annotations. Use `__attribute__((format_matches(printf, 1, "%x %s")))` from Clang 21 (`clang-21.1`) to declare that a forwarded format parameter must match a reference format even when the wrapper receives no matching arguments.
+**Source: gcc-16.1.**
 
-### Suppression mapping precedence
+`-fdiagnostics-format=json` was removed. Switch machine-readable diagnostic output and its consumers to SARIF.
 
-Clang 22 (`clang-22.1`) resolves overlapping `--warning-suppression-mappings=` entries by the last match rather than the longest match. Reorder existing mapping files so the intended most-specific policy wins last.
+### Unused-but-set levels and counted uses
 
-### GCC warning controls
+**Source: gcc-16.1.**
 
-GCC 15 (`gcc-15.1`) adds `-Wheader-guard`, enabled by `-Wall`, plus `-Wtrailing-whitespace=` and `-Wleading-whitespace=` for whitespace policy.
+`-Wunused-but-set-variable` and `-Wunused-but-set-parameter` now accept levels, and their unqualified forms select level 3. Builds using `-Wall` or `-Wextra` can therefore report additional cases.
 
-GCC 16 (`gcc-16.1-porting`) makes `-Wunused-but-set-variable` and `-Wunused-but-set-parameter` sensitivity level 3 by default, including through `-Wall` or `-Wextra`. Level 2 stops treating increment/decrement as use; level 3 also stops treating compound assignment as use when the old value is not read on the right-hand side. Level 1 is closest to older behavior:
+**Source: gcc-16.1-porting.**
 
-```text
--Wunused-but-set-variable=1 -Wunused-but-set-parameter=1
+Level 2 ignores pre- and post-increment and decrement when deciding whether a variable or parameter was used. Level 3 also ignores compound assignments such as `n += 1` when the right-hand side leaves the previous value unread. Use `-Wunused-but-set-variable=1` or `-Wunused-but-set-parameter=1` to approximate the old behavior during migration.
+
+### Hierarchical C++ diagnostics
+
+**Source: gcc-16.1.**
+
+C++ diagnostics can now show explanations nested beneath the relevant message. Use `-fno-diagnostics-show-nesting` or `-fdiagnostics-plain-output` for flatter output.
+
+### C23 bit-width format modifiers
+
+**Source: 2026-07-clang-release-notes.**
+
+Clang's format checking accepts the C23 `wN` and `wfN` length modifiers. For example, use `%w32d` for an `int32_t` and `%wf32d` for an `int_fast32_t` with a C library that supports the modifiers.
+
+### C23 decimal format diagnostics
+
+**Source: 2026-07-clang-release-notes.**
+
+Format checking recognizes `H`, `D`, and `DD` and diagnoses their use because `_Decimal32`, `_Decimal64`, and `_Decimal128` remain unsupported.
+
+## Lifetime, nullability, and format annotations
+
+### Lifetime-bound parameters
+
+**Source: clang-20.1.**
+
+Apply `[[clang::lifetimebound]]` to a named parameter, as in `const int& borrow(const int& x [[clang::lifetimebound]]);`. Clang now rejects the attribute on a type, on parameters of a `void`-returning function, and in the member-function position on an explicit-object member function. It also infers the attribute on parameters of `std::span` and `std::string_view` constructors.
+
+### References captured by another parameter
+
+**Source: clang-20.1.**
+
+Use `[[clang::lifetime_capture_by(out)]]` to tell Clang that another parameter can retain a reference to the argument. This lets it diagnose a temporary argument whose lifetime ends while the reference can still be used.
+
+```cpp
+struct Holder { const int* ptr; };
+void remember(Holder& out, const int& x [[clang::lifetime_capture_by(out)]]) {
+    out.ptr = &x;
+}
 ```
 
-GCC 16 (`gcc-16.1`) can display hierarchical C++ diagnostics with nested explanations. Use `-fno-diagnostics-show-nesting` or `-fdiagnostics-plain-output` for tools or users that require the former flat presentation.
+### Conditional nonnull parameters
 
-## Static Analyzer changes
+**Source: gcc-15.1.**
 
-### Function effects, suppression, and checker moves
+`__attribute__((nonnull_if_nonzero(1, 2)))` requires argument 1 to be nonnull when argument 2 is nonzero. For example, declare `void consume(const void *buffer, unsigned size) __attribute__((nonnull_if_nonzero(1, 2)));`.
 
-Clang 20 (`clang-20.1`) teaches the analyzer to verify `nonblocking` and `nonallocating` effects and adds `-warning-suppression-mappings` for per-file suppression. The Z3 cross-check timeout returns to 15 seconds from 300 ms; rlimit and equivalence-class timeout defaults become disabled.
+### Checking forwarded format strings
 
-Checker names move as follows:
+**Source: clang-21.1.**
 
-- `alpha.unix.Chroot` to `unix.Chroot`;
-- `alpha.core.PointerSub` to `security.PointerSub`;
-- alpha taint checkers to `optin.taint.*`;
-- the two nondeterministic-pointer checkers to clang-tidy's `bugprone-nondeterministic-pointer-iteration-order`.
+Apply `format_matches` to a function that receives a format string and supplies the arguments itself. Clang checks callers against the reference format and uses that format to check the forwarding call.
 
-### Fixed-address and array-bounds analysis
+```c
+#include <stdio.h>
+__attribute__((format_matches(printf, 1, "%d %s")))
+void print_status(const char *fmt) {
+    printf(fmt, 42, "ready");
+}
+```
 
-Clang 21 (`clang-21.1`) understands `[[clang::assume]]`, adds `core.FixedAddressDereference`, and graduates `alpha.security.ArrayBoundV2` to `security.ArrayBound`. The old alpha checker and `optin.cplusplus.VirtualCall:PureOnly` option are removed.
+## Thread-safety analysis
 
-### Null arithmetic, immutable stores, and va_list
+### Scoped capability parameters
 
-Clang 22 (`clang-22.1`) adds `core.NullPointerArithm` and `alpha.core.StoreToImmutable`. All `valist.*` behavior moves to `security.VAList`, while `alpha.core.CastSize` is removed. `[[clang::suppress]]` works in primary templates, and analyzer model paths and taint configuration honor virtual-file-system overlays.
+**Source: clang-20.1.**
 
-## Sanitizers
+With `-Wthread-safety`, a lock requirement on a scoped guard parameter describes which mutex it manages and the expected lock state at the call. Given an annotated `MutexLocker` class, a mutex `mu`, and a `REQUIRES` macro, declare `void inspect(MutexLocker& guard REQUIRES(mu));`.
 
-### Realtime and type checks
+### Guarded pointers in thread-safety analysis
 
-Clang 20 (`clang-20.1`) introduces `-fsanitize=realtime`, which reports unsafe calls such as allocation or mutex locking while executing a `[[clang::nonblocking]]` function and exits nonzero. `-fsanitize=type` is experimental and checks type-based aliasing violations.
+**Source: clang-21.1.**
 
-### Finer UBSan controls
+Enable `-Wthread-safety-pointer` explicitly to diagnose passing or returning pointers to guarded variables. The check tracks direct accesses without alias analysis.
 
-Clang 20 (`clang-20.1`) adds `-fsanitize-undefined-ignore-overflow-pattern=` values `add-signed-overflow-test`, `add-unsigned-overflow-test`, `negated-unsigned-const`, `unsigned-post-decr-while`, `all`, and `none`. Special-case lists gain a `type` prefix for integer-overflow, truncation, and enum checks.
+### Thread-safety analysis
 
-Other controls include `-f[no-]sanitize-{trap,recover}=local-bounds` and `-f[no-]sanitize-merge`.
+**Source: clang-22.1.**
 
-Clang 21 (`clang-21.1`) stops including `vptr` in `-fsanitize=undefined`; request `-fsanitize=vptr` explicitly. Ignorelists can contain positive entries such as `src:*=sanitize`, with equivalent `type`, `fun`, `global`, and `mainfile` forms.
+`ACQUIRED_BEFORE` and `ACQUIRED_AFTER` now work with stable thread-safety analysis. Enable `-Wthread-safety-beta` for experimental alias analysis of capability pointers.
 
-### Trap reasons and sanitizer-aware code
+## Static Analyzer selection and configuration
 
-Clang 22 (`clang-22.1`) emits detailed trapping-UBSan reasons into DWARF by default. Choose `basic` or `detailed` with `-fsanitize-debug-trap-reasons=`, disable with `-fno-sanitize-debug-trap-reasons`, and use `-fno-sanitize-merge=` or `-O0` when optimization merges distinct reasons.
+### Checker renames, removals, and replacements
 
-`__builtin_allow_sanitize_check("name")` reports whether a supported address, hardware-address, memory, or thread sanitizer is active for the current function after inlining, while respecting `no_sanitize`.
+**Source: clang-20.1.**
 
-### Allocation tokens
+Update checker selections to use the new names. The tainted-division check now has its own selector, `optin.taint.TaintedDiv`.
 
-Clang 22 (`clang-22.1`) adds `-fsanitize=alloc-token` to tag allocation functions for allocator-level heap organization. Controls include `-falloc-token-max=`, `-fsanitize-alloc-token-fast-abi`, and `-fsanitize-alloc-token-extended`; `__builtin_infer_alloc_token(args...)` computes the inferred token for allocation arguments at compile time.
+- Replace `alpha.unix.Chroot`, `alpha.core.PointerSub`, `alpha.security.MmapWriteExec`, and `alpha.unix.cstring.NotNullTerminated` with `unix.Chroot`, `security.PointerSub`, `security.MmapWriteExec`, and `unix.cstring.NotNullTerminated`, respectively.
+- Replace `alpha.security.taint.TaintPropagation` and `alpha.security.taint.GenericTaint` with `optin.taint.TaintPropagation` and `optin.taint.GenericTaint`.
+- For the removed `alpha.core.IdenticalExpr`, use the clang-tidy checks `misc-redundant-expression` and `bugprone-branch-clone`. For `alpha.nondeterministic.PointerSorting` and `alpha.nondeterministic.PointerIteration`, use `bugprone-nondeterministic-pointer-iteration-order`. `alpha.security.MallocOverflow` was removed. Use `alpha.taint.TaintedAlloc` to check tainted allocation sizes.
+
+**Source: clang-21.1.**
+
+Use `security.ArrayBound` in place of `alpha.security.ArrayBoundV2`. The old `alpha.security.ArrayBound` checker and the `optin.cplusplus.VirtualCall:PureOnly` option were removed.
+
+**Source: clang-22.1.**
+
+Replace `valist.*` selections with `security.VAList` and remove `alpha.core.CastSize`. The new `core.NullPointerArithm` checker diagnoses null-pointer arithmetic, and `alpha.core.StoreToImmutable` checks for writes to immutable memory.
+
+### Static Analyzer Z3 cross-check limits
+
+**Source: clang-20.1.**
+
+`crosscheck-with-z3-timeout-threshold` now defaults to 15,000 ms, up from 300 ms, and `crosscheck-with-z3-rlimit-threshold` and `crosscheck-with-z3-eqclass-timeout-threshold` default to zero (disabled). `crosscheck-with-z3-max-attempts-per-query` defaults to three attempts.
+
+### Static Analyzer configuration paths
+
+**Source: clang-22.1.**
+
+The analyzer's `model-path` and the `optin.taint.TaintPropagation` checker's `Config` path now accept virtual paths from `-ivfsoverlay`.
+
+### Static Analyzer partially initialized arguments
+
+**Source: clang-22.1.**
+
+Set `core.CallAndMessage:ArgPointeeInitializednessComplete=true` in the analyzer configuration to suppress that checker's argument-pointee warnings when at least part of the object is initialized. The option defaults to false.
+
+## Sanitizer instrumentation
+
+### UBSan overflow-pattern exclusions
+
+**Source: clang-20.1.**
+
+Use `-fsanitize-undefined-ignore-overflow-pattern=add-unsigned-overflow-test` to skip instrumentation of idioms such as `a + b < a` for unsigned operands. Other selectors are `add-signed-overflow-test`, `negated-unsigned-const`, and `unsigned-post-decr-while`, with `all` excluding every recognized pattern and the default `none` excluding none.
+
+### UBSan check merging, trap reasons, and recovery
+
+**Source: clang-20.1.**
+
+Use `-fno-sanitize-merge=bool,enum,array-bounds,local-bounds` to prevent merging those checks, which is allowed by default. The `local-bounds` check now accepts both trap and recovery controls, such as `-fsanitize-trap=local-bounds` and `-fno-sanitize-recover=local-bounds`.
+
+**Source: clang-22.1.**
+
+Trapping UBSan emits detailed trap reasons in debug info by default. Use `-fsanitize-debug-trap-reasons=basic` for one message per trap kind or `-fno-sanitize-debug-trap-reasons` to disable the messages. Optimized builds can merge traps and lose individual reasons, so disable merging for the relevant checks with `-fno-sanitize-merge=` to preserve them.
+
+### UBSan vptr checks
+
+**Source: clang-21.1.**
+
+Pass `-fsanitize=undefined,vptr` to keep vptr checking alongside the undefined-behavior group. The group now excludes `vptr`.
+
+### Explicit sanitizer inclusion rules
+
+**Source: clang-21.1.**
+
+Sanitizer ignorelists accept entries such as `src:*=sanitize` to explicitly include matches for instrumentation. The same suffix works with `type:`, `fun:`, `global:`, and `mainfile:`.
+
+### Allocation token instrumentation
+
+**Source: clang-22.1.**
+
+`-fsanitize=alloc-token` instruments allocation calls with token IDs. `__builtin_infer_alloc_token` takes the allocation arguments to query the ID at compile time. The instrumentation also exposes `-falloc-token-max=`, `-fsanitize-alloc-token-fast-abi`, and `-fsanitize-alloc-token-extended`.
+
+### Per-function sanitizer checks
+
+**Source: clang-22.1.**
+
+Use `__builtin_allow_sanitize_check("address")` to condition code on sanitizer enablement for the current function after inlining, including `no_sanitize` attributes. Accepted names also include `kernel-address`, `hwaddress`, `kernel-hwaddress`, `memory`, `kernel-memory`, and `thread`.

@@ -1,89 +1,139 @@
 # Apps, webhooks, and telemetry
 
-## OpenTelemetry integration (3.21.0)
+## App installation and Dashboard extensions
 
-Custom deployments must move from the old OpenTracing integration to an
-OpenTelemetry-capable collector. Saleor can emit metrics and OTLP traces with
-W3C Trace Context. A public telemetry stream omits codebase-oriented details
-such as individual SQL queries.
+### App installation requirements
 
-## Opt-in synchronous-webhook circuit breaker (3.21.0)
+*Source batch: `3.23.0`.*
 
-The circuit breaker temporarily shuts down an app after its synchronous
-webhooks cross an error threshold, preventing its failures from clogging the
-stack. It is disabled by default. Its dry-run setup monitors events without
-blocking before blocking is selectively enabled.
+Supply `appName` and `manifestUrl` in `AppInstallInput` when calling `appInstall`. Both fields are now required by the schema, and the manifest's `tokenTargetUrl` is optional.
 
-## Strong synchronous-webhook response validation (3.21.0)
+### Dashboard extension targets and mounts
 
-Saleor checks response types, string lengths, and numeric ranges for these
-synchronous webhooks:
+*Source batch: `3.22.0`.*
 
-- Shipping: `CHECKOUT_FILTER_SHIPPING_METHODS`,
-  `ORDER_FILTER_SHIPPING_METHODS`, and
-  `SHIPPING_LIST_METHODS_FOR_CHECKOUT`.
-- Tax: `CHECKOUT_CALCULATE_TAXES` and `ORDER_CALCULATE_TAXES`.
-- Payment and transaction: `LIST_STORED_PAYMENT_METHODS`,
-  `PAYMENT_GATEWAY_INITIALIZE_SESSION`, `TRANSACTION_INITIALIZE_SESSION`,
-  `TRANSACTION_PROCESS_SESSION`, `TRANSACTION_CHARGE_REQUESTED`,
-  `TRANSACTION_CANCEL_REQUESTED`, and `TRANSACTION_REFUND_REQUESTED`.
+Set an app extension's target to `NEW_TAB` to open it in a browser tab or `WIDGET` to embed it as an iframe in Dashboard. New mount points include categories, collections, gift cards, draft orders, discounts, vouchers, and models.
 
-Invalid shipping responses are logged and ignored. Invalid tax or payment
-responses are recorded in fields such as `Checkout.tax_error`,
-`Order.tax_error`, or `TransactionEvent.message`, and stop checkout or order
-processing.
+### App extension fields and validation
 
-## No-op mutation webhook suppression (3.21.0)
+*Source batch: `3.23.0`.*
 
-`draftOrderUpdate` and `orderUpdate` do not emit update webhooks when nothing
-changed. `CHECKOUT_FILTER_SHIPPING_METHODS` and
-`ORDER_FILTER_SHIPPING_METHODS` are skipped when a related mutation produces
-no available-method change, such as when no shipping address exists.
+Use `mountName`, `targetName`, and `settings` in place of `mount`, `target`, and `options` on the GraphQL types `AppExtension` and `AppManifestExtension`. Manifest installation accepts strings for `mount` and `target` and JSON for `options`, with extension validation handled by Dashboard.
 
-## Dashboard extension targets (3.22.0)
+### App deprecation status
 
-Dashboard extensions can use `NEW_TAB` to open in a browser tab or `WIDGET` to
-embed an iframe in a Dashboard page. Mounting points cover categories,
-collections, gift cards, draft orders, discounts, vouchers, models, and other
-Dashboard areas.
+*Source batch: `2026-10-saleor-saleor-release-notes`.*
 
-## Published synchronous-webhook schemas (3.22.0)
+Starting in 3.23.38, apps can declare their deprecation status. [Change details](https://github.com/saleor/saleor/pull/19814)
 
-The JSON Schemas used to validate synchronous webhooks are available from
-`saleor/json_schemas.py`. Apps can validate payloads against the same
-contracts as Saleor.
+## Synchronous webhook execution and validation
 
-## Deactivated app delivery (3.22.0)
+### Synchronous webhook circuit breaker
 
-Webhook delivery is suppressed for deactivated apps. Integrations must not
-expect asynchronous or synchronous webhook handling after deactivation.
+*Source batch: `3.21.0`.*
 
-## App extension and installation contracts (3.23.0)
+The breaker is disabled by default and can temporarily block an app that exceeds the synchronous webhook error threshold. Use dry-run mode to evaluate the policy and choose which event types to monitor or block.
 
-`AppExtension` and `AppManifestExtension` replace `options`, `mount`, and
-`target` with `settings`, `mountName`, and `targetName`. Manifests may still
-provide string `mount` and `target` plus JSON `options`; Dashboard, rather than
-Saleor, validates their contract. Apps may omit `tokenTargetUrl`, but
-`appInstall` still requires `appName` and `manifestUrl`.
+### Synchronous webhook response validation
 
-## Async order events and synchronous hooks (3.23.0)
+*Source batch: `3.21.0`.*
 
-Preparing asynchronous order, draft-order, or fulfillment events does not
-invoke synchronous hooks such as `ORDER_CALCULATE_TAXES` or
-`ORDER_FILTER_SHIPPING_METHODS`. Those hooks run only when their data is
-actually requested. Integrations must not depend on an async event causing
-those synchronous side effects.
+Synchronous responses are checked for types, string lengths, and numeric bounds. Invalid shipping responses are logged and discarded so processing can continue. Invalid tax or payment responses interrupt checkout or order processing and record the error in `Checkout.tax_error`, `Order.tax_error`, or `TransactionEvent.message` as applicable.
 
-## GraphQL field usage metric (3.23.0)
+- Shipping events include `CHECKOUT_FILTER_SHIPPING_METHODS`, `ORDER_FILTER_SHIPPING_METHODS`, and `SHIPPING_LIST_METHODS_FOR_CHECKOUT`.
+- Tax events include `CHECKOUT_CALCULATE_TAXES` and `ORDER_CALCULATE_TAXES`.
+- Payment events include `LIST_STORED_PAYMENT_METHODS`, `PAYMENT_GATEWAY_INITIALIZE_SESSION`, `TRANSACTION_INITIALIZE_SESSION`, `TRANSACTION_PROCESS_SESSION`, and transaction charge, cancellation, and refund requests.
 
-The `saleor.graphql.field.usage` OpenTelemetry metric counts resolver calls for
-deprecated fields and custom fields declared with `monitor_usage=True`.
-Operators can measure clients before removing or migrating fields.
+### JSON Schema for synchronous webhooks
 
-## Product type lifecycle webhooks
+*Source batch: `3.22.0`.*
+
+Use the schemas in `saleor/json_schemas.py` to validate app responses against the same JSON Schema definitions used by synchronous webhooks.
+
+### List queries skip synchronous tax and shipping integrations
+
+*Source batch: `3.21.0`.*
+
+`checkouts`, `checkoutLines`, and `me.checkouts` skip tax calculation, external shipping-method listing, and shipping-method filtering webhooks and plugins. `orders`, `draftOrders`, and `me.orders` skip order tax calculation and shipping-method filtering integrations.
+
+### No-op mutations skip webhooks
+
+*Source batch: `3.21.0`.*
+
+`draftOrderUpdate` and `orderUpdate` emit `DRAFT_ORDER_UPDATED` and `ORDER_UPDATED`, respectively, only when they make changes. Related mutations also skip `CHECKOUT_FILTER_SHIPPING_METHODS` and `ORDER_FILTER_SHIPPING_METHODS` when there is no change to process, such as when a missing address leaves no methods to filter.
+
+### Synchronous webhooks during order event delivery
+
+*Source batch: `3.23.0`.*
+
+An asynchronous order event calls synchronous webhooks such as `ORDER_CALCULATE_TAXES` and `ORDER_FILTER_SHIPPING_METHODS` only if its subscription requests data that needs them. Order, draft-order, and fulfillment event payloads are built in a background task.
+
+## Event delivery, payloads, and app operations
+
+### Webhooks for deactivated apps
+
+*Source batch: `3.22.0`.*
+
+Deactivated apps stop receiving webhook deliveries.
+
+### Webhook delivery diagnostics
+
+*Source batch: `3.21.0`.*
+
+Long responses on `EventDeliveryAttempt` are truncated.
+
+### Webhook payload generation
+
+*Source batch: `2026-10-saleor-saleor-release-notes`.*
+
+From 3.23.42, use the per-webhook `payloadGeneration` setting to opt a webhook out of deferred payload generation. [Change details](https://github.com/saleor/saleor/pull/19916)
+
+### Variant metadata events
+
+*Source batch: `3.21.0`.*
+
+When `ProductVariantUpdateInput` includes `metadata` or `privateMetadata`, `productVariantUpdate` emits both `PRODUCT_VARIANT_METADATA_UPDATED` and `PRODUCT_VARIANT_UPDATED` to their subscribers.
+
+### Product type lifecycle webhooks
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-Apps can subscribe to `PRODUCT_TYPE_CREATED`, `PRODUCT_TYPE_UPDATED`, and
-`PRODUCT_TYPE_DELETED`. They are emitted when a product type is created,
-updated, or deleted.
+Subscribe to `PRODUCT_TYPE_CREATED`, `PRODUCT_TYPE_UPDATED`, and `PRODUCT_TYPE_DELETED` to receive product type lifecycle events.
+
+### Stock webhook subscriptions after variant deletion
+
+*Source batch: `2026-10-saleor-saleor-release-notes`.*
+
+From 3.23.39, stock webhook subscriptions can resolve when the associated variant has been deleted. [Change details](https://github.com/saleor/saleor/pull/19810)
+
+### App and webhook management commands
+
+*Source batch: `2026-11-saleor-saleor-release-notes`.*
+
+In 3.22.77 and 3.23.46, use `./manage.py app_list` to list apps. Use the `app_set_active` and `webhook_set_active` management commands to change the active status of apps and webhooks, respectively. [3.22.77](https://github.com/saleor/saleor/pull/19981) · [3.23.46](https://github.com/saleor/saleor/pull/19982)
+
+## Tracing, metrics, and logs
+
+### OpenTelemetry replaces OpenTracing
+
+*Source batch: `3.21.0`.*
+
+Move self-hosted OpenTracing deployments to an OpenTelemetry-compatible collector for OTLP traces and metrics. The public telemetry stream omits low-level spans such as individual SQL queries, and W3C Trace Context propagates traces across the storefront, API, and synchronous apps.
+
+### GraphQL field usage metric
+
+*Source batch: `3.23.0`.*
+
+The OpenTelemetry metric `saleor.graphql.field.usage` counts resolver calls for deprecated fields and fields that opt in with `monitor_usage=True` on `BaseField`.
+
+### OpenTelemetry auto-instrumentation
+
+*Source batch: `2026-11-saleor-saleor-release-notes`.*
+
+3.23.46 adds OpenTelemetry auto-instrumentation to the 3.23 series. [Change details](https://github.com/saleor/saleor/pull/19987)
+
+### JSON log severity field
+
+*Source batch: `2026-09-saleor-saleor-release-notes`.*
+
+In 3.22.68, JSON logs expose severity as `level`. Update log parsers and filters that read `levelname`.

@@ -1,25 +1,27 @@
 # Graphics, Media, and Spatial APIs
 
-## Nearby Interaction
+## Metal pipelines, residency, and validation
 
-### Range in the Background with an Active Live Activity
+### Metal 4 indirect-command-buffer residency (26.0)
 
-On iOS 18.4, an application with an active Live Activity can perform Ultra
-Wideband ranging through Nearby Interaction while it runs in the background.
-Structure the background-ranging lifetime around the active Live Activity.
+With Metal 4 command encoders, add render and compute pipelines that support indirect command buffers to the residency sets.
 
-## Broadcast Extensions
+### Metal 4 debugging tools (26.0)
 
-### Use the Higher Memory Limit Conservatively
+Metal Debugger lacks shader debugging for Metal 4 and support for its sparse resources. If Metal Shader Validation fails for a Metal 4 ray tracing pipeline, disable validation selectively for that pipeline.
 
-iOS and iPadOS 18.5 raise the per-process memory limit for Broadcast
-Extensions. The additional headroom can support higher-quality capture and
-streaming when system resources permit.
+## Capture and streaming
 
-## Metal 4
+### Broadcast extension memory limit (18.5)
 
-### Add Indirect-Command Pipelines to the Residency Set
+Broadcast extensions have a higher per-process memory limit, allowing higher-quality capture and streaming when system resources are available.
 
-When encoding with Metal 4 on iOS 26.0, add render and compute pipelines that
-support indirect command buffers to the residency set. The Metal driver does
-not currently enforce this rule, but applications must not rely on that leniency.
+## Ranging and device support
+
+### Background Nearby Interaction (18.4)
+
+An app with an active Live Activity can perform Ultra Wideband ranging with Nearby Interaction while in the background.
+
+### RealityKit device support (26.0)
+
+On tvOS, exclude the fourth-generation Apple TV HD from RealityKit-dependent features.

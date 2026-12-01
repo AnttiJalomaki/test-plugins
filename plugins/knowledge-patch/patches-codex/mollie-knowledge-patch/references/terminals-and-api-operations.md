@@ -1,35 +1,106 @@
 # Terminals and API operations
 
-## Terminal pairing-code eligibility
+## Accounts API access and request signing
 
-Requesting a terminal pairing code returns `403` when the organization is
-ineligible.
+Mollie documents OAuth for authorized partners (`developer-changelog`).
 
-## Terminal pairing-code retention and deletion
+The Accounts API is available to businesses without a partner agreement.
+Live-mode Accounts API requests must be signed. Advanced Access Tokens
+support Ed25519 request signing (`2026-12-mollie-documentation`).
 
-Revoked and expired pairing codes are retained for one month.
+## Business Account creation for partners
 
-After a pairing code is permanently deleted:
+From `2026-12-mollie-documentation`:
 
-- Fetching it returns `404`.
-- List responses omit it.
+Authorized partners can create a Business Account through the Accounts API.
+Subscribe to the `business-account.created` webhook event to receive
+creation notifications.
 
-## API rate limits and usage visibility
+## Direct Business Account integrations
 
-Mollie is introducing API rate limits and a Mollie Web App section that
-exposes usage visibility.
+From `2026-12-mollie-documentation`:
 
-Integrations should account for the limits and monitor their usage in that
-Mollie Web App section.
+Business Account holders can use the Accounts API to read balances and
+transaction history.
 
-## Generated SDK support for payment-method operations
+See [Transfers and settlements](transfers-and-settlements.md) for direct
+Draft Transfers integration and Verify Payee.
 
-The profile ID path parameter for enabling or disabling payment methods and
-payment-method issuers no longer uses a union schema.
+## Alma billing address requirements
 
-This allows all four operations to be generated in language SDKs:
+From `developer-changelog`:
 
-- Enable payment methods.
-- Disable payment methods.
-- Enable payment-method issuers.
-- Disable payment-method issuers.
+When creating an `alma` payment, include all of the following in
+`billingAddress`:
+
+- `givenName`
+- `familyName`
+- `addressLine1`
+- `postalCode`
+- `locality`
+- `countryCode`
+- `email`
+
+## Peppol recipient identifiers
+
+From `developer-changelog`:
+
+For `eInvoice` delivery, `organizationNumber` or `vatNumber` must match
+the recipient's registered Peppol identifier. Use `vatNumber` for
+recipients in Germany.
+
+## Refund metadata
+
+From `developer-changelog`:
+
+`metadata` is optional when creating a refund. The refund response
+schema requires `metadata`.
+
+## Private beta Reports API responses
+
+From `2026-12-mollie-documentation`:
+
+### Create report completion details
+
+When Create report resolves to an already-completed report, its response
+omits `completedAt`, `downloadExpiresAt`, and `_links.download`.
+
+### Get report errors
+
+Get report can return `400` and `403` errors.
+
+See [API values](api-values.md) for `reportType`, accepted
+`statusReason.code` values, and the status reason replacement.
+
+## Dashboard and partner tools
+
+### Client List and Overview
+
+From `2026-12-mollie-documentation`:
+
+The Client List shows each client's payment volume and net revenue for
+the last 30 days with changes from the preceding 30 days.
+
+The client's Overview shows its balance, performance, and onboarding actions.
+
+### Partner Insights
+
+From `2026-12-mollie-documentation`:
+
+Partner Insights provides portfolio and per-client metrics with
+multi-client, date range, and currency filters and year-over-year comparisons.
+
+### Inbox notification filters
+
+From `2026-12-mollie-documentation`:
+
+Notifications now live in Inbox in the main menu, where you can filter by topic.
+The URL preserves the selected topic, and **Mark all as read** applies only
+to that topic.
+
+### Pay by Bank consumer IBAN details
+
+From `2026-12-mollie-documentation`:
+
+The Web App shows consumer IBAN details for Pay by Bank payments in
+the Netherlands and the UK.

@@ -1,131 +1,203 @@
 # Security and configuration
 
-## Desktop sandbox defaults
+## Migrations and model availability
 
-The desktop app uses the same native, configurable system sandbox as the CLI.
-By default, work is limited to editing the active folder or branch and using
-cached web search. Network access and other elevated commands require
-permission unless project or team rules allow named commands automatically.
-_(codex-app)_
+### Model retirement for account sign-in (2026-07-10-2026-08-18)
 
-## Approval and sandbox choices
+Starting August 31, 2026, the standard and mini models in the 5.4 series are unavailable in sessions signed in with ChatGPT, while API-key sessions retain access. For account sign-in, update any workspace defaults, saved model settings, managed configurations, custom agents, and scheduled tasks that pin either model.
 
-Supported approval policies are `untrusted`, `on-request`, and `never`.
-`on-failure` is deprecated. `--full-auto` combines `workspace-write` with
-`on-request`; `--yolo` bypasses both safeguards.
+### 5.5 retirement for account sign-in
 
-Since `0.144.0`, the `writes` app-approval mode permits declared read-only app
-actions without prompting and requires approval for writes.
+The 5.5 series retired for account-authenticated sessions on October 14 at 19:00 UTC, with continued access through API-key sessions. Migrate pinned workspace defaults, managed settings, custom agents, scheduled tasks, and scripts to the supported 6.1 replacement where available.
 
-Since `0.144.0`, Code Mode defaults to hosted mode. Every approval request in
-that mode causes an elicitation pause.
+### Shell executor migration
 
-## Interactive permission presets
+The standard shell executor replaces the bundled patched `zsh`. Configurations that use retired shell flags receive a migration notice.
 
-`/permissions` switches among Auto, Read-only, and Full Access:
+### Legacy personality settings
 
-- Auto permits reads, edits, and commands in the working directory, but asks
-  for outside or network access.
-- Read-only withholds changes and commands pending plan approval.
-- Full Access removes those prompts across the machine and network.
+The deprecated `friendly` and `pragmatic` settings have lost their effect on response style.
 
-## Global flags and configuration overrides
+### Ultrafast availability
 
-Global flags inherited by a subcommand must follow the subcommand name.
-Repeatable `-c key=value` overrides parse JSON values when possible and
-otherwise preserve strings.
+Ultrafast is available on the Pro $500 plan and eligible Enterprise and Edu plans, with inference residency in the United States and Europe (EEA and Switzerland). Enterprise workspace owners must enable it.
 
-```bash
-codex exec --profile work -c 'features.unified_exec=true' \
-  --full-auto "Run the checks"
+## Project trust, sandbox, and permissions
+
+### Project trust for scripted runs
+
+In an untrusted directory, `codex exec` leaves project configuration and MCP servers disabled even with `--sandbox workspace-write`. Use `codex exec --trust "Summarize this repository"` to save project trust explicitly. The `--trust` flag is also available on `codex review`.
+
+### Project trust and managed read rules
+
+The CLI loads project-level `AGENTS.md` only from trusted projects. Managed deny-read rules continue to apply after permission changes.
+
+### Desktop sandbox defaults (codex-app)
+
+The desktop sandbox defaults to edits in the working folder or checkout and cached web search. Commands that need elevated permissions, such as network access, ask for approval unless a configured rule permits them to run automatically.
+
+### Restored session permissions
+
+Resuming or forking a thread restores its active permission profile. The TUI carries that restored profile across subsequent turns.
+
+### Workspace permissions outside projects
+
+When policy permits, start a session outside a project using workspace defaults. A resumed thread restores its saved network approvals subject to explicit overrides and current managed policy.
+
+### Remote sandbox paths
+
+Remote sandbox enforcement uses the executor's home directory, operating system, and path conventions.
+
+### Windows sandbox read access
+
+In the native Windows CLI, use `/sandbox-add-read-dir C:\data\reference` with an existing absolute directory. The refreshed sandbox grants read access to that directory for subsequent sandboxed commands.
+
+### Writable-root protections
+
+Approved commands retain explicit filesystem denials, and `.aws` directories under writable roots are protected by default. Git metadata protections apply across writable roots on Linux and macOS.
+
+## Approvals and Guardian review
+
+### Guardian approval modes (0.153.0)
+
+Full Access skips Guardian review for confirmation-only actions. User approval mode skips background Guardian scoring and prewarming, while sensitive-action checks and user-input requests continue to apply.
+
+### Reviewer selection and changes
+
+The approval reviewer can be updated while a turn is active.
+
+*Source: 0.153.0.*
+
+Set the approval reviewer for an individual connected app tool in `config.toml`.
+
+### Guardian review history (0.153.0)
+
+Guardian review history survives compaction, restarts, and user-created forks. Review history follows rollback boundaries and stays separate for each subagent.
+
+### Guardian review context
+
+Opt-in Guardian review can retrieve earlier user instructions and include context from agent handoffs.
+
+### Approval reviews after new input
+
+A review can retry when new input such as a status question arrives. Updated user instructions or answers can invalidate an earlier approval.
+
+### Terminal input approval
+
+Approval for sending terminal input is enabled by default for commands running with elevated permissions. A runtime-only grant by itself is exempt.
+
+### Execution policy checks
+
+Preview whether a command would be allowed, prompted for, or blocked. Repeat `--rules` to test files together. The JSON reports the strictest decision and the matching rules.
+
+```sh
+codex execpolicy check --rules ./default.rules --rules ./project.rules --pretty -- git status
 ```
 
-`--cd` selects the working root without changing the parent shell's directory.
-Repeat `--add-dir` to expose additional writable roots:
+## Network policy, credentials, and proxies
 
-```bash
-codex --cd apps/frontend --add-dir ../backend --add-dir ../shared
+### Managed network and command approval rules
+
+Configure managed network constraints under `[permissions.network]`. A `prompt-user` command rule requires fresh human approval.
+
+### Network approval request lifetime
+
+A network approval prompt closes when its request ends. Concurrent requests to the same endpoint prompt one at a time.
+
+### Network policy during requests
+
+Network proxy allow and deny patterns use `?` to match a single character. Restrictions apply across redirects and to ongoing HTTP and WebSocket traffic, which is canceled when a policy change revokes access.
+
+### Remote shell credentials
+
+Supported remote Bash commands and Zsh snapshot sessions mask credentials, including those from custom providers.
+
+### Windows proxy authentication
+
+Windows HTTPS and WebSocket connections can answer proxy challenges with the signed-in user's Negotiate or NTLM credentials.
+
+### System proxy settings
+
+On macOS and Windows, opt into using system proxy settings from `/experimental`.
+
+## Feature flags, configuration, and context
+
+### Persistent feature flags
+
+Use `codex features list` to inspect flags. The `enable` and `disable` subcommands write to `~/.codex/config.toml`, targeting the selected profile when you pass `--profile`, as in `codex --profile work features enable unified_exec`.
+
+### Configuration precedence diagnostics
+
+Use `/debug-config` to see config layers in ascending precedence order and identify which policy sources supply requirements. The output shows configured constraints such as `allowed_approval_policies`, `allowed_sandbox_modes`, and `experimental_network`.
+
+### Server defaults for terminal sessions
+
+New TUI threads honor the server's model and approval reviewer defaults, along with its provider, reasoning-summary, and verbosity settings. Explicit launch overrides take precedence where supplied.
+
+### Reasoning summaries in local sessions
+
+New local terminal sessions leave reasoning summaries off by default. Explicit reasoning-summary settings still apply.
+
+### Web search in full-access sessions
+
+Local CLI sessions normally use cached search, while full-access settings such as `--yolo` default to live search. Set `web_search = "disabled"` to turn the tool off. Searches appear as `web_search` items in the transcript or `codex exec --json` output.
+
+### Experimental context management (0.153.0)
+
+This setting defaults to false. Eligible Plus, Pro, or Pro Lite sessions signed in to the first-party backend can enable it for token-budgeted context, history notes, and the `new_context` tool. Structured threads must be persistent to qualify.
+
+```toml
+[features.context_management]
+experimental_mode = true
 ```
 
-## Persistent feature flags
+### Image retention during remote compaction
 
-Inspect and persist feature settings with:
+Remote compaction counts retained images toward its token budget by default and trims older images as needed.
 
-```bash
-codex features list
-codex features enable unified_exec
-codex features disable shell_snapshot
+### Memory v2 default
+
+Fresh profiles enable memory v2 by default, and memory v2 supports importing memories from external agents.
+
+## Model providers and gateway setup
+
+### Model provider selection and saved sessions
+
+Set the default for new terminal chats under **Sessions → Model providers**. Open and resumed chats keep their saved provider, and if a chat cannot resume, you can read its transcript and prepare an editable prompt to continue in a new chat.
+
+### Terminal setup for custom providers
+
+Add or edit custom model providers from the terminal. With custom gateway onboarding enabled, create a provider during sign-in and use a device code for supported gateways over SSH or without a local browser.
+
+### Provider selection in app-server clients
+
+App-server clients can list models or authorize a gateway for a configured provider without changing the default provider. Clients can also select Bedrock Runtime during setup or sign-in.
+
+### Custom provider capabilities
+
+Custom Responses-compatible providers can configure live web access and remote compaction capabilities. Explicit provider catalogs exclude unsupported bundled models and stop serving stale entries after a failed refresh.
+
+### Vertex AI configuration and sign-in
+
+Select the built-in Vertex AI provider in `config.toml`.
+
+```toml
+model_provider = "gcp"
 ```
 
-Changes go to `~/.codex/config.toml`, or to the selected profile when
-`--profile` is active.
+Find API key and cloud provider options under **Sign in another way**. Enable `gcp_setup_wizard` to set up Vertex AI using Application Default Credentials or a credential file.
 
-## Web-search modes
+### Incremental tool updates on Vertex AI
 
-Local CLI work uses cached search by default; full-access sandboxing defaults
-to live results. `--search` requests live results for one run.
-`web_search = "live"` or `web_search = "disabled"` persists the choice. JSON
-execution reports searches as `web_search` events.
+Vertex AI sends tool updates incrementally by default. To opt out, set the following in `config.toml`.
 
-## Exec-policy preflight
-
-The preview `codex execpolicy check` evaluates a command against one or more
-rule files and emits JSON containing the strictest decision and matching
-rules. `--pretty` formats the result.
-
-```bash
-codex execpolicy check --rules ~/.codex/rules/default.rules \
-  --pretty -- git status
+```toml
+[features]
+incremental_tools_legacy_gcp = false
 ```
 
-## Script-friendly login
+### Bedrock setup and credentials
 
-`codex login` defaults to browser OAuth. Use `--device-auth` for a device-code
-flow or `--with-api-key` to read an API key from stdin. `codex login status`
-reports the active mode and exits successfully when credentials exist.
+The Bedrock setup wizard is enabled by default and offers API key entry alongside other sign-in methods when it detects credentials. Compatible models support multi-agent V2 and Ultra reasoning, and Bedrock Mantle accepts GovCloud regions.
 
-```bash
-printf '%s' "$API_KEY" | codex login --with-api-key
-codex login status
-```
-
-## ChatGPT-authenticated model retirement
-
-On August 31, 2026, ChatGPT-authenticated Codex sessions lose `gpt-5.4` and
-`gpt-5.4-mini`. Both models remain available through the API and in API-key
-authenticated Codex sessions. _(2026-07-10-2026-08-18)_
-
-Migrate workspace defaults, saved model settings, managed configuration,
-custom agents, and scheduled tasks from `gpt-5.4` to `gpt-5.6-terra`, and from
-`gpt-5.4-mini` to `gpt-5.6-luna`.
-
-## Direct sandbox runner
-
-The experimental `codex sandbox` helper runs a command under the same platform
-policy used internally: Seatbelt on macOS, or Landlock plus seccomp on Linux.
-Its `--full-auto` option gives that command write access to the current
-workspace and `/tmp`.
-
-```bash
-codex sandbox linux -- make test
-```
-
-## Windows sandbox behavior
-
-Since `0.144.0`, sandboxed Windows sessions may delete files inside writable
-roots and may access the managed primary runtime.
-
-In the native Windows CLI,
-`/sandbox-add-read-dir C:\absolute\path` grants later commands read access to
-an existing absolute directory. The command refreshes the current session's
-sandbox policy and is unavailable on other platforms.
-
-## Configuration diagnostics
-
-Since `0.144.0`, globally installed pnpm is detected so diagnostics and updates
-use the correct package manager.
-
-`/debug-config` prints configuration layers from lowest precedence upward,
-including enabled state, policy sources, and enforced constraints. Constraints
-can cover permitted approval policies, sandbox modes, MCP servers, residency,
-and experimental networking.
+Bedrock can obtain credentials from a configured command and refresh the cached credentials based on expiration.

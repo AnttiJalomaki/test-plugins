@@ -1,49 +1,79 @@
 # Desktop Operation and Networking
 
-## Safety boundary
+Release-source attribution: `6.7.0-6.8.5`; `2026-08-agopengps-release-notes`.
 
-AgOpenGPS is described as a demonstration/simulator system without built-in
-safety limits. Installers and operators must supply an independent method to
-stop automatic control and keep people clear. GNSS reception, RTK fix, coverage
-painting, or a responsive steering loop does not establish safe operation.
+## Installation and vehicle geometry
 
-## Portable Windows installation
+### Portable Windows installation
 
-Desktop releases are portable archives. Unblock the downloaded ZIP when needed,
-extract the whole archive to a normal writable directory, and run
-`AgOpenGPS.exe` from the extracted files. Do not run it from inside the archive.
-AgIO can be launched independently to separate communications faults from
-guidance application faults.
+If Windows blocks the release ZIP, unblock it in the file's Properties dialog before extracting the full archive to a writable directory. Run `AgOpenGPS.exe` from the extracted directory. [Installation guide](https://docs.agopengps.com/software/02.-Install-AgOpenGPS-and-AgIO/)
 
-## Section capacity and guidance
+### Vehicle and implement measurements
 
-The 6.8.5 desktop application supports either 16 individually sized sections or
-64 equal sections. It uses pure-pursuit guidance. Application support for 64
-sections does not by itself mean a connected controller has 64 physical outputs.
+Enter the measured wheelbase, hitch length, and antenna offsets in the vehicle setup, and match the positioning and heading settings to the antenna arrangement. Match the implement hitch geometry, width, and section order to the attachment, since incorrect measurements can shift guidance or coverage even with an RTK-fixed position. [AgOpenGPS orientation](https://docs.agopengps.com/software/04.-AgOpenGPS-Orientation/)
 
-## Layered AgIO diagnosis
+## Guidance and operator workflows
 
-Follow the data path in order:
+### Easy Drive
 
-1. Check incoming NMEA, parsed position, and fix status.
-2. Check the NTRIP connection and whether correction bytes arrive.
-3. Check the selected serial or UDP correction outputs.
-4. Check module status and traffic reaching the hardware.
-5. Investigate guidance and steering in AgOpenGPS only after the prior layers.
+6.8.4 introduces Easy Drive for temporary guidance without opening a field, using a rigid single-section tool with field-dependent features disabled. It saves no session data to disk and restores the original vehicle and tool settings on exit.
 
-AgIO's serial monitor can display and log traffic. `115200` baud is common for
-Teensy modules; `38400` is common for older Arduino modules. Its UDP monitor can
-filter or log NTRIP, NMEA, and UDP traffic, separating data that reaches AgIO
-from data that reaches hardware.
+### Tracks, boundaries, and headlands
 
-## Dedicated Ethernet subnet
+6.8.0 supports track import, boundary creation from tracks, and headland detection. 6.8.2 improves track import, and 6.8.4 redesigns track copying for touch input.
 
-Ethernet modules conventionally use `192.168.5.0/24`. Put the Windows Ethernet
-adapter and each uniquely addressed module on that subnet, enable UDP in AgIO,
-and avoid assigning two PC adapters to the same subnet.
+### ISOXML field workflows
 
-When traffic fails, verify physical link, adapter state and mask, unique module
-addresses, monitored ports and messages, and the board-specific network
-firmware. Working Wi-Fi or Internet connectivity says nothing about the
-dedicated module path.
+6.8.0 includes ISOXML support for field workflows. Use 6.8.3 or later for the corrected ISOXML guidance-pattern IDs.
 
+### Operator hotkeys
+
+6.8.0 provides hotkeys for operator actions.
+
+### Cancelling a triggered U-turn
+
+In 6.8.5, cancelling a U-turn after it has triggered restores the original guidance path.
+
+### Drive In distance with decimal commas
+
+In 6.8.5, Drive In accepts distance values in locales that use a comma as the decimal separator.
+
+## Cloud fields and field loading
+
+### AgShare cloud field loading
+
+6.8.3 adds cloud field loading. From 6.8.5 onward, AgShare downloads preserve local `Sections.txt`, Flags, Headland, and Contour data.
+
+### AgShare cloud field coordinates
+
+AgOpenGPS 6.8.6 corrects an east–west coordinate shear that could skew field geometry downloaded through AgShare Cloud Load. [6.8.6 release notes](https://github.com/AgOpenGPS-Official/AgOpenGPS/releases/tag/6.8.6)
+
+### Loading malformed section data
+
+6.8.6 handles malformed `Sections.txt` data during field loading without crashing.
+
+## Diagnostics and module networking
+
+### AgDiag
+
+6.8.0 provides AgDiag for diagnostics.
+
+### Standalone AgIO diagnostics
+
+Launch AgIO on its own to isolate communications problems. First verify incoming NMEA and live position and fix indicators, then check for an active NTRIP connection and incoming correction bytes if using RTK, and finally verify the selected serial or UDP output and target module status. [Installation guide](https://docs.agopengps.com/software/02.-Install-AgOpenGPS-and-AgIO/) · [AgIO orientation](https://docs.agopengps.com/software/03.-AgIO-Orientation/)
+
+### AgIO serial monitor and baud rates
+
+Use the serial monitor to display or log NMEA and module traffic. Match the port to the module firmware, which commonly uses `115200` baud on Teensy modules and `38400` on older Arduino modules. [Serial monitor](https://docs.agopengps.com/software/08.-Serial-Monitor/)
+
+### AgIO UDP monitor filters
+
+Use the UDP monitor to filter or log NTRIP, NMEA, and UDP traffic. Compare incoming traffic with the expected module traffic to narrow down where communication stops. [UDP monitor](https://docs.agopengps.com/software/07.-UDP-Monitor/)
+
+### Dedicated Ethernet subnet for modules
+
+On the wired module network, assign the Windows Ethernet adapter an unused address on the conventional `192.168.5.0/24` subnet (mask `255.255.255.0`), give each module a unique address on the same subnet, and enable UDP in AgIO. Keep other PC adapters off that subnet, and use an Ethernet switch if several modules need connections. [Ethernet setup](https://docs.agopengps.com/software/05.-Ethernet-Setup/)
+
+### Simulator handoff to live GPS
+
+Once a live GPS fix arrives, 6.8.6 ignores stray simulator coordinates that could otherwise overwrite the live position, cause jumps, and disengage autosteer.

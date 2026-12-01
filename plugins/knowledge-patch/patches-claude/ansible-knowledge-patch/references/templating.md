@@ -1,103 +1,83 @@
 # Templating, Values, and Conditionals
 
-## Trusted, single-pass templating
+## Trust and conditional evaluation
 
-In `2.19-2.20`, Jinja in a string is evaluated only when the string's source is
-trusted. Playbooks, vars files, and many inventory sources are trusted; facts
-and module results are not. Literal Jinja delimiters in an untrusted string do
-not make it executable, and attempting to use such content as a template emits
-a warning.
+### Trust in templates and conditionals
 
-Plugins that create a template string must explicitly apply trust. Plugins that
-transform one must preserve its trust metadata. Do not restore multi-pass
-evaluation: a template result is not recursively evaluated as another template.
+Source batch: `2.19-2.20`.
 
-Embedded templates outside Jinja string constants are errors. Embedded
-templates inside those constants warn. Write ordinary conditionals without
-Jinja delimiters; only a complete, trusted string expression is a supported
-exception.
+2.19 evaluates template strings only when tagged as trusted, so plugins must apply or preserve trust and `allow_unsafe_lookups` is ignored. Rewrite nested templates as single expressions and remove delimiters from conditions unless a whole-value template resolves to a trusted literal expression string.
 
-```yaml
-# Correct
-when: service_state == 'running'
+### Broken conditional compatibility
 
-# Do not use delimiters for an ordinary conditional
-when: "{{ service_state == 'running' }}"
-```
+Source batch: `2.19-2.20`.
 
-Test facts and module return values containing literal `{{ ... }}` to ensure
-they remain data rather than becoming executable expressions.
+2.19 makes non-boolean conditions errors by default. `ALLOW_BROKEN_CONDITIONALS` downgrades those errors to deprecation warnings and treats literal null or empty-string conditions as true.
 
-## Native values and strict boolean conditionals
+### Task conditional failures
 
-Templates in `2.19-2.20` always use Jinja native mode. A non-string result is
-not automatically stringified, and `None` is not generally replaced by an
-empty string. `set_fact` also preserves `yes`, `no`, `true`, and `false` as
-strings when those values were supplied as strings.
+Source batch: `2.21.2`.
 
-The following settings no longer alter that behavior:
+Errors evaluating task conditions such as `when`, `until`, or `failed_when` produce a descriptive task failure, preserve the task result, and can be handled with `ignore_errors`. A failure in `break_when` also preserves the loop structure and completed item results.
 
-- `DEFAULT_JINJA2_NATIVE`
-- `DEFAULT_NULL_REPRESENTATION`
-- `DEFAULT_UNDEFINED_VAR_BEHAVIOR`
-- `STRING_TYPE_FILTERS`
+### Conditional result fields
 
-Conditionals must return a boolean. A non-boolean result fails by default.
-`ALLOW_BROKEN_CONDITIONALS` can temporarily downgrade the failure to a
-deprecation warning for staged migration; in that compatibility mode, literal
-`None` and empty strings evaluate true. Make conversions and comparisons
-explicit rather than depending on those exceptional truthiness rules.
+Source batch: `2.21.2`.
 
-Ansible values stored by the engine may be subclasses of Python builtins.
-Before handing them to third-party libraries that reject subclasses, convert
-them to the corresponding plain Python type.
+A task using `break_when` or `changed_when` always gets the corresponding `break_when_result` or `changed_when_result` key. If evaluation fails and masks an existing exception, the result records it in `break_when_suppressed_exception` or `changed_when_suppressed_exception`.
 
-## Lazy templating and `omit`
+### Error handling across loop items
 
-Structures are templated lazily in `2.19-2.20`: only the portions that code
-accesses are evaluated. A bad expression may therefore fail when a member is
-read, rather than when its enclosing mapping or list is constructed.
+Source batch: `2.21.2`.
 
-`omit` is removed from its parent container during templating. In a loop, put
-`default(omit)` on the exact value that should disappear from the task's module
-arguments.
+A templated `ignore_errors` or `ignore_unreachable` that evaluates to true for any loop item applies to the whole task. Invalid `ignore_errors` values are treated as false.
 
-```yaml
-- ansible.builtin.user:
-    name: "{{ item.name }}"
-    shell: "{{ item.shell | default(omit) }}"
-  loop: "{{ users }}"
-```
+## Null, omitted, and undefined values
 
-A caller of `Templar.template()` must catch `AnsibleValueOmittedError` when the
-entire templated result is omitted.
+### Null values in templates and module arguments
 
-## Undefined values and markers
+Source batch: `2.19-2.20`.
 
-Custom Jinja plugins in `2.19-2.20` must explicitly opt in if they accept an
-undefined top-level argument. A plugin that calls `environment.getitem` must
-catch `MarkerError` and return a marker, or explicitly opt in to receiving
-marker values. Do not turn a marker into an ordinary successful value by
-accident.
+In 2.19, a single native expression can produce `None` and `DEFAULT_NULL_REPRESENTATION` is ignored. From 2.19.1, null nodes within a multi-node template render as empty text and a module argument declared as `str` receives an empty string for `None`.
 
-## Sandbox behavior
+### Omitted values in loops and plugins
 
-The standard Jinja sandbox replaces the immutable sandbox in `2.19-2.20`.
-Useful methods such as `list.append` and `dict.update` are available again,
-while attributes beginning with `_` and known side-effect methods remain
-blocked.
+Source batch: `2.19-2.20`.
 
-A `range()` object cannot be a final template result; consume it through a
-filter. Final `set` and `tuple` results are converted to lists.
+2.19 removes `omit` from parent containers as soon as they are templated, so reapply it at the task argument with `mode: "{{ item.mode | default(omit) }}"`. Plugins calling `Templar.template()` must catch `AnsibleValueOmittedError` when the entire result is omitted, and serialization fails if unresolved `omit` sentinels remain.
 
-In Jinja `set` or `with` blocks, containers passed to methods are copied. A
-mutation is discarded unless the method returns the changed value. Unobserved
-exceptions from those blocks are ignored in the same way as undefined values.
+### Undefined values in custom Jinja plugins
 
-## JSON conversion profiles
+Source batch: `2.19-2.20`.
 
-In `2.19-2.20`, `from_json`, `to_json`, and `to_nice_json` accept a `profile`
-argument. It defaults to `tagless`.
+2.19 propagates undefined inputs through filters, tests, and lookups unless the plugin opts in to receiving markers, and `DEFAULT_UNDEFINED_VAR_BEHAVIOR` is ignored. Plugins retrieving values with `environment.getitem` must opt in or handle `MarkerError` and return the marker.
 
-The template lookup's `convert_data` option no longer performs conversion.
-Apply `from_json` explicitly when lookup output must become structured data.
+## Mutation and bitwise operations
+
+### Template mutation and bitwise methods
+
+Source batch: `2.19-2.20`.
+
+2.19's sandbox allows `list.append` and `dict.update` and explicitly permits bitwise methods such as `{{ flags.__and__(4) }}`. In 2.20, passing a container created in a Jinja `set` or `with` block to a method passes a copy, so mutations must be returned to survive.
+
+## JSON and vaulted YAML serialization
+
+### JSON serialization profiles
+
+Source batch: `2.19-2.20`.
+
+In 2.19, `from_json`, `to_json`, and `to_nice_json` accept `profile` and default to `tagless`. Replace the deprecated module utility `json_dump` with `json.dumps` using an encoder class from `ansible.module_utils.common.json.get_encoder` as `cls`.
+
+### Rendering vaulted values as YAML
+
+Source batch: `2.21.2`.
+
+`to_yaml` and `to_nice_yaml` again decrypt vaulted values when rendering by default, so their output can contain plaintext secrets. Use the `vault_behavior` argument to control the rendering.
+
+## Managed file text
+
+### Runtime customization of ansible_managed
+
+Source batch: `2.19-2.20`.
+
+2.19 lets a regular `ansible_managed` variable control the text used by both the template action and lookup. Set it in inventory or play variables to migrate off the deprecated `DEFAULT_MANAGED_STR`.

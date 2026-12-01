@@ -1,69 +1,34 @@
 # Core WebAssembly Standard and Semantics
 
-Use this reference for Core Wasm modules, instructions, text format, and web
-embedding behavior. Source batch attributions are `wasm-2.0` and `wasm-3.0`.
+## Locate the current core specification
 
-## The evergreen standard model
+From `wasm-2.0-update-2`: starting with Wasm 2.0, the W3C Candidate
+Recommendation Draft serves as the current core standard and is updated in
+place for subsequent language versions. The upstream specification includes
+the latest corrections.
 
-WebAssembly 2.0 reached W3C Candidate Recommendation in December 2024 after
-the language specification was completed in early 2022. Starting with 2.0,
-the Candidate Recommendation is updated in place as an evergreen standard.
-The GitHub-hosted specification carries the newest fixes and formats.
+- [W3C draft](https://www.w3.org/TR/wasm-core-2/)
+- [Upstream specification](https://webassembly.github.io/spec/)
 
-Release 3.0 became the live standard. It completes memory64, multi-memory,
-garbage collection, typed references, tail calls, native exception handling,
-relaxed SIMD, a deterministic profile, and text annotations. The JavaScript
-embedding also adds string builtins.
+## Declare 64-bit addresses
 
-## Capabilities standardized by WebAssembly 2.0
+From `wasm-3.0`: memories and tables can declare `i64` as their address type.
+On the web, each 64-bit memory is capped at 16 GiB.
 
-WebAssembly 2.0 remains fully backward compatible while standardizing:
+## Dispatch exceptions to branch labels
 
-- 128-bit SIMD;
-- bulk memory and table operations;
-- multi-value results and block inputs;
-- first-class function and external references with multiple typed tables;
-- non-trapping float-to-integer conversions; and
-- sign-extension instructions.
+From `wasm-3.0`: an exception handler is a block with a dispatch list mapping
+tags to branch labels and can specify a catch-all label. A tag declares the
+types of the payload passed to its matching handler.
 
-## 64-bit memories and tables
+## Apply the deterministic execution profile
 
-A memory or table may use `i64` instead of `i32` as its address type. This
-expands the theoretical address space from 4 GiB to 16 EiB. Web embeddings
-still limit a 64-bit memory to 16 GiB.
+From `wasm-3.0`: engines that implement the deterministic profile use
+prescribed behavior for otherwise nondeterministic instruction results,
+including generated floating-point NaNs and relaxed SIMD edge cases.
 
-## Multiple memories
+## Carry custom text annotations
 
-One module may define or import multiple memories and access them directly,
-including copying data between memories. Multi-memory removes the former
-limitation faced by module-merging tools and permits intentionally separate
-address spaces.
-
-## Native exception dispatch
-
-Exception tags declare payload data. Handler blocks use dispatch lists made of
-tag/label pairs or catch-all labels to select where execution continues after
-a throw. This gives Wasm portable in-module exception handling without an
-escape to the host.
-
-## Deterministic execution profile
-
-The deterministic profile defines behavior for instructions whose ordinary
-semantics permit multiple results. It currently covers floating-point NaN
-generation and relaxed SIMD edge cases.
-
-Reproducibility applies between platforms that choose to implement the
-profile. Outside it, relaxed SIMD may select any outcome allowed by the base
-semantics.
-
-## Custom text annotations
-
-The text format supports generic annotations that implementations may ignore,
-analogous to binary custom sections. Core Wasm assigns them no meaning, so a
-downstream standard can define concrete annotations.
-
-## JavaScript string builtins
-
-The JavaScript API provides an importable primitive library. A Wasm module can
-use it to access and manipulate JavaScript strings passed as external
-references.
+From `wasm-3.0`: the text format can carry annotations analogous to binary
+custom sections. Downstream standards can define their meaning, and a Wasm
+implementation can ignore them.

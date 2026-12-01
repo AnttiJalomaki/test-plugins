@@ -8,211 +8,197 @@ metadata:
 ---
 
 
-# Cargo Knowledge Patch
+# Cargo knowledge patch
 
-Use this skill when changing Cargo manifests, configuration, dependency
-workflows, builds, workspaces, packaging, publishing, Cargo scripts, or
-unstable Cargo features. Inspect the repository and installed toolchain before
-applying the guidance: project manifests, lockfiles, configuration, tests, and
-observed behavior take precedence.
+Use this skill when changing Cargo manifests or configuration, upgrading build
+automation, publishing workspace packages, or working with Cargo's nightly features.
+Read the relevant topic reference for version-specific behavior and examples.
 
-## Working method
-
-1. Run `cargo --version` and identify whether the repository pins a toolchain.
-2. Inspect `Cargo.toml`, `Cargo.lock`, `.cargo/config.toml`, workspace
-   manifests, and CI commands relevant to the task.
-3. Separate stable behavior from features that still require nightly Cargo
-   and `-Z` flags.
-4. Check the compatibility and removal notes before copying an older command
-   line or configuration key.
-5. Open the task-specific reference from the index and preserve the
-   repository's minimum supported Rust version.
-6. Validate manifest and configuration changes with the narrowest applicable
-   Cargo command before running the full project test suite.
-
-## Reference index
+## Topic references
 
 | Reference | Topics |
 | --- | --- |
-| [upgrades-and-compatibility.md](references/upgrades-and-compatibility.md) | Security fixes, removals, deprecations, changed defaults, platform requirements, migration hazards |
-| [configuration-networking-and-cache.md](references/configuration-networking-and-cache.md) | Configuration merging and includes, cache cleanup, Git and SSH, proxies, runners, warning policy |
-| [builds-targets-and-artifacts.md](references/builds-targets-and-artifacts.md) | Editions, targets, build directories, rustc and rustdoc, profiles, doctests, artifacts, cleaning |
-| [workspaces-dependencies-and-metadata.md](references/workspaces-dependencies-and-metadata.md) | Workspaces, feature unification, dependency trees, metadata, vendoring, target filtering |
-| [packaging-publishing-and-registries.md](references/packaging-publishing-and-registries.md) | Package validation, archives, workspace publishing, registry data and APIs |
-| [scripts-build-scripts-and-subcommands.md](references/scripts-build-scripts-and-subcommands.md) | Cargo scripts, build-script environment and metadata, external subcommands, completions and help |
-| [unstable-analysis-and-lints.md](references/unstable-analysis-and-lints.md) | Build analysis, timings, SBOM data, Cargo lints, unit graphs, experimental build controls |
+| [Upgrades and compatibility](references/upgrades-and-compatibility.md) | Extraction security, runtime libraries, manifest compatibility, automatic fixes, removed options, lockfile formats |
+| [Configuration, networking, and cache](references/configuration-networking-and-cache.md) | Includes, precedence, relative paths, jobs, TLS, SSH, Git fetching, cache cleanup, terminal output |
+| [Builds, targets, and artifacts](references/builds-targets-and-artifacts.md) | Host and custom targets, compiler flags, linking, build directories, cleanup, tests, documentation |
+| [Packaging, publishing, and registries](references/packaging-publishing-and-registries.md) | Workspace publication, archive contents, VCS checks, credentials, registry protocols, installation |
+| [Scripts, build scripts, and subcommands](references/scripts-build-scripts-and-subcommands.md) | Embedded manifests, script paths, build-script environment and metadata, completion, JSON output, Cargo library APIs |
+| [Unstable analysis, lints, and build controls](references/unstable-analysis-and-lints.md) | Warning policy, Cargo lints, timing reports, build analysis, standard-library builds, compiler controls, SBOMs |
+| [Workspaces, dependencies, and metadata](references/workspaces-dependencies-and-metadata.md) | Feature unification, dependency trees, patches, metadata, lockfile relocation, updates, cooldowns, vendoring |
 
-## Breaking changes and migration checks
+## Upgrade and migration checks
 
-### Upgrade vulnerable Cargo installations
+On Unix-like systems, use a toolchain patched for both crate-extraction vulnerabilities
+that can change permissions outside the extraction directory: CVE-2026-33055 and
+CVE-2026-33056. Official Rust-distribution Cargo binaries require `libatomic` on
+32-bit platforms; Cargo depends on OpenSSL 3.
 
-Treat crate extraction as a security boundary. Affected older Cargo versions on
-Unix-like systems can allow malicious archives to alter permissions outside
-the extraction tree. Use a toolchain containing the extraction fix before
-handling untrusted crates.
+Cargo warns about `edition` in target tables such as `[[bin]]`; set it under
+`[package]`. New TOML 1.1 syntax in `Cargo.toml` requires Cargo 1.94 or later for
+development; Cargo publishes a manifest older TOML parsers can still read.
 
-### Replace removed interfaces
+`cargo fix` and `cargo clippy --fix` select the same default targets as `cargo check`.
+Use `--all-targets` to fix all targets. `--edition` and `--edition-idioms` still
+imply `--all-targets`.
 
-- Replace the removed unstable `build-plan` feature with plumbing commands,
-  `--unit-graph`, or structured build-analysis logs.
-- Replace removed unstable `--out-dir` with `--artifact-dir`.
-- Replace removed `--lockfile-path` command-line usage with
-  `resolver.lockfile-path` under `-Zlockfile-path`, while accounting for
-  command-specific behavior.
-- Do not pass a format value to `--timings`; use build-analysis logs for
-  machine-readable data and `cargo report timings` for an HTML report.
-- For public dependencies, use `cargo tree --edges public`, not the earlier
-  `--depth public` spelling.
+```console
+cargo fix --all-targets
+cargo clippy --fix --all-targets
+```
 
-### Recheck changed defaults
+`cargo fix --allow-dirty` also permits staged changes. `cargo fix --edition`
+migrates Rust 2024 workspace dependencies with a virtual root manifest.
+`cargo fix` skips compiler suggestions requiring edits to more than one file.
+With `cargo fix --broken-code`,
+applied edits remain on disk even if the edited code fails to compile.
 
-- `cargo fix` and `cargo clippy --fix` operate on default targets unless
-  `--all-targets` is requested. Edition migration modes still imply all
-  targets.
-- `cargo publish` does not retain the generated `.crate` archive. Run
-  `cargo package` when a local archive is required.
-- `cargo metadata` is independent of `CARGO_BUILD_TARGET`; use
-  `--filter-platform` when platform filtering is required.
-- `cargo install` ignores a configured `resolver.lockfile-path`.
-- `cargo package` includes `Cargo.lock`, but `--exclude-lockfile` can skip
-  verification of a present lockfile.
+| Removed or deprecated interface | Supported guidance |
+| --- | --- |
+| `cargo publish --token` | Soft-deprecated; use a registry credential provider, such as `cargo:token` with `CARGO_REGISTRY_TOKEN` for crates.io. |
+| Unstable `--out-dir` | Use `--artifact-dir` to copy final artifacts to a chosen directory. |
+| `--timings=<FMT>` | Use `cargo build --timings` for current-build HTML or nightly `-Zbuild-analysis` logs for machine-readable data. |
+| `--lockfile-path` | Use `resolver.lockfile-path` in Cargo configuration. |
+| `cargo build --build-plan` | Removed from nightly Cargo. |
+| `CARGO_RUSTC_CURRENT_DIR` | Removed; nightly `-Zroot-dir` configures the directory from which Cargo invokes rustc. |
 
-### Audit configuration layering
+Cargo warns about a relative `install.root` without a trailing slash. This form
+currently resolves against the working directory and is slated to become
+config-relative. `cargo init` rejects the home directory; use `cargo init my-project`
+to initialize a project inside it.
 
-Program-and-argument settings such as runners, credential providers,
-credential aliases, and documentation browsers are atomic values when
-configuration layers merge. Nested non-mergeable lists replace rather than
-merge, and a `--config` value takes precedence over the corresponding
-environment value.
+## Configuration composition
 
-## High-value stable features
+Higher-priority configuration replaces the entire program path and argument list
+for `registry.credential-provider`, `registries.*.credential-provider`,
+`target.*.runner`, `host.runner`, `credential-alias.*`, and `doc.browser`.
+For lists replaced as a unit, `--config` takes precedence over
+environment variables, and nested lists also replace the lower-priority value.
 
-### Control build output and warnings
+The top-level `include` key works on stable Cargo; drop `-Zconfig-include`.
+Use an array, such as `include = ["common.toml"]`; the single-string shorthand
+was removed. An optional include can be absent without an error:
+
+```toml
+include = [{ path = "local.toml", optional = true }]
+```
+
+Include paths must be literal, end in `.toml`, and resolve relative to the file
+containing `include`. Nested includes are recursive; later array entries override
+earlier ones, and the including file's settings merge last. Cargo 1.97 resolves
+relative `[env]` paths against the defining file when using includes and normalizes
+`..` in included configuration paths.
+
+Config-relative paths in `--config <path>` files resolve from two directories above
+the file. Set `CARGO_HOME`, `RUSTUP_HOME`, and `RUSTUP_TOOLCHAIN` in the invoking
+environment; Cargo rejects them in its `[env]` table.
+
+## Build output and compiler behavior
+
+`build.build-dir` works on stable Cargo; its internal layout may change between
+releases. The template below puts each workspace's intermediate artifacts under
+the shared Cargo cache:
 
 ```toml
 [build]
-build-dir = "build"
-warnings = "deny"
+build-dir = "{cargo-cache-home}/build/{workspace-path-hash}"
 ```
 
-`build.build-dir` relocates intermediate artifacts, but its internal layout is
-not a supported interface. `build.warnings` accepts `warn`, `allow`, or `deny`;
-the environment equivalent is `CARGO_BUILD_WARNINGS`. Warning policy does not
-change compiler flags used to identify cached artifacts.
+`{workspace-root}` expands to the workspace root; `{cargo-cache-home}` expands to
+`CARGO_HOME`. The nightly `workspace-path-hash` behavior resolves symlinks before
+hashing the workspace path. Cargo 1.100's default intermediate layout groups files
+by build step and puts the build-configuration hash in the parent directory name;
+scripts and tests reading the build directory may need path updates.
 
-### Reuse shared configuration
+`cargo publish` treats `.crate` archives as intermediate artifacts, including when
+`build.build-dir` is unset. Use `cargo package` to keep an archive as a final artifact.
+Package verification uses the workspace's target directory.
 
-Top-level `include` can compose Cargo configuration files:
+`cargo clean --workspace` removes workspace members' build artifacts only.
+Cargo 1.97 honors `build.target` during cleanup and validates explicit
+`--target-dir` directories before removal; a missing explicit directory is a
+successful no-op.
 
-```toml
-include = ["../shared/cargo.toml"]
-```
-
-Nightly optional includes use list form with `{ path, optional = true }`.
-Do not use glob or template syntax for include paths.
-
-### Select the current host portably
-
-Use `host-tuple` where Cargo accepts a target:
+Trailing flags after `cargo rustc --` override conflicting `RUSTFLAGS`:
 
 ```console
-cargo build --target host-tuple
-cargo metadata --filter-platform host-tuple
+RUSTFLAGS='-Copt-level=1' cargo rustc --lib -- -Copt-level=2
 ```
 
-This avoids hard-coding the host target triple.
+Use `host-tuple` in `--target` or `build.target` to select the local host triple.
+Use nightly `-Zjson-target-spec` when passing a custom JSON target specification.
 
-### Use current command conveniences
+## Publishing and dependency management
 
-`-m` is the short form of `--manifest-path`:
-
-```console
-cargo build -m crates/app/Cargo.toml
-```
-
-`cargo clean --workspace` limits cleaning to workspace members. An explicit
-`cargo clean --target-dir` now rejects paths that do not resemble Cargo target
-directories.
-
-### Publish related workspace crates
+Publish multiple workspace members together, including members that depend on each
+other. Packages upload separately, so a server error can leave some members published.
 
 ```console
 cargo publish --workspace
-cargo publish -p core -p app
+cargo publish -p foo -p bar
 ```
 
-Cargo can order and publish workspace crates that depend on one another.
-Publishing is not transactional: a registry failure can leave only part of
-the requested set published.
+`cargo package` always includes `Cargo.lock`, including for libraries.
+`cargo package --exclude-lockfile` skips verification of an existing lockfile.
+`cargo package -p <member>` packages only selected members; name the package in the
+current directory explicitly if it also belongs in the selection.
 
-### Configure proxy trust
+Setting `package.include` bypasses both repository and global Git ignore rules.
+Packaging checks external readme and license files, symlinks pointing outside the
+package root, and dirty workspace manifests. A build script creating even an empty directory in packaged
+sources can fail verification.
 
-```toml
-[http]
-proxy-cainfo = "proxy-ca.pem"
+Use `resolver.lockfile-path` on stable Cargo 1.97 and drop `-Zlockfile-path`.
+The configured path must end in `Cargo.lock`. With nightly `-Zlockfile-path`,
+`cargo install` honored the setting in Cargo 1.95, while Cargo 1.96 ignores it.
+
+`cargo tree --depth workspace` shows only dependencies that are workspace members.
+For nightly public-dependency trees, `--edges public` replaces `--depth public`
+with `-Zpublic-dependency`. `cargo metadata` ignores `CARGO_BUILD_TARGET`.
+
+Cargo 1.100 dependency cooldowns use `registry.global-min-publish-age` and apply
+only to versions with `pubtime` in their index entries. `cargo install` bypasses
+the cooldown for the installed crate and its dependencies. The dependency reference
+contains the precise-update override and publication-cutoff guidance.
+
+## Warning policy and build analysis
+
+`build.warnings` works on stable Cargo 1.97 and defaults to `warn`.
+Use `CARGO_BUILD_WARNINGS` for one invocation:
+
+```console
+CARGO_BUILD_WARNINGS=deny cargo check
 ```
 
-Use `http.proxy-cainfo` for the CA bundle used by TLS connections through a
-proxy. Keep registry API URLs free of a trailing slash.
+The policy applies only to local packages. `allow` leaves denied diagnostics and
+hard warnings visible. `deny` turns warning summaries into errors and stops on
+denied warnings unless `--keep-going` is passed.
 
-### Set profile and target behavior
+Cargo 1.100 enables `cargo::unused_dependencies` at `warn` by default on stable;
+configure its level in `[lints.cargo]`. Warnings require a build covering every
+target that could use the dependency. `cargo check --bin foo` can miss unused
+`[dependencies]` in a multi-binary package; `[dev-dependencies]` are skipped entirely.
 
-Profiles accept an immediate-abort panic strategy:
+Nightly `-Zbuild-analysis` records timings and rebuild reasons across invocations,
+with JSON Lines logs under `~/.cargo/log/` and a separate file per invocation.
+Use `cargo report sessions`, `cargo report rebuilds`, and `cargo report timings`
+with that feature to inspect saved sessions, rebuild reasons, and HTML timing reports.
 
-```toml
-[profile.release]
-panic = "immediate-abort"
-```
+## Scripts, build scripts, and cache maintenance
 
-Target tables selected by cfg expressions can set `rustdocflags`:
+With nightly `-Zscript`, `cargo add` and `cargo remove` edit a script's embedded
+manifest when passed the script as `--manifest-path`. Scripts ignore surrounding
+workspaces and discover configuration from the script's directory.
+On unreleased nightly, every embedded-manifest mutation writes an explicit edition.
 
-```toml
-[target.'cfg(unix)']
-rustdocflags = ["--cfg", "docsrs"]
-```
+Cargo sets `CARGO_CFG_FEATURE` for `build.rs` with the package's activated features.
+`cargo::rerun-if-env-changed=VAR` also responds to changes through Cargo's `[env]`.
+Nightly `multiple-build-scripts` exposes each script's output as `<script-name>_OUT_DIR`.
+With nightly `-Zany-build-script-metadata`, build scripts can emit metadata even
+when the package has no `links` key; it reaches dependents as `CARGO_DEP_<name>_<key>`.
 
-Boolean literals are valid cfg predicates in manifests and configuration.
-
-## Build scripts and Cargo scripts
-
-Build scripts receive activated features through `CARGO_CFG_FEATURE` and the
-profile's debug-assertion state through `CARGO_CFG_DEBUG_ASSERTIONS`.
-`rerun-if-env-changed` observes values supplied through Cargo's `[env]`
-configuration.
-
-Cargo-script behavior remains gated by `-Zscript`. Script configuration and
-lockfiles are relative to the script, scripts ignore enclosing workspaces, and
-their manifests accept only script-valid fields with strict frontmatter
-fences. Read the scripts reference before relying on build-directory or
-lockfile placement.
-
-## Nightly feature discipline
-
-Do not remove a required `-Z` flag merely because a related component became
-stable. The following areas still include unstable controls:
-
-- feature unification and public-dependency handling;
-- standard-library builds and custom JSON target specifications;
-- multiple build scripts and arbitrary build-script metadata;
-- Cargo lints, Unicode diagnostics, and mergeable rustdoc information;
-- build analysis, section timings, SBOM precursors, and experimental build
-  directory layout;
-- Cargo scripts, configurable lockfile paths, and artifact dependencies.
-
-Confirm the exact flag and current behavior in the relevant reference. Keep
-nightly-only configuration isolated when stable Cargo must still parse the
-project.
-
-## Validation checklist
-
-- Confirm the installed Cargo version and pinned toolchain.
-- Parse all touched manifests and configuration with the project's supported
-  toolchains.
-- Run `cargo metadata` after workspace, dependency, feature, or target changes.
-- Run `cargo package --list` when package contents change.
-- Run `cargo package` when archive generation or publication readiness matters.
-- Test both host and cross-target paths when runners, doctests, build scripts,
-  or target-specific flags change.
-- Treat registry publishing as externally visible and non-atomic.
-- Avoid depending on internal target or build-directory layouts.
-- Record why an unstable flag is needed and which commands require it.
+Global cache cleanup removes network downloads after three months without access
+and locally obtained files after one month. It is skipped with `--offline` or
+`--frozen`. Only Cargo 1.78 and newer record the accesses used for cleanup; set
+`cache.auto-clean-frequency = "never"` to retain entries used only by older versions.
+The default cleanup-check cadence is `"1 day"`; `"always"` checks on every eligible
+command, and durations such as `"1 week"` configure another cadence.

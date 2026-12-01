@@ -2,9 +2,9 @@
   "patch": "gazebo-sim-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T06:25:49Z",
+  "built_at": "2026-12-01T01:11:56Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "9.1.0": {
@@ -22,7 +22,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "jetty-migration": {
+    "10": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "10.0.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -32,7 +37,7 @@
       "codex": "gaps",
       "build": "included"
     },
-    "10.0.0": {
+    "jetty-migration": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -51,7 +56,34 @@
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "gazebo-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gz-sim10-migration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "jetty-release-notes": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "qt6-plugin-migration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-gazebo-sim-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "10"
+  ]
 }

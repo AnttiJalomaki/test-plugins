@@ -1,46 +1,69 @@
 # Scenes, Interoperability, and Diagnostics
 
-## Bridge SwiftUI scenes into UIKit and AppKit apps
+## App scenes and utility panels
 
-Scene bridging lets apps with UIKit or AppKit lifecycles request SwiftUI-only
-scenes, including `MenuBarExtra` and `ImmersiveSpace`, and apply SwiftUI scene
-modifiers.
+### Assistive Access scene
 
-The platform-specific types for hosting and presenting these scenes are
-`UIHostingSceneDelegate` for UIKit and `NSHostingSceneRepresentation` for
-AppKit.
+*Source: `swiftui-2025`.*
 
-## Use specialized scene contexts
+On iOS 26, add `AssistiveAccess { SimplifiedContentView() }` alongside your `WindowGroup` in `App.body` to supply a dedicated interface when the app runs in Assistive Access.
 
-New scene contexts include:
+### Remote immersive rendering
 
-- `AssistiveAccess { ... }` on iOS 26.
-- macOS `RemoteImmersiveSpace`, which renders stereo content on Vision Pro.
-- Widget `@Environment(\.levelOfDetail)`, with values including `.default` and
-  `.simplified`.
+*Source: `swiftui-2025`.*
 
-## Integrate RealityKit and AppKit
+Use the macOS `RemoteImmersiveSpace` scene with CompositorServices to render stereo content on a visionOS 26 headset. The Mac app can receive input events and use hover effects in the remote space.
 
-A RealityKit entity can own a `PresentationComponent`. Its binding,
-configuration, and SwiftUI content present a popover, and observable entity
-changes can drive SwiftUI views.
+### Utility window visibility
 
-AppKit integration supports SwiftUI-backed sheets and
-`NSGestureRecognizerRepresentable`.
+*Source: `swiftui-updates`.*
 
-## Diagnose SwiftUI update performance
+Declare a `UtilityWindow` scene for a macOS utility panel and use `WindowVisibilityToggle` to let people show or hide it.
 
-Instruments 26's SwiftUI template records traces only against a current OS. Its
-timeline includes:
+## UIKit and AppKit integration
 
-- Update Groups
-- Long View Body Updates
-- Long Representable Updates
-- Other Long Updates
+### Hosting SwiftUI scenes in UIKit and AppKit
 
-Orange and red events are progressively more likely to contribute to a hitch or
-hang. Drill from an update into Time Profiler to inspect its CPU work.
+*Source: `framework-updates`.*
 
-Ordinary SwiftUI call stacks do not always reveal why work happened. Use the
-Cause & Effect graph to follow gestures, state changes, creation edges, and
-observation dependencies to the updates they trigger.
+Use `UIHostingSceneDelegate` in UIKit or `NSHostingSceneRepresentation` in AppKit to host and present SwiftUI scenes.
+
+### SwiftUI hosting in Interface Builder
+
+*Source: `wwdc25-whats-new`.*
+
+On macOS 26, use `NSHostingView` in Interface Builder to embed SwiftUI content in an AppKit interface.
+
+### Bridging SwiftUI environment values and UIKit traits
+
+*Source: `swiftui-updates`.*
+
+Conform an environment key to `UITraitBridgedEnvironmentKey` to bridge a SwiftUI environment value to its corresponding UIKit trait.
+
+### AppKit gesture recognizers
+
+*Source: `swiftui-updates`.*
+
+Conform a wrapper to `NSGestureRecognizerRepresentable` to attach an AppKit gesture recognizer to a SwiftUI view.
+
+## Widgets and accessibility
+
+### Widget detail levels
+
+*Source: `swiftui-2025`.*
+
+Read `@Environment(\.levelOfDetail) private var levelOfDetail: LevelOfDetail` in a widget view with `WidgetKit` imported. Use `.simplified` to show fewer details and `.default` for the regular layout.
+
+### Localized color names for accessibility
+
+*Source: `swiftui-updates`.*
+
+Use the `accessibilityName:` interpolation to produce a localized description of a SwiftUI color, for example `.accessibilityLabel(Text("\(accessibilityName: swatchColor)"))`.
+
+## Development tools
+
+### Exporting SwiftUI coding skills
+
+*Source: `swiftui-2026`.*
+
+Run `xcrun agent skills export` with Xcode 27 to export its bundled SwiftUI coding skills as Markdown for use in other tools.

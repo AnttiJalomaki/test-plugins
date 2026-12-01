@@ -1,63 +1,69 @@
 # JSON Compatibility and Value APIs
 
-## Dependency and serialization compatibility
+## Quote keys in externally tagged enum objects
 
-### Keep Serde at the required dependency floor
+Since `serde_json` 1.0.150, deserializing an externally tagged enum from
+a JSON object rejects non-string keys. Quote the variant name, as in
+`{"Count": 3}`.
 
-`serde_json` 1.0.145 and newer require Serde 1.0.220 or newer. Upgrade Serde
-with it:
+## Check number behavior
 
-```toml
-[dependencies]
-serde = "1.0.220"
-serde_json = "1.0.145"
+### Number strings with arbitrary precision
+
+With `arbitrary_precision` enabled, `serde_json` 1.0.149 aligns its number
+strings with `zmij`'s formatting. Tests that compare JSON number strings
+byte for byte may need updated expectations.
+
+### Negative zero with arbitrary precision
+
+With `arbitrary_precision` enabled, `serde_json` 1.0.152 preserves the
+negative sign when parsing the JSON number `-0`
+(batch `2026-10-serde-rs-json-release-notes`).
+
+### Compare finite numbers with infinity
+
+In `serde_json` 1.0.152, large finite non-integer numbers in a `Value`
+compare unequal to `f32::INFINITY` even when converting them to `f32`
+would overflow (batch `2026-10-serde-rs-json-release-notes`).
+
+## Check invalid UTF-8 error locations
+
+In `serde_json` 1.0.153, parsing errors for invalid UTF-8 point to the
+first bad byte. Tests that assert the error location may need updated
+expectations (batch `2026-10-serde-rs-json-release-notes`).
+
+## Use a borrowed default for a missing field
+
+Since `serde_json` 1.0.142, `&serde_json::Value` implements `Default`,
+so a missing field lookup can use `unwrap_or_default()` and return
+a borrowed value.
+
+```rust
+use serde_json::{json, Value};
+
+let settings = json!({});
+let timeout: &Value = settings.get("timeout").unwrap_or_default();
 ```
 
-If an older Serde version must remain pinned, keep `serde_json` below 1.0.145.
+## Work with JSON object maps
 
-### Convert non-string enum object keys before serialization
+### Parse object text into a map
 
-As of `serde_json` 1.0.150, serializing a JSON object rejects enum keys whose
-Serde representation is not a string. Convert data-carrying or otherwise
-non-string enum keys to explicit strings before serialization.
-
-Do not depend on a non-string enum representation being accepted as a JSON
-object key.
-
-### Audit textual output from arbitrary-precision numbers
-
-With `arbitrary_precision` enabled, `serde_json` 1.0.149 aligns number strings
-with `zmij` formatting. Numerically equivalent output can have different text.
-
-Recheck every byte-for-byte consumer during an upgrade, including:
-
-- snapshots and golden output;
-- signatures;
-- hashes;
-- other exact-text comparisons.
-
-## Parse and deserialize object maps directly
-
-### Parse JSON object text with `FromStr`
-
-Since `serde_json` 1.0.143, `Map<String, Value>` implements `FromStr`. Parse
-object text with `.parse()` instead of parsing a `Value` and then extracting
-its object:
+Since `serde_json` 1.0.143, `serde_json::Map<String, Value>` implements
+`FromStr`, so you can call `.parse()` on JSON object text.
 
 ```rust
 use serde_json::{Map, Value};
 
-let object: Map<String, Value> =
-    r#"{"enabled":true}"#.parse().unwrap();
-assert_eq!(object.get("enabled"), Some(&Value::Bool(true)));
+let fields: Map<String, Value> = r#"{"enabled":true}"#.parse().unwrap();
 ```
 
-### Decode typed data from an existing object map
+### Deserialize from an owned or borrowed map
 
 Since `serde_json` 1.0.131, both `Map<String, Value>` and
-`&Map<String, Value>` implement `Deserializer` and `IntoDeserializer`. Decode
-typed data directly from a map without wrapping it in `Value::Object` or
-converting it back to JSON text:
+`&Map<String, Value>` implement `Deserializer` and `IntoDeserializer`.
+Pass a map directly to `Deserialize::deserialize`, or pass a reference
+to keep the map available for reuse (batch `serde-json-value-apis`).
 
 ```rust
 use serde::Deserialize;
@@ -68,63 +74,50 @@ struct Config {
     enabled: bool,
 }
 
-let mut map = Map::new();
-map.insert("enabled".into(), Value::Bool(true));
-let config = Config::deserialize(map).unwrap();
+let fields: Map<String, Value> = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+let config = Config::deserialize(&fields).unwrap();
 assert!(config.enabled);
+assert!(fields.contains_key("enabled"));
 ```
 
-Pass an owned map when it can be consumed. Use the borrowed implementation
-when the caller must retain the map.
+### Clone and debug object iterators
 
-## Use value and raw-fragment conveniences
+Since `serde_json` 1.0.143, the iterator returned by
+`serde_json::Map::iter()` implements `Clone` and `Debug`.
+Cloning it gives an independent iterator over the remaining entries
+from the same position.
 
-### Default a missing borrowed value to JSON null
+## Work with raw JSON
 
-Since `serde_json` 1.0.142, `&Value` implements `Default`. This makes
-`Option<&Value>::unwrap_or_default()` return a shared JSON null without
-allocating or modifying the source value:
+### Use static raw literals
 
-```rust
-use serde_json::{json, Value};
-
-let document = json!({});
-let missing: &Value = document.get("missing").unwrap_or_default();
-assert!(missing.is_null());
-```
-
-This is a read-only fallback; it does not insert a value into the source
-object.
-
-### Reuse static raw JSON literals
-
-Since `serde_json` 1.0.134, `RawValue` provides associated constants for
-`null`, `true`, and `false`. Use them to avoid allocation or parsing when one
-of those raw fragments is needed:
+With the `raw_value` feature, `serde_json` 1.0.134 adds `RawValue::NULL`,
+`RawValue::TRUE`, and `RawValue::FALSE`. Each is a `&'static RawValue`
+usable directly where a raw JSON literal is required
+(batch `serde-json-value-apis`).
 
 ```rust
 use serde_json::value::RawValue;
 
-let raw: &'static RawValue = RawValue::NULL;
-assert_eq!(raw.get(), "null");
+let raw: &'static RawValue = RawValue::FALSE;
+assert_eq!(raw.get(), "false");
 ```
 
-The corresponding associated constants cover all three literal values.
+### Wrap an owned string without JSON validation
 
-## Sort object keys in place
+With `raw_value` enabled, `serde_json` 1.0.151 provides
+`serde_json::value::RawValue::from_string_unchecked`, which wraps an
+owned `String` as raw JSON without validating it. Use it only when
+the string is already known to contain exactly one valid JSON value.
 
-Since `serde_json` 1.0.129:
+## Preserve object key order in no_std builds
 
-- `Map::sort_keys()` sorts one object.
-- `Value::sort_all_objects()` recursively sorts every object in a JSON tree.
+Starting in `serde_json` 1.0.154, `preserve_order` keeps JSON object keys
+in insertion order in `no_std` builds. Disable default features and
+enable `alloc` and `preserve_order`
+(batch `2026-10-serde-rs-json-release-notes`).
 
-```rust
-let mut value = serde_json::json!({
-    "z": {"b": 1, "a": 2},
-    "a": 0,
-});
-value.sort_all_objects();
+```toml
+[dependencies]
+serde_json = { version = "1.0.154", default-features = false, features = ["alloc", "preserve_order"] }
 ```
-
-Use the recursive form when deterministic key order is required throughout
-nested output.

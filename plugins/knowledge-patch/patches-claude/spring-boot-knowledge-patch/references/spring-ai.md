@@ -1,85 +1,35 @@
 # Spring AI
 
-All items in this reference correspond to the `spring-ai-1.0.0` batch.
+## Dependencies and ingestion
 
-## Dependency management and migration
+### GA dependency and upgrade recipe
 
-Spring AI GA artifacts are available from Maven Central. Import the BOM to align
-versions:
+(spring-ai-1.0.0) Import `org.springframework.ai:spring-ai-bom:1.0.0` from Maven Central in Maven's `<dependencyManagement>` with type `pom` and scope `import`. An OpenRewrite recipe can apply many of the code changes needed when upgrading to GA. [Migration recipe](https://github.com/arconia-io/arconia-migrations/blob/main/docs/spring-ai.md)
 
-~~~xml
-<dependencyManagement>
-    <dependencies>
-        <dependency>
-            <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-bom</artifactId>
-            <version>1.0.0</version>
-            <type>pom</type>
-            <scope>import</scope>
-        </dependency>
-    </dependencies>
-</dependencyManagement>
-~~~
+### Vector-store ingestion sources
 
-An OpenRewrite recipe from Arconia can automate many migrations to the GA API.
+(spring-ai-1.0.0) Use pluggable `DocumentReader` adapters to bring data from web pages, Kafka, MongoDB, or JDBC sources into the vector-store ETL pipeline for chunking, metadata enrichment, and embedding.
 
-## Advisors and retrieval-augmented generation
+## Memory, evaluation, and telemetry
 
-The `ChatClient` Advisor API is an interceptor chain. Advisors can modify an
-incoming prompt to add retrieved context or conversation memory.
+### Persistent and semantic chat memory
 
-- Use `QuestionAnswerAdvisor` for basic retrieval-augmented generation.
-- Use `RetrievalAugmentationAdvisor` for a modular, more sophisticated RAG
-  pipeline.
+(spring-ai-1.0.0) `MessageWindowChatMemory` keeps a sliding window of recent messages and delegates persistence to a `ChatMemoryRepository`. Repository implementations are available for JDBC, Cassandra, and Neo4j. Use `VectorStoreChatMemoryAdvisor` to retrieve semantically similar past messages by vector search.
 
-## Retrieval and ingestion
+### Answer evaluation
 
-Vector stores share a SQL-like metadata-filter expression language and expose
-store-native query escape hatches.
+(spring-ai-1.0.0) Use `RelevancyEvaluator` to check a response against the user question and retrieved context with a customizable judging prompt. Use `FactCheckingEvaluator` to check whether a supplied document supports a claim.
 
-The ETL framework is configurable and pluggable:
+### AI request telemetry
 
-- `DocumentReader` implementations read files, web pages, GitHub, object storage,
-  Kafka, MongoDB, and JDBC sources.
-- Pipeline stages support chunking, metadata enrichment, and embedding generation.
+(spring-ai-1.0.0) Spring AI's Micrometer instrumentation covers model latency, input and output token counts, tool calls, and retrievals. Micrometer Tracing provides spans for the steps of a model interaction.
 
-## Conversation memory
+## MCP tools and authorization
 
-`ChatMemory` manages message history. `MessageWindowChatMemory` retains the most
-recent N messages and delegates persistence to `ChatMemoryRepository`. Repository
-implementations are provided for JDBC, Cassandra, and Neo4j.
+### MCP client and server starters
 
-`VectorStoreChatMemoryAdvisor` takes a different approach: it recalls semantically
-similar messages through vector search.
+(spring-ai-1.0.0) Add `spring-ai-starter-mcp-client` to auto-configure a client that consumes tools over stdio or HTTP Server-Sent Events. For a server, use the `spring-ai-starter-mcp-server` starter family to expose `@Tool` methods, with stdio or HTTP Server-Sent Events transport.
 
-## Tools
+### MCP authorization
 
-Declare model tools on methods with `@Tool`, register tool components dynamically as
-`@Bean` instances, or construct them programmatically. Tools can perform both
-information retrieval and state-changing actions; apply authorization and approval
-boundaries accordingly.
-
-## Evaluation
-
-The `Evaluator` SPI includes:
-
-- `RelevancyEvaluator`, which judges an answer against its question and retrieved
-  context; and
-- `FactCheckingEvaluator`, which judges whether a statement is supported by a
-  supplied document.
-
-## Observability
-
-Micrometer instrumentation measures model latency, token use, tool calls, and
-retrievals. Micrometer Tracing creates spans for major interaction stages.
-Diagnostic logging can expose prompts and vector-store responses, so treat it as
-sensitive in production.
-
-## MCP clients and servers
-
-`spring-ai-starter-mcp-client` auto-configures consumption of MCP tools over stdio
-or HTTP SSE.
-
-`spring-ai-starter-mcp-server` exposes `@Tool` methods over those transports and
-handles parameter conversion, serialization, and errors. MCP OAuth integration is
-available through Spring Security and Spring Authorization Server.
+(spring-ai-1.0.0) Use Spring Security and Spring Authorization Server for OAuth 2 authorization of MCP requests. [MCP authorization guide](https://spring.io/blog/2025/05/19/spring-ai-mcp-client-oauth2)

@@ -1,386 +1,334 @@
 # Runtime and Web APIs
 
-Use Deno runtime APIs, Web APIs, WebAssembly, cryptography, files, subprocesses, and platform primitives.
+Use the batch attributions beside each topic for version-specific behavior.
 
-## Abortable subprocess output (2.8.0)
+## Modules, imports, and JavaScript execution
 
-`Deno.Command.output()` now respects its command's `AbortSignal`, so aborting a command also cancels an in-progress buffered-output operation.
+### CSS stylesheet imports
 
-## Additional cryptography and feature detection (2.9-guide)
-
-New algorithms include `"ChaCha20-Poly1305"`, SHAKE and cSHAKE, TurboSHAKE, KangarooTwelve, KMAC, and Argon2 key derivation. Synchronous `SubtleCrypto.supports()` reports whether a method and algorithm combination is available before use.
-
-```ts
-SubtleCrypto.supports("encapsulateKey", "ML-KEM-768");
-SubtleCrypto.supports("sign", "ML-DSA-65");
-```
-
-## Additional Web API surface (2.8-guide)
-
-Web Crypto digesting accepts `SHA3-256`, `SHA3-384`, and `SHA3-512`, and P-521 works for signing, verification, and ECDH derivation. The Cache API now implements `CacheStorage.keys()` and `Cache.keys()`.
-
-## Brotli compression streams (2.7-guide)
-
-`CompressionStream` and `DecompressionStream` accept `"brotli"` in addition to `"gzip"` and `"deflate"`.
-
-```ts
-const compressed = body.pipeThrough(new CompressionStream("brotli"));
-```
-
-## Brotli negotiation preference (2.1.0)
-
-HTTP content negotiation now prefers Brotli when a request offers `gzip, deflate, br, zstd`, which can change the selected response encoding.
-
-## Concrete `ArrayBuffer` response types (2.5.0)
-
-`Response.body`, `Response.bytes()`, and `TextEncoder.encode()` now type their emitted `Uint8Array` values with `ArrayBuffer` backing. Code using generic typed arrays can therefore retain `Uint8Array<ArrayBuffer>` instead of widening these results to `ArrayBufferLike`.
-
-```ts
-const encoded: Uint8Array<ArrayBuffer> = new TextEncoder().encode("data");
-const bytes: Uint8Array<ArrayBuffer> = await new Response("data").bytes();
-```
-
-## Continued Web event dispatch after exceptions (2.6.0)
-
-When an event listener throws, dispatch now reports the exception and continues invoking the remaining listeners instead of stopping the dispatch.
-
-## Correct HKDF results for typed-array views (2.5.0)
-
-`node:crypto`'s `hkdfSync()` now produces correct output when passed typed-array inputs other than `Uint8Array`. Cryptographic code should no longer preserve workarounds for the earlier incorrect result.
-
-## Cryptographic key support (2.0.0)
-
-The crypto implementation can import and export P-521 keys and supports X448.
-
-## CSS module imports (2.9-guide)
-
-CSS files can be imported as constructable `CSSStyleSheet` values with a `type: "css"` import attribute, allowing browser-oriented modules to load and type-check without a bundler. This remains gated by `--unstable-raw-imports` in 2.9.
+(2.9-guide) Run with `--unstable-raw-imports` to import a CSS file as a constructable `CSSStyleSheet`.
 
 ```ts
 import sheet from "./styles.css" with { type: "css" };
-document.adoptedStyleSheets = [sheet];
 ```
 
-## Data URL preloads (2.5.0)
+### Default V8 heap limit
 
-`--preload` no longer splits a data URL at its comma, so an inline startup module can be passed directly.
+(2.1.0-update-2) Deno bases V8's default heap limit on available system memory, so the default can vary across hosts. [Release change](https://github.com/denoland/deno/pull/26868)
 
-```sh
-deno run --preload='data:text/javascript,globalThis.ready=true' main.ts
-```
+### Experimental QuickJS backend
 
-## Deferred module evaluation (2.8-guide)
+(2.9.5) Deno can use QuickJS as an experimental JavaScript engine backend. [Release change](https://github.com/denoland/deno/pull/36194)
 
-Deno supports static `import defer`, which fetches and parses a module immediately but waits to run its top-level code until an export is first accessed. `import.defer()` provides the same semantics for dynamic imports.
+### Katakana middle dot in identifiers
+
+(2.9.0-update-2) U+30FB (`・`) is accepted within identifiers, as in `const 東京・大阪 = 2`. [Release change](https://github.com/denoland/deno/pull/35147)
+
+### Lazy dynamic imports
+
+(2.3.0) An unstable runtime option can defer loading statically analyzable dynamic imports, such as `import("./feature.ts")`, until execution reaches the import.
+
+### Live timezone changes
+
+(2.2-guide) Changes to the `TZ` environment variable update the timezone used by JavaScript APIs in the running process.
+
+### Raw text and byte imports
+
+(2.4-guide) Enable `--unstable-raw-imports` to import text as a `string` or binary data as a `Uint8Array`. Pass the same flag to `deno bundle` or `deno compile` to embed the imported data in the output.
 
 ```ts
-import defer * as optional from "./optional.ts";
-const dynamic = await import.defer("./other.ts");
-console.log(optional.value, dynamic.value);
+import message from "./message.txt" with { type: "text" };
+import icon from "./icon.png" with { type: "bytes" };
+console.log(message, icon.byteLength);
 ```
 
-## Deno-native CPU usage (2.2.0)
+(2.8-guide) `import stylesheet from "./style.css" with { type: "text" };` works on stable without a flag. Byte imports using `with { type: "bytes" }` still require `--unstable-raw-imports`.
 
-`Deno.cpuUsage()` is available alongside `process.cpuUsage()`, allowing Deno-native code to query process CPU consumption without importing `node:process`.
+### Single-threaded V8
 
-```ts
-const usage = Deno.cpuUsage();
-```
+(2.3.0) Use `deno run --v8-flags=--single-threaded main.ts` to pass V8's single-threaded flag.
 
-## Detached Deno commands (2.4.0)
+### Stable prototype accessor flag
 
-`Deno.Command` accepts `detached: true`, allowing a spawned child process to run independently of its parent.
+(2.9-guide) Use the stable `--unsafe-proto` flag to enable the `Object.prototype.__proto__` accessor.
 
-```ts
-const child = new Deno.Command("worker", { detached: true }).spawn();
-```
+### Temporal and timezone transitions
 
-## Direct, typed Wasm imports (2.1-guide)
+(2.2.0) With `--unstable-temporal`, call `getTimeZoneTransition("next")` or `getTimeZoneTransition("previous")` on a `Temporal.ZonedDateTime` to find the adjacent timezone offset change. The method returns a zoned date-time or `null` if there is no transition in that direction.
 
-Deno can import a `.wasm` file as a normal module without read or network permission; Wasm exports participate in type checking, and a Wasm module may itself import JavaScript or TypeScript modules.
+(2.7-guide) The global `Temporal` API is stable. Remove `--unstable-temporal` from commands that use it.
+
+### WebAssembly module imports
+
+(2.1-guide) Deno loads `.wasm` files as modules and uses their exported signatures to type-check TypeScript calls. Wasm modules can also import from TypeScript modules such as `./time.ts`.
 
 ```ts
 import { add } from "./add.wasm";
 console.log(add(1, 2));
 ```
 
-## Error API typings (2.3.0)
-
-Runtime types now expose `Error.isError` and `ErrorConstructor.stackTraceLimit`, so TypeScript code can use those V8 APIs without local type augmentation.
-
-## FFI and runtime property adjustments (2.0.0)
-
-The deprecated `UnsafeFnPointer` constructor signature taking an untyped `Deno.PointerObject` is removed. `globalThis.location` is configurable, and `Deno.FsWatcher.prototype.return()` is no longer deprecated.
-
-## File change-time metadata (2.1.0)
-
-Results from Deno's stat APIs now include `ctime`, and the Node compatibility layer uses that value too.
-
-```ts
-const { ctime } = await Deno.stat("data.txt");
-console.log(ctime);
-```
-
-## GIF and WebP bitmap decoding (2.7-guide)
-
-`createImageBitmap()` can now decode GIF and WebP blobs in addition to PNG, JPEG, and BMP.
-
-## Half-precision typed arrays (2.6.0)
-
-Deno now supports the `Float16Array` built-in for half-precision numeric storage.
-
-```ts
-const samples = new Float16Array([0.5, 1, 1.5]);
-```
-
-## Headless canvas and geometry globals (2.8-guide)
-
-Stable `OffscreenCanvas` supports `"bitmaprenderer"` and `"webgpu"` contexts plus `convertToBlob()` and worker transfer; 2D and WebGL contexts are not implemented. `DOMPoint`, `DOMRect`, `DOMQuad`, `DOMMatrix`, and their readonly variants are available behind `--unstable-webgpu`.
-
-```ts
-const canvas = new OffscreenCanvas(640, 480);
-const context = canvas.getContext("bitmaprenderer");
-const point = new DOMPoint(10, 0).matrixTransform(new DOMMatrix().scale(2));
-```
-
-## Ignored filesystem-watch paths (2.9-guide)
-
-`Deno.watchFs()` accepts an `ignore` list for paths such as VCS metadata and generated output.
-
-```ts
-const watcher = Deno.watchFs(".", { ignore: [".git", "build"] });
-```
-
-## Integer signals and proxied WebSockets (2.6-guide)
-
-`Deno.kill()` and child-process kill methods accept integer signals. A `WebSocket` can use a `Deno.HttpClient`, including one configured with a TCP proxy.
-
-```ts
-const client = new Deno.HttpClient({
-  allowHost: true,
-  proxy: { url: new URL("http://proxy.example.com:8080") },
-});
-const socket = new WebSocket("wss://api.example.com/socket", { httpClient: client });
-```
-
-## Linux pressure files and read permission (2.7.0)
-
-On Linux, `/proc/pressure/*` files are now accessible under `--allow-read`, allowing process-pressure monitoring without a permission workaround.
-
-## Native JavaScript explicit resource management (2.3-guide)
-
-V8 now supports `using` natively in JavaScript, so disposable Deno resources such as files are closed automatically when their scope exits without a manual `try`/`finally`.
+(2.6-guide) Use `import source` to get a compiled `WebAssembly.Module` and instantiate it with your own imports when needed. For a Wasm file exporting `add`, use:
 
 ```js
-{
-  using file = Deno.createSync("data.txt");
-  file.writeSync(new TextEncoder().encode("data\n"));
-}
+import source addModule from "./add.wasm";
+const { exports } = await WebAssembly.instantiate(addModule);
+console.log(exports.add(1, 2));
 ```
 
-## Non-blocking file locks (2.7-guide)
+(2.9-guide) An ES module import of a `.wasm` global export now yields its underlying value, such as a number, directly.
 
-`FsFile.tryLock(exclusive?)` returns immediately with whether it acquired the lock, unlike blocking `lock()`.
+## Web Crypto
+
+### AES-OCB key derivation
+
+(2.9.0-update-2) `crypto.subtle.deriveKey()` accepts `{ name: "AES-OCB", length: 256 }` as the derived key algorithm. [Release change](https://github.com/denoland/deno/pull/35426)
+
+### Broadcast channels and shared memory
+
+(2.6-guide) `BroadcastChannel` can be used without an unstable flag to send messages across workers and contexts that open the same named channel.
+
+(2.8.3) Send a `SharedArrayBuffer` with `BroadcastChannel.postMessage(buffer)` to let receivers access the same shared memory.
+
+### ChaCha20-Poly1305 and raw secret key types
+
+(2.8.3) Use the `"raw-secret"` format for raw ChaCha20-Poly1305 keys and pass the nonce as `iv` in the encryption or decryption parameters.
+
+(2.9.5) The Web Crypto `KeyFormat` type now accepts `"raw-secret"`, so `const format: KeyFormat = "raw-secret"` type-checks. [Release change](https://github.com/denoland/deno/pull/35708)
+
+### Post-quantum Web Crypto and key encapsulation
+
+(2.8.2) Web Crypto supports ML-DSA (FIPS 204) for digital signatures and ML-KEM (FIPS 203) for key encapsulation.
+
+(2.8.3) ML-DSA supports `"jwk"` import and export. ML-KEM key handling supports `"raw-seed"`, seed-form PKCS#8, and `"jwk"`.
+
+(2.9-guide) With ML-KEM, use `crypto.subtle.encapsulateBits()` and `decapsulateBits()` for a shared secret, or `encapsulateKey()` and `decapsulateKey()` for a `CryptoKey`.
 
 ```ts
-const file = await Deno.open("data.db", { read: true, write: true });
-if (await file.tryLock(true)) {
-  try {
-    await file.write(data);
-  } finally {
-    await file.unlock();
-  }
-}
+const kem = { name: "ML-KEM-768" };
+const { publicKey, privateKey } = await crypto.subtle.generateKey(kem, true, [
+  "encapsulateBits",
+  "decapsulateBits",
+]);
+const { ciphertext, sharedKey } = await crypto.subtle.encapsulateBits(kem, publicKey);
+const recovered = await crypto.subtle.decapsulateBits(kem, privateKey, ciphertext);
 ```
 
-## Platform identification (2.7-guide)
+### Web Crypto algorithms
 
-`navigator.platform` is now available and returns values such as `"MacIntel"`, `"Win32"`, or `"Linux x86_64"` for web-library compatibility.
-
-## Post-quantum Web Cryptography (2.9-guide)
-
-Web Crypto adds ML-KEM 512/768/1024 key encapsulation, ML-DSA 44/65/87 signatures with JWK import/export, and all twelve SLH-DSA signature parameter sets. ML-KEM is exposed through new `encapsulateKey`, `encapsulateBits`, `decapsulateKey`, and `decapsulateBits` operations.
+(2.7-guide) Web Crypto supports `SHA3-256`, `SHA3-384`, and `SHA3-512` for RSA-OAEP key generation, encryption, and decryption. Set the hash when generating the key pair.
 
 ```ts
-const keys = await crypto.subtle.generateKey(
-  { name: "ML-KEM-768" },
-  true,
-  ["encapsulateBits", "decapsulateBits"],
-);
-const { ciphertext, sharedKey } = await crypto.subtle.encapsulateBits(
-  { name: "ML-KEM-768" },
-  keys.publicKey,
-);
-const recovered = await crypto.subtle.decapsulateBits(
-  { name: "ML-KEM-768" },
-  keys.privateKey,
-  ciphertext,
-);
-```
-
-## Preloaded startup modules (2.4-guide)
-
-`--preload` executes a module before the main program, allowing it to install globals or perform other environment setup. The flag is supported by `deno run`, `deno test`, and `deno bench`.
-
-```sh
-deno run --preload setup.ts main.ts
-```
-
-## Response-style subprocess output (2.5-guide)
-
-Piped `Deno.ChildProcess` output streams now provide `arrayBuffer()`, `bytes()`, `json()`, and `text()` convenience methods, avoiding a separate stream conversion helper.
-
-```ts
-const child = new Deno.Command("cat", {
-  args: ["hello.txt"],
-  stdout: "piped",
-}).spawn();
-const output = await child.stdout.text();
-```
-
-## Self-signalling permission (2.9-guide)
-
-`process.kill(process.pid, signal)` no longer requires `--allow-run`; signalling any other process still does.
-
-## SHA-3 RSA-OAEP keys (2.7-guide)
-
-Web Crypto RSA-OAEP operations can use `SHA3-256`, `SHA3-384`, or `SHA3-512` as the key's hash algorithm.
-
-```ts
-const algorithm = {
-  name: "RSA-OAEP",
-  modulusLength: 2048,
-  publicExponent: new Uint8Array([1, 0, 1]),
-  hash: "SHA3-256",
-};
-const keys = await crypto.subtle.generateKey(
-  algorithm,
-  true,
+const keyPair = await crypto.subtle.generateKey(
+  {
+    name: "RSA-OAEP",
+    modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]),
+    hash: "SHA3-256",
+  },
+  false,
   ["encrypt", "decrypt"],
 );
 ```
 
-## Stable Temporal API (2.7-guide)
+(2.8-guide) `crypto.subtle.digest()` accepts `"SHA3-256"`, `"SHA3-384"`, and `"SHA3-512"`. Web Crypto supports `"P-521"` for signing, verification, and ECDH derivation.
 
-`Temporal` is now stable and no longer requires `--unstable-temporal`.
+(2.8.2) Web Crypto adds ChaCha20-Poly1305 for authenticated encryption, SHAKE, cSHAKE, and TurboSHAKE for extendable-output hashing, and SHA-3 for HMAC.
 
-```ts
-const meeting = Temporal.ZonedDateTime.from(
-  "2026-03-15T14:30[America/New_York]",
-);
-const inTokyo = meeting.withTimeZone("Asia/Tokyo");
-```
+(2.9-guide) Web Crypto adds SLH-DSA signatures for all twelve parameter sets, KangarooTwelve digests, KMAC, and Argon2 key derivation.
 
-## Stable text imports (2.8-guide)
+### Web Crypto capability checks
 
-Text import attributes no longer require `--unstable-raw-imports`; byte imports remain unstable.
+(2.8.3) Use the static `SubtleCrypto.supports("digest", "SHA3-256")` to check support for an operation and algorithm before calling it.
 
-```ts
-import template from "./template.txt" with { type: "text" };
-```
+### Web Crypto public keys
 
-## Stable unsafe-prototype flag (2.9-guide)
+(2.8.3) Call `crypto.subtle.getPublicKey()` to obtain the public key from a private key, with usages valid for the public key. The `"raw-public"` format is also available for existing asymmetric algorithms.
 
-`--unsafe-proto` is the stable alias for `--unstable-unsafe-proto`, and crashes after access to the disabled `Object.prototype.__proto__` accessor now suggest the flag.
+### Wrapping JWKs with AES-KW
 
-## Structured-clone coverage (2.8-guide)
+(2.9.0-update-2) When `crypto.subtle.wrapKey()` wraps a key in `jwk` format with AES-KW, Deno pads the serialized JWK to a multiple of eight bytes. [Release change](https://github.com/denoland/deno/pull/35475)
 
-`Headers`, `Request`, and `Response` can be transferred through `structuredClone` or worker messages. `Blob`, `File`, `CryptoKey`, `DOMException`, `X509Certificate`, `EventLoopDelayHistogram`, and `RecordableHistogram` can now be deep-cloned.
+### Zero-length Web Crypto derivation
 
-```ts
-const request = new Request("https://example.com");
-const moved = structuredClone(request, { transfer: [request] });
-```
+(2.9.5) `crypto.subtle.deriveBits()` accepts `0` as its length argument. [Release change](https://github.com/denoland/deno/pull/36283)
 
-## Temporal time-zone transitions (2.2.0)
+## Workers, streams, and web platform objects
 
-The unstable Temporal implementation now provides `Temporal.ZonedDateTime.prototype.getTimeZoneTransition()`, allowing code to find the next or previous offset transition for a zoned date-time.
+### `navigator.platform`
 
-```ts
-const zoned = Temporal.ZonedDateTime.from(
-  "2025-02-19T12:00[Europe/Helsinki]",
-);
-const next = zoned.getTimeZoneTransition("next");
-```
+(2.7-guide) Deno exposes `navigator.platform` using browser-style values such as `MacIntel`, `Win32`, and `Linux x86_64`.
 
-## Text and byte module imports (2.4-guide)
+### Blob URLs for workers
 
-With `--unstable-raw-imports`, import attributes can add text as a string or binary data as a `Uint8Array` directly to the module graph. These imports also work with `deno bundle` and `deno compile`, allowing the referenced assets to be embedded.
+(2.9.0-update-2) After constructing a `Worker` from a blob URL, you can revoke that URL immediately. Deno retains the worker’s entry point for startup. [Release change](https://github.com/denoland/deno/pull/35128)
 
-```ts
-import message from "./hello.txt" with { type: "text" };
-import image from "./image.png" with { type: "bytes" };
-```
+### Brotli compression streams
 
-```sh
-deno run --unstable-raw-imports main.ts
-```
+(2.7-guide) Use `new CompressionStream("brotli")` to compress data and `new DecompressionStream("brotli")` to decompress it.
 
-## Timer and standard-library typings (2.8.0)
+### Node error codes on Web API validation
 
-Timer handles are now typed as `NodeJS.Timeout`, matching the Node-style objects returned by the default timers. The bundled types also expose `Math.sumPrecise()` and `Intl.Locale.prototype.variants`.
+(2.9.5) WHATWG API validation errors carry Node-compatible `code` properties, which callers can use to distinguish validation failures. [Release change](https://github.com/denoland/deno/pull/36288)
 
-## Unstable subprocess helpers (2.7.0)
+### Read-only tags on Event subclasses
 
-The unstable runtime API adds `Deno.spawn()`, `Deno.spawnAndWait()`, and `Deno.spawnAndWaitSync()` for spawning a process or spawning one and waiting for its result.
+(2.9.3) `Event` subclasses can define a read-only `Symbol.toStringTag`, including a getter without a setter. [Release change](https://github.com/denoland/deno/pull/35920)
 
-## User-agent hints and fetch priority (2.9-guide)
+### Resource timing buffer controls
 
-`navigator.userAgentData` is available in window and worker scopes, including `getHighEntropyValues()`. `RequestInit.priority` accepts and validates the standard `"auto"`, `"high"`, and `"low"` values.
+(2.7.0-update-2) Use `performance.clearResourceTimings()` to clear resource timing entries and `performance.setResourceTimingBufferSize(n)` to set the buffer’s entry limit. [Release change](https://github.com/denoland/deno/pull/31603)
+
+### Streaming text from blobs and HTTP bodies
+
+(2.9.5) Call `textStream()` on a `Blob`, `Request`, or `Response` to read decoded text incrementally as string chunks. [Release change](https://github.com/denoland/deno/pull/35616)
 
 ```ts
-const details = await navigator.userAgentData.getHighEntropyValues([
-  "architecture",
-]);
-await fetch("https://example.com", { priority: "high" });
+for await (const chunk of new Response("hello").textStream()) {
+  console.log(chunk);
+}
 ```
 
-## Wasm source-phase imports (2.6-guide)
+### Structured cloning and transferable objects
 
-Source-phase import syntax loads a Wasm file as its compiled `WebAssembly.Module` representation rather than instantiating it as a normal module or fetching it at runtime.
+(2.6-guide) `ReadableStream`, `WritableStream`, and `TransformStream` can be transferred to a worker, for example with `worker.postMessage(stream, { transfer: [stream] })`.
+
+(2.8-guide) `Headers`, `Request`, and `Response` can be sent with `postMessage()` when listed for transfer, and those types and all three Web Streams work in a `structuredClone()` transfer list, as in `structuredClone({ response }, { transfer: [response] })`. `Blob`, `File`, `CryptoKey`, `DOMException`, Node's `X509Certificate`, `EventLoopDelayHistogram`, and `RecordableHistogram` can be deep-copied.
+
+(2.8.0) `structuredClone()` rejects file-backed `Blob` objects such as those returned by `openAsBlob()` from `node:fs`.
+
+(2.9.1-update-2) `structuredClone()` rejects `URL` and `URLSearchParams` instances. Pass their string representations when sending these values through APIs that use structured cloning. [Release change](https://github.com/denoland/deno/pull/35423)
+
+### User-Agent Client Hints
+
+(2.9-guide) `navigator.userAgentData` is available in window and worker scopes. For higher-entropy fields, use `await navigator.userAgentData.getHighEntropyValues(["architecture"])`.
+
+### Web Locks
+
+(2.9-guide) Use `navigator.locks.request("config", async () => { /* update config */ })` for exclusive access to a named resource across tasks and workers. The lock is held until the callback settles, and the API also supports shared mode and `navigator.locks.query()`.
+
+## Graphics and images
+
+### Geometry interfaces
+
+(2.8-guide) Run `deno run --unstable-webgpu geometry.ts` to use `DOMPoint`, `DOMRect`, `DOMQuad`, `DOMMatrix`, and the read-only geometry classes.
+
+### GIF and WebP decoding
+
+(2.7-guide) `createImageBitmap()` now accepts GIF and WebP images, for example `await createImageBitmap(await response.blob())` for a WebP response.
+
+### Image data and numeric signals
+
+(2.6-guide) `ImageData` accepts `Float16Array` pixel buffers. `Deno.kill()` and child-process kill methods accept integer signals.
+
+### Offscreen canvas
+
+(2.8-guide) `OffscreenCanvas` is a stable global with `"bitmaprenderer"` and `"webgpu"` rendering contexts, while requests for 2D or WebGL contexts return `null`. Use `new OffscreenCanvas(width, height).getContext("bitmaprenderer")` for an `ImageBitmap` rendering context.
+
+### WebGPU capture
+
+(2.3-guide) Deno adds the WebGPU capture methods `deviceStartCapture` and `deviceStopCapture`.
+
+### WebGPU fallback adapters
+
+(2.3.0) Read `adapter.info.isFallbackAdapter` to detect a fallback adapter. The property moved to `GPUAdapterInfo`.
+
+### Window surface dimensions
+
+(2.0.0) Set `width` and `height` in the `Deno.UnsafeWindowSurface` constructor options.
+
+### Windows SIGHUP handling
+
+(2.4-guide) `Deno.addSignalListener("SIGHUP", handler)` now runs the handler when the console is closed on Windows.
+
+## Files, subprocesses, signals, and storage
+
+### Abortable command output
+
+(2.8.0) `Deno.Command.output()` honors the `signal` given to the command constructor. For example, `await new Deno.Command(Deno.execPath(), { args: ["--version"], signal: AbortSignal.timeout(1000) }).output()` puts a time limit on the subprocess.
+
+### Deferred module evaluation
+
+(2.8-guide) `import defer` loads and parses a module, then evaluates its top-level code on the first access to an export. Use `import defer * as feature from "./feature.ts";` in JavaScript or TypeScript, or `const feature = await import.defer("./feature.ts");` for a dynamic import, then read an export such as `feature.value` when needed.
+
+### Detached subprocesses
+
+(2.4.0) Set `detached: true` on `Deno.Command` to spawn a subprocess that can outlive its parent. Unreference the child and disconnect its standard streams when the parent should exit independently.
 
 ```ts
-import source addModule from "./add.wasm";
+new Deno.Command(Deno.execPath(), {
+  args: ["run", "./worker.ts"],
+  detached: true,
+  stdin: "null",
+  stdout: "null",
+  stderr: "null",
+}).spawn().unref();
 ```
 
-## Web Locks (2.9-guide)
+### Extendable-output digest length
 
-Deno implements the full Web Locks API in window and worker code, including shared and exclusive modes, `ifAvailable`, `steal`, cancellation, and lock-state queries. A named lock is held until the request callback's promise settles.
+(2.8.3) Pass `outputLength` in the algorithm object for SHAKE, cSHAKE, and TurboSHAKE, as in `await crypto.subtle.digest({ name: "SHAKE128", outputLength: 32 }, new Uint8Array([1]))`.
+
+### File status change time
+
+(2.1.0) The file information returned by `Deno.stat()` now includes `ctime`, the file status change time. The Node filesystem compatibility layer uses this timestamp for its stat results.
+
+### File watcher cleanup and exclusions
+
+(2.0.0) `Deno.FsWatcher.prototype.return()` is no longer deprecated. It can be used to finish iteration when consuming a watcher manually.
+
+(2.9-guide) Pass ignored paths to the filesystem watcher as in `Deno.watchFs(".", { ignore: [".git", "build"] })`.
+
+### Native resource management in JavaScript
+
+(2.3-guide) Deno supports `using` natively in JavaScript with V8 13.5. A `Deno.FsFile` declared with `using` closes when its block exits.
+
+```js
+{
+  using file = Deno.createSync("data.txt");
+  file.writeSync(new TextEncoder().encode("hello"));
+}
+```
+
+### Non-blocking file locks
+
+(2.7-guide) `FsFile.tryLock(true)` attempts to take an exclusive lock and resolves to `false` if the lock is unavailable.
 
 ```ts
-await navigator.locks.request("config", async () => {
-  console.log("exclusive access until this callback settles");
-});
+using file = await Deno.open("app.lock", { read: true, write: true, create: true });
+if (await file.tryLock(true)) {
+  console.log("Lock acquired");
+  await file.unlock();
+}
 ```
 
-## Web-platform API changes (2.6-guide)
+### Piped child-process output
 
-`BroadcastChannel` is stable, and `ReadableStream`, `WritableStream`, and `TransformStream` can be transferred between workers without copying. `ImageData` also accepts `Float16Array` pixel data.
+(2.5-guide) The piped `stdout` and `stderr` of a spawned `Deno.ChildProcess` expose async `text()`, `json()`, `bytes()`, and `arrayBuffer()` methods. For example, set `stdout: "piped"` on a `Deno.Command` and read it with `await child.stdout.text()` after spawning.
 
-## WebAssembly global export values (2.9-guide)
+### Remote KV URL validation
 
-An ESM import of a Wasm `global` export now produces its underlying value rather than a `WebAssembly.Global` wrapper, matching the WebAssembly module specification and Node behavior.
+(2.9.0) `Deno.openKv()` validates a remote KV URL when opening the connection. Handle an invalid URL at the open call. [Release change](https://github.com/denoland/deno/pull/35106)
 
-## WebAssembly stack-trace format (2.7.0)
+### Self-hosted Deno KV and continuous backups
 
-WebAssembly stack traces now follow the W3C format, which changes the textual frames seen by log processors and debugging tools.
+(release-and-news-index) Deno KV can be self-hosted and supports replicas. Continuous backups can use S3 or GCS. [Deno KV hosting and backups](https://deno.com/blog/kv-is-open-source-with-continuous-backup)
 
-## WebGPU capture controls (2.3-guide)
+### Truncating paths with symlinks
 
-WebGPU adds `deviceStartCapture` and `deviceStopCapture` methods for delimiting a GPU capture from application code.
+(2.9.0) Path-based truncation stops at a symbolic link in the final component of the path, leaving its target untouched. [Release change](https://github.com/denoland/deno/pull/35239)
 
-## WebGPU fallback-adapter location (2.3.0)
+### Unstable subprocess APIs
 
-`isFallbackAdapter` moves from `GPUAdapter` to `GPUAdapterInfo`; WebGPU code reading the old property must switch to the adapter-info object.
+(2.7.0) The unstable subprocess API adds `Deno.spawn()`, `Deno.spawnAndWait()`, and `Deno.spawnAndWaitSync()`.
 
-## WebSocket error payloads (2.1.0)
+(2.7.0-update-2) Pass the command, argument array, and options as separate parameters to `Deno.spawn()`, `Deno.spawnAndWait()`, or `Deno.spawnAndWaitSync()`. [Release notes](https://deno.com/blog/v2.7#new-apis-for-subprocesses)
 
-WebSocket `ErrorEvent` objects now initialize their `error` attribute, so error handlers can inspect `event.error` reliably.
+```ts
+await Deno.spawnAndWait("deno", ["--version"], { stdout: "inherit" });
+```
 
-## Windows console-close signals (2.4.0)
+### Web Cache requests and storage
 
-Signal listeners on Windows can now observe Ctrl+Close events, allowing programs to perform shutdown handling when their console closes.
+(2.9.2) `Cache.keys()` returns the cached requests. For example, `await (await caches.open("assets")).keys()` lists the requests stored in the `assets` cache. [Release change](https://github.com/denoland/deno/pull/35455)
 
-## Windows signal compatibility (2.8-guide)
-
-Additional Unix-style signals, including `SIGUSR1` and `SIGUSR2`, are usable on Windows through the Node-compatible signal APIs.
+(2.9.4) Deno stores Web Cache data under its origin data directory. [Release change](https://github.com/denoland/deno/pull/36145)

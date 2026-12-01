@@ -1,189 +1,221 @@
 ---
 name: erlang-otp-knowledge-patch
 description: Erlang/OTP
-version: "29.0.3"
+version: "29.1.2"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Erlang/OTP Knowledge Patch
+# Erlang/OTP compatibility guidance
 
-Use this skill when writing, reviewing, upgrading, or troubleshooting Erlang/OTP code whose behavior may depend on recent language, runtime, standard-library, security, or build changes.
+Load this skill when upgrading Erlang/OTP applications, adapting compiler diagnostics,
+configuring network services, or using the language and runtime features described here.
+The quick reference emphasizes compatibility changes, deprecations, and new APIs.
+Use the topic references for complete details, examples, and version attributions.
 
-Check the installed OTP release and patch level before applying version-sensitive advice. Prefer the project's code, configuration, release artifacts, and tests when they demonstrate behavior more precisely than general guidance.
-
-## Reference index
+## Topic index
 
 | Reference | Topics |
 | --- | --- |
-| [references/language-and-compiler.md](references/language-and-compiler.md) | Comprehensions, literals, types, native records, warnings, deprecations, abstract output |
-| [references/runtime-and-data.md](references/runtime-and-data.md) | Priority messages, shell and I/O, regular expressions, arrays, maps, graphs, archives, ETF |
-| [references/crypto-tls-and-ssh.md](references/crypto-tls-and-ssh.md) | Cryptography, TLS, certificates, OCSP, SSH, and SFTP |
-| [references/networking-and-protocols.md](references/networking-and-protocols.md) | DNS, TCP, HTTP, FTP, sockets, SCTP, SNMP, Diameter, Megaco, and `epmd` |
-| [references/tooling-build-and-release.md](references/tooling-build-and-release.md) | Native-code loading, build inputs, releases, SBOM/VEX, documentation tests, crash dumps, and `xref` |
+| [Cryptography, TLS, and SSH](references/crypto-tls-and-ssh.md) | Post-quantum algorithms, certificates, TLS validation and sessions, distribution, SSH services and limits, SFTP |
+| [Language and compiler](references/language-and-compiler.md) | Warnings, comprehensions, experimental native records, nominal types, guards, numeric expressions, abstract syntax |
+| [Networking and protocols](references/networking-and-protocols.md) | HTTP clients and servers, authentication directories, URI parsing, sockets, DNS, FTP, Megaco, SNMP |
+| [Runtime and data](references/runtime-and-data.md) | Priority signals, aliases, persistent terms, collections, regexes, archives, ASN.1, Mnesia, ODBC |
+| [Tooling, build, and release](references/tooling-build-and-release.md) | Deprecations, application dependencies, builds, packaging, security metadata, shell, tracing, Xref, tests, editors, node discovery |
 
-## Breaking changes and migration priorities
+## Breaking changes and deprecations
 
-### Treat native records as experimental runtime types
+### SSH services and capacity
 
-Native records use `-record #name{...}.` and are distinct runtime types rather than tagged tuples. Their definitions are private unless exported with `-export_record`; field-aware construction and matching from another module require that export.
-
-Do not assume tuple-record representation, serialization, comparison, formatting, or analysis behavior applies. Keep the full OTP installation current because compiler, ERTS, Dialyzer, and formatting fixes have landed across patch releases.
-
-```erlang
--record #vec{x = 0.0, y = 0.0}.
--export_record([vec]).
-
-make_vec(X, Y) -> #vec{x = X, y = Y}.
-```
-
-### Audit comprehension qualifiers
-
-A match used as a comprehension qualifier is a compile error by default. If assignment semantics are intentional, enable `compr_assign`; the assignment then behaves like a strict one-element generator.
-
-Use strict generators when a mismatch should fail rather than skip:
+In OTP 29.0, shell access, exec, and SFTP are disabled by default. Pass the options
+for the services your daemon needs:
 
 ```erlang
-[X || {ok, X} <:- Results].
+ssh:daemon(Port, [{shell, {shell, start, []}},
+                  {exec, erlang_eval},
+                  {subsystems, [ssh_sftpd:subsystem_spec([])]} | Options]).
 ```
 
-Use `&&` to zip generators in parallel. It does not produce a Cartesian product.
+OTP 28.5.0.7 and 29.1.1 default to 256 channels per connection (`max_channels`),
+including session channels without an active subsystem, and 1024 concurrent
+connections (`max_sessions`). Set either limit explicitly in daemon options;
+`{max_channels, infinity}` or `{max_sessions, infinity}` restores that option's
+previous unlimited setting. Each SSH channel accepts only one successful subsystem
+request; open a separate channel for each additional subsystem.
 
-### Address compiler warnings deliberately
+In OTP 28.5.0.8 and 29.1.2, forwarding channels exceeding `max_channels` receive
+`SSH_MSG_CHANNEL_OPEN_FAILURE` while the connection stays open. Applications that
+used disconnects to detect the limit must handle channel-open failures.
 
-Old-style `catch Expr` now warns by default. Prefer targeted `try ... catch` handling; use `nowarn_deprecated_catch` only as a migration aid.
+### Certificate verification and TLS sessions
 
-Also review default warnings for variables exported from subexpressions and aliases that unify constructors. The opt-in obsolete-boolean-operator warning helps migrate eager `and` and `or` to short-circuit operators or guard syntax.
+Since OTP 29.0.1, hostname verification requires a matching subject alternative
+name (SAN). Replace certificates that authenticated solely through their subject
+common name with certificates whose SAN matches the hostname.
 
-Old-style guard type tests, `odbc`, `ftp`, and `ct_ftp` are deprecated for removal. Avoid new dependencies on them.
+Certificate path validation rejects a policy tree exceeding its node-count limit
+with `{bad_cert, policy_tree_exceeded}`. X.509 v1 or v2 certificates in issuer
+position are rejected with `{bad_cert, missing_basic_constraint}`; they remain
+eligible as leaf certificates.
 
-### Do not carry serialized arrays across the representation change
+TLS 1.2 servers with `{verify, verify_peer}` default to `{reuse_sessions, false}`;
+pass `{reuse_sessions, true}` to opt in. TLS 1.2 and DTLS 1.2 servers resume cached
+sessions only when the requested SNI matches the original SNI, including when both omit it.
+A mismatch triggers a full handshake. An SNI virtual service with peer verification
+needs explicit reuse even when its listener defaults to reuse.
 
-The `array` module gained substantial new construction, slicing, concatenation, traversal, and map-fold APIs, but its internal representation changed. Recreate or migrate array data rather than decoding array terms serialized by an earlier runtime.
+### Persisted arrays, regexes, and code loading
 
-### Recheck code-path assumptions
+Arrays saved with `term_to_binary/1` on older releases are incompatible with the
+OTP 29 `array` API. Convert persisted arrays to a portable representation before
+upgrading and rebuild them under OTP 29.
 
-The current working directory is last in the default code path. A local BEAM file no longer shadows an OTP or application module unless the path is changed explicitly.
+OTP 28 changes the format returned by `re:compile/2`: compile the original pattern
+on the destination when moving regexes between nodes or OTP versions. OTP 28.1
+adds export and import support for compiled patterns between Erlang node instances.
+PCRE2 rejects unknown escapes such as `\M` with `badarg` in `re:run/2`. Updated
+Unicode property tables can change `\p{...}` matches; branch-reset groups can
+change the output of `re:split/3`.
 
-### Configure SSH daemon services explicitly
+In OTP 29.0, the default code path ends with `.`. A module found earlier on the path
+takes precedence over a same-named BEAM file in the working directory.
 
-`ssh:daemon/2` does not enable shell, exec, or SFTP services automatically. Opt in only to required services:
+### Compiler warnings and planned removals
+
+The bare `catch Expr` warning is opt-in with `warn_deprecated_catch` in OTP 28 and
+enabled by default in OTP 29.0. Use `-compile(nowarn_deprecated_catch).` to suppress
+a project-wide warning in an individual module.
+
+- Enable `warn_obsolete_bool_op` to flag `and` and `or`.
+- Move a binding used later out of a subexpression into its own expression, or
+  suppress the warning with `nowarn_export_var_subexpr`.
+- Rewrite `m({a, B} = {X, Y})` as `m({a = X, B = Y})`, or suppress the warning with
+  `nowarn_match_alias_pats`.
+- Calls to OTP functions classified as always unsafe warn by default. Enable
+  `warn_possibly_unsafe_function` to also flag conditionally safe calls such as
+  `list_to_atom/1`.
+
+Migrate away from the newly deprecated `odbc` application and `ftp` and `ct_ftp`
+modules, whose removals are planned for OTP 30. Old guard tests such as `integer/1`
+and `atom/1` are also scheduled for removal; use `is_integer/1` and `is_atom/1`.
+The `slave` module is scheduled for removal in OTP 31; partial archive-functionality
+removal is planned for OTP 30. OTP 29 drops the 32-bit Windows build.
+
+### HTTP server defaults and rejection behavior
+
+- `request_timeout` limits idle time between request reads to 60 seconds by default.
+  `keep_alive_timeout` stops as soon as new data arrives. Set either to `infinity`
+  to disable its timer; expect `408 Request Timeout` below `min_bytes_per_second`.
+- `httpd` returns `400 Bad Request` for requests containing both `Transfer-Encoding`
+  and `Content-Length`, folded header lines, or whitespace between a header name
+  and its colon.
+- Chunk data is checked against `max_body_size` as it arrives. An invalid chunk
+  size returns an error and closes the connection immediately.
+- The default `max_clients` limit of 150 concurrent clients is enforced. Set it
+  explicitly on listeners needing another limit.
+- `mod_auth` user and group records in `dets` and `mnesia` are scoped to each
+  protected directory on a listener. Grant access for each required directory.
+- In OTP 29.1, `OPTIONS` goes through the usual module pipeline. Add a module that
+  handles it to serve a response; unhandled requests get `501 Not Implemented`.
+
+### HTTP clients, redirects, and parsers
+
+When a redirect changes the host or port, `httpc` removes `authorization`,
+`proxy-authorization`, `cookie`, `referer`, and `origin` headers. Send a separate
+request with credentials if the destination needs authentication. Original URI
+userinfo credentials are also cleared on a host or port change; they are retained
+when both stay the same.
+
+`httpc` limits total response headers to 10,240 bytes by default and also caps the
+response body. Override with `max_header_size` and `max_body_size` request options.
+`Content-Length` must contain only digits. `uri_string:parse/1` and the `eldap`
+referral URL parser reject port components longer than five digits, including leading zeroes.
+
+### Application-only upgrades
+
+Check declared runtime dependencies for `public_key` and use the `crypto` and
+`public_key` versions required by `ssl`. The tooling reference records exact
+application dependencies for SSL patches and HTTP/TLS backports.
+
+Use OTP 29.0.1 or later for deployments using experimental native records: earlier
+OTP 29.0 builds could crash during compilation, and native-record comparisons could
+be incorrect or crash the runtime. Upgrade the full OTP installation for the
+OTP 29.0.2 fixes to Dialyzer, formatting, and anonymous updates. For OTP 29.1.2
+native-record fixes in `try...catch`, apply both `compiler-10.0.7` and `erts-17.1.1`
+when patching applications individually.
+
+## Frequently used features
+
+### Priority messages and signals
+
+Create an alias with `erlang:alias([priority])`. Messages sent to it with
+`erlang:send/3` and `[priority]` go ahead of ordinary messages, in arrival order
+within the priority group. Sending with `!` remains ordinary; deactivate the alias
+with `erlang:unalias/1`.
+
+Use `erlang:exit(PrioAlias, Reason, [priority])` for explicit priority exits,
+`erlang:link(Pid, [priority])` for priority exit messages from broken links, and
+`erlang:monitor(process, Pid, [priority])` for priority `DOWN` messages. Upgrade
+receiving nodes to `erts-17.0.6` or later before sending priority messages larger
+than 32 KiB to process aliases on those nodes.
+
+### Comprehensions and experimental language features
+
+Strict generators raise a match error on a pattern mismatch: use `<:=` for binaries
+and `<:-` for maps and lists. Zip list, binary, and map generators with `&&`; each
+must produce the same number of elements. A comma can follow the group for a filter
+or another generator. List comprehensions can emit multiple values per iteration:
 
 ```erlang
-ssh:daemon(Port, [
-    {shell, {shell, start, []}},
-    {exec, erlang_eval},
-    {subsystems, [ssh_sftpd:subsystem_spec([])]}
-    | Options
-]).
+[I, -I || I <- [1, 2, 3]]. % [1,-1,2,-2,3,-3]
 ```
 
-### Require SANs in certificates
+Comprehension assignment is experimental. Enable `-feature(compr_assign, enable).`
+or start the shell with `erl -enable-feature compr_assign`; otherwise the compiler
+rejects `Pattern = Expr` qualifiers. The qualifier binds values for subsequent
+qualifiers and the result, raising a match error on mismatch. Its pattern can
+shadow an outer variable while its expression reads the outer value.
 
-Hostname validation no longer falls back to a certificate subject common name. Certificates need a matching subject alternative name, and error handling may need to distinguish subject-name from subject-alternative-name constraint failures.
+Native records are experimental: declare them with `-record #name{...}.` and use
+the usual record syntax. `-export_record([point]).` in `geom` lets other modules
+construct the record and match its fields. A private record can be matched by name
+with `#geom:point{}`; construction from another module raises
+`{badrecord, {Module, Name}}`, and a pattern naming its fields fails to match.
 
-Keep OCSP responses within the enforced size limit and expect expired responder certificates, malformed chains, policy-tree explosions, and chain cycles to be rejected.
+### Types, guards, and persistent terms
 
-### Preserve confinement at protocol and archive boundaries
+Dialyzer distinguishes separate `-nominal` declarations with identical representations.
+A nominal type can satisfy a compatible non-opaque structural specification.
+`is_integer(Term, Lower, Upper)` is true only when all three arguments are integers
+and `Term` is within the inclusive bounds; otherwise it is false.
 
-Do not depend on redirects forwarding credentials to a changed host or port, FTP passive replies redirecting data connections, SFTP revealing paths outside its root, or ZIP entries escaping their extraction directory. These behaviors are rejected.
+Use `persistent_term:put_new/2` to initialize a key. It returns quickly if the key
+already holds the same value and raises `badarg` if it holds a different value.
 
-Use `{max_size, Size}` for bounded tar extraction. SFTP clients must split reads larger than the server limit.
+### Post-quantum cryptography and preferences
 
-## High-value language features
+Build with OpenSSL 3.5 to enable ML-DSA and ML-KEM in `crypto`, `public_key`, and `ssl`.
+Use `mldsa44`, `mldsa65`, or `mldsa87` with `crypto:sign/4` and `crypto:verify/5`;
+use `mlkem512`, `mlkem768`, or `mlkem1024` with `crypto:encapsulate_key/2` and
+`crypto:decapsulate_key/3`.
 
-### Strict, zipped, and multi-valued comprehensions
+In OTP 29.0, the default TLS key exchange preference starts with `x25519mlkem768`.
+The other hybrid groups and standalone ML-KEM groups listed in the cryptography
+reference require explicit configuration. SSH prefers `mlkem768x25519-sha256` and
+can negotiate another algorithm with peers lacking support.
 
-Strict list/map generators use `<:-`; strict binary generators use `<:=`. Join generators with `&&` to consume inputs in parallel. A comprehension may also emit several comma-separated values for each iteration.
+### Builds, releases, and documentation tests
 
-```erlang
-Pairs = [{X, Y} || X <- [1, 2] && Y <- [a, b]],
-Signed = [I, -I || I <- lists:seq(1, 3)].
-```
+`make release` includes only runtime application code. Use `make release_docs` and
+`make release_tests` for documentation and tests in separate directories.
+`--enable-use-embedded-3pp-alternatives` requires alternatives for the runtime
+components listed in the build reference; `--disable-use-embedded-3pp-alternatives`
+uses all embedded copies. By default, OTP uses embedded copies and prefers the
+operating system's `zlib` when available. Query usage with
+`erlang:system_info(embedded_3pps)`.
 
-### Precise guards and application syntax
-
-`is_integer(Term, Lower, Upper)` checks both integer type and inclusive bounds without admitting floats. Function application is left associative, so `f(X)(Y)` applies the result of `f(X)` to `Y`.
-
-### Based floating-point literals and nominal types
-
-Based floats can express non-decimal values and based exponents. Dialyzer `-nominal` declarations keep structurally identical domain types distinct in specifications.
-
-## Runtime and data quick reference
-
-### Priority messages
-
-Create a priority-capable alias and send with the `priority` option. Sending through the same alias without that option remains ordinary, and `unalias/1` revokes the capability.
-
-```erlang
-PrioAlias = alias([priority]),
-erlang:send(PrioAlias, Message, [priority]).
-```
-
-Priority exits use `exit(Alias, Reason, [priority])`; link- and monitor-generated signals require the corresponding priority option when the link or monitor is created.
-
-### Memory and persistent terms
-
-`erlang:hibernate/0` minimizes the calling process while it waits without discarding its call stack. `persistent_term:put_new/2` is quick and idempotent when the same key/value pair already exists, but raises `badarg` for a different existing value.
-
-### Regular expressions
-
-PCRE2 makes pattern validation stricter and can change Unicode-property and branch-reset behavior. Do not persist or directly transfer the internal value from `re:compile/2`; use the supported export/import facility when moving compiled expressions between node instances.
-
-### Deterministic-within-a-map iteration
-
-Map order is still undefined, but standard keys, values, list conversion, iterators, and comprehensions agree on the order chosen for a given map. Do not treat that order as sorted or stable across maps or runtime conditions.
-
-### Functional graphs and terminal styling
-
-The `graph` module returns a new persistent graph from each modifying operation. `io_ansi` uses local terminal capabilities to format colors and styles; remote writes use the destination terminal's capabilities.
-
-## Cryptography and networking quick reference
-
-### Post-quantum algorithms
-
-With a suitable OpenSSL build, the crypto stack supports ML-DSA and ML-KEM, while TLS and SSH support hybrid post-quantum groups. The hybrid TLS and SSH choices are preferred defaults with fallback for peers that lack support.
-
-Do not assume the backend supports every EdDH or EdDSA operation. Catch the structured `{notsup, Info, Description}` error where absence is an expected deployment condition.
-
-### Bound retries and batch socket work
-
-`httpc` performs one retry by default after `Retry-After`, then returns the error response. Configure `{autoretry, Timeout}` or implement an application retry policy rather than assuming unbounded retries.
-
-The socket implementation exposes batched receive/send operations corresponding to `recvmmsg()` and `sendmmsg()`.
-
-### Check patch-level protocol hardening
-
-Security-sensitive deployments should review patch-level changes to `epmd`, TLS handshakes and tickets, SSH Diffie-Hellman and packet alignment, certificate paths, ETF decoding, crypto inputs, Diameter AVPs, Megaco names, and archive extraction.
-
-If localhost-bound `epmd` stops working after the denial-of-service mitigation, install the follow-up ERTS patch that restores loopback binding.
-
-## Build, release, and test quick reference
-
-### Split release artifacts
-
-`make release` produces runtime code. Build documentation and tests separately with `make release_docs` and `make release_tests`.
-
-### Select embedded third-party implementations consciously
-
-The configure switches for embedded third-party alternatives control bundled versus suitable external implementations. Inspect `erlang:system_info(embedded_3pps)` at runtime to see what is in use.
-
-### Keep documentation executable and preserved
-
-`ct_doctest` runs shell-style examples, including expected failures, from module documentation and documentation files. Compiling with `to_abstr` preserves source `-doc` attributes for downstream tooling.
-
-### Use release security metadata
-
-Per-release OpenVEX statements identify vendor CVEs that do not affect Erlang/OTP, and the source SBOM links to them. Feed those statements to vulnerability tooling rather than maintaining local suppressions without provenance.
-
-## Applying this patch
-
-1. Identify the exact OTP and application patch versions in the deployed artifact.
-2. Start with breaking changes, deprecations, security boundaries, and changed defaults.
-3. Open the topic reference that matches the code or operational surface being changed.
-4. Distinguish full-OTP upgrades from application-only patching; honor stated cross-application dependencies.
-5. Recompile native code and BEAM artifacts where representation, compiler, or platform behavior changed.
-6. Exercise malformed-input, legacy-peer, and confinement tests for externally reachable services.
-7. Verify runtime behavior on every supported OS and crypto backend rather than assuming optional capabilities exist.
+`ct_doctest` runs shell-style examples from module docs and documentation files.
+It can check expected results and failures, compile modules used by examples,
+and use pluggable documentation parsers.

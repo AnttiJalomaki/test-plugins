@@ -1,176 +1,219 @@
 ---
 name: dnf5-security-updates-knowledge-patch
 description: DNF5
-version: "5.4.1"
+version: "5.4.8.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# DNF5 Security Updates Knowledge Patch
+# DNF5 Security Updates
 
-## Use the references
+Load this skill when configuring security updates, migrating DNF4 commands,
+selecting packages and repositories, staging upgrades, or automating DNF5
+through D-Bus, libdnf5, or Ansible. Use the topic references for complete
+command, configuration, output-schema, and platform guidance.
 
-Load the reference matching the task before changing package-management code, commands, configuration, or automation. Preserve distribution scope: upstream DNF5, Fedora, Rocky Linux, and RHEL can ship different command forms, packages, defaults, and systemd units.
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [security-and-automatic-updates.md](references/security-and-automatic-updates.md) | Advisory scopes and schemas, strict filters, minimal fixes, automatic configuration, emitters, timers |
-| [transactions-upgrades-and-history.md](references/transactions-upgrades-and-history.md) | Check/upgrade behavior, stored and offline transactions, history/replay, system upgrades, restart detection |
-| [repositories-packages-and-queries.md](references/repositories-packages-and-queries.md) | Repository provenance and creation, downloads, comps, package reasons, repoquery, versionlock |
-| [configuration-policies-and-plugins.md](references/configuration-policies-and-plugins.md) | Precedence, variables, metadata/cache, solver controls, signatures, locks, plugins, vendor policy |
-| [automation-apis-and-ansible.md](references/automation-apis-and-ansible.md) | JSON and exit contracts, D-Bus daemon, libdnf5 API changes, native plugins, Ansible |
-| [migration-and-platform-notes.md](references/migration-and-platform-notes.md) | DNF4 migration, Fedora 41 handoff, ABI/package constraints, RHEL 10 safety and platform forms |
+| [Security advisories and automatic updates](references/security-and-automatic-updates.md) | Advisory scopes, minimum fixes, JSON, timers, emitters, signatures, key imports |
+| [Configuration, policies, and plugins](references/configuration-policies-and-plugins.md) | Configuration order, variables, vendor policies, exclusions, plugins, CLI parsing, terminal output |
+| [Repositories, packages, and queries](references/repositories-packages-and-queries.md) | Repository definitions, origin filters, downloads, reposync, queries, metadata, versionlock |
+| [Transactions, upgrades, and history](references/transactions-upgrades-and-history.md) | Resolution, comps, reasons, locks, history, replay, offline upgrades, restart checks, experimental manifests |
+| [Automation, APIs, and Ansible](references/automation-apis-and-ansible.md) | D-Bus sessions, authorization, streaming, transactions, libdnf5, plugins, Ansible |
+| [Migration and platform notes](references/migration-and-platform-notes.md) | ABI compatibility, Fedora transition, RHEL constraints, build and packaging requirements |
 
-## Breaking changes and migration traps
+## Compatibility changes and deprecations
 
-### Treat Fedora 41 as a command handoff
+Skip libdnf5 5.4.3.0 when upgrading: it can crash applications built against
+5.4.2.1 or earlier, including PackageKit. 5.4.4.0 restores compatibility by
+removing `libdnf5::base::Transaction::persistence`. The move from libdnf5 5.1
+to 5.2 also breaks API and ABI compatibility; port and rebuild 5.1 callers.
 
-On Fedora 41, `dnf` and `yum` invoke DNF5; use `dnf4` or `dnf-3` explicitly for unported callers. The Fedora 40-to-41 upgrade itself runs with DNF4, but later release upgrades use DNF5.
+In 5.4.7.0, use `plugin_conf_dir`; `pluginconfpath` is deprecated. Select
+`rhsm-container` in place of the renamed libdnf5 plugin `rhsm`.
+`enabled` is deprecated in `ConfigMain`, and the repository-level
+`protected_packages` option is deprecated in 5.4.3.0.
 
-DNF4 and DNF5 share the RPM database but not history or reason state. The first DNF5 transaction attempts a one-time reason import, not history migration. Avoid alternating tools for package-changing operations because dependencies can be misclassified as user-installed.
+The experimental manifest plugin switches to libpkgmanifest inputs in
+5.4.7.0: use `packages.input.yaml` in place of `rpms.in.yaml`.
+Its `manifest install` requires exact checksum matches; installed-package
+checksums are recorded when available. It requires libpkgmanifest 0.5.10
+or later for `hdr_checksum`.
 
-### Port removed and renamed commands
+DNF5 Automatic removed `[emitters]`'s `send_error_messages`; failed
+operations are always reported through the configured emitters.
+`deltarpm`, `deltarpm_percentage`, and `retries` are deprecated; the old
+`retries` controlled re-downloads after delta RPM errors.
 
-Use these DNF5 forms:
+### Porting command lines
 
-| Former form | Current behavior |
-| --- | --- |
-| `updateinfo` | Prefer `advisory`; compatibility spelling remains |
-| `list-updateinfo` | Removed; use `advisory summary/list/info` |
-| `whatprovides` | Removed; use `provides` |
-| `check-update` | Alias retained; prefer `check-upgrade` |
-| `groupinstall`, `grouplist`, `groupremove` | Removed; use two-word `group` subcommands |
-| `shell` | Use `do` |
-| `--releasever=/` | Use `--use-host-config` |
+- Use `-x bash` or `--exclude=bash`; `-x=bash` passes the pattern `=bash`.
+- Replace `strict=False` with `skip_broken=True` for unsolvable dependencies
+  and `skip_unavailable=True` for unavailable requests. The `upgrade` CLI
+  drops `--skip-broken`; use `--best` or `--no-best` for candidate selection.
+- `upgrade`, `downgrade`, `distro-sync`, and `mark` fail on arguments that
+  match no installed package; `--skip-unavailable` skips those arguments.
+- Replace `--disableexcludes=all` with `--setopt='disable_excludes=*'`.
+- Use `config-manager addrepo` for `--add-repo` and
+  `config-manager setopt updates.enabled=0` for `--save --setopt` edits.
+- The `do` command replaces `shell`; pass actions on the command line.
+- Use explicit advisory subcommands and `--advisory-severities` in place
+  of `--sec-severity`. Positional advisory specs select advisory IDs.
 
-`info` and `list` already show all results and reject `--all`. General DNF5 replaces DNF4 config-manager dump forms with global `--dump-main-config` and `--dump-variables`; RHEL 10 documents separate distribution-specific config-manager forms.
+## Selecting security fixes
 
-### Rebuild API consumers
+The advisory CLI defaults to `--available`: advisories containing newer
+versions of installed packages. `--updates` additionally requires an
+available newer package version. `--installed` selects equal or older
+versions; `--all` covers any version of installed packages.
 
-Fedora 41's libdnf5 5.2 intentionally breaks the 5.1 API and ABI. Rebuild and port consumers. Direct `RepoDownloader` users must replace `download_metadata` with `Add` and `Download`; `perform()` is now static and callback roles are separated.
+```sh
+dnf5 advisory list --updates --security
+dnf5 check-upgrade --minimal --security
+```
 
-DNF5 5.4.0 needs RPM 4.19 or newer for sysusers and transaction-scriptlet tags. DNF5 5.4.1 needs `rpm-libs` 5.99.90.
+`upgrade --minimal` chooses the lowest available package versions that fix
+advisories; `check-upgrade --minimal` reports those versions. By default,
+bugfix, enhancement, security, and new-package advisories participate.
+`--security` or `--advisories=ID1,ID2` narrows that selection.
 
-### Respect layered configuration
+`--contains-pkgs` accepts comma-separated package-name globs and matches
+installed packages only. Advisory type and severity filters combine with
+OR: `--security --advisory-severities=important` includes all security
+advisories and any Important advisories in the selected availability scope.
 
-Do not infer effective values from `/etc/dnf/dnf.conf` alone. Distribution and system drop-ins apply before that file; repository definitions and repository overrides use different precedence rules. Fedora uses drop-ins for downstream defaults.
+`--bzs` takes numeric Bugzilla IDs; `--cves` takes CVE IDs. Both accept
+comma-separated lists. Install or upgrade fails if a supplied ID has no
+matching advisory unless `--skip-unavailable` is passed. Use `--with-bz`
+or `--with-cve` to select advisories with any reference of that kind.
 
-`config-manager` repository changes are written to `/etc/dnf/repos.override.d/99-config_manager.repo`, not back to source `.repo` files. Globs expand to repositories that exist at command time.
+Advisory list and info JSON return `[]` for no matches and Unix timestamps for times.
+List output uses lowercase keys; info uses capitalized keys such as
+`Name`, `Severity`, and `Issued`. Advisory commands suppress error messages
+in JSON mode; the reference documents the differing field schemas.
 
-### Use exit status, not stderr content
+On RHEL 10, use `dnf upgrade-minimal --advisory=ID` for a specific advisory
+with the smallest package version change that delivers the fix.
 
-Normal DNF5 progress and scriptlet messages can appear on stderr, while transaction-error scriptlet output can appear on stdout. Scripts must use exit status as the failure signal.
+## Configuring automatic security updates
 
-`dnf5 check-upgrade` returns `100` when updates exist and `0` when none exist. `needs-restarting` returns `1` when its selected mode finds required action.
+Upstream documents `dnf5-automatic.timer`. Fedora 41+ uses
+`dnf-automatic.timer` for all modes and installs `dnf5-plugin-automatic`
+under that package name or `dnf-automatic`. Rocky Linux 10 documents
+`dnf-automatic` with `dnf-automatic.timer`.
 
-### Do not reverse RHEL system updates with history
+`dnf5 automatic` reads packaged defaults from
+`/usr/share/dnf5/dnf5-plugins/automatic.conf`, then overrides from
+`/etc/dnf/automatic.conf`. Supply only settings to change; `[base]`
+overrides DNF's main configuration for automatic runs.
 
-RHEL does not support downgrading core system packages through `history undo` or `rollback`, especially SELinux, kernel, glibc, and related packages. Never use history reversal to move to an earlier RHEL minor release.
-
-After GRUB package updates on BIOS or IBM Power, reinstall GRUB, including after security-focused upgrades.
-
-## Security advisory quick reference
-
-### Choose advisory scope explicitly
-
-`advisory list` defaults to `--available`.
-
-| Scope | Selects |
-| --- | --- |
-| `--available` | Advisory versions newer than installed versions |
-| `--all` | Any advisory version for an installed package |
-| `--installed` | Equal or older advisory versions |
-| `--updates` | Newer advisory versions with an update currently available |
-
-`--contains-pkgs` matches installed package names only. `--with-cve` and `--with-bz` alter both selection and output shape.
-
-### Do not assume filters intersect
-
-`--security --advisory-severities=important` means security **or** important severity, not their intersection. Transaction filters `--advisories`, `--bzs`, and `--cves` are strict and can fail with `NOT_FOUND_IN_ADVISORIES` when a requested specification is filtered out.
-
-### Select newest versus minimal fixes deliberately
-
-~~~console
-dnf5 upgrade --minimal --security
-dnf update --security
-dnf upgrade-minimal --advisory=RHSA-2019:0997
-~~~
-
-`--minimal` selects the lowest advisory-fixing version. On RHEL 10, `dnf update --security` applies every available security update; `--advisory` targets one advisory.
-
-### Handle advisory JSON as multiple schemas
-
-Plain `advisory list --json`, reference-filtered list output, and `advisory info --json` use different key sets and nesting. Parse each mode explicitly.
-
-## Automatic-update quick reference
-
-Conservative defaults download but do not install; this example also selects security-only upgrades:
-
-~~~ini
+```ini
 [commands]
-download_updates = True
-apply_updates = False
 upgrade_type = security
-~~~
+apply_updates = True
+```
 
-Forcing installation also forces download. `upgrade_type` accepts `default`, `security`, or `distro-sync`; reboot policy accepts `never`, `when-changed`, or `when-needed`.
+`upgrade_type = security` selects updates with an issued security advisory.
+The defaults are `download_updates = True` and `apply_updates = False`;
+enabling installation also enables downloading. Downloaded-only updates
+remain cached until the next successful DNF transaction.
 
-Choose the installed distribution timer:
+```sh
+sudo dnf5 automatic --no-downloadupdates --no-installupdates
+sudo dnf5 automatic --downloadupdates --no-installupdates
+```
 
-- Upstream: `dnf5-automatic.timer`
-- Fedora 41+ and Rocky Linux 10 guidance: `dnf-automatic.timer`
-- RHEL 10 installation: `dnf-automatic-install.timer`
+These are notification-only and download-only runs, respectively.
+`--installupdates` forces both downloading and installation.
+RHEL 10's dedicated download, install, and notify-only timers override
+`download_updates` and `apply_updates` in `/etc/dnf/automatic.conf`.
 
-RHEL's download-only and notify-only timers override `download_updates` and `apply_updates`. The plain `dnf-automatic.timer` honors the file.
+`network_online_timeout` defaults to 60 seconds; `0` skips detection.
+`random_sleep` defaults to `0` and applies only with `--timer`; the systemd
+timer independently adds up to one hour of random delay by default.
+IPv6-only connections can satisfy the network wait starting in 5.4.7.0.
 
-## Transaction and upgrade quick reference
+`reboot` defaults to `never`. Use `when-changed` after any applied update
+or `when-needed` for changes requiring a reboot. The default reboot command
+waits five minutes; `reboot_command = shutdown -r` skips that delay.
+The `email` emitter uses `~/.netrc` credentials and requires a libcurl build
+with SMTP support. The reference covers all emitters and TLS settings.
 
-### Store or stage transactions
+## Selecting repositories and controlling vendor changes
 
-Transaction-composing commands support `--store` and `--offline`; both reuse cache. Store mode preserves downloaded RPMs despite `keepcache`. Offline state and replay directories have distinct layouts—read the transaction reference before manipulating them.
+`--installed-from-repo` filters by recorded installation origin.
+`--from-repo` enables and validates repositories; for `upgrade` and
+`distro-sync`, it restricts selection only when package arguments are given.
+Dependencies of `upgrade --from-repo` can come from any enabled repository.
 
-`history undo`, `rollback`, and `redo` have different scopes. Replay is exact by default and rejects installed-package or version mismatches unless explicit ignore/skip options relax it.
+```sh
+dnf5 repoquery --installed --installed-from-repo=updates
+sudo dnf5 upgrade --from-repo=updates bash
+```
 
-### Upgrade Fedora through the shared offline updater
+`upgrade --from-vendor` bypasses vendor-change checks for explicitly
+requested packages; dependencies can still be subject to vendor policy.
+The `allow_vendor_change` setting applies to upgrades; `downgrade` and
+`distro-sync` do not support it. In 5.4.7.0, inspect loaded policies with
+`dnf5 --dump-vendor-policies`; per-run selection and exceptions are in the
+configuration reference.
 
-~~~console
-dnf5 --refresh upgrade
-dnf5 system-upgrade download --releasever 43
-dnf5 offline reboot
-~~~
+`versionlock` affects transactions only: `repoquery`, `list`, and `info`
+can still show excluded versions. `versionlock add` prefers matching
+installed NEVRAs, falling back to all currently available matches.
 
-System-upgrade download defaults to distro-sync semantics, including downgrades. Use `--no-downgrade` for update-like selection and `--allowerasing` only when removal of conflicts is acceptable.
+## Staging upgrades and recovering transactions
 
-### Interpret restart modes separately
+`system-upgrade download` requires the target `--releasever`, applies it to
+all enabled repositories, and uses `distro-sync` semantics by default.
+Pass `--no-downgrade` to keep newer installed versions.
 
-Default `needs-restarting` checks reboot need, `--services` reports affected systemd units, and `--processes` reports PID plus command line. Their JSON arrays use different object types.
+```sh
+sudo dnf5 --refresh upgrade
+sudo dnf5 system-upgrade download --releasever=43
+sudo dnf5 offline reboot
+```
 
-## Repository and configuration quick reference
+Use `offline status` to inspect staged work and `offline clean` to discard
+it and its cached packages. `offline reboot --poweroff` applies the work
+and powers off after success; failure still ends in a reboot. In 5.4.7.0,
+`offline reboot` waits for shutdown inhibitors and reports waiting progress.
 
-### Pin source provenance
+`history store` writes a directory; `replay` requires its `transaction.json`
+and privileges. `--ignore-extras` and `--ignore-installed` turn their
+respective replay mismatches into warnings. `history redo` takes one
+transaction, applies both flags automatically, and reapplies recorded
+install reasons to already installed packages.
 
-`--from-repo=REPO` enables and validates source repositories for transaction commands. For unqualified `upgrade` and `distro-sync`, it has no effect unless package specifications are supplied. `--installed-from-repo` filters installation provenance; `from_repo` and `repoid` are not interchangeable query fields.
+RHEL 10 does not support system package downgrades through `dnf history undo`
+or `dnf history rollback`; returning to an earlier minor release this way
+can leave the system inconsistent.
 
-### Replace list settings explicitly
+## Automation results and restart checks
 
-`--setopt` appends to `excludepkgs`, `includepkgs`, `installonlypkgs`, and `tsflags`. Clear first to replace:
+`check-upgrade --json` returns an object keyed by CLI output section;
+exit `100` means updates are available and `0` means none. DNF5 returns
+`2` for argument parsing errors and generally `1` for command errors.
 
-~~~console
-dnf5 --setopt=excludepkgs= --setopt=excludepkgs='*.i686' upgrade
-~~~
+`needs-restarting` exits `1` for a reboot recommendation; `--services`
+exits `1` when any systemd unit needs restarting. Both return `0` when no
+action is recommended. `--processes` (`-p`) lists PID and command line;
+`--exclude-services` omits processes managed by systemd services.
 
-Place `--releasever-major` or `--releasever-minor` after `--releasever`.
+For D-Bus, queue jobs, call `Goal.resolve()`, then `Goal.do_transaction()`.
+Resolution results are `0` for clean, `1` for resolved with information or
+warnings, and `2` for failure. Session ownership in 5.4.7.0 requires using
+the same bus connection that opened the session for subsequent calls.
+Drain streamed package-query pipes while the daemon writes: a full pipe
+has a 30-second timeout. Check `write_to_fd_finished`; starting in 5.4.8.0,
+errors can arrive there, and a transfer ID alone does not establish success.
 
-### Treat test transactions as side-effecting
-
-`tsflags=test` downloads RPMs, checks keys, and can permanently import keys before running RPM checks. It does not apply the transaction, but it is not side-effect-free.
-
-## Automation and API quick reference
-
-JSON exists for major query, history, advisory, repository, upgrade-check, closure, and restart commands, but schemas differ. Preserve stdout for JSON and branch on documented exit codes.
-
-D-Bus package methods queue goal jobs. Resolve the goal, interpret `0` as success, `1` as success with information, and `2` as failure, then transact. Reset the goal before reusing a session. Drain `list_fd` concurrently to avoid its 30-second full-pipe timeout.
-
-`ansible.builtin.dnf5` requires `python3-libdnf5`; fresh Fedora 41 hosts may need bootstrap installation. Security and bugfix filters apply only with `state: latest`. The module supports check/diff mode, not `async`; `lock_timeout` is currently a no-op.
+`ansible.builtin.dnf5` needs `python3-libdnf5` on the module host.
+In ansible-core 2.19+, `auto_install_module_deps` defaults to true and
+permits an installation attempt if bindings are missing. `security` and
+`bugfix` apply with `state: latest` and also constrain dependencies.
+The module supports check and diff modes and has no support for `async`.

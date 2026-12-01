@@ -1,221 +1,307 @@
 # Testing, CLI, and Tooling
 
-Test helpers and isolation, dependency compatibility, Artisan commands, discovery, and developer tooling.
+## Test dependencies and lifecycle
 
-## Allowed URLs while preventing stray requests (2025-08)
+### PHPUnit compatibility
 
-`Http::preventStrayRequests()` accepts allowed URL patterns, so tests may block all unexpected outbound traffic while permitting selected real endpoints.
+(`12.0.0`)
+
+The Laravel 12 framework supports PHPUnit 10.5, so existing test suites can keep that PHPUnit release line during the framework upgrade.
+
+(`2025-04`)
+
+Laravel 12.8.0 temporarily excludes PHPUnit 12.1 from dependency resolution.
+
+(`2025-06`)
+
+Laravel supports PHPUnit 12.2, so compatible test suites can upgrade to that release line.
+
+(`2025-10`)
+
+Laravel supports PHPUnit 12.4, allowing compatible test suites to install that release line.
+
+(`2025-12`)
+
+Laravel 12.42 supports PHPUnit 12.5.
+
+### String factories in tests
+
+(`13.0-upgrade`)
+
+Test teardown resets custom UUID, ULID, and random string factories on `Str`. Register the factories in each test or its setup hook.
+
+### Testing trait lifecycle hooks
+
+(`13.0.0`)
+
+Mark methods in a testing trait with `#[Setup]` and `#[TearDown]` to run fixtures at the corresponding points in the test lifecycle.
+
+### Unit tests without application bootstrap
+
+(`2026-04`)
+
+Mark a test with `#[UnitTest]` to run it without booting the framework.
+
+## Test clocks, exceptions, and assertions
+
+### Capturing frozen time in tests
+
+(`2025-04`)
+
+Assign `$time = $this->freezeTime()` in a test to capture the timestamp Laravel froze and reuse it in assertions.
+
+### Enums in JSON path assertions
+
+(`2025-04`)
+
+`$response->assertJsonPath('status', OrderStatus::Shipped)` compares the JSON value with the backed enum case’s value.
+
+### Inspecting reported exceptions in tests
+
+(`2025-06`)
+
+After calling `Exceptions::fake()` and exercising the code under test, use `Exceptions::reported()` to retrieve all exceptions captured by the fake.
+
+### Password confirmation during time travel
+
+(`2025-07`)
+
+Password-confirmation middleware uses Laravel's `Date` clock when checking the age of `auth.password_confirmed_at`. Tests can use `travel()` to exercise confirmation expiry.
+
+### Search prompt expectations in Artisan tests
+
+(`2025-07`)
+
+Use `$this->artisan('users:search')->expectsSearch('Find a user', 'Ada', ['Ada Lovelace'], 'Ada Lovelace')->assertExitCode(0)` to test a Laravel Prompts search by supplying the search text, available results, and selected answer.
+
+### Binary file response assertions
+
+(`2026-03-laravel-12`)
+
+HTTP test assertions support `BinaryFileResponse`, including responses produced by `response()->file($path)`.
+
+### Database assertions for multiple rows
+
+(`2026-04`)
+
+`assertDatabaseHas()`, `assertDatabaseMissing()`, `assertSoftDeleted()`, and `assertNotSoftDeleted()` accept array inputs for bulk checks.
+
+### Property matching in fake assertions
+
+(`2026-10-laravel-framework-release-notes`)
+
+In 13.35, fake assertions can match an object's properties using an array of expected values, such as `['orderId' => 42]`.
+
+## HTTP and process fakes
+
+### Recording real HTTP requests
+
+(`2025-03`)
+
+Call `Http::record()` to collect request and response pairs while the client continues to send requests normally.
 
 ```php
-Http::preventStrayRequests(allowedUrls: [
-    'https://telemetry.example/*',
-]);
+Http::record();
+Http::get('https://example.test/status');
+$pairs = Http::recorded();
 ```
 
-## Artisan failure and silence behavior (2025-12)
+### Creating HTTP request exceptions in tests
 
-`cache:clear` now returns a failure exit code when clearing fails, and `queue:work` respects the standard `--quiet` and `--silent` output flags.
+(`2025-04`)
 
-## Binary file response assertions (2026-03-laravel-12)
+`Http::requestException('Unavailable', 503)` returns a Laravel HTTP client `RequestException` with a response you can use when stubbing a dependency that throws on HTTP errors.
 
-HTTP tests can use response assertions with `BinaryFileResponse` instances, so file-download responses no longer need to bypass the normal assertion flow.
+### Stray HTTP request protection and URL allowlists
 
-## Cached bootstrap testing traits (2025-11)
+(`2025-05`)
 
-The `WithCachedRoutes` and `WithCachedConfig` testing traits let application tests exercise bootstrapping with route and configuration caches; cached-configuration tests also support parallel runs.
+With `Http::preventStrayRequests()` enabled, `Http::pool()` now propagates the error for an unfaked request.
 
-```php
-final class CachedBootstrapTest extends TestCase
-{
-    use WithCachedConfig, WithCachedRoutes;
-}
-```
+(`2025-08`)
 
-## Callback-scoped queue fakes (2025-07)
+Pass allowed URL patterns to `Http::preventStrayRequests(allowedUrls: ['https://status.example.test/*']);` to permit real requests to those URLs while stray-request protection is active. Fakes still handle their matching requests.
 
-`Queue::fakeFor()` and `Queue::fakeExceptFor()` temporarily scope queue faking to a callback, including a variant that lets selected jobs continue to use the real queue.
+### Waiting on fake processes
 
-## Closure locations in route listings (2026-03-laravel-12)
+(`2025-10`)
 
-`route:list` displays the source file path and line number for closure routes, making those routes traceable from CLI output.
+With `Process::fake()` enabled, a process returned by `Process::start()` now supports `waitUntil()`. Tests can fake subprocesses whose callers wait for a readiness message.
 
-## Collision-free migration timestamps (2026-07)
+### Streamed HTTP fake responses
 
-`make:migration` generates collision-free, ordered timestamp prefixes when migrations are created close together.
+(`2026-07`)
 
-## Config file generation (2025-08)
+HTTP fakes in 13.22 accept stream bodies, so a test can return a stream to client code that consumes one.
 
-The new `make:config` Artisan command generates a configuration file in the application's `config` directory.
+### Process fake assertions for command arrays
 
-```shell
-php artisan make:config services
-```
+(`laravel-13-framework-changelog-part-001`)
 
-## Custom command discovery (2025-12)
+Starting in 13.26, process fake assertions accept the argument-array form of a command. After `Process::fake()` and `Process::run(['php', '-v'])`, verify the call with `Process::assertRan(['php', '-v'])`.
 
-Console command discovery exposes a `commandFileFinder` hook and excludes test files. The follow-up behavior still discovers a real `Command` class whose name ends in `Test`.
+### Faked process starts with exit codes or exceptions
 
-## Dependency requirements (12.0-upgrade)
+(`2026-10-laravel-framework-release-notes`)
 
-Laravel 12 applications use `laravel/framework:^12.0`, PHPUnit 11, or Pest 3. Carbon 2 support is removed, so Carbon 3 is required.
+In 13.39, `Process::start()` honors exit-code and exception shorthands in fake command mappings. For example, `Process::fake(['php worker.php' => 1])` configures a failing fake process for `Process::start('php worker.php')`.
 
-## Dependency requirements (13.0-upgrade)
+## Queue, bus, mail, and DNS fakes
 
-Laravel 13 applications use `laravel/framework:^13.0` and `laravel/tinker:^3.0`; update optional constraints to `laravel/boost:^2.0`, `phpunit/phpunit:^12.0`, or `pestphp/pest:^4.0` where applicable.
+### Callback-scoped queue fakes
 
-## Development command registry (2026-06)
+(`2025-07`)
 
-Laravel 13 adds `dev` and `dev:list` Artisan commands. Registered development commands track their source, support priority ordering, and the development runner stops the other commands when one fails.
+Use `Queue::fakeFor($callback, [ImportOrders::class])` to fake only the listed jobs inside the callback, or use `Queue::fakeExceptFor()` to let the listed jobs dispatch normally. Make assertions inside the callback. Laravel restores the original queue manager afterward, including when the callback throws.
 
-```shell
-php artisan dev
-php artisan dev:list
-```
+### Asserting jobs in a fake batch
 
-## Direct factory inserts (2025-11)
+(`2026-02`)
 
-Model factories now provide `insert()` for persisting generated rows. Hidden attributes and array-cast attributes are handled by this insertion path.
+Pass the expected jobs directly to `Bus::assertBatched([ImportCustomers::class, ImportOrders::class])`. In a callback assertion, `PendingBatchFake::assertJobs()` can check the jobs in the matched batch.
 
-```php
-User::factory()->count(100)->insert();
-```
+### Bus dispatch assertions
 
-## Disabling factory parent expansion globally (2025-07)
+(`13.0.0`)
 
-`Factory::dontExpandRelationshipsByDefault()` globally prevents model factories from automatically expanding parent relationship definitions.
+After `Bus::fake()`, `Bus::assertNothingDispatched()` also checks synchronous and after-response dispatches.
 
-```php
-Factory::dontExpandRelationshipsByDefault();
-```
+### Enum queue names in tests
 
-## Exact queue dispatch assertions (2026-01)
+(`2026-05`)
 
-`QueueFake::assertPushedTimes()` is now public, allowing tests to assert an exact job dispatch count.
+After `Queue::fake()`, pass a backed enum case as the queue name, for example `Queue::assertPushedOn(QueueName::Emails, SendReceipt::class)`.
 
-```php
-Queue::assertPushedTimes(SendReport::class, 2);
-```
+### Inspecting jobs on a fake queue
 
-## Factory sequence context (2025-09)
+(`2026-07`)
 
-Factory `Sequence` callbacks now receive the pending `$attributes` and `$parent` arguments, allowing each sequence value to depend on the model data and parent being created.
+After `Queue::fake()`, queue inspection can include delayed jobs in 13.18.1 and reserved jobs in 13.19. In 13.22, the fake also implements `creationTimeOfOldestPendingJob()`.
 
-## Fake DNS validation (2026-07)
+### Queue fake push callbacks
 
-DNS lookups performed by validation rules can be faked in tests.
+(`2026-07`)
 
-## Guided Boost upgrades (13.0-upgrade)
+`QueueFake` supports `beforePushing()` and `afterPushing()` in 13.20, so code can register the same push hooks when the queue is faked.
 
-Laravel Boost 2 can guide an installed Laravel 12 application through the upgrade with the `/upgrade-laravel-v13` command.
+### Faked DNS validation
 
-## Iterable database-empty assertions (2026-07)
+(`2026-07`)
 
-`assertDatabaseEmpty()` accepts an iterable, allowing one assertion to verify multiple database targets.
+Laravel 13.22 allows tests to fake DNS lookups made by validation rules, so assertions can use controlled DNS results.
 
-## JSON event listings (2025-04)
+### Synchronous after-response jobs and bus fakes
 
-The event list command can emit machine-readable output with `php artisan event:list --json`.
+(`laravel-12.0.0-framework-changelog-12-part-002`)
 
-## Middleware-filtered route listings (2025-11)
+In 12.11, call `Bus::withoutDispatchingAfterResponses()` before exercising code that calls `dispatchAfterResponse()`. The jobs run synchronously, so the test can assert their effects immediately.
 
-`route:list` accepts a `--middleware` filter for narrowing its output to routes using a given middleware.
+(`2026-10-laravel-framework-release-notes`)
 
-```shell
-php artisan route:list --middleware=auth
-```
+In 13.39, `Bus::withoutDispatchingAfterResponses()` is also available after `Bus::fake()` has been installed.
 
-## More prohibitable commands (2026-06)
+### Raw mail calls under MailFake
 
-`cache:clear` and `queue:flush` now participate in Laravel's command-prohibition mechanism.
+(`2026-10-laravel-framework-release-notes`)
 
-## Native MariaDB CLI integration (12.0.0)
+In 13.39, `Mail::fake()` also intercepts `Mail::html()` and `Mail::plain()` calls.
 
-Database CLI operations for MariaDB now use native MariaDB commands, so environments invoking those operations must provide the corresponding binaries.
+## Cached and parallel test applications
 
-## Optional Faker dependency (2025-09)
+### Testing with cached routes and config
 
-Laravel can run without `fakerphp/faker` installed. Applications that do not use factories or generated fake data no longer need to carry Faker as a dependency.
+(`2025-11`)
 
-## Parallel-test cache isolation (2026-02)
+Apply `Illuminate\Foundation\Testing\WithCachedRoutes` or `Illuminate\Foundation\Testing\WithCachedConfig` to a test class to boot the test application with cached routes or configuration. `WithCachedConfig` also supports parallel test runs.
 
-Parallel tests now receive process-isolated cache prefixes by default, with an option to disable the safe prefix when shared-cache behavior is intentional.
+### Parallel test setup before migrations
 
-## Parallel-test maintenance state (2026-06)
+(`2025-12`)
 
-An `array` maintenance-mode driver is available for parallel testing.
+Register a callback with `ParallelTesting::setUpTestDatabaseBeforeMigrating()` in a service provider to prepare each parallel test database before migrations run. Use it for prerequisites such as enabling a database extension required by a migration.
 
-## Parallel-test pre-migration setup (2025-12)
+### Compiled views in parallel tests
 
-Parallel database testing has a pre-migration hook, allowing database preparation to run after a test database is selected but before its migrations execute.
+(`2026-01`)
 
-## PHP support window (12.0.0)
+Each parallel test process uses its own compiled views, which are cleaned up after the test run.
 
-Laravel 12 supports PHP 8.2 through 8.5. Bug fixes are scheduled through August 13, 2026, and security fixes through February 24, 2027.
+### Parallel test cache prefixes
 
-## PHP support window (13.0.0)
+(`2026-02`)
 
-Laravel 13 requires PHP 8.3 and supports PHP 8.3 through 8.5. Bug fixes are scheduled through Q3 2027 and security fixes through March 17, 2028.
+Parallel test processes use separate cache prefixes, so the same key can be used independently by each worker. Tests can opt out of prefix isolation when workers need to share entries.
 
-## PHPUnit 12.2 support (2025-06)
+### In-memory maintenance mode for tests
 
-Laravel 12 supports PHPUnit 12.2, allowing application test dependency constraints to move beyond PHPUnit 11.
+(`2026-06`)
 
-## PHPUnit 12.4 support (2025-10)
+Set `app.maintenance.driver` to `array` to keep maintenance mode state in memory and isolate it in parallel tests.
 
-Laravel 12 supports PHPUnit 12.4, allowing application test dependency constraints to move beyond the previously supported 12.2 release.
+### Multiple in-memory databases in tests
 
-## Prohibitable schema dumps (2025-11)
+(`laravel-12.0.0-framework-changelog-12-part-002`)
 
-The database schema dump command can now be blocked by Laravel's destructive-command prohibition.
+In 12.0, `RefreshDatabase` preserves in-memory SQLite databases separately for each test connection. List the connections in the test class's `$connectionsToTransact` property, for example `protected $connectionsToTransact = ['sqlite', 'audit'];`.
 
-## Prohibiting additional Artisan commands (2026-05)
+## Generators and command discovery
 
-`queue:clear` and `key:generate` now participate in Laravel's command-prohibition mechanism, allowing production safety policies to block them.
+### Batchable job generation
 
-## Queue-fake inspection and push hooks (2026-07)
+(`2025-06`)
 
-`QueueFake` can inspect delayed and reserved jobs, exposes `beforePushing()` and `afterPushing()` hooks, and implements `creationTimeOfOldestPendingJob()` for backend-free queue tests.
+Run `php artisan make:job ImportOrders --batch` to generate a queued job that already uses the `Illuminate\Bus\Batchable` trait.
 
-## Readable encrypted environment files (2026-01)
+### Config file generation
 
-`env:encrypt --readable` keeps environment key names visible in the encrypted output.
+(`2025-08`)
 
-```shell
-php artisan env:encrypt --readable
-```
+Run `php artisan make:config billing` to create `config/billing.php`.
 
-## Schema dumps without migration data (2026-06)
+### Force flag on generated tests
 
-The schema dump command accepts `--without-migration-data` to omit migration data from the dump.
+(`2025-11`)
 
-```shell
-php artisan schema:dump --without-migration-data
-```
+Artisan generators that accept `--test` now pass `--force` through to `make:test`. Using both flags can overwrite an existing test file.
 
-## Stream bodies in HTTP fakes (2026-07)
+### Artisan command discovery
 
-HTTP fake responses accept stream bodies, allowing tests to model streamed response content.
+(`2025-12`)
 
-## Suppressing factory callbacks (2026-02)
+Override `commandFileFinder()` on the console kernel to customize how Artisan finds command files. Default discovery skips test files while still discovering valid command classes with names ending in `Test` as of 12.43.1.
 
-Factories provide `withoutAfterMaking()` and `withoutAfterCreating()` to bypass their respective lifecycle callbacks for a factory operation.
+### Artisan command attributes
 
-## Test-scoped string factories (13.0-upgrade)
+(`13.0.0`)
 
-Custom UUID, ULID, and random string factories registered through `Str` are reset during test teardown; configure them in each applicable test or setup hook.
+A command's `#[Signature]` attribute can declare aliases. Command usage, help, and hidden status can also be declared with attributes.
 
-## Test-time isolation (2026-07)
+### Migration filename ordering
 
-Fake time is reset globally after each test, preventing time state from leaking into later tests.
+(`2026-07`)
 
-## Updated dependency compatibility (2025-11)
+Starting in 13.20, `php artisan make:migration` assigns distinct, ordered timestamp prefixes to migrations generated in quick succession.
 
-Laravel 12 now allows Resend 1.x and supports Symfony 7.4.
+## Development commands and upgrades
 
-## Updated test and component dependencies (2025-12)
+### Development process commands and runner
 
-Laravel 12 supports PHPUnit 12.5. Reflection facilities have also been split from `illuminate/support` into a dedicated Illuminate Reflection component.
+(`2026-06`)
 
-## Waiting on fake processes (2025-10)
+Run `php artisan dev` to start the registered development processes, and `php artisan dev:list` to see the registered commands and their sources. Starting in 13.18, command registration supports priorities and a failing process stops the other processes.
 
-`FakeInvokedProcess` now provides `waitUntil()`, allowing process-fake tests to cover code that waits for a condition using the same API as an invoked process.
+(`laravel-13-framework-changelog-part-001`)
+
+Starting in 13.25, `php artisan dev` runs its processes through `@laravel/multiplex`. In 13.30, an application can opt out of vendor and default development commands.
+
+### Guided upgrade with Laravel Boost
+
+(`laravel-13-upgrade-guide`)
+
+With `laravel/boost` at `^2.0` installed in a Laravel 12 application, run `/upgrade-laravel-v13` in a supported coding assistant to start the guided upgrade.
+
+### Laravel installer compatibility
+
+(`laravel-13-upgrade-guide`)
+
+Update the installer before using it to create Laravel 13 applications. Run `composer global update laravel/installer` for a Composer global installation, or update Laravel Herd if you use its bundled installer.

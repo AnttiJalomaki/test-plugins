@@ -1,72 +1,91 @@
 # TanStack Start and Build Tooling
 
-## Preserve punctuation in virtual route definitions
+## Virtual and physical route generation
 
-The route generator preserves dots in explicit virtual route paths and
-pathless layout IDs rather than treating them as flat-file separators. Leading
-and trailing underscores in virtual `route()` paths are literal URL
-characters.
+### Dots in virtual routes
 
-Physical file routes still require bracket escapes for literal underscore
-segments. This includes index routes below pathless layouts, `physical()`
-prefixes, and `__virtual.ts` subtrees.
+Dots stay literal in explicit virtual paths and pathless layout IDs. For example, `route('/releases/v1.2', 'release.tsx')` keeps `v1.2` as one URL segment.
 
-## Resolve TypeScript aliases in virtual configuration
+### Literal underscores in route paths
 
-Virtual route configuration files may import through aliases declared in
-`tsconfig`. The generator resolves those aliases while loading the
-configuration.
+Leading and trailing underscores are literal in virtual `route()` paths, including under pathless layouts. Physical filenames use bracket escapes, so `[_]docs[_]/index.tsx` keeps `_docs_` in the generated index path. Index generation also preserves escaped underscores in `physical()` prefixes and `__virtual.ts` subtrees.
 
-## Parse plain TypeScript transforms correctly
+### Physical mounts of virtual subtrees
 
-When a filename is available, router and Start import-protection transforms
-parse plain TypeScript files without JSX. Angle-bracket type assertions are no
-longer misread as JSX in those files.
+A `physical()` mount can target a subtree rooted by `__virtual.ts`. The generator resolves paths through nested virtual layouts that mount additional physical routes.
 
-## Escape custom route-token assumptions
+### Virtual route config imports
 
-File-based generation accepts custom `routeToken` and `indexToken` values that
-begin with regex metacharacters such as `+`.
+The generator uses `jiti` to load virtual route config files and resolves their imports using `tsconfig.json` path aliases.
 
-## Isolate multiple plugin instances
+### Regex metacharacters in route tokens
 
-Each router plugin instance holds explicit context instead of sharing global
-route metadata. Multiple instances therefore do not cross-transform each
-other's route files.
+File-based route generation accepts custom `routeToken` and `indexToken` strings that start with regex metacharacters, such as `"+route"` and `"+index"`.
 
-## Select supported builders and peers
+### Generated route tree ordering
 
-`@tanstack/router-plugin` supports Rsbuild, accepts Vite 8 as a peer, and
-supports `vite-plugin-solid` beginning with `3.0.0-0`.
+When routes tie on segment count and index-token ordering, the generator sorts the tied routes by `routePath`, making their order in `routeTree.gen.ts` reproducible across machines.
 
-For Rsbuild client output, module scripts are the default; IIFE output is
-available for classic-script environments. A `transformAssets` script callback
-receives only `{ kind: 'script', url }`, and cross-origin configuration for
-script assets uses the `script` key.
+## Transforms and bundler integration
 
-## Preserve route state during HMR
+### Angle-bracket assertions in route files
 
-React route HMR preserves state for auto-split components and functions with
-lowercase names. Development transforms cover split component groups and
-unsplit root shell, pending, and error options.
+Route and Start import-protection transforms accept TypeScript angle-bracket assertions such as `<Config>value` when the filename identifies a plain `.ts` file.
 
-Aliased route imports retain generated properties, and Vite Fast Refresh
-recognizes `createRootRouteWithContext` calls with type arguments. Webpack and
-Rspack no longer import the optional `react-refresh/runtime` package for route
-HMR.
+### Multiple router plugin instances
 
-## Import server-safe router helpers from the root
+Each router plugin instance uses its own route metadata. Multiple instances in a build can transform their own route files independently.
 
-The `@tanstack/react-router` package has a `react-server` export condition. It
-preserves the normal API while resolving `notFound` and `redirect` through a
-server-safe entry, so React Server Components and server functions can import
-them from the package root.
+### Bundler compatibility
 
-```tsx
-import { notFound, redirect } from '@tanstack/react-router'
+The router plugin supports Rsbuild and accepts Vite 8 and `vite-plugin-solid@3.0.0-0` as peer versions.
+
+## Fast Refresh and hot updates
+
+### React route component Fast Refresh
+
+React Fast Refresh preserves state for automatically split route components, including components declared with lowercase function names. Lowercase function declarations also preserve state in unsplit root route options such as shell, pending, and error components.
+
+### Vite Fast Refresh for typed root routes
+
+Vite Fast Refresh recognizes root routes created with a type argument, such as `createRootRouteWithContext<RouterContext>()`.
+
+### Aliased route imports during HMR
+
+Aliased route imports retain their generated route properties after a hot update.
+
+### React route HMR on webpack and Rspack
+
+The router plugin's React route HMR works on webpack and Rspack when the optional `react-refresh` runtime is absent.
+
+## Start hydration and SSR assets
+
+### Deferred hydration in Start builds
+
+The Start compiler can code-split deferred `Hydrate` boundaries on Vite and Rsbuild. The boundaries can preload their client chunks, preserve server-rendered fallback HTML, and replay interaction-triggered events after hydration.
+
+### Runtime SSR asset transformation
+
+Start can inline route CSS in the SSR response and hydrate it without inserting duplicate stylesheet links. Inline CSS is configurable at runtime, and `transformAssets` supports opt-in CSS URL templates.
+
+### Rsbuild client script formats
+
+Start emits module scripts by default on Rsbuild and supports IIFE output for environments that require classic scripts. Preloads follow the script format, cross-origin settings use the `script` key, and the script callback for `transformAssets` receives `{ kind: 'script', url }`.
+
+## Package skills and CLI
+
+### Intent skills and CLI
+
+Router and Start packages provide agent skills and CLI entry points through `@tanstack/intent`.
+
+### Loading published React Router skills
+
+*Source batch: `2026-10-tanstack-react-router-release-notes`.*
+
+Use package-qualified `intent load` IDs of the form `@tanstack/<package>#<skill>` for skill references across installed packages. React Router 1.170.46 publishes these three skills.
+
+```sh
+intent load @tanstack/react-router#react-router
+intent load @tanstack/react-router#compositions/router-query
+intent load @tanstack/react-router#lifecycle/migrate-from-react-router
 ```
-
-## Use intent tooling for Router and Start
-
-`@tanstack/intent` publishes development-agent skills and CLI entry points for
-TanStack Router and TanStack Start packages.

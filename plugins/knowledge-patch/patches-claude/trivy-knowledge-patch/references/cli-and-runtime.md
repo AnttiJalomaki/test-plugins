@@ -1,95 +1,127 @@
 # CLI and Runtime
 
-Use this reference for CLI behavior, configuration generation and validation, filesystem and cloud scans, server mode, databases, plugins, transport, and process lifecycle.
+## Command and configuration compatibility
 
-## Configuration and flag behavior
+### Removal of the AWS subcommand
+
+Trivy 0.53.0 removed `trivy aws`. Remove that invocation from scripts when upgrading from earlier releases.
+
+### Missing configuration files
+
+Since 0.54.0, Trivy fails if the file explicitly supplied through `--config` is missing.
+
+### Missing ignore files
+
+Since 0.57.0, Trivy fails if the file explicitly supplied through `--ignorefile` is missing. Version 0.58.0 handles empty ignore files.
+
+### SBOM command flags (0.63.0)
+
+`trivy sbom` rejects `--skip-dir` and `--skip-files`.
+
+### Server URL validation (0.65.0)
+
+Trivy validates the URL passed to `--server`. Use a server URL with a scheme, such as `--server http://localhost:4954`.
+
+### Cloud CLI (0.68.0)
+
+Cloud functionality is available through the `trivy cloud` command.
+
+### Configuration file JSON Schema (0.69.0)
+
+Use the JSON Schema for `trivy.yaml` to validate configuration keys and values in editors and validation tools.
 
 ### Generated default configuration (0.59.0)
 
 `--generate-default-config` omits hidden flags from the generated configuration.
 
-### Compliance values (0.63.0)
+### Config-only options (0.68.0)
 
-The CLI does not constrain `--compliance` to a predefined allowed-values list.
+For options available only through configuration, `IsSet()` reflects whether a value was explicitly supplied. Defaults leave those options unset.
 
-### Server flag validation (0.65.0)
+### Compliance flag values (0.63.0)
 
-The `--server` flag is schema-validated, so invalid values fail flag validation.
+CLI argument parsing accepts `--compliance` values outside the predefined list.
 
-### Package listing default (0.67.0)
+## Plugins and WebAssembly modules
 
-`--list-all-pkgs` defaults to `true`. Set it explicitly to `false` for the previous selective package output:
+### Plugin version selection
 
-```sh
-trivy image --list-all-pkgs=false alpine:3.22
-```
+Starting in 0.52.0, you can select the Trivy plugin version to install.
 
-### Configuration-only flags (0.68.0)
+### Nested plugin archives
 
-Configuration-only options track whether the user supplied them; default values are not treated as explicitly set.
-
-### `trivy.yaml` JSON Schema (0.69.0)
-
-A JSON Schema is available for `trivy.yaml`. Use it for editor support and configuration validation. For array-valued enums, the enum is defined on the schema's item definition.
-
-### Template file validation (0.70.0)
-
-Flag validation checks report-template file extensions and rejects invalid template files.
-
-## Commands and scan targets
-
-### Static-path filesystem analysis (0.61.0)
-
-Filesystem scans run post-analyzers for static paths. `--file-patterns` applies to every post-analyzer rather than a subset.
-
-### Available-version checks (0.63.0)
-
-The CLI can check whether a newer Trivy version is available.
-
-### SBOM skip flags (0.63.0)
-
-The `sbom` command disables `--skip-dir` and `--skip-files`. Callers must not supply those flags to this command.
-
-### Echo support (0.63.0)
-
-Trivy includes Echo support. Integrations using Echo do not need to treat it as unsupported.
-
-### Cloud scans and custom CAs (0.68.0)
-
-Use `trivy cloud` for cloud scans. Use `--cacert` to provide a custom CA certificate.
-
-## Process and server lifecycle
-
-### Graceful shutdown (0.65.0)
-
-Termination signals trigger graceful shutdown. A normal exit does not emit the graceful-shutdown message.
-
-### HTTP tracing and server transport (0.65.0)
-
-HTTP request and response tracing is supported. Server mode establishes an HTTP transport.
-
-### Concurrent vulnerability database access (0.68.0)
-
-The vulnerability database supports concurrent access by multiple scan operations.
-
-### Client/server version metadata (0.70.0)
-
-JSON reports produced in client/server mode include the server version. The server `/version` response omits JavaDB and CheckBundle entries.
-
-### Uploaded server metadata (0.74.0)
-
-Uploaded blobs preserve check aliases and query data, so client/server scans retain this metadata.
-
-## Plugin and output-runtime details
+Trivy 0.53.0 can install plugins distributed in nested archives.
 
 ### Plugin index updates (0.66.0)
 
-Updating `index.yaml` preserves existing plugins rather than deleting them.
+Updating the plugin index (`index.yaml`) preserves installed plugins.
 
-### Trivy version in JSON reports (0.69.0)
+### WebAssembly module builds (0.61.0)
 
-JSON report output includes the producing Trivy version.
+Build Trivy WebAssembly modules with the standard Go toolchain.
 
-### Valid GitLab template link arrays (0.71.0)
+### WebAssembly module output (0.70.0)
 
-The `gitlab.tpl` report template does not emit a trailing comma in link arrays.
+Trivy stops forwarding WebAssembly module standard output to its own standard output.
+
+## Diagnostics, lifecycle, and database access
+
+### CLI version checks (0.63.0)
+
+The CLI checks whether a newer Trivy release is available.
+
+### Version-targeted CLI announcements (0.64.0)
+
+CLI announcements can carry version constraints, so a notice can be shown only to users running a matching Trivy version.
+
+### HTTP tracing (0.65.0)
+
+Trivy supports tracing HTTP requests and responses when diagnosing HTTP interactions.
+
+### Graceful shutdown (0.65.0)
+
+Trivy handles shutdown signals so an interrupted run can shut down gracefully.
+
+### Analysis errors when a scan is canceled (0.71.1)
+
+When an analysis failure triggers cancellation, Trivy reports the original analysis error.
+
+### Missing vulnerability database recovery (0.67.0)
+
+Trivy downloads the vulnerability database again if the database file is missing and its cached metadata still exists.
+
+### Concurrent vulnerability database access (0.68.0)
+
+Multiple scans can read the same vulnerability database concurrently.
+
+## Go integration and server metadata
+
+### OS package detector options (0.71.0)
+
+Go callers constructing an `ospkg` detector can supply a driver with `WithDriver` and a provider with `WithProvider`.
+
+### OS package scanner options (0.71.1)
+
+`ospkg.NewScanner` forwards detector options to the OS package detector, so Go callers can configure the detector through the scanner constructor.
+
+### Server version endpoint (0.70.0)
+
+The server's `/version` endpoint omits the `JavaDB` and `CheckBundle` fields. Account for their absence when consuming that endpoint.
+
+## Release configuration and security updates
+
+### Docker release configuration (0.72.0)
+
+Trivy's Docker image release configuration uses `dockers_v2`. Migrate downstream copies of that release configuration to the new key.
+
+### Certificate distrust after the eMudhra CA compromise (2026-10-aquasecurity-trivy-release-notes)
+
+Official Trivy v0.76.1 binaries use Go 1.27.3, which includes the certificate distrust mitigation for CVE-2026-111943, and official container images ship an updated Alpine CA trust store that rejects the affected certificate chains. Upgrade to v0.76.1 and redeploy containers, and use Go 1.27.3 or later with an up-to-date runtime CA trust store for source builds.
+
+### Container image security updates (2026-11-aquasecurity-trivy-release-notes)
+
+Upgrade to Trivy v0.76.2 and redeploy the official container image. The image is rebuilt on Alpine 3.24.3 with fixes for `musl` and `musl-utils` (CVE-2026-107891) and includes fixed `libcurl` (24 CVEs, including high-severity CVE-2026-92392) and `brotli-libs` (CVE-2026-111497) from the Alpine `v3.24` package repository.
+
+### Go dependency security updates (2026-11-aquasecurity-trivy-release-notes)
+
+Trivy v0.76.2 uses `golang.org/x/net` v0.62.0 to fix CVE-2026-78661 and CVE-2026-97045 in `golang.org/x/net/html`. It also uses `github.com/go-jose/go-jose/v4` v4.1.6 to fix GHSA-mgcc-cww5-fp2q.

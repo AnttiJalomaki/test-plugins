@@ -1,200 +1,198 @@
 # SDK, CLI, Packaging, Testing, and Containers
 
-Compatibility sections are attributed to `10.0-guides`; new workflows are attributed
-to `10.0`, and servicing SDK details to `10.0.11`.
+## Restore, package feeds, and pruning
 
-## Container Base Distribution
+### Legacy NuGet restore input (`10.0-guides`)
 
-Default .NET 10 container images use Ubuntu. If a build depends on the previous
-distribution's packages, paths, library versions, or package manager, either adapt the
-build or pin an intentional base image. Rebuild and scan the resulting image rather
-than assuming a tag change preserves the old userspace.
+`dotnet restore` drops support for `project.json`. Migrate those package references to an SDK-style project file.
 
-## CLI Defaults and Output Streams
+### HTTP feeds in package commands (`10.0-guides`)
 
-The CLI's `--interactive` option defaults to `true` in user scenarios. Pass an
-explicit value in unattended automation where restore or authentication prompts would
-hang or violate policy.
+HTTP feed warnings are errors in `dotnet package list` and `dotnet package search`. Use an HTTPS feed URL to avoid those failures.
 
-Non-command-relevant CLI output is written to standard error. `dotnet watch` also
-logs to standard error. Capture stdout for command data and stderr for diagnostics;
-do not treat any stderr output by itself as command failure.
+### Framework package pruning (`10.0`)
 
-`dotnet new sln` creates SLNX by default. Request another format explicitly when
-downstream tools cannot consume SLNX.
+When a project targets .NET 10 or later, package pruning is enabled for all of its target frameworks. Framework-supplied packages can disappear from `.deps.json` and affected direct references get `PrivateAssets="all"` and `IncludeAssets="none"`. Set `<RestoreEnablePackagePruning>false</RestoreEnablePackagePruning>` to disable pruning.
 
-`dotnet package list` performs a restore. Account for network access, authentication,
-audit policy, and changes to generated restore assets.
+### Minimum NuGet package publication age
 
-`dotnet tool install --local` creates a tool manifest if none exists. Run it from the
-intended directory and decide whether the new manifest belongs in source control.
+Set a source's minimum package publication age with `--min-publish-age-hours` on `dotnet nuget add source` or `dotnet nuget update source`. For example, `dotnet nuget update source nuget.org --min-publish-age-hours 24` updates an existing source named `nuget.org`.
 
-## SDK Evaluation, Workloads, and Tool Packaging
+## CLI interaction, logs, schemas, and completions
 
-.NET tool packaging creates runtime-identifier-specific packages. Validate the
-published package set for every supported RID rather than assuming one portable
-artifact.
+### CLI log streams (`10.0-guides`)
 
-Workload management defaults to workload-set mode rather than loose manifests. Pin
-and update workload sets deliberately in reproducible environments.
+`dotnet` sends logs unrelated to command results to stderr, and `dotnet watch` sends its logs there too. Capture stderr if scripts collect those logs.
 
-Target-framework `DefineConstants` values are unavailable during evaluation. Do not
-use them to steer evaluation-time imports or properties; use an evaluation-time
-property designed for that purpose.
+### Interactive CLI defaults (`10.0`)
 
-Dynamic native code-coverage instrumentation defaults to false. Opt in explicitly
-when a test pipeline requires it.
+The CLI permits prompts by default in interactive terminals, including credential prompts. Pass `--interactive false` to disable prompting.
 
-Double quotes in file-level directives are rejected. Update directive syntax rather
-than depending on permissive parsing.
+### CLI schema (`10.0`)
 
-`dnx` scripts bypass `global.json` SDK selection, and `dnx.ps1` is no longer
-included. Do not infer the selected SDK from a nearby `global.json` for these scripts,
-and remove deployment assumptions about the PowerShell wrapper.
+Run `dotnet clean --cli-schema` to obtain the command's argument, option, and subcommand definitions as JSON. The option also works on subcommands.
 
-## NuGet Restore, Audit, and Pruning
+### Native shell completions (`10.0`)
 
-`dotnet restore` audits transitive packages. Establish audit policy for CI and make
-the required advisory/network inputs available.
+Generate a native completion script with `dotnet completions script SHELL`. For example, add `dotnet completions script pwsh | Out-String | Invoke-Expression` to a PowerShell profile.
 
-A versionless `PackageReference` is an error. Supply the version directly or through
-a supported central package-management mechanism.
+## SDK, IDE, workloads, and build execution
 
-When NuGet prunes a direct reference it emits NU1510. Determine whether the reference
-is genuinely required before suppressing the diagnostic. `PrunePackageReference`
-makes direct prunable references private, which can change what flows transitively to
-consumers.
+### SDKs that include runtime 10.0.11 (`10.0.11`)
 
-Packages without runtime assets are omitted from `deps.json`. Tools that inspect that
-file must not assume every restored package appears there.
+SDK versions `10.0.400`, `10.0.303`, and `10.0.111` include runtime `10.0.11`.
 
-HTTP warnings from package list/search operations are errors. Correct the source URL
-or transport configuration rather than treating them as warnings.
+### Visual Studio version on Windows (`10.0.11`)
 
-Invalid package IDs are errors. Validate generated IDs before pack/restore.
+The release recommends installing the latest update to Visual Studio 18.9 on Windows.
 
-SHA-1 signing fingerprints are deprecated. Move signing verification and policy to a
-supported stronger fingerprint algorithm.
+### Default workload configuration (`10.0-guides`)
 
-`NUGET_ENABLE_ENHANCED_HTTP_RETRY` was removed. Delete dependencies on that switch
-and use currently supported retry/configuration behavior.
+The SDK defaults to workload sets mode. Scripts that depend on loose manifests must select that mode explicitly.
 
-## One-Shot Tool Execution
+### Target framework constants in MSBuild evaluation (`10.0-guides`)
 
-In `10.0`, `dotnet tool exec` downloads and runs a tool without installing it. It
-selects the latest version unless the package is written as `package@version`, asks
-before a new download, and honors the version in a nearby local tool manifest.
+Target framework constants in `DefineConstants` are unavailable during project evaluation. Use target framework properties for evaluation-time conditions that previously tested those constants.
 
-```bash
-dotnet tool exec --source ./artifacts/package dotnetsay@0.1.0 "Hello"
-```
+### .NET tasks under .NET Framework MSBuild (`10.0`)
 
-Pin versions for automation and account for the download prompt and manifest lookup.
-
-## Portable Tool Fallback
-
-For `10.0` tool packaging, include the `any` RID alongside platform RIDs to add a
-framework-dependent, platform-agnostic fallback for systems without a matching native
-tool binary.
+Visual Studio 2026 and `msbuild.exe` can run .NET tasks out of process through `TaskHostFactory`. To keep tasks in process under `dotnet` MSBuild, use the factory only for `MSBuildRuntimeType` equal to `Full` and use the standard declaration for `Core`. Tasks that use a Host Object require in-process execution.
 
 ```xml
-<RuntimeIdentifiers>linux-x64;win-x64;any</RuntimeIdentifiers>
+<UsingTask TaskName="MyTask" AssemblyFile="MyTask.dll" Runtime="NET" TaskFactory="TaskHostFactory" />
 ```
 
-## Machine-Readable CLI Schema
+### CLI and build server defaults
 
-Every `10.0` CLI command accepts `--cli-schema`, which emits JSON describing its
-arguments, options, and subcommands for integrations and tooling.
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-```bash
-dotnet clean --cli-schema
-```
+The Native AOT CLI and MSBuild build server are enabled by default. Leaving `DOTNET_CLI_USE_MSBUILD_SERVER` unset allows the CLI to use the server.
 
-Treat the emitted schema as command metadata rather than human-formatted help.
+### CLI telemetry export
 
-## .NET Tasks in .NET Framework MSBuild
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-With `10.0`, Visual Studio 2026 and `msbuild.exe` can run .NET-built MSBuild tasks
-through `TaskHostFactory`. Execution is out of process and does not support task Host
-Objects.
+CLI telemetry uses OpenTelemetry. Any standard `OTEL_EXPORTER_OTLP_*` environment variable activates the OTLP exporter.
 
-```xml
-<UsingTask TaskName="MyTask"
-           AssemblyFile="path\to\MyTask.dll"
-           Runtime="NET"
-           TaskFactory="TaskHostFactory" />
-```
+## Tool packaging and execution
 
-Where Core MSBuild should keep the task in process, add a conditional second
-`UsingTask` without the factory. Keep conditions mutually appropriate for the host.
+### Platform-specific tools and portable fallback (`10.0`)
 
-## Published File-Based Applications
+`dotnet pack` can produce platform-specific tool packages that the CLI selects by runtime identifier. Include `<RuntimeIdentifiers>linux-x64;win-x64;any</RuntimeIdentifiers>` in the tool project to also ship a framework-dependent portable DLL for other platforms with a compatible runtime.
 
-In `10.0`, `dotnet publish app.cs` produces a native executable because file-based
-applications publish with native AOT by default. Disable AOT for incompatible
-dependencies with `#:property PublishAot=false`.
+### One-shot tool version selection (`10.0`)
 
-File-based applications also accept `#:project` references and support executable,
-extensionless shebang files.
+`dotnet tool exec dotnetsay@0.1.0 "Hello"` pins the package version for a one-shot invocation. Without a pin, the CLI uses the version from a nearby tool manifest when present and otherwise selects the latest version. It prompts before downloading a tool that is unavailable locally.
+
+## File-based apps, formatting, and launch arguments
+
+### Extensionless file-based apps (`10.0`)
+
+An executable C# file can start with `#!/usr/bin/env dotnet` and run directly from the shell even when its filename has no `.cs` extension. For example, save the shebang and C# code to `hello`, run `chmod +x hello`, then invoke `./hello`.
+
+### File-based app directive values and metadata
+
+The .NET 11 SDK supports quoted `#:property` values. It also supports appending `Name=Value` item metadata to `#:package`, `#:project`, and `#:ref` directives.
 
 ```csharp
-#!/usr/bin/env dotnet
-#:project ../ClassLib/ClassLib.csproj
-#:property PublishAot=false
-Console.WriteLine(new ClassLib.Greeter().Greet());
+#:property AssemblyTitle="Sample App"
+#:package Newtonsoft.Json@13.0.3 PrivateAssets=all
+System.Console.WriteLine("Hello");
 ```
 
-Test reflection, dynamic loading, and native dependencies under the actual publish
-mode.
+The .NET 10 SDK disallows double quotes in file-level directives (`10.0-guides`). Use an unquoted value for a property such as `TargetFramework`.
 
-## Noun-First Commands and Completions
-
-The `10.0` aliases `dotnet package add|list|remove` and
-`dotnet reference add|list|remove` coexist with the older verb-first forms. Scripts
-may migrate gradually, but should use one form consistently in examples and output
-matching.
-
-`dotnet completions script` generates native completion scripts for Bash, Fish,
-Nushell, PowerShell, and Zsh.
-
-```bash
-dotnet completions script bash
+```csharp
+#:property TargetFramework=net10.0
+System.Console.WriteLine("Hello");
 ```
 
-## Console Container Publishing and Image Format
+### File-based app includes
 
-In `10.0`, console projects can run
-`dotnet publish /t:PublishContainer` without setting `EnableSdkContainerSupport`.
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-Set `ContainerImageFormat` to `Docker` or `OCI` when the format is part of the
-delivery contract. Otherwise it can follow defaults influenced by the base image and
-multi-architecture publishing.
+Add `#:include` directives to the entry file to include additional C# source files or reference compiled DLLs. For example, with `Helpers.cs` and `libs/MyLib.dll` relative to the entry file, use these directives.
 
-```xml
-<PropertyGroup>
-  <ContainerImageFormat>OCI</ContainerImageFormat>
-</PropertyGroup>
+```csharp
+#:include ./Helpers.cs
+#:include ./libs/MyLib.dll
+System.Console.WriteLine("Hello");
 ```
 
-## Microsoft.Testing.Platform in `dotnet test`
+### Formatting file-based apps
 
-In `10.0`, select Microsoft.Testing.Platform as the `dotnet test` runner in
-`global.json`:
+`dotnet format` supports file-based apps.
 
-```json
-{
-  "test": {
-    "runner": "Microsoft.Testing.Platform"
-  }
-}
-```
+### Folder-mode editor configuration
 
-Make runner selection explicit in repositories where test orchestration behavior is
-part of the build contract.
+In folder mode, `dotnet format` discovers `.editorconfig` files only in ancestor directories of the files included in the run.
 
-## SDK Builds Carrying the Serviced Runtime
+### MSBuild properties in launch-profile arguments
 
-Batch `10.0.11` is carried by SDK 10.0.400, 10.0.303, and 10.0.111. Installing any of
-these SDKs also installs its matching updated .NET and ASP.NET Core runtimes; separate
-runtime packages are not needed for that installation. Deployment images and hosts
-still need to be rebuilt or updated so they actually consume the serviced runtime.
+`dotnet run` expands MSBuild properties in the launch profile's `commandLineArgs` value. For example, set it to `"--mode $(Configuration)"` to pass the build configuration to the app.
+
+## Solution filters and watch workflows
+
+### Solution-filter editing
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+Use `dotnet sln` to create and edit `.slnf` solution filters.
+
+### Watch workflows
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+`dotnet watch` integrates with Aspire app hosts, recovers automatically from crashes, and supports device selection for MAUI and mobile projects.
+
+### Browser refresh for static Blazor pages
+
+`dotnet watch` automatically refreshes the browser for statically server-rendered Blazor pages that use WebAssembly or Auto interactivity.
+
+## Test execution, templates, and coverage
+
+### Native code coverage (`10.0-guides`)
+
+`EnableDynamicNativeInstrumentation` now defaults to `false`. Set it to `true` in the coverage configuration if the run needs dynamic native instrumentation.
+
+### Test run controls
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+`dotnet test` supports run-level `--timeout` and `--maximum-failed-tests` limits, `--use-current-runtime`, and runner selection through `DOTNET_TEST_RUNNER`.
+
+### Test discovery and project selection
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+`dotnet test` accepts traversal projects and exclusion patterns in `--test-modules`. `--list-tests` supports JSON output.
+
+### Test template runner selection
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+The built-in xUnit v3 template defaults to Microsoft.Testing.Platform. The NUnit template can opt in through `--test-runner`.
+
+### Device and desktop platform tests
+
+`dotnet test` runs Android, iOS, macOS, and Mac Catalyst test projects with device selection. Create these projects using the `androidtest`, `iostest`, `macostest`, and `maccatalysttest` templates.
+
+### Per-module test results
+
+Use `dotnet test --results-directory-layout per-module` to organize test artifacts by module.
+
+## Container publishing
+
+### Console container publishing (`10.0`)
+
+Console projects can run `dotnet publish /t:PublishContainer` with container support enabled by default. To override format selection based on the base image and target architectures, set `<ContainerImageFormat>OCI</ContainerImageFormat>` or use `Docker` as the value.
+
+### Local container runtimes
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+SDK container publishing checks `wslc` on Windows and `container` on macOS before Docker and Podman. Podman supports multi-architecture builds through SDK container publishing.
+
+### Reproducible container image digests
+
+Set `SOURCE_DATE_EPOCH` when publishing containers with the SDK to produce reproducible image digests.

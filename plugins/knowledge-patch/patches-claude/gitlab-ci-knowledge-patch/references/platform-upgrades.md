@@ -1,30 +1,112 @@
 # GitLab Platform Upgrade Guidance
 
-## Plan required GitLab 19 upgrade stops
+## Security patches and upgrade paths
 
-Required GitLab 19 upgrade stops are `19.2`, `19.5`, `19.8`, and `19.11`. Stop at
-each one that lies between the current and target versions. Review the notes for
-every intervening version, including notes specific to Linux packages, Helm,
-Operator, Docker, or self-compiled installations as applicable.
+### Upgrade affected Self-Managed installations
 
-## Protect self-hosted Duo endpoints during the 19.2 upgrade
+(19.2.1)
 
-A direct Linux-package upgrade to `19.2.0` can clear local AI Gateway and Duo Agent
-Platform service URLs and reset related settings. Upgrade to `19.2.1` or later.
+Upgrade affected Self-Managed CE and EE installations to at least 19.2.1, 19.1.3, or 19.0.5 on the corresponding release series. These releases fix 13 security issues, including three rated high in Workhorse, the Pipeline Schedule API, and merge request discussions.
 
-If `19.2.0` already caused the loss, restore the endpoints under **Admin area** >
-**GitLab Duo** > **Configuration** > **Service endpoints**.
+SaaS is already patched, and Dedicated requires no customer action. [Patch release notice](https://docs.gitlab.com/releases/patches/patch-release-gitlab-19-2-1-released/)
 
-## Handle the registry metadata database default
+### Required 19.x upgrade stops
 
-For existing Linux-package and self-compiled installations without an explicit
-`registry['database']['enabled']`, GitLab 19.0 changes the registry metadata database
-to `prefer` mode. That mode falls back to legacy filesystem metadata until data has
-been imported.
+(upgrade-guidance)
 
-In `19.0.0` and `19.0.1`, the mode can cause `/gitlab/v1/` routes to return HTTP 500,
-although `/v2/` image pushes and pulls continue to work. Temporarily disable the
-database, reconfigure, and restart the registry:
+Include 19.2, 19.5, 19.8, and 19.11 in the upgrade path when crossing those versions.
+
+## Database requirements
+
+### Upgrade PostgreSQL before installing 19.0
+
+(19.0-update-2)
+
+PostgreSQL 17 is the minimum supported version for Self-Managed 19.0. Upgrade a packaged PostgreSQL 16 server before installing the 19.0 application package. [PostgreSQL versions](https://docs.gitlab.com/administration/package_information/postgresql_versions/) · [Packaged PostgreSQL upgrade](https://docs.gitlab.com/omnibus/settings/database.html#upgrade-packaged-postgresql-server)
+
+### Replace external Redis 6
+
+(19.0-update-2)
+
+19.0 removes support for Redis 6. Migrate external Redis 6 deployments to Redis 7.2 or Valkey 7.2 before upgrading. [Installation requirements](https://docs.gitlab.com/install/requirements/)
+
+### External Redis 7 minimum
+
+(upgrade-guidance)
+
+Linux package installations on 19.0 also support external Redis 7.0 and 7.1. Redis 7.0 has reached upstream end of life, though some providers maintain versions below 7.2.
+
+## Linux package platforms and bundled service migrations
+
+### Migrate off Ubuntu 20.04 packages
+
+(19.0-update-2)
+
+18.11 is the last release with Linux packages for Ubuntu 20.04. Move to Ubuntu 22.04 or another supported platform before upgrading to 19.0. [Supported package platforms](https://docs.gitlab.com/install/package/#supported-platforms)
+
+### Move SUSE installations off Linux packages
+
+(19.0-update-2)
+
+18.11 is the last release with packages for openSUSE Leap 15.6 and SUSE Linux Enterprise Server 12.5 and 15.6. Migrate to Docker before upgrading to 19.0 if you need to stay on SUSE. [Docker installation](https://docs.gitlab.com/install/docker/installation/)
+
+### Migrate bundled Mattermost to a standalone deployment
+
+(19.0-update-2)
+
+19.0 removes Mattermost from the Linux package. If you use the bundled service, migrate it to a standalone deployment before the upgrade. [Mattermost migration](https://docs.mattermost.com/administration-guide/onboard/migrate-gitlab-omnibus.html)
+
+### Remove obsolete Mattermost settings before reconfigure
+
+(upgrade-guidance)
+
+Before installing the 19.0 Linux package, remove or comment out all `mattermost[...]` settings in `/etc/gitlab/gitlab.rb` to prevent `gitlab-ctl reconfigure` from aborting. Inspect the file directly because `gitlab-ctl check-config --version 19.0.x` misses these keys. [Configuration check issue](https://gitlab.com/gitlab-org/omnibus-gitlab/-/work_items/9916)
+
+### Unblock 19.0 upgrades from 18.11.7 after Mattermost cleanup
+
+(upgrade-notes-19)
+
+On Linux package installations, stale Mattermost secrets in the 18.11.7 node cache can block an upgrade to 19.0 even after you remove all Mattermost settings from `gitlab.rb`. Upgrade to 18.11.9 or later in the 18.11 series first, or apply the manual workaround before upgrading to 19.0. [Manual workaround](https://gitlab.com/gitlab-org/omnibus-gitlab/-/work_items/10001#workaround)
+
+### Deploy Spamcheck separately
+
+(19.0-update-2)
+
+19.0 removes bundled Spamcheck from the Linux package and Helm chart. To keep using it, deploy the standalone Docker service. There is no data migration. [Spamcheck administration](https://docs.gitlab.com/administration/reporting/spamcheck/) · [Standalone deployment](https://gitlab.com/gitlab-org/gl-security/security-engineering/security-automation/spam/spamcheck)
+
+### Clean up orphaned directories after RPM upgrades
+
+(upgrade-guidance)
+
+RPM upgrades from 19.0.0–19.0.2 or 19.1.0 can leave `.agents` and `.claude` under `/opt/gitlab/embedded/service/gitlab-rails/`. After upgrading to 19.0.3, 19.1.1, or a later fixed release, check for those directories and remove any that were left behind. [RPM packaging issue](https://gitlab.com/gitlab-org/gitlab/-/issues/603547)
+
+## Helm and Operator migrations
+
+### Helm chart 9.0 upgrade requirements
+
+(18.0-update-2)
+
+Upgrade to PostgreSQL 16 before moving to chart 9.0 and follow the manual migration for the bundled Prometheus subchart (15.3 to 27.11, with Prometheus 3.0), including Helm values changes for any enabled Alertmanager, Node Exporter, or Pushgateway. The NGINX controller now defaults to 1.11.2 and requires updated RBAC rules if you supply your own NGINX RBAC. [Prometheus migration](https://docs.gitlab.com/charts/releases/9_0.html#prometheus-upgrade) · [NGINX upgrade guide](https://docs.gitlab.com/charts/releases/8_0/#upgrade-to-86x-851-843-836)
+
+### Prepare for the Helm chart's Envoy Gateway default
+
+(19.0-update-2)
+
+The 19.0 Helm deployment defaults to Gateway API with Envoy Gateway. If you need more time to migrate, explicitly re-enable the bundled NGINX Ingress controller, which is scheduled for removal in 20.0. [Helm chart documentation](https://docs.gitlab.com/charts/)
+
+### Externalize bundled Helm data services
+
+(19.0-update-2)
+
+19.0 removes the bundled PostgreSQL, Redis, and MinIO charts from both the Helm chart and the Operator. Migrate to external services before upgrading if you use any of the bundled charts. [Bundled chart migration](https://docs.gitlab.com/charts/installation/migration/bundled_chart_migration/)
+
+## Container registry metadata and S3 storage
+
+### Registry metadata database prefer mode
+
+(upgrade-guidance)
+
+In 19.0, the registry defaults to preferring the metadata database when database enablement is unset, falling back to filesystem metadata if the data has yet to be imported. On Linux package installations where this fallback causes group storage requests to return HTTP 500 in 19.0.0 or 19.0.1, temporarily disable the database in `/etc/gitlab/gitlab.rb`. [Registry fallback issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/600955)
 
 ```ruby
 registry['database'] = {
@@ -32,12 +114,13 @@ registry['database'] = {
 }
 ```
 
-After upgrading to `19.0.2` or later, remove the temporary override.
+Run `sudo gitlab-ctl reconfigure` and `sudo gitlab-ctl restart registry`. After upgrading to 19.0.2 or later, remove the override and reconfigure to restore the default.
 
-## Migrate registry object storage to `s3_v2`
+### Migrate S3-compatible registry storage to s3_v2
 
-GitLab 19.0 removes the legacy AWS SDK v1 `s3` registry driver and aliases `s3` to
-`s3_v2`. Configure `s3_v2` explicitly:
+(upgrade-guidance)
+
+In 19.0, `s3` aliases `s3_v2` on Linux package and self-compiled installations, and `regionendpoint` requires a full URI with an `http://` or `https://` scheme. Set `checksum_disabled` if the backend rejects upload checksums, and upgrade the backend to support CRC32 if `DeleteObjects` fails with `MissingContentMD5` or `InvalidRequest`, since the setting applies only to uploads. [DeleteObjects compatibility issue](https://gitlab.com/gitlab-org/container-registry/-/issues/2309)
 
 ```ruby
 registry['storage'] = {
@@ -53,76 +136,44 @@ registry['storage'] = {
 }
 ```
 
-For non-AWS S3-compatible storage, `regionendpoint` must be a complete URI. Set
-`checksum_disabled` when the backend rejects enhanced upload checksums. Registry
-deletion still sends CRC32; a backend that cannot accept it requires a backend-side
-change because GitLab has no configuration workaround.
+### Allow regional S3 hosts for registry blob redirects
 
-## Upgrade PostgreSQL before GitLab 19
+(upgrade-notes-19)
 
-GitLab 19.0 requires PostgreSQL 17 for every installation method. Upgrade a packaged
-PostgreSQL 16 server or an external PostgreSQL deployment before installing GitLab
-19.
+Before upgrading to 19.0, allow the bucket's regional S3 hostname, such as `s3.eu-west-2.amazonaws.com`, in outbound filters for image clients because presigned blob redirects can use that hostname and blocked pulls can return `403 Forbidden`. Check the blob response's `Location` header to identify the redirect host, and set `regionendpoint` if redirects need to use a fixed endpoint such as an S3 VPC endpoint. [Presigned URL hostnames](https://docs.gitlab.com/update/versions/gitlab_19_changes/#presigned-url-hostnames-on-aws-s3)
 
-## Repair Geo OCI image-index replication
+## Geo replication and verification
 
-Geo secondaries on `19.0.0` and `19.0.1` can silently omit OCI image-index tags,
-including multi-architecture image tags and BuildKit cache tags. Upgrade both Geo
-sites to `19.0.2` or later.
+### Resync Geo registry repositories with missing OCI index tags
 
-Existing repositories recover during verification, which can take as long as the
-default 90-day interval. Manually resync affected container repositories when
-immediate repair is required.
+(upgrade-guidance)
 
-## Leave unsupported Linux package platforms
+Geo secondaries on 19.0.0 or 19.0.1 can report matching tag counts while pulls of OCI image index tags fail with `manifest unknown`. Upgrade both primary and secondary sites to 19.0.2 or later, then resync affected container repositories on the secondary for immediate repair or wait for the next verification cycle, which can take up to 90 days by default. [Manual registry sync](https://docs.gitlab.com/administration/geo/replication/container_registry/#manually-trigger-a-container-registry-sync-event)
 
-GitLab 18.11 is the final Linux-package release for Ubuntu 20.04. Move those hosts
-to Ubuntu 22.04 or another supported operating system before upgrading to GitLab 19.
+### Resolve Geo design repository replication errors
 
-GitLab 18.11 is also the final package release for openSUSE Leap 15.6, SLES 12.5,
-and SLES 15.6. Installations that must remain on SUSE must move to a Docker
-deployment for GitLab 19.
+(upgrade-notes-19)
 
-## Replace external Redis 6
+On Geo secondaries running 16.0.0 through 19.0.1, design repository replication can raise `NoMethodError` when the associated project has been deleted. Upgrade to 19.0.2 or later for the fix. [Geo replication issue](https://gitlab.com/gitlab-org/gitlab/-/issues/597049)
 
-GitLab 19.0 removes Redis 6 support. Move external deployments to Redis 7.0 or later
-or to Valkey 7.2 before the GitLab upgrade. The Redis bundled with the Linux package
-is already version 7 and does not require this migration.
+### Retune Geo verification concurrency after upgrading
 
-## Remove bundled Mattermost configuration
+(upgrade-notes-19)
 
-GitLab 19.0 removes Mattermost from the Linux package. Migrate users of the bundled
-service to standalone Mattermost, then remove or comment out every
-`mattermost[...]` key in `/etc/gitlab/gitlab.rb` before upgrading. If any key
-remains, `gitlab-ctl reconfigure` aborts. `gitlab-ctl check-config --version 19.0.x`
-does not detect this problem.
+In 19.3, the Geo **Verification concurrency limit** caps concurrent verification jobs per site across all data types, and the upgrade rescales each site's stored value to `max(1, floor(previous_value / number_of_data_types))`. Review the reduced value after upgrading and update any API-managed or infrastructure-as-code configuration to match. [Geo verification concurrency](https://docs.gitlab.com/update/versions/gitlab_19_changes/#geo-verification-concurrency-limit-applied-as-a-global-total)
 
-## Externalize Spamcheck
+## Backup restores
 
-GitLab 19.0 removes bundled Spamcheck from both the Linux package and Helm chart.
-Deploy it separately, for example with Docker, before relying on it after the
-upgrade. No Spamcheck data migration is required.
+### Preserve repositories excluded from a restore
 
-## Prepare Helm ingress for Envoy Gateway
+(upgrade-notes-19)
 
-The GitLab 19.0 Helm chart defaults to Gateway API with Envoy Gateway rather than
-NGINX Ingress. The bundled NGINX Ingress can be explicitly re-enabled until its
-proposed removal in GitLab 20.0. Externally managed Ingress controllers, externally
-managed Gateway API controllers, and Linux-package NGINX are unaffected.
+In 19.4 and later, a restore preserves repositories excluded by `SKIP_REPOSITORIES_PATHS`, whether the option is supplied at restore time or the exclusions are read from `backup_information.yml` in the backup, including backups from older releases. A full restore with both `REPOSITORIES_PATHS` and `SKIP_REPOSITORIES_PATHS` unset still deletes repositories absent from the backup, so use a full restore or remove the excluded repositories beforehand if your workflow depends on clearing them. [Restore behavior](https://docs.gitlab.com/update/versions/gitlab_19_changes/#restores-that-use-skip_repositories_paths-keep-existing-repositories)
 
-## Externalize Helm chart data services
+## Duo Self-Hosted service endpoints
 
-GitLab 19.0 removes the bundled Bitnami PostgreSQL, Bitnami Redis, and MinIO charts
-from the GitLab Helm chart and Operator, without replacements. Configure external
-services before upgrading an installation that used these proof-of-concept
-components.
+### Restore Duo Self-Hosted endpoints after 19.2.0
 
-## Clean orphaned agent directories on RPM systems
+(upgrade-guidance)
 
-RPM installations of `19.0.0` through `19.0.2` and `19.1.0` can leave nonempty
-`.agents` and `.claude` directories under
-`/opt/gitlab/embedded/service/gitlab-rails/` because RPM no longer owns them.
-
-After reaching `19.0.3`, `19.1.1`, or `19.2` and later, check for and manually
-remove exactly those two directories. DEB installations are unaffected. Inspect
-their contents before removal so unrelated administrator-created data is not lost.
+Upgrade Linux package installations to 19.2.1 or later to avoid clearing Duo Self-Hosted endpoints. If 19.2.0 already cleared them, go to **Admin area** > **GitLab Duo** > **Configuration** > **Service endpoints**, re-enter **Local AI Gateway URL** and **Local URL for the GitLab Duo Agent Platform service**, and save. [Endpoint reset issue](https://gitlab.com/gitlab-org/gitlab/-/work_items/606458)

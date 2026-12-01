@@ -1,8 +1,10 @@
 {
   "patch": "pytorch-knowledge-patch",
-  "merged_at": "2026-07-12T22:19:07Z",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T02:30:30Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "2.4.0": {
@@ -25,7 +27,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "2.7.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "2.8.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.8.0-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -35,7 +47,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "2.9.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "2.10.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.10.0-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -45,12 +67,22 @@
       "codex": "gaps",
       "build": "included"
     },
-    "compile-and-flexattention": {
-      "kind": "unversioned",
+    "2.12.0": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "fsdp2-and-float8": {
+    "2.13.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.14.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "compile-and-flexattention": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -60,8 +92,23 @@
       "codex": "gaps",
       "build": "included"
     },
+    "fsdp2-and-float8": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "serialization-security": {
       "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-pytorch-pytorch-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-pytorch-pytorch-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }

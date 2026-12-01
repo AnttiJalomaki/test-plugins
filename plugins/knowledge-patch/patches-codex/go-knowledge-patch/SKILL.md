@@ -1,240 +1,214 @@
 ---
 name: go-knowledge-patch
 description: Go
-version: "1.26.0"
+version: "1.27.4"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Go Knowledge Patch
+# Go compatibility guidance
 
-Use this skill before changing Go source, modules, build pipelines, tests,
-cryptographic code, HTTP stacks, runtime integrations, or platform-specific
-builds. Read the relevant topic reference before relying on older defaults,
-removed commands, compatibility switches, or byte-for-byte encoded output.
+Load this skill when migrating Go code, updating build scripts, diagnosing
+runtime or test behavior, or using the APIs described below. Consult the topic
+references for detailed conditions, platform differences, and version attribution.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [language-and-core.md](references/language-and-core.md) | Language syntax, iterators, templates, errors, reflection, source positions, time, regular expressions, and Unicode |
-| [tooling-modules-and-testing.md](references/tooling-modules-and-testing.md) | Modules, workspaces, `go` commands, vet, caches, source modernization, testing, and profiling tools |
-| [runtime-and-observability.md](references/runtime-and-observability.md) | Garbage collection, scheduling, traces, crash recovery, cleanup, heap layout, and runtime metrics |
-| [filesystem-data-and-encoding.md](references/filesystem-data-and-encoding.md) | Rooted filesystems, links, tar, JSON, compression, JPEG, UUIDs, Windows handles, and `fstest` |
-| [networking-and-http.md](references/networking-and-http.md) | DNS, HTTP protocols, redirects, reverse proxies, CSRF, URL parsing, MPTCP, and connection reuse |
-| [crypto-tls-and-x509.md](references/crypto-tls-and-x509.md) | FIPS, randomness, signing, KEM and HPKE, RSA, X.509, SHA-3, TLS defaults, and certificate roots |
-| [build-linking-and-platforms.md](references/build-linking-and-platforms.md) | Cgo, linker behavior, build IDs, sanitizers, WASI, architecture profiles, ports, SIMD, and bootstrap floors |
+| [Build, Linking, and Platforms](references/build-linking-and-platforms.md) | Toolchain bootstrap, cgo, linker flags, debug information, operating systems, WebAssembly |
+| [Cryptography, TLS, and X.509](references/crypto-tls-and-x509.md) | Signing, randomness, FIPS, key exchanges, certificates, timing, secret cleanup |
+| [Filesystems, Data, and Encoding](references/filesystem-data-and-encoding.md) | Directory roots, symlinks, Windows handles, JSON, compression, images, SQL errors |
+| [Language and Core Library](references/language-and-core.md) | Generics, literals, reflection, ASTs, types, Unicode, SIMD |
+| [Networking and HTTP](references/networking-and-http.md) | DNS, sockets, routing, redirects, cookies, HTTP protocols, test servers |
+| [Runtime and Observability](references/runtime-and-observability.md) | Scheduling, traces, leak profiles, GC, panic diagnostics, cleanup |
+| [Tooling, Modules, and Testing](references/tooling-modules-and-testing.md) | Security updates, module management, documentation, modernizers, vet, fake time, artifacts |
 
 ## Breaking changes and deprecations
 
-### Replace removed and unsafe APIs
+### Security updates
 
-- Replace `go tool doc` and `cmd/doc` with `go doc`. It also accepts
-  `package@version`; use `-ex` to list executable examples.
-- Replace `httputil.ReverseProxy.Director` with `Rewrite`. A client-selected
-  hop-by-hop declaration can remove headers added by `Director`.
-- Stop calling undocumented CTR, GCM, or CBC methods on the concrete block
-  returned by `aes.NewCipher`; use `crypto/cipher` constructors.
-- Replace deprecated OFB and CFB helpers with authenticated `AEAD` modes, or
-  `NewCTR` only when unauthenticated streaming is unavoidable.
-- Migrate away from PKCS #1 v1.5 encryption and direct use of ECDSA key
-  `big.Int` fields.
-- Replace deprecated AST package-merging APIs and `parser.ParseDir` in source
-  tools.
+Upgrade Go 1.27 installations to Go 1.27.4 for security fixes in cgo, the `go`
+command, the compiler, the linker, and `net/http`. This also includes the earlier
+Go 1.27.3 fixes for `crypto/x509` and Go 1.27.2 fixes for the `go` command,
+`crypto/tls`, `html/template`, `net/http`, `net/textproto`, and `os`.
 
-### Account for stricter behavior
+### Scripts and retired settings
 
-- Check a call's error before dereferencing its result. Required nil checks
-  happen at the dereference rather than being delayed.
-- Expect `url.Parse` to reject malformed hosts with ambiguous colons; bracket
-  IPv6 literals.
-- Expect `time.Parse` and `time.ParseInLocation` to reject out-of-range zone
-  offsets.
-- Expect RSA operations to reject keys smaller than 1024 bits and X.509
-  verification to reject SHA-1 signatures.
-- Do not assume caller-supplied randomness controls DSA, ECDH, RSA, ECDSA,
-  `rand.Prime`, or every Ed25519 key-generation path. Use
-  `testing/cryptotest.SetGlobalRandom` for deterministic tests.
-- Update golden files and cache keys that require byte-identical JPEG or
-  DEFLATE-family output.
-- Treat `runtime.AddCleanup` callbacks as concurrent and potentially parallel.
-- Expect `testing.AllocsPerRun` to panic while parallel tests are active.
-- Treat unknown fields such as `OutputType` in `go test -json` records as
-  forward-compatible structured data.
+Replace `go tool doc` with `go doc`, passing the same arguments and flags.
+The Go distribution ships core tool binaries such as the compiler and linker;
+invoke other tools through `go tool`, which can build and run them on demand.
 
-### Audit changed defaults
+In Go 1.27, remove `GOEXPERIMENT=goroutineleakprofile` from build scripts:
+the setting was deleted, and the `goroutineleak` profile is available without it.
+The runtime removed `asynctimerchan`; timer channels from package `time` are
+always synchronous. The `gotypesalias` setting was removed, and `go/types`
+always represents aliases with `*types.Alias` nodes.
 
-- Green Tea is the default garbage collector. Use
-  `GOEXPERIMENT=nogreenteagc` only as a temporary diagnostic escape hatch
-  where the selected toolchain still supports it.
-- Linux `GOMAXPROCS` observes cgroup CPU bandwidth, and the runtime periodically
-  refreshes its default on every OS.
-- `net.ListenConfig` enables Multipath TCP by default where supported.
-- Post-quantum hybrid TLS exchanges are enabled by default unless
-  `CurvePreferences` or the applicable `GODEBUG` switch disables them.
-- `ServeMux` trailing-slash redirects use status 307.
-- `ServeContent`, `ServeFile`, and `ServeFileFS` strip caching and encoding
-  headers from error responses.
-- Closing an HTTP/1 response body may drain unread data to preserve connection
-  reuse; disable keep-alives when reuse is intentionally unwanted.
-- `go mod init` deliberately selects an older language version than the stable
-  toolchain executing it.
-- `go build -asan` performs leak detection at process exit by default.
-- DWARF 5 and native ELF or Mach-O build identifiers are emitted by default.
-- The JSON v2 implementation backs `encoding/json`; it rejects invalid UTF-8
-  and duplicate object names through the v2 APIs.
+A removed setting in a `go.mod` `godebug` entry or a `//go:debug` directive is
+accepted only at its final default value. The Go command rejects declarations
+that select an older behavior.
 
-## Language quick reference
+The `fmtappendf` analyzer was removed, and `waitgroup` was renamed to
+`waitgroupgo`. Bazaar module fetching no longer supports `bzr`; modules hosted
+there need another distribution path, such as a module proxy.
 
-### Range over iterator functions
+### HTTP migration
 
-Use one of these push-iterator shapes:
+`httputil.ReverseProxy.Director` is deprecated. Use `ReverseProxy.Rewrite` to
+inspect the original request and modify the outbound request after hop-by-hop
+headers have been removed.
 
-```go
-func(func() bool)
-func(func(V) bool)
-func(func(K, V) bool)
-```
+`url.Parse` rejects malformed hosts such as `http://::1/` and
+`http://localhost:80:80/`. Write IPv6 literals with brackets, as in
+`http://[::1]/`, or use `GODEBUG=urlstrictcolons=0` for temporary compatibility.
 
-Stop producing values when `yield` returns false. Prefer the named
-`iter.Seq[V]` and `iter.Seq2[K, V]` forms; there is no `Seq0`.
+`http.ServeMux` uses 307 Temporary Redirect for trailing-slash redirects,
+preserving the request method when a client follows the redirect.
+When `http.Request.Host` is set, `http.Client` uses that host for cookie jar
+lookups and updates, even if the request URL points to a different address.
 
-```go
-func (s *Set[E]) All() iter.Seq[E] {
-	return func(yield func(E) bool) {
-		for value := range s.m {
-			if !yield(value) {
-				return
-			}
-		}
-	}
-}
-```
+Closing an HTTP/1 response body drains a bounded amount of unread content so
+the client can reuse the connection. Set `http.Transport.DisableKeepAlives`
+to `true` when connection reuse is unwanted.
 
-For pull-style consumption, call `iter.Pull` and always arrange for `stop`
-when iteration can end early:
+### Cryptography and trust configuration
 
-```go
-next, stop := iter.Pull(seq)
-defer stop()
-for value, ok := next(); ok; value, ok = next() {
-	use(value)
-}
-```
+`aes.NewCipher` returns blocks without the previously available `NewCTR`,
+`NewGCM`, `NewCBCEncrypter`, and `NewCBCDecrypter` methods. Pass the block to
+package functions such as `cipher.NewGCM(block)`.
 
-Select language version 1.23 or newer before using range-over-function syntax.
-See [language-and-core.md](references/language-and-core.md) for iterator helpers,
-templates, reflection iterators, initialized `new`, self-referential
-constraints, and generic-method limitations.
+The `tlsunsafeekm`, `tlsrsakex`, `tls3des`, `tls10server`, and `x509keypairleaf`
+GODEBUG settings were removed. An explicit `tls.Config.CurvePreferences` list
+can enable hybrid exchanges even with `GODEBUG=tlsmlkem=0` or
+`GODEBUG=tlssecpmlkem=0`; those switches affect only the default list used when
+`CurvePreferences` is nil. The TLS package determines key exchange order.
 
-### Newer generic forms
+Setting `SSL_CERT_FILE` or `SSL_CERT_DIR` on Windows or macOS loads roots from
+disk and selects Go's certificate verifier. Use
+`GODEBUG=x509sslcertoverrideplatform=0` to retain platform verification.
 
-Methods on non-parameterized receiver types may declare type parameters, but a
-parameterized receiver cannot add them and generic methods cannot implement
-interface methods. Generic function values also participate in type inference
-when assigned or converted to a matching function type.
+Supplied readers are ignored by `dsa.GenerateKey`, `ecdh.Curve.GenerateKey`,
+`ecdsa.GenerateKey` and the randomized ECDSA signing APIs, `rand.Prime`, and
+RSA's `GenerateKey`, `GenerateMultiPrimeKey`, and `EncryptPKCS1v15`.
+A nil reader in `ed25519.GenerateKey` selects the built-in secure source even
+if `crypto/rand.Reader` was overridden. Use `testing/cryptotest.SetGlobalRandom`
+for deterministic implicit cryptographic randomness in a test, or
+`GODEBUG=cryptocustomrand=1` for temporary compatibility.
 
-Use `errors.AsType[E]` for type-safe extraction from a wrapped error chain.
+### JSON and exact-output fixtures
 
-## Testing and deterministic concurrency
+`encoding/json/v2` and `encoding/json/jsontext` are available without an
+experiment flag. The former provides configurable marshaling and unmarshaling
+with stricter defaults; the latter supports low-level streaming.
+`encoding/json` uses the v2 implementation with v1-compatible behavior.
+If the backend causes compatibility problems, build with
+`GOEXPERIMENT=nojsonv2` to restore the original implementation temporarily.
 
-Use stable `synctest.Test` and `synctest.Wait` from `testing/synctest` for
-fake-time concurrency tests. Inside a synctest bubble, time advances only when
-every goroutine is durably blocked. Channel operations, timers,
-`sync.Cond.Wait`, and `sync.WaitGroup.Wait` can be durable; mutex contention
-and external I/O are not.
+The `image/jpeg` encoder and decoder may produce different encoded bytes or
+decoded pixels, so byte-for-byte fixtures can need updates. DEFLATE can produce
+different bytes for the same input, including through gzip and ZIP; tests
+comparing exact compressed bytes may need updated fixtures.
 
-Use in-memory I/O such as `net.Pipe`, ensure every background goroutine exits,
-and do not use a channel created inside a bubble outside it.
+### Platform and runtime compatibility
 
-Use these test facilities where appropriate:
+Go 1.27 requires macOS 13 Ventura or later. Big-endian `linux/ppc64` uses ELFv2,
+requiring Linux 3.13 or a kernel with the support backported, such as RHEL 7's
+3.10 kernel. Cgo, PIE, and external linking are supported with an
+ELFv2-compatible libc and libraries.
 
-- `T.Context` and `B.Context` for cancellation before cleanup runs.
-- `T.Attr`, `B.Attr`, and `F.Attr` for structured attributes.
-- `Output` for an indented log writer without source prefixes.
-- `ArtifactDir` with `go test -artifacts` for persistent diagnostic output.
+WebAssembly sign-extension and non-trapping float-to-integer conversions are
+emitted unconditionally. `GOWASM` options `signext` and `satconv` are ignored;
+the target runtime must support those instructions.
 
-## Filesystem confinement
+Check the error from `os.Open` before calling `f.Name()` on the returned file:
+using a nil result before checking the error can now panic where Go 1.21
+through 1.24 delayed the nil check. `runtime.AddCleanup` callbacks can run
+concurrently, so synchronize any shared state they update.
 
-Use `os.OpenRoot` when resolving untrusted relative paths beneath a trusted
-directory:
+## Common development tasks
 
-```go
-root, err := os.OpenRoot(base)
-if err != nil {
-	return err
-}
-defer root.Close()
+### Modernize code and inspect documentation
 
-file, err := root.Open(untrustedName)
-```
+Run `go fix ./...` to apply modernization analyzers. Annotate a forwarding
+function with `//go:fix inline` to let the inliner rewrite call sites for an API
+migration. Additional analyzers include `atomictypes`, `embedlit`,
+`slicesbackward`, and `unsafefuncs`.
 
-Use `os.OpenInRoot` for a one-shot open. Do not replace it with
-`filepath.Join` plus a pre-check: lexical checks do not prevent symlink
-check/use races. Read
-[filesystem-data-and-encoding.md](references/filesystem-data-and-encoding.md)
-for available methods and platform limitations, especially mount traversal
-and `GOOS=js` behavior.
+Run `go doc example.com/pkg@v1.2.3` for version-specific documentation,
+`go doc -ex bytes` to list executable examples, or
+`go doc bytes.ExampleBuffer` to print a named example's source and comments.
 
-## Modules, commands, and build output
+`go test` runs the `stdversion` vet check by default. It reports standard-library
+symbols newer than the Go version in force for the file, based on the module's
+`go` directive and the file's build constraints.
 
-- Use the `tool` meta-pattern to upgrade or install every executable dependency
-  declared with a `tool` directive.
-- Use `go get -tool package@version` to add both the tool directive and module
-  dependency.
-- Use a `go.mod` `ignore` directive to exclude directories from package-pattern
-  matching; it does not remove files from module zips.
-- Use the `work` pattern for all packages in the work module or workspace.
-- Consume `go build -json`, `go install -json`, and `go test -json` as
-  extensible structured records.
-- Expect `go fix` to apply analysis-based modernizers, including migrations
-  driven by `//go:fix inline`.
-- For modules declaring language version 1.27 or later, expect `go mod tidy` to
-  canonicalize duplicate `require` blocks.
+### Manage modules and tool dependencies
 
-## Runtime and diagnostics
+With a stable Go 1.N toolchain, `go mod init` writes `go 1.(N-1).0`;
+prerelease toolchains go back two minor versions. To set a different minimum,
+run a command such as `go get go@1.26.0` after initialization.
 
-- Call `runtime.SetDefaultGOMAXPROCS` to return to the runtime-selected value
-  after an explicit override.
-- Use `runtime/trace.FlightRecorder` to retain a recent in-memory trace window
-  and write it after a significant event.
-- Use the stable `goroutineleak` profile while understanding that reachable
-  synchronization primitives can hide leaks.
-- Read `/sched/goroutines`, `/sched/threads:threads`, and
-  `/sched/goroutines-created:goroutines` for scheduler population and lifetime
-  creation counts.
-- Treat assumptions about predictable 64-bit heap addresses as invalid.
-- Treat goroutine labels in tracebacks as potentially sensitive and use
-  `GODEBUG=tracebacklabels=0` when they must be suppressed.
+The `tool` package pattern matches all tools declared in the current module.
+Use `go get tool` to upgrade them together or `go install tool` to install their
+binaries in `GOBIN`. Use `go list work` to list packages in all workspace
+modules; in module mode, `work` matches packages in the single work module.
 
-## Cryptography, TLS, and HTTP
+For modules declaring `go 1.27` or later, `go mod tidy` merges scattered
+`require` blocks into separate direct and indirect dependency blocks,
+preserving attached comments. Comments for a block mixing both kinds move
+to the direct block.
 
-- Use `crypto.MessageSigner` and `crypto.SignMessage` when a key signs whole
-  messages.
-- Use `crypto.Encapsulator`, `crypto.Decapsulator`, and `ecdh.KeyExchanger` for
-  abstract or hardware-backed key exchange.
-- Use `crypto/hpke` for RFC 9180 HPKE and `crypto/mldsa` for FIPS 204 ML-DSA.
-- Choose the cryptographic module at build time with `GOFIPS140`; enable runtime
-  FIPS mode through `GODEBUG=fips140=...`.
-- Configure HTTP/1, HTTP/2, and h2c explicitly with `Server.Protocols` or
-  `Transport.Protocols` when defaults are insufficient.
-- Use `CrossOriginProtection` for Fetch Metadata-based rejection of unsafe
-  cross-origin browser requests.
-- Use `ReverseProxy.Rewrite`, which exposes both the unmodified inbound request
-  and the outbound request.
+### Use generic methods and struct literal selectors
 
-## Experimental and platform-sensitive features
+Methods can declare type parameters after the method name; interface methods
+cannot. To implement an interface method, declare a non-generic method with
+the required signature. `(*rand.Rand).N` in `math/rand/v2` accepts any integer
+type and returns that same type, so `r.N(int32(10))` returns an `int32`.
 
-Do not present experimental packages as portable or compatibility-guaranteed:
+A keyed struct literal accepts any valid field selector for its struct type,
+including promoted field names and selector paths into named nested structs.
+A destination function type can infer generic function type arguments in all
+assignment contexts, including composite literals, conversions, and channel sends.
 
-- `GOEXPERIMENT=simd` exposes portable `simd` and architecture-specific
-  `simd/archsimd` APIs whose details remain toolchain-sensitive.
-- `GOEXPERIMENT=runtimesecret` exposes `runtime/secret`; platform support and
-  inheritance behavior must be checked against the selected toolchain.
+### Test concurrency and retain artifacts
 
-Before shipping cross-platform binaries, consult
-[build-linking-and-platforms.md](references/build-linking-and-platforms.md) for
-bootstrap requirements, linker layout, WASI requirements, architecture feature
-profiles, ABI transitions, removed ports, and WebAssembly instruction floors.
+Use `synctest.Test(t, func(t *testing.T) { /* test body */ })` with the
+callback's `t`. The old `synctest.Run` API requires `GOEXPERIMENT=synctest` in
+Go 1.25 and is scheduled for removal in Go 1.26. The testing reference preserves
+the Go 1.24 fake-time, durable-blocking, and bubble-shutdown guidance.
+
+Use `httptest.NewTestServer` for HTTP tests inside a `testing/synctest` bubble;
+it runs on an in-memory fake network. The client from `httptest.Server.Client()`
+sends requests for `example.com` and its subdomains to the test server.
+
+Write output files under `t.ArtifactDir()`, `b.ArtifactDir()`, or
+`f.ArtifactDir()`. Run `go test -artifacts -outputdir="$PWD" ./...` to retain
+those directories and log their paths on first use; without `-artifacts`,
+the directories are temporary. `testing.AllocsPerRun` panics while parallel
+tests are running; measure allocations from a test that runs serially.
+
+### Inspect runtime behavior
+
+Use `runtime/trace.FlightRecorder` to keep recent trace data in memory and
+`recorder.WriteTo(w)` to save it when an event warrants it. Tune the capture
+window and size with `trace.FlightRecorderConfig`.
+
+The default `GOMAXPROCS` accounts for Linux cgroup CPU bandwidth limits and is
+periodically refreshed as available CPUs or limits change. A positive
+`runtime.GOMAXPROCS` setting or a `GOMAXPROCS` environment setting overrides
+these defaults; `runtime.SetDefaultGOMAXPROCS()` restores them.
+
+`go tool trace -http=:6060 trace.out` binds to localhost. To bind to all IPv4
+interfaces, pass `-http=0.0.0.0:6060`.
+
+### Work with directory roots
+
+`os.Root` allows `..` and symbolic links when resolution stays within the
+opened directory. On Unix it follows its directory across renames and allows
+traversal across mount points, including bind mounts. On Windows the open root
+prevents renaming or deleting its directory and rejects reserved device names
+such as `NUL` and `COM1`. Consult the filesystem reference for WASI, `GOOS=js`,
+and Plan 9 guarantees and the platform difference in `root.Open("a/../b")`.

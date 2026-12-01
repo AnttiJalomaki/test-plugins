@@ -1,170 +1,167 @@
 ---
 name: unbound-knowledge-patch
 description: Unbound
-version: "1.25.0"
+version: "1.26.2"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Unbound Knowledge Patch
+# Unbound compatibility guidance
 
-Use this skill when configuring, upgrading, operating, building, or debugging
-Unbound. Start with the quick references below, then open the topic file that
-matches the task. Treat the deployed binary, `unbound-checkconf`, service logs,
-and runtime statistics as authoritative for build-time feature availability.
-
-## Reference index
+Load this skill when configuring, upgrading, building, or troubleshooting Unbound,
+or integrating libunbound and resolver modules. Use the quick references below for
+configuration changes and common operations; follow the topic files for detailed
+behavior, affected versions, security fixes, and platform-specific requirements.
 
 | Reference | Topics |
 | --- | --- |
-| [references/cache-and-recursion.md](references/cache-and-recursion.md) | Cache TTLs, cachedb and Redis, serve-expired, recursion, ECS, quota |
-| [references/operations-and-observability.md](references/operations-and-observability.md) | Reloads, control commands, dnstap, statistics, diagnostics |
-| [references/platforms-and-builds.md](references/platforms-and-builds.md) | Build dependencies, Windows, BSD PF, systemd, QNX, reproducibility |
-| [references/security-and-policy.md](references/security-and-policy.md) | DNSSEC, rate limits, COOKIE secrets, rebinding, validation policy |
-| [references/transports-and-tls.md](references/transports-and-tls.md) | DoQ, DoH, DoT, TLS selection and reload, upstream transport |
-| [references/zones-and-resolution.md](references/zones-and-resolution.md) | Auth zones, RPZ, local zones, DNS64/NAT64, forwarding, RESINFO |
+| [Cache and recursion](references/cache-and-recursion.md) | ECS activation, stale answers, TTLs, Redis, quotas, wait limits |
+| [Operations and observability](references/operations-and-observability.md) | Reloads, cache inspection, control setup, dnstap, logs, statistics |
+| [Platforms and builds](references/platforms-and-builds.md) | Build flags, signing key, operating systems, services, libunbound, modules |
+| [Security and policy](references/security-and-policy.md) | Security patches, trust anchors, DNSSEC, response filtering, Cookies, RPZ |
+| [Transports and TLS](references/transports-and-tls.md) | TLS authentication, encrypted listeners, QUIC, TCP, UDP, proxies, DNSCrypt |
+| [Zones and resolution](references/zones-and-resolution.md) | Forwarders, stubs, local data, views, transfers, ZONEMD, DNS64, NAT64 |
 
-## Upgrade-critical defaults and removals
+## Upgrade changes and deprecations
 
-### Configure subnetcache explicitly
+### Activate the subnet module explicitly
 
-`module-config` defaults to `"validator iterator"` even when Unbound was built
-with subnet support. If EDNS Client Subnet caching is required, name it:
+Since 1.23.0, `module-config` defaults to `"validator iterator"` for every build.
+If configuration relied on `--enable-subnet` to activate EDNS Client Subnet handling,
+add `subnetcache` explicitly:
 
 ```conf
 server:
     module-config: "subnetcache validator iterator"
 ```
 
-### Review serve-expired defaults
+### Check changed defaults and execution requirements
 
-The secure defaults are now:
+- Since 1.23.0, `serve-expired-ttl` defaults to `86400` seconds and
+  `serve-expired-client-timeout` to `1800` milliseconds. `max-global-quota` defaults to `200`.
+- Unbound 1.23.0 serves `resolver.arpa` and `service.arpa` locally by default.
+  Check configurations that previously relied on upstream resolution for these names.
+- Unbound 1.24.0 disables TLS 1.2; support returns in 1.24.1. In 1.25.0,
+  TLS 1.2 is enabled by default and `tls-protocols` selects supported TLS versions.
+- Since 1.26.0, `ipsecmod` executes its hook directly. Hook scripts must be executable
+  and start with an interpreter line such as `#!/bin/sh`.
+- In 1.26.0, secondary zone files reject `$INCLUDE`, and auth-zone and RPZ loads
+  discard records outside the zone apex.
+- The libunbound event callback signature changes in 1.8.0; event API consumers
+  must rebuild against the updated header. In 1.26.0, libunbound pipe functions
+  return an error after an event base is set on the context.
 
-```conf
-server:
-    serve-expired-ttl: 86400
-    serve-expired-client-timeout: 1800
-```
+### Update renamed options and command usage
 
-Pin explicit values when an older operational policy must remain unchanged.
-The reply TTL remains bounded by the record's original TTL.
+| Earlier usage | Required or supported change |
+| --- | --- |
+| `low-rtt`, `low-rtt-permil` | Deprecated in 1.8.2 in favor of `fast-server-permil` and `fast-server-num`; the latter defaults to three servers. |
+| `client-subnet-opcode` | Deprecated in 1.6.2. |
+| `additional-tls-port` in 1.7.1, `tls-additional-ports` in 1.7.2 | Use repeated `tls-additional-port` entries starting in 1.7.3, with TLS credentials configured. |
+| `edns-client-tag` | Replaced by `edns-client-string` in 1.13.0. |
+| `num.zero_ttl` | Renamed to `num.expired` in 1.10.0. |
+| Build details parsed from `unbound -h` | Switch to `unbound -V` in 1.9.3. |
+| Extra arguments to argument-free control commands | Rejected by `unbound-control` in 1.24.0. |
 
-### Account for new local zones
+## Security-sensitive configurations
 
-`resolver.arpa` and `service.arpa` are served locally by default. Verify
-forwarding expectations for these names after an upgrade.
+- On 1.23.0 through 1.25.1, `dns-error-reporting: yes` exposes a crash.
+  Use 1.25.2 for reporting, or set `dns-error-reporting: no` until fixed (CVE-2026-55973).
+- On 1.10.0 through 1.25.1, `serve-expired: yes` with a `response-ip` CNAME redirect
+  or `rpz-cname-override` can crash at the stale-answer timeout. Use 1.25.2 for this configuration.
+- On 1.20.0 through 1.25.1 with `serve-expired: yes`, keep a positive `discard-timeout`
+  at least as large as `serve-expired-client-timeout`; 1.25.2 fixes reverse-order reply accounting.
+- Unbound 1.26.1 enforces `wait-limit` for queries needing recursion even with
+  `serve-expired: yes`, and closes a zone-verification bypass window with `zonemd-check` enabled.
+- Unbound 1.26.2 fixes multithreaded DoQ path-migration memory safety, excessive DNS name
+  decompression work, a cache-poisoning risk with `unwanted-reply-threshold`, and NXDOMAIN/NSEC
+  validation issues under an island trust anchor beneath an insecure parent zone.
+- For source builds that cannot upgrade, the security bundles are
+  `patch_combined-1.25.1_v3.diff` and `patch_combined_autoconf-1.25.2.diff`.
+  The former includes the DNSSEC validator fix for possible code execution (CVE-2026-33278).
 
-### Select TLS protocols at runtime
+## Reload configuration and inspect caches
 
-Use `tls-protocols` to select supported TLS versions. Do not use the removed
-transient controls `tls-use-system-versions` or `--enable-system-tls`.
-Deployments that require TLS 1.2 must not remain on 1.24.0; 1.24.1 restored it.
-
-### Recheck changed limit semantics
-
-- `max-global-quota` defaults to `200` rather than `128`.
-- `wait-limit: 0` disables all wait limits.
-- `wait-limit-cookie: 0` can disable limits for COOKIE-validated clients.
-- Exceeding a wait limit returns `SERVFAIL`.
-- `discard-timeout` drops UDP queries, not stream connections.
-- Loopback clients are exempt from `wait-limit`.
-
-## Security-first configuration
-
-### Bound signature sets
-
-`iter-scrub-rrsig` caps RRSIG records retained by the iterator scrubber and
-defaults to `8`:
-
-```conf
-server:
-    iter-scrub-rrsig: 8
-```
-
-### Protect SVCB and HTTPS answers
-
-`private-address` filtering applies to SVCB and HTTPS records as well as
-address records. Keep private ranges complete when using rebinding protection.
-
-### Harden glue lookups consistently
-
-`harden-unverified-glue` also covers missing AAAA lookups started by cache
-filling. Enable it when that hardened behavior is required on all glue paths.
-
-### Apply DNS64 policy in the supported order
-
-To apply RESPIP and RPZ to DNS64-synthesized answers, use:
-
-```conf
-server:
-    module-config: "respip dns64 validator iterator"
-```
-
-Do not assume that inserting cachedb as
-`"respip dns64 validator cachedb iterator"` works. DNS64 now also preserves
-`rpz-passthru`, respects ECS cache scope, and validates the AAAA leg when
-DNSSEC is enabled.
-
-### Rotate EDNS COOKIE secrets without restart
-
-Persist rollover material with `cookie-secret-file`, then use
-`add_cookie_secret`, `activate_cookie_secret`, and `drop_cookie_secret` through
-`unbound-control`. Use `print_cookie_secrets` to inspect the active values.
-
-```conf
-server:
-    cookie-secret-file: "unbound_cookiesecrets.txt"
-```
-
-## High-value operational commands
-
-### Reload with a short pause
+`unbound-control fast_reload` reads changed configuration while workers continue
+serving, then pauses them briefly to apply it, with a service interruption below a
+second. Workers pick up dnstap changes in 1.24.2. In 1.25.0, fast reload applies
+`iter-scrub-ns`, `iter-scrub-cname`, and `max-global-quota` changes, plus changes to
+`tls-service-key`, `tls-service-pem`, and `tls-cert-bundle`; it checks service key
+and PEM modification times. Reloading rebuilds TLS contexts when certificate files
+change, covering inbound DoT, DoH, and DoQ and outbound DoT.
 
 ```sh
 unbound-control fast_reload
 ```
 
-`fast_reload` parses changed configuration in a separate thread and briefly
-pauses service threads. It handles relevant TLS files, dnstap changes, scrub
-settings, quota changes, and auth-zone activity. Key-file configuration errors
-no longer terminate the daemon, but always inspect the returned status and
-logs.
+In 1.26.0, fast reload keeps the server running on key-file configuration errors,
+configuration-read allocation failures, and certain dnstap or DNS Cookie initialization
+failures. Pending ZONEMD verification can coexist with a fast reload.
 
-### Inspect selected cache entries
-
-```sh
-unbound-control cache_lookup example.com
-unbound-control cache_lookup +t .
-```
-
-`cache_lookup` returns cached RRsets and messages for selected domains and
-includes matching subnet-cache content. `+t` permits TLD and root names.
-
-### Remove one local-data RR
-
-Pass a complete record to avoid deleting every local-data record at the owner:
+`cache_lookup` prints cached RRsets and messages, including subnet-cache entries.
+Use `+t` for top-level domains or the root. Flush commands using `+c` remove matching
+Redis `cachedb` entries; `dump_cache` periodically releases locks so queries can continue.
 
 ```sh
-unbound-control local_data_remove \
-  'host.example. 300 IN A 192.0.2.10'
+unbound-control cache_lookup example.net. example.org.
+unbound-control cache_lookup +t com.
+unbound-control flush +c example.net.
 ```
 
-### Inspect trust-anchor material
+## Stale answers, external caches, and waiting clients
 
-```sh
-unbound-anchor -l
-unbound-anchor -c /etc/unbound/icannbundle.pem
+With `serve-expired` enabled, newly fetched data can refresh the cache before
+validation finishes. Delegation and validation updates can replace expired records
+that would otherwise remain available for a later DNSSEC-validated stale answer.
+With both serve-expired and `cachedb` active, the external cache is checked first;
+`cachedb-check-when-serve-expired: no` in `cachedb:` disables that check.
+
+In 1.24.1, cached records expire at TTL zero, `cachedb` skips upstream answers with TTL zero,
+and `serve-expired-reply-ttl` is capped at the record's original TTL. In 1.25.0,
+`forward-no-cache` and `stub-no-cache` suppress external cache reads and writes for their respective zones.
+Redis read-only replicas use `redis-replica-*`; `cachedb-no-store: yes` keeps backend
+lookups active while stopping writes.
+
+DNSBomb mitigation defaults introduced in 1.20.0 are `discard-timeout: 1900`
+milliseconds, `wait-limit: 1000`, and `wait-limit-cookie: 10000`. Wait limits apply
+only to requests needing recursion; resolution can continue after a reply is suppressed.
+Loopback clients are exempt from `wait-limit` in 1.23.0. In 1.24.1,
+`wait-limit: 0` disables all wait limits, `wait-limit-cookie: 0` disables the limit
+for cookie-validated clients, and exceeding `wait-limit` returns `SERVFAIL`.
+Reaching `discard-timeout` drops queries only on UDP in 1.24.1.
+
+```conf
+server:
+    wait-limit-netblock: 192.0.2.0/24 100
+    wait-limit-cookie-netblock: 192.0.2.0/24 200
 ```
 
-`-l` prints built-in material; `-c` selects an external certificate bundle.
+## TLS forwarding and QUIC
 
-## Transport quick reference
+`forward-tcp-upstream` and `forward-tls-upstream` can override the corresponding
+server-wide settings. For example, disable forced TLS for a particular zone:
 
-### Enable DNS over QUIC only with build support
+```conf
+server:
+    tls-upstream: yes
 
-Build with libngtcp2 and a QUIC-capable OpenSSL, then configure:
+forward-zone:
+    name: "example.net."
+    forward-addr: 192.0.2.53
+    forward-tls-upstream: no
+```
+
+In a TLS-enabled forward zone, `forward-addr: 192.0.2.53#resolver.example.net`
+uses port 853 and verifies the peer name using `tls-cert-bundle`. Unbound sends
+that name in SNI starting in 1.8.1. Reusing an upstream TLS connection requires
+a matching TLS authentication name in 1.25.0, even when upstreams share an IP.
+
+Build DoQ with `--with-libngtcp2=path`, passing the QUIC-capable OpenSSL build used
+by libngtcp2 through `--with-ssl=path`. `num.query.quic` counts QUIC queries and
+`mem.quic` reports memory use. Since 1.25.2, `quic-size` covers connection and stream
+buffers; Unbound can refuse new connections or reset streams when their allocations would exceed the budget.
 
 ```conf
 server:
@@ -172,56 +169,49 @@ server:
     quic-size: 8m
 ```
 
-A build without DoQ support ignores QUIC ports and warns when `quic-port` is
-set. Check `num.query.quic` and `mem.quic` after enabling it.
+## Local zones, transfers, and DNS64
 
-### Override upstream transport by forward zone
+Pass a complete resource record to `local_data_remove` to remove that record in
+1.26.0. Passing only the owner name removes all its local records.
+
+```sh
+unbound-control local_data_remove "host.example. 300 IN A 192.0.2.10"
+```
+
+The `block_aaaa` type suppresses AAAA lookups, as `block_a` does for A.
+`block_a_wdata` and `block_aaaa_wdata` serve matching local data first, block the
+selected type when no local answer exists, and resolve other types recursively.
+`max-transfer-size` and `max-transfer-time` cap auth-zone and RPZ transfer volume
+and duration; both limits are disabled by default.
+
+In 1.24.1, response IP policy applies to DNS64-synthesized answers and RPZ works
+with DNS64 using this module order. Compatibility with an added `cachedb` module is unverified.
 
 ```conf
 server:
-    tcp-upstream: no
-    tls-upstream: no
-
-forward-zone:
-    name: "."
-    forward-tcp-upstream: yes
-    forward-tls-upstream: yes
+    module-config: "respip dns64 validator iterator"
 ```
 
-`forward-tcp-upstream` and `forward-tls-upstream` override the global choices
-for that forward zone.
+In 1.26.0, with DNSSEC enabled, DNS64 checks AAAA validation before synthesis,
+uses A records after `respip` rewrites, and honors RPZ passthrough. It honors
+`forward-no-cache` and `stub-no-cache`; with `subnetcache`, ECS-scoped answers stay
+out of the global cache.
 
-### Give control listeners explicit ports
+## DNS Cookies and operational visibility
 
-```conf
-remote-control:
-    control-interface: 127.0.0.1@8953
-```
+`answer-cookie: yes` generates server cookies for requests containing client
+cookies. An unset `cookie-secret` produces a random secret; configure a shared
+secret for anycast nodes that need to validate each other's cookies. Store rollover
+secrets using `cookie-secret-file` and manage them with `unbound-control add_cookie_secret`,
+`activate_cookie_secret`, `drop_cookie_secret`, and `unbound-control print_cookie_secrets`.
 
-Each `control-interface` may use `IP@port`.
+`dnstap-sample-rate` is a denominator: 100 selects one in every 100 dnstap messages.
+Its configuration-file parsing was fixed after 1.21.0. `log-time-iso: yes` includes
+ISO 8601 timestamps with a time zone. On Linux, `log-thread-id: yes` includes
+system-wide thread IDs. Extended statistics include `num.valops` for signature
+validation operations, and `num.dns_error_reports` counts DNS error reports sent.
 
-## Zone and blocking patterns
-
-### Block one address family while serving local data
-
-`block_aaaa` suppresses AAAA lookups like `block_a` suppresses A lookups. The
-`_wdata` variants serve matching local data, recurse transparently for other
-data, and deny the selected address family:
-
-```conf
-server:
-    local-zone: "v4-only.example." block_aaaa_wdata
-    local-data: "v4-only.example. 300 IN A 192.0.2.10"
-```
-
-### Avoid circular zone dependencies
-
-Prefer IP addresses for stub- and forward-zone name servers. Hostnames can
-create a circular resolution dependency; Unbound detects this and logs a
-warning, but the configuration still needs correction.
-
-### Bound zone transfers when needed
-
-`max-transfer-size` and `max-transfer-time` limit auth-zone and RPZ transfers.
-Both are disabled by default, so configure them explicitly for bounded
-resource use.
+Use `unbound-checkconf -q /etc/unbound/unbound.conf` to suppress the success message
+while retaining errors. `unbound -V` prints build options, linked libraries, and
+linked modules as well as the version. `SOURCE_DATE_EPOCH` replaces the current time
+for reproducible build timestamps.

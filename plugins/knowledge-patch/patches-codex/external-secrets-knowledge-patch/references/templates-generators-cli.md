@@ -1,149 +1,225 @@
 # Templates, generators, and CLI
 
-Read this reference when rendering templates, choosing generators, using
-dynamic targets, or debugging `esoctl` output.
+## Template compatibility and limits
 
-## Template evaluation and values
+### Removal of `getHostByName`
 
-### Custom delimiters
+*Attribution: 2.3.0.*
 
-Templates can use non-standard delimiters (since 0.15.0). Change delimiters
-when secret content or an embedded template language collides with the default
-Go-template delimiters, and keep the chosen delimiters consistent across
-inline templates and imported fragments.
+The `getHostByName` function was removed from the template function set. Replace calls to it before upgrading.
 
-### Native values
+### Custom template delimiters
 
-Value-scoped processing preserves native values rather than always coercing
-them to strings (since 0.19.0). Convert deliberately at the boundary required by
-the target, template function, or serialized Kubernetes Secret.
+*Attribution: 0.15.0.*
 
-### Dynamic JSONPath
+Templates support custom opening and closing delimiters, which helps when another renderer also interprets `{{ ... }}`.
 
-`result.jsonpath` is templatable in `dataFrom` calls (since 0.18.0). Treat both
-the rendered path and the selected data as inputs: validate the path after
-template expansion and define behavior for an empty or missing match.
+### Native values in template value scope
 
-### Certificate SANs
+*Attribution: 0.19.0.*
 
-The `certSANs` template function extracts subject alternative names from
-certificates (since 2.2.0). It complements certificate-only PKCS#12 support;
-do not assume a private key is present merely because certificate data parsed.
+Templates in value scope receive original values with their types preserved.
 
-### Hexadecimal conversion
+### Template slice notation
 
-`hexdec` converts hexadecimal input to decimal during rendering (since 2.7.0).
-Use it only after confirming whether the input includes prefixes, signs, or
-values outside the consumer's integer range.
+*Attribution: 2.7.0.*
 
-### Slice notation and generic target paths
+The template parser now resolves slice notation in template expressions.
 
-The parser resolves slice notation correctly (since 2.7.0). Generic target
-paths also preserve mixed-case components instead of changing their case
-(since 2.7.0). Keep case-sensitive API field paths exactly as required by the
-target resource.
+### Template function size limits
 
-### Removed DNS lookup
+*Attribution: 2026-11-external-secrets-external-secrets-release-notes.*
 
-`getHostByName` was removed in 2.3.0. Templates must not perform DNS lookup
-through that function; provide resolved data explicitly or move lookup logic to
-an authorized component outside the template renderer.
+Some template functions now enforce size limits. The operator logs the template bounds, which can help diagnose size-related failures. [Template bounds](https://github.com/external-secrets/external-secrets/pull/7212)
 
-## Template data sources and output metadata
+## Decoding and certificate extraction
 
-### Decoded templateFrom values
+### Decoded secret values
 
-Values loaded with `templateFrom` are decoded before template use (since
-2.7.0). Avoid a second unconditional decode step in templates migrated from
-older behavior.
+*Attribution: 0.15.0.*
 
-### Template metadata
+A metadata setting lets you serialize decoded secret values.
 
-Defining labels or annotations under `target.template.metadata` replaces
-implicit copying from the `ExternalSecret`. Empty maps intentionally suppress
-copying:
+### Decoding values from `templateFrom`
 
-```yaml
-spec:
-  target:
-    template:
-      metadata:
-        labels: {}
-        annotations: {}
+*Attribution: 2.7.0.*
+
+ExternalSecret templates support decoding values loaded through `templateFrom`.
+
+### Hexadecimal decoding in templates
+
+*Attribution: 2.7.0.*
+
+Use `hexdec` to decode a hexadecimal value in a template.
+
+```gotemplate
+{{ hexdec .hexValue }}
 ```
 
-Templates may add finalizers to generated Secrets (since 0.20.0). Target
-`objectMeta` and `ownerReferences` propagate to generated target resources
-(since 2.3.0); review the combined ownership and deletion behavior.
+### Certificate subject alternative names
 
-### Dynamic targets
+*Attribution: 2.2.0.*
 
-ExternalSecret sources can select their targets dynamically (since 1.0.0).
-Validate the final target path, resource type, namespace, ownership, and RBAC
-after all template and dynamic-target processing.
+Use the `certSANs` template function to extract Subject Alternative Names (SANs) from a certificate.
 
-## Credential and token generators
+### Certificate-only PKCS#12 input
 
-### MFA token generator
+*Attribution: 0.20.0.*
 
-An MFA token generator is available (since 0.18.0). Its length option is
-optional, and length handling was corrected in that release. Set a length only
-when the consuming system requires a specific value.
+PKCS#12 archives containing certificates without a private key are supported for certificate extraction.
 
-### SSH key generator
+## AWS and registry credentials
 
-The SSH key generator was added in 0.19.0 and supports ECDSA keys since 1.1.0.
-Choose the algorithm and parameters to match the client and server policy.
+### STSSessionToken JWT authentication removal
+
+*Attribution: 0.19.0.*
+
+JWT authentication was removed from the `STSSessionToken` generator. Migrate configurations that use JWT authentication to a supported AWS authentication method.
+
+### ECR generator credential resolution
+
+*Attribution: 0.19.0.*
+
+The `ECRAuthorizationToken` generator again resolves credentials through the AWS credential provider chain.
+
+### Custom AWS ECR endpoints
+
+*Attribution: 0.18.0.*
+
+The `ECRAuthorizationToken` generator supports custom AWS ECR endpoints for authorization token requests.
+
+### Quay generator
+
+*Attribution: 0.13.0.*
+
+ExternalSecrets can use the Quay generator to obtain registry credentials for Quay.
+
+### Cloudsmith registry generator
+
+*Attribution: 0.20.0.*
+
+Use the Cloudsmith generator as an ExternalSecret source for container registry credentials.
+
+## Grafana service-account tokens
 
 ### Grafana service-account generator
 
-Grafana service-account credential generation is available since 0.14.0.
-In-cluster operation and requested-role pass-through improved in 0.15.0.
-`SecondsToLive` is optional since 2.8.0.
+*Attribution: 0.14.0.*
 
-### Registry credential generators
+Use the Grafana service-account generator as an ExternalSecret source for Grafana service-account tokens.
 
-- Quay is available as a generator source (since 0.13.0).
-- Cloudsmith can generate container-registry authentication credentials (since
-  0.20.0).
-- `ECRAuthorizationToken` can use custom ECR endpoints (since 0.18.0) and
-  resolves credentials through the AWS credential chain (restored in 0.19.0).
+### In-cluster Grafana
 
-### GitLab deploy tokens
+*Attribution: 0.15.0.*
 
-A GitLab deploy-token generator is available (since 2.8.0). Scope its generated
-token to the repositories, registries, and actions actually required.
+The Grafana generator can target a Grafana instance running in the Kubernetes cluster.
 
-### STS session-token authentication removal
+### Grafana service-account roles
 
-The `STSSessionToken` generator removed JWT-token authentication in 0.19.0.
-Migrate generator resources to another supported authentication path.
+*Attribution: 0.15.0.*
 
-### Generator validation
+The Grafana generator now passes the configured service-account role when it requests account creation.
 
-`generatorRef` validates `externalsecret_type` (since 1.0.0). Invalid references
-that previously reached reconciliation may now be rejected at admission.
+### Optional Grafana token lifetime
 
-## CLI rendering and bootstrap
+*Attribution: 2.8.0.*
 
-### Template renderer
+The Grafana service-account generator can omit its token lifetime (`SecondsToLive`).
 
-The CLI renderer for template data and secrets is named `esoctl`, not `render`
-(since 0.13.0). Use `esoctl` when testing how data and secrets render, and avoid
-documenting `render` as the executable name.
+## SSH keys, passwords, UUIDs, and MFA tokens
 
-### Bootstrap generators
+### SSH key generator
 
-`esoctl` includes commands for bootstrap generators (since 1.0.0). Use CLI
-rendering and bootstrap commands to inspect generated material before applying
-resources, while keeping sensitive output out of shell history and logs.
+*Attribution: 0.19.0.*
 
-## Review checklist
+Use the `SSHKey` generator as an ExternalSecret source to generate an SSH key pair.
 
-- Confirm delimiters, decode steps, value types, case, and slice expressions.
-- Validate every dynamic JSONPath and target after rendering.
-- Check generator authentication separately from provider authentication.
-- Treat rendered secret values, bootstrap output, tokens, and private keys as
-  sensitive even in local tests.
-- Re-run admission validation after changing generator references or API
-  versions.
+### ECDSA SSH keys
+
+*Attribution: 1.1.0.*
+
+The `SSHKey` generator supports ECDSA key pairs.
+
+### Multiple keys in the Password generator
+
+*Attribution: 2.7.0.*
+
+Set `secretKeys` on a `Password` generator to produce output under multiple keys.
+
+### Password generator prefix and suffix
+
+*Attribution: 2026-10-external-secrets-external-secrets-release-notes.*
+
+Starting in v2.12.0, a Password generator can add fixed text before and after the generated password. [Password generator change](https://github.com/external-secrets/external-secrets/pull/7028)
+
+```yaml
+spec:
+  prefix: "app-"
+  suffix: "-prod"
+```
+
+### UUID generator output
+
+*Attribution: 2026-10-external-secrets-external-secrets-release-notes.*
+
+The UUID generator emits lowercase version 4 UUIDs. [UUID generator documentation](https://github.com/external-secrets/external-secrets/pull/7027)
+
+### MFA token generator
+
+*Attribution: 0.18.0.*
+
+An ExternalSecret can use the MFA token generator as a source. The token length is optional.
+
+## GitLab and GitHub credentials
+
+### GitLab deploy token generator
+
+*Attribution: 2.8.0.*
+
+An ExternalSecret can use the GitLab deploy token generator as a source of deploy token credentials.
+
+### GitHub App IDs from Kubernetes Secrets
+
+*Attribution: 2026-10-external-secrets-external-secrets-release-notes.*
+
+Starting in v2.14.0, the `GithubAccessToken` generator can read the GitHub App ID and installation ID from Kubernetes Secrets. [Generator Secret references](https://github.com/external-secrets/external-secrets/pull/7038)
+
+## Vault dynamic secrets
+
+### Empty Vault dynamic secret responses
+
+*Attribution: 0.13.0.*
+
+Set `allowEmptyResponse: true` on a `VaultDynamicSecret` generator to accept empty responses from Vault.
+
+### VaultDynamicSecret GET query parameters
+
+*Attribution: 2.4.0.*
+
+Configure query parameters in the `VaultDynamicSecret` spec to pass them to Vault when the generator uses `GET`.
+
+## Command-line rendering and source builds
+
+### Template and secret renderer
+
+*Attribution: 0.13.0.*
+
+The release publishes the template data and secret renderer as `esoctl`.
+
+### Generator bootstrapping in esoctl
+
+*Attribution: 1.0.0.*
+
+Use `esoctl` to bootstrap generators from the command line.
+
+### Provider build tags
+
+*Attribution: 1.1.0.*
+
+Use build tags to exclude individual providers when building the operator from source. All providers support exclusion this way.
+
+### Providers in the default development build
+
+*Attribution: 1.3.0.*
+
+The default development build includes all providers.

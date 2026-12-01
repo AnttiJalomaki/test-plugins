@@ -8,203 +8,231 @@ metadata:
 ---
 
 
-# Apollo GraphQL Knowledge Patch
+# Apollo GraphQL compatibility
 
-Use this skill when changing, upgrading, or debugging Apollo Client, Apollo
-Server, Apollo Router, Apollo Connectors, or their integration points. Identify
-the affected product and its installed version before applying guidance; these
-products have independent release lines.
-
-## How to use this patch
-
-1. Read the project manifest, lockfile, Router configuration, and supergraph
-   schema to identify the exact Apollo products in use.
-2. Start with the breaking-change and deprecation notes below.
-3. Open the topic reference that matches the task. Version attributions in the
-   references determine whether an item applies.
-4. Prefer project types, schemas, configuration validation, and tests when they
-   establish behavior more narrowly than this patch.
-5. For migrations, materialize configuration changes and exercise error,
-   streaming, cache, and telemetry paths—not only successful queries.
+Load this skill when migrating or maintaining Apollo Client, Apollo Router,
+Apollo Server, Connectors, or their integrations. Use the quick references below
+for common changes and the topic files for complete configuration and API details.
+Keep each reference's product and release qualifications with its guidance.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Client and React](references/client-react.md) | Client migration, hooks, types, links, cache, SSR, mocks, refetching |
-| [Server runtime](references/server-runtime.md) | Server migration, runtime requirements, integrations, incremental delivery, validation limits |
-| [Router configuration and security](references/router-configuration-security.md) | Configuration, endpoints, JWT, CORS, HTTP limits, deployment, reloads, authorization |
-| [Planning, execution, and demand control](references/planning-execution-demand.md) | Planning limits, coercion, validation, demand cost, error paths, result handling |
-| [Caching and persisted queries](references/caching-persisted-queries.md) | Persisted queries, response and entity caches, Redis, invalidation, cache semantics |
-| [Connectors and extension points](references/connectors-extensions.md) | Connector mappings, traffic, Rhai, coprocessors, Rust plugins, context keys |
-| [Subscriptions and transport](references/subscriptions-transport.md) | Deduplication, WebSockets, multipart streaming, lifecycle limits, HTTP transport |
-| [Telemetry and observability](references/telemetry-observability.md) | Metrics, spans, selectors, exporters, error reporting, cardinality |
+| [Client and React](references/client-react.md) | Migration, hooks, query lifecycles, typing, links, local state, cache policies, testing, rendering |
+| [Router configuration and security](references/router-configuration-security.md) | Configuration upgrades, HTTP limits, traffic shaping, CORS, JWT, authorization, masking, deployment |
+| [Connectors and extensions](references/connectors-extensions.md) | Connector mappings and specifications, coprocessors, context keys, Rhai, Rust plugin APIs |
+| [Planning, execution, and demand](references/planning-execution-demand.md) | Validation, introspection, query planning, demand control, operation limits, result coercion |
+| [Caching and persisted queries](references/caching-persisted-queries.md) | Response and entity caches, Redis, invalidation, Cache-Control, manifests, safelisting |
+| [Subscriptions and transport](references/subscriptions-transport.md) | Shared subscriptions, WebSocket behavior, multipart delivery, uploads, compression |
+| [Telemetry and observability](references/telemetry-observability.md) | Metric migration, exporters, tracing, selectors, logs, cardinality, diagnostics |
+| [Server runtime](references/server-runtime.md) | Runtime requirements, integrations, HTTP behavior, validation, incremental protocols, plugins, landing pages |
 
 ## Breaking changes and deprecations
 
-### Router configuration migration
+### Client migration and imports
 
-Router major-version upgrades do not silently rewrite old configuration. Before
-deploying Router v2, run `router config upgrade --diff`, materialize the result,
-and use `router config schema` instead of the removed `--schema` flag. Expect
-busy routers to reject work rather than queue it. See
-[Router configuration and security](references/router-configuration-security.md).
-
-### Router context and plugin migration
-
-Router v2 namespaces built-in context keys under `apollo::...`, removes legacy
-metric emission through specially named `tracing` fields, and changes plugin
-service construction to build once and clone per request. Migrate custom code,
-Rhai, coprocessors, and selectors together. See
-[Connectors and extension points](references/connectors-extensions.md).
-
-### Router metrics and exporters
-
-Router v2 replaces or renames many Router-specific instruments with dotted
-OpenTelemetry names. Jaeger and later Zipkin export should use OTLP. Do not
-carry old dashboard names forward without checking their replacement
-attributes. See [Telemetry and observability](references/telemetry-observability.md).
-
-### Apollo Client 4 imports and construction
-
-Install the `rxjs` peer dependency, import React APIs from
-`@apollo/client/react`, and import `MockedProvider` from
-`@apollo/client/testing/react`. Construct an `HttpLink` explicitly; constructor
-shortcuts such as `uri`, `headers`, and `credentials` are gone. Use public
-package entry points and run the migration codemod before manual cleanup.
+The migration codemod requires a Node.js release that can load ES modules through
+`require()`. Run the TypeScript and TSX parsers separately. Imports redirected to
+`@apollo/client/v4-migration` contain migration instructions in their declarations
+and throw if used at runtime.
 
 ```sh
-npm install @apollo/client@latest graphql rxjs
-npx @apollo/client-codemod-migrate-3-to-4 src
+npx @apollo/client-codemod-migrate-3-to-4 --parser ts --extensions ts src
+npx @apollo/client-codemod-migrate-3-to-4 --parser tsx --extensions tsx src
 ```
 
-### Apollo Client 4 errors and observables
+Move top-level client `name` and `version` to `clientAwareness: { name, version }`.
+Replace `connectToDevTools: true` with `devtools: { enabled: true }`.
+Remove `typeDefs` from the client constructor and `canonizeResults` from query and
+cache options. Previously canonicalized equal objects can have different references.
 
-Client results expose a unified `error`; `ApolloError` and `result.errors` are
-gone. Classify combined errors with their `.is()` guards. Network failures obey
-`errorPolicy`, watched-query failures arrive through `next`, and Apollo
-observables use RxJS semantics. Convert a watched query with `from()` when an
-RxJS `Observable` is required.
+When replacing `setContext` with `SetContextLink`, swap the callback arguments to
+`(prevContext, operation)`. The codemod leaves this change to you.
+`ApolloLink.execute` now needs the initiating client as its third argument.
+See [Client and React](references/client-react.md) for link, RxJS, and testing migrations.
 
-### Apollo Client 4 React lifecycle
+### Client errors and promise results
 
-Render-prop components, HOCs, and `ApolloConsumer` are removed. Query lifecycle
-callbacks on `useQuery` and `useLazyQuery` are deprecated. `useLazyQuery` is
-execute-driven, `notifyOnNetworkStatusChange` defaults to true, and only
-subscribed watched queries remain tracked. Review refetch and abort behavior in
-[Client and React](references/client-react.md).
+Operation results use one `error` field; `ApolloError` is removed.
+Use `CombinedGraphQLErrors.is(error)` or `CombinedProtocolErrors.is(error)` before
+reading the matching class's `error.errors`. Network failures follow `errorPolicy`:
+`"none"` rejects, `"all"` resolves with `result.error`, and `"ignore"` suppresses it.
+Network failures yield `data: undefined` when the promise resolves.
 
-### Apollo Client typing declarations
+Read `loading`, `networkStatus`, and `partial` from watched query results; promise
+results from `client.query`, `refetch`, `reobserve`, `fetchMore`, and lazy execution
+no longer contain them. A watched query delivers errors through `next(result)`
+and stays subscribed so it can recover on refetch.
 
-Types are namespaced with their APIs, context is augmented through
-`DefaultContext`, and modern query and mutation result shapes depend on declared
-default options and effective `errorPolicy`. Do not force obsolete result
-generics onto modern signatures; use `TypeOverrides.signatureStyle` only as an
-explicit migration choice.
+Replace `ServerError.result` with `JSON.parse(error.bodyText)` when response JSON
+is needed, and handle parse failures because the body can contain non-JSON text.
+Exceptions from `useMutation`'s `onCompleted` reject the mutate promise and bypass
+the hook's `onError`; handle them where you await the mutation.
 
-### Apollo Server 5 prerequisites
+### Lazy queries and result tracking
 
-Upgrade to Node.js 20 or newer and `graphql` 16.11 or newer. Import Express
-middleware from `@as-integrations/express4` or `express5`; the standalone server
-no longer embeds Express. Published JavaScript targets ES2023. See
-[Server runtime](references/server-runtime.md).
+Pass `variables` and `context` to `execute({ variables, context })`, and options
+such as `fetchPolicy` to `useLazyQuery`. Calling `execute()` during render throws.
+Unmounting or starting another execution aborts an in-flight lazy execution with
+`AbortError` unless its promise was retained. The hook result reflects only the
+most recent execution, even when an earlier retained promise later resolves.
 
-### Apollo Server incremental delivery
+```ts
+const pending = execute({ variables: { id } }).retain();
+const result = await pending;
+```
 
-Incremental delivery is tied to exact GraphQL.js prerelease protocols and the
-matching client handler. Apollo Server 5.1 moved from the alpha-2 format to
-alpha 9, and later legacy support requires an explicitly configured
-compatibility executor. Align server version, GraphQL.js version, `Accept`
-header, and Apollo Client incremental handler as one change.
+The `ignoreResults` mutation option is deprecated. To avoid synchronizing a
+mutation result with component state, get the client from `useApolloClient()`
+and call `client.mutate({ mutation, variables })` directly.
 
-### Removed or renamed configuration
+### Router configuration and startup
 
-- Replace Router `preview_response_cache` with `response_cache` once using the
-  GA configuration.
-- Replace `connectors.subgraphs` with `connectors.sources`.
-- Replace `persisted_queries.experimental_local_manifests` with
-  `persisted_queries.local_manifests`.
-- Remove ignored `traffic_shaping.deduplicate_variables`; deduplication is
-  always enabled.
-- Remove the deprecated Connector v0.4 preview flag; the schema link opts in.
-- Replace native Zipkin export with an OTLP endpoint and replace deprecated
-  Router OpenTelemetry header helpers with `opentelemetry_http` types.
+Router 2 no longer applies major-version configuration migrations at startup.
+Within the same major version, automatic YAML migrations apply from Router 2.2.0.
+Preview and write upgrades explicitly; replace the old `--schema` flag with
+`router config schema`.
 
-## High-value current patterns
+```bash
+router config upgrade --diff router.yaml
+router config upgrade router.yaml > router.next.yaml
+mv router.next.yaml router.yaml
+router config schema
+```
 
-### Suspense and result completeness
+From Router 2.13.0, `OTEL_EXPORTER_OTLP_ENDPOINT`,
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, and `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`
+prevent startup. Remove them and configure endpoints in Router YAML.
+Invalid CORS values also prevent startup. See
+[Router configuration and security](references/router-configuration-security.md).
 
-Use `useSuspenseFragment` when a Suspense boundary owns fragment loading.
-Client query and hook results expose `dataState` as `empty`, `partial`,
-`streaming`, or `complete`; use that discriminator rather than assuming that a
-truthy `data` value is complete.
+### Router renamed settings and extension APIs
 
-### Error-policy-aware imperative calls
+Use `response_cache` instead of `preview_response_cache` for stable response caching.
+The deprecated `apollo.preview_entity_cache` plugin should be replaced with
+`apollo.response_cache`, with only one cache plugin enabled at a time.
+Rename `persisted_queries.experimental_local_manifests` to
+`persisted_queries.local_manifests` and `connectors.subgraphs` to `connectors.sources`.
 
-`client.query`, `client.mutate`, `useMutation`, `refetch`, `fetchMore`, and the
-`useLazyQuery` execute function specialize result types from their effective
-`errorPolicy`. Preserve literal option values and declared defaults so types can
-distinguish guaranteed data, optional data, and optional errors.
+Remove `traffic_shaping.deduplicate_variables`; variable deduplication is always
+enabled. Router request limits move under `limits.router`, including
+`limits.router.http2_max_headers_list_bytes`.
 
-### Event-driven refetching
+Migrate renamed context keys in Rust plugins, Rhai, coprocessors, and telemetry.
+`context: true` and `context: deprecated` have deprecation warnings; use
+`context: all` or a selective list of current keys. The Router constructs the
+`tower::Service` pipeline once and clones it per request, so put per-request
+initialization in request handling. See [Connectors and extensions](references/connectors-extensions.md).
 
-Configure a `RefetchEventManager` to opt into focus, online, or custom events.
-Set `refetchOn` globally or per watched query, and use event handlers when the
-default active-query refetch is not appropriate.
+### Telemetry migration
 
-### Router response caching
+Replace removed HTTP counters and timers with `http.server.request.duration`
+for inbound requests and `http.client.request.duration` for subgraph requests.
+Use histogram counts for request totals. Replace active-session monitoring with
+`http.server.active_requests`; enable it manually when
+`telemetry.instrumentation.instruments.default_requirement_level` is `none`.
 
-Use the GA `response_cache` namespace. Treat subgraph `Cache-Control` as the
-primary TTL source, with configured TTL only as fallback. Plan for cache-key
-regeneration after schema or algorithm changes, and validate selective
-invalidation indexes before relying on them operationally.
+Replace bare string attributes with the object `static` form. Attributes under
+`telemetry.instrumentation.spans.http_client` cannot use conditions or the
+`static` selector: those configurations prevent startup.
+Views that omit `aggregation` preserve the native aggregation; set it explicitly
+if an existing dashboard requires histogram output. Full replacements and
+exporter settings are in [Telemetry and observability](references/telemetry-observability.md).
 
-### Router protection limits
+### Server runtime and integration upgrades
 
-Review recursive-selection, HTTP header, response-body, planning time and
-memory, rate, batch, upload, validation, and demand-control limits together.
-Their failure status and scope differ: some reject the whole request, some skip
-only a subgraph, and some can run in measurement mode.
+Server 4 reached end of life on January 26, 2026. Before upgrading to Server 5,
+use Node.js 20.0.0 or later and `graphql` at least 16.11.0.
+Move `expressMiddleware` from `@apollo/server/express4` to
+`@as-integrations/express4`; use `@as-integrations/express5` for Express 5.
+Both integration packages also work with Server 4.
 
-### Connector version semantics
+Server 5 reporting and subscription callback plugins default to Node.js `fetch`.
+Update proxy configuration or explicitly supply `node-fetch` through `fetcher`.
+`startStandaloneServer` uses Node's HTTP server directly; use `expressMiddleware`
+if you depend on Express-specific request or response behavior.
 
-Connector parsing is selected by the schema's `connect` specification link.
-The default moved to v0.3; v0.4 changes selection and object-literal parsing and
-does not alter v0.2/v0.3 schemas. Use the migration CLI to distinguish safe
-rewrites from mappings that need review.
+Variable coercion errors return HTTP 400 by default in Server 5. Set
+`status400ForVariableCoercionErrors: false` to preserve Server 4's HTTP 200 behavior.
+From Server 4.6.0, setting the option to `true` lets clients and monitoring test
+HTTP 400 before upgrading; the option is planned for removal in a future major.
+See [Server runtime](references/server-runtime.md) for proxy and HTTP details.
 
-### Sensitive-data controls
+## Frequently used features and behavior
 
-Router sensitive-header masking is enabled by default and applies across logs,
-telemetry, coprocessor communication, and trace-header forwarding, but values
-copied into coprocessor body or context are outside header masking. Prefer
-allowlists for subgraph error extensions and test every response destination.
+### Incremental delivery and fragments
 
-### Telemetry cardinality and semantics
+Configure `Defer20220824Handler` for the `@defer` wire format used in Client v3
+and for Router. Use `GraphQL17Alpha9Handler` with a server implementing the
+GraphQL.js 17 alpha 9 wire format. Custom multipart `fetch` implementations
+must return a WHATWG `ReadableStream` as `Response.body`.
 
-Use dotted OpenTelemetry instrument names, keep duration units explicit, size
-histogram buckets for configured timeouts, and watch the cardinality-overflow
-counter. A per-view cardinality limit and aggregation can override the common
-settings; raising limits consumes more memory.
+Apollo Server 5.0.0's experimental incremental delivery requires exactly
+`graphql@17.0.0-alpha.2`. Server 5.1.0 uses `graphql@17.0.0-alpha.9` and
+`Accept: multipart/mixed; incrementalSpec=v0.2`. From Server 5.2.0, legacy
+`deferSpec=20220824` requests require the explicit `legacyExperimentalExecuteIncrementally`
+option using `legacyExecuteIncrementally` from `@yaacovcr/transform`.
 
-### Streaming lifecycle
+`useSuspenseFragment` suspends until all requested fragment fields are cached.
+From Client 4.3.5, pass `variables` to `useFragment` when the fragment requires them,
+as with `useSuspenseFragment`. During deferred delivery, queries keep `loading: true`
+and report `NetworkStatus.streaming`; `dataState === "streaming"` identifies that phase.
 
-Subscription deduplication is configurable by header, authentication context,
-and subgraph. Cap lifetime when appropriate, preserve the distinction between
-GraphQL and transport errors, and monitor end-reason and rejection metrics.
+### Query typing and refetch control
 
-## Verification checklist
+Declare configured `errorPolicy` and `returnPartialData` defaults with
+`ApolloClient.DeclareDefaultOptions`. A required declared property opts into
+modern signatures and requires its value in constructor `defaultOptions`.
+Set `TypeOverrides.signatureStyle` to `"modern"` to opt in without a required
+default; modern signatures reject explicit type arguments.
 
-- Validate Router YAML with the exact deployed binary.
-- Exercise startup failure paths for CORS, telemetry selectors, JWT, and
-  removed options.
-- Test GraphQL errors, network errors, partial data, deferred chunks, and
-  subscription termination separately.
-- Test cache hits, stale entries, schema changes, Redis failure, and every
-  enabled invalidation index.
-- Verify metric names, units, attributes, resource labels, sampling, and
-  cardinality in the actual observability backend.
-- Compile TypeScript tests for every declared client default and each effective
-  `errorPolicy` used by shared wrappers.
-- Exercise Connector mappings under the specification version linked by the
-  schema, including invalid and missing values.
+Register sources with `RefetchEventManager` for focus or reconnect refetching.
+Control events with `refetchOn` as a boolean, predicate, or event map; a per-query
+map inherits watch-query defaults for omitted events. A query created with
+`skip: true` can be refetched by document before its first hook execution when
+its required variables are supplied in the hook options. Queries initialized
+with `skipToken` or `useLazyQuery` are excluded until their first execution.
+
+### Cache behavior and invalidation
+
+In Router response and entity caches, `no-store` permits hits and prevents writes;
+`no-cache` bypasses lookups and permits writes. When the response cache would set
+a merged `Cache-Control` header, any GraphQL errors make it `no-store`.
+Each enabled response-cache subgraph needs Redis settings at startup.
+
+Invalidation indexes for `subgraph`, `type`, and `cache_tag` default to enabled.
+Disabling an index skips its Redis writes and makes that kind of invalidation
+return HTTP 400 for the affected subgraph. Enabling one covers new entries;
+clear the affected namespace first if it must cover the whole cache immediately.
+See [Caching and persisted queries](references/caching-persisted-queries.md).
+
+### Router limits, demand control, and subscriptions
+
+Use experimental cooperative planning cancellation in `measure` mode before
+`enforce`. Its memory limit requires Unix builds with `global-allocator` enabled
+and `dhat-heap` disabled. Per-subgraph demand control in `enforce` mode skips an
+over-budget subgraph and composes the response as though it returned null while
+continuing the rest of the operation, if the global limit passed.
+
+`limits.router.max_recursive_selections` caps selections after fragment expansion
+and defaults to 10,000,000. Server's separate `maxRecursiveSelections` rule is off
+by default. See [Planning, execution, and demand](references/planning-execution-demand.md).
+
+Use subscription `ignore_auth_context: true` only where events are independent of
+JWT claims. `subscription.max_lifetime` closes subscriptions with
+`SUBSCRIPTION_MAX_LIFETIME_EXCEEDED`; omitting it leaves lifetime unlimited.
+See [Subscriptions and transport](references/subscriptions-transport.md).
+
+### Connector mappings and sensitive headers
+
+Link to `connect/v0.4` to enable that spec. Primitive tokens after a colon are
+literal values; prefix quoted input keys with `$.` when a mapping must read them.
+`connect-migrate analyze` reports automatic rewrites and cases needing review.
+Requestless `@connect` fields omit `http` and cannot reference the response body,
+`$status`, or `$response` in their mappings.
+
+Router header masking defaults to enabled for sensitive headers. Connectors
+inherit their parent subgraph's rules; the shared `http_client` layer uses global
+rules. Values copied into a coprocessor body or context remain visible in its debug
+logs. Header selectors can force `redact: mask` or `redact: allow`.

@@ -1,91 +1,65 @@
 # Migration and Integration
 
-## Distribution support status
+## Distribution context
 
-Rolling Ridley is the development distribution. Kilted Kaiju and Jazzy Jalisco
-have active support, Humble Hawksbill is maintained, and Iron Irwini and
-Galactic Geochelone are end-of-life. Account for backports and mixed package
-sources by checking installed interfaces rather than inferring them solely from
-the distribution name.
+### Initial ROS 2 Lyrical release
 
-## Stamped velocity is the default
+Nav2 1.5.0 is the first release for ROS 2 Lyrical.
 
-Nav2 command-velocity publishers and subscribers use
-`geometry_msgs/TwistStamped` by default without changing their topic names.
-Timestamps allow consumers to reject stale commands. Set
-`enable_stamped_cmd_vel: false` on every affected node only when retaining the
-legacy `Twist` interface; a partially migrated pipeline has incompatible topic
-types.
+### Nav2 distribution support
 
-## Multi-pose actions and waypoint status
+The July 2026 overview lists Jazzy and Kilted under active support and Humble under maintenance. Rolling is the development distribution, and Iron and Galactic are end of life.
 
-`NavigateThroughPoses`, `ComputePathThroughPoses`, and related BT nodes use
-`nav_msgs/Goals` instead of a raw vector of `PoseStamped` messages. Read
-navigation poses from `poses.goals` and compute-path goals from `goals.goals`.
+## Launch, simulation, and operator interfaces
 
-`NavigateThroughPoses` reports `WaypointStatus` values: `PENDING`, `COMPLETED`,
-`SKIPPED`, and `FAILED`. This replaces `MissedWaypoint`. A pruning BT node must
-carry the status array beside the goal list through matching
-`input_waypoint_statuses` and `output_waypoint_statuses` ports so indices remain
-aligned.
+### Namespaced bringup
 
-## Namespaced bringup
+Remove `use_namespace` from Kilted bringup calls and pass `namespace` directly (default `/`). Use relative topic names in the shared Nav2 and RViz configs for per-robot topics, such as a local costmap source's `topic: scan` resolving to `/tb4/scan` under `namespace:=tb4`.
 
-`use_namespace` was removed from `nav2_bringup`. `namespace` is always applied
-and defaults to `/`. Shared RViz and parameter files should use relative topics,
-such as `scan`, so they resolve beneath the robot namespace. An absolute topic,
-such as `/scan`, intentionally stays global.
+### Loopback simulation and simulated time
 
-Costmap layers can call `joinWithParentNamespace()` when a topic should resolve
-beneath the parent costmap rather than beneath the layer's private namespace.
+Kilted's `nav2_loopback_sim` computes odometry directly from commanded velocity for tests that need a frictionless robot. In Lyrical, launch just `loopback_simulator`, which now publishes the clock itself. Set the dynamically reconfigurable `speed_factor` to change the simulated clock rate (default `1.0`), and use `publish_scan`, `odom_publish_dur`, and `scan_noise_std` to configure the simulated outputs.
 
-## Nav2 ROS wrapper migration
+### TurtleBot 3 cloned bringup argument
 
-In Lyrical, `nav2_ros_common` replaces the `nav2_util` lifecycle utilities.
-Custom plugins and task servers should derive from or use
-`nav2::LifecycleNode` and create Nav2 service, action, publisher, and
-subscription wrappers through that lifecycle node's `create_*` factories.
-Do not construct the wrappers directly.
+Kilted's `cloned_multi_tb3_simulation_launch.py` now accepts `robots` through an enclosing Python launch file's `launch_arguments`, for example `{"robots": "{name: 'robot1', pose: {x: 0.5, y: 0.5, yaw: 1.5707}}"}.items()` on `IncludeLaunchDescription`.
+
+### RViz navigation goals
+
+The Lyrical Nav2 panel accepts exact X, Y, yaw, and frame values and can select a custom BT XML for `NavigateToPose` or `NavigateThroughPoses`. In multiple-goal mode, build and edit the pose list from clicks, manual input, or YAML before executing `NavigateThroughPoses` or Waypoint Following.
+
+## Lifecycle nodes and ROS interfaces
+
+### Lifecycle node and ROS interfaces in Lyrical
+
+Depend on `nav2_ros_common` and change custom Nav2 plugins and servers to `nav2::LifecycleNode`. Create interfaces through its factories to get publisher and subscription QoS overrides via `allow_parameter_qos_overrides` and service and action introspection via `introspection_mode`. The subscription call takes the callback before optional QoS, and topics default to reliable, volatile QoS with depth 10.
 
 ```cpp
-main_client_ = node->create_client<SrvT>(service_name, false);
-action_client_ = node->create_action_client<ActionT>(action_name, callback_group);
+auto client = node->create_client<SrvT>(service_name, false);
+auto subscription = node->create_subscription<MsgT>(
+  topic_name, callback, nav2::qos::SensorDataQoS());
 ```
 
-When QoS is omitted, wrappers use `nav2::qos::StandardTopicQoS`: reliable,
-volatile, depth 10. An explicit subscription QoS argument now follows the
-callback. Service callbacks include the `rmw_request_id_t` request header.
+For service clients, the boolean controls the internal executor and `async_call()` replaces `async_send_request()`. Service callbacks now take an `rmw_request_id_t` header before the request and response. Use `node->create_action_client<ActionT>(action_name, callback_group)` and drop the explicit node argument when migrating to `node->create_action_server<ActionT>()`.
 
-Wrapper configuration uses `introspection_mode` and
-`allow_parameter_qos_overrides`. Remove `action_server_result_timeout`; that
-parameter no longer exists.
+### Action result timeout removal
 
-## Service and navigator introspection
+Remove `action_server_result_timeout` from Nav2 action-server configurations when migrating to Lyrical.
 
-`service_introspection_mode` accepts `disabled`, `metadata`, or `contents` and
-defaults to `disabled`. The standard navigate-to-pose and
-navigate-through-poses navigators also offer disabled-by-default Groot 2 live
-monitoring, blackboard JSON inspection, and BT XML selection on a new goal.
-Enable content introspection only when the data exposure and overhead are
-acceptable.
+### Lifecycle bond heartbeat default
 
-## RViz navigation panel
+Lyrical raises `bond_heartbeat_period` from `0.1` to `0.25` seconds for Nav2 lifecycle nodes, including the lifecycle manager. Update explicit overrides in both places when adopting the new period.
 
-The Nav2 panel can select BT XML for each request, accept exact coordinates and
-frame IDs, and build, edit, save, or load multi-goal lists for
-`NavigateThroughPoses` and Waypoint Following.
+### Intra-process communication
 
-## Lifecycle bond timing
+Pass `use_intra_process_comms: true` when launching Lyrical Nav2 nodes to enable intra-process communication. The option defaults to disabled.
 
-`bond_heartbeat_period` defaults to `0.25` seconds for lifecycle nodes and
-Lifecycle Manager, up from `0.1`. Explicit old values still win; remove or
-update them to adopt the newer default.
+### Service introspection in Kilted
 
-## Isolated middleware tests
+Set `service_introspection_mode` to `metadata` or `contents` to inspect Nav2 services. It defaults to `disabled`.
 
-Use the following CMake option to run `rmw_zenoh_cpp` tests without launching a
-separate Zenoh router:
+## Test integration
 
-```text
---cmake-args -DUSE_ISOLATED_TESTS=ON
-```
+### Isolated tests with Zenoh
+
+Build Lyrical Nav2 with `colcon build --cmake-args -DUSE_ISOLATED_TESTS=ON` to run tests under `rmw_zenoh_cpp` without starting a separate Zenoh router.

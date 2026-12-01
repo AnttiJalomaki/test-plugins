@@ -1,118 +1,186 @@
 # Client Extensions and observability
 
-## Event listeners and extensions
+## Composing and typing extensions
 
-`$on()` returns the modified client and can be chained as of 6.5.0. Extended
-clients do not expose `$on()`, so register event listeners before `$extends()`:
+### Chain `$on()` before `$extends()`
+
+(6.5.0)
+
+`$on()` now returns the client, so you can register listeners and apply extensions in one expression. Register listeners before extending the client.
 
 ```ts
-const prisma = new PrismaClient({
-  adapter,
-  log: [{ emit: 'event', level: 'query' }],
-})
+import { PrismaClient } from '@prisma/client'
+
+const prisma = new PrismaClient({ log: [{ emit: 'event', level: 'query' }] })
   .$on('query', (event) => console.log(event.query))
-  .$extends(extension)
+  .$extends({ name: 'app' })
 ```
 
-## Extension composition
+### Method conflicts use the last extension
 
-Separately derived clients isolate their added behavior from one another and
-from the standard client, while sharing the standard client's connection pool.
-An extension that creates a separate `PrismaClient` receives its own query
-engine and pool (client-extensions).
+(client-extensions)
 
-Use these composition rules:
+If both extensions define the same method, `prisma.$extends(extensionA).$extends(extensionB)` uses the definition from `extensionB`.
 
-- If chained extensions define the same member, the last extension wins.
-- Query extensions begin in declaration order, like first-in-first-out
-  middleware.
-- A client-level method may be absent from an extended client; check it before
-  calling it.
-- A `query` extension cannot intercept nested reads or nested writes.
+### Query hooks run in registration order
+
+(client-extensions)
+
+When chained `query` extensions intercept the same query, the first registered hook runs first. Its call to `query(args)` passes control to the next hook.
+
+### Infer computed result fields with `Prisma.Result`
+
+(client-extensions)
+
+Pass the extended model delegate, the query arguments, and the operation name to `Prisma.Result` so the result type includes selected computed fields.
 
 ```ts
-const prisma = new PrismaClient()
-  .$extends({ client: { source() { return 'first' } } })
-  .$extends({ client: { source() { return 'second' } } })
+import type { Prisma } from '@prisma/client'
 
-prisma.source() // 'second'
+const extended = prisma.$extends({
+  result: {
+    user: {
+      __typename: { needs: {}, compute: () => 'User' },
+    },
+  },
+})
+
+const args = { select: { id: true, __typename: true } } as const
+type ExtendedUser = Prisma.Result<typeof extended.user, typeof args, 'findFirstOrThrow'>
+
+const user: ExtendedUser = await extended.user.findFirstOrThrow(args)
 ```
 
-Prisma 7 projects can use the latest `@prisma/extension-read-replicas`, while
-Prisma 6 projects must pin `0.4.1` (7.1.0).
+### Check client-level methods before calling
 
-## OpenTelemetry tracing
+(client-extensions)
 
-Tracing became GA in 6.1.0, so remove the `tracing` preview flag. Update span
-filters and dashboards for these names:
-
-- `prisma:engine:query` replaced `prisma:engine`.
-- `prisma:engine:response_json_serialization` was added.
-
-Install `@opentelemetry/api` explicitly because it is a peer dependency.
-`registerInstrumentations` is re-exported by `@prisma/instrumentation`, so an
-application that needed `@opentelemetry/instrumentation` only for that helper
-can import it from Prisma:
+Client-level methods may be absent on an extended client. Check availability before calling methods such as `$connect()`.
 
 ```ts
-import {
-  PrismaInstrumentation,
-  registerInstrumentations,
-} from '@prisma/instrumentation'
+if (typeof extended.$connect === 'function') {
+  await extended.$connect()
+}
 ```
 
-`PrismaInstrumentation` can filter unwanted spans since 6.5.0. Prisma's
-instrumentation package accepts `@opentelemetry/instrumentation` versions
-`>=0.52.0 <1` as of 6.17.0.
+### Model name in result extensions
 
-## SQL commenter plugins
+(7.10.0)
 
-Prisma Client accepts a `comments` array of sqlcommenter plugins (7.1.0):
-
-- Query tags propagate arbitrary metadata through async context.
-- Trace context adds `traceparent` only for an active sampled span and requires
-  configured `@prisma/instrumentation`.
-- Custom plugins derive tags from the query context.
+A result-extension `compute` callback receives the typed Prisma model name as its second argument, including when multiple extensions compose the same field.
 
 ```ts
+const extended = prisma.$extends({
+  result: {
+    user: {
+      modelLabel: {
+        compute(_record, modelName) {
+          return modelName
+        },
+      },
+    },
+  },
+})
+```
+
+### `Prisma.skip` in query extensions
+
+(7.4.0)
+
+Starting in 7.4.1, `Prisma.skip` survives argument cloning when a query passes through a query extension.
+
+### Result extensions on related records
+
+(7.4.0)
+
+Starting in 7.4.1, result extensions apply to related records returned by nested queries and fluent relation calls.
+
+## Read replicas
+
+### Read Replicas extension for Prisma 7
+
+(7.1.0)
+
+Install `@prisma/extension-read-replicas@latest` for Prisma 7. Projects on Prisma 6 should pin `@prisma/extension-read-replicas@0.4.1`.
+
+## Tracing and instrumentation
+
+### Tracing setup
+
+(6.1.0)
+
+Tracing is generally available. Remove `tracing` from the client generator's `previewFeatures` and install `@opentelemetry/api` if it isn't already a direct dependency. It is now a peer dependency of `@prisma/instrumentation`.
+
+If you only installed `@opentelemetry/instrumentation` for `registerInstrumentations`, import it from `@prisma/instrumentation` and drop the direct dependency on `@opentelemetry/instrumentation`.
+
+```ts
+import { PrismaInstrumentation, registerInstrumentations } from '@prisma/instrumentation'
+```
+
+### Tracing span changes
+
+(6.1.0)
+
+Update span name filters to match `prisma:engine:query`, which replaces `prisma:engine`. Prisma also reports `prisma:engine:response_json_serialization`, and engine spans now respect `suppressTracing()`.
+
+### Filter instrumentation spans
+
+(6.5.0)
+
+`PrismaInstrumentation` supports filtering out selected spans. [Instrumentation filter change](https://github.com/prisma/prisma/pull/20113)
+
+### OpenTelemetry instrumentation compatibility
+
+(6.17.0)
+
+`@prisma/instrumentation` now supports `@opentelemetry/instrumentation` versions in the range `>=0.52.0 <1`.
+
+### Trace context for remote queries
+
+(7.10.0)
+
+For remotely executed queries, including Accelerate queries, `$on('query')` callbacks run in the corresponding `db_query` span. Events from the operation share a trace, errors are recorded as span exceptions, and log events are still emitted when tracing is disabled or the span is unavailable.
+
+## Metrics and SQL metadata
+
+### Metrics Preview removal
+
+(7.0.0-guide)
+
+Prisma 7.0.0 removes the Metrics Preview feature. Use the database driver's metrics where available, or count model queries with a Client Extension using `query.$allModels.$allOperations`.
+
+### SQL commenter plugins
+
+(7.1.0)
+
+Pass plugins to `new PrismaClient({ adapter, comments: [...] })` to append sqlcommenter metadata to generated SQL. `queryTags()` adds tags from the current `withQueryTags` async scope, and `withMergedQueryTags` inherits outer tags and overrides matching keys. With `@prisma/instrumentation` configured, `traceContext()` adds `traceparent` when the active span is sampled.
+
+```ts
+import { PrismaPg } from '@prisma/adapter-pg'
 import type { SqlCommenterPlugin } from '@prisma/sqlcommenter'
-import { queryTags, withQueryTags } from '@prisma/sqlcommenter-query-tags'
+import { queryTags, withMergedQueryTags, withQueryTags } from '@prisma/sqlcommenter-query-tags'
 import { traceContext } from '@prisma/sqlcommenter-trace-context'
+import { PrismaClient } from './generated/prisma/client'
 
-const applicationTags: SqlCommenterPlugin = (context) => ({
-  application: 'my-service',
-  action: context.query.action,
-  model: context.query.modelName,
+const operationTags: SqlCommenterPlugin = ({ query }) => ({
+  operation: query.action,
+  model: query.modelName,
 })
 
 const prisma = new PrismaClient({
-  adapter,
-  comments: [queryTags(), traceContext(), applicationTags],
+  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }),
+  comments: [queryTags(), traceContext(), operationTags],
 })
 
-const users = await withQueryTags(
-  { route: '/api/users', requestId: 'abc-123' },
-  () => prisma.user.findMany(),
-)
+await withQueryTags({ requestId: 'req-123' }, async () => {
+  await withMergedQueryTags({ route: '/users' }, async () => {
+    await prisma.user.findMany()
+  })
+})
 ```
 
-## Metrics and query diagnosis
+### Query Insights SQL commenter
 
-The deprecated `metrics` preview API was removed in 7.0.0. Collect equivalent
-information from the underlying adapter or driver, such as PostgreSQL pool
-metrics. Prisma Console provides database-level egress, average response size,
-average query duration, and query-cache guidance (6.18.0), while its broader
-dashboard shows estimated invoices, storage, database counts, cumulative
-operations, and daily operations (6.17.0).
+(7.2.0)
 
-Query Insights is embedded in Prisma Studio, allowing slow-query investigation
-alongside data browsing (product-updates). Studio's Prisma Streams browser also
-shows live aggregations, diagnostics, routing keys, WAL-history handoff,
-event-log summaries, and OpenTelemetry signals (7.9.0).
-
-## Driver errors
-
-Unmapped database-driver errors are surfaced as catchable `P2039` errors
-instead of crashing the client (product-updates). Keep application error
-handling broad enough to log the underlying driver context without treating an
-unmapped failure as an uncatchable process error.
+Add the `sqlcommenter-query-insights` plugin to Prisma Client's `comments` list to attach Query Insights metadata to generated SQL. [Plugin source](https://github.com/prisma/prisma/pull/28830)

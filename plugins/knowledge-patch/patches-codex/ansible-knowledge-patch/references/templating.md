@@ -1,106 +1,61 @@
 # Templating, Values, and Conditionals
 
-## Trusted, single-pass templating
+## Template trust and conditional compatibility
 
-Since `2.19-2.20`, Ansible evaluates Jinja in strings only when the value's
-source is trusted. Playbooks, variable files, and many inventory sources are
-trusted; facts and module-result strings are not. Literal Jinja delimiters in
-an untrusted string are left unevaluated and produce a warning.
+### Trust in templates and conditionals
 
-Plugins that create a value intended to be templated must apply trust, and
-plugins that transform a trusted template must preserve that trust. Do not use
-module output or facts as a way to inject executable template expressions.
+2.19 evaluates template strings only when tagged as trusted, so plugins must apply or preserve trust and `allow_unsafe_lookups` is ignored. Rewrite nested templates as single expressions and remove delimiters from conditions unless a whole-value template resolves to a trusted literal expression string.
 
-Templating is single-pass. A template must not generate a new template for a
-later evaluation pass. Embedded templates outside Jinja string constants are
-errors; embedded templates inside such constants warn. Remove Jinja delimiters
-from ordinary conditionals unless the complete value is a single trusted string
-expression.
+(Batch `2.19-2.20`.)
 
-```yaml
-# Direct expression; produces a boolean.
-when: service_enabled | bool
+### Broken conditional compatibility
 
-# Do not use delimiters for an ordinary conditional.
-when: "{{ service_enabled | bool }}"
-```
+2.19 makes non-boolean conditions errors by default. `ALLOW_BROKEN_CONDITIONALS` downgrades those errors to deprecation warnings and treats literal null or empty-string conditions as true.
 
-## Native result values
+(Batch `2.19-2.20`.)
 
-Templates always use native Jinja values. A non-string result is not
-automatically stringified, and `None` is not generally converted to an empty
-string. `set_fact` also preserves `yes`, `no`, `true`, and `false` when they
-arrive as literal strings.
+## Null, omitted, and undefined values
 
-The following settings no longer change these semantics:
+### Null values in templates and module arguments
 
-- `DEFAULT_JINJA2_NATIVE`
-- `DEFAULT_NULL_REPRESENTATION`
-- `DEFAULT_UNDEFINED_VAR_BEHAVIOR`
-- `STRING_TYPE_FILTERS`
+In 2.19, a single native expression can produce `None` and `DEFAULT_NULL_REPRESENTATION` is ignored. From 2.19.1, null nodes within a multi-node template render as empty text and a module argument declared as `str` receives an empty string for `None`.
 
-Stored values may be Ansible subclasses of Python builtins. Before handing a
-value to a third-party API that performs strict type checks, convert it to the
-corresponding plain Python type.
+(Batch `2.19-2.20`.)
 
-## Boolean-only conditionals
+### Omitted values in loops and plugins
 
-Conditionals that yield non-booleans fail by default. Add an explicit
-comparison or use an appropriate conversion such as `| bool`.
+2.19 removes `omit` from parent containers as soon as they are templated, so reapply it at the task argument with `mode: "{{ item.mode | default(omit) }}"`. Plugins calling `Templar.template()` must catch `AnsibleValueOmittedError` when the entire result is omitted, and serialization fails if unresolved `omit` sentinels remain.
 
-`ALLOW_BROKEN_CONDITIONALS` is a temporary migration control: it downgrades the
-failure to a deprecation warning. Do not rely on its compatibility truthiness;
-in that mode, literal `None` and empty strings evaluate as true.
+(Batch `2.19-2.20`.)
 
-## Lazy templating and omitted values
+### Undefined values in custom Jinja plugins
 
-Only accessed portions of a structure are templated. Construction can succeed
-even when an untouched member would fail, so test the actual access paths.
+2.19 propagates undefined inputs through filters, tests, and lookups unless the plugin opts in to receiving markers, and `DEFAULT_UNDEFINED_VAR_BEHAVIOR` is ignored. Plugins retrieving values with `environment.getitem` must opt in or handle `MarkerError` and return the marker.
 
-During templating, `omit` is removed from its parent container. In a loop,
-apply `default(omit)` to the module argument that should disappear:
+(Batch `2.19-2.20`.)
 
-```yaml
-- ansible.builtin.user:
-    name: "{{ item.name }}"
-    shell: "{{ item.shell | default(omit) }}"
-  loop: "{{ users }}"
-```
+### First-found lookup inputs
 
-Code calling `Templar.template()` must catch `AnsibleValueOmittedError` when
-the entire templated result is omitted.
+In 2.19, templated `files` or `paths` lists discard individual undefined entries with a warning and still try the remaining candidates. Pass lists explicitly, since splitting paths on commas, semicolons, or colons is deprecated.
 
-## Undefined values and markers
+(Batch `2.19-2.20`.)
 
-Custom Jinja plugins do not accept an undefined top-level argument unless they
-explicitly opt in. A plugin that calls `environment.getitem` must handle
-`MarkerError` and return a marker, or explicitly opt in to receiving marker
-values. See [plugins-and-extensions.md](plugins-and-extensions.md) for the
-plugin migration context.
+## Mutation and serialization
 
-## Sandbox behavior
+### Template mutation and bitwise methods
 
-The standard Jinja sandbox replaces the immutable sandbox. Mutations such as
-`list.append` and `dict.update` are available again, while attributes beginning
-with `_` and known side-effect methods remain blocked.
+2.19's sandbox allows `list.append` and `dict.update` and explicitly permits bitwise methods such as `{{ flags.__and__(4) }}`. In 2.20, passing a container created in a Jinja `set` or `with` block to a method passes a copy, so mutations must be returned to survive.
 
-A template cannot return a `range()` object; consume it with a filter. Final
-`set` and `tuple` values are converted to lists.
+(Batch `2.19-2.20`.)
 
-In 2.20, a container created in a Jinja `set` or `with` block is copied when it
-is passed to a method. A mutation that is not returned by the method is
-therefore discarded. Unobserved exceptions in those blocks are ignored in the
-same way as undefined values.
+### JSON serialization profiles
 
-## JSON conversion profiles
+In 2.19, `from_json`, `to_json`, and `to_nice_json` accept `profile` and default to `tagless`. Replace the deprecated module utility `json_dump` with `json.dumps` using an encoder class from `ansible.module_utils.common.json.get_encoder` as `cls`.
 
-`from_json`, `to_json`, and `to_nice_json` accept a `profile` argument. Its
-default is `tagless`.
+(Batch `2.19-2.20`.)
 
-The template lookup's `convert_data` option no longer performs conversion.
-Apply `from_json` explicitly when the rendered template contains JSON that must
-be parsed:
+### Rendering vaulted values as YAML
 
-```yaml
-parsed: "{{ lookup('ansible.builtin.template', 'data.json.j2') | from_json }}"
-```
+`to_yaml` and `to_nice_yaml` again decrypt vaulted values when rendering by default, so their output can contain plaintext secrets. Use the `vault_behavior` argument to control the rendering.
+
+(Batch `2.21.2`.)

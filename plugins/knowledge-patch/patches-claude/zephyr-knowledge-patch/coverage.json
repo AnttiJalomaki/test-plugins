@@ -2,22 +2,22 @@
   "patch": "zephyr-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-22T12:12:06Z",
+  "built_at": "2026-12-01T02:08:05Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "migration-4.0": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "4.0.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "migration-4.1": {
+    "4.0.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "migration-4.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -27,7 +27,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "migration-4.2": {
+    "4.1.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "migration-4.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -37,7 +42,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "migration-4.3": {
+    "4.2.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "migration-4.2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -47,7 +57,17 @@
       "codex": "gaps",
       "build": "included"
     },
-    "migration-4.4": {
+    "4.3.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.3.0-update-2-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "migration-4.3": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -57,7 +77,57 @@
       "codex": "gaps",
       "build": "included"
     },
+    "4.4.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.4.0-update-2-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "migration-4.4": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "4.4.2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.0.0-guide": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.1.0-guide": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.2.0-guide": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.3.0-guide": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.4.0-guide": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-index": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-zephyrproject-rtos-zephyr-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

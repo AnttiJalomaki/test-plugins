@@ -1,61 +1,118 @@
 # Cache Persistence, Cancellation, and Tooling
 
-## Fine-grained persister migration
+## Persistence migration
 
-`experimental_createQueryPersister` exposes `restoreQueries` with query-filter support
-in place of `persisterRestoreAll` (batch `5.66-5.90`). Migrate call sites to select
-the queries that should be restored rather than preserving the all-at-once method
-name in compatibility wrappers.
+### Synchronous storage persister deprecation
 
-The older `createSyncStoragePersister` API is deprecated in the same batch. New
-persistence code should use the fine-grained persister path.
+*Source batch: `5.66-5.90`.*
 
-Current persister generics infer `TQueryFnData` from the persister while preventing
-the persister from widening `TQueryKey` (batch `5.101.4`). This keeps narrowed
-registered keys and `DataTag`-branded wrapper results assignable. When introducing a
-storage abstraction, retain those generic relationships instead of replacing them
-with broad data and key types.
+`createSyncStoragePersister` is deprecated as of 5.81.4.
 
-## Cancellation rollback semantics
+### Fine-grained persister restoration
 
-Cancellation rollback was strengthened in batch `5.66-5.90`:
+*Source batch: `5.66-5.90`.*
 
-- the rollback snapshot incorporates intervening manual cache updates;
-- a rollback never reverts the query to `undefined` data;
-- the revert is performed synchronously.
+Use the returned `persisterFn` for the query's `persister` option. In 5.80.5, `restoreQueries` replaces `persisterRestoreAll` and accepts filters to restore selected queries.
 
-This protects manual cache writes made while a cancellable operation is in flight.
-Code following cancellation may observe the reverted state in the same synchronous
-flow; do not assume it arrives in a later task.
+```ts
+import { QueryClient } from '@tanstack/query-core'
+import { experimental_createQueryPersister } from '@tanstack/query-persist-client-core'
 
-## Abort reasons and observer teardown
+const { persisterFn, restoreQueries } = experimental_createQueryPersister({
+  storage: localStorage,
+})
+const client = new QueryClient({ defaultOptions: { queries: { persister: persisterFn } } })
+await restoreQueries(client, { queryKey: ['todos'] })
+```
 
-Infinite queries propagate `AbortSignal.reason` (batch `5.101.4`). Cancellation
-handlers can inspect the reason instead of receiving an abort with its cause erased.
+## Cancellation and replacement fetches
 
-A paused initial fetch is cancelled when its final observer unsubscribes (batch
-`5.101.4`). Do not expect a paused, unobserved initial request to remain queued after
-observer teardown.
+### Cancellation rollback
 
-For streamed queries, reading `context.signal` is recognized as signal consumption.
-Together, these behaviors allow stream and infinite-query functions to participate in
-reason-preserving cancellation.
+*Source batch: `5.66-5.90`.*
 
-## ESLint safeguards
+Query cancellation with rollback now reverts state synchronously, incorporates manual cache writes made during the fetch, and preserves defined data when the rollback state has no data.
 
-The TanStack Query ESLint plugin expanded in batch `5.66-5.90`:
+### Query cancellation
 
-- `no-void-query-fn` catches query functions that return no data;
-- `mutation-property-order` checks mutation option ordering;
-- `no-rest-destructuring` now detects spread operations as well as the forms it
-  already handled.
+*Source batch: `5.101.4`.*
 
-An object spread can subscribe code to the whole query result just as rest
-destructuring can, so it is not a bypass for the fine-grained access pattern the rule
-protects.
+Read `context.signal` inside the streamed query's `streamFn` to opt into signal-based cancellation. Infinite-query functions receive the original abort reason in `signal.reason`, and a paused initial fetch is canceled when its last observer unsubscribes.
 
-## Expo and React Native Devtools
+### Cancelling a paused refetch with `throwOnError`
 
-TanStack Query Devtools support Expo and React Native applications (batch
-`5.66-5.90`). Native application diagnostics can use the supported Devtools path
-rather than assuming the integration is restricted to browser React applications.
+*Source batch: `2026-11-tanstack-query-core-release-notes`.*
+
+From 5.105.2, `queryClient.refetchQueries` handles cancellation of a paused refetch started with `throwOnError: true`, preventing an unhandled `CancelledError` when you cancel it later.
+
+### Awaiting a fetch replaced by invalidation
+
+*Source batch: `2026-11-tanstack-query-core-release-notes`.*
+
+From 5.105.2, when invalidation cancels and replaces an in-flight fetch, callers already awaiting that query follow the replacement fetch. This also applies when repeated invalidations replace the fetch more than once.
+
+## Cache entry removal
+
+### Removing a query instance that has left the cache
+
+*Source batch: `2026-09-tanstack-query-core-release-notes`.*
+
+In `@tanstack/query-core` 5.103.2, `queryCache.remove(query)` ignores calls for a `Query` instance that has already left the cache. A replacement instance with the same query hash stays cached.
+
+### Garbage collection timers after cache removal
+
+*Source batch: `2026-12-tanstack-query-documentation`.*
+
+From 5.108.4, removing a cache entry clears its garbage collection timer. Later fetch or observer cleanup leaves the removed entry without a timer.
+
+## Mutation callbacks and scheduling
+
+### Mutation context and success callback typing
+
+*Source batch: `5.66-5.90`.*
+
+From 5.89.0, mutation functions and lifecycle callbacks receive a final context argument with access to the `QueryClient`. In 5.90.2, `onSuccess` takes the inferred `onMutate` result type without adding `undefined`.
+
+```ts
+import { useMutation } from '@tanstack/react-query'
+
+useMutation({
+  mutationFn: async (id: string) => ({ id }),
+  onMutate: (id) => ({ key: ['todo', id] }),
+  onSuccess: (todo, _id, { key }, { client }) => {
+    client.setQueryData(key, todo)
+  },
+})
+```
+
+### Synchronous mutation callback invocation
+
+*Source batch: `5.101.4`.*
+
+A mutation's `onMutate` starts synchronously when the `MutationCache` has no global `onMutate` callback. A synchronous optimistic cache write in that callback therefore runs before `mutate` returns.
+
+### Queued scoped mutations in unfocused windows
+
+*Source batch: `2026-10-tanstack-query-core-release-notes`.*
+
+In `@tanstack/query-core` 5.104.2, a queued mutation can start when its turn in the scope arrives while the window is unfocused.
+
+## Lint rules
+
+### Spread expressions in the query lint rule
+
+*Source batch: `5.66-5.90`.*
+
+`@tanstack/query/no-rest-destructuring` now also detects object spreads such as `{ ...result }` on a query result. Read the fields you need directly to preserve selective property tracking.
+
+### Mutation callback order lint rule
+
+*Source batch: `5.66-5.90`.*
+
+Enable `@tanstack/query/mutation-property-order` to keep `onMutate` ahead of callbacks that consume its result, so TypeScript can infer the result type.
+
+### Query function return lint rule
+
+*Source batch: `5.66-5.90`.*
+
+`@tanstack/query/no-void-query-fn` flags query functions that return no value.

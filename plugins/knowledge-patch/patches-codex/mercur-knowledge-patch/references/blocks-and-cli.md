@@ -1,62 +1,30 @@
 # Blocks and CLI
 
-## Official registry blocks (2.0.0)
+## Installing optional marketplace features
 
-The official registry names are:
+### Official registry blocks
 
-- `reviews`
-- `product-import-export`
-- `team-management`
-- `wishlist`
-- `vendor-notifications`
-- `algolia`
-- `requests`
-- `vendor-chat`
+(2.0.0) Install optional features by registry ID. The official registry includes `reviews`, `product-import-export` (bulk product CSV), `team-management`, `wishlist`, `vendor-notifications`, `algolia`, `requests` (request and quotation workflows), and `vendor-chat` (real-time vendor messaging).
 
-Each block may install backend, API, and panel-extension pieces together.
+## Configuring, inspecting, and building blocks
 
-## CLI lifecycle (2.0.0)
+### Block and registry CLI
 
-`@mercurjs/cli` manages project creation, registry discovery, block installation and
-comparison, route type generation, and custom registry builds.
-
-Create a marketplace:
-
-```bash
-bunx @mercurjs/cli create my-marketplace
-```
-
-Initialize Mercur in a project:
+(2.0.0) The `mercurjs` CLI initializes block configuration, searches and inspects registry entries, installs blocks, compares local source with the registry, and generates TypeScript types from API routes.
 
 ```bash
 mercurjs init
-```
-
-Search the registry and inspect a block:
-
-```bash
 mercurjs search -q "payment"
 mercurjs view reviews
-```
-
-Install one or more blocks and compare a local block with its registry source:
-
-```bash
 mercurjs add reviews wishlist vendor-chat
 mercurjs diff reviews
-```
-
-Generate route types and build a custom registry:
-
-```bash
 mercurjs codegen
-mercurjs build
 ```
 
-## Project templates (2.0.0)
+The `basic` template scaffolds a marketplace with both panels, `registry` scaffolds a custom registry, and `plugin` scaffolds a reusable Medusa plugin. Run `mercurjs build` in a registry project to build it.
 
-The available templates are:
+## Project-local development guidance
 
-- `basic`: a marketplace with both panels;
-- `registry`: a project for distributing blocks;
-- `plugin`: a reusable Medusa plugin.
+### Project-local migration and development guides
+
+(2.0.0) Templates include `.ai/skills/migration-guide` for 1.x to 2.0 migration procedures. The same directory contains guides for the CLI and blocks (`mercur-cli`, `mercur-blocks`) and panel conventions (`medusa-ui-conformance`, `admin-page-ui`, `admin-form-ui`, `admin-tab-ui`).

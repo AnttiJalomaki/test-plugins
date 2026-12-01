@@ -2,58 +2,41 @@
   "patch": "aspnet-core-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-20T20:59:20Z",
+  "built_at": "2026-12-01T01:57:50Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "10.0-migration": {
+    "10.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "10.0": {
+    "10.0-migration": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
     "10.0.11": {
       "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "10.0.0": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "aspnet-core-9-to-10-migration": {
+      "kind": "unversioned",
       "codex": "fully-known",
       "build": "omitted"
     },
-    "11.0-preview.1": {
-      "kind": "versioned",
+    "2026-12-asp.net-core-documentation": {
+      "kind": "unversioned",
       "codex": "gaps",
-      "build": "retired"
-    },
-    "11.0-preview.2": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "retired"
-    },
-    "11.0-preview.3": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "retired"
-    },
-    "11.0-preview.4": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "retired"
-    },
-    "11.0-preview.5": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "retired"
-    },
-    "11.0-preview.6": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "retired"
+      "build": "included"
     }
   },
-  "retire_candidates": [
-    "10.0.11"
-  ]
+  "retire_candidates": []
 }

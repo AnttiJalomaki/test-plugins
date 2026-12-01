@@ -1,105 +1,139 @@
 # Upgrades and Support
 
-## Pre-upgrade removals and defaults
-
-### Stop enabling ValidateCAA `(upgrade-1.17)`
-
-The `ValidateCAA` feature gate is deprecated for removal in 1.18. Remove manual enablement before upgrading.
-
-### Private-key rotation and history `(upgrade-1.18)`
-
-`Certificate.spec.privateKey.rotationPolicy` defaults to `Always` rather than `Never`; explicitly set `Never` before upgrading Certificates that must retain old behavior. `Certificate.spec.revisionHistoryLimit` defaults to `1` rather than `nil`.
-
-### Direct ACME object RBAC `(upgrade-1.19)`
-
-From 1.19.6, `cert-manager-edit` no longer allows creating Challenges or creating, patching, or updating Orders. Ordinary Certificate-driven issuance is unaffected; direct-resource tooling needs explicit permissions.
-
-### Controller ServiceAccount token RBAC `(upgrade-1.21)`
-
-The Helm chart stops creating the controller ServiceAccount's token-creation Role and RoleBinding. Add explicit RBAC or use a dedicated ServiceAccount before upgrading any issuer whose `serviceAccountRef.name` points to the controller account.
-
-### Prometheus override cleanup `(upgrade-1.21)`
-
-Delete `prometheus.servicemonitor.targetPort`, `prometheus.servicemonitor.path`, and `prometheus.podmonitor.path`; otherwise Helm schema validation fails. Replace custom uses of port name `tcp-prometheus-servicemonitor` with `http-metrics` and use fixed path `/metrics`.
-
-## Corrective patch releases
-
-### 1.17 line `(1.17)`
-
-- Require 1.17.1+ for Cloudflare DNS-01 after the upstream API break.
-- Require 1.17.4+ for URI name constraints; earlier releases copied permitted URI domains into excluded URI domains.
-- ACME authorization uses a two-minute timeout from 1.17.3.
-
-### 1.18 line `(1.18)`
-
-- Require 1.18.1+ to set `ACMEHTTP01IngressPathTypeExact: false` when exact solver paths conflict with ingress-nginx.
-- Do not rely on `global.rbac.disableHTTPChallengesRole`; it was added in 1.18.0 and removed in 1.18.2.
-- Larger PEM chains are handled from 1.18.3.
-- IPv6 HTTP-01 Host headers and mismatched-CSR-key backoff are corrected from 1.18.5.
-
-### 1.19 line `(1.19)`
-
-Avoid 1.19.0. Version 1.19.1 reverts persisted CRD defaults for issuer-reference group and kind, preventing unnecessary reissuance, and restores trailing-dot DNS SANs. Use 1.19.2+ for correct merging of `global.nodeSelector` with component selectors.
-
-### 1.20 line `(1.20)`
-
-- Use 1.20.1+ when inferred Gateway `parentRefs` interact with annotation overrides; 1.20.0 can duplicate references.
-- Use 1.20.1+ on OpenShift because 1.20.0 lacks issuer-finalizer RBAC required by the Order controller.
-- Use 1.20.2+ when setting both `webhook.config` and `webhook.volumes`; earlier releases can render invalid Helm YAML.
-
-### 1.21 line `(1.21)` `(1.21.1)`
-
-Version 1.21.1 fixes a controller panic caused by `spec.renewal.policy: Disabled` in 1.21.0. It also lets DNS-01 issuers recover after a previously missing solver Secret is created; 1.21.0 can remain stuck at `InvalidSolver`.
-
-## Feature-gate progression
-
-### Name constraints and finalizers `(1.17)`
-
-`NameConstraints` and `UseDomainQualifiedFinalizer` are beta and enabled by default. The former enables CA certificate name constraints; the latter avoids warnings with a domain-qualified finalizer.
-
-### Additional outputs `(1.18)`
-
-`AdditionalCertificateOutputFormats` is GA, so remove its feature-gate configuration.
-
-### CA injection `(1.17)` `(1.19)` `(1.21)`
-
-`CAInjectorMerging` began as opt-in, became beta and enabled by default, and is now GA and unconditional. Replacement semantics cannot be restored with the old gate. Cainjector always uses server-side apply, making `ServerSideApply` deprecated.
-
-### OtherNames and rotation `(1.20)`
-
-`OtherNames` is beta and enabled by default. `DefaultPrivateKeyRotationPolicyAlways` is GA and cannot be disabled; set a Certificate's rotation policy explicitly instead.
-
-### Gateway configuration `(1.21)`
-
-Controller fields `enableGatewayAPI` and `enableGatewayAPIListenerSet` are deprecated in favor of `gatewayAPI.enabled` and `gatewayAPI.enableListenerSet`. The old fields still work during migration.
-
 ## Distribution and support policy
 
-### OperatorHub ending `(1.17)`
+### OperatorHub packages end at v1.16.5
 
-OperatorHub catalogs end at 1.16.5. Choose another distribution path for newer cert-manager releases.
+*Source batches: `1.17`.*
 
-### Release-driven support window `(support-lifecycle)`
+v1.16.5 was the last cert-manager release published to OperatorHub, including OpenShift OperatorHub. Installing v1.17 requires another distribution channel.
 
-Each minor is supported at least until the second subsequent minor ships, and only the latest patch of each supported minor receives support. At the lifecycle snapshot, 1.21 remains supported until 1.23 and 1.20 until 1.22; 1.19 and earlier are EOL. Release 1.22 was tentatively planned for November 2026.
+### Upstream support windows
 
-### Kubernetes and OpenShift compatibility `(support-lifecycle)`
+*Source batches: `support-lifecycle`.*
 
-| cert-manager | Supported and tested Kubernetes | Supported OpenShift |
-|:---:|:---:|:---:|
-| 1.21 | 1.33–1.36 | 4.20–4.22 |
+Each cert-manager minor branch is supported at least until its second successor ships. Only the latest patch of each supported branch receives upstream support. Support for 1.20 ends when 1.22 ships, support for 1.21 ends when 1.23 ships, and 1.19 reached end of life on July 8, 2026.
+
+### Patch backports
+
+*Source batches: `support-lifecycle`.*
+
+Security fixes get immediate patch releases on the two latest branches. Fixes for regressions and upgrade blockers usually get prompt backports to supported branches, while long-standing fixes that pose a stability risk may wait for a future release.
+
+### Commercial long-term support
+
+*Source batches: `support-lifecycle`.*
+
+Upstream updates end at the branch's end of life. Commercial 1.17 LTS extends support through February 3, 2027. [Commercial LTS release details](https://docs.venafi.cloud/vaas/k8s-components/c-cm-releases/#cert-manager-long-term-support-lts-releases)
+
+## Platform compatibility
+
+### Kubernetes and OpenShift compatibility
+
+*Source batches: `support-lifecycle`; `supported-releases`.*
+
+| cert-manager | Kubernetes | OpenShift |
+| --- | --- | --- |
+| 1.17 and 1.18 | 1.29–1.33 | 4.16–4.20 |
+| 1.19 | 1.31–1.35 | 4.18–4.20 |
 | 1.20 | 1.32–1.35 | 4.19–4.21 |
+| 1.21 | 1.33–1.36 | 4.20–4.22 |
+| 1.22 | To be determined | To be determined |
 
-OpenShift support follows the release's mapped Kubernetes version. Mappings for OpenShift releases that do not yet exist may be predictions.
+The older-branch ranges are published for upgrades from those branches. [Older release compatibility](https://cert-manager.io/docs/releases/#old-cert-manager-releases)
 
-### Supported versus tested `(support-lifecycle)`
+### Regular Kubernetes testing
 
-A supported-but-untested Kubernetes version does not receive regular end-to-end runs, but maintainers respond to and fix reported issues. Versions outside the supported range are generally neither tested nor fixed.
+*Source batches: `support-lifecycle`.*
 
-### Backport policy `(support-lifecycle)`
+The full Kubernetes ranges listed for 1.20 and 1.21 receive regular end-to-end testing. Maintainers still respond to and fix reported bugs on Kubernetes versions listed as supported without regular testing.
 
-Security issues are backported to both supported releases and immediately trigger a patch. Critical regressions and upgrade bugs are usually backported promptly. Long-standing fixes or changes with runtime risk may be withheld from patch branches to protect stability.
+### OpenShift Extended Update Support
 
-### No upstream LTS `(support-lifecycle)`
+*Source batches: `support-lifecycle`.*
 
-The cert-manager maintainers do not provide LTS releases or updates after EOL. CyberArk offers a commercial 1.17 LTS through February 3, 2027.
+Cert-manager bases OpenShift 4 compatibility on the bundled Kubernetes version and treats Extended Update Support (EUS) as a separate distribution. An older EUS release can leave cert-manager's support range before that OpenShift release reaches end of life.
+
+## DNS cache security
+
+### Controller DNS cache denial-of-service fixes
+
+*Source batches: `1.18-update-2`; `1.19-update-2`.*
+
+v1.18.5 fixes a controller crash when caching a DNS response with records in an unexpected order. On the v1.19 branch, upgrade to v1.19.3 or later for this controller DNS cache fix, `GHSA-gx3x-vq4p-mhhv`. [Security advisory](https://github.com/cert-manager/cert-manager/security/advisories/GHSA-gx3x-vq4p-mhhv)
+
+## Go and dependency security updates
+
+### Go security fix in v1.18.6
+
+*Source batches: `1.18-update-2`.*
+
+Upgrade to v1.18.6 for the Go fix for `CVE-2025-68121`. [Release notes](https://cert-manager.io/docs/releases/release-notes/release-notes-1.18/#v1186)
+
+### Go and OpenTelemetry security fixes in v1.19.4
+
+*Source batches: `1.19-update-2`.*
+
+Use v1.19.4 or later for the Go fix for `CVE-2025-68121` and the OpenTelemetry SDK fix for `GO-2026-4394`. [Release notes](https://cert-manager.io/docs/releases/release-notes/release-notes-1.19/#v1194)
+
+### Go and dependency security updates
+
+*Source batches: `1.19.5`.*
+
+Upgrade to v1.19.5 or later on the v1.19 branch for fixes to reported vulnerabilities in Go and its dependencies. This release uses Go 1.25.9. [Release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.19.5)
+
+### Go and dependency security updates
+
+*Source batches: `1.19.6`.*
+
+Upgrade to v1.19.6 or later on the v1.19 branch for the Go 1.25.11 fixes for `CVE-2026-27145`, `CVE-2026-42504`, and `CVE-2026-42507`. This release also includes the Go 1.25.10 security fixes and accompanying dependency updates. [Release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.19.6)
+
+### Go security fixes in v1.20 releases
+
+*Source batches: `1.20-update-2`.*
+
+v1.20.0 includes the Go 1.25.5 fixes for `CVE-2025-61727` and `CVE-2025-61729`. v1.20.3 includes the Go 1.26.4 fixes for `CVE-2026-27145`, `CVE-2026-42504`, and `CVE-2026-42507`. [v1.20.0 release notes](https://cert-manager.io/docs/releases/release-notes/release-notes-1.20/#v1200) · [v1.20.3 release notes](https://cert-manager.io/docs/releases/release-notes/release-notes-1.20/#v1203)
+
+### Go and dependency security updates
+
+*Source batches: `1.20.2`.*
+
+Use v1.20.2 or later on the v1.20 branch for the security updates delivered by Go 1.26.2 and the accompanying Go dependency fixes. [v1.20.2 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.20.2)
+
+### Dependency security fixes in v1.21.1
+
+*Source batches: `1.21-update-2`.*
+
+v1.21.1 includes security fixes in `golang.org/x/text` v0.40.0, `google.golang.org/grpc` v1.82.1, `github.com/google/cel-go` v0.29.0, and `go.opentelemetry.io/otel` v1.44.0. [v1.21.1 release notes](https://cert-manager.io/docs/releases/release-notes/release-notes-1.21/#v1211)
+
+### Security patch versions
+
+*Source batches: `2026-09-cert-manager-cert-manager-release-notes`.*
+
+Use v1.20.4 or v1.21.2 or later on the corresponding branch for these Go and dependency security updates. Both releases use `google.golang.org/grpc` v1.83.2. [v1.20.4 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.20.4) · [v1.21.2 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.2)
+
+## Scanner findings, trust stores, and source builds
+
+### Scanner findings on the 1.20 branch
+
+*Source batches: `2026-09-cert-manager-cert-manager-release-notes`.*
+
+The v1.20.4 release notes classify the remaining `golang.org/x/crypto` findings `CVE-2026-56855`, `CVE-2026-78662`, and `GO-2026-5932` as inapplicable to cert-manager. For environments that require a clean scan, the release notes recommend the 1.21 branch, which uses `golang.org/x/crypto` v0.56.0. [v1.20.4 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.20.4)
+
+### v1.20.5 HTTP/2 fixes and scanner findings
+
+*Source batches: `2026-10-cert-manager-cert-manager-release-notes`.*
+
+v1.20.5 fixes five HTTP/2 vulnerabilities reported as reachable in v1.20.4 and updates `golang.org/x/crypto` to v0.57.0 to resolve the two previous SSH scanner findings. Scanners can still report `GO-2026-5932` for the unused, unmaintained `golang.org/x/crypto/openpgp` package. [v1.20.5 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.20.5)
+
+### CA trust changes in v1.20.5 and v1.21.3
+
+*Source batches: `2026-10-cert-manager-cert-manager-release-notes`.*
+
+Both releases remove `emSign ECC Root CA - G3` from the base image trust store and use Go 1.26.10, whose `crypto/x509` rejects chains through the compromised intermediates. v1.20.5 moves its base images to Debian 13 and also drops the `AAA Certificate Services` root. [v1.20.5 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.20.5) · [v1.21.3 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.21.3)
+
+### Go 1.26 minimum for v1.20 source builds
+
+*Source batches: `2026-10-cert-manager-cert-manager-release-notes`.*
+
+Starting with v1.20.5, the `go` directive is `1.26`, so building cert-manager 1.20 from source or importing it as a Go module requires Go 1.26 or later. [v1.20.5 release notes](https://github.com/cert-manager/cert-manager/releases/tag/v1.20.5)

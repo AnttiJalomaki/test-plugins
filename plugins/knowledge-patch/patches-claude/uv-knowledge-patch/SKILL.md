@@ -8,207 +8,214 @@ metadata:
 ---
 
 
-# uv Knowledge Patch
+# uv Compatibility Guidance
 
-Use this guidance for uv-managed Python projects, environments, dependency
-resolution, package indexes, publishing, tools, CI, and containers. Inspect the
-repository and installed executable before changing a workflow: project files,
-lockfiles, and observed behavior take precedence when they differ from this
-guidance.
+Load this skill when working with uv interpreter selection, environments,
+dependency resolution, lockfiles, workspaces, indexes, builds, or tools.
+Use the topic references for complete guidance and version-specific behavior.
+Preview features are identified beside their guidance.
 
-## Working Method
+## Reference index
 
-1. Run `uv self version` to identify the uv executable. `uv version` reads or
-   changes a project's version and errors outside a project.
-2. Inspect `pyproject.toml`, `uv.toml`, `.python-version`, `uv.lock`, relevant
-   `pylock*.toml` files, inline-script metadata, and CI or container files.
-3. Decide whether each proposed command is stable or preview. Keep preview
-   behavior explicit in durable scripts and configuration.
-4. Read the task-specific reference from the index before choosing flags or
-   settings.
-5. Preserve lockfile intent. Use `uv lock --check` or `--locked` to verify;
-   reserve `uv lock --refresh` for deliberate canonical regeneration.
-6. Treat credential changes, certificate overrides, publishing, environment
-   replacement, archive validation bypasses, and malware checks as sensitive.
-
-## Reference Index
-
-| Reference | Use for |
+| Reference | Topics |
 | --- | --- |
-| [Projects and workspaces](references/projects-and-workspaces.md) | Project versions, initialization, builds, checks, workspace membership, groups, and metadata |
-| [Python, environments, and platforms](references/python-environments-and-platforms.md) | Interpreter discovery and installation, managed Python, virtual environments, platform targets, and tool pins |
-| [Dependency resolution and lockfiles](references/dependency-resolution-and-lockfiles.md) | Constraints, groups, cutoffs, upgrades, lock checks, PEP 751, sources, hashes, and pre-releases |
-| [Indexes, authentication, and publishing](references/indexes-auth-and-publishing.md) | Index policy, credentials, certificates, archives, publishing, uploads, and local index paths |
-| [Tooling and operations](references/tooling-and-operations.md) | Release boundaries, subprocesses, `uvx`, ephemeral runs, formatting, auditing, exports, caches, containers, and networking |
+| [Dependency resolution and lockfiles](references/dependency-resolution-and-lockfiles.md) | Prerelease policies, exclusions, constraints, hashes, lock validation, PEP 751, platform coverage, wheel variants, exports |
+| [Indexes, authentication, and publishing](references/indexes-auth-and-publishing.md) | Index lookup and configuration, credentials, certificates, release cutoffs, proxy indexes, publishing |
+| [Projects and workspaces](references/projects-and-workspaces.md) | Initialization, sources, dependency edits, workspace discovery and metadata, groups, scripts, subprocesses |
+| [Python, environments, and platforms](references/python-environments-and-platforms.md) | Interpreter discovery, managed installs, patch upgrades, environment replacement and activation, Windows, Linux, containers |
+| [Tooling and operations](references/tooling-and-operations.md) | Tools, type checking, formatting, audits, builds, archive validation, configuration, checks, caches, release compatibility |
 
-## Breaking Changes and Compatibility Traps
+## Breaking changes and deprecations
 
-### Distinguish executable and project versions
+### Environment replacement and Python defaults
 
-Use `uv self version` for the executable. Inside a project, `uv version` reads
-or updates project metadata and can lock and sync after an update; it is not a
-fallback executable-version command.
+In 0.10, `uv venv` requires `--clear` or `UV_VENV_CLEAR=1` to remove an existing
+environment in both interactive and unattended runs. Earlier replacement and
+prompt behavior is detailed in the Python reference.
 
-### Expect packaged initialization
+uv 0.13 defaults to Python 3.15 for unpinned installs and automatic downloads,
+while still reusing compatible installed interpreters. Use `uv python pin 3.14`
+to keep a project on Python 3.14.
 
-`uv init <name>` creates a `uv_build`-backed `src/<name>` package, project
-script, and installed project. Use `--no-package` for the former unpackaged
-`main.py` layout. Existing projects do not change automatically, and a pinned
-`uv_build` range must admit the version used by newly initialized projects.
+A patch pin in `.python-version` disables transparent patch upgrades for the
+project environment. Script environments honor exact managed Python patch pins.
 
-### Preserve lockfile formatting and state
+### Packaged initialization
 
-`uv lock --check` and `--locked` reject non-canonical `uv.lock` formatting.
-Regenerate intentionally with `uv lock --refresh`. Check commands return 1 for
-stale state and reserve 2 for operational errors. `--isolated` must not rewrite
-the project lockfile.
+`uv init example` creates a packaged application without preview, with a
+`uv_build` build system, source in `src/example`, and an `example` entry in
+`[project.scripts]`. Use `uv init --no-package example` for the unpackaged layout.
 
-### Account for stricter validation
+Directory path dependencies and workspace members depended on by another member
+are built and installed even without `[build-system]`, using
+`setuptools.build_meta:__legacy__`. To install only a virtual dependency's
+dependencies, set `package = false` on its path source or set
+`[tool.uv] package = false` in its own `pyproject.toml`.
 
-Treat these as errors rather than ignored input:
+### Requirements and constraint files
 
-- nonexistent local extras;
-- missing frozen dependency groups and unknown group object specifiers;
-- `--frozen` combined with `--no-sources`;
-- unmatched `project.license-files` globs or non-UTF-8 license files;
-- malformed or unsafe archives and invalid `pylock.toml` structure;
-- hash-checking requirements that are unpinned, unhashed, or MD5-only.
+Each occurrence of `--constraint`, `--override`, `--exclude`, or
+`--build-constraint` takes one path, including paths with spaces. Repeat flags,
+for example `-c a.txt -c 'b constraints.txt'`, or keep space-separated lists in
+`UV_CONSTRAINT`, `UV_OVERRIDE`, `UV_EXCLUDE`, and `UV_BUILD_CONSTRAINT`.
 
-Arbitrary executable names in `.python-version` are ignored. `uv_build`
-rejects invalid classifiers and warns on legacy license classifiers.
+uv rejects `-e` entries in constraints files included with `-c`. Put editable
+requirements in a requirements file passed with `-r`, or pass them directly
+with `--editable`.
 
-### Treat index failures as authoritative
+A `--require-hashes` line in a requirements file enables hash checking in
+`uv pip install` and `uv pip sync`. The directive in an included constraints
+file requires hashes for the whole installation. `--no-require-hashes` and
+`require-hashes = false` still verify supplied hashes.
 
-The default `first-index` strategy stops on 401 or 403. Use
-`ignore-error-codes` only for an index whose unusual behavior requires
-fallthrough. `authenticate = "always"` makes missing credentials fail closed.
-Only one index may be `default = true`, and an explicit index needs a name.
+### Prerelease policy and source overrides
 
-### Do not rely on certificate fallback
+The default `if-necessary` policy tries stable releases first, considering
+prereleases when no stable candidate meets active constraints, including
+transitive constraints. `if-necessary-or-explicit` is a deprecated alias.
+`--prerelease-package` can set a policy for an individual dependency.
 
-An explicitly set `SSL_CERT_FILE` or `SSL_CERT_DIR` is authoritative. If it is
-missing, inaccessible, empty, or contains no certificates, fix or remove it;
-uv does not silently fall back to default trust roots.
+`--no-sources` requires a fresh resolution and conflicts with `--frozen`.
+Use `--no-sources-package` to ignore one dependency's configured source while
+keeping source overrides for the others.
 
-### Revisit Python and platform assumptions
+### Certificates and trust changes
 
-Unversioned installation and automatic download now prefer Python 3.14.
-Discovery can select a free-threaded 3.14+ interpreter without a `t` suffix,
-while installation still prefers a GIL-enabled build. The `linux` platform
-alias means `manylinux_2_28`; request `x86_64-manylinux_2_17` explicitly when
-that older target is required.
+Use `--system-certs` in place of `--native-tls`, or `UV_SYSTEM_CERTS` in place
+of `UV_NATIVE_TLS`. With system certificates enabled, uv delegates verification
+to the platform; CA constraints and revocation policy may change accepted chains.
 
-### Pin container and formatter behavior
+Empty `SSL_CERT_FILE` values are ignored. Nonempty `SSL_CERT_FILE` and
+`SSL_CERT_DIR` overrides stay in effect even if unreadable or without valid
+certificates. Supply valid certificates at the override path to restore
+verification with that trust source.
 
-Floating images now follow Debian 13 Trixie and Alpine 3.22; removed tags
-include Bookworm, Alpine 3.21, and Python 3.8. Preview `uv format` moved to Ruff
-0.15 and the 2026 style guide. Pin the image tag and formatter version when
-reproducibility matters.
+uv 0.13.4 removes the affected eMudhra/emSign root from its bundled trust store.
+uv 0.13.5 rejects chains containing the compromised intermediate keys and
+provides updated managed CPython builds for 3.11 and later with patched pip and
+`ensurepip`. After upgrading uv, run `uv python upgrade`, update affected patch
+pins, and upgrade pip separately in existing virtual environments.
 
-## High-Value Workflows
+### Archives and build output
 
-### Verify lockfiles and environments
+Source distributions must use `.tar.gz` or legacy `.zip`, including those in
+existing lockfiles. ZIP entries must use stored, DEFLATE, or zstd compression.
+uv rejects wheels with multiple `.dist-info` directories and wheels or source
+distributions with mismatched package names.
 
-```console
-uv lock --check
-uv sync --check
-uv lock --refresh
+uv 0.13 stabilizes `tar-codec` with stricter validation and potentially different
+sdist bytes and hashes. Set `UV_LEGACY_TAR_BACKEND=1` for archives requiring the
+legacy reader. uv 0.13.1 restores support for sdists with hard links or
+full-length tar user or group names.
+
+`uv build --clear` rejects output directories containing the source project or
+input source distribution, including through symlinks. When building from the
+project directory, choose a directory such as `dist/` inside the project.
+
+## Resolution, locking, and installation
+
+### Freshness checks and planned changes
+
+`uv lock --check` and `uv sync --check` return `1` for a stale lockfile or
+environment; `2` denotes an error. In preview, canonical lockfile formatting
+is enforced by `uv lock --check` and commands using `--locked`.
+Use `uv --preview lock --refresh` to rewrite the file.
+
+`uv pip install --check` and `uv pip sync --check` report planned changes without
+modifying the environment. Both support `--output-format json` with `--check`
+and `--dry-run`.
+
+```sh
+uv pip sync --check --output-format json requirements.txt
 ```
 
-Use the first two commands for CI verification. Run the refresh command only
-when rewriting the lockfile is the intended repository change.
+### PEP 751 inputs and exports
 
-### Check projects and workspaces
+Use `pylock.toml` or `pylock.<name>.toml`. `uv export` and `uv pip compile` infer
+the format from the output filename; pip-interface commands reject arbitrary
+`.toml` names as requirements files. The name segment must be nonempty and
+there can be only one between `pylock` and `toml`.
 
-```console
-uv check --package my-package
-uv check --all-packages
-uv workspace list --paths
-uv workspace dir
+```sh
+uv pip compile requirements.in -o pylock.app.toml
+uv pip sync pylock.app.toml
 ```
 
-Package selection for `uv check` is preview. Workspace listing and directory
-discovery are stable scripting interfaces. `uv workspace metadata` includes
-best-effort active-environment data by default, so its output can vary with the
-invocation environment.
+Exported PEP 751 locks include supported environment restrictions, which
+`uv pip install` and `uv pip sync` enforce. See the lockfile reference for
+artifact, package, hash, and Python-version validation.
 
-Preview checks also provide `--fix`, `--no-install-project`, and explicit
-`--script`. Scripts are not checked unless requested. `uv tool audit` can
-inspect installed tools, and configured malware checks can screen locked tools
-before cache reuse.
+### Release cutoffs and build dependencies
 
-### Control resolution precisely
+`exclude-newer` accepts relative durations and per-package opt-outs. Changing
+the cutoff keeps locked versions that still qualify; use `--upgrade` or
+`--upgrade-package` to request eligible upgrades. Distributions uploaded after
+the cutoff are omitted from lockfiles and generated requirements hashes.
 
-- Apply build constraints to project builds, `uv run --with`, tools, and
-  inline scripts.
-- Use per-group Python requirements and `default-groups = "all"` deliberately.
-- Require wheel coverage with `tool.uv.required-environments`.
-- Prefer package-specific cutoffs, dependency exclusions, selective
-  `--no-sources-package`, and stable bounds controls over broad workarounds.
-- Use marker-aware `uv upgrade` when repeated declarations differ by markers.
-- Override automatic stable-then-prerelease fallback with an explicit global
-  or package-specific prerelease policy when the distinction matters.
+`extra-build-dependencies` is stable in 0.10. `match-runtime = true` selects the
+runtime-resolved version for an isolated build and requires static package
+metadata. An object entry with its own version specifier must explicitly set
+`match-runtime = false`.
 
-### Exchange standardized results
+In preview, `--require-build-hashes` requires hashes for direct and transitive
+build requirements. `build-constraint-dependencies` entries can carry hashes
+to verify downloaded build dependencies.
 
-Generate, compile, install, and sync PEP 751 files named `pylock.toml` or
-`pylock.<name>.toml`. A valid file contains a `packages` array, which may be
-empty, and declared artifact sizes are checked.
+## Projects, scripts, and workspaces
 
-CycloneDX exports include distribution artifact URLs and hashes. Preview JSON
-sync output can describe package changes made by the operation.
+`uv add` treats a subdirectory added from within a workspace as a member by
+default. Use `uv add --no-workspace ./example-lib` to add it as a path dependency.
+New member paths recorded by `uv init` and `uv add` are literals, including
+directory names containing glob characters.
 
-### Select indexes and credentials explicitly
+Commands run from a member can select root dependency groups. When syncing or
+exporting a selected member, request root groups explicitly to include them.
+Frozen sync uses each selected member's recorded default groups.
 
-```toml
-[[tool.uv.index]]
-name = "private"
-url = "https://packages.example.invalid/simple"
-authenticate = "always"
+Options accepting `--with-requirements` or `--requirements` can read PEP 723
+script dependencies. Inline scripts need an existing script lockfile for
+`--locked` and `--frozen`. `uv run --isolated` leaves `uv.lock` untouched from
+0.8.7 onward.
+
+### Preview workspace metadata and frozen commands
+
+`uv workspace metadata` is read-only by default; `--sync` allows changes.
+`--quiet` preserves JSON on standard output while suppressing diagnostics.
+Pass `--output-version` to request the schema version your consumer expects.
+
+```sh
+uv --preview workspace metadata --output-version "$SCHEMA_VERSION"
 ```
 
-Named flat indexes share the same configuration. Under preview
-`index-by-name`, `--index` and `--default-index` may select a configured name;
-preview index configuration can also choose the lockfile hash algorithm. When
-several credentials match a URL, supply the username explicitly.
+Enable `frozen-lockfile` to use `uv sync`, `uv export`, `uv tree`, and
+`uv workspace metadata` with `--frozen` and only `uv.lock`. This enables
+dependency-only container layers before copying project sources.
 
-### Install and discover Python deliberately
+```sh
+uv sync --preview-features frozen-lockfile --frozen --no-install-local
+```
 
-`UV_PYTHON` takes precedence over `.python-version` for `uv python install`.
-Managed installs add versioned executables to a `PATH` directory and can
-register with the Windows launcher; use `--no-bin` or `--no-registry` to
-suppress those effects. Changing managed/unmanaged discovery preference can
-invalidate and recreate the project environment.
+## Indexes and tool workflows
 
-### Run tools and temporary requirements safely
+The default `first-index` strategy stops on HTTP 401 or 403, with a built-in
+403 exception for `pytorch.org` indexes. Configure `ignore-error-codes` for
+an index whose missing packages return an otherwise terminal status.
 
-`uvx <name>` verifies that the requested executable comes from that package or
-its dependencies. Use `uvx --from <package> <command>` when the package and
-command intentionally differ. `uv run --with` executes through a fresh empty
-top layer over a cached requirement environment, so runtime mutations do not
-modify the cached layer.
+Subprocess keyring credentials are looked up by index URL. An index with
+`authenticate = "always"` uses `keyring --mode creds` with the subprocess
+provider and fails if uv cannot obtain a password.
 
-### Protect virtual environments
+`uvx foo` requires the distribution or one of its dependencies to provide
+`foo`. Explicit `--from` allows a command from `PATH` in the tool environment.
 
-Interactive `uv venv` prompts before clearing an existing virtual environment
-and refuses to remove a non-environment directory. State the decision with
-`--clear` or `--no-clear`. Preview relocatable environments omit
-`activate.csh`; a `.venv` file may instead point to a centralized environment.
+### Preview checks and audits
 
-### Audit, format, and publish cautiously
+`uv check` runs ty and uses its locked version when available. `--script` is
+required for script checking; `--no-sync` still allows lockfile updates.
+`--fix` applies automatic fixes. Set `TY` or `RUFF` to a binary path for
+`uv check` or `uv format`, respectively.
 
-`uv audit` and `uv format` are preview commands. Auditing batches OSV queries
-and supports linked findings and report formats. Publishing supports stored
-credentials, PEP 740 attestations, Trusted Publishing with pyx, and preview S3
-or GCS signing flows. Validate archives and authentication before upload.
-
-## Final Checks
-
-- Confirm stable versus preview status for each durable command.
-- Re-run lock and environment checks after dependency or version changes.
-- Test the intended implementation, GIL mode, and target platform explicitly.
-- Verify index names, authentication policy, username, proxy, certificate, and
-  upload timeout settings before diagnosing resolution or publishing failures.
-- Pin formatter behavior and container tags where reproducibility matters.
-- Inspect the relevant reference before changing security, publishing,
-  environment-clearing, lockfile, or archive-validation behavior.
+`uv audit` checks dependencies against OSV and supports JSON and SARIF.
+`uv tool audit` audits one or all installed tools. Both error in offline mode.
+The tooling reference details group selection, advisory suppression, report
+matching, malware checks, and tool lock upgrades.

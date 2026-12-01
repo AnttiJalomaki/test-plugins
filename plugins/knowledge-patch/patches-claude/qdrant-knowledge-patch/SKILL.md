@@ -1,7 +1,7 @@
 ---
 name: qdrant-knowledge-patch
 description: Qdrant
-version: "1.18.0"
+version: "1.20.2"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,213 +10,209 @@ metadata:
 
 # Qdrant Knowledge Patch
 
-Use this skill when designing, upgrading, operating, or troubleshooting Qdrant
-deployments whose behavior may depend on recent APIs, defaults, storage modes,
-query features, or compatibility changes.
-
-## How to use this skill
-
-1. Determine the server version and deployment shape before proposing changes.
-2. Read the reference file for the task; several defaults and behaviors changed
-   after their original introduction.
-3. Treat collection configuration, index creation options, and query-time
-   parameters as different scopes. Do not move an option between them.
-4. Check upgrade prerequisites before changing a cluster or single-node server.
-5. Prefer the current replacement when a setting or endpoint is deprecated.
-6. Validate assumptions against the running collection schema and telemetry.
+Load this skill when upgrading or operating Qdrant, changing collection or
+index configuration, or implementing point updates, filtering, and ranking.
+Use the quick reference below and the topic files for detailed behavior,
+examples, and version-specific qualifications.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Collections, Writes, and Multitenancy](references/collections-writes-and-multitenancy.md) | Strict mode, global quotas, conditional writes, schemas, shard keys, tenant promotion, update queues |
-| [Deployment, Upgrades, and Operations](references/deployment-upgrades-and-operations.md) | Upgrade sequencing, rolling availability, Helm, Gridstore, GPU indexing, replica routing, readiness |
-| [Indexing, Storage, and Quantization](references/indexing-storage-and-quantization.md) | HNSW behavior, binary and asymmetric quantization, TurboQuant, mmap, component memory policy |
-| [Observability, Auditing, and Web UI](references/observability-auditing-and-ui.md) | Telemetry, optimization and memory views, audit APIs, metrics, inference credentials, UI tools |
-| [Retrieval, Ranking, and Filtering](references/retrieval-ranking-and-filtering.md) | Formula scoring, MMR, ACORN, feedback, RRF, prefix and slice filters, corrected edge cases |
-| [Full-Text Search](references/text-search.md) | Multilingual tokenization, stop words, stemming, phrases, match-any, ASCII folding |
+| [Collections, writes, and multitenancy](references/collections-writes-and-multitenancy.md) | Strict mode, quotas, vector schema, tenant routing, updates, backpressure, resharding |
+| [Deployment, upgrades, and operations](references/deployment-upgrades-and-operations.md) | Upgrade order, deprecated interfaces, startup, authentication, snapshots, transfers, WAL, Edge, platforms |
+| [Indexing, storage, and quantization](references/indexing-storage-and-quantization.md) | Quantization, HNSW, payload indexes, GPU indexing, memory placement, optimizers, Gridstore |
+| [Observability, auditing, and Web UI](references/observability-auditing-and-ui.md) | Audit logs, tracing, metrics, telemetry, memory monitoring, transfer progress, UI workflows |
+| [Retrieval, ranking, and filtering](references/retrieval-ranking-and-filtering.md) | Score formulas, MMR, feedback, RRF, ACORN, payload conditions, grouping, timeouts |
+| [Full-text search](references/text-search.md) | Tokenizers, normalization, phrase and any-term matching, BM25, per-query IDF |
 
-## Breaking changes and deprecations
+## Upgrade and deprecation checks
 
-### Replace the strict-mode RSS guardrail
-
-Do not introduce `strict_mode_config.max_resident_memory_percent` in new
-configurations. Use the Global quota API for memory protection. When upgrading,
-find collections that still rely on the strict-mode setting and migrate their
-policy deliberately.
-
-### Re-evaluate ingestion back pressure
-
-The update queue default is now much smaller than the former one-million-entry
-backlog. A workload that depended on deep buffering may encounter back pressure
-far earlier. Tune producers, monitor the queue, and decide explicitly whether a
-larger queue is appropriate.
-
-### Expect corrected query behavior
-
-Regression tests should cover these compatibility-sensitive cases:
-
-- An empty `min_should` with nonzero `min_count` no longer matches everything.
-- Scalar-quantized L2 scores no longer include the former erroneous shift.
-- A zero-limit batch query retains the empty-result response shape.
-- Query API recommendations fail when a referenced point ID is missing.
-
-Do not encode the superseded behavior into application logic.
-
-### Migrate from legacy search endpoints
-
-Deprecated search endpoints are no longer present in the OpenAPI description
-and are marked deprecated in gRPC. Build new integrations on the points Query
-API and plan migrations for generated clients that depended on the old surface.
-
-### Account for storage-default changes
-
-Single-file mmap vector storage is enabled by default for immutable segments.
-New deployments also use Gridstore rather than RocksDB as their embedded
-storage backend. Capacity and performance comparisons must name the actual
-backend and vector-storage configuration.
-
-## Upgrade quick reference
-
-### Advance one minor at a time
-
-Before moving to a new minor release, bring every node to the latest patch of
-the immediately preceding minor. This rule applies to single-node deployments
-as well as clusters because skipping an intermediate minor can skip required
+Upgrade through consecutive minor releases, using the latest patch of each
+intermediate minor for self-hosted deployments. Nodes can run adjacent minor
+versions together; finish each minor upgrade on every node before starting
+the next. Single-node deployments also need every intermediate minor for
 data migrations.
 
-### Preserve availability intentionally
+Upgrade client SDKs before the server cluster and verify target compatibility.
+SDKs are tested for backward compatibility with the latest three server minors.
+Zero-downtime upgrades require every collection to have replication factor
+at least 2 and nodes to restart one at a time. Plan a short outage for a
+single-node deployment or any collection with replication factor 1.
 
-Zero-downtime rolling upgrades require replication factor 2 or greater for
-every collection and one-at-a-time node restarts. A single-node deployment, or
-even one collection at replication factor 1, requires a short outage.
+- Before upgrading to 1.17.0, check for the shard-key format deprecated in
+  1.15.0; 1.17.0 disables it. The gRPC vector response format also changes:
+  upgrade official clients and check direct reads of deprecated response fields.
+- Replace deprecated search-method calls before moving to 1.18.x, which
+  removes those methods from the server for all client versions. The reference
+  also records the later REST OpenAPI removal and gRPC endpoint deprecation.
+- Complete migration off RocksDB before 1.18.0, which removes support.
+  The reference retains the earlier removal plan and development-build scope.
+- The global quota API supersedes the deprecated collection strict-mode
+  setting `max_resident_memory_percent`.
+- Disable BM25 stemming with the explicit option; the legacy `"none"`
+  workaround is deprecated.
+- The deprecated REST field `on_disk_payload` is optional.
 
-Upgrade client SDKs before servers. SDKs are tested for backward compatibility
-with the latest three server minor versions, which keeps the client usable
-during the rollout.
+## Changed defaults and validation
 
-With Helm, upgrading the release rolls the Qdrant StatefulSet automatically:
+The default update queue capacity drops from 1,000,000 to 200 pending updates
+in 1.19.0, so writes encounter queue backpressure sooner at the default setting.
+Update requests have a default timeout of 60 seconds.
 
-```bash
-helm upgrade qdrant qdrant/qdrant --version <target-version> -n <namespace>
-```
+With an API key configured, `service.enforce_internal_auth` defaults to `true`
+in 1.20.0. Authenticated internal gRPC calls require a read-write API key and
+support `alt_api_key` for rotation. A distributed deployment with an API key
+logs a startup warning when enforcement is disabled.
 
-## Collection and write quick reference
+The server rejects vectors above 65,536 dimensions and zero-length dense
+vectors. Asynchronous upserts reject dimension mismatches before writing to
+the WAL. Average-vector recommendations require all positive and negative
+vector examples to have the same number of dimensions.
 
-### Evolve named-vector schemas in place
+Sparse vector definitions require a nonempty name. Collection names `.` and
+`..` are rejected. In 1.20.0, vector names that resolve outside the segment
+directory are rejected, and `.` and `..` are reserved vector names.
 
-Add a new named vector to an existing collection, populate it in the
-background, switch consumers, and remove the old vector after migration. A
-full collection recreation and re-ingestion is no longer required.
+Cluster endpoints return HTTP `405 Method Not Allowed` in standalone mode.
+Recommendation queries in the Query API error on missing referenced point IDs.
+An empty `min_should` list with positive `min_count` matches no points.
 
-### Protect writes from stale callers
+## Collections, writes, and tenants
 
-Attach an update filter to a point update and compare an expected version,
-synchronized timestamp, or monotonically increasing payload value. Qdrant
-rejects the write when the condition does not match. Use insert-only and
-update-only upsert modes when creation and mutation must not be interchangeable.
+Set `strict_mode_config` to control unindexed filtering and limits on batches,
+payload sizes, filter conditions, timeouts, `hnsw_ef`, and `oversampling`.
+Exceeding a configured limit returns a client error identifying the limit;
+toggle `enabled` on an existing collection. Strict mode also limits payload
+index counts and batch searches through `search_max_batchsize`, and enforces
+`max_query_limit` on scrolls even when `limit` is omitted.
 
-### Use tiered tenant placement
+Add a named vector field to an existing collection, populate it with embeddings
+from a new model, and remove the old field when migration is complete.
+Collection metadata can record the embedding model; collection info returns
+the recorded creation timestamp in `created_at`.
 
-Keep small tenants in a shared fallback shard and promote large tenants to
-user-defined dedicated shards. Continue sending the shard key selector; Qdrant
-routes to the dedicated shard when present and otherwise uses the fallback.
-Promotion uses shard transfer while reads and writes continue.
+Use `update_mode` values `upsert`, `update`, or `insert`. Insert-only creates
+points with absent IDs; update-only changes points with existing IDs.
+For conditional updates, filter the existing payload. Optimistic concurrency
+can require the stored `version` read by the caller and increment it in the
+same update; a stale write leaves the point unchanged.
 
-### Apply guardrails at the right layer
+Enable `prevent_unoptimized` to throttle updates to the indexing rate,
+limiting large unoptimized segments whose points indexed-only queries can
+temporarily miss. Point updates can be deferred with this setting; the queue
+can process other operations while waiting for them.
 
-Collection strict mode rejects operations that exceed configured limits and
-returns a client error naming the violated limit. It can protect against
-unindexed filtering, excessive query or batch parameters, and payload-index
-growth. Use global quotas, rather than the deprecated strict-mode RSS setting,
-for process-wide memory protection.
+For tiered multitenancy, use user-defined sharding with a shared fallback shard
+for small tenants and dedicated shards for large tenants. Supply a shard key
+selector on inserts and queries; use a tenant payload filter on queries that
+can reach the shared shard. Promotion to a dedicated shard can preserve the
+same selector while reads and writes continue.
 
-## Retrieval quick reference
+## Retrieval and ranking
 
-### Choose the query-time ranking tool
+- Recency: add `gauss_decay` to `$score` in a formula over prefetched results.
+  Set `target.datetime` to the current time, `x.datetime_key` to the datetime
+  payload field, and `scale` in seconds.
+- Diversity: put `mmr` beside `nearest`; `candidates_limit` sizes the pool,
+  and `diversity` ranges from `0.0` for relevance to `1.0` for diversity.
+- Feedback: pairs of more- and less-relevant examples from a few top results
+  adjust similarity scoring across the vector space for a second retrieval pass.
+- Fusion: configure RRF constant `k` to tune higher-rank influence and assign
+  weights to individual input queries to control each ranked list's contribution.
+- Filtered HNSW: optional query-time `acorn` helps when combined filters hurt
+  recall and works with the existing index. ACORN can also use payload-block
+  links on an HNSW graph configured with `m: 0`.
+- Formulas support `max`, `min`, and `acosh`. For multiple geo points in one
+  payload field, `geo_distance` uses the point closest to the formula's origin.
 
-| Need | Feature |
-| --- | --- |
-| Boost vector results with payload, time, or distance signals | Formula rescoring after prefetch |
-| Balance relevance with result diversity | MMR with `diversity` and `candidates_limit` |
-| Improve filtered HNSW recall for difficult low-selectivity filters | Per-query `acorn` |
-| Learn from more- and less-relevant examples | Relevance Feedback Query |
-| Prevent a weak ranker from diluting stronger result sets | Weighted RRF |
-| Change the rank-decay curve during fusion | Configurable RRF `k` |
+Scalar-quantized L2 scores use a corrected offset that can change which results
+pass a fixed `score_threshold`. Best-score recommendations with Euclid distance
+have corrected threshold handling in 1.20.1. Score-boosting queries apply
+`score_threshold` when selecting results.
 
-Use ACORN selectively because it increases query-time work. Formula expressions
-can combine `$score`, payload conditions, numeric operations, datetime decay,
-geographic distance, and fallback `defaults`.
+Enable prefix matching on a keyword index before using `match.prefix`.
+Use `match.substring` for substrings within payload strings; this requires a
+full scan. Slice conditions divide scrolls into deterministic subsets or take
+repeatable samples. `group_by` supports explicit array indices in payload paths.
 
-### Filter on recent conditions
+## Full-text search
 
-- `has_vector` selects points containing a named vector.
-- Keyword `prefix` matching requires prefix support on the keyword index first.
-- Slice conditions support deterministic sampling and sliced scrolling.
-- `text_any` tokenizes several terms and matches a text field containing any
-  one of them.
+The standard build includes `multilingual` for languages without whitespace
+word boundaries, such as Japanese and Chinese. Use tokenizer `code` for source
+code. Set `stopwords` to a language and `ascii_folding` for matches such as
+`cafe` to `café`. A text index can use a language-specific Snowball `stemmer`
+to match inflected forms to the same stem.
 
-## Indexing and quantization quick reference
+Enable `phrase_matching` on a text index, then use `match.phrase` for consecutive
+tokens in order. With string arrays, all phrase tokens must occur in a single
+element. On unindexed payload fields, phrase matching also requires consecutive
+tokens in the specified order.
 
-### Select a compression strategy
+Use `match.text_any` to match at least one token from a server-tokenized query
+string. It also works without a full-text index starting in 1.19.2.
+A full-text payload index can rank matches with BM25 using indexed text in
+1.20.0. Sparse-vector queries can choose their IDF corpus so tenants sharing
+a collection score against their own corpus statistics.
 
-Use 2-bit binary quantization when explicitly representing zero helps accuracy,
-especially for vectors below roughly 1,000 dimensions. Use 1.5-bit for an
-intermediate compression/accuracy point. Asymmetric quantization can keep stored
-vectors binary while scalar-quantizing queries to improve precision and reduce
-rescoring.
+## Indexing, storage, and memory
 
-TurboQuant rotates vectors before compression, so it does not depend on the
-centered distribution expected by binary quantization. Its 4-bit representation
-can serve as primary vector storage when retaining original vectors is not
-required.
+Binary quantization supports 1.5-bit and 2-bit encodings per dimension.
+The 2-bit encoding explicitly represents near-zero values for better precision
+on lower-dimensional vectors. Asymmetric search can use binary stored vectors
+and 8-bit scalar queries. This can improve scoring precision while retaining
+the binary storage footprint. TurboQuant supports 1-bit, 1.5-bit, 2-bit, and 4-bit
+configurations with cosine, dot-product, and L2 distances.
 
-### Tune HNSW behavior deliberately
+Use 4-bit TurboQuant as primary vector storage to store only the quantized
+representation. Higher-precision `turbo8` and `turbo16` vector datatypes are
+available in 1.20.0; set `datatype` on the vector definition at collection creation.
 
-Incremental HNSW construction extends the graph for upserts, but deletes and
-updates can still cause a full rebuild. `inline_storage: true` reduces random
-disk reads by keeping vector data in HNSW nodes; it requires quantization and
-uses more storage. Payload indexes that are not used by dense-vector queries
-can be excluded from HNSW participation.
+Enable quantization and HNSW `inline_storage` for fewer random reads in
+disk-based searches, with increased index storage requirements. In 1.20.0,
+`hnsw_config.inline_storage` makes the graph file hold the sole stored vector
+copy. Immutable segments default to single-file memory-mapped vector storage.
 
-## Text-search quick reference
+Set each component's `memory` to `"cold"`, `"cached"`, or `"pinned"` independently.
+The ID tracker has its own memory placement in 1.20.0. Low-memory startup forces
+storage components to open on disk to reduce memory-exhaustion risk while loading.
 
-Choose index features when creating the full-text payload index:
+Disable payload-field HNSW edges for fields used only in standalone payload
+filters. Changing `enable_hnsw` updates an index in place and preserves its data;
+changing a payload index's `on_disk` flag no longer rebuilds it. Use `nested`
+when creating per-element indexes on arrays of objects for nested conditions.
 
-- `multilingual` tokenization handles languages without whitespace boundaries.
-- Stop-word removal and Snowball stemming normalize language-specific text.
-- Phrase matching must be enabled at index creation before `match.phrase` can
-  require ordered terms.
-- ASCII folding must be enabled at index creation to make `cafe` match `café`.
+Vulkan-capable GPUs, including compatible integrated GPUs, can build HNSW
+indexes in self-hosted deployments. For Docker, use a preconfigured GPU image
+and check service logs for GPU detection and use. Classic HNSW construction is
+the default again in 1.20.2, so `ef_construct` tunes quality on large segments.
 
-Index-time features require index recreation when absent; `text_any` is a
-query condition and does not replace index configuration.
+## Operations and observability
 
-## Operations quick reference
+Use `/cluster/telemetry` for all-peer telemetry and
+`/collections/{collection_name}/optimizations` for ongoing and past segment
+optimizations across the cluster. The collection Memory tab and memory API
+report disk, RAM, and OS page cache for vectors, payloads, and indexes across
+the cluster. Telemetry reports effective resources, accounting for cgroup
+limits where applicable.
 
-Use `/cluster/telemetry` for a cluster-wide view, and use the collection
-optimizations endpoint to inspect current and historical optimization work.
-Collection memory data separates disk, RAM, and OS page-cache use by component.
-Enable per-collection metrics only when the extra Prometheus label cardinality
-is acceptable.
+Scrape `/metrics?per_collection=true` for a `collection` label on
+`rest_responses_*` and `grpc_responses_*`. `/metrics` can use a dedicated port;
+`cpu_cores_used` reports CPU usage in cores. The references detail zero-valued
+metric emission, transfer monitoring, and audit-log telemetry exclusions.
 
-Audit protected API operations, query audit records across the cluster, and
-propagate a supported tracing header so entries can be correlated with client
-and distributed traces. Request-scoped inference credentials can travel in a
-request header rather than being stored as one shared server credential.
+Audit logs track API operations requiring authentication or authorization.
+The audit log API aggregates entries from all nodes and filters by time range
+or any field value. Supply tracing IDs through `x-request-id`, `x-tracing-id`,
+or `traceparent`; keep IDs at most 256 encoded bytes. Set `audit.output` to
+`stdout` or `stderr` for process streams; its default is `file`.
 
-When debugging replica latency, consider delayed fan-out: a second replica is
-queried only after the first crosses a latency threshold, and the first response
-wins. Use a routing token when deterministic read routing is required.
+Collection snapshots can use Google Cloud Storage or Azure Blob Storage with
+an object key prefix. Snapshot storage settings for S3, GCS, or Azure include
+`timeout_sec`, `connect_timeout_sec`, `max_retries`, and `retry_timeout_sec`.
+Local snapshot recovery is restricted to the server's snapshot directory.
+Snapshot recoveries for the same shard run one at a time.
 
-## Verification checklist
-
-- Confirm server, client, and Helm chart versions independently.
-- Inspect the live collection schema before changing vectors or indexes.
-- Verify whether index options are creation-time or query-time controls.
-- Exercise corrected query edge cases in application tests.
-- Observe queue pressure, optimization status, and component memory after a
-  storage, indexing, or ingestion change.
-- Test rolling-upgrade availability against every collection's replication
-  factor, not only the cluster node count.
-- Check audit and metrics cardinality before enabling high-volume observability.
+Delayed read fan-outs send a slow read to another replica of the same shard
+after a configured latency threshold and use the first available response.
+Send the same routing token on related reads for deterministic replica routing.

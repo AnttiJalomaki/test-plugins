@@ -1,167 +1,368 @@
 # Container, Authentication, Routing, and Context
 
-## Attribute-declared interface bindings (2025-06)
+## Bcrypt input length
 
-Container interface-to-implementation bindings can be declared with the PHP `Bind` attribute instead of only in service-provider registration.
+Source: `12.0.0`.
 
-```php
-#[Bind(RedisEventPusher::class)]
-interface EventPusher {}
-```
+Set `hashing.bcrypt.limit` to `72` to make the bcrypt hasher reject inputs over 72 bytes when creating a hash.
 
-## Closure locations in route listings (2026-03-laravel-12)
+## Cache and session fallback names
 
-`route:list` displays the source file path and line number for closure routes, making those routes traceable from CLI output.
+Source: `13.0-upgrade`.
 
-## Conditional container bindings (2026-07)
+With framework fallback configuration and `APP_NAME="My App"`, the defaults become `my-app-cache-`, `my-app-database-`, and `my-app-session`. To preserve the previous values for that app, set `CACHE_PREFIX=my_app_cache_`, `REDIS_PREFIX=my_app_database_`, and `SESSION_COOKIE=my_app_session`.
 
-The `BindWhen` attribute conditionally binds services into the container.
+## Cache password reset prefix removal
 
-## Container resolution respects default values (12.0-upgrade)
+Source: `2025-07`.
 
-The container no longer injects a resolvable class into an optional class-typed constructor parameter when that parameter has a default value. For `public ?Carbon $date = null`, `resolve()` now leaves `$date` as `null`.
+Cache-backed password brokers no longer use the broker's `prefix` option. Set the broker's `store` option to a dedicated cache store to isolate reset tokens from other cache entries.
 
-## Contextual injection from application context (2025-05)
+## Callback exclusions for signed URLs
 
-The container's `Context` contextual attribute injects a value from Laravel's context repository. `#[Context('trace_id', hidden: true)]` reads from hidden context.
+Source: `12.0.0`.
 
-## Controller middleware exclusions (2026-07)
-
-Controllers can use the `WithoutMiddleware` attribute to declare middleware exclusions.
-
-## Defaults for fluent request data (2025-11)
-
-`Request::fluent()` accepts a default value for a missing input key.
+`hasValidSignatureWhileIgnoring()` accepts a closure that receives each query parameter name. Return `true` for parameters that should be excluded from signature validation.
 
 ```php
-$filters = $request->fluent('filters', ['sort' => 'created_at']);
+$request->hasValidSignatureWhileIgnoring(fn (string $key) => str_starts_with($key, 'utm_'));
 ```
 
-## Deprecated request getter (2026-02)
+## Class parameter defaults and contextual bindings
 
-`Illuminate\Http\Request::get()` is deprecated; use an accessor for the intended input source, such as `input()` or `query()`.
+Source: `12.0-upgrade`.
 
-## Domain route precedence (13.0-upgrade)
+When the service container auto-resolves a class, it now honors declared defaults for class-typed constructor parameters. An optional parameter such as `?Carbon $date = null` can therefore receive `null` where Laravel 11 would have constructed a `Carbon` instance.
 
-Routes with explicit domains are now matched before routes without domains, regardless of their registration order. Applications relying on the previous precedence should review overlapping domain and non-domain routes.
+Source: `laravel-12.0.0-framework-changelog-12-part-002`.
 
-## Duplicate route-name precedence (12.0-upgrade)
+Starting in 12.4, a contextual class binding takes precedence over a constructor parameter's default. With `app()->when(Report::class)->needs(Clock::class)->give(SystemClock::class)`, the container injects `SystemClock` into `Report` even if the constructor declares `?Clock $clock = null`.
 
-Cached and uncached routing now agree when routes share a name: the first registered route wins. Uncached routing previously selected the last registered route.
+Source: `13.0-upgrade`.
 
-## Enum selectors in container attributes (2025-08)
+`Container::call()` uses the nullable class parameter's default when the class has no binding. For example, `$container->call(fn (?\Carbon\Carbon $date = null) => $date)` returns `null` in that case.
 
-The `Bind` attribute accepts a `UnitEnum` for its environment selector, and the `Database` contextual attribute accepts an enum for its connection selector.
+## Conditional container bindings
+
+Source: `2026-07`.
+
+Laravel 13.22 adds `#[BindWhen]` for declaring a container binding that applies only when its condition matches.
+
+Source: `laravel-13-framework-changelog-part-001`.
+
+Starting in 13.24, the container can re-evaluate a `#[BindWhen]` attribute after its condition failed to match. A previous miss can be followed by a match on a later resolution.
+
+## Conditional CORS handling
+
+Source: `2026-01`.
+
+Register `HandleCors::skipWhen(fn ($request) => $request->is('internal/*'))` to bypass the middleware for matching requests.
+
+## Container bindings inferred from return types
+
+Source: `12.0.0`.
+
+Pass a typed factory as the sole argument to `bind()` to use its return type as the service identifier.
 
 ```php
-#[Bind(RedisEventPusher::class, environments: AppEnvironment::Production)]
-interface EventPusher {}
-
-public function __construct(
-    #[Database(DatabaseConnection::Analytics)]
-    private Connection $connection,
-) {}
+$this->app->bind(fn (): Clock => new SystemClock());
 ```
 
-## JSON-preferred health responses (2026-04)
+## Container lifetimes on classes and interfaces
 
-The built-in health route supports JSON responses, and the application builder provides `prefersJsonResponses()` for selecting JSON-preferred response behavior.
+Source: `2025-07`.
 
-## Macroable rate limiting (2026-07)
+Put `#[\Illuminate\Container\Attributes\Singleton]` or `#[\Illuminate\Container\Attributes\Scoped]` on a concrete class resolved by the container. `Singleton` shares one instance for the container's lifetime. `Scoped` shares one instance per request or queue job lifecycle.
 
-`RateLimiter` is macroable, allowing applications to add project-specific rate-limiter helpers.
+Source: `2025-08`.
 
-## Manager extension callback binding (13.0-upgrade)
+`#[Singleton]` and `#[Scoped]` also apply on interfaces. Put `#[Singleton]` alongside `#[Bind(SystemClock::class)]` on a `Clock` interface to share the instance resolved for that interface.
 
-Closures registered through manager `extend()` methods are now bound to the manager. Values previously accessed through another object as `$this` must be captured explicitly with `use (...)`.
+## Context propagation to scheduled tasks
 
-## Middleware-filtered route listings (2025-11)
+Source: `2025-11`.
 
-`route:list` accepts a `--middleware` filter for narrowing its output to routes using a given middleware.
+Scheduled tasks inherit the scheduler's Laravel Context. For example, a scheduled command can read a correlation ID set with `Context::add()` before the task is launched.
 
-```shell
-php artisan route:list --middleware=auth
-```
+## Controller middleware and authorization attributes
 
-## Nested policy discovery (12.0.0)
+Source: `13.0.0`.
 
-Policy auto-discovery now follows parallel nested model and policy namespaces; for example, `App\Models\Admin\User` can discover `App\Policies\Admin\UserPolicy`.
-
-## Nested request merging (12.0-upgrade)
-
-`Request::mergeIfMissing()` now interprets dot notation as a nested array path. A key such as `'user.last_name'` therefore populates nested `user` data instead of creating a literal top-level dotted key.
-
-## Parameter-aware contextual attributes (2026-06)
-
-A contextual attribute's resolution method receives the target reflection parameter, allowing resolution to depend on the parameter to which the attribute is attached.
-
-## Parameter-name route injection (2026-06)
-
-`RouteParameter` can use the name of its attributed parameter, so route injection does not always need a separately repeated parameter name.
-
-## Password reset token expiry units (12.0-upgrade)
-
-`DatabaseTokenRepository` now expects its `$expires` constructor argument in seconds rather than minutes; custom instantiation must convert existing minute values.
-
-## Remembered context values (2025-07)
-
-`Context::remember()` and `Context::rememberHidden()` lazily compute and store a value only when its visible or hidden context key is absent.
+Apply `#[Middleware]` to a controller or action. An action's `#[Authorize]` policy check can reference a route parameter by name.
 
 ```php
-$traceId = Context::remember('trace_id', fn () => (string) Str::uuid());
+use App\Models\Comment;
+use App\Models\Post;
+use Illuminate\Routing\Attributes\Controllers\Authorize;
+use Illuminate\Routing\Attributes\Controllers\Middleware;
+
+#[Middleware('auth')]
+class CommentController
+{
+    #[Middleware('subscribed')]
+    #[Authorize('create', [Comment::class, 'post'])]
+    public function store(Post $post)
+    {
+        // Store the comment.
+    }
+}
 ```
 
-## Request forgery protection (13.0-upgrade)
+Source: `laravel-13-framework-changelog-part-002`.
 
-The CSRF middleware is now `PreventRequestForgery` and also validates request origin through `Sec-Fetch-Site`. `VerifyCsrfToken` and `ValidateCsrfToken` remain deprecated aliases; update direct middleware references and use the new `preventRequestForgery(...)` configuration API.
+Use `middleware` as the named argument to the controller attribute, for example `#[Middleware(middleware: 'auth')]`.
 
-## Response-aware rate limiting (2025-09)
+Source: `2026-04`.
 
-Rate limits can use an `after` callback to inspect the response and decide whether the completed request should count against the limit.
+Child controllers inherit middleware declared with `#[Middleware]` on their parent controller.
+
+Source: `2026-05`.
+
+Middleware declared with `#[Middleware]` now combines with existing controller middleware, so existing declarations still apply when you add attributes.
+
+Source: `2026-07`.
+
+Use `#[WithoutMiddleware]` on a controller action to remove route middleware that would otherwise apply to that action.
 
 ```php
-Limit::perMinute(60)
-    ->after(fn (Response $response) => $response->successful());
+#[\Illuminate\Routing\Attributes\Controllers\WithoutMiddleware('throttle:api')]
+public function index(): array
+{
+    return ['reports' => []];
+}
 ```
 
-## Restricted route unserialization (2026-06)
+## Database password reset token expiry
 
-Routing unserialization now restricts the classes it may instantiate; custom serialized route values can no longer assume arbitrary classes will be restored.
+Source: `12.0-upgrade`.
 
-## Return-type-inferred container bindings (12.0.0)
+The `Illuminate\Auth\Passwords\DatabaseTokenRepository` constructor now takes `$expires` in seconds. If you instantiate it directly, pass `3600` for a one-hour lifetime.
 
-The container can infer the abstract being bound from a concrete closure's declared return type.
+## Disabling guest redirects
+
+Source: `2026-04`.
+
+Pass `$middleware->redirectGuestsTo(null)` in middleware configuration to disable redirects for unauthenticated requests.
+
+## Distinct rate limit keys
+
+Source: `laravel-13-framework-changelog-part-002`.
+
+When a rate limiter returns several limits with distinct `by()` keys, `ThrottleRequests` applies each limit independently.
+
+## Domain route priority
+
+Source: `13.0-upgrade`.
+
+Routes with an explicit domain take matching precedence over routes without a domain, even if the non-domain routes were registered first.
+
+## Duplicate route names
+
+Source: `12.0-upgrade`.
+
+When multiple routes share a name, uncached name lookup now selects the first registered route, matching cached routing. This changes which route calls such as `route('dashboard')` resolve to if they relied on a later registration.
+
+## EncodedParameter backport
+
+Source: `2026-10-laravel-framework-release-notes`.
+
+Laravel 12.70 backports `EncodedParameter`, making it available to applications that also support Laravel 12.
+
+## Enum connections in database injection
+
+Source: `2025-08`.
+
+The `Illuminate\Container\Attributes\Database` parameter attribute accepts enum cases. For example, `#[Database(DatabaseConnection::Analytics)] Connection $analytics` injects the connection named by the string-backed case.
+
+## Enum environments in container bindings
+
+Source: `2025-08`.
+
+The `Illuminate\Container\Attributes\Bind` attribute accepts enum cases for environment selection. For example, `#[Bind(FakeMailer::class, environments: [AppEnvironment::Testing])]` selects the implementation in the environment named by the string-backed case.
+
+## Enum names in environment checks
+
+Source: `2026-09-laravel-framework-release-notes`.
+
+In 13.34, environment checks accept enum cases. For example, `app()->environment(Environment::Production)` can check a string-backed case with the value `production`.
+
+## Filtering route listings by middleware
+
+Source: `2025-11`.
+
+Run `php artisan route:list --middleware=auth` to list routes that use the specified middleware.
+
+## Inbound QUERY routes
+
+Source: `2026-10-laravel-framework-release-notes`.
+
+In 13.35, the router accepts the HTTP `QUERY` method. For example, `Route::match(['QUERY'], '/reports/search', SearchReportsController::class)` registers a search endpoint that accepts `QUERY` requests.
+
+## Inferred route parameter names
+
+Source: `2026-06`.
+
+Omit the name from `#[RouteParameter]` to resolve the route parameter whose name matches the argument. For a route containing `{report}`, use `#[\Illuminate\Container\Attributes\RouteParameter] string $report` on the controller argument.
+
+## Injecting hidden context
+
+Source: `2025-05`.
+
+Use the `Illuminate\Container\Attributes\Context` parameter attribute to inject a context value. For example, `#[Context('tenant_id', hidden: true)] string $tenantId` reads a value stored with the Context facade's `addHidden()` method.
+
+## JSON health checks
+
+Source: `2026-04`.
+
+The built-in health route supports JSON responses. Send `Accept: application/json` from the health check client.
+
+## JSON response preference during bootstrap
+
+Source: `2026-04`.
+
+Call `->prefersJsonResponses()` on the application builder in `bootstrap/app.php` to prefer JSON responses.
+
+## Log channel injection
+
+Source: `laravel-13-framework-changelog-part-002`.
+
+Select a configured channel on a container-injected logger parameter with `#[\Illuminate\Container\Attributes\Log('billing')] \Psr\Log\LoggerInterface $logger`.
+
+## Middleware replacements and placement
+
+Source: `2026-11-laravel-framework-release-notes`.
+
+In 13.40, the application middleware configurator's `$middleware->replace()` accepts an array of replacements.
+
+Source: `2026-11-laravel-framework-release-notes`.
+
+In 13.40, use `$middleware->insertBefore()` or `$middleware->insertAfter()` to place middleware relative to an existing entry.
+
+## Named bindings in Give attributes
+
+Source: `2025-11`.
+
+Use a string container key in `Illuminate\Container\Attributes\Give` to inject a named binding. For example, `#[Give('reports.storage')] Filesystem $storage` resolves the binding registered under `reports.storage`.
+
+## Nested policy discovery
+
+Source: `12.0.0`.
+
+Automatic policy discovery recognizes parallel namespaces under `Models` and `Policies`. A policy at `App\Policies\Admin\PostPolicy` can be discovered for `App\Models\Admin\Post`.
+
+## Password confirmation during time travel
+
+Source: `2025-07`.
+
+Password-confirmation middleware uses Laravel's `Date` clock when checking the age of `auth.password_confirmed_at`. Tests can use `travel()` to exercise confirmation expiry.
+
+## Password reset email subject
+
+Source: `13.0-upgrade`.
+
+The default subject is now `Reset your password`. Update assertions and translation overrides that refer to `Reset Password Notification`.
+
+## Previous route name in the session
+
+Source: `2025-10`.
+
+When the session middleware records the previous URL for a named route, it also records the route name in the session.
+
+## Rate limiter expiry with custom increments
+
+Source: `2026-04`.
+
+Incrementing a rate limit counter by a custom amount preserves its expiry. The fix is also in Laravel 12.57.
+
+## Reflection in contextual attribute resolution
+
+Source: `2026-06`.
+
+Custom contextual attributes can receive a `ReflectionParameter` in `resolve()` to inspect the parameter being injected.
+
+## Remember-me cookie format and password changes
+
+Source: `2026-01`.
+
+The remember-me cookie stores a message authentication code derived from the user's password hash. Custom guards that read the cookie payload need to account for the new field format.
+
+Source: `laravel-12.0.0-framework-changelog-12-part-001`.
+
+Starting in 12.69, the session guard verifies the remember-me cookie against the current password hash before authenticating the user. A password change invalidates previously issued remember-me cookies.
+
+## Remembered context values
+
+Source: `2025-07`.
+
+`Context::remember('tenant_id', fn () => $tenant->id)` retrieves the context entry or computes and stores it if missing. Use `Context::rememberHidden()` for hidden context.
+
+## Request forgery middleware and token verification
+
+Source: `13.0-upgrade`.
+
+`Illuminate\Foundation\Http\Middleware\PreventRequestForgery` uses `Sec-Fetch-Site` to verify the request origin. Update exclusions for the deprecated `VerifyCsrfToken` and `ValidateCsrfToken` aliases to `->withoutMiddleware([PreventRequestForgery::class])` and use `preventRequestForgery()` for middleware configuration.
+
+Source: `laravel-13-release-notes`.
+
+With `PreventRequestForgery`, clients that rely on token-based CSRF verification can continue sending their CSRF tokens.
+
+## Response-based rate limiting
+
+Source: `2025-09`.
+
+Attach `after()` to a rate limit to count a request only when its response matches a predicate. Apply the limiter below with `throttle:missing-orders` to count only 404 responses.
 
 ```php
-$app->bind(fn (): ServiceContract => new Service);
+RateLimiter::for('missing-orders', function ($request) {
+    return Limit::perMinute(10)
+        ->by($request->ip())
+        ->after(fn ($response) => $response->getStatusCode() === 404);
+});
 ```
 
-## Route metadata (2026-06)
+Source: `2026-03-laravel-12`.
 
-Routes can carry metadata, allowing application or tooling annotations to be associated with route definitions.
+The Redis throttle middleware honors a rate limit's `after()` predicate. A response that fails the predicate leaves the limit's request count unchanged.
 
-## Selective log-context removal (2025-03)
+## Route binding fields in Artisan
 
-`Log::withoutContext()` accepts keys to remove only selected values from subsequent log context.
+Source: `13.0.0`.
+
+`php artisan route:list` displays custom binding fields for routes with parameters such as `{post:slug}`.
+
+## Route metadata
+
+Source: `2026-06`.
+
+Routes can carry application-defined metadata that code handling the route can read.
+
+## Same-origin redirects
+
+Source: `2025-10`.
+
+Call `redirect($destination)->enforceSameOrigin()` to restrict the redirect to the current request's origin.
+
+## Scoped context
+
+Source: `2025-03`.
+
+Use `Context::scope()` for context that should apply only during a callback. When the callback exits, Laravel restores the surrounding context.
 
 ```php
-Log::withoutContext(['tenant_id', 'trace_id']);
+Context::scope(function () {
+    Context::add('tenant_id', 42);
+    Log::info('Import started');
+});
 ```
 
-## Server-provided application base paths (2025-09)
+## Session regeneration on login
 
-Application bootstrap may read `APP_BASE_PATH` from `$_SERVER`, allowing a host or bootstrap wrapper to set the base path before the application is loaded.
+Source: `2025-10`.
 
-```php
-$_SERVER['APP_BASE_PATH'] = '/srv/application';
-```
+`Auth::login($user)` regenerates the session ID and CSRF token when using the session guard. A client that submits the previous CSRF token after login must refresh it.
 
-## String bindings in `Give` (2025-11)
+## Source locations for closure routes
 
-The container's `Give` attribute accepts string service bindings in addition to class names.
+Source: `2026-03-laravel-12`.
 
-```php
-public function __construct(
-    #[Give('cache.store')] private Repository $cache,
-) {}
-```
+`php artisan route:list` shows the source file and line number for closure routes.

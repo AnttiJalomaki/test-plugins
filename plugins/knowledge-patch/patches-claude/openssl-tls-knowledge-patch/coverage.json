@@ -1,8 +1,10 @@
 {
   "patch": "openssl-tls-knowledge-patch",
-  "merged_at": "2026-07-15T02:58:38Z",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T00:45:15Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "3.3.0": {
@@ -35,12 +37,32 @@
       "codex": "gaps",
       "build": "included"
     },
-    "current-cli-and-config": {
-      "kind": "unversioned",
+    "3.0.21": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "quic-api": {
+    "3.4.6": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "3.5.7": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "3.6.3": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.0.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "current-cli-and-config": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -50,12 +72,17 @@
       "codex": "gaps",
       "build": "included"
     },
-    "security-advisories": {
+    "project-news": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "project-news": {
+    "quic-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "security-advisories": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -64,7 +91,19 @@
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "2026-09-openssl-openssl-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-openssl-openssl-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "4.0.1"
+  ]
 }

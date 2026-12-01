@@ -1,110 +1,243 @@
 # Dependency injection
 
-## Yield cleanup and scopes
+## Yield scopes and resource cleanup
 
-### Response-lifetime cleanup
+### Cleanup scope and nested dependencies
 
-FastAPI 0.118.0 (`2025-09`) defers default `yield` dependency teardown and
-`UploadFile` closure until after the response is sent. Streaming code can use a
-yielded database session or similar resource for the full response.
+Source: `2025-11`, `dependency-lifecycle`.
 
-### Explicit scopes
-
-FastAPI 0.121 (`2025-11`) adds `scope` to `Depends()` for dependencies that
-yield. `scope="function"` cleans up after the operation returns but before the
-response is sent. `scope="request"` keeps the resource alive until after the
-response. FastAPI 0.121.1 also fixes top-level function-scoped dependencies.
+FastAPI 0.121.0 adds `scope` to `Depends()` for dependencies that use `yield`. Use `scope="function"` for teardown after the path operation returns and before FastAPI sends the response (including parameterless top-level dependencies as of 0.121.1), or `scope="request"` for teardown after the response is sent.
 
 ```python
+from io import StringIO
 from typing import Annotated
+
 from fastapi import Depends, FastAPI
 
 app = FastAPI()
 
-def session():
-    value = open_session()
-    try:
-        yield value
-    finally:
-        value.close()
 
-@app.get("/items")
-def items(value: Annotated[Session, Depends(session, scope="function")]):
-    return read_items(value)
+def get_buffer():
+    with StringIO("ready") as buffer:
+        yield buffer
+
+
+@app.get("/status")
+def status(buffer: Annotated[StringIO, Depends(get_buffer, scope="function")]):
+    return {"status": buffer.read()}
 ```
 
-### Scope nesting
+A request-scoped `yield` dependency can use a `yield` sub-dependency only if the sub-dependency is also request-scoped. A function-scoped `yield` dependency can use either scope, so a sub-dependency can stay open through the cleanup of the dependency that uses it. [Scope for sub-dependencies](https://fastapi.tiangolo.com/tutorial/dependencies/dependencies-with-yield/#scope-for-sub-dependencies)
 
-A request-scoped dependency may use only request-scoped children. A
-function-scoped dependency may use function- or request-scoped children. This
-rule preserves reverse-order teardown: a parent can still use its children in
-its exit code (`dependency-lifecycle`).
+### Response timing, streaming resources, and background tasks
 
-Do not put a function-scoped child below a request-scoped parent.
+Source: `fastapi-release-notes-part-003`, `2025-09`.
 
-### Caching
+FastAPI 0.106.0 moves cleanup for `yield` dependencies before the response is sent, allowing a teardown `HTTPException` to determine the response. On 0.106.0 through 0.117.x, pass IDs or other independent data to background tasks and open resources such as database sessions inside the task. [Release notes](https://fastapi.tiangolo.com/release-notes/#01060-2023-12-25)
 
-FastAPI 0.123 (`2025-11`) restores ordinary dependency caching only for an
-unscoped dependency tree with no scoped descendants. A dependency that has a
-scope, or has a scoped descendant, does not follow the normal unscoped cache
-path.
+FastAPI 0.118.0 runs teardown for dependencies with `yield` after sending the response and keeps uploaded files open until then. A `StreamingResponse` iterator can read from an `UploadFile` or use a resource yielded by a dependency while it streams the body.
 
-### Exceptions after `yield`
+### Exceptions caught by yield dependencies
 
-An operation exception is thrown back into its `yield` dependencies. Since
-FastAPI 0.110.0, catching and swallowing it does not forward it automatically;
-this can produce a `500` without useful server logging. Re-raise the original
-or raise a replacement HTTP exception (`dependency-lifecycle`).
+Source: `dependency-lifecycle`.
+
+FastAPI 0.110.0 removed automatic forwarding of exceptions caught in a dependency with `yield`. Use bare `raise` after logging or rollback to propagate the original exception. [Exception handling in yield dependencies](https://fastapi.tiangolo.com/advanced/advanced-dependencies/#dependencies-with-yield-and-except-technical-details)
+
+### Yield dependency cleanup under load
+
+Source: `fastapi-release-notes-part-004`.
+
+FastAPI 0.82.0 lets the cleanup of synchronous dependencies with `yield` run even when the thread pool capacity limiter is saturated. This fixes deadlocks when cleanup needs to return a database connection to its pool. [Release notes](https://fastapi.tiangolo.com/release-notes/#0820-2022-09-04)
+
+### Dependency cleanup on cancellation
+
+Source: `2026-11-fastapi-fastapi-release-notes`.
+
+FastAPI 0.162.5 fixes cleanup of synchronous dependencies on cancellation. Use 0.162.7 or later for the corresponding fix to async `yield` dependencies. [Synchronous cleanup](https://github.com/fastapi/fastapi/pull/16734) · [Asynchronous cleanup](https://github.com/fastapi/fastapi/pull/16739)
+
+### Context variables in yield dependencies
+
+Source: `fastapi-release-notes-part-004`.
+
+FastAPI 0.74.0 preserves the context across `yield` in async dependencies. A dependency can call `token = state.set(value)` before yielding and `state.reset(token)` in its `finally` block. [Release notes](https://fastapi.tiangolo.com/release-notes/#0740-2022-02-17)
+
+## Concurrency, caching, and callable inspection
+
+### Dependency concurrency limits
+
+Source: `2026-11-fastapi-fastapi-release-notes`.
+
+FastAPI 0.163.0 adds `Depends(max_concurrency=...)` to cap concurrent use of a dependency. [Release change](https://github.com/fastapi/fastapi/pull/16746)
 
 ```python
-def guard():
-    try:
-        yield
-    except InternalError:
-        logger.exception("request failed")
-        raise
+from typing import Annotated
+
+from fastapi import Depends, FastAPI
+
+app = FastAPI()
+
+
+async def get_status() -> str:
+    return "ready"
+
+
+@app.get("/")
+async def read_status(
+    status: Annotated[str, Depends(get_status, max_concurrency=4)],
+):
+    return {"status": status}
 ```
 
-## Callable dependencies and annotations
+### Cache reuse for unscoped dependencies
 
-FastAPI 0.123.5 (`2025-11`) supports `functools.partial()` and wrapped
-dependables, including forward-reference annotations. Follow-up 0.123.x fixes
-cover combined partial/wrapped synchronous and asynchronous callables and a
-callable class supplied as the class itself rather than an instance.
+Source: `2025-11`.
+
+FastAPI 0.123.0 restores request-local cache reuse for dependencies whose dependency trees use no scopes.
+
+### Partial and wrapped callables
+
+Source: `2025-11`.
+
+FastAPI 0.123.5 accepts `functools.partial()` in `Depends()` and resolves forward references on functions decorated with `functools.wraps()`. FastAPI 0.123.6 fixes combinations of wrapping and partial application for synchronous and asynchronous functions and classes used as dependencies or path operations.
 
 ```python
 from functools import partial
 from typing import Annotated
+
 from fastapi import Depends, FastAPI
 
-def require_role(role: str) -> str:
-    return role
+app = FastAPI()
 
-require_admin = partial(require_role, "admin")
 
-@app.get("/admin")
-def admin(role: Annotated[str, Depends(require_admin)]):
-    return {"role": role}
+def format_name(prefix: str, name: str) -> str:
+    return prefix + name
+
+
+@app.get("/hello")
+def greet(message: Annotated[str, Depends(partial(format_name, "Hello "))]):
+    return {"message": message}
 ```
 
-FastAPI 0.124.2 (`2025-12`) resolves unevaluated string annotations and types
-imported only under `TYPE_CHECKING`. FastAPI 0.128.1 extends the fix to Python
-3.14's PEP 649 annotation behavior. FastAPI 0.124.1 also handles fields when
-Pydantic enables `arbitrary_types_allowed=True`.
+### Class dependencies that define `__call__`
 
-## Injected responses
+Source: `2025-11`.
 
-FastAPI 0.128.2 (`2025-12`) lets a dependency-bound parameter retain the
-precise `Response` annotation:
+FastAPI 0.123.10 fixes using `Depends(MyClass)` to inject a newly constructed instance when `MyClass` defines `__call__`.
+
+### Inferred generic dependencies
+
+Source: `fastapi-release-notes-part-003`.
+
+FastAPI 0.110.1 fixes argument-less `Depends()` for parameterized generic classes. The parameter annotation can supply the dependency. [Release notes](https://fastapi.tiangolo.com/release-notes/#01101-2024-04-02)
+
+```python
+from typing import Generic, TypeVar
+
+from fastapi import Depends, FastAPI
+from typing_extensions import Annotated
+
+app = FastAPI()
+T = TypeVar("T")
+
+
+class Store(Generic[T]):
+    def __init__(self, namespace: str = "public"):
+        self.namespace = namespace
+
+
+@app.get("/store")
+def read_store(store: Annotated[Store[int], Depends()]):
+    return {"namespace": store.namespace}
+```
+
+### Hashable dependency markers
+
+Source: `2025-11`.
+
+Starting in FastAPI 0.121.3, the objects returned by `Depends()` and `Security()` are hashable, so tooling can use them as dictionary keys or set members.
+
+### Parameter and dependency marker factories
+
+Source: `fastapi-release-notes-part-005`.
+
+Starting in FastAPI 0.22.0, the top-level `Path`, `Query`, `Header`, `Cookie`, `Body`, `Form`, `File`, `Depends`, and `Security` imports are factories that return marker instances. Use the underlying marker classes when subclassing or calling `isinstance()`. [Release notes](https://fastapi.tiangolo.com/release-notes/#0220-2019-05-16)
+
+## Injected response and connection objects
+
+### Response objects supplied by dependencies
+
+Source: `2025-12`.
+
+FastAPI 0.128.2 accepts `Annotated[Response, Depends(...)]` so a dependency can supply the object for a `Response`-typed parameter. [Release change](https://github.com/fastapi/fastapi/pull/14794)
 
 ```python
 from typing import Annotated
+
 from fastapi import Depends, FastAPI, Response
 
-def text_response() -> Response:
+app = FastAPI()
+
+def make_message() -> Response:
     return Response("ready", media_type="text/plain")
 
-@app.get("/ready")
-def ready(response: Annotated[Response, Depends(text_response)]):
+@app.get("/message")
+def message(response: Annotated[Response, Depends(make_message)]) -> Response:
     return response
 ```
+
+### One dependency for HTTP and WebSocket connections
+
+Source: `fastapi-release-notes-part-004`.
+
+Starting in FastAPI 0.61.0, a dependency can declare an `HTTPConnection` parameter to access application state from either an HTTP request or a WebSocket. Use `Depends(get_region)` on either kind of route after setting `app.state.region`. [Release notes](https://fastapi.tiangolo.com/release-notes/#0610-2020-08-09)
+
+```python
+from starlette.requests import HTTPConnection
+
+
+def get_region(connection: HTTPConnection):
+    return connection.app.state.region
+```
+
+## Router and application lifespans
+
+### Lifespans on nested routers
+
+Source: `fastapi-release-notes-part-002`.
+
+Starting in FastAPI 0.112.2, `include_router()` merges lifespan contexts from included routers, including routers nested through another router. Use `APIRouter(lifespan=...)` to run a router's setup and cleanup with the application's lifespan. [Release notes](https://fastapi.tiangolo.com/release-notes/#01122-2024-08-24)
+
+```python
+from contextlib import asynccontextmanager
+
+from fastapi import APIRouter, FastAPI
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    app.state.ready = True
+    try:
+        yield
+    finally:
+        app.state.ready = False
+
+
+child = APIRouter(lifespan=lifespan)
+parent = APIRouter()
+parent.include_router(child)
+
+app = FastAPI()
+app.include_router(parent)
+```
+
+### Router lifecycle callbacks
+
+Source: `2025-12`.
+
+FastAPI 0.128.6 fixes callback handling for `APIRouter(on_startup=..., on_shutdown=...)`. [Release change](https://github.com/fastapi/fastapi/pull/14873)
+
+### Lifespan hooks for mounted applications
+
+Source: `dependency-lifecycle`.
+
+FastAPI runs startup and shutdown hooks only for the main application. Put setup and cleanup that mounted applications depend on in the main application's lifespan. [Sub-applications](https://fastapi.tiangolo.com/advanced/events/#sub-applications)

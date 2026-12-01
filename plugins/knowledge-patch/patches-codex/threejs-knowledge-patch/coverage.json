@@ -2,9 +2,9 @@
   "patch": "threejs-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-07-29T16:14:12Z",
+  "built_at": "2026-12-01T02:47:31Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "r173": {
@@ -72,8 +72,33 @@
       "codex": "gaps",
       "build": "included"
     },
+    "docs": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "github-releases-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "github-releases-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "migration-guide": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "migration-guide-r173-r185": {
       "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-three-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }

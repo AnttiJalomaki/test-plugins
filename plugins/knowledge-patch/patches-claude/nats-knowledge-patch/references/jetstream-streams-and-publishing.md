@@ -1,26 +1,203 @@
 # JetStream Streams and Publishing
 
-## Request validation and ingest buffering
+## API validation and compatibility
 
-### Strict requests by default
+### Strict JetStream API decoding and defaults
 
-Since 2.12.0, JetStream strict mode is enabled by default. JSON requests with
-unknown fields are rejected instead of merely logged. Update invalid clients;
-use the following only as a temporary compatibility switch:
+**2.11.0-update-2:**
 
-```text
+Enable `strict` in the server's `jetstream` block to reject JetStream API requests containing unknown JSON fields.
+
+```conf
+jetstream {
+  strict: true
+}
+```
+
+**2.12.0:**
+
+JetStream now returns an error for requests with unknown JSON fields. Correct the request or update the client library, or temporarily restore permissive decoding during the migration.
+
+```conf
 jetstream {
   strict: false
 }
 ```
 
-### Core publish backpressure
+### Pedantic stream and consumer configuration (2.11.0-update-2)
 
-Since 2.11.0, Core NATS publishing into JetStream is bounded per stream by
-`max_buffered_size` (default `128MB`) and `max_buffered_msgs` (default `10,000`).
-Earlier unbounded assumptions are unsafe. Exceeding either limit may drop
-messages and return `429 JSStreamTooManyRequests`. JetStream publishers that
-wait for PubAcks should not normally hit this buffer limit.
+Use pedantic mode when reconciling an asset against a desired configuration. Stream and consumer creates and updates fail if applying server defaults would change the requested configuration. [Change #5245](https://github.com/nats-io/nats-server/pull/5245)
+
+### Asset and request API levels
+
+**2.11.0:**
+
+NATS 2.11 advertises JetStream API level `1`. Stream and consumer metadata expose the hosting server's version and API level in `_nats.ver` and `_nats.level`. Use `_nats.req.level` to check the level needed by the asset configuration. For example, per-message TTL and subject delete markers require level `1`.
+
+**2.12.0-update-2:**
+
+Set `Nats-Required-Api-Level` on a JetStream API request to declare the minimum API level the server must support to handle it. Version 2.12 raises the server API level to `2`. [Change #7157](https://github.com/nats-io/nats-server/pull/7157)
+
+```text
+Nats-Required-Api-Level: 2
+```
+
+### JetStream API request priority (2.14.0-update-2)
+
+Account info and stream and consumer info and list requests use a separate queue with lower priority than create, update, and delete requests. [Change #7898](https://github.com/nats-io/nats-server/pull/7898)
+
+## Expiration and subject delete markers
+
+### Per-message JetStream expiration (2.11.0)
+
+Enable `allow_msg_ttl` at stream creation or on an existing stream. The opt-in is irreversible for that stream. Publish with `Nats-TTL: 60` or `Nats-TTL: 1m` to expire the message relative to its stream timestamp. `Nats-TTL: never` exempts it from time-based expiration, including `MaxAge`. The PubAck rejects malformed and subsecond values, including zero, with `10165`, and returns `10166` for direct publishes carrying the header to a stream with TTL disabled.
+
+### Subject delete markers (2.11.0)
+
+Set `subject_delete_marker_ttl` to at least one second to get a marker when age-based expiration removes the last message on a subject. Both stream `MaxAge` and per-message TTL expiration yield `Nats-Marker-Reason: MaxAge`; the marker itself carries a Go duration in `Nats-TTL`, such as `1m0s`. Enable rollups and allow purges, especially when creating or updating in pedantic mode. The server raises shorter finite message TTLs to the marker TTL and rewrites their stored `Nats-TTL` in integer seconds. Streams limited to one message per subject are exempt from that floor.
+
+```json
+{"name":"EVENTS","subjects":["events.>"],"allow_msg_ttl":true,"subject_delete_marker_ttl":60000000000,"allow_rollup_hdrs":true,"deny_purge":false}
+```
+
+### TTL on sources and mirrors (2.11.0)
+
+Sources and mirrors accept replicated messages carrying `Nats-TTL` even with TTL disabled locally. Enable `allow_msg_ttl` on the receiving stream to enforce the header there. A stream with sources can generate its own expiration markers. Mirror configurations reject `subject_delete_marker_ttl`.
+
+## Atomic and fast batch publishing
+
+### Atomic batch publishing (2.12.0)
+
+Set `allow_atomic` on the stream to opt in at JetStream API level 2. Request the first message with a batch ID of up to 64 characters and sequence `1`, then reuse the ID and increment the sequence for each entry. The first request returns an empty reply or an error, intermediate publishes can request empty replies, and `Nats-Batch-Commit: 1` stores the final message and returns a PubAck with `batch`, `count`, and the final stream sequence.
+
+```json
+{"name":"ORDERS","subjects":["orders.>"],"allow_atomic":true}
+```
+
+```sh
+nats req orders.created 'created' -H 'Nats-Batch-Id: order-42' -H 'Nats-Batch-Sequence: 1'
+nats req orders.ready 'ready' -H 'Nats-Batch-Id: order-42' -H 'Nats-Batch-Sequence: 2' -H 'Nats-Batch-Commit: 1'
+```
+
+### Atomic batch checks and abandonment (2.12.0)
+
+The server checks preconditions against stream state just before commit. Put `Nats-Expected-Last-Sequence` on the first entry only, and use `Nats-Expected-Last-Subject-Sequence` only for a subject that no earlier entry in the batch writes. Sequence gaps, failed preconditions, `Nats-Msg-Id`, and `Nats-Expected-Last-Msg-Id` reject the whole batch in 2.12.0.
+
+A batch holds up to 1,000 messages and is abandoned after 10 idle seconds without an error reply. Watch for advisory type `io.nats.jetstream.advisory.v1.stream_batch_abandoned`, which carries the batch ID and reason. Mirrors and sources copy the resulting messages without applying the original batch checks.
+
+### Fast batch publishing (2.14.0)
+
+Enable `AllowBatchPublish` on a standalone or replicated stream to use flow-controlled batch publishing. The server checks publish preconditions per message and ingests messages as the batch arrives. [ADR-50](https://github.com/nats-io/nats-architecture-and-design/blob/main/adr/ADR-50.md#fast-ingest-batch-publishing)
+
+### End-of-batch commits
+
+**2.14.0:**
+
+Atomic and fast batches accept an end-of-batch control message that commits the batch without adding the final control message to the stream.
+
+**2.14.0-update-2:**
+
+After sending the last data message in an atomic batch, set this header on the separate commit request. [Change #7403](https://github.com/nats-io/nats-server/pull/7403)
+
+```text
+Nats-Batch-Commit: eob
+```
+
+### Fast batch sequence-gap reports (2026-10-nats-io-nats-server-release-notes)
+
+Fast batch publishing now reports backward sequence gaps as well as forward gaps. Clients that consume gap reports should handle both directions. [Change #8699](https://github.com/nats-io/nats-server/pull/8699)
+
+## Publish preconditions and direct reads
+
+### Subject selection for a sequence precondition (2.11.0-update-2)
+
+Pair `Nats-Expected-Last-Subject-Sequence-Subject` with `Nats-Expected-Last-Subject-Sequence` to check a different subject when publishing. For example, on a publish to `orders.events`, these headers require that the last message on `orders.revision` has stream sequence 42.
+
+```text
+Nats-Expected-Last-Subject-Sequence: 42
+Nats-Expected-Last-Subject-Sequence-Subject: orders.revision
+```
+
+### Direct stream multi-get (2.11.0-update-2)
+
+JetStream direct multi-get retrieves multiple messages from a stream in one request. [ADR-31](https://github.com/nats-io/nats-architecture-and-design/blob/main/adr/ADR-31.md)
+
+## Counter streams
+
+### Counter configuration, increments, and reads
+
+**2.12.0:**
+
+Set `allow_msg_counter` at stream creation to make every subject an independent counter at API level 2. Use Limits retention with discard-old behavior and leave per-message TTL disabled. Mirrors copy counter messages verbatim.
+
+```json
+{"name":"COUNTERS","subjects":["count.>"],"allow_msg_counter":true}
+```
+
+Publish a signed integer delta in `Nats-Incr`. Counter streams require it and reject rollups and publish preconditions. Both the stored message body and the PubAck have a string `val` field for the new arbitrary-precision total. Read the last message for the subject to get its current value.
+
+```sh
+nats req count.hits '' -J -H 'Nats-Incr: +2'
+```
+
+### Counter aggregation and resets (2.12.0)
+
+A counter stream can merge upstream counter subjects through source subject transforms. `Nats-Counter-Sources` retains each source stream and original subject's last value, so the receiving stream applies the change in total even when updates were missed or a source was removed and re-added. Reset an upstream counter by publishing a delta equal to the negative of its current total, then optionally purge entries before the reset. A subject purge alone resets a standalone counter but leaves downstream totals intact.
+
+## Scheduled publishing
+
+### Schedules, expiration, and generated messages
+
+**2.12.0:**
+
+Set `allow_msg_schedules` at JetStream API level 2 and give each schedule a unique subject in the same stream as its target. A later publish to that schedule subject replaces the prior schedule. This opt-in can be added to an existing stream and is permanent.
+
+```json
+{"name":"SCHEDULES","subjects":["schedules.>","deliveries"],"allow_msg_schedules":true,"allow_msg_ttl":true}
+```
+
+```sh
+nats pub -J schedules.deliveries.order42 'order 42' \
+  -H 'Nats-Schedule: @at 2030-01-15T12:00:00Z' \
+  -H 'Nats-Schedule-Target: deliveries' \
+  -H 'Nats-Schedule-TTL: 5m'
+```
+
+`@at` takes an RFC3339 timestamp and fires immediately if overdue, including after a restart. `Nats-TTL` limits how long the schedule itself stays eligible to fire. With `allow_msg_ttl` enabled, `Nats-Schedule-TTL` sets `Nats-TTL` on the generated message. Generated messages identify the schedule subject in `Nats-Scheduler` and carry `Nats-Schedule-Next`, which is `purge` for a one-off or the next invocation time for a recurring schedule.
+
+### Recurring schedules and subject sampling (2.12.0)
+
+Use `Nats-Schedule: @hourly`, `Nats-Schedule: @every 5m`, or a six-field UTC cron expression with seconds first. Set `Nats-Schedule-Source` to a concrete subject to publish its latest stored message to the target on each run.
+
+### Scheduled subject rollups (2.14.0)
+
+Set `Nats-Schedule-Rollup` on the schedule message to apply a rollup when the generated message is published to the target subject.
+
+## Retention, rollups, and deduplication
+
+### Rollups at the per-subject discard limit (2.14.0-update-2)
+
+A rollup publish can succeed even when a stream has reached its `discard_new_per_subject` limit. [Change #7974](https://github.com/nats-io/nats-server/pull/7974)
+
+### Switching to Interest retention with no consumers (2026-09-nats-io-nats-server-release-notes)
+
+When a stream with no consumers is switched to Interest retention, JetStream removes its existing messages because there is no consumer interest. [2.14.7 release notes](https://github.com/nats-io/nats-server/releases/tag/v2.14.7)
+
+### Deduplication for sourced streams (2.14.0)
+
+A stream with sources can now disable deduplication or deduplicate messages arriving from multiple upstream streams.
+
+### Last deduplication ID after restart (2026-09-nats-io-nats-server-release-notes)
+
+JetStream restores the stream's last deduplication message ID after a restart even if the last message is outside the deduplication window. [2.14.7 release notes](https://github.com/nats-io/nats-server/releases/tag/v2.14.7)
+
+## Ingest buffering
+
+### Stream ingest queue limits
+
+**2.11.0:**
+
+Each stream now buffers up to 10,000 messages or 128 MB by default. Excess Core NATS publishes into the stream can be dropped, and JetStream publishers can receive `429 JSStreamTooManyRequests`. Waiting for PubAcks limits outstanding publishes. Tune the queue in the server's JetStream block if logs report excessive stream ingest.
 
 ```text
 jetstream {
@@ -29,147 +206,6 @@ jetstream {
 }
 ```
 
-## Per-message TTL
+**2.12.0-update-2:**
 
-Since 2.11.0, a stream must opt in with `AllowMsgTTL`; publishers may then set
-`Nats-TTL` to integer seconds, a Go duration such as `1h`, or `never`.
-
-```go
-StreamConfig{AllowMsgTTL: true}
-```
-
-`never` exempts the message from stream `MaxAge`. Invalid or sub-second values
-reject and discard the publish. `AllowMsgTTL` cannot be disabled after it is
-enabled.
-
-Sources and mirrors always accept and store an incoming `Nats-TTL` header, but
-expire that message only if their own `AllowMsgTTL` is enabled. A direct publish
-with `Nats-TTL` to a stream that has not enabled the feature is rejected.
-
-## Subject delete markers
-
-Since 2.11.0, `SubjectDeleteMarkerTTL` creates a marker when age-based removal
-deletes the final message for a subject. The marker carries:
-
-```text
-Nats-Marker-Reason: MaxAge
-Nats-TTL: 1m0s
-```
-
-Delete and purge API calls do not create markers, and mirrors cannot enable the
-setting. It requires roll-ups and purge permission. Normal create or update
-requests enable `AllowRollup` and clear `DenyPurge`; pedantic requests fail
-instead.
-
-Except when `MaxMsgsPer` is `1`, the marker TTL is also the minimum effective
-per-message TTL. Smaller TTLs are accepted but clamped, and the stored
-`Nats-TTL` header is rewritten.
-
-## Atomic stream batch publishing
-
-Since 2.12.0, `AllowAtomicPublish` enables all-or-nothing batches. It requires
-API level 2, is incompatible with asynchronous persistence, and cannot be
-enabled on mirrors.
-
-```go
-StreamConfig{AllowAtomicPublish: true}
-```
-
-Every message carries the same batch ID and a contiguous sequence. The first
-publish must be a request, and the final stored message adds the commit header:
-
-```text
-Nats-Batch-Id: order-42
-Nats-Batch-Sequence: 3
-Nats-Batch-Commit: 1
-```
-
-Only the final message gets a normal PubAck. Its `batch` and `count` fields
-identify the committed batch. A batch is limited to 1,000 messages, expires
-after 10 idle seconds, and rejects `Nats-Msg-Id` and
-`Nats-Expected-Last-Msg-Id`. Abandonment emits:
-
-```text
-io.nats.jetstream.advisory.v1.stream_batch_abandoned
-```
-
-## Fast and end-of-batch publishing
-
-Since 2.14.0, `AllowBatchPublish` enables flow-controlled, high-throughput
-publishing to replicated or non-replicated streams. It applies per-message
-consistency checks without atomic publishing's intermediate staging.
-
-```go
-StreamConfig{AllowBatchPublish: true}
-```
-
-Both atomic and fast batches can commit with an EOB message that is not itself
-persisted.
-
-## Distributed counter streams
-
-Since 2.12.0, `AllowMsgCounter` makes each subject an arbitrary-precision signed
-counter. Every publish must carry `Nats-Incr` as a signed integer. The server
-replaces the body with `{"val":"..."}` and returns the same total in the PubAck.
-
-```go
-StreamConfig{AllowMsgCounter: true}
-```
-
-```bash
-nats req counter.hits '' -J -H 'Nats-Incr:+2'
-```
-
-Counter mode is creation-only, requires Limits retention and API level 2, and
-is incompatible with mirrors, DiscardNew, per-message TTL, message schedules,
-and publishes without a counter increment.
-
-Sourced aggregate counters track each upstream total in `Nats-Counter-Sources`
-and apply its delta. Aggregation remains eventually consistent across missed
-source messages. Reset one source's contribution with a compensating negative
-increment: purge does not replicate, and roll-up would destroy the combined
-counter.
-
-## JetStream message schedules
-
-Since 2.12.0, `AllowMsgSchedules` lets one stored record produce a delayed,
-recurring, or sampled message on another subject in the same stream. Each
-schedule requires a unique subject. `Nats-Schedule` accepts:
-
-- `@at <RFC3339>`;
-- a six-field UTC cron expression or alias such as `@hourly`; or
-- a Go-duration interval such as `@every 5m`.
-
-```go
-StreamConfig{
-    AllowMsgSchedules: true,
-    AllowMsgTTL:       true,
-}
-```
-
-```bash
-nats pub -J schedules.orders.once \
-  -H 'Nats-Schedule: @at 2025-10-01T12:00:00Z' \
-  -H 'Nats-Schedule-Target: orders' \
-  -H 'Nats-Schedule-TTL: 5m' \
-  'body'
-```
-
-`Nats-Schedule-Source` republishes the latest message on a sampled subject.
-`Nats-Schedule-TTL` becomes `Nats-TTL` on generated messages, whereas
-`Nats-TTL` on the schedule record limits the schedule itself. A past `@at`
-fires immediately.
-
-Schedule mode requires API level 2. It may be enabled but not disabled on an
-existing stream and is rejected on sources and mirrors.
-
-Since 2.14.0, `Nats-Schedule-Rollup` applies a roll-up to a generated message in
-the same way `Nats-Schedule-TTL` applies its TTL. Streams with sources may also
-disable deduplication, and fan-in streams may deduplicate across sources.
-
-## Whole-subject transforms
-
-Since 2.12.0, subject transforms support `partition(n)`, which deterministically
-partitions from the whole subject, and `random(n)`, which selects a random
-number up to `n`. The older multi-argument `partition(n, …)` remains available
-for selected subject tokens.
+The default `max_buffered_msgs` is now 100,000 messages per stream. [Change #6633](https://github.com/nats-io/nats-server/pull/6633)

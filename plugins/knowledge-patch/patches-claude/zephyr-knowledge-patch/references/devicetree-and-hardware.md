@@ -1,222 +1,335 @@
 # Devicetree and Hardware Description
 
-Entries are grouped by developer task and alphabetized by topic. The
-parenthetical identifier records the exact source batch for each item.
+Guidance is grouped by task. Parenthetical batch identifiers scope each change;
+retain that scope when applying a migration or interpreting a default.
 
-## ADC bindings and clocks (migration-4.3)
+## Binding syntax, macros, and include paths
 
-The Silabs IADC driver and compatible move from `iadc_gecko.c` and `silabs,gecko-iadc` to `adc_silabs_iadc.c` and `silabs,iadc`. STM32 ADC nodes now require `clock-names` matching `clocks`, using `adcx` for the register clock, `adc-ker` for the kernel source, and, where applicable, `adc-pre` for the RCC prescaler.
+### Devicetree binding defaults
 
-## Additional removals and binding deprecations (4.3.0)
+(4.4.0)
 
-Devicetree's base `status` enum no longer accepts `ok`, STM32 LPTIM clock selection must move from `CONFIG_STM32_LPTIM_CLOCK_LSI`/`CONFIG_STM32_LPTIM_CLOCK_LSE` to Devicetree, and `maxim,ds3231` is deprecated in favor of `maxim,ds3231-rtc`.
+Zephyr 4.4 rejects binding defaults for `status`, `#address-cells`, and `#size-cells`. Move the required values into the affected Devicetree nodes.
 
-## Architecture current-pointer hooks (4.1.0)
+### Devicetree binding include filenames
 
-Architecture ports can provide a custom current-thread implementation with `CONFIG_ARCH_HAS_CUSTOM_CURRENT_IMPL`. RISC-V can keep the current-thread pointer in the global pointer register with `CONFIG_RISCV_CURRENT_VIA_GP`.
+(4.2.0-guide)
 
-## Architecture Kconfig changes (migration-4.2)
+Update out-of-tree binding `include:` references to `cirrus,cs43l22.yaml` and `andestech,atcspi200.yaml` where applicable. For DMA controller binding includes using the `xilinx` prefix, use the filename matching the full compatible string with its `xlnx` prefix.
 
-`CONFIG_SRAM_VECTOR_TABLE` now additionally depends on `CONFIG_XIP`, `CONFIG_ARCH_HAS_VECTOR_TABLE_RELOCATION`, and `CONFIG_ROMSTART_RELOCATION_ROM`. Rename the x86-only `CONFIG_DEBUG_INFO` option to `CONFIG_X86_DEBUG_INFO`.
+### Devicetree boolean properties across driver instances
 
-## Architecture support and execution protection (4.2.0)
+(4.1.0-update-2)
 
-Zephyr gains initial Renesas RX support, including `rsk_rx130` and a QEMU-based target, while NIOS2 support is removed. With `CONFIG_ARM_MPU_PXN` and `CONFIG_USERSPACE`, `__ramfunc` and `__ram_text_reloc` are privileged-execute-never, so privileged code can no longer execute from those regions.
+Use `DT_ANY_INST_HAS_BOOL_STATUS_OKAY(wakeup_source)` in a preprocessor condition to include driver code when at least one enabled instance of `DT_DRV_COMPAT` sets `wakeup-source`.
 
-## AXP MFD and nRF ETR configuration (migration-4.3)
+### Devicetree enum-array checks
 
-The combined `MFD_AXP192_AXP2101` symbol is removed; select `MFD_AXP192` or `MFD_AXP2101` for the corresponding device. The nRF ETR driver moved under debug: rename `NRF_ETR*` symbols to `DEBUG_NRF_ETR*` and explicitly enable `DEBUG_DRIVER`.
+(migration-4.2)
 
-## Clock-control bindings (migration-4.4)
+`DT_ENUM_HAS_VALUE` and `DT_INST_ENUM_HAS_VALUE` now test every element of an array property. Check the first element explicitly if your code depends on first-element semantics.
 
-Bouffalo Lab clock nodes move to the consolidated `bflb,flash-clk`, `bflb,pll`, and `bflb,root-clk` compatibles. Remove `resource-type`, `resource-instance`, and `resource-channel` from out-of-tree `infineon,peri-div` nodes.
+### Devicetree include paths
 
-## Devicetree binding defaults (migration-4.4)
+(migration-4.2)
 
-Bindings may no longer define defaults for `status`, `#address-cells`, or `#size-cells`; doing so is a build error. Put required values explicitly in the Devicetree source instead.
+Drop `common/` from includes of vendor- and architecture-specific DTS files that moved out of `dts/common`. For Series 2 SoC files, move the include from `<silabs/some_soc.dtsi>` into the matching family directory under `silabs/`, for example `<silabs/xg24/some_soc.dtsi>`.
 
-## Devicetree include and property style (migration-4.2)
+### Devicetree nexus maps and integer unit addresses
 
-Includes of Zephyr files moved out of `dts/common` must drop the `common/` prefix; Silicon Labs Series 2 SoC includes move under a superfamily directory such as `silabs/xg24/`. Local bindings must use hyphens rather than underscores in property names; `scripts/utils/migrate_bindings_style.py` performs the mechanical conversion.
+(4.4.0)
 
-## Devicetree iteration and nexus mappings (4.4.0)
+Devicetree now supports nexus nodes and specifier mappings through `*-map` properties. Look up a child by its numeric unit address with `DT_CHILD_BY_UNIT_ADDR_INT` or `DT_INST_CHILD_BY_UNIT_ADDR_INT`.
 
-`DT_FOREACH_REG`, `DT_FOREACH_REG_SEP`, `DT_FOREACH_REG_VARGS`, and `DT_FOREACH_REG_SEP_VARGS`, plus their instance-number variants, iterate register entries; `DT_CHILD_BY_UNIT_ADDR_INT` and `DT_INST_CHILD_BY_UNIT_ADDR_INT` select integer unit addresses. First-class `*-map` definitions add nexus-node and specifier-mapping support.
+### Devicetree power domain and driver bindings
 
-## Devicetree property enums (4.0.0)
+(4.0.0)
 
-Bindings can define `string-array` and `array` properties as enums, with accessors such as `DT_ENUM_IDX_BY_IDX`; generated strings now correctly escape quotes, backslashes, and newlines.
+Use `power-domains` in place of `power-domain`, provide `#power-domain-cells` on the provider, and use `power-domain-names` to name consumer entries. Replace `litex,eth0` with `litex,liteeth`, `litex,uart0` with `litex,uart`, `nxp,iap-msf1` with `nxp,msf1`, and `microchip,mcp9808` with `jedec,jc-42.4-temp`.
 
-## Devicetree property spelling migrations (migration-4.1)
+### Devicetree property migrations
 
-Several bindings replace underscore spellings with hyphenated names:
+(migration-4.2)
 
-- Clock: `freqs_mhz`, `cg_reg`, and `pll_ctrl_reg` become `freqs-mhz`, `cg-reg`, and `pll-ctrl-reg`.
-- Counter: `primary_source`, `secondary_source`, `filter_count`, and `filter_period` become `primary-source`, `secondary-source`, `filter-count`, and `filter-period`.
-- CAN and display: `clock_div8`, `pclk_pol`, and `data_cmd-gpios` become `clock-div8`, `pclk-pol`, and `data-cmd-gpios`.
-- DAC: `voltage_reference` and `power_down_mode` become `voltage-reference` and `power-down-mode`.
-- GPIO: `pin_mask`, `pinmux_mask`, `vbatts_pins`, `bit_per_gpio`, `off_val`, and `on_val` become their corresponding hyphenated names.
-- HW spinlock, I2C, I2S, and LED: use `num-locks`, `port-sel`, `fifo-depth`, and `max-curr-opt`.
-- SDHC: `power_delay_ms` and `max_current_330` become `power-delay-ms` and `max-current-330`.
-- Timer and USB: `ticks_us` and `phy_handle` become `ticks-us` and `phy-handle`.
+Run `scripts/utils/migrate_bindings_style.py` to migrate local bindings to hyphenated names. Update existing overlays that use the underscore forms of these affected properties.
 
-## Devicetree register literals (migration-4.0)
+- DAI: `dai-id`, `afe-name`, `agent-disable`, `ch-num`, `mono-invert`, `quad-ch`, `int-odd`.
+- DMA: `nxp,a-on`, `dma-channels`.
+- eSPI: `io-girq`, `vw-girqs`, `pc-girq`, `poll-timeout`, `poll-interval`, `consec-rd-timeout`, `sus-chk-delay`, `sus-rsm-interval`.
+- SPI: `chip-select`.
 
-`DT_REG_ADDR` and its variants now expand to unsigned literals, as do `DT_REG_SIZE` variants. Code that uses an address as a devicetree index must switch to the corresponding `DT_REG_ADDR_RAW` macro; there is no raw size variant.
+### Devicetree register iteration
 
-## Devicetree, Kconfig, and footprint diagnostics (4.3.0)
+(4.4.0)
 
-`dtdoctor` diagnoses Devicetree build errors, the `traceconfig` build target explains symbol origins and final values, and interactive footprint charts visualize application RAM and ROM use.
+Iterate a node's `reg` entries with `DT_FOREACH_REG`, `DT_FOREACH_REG_SEP`, `DT_FOREACH_REG_VARGS`, or `DT_FOREACH_REG_SEP_VARGS`, and use the matching `DT_INST_FOREACH_REG*` forms in instance-based drivers.
 
-## Driver compatible and power-domain migrations (migration-4.0)
+### Devicetree register literals and property enums
 
-Rename LiteX compatibles `litex,eth0` to `litex,liteeth` and `litex,uart0` to `litex,uart`. Microchip `microchip,mcp230xx`/`microchip,mcp23sxx` nodes must use a chip-specific compatible such as `microchip,mcp23017` and drop `ngpios`; open-drain MCP23x09/MCP23x18 outputs now expose their real semantics through `gpio_pin_set`.
+(4.0.0)
 
-Replace the singular `power-domain` property with `power-domains`. Providers declare `#power-domain-cells`, and consumers may name multiple entries with `power-domain-names`.
+`DT_*_REG_ADDR` expands to an unsigned C literal with a `U` suffix. Bindings can define enums for `string-array` and `array` properties, and `DT_ENUM_IDX_BY_IDX` gives the enum index for a selected element.
 
-## Infineon and interrupt-controller names (migration-4.4)
+(migration-4.0)
 
-Infineon CAT1 Kconfigs and bindings lose `CAT1`, for example `CONFIG_*_INFINEON_CAT1` becomes `CONFIG_*_INFINEON` and `infineon,cat1-adc` becomes `infineon,adc`; its CYW43xx HCI UART symbols become `CONFIG_BT_HCI_UART_INFINEON` and `infineon,bt-hci-uart`. Rename `swerv,pic` to `cdns,swerv-pic`.
+Use the `DT_REG_ADDR_RAW` variants when an address is used as a Devicetree index. `DT_REG_SIZE` and its variants now emit unsigned C literals with a `U` suffix, and only the address macros provide raw variants.
 
-## nRF52/nRF53 internal regulators (migration-4.0)
+### Devicetree status values
 
-The `CONFIG_SOC_DCDC_NRF52X*` and `CONFIG_SOC_DCDC_NRF53X*` options are deprecated in favor of regulator devicetree nodes. Set `regulator-initial-mode = <NRF5X_REG_MODE_DCDC>` on nodes such as `vregmain`/`vregradio`, and enable high-voltage nodes such as `reg0` or `vregh` with `status = "okay"`.
+(4.3.0)
 
-## nRF53 oscillator configuration (migration-4.0)
+Replace `status = "ok";` with `status = "okay";` for enabled nodes. The base binding no longer accepts `"ok"`.
 
-nRF53 LFXO/HFXO capacitor settings move from the deprecated `CONFIG_SOC_*LFXO*` and `CONFIG_SOC_*HFXO*` options to devicetree. Select external capacitors with `load-capacitors = "external"`; for internal capacitors also set `load-capacitance-picofarad` on LFXO or `load-capacitance-femtofarad` on HFXO.
+### Interrupt controller sizing
 
-## NXP binding migrations (migration-4.1)
+(4.4.0)
 
-Rename the following compatibles: `nxp,kinetis-adc12` to `nxp,adc12`, `nxp,imx-lpi2c` to `nxp,lpi2c`, `nxp,kinetis-mpu` to `nxp,sysmpu`, `nxp,kinetis-pinctrl` to `nxp,port-pinctrl`, `nxp,kinetis-pinmux` to `nxp,port-pinmux`, and `nxp,kinetis-ftm-pwm` to `nxp,ftm-pwm`. The MPU Kconfig rename is `CPU_HAS_NXP_MPU` to `CPU_HAS_NXP_SYSMPU`.
+Use the Kconfig preprocessor function `dt_highest_controller_irq_number` to derive the highest interrupt number for a controller from Devicetree.
 
-Also rename `nxp,kinetis-lpuart` to `nxp,lpuart`, `nxp,imx-lpspi` to `nxp,lpspi`, `nxp,kinetis-dspi` to `nxp,dspi`, `nxp,kinetis-rtc` to `nxp,rtc`, `nxp,kinetis-ftm` to `nxp,ftm`, and `nxp,kinetis-wdog32` to `nxp,wdog32`; the FTM binding also moves under the timer bindings.
+### NXP SoC includes
 
-## NXP EDMA discriminator (migration-4.4)
+(4.4.0)
 
-`CONFIG_DMA_MCUX_EDMA_V5` is removed now that EDMA v4 and v5 share one driver path; out-of-tree conditionals should use the unified `DMA_MCUX_EDMA_V4` handling.
+Update out-of-tree references to NXP SoC DTSI files to use the new family-specific subdirectories under `dts/arm/nxp`.
 
-## NXP FlexSPI NOR topology (migration-4.4)
+### Renamed Devicetree properties
 
-An `nxp,imx-flexspi-nor` node is now a controller containing a `soc-nv-flash` child; move erase/write sizes and partitions to the child and add `ranges` to the controller. Point `zephyr,flash` at the child and `zephyr,flash-controller` at the controller.
+(migration-4.1)
 
-## NXP I2S master clock direction (migration-4.2)
+Replace the underscore forms in affected bindings with `freqs-mhz`, `cg-reg`, `pll-ctrl-reg`, `primary-source`, `secondary-source`, `filter-count`, `filter-period`, `clock-div8`, `pclk-pol`, `data-cmd-gpios`, `voltage-reference`, `power-down-mode`, `pin-mask`, `pinmux-mask`, `vbatts-pins`, `bit-per-gpio`, `off-val`, `on-val`, `num-locks`, `port-sel`, `fifo-depth`, `max-curr-opt`, `power-delay-ms`, `max-current-330`, `ticks-us`, and `phy-handle`.
 
-For `nxp,mcux-i2s`, set the new `mclk-output` devicetree property to make MCLK an output; `I2S_OPT_BIT_CLK_SLAVE` no longer controls MCLK direction.
+### Renamed peripheral compatibles
 
-## NXP includes and system timers (migration-4.4)
+(migration-4.1)
 
-NXP ARM DTSI includes move into family directories, for example `<nxp/nxp_rt1060.dtsi>` becomes `<nxp/imxrt/nxp_rt1060.dtsi>`. Boards using `CONFIG_MCUX_LPTMR_TIMER` must select the timer with `/chosen/zephyr,system-timer = &lptmr0`.
+- Migrate `nxp,kinetis-adc12` to `nxp,adc12`, `nxp,imx-lpi2c` to `nxp,lpi2c`, `nxp,kinetis-ftm-pwm` to `nxp,ftm-pwm`, `nxp,kinetis-lpuart` to `nxp,lpuart`, `nxp,imx-lpspi` to `nxp,lpspi`, `nxp,kinetis-dspi` to `nxp,dspi`, `nxp,kinetis-rtc` to `nxp,rtc`, `nxp,kinetis-ftm` to `nxp,ftm`, and `nxp,kinetis-wdog32` to `nxp,wdog32`.
+- Use `nxp,port-pinctrl` and `nxp,port-pinmux` in place of `nxp,kinetis-pinctrl` and `nxp,kinetis-pinmux`. Replace `nxp,kinetis-mpu` with `nxp,sysmpu` and `CONFIG_CPU_HAS_NXP_MPU` with `CONFIG_CPU_HAS_NXP_SYSMPU`.
+- Replace `renesas,ra8-pwm` with `renesas,ra-pwm` and `ti,ads114s0x-gpio` with `ti,ads1x4s0x-gpio`.
 
-## NXP LPTMR filtering (migration-4.4)
+## Board trees, connectors, and pin control
 
-`nxp,lptmr` no longer treats `prescale-glitch-filter = <0>` as bypass; use the boolean `prescale-glitch-filter-bypass;`, and keep active filter values in the range 0–15. In time-counter mode the divisor is `2^(N + 1)`; in pulse-counter mode a change is recognized after `2^N` rising edges and zero is not a valid active filter.
+### Arduino Nano connector binding
 
-## NXP USDHC card detection (migration-4.0)
+(migration-4.2)
 
-Without a configured card-detect method, NXP USDHC now assumes a card is present. Add `detect-cd` to the active USDHC node to keep using the peripheral's internal card-detect signal.
+Replace `arduino-nano-header-r3` with `arduino-nano-header` in custom Devicetrees.
 
-## Other compatible migrations (migration-4.1)
+### External I2C connectors
 
-Rename `ti,ads114s0x-gpio` to `ti,ads1x4s0x-gpio`, `renesas,ra8-pwm` to `renesas,ra-pwm`, and `zephyr,gpio-steppers` to `zephyr,gpio-stepper`. Sensor compatibles `we,wsen-pads`, `we,wsen-pdus`, `we,wsen-tids`, and `invensense,icp10125` become `we,wsen-pads-2511020213301`, `we,wsen-pdus-25131308XXXXX`, `we,wsen-tids-2521020222501`, and `invensense,icp101xx`, respectively.
+(4.2.0)
 
-Silabs serial bindings split into `silabs,usart-uart` for Series 2 and `silabs,gecko-usart` for Series 0/1. SPI compatibles `silabs,gecko-spi-usart` and `silabs,gecko-spi-eusart` become `silabs,usart-spi` and `silabs,eusart-spi`; the deprecated `eth_mcux` driver is removed.
+Reference `&zephyr_i2c` in shield overlays for external I2C modules. The shared Devicetree label lets the same overlay work across compatible Qwiic, Stemma, and Grove connectors.
 
-## POSIX and RISC-V Kconfig deprecations (4.3.0)
+### nPM1300 regulator GPIO cells
 
-Rename `CONFIG_POSIX_READER_WRITER_LOCKS` to `CONFIG_POSIX_RW_LOCKS` and RISC-V's `CONFIG_EXTRA_EXCEPTION_INFO` to `CONFIG_EXCEPTION_DEBUG`; Newlib can opt into POSIX limits with `CONFIG_NEWLIB_LIBC_USE_POSIX_LIMITS_H`.
+(migration-4.2)
 
-## PSRAM refresh configuration (migration-4.4)
+On BUCK and LDO nodes, supply a pin and flags as an integer array. An `enable-gpios` entry for active-low PMIC pin 3 becomes the following property, which works without a separate enabled PMIC GPIO node.
 
-`st,stm32-xspi-psram` and `st,stm32-ospi-psram` nodes must set `st,refresh` in memory-clock cycles; their hard-coded defaults are gone.
-
-## QSPI and radio bindings (migration-4.4)
-
-An STM32 QSPI node using `dual-flash` must add `ssht-enable` to retain sample shifting, which now defaults off. Rename `generic-fem-two-ctrl-pins`, `gpio-radio-coex`, and `tx-high-power-supported` to their `radio-`-prefixed forms.
-
-## Raspberry Pi and STM32 configuration (migration-4.1)
-
-Rename `CONFIG_SOC_SERIES_RP2XXX` to `CONFIG_SOC_SERIES_RP2040`. STM32 `st,adc-sequencer` and `st,adc-clock-source` properties now take strings instead of integer values.
-
-## RISC-V Devicetree ownership (migration-4.4)
-
-`CONFIG_RISCV` now requires a `riscv` Devicetree node, whose `riscv,isa-base` and `riscv,isa-extensions` properties define the base ISA and extensions; `riscv,isa` is deprecated. SoC Kconfigs that encoded ISA/FPU choices, including the CV64A6 variants and AE350 `CONFIG_RV*`/FPU options, are removed or consolidated.
-
-## RISC-V fatal exception frames (4.0.0)
-
-With `CONFIG_EXTRA_EXCEPTION_INFO`, `arch_esf` now has a `csf` pointer to the callee-saved registers for use by `k_sys_fatal_error_handler()`. SoCs selecting `RISCV_SOC_HAS_ISR_STACKING` must include that member in `SOC_ISR_STACKING_ESF_DECLARE`.
-
-## RISC-V machine timer binding (migration-4.2)
-
-Several vendor machine-timer compatibles are unified as `riscv,machine-timer`. Both MTIME and MTIMECMP addresses must be explicit, with matching required names:
-
-```devicetree
-reg = <0xd1000000 0x8>, <0xd1000008 0x8>;
-reg-names = "mtime", "mtimecmp";
+```dts
+enable-gpio-config = <3 GPIO_ACTIVE_LOW>;
 ```
 
-The CPU group's `timebase-frequency` property can now supply `CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC`.
+### nRF52 and nRF53 DC/DC regulator settings
 
-## Sensor and stepper compatibles (migration-4.3)
+(migration-4.0)
 
-An `invensense,icm42688` node must also list `invensense,icm4268x` in `compatible`. Replace `zephyr,gpio-stepper` with `zephyr,h-bridge-stepper`.
+Move `CONFIG_SOC_DCDC_NRF52X*` and `CONFIG_SOC_DCDC_NRF53X*` settings to the regulator nodes. Set `regulator-initial-mode = <NRF5X_REG_MODE_DCDC>;` on the applicable nRF52 REG/REG1 or nRF53 `vregmain` and `vregradio` nodes, and set `status = "okay";` on `reg0` or `vregh` to enable the respective high-voltage regulator.
 
-## Sensor bindings (migration-4.0)
+### nRF53 crystal load capacitors
 
-MCP9808 nodes move from `microchip,mcp9808` to the generic `jedec,jc-42.4-temp` compatible. Current-sense amplifiers replace `sense-resistor-micro-ohms` with `sense-resistor-milli-ohms`, and `sense-gain-mult`/`sense-gain-div` are now limited to `UINT16_MAX`; `nxp,kinetis-acmp` properties should drop their deprecated `nxp,` name prefix.
+(migration-4.0)
 
-## Sensor compatible migrations (migration-4.2)
+Move `CONFIG_SOC_ENABLE_LFXO`, `CONFIG_SOC_LFXO_CAP_*`, and `CONFIG_SOC_HFXO_CAP_*` configuration to the oscillator nodes. Use `load-capacitors = "external";` for external capacitors, or select `"internal"` and specify 6, 7, or 9 pF for LFXO and 7 to 20 pF in 0.5 pF steps for HFXO.
 
-Use `liteon,ltrf216a` instead of `ltr,f216a`, `ti,tmp11x`/`ti,tmp11x-eeprom` instead of the TMP116-only compatibles, and a pressure-specific `meas,ms5837-30ba` or `meas,ms5837-02ba` instead of `meas,ms5837`. The WSEN ITDS compatible becomes `we,wsen-itds-2533020201601`.
+```dts
+&lfxo {
+    load-capacitors = "internal";
+    load-capacitance-picofarad = <7>;
+};
 
-## Silabs RAIL and power-state configuration (migration-4.3)
-
-Rename `CONFIG_RAIL_PA_CURVE_HEADER`, `CONFIG_RAIL_PA_CURVE_TYPES_HEADER`, and `CONFIG_RAIL_PA_ENABLE_CALIBRATION` to their `CONFIG_SILABS_SISDK_RAIL_*` forms. Series 2 SoCs remove the separate `em3` state and now choose EM2 or EM3 automatically from peripheral oscillator requests.
-
-## Silabs Series 2 pin control (migration-4.1)
-
-Series 2 devices use the new `silabs,dbus-pinctrl` driver, with signal macros from a SoC binding header and GPIO electrical properties expressed in devicetree groups:
-
-```devicetree
-group0 {
-    pins = <I2C0_SDA_PD2>, <I2C0_SCL_PD3>;
-    drive-open-drain;
-    bias-pull-up;
+&hfxo {
+    load-capacitors = "internal";
+    load-capacitance-femtofarad = <7500>;
 };
 ```
 
-## SoC Kconfig renames (migration-4.4)
+### RA4M1 FSP Devicetree
 
-Nordic series symbols such as `CONFIG_SOC_SERIES_NRF52X`, `CONFIG_SOC_SERIES_NRF54HX`, and `CONFIG_SOC_SERIES_NRF91X` lose their trailing `X`; SiFive Freedom symbols drop `SIFIVE_FREEDOM` from names such as `CONFIG_SOC_SERIES_SIFIVE_FREEDOM_FU700`; and `CONFIG_SOC_SERIES_CH32V00X` becomes `CONFIG_SOC_SERIES_QINGKE_V2C`.
+(migration-4.2)
 
-## STM32 ADC clock source (migration-4.0)
+Rebase Arduino Uno R4 Minima, Uno R4 WiFi, and `mikroe_clicker_ra4m1` overlays on the FSP-based board trees. Replace `renesas,ra-gpio`, `renesas,ra-uart-sci`, `renesas,ra-pinctrl`, and `renesas,ra-clock-generation-circuit` with `renesas,ra-gpio-ioport`, `renesas,ra-sci-uart`, `renesas,ra-pinctrl-pfs`, and `renesas,ra-cgc-pclk-block`, respectively, and remove references to the retired `renesas,ra-interrupt-controller-unit` binding.
 
-Every STM32 ADC selecting the asynchronous source with `st,adc-clock-source` must now also define its domain clock explicitly with the `clock` property.
+### Series 2 pin control
 
-## STM32 clock configuration (migration-4.3)
+(migration-4.1)
 
-`CONFIG_CLOCK_STM32_HSE_CLOCK` is no longer user-configurable on STM32 MPU platforms; it is derived from `clock-frequency` on an enabled `&clk_hse`. The removed `st,stm32f1-rcc` and `st,stm32f3-rcc` bindings no longer provide ADC prescaler properties, so supply the prescaler as another ADC clock.
+Series 2 uses `silabs,dbus-pinctrl`. Select signals and pins in a group's `pins` property using the SoC binding header and set shared electrical properties on the group.
 
-## STM32 DCMI and external memories (migration-4.2)
+```dts
+#include <dt-bindings/pinctrl/silabs/xg24-pinctrl.h>
 
-STM32 DCMI sensor-interface settings move to endpoint-based `video-interfaces.yaml` bindings, and `capture-rate` is replaced by `video_set_frmival()`. STM32 xSPI/oSPI/qSPI memory nodes now separate mapping and capacity: for a 512-Mbit device use `reg = <0>;` and `size = <DT_SIZE_M(512)>;`, with the mapping address supplied by the SoC controller node.
+&pinctrl {
+    i2c0_default: i2c0_default {
+        group0 {
+            pins = <I2C0_SDA_PD2>, <I2C0_SCL_PD3>;
+            drive-open-drain;
+            bias-pull-up;
+        };
+    };
+};
+```
 
-## STM32 PLL bindings (migration-4.4)
+### STM32 power supply and DTCM
 
-STM32F2/F4/F7 PLL compatibles merge into `st,stm32fx-pll-clock`, with `div-divq`/`div-divr` renamed to `post-div-q`/`post-div-r`; define a post-divider whenever the corresponding `div-q`/`div-r` is used. STM32L4 PLLSAI likewise moves to `st,stm32l4-pll-clock` and `post-div-r`.
+(migration-4.4)
 
-## STM32 power and tightly coupled memory (migration-4.4)
+Replace the removed `CONFIG_POWER_SUPPLY_*` Kconfigs with supply properties on the appropriate `st,stm32h7-pwr`, `st,stm32h7rs-pwr`, or `st,stm32-dualreg-pwr` node. Rename `/chosen/zephyr,ccm` to `/chosen/zephyr,dtcm` and use `__dtcm_{data,bss,noinit}_section` before the `__ccm_*` aliases are removed in 4.5.
 
-STM32 power-supply Kconfigs are removed in favor of the `st,stm32h7-pwr`, `st,stm32h7rs-pwr`, and `st,stm32-dualreg-pwr` bindings. Replace `/chosen/zephyr,ccm` and `__ccm_*_section` with `/chosen/zephyr,dtcm` and `__dtcm_*_section`.
+## Clock sources and configuration
 
-## STM32 SPI and interrupt sizing (migration-4.4)
+### Clock binding properties
 
-`CONFIG_SPI_STM32_USE_HW_SS` is removed: `cs-gpios` or `st,soft-nss` selects Soft NSS, and their absence selects Hard NSS. SPI pins now default to `very-high-speed` slew and may need an overlay to reduce power, while auto-derived `CONFIG_NUM_IRQS` may need an explicit larger value for IRQs used only through `IRQ_CONNECT()`.
+(migration-4.4)
 
-## STM32U5 OTG HS PHY clock (migration-4.3)
+Bouffalo clock nodes now use the generic `bflb,root-clk`, `bflb,pll`, and `bflb,flash-clk` compatibles for root, PLL, and flash clocks. Remove `resource-type`, `resource-instance`, and `resource-channel` from `infineon,peri-div` nodes.
 
-`st,stm32u5-otghs-phy` nodes must set the new `clock-reference` property to select SYSCFG OTG HS PHY CLKSEL consistently with the RCC OTG HS kernel-clock selection.
+### RISC-V clock frequency from Devicetree
 
-## STM32U5 voltage scaling (4.4.0)
+(migration-4.2)
 
-The `voltage-scale` property on `st,stm32u5-pwr` selects the voltage scale manually, notably allowing USB operation at lower system clock frequencies.
+Set `timebase-frequency` on the `/cpus` node to supply `CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC` from Devicetree.
+
+### RISC-V machine timer binding
+
+(migration-4.2)
+
+Migrate the Andes, NEORV32, Telink, lowRISC, Nios V, and SCR machine timer compatibles to `riscv,machine-timer`. List both `mtime` and `mtimecmp` register ranges explicitly and match them one-to-one with the required `reg-names`.
+
+```dts
+mtimer: timer@d1000000 {
+    compatible = "riscv,machine-timer";
+    interrupts-extended = <&cpu0_intc 7>;
+    reg = <0xd1000000 0x8>, <0xd1000008 0x8>;
+    reg-names = "mtime", "mtimecmp";
+};
+```
+
+### Silicon Labs Series 2 clock initialization
+
+(4.0.0-update-2)
+
+Series 2 SoCs take oscillator, clock, and DC/DC converter configuration from Devicetree at startup. The default OS timer is the sleeptimer, with the `silabs,gecko-stimer` binding.
+
+### STM32 ADC asynchronous clocks
+
+(migration-4.0)
+
+Explicitly specify a domain clock in the ADC node when using `st,adc-clock-source = <ASYNC>;`.
+
+### STM32 ADC clocks and prescalers
+
+(migration-4.3)
+
+STM32 ADC nodes now require one `clock-names` entry for each entry in `clocks`. Use `adcx` for the register clock, `adc-ker` for the kernel source, and `adc-pre` for the RCC prescaler. On STM32F1 and F3, move `adc-prescaler`, `adc12-prescaler`, or `adc34-prescaler` settings from the removed `st,stm32f1-rcc` and `st,stm32f3-rcc` bindings to an additional ADC clock entry named `adc-pre`.
+
+### STM32 ADC property types
+
+(migration-4.1)
+
+Use string values for `st,adc-sequencer` and `st,adc-clock-source` in Devicetree.
+
+### STM32 clock, pin control, and flashing defaults
+
+(4.0.0)
+
+Configure MCO through Devicetree as shown by `samples/boards/st/mco`. STM32 enables `CONFIG_CLOCK_CONTROL` at the family level, drivers select `CONFIG_PINCTRL` as needed, and STM32CubeProgrammer is the default flashing runner on STM32 reference boards.
+
+### STM32 HSE clock frequency and migration scope
+
+(migration-4.3)
+
+Set `clock-frequency` on the enabled `&clk_hse` Devicetree node instead of setting `CONFIG_CLOCK_STM32_HSE_CLOCK` directly. The symbol is now derived from that node and is undefined when the node is disabled.
+
+(4.3.0-guide)
+
+The `CONFIG_CLOCK_STM32_HSE_CLOCK` migration affects STM32 MPU boards. STM32 MCU boards already take their HSE frequency from Devicetree.
+
+### STM32 LPTIM clock source
+
+(4.3.0)
+
+Remove `CONFIG_STM32_LPTIM_CLOCK_LSI` and `CONFIG_STM32_LPTIM_CLOCK_LSE` from Kconfig fragments. Select the LPTIM clock source in Devicetree.
+
+### STM32 MCO configuration
+
+(migration-4.1)
+
+Remove Kconfig settings for the MCO clock source and prescaler. Zephyr now reads both settings exclusively from Devicetree.
+
+### STM32 PLL bindings
+
+(migration-4.4)
+
+Use `st,stm32fx-pll-clock` for the merged STM32F2x/F4x/F7x PLL variants and rename `div-divq` and `div-divr` to `post-div-q` and `post-div-r`, setting the corresponding post-divider when `div-q` or `div-r` is used on applicable SoCs. For STM32L4x, replace `st,stm32l4-pllsai-clock` with `st,stm32l4-pll-clock` and rename `div-divr` to `post-div-r`.
+
+### STM32H7 fractional PLL configuration
+
+(4.0.0-update-2)
+
+The `st,stm32h7-pll-clock` Devicetree binding supports configuring the PLL's fractional divider value (FRACN).
+
+## Memory maps and interrupt configuration
+
+### Mapped code partition configuration
+
+(migration-4.4)
+
+With a mapped `zephyr,code-partition`, remove `CONFIG_FLASH_LOAD_OFFSET` and `CONFIG_FLASH_LOAD_SIZE` and use nested mapped partitions with Devicetree `ranges` for subpartitions. Board targets that still use a fixed code partition set `CONFIG_FLASH_CODE_PARTITION_USING_FIXED_PARTITIONS`.
+
+### Memory-mapped partitions
+
+(4.4.0)
+
+Use the new `zephyr,mapped-partition` binding and its partition APIs for memory-mapped flash partitions. This is the successor to `fixed-partitions` for that layout.
+
+### NXP FlexSPI NOR topology
+
+(migration-4.4)
+
+Use an `nxp,imx-flexspi-nor` controller node named `flash-controller@0` with `ranges` and a `soc-nv-flash` child that owns `erase-block-size`, `write-block-size`, and the partitions. Point `zephyr,flash` to the child and `zephyr,flash-controller` to the controller.
+
+### RISC-V ISA configuration
+
+(migration-4.4)
+
+Provide a RISC-V CPU node and put the ISA base and extensions in `riscv,isa-base` and `riscv,isa-extensions` in place of `riscv,isa` or SoC Kconfig selections. Replace `CONFIG_SOC_CV64A6_IMAFDC` or `CONFIG_SOC_CV64A6_IMAC` with `CONFIG_SOC_CV64A6`, and migrate AE350's `CONFIG_{RV32I_CPU,RV32E_CPU,RV64I_CPU,NO_FPU,SINGLE_PRECISION_FPU,DOUBLE_PRECISION_FPU}` settings to the CPU node.
+
+### STM32 custom interrupt sizing
+
+(migration-4.4)
+
+STM32 derives `CONFIG_NUM_IRQS` from enabled Devicetree devices. Set it explicitly high enough to cover any custom `IRQ_CONNECT()` entries outside the derived range.
+
+### STM32 external memory sizing
+
+(migration-4.2)
+
+Put the address mapping in the SoC's xSPI, oSPI, or qSPI controller node and specify capacity in bits on the memory node. For example, replace `reg = <0x70000000 DT_SIZE_M(64)>;` on a 512-Mbit flash device with these properties.
+
+```dts
+reg = <0>;
+size = <DT_SIZE_M(512)>;
+```
+
+### STM32 PSRAM refresh
+
+(migration-4.4)
+
+Set `st,refresh` in memory clock cycles on `st,stm32-xspi-psram` and `st,stm32-ospi-psram` nodes. The previous implicit values were 320 and 129 cycles respectively.
+
+### SweRV interrupt controller
+
+(migration-4.4)
+
+Replace the `swerv,pic` compatible with `cdns,swerv-pic`.

@@ -1,129 +1,106 @@
 # Static Service-Worker Routing
 
-## Why use static routes
+## Availability and rule inputs
 
-`InstallEvent.addRoutes()` installs fetch rules that can select network or
-cache sources before the service worker starts. This avoids an unnecessary
-worker startup cycle for predictable requests (batch `static-routing-api`).
+### Feature detection for static routes
 
-The API has limited browser availability and is not Baseline. Preserve a
-fallback for browsers without it.
+Source: `static-routing-api`.
 
-## Condition composition
+`InstallEvent.addRoutes()` has limited browser support. Check for the method in the install listener and use the worker’s `fetch` listener for any required request handling on browsers without static routing. [Availability](https://developer.mozilla.org/en-US/docs/Web/API/InstallEvent/addRoutes)
 
-Router condition behavior is defined in
-`service-workers-crd-2026-06`.
+### Rule arrays and URL pattern inputs
 
-The following leaf members are ANDed when they share a condition:
+Source: `static-routing-api`.
 
-- `urlPattern`;
-- `requestMethod`;
-- `requestMode`;
-- `requestDestination`;
-- `runningStatus`.
-
-`runningStatus` accepts only `"running"` or `"not-running"`.
-
-Boolean nodes use `or` or `not`, and that boolean operator must be the
-condition object's sole member. A condition object containing no recognized
-member is invalid.
+Pass one rule object or a single array of rules to `addRoutes()`. A rule’s `urlPattern` also accepts a `URLPattern` constructor input object or an existing instance with `hasRegExpGroups === false`. [Parameters](https://developer.mozilla.org/en-US/docs/Web/API/InstallEvent/addRoutes#parameters)
 
 ```js
-{
-  condition: {
-    or: [
-      { urlPattern: "/assets/*", requestMethod: "GET" },
-      { runningStatus: "not-running" }
-    ]
-  },
-  source: "network"
-}
-```
+self.addEventListener("install", (event) => {
+  if (typeof event.addRoutes !== "function") return;
 
-URL patterns are resolved against the service-worker script URL. They cannot
-contain regular-expression groups. A request method must be a valid,
-non-forbidden HTTP method.
-
-## Route sources
-
-A route can use:
-
-- `"network"`;
-- `"cache"`;
-- `"fetch-event"`;
-- `{ cacheName }` to select one named cache;
-- `"race-network-and-fetch-handler"`.
-
-When a route selects a named cache that does not exist, the browser falls back
-to the network. The missing cache alone does not fail the request.
-
-Both handler-backed sources require the service worker to have a `fetch`
-listener. Otherwise, `addRoutes()` rejects with `TypeError`.
-
-The race source applies only to `GET`. It races an OK network response against
-the fetch-handler result. When the handler produces a valid response first,
-the browser aborts the network request.
-
-```js
-self.addEventListener("fetch", event => {
-  event.respondWith(
-    caches.match(event.request).then(response => response ?? fetch(event.request))
-  );
-});
-
-self.addEventListener("install", event => {
-  event.addRoutes([
+  event.waitUntil(event.addRoutes([
     {
-      condition: { urlPattern: "/static/*" },
-      source: { cacheName: "static-v3" }
+      condition: { urlPattern: { pathname: "/assets/*", baseURL: self.location.origin } },
+      source: "network",
     },
     {
-      condition: { urlPattern: "/api/*", requestMethod: "GET" },
-      source: "race-network-and-fetch-handler"
-    }
-  ]);
+      condition: { urlPattern: new URLPattern("/fonts/*", self.location.origin) },
+      source: "network",
+    },
+  ]));
 });
 ```
 
-## Ordering and quotas
+## Matching, validation, and registration
 
-Each `addRoutes()` call appends rules to the worker's existing list. The first
-matching rule supplies the source, so put narrower or higher-priority rules
-first.
+### Boolean route conditions
 
-The accumulated rule list has:
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
 
-- a 1024-condition count budget;
-- a maximum nesting depth of 10.
-
-An invalid or over-limit addition rejects atomically; it does not partially
-append the submitted rules.
-
-## Deciding whether route failure fails installation
-
-Calling `addRoutes()` keeps the install event alive using an internal lifetime
-promise that always fulfills. This means a rejected route-registration promise
-does not, by itself, fail installation.
-
-Pass the returned promise explicitly to `waitUntil()` when registration
-failure must fail the install:
+The fields `urlPattern`, `requestMethod`, `requestMode`, `requestDestination`, and `runningStatus` combine with AND, and `runningStatus` accepts `"running"` or `"not-running"`. Use `or` (an array of conditions) or `not` (one condition) as the sole recognized member at its level, and give every condition object at least one recognized member.
 
 ```js
 self.addEventListener("install", event => {
-  const added = event.addRoutes({
-    condition: { urlPattern: "/offline/*" },
-    source: { cacheName: "offline-v1" }
-  });
-  event.waitUntil(added);
+  event.waitUntil(event.addRoutes({
+    condition: {
+      or: [
+        { urlPattern: "/assets/*", requestMethod: "GET" },
+        { urlPattern: "/updates/*", runningStatus: "not-running" },
+      ],
+    },
+    source: "network",
+  }));
 });
 ```
 
-Before deploying, verify:
+### URL pattern and method validation
 
-- support is feature-tested;
-- handler-backed sources have a `fetch` listener;
-- conditions use valid leaf and boolean shapes;
-- ordering implements the intended priority;
-- totals remain within the count and nesting limits;
-- the returned promise is passed to `waitUntil()` if rejection must stop
-  installation.
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
+
+Relative `urlPattern` values use the service worker script URL as their base, and patterns with custom regular-expression groups fail validation. `requestMethod` must be a valid, non-forbidden HTTP method and is normalized before matching.
+
+### Route order and condition limits
+
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
+
+Calls to `addRoutes()` append rules, and the first matching rule supplies the source. The draft's quota check rejects registration with `TypeError` at the 1,024th condition object across all rules or past 10 levels of nesting, counting the root and nested condition objects.
+
+### Install lifetime and registration failures
+
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
+
+`addRoutes()` rejects with `TypeError` for conditions that fail router validation, and its automatic install lifetime extension fulfills even when the registration promise rejects. Use `event.waitUntil(event.addRoutes(rule))` if a route registration failure should fail the install.
+
+## Cache sources and network races
+
+### Cache sources and network fallback
+
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
+
+Use `source: { cacheName: "images-v1" }` to query a specific Cache Storage cache with default matching options. The draft's unnamed `"cache"` source checks the first cache in storage order, and a missing cache or cache miss sends the request to the network, bypassing the fetch handler and later routes.
+
+### GET races and fetch listeners
+
+> **Prerelease (`service-workers-crd-2026-06`):** This guidance may change before stable release.
+
+Register a `fetch` listener during the worker script's initial evaluation to use `"fetch-event"` or `"race-network-and-fetch-handler"` as a source, since `addRoutes()` rejects these sources with `TypeError` without one. Set `requestMethod: "GET"` on race routes because the race runs only for GET, only a 2xx network response can win outright on the network branch, and `event.preloadResponse` resolves to `undefined` on that route.
+
+### Reusing the network request in a static route race
+
+> **Prerelease (`20260804`):** This guidance may change before stable release.
+
+Forward the original request with `fetch(event.request)` to let the browser reuse the in-flight network response. If the handler leaves the request unhandled, the browser can use the already-started network response, including a non-2xx response.
+
+## Navigation speculation and preload
+
+### Speculative requests for GET navigations
+
+> **Prerelease (`20260804`):** This guidance may change before stable release.
+
+With navigation preload disabled and no static route matched, the browser may start a network request for a GET navigation before the fetch handler runs, even if the handler ultimately serves a cached response. `event.preloadResponse` resolves to `undefined` for this speculative request, and an explicit `"fetch-event"` route skips this speculation.
+
+### Empty fetch listeners skip navigation preload
+
+> **Prerelease (`20260804`):** This guidance may change before stable release.
+
+When every registered `fetch` listener has an empty function body, the draft skips fetch event dispatch and navigation preload, even if preload is enabled. The browser can still start the worker.

@@ -1,7 +1,7 @@
 ---
 name: nextjs-knowledge-patch
 description: Next.js
-version: "16.3.0"
+version: "16.4.6"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,217 +10,217 @@ metadata:
 
 # Next.js Knowledge Patch
 
-Use this patch when maintaining a modern Next.js application, especially when
-migrating request APIs, adopting Cache Components, configuring Turbopack, or
-debugging routing and rendering behavior.
+Load this skill when upgrading Next.js projects or working on caching,
+navigation, Turbopack, image optimization, deployment, or development tooling.
+Use the topic references for complete guidance, examples, and version-specific
+behavior.
 
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [migration-and-runtime.md](references/migration-and-runtime.md) | Runtime floors, removals, async request APIs, Proxy migration, security, upgrades |
-| [routing-and-rendering.md](references/routing-and-rendering.md) | Links, route fallbacks, not-found behavior, boundaries, transitions, scrolling |
-| [caching-and-prefetching.md](references/caching-and-prefetching.md) | Cache Components, lifetimes, invalidation, route prefetching, instant routes |
-| [bundlers-and-builds.md](references/bundlers-and-builds.md) | Turbopack, adapters, workers, SRI, loaders, compiler caching, service workers |
-| [types-and-configuration.md](references/types-and-configuration.md) | Typed routes, generated props, type generation, lint and configuration changes |
-| [tooling-and-observability.md](references/tooling-and-observability.md) | Instrumentation, logging, inspectors, analyzers, DevTools, documentation, testing |
-| [images-css-and-assets.md](references/images-css-and-assets.md) | Image trust boundaries, ImageResponse, icons, Sass, Lightning CSS, PostCSS |
+| [Migration and Runtime](references/migration-and-runtime.md) | Security upgrades, removed APIs, upgrade workflows, request handling, tainting |
+| [Caching and Prefetching](references/caching-and-prefetching.md) | Cache Components, cache keys, storage, invalidation, prefetch stages, ISR shells |
+| [Routing and Rendering](references/routing-and-rendering.md) | Route matching, metadata, Instant Insights, offline recovery, navigation, error boundaries |
+| [Bundlers and Builds](references/bundlers-and-builds.md) | Turbopack, loaders, caching, Rspack, adapters, build output |
+| [Images, CSS, and Assets](references/images-css-and-assets.md) | Image allowlists, optimizer options, AVIF, metadata images, icons, CSS |
+| [Tooling and Observability](references/tooling-and-observability.md) | Logs, debugging, analyzer, browser inspection, Playwright, MCP, agent documentation |
+| [Types and Configuration](references/types-and-configuration.md) | TypeScript, browsers, linting, canary flags, script integrity, CSP |
 
-## Migration Priorities
+## Breaking changes and deprecations
 
-### Make request APIs asynchronous
+### Cache Components configuration
 
-Await all request-bound values. Synchronous access has been removed.
+Replace `experimental.dynamicIO` and `experimental.ppr` with top-level
+`cacheComponents: true`. Remove route-level `export const experimental_ppr`
+declarations. `create-next-app` enables Cache Components by default; use its
+Cache Components setup prompt to opt out.
 
-```tsx
-export default async function Page({ params }: PageProps<'/blog/[slug]'>) {
-  const { slug } = await params
-  return <h1>{slug}</h1>
-}
-```
+### Lint scripts and removed configuration
 
-- Await page `params` and `searchParams`.
-- Await `cookies()`, `headers()`, and `draftMode()`.
-- In metadata image routes, await `params`; each `generateImageMetadata` ID is
-  a `Promise<string>`.
-
-### Rename request interception to `proxy.ts`
-
-Use one `proxy.ts` beside `app` or `pages`, either at the project root or under
-`src`. Export `proxy` or a default function.
-
-```ts
-import { NextResponse, type NextRequest } from 'next/server'
-
-export function proxy(request: NextRequest) {
-  return NextResponse.redirect(new URL('/home', request.url))
-}
-
-export const config = { matcher: '/legacy/:path*' }
-```
-
-Proxy is for request-dependent rewrites, redirects, headers, and optimistic
-checks. Keep slow fetching and complete authorization in application code.
-Fetch caching, revalidation, and tags have no effect in Proxy.
-
-### Fix hard build failures and removals
-
-- Add `default.js` to every parallel-route slot. Call `notFound()` or return
-  `null` when no fallback UI is wanted.
-- Replace `next lint` with the ESLint CLI or another linter; `next build` no
-  longer runs linting.
-- Move Turbopack options to top-level `turbopack`, not
-  `experimental.turbopack`.
-- Replace `serverRuntimeConfig` and `publicRuntimeConfig` with environment
-  variables.
-- Remove AMP, `experimental.ppr`, `experimental_ppr`,
-  `unstable_rootParams()`, and removed development-indicator options.
-- Meet the runtime floors: Node.js 20.9+, TypeScript 5.1+, Chrome, Edge, and
-  Firefox 111+, and Safari 16.4+.
-
-### Review changed behavior
-
-- Opt into smooth scrolling with `<html data-scroll-behavior="smooth">`.
-- Configure image quality, local query patterns, redirect limits, and private
-  IP access deliberately; defaults and trust boundaries changed.
-- Development and builds use separate output directories and project locking,
-  so they can run concurrently without allowing conflicting command instances.
-- A file-level `'use cache'` module may export literals, but every exported
-  function must be async.
-- `headers()` remains asynchronous and exposes a live request view.
-
-## Cache Components Quick Reference
-
-Enable Cache Components before using `use cache`:
-
-```ts
-import type { NextConfig } from 'next'
-
-const nextConfig: NextConfig = {
-  cacheComponents: true,
-}
-
-export default nextConfig
-```
-
-The directive can cache all exports in a file, one async component, or one
-async function. A fully cached route needs it in both layout and page because
-each segment has its own entry.
-
-```tsx
-async function ProductList({ category }: { category: string }) {
-  'use cache'
-  return db.products.findMany({ where: { category } })
-}
-```
-
-### Keys and boundaries
-
-- Cache keys are compiler-generated from the build, function identity,
-  serialized arguments or props, captured values, and an HMR hash in
-  development. Do not assemble keys manually.
-- Resolve `cookies()`, `headers()`, and request-time `searchParams` outside
-  cached scopes, then pass serializable values in.
-- Class and `URL` instances cannot be cache-key inputs; return values may
-  include JSX.
-- Non-serializable children and Server Actions may pass through by reference
-  only when cached code neither inspects nor invokes them.
-- Every cached scope has isolated `React.cache` state.
-
-### Lifetime and invalidation
-
-```ts
-import { cacheLife, cacheTag } from 'next/cache'
-
-export async function getProducts() {
-  'use cache'
-  cacheLife('hours')
-  cacheTag('products')
-  return db.products.findMany()
-}
-```
-
-| API | Allowed context | Effect |
-| --- | --- | --- |
-| `updateTag(tag)` | Server Actions only | Expires tagged data immediately for read-your-writes |
-| `refresh()` | Server Actions only | Refreshes uncached data elsewhere without touching cached content |
-| `revalidateTag(tag, profile)` | Server code | Uses stale-while-revalidate with a named/custom profile or `{ expire }` |
-
-The one-argument `revalidateTag(tag)` form is deprecated.
-
-## Navigation and Prefetching
-
-Use `onNavigate` for SPA navigation guards rather than generic click handling:
-
-```tsx
-<Link
-  href="/dashboard"
-  onNavigate={(event) => {
-    if (hasUnsavedChanges) event.preventDefault()
-  }}
->
-  Dashboard
-</Link>
-```
-
-`useLinkStatus()` exposes pending state for its enclosing `Link`; the caller
-must render below that link. `prefetch="auto"` explicitly selects the default
-automatic behavior. `router.prefetch(href, { onInvalidate })` can refresh stale
-prefetched data.
-
-For Cache Components applications, use Suspense or cached work to preserve
-instant navigation. `export const instant = false` explicitly accepts a
-server-bound page or layout. With `partialPrefetching: true`, one loading shell
-is shared per route; `prefetch={true}` adds build-known content and
-`export const prefetch = 'allow-runtime'` can add request-time cached content.
-
-## Types and Builds
-
-Enable stable typed routes at the top level:
-
-```ts
-const nextConfig = { typedRoutes: true }
-export default nextConfig
-```
-
-Generated, import-free helpers include `PageProps<'/route'>`,
-`LayoutProps<'/route'>`, and `RouteContext<'/route'>`. Layout props include
-typed parallel-route slots. Generate route types independently with:
+`next lint` warns in 15.5 and is removed in 16. The codemod updates
+`package.json` scripts to call ESLint directly and installs required dependencies:
 
 ```sh
-next typegen && tsc --noEmit
+npx @next/codemod@latest next-lint-to-eslint-cli .
 ```
 
-- Turbopack production builds began behind `next build --turbopack`;
-  development support alone did not select it for production.
-- Development filesystem caching is stable and on by default. Build filesystem
-  caching is configurable and can be reused in CI by restoring `.next`.
-- A Babel configuration is detected and enabled automatically under Turbopack.
-- `serverExternalPackages` can externalize transitive dependencies.
-- Build adapters can adjust configuration or process output.
-- `import.meta.glob` supports lazy, eager, named, multiple, and negative
-  patterns under Turbopack, but not `--webpack`.
+Next.js 16.0 removes `unstable_rootParams()`. Remove `appIsrStatus`,
+`buildActivity`, and `buildActivityPosition` from `devIndicators`.
+Remove `experimental.appNewScrollHandler` when upgrading to 16.4.
+Remove `experimental.viewTransition` when upgrading to `16.4.0-canary.13`,
+where that flag has already been removed.
 
-## Diagnostics and Documentation
+React 18 support is deprecated for the Pages Router; plan to upgrade those
+projects to React 19. `@next/eslint-plugin-next` defaults to ESLint Flat Config,
+and `eslint-config-next` supports ESLint 10.
 
-- Put `instrumentation-client.js` or `.ts` at the project root to initialize
-  client monitoring before application code.
-- Use `next build --debug-prerender` for focused prerender failures.
-- Use `next dev --inspect` for the application process and
-  `next start --inspect` for the production server.
-- Use `next experimental-analyze` to inspect client and server bundles, route
-  filters, import chains, and asset sizes.
-- Browser errors can be forwarded with `logging.browserToTerminal`.
-- Development output distinguishes compilation from rendering, logs Server
-  Functions, labels hydration sides, and displays chained causes.
-- Installed documentation lives under `node_modules/next/dist/docs/`; managed
-  `AGENTS.md` markers can point tools there without overwriting other content.
-- Documentation URLs can return Markdown through a `.md` suffix or
-  `Accept: text/markdown`; use `/docs/llms.txt` as an index.
+### Route matching and asynchronous image inputs
 
-## Security
+Strict route matching is enabled by default. Give intercepted routes a canonical
+route, check for incompatible parallel route slots, and fix App Router pages
+that fail to match a route.
 
-Treat React Server Components security updates as urgent. A critical
-remote-code-execution issue affects Next.js 15.x and 16.x, while denial-of-
-service and source-exposure issues also affect older lines. Upgrade every
-affected application to a patched release immediately.
+Await `params` in metadata image handlers. When `generateImageMetadata` defines
+image variants, the handler also receives `id` as a `Promise<string>`.
+
+### Image configuration changes
+
+In 16, the default `images.qualities` allowlist is `[75]`; set an explicit
+allowlist for other quality values. `next/image` maps `quality` to the closest
+allowed value. For local image queries, `images.localPatterns` can use `search`
+for an exact query, omit it for any query, or use `''` for no query strings.
+
+The default `images.minimumCacheTTL` rises from 60 to 14,400 seconds, and
+`images.imageSizes` drops the 16-pixel width. The optimizer blocks local IP
+addresses by default and follows up to three redirects. Set
+`images.maximumRedirects` to `0` to stop redirects, or enable
+`images.dangerouslyAllowLocalIP` when intentionally optimizing private-network images.
+
+### Security upgrades
+
+Upgrade to `next@15.5.29` on the 15.5 line or `next@16.4.5` on the 16.4 line for
+fixes affecting self-hosted response forwarding, SVG rejection in Image
+Optimization, and HttpOnly cookies on Edge routes. The 16.4.5 release also fixes
+cache disclosure or poisoning involving `unstable_cache`, shared fallback shells,
+and binary arguments, and includes a follow-up fix for nested `'use cache'`
+calls across root parameter values.
+
+The migration reference preserves the other security upgrade targets and the
+Windows vulnerability conditions. The image reference covers AVIF's temporary
+disablement and restoration: 15.5.25 can produce AVIF again when a newer `sharp`
+is installed.
+
+## Cache Components quick reference
+
+### Boundaries, keys, and inputs
+
+Layouts and pages are separate cache entry points: place `'use cache'` at the
+top of both `layout.tsx` and `page.tsx` to cache both. Keys include build and
+function IDs, serialized props or arguments, and captured enclosing-scope values.
+
+Read `cookies()`, `headers()`, and `searchParams` outside the cached scope and
+pass resolved values as arguments. Each boundary has its own `React.cache`
+scope, so pass values from the caller's `React.cache` explicitly.
+
+Cached components can return JSX and forward JSX slots or Server Actions as
+opaque props. Forward slots without inspecting them and pass actions to the
+rendered form without invoking them inside the cached scope to keep these
+inputs out of the key.
+
+Async accessors from `next/root-params` correspond to dynamic segments above the
+root layout; Server Components can call them inside `'use cache'` scopes too.
+Files with a top-level `'use cache'` can export literal constants alongside
+cached functions.
+
+### Lifetime, storage, and invalidation
+
+The default `cacheLife` profile has a five-minute client stale time, a 15-minute
+server revalidation interval, and no time-based expiration. The client router
+enforces a 30-second minimum stale time even for shorter profile values.
+
+Runtime storage defaults to memory; serverless requests may miss entries from
+another instance. Use `cacheMaxMemorySize` to size it or configure `cacheHandlers`
+for custom storage. Import handler types from `next/cache-handlers`.
+
+Call `cacheTag` after fetching when tags depend on results. `revalidateTag()`
+accepts a built-in or custom `cacheLife` profile name or inline expiration:
+
+```ts
+import { revalidateTag } from 'next/cache'
+
+revalidateTag('products', { expire: 3600 })
+```
+
+Tag revalidation discards matching entries that predate it; completed entries
+created afterward can be reused. Server Action revalidation provides strong
+consistency for invalidated entries. A Route Handler can revalidate and then
+redirect in the same request.
+
+### Cache constraints and diagnostics
+
+Static export does not support `'use cache'`; use a Node.js server, Docker, or
+an adapter supporting the directive. Awaiting a promise for runtime or uncached
+data from outside a cached scope can cause a 50-second prerender timeout,
+including promises from closures or shared maps. Resolve request data in the
+caller and pass serializable values.
+
+Proxy ignores `cache`, `next.revalidate`, and `next.tags` on `fetch()`.
+Set `NEXT_PRIVATE_DEBUG_CACHE=1` when starting a development or production
+server for verbose cache logs, including ISR logs.
+
+## Prefetching and rendering quick reference
+
+### Shared shells and render stages
+
+In production, Partial Prefetching fetches one reusable shell per route pattern
+for viewport links and caches it for the session:
+
+```ts
+export default { cacheComponents: true, partialPrefetching: true }
+```
+
+With Partial Prefetching enabled, `<Link prefetch={true}>` extends prefetching
+to synchronous or `'use cache'` content available at build time. Add
+`export const prefetch = 'allow-runtime'` on the route to include request-time
+cached content too.
+
+Use stable `prefetch()` to defer content beyond the shared shell and
+`navigation()` to defer it until navigation. Instant Insights checks both calls.
+Set `ensureStatic` to `'shell'`, `'prefetch'`, or `'navigation'` to choose which
+stage Next.js verifies as static.
+
+### Inspect instant navigation
+
+The 16.3 Preview reports blocking navigations as development errors with Cache
+Components enabled. Stream slow subtrees behind `<Suspense>`, cache eligible
+work with `'use cache'`, or allow blocking with `export const instant = false`
+in the page or layout.
+
+Wrap a link click and shell assertions in `instant()` from `@next/playwright`;
+assert streamed content after the callback returns. The Navigation Inspector
+can pause at the shell and resume to the completed page. In the preview, reading
+route params in a partially prefetched shell can block without an Instant
+Insight; check that case with the inspector or `instant()`.
+
+## Build and tooling quick reference
+
+### Turbopack and TypeScript
+
+Move `experimental.turbo` settings to top-level `turbopack`; the old key remains
+supported through 15.x. The Turbopack filesystem cache is enabled by default
+for development and builds. Restore the generated `.next` directory between
+CI runs to reuse the build cache. Development memory eviction is enabled by default.
+
+Turbopack enables Babel when it finds a Babel configuration. It can externalize
+transitive packages listed in `serverExternalPackages`; you can remove direct
+dependency declarations added solely to make externalization work.
+
+Upgrade the local `typescript` dependency to use TypeScript 7 during `next build`:
+
+```sh
+pnpm add -D typescript@^7
+```
+
+### Analyzer, debugging, and upgrades
+
+Run `next analyze` for the Turbopack bundle analyzer. Each run records a snapshot
+for comparison, and the analyzer can export a versioned bundle graph as JSON Lines.
+Use `next build --debug-prerender` for prerender failures,
+`NEXT_CPU_PROF=1 next dev` for CPU traces, `next dev --inspect` for the application
+process inspector, or `next start --inspect` for production server debugging.
+
+Starting in 16.1, use `next upgrade` for subsequent upgrades. `next upgrade --ai`
+supports agent-assisted upgrades, defaults to a separate worktree when Git is
+available, can skip React and ESLint upgrades, and prefers the declared package manager.
+
+### Agent documentation and compilation diagnostics
+
+`create-next-app` generates `AGENTS.md` pointing to bundled Markdown docs at
+`node_modules/next/dist/docs/`. When `next dev` detects a coding agent and managed
+markers are absent, it adds the pointer; top-level `agentRules: false` disables generation.
+
+Use DevTools MCP `get_routes` to list routes, `get_compilation_issues` for
+project-wide diagnostics, or `compile_route` for one route. Compilation
+diagnostics are available through the running dev server's `/_next/mcp` endpoint;
+an agent client can connect by adding `next-devtools-mcp` to `.mcp.json`.

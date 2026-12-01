@@ -1,244 +1,216 @@
 ---
 name: litellm-knowledge-patch
 description: LiteLLM
-version: "1.93.0"
+version: "1.111.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# LiteLLM Knowledge Patch
 
-Use this skill when configuring, upgrading, or operating LiteLLM SDK, Router,
-or Proxy deployments. Start with the breaking-behavior checklist, then load the
-topic reference that matches the task. Prefer the application's pinned version,
-configuration, and observed behavior when they differ from this guidance.
+# LiteLLM knowledge patch
+
+Load this skill when configuring or upgrading the LiteLLM proxy or SDK,
+managing virtual keys and budgets, or working on routing, protocol bridges,
+MCP access, guardrails, and operational diagnostics.
+Use the topic references for complete configuration details and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [deployment-configuration.md](references/deployment-configuration.md) | Config discovery, credentials, database pools and replicas, runtime support, image verification, environment exposure, prompt framing, and tokenizers |
-| [identity-budgets-and-keys.md](references/identity-budgets-and-keys.md) | Authentication, teams, virtual keys, aliases, budgets, rotation, spend reports, and key-generation policy |
-| [operations-and-observability.md](references/operations-and-observability.md) | Telemetry, health state, Redis coordination, draining, timeouts, rate limiting, reporting, and Admin UI operations |
-| [providers-protocols-and-mcp.md](references/providers-protocols-and-mcp.md) | Provider/model support, protocol bridges, A2A, MCP authentication and filtering, guardrails, and response normalization |
-| [proxy-security-and-networking.md](references/proxy-security-and-networking.md) | SSRF defenses, request validation, tenant isolation, explicit grants, network controls, hardening, and signed images |
-| [routing-and-resilience.md](references/routing-and-resilience.md) | Routing groups, tiering, failover, fallbacks, pre-call checks, affinity, auto-routing, mirroring, and health filtering |
+| [Deployment configuration](references/deployment-configuration.md) | Configuration sources, credentials, database connections, migrations, runtime, containers, Helm, image verification |
+| [Identity, budgets, and keys](references/identity-budgets-and-keys.md) | Ownership, permissions, key hooks and rotation, tags, budgets, teams, JWT, dashboard and CLI access |
+| [Operations and observability](references/operations-and-observability.md) | Worker jobs, admission, health checks, Redis, costs, spend logs, audit records, OpenTelemetry |
+| [Providers, protocols, and MCP](references/providers-protocols-and-mcp.md) | Protocol bridges, streams, provider adapters, native endpoints, MCP authentication and tools, guardrails |
+| [Proxy security and networking](references/proxy-security-and-networking.md) | Validation, file ownership, payload limits, authentication, SSO, response IDs, cookies, outbound proxies |
+| [Routing and resilience](references/routing-and-resilience.md) | Fallbacks, retries, cooldowns, deployment limits, strategies, groups, affinity, complexity routing |
 
-## Breaking-behavior checklist
+## Upgrade checks and deprecations
 
-### Spend limits throttle instead of revoking
+### Cache, Helm, and SDK runtime
 
-A virtual key that exceeds its budget is rate-limited; it is no longer revoked.
-Do not use key-revocation state as the signal that a spend limit was reached.
-Update automation to recognize the rate-limit response and preserve the key for
-the next reset period.
+- In v1.109.0, `cache_params.type: disk` prevents proxy startup. Set the type
+  to `local` or `redis` before upgrading.
+- Remove `lensWorker.enabled` before upgrading to v1.106.7 so the chart renders.
+  In v1.109.0, deploy Lens from its own chart and connect it with proxy-chart `lens.*` values.
+- Version v1.109.0 supports Python 3.15. `import litellm` raises `ImportError`
+  when the installation lacks the `_native` extension.
+- The slim UI image removes `curl` in v1.108.11, v1.109.2, and v1.110.1.
+  Use `wget` or `nc` for in-container probes.
 
-### Request-parameter checks cover every input location
+### Router and batch configuration
 
-Parameter policy now checks body, path, and form values consistently. A request
-that previously bypassed a restriction by moving a value out of the JSON body
-may now be rejected. Exercise all endpoint encodings during an upgrade.
+- Starting in v1.109.0, router initialization rejects string-valued fallback targets.
+  Change `fallbacks: [{chat: backup}]` to `fallbacks: [{chat: [backup]}]`.
+- In v1.109.0, `enable_pre_call_checks` no longer filters deployments by RPM.
+  Add `enforce_model_rate_limits` to `router_settings.optional_pre_call_checks`
+  for a hard deployment RPM cap. The check also supports daily `rpd` and `tpd` limits.
+- `general_settings.skip_batch_input_file_rate_limiting_for_models` is deprecated,
+  has no effect, and emits a startup warning. Use
+  `skip_batch_input_file_rate_limiting_for_providers` for provider-specific TPM/RPM
+  exemptions; those exemptions still read files for keys with a model allowlist.
+- In v1.109.0, custom cost maps should use `max_input_tokens` and
+  `max_output_tokens` in place of the removed `max_tokens` field.
 
-### Provider `finish_reason=error` becomes `stop`
+### Credentials and request validation
 
-The generic provider adapter normalizes an `error` finish reason to `stop`.
-Clients that need error detection must use the request status, exception, or
-other error metadata rather than the original finish-reason string.
+- In v1.106.9 and v1.108.6, model and pass-through routes reject top-level
+  `tenant_id`, `client_id`, `client_secret`, `azure_username`, `azure_password`,
+  and `azure_scope`. If used as request tags, put them under `metadata`.
+- Starting in v1.108.11, only proxy administrators can write `os.environ/`
+  references in team models; team administrators receive HTTP `403`.
+- In v1.108.15, keyless JSON-configured deployments affected by the new
+  credential check return HTTP `401`. Supply a deployment `api_key` or the
+  provider's API key environment variable.
+- Starting in v1.108.16, affected `azure` deployments with a `/openai/v1` base
+  need a deployment `api_key` or `AZURE_API_KEY`; update deployments that
+  previously inherited `OPENAI_API_KEY`.
+- In v1.109.0, `/v1/images/generations` requires `model`; omission returns HTTP `400`.
 
-### Telemetry attribute names changed
+### Key permissions and pagination
 
-Move queries for LiteLLM-specific errors to the `litellm.*` namespace.
-Streaming spans use `gen_ai.response.time_to_first_chunk`, failed calls emit
-`gen_ai.client.operation.exception`, and v2 error spans expose `error.*` again.
+- In v1.109.0, `/key/update` requires admin rights for `budget_duration` and
+  `budget_id`. An opt-in allows owners to edit `max_budget` and `budget_limits`.
+- In v1.108.17, non-admin owners cannot clear `max_budget`: they receive HTTP `403`.
+  An administrator must remove the cap.
+- In v1.109.0, customer lists default to 50 entries per page and accept sizes
+  from 1 to 100. Fetch subsequent pages when all customers are needed.
 
-### Custom authentication does not imply common checks
+### Verify release images
 
-`custom_auth_run_common_checks` defaults to `false`. Enable it when custom-auth
-requests must still pass model allowlists, budgets, and rate limits.
+Starting with v1.106.11, v1.108.10, v1.109.2, and v1.110.1, verify images
+against the release workflow's certificate identity and OIDC issuer.
+Apply the same flags to database, non-root, and Docker Hub images.
 
-```yaml
-general_settings:
-  custom_auth_run_common_checks: true
+```sh
+cosign verify \
+  --certificate-identity https://github.com/BerriAI/project-releaser/.github/workflows/release.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  ghcr.io/berriai/litellm:v1.108.10
 ```
 
-### Proxy mock fallback flags do nothing
+Earlier image and chart signing keys, root CA removal, migration checks,
+and vector-store cleanup are detailed in the deployment reference.
 
-The Proxy strips `mock_testing_fallbacks`,
-`mock_testing_context_fallbacks`, and
-`mock_testing_content_policy_fallbacks`. Direct `Router` calls may still use
-them. Test Proxy fallback behavior by causing a real provider failure in an
-isolated environment.
+## Protocol translation and streaming
 
-## Routing quick reference
+- On v1.108.7 and v1.109.0, Responses-only fields such as `max_tool_calls`
+  return HTTP `400` when `/v1/responses` uses the Chat Completions bridge.
+  Remove them or enable `drop_params: true`. Since v1.108.2, the same choices
+  apply to hosted MCP tools that a translated route cannot run.
+- Starting in v1.109.0, requests to newer deployments that retired sampling
+  controls must omit `temperature`, `top_p`, and `top_k` or use `drop_params: true`.
+- In v1.108.18, chat-bridged `/v1/responses` rejects an unknown
+  `previous_response_id` with HTTP `400`.
+- In v1.108.18, `/v1/messages` rejects text blocks whose text is null or numeric
+  with HTTP `400`; `drop_params: true` can still discard those blocks.
+- In v1.109.0, interrupted Chat Completions streams can continue on a configured
+  fallback after partial output. On `/v1/responses`, v1.110.2 stops retrying after
+  output reaches the client, including reasoning, and prevents a second response
+  from starting on a fallback group.
+- In v1.109.0, a stream ending without a finish reason is an error. Stalled
+  Chat Completions, Messages, or Responses reads raise `litellm.Timeout` with HTTP `408`.
+- Resume a background Responses stream in v1.109.0 with `stream=true` and
+  `starting_after` set to the last received event's sequence number:
+  `GET /v1/responses/resp_123?stream=true&starting_after=12`.
 
-### Enforce deployment rate limits
+## Routing and resilience
 
-Deployment `rpm` and `tpm` normally influence selection rather than blocking
-traffic. Add the pre-call check to reject excess traffic with HTTP 429 and
-`retry-after: 60`.
+### Deployment limits and failover
+
+`enforce_model_rate_limits` enforces deployment `rpm` and `tpm` before sending
+requests upstream. RPM uses the configured ceiling; TPM uses tokens counted
+after completed calls, so one call can push usage over the cap before the next
+is blocked. Separate input and output limits use `itpm` and `otpm`.
+Rejections return HTTP `429` with `Retry-After: 60`.
 
 ```yaml
-model_list:
-  - model_name: chat
-    litellm_params:
-      model: provider/chat
-      rpm: 60
-      tpm: 90000
 router_settings:
   optional_pre_call_checks: [enforce_model_rate_limits]
 ```
 
-RPM enforcement is exact. TPM is best-effort because actual usage is recorded
-after the response. Share Redis state across Proxy instances.
+`num_retries` applies within each model group before the next fallback.
+The proxy resolves it from `x-litellm-num-retries`, the request body, the
+deployment's `litellm_params`, then `litellm_settings`, in descending priority.
+The provider SDK's `max_retries` is fixed at `0`; use `num_retries: 0` to
+disable router retries and `retry_after` for the minimum retry delay in seconds.
 
-### Understand retry and fallback order
+Set `general_settings.enforce_fallback_model_access: true` to check the caller's
+key, team, and project permissions on router-configured fallback models.
+If all fallbacks are excluded, the proxy returns the primary error.
 
-The Router exhausts `num_retries` before moving to another model group. It has
-separate ordered routes for context-window, content-policy, and other errors.
-A model-specific fallback mapping wins over `default_fallbacks`.
+### Groups, priorities, and affinity
 
-```yaml
-litellm_settings:
-  num_retries: 3
-  request_timeout: 10
-  allowed_fails: 3
-  cooldown_time: 30
-  default_fallbacks: [emergency]
-```
+- `routing_groups` can apply strategies to selected request model names.
+  A group's `group_name` is also callable as `model`, with its own model-list entry
+  and key or team grant.
+- `litellm_params.order` tries lower deployment tiers first, with retries per
+  tier and model-group fallbacks after all tiers are exhausted.
+- In v1.109.0, `x-litellm-priority: 2` sets request scheduling priority;
+  `router_settings.default_priority` covers requests without an explicit priority.
+- In v1.109.0, opt-in session repinning lets later turns stay with a successful
+  replacement deployment after failover.
+- In v1.110.3, a complexity-routed request can use the selected model's fallbacks
+  when that model is on cooldown.
 
-`request_timeout` bounds one attempt. `allowed_fails` and `cooldown_time`
-control when a deployment leaves selection and for how long.
+## Virtual keys and budgets
 
-### Use ordered deployment tiers
-
-Set `order` in `litellm_params`; lower numbers run first. The configured
-strategy balances deployments tied within a tier. Each tier receives its
-retries before promotion, and model-level fallbacks run only after every tier.
-
-```yaml
-model_list:
-  - model_name: chat
-    litellm_params: {model: provider/primary, order: 1}
-  - model_name: chat
-    litellm_params: {model: provider/secondary, order: 2}
-```
-
-### Enable context-window checks explicitly
-
-Set `router_settings.enable_pre_call_checks: true` to filter undersized
-same-group deployments and raise `ContextWindowExceededError` before sending a
-request. Set `model_info.max_input_tokens` when discovery is insufficient and
-`model_info.base_model` when the deployment name hides the underlying model.
-
-```yaml
-router_settings:
-  enable_pre_call_checks: true
-model_list:
-  - model_name: chat
-    litellm_params: {model: provider/chat}
-    model_info:
-      max_input_tokens: 8000
-```
-
-### Preserve encrypted-response affinity
-
-Encrypted Responses items can only continue on the deployment key that created
-them. Give deployments unique `model_info.id` values and enable:
-
-```yaml
-router_settings:
-  optional_pre_call_checks: [encrypted_content_affinity]
-```
-
-Ordinary requests remain load-balanced.
-
-## Security quick reference
-
-### Keep URL validation enabled
-
-`litellm_settings.user_url_validation` defaults to `true` and blocks fetches
-whose DNS result is private, loopback, link-local, or otherwise non-global.
-Allowlisted hosts must exactly match the URL hostname, including its port. For
-split-horizon DNS, allowlist the public hostname, not its private address.
-
-### Choose fail-open or fail-closed budgets deliberately
-
-`fail_closed_budget_enforcement` defaults off. When enabled, every budgeted
-request is verified against the database and returns 503 if neither Redis nor
-the database can establish spend. `allow_requests_on_db_unavailable` permits an
-unchecked key and is suitable only for private-network deployments.
-
-### Preserve tenant isolation defaults
-
-Responses IDs are user-bound by default. Do not set
-`disable_responses_id_security` unless cross-user access is intentional.
-Non-admin spend-list endpoints are caller-scoped; use
-`legacy_unscoped_spend_list_endpoints` only for a controlled migration. Enable
-`reject_clientside_metadata_tags` to prevent callers from changing budget tags.
-
-### Harden the deployment surface
-
-HSTS is opt-in with `LITELLM_ENABLE_HSTS` and applies only over HTTPS.
-`DISABLE_ADMIN_UI`, `NO_DOCS`, `NO_OPENAPI`, and `NO_REDOC` independently
-remove interfaces. Secret redaction defaults on; do not set
-`LITELLM_DISABLE_REDACT_SECRETS=true` unless logs are otherwise protected.
-
-## Identity and budget quick reference
-
-### Configure tag budgets as independent objects
-
-Tag budgets require PostgreSQL and are created with `/tag/new`. Attach tags to
-a key or request. A multi-tag request is charged to every tag and is rejected
-when any one tag is over budget.
+With Postgres configured, create a tag through `POST /tag/new`:
 
 ```json
-{"name":"engineering","max_budget":500,"soft_budget":400,"budget_duration":"30d"}
+{"name": "engineering", "max_budget": 500, "budget_duration": "30d"}
 ```
 
-### Apply key-generation defaults and ceilings
+Attach it with `{"tags": ["engineering"]}` in `/key/generate` or `/key/update`;
+key `metadata.tags` also works. Requests inherit key tags. Individual requests
+can use `metadata.tags` or `x-litellm-tags`. Any over-budget tag causes
+`budget_exceeded`. `general_settings.reject_clientside_metadata_tags: true`
+rejects client `metadata.tags` while allowing inherited virtual-key metadata tags.
 
-`default_key_generate_params` fills omitted fields.
-`upperbound_key_generate_params` clamps requested values to administrative
-ceilings rather than rejecting the request. Use `key_generation_settings` to
-restrict team and personal key creation by role and require attribution fields.
+Key ownership controls management-route roles. Use `allowed_routes` to restrict
+a key even when its owner is `proxy_admin`. Custom-auth common model, budget,
+and rate-limit checks default to off; enable them with
+`general_settings.custom_auth_run_common_checks: true`.
 
-### Rotate with an explicit cutover
+## Configuration and MCP
 
-`/key/{key}/regenerate` can update key parameters while rotating. Set
-`grace_period` to keep old and new strings valid together; omit it or pass an
-empty value to revoke the old string immediately.
+- Named connections use top-level `credential_list` and deployment
+  `litellm_params.litellm_credential_name`. Values accept `os.environ/` references;
+  `credential_info` is required even when empty.
+- `database_connection_pool_limit` under `general_settings` defaults to ten
+  connections per worker. Multiply by workers across replicas for the database
+  connection budget.
+- Use `true_passthrough` or `oauth_delegate` when clients hold upstream MCP
+  credentials. Client-forwarded pass-through calls relay upstream HTTP `401`.
+- Gateway-owned registration for new clientless MCP DCR bridges is opt-in in
+  v1.108.16, v1.109.4, and v1.110.3. Set `LITELLM_MCP_DCR_GATEWAY_CLIENT=true`
+  to keep automatic gateway-owned registration.
+- Set `PROXY_BASE_URL` to the browser-visible origin, using only scheme, host,
+  and any non-default port. MCP OAuth has trusted-forwarding conditions when unset.
+- In v1.109.0, admin-owned team keys can access only their team's MCP servers
+  and toolsets. A tool in both `allowed_tools` and `disallowed_tools` is denied.
+- If MCP semantic filtering exceeds its context window, the gateway returns
+  the error and withholds the unfiltered tool list.
 
-## Operational quick reference
+## Operations and observability
 
-### Separate coordination Redis from response caching
-
-Coordination Redis may be configured independently of the response cache. The
-usage cache can be built from `REDIS_*` variables, and the request allowlist in
-`general_settings` is applied to LiteLLM globals.
-
-### Drain safely
-
-`enable_drain_endpoint` exposes `GET /health/drain` for pre-stop hooks and is
-off by default. Without `drain_endpoint_token` it is unauthenticated; with a
-token, callers must send the matching `X-Drain-Token`. `cancel_on_disconnect`
-cancels abandoned non-streaming upstream work and records status 499.
-
-### Distinguish stall timeouts
-
-`ttft_timeout` detects no first token and internally streams even a nominally
-non-streaming call. `stream_idle_timeout` detects excessive inter-token gaps.
-Use `LITELLM_MAX_STREAMING_DURATION_SECONDS` for total lifetime and
-`LITELLM_STREAM_INACTIVITY_TIMEOUT_SECONDS` when keepalives arrive without
-content chunks.
-
-## Working method
-
-1. Identify whether the task concerns SDK calls, direct `Router`, or Proxy.
-2. Read the matching topic reference before changing configuration.
-3. Check defaults and scope: global, model group, deployment, team, key, or
-   request.
-4. For multi-instance deployments, identify which state must be in Redis.
-5. Test error paths, tenant boundaries, cooldowns, and upgrade-sensitive input
-   locations in a non-production environment.
+- In v1.109.0, `LITELLM_OFFLINE_MODE=true` disables the proxy's own outbound
+  fetches; `LITELLM_DISABLE_LATEST_RELEASE_CHECK=true` disables only the release check.
+- `LITELLM_JOB_ROLE=serving` leaves single-owner jobs to a dedicated
+  `LITELLM_JOB_ROLE=worker` deployment. The default `all` and `worker` register every job.
+- LiteLLM resolves `HTTP_PROXY`, `HTTPS_PROXY`, and `NO_PROXY` for aiohttp by
+  default. `DISABLE_AIOHTTP_TRUST_ENV=True` turns off this proxy resolution.
+  `AIOHTTP_TRUST_ENV=True` enables environment handling in the aiohttp session.
+- `store_prompts_in_spend_logs` also controls retention of `guardrail_information`.
+  In v1.109.0, `maximum_spend_logs_size` enables size-based retention and deletes
+  the oldest logs first when exceeded.
+- In v1.108.21 and v1.111.1, failed requests no longer produce zero-cost rows
+  in spend logs or daily usage.
+- Query proxy error details under `litellm.*`; failed calls emit
+  `gen_ai.client.operation.exception`, and streaming spans report
+  `gen_ai.response.time_to_first_chunk`.
+- `OTEL_SEMCONV_STABILITY_OPT_IN=gen_ai_latest_experimental` enables newer
+  GenAI conventions: spans use `{operation} {model}`, carry `gen_ai.provider.name`,
+  and omit `raw_gen_ai_request`.

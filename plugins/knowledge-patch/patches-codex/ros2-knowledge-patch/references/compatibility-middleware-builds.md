@@ -1,89 +1,50 @@
 # Compatibility, Middleware, and Builds
 
-## Platform Compatibility
+## Fast DDS dependency rename
 
-For Kilted Kaiju (batch `kilted-kaiju`), use the following platform tiers:
+In Kilted (`kilted-kaiju`), update references to the `fastrtps` dependency
+package to `fastdds`. The RMW implementation names stay the same, and
+deployments that load XML profiles need to check the renamed environment variables.
 
-| Tier | Operating system and toolchain | Architecture |
-| --- | --- | --- |
-| 1 | Ubuntu 24.04 | amd64, arm64 |
-| 1 | Windows 10 with Visual Studio 2019 | amd64 |
-| 2 | RHEL 9 | amd64 |
-| 3 | Debian 12 | Not further constrained by this guidance |
-| 3 | macOS | amd64 |
+## Connext Micro deprecation
 
-The minimum language levels are C++17 and Python 3.9. Ionic is the recommended
-Gazebo release.
+`rmw_connextddsmicro` stops receiving updates in Kilted (`kilted-kaiju`)
+and is scheduled for removal in a future release.
 
-## Middleware Compatibility
+## CMake dependency linking
 
-At initial release, `rmw_fastrtps_cpp` remains the default and uses Fast DDS
-2.14.4.
-
-| Tier 1 middleware | Version or RMW note | Platform constraint |
-| --- | --- | --- |
-| Fast DDS | 2.14.4 for the default `rmw_fastrtps_cpp` | No additional constraint stated |
-| Cyclone DDS | 0.10.5 | No additional constraint stated |
-| Connext DDS | 7.3 | Ubuntu, Windows, and macOS only; no arm64 support |
-| Zenoh | 1.0.4; `rmw_zenoh_cpp` is newly Tier 1 | No additional constraint stated |
-
-### Fast DDS naming migration
-
-The underlying `fastrtps` name changed to `fastdds`. The RMW implementation
-names did not change, so retain names such as `rmw_fastrtps_cpp` when selecting
-the RMW. XML-profile environment-variable names do change; update the variables
-used by shell scripts, CI, launch files, and deployment configuration.
-
-### Connext Micro deprecation
-
-Connext Micro's `rmw_connextddsmicro` is deprecated and receives no further
-Kilted updates. Do not select it for work that needs ongoing updates.
-
-## Windows Source Dependencies
-
-The Windows source-install workflow uses Pixi/Conda together with pip.
-Dependencies are isolated per workspace instead of being installed globally.
-Create and enter the workspace's dependency environment before resolving or
-building source dependencies, and do not assume packages installed for one
-workspace are visible to another.
-
-## RMW-Isolated Tests
-
-The `rmw_test_fixture` package defines an extension API that configures
-communication isolation around an RMW test. The
-`rmw_test_fixture_implementation` package discovers, loads, and invokes the
-provider-specific implementation.
-
-Keep tests coupled to the extension API and leave provider discovery and
-execution to the implementation package. This separates the test's isolation
-request from the selected RMW's isolation mechanism.
-
-## CMake Dependency Migration
-
-`ament_target_dependencies()` is deprecated. Prefer imported modern CMake
-targets with `target_link_libraries()`:
+In Kilted (`kilted-kaiju`), replace the deprecated `ament_target_dependencies()`
+macro with `target_link_libraries()` and exported CMake targets. Use the plain
+signature if the target already uses it, including when `ament_add_gtest()`
+calls it internally.
 
 ```cmake
-target_link_libraries(my_target PUBLIC SomePackage::SomeTarget)
+find_package(rclcpp REQUIRED)
+target_link_libraries(my_node PUBLIC rclcpp::rclcpp)
 ```
 
-CMake requires one signature style per target. If earlier calls for a target
-use the plain signature, later calls must also be plain:
+## Windows dependencies use Pixi/Conda
 
-```cmake
-target_link_libraries(my_target SomePackage::SomeTarget)
-```
+Kilted's Windows installation (`kilted-kaiju`) uses Pixi/Conda and pip for
+dependencies. The dependencies are installed per workspace, so each workspace
+has its own environment.
 
-Do not add `PUBLIC`, `PRIVATE`, or `INTERFACE` to later calls unless all calls
-for that target use the keyword signature.
+## Zenoh middleware support
 
-## Interface Generation and Dynamic Types
+`rmw_zenoh_cpp` is Tier 1 in Kilted (`kilted-kaiju`), subject to the support
+tier of the platform it runs on. `rmw_fastrtps_cpp` remains the default RMW.
 
-`rosidl_rust` is now part of the default ROS interface generator set. Builds
-that run the default generators should expect Rust interface output without
-explicitly opting in. Check packaging and generated-artifact assumptions if a
-project previously expected only its explicitly selected generators.
+## Connext DDS dependency
 
-`rosidl_dynamic_typesupport` no longer supports `float128`. Dynamic interface
-descriptions, conversion code, and generic consumers must use a supported
-numeric type instead.
+Kilted's `rmw_connextdds` (`kilted-kaiju`) targets Connext DDS 7.3.0.
+
+## RMW-isolated test fixtures
+
+In Kilted (`kilted-kaiju`), `rmw_test_fixture` defines the API for configuring
+communication isolation for tests. An RMW provider supplies the implementation,
+which `rmw_test_fixture_implementation` discovers, loads, and invokes.
+
+## DDS topic instances
+
+Kilted (`kilted-kaiju`) supports DDS topic instances, so a DDS topic can carry
+separate updates for several objects of the same kind.

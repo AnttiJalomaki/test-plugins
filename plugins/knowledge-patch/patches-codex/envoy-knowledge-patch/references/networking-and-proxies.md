@@ -1,186 +1,247 @@
 # Networking and protocol proxies
 
-Use this reference for listeners, sockets, TCP/UDP/QUIC behavior, PROXY protocol, tunnels, and application protocol proxies.
+Batch attributions qualify the guidance below. Later changes to defaults, APIs, and runtime controls are recorded alongside the related topics. Retired controls are also collected in [Upgrade and compatibility](upgrade-and-compatibility.md).
 
-## TCP proxy and tunneling
+## Listener sockets, keepalive, and namespaces
 
-### Delayed TCP connections and reset propagation (since 1.38.0)
+### Listener options for additional addresses (1.34.0)
 
-TCP proxy configurations using `upstream_connect_mode` values other than `IMMEDIATE` must now set `max_early_data_bytes` explicitly; use `0` to retain delayed connection establishment without buffering early data. Tunneling also propagates upstream TCP resets downstream, controlled temporarily by `envoy.reloadable_features.propagate_upstream_rst_through_tunneled_tcp_proxy` and `envoy.reloadable_features.map_http_stream_reset_to_tcp_rst`.
+Socket options on an additional listener address now apply even when the listener has no top-level `socket_options`.
 
-### TCP proxy idle-timeout start (since 1.36.0)
+### Listener socket network namespace (1.35.0)
 
-The downstream idle timer now starts as soon as a TCP proxy connection is created, including while its upstream connection is still pending; set `envoy.reloadable_features.tcp_proxy_set_idle_timer_immediately_on_new_connection=false` to restore the old timing temporarily.
+Set `network_namespace_filepath` on a listener’s `SocketAddress` to bind the socket in that network namespace.
 
-### TCP proxy retry and early receive controls (since 1.34.0)
+```yaml
+socket_address:
+  address: 0.0.0.0
+  port_value: 8080
+  network_namespace_filepath: /var/run/netns/edge
+```
 
-`backoff_options` configures the TCP proxy retry strategy. A filter-state object at `envoy.tcp_proxy.receive_before_connect` lets downstream filters read before the proxy opens its upstream connection.
+### Matching the listener network namespace (1.36.0)
 
-### TCP tunneling identity and transport metadata (since 1.36.0)
+`NetworkNamespaceInput` exposes the listener address’s `network_namespace_filepath` to `filter_chain_matcher` and to both HTTP and network RBAC matchers. On non-Linux platforms the input is empty, and filter-chain selection uses the default chain.
 
-TCP proxy tunneling can generate and propagate request IDs with `request_id_extension`; `request_id_header` and `request_id_metadata_key` override the defaults `x-request-id` and `tunnel_request_id`. PROXY-protocol TLVs can obtain dynamic values from a `format_string`, and `max_downstream_connection_duration_jitter_percentage` spreads configured downstream connection expiry.
+### Listener keepalive (1.37.0)
 
-### TCP-proxy connection timing (since 1.37.0)
+Set `tcp_keepalive` on the listener and override it per additional address as needed. Setting any keepalive field to zero disables keepalive for that address or, on the listener, for the primary address and additional addresses that inherit the setting.
 
-TCP proxy adds `upstream_connect_mode` and `max_early_data_bytes` to control when the upstream connection opens and how much early data is buffered, permitting inspection of SNI or certificate data before connecting upstream.
+### Connection filter state (1.37.0)
 
-### TCP-proxy route, drain, and duration controls (since 1.39.0)
+Accepting a connection on a listener with `network_namespace_filepath` populates the read-only `envoy.network.network_namespace` filter-state key. An upstream bind extension can override the Linux network namespace using shared filter state. To populate connection state from downstream peer certificate data, use `on_downstream_tls_handshake` in the network `set_filter_state` filter.
 
-`envoy.reloadable_features.tcp_proxy_delay_route_selection` delays route choice until immediately before the upstream connection, according to `upstream_connect_mode`. `check_drain_close` closes downstream connections with `FlushWrite` when draining, and TCP access logs now populate `COMMON_DURATION` points `DS_CX_BEG`, `DS_CX_END`, `US_CX_BEG`, and `US_CX_END`.
+### Namespaced listeners during hot restart (1.38.0)
 
-## UDP proxy
+Hot restart can now hand off listening sockets bound in a Linux network namespace to the new process.
 
-### c-ares UDP-channel rotation (since 1.36.0)
+### Worker CPU affinity and TCP accept locality (1.39.0)
 
-The c-ares resolver's `max_udp_channel_duration` periodically recreates the UDP channel to avoid stale socket state and distribute queries across UDP ports.
+On Linux, `enable_worker_cpu_affinity` pins workers to CPUs in ascending process affinity-mask order. `cpu_locality_balance` steers new TCP connections to the receiving CPU's worker when reuse port, kernel reuse-port BPF support, and at least one affinity-mask CPU per worker are available, with kernel reuse-port hashing as the fallback.
 
-### Tap and UDP sink behavior (since 1.35.0)
+## Listener matching and network filter control
 
-Transport tap adds a counter for streaming and buffered traces, and streamed taps can emit messages according to the configured size. The UDP sink now accepts a single message larger than 64 KB.
+### Matching network filters (1.34.0)
 
-### UDP external authorization (since 1.39.0)
+`ExtensionWithMatcher` can wrap a network filter. `SkipFilter` is the supported match action.
 
-The UDP proxy adds an `ext_authz` session filter that calls the gRPC Authorization API when a new UDP session is created.
+### Connection closing through network filters (1.34.0)
 
-### UDP proxy routing and retry backoff (since 1.33.0)
+Set `envoy.reloadable_features.connection_close_through_filter_manager: true` to allow network filters to suppress a connection close. The guard defaults to `false`.
 
-Session filters can select a cluster through per-session state key `envoy.udp_proxy.cluster`; static and dynamic clusters can coexist, with `envoy.upstream.dynamic_host` distinguishing dynamic-host sessions. `backoff_options` now configures retries when UDP is tunneled over HTTP.
+### Server-name matcher (1.35.0)
 
-## QUIC and HTTP/3 transport
+`ServerNameMatcher` supports trie-based matching for server names.
 
-### HTTP/2 and QUIC resource tuning (since 1.37.0)
+### Stable matcher APIs (1.37.0)
 
-`enable_huffman_encoding` controls HTTP/2 header Huffman encoding. QUIC `max_sessions_per_event_loop` caps new sessions per event-loop iteration and defaults to the prior hard-coded value of `16`.
+The listener's `filter_chain_matcher` and the HTTP and network RBAC filters' `matcher` and `shadow_matcher` are now stable.
 
-### HTTP/3 QPACK control (since 1.34.0)
+### HTTP Inspector parser default (1.39.0)
 
-`envoy_v3_api_field_extensions.upstreams.http.v3.Http3ProtocolOptions.disable_qpack` experimentally disables QPACK compression.
+The HTTP Inspector listener filter uses Balsa by default and checks the request-line method prefix before parsing so non-HTTP traffic can pass through promptly. Set `envoy.reloadable_features.http_inspector_use_balsa_parser` to `false` for the temporary legacy parser.
 
-### HTTP/3 validation and flow control (since 1.35.0)
+## TCP proxy connection timing and limits
 
-Envoy validates HTTP/3 pseudo-headers by default; `envoy.restart_features.validate_http3_pseudo_headers=false` disables it. Experimental `disable_connection_flow_control_for_streams` lets multiplexed streams make progress independently without connection-level flow control.
+### Early reads in TCP proxy filters (1.34.0)
 
-### Proxy buffering and HTTP/3 connection behavior (since 1.36.0)
+Set the filter-state object with key `envoy.tcp_proxy.receive_before_connect` to allow filters to read downstream data before the upstream connection opens.
 
-The generic-proxy codec now disconnects when its buffer, sized to the connection buffer limit, is exceeded; set `envoy.reloadable_features.generic_proxy_codec_buffer_limit=false` to revert. Upstream HTTP/3 Happy Eyeballs is now disabled through `envoy.reloadable_features.http3_happy_eyeballs`, while Envoy Mobile drains connections on network changes independently of DNS refresh unless `envoy.reloadable_features.decouple_explicit_drain_pools_and_dns_refresh=false`.
+### TCP proxy upstream connection timing (1.37.0)
 
-### QUIC key logging and session resumption (since 1.39.0)
+Use `upstream_connect_mode` to defer opening the upstream connection until downstream information is available, such as SNI or client certificate details. Set `max_early_data_bytes` to control how much early downstream data can be buffered.
 
-QUIC can emit NSS TLS key-log lines with the same IP-list filtering as TCP TLS when `key_log` is configured and `envoy.restart_features.quic_keylog_support=true`. It can also resume sessions across instances from configured `session_ticket_keys` when `envoy.reloadable_features.quic_session_ticket_support=true`; both guards default to disabled.
+### Required TCP early-data limit (1.38.0)
 
-### QUIC SCONE support (since 1.38.0)
+The TCP proxy rejects configurations that omit `max_early_data_bytes` when `upstream_connect_mode` is `ON_DOWNSTREAM_DATA` or `ON_DOWNSTREAM_TLS_HANDSHAKE`. Use an explicit zero to delay the upstream connection with early-data buffering disabled.
 
-`QuicProtocolOptions.enable_scone` enables SCONE, while Envoy Mobile adds `EngineBuilder.enableScone()` and reports SCONE bandwidth and timestamp data through `scone_max_kbps` and `scone_timestamp_ms`.
+```yaml
+upstream_connect_mode: ON_DOWNSTREAM_TLS_HANDSHAKE
+max_early_data_bytes: 0
+```
 
-### QUIC-LB connection IDs (since 1.34.0)
+### TCP proxy idle timeout (1.36.0)
 
-A new extension provides draft QUIC-LB connection-ID generation.
+The TCP proxy starts the downstream idle timer as soon as the downstream connection is created, including while the upstream connection is still being established. Set `envoy.reloadable_features.tcp_proxy_set_idle_timer_immediately_on_new_connection: false` to restore the previous behavior.
 
-### QUIC-LB server identifiers (since 1.36.0)
+### TCP proxy timeout and reset handling (1.38.0)
 
-QUIC-LB configuration can now use a base64-encoded server ID.
+The `envoy.reloadable_features.tcp_proxy_set_idle_timer_immediately_on_new_connection` guard and its delayed idle-timer path were removed.
 
-## Listeners, sockets, and namespaces
+The TCP proxy propagates remote upstream TCP resets downstream, including over HTTP tunnels. Remote-originated HTTP stream resets and connection failures are mapped to TCP remote resets. Set `envoy.reloadable_features.map_http_stream_reset_to_tcp_rst` to `false` to disable the mapping or `envoy.reloadable_features.propagate_upstream_rst_through_tunneled_tcp_proxy` to `false` to disable propagation.
 
-### Admin and listener-update APIs (since 1.38.0)
+### TCP proxy retry backoff (1.34.0)
 
-The `/clusters` endpoint accepts an RE2 `filter` query parameter, compatible with text or JSON `format`, to select clusters by name. `ListenerManager` adds `ListenerUpdateCallbacks`, paralleling cluster-update callbacks for extension code.
+Set `backoff_options` on the TCP proxy to configure backoff between connection retries.
 
-### Directional listener draining (since 1.34.0)
+### TCP connection duration jitter (1.36.0)
 
-The admin `/drain_listeners` endpoint can combine its `inbound_only` and graceful query parameters, enabling graceful draining limited to inbound listeners.
+Set `max_downstream_connection_duration_jitter_percentage` on the TCP proxy to stagger closures caused by the maximum downstream connection duration.
 
-### Downstream transport controls (since 1.35.0)
+### TCP proxy drain handling (1.39.0)
 
-The PostgreSQL proxy can require downstream SSL. Listener socket addresses add `network_namespace_filepath` for opening the listener in a specified network namespace.
+Set `check_drain_close` to flush pending writes and close the downstream connection when draining is requested during a read or write.
 
-### io_uring flow-control settings (since 1.39.0)
+### TCP proxy late route selection (1.39.0)
 
-The io_uring socket interface adds `write_high_watermark_bytes` and `write_low_watermark_bytes`, with existing deployments now applying write backpressure by default at 128 KiB and resuming at 16 KiB. Linux 6.0+ also supports multishot reads using a kernel buffer ring.
+Enable `envoy.reloadable_features.tcp_proxy_delay_route_selection` to defer route selection until the upstream connection is about to be established, with timing set by `upstream_connect_mode`.
 
-### Linux worker and socket locality (since 1.39.0)
+### Connection buffer watermark timeout (1.38.0)
 
-`enable_worker_cpu_affinity` pins Linux worker threads to CPUs in the process affinity mask. With affinity and reuse-port enabled, listener `cpu_locality_balance` can steer connections to the worker on the receiving CPU; a separate sockmap socket interface can accelerate same-host TCP on Linux 4.18+ while falling back to normal TCP for remote peers.
+Set `per_connection_buffer_high_watermark_timeout` on a listener or cluster to close connections that stay above the buffer high watermark for the specified duration. The timeout is disabled by default.
 
-### Listener keepalive controls (since 1.37.0)
+## HTTP proxy transport and TCP tunneling
 
-Primary and additional listener addresses accept `tcp_keepalive`; additional addresses inherit the listener setting unless overridden. Setting any keepalive field to `0` disables keepalive for the applicable address.
+### HTTP/1.1 proxy CONNECT (1.36.0)
 
-### Listener socket options and file-backed SDS secrets (since 1.34.0)
+The HTTP/1.1 proxy transport socket now sends a `Host` header with `CONNECT` and prefers `hostname:port` when the proxy address comes from endpoint metadata and a hostname is available. Set `envoy.reloadable_features.http_11_proxy_connect_legacy_format: true` to restore the previous format.
 
-Socket options attached only to an additional listener address are now applied even when the listener itself has no `socket_options`. SDS now watches file-backed `GenericSecret` resources for changes.
+### HTTP/1.1 upstream proxy fallback (1.38.0)
 
-### Network-namespace matching (since 1.36.0)
+The HTTP/1.1 proxy transport socket can use a configured default proxy address when metadata supplies no proxy address.
 
-`NetworkNamespaceInput` exposes a listener socket's `network_namespace_filepath` to `filter_chain_matcher` and network or HTTP RBAC matchers; it yields an empty value on non-Linux platforms, causing default-filter-chain selection. The TLS inspector also publishes dynamic metadata when `ClientHello` parsing fails.
+### TCP tunnel request IDs (1.36.0)
 
-### Transport-socket and composite cluster selection (since 1.37.0)
+Configure `request_id_extension` to generate and propagate IDs on HTTP requests synthesized for TCP tunneling. `request_id_header` defaults to `x-request-id` and `request_id_metadata_key` defaults to `tunnel_request_id`.
 
-Cluster `transport_socket_matcher` uses the xDS matcher framework to select a named entry from `transport_socket_matches` using endpoint metadata, locality metadata, or transport-socket filter state. The new composite cluster selects successive sub-clusters by retry attempt and fails once attempts exceed its configured cluster list.
+### TCP tunnel byte counts (1.35.0)
 
-### WebSocket response handling and timeouts (since 1.36.0)
+TCP tunneling access logs support `%BYTES_RECEIVED%`, `%BYTES_SENT%`, `%UPSTREAM_HEADER_BYTES_SENT%`, `%UPSTREAM_HEADER_BYTES_RECEIVED%`, `%UPSTREAM_WIRE_BYTES_SENT%`, and `%UPSTREAM_WIRE_BYTES_RECEIVED%`.
 
-WebSocket handshake `4xx` and `5xx` responses now pass through the filter chain, and route plus per-try timeouts apply while waiting for an upgrade response. Set `envoy.reloadable_features.websocket_allow_4xx_5xx_through_filter_chain=false` or `envoy.reloadable_features.websocket_enable_timeout_on_upgrade_response=false` to disable the respective behavior.
+## PROXY protocol TLVs
 
-## PROXY protocol
+### Upstream PROXY protocol v2 TLVs (1.34.0)
 
-### Proxy Protocol v2 custom TLVs (since 1.34.0)
+Set transport-socket defaults with `ProxyProtocolConfig.added_tlvs` and use typed endpoint metadata under `envoy.transport_sockets.proxy_protocol` to add or override values by TLV type. The TCP proxy can also add TLVs to the upstream v2 header through `proxy_protocol_tlvs`.
 
-Upstream transport sockets can add custom TLVs from endpoint typed metadata in `envoy.transport_sockets.proxy_protocol` or from `ProxyProtocolConfig.added_tlvs`, with host entries overriding configuration entries of the same type. TCP proxy's `proxy_protocol_tlvs` adds TLVs to the Proxy Protocol state that is emitted in the upstream v2 header.
+### Dynamic PROXY protocol TLVs (1.36.0)
 
-### PROXY-protocol binary TLVs (since 1.39.0)
+In the TCP proxy’s PROXY protocol TLV configuration, use `format_string` to derive a value from stream information. For example, `%DOWNSTREAM_REMOTE_ADDRESS%` inserts the downstream address.
 
-`encoding: BASE64` stores a PROXY-protocol TLV's raw bytes as base64 in dynamic metadata or filter state. The default continues to sanitize the value as UTF-8.
+### PROXY protocol TLV filter state (1.37.0)
 
-### PROXY-protocol TLV handling (since 1.37.0)
+Set the listener filter's `tlv_location: FILTER_STATE` to expose TLVs in one filter-state object at `envoy.network.proxy_protocol.tlv`. HTTP matchers can read it with `FilterStateInput`, and formatters can select a value with `%FILTER_STATE(envoy.network.proxy_protocol.tlv:FIELD:key)%`. The default `DYNAMIC_METADATA` keeps TLVs in dynamic metadata.
 
-Duplicate PROXY protocol v2 TLVs with the same key are now retained unless `envoy.reloadable_features.proxy_protocol_allow_duplicate_tlvs=false`. `tlv_location=FILTER_STATE` stores TLVs under `envoy.network.proxy_protocol.tlv`, where a value is addressable as `%FILTER_STATE(envoy.network.proxy_protocol.tlv:FIELD:key)%`; the default remains `DYNAMIC_METADATA`.
+### TCP proxy logging and PROXY protocol TLVs (1.38.0)
 
-### TCP proxy logging and PROXY-protocol TLVs (since 1.38.0)
+The TCP proxy can emit an access-log entry at connection acceptance. Set `proxy_protocol_tlv_merge_policy` to control how `proxy_protocol_tlvs` merge with existing PROXY protocol state. The default is `ADD_IF_ABSENT`. Use `OVERWRITE_BY_TYPE_IF_EXISTS_OR_ADD` to replace by type or `APPEND_IF_EXISTS_OR_ADD` to append.
 
-TCP proxy can emit a log entry when a connection is accepted. `proxy_protocol_tlv_merge_policy` controls how configured TLVs combine with existing PROXY-protocol state through `ADD_IF_ABSENT`, `OVERWRITE_BY_TYPE_IF_EXISTS_OR_ADD`, or `APPEND_IF_EXISTS_OR_ADD`.
+### Binary PROXY protocol TLVs (1.39.0)
 
-## Redis, PostgreSQL, and MySQL
+Set a TLV's `encoding` to `BASE64` to preserve its raw bytes as base64 in dynamic metadata or filter state. The default sanitizes the value to UTF-8.
 
-### Expanded Redis command set (since 1.36.0)
+## UDP proxy sessions and hot restart
 
-The Redis proxy adds `COPY`, `RPOPLPUSH`, `SMOVE`, `SUNION`, `SDIFF`, `SINTER`, `SINTERSTORE`, `ZUNIONSTORE`, `ZINTERSTORE`, `PFMERGE`, `GEORADIUS`, `GEORADIUSBYMEMBER`, `RENAME`, `SORT`, `SORT_RO`, `ZMSCORE`, `SDIFFSTORE`, `MSETNX`, `SUBSTR`, `ZRANGESTORE`, `ZUNION`, `ZDIFF`, `SUNIONSTORE`, `SMISMEMBER`, `HRANDFIELD`, `GEOSEARCHSTORE`, `ZDIFFSTORE`, `ZINTER`, `ZRANDMEMBER`, `BITOP`, `LPOS`, and `RENAMENX`.
+### UDP session routing (1.33.0)
 
-### PostgreSQL connection inspection (since 1.37.0)
+A UDP session filter can choose a cluster through the per-session state key `envoy.udp_proxy.cluster`. A single proxy can send some sessions to dynamic clusters using `envoy.upstream.dynamic_host` and others to static clusters using the cluster key alone.
 
-The new Postgres Inspector listener filter detects PostgreSQL connections, extracts metadata, and enables SNI-based routing for PostgreSQL traffic.
+### UDP tunnel retry backoff (1.33.0)
 
-### Redis 7.4 hash-field expiry (since 1.39.0)
+Set `backoff_options` to configure the UDP proxy’s retry backoff when tunneling over HTTP.
 
-The Redis proxy adds `HEXPIRE`, `HEXPIREAT`, `HPEXPIRE`, `HPEXPIREAT`, `HPERSIST`, `HTTL`, `HPTTL`, `HEXPIRETIME`, and `HPEXPIRETIME`. Commands declared through `custom_commands` now also work inside `MULTI`/`EXEC` transactions.
+### UDP proxy outlier detection (1.34.0)
 
-### Redis command support (since 1.33.0)
+The UDP proxy supports outlier detection. Set `envoy.reloadable_features.enable_udp_proxy_outlier_detection: false` to disable the new support.
 
-The Redis proxy now supports `KEYS`, `SELECT`, and `UNWATCH`.
+### UDP proxy hot restart (2026-10-envoyproxy-envoy-release-notes)
 
-### Valkey zone-aware routing and Redis commands (since 1.38.0)
+During hot restart, the parent retains established UDP proxy sessions and hands datagrams for unknown sessions to the child. UDP listeners can keep serving traffic during the handoff.
 
-Redis Cluster proxy adds `LOCAL_ZONE_AFFINITY` and `LOCAL_ZONE_AFFINITY_REPLICAS_AND_PRIMARY` read policies plus `enable_zone_discovery` for same-zone routing; this currently works only with Valkey. The proxy also supports `BITFIELD_RO`.
+## QUIC, HTTP/3, and connection management
 
-## Reverse tunnels and connection management
+### UDP GRO for QUIC clients (1.33.0)
 
-### Connection-pressure controls (since 1.38.0)
+QUIC client connections enable UDP GRO by default. Set `envoy.reloadable_features.prefer_quic_client_udp_gro: false` to disable it.
 
-Listener and cluster `per_connection_buffer_high_watermark_timeout` close connections that stay above their buffer high watermark, with the timeout disabled by default. `envoy.overload_actions.close_idle_http_connections` can shed idle downstream HTTP connections, currently only for HTTP/3, and the CPU-utilization monitor now detects cgroup v1 or v2 automatically.
+### QUIC-LB connection IDs (1.34.0)
 
-### Experimental reverse tunnels (since 1.36.0)
+A QUIC extension can generate connection IDs according to the QUIC-LB draft.
 
-Envoy can establish persistent reverse tunnels from downstream Envoy instances to upstream instances that cannot directly reach them, including deployments behind NAT or firewalls; the feature remains experimental.
+### QUIC-LB server ID encoding (1.36.0)
 
-### Graceful reverse-tunnel draining (since 1.39.0)
+QUIC-LB configuration now accepts base64-encoded server IDs.
 
-`enable_drain_with_goaway` makes a reverse-tunnel initiator replace a tunnel when its peer sends GOAWAY while allowing in-flight streams to finish. Reverse-connection clusters can also opt into a drain-aware upstream HTTP/2 codec through `typed_extension_protocol_options`, allowing peers to fail over before existing tunnels close.
+### Upstream HTTP/3 Happy Eyeballs (1.36.0)
 
-### Reverse-tunnel cluster validation (since 1.37.0)
+Upstream HTTP/3 Happy Eyeballs is disabled by default. Set `envoy.reloadable_features.http3_happy_eyeballs: true` to re-enable it.
 
-Reverse-tunnel configuration adds `required_cluster_name`; an initiation whose `x-envoy-reverse-tunnel-upstream-cluster-name` does not match is rejected with `400 Bad Request`.
+### Mobile connection draining (1.36.0)
 
-### Reverse-tunnel tenant isolation (since 1.38.0)
+Mobile network-change events now drain connections independently of DNS cache refreshes. The compatibility setting is `envoy.reloadable_features.decouple_explicit_drain_pools_and_dns_refresh: false`.
 
-`enable_tenant_isolation` scopes cached reverse-tunnel sockets by `<tenant>@<node>` and `<tenant>@<cluster>` and rejects handshake components that already contain `@`.
+### HTTP/2 header encoding and QUIC controls (1.37.0)
 
+Set `enable_huffman_encoding: false` in HTTP/2 protocol options to turn off outgoing header Huffman encoding. QUIC `max_sessions_per_event_loop` caps new sessions per loop iteration and defaults to `16`. Set `envoy.reloadable_features.use_migration_in_quiche: false` to restore prior QUIC migration behavior for path degradation and server-preferred addresses.
+
+### QUIC SCONE (1.38.0)
+
+Enable SCONE in `QuicProtocolOptions` with `enable_scone: true` or use `EngineBuilder.enableScone()` in the mobile client. Read the resulting bandwidth and timestamp from `scone_max_kbps` and `scone_timestamp_ms` in `envoy_stream_intel`.
+
+### Non-IP addresses with Happy Eyeballs (1.38.0)
+
+`additional_addresses` can now contain non-IP addresses. Set `envoy.reloadable_features.happy_eyeballs_sort_non_ip_addresses` to `false` to restore the earlier restriction.
+
+### HTTP connection jitter (1.39.0)
+
+Set `HttpConnectionManager.drain_timeout_jitter` to stagger the final GOAWAY and `HttpProtocolOptions.max_connection_duration_jitter` to stagger connection expiration. Each extends its base timer by a random amount up to the configured percentage of that timer.
+
+### io_uring socket flow control (1.39.0)
+
+io_uring writes can now return `EAGAIN` above `write_high_watermark_bytes` (default 128 KiB) and resume at or below `write_low_watermark_bytes` (default 16 KiB). Multishot reads require Linux 6.0 or later.
+
+## Reverse tunnels
+
+### Experimental reverse tunnels (1.36.0)
+
+Persistent reverse tunnels let Envoy peers carry traffic when direct upstream connectivity is unavailable, including deployments behind NAT or firewalls.
+
+### Reverse tunnel cluster validation (1.37.0)
+
+Set `required_cluster_name` to validate the initiator's `x-envoy-reverse-tunnel-upstream-cluster-name` header. A mismatch returns `400 Bad Request`.
+
+### Reverse tunnel tenant isolation (1.38.0)
+
+Set `enable_tenant_isolation: true` in the reverse tunnel network filter to scope cached sockets by `<tenant>@<node>` and `<tenant>@<cluster>`. Handshake identifiers containing `@` are rejected.
+
+### Graceful reverse-tunnel draining (1.39.0)
+
+Set `enable_drain_with_goaway` on the drain-aware HTTP connection manager to have the tunnel initiator dial a replacement after peer GOAWAY while the old tunnel finishes in-flight streams. For `envoy.clusters.reverse_connection`, enable the drain-aware HTTP/2 upstream codec through `typed_extension_protocol_options`.
+
+### Reverse-tunnel handshake and maintenance (2026-10-envoyproxy-envoy-release-notes)
+
+Reverse tunnels can authenticate handshakes with JWTs, configure a maintain interval, and fail closed on invalid identifiers. The `auto_close_connections` setting is deprecated.
+
+## Draining and generic proxy buffers
+
+### Directional listener draining (1.34.0)
+
+Use `/drain_listeners?inbound_only&graceful` to start a graceful drain for inbound listeners only.
+
+### Inbound-only network proxy drain (2026-10-envoyproxy-envoy-release-notes)
+
+Draining now signals connections as soon as the drain starts. This makes inbound-only drain effective for the Mongo, Redis, Thrift, and generic proxies.
+
+### Generic proxy buffer limit (1.36.0)
+
+The generic proxy codec now inherits the connection buffer limit and closes the connection if the limit is exceeded. Set `envoy.reloadable_features.generic_proxy_codec_buffer_limit: false` to restore the previous behavior.

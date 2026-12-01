@@ -1,59 +1,59 @@
 # Schema Validation
 
-## Use the built-in Zod entry point
+## Integration and schema targets
 
-Starting with `drizzle-orm@1.0.0-beta.15`, import Drizzle's Zod schema
-generators from `drizzle-orm/zod`.
+### Built-in Zod integration
+Starting with `drizzle-orm@1.0.0-beta.15`, install `zod` alongside the ORM and import the schema generators from `drizzle-orm/zod`. The deprecated `drizzle-zod` package still works, and future updates go to the built-in integration.
 
-The separate `drizzle-zod` package is deprecated and will receive no new
-updates. Keep `zod` installed as a direct application dependency.
-
-The built-in entry point supports schema generation for select, insert, and
-update operations:
+### Select schemas for views and enums
+`createSelectSchema()` accepts PostgreSQL views and standalone enums. A view produces an object schema for its selected fields, and an enum produces a schema for its values.
 
 ```ts
-import {
-  createInsertSchema,
-  createSelectSchema,
-  createUpdateSchema,
-} from 'drizzle-orm/zod';
+import { pgEnum } from 'drizzle-orm/pg-core';
+import { createSelectSchema } from 'drizzle-orm/zod';
 
-const selectUserSchema = createSelectSchema(users);
-const insertUserSchema = createInsertSchema(users);
-const updateUserSchema = createUpdateSchema(users);
+const roles = pgEnum('roles', ['admin', 'basic']);
+const roleSchema = createSelectSchema(roles);
+roleSchema.parse('admin');
 ```
 
-## Migration procedure
+## Field customization and coercion
 
-Before changing imports, confirm that the installed `drizzle-orm` version
-contains the built-in entry point.
+### Field refinements and replacements
+In the second argument to a schema generator, a field callback runs before Drizzle applies the column's nullability and optionality. Passing a Zod schema directly takes over the whole field, so declare any required `.nullable()` or `.optional()` on that schema.
 
-Then:
+```ts
+import { jsonb, pgTable, text } from 'drizzle-orm/pg-core';
+import { createSelectSchema } from 'drizzle-orm/zod';
+import { z } from 'zod/v4';
 
-1. Add `zod` as a direct dependency if it is not already direct.
-2. Find every import from `drizzle-zod`.
-3. Replace generator imports with imports from `drizzle-orm/zod`.
-4. Preserve existing `createSelectSchema()` calls.
-5. Preserve existing `createInsertSchema()` calls.
-6. Preserve existing `createUpdateSchema()` calls.
-7. Remove `drizzle-zod` only when no imports still require it.
-8. Run type checks and validation tests.
+const profiles = pgTable('profiles', { bio: text(), settings: jsonb() });
+const profileSchema = createSelectSchema(profiles, {
+  bio: (schema) => schema.max(1000),
+  settings: z.object({ theme: z.string() }).nullable(),
+});
+```
 
-The import source changes, but the three generator function names do not.
+### Zod instance and coercion options
+`createSchemaFactory({ zodInstance: z })` binds the returned generators to an extended Zod instance, so refinements can call its methods, such as `.openapi()` from `@hono/zod-openapi`. Use `coerce: true` for all supported coercions or pass a per-type map such as `{ date: true }` to generate `z.coerce.date()` for date-valued columns.
 
-## Mixed-version support
+```ts
+import { createSchemaFactory } from 'drizzle-orm/zod';
+import { z } from '@hono/zod-openapi';
 
-Do not introduce a compatibility wrapper unless the repository must support
-an older ORM release that lacks `drizzle-orm/zod`.
+const { createInsertSchema } = createSchemaFactory({
+  zodInstance: z,
+  coerce: { date: true },
+});
+```
 
-If old and new ORM releases must coexist, make that constraint explicit and
-choose the import strategy around the actual supported versions. Do not assume
-that the separate deprecated package will receive future updates.
+## Generated validation behavior
 
-## Review checklist
+### Generated string constraints
+PostgreSQL `bit({ dimensions })` generates `z.string().regex(/^[01]+$/).max(dimensions)`, so shorter nonempty bit strings can pass. PostgreSQL and MySQL `char({ length })` generate exact-length checks, and `varchar({ length })` generates a maximum-length check.
 
-- `zod` is a direct dependency.
-- Supported projects import generators from `drizzle-orm/zod`.
-- No new imports rely on `drizzle-zod`.
-- Select, insert, and update schema generation remain covered where used.
-- Dependency removal happens only after all old imports are gone.
+### Generated numeric bounds
+The generated Zod schemas for PostgreSQL `real` and MySQL `float` use the signed 24-bit integer bounds, and PostgreSQL `doublePrecision`, MySQL `double` and `real`, and SQLite `real` use the signed 48-bit integer bounds. MySQL's unsigned `float` and `double` use the corresponding unsigned bounds, and `year()` validates integers from 1901 through 2155.
+
+### Shallow JSON validation
+Generated JSON validators check the top-level value as a JSON primitive, record, or array and accept arbitrary nested values. Supply a field refinement or replacement schema to enforce the nested shape.

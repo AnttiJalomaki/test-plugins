@@ -1,92 +1,78 @@
 # React and Braintree Reference
 
-## Server eligibility
+## Apple Pay button rendering
 
-### Fetching eligible methods
+### Removed disabled prop
 
-The v6 server helper is the plain async `fetchEligibleMethods` export from
-`@paypal/react-paypal-js/sdk-v6/server`. It replaces the deprecated
-`useFetchEligibleMethods` name.
+`ApplePayOneTimePaymentButton` removes its `disabled` prop in 10.1.2
+(reported in the 10.1.0 batch). The native `<apple-pay-button>` controls its
+enabled state via `canMakePayments()`. The integration can control visibility
+by deciding when to render the React component.
+
+## Eligibility on the server and client
+
+### Eligibility API renames (10.2.0)
+
+Replace `useFetchEligibleMethods` with `fetchEligibleMethods` and await it
+in server code.
 
 ```ts
-import { fetchEligibleMethods } from "@paypal/react-paypal-js/sdk-v6/server";
-
-const response = await fetchEligibleMethods({
-  environment: "production", // or "sandbox"
-  headers,
-  payload,
-});
+import { fetchEligibleMethods } from "@paypal/react-paypal-js/sdk-v6/server"
 ```
 
-`UseEligibleMethodsOptions` and `UseEligibleMethodsResult` replace the
-deprecated `UseFetchEligibleMethodsOptions` and
-`UseFetchEligibleMethodsResult` aliases.
+The client hook `useEligibleMethods` now uses `UseEligibleMethodsOptions`
+and `UseEligibleMethodsResult` in place of `UseFetchEligibleMethodsOptions`
+and `UseFetchEligibleMethodsResult`. All three old names remain available
+as deprecated aliases until the next major release.
 
-`environment` is required. Omitting it throws instead of silently querying
-sandbox.
+### Server-hydrated eligibility (10.2.0)
 
-### Merchant origin and provider hydration
+Pass the server-fetched eligibility response to the v6 provider to hydrate
+the SDK. When eligibility has already been hydrated from the server, the
+client skips the eligibility request.
 
-Server requests can carry the merchant origin. Their response can hydrate the
-v6 `PayPalProvider` so the client skips a duplicate eligibility request.
+### Merchant origin for server eligibility (10.3.0)
 
-## PayPal Messages
+The server-side `fetchEligibleMethods` accepts an explicit merchant origin
+for Eligibility API requests. Set it to prevent an overwritten request origin
+from affecting Google Pay eligibility.
 
-### Braintree-backed messages
+## Google Pay authentication
 
-`useBraintreePayPalMessages` creates Braintree-backed `<paypal-message>`
-content. It returns `error`, `isReady`, `isLoading`, and
-`handleFetchContent(options)`.
+### Automatic 3D Secure (10.4.0)
 
-Fetched content exposes `update({ amount })`, allowing the displayed amount to
-change without another fetch.
+When `confirmOrder` returns `PAYER_ACTION_REQUIRED`,
+`useGooglePayOneTimePaymentSession` and `GooglePayOneTimePaymentButton`
+automatically open the 3D Secure modal after the Google Pay sheet closes.
 
-### Non-null message content
+For this flow, `onApprove` runs after successful authentication and includes
+`liabilityShift` in the new `GooglePayOnApproveData` type. Buyer cancellation
+or authentication failure goes to `onError`.
 
-`PayPalMessagesSession.fetchContent()` returns `Promise<MessageContent>`, not
-`Promise<MessageContent | null>`.
+## Braintree promotional messaging
 
-API failures produce an empty `MessageContent` sentinel without
-`messageItems`. This causes `<paypal-message>` to collapse, and `null` checks
-are dead code.
+### Messaging hook (10.2.0)
 
-## Pay Later and funding eligibility
+Use `useBraintreePayPalMessages` for `<paypal-message>` and check
+`isLoading`, `isReady`, and `error` while the hook creates the messaging
+instance asynchronously. Once ready, await `handleFetchContent(options)`
+and call `content.update({ amount })` on the returned content to change the
+displayed amount without fetching it again.
 
-### Braintree Pay Later session
+Provider errors carry the `Braintree PayPal context error: ` prefix so they
+can be distinguished from instance creation and content fetch errors.
 
-`useBraintreePayPalPayLaterSession` manages the v6 Pay Later flow through
-`error`, `isPending`, and `handleClick`.
+The public messaging types are `BraintreeMessagesOptions`,
+`BraintreeMessagesInstance`, `BraintreeMessageContent`, and
+`BraintreeFetchMessageContentOptions`.
 
-### Eligibility hook and button
+### Direct messaging creation
 
-`useBraintreeEligibleMethods` fetches and caches funding-source eligibility.
-`BraintreePayPalPayLaterButton` renders `<paypal-pay-later-button>` using that
-provider eligibility.
+The React v6 SDK exposes `createMessages` on the shared
+`BraintreePayPalCheckoutInstance` from `useBraintreePayPal`. Await the
+method to create a messaging instance directly.
 
-Pay Later and Credit buttons require eligibility to be fetched first with
-`useEligibleMethods` on the client or `fetchEligibleMethods` on the server.
+### Message logo type
 
-## Session configuration
-
-### Shared options
-
-The one-time-payment, Pay Later, and checkout-with-vault session types accept
-`shippingCallbackUrl`, `shippingAddressOverride`, and `contactPreference`.
-
-`shippingAddressOverride` uses `BraintreeShippingAddressOverride`.
-`BraintreeEligibilityResult.getDetails()` is typed per funding source.
-
-## Wallet button behavior
-
-### Apple Pay button availability
-
-`ApplePayOneTimePaymentButton` no longer has a `disabled` prop because
-`<apple-pay-button>` ignored the attribute and manages availability through
-`canMakePayments()`.
-
-Merchants must control any additional presentation state themselves.
-
-### Missing Google Pay script
-
-The React Google Pay component raises an error when it mounts without the
-Google Pay script loaded, rather than continuing without an explicit failure.
+React SDK 10.1.2 expands the `logoType` enum for `<paypal-message>` by one
+value. Check any hard-coded allowlist against the upgraded type.

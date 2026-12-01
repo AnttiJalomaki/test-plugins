@@ -1,15 +1,32 @@
 # Edit Commands
 
-## File-backed label edits
+## Keep the force flag when switching label commands
 
-`kustomize edit add labels` handles the `-f` flag in the same way as
-`edit add commonLabels`. Flag-dependent label edits are therefore consistent
-between the two commands. (5.6.0)
+Since 5.6.0, `kustomize edit add labels` handles `-f` the same way as
+`kustomize edit add commonLabels`, so scripts can keep the flag when
+switching commands.
 
-## Multiple labels without selector updates
+## Add multiple labels without selectors
 
-`kustomize edit add labels` can add multiple labels together with
-`--without-selector`. The combination no longer fails with a duplicate-key
-error. (5.8.0)
+Since 5.8.0, `kustomize edit add labels --without-selector` can add multiple
+labels in a single invocation without raising a duplicate-key error.
 
-This multiple-label and `--without-selector` combination is accepted.
+## Register a transformer configuration
+
+Kustomize v5.8.2 adds `kustomize edit add configuration` to register a
+transformer configuration file under `configurations` in
+`kustomization.yaml` (2026-09-kubernetes-sigs-kustomize-release-notes).
+
+```sh
+kustomize edit add configuration transformer-config.yaml
+```
+
+## Remove a component
+
+Use `kustomize edit remove component` with the component path listed under
+`components` in `kustomization.yaml`
+(2026-09-kubernetes-sigs-kustomize-release-notes).
+
+```sh
+kustomize edit remove component ../components/metrics
+```

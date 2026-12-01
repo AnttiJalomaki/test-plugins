@@ -1,209 +1,362 @@
 # Misconfiguration and Infrastructure as Code
 
-## Check metadata and policy integration
+## Maintain checks, metadata, and scanner integration
 
-### Metadata fields
+### Misconfiguration provider mapping IDs
 
-Check metadata accepts an `examples` field (since 0.59.0) and a `Minimum Trivy
-Version` field (since 0.63.0). Boolean-valued metadata is interpreted as a
-boolean rather than a string (since 0.68.0).
+(0.69.0) Update misconfiguration provider mappings to use `ID` in place of `AVDID`.
 
-### Provider mapping identifiers
+### Deprecated misconfiguration checks
 
-Provider mappings use `ID` instead of `AVDID` (since 0.69.0). This is a
-breaking change: update custom mappings, decoders, and tests that access the old
-identifier.
+Trivy 0.56.0 disables deprecated misconfiguration checks by default. Check whether a rule has been deprecated if it stops producing findings after an upgrade.
+
+### Disabling misconfiguration checks by ID
+
+Trivy 0.56.0 lets you disable individual misconfiguration checks by their check IDs.
+
+### Check metadata examples
+
+(0.59.0) Misconfiguration check authors can supply examples in the `examples` metadata field.
+
+### Minimum Trivy version for checks
+
+(0.63.0) Misconfiguration checks can declare a minimum Trivy version for running the check.
+
+### Misconfiguration audit attribute
+
+(0.66.0) Misconfiguration scanning supports a configuration attribute named `audit`.
+
+### Rego scanner injection
+
+(0.62.0) Code that constructs the infrastructure-as-code scanner can pass in a Rego scanner.
+
+### Rego error limit
+
+(0.68.0) The Rego error limit for misconfiguration scans is configurable.
+
+### Check metadata in client/server scans
+
+(0.74.0) Misconfiguration data uploaded to the server preserves each check's aliases and query.
+
+### Manifest diagnostics
+
+(0.68.0) Manifest snippets in misconfiguration diagnostics include the map key, helping locate the flagged entry.
+
+## Load documents and apply suppressions
+
+### Misconfiguration documents in subdirectories
+
+(0.61.0) Misconfiguration scans load documents from subdirectories of the scan input.
+
+### Skip filters for included modules
+
+In misconfiguration scans, the `--skip-*` path filters apply to included modules as well as the root configuration starting in 0.56.0.
+
+### Missing variables in misconfiguration scans
+
+(0.62.0) Misconfiguration analysis treats missing variables as unknown values.
+
+### Null nodes in JSON manifests
+
+(0.62.0) The misconfiguration scanner skips null nodes when parsing JSON manifests.
+
+### Inline misconfiguration ignores
+
+(0.59.0) Dockerfile and Helm misconfiguration scans honor inline ignore comments, so suppressions can be recorded in the source files.
+
+### Misconfiguration aliases in ignore files
+
+(0.70.0) A check alias in `.trivyignore` can suppress the corresponding misconfiguration finding.
+
+### Case-insensitive misconfiguration ignores
+
+(0.71.0) Misconfiguration ignore rules match check identifiers without regard to case.
+
+### Misconfiguration metadata and ignore markers
+
+(0.68.0) Misconfiguration checks evaluate boolean metadata values as booleans. An ignore marker takes effect only when its value is known and non-null.
+
+## Resolve Terraform modules and OpenTofu configuration
+
+### Terraform module authentication
+
+(0.59.0) Git disables terminal prompts when loading Terraform modules. Supply credentials for private modules through a noninteractive Git authentication method.
+
+### Terraform submodule parser options
+
+(0.60.0) Terraform misconfiguration scans apply the configured parser options to submodules as well as to the root module.
+
+### Terraform parser working directory
+
+(0.63.0) Code that configures the Terraform parser can set its current working directory.
+
+### Terraform filesystem function limits
+
+(0.71.0) During Terraform misconfiguration scans, filesystem functions reject paths that would escape the permitted filesystem scope.
+
+### OpenTofu module registries
+
+Trivy 0.52.0 can resolve modules from an OpenTofu-compatible registry during Terraform misconfiguration scans.
+
+### OpenTofu file extensions
+
+(0.64.0) Trivy recognizes OpenTofu file extensions during misconfiguration scans, so you can scan OpenTofu configurations using their native filenames.
+
+(0.67.0) Misconfiguration scans recognize `.tofu` files when detecting modules.
+
+(0.74.0) Trivy recognizes OpenTofu language blocks during misconfiguration scans.
+
+## Evaluate Terraform expressions and blocks
+
+### Terraform random resources
+
+(0.59.0) Terraform misconfiguration scans generate placeholder values for resources from the `random` provider, allowing checks to evaluate references to those resources.
+
+### Terraform null values
+
+(0.59.0) Terraform misconfiguration analysis allows null values only for variables.
+
+### Terraform instance evaluation
+
+(0.62.0) Terraform analysis evaluates expressions in the context of each module instance and each instance of a repeated block.
+
+### Terraform object expression references
+
+(0.62.0) Terraform analysis resolves references inside HCL object expressions.
+
+### Terraform map expansion
+
+(0.65.0) Terraform misconfiguration scans evaluate one resource instance per key when `for_each` iterates over a map.
+
+### Terraform dynamic block iterators
+
+Terraform misconfiguration scans honor an explicit `iterator` in a `dynamic` block starting in 0.55.0. Checks can evaluate content that refers to the custom iterator name.
+
+(0.63.0) Terraform misconfiguration analysis skips expansion of a `dynamic` block when its `for_each` value is unknown.
+
+### Terraform policy templates
+
+(0.64.0) Terraform misconfiguration analysis can evaluate the known parts of a policy template when some inputs are still unresolved.
+
+### Terraform removed blocks
+
+Trivy 0.52.0 recognizes Terraform `removed` blocks during misconfiguration analysis.
+
+### Terraform ephemeral blocks
+
+(0.61.0) Terraform misconfiguration scans recognize `ephemeral` blocks.
+
+### Terraform action blocks
+
+(0.69.0) The Terraform misconfiguration schema recognizes `action` blocks.
+
+### Raw Terraform data in Rego
+
+(0.63.0) Rego policies can access raw Terraform data during misconfiguration scans.
+
+## Inspect Terraform plans and finding causes
+
+### Terraform plan variables
+
+Trivy 0.55.0 supports evaluating variables when scanning Terraform plans for misconfigurations.
+
+### Cached remote modules in Terraform plans
+
+(0.66.0) Terraform plan scans can load remote modules from the `.terraform` cache. Trivy preserves the original paths of remote submodules it loads from that cache.
+
+### Terraform plan schema recovery
+
+(0.69.0) Terraform plan scans can use the configuration embedded in the plan to recover part of the schema for misconfiguration checks.
+
+### Nested values in Terraform plan lists
+
+(0.71.0) Terraform plan misconfiguration analysis renders nested values in lists.
+
+### Terraform plan resources without an after value
+
+(0.71.0) Terraform plan scans skip resource changes that have no `after` value.
+
+### Terraform finding causes
+
+(0.60.0) Terraform misconfiguration reports show the causes of findings so you can trace them to the configuration that triggered the check.
+
+## Evaluate AWS and CloudFormation resources
+
+### AWS misconfiguration resource coverage
+
+(0.61.0) Terraform misconfiguration checks cover `aws_default_security_group`, `aws_opensearch_domain`, and `aws_ami`. CloudFormation checks cover `AWS::DynamoDB::Table` and `AWS::EC2::VPC`.
+
+### Enhanced ECS Container Insights
+
+(0.60.0) ECS misconfiguration checks recognize the enhanced Container Insights setting.
+
+### AWS managed policy documents
+
+(0.62.0) The infrastructure-as-code scanner converts AWS managed IAM policies into policy documents so misconfiguration checks can evaluate them.
+
+### CloudFormation EKS VPC defaults
+
+(0.61.0) CloudFormation misconfiguration scans apply defaults for omitted values in `AWS::EKS::Cluster.ResourcesVpcConfig`.
+
+### CloudFormation map lookups
+
+(0.67.0) CloudFormation misconfiguration scans support list-valued results from `Fn::FindInMap` and honor the optional `DefaultValue` when a lookup misses. This template falls back to the development origin list.
 
 ```yaml
-# Old
-AVDID: <check-id>
-
-# Current
-ID: <check-id>
+Transform: AWS::LanguageExtensions
+Mappings:
+  CorsByStage:
+    production:
+      Origins: [https://app.example.com]
+Resources:
+  Assets:
+    Type: AWS::S3::Bucket
+    Properties:
+      CorsConfiguration:
+        CorsRules:
+          - AllowedMethods: [GET]
+            AllowedOrigins:
+              Fn::FindInMap:
+                - CorsByStage
+                - development
+                - Origins
+                - DefaultValue: [https://dev.example.com]
 ```
 
-### Rego integration
+### CloudFormation loops
 
-The IaC scanner can receive a Rego scanner through an option (since 0.62.0).
-Misconfiguration analysis exports raw Terraform data to Rego policies (since
-0.63.0). Rego can ignore findings by type, and callers can configure a Rego
-error limit (since 0.68.0). Diagnostic snippets for manifests include map keys.
+(0.69.0) CloudFormation misconfiguration scans handle `Fn::ForEach`, so checks can evaluate resources generated by a loop.
 
-## Ignore behavior
+### CloudFormation EC2 metadata options
 
-### Inline and chart-aware ignores
+(0.71.0) CloudFormation misconfiguration checks can evaluate the `MetadataOptions` configured on `AWS::EC2::Instance` resources.
 
-Inline-comment ignores are supported in Dockerfile and Helm scans (since
-0.59.0). When a Helm chart is in a subdirectory, ignore rules respect its chart
-path (since 0.66.0).
+### CloudFront standard logging v2
 
-### IDs, aliases, and expressions
+(0.72.0) The CloudFront logging check `AVD-AWS-0010` recognizes standard logging v2.
 
-Ignore-rule identifiers are matched case-insensitively (since 0.71.0).
-`.trivyignore` filtering resolves check aliases, so ignoring an alias suppresses
-the associated check (since 0.70.0). An expression used as an ignore marker
-must evaluate to a value that is both known and non-null (since 0.68.0).
+## Evaluate Azure infrastructure
 
-## Terraform and OpenTofu
+### Azure UI definitions
 
-### File and module discovery
+(0.61.0) Azure misconfiguration scans skip `CreateUiDefinition` documents.
 
-OpenTofu-specific file extensions are discovered as scan inputs (since
-0.64.0), and OpenTofu files participate in module detection (since 0.67.0).
-OpenTofu `language` blocks are supported (since 0.74.0).
+### Azure misconfiguration schemas
 
-The Terraform parser accepts a current-working-directory option (since
-0.63.0). Nested documents are loaded from subdirectories rather than skipped
-(since 0.61.0), and parser options apply to submodules as well as the root
-module (since 0.60.0).
+(0.68.0) Misconfiguration checks use updated schemas for App Service, Compute, Container, Network, Storage, and Security Center. The container schema includes `agentpools`, storage account checks recognize `https_traffic_only_enabled`, and misconfiguration inputs include a `RoleAssignments` attribute.
 
-### Evaluation context and references
+### Object-form ARM resources
 
-Evaluation assigns the correct context to module instances and multiple block
-instances. HCL object expressions return their references (since 0.62.0).
-Missing variables become unknown values rather than concrete placeholders, and
-null nodes are removed while parsing JSON manifests.
+(0.69.0) Azure Resource Manager misconfiguration scans accept templates whose `resources` field is an object.
 
-Before a dynamic block expands, analysis tests whether its `for_each` value is
-known (since 0.63.0). A known `for_each` map expands to one resource per key
-(since 0.65.0).
+### Kubernetes clusters in ARM templates
 
-### Cached remote modules
+(0.70.0) Azure Resource Manager misconfiguration scans can evaluate Kubernetes cluster resources declared in ARM templates.
 
-Terraform plan scans use remote modules cached under `.terraform`. When a
-remote submodule is loaded from the cache, its original path is preserved
-(since 0.66.0).
+### Azure resource references
 
-### Plans and schema recovery
+(0.70.0) Azure misconfiguration analysis can resolve references between resources using `resource_id`.
 
-Terraform plan configuration can partially restore resource schema information
-(since 0.69.0). Nested list values in plans render correctly, and resources
-without `after` changes are skipped (since 0.71.0).
+### Azure Web App resources
 
-### Policy templates and filesystem functions
+(0.69.0) Terraform misconfiguration scans cover `azurerm_*_web_app` resources.
 
-Terraform policy templates support partial evaluation (since 0.64.0).
-Terraform filesystem functions prevent path traversal during evaluation (since
-0.71.0).
+### Azure network interface security groups
 
-### Language constructs
+(0.70.0) Terraform misconfiguration scans recognize `azurerm_network_interface_security_group_association` when evaluating network interface security groups.
 
-The schema recognizes `ephemeral` block types (since 0.61.0) and Terraform
-`action` blocks (since 0.69.0).
+### Azure flexible server parameters
 
-## AWS and CloudFormation
+(0.74.0) Azure misconfiguration scans parse each flexible server parameter under its own name.
 
-### Terraform AWS resources
+## Evaluate GCP, DigitalOcean, GitHub, and Ansible resources
 
-Resource adaptation covers `aws_default_security_group` and
-`aws_opensearch_domain`, and analysis supports `aws_ami` (since 0.61.0).
+### GKE auto-provisioning defaults
 
-### Managed policy documents
+(0.62.0) Terraform misconfiguration analysis recognizes `auto_provisioning_defaults` in `google_container_cluster` resources.
 
-AWS managed policies are converted into documents so policy checks can
-evaluate them (since 0.62.0).
+### Private Google Access on subnetworks
 
-### CloudFormation resources and intrinsics
+(0.65.0) Misconfiguration checks can evaluate the `private_ip_google_access` setting on GCP subnetworks.
 
-Adapters cover `AWS::DynamoDB::Table` and `AWS::EC2::VPC`, while
-`AWS::EKS::Cluster.ResourcesVpcConfig` receives its defaults (since 0.61.0).
+### GCP storage bucket settings
 
-`Fn::FindInMap` supports default values and list-valued results (since 0.67.0).
-`Fn::ForEach` is supported (since 0.69.0). `AWS::EC2::Instance`
-`MetadataOptions` are propagated to checks (since 0.71.0).
+(0.65.0) Misconfiguration checks can evaluate logging and versioning settings on GCP storage buckets.
 
-### ECS and CloudFront
+(0.66.0) Misconfiguration checks read the logging destination for a GCP storage bucket from `log_bucket`.
 
-ECS definitions recognize the enhanced Container Insights setting (since
-0.60.0). Check `AVD-AWS-0010` supports CloudFront standard logging v2 (since
-0.72.0).
+### Empty GCP firewall port ranges
 
-## Azure
+(0.65.0) Misconfiguration analysis accepts empty port ranges in `google_compute_firewall` resources.
 
-### Document and schema handling
+### Default ACL for Spaces buckets
 
-Azure `CreateUiDefinition` documents are excluded from misconfiguration scans
-(since 0.61.0). Azure schemas cover agent pools, role assignments, and storage
-account `https_traffic_only_enabled`, with broader App Service, Compute,
-Container, Network, Storage, and Security Center coverage (since 0.68.0).
+When a `digitalocean_spaces_bucket` resource omits its ACL, Trivy 0.57.0 evaluates the bucket as `private`.
 
-Analysis recognizes ARM resources expressed as objects,
-`azurerm_*_web_app` resources, and expanded Azure Database schemas (since
-0.69.0).
+### GitHub repository vulnerability alerts
 
-### Resource relationships
+(0.72.0) Terraform misconfiguration scans recognize the `github_repository_vulnerability_alerts` resource.
 
-Analysis adapts Azure Resource Manager Kubernetes clusters, resolves resources
-through `resource_id`, and supports
-`azurerm_network_interface_security_group_association` (since 0.70.0).
+### Ansible misconfiguration scanning
 
-### Flexible-server parameters
+(0.69.0) Trivy adds initial support for misconfiguration scans of Ansible content.
 
-Azure flexible-server parameters are parsed under their individual names so
-values remain available at the expected schema fields (since 0.74.0).
+## Inspect Helm charts and Kubernetes templates
 
-## Google Cloud
+### Helm chart detection
 
-### GKE defaults
+(0.61.0) Helm misconfiguration scans identify chart metadata by the exact filename `Chart.yaml`.
 
-Terraform `google_container_cluster` supports `auto_provisioning_defaults`
-(since 0.62.0).
+### Helm chart YAML files
 
-### Networking and storage attributes
+(0.69.0) Once Trivy detects a Helm chart, its misconfiguration scan includes `.yml` files in the chart.
 
-Analysis exposes private IP Google access on subnetworks and logging and
-versioning on storage buckets (since 0.65.0). The bucket logging field is
-`log_bucket`, not `target_bucket` (since 0.66.0).
+### Helm archives with symlinks
 
-## Kubernetes and Helm
+Misconfiguration scans can follow symlinks inside Helm chart archives starting in 0.52.0.
 
-### Kubernetes resources
+### Helm chart ignore paths
 
-Kubernetes scans collect components from namespaced resources (since 0.63.0).
-JSON manifest parsing filters null nodes (since 0.62.0).
+(0.66.0) Path-scoped misconfiguration ignores honor the subdirectory path of a Helm chart.
 
-### Helm chart discovery and deployment
+### Helm certificate directory
 
-Chart detection uses the chart file's exact filename rather than a loose name
-match (since 0.61.0). `.yml` files are included when a Helm chart is detected
-(since 0.69.0). The Helm deployment accepts `sslCertDir` for an SSL certificate
-directory (since 0.69.0).
+(0.69.0) Use the Helm `sslCertDir` parameter to supply a directory of SSL certificates.
 
-## Dockerfile and image configuration
+### YAML tags in Kubernetes templates
 
-Dockerfile parsing tolerates unsupported experimental flags and maps the
-health-check start-period option to `--start-period` (since 0.68.0).
+(0.59.0) Misconfiguration analysis handles YAML tags in Kubernetes templates.
 
-Image-history parsing normalizes Buildah and legacy Docker `CreatedBy` values
-(since 0.64.0), removes build-metadata suffixes, and quotes legacy `ENV` values
-to preserve spaces (since 0.67.0). When determining the effective image user,
-`.Config.User` always overrides `USER` entries from `.History` (since 0.64.0).
+## Inspect Dockerfiles and image history
 
-## Other IaC inputs
+### Dockerfile heredocs
 
-### JSON with comments
+(0.59.0) Dockerfile misconfiguration analysis handles instructions that use heredocs.
 
-JSON input accepts comments and trailing commas (JSONC, since 0.63.0):
+### Dockerfile misconfiguration parsing
 
-```jsonc
-{
-  // accepted
-  "enabled": true,
-}
-```
+(0.68.0) Trivy can analyze Dockerfiles containing unsupported experimental flags. Health check parsing reads the start period from `HEALTHCHECK --start-period`.
 
-### Ansible
+### Image history check coverage
 
-Trivy has initial support for scanning Ansible content for
-misconfigurations (since 0.69.0).
+(0.60.0) Image history scans skip check `AVD-DS-0007`.
 
-### GitHub repository settings
+### Buildah and legacy Docker image history
 
-Misconfiguration analysis supports the
-`github_repository_vulnerability_alerts` resource (since 0.72.0).
+(0.64.0) Image misconfiguration scans normalize the `CreatedBy` entries written by Buildah and the legacy Docker builder so checks can interpret their image history.
 
-## Finding explanations and audit data
+### Effective image user
 
-Terraform findings render their causes in reports (since 0.60.0).
-Misconfiguration analysis supports an `audit` configuration attribute (since
-0.66.0).
+(0.64.0) Image misconfiguration checks give `.Config.User` precedence over `USER` instructions recorded in `.History`.
+
+### Image-history build metadata
+
+(0.67.0) Image misconfiguration scans strip build metadata suffixes from image-history commands before evaluating them.
+
+### Spaces in legacy Docker environment variables
+
+(0.67.0) Image misconfiguration scans preserve spaces in values from legacy `ENV` instructions.
+
+### RUN instructions from non-BuildKit images
+
+(0.71.0) Image misconfiguration scans reconstruct `RUN` instructions from the history of images built without BuildKit.

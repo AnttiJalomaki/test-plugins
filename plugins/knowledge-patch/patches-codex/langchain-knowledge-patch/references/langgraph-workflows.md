@@ -1,107 +1,74 @@
 # LangGraph State, Execution, and Streaming
 
-## Typed stream and invoke results
+## Node execution and recovery
 
-Python LangGraph supports opt-in `version="v2"`. `stream()` and `astream()`
-yield typed `StreamPart` records with `type`, `ns`, and `data`. `invoke()` and
-`ainvoke()` return `GraphOutput` with `.value` and `.interrupts`. Values are
-coerced to a declared Pydantic model or dataclass. Deprecated dict-style
-`GraphOutput` access remains available for migration.
+### Python LangGraph node timeouts
 
-```python
-result = graph.invoke(inputs, version="v2")
-value = result.value
-interrupts = result.interrupts
-```
+On async nodes, pass `timeout=TimeoutPolicy(run_timeout=30, idle_timeout=5)` to `StateGraph.add_node` for a 30-second per-attempt limit and a 5-second idle limit that resets on progress. A `NodeTimeoutError` clears writes from that attempt before the retry policy runs.
 
-## Content-block event streaming
+### Python LangGraph node recovery
 
-Python LangChain agents, Deep Agents, and LangGraph accept `version="v3"` in
-`stream_events()` and `astream_events()`. LangGraph v3 provides typed
-`run.values`, `run.messages`, `run.lifecycle`, and `run.subgraphs` projections.
-Each LLM call produces a `ChatModelStream` split into text, reasoning,
-tool-call, and usage projections. Event-stream versions v1 and v2 are
-unchanged.
+Pass `error_handler=recover` to `StateGraph.add_node` to handle a node failure after its retries are exhausted. The handler receives a `NodeError` and can return `Command(update=..., goto=...)` to write state and route to a recovery node.
 
-```python
-async for event in graph.astream_events(inputs, version="v3"):
-    handle(event)
-```
+### Graceful LangGraph shutdown
 
-## Checkpointing growing state
+Call `RunControl.request_drain()` from any thread to stop after the current superstep and save a resumable checkpoint. The run raises `GraphDrained` and can resume with the same configuration.
 
-Beta `DeltaChannel` stores each step's incremental change instead of the full
-accumulated channel value. It is suitable for growing message histories and
-agent files. Set `snapshot_frequency=K` to store periodic full snapshots and
-bound reconstruction latency.
+## Streaming and invocation results
 
-## Fault tolerance and recovery
+### Python LangGraph v2 stream and invoke results
 
-Python `add_node` accepts `timeout=` for async node limits and `error_handler=`
-for recovery after retries are exhausted. `TimeoutPolicy` provides a hard
-`run_timeout` and progress-resetting `idle_timeout`.
+Pass `version="v2"` to `stream` or `astream` for `StreamPart` dictionaries with `type`, `ns`, and `data` fields for each mode. With the same option, `invoke` and `ainvoke` return `GraphOutput` with `.value` and `.interrupts`. Invocation values and `"values"` stream data are coerced to the declared Pydantic or dataclass type.
 
-A timeout raises `NodeTimeoutError`, discards that attempt's writes, and enters
-the retry policy. An error handler receives `NodeError` and may return a
-`Command` that updates state and reroutes execution.
+### Python v3 event stream projections
 
-```python
-graph.add_node(
-    "work",
-    work,
-    timeout=TimeoutPolicy(run_timeout=30, idle_timeout=10),
-    error_handler=recover,
-)
-```
+LangGraph 1.2, LangChain 1.3 agents, and Deep Agents 0.6 support the beta `stream_events(..., version="v3")` and `astream_events(..., version="v3")` protocols. The returned run exposes `.values`, `.messages`, `.lifecycle`, and `.subgraphs`. The `.messages` projection yields one `ChatModelStream` per model call, with separate projections for text, reasoning, tool calls, and usage.
 
-## Cooperative draining
+### Internal middleware model calls in event streams
 
-`RunControl.request_drain()` stops an in-flight run cooperatively after the
-current superstep and saves a resumable checkpoint. The run raises
-`GraphDrained` and can later resume with the same configuration.
+*Attribution: `1.3.15`.*
+
+The streaming `messages` projection omits model calls made internally by middleware.
+
+### Streaming tool call deltas
+
+*Attribution: `2026-10-langchain-ai-langchain-release-notes`.*
+
+The stream consumers updated in 1.4.7 read `tool-call-delta` entries, which carry incremental tool call data.
+
+### Async streaming on Python 3.10
+
+For `stream_mode="messages"`, accept the graph's `RunnableConfig` in your async node and forward it to `await model.ainvoke(messages, config=config)` so the streaming callbacks reach the model. For `stream_mode="custom"`, declare `writer: StreamWriter` using `langgraph.types.StreamWriter` in the async node signature and call `writer(payload)` to emit an update.
+
+### Resumable LangGraph.js streams
+
+Set `reconnectOnMount: true` on the React streaming hook to resume an active stream after a page reload or dropped connection.
+
+### LangGraph.js interrupts in graph results
+
+Read interrupts directly from the result of `.invoke()` and from chunks emitted in `"values"` stream mode.
 
 ## JavaScript state schemas
 
-JavaScript `StateSchema` defines graph state with any Standard Schema-compatible
-validator, including Zod 4, Valibot, and ArkType. `ReducedValue` adds typed
-reducer inputs, `UntrackedValue` holds runtime-only state that is never
-checkpointed, and `MessagesValue` supplies the standard message reducer.
-`GraphNode` and `ConditionalEdgeRouter` type standalone nodes and routers.
+### JavaScript LangGraph state schemas
+
+Pass a `StateSchema` built from Standard JSON Schema-compatible validators to `StateGraph`. Use `ReducedValue` for fields with separately typed reducer inputs, `MessagesValue` for chat history, and `UntrackedValue` for transient fields excluded from checkpoints. The schema exposes `.State` and `.Update` types, and standalone functions can use `GraphNode<typeof State>` and `ConditionalEdgeRouter<typeof State>`.
 
 ```typescript
-import {
-  StateGraph,
-  StateSchema,
-  ReducedValue,
-  MessagesValue,
-} from "@langchain/langgraph";
+import { END, MessagesValue, ReducedValue, START, StateGraph, StateSchema } from "@langchain/langgraph";
 import { z } from "zod";
 
-const AgentState = new StateSchema({
+const State = new StateSchema({
   messages: MessagesValue,
-  count: z.number().default(0),
-  history: new ReducedValue(z.array(z.string()).default(() => []), {
+  tags: new ReducedValue(z.array(z.string()).default(() => []), {
     inputSchema: z.string(),
-    reducer: (current, next) => [...current, next],
+    reducer: (tags, tag) => [...tags, tag],
   }),
 });
 
-const graph = new StateGraph(AgentState);
+const graph = new StateGraph(State)
+  .addNode("tag", () => ({ tags: "ready" }))
+  .addEdge(START, "tag")
+  .addEdge("tag", END)
+  .compile();
 ```
-
-## Workflow caching and fan-in
-
-LangGraph Python and JavaScript workflows can cache individual node results,
-allowing later runs to skip redundant node execution.
-
-A deferred node waits for every upstream path before running. It is a built-in
-fan-in point for map-reduce, consensus, and other multi-branch workflows.
-
-## Resumable JavaScript streams
-
-LangGraph.js streams can set `reconnectOnMount` to resume automatically after
-a page reload or connection drop.
-
-LangGraph.js also adds object-form `.addNode({ ... })` and
-`.addSequence({ ... })`, makes `.stream()` fully type-safe, and returns
-interrupts directly from `.invoke()` and `"values"` stream mode.

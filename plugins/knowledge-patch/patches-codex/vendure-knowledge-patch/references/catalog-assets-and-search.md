@@ -1,80 +1,98 @@
 # Catalog, Assets, and Search
 
-## Asset MIME allow-lists
+## Catalog entities and channel assignment
 
-The unreleased line upgrades `file-type` to `^21.3.1` and adopts these IANA
-names:
+### Shared product options [^o]
 
-- `audio/flac`
-- `video/matroska`
-- `application/vnd.apache.arrow.file`
-- `application/vnd.apache.parquet`
+From 3.6.0, `ProductOptionGroup` and `ProductOption` are shared and channel-aware. CSV imports support shared groups, and the Dashboard manages groups on a dedicated page.
 
-Replace the former `x-` names in explicit `assetOptions.permittedFileTypes`
-lists. The default wildcard list is unaffected.
+### Catalog channel assignment [^o]
 
-## Channel-aware catalog behavior
+In 3.6.1, `assignProductsToChannel` assigns the product entity itself to the channel. Version 3.7.1 also assigns facets to the channel on product CSV re-import, and 3.7.2 assigns newly created variants to all channels of the parent product.
 
-### Product lookup and assignment
+### Channel assignment of variant options [^t]
 
-Product lookup by slug is channel-scoped. `assignProductsToChannel` assigns
-the Product as well as its variants, and new variants inherit every channel of
-their Product.
+In 3.8.1, `assignProductVariantsToChannel` also assigns the associated product options and option groups so `ProductOption.group` resolves in the target channel. Product assignment skips soft-deleted options, and `createProductVariants` and `updateProductVariants` reject their IDs.
 
-### Variant stock behavior
+### Root collection channel [^t]
 
-Assigning a variant to a channel seeds a `StockLevel`. Numeric `stockOnHand`
-writes target the active channel's stock location.
+In 3.8.1, the root Collection is created only in the default channel, even if the first request after startup uses a different channel.
 
-## Shared product options
+### Admin facet value operations [^o]
 
-In 3.6, `ProductOptionGroup` and `ProductOption` become shared, channel-aware
-entities. CSV import supports shared option groups, and the Dashboard gains an
-Option Groups management page.
+From 3.4.0, the Admin API supports looking up a single value with `facetValue` and creating or updating individual facet values directly.
 
-## Public catalog APIs
+### Channel-scoped asset updates [^t]
 
-The Admin API adds:
+In 3.8.1, editing assets on a Product, ProductVariant, or Collection preserves assets assigned to other channels, including a featured asset that belongs to another channel.
 
-- `updateProductVariant`.
-- Single `facetValue` lookup.
-- Single facet-value create and update mutations.
+## Stock allocation and updates
 
-`CreateProductVariantInput` exposes the previously missing `enabled` field.
+### Channel stock writes [^o]
 
-## Search and list filtering
+Version 3.6.5 seeds a `StockLevel` on variant channel assignment and limits Dashboard variant updates to the stock levels the operator edited. In 3.7.2, numeric `stockOnHand` goes to the active channel's stock location, and the Dashboard supports transferring stock when deleting a location.
 
-### Default search and collections
+### Stock allocation and shortfalls [^t]
 
-DefaultSearchPlugin accepts `collectionIds` and `collectionSlugs`. Collection
-queries expose `productVariantCount`.
+In 3.7.4, `DefaultStockLocationStrategy` caps allocations at the sum of `stockOnHand - stockAllocated - outOfStockThreshold` across stock locations. Subscribe to `StockShortfallEvent` to backorder, refund, or notify when an order receives only part of its requested allocation or none at all.
 
-### Tax, SKU, and Elasticsearch filters
+### Stock row locks and absolute updates [^t]
 
-Tax-rate lists can filter by `zoneId` and `categoryId`. Product and variant
-tooling supports SKU filtering, while Elasticsearch can `groupBySKU` for
-multi-vendor stores.
+In 3.7.4, the saleable-stock check and allocation lock `StockLevel` rows, with unlocked reads and one warning per process on SQLite and SQL.js. `StockMovementService.adjustProductVariantStock()` uses its own transaction and a locked read so that concurrent absolute updates store the later value.
 
-## Custom-field controls
+### Custom stock strategies [^t]
 
-Custom fields can:
+In 3.7.4, overrides of `BaseStockLocationStrategy.init()` must call `super.init(injector)`, and `StockAllocationStrategy.shouldAllocateStock()` must be deterministic and side-effect-free because it can run multiple times per transition. Custom strategies can use `StockLevelService.lockStockLevelsForVariants()`, `StockLevelService.getLockedStockLevelsForVariant()`, and `StockLevelLockOptions` to use the core locking mechanism.
 
-- Be deprecated in GraphQL with `@deprecated`.
-- Be hidden from Dashboard forms with the `dashboard` option.
-- Have defaults that apply during entity creation.
+## Asset uploads, headers, and translations
 
-Non-public OrderLine custom fields remain available in the Admin API.
-ProductVariantPrice custom fields have Dashboard inputs.
+### Asset MIME allow-lists [^o] [^s]
 
-## Asset behavior and management
+The `file-type` update to `^21.3.1` fixes a file parsing denial of service and changes four MIME types. In explicit `assetOptions.permittedFileTypes` entries, replace `audio/x-flac` with `audio/flac`, `video/x-matroska` with `video/matroska`, `application/x-apache-arrow` with `application/vnd.apache.arrow.file`, and `application/x-parquet` with `application/vnd.apache.parquet` to keep those uploads working. The update was initially described as unreleased; version 3.7.3 ships `file-type` `^21.3.1` in both core and the asset server plugin.
 
-`AssetStorageStrategy` may specify an encoding. Dashboard asset management
-adds tags and focal-point editing.
+### Asset storage and uploads [^o]
 
-## Translation fallback behavior
+From 3.6.0, an `AssetStorageStrategy` can specify encoding. Version 3.6.5 accepts SVGs previously rejected by content-type validation, and 3.7.1 saves and serves assets with their correct `Content-Type`.
 
-Server-side translatable fields fall back when a translated value is empty.
-Facets and facet values follow channel language fallbacks. Dashboard language
-and currency choices are derived dynamically from the schema.
+### Asset response headers [^s]
 
-_Source batch: `official-changelog-2025-current`._
+The asset server adds `X-Content-Type-Options: nosniff` and `Content-Security-Policy` to every asset response, and sends SVG, HTML, and XML as `Content-Disposition: attachment`. Link directly for a download or embed SVG with `<img src>` to display it on a page.
+
+### Channel context for streamed assets [^s]
+
+Creating an asset from a file stream uses the default channel context.
+
+### Asset translation migration [^o]
+
+Use `migrateAssetTranslationData()` when migrating existing asset translations for the 3.6 upgrade. Version 3.6.4 skips the asset translation migration on an empty database.
+
+### Asset translations on creation [^n]
+
+`createAssets` returns translated asset fields such as `name` when the input supplies `translations` and omits custom fields.
+
+### Resized SVG assets [^n]
+
+When no `format` is specified, the Asset Server Plugin caches resized SVGs with a `.png` filename and serves them as `image/png`.
+
+## Search and collection indexing
+
+### Search and list filters [^o]
+
+From 3.6.0, the default search plugin accepts `collectionIds` and `collectionSlugs`, and from 3.4.0 the Elasticsearch plugin supports `groupBySKU` for multi-vendor search. The 3.5.0 tax-rate list supports filters on `zoneId` and `categoryId`.
+
+### SQLite search currency [^s]
+
+SQLite search results now use the request currency when filtering the search index.
+
+### Bulk variant search indexing [^n]
+
+The default search index now includes every variant passed to `updateVariantsById` or `updateVariants`. This fixes incomplete search results after adding more than 50 variants to a collection in one update.
+
+### Collection filter job timing [^s]
+
+The `apply-collection-filters` job is queued after the collection transaction commits, so the worker can read the committed collection.
+
+[^o]: Source: `official-changelog-2025-current`. Versions are stated in the individual guidance.
+[^s]: Source: `2026-09-vendure-core-release-notes` (3.7.3).
+[^t]: Source: `2026-10-vendure-core-release-notes`. Version-specific guidance identifies 3.7.4 or 3.8.1 where supplied.
+[^n]: Source: `2026-11-vendure-core-release-notes` (3.8.2).

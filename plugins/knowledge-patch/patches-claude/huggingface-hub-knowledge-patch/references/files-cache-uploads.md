@@ -1,92 +1,155 @@
 # Files, Caches, and Upload Workflows
 
-## Downloaded files and cache paths
+## Download planning, revisions, and offline behavior
 
-### Treat central-cache results as immutable
+### Download dry runs
 
-The central cache stores content under `blobs` and presents revision trees
-under `snapshots/{commit}` through links where supported. Editing a path
-returned from a snapshot may therefore mutate shared blob content or damage
-multiple snapshots. Copy the file into a working directory before modifying
-it.
+Pass `dry_run=True` to `hf_hub_download` or `snapshot_download` to get the download plan without transferring file contents.
 
-### Account for `local_dir` metadata
+```python
+from huggingface_hub import snapshot_download
 
-Using `local_dir` materializes selected files in that directory and records
-resume metadata below `.cache/huggingface`. Exclude this metadata from
-publication or source-control payloads.
+plan = snapshot_download("org/model", dry_run=True)
+```
 
-`local_dir` also provides less cross-project deduplication than the central
-cache, so choose it for a materialized working tree rather than assuming it
-has identical storage characteristics.
+### Repository-scoped resolved revisions
 
-## Cache cleanup
+*Source: `2026-09-huggingface-hub-release-notes`.*
 
-### Use cache commands instead of deleting internals
+A `ResolvedRevision` records the `repo_id` and `repo_type` it pins. Passing it to `resolve_revision` for the same repository returns the same object, while passing it for another repository resolves the original revision, such as `main`, against that repository.
 
-Use `hf cache ls`, `hf cache rm`, and `hf cache prune` to inspect and remove
-Hub cache content. Avoid manually deleting internals while clients may be
-using them.
+### Metadata timeout fallback
 
-The Hub snapshot cache and Xet chunk cache are distinct layers:
+`HF_HUB_ETAG_TIMEOUT` sets how long the client waits for Hub metadata before falling back to available cached state. A short timeout can leave a mutable branch or tag resolved to an older cached commit.
 
-- Removing snapshots does not necessarily remove Xet chunks.
-- Clearing chunks does not update repository references.
-- Logging out does not delete private bytes already present on disk.
+### Download metadata in local directories
 
-Select and clean each layer deliberately according to the storage and privacy
-goal.
+Downloads using `local_dir` write reuse metadata under `.cache/huggingface` inside the destination. Exclude that directory when publishing the downloaded tree.
 
-## Large and asynchronous uploads
+### Hub redirects during file resolution
 
-### Resume `upload_large_folder` from its metadata
+*Source: `2026-09-huggingface-hub-release-notes`.*
 
-`upload_large_folder` stores hashing, pre-upload, and commit progress in the
-source folder's `.cache/huggingface`. A rerun against the same source folder
-and repository can reuse completed work.
+File resolution follows redirects between Hub hosts. A CDN redirect ends resolution at the Hub response, where the client can read the LFS metadata.
 
-Keep that metadata until the upload finishes, and do not modify source files
-during the run. Changing the folder or repository breaks the assumptions
-behind safe progress reuse.
+### Offline downloads pinned to a revision
 
-### Do not treat a large-folder upload as one transaction
+*Source: `2026-10-huggingface-hub-release-notes`.*
 
-The operation can create multiple commits. A failure may therefore leave a
-valid partial history rather than rolling back the whole upload.
+Version 2.2.0 fixes offline `snapshot_download` for cached snapshots addressed by a pinned revision. In 2.3.0, `hf_hub_download` with `HF_HUB_OFFLINE=1` can reuse an existing `local_dir` file at a pinned commit without a stale cached tree listing causing the file to be deleted.
 
-For an all-or-nothing release, upload to a staging branch or separate
-repository, validate the complete result, and then promote it.
+### Forced snapshot downloads
 
-### Observe process-local deferred work
+*Source: `2026-11-huggingface-hub-release-notes`.*
 
-Calls with `run_as_future=True` return futures and preserve queue order within
-the client. They are background operations in the current process, not
-durable remote jobs.
+If Hub resolution fails, `snapshot_download(force_download=True)` surfaces the failure even when a cached snapshot exists.
 
-Keep the process alive, wait for each future, and retrieve its failure.
-Scheduled commit helpers also need an explicit stop and verification of their
-last commit before the process exits.
+## Cache storage and transfer configuration
 
-## Commit composition
+### Hub and Xet cache cleanup
 
-### Copy eligible files server-side
+Use `hf cache ls` to inspect the Hub cache, `hf cache rm` to remove selected entries, and `hf cache prune` to remove unreferenced content. These operations can leave chunks in the separate cache configured by `HF_XET_CACHE`.
 
-`create_commit` accepts `CommitOperationCopy` alongside add and delete
-operations. An eligible copy occurs server-side without re-uploading the
-content and still produces a repository commit.
+### Cache sizes with shared blobs
 
-The operation remains subject to the supported source, destination, revision,
-and repository contexts. Validate those contexts rather than assuming an
-arbitrary cross-repository or cross-revision copy is available.
+*Source: `2026-11-huggingface-hub-release-notes`.*
 
-## Xet and Git LFS interoperability
+Cache revision totals count each shared blob once. The cache CLI also deduplicates shared blobs when using `--limit` or `--filter`.
 
-### Verify that a clone materialized large bytes
+### Xet transfer configuration
 
-Xet-backed repositories retain a compatibility bridge for legacy Git LFS
-clients. The bridge supports interoperability, but Xet and LFS do not have
-identical storage or performance behavior.
+In v1, remove the `hf_transfer` extra and `HF_HUB_ENABLE_HF_TRANSFER`. Use `HF_XET_HIGH_PERFORMANCE=1` to opt into Xet's high-performance transfer mode.
 
-A generic Git clone can succeed while leaving repository metadata or pointer
-files instead of the large-file bytes. Inspect Git filters and pointer state,
-or use a Hub download API when materialization must be guaranteed.
+### Xet installation on Windows ARM64
+
+*Source: `2026-10-huggingface-hub-release-notes`.*
+
+Starting with 2.2.0, installing the client on Windows ARM64 installs `hf-xet`.
+
+### Legacy Git LFS interoperability
+
+Compatible legacy Git LFS clients can clone, pull, and push Xet-backed repositories through the Hub's LFS bridge. A successful Git clone can still leave large-file pointers in the working tree if the appropriate filter is missing.
+
+## Upload progress, ordering, and local paths
+
+### Resume large-folder uploads
+
+`upload_large_folder` stores progress in `.cache/huggingface` inside the source folder. Retry with the same folder and destination to reuse completed work, and use a staging destination if consumers must see the files together, since the upload can create multiple commits.
+
+For the 2.0 removal and replacement, see [Python API removals](client-migration.md#python-api-removals-in-20) and [CLI removals](client-migration.md#cli-removals-in-20).
+
+### Background upload ordering
+
+Uploads queued with `run_as_future=True` run in order on the same client. Keep the process alive and call `future.result()` to surface any upload error.
+
+### CLI glob arguments and literal upload paths
+
+*Source: `2026-10-huggingface-hub-release-notes`.*
+
+On Windows, the CLI passes quoted patterns such as `hf download org/repo --include "*.json"` through to the download filter. If a local path passed to `hf upload` exists and contains glob characters, the CLI uploads that path literally.
+
+## Filesystem listings and bucket transactions
+
+### Refreshing HfFileSystem listings and cached misses
+
+*Source: `2026-10-huggingface-hub-release-notes`.*
+
+`exists(path, refresh=True)` and `invalidate_cache(path)` now clear a cached miss for a newly created repo, branch, or bucket. Refreshing a directory listing drops deleted entries, and `ls()` returns an empty list for a newly created empty bucket.
+
+### Live Bucket listings
+
+*Source: `2026-10-huggingface-hub-release-notes`.*
+
+`HfFileSystem(live_follow=True)` opens a background connection per listed bucket and invalidates affected listing and metadata caches as changes arrive. The option defaults to off and also works as an fsspec storage option. Use `refresh=True` to see new commits in model, dataset, and Space repositories.
+
+```python
+import fsspec
+
+fs = fsspec.filesystem("hf", live_follow=True)
+files = fs.ls("buckets/my-org/my-bucket/data", detail=False)
+```
+
+### Recursive listing controls
+
+*Source: `2026-10-huggingface-hub-release-notes`.*
+
+`HfFileSystem(max_workers=16)` is the default for parallel recursive listing requests. Set `max_workers=1` for sequential listing. `find()` and `glob()` apply `maxdepth` during traversal, limiting which levels the client requests.
+
+### Bucket write transactions
+
+*Source: `2026-11-huggingface-hub-release-notes`.*
+
+`HfFileSystem.transaction` uploads staged bucket writes on successful block exit and discards them if the block raises. Commit uploads files individually and can leave earlier files uploaded after a failure, while repository writes, `rm`, and `cp_file` raise `NotImplementedError` inside a transaction.
+
+```python
+from huggingface_hub import HfFileSystem
+
+fs = HfFileSystem()
+with fs.transaction:
+    with fs.open("buckets/my-org/my-bucket/output.txt", "wb") as f:
+        f.write(b"result\n")
+```
+
+## Dataset queries and model files
+
+### DuckDB dataset queries
+
+*Source: `2026-11-huggingface-hub-release-notes`.*
+
+`hf datasets sql` installs and loads the DuckDB extension for `hf_dataset('org/name')` and supports `COPY ... TO 'hf://datasets/username/dataset-name/...'` to write results back. The extension requires DuckDB 2.0 or later, and `read_parquet(...)` remains available if extension installation fails.
+
+```bash
+hf datasets sql "SELECT * FROM hf_dataset('stanfordnlp/imdb') LIMIT 3"
+```
+
+### Safetensors shard metadata
+
+*Source: `2026-10-huggingface-hub-release-notes`.*
+
+`get_sharded_safetensors_metadata(repo_id)` reads all shard headers from `main` in one request. It returns a `SafetensorsRepoMetadata` object with per-file results in `files_metadata`.
+
+### Local PyTorch checkpoints
+
+*Source: `2026-11-huggingface-hub-release-notes`.*
+
+PyTorch Hub mixins can load `pytorch_model.bin` from a local model directory.

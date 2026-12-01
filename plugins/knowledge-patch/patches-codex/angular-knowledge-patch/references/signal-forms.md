@@ -1,159 +1,186 @@
 # Signal Forms and Forms Changes
 
-## Field trees and binding
+Parenthetical labels identify source batches; version conditions in the text govern the guidance.
 
-Signal Forms arrived experimentally in `@angular/forms/signals`. `form()` turns
-a writable model signal into a callable, type-safe field tree. `FormField` binds
-a tree field to a native control and synchronizes the control, field state, and
-model in both directions. Nested objects use property paths and arrays use
-indices. Calling a field returns its state; setting that state's `value` updates
-the model and bound control. (`21-signal-forms`)
+## Availability and field bindings
+
+### Stable Signal Forms (22)
+
+Signal Forms are stable in v22, and Angular Material controls now support them. [Forms guide](https://angular.dev/guide/forms)
+
+### Signal Forms binding in 21.0.0 (21.0.0)
+
+For the experimental API shipped in 21.0.0, import `Field` from `@angular/forms/signals`, add it to the component's `imports`, and pass a field tree node with `<input [field]="loginForm.email">`. Custom Signal Forms controls can use signal bindings in place of `ControlValueAccessor`.
+
+### Binding a field tree (21-signal-forms)
+
+For experimental Signal Forms, create a field tree with `form(writableSignal)` from `@angular/forms/signals` and add `FormField` to the component's imports. Bind the field tree node to `[formField]` for two-way synchronization, and call the node to get its state, whose writable `value` signal supports reads and updates such as `profile.name().value.set('Ada')`.
 
 ```ts
 import {Component, signal} from '@angular/core';
-import {form, FormField, required} from '@angular/forms/signals';
+import {form, FormField} from '@angular/forms/signals';
 
 @Component({
   imports: [FormField],
-  template: `<input [formField]="loginForm.email" />`,
+  template: `<input [formField]="profile.name" />`,
 })
-export class Login {
-  model = signal({email: '', password: ''});
-  loginForm = form(this.model, path => required(path.email));
+export class Profile {
+  readonly profile = form(signal({name: ''}));
 }
 ```
 
-Every bindable field must exist in the initial model. An optional property or
-`undefined` means no field exists; text controls should use `''`, and a `null`
-complex object has no children. Prefer static objects with empty leaf values.
-Variable-length arrays are supported, as are dynamic values treated atomically
-by a custom control. (`21-signal-forms`)
+### Model shape and empty values (21-signal-forms)
 
-Array object items have stable field identities, preserving interaction and
-validation state through reordering. Track by field identity, not value or
-index. (`21-signal-forms`)
+An absent or `undefined` property has no field tree node, so initialize every bindable property and keep nested objects present with empty leaf values such as `''` for text inputs. Arrays can grow or shrink with consistently shaped items, and a whole-object control can take a nullable value when it binds the object as a single field.
+
+### Array fields and item schemas (21-signal-forms)
+
+Use `applyEach()` to register rules on every item and `minLength(path.items, 1)` to reject an empty array, which passes `required()`. When rendering the array field tree, track each field node by identity so inputs follow their fields when items move.
+
+```ts
+// Inside the form's schema callback
+minLength(path.items, 1);
+applyEach(path.items, item => required(item.name));
+```
 
 ```html
-@for (emailField of emailsForm.emails; track emailField) {
-  <input [formField]="emailField" />
+@for (item of orderForm.items; track item) {
+  <input [formField]="item.name" />
 }
 ```
 
-Signal Forms can bind custom components through signal-based APIs without a
-`ControlValueAccessor` implementation (`21.0.0`).
+### Equality in Signal Forms control bindings (2026-10-angular-core-release-notes)
 
-## Field and aggregate state
+In 22.2.2, Signal Forms compares control binding values with `Object.is`. Repeated `NaN` values compare equal, while `0` and `-0` compare distinct. [Control binding equality](https://github.com/angular/angular/commit/c91a8c429db610df790d5ad8168087b0f726a34d)
 
-`FieldState` exposes writable `value` plus `valid()`, `invalid()`, `errors()`,
-`pending()`, `touched()`, `dirty()`, `disabled()`, `hidden()`, and `readonly()`.
-An error contains `kind`, optional `message`, and a `fieldTree` reference. During
-asynchronous validation both `valid()` and `invalid()` can be false. Once user
-modification makes `dirty()` true, changing back to the original value does not
-clear it. (`21-signal-forms`)
+## Schema rules and validation
 
-Object fields and the root form aggregate the same state over interactive
-descendants: one invalid, pending, touched, or dirty child propagates upward.
-(`21-signal-forms`)
+### Conditional rules and live bounds (21-signal-forms)
 
-## Disabled, hidden, and readonly rules
-
-Schemas can apply reactive `disabled()`, `hidden()`, and `readonly()` rules. A
-condition can read the current field through `value()` or another path through
-`valueOf(path)`. `FormField` reflects disabled and readonly to a native control;
-render hidden state explicitly with `@if`. All three states make a field
-non-interactive and exclude it from ancestor validation, touched, and dirty
-state without clearing its value. (`21-signal-forms`)
+The schema callback runs once and registers rules on a `SchemaPathTree`. Put conditions in a rule's `when` callback and pass a function for a numeric bound that changes over time.
 
 ```ts
-orderForm = form(orderModel, path => {
-  disabled(path.couponCode, ({valueOf}) => valueOf(path.total) < 50);
-  hidden(path.shippingAddress, ({valueOf}) => !valueOf(path.requiresShipping));
-  readonly(path.orderId);
-});
+required(path.promoCode, {when: ({valueOf}) => valueOf(path.applyDiscount)});
+min(path.guests, () => minimumGuests());
 ```
 
-## Synchronous validation
+### Custom validation (21-signal-forms)
 
-The schema callback runs once and attaches reactive rules to `SchemaPathTree`
-paths. Built-ins include `required`, `email`, `min`, `max`, `minLength`,
-`maxLength`, and `pattern`. Options support custom messages and conditional
-`when` logic; numeric limits may be reactive functions. `required` considers
-`null` and `''` empty, but not `[]`; use `minLength` for a nonempty array.
-(`21-signal-forms`)
-
-Use `applyEach()` for every array item and `validate()` for a custom or
-cross-field rule. A custom validator returns `{kind, message?}` or
-`null`/`undefined`; its context includes `value()`, `valueOf(path)`, state and
-field-tree accessors, and reactive path keys. (`21-signal-forms`)
+In `validate(path.field, callback)`, read the current value with `value()` and another field with `valueOf(path.other)`, then return `null` for success or an error object for failure. Use `validateTree()` for rules on a subtree and set the returned error's `fieldTree` to direct it to a specific field.
 
 ```ts
-orderForm = form(orderModel, path => {
-  applyEach(path.items, item => {
-    required(item.name);
-    min(item.quantity, 1);
-  });
-  validate(path.confirmEmail, ({value, valueOf}) =>
-    value() === valueOf(path.email)
-      ? null
-      : {kind: 'emailMismatch', message: 'Email addresses must match'},
-  );
-});
-```
-
-`validateTree()` validates an entire subtree and can attach its error to a
-chosen descendant with `fieldTree`. All synchronous rules run on each
-interactive value change. Asynchronous validation starts only after every
-synchronous rule passes. (`21-signal-forms`)
-
-## HTTP, asynchronous, and Standard Schema validation
-
-`validateHttp()` builds an asynchronous validator from reactive `request`,
-`onSuccess`, and `onError` callbacks. It sets `pending()` while active and maps
-both responses and failures to an error or `null`. `validateStandardSchema()`
-accepts Standard Schema-compatible validators such as Zod and Valibot, including
-a function returning a reactive schema. (`21-signal-forms`)
-
-```ts
-form(model, path => {
-  validateHttp(path.username, {
-    request: ({value}) => `/api/users/available?name=${value()}`,
-    onSuccess: (r: {taken: boolean}) =>
-      r.taken ? {kind: 'usernameTaken', message: 'Already taken'} : null,
-    onError: () => ({kind: 'networkError', message: 'Could not validate'}),
-  });
-  validateStandardSchema(path.profile, () => profileSchema());
-});
-```
-
-Angular 22 adds `reloadValidation` for manually rerunning asynchronous
-validation, a `debounce` option for `validateAsync` and `validateHttp`, and
-`FieldState.getError()`. (`22.0.0`)
-
-## Submission and reset
-
-`FormRoot` binds a tree to `<form [formRoot]="myForm">`, prevents native
-submission, adds `novalidate`, and invokes the configured action. `submit()`
-first touches every field and runs its action only for a valid form. Call it
-directly to submit without `FormRoot` or override the configured action. Root
-`reset()` clears touched and dirty state; a passed value also replaces the
-model. (`21-signal-forms`)
-
-```ts
-registrationForm = form(
-  registrationModel,
-  path => required(path.email),
-  {submission: {action: async () => api.register(registrationModel())}},
+validateTree(path, ({valueOf, fieldTreeOf}) =>
+  valueOf(path.password) === valueOf(path.confirmation)
+    ? null
+    : {kind: 'mismatch', message: 'Passwords must match', fieldTree: fieldTreeOf(path.confirmation)},
 );
-
-submit(registrationForm, {action: async () => save(registrationModel())});
-registrationForm().reset({email: ''});
 ```
 
-In Angular 22, `FormRoot` may be used without submission options and `ngNoCva`
-opts a control out of `ControlValueAccessor` integration. Signal Forms are
-stable and integrate with Angular Material and Angular Aria. (`22.0.0`)
+### Field availability (21-signal-forms)
 
-## Radio value synchronization
+Schema rules such as `hidden(path.shippingAddress, ({valueOf}) => !valueOf(path.requiresShipping))` let you keep a field's value while excluding it from ancestor validation, touched, and dirty state. This also applies to `disabled()` and `readonly()`, whose DOM attributes `[formField]` binds automatically, while hidden fields need a template guard such as `@if (!orderForm.shippingAddress().hidden())`.
 
-Radio inputs stay synchronized when their bound values change, keeping a radio
-group's control and checked state aligned as option values update (`22.1.2`).
+### Permanently hidden Signal Forms fields (2026-09-angular-core-release-notes)
+
+Signal Forms schemas can now mark a field as permanently hidden. [Forms change](https://github.com/angular/angular/commit/d5e8b1ef7a02c84d4fd70a6b4d748ead9ff815bf)
+
+### Validation status and error objects (21-signal-forms)
+
+Group and root state aggregate interactive child fields, and pending async validation can leave both `valid()` and `invalid()` false. Synchronous rules can produce multiple errors, so read `errors()` as a list of objects with `kind`, an optional `message`, and a `fieldTree` identifying the field.
+
+### HTTP validation (21-signal-forms)
+
+`validateHttp()` starts after synchronous validation passes, sets `pending()` while the request runs, and maps the response or failure to validation results.
+
+```ts
+validateHttp(path.username, {
+  request: ({value}) => '/api/check-username?username=' + encodeURIComponent(value()),
+  onSuccess: response => (response as {taken: boolean}).taken
+    ? {kind: 'taken', message: 'Username already in use'}
+    : null,
+  onError: () => ({kind: 'lookupFailed', message: 'Could not check the username'}),
+});
+```
+
+### Retrying and debouncing Signal Forms validation (22.0.0)
+
+Call `accountForm.username().reloadValidation()` to rerun async validation for the current field value. Both `validateAsync()` and `validateHttp()` accept a `debounce` option on the validator. [Signal Forms release notes](https://github.com/angular/angular/releases/tag/v22.0.0-next.5)
+
+### Standard Schema integration (21-signal-forms)
+
+Use `validateStandardSchema(path, userSchema)` in a schema callback to validate with a Standard Schema object. For a computed schema, use `validateStandardSchema(path, () => userSchema())` so validation follows changes to the schema.
+
+## Submission, interaction state, and pending edits
+
+### Form submission and FormRoot
+
+**Form submission (21-signal-forms).**
+
+Where `FormRoot` is available, import it and bind `<form [formRoot]="contactForm">` to set `novalidate` and route native submit events through `submit()`, which marks fields touched and runs the configured action when the form is valid. For manual submission, `submit(contactForm, {action})` supplies or overrides the action.
+
+```ts
+readonly contactForm = form(this.contactModel, {
+  submission: {
+    action: async (f) => {
+      await this.api.sendMessage(this.contactModel());
+      f().reset({email: ''});
+    },
+  },
+});
+```
+
+**FormRoot without a submission action (22.0.0).**
+
+You can use `<form [formRoot]="contactForm">` when `contactForm` was created without `submission` options. [FormRoot change](https://github.com/angular/angular/pull/67727)
+
+### Resetting interaction state (21-signal-forms)
+
+Call `contactForm().reset()` to clear touched and dirty flags. Pass a model value, as in the submission action above, to replace the data in the same call.
+
+### Pending debounced form values on destruction (2026-10-angular-core-release-notes)
+
+In 22.2.2, destroying a Signal Forms control commits its pending debounced value. For example, removing an input with `@if` writes its last pending edit to the field's model. [Debounced value handling](https://github.com/angular/angular/commit/6cd3a8a9292ba48ac5b63472e3d2d47e2c3779b6)
+
+### Flushing debounced descendant values (2026-11-angular-core-release-notes)
+
+In 22.2.6, touching a Signal Forms field flushes pending debounced edits in its descendant fields. [Debounced input handling](https://github.com/angular/angular/commit/5b66fb401044b43c729ac2eac469dda4353b2aac)
+
+## Custom controls and classic form compatibility
+
+### Signal-based controls in classic forms (22.0.0)
+
+A custom control implementing `FormValueControl` can be used with template-driven forms or Reactive Forms. Add `ngNoCva` on the control element to opt out of its `ControlValueAccessor`, for example `<app-rating ngNoCva [formControl]="rating" />`. [Forms release notes](https://github.com/angular/angular/releases/tag/v22.0.0-next.4)
+
+### Dirty state when classic forms receive signal control values (2026-09-angular-core-release-notes)
+
+When a `FormValueControl` supplies a new value to a classic form, Angular marks the control dirty before setting the value, so synchronous value-change handlers can observe the updated dirty state. [Forms change](https://github.com/angular/angular/commit/6555c4ee1ec2aea7eb541d558981b55eb751497c)
+
+### Update timing for signal-based controls in classic forms (2026-11-angular-core-release-notes)
+
+Angular 22.2.5 supports `updateOn: 'blur'` and `updateOn: 'submit'` when a classic form binds a custom `FormValueControl`. For example, bind `new FormControl('', {updateOn: 'blur'})` to the custom control's `[formControl]`. [Update timing](https://github.com/angular/angular/commit/a7b0e8ef9d676135f8ba66d554766c8e9472f00b)
+
+### Required state on compatibility fields (2026-11-angular-core-release-notes)
+
+In 22.2.5, a Signal Forms compatibility field reflects required validators on its wrapped classic control, such as `Validators.required`. [Required state](https://github.com/angular/angular/commit/545eb3d07baee57d6a8c15729b36b9ceba84d766)
+
+### SignalFormControl update timing and options
+
+**Update timing in SignalFormControl (2026-10-angular-core-release-notes).**
+
+In 22.2.4, `SignalFormControl` rejects unsupported Reactive Forms `updateOn` settings. Leave `updateOn` unset to use the default change-based updates. [Update timing validation](https://github.com/angular/angular/commit/122663145b865a9f825ad8a01fd589e2ef743b88)
+
+**SignalFormControl options (2026-11-angular-core-release-notes).**
+
+Angular 22.2.6 preserves the options passed to `SignalFormControl`. [Control options](https://github.com/angular/angular/commit/61245295281e1b492a7f013e9ab4d6670e8ee477)
+
+### Date bounds on custom form controls (2026-11-angular-core-release-notes)
+
+In 22.2.7, Angular formats `Date` values used as `min` or `max` for controls backed by a `ControlValueAccessor`. [Date bound formatting](https://github.com/angular/angular/commit/818bf54607d551004fe1424245a89d68c1280786)
+
+### Validator directives on custom controls (2026-11-angular-core-release-notes)
+
+In 22.3.0, Angular applies validator directives to custom form controls. [Validator directives](https://github.com/angular/angular/commit/f9cf82642ca205d4d761c952ddfa08a37a0627bb)
+
+### Radio inputs with changing values (22.1.2)
+
+A radio input's checked state now stays in sync with the form control when the input's bound `value` changes. [Forms fix](https://github.com/angular/angular/commit/3b5c798072a3cf43b5e0ec0b3f4abc18bc6196a5)

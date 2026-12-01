@@ -8,166 +8,189 @@ metadata:
 ---
 
 
-# RTCM 3 Knowledge Patch
+# RTCM 3 compatibility guidance
 
-## How to use this skill
-
-1. Identify whether the task concerns framing, stream composition, message semantics, MSM, SSR conversion, Ntrip publication, or receiver ingest.
-2. Apply the breaking and interoperability constraints below before choosing messages.
-3. Read the matching reference file before implementing or reviewing a stream.
-4. Treat receiver-specific support tables as profiles, not as universal RTCM requirements.
-5. Verify allocated proprietary message types and SSR provider IDs against the maintained RTCM CSV registries.
-
-## Reference index
+Load this skill when selecting correction messages, configuring station output,
+publishing NTRIP streams, dispatching RTCM or receiver-native records, inspecting
+MSM, or converting observations and configuring SSR-assisted PPP.
 
 | Reference | Topics |
 | --- | --- |
-| [standards-and-framing.md](references/standards-and-framing.md) | RTCM 10403.4, assignment registries, Version 2 framing and evolution, Version 3 migration, RTCM 13500.1, `pyrtcm` streaming |
-| [stream-design-and-station.md](references/stream-design-and-station.md) | Base-stream composition, Reach profiles, legacy observations, station coordinates, descriptors, type 1013, ephemeris scheduling, type 1230 |
-| [message-catalog.md](references/message-catalog.md) | OEM7 log IDs, network RTK, CRS transformations, ephemerides, Unicode text, experimental and proprietary ranges |
-| [msm-observations.md](references/msm-observations.md) | MSM rollout, numbering, signal design, precision tiers, mixed rates, Onocoy ingest |
-| [ssr-and-conversion.md](references/ssr-and-conversion.md) | SSR groups, RTKLIB PPP, lossy legacy conversion, epoch adjustment, SSL-to-TCP bridging |
-| [ntrip-and-igs.md](references/ntrip-and-igs.md) | IGS publication, mountpoint names, broadcaster topology, sourcetable layouts and integrity |
-| [receiver-compatibility.md](references/receiver-compatibility.md) | Waypoint, Qinertia, and Septentrio RTCM ingest profiles |
+| [Message catalog](references/message-catalog.md) | Native log IDs, inventories, network corrections, coordinates, transformations, text, reserved assignments |
+| [MSM observations](references/msm-observations.md) | Mixed rates, constellation support, station-upload profiles, decoder views and PFAT inspection |
+| [Ntrip and IGS real-time publication](references/ntrip-and-igs.md) | Uploads, observation and metadata profiles, mountpoint names, relays, sourcetables |
+| [Receiver and processing-software compatibility](references/receiver-compatibility.md) | OEM7 output and scheduling, Waypoint GPB conversion, Qinertia import, receiver correction inputs |
+| [SSR and observation conversion](references/ssr-and-conversion.md) | SSR dispatch, mountpoint migration, PPP, TLS relay, millisecond epochs, raw observations, STR2STR coordinates |
+| [Standards and framing](references/standards-and-framing.md) | Specifications, assignment registries, radio framing, RTCM 2 words, records and conversion |
+| [Stream design and station messages](references/stream-design-and-station.md) | Correction presets, Reach profiles, legacy bandwidth, mountpoint compatibility, GLONASS biases |
 
-## Breaking changes and interoperability constraints
+## Configuration changes to check first
 
-### Use the maintained standard and registries
+The 2020 migration replaced historical `CLK90` and `CLK92` mountpoints with
+`SSRC00CNE0`, and `CLK91` and `CLK93` with `SSRA00CNE0`.
 
-- Treat RTCM 10403.4 plus Amendment 1 dated 2024-11-01 as the current published Version 3 specification, not 10403.3.
-- Obtain proprietary message allocations from the maintained Table 3.6-1 CSV and SSR provider IDs from the maintained DF414 CSV. Do not guess or reuse stale IDs.
-- Keep types 1–100 experimental and temporary. Treat 4001–4095 as assignee-defined proprietary payloads, not generic formats.
+OEM 7.09.05 added `RTCM1230` to the `GENERATERTKCORRECTIONS` command's
+preconfigured `RTCMV3` message sets. If a custom configuration already logs
+`RTCM1230`, check for duplicate output after enabling the preset.
 
-### Decode and re-encode between Version 2 and Version 3
+For PPP discontinuities at a day boundary, enable **DBCorr** in the GUI or set
+`pos1-posopt6=on` in the configuration, as described in the February 2026 update.
 
-- Do not pass Version 2 payloads through a Version 3 envelope.
-- Version 2 uses fixed 30-bit words with per-word parity; Version 3 uses variable-length frames with one 24-bit CRC.
-- Account for the semantic regrouping: Version 2 types 18 and 19 are combined in Version 3 type 1003; types 1001/1002 are L1-only, while 1003/1004 add L2.
+## Select an observation profile
 
-### Keep legacy and MSM observations on separate streams
+For Reach-to-Reach corrections, enable required ARP message `1006` at 0.1 Hz.
+Keep GPS MSM4 `1074` at 1 Hz as the recommended minimum observation message.
+The full profile also sends GLONASS `1084`, Galileo `1094`, BeiDou `1124`,
+and GLONASS code-phase biases `1230` at 1 Hz.
 
-- Include at least one observation message plus station or antenna information in an RTK base stream.
-- Do not mix legacy observations `1001`–`1004` or `1009`–`1012` with MSM observations in one stream; some rovers fail on the mixture.
-- Publish separate mountpoints when both legacy and MSM receiver populations must be served.
-- Within an MSM stream, send one tier per constellation. Simultaneous MSM4 and MSM7 wastes bandwidth and may cause the lower-quality tier to be discarded.
+For a Reach base feeding a legacy third-party rover, the documented profile
+sends GPS `1004` and GLONASS `1012` at 1 Hz, and antenna descriptor and serial
+number `1008` plus receiver and antenna descriptors `1033` at 0.1 Hz.
+The requested legacy NTRIP set for rovers without MSM4 support also includes
+`1006` for the base antenna reference point.
 
-### Recheck OEM7 presets and identifiers
+For a bandwidth-limited L1-only feed, use extended L1 `1002` for GPS and `1010`
+for GLONASS when supported by the rover. The more widely supported `1004` and
+`1012` can carry observations when only L1 is available.
 
-- OEM7 7.09.05 adds `RTCM1230` to the `GENERATERTKCORRECTIONS` `RTCMV3` preset. Update downstream allowlists if they assumed the older set.
-- Do not confuse an OEM7 catalog `Message ID` with the RTCM message number; use the log name and RTCM-type column.
-- OEM7 always writes zero for the type 1006 antenna-height field. Configure phase-center offsets with `THISANTENNAPCO` or `THISANTENNATYPE` when needed.
+Serve legacy and MSM observations on separate mountpoints when supporting both
+rover generations. The caster's PFAT Translate feature can convert between
+`1004`/`1012` and MSM in either direction starting with release 2-12.
 
-### Match SSR reference points
+For mixed-rate MSM on a bandwidth-limited link, send phase-range-only MSM2 at
+a high rate and interleave occasional MSM3 for pseudorange or MSM4 for
+pseudorange and carrier-to-noise ratio.
 
-- Combine receiver observations, SSR corrections, and navigation data for post-processing.
-- Select `brdc+ssrapc` when SSR orbit corrections refer to the satellite antenna phase center; select Broadcast+SSR CoM for center-of-mass corrections.
-- Never interchange the two reference points: doing so misapplies the orbit correction.
-- Classic RTKLIB PPP does not resolve ambiguities; ambiguity-resolution settings have no effect.
-- Enable `DBCorr`, or `pos1-posopt6` in a configuration file, for SSR PPP day-boundary anomalies.
+RTCM 3.3 added SBAS MSM `1101`–`1107`; check these types explicitly for equipment
+advertising RTCM 3.2 MSM support. NavIC MSM `1131`–`1137` requires RTCM 3.3.
 
-### Shift observables when rounding epochs
+## Preserve GLONASS and station-message compatibility
 
-- RTCM epoch resolution is 1 ms. Do not round an off-grid receiver epoch without changing its observations.
-- Shift the time tag, pseudorange, and carrier phase consistently or RTKLIB may fail to fix.
-- Do not assume classic RTKLIB `-TADJ` handles u-blox `RXM-RAWX`; its path covered `RXM-RAW`.
-- Do not substitute `TRK_MEAS` blindly: its round timestamps avoid this issue, but its measurements lack GLONASS inter-channel frequency-delay compensation.
+For full GLONASS interoperability, include a `1230` code-phase bias for every
+GLONASS FDMA signal carried in either legacy or MSM observations. Descriptors
+in `1033` can help a rover identify a calibration; `1230` supplies biases explicitly.
 
-## Common stream profiles
+A dual-frequency, dual-constellation base–rover pair reportedly worked with
+a base lacking `1230`. Before omitting it on a bandwidth-limited link, verify
+RTK operation with GLONASS on the intended base–rover pair.
 
-### Reach base to Reach rover
+For OEM7 ARP coordinates in `1005` and `1006`, set phase-center offsets with
+`THISANTENNAPCO` or `THISANTENNATYPE`; with offsets unset, both report `FIX`
+coordinates. The firmware always writes zero for `1006` antenna height and null
+for the `1008` antenna serial number. Its documented station-message pair is
+`1006` and `1033`.
 
-Use station coordinates at low rate, one-second MSM4 observations for supported constellations, and GLONASS code-phase biases:
+When STR2STR generates `1005`, supply base coordinates in its command-line
+options. Reported RTKRCV decoding of latitude −90°, longitude 0°, and height
+about −6,373,187 m indicated an all-zero ECEF position.
 
-```text
-1006  0.1 Hz  antenna-reference-point coordinates
-1074  1 Hz    GPS MSM4; keep at least this MSM enabled
-1084  1 Hz    GLONASS MSM4
-1094  1 Hz    Galileo MSM4
-1124  1 Hz    BeiDou MSM4
-1230  1 Hz    GLONASS code-phase biases
-```
+## Dispatch and inspect messages
 
-### Reach base to a legacy rover
+Dispatch OEM7 binary records using the native receiver-header log ID and RTCM
+frames using the RTCM payload's message type. `RTCM1004`, for example, has
+native log ID `770` and RTCM type `1004`.
 
-Use legacy extended GPS and GLONASS observations plus antenna and receiver identification:
+OEM7 `ONTIME` ephemeris output emits one satellite per interval in numerical
+order. The corresponding `ASYNC` log with `ONCHANGED` emits each new or updated
+ephemeris as soon as available. Both triggers emit the same RTCM message type.
 
-```text
-1004  1 Hz    extended L1/L2 GPS observables
-1008  0.1 Hz  antenna descriptor and serial number
-1012  1 Hz    extended L1/L2 GLONASS observables
-1033  0.1 Hz  receiver and antenna descriptors
-```
+`1013` advertises message types, repeat intervals, and the current leap-second
+count. In NTRIP `STR` format details such as `1004(1),1005(10),1012(1)`, optional
+parenthesized values are repeat intervals in seconds.
 
-### IGS real-time station
+In the RTCM3 Decoder, **String List** shows decoded input before PFAT and
+**Expanding Tree** shows results in human-readable units. Orange highlights
+filtered messages, green marks changed types or payloads, and yellow is the
+default. Gray columns indicate fields absent from the displayed message.
 
-- Sustain 1 Hz observations with less than two seconds of latency.
-- Publish over Ntrip to two broadcasters when possible; otherwise choose the nearest Global or Regional Broadcaster.
-- Record whether the stream is receiver-native or produced by external software.
-- Use the ten-character `SSSSMRCCCF` station mountpoint convention; final digit `0` denotes the most complete RTCM 3 stream, for example `POTS00DEU0`.
+**Remove Stale Messages** is enabled by default and hides a message type after
+more than 30 seconds without an update. Clear it to retain infrequent types;
+pausing the display suspends stale removal while updates are frozen.
 
-## Observation and station selection
+## Publish an IGS station stream
 
-### Choose the MSM family
+Target 1 Hz observations with less than two seconds of latency to at least one
+broadcaster. Prefer RTCM 3.x via NTRIP to two broadcasters, and prefer native
+receiver output. With one upstream, use the nearest global or regional broadcaster.
 
-The first three digits select the constellation and the final digit selects MSM1–MSM7:
+Prefer MSM7 for each tracked system, or MSM4/MSM5 when bandwidth is limited.
+The IGS table calls for `1004` when `1077` is unavailable and `1012` when
+`1087` is unavailable. Include applicable broadcast ephemerides in an MSM feed.
 
-```text
-1071–1077  GPS       1081–1087  GLONASS
-1091–1097  Galileo   1101–1107  SBAS
-1111–1117  QZSS      1121–1127  BeiDou
-1131–1137  IRNSS
-```
+Use `1005` or preferably `1006` for ARP coordinates, `1007` or preferably `1008`
+for antenna and radome descriptors, and `1033` in the applicable profile.
+Use a 60-second metadata interval. Match receiver, antenna, radome, and antenna
+height to the site log; prefer the latest IGS solution for ARP coordinates.
 
-- RTCM 3.2 introduced GPS, GLONASS, Galileo, QZSS, and BeiDou MSM plus type 1230; RTCM 3.3 added SBAS MSM.
-- Use MSM for multiple signals and additional bands beyond the legacy L1/L2, one-signal-per-band design.
-- MSM1–MSM5 use standard precision. MSM6 and MSM7 are higher-resolution counterparts of MSM4 and MSM5.
-- MSM2 is phase-only. On constrained links, send it frequently and interleave MSM3 for pseudorange or MSM4 for pseudorange plus carrier-to-noise refreshes.
-- Only MSM5 and MSM7 include Doppler; MSM4 and MSM6 omit it.
+Leave antenna phase-center corrections unapplied to streamed code and phase.
+For observations already corrected, the guide describes antenna type
+`NULLANTENNA` in `1007` or `1008`.
 
-### Represent the station correctly
+Use ten-character station names `SSSSMRCCCF`; publish the most complete RTCM 3
+stream with suffix `0`, such as `POTS00DEU0`, and keep the name identical across
+broadcasters. Product names use `TTTTXXAAAF`, with format digit `0` for RTCM 3
+and `1` for IGS SSR; digits `2`–`9` are reserved.
 
-- Type 1005 contains the antenna reference point in ECEF, not the phase center; its datum field is undefined.
-- Type 1006 adds antenna height. Type 1032 identifies the physical reference-station antenna position.
-- Type 1033 includes receiver type, firmware, and antenna information, enabling phase-bias calibration and better GLONASS ambiguity fixing.
-- OEM7 recommends 1006 plus 1033, fills 1033 automatically, and always leaves the 1008 antenna-serial field null.
-- Type 1230 is receiver-dependent. Keep it by default; omit it on constrained links only for tested receiver combinations that interpret missing biases as zero.
+Publish `CAS`, `NET`, and `STR` records and fill every sourcetable field.
+Keep `STR` field 5 exactly aligned with emitted message types and update periods
+across broadcasters. See the publication reference for field numbering,
+NMEA requirements, upstream attribution, and complete example records.
 
-### Schedule ephemerides deliberately
+## Apply service and processing-software profiles
 
-- Use `1019` GPS, `1020` GLONASS, `1042` BeiDou, `1044` QZSS, `1045` Galileo F/NAV, and `1046` Galileo I/NAV.
-- Ordinary RTK can use satellite-broadcast ephemerides; a separate stream such as `RTCM3EPH` can shorten startup.
-- On OEM7, non-`ASYNC` `ONTIME` logs emit one satellite per interval in numeric cycles; matching `ASYNC` `ONCHANGED` logs emit new or changed ephemerides immediately.
+For the documented station-upload service, send MSM7 `1077`, `1087`, `1097`,
+`1117`, `1127`, `1137` for supported constellations, with corresponding MSM4
+types as fallbacks. It drops
+SBAS MSM, MSM1–MSM3, and lower-tier duplicates for the same constellation.
+It also accepts legacy-only station output `1004` and `1012`. For coordinates,
+choose either `1005` or `1006`; it accepts `1033`, and its documented GLONASS
+MSM profiles include `1230`. See the MSM reference for the complete profile.
 
-## Parsing and transport checks
+For Waypoint GPB conversion, use legacy GPS `1002`/`1004` and GLONASS
+`1010`/`1012`. For MSM input, use one of MSM4–MSM7 per constellation for GPS,
+GLONASS, Galileo, QZSS, and BeiDou, with corresponding broadcast ephemerides recommended.
+It requires `1013` to extract the GPS week number from legacy or MSM input.
 
-### Decode a binary stream with `pyrtcm`
+Qinertia directly imports RTCM 3 for kinematic rover and static base station or
+correction data. Its documented observations are MSM4, MSM5, and MSM7 for GPS,
+GLONASS, Galileo, QZSS, and BeiDou; documented ephemerides are `1019`, `1020`,
+`1045`, and `1046`.
 
-```python
-from serial import Serial
-from pyrtcm import RTCMReader
+## Configure SSR-assisted PPP and preserve observation timing
 
-stream = Serial("/dev/ttyS10", 921600, timeout=3)
-for raw_data, parsed_data in RTCMReader(stream):
-    print(parsed_data)
-```
+The 2018 RTKLIB demo5 example enabled Phase 1 orbit, clock, and code-bias
+corrections. Its `CLK93` feed also carried Phase 2 phase biases and vertical
+ionosphere corrections that the build left unused, and omitted Phase 3 regional
+slant-ionosphere and troposphere corrections. That build ran float PPP and
+ignored ambiguity-resolution settings.
 
-Preserve `raw_data` when exact frame bytes matter; use `parsed_data` for field-level processing.
+Supply receiver observations and SSR corrections separately; include a broadcast
+navigation file for post-processing. In the 2018 example, use **PPP-Static** and
+`ngs14.atx`, matching **Broadcast+SSR APC** or **Broadcast+SSR CoM** to the orbit
+reference point. The SSR reference gives the demonstrated APC configuration.
 
-### Advertise Ntrip streams exactly
+For TLS-only SSR feeds to RTKNAVI, pull with BNC and publish raw RTCM3 on a local
+TCP port under **Miscellaneous**. Point **Correction** at that port on `localhost`
+and check **RTCM SSR/(3) Corrections** for decoded updates.
 
-- Use the ordered semicolon-separated CAS, NET, and STR fields in [ntrip-and-igs.md](references/ntrip-and-igs.md).
-- Make an STR record's `format-details` exactly match its message types and update periods; `1004(1),1005(10)` means one second and ten seconds respectively.
-- Provide a matching NET record for every STR network and leave no fields empty in an IGS sourcetable.
-- Set `nmea=1` only when a client must send approximate position, and distinguish the different meaning of the CAS NMEA flag.
+Legacy and MSM observations, including MSM7, encode epoch time in 1 ms steps.
+Before encoding an off-grid epoch, apply the clock shift to pseudorange in
+metres and carrier phase in cycles using the speed of light and signal frequency,
+respectively, so both observables agree with the rounded time tag.
 
-### Bridge SSL-only Ntrip for RTKLIB
+The older RTKLIB decoder in the 2017 discussion supported `-TADJ` only for
+`RXM-RAW`; the reported RTCM round trip required an invalid-carrier-phase fix.
+The sampled `TRK_MEAS` output had millisecond-aligned time tags but lacked the
+GLONASS inter-channel delay compensation carried by `RXM-RAWX`.
+Substituting that output to avoid rounding can change GLONASS measurements.
 
-Use BKG BNC to fetch the SSL caster and republish raw RTCM 3 on a local TCP port. Point RTKNAVI's correction input at a TCP server on `localhost:<port>` and inspect `RTCM SSR/(3) Corrections`.
+## Use the standards and framing reference
 
-## Receiver-specific gates
+Use published CSV registries for proprietary RTCM 3 message assignees and SSR
+provider IDs in `DF414`. For radio-brand interoperability, use DGNSS radio-layer
+standard `13500.1`; the framing reference links the published worked examples.
 
-- Onocoy accepts MSM4 and higher but ignores MSM1–MSM3 and all SBAS MSM, including 1104 and 1107. Prefer one MSM7 set per supported constellation, with MSM4 as fallback.
-- Waypoint requires one applicable legacy observation from 1002/1004 or 1010/1012, requires 1013 for GPS week recovery, and accepts MSM4–MSM7 for GPS, GLONASS, Galileo, QZSS, and BeiDou.
-- Qinertia lists MSM4, MSM5, and MSM7—but not MSM6—for those five constellations, with ephemerides 1019, 1020, 1045, and 1046.
-- Septentrio lists every MSM1–MSM7 subtype for GPS, GLONASS, Galileo, SBAS, QZSS, and BeiDou, along with legacy station/observation messages and type 1230.
-- Read [receiver-compatibility.md](references/receiver-compatibility.md) before assuming a format accepted by one product is portable to another.
+For RTCM 2 conversion, decode observations before encoding RTCM 3. Dual-frequency
+GPS carrier phase and pseudorange split across Types `18` and `19` can combine in Type
+`1003`. Early RTCM 3.0 equipment needs support checks for assignments later than
+its original Types `1001`–`1013`.

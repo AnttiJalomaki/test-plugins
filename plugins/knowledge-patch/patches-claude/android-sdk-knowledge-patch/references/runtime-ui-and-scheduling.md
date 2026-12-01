@@ -1,215 +1,123 @@
 # Runtime, UI, and Scheduling
 
-## Background work and timers
+## Job quotas, periodic work, and alarms
 
-### Runtime quotas cover more jobs
+### Job execution quotas and diagnostics (Android 16; api-36)
 
-On Android 16, runtime quotas also cover jobs in the active standby bucket,
-jobs that begin while the app is visible and continue after it becomes
-invisible, and jobs running alongside a foreground service. This affects
-`JobScheduler`, WorkManager, and DownloadManager.
+On Android 16, both regular and expedited jobs consume runtime quota in the active standby bucket, while a foreground service is running, and after the app leaves the top state if the job started there. Check `JobScheduler.getPendingJobReasonsHistory` for jobs that have yet to run and `JobParameters.getStopReason()` or `WorkInfo.getStopReason()` for jobs that stopped.
 
-Use user-initiated data-transfer jobs for qualifying user-started transfers.
-Inspect stop reasons, and call `JobScheduler.getPendingJobReasonsHistory()` to
-diagnose jobs that have not run.
+Use these compatibility overrides to test with the corresponding new quota rules disabled.
 
-### Do not abandon JobParameters
-
-Keep each `JobParameters` object alive through completion and call
-`jobFinished()` correctly. If the object is collected before completion and the
-job times out, Android 16 reports `STOP_REASON_TIMEOUT_ABANDONED`. Repeated
-abandonment can cause the system to run the app's jobs less often.
-
-`setImportantWhileForeground()` is ignored;
-`isImportantWhileForeground()` returns `false`.
-
-### Fixed-rate catch-up is capped
-
-For API 36 targets, `scheduleAtFixedRate` executes at most one missed invocation
-when the process returns to a valid lifecycle. Test logic that depended on
-replaying every missed run. Exercise the behavior with the
-`STPE_SKIP_MULTIPLE_MISSED_PERIODIC_TASKS` compatibility flag.
-
-### Exact idle alarms support in-process callbacks
-
-Android 17 adds an `OnAlarmListener` overload of
-`AlarmManager.setExactAndAllowWhileIdle()`. It avoids a `PendingIntent` and the
-associated long partial wakelock for an in-process exact callback.
-
-## Process and runtime internals
-
-### Diagnose app memory limits
-
-Android 17 imposes RAM-based limits on a subset of devices for all apps. A
-limited process exits with `ApplicationExitInfo.REASON_OTHER` and
-`MemoryLimiter:AnonSwap` in the description. A `TRIGGER_TYPE_ANOMALY` profiling
-trigger can capture a heap dump.
-
-Inspect or exercise limits with:
-
-```shell
-adb shell am memory-limiter status
-adb shell am memory-limiter manual <pid> <limit>
-adb shell am memory-limiter ignore <uid>
+```sh
+adb shell am compat enable OVERRIDE_QUOTA_ENFORCEMENT_TO_TOP_STARTED_JOBS com.example.app
+adb shell am compat enable OVERRIDE_QUOTA_ENFORCEMENT_TO_FGS_JOBS com.example.app
 ```
 
-### Avoid private MessageQueue internals
+### Abandoned jobs get a distinct stop reason (Android 16; api-36)
 
-API 37 targets receive a lock-free `MessageQueue` implementation. Supported
-APIs retain their behavior, but reflection over private queue fields or methods
-can fail. Remove such reflection or isolate it behind a safe fallback.
+Android 16 reports `STOP_REASON_TIMEOUT_ABANDONED` when a job times out after its `JobParameters` were collected before completion was signaled, and repeated abandonment can reduce how often jobs run. Keep a strong reference to the parameters for the lifetime of asynchronous work and pass them to `jobFinished` on completion.
 
-### Static final fields are immutable
+### Foreground job importance hint has no effect (Android 16; api-36)
 
-On Android 17, API 37 targets cannot change `static final` fields. Reflection
-throws `IllegalAccessException`; JNI field setters crash the app. Replace
-mutation-based test or initialization techniques.
+On Android 16, the scheduler ignores `JobInfo.Builder.setImportantWhileForeground` and `JobInfo.isImportantWhileForeground()` always returns `false`.
 
-## Broadcasts and background launches
+### Missed fixed-rate executions are coalesced (Android 16; api-36)
 
-### Ordered priorities are process-local
+For apps targeting API 36 or higher, `scheduleAtFixedRate` executes at most one missed invocation immediately when the app returns to a valid process lifecycle. Test this behavior with `STPE_SKIP_MULTIPLE_MISSED_PERIODIC_TASKS`.
 
-On Android 16, receiver priorities are honored only inside one application
-process. They do not establish order across processes or apps. Values are also
-confined between `SYSTEM_LOW_PRIORITY + 1` and
-`SYSTEM_HIGH_PRIORITY - 1`. Use explicit cross-process coordination when order
-matters.
+### Exact idle alarms can use a listener (Android 17; api-37)
 
-### IntentSender launch controls are granular
+`AlarmManager.setExactAndAllowWhileIdle` has an overload that accepts an `OnAlarmListener` for direct callbacks during Doze or Battery Saver.
 
-Android 17 extends background-activity-launch hardening to `IntentSender`.
-Replace legacy `MODE_BACKGROUND_ACTIVITY_START_ALLOWED` use with a narrower
-mode such as `MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE`. Use StrictMode
-or lint to locate legacy flows.
+### UTC-offset change broadcast (Android 17; api-37)
 
-## Edge-to-edge, back, and large screens
+Listen for `ACTION_TIMEZONE_OFFSET_CHANGED` when an app needs to respond to UTC-offset changes such as daylight saving transitions.
 
-### Edge-to-edge cannot be disabled
+## Memory, profiling, and runtime compatibility
 
-For API 36 targets on Android 16,
-`windowOptOutEdgeToEdgeEnforcement` is deprecated and ignored. It still works
-for that app on Android 15, so remove the opt-out and verify inset handling on
-both releases.
+### App memory limits and diagnostics (Android 17; api-37)
 
-### Predictive back is the default
+Android 17 can enforce RAM-dependent app limits on supported devices. An affected process exit reports `ApplicationExitInfo.REASON_OTHER` with `MemoryLimiter:AnonSwap` in `getDescription()`, and profiling with `TRIGGER_TYPE_ANOMALY` can collect a heap dump when the limit is hit.
 
-For API 36 targets on Android 16, predictive back animations are enabled.
-Legacy `onBackPressed` callbacks and `KEYCODE_BACK` dispatch no longer occur.
-Use supported back APIs.
+```sh
+adb shell am memory-limiter status
+adb shell am memory-limiter manual <pid> 30
+adb shell am memory-limiter manual <pid> none
+```
 
-As a temporary application- or activity-level fallback, set
-`android:enableOnBackInvokedCallback="false"`. Migrated apps also receive
-predictive back from a long press in 3-button navigation.
+The manual limit is in MB. On supported devices, `adb shell am memory-limiter ignore <uid>` excludes the UID from automatic enforcement and `ignore none` clears the exclusions.
 
-### Large screens ignore restrictive declarations
+### New profiling triggers (Android 17; api-37)
 
-For API 36 targets on displays of at least `sw600dp`, Android 16 ignores
-orientation requests, `resizeableActivity`, minimum and maximum aspect ratios,
-and related runtime APIs in full-screen and multi-window modes. Games and
-smaller displays are exempt.
+`ProfilingManager` adds triggers for cold starts (`COLD_START`), out-of-memory events (`OOM`), and kills for excessive CPU use (`KILL_EXCESSIVE_CPU_USAGE`).
 
-A temporary application- or activity-level opt-out is available:
+### MessageQueue reflection compatibility (Android 17; api-37)
+
+At target API 37 or higher, Android 17 switches `android.os.MessageQueue` implementations. Audit libraries and tools that reflect on its private fields or methods, which may break with this change.
+
+### Static final fields cannot be mutated (Android 17; api-37)
+
+When targeting API 37 or higher on Android 17, writes to `static final` fields throw `IllegalAccessException` via reflection and crash the app via JNI setters such as `SetStaticLongField()`.
+
+### 4 KB app compatibility on 16 KB devices (Android 16; api-36)
+
+Android 16 can automatically run eligible 4 KB-aligned apps in compatibility mode on 16 KB devices and displays a launch dialog. Compile with SDK 36 and enable `android:pageSizeCompat` in the manifest to suppress the dialog when using this mode.
+
+## Layout, windows, and predictive back
+
+### Large-screen sizing exceptions and opt-out (Android 16; api-36)
+
+At target API 36, Android 16 ignores fixed portrait or landscape settings, resizability, and aspect ratio limits in full-screen and multi-window on displays at least `sw600dp`, with exceptions for games declared via `android:appCategory` and users who choose the app’s default aspect ratio behavior. Apply this property inside an `<activity>` or `<application>` to retain compatibility mode through target API 36.
 
 ```xml
 <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
           android:value="true" />
 ```
 
-The opt-out stops working when the app targets API 37. Build adaptive layouts
-instead of treating the property as a permanent solution.
+### Large-screen sizing opt-out expires at target API 37 (Android 17; api-37)
 
-## Configuration, IME, and input
+`android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY` loses its effect at target API 37, so it can no longer preserve orientation, resizability, or aspect-ratio restrictions on displays at least `sw600dp`.
 
-### Recreation defaults changed
+### Sizing overrides on virtual displays (Android 16; api-36)
 
-Android 17 no longer recreates activities by default for keyboard,
-keyboard-hidden, navigation, touchscreen, color-mode, or desktop UI-mode
-transitions. Apps that rely on recreation to reload resources must opt in with
-`android:recreateOnConfigChanges`.
+On Android 16, a virtual device owner can override an app’s orientation, resizability, and aspect ratio restrictions on select virtual devices it manages, regardless of the app’s target SDK. Test projected layouts at the orientations and window sizes of the destination display.
 
-### IME visibility is not restored
+### Predictive back in three-button navigation (Android 16; api-36)
 
-When an app does not handle a configuration change, Android 17 does not restore
-the keyboard's prior visibility. If visibility is required, use
-`windowSoftInputMode="stateAlwaysVisible"` or request the IME explicitly from
-`onCreate()` or `onConfigurationChanged()`.
+On Android 16, test system predictive back animations in a migrated app with three-button navigation by long-pressing the Back button.
 
-### Complex composition has accessibility metadata
+### Interactive pinned windows in desktop mode (Android 17; api-37)
 
-API 37 adds `TextAttribute.Builder.setTextSuggestionSelected()`,
-`TextAttribute.isTextSuggestionSelected()`, and
-`AccessibilityEvent.setTextChangeTypes()`/`getTextChangeTypes()`. CJKV IMEs,
-custom input connections, and accessibility services can distinguish
-composition, candidate selection, and committed text. Standard `TextView`
-handling is automatic for API 37 targets.
+Desktop apps can request an interactive, always-on-top pinned window through interactive picture-in-picture. This requires `USE_PINNED_WINDOWING_LAYER` and PiP permissions.
 
-### Password visibility depends on the input device
+### Interactive chooser resting bounds (Android 17; api-37)
 
-For API 37 targets, `show_passwords_physical` hides every character entered
-from a physical input device by default. Touch input follows
-`show_passwords_touch`. Framework fields adopt the split automatically; custom
-fields should use `ShowSecretsSetting`.
+Call `ChooserSession.getInitialRestingBounds()` to obtain the interactive chooser's resting position when laying out the app around it.
 
-### Captured touchpads become relative pointers
+## Configuration changes, input, and accessibility
 
-During pointer capture, Android 17 translates touchpad motion and scrolling to
-captured, mouse-style relative events. Apps that require raw absolute finger
-positions must call:
+### Fewer configuration changes recreate activities (Android 17; api-37)
 
-```java
-view.requestPointerCapture(View.POINTER_CAPTURE_MODE_ABSOLUTE);
-```
+Android 17 stops recreating activities by default for changes to keyboard, keyboard visibility, navigation, touchscreen, or color mode, and for `uiMode` transitions into or out of desk mode. If an activity relies on recreation to reload resources for these events, opt in with `android:recreateOnConfigChanges`.
 
-## Text and accessibility
+### Restore keyboard visibility explicitly after recreation (Android 17; api-37)
 
-### Elegant font height is fixed
+Android 17 uses default IME visibility after an unhandled configuration change instead of carrying forward the previous visibility. To show the keyboard after recreation, set `android:windowSoftInputMode="stateAlwaysVisible"` or request it in `onCreate()`.
 
-When targeting API 36, `TextView`'s `elegantTextHeight` is deprecated and
-ignored, and compact variants of the affected fonts cannot be selected. Recheck
-layouts containing Arabic, Lao, Myanmar, Tamil, Gujarati, Kannada, Malayalam,
-Odia, Telugu, and Thai.
+### Captured touchpads default to relative events (Android 17; api-37)
 
-### Replace generic accessibility announcements
+On Android 17, `View.requestPointerCapture()` reports touchpad movement and scrolling like a captured mouse. Use `view.requestPointerCapture(View.POINTER_CAPTURE_MODE_ABSOLUTE)` if you need raw finger positions.
 
-Android 16 deprecates `announceForAccessibility()` and `TYPE_ANNOUNCEMENT`.
-Use pane titles for structural changes, live regions for important dynamic
-content, and error-specific events or `TextView.setError()` for validation
-failures.
+### Accessibility metadata for IME composition (Android 17; api-37)
 
-## Audio and visual surfaces
+IMEs can set candidate selection on composing text using `TextAttribute.Builder.setTextSuggestionSelected()`. Custom editors can read `TextAttribute.isTextSuggestionSelected()` and use `AccessibilityEvent.setTextChangeTypes()` for `TYPE_VIEW_TEXT_CHANGED`, which standard API 37-targeted `TextView` handles automatically and accessibility services can read with `getTextChangeTypes()`.
 
-### Background audio is lifecycle-gated
+## Notifications and widgets
 
-On Android 17, invalid background playback and volume calls fail silently, and
-audio-focus requests return `AUDIOFOCUS_REQUEST_FAILED`. API 37 targets also
-need a foreground service with while-in-use capability. The exception is an
-app holding exact-alarm permission and using a `USAGE_ALARM` stream.
+### Custom notification view size limits (Android 17; api-37)
 
-### Themed icons may be synthesized
+Android 17 enforces size limits on custom notification views.
 
-Beginning with Android 16 QPR2, launchers automatically theme an icon when the
-app provides no themed icon. Add a monochrome layer to the adaptive icon to
-control the result.
+### Widgets can use external display metrics (Android 17; api-37)
 
-### Photo Picker layout can be customized
-
-Android 17's `PhotoPickerUiCustomizationParams` can change the default square
-grid to a 9:16 portrait cell aspect ratio.
-
-### Widgets are display-aware
-
-`RemoteViews.setViewPadding()` accepts complex DP/SP units. Use
-`OPTION_APPWIDGET_DISPLAY_ID` to obtain metrics for the external display that
-hosts a widget.
-
-### Desktop apps can request a pinned layer
-
-An app holding both `USE_PINNED_WINDOWING_LAYER` and picture-in-picture
-permissions can request an interactive, always-on-top pinned window in desktop
-mode.
-
-### Test profiling and notifications
-
-`ProfilingManager` supports `COLD_START`, `OOM`, and
-`KILL_EXCESSIVE_CPU_USAGE` triggers on Android 17. Custom notification views
-also have strict size limits; exercise custom layouts on Android 17 devices.
+Use `OPTION_APPWIDGET_DISPLAY_ID` to obtain display-specific metrics for a widget. `RemoteViews.setViewPadding` now accepts dimensions in units such as dp or sp.

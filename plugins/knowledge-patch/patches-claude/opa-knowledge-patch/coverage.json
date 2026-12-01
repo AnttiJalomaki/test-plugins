@@ -2,9 +2,9 @@
   "patch": "opa-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T16:34:41Z",
+  "built_at": "2026-12-01T00:45:48Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.0-migration": {
@@ -78,6 +78,31 @@
       "build": "included"
     },
     "1.19.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1-announcement": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1-upgrade-guide": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-open-policy-agent-opa-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-open-policy-agent-opa-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-open-policy-agent-opa-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

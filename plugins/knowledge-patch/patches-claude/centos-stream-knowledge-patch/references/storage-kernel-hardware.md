@@ -1,85 +1,167 @@
 # Storage, kernel, and hardware
 
-## Kernel baseline, interfaces, and mitigations
+## Filesystem and storage-driver migration
 
-### Kernel baseline and newly enabled interfaces
+### Resilient Storage and GFS2
 
-The 9.8 kernel baseline is `5.14.0-687.5.3`, with `io_uring` asynchronous I/O available. PowerPC gains BPF trampolines and `STRUCT_OPS`, Intel QAT GEN6 uses the new `qat_6xxx` driver, and Wildcat Lake IAA support moves from Technology Preview to full support. (9.8)
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
 
-### New and changed kernel boot parameters
+RHEL 10 removes the Resilient Storage Add-On, including GFS2 support. Migrate data off GFS2 before upgrading and update provisioning that obtained `sbd` from the Resilient Storage or High Availability repository to use AppStream.
 
-New controls include `arm64.nompam`, `cgroup_v1_proc={true|false}`, `initramfs_options=`, `nvme.quirks=<vendor>:<product>:<quirks>`, `rh_waived=<items>`, and `vmscape={off|ibpb|force}`. VMscape mitigation defaults to `ibpb`. Waived features can weaken security or support status. `mitigations=off` also implies `vmscape=off`; `mitigations=auto` remains the default. (9.8)
+### XFS version and size requirements
 
-### Transient Scheduler Attack mitigation
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
 
-The `tsa=` kernel parameter controls AMD Transient Scheduler Attack mitigation. `on` is the default. `off`, `user`, and `vm` disable it entirely or restrict it to user-to-kernel or guest-to-host transitions. (10.2)
+Back up data on XFS v4 while it is still mountable, create an XFS v5 filesystem, and restore the data, since RHEL 10 removes v4 mounting support. `mkfs.xfs` requires at least 300 MB, so use ext4 for smaller filesystems.
 
-### Kernel parameter and core-dump changes
+### VDO administration
 
-`microcode.force_minrev=` is removed; use the `force_minrev` option of `microcode=`. The `core_sort_vma=1` sysctl writes small VMAs first in core files but can break elfutils. `%F` in `core_pattern` expands to the crashing task's pidfd number. (10.2)
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
 
-### Fanotify permission-event watchdog
+The in-kernel `dm-vdo` driver replaces `kmod-kvdo`, and `log_level` is the only VDO-specific sysfs setting that remains. Replace sysfs readers with `dmsetup message vdo0 0 stats`, `dmsetup status vdo0`, or `dmsetup table vdo0` as appropriate.
 
-Write a timeout to `/proc/sys/fs/fanotify/watchdog_timeout` to enable the otherwise-disabled watchdog. It logs the PID and name of a task responsible for a fanotify permission-event hang. (10.2)
+### Native NVMe multipathing
 
-### EEVDF scheduler tuning
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
 
-EEVDF replaces CFS as the default scheduler. Rename `sched_min_granularity` tuning to `sched_base_slice`; `sched_wakeup_granularity` is unused and removed.
+RHEL 10 removes `nvme_core.multipath` and always enables native NVMe multipath. Migrate NVMe over RDMA or Fibre Channel away from DM Multipath before upgrading.
 
-### Kernel-module ELF addresses in live-patch tooling
+## Encrypted storage and key handling
 
-The `klp-build` and `objtool` path can give kernel-module sections such as `.text` nonzero `sh_addr` values. Update in-house ELF parsers. Use release 10-compatible elfutils or SystemTap instead of assuming module sections begin at address zero.
+### Attestation-gated LUKS unlocking
 
-## LUKS, snapshots, and crash recovery
+*RHEL 10.2.*
 
-### Cryptsetup 2.8 token-aware re-encryption
+Install `clevis-pin-trustee` and bind a volume with `clevis luks bind -d /dev/vdb trustee "$TRUSTEE_JSON"` using the Trustee Key Broker Service configuration as JSON. The pin includes the `60clevis-pin-trustee` dracut module for unlocking a root volume during early boot.
 
-`cryptsetup reencrypt` can re-encrypt LUKS2 devices with bound tokens. Version 2.8 supports NVMe inline mode for authenticated encryption and integrity devices, avoiding the double writes from `dm-integrity` journaling. (9.8)
+### Strict Clevis TPM2 configuration
 
-### Snapshot sets as working and boot environments
+*RHEL 10.2.*
 
-Snapm 0.7 adds `snapset mount`, `umount`, `exec`, and `shell`, plus a Difference Engine with path, JSON, diff, summary, and tree output. System Role integration can request a `bootable` snapshot set so a host can boot directly into it. (9.8)
+`clevis-pin-tpm2` validates the JSON field names at encryption time and rejects unknown fields. Check existing provisioning templates for typos such as `pcrs_ids` and use `pcr_ids`.
 
-## Multipath, clustered storage, and volume management
+### LUKS2 volume keys in crypttab
 
-### Automatic removal of disconnected LUNs
+*RHEL 9.8.*
 
-Set `purge_disconnected yes` in the `defaults`, `devices`, or `multipaths` section of `multipath.conf` so `multipathd` removes disconnected SCSI devices. This avoids indefinitely queued I/O and writes to a removed and repurposed LUN. (9.8)
+Use `link-volume-key=` in the options field of `/etc/crypttab` to have `systemd-cryptsetup` link the LUKS2 volume key to a specified kernel keyring at activation. Services such as `kdump` can reuse the linked key.
 
-### LVM persistent reservations
+### Cryptsetup token-aware re-encryption
 
-LVM can manage persistent reservations at volume-group scope for shared clustered storage. See `lvmpersist(8)` for the administration interface. (10.2)
+*RHEL 9.8.*
 
-### Encrypted Stratis pool keys
+`cryptsetup reencrypt` in cryptsetup 2.8 accepts LUKS2 tokens, allowing in-place re-encryption of existing token-bound devices. The release also supports inline integrity on NVMe for authenticated encryption and standalone `integritysetup` devices.
 
-Stratis 3.8 keeps an unlocked encrypted pool's volume key in the `stratisd` process keyring so automatic pool extension can proceed. It removes the key when the daemon exits or the pool stops or is destroyed. (10.2)
+### Stratis encrypted-pool keys
 
-### NVMe/TLS PSK compatibility break
+*RHEL 10.2.*
 
-Technology Preview NVMe/TLS now follows standard TLS key derivation. This can break PSKs imported by `nvme-cli` before 2.16 or `libnvme` before 1.16. Retry import with `--compat` for an old target; if an upgraded target still fails, reprovision its PSKs. (10.2)
+`stratisd` holds encrypted-pool volume keys in its process keyring for automatic pool extension and removes them when the daemon exits or the pool stops or is destroyed. If a V2 encrypted pool lacks its key in the process keyring, `stratis-cli` flags it in the pool listing.
 
-### Resilient Storage and GFS2 removal
+### NVMe/TLS PSK import compatibility
 
-The Resilient Storage Add-On and GFS2 are unsupported in release 10. Keep workloads that require GFS2 on an earlier supported major release or migrate them to another storage design before upgrading.
+*RHEL 10.2.*
 
-### In-kernel VDO migration
+The NVMe/TLS Technology Preview changes PSK derivation to the standard format, affecting keys handled by `nvme-cli` before 2.16 or `libnvme` before 1.16. Use `--compat` when importing keys for an older target and re-provision the PSKs if a target upgrade requires the new format.
 
-In-kernel `dm-vdo` replaces `kmod-kvdo`. VDO-specific `sysfs` configuration and statistics are removed except module-level `log_level`. Query targets with `dmsetup message stats`, `dmsetup status`, and `dmsetup table`. Settings formerly changed through removed `sysfs` parameters cannot be changed there.
+## Snapshots, multipath, and device maintenance
 
-### RAID and NVMe multipath removals
+### Snapshot-set operations
 
-The `md-faulty` and `md-multipath` kernel modules are removed. DM Multipath for NVMe over RDMA or Fibre Channel is unsupported, `nvme_core.multipath` is removed, and native NVMe multipath is always enabled.
+*RHEL 10.2.*
 
-### XFS format and size requirements
+`snapm 0.7.0` adds `snapset mount`, `umount`, `exec`, and `shell` for working with an entire snapshot set. System-role requests for snapshots can set `bootable` to create a directly bootable snapshot set on supported systems.
 
-Release 10 cannot mount XFS V4. Back up its data, create an XFS V5 file system, and restore before migration. `mkfs.xfs` refuses file systems smaller than 300 MB; use `ext4` for smaller file systems.
+### Automatic multipath device removal
 
-## Hardware and driver audit
+*RHEL 10.2.*
 
-### Hardware support audit
+Set `purge_disconnected yes` in the `defaults`, `devices`, or `multipaths` section of `multipath.conf` to have `multipathd` remove disconnected SCSI devices after a LUN is unmapped.
 
-The `firewire_core`, `mlx4`, `nfp`, `qla3xxx`, `qla4xxx`, `rdma_rxe`, and `usnic_verbs` drivers are removed. Numerous older storage, network, and netfilter drivers are unmaintained, including `aacraid`, `bnx2*`, `e1000`, `hpsa`, legacy MPT, `myri10ge`, `netxen_nic`, `nvmet_fc`, `nvmet_tcp`, `team`, and selected `be2net`, `lpfc`, `megaraid_sas`, `mpt3sas`, `qla2xxx`, and `sfc` device IDs. Audit hardware with `lspci -nn` before upgrading.
+### NVMe quirk overrides
 
-### QLogic firmware-update prerequisite
+*RHEL 10.2.*
 
-Firmware updates for QLE2772C and QLE2872C adapters can fail with error 541. Verify that `/sys/class/scsi_host/hostXX/mpi_fw_state` exists. If the inbox driver lacks it, install out-of-box `qla2xxx` 10.02.13.00 or newer before retrying. (9.8)
+Use `nvme.quirks=` with four-digit hexadecimal vendor and product IDs and comma-separated quirk names. Separate device entries with a hyphen and prefix a quirk with `^` to disable it, as in `nvme.quirks=7710:2267:bogus_nid,^identify_cns-9900:7711:broken_msi`.
+
+### QLE2772C and QLE2872C firmware updates
+
+*RHEL 9.8.*
+
+Verify the MPI firmware state through `/sys/class/scsi_host/hostXX/mpi_fw_state` before flashing these Fibre Channel adapters. If the interface is absent, use out-of-box `qla2xxx` version 10.02.13.00 or later before retrying.
+
+## Crash dumps, recovery, and boot entries
+
+### LUKS-encrypted crash dumps
+
+*RHEL 10.2.*
+
+On x86_64, run `kdumpctl setup-crypttab` to arrange for the crash kernel to reuse the LUKS volume key when saving `vmcore` to encrypted storage.
+
+### kdump boot constraints
+
+*RHEL 9.8.*
+
+`kdump` cannot start on AArch64 with Secure Boot enabled. It also fails on Azure confidential VMs with UKI enabled through `kernel-uki-virt` and `kernel-modules-core`.
+
+### ReaR recovery outputs
+
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
+
+For IBM Z, replace `OUTPUT=IPL` with `OUTPUT=RAMDISK` in `/etc/rear/local.conf` and expect `kernel-$RAMDISK_SUFFIX` and `initramfs-$RAMDISK_SUFFIX.img`. The default ISO label changes to `REAR-ISO`, and automation that needs the former label can set `ISO_VOLID=RELAXRECOVER`.
+
+### Unified kernel images in BLS
+
+*RHEL 10.2.*
+
+Put the BLS snippet under `/boot/efi/loader/entries` and use `efi` with the path to the UKI relative to the EFI System Partition.
+
+```text
+title RHEL 10.2 unified kernel
+version 6.12.0-197.el10.x86_64
+efi /EFI/Linux/kernel-6.12.0-197.el10-UKI.efi
+```
+
+## Kernel tuning, diagnostics, and interfaces
+
+### CPU mitigation and microcode parameters
+
+*RHEL 10.2.*
+
+On affected x86 systems, `tsa=` defaults to `on`, with `user` for user-to-kernel transitions and `vm` for guest-to-host transitions, while `vmscape=` defaults to `ibpb` and is disabled by `mitigations=off`. Replace `microcode.force_minrev=` with the `force_minrev` option under `microcode=`.
+
+### Scheduler tuning after EEVDF
+
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
+
+Use `sched_base_slice` in place of `sched_min_granularity` with the same unit. Remove `sched_wakeup_granularity` from tuning because EEVDF no longer uses it.
+
+### Kernel module ELF section addresses
+
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
+
+With `klp-build` and the changed module build process, kernel module sections such as `.text` can have nonzero ELF `sh_addr` values. Update debuggers or in-house symbol resolvers that assumed zero-based module sections.
+
+### Kernel live-patch reporting
+
+*RHEL 9.8.*
+
+`kpatch` lists CVEs covered by live patches for the running base kernel. Use that list when assessing a host whose on-disk kernel version predates the fixes.
+
+### PowerPC BPF trampoline support
+
+*RHEL 9.8.*
+
+RHEL 9.8 on `ppc64le` supports BPF trampolines and `STRUCT_OPS` features such as `sched_ext`.
+
+### Cgroup controller discovery
+
+*RHEL 9.8.*
+
+Set `cgroup_v1_proc=true` on the kernel command line to include cgroup v2 controllers in `/proc/cgroups` for older software that looks there to discover controllers.
+
+### Asynchronous I/O through io_uring
+
+*RHEL 9.8.*
+
+RHEL 9.8 adds the `io_uring` interface for applications submitting batches of asynchronous I/O operations.

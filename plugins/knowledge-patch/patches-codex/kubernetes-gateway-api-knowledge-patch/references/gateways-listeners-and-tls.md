@@ -1,95 +1,149 @@
 # Gateways, Listeners, and TLS
 
-Use this reference when reconciling Gateways, listener sets, infrastructure
-parameters, addresses, or frontend TLS behavior.
+## Gateway addresses and infrastructure
 
-## Reconcile overlapping HTTPS listeners
+### Automatic assignment of Gateway addresses
 
-Gateway API 1.3.0 clarifies HTTPS Hostname and SNI matching for connection
-coalescing. When overlapping TLS configuration makes coalescing unsafe,
-listeners can expose an `OverlappingTLSConfig` condition. Implementations
-should return HTTP 421 for requests affected by the unsafe overlap.
+(1.3.0)
 
-Test this at the connection level: an HTTP request can reuse an existing TLS
-connection, so per-request hostname routing alone is insufficient to prove
-that the listener TLS configuration is safe.
+`Gateway.spec.addresses` now uses `GatewaySpecAddress` entries, where omitting `value` requests automatic assignment for the selected address type. Controllers without `GatewayEmptyAddress` support must report `Programmed=False` with reason `AddressNotAssigned` for an omitted value.
 
-## Reconcile implementation-assigned addresses
+```yaml
+spec:
+  addresses:
+    - type: IPAddress
+```
 
-In 1.3.0, `Gateway.spec.addresses` changed to `[]GatewaySpecAddress`, and an
-address entry's `value` became optional. `GatewayEmptyAddress` is a Standard
-feature.
+### Experimental Gateway address routability
 
-When an address value is absent:
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
 
-- a supporting implementation should assign an address; or
-- an implementation that cannot do so must set `Programmed=False` with
-  reason `AddressNotAssigned`.
+Set `routability` per entry in `Gateway.spec.addresses` to request different scopes on the same Gateway. Omit it for the controller default, use `Cluster` for cluster scope, or use a domain-prefixed implementation-specific value. Check for `GatewayAddressRoutability` and `GatewayAddressRoutabilityCluster` support.
 
-Do not reject an empty value merely because older address entries always
-carried a literal address.
+```yaml
+spec:
+  addresses:
+    - type: IPAddress
+      routability: Cluster
+```
 
-## Validate infrastructure parameters and annotations
+### Gateway infrastructure parameter errors
 
-When a Gateway infrastructure reference is missing, unsupported, or
-malformed, its `Accepted` condition should use reason `InvalidParameters`
-(1.3.0). `GatewayInfrastructure` is a Standard feature.
+(1.3.0)
 
-Gateway infrastructure objects may contain no more than 16 annotations
-(1.6.0). Validate the count before producing an infrastructure object so that
-controller-generated metadata does not make an otherwise valid request fail.
+For a missing, malformed, or unsupported resource referenced by `Gateway.spec.infrastructure.parametersRef`, controllers should set `Accepted=False` with reason `InvalidParameters`. `GatewayInfrastructure` is classified as Standard in conformance.
 
-## Merge listeners with ListenerSet
+### Gateway infrastructure annotation limit
 
-The Experimental `XListenerSet` introduced in 1.3.0 merges listener
-definitions into a Gateway and permits attachment across namespaces. Each
-listener's `port` is required. The accidentally introduced `None` option for
-Route namespaces was removed before the final 1.3.0 API and must not be
-accepted.
+(1.6.0)
 
-`XListenerSet` was an Extended feature with no conformance feature name.
-Check implementation support directly rather than inferring it from a
-feature-name advertisement.
+`Gateway.spec.infrastructure.annotations` now allows up to 16 entries.
 
-ListenerSet graduated to the Standard channel in 1.5.0, and
-`XListenerSet` is no longer shipped in the Experimental channel. Recreate
-objects using the Standard resource identity during migration.
+## Listener configuration and authentication
 
-## Report ListenerSet attachment and programming
+### Experimental `XListenerSet`
 
-Gateway status reports `AttachedListenerSets`, the number of ListenerSets
-that attached successfully (1.5.0). Treat the value as successful
-attachments, not as the number merely discovered or selected.
+(1.3.0)
 
-ListenerSet programming can report reason `ListenersNotValid` when invalid
-listener definitions prevent programming (1.5.0). Preserve this distinction
-from failures in parent selection or cross-namespace attachment.
+Use an `XListenerSet` to add listeners to an existing Gateway, including across namespaces when the Gateway permits it. Each listener must specify a `port`.
 
-As of 1.6.0, a listener without a conflict no longer needs an explicit
-`Conflicted=False` condition. Consumers must accept absence of the condition
-instead of requiring a negative condition for healthy listeners.
+### TLS listener validation
 
-## Apply route compatibility at TLS listeners
+(1.5.0)
 
-TLS listeners no longer support `TCPRoute` as of 1.5.0. Use the route type
-supported for TLS listeners and update any admission or attachment logic that
-previously treated raw TCP routes as compatible.
+Gateway and `ListenerSet` listeners with `protocol: TLS` now validate their TLS mode. Attach `TCPRoute` to listeners with `protocol: TCP` since TLS listeners no longer accept it.
 
-## Configure Gateway-side certificates
+### Experimental Gateway authentication
 
-Two Gateway certificate capabilities became Standard in 1.5.0:
+(1.5.0)
 
-- validating client certificates for TLS terminated at a Gateway; and
-- selecting the Gateway client certificate used for TLS connections to
-  backends.
+The Experimental channel adds Gateway-wide authentication alongside per-`HTTPRoute` authentication.
 
-Model the first as frontend client authentication and the second as the
-Gateway's identity toward its backend. Neither replaces BackendTLSPolicy
-validation of the backend server.
+### Experimental pre-routing listener filters
 
-## Add Gateway-level authentication deliberately
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
 
-Experimental authentication expanded in 1.5.0 from HTTPRoute-level external
-authentication to Gateway-level configuration. Account for the wider policy
-scope and interaction with route-level configuration when an implementation
-enables it.
+With `GatewayListenerFilters` support, set `filters` on a `Gateway` or `ListenerSet` listener to apply external authentication or payload processing before route selection.
+
+## Incoming TLS and connection reuse
+
+### TLS connection coalescing
+
+(1.3.0)
+
+Gateway listener status can report `OverlappingTLSConfig` when TLS settings overlap in a way that can interfere with HTTP/2 connection reuse. Controllers are advised to return HTTP `421 Misdirected Request` when the hostname and SNI matching rules make a coalesced HTTPS request misdirected.
+
+### Gateway client certificate validation reaches Standard
+
+(1.5.0)
+
+A Gateway can validate client certificates for incoming connections whose TLS terminates at the Gateway using the Standard channel. Inspect the listener conditions for the reason when the client certificate validation configuration is invalid.
+
+## Backend TLS configuration and certificate identity
+
+### `BackendTLSPolicy` reaches Standard
+
+(1.4.0)
+
+`BackendTLSPolicy` is generally available in the Standard channel for configuring TLS from the Gateway to backends.
+
+### Gateway backend TLS configuration moves
+
+(1.4.0)
+
+Gateway-wide backend TLS configuration now lives in `GatewayTLSConfig`. Update code that constructs Gateways to set this configuration under the Gateway's `spec.tls`.
+
+### Gateway client certificates for backend TLS reach Standard
+
+(1.5.0)
+
+Use the Standard channel to select the client certificate a Gateway presents when it originates TLS connections to backends. Check the Gateway’s `ResolvedRefs` condition for invalid Gateway-level backend TLS configuration.
+
+### Backend TLS subject alternative names
+
+(1.3.0)
+
+`BackendTLSPolicy` support for `subjectAltNames` moved from Core to Extended, so verify controller support before relying on this field for backend certificate validation.
+
+### Backend certificate identity validation
+
+(1.4.0)
+
+When `BackendTLSPolicy` specifies `subjectAltNames`, validation of those names takes precedence over hostname validation.
+
+### Backend TLS options and mixed TLS routing reach Standard
+
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
+
+`BackendTLSPolicy` subject alternative names and TLS options are now in the Standard channel, as is the `TLSRouteMixedMode` feature.
+
+### Implementation-specific backend CAs
+
+(1.5.0)
+
+`BackendTLSPolicy` now accepts implementation-specific strings in `wellKnownCACertificates`. Use a value supported by your controller.
+
+### Certificate authority reference limit
+
+(1.6.0)
+
+The API raises the certificate authority reference limit from 8 to 16.
+
+### `BackendTLSPolicy` supports more route types
+
+(1.6.0)
+
+Additional route types can now use `BackendTLSPolicy` to configure TLS from the Gateway to the backend.
+
+### Experimental `ClusterTrustBundle` references
+
+(2026-10-kubernetes-sigs-gateway-api-release-notes)
+
+With `ClusterTrustBundle` feature support, reference a shared trust bundle through `caCertificateRefs` in `BackendTLSPolicy` or Gateway frontend TLS validation.
+
+```yaml
+caCertificateRefs:
+  - group: certificates.k8s.io
+    kind: ClusterTrustBundle
+    name: edge-ca
+```

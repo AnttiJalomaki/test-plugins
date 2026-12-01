@@ -1,104 +1,71 @@
 # Sessions and Checkout API v72
 
-Use this reference for sessions-specific Web behavior and Checkout API v72
-upgrade work. Items come from `adyen-web-releases-current` and
-`checkout-api-v72`.
+## Sessions configuration and review
 
-## Sessions-specific Adyen Web behavior
+### Installments in Sessions (6.41.0)
 
-### Component-level installments (since Web v6.41.0)
+In Sessions integrations, the SDK now warns and hides installment options defined at the Component level because the backend ignores them. Configure installment options on the Sessions side.
 
-Component-level installment configuration is not supported by a sessions
-integration because the backend ignores it. Such installments are not
-displayed, and a console warning is emitted instead.
+### Split-funding cards in Sessions (6.32.0)
 
-### Giving (since Web v6.36.0)
+Sessions integrations now support Card Components configured for split funding sources.
 
-Giving is supported in `/sessions` flows. When the `/payments` response
-requires Giving, the SDK automatically mounts and handles a Donation component.
+### Sessions review page (6.45.0)
 
-### Split-funding-source cards (since Web v6.32.0)
+Release notes: `2026-09-adyen-web-release-notes`.
 
-Card components using split funding sources are supported in sessions
-integrations.
+Use the `onReview` callback to add a review page to a Sessions checkout.
 
-## Request validation
+## Sessions donations, gift cards, and order updates
 
-### Stricter field validation
+### Giving in Sessions (6.36.0)
 
-Checkout API v72 rejects values that do not meet new validation requirements in
-requests such as `/payments` and `/sessions`. Audit these fields before
-upgrading:
+In the Sessions flow, the SDK automatically mounts and handles the Donation component when the payment response requires it.
 
-- `billingAddress.postalCode`
-- `billingAddress.stateOrProvinceCode`
-- `captureDelayHours`
-- `dateOfBirth`
-- `deliveryAddress.postalCode`
-- `deliveryAddress.stateOrProvinceCode`
-- `entityType`
-- `metadata`
-- `reference`
-- `returnUrl`
-- `shopperEmail`
-- `shopperIP`
-- `shopperName.firstName`
-- `shopperName.lastName`
-- `socialSecurityNumber`
-- `telephoneNumber`
+### Gift card redemption in Drop-in with Sessions (6.32.1)
 
-### Cardholder names reject card numbers
+After a shopper redeems a gift card in a Sessions integration, Drop-in's pay button now displays the updated amount.
 
-For card payments, a card number sent in `holderName` is rejected with
-**Invalid card holder name**. This catches integrations that map PAN input into
-a cardholder-name parameter.
+### Updated session data on order changes (6.48.0)
 
-### Missing line-item tax fields
+Release notes: `2026-10-adyen-web-release-notes`.
 
-In `/payments` `lineItems`, omitting `taxAmount` and `amountExcludingTax`
-produces an error. V72 no longer creates an incorrect `amountExludingTax` value
-equal to `amountIncludingTax`.
+In the Sessions flow, `onOrderUpdated` now provides the latest `sessionData` with the order update.
 
-## Request precedence
+## Checkout API v72 request validation
 
-### `sdkData` in Advanced flow
+### Stricter request validation
 
-For Drop-in or Components using Advanced flow, `/payments` uses values from
-`sdkData` when the same SDK-related information is supplied elsewhere. For
-example, `sdkData.checkoutAttemptId` wins over another supplied
-`checkoutAttemptId`.
+Requests such as `/payments` and `/sessions` now fail when values violate new validation rules. Review `billingAddress.postalCode`, `billingAddress.stateOrProvinceCode`, `captureDelayHours`, `dateOfBirth`, `deliveryAddress.postalCode`, `deliveryAddress.stateOrProvinceCode`, `entityType`, `metadata`, `reference`, `returnUrl`, `shopperEmail`, `shopperIP`, `shopperName.firstName`, `shopperName.lastName`, `socialSecurityNumber`, and `telephoneNumber` when upgrading.
 
-## Expiry and redirects
+### Cardholder-name validation
 
-### Pix session validity
+For card payments, sending a card number in a cardholder-name field such as `holderName` now returns `Invalid card holder name`.
 
-The default Pix session validity is 24 hours in v72, increased from one hour.
-Integrations that depend on the former expiry window must set or enforce their
-intended timeout explicitly.
+### Line-item tax validation
 
-### Sessions redirect result
+A `/payments` line item that omits both `taxAmount` and `amountExcludingTax` now causes an error. If your integration relied on the API copying `amountIncludingTax` into `amountExcludingTax` in this case, supply valid tax and pre-tax amounts.
 
-In Drop-in `/sessions` flows, the redirect back no longer supplies the
-erroneous `payload` parameter in place of `redirectResult`. Use
-`redirectResult`, which is required to complete the payment.
+## Checkout API v72 SDK data precedence
 
-## Upgrade cleanup
+### SDK data precedence in Advanced flow
 
-### Parameter deprecations and removals
+For Drop-in and Components using Advanced flow, `/payments` takes SDK-related values from `paymentMethod.sdkData` when the same fields are supplied separately. For example, `sdkData.checkoutAttemptId` overrides a conflicting `checkoutAttemptId`.
 
-V72 deprecates unused parameters and removes parameters that were already
-deprecated. Check the v71-to-v72 API diff and regenerate schema-derived clients
-before carrying old request fields into the upgrade.
+## Checkout API v72 responses and session results
 
-### Validation and rate-limit status codes
+### Validation and rate-limit HTTP responses
 
-Some validation and rate-limit failures now return HTTP `422` or `429` instead
-of `500`. Error handling and retry logic must recognize these as validation and
-throttling responses rather than server failures.
+Some failures that previously returned HTTP `500` now return `422` for validation errors or `429` for rate-limit errors. Route these responses through validation and throttling handling, respectively.
 
-## Partial payments
+### Drop-in Sessions redirect result
 
-### Order data after 3DS2
+When Drop-in uses `/sessions`, v72 fixes a redirect case that supplied `payload` on the return URL. Read the corrected `redirectResult` query parameter to complete the payment.
 
-API responses for partial payments that undergo 3D Secure 2 now include the
-order data, allowing the integration to continue with the returned order state.
+### Order data after partial-payment authentication
+
+The API response now includes order data when a partial payment goes through 3D Secure 2 authentication. Use the returned order data to continue the partial-payment flow.
+
+### Pix default session validity
+
+Pix sessions now default to 24 hours of validity, up from one hour.

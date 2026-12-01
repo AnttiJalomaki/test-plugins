@@ -2,9 +2,9 @@
   "patch": "cargo-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-07-29T03:33:45Z",
+  "built_at": "2026-12-01T01:38:50Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.85.0": {
@@ -68,6 +68,31 @@
       "build": "included"
     },
     "1.97.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "changelog-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "changelog-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "changelog-part-003": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "configuration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-cargo-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

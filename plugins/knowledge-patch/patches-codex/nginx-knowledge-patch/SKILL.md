@@ -1,229 +1,214 @@
 ---
 name: nginx-knowledge-patch
 description: NGINX
-version: "1.31.0"
+version: "1.31.10"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# NGINX Knowledge Patch
+# NGINX compatibility guidance
 
-Use this skill when writing, reviewing, upgrading, or debugging NGINX Open
-Source, FreeNGINX, or NGINX Plus configuration. Identify the product line and
-exact patch release first; fork-only and commercial directives are not portable
-to a standard NGINX Open Source build.
+Load this skill when configuring, upgrading, or troubleshooting NGINX,
+NGINX Plus, or freenginx. Use the topic references for complete conditions,
+configuration examples, security fix versions, and legacy migrations.
+Product-specific guidance is labeled in the references.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [security-and-upgrades.md](references/security-and-upgrades.md) | CVEs, fixed-version boundaries, reporting, and legacy hazards |
-| [core-http-and-runtime.md](references/core-http-and-runtime.md) | HTTP parsing, listeners, variables, filters, rate controls, builds, and runtime behavior |
-| [upstreams-and-proxying.md](references/upstreams-and-proxying.md) | Discovery, balancing, keepalive, retries, proxy protocols, caches, and backend requests |
-| [tls-certificates-and-quic.md](references/tls-certificates-and-quic.md) | Trust, OCSP, certificate caches, ECH, key logs, TLS observability, and QUIC |
-| [stream-mail-and-protocols.md](references/stream-mail-and-protocols.md) | Stream and mail proxying, PROXY TLVs, GeoIP2, MQTT, and listener handoff |
-| [nginx-plus-operations.md](references/nginx-plus-operations.md) | Plus lifecycle, licensing, platforms, images, OIDC, ACME, API, and key-value data |
+| [Core HTTP and runtime](references/core-http-and-runtime.md) | Configuration migrations, request validation, routing, redirects, variables, filters, builds, workers, and Control API |
+| [Upstreams and proxying](references/upstreams-and-proxying.md) | Keepalive, HTTP/2 backends, DNS, balancing, affinity, forwarding, trailers, and caching |
+| [TLS, certificates, and QUIC](references/tls-certificates-and-quic.md) | Trust, OCSP, credential caches, ECH, compression, TLS variables, sessions, and QUIC |
+| [Stream, mail, and protocols](references/stream-mail-and-protocols.md) | Stream listeners, PROXY protocol, ALPN, tunneling, mail, FastCGI, SCGI, uWSGI, and Memcached |
+| [NGINX Plus operations](references/nginx-plus-operations.md) | Licensing, reporting, migrations, authentication, ACME, upstream policy, health checks, and metrics |
+| [Security and upgrades](references/security-and-upgrades.md) | Vulnerability conditions, stable and mainline fix versions, historical upgrade floors, and patch verification |
 
-## Select the product line first
+## Breaking changes and deprecations
 
-- Treat NGINX Open Source, FreeNGINX, and NGINX Plus as distinct products.
-- Confirm module availability and build flags before adding a directive.
-- Do not infer Open Source support from a Plus feature or NGINX support from a
-  FreeNGINX change.
-- For Plus, check the supported OS matrix, active support window, and license
-  reporting path before upgrading.
+Use `./configure --without-http_upstream_sticky_module` to disable the HTTP
+upstream sticky module. The previous `--without-http_upstream_sticky` option
+is deprecated starting in 1.31.0.
 
-## Security and upgrade gates
+Windows builds of 1.31.8 remove the `iocp` event module. If the `events` block
+explicitly selects `iocp`, remove that selection to use the default event method.
+In 1.31.7, replace zero sizes flagged in affected buffer-size directives during
+configuration validation with positive values.
 
-Upgrade to a fixed patch release before attempting configuration mitigation.
-Do not assume the first release in a feature series contains later security
-fixes.
+Starting in 1.31.9, an `initgroups()` failure is fatal during worker initialization.
+Check supplementary group lookup for the configured worker account if workers
+fail to start after upgrading.
 
-| Exposure | Minimum fixed boundary |
-| --- | --- |
-| HTTP/3 CVE-2024-24989 and CVE-2024-24990 | `1.25.4` |
-| HTTP/3 CVE-2024-32760, CVE-2024-31079, CVE-2024-35200, and CVE-2024-34161 | `1.26.1` or `1.27.0` |
-| MP4 buffer overread, CVE-2024-7347 | `1.26.2` or `1.27.1` |
-| CVE-2025-23419 TLS session reuse issue | `1.26.3` or `1.27.4` |
-| 1.29-series mail authentication disclosure | `1.29.1` |
-| 1.29-series TLS-backend plaintext injection | `1.29.5` |
-| 1.29-series WebDAV, MP4, mail, PTR, and stream OCSP issues | `1.29.7` |
-| 1.30-series request, rewrite, upstream, charset, QUIC, and OCSP flaws | Use the precise `1.30.1`, `1.30.2`, or `1.30.3` gate in the security reference |
-| Crafted HTTP/3 QUIC-session use-after-free | `1.31.2` |
+Starting in 1.31.0, HTTP/2 and HTTP/3 requests containing `Connection`,
+`Proxy-Connection`, `Keep-Alive`, `Transfer-Encoding`, or `Upgrade` are rejected.
+`TE` is accepted only with the value `trailers`.
+Starting in 1.29.4, chunked request and response bodies require CRLF terminators;
+a bare LF is an error. Host and port syntax is validated against RFC 3986 in
+the request line, `Host`, and `:authority`.
 
-Read [security-and-upgrades.md](references/security-and-upgrades.md) for exact
-affected configurations, CVEs, older-branch floors, and the unsanitized
-error-log caveat.
+Starting in 1.29.7, upstreams default to `keepalive 32 local`, caching up to
+32 idle connections per worker with reuse scoped to a location. HTTP proxying
+defaults to HTTP/1.1 and omits the upstream `Connection` header.
+Use `keepalive 32;` for reuse across locations with matching upstream addresses,
+`keepalive 0;` to disable caching, or `proxy_set_header Connection ...;` when
+the upstream needs an explicit header value.
 
-## Breaking changes and compatibility defaults
+Starting in 1.31.4, NGINX always sends `:authority` on HTTP/2 and gRPC backend
+requests and `Host` on HTTP/1.1 backend requests. Incomplete gRPC responses with
+nonzero `Content-Length` are treated as malformed.
 
-### Upstream keepalive and HTTP version defaults
+## Security upgrade decisions
 
-From 1.29.7, upstream connection caching and proxied keepalive are enabled by
-default, `proxy_http_version` defaults to HTTP/1.1, and NGINX no longer sends a
-`Connection` proxy header by default. Use `local` to keep an explicitly sized
-cache scoped to its upstream usage context.
+For `ssl_early_data`, upgrade to at least 1.30.8 on stable or 1.31.10 on mainline
+to fix excessive CPU usage in CVE-2026-132779.
+For `ngx_http_v3_module`, 1.30.5 on stable or 1.31.6 on mainline fixes
+CVE-2026-90439.
 
-```nginx
-upstream backend {
-    server backend.example:8080;
-    keepalive 64 local;
-}
-```
+Stable 1.30.7 and mainline 1.31.9 fix vulnerabilities in the resolver, HTTP/2,
+HTTP/3, TLS 1.3 request-body reads, mail proxy, `alias` with `try_files`, stream
+client-certificate validation, and stream `ssl_preread`. Mainline 1.31.9 also
+fixes a PROXY protocol v2 vulnerability. The security reference maps each to
+its CVE and preserves the mainline-only attribution for the PROXY protocol fix.
 
-Disable or retune caching explicitly when an application depends on connection
-churn or location isolation.
+For regular expressions in `map`, upgrade to 1.31.3 on mainline or 1.30.4 on
+stable for CVE-2026-42533. The 1.30.4 fix also covers string expressions using
+a non-cacheable variable. CVE-2026-60005 in the slice filter is fixed in 1.31.3
+and 1.30.4; the 1.30.4 fix also applies to background cache updates.
 
-### Strict request parsing and hop-by-hop headers
+Use the security reference for separate rewrite, UTF-8 decoding, WebDAV, MP4,
+mail, OCSP, backend-response, and historical security fixes. It gives the
+corresponding mainline fix versions for fixes reported on stable branches.
+Treat error-log fields as untrusted when displaying or parsing logs.
 
-Current HTTP/2 and HTTP/3 handling rejects `Connection`,
-`Proxy-Connection`, `Keep-Alive`, `Transfer-Encoding`, and `Upgrade`. `TE` is
-valid only as `trailers`. Protocol translators must remove hop-by-hop fields.
+## Upstream discovery, balancing, and affinity
 
-Host and port parsing follows RFC 3986, and a lone LF is rejected in chunked
-request or response bodies. Test legacy clients and upstreams during upgrades.
-
-### FreeNGINX proxy compatibility
-
-FreeNGINX rejects proxied HTTP/0.9 responses by default, ignores interim 1xx
-responses, and provides narrowly scoped opt-ins for legacy HTTP/0.9 and
-duplicate chunked encoding.
+Since 1.27.3, standard builds can refresh upstream addresses with
+`server ... resolve` in a shared-memory `zone`. Set `resolver` in the upstream
+or enclosing `http` block. `resolver_timeout` defaults to 30 seconds.
 
 ```nginx
-location /legacy {
-    proxy_pass http://legacy;
-    proxy_allow_http09 on;
-    proxy_allow_duplicate_chunked on;
-}
-```
-
-### FreeNGINX transfer-rate semantics
-
-FreeNGINX uses a leaky-bucket `limit_rate`; `limit_rate_after` is the allowed
-burst. Recheck existing rate tuning, and use `send_min_rate` or
-`client_body_min_rate` when a minimum transfer rate is required.
-
-### Safer XSLT behavior
-
-FreeNGINX does not load external character entities declared in an internal
-DTD subset by default. Enable `xml_external_entities` only for a trusted
-transformation that intentionally requires the legacy behavior.
-
-### Configure and module migrations
-
-- Disable the upstream sticky module with
-  `--without-http_upstream_sticky_module`; the shorter legacy option is
-  deprecated.
-- On Plus, migrate OpenTracing to OpenTelemetry; OpenTracing is no longer
-  packaged.
-- Replace Plus `mqtt_rewrite_buffer_size` with `mqtt_buffers`.
-
-## High-use configuration patterns
-
-### Resolve ordinary upstreams at runtime
-
-Put dynamically resolved upstream groups in shared memory. Configure an
-upstream resolver and mark servers with `resolve`; for SRV discovery, add
-`service` and omit the server port.
-
-```nginx
-upstream api {
-    zone api 64k;
-    resolver 192.0.2.53 valid=30s;
+upstream app {
+    zone app 64k;
+    resolver 127.0.0.1;
     resolver_timeout 5s;
-    server api.example.com service=http resolve;
+    server app.example.com:8080 resolve;
 }
 ```
 
-The lowest numeric SRV priority is primary; later priorities are backups.
+With `resolve` and a portless hostname, `service=http` queries
+`_http._tcp.<hostname>`. Lowest-priority-value SRV records become primary peers;
+the others become backups. Adding `backup` keeps only the lowest-priority-value
+records as backup peers.
 
-### Proxy to an HTTP/2 backend
+Since 1.29.6, standard builds support `sticky cookie`, `sticky route`, and
+`sticky learn`. A `route` value supplies a stable server identifier; `drain`
+limits a server to requests already bound to it.
+`sticky learn` records a backend response cookie in a shared-memory zone and
+looks up the session from the client's request cookie. Its optional `sync`
+parameter requires the commercial edition.
 
-Select HTTP/2 explicitly for the upstream.
+Since 1.31.0, `least_time` balances HTTP upstream requests using backend response
+times; `least_time header;` measures time to receive response headers.
 
-```nginx
-location / {
-    proxy_http_version 2;
-    proxy_pass https://backend;
-}
-```
+## Proxy protocols, Early Hints, and trailers
 
-### Forward response trailers
+Since 1.29.4, `proxy_http_version 2;` selects HTTP/2 for `proxy_pass` backends.
+HTTP/2 proxying requires `ngx_http_v2_module` and defaults `:authority` to
+`$proxy_host`; an explicit `Host` header overrides that default.
 
-Enable trailer forwarding and advertise trailer support to an HTTP/1.1
-backend.
+With `proxy_request_buffering off;`, an HTTP/2 backend can receive an HTTP/1.1
+chunked client upload as it arrives. Failover is possible only before the proxy
+starts sending the body. In 1.31.9, discarding the client request body makes the
+HTTP proxy use `Content-Length: 0` on the upstream request.
 
-```nginx
-location / {
-    proxy_pass http://backend;
-    proxy_http_version 1.1;
-    proxy_set_header Connection "te";
-    proxy_set_header TE "trailers";
-    proxy_pass_trailers on;
-}
-```
+Since 1.29.0, `early_hints` forwards HTTP 103 responses from proxy or gRPC
+backends before the final response. 1.29.1 fixes cases where those responses
+remained buffered on a client HTTP/2 connection.
 
-### Send Early Hints
-
-NGINX can accept HTTP 103 responses from proxy and gRPC backends. Use
-`early_hints` to decide whether they reach the client before the final response.
-
-### Cache variable-selected certificates
-
-Both server-side and upstream-client certificate caches are off until
-configured. `max` sets LRU capacity; `inactive` and `valid` default to 10 and
-60 seconds.
+Since 1.27.2, `proxy_pass_trailers on;` forwards proxied response trailers.
+For an HTTP/1.1 backend, advertise trailer support:
 
 ```nginx
-ssl_certificate       $ssl_server_name.crt;
-ssl_certificate_key   $ssl_server_name.key;
-ssl_certificate_cache max=1000 inactive=20s valid=1m;
-
-proxy_ssl_certificate       $proxy_ssl_server_name.crt;
-proxy_ssl_certificate_key   $proxy_ssl_server_name.key;
-proxy_ssl_certificate_cache max=1000 inactive=20s valid=1m;
+proxy_http_version 1.1;
+proxy_set_header Connection te;
+proxy_set_header TE trailers;
+proxy_pass_trailers on;
 ```
 
-### Preserve an explicitly supplied request port
+Starting in 1.31.3, `proxy_buffer_size` caps headers and trailers from HTTP/2
+proxy backends; `grpc_buffer_size` supplies the corresponding gRPC limit.
+Adjust the applicable size when an upstream sends larger metadata.
 
-Use the paired variables so an authority without an explicit port does not
-gain a trailing colon.
+## TLS credentials, trust, and QUIC
 
-```nginx
-proxy_set_header Host $host$is_request_port$request_port;
-```
+Since 1.27.4, `ssl_certificate_cache max=1000;` caches server certificates and
+keys loaded through variables. The upstream counterparts are
+`proxy_ssl_certificate_cache`, `grpc_ssl_certificate_cache`, and
+`uwsgi_ssl_certificate_cache`. For the proxy TLS credential cache, `inactive` is the idle
+eviction period and `valid` is the reuse period before reload or revalidation;
+their defaults are `inactive=10s` and `valid=60s`.
 
-### Balance by observed response time
+Since 1.27.2, stream TLS servers support `ssl_ocsp on` for client certificate
+revocation checks and `ssl_stapling on` for the server certificate's OCSP
+response. Client OCSP validation needs client certificate verification;
+configure a resolver for OCSP responder hostnames.
+In HTTP and stream, `ssl_ocsp leaf;` restricts validation to the leaf certificate,
+`ssl_ocsp_cache` defaults to `off`, and `ssl_ocsp_responder` accepts only
+`http://` URLs.
 
-Use `least_time` inside an upstream when response-time selection is preferable
-to round robin or connection count.
+To verify client certificates while keeping trusted CA names out of the
+handshake, use `ssl_trusted_certificate` and omit `ssl_client_certificate`.
+A server inherits `ssl_conf_command` settings only if it declares none of its
+own; repeat enclosing commands that the server still needs when adding one.
 
-```nginx
-upstream backend {
-    least_time header;
-    server 192.0.2.10:8080;
-    server 192.0.2.11:8080;
-}
-```
+TLS 1.3 certificate compression is opt-in with `ssl_certificate_compression on;`
+since 1.29.1. OpenSSL builds require OpenSSL 3.2 or newer. Since 1.29.3, BoringSSL
+is supported, and compression is disabled when OCSP stapling is active.
 
-### Advertise ALPN to a stream TLS upstream
+Since 1.29.4, `ssl_ech_file` configures ECH on builds with the OpenSSL ECH feature
+branch. The TLS reference covers HTTP and stream ECH variables, TLS signature
+variable availability, and library-specific behavior.
+Since 1.29.1, OpenSSL 3.5.1 or newer supports QUIC 0-RTT;
+`ssl_early_data on;` enables early data.
 
-```nginx
-proxy_ssl on;
-proxy_ssl_alpn h2;
-```
+## Runtime and stream configuration
 
-Do not confuse upstream `proxy_ssl_alpn` with server-side `ssl_alpn`.
+`keepalive_min_timeout` protects reusable client connections from early
+server-side closure, including graceful worker shutdown. Since 1.27.4, it
+defaults to `0` and is valid in `http`, `server`, and `location`.
+Since 1.29.7, `listen ... multipath` enables Multipath TCP; adding or removing
+the parameter also enables `SO_REUSEPORT` on the socket.
 
-## Operational checks
+Since 1.31.4, stream and mail `proxy_protocol` support PROXY protocol v2 toward
+upstreams. Since 1.31.0, stream `proxy_ssl_alpn` advertises an application
+protocol to a TLS upstream. `ngx_http_tunnel_module` adds HTTP tunneling, and
+`auth_basic`, `satisfy`, and `auth_delay` support proxy client authentication.
 
-- Revisit alert rules after QUIC and SSL handshake log-level changes.
-- Verify TLS-library and build requirements before enabling certificate
-  compression, ECH, signature variables, or QUIC 0-RTT.
-- Remember that `max_conns` is per worker without `zone`; cached idle
-  connections can also push totals above the configured number.
-- Protect `ssl_key_log` and `proxy_ssl_key_log` output as decryption secrets.
-- For Plus, an unavailable initial usage report can stop traffic unless the
-  optional grace period is deliberately enabled.
+## NGINX Plus operations
+
+Starting in R33, each Plus instance requires a JWT subscription license.
+The initial usage report after a new installation or upgrade is required;
+failure blocks traffic when the 180-day grace period is disabled.
+Subsequent reports are sent hourly over TLS. Restricted networks can relay
+reports through NGINX Instance Manager; R34 adds a reporting `proxy` in `mgmt`.
+
+For tracing deployments upgrading to R34 or later, use
+`nginx-plus-module-otel`; the OpenTracing dynamic module is unavailable there.
+For MQTT buffers in R30, use `mqtt_buffers` in place of `mqtt_rewrite_buffer_size`.
+The Plus reference includes native OIDC, ACME, variable-based access decisions,
+dynamic upstream requests, API metrics, and earlier package/API migrations.
+
+`proxy_allow_upstream` requires every argument to be nonempty and other than
+`0`. Refusal counts toward `max_fails` even if `proxy_next_upstream` omits `denied`.
+`health_check mandatory;` holds new peers out of rotation until they pass a
+check. `health_check mandatory persistent;` retains healthy peer eligibility
+across reloads, starting in R24 for HTTP and R25 for stream.
+
+## Product-specific behavior
+
+The references label freenginx guidance explicitly, including its response
+rate limiting, minimum transfer rates, HTTP/0.9 handling, duplicate chunked
+coding option, stale-cache behavior, mail traffic controls, and TLS features.
+Commercial-edition features and NGINX Plus release conditions are also explicit.

@@ -2,9 +2,9 @@
   "patch": "envoy-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-07-29T05:10:50Z",
+  "built_at": "2026-12-01T02:11:45Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.33.0": {
@@ -38,6 +38,11 @@
       "build": "included"
     },
     "1.39.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-envoyproxy-envoy-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

@@ -1,169 +1,142 @@
 # OTLP Ingestion
 
-Use this reference when configuring OTLP translation, metadata promotion,
-delta-temporality handling, start timestamps, or histogram conversion.
+## Name translation and attribute collisions
 
-## Translation strategies and identity
+### OTLP translation without UTF-8 escaping
 
-### Preserve UTF-8 while retaining suffixes (3.0.0)
+Use `NoUTF8EscapingWithSuffixes` to preserve UTF-8 in the OTLP receiver’s translated names while keeping metric suffixes. (3.0.0)
 
-Set `otlp.translation_strategy` to `NoUTF8EscapingWithSuffixes` to avoid UTF-8
-normalization while retaining suffix translation.
+```yaml
+otlp:
+  translation_strategy: NoUTF8EscapingWithSuffixes
+```
 
-### Preserve target identity and metric metadata (3.1.0)
+### Colons in OTLP metric names
 
-Translation keeps identifying attributes in `target_info`. The receiver also
-converts metric metadata and accepts colons in non-standard unit strings,
-preserving more resource context without rejecting custom units.
+The OTLP receiver preserves colons in metric names when generating names with suffixes. (3.0.0)
 
-### Leave names and attributes untranslated (3.4.0)
+### Untranslated OTLP names and attributes
 
-OTLP translation can preserve original OTLP metric names and attributes rather
-than translating them. Choose this only when downstream Prometheus naming and
-query behavior can accommodate those forms.
+The OTLP receiver can preserve metric names and attributes as sent. Select the no-translation strategy when queries need to use the original names. (3.4.0)
 
-### Respect defaults without an `otlp` block (3.4.0)
+### OTLP underscore escaping without suffixes
 
-Receiver defaults apply even when configuration omits the `otlp:` block.
-
-### Escape with underscores but omit suffixes (3.6.0)
-
-Use `UnderscoreEscapingWithoutSuffixes` to escape names with underscores
-without translated suffixes:
+Set `otlp.translation_strategy` to `UnderscoreEscapingWithoutSuffixes` to keep underscore escaping while omitting generated type and unit suffixes. (3.6.0)
 
 ```yaml
 otlp:
   translation_strategy: UnderscoreEscapingWithoutSuffixes
 ```
 
-### Handle leading underscores consistently (3.7.0)
+### OTLP attribute names with underscores
 
-From 3.7.1, translating an attribute beginning with one underscore prefixes
-the label with `key_`; multiple consecutive underscores are preserved. This
-restores behavior that 3.7.0 changed.
+Version 3.7.0 changed underscore translation for labels derived from OTLP attributes. Version 3.7.1 restores the `key_` prefix for names that start with a single underscore and preserves consecutive underscores. (3.7.0)
 
-### Filter the metric-name attribute (3.10.0)
+### Reserved OTLP metric-name attribute
 
-Conversion drops the reserved `__name__` attribute so it cannot create a
-duplicate label next to the translated metric name.
+The OTLP receiver filters out attributes named `__name__` to prevent duplicate labels. Use a different attribute name to keep the value available as a label. (3.10.0)
 
-### Monitor translation collisions (3.13.2-3.14.0)
+### OTLP attribute name collisions
 
-Translation warns when distinct OTLP attributes sanitize to the same Prometheus
-label. Monitor `prometheus_api_otlp_translation_warnings_total`, grouped by its
-`category` label.
+OTLP translation warns when distinct attribute names such as `k8s.pod.name` and `k8s_pod_name` sanitize to the same label. Track these warnings with `prometheus_api_otlp_translation_warnings_total` by `category`. (3.13.2-3.14.0)
 
-## Resource, scope, type, and unit metadata
+## Resource, scope, and metric metadata
 
-### Promote resource attributes broadly (3.5.0)
+### Resource attributes and target information
 
-Use `promote_all_resource_attributes` with selective exclusions:
+The OTLP receiver retains identifying attributes on `target_info`, making them available in queries against that metric. (3.1.0)
+
+Set `promote_all_resource_attributes` to promote OTLP resource attributes to metric labels. List any attributes to exclude from promotion in `ignore_resource_attributes`. (3.5.0)
 
 ```yaml
 otlp:
   promote_all_resource_attributes: true
-  ignore_resource_attributes:
-    - service.instance.id
+  ignore_resource_attributes: [process.pid, service.instance.id]
 ```
 
-### Promote scope metadata (3.6.0)
+The OTLP receiver generates `target_info` samples between the earliest and latest sample timestamps for each resource. This extends coverage for queries that join against `target_info` when a resource's metrics arrive with different timestamps. (3.6.0)
 
-Set `otlp.promote_scope_metadata` to add scope metadata as metric labels:
+The OTLP receiver deduplicates `target_info` samples with the same timestamp for the same series. (3.8.0)
+
+### OTLP instrumentation scope labels
+
+Set `otlp.promote_scope_metadata` to expose instrumentation scope metadata as labels on ingested metrics. Queries can then filter or group metrics by scope. (3.6.0)
 
 ```yaml
 otlp:
   promote_scope_metadata: true
 ```
 
-### Add type and unit labels (3.6.0)
+### OTLP metric metadata and units
 
-With `--enable-feature=type-and-unit-labels`, OTLP metrics receive `__type__`
-and `__unit__` labels.
+The OTLP receiver now converts metric metadata during ingestion. It also accepts colons in non-standard units. (3.1.0)
 
-### Fill target-info sample intervals (3.6.0)
+### OTLP type and unit labels
 
-Prometheus generates `target_info` samples from the earliest through latest
-sample for each OTLP resource, keeping its resource metadata available across
-the resource's sample interval.
+With `--enable-feature=type-and-unit-labels`, the OTLP receiver adds the `__type__` and `__unit__` labels from metric metadata. (3.6.0)
 
-### De-duplicate target information (3.8.0)
+### OTLP metadata persistence
 
-OTLP ingestion de-duplicates `target_info` samples sharing the same series and
-timestamp.
+The OTLP receiver writes metric metadata to disk only when `--enable-feature=metadata-wal-records` is enabled. (3.9.0)
 
-### Treat type and unit labels as reserved (feature-flags)
+## Delta temporality and federation
 
-Ingestion metadata overrides incoming values for `__type__` and `__unit__`.
-PromQL drops them under the same kinds of operations that drop `__name__`. If a
-metadata WAL record conflicts with labels on a Remote Write 2 series, the
-reserved metadata values take precedence.
+### OTLP delta temporality
 
-## Delta temporality
+Start Prometheus with `--enable-feature=otlp-deltatocumulative` to ingest OTLP delta metrics as cumulative series. Prometheus keeps the totals in memory per series, discards them for inactive series, and starts accumulation from zero after a restart. (3.2.0)
 
-### Convert deltas to cumulative metrics (3.2.0)
+### Native delta ingestion and querying
 
-Enable `otlp-deltatocumulative` to convert delta-temporality metrics instead of
-dropping them:
+The OTLP receiver can ingest delta metrics as sent. Each stored delta represents the change over the reporting interval. (3.4.0)
 
-```text
---enable-feature=otlp-deltatocumulative
-```
-
-The converter keeps per-series state in memory. Restarting loses that state and
-causes a counter reset; inactive state is cleared according to `max_stale`.
-
-### Distinguish raw-delta ingestion (3.4.0)
-
-The receiver can ingest delta metrics as-is. This is different from
-`otlp-deltatocumulative`, which maintains cumulative state.
-
-### Query native deltas as deltas (feature-flags)
-
-`otlp-native-delta-ingestion` stores raw deltas and is mutually exclusive with
-`otlp-deltatocumulative`. It ignores `StartTimeUnixNano` and records unknown
-metric metadata. `rate()` and `increase()` are incorrect for these series; sum
-aligned deltas directly:
+Enable `--enable-feature=otlp-native-delta-ingestion` with `otlp-deltatocumulative` disabled. The receiver ignores `StartTimeUnixNano` and assigns the `unknown` metadata type, so calculate a per-second rate by summing deltas over a multiple of the collection interval and dividing by the window in seconds. (feature-flags)
 
 ```promql
-sum_over_time(delta_metric[5m])
-sum_over_time(delta_metric[5m]) / 5m
+sum_over_time(delta_metric[10m]) / 600
 ```
 
-Align the range with the collection interval. Equal-timestamp deltas are not
-summed. Federation can miscollect them when ingestion and scrape intervals
-differ, and mixed delta/cumulative streams need an explicit distinguishing
-label.
+Match the federation scrape interval to the delta ingestion interval to avoid miscounting samples. Add a temporality label when queries need to distinguish delta series from cumulative series. (feature-flags-update-2)
 
-## Histograms, exemplars, and sums
+## Histograms, start times, and exemplars
 
-### Convert explicit histograms to custom buckets (3.4.0)
+### OTLP explicit histograms as native histograms
 
-An opt-in feature can translate OTLP explicit-bucket histograms into native
-histograms with custom buckets.
+The OTLP receiver can convert explicit bucket histograms to native histograms with custom buckets. Enable the conversion feature to ingest them as native histograms while retaining their explicit bucket boundaries. (3.4.0)
 
-### Store OTLP start times as created-time samples (3.7.0)
+### Zero samples from OTLP start times
 
-With `created-timestamp-zero-ingestion`, the receiver writes metric start times
-into TSDB as created-time zero samples.
+With `--enable-feature=created-timestamp-zero-ingestion`, the OTLP receiver can write zero-valued samples to the TSDB at the metric start times. (3.7.0)
 
-### Preserve OTLP sums (3.10.0)
+### OTLP histogram exemplars
 
-A corrected ingestion path no longer silently loses OTLP sum metrics. Upgrade
-deployments receiving OTLP sums rather than depending on affected behavior.
+Ingested exemplars are associated with the corresponding parts of the OTLP histogram. (3.11.0)
 
-### Place histogram exemplars correctly (3.11.0)
+### Future-dated OTLP exemplars
 
-OTLP exemplars are no longer mixed into the wrong parts of a histogram.
+The OTLP receiver drops exemplars dated more than ten minutes in the future so they cannot block subsequent exemplars for that series. (2026-11-prometheus-prometheus-release-notes)
 
-## Request handling and tracing
+### OTLP exemplar trace labels
 
-### Limit decompressed request size (3.12.0)
+When a filtered exemplar attribute named `trace_id` or `span_id` collides with the exemplar's trace or span ID, the receiver keeps the trace context and retains the exemplar. (2026-11-prometheus-prometheus-release-notes)
 
-The OTLP write endpoint limits the decompressed size of gzip request bodies.
-Size clients and gateway limits for the uncompressed payload, not only the
-wire size.
+## Receiver configuration and ingestion fixes
 
-### Allow insecure OTLP-over-HTTP tracing (3.12.0)
+### OTLP defaults in 3.4.2
 
-Prometheus no longer fails startup when tracing is configured to send insecure
-OTLP over HTTP.
+Starting in 3.4.2, the receiver applies its default configuration when `prometheus.yml` omits the `otlp:` block. (3.4.0)
+
+### Insecure OTLP HTTP tracing
+
+Use 3.11.1 or later if your OTLP HTTP tracing configuration sets `insecure: true`. Version 3.11.0 can fail to start with that setting. (3.11.0)
+
+### OTLP sum ingestion
+
+Version 3.10.0 fixes a case where ingesting OTLP sum metrics could silently lose samples. (3.10.0)
+
+### Gzip OTLP request limits
+
+The OTLP write endpoint enforces a size limit on the decompressed body of gzip-encoded requests. (3.12.0)
+
+### OTLP metrics without datapoints
+
+A metric with no datapoints no longer causes Prometheus to abort ingestion of the rest of the OTLP payload. (2026-09-prometheus-prometheus-release-notes)

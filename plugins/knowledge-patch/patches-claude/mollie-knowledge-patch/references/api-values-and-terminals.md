@@ -1,46 +1,102 @@
 # API values and terminal behavior
 
-## Balance-transaction type values
+## Alma payment billing address
 
-Balance-transaction `type` parsers and enums must accept:
+When creating an `alma` payment, include `givenName`, `familyName`,
+`addressLine1`, `postalCode`, `locality`, `countryCode`, and `email` in
+`billingAddress`. (Source: `developer-changelog`.)
 
-- `application-fee`; and
-- `payment-fee`.
+## Peppol recipient identifiers
 
-The API was already returning these values even though they were previously
-omitted from the documentation. Closed parsing logic must not reject them.
+For `eInvoice` delivery, `organizationNumber` or `vatNumber` must match the
+recipient's registered Peppol identifier. Use `vatNumber` for recipients in
+Germany. (Source: `developer-changelog`.)
 
-## Locale values
+## Refund metadata
 
-The `locale` field accepts both of these values:
+`metadata` is optional when creating a refund. The refund response schema
+requires `metadata`. (Source: `developer-changelog`.)
 
-- `en_BE`; and
-- `en_NL`.
+## Payment response enums
 
-## Payment-detail card fee-region value
+Accept `Cartes Bancaires` as a payment `cardLabel`.
+The payment `feeRegion` can also be:
 
-Payment-detail card fee-region parsers must accept
-`visa-credit-consumer-inter`.
+- `visa-debit-consumer-intra-eea`
+- `mastercard-debit-consumer-inter`
+- `visa-debit-consumer-inter`
+- `cartes-bancaires-consumer`
+- `cartes-bancaires-business`
 
-## Pairing-code eligibility
+Source: `developer-changelog`.
 
-Requesting a terminal pairing code returns `403` when the organization is
-ineligible.
+## Private beta Reports API
 
-## Pairing-code retention and deletion
+### Report type, status reasons, and errors
 
-Revoked and expired terminal pairing codes are retained for one month.
+Use `transaction-margin` for `reportType`. Accept `generation-failed`,
+`empty-report`, and `validation-failed` in `statusReason.code`.
+Update status reason handling from `report-validation-failed` to
+`validation-failed`.
 
-After a code is permanently deleted, the two retrieval surfaces behave as
-follows:
+Get report can return `400` and `403` errors.
 
-- fetching the code returns `404`; and
-- list responses omit the code.
+### Create report completion details
 
-## API rate limits and usage visibility
+When Create report resolves to an already-completed report, its response
+omits `completedAt`, `downloadExpiresAt`, and `_links.download`.
 
-Mollie is introducing API rate limits, so integrations should account for
-limits.
+Source for Reports API guidance: `2026-12-mollie-documentation`.
 
-Mollie is also introducing a Mollie Web App section that exposes usage
-visibility. Integrations should monitor their usage there.
+## Accounts API and request signing
+
+### Access and authentication
+
+Mollie documents OAuth for authorized partners (`developer-changelog`).
+
+The Accounts API is available to businesses without a partner agreement.
+Live-mode Accounts API requests must be signed. Advanced Access Tokens
+support Ed25519 request signing.
+
+Source for business access and signing: `2026-12-mollie-documentation`.
+
+### Business Account creation for partners
+
+Authorized partners can create a Business Account through the Accounts API.
+Subscribe to the `business-account.created` webhook event to receive
+creation notifications.
+
+Source: `2026-12-mollie-documentation`.
+
+### Direct Business Account integrations
+
+Business Account holders can use the Accounts API to read balances and
+transaction history.
+
+Source: `2026-12-mollie-documentation`.
+
+## Web App and partner tools
+
+### Client List and client Overview
+
+The Client List shows each client's payment volume and net revenue for the
+last 30 days with changes from the preceding 30 days. The client's Overview
+shows its balance, performance, and onboarding actions.
+
+### Partner Insights
+
+Partner Insights provides portfolio and per-client metrics with
+multi-client, date range, and currency filters and year-over-year comparisons.
+
+### Inbox notification filters
+
+Notifications now live in Inbox in the main menu, where you can filter by
+topic. The URL preserves the selected topic, and **Mark all as read** applies
+only to that topic.
+
+### Pay by Bank consumer IBAN
+
+The Web App shows consumer IBAN details for Pay by Bank payments in the
+Netherlands and the UK.
+
+Source for these interface behaviors: `2026-12-mollie-documentation`.

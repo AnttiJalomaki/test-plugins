@@ -1,52 +1,29 @@
 # Container Policy
 
-## Deploying generated Udica policy
+## Runtime permissions and labels
 
-Container-selinux carries deployable Udica policy templates. Administrators can
-therefore install Udica-generated policies on OpenShift nodes without installing
-Udica itself on every node.
+### `deny_ptrace` applies to container runtimes
 
-On SLE Micro, the default container policy denies access to files outside
-container data, including bind-mounted host paths, while allowing all network
-access. To grant only the required host access:
+The policy's `ptrace` allow rule for `container_runtime_domain` now applies only when the `deny_ptrace` SELinux boolean is off.
 
-1. Capture the container's inspection JSON.
-2. Use Udica to derive a custom policy from that JSON.
-3. Load the generated policy modules.
-4. Relaunch the container with the generated type through `--security-opt`.
+### Labels for new overlay storage directories
 
-Do not treat unrestricted networking as evidence that bind-mounted files are
-also accessible; those permissions are governed separately.
+New `overlay-containers` and `overlay2-containers` directories covered by the policy's storage transitions receive `container_ro_file_t` at creation. They could previously receive `data_home_t` even where file-context rules specified `container_ro_file_t`.
 
-## Runtime support
+### Incus file contexts
 
-The policy supports Incus-managed containers.
+The container policy includes SELinux file-context rules for Incus.
 
-The supplied `container_contexts` configuration supports running containers
-inside containers. Use those supplied contexts for nested workloads instead of
-inventing an outer-container label mapping.
+### SELinux user description on confined systems
 
-## Overlay-container directory transitions
+The container policy installs the `container_u` SELinux user description on systems with confined SELinux users.
 
-File-transition rules cover both `overlay-containers` and
-`overlay2-containers`. Newly created directories in those locations receive
-`container_ro_file_t` rather than inheriting `data_home_t`, even though their
-eventual file-context rules may already name the correct label.
+## Deploying policies with Udica
 
-When diagnosing a wrong label, distinguish creation-time transition behavior
-from a later `restorecon`: a file-context entry alone does not guarantee the
-label assigned at creation.
+### Udica templates for OpenShift nodes
 
-## Runtime-domain ptrace control
+The container-selinux `udica-templates/` directory provides the templates needed to deploy Udica-generated policies on OpenShift nodes. Administrators can deploy those policies without installing Udica on every node.
 
-The ptrace permission for `container_runtime_domain` is conditional on
-`deny_ptrace` being false, matching the rest of the policy. Enabling
-`deny_ptrace` therefore restricts container runtime domains too. Do not add an
-allow rule merely to restore behavior that the administrator intentionally
-disabled with this boolean.
+### SLE Micro container policy defaults
 
-## Confined-user identity
-
-Systems using confined SELinux users install the `container_u` identity
-description for container workloads. Use this supplied identity when mapping
-confined users to container activity.
+The supplied policy denies containers access to files outside their container data by default and permits network access. To allow host bind mounts or restrict ports, generate a policy with the supplied Udica tool from the container inspection JSON, load the generated modules, and start the container with its new SELinux type selected via `--security-opt`.

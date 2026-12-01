@@ -1,16 +1,80 @@
 # Modules and layers
 
-Build Nuxt Kit modules, compose layers, register imports and templates, and resolve generated configuration.
+## Layer discovery, precedence, aliases, and directories
 
-## Layers, aliases, and context boundaries
+### Local layer registration and deduplication
 
-### Automatic local layer registration (since 3.12.0)
+(3.12.0)
 
-Directories placed under `~/layers` are now registered as Nuxt layers automatically, just as files under `~/modules` are registered as modules. Explicit `extends` entries are no longer needed for these local layers.
+Nuxt discovers local layers in the project's `layers/` directory, so those layers can be omitted from `extends`.
 
-### Disabling modules inherited from layers (since 3.21.0)
+(release-catalogs)
 
-A project extending a layer can disable one of the layer's modules by setting that module's options to `false`.
+Nuxt 4.5.1 loads a layer once when it is both auto-scanned from `layers/` and listed explicitly in `extends`.
+
+### Layer override order
+
+(4.0-platform-guide)
+
+Project files take precedence over auto-scanned `~~/layers` directories, which take precedence over layers in `extends`. Among auto-scanned layers, later alphabetical names win (`2.theme` overrides `1.base`). In `extends`, the first entry has the highest priority.
+
+### Authentication for private GitHub layers
+
+(4.0-platform-guide)
+
+Pass a token in the layer's `auth` option in `nuxt.config.ts`. A GitHub layer without an explicit branch or tag uses `main`.
+
+```ts
+export default defineNuxtConfig({
+  extends: [
+    ['github:my-org/private-layer', { auth: process.env.GITHUB_TOKEN }],
+  ],
+})
+```
+
+### Named layer aliases and extends overrides
+
+(3.16.0)
+
+Nuxt gives auto-discovered local layers aliases such as `#layers/test` for `~~/layers/test`. For other layers, set `$meta.name` in the layer's `nuxt.config.ts` to make its files importable through `#layers/<name>`.
+
+```ts
+export default defineNuxtConfig({
+  $meta: { name: 'example-layer' },
+})
+```
+
+(4.0-platform-guide)
+
+Set `meta.name` in the layer's `extends` tuple to choose the `#layers/<name>` alias for its source directory.
+
+```ts
+export default defineNuxtConfig({
+  extends: [
+    ['github:my-org/theme', { meta: { name: 'store-theme' } }],
+  ],
+})
+```
+
+### Resolved layer directory records
+
+(3.19.0)
+
+Call `getLayerDirectories()` from `@nuxt/kit` in module setup to get the resolved directory paths for the project and its layers.
+
+(4.1-announcement)
+
+Read `appPages` on a directory record from `getLayerDirectories()` to get the layer's resolved pages directory.
+
+(4.1.0)
+
+On a directory record from `getLayerDirectories()`, read `app`, `server`, and `public` for the layer's resolved app, server, and public directories, which default to `app/`, `server/`, and `public/` respectively.
+
+### Disabling a module inherited from a layer
+
+(3.21.0)
+
+Set the module's configuration key to `false` in the extending project's config.
 
 ```ts
 export default defineNuxtConfig({
@@ -19,100 +83,40 @@ export default defineNuxtConfig({
 })
 ```
 
-### Layer aliases in stylesheets (release-catalogs)
+### Reloading local layer configuration
 
-Named layer aliases such as `#layers/theme` now resolve from CSS files as well as module imports.
+(4.5)
 
-```css
-@import "#layers/theme/assets/styles.css";
-```
+The dev server reloads when a local layer's `nuxt.config` changes.
 
-### Layer override order (since 4.0-platform-guide)
+### Shared code across the app and server
 
-Project files have the highest priority, followed by auto-scanned `~~/layers` entries and then explicitly configured `extends` entries. Auto-scanned layers sort alphabetically with Z overriding A, while earlier `extends` entries override later ones; numeric directory prefixes provide an explicit local ordering convention.
+(3.14.0)
 
-### Named layer aliases (since 3.16.0)
-
-An auto-scanned `~~/layers/test` layer now receives the `#layers/test` alias automatically. Other layers can declare `$meta.name` in their configuration to create a corresponding `#layers/<name>` alias.
+Put runtime-independent utilities and types in `shared/` alongside `server/`, outside `app/` when using Nuxt 4 compatibility. Code in `shared/` must avoid Vue and Nitro imports. Both runtimes can import via `#shared`, and `future.compatibilityVersion: 4` also enables shared auto-imports.
 
 ```ts
-export default defineNuxtConfig({
-  $meta: { name: 'example-layer' },
-})
+// Import shared/format.ts from app or server code.
+import { format } from '#shared/format'
 ```
 
-### Protected `#server` alias (since 3.21.0)
+### Server-directory imports
 
-Server code can import from the server directory through `#server`, while client and shared contexts are prevented from importing through the alias.
+(3.21.0)
 
-```ts
-import { helper } from '#server/utils/helper'
-```
+Use `#server` inside server code, as in `import { formatReport } from '#server/utils/reports'`. Nuxt blocks imports through this alias in client and shared code.
 
-### Remote layer configuration (since 4.0-platform-guide)
+## Module lifecycle, dependencies, and configuration
 
-An `extends` entry can target a local directory, npm package, or a Git repository through a `github:` specifier. Remote entries accept per-layer options for private-repository authentication and a `meta.name` alias; an omitted Git branch defaults to `main`.
+### Builder compatibility and enforcement
 
-```ts
-export default defineNuxtConfig({
-  extends: [
-    ['github:my-themes/private-awesome#v1', {
-      auth: process.env.GITHUB_TOKEN,
-      meta: { name: 'private-theme' },
-    }],
-  ],
-})
-```
+(3.12.0)
 
-### Resolved layer directories for modules (since 4.1.0)
+Module authors can declare which builders their module supports, such as Vite or webpack, in the module's compatibility metadata.
 
-Module authors can use `getLayerDirectories(nuxt)` from `@nuxt/kit` to resolve public layer paths such as `app`, `appPages`, `server`, and `public` without relying on private APIs.
+(3.17-announcement)
 
-```ts
-import { getLayerDirectories } from '@nuxt/kit'
-
-export default defineNuxtModule({
-  async setup(_options, nuxt) {
-    const directories = await getLayerDirectories(nuxt)
-    console.log(directories.appPages)
-  },
-})
-```
-
-### Shared code for the Vue app and Nitro server (since 3.14.0)
-
-The new top-level `shared/` directory holds context-independent types and utilities that both the Vue app and Nitro server can consume; its files must not import Vue-app or Nitro-specific code. With `compatibilityVersion: 4` its exports are auto-imported, and `#shared` provides an explicit alias to the directory, which sits alongside `server/` rather than inside `app/`.
-
-```ts
-// shared/format-id.ts
-export const formatId = (id: number) => `item-${id}`
-
-// server/api/item.ts
-import { formatId } from '#shared/format-id'
-```
-
-## Nuxt Kit modules and dependencies
-
-### Async build-plugin factories (since 3.21.0)
-
-Module authors can give `addVitePlugin` and `addWebpackPlugin` factories that load and construct plugins asynchronously, avoiding loading the plugin for an unused builder.
-
-```ts
-addVitePlugin(() => import('my-plugin').then(m => m.default()))
-addWebpackPlugin(() => import('my-plugin/webpack').then(m => m.default()))
-```
-
-### Async module dependencies (since 3.21.0)
-
-Module definitions can provide `moduleDependencies` as an async function when dependencies must be computed dynamically.
-
-### Declarative module dependencies (since 3.19.0)
-
-Modules can now specify dependencies on other modules, making those requirements part of the module definition.
-
-### Enforced module compatibility (since 3.17.0)
-
-Module consumers can opt into an error when Nuxt loads a module that declares incompatible requirements; this check becomes the default in Nuxt 4.
+Set `experimental.enforceModuleCompatibility` to make loading an incompatible module throw. Nuxt 4 enables this by default.
 
 ```ts
 export default defineNuxtConfig({
@@ -120,93 +124,285 @@ export default defineNuxtConfig({
 })
 ```
 
-### File exclusions in `resolveFiles` (since 3.19.0)
+(3.21.0)
 
-Nuxt Kit's `resolveFiles` accepts an `ignore` option, so module code can exclude selected paths while resolving file patterns.
+Nuxt Kit 3.21.1 includes prerelease versions when evaluating whether a version satisfies a semver range.
 
-### Module dependencies use metadata names (since 4.2.0)
+### Typed module installation
 
-As of 4.2.2, `moduleDependencies` entries are typed and matched against a dependency module's metadata name, and `installModule` respects those declarations.
+(3.12.0)
 
-### Module install and upgrade hooks (since 3.19.0)
+`installModule` supports type-checking the options passed to a typed Nuxt module.
 
-Module definitions can provide `onInstall` and `onUpgrade` hooks for installation- and upgrade-specific work.
+### Inferred types for merged module options
 
-### Module resolution extensions (since 4.2.0)
+(3.13.0)
 
-Nuxt Kit's `resolveModule` accepts an `extensions` option for resolving non-default file extensions.
+Use `defineNuxtModule().with()` to improve type inference for module options after defaults and user settings are merged.
 
-```ts
-await resolveModule('my-module', { extensions: ['.ts', '.mjs'] })
-```
+### Installation and upgrade lifecycle hooks
 
-### Module-controlled TypeScript hoisting (since 3.18.0)
+(3.19.0)
 
-Modules can now add entries to `typescript.hoist`, giving them control over which dependencies participate in Nuxt's generated TypeScript configuration and types.
-
-### Nested Vite plugin controls (since 4.5.2)
-
-Nuxt Kit's Vite wrapper now honors nested plugins' `apply`, `applyToEnvironment`, and `enforce` controls. Registering a plugin with `prepend` also prepends its environment wrapper, preserving the requested activation and ordering.
-
-### Nitro type augmentation from modules (since 3.16.0)
-
-Module authors can pass `{ nitro: true }` to `addTypeTemplate` to add declarations to Nitro's type context.
+Add `onInstall` and `onUpgrade` to a named, versioned module definition to run code on first installation or when Nuxt detects a version upgrade.
 
 ```ts
-addTypeTemplate({
-  filename: 'types/my-module.d.ts',
-  getContents: () => `declare module 'nitropack' {
-    interface NitroRouteConfig { myCustomOption?: boolean }
-  }`,
-}, { nitro: true })
-```
+import { defineNuxtModule } from '@nuxt/kit'
 
-### Typed module installation and builder compatibility (since 3.12.0)
-
-`installModule` now supports typed module options, and module options can declare compatibility with Vite or webpack builders.
-
-### Typed module-option composition (since 3.13.0)
-
-Module authors can use `defineNuxtModule().with()` to get better inferred types for merged module options.
-
-## Templates, imports, and generated configuration
-
-### Aliased auto-import directories (since 3.19.0)
-
-Aliases in `imports.dirs` are now resolved, so aliased directories can supply auto-imports.
-
-```ts
-export default defineNuxtConfig({
-  imports: {
-    dirs: ['#shared/composables'],
+export default defineNuxtModule({
+  meta: { name: 'catalog', version: '1.0.0' },
+  onInstall() {
+    console.info('Catalog installed')
+  },
+  onUpgrade() {
+    console.info('Catalog upgraded')
   },
 })
 ```
 
-### Build-time runtime configuration (since 3.12.0)
+(4.1-announcement)
 
-Module authors can use the new build-time `useRuntimeConfig` and `updateRuntimeConfig` utilities to read and update resolved runtime configuration during module setup.
+The hook signatures are `onInstall(nuxt)` and `onUpgrade(inlineOptions, nuxt, previousVersion)`. Commit `.nuxtrc`, where Nuxt records module versions for upgrade detection.
 
-### Component declaration paths (since 4.2.0)
+### Module dependencies, migration, and option precedence
 
-`addComponent` entries can specify a custom `declarationPath` for generated component declarations. This option applies to individual components, not component-directory entries.
+(3.19.0)
 
-### Components from named exports (since 3.17.0)
-
-Module authors can use `addComponentExports` to register every component exposed as a named export from a file automatically.
-
-### Environment loading precedes schema resolution (since 4.4.0)
-
-Nuxt Kit now reads `.env` before resolving the Nuxt schema, making those environment values available to environment-dependent schema resolution.
-
-### Server runtime templates from modules (since 3.14.0)
-
-Module authors can use `addServerTemplate` to add a virtual file that is available inside Nitro runtime routes.
-
-### Single server imports in Nuxt Kit (since 3.18.0)
-
-Module authors can pass one import directly to `addServerImports`; an array is no longer required for a single entry.
+Use `moduleDependencies` on a module definition to declare dependencies that Nuxt should load before your module. Each entry can specify a compatible version range.
 
 ```ts
-addServerImports({ from: 'my-package', name: 'myUtility' })
+import { defineNuxtModule } from '@nuxt/kit'
+
+export default defineNuxtModule({
+  moduleDependencies: {
+    '@nuxtjs/i18n': { version: '>=9.0.0' },
+  },
+})
 ```
+
+(4.1-announcement)
+
+Nuxt adds `moduleDependencies` entries to its module install list by default, and `optional: true` limits the entry to projects that already use the dependency. From highest to lowest, option precedence is `overrides`, project configuration, `defaults`, then the dependency's own defaults.
+
+```ts
+import { defineNuxtModule } from '@nuxt/kit'
+
+export default defineNuxtModule({
+  moduleDependencies: {
+    'some-module': {
+      optional: true,
+      defaults: { /* fallback options */ },
+      overrides: { /* forced options */ },
+    },
+  },
+})
+```
+
+(4.1.0)
+
+For dependencies between Nuxt modules, replace calls to the deprecated `installModule()` with a `moduleDependencies` declaration.
+
+(3.20.0)
+
+In 3.20.2, a `moduleDependencies` key can match the `meta.name` of a registered module. For a module with `meta.name` set to `catalog`, use `moduleDependencies: { catalog: {} }`. Kit’s `installModule()` also processes the loaded module’s declared dependencies.
+
+(3.21.0)
+
+A module can compute its dependency map asynchronously with `moduleDependencies`.
+
+```ts
+import { defineNuxtModule } from '@nuxt/kit'
+
+export default defineNuxtModule({
+  async moduleDependencies() {
+    return { '@nuxtjs/i18n': { version: '>=9.0.0' } }
+  },
+})
+```
+
+(2026-10-nuxt-release-notes)
+
+In 4.6.2, Nuxt Kit resolves module dependencies relative to the module that declares them.
+
+### Resolved runtime config in module setup
+
+(3.12.0)
+
+Use `useRuntimeConfig` and `updateRuntimeConfig` from Nuxt Kit to read and update resolved runtime configuration while a module is being set up.
+
+```ts
+import { defineNuxtModule, updateRuntimeConfig } from '@nuxt/kit'
+
+export default defineNuxtModule({
+  setup() {
+    updateRuntimeConfig({ public: { apiBase: '/api' } })
+  },
+})
+```
+
+### Reserved runtime configuration namespace
+
+(3.17.0)
+
+Nuxt now warns when custom runtime configuration uses the reserved `runtimeConfig.app` namespace. Put custom keys in a separate namespace.
+
+### Concurrent config loading
+
+(4.2.0)
+
+Nuxt Kit’s `loadNuxtConfig()` now supports concurrent calls with safe cleanup.
+
+### Environment loading before schema resolution
+
+(3.21.0)
+
+From 3.21.5, Nuxt Kit loads `.env` before resolving the Nuxt schema, so schema resolution can see those values.
+
+## File resolution and generated types
+
+### Kit file and directory resolution and filters
+
+(3.19.0)
+
+Pass an `ignore` glob list as the third argument to filter Kit file matches, for example `await resolveFiles(dir, '**/*.ts', { ignore: ['**/*.test.ts'] })`. Kit's `resolvePath` now also resolves directories.
+
+(release-catalogs)
+
+From 4.4.8 and 3.21.8, `findPath` honors its `type` option when choosing a matching file or directory.
+
+### Module resolution extensions and TypeScript settings
+
+(4.2-announcement)
+
+Pass an array of file extensions to Nuxt Kit’s `resolveModule`, for example `resolveModule('some-module', { extensions: ['.mjs', '.js'] })`.
+
+(4.5)
+
+Nuxt Kit honors TypeScript's `allowImportingTsExtensions` option, and 4.5.1 adds `.mts` to the resolver's default extensions.
+
+### Virtual files for Nitro routes
+
+(3.14.0)
+
+Nuxt modules can use `addServerTemplate` to register a virtual file that Nitro runtime routes can import.
+
+### Nitro type augmentation from modules
+
+(3.16-announcement)
+
+Pass `{ nitro: true }` as the second argument to `addTypeTemplate` to include a generated declaration in Nitro's types.
+
+```ts
+import { addTypeTemplate, defineNuxtModule } from '@nuxt/kit'
+
+export default defineNuxtModule({
+  setup() {
+    addTypeTemplate({
+      filename: 'types/my-module.d.ts',
+      getContents: () => `
+        import 'nitropack'
+        declare module 'nitropack' {
+          interface NitroRouteConfig {
+            myCustomOption?: boolean
+          }
+        }
+      `,
+    }, { nitro: true })
+  },
+})
+```
+
+### Module additions to TypeScript hoisting
+
+(3.18.0)
+
+Modules can now add entries to `typescript.hoist` for dependencies that need to be visible in Nuxt's generated TypeScript configuration.
+
+### Module schema augmentations
+
+(4.4.0)
+
+From 4.4.3, module declarations that augment `@nuxt/schema` also apply to types imported from `nuxt/schema`.
+
+### Component declaration paths
+
+(4.2-announcement)
+
+Set `declarationPath` when registering a component to supply a custom TypeScript declaration file.
+
+```ts
+import { addComponent, createResolver } from '@nuxt/kit'
+
+const resolver = createResolver(import.meta.url)
+addComponent({
+  name: 'CatalogCard',
+  filePath: resolver.resolve('./runtime/CatalogCard.vue'),
+  declarationPath: resolver.resolve('./runtime/CatalogCard.vue.d.ts'),
+})
+```
+
+## Component registration, auto-imports, and builder plugins
+
+### Components from named exports
+
+(3.17-announcement)
+
+Use Nuxt Kit’s `addComponentExports` to register all the components a file exports by name.
+
+### Single server auto-import registration
+
+(3.18.0)
+
+Pass a single import descriptor to Nuxt Kit's `addServerImports` to register one server utility.
+
+```ts
+import { addServerImports, defineNuxtModule } from '@nuxt/kit'
+
+export default defineNuxtModule({
+  setup() {
+    addServerImports({ from: 'my-package', name: 'myUtility' })
+  },
+})
+```
+
+### Core auto-import overrides
+
+(3.17.0)
+
+Nuxt now warns when a core auto-import preset is overridden.
+
+### Aliases in auto-import directories
+
+(3.19.0)
+
+In 3.19.3, Nuxt resolves aliases in `imports.dirs`, so `imports: { dirs: ['~/stores'] }` can scan a directory through the source alias.
+
+### Runtime and type sources for auto-imports
+
+(3.19.0)
+
+In 3.19.3, set `typeFrom` on a Kit auto-import descriptor to use a separate module for the generated TypeScript declarations. The runtime import still uses `from`.
+
+(4.3.0)
+
+The generated `imports.d.ts` now honors `typeFrom` for its named exports. Code that imports a name explicitly from `#imports` gets its type from the configured type source.
+
+### Async builder plugins and Vite environment wrappers
+
+(3.21.0)
+
+Nuxt Kit's `addVitePlugin` and `addWebpackPlugin` accept factories that return promises, so a module can import the plugin when its builder needs it.
+
+```ts
+import { addVitePlugin, defineNuxtModule } from '@nuxt/kit'
+
+export default defineNuxtModule({
+  setup() {
+    addVitePlugin(() => import('vite-plugin-inspect').then(({ default: Inspect }) => Inspect()))
+  },
+})
+```
+
+(4.5.2)
+
+Nuxt Kit’s Vite environment wrapper respects nested plugins’ `apply`, `applyToEnvironment`, and `enforce` settings. Passing `{ prepend: true }` to `addVitePlugin` also prepends the wrapper to the plugin list.

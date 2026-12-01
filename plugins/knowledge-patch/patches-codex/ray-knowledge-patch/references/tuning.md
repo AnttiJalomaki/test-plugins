@@ -1,51 +1,59 @@
 # Ray Tune
 
-## Function-trainable results
+## Logging migration and search compatibility
 
-A function trainable has three result-emission styles:
+### Removed Tune logging APIs (2.55.0)
 
-- call `tune.report()` for intermediate metrics;
-- return a dictionary for only the final result; or
-- yield dictionaries for successive results.
+Ray Tune removed the deprecated `Logger` interface and `logger_creator` argument.
 
-`tune.report()` is not supported inside a class-based `Trainable`.
+### Ax Platform compatibility (2.56.0)
+
+Ray Tune's `AxSearch` supports Ax Platform 1.0.0 and later.
+
+### Tune search compatibility (2.57.0)
+
+`BayesOptSearch` can configure the floating-point hash precision it uses to detect duplicate suggestions. `OptunaSearch` requires `optuna>=3.0.0`.
+
+### Constant dictionary choices in HyperOptSearch (2.58.0)
+
+`HyperOptSearch` keeps constant dictionaries supplied as categories in `tune.choice()`, so those configurations participate in the search.
+
+## Function trainables and run budgets
+
+### Yielding intermediate results from a function trainable
+
+A function trainable can yield a metrics dictionary on each iteration to report progress to Tune. Reserve `tune.report()` for function trainables.
 
 ```python
-def objective(config):
-    for score in calculate_scores(config):
-        yield {"score": score}
+def trainable(config):
+    for step in range(1, 4):
+        yield {"score": config["scale"] / step}
 ```
 
-## Time-budgeted open-ended sampling
+### Running trials on a time budget
 
-Set `num_samples=-1` together with `time_budget_s` to keep generating
-trials until the wall-clock budget expires. A finite `num_samples` caps the
-number of trials.
+Set `num_samples=-1` to leave the trial count open-ended and `time_budget_s` to cap the total tuning run.
 
 ```python
-tuner = tune.Tuner(
-    objective,
-    tune_config=tune.TuneConfig(num_samples=-1, time_budget_s=3600),
-)
+from ray import tune
+
+tune.Tuner(
+    trainable,
+    param_space={"scale": tune.uniform(0.1, 1.0)},
+    tune_config=tune.TuneConfig(num_samples=-1, time_budget_s=60),
+).fit()
 ```
 
-## Scheduler compatibility
+## Schedulers, concurrency, and trial resources
 
-| Scheduler | Checkpointing | Search algorithm compatibility |
-| --- | --- | --- |
-| ASHA | Not required | Compatible |
-| Median Stopping | Not required | Compatible |
-| HyperBand | Required | Compatible |
-| BOHB | Required | Only `TuneBOHB` |
-| PBT | Required | Incompatible |
-| PB2 | Required | Incompatible |
+### Scheduler checkpoint and search requirements
 
-## Dynamic trial resources
+Checkpointing is optional for ASHA and Median Stopping Rule, and both support search algorithms. HyperBand supports search algorithms and requires checkpointing, BOHB requires checkpointing and pairs only with `TuneBOHB`, and PBT and PB2 require checkpointing with the default search.
 
-`ResourceChangingScheduler` can wrap any other scheduler and change trial
-resource requirements while tuning is running.
+### Tune concurrency with custom searchers (2.56.0-2.57.0)
 
-## Search integrations
+Tune now honors `TuneConfig.max_concurrent_trials` when using a custom searcher.
 
-For `2.56.0-2.57.0`, `OptunaSearch` requires `optuna>=3.0.0`, and
-`BayesOptSearch` exposes configurable float-hash precision.
+### Changing resources during a trial
+
+Use `ResourceChangingScheduler` to change trial resource requirements during tuning. It can wrap any other Tune scheduler.

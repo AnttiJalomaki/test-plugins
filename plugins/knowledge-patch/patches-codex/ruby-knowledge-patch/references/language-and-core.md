@@ -1,147 +1,204 @@
 # Language and Core Behavior
 
-## Migrate mutable string code
+## Mutation, syntax, and reflection
 
-With deprecation warnings enabled, mutating a string literal in a file without
-a `frozen_string_literal` comment warns (since 3.4.0).
-`--disable-frozen-string-literal` opts out. Unary `+` duplicates a string when
-mutating the original would trigger the warning, making it suitable for owned
-mutable buffers:
+### Mutable string literals
+
+Since 3.4.0.
+
+Mutating a literal in a file without a `frozen_string_literal` directive can warn with `-W:deprecated` or `Warning[:deprecated] = true`. Use unary `+`, as in `buffer = +"data"`, to obtain a mutable string without the warning, or run with `--disable-frozen-string-literal` to restore the previous default.
+
+### Mutating strings from symbols
+
+Since 3.4.0.
+
+Changing a string returned by `Symbol#to_s` can warn with `-W:deprecated` or `Warning[:deprecated] = true`. Use `symbol.to_s.dup` for a mutable copy, since a future Ruby version will freeze the returned string.
+
+### Index assignment restrictions
+
+Since 3.4.0.
+
+Bracket assignment rejects keyword arguments and block arguments such as `obj[0, mode: :fast] = 2` and `obj[0, &callback] = 2`. If a custom setter accepts either, call it explicitly with `obj.[]=(0, 2, mode: :fast, &callback)` as appropriate.
+
+### Reserved `::Ruby` namespace
+
+Since 3.4.0.
+
+Defining the top-level constant `Ruby` emits a warning when `Warning[:deprecated]` is enabled.
+
+### Nil splat
+
+Since 4.0.0.
+
+`*nil` expands to zero elements without dispatching `nil.to_a`. A custom implementation of `nil.to_a` therefore has no effect on a splat of `nil`.
+
+### Implicit block parameter reflection
+
+Since 4.0.0.
+
+`Binding#local_variables` omits numbered block parameters, and the ordinary local-variable get, set, and defined checks reject them. Use `implicit_parameters`, `implicit_parameter_get`, and `implicit_parameter_defined?` on the binding to inspect numbered parameters and `it`.
+
+### Anonymous optional proc parameters
+
+Since 4.0.0.
+
+`Proc#parameters` reports an anonymous optional parameter as `[:opt]`. Reflection code that expects `[:opt, nil]` needs to accept the shorter entry.
+
+### Object IDs and process status
+
+Since 4.0.0.
+
+`ObjectSpace._id2ref` is deprecated. `Process::Status#&` and `Process::Status#>>` are removed.
+
+### Leading logical operators
+
+Since 4.0.0.
+
+A line beginning with `&&`, `||`, `and`, or `or` continues the preceding expression.
 
 ```ruby
-buffer = +"value"
-buffer << "!"
-```
-
-Mutating the string returned by `Symbol#to_s` also warns under
-`-W:deprecated`; that returned string is intended to become frozen. Duplicate
-it before changing it:
-
-```ruby
-name = :user.to_s.dup
-name << "!"
-```
-
-For binary construction, `String#append_as_bytes` concatenates without
-encoding validation or conversion:
-
-```ruby
-packet = +"".b
-packet.append_as_bytes("\xFF".b)
-```
-
-String trimming methods accept selector arguments (since 4.0.0): `strip`,
-`strip!`, `lstrip`, `lstrip!`, `rstrip`, and `rstrip!`.
-
-## Rewrite changed syntax and coercion
-
-Index assignment no longer permits explicit block passing or keyword
-arguments (since 3.4.0). Rewrite forms such as these:
-
-```ruby
-items[0, &block] = value
-items[0, mode: :fast] = value
-```
-
-Leading `||`, `&&`, `and`, and `or` now continue the preceding line, like a
-leading fluent dot (since 4.0.0):
-
-```ruby
-if ready
-   && authorized
-  run
+if File.file?("config.rb")
+  && File.readable?("config.rb")
+  puts "Configuration is readable"
 end
 ```
 
-`*nil` no longer calls `nil.to_a`, matching `**nil`, which does not call
-`nil.to_hash`.
+### Singleton method lookup
 
-`Float()` and `String#to_f` accept a decimal point with no following fractional
-digits, including before an exponent (since 3.4.0):
+Since 3.4.0.
+
+`object.singleton_method(:name)` now finds methods from modules included in or prepended to the object's singleton class, including methods added through `object.extend(mod)`.
+
+### Selective object inspection
+
+Since 4.0.0.
+
+The default `Kernel#inspect` uses `instance_variables_to_inspect` when the object defines it. A class can show just `@host` with `private def instance_variables_to_inspect = [:@host]`.
+
+### Proc equality
+
+From `2026-11-ruby-release-notes`.
+
+Ruby 4.0.10 fixes false negatives in `Proc#==` for procs created from the same lexical block.
+
+### Refined initializers
+
+From `2026-11-ruby-release-notes`.
+
+`Class#new` uses the class's ordinary initializer when a refinement defines `initialize`.
+
+### Retrying after a class definition
+
+From `2026-11-ruby-release-notes`.
+
+The `parse.y` parser accepts `retry` inside a `rescue` clause after a nested class or singleton-class definition.
+
+## Strings, encodings, and regular expressions
+
+### Regexp and String security fixes
+
+From `2026-11-ruby-release-notes`.
+
+Upgrade Ruby 4.0 installations to 4.0.10 or later for seven security fixes covering string case conversion and regexp compilation, matching, and `Regexp#to_s`. [Ruby security advisory](https://www.ruby-lang.org/en/news/2026/11/18/multiple-vulnerabilities-in-regexp-and-string/)
+
+### Byte-wise string append
+
+Since 3.4.0.
+
+`String#append_as_bytes` concatenates its arguments without encoding validation or conversion. For example, `buffer.append_as_bytes(header, payload)` appends both strings as raw bytes.
+
+### String trim selectors
+
+Since 4.0.0.
+
+`strip`, `lstrip`, `rstrip`, and their bang variants accept selectors for which characters to trim, as in `"__name__".strip("_")`.
+
+### Unicode version
+
+Since 4.0.0.
+
+String and Regexp use Unicode 17.0.0 and Emoji 17.0 data, which can change character and property matches.
+
+### UTF-32 validation
+
+From `2026-11-ruby-release-notes`.
+
+Ruby 4.0.10 rejects UTF-32 code units whose most significant byte is `0x80` or greater. `String#valid_encoding?` can now return `false` for these inputs.
+
+### Transcoding buffers
+
+From `2026-11-ruby-release-notes`.
+
+`Encoding::Converter#primitive_convert` now requires distinct source and destination buffers if both are strings.
+
+### Regexp capture counts
+
+From `2026-11-ruby-release-notes`.
+
+Ruby 4.0.10 fixes a bug where matching the same regexp against strings in different encodings could change the number of capture groups.
+
+### Regexp searches with `.*`
+
+From `2026-11-ruby-release-notes`.
+
+`String#rindex` now finds matches for patterns that begin with `.*` in multiline mode. Regexp searches also recover matches when an assertion precedes the leading `.*`.
+
+## Numbers, ranges, arrays, and iteration
+
+### Exact large powers
+
+Since 3.4.0.
+
+`Integer#**` preserves large integer results, and `Rational#**` preserves rational results when the numerator is large. Extremely large results can raise an exception.
+
+### Decimal strings with a trailing point
+
+Since 3.4.0.
+
+`Float("1.")` now returns `1.0`. `Float("1.E-1")` and `"1.E-1".to_f` both return `0.1`, preserving the exponent when the fractional digits are omitted.
+
+### Range stepping and size
+
+Since 3.4.0.
+
+`Range#step` advances with `+` for nonnumeric values as well, so a time range can step by seconds. `Range#size` raises `TypeError` for a non-iterable range.
 
 ```ruby
-Float("1.E-1") # => 0.1
-"1.E-1".to_f   # => 0.1
+(Time.utc(2024, 12, 25)..).step(86_400).take(2)
 ```
 
-Previously, the first expression raised `ArgumentError` and the second
-returned `1.0`.
+### Unbounded range operations
 
-## Update reflection and inspection
+Since 4.0.0.
 
-`Binding#local_variables` no longer includes numbered parameters (since
-4.0.0), and ordinary local-variable get, set, and defined APIs reject them.
-Use these dedicated APIs for numbered parameters and `it`:
+`Range#to_set` checks the range's size before materializing it, guarding against endless ranges. `Range#overlap?` now handles unbounded ranges.
 
-- `Binding#implicit_parameters`
-- `Binding#implicit_parameter_get`
-- `Binding#implicit_parameter_defined?`
+### Sized enumerators from `produce`
 
-`Proc#parameters` reports an anonymous optional parameter as `[:opt]`, not
-`[:opt, nil]`.
+Since 4.0.0.
 
-`Kernel#inspect` honors an `instance_variables_to_inspect` method, allowing a
-class to omit selected state from the default representation:
+`Enumerator.produce` accepts `size:` as an integer, `Float::INFINITY`, a callable, or `nil` for unknown size. The default is `Float::INFINITY`, and the block still controls when iteration stops, as in `Enumerator.produce(1, size: 1) { raise StopIteration }`.
 
-```ruby
-class Config
-  def initialize
-    @host, @password = "db.example", "secret"
-  end
+### Lazy indexing after `take(0)`
 
-  private def instance_variables_to_inspect = [:@host]
-end
+From `2026-11-ruby-release-notes`.
 
-Config.new.inspect # omits @password
-```
+In Ruby 4.0.10, `[1, 2].lazy.take(0).each_with_index.force` returns `[]`. The indexing step now honors the zero-element limit.
 
-## Account for numeric and range semantics
+### Array search arity
 
-`Integer#**` and `Rational#**` preserve sufficiently large exact results as
-`Integer` or `Rational`, rather than returning `Float::INFINITY` or
-`Float::NAN` (since 3.4.0). Only extremely large results raise.
+From `2026-11-ruby-release-notes`.
 
-`Range#step` uses `+` consistently for numeric and nonnumeric types. This
-enables time stepping such as:
+Ruby 4.0.10 fixes the arity regression affecting `Array#find` and `Array#rfind` across Ruby 3 and 4. Check version-specific assumptions in code that branches on either method's reported arity. [Bug #22470](https://bugs.ruby-lang.org/issues/22470)
 
-```ruby
-(Time.utc(2022, 2, 24)..).step(86_400)
-```
+### Freezing an array during `fill`
 
-`Range#size` raises `TypeError` for a non-iterable range. Later boundary fixes
-make `Range#to_set` size-check endless ranges, allow `Range#overlap?` to handle
-unbounded ranges, and correct `Range#max` for beginless integer ranges (since
-4.0.0).
+From `2026-11-ruby-release-notes`.
 
-`Enumerator.produce` accepts `size:` as an integer, `Float::INFINITY`, a
-callable, or `nil`. Without `size:`, its size remains `Float::INFINITY`:
+`Array#fill` now raises `FrozenError` if its block freezes the receiver before `fill` writes the block's return value.
 
-```ruby
-enum = Enumerator.produce(1, size: Float::INFINITY, &:succ)
-enum.size # => Float::INFINITY
-```
+### Packing into a buffer
 
-`Math.log1p` and `Math.expm1` are available.
+From `2026-11-ruby-release-notes`.
 
-## Enable targeted warnings
-
-The `strict_unused_block` warning reports a block passed to a method that does
-not use it. The `performance` category reports redefinition of specially
-optimized core methods (since 3.4.0):
-
-```ruby
-Warning[:strict_unused_block] = true
-Warning[:performance] = true
-```
-
-## Replace removed or deprecated Ruby interfaces
-
-The following interfaces are removed as of 3.4.0:
-
-- `Refinement#refined_class`
-- mutation through `DidYouMean::SPELL_CHECKERS`
-- deprecated Net::HTTP proxy, response-code, and receiver constants
-
-As of 4.0.0, `ObjectSpace._id2ref` is deprecated, while
-`Process::Status#&` and `Process::Status#>>` are removed.
-
+Use a separate `buffer:` for `Array#pack` when a string in the input would otherwise be packed into itself.

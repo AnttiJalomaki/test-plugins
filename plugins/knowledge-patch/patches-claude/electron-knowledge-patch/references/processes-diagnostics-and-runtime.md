@@ -2,11 +2,11 @@
 
 ## Renderer and frame diagnostics
 
-### Collect JavaScript stacks from hung renderers
+### JavaScript stacks from hung renderers
 
-Since 34.0.0, `WebFrameMain.collectJavaScriptCallStack()` can collect a JavaScript
-stack from an unresponsive renderer. Both feature enablement and the renderer's
-Document Policy are required:
+*Electron 34.0.0.*
+
+Call `webContents.mainFrame.collectJavaScriptCallStack()` when the renderer emits `unresponsive` to diagnose long-running JavaScript. Enable the Chromium feature at startup and serve the target document with the `Document-Policy: include-js-call-stacks-in-crash-reports` response header.
 
 ```js
 const { app } = require('electron');
@@ -16,79 +16,123 @@ app.commandLine.appendSwitch(
   'DocumentPolicyIncludeJSCallStacksInCrashReports',
 );
 
-app.on('web-contents-created', (_event, webContents) => {
-  webContents.on('unresponsive', async () => {
-    console.log(await webContents.mainFrame.collectJavaScriptCallStack());
+app.on('web-contents-created', (_, contents) => {
+  contents.on('unresponsive', async () => {
+    const stack = await contents.mainFrame.collectJavaScriptCallStack();
+    console.log(stack);
   });
 });
 ```
 
-Serve the renderer with:
+### Renderer out-of-memory diagnostics
 
-```http
-Document-Policy: include-js-call-stacks-in-crash-reports
+*Electron 42.0.0.*
+
+Electron can now capture JavaScript stack traces when a renderer runs out of memory.
+
+### Console message event
+
+*Electron 35.0.0.*
+
+Read console details from the `console-message` event object, including the originating `frame` and `lineNumber`. The `level` field is now a string with values `info`, `warning`, `error`, and `debug`.
+
+```js
+webContents.on('console-message', ({ level, message, lineNumber, sourceId, frame }) => {
+  console.log(level, message, lineNumber, sourceId, frame);
+});
 ```
 
-### Frame lifecycle state
+### Plugin crash event removed
 
-Since 34.0.0, `WebFrameMain.detached` identifies a frame in its unloading state,
-while `WebFrameMain.isDestroyed()` reports final destruction. During unloading,
-`webFrameMain.fromId(processId, frameId)` does not return a frame whose IDs differ
-from those requested.
+*Electron 38.0.0.*
+
+`webContents` no longer emits `plugin-crashed`.
+
+### Long animation frame script attribution
+
+*Electron 41.0.0.*
+
+Launch with `--enable-features=AlwaysLogLOAFURL` to enable script attribution for `long-animation-frame` entries. This is also available in Electron 39 and 40 updates.
+
+### Native heap profiling
+
+*Electron 42.0.0.*
+
+`contentTracing` now supports heap profiling, including in Electron 41 updates.
+
+*Attribution: `2026-10-electron-release-notes-1`.*
+
+Electron 45 removes `contentTracing.enableHeapProfiling()`. Pass `nativeHeapProfiling` to `contentTracing.startRecording()` to profile the native heap for the duration of a trace and read the output as Perfetto protobuf.
+
+### Node network inspection
+
+*Electron 37.0.0.*
+
+Electron accepts the Node option `--experimental-network-inspection` to enable network inspection in the Node inspector.
+
+### Node.js inspector network resources
+
+*Electron 43.0.0.*
+
+Electron now accepts the Node.js flag `--experimental-inspector-network-resource` for inspecting network resources.
+
+### Saving files in DevTools
+
+*Attribution: `2026-10-electron-release-notes-2`.*
+
+In Electron 44.10.1 and 45.2.0, DevTools **Save** reuses the chosen file and **Save As** prompts for a destination. On Linux, canceling the save dialog preserves the unsaved state.
+
+## Frame identity and lifecycle
+
+### Frame references in event callbacks
+
+*Attribution: `breaking-changes-part-001`.*
+
+Since Electron 33, read frame-valued properties such as `event.senderFrame` synchronously at the start of the listener. Reading the property after an `await` can return `null` if the sender navigated cross-origin.
+
+### Frame unloading and destruction
+
+*Electron 34.0.0.*
+
+Use `WebFrameMain.detached` to detect a frame that is unloading and `WebFrameMain.isDestroyed()` to check for destruction. During unload, `webFrameMain.fromId(processId, frameId)` no longer returns a frame that belongs to a different process or routing ID.
 
 ### Frame tokens
 
-At 38.0.0, `webFrame.routingId` and `findFrameByRoutingId(routingId)` were
-deprecated. Use `webFrame.frameToken` and `findFrameByToken(frameToken)`.
-The main process resolves the token with
-`webFrameMain.fromFrameToken(processId, frameToken)`.
+*Electron 38.0.0.*
 
-## Console and performance diagnostics
+Replace renderer-side `webFrame.routingId` and `webFrame.findFrameByRoutingId(routingId)` with `webFrame.frameToken` and `webFrame.findFrameByToken(frameToken)`. In the main process, call `webFrameMain.fromFrameToken(processId, frameToken)` to look up the corresponding `WebFrameMain`.
 
-### Removed plug-in crash event
+### Isolated world discovery
 
-At 38.0.0, the `webContents` `plugin-crashed` event was removed. Do not use it as
-a crash-detection signal.
+*Attribution: `2026-10-electron-release-notes-1`.*
 
-### Structured console messages
+In Electron 45, use `webFrame.getIsolatedWorlds()` to discover existing isolated worlds and listen for `isolated-world-created` to discover new ones.
 
-At 35.0.0, positional `level`, `message`, `line`, and `sourceId` arguments on the
-`WebContents` `console-message` event were deprecated. Read them from the event
-object, where `line` is `lineNumber` and `frame` is also available. `level` is one
-of `info`, `warning`, `error`, or `debug`.
+### PDF detection through the frame tree
 
-```js
-webContents.on(
-  'console-message',
-  ({ level, message, lineNumber, sourceId, frame }) => {},
-);
-```
+*Electron 41.0.0.*
 
-### Long-animation-frame attribution
+Inspect the frame tree to detect PDFs. The PDF viewer now renders in an out-of-process iframe within the existing `WebContents`.
 
-Since Electron 39 and 40, and in the 41.0.0 line, enable script URL attribution
-for `long-animation-frame` entries with:
+### Browser-side activation for injected scripts
 
-```js
-app.commandLine.appendSwitch('enable-features', 'AlwaysLogLOAFURL');
-```
+*Attribution: `2026-10-electron-release-notes-1`.*
 
-### Heap and out-of-memory evidence
+In Electron 45, `webContents.executeJavaScript(code, true)` grants browser-side user activation, allowing injected code to call APIs that check for that activation.
 
-Since 42.0.0, `contentTracing` can collect heap profiles, and renderer
-out-of-memory diagnostics can capture a JavaScript stack trace.
+## Utility processes and child processes
 
-## Utility processes
+### Utility-process fatal error reports
 
-### Fatal V8 errors
+*Electron 34.0.0.*
 
-Since 34.0.0, utility processes expose an `error` event that supports diagnostic
-reports when V8 encounters a fatal error.
+Listen for `error` on the utility process to receive diagnostics for V8 fatal errors.
 
-### Unhandled promise rejections
+### Utility process unhandled rejections
 
-Since 37.0.0, an unhandled promise rejection in a utility process emits an error
-warning instead of crashing the process. Restore fail-fast behavior explicitly:
+*Electron 37.0.0.*
+
+An unhandled rejection now emits a warning and leaves the utility process running. Restore exit-on-rejection behavior in the utility process with an `unhandledRejection` handler.
 
 ```js
 process.on('unhandledRejection', () => {
@@ -96,67 +140,100 @@ process.on('unhandledRejection', () => {
 });
 ```
 
-### Synchronous exit
+### Utility-process exit and output delivery
 
-Also at 37.0.0, `process.exit()` in a utility process became synchronous, matching
-Node.js. Pending output, including a preceding `console.log()`, might not flush.
+*Electron 37.0.0.*
 
-### macOS TCC disclaiming
+`process.exit()` now terminates a utility process synchronously. Pending output from calls such as `console.log()` can be lost at exit.
 
-`utilityProcess` accepts a `disclaim` option for macOS TCC disclaiming in Electron
-39 and 40, and in the 41.0.0 line.
+*Attribution: `2026-09-electron-release-notes`.*
 
-## Process exits and memory
+Electron 42.11.9, 43.7.6, and 44.5.0 deliver piped `stdout` and `stderr` data already written by a utility process immediately before it exits.
 
-### Memory-eviction exits
+### Utility process shutdown events
 
-Since 40.0.0, child-process exit details can report `memory-eviction` as the
-reason. Exhaustive exit-reason handling must recognize this value.
+*Attribution: `2026-10-electron-release-notes-1`.*
 
-### macOS system-memory fields
+Electron 42.11.15, 43.8.0, 44.8.0, and 45.0.0 deliver messages sent with `process.parentPort.postMessage()` just before a utility process exits. Electron 43.8.4, 44.10.0, and 45.1.0 emit the utility process `exit` event when the app quits during its launch.
 
-Since Electron 37, including 38.0.0, macOS `process.getSystemMemoryInfo()` includes
-the `fileBacked` and `purgeable` fields.
+### Child-process memory eviction
 
-## Command-line handling
+*Electron 40.0.0.*
 
-### Application-specific arguments
+Child-process exit handling can now receive `'memory-eviction'` as the exit reason.
 
-Since 36.0.0, `app.commandLine` lowercases uppercase switches and arguments. That
-API is for case-insensitive Chromium switches. Read case-sensitive,
-application-specific arguments from `process.argv`.
+### Child-process launch errors
 
-### Additional Node.js flags
+*Attribution: `2026-09-electron-release-notes`.*
 
-Electron 35, 36, and 37.0.0 accept:
+Electron 44.5.0 adds `details.systemErrorCode` to the `app` event `child-process-gone` for launch failures. Read it alongside `details.reason` when logging a failed launch.
 
-- `--no-experimental-global-navigator`
-- `--experimental-network-inspection`
+### Utility-process login challenges
 
-Electron 39, 40, and 41.0.0 accept `--experimental-transform-types`.
+*Attribution: `breaking-changes-part-001`.*
 
-Since 43.0.0, Electron also passes through
-`--experimental-inspector-network-resource`.
+In Electron 33, utility processes created with `respondToAuthRequestsFromMainProcess: true` can trigger the `app` event `login` with a `null` `webContents` argument. Check it before accessing window-specific state.
 
-## WebAssembly trap handlers
+### Utility-process network sessions
 
-Since 42.0.0, enable WebAssembly trap-handler support with the
-`WasmTrapHandlers` fuse.
+*Electron 43.0.0.*
 
-## PDF frames and output
+`net.request()` can now use Electron sessions from a utility process.
 
-### PDF resources stay in the existing WebContents
+### macOS utility process TCC disclaiming
 
-Since 41.0.0, PDF resources no longer create a separate guest `WebContents`.
-They render inside the existing `WebContents`; code that detects PDFs must inspect
-the frame tree rather than search for a second `WebContents`.
+*Electron 41.0.0.*
 
-### Per-frame PDF generation
+Enable TCC disclaiming for a macOS utility process with the `disclaim: true` option to `utilityProcess.fork()`. This is also available in Electron 39 and 40 updates.
 
-The 41.10.5-43.4.1 patch batch adds `WebFrameMain.printToPDF()` in Electron
-42.9.0 and 43.4.0. It renders one frame rather than the entire `WebContents`:
+### macOS child_process.fork and the RunAsNode fuse
 
-```js
-const frame = browserWindow.webContents.mainFrame;
-const pdf = await frame.printToPDF({});
-```
+*Attribution: `2026-09-electron-release-notes`.*
+
+In Electron 44.4.0, `child_process.fork()` throws on macOS if the RunAsNode fuse is disabled. Check this combination in packaged apps that launch Node children.
+
+### GTK backend for spawned processes
+
+*Attribution: `2026-09-electron-release-notes`.*
+
+On Linux, Electron 43.7.6 and 44.5.0 keep Electron's `GDK_BACKEND` setting out of spawned processes. Pass an explicit value in the child's environment if it needs a specific GTK backend.
+
+### Local Prompt API provider
+
+*Attribution: `2026-10-electron-release-notes-1`.*
+
+Electron 45 lets apps implement the Prompt API through the `localAIHandler` module in a utility process. [Local AI handler change](https://github.com/electron/electron/pull/50659)
+
+## Crash reporting
+
+### Linux child-process crash reports
+
+*Attribution: `breaking-changes-part-001`.*
+
+From Electron 16, starting the crash reporter on Linux automatically covers child processes. Remove `process.crashReporter.start()` calls in Node child processes to avoid starting an extra reporter.
+
+### Windows Error Reporting helper
+
+*Attribution: `2026-10-electron-release-notes-1`.*
+
+Electron 45 includes `electron_wer.dll` so `crashReporter` can capture `__fastfail` and other crashes that bypass the in-process handler. When packaging a renamed executable such as `MyApp.exe`, ship the helper next to it as `MyApp_wer.dll`.
+
+## System memory and renderer power
+
+### macOS system memory
+
+*Electron 38.0.0.*
+
+On macOS, `process.getSystemMemoryInfo()` now returns `fileBacked` and `purgeable` fields.
+
+### Available memory on Linux
+
+*Attribution: `2026-10-electron-release-notes-1`.*
+
+`process.getSystemMemoryInfo().available` exposes Linux's `MemAvailable` from `/proc/meminfo`. The field is also backported to the 42, 43, and 44 series.
+
+### Renderer wake locks
+
+*Attribution: `2026-10-electron-release-notes-1`.*
+
+In Electron 45, set `webPreferences.disableWakeLocks: true` to disable wake locks for a renderer.

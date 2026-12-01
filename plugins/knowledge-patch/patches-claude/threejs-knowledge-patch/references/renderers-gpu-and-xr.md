@@ -1,367 +1,315 @@
 # Renderers, GPU Backends, and XR
 
-Use this reference for WebGLRenderer, WebGPURenderer, backend capabilities, render targets, GPU resources, WebXR, and renderer state.
+## Initialization, compatibility, and compilation
 
-## Built-in renderer contexts
+### NodeMaterial compatibility in WebGLRenderer
 
-**Batch:** `r182`
+(r184) The classic `WebGLRenderer` recognizes `NodeMaterial` through a compatibility layer.
 
-TSL adds a global renderer-context node together with `builtinShadowContext()` and `builtinAOContext()` for accessing built-in shadow and ambient-occlusion contexts.
+### Renderer initialization and synchronous methods
 
-## CanvasTarget
+(r174) `await renderer.init()` now evaluates to the initialized renderer instance.
 
-**Batch:** `r181`
-
-`WebGPURenderer` introduces `CanvasTarget` as a canvas-backed target type.
-
-## CanvasTarget cache disposal
-
-**Batch:** `r184`
-
-Cached `CanvasTarget` entries can now be disposed individually instead of requiring cache-wide cleanup.
-
-## Clustered WebGPU lighting
-
-**Batch:** `r185`
-
-The `WebGPURenderer` addon adds Forward+ clustered-lighting shading.
-
-## Corrected renderer blending
-
-**Batch:** `r178`
-
-Blending formulas were corrected across all renderers. Scenes that relied on the previous formulas can produce different blended output after upgrading.
-
-## Depth textures in WebGLOutput
-
-**Batch:** `r184`
-
-`WebGLOutput` now adds a `DepthTexture` to the scene render target.
-
-## Dynamic WebGPU lights
-
-**Batch:** `r184`
-
-The WebGPU addon renderer introduces dynamic lights.
-
-## Dynamic WebGPU shadow-map types
-
-**Batch:** `r181`
-
-The WebGPU renderer now permits `shadowMap.type` to be switched dynamically instead of treating the selected type as fixed.
-
-## Dynamically sized ArrayCamera
-
-**Batch:** `r173`
-
-`WebGPURenderer` now permits dynamic resizing of an `ArrayCamera` camera array, so the array no longer has to remain fixed after setup.
-
-## Expanded WebGPU texture and lighting support
-
-**Batch:** `r185`
-
-`WebGPURenderer` can render to texture arrays, supports all BPTC formats, and adds a `lighting.enabled` control.
-
-## Float16Array renderer support
-
-**Batch:** `r178`
-
-Renderers gain initial support for `Float16Array`, allowing half-precision array data to enter supported rendering paths.
-
-## GPUTexture-backed external textures
-
-**Batch:** `r180`
-
-`WebGPURenderer` can now use an `ExternalTexture` with a `GPUTexture`.
-
-## HDR in WebGPURenderer
-
-**Batch:** `r180`
-
-`WebGPURenderer` adds HDR support in r180.
-
-## Independent RenderTarget clones
-
-**Batch:** `migration-guide-r173-r185`
-
-`RenderTarget.clone()` now performs a full structural clone without sharing texture resources with the original target.
-## Indirect compute dispatch
-
-**Batch:** `r181`
-
-`WebGPURenderer` adds `dispatchWorkgroupsIndirect`, enabling compute workgroup counts to come from an indirect GPU buffer.
-
-## Instanced meshes in render bundles
-
-**Batch:** `r185`
-
-Renderer render bundles now fully support `InstancedMesh`.
-
-## Manual WebGPU mipmaps
-
-**Batch:** `r180`
-
-`WebGPURenderer` now supports manually supplied mipmaps for both regular and cube textures.
-
-## MRT pixel readback
-
-**Batch:** `r177`
-
-`WebGLRenderer.readRenderTargetPixels()` now supports multiple render targets, allowing pixel readback from MRT rendering.
-
-## MRT render bundles
-
-**Batch:** `r181`
-
-WebGPU render bundles now work with multiple render targets.
-
-## MSAA with MRT on the WebGL backend
-
-**Batch:** `r178`
-
-The WebGL backend used by `WebGPURenderer` now supports combining MSAA with multiple render targets.
-
-## Raw WebGL pixel-store state
-
-**Batch:** `migration-guide-r173-r185`
-
-Code that changes pixel-storage values through the raw WebGL 2 context must now call `renderer.state.pixelStorei()` so renderer state remains synchronized.
-
-## Renderer compatibility replacements
-
-**Batch:** `migration-guide-r173-r185`
-
-`MeshPostProcessingMaterial` was removed, and `WebGLCubeRenderTarget` can no longer be used with `WebGPURenderer`; use `CubeRenderTarget` there. With `WebGLRenderer`, deprecated `PCFSoftShadowMap` should be replaced by `PCFShadowMap`, which now produces soft shadows too.
-
-## Renderer initialization return value
-
-**Batch:** `r174`
-
-`Renderer.init()` now returns the renderer itself, so asynchronous initialization can be assigned or chained.
+(r181) `renderAsync()` and `computeAsync()` are deprecated, and `waitForGPU()` was removed. Await renderer initialization once and then use `render()` or `compute()`.
 
 ```js
-const readyRenderer = await renderer.init();
+await renderer.init();
+renderer.render(scene, camera);
 ```
 
-## Renderer output buffer types
+(r181) Replace `clearAsync()`, `initTextureAsync()`, and `hasFeatureAsync()` with `clear()`, `initTexture()`, and `hasFeature()` after the renderer initializes. `renderer.setAnimationLoop()` handles initialization before running its callback.
 
-**Batch:** `r173`
+### WebGPU asynchronous compilation
 
-The renderer introduces `colorBufferType`, and the WebGPU backend adds an `.outputType` backend parameter. These provide explicit control over output-buffer typing.
+(r184) `WebGPURenderer.compileAsync()` now compiles without blocking. Start compilation ahead of a render and await its promise before relying on the compiled pipelines.
 
-## Renderer texture and color support
+### WebGPU compatibility mode
 
-**Batch:** `r184`
+(r176) Use the `compatibilityMode` option to request WebGPU's compatibility feature set.
 
-The renderers add `EXT_texture_norm16` formats, while `WebGLRenderer` adds packed-normal-map support and uses the working color space for render targets.
+```js
+const renderer = new WebGPURenderer({ compatibilityMode: true });
+```
 
-## Reverse depth buffering in WebGL
+(r183) Adapter selection starts in compatibility mode and upgrades to core when supported. The renderer disables antialiasing when it stays in compatibility mode.
 
-**Batch:** `r175`
+### WebGPU transform precision
 
-`WebGLRenderer` now correctly supports `reverseDepthBuffer: true`; applications no longer need to treat that configuration as broken.
+(r176) Set `renderer.highPrecision = true` to improve transform precision in scenes with large world coordinates.
 
-## Reversed- and logarithmic-depth identifiers
+## Output, color, blending, and canvas targets
 
-**Batch:** `migration-guide-r173-r185`
+### Antialiasing for transmission
 
-`WebGLRenderer` renamed the `reverseDepthBuffer` constructor parameter to `reversedDepthBuffer`. Custom shaders must also replace `USE_REVERSEDEPTHBUF` with `USE_REVERSED_DEPTH_BUFFER` and `USE_LOGDEPTHBUF` with `USE_LOGARITHMIC_DEPTH_BUFFER`.
+(r182) `WebGLRenderer` matches the transmission render target's multisample count to the canvas sample count. Changing canvas antialiasing can also change the appearance of transmissive materials. [#32444](https://github.com/mrdoob/three.js/pull/32444)
 
-## Reversed-depth additions
+### Canvas targets and disposal
 
-**Batch:** `r183`
+(r181) Use `CanvasTarget` to render to another canvas with the same `WebGPURenderer`, for example when drawing separate views into separate canvases.
 
-Core adds the `ReversedDepthFuncs` dictionary, viewport-depth view-Z functions support reversed depth, and `WebGPURenderer` gains basic reversed-depth-buffer support.
+(r184) Dispose an individual `CanvasTarget` to release the renderer's cached resources for that target.
 
-## Rotated environment maps in WebGPU
+### Material output nodes with multiple render targets
 
-**Batch:** `r174`
+(r175) `WebGPURenderer` honors `material.outputNode` when rendering with multiple render targets, so a custom material output still applies in an MRT pass.
 
-`WebGPURenderer` now honors environment-map rotation, bringing rotated environment lighting and backgrounds to the WebGPU path.
+### Material transparency in WebGPURenderer
 
-## StorageTexture manual mipmaps
+(r176) `WebGPURenderer` now handles `material.transparent` the same way as `WebGLRenderer`. Enable `transparent` for materials that need normal alpha blending with their opacity. [#30862](https://github.com/mrdoob/three.js/pull/30862)
 
-**Batch:** `r181`
+### Output pass clearing
 
-`WebGPURenderer` now permits manual mipmap creation with `StorageTexture`.
+(r174) The renderer disables `autoClear` during its output pass. Clear the destination explicitly when the output pass needs to start from an empty target.
 
-## SVGRenderer depth and clipping
+### Premultiplied alpha in WebGPURenderer
 
-**Batch:** `r182`
+(r185) If compositing changes after upgrading, use an opaque `scene.background` or set an opaque clear color with `renderer.setClearColor(0x000000, 1)`. Use a transparent background or clear alpha when the canvas needs to composite with the surrounding HTML. [#33369](https://github.com/mrdoob/three.js/issues/33369)
 
-`SVGRenderer` adds depth sorting for sprites and SVG objects, along with near- and far-plane clipping support.
+### Renderer blending
 
-## Timestamp query spelling
+(r178) All renderers use corrected blending formulas. Existing material settings can produce different composited colors after upgrading.
 
-**Batch:** `r173`
+### WebGL output buffers, effects, and depth input
 
-The WebGPU renderer property `timeStampQuerySet` was renamed to `timestampQuerySet`; integrations accessing it directly must use the corrected spelling.
+(r182) Set `outputBufferType` when constructing a `WebGLRenderer` to choose its output buffer type, as in `new WebGLRenderer({ outputBufferType: HalfFloatType })`. Use `renderer.setEffects()` to configure the renderer's output effects.
 
-## Transparent WebGPU render bundles
+(r184) `WebGLOutput` attaches a `DepthTexture` to its scene render target, so output effects can sample scene depth.
 
-**Batch:** `r175`
+(2026-10-three-release-notes) An effect configured with `WebGLRenderer.setEffects()` can declare `needsDepthTexture` to request the scene depth texture.
 
-`WebGPURenderer` render bundles now support transparent objects.
+### WebGL pixel storage state
 
-## Truly non-blocking WebGPU compilation
+(r184) Route custom WebGL 2 pixel-storage settings through the renderer's state, as in `renderer.state.pixelStorei(gl.UNPACK_ALIGNMENT, 1)`. [#33227](https://github.com/mrdoob/three.js/pull/33227)
 
-**Batch:** `r184`
+### WebGL render-target color space
 
-`WebGPURenderer.compileAsync()` is now genuinely non-blocking; code can rely on the returned asynchronous work not blocking the calling thread.
+(r184) `WebGLRenderer` renders into render targets in the working color space. Interpret intermediate color values in that space when sampling or reading the target.
 
-## Two-dimensional array textures in MRT
+### WebGL viewport and scissor units
 
-**Batch:** `r179`
+(2026-10-three-release-notes) `WebGLRenderer.setViewport()` and `setScissor()` apply the renderer's pixel ratio when drawing to the canvas. Pass render-target pixel coordinates when a render target is bound.
 
-`WebGLRenderer` now supports using 2D array textures with multiple render targets.
+### WebGPU HDR output
 
-## WebGL output buffers and effects
+(r180) `WebGPURenderer` supports HDR output.
 
-**Batch:** `r182`
+### WebGPU MRT blending
 
-`WebGLRenderer` adds `outputBufferType` and `setEffects()`, providing explicit output-buffer typing and an effects setup entry point.
+(r182) Secondary color attachments now use opaque blending. A transparent material can blend into the primary attachment while writing opaque values into the others.
 
-## WebGPU async API deprecations
+(r183) WebGPU supports a separate blend mode for each color attachment in an MRT pass. Configure blending on the secondary attachments when they need to composite their outputs.
 
-**Batch:** `r181`
+### WebGPU output buffer types
 
-`renderAsync()`, `computeAsync()`, and related asynchronous renderer methods are deprecated, and `waitForGPU()` was removed. Callers must stop relying on `waitForGPU()` and migrate away from the deprecated async entry points.
+(r173) Use `colorBufferType` to choose the intermediate color buffer type and `outputType` to choose the WebGPU backend's canvas output type.
 
-## WebGPU compatibility mode
+```js
+import { HalfFloatType, UnsignedByteType, WebGPURenderer } from 'three/webgpu';
 
-**Batch:** `r176`
+const renderer = new WebGPURenderer({
+  colorBufferType: HalfFloatType,
+  outputType: UnsignedByteType,
+});
+```
 
-`WebGPURenderer` introduces `compatibilityMode`, providing an explicit compatibility rendering mode.
+(r182) Replace `renderer.getColorBufferType()` with `renderer.getOutputBufferType()`.
 
-## WebGPU compatibility negotiation
+(r182) In the `WebGPURenderer` constructor, replace the `colorBufferType` option with `outputBufferType`. [r182](https://github.com/mrdoob/three.js/wiki/Migration-Guide#181--182)
 
-**Batch:** `r183`
+### WebGPURenderer output target
 
-`WebGPURenderer` now requests compatibility mode and upgrades to core mode where available. Antialiasing is disabled when compatibility mode remains active.
+(r174) Call `renderer.setOutputRenderTarget(target)` to direct the renderer's final output pass to a render target, including the output color conversion and tone mapping.
 
-## WebGPU MRT blending
+## Render targets, copies, and readback
 
-**Batch:** `r183`
+### Array texture layer updates
 
-`WebGPURenderer` now supports a separate blend configuration for each multiple-render-target attachment.
+(r180) The WebGL backend of `WebGPURenderer` honors `layerUpdates`, so uploads can be limited to the changed layers of an array texture.
 
-## WebGPU MRT output nodes
+(r184) The WebGPU backend now honors `layerUpdates` on array textures, so updates can be restricted to the changed layers.
 
-**Batch:** `r175`
+(r185) The WebGPU backend extends partial layer uploads to compressed array textures. Mark the changed layers in `layerUpdates` before requesting an upload. [#33417](https://github.com/mrdoob/three.js/pull/33417)
 
-`WebGPURenderer` now honors `material.outputNode` when MRT is used, so MRT rendering no longer ignores the material's custom output.
+### Depth-only WebGPU render targets
 
-## WebGPU output render targets
+(2026-10-three-release-notes) `WebGPURenderer` can render to a target with a depth attachment and zero color attachments, for passes that only produce depth.
 
-**Batch:** `r174`
+### Independent render-target clones
 
-`WebGPURenderer` adds `setOutputRenderTarget()` for explicitly selecting the target used for renderer output.
+(r174) `RenderTarget.clone()` creates independent texture resources. Keep using the original target when subsequent operations need the same texture contents. [r174](https://github.com/mrdoob/three.js/wiki/Migration-Guide#173--174)
 
-## WebGPU output-buffer API rename
+### Mipmaps after WebGPU framebuffer copies
 
-**Batch:** `r182`
+(r177) On the WebGPU backend, `copyFramebufferToTexture()` now generates mipmaps when the destination texture has mipmap generation enabled. Subsequent passes can sample the copied image at lower mip levels. [#31163](https://github.com/mrdoob/three.js/pull/31163)
 
-In the WebGPU renderer path, `getColorBufferType()` was renamed to `getOutputBufferType()`. `getPreferredCanvasFormat()` now uses `outputType` as its default when choosing the canvas format.
+### Multisampled MRT in the WebGL backend
 
-## WebGPU pipeline class renames
+(r178) The WebGL backend of `WebGPURenderer` supports multisampling on render targets with multiple color attachments.
 
-**Batch:** `r183`
+### Partial GPU buffer readback
 
-The WebGPU renderer renamed `Nodes` to `NodeManager`, `RenderPipeline` to `RenderObjectPipeline`, and `PostProcessing` to `RenderPipeline`. Imports and direct construction must use the final names.
+(r184) `WebGPURenderer.getArrayBufferAsync()` supports reading a range of a GPU buffer when the CPU only needs part of the result.
 
-## WebGPU precision control
+### Rendering to WebGPU mip levels
 
-**Batch:** `r176`
+(r180) `WebGPURenderer` honors the selected mip level when rendering into a render target, including with MSAA enabled.
 
-`WebGPURenderer` now exposes `renderer.highPrecision` for selecting its high-precision path.
+### Texture copy conventions and 3D textures
 
-## WebGPU premultiplied-alpha backgrounds
+(r175) `WebGPURenderer.copyTextureToTexture()` supports 3D textures with the WebGPU and WebGL backends.
 
-**Batch:** `migration-guide-r173-r185`
+(r181) `WebGPURenderer.copyTextureToTexture()` now follows the `WebGLRenderer` conventions, which lets code that copies textures use the same calling convention on both renderers.
 
-The r185 premultiplied-alpha implementation can expose blending problems in `WebGPURenderer`; use an opaque `Scene.background` or opaque `renderer.setClearColor()` value unless the canvas must blend with the HTML background.
+### Volume render targets
 
-## WebGPU premultiplied-alpha handling
+(docs) Core provides `RenderTarget3D` for rendering to a volume texture. [RenderTarget3D](https://threejs.org/docs/pages/RenderTarget3D.html)
 
-**Batch:** `r177`
+### WebGL array textures with MRT
 
-The WebGPU backend now honors `Texture.premultiplyAlpha`; applications no longer need to treat that flag as ineffective on the WebGPU path.
+(r179) `WebGLRenderer` supports multiple render targets backed by 2D array textures.
 
-## WebGPU render-target initialization
+### WebGL readback from multiple render targets
 
-**Batch:** `r183`
+(r177) `WebGLRenderer.readRenderTargetPixels()` can read an individual color attachment from a render target with multiple color attachments.
 
-`WebGPURenderer` adds `initRenderTarget()` for explicit render-target initialization and exports `CubeRenderTarget`.
+### WebGPU target initialization and cube targets
 
-## WebGPU shadow-map arrays and multiview
+(r183) Call `renderer.initRenderTarget(target)` to initialize a render target before its first render. `CubeRenderTarget` is exported from `three/webgpu` for cube rendering.
 
-**Batch:** `r176`
+(r183) Replace `WebGLCubeRenderTarget` with `CubeRenderTarget` in cube passes rendered by `WebGPURenderer`. Support for the WebGL target was removed.
 
-`WebGPURenderer` adds shadow-map-array and multiview support, making both capabilities available on the WebGPU path.
+## Depth and shader integration
 
-## WebGPU stencil references
+### GeometricContext in custom WebGL shaders
 
-**Batch:** `r174`
+(r157) Update shaders that reuse three.js lighting chunks or patch them with `onBeforeCompile()` to remove references to the deleted `GeometricContext` struct. [#26805](https://github.com/mrdoob/three.js/pull/26805)
 
-The WebGPU backend now supports `setStencilReference()`, so stencil-reference rendering no longer requires the WebGL backend.
+### Inverse view transforms in WebGL shaders
 
-## WebGPU storage textures and index buffers
+(r185) Replace deprecated `inverseTransformDirection()` calls with `transformNormalByInverseViewMatrix()` for normals and `transformDirectionByInverseViewMatrix()` for direction vectors. [#33351](https://github.com/mrdoob/three.js/pull/33351)
 
-**Batch:** `r178`
+### Packed normal maps in WebGL
 
-`WebGPURenderer` adds `Storage3DTexture` and `StorageArrayTexture`, and permits a storage buffer to back an index attribute.
+(r184) `WebGLRenderer` supports packed normal maps, extending support beyond the TSL normal-map path.
 
-## WebGPU storage textures and partial readback
+### Polygon offset in the WebGPU backend
 
-**Batch:** `r184`
+(r174) The WebGPU backend honors `material.polygonOffset` and its factor and units settings.
 
-`WebGPURenderer` supports unfilterable float32 `StorageTexture`s and introduces `ReadbackBuffer`; `getArrayBufferAsync()` also gains partial-readback support.
+### Reversed and logarithmic depth together
 
-## WebGPU volumetric lighting
+(2026-10-three-release-notes) When both depth modes are enabled, the renderers use reversed depth and ignore logarithmic depth.
 
-**Batch:** `r174`
+### Stencil reference in the WebGPU backend
 
-`WebGPURenderer` gains volumetric-lighting support in r174.
+(r174) The WebGPU backend supports setting the stencil reference used for stencil comparisons.
 
-## WebGPU WebXR output handling
+### WebGL position attribute binding
 
-**Batch:** `r174`
+(r185) `WebGLRenderer` binds `position` to attribute location `0`. Account for this binding when assigning attribute locations in custom shaders.
 
-WebXR rendering through `WebGPURenderer` now applies tone mapping and output color-space handling.
+### WebGL reversed-depth names
 
-## WebGPU XR rendering
+(r175) `WebGLRenderer` now honors the `reverseDepthBuffer: true` constructor option.
 
-**Batch:** `r173`
+(r179–r180) Use `reversedDepthBuffer` in the `WebGLRenderer` constructor in r179 and later. From r180, test `USE_REVERSED_DEPTH_BUFFER` and `USE_LOGARITHMIC_DEPTH_BUFFER` in custom GLSL in place of `USE_REVERSEDEPTHBUF` and `USE_LOGDEPTHBUF`. [r179](https://github.com/mrdoob/three.js/wiki/Migration-Guide#178--179) · [r180](https://github.com/mrdoob/three.js/wiki/Migration-Guide#179--180)
 
-`WebGPURenderer` gains an `XRManager` with XR layers and MSAA support, together with the new `XRRenderTarget` render-target type.
+### WebGL vertex texture define removal
 
-## WebGPUBackend drawing-buffer signature
+(r182) `WebGLRenderer` no longer defines `SUPPORTS_VERTEX_TEXTURES`. Update custom shaders that conditionally compile vertex texture reads based on that define.
 
-**Batch:** `r179`
+### WebGPU reversed depth
 
-The obsolete argument to `WebGPUBackend.getDrawingBufferSize()` was removed. Direct callers must use the reduced signature.
+(r183) `WebGPURenderer` adds basic reversed-depth support, and TSL's viewport depth helpers account for reversed depth when reconstructing view-space Z. Use `ReversedDepthFuncs` to look up the reversed comparison for a depth function.
 
-## WebXR controller grip updates
+(r184) With `reversedDepthBuffer` enabled, the WebGPU backend uses `depth32float` in place of `depth24plus` for its default depth format.
 
-**Batch:** `r184`
+### Wireframe shading in WebGL
 
-`WebXRController` adds a grip update event when grip updates are enabled.
+(r178) `WebGLRenderer` skips flat shading when the material has wireframe enabled.
 
-## WebXR raw camera access
+## Compute, buffers, and draw pipelines
 
-**Batch:** `r179`
+### Indirect WebGPU compute dispatch
 
-`WebXRManager` adds a Raw Camera Access module, making raw XR camera access available through the manager.
+(r181) WebGPU compute supports `dispatchWorkgroupsIndirect`, so workgroup counts can come from a GPU buffer populated by an earlier compute pass.
 
-## XR render-target resizing restriction
+### Native half-precision arrays
 
-**Batch:** `r175`
+(r178) The renderers add initial support for JavaScript `Float16Array` inputs.
 
-Render targets can no longer be resized while rendering in XR; defer resize operations until XR rendering has ended.
+### Render bundle support
 
-## Zero-count WebGPU draws
+(r175) WebGPU render bundles now support transparent objects.
 
-**Batch:** `r176`
+(r181) WebGPU render bundles can now be used in passes that write to multiple render targets.
 
-`WebGPURenderer` now skips a draw call when `object.count` is `0`, so a zero count reliably suppresses rendering.
+(r185) `WebGPURenderer` supports `InstancedMesh` in render bundles.
 
+### WebGL multi-draw fallback
+
+(r184) The WebGL backend of `WebGPURenderer` can render batched draws on devices that lack the `WEBGL_multi_draw` extension. [#33238](https://github.com/mrdoob/three.js/pull/33238)
+
+### WebGPU buffer attribute disposal
+
+(2026-10-three-release-notes) Call `attribute.dispose()` to release resources for a buffer attribute used by `WebGPURenderer`. This applies to storage buffer attributes and ordinary buffer attributes.
+
+### WebGPU compute dispatch dimensions
+
+(2026-10-three-release-notes) Choose either `count` or `dispatchSize` for a compute dispatch. `WebGPURenderer` throws if both are supplied.
+
+### WebGPU drawing pipelines
+
+(2026-10-three-release-notes) The WebGPU addons provide `StandardDrawingPipeline`, `MeshletDrawingPipeline`, and `VisibilityBufferDrawingPipeline` for standard, meshlet, and visibility-buffer rendering.
+
+### WebGPU storage-backed index attributes
+
+(r178) `WebGPURenderer` accepts a storage buffer attribute as a geometry index, so a compute shader can populate the indices used for drawing.
+
+## Cameras and WebXR
+
+### Dynamic ArrayCamera views
+
+(r173) With `WebGPURenderer`, you can add or remove entries in `ArrayCamera.cameras` after creating the camera.
+
+### Multiview rendering
+
+(r176) `WebGPURenderer` supports multiview rendering on compatible devices, allowing stereo views to render together. [r176](https://github.com/mrdoob/three.js/releases/tag/r176)
+
+### Per-eye WebXR layers
+
+(r179) `WebXRManager` disables the right-eye layer on the left-eye camera and the left-eye layer on the right-eye camera. Put an eye-specific object on its intended eye's layer. [#31437](https://github.com/mrdoob/three.js/pull/31437)
+
+### Render-target resizing during WebXR
+
+(r175) The renderer disallows render-target resizing while XR is active. Set the target dimensions before entering XR.
+
+### WebXR grip updates
+
+(r184) `WebXRController` can dispatch grip update events when enabled, allowing listeners to respond to grip pose updates.
+
+### WebXR raw camera access
+
+(r179) `WebXRManager` supports the WebXR Raw Camera Access module, so sessions with the `camera-access` feature can read camera images as textures.
+
+### WebXR renderer and backend support
+
+(r173) `WebGPURenderer` now exposes `renderer.xr` for WebXR rendering, with support for XR layers and multisampling.
+
+(r174) WebXR rendering now applies `renderer.toneMapping` and `renderer.outputColorSpace`.
+
+(r185) `WebGPURenderer` can run WebXR on its native WebGPU backend, with a fallback path for XR configurations without WebGPU support.
+
+## Inspector and diagnostics
+
+### Inspector controls, recording, and memory
+
+(r181) Use `Inspector` to debug a running WebGPU render. The updated WebGPU examples demonstrate it.
+
+(r184) Use the Inspector's Timeline to record and export renderer commands. The Memory tab exposes memory information, and Settings can enable stack trace capture.
+
+(r182, r184) The Inspector adds a mini-panel for parameters in r182. Its parameter controls accept strings as of r184. [#32257](https://github.com/mrdoob/three.js/pull/32257) · [#33156](https://github.com/mrdoob/three.js/pull/33156)
+
+### WebGPU shader diagnostics
+
+(r185) `WebGPURenderer` surfaces uncaptured GPU errors and WGSL diagnostics when debugging rendering or shader compilation. [#33418](https://github.com/mrdoob/three.js/pull/33418)

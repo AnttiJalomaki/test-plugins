@@ -1,158 +1,202 @@
 # Security and Compliance
 
-Consult this reference for cryptographic policy, SSH, FIPS, hardware keys, attestation, disk unlocking, SELinux, Audit, and application allowlisting.
+## Activate FIPS and manage crypto policy
 
-## Contents
+### FIPS activation and detection (10.0)
 
-- [SSH authentication and transport](#ssh-authentication-and-transport)
-- [Cryptographic policies, formats, and algorithms](#cryptographic-policies-formats-and-algorithms)
-- [FIPS, providers, hardware tokens, and key consumers](#fips-providers-hardware-tokens-and-key-consumers)
-- [Attestation and encrypted-volume unlocking](#attestation-and-encrypted-volume-unlocking)
-- [SELinux, Audit, fapolicyd, and authorization](#selinux-audit-fapolicyd-and-authorization)
+Set `fips=1` on the kernel command line during installation and read `/proc/sys/crypto/fips_enabled` to check runtime status. The `fips-mode-setup` command and `/etc/system-fips` indicator were removed.
 
-## SSH authentication and transport
+### FIPS for bootable container images (10.0)
 
-### OpenSSH 9.9 compatibility and hardening (10.0)
+In the Containerfile, install `crypto-policies-scripts` and run `update-crypto-policies --no-reload --set FIPS`. Include a file under `/usr/lib/bootc/kargs.d/` containing `kargs = ["fips=1"]` when building a bootable disk image. For Anaconda, also pass `fips=1` at installer boot. The policy command can fail on a FIPS-enabled Podman build host, so perform that build on a host with FIPS mode disabled.
 
-`ssh-keygen` now defaults to Ed25519 outside FIPS mode and RSA in FIPS mode, DSA support and `pam-ssh-agent` are gone, and host keys return to mode `0600`. New controls include `ChannelTimeout`, `ObscureKeystrokeTiming`, `EnableEscapeCommandline`, `PerSourcePenalties`, and `PAMServiceName`; `ssh-keysign` moves to a separate subpackage.
+### Legacy TLS and RSA policy defaults (10.0)
 
-### TLS session-key logging (10.1)
+`DEFAULT` disables RSA key exchange for TLS, and `LEGACY` also disallows TLS SHA-1 signatures by default. GnuTLS blocks PKCS #1 v1.5 RSA encryption and decryption under `DEFAULT`, `FUTURE`, and `FIPS` through `allow-rsa-pkcs1-encrypt = false`. FIPS-mode TLS 1.2 requires Extended Master Secret, so a RHEL 7 host needs an OS upgrade before enrolling as an IdM client of a FIPS-enabled RHEL 10 server.
 
-OpenSSL honors `SSLKEYLOGFILE` and writes secrets in the standard key-log format for traffic decryption during testing. Anyone who can read that file can decrypt the corresponding sessions, so it must not be enabled in production.
+### FIPS provider and legacy AD compatibility (10.1)
 
-### Kerberos authentication indicators in OpenSSH (10.1)
+`openssl-fips-provider` remains the validated provider, and `dnf swap openssl-fips-provider fips-provider-next` switches to the provider submitted for validation. The restored `AD-SUPPORT-LEGACY` subpolicy enables RC4 compatibility with older Active Directory implementations.
 
-`GSSAPIIndicators` can be used inside `Match` configuration to require or deny Kerberos ticket indicators; once any indicator rule is configured, tickets with no indicators are rejected. The `sshd` system role can manage this option as well.
+### Post-quantum crypto policy preview (10.0)
 
-### Delegated GSSAPI and canonical SSH users (10.2)
+Install `crypto-policies-pq-preview` and run `update-crypto-policies --set DEFAULT:TEST-PQ`, then reboot. This enables Technology Preview algorithms for the OpenSSL provider, GnuTLS, NSS, and OpenSSH.
 
-`sshd_config` gains `GSSAPIDelegatedCredentials no` to reject forwarded credentials instead of the backward-compatible `yes` default, and `CanonicalMatchUser` makes `Match User` evaluate the password-database username rather than an alias. The `sshd` system role manages the latter with `sshd_CanonicalMatchUser` and separately supports the client-side `GSSAPIDelegateCredentials` setting; in FIPS mode, OpenSSH now permits `gss-group14-sha256`, `gss-group16-sha512`, and `gss-nistp256-sha256` key exchange.
+### Default post-quantum crypto policy (10.1)
 
-### Hybrid post-quantum SSH (10.2)
+All predefined policies enable post-quantum algorithms, with hybrid ML-KEM key exchange and ML-DSA signatures enabled even in `FIPS`. Run `update-crypto-policies --set DEFAULT:NO-PQ` to opt out under the default policy, use `TEST-PQ` to enable pure ML-KEM in OpenSSL, and use `MLKEM768-X25519` in place of the deprecated `X25519-MLKEM768` policy name.
 
-OpenSSH adds `mlkem768nistp256-sha256` and `mlkem1024nistp384-sha384`, including under the FIPS policy. Libssh adds those plus `mlkem768x25519-sha256`, which every predefined crypto policy enables at highest priority, along with new `RequiredRsaSize`, client `AddressFamily`, `GSSAPIKeyExchange`, and `GSSAPIKexAlgorithms` controls.
+### Hybrid-only FUTURE policy (10.2)
 
+The `FUTURE` system crypto policy now permits only hybrid ML-KEM key exchange. Hosts on this policy cannot reach the RHEL CDN, and Java clients cannot connect to TLS servers using the policy.
 
-## Cryptographic policies, formats, and algorithms
+### SSH hybrid key exchange in FIPS mode (10.2)
 
-### Stricter TLS and RSA policy (10.0)
+The `FIPS` crypto policy enables `mlkem768nistp256-sha256` and `mlkem1024nistp384-sha384` in OpenSSH when the peer can negotiate them. The predefined policies also enable those algorithms in libssh, whose highest-priority key exchange is `mlkem768x25519-sha256`.
 
-The `DEFAULT` policy rejects TLS RSA key exchange, and `DEFAULT`, `FUTURE`, and `FIPS` make GnuTLS reject RSA PKCS #1 v1.5 encryption; `LEGACY` no longer permits SHA-1 TLS signatures. OpenSSL rejects SHA-1 at `SECLEVEL=2`, and GnuTLS FIPS verification requires RSA keys of at least 2048 bits.
+## Migrate cryptographic providers and keys
 
-### PKCS #12 and S/MIME policy scopes (10.0)
+### OpenSSL hardware-token migration (10.0)
 
-Crypto policies add `@pkcs12`, `@pkcs12-legacy`, `@smime`, and `@smime-legacy` scopes for NSS-backed operations. OpenSSL and NSS support RFC 9579 PBMAC1 PKCS #12 integrity; NSS generates PBMAC1 in FIPS mode but retains the older MAC by default outside FIPS mode.
+Install `pkcs11-provider` in place of `openssl-pkcs11`. Installation enables the provider and uses the p11-kit driver with tokens detected by `pcscd`, so compatible applications can load keys by `pkcs11:` URI. For FIPS-mode token loading failures, the documented workaround is `pkcs11-module-assume-fips = true` in the PKCS #11 section of `openssl.cnf`.
 
-### Post-quantum and encrypted-DNS previews (10.0)
+### OpenSSL ENGINE compatibility boundaries (10.0)
 
-Install `crypto-policies-pq-preview`, run `update-crypto-policies --set DEFAULT:TEST-PQ`, and reboot to enable preview PQ algorithms in OpenSSL, GnuTLS, NSS, OpenSSH, liboqs, and oqsprovider. System encrypted DNS is also a Technology Preview: it uses `dnsconfd`/Unbound, has no insecure fallback, and can import a custom CA during installation only through Kickstart `%certificate`.
+OpenSSL retains ENGINE symbols for existing binaries, but removes `engine.h` and defines `OPENSSL_NO_ENGINE` for builds. `stunnel` can use `pkcs11-provider` for tokens. Nginx lacks provider-based PKCS #11 and TPM support in 10.0, and `wpa_supplicant` can no longer load PKCS #11 URI certificates or keys for EAP-TLS.
 
-### Post-quantum cryptography is enabled by default (10.1)
+### OpenSSL 3.5 private-key migration (10.1)
 
-The `LEGACY`, `DEFAULT`, and `FUTURE` policies prioritize hybrid ML-KEM and pure ML-DSA, while `FIPS` enables hybrid ML-KEM and ML-DSA too; NSS and GnuTLS also enable their ML-DSA and hybrid groups. Use the new `NO-PQ` subpolicy to disable PQ algorithms; `TEST-PQ` is no longer the general preview switch and now only enables pure ML-KEM in OpenSSL.
+OpenSSL 3.5 supplies native ML-KEM and ML-DSA support and replaces the deprecated `oqsprovider` and `liboqs` packages for new deployments. Convert private keys that were generated in the old pre-standard format with `openssl pkcs8 -in old-private.pem -nocrypt -topk8 -out standard-private.pem`.
 
-### OpenSSL 3.5 compatibility and key migration (10.1)
+### OpenSSL XOF and TLS diagnostics (10.1)
 
-OpenSSL 3.5 adds native ML-KEM, ML-DSA, SLH-DSA, QUIC, multiple TLS 1.3 key shares, and opaque `EVP_SKEY` objects, but disables SHA-224 and requires an explicit `xoflen` when finalizing SHAKE-128 or SHAKE-256. Private ML-KEM and ML-DSA keys made by the 10.0 `oqsprovider` must be converted to the standard format with `openssl pkcs8 -in OLD -nocrypt -topk8 -out NEW`.
+OpenSSL 3.5 requires an explicit `xoflen` to finalize SHAKE-128 or SHAKE-256 with `EVP_DigestFinal` or `EVP_DigestFinal_ex`. For controlled TLS debugging, `SSLKEYLOGFILE` records session secrets, so restrict access to the resulting file.
 
-### Legacy cryptographic compatibility (10.1)
+### GnuTLS certificate and provider settings (10.1)
 
-`AD-SUPPORT-LEGACY` is available again for RC4 interoperability with old Active Directory deployments. `oqsprovider` and `liboqs` are deprecated in favor of OpenSSL 3.5, `X25519-MLKEM768` is a deprecated alias for `MLKEM768-X25519`, and HMAC-SHA-1 is deprecated only in FIPS mode.
+GnuTLS 3.8.10 supports ML-DSA X.509 authentication in TLS 1.3 and the `cert-compression-alg` option in its priority file. The system-wide `[provider]` section can designate a PKCS #11 module by path and PIN as a Technology Preview.
 
-### GnuTLS 3.8.10 configuration (10.1)
+### GnuTLS ML-DSA private-key files (10.1-update-2)
 
-GnuTLS priority files can set `cert-compression-alg`, and TLS supports ML-DSA-44, -65, and -87. A Technology Preview `[provider]` section can point to a PKCS #11 module and PIN; when only an expanded ML-DSA private key exists, derive the required public key separately with `openssl dsa -in PRIVATE -pubout -out PUBLIC`.
+`certtool -p` in RHEL 10.1 exports ML-DSA private keys in the standard interoperable formats. Check keys exported on 10.0 before moving them between GnuTLS and other implementations, because 10.0 used a pre-standard serialization.
 
-### OpenPGP v6 and RPM policy boundaries (10.1)
+### OpenCryptoki token mechanisms (10.1)
 
-RPMv6 packages can carry multiple signatures, and Sequoia can handle PQ keys and create or verify OpenPGP v6 signatures; `sq` still cannot generate keys in FIPS mode. The PQ-extended `/etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release` cannot be processed by Ansible's GnuPG-backed `rpm_key` modules, and PQ verification is hard-coded on for `rpm-sequoia` even under `NO-PQ`.
+OpenCryptoki 3.25 adds SHA-3 PKCS #11 mechanisms and opaque key import via `C_CreateObject` to EP11, plus SHAKE derivation and AES-GCM wrapping to ICA and Soft tokens. CCA supports `CKM_AES_GCM` for single-part operations, CCA, Soft, and ICA support `CKM_RSA_AES_KEY_WRAP`, and P11KMIP provides a tool for importing and exporting keys to a KMIP server.
 
-### Removed cryptographic compatibility (10.2)
+### Remote PKCS #11 client packaging (10.2)
 
-The `FUTURE` crypto policy now permits only hybrid ML-KEM key exchange and removes traditional non-PQ KEX. This intentionally breaks broad interoperability, including CDN access and Java TLS clients in the documented 10.2 configuration.
+Install `p11-kit-client` for `p11-kit-client.so`, which was previously shipped in `p11-kit-server`. The updated PKCS #11 headers are version 3.2 and include post-quantum definitions.
 
+### NSS 3.112 protocol and validation changes (10.0-update-2)
 
-## FIPS, providers, hardware tokens, and key consumers
+NSS 3.112 adds DTLS 1.3 support and uses `lib::pkix` as the default certificate validator in RHEL 10.0.
 
-### OpenSSL provider transition for hardware keys (10.0)
+### NSS post-quantum support (10.1-update-2)
 
-RHEL replaces the removed `openssl-pkcs11` engine with `pkcs11-provider`; installing the provider automatically enables p11-kit-discovered tokens and lets provider-aware applications use PKCS #11 URIs. The new `tpm2-openssl` package exposes TPM 2.0 keys through the OpenSSL provider API.
+NSS 3.112 in RHEL 10.1 supports storing ML-DSA signing keys in the NSS database and adds hybrid ML-KEM-1024 key exchange for TLS.
 
-### FIPS and hardware-token caveats (10.0)
+### NSS password rotation with ML-DSA keys (10.0-update-2)
 
-In FIPS mode, `pkcs11-provider` needs `pkcs11-module-assume-fips = true`; Nginx and wpa_supplicant cannot yet use provider-backed PKCS #11/TPM credentials. TLS 1.2 EMS is mandatory on FIPS systems, breaking legacy peers such as RHEL 7 and pre-vSphere-8 hypervisors that support neither EMS nor TLS 1.3.
+Apply `RHBA-2026:3809` before changing the NSS database password for a database that contains ML-DSA keys. The update preserves seeds during password changes, and any seeds lost during earlier password changes are unrecoverable.
 
-### Alternate FIPS provider and hardware keys (10.1)
+## Manage certificate bundles and formats
 
-`fips-provider-next` contains the next provider submitted for validation and is not the default; switch explicitly with `dnf swap openssl-fips-provider fips-provider-next`. `wpa_supplicant` can now load PKCS #11 certificates through `pkcs11-provider`, restoring EAP-TLS authentication with hardware-backed keys.
+### CA bundle paths for direct consumers (10.0; 10.2)
 
-### PQ certificate fallback for CIM services (10.1)
+**10.0:** Migrate direct truststore consumers to `/etc/pki/ca-trust/extracted`. For example, replace `/etc/pki/tls/certs/ca-bundle.crt` with `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`.
 
-Pegasus adds `/etc/pki/Pegasus/server-fallback.pem` and `file-fallback.pem`; `sblim-sfcb` adds `sslKeyFallbackFilePath` and `sslCertificateFallbackFilePath`; and OpenWSMAN adds `ssl_key_fallback_file` and `ssl_cert_fallback_file`. These disabled-by-default settings let an ML-DSA certificate coexist with a classic fallback chain.
+**10.2:** The PEM certificate bundles under `/etc/pki/tls` and `/etc/ssl` are available again. Applications referencing those paths can use them on 10.2.
 
-### OpenCryptoki 3.25 interfaces (10.1)
+### PKCS #12 interoperability in FIPS mode (10.0)
 
-OpenCryptoki adds PKCS #11 v3 SHA-3/SHAKE, AES and RSA-AES key wrapping, AES-GCM wrapping, EP11 opaque-blob import through `C_CreateObject`, and a P11KMIP key import/export tool. Support varies by the EP11, ICA/Soft, and CCA token back ends.
+OpenSSL and NSS can create RFC 9579 PKCS #12 files with PBMAC1. GnuTLS defaults to PBMAC1 for FIPS-mode export, and NSS retains the older MAC by default outside FIPS mode. Use PBMAC1 explicitly when exporting for FIPS-mode consumers.
 
-### Hardware-token tooling (10.2)
+### NSS policy scopes for PKCS #12 and S/MIME (10.0)
 
-OpenCryptoki 3.26 adds `p11sak` wrap/unwrap and password-protected PEM export, HSM-protected TLS client keys in `p11kmip`, larger RSA keys, and IBM ML-DSA/ML-KEM mechanisms across supported token back ends. P11-kit moves `p11-kit-client.so` into the installable `p11-kit-client` subpackage, updates headers to PKCS #11 3.2, and can configure an RPC server address.
+NSS follows system crypto policy for PKCS #12 and S/MIME. Use scoped settings such as `cipher@pkcs12`, `cipher@pkcs12-import`, `cipher@smime`, and `cipher@smime-import` to control encryption and import compatibility in a custom policy. For example, `cipher@pkcs12 = AES-256-CBC AES-128-CBC` limits PKCS #12 export to those ciphers.
 
-### OpenJDK crypto-policy integration (10.2)
+### Classical certificate fallback (10.1)
 
-The RHEL build of OpenJDK 25 now loads system crypto-policy properties and supports FIPS through NSS.
+For ML-DSA deployments that also need a classical certificate chain, use `server-fallback.pem` and `file-fallback.pem` under `/etc/pki/Pegasus/` for `tog-pegasus`. Set `sslCertificateFallbackFilePath` and `sslKeyFallbackFilePath` in `sblim-sfcb`, or `ssl_cert_fallback_file` and `ssl_key_fallback_file` in `openwsman`.
 
+## Sign and verify RPMs
 
-## Attestation and encrypted-volume unlocking
+### Sequoia RPM signing preview (10.0)
 
-### Keylime identity, transport, and policy changes (10.0)
+To use the Sequoia backend for RPM signing as a Technology Preview, install `rpm-sign` and `sequoia-sq` and enable the provided macro file with `cp /usr/share/doc/rpm/macros.rpmsign-sequoia /etc/rpm/`.
 
-The Rust agent adds IDevID/IAK identities (`enable_iak_idevid`, certificate paths, and algorithm selectors), configurable IMA/measured-boot log paths, and TLS 1.3. Revocation webhooks must use HTTPS with a trusted server CA, and `keylime-policy` replaces the former runtime- and measured-boot-policy scripts.
+### OpenPGP v6 RPM signatures (10.1)
 
-### PKCS #11 unlocking and input-stage logging (10.0)
+`rpm-sequoia` verifies OpenPGP v6 and post-quantum signatures, and its post-quantum verification stays enabled even when the system crypto policy disables PQ algorithms. Ansible `rpm_key` fails on the 10.1 OpenPGP v6 release key because its GnuPG backend cannot read that key.
 
-Clevis 21 adds the `clevis-pin-pkcs11` subpackage for unlocking LUKS volumes with smart cards. Rsyslog 8.2412 can bind a ruleset directly to `imjournal`, allowing filtering and processing before messages enter the main queue.
+## Configure OpenSSH authentication
 
-### Trustee-backed Clevis unlocking (10.2)
+### OpenSSH host keys and PAM configuration (10.0)
 
-The new `clevis-pin-trustee` pin releases LUKS keys only after attestation against a Trustee KBS and includes a `60clevis-pin-trustee` dracut module for root-volume unlock. Bind it with `clevis luks bind -d DEVICE trustee 'CONFIG'`, either alone or in a multi-pin policy with Tang or TPM2.
+Set private SSH host keys to mode `0600` and remove dependencies on the deleted `ssh_keys` group. `ssh-keygen` defaults to Ed25519 outside FIPS mode and RSA in FIPS mode. `PAMServiceName` in `sshd_config` selects the PAM service and defaults to `sshd`, independent of the executable name.
 
-### Clevis TPM2 configuration validation (10.2)
+### Kerberos indicators in sshd (10.1)
 
-`clevis-pin-tpm2` now rejects unknown JSON fields instead of silently ignoring misspellings that could create an unbootable LUKS binding.
+Set `GSSAPIIndicators` in an `sshd_config` `Match` block, or configure it through the `sshd` system role, to enforce policy on Kerberos ticket indicators. A policy with any configured indicator also rejects tickets carrying no indicators.
 
-### Keylime push attestation and TPM keys (10.2)
+### SSH canonical user matching (10.2)
 
-Keylime adds an agent-driven mode in which agents push attestation data to a verifier, avoiding inbound connectivity for NAT or firewalled nodes. The agent supports TPM-backed ECC P-192 through P-521, RSA 1024/2048/3072/4096, and ECC-signed TLS certificates; payload encryption still uses a separate RSA key.
+Set `CanonicalMatchUser yes` in `sshd_config` to apply `Match User` rules to the account name returned by the password database, including when a client supplies a differently capitalized AD username. The `sshd` system role exposes `sshd_CanonicalMatchUser`.
 
+### SSH GSSAPI behavior (10.2)
 
-## SELinux, Audit, fapolicyd, and authorization
+Set `GSSAPIDelegatedCredentials no` in `sshd_config` to refuse delegated credentials, which are accepted by default. In FIPS mode, OpenSSH now permits GSSAPI key exchange using `gss-group14-sha256`, `gss-group16-sha512`, and `gss-nistp256-sha256`.
 
-### Audit and SELinux administration (10.0)
+## Migrate and inspect SELinux policy
 
-The new `audisp-filter` plugin allowlists or blocklists Audit events with `ausearch` expressions before forwarding them to downstream plugins. SELinux inverts the file-context equivalence to `/var/run = /run` (custom policy paths must move to `/run`), moves EPEL-only modules to `selinux-policy-epel`, and adds CIL output through `audit2allow -C`.
+### SELinux policy migrations (10.0)
 
-### Removed security interfaces (10.0)
+Use `/run` in custom module file contexts because the equivalence now maps `/var/run` to `/run`. Install `selinux-policy-epel` for policy modules moved out of the base package. Rebuild policy to regenerate any binary `file_contexts.bin` files in the old format, and use `audit2allow -C` to generate CIL output.
 
-`scap-workbench` gives way to `oscap`/`oscap-ssh`, installer compliance moves from `oscap-anaconda-addon` to pre-hardened Image Builder output, and CVE OVALv2 data gives way to CSAF/VEX. `fips-mode-setup` and `/etc/system-fips` are gone: enable FIPS at install with `fips=1` and inspect `/proc/sys/crypto/fips_enabled`.
+### SELinux policy packaging and enforcement (10.1)
 
-### SELinux packaging and enforcement changes (10.1)
+EPEL policy modules moved from `selinux-policy-epel` to `selinux-policy-targeted-extra` and `selinux-policy-mls-extra` in CRB. The `gnome_remote_desktop_t`, `pcmsensor_t`, and `samba_bgqd_t` domains now enforce policy, and `switcheroo-control` and `tuned-ppd` run confined.
 
-EPEL-only policy moves again, from `selinux-policy-epel` into `selinux-policy-targeted-extra` and `selinux-policy-mls-extra` in CRB, allowing automatic installation when EPEL is enabled. `gnome_remote_desktop_t`, `pcmsensor_t`, and `samba_bgqd_t` become enforcing, while `virtqemud`, `virtvboxd`, `virtstoraged`, and `virtsecretd` remain temporarily permissive.
+### SELinux local configuration behavior (10.0)
 
-### Audit and Rsyslog administration (10.1)
+`semanage` can modify an existing record on `add` and no longer sorts local `fcontext` definitions. `checkpolicy` accepts CIDR notation for `nodecon` statements.
 
-The Audit packages add an `auditd.cron` example for time-based log rotation. Rsyslog's `imuxsock` exposes `ratelimit.discarded`, and `imfile` adds module- and per-action `deleteStateOnFileMove` to remove orphaned state when monitored files are rotated or moved.
+### SELinux relabel counts (10.2)
 
-### SELinux relabeling interfaces (10.2)
+Run `restorecon -c /path` to relabel and print the number of files changed. The command returns zero only if it relabeled at least one file.
 
-`restorecon -c` relabels files, reports the changed-file count, and exits zero only when it relabeled at least one file. `setfiles -A` trades hard-link conflict detection for lower memory use on very large file systems.
+## Filter Audit events and application execution
 
-### Fapolicyd filtering and database sizing (10.2)
+### Audit dispatcher filters (10.0)
 
-Fapolicyd 1.4.3 adds `--filter`, `--test-filter`, `--check-ignore_mounts`, and `db_max_size=auto` for automatic trust-database sizing. Files matching `/usr/share/*/bin/*` are now included in its trust database.
+The `audisp-filter` plugin forwards events to downstream Audit plugins using per-plugin allowlist or blocklist rules expressed as `ausearch` predicates. This lets a syslog plugin receive a filtered subset of the Audit stream.
 
-### NetworkManager profile authorization caveat (10.2)
+### Time-based Audit rotation (10.1)
 
-Local console users can still create system-wide NetworkManager profiles whose certificate paths are read as root. Restrict `org.freedesktop.NetworkManager.settings.modify.system` with a polkit rule when non-wheel users must not create such profiles.
+The `audit` package ships an `auditd.cron` example for scheduling log rotation by time.
 
+### fapolicyd trust database checks (10.2)
+
+Use `fapolicyd-cli --check-ignore_mounts --verbose` to inspect mount exclusions. Set `db_max_size = auto` to let the daemon size its trust database.
+
+### Container startup with `fapolicyd` (10.1-update-2)
+
+If `fapolicyd` blocks container startup, add the following rules to `/etc/fapolicyd/rules.d/25-runc.rules`. Run `fagenrules` followed by `fapolicyd-cli --reload-rules` to apply them.
+
+```text
+allow perm=any pattern=ld_so exe=/usr/bin/runc : all
+allow perm=any uid=0 pattern=ld_so exe=/runc : trust=1
+```
+
+## Unlock volumes and attest hosts
+
+### Clevis smart-card unlocking (10.0)
+
+The `clevis-pin-pkcs11` subpackage supplies the `pkcs11` pin for unlocking LUKS volumes with a PKCS #11 device such as a smart card.
+
+### Clevis unlocking through Trustee (10.2)
+
+Install `clevis-pin-trustee` and bind a volume with `clevis luks bind -d <device> trustee '<config>'` to release its encryption key through a Trustee Key Broker Service after attestation. The package includes the `60clevis-pin-trustee` dracut module for early-boot root-volume unlocking.
+
+### Keylime agent identity and log paths (10.0)
+
+Enable device identity with `enable_iak_idevid = true`. The IAK and IDevID certificate paths default to `/var/lib/keylime/iak-cert.crt` and `/var/lib/keylime/idevid-cert.crt` and can be overridden with `iak_cert` and `idevid_cert`. Set `ima_ml_path` or `measuredboot_ml_path` for nondefault measurement log locations.
+
+### Keylime policy and revocation migration (10.0)
+
+Use `keylime-policy` in place of the old runtime-policy and measured-boot scripts, including `keylime_create_policy` and `create_mb_refstate`. Send revocation webhooks over HTTPS and configure the verifier's `trusted_server_ca` or system truststore with the webhook server's CA certificate.
+
+### Keylime agent-initiated attestation (10.2)
+
+Keylime 7.14.1 and agent 0.2.9 support push attestation, where monitored hosts initiate connections to the verifier and require no inbound listener for attestation. The agent also supports TPM-generated ECC keys and ECC-signed TLS certificates.
+
+### FIDO Device Onboarding packages (10.2)
+
+The fully supported Go implementation uses `go-fdo-client` and the `go-fdo-server` RPMs, including the `-manufacturer`, `-owner`, and `-rendezvous` variants. Deploy the Go components together because they are incompatible with the preview `fdo-*` RPMs and container images.
+
+## Assess compliance and vulnerability data
+
+### Compliance tooling and vulnerability feeds (10.0)
+
+Use `oscap` or `oscap-ssh` after removal of `scap-workbench`, and Image Builder's OpenSCAP integration after removal of `oscap-anaconda-addon`. The RHEL 10 vulnerability feed is CSAF/VEX. OpenSCAP can still consume OVAL data from other sources.

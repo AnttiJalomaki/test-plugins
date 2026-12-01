@@ -1,181 +1,155 @@
 # Language and Core Library
 
-## Iteration and templates
+## Generic methods and literal syntax
 
-### Function-range iterator protocol (`1.23-guide`)
+### Generic methods and interface constraints
 
-`for range` accepts functions of the forms `func(func() bool)`,
-`func(func(V) bool)`, and `func(func(K, V) bool)`. The iterator calls its
-`yield` argument for each item and must stop as soon as `yield` returns false;
-an early loop exit makes the compiler-provided `yield` return false.
+(1.27)
 
-The `iter` package names the one- and two-value forms `iter.Seq[V]` and
-`iter.Seq2[K, V]`; there is no `Seq0`. Container APIs conventionally expose an
-`All` method returning one of these types.
-
-### Converting push iterators to pull iterators (`1.23-guide`)
-
-`iter.Pull` converts an `iter.Seq[V]` into `next func() (V, bool)` and a
-`stop` function, which is especially useful when consuming sequences in
-lockstep. Call `stop` whenever consumption can end before `next` reports false;
-deferring it unconditionally is the simplest safe pattern.
-
-### Iterator APIs in `slices` and `maps` (`1.23-guide`)
-
-`slices` provides `All`, `Values`, `Collect`, `AppendSeq`, `Backward`,
-`Sorted`, `SortedFunc`, `SortedStableFunc`, and `Chunk` for iterator production
-and consumption. `maps` provides iterator-based `All`, `Keys`, `Values`,
-`Collect`, and `Insert`. For example, `slices.Sorted(maps.Keys(m))` collects a
-map's keys into a sorted slice.
-
-### Enabling the language feature (`1.23-guide`)
-
-Range over functions requires language version 1.23 or later. Update the module
-with `go get go@1.23`, change only its directive with
-`go mod edit -go=1.23`, or isolate the syntax in a file guarded by
-`//go:build go1.23`.
-
-### Template `else with` (`1.23.0`)
-
-`text/template` accepts `else with`, avoiding a nested `with` when selecting a
-fallback value:
-
-```gotemplate
-{{with .Primary}}
-  {{.}}
-{{else with .Fallback}}
-  {{.}}
-{{else}}
-  unavailable
-{{end}}
-```
-
-### Iterator ranges in templates (`1.24.0`)
-
-`text/template` accepts `range` over iterator functions and integer values.
-
-### Reflection iterators (`1.26.0`)
-
-`reflect.Type` has `Fields`, `Methods`, `Ins`, and `Outs` iterators.
-`reflect.Value` has `Fields` and `Methods`; value iteration yields both field
-or method metadata and its corresponding `Value`.
-
-## Generics, expressions, and literals
-
-### Initialized pointers with `new` (`1.26.0`)
-
-`new` accepts an expression and returns a pointer to a new variable initialized
-with that value. This makes optional pointer fields possible without a
-temporary:
+Methods can declare type parameters after the method name. For example, `(*rand.Rand).N` in `math/rand/v2` accepts any integer type and returns that same type, so `r.N(int32(10))` returns an `int32`.
 
 ```go
-person := Person{Age: new(yearsSince(born))}
-```
+type Box struct{}
 
-### Self-referential generic constraints (`1.26.0`)
-
-A generic type may refer to itself in its own type-parameter list, permitting
-F-bounded constraints:
-
-```go
-type Adder[A Adder[A]] interface {
-	Add(A) A
+func (Box) Wrap[T any](value T) []T {
+    return []T{value}
 }
+
+var values = Box{}.Wrap(42)
 ```
 
-### Generic methods (`1.27.0`)
+(1.27.0)
 
-Methods on non-parameterized receiver types may declare their own type
-parameters. Methods on parameterized types still cannot add type parameters,
-and generic methods cannot implement interface methods.
+Interface methods cannot declare type parameters. To implement an interface method, declare a non-generic method with the required signature.
+
+### Field selectors in struct literals
+
+(1.27)
+
+A keyed struct literal accepts any valid field selector for the struct type. Use a promoted field name directly or a selector path to initialize a field in a named nested struct.
 
 ```go
-type Store struct{}
+type Habitat struct{ Burrow string }
+type Gopher struct{ Habitat }
+type Enclosure struct{ Home Habitat }
 
-func (Store) Identity[T any](value T) T { return value }
+var gopher = Gopher{Burrow: "Burrow #42"}
+var enclosure = Enclosure{Home.Burrow: "Burrow #42"}
 ```
 
-### Broader struct-literal keys (`1.27.0`)
+### Function type inference in assignment contexts
 
-A struct literal key may use any field selector valid for the struct type, not
-only a directly declared top-level field.
+(1.27)
 
-### Function-value type inference (`1.27.0`)
-
-Type inference applies whenever a generic function is assigned or converted to
-a matching function type:
+A destination function type can now infer generic function type arguments in all assignment contexts, including composite literals, conversions, and channel sends.
 
 ```go
 func identity[T any](value T) T { return value }
-var intIdentity func(int) int = identity
-```
 
-## Errors, time, and cancellation
+type IntFunc func(int) int
 
-### Wrapped `driver.Valuer` errors (`1.23.0`)
+var funcs = []IntFunc{identity}
+var fn = IntFunc(identity)
 
-Errors returned by `database/sql/driver.Valuer` are wrapped by `DB.Query`,
-`DB.Exec`, and `DB.QueryRow`, so callers can inspect the original cause with
-`errors.Is` or `errors.As`.
-
-### Strict time-zone offsets (`1.23.0`)
-
-`time.Parse` and `time.ParseInLocation` reject out-of-range time-zone offsets.
-
-### Immediate nil-pointer checks (`1.25.0`)
-
-Dereferencing a possibly nil result before checking its accompanying error now
-panics at the dereference, as the language requires, correcting delayed checks
-present since 1.21. Check the error immediately after the call.
-
-### Type-safe error extraction (`1.26.0`)
-
-`errors.AsType[E]` returns a type-safe matched error value and a boolean:
-
-```go
-if pathErr, ok := errors.AsType[*os.PathError](err); ok {
-	fmt.Println(pathErr.Path)
+func send(ch chan<- IntFunc) {
+    ch <- identity
 }
 ```
 
-### Signal cancellation causes (`1.26.0`)
+## AST, token, and type inspection
 
-`signal.NotifyContext` records an error identifying the received signal as the
-context's cancellation cause, available through `context.Cause`.
+### AST traversal and deprecated package APIs
 
-## Source analysis and generated positions
+(1.25.0)
 
-### Source-analysis APIs (`1.25.0`)
+Use `ast.PreorderStack` when a traversal visitor needs the enclosing-node stack and control over descent. `parser.ParseDir` and the old package-level AST helpers `ast.FilterPackage`, `ast.PackageExports`, `ast.MergePackageFiles`, and `ast.MergeMode` are deprecated.
 
-`ast.PreorderStack` traverses with the enclosing-node stack,
-`token.FileSet.AddExistingFiles` assembles a set from existing files, and
-`types.Var.Kind` plus `types.LookupSelection` expose variable classification
-and selections. AST package-merging APIs and `parser.ParseDir` are deprecated.
+### Reusing token files
 
-### Source-tooling APIs and literal positions (`1.26.0`)
+(1.25.0)
 
-`ast.ParseDirective` parses conventional comments such as `//go:generate`, and
-`token.File.End` returns a file's end position. `ast.BasicLit.ValueEnd` records
-the exact literal end; tools changing `ValuePos` must also update or clear
-`ValueEnd` to avoid formatting differences.
+Use `(*token.FileSet).AddExistingFiles` to assemble a new file set from existing `*token.File` values.
 
-### Relative `//line` paths (`1.27.0`)
+### Type inspection
 
-Relative filenames in `//line` and `/*line*/` directives resolve against the
-directory containing the directive's source file. Generators should make paths
-relative to the generated source file's directory.
+(1.25.0)
 
-## Regular expressions and Unicode
+Use `(*types.Var).Kind` to distinguish package variables, receivers, parameters, results, local variables, and struct fields. Use `types.LookupSelection` to look up a field or method as a `*types.Selection`.
 
-### Unicode category matching (`1.25.0`)
+### End positions for AST literals
 
-`regexp/syntax` accepts `Any`, `ASCII`, `Assigned`, `Cn`, `LC`, and long
-category aliases. Names are matched case-insensitively while spaces,
-underscores, and hyphens are ignored. `unicode.CategoryAliases` exposes aliases,
-and category `C` includes the newly exposed unassigned-code-point category
-`Cn`.
+(1.26.0)
 
-### Unicode 17 (`1.27.0`)
+`ast.BasicLit.ValueEnd` records the parsed literal’s precise end. When relocating a parsed literal by changing `ValuePos`, update or clear `ValueEnd` so formatting uses consistent positions.
 
-The `unicode` package and system-wide Unicode support use Unicode 17 rather
-than Unicode 15.
+### Type aliases in go/types
+
+(1.27.0)
+
+The `gotypesalias` GODEBUG setting was removed. `go/types` always represents aliases with `*types.Alias` nodes.
+
+## Reflection, templates, time, and identifiers
+
+### Reflection pointers for strings
+
+(1.23.0)
+
+`reflect.Value.Pointer` and `reflect.Value.UnsafePointer` now accept values of kind `reflect.String`.
+
+### Reflection iterators
+
+(1.26.0)
+
+Use `reflect.Type.Fields`, `Methods`, `Ins`, and `Outs` to iterate over type information. The value iterators yield both reflection metadata and a value, as in `for field, value := range v.Fields() { fmt.Println(field.Name, value) }` for a struct value `v`.
+
+### Integer and iterator ranges in templates
+
+(1.24.0)
+
+`text/template` can range over integers and iterator functions. For example, `{{range 3}}{{.}}{{end}}` renders `012`.
+
+### Time-zone offset validation
+
+(1.23.0)
+
+`time.Parse` and `time.ParseInLocation` now reject out-of-range time-zone offsets.
+
+### Standard-library UUIDs
+
+(1.27)
+
+Use the new `uuid` package to generate and parse UUIDs.
+
+## Unicode and numeric behavior
+
+### Unicode property matching
+
+(1.25.0)
+
+In regex property classes `\p{...}` and `\P{...}`, names are case-insensitive and ignore spaces, underscores, and hyphens, so `\p{lowercase-letter}` matches `\p{Ll}`. Accepted names include `Any`, `ASCII`, `Assigned`, `Cn`, and `LC`.
+
+### Unicode categories
+
+(1.25.0)
+
+`unicode.CategoryAliases` provides long names such as `Letter`. The new `unicode.Cn` and `unicode.LC` tables match unassigned code points and cased letters respectively, and `unicode.C` now includes `Cn`.
+
+### Unicode 17 tables
+
+(1.27.0)
+
+Unicode tables and Unicode-aware operations across the standard library now use Unicode 17 data, up from Unicode 15.
+
+### Fused arithmetic on AMD64
+
+(1.25.0)
+
+With `GOAMD64=v3` or higher, fused multiply-add can change exact floating-point results. Use `float64(a*b) + c` to force the intermediate rounding for `float64` operands.
+
+## Experimental vector operations
+
+### Portable and architecture-specific SIMD
+
+The experimental `simd` package provides architecture-independent SIMD operations (1.27). Build with `GOEXPERIMENT=simd` for both portable `simd` and architecture-specific `simd/archsimd` (1.27.0). The latter revises its amd64 API and adds 128-bit vectors for ARM64 Neon and WebAssembly. Some amd64 processors also support 256- and 512-bit vectors (1.27.0).
+
+In Go 1.26.0, build with `GOEXPERIMENT=simd` to use the experimental `simd/archsimd` package on amd64, exposing architecture-specific 128-, 256-, and 512-bit vectors such as `archsimd.Int8x16` and `archsimd.Float64x8`.

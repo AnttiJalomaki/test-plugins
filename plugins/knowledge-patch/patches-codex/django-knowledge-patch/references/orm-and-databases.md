@@ -1,218 +1,259 @@
 # ORM and Databases
 
-## Declare composite primary keys
+## Database connections
 
-Create a virtual `pk` with component field names. Instance primary keys are tuples, and tuple
-assignment and lookup follow declaration order (5.2-guide).
+### MySQL connection encoding (5.2)
 
-```python
-class OrderLineItem(models.Model):
-    pk = models.CompositePrimaryKey("product_id", "order_id")
-    product = models.ForeignKey(Product, on_delete=models.CASCADE)
-    order = models.ForeignKey(Order, on_delete=models.CASCADE)
+MySQL connections default to `utf8mb4`. Set `DATABASES["default"]["OPTIONS"]["charset"] = "utf8mb3"` if a legacy database needs the previous connection encoding.
 
-item = OrderLineItem.objects.get(pk=(1, "A755H"))
-```
+### Oracle connection pooling (5.2)
 
-Reusable code should inspect `_meta.pk_fields`; component fields keep `primary_key=False`.
+Enable Oracle connection pooling with `"OPTIONS": {"pool": True}` in the database configuration. The backend requires `oracledb` 2.3.0 or later.
 
-## Respect composite-key migration and relation limits
+## Fetching and saving model fields
 
-Django cannot migrate a model to or from a composite primary key or add or remove its components.
-Perform the backend-specific schema change separately, then synchronize Django state with
-`--fake` or `SeparateDatabaseAndState` (5.2-guide).
+### Fetching missing model fields (6.1)
 
-Foreign keys, generic relations, and the admin do not support a composite-key model. The internal
-`ForeignObject` workaround creates no columns, constraint, or index, and ignores `on_delete`; do
-not mistake it for database-enforced referential integrity.
-
-## Validate and express composite keys
-
-The virtual `pk` is omitted from `ModelForm`s. `clean_fields(exclude={"pk"})` does not exclude the
-components, while `validate_unique(exclude={"pk"})` skips the composite uniqueness check.
-
-Most functions that require one expression raise `ValueError` for a composite `pk`.
-`Count("pk")` is supported. Custom expressions can opt into composite values with
-`allows_composite_expressions` (since 5.2). `QuerySet.raw()` supports composite-key models, and a
-subquery returning a composite key can feed lookups such as `__exact` as well as `__in`
-(since 6.0).
-
-## Configure database connections
-
-SQLite database `OPTIONS` accepts `init_command` for connection-time pragmas and
-`transaction_mode` for transaction behavior (since 5.1). SQLite also permits `CharField` without
-`max_length`, using its unlimited `VARCHAR` support (since 5.2).
-
-MySQL connections default to `utf8mb4` (since 5.2). A legacy database can explicitly request
-`utf8mb3` in `OPTIONS`. Enable Oracle connection pooling with the `"pool"` database option.
-
-## Define PostgreSQL indexes, search, and extensions
-
-`BTreeIndex` exposes PostgreSQL index deduplication through `deduplicate_items` (since 5.1):
+Set the behavior with `QuerySet.fetch_mode()`. `FETCH_ONE` keeps the existing per-instance behavior, `FETCH_PEERS` fetches the missing field for peer instances from the same queryset, and `FETCH_RAISE` raises `FieldFetchBlocked` on access to a missing field.
 
 ```python
-from django.contrib.postgres.indexes import BTreeIndex
-
-index = BTreeIndex(
-    fields=["status"],
-    deduplicate_items=True,
-)
+articles = Article.objects.only("id").fetch_mode(FETCH_PEERS)
 ```
 
-`Lexeme` builds escaped full-text search terms and combines them with `&`, `|`, and `~`; it also
-supports prefix matching and weighting (since 6.0). PostgreSQL extension migration operations
-accept `hints` for database routers. PostgreSQL fields, indexes, and constraints run checks to
-ensure `django.contrib.postgres` is installed.
+### Deferred-field peer loading (2026-11-django-release-notes)
 
-## Use window frames and transformed ordering
+With `FETCH_PEERS`, accessing a deferred field now preserves peer values changed in memory or loaded explicitly with `refresh_from_db(fields=...)`. The fetch also handles peers whose database rows have been deleted.
 
-`RowRange` permits positive `start` and negative `end` values. Both `RowRange` and `ValueRange`
-accept `exclusion` to omit rows, groups, or ties from a frame (since 5.1).
+### Field values after saving expressions (6.0)
 
-`QuerySet.order_by()` can order by annotation transforms, including `JSONObject` keys and
-`ArrayAgg` indexes. PostgreSQL 16+ accepts `generic_plan` in `QuerySet.explain()` (since 5.1),
-while PostgreSQL 17 adds `memory` and `serialize` explain options (since 5.2).
+After `save()`, Django refreshes generated fields and fields assigned expressions on SQLite, PostgreSQL, and Oracle. On MySQL and MariaDB, it defers those fields and fetches their values when accessed.
 
-## Preserve projection order
+### Forced updates with no matching row (6.0)
 
-`values()` and `values_list()` produce `SELECT` columns in call-site expression order (since 5.2).
-This makes operations such as `union()` predictable. Do not reintroduce the former field/extra/
-annotation grouping in compatibility code.
+Catch `Model.NotUpdated` when a forced update such as `instance.save(force_update=True)` affects zero rows.
 
-At the 7.0 boundary, `values_list(flat=True)` without a field name raises `TypeError`; name the
-single projected field explicitly.
+### Repeatable field save hooks (6.0)
 
-## Build aggregate and JSON expressions
+A single model save can call `Field.pre_save()` more than once. Keep custom implementations idempotent and free of side effects.
 
-`JSONArray` constructs a JSON array from field names or expressions (since 5.2). SQLite
-`JSONField` queries support negative array indexes (since 6.0).
+### Bulk creation with related primary keys (6.0.8)
 
-`StringAgg` is in `django.db.models` and works across supported backends (6.0-guide). Its
-`delimiter` is an expression, so wrap a literal delimiter in `Value()`:
+On databases that support returning rows from bulk inserts, `bulk_create()` now works when you assign a related object that supplies the primary key, then save that object before the bulk insert.
+
+### Database-enforced foreign-key deletion (6.1)
+
+Set `ForeignKey.on_delete` to `DB_CASCADE`, `DB_SET_NULL`, or `DB_SET_DEFAULT` to have the database apply the deletion action.
 
 ```python
-from django.db.models import StringAgg, Value
-
-chapters = StringAgg("chapter", delimiter=Value(","))
+category = models.ForeignKey("Category", on_delete=models.DB_CASCADE)
 ```
 
-`Aggregate` accepts `order_by` only when its class sets `allow_order_by=True` (since 6.0).
-PostgreSQL `OrderableAggMixin` is deprecated. Single-argument built-in aggregates raise
-`TypeError` when called with the wrong number of arguments (since 5.2).
+### Custom field cache names (5.1)
 
-`AnyValue` returns an arbitrary non-null input value on SQLite, MySQL, Oracle, and PostgreSQL 16+
-(since 6.0). Use it only where an arbitrary representative is semantically valid.
+Implement the `cache_name` cached property in custom `FieldCacheMixin` subclasses that override the deprecated `get_cache_name()` method.
 
-The 6.1 development API adds UUID4 and UUID7 database functions, bitwise aggregates across all
-supported databases, and deterministic-queryset detection. Use the detection result when a stable
-ordering is required rather than assuming an unordered queryset is deterministic.
+## JSON, binary, and character fields
 
-## Validate constraints and generated expressions
+### Encoded JSON literals (5.1)
 
-Set `Expression.constraint_validation_compatible` when a custom expression must be ignored during
-constraint validation (since 5.1). Constraints can validate expressions using `GeneratedField`,
-and custom PostgreSQL set-returning expressions can set `set_returning` (since 5.2).
+Pass Python values such as `{"enabled": True}` to `JSONField`, its lookups, and expressions. Support for supplying the same value as an already encoded JSON literal has been removed.
 
-Explicit `UniqueConstraint.violation_error_code` and `violation_error_message` values are honored
-even for an unconditional field-based constraint (since 5.2). Constraints implement a registered
-`check()` method (since 6.0).
+### Explicit JSON null (6.1)
 
-A multi-column `ForeignObject` with multiple `from_fields` triggers a system-check error when used
-in an index, constraint, or `unique_together` (since 6.0).
+Use `JSONNull` when an ORM expression needs an explicit JSON `null` value for a `JSONField`.
 
-## Make state-only constraint changes
+### Queries for top-level JSON nulls (deprecation-roadmap)
 
-`AlterConstraint` updates migration state without dropping or recreating the database constraint
-(5.2-guide). `makemigrations` uses it for state-only changes such as
-`violation_error_message`. Test both state and live schema so a state-only migration is not
-mistaken for database enforcement work.
-
-Custom migration operations can set `Operation.category`; `makemigrations` displays the category's
-symbol for the operation (since 5.1). A squashed migration may be re-squashed before becoming a
-normal migration (since 6.0).
-
-## Read database-computed values after saving
-
-After `save()`, `GeneratedField` values and fields assigned database expressions immediately hold
-the returned database value on SQLite, PostgreSQL, and Oracle (6.0-guide). MySQL and MariaDB mark
-them deferred; first access transparently refreshes the value.
-
-A forced update affecting no rows raises the model-specific `Model.NotUpdated`, not
-`DatabaseError` (since 6.0). `Field.pre_save()` may execute more than once in one save, so custom
-implementations must be idempotent and free of one-time side effects.
-
-## Handle files and related objects during bulk operations
-
-Saving a `FileField` value without a name raises `FieldError` (since 5.1). After an `ImageField`
-save, Django does not force a dimension refresh; storage that resizes the image can leave
-`width_field` and `height_field` stale.
-
-Django 6.0.8 fixes a 6.0 regression in which `bulk_create()` could crash on databases returning
-rows from bulk inserts when an assigned related object supplying the primary key was saved only
-after assignment. Use 6.0.8 or later for that object-assignment pattern.
-
-## Control fetching and referential actions
-
-The 6.1 development API adds `QuerySet.fetch_mode()` for access to unloaded fields:
-
-- `FETCH_ONE` fetches only the accessed instance, preserving earlier behavior.
-- `FETCH_PEERS` fetches the missing field for peer instances from the same queryset.
-- `FETCH_RAISE` raises `FieldFetchBlocked` instead of performing the fetch.
-
-Choose a mode around query-count and lazy-loading expectations, and test serialization code that
-may touch deferred fields implicitly.
-
-`ForeignKey.on_delete` also accepts `DB_CASCADE`, `DB_SET_NULL`, and `DB_SET_DEFAULT` in the 6.1
-development API, delegating those actions to the database. Treat adoption as a schema and
-migration decision, not just a Python callback substitution.
-
-## Validate binary values strictly
-
-`BinaryField` uses strict Base64 validation in the 6.1 development API. Inputs accepted only by
-permissive decoding are rejected; validate or normalize external payloads before field cleaning.
-
-## Implement third-party backends
-
-`BaseDatabaseOperations.adapt_decimalfield_value()` is a no-op returning its input (since 5.2).
-Backends must not rely on it for decimal adaptation.
-
-Since 6.0, schema editors do not add `CASCADE` to column drops. Backend return hooks change as
-follows:
-
-- `return_insert_columns()` becomes `returning_columns()`.
-- `fetch_returned_insert_rows()` becomes `fetch_returned_rows(cursor, returning_params)`.
-- `fetch_returned_insert_columns()` is removed.
-- A backend supporting UPDATE returning can set `can_return_rows_from_update=True`.
-
-`BaseDatabaseCreation.create_test_db(serialize)` is deprecated; use
-`serialize_db_to_string()`. `BaseDatabaseOperations.field_cast_sql()` is removed.
-
-## Return SQL parameters as tuples
-
-Custom lookup and expression implementations of `as_sql()`, `process_lhs()`, and `process_rhs()`
-must return parameters as a tuple (since 6.0). Unpacking remains compatible with older list
-results:
+In Django 7.0, an exact lookup with `None` on a `JSONField` matches SQL `NULL`. Pass `JSONNull()` to match a top-level JSON `null`.
 
 ```python
-params = (*lhs_params, *rhs_params)
-return sql, params
+from django.db.models import JSONNull
+
+sql_nulls = Event.objects.filter(data=None)
+json_nulls = Event.objects.filter(data=JSONNull())
 ```
 
-Test the parameter container type as well as the SQL string in custom backend and ORM-extension
-tests.
+### Negative JSON indexes on SQLite (6.0)
 
-## Remove old extension hooks
+Use negative array indexes in SQLite `JSONField` paths, for example `Event.objects.filter(**{"data__tags__-1": "active"})`.
 
-Do not depend on joining-column fallbacks, removed `ForeignObject` and `ForeignObjectRel`
-joining-column methods, `Prefetch.get_current_queryset()`, singular `get_prefetch_queryset()`,
-`FieldCacheMixin.get_cache_name()`, or `FileSystemStorage.OS_OPEN_FLAGS` on 6.0. Use the current
-plural prefetch API and supported field/storage extension points.
+### Strict Base64 validation for binary fields (6.1)
 
-## Use asynchronous pagination
+`BinaryField` now validates Base64 input strictly, so malformed Base64 strings can fail where they previously decoded.
 
-`AsyncPaginator` and `AsyncPage` are async counterparts to `Paginator` and `Page` (since 6.0).
-Await their async operations in async code. Passing `orphans >= per_page` is deprecated for both
-sync and async paginators and becomes unsupported at the 7.0 boundary.
+### Unlimited SQLite character fields (5.2)
 
-Column aliases and annotation names containing `%` are also deprecated in 6.0 and become an
-immediate `ValueError` at that boundary.
+SQLite allows `models.CharField()` without `max_length`, creating an unlimited `VARCHAR` column.
+
+## Query expressions, ordering, and plans
+
+### Window frame bounds and exclusions (5.1)
+
+`RowRange(start=1, end=3)` selects following rows, and `RowRange(start=-3, end=-1)` selects preceding rows. Both `RowRange` and `ValueRange` accept `exclusion` to exclude the current row, a peer group, or ties from the frame.
+
+### Ordering by annotation transforms (5.1)
+
+An `order_by()` path can traverse an annotation such as a `JSONObject` key or an `ArrayAgg` index.
+
+```python
+from django.db.models.functions import JSONObject
+
+queryset = queryset.annotate(sort_data=JSONObject(name="name")).order_by("sort_data__name")
+```
+
+### Set-returning ORM expressions (5.2)
+
+Set `set_returning = True` on an expression that wraps a set-returning function to force subquery evaluation and preserve the rows produced by the function.
+
+### Composite ORM expressions (5.2)
+
+Set `allows_composite_expressions = True` on an expression that can consume a multi-column value such as a composite primary key.
+
+### Composable PostgreSQL search terms (6.0)
+
+Use `django.contrib.postgres.search.Lexeme` for automatically escaped full-text search terms that support prefix matching and weighting. Terms compose with `&`, `|`, and `~`, for example `Lexeme("django") & ~Lexeme("flask")`.
+
+### UUID generation in database queries (6.1)
+
+Use the `UUID4` and `UUID7` database functions to generate version 4 and version 7 UUIDs in SQL.
+
+### PostgreSQL generic query plans (5.1)
+
+Use `queryset.explain(generic_plan=True)` on PostgreSQL 16 or later to request a generic plan.
+
+### Additional PostgreSQL explain options (5.2)
+
+On PostgreSQL 17 or later, `QuerySet.explain()` accepts `memory` and `serialize`.
+
+### Percent signs in query aliases (deprecation-roadmap)
+
+In Django 7.0, a percent sign in a column or annotation alias raises `ValueError`. Use a name such as `completion_pct`.
+
+### Field names for flat query results (deprecation-roadmap)
+
+In Django 7.0, `values_list(flat=True)` raises `TypeError` without an explicit field. Use `queryset.values_list("pk", flat=True)` to retrieve primary keys.
+
+## Aggregation
+
+### PostgreSQL aggregate ordering (5.2)
+
+Use `order_by=` in `ArrayAgg`, `JSONBAgg`, and PostgreSQL’s `StringAgg`. Their `ordering=` keyword is deprecated.
+
+### Cross-backend string aggregation (6.0)
+
+Import `StringAgg` from `django.db.models`. Pass a literal delimiter as `Value(", ")`, for example `StringAgg("title", delimiter=Value(", "), order_by="title")`. The PostgreSQL-specific class and its plain-string delimiter syntax are deprecated.
+
+### Ordering custom aggregates (6.0)
+
+Set `allow_order_by = True` on an `Aggregate` subclass whose SQL function accepts ordering. Custom PostgreSQL aggregates can migrate from the deprecated `OrderableAggMixin` to this API.
+
+### Arbitrary non-null aggregate values (6.0)
+
+`django.db.models.AnyValue("label")` selects an arbitrary non-null input value. It is supported on SQLite, MySQL, Oracle, and PostgreSQL 16 or newer.
+
+### Bitwise aggregates (6.1)
+
+Bitwise aggregation over rows is available on multiple database backends.
+
+## Composite primary keys and relations
+
+### Composite primary-key migrations (5.2-guide)
+
+`makemigrations` can detect changes to an existing table’s composite key even when Django cannot apply the generated operations. Apply backend-specific SQL first and record the generated migration with `migrate --fake`, or pair the SQL and state operations in `SeparateDatabaseAndState`.
+
+### Relations to composite primary keys (5.2-guide)
+
+Use `ForeignObject` with explicit local columns to join to a composite key. This internal API supplies the ORM join, so manage the columns, constraints, indexes, and deletion behavior separately.
+
+```python
+from django.db import models
+
+
+class LineItemNote(models.Model):
+    order_id = models.CharField(max_length=20)
+    product_id = models.IntegerField()
+    item = models.ForeignObject(
+        "OrderLineItem",
+        from_fields=("order_id", "product_id"),
+        to_fields=("order_id", "product_id"),
+        on_delete=models.DO_NOTHING,
+    )
+```
+
+### Multi-column relation checks (6.0)
+
+An index, constraint, or `unique_together` entry naming a `ForeignObject` with multiple `from_fields` now fails system checks. Specify the component fields directly.
+
+### Composite-key queries (6.0)
+
+`QuerySet.raw()` supports models with composite primary keys. Subqueries returning a composite key can also be used with lookups such as `pk__exact`.
+
+### Database functions on composite keys (5.2-guide)
+
+`Count("pk")` accepts a composite key. A function that needs a single column, such as `Max`, raises `ValueError` for `"pk"` and can take a component field such as `Max("order_id")`.
+
+### Composite primary keys in model forms (5.2-guide)
+
+Include editable component fields in a `ModelForm` to accept their values. Listing the virtual `pk` in `Meta.fields` raises `FieldError`.
+
+### Composite primary-key validation exclusions (5.2-guide)
+
+Pass the component field names in `exclude` to `Model.clean_fields()`. To skip composite-key uniqueness validation, pass `exclude={"pk"}` to `Model.validate_unique()`.
+
+### Discovering primary-key fields (5.2-guide)
+
+Use `Model._meta.pk_fields` to get the fields that make up a primary key. It returns a one-element list for a single-column key and includes each component field for a composite key.
+
+## Constraint validation
+
+### Expression constraint validation (5.1)
+
+Set `constraint_validation_compatible = False` on an expression wrapper to omit the wrapper during model constraint validation.
+
+### Unique constraint error overrides (5.2)
+
+`UniqueConstraint` now honors explicit `violation_error_code` and `violation_error_message` when validating unconditional constraints declared with `fields`.
+
+### REST framework uniqueness validation (5.2-guide)
+
+Django REST framework 3.16 improves generated serializer validators for `UniqueConstraint` declarations involving nullable fields or a `condition`.
+
+## Migrations and schema changes
+
+### Routing PostgreSQL extension migrations (6.0)
+
+`CreateExtension` and its built-in subclasses accept `hints` for database routing, for example `UnaccentExtension(hints={"model_name": "article"})`.
+
+### Re-squashing migrations (6.0)
+
+`squashmigrations` can squash migrations that still have `replaces` entries, so you can generate another squash before transitioning the previous squash to a normal migration.
+
+### Migration serialization (6.0)
+
+Migration serialization supports `zoneinfo.ZoneInfo` instances and deconstructible objects whose keyword argument names are invalid Python identifiers.
+
+### Dependencies when dropping columns (6.0)
+
+The base and PostgreSQL schema editors now drop columns without `CASCADE`. Drop dependent objects such as unmanaged views before removing the column.
+
+## Custom SQL and database backend hooks
+
+### Parameters from custom SQL expressions (6.0)
+
+Return a tuple of parameters from custom `as_sql()`, `process_lhs()`, and `process_rhs()` methods. Use `(*lhs_params, *rhs_params)` to combine inputs that may be lists on older Django versions.
+
+### Decimal adaptation in database backends (5.2)
+
+`BaseDatabaseOperations.adapt_decimalfield_value()` returns the supplied value unchanged. Custom backends that need decimal adaptation must implement it in their backend hook.
+
+### Database backend returning hooks (6.0)
+
+Custom backends should rename `return_insert_columns()` to `returning_columns()` and consolidate the old fetch hooks into `fetch_returned_rows(cursor, returning_params)`. Set `DatabaseFeatures.can_return_rows_from_update = True` if the backend supports `UPDATE … RETURNING`.
+
+### Custom field placeholder hooks (deprecation-roadmap)
+
+Django 7.0 removes the compatibility shim that let `Field.get_placeholder_sql()` call a custom field’s legacy `get_placeholder()` method. Implement `get_placeholder_sql()` for custom SQL placeholders.
+
+### Test database creation (deprecation-roadmap)
+
+Django 7.0 removes the `serialize` keyword from `BaseDatabaseCreation.create_test_db()`. Drop it from calls to the method and update custom backend overrides.

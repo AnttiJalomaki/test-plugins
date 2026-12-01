@@ -2,9 +2,9 @@
   "patch": "neo4j-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T12:42:32Z",
+  "built_at": "2026-12-01T00:41:43Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "2025.06": {
@@ -17,17 +17,47 @@
       "codex": "gaps",
       "build": "included"
     },
+    "5.26.26": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "2026.05.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "2026.05.0-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "2026.06.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "server-changes": {
+    "2026.06.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026.07.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026.07.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "breaking-changes": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "database-release-notes": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -37,16 +67,34 @@
       "codex": "gaps",
       "build": "included"
     },
-    "breaking-changes": {
+    "operations-breaking-changes": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "operations-changes": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "2026.07.1": {
+    "operations-deprecations": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "server-changes": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-neo4j-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "2026.05.0-update-2",
+    "2026.07.1"
+  ]
 }

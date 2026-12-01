@@ -1,194 +1,94 @@
 # Access and operations
 
-## eCommerce Americas v4
+## eCommerce Americas
 
-### Scope and origin
+### Version 4 scope
 
-Version 4 covers product discovery, duty and tax calculation, labels,
-manifests, tracking, and returns for domestic and international packages. It
-supports the eCommerce Americas product portfolio only when the package
-originates in the United States or Canada.
+Use this API for domestic and international packages originating in the United States or Canada. It covers product selection, duty and tax calculation, shipping and return labels, manifesting, and tracking.
 
-### Compatibility and integration keys
+### Sandbox and production setup
 
-Within an existing API version, treat the following as backward-compatible:
+Use `https://api-sandbox.dhlecs.com` for tests and `https://api.dhlecs.com` for production. Sandbox labels and manifests are sandbox-only, and production setup must account for potentially different Sold-To and Pick-up account numbers, accessible pickups and distribution centers, API products, and permitted content-category codes.
 
-- new optional request or query fields;
-- additional response fields;
-- property reordering;
-- new methods; and
-- new resources.
+### Stable identifiers and product names
 
-Clients must tolerate those changes. Use product codes, error codes, and event
-IDs as integration keys rather than mutable names or descriptions.
+Select products by product ID and key error and tracking logic on error codes and event IDs. Display names and descriptions can change, as with the March 2026 removal of SmartMail (SM) from domestic and return product names.
 
-### Environments and production verification
+### In-version compatibility
 
-Use `https://api-sandbox.dhlecs.com` for testing and
-`https://api.dhlecs.com` for production. Labels and manifests do not cross
-environments. Pickup access, products, capacity, account master data,
-distribution centers, and allowed content categories can also differ. Verify
-the production setup independently before launch.
+Clients must tolerate new and reordered response properties within v4. New optional request properties or query parameters, HTTP methods, and resources are also treated as backwards-compatible additions.
 
-### Errors, throttling, network, and TLS
+### Error-code lookup
 
-Error responses link to
-`https://api.dhlecs.com/docs/errors/<error-code>`. Two independent rate limits
-can return `429`, with distinct error details:
+Error responses include a documentation URL formed by appending the full error code to `https://api.dhlecs.com/docs/errors/`, for example `https://api.dhlecs.com/docs/errors/400.0204003`.
 
-- Spike Arrest limits parallel requests to a resource.
-- Quota Violation limits account-specific weekly volume across resources.
+### Concurrent request limits and weekly quotas
 
-Integrations need queue-and-retry handling for both. The References published
-new inbound and outbound IP addresses for sandbox and production effective
-August 18, 2026, together with supported TLS cipher versions. Network
-allowlists and TLS policy should be checked against those reference values
-before connecting.
+Spike arrest limits concurrent requests to a single resource, while a client-specific weekly quota limits request volume for a resource or group of resources. Both conditions return HTTP 429 with distinct detailed error codes, so inspect the body to distinguish the exhausted limit.
 
-## Location Finder v1
+### Network allowlists and TLS
 
-### Endpoint, access, and quota
+Use the inbound and outbound IP address lists effective August 18, 2026 for the appropriate sandbox or production environment. Consult the supported TLS cipher list in References when configuring clients.
 
-The production API is GET-only at
-`https://api.dhl.com/location-finder/v1`. Every call requires an approved
-app's key in the `DHL-API-Key` header.
+### Domestic and international schemas
 
-```bash
-curl --get 'https://api.dhl.com/location-finder/v1/find-by-address' \
-  -H 'DHL-API-Key: ApiKeyPasteHere' \
-  --data-urlencode 'countryCode=GB' \
-  --data-urlencode 'addressLocality=London'
-```
+Product Finder and Label publish separate domestic and international request and response schemas. Use the schema for the applicable shipment type when building requests and parsing responses.
 
-New access starts at 500 calls per day. Higher limits require an app upgrade
-request, and exhausted limits return HTTP `429`.
+## Unified Location Finder
 
-### Provider coverage and country errors
+### Production access and daily quota
 
-Post & Parcel and eCommerce coverage includes `AT`, `BE`, `BG`, `CY`, `CZ`,
-`DE`, `DK`, `EE`, `ES`, `FI`, `FR`, `GB`, `GR`, `HR`, `HU`, `IT`, `LT`, `LU`,
-`LV`, `NL`, `NO`, `PL`, `PT`, `RO`, `SE`, `SI`, and `SK`. Express has a
-separate, much broader country set.
+Send GET requests to `https://api.dhl.com/location-finder/v1` with the approved app's Consumer Key in `DHL-API-Key`. Initial access allows 500 calls per day and exhaustion returns HTTP 429. Use **My Apps → Request Upgrade** on the app's API listing to ask for a higher limit.
 
-A syntactically valid but uncovered country code can return `200` with no
-locations. An invalid country code returns `400`.
+## MyDHL Express
 
-### Location Data terms
+### Access and test quota
 
-The Location Data terms allow publishing, display, or other use only in
-connection with other logistics or transportation providers' location data.
-When doing so, show all DHL locations returned for the address; do not select
-or recommend individual locations contrary to DHL's interests.
+Obtain API credentials for an active Express customer account and send HTTP Basic authentication preemptively. Use `https://express.api.dhl.com/mydhlapi/test` for testing, where each set of credentials gets 500 service invocations per day, and `https://express.api.dhl.com/mydhlapi` for production.
 
-Do not store or modify Location Data. Competitive analysis or derivation
-requires prior written consent.
+### Request validation
 
-## MyDHL API
+MyDHL checks the request schema before applying business rules and returns validation errors in the service result message.
 
-### Account, authentication, and environments
+### Product, Rating, and Landed Cost data use
 
-MyDHL API requires an active DHL Express customer account. Use pre-emptive
-HTTP Basic authentication with issued credentials. Test requests use
-`https://express.api.dhl.com/mydhlapi/test`, and production requests use
-`https://express.api.dhl.com/mydhlapi`. Test credentials are limited to 500
-service invocations per day.
-
-### Product selection and validation
-
-`Product` is the lightweight one-piece capability lookup. `Rating` adds
-account rates, value-added services, and estimated delivery. DHL recommends
-rating before shipment creation so that only eligible products and services
-are submitted.
-
-Requests first undergo schema/cardinality validation and then business-rule
-validation. Findings are returned in the operation's result message. JSON
-must not begin with a byte-order mark.
-
-### Quote and data-use constraints
-
-Rates and transit promises are indicative and can differ from the tendered
-shipment. They may omit duties, taxes, customs charges, surcharges, or fees.
-Product and Rating data must not be stored, modified, or disclosed to third
-parties without prior written consent.
-
-Landed Cost requires an item catalogue containing customs data such as HS
-codes, plus supplied values such as freight and insurance.
+The API terms prohibit storing or modifying Product or Rating data and require prior written consent for third-party disclosure or competitive analysis and derivation. Landed Cost is offered to business customers, and its terms prohibit repackaging or reselling the service or its data and building a database from its results.
 
 ## Parcel Germany Shipping v2
 
-### Scope and merchant eligibility
+### Shipment scope and production access
 
-Shipping v2 creates and manages labels and export documents for goods
-shipments originating in Germany, domestically or to another country. It
-cannot create documents for shipments originating abroad.
+Use Parcel Germany Shipping for domestic shipments from Germany and exports from Germany. Production requires a business shipping contract, an active Business Customer Portal account, and explicit approval for the app in Production (Europe). Customer (Integration) Testing needs no further approval and is open to testers without a business account.
 
-It is designed for Post & Parcel Germany business customers with a contract,
-a Business Customer Portal account, and typically more than 200 shipments per
-year. Lower-volume senders without an EKP use the private-customer shipping
-API.
+### Environment URLs and key activation
 
-### Billing numbers and service eligibility
+Use `https://api-sandbox.dhl.com/parcel/de/shipping/v2/` for sandbox and `https://api-eu.dhl.com/parcel/de/shipping/v2/` for production. A key can serve both if both environments are enabled on the same app. During the platform migration, the portal advises that newly issued keys may only become usable at 00:00 CEST.
 
-The 14-character `billingNumber` has no separators and consists of:
+### OAuth2 and legacy Basic authentication
 
-1. the ten-digit EKP;
-2. the two-character procedure/product; and
-3. a numeric or alphabetic participation, `00`–`99` or `AA`–`ZZ`.
+The app is automatically assigned the Authentication API. Exchange the app key and secret and the Business Customer Portal username and password for an access token, then send it as `Authorization: Bearer <token>`. Basic authentication remains available in v2 with the portal credentials and an additional `dhl-api-key` header. Future major versions will drop Basic authentication.
 
-```text
-1234567890 + 53 + 01 = 12345678905301
+```sh
+curl 'https://api-sandbox.dhl.com/parcel/de/account/auth/ropc/v1/token' \
+  --data-urlencode 'grant_type=password' \
+  --data-urlencode 'username=user-valid' \
+  --data-urlencode 'password=SandboxPasswort2023!' \
+  --data-urlencode "client_id=${PARCEL_API_KEY}" \
+  --data-urlencode "client_secret=${PARCEL_API_SECRET}"
 ```
 
-Integrations must allow multiple billing numbers or participations. Merchants
-can use them to separate locations, seasons, terms, or services such as
-GoGreen. The request's `product` is validated against the procedure; service
-availability also depends on the product, user permissions, and mutually
-exclusive combinations.
+### Connectivity and SOAP migration
 
-### OAuth 2, credentials, and rotation
+`GET /` on the shipping base URL returns the version without an access token. A successful response there leaves the credentials for protected operations untested. Migrate integrations to REST v2. The published sunset dates were May 31, 2024 for GKV SOAP 1.x, May 31, 2025 for SOAP 2.x, May 31, 2026 for SOAP 3.x, and September 30, 2024 for the REST v1 pilot.
 
-Obtain an OAuth 2 access token from the separately assigned Post & Parcel
-Germany Authentication API by sending the Business Customer Portal username
-and password with the app API key and secret. Use the token as
-`Authorization: Bearer ...`.
+### System users and billing permissions
 
-```bash
-curl -X POST https://api-sandbox.dhl.com/parcel/de/account/auth/ropc/v1/token \
-  -d 'grant_type=password' -d 'username=...' -d 'password=...' \
-  -d 'client_id=...' -d 'client_secret=...'
-```
+Use a system user for production automation. System users are API-only and their passwords last 365 days. Personal-user passwords last 90 days. The user's Business Customer Portal group profile determines which billing numbers the API accepts, and marketplace integrations configure these settings per merchant.
 
-Basic Auth plus the `dhl-api-key` header remains a v2 alternative, but it is
-slated for removal in a future major version. A production integration should
-use a non-interactive system user. Its portal password expires after 365 days,
-compared with 90 days for a personal user. A newly created API key may not
-become usable until 00:00 CEST.
+### Error and warning responses
 
-### Environments, access, and retired transports
+From 2.1.10, `status` carries the same value as `statusCode`. Some technical error bodies can differ from the documented schema, and errors or warnings may echo request values.
 
-Use `https://api-sandbox.dhl.com/parcel/de/shipping/v2/` for integration
-testing and `https://api-eu.dhl.com/parcel/de/shipping/v2/` for production.
-Production access requires explicit approval after successful sandbox use.
+### Schema updates for generated clients
 
-REST v2 is active. GKV SOAP 1.x and 2.x are retired, and GKV SOAP 3.x reached
-its stated sunset on May 31, 2026.
-
-### Resources, arrays, and validation
-
-- `GET /` checks the version.
-- `POST /orders` validates or creates shipments.
-- `GET /orders` retrieves documents.
-- `DELETE /orders` cancels shipments.
-- `POST /manifests` closes out shipments, and `GET /manifests` retrieves
-  manifests.
-- `GET /labels` follows the label URL returned by `POST /orders`.
-
-For an array request, response entries preserve request order. A one-entry
-request still returns a one-entry array. Use `validate=true` to check fields
-and business rules without creating the shipment.
-
-### Schema and version-check migration
-
-The version check does not disclose patch-level updates. `officeOfOrigin` is
-deprecated. Follow the corrected `GET /labels`, `GET /manifests`,
-`shippingConditions`, and `product` schemas.
+For 2.1.13, refresh generated clients for the corrected `GET /labels` response type and `GET /manifests` response shape, the corrected `shippingConditions` enum, and the new `product` enum. `officeOfOrigin` is deprecated.

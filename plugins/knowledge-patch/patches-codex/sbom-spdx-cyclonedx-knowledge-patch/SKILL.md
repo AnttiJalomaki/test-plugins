@@ -8,201 +8,209 @@ metadata:
 ---
 
 
-# SBOM: SPDX and CycloneDX Knowledge Patch
+# SBOM: SPDX and CycloneDX
 
-Use this skill when authoring, reviewing, converting, or validating SPDX or
-CycloneDX documents. Start from the document's declared format and version,
-then apply the matching model, serialization, and conformance rules. Do not
-infer semantic conformance from a successful JSON Schema pass.
+Use this skill when creating, converting, validating, or querying SPDX and
+CycloneDX inventories. It covers document identity, component and dependency
+models, licensing, VEX, cryptography, specialized profiles, and CLI automation.
+Load the reference matching the task for detailed constraints and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Document identity and serialization](references/document-identity-and-serialization.md) | Namespaces, external documents, media types, JSON-LD envelopes, canonical JSON, BOM-Link, extensions |
-| [Components, dependencies, and provenance](references/components-dependencies-and-provenance.md) | Packages, files, snippets, checksums, relationships, lifecycles, evidence, formulations, citations |
-| [Licensing, VEX, and cryptography](references/licensing-vex-and-cryptography.md) | Missing-license semantics, license-choice shapes, vulnerability status, assessments, cryptographic assets |
-| [Profiles, standards, and specialized data](references/profiles-standards-and-specialized-data.md) | Lite and optional profiles, minimum elements, data and AI payloads, declarations, patents, TLP, OpenCRE |
-| [Schema validation and automation](references/schema-validation-and-automation.md) | Schema gaps, exact enums, semantic validation, local commands, `sbom-utility`, `sbomcheck` |
+| [Document identity and serialization](references/document-identity-and-serialization.md) | Formats, ordering, revision identity, imports, creators, annotations, citations |
+| [Components, dependencies, and provenance](references/components-dependencies-and-provenance.md) | Collections, packages, files, hashes, external references, dependency direction, completeness, builds |
+| [Licensing, VEX, and cryptography](references/licensing-vex-and-cryptography.md) | License evidence and expressions, vulnerability assessments, cryptographic assets, policy reports |
+| [Profiles, standards, and specialized data](references/profiles-standards-and-specialized-data.md) | SPDX Lite, compliance evidence, declarations, services, AI, datasets, patents, sharing rules |
+| [Schema validation and automation](references/schema-validation-and-automation.md) | Schema limits, extensions, SHACL, schema registries, validation, patching, queries, conformance tools |
 
-## First identify the document contract
+## Deprecations and compatibility changes
 
-Before changing a BOM:
+### CycloneDX creator and evidence fields
 
-1. Read the declared format and exact version from the document.
-2. Determine the serialization: SPDX `tag:value`, JSON, JSON-LD, RDF, YAML,
-   or CycloneDX JSON/XML/Protocol Buffers.
-3. For SPDX 3, identify every claimed profile; Core is always required.
-4. Resolve every imported or sibling schema before validating.
-5. Run structural validation and then the applicable semantic and
-   minimum-element checks.
-6. Verify identity uniqueness, reference targets, graph completeness, and
-   cross-field rules separately.
+In CycloneDX 1.6, use `metadata.manufacturer` for the BOM-producing organization
+and `metadata.component.manufacturer` for the subject component's creator,
+replacing deprecated `metadata.manufacture`. Use contact arrays in `authors`
+instead of the component's legacy `author` string. The preferred `tools` object
+accepts `components` and `services` in BOM metadata and vulnerability records.
 
-Keep version-sensitive spellings exact. Property names, enum values, tags,
-media-type parameters, and JSON-LD compact names are not interchangeable
-across serializations or specification generations.
+Emit `evidence.identity` as an array in 1.6, even for one field; accept the
+deprecated single-object form on input. Each identity requires `field`, and
+each method requires `technique` and numeric `confidence` from 0 to 1.
 
-## Breaking and deprecated forms
+### SPDX dependencies and reviews
 
-### CycloneDX shape changes
+For SPDX 2.3 JSON, replace deprecated `files[].fileDependencies` with
+`relationships` entries containing `spdxElementId`, `relationshipType`, and
+`relatedSpdxElement`; the schema still accepts the old array. For
+`BUILD_DEPENDENCY_OF`, `DEV_DEPENDENCY_OF`, and `RUNTIME_DEPENDENCY_OF`, put the
+dependency in `spdxElementId`.
 
-- In CycloneDX 1.6, `licenses` is either a list of license objects or one
-  expression object. In 1.7 it may mix licenses and expressions and contain
-  multiple expressions. Validate against the selected schema instead of
-  normalizing both versions to one shape.
-- In 1.6, replace the deprecated metadata tool array with the object holding
-  component/service arrays. Replace `metadata.manufacture`, component
-  `author`, component `modified`, and single-object identity evidence with
-  their preferred forms.
-- In 1.7 cryptography, use `ellipticCurve`,
-  `certificateFileExtension`, and typed `relatedCryptographicAssets`.
-  Replace reference-only protocol arrays with structured transforms.
-- `versionRange` is only legal on a 1.7 external runtime component and is
-  mutually exclusive with `version`. Never set `isExternal` on
-  `metadata.component`.
+Record new reviews as `REVIEW` annotations and preserve the original `Created`
+timestamp when adding review information. The deprecated SPDX 1.2 reviewer
+entry requires its own review date.
 
-### SPDX compatibility traps
+### CycloneDX cryptography migrations
 
-- New SPDX 2 review data is an annotation with type `REVIEW`; the legacy
-  review-information section exists only for old compatibility.
-- In SPDX 2.3 JSON, operating-system package purpose is
-  `OPERATING_SYSTEM`; `tag:value` uses `OPERATING-SYSTEM`.
-- SPDX 2.3 generic XML is not a supported lossless serialization even though
-  a suggested `.spdx.xml` filename appears in the specification.
-- SPDX 3 non-Core compact names use a lowercase profile prefix plus `_`;
-  properties with multi-value cardinality remain arrays even with one item.
-- SPDX 3 canonical serialization is deterministic single-line JSON, not
-  merely minified JSON.
+For CycloneDX 1.7, `ellipticCurve` supersedes deprecated `curve`;
+`ellipticCurve` and `algorithmFamily` resolve accepted identifiers from
+`cryptography-defs.schema.json`.
 
-## Validation rules that prevent false confidence
+Use `relatedCryptographicAssets` entries with free-form `type` and local `ref`
+in certificate, related-material, and protocol properties. This replaces
+certificate `signatureAlgorithmRef` and `subjectPublicKeyRef`, related
+material's `algorithmRef`, and protocol `cryptoRefArray`.
 
-### SPDX 2.3
+Use object arrays for IKEv2 `encr`, `prf`, `integ`, `ke`, and `auth`; their string
+reference arrays are deprecated. Use `certificateFileExtension` in place of
+deprecated `certificateExtension`. Detailed lifecycle and transform fields are
+in the licensing, VEX, and cryptography reference.
 
-The draft-07 JSON Schema has a deliberately weak root minimum and omits many
-lexical and cross-field constraints. After schema validation, check at least:
+### CycloneDX license array differences
 
-- `DocumentNamespace` uniqueness and syntax;
-- SPDX identifiers and all references;
-- declared version and data-license values;
-- timestamps and checksum text;
-- `FilesAnalyzed`-dependent package fields;
-- snippet pointer coordinates;
-- required `DESCRIBES` relationships; and
-- SPDX Lite or other policy requirements.
+In CycloneDX 1.6, `licenses` contains either `license` wrappers or one
+`expression` item. Each license payload requires exactly one of `id` or `name`.
+Use `acknowledgement` of `declared` or `concluded` on the payload or expression,
+and put observed licenses in component `evidence.licenses`.
 
-### SPDX 3
+CycloneDX 1.7 allows mixed wrappers and multiple expressions. An expression can
+have its own `bom-ref`, commercial `licensing` data, and `properties`;
+`expressionDetails[]` requires `licenseIdentifier` and can attach text or a URL.
 
-JSON-LD conformance is a two-stage process:
+## Document identity and graph construction
 
-1. Validate structure against the draft-2020 JSON Schema.
-2. Validate meaning against the ontology and SHACL restrictions.
+For SPDX 2.3, assign a fresh absolute `DocumentNamespace` URI to each document
+revision. An `ExternalDocumentRef` identifies a target namespace and checksum
+through a locally unique `DocumentRef-` identifier.
 
-The schema accepts semantically incomplete graphs, permissive URI and numeric
-forms, and some generic extension payloads that bypass dedicated extension
-shapes. Check imports and external SPDX IDs manually when the semantic tool
-cannot interpret an `SpdxDocument` import.
+For CycloneDX, a supplied `serialNumber` uses lowercase `urn:uuid:`. The integer
+BOM `version` defaults to 1 and increments by one for revisions of the same BOM.
+A BOM-Link uses `urn:cdx:<uuid>/<bom-version>`, optionally followed by `#<bom-ref>`
+for an element. Keep local `bom-ref` values unique throughout the BOM and clear
+of the reserved `urn:cdx:` prefix.
 
-### CycloneDX
+For SPDX 3.0.1 JSON-LD, use the exact context
+`https://spdx.org/rdf/3.0.1/spdx-context.jsonld`. Elements require `spdxId` and
+`creationInfo`. An inline `CreationInfo` requires `created`, a nonempty `createdBy` agent
+array, and `specVersion`; `createdUsing` points to tools. Use `SoftwareAgent`
+for software in `createdBy` and `Tool` for software in `createdUsing`.
 
-The schema validates structure, not global reference existence or `bom-ref`
-uniqueness. Some typed unions and cryptographic asset/detail combinations also
-need semantic checks. Local validation must provide imported SPDX-license,
-signature, and cryptography definition schemas as required by the selected
-document version.
+Use arrays for properties allowing multiple values, even for one value. A
+collection with `element` entries needs at least one `rootElement`; exclude
+`SpdxDocument` instances from both arrays. Each serialization can define at
+most one `SpdxDocument`.
 
-## High-value authoring rules
+## Components, dependencies, and completeness
 
-### Identity and revisions
+For a metadata-only SPDX 2.3 package, set `FilesAnalyzed: false` and omit
+`PackageVerificationCode` and `PackageLicenseInfoFromFiles`. Omitted
+`FilesAnalyzed` defaults to `true`. If the SPDX document ships inside the
+package, exclude it from the verification code, record its excluded path,
+and leave the optional `PackageChecksum` unset for that package.
 
-- Give each SPDX 2 document revision a new absolute, fragment-free namespace.
-- Bind an SPDX external-document reference to its namespace and checksum.
-- Give a CycloneDX BOM a lowercase UUID serial number and increment `version`
-  whenever that same BOM is modified.
-- Use `urn:cdx:<uuid>/<version>#<bom-ref>` for cross-BOM element references;
-  do not use that prefix for local `bom-ref` values.
-- In SPDX 3, distinguish an Element's `spdxId` from the optional `@id` on
-  non-element records.
+Use SPDX 2.3 `DEPENDENCY_MANIFEST_OF` from the manifest to the package whose
+dependencies it lists. Use one manifest to define a given dependency graph.
+On a relationship's right side, `NONE` asserts no other targets of that type;
+`NOASSERTION` leaves the question open. Omitted or partial lists do not specify
+completeness.
 
-### Unknown, absent, and empty are different
+SPDX 3.0.1 relationships need their own ID and creation info, one `from`, and a
+nonempty `to` array. Use `NoneElement` as the singleton target for zero targets,
+or `NoAssertionElement` to leave target existence unspecified. Optional
+`completeness` takes `complete`, `incomplete`, or `noAssertion`.
 
-- SPDX `NONE` asserts absence; `NOASSERTION` records intentional uncertainty.
-- An omitted relationship list makes no completeness claim.
-- In CycloneDX, an empty `dependsOn` declares no direct dependencies, while
-  omitting the graph entry leaves dependencies unknown.
-- In SPDX 3, explicit absence uses `NoneElement` as the sole relationship
-  target; `NoAssertionElement` represents an intentional lack of assertion.
-- Keep composition completeness separate from the edges in a dependency
-  graph.
+For CycloneDX, include an empty `dependsOn` array for known leaf nodes; omitted
+nodes have unknown dependencies. `dependencies[].provides` records implemented
+specifications or components independently of whether they are used.
+Composition coverage applies to listed references and stops at nested
+constituents or transitive dependencies.
 
-### Files and packages
+In CycloneDX 1.7, set `isExternal: true` for a runtime component supplied by the
+deployment environment. It defaults to `false`, is independent of `scope`,
+and must be false for `metadata.component`. An external component can use a
+concrete `version` or a Package URL `vers:` string in `versionRange`; check
+range syntax separately. Type `platform` covers execution environments.
 
-- `FilesAnalyzed` defaults to true. When false, omit files,
-  `PackageVerificationCode`, and `PackageLicenseInfoFromFiles`.
-- Do not confuse a package verification code with a package artifact
-  checksum: the first is derived from sorted file digests; the second hashes
-  the artifact itself.
-- In `tag:value`, ordering carries containment: standalone files precede
-  packages, package files immediately follow their package, and snippets
-  immediately follow their file.
-- Preserve single-versus-array cardinality exactly in SPDX 3.
+## Validation and conformance
 
-### Licenses and vulnerability status
+The CycloneDX JSON Schema is the reference implementation of ECMA-424. Use the
+schema for the CycloneDX version supported by the reader or writer.
 
-- Treat omitted SPDX license and copyright fields as `NOASSERTION` only where
-  the model defines that default; use `NONE` only for an explicit assertion
-  that no applicable information exists.
-- Keep a CycloneDX version-range status separate from the VEX analysis state.
-  A `not_affected` analysis should carry a justification.
-- SPDX 3 VEX subclasses have uneven schema minima; enforce the policy-required
-  impact statement, justification, and relationship semantics yourself.
-- Treat advisory catalogs and other external-reference enumerations as
-  creation-time snapshots, not live security data.
+The SPDX 2.3 Draft-07 schema leaves `documentNamespace` optional and accepts
+open objects in `files[].artifactOfs`. Separately check namespace presence,
+identifier syntax and uniqueness, reference resolution, timestamps, license
+expressions, and file membership when `filesAnalyzed` is false.
 
-## Practical workflow
+The SPDX 3.0.1 schema uses Draft 2020-12 and accepts empty graphs, duplicate IDs,
+and unresolved references. Separately check document/profile requirements,
+ID uniqueness, targets, URI validity, and calendar validity. Use UTC timestamps
+with whole seconds and literal `Z`. Check intended versions separately from
+the schema's SemVer checks.
 
-### Author or update a BOM
+```sh
+check-jsonschema --schemafile https://spdx.org/schema/3.0.1/spdx-json-schema.json inventory.jsonld
+```
 
-1. Select the exact product, version, profile, and serialization.
-2. Establish document identity and revision behavior.
-3. Add components, services, files, snippets, and relationships.
-4. Encode licenses, security assessments, and completeness explicitly.
-5. Add provenance, lifecycle, governance, or specialized profile data.
-6. Validate locally with every imported schema available.
-7. Run semantic, reference-integrity, and minimum-element checks.
-8. Revalidate after conversion; lossless translation is a separate guarantee
-   from source-document validity.
+For semantic validation, pass the Turtle model to pySHACL as both shapes and
+ontology. Manually verify external SPDX IDs that pySHACL flags, because it
+treats references described by `SpdxDocument.import` as unresolved.
 
-### Review an existing BOM
+```sh
+pyshacl \
+  --shacl https://spdx.org/rdf/3.0.1/spdx-model.ttl \
+  --ont-graph https://spdx.org/rdf/3.0.1/spdx-model.ttl \
+  inventory.jsonld
+```
 
-Look first for:
+### CLI validation and minimum-element checks
 
-- schema-version mismatch;
-- deprecated properties or version-incompatible shapes;
-- missing imported schemas;
-- references that validate lexically but do not resolve;
-- omitted-versus-empty graph mistakes;
-- profile claims unsupported by required elements;
-- schema-valid but impossible dates, unbounded scores, or malformed digests;
-- incorrect license-list/expression composition; and
-- security status without supporting analysis or justification.
+`sbom-utility` embeds schemas and their dependencies for offline validation.
+It returns 0 for success, 1 for an application error, and 2 for a validation
+error. `-q` suppresses stdout logging; JSON validation errors default to a
+maximum of ten, adjustable through `--error-limit`.
 
-### Automate validation
+```sh
+sbom-utility validate -i - -q --format json --error-limit 25 --error-value=false < bom.json
+```
 
-Use validation exit codes, machine-readable diagnostics, explicit error
-limits, and bounded failing-value output. Pin the intended schema or named
-variant in automation. Keep alternate JSON Schemas separate from custom
-CycloneDX policy checks, and select SPDX 3 plus the FSCT3 policy explicitly
-when those are the intended minimums.
+Install `ntia-conformance-checker` with Python 3.10 or newer. `sbomcheck`
+defaults to `--sbom-spec spdx2` and `--comply ntia`, and checks one SBOM per
+SPDX 3 document. Select `--comply bsi` for BSI TR-03183-2 v2.1.0 content checks.
 
-## Output discipline
+```sh
+sbomcheck --sbom-spec spdx3 --comply fsct3-min --output json --output-file report.json sbom.json
+```
 
-When producing guidance or patches:
+## Editing and inspecting BOMs
 
-- state the format and version whose spelling or behavior is being used;
-- distinguish schema requirements from semantic conformance;
-- preserve `NONE`, `NOASSERTION`, unknown, omitted, and empty semantics;
-- avoid inventing extension keys where the model provides a properties or
-  extension mechanism;
-- include required sibling/imported schemas in validation instructions; and
-- call out manual checks that the chosen validator cannot perform.
+Both `trim` and `patch` accept `--normalize` to sort BOM arrays; use
+`trim --keys="" --normalize` for sorting alone. Experimental `patch` supports
+RFC 6902 `add`, `replace`, `remove`, and `test`, and a failed `test` stops it.
+To replay a delta, rewrite `move` as removal then addition, and `copy` as an
+addition containing the copied value.
+
+Experimental `diff` compares `-i` with revised `-r` input and emits JSON Patch
+with `--format json`. Normalize both BOMs first to reduce array-order differences
+and inspect moved-object deltas because move detection can misidentify them.
+
+`query --from` takes a dot-delimited JSON path, `--select` projects fields, and
+`--where` filters array entries by field regex. Results keep their object or
+array shape, with JSON `null` for an empty result.
+
+## Licensing, VEX, and specialized profiles
+
+SPDX 3.0.1 links license expression elements through `hasDeclaredLicense` and
+`hasConcludedLicense`. SimpleLicensing and ExpandedLicensing express the same
+information in different forms. SPDX Lite requires exactly one declared and
+one concluded license relationship per package, with the package as `from`.
+
+CycloneDX `affects[].versions` status defaults to `affected`; contextual impact
+belongs in the separate `analysis` object. Supply a justification for
+`not_affected`. SPDX VEX status subclasses also require the inherited
+`relationshipType`; check that it agrees with the status class semantically.
+
+For CycloneDX compliance declarations, verify that reference strings resolve
+to the intended local `bom-ref`; the schema accepts empty objects for several
+declaration records. Use the profiles reference for evidence, counter-evidence,
+mitigation references, signatures, standards, model cards, datasets, and patents.

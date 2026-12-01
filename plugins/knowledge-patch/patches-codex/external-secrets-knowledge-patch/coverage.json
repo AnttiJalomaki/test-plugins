@@ -2,9 +2,9 @@
   "patch": "external-secrets-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T06:12:57Z",
+  "built_at": "2026-12-01T00:53:25Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "0.13.0": {
@@ -107,22 +107,67 @@
       "codex": "gaps",
       "build": "included"
     },
+    "2.6.0-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "2.7.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "2.7.0-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "2.8.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
+    "2.8.0-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2.9.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.9.0": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2.10.0": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "api-v1": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "push-secrets": {
+    "deprecation-policy": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "external-secret-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "github-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "helm-values": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -132,11 +177,47 @@
       "codex": "gaps",
       "build": "included"
     },
-    "2.9.0": {
+    "push-secret-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "push-secrets": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "secret-store-api": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "stability-support": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-external-secrets-external-secrets-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-external-secrets-external-secrets-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-external-secrets-external-secrets-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "2.6.0-update-2",
+    "2.7.0-update-2",
+    "2.8.0-update-2",
+    "2.9.0",
+    "2.10.0"
+  ]
 }

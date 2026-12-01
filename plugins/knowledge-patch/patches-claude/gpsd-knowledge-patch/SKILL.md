@@ -8,189 +8,214 @@ metadata:
 ---
 
 
-# gpsd Knowledge Patch
 
-Use this skill for daemon deployment, protocol consumers, libgps clients, receiver configuration, PPS/NTP/chrony integration, capture and replay, and post-processing. Read the task-specific reference before relying on defaults or wire formats.
+
+# GPSD compatibility and operation
+
+Load this skill when building or upgrading GPSD, writing clients, interpreting
+receiver reports, configuring receivers, capturing observations, or setting up
+time service. Use the topic references for complete command details, receiver
+conditions, protocol fields, and migration history.
 
 ## Reference index
 
 | Reference | Topics |
-|---|---|
-| [Daemon architecture](references/daemon-architecture.md) | Device lifecycle, hotplug protocol, sniffing and drivers, normalized state, exporters, privilege boundaries |
-| [Daemon operation](references/daemon-operation.md) | Source URLs, serial framing, passive/nowait modes, control socket, D-Bus, time sources, client timeouts |
-| [Installation and building](references/installation-and-building.md) | SCons, dependencies, install layout, minimal and cross builds, permissions, udev, tests |
-| [JSON protocol](references/json-protocol.md) | Framing, VERSION/WATCH/POLL/DEVICE, TPV/SKY/GST/ATT/IMU/PPS, RTCM, AIS, SUBFRAME |
-| [Client programming](references/client-programming.md) | libgps C API, buffering, shared memory, gpsmm, Python binding, endpoints, units |
-| [Receiver hardware and control](references/receiver-hardware-and-control.md) | gpsctl, direct access, binary commands, PPS transport, firmware and device-specific setup |
-| [ubxtool](references/ubxtool.md) | Protocol versions, configuration layers, persistence, logging, survey-in, RTCM3, signals, timepulse |
-| [Time service](references/time-service.md) | Kernel PPS, SHM security, ntpd/NTPsec/chrony, calibration, native GPSD refclock, PTP coexistence |
-| [Precise point positioning](references/precise-point-positioning.md) | Raw observations, gpsprof averaging, u-blox/GREIS setup, RINEX acquisition, PPP services |
-| [NMEA protocols](references/nmea-protocols.md) | GGA/GNS/GSA/GSV/RMC/VTG semantics, versioned fields, error sentences, proprietary forms |
-| [Troubleshooting](references/troubleshooting.md) | udev, systemd activation, remote sockets, reproducible captures, clock lag, stable device paths |
-| [Release compatibility and security](references/release-compatibility-and-security.md) | CVEs, API corrections, deprecations, protocol/receiver changes, hotplug and development changes |
-| [Monitoring and profiling tools](references/monitoring-and-profiling-tools.md) | cgps, gpsmon, gpsprof, packet views, PPS diagnostics, latency plots |
-| [Data pipeline tools](references/data-pipeline-tools.md) | gpscat, gpspipe, gps2udp, gpsdecode, gpsfake, gpsrinex, offline processing |
+| --- | --- |
+| [Release compatibility](references/release-compatibility-and-security.md) | Source pins, API migrations, deprecations, build changes, tool and protocol compatibility |
+| [Installation and building](references/installation-and-building.md) | Matching packages, dependencies, SCons, cross-builds, regression tests, platform setup |
+| [Client programming](references/client-programming.md) | Socket watches, C/C++/Python reads, freshness, shared memory, D-Bus, endpoints and units |
+| [Daemon architecture](references/daemon-architecture.md) | Device activation, control socket, subscriber constraints, identity, correction forwarding |
+| [Daemon operation](references/daemon-operation.md) | Serial settings, network inputs, SocketCAN, hotplug, capabilities, diagnostics and timeouts |
+| [JSON protocol](references/json-protocol.md) | Framing, WATCH/POLL/DEVICE, TPV/SKY, attitude, timing, RTCM, AIS and SUBFRAME |
+| [Data pipeline tools](references/data-pipeline-tools.md) | gpscat, gpspipe, gps2udp, gpsdecode, gpsfake and gpsrinex |
+| [Monitoring and profiling](references/monitoring-and-profiling-tools.md) | cgps, gpsmon controls, packet logs, position and timing profiles |
+| [NMEA protocols](references/nmea-protocols.md) | Escapes, fix quality, constellation and signal IDs, residuals, attitude and depth |
+| [Precise point positioning](references/precise-point-positioning.md) | Raw observations, receiver setup, capture duration, CSRS-PPP, RTX and GAPS |
+| [Receiver hardware and control](references/receiver-hardware-and-control.md) | gpsctl framing, driver selection, receiver-specific setup, PPS wiring and firmware |
+| [Time service](references/time-service.md) | PPS, SHM allocation, ntpd, NTPsec, chrony, calibration and PTP |
+| [Troubleshooting](references/troubleshooting.md) | systemd, udev, tty access, suspend, SiRF behavior, SBAS and reproducible captures |
+| [ubxtool](references/ubxtool.md) | Protocol discovery, configuration layers, rates, logging, survey-in, signals and timepulse |
 
-## Critical compatibility and security
+## Upgrades and deprecations
 
-- Use 3.27.1 or later for untrusted input. It fixes CVE-2025-67268 in NMEA2000 parsing and CVE-2025-67269 in NovAtel parsing.
-- Do not infer API compatibility from the 3.27 release number alone. Version values were corrected in 3.27.3, changed to 16.1 in 3.27.4, and corrected again in 3.27.5.
-- C clients must check `GPSD_API_MAJOR_VERSION` and `GPSD_API_MINOR_VERSION`; reject an unknown major version at build time.
-- Keep the daemon, command-line clients, and libraries on the same GPSD version. Remove an old installation completely before switching between packages and source builds.
-- The package named `gpsd` on PyPI is unrelated and obsolete; obtain GPSD from a distribution or its source tree.
-- `gps_send()` is deprecated; use `gps_stream()` for watch policy. The older request/response `gps_query()` is removed, and the current streaming read API is `gps_read()`.
-- The `Lexer()` FFI interface was deprecated in October 2025. `gpsmon` is officially deprecated since 3.26, although it remains useful for low-level diagnostics.
-- TPV `alt` is deprecated and undefined. Use `altHAE` or `altMSL`.
-- GPSD's RTCM3 JSON dump is incomplete and buggy; never treat it as a production decoding interface.
-- Since 3.26, u-blox, RTCM104v2, and RTCM104v3 drivers are unconditional. RTCM3.2 and chunked NTRIPv2 input are supported; SPARTNv2 is initial and disabled by default.
+Keep the daemon, libraries, and clients on the same release. When switching
+from distro packages to source, remove the old GPSD daemon, client packages,
+and libraries first. Use distro packages or the matching source build for
+the Python client; the PyPI `gpsd` package is an obsolete third-party client.
 
-## Daemon lifecycle and safe operation
+For source pins, the corrected API version, and the `cgps` API match check, consult
+[release compatibility](references/release-compatibility-and-security.md).
 
-GPSD is demand-driven unless `-n`/`--nowait` is used. A watch opens a pooled sensor; without nowait, an idle sensor is closed but stays available for later activation. Use nowait for reference-clock service.
+### C client migrations
 
-There is no receiver-type or serial-settings configuration file. GPSD sniffs checksummed packets and hunts serial parameters. Driver selection can change packet by packet, and multiple protocols can share one wire.
+| Older interface | Migration |
+| --- | --- |
+| `gps_data_t.status` | Read `session.fix.status` in the embedded `gps_fix_t`. |
+| `STATUS_NO_FIX`, `STATUS_FIX`, `STATUS_DGPS_FIX` | Use `STATUS_UNK`, `STATUS_GPS`, `STATUS_DGPS`, respectively. |
+| `timestamp_t` | Update stored and passed timestamps to `timespec_t`. |
+| `epe` outside the fix | The field moved into `gps_fix_t`. |
+| `session.separation` | Read `session.fix.geoid_sep`. |
+| Deprecated `gps_fix_t.altitude` | Use `gps_fix_t.altHAE` or `gps_fix_t.altMSL`. |
+| `gpsd_hexpack()`, `gpsd_hexdump()` | Use public `gps_hexpack()` and `gps_hexdump()` from `gps.h`. |
 
-Use `-b` when automatic baud changes or wake-up strings might wedge fragile hardware. `-p` suppresses automatic receiver configuration but still permits explicit changes; receiver settings changed by GPSD may persist after exit and generally cannot be restored automatically.
+Satellite elevation and azimuth are `double`; unknown elevation, azimuth and
+signal strength use `NaN`. Check `elevation`, `azimuth` and `ss` with
+`isfinite()`. Guard supported interfaces with `GPSD_API_MAJOR_VERSION` and
+`GPSD_API_MINOR_VERSION` from `gps.h`.
 
-Useful startup and inspection commands:
+### Build and tool changes
 
-```sh
-gpsd -l
-gpsd -D 5 -N -n /dev/ttyUSB0
-gpsd -f 8O1 -s 115200 /dev/ttyUSB0
-```
+- `gpsmon` and the `Lexer()` FFI interface are deprecated; check lexer callers
+  when updating integrations that use that entry point.
+- NTPsec's `ntploggps` moved into GPSD as `gpslogntp`; update package
+  dependencies and script invocations that used the old command.
+- The removed `reconfigure` build option's `reconfigure=no` deployment setting
+  is replaced by `gpsd -p`; `controlsend` was also removed.
+- Runtime `-s` and `-f` replace `FIXED_PORT_SPEED` and `FIXED_STOP_BITS`.
+- On upgrade to 3.21, remove old `packet*.so` extensions from the GPSD Python
+  installation; that release switched to Python code with FFI in `packet.py`.
+- SPARTN v2 support is initial and disabled by default; allow for that build
+  choice when deploying a daemon that needs SPARTN v2 input.
 
-The local control socket processes one operation per line:
+## Start a client and consume reports
 
-```text
-+/dev/ttyUSB0
--/dev/ttyUSB0
-!/dev/ttyUSB0=<control-string>
-&/dev/ttyUSB0=<paired-hex-digits>
-```
+A socket starts with `VERSION`. `WATCH` returns `DEVICES` and the effective
+watch policy; a later `DEVICE` can identify the driver before a fix exists.
+An unrestricted watch includes devices added by hotplug.
 
-Each operation returns `OK` or `ERROR`. `+` and `-` alter the device pool, `!` writes a textual control string, and `&` writes hexadecimal binary data. A startup with no source requires `-F`; otherwise it fails.
-
-`SIGHUP` closes all device and client connections, reconnects pooled devices, and resumes service. Clients must reconnect. Nonreading clients are detached; unassigned clients time out after 60 seconds, polling clients after 15 minutes, while watchers and raw clients have no inactivity timeout.
-
-## Data sources and hotplug
-
-GPSD accepts serial/USB paths, `/dev/ppsN` alongside a local GPS, `tcp://`, listening `udp://`, authenticated `ntrip://`, `dgpsip://`, remote `gpsd://`, and Linux `nmea2000://` SocketCAN sources. Configure CAN before starting GPSD.
-
-The device hook is called on demand-driven transitions:
-
-```text
-/etc/gpsd/device-hook <device> ACTIVATE
-/etc/gpsd/device-hook <device> DEACTIVATE
-```
-
-With systemd socket activation, stopping `gpsd.service` is not enough; `gpsd.socket` can restart it. Stop both for manual debugging. If systemd owns port 2947, `-G` alone does not expose it remotely—change the socket listener and firewall as well.
-
-## JSON protocol essentials
-
-Requests are US-ASCII, begin with `?`, and are limited to 80 characters excluding newline. Responses end in CR-LF. The default maximum response is 10,240 characters including the terminator; reject a truncated response as invalid JSON.
+For cached polling, enable watching without `json:true`, allow time to collect
+reports, then poll:
 
 ```text
-?VERSION;?DEVICES;
-?WATCH={"enable":true,"json":true,"device":"/dev/ttyUSB0"};
+?WATCH={"enable":true};
+?POLL;
 ```
 
-Every connection receives `VERSION`; validate both `proto_major` and `proto_minor`. Bare `?WATCH;` reports policy. A WATCH change is followed by `DEVICES`; `enable` defaults true and `json` false.
-
-Treat reports as incremental, presence-gated state:
-
-- `TPV.mode` is always present, but several progressively populated TPVs can describe one epoch. Require a 2D/3D fix and initially three consecutive 3D fixes before trusting time.
-- `libgps` uses `NAN` for unknown floating values; use `isfinite()`.
-- `status` refines rather than replaces `mode`. Gate every optional TPV field on presence.
-- `SKY.nSat` counts array entries; `uSat` counts satellites used. Prefer `gnssid` plus `svid` over ambiguous NMEA-style PRNs.
-- `ATT` is GNSS-epoch synchronized; `IMU` is emitted promptly and may have arbitrary or out-of-order device timestamps.
-- `TOFF` and `PPS` pair source and host timestamps. PPS also carries precision, SHM key, and optional quantization error.
-- `POLL` is cached, requires an active WATCH, and can expose a partially accumulated NMEA epoch or data one cycle stale.
-- Raw level 1 passes NMEA/AIVDM and hex-dumps binary; level 2 emits binary verbatim. Neither raw mode dumps RTCM2/3.
-
-## Client implementation pattern
+Use `gps_stream()` to update a C watch. `WATCH_ENABLE` alone defaults to JSON;
+`WATCH_RARE` requests hex-encoded binary, while `WATCH_RAW` requests literal
+binary. A raw buffer may have no NUL terminator.
 
 ```c
-#include <gps.h>
-
-struct gps_data_t gpsdata;
-if (gps_open("localhost", DEFAULT_GPSD_PORT, &gpsdata) != 0) {
-    /* inspect errno */
-}
-gps_stream(&gpsdata, WATCH_ENABLE | WATCH_JSON | WATCH_DEVICE,
-           "/dev/ttyUSB0");
+gps_stream(&session, WATCH_ENABLE | WATCH_JSON | WATCH_DEVICE, "/dev/ttyUSB0");
 ```
 
-Link with `-lgps`; adding `-lm` is safe and is required on systems that do not propagate libgps's math dependency. Call `gps_close()` only after a successful open.
+`gps_read(&session, NULL, 0)` returns a byte count, `0` for no data, or `-1`
+for failure. Clear `errno` before the read when distinguishing system errors
+from closure or unavailable shared memory, which can leave it clear.
+Clear `session.set` before a read when tracking updates. For JSON, `PACKET_SET`
+marks a complete decoded report. Check field bits, timestamps and finite values.
 
-`gps_read()` can receive fragments, one object, or multiple objects plus a tail. libgps retains incomplete input and accumulates decoded fields in one `gps_data_t` blackboard. `PACKET_SET` only means at least one complete response arrived; compare timestamps and clear state deliberately when per-read semantics matter.
+`gps_waiting()` uses microseconds. Allow at least two receiver cycles for its
+timeout and service the stream more often than one cycle to avoid backlog
+and eventual disconnect. C reads can merge several AIS reports into reused
+storage; consume individual wire reports when every AIS message matters.
 
-`gps_waiting()` takes microseconds and returns false for timeout or error; inspect `errno`. Drain more often than one report cycle, especially for AIS. Under `WATCH_RAW`, returned buffers need not be NUL-terminated.
+Python `session.read()` returns `0` while successful and nonzero at termination.
+`session.response` is text, `session.bresponse` is bytes, and decoded JSON is
+available through `session.data`, with `session.data["class"]` identifying it.
 
-Shared-memory mode uses `GPSD_SHARED_MEMORY` as the host. It has `gps_fd == -1`, immediate snapshots, and no device filtering, stream policy, activation notices, or packet notices. Prefer a simple `gps_read()` loop because waiting then reading races.
+## Interpret JSON without assuming a complete fix
 
-Python sessions expose `stream()`, `read()`, iteration, text in `response`, bytes in `bresponse`, and decoded key/attribute access in `data`:
+Requests begin with `?` and are limited to 80 characters before the newline.
+Responses use CRLF framing with a default 10,240-character limit including
+CRLF; handle overlong reports as potentially invalid JSON. Omit optional
+command properties whose values would otherwise be `null`.
 
-```python
-import gps
+Only `class` and `mode` are guaranteed in TPV; one epoch can produce several
+TPVs. A SKY report can contain only `class`. Check timestamps and modes inside
+POLL's cached reports; an NMEA fix can be partially assembled or a cycle behind.
 
-session = gps.gps(host="localhost", port="2947")
-session.stream(flags=gps.WATCH_JSON)
-for report in session:
-    print(report)
-```
+Wait for three consecutive 3D fixes before trusting TPV `time` as UTC, and
+allow for a seconds-scale error until the receiver knows the leap-second
+offset. Use `altHAE` or `altMSL`; deprecated `alt` is undefined.
+`altMSL = altHAE - geoidSep`, with possible errors up to 12 m in gpsd's
+interpolated EGM2008 separation when the receiver omits it.
 
-## Receiver changes and ubxtool
+Use `gnssid` and constellation-local `svid` when present; include `sigid`
+for individual signals. `nSat` counts entries in the `satellites` array.
+Treat `ep*`, `eph` and `sep` estimates as relative quality indicators because
+confidence varies by receiver and missing estimates can come from the sky view.
 
-Prefer daemon-mediated `gpsctl` for ordinary access. Use `-f` for direct access, with an explicit path and device write permission. Combined changes run in mode, baud, cycle, then control-string order. Reset must be standalone and include both `-r` and a forced `-t TYPE`.
+## Activate and control receivers
 
-For `ubxtool`, first poll `MON-VER` and set the exact protocol version; the default is 10 and can fail silently on newer receivers:
+Registered devices normally open when selected by a watch and can close after
+the last watcher leaves. Nowait mode opens a device when it is added.
+`gpsd -p` suppresses automatic configuration while allowing manual changes.
+Use `gpsd -b` for receivers that hang during baud-rate probing.
+
+A client-socket reconfiguration request requires the requesting client to be
+the receiver's sole subscriber. For `gpsctl` baud-rate and protocol changes,
+release the port and use `gpsctl -f` with the device path and write access.
+Daemon-mediated `gpsctl -x` needs the complete packet, including framing and
+checksum; direct mode adds the driver's framing and checksum.
+
+For hotplug-only startup, create the control socket with `-F`; it is disabled
+by default and required when starting with an empty device list.
 
 ```sh
-ubxtool -p MON-VER
-export UBXOPTS="-P 27 -v 2"
+gpsd -F /run/gpsd.sock
 ```
 
-Pre-Gen9 devices use compound `UBX-CFG-*`; Gen9 varies by firmware; Gen10+ uses configuration items. Item access needs protocol 27+. `-g` layer indexes are 0 RAM, 1 BBR, 2 flash, and 7 default; `-z`/`-x` layer masks use bits 1 RAM, 2 BBR, and 4 flash.
+When testing under systemd, stop both `gpsd.socket` and `gpsd.service` before
+launching a foreground daemon; a connection to an active socket can start it
+again. See [troubleshooting](references/troubleshooting.md) for listeners and udev.
 
-Always read back a write: NAK proves invalidity, ACK does not prove application, and some successful writes have no ACK. Choose port-specific `CFG-MSGOUT-*_<port>` keys on newer firmware. Prefer explicit persistent layers over legacy `SAVE`, because `UBX-CFG-CFG` is deprecated from protocol 23.01.
+## Configure u-blox receivers
 
-## Precision timing
+Poll `MON-VER` and use `PROTVER` for `-P`, retaining the minor version. The
+default is protocol 10; command-line options follow `UBXOPTS` and can override it.
+Poll settings after changes: a receiver can ACK an ignored command or omit the
+ACK for a valid command. `-p RESET` can leave flash settings in place.
 
-Hardware PPS over serial requires the pulse wired to DCD or RI and a handshake-capable cable. USB data alone does not carry PPS. Verify with `gpsmon`, `ppscheck`, and daemon debug level 5.
+For protocol 27 and newer, use configuration items. Gen9 retains some legacy
+commands depending on firmware, while Gen10 uses items for configuration.
 
-GPSD normally uses NTP SHM units 0/1 when privileged and 2/3 otherwise. Units 0/1 are private (`0600`); units 2+ are normally public (`0666`) and allow local sample injection. Match unit ownership to the threat model.
+| Operation | Layer semantics |
+| --- | --- |
+| `-g ITEM[,LAYER]` | One index: 0 RAM, 1 battery-backed RAM, 2 flash, 7 firmware defaults; omission requests all four. |
+| `-z ITEM,VALUE,MASK` | Bitmask: 1 RAM, 2 battery-backed RAM, 4 flash; 7 writes all three where supported. |
+| `-x ITEM[,MASK]` | Deletes stored overrides, by default from battery-backed RAM and flash. |
 
-Chronyd must start before GPSD for SOCK transport. For SHM, set PPS precision explicitly because chronyd cannot obtain it from the SHM structure. Never deploy placeholder offsets such as `0.9999`; measure a stable coarse-source offset for at least four hours.
+Use mask 1 for a test change. Legacy `CFG-CFG` is deprecated from protocol
+23.01; configuration-item receivers should write desired storage layers
+explicitly. Verify saved changes again after a power cycle.
 
-NTPsec's native GPSD refclock supports in-band mode 0, strict PPS-plus-in-band mode 1, and experimental fallback mode 2. PPS-only secondary units are 128+ and depend on primary `unit % 128`.
+## Capture, replay and produce observations
 
-## Build and installation
+Use `gpspipe -R` alone for byte-exact binary captures intended for decoding;
+`-r` selects received or synthesized NMEA and `-w` selects GPSD JSON.
+Replay loops by default; `gpsfake -1` runs once and `-P PORT` selects the test
+daemon's listening port. Multiple captures can become separate live devices.
 
-SCons is single-phase: install can rebuild, so repeat the same feature options. Run tests before installation, and install Linux hotplug integration separately:
+RINEX requires supported pseudorange and carrier-phase observations. For UBX
+receivers, enable binary output before disabling NMEA so packets keep arriving.
+Verify `UBX-RXM-RAWX` output after enabling raw measurements on receivers
+that implement it. Offline conversion reads decoded GPSD JSON:
 
 ```sh
-scons && scons check
-scons install
-scons udev-install
+gpspipe -R -x 14400 gps.example.org > receiver.ubx
+gpsdecode < receiver.ubx > receiver.json
+gpsrinex -F receiver.json -i 30 -n 480 -f session.obs
 ```
 
-`minimal=yes` makes Boolean features default false, except NMEA0183 remains built. `timeservice=yes` forces nowait and PPS support but omits most receiver drivers, so explicitly enable the required binary driver.
+Keep gpsd running between setup and capture for UBX generations 7 and 8 and
+GREIS; repeat setup from the beginning if it restarts. See the
+[PPP reference](references/precise-point-positioning.md) for service-specific
+observation codes, duration and upload requirements.
 
-For cross-builds, `target` is the toolchain prefix and `sysroot` supplies target headers/libraries. `includedir` changes only the install destination; use `CPPFLAGS` and `LDFLAGS` for prerequisite lookup.
+## Set up time service
 
-Serial nodes normally need mode `0660` with a group matching compiled `gpsd_group`. Set `gpsd_user` and `gpsd_group` deliberately and ensure udev assigns the same group.
+Use `gpsd -n` so reference-clock sampling starts without a watch client.
+GPSD expects the pulse before its time report and the report burst to end
+before the next pulse; an overlong burst can mispair pulse and timestamp.
 
-## Capture, replay, and diagnosis
+Match ntpd refclock units to the active `NTPn` channels in `ntpshmmon`.
+Use one ntpd consumer per unit because its read clears the record's ready flag;
+`ntpshmmon` can run alongside it. Have chronyd create its SOCK refclock sockets
+before gpsd starts, and set `precision` explicitly for chrony SHM inputs.
 
-Use `gpspipe -R` for byte-exact capture; `gpscat` default output escapes nonprinting bytes and adds a newline. Replay with `gpsfake`, minimize failing logs, then verify decoder failures with `gpsdecode`.
-
-```sh
-gpspipe -R -n 100 > receiver.log
-gpsfake -1 -P 2948 receiver.log
-gpsdecode < receiver.log
-```
-
-`gpsfake` loops by default and creates one pseudo-TTY per log. Use `-1` for one pass, `-S` for realistic pacing, and `-P` to avoid the production port. Leading `#Serial:`, `#Transport:`, `# Date:`, and `Delay-Cookie` headers control replay.
-
-For offline RINEX, preserve raw bytes, decode to GPSD JSON, then pass the JSON file to `gpsrinex -F`. PPP collection needs supported raw observations and intact receiver configuration for the full run; 30-second epochs are the documented default cadence for long static captures.
+Native NTPsec GPSD `mode 1` requires valid paired in-band time and PPS.
+Experimental `mode 2` falls back to in-band time after 120 seconds without
+valid paired samples and returns to strict mode after 40 seconds of stable PPS.
+See [time service](references/time-service.md) for allocation, calibration,
+sample limits, secondary PPS units and PTP configuration.

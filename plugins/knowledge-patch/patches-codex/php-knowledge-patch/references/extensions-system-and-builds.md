@@ -1,190 +1,197 @@
 # Extensions, System APIs, and Builds
 
-## Deprecated entry points and overloads
+## Security releases and extension builds
 
-Source batch: `8.4-migration`.
+### Security patch upgrades (8.2.33-8.5.9-security)
 
-- Replace the ISO-string `DatePeriod` constructor with
-  `DatePeriod::createFromISO8601String()`.
-- Replace multi-argument Intl calendar setters and constructors with
-  `setDate()`, `setDateTime()`, `createFromDate()`, or
-  `createFromDateTime()`.
-- Replace multi-argument `ldap_connect()` and `ldap_exop()` with
-  `ldap_connect_wallet()` and `ldap_exop_sync()`.
-- Replace the two-argument `stream_context_set_option()` with
-  `stream_context_set_options()`.
-- Replace `lcg_value()` with `Random\Randomizer::getFloat()`.
+Upgrade PHP 8.2, 8.3, 8.4, and 8.5 deployments to their respective security releases, 8.2.33, 8.3.33, 8.4.24, and 8.5.9. PHP 8.5.9 fixes a BCMath out-of-bounds write (CVE-2026-17544, GHSA-x692-q9x7-8c3f).
 
-Passing `SOAP_FUNCTIONS_ALL` or another integer to
-`SoapServer::addFunction()` is deprecated. Pass an array of function names,
-such as a flattened `get_defined_functions()` result.
+### ODBC build requirements (8.5-migration)
 
-The following extension APIs and constants are also deprecated:
+ODBC now requires at least ODBC 3.5 functionality and removes the `ODBCVER` build controls and driver-specific configure flags, with DB2 as the exception to the driver flag removal. On non-Windows systems, use a driver manager such as iODBC or unixODBC.
 
-- `CURLOPT_BINARYTRANSFER`.
-- `SUNFUNCS_RET_*` constants.
-- `DOM_PHP_ERR`.
-- Obsolete DOM encoding and configuration properties.
+### Oracle Client build requirement
 
-The XML-specific `xml_set_object()` and handler-string deprecations are covered
-in [XML, SOAP, Text, and Media](xml-soap-text-and-media.md).
+Building OCI8 in PHP 8.2 requires Oracle Client libraries 11.2 or newer.
 
-## Extension cleanup
+### Minimum libcurl version
 
-### Automatically freed objects
+PHP 8.4 requires libcurl 7.61.0 or later to build the cURL extension.
 
-Source batch: `8.5-migration`.
+### Intl build dependencies (2026-11-php-release-notes)
 
-`curl_close()`, `curl_share_close()`, `finfo_close()`, `imagedestroy()`, and
-`xml_parser_free()` are deprecated because their handle objects are freed
-automatically.
+Building Intl no longer requires the ICU IO library.
 
-### Deprecated constants, arguments, and settings
+## OPcache, execution timers, and INI configuration
 
-Source batch: `8.5-migration`.
+### Built-in OPcache (8.5-migration)
 
-- The RFC 7231 Date constants are deprecated.
-- The ignored `context` argument of `finfo_buffer()` is deprecated.
-- The `MHASH_*` constants are deprecated.
-- `intl.error_level` is deprecated; use manual Intl error checks or
-  `intl.use_exceptions`.
-- Oracle-wallet LDAP calls and constants are deprecated.
-- `mysqli_execute()` is deprecated; use `mysqli_stmt_execute()`.
-- `socket_set_timeout()` is deprecated; use `stream_set_timeout()` where
-  applicable.
+OPcache is built into and loaded by PHP. Remove `--enable-opcache` and `--disable-opcache` from build scripts and remove the `zend_extension` line loading `opcache.so` or `php_opcache.dll` from INI files. Control caching with `opcache.enable` and `opcache.enable_cli`.
 
-The `disable_classes` INI setting has been removed. The `report_memleaks` INI
-directive is deprecated.
+### Read-only OPcache file cache
 
-## Argument validation and failure behavior
+PHP 8.5 adds `opcache.file_cache_read_only`. Set it to `1` when deploying with a prebuilt file cache that PHP should only read.
 
-### Caller validation replacing fallback behavior
+### OPcache preloading from CLI and phpdbg
 
-Source batch: `8.4-migration`.
+PHP 8.3 makes `opcache.preload_user` optional in CLI and phpdbg. A CLI preload script can run under the account that started PHP without setting a separate preload user.
 
-Passing invalid options to hash functions is deprecated. Validate options in
-the caller instead of relying on the previous fallback behavior.
+### Optional execution timers on older Linux ZTS builds
 
-Invalid ranges now raise `ValueError` in APIs including:
+PHP 8.1.18 and 8.2.5 add optional `max_execution_time` support for Linux ZTS builds. Configure those builds with `--enable-zend-max-execution-timers` to enable it.
 
-- `curl_multi_select()`.
-- GD quality, speed, scale, and filter operations.
-- Empty gettext domains.
-- Invalid Intl locales or `ResourceBundle` offsets.
-- Malformed mbstring maps or encodings.
+### Execution timers on thread-safe Linux builds
 
-Code that previously expected warnings or permissive coercion must validate
-arguments or catch the exception.
+PHP 8.3 enables Zend Max Execution Timers by default for Linux ZTS builds. Build scripts for those targets can omit `--enable-zend-max-execution-timers` when they want the default.
 
-An invalid `round()` mode throws `ValueError` instead of silently acting as
-`PHP_ROUND_HALF_UP`. CSV delimiter, enclosure, and escape widths,
-`php_uname()` modes, and the `allowed_classes` option of `unserialize()` are
-also validated.
+### Runtime open_basedir paths
 
-XMLReader, XMLWriter, and XSL operations throw for invalid encodings, null
-bytes, incompatible objects, or failed PHP callbacks where applicable.
+PHP 8.3 resolves `open_basedir` paths when the setting is updated and disallows `..` path components in runtime updates. Pass a resolved absolute directory to `ini_set('open_basedir', $directory)` when narrowing the allowed paths.
 
-### PCNTL validation and failures
+### Typed INI parsing
 
-Source batch: `8.4-migration`.
+In PHP 8.3, `parse_ini_string()` with `INI_SCANNER_TYPED` preserves the formatting of unquoted strings that start with digits. For example, `code = 00123abc` retains its leading zeroes.
 
-Signal-mask and signal-wait APIs reject empty or non-integer signal lists,
-invalid signal numbers or mask modes, and invalid timed-wait durations with
-`TypeError` or `ValueError`. On runtime failure, they consistently return
-`false`, never `-1`.
+### Built-in INI defaults (2026-11-php-release-notes)
 
-### Extension-specific strict validation
+`ini_get_all()` now includes the built-in default value in its detailed output.
 
-Source batch: `8.5-migration`.
+### Error log permissions
 
-- `bzcompress()` validates block size from 1 through 9 and work factor from 0
-  through 250.
-- Intl timezone and locale operations reject their documented invalid states
-  with exceptions.
-- LDAP options reject their documented invalid states with exceptions.
-- `pcntl_exec()` arguments and environment reject their documented invalid
-  states with exceptions.
-- POSIX limits reject their documented invalid states with exceptions.
-- SNMP validates host, port, timeout, and retry values.
-- Sockets validate ports, hints, and multicast contexts.
-- Tidy validates configuration key types and rejects invalid or read-only
-  settings.
+PHP 8.2 adds the `error_log_mode` INI setting for newly created error log files. For example, set `error_log_mode = 0600` to give only the owner read and write access.
 
-## OPcache and JIT
+## CLI, development server, and source tests
 
-### JIT activation and limits
+### Non-CLI argument variables (8.5-migration)
 
-Source batch: `8.4-migration`.
+Deriving `$_SERVER['argc']` and `$_SERVER['argv']` from the query string in non-CLI SAPIs is deprecated. Set `register_argc_argv=0` for web SAPIs and read the validated request data from `$_GET` or `$_SERVER['QUERY_STRING']`.
 
-The defaults are `opcache.jit=disable` and
-`opcache.jit_buffer_size=64M`. A nonzero buffer alone no longer enables JIT;
-configure a JIT mode explicitly.
+### Zend extension command-line loading
 
-```ini
-opcache.jit=tracing
-opcache.jit_buffer_size=64M
+PHP 8.5 removes the `-z` flag from CLI and CGI. Load external Zend extensions with `zend_extension` in INI configuration.
+
+### CLI configuration differences
+
+Run `php --ini=diff` in PHP 8.5 to list settings whose effective values differ from their built-in defaults.
+
+### Readline history path (8.4.0)
+
+Set `PHP_HISTFILE` to change the interactive shell's history file, as in `PHP_HISTFILE=./repl-history php -a`.
+
+### Static files in the CLI web server
+
+In PHP 8.2, the built-in server omits the body for `HEAD` requests to static files and returns HTTP 405 for `DELETE`, `PUT`, and `PATCH` requests to those files.
+
+### Ephemeral ports for the CLI web server
+
+Starting in PHP 8.0, `php -S localhost:0` lets the OS select a free port for the built-in server.
+
+### CLI development server request bodies (2026-11-php-release-notes)
+
+The built-in web server now supports `Expect: 100-continue` flow control.
+
+### PHP source test runner (2026-11-php-release-notes)
+
+`run-tests.php` now runs in parallel by default with up to 10 automatically detected workers. Run `php run-tests.php -j1` for sequential execution.
+
+## FPM configuration and observability
+
+### FPM access log length
+
+PHP 8.5 applies FPM's `log_limit` to access log lines. Set `log_limit = 4096` in the global FPM configuration for longer entries.
+
+### FPM event handling on Solaris and illumos
+
+The PHP 8.4 FPM release retires `/dev/poll` as an `events.mechanism` option. Update configurations that select that mechanism.
+
+### FPM status listener configuration
+
+In PHP 8.3, the pool behind `pm.status_listen` inherits `php_value` and `php_admin_value` settings from its main pool. PHP 8.2.21 and 8.3.9 also fix the status pool's handling of `ping.path` and `ping.response`.
+
+### Linux FPM listen backlog
+
+PHP 8.2 changes the Linux FPM default for `listen.backlog` to `-1`. Set a positive backlog explicitly if the pool requires a fixed value.
+
+### FPM routing table on FreeBSD
+
+PHP 8.2 adds `listen.setfib` for selecting the FreeBSD routing table of an FPM pool's listening socket, as in `listen.setfib = 1`.
+
+### Omitting paths from the FPM access log
+
+PHP 8.2 adds `access.suppress_path` to omit matching requests from a pool's access log. For example, use `access.suppress_path[] = /ping` for the health check path.
+
+### OpenMetrics from FPM
+
+PHP 8.1 adds an OpenMetrics status format. With `pm.status_path = /status` configured and exposed to the scraper, request `/status?openmetrics`.
+
+### FPM dynamic worker spawning
+
+PHP 8.1 adds `pm.max_spawn_rate` for pools with `pm = dynamic`. Set it to limit how many child processes the pool can spawn in one step.
+
+## Process control and FFI
+
+### PCNTL signal masks and waits (8.4-migration)
+
+`pcntl_sigprocmask()`, `pcntl_sigwaitinfo()`, and `pcntl_sigtimedwait()` now consistently return `false` on operation failure, throw `TypeError` for non-integer signal entries, and throw `ValueError` for invalid signal numbers or empty signal lists, except that an empty list is valid with `SIG_SETMASK`. `pcntl_sigprocmask()` also rejects modes other than `SIG_BLOCK`, `SIG_UNBLOCK`, and `SIG_SETMASK`, and `pcntl_sigtimedwait()` rejects negative seconds, nanoseconds outside 0–1,000,000,000, and a timeout with both components zero.
+
+### PCNTL execution arguments (2026-11-php-release-notes)
+
+`pcntl_exec()` throws `ValueError` when `$args` is not a list array. Supply arguments in sequential numeric order.
+
+### Assigning FFI struct and union fields
+
+PHP 8.3 allows a compatible `FFI\CData` value to be assigned to a C struct or union field. For example, `$container->item = $item` can assign a C struct value to a field of that struct type.
+
+## LDAP connections and trust
+
+### LDAP wallet and synchronous extended operations (8.4-migration)
+
+Passing more than two arguments to `ldap_connect()` is deprecated. Use `ldap_connect_wallet()` for those calls and `ldap_exop_sync()` for calls that pass more than four arguments to `ldap_exop()`.
+
+### LDAP wallet connections (8.5-migration)
+
+Oracle wallet connections through `ldap_connect_wallet()` or the wallet overload of `ldap_connect()` are deprecated, along with the associated `GSLC_SSL_*` constants.
+
+### Global LDAP options
+
+In PHP 8.5, pass `null` as the connection to read a global LDAP option, as in `ldap_get_option(null, LDAP_OPT_PROTOCOL_VERSION, $version)`.
+
+### LDAP trust configuration
+
+PHP 8.3.22 restores `ldap_start_tls()` handling of `TLS_CACERT` from `ldaprc`. Deployments using this file can keep the CA path there.
+
+## Dates, durations, and GMP
+
+### ISO 8601 date periods (8.4-migration)
+
+The ISO 8601 string overload of the `DatePeriod` constructor is deprecated. Use the named factory.
+
+```php
+$period = DatePeriod::createFromISO8601String('R3/2024-11-21T00:00:00Z/P1D');
 ```
 
-When JIT is enabled, failure to initialize the compiler is fatal at startup.
-On 64-bit systems, the maximum value of
-`opcache.interned_strings_buffer` is `32767`.
+### ISO week dates with idate
 
-### Built-in OPcache
+PHP 8.2 lets `idate('N', $timestamp)` return the ISO weekday and `idate('o', $timestamp)` return the ISO week-numbering year.
 
-Source batch: `8.5-migration`.
+### Time durations (2026-11-php-release-notes)
 
-OPcache is always built into and loaded with PHP. Its configure flags and
-separate module files are gone. Legacy `zend_extension=opcache.so` or
-`php_opcache.dll` entries warn, although `opcache.enable` and
-`opcache.enable_cli` still work.
+The Date extension adds `Time\Duration` for representing durations.
 
-## Native dependencies and build combinations
+### Previous prime with GMP (2026-11-php-release-notes)
 
-Source batch: `8.5-migration`.
+`gmp_prevprime()` finds the previous prime and accepts an optional `$definitely_prime` output argument to report whether the result is definitely prime.
 
-Intl requires ICU 57.1 or newer. ODBC assumes ODBC 3.5 and removes
-driver-specific build flags except for DB2, favoring a driver manager on
-non-Windows systems.
+### GMP shift and power operands (2026-11-php-release-notes)
 
-Building PDO_FIREBIRD requires a C++ compiler and fbclient 3.0 or newer (source
-batch `8.4-migration`).
+GMP power and shift operations now reject GMP right operands outside the `unsigned long` range. Converting a fractional float operand to an integer for these operations is deprecated.
 
-SOAP optionally depends on the session extension. A build without session but
-with `--enable-rtld-now` can fail at startup when SOAP is loaded. Avoid that
-flag combination or load the session extension (source batch
-`8.4-migration`).
+## SNMP configuration
 
-## Streams, files, and directory APIs
+### SNMPv3 privacy protocols (2026-11-php-release-notes)
 
-### Stream buckets and construction failures
+SNMPv3 accepts AES192, AES192C, AES256, and AES256C when the underlying library supports them.
 
-Source batch: `8.4-migration`.
+### SNMP MIB and output options (2026-11-php-release-notes)
 
-`stream_bucket_make_writeable()` and `stream_bucket_new()` return
-`StreamBucket` rather than `stdClass`. A failed `Tidy` construction throws
-instead of leaving a broken object after a warning.
-
-### Explicit directory handles
-
-Source batch: `8.5-migration`.
-
-Pass an explicit directory handle to `readdir()`, `rewinddir()`, and
-`closedir()` instead of `null`.
-
-Restrict `chr()` to integers from 0 through 255 and `ord()` to one-byte
-strings.
-
-### Zlib stream locking
-
-`flock()` supports zlib streams instead of always failing to lock them (source
-batch `8.5.0`).
-
-## Formatting and locale
-
-Source batch: `8.5-migration`.
-
-A `printf`-family formatter without an explicit precision treats that
-precision as zero instead of resetting it.
-
-Passing integer `0` as the locales argument to `setlocale()` is no longer
-supported and throws `TypeError`.
+Use `snmp_init_mib()` to reset the MIB tree. Use `snmp_set_mib_option()`, `snmp_set_output_option()`, and `snmp_set_string_output_format()` for parsing and output controls, or `SNMP::setOidOutputFormat()` and `SNMP::setStringOutputFormat()` for formatting on an SNMP instance.

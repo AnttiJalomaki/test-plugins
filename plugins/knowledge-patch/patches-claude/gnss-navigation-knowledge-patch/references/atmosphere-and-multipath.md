@@ -1,35 +1,55 @@
 # Atmospheric and Multipath Error Modeling
 
-## Ionospheric combinations and residuals
+## Ionospheric corrections
 
-### PPP ionosphere-free clock and group-delay convention
+### Satellite clock reference for ionosphere-free code
 
-For code or carrier observables in metres, `X_IF = (f1² X1 - f2² X2) / (f1² - f2²)` removes more than 99.9% of the first-order ionospheric term. When the satellite clock used by PPP is referenced to this ionosphere-free code combination, Timing Group Delays cancel in the combination and must not be applied separately.
+Timing group delay (TGD) corrections cancel when the ionosphere-free code combination uses the same signal pair that defines the satellite clock. Check the clock reference pair before omitting TGD corrections for a different pair.
 
-### Residual second-order ionosphere
+### Second-order ionospheric correction
 
-The geomagnetic second-order term left after first-order ionosphere removal is `I2_phase,f = -(7527 c / (2 f³)) ∫ Ne B cos(θ) dl`, with `I2_group,f = -2 I2_phase,f`. In global geodetic processing it mainly affects clock estimates at centimetre level and orbits at millimetre level, while its static receiver-position effect is normally below one millimetre.
+The first-order ionosphere-free combination leaves a second-order term that scales with `1/f³` and depends on the magnetic field along the ray. For each frequency `f`, use SI units with `c` the speed of light, `N_e` the electron density, `B` the field magnitude, and `theta` the angle between the magnetic field and signal propagation.
 
-## Tropospheric state modeling
+```text
+I2_phase = -(7527 * c / (2 * f^3)) * integral(N_e * B * cos(theta) dl)
+I2_code  = -2 * I2_phase
+```
 
-### Hydrostatic and wet troposphere states
+## Tropospheric models and estimation
 
-Tropospheric delay is effectively non-dispersive at GNSS frequencies, so it affects code and carrier equally and cannot be eliminated with a dual-frequency combination. Roughly 90% is predictable hydrostatic delay—about 2.3 m at zenith and 10 m at 10 degrees elevation—whereas the wet component is only tens of centimetres but changes rapidly enough that precise filters normally estimate it with the coordinates.
+### SBAS tropospheric correction
 
-### SBAS troposphere mapping and seasonal phase
+For each of pressure `P` (mbar), temperature `T` (K), water vapour pressure `e` (mbar), temperature lapse rate `beta` (K/m), and water vapour lapse rate `lambda` (dimensionless), interpolate the tabulated mean and seasonal amplitude at the receiver's absolute latitude, using the endpoint rows at or beyond 15° and 75° on their respective sides. Use day of year `D` with January 1 as day 1, `D_min = 28` in the Northern Hemisphere or `211` in the Southern Hemisphere, and receiver height `H` in metres above mean sea level. The same mapping factor applies to both zenith delays for satellite elevations `E` above 5°.
 
-The SBAS-adopted Collins model applies one mapping to both zenith components, `T(E) = (Tz,dry + Tz,wet) * 1.001 / sqrt(0.002001 + sin²(E))`; this mapping is valid only above 5 degrees elevation. Its pressure, temperature, water-vapour pressure, temperature-lapse, and water-vapour-lapse climatology uses `xi(phi,D) = xi0(phi) - delta_xi(phi) cos(2π(D-Dmin)/365.25)`, with `Dmin = 28` north of the equator and `211` south, latitude interpolation, and receiver height above mean sea level.
+```text
+parameter = mean - amplitude * cos(2*pi*(D - D_min)/365.25)
 
-### PPP wet-delay state example
+dry_at_sea_level = 1e-6 * 77.604 * 287.054 * P / 9.784
+wet_at_sea_level = 1e-6 * 382000 * 287.054 * (e/T) / ((lambda + 1)*9.784 - beta*287.054)
+height_factor   = 1 - beta*H/T
+zenith_dry      = dry_at_sea_level * height_factor^(9.80665/(287.054*beta))
+zenith_wet      = wet_at_sea_level * height_factor^((lambda + 1)*9.80665/(287.054*beta) - 1)
+slant_delay     = (zenith_dry + zenith_wet) * 1.001 / sqrt(0.002001 + sin(E)^2)
+```
 
-A PPP model can use separate Niell wet and dry mappings with `Tz,dry = 2.3 exp(-0.116e-3 H)` metres and `Tz,wet = 0.1 m + delta_Tz,wet`, where `H` is height above mean sea level. Estimate `delta_Tz,wet` in the navigation filter as a random walk alongside position; the documented example uses process noise of about `1 cm²/h`.
+### PPP wet-delay filter state
 
-## Multipath bounds and diagnostics
+A PPP setup without surface weather measurements can use `2.3 * exp(-0.000116 * H)` metres for zenith dry delay with height `H` in metres above sea level, and `0.1 m + delta_wet` for zenith wet delay, with separate dry and wet elevation mappings. Estimate `delta_wet` jointly with position as a random walk with typical process noise of `1 cm²/h`. The fitted state also absorbs error in the dry-delay approximation.
 
-### Code and carrier multipath limits
+## Multipath diagnostics and mitigation
 
-Code multipath has a theoretical limit of 1.5 code-chip lengths—about 450 m for GPS C1, though values above 15 m are difficult to observe and 2–3 m is typical—while carrier multipath is bounded by one quarter wavelength, about 5 cm on GPS L1/L2 and typically below 1 cm. Long-delay reflections are primarily a receiver-processing problem, whereas short-delay rejection depends primarily on the antenna.
+### Geometry-free multipath diagnostic
 
-### Sidereal-repeat multipath diagnostic
+Plot the code difference `P2 - P1` alongside the carrier-phase difference `L1 - L2`, with both in metres, so the first-order ionospheric term has the same sign in both traces. Look for excess fluctuations in the code trace near satellite rise and set, where low-elevation reflections tend to be strongest.
 
-For a static GPS antenna, satellite-reflector geometry and its multipath signature repeat by sidereal rather than solar day, so align consecutive daily traces earlier by about 236 seconds per day. A code-minus-carrier trace follows `R1 - Phi1 = 2 alpha1 I + bias + multipath + noise`, so its repeating component reveals multipath while its slow drift still contains ionospheric refraction.
+### Multipath mitigation by reflection delay
+
+When antenna placement is constrained, long-delay reflections are typically handled by receiver processing, while short-delay reflections are typically mitigated by the antenna.
+
+### Ground-track repeats for multipath comparisons
+
+For a fixed receiver comparing multipath across passes, the nominal BeiDou MEO ground track repeats after 13 revolutions in seven sidereal days.
+
+For fixed-site multipath comparisons, use the nominal Galileo MEO ground-track repeat of 17 revolutions in 10 sidereal days. [Galileo space segment](https://en.wikipedia.org/wiki/Galileo_(satellite_navigation)#Space_segment)
+
+For fixed-site multipath comparisons on the same satellite, use a nominal GLONASS ground-track repeat of 17 revolutions in eight sidereal days. [GLONASS system description](https://en.wikipedia.org/wiki/GLONASS#System_description)

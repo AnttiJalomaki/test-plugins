@@ -1,117 +1,76 @@
 # MQTT 5 Wire Format and Transport
 
-## Canonical Variable Byte Integers
+## Framing and property encoding
 
-Encode Remaining Length, Property Length, Property Identifiers, and
-Subscription Identifiers as base-128 Variable Byte Integers. Put the low
-seven-bit group first and use bit 7 as the continuation marker. Accept only the
-shortest encoding, at most four bytes, for the range `0..268435455`.
+### Variable Byte Integer encodings must be minimal
 
-```text
-00..7F             0..127
-80 01..FF 7F       128..16,383
-80 80 01..FF FF 7F 16,384..2,097,151
-80 80 80 01..FF FF FF 7F
-                    2,097,152..268,435,455
-```
-
-Thus `128` is `80 01`; reject the overlong `80 00` as forbidden
-[MQTT-1.5.5-1].
-
-## Property framing and registry
-
-Encode a property set as:
+Variable Byte Integers MUST use the fewest bytes that encode the value. Apply the check to Remaining Length, Property Length, Property Identifiers, and Subscription Identifier values [MQTT-1.5.5-1, §§2.1.4, 2.2.2, Table 2-4].
 
 ```text
-property_length:VBI | (property_id:VBI | typed_value)*
+00       # Canonical encoding of zero
+80 00    # Overlong encoding of zero
 ```
 
-Encode no properties as `00`. Property order has no general significance.
-Treat an identifier illegal for the containing packet, or a value encoded with
-the wrong type, as a Malformed Packet [MQTT-2.2.2-1]. Every MQTT 5 property
-identifier happens to fit in one byte, but its wire field remains a VBI.
+### Invalid fixed-header flags
 
-| Hex | Property | Type | Legal packet/property set |
-| --- | --- | --- | --- |
-| `01` | Payload Format Indicator | Byte | PUBLISH, Will |
-| `02` | Message Expiry Interval | U32 | PUBLISH, Will |
-| `03` | Content Type | UTF-8 | PUBLISH, Will |
-| `08` | Response Topic | UTF-8 | PUBLISH, Will |
-| `09` | Correlation Data | Binary | PUBLISH, Will |
-| `0B` | Subscription Identifier | VBI | PUBLISH, SUBSCRIBE |
-| `11` | Session Expiry Interval | U32 | CONNECT, CONNACK, DISCONNECT |
-| `12` | Assigned Client Identifier | UTF-8 | CONNACK |
-| `13` | Server Keep Alive | U16 | CONNACK |
-| `15` | Authentication Method | UTF-8 | CONNECT, CONNACK, AUTH |
-| `16` | Authentication Data | Binary | CONNECT, CONNACK, AUTH |
-| `17` | Request Problem Information | Byte | CONNECT |
-| `18` | Will Delay Interval | U32 | Will |
-| `19` | Request Response Information | Byte | CONNECT |
-| `1A` | Response Information | UTF-8 | CONNACK |
-| `1C` | Server Reference | UTF-8 | CONNACK, DISCONNECT |
-| `1F` | Reason String | UTF-8 | CONNACK, PUBACK, PUBREC, PUBREL, PUBCOMP, SUBACK, UNSUBACK, DISCONNECT, AUTH |
-| `21` | Receive Maximum | U16 | CONNECT, CONNACK |
-| `22` | Topic Alias Maximum | U16 | CONNECT, CONNACK |
-| `23` | Topic Alias | U16 | PUBLISH |
-| `24` | Maximum QoS | Byte | CONNACK |
-| `25` | Retain Available | Byte | CONNACK |
-| `26` | User Property | UTF-8 pair | Every property-bearing packet and Will |
-| `27` | Maximum Packet Size | U32 | CONNECT, CONNACK |
-| `28` | Wildcard Subscription Available | Byte | CONNACK |
-| `29` | Subscription Identifier Available | Byte | CONNACK |
-| `2A` | Shared Subscription Available | Byte | CONNACK |
+Reserved fixed-header flags MUST have the values assigned to their packet type. A mismatch is a Malformed Packet (`0x81`) [MQTT-2.1.3-1, §2.1.3, Table 2-6].
 
-Example:
+### Property placement and wire types
+
+A property identifier disallowed in its packet or property block, or a value with the wrong wire type, makes the packet malformed. Report `0x81` in CONNACK or DISCONNECT as applicable under the error-handling rules (§2.2.2.2, Table 2-4).
+
+### Response Topic and Correlation Data in Will Properties
+
+A Will can carry Response Topic (`0x08`, UTF-8 Encoded String) and Correlation Data (`0x09`, Binary Data). Encode them in the Will Properties block in the CONNECT payload (§2.2.2, Table 2-4).
 
 ```text
-no properties:          00
-User Property `k`=`v`:  07 26 00 01 6B 00 01 76
+08 08 00 01 72 09 00 01 00    # Will Properties length 8, topic "r", correlation byte 0x00
 ```
 
-## Failure Reason Code scope
+### Compact acknowledgements with an explicit Reason Code
 
-Do not accept failure codes on packet types outside their defined scope.
+For PUBACK, PUBREC, PUBREL, and PUBCOMP, Remaining Length `2` means implicit success, and `3` means an explicit Reason Code with an omitted zero Property Length. DISCONNECT uses Remaining Length `0` for implicit normal disconnection and `1` for an explicit Reason Code with an omitted zero Property Length (§§3.4.2–3.7.2, 3.14.2).
 
 ```text
-80 Unspecified error              CONNACK PUBACK PUBREC SUBACK UNSUBACK DISCONNECT
-81 Malformed Packet               CONNACK DISCONNECT
-82 Protocol Error                 CONNACK DISCONNECT
-83 Implementation specific error CONNACK PUBACK PUBREC SUBACK UNSUBACK DISCONNECT
-84 Unsupported Protocol Version   CONNACK
-85 Client Identifier not valid    CONNACK
-86 Bad User Name or Password      CONNACK
-88 Server unavailable             CONNACK
-89 Server busy                    CONNACK DISCONNECT
-8A Banned                         CONNACK
-8B Server shutting down           DISCONNECT
-8D Keep Alive timeout             DISCONNECT
-8F Topic Filter invalid           SUBACK UNSUBACK DISCONNECT
-90 Topic Name invalid             CONNACK PUBACK PUBREC DISCONNECT
-96 Message rate too high          DISCONNECT
-97 Quota exceeded                 CONNACK PUBACK PUBREC SUBACK DISCONNECT
-98 Administrative action         DISCONNECT
-9F Connection rate exceeded       CONNACK DISCONNECT
-A0 Maximum connect time           DISCONNECT
+40 02 00 2A       # PUBACK, Packet Identifier 42, implicit success
+40 03 00 2A 10    # Server PUBACK, Packet Identifier 42, no matching subscribers
+E0 01 04          # Client DISCONNECT with Will Message
 ```
 
-## MQTT over WebSocket
+## Property and Reason Code packet scopes
 
-Send MQTT Control Packets only in WebSocket binary data frames. Close the
-Network Connection after receiving another data-frame type
-[MQTT-6.0.0-1] [MQTT-6.0.0-2].
+### Reason String packet scope
 
-Treat frame boundaries as unrelated to MQTT packet boundaries: one frame can
-hold several packets, and one packet can span frames. Feed binary-frame bytes
-to a streaming MQTT decoder.
+Reason String (`0x1F`) is a UTF-8 Encoded String valid on CONNACK, PUBACK, PUBREC, PUBREL, PUBCOMP, SUBACK, UNSUBACK, DISCONNECT, and AUTH (Table 2-4).
 
-The Client must offer subprotocol `mqtt`; the Server must select and return
-exactly `mqtt`. The WebSocket URI has no MQTT protocol meaning
-[MQTT-6.0.0-3] [MQTT-6.0.0-4].
+### Packet Identifier Reason Codes
 
-```text
-Client: Sec-WebSocket-Protocol: mqtt
-Server: Sec-WebSocket-Protocol: mqtt
+Packet Identifier in use (`0x91`) is valid on PUBACK, PUBREC, SUBACK, and UNSUBACK. Packet Identifier not found (`0x92`) is valid on PUBREL and PUBCOMP (Table 2-6).
 
-binary frame 1: CONNECT || first part of PUBLISH
-binary frame 2: rest of PUBLISH || PINGREQ
-```
+### Topic and payload Reason Codes
+
+Topic Filter invalid (`0x8F`) is valid on SUBACK, UNSUBACK, and DISCONNECT. Topic Name invalid (`0x90`) and Payload format invalid (`0x99`) are valid on CONNACK, PUBACK, PUBREC, and DISCONNECT (Table 2-6).
+
+### Quota and rate Reason Codes
+
+Quota exceeded (`0x97`) is valid on CONNACK, PUBACK, PUBREC, SUBACK, and DISCONNECT. Message rate too high (`0x96`) is valid only on DISCONNECT, and Connection rate exceeded (`0x9F`) is valid on CONNACK and DISCONNECT (Table 2-6).
+
+### Server availability Reason Codes
+
+Server unavailable (`0x88`) is valid only on CONNACK, Server busy (`0x89`) is valid on CONNACK and DISCONNECT, and Server shutting down (`0x8B`) is valid only on DISCONNECT (Table 2-6).
+
+## Transport and conformance
+
+### SOCKSv5 proxy authentication
+
+Clients that support SOCKSv5 should support both anonymous and username/password proxy authentication. Use separate credentials for the proxy and the MQTT Server because SOCKS credentials can travel in cleartext (§5.4.11, informative).
+
+### WebSocket negotiation and framing
+
+The Client MUST offer `mqtt` as a WebSocket subprotocol and the Server MUST select and return `mqtt` [MQTT-6.0.0-3, MQTT-6.0.0-4]. The WebSocket URI is deployment-specific (§6).
+
+Send MQTT Control Packets in binary data frames and close the Network Connection on receipt of any other type of data frame [MQTT-6.0.0-1]. Parse the binary data as a byte stream because a frame can contain part of a Control Packet or several Control Packets [MQTT-6.0.0-2].
+
+### Client and Server conformance
+
+Check each claimed role against its wire-format rules and applicable MUSTs in Chapters 1–4, plus Chapter 6 when using WebSocket. Servers also follow the Topic matching and Subscription rules in §§4.7–4.8, and both roles must interoperate without requiring extensions outside the specification (§§7.1.1–7.1.2).

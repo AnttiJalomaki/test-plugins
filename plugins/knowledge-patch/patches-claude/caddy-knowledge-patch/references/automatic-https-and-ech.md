@@ -1,156 +1,175 @@
 # Automatic HTTPS and ECH
 
-## What activates Automatic HTTPS
+Source-batch footnotes preserve attribution; versions in the guidance identify specific behavior changes.
 
-Automatic HTTPS is activated when Caddy can derive a hostname or IP from one of these sources:
+## Automating names and placing redirects
 
-- a Caddyfile site address;
-- a host matcher on a top-level JSON route;
-- the `--domain` or `--from` command input; or
-- the `automate` certificate loader.
+### Wildcard certificates and forced automation[^source-1][^source-2]
 
-It is not activated when no hostname or IP is present, when a site address explicitly uses `http://`, or when a server listens only on the HTTP port. A manually loaded certificate suppresses certificate automation for that name unless `ignore_loaded_certificates` is enabled.
+In 2.9.0, the global `auto_https prefer_wildcard` option favors a configured wildcard certificate over a separate certificate for a covered hostname. The experimental `force_automate` option in a site's `tls` block forces automation for that site's names.
 
-Automatic HTTPS augments explicit routing; it does not replace user routes.
+In 2.10.0, managed wildcard certificates cover matching configured subdomains by default. Remove the former `auto_https prefer_wildcard` option on upgrade. To obtain an individual certificate for a covered site, set `force_automate` in its `tls` block.
 
-## Redirect ordering
+### Certificate automation in JSON[^source-3]
 
-When a server already listens on the HTTP port, generated HTTP-to-HTTPS redirects are inserted:
+A top-level JSON route's `host` matcher supplies names for certificate automation. To automate names already covered by manually loaded certificates, set `automatic_https.ignore_loaded_certificates` to `true` on the HTTP server.
 
-1. after user routes that have host matchers; and
-2. before a user catch-all route.
+### Certificate automation for names without site blocks[^source-4]
 
-This allows an explicit host route to take precedence while preserving redirects ahead of a generic fallback. Inspect adapted JSON when route order is security-sensitive.
+Set `tls_automate_names cert.example.com` in the global options block to manage a certificate for that name independently of HTTP site routing.
 
-The global `servers :80` block affects only a server that exists during Caddyfile adaptation; an Automatic HTTPS redirect listener created later is not retroactively changed. See [Server operations](server-operations.md) for the empty-HTTP-site technique.
+### Automatic HTTPS redirect precedence[^source-5]
 
-## Wildcard selection and forced automation
+Automatic HTTP-to-HTTPS redirects match more specific hosts first, so an exact host's redirect takes precedence over a wildcard host's redirect.
 
-In 2.9.0, the experimental `auto_https prefer_wildcard` option could prefer a matching wildcard certificate, while experimental `force_automate` could force a name into automation.
+### Redirect placement among explicit routes[^source-3]
 
-Since 2.10.0, Caddy automatically prefers a managed wildcard certificate when it covers a configured subdomain. The experimental `prefer_wildcard` option is removed. Use site-level `tls force_automate` when the literal hostname must get its own certificate:
+On a server already listening on the HTTP port, Caddy inserts its automatic HTTPS redirects after explicit routes with host matchers and before a user-defined catch-all route.
 
-```caddyfile
-foo.example.com {
-	tls force_automate
-}
-```
+## Selecting DNS providers and validating challenges
 
-When an IP address has no explicit automation policy, Caddy selects the internal issuer (since 2.9.0).
+### Global DNS provider[^source-2]
 
-## Local HTTPS and trust distribution
+Use the global Caddyfile `dns` option or JSON `apps.tls.dns` to configure a shared DNS provider. ACME DNS challenges and ECH publication can reuse it.
 
-Local HTTPS uses Caddy's internal CA rather than ACME or DNS validation. The default local root and intermediate are stored under `pki/authorities/local` in Caddy's data storage. Every client must trust the root.
+### Selecting the global provider with `acme_dns`[^source-6]
 
-Automatic root installation can be disabled with the global Caddyfile option `skip_install_trust` or JSON `"install_trust": false`. Installation or removal can also be performed explicitly:
-
-```sh
-caddy trust
-caddy untrust
-```
-
-Automatic trust installation is not reliable in containers or under unprivileged service accounts. Distribute the root into every relevant application, operating-system, container, and device trust store.
-
-## ACME challenge selection
-
-HTTP-01 and TLS-ALPN-01 are enabled by default. When more than one challenge is available, Caddy initially chooses randomly, learns which type succeeds, and falls back to another type on failure.
-
-Enabling DNS-01 disables the other challenge types by default. If the selected challenge type conflicts with ingress topology, configure challenge behavior explicitly rather than relying on fallback.
-
-## DNS challenge configuration
-
-### Global provider
-
-Since 2.10.0, the global `dns` option sets a default DNS module for ACME DNS challenges, ECH publication, and other TLS operations. The JSON counterpart is the `dns` field of the TLS app.
+With a global `dns` provider configured, use `acme_dns` without arguments to select it for ACME DNS challenges.
 
 ```caddyfile
 {
-	dns cloudflare {env.CLOUDFLARE_API_KEY}
+    dns cloudflare {env.CLOUDFLARE_API_KEY}
+    acme_dns
 }
 ```
 
-A site-specific `acme_dns` value overrides the global provider. Caddy 2.10.2 fixes a critical 2.10.1 regression in adaptation of the global `acme_dns` option; use at least 2.10.2 when depending on it.
+### Global ACME DNS provider precedence[^source-7]
 
-### Delegating the challenge name
+An explicit provider configured with `acme_dns` takes precedence over the shared `dns` provider for ACME DNS challenges.
 
-`_acme-challenge` may be delegated with a CNAME into a zone handled by a supported DNS module. This is useful when the original zone lacks a usable API. Configure the site-specific `dns_challenge_override_domain` for that delegation.
+### Global ACME DNS resolvers[^source-5]
 
-Later 2.11 releases expand placeholders in the DNS challenge `override_domain` and in ACME credential values.
-
-### Global resolvers
-
-Since 2.11.2, global `tls_resolvers` selects DNS resolvers used for ACME DNS challenges across all sites. This is separate from selecting the DNS provider that writes challenge records.
-
-### Distributed solving
-
-The 2.11 line can disable distributed ACME challenge solving except for HTTP-01. Use this when shared storage should not coordinate non-HTTP challenge ownership, while remembering that HTTP-01 retains its required coordination behavior.
-
-## Experimental ACME profiles
-
-Since 2.10.0, issuers can opt into experimental ACME profiles. A profile lets a CA expose certificate properties, such as a short lifetime, that a CSR alone cannot request. Profile selection remains opt-in in the 2.10 line; upgrading does not enable one automatically.
-
-## On-Demand TLS authorization
-
-On-Demand TLS obtains a missing certificate while the first TLS handshake waits, caches it, and renews it in the background. Enabling On-Demand TLS in a site's automation policy is not sufficient: a global restriction must also be configured in the JSON automation object or the Caddyfile `on_demand_tls` option.
-
-Normally, configure an `ask` HTTP endpoint that authorizes the requested SNI against application state. The restriction is global, not scoped per site or domain. The endpoint must therefore make the complete authorization decision for every possible name.
-
-Certificate issuance directly delays the first handshake. A slow authorization endpoint or issuer adds to that delay, so keep `ask` local or low-latency and bound its work.
-
-## Issuance and renewal failures
-
-Issuance and renewal normally happen in the background, allowing startup to complete before certificates are ready. On failure Caddy:
-
-1. retries briefly;
-2. tries other enabled challenge types;
-3. moves to the next issuer, with Let's Encrypt followed by ZeroSSL as defaults; and
-4. after all issuers fail, backs off with at most one day between attempts for up to 30 days.
-
-Let's Encrypt retries use its staging service to reduce production rate-limit pressure. Caddy also limits ACME work to 10 attempts per account per 10 seconds.
-
-A configuration change aborts in-flight certificate tasks. Batch frequent reloads during initial issuance or renewal; otherwise each reload can repeatedly cancel progress.
-
-## Shared certificate storage
-
-With default storage, `$HOME` must be writable and persistent. Multiple instances using the same storage share certificate assets and coordinate certificate management as a cluster. Before ACME operations, Caddy checks that storage is writable and has sufficient capacity.
-
-Do not point clustered instances at merely similar local paths; they need the same consistency-capable storage. Preserve it across container or VM replacement.
-
-## Encrypted ClientHello
-
-### Enabling ECH
-
-Since 2.10.0, the global `ech` option makes Caddy generate, publish, and serve ECH configurations. It requires a DNS provider module. The public name must resolve to Caddy and receives its own certificate.
+The global `tls_resolvers` option supplies DNS resolvers for ACME DNS challenges across sites.
 
 ```caddyfile
 {
-	dns cloudflare {env.CLOUDFLARE_API_KEY}
-	ech ech.example.net
+    tls_resolvers 1.1.1.1:53
+}
+```
+
+### Delegated DNS-01 challenge names[^source-8]
+
+Set `dns_challenge_override_domain example-com.validation.example.net` in the site's `tls` block to the exact target of the `_acme-challenge` CNAME. Configure the DNS provider for the target zone and include any `_acme-challenge` label that already appears in the target name.
+
+### DNS-01 propagation checks[^source-8]
+
+Set `propagation_timeout -1` inside `tls` or `issuer acme` to skip checks for DNS TXT propagation. The default timeout is two minutes, and `propagation_delay` adds a wait before checking begins.
+
+### DNS challenge validation[^source-2]
+
+Version 2.10.1 validates TLS DNS challenge options during Caddyfile adaptation. Version 2.10.2 fixes a regression in the global `acme_dns` option.
+
+### ACME placeholders in 2.11.3[^source-9]
+
+Caddy expands placeholders in ACME credentials and in `dns_challenge_override_domain`, so the DNS-01 validation name can come from an environment placeholder.
+
+## Issuance, challenge selection, and retries
+
+### ACME challenge defaults[^source-3]
+
+Caddy initially chooses at random between HTTP-01 and TLS-ALPN-01, then learns which challenge succeeds most often and gives it preference. Enabling DNS-01 disables those two challenges by default.
+
+### Distributed ACME challenge solving in 2.11[^source-9]
+
+Distributed solving can be disabled for challenges other than HTTP-01. HTTP-01 continues to use distributed solving.
+
+### ACME challenge binding[^source-7]
+
+Caddyfile `default_bind` also sets the bind host for ACME challenge listeners created from the global issuer defaults.
+
+### ACME profiles[^source-2]
+
+ACME issuance can select a profile offered by the CA. A profile can request properties such as shorter certificate lifetimes.
+
+### ACME defaults in TLS shortcuts in 2.11.3[^source-9]
+
+Caddyfile `tls` shortcuts inherit the global ACME issuer settings.
+
+### Tailscale issuer selection in 2.11.3[^source-9]
+
+Implicit certificate automation policies for names under `ts.net` use Tailscale without falling back to ACME.
+
+### Background certificate retries[^source-3]
+
+When issuance or renewal fails, Caddy retries briefly, tries the remaining enabled challenges, and then moves on to the next configured issuer. It uses Let's Encrypt's staging endpoint during retries with that issuer and backs off exponentially after exhausting all issuers, with up to one day between attempts and retries for up to 30 days.
+
+### Certificate acquisition during reloads[^source-3]
+
+Configuration changes cancel in-flight certificate work, including ACME transactions. Batch frequent changes into fewer reloads to give background issuance time to finish.
+
+## Publishing and rotating ECH configurations
+
+### Automated Encrypted ClientHello[^source-2]
+
+Set the global `ech` option to a public name that resolves to the server. Caddy obtains a certificate for that name and uses the configured DNS provider module to publish the `ech` parameter in the protected sites' HTTPS records. Automatic publication requires an existing DNS record for each site and skips CNAME aliases.
+
+```caddyfile
+{
+    dns cloudflare {env.CLOUDFLARE_API_KEY}
+    ech ech.example.net
 }
 
 example.com {
-	respond "Hello there!"
+    respond "OK"
 }
 ```
 
-Caddy creates or augments HTTPS records for the protected site names, not for the public name. It does not automatically publish ECH for CNAME'd protected domains, and a protected domain must already have a record in its zone. Clients need encrypted DNS as well; otherwise DNS lookup can disclose the name before TLS hides SNI.
+### ECH configuration in JSON[^source-3]
 
-### Rotation and protocol propagation
+With a DNS provider configured in `apps.tls.dns`, add this field to the TLS app to enable ECH publication for the configured sites.
 
-ECH keys rotate automatically in the 2.11 line. HTTP logs and placeholders can expose ECH status. Later 2.11 fixes propagate ECH keys to QUIC listeners and correctly retry failed rotations.
+```json
+{
+  "encrypted_client_hello": {
+    "configs": [
+      { "public_name": "ech.example.net" }
+    ]
+  }
+}
+```
 
-### Verifying ECH
+### ECH publication with wildcard DNS[^source-3]
 
-An `encrypted_client_hello` extension alone is not proof that ECH succeeded because browsers send GREASE values. In a packet capture, verify that ClientHello SNI contains the configured public name instead of the protected site name.
+If subdomains rely solely on a wildcard A or AAAA record, include the wildcard name itself in Caddy's configuration, such as `*.example.com`, so Caddy can publish an HTTPS record for it.
 
-Testing may require secure DNS, cleared DNS caches, and a fresh connection. Reusing an existing connection can mask a configuration change.
+### ECH public-name validation[^source-3]
 
-### Stored ECH state
+Use a nonempty ECH public name. Caddy currently accepts an empty name, which can produce a published ECH configuration that clients reject.
 
-ECH state is stored at `ech/configs/<random-config-id>` in the configured data storage. Its metadata sidecar prevents DNS publication on every reload.
+### Automatic ECH key rotation[^source-7]
 
-Deleting the stored configuration safely forces reconstruction but can reset the key-rotation schedule. Clearing only publication metadata forces publication-related work without the broader key reset. Back up shared state and distinguish those recovery actions.
+With ECH configured, key rotation is automatic. A request placeholder and the access log expose whether the TLS connection used ECH.
 
-## Post-quantum default
+### ECH recovery after key rotation[^source-3]
 
-Since 2.10.0, TLS enables the standardized `x25519mlkem768` hybrid post-quantum key-exchange group by default. No Caddy configuration is required; only pin an explicit curve list if a documented interoperability constraint requires it.
+Caddy keeps previous ECH keys usable for a transition period. A client with a stale config can retrieve the current config through a handshake authenticated by the public name's certificate, then retry with the updated config.
+
+### ECH publication state[^source-3]
+
+ECH configurations live under `ech/configs` in the configured storage, and instances using shared storage coordinate their ECH configurations. To retry DNS publication, clear only the publication data in the metadata sidecar, since deleting the entire sidecar can also reset the key-rotation schedule.
+
+### ECH over QUIC in 2.11.3[^source-9]
+
+The QUIC listener receives ECH keys, enabling ECH for HTTP/3 connections. Caddy also adds an `alpn` parameter to the HTTPS DNS records it manages.
+
+---
+
+[^source-1]: Source batch: `2.9.0`.
+[^source-2]: Source batch: `2.10.0`.
+[^source-3]: Source batch: `automatic-https`.
+[^source-4]: Source batch: `2026-10-caddyserver-caddy-release-notes`.
+[^source-5]: Source batch: `2.11.2`.
+[^source-6]: Source batch: `2.10.1`.
+[^source-7]: Source batch: `2.11.1`.
+[^source-8]: Source batch: `global-and-tls-options`.
+[^source-9]: Source batch: `releases`.

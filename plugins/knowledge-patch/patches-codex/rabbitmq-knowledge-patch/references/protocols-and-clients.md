@@ -1,141 +1,325 @@
 # Protocols and clients
 
-## AMQP 1.0
+## AMQP negotiation, validation, and delivery
 
-### Authentication and token renewal (`4.1.0`)
+### AMQP 0-9-1 pre-authentication frame limit
 
-An AMQP 1.0 client can replace a JWT before it expires without disconnecting.
-If the client does not replace the token in time, RabbitMQ closes the
-connection. A failed token renewal on the Stream Protocol closes that
-connection immediately and the replacement token is checked again for access
-to the current virtual host.
+Source: `4.1-guides`.
 
-### Dynamic nodes and declarations
+The pre-authentication limit rises from 4096 to 8192 bytes, so clients that override `frame_max` must request at least 8192 bytes (the server default is 131072). For `amqplib`, use version 0.10.7 or later or explicitly set a compatible `frame_max`.
 
-RabbitMQ honors `dynamic` on AMQP 1.0 sources and targets, so clients can create
-exclusive queues dynamically for patterns such as RPC. The Erlang AMQP 1.0
-client can declare durable entities only. When that client purges a nonexistent
-queue, it returns HTTP-style status `404` (`4.0.6`).
+### Multiple AMQP 1.0 routing keys
 
-### Message durability (`4.2.0`)
+Source: `4.1.0`.
 
-If a sender omits the AMQP 1.0 header section, RabbitMQ applies the
-specification default `durable = false`. Applications requiring durable
-messages must include a header with `durable = true`.
+Use the `x-cc` message annotation to supply additional routing keys as an AMQP list of strings, for example `["orders.created", "orders.audit"]`.
 
-### Routing keys and filters
+### Dynamic AMQP 1.0 links
 
-Put a list of string routing keys in message annotation `x-cc` to obtain the
-AMQP 0-9-1 `CC`-header behavior. Property and application-property filters can
-select ordered subsets of a stream, but may inspect no more than 16 properties.
-For richer filtering, use stream SQL expressions as described in the streams
-reference.
+Source: `4.1.0`.
+
+Set the `dynamic` field to `true` on an AMQP 1.0 source or target to create an exclusive queue for the link. This lets RPC clients obtain a reply queue when they attach a receiver.
+
+### AMQP 1.0 pre-authentication frame limit
+
+Source: `4.1.0-update-2`.
+
+The higher default frame limit on AMQP 1.0 connections lets clients present larger OAuth 2 JWTs during authentication without broker configuration changes.
+
+### AMQP listener diagnostics
+
+Source: `4.1.0-update-2`.
+
+AMQP 1.0 and AMQP 0-9-1 listeners report more specific negotiation errors when a TLS client connects to a plaintext port or an HTTP GET reaches an AMQP port.
+
+### Passive declarations with non-ASCII names
+
+Source: `4.1.0-update-2`.
+
+When a passive AMQP 0-9-1 declaration fails for a queue or stream with a non-ASCII name, RabbitMQ can now return the channel exception. This also applies to passive declarations made by the Shovel plugin.
+
+### AMQP 1.0 floating-point serialization
+
+Source: `4.1.3`.
+
+4.1.3 fixes two exceptions that could occur when serializing IEEE 754-2008 values in AMQP 1.0. [#14213](https://github.com/rabbitmq/rabbitmq-server/pull/14213)
+
+### AMQP 1.0 durability with an omitted header
+
+Source: `4.2.0`.
+
+When an AMQP 1.0 sender omits the header section, RabbitMQ now treats the message as non-durable. Set the header's `durable` field to `true` for messages that require durability. [#13918](https://github.com/rabbitmq/rabbitmq-server/pull/13918)
+
+### AMQP 1.0 settlement on failed link attachment
+
+Source: `4.2.2`.
+
+When attachment fails because the source queue or stream is missing, the AMQP 1.0 link error response now includes settlement information. [#15004](https://github.com/rabbitmq/rabbitmq-server/pull/15004)
+
+### AMQP 1.0 publisher rejection diagnostics
+
+Source: `4.3-guides`.
+
+When a publish fans out to multiple queues, AMQP 1.0 publishers can inspect the `Rejected` outcome for the rejecting queue's name and the reason, such as a queue being full or unavailable. [Rejection details](https://github.com/rabbitmq/rabbitmq-website/blob/main/blog/2026-04-23-rabbitmq-4.3-release/index.md)
+
+Source: `4.3.0`.
+
+Read `queue` and `reason` from the `error.info` map of the `Rejected` outcome. The reason is `maxlen` or `unavailable`. [#15075](https://github.com/rabbitmq/rabbitmq-server/pull/15075)
+
+### Duplicate AMQP 1.0 link handles
+
+Source: `4.3.0-update-2`.
+
+Attaching a link with a handle already in use on the same AMQP 1.0 session now raises a `handle-in-use` session error. Use distinct handles for simultaneous links on a session. [#16039](https://github.com/rabbitmq/rabbitmq-server/pull/16039)
+
+### Per-user channel limit errors
+
+Source: `4.2.6`.
+
+When a client exceeds its per-user channel limit, the channel limit error now identifies that limit as the cause. [#15750](https://github.com/rabbitmq/rabbitmq-server/pull/15750)
+
+### AMQP 1.0 input validation
+
+Source: `4.3.5-update-2`.
+
+RabbitMQ returns a framing error to the AMQP 1.0 client for a malformed frame. The message parser also validates message sections more strictly. [#17101](https://github.com/rabbitmq/rabbitmq-server/pull/17101) [#17049](https://github.com/rabbitmq/rabbitmq-server/pull/17049)
+
+### AMQP 0-9-1 transaction publish limit
+
+Source: `2026-09-rabbitmq-rabbitmq-server-release-notes`.
+
+A channel can buffer up to 10,000 publishes in an open transaction by default. Set `channel_tx_message_max = 10000` in `rabbitmq.conf` to select the limit explicitly. Exceeding it raises a `precondition_failed` channel exception. [#17331](https://github.com/rabbitmq/rabbitmq-server/pull/17331)
+
+### Exclusive AMQP 1.0 container IDs
+
+Source: `2026-10-rabbitmq-rabbitmq-server-release-notes`.
+
+An AMQP 1.0 client can request exclusive ownership of its container ID, with a choice of refusing the new connection or closing the existing one on conflict. Use `rabbitmqctl sole_connection_status` to inspect sole connections and `rabbitmqctl sole_connection_force_delete` to manage them. [Connection Uniqueness extension](https://docs.oasis-open.org/amqp/soleconn/v1.0/soleconn-v1.0.html) [#16669](https://github.com/rabbitmq/rabbitmq-server/pull/16669)
+
+## Direct Reply-To
 
 ### Direct Reply-To
 
-AMQP 1.0 supports Direct Reply-To, including RPC where requester and responder
-use AMQP 1.0 and AMQP 0-9-1 in either combination. When an AMQP 0-9-1 responder
-publishes with `mandatory`, an `amq.rabbitmq.reply-to.*` destination counts as
-routed without checking whether the requester is still consuming, so it does
-not by itself cause `basic.return`.
+Source: `4.2.0`.
 
-If several Direct Reply-To targets resolve to the same process, RabbitMQ sends
-the message to that process only once (`4.3.5`).
+AMQP 1.0 supports Direct Reply-To, including when the requester and responder use different AMQP versions. For AMQP 0-9-1 responders, a mandatory publish addressed only to `amq.rabbitmq.reply-to.*` counts as routed even if the requester has disconnected, so the broker sends no `basic.return` in that case. [Direct Reply-To](https://www.rabbitmq.com/docs/next/direct-reply-to)
 
-### Delivery outcomes and diagnostics
+### Direct Reply-To binding errors
 
-A `Rejected` outcome identifies the rejecting queue and reason, such as a queue
-length limit or unavailable queue, so a publisher routed to several queues can
-identify the failed target. For quorum queues, `released` and `modified` with
-`delivery-failed=false` do not increment `delivery-count`; `rejected` and
-`modified` with `delivery-failed=true` do.
+Source: `4.3.0`.
 
-An AMQP 1.0 consumer timeout releases the delivery without detaching the link.
-Single Active Consumer links on quorum queues receive active/inactive changes
-immediately through flow-frame properties.
+RabbitMQ now rejects attempts to bind a Direct Reply-To pseudo-queue. Remove those binding calls from requester setup. [#15935](https://github.com/rabbitmq/rabbitmq-server/pull/15935)
 
-### Event exchange
+### Direct Reply-To delivery through multiple targets
 
-The event-exchange plugin can publish its internal events as AMQP 1.0 instead
-of AMQP 0-9-1, preserving complex property values such as lists and maps.
+Source: `4.3.5-update-2`.
 
-## AMQP 0-9-1
+When multiple routing targets for a single Direct Reply-To publish resolve to the same process, RabbitMQ delivers at most one copy to that process. [#17071](https://github.com/rabbitmq/rabbitmq-server/pull/17071)
 
-### Pre-authentication frame size (`4.1-guides`)
+## Cross-protocol message conversion
 
-The minimum pre-authentication frame ceiling is 8192 bytes, up from 4096. A
-client `frame_max` override must be at least 8192; leaving the server default of
-131072 is recommended. Node.js `amqplib` should be 0.10.7 or later, or be
-configured with a sufficiently large explicit value.
+### Legacy cross-protocol message metadata
 
-### Permission reevaluation
+Source: `2026-10-rabbitmq-rabbitmq-server-release-notes`.
 
-Refreshing connection credentials clears the permission cache and immediately
-revalidates consumer permissions. Passive queue and exchange declarations now
-require `configure`, matching normal declarations.
+When converting messages stored before 4.0, RabbitMQ 4.4.0 treats `x-amqp-1.0-properties`, `x-amqp-1.0-app-properties`, `x-amqp-1.0-message-annotations`, and `x-amqp-1.0-footer` as ordinary extension headers. Reading pre-4.0 stream entries also stops restoring delivery mode, priority, and expiration from `x-basic-delivery-mode`, `x-basic-priority`, and `x-basic-expiration`. [4.4.0 release notes](https://github.com/rabbitmq/rabbitmq-server/releases/tag/v4.4.0)
 
-### Quorum consumer outcomes
+### AMQP 0-9-1 to AMQP 1.0 body conversion
 
-For a timed-out quorum-queue consumer, RabbitMQ cancels only that consumer if
-the client supports `consumer_cancel_notify`; otherwise it closes the channel.
-`basic.nack` is a non-failure for delivery-count purposes, while
-`basic.reject` is a failure.
+Source: `2026-10-rabbitmq-rabbitmq-server-release-notes`.
 
-## MQTT
+RabbitMQ 4.4.0 converts an AMQP 0-9-1 payload to a single AMQP 1.0 data section unless the payload already consists of valid AMQP 1.0 body sections. It ignores an unparseable `expiration` during that conversion. [#17272](https://github.com/rabbitmq/rabbitmq-server/pull/17272)
 
-### Packet sizes and properties
+### AMQP cross-protocol header values
 
-The default MQTT Maximum Packet Size is 16 MiB instead of 256 MiB. Override it
-with `mqtt.max_packet_size_authenticated`, but never above `max_message_size`,
-which also defaults to 16 MiB.
+Source: `2026-11-rabbitmq-rabbitmq-server-release-notes`.
 
-MQTT 5 validates properties strictly by packet type and rejects the prohibited
-`Receive Maximum` value `0`. When a queue rejects a publish because its maximum
-length has been reached, an MQTT 5 publisher receives `Quota exceeded` in
-`PUBACK`.
+Conversion between AMQP 0-9-1 and AMQP 1.0 now handles `decimal` and `null` headers, as well as `float`, `double`, and `null` annotations set by the AMQP 1.0 `modified` outcome. [#18042](https://github.com/rabbitmq/rabbitmq-server/pull/18042) [#18156](https://github.com/rabbitmq/rabbitmq-server/pull/18156)
 
-### Authorization failures
+## Stream wire protocol and client limits
 
-Starting in 4.1.8, `mqtt.disconnect_on_unauthorized` chooses whether an
-authorization failure closes the connection. The default is `true`; keep the
-connection and return the protocol error with:
+### TCP health probes for Stream listeners
+
+Source: `4.0.8`.
+
+A TCP-only load balancer probe can connect to a Stream listener and disconnect before completing the Stream protocol handshake without generating an exception in the broker log.
+
+### Advertised TLS hostname in Stream metadata
+
+Source: `4.1.4`.
+
+The Stream protocol metadata response now carries the configured advertised TLS hostname, so clients that discover broker endpoints through metadata can use it for TLS connections. [#14345](https://github.com/rabbitmq/rabbitmq-server/pull/14345)
+
+### Empty properties in Stream open frames
+
+Source: `4.2.7`.
+
+Stream protocol clients can send an `open` frame with an empty properties map. [#16341](https://github.com/rabbitmq/rabbitmq-server/pull/16341)
+
+### Stream publisher and subscription limits
+
+Source: `4.3.5-update-2`.
+
+RabbitMQ rejects attempts to add more than 256 publishers or more than 256 subscriptions to a single Stream protocol connection. [#17123](https://github.com/rabbitmq/rabbitmq-server/pull/17123)
+
+### Stream frame size before Open
+
+Source: `4.3.5-update-2`.
+
+Stream connections have a frame limit of 8192 bytes until `open` succeeds. Set `stream.initial_frame_max = 8192` in `rabbitmq.conf` to select that limit explicitly. [#17053](https://github.com/rabbitmq/rabbitmq-server/pull/17053)
+
+### Stream sub-entry batch size
+
+Source: `4.3.5-update-2`.
+
+The broker caps a published sub-entry batch's declared uncompressed size at 64 MiB by default. To set the cap explicitly, use `stream.max_uncompressed_sub_entry_batch_size = 67108864` in `rabbitmq.conf` and match it in publishing clients, such as with the Java client's `maxUncompressedSubEntryBatchSize`. [#17103](https://github.com/rabbitmq/rabbitmq-server/pull/17103)
+
+## MQTT, STOMP, and WebSocket behavior
+
+### Authenticated MQTT maximum packet size
+
+Source: `4.1-guides`.
+
+The default drops from 256 MiB to 16 MiB. Set `mqtt.max_packet_size_authenticated` to override it, up to `max_message_size`, which also defaults to 16 MiB.
 
 ```ini
-mqtt.disconnect_on_unauthorized = false
+mqtt.max_packet_size_authenticated = 8388608
 ```
 
-### Web MQTT
+### MQTT 5.0 QoS 0 queue cleanup
 
-From 4.1.7, Web MQTT accepts WebSocket subprotocol `mqttv3.1` as well as
-`mqtt`. It bounds decompressed frames using
-`mqtt.max_packet_size_unauthenticated` before `CONNECT` and a larger
-authenticated limit afterward, and it enforces `login_timeout`.
+Source: `4.1.1`.
 
-Configure origin validation with `web_mqtt.allow_origins`. HTTP/2 is enabled by
-default for Web MQTT in 4.2. MQTT, Web MQTT, and STOMP remain blocked until all
-active resource alarms clear.
+RabbitMQ deletes the transient queue backing an MQTT 5.0 QoS 0 subscription when the client connection closes.
 
-### Federation
+### Publishing during resource alarms
 
-Exchange federation supports MQTTv5 consumers. See the federation reference
-for mixed-version compatibility.
+Source: `4.2.0`.
 
-## STOMP and Web STOMP
+Direct AMQP 0-9-1 Shovel connections within a cluster now block on resource alarms. MQTT, Web MQTT, and STOMP connections blocked by simultaneous memory and disk alarms stay blocked until both clear. [#14657](https://github.com/rabbitmq/rabbitmq-server/issues/14657) [#14795](https://github.com/rabbitmq/rabbitmq-server/pull/14795)
 
-STOMP subscriptions whose destinations previously used non-exclusive transient
-queues now use exclusive queues. STOMP enforces frame-size limits earlier in
-connection setup; Web STOMP checks the accumulated post-authentication frame
-against `max_frame_size`.
+### HTTP/2 for WebSocket connections
 
-Configure Web STOMP origin validation with `web_stomp.allow_origins`. HTTP/2 is
-enabled by default for Web STOMP in 4.2.
+Source: `4.2.0`.
 
-## WebSocket client checklist
+The Web MQTT and Web STOMP plugins enable HTTP/2 for WebSocket connections by default. [#14500](https://github.com/rabbitmq/rabbitmq-server/pull/14500)
 
-- Account for HTTP/2 being enabled by default on Web MQTT and Web STOMP.
-- Configure origin allowlists for both plugins.
-- Ensure MQTT clients send `CONNECT` before depending on the larger
-  authenticated decompression ceiling.
-- Ensure STOMP clients remain below the configured complete-frame size.
-- Expect all three protocol families to remain blocked while any memory or
-  disk alarm remains active.
+### MQTT 3.1 over WebSocket
+
+Source: `4.2.2`.
+
+Web MQTT clients can request the `mqttv3.1` WebSocket subprotocol as well as `mqtt`. [#15009](https://github.com/rabbitmq/rabbitmq-server/pull/15009)
+
+### MQTT 5.0 queue length rejection
+
+Source: `4.3.0`.
+
+An MQTT 5.0 publisher receives a `Quota exceeded` reason code in `PUBACK` when the target queue rejects the publish because it has reached its maximum length. [#15075](https://github.com/rabbitmq/rabbitmq-server/pull/15075)
+
+### Web MQTT login and frame limits
+
+Source: `4.3.0`.
+
+The TCP listener's `login_timeout` now also applies to Web MQTT connections. Their decompressed WebSocket frame size limit starts at `mqtt.max_packet_size_unauthenticated` and increases after a successful MQTT CONNECT. [#16120](https://github.com/rabbitmq/rabbitmq-server/pull/16120) · [#16180](https://github.com/rabbitmq/rabbitmq-server/pull/16180)
+
+### Exclusive queues for STOMP subscriptions
+
+Source: `4.3.0`.
+
+Some STOMP destinations that used transient non-exclusive queues now create exclusive subscription queues tied to the subscribing connection. [#13016](https://github.com/rabbitmq/rabbitmq-server/pull/13016)
+
+### Web STOMP login and frame limits
+
+Source: `4.2.6`.
+
+Web STOMP now enforces `login_timeout` on WebSocket connections. The default `max_frame_size` starts with a smaller pre-authentication limit and increases after a successful STOMP `CONNECT`. [#16120](https://github.com/rabbitmq/rabbitmq-server/pull/16120) · [#16180](https://github.com/rabbitmq/rabbitmq-server/pull/16180)
+
+### Peer host detection with PROXY protocol
+
+Source: `4.3.3`.
+
+MQTT, Web MQTT, and Web STOMP now detect the peer host correctly when PROXY protocol is enabled. [#16933](https://github.com/rabbitmq/rabbitmq-server/pull/16933)
+
+### MQTT 5.0 property validation
+
+Source: `4.3.5-update-2`.
+
+RabbitMQ rejects MQTT 5.0 properties that are invalid for their packet type. It also rejects `Receive Maximum` set to `0`. [#17039](https://github.com/rabbitmq/rabbitmq-server/pull/17039) [#17035](https://github.com/rabbitmq/rabbitmq-server/pull/17035)
+
+### STOMP and Web STOMP frame size enforcement
+
+Source: `4.3.5-update-2`.
+
+STOMP enforces its frame size limit earlier in connection setup. After authentication, Web STOMP checks the accumulated frame size against `max_frame_size`. [#17116](https://github.com/rabbitmq/rabbitmq-server/pull/17116) [#17065](https://github.com/rabbitmq/rabbitmq-server/pull/17065)
+
+### MQTT retained message store limits
+
+Source: `2026-09-rabbitmq-rabbitmq-server-release-notes`.
+
+Each virtual host's MQTT retained message store defaults to a maximum of 100,000 messages and 1 GiB in total. Set the limits in `rabbitmq.conf`. [#17189](https://github.com/rabbitmq/rabbitmq-server/pull/17189)
+
+```ini
+mqtt.retained_message_store.max_messages = 100000
+mqtt.retained_message_store.max_size_bytes = 1073741824
+```
+
+### MQTT per-packet limits
+
+Source: `2026-11-rabbitmq-rabbitmq-server-release-notes`.
+
+MQTT defaults to at most 512 topic filters and 512 user properties per packet. Adjust the limits independently in `rabbitmq.conf`. [#18025](https://github.com/rabbitmq/rabbitmq-server/pull/18025)
+
+```ini
+mqtt.max_topic_filters_per_packet = 512
+mqtt.max_user_properties_per_packet = 512
+```
+
+### MQTT and STOMP message expiration
+
+Source: `2026-11-rabbitmq-rabbitmq-server-release-notes`.
+
+RabbitMQ 4.4.1 caps message expiration at 10 years for MQTT and STOMP. [#18141](https://github.com/rabbitmq/rabbitmq-server/pull/18141)
+
+## Erlang client APIs and connection configuration
+
+### AMQP 1.0 queue purge response
+
+Source: `4.0.6`.
+
+From 4.0.6, a purge of a nonexistent queue through the Erlang AMQP 1.0 client returns `404`.
+
+### Concurrent queue declarations in the Erlang AMQP 1.0 client
+
+Source: `4.0.9`.
+
+The Erlang AMQP 1.0 client fixes an exception that could cause concurrent queue declarations to fail.
+
+### Durable declarations in the Erlang AMQP 1.0 client
+
+Source: `4.1.0`.
+
+The Erlang AMQP 1.0 client's declaration API only supports durable entities.
+
+### AMQP 0-9-1 URI parameter validation
+
+Source: `2026-10-rabbitmq-rabbitmq-server-release-notes`.
+
+The Erlang client, Shovel, and Federation reject unsupported values at URI parsing time. `auth_mechanism` accepts `plain`, `amqplain`, `external`, or `crdemo`, and `verify` accepts `verify_peer` or `verify_none`. [#17466](https://github.com/rabbitmq/rabbitmq-server/pull/17466)
+
+### Erlang AMQP 1.0 connection timeout
+
+Source: `2026-10-rabbitmq-rabbitmq-server-release-notes`.
+
+Set `connect_timeout` in milliseconds in the Erlang AMQP 1.0 client's connection configuration to bound the socket connect and TLS handshake. The defaults are `infinity` for TCP and TLS and 5000 ms for WebSockets. [#17549](https://github.com/rabbitmq/rabbitmq-server/pull/17549)
+
+### Erlang AMQP 0-9-1 client TLS files
+
+Source: `2026-11-rabbitmq-rabbitmq-server-release-notes`.
+
+The Erlang AMQP 0-9-1 client shipped with 4.4.1 requires its TLS certificate and key file paths to point to regular files. [#18109](https://github.com/rabbitmq/rabbitmq-server/pull/18109)
+
+### Erlang AMQP 1.0 client frame size
+
+Source: `2026-11-rabbitmq-rabbitmq-server-release-notes`.
+
+The Erlang AMQP 1.0 client shipped with 4.4.1 limits the maximum frame size to 512 bytes through 16 MiB. [#18096](https://github.com/rabbitmq/rabbitmq-server/pull/18096)

@@ -1,146 +1,249 @@
 # Planning, Execution, Validation, and Demand Control
 
-## Query planning and scheduling
+## Operation validation and introspection
 
-### Cooperative query-planning cancellation (2.4.0)
+### Introspection list-nesting depth limit
 
-`supergraph.query_planning.experimental_cooperative_cancellation` can measure or
-enforce a planning timeout. `measure` records without cancelling; both the
-`apollo.router.query_planning.plan.duration` metric and `query_planning` span
-report an `outcome`.
+*Apollo Router; source batches: router-v2-migration, router-v2-migration-update-2.*
 
-### Query planning can enforce a memory ceiling (2.11.0)
+With schema introspection enabled, the Router rejects introspection queries that nest list fields beyond its depth limit. The override `limits.introspection_max_depth: false` disables the limit.
 
-The same configuration accepts
-`experimental_cooperative_cancellation.memory_limit`. `enforce` cancels and errors;
-`measure` records and completes. Memory and time limits race. Memory enforcement
-requires Unix, `global-allocator`, and no `dhat-heap`.
+To predict which introspection queries the Router rejects for list nesting, use the same criteria as GraphQL.js’s `MaxIntrospectionDepthRule`.
 
-### Warm-up compute work is separately observable (2.4.0)
+### Query resource exhaustion
 
-Post-reload parsing/planning warm-up runs below live-request priority. Compute
-duration, queue wait, execution duration, and active-job metrics identify it as
-`query_parsing_warmup` or `query_planning_warmup` in `job.type`.
+*Apollo Router; source batch: 2.1.0.*
 
-### Native planning rejects unknown execution or security links (2.4.0)
+Upgrade to 2.1.1 or later for the query resource-exhaustion fixes. On affected releases, the documented mitigation is to set `persisted_queries.enabled`, `persisted_queries.safelist.enabled`, and `persisted_queries.safelist.require_id` all to `true`.
 
-The native planner rejects a supergraph schema containing an unknown `@link`
-specification with purpose `EXECUTION` or `SECURITY`. Remove or correct the link.
+### Unknown operation name errors
 
-### Progressive overrides on interface implementations (2.6.0)
+*Apollo Router; source batch: 2.2.0.*
 
-The native planner supports labeled `@override` on types and fields that
-implement interfaces within the same subgraph; operations that previously
-failed planning now execute.
+An invalid operation name now returns `GRAPHQL_UNKNOWN_OPERATION_NAME` in `extensions.code`.
 
-### Deferred query-plan dependencies (2.16.0)
+### Subscription root directives
 
-Plan reduction preserves values needed by deferred blocks, including entity
-keys and `__typename`, preventing deferred fields from becoming null or absent.
+*Apollo Router; source batch: 2.2.0.*
 
-## Input validation and security
+Starting in 2.2.1, the Router rejects `@skip` and `@include` on subscription root fields during validation.
 
-### Strict input-object variable validation (2.12.0)
+### Required supergraph link specifications
 
-Input-object variables are validated recursively, including rejection of
-unknown fields. Set `supergraph.strict_variable_validation: measure` to observe
-without enforcing the new behavior.
+*Apollo Router; source batch: 2.4.0.*
 
-### Query-validation error redaction (2.12.0)
+The native query planner now rejects supergraph schemas with an unknown `@link` specification when its `for` argument is `EXECUTION` or `SECURITY`.
 
-`supergraph.redact_query_validation_errors: true` replaces all validation
-failures with one `invalid query` error carrying `UNKNOWN_ERROR`.
+### Query validation error redaction
 
-### Multiple `@listSize` directives (2.12.0)
+*Apollo Router; source batch: 2.12.0.*
 
-The Router processes every `@listSize` on a field and chooses the greatest
-`assumedSize`. In this release the behavior remains dormant until Federation
-composition can emit repeatable directives into the supergraph.
+Enable `supergraph.redact_query_validation_errors` to replace all query validation errors in the client response with a single `invalid query` error whose `extensions.code` is `UNKNOWN_ERROR`.
 
-### Nested and array-based `@listSize` sizing (2.12.0)
+```yaml
+supergraph:
+  redact_query_validation_errors: true
+```
 
-Cost calculation for `@listSize` supports array-style sizing values, nested input paths for
-list size, and nested field paths in `sizedFields`.
+### Variables in introspection queries
 
-### List arguments can size demand (2.14.0)
+*Apollo Router; source batch: 2.12.0.*
 
-`@listSize(slicingArguments: [...])` can use the length of a list argument as
-its multiplier for inline or variable values.
+The Router now passes variables to introspection queries, so variable-driven `@include` and `@skip` work during introspection.
 
-## Demand-control behavior
+### Strict input-object variable validation
 
-### Per-subgraph demand control (2.12.0)
+*Apollo Router; source batch: 2.12.0.*
 
-Static estimated demand control can set `subgraphs.all` defaults and named
-overrides. It sums all fetches to each subgraph across the plan; exceeding a
-subgraph limit skips only that subgraph's calls, composes those values as null,
-and lets the rest continue.
+The Router validates fields inside input-object variables against their declared types by default, rejecting undeclared fields. Set `supergraph.strict_variable_validation` to `measure` to disable enforcement.
 
-### Actual demand cost includes intermediate work (2.12.0)
+```yaml
+supergraph:
+  strict_variable_validation: measure
+```
 
-`demand_control.strategy.static_estimated.actual_cost_mode` defaults to
-`by_subgraph`, summing response
-cost from every fetch rather than only the final response. Set `response_shape`
-for the earlier calculation.
+### API-schema variable coercion (2.16.1)
+
+*Apollo Router; source batch: 2.16.0.*
+
+Input-object and enum variables are validated against the client-facing API schema, so they reject `@inaccessible` fields and enum values. For an unknown input field, `VALIDATION_INVALID_TYPE_VARIABLE` now reports the type name alone.
+
+### Schema and operation defaults (2.16.1)
+
+*Apollo Router; source batch: 2.16.0.*
+
+Defaults now reject null for non-null types, unknown input-object fields, and invalid enum values, and the Router no longer auto-expands default values. Only operations get non-list-to-list coercion for defaults, and schema validation rejects `@deprecated` on required arguments and required input fields.
+
+### Unique defer labels (2.16.1)
+
+*Apollo Router; source batch: 2.16.0.*
+
+The Router rejects operations that reuse an explicit `@defer` label within the same operation.
+
+## Query planning and federation
+
+### Cooperative query-planning cancellation
+
+*Apollo Router; source batch: 2.4.0.*
+
+Use `mode: measure` to observe planning time before switching to `mode: enforce`, which cancels planning that exceeds `timeout`. The `apollo.router.query_planning.plan.duration` metric and the `query_planning` span expose an `outcome` attribute.
+
+```yaml
+supergraph:
+  query_planning:
+    experimental_cooperative_cancellation:
+      enabled: true
+      mode: measure
+      timeout: 1s
+```
+
+### Query-planning memory limit
+
+*Apollo Router; source batch: 2.11.0.*
+
+Set `memory_limit` under `supergraph.query_planning.experimental_cooperative_cancellation` to bound allocations during planning on Unix builds with `global-allocator` enabled and `dhat-heap` disabled. The first limit reached triggers cancellation and a client error in `enforce` mode or records a cancellation outcome while planning continues in `measure` mode.
+
+```yaml
+supergraph:
+  query_planning:
+    experimental_cooperative_cancellation:
+      enabled: true
+      mode: enforce
+      memory_limit: 50mb
+      timeout: 5s
+```
+
+### Progressive overrides through local interface implementations
+
+*Apollo Router; source batch: 2.5.0.*
+
+The native query planner now supports queries through interface implementations in the same subgraph when the implementing fields use labeled `@override` directives.
+
+### Query planning for interface object selections
+
+*Apollo Router; source batch: 2.7.0.*
+
+The Router can now plan queries whose `__typename` selections previously triggered the "Cannot add selection of field ... to selection set of parent type ... that is potentially an interface object type at runtime" error.
+
+## Demand control and list sizing
+
+### Repeatable `@listSize`
+
+*Apollo Router; source batch: 2.12.0.*
+
+The Router evaluates every `@listSize` on a field and uses the largest `assumedSize` when several are specified. This requires Federation composition support for repeatable `@listSize` in the supergraph schema.
+
+### Per-subgraph demand control
+
+*Apollo Router; source batch: 2.12.0.*
+
+In `enforce` mode the Router sums estimated cost across all planned fetches for each subgraph. If the operation passes the global limit but a subgraph exceeds its own limit, the Router skips that subgraph and composes the response as though it returned null while continuing the rest of the operation.
+
+```yaml
+demand_control:
+  enabled: true
+  mode: enforce
+  strategy:
+    static_estimated:
+      max: 20
+      list_size: 10
+      subgraphs:
+        all:
+          max: 8
+          list_size: 10
+        subgraphs:
+          products:
+            max: 6
+```
+
+Each named subgraph inherits omitted settings individually from `all`. In this example `products` inherits `list_size: 10`.
+
+### Nested and list-based `@listSize` sizing
+
+*Apollo Router; source batch: 2.12.0.*
+
+Demand control can use list arguments and nested input paths as sizing inputs. `@listSize(sizedFields: ...)` can also target nested field paths.
+
+### Actual demand cost across subgraph fetches
+
+*Apollo Router; source batch: 2.12.0.*
+
+The default `demand_control.strategy.static_estimated.actual_cost_mode: by_subgraph` sums actual costs across all subgraph responses, including intermediate fetches. Set it to `response_shape` to calculate actual cost from the final response shape.
+
+### Non-negative demand-control list sizes (2.16.1)
+
+*Apollo Router; source batch: 2.16.0.*
+
+Static cost estimation treats negative slicing arguments such as `first` as zero and saturates oversized configured `list_size` defaults.
 
 ## Result coercion and error paths
 
-### Result-coercion errors (2.8.0)
+### Indexed error paths for malformed subgraph responses
 
-Schema-mismatched subgraph values are reformatted and nullified. With
-`supergraph.enable_result_coercion_errors: true`, the client also receives a
-`RESPONSE_VALIDATION_FAILED` error containing path and reason.
+*Apollo Router; source batch: 2.5.0.*
 
-### Missing fields are result-coercion errors (2.16.0)
+When a malformed subgraph response affects a list, the Router expands the `@` path segment into a separate error for each affected index, for example `["topProducts", 0]` and `["topProducts", 1]`. These indexed paths also appear when `include_subgraph_errors` is `false`.
 
-When enabled, a requested field missing from the merged result emits one
-`RESPONSE_VALIDATION_FAILED` plus one value-completion entry at its source;
-redundant null-bubble errors are suppressed.
+### Result coercion errors
 
-### Malformed subgraph errors use concrete array paths (2.5.0)
+*Apollo Router; source batch: 2.8.0.*
 
-For malformed results affecting every array element, the Router emits one error
-per concrete index instead of the nonstandard `"@"` path segment. Consumers
-must allow expanded counts and paths.
+Enable `supergraph.enable_result_coercion_errors` to report subgraph values that the Router nullifies because they fail result validation. The GraphQL `errors` array includes `RESPONSE_VALIDATION_FAILED` entries with the affected paths and reasons.
 
-### Coprocessor execution errors preserve null data (2.2.0)
+```yaml
+supergraph:
+  enable_result_coercion_errors: true
+```
 
-A coprocessor execution error returned with `data: null` retains that `data`
-member in the client response.
+### Missing fields in result coercion
 
-### Coprocessor response validation (2.5.0)
+*Apollo Router; source batch: 2.16.0.*
 
-The coprocessor-level `response_validation` option controls GraphQL validation
-of coprocessor responses and defaults enabled. Subscription termination
-responses are validated correctly; disable only deliberately.
+With `supergraph.enable_result_coercion_errors: true`, a requested field missing from the merged subgraph response generates a `RESPONSE_VALIDATION_FAILED` GraphQL error. A coercion failure that bubbles through multiple non-null wrappers now produces one error and one `extensions.valueCompletion` entry at the source.
 
-### Unlocatable entity errors target the immediate parent (2.13.0)
+### Paths for subgraph errors without an entity
 
-When an entity error target cannot be determined, the error attaches to the
-immediate parent rather than every expected entity, avoiding fan-out.
+*Apollo Router; source batch: 2.13.0.*
 
-### Optional orphan-error hoisting (2.13.0)
+If the Router cannot map a subgraph error to an entity, it attaches the error to the entity's immediate parent. For entities in a list, the error path points to the list itself.
 
-`experimental_hoist_orphan_errors` assigns incorrect subgraph entity paths to
-the nearest non-array ancestor. Named subgraph settings override `all`; this
-reduces but does not cap counts.
+### Experimental orphan error hoisting
 
-### GraphQL error selectors are consistently boolean (2.4.0)
+*Apollo Router; source batch: 2.13.0.*
 
-Telemetry `on_graphql_error` yields false rather than absent when no error is
-present, matches `subgraph_on_graphql_error`, and works at supergraph as well as
-router stage.
+Enable `experimental_hoist_orphan_errors` to move orphan errors to the nearest non-array ancestor and reduce duplication. Per-subgraph settings override `all`, and hoisted paths may diverge from GraphQL's error-path rules.
 
-## Planning and parser observability
+```yaml
+experimental_hoist_orphan_errors:
+  all:
+    enabled: true
+  subgraphs:
+    products:
+      enabled: false
+```
 
-### Request allocation histograms (2.11.0)
+## Operation limits and enforcement
 
-`apollo.router.request.memory` covers full-request allocation and
-`apollo.router.query_planner.memory` covers planning compute jobs, with
-`allocation.type` and `context`. Availability matches planning memory limits:
-Unix, `global-allocator`, and no `dhat-heap`.
+### Operation limits on cached query plans
 
-### Parser-complexity metrics (2.12.0)
+*Apollo Router; source batch: 2.12.0.*
 
-`apollo.router.operations.recursion` records parser recursion depth and
-`apollo.router.operations.lexical_tokens` records query token count.
+Operation-limit warnings now include query text on cache hits. Cached plans also respect enforcement after hot-reloading `warn_only` from `true` to `false`.
+
+### Logging operations above a candidate limit
+
+*Apollo Router; source batch: 2.15.0.*
+
+Use a custom telemetry event with a `gt` condition on the `query` selector to log operations above a proposed alias count, depth, height, or root field count before configuring a limit. [Request limits](https://www.apollographql.com/docs/graphos/routing/security/request-limits)
+
+### Expanded selection limit
+
+*Apollo Router; source batch: 2.16.0.*
+
+Set `limits.router.max_recursive_selections` to cap the total selection count after expanding fragment spreads. It defaults to 10,000,000, and `limits.router.warn_only: true` now logs an over-limit operation and allows it to proceed.
+
+```yaml
+limits:
+  router:
+    max_recursive_selections: 10000000
+```

@@ -1,84 +1,111 @@
 # Search, JSON, and Time Series
 
-Use this reference for vector and hybrid queries, Search configuration, JSON
-array representation, and Time Series command behavior.
+## Search schemas, defaults, and aggregation
 
-## Vector Set result and distance controls
+### Empty Search field names
 
-Redis 8.0.3 adds `WITHATTRIBS` to `VSIM`, which returns an element's JSON
-attribute. Redis 8.0.4 adds `EPSILON`, which sets a maximum distance.
+Source batch: 8.10.0.
 
-## Compressed vector indexes
+`FT.CREATE` and `FT.ALTER` now reject empty field names. Use nonempty names in index schemas.
 
-Redis 8.2 adds the compressed `SVS-VAMANA` vector-index type. Redis 8.2.2
-allows the `BUILD_INTEL_SVS_OPT` build flag for Intel optimizations.
+### Search timeout default
 
-The proprietary LeanVec and LVQ Intel optimizations are absent from Redis Open
-Source starting in 8.2.1. Remove assumptions that those optimizations are
-available when selecting an index or build configuration.
+Source batch: 8.0-8.6.
 
-## Hybrid search and fused scoring
+Redis 8.0.1 restores `RETURN` as the default for `search-on-timeout`, so a query may return partial results when it times out.
 
-Redis 8.4 adds `FT.HYBRID` with RRF and LINEAR result combination. In the
-original 8.4 behavior:
+### Default Search scorer
 
-- filtering after `COMBINE` is unavailable;
-- the default response contains only `key_id` and `score`; and
-- `EXPLAINSCORE`, `YIELD_DISTANCE_AS`, and `WITHCURSOR` are unsupported.
+Source batch: 8.0-8.6.
 
-The newer `KNN` clause accepts an argument that requests fewer candidates per
-shard. `FT.PROFILE HYBRID` adds profiling for `FT.HYBRID` queries. These two
-later hybrid-query additions are from source batch `8.8.1`.
+Redis 8.2.4 and 8.4.1 document a default scorer setting for text and tag queries. Use `search-default-scorer` to choose the scorer, with `BM25STD` as the new default.
 
-## Default Search scorer
+### Aggregate result counts
 
-`search-default-scorer` configures the default text and tag scorer. `BM25STD`
-is the new default on the 8.4 line.
+Source batch: 8.0-8.6.
 
-## Search aliases, stemming, and schema validation
+Redis 8.2.4 and 8.4.1 add `WITHCOUNT` support to `FT.AGGREGATE`.
 
-`FT.ALIASLIST` returns every alias for an index. Search also supports stemming
-for Malay and Tagalog.
+### Listing Search index aliases
 
-`FT.CREATE` and `FT.ALTER` reject an empty string as a field name rather than
-silently accepting it. These Search command changes are attributed to batch
-`8.10.0`.
+Source batch: 8.10.0.
 
-## Homogeneous floating-point JSON arrays
+Use `FT.ALIASLIST` to list the aliases for a Search index.
 
-`JSON.SET` accepts `FPHA`, which specifies the floating-point type for a
-homogeneous floating-point array.
+### Malay and Tagalog stemming
 
-## Multiple Time Series aggregators
+Source batch: 8.10.0.
 
-`TS.RANGE`, `TS.REVRANGE`, `TS.MRANGE`, and `TS.MREVRANGE` can apply multiple
-aggregators in one command.
+Search supports stemming for Malay and Tagalog text.
 
-## NaN values and aggregators
+## Vector indexes and hybrid queries
 
-Redis 8.6 allows NaN values in Time Series and adds `COUNTNAN` and `COUNTALL`.
-Account for NaN explicitly in aggregation and result handling.
+### Compressed vector indexes
 
-## Timestamp-grouped multi-series ranges
+Source batch: 8.0-8.6.
 
-`TS.NRANGE` and `TS.NREVRANGE` query ranges across multiple time series and
-group the results by timestamp.
+Redis 8.2 adds `SVS-VAMANA` as a vector index type with compression. Redis 8.2.1 removes the proprietary LeanVec and LVQ optimizations, 8.2.2 allows the `BUILD_INTEL_SVS_OPT` build flag, and 8.2.4 and 8.4.1 accept LeanVec parameters on previously rejected architectures.
 
-## Blocking Time Series reads
+### Hybrid Search result fusion
 
-`TS.READ` reads from time series and supports optional blocking behavior.
+Source batch: 8.0-8.6.
 
-## Label discovery
+Redis 8.4 adds `FT.HYBRID` to combine results with RRF or LINEAR, and 8.4.1 requires passing vector blobs as query parameters. In 8.4.0 the default reply contains `key_id` and `score`, and post-`COMBINE` filtering, `WITHCURSOR`, `EXPLAINSCORE`, `SHARD_K_RATIO`, and `YIELD_DISTANCE_AS` are unavailable.
 
-`TS.QUERYLABELS` returns labels and their label values.
+### Hybrid-search shard candidate counts
 
-## Excluding empty series
+Source batch: 8.8.1.
 
-`TS.MRANGE` and `TS.MREVRANGE` accept `EXCLUDEEMPTY`, which omits series that
-report no samples.
+The `KNN` clause of `FT.HYBRID` can request fewer candidates from each shard, reducing the number of candidates returned for merging.
 
-## Cluster migration caveat
+### Hybrid-search profiling
 
-During `CLUSTER MIGRATION`, the Search and Time Series multi-key queries
-identified by the release notes can return partial or duplicate results.
-Atomic slot movement does not make these query results atomic.
+Source batch: 8.8.1.
+
+`FT.PROFILE` accepts the `HYBRID` query type to profile an `FT.HYBRID` query.
+
+## JSON arrays
+
+### Floating-point JSON arrays
+
+Source batch: 8.8.1.
+
+Use the `FPHA` option on `JSON.SET` to specify the floating-point type for a homogeneous array.
+
+## Time-series samples, queries, and labels
+
+### NaN time-series samples
+
+Source batch: 8.0-8.6.
+
+Redis 8.6 accepts samples such as `TS.ADD sensor:temp * NaN`. `COUNTNAN` counts NaN samples and `COUNTALL` includes them in the total.
+
+### Multiple time-series aggregators
+
+Source batch: 8.8.1.
+
+`TS.RANGE`, `TS.REVRANGE`, `TS.MRANGE`, and `TS.MREVRANGE` can compute multiple aggregations in one request.
+
+### Time-series ranges grouped by timestamp
+
+Source batch: 8.10.0.
+
+Use `TS.NRANGE` or `TS.NREVRANGE` to query a range across multiple time series and group the returned samples by timestamp.
+
+### Blocking time-series reads
+
+Source batch: 8.10.0.
+
+Use `TS.READ` for time-series reads that can optionally block.
+
+### Discovering time-series labels
+
+Source batch: 8.10.0.
+
+Use `TS.QUERYLABELS` to list time-series label names and their values.
+
+### Omitting empty time series from range results
+
+Source batch: 8.10.0.
+
+Pass `EXCLUDEEMPTY` to `TS.MRANGE` or `TS.MREVRANGE` to omit series with no samples in the query result.

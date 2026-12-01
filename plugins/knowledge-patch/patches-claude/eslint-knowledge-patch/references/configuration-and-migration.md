@@ -1,114 +1,153 @@
 # Configuration and Migration
 
-Use this reference for runtime compatibility, flat-config discovery, language
-selection, suppression integrations, recommended-rule changes, and migration
-planning.
+## Migrate configuration
 
-## Runtime prerequisites
+### Legacy configuration is removed
 
-Since 10.0.0, ESLint requires Node.js 20.19.0 or later and excludes all Node.js
-21.x and 23.x releases. A numerically newer odd-numbered runtime is not
-automatically supported, so check the exact local and CI versions.
+*Attribution: `10.0.0`.*
 
-Loading `eslint.config.ts` or another TypeScript configuration through Jiti
-requires Jiti 2.2.0 or later. Verify both prerequisites before diagnosing a
-TypeScript config that does not load.
+Migrate `.eslintrc.*` and `.eslintignore` to flat config, and replace `/* eslint-env */` comments, which now produce lint errors. ESLint ignores `ESLINT_USE_FLAT_CONFIG` and removes the CLI flags `--no-eslintrc`, `--env`, `--resolve-plugins-relative-to`, `--rulesdir`, and `--ignore-path`.
 
-## Config lookup starts from each linted file
+### Flat config lookup starts at each linted file
 
-Since 10.0.0, ESLint begins `eslint.config.*` discovery in the directory of
-each linted file, not the current working directory. A single command can find
-different configs for files in different directories.
+*Attribution: `10.0.0`.*
 
-For monorepos and nested projects:
+ESLint searches upward for `eslint.config.*` from each file’s directory, so a single monorepo lint run can use multiple configuration files. Remove the `v10_config_lookup_from_file` flag because this lookup is now the default.
 
-1. Identify the directory of each lint target.
-2. Walk config discovery from that directory.
-3. Compare the selected config for targets with different results.
-4. Do not infer selection from the directory where the command was invoked.
+## Select runtimes and dependency versions
 
-The `v10_config_lookup_from_file` feature flag was removed because per-file
-lookup is now the default.
+### Node.js version requirements
 
-## Removed eslintrc configuration
+*Attribution: `10.0.0`.*
 
-Since 10.0.0, the eslintrc system is unavailable. Do not use a legacy fallback
-when migrating or debugging.
+ESLint 10 requires Node.js `^20.19.0 || ^22.13.0 || >=24`. Update CI and editor runtimes that use older releases in the Node.js 20 or 22 lines, or any Node.js 21 or 23 release.
 
-| Legacy mechanism | Behavior |
-| --- | --- |
-| `ESLINT_USE_FLAT_CONFIG` | Ignored |
-| `.eslintrc.*` | Not read |
-| `.eslintignore` | Not read |
-| `/* eslint-env */` comments | Reported as errors |
-| `--no-eslintrc` | Removed |
-| `--env` | Removed |
-| `--resolve-plugins-relative-to` | Removed |
-| `--rulesdir` | Removed |
-| `--ignore-path` | Removed |
+### Jiti minimum for TypeScript configuration
 
-Move ignore patterns, globals, environments, plugin resolution, and local
-rules into flat configuration rather than trying to preserve the deleted
-flags or files.
+*Attribution: `10.0.0`.*
 
-### Removed programmatic legacy surface
+If ESLint loads your TypeScript configuration through `jiti`, use `jiti` 2.2.0 or later.
 
-The API follows the same flat-only contract:
+### Node.js ICU support
 
-- `loadESLint()` always returns `ESLint`.
-- `Linter` rejects `configType: "eslintrc"`.
-- `Linter#defineParser()`, `defineRule()`, `defineRules()`, and `getRules()` no
-  longer exist.
-- `/use-at-your-own-risk` no longer exports `LegacyESLint` or
-  `FileEnumerator`.
-- `shouldUseFlatConfig()` always returns `true`.
+*Attribution: `10.8.1`.*
 
-Update callers to construct flat configuration and use supported plugin APIs.
-Do not branch on `shouldUseFlatConfig()` or expect `loadESLint()` to select a
-legacy implementation.
+ESLint 10.5.0 documents ICU support as a Node.js prerequisite. Use a Node.js build with ICU enabled when selecting a custom runtime for ESLint.
 
-## Language-aware configuration
+### Minimum TypeScript version
 
-Since 10.2.0, a configuration object can specify `language`. Rule metadata can
-also define `meta.languages`, allowing a rule to declare which languages it
-supports.
+*Attribution: `10.2.0`.*
 
-For a non-JavaScript language plugin:
+The ESLint 10.0.3 documentation specifies TypeScript 5.3 as the minimum supported version for consumers of ESLint’s type definitions.
 
-1. Select the language in the matching configuration object.
-2. Declare compatible languages in each published rule's metadata.
-3. Treat compatibility as rule-specific when a plugin serves multiple
-   languages.
+### @eslint/js peer dependency
 
-## Programmatic bulk suppressions
+*Attribution: `10.2.0`.*
 
-Since 10.2.0, bulk-suppression functionality is exposed through the API.
-Integrations can invoke it directly instead of being limited to the CLI
-workflow. Prefer the programmatic surface when suppression generation is part
-of an editor, build service, or other in-process tool.
+The ESLint 10.0.1 release adds `eslint` as a peer dependency of `@eslint/js`. When installing both packages, use an ESLint version within the preset’s peer dependency range.
 
-## Recommended configuration changes
+### Minimum `minimatch` versions
 
-Since 10.0.0, `eslint:recommended` contains additional rules. An upgrade can
-therefore produce new diagnostics even when the project configuration is
-otherwise unchanged.
+*Attribution: `2026-10-eslint-release-notes`.*
 
-When triaging new findings:
+ESLint 10.14.0 raises its `minimatch` dependency floor to `10.2.6` for the brace-expansion security fix. Update any override that pins ESLint's copy below that version.
 
-1. Run lint before changing configuration.
-2. Separate diagnostics from newly recommended rules from config-discovery
-   failures.
-3. Review or configure the newly active rules deliberately.
+*Attribution: `2026-11-eslint-release-notes`.*
 
-## TypeScript compatibility floor
+ESLint 10.15.0 raises its `minimatch` dependency floor to `11.0.1`. Update any override that pins ESLint's copy below that version.
 
-Since 10.2.0, the documented minimum supported TypeScript version is 5.3.
-Check the compiler version as well as parser and typed-integration versions
-when an ESLint upgrade exposes TypeScript compatibility failures.
+### ESLint 9 end of life
 
-## ESLint 9 maintenance window
+*Attribution: `10.0.0`.*
 
-As documented with 10.0.0, ESLint 9.x is limited to critical, security, and
-cross-major compatibility fixes during maintenance. It reaches end of life on
-2026-08-06. Account for this date when deciding whether to defer migration to
-ESLint 10.
+ESLint 9’s end-of-life date is 2026-08-06. Its maintenance window covers only critical fixes, including security fixes, and cross-major compatibility fixes.
+
+## Build and type flat configuration
+
+### `includeIgnoreFile` from `eslint/config`
+
+*Attribution: `10.8.1`.*
+
+ESLint 10.4.0 exposes `includeIgnoreFile()` from `eslint/config`. Use it to load an ignore file into flat config.
+
+```js
+import { includeIgnoreFile } from "eslint/config";
+import { fileURLToPath } from "node:url";
+
+export default [includeIgnoreFile(fileURLToPath(new URL(".gitignore", import.meta.url)))];
+```
+
+### Parser options take precedence
+
+*Attribution: `10.8.1`.*
+
+When a parser setting appears in both `languageOptions` and `languageOptions.parserOptions`, the value inside `parserOptions` takes precedence. ESLint 10.5.0 clarifies this in the configuration documentation.
+
+### `ConfigObject` from `eslint/config`
+
+*Attribution: `10.8.1`.*
+
+ESLint 10.8.0 exports `ConfigObject` from `eslint/config` for typing flat config objects.
+
+```ts
+import type { ConfigObject } from "eslint/config";
+
+const config: ConfigObject = { rules: { "no-debugger": "error" } };
+export default [config];
+```
+
+### Serializable rule options
+
+*Attribution: `2026-11-eslint-release-notes`.*
+
+The ESLint 10.15.0 documentation recommends serializable values in rule options. For example, pass a string identifier that a custom rule can resolve to a callback.
+
+## Update presets and rule settings
+
+### Expanded recommended preset
+
+*Attribution: `10.0.0`.*
+
+The recommended preset enables additional rules, so projects that use it can see new diagnostics after upgrading.
+
+### Duplicate flags in no-invalid-regexp are rejected
+
+*Attribution: `10.0.0`.*
+
+The rule’s option schema now requires unique items in the configured flags array. Remove duplicate entries to keep the configuration valid.
+
+### Deprecated radix settings
+
+*Attribution: `10.0.0`.*
+
+The `radix` rule deprecates its explicit `"always"` and `"as-needed"` option values.
+
+### Ignore TypeScript this parameters in max-params
+
+*Attribution: `10.0.0`.*
+
+The new `countThis` option supersedes deprecated `countVoidThis`. Set `countThis: "never"` to exclude any TypeScript `this` parameter from the count.
+
+```js
+export default [{ rules: { "max-params": ["error", { max: 2, countThis: "never" }] } }];
+```
+
+## Run lint commands and manage suppressions
+
+### Delegated CLI command failures
+
+*Attribution: `10.8.1`.*
+
+ESLint 10.4.1 propagates failures from delegated CLI commands, so calling scripts can detect those failures through ESLint’s exit status.
+
+### Cached results for cross-file rules
+
+*Attribution: `2026-09-eslint-release-notes`.*
+
+With `--cache`, a change in a dependency can leave stale lint results for an unchanged file. Omit `--cache` when you need fresh results from cross-file rules.
+
+### Programmatic bulk suppressions
+
+*Attribution: `10.2.0`.*
+
+ESLint 10.1.0 exposes bulk suppressions through its Node.js API, so scripts and integrations can use them directly.

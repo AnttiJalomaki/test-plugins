@@ -1,77 +1,123 @@
 # Language and Runtime
 
-This reference is organized by runtime task. The changes are attributed to
-`r-4.6.0` and, where noted, `r-4.6.1`.
+## Mutation and argument validation
 
-## Files, strings, and DCF data
+### Attribute mutation restrictions (r-4.6.0)
 
-- `list.files(..., fixed = TRUE)` treats `pattern` literally.
-- `substring()` and `substr()` accept an ending index of `NULL`, meaning
-  through the end of the string. Their replacement forms accept the same
-  open-ended index.
-- `read.dcf()` ignores input lines beginning with `#`, so DCF files may
-  contain comment lines.
-- `abbreviate()` applies wide-character lower- and uppercase handling and
-  therefore handles non-ASCII wide characters better (`r-4.6.1`).
+`structure(NULL, label = "empty")` is now defunct, and assigning attributes to a primitive function raises an error. Setting a primitive function's environment warns and leaves the function untouched.
 
-## Tables, summaries, and sequences
+### Namespace load validation (r-4.6.0)
 
-- `ftable()` and `as.table.ftable()` accept `perm`.
-- `as.table.ftable()` now defaults to `named.dim = FALSE`.
-- `match.arg()` accepts `several.ok = "all"` as a sentinel for all choices.
-- Default `summary()` output is more informative for character vectors.
-  Set `character.method = "factor"` to request a factor-style summary.
-- Complex-vector summaries select polar or Cartesian coordinates with
-  `polar`.
-- `sequence()` can jointly recycle `nvec`, `from`, and `by` when
-  `recycle = TRUE` or `R_sequence_recycle` is used. The default remains
-  backward-compatible for now.
+`requireNamespace()` rejects invalid `versionCheck` values and rejects unmatched arguments even when the namespace is loaded. It returns `FALSE` when the installed package fails the version requirement.
 
-## Session, network, archive, and compression behavior
+### Invalid cut breaks (r-4.6.1)
 
-- The new logical `quiet` option is initialized by `R --quiet` and may be
-  changed during a session.
-- With the `"libcurl"` download method, basic HTTP authentication can read
-  the netrc file selected by `options(netrc = path)`.
-- Internal `untar()` accepts `extras = "-P"` to preserve recorded paths
-  unchanged.
-- `gzcon()` can decompress concatenated streams.
-- `extSoftVersion()[["zstd"]]` reports the zstd version when it is available.
+An empty block supplied as `breaks`, as in `cut(1:11, {})`, now raises an error.
 
-## Methods, classes, and object mutation
+### Symbols passed to all() (r-4.6.1)
 
-- `getGenerics()` lists generic-function names in its data portion when more
-  than one package defines a generic; it no longer lists package names in
-  that case (`r-4.6.1`).
-- `as.matrix()` on a `POSIXlt` object again returns a numeric matrix
-  (`r-4.6.1`).
-- `c()` and subassignment work correctly for more `POSIXlt` cases, including
-  objects without a `"tzone"` attribute (`r-4.6.1`).
-- `methods::as()` preserves the S4 object when coercing to an S4 superclass
-  that extends an old-style class, rather than returning only its S3 portion
-  (`r-4.6.1`).
-- Assigning attributes to a primitive function is an error.
-- Changing a primitive function's environment is ignored with a warning and
-  is planned to become an error.
-- Values returned from active-binding functions are marked non-mutable. This
-  prevents complex assignment from unintentionally changing the returned
-  object in place.
+Passing a symbol to `all()`, for example `all(quote(x))`, now raises an error.
 
-## Namespace and deprecated-interface checks
+## Strings and abbreviations
 
-- If `requireNamespace()` receives an unmet `versionCheck`, it reports an
-  error and returns `FALSE`.
-- Invalid `versionCheck` values error directly.
-- Unmatched arguments such as `quiet = TRUE` error even when the namespace
-  is already loaded.
-- `structure(NULL, name = value)` is defunct.
-- The three `tk*.slaves()` functions are deprecated. Use `tk*.child()`,
-  which requires Tcl/Tk 8.6 or later.
+### Open-ended substrings (r-4.6.0)
 
-## Numerical and formatting corrections
+`substr()`, `substring()`, and their replacement forms accept `NULL` for the stop position to use the end of each string, as in `substring("abcdef", 3, NULL)`.
 
-- Several math functions experimentally return fully accurate results near
-  special values, including `exp(0) == 1` and `log1p(0) == 0`. This reduces
-  platform-dependent results.
-- When `x` contains `Inf`, `zapsmall(x, digits = Inf)` returns `x` instead of
-  converting the result to all `NaN` values (`r-4.6.1`).
+### Non-ASCII abbreviations (r-4.6.1)
+
+`abbreviate()` now uses wide-character case detection and conversion, which can change the abbreviations it generates for non-ASCII labels.
+
+## Membership, sequences, tables, and summaries
+
+### Negated membership (r-4.6.0)
+
+Base R now provides `%notin%`. For example, `c("a", "b") %notin% "a"` gives the same logical vector as negating `%in%`.
+
+### Sequence recycling (r-4.6.0)
+
+Joint recycling of `nvec`, `from`, and `by` is opt-in via `R_sequence_recycle` or an explicit argument such as `sequence(c(2, 1), from = 1:3, by = 1, recycle = TRUE)`.
+
+### Non-vector sequence inputs (2026-12-r-and-cran-documentation)
+
+`seq.int()` now handles non-vector objects passed to `along.with`.
+
+### Flat-table conversion (r-4.6.0)
+
+The default `ftable()` method and the `as.table()` method for flat tables take a `perm` argument for dimension order. Use `as.table(ft, named.dim = TRUE)` to preserve the earlier behavior of naming the result's dimension vector.
+
+### Multiple argument matches (r-4.6.0)
+
+`match.arg()` accepts the new `several.ok = "all"` mode, as in `match.arg(c("mean", "median"), c("mean", "median", "mode"), several.ok = "all")`.
+
+### Character and complex summaries (r-4.6.0)
+
+The default `summary()` provides richer character and complex summaries. Request factor-style counts with `summary(c("a", "b", "a"), character.method = "factor")` or select polar versus Cartesian coordinates for complex values with `polar`.
+
+## Files, downloads, and session options
+
+### Literal file patterns (r-4.6.0)
+
+Use `list.files(pattern = "data.csv", fixed = TRUE)` to match a literal pattern in names, including the dot.
+
+### DCF comments (r-4.6.0)
+
+`read.dcf()` treats lines beginning with `#` as comments.
+
+### Runtime quiet option (r-4.6.0)
+
+R's `--quiet` flag now sets the logical option `quiet`, which defaults to `FALSE` and can be changed during the session with `options(quiet = TRUE)`.
+
+### netrc authentication (r-4.6.0)
+
+Supply credentials for basic HTTP authentication with the `libcurl` download method by setting `options(netrc = "/path/to/netrc")`.
+
+### Internal tar path preservation (r-4.6.0)
+
+`untar("archive.tar", tar = "internal", extras = "-P")` extracts files using the paths recorded in the archive unchanged.
+
+### Windows home folders with non-ASCII user names (2026-12-r-and-cran-documentation)
+
+On Windows, `path.expand("~")` handles non-ASCII user names when both `HOME` and `USER` are unset.
+
+### Windows file copies that preserve timestamps (2026-12-r-and-cran-documentation)
+
+On Windows, `file.copy("source.txt", "copy.txt", copy.date = TRUE)` now preserves the modification time and allows concurrent opens of the source during timestamp copying.
+
+## Dates, times, and time zones
+
+### POSIXlt conversions and assignment (r-4.6.0)
+
+Date and date-time parsing handles character `"Inf"`, and concatenating `POSIXlt` values preserves subsecond precision. Subassignment converts the incoming timestamp to the target's time zone before inserting it.
+
+### POSIXlt matrix conversion and missing time zones (r-4.6.1)
+
+`as.matrix()` on a `POSIXlt` object again returns a numeric matrix. The `POSIXlt` methods for concatenation and subassignment also handle more cases where the `tzone` attribute is absent.
+
+### Fractional seconds in strptime() (2026-12-r-and-cran-documentation)
+
+`strptime()` ignores consecutive digits immediately after `%OS` in the format, leaving fractional-second parsing unchanged by the suffix. Out-of-range seconds parsed with `%OS` yield `NA`.
+
+```r
+strptime("2026-12-01 10:11:12.345", "%Y-%m-%d %H:%M:%OS2", tz = "UTC")
+```
+
+### Weekdays and week numbers in the C locale (2026-12-r-and-cran-documentation)
+
+In the `C` locale, `strptime()` accepts `0` for Sunday in valid `%w` input and returns `NA` for invalid `%U` or `%W` week numbers.
+
+## S4 generics and coercion
+
+### Names returned by getGenerics() (r-4.6.1)
+
+When more than one package defines a generic, the data part of `methods::getGenerics()` now contains the generic function's name.
+
+### Coercion to S4 superclasses of S3 origin (r-4.6.1)
+
+When the requested S4 superclass extends an old-style (S3) class, `methods::as()` now returns an object of that S4 superclass.
+
+## Tcl/Tk integration
+
+### Tcl/Tk compatibility (r-4.6.0)
+
+Treat the patch component of `tcltk::tclVersion()` as optional when parsing versions such as `8.7a5` and `9.0b1`. The `tk*.slaves()` functions are deprecated in favor of `tk*.child()`, which require Tcl/Tk 8.6 or later.

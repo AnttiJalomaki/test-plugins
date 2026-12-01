@@ -1,162 +1,281 @@
 # Table format, schema, and types
 
-Use this reference for format-v3 behavior, deletion vectors, row lineage,
-schema evolution, logical types, encryption metadata, and early format-v4
-interfaces.
+## Table formats, manifests, and metadata
 
-## Deletion vectors
+### Default table format
 
-### Read, write, and metadata exposure
+(official-releases) Starting in Iceberg 1.4.0, newly created tables default to format v2. [#8381](https://github.com/apache/iceberg/pull/8381)
 
-Iceberg 1.8.0 adds deletion-vector read and write support to the table
-specification and core library. The AWS integration can write them as well.
-Spark can write deletion vectors for format-v3 tables and exposes them
-through the `position_deletes` metadata table.
+### Current snapshot ID serialization
 
-Spark can rewrite format-v2 deletes as format-v3 deletion vectors as of
-1.9.0. Flink's Dynamic Sink adds deletion-vector writes in the
-1.11.0-guides batch.
+(1.8.1) For a table with no current snapshot, Iceberg 1.8.1 restores the pre-1.8.0 representation of `current-snapshot-id`, reversing 1.8.0's switch to JSON `null`. [#12313](https://github.com/apache/iceberg/pull/12313)
 
-### Lifecycle invariants
+### Format-v3 metadata
 
-The 1.10.0 specification clarifies write requirements intended to prevent
-orphaned deletion vectors:
+(1.9.0) Format v3 and later write `"current-snapshot-id": null` for tables without a current snapshot. Format v3 permits `source-id` in metadata.
 
-- Data-file rewrites must propagate applicable deletion vectors and remove
-  dangling vectors.
-- Cleanup must track the affected data files.
-- Partition statistics must account for deletion vectors.
+### Large table metadata JSON
 
-Treat the vector and its referenced data file as one lifecycle relationship
-during rewrite, expiration, and orphan cleanup. Do not copy, drop, or rewrite
-one side without reconciling the other.
+(1.8.1) Iceberg can parse large table metadata JSON that previously exceeded Jackson's parsing limits. [#12330](https://github.com/apache/iceberg/pull/12330)
 
-Position-delete files that embed deleted-row data are deprecated in 1.11.0.
-New writers should avoid relying on carried row values.
+### Format-v4 manifests and tracked files
 
-## Row lineage
+(1.11.0) Java integrations have format-v4 manifest types, builders, and implementations of the tracked-file interfaces. A `TrackedFile` can carry its partition. [#15049](https://github.com/apache/iceberg/pull/15049) [#16092](https://github.com/apache/iceberg/pull/16092) [#16253](https://github.com/apache/iceberg/pull/16253) [#15854](https://github.com/apache/iceberg/pull/15854)
 
-### Metadata and field IDs
+(2026-09-apache-iceberg-release-notes) Java can write format-v4 manifests in Avro or Parquet and read them through `ManifestFile`. Format v4 allows relative paths, which the v4 manifest reader resolves using the table location. [#15634](https://github.com/apache/iceberg/pull/15634) [#18021](https://github.com/apache/iceberg/pull/18021) [#15630](https://github.com/apache/iceberg/pull/15630) [#17434](https://github.com/apache/iceberg/pull/17434)
 
-The 1.8.0 specification introduces the `EnableRowLineage` metadata update and
-the snapshot `added-rows` field. Core operations can populate the lineage
-fields. This update also reassigns the row-lineage field IDs, so implementations
-must use the specified IDs rather than early assumptions.
+(2026-09-apache-iceberg-release-notes) The partition field in a v4 `TrackedFile` is optional, and the file's format version is stored as `format_version`. Java's `DataFile` API exposes a data file's co-located deletion vector. [#17000](https://github.com/apache/iceberg/pull/17000) [#16952](https://github.com/apache/iceberg/pull/16952) [#17928](https://github.com/apache/iceberg/pull/17928)
 
-### Format-v3 requirements
+### Rust: Format-v3 metadata and manifests
 
-As of 1.9.0, row lineage is enabled and required for every format-v3 table,
-including a table upgraded to v3. The specification permits equality deletes
-with lineage and defines their interaction. Format v3 also permits
-`source-id`, and core writes a null `current-snapshot-id` in v3-or-later table
-metadata when no current snapshot exists.
+(rust-0.8.0) The Rust library supports format-v3 table metadata, including v3 manifests that carry delete-file content. [#1682](https://github.com/apache/iceberg-rust/pull/1682)
 
-The REST lineage contract in 1.10.0 carries the lineage fields but removes the
-update for enabling lineage, because v3 tables always have it enabled.
+### Rust: Upgrading format-v2 tables
 
-Engine handling includes:
+(rust-0.9.0) The Rust library can now upgrade existing format-v2 tables to format v3. [#2010](https://github.com/apache/iceberg-rust/pull/2010)
 
-- Spark readers expose `_row_id` and `_last_updated_sequence_number` as of
-  1.9.0.
-- Spark's Avro and vectorized Arrow-backed Parquet readers handle lineage in
-  1.10.0. Spark 4.0 applies conditional nullification and preserves lineage
-  through compaction.
-- Flink can read both metadata columns and preserve them through
-  `RewriteDataFiles` in 1.11.0-guides.
+### Go: Format-v3 metadata and types
 
-## Variant and unknown types
+(go-0.5.0) The Go library supports format-v3 table metadata, including `source-ids`, tracks row lineage when producing snapshots, and supports `Unknown`, `TimestampNano`, and `TimestampNanoTz` in schemas. [Release notes](https://iceberg.apache.org/blog/apache-iceberg-go-0.5.0-release/#iceberg-v3-table-spec-support)
 
-### Variant
+### Go: Format-version upgrades and reads
 
-The 1.8.0 specification and type API add `Variant`; core can read and
-construct its serialized buffers.
+(go-0.6.0) Use `Transaction.UpgradeFormatVersion` to upgrade a Go table transaction. Metadata reads gate format-v3 fields on v3 and format-v2 fields on v2 or later. [Release notes](https://iceberg.apache.org/blog/apache-iceberg-go-0.6.0-release/#iceberg-v3-table-spec-support)
 
-The 1.9.0 public API adds a Variant extract expression. Variant can be read
-and written in Parquet, represented as an Avro logical type, handled by ORC
-generics, and included in Parquet metrics.
+### Go: Manifest compatibility
 
-Further integrations include:
+(go-0.6.0) Go decodes legacy manifest-list field names written by Java Iceberg before 1.4. Go-written Avro manifests use `int` elements for `equality_ids` and an Avro `fixed` schema for `FixedType` partition fields. [#890](https://github.com/apache/iceberg-go/pull/890) [#880](https://github.com/apache/iceberg-go/pull/880) [#881](https://github.com/apache/iceberg-go/pull/881)
 
-- Parquet adopts the Variant logical annotation from Parquet 1.16.0 in
-  Iceberg 1.10.0.
-- Spark can read Variant values in 1.10.0.
-- Spark 4.0 and 4.1 can write shredded Variant data in 1.11.0-guides.
-- Flink 2.1 supports Variant in 1.11.0-guides.
-- Kafka Connect can ingest semi-structured JSON into Variant columns in
-  1.11.0-guides.
-- Generic Parquet writes expose
-  `Parquet.DataWriteBuilder.variantShreddingFunc()` in 1.11.0.
+### C++: Table metadata builder
 
-Reader support, writer support, and shredding support are separate
-capabilities; check each path used by a pipeline.
+(cpp-0.2.0) C++ provides a builder for constructing table metadata programmatically. [Release notes](https://iceberg.apache.org/blog/apache-iceberg-cpp-0.2.0-release/#catalog-and-metadata)
 
-### Unknown values
+### C++: Table metadata updates
 
-The type API adds `UnknownType` in 1.8.0. Core and generic data models add
-unknown-value support in 1.9.0, with Parquet and ORC handling. Flink Avro and
-Parquet paths also handle unknown values. Spark 4.0 can read and write the
-unknown type in 1.10.0.
+(cpp-0.2.0) C++ table operations can update table properties, sort order, partition spec, table location, and statistics. [Release notes](https://iceberg.apache.org/blog/apache-iceberg-cpp-0.2.0-release/#table-operations)
 
-## Time and binary types
+## Row lineage, deletion vectors, and delete constraints
 
-Core and generic data models add nanosecond timestamps in 1.9.0, along with
-Parquet and ORC support. Flink Avro and Parquet support `timestamp(9)` in that
-batch, and Flink 2.1 adds broader nanosecond-timestamp support in
-1.11.0-guides.
+### Java row-lineage metadata and format-v3 requirements
 
-Core Avro readers accept the `timestamp-millis` logical type as of 1.11.0.
-`StringLiteral` can convert to fixed-length binary and binary values as of
-1.11.0.
+(1.8.0) The `EnableRowLineage` metadata update enables row lineage, and snapshots can record the `added-rows` field. The reserved field IDs for row lineage changed in this release.
 
-## Geospatial types and predicates
+(1.9.0) Row lineage is required for all format-v3 tables, including tables upgraded from earlier format versions. Format v3 permits equality deletes on tables with row lineage.
 
-The 1.9.0 table specification adds a geo type, while core adds geometry and
-geography types.
+(apache-iceberg-1.11.0-release-blog) Iceberg 1.11.0 restores the `added-rows` snapshot metadata field. Readers can use it to get the snapshot's added-row count without scanning data files. [#14048](https://github.com/apache/iceberg/pull/14048)
 
-The 1.10.0 specification clarifies lower- and upper-bound behavior for special
-geo objects. Metrics retain the original value type for lower and upper
-bounds; do not normalize away that type when comparing or serializing bounds.
+(apache-iceberg-1.10.2-github-releases) Manifest merges correctly assign row IDs for existing data-file entries, preserving row lineage when those entries are carried into a merged manifest. [#16304](https://github.com/apache/iceberg/pull/16304)
 
-The 1.11.0-guides batch adds native geospatial bounding-box types and the
-`INTERSECTS` predicate. Engines can use these for spatial partition pruning
-and file skipping.
+### Deletion-vector I/O and commit merging
 
-## Defaults and nullability
+(1.8.0) Iceberg core can read and write deletion vectors. Spark can write them for format-v3 tables and exposes them in the `position_deletes` metadata table.
 
-Parquet and Avro readers can apply Iceberg data-model defaults as of 1.8.0.
-Spark and Flink Parquet reads support them too.
+(apache-iceberg-1.10.2-github-releases) Iceberg merges deletion vectors for the same data file at commit time, combining new delete positions with those in the existing vector. [#15654](https://github.com/apache/iceberg/pull/15654)
 
-In 1.9.0:
+### Position-delete payload deprecation and removal
 
-- `UpdateSchema` can assign defaults during schema evolution.
-- The Flink Avro path gains default-value support.
+(1.11.0) Position delete files that store deleted row values are deprecated. Writers that produce position deletes should omit the optional row payload. [#14045](https://github.com/apache/iceberg/pull/14045)
 
-In 1.10.0, the table specification avoids struct-field conflicts in default
-values. Spark does not support `ADD COLUMN` with a default and reports the
-operation as unsupported.
+(2026-09-apache-iceberg-release-notes) Iceberg removes support for position delete files that contain deleted row values. Scans also fail when a position delete or deletion vector has a different partition from its referenced data file. [#17706](https://github.com/apache/iceberg/pull/17706) [#16957](https://github.com/apache/iceberg/pull/16957)
 
-In 1.11.0, Spark schema conversion supports Iceberg defaults. A required field
-nested beneath an optional struct is recognized as capable of producing null
-when the parent is absent. Schema consumers must propagate parent nullability
-rather than treating the nested `required` flag as globally non-null.
+### Position-delete builder format restriction
 
-## Encryption metadata
+(apache-iceberg-1.11.0-github-releases) Use `positionDeleteWriteBuilder` only for format-v2 tables. Writers targeting format v3 must use deletion vectors for positional deletes. [#15980](https://github.com/apache/iceberg/pull/15980)
 
-The 1.10.0 table and REST specifications add encryption keys and the API adds
-table-metadata keys. `KeyManagementClient` implementations are available for
-AWS and GCP.
+### Concurrent format upgrades and position deletes
 
-The 1.11.0-guides batch makes table encryption usable through a Hive table
-property containing the table master-key ID. Manifest lists are encrypted,
-key-encryption keys can rotate automatically, and
-`encryption.kms-type` selects AWS, Azure, or GCP KMS. Hive catalogs validate
-encrypted-table metadata integrity.
+(apache-iceberg-1.10.2-github-releases) A write of v2 position deletes can fail validation if the table is upgraded to format v3 before the write commits. Refresh the table and rebuild the delete write for the current format before retrying. [#16161](https://github.com/apache/iceberg/pull/16161)
 
-## Format-v4 foundations
+### Go: Deletion vectors
 
-The 1.11.0-guides batch introduces `TrackedFile`, `TrackingInfo`,
-`ContentInfo`, and `ManifestStats`, along with implementations, builders, and
-partition support. These are foundations for an adaptive metadata tree in
-table format v4, not a signal to treat every surrounding v4 capability as
-complete.
+(go-0.6.0) Go can read format-v3 deletion vectors and author them with `SerializeDV` and `DVWriter`. The reader validates blob headers, `ReadDV` validates cardinality, and the writer requires the deletion-vector blob properties. [Release notes](https://iceberg.apache.org/blog/apache-iceberg-go-0.6.0-release/#iceberg-v3-table-spec-support)
 
+### Go: Row-lineage reads
+
+(go-0.6.0) When a file lacks the reserved row-lineage fields, Go projects those fields as null. [#1045](https://github.com/apache/iceberg-go/pull/1045)
+
+## Schema evolution, field IDs, defaults, and nullability
+
+### Java unknown fields and validation
+
+(1.8.0) The Java type API adds `UnknownType` for schema fields whose type is unknown.
+
+(apache-iceberg-1.9.0-github-releases) Declare fields of type `UnknownType` as optional. The Java schema API rejects required fields of this type. [#12302](https://github.com/apache/iceberg/pull/12302)
+
+### Nullability below optional structs
+
+(apache-iceberg-1.10.1-github-releases) Iceberg can detect when a required nested field can return null because an enclosing struct is optional. Schema consumers should account for the enclosing structs when deciding whether a field can produce null. [#13804](https://github.com/apache/iceberg/pull/13804) [#14270](https://github.com/apache/iceberg/pull/14270)
+
+### Defaults in schema updates
+
+(1.9.0) The Java `UpdateSchema` API supports setting column defaults as part of a schema update.
+
+### Default values in readers
+
+(1.8.0) Iceberg's Parquet and Avro readers support field defaults when reading files that omit a column. Spark and Flink also support Parquet read defaults.
+
+### Case-insensitive schema updates
+
+(apache-iceberg-1.11.0-github-releases) The Java `SchemaUpdate` implementation supports case-insensitive field lookup when applying schema updates. [#14734](https://github.com/apache/iceberg/pull/14734)
+
+### Nanosecond timestamps and unknown fields
+
+(1.9.0) The Parquet and ORC generic models support nanosecond timestamps and unknown fields. Flink supports `TIMESTAMP(9)` and unknown fields in Avro and Parquet, and field defaults in Avro.
+
+### C++: Schema evolution
+
+(cpp-0.2.0) The C++ table API supports adding, deleting, updating, and moving columns in an existing table schema. [Release notes](https://iceberg.apache.org/blog/apache-iceberg-cpp-0.2.0-release/#table-operations)
+
+### C++: Schema projection
+
+(cpp-0.2.0) The C++ schema API supports selecting and projecting a subset of a schema's fields. [Release notes](https://iceberg.apache.org/blog/apache-iceberg-cpp-0.2.0-release/#catalog-and-metadata)
+
+### C++: Format-v3 types
+
+(cpp-0.3.0) The C++ type system supports the format-v3 unknown type and nanosecond timestamp types. [#662](https://github.com/apache/iceberg-cpp/pull/662) [#653](https://github.com/apache/iceberg-cpp/pull/653)
+
+### Go: Schema evolution
+
+(go-0.5.0) Use `AddColumn`, `RenameColumn`, and `UpdateColumnType` to evolve a table schema in Go. [#596](https://github.com/apache/iceberg-go/pull/596)
+
+### Go: List element IDs in `HighestFieldID`
+
+(go-0.5.0) `HighestFieldID` now counts list element IDs. Code that allocates field IDs using this result may see a higher maximum for schemas containing lists. [#609](https://github.com/apache/iceberg-go/pull/609) [#611](https://github.com/apache/iceberg-go/pull/611)
+
+### Go: Column defaults
+
+(go-0.6.0) Go implements format-v3 `initial-default` for pre-existing rows and `write-default` for new writes, and enforces the default-value rules for required fields. [#779](https://github.com/apache/iceberg-go/pull/779) [#820](https://github.com/apache/iceberg-go/pull/820)
+
+### Go: Duplicate schema field IDs
+
+(go-0.6.0) Schema construction now rejects duplicate field IDs. [#879](https://github.com/apache/iceberg-go/pull/879)
+
+### Rust: Arrow schema conversion with assigned field IDs
+
+(rust-0.8.0) The Rust Arrow-to-Iceberg schema conversion can assign Iceberg field IDs automatically, allowing conversion of Arrow schemas without preassigned field IDs. [#1928](https://github.com/apache/iceberg-rust/pull/1928)
+
+### Rust: Schema evolution
+
+(rust-0.10.0) Use the Rust `update_schema` action to add or remove columns on an existing table. [#2120](https://github.com/apache/iceberg-rust/pull/2120)
+
+### Go: CLI schema flags
+
+(go-0.6.0) Use `--schema-from-file` to infer a schema from Parquet files and `--show-defaults` to display column defaults. [#927](https://github.com/apache/iceberg-go/pull/927) [#1067](https://github.com/apache/iceberg-go/pull/1067)
+
+## Variant, geospatial values, timestamps, and expressions
+
+### Java Variant serialization and format support
+
+(1.8.0) Iceberg adds a Variant data type and can read and construct buffers in the Variant serialization format.
+
+(1.9.0) The Java API exposes Variant and adds an extract expression for selecting values within it. Parquet supports Variant reads and writes, Avro has a Variant logical type, and ORC supports Variant in its generic model.
+
+(apache-iceberg-1.9.0-github-releases) The Java Avro integration adds readers and writers for Variant values. [#12457](https://github.com/apache/iceberg/pull/12457)
+
+(apache-iceberg-1.10.0-github-releases) Variant supports nanosecond timestamps, time, and UUID values. The Parquet Variant reader and writer also support arrays. [#12682](https://github.com/apache/iceberg/pull/12682) [#12512](https://github.com/apache/iceberg/pull/12512) [#12847](https://github.com/apache/iceberg/pull/12847)
+
+### Normalized paths for Variant fields
+
+(apache-iceberg-1.9.0-github-releases) Use normalized JSON paths to identify Variant fields in the Java API. [#12835](https://github.com/apache/iceberg/pull/12835)
+
+### Variant traversal in Parquet schemas
+
+(apache-iceberg-1.10.1-github-releases) `ParquetTypeVisitor` supports traversing Parquet schemas containing Variant columns. [#14588](https://github.com/apache/iceberg/pull/14588)
+
+### Parquet Variant shredding
+
+(1.11.0) Java writers can supply a Variant shredding function through `Parquet.DataWriteBuilder.variantShreddingFunc()`. The Spark integration can also write shredded Variant values. [#14153](https://github.com/apache/iceberg/pull/14153) [#14297](https://github.com/apache/iceberg/pull/14297)
+
+### Go: Variant columns
+
+(go-0.6.0) Iceberg Go supports the format-v3 `variant` type in its non-shredded representation. [#932](https://github.com/apache/iceberg-go/pull/932)
+
+### Geospatial types, bounds, and file formats
+
+(1.9.0) The Iceberg specification and Java core now support the `geometry` and `geography` types.
+
+(1.11.0) The Java API adds geospatial bounding box types and can test them for intersection. Use these types when implementing spatial bounds checks. [#12667](https://github.com/apache/iceberg/pull/12667)
+
+(2026-09-apache-iceberg-release-notes) Parquet reads and writes Iceberg geometry and geography as WKB with the corresponding Parquet logical types. Java also supports Avro reads and writes for both types. [#16765](https://github.com/apache/iceberg/pull/16765) [#16982](https://github.com/apache/iceberg/pull/16982) [#17119](https://github.com/apache/iceberg/pull/17119)
+
+### Timestamp literals and identity partitions
+
+(1.10.0) The expression API adds factory methods for timestamp literals. Identity partitioning and single-value parsing support nanosecond timestamps. [#13747](https://github.com/apache/iceberg/pull/13747) [#13746](https://github.com/apache/iceberg/pull/13746) [#13487](https://github.com/apache/iceberg/pull/13487)
+
+### Fixed and binary literal conversions
+
+(1.11.0) The Java expression API supports converting a `StringLiteral` to an Iceberg fixed or binary literal. [#14882](https://github.com/apache/iceberg/pull/14882)
+
+### Rust: 38-digit decimal precision
+
+(rust-0.9.0) The Rust library supports Iceberg decimals up to 38 digits of precision. The decimal implementation uses `fastnum` in place of `rust_decimal`. [#2063](https://github.com/apache/iceberg-rust/pull/2063)
+
+### Go: Nanosecond timestamps in Parquet and Arrow
+
+(go-0.6.0) Go supports format-v3 nanosecond timestamps in Parquet. Arrow nanosecond timestamps map to `TimestampNs` or `TimestampTzNs` according to whether the Arrow type has a time zone. [#819](https://github.com/apache/iceberg-go/pull/819) [#1081](https://github.com/apache/iceberg-go/pull/1081)
+
+### C++ expressions
+
+(cpp-0.2.0) The expression framework supports literal values, type casts, and binary serialization. It also provides aggregate expressions. [Release notes](https://iceberg.apache.org/blog/apache-iceberg-cpp-0.2.0-release/#expression-system)
+
+### C++: Expression JSON
+
+(cpp-0.3.0) C++ can serialize expressions and their operations as JSON. Typed literals support binding after serialization. [#532](https://github.com/apache/iceberg-cpp/pull/532) [#553](https://github.com/apache/iceberg-cpp/pull/553) [#562](https://github.com/apache/iceberg-cpp/pull/562)
+
+## Partitioning, sorting, appends, and row mutations
+
+### Registering a partition spec without making it current
+
+(official-releases) Iceberg 1.7.0 adds `UpdatePartitionSpec.addNonDefaultSpec`. Use it to register a partition spec while keeping the existing default spec for writes. [#10736](https://github.com/apache/iceberg/pull/10736)
+
+### Fast appends across partition specs
+
+(1.8.0) A single fast append can add files written under different partition specs. Files from before and after a partition evolution can be committed together.
+
+### Java row-delta file removal and snapshot classification
+
+(1.10.0) Java callers can remove files in the same `RowDelta` commit that adds files. [#12861](https://github.com/apache/iceberg/pull/12861)
+
+(apache-iceberg-1.10.0-github-releases) The released method is `RowDelta.removeRows(DataFile)`. `BaseRowDelta` is now public for Java extensions. [#13184](https://github.com/apache/iceberg/pull/13184) [#13643](https://github.com/apache/iceberg/pull/13643)
+
+(apache-iceberg-1.11.0-github-releases) A `RowDelta` that only adds data files now produces an `append` snapshot, making the new files visible to incremental readers that select append snapshots. [#14581](https://github.com/apache/iceberg/pull/14581)
+
+### C++: Fast append transactions
+
+(cpp-0.2.0) Use the C++ transaction API to commit a fast append and record the added files in a new snapshot. [Release notes](https://iceberg.apache.org/blog/apache-iceberg-cpp-0.2.0-release/#table-operations)
+
+### Go: Row delete modes
+
+(go-0.5.0) Go supports `copy-on-write` deletes, which rewrite data files, and `merge-on-read` deletes, which write position and equality delete files. [#718](https://github.com/apache/iceberg-go/pull/718) [#721](https://github.com/apache/iceberg-go/pull/721)
+
+### Go: Table overwrite
+
+(go-0.5.0) Go supports general table overwrite through an options-based API. [#674](https://github.com/apache/iceberg-go/pull/674) [#717](https://github.com/apache/iceberg-go/pull/717)
+
+### Go: Direct data file updates
+
+(go-0.5.0) Use the data-file APIs to add or replace `DataFile` entries directly in a table. [#723](https://github.com/apache/iceberg-go/pull/723)
+
+### Go: Atomic row mutations
+
+(go-0.6.0) Use `RowDelta` to commit row-level changes atomically. Its conflict check is scoped to the affected partitions. [#789](https://github.com/apache/iceberg-go/pull/789) [#983](https://github.com/apache/iceberg-go/pull/983)
+
+### Go: Delete files in overwrite commits
+
+(go-0.6.0) Go overwrite commits can remove delete files along with data files. [#851](https://github.com/apache/iceberg-go/pull/851)
+
+### Go: Clustered partitioned writes
+
+(go-0.6.0) Go has a clustered write path for partitioned tables. [#948](https://github.com/apache/iceberg-go/pull/948)
+
+### Go: Optional duplicate checking for data files
+
+(go-0.6.0) `AddDataFiles` can skip its duplicate check when the caller can guarantee that the files are unique. [#901](https://github.com/apache/iceberg-go/pull/901)
+
+### Go: Partition transforms
+
+(go-0.6.0) `HourTransform` rounds pre-epoch values down to the hour. For example, `1969-12-31T23:59:59Z` maps to hour `-1`. Partition transforms also accept `LargeString` columns. [#926](https://github.com/apache/iceberg-go/pull/926) [#780](https://github.com/apache/iceberg-go/pull/780)
+
+### PyIceberg: Sort order evolution
+
+(python-0.11.0) Use PyIceberg to update the sort order of an existing table in place. [#2552](https://github.com/apache/iceberg-python/pull/2552)

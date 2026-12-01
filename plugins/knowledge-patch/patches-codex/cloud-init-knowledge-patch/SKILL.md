@@ -8,199 +8,171 @@ metadata:
 ---
 
 
-# cloud-init Knowledge Patch
+# Cloud-init Knowledge Patch
 
-Use this skill when changing cloud-init networking, datasource selection,
-packaging, service integration, templating, distribution support, platform
-detection, mounts, or reporting consumers. Start with the compatibility checks
-below, then load the topic reference that matches the work.
+Load this skill for cloud-init compatibility work involving network configuration,
+datasources, provisioning modules, packaging, platform support, or reporting.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [networking-and-datasources.md](references/networking-and-datasources.md) | Network v1 devices, route metrics, OpenStack bond names and identity, Azure controls, OpenNebula metadata, and cloud discovery |
-| [packaging-runtime-and-services.md](references/packaging-runtime-and-services.md) | Installation layout, Meson, systemd overrides, Python support, Jinja sandboxing, mounts, modules, and distribution defaults |
-| [platforms-and-reporting.md](references/platforms-and-reporting.md) | Tilaa, s390x LXD, Raspberry Pi behavior, finish-event duration, and boot-analysis status |
+| [Networking and Datasources](references/networking-and-datasources.md) | Interface names, network rendering, router advertisements, route metrics, OpenNebula configuration, Scaleway metadata, Azure provisioning and ready reports, CloudStack passwords and leases |
+| [Packaging, Runtime, and Service Integration](references/packaging-runtime-and-services.md) | Python support, Meson builds, Jinja sandboxing, provisioning modules, repositories, certificates, mounts, Raspberry Pi, LXD snap checks, RHEL SSH configuration |
+| [Platforms and Reporting](references/platforms-and-reporting.md) | LXD and Tilaa detection, Azure Linux, Oracle iSCSI root detection, reporting durations, boot analysis exit status |
 
-## How to apply this patch
+## Breaking changes and compatibility checks
 
-- Check datasource identity before diagnosing metadata networking on non-x86
-  Ec2, OpenStack, or AltCloud systems.
-- Keep renderer capabilities separate from datasource detection. Successful
-  network setup does not identify a cloud platform.
-- Preserve metadata-supplied names, route metrics, domains, and routes while
-  translating network configuration.
-- Audit packaging, installed paths, and effective systemd units when moving an
-  older downstream integration forward.
-- Review custom Jinja templates under sandbox rules rather than assuming every
-  previously accepted operation remains available.
-- Check platform and distribution defaults before adding generic networking,
-  mirror, module, or discovery workarounds.
-- Preserve duration and integer exit status through reporting integrations so
-  callers can consume direct results.
+### Python runtime support
 
-## Breaking changes and migration checks
+Python 3.8 support has been removed. Move deployments and build environments
+still on 3.8 to a supported Python version before upgrading.
 
-### Non-x86 datasource identity is strict
+### openEuler subscription support
 
-Since 25.1.4, Ec2, OpenStack, and AltCloud systems without DMI do not fall back
-to probing link-local metadata after networking. Cloud-init remains disabled
-unless the datasource is identified through one of these mechanisms:
-
-- DMI data
-- A kernel `ds=` override
-- `datasource_list` configuration
-
-For OpenStack, a config drive can provide the needed identification. An image
-that is intentionally tied to OpenStack can instead force the datasource in
-`/etc/cloud/cloud.cfg.d/91_openstack.cfg`:
-
-```yaml
-datasource_list: [ OpenStack ]
-```
-
-Do not treat a reachable link-local metadata service as proof that cloud-init
-will select the datasource on an affected system.
-
-### Installed paths and the build backend changed
-
-Packaged files install below `/usr/lib` rather than `/lib` since 25.1. Review
-package manifests, absolute-path patches, service assembly, and image-copy
-logic for assumptions about the old location.
-
-Cloud-init uses Meson rather than setuptools or distutils since 25.3. When
-updating downstream packaging:
-
-1. Replace the old build invocation.
-2. Inspect the Meson-produced installation layout.
-3. Reconcile package file lists with the actual output.
-4. Account for Meson support when maintaining a BSD build.
-
-### Custom systemd commands need review
-
-The socket protocol used by cloud-init's systemd units changed in 25.3 to work
-with alternatives such as `ncat -U`. Any downstream unit that overrides
-`ExecStart=` must update its command for that protocol. Compare every
-downstream override with the current packaged command before deployment.
-
-### Jinja rendering is sandboxed
-
-Cloud-init renders Jinja templates in a sandbox. Audit custom templates and
-replace operations rejected by the sandbox; a template working under the old
-renderer is not sufficient compatibility evidence.
-
-### Azure missing custom data is a failure
-
-The Azure datasource reports missing custom data as a provisioning failure
-instead of silently continuing. Provisioning automation must surface and
-handle this failure path.
-
-## Networking quick reference
-
-### Network v1 devices and router advertisements
-
-Network v1 renders bonds, bridges, and VLANs. `network-config` can also express
-`allow_accept_ra` for those device types. Preserve the setting when translating
-or generating Network v1 data.
-
-### NetworkManager route metrics
-
-The NetworkManager renderer carries route-metric settings into generated
-connection profiles. Keep configured metrics intact when competing routes rely
-on them for preference; renderer-specific metric workarounds are no longer
-needed.
+The `cc_rh_subscription` module no longer supports openEuler.
 
 ### OpenStack bond names
 
-OpenStack bond names come directly from `network_data.json`. Do not replace
-them with synthetic sequential names such as `bond0` or `bond1`, and do not
-write tests that assume a `bondN` sequence.
+Cloud-init uses the bond name supplied in `network_data.json` instead of generated
+names such as `bond0` and `bond1`. Update scripts and network configuration that
+assume the generated interface names.
 
-### OpenNebula metadata
+### Scaleway metadata and private addresses
 
-OpenNebula accepts a global `SEARCH_DOMAIN` for all interfaces and
-`ETHx_ROUTES` values for per-interface static routes. Carry both forms through
-metadata parsing and network rendering.
+The Scaleway datasource exposes the instance region and availability zone and
+drops its `private_ip` handling. Check provisioning that relied on the datasource
+to handle the private address.
 
-## Datasource controls and discovery
+### Sandboxed Jinja templates
 
-### Azure controls
+Cloud-init renders Jinja templates in a sandbox, which can reject operations that
+existing custom templates rely on.
 
-Azure provides `apply_network_config_set_name` to disable application of
-network-config `set-name` directives. It also provides the experimental
-`skip_ready_report` option to suppress the ready report. Treat renaming and
-ready reporting as separate controls.
+### Raspberry Pi provisioning
 
-### Scaleway location metadata
+Raspberry Pi support adds keymap settings, USB gadget support, and a systemd
+network service template. Fallback network configuration is disabled and the
+Raspberry Pi APT mirror configuration was removed.
 
-The Scaleway datasource exposes region and availability zone. It no longer
-handles private-IP metadata, so consumers must not depend on that datasource
-for the removed field.
+### Missing Azure custom data
 
-### CloudStack and Oracle discovery
+The Azure datasource reports a provisioning failure when expected custom data
+is missing.
 
-CloudStack can obtain virtual-router information from NetworkManager leases.
-Oracle dracut images can detect an iSCSI root through iBFT. Check these built-in
-paths before retaining local discovery workarounds.
+### Debian Bullseye backports
 
-## Runtime and distribution quick reference
+Cloud-init changes the backports suite it selects when configuring APT sources
+on Debian Bullseye.
 
-### Python and module support
+## Network configuration and datasource quick reference
 
-Python 3.8 is unsupported for current builds. Amazon Linux supports the
-`yum_add_repo` and `ca_certs` cloud-config modules, and Rocky Linux supports
-`ca_certs`. The `cc_rh_subscription` module no longer handles openEuler.
+### Version 1 network rendering
 
-### Distribution behavior and defaults
+Cloud-init renders bonds, bridges, and VLANs from version 1 network configuration.
 
-- RHEL preserves local changes in
-  `disable-sshd-keygen-if-cloud-init-active.conf`; packaging must not restore
-  the older overwrite behavior.
-- Azure Linux 4.0 is supported.
-- Alpine uses its CDN as the default APK mirror.
-- Debian uses updated backports suite selection for Bullseye.
+### IPv6 router advertisements
 
-### Mount paths
+Network configuration can set `allow_accept_ra` for bonds, bridges, and VLANs
+to control IPv6 router advertisement acceptance on those interfaces.
+
+### NetworkManager route metrics
+
+The NetworkManager renderer carries `route-metric` into generated connection
+profiles, so NetworkManager can use the configured metric when choosing a route.
+
+### Azure interface naming
+
+Set `apply_network_config_set_name` to `false` to disable application of network
+configuration's `set-name` directives on Azure.
+
+### Experimental Azure ready reporting
+
+Enable the experimental `skip_ready_report` option to suppress the Azure ready
+report.
+
+### OpenNebula DNS search domain
+
+Set `SEARCH_DOMAIN` in OpenNebula network configuration to apply a DNS search
+domain to all interfaces.
+
+### OpenNebula static routes
+
+OpenNebula accepts static routes per interface through `ETHx_ROUTES`, such as
+`ETH0_ROUTES` for interface 0.
+
+### CloudStack password retrieval
+
+The CloudStack datasource can fetch the VM password without `wget`, so images
+can omit `wget` for this operation.
+
+### CloudStack virtual router information
+
+The CloudStack datasource can obtain virtual router information from
+NetworkManager lease files.
+
+## Provisioning, packaging, and service quick reference
+
+### Amazon Linux repositories and certificates
+
+Amazon Linux supports the `yum_add_repo` and `ca_certs` cloud-config modules
+for configuring repositories and trusted CA certificates during provisioning.
+
+### Rocky Linux CA certificates
+
+The `ca_certs` cloud-config module can manage CA certificates on Rocky Linux.
+
+### Existing LXD snap installations
+
+On Ubuntu Plucky and newer, cloud-init uses `snap list lxd` to check for an existing
+LXD snap and installs it only when the check reports it is absent.
+
+### RHEL SSH key-generation configuration
+
+Cloud-init preserves local changes to
+`disable-sshd-keygen-if-cloud-init-active.conf` on RHEL.
+
+### Mount paths with special characters
 
 The `mounts` module escapes special characters in mount paths when writing
-`fstab`. Preserve the escaped output rather than reintroducing raw paths in a
-downstream rewrite.
+`/etc/fstab`, so paths containing spaces can be represented correctly.
 
-## Platforms and reporting quick reference
+### Alpine APK mirror
 
-### Platform detection and Raspberry Pi defaults
+Cloud-init uses the Alpine CDN as its default APK mirror.
 
-Cloud-init detects Tilaa and s390x LXD environments. Raspberry Pi support
-includes keymap handling, USB-gadget handling, and a systemd network service
-template. On Raspberry Pi it also disables fallback network configuration and
-removes APT mirror configuration.
+### BSD builds
 
-Check those built-in behaviors before adding generic detection, fallback
-networking, or mirror configuration.
+The Meson build supports BSD.
 
-### Reporting consumers
+### OpenBSD builds
 
-Reporting finish events include their duration, so consumers can obtain stage
-timing directly from the event. Retain the duration during parsing, storage,
-and export.
+The Meson build supports OpenBSD.
 
-`analyze_boot` returns an integer exit code. Callers should handle it as a
-conventional process status instead of treating the result as an untyped or
-non-status value.
+## Platform and reporting quick reference
 
-## Review checklist
+### LXD on s390x
 
-- Is a non-x86 Ec2, OpenStack, or AltCloud datasource explicitly identifiable?
-- Does OpenStack preserve bond names from `network_data.json`?
-- Does Network v1 retain bonds, bridges, VLANs, and `allow_accept_ra`?
-- Do NetworkManager profiles retain configured route metrics?
-- Are Azure renaming, ready reporting, and missing-custom-data failure handled?
-- Are OpenNebula `SEARCH_DOMAIN` and `ETHx_ROUTES` values preserved?
-- Do packages use `/usr/lib`, Meson, and a supported Python runtime?
-- Do effective systemd `ExecStart=` commands use the changed socket protocol?
-- Have custom Jinja templates been checked under sandbox restrictions?
-- Do distribution module gates and defaults match the target system?
-- Are special characters in `fstab` mount paths left escaped?
-- Do Raspberry Pi images respect platform networking and APT defaults?
-- Do reporting consumers retain finish-event duration and boot-analysis status?
+Cloud-init can detect LXD on s390x guests.
+
+### Tilaa platform detection
+
+Cloud-init detects the Tilaa cloud platform.
+
+### Azure Linux support
+
+Cloud-init supports Azure Linux 4.0.
+
+### Oracle iSCSI root detection
+
+On Oracle images using dracut, cloud-init can detect an iSCSI root through the
+iSCSI Boot Firmware Table (iBFT).
+
+### Reporting finish events
+
+Cloud-init reporting includes the elapsed duration on finish events.
+
+### Boot analysis exit status
+
+The `analyze_boot` handler for `cloud-init analyze boot` returns an integer
+exit code.

@@ -1,98 +1,432 @@
 # Search, Relevance, and Query Insights
 
-Use this reference for relevance evaluation, experiment APIs, Learning to Rank, Query Insights, live queries, workload routing, and search diagnostics.
+## Aggregations and star-tree indexes
 
-## Search scoring and request templates
+### Cardinality execution hints (3.0.0-update-2; version-history)
 
-### Scoring baseline
+Cardinality aggregations accept `execution_hint` to control how distinct values are collected. On the 2.19 branch, this is available starting in 2.19.1.
 
-OpenSearch 3.0.0 changes the default scorer from `LegacyBM25Similarity` to `BM25Similarity`. Recalibrate score thresholds and ranking tests when migrating.
+### Experimental star-tree aggregation (2.19.0)
 
-### Deferred templates
+Star-tree indexes support metric aggregations and date histograms with metric subaggregations. This feature is disabled by default.
 
-Since 2.19.0, a `template` query can retain unresolved placeholders until a search request processor assigns them. Use this when pipeline context, inference, or request metadata supplies values late.
+### Filtered terms with star-tree indexes (3.0.0)
 
-## Search Relevance Workbench
+Star-tree indexes can accelerate supported queries that use filtered terms.
 
-### Evaluation and experiments
+### Multivalue document counts (3.8.0-update-2)
 
-- In 3.1.0, Search Relevance Workbench compares algorithms and evaluates quality using User Behavior Insights. It supports hybrid experiments, imports externally created judgments, exposes statistics at `/_plugin/_search_relevance`, and represents judgments as ratings rather than scores.
-- In 3.2.0, the new interface is the default with an opt-out. Dashboards visualizes evaluation and hybrid-experiment results. Implicit judgments filter User Behavior Insights events by date; hybrid-optimizer and pointwise experiments can run as scheduled tasks.
-- Agentic search joins single-query and pairwise comparison tools in 3.4.0. Experiments can be scheduled or descheduled in the UI, and experiment, search-configuration, query-set, and judgment-list views support GUID filtering.
-- Search Relevance Workbench becomes generally available in 3.5.0.
+The `multivalue_doc_count` aggregation counts documents that have at least two values for the aggregated field.
 
-### Judgments and resource search
+### Scripted metric combine results (3.7.0-update-2)
 
-- In 3.5.0, LLM-based judgments accept custom prompt templates, and the comparison UI can reuse search configurations.
-- Search Configurations, Judgments, Query Sets, and Experiments each have a `_search` endpoint that accepts OpenSearch DSL from 3.5.0.
-- In 3.7.0, Dashboards imports CSV judgment sets with up to 10,000 rows.
-- In 3.8.0, LLM-as-a-Judge works through any ML Commons connector while retaining the earlier connector interface. Judgment metadata reports success and failure counts and lists failed queries instead of silently dropping unrated documents.
+A `scripted_metric` aggregation can handle a `null` result from its combine script.
 
-### Experiment inputs and integrity
+### Star-tree indexes (3.1.0)
 
-- In 3.6.0, Query Sets can be created manually from plain text, key-value, JSON Lines, or NDJSON, and the workbench supports multiple data sources.
-- Evaluations in 3.6.0 add Recall@K, mean reciprocal rank, and DCG@K. Binary metrics such as Precision and MAP derive relevance thresholds dynamically from percentiles.
-- In 3.8.0, search configurations accept ScriptService-backed Mustache variables alongside `%SearchText%`, allowing parameters such as category, brand, or status.
-- Experiments in 3.8.0 store SHA-256 signatures for query sets, judgments, and search configurations. `GET /_plugins/_search_relevance/experiments/{id}/validate` reports `VALID`, `DRIFTED`, or `UNAVAILABLE`; create and update validate that referenced resources exist.
+Star-tree indexes graduate from experimental status to general availability.
 
-### Hybrid optimizer
+### Star-tree multi-terms aggregations (3.3.0)
 
-The 3.7.0 optimizer adds Z-score normalization and RRF across selected `rank_constant` values. It evaluates 82 variants per query, and experiments can opt into selected techniques.
+Star-tree indexes can accelerate `multi_terms` aggregations. Index, node, and shard search statistics now include star-tree failures.
 
-### Relevance Agent
+### Star-tree query coverage and statistics (3.2.0-update-2)
 
-The disabled-by-default 3.6.0 Relevance Agent analyzes user behavior, proposes ranking changes, and validates them through offline evaluation in a multi-agent Dashboards flow.
+Star-tree indexes can accelerate aggregations whose queries filter on IP fields. Index, node, and shard statistics report completed and running star-tree queries and total time spent resolving them.
 
-## Learning to Rank
+### Star-tree search profiling (3.3.1)
 
-The Learning to Rank plugin introduced in 2.19.0 rescores with lightweight models such as XGBoost and RankLib. It uses `.ltrstore*` as a system index and provides settings, statistics, a circuit breaker, and read/full-access security roles.
+Searches with star-tree subaggregations can run with `"profile": true` in the `_search` request body. This release fixes a casting error that could cause those profiled searches to fail.
 
-In 3.2.0, Learning to Rank can evaluate XGBoost models whose input features contain missing values.
+## Hybrid queries and score combination
 
-## Query Insights
+### Hybrid field collapse (3.1.0)
 
-### Historical top queries
+Hybrid search accepts the top-level `collapse` option. Add `"collapse": {"field": "product_id"}` to a hybrid `_search` request to return the top hit per product when `product_id` is a keyword field.
 
-- In 2.19.0, Dashboards adds historical top-N queries, drill-downs, configuration, and retention. The backend adds fetch-by-ID and automatic expiration; the custom local-index-name setting is removed.
-- In 3.1.0, Query Insights can exclude selected indexes, attach metric labels to historical records, and report `isCancelled` in Live Queries. Dashboards adds dedicated Live Queries and Workload Management views.
-- In 3.4.0, Dashboards adds version-aware Query Insights settings and multiple-data-source support on Live Queries; its Workload Management view can use security attributes.
-- In 3.5.0, Top-N records can include username and user roles. Wrapper endpoints around settings provide finer-grained access control, and the Top-N view integrates workload-group filtering and sorting.
-- In 3.6.0, Top-N data can export timestamp-organized JSON to remote blob repositories, with S3 supported. Dashboards adds P90/P99 statistics plus distribution, line, and heatmap views.
+### Hybrid query nesting validation (3.1.0-update-2)
 
-### Live Queries
+Unsupported nesting of a `hybrid` query now fails validation. Place the `hybrid` clause at the top level and its component queries under `hybrid.queries`.
 
-- The 3.0.0 inflight/live-queries API provides real-time monitoring. The top-queries API adds `verbose`, and Dashboards renders returned columns dynamically.
-- In 3.2.0, Dashboards supports multiple data sources for Inflight Queries, and the reader search limit rises to 500.
-- In 3.3.0, Live Queries can filter by workload group, with bidirectional navigation between query and group views.
-- In 3.6.0, Live Queries adds shard-level task details and an on-demand finished-query cache. Failed queries receive an explicit tag.
-- In 3.8.0, Live Queries identity records can include username, roles, and backend roles for authorization-aware analysis.
+### Hybrid query pagination (2.19.0)
 
-### Profiling and recommendations
+Set `pagination_depth` on the `hybrid` query to control the candidate depth used for pagination. Keep that depth fixed between pages as you change `from`.
 
-- In 3.6.0, an asynchronous rule-based service analyzes top-N queries and returns recommendations with confidence and estimated impact.
-- In 3.7.0, Dev Tools gains a Query Insights profiler with shard timings and a collapsible query tree. Query Details links to it, and the Top Queries API can inline recommendations with the `recommendations` parameter.
+```json
+{
+  "from": 10,
+  "size": 10,
+  "query": {
+    "hybrid": {
+      "pagination_depth": 100,
+      "queries": [{"match": {"title": "tent"}}, {"match": {"description": "tent"}}]
+    }
+  }
+}
+```
 
-### Authorization filtering
+### Hybrid reciprocal rank fusion
 
-From 3.6.0, Query Insights can filter by username and shared backend roles so non-admin users see only authorized records.
+**Hybrid rank fusion (2.19.0).**
 
-## Workload Management
+A hybrid search pipeline can use reciprocal rank fusion to combine results by each document's rank within the subqueries.
 
-### Routing and automatic tagging
+**Weighted reciprocal rank fusion (3.1.0).**
 
-- In 3.1.0, index-based rules automatically tag requests with workload groups, avoiding a required explicit header on every search.
-- In 3.3.0, automatic tagging expands from index patterns to principal attributes such as username and role.
+The rank-based normalization processor accepts custom weights so hybrid subqueries can contribute unequally to reciprocal rank fusion.
 
-### Per-group search controls
+### Hybrid score bounds (3.2.0-update-2)
 
-In 3.7.0, workload groups can override search timeout, cancellation interval, maximum bucket count, and other settings for every routed request.
+The min-max normalization processor accepts an upper score bound in the search pipeline.
 
-## Search-result diagnostics
+### Hybrid score explanations (2.19.0)
 
-### Cardinality execution hints
+Add the `hybrid_score_explanation` response processor to the search pipeline and request `explain=true` to see how hybrid scores were normalized and combined.
 
-OpenSearch 2.19.1 accepts an execution hint for cardinality aggregations. Only emit it to compatible targets.
+### Hybrid score filtering (3.5.0)
 
-### Search experiment and query explanations
+Hybrid search accepts `min_score` to filter hits below a score threshold.
 
-Use vector and neural query explanations for search evaluation where available: Faiss explain covers exact, ANN, radial, and disk search in 3.0.0, and SEISMIC participates in explanation in 3.5.0.
+### Hybrid score normalization (3.0.0)
+
+Hybrid search pipelines can use z-score normalization. With min-max normalization, configure lower bounds to reduce the amplification of weak matches.
+
+### Hybrid search type (3.8.0-update-2)
+
+Hybrid queries cannot run with `search_type=dfs_query_then_fetch`. Use `query_then_fetch` for hybrid searches.
+
+### Inner hits in hybrid collapse (3.2.0-update-2)
+
+A hybrid search can request `collapse.inner_hits` to expand each returned group. The number of documents the hybrid collapse collector retains is configurable.
+
+### Inner hits in hybrid search (3.0.0)
+
+Request `inner_hits` on nested or parent-join subqueries in a hybrid search to retrieve the documents that matched those subqueries.
+
+## Query Insights and search diagnostics
+
+### Failed queries in Query Insights (3.6.0-update-2)
+
+Query Insights tags failed queries with a `failed` attribute.
+
+### Live Queries history and shard tasks (3.6.0)
+
+Live Queries can return shard-level tasks and recently completed searches alongside active ones. The finished-query cache activates on demand.
+
+### Live Queries identity (3.8.0-update-2)
+
+Query Insights includes the username, roles, and backend roles in Live Queries records.
+
+### Live queries in Query Insights (3.0.0)
+
+Use the inflight queries API to inspect searches currently running. Add `verbose=false` to a `top_queries` request when the overview needs less detail.
+
+### Query Insights access filtering (3.6.0)
+
+In filter mode, users can see their own queries and queries from users who share a backend role with them. Administrators retain full visibility.
+
+### Query Insights API and index template on 2.19 (version-history)
+
+On the 2.19 branch, Query Insights adds the `verbose` API parameter and a default index template in 2.19.2.
+
+### Query Insights collection and storage defaults (3.0.0-update-2)
+
+Query Insights skips profiled searches. Its default template for exported local indexes uses zero replicas.
+
+### Query Insights dashboards (3.1.0-update-2)
+
+Query Insights Dashboards adds views for Live Queries and Workload Management.
+
+### Query Insights diagnostics (3.7.0)
+
+Pass the `recommendations` parameter to the Top Queries API for inline recommendations. Use **Open in Profiler** from Query Details or open **Query Profiler** in Dev Tools to inspect shard timings and the query hierarchy.
+
+### Query Insights history and retention (2.19.0)
+
+Top N query records can be fetched by ID, and the `top_queries` response consistently includes `query_group_hashcode`. Query Insights Dashboards exposes historical query details and lets you configure the exporter and automatic index expiry through `delete_after`.
+
+### Query Insights live and historical queries (3.2.0-update-2)
+
+Live Queries supports multiple data sources and refreshes every 30 seconds by default. The Query Insights reader search limit increases to 500 records.
+
+### Query Insights local history (3.5.0)
+
+New local records store `source` as a string that can be truncated by configuration. Consumers of historical records should accept both strings and JSON objects. The local index maps `timestamp` as a date and retains existing local indexes when the exporter type changes.
+
+### Query Insights recommendations (3.6.0)
+
+Query Insights asynchronously analyzes Top N queries and reports suggested actions with confidence scores and estimated impact.
+
+### Query Insights responses and index exclusions (3.1.0)
+
+Query Insights adds an index exclusion setting and consolidates grouping settings. Historical results include metric labels, and the Live Queries API adds `isCancelled`.
+
+### Query Insights settings and exclusions (3.4.0)
+
+Dashboards shows Query Insights settings according to the selected cluster's version. Query Insights excludes its internal `top_queries-*` indexes from collection, and the query and query-group details views remove the **Open in search comparison** action.
+
+### Query Insights table columns (3.8.0)
+
+Use the column picker in Top N Queries and Live Queries to show or hide columns. Dashboards stores the selection in the browser's local storage.
+
+### Search request IDs
+
+**Search request IDs (3.5.0-update-2).**
+
+Search requests have an `X-Request-Id` identifier for correlating work for an individual request.
+
+**Search request ID format and length (3.6.0-update-2).**
+
+Search requests accept custom `X-Request-Id` formats up to a configurable maximum length. The Security plugin also processes the header.
+
+### Search request slow logs (3.6.0-update-2)
+
+Search request slow-log entries include the indexes involved in the request.
+
+### Top N query attribution and access (3.5.0)
+
+Query Insights records the username and roles for Top N queries and exposes dedicated REST endpoints for settings so access can be granted independently. In the Top N Queries dashboard, filter or sort by workload group.
+
+### Top N query export to S3 (3.6.0)
+
+Export Top N queries to an S3 repository for long-term storage. The exporter writes timestamp-organized JSON files, and bucket lifecycle rules control retention.
+
+### Top N query visualizations (3.6.0-update-2)
+
+In Top N Queries, Stats & Visualizations shows P90 and P99 statistics and breaks queries down by node, index, user, or workload group. Performance Analysis includes line charts and a heatmap.
+
+## Query validation, routing, and compatibility
+
+### 64-bit bitmap queries (3.6.0-update-2)
+
+Bitmap queries support 64-bit values through `bitmap64`.
+
+### Completion suggester state limit (2026-09-opensearch-project-opensearch-release-notes)
+
+The completion suggester now caps `max_determinized_states`.
+
+### Default BM25 similarity (3.0.0)
+
+The default similarity changes from `LegacyBM25Similarity` to `BM25Similarity`. Recheck score thresholds against the new default when upgrading.
+
+### Mustache partials (3.8.0-update-2)
+
+Core and Learning to Rank search templates no longer resolve Mustache partial includes. Inline the content of any partial that a template depends on.
+
+### Nested query depth setting (breaking-changes)
+
+In 3.0, `index.query.max_nested_depth` caps the number of levels of `nested` queries. It defaults to `20` and accepts values of at least `1`.
+
+### Query clause limit responses (2026-09-opensearch-project-opensearch-release-notes)
+
+`too_many_clauses` and `too_many_nested_clauses` now return HTTP 400.
+
+### Query nesting limit (3.0.0-update-2)
+
+Query parsing enforces a maximum nesting depth. Flatten generated query trees that exceed the limit.
+
+### Query Workbench exports (3.0.0-update-2)
+
+Query Workbench removes the Download JSON action. Use the query API when a workflow needs the raw JSON response.
+
+### Query-string length limit on 2.19 (github-releases)
+
+OpenSearch 2.19.4 adds the cluster setting `search.query.max_query_string_length` to cap search query-string length.
+
+```yaml
+search.query.max_query_string_length: 4096
+```
+
+### Query-string length monitoring (3.4.0-update-2)
+
+Set the cluster setting `search.query.max_query_string_length_monitor_only` to `true` to monitor queries that exceed the query-string length limit while continuing to accept them.
+
+### Query-string parenthesis depth (2026-10-opensearch-project-opensearch-release-notes)
+
+Set `search.query.max_query_nesting_depth` to cap parenthesis nesting inside `query_string` expressions.
+
+```yaml
+search.query.max_query_nesting_depth: 100
+```
+
+### Remote cluster name validation (3.6.0-update-2)
+
+Cross-cluster search in sniff mode can validate the connected cluster against an expected cluster name.
+
+### Source filtering validation (3.7.0-update-2)
+
+Ambiguous `_source` filters are subject to validation and deprecation warnings. Java callers should use the static `FetchSourceContext` constants in place of its deprecated boolean constructor.
+
+### Terms lookup clause limits (3.6.0-update-2)
+
+Terms lookup subqueries honor the cluster's `max_clause_count` setting.
+
+### Weighted search routing preferences (2026-09-opensearch-project-opensearch-release-notes)
+
+Server-injected search preferences are scoped per index and exempt from the strict weighted routing check.
+
+### Weighted zonal search routing (ersion-history)
+
+OpenSearch 2.5.0 supports assigning weights to zones to control how search requests are routed.
+
+### Wildcard case handling on text fields (breaking-changes)
+
+Starting in 2.5.0, `wildcard` queries on `text` fields honor `case_insensitive`. Existing patterns that relied on the previous behavior can return different matches.
+
+### Wildcard field matching on 2.19 (github-releases)
+
+OpenSearch 2.19.6 corrects case-insensitive matching and escaped patterns in queries on fields mapped as `wildcard`.
+
+## Relevance experiments and judgments
+
+### Cross-cluster search relevance (3.0.0-update-2)
+
+Dashboards Search Relevance supports cross-cluster search, so relevance comparisons can query indexes on remote clusters.
+
+### Custom indexes for implicit judgments (3.5.0-update-2)
+
+Search Relevance can parse custom User Behavior Insights indexes when building implicit judgments.
+
+### Failed queries in Search Evaluation (3.8.0)
+
+Search Evaluation distinguishes a failed query from a successful query that returns zero hits.
+
+### Hybrid search optimizer (3.7.0)
+
+`HYBRID_OPTIMIZER` can evaluate 82 variants per query, including `z_score` normalization and reciprocal rank fusion with different `rank_constant` values. Select specific techniques to restrict an experiment.
+
+### Judgment set CSV uploads (3.7.0)
+
+Upload judgment sets as CSV files of up to 10,000 rows directly in Search Relevance Workbench.
+
+### LLM-generated relevance judgments (3.8.0-update-2)
+
+Search Relevance can generate judgments through any ML Commons LLM connector, including existing compatible connectors. Judgment metadata includes success and failure counts and identifies failed queries.
+
+### Numeric judgment token limits (3.8.0)
+
+The Search Relevance judgment route in Dashboards accepts a JSON number for `tokenLimit`, for example `"tokenLimit": 512`.
+
+### Parameterized relevance experiments (3.8.0-update-2)
+
+Search configurations accept Mustache variables in query DSL alongside legacy `%SearchText%` placeholders. For example, a query can use `{"query":{"term":{"category":"{{category}}"}}}` to parameterize the category filter.
+
+### Plugin queries in Search Relevance (3.4.0-update-2)
+
+Search Relevance can serialize queries that use DSL extensions from installed plugins such as Learning to Rank, allowing those queries in relevance experiments.
+
+### Query set reference answers (3.8.0)
+
+The Query Set Details page in Dashboards displays stored reference answers.
+
+### Relevance experiment validation (3.8.0-update-2)
+
+Referenced Search Relevance resources must exist at creation or update time. Call `GET /_plugins/_search_relevance/experiments/{id}/validate` to check the current query set, judgments, and search configurations against the inputs used at execution. The check reports `VALID`, `DRIFTED`, or `UNAVAILABLE`.
+
+### Relevance tuning in Dashboards (3.8.0-update-2)
+
+The `chatCommandEnabled` feature flag controls the availability of the `/search-relevance` chat command.
+
+### Search Relevance API prefix (3.1.0)
+
+The release notes list `/_plugin/_search_relevance` as the backend API prefix.
+
+### Search Relevance descriptions (3.8.0)
+
+Search configurations in Dashboards can have a description. A description is optional when creating a query set.
+
+### Search Relevance experiment and judgment workflows (3.2.0-update-2)
+
+Dashboards defaults to the new Search Relevance Workbench interface with an opt-out and can visualize evaluation and hybrid experiment results. Use the start and end dates in the implicit judgment form to restrict the User Behavior Insights events used to calculate judgments.
+
+### Search Relevance experiments (3.4.0)
+
+Schedule or unschedule experiments in the Workbench or through the scheduling APIs, and compare agentic search results in the single-query comparison tool. Filter experiments by type, status, or GUID, and look up search configurations, query sets, and judgment lists by GUID.
+
+### Search Relevance index initialization (3.1.0-update-2)
+
+Search Relevance APIs create their backing indexes on demand. A plugin installation can therefore have no backing indexes until an operation needs them.
+
+### Search Relevance judgment prompts (3.5.0)
+
+Supply a custom prompt template when using an LLM to judge relevance. The single-query comparison UI can reuse saved search configurations.
+
+### Search relevance metrics (3.6.0)
+
+Evaluate experiments with Recall@K, Mean Reciprocal Rank, or DCG@K. Precision and MAP now use a percentile-based threshold to decide which judgments count as relevant.
+
+### Search Relevance monitoring (3.2.0-update-2)
+
+Search Relevance Dashboards publishes metrics statistics without authorization so monitoring systems can collect them.
+
+### Search Relevance query set uploads (3.1.0-update-2)
+
+Search Relevance validates the query set text and checks the file size on upload.
+
+### Search Relevance resource searches (3.5.0)
+
+Use the `_search` endpoints to query search configurations, judgments, query sets, and experiments with OpenSearch Query DSL. Use `status=COMPLETED` when listing judgments for experiments that require completed judgments.
+
+### Search Relevance Workbench
+
+**Search Relevance Workbench (3.1.0).**
+
+Use the workbench to compare search configurations, run hybrid search experiments, and evaluate results with User Behavior Insights or imported judgments. The backend adds a stats API and represents judgment values as ratings.
+
+**Search Relevance Workbench (3.6.0).**
+
+Run experiments against multiple data sources and give them optional names and descriptions. Create query sets in the UI from plain text, key-value input, or NDJSON, and upload `.ndjson` or `.jsonl` files.
+
+**Search Relevance Workbench general availability (version-history).**
+
+Search Relevance Workbench reaches general availability in OpenSearch 3.5.0.
+
+## Search pipelines, inference, and reranking
+
+### Deferred query templates (2.19.0)
+
+A `template` query can contain placeholders that a search request processor fills in during pipeline execution.
+
+### Field-based reranking (ersion-history)
+
+OpenSearch 2.18.0 can rerank search hits using the value of a document field.
+
+### Learning to Rank administration (2.19.0)
+
+The Learning to Rank plugin exposes runtime statistics through a REST endpoint and has read and full-access security roles. Its `.ltrstore*` indexes are system indexes.
+
+### Learning to Rank missing values (3.2.0-update-2)
+
+Learning to Rank supports missing feature values when scoring with XGBoost models.
+
+### ML inference search processor failures (2.19.1)
+
+The search pipeline now honors `ignore_failure` on `ml_inference` processors. Set it to `true` to let the pipeline continue when the processor fails.
+
+### Multi-search template request limits (2026-11-opensearch-project-opensearch-release-notes)
+
+In 3.10.0, `_msearch/template` enforces a subrequest count limit and applies circuit breaking.
+
+### Nested fields in reranking (3.6.0-update-2)
+
+In the rerank processor's `document_fields`, use nested and dotted field references to extract text for reranking.
+
+### Numeric values in ML inference templates (3.6.0-update-2)
+
+ML inference query template substitution preserves numeric types.
+
+### Reranking score storage (3.8.0-update-2)
+
+Configure a custom field for the previous rerank score to avoid overwriting an existing document field.
+
+### Search pipeline tracing (2.19.0)
+
+Set `verbose_pipeline=true` to see how each processor transforms the request or response. For example, run `GET /products/_search?search_pipeline=debug&verbose_pipeline=true` against an existing `debug` pipeline.
+
+### Search-time inference inputs (2.19.0)
+
+The ML inference search request extension supplies additional model inputs with each search request. Use it when the inference processor needs request-specific data beyond the fields it reads from the query.
+
+### Semantic sentence highlighting (3.0.0)
+
+A pretrained model can highlight sentences by meaning in keyword, neural, and hybrid searches. The semantic highlighter supports custom highlight tags.

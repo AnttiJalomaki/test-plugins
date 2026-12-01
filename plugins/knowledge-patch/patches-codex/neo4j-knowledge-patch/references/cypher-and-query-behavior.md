@@ -1,197 +1,163 @@
 # Cypher and Query Behavior
 
-Use this reference when selecting a language version, adopting Cypher 25
-syntax, or updating tests and consumers for corrected runtime behavior.
+## Language selection and query composition
 
-## Language selection and defaults
+### Database language defaults
 
-The `2025.06` line provides frozen, compatibility-focused Cypher 5 alongside
-evolving Cypher 25. Existing and new databases initially defaulted to Cypher 5.
-Choose Cypher 25 per database at creation or alteration, set
-`db.query.default_language` for new and initial databases, or override one
-query:
+**2025.06:** Cypher 5 is the default for existing and new databases in 2025.06. Set the language per database with `CREATE DATABASE` or `ALTER DATABASE`, change the fallback for new databases with `db.query.default_language`, or select a version for an individual query with a prefix such as `CYPHER 25 RETURN 1`.
 
-```cypher
-CYPHER 25 RETURN 1 AS value
-```
+Starting in 2026.02, the distributed `neo4j.conf` explicitly sets `db.query.default_language=CYPHER_25`. Newly created databases default to Cypher 25 in deployments that use this configuration.
 
-Starting in 2026.02, distributed `neo4j.conf` explicitly sets
-`db.query.default_language=CYPHER_25`. New deployments that use the packaged
-file therefore default newly created databases to Cypher 25, while retained
-configuration can preserve earlier behavior.
+### Sequential queries with `NEXT` (2025.06)
 
-## Query composition
+In Cypher 25, `NEXT` passes the rows returned by one query to the following query, as in `UNWIND [1, 2] AS n RETURN n NEXT RETURN n * 2 AS doubled`.
 
-### Conditional and sequential queries
+### Reads after writes (2025.06)
 
-Cypher 25 adds `WHEN`/`ELSE` for conditional query composition and `NEXT` for
-linear composition. GQL-style curly braces are accepted around top-level
-queries and around arguments to composite queries such as `UNION`, `UNION ALL`,
-and conditional queries.
+Cypher 25 makes the intervening `WITH` optional when a read follows a write. For example, `CREATE (:Example) MATCH (n:Example) RETURN n` can run as one query.
 
-### Standalone `FILTER` and `LET`
+### Explicit duplicate preservation (2025.06)
 
-Use `FILTER` for mid-query filtering and `LET` to add projected variables. A
-`WITH` boundary is no longer required between writing and reading clauses.
+Cypher 25 accepts `WITH ALL` and `RETURN ALL` to explicitly preserve duplicates. For example, `UNWIND [1, 1] AS n WITH ALL n RETURN ALL n` returns both rows.
+
+### Return-item order in unions (2025.06)
+
+Branches of `UNION` and `UNION ALL` can return the same column names in different orders in Cypher 25. For example, `RETURN 1 AS a, 2 AS b UNION ALL RETURN 3 AS b, 4 AS a` is supported.
+
+### Braces around queries (2025.06)
+
+Cypher 25 accepts braces around top-level queries and branches of a composite query, as in `{ RETURN 1 AS n } UNION ALL { RETURN 2 AS n }`.
+
+### GQL label predicates (2026.04.0)
+
+Cypher 25 accepts `IS LABELED` and `IS NOT LABELED` as GQL spellings of the existing label tests.
 
 ```cypher
-MATCH (p:Person)
-LET name = p.name
-FILTER name IS NOT NULL
-RETURN name
+CYPHER 25 MATCH (n) WHERE n IS LABELED Person AND n IS NOT LABELED Employee RETURN n
 ```
 
-### Explicit duplicate retention and reordered unions
+### GQL `FOR` clause (2026.04.0)
 
-`RETURN ALL` and `WITH ALL` explicitly retain duplicates. `UNION` and
-`UNION ALL` branches whose return items use different ordering are supported
-and are no longer deprecated.
-
-### Composable commands
-
-Cypher 25 can combine several commands in one query and mix them with other
-statements. The composable commands are:
-
-```text
-SHOW INDEXES
-SHOW CONSTRAINTS
-SHOW CURRENT GRAPH TYPE
-SHOW FUNCTIONS
-SHOW PROCEDURES
-SHOW SETTINGS
-SHOW TRANSACTIONS
-SHOW DATABASES
-TERMINATE TRANSACTIONS
-```
-
-## GQL-compatible syntax
-
-### Label predicates
-
-Cypher 25 accepts GQL `IS LABELED` and `IS NOT LABELED` as equivalents of
-Cypher `IS` and `IS NOT` label predicates (since `2026.04.0`).
+Cypher 25 supports `FOR` as the GQL equivalent of `UNWIND` for expanding a list into rows.
 
 ```cypher
-MATCH (n)
-WHERE n IS LABELED Person
-RETURN n
+CYPHER 25 FOR item IN [1, 2, 3] RETURN item
 ```
 
-### `FOR` statement
+### Composable Cypher commands (2026.05.0)
 
-Cypher 25 supports GQL `FOR` to extract rows from a list; it is equivalent to
-`UNWIND`.
+Cypher 25 can combine `SHOW INDEXES`, `SHOW CONSTRAINTS`, `SHOW CURRENT GRAPH TYPE`, `SHOW FUNCTIONS`, `SHOW PROCEDURES`, `SHOW SETTINGS`, `SHOW TRANSACTIONS`, `SHOW DATABASES`, and `TERMINATE TRANSACTIONS` with each other and with other Cypher clauses.
 
 ```cypher
-FOR item IN [1, 2, 3]
-RETURN item
+CYPHER 25
+SHOW INDEXES YIELD name AS indexName, owningConstraint
+SHOW CONSTRAINTS YIELD name AS constraintName
+WITH indexName, owningConstraint, constraintName
+WHERE owningConstraint = constraintName
+RETURN indexName, constraintName
 ```
 
-### Identifier and parameter characters
+### Filtering system procedure results (2026.07.0)
 
-Cypher 25 treats U+0085 NEXT LINE as whitespace, not as an identifier
-character, and rejects previously deprecated identifier characters. Parameters
-may begin with more characters from GQL's extended identifier character set.
-
-## Path semantics
-
-### Match modes
-
-Trail semantics remains the default and can be requested as
-`MATCH DIFFERENT RELATIONSHIPS`. `REPEATABLE ELEMENTS` uses walk semantics and
-allows a relationship to repeat in a matched path.
+In Cypher 25, a procedure call on the `system` database can filter its yielded rows with `WHERE`.
 
 ```cypher
-MATCH REPEATABLE ELEMENTS p = (a)-[*]->(b)
-RETURN p
+CYPHER 25 CALL dbms.components() YIELD name, edition WHERE edition = 'enterprise'
 ```
 
-### `ACYCLIC` with restrictive selectors
+## Aggregations and projection subclauses
 
-Cypher 25 permits `ACYCLIC`, which prevents repeated nodes in a path, with
-`ANY`, `SHORTEST`, `SHORTEST k`, `ALL SHORTEST`, and `SHORTEST k GROUPS`.
+### Imported variables in subquery aggregations (2025.06)
 
-### Parameterized path patterns
+Cypher 25 treats imported variables as constants in aggregations inside `COLLECT`, `COUNT`, and `EXISTS` subquery expressions. An imported variable alone no longer creates a grouping key, so an otherwise ungrouped aggregation can return a row even when the subquery matches zero rows.
 
-Parameters are permitted in `SHORTEST` and `ANY` path patterns.
+### Explicit aggregation grouping (2026.07.0)
 
-## Expressions and functions
-
-### Limited replacement
-
-Cypher 25 adds an optional limit argument to `replace()`:
+In Cypher 25, add `GROUP BY` to `WITH` or `RETURN` to specify the grouping keys for an aggregation.
 
 ```cypher
-RETURN replace('banana', 'a', 'o', 2)
+CYPHER 25
+UNWIND [1, 1, 2] AS n
+RETURN n, count(*) AS occurrences GROUP BY n
 ```
 
-### Native string functions
+### References to projected expressions (2026.07.0)
 
-Cypher 25 adds `string.indexOf`, `string.join`, and `string.regexReplace`. The
-corresponding `apoc.text.*` functions are deprecated (since `2026.05.0`).
-
-### Copying entity properties
-
-A node or relationship can no longer appear directly on the right side of a
-Cypher 25 `SET` properties clause. Convert the entity explicitly:
+In Cypher 25, using different expression text to refer to a computed `WITH` or `RETURN` projection in a subclause such as `ORDER BY` is deprecated. Repeat the projected expression exactly or use its alias.
 
 ```cypher
-SET target = properties(source)
+CYPHER 25
+MATCH (a:Item)
+RETURN a.p + 0 AS calculation, count(*) AS c ORDER BY calculation
 ```
 
-### Subquery-expression aggregation
+### Ambiguous aliases in projection subclauses (2026.07.0)
 
-Inside Cypher 25 `COLLECT`, `COUNT`, and `EXISTS` subquery expressions,
-imported variables are constants rather than aggregation grouping keys. An
-aggregation can therefore produce a result even when no rows match. Cypher 5
-retains the previous grouping behavior.
-
-### Empty-input standard deviation
-
-`stDev()` returns `null`, rather than `0`, for empty input.
-
-## Graph references
-
-Cypher 25 requires a composite constituent to be one symbolic reference such
-as `compdb.constituent`, not separately quoted parts such as
-`` `compdb`.`constituent` ``. Resolution infers whether the prefix names a
-composite.
-
-Function arguments that contain more dots use the complete string reference:
+In Cypher 25, a reference in a `WITH` or `RETURN` subclause is deprecated when it could refer to either an incoming variable or a projection alias. Use a distinct alias for the new value.
 
 ```cypher
-USE graph.byName("composite.with.dot.constituent")
+CYPHER 25
+MATCH (a:Item)-[:LINK]->(b:Item)
+RETURN a.p AS originalP, {p: b.p} AS new_a, count(*) AS c ORDER BY new_a.p
 ```
 
-Ambiguous database, alias, and constituent names are rejected in Cypher 5 and
-Cypher 25. A local constituent cannot be a user's home database and must be
-accessed through its composite.
+### Standard deviation of empty input (2026.05.0)
 
-## Administration result contracts
+`stDev()` now returns `null` for empty input.
 
-In Cypher 25, `SHOW TRANSACTIONS` returns `startTime` and
-`currentQueryStartTime` as `ZONED DATETIME`, not `STRING`. Several transaction
-columns now use `null` for unavailable values.
+## Paths, properties, strings, and identifiers
 
-Administration commands with `WAIT` report cluster state as notifications
-rather than result rows. Revoking a privilege that cannot exist raises an
-error.
+### Parameters in path selectors (2025.06)
 
-`db.schema.nodeTypeProperties()` and `db.schema.relTypeProperties()` return
-Cypher type names, not Java type names, in `propertyTypes`. Update parsers and
-expected vocabularies.
+In Cypher 25, `SHORTEST` and `ANY` accept a parameter for the path count. With `k` bound to an integer, use `MATCH p = SHORTEST $k (a)-[:LINK]->+(b) RETURN p`.
 
-`EXPLAIN` and `PROFILE` consistently report the underlying point-release
-version in query plans. Tools comparing plan text must accept the more detailed
-value.
+### Acyclic path selection (2026.05.0)
 
-## Parallel and pipelined runtimes
+Cypher 25 now accepts `ACYCLIC` with the `ANY` and `SHORTEST` path selectors. Each selected path visits any given node at most once.
 
-### Parallel Repeat-over-VarExpand heuristic
+```cypher
+CYPHER 25 MATCH p = SHORTEST 1 ACYCLIC (a:A)-[:LINK]->+(b:B) RETURN p
+```
 
-The parallel runtime disables its Repeat-over-VarExpand planning heuristic by
-default because variable-length patterns with input cardinality one could use
-excessive memory. Restore it for one query only when needed:
+### Copying properties with `SET` (2025.06)
+
+In Cypher 25, convert the source node or relationship to a map when copying properties. For example, `SET target = properties(source)` replaces the target’s properties with the source’s properties.
+
+### Limit string replacements (2025.06)
+
+Cypher 25 adds an optional fourth argument to `replace()` that caps how many occurrences are replaced. For example, `RETURN replace('aaa', 'a', 'b', 2)` returns `'bba'`.
+
+### Native string functions (2026.05.0)
+
+Cypher 25 adds `string.indexOf`, `string.join`, and `string.regexReplace`. The corresponding `apoc.text.*` functions are deprecated.
+
+```cypher
+CYPHER 25 RETURN string.indexOf('neo4j', '4j'),
+                 string.join(['a', 'b'], ','),
+                 string.regexReplace('id42', '[0-9]+', 'X')
+```
+
+### Cardinality of maps, lists, and paths (2026.07.0)
+
+Cypher 25 adds `cardinality()`. It counts keys in a map, elements in a list, and nodes plus relationships in a path.
+
+```cypher
+CYPHER 25 RETURN cardinality({a: 1, b: 2}) AS keyCount, cardinality([1, 1, 2]) AS elementCount
+```
+
+### Identifier characters (2025.06)
+
+Cypher 25 treats U+0085 (NEXT LINE) as whitespace and rejects it in identifiers. It also rejects the identifier characters previously marked deprecated.
+
+## Concurrency, runtime behavior, and plans
+
+### Disjoint concurrent transactions (2026.06.0)
+
+Use `DISJOINT BY` with `CALL { … } IN CONCURRENT TRANSACTIONS` in Cypher 25 to identify writes that may contend for the same locks. The scheduler uses this information to keep conflicting batches from running concurrently.
+
+### Parallel runtime repeat heuristic (2026.05.0)
+
+The parallel runtime now defaults `parallelRepeatHeuristic` to `disabled`. Set it to `enabled` on an individual query to restore the prior preference for the Repeat operator on variable-length patterns with a single input row.
 
 ```cypher
 CYPHER parallelRepeatHeuristic=enabled
@@ -199,51 +165,18 @@ MATCH (a:A {prop: 123}) ((n)-[r:R]->(m))+ (b)
 RETURN a, b
 ```
 
-The accepted values are `enabled` and `disabled`.
+### Distinct counts in the pipelined runtime (5.26.26)
 
-### Corrected result behavior
+Version 5.26.26 fixes cases where the pipelined runtime returned too high a count for `count(DISTINCT ...)`.
 
-- In the pipelined runtime, `COUNT(DISTINCT)` no longer overcounts when a plan
-  lacks a leveraged order.
-- An ordered `OR EXISTS` subquery no longer silently loses a result row (since
-  `2026.06.0`). A corrected query can return rows an earlier runtime omitted.
-- Undirected scans over multiple relationship types no longer omit sibling
-  relationships. Affected scans had undercounted by roughly half.
+### Ordered OR EXISTS results (2026.06.0)
 
-## Concurrent transaction batching
+The pipelined runtime now preserves qualifying rows for `OR EXISTS` predicates whose subquery contains `ORDER BY`.
 
-`CALL { … } IN CONCURRENT TRANSACTIONS` supports `DISJOINT BY`. It schedules
-disjoint parallel write work before transactions start, avoiding lock
-contention and deadlocks in cases such as merges under unique constraints and
-relationship creation.
+### Undirected relationship scan results (2026.06.0)
 
-## Graph types
+Undirected scans of multiple relationship types now include sibling relationships that the record-format scan could omit.
 
-`GRAPH TYPE` is generally available for production schema definition,
-enforcement, and validation. `SHOW CURRENT GRAPH TYPE AS GRAPH` returns lists
-of virtual nodes and relationships instead of a string representation:
+### Point-release reporting in query plans (2026.04.0)
 
-```cypher
-SHOW CURRENT GRAPH TYPE AS GRAPH
-```
-
-## Vector `SEARCH`
-
-Cypher 25 vector searches support `IN` within the filter predicate:
-
-```cypher
-MATCH (movie:Movie)
-SEARCH movie IN (
-  VECTOR INDEX moviePlots
-  FOR $queryVector
-  WHERE movie.genre IN ['Horror', 'SciFi']
-  LIMIT $topK
-)
-RETURN movie.title AS title, movie.rating AS rating
-```
-
-`db.index.vector.queryNodes()` and
-`db.index.vector.queryRelationships()` are deprecated in Cypher 25; prefer
-`SEARCH`. `db.index.vector.createNodeIndex()` is removed in favor of
-`CREATE VECTOR INDEX`, and `db.create.setVectorProperty()` is removed in favor
-of `db.create.setNodeVectorProperty()`.
+In both Cypher versions, `EXPLAIN` and `PROFILE` now consistently report the DBMS version down to the point release.

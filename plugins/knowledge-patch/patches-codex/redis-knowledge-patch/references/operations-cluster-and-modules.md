@@ -1,61 +1,69 @@
 # Operations, Cluster, and Modules
 
-Use this reference for memory instrumentation, eviction, hot-key diagnosis,
-cluster telemetry and migration, backup, and module APIs.
+## Cluster migration and resource statistics
 
-## Runtime memory tracking
+### Atomic cluster slot migration
 
-Memory tracking can be enabled at runtime only in non-clustered mode. Do not
-design a cluster operating procedure that depends on toggling it at runtime.
-This restriction is from source batch `8.8.1`.
+Source batch: 8.0-8.6.
 
-## Least-recently-modified eviction
+Redis 8.4 adds `CLUSTER MIGRATION` for atomic slot migration. During a migration in 8.4.0, `FT.SEARCH`, `FT.AGGREGATE`, `FT.CURSOR`, `FT.HYBRID`, `TS.MGET`, `TS.MRANGE`, `TS.MREVRANGE`, and `TS.QUERYINDEX` may return partial or duplicate results.
 
-Redis 8.6 adds `volatile-lrm` and `allkeys-lrm` to `maxmemory-policy`. They
-select least-recently-modified eviction for expiring keys or all keys,
-respectively.
+### Slot usage and key-size metrics
 
-## Per-type memory histograms
+Source batch: 8.0-8.6.
 
-Redis 8.6 adds `key-memory-histograms` to collect memory-consumption
-histograms per data type. It exposes the following database distribution
-metrics:
+`CLUSTER SLOT-STATS` reports per-slot key count, CPU time, and network I/O, and Redis 8.6 uses `cluster-slot-stats-enabled` to select which resource statistics to collect. `INFO KEYSIZES` reports key-size distributions, and 8.6 adds `key-memory-histograms` for memory consumption per data type.
 
-- `db0_distrib_lists_sizes`;
-- `db0_distrib_sets_sizes`;
-- `db0_distrib_hashes_sizes`; and
-- `db0_distrib_zsets_sizes`.
+## Memory, eviction, and hot keys
 
-## Hot-key detection
+### Runtime memory tracking
 
-Redis 8.6 adds `HOTKEYS` to detect and report hot keys. Redis 8.6.1 adds the
-previously missing `HOTKEYS HELP` subcommand.
+Source batch: 8.8.1.
 
-## Key-size and slot telemetry
+Memory tracking can be enabled at runtime in non-clustered mode.
 
-`INFO KEYSIZES` reports size distributions for basic data types.
+### Least-recently-modified eviction
 
-`CLUSTER SLOT-STATS` reports per-slot key count, CPU time, and network I/O.
-Use it to locate slot-level concentration rather than inferring slot pressure
-from node totals alone. This telemetry is attributed to batch `8.0-8.6`.
+Source batch: 8.0-8.6.
 
-## Atomic cluster slot migration
+Redis 8.6 adds `volatile-lrm` for keys with expiration and `allkeys-lrm` for all keys. For example, `CONFIG SET maxmemory-policy allkeys-lrm` evicts based on least recent modification.
 
-Redis 8.4 adds `CLUSTER MIGRATION` for atomic slot migration. During migration,
-affected Search and Time Series multi-key queries can still return partial or
-duplicate results. Plan retries or validation where those result anomalies
-matter.
+### Hot-key detection
 
-## MP-AOF backup and restore
+Source batch: 8.0-8.6.
 
-The `BACKUP` command provides node-side backup and restore based on multi-part
-AOF. This addition comes from batch `8.10.0`.
+Redis 8.6 adds `HOTKEYS` to detect and report hot keys. Run `HOTKEYS HELP` for command syntax starting in 8.6.1.
 
-## Module configuration hooks
+## Backup and failover durability
 
-Redis 8.2 lets modules access Redis configuration through the
-`RedisModule_Get*` and `RedisModule_Set*` APIs.
+### Multi-part AOF backup and restore
 
-Modules can also unregister selected keyspace notifications with
-`RM_UnsubscribeFromKeyspaceEvents`, avoiding an all-or-nothing subscription
-lifecycle.
+Source batch: 8.10.0.
+
+`BACKUP` provides node-side backup and restore based on multi-part AOF.
+
+### Cuckoo filter failover durability
+
+Source batch: 8.0-8.6.
+
+Redis 8.2.8, 8.4.5, and 8.6.5 replicate `CF.LOADCHUNK` data chunks so a failover preserves the loaded filter data.
+
+## Notifications and module APIs
+
+### Keyspace notification events
+
+Source batch: 8.0-8.6.
+
+Redis 8.2 adds `OVERWRITTEN` for complete replacement of a key's value and `TYPE_CHANGED` for a change in its data type.
+
+### Hash field notifications
+
+Source batch: 8.8.1.
+
+Subkey notifications let subscribers observe changes at the level of individual hash fields.
+
+### Module configuration and notification APIs
+
+Source batch: 8.0-8.6.
+
+Redis 8.2 lets modules access server configuration through the `RedisModule_Get*` and `RedisModule_Set*` APIs. `RM_UnsubscribeFromKeyspaceEvents` unregisters specific keyspace notifications.

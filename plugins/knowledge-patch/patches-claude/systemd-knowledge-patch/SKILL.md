@@ -1,244 +1,218 @@
 ---
 name: systemd-knowledge-patch
 description: systemd
-version: "260"
+version: "262"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# systemd Knowledge Patch
+# systemd Compatibility Guidance
 
-Load this skill before changing units, boot images, service sandboxes, networkd
-configuration, image workflows, user sessions, or systemd-facing C and shell code.
-Check the installed version and prefer observed behavior when backports differ.
+Load this skill when migrating systemd deployments, writing units, configuring
+networkd or udev, building boot images, or integrating systemd APIs and tools.
+Use the topic references for complete settings, examples, and version-specific
+behavior; the quick reference below concentrates on migration and common tasks.
 
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Boot, UKIs, and TPM Policy](references/boot-uki-and-tpm.md) | UKI profiles, firmware, Secure Boot, PCR-lock, NvPCRs, and early boot |
-| [Compatibility, Builds, and Administration](references/compatibility-build-and-administration.md) | Removed interfaces, platform requirements, runtime-loaded libraries, configuration search, and OS metadata |
-| [Containers and Virtual Machines](references/containers-and-virtual-machines.md) | nspawn, vmspawn, capsules, per-user daemons, SSH transports, and MStacks |
-| [Credentials and Enrollment](references/credentials-and-enrollment.md) | User credentials, null-key policy, cryptenroll, FIDO2, storage keys, and certificates |
-| [Devices and Administrative Tools](references/devices-and-administration.md) | Udev testing and ACLs, device identity, tmpfiles, sysusers, and factory reset |
-| [Homed, Users, and Sessions](references/homed-users-and-sessions.md) | Homed records and areas, PAM classes, pidfd sessions, inhibitors, sleep, and run0 |
-| [Images, Storage, and Extensions](references/images-storage-and-extensions.md) | Image transfer, DDIs, repart, integrity, sysext/confext, portable services, and sysupdate |
-| [Network Configuration](references/networking.md) | Forwarding, bridge VLANs, DHCP, cellular links, routes, offloads, and networkd Varlink |
-| [Resolution, Observability, and IPC](references/resolution-observability-and-ipc.md) | Journal and coredumps, DNS delegation, JSON/Varlink APIs, reports, and event loops |
-| [Resource Control and Sandboxing](references/resource-control-and-sandboxing.md) | Cgroup accounting, namespaces, BPF delegation, private filesystems, quotas, and oomd |
-| [Units and Activation](references/units-and-activation.md) | Mount dependencies, sockets, timers, transient services, reload, readiness, and gettys |
+| [Compatibility, builds, and administration](references/compatibility-build-and-administration.md) | System V migration, build requirements, runtime libraries, configuration lookup, machine identity and tags, clocks, CLI introspection |
+| [Units and activation](references/units-and-activation.md) | Environment expansion, reloads, restarts, conditions, jobs, transient units, timers, sockets, mount dependencies |
+| [Resource control and sandboxing](references/resource-control-and-sandboxing.md) | Cgroups, OOM, user namespaces, private mounts, quotas, concurrency, NUMA, verified execution |
+| [Devices and administrative tools](references/devices-and-administration.md) | Udev rules and ownership, device links, tmpfiles, sysctl, first boot, SELinux, terminals |
+| [Network configuration](references/networking.md) | Forwarding, VLANs, NAT, naming, reloads, DHCP, routing, offloads, cellular modems |
+| [Resolution, observability, and IPC](references/resolution-observability-and-ipc.md) | DNS, journals, coredumps, Varlink, event loops, execution diagnostics, signed reports |
+| [Credentials and enrollment](references/credentials-and-enrollment.md) | Credential formats and brokers, null-key policy, TPM enrollment, crypttab, PKCS#11, FIDO2 |
+| [Boot, UKIs, and TPM policy](references/boot-uki-and-tpm.md) | Boot discovery, initrd, factory reset, UKIs, Secure Boot, PCR policies, NvPCRs, kexec |
+| [Images, storage, and extensions](references/images-storage-and-extensions.md) | Repart, dissection, integrity, OCI, mount brokers, portable services, extensions, sysupdate |
+| [Containers and virtual machines](references/containers-and-virtual-machines.md) | Nspawn, vmspawn, machined, SSH, mapped users, VM disks, confidential guests |
+| [Homed, users, and sessions](references/homed-users-and-sessions.md) | PAM, logind, inhibitors, sleep, homed migration, user records, quotas, run0, capsules |
 
-## Breaking Changes and Required Migrations
+## Migration checks
 
-### Use cgroup v2 exclusively
+### Removed interfaces and build switches
 
-- Legacy and hybrid cgroup v1 hierarchies are unsupported.
-- Remove boot overrides and build logic intended to retain cgroup v1.
-- Expect HugeTLB memory to contribute to cgroup memory accounting on supporting
-  kernels.
+Replace `init 3` and dependencies on `runlevel3.target` with native target
+operations such as `systemctl isolate multi-user.target`. Migrate init scripts
+and `rc.local` jobs to native unit files before upgrading to v260. In v260,
+`-Dcompat-sysv-interfaces=yes` installs restored numbered runlevel targets and
+the `legacy.conf` tmpfiles rules; the packaged `rc-local.service` is gone.
 
-### Replace SysV and rc.local logic
+V258 removes `org.freedesktop.systemd1.StartAuxiliaryScope()`; callers that
+offload workers through it need to manage their lifetime through a separate unit.
+V258 also removes support for the `SystemdOptions` EFI variable. Use system
+credentials or configuration extensions for new deployments.
 
-- Convert SysV scripts and `/etc/rc.local` work into native service, socket,
-  timer, path, or target units.
-- Compatibility targets do not restore script loading.
-- Explicitly enable every getty instance the system needs:
+Replace `-Dbuild-executor-shared=single` with
+`-Dsystemd-multicall-binary=true` and recreate build directories configured with
+the old options. `-Dstandalone-binaries=` takes a comma-separated list of patterns.
+Consult the build reference for the other removed switches and dependency requirements.
 
-```sh
-systemctl enable --now getty@tty1.service
-```
+### Command arguments and transient unit compatibility
 
-### Account for changed defaults
+Since v258, `systemd-run --scope` expands command-line environment references
+by default. Pass `--expand-environment=no` to preserve literal references.
+`Exec*=` arguments can expand variables listed in `UnsetEnvironment=` before
+those variables are removed from the child process environment.
 
-- Journald defaults to persistent storage even when `/var/log/journal` was not
-  pre-created.
-- TTY and PTY nodes default to `0600`; do not assume group-write access.
-- Networkd and nspawn require nftables for NAT.
-- Systemd-boot and systemd-stub require TPM 2.0 for TPM integration.
-- Automatically dissected XBOOTLDR partitions must use VFAT.
-- Main configuration files may come from `/etc`, `/run`, `/usr/local/lib`, or
-  `/usr/lib`, in that priority order.
-- A drop-in ending in `.ignore` is installed but inactive.
+`systemd-run --scope` rejects `--no-block` and `--ignore-failure`;
+`--wait` rejects `--remain-after-exit`. JSON output is rejected for scopes,
+trigger units, forwarded standard I/O, and verbose logging.
 
-### Repair udev ACL rules
+### Device ownership and access rules
 
-Rules granting `uaccess` must survive `change` events and sort before rule 73:
+V258 ignores non-system users and groups in udev `OWNER=` and `GROUP=` and
+refuses them in networkd TUN/TAP `User=` and `Group=`. V260 accepts these
+assignments again with deprecation warnings. Check rules with `udevadm verify`
+or `udevadm test`.
 
-```udev
-ACTION!="remove", SUBSYSTEM=="hidraw", TAG+="uaccess"
-```
+Logind emits `change` events so udev can update device ACLs. Put rules assigning
+`uaccess` in files with a numeric prefix below 73 and match every action except
+removal. Udev builtin command names require exact matches. Clients of the old
+udev control protocol must migrate to Varlink.
 
-Test rules without applying their side effects:
+### Tmpfiles removal and configuration validation
 
-```sh
-udevadm verify /etc/udev/rules.d/60-example.rules
-udevadm test --verbose /sys/class/hidraw/hidraw0
-```
+Since v257, `systemd-tmpfiles --purge` requires at least one named configuration
+file and acts only on entries marked with `$`. For example, put
+`d$ /var/lib/demo 0750 root root -` in `demo.conf` and preview with
+`systemd-tmpfiles --dry-run --purge ./demo.conf`.
 
-### Treat tmpfiles purge as explicit destruction
+Relative arguments such as `./app.conf` open directly; bare filenames use the
+standard configuration search. A non-empty argument field on a `tmpfiles.d`
+line type that does not consume it fails validation. `systemd-tmpfiles --clean`
+honors the age field on `r` and `R` lines.
 
-Purge requires named configuration files and affects only entries marked with
-`$`:
+### Credential formats, null keys, and TPM enrollment
 
-```text
-d$ /var/lib/example 0755 root root -
-```
+`systemd-creds cat` expects encrypted credentials in the same base64 format as
+`decrypt` and `LoadCredentialEncrypted=`. New TPM-sealed credentials use the TPM
+storage root key; older releases cannot read the new format, while v262 reads
+both. Keep a compatible credential if the system must boot an older release.
 
-Always preview the exact invocation first:
+Treat null-key credentials as unauthenticated plaintext. In v259,
+`systemd-creds decrypt --refuse-null` rejects them even with Secure Boot off;
+`--allow-null` explicitly accepts them. Without either switch, decryption
+accepts null keys when UEFI Secure Boot is reported off.
 
-```sh
-systemd-tmpfiles --dry-run --purge example.conf
-systemd-tmpfiles --purge example.conf
-```
+With `systemd-creds encrypt --with-key=auto`, TPM2 sealing failure alone no
+longer prevents encryption. Select an explicit TPM2 key mode when sealing is
+required. New TPM enrollments default to an empty PCR mask; use a managed
+`systemd-pcrlock` policy when enrollment must depend on PCR 7.
 
-### Declare runtime-loaded package dependencies
+### NvPCR initialization and UKI tooling
 
-ELF scanners may miss compression, crypto, kmod, PAM, ACL, blkid, seccomp,
-SELinux, and libmount integrations loaded at runtime. Declare package feature
-dependencies explicitly; missing libkmod can prevent boot.
+Ship every `/usr/lib/nvpcr/*.nvpcr` definition in the UKI and build it with
+`ukify --sign-initrd-pcrs` to embed a signed PCR policy for the `initrd` phase
+with that policy reference. The initial extend must take place in the initrd,
+so runtime lazy initialization can fail. Existing NvPCRs are upgraded
+automatically and their old anchor secrets are removed.
 
-```sh
-systemd-analyze dlopen-metadata /usr/lib/systemd/systemd
-```
+When building a UKI with the v258 stub, use ukify v257.9, v258, or later.
+Initrd system units default to disabled when no preset rule matches; image
+builders should supply explicit presets for units that should be enabled there.
 
-## Units and Service Sandboxing
+### Journal storage and automation output
 
-### Prefer current namespace modes
+Journald defaults to `Storage=persistent`. Set `Storage=auto` or build with
+`-Djournal-storage-default=auto` to retain selection based on `/var/log/journal`.
+`journalctl --fields`, `journalctl -F FIELD`, and `journalctl --field=FIELD`
+reject entry filters. For filtered field values, query the matching entries
+and extract the field from those results.
 
-```ini
-[Service]
-PrivateUsers=managed
-PrivatePIDs=yes
-PrivateTmp=disconnected
-ProtectControlGroups=strict
-ProtectHostname=private:worker
-PrivateBPF=yes
-```
+With `ukify inspect --json=`, repeated PE sections are arrays and per-profile
+sections appear in `_profiles`. Extension status JSON always uses an array
+for `extensions`, including `[]` for an unmerged hierarchy. Sysupdate feature
+descriptions use `id` and an array of `documentation` strings.
 
-- `PrivateUsers=managed` obtains a transient 65,536-ID range from nsresourced.
-- `PrivateUsers=identity` maps the first 65,536 IDs; `full` maps the complete
-  32-bit range.
-- `PrivateTmp=disconnected` creates separate tmpfs mounts for `/tmp` and `/var/tmp`.
-- Use `DelegateNamespaces=` and `BPFDelegate*=` only for capabilities the
-  workload must own.
+### Mapped containers and pinned portable images
 
-### Use current activation and reload controls
+In `.nspawn` files, `PrivateUsers=pick` and `PrivateUsers=managed` default to
+`PrivateUsersOwnership=auto`. Set `PrivateUsersOwnership=chown` or
+`PrivateUsersOwnership=off` explicitly to retain the previous respective behavior.
+Portabled generates an image policy and pins the image at attachment; reattach
+the service to switch the image.
 
-```ini
-[Service]
-ExecReload=/usr/bin/example reload
-ExecReloadPost=/usr/libexec/example-reload-finished
-RefreshOnReload=yes
-MemoryTHP=never
+## Common configuration and integration tasks
 
-[Socket]
-ListenStream=/run/example.sock
-PassFileDescriptorsToExec=yes
-PassPIDFD=yes
-AcceptFileDescriptors=yes
-```
+### Reload services and spread retries
 
-- Validate both `LISTEN_PID` and `LISTEN_PIDFDID` where PID identity matters.
-- `RefreshOnReload=` governs attached extensions and credentials.
-- A leading `|` on `Exec*=` invokes a shell; otherwise shell syntax is not interpreted.
+A `Type=notify-reload` service must catch or block `ReloadSignal=` before
+sending `READY=1`; otherwise default signal handling causes a startup protocol
+error. `RefreshOnReload=yes` refreshes extensions and credentials on reload,
+and `ExecReloadPost=` runs commands once configuration reload has completed.
 
-### Avoid timer stampedes
+`RestartMode=debug` with `Restart=on-failure` retries failed invocations with
+`DEBUG_INVOCATION=1` and temporary `LogLevelMax=debug`.
+`RestartRandomizedDelaySec=` adds a uniformly distributed delay on top of
+`RestartSec=` and any exponential backoff.
 
-```ini
-[Timer]
-OnCalendar=hourly
-RandomizedOffsetSec=10min
-DeferReactivation=yes
-```
+### Limit concurrency and isolate service resources
 
-`RandomizedOffsetSec=` is stable across activations, while
-`DeferReactivation=` discards an expiration that occurred while the service
-was still active.
+`ConcurrencySoftMax=` queues excess start jobs; `ConcurrencyHardMax=` fails
+jobs above the hard limit. `ActivatingConcurrencyMax=4` permits four units in
+a slice hierarchy to be activating at once, starting queued activations as
+slots become free.
 
-## Images, Boot, and TPM
+`PrivateUsers=managed` acquires a transient range of 65,536 UIDs and GIDs from
+nsresourced. `PrivateTmp=disconnected` provides `/tmp` and `/var/tmp` from a
+separate tmpfs. With `PrivateTmp=yes` and `DefaultDependencies=no`, a unit
+without an explicit requirement for `/tmp` gets a disconnected `/tmp`; its
+private `/var/tmp` mount is omitted without explicit ordering for `/var`.
 
-### Use DDI and version-pick workflows
+### Configure forwarding and reload network state
 
-- Put UAPI-versioned alternatives in `.v/` and select them with `systemd-vpick`.
-- Use `importctl` for tar, raw, filesystem, extension, portable, nspawn, and VM images.
-- Use `root=dissect` or `mount.usr=dissect` for automatic DDI discovery and
-  Verity metadata.
+Replace `IPForward=` with `IPv4Forwarding=` and `IPv6Forwarding=`. Set global
+forwarding in `networkd.conf` and per-link forwarding in `.network` files.
+`IPv6SendRA=` and `IPMasquerade=` imply per-link forwarding, so enable the
+required global settings explicitly when migrating a router.
 
-### Build and update partition images carefully
+With valid `[BridgeVLAN]` configuration, networkd removes VLAN IDs absent from
+that configuration. Include manually provisioned VLANs that must survive.
+`networkctl reload --no-reconfigure` reads `.network` and `.netdev` files
+without reconfiguring links and requires `io.systemd.Network.Reload()` with
+support for `{"reconfigureLinks": false}`.
 
-- The last duplicate partition definition wins in image mount options.
-- `AddValidateFS=` records filesystem-use constraints; an
-  `x-systemd.validatefs` mismatch causes an immediate reboot.
-- Use `systemd-repart -` to calculate minimum required image size without
-  modifying a device.
-- Repart can configure dm-integrity and volume-key pinning for encrypted
-  images.
+### Supply credentials and boot images
 
-### Refresh extensions intentionally
+Use `systemd-creds encrypt --user input.txt secret.cred` for a user-scoped
+credential; `--uid=` targets a specific user. Sandboxed units using
+`PrivateDevices=`, `DevicePolicy=`, or `DeviceAllow=` decrypt through
+`systemd-creds.socket`. User services can load encrypted credentials,
+including TPM-backed credentials.
 
-Extension refresh is a no-op when the image set is unchanged. Use
-`--always-refresh=yes` to force it and `RefreshOnReload=` to couple it to reload.
+`bootctl link-auto` links UKIs and resources discovered in
+`/usr/lib/systemd/uki/` and corresponding locations under `/run/` and `/var/`.
+An `/etc/fstab` mount at or below `/boot` or `/efi` suppresses ESP and XBOOTLDR
+mount unit generation by `systemd-gpt-auto-generator`.
 
-### Build multi-profile UKIs
+### Build images and apply updates
 
-- Use `.profile` sections for normal, debug, and recovery variants.
-- Use `.dtbauto`, `.hwids`, and the system hardware-ID catalog for automatic
-  DeviceTree selection.
-- Keep offline PCR signing and Secure Boot signing as separate prepare, sign,
-  and join workflows.
-- New TPM enrollments use an empty PCR mask; add managed PCR-lock and signed
-  PCR 11 policy when required.
-- PCR-lock omits PCR 12 by default because a UKI credential is measured there.
+`importctl pull-oci` stores an OCI image as an MStack. Units can use
+`RootMStack=/srv/example.mstack`, and nspawn accepts
+`--mstack=/srv/example.mstack`. Repart can combine `Encrypt=` and `Verity=data`
+on one partition, building dm-verity over the LUKS2 ciphertext.
 
-## Networking and Name Resolution
+Invoke `systemd-sysupdate` from `libexecdir`. Its periodic units are
+`systemd-sysupdate-update.service` and `.timer`, with aliases for the old names.
+The `systemd-sysupdated` D-Bus API remains experimental and is expected to be
+removed in v263. `systemd-sysupdate acquire` downloads ahead of installation;
+`systemd-sysupdate cleanup` removes tracked files whose paths no longer match
+the current definitions. Check changed or retired patterns before cleanup.
 
-### Replace broad forwarding settings
+### Inspect sessions and collect diagnostics
 
-```ini
-[Network]
-IPv4Forwarding=yes
-IPv6Forwarding=yes
-```
+Strong `block` inhibitors apply even to root or the lock holder. Use
+`--check-inhibitors=no` for an explicit privileged override, or
+`systemd-inhibit --mode=block-weak COMMAND` for the older caller exemptions.
+Logind ends a session when its leader exits; keeping the descriptor from
+`CreateSession()` open no longer extends its lifetime.
 
-`IPForward=` is deprecated. Once `[BridgeVLAN]` has any valid setting, it is
-authoritative and undeclared VLAN IDs are removed from the interface.
-
-### Preserve dynamic configuration deliberately
-
-Use `KeepConfiguration=dynamic` or `dynamic-on-stop`; the old DHCP-only names
-are obsolete. A networkd restart preserves DHCPv4, DHCPv6, NDISC, and IPv4LL
-state regardless. Mutable netdev and traffic-control changes reload in place;
-immutable identifiers still require recreation.
-
-### Use DNS delegates for scoped resolution
-
-Files below `/etc/systemd/dns-delegate.d/` define domain-specific servers,
-search or routing domains, and an optional `FirewallMark=`.
-
-## Observability, Users, and Privilege
-
-### Query one service invocation
-
-```sh
-journalctl --list-invocation -u example.service
-journalctl --invocation=ID -u example.service
-```
-
-For reliable streaming shutdown, use
-`journalctl --follow --synchronize-on-exit=yes`. Programmatic clients can
-retrieve entries through the journal Varlink interface.
-
-### Choose PAM session classes explicitly
-
-Lightweight background classes do not start a user manager. Set PAM `class=`
-or `XDG_SESSION_CLASS` when a full manager is required; use `class=none` when
-no logind session should be created. A pidfd-tied session ends as soon as its
-leader exits; the legacy `CreateSession()` descriptor no longer anchors it.
-
-### Treat inhibitors as effective for privileged callers
-
-Ordinary `block` locks affect root and the lock holder. Bypass them explicitly
-with `--force` or `--check-inhibitors=no`; use `block-weak` only for the older
-weaker semantics.
+Use `journalctl -u demo.service -I` for the latest service invocation.
+`journalctl --follow --synchronize-on-exit=yes` prints entries submitted before
+Ctrl-C before exiting. `systemd-report` collects combined JSON from report
+Varlink sockets; its schema is experimental. Tools with `--help` also accept
+`--introspect-cli` for verbs and options in JSON; that schema is experimental.

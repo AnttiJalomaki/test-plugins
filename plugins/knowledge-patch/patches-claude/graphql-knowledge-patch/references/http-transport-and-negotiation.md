@@ -1,96 +1,85 @@
 # GraphQL-over-HTTP transport and negotiation
 
-Use this reference for response media-type negotiation, legacy JSON handling,
-GET query parameters, and JSON POST envelope validation.
+## Response media negotiation
 
-## Response content negotiation
+### Required response media type
 
-### Client `Accept` requirements
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-*Batch: graphql-over-http-2026-07*
-
-A conforming client includes `application/graphql-response+json` in `Accept`.
-When support on the server is unknown, use a weighted legacy fallback:
+Clients must include `application/graphql-response+json` in `Accept`. Servers
+must support that type and choose the highest-priority supported type offered
+by the client.
 
 ```http
 Accept: application/graphql-response+json, application/json;q=0.9
 ```
 
-The quality value makes the GraphQL response media type the preferred choice
-while permitting a legacy JSON response.
+This header is recommended when server support is unknown.
 
-### Server selection and unacceptable offers
+### Unacceptable response media types
 
-*Batch: graphql-over-http-2026-07*
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-A conforming server supports `application/graphql-response+json` and honors the
-highest-priority response type that it supports.
+If `Accept` offers no supported media type, the server must either return `406`
+and stop processing or disregard the header. The draft recommends `406` when
+the header also omits `application/json`.
 
-If no offered media type is acceptable, the server either returns `406 Not
-Acceptable` without executing the request or disregards `Accept`. Returning `406`
-is recommended when the client offered neither a supported response type nor
-`application/json`.
+### Legacy JSON fallback
 
-### Legacy `application/json` clients
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-*Batch: graphql-over-http-2026-07*
+If a legacy client accepts `application/json` but none of the server's
+preferred media types, the draft recommends applying the
+`application/graphql-response+json` status rules. Relabel only `2xx` responses
+as `application/json`.
 
-When a legacy client accepts `application/json` but no preferred response type,
-apply the same status rules used for `application/graphql-response+json`.
-However, set the response `Content-Type` to `application/json` only when the
-result uses a `2xx` status.
+## Request parameters and POST envelopes
 
-Only `application/graphql-response+json` tells the client that a body is a
-GraphQL response independently of HTTP status. A non-`2xx` JSON response does not
-carry that media-type guarantee for a legacy client.
+### Optional request parameter values
 
-## GET request parameters
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-### JSON-encoded optional maps
+An empty optional GET parameter or a JSON `null` value for an optional POST
+parameter counts as omission. In GET, encode nonempty `variables` and
+`extensions` as JSON before URL encoding, and use `operationName=null` only to
+select an operation literally named `null`.
 
-*Batch: graphql-over-http-2026-07*
+```http
+GET /graphql?query=query+null+%7B+__typename+%7D&operationName=null&variables= HTTP/1.1
+Host: example.com
+Accept: application/graphql-response+json
+```
 
-In a GET URL, non-empty `variables` and `extensions` values are JSON strings.
-An empty optional parameter is equivalent to omitting that parameter.
+### JSON POST envelopes
 
-Validate the decoded JSON value according to the parameter's expected type; the
-fact that the URL representation is a string does not change the parameter's
-GraphQL-over-HTTP type.
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-### Operation-name edge cases
+Servers must ignore unrecognized top-level JSON properties. Envelope validation
+requires a string `query` and checks the types of known parameters independently
+of GraphQL parsing and validation.
 
-*Batch: graphql-over-http-2026-07*
+### JSON POST content type
 
-The GET value `operationName=null` selects an operation whose name is literally
-`null`. It is not a null sentinel. To select no operation name, omit the
-parameter or send it with an empty value.
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-## JSON POST requests
+Servers must support UTF-8 `application/json` requests and assume UTF-8 when a
+recognized GraphQL media type omits its encoding. The draft recommends
+rejecting POST requests that omit `Content-Type` with an appropriate `4xx`.
 
-### Required support and content type
+## Access and schema selection
 
-*Batch: graphql-over-http-2026-07*
+### Authorization during execution
 
-A server must support UTF-8 POST request bodies with
-`Content-Type: application/json`. A server should reject a POST request that
-omits `Content-Type` with an appropriate `4xx` response.
+> **Prerelease (`graphql-over-http-2026-07`):** This guidance may change before stable release.
 
-### Optional nulls and unknown properties
+The draft permits HTTP-level access checks such as authentication or payment.
+It recommends applying authorization that depends on the contents of a
+well-formed request during GraphQL execution so the service can return partial
+results.
 
-*Batch: graphql-over-http-2026-07*
+### Schema selection at a shared URL
 
-In a JSON POST body, an optional parameter whose JSON value is `null` is treated
-as omitted. Unknown JSON object properties must be ignored, allowing compatible
-envelope extensions without changing the defined parameters.
+> **Prerelease (`graphql-over-http-draft`):** This guidance may change before stable release.
 
-### Malformed envelope versus GraphQL document failure
-
-*Batch: graphql-over-http-2026-07*
-
-A missing `query` property makes the transport request malformed. A defined
-parameter with a value of the wrong type also makes the transport request
-malformed.
-
-A string-valued `query` is transport-well-formed. If that string later fails
-GraphQL parsing or validation, classify the failure at the GraphQL request phase,
-not as a malformed JSON envelope.
+The same endpoint URL may expose different GraphQL schemas to different
+clients, for example a schema with additional fields for authenticated clients.

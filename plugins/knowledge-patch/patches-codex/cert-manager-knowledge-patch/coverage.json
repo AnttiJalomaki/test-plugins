@@ -2,42 +2,52 @@
   "patch": "cert-manager-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-20T23:05:55Z",
+  "built_at": "2026-12-01T00:40:43Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "upgrade-1.17": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "1.17": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "upgrade-1.18": {
+    "1.17-update-2": {
       "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "upgrade-1.17": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "1.18": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "upgrade-1.19": {
+    "1.18-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "upgrade-1.18": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "1.19": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "upgrade-1.20": {
+    "1.19-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "upgrade-1.19": {
       "kind": "versioned",
       "codex": "fully-known",
       "build": "omitted"
@@ -47,7 +57,37 @@
       "codex": "gaps",
       "build": "included"
     },
-    "upgrade-1.21": {
+    "1.20-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "upgrade-1.20": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "1.20.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "1.20.2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.19.5": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.19.6": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.20.3": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -57,18 +97,76 @@
       "codex": "gaps",
       "build": "included"
     },
+    "1.21-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.21.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "upgrade-1.21": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "1.21.1-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "1.21.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "github-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "release-notes": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "support-lifecycle": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "1.21.1": {
+    "supported-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "upgrade-guides": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-09-cert-manager-cert-manager-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-cert-manager-cert-manager-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
   "retire_candidates": [
-    "upgrade-1.20"
+    "1.17-update-2",
+    "upgrade-1.17",
+    "upgrade-1.18",
+    "upgrade-1.19",
+    "upgrade-1.20",
+    "1.20.1",
+    "upgrade-1.21",
+    "1.21.1-update-2",
+    "1.21.1"
   ]
 }

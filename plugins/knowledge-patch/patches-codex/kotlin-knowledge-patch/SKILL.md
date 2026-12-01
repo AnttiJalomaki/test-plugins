@@ -1,181 +1,212 @@
 ---
 name: kotlin-knowledge-patch
 description: Kotlin
-version: "2.3.20"
+version: "2.4.21"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Kotlin Knowledge Patch
+# Kotlin knowledge patch
 
-Use this patch when writing, reviewing, upgrading, or troubleshooting Kotlin source, builds, multiplatform targets, Compose Multiplatform, or the covered ecosystem libraries. Start with the triage notes, then open only the topic references needed for the task.
+Load this skill when migrating Kotlin code or builds, diagnosing compiler
+regressions, or working with the platform and library APIs indexed below.
+Read the relevant reference for full examples, version-specific conditions,
+and source links.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [language-and-compiler.md](references/language-and-compiler.md) | Language semantics, context parameters, diagnostics, annotations, JVM interop, reflection, scripting |
-| [jvm-and-build-tooling.md](references/jvm-and-build-tooling.md) | Gradle and Maven compatibility, KGP APIs, kapt, Build Tools API, publishing, ABI validation |
-| [multiplatform-and-native.md](references/multiplatform-and-native.md) | Multiplatform source sets, Apple targets, Kotlin/Native, C and Objective-C interop, Swift export |
-| [javascript-and-wasm.md](references/javascript-and-wasm.md) | Kotlin/JS, Kotlin/Wasm, JavaScript interop, browser and Node tooling, NPM publishing |
-| [standard-library.md](references/standard-library.md) | Time, UUIDs, atomics, arrays, collections, and removed APIs |
-| [compose-multiplatform.md](references/compose-multiplatform.md) | Compose compiler changes, resources, navigation, iOS, web, desktop, previews, and testing |
-| [ecosystem-libraries.md](references/ecosystem-libraries.md) | Coroutines, serialization, Ktor, Exposed, Koog, IDE, and editor tooling |
+| [Language and compiler](references/language-and-compiler.md) | Context parameters, backing fields, destructuring, contracts, type checks, annotations, diagnostics |
+| [JVM and build tooling](references/jvm-and-build-tooling.md) | Java interop, Gradle and AGP migration, ABI validation, Maven, Build Tools API, scripts, Kotlin Toolchain |
+| [Multiplatform and Native](references/multiplatform-and-native.md) | Source sets, dependencies, Apple targets, allocation, C/Objective-C interop, Swift export |
+| [JavaScript and Wasm](references/javascript-and-wasm.md) | Build environments, exports, TypeScript, npm, browser tests, debugging, exceptions, WASI |
+| [Standard library](references/standard-library.md) | Time, UUIDs, atomics, arrays, collection semantics, Base64, assertions |
+| [Compose Multiplatform](references/compose-multiplatform.md) | Compiler behavior, dependencies, navigation, resources, previews, Hot Reload, platform UI, tests |
+| [Ecosystem libraries](references/ecosystem-libraries.md) | Serialization, coroutines, Ktor, Exposed, Koog |
+
+## Breaking changes and deprecations
+
+### Language and Java interoperability
+
+- Context receivers are removed in Kotlin 2.3.20; migrate to context parameters.
+  At language version 2.4, context parameters are stable and need no preview flag.
+- Kotlin 2.3.0 rejects `-language-version=1.8` on every target;
+  `-language-version=1.9` remains available only on JVM.
+- K2 rejects constructor calls and supertypes through aliases expanding to
+  projected types. Use the original class with a valid type argument.
+- An inferred intersection type for a `reified` parameter is rejected;
+  supply an explicit type argument satisfying the function's bounds.
+- `@JvmSerializableLambda` on an inlined or `crossinline` lambda is an error.
+  Use a `noinline` parameter or a non-inline function when serialization is needed.
+- The Java synthetic property-reference experiment was revoked. Use
+  `Person::getName` where the receiving API accepts a function reference.
+
+### Gradle and Android configuration
+
+- Reads and writes through `kotlinOptions` properties now error, including in
+  task configuration. Migrate to `compilerOptions`.
+- On AGP 9, Android-only modules use built-in Kotlin; remove
+  `org.jetbrains.kotlin.android`. Multiplatform Android libraries use
+  `com.android.kotlin.multiplatform.library` and `kotlin { android { … } }`.
+  Staying on AGP 8.x with Kotlin 2.3.10 retains `androidTarget`.
+- Applying `kotlin-android-extensions` fails at Gradle configuration time.
+- Replace `testApi()` with `testImplementation()`, or use
+  `commonTest.dependencies { implementation(...) }` instead of `api(...)`.
+- `KotlinCompileTool.setSource(...)` replaces sources; use `source(...)` to append.
+- Register resources through `KotlinSourceSet.resources`; generated Kotlin code
+  uses experimental `generatedKotlin`. Read handwritten and generated Kotlin files through
+  `sourceSet.allKotlinSources`.
+- Remove `kotlin.incremental.classpath.snapshot.enabled`,
+  `kotlin.compiler.preciseCompilationResultsBackup`, and
+  `kotlin.compiler.keepIncrementalCompilationCachesInMemory`.
+- Kotlin 2.3.0 removes Ant build support; migrate those builds to Gradle or Maven.
+
+### JVM defaults, reflection, and metadata
+
+- Stable `-jvm-default` replaces `-Xjvm-default`; `enable` emits default methods,
+  compatibility bridges, and `DefaultImpls`. Use `disable` if Java implementations
+  encounter conflicting defaults from unrelated interfaces, or
+  `no-compatibility` to generate only JVM default methods.
+- Annotated JVM lambdas use `invokedynamic` by default. Compile with
+  `-Xindy-allow-annotated-lambdas=false` if reflection relies on annotations
+  on generated lambda classes.
+- Kotlin 2.4.0 emits annotations in Kotlin metadata by default, without
+  `-Xannotations-in-metadata`. The reference covers metadata API opt-ins and accessors.
+
+### Web and Native migration
+
+- Replace `jsRun` and `jsBrowserRun` with `jsBrowserDevelopmentRun`, `jsNodeRun`
+  with `jsNodeDevelopmentRun`, and `jsBrowserWebpack` with
+  `jsBrowserProductionWebpack` or `jsBrowserDistribution`.
+  Wasm uses the same mappings with the `wasmJs` prefix.
+- Wasm modules initialize during instantiation; remove post-instantiation
+  `_initialize()` calls. Review `@EagerInitialization` because initializer code
+  can run before module initialization finishes.
+- Move D8 and Binaryen imports from `org.jetbrains.kotlin.gradle.targets.js`
+  to `org.jetbrains.kotlin.gradle.targets.wasm`.
+- Remove `kotlin.native.enableKlibsCrossCompilation=true`; supported hosts can
+  produce publishable KLIBs by default. A Mac is still needed for cinterop
+  dependencies in the library or dependent modules, CocoaPods integration,
+  and building or testing final Darwin binaries.
+- Replace deprecated `kotlin.native.cacheKind` with `disableNativeCache` on
+  the affected binary, supplying a Kotlin version and reason.
+
+### Compose migration
+
+- Replace deprecated Compose Gradle aliases such as `compose.ui` with the Maven
+  coordinates from their deprecation notices in the version catalog.
+- Replace `PredictiveBackHandler` with `NavigationBackHandler`; remember its
+  event state, handle cancellation and completion separately, and read progress
+  from the in-progress transition. See the complete reference example.
+- In `commonMain`, use `androidx.compose.ui.tooling.preview.Preview`.
+- Set `CADisableMinimumFrameDurationOnPhone` to Boolean `true` in `Info.plist`.
+  Compose crashes if it is missing or false; `enforceStrictPlistSanityCheck = false`
+  in the `ComposeUIViewController` configuration bypasses the check.
+- Migrate deprecated browser `window.bindToNavigation(navController)` calls
+  to the suspending `navController.bindToBrowserNavigation()` extension.
+- On non-Android targets, migrate deprecated Compose UI test runners to v2;
+  they queue coroutine work on `StandardTestDispatcher` by default.
+
+## Language features and diagnostics
+
+### Context and property declarations
+
+Use `with` to provide a nearer receiver when compatible context values at the
+same scope make a call ambiguous. Contextual properties need explicit computed
+accessors and cannot have backing fields, initializers, or delegation.
+A context parameter no longer makes an overload more specific in Kotlin 2.3.20;
+give otherwise ambiguous overloads distinct names where needed.
+
+Explicit backing fields are stable at language version 2.4 without a preview flag.
+They can give a property a field more specific than its public type; property
+access is smart-cast to the field's type within the backing field's private scope.
 
-## Upgrade triage
+### Result checking and warning control
 
-Before changing source code, identify the exact Kotlin, Kotlin Gradle plugin, Gradle, Android Gradle plugin, Compose Multiplatform, and ecosystem-library versions in use. Patch releases repair compiler, reflection, scripting, JavaScript, Native, Wasm, Compose, and build regressions; test the relevant patch upgrade before adding a source workaround.
+Enable experimental `-Xreturn-value-checker=check` for discarded results from
+marked APIs, or `-Xreturn-value-checker=full` to treat every compiled file as marked.
+Use `@MustUseReturnValues` or `@file:MustUseReturnValues` and exempt functions with
+`@IgnorableReturnValue`. `val _ = computeValue()` explicitly discards a result.
 
-For build upgrades:
+Use `-Xwarning-level=UNCHECKED_CAST:error` for an individual error, `:disabled`
+to suppress a diagnostic, or `:warning` to emit it even under `-Werror` or `-nowarn`.
+The reference also covers annotation targets, destructuring modes, and contract opt-ins.
 
-1. Remove obsolete Gradle properties and compiler flags.
-2. Compare common and platform dependency resolution in multiplatform builds.
-3. Replace removed KGP internals and mutable extension assignments in custom plugins.
-4. Clean Native commonization caches after removing obsolete number-commonization properties.
-5. Re-run ABI validation, Compose mapping generation, JavaScript/Wasm tests, and Native link tasks.
-6. On Kotlin 2.4.10, prefer the repaired compiler, BCV, Yarn-lock, scripting, Native, Wasm, and Compose behavior over local compensating workarounds.
+## Build and publication tools
 
-## Breaking language and compiler changes
+Use `checkKotlinAbi`, `updateKotlinAbi`, and `internalDumpKotlinAbi` in place of
+`checkLegacyAbi`, `updateLegacyAbi`, and `dumpLegacyAbi`. The old names still work
+in Kotlin 2.3.20; enabling validation makes `check` run `checkKotlinAbi` automatically.
+The ABI validator also supports `com.android.kotlin.multiplatform.library` modules.
 
-### Replace context receivers with context parameters
+Kotlin Gradle plugin JVM compilation uses the experimental Build Tools API by
+default. The reference covers independent compiler selection, operation builders,
+best-effort cancellation, metrics, and compiler plugin configuration.
 
-Context receivers are no longer supported. Rewrite declarations with named context parameters:
+For Kotlin Toolchain projects, `kotlin update` updates an existing project.
+`kotlin run --compose-hot-reload-mode` starts an app with Hot Reload; the reference
+contains the wrapper-based MCP configuration and library publication settings.
 
-```kotlin
-context(logger: Logger)
-fun report(message: String) = logger.log(message)
-```
+## Native and Swift integration
 
-Declare context parameters only on functions and whole properties. Contextual properties require accessors and cannot have backing fields, initializers, or delegates. Use `_` for a value that participates in context resolution but is not referenced by name.
+Experimental Swift export with direct Xcode integration uses
+`./gradlew :shared:embedSwiftExportForXcode` in the Run Script phase, with the
+shared module's Gradle path. `swiftExport.export(...)` exposes dependencies as
+separate Swift modules; `flattenPackage` strips the specified package prefix.
 
-Context lookup requires exactly one compatible value at the nearest scope level. Same-level matches are ambiguous, and an overload with context parameters is not more specific than a matching overload without them.
+Swift export erases generic parameters to their upper bounds and skips types
+inheriting from `List`, `Set`, or `Map`. Function values cross from Swift to Kotlin
+only. Nullable primitives map directly to Swift optionals.
+The reference covers enum conformances, variadic parameters, inheritance, and opt-ins.
 
-### Account for stricter source checks
+Kotlin/Native uses CMS garbage collection by default. Its incremental compilation
+is enabled by default; `kotlin.incremental.native=false` disables it in Gradle.
 
-Expect errors for inaccessible types exposed through indirect dependencies, less-visible type-parameter bounds, private references from non-private inline declarations, nullable type-alias supertypes, serializable inline lambdas, invalid generic Java delegation, and variance-bearing type-alias uses.
+## JavaScript and Wasm integration
 
-Kotlin 2.3.21 postponed strict rejection of inferred type arguments that violate upper bounds. Do not treat a successful build on that patch as proof that the source satisfies the future restriction.
+Enable `-Xenable-suspend-function-exporting` for Kotlin/JS suspend exports;
+JavaScript can await them. With experimental `-Xes-long-as-bigint`, `LongArray`
+uses `BigInt64Array`; update JavaScript callers to pass typed arrays.
 
-### Migrate removed language and library forms
+Default `wasmJs` builds require browser support for WebAssembly garbage collection
+and the legacy exception-handling proposal. `wasmWasi` uses the new exception
+instructions by default; `wasmJs` opts in with `-Xwasm-use-new-exception-proposal`.
+The Kotlin/JS browser-test DSL integrates Playwright; the Wasm plugin rejects it.
 
-- Do not use callable references to Java synthetic properties; call Java accessors directly where necessary.
-- Replace `kotlin.native.Throws` with `kotlin.Throws`.
-- Replace `AbstractDoubleTimeSource` with `AbstractLongTimeSource`.
-- Replace old character and number conversion APIs and `Number.toChar()` with explicit conversions.
-- Use `kotlin.io.path.createTempDirectory` and `createTempFile` instead of the removed `kotlin.io` forms.
-- Give `String.subSequence` arguments their current `startIndex` and `endIndex` names.
-- Do not place a non-local `return` in a default lambda.
+## Standard-library and ecosystem APIs
 
-### Use current JVM defaults and annotations
+`kotlin.time.Clock` and `kotlin.time.Instant` are stable in Kotlin 2.3.0; remove
+`ExperimentalTime` where used only for them. The stabilized `kotlin.uuid.Uuid` API
+can drop `ExperimentalUuidApi`. `Uuid.generateV7()` provides monotonic ordering;
+`Uuid.generateV7NonMonotonicAt` can produce out-of-order IDs for one timestamp.
 
-Use stable `-jvm-default`; its default mode is `enable`. Select `no-compatibility` to emit only interface defaults or `disable` for the legacy `DefaultImpls`-only scheme.
+`Iterable.intersect()` and `Iterable.subtract()` use the argument's membership
+semantics for receiver elements before deduplicating with ordinary equality.
+The reference includes atomic array updates, array resizing, and collection checks.
 
-Use `@JvmExposeBoxed` or `-Xjvm-expose-boxed` when Java callers need boxed entry points for inline value classes. Use `@all:Ann` with `-Xannotation-target-all` when an annotation must propagate to every applicable property-related target.
+In kotlinx.serialization 1.10.0, a transformed property name colliding with the
+class discriminator throws `SerializationException` during encoding. Decoding
+permits the conflicting key in open and sealed polymorphic hierarchies.
+See the reference for transformed names, default serializers, stabilized APIs,
+ProtoBuf, CBOR, HOCON, and kotlinx-io streaming.
 
-### Adopt opt-in language features deliberately
+In kotlinx.coroutines 1.10.2, suspending `flow.stateIn(scope)` no longer hangs when
+upstream completes without emitting or the scope was already cancelled.
+`runTest` defaults to 60 seconds; set
+`-Dkotlinx.coroutines.test.default_timeout=10s` on the test JVM to change the suite default.
 
-- Enable `-Xexplicit-backing-fields` for a public property whose backing storage has a narrower implementation type.
-- Enable `-Xreturn-value-checker=check` or `full`, then use `@MustUseReturnValues`, `@IgnorableReturnValue`, or `val _ = call()` to express intent.
-- Use name-based destructuring only behind `-Xname-based-destructuring`; its modes intentionally differ in syntax and compatibility behavior.
-- Use per-diagnostic `-Xwarning-level=NAME:error|warning|disabled` when global warning settings are too broad.
-- Treat direct Kotlin-to-Java actualization as experimental and migrate K1 selections to K2.
+## Compose resources and testing
 
-## Gradle, Android, and compiler tooling
+Use `./gradlew composeCompatibilityBrowserDistribution` to package Wasm and JS
+web targets together, with JS fallback for browsers lacking the required Wasm features.
+Compose web font fallback downloads matching Noto subsets on demand and recomposes text.
+Hot Reload's experimental MCP server supports reloads, screenshots, semantics-tree
+inspection, clicks, text input, and application logs.
 
-### Migrate Android builds for AGP 9
-
-AGP 9 has built-in Kotlin support. Stop applying `org.jetbrains.kotlin.android`. For multiplatform Android libraries, apply `com.android.kotlin.multiplatform.library` and replace `androidTarget {}` with `android {}`. Keep `androidTarget` only while using an older AGP line where it remains valid.
-
-Compose Multiplatform projects should normally isolate the Android application in its own module. Check the Compose reference before combining AGP 9 with an older Compose Multiplatform release.
-
-### Use current Kotlin Gradle plugin APIs
-
-- Register generated Kotlin through `KotlinSourceSet.generatedKotlin`; read `allKotlinSources` when generated sources must be included.
-- Use `source()` to add compile inputs; `KotlinCompileTool.setSource()` now replaces them.
-- Configure generated resources through `KotlinSourceSet.resources`.
-- Use `compilerOptions`, not legacy `kotlinOptions` properties.
-- Configure JS and Wasm runtimes through `*EnvSpec` Gradle properties.
-- Use Gradle's `ExtraPropertiesExtension`, not internal `ExtrasProperty`.
-- Configure Kotlin dependencies on `KotlinSourceSet`, not `HasKotlinDependencies` helpers.
-
-Do not subclass Kotlin test, JavaScript runtime, webpack, Karma, or Yarn setup classes. Configure them through supported plugin DSLs.
-
-### Expect Build Tools API defaults
-
-Kotlin/JVM Gradle compilation uses the Build Tools API by default. The API supports immutable built operations, best-effort cancellation, common metrics, and structured compiler-plugin configuration. The deprecated out-of-process execution strategy is unsupported; use daemon or in-process compilation.
-
-When the Kotlin Maven plugin is a build extension, it can register standard Kotlin source roots and add `kotlin-stdlib` automatically. Disable both with `kotlin.smart.defaults.enabled=false` only when explicit control is required.
-
-### Update kapt and ABI validation
-
-K2 kapt is the default. If a regression cannot yet be avoided, temporarily set `kapt.use.k2=false`. Use typed `annotationProcessorOptionsProviders` and add providers with `addAll()`.
-
-Use `checkKotlinAbi` and `updateKotlinAbi`; ABI validation wires its check into Gradle's `check` lifecycle. The older task aliases remain temporarily available.
-
-## Multiplatform and Native
-
-### Use concrete targets and current source-set defaults
-
-Replace removed `ios()`, `watchos()`, and `tvos()` shortcuts with concrete targets. The default hierarchy creates `webMain` and `webTest` above JS and Wasm when both targets are declared. Cross-host KLIB publication does not remove the need for macOS when cinterop, CocoaPods, final Apple binaries, or Apple tests are involved.
-
-Multiplatform metadata matching is stricter. If metadata compilation fails after an upgrade, compare resolved dependencies in common and platform source sets.
-
-### Treat Apple baseline changes as deployment constraints
-
-Native deployment baselines are iOS/tvOS 14 and watchOS 7. Apple x86-64 targets are tier 3. Overrides that request older deployment versions are unsupported and can fail during the build or at runtime.
-
-KDoc export and Objective-C block parameter names are enabled by default. Disable them only for a concrete compatibility need.
-
-### Configure Swift export explicitly
-
-Use `swiftExport` to name modules, flatten package prefixes, export dependencies, and pass compiler arguments. Put dependency-required opt-ins in the Kotlin module's `compilerOptions`, not inside an `export` block. Review declaration-shape limits before designing a Swift-facing API.
-
-Do not publish libraries built with experimental direct C or Objective-C call mode.
-
-## JavaScript and Wasm
-
-### Separate JS and Wasm tooling
-
-Wasm build files live under `build/wasm` and use Wasm-specific install, package, environment, D8, and Binaryen APIs. Removed task aliases must be replaced with explicit browser or Node development-run and production-distribution tasks.
-
-Kotlin/Wasm initializes during module instantiation. Avoid `@EagerInitialization` where it could run before initialization completes.
-
-### Choose interop flags intentionally
-
-- `-Xes-long-as-bigint` maps `Long` to JavaScript `BigInt` and `LongArray` to `BigInt64Array`.
-- `-Xenable-suspend-function-exporting` exposes exported suspend APIs as JavaScript promises.
-- `-Xenable-implementing-interfaces-from-typescript` lets generated TypeScript implementations identify Kotlin interfaces by symbol.
-- `@nativeInvoke` enables direct calls to callable external JavaScript objects on Wasm.
-- `@JsExport.Default` creates ES-module default exports.
-
-Deploy Wasm browser applications only where WebAssembly garbage collection and required exception handling are supported. Use the combined JS/Wasm browser distribution when a JavaScript fallback is required.
-
-## Standard library highlights
-
-`kotlin.time.Clock` and `kotlin.time.Instant` are stable. UUID parsing accepts dashed and plain hexadecimal forms; newer experimental APIs add nullable parsers plus v4 and v7 generation.
-
-Common atomics support functional updates that return the old value, the new value, or no value. Array `copyOf(newSize) { initializer }` fills new slots without widening `Array<T>` to `Array<T?>`.
-
-`Iterable.intersect()` and `subtract()` now apply ordinary `Any.equals` membership consistently, including when the supplied collection uses referential equality internally.
-
-## Compose Multiplatform essentials
-
-Use direct library coordinates instead of deprecated Compose Gradle-plugin dependency aliases. Import the unified `androidx.compose.ui.tooling.preview.Preview` annotation for common previews.
-
-Migrate Java-only resource APIs to the multiplatform resource library. Android library targets may need `androidResources.enable = true`; XCFramework resource embedding requires a current Kotlin Gradle plugin.
-
-On iOS, set `CADisableMinimumFrameDurationOnPhone` to `true`. Concurrent rendering is enabled by default, native interop can be placed as overlays, and the newer text-input path remains opt-in.
-
-On web, prefer `ComposeViewport`, `WebElementView`, and `NavController.bindToBrowserNavigation()`. Accessibility is enabled by default. `CanvasBasedWindow` and `Window.bindToNavigation()` are deprecated.
-
-Compose UI testing favors the v2 runner with `StandardTestDispatcher`. Delayed composition coroutines can count as idle, so advance the test clock explicitly when delayed work matters.
-
-## Ecosystem checks
-
-Coroutines add `Flow.any`, `all`, `none`, and `chunked`; `runTest` has a 60-second default whole-test timeout. Close dispatcher views with `use` when their backing dispatcher is closeable.
-
-Serialization adds stable JSON leniency options, per-class unknown-key handling, standard `Instant` serializers, sealed-subclass registration, CBOR/COSE options, generated-serializer retention, UUID support, `kotlinx-io` integration, and ProtoBuf `oneof` hierarchies. Match the serialization runtime and compiler-plugin requirements in the reference.
-
-Ktor, Exposed, Koog, the Kotlin language server, and editor tooling have substantial newer capabilities; consult the ecosystem reference before selecting APIs or assuming lifecycle status.
+Compose test idleness can occur while composition coroutines are in `delay()`.
+Advance virtual time explicitly after the effect starts. Rendering occurs at virtual
+frame boundaries, 16 ms apart. After `runOnIdle` schedules UI work, call `waitForIdle()`
+if the next assertion depends on it. Return `runComposeUiTest`'s result from web tests.

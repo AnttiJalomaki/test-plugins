@@ -2,113 +2,61 @@
 
 ## Toolchain and CLI installation
 
-SQLx 0.9 requires Rust 1.94.0 (since `0.9.0-changelog`).
+SQLx 0.9.0 supports Rust 1.94.0 for this release cycle. Install `sqlx-cli`
+without `--locked` after the removal of its tracked lockfile.
 
-The SQLx repository no longer tracks `Cargo.lock`. Consequently, this command no longer works:
-
-```console
-cargo install --locked sqlx-cli
+```sh
+cargo install sqlx-cli --version 0.9.0
 ```
 
-Install `sqlx-cli` without `--locked`. If installation must be reproducible, maintain and use a lockfile as part of the installation workflow.
+## Runtime and TLS features
 
-## Runtime and TLS selection
+SQLx 0.9 removes combined runtime and TLS flags. Replace
+`runtime-tokio-native-tls` with `runtime-tokio` and `tls-native-tls`, for
+example. Async runtime choices now include `runtime-smol` and
+`runtime-async-global-executor`.
 
-Runtime and TLS selection became separate in `0.8.0`. The combined `runtime-*-native-tls` and `runtime-*-rustls` features were soft-deprecated at that point and removed in the `0.9.0-changelog` batch.
+## Rustls providers and certificate roots
 
-Choose one runtime and the required TLS implementation independently:
+In 0.8.2, `tls-rustls-ring` selects `ring` and `tls-rustls-aws-lc-rs` selects
+`aws-lc-rs`. With 0.8.3, use `tls-rustls-ring-webpki` to pair `ring` with
+WebPKI CA certificates or `tls-rustls-ring-native-roots` to use the platform
+CA certificates.
 
 ```toml
 [dependencies]
-sqlx = { version = "0.9", features = [
-  "runtime-tokio",
-  "postgres",
-  "tls-rustls-ring-native-roots",
-] }
+sqlx = { version = "0.8.3", features = ["postgres", "runtime-tokio", "tls-rustls-ring-native-roots"] }
 ```
 
-Rustls provider and root-store choices include:
-
-| Feature | Selection |
-| --- | --- |
-| `tls-rustls-ring-native-roots` | `ring` provider with platform-native CA roots |
-| `tls-rustls-ring-webpki` | `ring` provider with webpki roots |
-| `tls-rustls-aws-lc-rs` | AWS-LC-RS provider |
-
-SQLx 0.9 also adds `runtime-smol` and `runtime-async-global-executor` as replacements for deprecated async-std usage.
-
-The `offline` feature is optional. Leaving it disabled permits a build without `serde` when no other enabled functionality requires it.
-
-## Per-crate `sqlx.toml`
-
-The `sqlx.toml` file added in SQLx 0.9 provides per-crate configuration for:
-
-- renaming the environment variable used instead of `DATABASE_URL`;
-- defining global type overrides for macros;
-- renaming or relocating the `_sqlx_migrations` directory;
-- excluding selected characters, such as whitespace, from migration hashes.
-
-The CLI enables `sqlx.toml` support by default. A library user must opt in with the `sqlx-toml` feature:
+Enable `tls-rustls-aws-lc-rs-native-roots` to use the platform CA certificates
+with the Rustls AWS-LC provider.
 
 ```toml
 [dependencies]
-sqlx = { version = "0.9", features = ["sqlx-toml"] }
+sqlx = { version = "0.9.1", features = ["postgres", "runtime-tokio", "tls-rustls-aws-lc-rs-native-roots"] }
 ```
 
-SQLite extension loading configured through `sqlx.toml` is unsafe, just like calling the extension-loading API directly.
+## Per-crate configuration
 
-## Macro offline-data location
+In 0.9, enable `sqlx-toml` in the library to read per-crate configuration.
+The CLI enables it by default. Use `sqlx::_config` for the configuration
+reference covering custom database URL environment variables, macro type
+overrides, migration table names and schemas, characters to ignore when
+hashing migrations, and preferences such as choosing `chrono` when `time`
+is also enabled.
 
-When the `SQLX_OFFLINE_DIR` environment variable is explicitly set, macros use it in preference to other offline-data locations.
+## Optional offline mode
 
-## Bundled and unbundled SQLite
+Offline support is an optional `offline` feature in 0.9 so builds can omit
+the Serde dependency from this functionality. The query macros give an
+environment-supplied `SQLX_OFFLINE_DIR` precedence.
 
-In SQLx 0.8, the `sqlite` feature bundles and statically links SQLite. Use `sqlite-unbundled` to link a system or custom SQLite library instead:
+## CLI dotenv handling
 
-```toml
-[dependencies]
-sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite-unbundled"] }
-```
+SQLx CLI 0.8.5 restores `.env` file handling, so CLI commands can load
+`DATABASE_URL` from a local `.env` file again.
 
-For the unbundled option:
+Starting with 0.8.5, the CLI accepts `--no-dotenv` in subcommand arguments,
+for example `sqlx migrate run --no-dotenv`.
 
-- SQLite must be installed or otherwise supplied at build time.
-- SQLite 3.20.0 or newer is recommended.
-- The build may use bindgen and therefore take longer.
-
-## SQLite opt-in APIs
-
-SQLite APIs with extra build, platform, or safety implications are independently gated.
-
-| Feature | Behavior |
-| --- | --- |
-| `sqlite-preupdate-hook` | Enables SQLite's normally disabled preupdate-hook API. |
-| `sqlite-deserialize` | Enables SQLite serialize/deserialize APIs. |
-| `sqlite-load-extension` | Enables extension-loading APIs. |
-| `sqlite-unlock-notify` | Enables SQLx's internal unlock notification support. |
-
-Example with bundled SQLite and the preupdate hook:
-
-```toml
-sqlx = { version = "0.8", features = [
-  "runtime-tokio",
-  "sqlite",
-  "sqlite-preupdate-hook",
-] }
-```
-
-Combining `sqlite-preupdate-hook` with `sqlite-unbundled` can fail at link time if the chosen system SQLite lacks the preupdate-hook API.
-
-Example enabling serialize/deserialize and extension loading:
-
-```toml
-sqlx = { version = "0.9", features = [
-  "sqlite",
-  "sqlite-deserialize",
-  "sqlite-load-extension",
-] }
-```
-
-Extension loading is now an unsafe operation. Keep the unsafe boundary narrow and validate which extension is loaded.
-
-SQLx may raise the maximum compatible `libsqlite3-sys` version in a non-breaking release, so do not assume that upper-bound changes require a SQLx major or minor release.
+Batch attribution: `0.8.0`, `changelog`, `2026-11-sqlx-release-notes`.

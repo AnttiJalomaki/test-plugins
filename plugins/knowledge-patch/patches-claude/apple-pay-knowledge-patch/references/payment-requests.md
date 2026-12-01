@@ -1,26 +1,19 @@
 # Payment Requests
 
-## Specialized payment schedules
+## Sandbox capability checks (1.3.5)
 
-PassKit provides a distinct request for each of these payment shapes:
+In sandbox mode, `applePayCapabilities` returns
+`paymentCredentialStatusUnknown` for supported browsers.
 
-| Payment shape | Request |
-| --- | --- |
-| Subscription | `PKRecurringPaymentRequest` |
-| Reload, such as a prepaid-account top-up | `PKAutomaticReloadPaymentRequest` |
-| Charge, such as a hotel booking or preorder | `PKDeferredPaymentRequest` |
+The payment UI shows a “Sandbox Mode” banner, and the console reports
+the sandbox state.
 
-## Multimerchant payment tokens
+## Payment window domain (1.3.4)
 
-`PKPaymentTokenContext` defines the context for one payment token in a
-multimerchant payment request.
+When Apple Pay launches in a separate window, the visible URL uses
+`pay.apple.com`.
 
-## Merchant-validation sheet updates
+## Cancellation before a scan (1.3.1)
 
-`PKPaymentRequestMerchantSessionUpdate` updates a payment request with merchant
-validation.
-
-## Merchant category codes
-
-`PKPaymentRequest.merchantCategoryCode` optionally attaches an MCC to categorize
-the merchant's goods or services for the payment transaction.
+`ApplePaySession.oncancel` fires when a customer closes the payment modal
+before scanning.

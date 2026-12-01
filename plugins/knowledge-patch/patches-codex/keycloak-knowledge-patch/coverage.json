@@ -2,12 +2,22 @@
   "patch": "keycloak-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-21T12:11:56Z",
+  "built_at": "2026-12-01T01:12:05Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "identity-model": {
+    "26.7.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "26.7.2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "admin-and-account-rest-apis": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -17,12 +27,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "admin-and-account-rest-apis": {
+    "authentication-flows": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "quarkus-distribution": {
+    "identity-model": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -32,12 +42,47 @@
       "codex": "gaps",
       "build": "included"
     },
-    "26.7.0": {
+    "migration-guides": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "quarkus-distribution": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "quarkus-server-guides": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "server-admin-realms-clients": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "token-exchange": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-keycloak-keycloak-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "26.7.2": {
+    "2026-10-keycloak-keycloak-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-keycloak-keycloak-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

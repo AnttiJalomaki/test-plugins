@@ -1,52 +1,43 @@
 # Tracking and Notifications
 
+Guidance from `merchant-api-catalog`.
+
 ## Account-scoped tracking webhooks
 
-The Tracking Account Number Webhook API pushes near-real-time events for every
-shipment associated with a subscribed account. Its scope includes inbound,
-outbound, and third-party-billed shipments.
+Link account numbers to an Advanced Integrated Visibility webhook project to
+receive updates for matching inbound, outbound, and third-party-billed
+shipments. Choose full tracking history or event-only payloads, and subscribe
+to changes in the estimated delivery date or time window.
 
-A subscription can send:
+## Webhook callback IP allowlist
 
-- The full tracking history.
-- Only the current event.
-
-It can also push changes to the estimated delivery date or time window.
-
-## Basic Integrated Visibility
-
-Basic Integrated Visibility, formerly the Track API, is pull-based and limited
-to 100,000 calls per day.
-
-Current response fields include:
-
-- `scanEvents.eventType`: `AE` for early or `AO` for on-time.
-- `deliveryOptionEligibilityDetails.option`: `DISPUTE_DELIVERY`,
-  `RETURN_TO_SHIPPER`, or `SUPPLEMENT_ADDRESS`.
-- Estimated-window start:
-  `estimatedDeliveryTimeWindow.window.begins`.
-- Estimated-window end:
-  `estimatedDeliveryTimeWindow.window.ends`.
+The July 27, 2026 update changed the outbound IPs used for Advanced Integrated
+Visibility callbacks. If your endpoint uses an allowlist, apply the updated
+callback ranges.
+[Callback IP update](https://developer.fedex.com/api/en-us/announcements/outbound_callback_ip_address_update_AIV_customers.html)
 
 ## Date-only webhook timestamps
 
-Advanced Integrated Visibility events without a time component use
-`00:00:00+00:00`. Consumers should interpret that value as UTC midnight rather
-than local time.
+Advanced Integrated Visibility webhook events with a date and no time use
+`00:00:00+00:00` (UTC) as the time component.
 
-## Shipment email notifications
+## Basic tracking quota
 
-Ship can send exception and delivery notifications to the recipient and as many
-as six additional email addresses.
+The Track API lists a limit of 100,000 calls per day.
 
-## Pickup email notifications
+## Tracking response fields
 
-Pickup notifications cover:
+Read `scanEvents[].eventType` for `AE` (early) and `AO` (on time), and
+`estimatedDeliveryTimeWindow.window` for the `begins` and `ends` timestamps.
+Check the eligibility associated with `deliveryOptionEligibilityDetails[].option`
+before offering `DISPUTE_DELIVERY`, `RETURN_TO_SHIPPER`, or `SUPPLEMENT_ADDRESS`.
 
-- Create or modify confirmation.
-- Day-before reminders.
-- Morning-of reminders.
-- Successful pickup.
-- Unsuccessful pickup.
+## GPS proof of delivery
 
-`pickupNotificationDetail\emailDetails\locale` rejects invalid locale values.
+GPS proof of delivery is available for shipments to the U.S. and Canada from
+the EU, Latin America, and the Caribbean.
+
+## Shipment email recipients
+
+Ship API shipment notifications can send exception and delivery information to
+the sender, the recipient, and up to six additional email addresses.

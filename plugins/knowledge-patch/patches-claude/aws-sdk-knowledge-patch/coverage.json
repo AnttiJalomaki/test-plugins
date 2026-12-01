@@ -2,9 +2,9 @@
   "patch": "aws-sdk-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-20T21:54:50Z",
+  "built_at": "2026-12-01T01:51:02Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "2026-06": {
@@ -17,17 +17,42 @@
       "codex": "gaps",
       "build": "included"
     },
-    "sdk-lifecycle-and-eol": {
-      "kind": "unversioned",
+    "2026-07-2": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "shared-defaults-and-runtime-support": {
-      "kind": "unversioned",
+    "2026-08": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-08-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-08-3": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
     "crypto-auth-and-rust-runtime": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "javascript-v3-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "sdk-lifecycle-and-eol": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -37,12 +62,27 @@
       "codex": "gaps",
       "build": "included"
     },
-    "2026-07-2": {
+    "shared-defaults-and-runtime-support": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-aws-aws-sdk-js-v3-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "2026-08": {
+    "2026-10-aws-aws-sdk-js-v3-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-aws-aws-sdk-js-v3-release-notes-1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-aws-aws-sdk-js-v3-release-notes-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

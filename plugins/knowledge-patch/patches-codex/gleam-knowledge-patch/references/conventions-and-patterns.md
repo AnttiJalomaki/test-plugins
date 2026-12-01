@@ -1,119 +1,31 @@
 # Conventions and patterns
 
-## Imports, names, and annotations
+## Naming modules, types, and operations
 
-### Keep functions and constants qualified
+### Singular module paths
 
-Call imported functions and constants through their module qualifier. Types
-and record constructors may be imported unqualified when readability benefits:
+Use singular names in every segment of a module path, as in `import app/payment/invoice`.
 
-```gleam
-import gleam/list
+### Acronyms in names
 
-pub fn reversed(items: List(a)) -> List(a) {
-  list.reverse(items)
-}
-```
+Spell an acronym as one word, as in the type `Json` and the function `parse_json`. The all-uppercase type name `JSON` becomes `j_s_o_n` in generated BEAM code.
 
-### Annotate every module function
+### Names for fallible counterparts
 
-Give each module-level function, public or private, explicit types for all
-arguments and its return value. Keep inference within function bodies instead
-of at definition boundaries.
+Use a domain name such as `enqueue` for an operation that returns a `Result`. The `try_` prefix suits a fallible counterpart to an existing operation, such as `try_map`, which returns the first callback error.
 
-### Use singular module names
+## Source directory boundaries
 
-Every module-path segment should be singular: prefer `app/payment/invoice`
-over `app/payments/invoice`.
+### Source directory import boundaries
 
-### Treat acronyms as words
+Production code in `src/` can import other `src/` modules and regular dependencies. Tests in `test/` can import from all three source directories and both dependency scopes, and code in `dev/` can import test helpers from `test/`.
 
-Write acronyms as ordinary words, such as `Json` and `json`, rather than
-`JSON` or `j_s_o_n`. An all-capital Gleam name becomes a segmented BEAM name
-such as `j_s_o_n`.
+## Library interfaces and failures
 
-## Fallibility and function names
+### Sans-I/O HTTP clients
 
-### Return `Result` for ordinary failure
+For each endpoint, provide a builder that returns a `Request(String)` from `gleam/http/request` and a parser that converts a `Response(String)` from `gleam/http/response` into a domain `Result`. The caller sends the request using its own HTTP client and controls retries and rate limiting.
 
-Fallible functions return `Result`, not `Option`. Use `Nil` as the error type
-when failure carries no information:
+### Library failures under OTP supervision
 
-```gleam
-pub fn first(items: List(a)) -> Result(a, Nil) {
-  case items {
-    [item, ..] -> Ok(item)
-    _ -> Error(Nil)
-  }
-}
-```
-
-Libraries should not use `panic` or `let assert` for ordinary failure. An
-OTP-oriented library may deliberately panic when a suitable supervision tree
-provides non-local recovery.
-
-### Name conversions and result-propagating operations precisely
-
-Use `x_to_y` for a general conversion, but omit the source when the module
-already identifies it, as in `identifier.to_string`. Prefer an exact format
-such as `date_to_rfc3339`, or a domain operation such as `round`, when one
-exists.
-
-Give result-returning functions domain names such as `parse_json` or
-`enqueue`. Reserve `try_` for a result-propagating counterpart of an existing
-operation, such as `map` and `try_map`.
-
-## Package interoperability
-
-### Reuse foundational package types
-
-Use `gleam_stdlib`, `gleam_time`, `gleam_json`, `gleam_http`, `gleam_erlang`,
-`gleam_otp`, and `gleam_javascript` as shared foundations rather than
-recreating their types or functionality. Shared representations keep
-independently developed packages interoperable.
-
-### Put tool configuration in `gleam.toml`
-
-Store static settings for additional tools under `tools.<tool-name>` rather
-than creating separate configuration files. Dynamic settings may still come
-from environment variables or CLI flags.
-
-```toml
-[tools.lustre.build]
-minify = true
-outdir = "../server/priv/static"
-```
-
-## Source and API boundaries
-
-### Respect source-directory imports
-
-Production code under `src/` may import regular dependencies and other `src/`
-modules only. It cannot import development dependencies or modules from
-`dev/` or `test/`. Modules in `dev/` and `test/` may import from all dependency
-scopes and source directories.
-
-### Split Sans-I/O clients at the HTTP boundary
-
-For each remote API action, expose one function that builds a request and one
-that parses a response. Leave network transport to the caller:
-
-```gleam
-pub fn create_user_request(name: String) -> Request(String)
-pub fn create_user_response(response: Response(String)) -> Result(User, ApiError)
-```
-
-Accepting an HTTP-sending callback instead couples a package to incompatible
-transport shapes on Erlang and JavaScript.
-
-### Use purpose-specific opaque FFI types
-
-Do not use `gleam/dynamic.Dynamic` as a catch-all for arbitrary foreign
-values. If a foreign value has no existing Gleam representation, declare an
-opaque type for that purpose. `Dynamic` would incorrectly promise that every
-Gleam value is valid input.
-
-```gleam
-pub type Buffer
-pub fn byte_size(data: Buffer) -> Int
-```
+Return a `Result` for fallible library operations. A library about OTP can deliberately panic when its supervision tree is designed to handle the failure.

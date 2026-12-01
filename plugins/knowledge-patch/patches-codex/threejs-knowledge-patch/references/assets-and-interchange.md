@@ -1,167 +1,215 @@
 # Assets, loaders, exporters, and interchange
 
-Texture and model loading, serialization, exporters, cache behavior, and editor interchange.
+## Loading, caching, requests, and JSON
 
-## AnimationClip metadata in glTF workflows (r180)
+### BatchedMesh JSON round trips (r176)
 
-`AnimationClip` adds `userData`, and `GLTFLoader` and `GLTFExporter` now honor it. Custom animation metadata can therefore survive glTF import and export instead of requiring a separate mapping.
+`ObjectLoader` can reconstruct a `BatchedMesh` from the JSON produced by its `toJSON()` method.
 
-## Blender MaterialX imports (r179)
+### Blob caching (r183)
 
-`MaterialXNodes` import support now aligns with Blender's MaterialX exporter, improving compatibility with materials exported from Blender.
+`Cache` skips `Blob` values. If an application needs to reuse a loaded blob, retain it in application code.
 
-## Blob cache behavior (r183)
+### Custom loading managers in ObjectLoader (r185)
 
-`Cache` no longer caches `Blob` values. Applications that relied on repeated Blob loads being served from the three.js cache must provide their own caching layer.
+Pass a custom manager to `new ObjectLoader(manager)` to apply its URL handling to images loaded during synchronous scene parsing. [#33669](https://github.com/mrdoob/three.js/pull/33669)
 
-## Box3 and Sphere JSON serialization (r177)
+### Loader cache keys (r178)
 
-`Box3` and `Sphere` now provide `toJSON()` and `fromJSON()` methods, so these bounds primitives can be serialized and restored without application-defined adapters.
+Loader cache keys are scoped by loader type. Loading the same URL with different loader types can now cache each result separately.
 
-## CanvasTarget cache disposal (r184)
+### Loader cancellation (r179)
 
-Cached `CanvasTarget` entries can now be disposed individually instead of requiring cache-wide cleanup.
+The `Loader` API exposes `abort()`. Whether a pending load can be canceled depends on the loader implementation.
 
-## ColladaLoader capabilities (r183)
+### Loader request controls (2026-10-three-release-notes)
 
-`ColladaLoader` was split into modular components, improves animation support, and now applies falloff angles to spot lights.
+Loaders expose request priority and HTTP cache controls. `GLTFLoader` forwards credentials to buffer and bitmap-texture loads, and `3DMLoader` forwards authentication and custom headers to internal asset loaders.
 
-## Editor background texture color spaces (r175)
+### Material JSON deserialization (r185)
 
-The editor adds color-space options for background textures, allowing their color-space interpretation to be configured.
+For a standalone material, use `Material.fromJSON(material.toJSON())` to restore it from its JSON representation. `MaterialLoader` adds `registerMaterial()` for registering material types with the JSON loader.
 
-## Editor rendering defaults (r183)
+### Object and scene JSON format checks
 
-The editor now uses Neutral tone mapping by default and supports `WebGPURenderer` projects.
+**r177.** Update import or asset-validation code that checks the serialized object or scene version against a fixed value.
 
-## Expanded EXR decoding (r184)
+**r177.** Fixed-version checks for object and scene JSON should accept `4.7` for r177 output, which previously used `4.6`.
 
-`EXRLoader` adds YCbCr, B44/B44A, multipart, and deep-scanline support.
+## Image encoding, HDR, and compressed textures
 
-## Expanded KTX2 formats and mipmap generation (r180)
+### Additional OpenEXR inputs (r184)
 
-`KTX2Loader` adds `VK_FORMAT_ASTC_6x6_SFLOAT_BLOCK_EXT`, RGB9E5, R11G11B10, BC4, BC5, and PVRTC1 RGBA support. It also supports `generateMipmaps = true`; renderer support is included for R11G11B10, BC4, and BC5.
+`EXRLoader` accepts YCbCr data, B44 and B44A compression, multipart files, and deep scanline data.
 
-## Expanded USD composition and loading (r184)
+### EXR export compression and attachment selection (2026-10-three-release-notes)
 
-`USDComposer` adds camera and light parsing. `USDLoader` adds Cube, Sphere, Cylinder, Cone, and Capsule primitives, MaterialX `UsdPreviewSurface` materials, and `metersPerUnit` handling.
+`EXRExporter` supports RLE and PIZ compression. Set the `textureIndex` option, for example `{ textureIndex: 1 }`, to export a specific color attachment from a multiple-render-target pass.
 
-## Expanded USD loading (r183)
+### EXR output format and color space (r179)
 
-`USDLoader` now handles USDC and unified `.usd` input and is refactored around `USDComposer` with animation support. It also adds OpenPBR Surface materials, polygon holes, external textures, and broader material, UV, transform, skinning, variant, and display-opacity support.
+`EXRLoader` offers an API for selecting the decoded texture's output format. It marks decoded textures as Linear sRGB.
 
-## EXR files in the editor (r179)
+### HDR JPEG XL loading (2026-10-three-release-notes)
 
-The three.js editor can now load EXR files.
+`JXLLoader` supports native HDR image loading.
 
-## EXR output formats and lossy DCT channels (r179)
+### ImageUtils encoding formats
 
-`EXRLoader` adds an output-format API and lossy DCT channel decoding. Loaded EXR data now uses the linear-sRGB color space.
+**r173.** When `ImageUtils.getDataURL(image)` encodes an image, it uses `image/png` even for large images that previously triggered JPEG encoding.
 
-## FBX custom texture handlers and WebP (r177)
-
-`FBXLoader` now uses `getHandler()` for custom texture loaders and recognizes the WebP MIME type.
-
-## FontLoader text direction (r181)
-
-`FontLoader` adds text-direction support for directional text workflows.
-
-## GCodeLoader extrusion modes (r183)
-
-`GCodeLoader` now supports the `M82` and `M83` commands.
-
-## glTF material and compression extensions (r183)
-
-`GLTFLoader` adds support for `KHR_meshopt_compression` and exposes `getMaterialExtension()` for material-extension handling.
-
-## KTX2 request headers (r181)
-
-`KTX2Loader` now honors headers configured with `setRequestHeader()`.
-
-## KTX2 sRGB formats (r177)
-
-`KTX2Loader` adds support for ETC2, BCn, and ASTC 4x4 sRGB textures.
-
-## Loader cancellation (r179)
-
-`Loader` now exposes `abort()`, providing a common cancellation entry point for loader operations.
-
-## Loader-specific cache keys (r178)
-
-Loader cache keys are now unique per loader type. Loading the same resource key through different loader classes no longer aliases the same cached entry.
-
-## Material JSON deserialization (r185)
-
-`MaterialLoader` adds `registerMaterial()`, and `Material` adds `fromJSON()`. Material implementations can now be registered with the loader and deserialized through the material API.
-
-## Material map serialization (r180)
-
-`Material.toJSON()` now includes map properties that were previously omitted. Serialized material output can gain additional texture-map fields after upgrading.
-
-## MTL displacement maps (r174)
-
-`MTLLoader` now supports displacement maps declared by MTL assets.
-
-## Multi-scene glTF animations (r185)
-
-`GLTFExporter` now supports animations associated with multiple scenes.
-
-## New DevTools and editor text geometry (r184)
-
-r184 adds new DevTools, and the editor can now add `TextGeometry`.
-
-## Object and scene serialization version (r177)
-
-The Object/Scene serialization format version was increased. Consumers that validate, cache, or route serialized assets by format version must account for the r177 format.
-
-## Package and addon assets no longer bundled (r185)
-
-The npm package no longer includes `examples/fonts`. `DRACOExporter` encoders and the libraries used by `LottieLoader` and `TTFLoader` also move from bundled copies to CDN delivery, so code that resolved those assets from the installed package must adjust.
-
-## PCD binary parsing (r177)
-
-`PCDLoader` can parse headers without `TextDecoder` and now parses binary data according to each field's data type.
-
-## PLY attribute fidelity (r185)
-
-`PLYLoader` now uses declared PLY data types when creating buffer attributes. `PLYExporter` preserves buffer-attribute data types and supports custom attributes.
-
-## PNG output from ImageUtils (r173)
-
-`ImageUtils.getDataURL()` now always uses the `image/png` MIME type. Consumers must no longer assume that the returned data URL preserves another source image format.
-
-## Rounded-box serialization and physics (r179)
-
-`RoundedBoxGeometry` now exposes its type and parameters and implements `toJSON()`. The `RapierPhysics` addon also adds support for this geometry.
-
-## Selectable ImageUtils output type (r175)
-
-`ImageUtils.getDataURL()` now accepts an optional `type` argument, allowing callers to select an encoded data-URL type instead of being limited to PNG output.
+**r175.** Pass a MIME type as the second argument to `ImageUtils.getDataURL()` to select the format when it encodes an image.
 
 ```js
-const url = THREE.ImageUtils.getDataURL(image, 'image/jpeg');
+const jpegURL = ImageUtils.getDataURL(canvas, 'image/jpeg');
 ```
 
-## USD animation and export expansion (r185)
+### ISO gain maps (r183)
 
-`USDLoader` now preserves USDA animation-timing metadata. `USDZExporter` adds animation and multi-material support, basic normal-scale support, and a `mimeType` setting through `Texture.userData`.
+`UltraHDRLoader` reads ISO 21496-1 gain-map metadata.
 
-## USDZ export visibility and hierarchy (r179)
+### KTX2 formats and mipmap generation (r180)
 
-`USDZExporter` adds the `onlyVisible` option and now exports scene hierarchy and object names.
+`KTX2Loader` adds `VK_FORMAT_ASTC_6x6_SFLOAT_BLOCK_EXT`, RGB9E5, R11G11B10, PVRTC1 RGBA, and BC4/BC5, with BC4/BC5 support also added to the WebGPU backend. The loader also supports `generateMipmaps = true`.
 
-## VideoFrameTexture (r173)
+### KTX2 request headers (r181)
 
-`VideoFrameTexture` is a new texture class for the WebCodecs API. Instances expose `isVideoFrameTexture` for type detection.
+`KTX2Loader` now sends the headers configured with `setRequestHeader()` when fetching a KTX2 texture.
 
-## VOXLoader format and API changes (r182)
+### KTX2 sRGB compressed formats (r177)
 
-`VOXLoader` now accepts version 200 files, supports scene graphs, and uses greedy meshing. The former `VOXMesh` and `VOXData3DTexture` classes were replaced with functions, so code that instantiated those classes must update its construction pattern.
+`KTX2Loader` supports sRGB variants of ETC2, BCn, and ASTC 4×4.
 
-## WebGPU-aligned Draco data (r181)
+## glTF and Draco
 
-`DRACOLoader` now aligns decoded data for use with WebGPU.
+### Animation clip metadata in glTF (r180)
 
-## WebP glTF export and 16-bit KTX2 textures (r184)
+Store application metadata in `AnimationClip.userData` to preserve it when exporting a clip with `GLTFExporter` and loading it with `GLTFLoader`.
 
-`GLTFExporter` supports `EXT_texture_webp`, and `KTX2Loader` supports 16-bit unsigned-normalized RGBA formats.
+### glTF associations on cloned nodes (r177)
+
+`GLTFLoader` copies node associations when it clones nodes. Use `gltf.parser.associations` to look up the source glTF record for those loader-created clones. [#31051](https://github.com/mrdoob/three.js/pull/31051)
+
+### glTF export node order (r177)
+
+`GLTFExporter` writes parents before their children in the glTF node array. Resolve nodes through the file's references when consuming or comparing exports across versions. [#31125](https://github.com/mrdoob/three.js/pull/31125)
+
+### glTF meshopt compression (r183)
+
+`GLTFLoader` supports `KHR_meshopt_compression`. Register a meshopt decoder with `loader.setMeshoptDecoder(MeshoptDecoder)` before loading assets that require it.
+
+### Multi-scene glTF animations (r185)
+
+`GLTFExporter` improves handling of animation tracks that target objects across multiple exported scenes.
+
+### WebGPU-aligned Draco attributes (r181)
+
+`DRACOLoader` aligns the decoded attribute data for WebGPU, so geometry from the loader can be used without repacking its attributes for alignment.
+
+### WebP and AVIF textures in glTF (r176)
+
+`GLTFLoader` no longer checks whether the runtime can decode WebP or AVIF before loading textures in those formats.
+
+### WebP in glTF exports (r184)
+
+`GLTFExporter` can write WebP textures using `EXT_texture_webp`.
+
+## USD and MaterialX
+
+### Blender MaterialX imports (r179)
+
+The MaterialX node importer handles more of the graphs produced by Blender's MaterialX exporter. Retry Blender exports that failed to import on an earlier release. [#31439](https://github.com/mrdoob/three.js/pull/31439)
+
+### MaterialX graph loading (2026-10-three-release-notes)
+
+`MaterialXLoader` waits for subresources before resolving and exposes `setNodeResolver()` for custom node resolution. It supports scalar and vector displacement, `surface_unlit`, node-graph implementations, and the `hsvadjust`, `facingratio`, `triplanarprojection`, `randomfloat`, and `randomcolor` nodes.
+
+### USD animation and materials (r185)
+
+`USDLoader` preserves USDA animation timing metadata. `USDZExporter` supports animation, meshes with multiple materials, and basic normal scaling. Set `texture.userData.mimeType = 'image/png'` to request PNG for an exported texture.
+
+### USD import formats and asset support (r183)
+
+`USDLoader` loads `.usd` and `.usdc` files and supports animation, OpenPBR Surface materials, polygon holes, and external textures.
+
+### USD scene composition (r184)
+
+`USDLoader` honors `metersPerUnit` and supports Cube, Sphere, Cylinder, Cone, and Capsule prims, plus MaterialX `UsdPreviewSurface` materials. USD composition also supports camera and light prims.
+
+### USDZ hierarchy and names (r179)
+
+`USDZExporter` preserves the scene hierarchy in the export and uses object names.
+
+### USDZ parse callbacks (r185)
+
+`USDZLoader.parse()` accepts `onLoad` and `onError` callbacks.
+
+### USDZ visibility filter (r179)
+
+Set `onlyVisible` to `false` when a USDZ export should include hidden objects.
+
+```js
+const usdz = await exporter.parseAsync(scene, { onlyVisible: false });
+```
+
+## FBX, PLY, and point data
+
+### FBX custom texture loaders and embedded WebP
+
+**r177.** `FBXLoader` looks up custom texture loaders through its `LoadingManager`. Register these loaders with `manager.addHandler()` for the file names they handle.
+
+**r177.** `FBXLoader` recognizes the WebP MIME type for embedded images.
+
+### FBX Z-up conversion (r184)
+
+`FBXLoader` applies a coordinate-system correction when importing Z-up assets. Existing application-level orientation corrections can change the result after upgrading.
+
+### PCD binary field types (r177)
+
+`PCDLoader` decodes binary point data according to the field types in the PCD header.
+
+### PLY attribute types, custom properties, and rendering
+
+**r185.** `PLYLoader` uses the file's declared types when constructing buffer attributes. `PLYExporter` honors buffer attribute types and can export custom attributes.
+
+**r185.** Convert PLY `float64` or `double` attributes to `Float32BufferAttribute` before rendering. For exports that need `uchar` vertex colors, store the color attribute in a `Uint8Array`. [#33622](https://github.com/mrdoob/three.js/pull/33622) · [#33625](https://github.com/mrdoob/three.js/pull/33625)
+
+## SVG, CAD, voxel, font, and other assets
+
+### Absolute and relative G-code extrusion (r183)
+
+`GCodeLoader` recognizes `M82` for absolute extrusion and `M83` for relative extrusion. The selected mode controls how subsequent `E` values are interpreted.
+
+### Collada polygons and joint instances (r184)
+
+`ColladaLoader` reads `polygons` primitives and resolves `instance_joint` elements.
+
+### FontLoader text direction (r181)
+
+Fonts loaded with `FontLoader` support text direction when generating shapes, including for right-to-left text.
+
+### LDraw material reuse (r177)
+
+`LDrawLoader` retains previously loaded materials when loading a model, so later loads can reuse them.
+
+### MTL displacement textures (r174)
+
+`MTLLoader` recognizes `disp` entries and uses the referenced texture as the material's displacement map.
+
+### SVG materials and gradients (r185)
+
+`SVGLoader` adds material helpers and basic gradient support. Stroke widths now account for SVG scale transforms.
+
+### SVG use references (2026-10-three-release-notes)
+
+`SVGLoader` supports plain `href` on SVG reuse elements, as in `<use href="#symbol" />`.
+
+### VOX scene graphs, factories, and callback results
+
+**r182.** `VOXLoader` accepts version 200 files and supports scene graphs. The `VOXMesh` and `VOXData3DTexture` classes were replaced by factory functions, so update code that constructs or subclasses those types.
+
+**r182.** `VOXLoader.load()` now passes a result object containing a scene of parsed meshes to its `onLoad` callback.
+
+### VRML cameras (r183)
+
+`VRMLLoader` supports importing cameras from VRML scenes.

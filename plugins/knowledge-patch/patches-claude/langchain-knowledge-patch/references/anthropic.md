@@ -1,194 +1,98 @@
 # Anthropic Integration
 
-## Native schema enforcement
+## Schema enforcement and tool inputs
 
-`bind_tools(..., strict=True)` enables constrained, schema-valid tool
-arguments. Unsupported JSON Schema features produce a 400 response rather
-than falling back. For direct structured responses,
-`with_structured_output(..., method="json_schema")` selects native schema
-generation instead of the default function-calling method.
+### Native schema enforcement
 
-```python
-strict_model = model.bind_tools([book_flight], strict=True)
-structured_model = model.with_structured_output(Movie, method="json_schema")
-```
+On supported models with `langchain-anthropic>=1.1.0`, use `model.with_structured_output(Schema, method="json_schema")` for native JSON schema output. The default method uses function calling. For ordinary tool calls, `model.bind_tools(tools, strict=True)` enforces the tool input schema and rejects unsupported schema features with HTTP 400.
 
-## Tool input examples
+### Tool input examples
 
-Complex tools can attach valid argument examples through `BaseTool.extras`.
-The examples become provider tool metadata rather than model-visible tool
-parameters.
+Pass representative argument dictionaries in `@tool(extras={"input_examples": [...]})` to show the model how to populate a tool's parameters.
 
 ```python
-@tool(extras={"input_examples": [{"query": "weather", "location": "Oslo"}]})
-def search_weather(query: str, location: str) -> str:
-    return lookup(query, location)
+from langchain.tools import tool
+
+@tool(extras={"input_examples": [{"city": "Seattle", "units": "metric"}]})
+def forecast(city: str, units: str) -> str:
+    """Get a forecast for the given city and units."""
+    return f"Clear skies in {city} ({units})."
 ```
 
-## Fine-grained tool-argument streaming
+### Fine-grained tool argument streaming
 
-Enable `fine-grained-tool-streaming-2025-05-14` in `ChatAnthropic.betas` to
-receive large arguments incrementally as `input_json_delta` blocks.
-Concatenate each block's `partial_json`, but tolerate invalid or incomplete
-JSON, especially when generation reaches `max_tokens`.
+Initialize `ChatAnthropic` with `betas=["fine-grained-tool-streaming-2025-05-14"]` to receive `input_json_delta` blocks in `chunk.content`. Assemble each call's `partial_json` fragments before decoding and handle incomplete JSON if generation ends at the token limit.
 
-```python
-model = ChatAnthropic(
-    model="claude-sonnet-4-6",
-    betas=["fine-grained-tool-streaming-2025-05-14"],
-)
-```
+### Provider-specific response effort
 
-## Programmatic tool callers
+`ChatAnthropic(effort="medium", ...)` sets response effort on supported models. Omitting `effort` uses the same behavior as `"high"`. The available settings include `"low"`, `"medium"`, and `"high"`, with `"max"` restricted to models that support it.
 
-To let the server-side code sandbox call an application tool:
+## Tool execution and discovery
 
-1. Bind `code_execution_20250825`.
-2. Add `extras={"allowed_callers": ["code_execution_20250825"]}` to the
-   application tool.
-3. Enable the `advanced-tool-use-2025-11-20` beta.
+### Programmatic calls from code execution
 
-`reuse_last_container=True` carries the previous response's container into
-later calls automatically.
+With `langchain-anthropic>=1.3.0`, initialize the model with `betas=["advanced-tool-use-2025-11-20"]`. Pass `{"type": "code_execution_20250825", "name": "code_execution"}` alongside tools decorated with `@tool(extras={"allowed_callers": ["code_execution_20250825"]})` so code running in the container can call those tools. Set `reuse_last_container=True` on the model to carry container IDs forward from prior responses.
 
-```python
-@tool(extras={"allowed_callers": ["code_execution_20250825"]})
-def get_weather(location: str) -> str:
-    return lookup_weather(location)
-```
+### Client-side built-in tool definitions
 
-## Response effort
+Attach a native definition through `@tool(extras={"provider_tool_definition": tool_spec})` and pass the decorated executor to `create_agent`. For example, the memory definition is `{"type": "memory_20250818", "name": "memory"}`. When binding the native definition directly, execute `response.tool_calls` in the application and return a `ToolMessage` with the matching `tool_call_id`. Binding a built-in beta tool adds its required beta header automatically.
 
-`ChatAnthropic(effort=...)` accepts `"low"`, `"medium"`, `"high"`, or
-`"max"` to trade response depth for token use and latency. Omitting the value
-is equivalent to `"high"`; `"max"` is limited to Opus 4.6.
+### Files in server-side code execution
 
-## Citable retrieval results
+Bind `{"type": "code_execution_20250825", "name": "code_execution"}` with `langchain-anthropic>=1.0.3`. Upload with `client.beta.files.upload(file=...)` and put `{"type": "container_upload", "file_id": uploaded.id}` in the user message content. For downloads, look for file IDs in `block["content"]["content"]` inside `bash_code_execution_tool_result` blocks and pass each ID to `client.beta.files.download(file_id)`.
 
-A retrieval tool may return native `search_result` blocks with citations
-enabled. Resulting response text blocks carry citation locations and
-provenance. This applies to tool results as well as top-level document or
-search-result inputs.
+### Deferred tool discovery
+
+Bind `{"type": "tool_search_tool_regex_20251119", "name": "tool_search_tool_regex"}` or the BM25 variant with type `tool_search_tool_bm25_20251119` and name `tool_search_tool_bm25`. Include the actual tools in the same list and set `@tool(extras={"defer_loading": True})` on each tool that should load only after discovery.
+
+### Server-side remote MCP
+
+Configure `mcp_servers=[{"type": "url", "url": server_url, "name": "docs"}]` on `ChatAnthropic`, then pass `tools=[{"type": "mcp_toolset", "mcp_server_name": "docs"}]` to the invocation or agent. The toolset name must match the server entry. Set `authorization_token` in that entry when the server requires authentication.
+
+## Retrieval and citations
+
+### Citable documents and retrieval results
+
+Set `"citations": {"enabled": True}` on a user message's `document` block or on a `search_result` block in a user message or tool result. Read the resulting `citations` on text blocks in `response.content`. A retrieval tool can return a list of blocks in this format.
 
 ```python
 return [{
     "type": "search_result",
-    "title": doc.title,
-    "source": doc.source,
+    "title": "Leave policy",
+    "source": "Employee handbook",
+    "content": [{"type": "text", "text": "Submit leave requests in the HR portal."}],
     "citations": {"enabled": True},
-    "content": [{"type": "text", "text": doc.page_content}],
 }]
 ```
 
-## Prompt caching
+### Server-side web retrieval
 
-The default ephemeral cache lasts five minutes. Enable
-`extended-cache-ttl-2025-04-11` and set `"ttl": "1h"` on a content block for
-an hour-long entry. Runtime-dependent caching can instead pass
-`cache_control={"type": "ephemeral"}` to `invoke`; tool definitions accept
-the same metadata through `extras`.
+Bind `{"type": "web_fetch_20250910", "name": "web_fetch", "max_uses": 3}` to retrieve the contents of a specified page or PDF, or bind `{"type": "web_search_20250305", "name": "web_search", "max_uses": 3}` for search. Both tools can ground responses with citations.
+
+## Caching, context, and token usage
+
+### Prompt cache placement and lifetime
+
+Apply `cache_control={"type": "ephemeral"}` at invocation time, on a content block, or inside a tool's `extras`. In a conversation, mark the last content block of the latest user message so the next request can reuse the longest cached prefix. For a one-hour lifetime, enable `betas=["extended-cache-ttl-2025-04-11"]` and mark the block with `{"type": "ephemeral", "ttl": "1h"}`. Read hits and writes through `response.usage_metadata["input_token_details"]` using `cache_read` and `cache_creation`.
+
+### Clearing old tool results
+
+On `ChatAnthropic`, set `betas=["context-management-2025-06-27"]` and `context_management={"edits": [{"type": "clear_tool_uses_20250919"}]}` to clear old tool results from the provider's context. This configuration requires `langchain-anthropic>=0.3.21`.
+
+### Automatic context compaction
+
+With `langchain-anthropic>=1.3.0` and a supported model, set `betas=["compact-2026-01-12"]` and configure the edit below as `context_management`. Preserve the returned compaction blocks in the message history sent on subsequent turns.
 
 ```python
-model = ChatAnthropic(
-    model="claude-sonnet-4-6",
-    betas=["extended-cache-ttl-2025-04-11"],
-)
-block = {
-    "type": "text",
-    "text": long_text,
-    "cache_control": {"type": "ephemeral", "ttl": "1h"},
+context_management = {
+    "edits": [{"type": "compact_20260112", "trigger": {"type": "input_tokens", "value": 50000}}],
 }
 ```
 
-## Context edits and compaction
+### Counting tool definitions in a request
 
-`context_management` can remove old tool uses when the
-`context-management-2025-06-27` beta is enabled and a
-`clear_tool_uses_20250919` edit is configured.
+Pass `tools=[...]` to `ChatAnthropic.get_num_tokens_from_messages(messages, tools=[...])` to include tool definitions in the count from the server's token-counting API.
 
-Opus 4.6 separately supports server compaction with `compact-2026-01-12`.
-Retain returned compaction blocks in subsequent message history.
+### Token usage during streaming
 
-```python
-compact_model = ChatAnthropic(
-    model="claude-opus-4-6",
-    betas=["compact-2026-01-12"],
-    context_management={"edits": [{
-        "type": "compact_20260112",
-        "trigger": {"type": "input_tokens", "value": 50_000},
-    }]},
-)
-```
-
-## Client-side provider tools
-
-The bash, computer-use, text-editor, and memory specifications describe calls
-but do not execute them. The application must execute those calls and return
-correlated tool results.
-
-Decorate an executable LangChain tool with
-`extras["provider_tool_definition"]` so `create_agent` can run its loop, or
-use the supplied Anthropic middleware implementations. Binding a beta tool
-automatically adds its required beta header.
-
-```python
-spec = BetaToolBash20250124Param(name="bash", type="bash_20250124")
-
-@tool(extras={"provider_tool_definition": spec})
-def bash(command: str, restart: bool = False) -> str:
-    return sandbox.run(command, restart=restart)
-```
-
-## Server code execution and files
-
-`code_execution_20250825` runs in an internet-disabled server sandbox.
-`reuse_last_container=True` reuses its state across responses.
-
-Upload a file through the Anthropic Files API and send its ID in a
-`container_upload` block. Generated-file IDs in tool-result blocks can be
-downloaded through the same API.
-
-```python
-model = ChatAnthropic(
-    model="claude-sonnet-4-6",
-    reuse_last_container=True,
-)
-model = model.bind_tools([
-    {"type": "code_execution_20250825", "name": "code_execution"}
-])
-```
-
-## Remote MCP toolsets
-
-Remote MCP configuration has two parts: register URL servers in
-`ChatAnthropic(mcp_servers=...)`, then expose each server using an
-`mcp_toolset` whose `mcp_server_name` matches. A server entry may include an
-authorization token and restrict allowed tools.
-
-```python
-model = ChatAnthropic(
-    model="claude-sonnet-4-6",
-    mcp_servers=[{"type": "url", "url": server_url, "name": "docs"}],
-)
-model = model.bind_tools([
-    {"type": "mcp_toolset", "mcp_server_name": "docs"}
-])
-```
-
-## Regex and BM25 tool discovery
-
-Anthropic tool search provides regex (`tool_search_tool_regex_20251119`) and
-natural-language BM25 (`tool_search_tool_bm25_20251119`) variants. Mark
-catalog tools with `extras={"defer_loading": True}` so only tools found by the
-bound search tool enter context.
-
-```python
-@tool(extras={"defer_loading": True})
-def search_files(query: str) -> str:
-    return index.search(query)
-
-model = model.bind_tools([
-    {"type": "tool_search_tool_regex_20251119", "name": "tool_search_tool_regex"},
-    search_files,
-])
-```
+Streaming includes usage chunks by default. Set `stream_usage=False` on `ChatAnthropic` or pass it to `.stream()` to omit those chunks.

@@ -1,72 +1,48 @@
 # Upgrades and platform support
 
-## Migrate stored APIs before replacing CRDs
+## Stored API migration
 
-Changing repository YAML is not sufficient when Kubernetes etcd still stores
-objects under removed API versions. Run `flux migrate` while the old CRDs and
-controllers are still available, verify the migration, and then upgrade Flux.
+Run `flux migrate` before upgrading controllers and CRDs to move resources to
+stable APIs. The following APIs are removed from the CRDs:
 
-### Removed by the 2.7.0 CRDs
+| Source batch | Removed APIs |
+| --- | --- |
+| `2.7.0` | `source.toolkit.fluxcd.io/v1beta1`, `kustomize.toolkit.fluxcd.io/v1beta1`, `helm.toolkit.fluxcd.io/v2beta1`, `image.toolkit.fluxcd.io/v1beta1`, `notification.toolkit.fluxcd.io/v1beta1` |
+| `2.8.0` | `source.toolkit.fluxcd.io/v1beta2`, `kustomize.toolkit.fluxcd.io/v1beta2`, `helm.toolkit.fluxcd.io/v2beta2` |
+| `2.9.0` | `image.toolkit.fluxcd.io/v1beta2`, `notification.toolkit.fluxcd.io/v1beta2` |
 
-- `source.toolkit.fluxcd.io/v1beta1`
-- `kustomize.toolkit.fluxcd.io/v1beta1`
-- `helm.toolkit.fluxcd.io/v2beta1`
-- `image.toolkit.fluxcd.io/v1beta1`
-- `notification.toolkit.fluxcd.io/v1beta1`
+## Repository, CRD, and managed-fields updates
 
-### Removed by the 2.8.0 CRDs
+### Repository manifest migration
 
-- `source.toolkit.fluxcd.io/v1beta2`
-- `kustomize.toolkit.fluxcd.io/v1beta2`
-- `helm.toolkit.fluxcd.io/v2beta2`
+Source batch: `2.9.4`.
 
-### Removed by the 2.9.0 CRDs
+The 2.9.4 CLI can migrate checked-in manifests to the Flux 2.9 APIs. Run `flux migrate -f ./manifests` on your repository's manifest directory.
 
-- `image.toolkit.fluxcd.io/v1beta2`
-- `notification.toolkit.fluxcd.io/v1beta2`
+### Required CRD updates
 
-When migrating GCR Receivers for 2.9, also add `email` and `audience` to the
-referenced Secret. These values are required in addition to the API migration.
+Source batch: `2.9.4`.
 
-## Migrate repository manifests
+Update the ArtifactGenerator and ImageUpdateAutomation CRDs together with their controllers when upgrading to Flux 2.9.4. Both CRD schemas changed.
 
-Since 2.9.4, `flux migrate -f` can migrate Flux manifests in a repository to
-the 2.9 APIs. Use this for declarative files, while plain `flux migrate`
-handles live stored resources.
+### Managed-fields API version migration
 
-## Upgrade CRDs with controllers
+Source batch: `2.9.4`.
 
-Do not upgrade a controller while leaving its CRD schema behind. Flux 2.9.4
-changes both the `ArtifactGenerator` and `ImageUpdateAutomation` schemas;
-apply the matching CRDs together with source-watcher and
-image-automation-controller.
+Flux 2.8.6 introduced the kustomize-controller flag `--feature-gates=MigrateAPIVersion=true` to migrate API versions recorded in resources' managed fields.
 
-The same release marks Flux CRDs with
-`kustomize.toolkit.fluxcd.io/substitute: disabled`. Keep that annotation so
-post-build substitution cannot rewrite `${...}` text embedded in CRD schemas.
+## Platform compatibility and end of life
 
-## Managed-field API versions
-
-The kustomize-controller `MigrateAPIVersion` feature gate, added in 2.9.4,
-migrates API versions recorded in managed-field entries. Enable it on the
-controller when those entries must be updated:
-
-```shell
---feature-gates=MigrateAPIVersion=true
-```
-
-This is separate from migrating object manifests and stored resource APIs.
-
-## Platform support matrix
-
-Flux supports the latest three Kubernetes minor versions. Match the Flux
-release to a supported cluster version instead of assuming newer Kubernetes
-minors are automatically covered.
-
-| Flux release | Kubernetes | OpenShift | Newly end-of-life Flux line |
+| Source batch | Supported Kubernetes | Supported OpenShift | Flux release reaching end of life |
 | --- | --- | --- | --- |
-| 2.5.0 | 1.30–1.32 | 4.17 | 2.2 |
-| 2.6.0 | 1.31–1.33 | 4.18 | 2.3 |
-| 2.7.0 | 1.32–1.34 | 4.19 | 2.4 |
-| 2.8.0 | 1.33–1.35 | 4.20 | 2.5 |
-| 2.9.0 | 1.34–1.36 | 4.21 | 2.6 |
+| `2.5.0` | 1.30 through 1.32 | 4.17 | 2.2 |
+| `2.6.0` | 1.31 through 1.33 | 4.18 | 2.3 |
+| `2.7.0` | 1.32 through 1.34 | 4.19 | 2.4 |
+| `2.8.0` | 1.33 through 1.35 | 4.20 | 2.5 |
+| `2.9.0` | 1.34 through 1.36 | 4.21 | 2.6 |
+
+### Supported Kubernetes versions
+
+Source batch: `2026-10-fluxcd-flux2-release-notes`.
+
+Flux 2.10 supports Kubernetes 1.35 starting at 1.35.2, 1.36 starting at 1.36.1, and 1.37 starting at 1.37.0.

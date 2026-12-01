@@ -1,109 +1,101 @@
 # Security, Access Control, and TLS
 
-## Attribute-based access control
+## Access-control rules and privileges
 
-### Tag native and linked LDAP users (2026.06.0)
+### Privileges for server management procedures
 
-ABAC applies to native users and native linked LDAP users as well as externally
-authenticated SSO users. Administrators can attach metadata tags to native
-DBMS users and reference those tags in ABAC rules for dynamic role assignment.
-Grant the specific privilege required to manage those tags:
+Since 5.23, grant `SERVER MANAGEMENT` to roles that call `dbms.cluster.cordonServer()`, `dbms.cluster.setAutomaticallyEnableFreeServers()`, or `dbms.cluster.uncordonServer()`. Relying on admin privilege for these calls is deprecated. For example, run `GRANT SERVER MANAGEMENT ON DBMS TO cluster_ops` for an existing role.
 
-```text
-DBMS USER METADATA MANAGEMENT
-```
+### Invalid privilege revocations (2025.06)
 
-### Reject unsupported UDF-based PBAC rules (2026.06.0)
+Cypher 25 raises an error when `REVOKE` targets a privilege that cannot exist.
 
-A user-defined function can no longer be defined as part of a Property-Based
-Access Control privilege. The combination is unsupported and did not enforce
-the behavior implied by its definition. Express the policy without a UDF.
+### Retrying temporal PBAC privilege commands (2026.04.0)
 
-## Authentication and OIDC
+Repeating the same `GRANT` or `REVOKE` for a property-based access control privilege containing a temporal function now succeeds with a warning that no changes were made. The second command previously raised an error.
 
-### Move OIDC clients to PKCE (2026.06.0)
+### Time functions in auth rules (2026.05.0)
 
-`dbms.security.oidc.<provider>.auth_flow` accepts PKCE and Implicit, with PKCE
-as the default. Implicit flow is deprecated and will be removed; migrate
-clients and configuration to PKCE.
+An invalid time function in an auth rule now raises an error when the rule is created.
 
-The settings `dbms.security.oidc.<provider>.auth_params` and
-`dbms.security.oidc.<provider>.client_id` are also deprecated. Do not build new
-configuration around them.
+### User-defined functions in PBAC privileges (2026.06.0)
 
-### Validate time functions when creating auth rules (2026.05.0)
+Privilege definitions for property-based access control now reject user-defined functions.
 
-Creating an auth rule with an invalid time function now fails immediately. Do
-not expect the error to be deferred until authorization-time evaluation.
+### ABAC for native and LDAP-linked users (2026.06.0)
 
-## Privilege administration
+Attribute-based access control now supports native users and native users linked to LDAP. Administrators can use DBMS user metadata management privileges to assign tags to native users and reference those tags in ABAC rules for dynamic role assignment.
 
-### Grant server-management procedures precisely
+### PBAC reads in Infinigraph (2026.07.0)
 
-The following procedures now require `SERVER MANAGEMENT`:
+Infinigraph supports property-based access control (PBAC) `READ` privileges on sharded property databases.
 
-- `dbms.cluster.cordonServer()`
-- `dbms.cluster.setAutomaticallyEnableFreeServers()`
-- `dbms.cluster.uncordonServer()`
+## OIDC authentication
 
-Running them under a general admin privilege is deprecated. Grant the specific
-privilege to callers that still use the procedures, and note that
-`dbms.cluster.uncordonServer()` itself is being replaced by `ENABLE SERVER`.
+### OIDC provider configuration
 
-### Handle impossible revocations as errors (2025.06)
+The per-provider setting `dbms.security.oidc.<provider>.auth_params` is deprecated as of 5.0, and `dbms.security.oidc.<provider>.client_id` is deprecated as of 5.19.
 
-Revoking a privilege that cannot exist now raises an error. Administrative
-automation must not treat that request as an idempotent no-op.
+### OIDC Implicit flow deprecation (2026.06.0)
 
-## TLS key exchange and cipher suites
+The Implicit option for `dbms.security.oidc.<provider>.auth_flow` is deprecated and will be removed. Configure OIDC SSO to use the default authorization code flow with PKCE.
 
-### Enable the post-quantum hybrid only with a capable provider (2026.05.0)
+## TLS certificates, ciphers, and keys
 
-TLS backed by OpenSSL provider 3.5 or later can use `X25519MLKEM768`, a hybrid
-key exchange combining X25519 with ML-KEM-768. Verify the active provider
-version before selecting it.
+### TLS hostname verification
 
-### Do not assume CBC suites remain enabled
+`dbms.ssl.policy.*.verify_hostname` now defaults to `true`. Certificates must match the hostnames used to connect when verification is enabled.
 
-From 2025.10, Neo4j excludes four insecure Java 21 CBC suites from its
-defaults:
+### CBC cipher-suite removal and explicit configuration
 
-```text
-TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384
-TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256
-TLS_DHE_RSA_WITH_AES_256_CBC_SHA256
-TLS_DHE_RSA_WITH_AES_128_CBC_SHA256
-```
+Update cipher lists for 2025.01, which drops `TLS_ECDHE_RSA_WITH_AES_256_CBC_SHA384`, `TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA256`, `TLS_DHE_RSA_WITH_AES_256_CBC_SHA256`, and `TLS_DHE_RSA_WITH_AES_128_CBC_SHA256`.
 
-They remain available only when explicitly configured. Prefer modern suites
-instead of restoring them for general compatibility.
+In 2025.10, deployments that need these four Java 21 CBC cipher suites can enable them by explicitly configuring the suites and referencing that configuration in their TLS setup. [SSL framework changes](https://neo4j.com/docs/operations-manual/current/changes-2025-2026/#ssl-framework-changes)
 
-### Prepare for hostname verification on upgrade
+### Hybrid post-quantum TLS (2026.05.0)
 
-`dbms.ssl.policy.*.verify_hostname` now defaults to `true` rather than
-`false`. Verify that peer certificates cover the configured and advertised
-hostnames. An existing explicit value remains authoritative.
+The OpenSSL provider at version 3.5 or later supports the `X25519MLKEM768` hybrid TLS key exchange, which combines X25519 with ML-KEM-768.
 
-## Private keys
+### Legacy RSA private keys
 
-### Replace legacy PKCS #1 RSA keys
+PKCS #1 RSA private keys are deprecated as of 5.0. Identify them by the PEM header `-----BEGIN RSA PRIVATE KEY-----`.
 
-Neo4j can still load a key with this header:
+## Security log collection
 
-```text
------BEGIN RSA PRIVATE KEY-----
-```
+### Fleet Manager security logs (2026.04.0)
 
-That PKCS #1 form is deprecated and will be removed. Replace server keys with
-a supported format before removal rather than relying on the compatibility
-loader.
+To view a self-managed Enterprise Edition deployment’s security logs in the Aura console Security Log Analyzer, register the deployment with Fleet Manager and opt in to security log collection.
 
-## Security-log collection (2026.04.0)
+## Bundled dependency security updates
 
-A self-managed Enterprise Edition deployment can send security logs for
-display in the Aura console Security Log Analyzer. The deployment must be
-registered with Fleet Manager, and log collection is disabled until an
-administrator explicitly opts in.
+### Netty security upgrade (5.26.26)
 
-Treat registration and log collection as separate controls; registration
-alone does not authorize collection.
+Version 5.26.26 bundles Netty `4.1.133.Final` to address CVE-2026-42579.
+
+### Netty security upgrade (2026.06.0-update-2)
+
+Version 2026.06.0 bundles Netty `4.2.15.Final` to address 22 CVEs. [Netty release advisory](https://netty.io/news/2026/06/01/4-2-15-Final.html)
+
+### Netty in 5.26.27
+
+Version 5.26.27 bundles Netty `4.1.135.Final`, which addresses multiple CVEs. [5.26.27 release notes](https://neo4j.com/release-notes/database/neo4j-5-26-27/)
+
+### Log4j security upgrade (5.26.26)
+
+Version 5.26.26 upgrades Log4j from `2.25.3` to `2.25.4` to mitigate CVE-2026-34480, CVE-2026-34478, CVE-2026-34477, and CVE-2026-34481.
+
+### Log4j in 5.26.29
+
+Version 5.26.29 bundles Log4j `2.26.1` to address CVE-2026-49844. [5.26.29 release notes](https://neo4j.com/release-notes/database/neo4j-5-26-29/)
+
+### Bouncy Castle in 5.26.30
+
+Version 5.26.30 bundles Bouncy Castle `1.85` to address CVE-2025-14813, CVE-2026-0636, and CVE-2026-5588. [5.26.30 release notes](https://neo4j.com/release-notes/database/neo4j-5-26-30/)
+
+### Shiro security upgrade (2026.07.0)
+
+The distribution bundles Shiro `2.2.1` to address CVE-2026-49268. [Security advisory](https://github.com/advisories/GHSA-x96m-rh44-vgv8)
+
+### Graph Data Science Guava security update (2026-11-neo4j-release-notes)
+
+Graph Data Science 2026.10.2 upgrades Guava from `33.5.0-jre` to `33.7.2-jre` to address CVE-2026-102554.

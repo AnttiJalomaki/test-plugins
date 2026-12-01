@@ -1,135 +1,98 @@
 # Telemetry and Observability
 
-Use this reference for tracing providers, metrics behavior, access logs,
-dashboards, baggage, and telemetry identity.
+## Tracing provider migrations and span configuration
 
-## Contents
+### OpenCensus and Lightstep migration
 
-- [Provider and dashboard migrations](#provider-and-dashboard-migrations)
-- [Workload and application identity](#workload-and-application-identity)
-- [Tracing](#tracing)
-- [Metrics](#metrics)
-- [Logs and file output](#logs-and-file-output)
-- [Telemetry custom values](#telemetry-custom-values)
+The Istio 1.25 upgrade guide records the removal of OpenCensus tracing support after Envoy removed its OpenCensus tracing extension (upgrade-1.25). The 1.26 upgrade guide schedules removal of the Lightstep and OpenCensus telemetry providers (upgrade-1.26). The 1.27 upgrade guide confirms removal of both providers (upgrade-1.27). Migrate configurations using either to the OpenTelemetry provider before upgrading.
 
-## Provider and dashboard migrations
+### Separate gateway tracing spans
 
-### Grafana dashboard minimum version (upgrade-1.25)
+(1.26.0) Set `PILOT_SPAWN_UPSTREAM_SPAN_FOR_GATEWAY=true` on istiod to separate tracing spans for the server and client sides of a gateway request; the setting defaults to `false` in this release.
 
-The dashboards shipped with Istio 1.25 require Grafana 7.2 or later.
+(1.28.0) Gateway requests produce separate upstream trace spans by default. Set `PILOT_SPAWN_UPSTREAM_SPAN_FOR_GATEWAY=false` on Istiod to restore the previous behavior.
 
-### OpenCensus support removed (upgrade-1.25)
+### Disable trace context propagation (1.30.0)
 
-Istio no longer supports OpenCensus tracing because Envoy removed its
-OpenCensus tracing extension. Migrate OpenCensus configuration to OpenTelemetry
-before upgrading.
+Set `disableContextPropagation: true` in a `Telemetry` tracing rule to stop forwarding trace context headers while continuing to report spans.
 
-### Lightstep telemetry provider removal (upgrade-1.26)
+```yaml
+spec:
+  tracing:
+  - disableContextPropagation: true
+```
 
-The Lightstep telemetry provider, deprecated since Istio 1.22, is scheduled for
-removal in Istio 1.27. Migrate Lightstep provider configuration to OpenTelemetry
-before upgrading to 1.27.
+### OpenTelemetry service attributes (1.30.0)
 
-### Regenerate bundled Grafana dashboards (upgrade-1.27)
+Set `serviceAttributeEnrichment: OTEL_SEMANTIC_CONVENTIONS` on the `OpenTelemetryTracingProvider` in `MeshConfig` to derive `service.name` using the OpenTelemetry Kubernetes conventions. Injection also sets `service.namespace`, `service.version`, and `service.instance.id` in `OTEL_RESOURCE_ATTRIBUTES` and enables the Environment resource detector.
 
-After upgrading, regenerate Istio's bundled Grafana dashboards to receive fixed
-cross-dashboard links. Dashboard UIDs are explicitly defined so the links
-remain stable.
+### Zipkin B3 and W3C propagation (1.28.0)
 
-## Workload and application identity
+Set `trace_context_option: USE_B3_WITH_W3C_PROPAGATION` on the Zipkin provider in `MeshConfig.extensionProviders`. The proxy extracts B3 first, falls back to W3C `traceparent`, and injects both formats upstream.
 
-### Telemetry workload-name override (1.25.0)
+### Zipkin export timeout and headers (1.29.0)
 
-Set `service.istio.io/workload-name` on a `Pod` or `WorkloadEntry` to override
-the workload name reported in telemetry. A `WorkloadEntry` created from a
-`WorkloadGroup` falls back to the group name.
+The Zipkin provider in `MeshConfig.extensionProviders` now accepts `timeout` for requests to the collector and `headers` for custom HTTP headers. Header values can be supplied directly or read from environment variables.
 
-### Workload identity tags in waypoint traces (1.29.0)
+### Formatter tracing tags (1.29.0)
 
-Waypoint spans include `istio.source_workload`, `istio.source_namespace`,
-`istio.destination_workload`, and `istio.destination_namespace`, along with
-other peer tags. Upstream and downstream spans also expose
-`istio.downstream.workload`, `istio.downstream.namespace`,
-`istio.upstream.workload`, and `istio.upstream.namespace`.
+Tracing custom tags in the `Telemetry` API now support the `Formatter` type for deriving tag values from proxy format expressions.
 
-### Application-label metric fallbacks (1.30.0)
+### Waypoint trace workload tags (1.29.0)
 
-For `source_app` and `destination_app`, Istio checks `app`, then
-`app.kubernetes.io/name`, then `service.istio.io/canonical-name`. Workloads
-without the legacy `app` label can therefore populate application metrics.
+Waypoint spans now include `istio.source_workload`, `istio.source_namespace`, `istio.destination_workload`, and `istio.destination_namespace`. They also expose the hop-specific tags `istio.downstream.workload`, `istio.downstream.namespace`, `istio.upstream.workload`, and `istio.upstream.namespace`.
 
-## Tracing
+## Workload labels and multicluster telemetry
 
-### Separate upstream gateway tracing spans (1.26.0)
+### Workload names in telemetry (1.25.0)
 
-Set `PILOT_SPAWN_UPSTREAM_SPAN_FOR_GATEWAY=true` to separate server- and
-client-side gateway tracing spans. It defaults to `false` in 1.26, although the
-release notes state that this will become the default later.
+Set `service.istio.io/workload-name` on a `Pod` or `WorkloadEntry` to override its reported telemetry workload name. A `WorkloadEntry` created by a `WorkloadGroup` can now fall back to the group name.
 
-### Upstream gateway spans enabled by default (1.28.0)
+### Application metric label precedence (1.30.0)
 
-`PILOT_SPAWN_UPSTREAM_SPAN_FOR_GATEWAY` defaults to `true`.
+When populating `source_app` and `destination_app`, Istio checks `app` first, then `app.kubernetes.io/name`, then `service.istio.io/canonical-name`.
 
-### Dual B3 and W3C propagation for Zipkin (1.28.0)
+### mTLS with telemetry labels disabled (1.27.0)
 
-Set `trace_context_option: USE_B3_WITH_W3C_PROPAGATION` on a Zipkin provider in
-`MeshConfig.extensionProviders` to prefer extracted B3 headers, fall back to W3C
-`traceparent`, and inject both formats upstream.
+Setting `PILOT_ENABLE_TELEMETRY_LABEL=false` or `PILOT_ENDPOINT_TELEMETRY_LABEL=false` now preserves the configured mTLS behavior.
 
-### Ambient cross-network baggage telemetry (1.29.0)
+### Ambient cross-network telemetry (1.29.0)
 
-Set `AMBIENT_ENABLE_BAGGAGE=true` on Pilot to enable waypoint-generated baggage
-so cross-network metrics receive source and destination labels. Waypoint
-support is off by default. ztunnel baggage is on by default and is controlled
-with ztunnel's `ENABLE_RESPONSE_BAGGAGE`.
+Set `AMBIENT_ENABLE_BAGGAGE=true` on Istiod to enable waypoint-generated baggage for source and destination metric labels across networks. This alpha feature is off by default for waypoints, while ztunnel response baggage is on by default and controlled by `ENABLE_RESPONSE_BAGGAGE` on ztunnel.
 
-### Zipkin request timeout and headers (1.29.0)
+### Baggage telemetry with TLS or PROXY (1.30.0)
 
-`MeshConfig.extensionProviders` entries for Zipkin accept `timeout` and
-`headers`. Headers may contain direct values or environment-variable
-references, enabling collector authentication and metadata without hard-coded
-credentials.
+Routes with TLS or PROXY traffic policies now skip baggage-based peer metadata discovery. Expect potentially incomplete peer telemetry on those routes in multicluster deployments.
 
-### Independent trace-context propagation control (1.30.0)
+### Waypoint telemetry for cross-namespace Services (2026-11-istio-release-notes)
 
-The Telemetry tracing API's `disableContextPropagation` field disables
-propagation headers such as `X-B3-*` and `traceparent` without disabling span
-reporting.
+In 1.30.8 and 1.31.4, a `Telemetry` resource in the waypoint's namespace selected by `targetRefs` or `selector` applies to Services the waypoint handles in other namespaces.
 
-### OpenTelemetry service attribute enrichment (1.30.0)
+### Native Prometheus histograms (2026-11-istio-release-notes)
 
-Set `serviceAttributeEnrichment: OTEL_SEMANTIC_CONVENTIONS` on an
-`OpenTelemetryTracingProvider` to derive `service.name` using OpenTelemetry's
-Kubernetes fallback chain. Istio also injects `service.namespace`,
-`service.version`, and `service.instance.id` as `OTEL_RESOURCE_ATTRIBUTES` and
-enables Envoy's Environment resource detector.
+In 1.32.0, the pilot-agent metrics merger passes through Prometheus protobuf when the scraper requests it, preserving native histograms. `istio_agent_scrape_format_total` counts scrapes by negotiated format.
 
-### Baggage metadata limitation for TLS and PROXY routes (1.30.0)
+### Remote-cluster synchronization metric (1.29.0)
 
-Baggage-based peer metadata discovery is disabled on routes with TLS or PROXY
-traffic policies to avoid interference. Multicluster telemetry for these routes
-can have incomplete peer metadata.
+The Istiod gauge `istiod_remote_cluster_sync_status` reports the synchronization status of remote clusters.
 
-## Metrics
+## Metric timing, compression, and capacity
 
-### Stats eviction configuration migration (upgrade-1.28)
+### Per-pod stats timing and duration values
 
-Pilot environment variables `METRIC_ROTATION_INTERVAL` and
-`METRIC_GRACEFUL_DELETION_INTERVAL` are removed. Configure the stats eviction
-API with the `sidecar.istio.io/statsEvictionInterval` pod annotation.
+(1.28.0) Use the pod annotations `sidecar.istio.io/statsFlushInterval` and `sidecar.istio.io/statsEvictionInterval` to control when a sidecar flushes and evicts stats.
 
-### Per-pod stats flush interval (1.28.0)
+(2026-09-istio-release-notes) In 1.30.5 and 1.31.1, the `sidecar.istio.io/statsFlushInterval` pod annotation accepts values such as `1m` and `250ms` without generating an invalid Envoy bootstrap.
 
-Use `sidecar.istio.io/statsFlushInterval` to configure a pod's stats flush
-interval.
+### Metric expiry and eviction migration
 
-### Envoy metrics compression configuration (upgrade-1.29)
+(1.28.0) Replace metric-expiry settings with `StatsEviction` in the proxy bootstrap configuration.
 
-HTTP compression for Envoy's `prometheus_stats` endpoint defaults to enabled
-through `ProxyConfig.statsCompression`, negotiating Brotli, gzip, or Zstandard
-according to the client request. Replace the removed
-`sidecar.istio.io/statsCompression` annotation with the global option or a
-per-pod override:
+(upgrade-1.28) Istio 1.28 removes the Pilot environment variables `METRIC_ROTATION_INTERVAL` and `METRIC_GRACEFUL_DELETION_INTERVAL`. Use the `sidecar.istio.io/statsEvictionInterval` pod annotation in their place.
+
+### Envoy stats compression configuration
+
+(1.29.0; upgrade-1.29) Istio 1.29 removes the `sidecar.istio.io/statsCompression` annotation. Move its settings to `ProxyConfig.statsCompression`, using `proxy.istio.io/config` for per-pod overrides. HTTP compression of the Envoy metrics endpoint is enabled by default and offers Brotli, gzip, and Zstandard based on the encodings the client accepts. To disable compression for one pod, set this annotation on the pod:
 
 ```yaml
 metadata:
@@ -138,36 +101,28 @@ metadata:
       statsCompression: false
 ```
 
-### Circuit-breaker remaining metrics disabled by default (upgrade-1.29)
+### Remaining circuit-breaker capacity metrics
 
-Istio no longer enables Envoy's circuit-breaker `TrackRemaining` metrics by
-default. Set `DISABLE_TRACK_REMAINING_CB_METRICS=false` in istiod, or select
-legacy behavior through the compatibility-version feature, to retain them.
+(1.29.0; upgrade-1.29) Tracking of remaining circuit-breaker capacity is disabled by default. Set `DISABLE_TRACK_REMAINING_CB_METRICS=false` on Istiod to keep tracking it, following the explicit upgrade instruction. Istio's compatibility version setting can also restore legacy tracking.
 
-### Remote-cluster synchronization metric (1.29.0)
+## Access logs, file buffering, and dashboards
 
-Pilot exposes the `istiod_remote_cluster_sync_status` gauge for monitoring
-remote-cluster synchronization.
+### Empty values in file access logs (1.26.0)
 
-## Logs and file output
+Set `omit_empty_values` on the `EnvoyFileAccessLog` provider to omit empty values from file access logs.
 
-### Deprecated Envoy logs skipped by default (1.25.0)
+### Envoy file output buffering (1.29.0)
 
-Envoy deprecated logs are skipped by default. Set
-`ENVOY_SKIP_DEPRECATED_LOGS=false` to enable them.
+`ProxyConfig` now supports configuring the Envoy file flush interval and buffer settings.
 
-### Empty-value omission in file access logs (1.26.0)
+### Deprecated Envoy logs (1.25.0)
 
-The Telemetry API's `EnvoyFileAccessLog` provider supports
-`omit_empty_values`.
+Envoy skips deprecated log messages by default. Set `ENVOY_SKIP_DEPRECATED_LOGS=false` to enable them.
 
-### Envoy file output buffering controls (1.29.0)
+### Grafana dashboard minimum version (upgrade-1.25)
 
-`ProxyConfig` can customize Envoy's file flush interval and buffer
-configuration.
+The dashboards bundled with Istio 1.25 require Grafana 7.2 or later.
 
-## Telemetry custom values
+### Regenerate bundled Grafana dashboards (upgrade-1.27)
 
-### Formatter telemetry custom tags (1.29.0)
-
-Custom tags in the Telemetry API support the `Formatter` type.
+Regenerate Istio's bundled Grafana dashboards after upgrading to 1.27 to pick up the explicit dashboard UIDs that keep links between dashboards stable.

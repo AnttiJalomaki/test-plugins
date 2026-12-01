@@ -1,59 +1,37 @@
 # Embedded Swift
 
-Embedded Swift additions from batches `6.2` and `6.3-embedded-and-c`.
+## Library types, formatting, and key paths
 
-## Contents
+### Embedded Swift library coverage (6.2)
 
-- [Standard library coverage](#standard-library-coverage)
-- [Restriction diagnostics](#restriction-diagnostics)
-- [MMIO tooling](#mmio-tooling)
-- [LLDB inspection](#lldb-inspection)
-- [Object-file control](#object-file-control)
-- [Linkage and definition visibility](#linkage-and-definition-visibility)
+Embedded Swift supports the full `String` API, existential values (`any`) for class-constrained protocols, and the `InlineArray` and `Span` types.
 
-## Standard library coverage
+### Floating-point descriptions in Embedded Swift (6.3-embedded-and-c)
 
-Swift 6.2 Embedded Swift supports the full `String` API, existential `any` types for class-constrained protocols, and the `InlineArray` and `Span` types.
+Floating-point types such as `Float` and `Double` now expose `description` and `debugDescription` in Embedded Swift, so their values can be formatted as strings.
 
-Since 6.3, the Embedded standard library subset also includes `description` and `debugDescription` for floating-point types such as `Float` and `Double`.
+### Key paths in Embedded Swift
 
-## Restriction diagnostics
-
-The `EmbeddedRestrictions` diagnostic group warns about constructs that Embedded Swift does not support, including untyped throws and calls to generic functions on existential values. It is enabled by default for Embedded Swift. Apply it to an ordinary build to check compatibility before switching build modes.
-
-```sh
-swiftc -Wwarning EmbeddedRestrictions Sources/App.swift
-```
+Swift (next) supports key paths in Embedded Swift, including key paths that survive compile-time evaluation. Capturing a runtime value, such as a subscript index, can allocate, and the `KeyPathAllocation` diagnostic group identifies those sites.
 
 ```swift
-swiftSettings: [
-    .treatWarning("EmbeddedRestrictions", as: .warning),
-]
+struct Point { var x: Int }
+let x: KeyPath<Point, Int> = \Point.x
 ```
 
-## MMIO tooling
+## Checking restrictions and controlling emitted symbols
 
-Swift MMIO 0.1.x adds `svd2swift` and a SwiftPM plugin that generate MMIO interfaces from CMSIS SVD files, either manually or during a build.
+### Embedded restriction warnings in regular builds (6.3-embedded-and-c)
 
-Its SVD2LLDB plugin addresses registers by device name and can decode fields visually:
+The `EmbeddedRestrictions` group diagnoses constructs such as untyped `throws` and passing existential values to generic functions. Embedded builds enable it by default. In a regular build, pass `-Wwarning EmbeddedRestrictions` to the Swift compiler or add the group to the target's SwiftPM settings.
 
-```text
-svd decode TIMER0.CR 0x0123_4567 --visual
+```swift
+swiftSettings: [.treatWarning("EmbeddedRestrictions", as: .warning)]
 ```
 
-## LLDB inspection
+### Object-file sections and declaration emission (6.3-embedded-and-c)
 
-LLDB's `memory read` accepts `-t` with a Swift type to render an arbitrary address as that value.
-
-```text
-(lldb) memory read -t MyMessage 0x000000016fdfe970
-```
-
-Improved DWARF and LLDB support also makes `Array`, `Dictionary`, nested generic aliases, and `InlineArray` inspectable in Embedded Swift core dumps without a live expression evaluator.
-
-## Object-file control
-
-Use `@section` to place a global in a named object-file section and `@used` to force an entity to be emitted even when it appears unused. Choose platform-specific section names with the `objectFormat` condition for `ELF`, `COFF`, `MachO`, or `Wasm`.
+Use `@section` to place a global in a named object-file section and `@used` to emit a declaration even when it appears unused. Use `#if objectFormat(...)` to select section names for `ELF`, `MachO`, `COFF`, or `Wasm`.
 
 ```swift
 #if objectFormat(ELF)
@@ -62,11 +40,31 @@ Use `@section` to place a global in a named object-file section and `@used` to f
 @section("__DATA,mysection")
 #endif
 @used
-let linkerEntry: Int = 42
+let myLinkerSetEntry: Int = 42
 ```
 
-## Linkage and definition visibility
+### Embedded library linkage (6.3-embedded-and-c)
 
-Imported Embedded Swift module symbols are emitted as weak definitions. The linker can therefore deduplicate diamond dependencies without the older `-mergeable-symbols` and `-emit-empty-object-file` workarounds.
+Embedded Swift now lets the linker coalesce definitions from a module shared by multiple dependencies, removing the need for the `-mergeable-symbols` and `-emit-empty-object-file` workarounds for diamond dependencies. Apply `@export(interface)` to a function to expose a callable symbol while withholding the function body from clients.
 
-Use `@export(implementation)` when clients may emit, specialize, or inline a definition. It supersedes `@_alwaysEmitIntoClient`. Use `@export(interface)` to expose only a callable symbol while hiding its definition from clients, including in Embedded Swift.
+## Register interfaces and debugger inspection
+
+### SVD-based register generation and debugging (6.3-embedded-and-c)
+
+Swift MMIO 0.1.x can generate register interfaces from CMSIS SVD files with the `svd2swift` command or its SwiftPM build plugin. The SVD2LLDB plugin addresses registers by name and can decode their bit fields visually. [Build plugin setup](https://swiftpackageindex.com/apple/swift-mmio/documentation/svd2swift/usingsvd2swiftplugin) · [SVD2LLDB](https://swiftpackageindex.com/apple/swift-mmio/documentation/svd2lldb)
+
+```text
+(lldb) svd decode TIMER0.CR 0x0123_4567 --visual
+```
+
+### Embedded Swift inspection in LLDB (6.3-embedded-and-c)
+
+Use `memory read -t` with a Swift type to interpret bytes at an address. LLDB can also inspect `Array` and `Dictionary` values in Embedded Swift core dumps using debug information and can display `InlineArray` values.
+
+```text
+(lldb) memory read -t MyMessage 0x000000016fdfe970
+```
+
+### Armv7-M exception backtraces (6.3-embedded-and-c)
+
+LLDB's `bt` can unwind through an Armv7-M exception frame to show where the interrupted program was executing.

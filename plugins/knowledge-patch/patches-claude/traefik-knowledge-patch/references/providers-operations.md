@@ -1,77 +1,185 @@
 # Providers and operations
 
-## Use systemd socket activation
+## Docker, Swarm, and label-based backends
 
-Systemd can own listening sockets and pass them to Traefik (3.1.0). Socket
-activation also covers UDP routing (3.4.0). Keep socket unit addresses and
-Traefik entry points aligned, and test process restarts without recreating the
-socket.
+### Docker and Swarm endpoint authentication
 
-## Connect Docker and Swarm safely
+*Attribution: 3.2.0.*
 
-Docker and Swarm providers support HTTP Basic Authentication for protected
-provider endpoints (3.2.0). Docker and Swarm later auto-negotiate the Docker API
-version (3.7.0), reducing dependence on a manually pinned API version.
+The Docker and Swarm providers can use HTTP Basic authentication when connecting to a remote Docker API endpoint.
 
-The Docker provider can discover containers that are not running (3.6.0).
-Account for container state in constraints so stopped workloads do not produce
-unwanted routes. The ECS provider supports IPv6 (3.6.0).
+### Docker and Swarm API negotiation
 
-## Configure label providers
+*Attribution: 3.7.0.*
 
-Docker, ECS, Docker Swarm, Consul Catalog, and Nomad can set backend server URLs
-directly through labels (3.4.0). Validate label ownership because it controls
-the full upstream URL rather than only host and port fragments.
+The Docker and Swarm providers negotiate the Docker API version with the daemon. [Docker](https://github.com/traefik/traefik/pull/12256) · [Docker and Swarm](https://github.com/traefik/traefik/pull/12262)
 
-Consul, Consul Catalog, and Nomad log their provider namespace at startup
-(3.6.0). Include startup logs in diagnostics when namespace scoping produces
-unexpected discovery.
+### Docker discovery of non-running containers
 
-## Watch Nomad events
+*Attribution: 3.6.0.*
 
-The Nomad provider can watch catalog changes rather than poll for them (3.2.0).
-Choose the event-driven mode when prompt updates matter, and retain monitoring
-for a stalled watch.
+The Docker provider can include non-running containers in service discovery. [Docker discovery](https://github.com/traefik/traefik/pull/10645)
 
-## Bound HTTP provider behavior
+### Backend URLs from labels
 
-Requests from the HTTP provider include a `Host` header, allowing host-routed
-configuration endpoints to respond correctly (3.3.0). The provider also has
-`maxResponseBodySize` to bound the downloaded dynamic configuration (3.7.0).
-Set the limit above the legitimate configuration size but below an unacceptable
-memory or transfer cost.
+*Attribution: 3.4.0.*
 
-## Control server protocol resources
+The Docker, Swarm, ECS, Consul Catalog, and Nomad providers accept explicit backend URLs in labels. For example, set `traefik.http.services.reports.loadbalancer.server.url=http://reports.internal:8080`.
 
-The server maximum request-header size is configurable (3.2.0). HTTP/2 servers
-also expose HPACK table-size controls (3.6.0). Treat both as resource and
-compatibility limits: test expected clients before tightening them.
+### ECS IPv6 backends
 
-## Fail closed on plugin loading
+*Attribution: 3.6.0.*
 
-`AbortOnPluginFailure` stops startup if a plugin cannot load instead of silently
-continuing without it (3.3.0). Prefer it when plugin behavior is required for
-security or correctness.
+The ECS provider supports routing to backends with IPv6 addresses. [ECS IPv6 support](https://github.com/traefik/traefik/pull/12179)
 
-Plugin manifests can enable unsafe operations in the Yaegi interpreter
-(3.5.0), and plugins can use syscalls (3.6.0). Both broaden the plugin's
-effective authority. Review the manifest and source, minimize host access, and
-treat enabling either capability as a trust decision.
+## Configuration discovery and update controls
 
-## Configure Redis notifications
+### Nomad service watching
 
-Traefik's Redis integration requires Redis keyspace notifications (3.7.11).
-Enable them before depending on notification-driven updates and monitor the
-event path after Redis configuration changes.
+*Attribution: 3.2.0.*
 
-## Apply patch-line security updates
+Set `providers.nomad.watch: true` to watch Nomad for service changes.
 
-Do not remain on an initial 3.7 image. The 3.7.5 patch addresses
-CVE-2026-54761 and CVE-2026-54762; 3.7.6 addresses CVE-2026-54763 through
-CVE-2026-54765; and 3.7.7 addresses three additional advisories (3.7.0).
+### HTTP provider Host header
 
-Later fixes supersede the earlier recommendation: 3.7.8 addresses
-GHSA-8rxv-jg7p-wvg3, 3.7.9 addresses GHSA-3ccp-42pg-hgv6, and 3.7.10 addresses
-GHSA-fgjj-px3w-67xx, GHSA-62fc-8686-hfmq, and GHSA-6765-c87h-8mrf. Deployments
-staying on the 3.7 line should move to 3.7.11 rather than an earlier patch
-(3.7.11).
+*Attribution: 3.3.0.*
+
+Set `providers.http.headers.Host: config.example.com` to select the upstream virtual host when the HTTP provider fetches its configuration.
+
+### HTTP provider response limit
+
+*Attribution: 3.7.0.*
+
+Set `providers.http.maxResponseBodySize` to bound the response body fetched from the HTTP configuration provider. [HTTP provider limit](https://github.com/traefik/traefik/pull/12788)
+
+### Redis configuration updates
+
+*Attribution: 3.7.11.*
+
+Enable Redis keyspace notifications when using Redis as a configuration provider so it can detect changes. [Redis notification requirement](https://github.com/traefik/traefik/pull/13691)
+
+### File provider configuration errors
+
+*Attribution: releases.*
+
+Starting in 3.7.12, file provider configuration errors identify the file that produced the error. [Filename in errors](https://github.com/traefik/traefik/pull/13527)
+
+## Knative workloads
+
+### Experimental Knative provider
+
+*Attribution: 3.6.0.*
+
+Enable `experimental.knative` and configure `providers.knative` to discover and route traffic to Knative Serving workloads as they scale. Set `namespaces` to limit discovery to specific namespaces. [Knative provider](https://doc.traefik.io/traefik/v3.6/reference/install-configuration/providers/kubernetes/knative/)
+
+```yaml
+experimental:
+  knative: true
+providers:
+  knative:
+    namespaces: [serverless-apps]
+```
+
+### Knative compatibility
+
+*Attribution: 3.7.0.*
+
+The Knative provider supports Knative Serving v1.20.0. [Knative support](https://github.com/traefik/traefik/pull/12441)
+
+## Plugin configuration and runtime
+
+### Startup on plugin failure
+
+*Attribution: 3.3.0.*
+
+Set `experimental.abortOnPluginFailure: true` to fail startup if a configured plugin fails to load.
+
+### Plugin manifest unsafe support
+
+*Attribution: 3.5.0.*
+
+A Go plugin can opt in to Yaegi support for the `unsafe` package through its plugin manifest. [Plugin manifest change](https://github.com/traefik/traefik/pull/11589)
+
+### Go plugin syscall support
+
+*Attribution: 3.6.0.*
+
+Go plugins can use the `syscall` package. [Plugin syscall support](https://github.com/traefik/traefik/pull/11939)
+
+### Kubernetes ConfigMap references in plugins
+
+*Attribution: 2026-11-traefik-traefik-release-notes.*
+
+The CRD provider resolves `urn:k8s:configmap:` references in plugin configuration. Use them to source plugin configuration values from a ConfigMap. [Plugin ConfigMap references](https://github.com/traefik/traefik/pull/14118)
+
+### Experimental Yaegi v2 plugin runtime
+
+*Attribution: 2026-11-traefik-traefik-release-notes.*
+
+Version 3.8 makes Yaegi v2 available as an experimental plugin runtime. Its configuration includes `fileMapping` and `mounts` settings. [Yaegi v2](https://github.com/traefik/traefik/pull/14276) · [Runtime settings](https://github.com/traefik/traefik/pull/14303)
+
+## Proxy mode and WebSocket compatibility
+
+### Experimental FastProxy
+
+*Attribution: 3.2.0.*
+
+Set `experimental.fastProxy.enabled: true` to opt in to the FastProxy mode for HTTP proxying.
+
+### Invalid backend status codes in FastProxy
+
+*Attribution: 3.7.11.*
+
+FastProxy now rejects backend responses with out-of-range HTTP status codes. [Backend status validation](https://github.com/traefik/traefik/pull/13635)
+
+### WebSocket upgrade workaround
+
+*Attribution: 3.3.0.*
+
+Set `GODEBUG=http2xconnect=0` in the proxy process environment to work around the WebSocket upgrade issue in this release.
+
+### WebSocket upgrades on h2c backends
+
+*Attribution: 3.7.0.*
+
+Version 3.7.6 fixes WebSocket upgrades when the backend server URL uses the `h2c` scheme. [h2c upgrades](https://github.com/traefik/traefik/pull/12967)
+
+## Socket activation
+
+### systemd socket activation
+
+*Attribution: 3.1.0.*
+
+A systemd socket unit can open a TCP listener and pass it to the proxy at activation time, allowing an entry point to use the inherited socket.
+
+### UDP systemd socket activation
+
+*Attribution: 3.4.0.*
+
+A systemd socket unit can pass a UDP listener to a UDP entry point. For example, pair `ListenDatagram=5353` with an entry point address of `:5353/udp`.
+
+## Diagnostics, API, and dashboard
+
+### Support dump API
+
+*Attribution: 3.3.0.*
+
+Request `GET /api/support-dump` to download a diagnostic archive for the running instance.
+
+### API and dashboard base path
+
+*Attribution: 3.3.0.*
+
+Set the static option `api.basePath: /proxy` to serve the API and dashboard under `/proxy/api` and `/proxy/dashboard/`. Include those prefixes in the router rule when exposing `api@internal`.
+
+### Automatic dashboard theme
+
+*Attribution: 3.4.0.*
+
+The dashboard now defaults to its `auto` theme, which follows the client’s light or dark preference.
+
+### Certificate dashboard
+
+*Attribution: 3.7.0.*
+
+Open **Certificates** in the dashboard to inspect in-use certificates, covered domains, expiration, and associated HTTP and TCP routers. [Certificate view](https://github.com/traefik/traefik/pull/12628)

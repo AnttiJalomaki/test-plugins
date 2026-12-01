@@ -1,7 +1,7 @@
 ---
 name: neo4j-knowledge-patch
 description: Neo4j
-version: "2026.06.0"
+version: "2026.10.2"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,223 +10,197 @@ metadata:
 
 # Neo4j Knowledge Patch
 
-Use this skill when upgrading, configuring, querying, administering, or
-integrating with current Neo4j installations. Start with the breaking-change
-checks, then open the topic reference that matches the task.
+Load this skill when upgrading Neo4j, changing Cypher queries or administration
+scripts, or configuring imports, vector search, access control, and monitoring.
+Use the topic references for complete migration details and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Administration, import, backup, and clusters](references/administration-import-backup-and-clusters.md) | `neo4j-admin`, seeds, backup, import, graph types, clustering, Fleet Manager, and store migration |
-| [Configuration, platforms, and observability](references/configuration-platforms-and-observability.md) | Settings, defaults, supported platforms, logs, metrics, Query API, Cypher Shell, and Java APIs |
-| [Cypher language and query runtime](references/cypher-language-and-query-runtime.md) | Cypher 5/25 selection, syntax, semantics, functions, planner behavior, and correctness fixes |
-| [Security, access control, and TLS](references/security-access-and-tls.md) | ABAC, PBAC, OIDC, privileges, auth rules, TLS, keys, and security logs |
-| [Upgrades, deprecations, and removals](references/upgrades-deprecations-and-removals.md) | Urgent patch upgrades, discovery migration, renamed and removed settings, procedures, formats, and platforms |
-| [Vector search and GenAI](references/vector-search-and-genai.md) | Vector indexes, `SEARCH`, vector import, embeddings, token utilities, and provider configuration |
+| [Upgrades, deprecations, and removals](references/upgrades-deprecations-and-removals.md) | Upgrade prerequisites, affected releases, store formats, procedures, Java extensions |
+| [Configuration, platforms, APIs, and observability](references/configuration-platforms-and-observability.md) | Settings, platform support, HTTP APIs, logs, metrics, Shell, Browser |
+| [Administration, import, backup, and clusters](references/administration-import-backup-and-clusters.md) | Discovery, placement, seeding, import, backup, restore, Fleet Manager, CDC |
+| [Cypher language and query runtime](references/cypher-language-and-query-runtime.md) | Language selection, composition, paths, aggregation, schemas, concurrency, runtime fixes |
+| [Security, access control, and TLS](references/security-access-and-tls.md) | Privileges, ABAC, PBAC, OIDC, TLS, security logs, dependency security updates |
+| [Vector search and GenAI](references/vector-search-and-genai.md) | Vector API migrations, HFQ, quantization, search filters, token functions, file embeddings |
 
-## Upgrade gates
+## Upgrade blockers and data compatibility
 
-### Avoid known data and checkpoint defects
+- For production deployments on 2025.06, upgrade to 2025.06.1 or later to avoid
+  sporadic checkpoint deadlocks.
+- Use 2026.07.1 in place of 2026.07.0. The latter introduced a block-format UTF-8
+  encoding bug that can cause `trim()` queries to fail and leave stored string
+  data unreadable.
+- Complete discovery v1-to-v2 migration on 5.26 LTS before upgrading to 2025.01.
+  That upgrade removes discovery v1 and port `5000`; use port `6000` for internal
+  cluster traffic.
+- The next LTS is the final release that can read, write, or migrate `high_limit`
+  stores. Migrate them offline to `block` before upgrading past that LTS;
+  `high_limit` databases fail to start on later releases.
+- The `standard` store format is deprecated as of 5.23.
 
-- Do not remain on 2025.06.0 in production; use 2025.06.1 or later to avoid a
-  sporadic checkpoint-mutex deadlock.
-- Do not remain on 2026.07.0. Its block-format UTF-8 defect can make strings
-  unreadable and can break queries using `trim()`; upgrade to 2026.07.1.
-- Before moving beyond the next LTS, migrate every `high_limit` database
-  offline to Block format. That LTS is the last release able to read, write,
-  or migrate `high_limit`; later releases refuse to start such databases.
+## Breaking Cypher changes and procedure migrations
 
-### Complete discovery migration before a 2025.01 upgrade
+In Cypher 25, remove `indexProvider` from index and constraint creation commands.
+When copying properties from a node or relationship, convert the source to a map:
+`SET target = properties(source)` replaces the target's properties.
 
-Discovery v1 is removed in 2025.01. Finish the v1-to-v2 transition first,
-move internal discovery traffic from port `5000` to `6000`, and adopt the
-current setting names:
+In Cypher 25, `db.schema.nodeTypeProperties()` and `db.schema.relTypeProperties()`
+return Cypher type names in `propertyTypes`; update consumers expecting Java type names.
+`SHOW TRANSACTIONS` returns `startTime` and `currentQueryStartTime` as
+`ZONED DATETIME`, and unavailable values in the fields listed in the administration
+reference are `null`. Read cluster state from result notifications for commands
+with `WAIT`.
 
-```text
-dbms.cluster.discovery.v2.endpoints -> dbms.cluster.endpoints
-dbms.kubernetes.discovery.v2.service_port_name -> dbms.kubernetes.discovery.service_port_name
-server.discovery.advertised_address -> server.cluster.advertised_address
-server.discovery.listen_address -> server.cluster.listen_address
-```
+| Cypher 25 migration | Use |
+| --- | --- |
+| Deprecated `db.index.vector.queryNodes()` and `db.index.vector.queryRelationships()` | `SEARCH` |
+| Removed `db.index.vector.createNodeIndex()` | `CREATE VECTOR INDEX` for node vector indexes |
+| Removed `db.create.setVectorProperty()` | `db.create.setNodeVectorProperty()` for a node vector property |
+| Removed `dbms.cluster.uncordonServer()` | `ENABLE SERVER 'server-1'` with the server's name |
+| Removed `dbms.quarantineDatabase()` | `dbms.unquarantineDatabase()` to clear quarantine |
+| Removed `dbms.cluster.readReplicaToggle()` | `dbms.cluster.secondaryReplicationDisable()` |
 
-The old `*.v2.*` names are accepted only to bridge the 5.26-to-2025.01
-migration. The discovery migration procedures themselves are gone in
-2025.01, so do not plan to finish the transition after upgrading.
+Cypher 25 also removes `dbms.upgrade()` and `dbms.upgradeStatus()`.
+Both Cypher versions reject colliding database, alias, and constituent names and
+disallow local constituents as user home databases. Use the associated composite
+database to access a constituent targeting a database on the same DBMS.
 
-### Update configuration deliberately
+## Configuration and operational deprecations
 
-For an upgrade that replaces configuration files, account for these new
-defaults:
+Update existing configuration before starting 2025.01. The references contain the
+complete removed-setting and Java API lists. Key setting migrations are:
 
-```text
-db.logs.query.annotation_data_format: CYPHER -> JSON
-server.metrics.csv.rotation.compression: NONE -> ZIP
-server.panic.shutdown_on_panic: false -> true
-server.logs.config: conf/server-logs.xml -> server-logs.xml
-server.logs.user.config: conf/user-logs.xml -> user-logs.xml
-```
+| Old setting | Replacement |
+| --- | --- |
+| `server.groups` | `initial.server.tags` |
+| `db.cluster.raft.leader_transfer.priority_group` | `db.cluster.raft.leader_transfer.priority_tag` |
+| `db.logs.query.annotation_data_as_json_enabled` | `db.logs.query.annotation_data_format` |
+| `dbms.cluster.catchup.client_inactivity_timeout` | `dbms.cluster.network.client_inactivity_timeout` |
+| `server.max_databases` | `dbms.max_databases` |
 
-Relative log-configuration paths now resolve from
-`server.directories.configuration`. The TLS hostname-verification default is
-also `true`; verify certificates and advertised hostnames rather than relying
-on the former disabled default.
+Use `server.memory.query_cache.per_db_cache_num_entries` in place of the deprecated
+`server.db.query_cache_size` to set cached query entries per database.
+Relative `server.logs.config` and `server.logs.user.config` paths resolve from
+`server.directories.configuration`; remove `conf/` from custom values that pointed
+there from the installation root.
 
-Replace renamed settings and remove unsupported ones before startup. In
-particular, move server groups to server tags, query annotation configuration
-to `db.logs.query.annotation_data_format`, catch-up inactivity to
-`dbms.cluster.network.client_inactivity_timeout`, and the database cap to
-`dbms.max_databases`.
+On 5.26, `existingDataSeedInstance` and `seedCredentials` are deprecated, with
+`existingDataSeedServer` and `CloudSeedProvider` as their respective migrations.
+Cypher 25 removes both legacy options: use the cloud provider's credential
+mechanism for credentials. `existingData` is optional, deprecated, and ignored.
+`seedSourceDatabase` filters backup artifacts by source database.
 
-## Choose the Cypher language explicitly
+Use `neo4j-admin backup aggregate` in place of the deprecated Enterprise command
+`neo4j-admin database aggregate-backup`. Use `--max-off-heap-memory` instead of
+the deprecated `--page-cache` option with `neo4j-admin database migrate`.
 
-Cypher 5 is the frozen compatibility language; Cypher 25 is the evolving
-language. A database can select its language at creation or alteration,
-`db.query.default_language` controls new and initial databases, and a query
-can override it:
+## Security, errors, and monitoring migrations
 
-```cypher
-CYPHER 25 RETURN 1 AS value
-```
+- The OIDC Implicit option for `dbms.security.oidc.<provider>.auth_flow` is
+  deprecated and will be removed. Use the default authorization code flow with PKCE.
+- `dbms.ssl.policy.*.verify_hostname` defaults to `true`. Certificates must match
+  connection hostnames when verification is enabled.
+- Since 2025.04, branch on GQLSTATUS error codes; parsing human-readable error
+  messages is deprecated.
+- Read `errorInfo` in JSON query logs; `failureReason` is deprecated as of 2025.05.
+- For approximate graph size, use `<prefix>.neo4j.count.node` and
+  `<prefix>.neo4j.count.relationship` instead of deprecated `<prefix>.ids_in_use.*`
+  metrics for nodes, relationships, properties, and relationship types.
+- The default metrics filter drops `cluster.internal.*` in 2025.06. Include that
+  pattern explicitly if collecting those metrics; individual discovery metric
+  names are listed in the observability reference.
 
-Although databases originally defaulted to Cypher 5, packaged `neo4j.conf`
-sets `db.query.default_language=CYPHER_25` starting in 2026.02. Treat the
-effective database setting and deployment configuration as authoritative.
+The HTTP Query API replaces the deprecated transactional HTTP API and is enabled
+by default from 5.26. On earlier versions that support it, add `QUERY_API_ENDPOINTS`
+to `server.http_enabled_modules`. From 2026.04.0, transaction IDs have six characters
+instead of four; update clients that validate or store a fixed width.
 
-When moving a query to Cypher 25, review these semantic changes:
+## Cypher language selection and query composition
 
-- A node or relationship cannot be the right side of a property-copying
-  `SET`; write `SET target = properties(source)`.
-- Imported variables in `COLLECT`, `COUNT`, and `EXISTS` subquery expressions
-  are constants, not aggregation grouping keys. Empty matches can still
-  produce an aggregate result.
-- `stDev()` returns `null` on empty input.
-- U+0085 is whitespace, formerly deprecated identifier characters are
-  rejected, and parameter starts follow the broader GQL identifier set.
-- Composite constituents use one symbolic reference such as
-  `compdb.constituent`, not separately escaped components.
+Cypher 5 is the default for existing and new databases in 2025.06. Set a database's
+language with `CREATE DATABASE` or `ALTER DATABASE`, or select a query's language
+with a prefix such as `CYPHER 25 RETURN 1`.
+Starting in 2026.02, the distributed `neo4j.conf` explicitly sets
+`db.query.default_language=CYPHER_25`; newly created databases default to Cypher 25
+in deployments using that configuration.
 
-## Use current Cypher 25 composition features
-
-Conditional branches use `WHEN`/`ELSE`, sequential composition uses `NEXT`,
-and GQL-style braces can wrap top-level and composite-query arguments.
-Standalone `FILTER` and `LET` avoid artificial `WITH` boundaries, including
-between writes and reads:
-
-```cypher
-MATCH (p:Person)
-LET name = p.name
-FILTER name IS NOT NULL
-RETURN name
-```
-
-Other high-use forms include:
-
-- `FOR item IN list` as the GQL equivalent of `UNWIND`.
-- `IS LABELED` and `IS NOT LABELED` as GQL label predicates.
-- `RETURN ALL` and `WITH ALL` to retain duplicates explicitly.
-- `REPEATABLE ELEMENTS` for walk semantics and
-  `MATCH DIFFERENT RELATIONSHIPS` for explicit trail semantics.
-- `ACYCLIC` with `ANY`, `SHORTEST`, `SHORTEST k`, `ALL SHORTEST`, or
-  `SHORTEST k GROUPS` to forbid repeated nodes.
-- `string.indexOf`, `string.join`, and `string.regexReplace` in place of the
-  deprecated matching `apoc.text.*` functions.
-
-Composable administration commands include `SHOW INDEXES`, `SHOW
-CONSTRAINTS`, `SHOW CURRENT GRAPH TYPE`, `SHOW FUNCTIONS`, `SHOW PROCEDURES`,
-`SHOW SETTINGS`, `SHOW TRANSACTIONS`, `SHOW DATABASES`, and `TERMINATE
-TRANSACTIONS`.
-
-## Prefer current administration contracts
-
-### Import and backup
-
-- `neo4j-admin database copy` and `import` accept `--compress` with
-  `--target-format=backup`.
-- Full and incremental import default `--bad-tolerance` to unlimited (`-1`);
-  set a finite value when bad input must stop the job.
-- `--from-pagecache` now caps off-heap memory for the entire copy. Prefer the
-  clearer `--max-off-heap-memory` name.
-- Vector delimiters must differ from both the field delimiter and quote;
-  native Parquet list values can supply vectors directly.
-- Multi-column import identities may use `INTEGER` ID types.
-
-Use `neo4j-admin backup aggregate` instead of the deprecated `database
-aggregate-backup`, and use `--max-off-heap-memory` instead of `--page-cache`
-for `database migrate`.
-
-### Seeds and graph types
-
-Cloud seed credentials now come from provider mechanisms; `seedCredentials`
-is removed. Use `existingDataSeedServer` instead of
-`existingDataSeedInstance`, and use `seedSourceDatabase` to select a restored
-backup artifact. For filesystem seeds, use `FileSeedProvider`; the URL
-connection provider no longer accepts `file` locations.
-
-`GRAPH TYPE` is production-ready. Full import accepts `ALTER CURRENT GRAPH
-TYPE SET {…}` through `--schema`, while incremental import accepts
-`ADD`/`DROP`/`ALTER`. Use `SHOW CURRENT GRAPH TYPE AS GRAPH` when consumers
-need virtual-node and virtual-relationship lists rather than a string.
-
-## Adopt current vector search
-
-Use the Cypher 25 `SEARCH` clause instead of the deprecated
-`db.index.vector.queryNodes()` and `db.index.vector.queryRelationships()`.
-Its filter predicate supports `IN`:
+In Cypher 25, `NEXT` passes returned rows to the following query:
 
 ```cypher
-MATCH (movie:Movie)
-SEARCH movie IN (
-  VECTOR INDEX moviePlots
-  FOR $queryVector
-  WHERE movie.genre IN ['Horror', 'SciFi']
-  LIMIT $topK
-)
-RETURN movie.title, movie.rating
+UNWIND [1, 2] AS n RETURN n NEXT RETURN n * 2 AS doubled
 ```
 
-Hi-Fidelity Quantized Vector Search is preview functionality. Enable binary
-quantization and an expansion factor per index; rebuild existing indexes to
-use it. Keep full-precision vectors available because results are reranked
-against them.
+Cypher 25 makes the intervening `WITH` optional when a read follows a write,
+accepts `WITH ALL` and `RETURN ALL` to explicitly preserve duplicates, and allows
+union branches to return the same column names in different orders.
+It also accepts braces around top-level queries and composite-query branches.
 
-## Protect concurrent writes and runtime correctness
-
-Use `DISJOINT BY` with `CALL { … } IN CONCURRENT TRANSACTIONS` when the key
-partition is known. It schedules disjoint write work before transactions
-begin, avoiding lock contention and deadlocks in operations such as unique
-merges and relationship creation.
-
-Do not preserve workarounds that compensate for fixed runtime bugs without
-retesting. The pipelined runtime now returns correct `COUNT(DISTINCT)` results
-without leveraged order, preserves rows for ordered `OR EXISTS` subqueries,
-and no longer undercounts undirected multi-type scans.
-
-The parallel runtime disables its Repeat-over-VarExpand heuristic by default
-to avoid excessive memory for variable-length patterns with input cardinality
-one. Re-enable it for a specific query only when measured:
+`FOR` is the GQL equivalent of `UNWIND` in Cypher 25:
 
 ```cypher
-CYPHER parallelRepeatHeuristic=enabled
-MATCH (a:A {prop: 123}) ((n)-[r:R]->(m))+ (b)
-RETURN a, b
+CYPHER 25 FOR item IN [1, 2, 3] RETURN item
 ```
 
-## Keep integrations on structured contracts
+Cypher 25 supports combining the `SHOW` commands listed in the language reference
+and `TERMINATE TRANSACTIONS` with each other and other Cypher clauses.
 
-- Query API transaction identifiers are six characters; do not enforce the
-  former four-character shape.
-- Parse GQLSTATUS codes rather than mutable error-message text.
-- Cypher Shell defaults `--error-format` to `gql`; scripts needing another
-  format must request it explicitly.
-- `SHOW TRANSACTIONS` time fields are `ZONED DATETIME`, unavailable values may
-  be `null`, and `WAIT` cluster state arrives as notifications rather than
-  result rows.
-- Schema procedures report Cypher type names in `propertyTypes`, not Java type
-  names.
-- `EXPLAIN` and `PROFILE` identify the point release, so plan parsers must
-  accept the more detailed version string.
+## Aggregation, paths, strings, and concurrent writes
 
-For all renamed APIs, procedures, metrics, settings, platform removals, and
-security migrations, use the linked topic references as the implementation
-checklist rather than guessing compatibility aliases.
+- In Cypher 25, imported variables are constants in aggregations inside `COLLECT`,
+  `COUNT`, and `EXISTS` subquery expressions. An imported variable alone no longer
+  creates a grouping key; an otherwise ungrouped aggregation can return a row even
+  when the subquery matches zero rows.
+- In 2026.07.0, Cypher 25 adds `GROUP BY` to `WITH` or `RETURN` for explicit
+  aggregation keys, and `cardinality()` for map keys, list elements, or nodes plus
+  relationships in a path.
+- Cypher 25 accepts a parameter for the `SHORTEST` and `ANY` path count. With
+  `ACYCLIC`, each selected path visits any given node at most once.
+- Cypher 25 adds `string.indexOf`, `string.join`, and `string.regexReplace`;
+  the corresponding `apoc.text.*` functions are deprecated.
+- An optional fourth argument to Cypher 25's `replace()` caps replacements:
+  `RETURN replace('aaa', 'a', 'b', 2)` returns `'bba'`.
+- Use `DISJOINT BY` with `CALL { … } IN CONCURRENT TRANSACTIONS` in Cypher 25 to
+  identify writes that may contend for the same locks. The scheduler uses this
+  information to keep conflicting batches from running concurrently.
+
+From 2026.07.0 in Cypher 25, using different expression text to reference a computed
+`WITH` or `RETURN` projection in a subclause such as `ORDER BY` is deprecated:
+repeat the projected expression exactly or use its alias. A `WITH` or `RETURN`
+subclause reference that could mean an incoming variable or a projection alias
+is also deprecated; use a distinct alias for the new value.
+
+## Graph types, import, and backup
+
+Cypher 25 graph types are supported for defining, enforcing, and validating
+database-level schemas in production from 2026.06.0. `SHOW CURRENT GRAPH TYPE AS GRAPH`
+returns lists of virtual nodes and relationships; the plain command returns a string.
+
+Full import accepts the preview `ALTER CURRENT GRAPH TYPE SET {…}` statement in a
+schema file. Incremental import accepts `ALTER CURRENT GRAPH TYPE` with `ADD`,
+`DROP`, or `ALTER` through `--schema`.
+For `neo4j-admin database import`, keep `--vector-delimiter` distinct from both
+`--delimiter` and `--quote`. Native Parquet list columns can supply vector values.
+
+Starting in 2025.12, full and incremental import default `--bad-tolerance` to `-1`
+(unlimited); use `--bad-tolerance=1000` to keep the previous limit.
+Use `--target-format=backup --compress` with `neo4j-admin database copy` or
+`neo4j-admin database import` to write compressed backup artifacts.
+
+## Vector search and GenAI
+
+HFQ expands the initial search over quantized vectors, then reranks candidates
+using full-precision vectors. It is a preview in 2026.06.0 and generally available
+in 2026.07.0. Rebuild an existing index to use HFQ.
+In 2026.07.0, new vector indexes default to scalar quantization and
+`vector.default_search_expansion_factor` of `1.5`; rebuilding an older index with
+the new defaults applies both settings.
+Set `vector.quantization.enabled` to `false` on its own for an unquantized index.
+
+Cypher 25 accepts `IN` in a vector `SEARCH` filter; the vector reference includes
+an example with `moviePlots` configured to filter on `genre`.
+`ai.text.countToken` estimates a string's token count. `ai.text.chunkByTokenLimit`
+splits a string into strings that each fit a specified token limit.
+`ai.file.embedBatch` reads a local or remote file, optionally chunks its text,
+and returns each chunk's index, text, and embedding vector.

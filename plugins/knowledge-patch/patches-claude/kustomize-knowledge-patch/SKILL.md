@@ -1,7 +1,7 @@
 ---
 name: kustomize-knowledge-patch
 description: Kustomize
-version: "5.8.1"
+version: "5.8.3"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,72 +10,68 @@ metadata:
 
 # Kustomize Knowledge Patch
 
-Use this skill when working with Kustomize configuration, overlays, edit
-commands, replacements, transformers, patches, or Helm chart inflation.
-
-## How to use this skill
-
-1. Identify which part of the kustomization is involved.
-2. Start with the upgrade warning below when namespace propagation matters.
-3. Apply the quick-reference guidance for the relevant feature.
-4. Open the matching reference file for examples, boundaries, and related
-   behavior.
-5. Keep version-sensitive advice attached to the behavior it affects.
+Load this skill when editing Kustomize configurations, using replacements or
+Helm charts, handling patch files, or evaluating upgrade behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [upgrade-and-namespaces.md](references/upgrade-and-namespaces.md) | Namespace propagation regression, child kustomizations, restored behavior |
-| [replacements.md](references/replacements.md) | Static sources, embedded YAML or JSON, selector regular expressions |
-| [transformers-and-patches.md](references/transformers-and-patches.md) | Image volumes, empty patch files, strategic-merge deletes |
-| [helm-charts.md](references/helm-charts.md) | Development versions, namespace propagation, Helm compatibility |
-| [edit-commands.md](references/edit-commands.md) | Label editing, `-f`, `--without-selector` |
+| [Edit Commands](references/edit-commands.md) | Label flags, multiple labels, adding transformer configurations, removing components |
+| [Helm Charts](references/helm-charts.md) | Chart prereleases, namespace propagation, Helm v3 and v4 |
+| [Replacements](references/replacements.md) | Literal values, embedded YAML or JSON, regular expressions in selectors |
+| [Transformers and Patch Files](references/transformers-and-patches.md) | Image volumes, empty patch files, strategic-merge deletes, patch options API |
+| [Upgrade and Namespace Propagation](references/upgrade-and-namespaces.md) | Child namespaces, fetched OpenAPI formats, Go build version reporting, upgrades in kubectl |
 
-## Upgrade safety first
+## Upgrade and validation checks
 
-### Namespace propagation to child kustomizations
+### Child namespace inheritance
 
-Treat namespace propagation as a release-sensitive upgrade check.
+Kustomize 5.8.0 can fail to propagate namespaces to child kustomizations.
+If builds depend on that inheritance, wait for a patch release before upgrading.
 
-- Avoid 5.8.0 when workloads require a namespace to propagate to
-  child kustomizations.
-- That release contains a regression in this behavior.
-- Use 5.8.1 when adopting the 5.8 release line for builds that need namespace
-  propagation to children.
-- The later patch release completes the fix for the regression.
+Kustomize 5.8.1 restores namespace propagation to child kustomizations.
+Builds that rely on namespace inheritance can upgrade to this release.
 
-See
-[upgrade-and-namespaces.md](references/upgrade-and-namespaces.md)
-for the decision boundary.
+### Fetched OpenAPI schemas
 
-### Helm compatibility
+Kustomize reports an error when it fetches an OpenAPI schema in a format
+other than JSON. Serve remote schemas as JSON when referencing them through
+`openapi.path`.
 
-Helm chart inflation accommodates Helm v4 breaking changes while retaining
-support for Helm v3.
+### Kustomize embedded in kubectl
 
-When a build invokes chart inflation, do not assume that Helm v4 requires
-abandoning Helm v3 compatibility. See
-[helm-charts.md](references/helm-charts.md).
+Kustomize v5.8.3 removes dependencies and compressed blobs that interfered
+with upgrading the version embedded in `kubectl`.
 
-## Replacements quick reference
+See [Upgrade and Namespace Propagation](references/upgrade-and-namespaces.md)
+for the corresponding release attributions and version-reporting behavior.
 
-### Use a literal source directly
+## Replacements
 
-A replacement source can provide a static value. Use this when a literal
-should be copied into selected target fields and there is no reason to place
-the value in another resource first.
+### Copy a literal string
 
-This removes the need for a source resource whose only purpose is to hold the
-literal.
+Set `sourceValue` on a replacement to copy a literal string into its target
+fields. This example sets the existing `data.LOG_LEVEL` field in the
+`app-settings` ConfigMap.
 
-### Write into structured content inside a field
+```yaml
+replacements:
+- sourceValue: "info"
+  targets:
+  - select:
+      kind: ConfigMap
+      name: app-settings
+    fieldPaths:
+    - data.LOG_LEVEL
+```
 
-Replacement target paths can traverse YAML or JSON embedded in a manifest
-field.
+### Traverse embedded YAML or JSON
 
-For example, given a target `ConfigMap` whose `data.config.json` value
-contains a nested hostname:
+A replacement target field path can traverse YAML or JSON stored as a
+string in a manifest. This example copies a hostname into the nested
+`config.hostname` field of the JSON stored under the target ConfigMap's
+`config.json` data key.
 
 ```yaml
 replacements:
@@ -91,108 +87,103 @@ replacements:
     - data.config\\.json.config.hostname
 ```
 
-The target path reaches `config.hostname` inside the document stored at
-`data.config.json`.
+### Match names with a regular expression
 
-See [replacements.md](references/replacements.md) for the supported
-replacement-source and target-selection improvements.
+Replacement selectors support regular expressions. Set `name: "app-.*"`
+under a replacement target's `select` to match resources whose names start
+with `app-`.
 
-### Select targets by pattern
+See [Replacements](references/replacements.md) for release attributions.
 
-Replacement selectors support regular expressions. A replacement can
-therefore select resources by pattern rather than requiring a separate target
-selector for each matching resource.
+## Helm charts
 
-## Transformer and patch quick reference
+### Consider prerelease chart versions
 
-### Transform image volumes
+Set `version: devel` on a `helmCharts` entry to let Helm consider prerelease
+chart versions when pulling the chart.
 
-The `images` transformer updates image references used by Kubernetes image
-volumes in addition to the workload image fields it already handled.
+### Use the kustomization's namespace
 
-If an image change appears incomplete, include image-volume references in the
-expected transformed output.
+The kustomization's top-level `namespace` passes through to `helmCharts`.
+Chart entries can omit their own `namespace` when they should use the
+kustomization's namespace.
 
-### Accept intentionally empty patch files
+### Render with Helm v3 or v4
 
-Patch files that contain only any of the following are accepted:
+Kustomize can render charts declared in `helmCharts` with either Helm v3
+or Helm v4.
 
-- blank lines;
-- multiple newlines;
-- comments.
+See [Helm Charts](references/helm-charts.md) for release attributions.
 
-These files no longer fail the build merely because they contain no patch
-content.
+## Edit commands
 
-### Delete multiple resources from one patch file
+### Keep the force flag when switching label commands
 
-A single patch file can carry multiple strategic-merge patches that use
-`$patch: delete`. This arrangement no longer causes a panic.
+`kustomize edit add labels` handles `-f` the same way as
+`kustomize edit add commonLabels`, so scripts can keep the flag when
+switching commands.
 
-See
-[transformers-and-patches.md](references/transformers-and-patches.md)
-for all three behaviors.
+### Add multiple labels without selectors
 
-## Helm chart quick reference
+`kustomize edit add labels --without-selector` can add multiple labels in a
+single invocation without raising a duplicate-key error.
 
-### Include development chart versions
+### Register a transformer configuration
 
-Set a `helmCharts` entry's version alias to `devel` when development chart
-versions should be considered.
+Use `kustomize edit add configuration` to register a transformer
+configuration file under `configurations` in `kustomization.yaml`.
 
-### Inherit the top-level namespace
-
-The namespace transformer passes the kustomization's top-level namespace to
-`helmCharts` entries. The namespace does not have to be repeated on every
-chart:
-
-```yaml
-namespace: any-namespace
-helmCharts:
-- name: minecraft
-  repo: https://kubernetes-charts.storage.googleapis.com
-  version: v1.2.0
-  valuesFile: values.yaml
+```sh
+kustomize edit add configuration transformer-config.yaml
 ```
 
-This Helm behavior is separate from the child-kustomization regression
-described under upgrade safety.
+### Remove a component
 
-See [helm-charts.md](references/helm-charts.md) for the combined Helm
-guidance.
+Use `kustomize edit remove component` with the component path listed under
+`components` in `kustomization.yaml`.
 
-## Edit-command quick reference
+```sh
+kustomize edit remove component ../components/metrics
+```
 
-### Keep file-backed label edits consistent
+See [Edit Commands](references/edit-commands.md) for release attributions.
 
-`kustomize edit add labels` handles `-f` in the same way as
-`edit add commonLabels`. Use the same flag-dependent expectations for both
-commands.
+## Transformers and patch files
 
-### Add several labels without selectors
+### Override an image volume reference
 
-`kustomize edit add labels` accepts multiple labels together with
-`--without-selector`. This combination no longer fails with a duplicate-key
-error.
+The `images` transformer updates the `image.reference` field on image-backed
+volumes. This example changes a volume reference of
+`registry.example.com/assets:v1` to `registry.example.com/assets:v2`.
 
-See [edit-commands.md](references/edit-commands.md) for both label-editing
-cases.
+```yaml
+images:
+- name: registry.example.com/assets
+  newTag: v2
+```
 
-## Task routing
+### Use placeholder patch files
 
-Use the smallest relevant reference:
+A referenced patch file containing only blank lines or YAML comments is
+accepted as a no-op, so it can serve as a placeholder.
 
-- For an upgrade involving nested kustomizations, open
-  [upgrade-and-namespaces.md](references/upgrade-and-namespaces.md).
-- For copying or targeting values, open
-  [replacements.md](references/replacements.md).
-- For image rewriting or patch-file handling, open
-  [transformers-and-patches.md](references/transformers-and-patches.md).
-- For `helmCharts` configuration or Helm major-version compatibility, open
-  [helm-charts.md](references/helm-charts.md).
-- For generated label configuration, open
-  [edit-commands.md](references/edit-commands.md).
+### Put multiple deletes in one patch file
 
-When more than one area is involved, combine the relevant guidance. In
-particular, a Helm chart and a child kustomization have distinct namespace
-behaviors, so consult both namespace sections when a build contains both.
+A single strategic-merge patch file can contain multiple `$patch: delete`
+documents without causing `kustomize build` to panic.
+
+### Populate patch options programmatically
+
+The API adds `PatchArgs` for populating patch options programmatically.
+
+See [Transformers and Patch Files](references/transformers-and-patches.md)
+for release attributions.
+
+## Version reporting for Go builds
+
+When the build-time version flag and Go dependency metadata provide no
+version, `kustomize version` falls back to the main module version embedded
+in the binary (`BuildInfo.Main.Version`).
+
+See [Upgrade and Namespace Propagation](references/upgrade-and-namespaces.md)
+for the version-reporting attribution.

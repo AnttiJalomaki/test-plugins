@@ -1,198 +1,177 @@
 # Inertial, Attitude, and Motion Output
 
-Use this reference when configuring Advanced Navigation or SBG outputs and when decoding fused position, attitude, heave, DVL, pressure, or compatibility sentences.
+## sbgECom classes, talkers, and frame sizes
 
-## Contents
+### sbgECom NMEA classes and talkers
 
-- [Advanced Navigation](#advanced-navigation-gnss-compass-behavior)
-- [sbgECom classes and fused quality](#sbgecom-nmea-classes-and-ids)
-- [Standard and direct inertial output](#standard-vbw-dpt-and-rot-output)
-- [SBG attitude and combined motion](#psbga-attitude-and-filter-mode)
-- [Compatibility sentence layouts](#pashr-layouts)
-- [System and ship-motion output](#phinf-system-status)
-- [Navigation state and GGK](#indyn-navigation-state)
+Use class `0x02` for standard outputs based on NMEA 0183 v4.1 and class `0x03` for proprietary outputs. Class `0x02` log IDs in decimal are `0` GGA, `1` RMC, `2` ZDA, `3` HDT, `4` GST, `5` VBW, `7` DPT, `8` VTG, `9` ROT, and `10` GSV. Set the output talker per interface. The AHRS/INS ignores the talker on incoming NMEA aiding data.
 
-## Advanced Navigation GNSS Compass behavior
+### sbgECom proprietary frame lengths
 
-The GC2-SER emits NMEA 4.10 on its auxiliary serial port. By default, it enables only `GPHDT` and `GPRMC`, both at 8 Hz.
+Size the input buffer for the configured output, since the documented `PSBGB`, `PHOCT`, `INDYN`, and `PTNL,GGK` frames can exceed 82 characters including terminators.
 
-The GC2-POE multicasts to `239.192.0.4`. It normally enables its listed messages at 1 Hz, except `GPHDT`/`GPRMC` at 8 Hz and `GPHBT` every 60 seconds. `TSS1` is disabled by default. It also supports `PASHR` and `PFEC` attitude/heave extensions. Configurable rates are 1–50 Hz except for the documented `GPHBT`/`TSS1` minima.
+## Position quality, statistics, and satellite output
 
-## sbgECom NMEA classes and IDs
+### sbgECom INS-derived quality and DOP
 
-Standard NMEA 4.1 outputs use class `SBG_ECOM_CLASS_LOG_NMEA_0` (`0x02`). Proprietary and third-party NMEA-like outputs use `SBG_ECOM_CLASS_LOG_NMEA_1` (`0x03`). Use the class and message ID when configuring logs.
+The INS maps estimated horizontal position standard deviation to the following codes, so an unaligned INS can report GGA quality `0` even with a receiver RTK fix. INS horizontal DOP is derived from north and east position standard deviations. GNSS-sourced data uses the usual GNSS quality and DOP definitions.
+
+- Above 100 m is invalid (`GGA=0, GGK=0, mode=N, RMC status=V`).
+- Below 100 m maps to dead reckoning (`6, 1, E, C`), below 10 m to standalone (`1, 4, A, S`), and below 1.2 m to differential (`2, 2, D, S`).
+- Below 0.30 m maps to RTK float (`5, 3, F, S`) and below 0.10 m to RTK fixed (`4, 2, R, S`). The mode applies to both RMC and VTG. RMC navigation statuses `V/C/S` mean invalid, caution, and safe.
+
+### sbgECom position sentence parsing
+
+Allow up to eight fractional minute digits in `GGA` and `RMC` coordinates. The documented `RMC` examples include a frame ending with the position mode and a frame with an additional navigation status field.
 
 ```text
-0x02: 00 GGA, 01 RMC, 02 ZDA, 03 HDT, 04 GST, 05 VBW, 07 DPT, 08 VTG, 09 ROT, 10 GSV
-0x03: 00 PRDID, 01 PSBGI, 02 PASHR, 04 PSBGB, 05 PHINF, 06 PHTRO, 07 PHLIN,
-      08 PHOCT, 09 INDYN, 10 GGK, 12 WASSP, 13 PSBGA
+$GPRMC,010802.26,A,4852.13326,N,00209.49001,E,0.2,195.49,290512,,,A*67
+$GPRMC,,V,,,,,,,,,,N,V*29
 ```
 
-## Fused-solution quality
+### sbgECom position statistics in `GST`
 
-SBG standard output describes the fused AHRS/INS solution, not the aiding GNSS receiver. Even RTK GNSS input produces invalid GGA until the INS aligns.
-
-GGA/GGK quality, RMC/VTG mode, and RMC navigation status derive from INS horizontal-position standard deviation:
+`GST` reports the fused position's one-sigma error estimates and error ellipse. Field 2, the pseudorange residual RMS, is always empty.
 
 ```text
->100 m: GGA/GGK 0/0, mode/status N/V
-<100 m: GGA/GGK 6/1, mode/status E/C
- <10 m: GGA/GGK 1/4, mode/status A/S
-<1.2 m: GGA/GGK 2/2, mode/status D/S
-<0.30 m: GGA/GGK 5/3, mode/status F/S
-<0.10 m: GGA/GGK 4/2, mode/status R/S
+$GPGST,172814.00,,0.023,0.020,273.62,0.023,0.015,0.031*46
 ```
 
-DOP is synthesized from north/east position standard deviations rather than satellite geometry.
+### sbgECom `GSV` reassembly
 
-SBG GGA uses eight fractional minute digits and reports MSL altitude plus WGS-84 geoid separation. GST reports the fused solution's error ellipse and latitude/longitude/altitude one-sigma errors; its pseudorange-residual field is always empty.
-
-## Talker and GSV behavior
-
-Configure the talker ID independently per output interface. This setting is ignored when parsing NMEA aiding input.
-
-`GSV` is always separated by constellation as `GP`, `GL`, `GA`, `GB`, `GI`, or `GQ`; it is never emitted as `GNGSV`. A tracked satellite with unknown SNR is reported as `60`; an untracked satellite has an empty SNR.
-
-## Standard VBW, DPT, and ROT output
-
-SBG `VBW` expresses longitudinal and transverse water/ground velocity in the INS body frame. It is valid only when bottom- and water-tracking DVL data are available.
-
-`DPT` passes through positive-down depth from an external pressure sensor and always leaves offset and range-scale empty.
-
-`ROT` is the true-heading derivative in clockwise-positive degrees per minute, not the IMU Z gyro.
+Reassemble fragments by talker and one-based message number. The receiver uses `GP` for GPS and SBAS, `GL` for GLONASS, `GA` for Galileo, `GB` for BeiDou, `GI` for NavIC, and `GQ` for QZSS. An empty C/N₀ means untracked, and `60` dB is also the fallback for a tracked satellite with unknown C/N₀. With no reception the receiver emits this frame.
 
 ```text
-$--DPT,depth_m,,*hh
-$--ROT,heading_rate_deg_per_min,A|V*hh
+$GPGSV,1,1,00,,,,*79
 ```
 
-## PSBGI direct inertial measurements
+### `PTNL,GGK` date and ellipsoid height
 
-`PSBGI` carries millisecond UTC, body-frame X/Y/Z rotation rates in degrees per second, and X/Y/Z acceleration in metres per second squared. These are direct IMU measurements, not corrected for sensor bias, Earth rotation, or gravity.
+Log ID `10` puts UTC time and an `mmddyy` date before the degree-and-minute coordinates and hemispheres. After the coordinates read INS quality, satellite count from the latest GNSS fix, horizontal DOP, and ellipsoidal height prefixed with `EHT` and followed by literal `M`.
 
 ```text
-$PSBGI,hhmmss.sss,gyro_x,gyro_y,gyro_z,accel_x,accel_y,accel_z*hh
+$PTNL,GGK,161159.00,013020,4854.61758182,N,00210.08881241,E,1,07,8.3,EHT140.509,M*75
 ```
 
-## PSBGA attitude and filter mode
+## Velocity, pressure depth, and heading rate
 
-`PSBGA` carries UTC, roll (port up), pitch (bow up), true heading, each angle's standard deviation, a smart-solution code, and roll/pitch and heading validity.
+### sbgECom `VBW` requires both DVL tracks
 
-UTC status is:
+Feed valid bottom tracking and water tracking from the Doppler velocity log for the INS to populate `VBW` correctly. The filled message has six payload fields, with the two velocity pairs in body axes and positive directions forward and starboard. The empty example has eight blank fields.
 
-- `i`: invalid;
-- `v`: valid with a known leap second; or
-- `d`: valid with an unknown leap second.
+### sbgECom `DPT` forwards pressure depth
 
-The UTC status is uppercased when synchronized to PPS. Attitude status is `i` invalid or `v` optimal.
-
-The solution code is lowercase before INS alignment and uppercase afterward:
-
-| Code | State | Code | State |
-| --- | --- | --- | --- |
-| `a` | uninitialized | `j` | USBL |
-| `b` | vertical gyro | `k` | unknown GNSS position |
-| `c` | AHRS | `l` | single point |
-| `d` | inertial navigation | `m` | DGPS |
-| `e` | vehicle constraints | `n` | SBAS |
-| `f` | odometer | `o` | RTK float |
-| `g` | ZUPT | `p` | RTK fixed |
-| `h` | DVL | `q` | PPP float |
-| `i` | GNSS velocity | `r` | PPP fixed |
+Supply valid external pressure-sensor data to populate `DPT`. The output copies surface-referenced depth in metres, positive down, with the offset and range scale fields left empty.
 
 ```text
-$PSBGA,time,utc_status,roll,pitch,heading,roll_sd,pitch_sd,heading_sd,solution,rp_status,heading_status*hh
+$GPDPT,21.393,,*6F
 ```
 
-## PSBGB combined motion solution
+### sbgECom heading rate in `ROT`
 
-Version-1 `PSBGB` combines UTC, attitude and standard deviations, heave, compensated body angular rates, body X/Y/Z velocities, velocity uncertainty, and per-group statuses.
-
-UTC states are:
-
-| State | Meaning |
-| ---: | --- |
-| `0` | invalid |
-| `1` | valid/PPS |
-| `2` | valid/no-PPS |
-| `3` | unknown leap/PPS |
-| `4` | unknown leap/no-PPS |
-
-Attitude and velocity states are `0` invalid, `1` optimal, or `2` degraded during alignment. Heave state is `0` invalid/initializing, `1` velocity-aided, or `2` standalone.
-
-Heave is positive down and its reported standard deviation is fixed at 0.05 m. Body velocity is positive forward, starboard, and down. Angular rates are positive port-up, bow-up, and clockwise.
+`ROT` reports the true-heading derivative around the down axis in degrees per minute, positive clockwise. It requires valid roll, pitch, and heading and otherwise emits an empty rate with status `V`.
 
 ```text
-$PSBGB,1,time,utc,roll,pitch,heading,roll_sd,pitch_sd,heading_sd,rp_status,heading_status,heave,heave_sd,heave_status,rate_x,rate_y,rate_z,vel_x,vel_y,vel_z,vel_sd,vel_status*hh
+$GPROT,31.61,A*34
+$GPROT,,V*08
 ```
 
-## PASHR layouts
+## Direct IMU, attitude, and motion samples
 
-Normal SBG `PASHR` reports UTC, true heading, roll, pitch, positive-down heave, angle standard deviations, position status, and IMU status. Invalid time or motion fields are left empty.
+### `PSBGI` direct IMU samples
 
-Position status is `0` no position, `1` any non-RTK-fixed position, or `2` RTK fixed. IMU status is `0` healthy or `1` sensor error.
-
-The WASSP-compatible log uses the same `$PASHR` address and field order, but changes heave to positive up and prints it with three fractional digits. Determine the configured log externally; the address does not distinguish these layouts.
+Class `0x03` log ID `1` emits UTC, body X/Y/Z angular rates in °/s, and body X/Y/Z accelerations in m/s². These direct measurements retain sensor bias, Earth rotation, and gravity. The published frame uses two fractional second digits and an empty final field, while the field definition lists millisecond precision and ends at Z acceleration.
 
 ```text
-$PASHR,time,heading,T,roll,pitch,heave,roll_sd,pitch_sd,heading_sd,position_status,imu_status*hh
+$PSBGI,003944.74,-0.08,0.07,0.00,-0.02,0.06,-9.72,*42
 ```
 
-## Compact RDI and iXblue attitude forms
+### `PSBGA` attitude and alignment
 
-The RDI-compatible `PRDID` orders signed bow-up pitch, signed port-up roll, and true heading.
+Log ID `13` emits millisecond UTC and its status, then roll (positive port up), pitch (positive bow up), true heading, their three standard deviations in degrees, solution type, roll/pitch validity, and heading validity. UTC status `i/v/d` means invalid, valid with known leap seconds, or unknown leap seconds, with uppercase marking PPS synchronization. The two attitude flags use lowercase `i` for invalid and `v` for optimal accuracy.
 
-The iXblue-compatible `PHTRO` uses unsigned magnitudes with sign letters. Pitch `M` is bow up and `P` is bow down; roll `B` is port down and `T` is port up.
+The solution type is lowercase during alignment and uppercase when aligned. Decode its letter as follows.
+
+- `a` uninitialized, `b` vertical gyro, `c` AHRS.
+- `d` inertial only, `e` vehicle constraints, `f` odometer, `g` zero-velocity updates, `h` DVL, `i` GNSS velocity, `j` USBL position.
+- `k` unknown GNSS position type, `l` single point, `m` DGPS, `n` SBAS, `o` RTK float, `p` RTK fixed, `q` PPP float, `r` PPP fixed.
 
 ```text
-$PRDID,pitch,roll,true_heading*hh
-$PHTRO,pitch,M|P,roll,B|T*hh
+$PSBGA,155513.685,V,13.684,-63.139,269.130,0.024,0.006,0.196,p,v,v*74
 ```
 
-## PHINF system status
+### `PSBGB` motion output
 
-`PHINF` encodes a 32-bit status word as eight hexadecimal digits:
+Log ID `4` starts with version `1`, millisecond UTC and its status. It then carries roll/pitch/true heading and their deviations in degrees, separate roll/pitch and heading flags, heave positive down and its fixed 0.050 m deviation and status, compensated body X/Y/Z rates in °/s, and forward/starboard/down velocities in m/s followed by the norm of their standard deviations and velocity status. Roll and its rate are positive port up, pitch and its rate positive bow up, and Z rate positive clockwise.
 
-- bits `0`/`1`/`2`: invalid heading/roll/pitch;
-- bit `3`: heave initialization;
-- bit `5`: alignment;
-- bit `7`: CPU overload;
-- bits `8`–`10`: gyro-axis self-test failures;
-- bit `11`: a gyro out of range;
-- bits `12`–`14`: accelerometer-axis failures;
-- bit `15`: any sensor failure;
-- bits `16`–`18`: serial-input A–C errors;
-- bit `19`: any output overload;
-- bits `20`–`22`: full serial outputs A–C; and
-- bit `27`: any invalid heading/roll/pitch component.
+- UTC `0` is invalid, `1` / `2` is valid with/without PPS, and `3` / `4` has unknown leap seconds with/without PPS.
+- Roll/pitch, heading, and velocity use `0` invalid, `1` optimal, and `2` degraded during alignment.
+- Heave uses `0` invalid or initializing, `1` velocity-aided, and `2` standalone.
 
 ```text
-$PHINF,hhhhhhhh*hh
+$PSBGB,1,000344.000,0,3.529,-12.821,6.122,0.101,0.098,10.117,0,0,0.004,0.050,2,0.772,0.004,-0.017,1.043,4.476,0.171,866.025,0,*53
 ```
 
-## iXblue ship-motion forms
+### `PRDID` compact attitude
 
-`PHLIN` reports surge positive forward, sway positive left, and heave positive up. The sway and heave signs are reversed from SBG's native convention.
-
-`PHOCT` adds UTC and status, true heading, roll, bow-down-positive pitch, primary and lever-arm heave, lever-arm surge/sway, their speeds, and clockwise-positive heading rate. Its latency field is fixed at zero. Value statuses are `T` valid, `E` invalid, or `I` initializing; UTC uses only `T`/`E`.
+Log ID `0` yields pitch, roll, and true heading in degrees. Positive pitch raises the bow and positive roll raises the port side.
 
 ```text
-$PHLIN,surge_m,sway_m,heave_m*hh
-$PHOCT,01,time,utc_status,00,heading,h_status,roll,r_status,pitch,p_status,primary_heave,motion_status,heave,surge,sway,heave_speed,surge_speed,sway_speed,heading_rate*hh
+$PRDID,-012.39,+002.14,356.91*79
 ```
 
-## INDYN navigation state
+## Heave, angle conventions, and lever-arm output
 
-`INDYN` uses decimal-degree latitude/longitude and MSL altitude, followed by true heading, port-up roll, bow-down pitch, heading/roll/pitch rates, and forward horizontal speed. The attitude rates are angle derivatives, not raw body-frame gyroscope measurements.
+### `PASHR` heave depends on the selected log
+
+Log IDs `2` and `12` both emit `PASHR` with UTC, heading, literal `T`, roll, pitch, heave in metres, and roll/pitch/heading standard deviations in degrees. Use the configured log ID to decode heave. It is positive down for `2` and positive up for `12`. Measurements can be empty, and the final two fields report position (`0` absent, `1` other than fixed-integer RTK, `2` fixed-integer RTK) and IMU status (`0` healthy, `1` error).
 
 ```text
-$INDYN,latitude_deg,longitude_deg,msl_altitude_m,heading,roll,pitch,heading_rate,roll_rate,pitch_rate,ground_speed_mps*hh
+$PASHR,123816.80,312.95,T,-000.83,-000.42,-000.01,0.234,0.224,0.298,1,0*09
 ```
 
-## Trimble-compatible GGK
+### `PHTRO` angle directions
 
-SBG `$PTNL,GGK` uses `mmddyy` date order, eight fractional minute digits for position, and an ellipsoidal-height field prefixed by `EHT`. Position quality and HDOP derive from INS standard deviation, while satellite count comes from the latest received GNSS fix.
+Log ID `6` emits pitch magnitude in degrees, `M` for bow up or `P` for bow down, roll magnitude in degrees, then `B` for port down or `T` for port up.
 
 ```text
-$PTNL,GGK,hhmmss.ss,mmddyy,ddmm.mmmmmmmm,N,dddmm.mmmmmmmm,E,quality,sv,hdop,EHTheight_m,M*hh
+$PHTRO,0.03,P,0.22,T*56
+```
+
+### `PHLIN` motion directions
+
+Log ID `7` emits signed surge, sway, and heave in metres, positive forward, port, and up respectively.
+
+```text
+$PHLIN,0.03,0.22,-0.15*4B
+```
+
+### `PHOCT` lever-arm motion
+
+Log ID `8` starts with version `01`, UTC, UTC status (`T` valid, `E` invalid), and a latency field fixed at zero. Next come true heading, roll positive port up, pitch positive bow down, and primary-lever-arm heave positive up, each followed by a status (`T` valid, `E` invalid, `I` initializing). The remaining fields give heave/surge/sway at the selected lever arm in metres (positive up/forward/port), their rates in m/s in the same order, and clockwise-positive heading rate in °/min. The heave status also covers surge, sway, and their speeds.
+
+```text
+$PHOCT,01,000201.000,E,00,356.592,E,+000.225,E,+00.039,E,+00.023,T,+00.023,+00.016,+00.003,+00.002,-00.001,+00.000,+0001.96*04
+```
+
+### `INDYN` decimal coordinates and Euler rates
+
+Log ID `9` sends signed latitude and longitude in decimal degrees, altitude above mean sea level in metres, true heading, roll positive port up, and pitch positive bow down. Then come heading, roll, and pitch derivatives in °/s, positive as their angles increase, and horizontal speed in m/s positive toward the bow.
+
+```text
+$INDYN,48.87949927,1.99962275,0.000,218.714,-0.909,0.291,-0.011,-0.073,-0.024,0.019*6A
+```
+
+## Sensor and interface status
+
+### `PHINF` hexadecimal status word
+
+Log ID `5` emits an eight-digit hexadecimal 32-bit mask, with each set bit reporting an active condition.
+
+- Bits 0–2 mark heading, roll, and pitch invalid or converging. Bit 3 marks heave initialization, bit 5 alignment, and bit 7 computation overload.
+- Bits 8–10 mark X/Y/Z gyro test failures, bit 11 a gyro out of range, bits 12–14 X/Y/Z accelerometer test failures, and bit 15 a failed or out-of-range sensor.
+- Bits 16–18 mark serial RX errors on A/B/C, bit 19 any overloaded serial output, and bits 20–22 overload on A/B/C individually. Bit 27 marks at least one invalid heading, roll, or pitch component.
+
+```text
+$PHINF,08030027*7B
 ```

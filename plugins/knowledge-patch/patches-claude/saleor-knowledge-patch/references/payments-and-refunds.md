@@ -1,59 +1,81 @@
 # Payments and refunds
 
-## Refund and invoice mutation contracts (3.21.0)
+## Transactions, payment details, and money
 
-`OrderGrantRefundCreateInput.transactionId` is required. `invoiceRequest` no
-longer errors when an app subscribed to `INVOICE_REQUESTED` is installed
-without the removed invoice plugin.
+### Structured transaction payment methods
 
-## Transaction webhook amount fallback (3.21.0)
+*Source batch: `3.22.0`.*
 
-`TransactionAction.amount` is non-null in refund, charge, and cancelation
-request subscription payloads. Cancelation requests carry a decimal amount
-rather than `null`.
+Payment apps can supply `PaymentMethodDetails` on transactions through mutations or webhooks. Card details include the brand, first and last four digits, and expiration date. Other payment methods can supply a method name. Move integrations that store payment details in `TransactionItem` metadata to the structured object. Transactions created before 3.22 have no structured details, and new transactions have them when the payment app supplies them.
 
-Apps may omit `amount` from responses to `TRANSACTION_CHARGE_REQUESTED`,
-`TRANSACTION_REFUND_REQUESTED`, `TRANSACTION_CANCELATION_REQUESTED`,
-`TRANSACTION_INITIALIZE_SESSION`, and `TRANSACTION_PROCESS_SESSION`; Saleor
-then uses the payload's `action.amount`.
+### Money in minor units
 
-## Structured payment-method details (3.22.0)
+*Source batch: `3.22.0`.*
 
-Payment apps can provide `PaymentMethodDetails` through transaction mutations
-or webhooks. It can contain card brand, first and last four digits, expiration,
-or a non-card method name. Transactions created before 3.22 are not
-backfilled, and apps must explicitly support the fields. Integrations that
-stored these values in `TransactionItem` metadata should migrate to the
-structured object.
+Use `Money.fractionalAmount` and `Money.fractionDigits` when passing amounts to payment providers that use minor units.
 
-## Exact fractional money representation (3.22.0)
+### Transaction sorting and filtering
 
-`Money.fractionalAmount` and `Money.fractionDigits` let payment integrations
-use an integer amount plus currency precision instead of relying on
-floating-point operations.
+*Source batch: `3.23.0`.*
 
-## Refund reason configuration (3.22.0)
+On `transactions`, sort by `CREATED_AT` or `MODIFIED_AT`. Filter by the transaction's `createdAt` or `modifiedAt` range or by a transaction event's `type` or `createdAt`.
 
-A Model Type and its Models can define allowed refund reasons and require
-staff to select one when issuing a refund. A custom refund message remains
-available alongside the configured reason.
+### Customer-facing order payment history
 
-## Zero-total order charging (3.22.0)
+*Source batch: `2026-09-saleor-saleor-release-notes`.*
 
-Manually charging a zero-total order creates neither a `Transaction` nor a
-legacy `Payment`, and emits no `OrderEvents.ORDER_MARKED_AS_PAID` event. When a
-webhook response creates a transaction event for a zero-gross checkout,
-Saleor skips `WebhookEventAsyncType.CHECKOUT_FULLY_PAID` processing because
-the checkout is already considered fully paid.
+Use the new `Order.transactionSummaries` field to show customers their order payment history in 3.23.32. [Change details](https://github.com/saleor/saleor/pull/19724)
 
-## Legacy payments and Transactions (3.22.0)
+### Legacy payment creation on checkouts with transactions
 
-Creating a legacy `Payment` for a checkout that already has a `Transaction`
-is rejected. Do not combine the old and new payment APIs on one checkout.
+*Source batch: `3.22.0`.*
 
-## Gift cards and transaction queries (3.23.0)
+A checkout that already has a `Transaction` rejects attempts to create a legacy `Payment`.
 
-Gift cards can be used as a payment method through the Transaction API.
-`transactions` can sort by `CREATED_AT` or `MODIFIED_AT` and filter by
-transaction creation or modification ranges, or by event type and creation
-time.
+### Zero-total order and checkout payment events
+
+*Source batch: `3.22.0`.*
+
+Zero-total orders stop creating a manual charge `Transaction` or `Payment` and stop emitting `OrderEvents.ORDER_MARKED_AS_PAID`. A checkout with zero gross total is already fully paid when a transaction event is created from a webhook response, so that path stops triggering `CHECKOUT_FULLY_PAID` processing.
+
+## Payment webhook responses and idempotency
+
+### Transaction webhook amounts
+
+*Source batch: `3.21.0`.*
+
+`TransactionAction.amount` is a non-null decimal in the `TransactionRefundRequested`, `TransactionChargeRequested`, and `TransactionCancelationRequested` subscription payloads. Omitting response `amount` uses the request's `action.amount` for `TRANSACTION_CHARGE_REQUESTED`, `TRANSACTION_REFUND_REQUESTED`, `TRANSACTION_CANCELATION_REQUESTED`, `TRANSACTION_INITIALIZE_SESSION`, and `TRANSACTION_PROCESS_SESSION`.
+
+### Idempotency keys for transaction action webhooks
+
+*Source batch: `2026-09-saleor-saleor-release-notes`.*
+
+3.23.36 adds `idempotencyKey` to transaction action requested webhooks. Use the key when implementing idempotent handling in a payment app.
+
+## Refund requirements
+
+### Granted refunds require a transaction
+
+*Source batch: `3.21.0`.*
+
+Supply the transaction ID in `OrderGrantRefundCreateInput.transactionId`, which is now required.
+
+### Required refund reasons
+
+*Source batch: `3.22.0`.*
+
+Create a Model Type for refund reasons and a model for each selectable reason, then configure refunds to require staff to select one. Staff can also enter a custom refund message.
+
+## Gift cards
+
+### Gift cards in the Transaction API
+
+*Source batch: `3.23.0`.*
+
+Checkouts using the Transaction API can use gift cards as a payment method. [Gift cards in checkout](https://docs.saleor.io/developer/gift-cards#using-gift-cards-in-checkout)
+
+### Gift-card bulk creation preserves existing tags
+
+*Source batch: `2026-09-saleor-saleor-release-notes`.*
+
+`giftCardBulkCreate` preserves tags on previously created gift cards in 3.23.35 and 3.22.70.

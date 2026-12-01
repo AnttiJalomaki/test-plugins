@@ -1,16 +1,18 @@
 {
   "patch": "spring-boot-knowledge-patch",
-  "merged_at": "2026-07-15T03:58:49Z",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T01:14:36Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "3.4.0-framework-6.2": {
+    "3.4.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "3.4.0": {
+    "3.4.0-framework-6.2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -35,17 +37,32 @@
       "codex": "gaps",
       "build": "included"
     },
-    "4.0.0-framework-7": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "4.0.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
+    "4.0.0-framework-7": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.0.7": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "4.1.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-spring-projects-spring-boot-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-spring-projects-spring-boot-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

@@ -2,9 +2,9 @@
   "patch": "redis-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-22T00:52:50Z",
+  "built_at": "2026-12-01T02:11:31Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "8.0-8.6": {
@@ -19,6 +19,11 @@
     },
     "8.10.0": {
       "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-12-redis-open-source-documentation": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     }

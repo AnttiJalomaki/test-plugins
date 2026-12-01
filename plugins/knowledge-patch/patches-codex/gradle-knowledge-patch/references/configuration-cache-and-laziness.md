@@ -1,190 +1,231 @@
 # Configuration Cache and Lazy Configuration
 
-## Diagnose cache serialization
+## Cache adoption, modes, and supported operations
 
-### Integrity checking
+### Configuration Cache adoption prompt (9.0.0-update-2)
 
-Since `8.14.0`, enable stricter serialization validation and more precise cache-load diagnostics with:
+Gradle suggests enabling the Configuration Cache at the end of a build with no known incompatibilities when the feature has been left unset. Set this in `gradle.properties` to disable the cache explicitly and suppress the prompt.
+
+```properties
+org.gradle.configuration-cache=false
+```
+
+### Automatic Configuration Cache fallback (9.0.0-update-2)
+
+When an invocation requires a known unsupported feature, such as source dependencies or an incompatible Eclipse or IDEA task, Gradle can run without the Configuration Cache automatically. Look in the Configuration Cache report for the reason.
+
+### Configuration Cache problems during task execution (9.0.0-update-2)
+
+An execution-time Configuration Cache problem aborts the task immediately and prevents Gradle from marking it up to date or caching its outputs. In warning mode, tasks marked as incompatible prevent reuse of the Configuration Cache entry.
+
+### Read-only Configuration Cache (9.1.0)
+
+The read-only mode reuses existing Configuration Cache entries and skips storing new entries on a miss.
+
+```sh
+./gradlew build --configuration-cache -Dorg.gradle.configuration-cache.read-only=true
+```
+
+### Separate configuration caches for offline mode (7.6.5)
+
+Gradle stores separate configuration cache entries for online and `--offline` builds. Build logic can vary configuration by offline mode and get the corresponding cached result.
+
+### Configuration cache support for reporting tasks (7.6.5)
+
+The `dependencies`, `buildEnvironment`, `projects`, and `properties` tasks support `--configuration-cache`.
+
+### Configuration cache support for Maven Publish (7.6.5)
+
+The `maven-publish` plugin supports publication with the configuration cache enabled, for example `./gradlew publish --configuration-cache`.
+
+### Configuration cache recovery after dependency resolution failures (7.6.5)
+
+With the configuration cache enabled, a later build can recover from a dependency resolution failure once the underlying problem is fixed.
+
+### Configuration Cache encryption keystore (9.1.0)
+
+Gradle uses the JVM's default keystore type when it supports symmetric keys and falls back to `PKCS12` for known formats that support only asymmetric keys.
+
+## Project property tracking and IDE reuse
+
+### Project properties in cached builds (9.1.0)
+
+Changing a `-P` property can reuse the Configuration Cache entry when its provider is read only during task execution. The Configuration Cache report lists properties read during configuration under **Build configuration inputs**.
+
+```kotlin
+tasks.register("echoMessage") {
+    val message = providers.gradleProperty("message")
+    doLast { println(message.orNull) }
+}
+```
+
+### Direct reads of command-line project properties (9.1.0-update-2)
+
+Gradle tracks direct configuration-time reads of `gradle.startParameter.projectProperties`. Changing a `-P` value accessed through that map can invalidate the Configuration Cache entry. [Gradle issue #34953](https://github.com/gradle/gradle/issues/34953)
+
+### Configuration Cache tracking for `gradle.properties` (9.4.0)
+
+A change to `gradle.properties` can reuse the Configuration Cache entry when the changed project property is unused during configuration. A task that reads its provider during execution sees the updated value.
+
+### Configuration Cache tracking for system and environment project properties (9.6.0)
+
+Changing a project property supplied via `-Dorg.gradle.project.<name>=<value>` or `ORG_GRADLE_PROJECT_<name>` can now reuse the Configuration Cache entry if configuration never reads that property. A task that reads its `providers.gradleProperty(...)` provider during execution gets the current value, even if the source switches between a system property and an environment variable.
+
+### Configuration Cache reuse in IDE builds (9.7.1)
+
+Gradle sets `idea.io.use.nio2` at the start of every build. That gives IntelliJ IDEA and Android Studio builds a consistent Configuration Cache input whether Gradle compiles Kotlin DSL scripts or reuses compiled scripts.
+
+## Cache diagnostics and build listeners
+
+### Configuration Cache diagnostics (9.0.0)
+
+When diagnosing a Configuration Cache failure, check the report for unsafe concurrent access and Groovy DSL closures that capture script state.
+
+### Configuration cache integrity checks (8.14)
+
+Enable integrity checks when diagnosing configuration cache serialization or loading failures. They can identify the task field and codec involved and increase cache size and read/write time.
 
 ```properties
 org.gradle.configuration-cache.integrity-check=true
 ```
 
-This mode makes entries larger and slows reads and writes. Use it while troubleshooting, then remove it.
+### Build event listeners with the Configuration Cache (9.0.0-upgrade)
 
-## Choose cache read and write behavior
+For `BuildEventsListenerRegistry.onTaskCompletion`, pass the provider returned by `BuildServiceRegistry.registerIfAbsent(...)` or `BuildServiceRegistration.getService()`. Other providers now trigger a Configuration Cache problem. Set `org.gradle.configuration-cache.unsafe.ignore.unsupported-build-events-listeners=true` to temporarily restore the behavior of discarding unsupported listeners.
 
-### Preferred but optional
+## Project isolation, dependency inputs, and agents
 
-In `9.0.0`, compatible builds that have not enabled Configuration Cache receive a suggestion after the build. Set `org.gradle.configuration-cache=false` to suppress it explicitly.
+### Isolated Projects (9.7.1)
 
-Known unsupported features cause an automatic non-cache fallback, recorded in the Configuration Cache report. A cache problem during task execution aborts immediately instead of leaving the task up-to-date or cached.
-
-### Read-only mode
-
-Since `9.1.0`, read-only mode reuses an existing entry on a hit and never stores a new entry on a miss. It is useful when pull-request jobs may consume shared entries but should not populate them:
-
-```text
-./gradlew --configuration-cache -Dorg.gradle.configuration-cache.read-only=true
-```
-
-### Encryption keystore
-
-Since `9.1.0`, Configuration Cache encryption uses the JVM's default keystore type when that type supports symmetric keys. Gradle falls back to `PKCS12` for known asymmetric-only formats, improving compatibility with customized and FIPS-oriented JVM security settings.
-
-## Preserve cache correctness
-
-### Build-event listeners
-
-For the `9.0.0-upgrade`, an `onTaskCompletion` listener must come from a provider created by a registered build service. Unsupported providers are cache problems rather than silently ignored.
-
-An incompatible task discards the cache entry even with `org.gradle.configuration-cache.problems=warn`. During migration only, the listener-specific escape hatch is:
-
-```properties
-org.gradle.configuration-cache.unsafe.ignore.unsupported-build-events-listeners=true
-```
-
-### Environment-backed project properties
-
-Since `9.6.1`, project properties supplied through `-Dorg.gradle.project.<name>` or `ORG_GRADLE_PROJECT_<name>` invalidate an entry only if configuration read that property. A provider first consumed during execution observes a new value while the existing entry is reused:
-
-```kotlin
-tasks.register("printValue") {
-    val value = providers.gradleProperty("value").orElse("N/A")
-    doLast { println(value.get()) }
-}
-```
-
-### `ResolutionResult` task inputs
-
-Since `9.7.0`, a task can declare an entire `ResolutionResult` as `@Input` while using Configuration Cache. This preserves access to `allComponents` and `allDependencies` without extracting only a root component and variant:
-
-```kotlin
-abstract class DependencyReport : DefaultTask() {
-    @get:Input
-    abstract val result: Property<ResolutionResult>
-
-    @TaskAction
-    fun report() = println(result.get().allComponents)
-}
-
-tasks.register<DependencyReport>("dependencyReport") {
-    result = configurations.runtimeClasspath.map {
-        it.incoming.resolutionResult
-    }
-}
-```
-
-### Java agents and TestKit
-
-Since `9.7.0`, third-party agents supplied at JVM startup with `-javaagent:` work with Configuration Cache in regular daemon builds and TestKit's default daemon mode. Dynamically attached agents and TestKit embedded mode through `withDebug(true)` remain unsupported. Use `-Dorg.gradle.debug=true` for manual debugging instead.
-
-```properties
-org.gradle.jvmargs=-javaagent:/path/to/jacocoagent.jar=destfile=build/jacoco/functionalTest.exec
-```
-
-## Migrate to Isolated Projects
-
-### Current controls
-
-Since `9.7.0`, use either the CLI flag or property:
-
-```text
-./gradlew --isolated-projects build
-```
+Enable incubating Isolated Projects with `--isolated-projects` or `org.gradle.isolated-projects=true` in a Configuration Cache-compatible build. Accessing mutable state such as `project(":other").tasks` or `gradle.extensions` fails by default, and the legacy `org.gradle.unsafe.isolated-projects` property names are deprecated aliases.
 
 ```properties
 org.gradle.isolated-projects=true
+# Discover violations while preserving isolation guarantees.
 org.gradle.isolated-projects.diagnostics=true
+# For migration experiments, treat violations as warnings.
+# org.gradle.isolated-projects.dangerously-ignore-problems=true
 ```
 
-The legacy `org.gradle.unsafe.isolated-projects` names are deprecated aliases. Isolation rejects mutable access to other projects or the build. The feature is opt-in and is not recommended for production.
+### Dependency graphs as Configuration Cache task inputs (9.7.1)
 
-For migration experiments only, violations can temporarily become warnings:
-
-```properties
-org.gradle.isolated-projects.dangerously-ignore-problems=true
-```
-
-Treat the dangerous-ignore property as a diagnostic bridge, not a completed migration.
-
-## Keep configurations lazy
-
-### Registered configurations
-
-Since `8.14.0`, applying `base`—directly or through Java or Kotlin plugins—does not realize every configuration declared with `register` or a role-based factory such as `resolvable`. Prefer registration to eager creation:
+Use a `Property<ResolutionResult>` as a task input with the Configuration Cache. It exposes `allComponents` and `allDependencies` directly for analysis without downloading artifacts.
 
 ```kotlin
-configurations {
-    register("myLazyConfiguration")
-}
-```
+plugins { java }
 
-### Lazy inheritance
+abstract class ReportComponents : DefaultTask() {
+    @get:Input abstract val graph: Property<ResolutionResult>
 
-Since `9.4.0`, `Configuration.extendsFrom` accepts a `Provider<Configuration>`, avoiding a `get()` on a lazily registered parent:
-
-```kotlin
-configurations {
-    val parent = dependencyScope("parent")
-    resolvable("child") {
-        extendsFrom(parent)
+    @TaskAction
+    fun report() {
+        logger.lifecycle("Resolved ${graph.get().allComponents.size} components")
     }
 }
-```
 
-### Lazy attribute merging
-
-Since `9.1.0`, `AttributeContainer.addAllLater(source)` imports attributes lazily. Imported values override attributes already in the destination and track later changes to the source; destination values set afterward take precedence:
-
-```kotlin
-target.attributes.addAllLater(source.attributes)
-```
-
-## Control domain-object collections
-
-### Freeze membership without realization
-
-Since `9.5.0`, `DomainObjectCollection.disallowChanges()` prevents later additions and removals without realizing lazily added entries. It freezes membership, not the mutable state of contained objects:
-
-```kotlin
-val items = objects.domainObjectContainer(MyType::class)
-val main = MyType("main")
-items.add(main)
-items.disallowChanges()
-main.setFoo("bar")
-```
-
-### Expose elements as a provider
-
-Since `9.7.0`, `elements` exposes a domain-object collection as `Provider<out Collection<T>>` without forcing realization. It also carries task dependencies contributed through `addLater` and `addAllLater`, so it can be wired safely to task inputs:
-
-```kotlin
-val items = objects.domainObjectSet(MyType::class.java)
-items.addLater(someProvider)
-tasks.register("process") {
-    inputs.property("items", items.elements)
+tasks.register<ReportComponents>("reportComponents") {
+    graph.set(configurations.runtimeClasspath.map { it.incoming.resolutionResult })
 }
 ```
 
-## Lazy publication inputs
+### Java agents with Configuration Cache and TestKit (9.7.1)
 
-Since `9.2.0`, `AdhocComponentWithVariants.addVariantsFromConfiguration(...)` and `withVariantsFromConfiguration(...)` accept `Provider<ConsumableConfiguration>`. The provider realizes the configuration only when its publication is published:
+The Configuration Cache supports third-party agents attached at JVM startup in ordinary daemon builds and TestKit's default daemon mode. For TestKit debugging with an agent, use `-Dorg.gradle.debug=true` and attach the debugger to the daemon.
+
+```properties
+# gradle.properties of the build under test
+org.gradle.jvmargs=-javaagent:/path/to/jacocoagent.jar=destfile=build/jacoco/functionalTest.exec
+```
+
+## Lazy configurations, attributes, and collections
+
+### Lazy configuration realization with the base plugin (8.14)
+
+Applying `base`, including through the Java or Kotlin plugins, no longer eagerly realizes configurations declared with `register` or incubating role-based factories such as `resolvable`. Put setup for a registered configuration in its configuration action so it runs when Gradle realizes that configuration.
 
 ```kotlin
-val publishedVariant = configurations.consumable("publishedVariant")
-
-publishing {
-    val component = softwareComponentFactory.adhoc("custom")
-    component.addVariantsFromConfiguration(publishedVariant) {}
+val codegen by configurations.registering {
+    description = "Dependencies for code generation"
 }
 ```
 
-## Review checklist
+### Lazy configuration inheritance (9.4.0)
 
-- Prefer `register`, role-based factories, and providers over `create` and `get()`.
-- Ensure values used only at task execution stay inside providers until execution.
-- Run the same task set twice and verify the second invocation loads an entry.
-- Re-run with integrity checking only when serialization or load diagnostics are unclear.
-- Test build-event listener providers and agent mode explicitly.
-- Enable Isolated Projects diagnostics before considering the dangerous-ignore bridge.
+Pass a configuration provider directly to `extendsFrom` to establish inheritance without immediately realizing the parent.
+
+```kotlin
+val parent = configurations.dependencyScope("parent")
+configurations.resolvable("child") {
+    extendsFrom(parent)
+}
+```
+
+### Lazy copying between attribute containers (9.1.0)
+
+`target.addAllLater(source)` reads attributes lazily from another `AttributeContainer`. Source values override earlier target values for matching keys, and a later assignment on the target takes precedence.
+
+```kotlin
+val color = Attribute.of("color", String::class.java)
+val source = configurations.create("source").attributes
+val target = configurations.create("target").attributes
+source.attribute(color, "green")
+target.addAllLater(source)
+source.attribute(color, "purple")
+check(target.getAttribute(color) == "purple")
+```
+
+### Locking a domain object collection (9.5.0)
+
+Call `DomainObjectCollection.disallowChanges()` to prevent additions and removals. Pending elements stay lazy, and individual elements remain configurable.
+
+```kotlin
+class Entry(val name: String)
+
+val entries = objects.domainObjectContainer(Entry::class)
+entries.register("main")
+entries.disallowChanges()
+```
+
+### Lazy domain object collection elements (9.7.1)
+
+`DomainObjectCollection.getElements()` exposes the collection as a `Provider<? extends Collection<T>>`. Wiring this provider into a task input carries through producer task dependencies from providers registered with `addLater` or `addAllLater`.
+
+## Lazy task properties and Groovy assignment
+
+### Groovy DSL coercions for lazy properties (9.6.0)
+
+Groovy DSL assignment resolves strings relative to the project directory for `Property<File>`, `RegularFileProperty`, and `DirectoryProperty`. A `ListProperty<T>` or `SetProperty<T>` accepts a single element as a one-element collection and also accepts a typed array.
+
+```groovy
+abstract class ScanOptions extends DefaultTask {
+    @InputDirectory abstract DirectoryProperty getWorkingDir()
+    @Input abstract ListProperty<String> getIncludePatterns()
+    @Input abstract SetProperty<String> getExcludePatterns()
+}
+
+tasks.register('scanOptions', ScanOptions) {
+    workingDir = '.'
+    includePatterns = ['Foo', 'Bar'] as String[]
+    excludePatterns = 'Baz'
+}
+```
+
+### Lazy file and directory properties on built-in tasks (9.7.1)
+
+Incubating properties such as `Javadoc.destinationDirectory`, `War.webXmlFile`, and `CreateStartScripts.outputDirectory` accept providers. They share values with their eager counterparts. [Lazy file property variants](https://docs.gradle.org/9.7.1/userguide/working_with_files.html#sec:lazy_file_property_variants)
+
+```kotlin
+tasks.named<Javadoc>("javadoc") {
+    destinationDirectory.set(layout.buildDirectory.dir("docs/javadoc"))
+}
+```
+
+## Build Cache behavior and service implementations
+
+### Build Cache default for Kotlin DSL accessors (9.7.0)
+
+Gradle now regenerates Kotlin DSL accessors locally by default, including in builds that use a remote Build Cache.
+
+### Streaming entries to custom build caches (9.7.1)
+
+In a custom `BuildCacheService`, use `BuildCacheEntryWriter.getInputStream()` to supply cache entry content to clients that consume a stream. The existing `writeTo(OutputStream)` pushes content to a destination stream.

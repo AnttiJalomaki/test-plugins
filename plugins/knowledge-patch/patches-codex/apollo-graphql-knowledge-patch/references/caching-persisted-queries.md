@@ -1,185 +1,280 @@
 # Caching and Persisted Queries
 
-## Persisted queries and safelists
+## Response-cache setup and migration
 
-### Local persisted-query manifest hot reload (2.1.0)
+### Redis-backed response caching
 
-`persisted_queries.hot_reload: true` watches configured local manifests without
-a Router restart. It is independent of the process `--hot-reload` flag.
+*Apollo Router; source batch: 2.8.0.*
 
-### Persisted-query usage by ID (2.2.0)
+Configure `preview_response_cache` with Redis on any plan to cache subgraph root-field fetches and individual entity representations using subgraph `Cache-Control` TTLs. Cache tags support targeted invalidation, and the cache debugger displays cache status, TTLs, and tags. [Setup guide](https://www.apollographql.com/docs/graphos/routing/performance/caching/response-caching/overview) · [Configuration renames for entity-cache migration](https://www.apollographql.com/docs/graphos/routing/performance/caching/response-caching/faq)
 
-Usage reporting is keyed by persisted-query ID, enabling per-ID grouping.
+### Response-cache TTL configuration
 
-### Unknown persisted-query errors expose the operation name (2.4.0)
+*Apollo Router; source batch: 2.9.0.*
 
-With manifest safelisting and APQ disabled, `PERSISTED_QUERY_NOT_IN_LIST`
-includes `extensions.operation_name` when the request supplied a name.
+The unused `ttl` setting under `redis` was removed. Set cache-entry expiration on the subgraph cache configuration.
 
-### Safelist logs distinguish bypassed enforcement (2.3.0)
+```yaml
+preview_response_cache:
+  enabled: true
+  subgraph:
+    all:
+      enabled: true
+      ttl: 10m
+      redis:
+        urls: ["redis://localhost:6379"]
+```
 
-Unknown-operation logs include `enforcement_skipped`: false means an external
-operation was rejected, true means an internal operation bypassed enforcement.
+### Stable response-cache configuration
 
-### Safelisted operation bodies count toward persisted-query usage (2.7.0)
+*Apollo Router; source batch: 2.10.0.*
 
-Usage metrics include safelisted operations submitted by body, not only those
-submitted by ID.
+Response caching is generally available. Use the top-level `response_cache` key in place of `preview_response_cache`.
 
-### Persisted-query IDs enter request context (2.13.0)
+### Redis requirements for response caching
 
-The resolved persisted-query ID is stored in request context and is available
-to Rhai.
+*Apollo Router; source batch: 2.10.0.*
 
-### Local persisted-query manifest key (2.16.0)
+The Router checks Redis configuration and connects to Redis only when response caching is enabled. Each enabled subgraph cache needs Redis settings at startup, either inherited from `response_cache.subgraph.all` or supplied for that subgraph.
 
-Replace deprecated `persisted_queries.experimental_local_manifests` with the
-equivalent `persisted_queries.local_manifests`; the former is removed in Router
-3.x.
+### Preview entity-cache deprecation
 
-## Response-cache configuration and identity
+*Apollo Router; source batch: 2.16.0.*
 
-### Redis-backed response caching (2.8.0)
+The Router warns at startup when `apollo.preview_entity_cache` is enabled and will remove it in 3.0. Switch to `apollo.response_cache` with only one cache plugin enabled at a time.
 
-`preview_response_cache` stores root query fields and entity representations
-in Redis, uses subgraph `Cache-Control` for TTL, and supports cache tags for
-targeted invalidation. Entity-cache configurations can migrate by renaming
-options.
+## Cache keys and subgraph customization
 
-### Response caching is generally available (2.10.0)
+### Entity cache keys and upgrade
 
-Use production `response_cache`; the earlier namespace was
-`preview_response_cache`.
+*Apollo Router; source batch: 2.1.0.*
 
-### Per-subgraph response-cache key context (2.9.0)
+The entity cache now distinguishes entity keys from representation variable values, including values supplied for `@requires`. Plan for cache regeneration during the upgrade if you use distributed query-plan caching, because the cache key hashing changed. Version 2.1.3 fixes entity caching for types with multiple `@key` directives that use different fields.
 
-`apollo::response_cache::key` may contain a `subgraphs` map. A named entry
-replaces rather than merges with `all`, so repeat common values in overrides.
+### Entity cache freshness and upgrade
 
-### Subgraph-stage cache identity customization (2.10.0)
+*Apollo Router; source batch: 2.8.0.*
 
-Rhai and coprocessors can customize response-cache identity at subgraph stage,
-for example by copying a request header into context `private_id`.
+The Router skips entity cache writes when the subgraph response's `Age` exceeds its `Cache-Control: max-age`. The upgrade changes entity cache keys, so expect a period of cache repopulation.
 
-### Response-cache key and TTL semantics (2.12.0)
+### Per-subgraph response cache keys
 
-Schema changes produce new keys instead of serving stale entries. A multi-root
-subgraph result is cached as one unit. Configured TTL is only a fallback when
-the subgraph omits `Cache-Control: max-age`.
+*Apollo Router; source batch: 2.9.0.*
 
-### Client `Cache-Control` emission is optional (2.15.0)
+The `apollo::response_cache::key` context entry accepts a `subgraphs` map. A matching entry takes precedence over the entire `all` value, so include any shared key data in each override that needs it.
 
-`response_cache.include_cache_control_header_on_router_response` defaults true.
-False suppresses the client header without changing Redis, TTL, keys, or
-debugger behavior.
+```json
+{
+  "all": 1,
+  "subgraphs": {
+    "my_subgraph": { "locale": "be" }
+  }
+}
+```
 
-## Entity keys and storage behavior
+### Subgraph-stage response-cache customization
 
-### Entity cache keys changed (2.1.0)
+*Apollo Router; source batch: 2.10.0.*
 
-Keys separate entity-key fields from representation variables, fixing cases
-such as `@requires`. This changes distributed plan-cache hashing, so upgrades
-regenerate keys.
+Rhai and coprocessors can customize response caching at the subgraph stage. For example, a Rhai subgraph request hook can set the cache's `private_id` from a subgraph request header.
 
-### Entity caching supports multiple keys (2.1.0)
+```rhai
+fn subgraph_service(service, subgraph) {
+    service.map_request(|request| {
+        if "private_id" in request.headers {
+            request.context["private_id"] = request.headers["private_id"];
+        }
+    });
+}
+```
 
-Router 2.1.3 correctly caches types with multiple `@key` directives using
-different fields.
+### Interface-object cache keys
 
-### Entity-cache response headers are normalized (2.6.0)
+*Apollo Router; source batch: 2.10.0.*
 
-A single uncached entity fetch follows the shared response-header algorithm:
-emit `max-age`, omit `s-maxage`, rather than forwarding the subgraph header.
+Response caching now treats interface objects as entities and accepts them as cache keys.
 
-### Entity-cache expiry and key regeneration (2.8.0)
+### Nullable response-cache keys
 
-Do not store a response already expired because `Age` exceeds `max-age`. The
-fix changes key version, so expect regeneration on upgrade.
+*Apollo Router; source batch: 2.11.0.*
 
-### Interface objects participate in response caching (2.10.0)
+Response caching now supports entities whose `@key` includes nullable fields.
 
-Federation interface objects are treated as entities and their representations
-can form cache keys.
+### Missing and nullable values in cache keys
 
-### Nullable entity keys can be cached (2.11.0)
+*Apollo Router; source batch: 2.13.0.*
 
-Nullable `@key` fields are accepted. Keep keys simple and avoid identities where
-null is ambiguous.
+Response and entity cache keys now support omitted nullable fields and null list items, extending the earlier support for explicitly null fields.
 
-### Additional nullable cache-key shapes (2.13.0)
+### Response cache keys and TTL
 
-Keys accept missing nullable fields and null items in nullable lists, extending
-support for explicitly null fields.
+*Apollo Router; source batch: 2.12.0.*
 
-## Cache-Control semantics
+Schema updates generate new cache keys. A subgraph response with multiple root fields is cached as one unit, and the configured TTL applies when the response lacks `Cache-Control: max-age`.
 
-### GraphQL errors make cached responses `no-store` (2.13.0)
+## Cache-Control, TTLs, and bypass behavior
 
-When a cacheable response contains GraphQL errors, the Router emits
-`Cache-Control: no-store` so intermediaries do not retain partial data.
+### Entity-cache response headers
 
-### Cache plugins distinguish `no-store` and `no-cache` (2.13.0)
+*Apollo Router; source batch: 2.6.0.*
 
-`no-store` may serve an existing entry but prevents a new store. `no-cache`
-prevents serving without revalidation but permits storage; the Router does not
-perform the required revalidation.
+With subgraph entity caching enabled, the Router now normalizes the client-facing `Cache-Control` header even when a query makes a single uncached subgraph fetch. The normalized header uses `max-age` for freshness and strips `s-maxage`.
 
-### Response-cache `Cache-Control` semantics (2.16.0)
+### GraphQL errors make cached responses `no-store`
 
-The cache accepts numeric `stale-if-error`, keeps `s-maxage` distinct from
-`max-age`, treats extension-only headers as `no-store`, permits field-qualified
-`no-cache`, expires future-dated entries, and lets `private` override `public`.
-It also reads older Redis entries with boolean stale directives during rolling
-upgrades.
+*Apollo Router; source batch: 2.13.0.*
 
-## Redis and invalidation
+When the response cache plugin would set a merged `Cache-Control` header and the response contains any GraphQL errors, the plugin sets `Cache-Control: no-store`. This prevents intermediaries from caching partial responses with errors.
 
-### Clustered Redis read replicas (2.10.0)
+### Cache directives control reads and writes independently
 
-Read-only query-plan and response-cache commands use cluster replicas rather
-than primaries.
+*Apollo Router; source batch: 2.13.0.*
 
-### Redis replica routing with even replica counts (2.16.0)
+For the response and entity cache plugins, `no-store` permits cache hits and prevents writes. `no-cache` bypasses lookups and permits writes.
 
-Clients connect to replicas eagerly, preventing read failure, backend fallback,
-and CPU spikes caused by lazy round-robin routing with an even replica count.
+### Client-facing Cache-Control header
 
-### Response-cache Redis TTL location (2.9.0)
+*Apollo Router; source batch: 2.15.0.*
 
-The ineffective `redis.ttl` field is removed. Put TTL on the relevant
-`preview_response_cache.subgraph` entry for preview-era configurations.
+Set `response_cache.include_cache_control_header_on_router_response` to `false` to omit `Cache-Control` from client-facing supergraph responses while using Redis-backed response caching. The option defaults to `true`.
 
-### Selective response-cache invalidation (2.10.0)
+```yaml
+response_cache:
+  enabled: true
+  include_cache_control_header_on_router_response: false
+  subgraph:
+    all:
+      enabled: true
+      redis:
+        urls: ["redis://localhost:6379"]
+```
 
-The invalidation endpoint starts when invalidation is enabled globally or on
-any named subgraph; `response_cache.subgraph.all.invalidation.enabled` is unnecessary when only
-selected subgraphs accept invalidation.
+### Cache bypass for entity fields
 
-### Response-cache invalidation failures are surfaced (2.11.0)
+*Apollo Router; source batch: 2.15.0.*
 
-Invalidation failures return an error rather than remaining silent, so
-`apollo.router.operations.response_cache.invalidation.error` may increase.
+With response or entity caching enabled, requests carrying `Cache-Control: no-cache` now resolve entity fields through the subgraph's `_entities` query and omit cache hit and miss telemetry.
 
-### Invalidation payloads reject unknown fields (2.11.0)
+### Response-cache Cache-Control handling
 
-The invalidation endpoint returns HTTP 400 for fields outside its request
-schema.
+*Apollo Router; source batch: 2.16.0.*
 
-### Selective response-cache invalidation indexes (2.16.0)
+The response cache accepts numeric `stale-if-error=N`, reads legacy boolean `stale-if-error` and `stale-while-revalidate` values from Redis, and expires entries with future creation times. It accepts `=` inside extension values, treats extension-only headers as `no-store`, permits caching with field-specific directives such as `no-cache="Authorization"`, keeps `s-maxage` separate from `max-age`, and emits `private` when both `public` and `private` are present.
 
-Each subgraph can disable `subgraph`, `type`, or `cache_tag` indexes; all default
-enabled. Disabled index types skip Redis writes and reject matching invalidation
-requests with HTTP 400. Re-enabling does not backfill; flush the affected Redis
-namespace first if old entries must participate immediately.
+## Response-cache invalidation
 
-## Cache telemetry
+### Per-subgraph response-cache invalidation
 
-### Cache-Control telemetry selector (2.9.0)
+*Apollo Router; source batch: 2.10.0.*
 
-`response_cache_control` exposes computed subgraph Cache-Control values to
-custom instruments, for example `max_age` for a seconds histogram.
+The invalidation endpoint starts when `response_cache.subgraph.all.invalidation.enabled` is true or any individual subgraph enables invalidation. Add these settings to an enabled response cache to turn on invalidation for `products` alone.
 
-### Uniform response-cache timeout code (2.9.0)
+```yaml
+response_cache:
+  invalidation:
+    listen: 127.0.0.1:4000
+    path: /invalidation
+  subgraph:
+    subgraphs:
+      products:
+        invalidation:
+          enabled: true
+          shared_key: "replace-with-a-secret"
+```
 
-Tokio and Redis timeouts both report code `timeout` in
-`apollo.router.operations.response_cache.*.error`.
+### Response-cache invalidation failures
+
+*Apollo Router; source batch: 2.11.0.*
+
+A failed response-cache invalidation now returns an error. The `apollo.router.operations.response_cache.invalidation.error` metric can increase after upgrading as more failures are surfaced.
+
+### Strict invalidation payloads
+
+*Apollo Router; source batch: 2.11.0.*
+
+The response-cache invalidation endpoint returns HTTP 400 if the request payload contains an unknown field.
+
+### Response-cache invalidation indexes
+
+*Apollo Router; source batch: 2.16.0.*
+
+The `indexes` map under `response_cache.subgraph.all.invalidation` or `response_cache.subgraph.subgraphs.<name>.invalidation` controls the `subgraph`, `type`, and `cache_tag` indexes, each enabled by default. Disabling an index skips its Redis writes and makes invalidation requests of that kind return HTTP 400 for the affected subgraph.
+
+```yaml
+response_cache:
+  subgraph:
+    subgraphs:
+      products:
+        invalidation:
+          indexes:
+            subgraph: false
+            type: false
+```
+
+Enabling an index covers entries written from then on. Clear the affected Redis namespace before enabling the index if it needs to cover the entire cache immediately.
+
+## Redis connections and cluster behavior
+
+### Redis connection heartbeats
+
+*Apollo Router; source batch: 2.3.0.*
+
+The Router's Redis clients send `PING` every 10 seconds.
+
+### Clustered Redis read replicas
+
+*Apollo Router; source batch: 2.10.0.*
+
+The Router sends read-only commands to replica nodes in clustered Redis. This applies to every Redis-backed cache, including query-plan and response caches.
+
+### Redis timeouts
+
+*Apollo Router; source batch: 2.12.0.*
+
+The Redis timeout and the threshold for reporting a connection as unresponsive both increase from 5 seconds to 10 seconds.
+
+### Redis replica connections
+
+*Apollo Router; source batch: 2.16.0.*
+
+For clustered Redis, the Router now establishes connections to routable replicas upfront, restoring replica reads for clusters with even replica counts.
+
+## Persisted queries and safelisting
+
+### Local persisted-query manifest reload
+
+*Apollo Router; source batch: 2.1.0.*
+
+Enable `persisted_queries.hot_reload` to watch local manifests and load changes while the Router runs. This setting works independently of `--hot-reload`.
+
+```yaml
+persisted_queries:
+  enabled: true
+  local_manifests:
+    - ./persisted-query-manifest.json
+  hot_reload: true
+```
+
+### Local manifest key deprecation
+
+*Apollo Router; source batch: 2.16.0.*
+
+Rename `persisted_queries.experimental_local_manifests` to `persisted_queries.local_manifests`. Router 2.x still migrates the old key and warns at startup, and 3.x removes it.
+
+### Safelist enforcement logs
+
+*Apollo Router; source batch: 2.3.0.*
+
+Logs for unknown operations include `enforcement_skipped`. A value of `true` identifies an operation allowed through with enforcement skipped. A value of `false` means enforcement applied.
+
+### Operation name on persisted-query misses
+
+*Apollo Router; source batch: 2.4.0.*
+
+For manifest-based persisted-query safelisting with automatic persisted queries disabled, a request with an unknown operation ID returns `PERSISTED_QUERY_NOT_IN_LIST`. If the request explicitly supplies `operationName`, the error includes it in `extensions.operation_name`.
+
+### Client-scoped safelisting by operation body (2.16.1)
+
+*Apollo Router; source batch: 2.16.0.*
+
+Body-based safelist matching tries entries scoped to the request's reported client name before entries with no `clientName` scope. The reported client name is unauthenticated.

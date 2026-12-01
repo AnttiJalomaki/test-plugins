@@ -2,9 +2,9 @@
   "patch": "supabase-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-22T13:14:29Z",
+  "built_at": "2026-12-01T01:59:08Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "launch-week-14": {
@@ -14,6 +14,36 @@
     },
     "supabase-js-2.101.0": {
       "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.26.08": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.131.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.132.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.133.0": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2.134.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "ai-and-vectors": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
@@ -27,7 +57,17 @@
       "codex": "gaps",
       "build": "included"
     },
-    "database": {
+    "branching-and-deployment": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "cli-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "cron-and-queues": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -37,12 +77,7 @@
       "codex": "gaps",
       "build": "included"
     },
-    "platform-administration": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "getting-started-and-tools": {
+    "database": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -52,7 +87,37 @@
       "codex": "gaps",
       "build": "included"
     },
-    "ai-and-vectors": {
+    "getting-started-and-tools": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "integrations-and-etl": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "javascript-client-reference": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "local-development-and-cli": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "model-context-protocol": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "platform-administration": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "platform-updates": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -64,10 +129,10 @@
     },
     "realtime-releases": {
       "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
+      "codex": "fully-known",
+      "build": "omitted"
     },
-    "storage": {
+    "security-and-compliance": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -77,56 +142,68 @@
       "codex": "gaps",
       "build": "included"
     },
-    "local-development-and-cli": {
+    "storage": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "cli-releases": {
-      "kind": "unversioned",
+    "2026-09-supabase-auth-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "branching-and-deployment": {
-      "kind": "unversioned",
+    "2026-09-supabase-supabase-js-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "cron-and-queues": {
-      "kind": "unversioned",
+    "2026-09-supabase-cli-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "integrations-and-etl": {
-      "kind": "unversioned",
+    "2026-09-supabase-realtime-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "security-and-compliance": {
-      "kind": "unversioned",
+    "2026-10-supabase-supabase-js-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "javascript-client-reference": {
-      "kind": "unversioned",
+    "2026-10-supabase-cli-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "model-context-protocol": {
-      "kind": "unversioned",
+    "2026-10-supabase-realtime-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "platform-updates": {
-      "kind": "unversioned",
+    "2026-11-supabase-auth-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "1.26.08": {
+    "2026-11-supabase-cli-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-supabase-realtime-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-supabase-supabase-js-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "2.133.0"
+  ]
 }

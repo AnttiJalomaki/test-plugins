@@ -1,117 +1,172 @@
 # Binding and SQL
 
-## JavaScript value conversion
+## Prepare and bind values
 
-D1 permanently converts values passed through the Workers binding:
+### Positional placeholders
 
-| Bound value | Stored/read behavior |
-| --- | --- |
-| Boolean | Stored as a SQLite integer and read as `0` or `1` |
-| `ArrayBuffer` or a view | Stored as a BLOB and read as an array |
-| `undefined` | Raises `D1_TYPE_ERROR` |
-| `BigInt` | Unsupported |
+D1 accepts only anonymous `?` and numbered `?NNN` placeholders. For numbered placeholders, supply values to `bind()` in parameter-number order.
 
-Although D1 stores signed 64-bit integers internally, JavaScript integer round
-trips through the binding are safe only through `Number.MAX_SAFE_INTEGER`.
-
-## Prepared-statement placeholders
-
-D1 currently supports only SQLite’s anonymous `?` and ordered `?NNN`
-parameters. Named parameters are unsupported. `?NNN` selects the corresponding
-argument passed to `bind()`, so query order may differ from binding order.
-
-```ts
+```js
 const stmt = env.DB
-  .prepare("SELECT * FROM jobs WHERE state = ?2 AND id = ?1")
-  .bind(42, "ready");
+  .prepare("SELECT * FROM Customers WHERE CompanyName = ?2 AND CustomerId = ?1")
+  .bind(11, "Bs Beverages");
 ```
 
-## Result modes
+### Binding conversion for booleans and blobs
 
-`run<T>()` is an alias of `all<T>()`.
+D1 stores bound booleans as SQLite `INTEGER` values and reads them back as JavaScript numbers (`0` or `1`). Bind an `ArrayBuffer` or an `ArrayBuffer` view such as `Uint8Array` for a `BLOB`, which D1 reads back as a JavaScript array.
 
-`raw({ columnNames: true })` omits metadata and returns arrays with a column-name
-array prepended:
+### `BigInt` parameters
 
-```ts
-const rows = await stmt.raw({ columnNames: true });
+The Workers binding rejects `BigInt` parameters even though D1 stores signed 64-bit SQLite integers.
+
+### Large integer precision
+
+D1 can return a less precise value when you retrieve a large SQLite `int64` because numeric results use JavaScript numbers.
+
+## Read results and execute statements
+
+### `run()` and `all()` equivalence
+
+`run()` and `all()` are aliases. Either returns a `D1Result` with query rows in `results` and execution metadata in `meta`.
+
+### Row data in `D1Result`
+
+`results` is `[]` for an empty row set and `null` when row results do not apply. `meta.last_row_id` reports the last inserted row ID for tables with a rowid.
+
+### Column names in `raw()` results
+
+Pass `columnNames: true` to make the first inner array contain the column names, followed by the row arrays.
+
+```js
+const [columns, ...rows] = await stmt.raw({ columnNames: true });
 ```
 
-`first(columnName)` returns the first row’s named column as a scalar. It returns
-`null` when there are no rows and raises `D1_ERROR` when that column is absent.
-`first()` does not add `LIMIT 1` to the SQL, so add an explicit limit when the
-database should stop after one row.
+### Empty results from `first(columnName)`
 
-```ts
-const id = await env.DB
-  .prepare("SELECT id FROM jobs ORDER BY id LIMIT 1")
-  .first("id");
+A call such as `stmt.first("CustomerId")` resolves to `null` when the query returns no rows. D1 checks whether the requested column exists only when there is a row to read.
+
+### Per-statement batch results
+
+`batch()` returns one `D1Result` per prepared statement in input order. Each result has its own `results` and `meta`, with fields such as `meta.changed_db` and `meta.size_after`. In a Python Worker, call `.to_py()` on the statement's row array to convert it to native Python values.
+
+```python
+stmt = self.env.DB.prepare("SELECT CompanyName FROM Customers WHERE CustomerId = ?")
+batch = await self.env.DB.batch([stmt.bind(11), stmt.bind(4)])
+rows = batch[1].results.to_py()
 ```
 
-For a statement that returns no rows, `D1Result.results` is an empty array. It
-is `null` when results do not apply.
+### `exec()` statement boundaries and failures
 
-## Multi-statement `exec()`
+Supply newline-separated statements without parameter bindings. `exec()` returns `{ count, duration }`, with duration in milliseconds. If a statement fails, the exception includes the query and error messages, and execution stops before the remaining statements.
 
-`exec()` accepts unbound SQL statements separated by newline characters and
-returns `{ count, duration }`.
-
-```ts
-const result = await env.DB.exec(
-  "CREATE TABLE audit (id INTEGER PRIMARY KEY);\nCREATE INDEX audit_id ON audit(id);",
+```js
+const { count, duration } = await env.DB.exec(
+  "CREATE TABLE IF NOT EXISTS items (id INTEGER PRIMARY KEY);\n" +
+  "CREATE TABLE IF NOT EXISTS tags (id INTEGER PRIMARY KEY);"
 );
 ```
 
-If one statement fails, D1 throws with query and error details and stops before
-later statements. Because it provides no bindings and has stop-on-error
-behavior, reserve it for maintenance and one-shot tasks.
+## Inspect schema, search terms, and consistency
 
-## Supported SQLite extension subset
+### Listing tables and views
 
-D1 explicitly provides:
+`PRAGMA table_list` is supported in D1 and includes D1-managed tables such as `_cf_KV` alongside application tables and views.
 
-- FTS5 full-text search, including `fts5vocab`
-- JSON functions and operators
-- SQLite math functions
+```sql
+PRAGMA table_list;
+```
 
-Do not infer availability of another extension solely from general SQLite
-compatibility.
+### Extended schema inspection
 
-## PRAGMA support
+Use `PRAGMA table_xinfo("users")` to include generated columns in table metadata. Use `PRAGMA index_xinfo("users_email_idx")` to see auxiliary columns as well as key columns in an index.
 
-D1 accepts `PRAGMA optimize`; run it after a schema change such as creating an
-index.
+### Database consistency checks
+
+Run `PRAGMA quick_check` to check database structure and consistency. A clean check returns a single row containing `ok`.
+
+### Foreign key inspection
+
+Use `PRAGMA foreign_key_check("members")` to find invalid references in a table and `PRAGMA foreign_key_list("members")` to list its foreign key definitions.
+
+### FTS5 vocabulary tables
+
+D1 supports `fts5vocab` for inspecting the terms indexed by an FTS5 table.
+
+```sql
+CREATE VIRTUAL TABLE docs USING fts5(body);
+CREATE VIRTUAL TABLE docs_vocab USING fts5vocab(docs, 'row');
+SELECT term, doc, cnt FROM docs_vocab;
+```
+
+### SQLite math functions
+
+D1 supports SQLite's built-in math functions in SQL expressions, such as `SELECT sqrt(81);`.
+
+## Control SQL behavior
+
+### Case-sensitive LIKE
+
+Set `PRAGMA case_sensitive_like = ON` to make `'a' LIKE 'A'` evaluate to false. The default is `OFF`.
+
+### CHECK constraint enforcement
+
+Set `PRAGMA ignore_check_constraints = ON` to suspend enforcement of `CHECK` constraints. The default is `OFF`.
+
+### Legacy table renames
+
+Set `PRAGMA legacy_alter_table = ON` to use SQLite's legacy rename behavior, which rewrites only the initial occurrence of the table name in its `CREATE TABLE` statement and associated index and trigger definitions.
+
+### Recursive triggers
+
+Set `PRAGMA recursive_triggers = ON` to allow a trigger to fire recursively, including on the same row.
+
+### Testing unordered queries
+
+Set `PRAGMA reverse_unordered_selects = ON` to expose assumptions about result order in queries without `ORDER BY`.
+
+### Cascading deletes with deferred foreign keys
+
+`ON DELETE CASCADE` actions still execute when `PRAGMA defer_foreign_keys = ON`.
+
+### `LIMIT` on `UPDATE` and `DELETE`
+
+D1 accepts `LIMIT` on `UPDATE` and `DELETE` to cap the number of rows changed by one statement.
+
+```sql
+UPDATE jobs SET status = 'archived' WHERE status = 'done' LIMIT 100;
+DELETE FROM jobs WHERE status = 'archived' LIMIT 100;
+```
+
+### `PRAGMA optimize` support and dry-run availability
+
+(2025) D1 supports `PRAGMA optimize`. Run it after a schema change such as adding an index.
 
 ```sql
 PRAGMA optimize;
 ```
 
-Coverage attribution: `2025`.
+`PRAGMA optimize(-1)`, SQLite's dry-run form, is unavailable in D1.
 
-D1 supports a selected PRAGMA set whose effects apply only to the current
-transaction. The documented introspection and integrity PRAGMAs are:
+## Index D1 rows with AI Search
 
-- `table_list`, `table_info`, and `table_xinfo`
-- `index_list`, `index_info`, and `index_xinfo`
-- `quick_check`
-- `foreign_key_check` and `foreign_key_list`
+### D1 as an AI Search data source (beta) (2026-11-cloudflare-d1-release-notes)
 
-The documented behavior controls are:
+AI Search runs a read-only SQL query against the D1 database and indexes each returned row as a document. Scheduled syncs update the index as rows are added, changed, or removed.
 
-- `case_sensitive_like`
-- `ignore_check_constraints`
-- `legacy_alter_table`
-- `recursive_triggers`
-- `reverse_unordered_selects`
-- `foreign_keys`
-- `defer_foreign_keys`
-
-`PRAGMA defer_foreign_keys = on` postpones constraint checks until the
-transaction ends; it does not disable them. Unresolved violations fail the
-transaction, and `ON DELETE CASCADE` actions still run.
-
-```sql
-PRAGMA defer_foreign_keys = on;
--- Run schema changes that temporarily violate constraints.
-PRAGMA defer_foreign_keys = off;
+```sh
+curl -X POST "https://api.cloudflare.com/client/v4/accounts/$ACCOUNT_ID/ai-search/namespaces/default/instances" \
+  -H "Authorization: Bearer $API_TOKEN" \
+  -H "Content-Type: application/json" \
+  --data '{
+    "id": "help-center",
+    "type": "d1",
+    "source": "<D1_DATABASE_ID>",
+    "token_id": "<SERVICE_TOKEN_ID>",
+    "source_params": {
+      "d1": {
+        "query": "SELECT article_id AS id, title, content, category AS meta_category FROM articles WHERE published = 1"
+      }
+    }
+  }'
 ```

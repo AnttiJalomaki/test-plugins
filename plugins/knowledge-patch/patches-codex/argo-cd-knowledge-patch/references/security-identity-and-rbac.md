@@ -1,86 +1,240 @@
 # Security, Identity, and RBAC
 
-## Log access and fine-grained RBAC
+## Permissions and RBAC validation
 
-RBAC enforcement for logs is enabled by default in 3.0.0. Grant explicit log
-permissions to every role that needs pod-log access, then test CLI and API
-paths with representative identities.
+### Application log permissions
 
-Fine-grained RBAC inheritance is disabled by default in 3.0.0. Review policies
-that expected an Application permission to flow to its resources and replace
-implicit access with explicit rules where necessary.
+*Source batch: 3.0.0.*
 
-User-defined roles and policies receive referential-integrity checks in 3.0.0.
-Fix dangling references before upgrade rather than relying on permissive
-loading.
+Argo CD enforces log RBAC by default. Grant roles that need application logs the `logs, get` permission for the relevant applications.
 
-## Tokens and bearer authentication
+```csv
+p, role:team-a, logs, get, team-a/*, allow
+```
 
-Bearer-token authentication is supported (3.0.0). Apply the same transport,
-storage, expiration, and scope controls used for other reusable credentials.
+### Permissions on managed resources
 
-The UI can delete every expired token for a project role in one operation
-(3.1.0). Use the bulk cleanup while preserving audit evidence required by the
-deployment.
+*Source batch: 3.0.0.*
 
-## Microsoft Entra ID
+Application-level `update` and `delete` grants now apply to the Application object itself by default. Grant actions on managed resources explicitly.
 
-Microsoft Entra SSO can use Azure workload identity (3.0.0). For Entra ID
-tokens without `jti`, Argo CD uses `uti` as the token ID (3.4.6), so token
-handling must not require `jti` unconditionally.
+```csv
+p, role:team-a, applications, update/apps/Deployment/team-a/storefront, team-a/*, allow
+```
 
-Microsoft Entra ID group-claim overflow can be resolved through a Microsoft
-Graph API lookup (3.5.0). Provision that lookup's identity and permissions when
-group membership can exceed the token claim capacity.
+### RBAC role validation
 
-## OAuth2 and OIDC sessions
+*Source batch: 3.0.0.*
 
-OAuth2 login accepts `--sso-host` for choosing the callback host (3.2.0).
-Align it with externally reachable routing and registered redirect URLs.
+RBAC validation checks that references between user-defined roles and policies resolve.
 
-OIDC refresh tokens can renew expired sessions instead of forcing a new login
-(3.4.6). Configure session expectations around refresh-token availability and
-lifetime.
+### Application rollback RBAC
 
-The OIDC UserInfo endpoint URL can be customized rather than relying only on
-provider discovery (3.5.0). Use the override when discovery does not identify
-the endpoint the deployment must call.
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
 
-## Dex configuration
+Argo CD supports a dedicated RBAC permission for Application rollback. Use it to grant rollback access separately from sync access. [Change #28924](https://github.com/argoproj/argo-cd/pull/28924)
 
-Environment-variable substitution in Dex configuration works again in 3.3.13
-after a regression. Revalidate substituted values during upgrade, especially
-where a previous workaround materialized values before Dex read the config.
+### Checking write-repository RBAC
 
-## Server-operation impersonation
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
 
-Impersonation is beta and applies to server operations such as logs and
-deletes in 3.5.0. Strict impersonation enforcement can be disabled for
-compatibility. Treat disabling it as a deliberate security exception and test
-authorization for each affected operation.
+The `argocd admin settings rbac can` command now accepts the `write-repositories` resource, so you can test policies for write repository access. [Change #30550](https://github.com/argoproj/argo-cd/pull/30550)
 
-## Destination and cluster credentials
+### Repository update permission for upserts
 
-Global projects support `destinationServiceAccounts` (3.5.0), extending
-destination service-account policy beyond individually defined projects.
-Review global precedence and intended destination access before rollout.
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-3.*
 
-Cluster `ExecProviderConfig` has `ProvideClusterInfo` and `Config` fields
-(3.5.0). These allow exec credential providers to receive cluster information
-and provider-specific configuration; pass only what the provider needs.
+In 3.4.15, 3.5.9, and 3.6.3, a repository create request that uses upsert to overwrite an existing repository requires `update` permission on that repository. [Advisory](https://github.com/argoproj/argo-cd/security/advisories/GHSA-mfgm-4p7x-3ccr)
 
-## Server cache namespace filtering
+### ApplicationSet namespace checks on deletion
 
-Objects from namespaces that are not allowed are removed before entering the
-server cache (3.5.0). Security tests should verify cache-backed retrieval and
-not only final response filtering.
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-3.*
 
-## Static assets and Secret diff output
+In 3.4.15, 3.5.9, and 3.6.3, the ApplicationSet delete API enforces the configured allowed ApplicationSet namespaces. [Advisory](https://github.com/argoproj/argo-cd/security/advisories/GHSA-rvmf-gjc9-wjgq)
 
-The static-assets endpoint is hardened against symlink traversal (3.1.0).
-Keep external static content and custom extensions compatible with the
-protected path behavior rather than weakening the endpoint.
+### Namespace-aware extension proxy RBAC
 
-Server-side diff prevents CLI Secret-mask spoofing and masks Secret content in
-the last-applied-configuration annotation (3.3.13). Avoid logging or persisting
-older unmasked diff output during migration.
+*Source batch: 2026-10-argoproj-argo-cd-release-notes.*
+
+When Applications in any namespace are enabled, Argo CD 3.3.15, 3.4.10, and 3.5.4 include the Application namespace in extension proxy RBAC checks. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.4)
+
+### Impersonation for API server operations
+
+*Source batch: 3.5.0.*
+
+Impersonation is beta and now covers API server operations such as reading logs and deleting resources. Strict enforcement can be disabled. [Operations #26898](https://github.com/argoproj/argo-cd/pull/26898), [Beta #27576](https://github.com/argoproj/argo-cd/pull/27576), [Enforcement #28595](https://github.com/argoproj/argo-cd/pull/28595)
+
+## Azure and cluster credentials
+
+### Azure Workload Identity for repositories
+
+*Source batch: 3.0.0.*
+
+Argo CD can use Azure Workload Identity to authenticate to Git and OCI repositories.
+
+### Azure Workload Identity for Entra SSO
+
+*Source batch: 3.0.0.*
+
+Entra single sign-on can use Azure Workload Identity for OIDC client authentication.
+
+### Azure DevOps repository authentication
+
+*Source batch: 3.5.0.*
+
+Argo CD can authenticate to Azure DevOps repositories using an Azure service principal. [Change #25324](https://github.com/argoproj/argo-cd/pull/25324)
+
+### Azure credentials in repository templates
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+Azure credential templates in `repo-creds` accept the same key names as individual Azure repository credentials. [Change #29415](https://github.com/argoproj/argo-cd/pull/29415)
+
+### Proof-of-possession tokens for hybrid AKS
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+Azure service-principal authentication can optionally use proof-of-possession tokens for Azure hybrid AKS clusters. [Change #26593](https://github.com/argoproj/argo-cd/pull/26593)
+
+### Cluster exec credential plugin fields
+
+*Source batch: 3.5.0.*
+
+Cluster `ExecProviderConfig` accepts `ProvideClusterInfo` and `Config` for supplying cluster information and plugin configuration to Kubernetes exec credential providers. [Change #27976](https://github.com/argoproj/argo-cd/pull/27976)
+
+## OIDC sessions and login behavior
+
+### Entra ID token identifiers
+
+*Source batch: 3.4.6.*
+
+Argo CD uses the Entra ID `uti` claim as the token identifier when `jti` is absent.
+
+### Microsoft Entra ID group claim overflow
+
+*Source batch: 3.5.0.*
+
+Argo CD can retrieve group memberships through Microsoft Graph when Entra ID signals group claim overflow in the token. [Change #27397](https://github.com/argoproj/argo-cd/pull/27397)
+
+### Custom OIDC UserInfo URL
+
+*Source batch: 3.5.0.*
+
+An OIDC integration can use a custom URL for UserInfo requests. [Change #27720](https://github.com/argoproj/argo-cd/pull/27720)
+
+### OIDC session renewal
+
+*Source batch: 3.4.6.*
+
+Argo CD can renew an expired OIDC session when it has a refresh token from the identity provider.
+
+### OIDC UserInfo cache expiry
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-1.*
+
+Argo CD 3.3.19, 3.4.13, and 3.5.7 apply the configured UserInfo cache limit even when the identity provider's UserInfo response omits expiry. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.7)
+
+### Concurrent login rate limiting
+
+*Source batch: 2026-10-argoproj-argo-cd-release-notes.*
+
+In Argo CD 3.3.15, 3.4.10, and 3.5.4, the failed-login rate limit also applies to concurrent login attempts. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.4)
+
+### Usernames in login logs
+
+*Source batch: 2026-10-argoproj-argo-cd-release-notes.*
+
+The Argo CD server logs the username on login attempts in 3.4.10 and 3.5.4. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.4.10)
+
+### Bearer tokens for terminal connections
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+The terminal WebSocket endpoint accepts bearer-token authentication. [Change #28285](https://github.com/argoproj/argo-cd/pull/28285)
+
+## Dex configuration and sign-in
+
+### Dex environment variable handling
+
+*Source batch: 3.3.13.*
+
+Argo CD again expands environment variable references in the Dex configuration.
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-1.*
+
+With `DEX_EXPAND_ENV` disabled, Argo CD 3.3.19, 3.4.13, and 3.5.7 preserve literal dollar signs in the Dex configuration. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.5.7)
+
+### Dex storage configuration
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+Configure the Dex storage type and backend settings through `argocd-cm`. [Change #28624](https://github.com/argoproj/argo-cd/pull/28624)
+
+### Redirecting sign-in to a Dex connector
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+Argo CD can redirect sign-in to a selected Dex connector. This login flow is alpha in 3.6. [Change #24221](https://github.com/argoproj/argo-cd/pull/24221)
+
+### SSO login button text
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+Set `ui.loginButtonText` to customize the SSO button label. [Change #28254](https://github.com/argoproj/argo-cd/pull/28254)
+
+```yaml
+data:
+  ui.loginButtonText: Sign in with company SSO
+```
+
+### Generated Dex configuration permissions
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-3.*
+
+Argo CD 3.4.15, 3.5.9, and 3.6.3 restrict read access to the generated Dex configuration file, which can contain SSO secrets. [Advisory](https://github.com/argoproj/argo-cd/security/advisories/GHSA-8cfq-7w4v-ggm3)
+
+## TLS and certificate handling
+
+### Repo-server mutual TLS
+
+*Source batch: 3.5.0.*
+
+Repo-server supports mutual TLS, allowing deployments to require clients connecting to repo-server to authenticate with certificates. [Change #26715](https://github.com/argoproj/argo-cd/pull/26715)
+
+### TLS policy for Dex and Argo CD servers
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-2.*
+
+Dex supports configuration of TLS cipher suites, curve preferences, and the minimum TLS version for its web endpoint. The Argo CD API server and repo-server also support configurable curve preferences. [Dex ciphers and curves #30217](https://github.com/argoproj/argo-cd/pull/30217) · [Dex minimum version #28712](https://github.com/argoproj/argo-cd/pull/28712) · [Server curves #28846](https://github.com/argoproj/argo-cd/pull/28846)
+
+### eMudhra CA certificates
+
+*Source batch: 2026-10-argoproj-argo-cd-release-notes.*
+
+Argo CD 3.3.18 includes a security fix for compromised eMudhra CA certificates. [Release notes](https://github.com/argoproj/argo-cd/releases/tag/v3.3.18)
+
+## Endpoint and credential protections
+
+### Static asset symlink handling
+
+*Source batch: 3.1.0.*
+
+The API server blocks symlink traversal when serving static assets. Keep files served by that endpoint within its configured asset directory. [Change #22936](https://github.com/argoproj/argo-cd/pull/22936)
+
+### Bitbucket Cloud webhook credential handling
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-3.*
+
+Argo CD 3.4.15, 3.5.9, and 3.6.3 prevent Bitbucket Cloud webhook payloads from choosing the host that receives stored repository credentials. [Advisory](https://github.com/argoproj/argo-cd/security/advisories/GHSA-q4f6-wc8m-r246)
+
+### API server availability fix
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-3.*
+
+Argo CD 3.4.15, 3.5.9, and 3.6.3 fix a crash that unauthenticated API requests could trigger. [Advisory](https://github.com/argoproj/argo-cd/security/advisories/GHSA-w7rw-fg89-2cjf)
+
+### Helm chart home links
+
+*Source batch: 2026-11-argoproj-argo-cd-release-notes-3.*
+
+Argo CD 3.4.15, 3.5.9, and 3.6.3 fix stored cross-site scripting in Helm chart home links on the Application details page. [Advisory](https://github.com/argoproj/argo-cd/security/advisories/GHSA-rxm8-qc6h-3c8h)

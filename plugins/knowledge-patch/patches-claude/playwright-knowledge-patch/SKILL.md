@@ -1,7 +1,7 @@
 ---
 name: playwright-knowledge-patch
 description: Playwright
-version: "1.61.0"
+version: "1.65.0"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,242 +10,222 @@ metadata:
 
 # Playwright Knowledge Patch
 
-Use this skill for Playwright browser automation, component tests, the test runner, MCP, or test-agent workflows.
+Load this skill when migrating Playwright code, configuring tests, debugging
+browser automation, or working with component stories, MCP, and test agents.
+Use the quick reference below for common changes and the topic files for full
+guidance and Python, JavaScript, and TypeScript examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Browser automation](references/browser-automation.md) | Screencasts, bound sessions, cancellation, storage and passkeys, screenshots, locators, diagnostics, protocol metadata, and resource disposal |
-| [Component testing](references/component-testing.md) | Story gallery, mounting by story id, typed props, update, and unmount |
-| [Test runner and debugging](references/test-runner-and-debugging.md) | Removed support, CLI debugging, traces, retry scheduling, video, reporters, runner data, recordings, artifacts, and platforms |
-| [MCP server](references/mcp-server.md) | Entry points, snapshot interaction, profiles, initialization, capabilities, configuration, guardrails, HTTP, and embedding |
-| [Test agents](references/test-agents.md) | Initialization, planner/generator/healer roles, seed tests, plans, generated artifacts, and regeneration |
+| [Browser automation](references/browser-automation.md) | Platforms, CDP, lifetimes, locators, actions, cookies, storage, passkeys, networking, diagnostics, ARIA snapshots, screenshots, screencasts |
+| [Component testing](references/component-testing.md) | Package removals, migration, stories, galleries, mount fixtures, typed story IDs |
+| [MCP server](references/mcp-server.md) | Startup, profiles, bridge, connections, initialization, access controls, tools, capabilities, WebMCP |
+| [Test agents](references/test-agents.md) | Agent definitions, seed fixtures, planner, generator, healer, generated artifacts |
+| [Test runner and debugging](references/test-runner-and-debugging.md) | Codegen, CLI debugging, assertions, scheduling, retries, traces, HAR, videos, reporters, configuration, runtimes |
 
-## Breaking removals and compatibility changes
+## Breaking changes and deprecations
 
-- WebKit no longer supports macOS 14.
-- `@playwright/experimental-ct-svelte` has been removed.
-- Ubuntu 26.04 is supported.
-- The supplied MCP container image supports headless Chromium only.
-- Regenerate bundled test-agent definitions after every Playwright upgrade so
-  their instructions and tools remain synchronized with the installed version.
+### Removed APIs and selectors
 
-## Cancel operations independently
+Replace `_react` and `_vue` selectors with supported locators, and replace the
+`:light` selector engine suffix with standard CSS selectors.
+`page.accessibility` was removed; use an accessibility testing library such as
+Axe for page audits.
 
-Most operations and web-first assertions accept an `AbortSignal`. The normal
-timeout remains active when a signal is supplied; set `timeout: 0` when the
-signal alone should bound the operation.
+`BrowserContext` no longer emits the deprecated `"backgroundpage"` event, and
+`context.background_pages()` always returns an empty list. Use Manifest V3 for
+extensions you load in Chromium; Manifest V2 is no longer supported.
 
-```ts
-const controller = new AbortController();
-setTimeout(() => controller.abort(), 1_000);
+Remove the `handle` keyword from `browser_context.expose_binding()` and
+`page.expose_binding()`. To open DevTools automatically, pass
+`--auto-open-devtools-for-tabs` as a Chromium launch argument.
 
-await page.getByRole('button', { name: 'Submit' }).click({
-  signal: controller.signal,
-});
-await expect(page.getByText('Done')).toBeVisible({
-  signal: controller.signal,
-});
-```
+`ConsoleMessage` locations expose `line` and `column`; `line_number` and
+`column_number` are deprecated. `WebError` exposes a location in the same format.
+For video action annotations, replace deprecated `fontSize` with `font-size`
+in the CSS declaration string passed through `style.title`.
 
-Actions also accept `scroll: 'auto' | 'none'`. Use `'none'` when Playwright
-must not scroll the target into view.
+### Platforms, runtimes and component packages
 
-## Use story-based component tests
+WebKit support on macOS 13 and 14 was removed. Upgrade macOS to run WebKit,
+or retain an older Playwright version on those systems. Debian 11 and Ubuntu
+20.04 support was also removed; upgrade Debian 11 hosts and CI images before
+moving to the release that drops support.
 
-Define concrete component scenarios as stories and let the served gallery
-render them on demand. `mount(storyId)` returns a locator scoped to the story's
-root; use that locator for assertions and interactions, and call its
-`update(props)` or `unmount()` methods for lifecycle tests.
+Use Node.js 22, 24, or 26 because Node.js 20 was dropped from the test matrix.
+Playwright's Docker images ship Node.js 26.
 
-```ts
-test('click should expand', async ({ mount }) => {
-  const component = await mount('components/Expandable/Stateful');
-  await component.getByRole('button').click();
-  await expect(component.getByTestId('expanded')).toHaveValue('true');
-});
-```
+`@playwright/experimental-ct-svelte` was removed. The experimental React,
+React 17, and Vue component packages will no longer receive updates; migrate
+to story-based component tests for continued updates. See the component reference
+for exact package names and the migration guide.
 
-Supply the story type as a type argument when props should be checked. See
-[Component testing](references/component-testing.md) for the workflow.
+### Behavior changes that affect existing tests
 
-## Persist and exercise passkeys
+Elements inside hidden iframes count as hidden for locator actions,
+`locator.isVisible()`, and `expect(locator).toBeVisible()`, including when the
+iframe has `visibility: hidden`. An `inert` target or ancestor blocks actions
+such as `locator.click()`, `check()`, `tap()`, `fill()`, `clear()`, and
+`selectOption()` until the target stops being inert or the action times out.
 
-Each browser context exposes a cross-browser `credentials` virtual
-authenticator. Seed a backend-provisioned credential, install the authenticator,
-then exercise the page's normal WebAuthn ceremony without a hardware key.
+Accessible names and ARIA snapshots omit unrendered text, including text
+unassigned to a slot and text directly inside a closed `<details>`. This can
+change `getByRole()` name matches and `toMatchAriaSnapshot()` baselines.
+ARIA snapshots also render and compare input placeholders.
 
-```ts
-await context.credentials.create('example.com', {
-  id: credentialId,
-  userHandle,
-  privateKey,
-  publicKey,
-});
-await context.credentials.install();
-await page.goto('https://example.com/login');
-```
+Credentials in `proxy` answer proxy authentication challenges only; use
+`httpCredentials` for authentication on the destination website. When given a
+URL, `browserContext.cookies()` and `apiRequestContext.cookies()` match host-only
+cookies on the exact host and use slash-delimited path matching. See the browser
+reference for path examples.
 
-Use `credentials.get()` to retrieve an app-created credential for reuse. Add
-`credentials` to storage state when passkeys must seed later contexts.
+Device descriptors forward `screen` to emulated screen dimensions. To opt out,
+set `screen: undefined` after spreading the device descriptor.
 
-## Work with storage directly
+`compilerOptions.useDefineForClassFields` is honored and defaults to enabled
+for `ES2022` and later, and when `target` is omitted. Field initializers can run
+before constructor parameter properties are assigned: initialize dependent
+fields in the constructor or set `"useDefineForClassFields": false`.
 
-`page.localStorage` and `page.sessionStorage` expose the current origin's Web
-Storage without evaluating page code.
+With `--update-snapshots=missing` or `updateSnapshots: 'missing'`, tests that
+only create missing snapshots pass. With the setting omitted, `'default'`
+writes missing snapshots and fails the affected tests.
 
-```ts
-await page.localStorage.setItem('token', 'abc');
-const token = await page.localStorage.getItem('token');
-const sessionItems = await page.sessionStorage.items();
-```
+A sharded run fails with `No tests found` if zero tests match across all shards,
+unless `--pass-with-no-tests` is passed. An empty shard still passes if another
+shard has tests. The blob reporter clears its output directory before writing,
+including earlier reports with different filenames.
 
-Use `browserContext.setStorageState()` to replace a live context's state. It
-first clears cookies, local-storage origins, and IndexedDB origins, then applies
-the replacement state.
+## Locators, actions and cancellation
 
-## Record and annotate screencasts
+`page.pickLocator()` highlights elements on hover and resolves to the clicked
+element's locator; `page.cancelPickLocator()` cancels selection.
+`locator.normalize()` rewrites a locator using preferred strategies such as
+roles or test IDs. `get_by_role()` accepts an accessible `description`.
 
-Use `page.screencast` for explicit recording control, JPEG frame delivery, or
-presentation overlays.
+Call `page.frameLocator()` or `frame.frameLocator()` without a selector to
+search the frame subtree. The remaining locator resolves within a single frame
+and throws if elements match in multiple frames.
 
-```ts
-await page.screencast.start({
-  path: 'video.webm',
-  onFrame: ({ data, timestamp }) => consumeFrame(data, timestamp),
-  size: { width: 800, height: 600 },
-  quality: 90,
-});
+`child.within(parent)` resolves the child inside the parent. Relative operations
+such as `nth()` and `first()` are evaluated separately for each matched parent.
+Use `page.getByRef('e2')` for a reference from `page.ariaSnapshot({ mode: 'ai' })`.
 
-await using actions = await page.screencast.showActions({ cursor });
-await page.screencast.showChapter('Checkout');
-await page.screencast.stop();
-```
+Pass `signal` to cancel most actions, navigations, waits, and web-first
+assertions. Normal timeouts still apply; `timeout: 0` disables that timeout.
+Python `timeout` parameters accept `datetime.timedelta`.
 
-`size` is an aspect-ratio-preserving maximum; without it, the viewport is
-scaled within 800x800. A screencast already started by tracing or video can
-override that size. Quality ranges from 0 through 100. See
-[Browser automation](references/browser-automation.md) for overlays and the
-regular test `video.show` annotations.
+Pass `scroll="none"` to skip automatic action scrolling; `scroll="auto"` is the
+default and scrolls the target into view when needed. `locator.wait_for_function()`
+passes the matched element to a JavaScript predicate and waits for a truthy result.
 
-## Share a launched browser
+Install `page.clock.install()` before any clock-related calls, including
+timers started during page load.
 
-Bind a launched browser when multiple Playwright, CLI, or MCP clients must use
-one session.
+## Browser state and connections
 
-```ts
-const { endpoint } = await browser.bind('review-session', {
-  workspaceDir: process.cwd(),
-  host: 'localhost',
-  port: 0,
-});
-const attached = await chromium.connect(endpoint);
-browser.unbind();
-```
+`browserContext.setStorageState()` (`context.set_storage_state()` in Python)
+clears cookies, local storage, and IndexedDB across all origins before applying
+the supplied state. Partitioned cookies retain `partition_key` through
+`BrowserContext.cookies()` and `BrowserContext.add_cookies()`; support and
+defaults vary by browser.
 
-Without `host` and `port`, binding uses a named pipe; with them, it exposes a
-WebSocket endpoint. `browser.unbind()` stops accepting new clients.
+`context.credentials` provides a virtual authenticator across Playwright's
+browsers. After `install()`, it handles the page's credential creation and
+retrieval calls. Include virtual passkeys with `credentials: true` when saving
+storage state; use `opfs: true` to include the origin private file system.
+Supply the saved state when creating another context to restore those contents.
 
-## Generate WebP visual artifacts
+`browser.bind()` exposes a launched browser to multiple clients and returns an
+endpoint for `chromium.connect(endpoint)`. The default transport is a named pipe;
+pass `host` and `port` for WebSocket. `browser.unbind()` stops new connections.
 
-End a visual snapshot name in `.webp` to select WebP. Standalone page and
-locator screenshots accept `type: 'webp'`; quality 100 is lossless and is the
-default, while lower values enable lossy compression.
+For CDP, `is_local=True` enables shared-filesystem optimizations when both ends
+run on the same host. `no_defaults=True` preserves default-context download
+behavior, focus emulation, and media emulation. `artifacts_dir` selects the
+directory for traces and downloads on attach.
 
-```ts
-await expect(page).toHaveScreenshot('homepage.webp');
-await page.screenshot({ path: 'homepage.webp', quality: 50 });
-```
+## Assertions, snapshots and scheduling
 
-## Inspect locators and page accessibility
+Python `expect.soft()` records failures and continues to later checks; it
+requires an up-to-date Playwright pytest integration.
 
-- `page.ariaSnapshot()` snapshots the whole page, like a body locator.
-- Locator ARIA snapshots accept `depth` and `mode`.
-- `locator.normalize()` rewrites a locator toward recommended test-id and
-  ARIA-role forms.
-- `page.pickLocator()` lets a person select an element interactively;
-  `page.cancelPickLocator()` cancels the picker.
+In JavaScript, `expect.soft.poll()` polls a condition and records a failure
+without stopping the test on timeout.
 
-## Use disposable resources
+ARIA `/children` supports `contain` (the default, ordered subset), `equal`
+(exact ordered immediate children), and `deep-equal` (exact ordered child tree).
+Set `expect.toMatchAriaSnapshot.children` for the default; a template directive
+overrides it. Pass `''` to generate an inline baseline, or use a `.aria.yml`
+`name` for a separate file shared across browsers.
 
-JavaScript resources such as pages, routes, and init scripts support
-`await using`; scope exit closes the page or removes the installed resource.
+Inline updates use `--update-source-method=patch` by default, producing a
+unified diff for `git apply`; `3way` inserts conflict markers, and `overwrite`
+writes templates directly. New baselines wait for the configured expect timeout;
+increase the test's `--timeout` if it expires before capture.
 
-```ts
-await using page = await context.newPage();
-{
-  await using route = await page.route('**/*', route => route.continue());
-  await using script = await page.addInitScript('console.log("ready")');
-  await page.goto('https://example.com');
-}
-```
+Use a `.webp` snapshot name for lossless screenshot baselines. Configure
+`expect.toHaveScreenshot.type` as `'webp'` for unnamed screenshot baselines.
 
-Evaluation methods accept functions as argument values. Page and context
-`addInitScript()` methods also accept functions as init-script arguments.
+Tests sharing a named `lock` never run concurrently within the run, including
+across files, workers, and projects. Tests can hold multiple locks.
+`test.describe.configure({ lock: 'user-settings' })` applies a lock to every
+test in the enclosing file or group; `-exclusive-` makes a test run alone.
 
-## Debug from the command line
+Set `retryStrategy: 'isolated'` to run retries at the end, one at a time in one
+worker. The default, `'immediate'`, retries as soon as a worker is free.
+Use `--shuffle` to randomize scheduling and its printed seed to reproduce order.
 
-Start a test with the command-controlled debugger, attach to the bound session,
-then issue debugger commands:
+Set `default: false` on a project to omit it from a plain test run. Select it
+with `--project=firefox`, or use `--project="*"` to run every project.
 
-```bash
-npx playwright test --debug=cli
-playwright-cli attach
-step-over
-```
+## Diagnostics, recording and CLI tools
 
-Inspect a saved trace without the GUI:
+Retrieve recent events with `page.console_messages()`, `page.page_errors()`,
+and `page.requests()`. `page.consoleMessages()` and `page.pageErrors()` accept
+`filter`; clear their buffers with `page.clearConsoleMessages()` and
+`page.clearPageErrors()`. `request.existingResponse()` checks for an already
+arrived response without waiting.
 
-```bash
-npx playwright trace open trace.zip
-actions
-action <id>
-snapshot <id> --name before
-snapshot <id> --name after
-close
-```
+Use `context.tracing.start({ live: true })` for live trace updates. Set trace
+mode to `'retain-on-failure-and-retries'` to record every attempt and keep all
+traces if any attempt fails, including a passing retry.
 
-Use `tracing.start({ live: true })` for real-time trace updates. For flaky
-tests, retain every attempt's trace when any attempt fails with
-`'retain-on-failure-and-retries'`.
+`page.screencast.start()` captures an existing page; combine `path` for a WebM
+saved on `stop()` with `onFrame` for JPEG buffers during capture. Size bounds
+preserve aspect ratio and default to the viewport fitted within 800×800;
+an active capture such as tracing can override them. The browser reference
+covers overlays, action styling, frame timestamps, frame rate, and codec.
 
-## Configure retries, videos, and soft polls
+`playwright open` opens a browser without starting the recorder; use
+`playwright codegen` to record interactions. For test debugging, run
+`npx playwright test --debug=cli` and attach with the printed session name.
+The runner reference includes commands for inspecting trace actions and snapshots.
 
-Set `testConfig.retryStrategy` to `'isolated'` to defer retries until the end
-and run them serially in one worker. The default `'immediate'` schedules each
-retry when a worker becomes available.
+## MCP, component stories and test agents
 
-Video mode accepts `'on-all-retries'`, `'retain-on-first-failure'`, and
-`'retain-on-failure-and-retries'`. Use `expect.soft.poll()` when a polling
-failure should be collected without immediately stopping the test.
+Run the bundled MCP server with `npx playwright mcp` and browser CLI with
+`npx playwright cli`. Use the Playwright MCP Bridge with `--extension` to access
+the tabs and state of running Chrome or Edge; it takes precedence over `browser`.
 
-## Launch the MCP server
+MCP capability groups include `--caps=network`, `--caps=storage`,
+`--caps=devtools`, `--caps=testing`, `--caps=vision`, `--caps=pdf`, and
+`--caps=config`. Use comma-separated names to enable multiple groups.
+The MCP reference covers each group's tools, origin filters, and file access.
 
-The MCP server requires Node.js 18 or newer. It is bundled with Playwright and
-can be launched from the main package:
+Launch Chromium with `--enable-features=WebMCP` to list and call app-registered
+tools through `page.webmcp` or `frame.webmcp`. MCP exposes them as
+`webmcp_<tool>` by default; `--no-webmcp` disables that exposure.
 
-```bash
-npx playwright mcp
-npx playwright cli
-```
+For component tests, serve a gallery that renders stories by ID. The `mount`
+fixture returns a locator scoped to the story root with `update(props)` and
+`unmount()`. The generated `Stories` registry can type story IDs.
 
-For automation, take a structured accessibility snapshot and pass an element's
-exact `ref` to the interaction tool. Use screenshots for visual verification,
-not action targeting. Read [MCP server](references/mcp-server.md) before
-enabling remote access, file access, origin rules, or secrets.
-
-## Generate built-in test agents
-
-Generate definitions for the consuming client loop:
-
-```bash
-npx playwright init-agents --loop=vscode
-```
-
-The planner explores the application and writes a plan under `specs/`; the
-generator validates selectors and assertions and writes tests under `tests/`;
-the healer replays failures, repairs tests within guardrails, and reruns them.
-Use a seed test to provide ready application state, fixtures, setup, project
-dependencies, and the preferred generated-test style. See
-[Test agents](references/test-agents.md) for the artifact and audit-link flow.
+Generate test-agent definitions with `init-agents` and the client's `--loop`,
+then regenerate after upgrading Playwright. Give the planner a seed test that
+provides a ready-to-use `page` through project fixtures. Plans go under `specs/`;
+the generator checks selectors and assertions in the live app while writing
+tests under `tests/`. The healer can skip a test if it concludes functionality
+is broken.

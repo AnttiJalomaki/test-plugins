@@ -1,142 +1,135 @@
 # Compatibility, Builds, and Administration
 
-## Platform and boot compatibility
+## System V compatibility
 
-### Cgroup migration (256, 258)
+### System V control and compatibility units
 
-Version 256 refused legacy or hybrid cgroup v1 unless the kernel command line
-contained `SYSTEMD_CGROUP_ENABLE_LEGACY_FORCE=1`; its build-time hierarchy
-choice was already cgroup v2-only. Version 258 removed cgroup v1 entirely for
-both boot and nspawn. Remove transitional overrides and require the unified
-hierarchy.
+(258) Replace `init 3` and dependencies on `runlevel3.target` with native target operations such as `systemctl isolate multi-user.target`. V258 removes `/dev/initctl`, `initctl`, `telinit`, `runlevel`, and the numbered runlevel targets, and stops recording runlevel transitions in utmp and wtmp.
 
-### Hard platform and tool baselines (258, 259)
+(259) V259 deprecates System V service scripts ahead of the announced v260 removal of `systemd-sysv-generator`, `systemd-sysv-install`, and `systemd-rc-local-generator`. Migrate init scripts and `rc.local` jobs to native unit files before upgrading to v260.
 
-Version 258 requires Linux 5.4 (5.7 recommended), and resolved/importd require
-OpenSSL. Pair a v258 systemd-stub with ukify 257.9 or newer.
+(260) The packaged `rc-local.service` is gone. Build with `-Dcompat-sysv-interfaces=yes` to install the restored numbered runlevel targets and the `legacy.conf` tmpfiles rules.
 
-Version 259 announced the next baseline: Linux 5.10, glibc 2.34, libxcrypt
-4.4, util-linux 2.37, elfutils 0.177, OpenSSL 3.0, cryptsetup 2.4, libseccomp
-2.4, and Python 3.9. It also announced last-definition-wins behavior for
-duplicate partitions in `RootImageOptions=` and the mount-image parameters of
-`ExtensionImages=` and `MountImages=`.
+## Kernel and library requirements
 
-### TPM and filesystem tool requirements (259, 260)
+### Recommended kernel baseline is 5.4 (257-release-notes)
 
-Systemd-boot and systemd-stub support only TPM 2.0 as of 259. Repart in 260
-uses the XFS directory-population support introduced in xfsprogs 6.17.0 and
-has no protofile fallback, so populated XFS images require that version or
-newer.
+V257 sets the `old-kernel` taint on kernels older than 5.4. Expect reduced testing on those kernels while they remain supported.
 
-## Removed and changed interfaces
+### Planned v260 dependency minimums (259-release-notes)
 
-### Native units replace runlevels, SysV, and rc.local (258, 260)
+V259 announces planned v260 minimums of Linux 5.10 (5.14 recommended), glibc 2.34, libxcrypt 4.4.0, util-linux 2.37, elfutils 0.177, OpenSSL 3.0.0, cryptsetup 2.4.0, libseccomp 2.4.0, and Python 3.9.0. Builds that use glibc's `libcrypt` need to switch to libxcrypt for v260.
 
-Version 258 removed `initctl`, `runlevel`, `telinit`, `/dev/initctl`, runlevel
-targets, `init 3`-style state changes, and runlevel utmp/wtmp records. Replace
-`/forcefsck`, `/fastboot`, and `/forcequotacheck` with the `fsck.mode=`,
-`fsck.repair=`, and `quotacheck.mode=` kernel options or credentials.
+### Build and runtime requirements (260)
 
-Version 260 then removed `systemd-sysv-generator`, `systemd-sysv-install`,
-`systemd-rc-local-generator`, and `rc-local.service`. Native units are
-required. `-Dcompat-sysv-interfaces=yes` restores runlevel targets and
-`legacy.conf`, not service-script loading.
+Builds with IDN support now need libidn2. Remove the deleted `-Dintegration-tests=` and `-Dcryptolib=` switches from build recipes and retire the deprecated `-Dlibidn=`, `-Drc-local=`, `-Dsysvinit-path=`, and `-Dsysvrcnd-path=` switches. Linux 6.6 is the baseline for full functionality.
 
-### Removed build and IDN options (260)
+### Resolved and importd require OpenSSL for cryptography (258-release-notes)
 
-The `-Dintegration-tests=` and `-Dcryptolib=` Meson options are gone. Libidn
-is unsupported and IDN requires libidn2; `-Dlibidn=` is obsolete and
-deprecated for later removal.
+OpenSSL is now the sole supported cryptographic backend for `systemd-resolved` and `systemd-importd`. Update builds that select GnuTLS for `-Ddns-over-tls=` or another backend through `-Dcryptolib=`. Both selectors are deprecated in the affected forms.
 
-### Input-key and EFI-option migration (257)
+### Musl builds have limited feature support (259)
 
-Before v258, install `xf86-input-evdev` 2.11.0+ and
-`xf86-input-libinput` 1.5.0+ because F20-F23 microphone/touchpad remapping
-moved out of systemd's hardware database. Replace the deprecated
-`SystemdOptions` EFI variable and `bootctl systemd-efi-options` with
-credentials or configuration extensions.
+Use `-Dlibc=musl` to build experimental musl support. This build lacks NSS-dependent features such as `nss-systemd`, `nss-resolve`, `DynamicUser=`, homed, userdbd, nsresourced, and unprivileged nspawn.
 
-### Rebuild the v260-rc1 sd-varlink ABI (260)
+### Importd uses libarchive for tar extraction (259-release-notes)
 
-Programs compiled with v260-rc1 headers must be rebuilt: rc1 briefly changed
-`sd_varlink_field_type_t` numeric values and rc2 restored them.
+`systemd-importd` now uses libarchive for tar extraction as well as tar creation, replacing the GNU tar dependency for its tar handling.
 
-### Getty instances need explicit enablement (260)
+## Build recipes and executable packaging
 
-`getty@.service` has an `[Install]` section and is inactive until explicitly
-enabled, for example `systemctl enable --now getty@tty1.service`.
+### Obsolete build options were removed (258-release-notes)
 
-## Configuration, identity, and defaults
+Remove `-Dsplit-usr=`, `-Drootlibdir=`, `-Drootprefix=`, `-Ddefault-hierarchy=`, and `-Dnscd=` from distribution build recipes for v258.
 
-### Main configuration search and inactive drop-ins (256, 259)
+### Package upgrades can keep the pinned executor usable (257-release-notes)
 
-Programs select the first main configuration file in `/etc`, `/run`,
-`/usr/local/lib`, then `/usr/lib`. Kernel-install follows this search and has
-drop-ins; udevd supports `udev.conf` drop-ins. Most configuration loaders in
-259 skip files ending `.ignore`, leaving them installed but inactive.
+Build with `-Dlink-executor-shared=false` if live package upgrades can remove the old `libsystemd-shared` before PID 1 is reexecuted. The partially static executor that PID 1 still holds can then start without that versioned library.
 
-### TTY privacy (258)
+### Meson options for multicall and standalone builds (2026-09-systemd-systemd-release-notes)
 
-TTY and PTY nodes default to `0600`, effectively `mesg n`. A distribution
-that deliberately needs the old `0620` default must build with
-`-Dtty-mode=0620`.
+Replace `-Dbuild-executor-shared=single` with `-Dsystemd-multicall-binary=true` and recreate build directories configured with the old options. `-Dstandalone-binaries=` now takes a comma-separated list of patterns selecting the `.standalone` binaries to install.
 
-### Clock, machine ID, and fleet hostname (257, 258)
+### Static PID 1 and built-in unit files (2026-09-systemd-systemd-release-notes)
 
-PID 1 and timesyncd choose the newest minimum time from the compiled epoch,
-`/usr/lib/clock-epoch`, and `/var/lib/systemd/timesync/clock`.
-`systemd.machine_id=firmware` derives the machine ID from SMBIOS or DeviceTree
-UUID on physical or virtual systems.
+Build a single statically linked PID 1 and executor with `--default-library=static --prefer-static -Dbuild-static=true -Dsystemd-multicall-binary=true`. Static builds read passwd and group files directly, and PID 1 can boot a minimal container using built-in units when unit files are absent, with on-disk files and masks taking precedence.
 
-Question marks in `/etc/hostname` are replaced deterministically with machine
-ID-derived hexadecimal nibbles. `ConditionVersion=` tests kernel, systemd, or
-glibc versions; `ConditionKernelModuleLoaded=` tests a loaded or built-in
-module.
+### Initrd packaging must account for dlopen dependencies (256)
 
-### OS release metadata (257, 260)
+Systemd now loads libkmod, liblz4, libzstd, liblzma, and libgcrypt at runtime. Use its ELF dlopen metadata when resolving package dependencies, especially when building an initrd that needs libkmod.
 
-`os-release` can declare `RELEASE_TYPE=` (`development`, `stable`, `lts`, or
-`experimental`) and `EXPERIMENT=`/`EXPERIMENT_URL=`. Version 260 adds
-`FANCY_NAME=` as a version-free display name, possibly with ANSI and non-ASCII
-text; manager, hostnamed, and hostnamectl prefer it over `PRETTY_NAME=`.
+### More systemd dependencies are loaded on demand (259)
 
-### NSCD cache flushing was removed (257)
+Audit, PAM, libacl, libblkid, libseccomp, libselinux, and libmount now use runtime loading. PAM modules still need PAM, PID 1 still needs libmount, and systemd drops its libcap dependency entirely. Inspect weak dependencies with `systemd-analyze dlopen-metadata /usr/lib/systemd/systemd`.
 
-Systemd no longer flushes nscd user/group caches as a side effect. Arrange
-cache invalidation explicitly if the deployment relies on it.
+### Standalone sysusers and tmpfiles can use libmount (260-release-notes)
 
-### Journal and coredump storage defaults (256, 259)
+Install libmount alongside the standalone `systemd-sysusers` and `systemd-tmpfiles` binaries to enable functionality that depends on it. The standalone builds can now load libmount at runtime.
 
-Coredumps default to two weeks of retention rather than three days. Journald
-defaults `Storage=` to `persistent`, independent of pre-existing
-`/var/log/journal`; `-Djournal-storage-default=` can change the build default.
+## Configuration lookup and drop-ins
 
-## Packaging and builds
+### Main configuration files use layered lookup (256)
 
-### Runtime-loaded dependencies (256, 259)
+For daemons such as logind, the first main file found wins. The search order is `/etc/systemd/`, `/run/systemd/`, `/usr/local/lib/systemd/`, then `/usr/lib/systemd/`. Kernel-install uses the corresponding `kernel/` paths and now supports drop-ins, as does `udev.conf`.
 
-Compression libraries (`liblz4`, `libzstd`, `liblzma`), libkmod, and libgcrypt
-moved to `dlopen()` in 256. Version 259 also weak-loads audit, PAM, ACL, blkid,
-seccomp, SELinux, and most libmount integration; the manager itself still
-requires libmount, and systemd no longer links libcap. Declare package feature
-dependencies explicitly—missing libkmod can prevent boot—and inspect notes
-with `systemd-analyze dlopen-metadata`.
+### A drop-in can be disabled with an .ignore suffix (259)
 
-### Upgrade-safe executor linking (257)
+Most systemd configuration loaders ignore drop-ins ending in `.ignore`. For example, rename `90-local.conf` to `90-local.conf.ignore` to disable the file.
 
-Build with `-Dlink-executor-shared=false` to keep PID 1's pinned
-`systemd-executor` usable when an upgrade removes an old shared systemd
-library before manager reexecution.
+### Packages must arrange their own legacy lock directory (258-release-notes)
 
-### Musl is experimental (259)
+Support for `/run/lock/` is deprecated and slated for removal in v259. Services can put locks in their `RuntimeDirectory=`, and packages that still require `/run/lock/` can create it through their own tmpfiles configuration.
 
-Meson's `libc=musl` build is not guaranteed. Without NSS-equivalent behavior,
-nss-systemd, nss-resolve, `DynamicUser=`, homed, userdbd, foreign-ID
-allocation, unprivileged nspawn, and nsresourced are disabled; normal
-long-running-service memory-pressure behavior is also unavailable.
+## Machine identity and release metadata
 
-### Standalone tmpfiles and sysusers are full builds (260)
+### OS releases can identify experimental builds (257-release-notes)
 
-Standalone systemd-tmpfiles and systemd-sysusers expose full functionality.
-Installation-time availability of the dlopen-loaded libmount controls the
-features that need it.
+Set `RELEASE_TYPE=experimental` in `/etc/os-release` and use `EXPERIMENT=` and `EXPERIMENT_URL=` to describe and link to the experiment. Other release types include `development`, `stable`, and `lts`.
+
+### Display names can use FANCY_NAME (260)
+
+Set `FANCY_NAME=` in `os-release` for a versionless display name that may contain ANSI sequences and non-ASCII glyphs. The service manager, hostnamed, and `hostnamectl` prefer it over `PRETTY_NAME=`.
+
+### Firmware can supply the machine ID (257)
+
+Pass `systemd.machine_id=firmware` on the kernel command line to initialize the machine ID from the SMBIOS or Device Tree system UUID, including on physical machines.
+
+### Hostname templates use the machine ID (258-release-notes)
+
+Put `worker-????-????` in `/etc/hostname` to expand the question marks to stable hexadecimal digits derived from the machine ID. This allows a common image to assign different hostnames to machines with different IDs.
+
+### Hostname templates can use a stable word (2026-09-systemd-systemd-release-notes)
+
+A `$` wildcard in `/etc/hostname`, as in `node-$`, selects a word from a word list by hashing, giving the machine a stable, readable hostname.
+
+### Machine tags can drive unit and network configuration (2026-09-systemd-systemd-release-notes)
+
+Tags can be `key=value` pairs with one value per key. Use `[Match]` with `MachineTag=role=edge` in `.link`, `.network`, or `.netdev` files, or `ConditionMachineTag=role=*` in a unit to match any value for `role`. Add or remove tags atomically with `hostnamectl tags +role=edge -old-tag`, or set `SYSTEMD_MACHINE_TAG=` from udev to tag systems based on detected hardware early in boot.
+
+## First-boot and offline provisioning
+
+### First-boot credentials work with prompts disabled (256-release-notes)
+
+Pass `systemd.firstboot=no` on the kernel command line to suppress interactive first-boot questions while still applying first-boot configuration supplied through credentials.
+
+### First-boot keymap prompts can depend on the console (259)
+
+`systemd-firstboot --prompt-keymap-auto` asks for a keymap only on a local virtual console. `systemd-firstboot.service` now uses this mode.
+
+### Interactive first-boot tools mute console messages (259-release-notes)
+
+`systemd-firstboot` and `homectl` temporarily mute kernel and PID 1 console messages during interactive boot-time setup. Pass `--mute-console=no` to leave those messages visible.
+
+### First boot can provision without prompts (2026-09-systemd-systemd-release-notes)
+
+Pass `systemd.firstboot=headless` to suppress prompts while allowing automatic setup such as selecting the only installed locale or applying settings supplied as credentials.
+
+### Offline image tools use the target SELinux policy (2026-09-systemd-systemd-release-notes)
+
+With `--root=` or `--image=`, systemd-firstboot, systemd-sysusers, systemd-tmpfiles, and related tools label paths using the target tree's SELinux policy. If the target's `/etc/selinux/config` sets `SELINUXTYPE=`, include that policy in the target tree.
+
+## Interactive authorization
+
+### Interactive Polkit authorization (260-release-notes)
+
+`systemd-sysext` and `varlinkctl` now support interactive Polkit authorization. A new Polkit policy also lets authorized unprivileged callers use `systemd-ask-password`.

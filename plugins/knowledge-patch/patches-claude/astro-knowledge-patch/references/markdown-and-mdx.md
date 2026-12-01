@@ -1,46 +1,46 @@
 # Markdown and MDX
 
-## TOML frontmatter (5.2.0)
+## Choosing and configuring a processor
 
-Markdown and MDX accept TOML frontmatter without configuration. Delimit it
-with `+++`; it works for file exports and content collections.
+### Processor defaults, plugins, and migration
 
-```md
-+++
-date = 2025-01-30
-title = 'Use TOML frontmatter in Astro!'
-[params]
-author = 'Houston'
-+++
+**Default Markdown and MDX processor (7.0.0).**
 
-# Support for TOML frontmatter is here!
-```
+Sätteri is now the default for Markdown and MDX, so explicitly select `unified()` in `markdown.processor` to keep using remark or rehype plugins. Sätteri enables GFM by default, and `satteri({ features: { math: true, headingAttributes: true } })` enables math and heading attributes.
 
-The built-in `glob()` loader also parses standalone TOML data files natively
-from 5.12.0.
+**Pluggable Markdown processors (6.4.0).**
 
-## Remote and responsive Markdown images (5.4.0)
-
-Remote images written with standard Markdown syntax pass through Astro's
-image service by default in Markdown and MDX. Use an HTML `<img>` to bypass
-optimization for one remote image. Images under `public/` remain unprocessed.
-
-```md
-![Houston](https://images.unsplash.com/photo-1530089711124-9ca31fb9e863)
-```
-
-In Astro 5.4, `experimental.responsiveImages` also makes Markdown and MDX
-images responsive by generating properties and styles. Astro 5.10 promotes
-responsive image configuration to stable `image.responsiveStyles` and
-`image.layout`.
-
-## Excluding languages from highlighting (5.5.0)
-
-`markdown.syntaxHighlight.excludeLangs` leaves selected fenced-code languages
-unhighlighted while preserving Shiki elsewhere. This allows processors such
-as Mermaid to handle their own blocks.
+Use `markdown.processor` to select the Markdown pipeline, which defaults to `unified()` from `@astrojs/markdown-remark`. Pass `remarkPlugins`, `rehypePlugins`, `remarkRehype`, `gfm`, and `smartypants` to `unified()` because the corresponding top-level `markdown` options are deprecated and will be removed in Astro 8.0.
 
 ```js
+import { defineConfig } from 'astro/config';
+import { unified } from '@astrojs/markdown-remark';
+import remarkToc from 'remark-toc';
+
+export default defineConfig({
+  markdown: { processor: unified({ remarkPlugins: [remarkToc] }) },
+});
+```
+
+**Sätteri Markdown processor (6.4.0).**
+
+Run `npm install @astrojs/markdown-satteri` and select `satteri()` as the Markdown processor. If your project uses remark or rehype plugins, keep `unified()` or port the plugins to Sätteri's MDAST or HAST plugin API.
+
+```js
+import { defineConfig } from 'astro/config';
+import { satteri } from '@astrojs/markdown-satteri';
+
+export default defineConfig({
+  markdown: { processor: satteri({ features: { directive: true } }) },
+});
+```
+
+### Per-language Markdown highlighting exclusions (5.5.0)
+
+Set `markdown.syntaxHighlight.excludeLangs` to skip highlighting for selected fenced code block languages. This lets a rehype plugin render Mermaid diagrams while Shiki continues highlighting other code blocks.
+
+```js
+import { defineConfig } from 'astro/config';
 import rehypeMermaid from 'rehype-mermaid';
 
 export default defineConfig({
@@ -51,34 +51,13 @@ export default defineConfig({
 });
 ```
 
-When using Astro 7, keep such rehype configuration inside an explicitly
-selected `unified()` processor.
+### SmartyPants transformation options (6.1.0)
 
-## Processor-compatible heading IDs (5.5.0)
-
-`experimental.headingIdCompat` generates IDs compatible with common GitHub
-and npm processors, rather than Astro's earlier behavior around trailing
-dashes produced from special characters.
+Pass an options object to `markdown.smartypants` to configure individual Markdown punctuation transformations. Set `quotes: false` in the object to disable quote conversion.
 
 ```js
-export default defineConfig({
-  experimental: { headingIdCompat: true },
-});
-```
+import { defineConfig } from 'astro/config';
 
-## Rendering Markdown in loaders (5.9.0)
-
-Custom content loaders receive `renderMarkdown(content)`. It applies project
-Markdown configuration and plugins and returns `{ html, metadata }`; place the
-result in an entry's `rendered` field to enable `render(entry)` and
-`<Content />` for remote Markdown.
-
-## Structured SmartyPants options (6.1.0)
-
-`markdown.smartypants` accepts an object as well as a boolean. The object can
-select punctuation transformations and locale-specific quote characters.
-
-```js
 export default defineConfig({
   markdown: {
     smartypants: {
@@ -91,50 +70,40 @@ export default defineConfig({
 });
 ```
 
-## Pluggable processors (6.4.0)
+### Experimental Markdown heading ID compatibility (5.5.0)
 
-`markdown.processor` can replace the unified-based pipeline. To keep unified,
-import it from `@astrojs/markdown-remark` and move processor options into its
-argument:
+Set `experimental.headingIdCompat: true` to retain trailing dashes in generated Markdown heading IDs for compatibility with GitHub and npm anchors.
 
 ```js
 import { defineConfig } from 'astro/config';
-import { unified } from '@astrojs/markdown-remark';
-import remarkToc from 'remark-toc';
 
 export default defineConfig({
-  markdown: {
-    processor: unified({ remarkPlugins: [remarkToc] }),
-  },
+  experimental: { headingIdCompat: true },
 });
 ```
 
-The top-level `markdown.remarkPlugins`, `rehypePlugins`, `remarkRehype`, `gfm`,
-and `smartypants` forms are deprecated and scheduled for removal in Astro 8.
+## Frontmatter and dynamic markup
 
-## Sätteri processor (6.4.0)
+### TOML frontmatter in Markdown and MDX (5.2.0)
 
-`@astrojs/markdown-satteri` supplies a Rust-based Markdown and MDX processor
-with native feature flags such as directives:
+Delimit TOML frontmatter with `+++` in Markdown or MDX. Astro parses it automatically in standalone files and content collection entries.
 
-```js
-import { defineConfig } from 'astro/config';
-import { satteri } from '@astrojs/markdown-satteri';
+```markdown
++++
+title = "Release notes"
++++
 
-export default defineConfig({
-  markdown: {
-    processor: satteri({ features: { directive: true } }),
-  },
-});
+Release details go here.
 ```
 
-Sätteri does not run remark or rehype plugins. Projects depending on those
-plugins must remain on `unified()` or port them to Sätteri MDAST or HAST
-plugins.
+### YAML timestamps and merge keys (2026-10-astro-release-notes)
 
-## Astro 7 default processor (7.0.0)
+Astro's YAML parsing supports timestamps and merge keys (`<<`), including in Markdown, MDX, and Markdoc frontmatter.
 
-Sätteri becomes the default for Markdown and MDX, with GFM built in and
-enabled. Existing projects that rely on remark or rehype plugins must select
-`unified()` explicitly; relying on the old implicit default silently drops
-those plugins.
+### Dynamic scripts and styles in MDX (2026-09-astro-release-notes)
+
+Astro now escapes dynamic children of MDX `<script>` and `<style>` tags. Literal markup, including markup inserted by remark or rehype plugins, remains raw. To render a trusted dynamic value as raw markup, use `set:html`.
+
+```mdx
+<script set:html={trustedScript}></script>
+```

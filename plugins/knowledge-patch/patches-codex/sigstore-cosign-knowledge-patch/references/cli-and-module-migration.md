@@ -1,59 +1,38 @@
 # CLI and module migration
 
-## Required bundle output
+## Custom payload deprecation
 
-In the 3.1.2 batch, commands that produce a Sigstore bundle require an explicit
-`--bundle` output file. A blob-signing invocation should name the destination:
+The `--payload` flag is deprecated on `cosign sign` and `cosign verify`.
+Migrate scripts that pass a custom payload before upgrading to v4, where
+deprecated functionality is slated for removal. (Batch `3.1.2`.)
 
-```sh
-cosign sign-blob --bundle artifact.sigstore.json artifact.bin
-```
+## Attestation output deprecation
 
-Do not preserve wrappers that expect an implicit bundle output location.
+The `--output-attestation` flag is deprecated. Use `--bundle` when migrating
+an attestation workflow to write a Sigstore bundle. (Batch `3.1.2`.)
 
-## Removed initialization option
+## Other deprecated flags and commands
 
-`cosign initialize --out` has been removed. Remove the option from shell
-scripts, command builders, documentation, and tests instead of attempting to
-translate it at runtime.
+The `--use-signing-config` flag is deprecated in v3.1.4.
+(Batch `2026-10-sigstore-cosign-release-notes`.)
 
-## Deprecated flags
+The `--offline` flag was deprecated in v3.0.3. The `--tlog-upload` and
+`--rekor-entry-type` flags and the `cosign copy` and `cosign triangulate`
+commands were deprecated in the v3.0 series. Check scripts for these
+options and commands before a v4 migration. (Batch `3.1.2`.)
 
-The following CLI flags are deprecated:
+## Staging initialization
 
-- `--tlog-upload`
-- `--offline`
-- `--rekor-entry-type`
-- `--payload` on sign and verify commands
-- `--output-attestation`
+Use `cosign initialize --staging` to initialize with staging TUF metadata.
+The `--out` option on `cosign initialize` was removed in v3.0.3.
+(Batch `3.1.2`.)
 
-Do not mistake the deprecation of the `--offline` flag for removal of explicit-
-key offline verification behavior. Verification modes and their trust inputs
-are covered in [Verification and security](verification-and-security.md).
+## Equals signs in annotations
 
-## Deprecated commands
+Annotation values may contain `=`. For example, `-a 'query=mode=release'`
+sets `query` to `mode=release`. (Batch `3.1.2`.)
 
-The following commands are deprecated:
+## Slot argument completion
 
-- `cosign triangulate`
-- `cosign copy`
-
-The deprecated flags and commands are slated for removal in v4. Inventory their
-use now, isolate any temporary compatibility shims, and plan supported
-replacements before upgrading to that major.
-
-## Go module major
-
-The Go module major is v3. Update module references and import paths in Go
-integrations, then compile and test against the v3 API. Installing a v3 CLI
-does not migrate library imports automatically.
-
-## Migration review
-
-For each invocation or integration:
-
-1. Add the required `--bundle` destination to bundle-producing commands.
-2. Delete `initialize --out` use.
-3. Identify every deprecated command and flag.
-4. Separate CLI rollout from the Go module-major migration.
-5. Run command-level and integration tests after each migration step.
+Shell completion offers values for the `--slot` option.
+(Batch `2026-10-sigstore-cosign-release-notes`.)

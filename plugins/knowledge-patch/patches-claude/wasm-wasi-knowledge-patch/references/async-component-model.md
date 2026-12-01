@@ -1,72 +1,76 @@
 # Async Component Model
 
-Use this reference when designing asynchronous WIT interfaces, transferring
-async values between components, or defining HTTP service roles. It includes
-guidance from `wasi-0.2-guide` and `wasi-0.3.0`.
+## Choose between a future return and a suspending call
 
-## Native async values and functions
+From `wasi-0.3-guide`: a plain `func` that returns a `future<T>` must return
+without blocking, leaving the caller free to await the future later. Use
+`async func` when the call itself may need to suspend before returning.
 
-WASI 0.3 adds three native forms:
+Streams and futures can cross component boundaries as values. An intermediary
+can forward a stream without relaying wake-ups.
 
-- `stream<T>` represents incrementally produced ordered values.
-- `future<T>` represents one value delivered later.
-- `async func` represents a call that may suspend.
+## Transfer ownership of stream and future handles
 
-Streams and futures are Canonical ABI values rather than resources. They can
-be parameters, results, and values forwarded across component boundaries. The
-runtime schedules async calls, while bindings expose the host language's normal
-async form.
+From `wasi-0.3.0`: WIT exposes `stream<T>` and `future<T>` only as owned handles.
+Passing either handle across a component boundary transfers ownership.
 
-```wit
-interface handler {
-    handle: async func(request: string) -> result<string, u32>;
-    body: func() -> tuple<stream<u8>, future<result>>;
-}
-```
+## Read data separately from terminal status
 
-## Stable compatibility within the 0.3 line
-
-WASI 0.3.0 is a ratified stable release. Components compiled for it are
-guaranteed to continue working as later 0.3.x patch releases ship.
-
-## Async handle ownership
-
-Every `stream<T>` and `future<T>` behaves as an owned handle. Passing one across
-a component boundary transfers ownership to the callee. Unlike a resource
-handle, a stream or future cannot be borrowed.
-
-## Host-wide completion scheduling
-
-The host manages one event loop shared by all composed components. Delivering
-a future value schedules its awaiting task even after the future crosses
-multiple component boundaries. The producer can be the host, a different
-component, or the same component.
-
-The ABI is completion-based rather than readiness-based. When porting software
-that requires readiness notifications, an `epoll`- or `kqueue`-style layer can
-be emulated on top.
-
-## Stackful and stackless bindings
-
-The async ABI supports stackful and stackless coroutines together. Go bindings
-can expose synchronous-looking functions and blocking stream operations: the
-runtime parks only the calling goroutine at the ABI boundary and resumes it
-when the stream is ready.
-
-## HTTP service and middleware roles
-
-The `service` world imports the HTTP `client` and exports the incoming
-`handler`. The `middleware` world includes `service` and also imports a
-downstream `handler`, making it the successor to the 0.2 `proxy` world.
+From `wasi-0.3-guide`: filesystem reads return a data stream and a terminal
+result future. You can read part of the stream, drop it, and still await the
+terminal status. Stdin, TCP receive, and directory listing operations also
+return separate streams and futures.
 
 ```wit
-world service {
-    import client;
-    export handler;
-}
-
-world middleware {
-    include service;
-    import handler;
-}
+read-via-stream: func(offset: filesize) -> tuple<stream<u8>, future<result<_, error-code>>>;
 ```
+
+## Supply a stream to a write operation
+
+From `wasi-0.3-guide`: pass the data stream into the write operation and await
+the returned future for the outcome after the host consumes the stream.
+Stdout, stderr, filesystem writes, and TCP sends use this pattern.
+
+```wit
+write-via-stream: func(data: stream<u8>) -> future<result<_, error-code>>;
+```
+
+## Generate and host async bindings
+
+From `wasi-0.3-guide`:
+
+- Use Wasmtime 46 or later, which enables WASI 0.3 and
+  `component-model-async` by default.
+- Use `wkg` 0.15 or later to fetch the 0.3 packages.
+- Generate bindings with `wit-bindgen` 0.46 or later and its `async` feature.
+- Use jco's `preview3-shim` for JavaScript hosts.
+- Rust builds with `wit-bindgen` 0.58 require nightly because stable Rust
+  bundles an older `wasm-component-ld` that cannot link that 0.3 output.
+
+From `wasi-releases`: Rust provides WASI 0.3 bindings in the `wasip3` crate.
+jco's WASI 0.3 shim for Node.js is experimental. Most other toolchains still
+target WASI 0.2. See [language support](https://wasi.dev/languages).
+
+## Stream a Go HTTP response body
+
+From `wasi-0.3.0`: with `componentize-go`, export
+`func Handle(request *Request) Result[*Response, ErrorCode]` and write the
+response body from a goroutine. The runtime parks the goroutine when a stream
+write needs to wait and resumes it when the stream can accept data.
+
+Given the response's `headers` and `trailers` values, pass the stream's read
+end to the response constructor:
+
+```go
+tx, rx := MakeStreamU8()
+go func() {
+    defer tx.Drop()
+    tx.WriteAll([]uint8("Hello, world!"))
+}()
+
+response, send := ResponseNew(headers, Some(rx), trailers)
+send.Drop()
+return Ok[*Response, ErrorCode](response)
+```
+
+See the [complete handler](https://github.com/bytecodealliance/componentize-go/blob/2aa4ad80088ec18cd455cf9b5fecc0c9005fdffe/examples/wasip3/export_wasi_http_handler/handler.go).

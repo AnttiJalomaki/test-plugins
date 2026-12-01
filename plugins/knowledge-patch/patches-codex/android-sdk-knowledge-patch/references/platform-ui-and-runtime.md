@@ -1,100 +1,72 @@
 # Platform, UI, and Runtime Migration
 
-## Windowing and navigation
+## Large screens and virtual displays
 
-### Edge-to-edge
+### Large-screen sizing exceptions and opt-out (api-36)
 
-For an API 36-targeted app on Android 16 (`api-36`),
-`windowOptOutEdgeToEdgeEnforcement` is deprecated and ignored. The same app
-can still opt out on Android 15, but remove the flag and make layouts handle
-insets correctly on both releases.
-
-### Predictive back
-
-Apps targeting API 36 receive predictive-back system animations on Android
-16. Legacy `onBackPressed` callbacks and `KEYCODE_BACK` dispatch no longer
-occur. Migrate to supported back APIs. During migration, opt out per app or
-activity with `android:enableOnBackInvokedCallback="false"`. Migrated apps also
-receive predictive back from a long press in 3-button navigation.
-
-### Large-screen restrictions
-
-For API 36-targeted apps on displays at least `sw600dp`, the platform ignores
-orientation requests, `resizeableActivity`, minimum and maximum aspect ratios,
-and related runtime APIs in full-screen and multi-window modes. Games and
-smaller screens are exempt. A temporary application- or activity-level opt-out
-exists, but no longer works when targeting API 37.
+At target API 36, Android 16 ignores fixed portrait or landscape settings, resizability, and aspect ratio limits in full-screen and multi-window on displays at least `sw600dp`, with exceptions for games declared via `android:appCategory` and users who choose the app’s default aspect ratio behavior. Apply this property inside an `<activity>` or `<application>` to retain compatibility mode through target API 36.
 
 ```xml
 <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY"
           android:value="true" />
 ```
 
-## Text, accessibility, and icons
+### Large-screen sizing opt-out expires at target API 37 (api-37)
 
-### Font height
+`android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY` loses its effect at target API 37, so it can no longer preserve orientation, resizability, or aspect-ratio restrictions on displays at least `sw600dp`.
 
-When an app targets API 36, `TextView`'s `elegantTextHeight` is deprecated and
-ignored, so compact variants of affected fonts cannot be selected. Recheck
-layouts for Arabic, Lao, Myanmar, Tamil, Gujarati, Kannada, Malayalam, Odia,
-Telugu, and Thai text.
+### Sizing overrides on virtual displays (api-36)
 
-### Accessibility announcements
+On Android 16, a virtual device owner can override an app’s orientation, resizability, and aspect ratio restrictions on select virtual devices it manages, regardless of the app’s target SDK. Test projected layouts at the orientations and window sizes of the destination display.
 
-Android 16 deprecates `announceForAccessibility()` and `TYPE_ANNOUNCEMENT`.
-Use pane titles for structural changes, accessibility live regions for
-important dynamic content, and error-specific events or `TextView.setError()`
-for validation failures.
+## Activity recreation and keyboard visibility
 
-### Synthesized themed icons
+### Fewer configuration changes recreate activities (api-37)
 
-Beginning with Android 16 QPR2, the launcher automatically themes an app icon
-that lacks a themed icon. Add a monochrome layer to the adaptive icon to
-control the result.
+Android 17 stops recreating activities by default for changes to keyboard, keyboard visibility, navigation, touchscreen, or color mode, and for `uiMode` transitions into or out of desk mode. If an activity relies on recreation to reload resources for these events, opt in with `android:recreateOnConfigChanges`.
 
-## Runtime implementation constraints
+### Restore keyboard visibility explicitly after recreation (api-37)
 
-### Lock-free MessageQueue
+Android 17 uses default IME visibility after an unhandled configuration change instead of carrying forward the previous visibility. To show the keyboard after recreation, set `android:windowSoftInputMode="stateAlwaysVisible"` or request it in `onCreate()`.
 
-Apps targeting API 37 on Android 17 (`api-37`) receive the lock-free
-`MessageQueue` implementation. Supported APIs behave as before, but reflection
-against private `MessageQueue` fields or methods can break. Remove or isolate
-all such access.
+## Navigation, pointer capture, and accessibility
 
-### Immutable static final fields
+### Predictive back in three-button navigation (api-36)
 
-API 37-targeted apps cannot mutate `static final` fields. Reflection throws
-`IllegalAccessException`; JNI field setters crash the app.
+On Android 16, test system predictive back animations in a migrated app with three-button navigation by long-pressing the Back button.
 
-## Text entry and IME behavior
+### Captured touchpads default to relative events (api-37)
 
-### Complex composition metadata
+On Android 17, `View.requestPointerCapture()` reports touchpad movement and scrolling like a captured mouse. Use `view.requestPointerCapture(View.POINTER_CAPTURE_MODE_ABSOLUTE)` if you need raw finger positions.
 
-API 37 adds `TextAttribute.Builder.setTextSuggestionSelected()`,
-`TextAttribute.isTextSuggestionSelected()`, and
-`AccessibilityEvent.setTextChangeTypes()`/`getTextChangeTypes()`. CJKV IMEs,
-custom input connections, and accessibility services can distinguish
-composition, candidate selection, and committed changes. Standard `TextView`
-handling is automatic for API 37-targeted apps.
+### Accessibility metadata for IME composition (api-37)
 
-### Password visibility by input source
+IMEs can set candidate selection on composing text using `TextAttribute.Builder.setTextSuggestionSelected()`. Custom editors can read `TextAttribute.isTextSuggestionSelected()` and use `AccessibilityEvent.setTextChangeTypes()` for `TYPE_VIEW_TEXT_CHANGED`, which standard API 37-targeted `TextView` handles automatically and accessibility services can read with `getTextChangeTypes()`.
 
-For API 37-targeted apps, `show_passwords_physical` hides every character
-entered from a physical device by default, while touchscreen entry follows
-`show_passwords_touch`. Framework fields adopt this behavior automatically;
-custom fields should use `ShowSecretsSetting`.
+## Runtime reflection and field mutation
 
-## Pointer capture
+### MessageQueue reflection compatibility (api-37)
 
-During pointer capture, Android 17 converts touchpad motion and scrolling into
-captured mouse-style relative events. Apps that need raw absolute finger
-positions must call
-`View.requestPointerCapture(View.POINTER_CAPTURE_MODE_ABSOLUTE)`.
+At target API 37 or higher, Android 17 switches `android.os.MessageQueue` implementations. Audit libraries and tools that reflect on its private fields or methods, which may break with this change.
 
-## External displays and desktop presentation
+### Static final fields cannot be mutated (api-37)
 
-Apps holding both `USE_PINNED_WINDOWING_LAYER` and picture-in-picture
-permissions can request an interactive always-on-top pinned window in desktop
-mode. Widgets hosted on external displays can use
-`OPTION_APPWIDGET_DISPLAY_ID` for host-display metrics, and
-`RemoteViews.setViewPadding()` accepts complex DP/SP units.
+When targeting API 37 or higher on Android 17, writes to `static final` fields throw `IllegalAccessException` via reflection and crash the app via JNI setters such as `SetStaticLongField()`.
+
+## Notifications, widgets, windows, and chooser layout
+
+### Custom notification view size limits (api-37)
+
+Android 17 enforces size limits on custom notification views.
+
+### Widgets can use external display metrics (api-37)
+
+Use `OPTION_APPWIDGET_DISPLAY_ID` to obtain display-specific metrics for a widget. `RemoteViews.setViewPadding` now accepts dimensions in units such as dp or sp.
+
+### Interactive pinned windows in desktop mode (api-37)
+
+Desktop apps can request an interactive, always-on-top pinned window through interactive picture-in-picture. This requires `USE_PINNED_WINDOWING_LAYER` and PiP permissions.
+
+### Interactive chooser resting bounds (api-37)
+
+Call `ChooserSession.getInitialRestingBounds()` to obtain the interactive chooser's resting position when laying out the app around it.

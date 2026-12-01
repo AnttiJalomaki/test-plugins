@@ -8,178 +8,144 @@ metadata:
 ---
 
 
-# Apple Pay Knowledge Patch
+# Apple Pay
 
-Use this skill for Apple Pay work involving web platform support, Apple Pay JS
-SDK delivery, sandbox behavior, web merchandising or order tracking, and
-PassKit payment-request fields and request types.
+Use this skill for Apple Pay JS SDK behavior and web merchant integration.
+It covers the merchandising component, SDK pinning, payment UI behavior,
+regional Safari requirements, and web order tracking with Apple Wallet.
+
+## When to load
+
+Load the relevant reference when working on:
+
+- Apple Pay buttons under a Content Security Policy that blocks inline styles.
+- Sandbox capability checks and sandbox UI indicators.
+- Payment cancellation before scanning or a separate payment window.
+- A pinned Apple Pay SDK script with Subresource Integrity.
+- Messaging for Apple Pay and installment payment providers.
+- Regional requirements for Apple Pay JS or the Payment Request API.
+- Apple Pay checkout inside `SFSafariViewController` on iOS.
+- A Track with Apple Wallet button for web orders.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Web integration](references/web-integration.md) | Apple Pay JS and Payment Request platform boundaries, SDK delivery, `ApplePayButton`, merchandising, and order tracking |
-| [PassKit payment requests](references/passkit-payment-requests.md) | Recurring, reload, and deferred schedules; multimerchant token contexts; merchant validation; merchant category codes |
-| [Apple Pay JS SDK](references/apple-pay-js-sdk.md) | Sandbox behavior and the pinned Apple Pay JS 1.3.8 CDN asset with Subresource Integrity |
+| [Apple Pay JS SDK](references/apple-pay-js-sdk.md) | Merchandising, pinned SDK script and integrity hash, strict CSP, sandbox checks, payment windows, and cancellation. |
+| [PassKit payment requests](references/passkit-payment-requests.md) | Scope note; no PassKit payment-request guidance is supplied. |
+| [Web integration](references/web-integration.md) | Regional Safari requirements, Safari View Controller checkout, and Track with Apple Wallet. |
 
-## Start here
+## Quick reference: payment behavior
 
-Choose the reference by task:
+### Buttons under strict Content Security Policy
 
-- For browser and operating-system boundaries, open
-  [Web integration](references/web-integration.md).
-- For SDK loading choices and Apple Pay button behavior, open
-  [Web integration](references/web-integration.md).
-- For sandbox capability checks or a pinned 1.3.8 script, open
-  [Apple Pay JS SDK](references/apple-pay-js-sdk.md).
-- For subscriptions, automatic reloads, deferred charges, multimerchant
-  tokens, merchant validation, or MCCs, open
-  [PassKit payment requests](references/passkit-payment-requests.md).
+Apple Pay buttons render correctly under a Content Security Policy
+that blocks inline styles.
 
-## Quick reference: web platform boundaries
+For the SDK attribution, see
+[button styling](references/apple-pay-js-sdk.md#button-styling-under-strict-csp).
 
-### Outside China
+### Sandbox capability checks
 
-| API | iOS | macOS and Safari |
-| --- | --- | --- |
-| Apple Pay JS | iOS 10 or later | macOS 10.12 or later |
-| Payment Request | iOS 11.3 or later | macOS 10.12.6 or later with Safari 11.1 or later |
+In sandbox mode, `applePayCapabilities` returns
+`paymentCredentialStatusUnknown` for supported browsers.
 
-### In China
+The sandbox state is also visible in the payment UI and console:
 
-| API | iOS | macOS |
-| --- | --- | --- |
-| Apple Pay JS | iOS 11.2 or later | Not available |
-| Payment Request | iOS 11.3 or later | Not available |
+- The payment UI shows a “Sandbox Mode” banner.
+- The console reports the sandbox state.
 
-On iOS, Safari and `SFSafariViewController` both support Apple Pay.
+For the SDK attribution, see
+[sandbox capability checks](references/apple-pay-js-sdk.md#sandbox-capability-checks).
 
-## Quick reference: sandbox capability status
+### Cancellation before a scan
 
-Apple Pay JS 1.3.5 added sandbox environment configuration.
+`ApplePaySession.oncancel` fires when a customer closes the payment modal
+before scanning.
 
-In sandbox mode:
+Use the [cancellation reference](references/apple-pay-js-sdk.md#cancellation-before-a-scan)
+for the SDK attribution of this behavior.
 
-- The UI displays a “Sandbox Mode” banner.
-- The console reports the environment.
-- `applePayCapabilities` returns
-  `paymentCredentialStatusUnknown` in supported browsers.
+### Separate payment windows
 
-Do not treat `paymentCredentialStatusUnknown` as proof that Apple Pay is
-unavailable.
+When Apple Pay launches in a separate window,
+the visible URL uses `pay.apple.com`.
 
-## Quick reference: SDK delivery
+For the SDK attribution, see
+[payment window domain](references/apple-pay-js-sdk.md#payment-window-domain).
 
-A site can load either:
+## Quick reference: SDK script
 
-- The latest, autoupdating Apple Pay JS SDK.
-- A chosen Apple Pay JS SDK version.
+### Pin the script with Subresource Integrity
 
-For the published, pinned 1.3.8 asset with Subresource Integrity, use:
+To pin the SDK to 1.3.8 with Subresource Integrity,
+use the matching versioned URL and SHA-384 hash.
 
 ```html
-<script src="https://applepay.cdn-apple.com/jsapi/v1.3.8/apple-pay-sdk.js"
-        integrity="sha384-u/9mOkmShCO0v+dqCAZFhiutJuORfzvuyM5i+676iy7mLSWS6rlllHrIt15f/mqH"
-        crossorigin="anonymous"></script>
+<script src="https://applepay.cdn-apple.com/jsapi/v1.3.8/apple-pay-sdk.js" integrity="sha384-u/9mOkmShCO0v+dqCAZFhiutJuORfzvuyM5i+676iy7mLSWS6rlllHrIt15f/mqH" crossorigin="anonymous"></script>
 ```
 
-See [Apple Pay JS SDK](references/apple-pay-js-sdk.md) for the sandbox and
-pinned-asset details together.
-
-## Quick reference: Apple Pay button behavior
-
-`ApplePayButton` can do either of the following:
-
-- Start a payment.
-- Prompt the customer to set up a card.
-
-## Quick reference: payment schedules
-
-Use the PassKit request type that matches the payment schedule:
-
-| Payment schedule | PassKit type | Stated example |
-| --- | --- | --- |
-| Subscription | `PKRecurringPaymentRequest` | Subscriptions |
-| Automatic reload | `PKAutomaticReloadPaymentRequest` | Prepaid-account top-ups |
-| Deferred charge | `PKDeferredPaymentRequest` | Hotel bookings or preorders |
-
-## Quick reference: multimerchant payments
-
-`PKPaymentTokenContext` defines the context for one payment token in a
-multimerchant payment request.
-
-## Quick reference: merchant validation
-
-`PKPaymentRequestMerchantSessionUpdate` updates a payment request with merchant
-validation.
-
-## Quick reference: merchant category code
-
-`PKPaymentRequest.merchantCategoryCode` optionally attaches an MCC to categorize
-the merchant's goods or services for the payment transaction.
+The [pinned SDK script reference](references/apple-pay-js-sdk.md#pinned-sdk-script)
+contains the same URL and integrity value.
 
 ## Quick reference: merchandising
 
-The Apple Pay Merchandising web component displays:
+### Display Apple Pay and installment messaging
 
-- Installment-payment options.
-- Related merchandising information.
+Use the Apple Pay Merchandising web component to display messaging
+for Apple Pay and installment payment providers on your site.
 
-It displays that information on a seller's site.
+For the SDK attribution, see
+[merchandising web component](references/apple-pay-js-sdk.md#merchandising-web-component).
+
+## Quick reference: Safari requirements by region
+
+### China
+
+In China, Apple Pay JS and the Payment Request API are both limited to iOS.
+
+Their minimum iOS requirements differ:
+
+| API | Requirement in China |
+| --- | --- |
+| Apple Pay JS | iOS 11.2 or later. |
+| Payment Request API | iOS 11.3 or later. |
+
+### Outside China
+
+Outside China, the Payment Request API requires either:
+
+- iOS 11.3 or later; or
+- macOS 10.12.6 or later with Safari 11.1 or later.
+
+See [regional Safari requirements](references/web-integration.md#safari-requirements-by-region)
+for these requirements together.
+
+## Quick reference: checkout in Safari View Controller
+
+### Offer Apple Pay on iOS
+
+On iOS, a checkout page can offer Apple Pay inside
+`SFSafariViewController`.
+
+See [Safari View Controller checkout](references/web-integration.md#apple-pay-in-safari-view-controller)
+for this integration guidance.
 
 ## Quick reference: web order tracking
 
-A website can configure and style a Track with Apple Wallet button to match the
-rest of the site.
+### Add Track with Apple Wallet
 
-## Task map
+A website can add a Track with Apple Wallet button for order tracking
+and style it to fit the site.
 
-### Checking whether a web API fits the target platform
+Use the supplied
+[button configuration guide](https://developer.apple.com/documentation/applepayontheweb/adding-a-track-with-apple-wallet-button).
 
-1. Distinguish Apple Pay JS from Payment Request.
-2. Distinguish deployment outside China from deployment in China.
-3. Apply the matching iOS requirement.
-4. For macOS, apply the API-specific availability and Safari requirement.
+The [web order tracking reference](references/web-integration.md#track-with-apple-wallet-for-web-orders)
+also links to that guide.
 
-The complete matrix is in
-[Web integration](references/web-integration.md#web-api-platform-boundaries).
+## PassKit reference scope
 
-### Choosing SDK delivery
-
-Choose between the latest autoupdating SDK and a chosen version. If the chosen
-version is 1.3.8, the published CDN URL and SRI hash are recorded in
-[Apple Pay JS SDK](references/apple-pay-js-sdk.md#pinned-apple-pay-js-138-asset).
-
-### Handling sandbox capability results
-
-When the sandbox environment returns
-`paymentCredentialStatusUnknown` from `applePayCapabilities`, do not interpret
-that status as proof that Apple Pay is unavailable.
-
-### Modeling a specialized payment schedule
-
-Match the intended schedule to `PKRecurringPaymentRequest`,
-`PKAutomaticReloadPaymentRequest`, or `PKDeferredPaymentRequest`. Consult
-[PassKit payment requests](references/passkit-payment-requests.md#specialized-payment-schedules)
-for the stated mapping and examples.
-
-### Adding transaction context
-
-Use the PassKit reference for the exact role stated for:
-
-- `PKPaymentTokenContext` in a multimerchant request.
-- `PKPaymentRequestMerchantSessionUpdate` in merchant validation.
-- `PKPaymentRequest.merchantCategoryCode` in attaching an MCC.
-
-### Adding customer-facing web components
-
-Use the web integration reference for:
-
-- The Apple Pay Merchandising web component and the information it displays.
-- The configurable, styleable Track with Apple Wallet button.
-
-## Fidelity rule
-
-Keep Apple Pay guidance within the behavior and platform boundaries recorded in
-the references. When a task needs details beyond those references, obtain those
-details from the task's own project sources or authoritative product material.
+The [PassKit payment requests reference](references/passkit-payment-requests.md)
+is retained in the reference layout.
+This patch contains no PassKit payment-request guidance.

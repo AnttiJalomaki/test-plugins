@@ -1,111 +1,68 @@
 # Migration and Configuration
 
-Use this reference when upgrading an established htmx application, choosing a
-distribution build, or deciding how closely to follow new releases.
+## Extension upgrade compatibility (2.0.0)
 
-## htmx 2.0.0 migration
+Extensions now have independent versions. The old `/dist/ext` files remain available for existing CDN URLs, and htmx 2 requires an updated SSE extension even though most 1.x extensions still work. [Extension catalog](https://extensions.htmx.org/)
 
-### Separately distributed extensions
+## htmx 1 compatibility
 
-Extensions are versioned outside the core repository. Most 1.x extensions
-continue to work, but each extension should be audited and upgraded separately
-from core.
+Enable the `htmx-1-compat` extension during an htmx 2 upgrade to restore most htmx 1 behavioral defaults. [htmx-1-compat](https://htmx.org/extensions/htmx-1-compat)
 
-The SSE extension has a breaking change and must be upgraded. The core
-`hx-sse` and `hx-ws` attributes were removed; migrate each use to the
-attributes provided by its corresponding extension.
+## Module-specific builds (2.0.0)
 
-### Module-specific builds
-
-Load the artifact that matches the consumer's module system:
-
-| Consumer | Distribution |
-| --- | --- |
-| Direct browser script | `/dist/htmx.js` |
-| ECMAScript module | `/dist/htmx.esm.js` |
-| AMD | `/dist/htmx.amd.js` |
-| CommonJS | `/dist/htmx.cjs.js` |
-
-Do not substitute the directly browser-loadable build for a module-specific
-artifact.
-
-### ESM default export
-
-The ESM build exposes htmx as its default export:
+Use `dist/htmx.esm.js` for ESM, `dist/htmx.amd.js` for AMD, or `dist/htmx.cjs.js` for CommonJS. The ESM build exports htmx as its default export, and `dist/htmx.js` remains available for a classic browser script.
 
 ```js
-import htmx from "htmx.org/dist/htmx.esm.js";
+import htmx from "/dist/htmx.esm.js";
 ```
 
-### Changed request and scrolling defaults
+## Release-time npm tags (2.0.0)
 
-Three defaults differ from 1.x:
+At launch, npm's `latest` still selected htmx 1.x, and `next` selected 2.x. Pin the version to install this release.
 
-- `DELETE` values are sent as URL parameters.
-- Requests are restricted to the same origin.
-- Swap scrolling is instant rather than smooth.
-
-Restore the corresponding earlier behaviors only if the application requires
-them:
-
-```js
-htmx.config.methodsThatUseUrlParams = ["get"];
-htmx.config.selfRequestsOnly = false;
-htmx.config.scrollBehavior = "smooth";
+```sh
+npm install htmx.org@2.0.0
 ```
 
-Turning off `selfRequestsOnly` requires an explicit URL allowlist and suitable
-CORS rules. See
-[Requests and validation](requests-and-validation.md#cross-origin-request-allowlisting).
+## Opt-in attribute inheritance
 
-### Per-event inline handlers
-
-The legacy multi-event `hx-on` attribute is removed. Declare each inline
-handler with a separate `hx-on:<event>` attribute:
+Set `disableInheritance` to `true` to make inheritance opt-in, then use `hx-inherit` on the ancestor to name the attributes its descendants should inherit. [Attribute inheritance](https://htmx.org/docs/#inheritance)
 
 ```html
-<button hx-post="/save" hx-on:click="this.disabled = true">Save</button>
+<meta name="htmx-config" content='{"disableInheritance":true}'>
+<div hx-target="#results" hx-inherit="hx-target">
+  <button hx-get="/results">Refresh results</button>
+  <div id="results"></div>
+</div>
 ```
 
-### Public swap API
+## Implicit inheritance exceptions
 
-The internal `selectAndSwap()` method is removed. Extensions and direct callers
-must use the public `htmx.swap()` replacement:
+Starting in 4.0.1, `implicitInheritance` excludes HTTP verb attributes, `hx-action`, and `hx-trigger`. Declare these attributes on the elements that use them. [4.0.1 release notes](https://github.com/bigskysoftware/htmx/releases/tag/v4.0.1)
 
-```js
-htmx.swap(document.querySelector("#result"), "<p>Updated</p>", {
-  swapStyle: "innerHTML"
-});
+## Explicit inheritance by default (November 2025 roadmap)
+
+The roadmap makes inheritance opt-in per attribute using the `:inherited` suffix on the ancestor. It also plans a configuration option to restore implicit inheritance. [Explicit inheritance](https://htmx.org/essays/the-fetchening/#explicit-inheritance-by-default)
+
+```html
+<div hx-target:inherited="#result">
+  <button hx-get="/status">Refresh status</button>
+</div>
+<output id="result"></output>
 ```
 
-### Shadow DOM support
+## Compatibility and configuration defaults (January 2025 roadmap)
 
-htmx behavior now works inside Shadow DOM. Web Components can place htmx
-attributes on elements within their shadow roots.
+The January 2025 roadmap prioritizes compatibility with established APIs, defaults, and implementation quirks. It allows new configuration options for alternate behavior. [Stability policy](https://htmx.org/essays/future/#stability-as-a-feature)
 
-## Maintenance policy
+## Extensions for new functionality (January 2025 roadmap)
 
-### Stability-first maintenance
+The roadmap expects most new functionality to be delivered through the extensions API and plans to expand that API where needed. New browser capabilities can still prompt additions to core. [Core and extension policy](https://htmx.org/essays/future/#no-new-features-as-a-feature)
 
-Treat working behavior as intentional compatibility surface. Existing APIs,
-implementation quirks, and defaults are intended to remain stable so upgrades
-stay low-risk. When behavior needs improvement, a new configuration option is
-preferred over changing a default.
+## Release cadence and upgrades (January 2025 roadmap)
 
-A working 1.x installation does not need to migrate to 2.x solely to remain
-current. Upgrade when the application needs a specific fix or feature.
+The roadmap targets roughly quarterly releases. A working htmx 1.x deployment can stay on 1.x and upgrade when it needs a specific fix. [Release policy](https://htmx.org/essays/future/#quarterly-releases)
 
-### Extensions before core features
+## htmx 4 rollout and npm tags (November 2025 roadmap)
 
-Expect new functionality to be explored through extensions rather than added
-directly to core. Core additions are mainly expected when browser capabilities
-open a new opportunity. The extensions API may expand to enable external
-features.
-
-This policy makes extension compatibility and versioning independent concerns.
-
-### Quarterly release cadence
-
-Releases are planned roughly quarterly and are not expected to impose recurring
-major-feature migrations. Projects can follow the cadence selectively rather
-than upgrading for every release.
+The November 2025 roadmap names 4.0 as the next major version and promises indefinite support for 2.x. It plans an extended rollout with 2.x on npm's `latest` tag and 4.x on `next`, giving existing applications time to migrate. [Upgrading](https://htmx.org/essays/the-fetchening/#upgrading)

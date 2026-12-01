@@ -8,173 +8,186 @@ metadata:
 ---
 
 
-# GDAL Knowledge Patch
+# GDAL compatibility guidance
 
-Use this skill when upgrading, building, extending, or operating GDAL, its unified
-CLI, drivers, VSI handlers, or language bindings. Check project manifests and
-runtime behavior first, then use the topic references below for compatibility
-details and corrected behavior.
+Load this skill when migrating GDAL applications or drivers, updating command-line workflows,
+or working with raster, vector, multidimensional, cloud, and language-binding behavior.
+Use the topic references for detailed conditions, driver options, and examples.
 
 ## Reference index
 
 | Reference | Topics |
-|---|---|
-| [migration-and-api.md](references/migration-and-api.md) | C/C++ API migrations, ABI, RasterIO, algorithms, errors, and binding contracts |
-| [commands-and-pipelines.md](references/commands-and-pipelines.md) | Unified CLI, pipelines, raster/vector commands, output defaults, and utility fixes |
-| [cloud-vsi-build-and-bindings.md](references/cloud-vsi-build-and-bindings.md) | Build dependencies, CMake, cloud authentication, VSI/HTTP behavior, and language bindings |
-| [raster-processing-and-formats.md](references/raster-processing-and-formats.md) | Warping, VRT, overviews, COG/GeoTIFF, imagery formats, and raster correctness |
-| [vector-and-database-workflows.md](references/vector-and-database-workflows.md) | OGR formats, Arrow/Parquet, databases, services, geometry, and schema behavior |
-| [multidimensional-and-scientific.md](references/multidimensional-and-scientific.md) | Multidimensional APIs, Zarr, netCDF, HDF, planetary, hydrographic, and scientific formats |
+| --- | --- |
+| [Migration and API compatibility](references/migration-and-api.md) | Driver overrides, removed interfaces, lifecycle, CRS transformations, geometry, schemas, raster buffers |
+| [Commands and pipelines](references/commands-and-pipelines.md) | CLI migration, algorithms, nested pipelines, inspection, raster calculations, tiling, vector processing |
+| [Cloud, VSI, builds, and bindings](references/cloud-vsi-build-and-bindings.md) | Build dependencies, packages, configuration, HTTP, credentials, archives, Python, C#, Java |
+| [Raster processing and formats](references/raster-processing-and-formats.md) | Warping, masks, VRT, GTI, STAC, GeoTIFF, COG, imagery, raster databases, map services |
+| [Vector and database workflows](references/vector-and-database-workflows.md) | SQL, Arrow, Parquet, ADBC, GeoPackage, PostGIS, geodatabases, vector formats and services |
+| [Multidimensional and scientific data](references/multidimensional-and-scientific.md) | Array APIs, netCDF, HDF, Zarr, GRIB, S-100, BAG, planetary and satellite products, TileDB |
 
-## Upgrade-critical changes
+## Breaking changes and deprecations
 
-### Update public API overrides and call sites
+### CLI and scripting compatibility
 
-- Use GDAL's declarations from `gcore/gdal_fwd.h`; do not redeclare public
-  opaque types.
-- Override `OGRLayer::IGetExtent()`/`IGetExtent3D()` and
-  `ISetSpatialFilter()`. Public extent and spatial-filter entry points are
-  checked, non-virtual methods; spatial-filter setters return `OGRErr`.
-- Treat partial coordinate-transform failure as aggregate failure and inspect
-  each point's success or error-code array.
-- Update const-correct vector overrides and store returned layer definitions,
-  spatial references, and metadata in const-qualified pointers or
-  `CSLConstList`.
-- Update `GDALGeoTransform` references, raster-attribute-table mutation return
-  values, geometry point-mutation return values, `CSLConstList` option lists,
-  progressive `Close()` overrides, and custom VSI `Read()`/`Write()` signatures.
-- Replace `MIN`, `MAX`, and `ABS` with `CPL_MIN`, `CPL_MAX`, and `CPL_ABS`.
-  Do not assume GDAL exports `M_PI`.
-- Dispatch `GDT_Float16` and `GDT_CFloat16`; `GDT_UInt8` is canonical and
-  `GDT_Byte` is its alias.
+Call `buffer`, `explode-collections`, `make-valid`, `segmentize`, `simplify`, and `swap-xy` directly
+under `gdal vector`. Their old `gdal vector geom` paths still work in 3.12 and are removed in 3.13.
+Replace `gdal vector geom set-type` with `gdal vector set-geom-type`.
 
-See [migration-and-api.md](references/migration-and-api.md) for exact signatures,
-return semantics, RasterIO changes, and binding behavior.
+The `gdal` CLI writes progress bars to standard output by default. Pass `--quiet` or `-q` when a
+script needs output without the progress bar.
 
-### Audit ABI and driver availability
+`gdal raster info`, `gdal vector info`, and `gdal vsi list` default to text when called from the CLI
+and to JSON when called through the API. Scripts that parse JSON should request it explicitly.
 
-- Rebuild binary dependents when consuming the shared-library-major-version
-  bump.
-- Removed raster drivers include BLX, CTable2, ELAS, FIT, GSBG, JP2Lura,
-  Rasterlite v1, and several legacy grid/image formats; removed vector drivers
-  include Geoconcept Export, OGDI, SDTS, SVG, Tiger, and UK .NTF. Some were
-  restored later: GSBG, GSAG, BT, Tiger, and UK .NTF.
-- FileGDB creation/update routes through OpenFileGDB. OGR `Memory` is deprecated
-  in favor of `MEM`.
-- The OpenCL warper and unofficial `gdalwarpsimple` and `ogrdissolve` programs
-  are gone, as are several legacy writers.
+```sh
+gdal raster info --format=json input.tif
+```
 
-### Migrate unified CLI paths and defaults
+### Driver overrides and return values
 
-- Geometry commands moved from `gdal vector geom ...` to `gdal vector ...`;
-  `set-type` became `set-geom-type`. The temporary old aliases do not survive
-  the next command-family transition.
-- Unified options increasingly use `--input` and `--output`; old `--src` and
-  `--dst` spellings remain accepted where compatibility is documented.
-- CLI progress goes to stdout unless quiet mode is selected. Raster info,
-  vector info, and VSI list default to text in the CLI but retain JSON API
-  defaults.
-- Text-mode vector info requires `--features` to emit features.
-- `ogr2ogr` fails when destination field creation fails unless `-skip` is
-  supplied, and warns when curve, Z, or M geometry cannot be preserved.
+`OGRLayer::SetSpatialFilter()` and `SetSpatialFilterRect()` are nonvirtual public methods that
+return `OGRErr` and validate any supplied geometry-field index. Pass a `const OGRGeometry *` for
+geometry filters, check the return value, and move driver overrides to the protected
+`ISetSpatialFilter(int, const OGRGeometry *)` hook.
 
-See [commands-and-pipelines.md](references/commands-and-pipelines.md) before
-porting scripts.
+In GDAL 3.12, raster driver subclasses need a trailing `const` on the geotransform getter override.
 
-### Review security and numeric behavior
+Use these declarations in a `GDALDataset` subclass. `GDALGeoTransform` wraps a
+`std::array<double, 6>` and replaces the six-double pointer parameter in both virtual methods.
 
-- Raw VRT bands have restricted file access by default. Account for
-  `vrtrawrasterband_restricted_access`, the runtime
-  `GDAL_VRT_ENABLE_RAWRASTERBAND` option, and the build-time switch.
-- `/vsicurl?header_file=...` accepts only permitted filenames. Redirected
-  credentials are not forwarded to S3-like targets.
-- RasterIO resampling now operates in the output buffer type by default. Set
-  `GDALRasterIOExtraArg::bOperateInBufType` to false only when the old behavior
-  is explicitly required.
-- Exact integer matching is used when statistics and histograms exclude integer
-  nodata. NaN nodata and signed-byte warp paths also have corrected semantics.
-- `INIT_DEST=NO_DATA` without a nodata value is an error; use
-  `RESET_DEST_PIXELS` when an existing destination must be reset.
+```cpp
+CPLErr GetGeoTransform(GDALGeoTransform &gt) const override;
+CPLErr SetGeoTransform(const GDALGeoTransform &gt) override;
+```
 
-## High-value command and pipeline features
+Update out-of-tree `GDALDataset::Close()` overrides to take `GDALProgressFunc pfnProgress` and
+`void *pProgressData`. Both parameters accept `nullptr`, as in `dataset->Close(nullptr, nullptr)`.
 
-### Prefer the unified `gdal` command family
+`GDALMajorObject::GetMetadata()` and `GDALGetMetadata()` now return `CSLConstList`, so use it in
+place of `char **` for variables that store their results, including in builds against earlier GDAL
+releases. `GDALMajorObject::SetMetadata()` now takes `CSLConstList` and still accepts mutable lists.
 
-The front end covers raster, vector, multidimensional, VSI, dataset, driver,
-and mixed pipeline operations. Notable workflow building blocks include:
+```cpp
+CSLConstList metadata = dataset->GetMetadata();
+```
 
-- raster calculate, reclassify, tile, mosaic, stack, clip, edit, reproject,
-  zonal statistics, blend, index, sample, select, create, and validate;
-- vector validation, coverage cleaning, algebra, partitioning, schema export,
-  update, sorting, filtering, SQL, and geometry processing;
-- nested and composite pipelines, `tee`, `external`, named and anonymous
-  `materialize`, multi-input stages, and parameter overrides;
-- a dynamically generated Python `gdal.alg` namespace and C/C++ algorithm API.
+### Raster buffers and raw VRT access
 
-Pipelines may pass anonymous VRT or COG results into later stages, select a
-non-first output with `_`, and mix raster and vector stages. Consult
-[commands-and-pipelines.md](references/commands-and-pipelines.md) for stage and
-option constraints.
+Resampling now operates in the output buffer type by default, so a non-nearest `RasterIO()` read of
+a Byte band into a Float32 buffer can return fractional values. To disable buffer-type resampling,
+pass an initialized `GDALRasterIOExtraArg` with `bOperateInBufType` set to `false`.
 
-### Use raster algebra and richer VRTs
+```cpp
+GDALRasterIOExtraArg args;
+INIT_RASTERIO_EXTRA_ARG(args);
+args.bOperateInBufType = false;
+```
 
-Raster bands support arithmetic, comparison, conversion, aggregate functions,
-and conditional expressions. VRT derived bands add expression evaluation,
-reclassification, constants, nodata-aware aggregate functions, `area`,
-`quantile`, and `round`; `vrt://` adds transpose and block selection. Embedded
-VRT sources and processed-VRT `OutputBands` make fileless composition possible.
+GDAL restricts raw file access by `VRTRawRasterBand` by default. If an existing VRT can no longer
+open its raw source, check the access rules in the `vrtrawrasterband_restricted_access`
+documentation.
 
-### Use current pipeline output semantics
+Set the CMake option `-DGDAL_VRT_ENABLE_RAWRASTERBAND=OFF` to build without raw VRT bands. In a
+build that includes them, set the runtime option `GDAL_VRT_ENABLE_RAWRASTERBAND=NO` to disable them.
 
-- `--append` creates a missing target.
-- `materialize --output name.ext` infers its format; an unnamed materialized
-  COG can feed `tile` directly.
-- `gdal raster mosaic --target-aligned-pixels` requires `--resolution`.
-- A tiled raster pipeline does not print its output filename to stdout.
-- Raster tiling automatically selects a source overview and supports spawn or,
-  off Windows, fork parallelism.
+### Memory datasets and cleanup interfaces
 
-## High-value data and driver features
+`Memory` is a deprecated alias for `MEM`, which now supports vector, raster, and multidimensional
+datasets. In Python, create an in-memory vector dataset with
+`gdal.GetDriverByName("MEM").CreateVector("")`.
 
-### Cloud-native raster access
+GDAL 3.10.0 deprecates `GDALDestroyDriverManager()` and `OGRCleanupAll()`. Update applications that
+call these entry points at shutdown.
 
-- Zarr v3, Kerchunk JSON/Parquet reference stores, consolidated metadata,
-  sharding, checksums, variable-length UTF-8, datetime/timedelta, multiscales,
-  and spatial/proj georeferencing are supported.
-- GTI accepts STAC GeoParquet metadata, SQL-selected tile sources, south-up
-  tiles, cloud URL translation, SRS override/reprojection, and band/pixel
-  interleave.
-- STACTA supports Google and Azure URL schemes plus WEBP and JPEG XL tiles.
-- COG supports band/tile interleave, complex types, random-write creation,
-  reliable BigTIFF intermediates, and multithreaded multiband overviews.
+## Commands and pipelines
 
-See [raster-processing-and-formats.md](references/raster-processing-and-formats.md)
-and [multidimensional-and-scientific.md](references/multidimensional-and-scientific.md).
+`gdal pipeline` can combine raster and vector steps, nest pipelines, and use `tee` to run a branch
+while the main pipeline continues. An existing pipeline can be run with added or overridden
+parameters.
 
-### Modern vector and columnar workflows
+A raster pipeline can start with `mosaic` or `stack` and use `fill-nodata`, `proximity`, `sieve`,
+`viewshed`, or `overview add` as steps. `tile` can end a raster pipeline, and `info` can end a
+raster or vector pipeline.
 
-- Arrow and Parquet support explicit close/flush, editable layers, GeoArrow,
-  Parquet `GEOMETRY`, `LargeList`, string-view batches, Timestamp With Offset,
-  partition metadata, and additional filtering/open controls.
-- Unified vector operations propagate domains, relationships, and metadata;
-  partitioning can use geometry type and can create Parquet `_metadata`.
-- ADBC supports DuckDB, Parquet, and installed BigQuery drivers, with corrected
-  missing-database and DuckDB compatibility behavior.
-- GeoPackage, SQLite, PostGIS, WFS, OAPIF, ESRIJSON, GML, CSV, DXF, MVT, and
-  service-driver changes are cataloged by workflow in the vector reference.
+The Python bindings generate the `gdal.alg` module from the algorithm registry. Call commands by
+their group and name using keyword arguments.
 
-## Operational checklist
+```python
+from osgeo import gdal
 
-1. Identify the exact GDAL runtime and build configuration actually used.
-2. Before an upgrade, audit custom drivers, VSI handlers, C/C++ overrides,
-   removed drivers, CLI paths, and binary compatibility.
-3. Validate raw-VRT policy, redirect/authentication behavior, and cloud cache
-   assumptions.
-4. Re-run raster golden tests around resampling, nodata, masks, overviews,
-   warping, geotransforms, and Float16/Int8 paths.
-5. Re-run vector tests around geometry dimensionality, spatial filters,
-   Arrow/Parquet field selection, field domains, and transactional counts.
-6. Explicitly close output datasets where a driver flushes pending data at
-   close time, and inspect returned errors or exceptions.
-7. For a detailed fix or option, open the matching topic reference rather than
-   inferring behavior from a nearby driver or command.
+gdal.alg.raster.convert(input="in.tif", output="out.tif")
+```
+
+Place `_` in a step's input list to use the previous step's dataset in that position. This lets a
+step consume the previous result as its second or later input.
+
+Call `GDALAlgorithm::Run()` at most once per instance. C API consumers can query pipeline
+availability with `GDALAlgorithmArgIsAvailableInPipelineStep()` and dependencies with
+`GDALAlgorithmGetArgDependencies()`, `GDALAlgorithmArgGetDirectDependencies()`, and
+`GDALAlgorithmArgGetMutualDependencyGroup()`.
+
+## Raster processing and output
+
+`gdal_translate` copies source nodata only if the output data type can represent that value exactly.
+Check the output metadata when converting to a narrower type.
+
+The COG driver accepts `INTERLEAVE=BAND` and `INTERLEAVE=TILE` at creation. For example, run
+`gdal_translate -of COG -co INTERLEAVE=TILE input.tif output.tif`.
+
+`gdal raster reproject` defaults to `ALL_CPUS` for `--num-threads`. Use `-j 1` to request a single
+thread.
+
+When a warp source has nodata and a per-dataset mask, the warper uses the nodata value, ignores the
+mask, and emits a warning.
+
+Use `gdal raster zonal-stats` to summarize raster cell values by zone. Use `gdal raster as-features`
+when you need raster pixels as vector features for subsequent vector processing.
+
+`gdal raster calc` handles nodata and adds `--flatten`. Use `--dialect=builtin` to compute one band
+from all bands of a single input, or select `--dialect=muparser` for muparser expressions.
+
+## Vector translation and storage
+
+Pass `DATETIME_AS_STRING=YES` to `OGRLayer::GetArrowStream()` to request date-time strings.
+`ogr2ogr` uses this option on the Arrow path from GeoPackage and FlatGeobuf to preserve the source
+time zone.
+
+The `FileGDB` driver delegates creation and update operations to `OpenFileGDB`. Use the OpenFileGDB
+layer creation option `CREATE_MULTIPATCH=YES` for compatibility with the FileGDB multipatch writer.
+
+The Parquet driver supports opening datasets for update and adds the `COMPRESSION_LEVEL` layer
+creation option. With libarrow 21 or later it can read and write the Parquet `GEOMETRY` type.
+
+`ogr2ogr` fails if it cannot create an output field unless error skipping is enabled. Both `ogr2ogr`
+and `gdal vector convert` warn when the output driver lacks support for curve, Z, or M geometries,
+unless quiet mode is enabled.
+
+## Cloud and virtual filesystems
+
+Set the path-specific option `VSICURL_QUERY_STRING` to supply a query string for a `/vsicurl/` path.
+In the `/vsicurl?` form, pass per-request headers as `header.<name>=<value>`, for example
+`gdalinfo '/vsicurl?url=https%3A%2F%2Fexample.org%2Fimage.tif&header.X-Request-ID=test'`.
+
+`/vsis3/` supports directory buckets and the `credential_process` setting in an S3 credentials
+profile.
+
+Object storage handlers such as `/vsis3/`, `/vsigs/`, and `/vsiaz/` normalize `/./` and `/../` path
+segments by default. Set `GDAL_HTTP_PATH_VERBATIM=YES` when a request must preserve the literal
+path.
+
+Use `osgeo.gdal.VSIFile` to access a GDAL virtual file from Python. Import `osgeo.gdal_fsspec` to
+register the VSI filesystem handlers with fsspec.
+
+## Multidimensional data
+
+In netCDF and Zarr, `LIST_ALL_ARRAYS` defaults to `NO`. Open with `-oo LIST_ALL_ARRAYS=YES` to
+request the full array list, for example `gdalinfo -oo LIST_ALL_ARRAYS=YES input.nc`.
+
+The Zarr driver can open Kerchunk reference stores in either JSON or Parquet form.
+
+The driver can read, update, and create v3 consolidated metadata. It reads and writes the
+`sharding_indexed` and `crc32c` codecs and `vlen-utf8` strings. It recognizes the NumPy `datetime64`
+and `timedelta64` extension types.
+
+The Zarr driver can open `.zarray`, `.zgroup`, `.zmetadata`, and `zarr.json` files directly. Check
+the return value of `Close()` for write failures.

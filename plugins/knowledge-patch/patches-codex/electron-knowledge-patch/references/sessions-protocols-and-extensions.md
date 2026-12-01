@@ -1,200 +1,307 @@
 # Sessions, protocols, and extensions
 
-Use this reference for session state, preload registration, service workers,
-request interception, storage, device APIs, custom protocols, and Chrome
-extensions.
+## Preloads and service workers
 
-## Session state
+### Sandboxed preload polyfills
 
-### Shared-compression dictionaries
+*2026-10-electron-release-notes-1.*
 
-Electron 34.0.0 sessions can inspect and clear shared dictionaries used by
-Brotli and Zstandard compression:
+Electron 45 removes the `events`, `timers`, and `url` modules and the `Buffer`, `setImmediate`, and `clearImmediate` globals from sandboxed preloads. Bundle polyfills for the APIs the preload uses.
 
-- `getSharedDictionaryUsageInfo()`
-- `getSharedDictionaryInfo(options)`
-- `clearSharedDictionaryCache()`
-- `clearSharedDictionaryCacheForIsolationKey(options)` for an isolation-key
-  scoped clear
+### Registering and filtering session preloads
 
-### Storage quota option migration
+*Electron 35.0.0.*
 
-Electron 36.0.0 removes the `syncable` quota type from
-`session.clearStorageData(options)` and deprecates the singular `options.quota`
-property. Because `temporary` is then the only quota type, callers should omit
-`quota`.
+Replace `setPreloads` and `getPreloads` with `registerPreloadScript`, `unregisterPreloadScript`, and `getPreloadScripts` to manage scripts individually. Set `type: 'service-worker'` to target the preload realm of service workers, including Manifest V3 extension workers, and use `ipcRenderer` in the preload with the corresponding worker's `ServiceWorkerMain.ipc` in the main process.
 
-Electron 42.0.0 removes the `quotas` object from
-`Session.clearStorageData(options)` with its upstream Chromium implementation.
-Do not pass `options.quotas` either.
+```js
+const path = require('node:path');
+const { app, session } = require('electron');
 
-### Persistent File System API grants
+app.whenReady().then(() => {
+  session.defaultSession.registerPreloadScript({
+    type: 'frame',
+    id: 'app-preload',
+    filePath: path.join(__dirname, 'preload.js'),
+  });
+});
+```
 
-Electron 39.0.0 can persist File System API grant status within an Electron
-session. The support is also available in Electron 37 and 38. Choose the
-session or partition deliberately when persistence boundaries matter.
+*2026-10-electron-release-notes-1.*
 
-### Cookie change causes
+Electron 44.10.0 and 45.1.0 add `matches`, `excludeMatches`, `includeGlobs`, `excludeGlobs`, and `matchOriginAsFallback` to `session.registerPreloadScript()`.
 
-Electron 41.0.0 refines the cookie `changed` event's causes:
+```js
+ses.registerPreloadScript({
+  type: 'frame',
+  filePath: preloadPath,
+  matches: ['https://app.example/*'],
+  excludeMatches: ['https://app.example/admin/*'],
+});
+```
 
-- Setting a new cookie reports `inserted`.
-- Deletion remains `explicit`.
-- Re-setting an identical cookie reports `inserted-no-change-overwrite`.
-- Changing only attributes while preserving the value reports
-  `inserted-no-value-change-overwrite`.
+### Preloads in embedded extension pages
 
-Update exhaustive cause handling and avoid treating all insertions as value
-changes.
+*2026-10-electron-release-notes-1.*
 
-## Preload scripts and service workers
-
-### Per-script preload registration
-
-Electron 35.0.0 deprecates `Session.setPreloads()` and `getPreloads()`. Use:
-
-- `registerPreloadScript()`
-- `unregisterPreloadScript()`
-- `getPreloadScripts()`
-
-Per-script registration prevents libraries from replacing the entire preload
-list. A registration's `type` can target `service-worker` as well as `frame`
-contexts.
-
-Attached service-worker preloads use `ipcRenderer`; the main process
-communicates through `ServiceWorkerMain.ipc`. Service-worker support also adds
-`ServiceWorkers.startWorkerForScope()` and the `running-status-changed` event.
-
-### Service-worker version lookup
-
-Electron 35.0.0 deprecates
-`session.serviceWorkers.fromVersionID(versionId)`. Use
-`getInfoFromVersionID(versionId)` for the information object or
-`getWorkerFromVersionID(versionId)` for the `ServiceWorkerMain` object.
+In Electron 45, a `chrome-extension://` document gets window and session preload scripts when it is a top-level frame or runs inside the DevTools frontend. Extension frames embedded in ordinary pages follow the `nodeIntegrationInSubFrames` preference.
 
 ### Dynamic ESM imports in preloads
 
-Electron 39.0.0 preload scripts can use dynamic `import()` when context
-isolation is disabled. This support is also present in Electron 37 and 38. This
-does not remove the security reasons for retaining context isolation where
-possible.
+*Electron 39.0.0.*
 
-## Web request filtering
+Preload scripts can now use dynamic `import()` with `contextIsolation: false`. This support is also available in updates to Electron 37 and 38.
 
-### Match every URL explicitly
+### Service worker lifecycle and lookup
 
-In Electron 35.0.0, an empty `WebRequestFilter.urls` array no longer matches
-every URL. Use the explicit match pattern:
+*Electron 35.0.0.*
+
+Use `session.serviceWorkers.getInfoFromVersionID(versionId)` for worker metadata and `getWorkerFromVersionID(versionId)` for a `ServiceWorkerMain` instance. Listen for `running-status-changed` on `session.serviceWorkers` to track changes and call `startWorkerForScope(scope)` to start a stopped worker.
+
+## Managing extensions and their access
+
+### Session extension APIs
+
+*Electron 36.0.0.*
+
+Call `loadExtension`, `removeExtension`, `getExtension`, and `getAllExtensions` on `session.extensions`. Subscribe to `extension-loaded`, `extension-unloaded`, and `extension-ready` on the same object. The methods and events on `session` itself are deprecated.
+
+### Chrome extensions on custom schemes
+
+*Electron 42.0.0.*
+
+Set the `allowExtensions` privilege when registering a custom scheme that Chrome extensions need to access.
+
+```js
+const { protocol } = require('electron');
+
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'myapp', privileges: { allowExtensions: true } },
+]);
+```
+
+### Extension tab metadata
+
+*2026-09-electron-release-notes.*
+
+Starting in Electron 42.11.1, 43.5.1, and 44.1.1, `chrome.tabs.query()` exposes a tab's `url` and `title` only to extensions with the `tabs` permission or host access for that tab. Handle missing fields in extensions that can run with limited permissions.
+
+### Extension CSS in fallback frames
+
+*Electron 43.0.0.*
+
+`chrome.scripting.insertCSS()` and `chrome.scripting.removeCSS()` can now affect frames whose URL cannot be matched directly, such as `about:blank` and `data:` frames, when the extension can access the page that created them. Narrow the target, frame IDs, or match patterns if those frames should be excluded.
+
+### Tab-scoped extension network rules
+
+*2026-10-electron-release-notes-1.*
+
+In Electron 45.1.0, `chrome.webRequest` listeners receive the tab ID for tab requests, and tab-restricted `chrome.declarativeNetRequest` rules can match those requests.
+
+### Extension storage areas
+
+*2026-10-electron-release-notes-2.*
+
+Electron 45.2.0 supports `chrome.storage.sync` as a separate, device-local storage area for extensions. It uses Chrome's sync storage quotas.
+
+*2026-11-electron-release-notes.*
+
+Electron 45.3.0 supports `chrome.storage.managed` in extensions. Read it with `await chrome.storage.managed.get(null)`. The storage area is read-only and writes reject.
+
+### DevTools extension startup
+
+*2026-11-electron-release-notes.*
+
+Electron 44.11.4 and 45.3.3 make `chrome.devtools` available before the extension's `devtools_page` runs.
+
+## Filtering, routing, and observing network requests
+
+### URL matching and exclusions
+
+*Electron 35.0.0.*
+
+An empty `WebRequestFilter.urls` array no longer selects every URL. Use the explicit match pattern when a listener should see all URLs.
 
 ```js
 const filter = { urls: ['<all_urls>'] };
 ```
 
-### Exclude URL patterns
+*Electron 36.0.0.*
 
-Electron 36.0.0 adds `WebRequestFilter.excludeUrls`. Use it to omit matching URL
-patterns from an otherwise broader request filter.
-
-## Extensions
-
-### Session extension API migration
-
-Electron 36.0.0 moves extension methods and events from `Session` to the
-`Extensions` object at `session.extensions`. Migrate these methods:
-
-- `session.loadExtension()`
-- `session.removeExtension()`
-- `session.getExtension()`
-- `session.getAllExtensions()`
-
-Use their `session.extensions` counterparts. Move listeners for
-`extension-loaded`, `extension-unloaded`, and `extension-ready` to the same
-object.
-
-### Extensions on custom protocols
-
-Electron 42.0.0 adds the `allowExtensions` scheme privilege. It lets Chrome
-extensions operate on a custom protocol registered with
-`protocol.registerSchemesAsPrivileged()`:
+Use `excludeUrls` in a `webRequest` filter to skip URLs that would otherwise match `urls`.
 
 ```js
-protocol.registerSchemesAsPrivileged([
-  {
-    scheme: 'app',
-    privileges: { standard: true, secure: true, allowExtensions: true },
-  },
-]);
+const filter = {
+  urls: ['https://example.com/*'],
+  excludeUrls: ['https://example.com/static/*'],
+};
 ```
 
-### CSS injection in fallback frames
+### Host resolver switch
 
-Electron 43.0.0 makes `chrome.scripting.insertCSS()` and `removeCSS()` match
-Chrome for fallback frames such as `about:blank` and `data:`. When an extension
-can access the page that created the frame, injection can also affect that
-frame. Applications that relied on fallback frames being skipped must narrow
-targets, frame IDs, or match patterns.
+*Electron 39.0.0.*
 
-## Device and authentication APIs
+Replace the deprecated Chromium switch `--host-rules` with `--host-resolver-rules`.
 
-### WebUSB configurations
+### Request routing around custom protocol handlers
 
-Electron 39.0.0 exposes the `configurations` property on Electron WebUSB
-`USBDevice` objects.
+*Electron 40.0.0.*
+
+Set `bypassCustomProtocolHandlers: true` in the `net.request` options to skip custom protocol handlers for that request. This option is also available in Electron 38 and 39 updates.
+
+```js
+const request = net.request({
+  url: 'https://example.com/',
+  bypassCustomProtocolHandlers: true,
+});
+request.end();
+```
+
+### Fetch Metadata headers on net requests
+
+*breaking-changes-part-001.*
+
+In Electron 44, `net.request()` rejects `Sec-Fetch-Dest` values of `document`, `frame`, `iframe`, and `fencedframe` unless the request also sets `Sec-Fetch-Mode: navigate`.
+
+### Request and download initiators
+
+*2026-09-electron-release-notes.*
+
+Electron 43.7.0 and 44.4.0 expose `initiatorOrigin` on `webRequest` details and protocol handler requests. Get a download's initiator with `DownloadItem.getInitiatorOrigin()` and read the new trailing `frame` argument on the session's `will-download` and `preconnect` events.
+
+```js
+ses.on('will-download', (_event, item, _contents, frame) => {
+  console.log(item.getInitiatorOrigin(), frame?.url);
+});
+```
+
+### Fetch response headers and upload errors
+
+*2026-10-electron-release-notes-1.*
+
+Electron 44.7.0 and 45.0.0 preserve multiple `Set-Cookie` headers in `net.fetch()` responses and handle non-ASCII response headers without the previous uncatchable `TypeError`.
+
+*2026-11-electron-release-notes.*
+
+In Electron 44.11.0 and 45.3.0, an upload stream error rejects the `net.fetch()` promise. Handle it by awaiting the request inside a `try` block with a `catch` handler.
+
+### Request header removal during redirects
+
+*2026-11-electron-release-notes.*
+
+In Electron 44.11.5, header removals made in `webRequest.onBeforeSendHeaders` take effect on redirected requests. [Electron 45 backport](https://github.com/electron/electron/pull/55922)
+
+### Session proxies after a network service restart
+
+*2026-11-electron-release-notes.*
+
+Electron 44.11.5 retains the configuration applied through `session.setProxy()` when the network service restarts, including when the app was launched with proxy command-line switches. [Electron 45 backport](https://github.com/electron/electron/pull/55810)
+
+## Custom protocols and scheme handling
+
+### Protocol response sessions
+
+*Electron 37.0.0.*
+
+`ProtocolResponse.session` no longer accepts `null` to create an isolated session. To preserve that behavior, pass a session created with `session.fromPartition(randomUUID())`, using `randomUUID` from `node:crypto`.
+
+### Custom protocol URLs on Windows
+
+*breaking-changes-part-001.*
+
+From Electron 33, Windows paths embedded in custom URLs, such as `other://C:\myapp\index.html`, break in legacy `registerFileProtocol()` and in `baseURLForDataURL`. Use a URL such as `other://app/index.html` and map its pathname to a local file inside `protocol.handle()`, returning `net.fetch(pathToFileURL(localPath).href)`.
+
+### Opaque responses from legacy protocol handlers
+
+*41.10.5-43.4.1.*
+
+In Electron 41.10.6, 42.9.2, and 43.4.1, `registerFileProtocol()` and `registerHttpProtocol()` return opaque responses to cross-origin `no-cors` fetches, matching `protocol.handle()`. Use a CORS-enabled request and response if the renderer needs to read the body.
+
+### Privileged protocol scheme validation
+
+*2026-09-electron-release-notes.*
+
+Electron 44.4.0 validates names passed to `protocol.registerSchemesAsPrivileged()`. Use a bare RFC 3986 scheme such as `my-app`, starting with an ASCII letter and continuing with letters, digits, `+`, `-`, or `.`.
+
+### Directory-backed custom protocols
+
+*2026-10-electron-release-notes-1.*
+
+Electron 44.6.0 and 45.0.0 add experimental `protocol.registerSource()` to serve a custom scheme directly from directories on disk. In 44.10.0 and 45.1.0, these schemes follow the same fetch rules as `protocol.handle()` schemes. [API change](https://github.com/electron/electron/pull/54521)
+
+### Local and custom-scheme requests from Web Workers
+
+*2026-11-electron-release-notes.*
+
+In Electron 44.11.5, non-network requests from Web Workers, including `file://` and custom schemes, go through applicable `protocol.handle()` and `webRequest` handlers. [Electron 45 backport](https://github.com/electron/electron/pull/55826)
+
+## Session storage, cookies, and downloads
+
+### Session shared compression dictionaries
+
+*Electron 34.0.0.*
+
+Use `session.getSharedDictionaryUsageInfo()` to inspect overall usage and `session.getSharedDictionaryInfo(options)` to inspect dictionaries for an isolation key. Clear the session’s Brotli and Zstandard shared dictionaries with `session.clearSharedDictionaryCache()`, or clear one isolation key with `session.clearSharedDictionaryCacheForIsolationKey(options)`.
+
+### Storage quota deprecation and removal
+
+*Electron 36.0.0.*
+
+Drop the deprecated quota selector from `session.clearStorageData()` calls. The `syncable` quota type was removed, leaving `temporary` as the only type.
+
+*Electron 42.0.0.*
+
+`session.clearStorageData()` no longer accepts the `quotas` option.
+
+### Cookie change events and persistence
+
+*Electron 41.0.0.*
+
+Update handlers for the cookies `changed` event to recognize these `cause` values.
+
+- `inserted` for a new cookie.
+- `explicit` for deletion.
+- `inserted-no-change-overwrite` for an identical cookie with the same name, domain, path, value, and attributes.
+- `inserted-no-value-change-overwrite` for an overwrite that updates attributes, such as expiration, while keeping the value.
+
+*2026-11-electron-release-notes.*
+
+Electron 45.3.2 saves cookies eligible for disk persistence even when they are set shortly before the app quits.
+
+### WebSQL directory cleanup
+
+*breaking-changes-part-001.*
+
+Electron 32 deletes the `databases` subdirectory of `app.getPath('userData')` on first run. If the app stores its own data there, move it before launching under the newer version.
+
+### Storage Access API opt-in
+
+*2026-10-electron-release-notes-1.*
+
+Electron 45 disables `document.requestStorageAccessFor()` by default. To restore it temporarily, set `webPreferences.enableBlinkFeatures` to `'RequestStorageAccessFor'`.
+
+### Download directory default
+
+*Electron 43.0.0.*
+
+File downloads now open in the user's Downloads directory by default. If that directory is missing, Electron uses the user's home directory.
+
+## USB, serial, and HID devices
+
+### HID device collections
+
+*Electron 37.0.0.*
+
+Electron exposes `HIDDevice.collections` so apps can inspect a device's HID collections.
+
+### WebUSB device configurations
+
+*Electron 39.0.0.*
+
+Use `USBDevice.configurations` to enumerate the configurations supported by a WebUSB device.
 
 ### WebUSB and Web Serial blocklists
 
-Electron 37.0.0 applies Chromium's specification-defined WebUSB and Web Serial
-device blocklists. Disable them only when the application has a deliberate
-device policy:
+*Electron 37.0.0.*
 
-```js
-const { app } = require('electron');
-
-app.commandLine.appendSwitch('disable-usb-blocklist');
-app.commandLine.appendSwitch('disable-serial-blocklist');
-```
-
-### Touch ID WebAuthn on macOS
-
-Electron 42.0.0 enables the Touch ID platform authenticator with
-`app.configureWebAuthn({ touchID: { keychainAccessGroup } })`. Handle the new
-session `select-webauthn-account` event when the user must choose among
-discoverable credentials.
-
-### WebSocket authentication
-
-Electron 41.0.0 routes WebSocket authentication through the `login` event on
-`webContents`. This behavior is also available in Electron 39 and 40.
-
-## Protocol requests and responses
-
-### Protocol-response sessions
-
-Electron 37.0.0 removes the deprecated `null` value for
-`ProtocolResponse.session`. To reproduce the former random independent-session
-behavior, create a uniquely named session with
-`session.fromPartition(randomString)` and assign it. Avoid unnecessary
-single-purpose sessions because each adds overhead.
-
-### Bypass custom protocol handlers
-
-Electron 40.0.0 adds `bypassCustomProtocolHandlers` to `net.request` for a
-request that must skip registered custom protocol handlers. The option is also
-available in Electron 38 and 39.
-
-### Opaque legacy-protocol responses
-
-The 41.10.5-43.4.1 corrections change cross-origin `no-cors` fetches handled by
-`registerFileProtocol()` or `registerHttpProtocol()`:
-
-- Electron 41.10.6
-- Electron 42.9.2
-- Electron 43.4.1
-
-These fetches now return opaque responses, matching `protocol.handle()`.
-Renderer code can no longer read their bodies as it could in earlier patch
-releases.
-
-### Linux protocol application information
-
-Electron 43.0.0 supports `app.getApplicationInfoForProtocol()` on Linux.
+WebUSB and Web Serial now enforce Chromium's device blocklists. The corresponding startup flags are `--disable-usb-blocklist` and `--disable-serial-blocklist`.

@@ -1,329 +1,279 @@
 # Events, messaging, and workflows
 
-Use this reference for events, messaging, and workflows compatibility details. Entries are grouped by task and service, with their source batch shown inline.
+[Skill index](../SKILL.md)
 
-## AWS Step Functions
+## EventBridge and Scheduler
 
-### Capacity-provider strategies for EcsRunTask
+### Customer-managed keys for EventBridge archives
 
-**Batch:** `2026-01`
+In 2.214.0, supply a customer-managed KMS key on an EventBridge `Archive` to encrypt archived events.
 
-Step Functions `EcsRunTask` integrations for both Fargate and EC2 support capacity-provider strategies.
+### EventBridge API destination IAM resources
 
-### Custom CSV delimiters
+In 2.205.0, use an API destination's `arnForPolicy` as the resource in custom IAM statements granting `events:InvokeApiDestination`.
 
-**Batch:** `2025-02`
+### EventBridge ECS task overrides
 
-Step Functions `S3CsvItemReader` supports custom CSV delimiters.
+In 2.179.0, EventBridge ECS task targets can set the full range of ECS task overrides, including task-level CPU and memory overrides.
 
-### Distributed Map permissions
+### EventBridge event bus logging
 
-**Batch:** `2025-09`
+In 2.216.0, configure logging on the EventBridge event bus to record how it processes events.
 
-State machines synthesize the permissions needed to run and redrive Distributed Map, including maps defined only in nested `StateGraph` objects.
+### EventBridge patterns on L1 rules
 
-### Distributed Map result-writer configuration
+In 2.230.0, pass a typed L2 `EventPattern` as the `eventPattern` of an EventBridge `CfnRule`.
 
-**Batch:** `2025-04`
+```ts
+const pattern: events.EventPattern = { source: ['orders'], detailType: ['Order Created'] };
+new events.CfnRule(stack, 'OrderRule', { eventPattern: pattern });
+```
 
-Step Functions Distributed Map supports custom `WriterConfig` fields for its `ResultWriter`.
+### EventBridge PutEvents from HTTP APIs
 
-### Dynamic Distributed Map result buckets
+In 2.235.0, the API Gateway v2 integrations module supports `PutEvents` for EventBridge. Use the integration on an HTTP API route to publish events directly to an event bus. [#35766](https://github.com/aws/aws-cdk/issues/35766)
 
-**Batch:** `2025-05`
+### EventBridge rule execution role
 
-Step Functions `ResultWriter` accepts JSONPath or JSONata expressions for its bucket.
+In 2.192.0, set `role` on an EventBridge `Rule` to supply the IAM role EventBridge uses for rule execution.
 
-### Dynamic Step Functions queue ARNs
+### EventBridge targets for HTTP APIs
 
-**Batch:** `2025-03`
+In 2.188.0, an EventBridge rule can deliver events to an API Gateway v2 `HttpApi` through the `aws-events-targets` module.
 
-Step Functions task integrations allow `jobQueueArn` to be supplied with either JsonPath or JSONata.
+### Firehose delivery streams as EventBridge targets
 
-### EvaluateExpression architecture
+In 2.222.0, the EventBridge Firehose target accepts a Firehose `IDeliveryStream`. Pass the delivery stream construct to target it from a rule. [#33798](https://github.com/aws/aws-cdk/issues/33798)
 
-**Batch:** `2025-11`
+### IAM roles for EventBridge SNS targets
 
-The Step Functions `EvaluateExpression` task supports selecting an architecture.
+In 2.199.0, opt in on an `SnsTopic` target to have EventBridge use an IAM role to publish to the topic.
 
-### Intrinsic Step Functions API endpoints
+### Literal strings in EventBridge matching
 
-**Batch:** `2025-10`
+Version 2.238.0 restores support for passing raw strings to `events.Match.anyOf` in an event pattern. [#36908](https://github.com/aws/aws-cdk/issues/36908)
 
-Under its feature flag, Step Functions tasks accept an intrinsic function as `apiEndpoint`.
+### Message groups for standard SQS targets
 
-### JSONata Map concurrency
+In 2.233.0, an EventBridge rule can set `messageGroupId` when targeting a standard SQS queue. This lets producers identify message groups for SQS fair queueing. [#36068](https://github.com/aws/aws-cdk/issues/36068)
 
-**Batch:** `2026-01`
+```ts
+rule.addTarget(new targets.SqsQueue(queue, { messageGroupId: 'tenant-a' }));
+```
 
-Step Functions Map states accept JSONata expressions for `maxConcurrency`.
+### PutEvents grants for service principals
 
-### JSONata Map item selectors
+In 2.186.0, `EventBus.grantPutEventsTo` adds feature-gated support for granting `events:PutEvents` to service principals.
 
-**Batch:** `2025-06`
+### Schedule names from imported ARNs
 
-Step Functions Map states accept JSONata expressions in `ItemSelector`.
+Starting in 2.236.0, a Scheduler schedule imported by ARN exposes `scheduleName`. [#36400](https://github.com/aws/aws-cdk/issues/36400)
 
-### Node.js 22 expression evaluation
+### Scheduled ECS tasks
 
-**Batch:** `2025-09`
+In 2.186.0, set a Scheduler schedule's target to `new schedulerTargets.EcsRunTask(cluster, { taskDefinition })` to launch ECS tasks on the schedule.
 
-Step Functions `EvaluateExpression` supports Node.js 22.
+### Stable EventBridge Scheduler constructs
 
-### Parallel-state parameters
+In 2.186.0, the stable Scheduler modules are `aws-cdk-lib/aws-scheduler` and `aws-cdk-lib/aws-scheduler-targets`. Update imports from the corresponding alpha packages.
 
-**Batch:** `2025-05`
+## Firehose and streaming analytics
 
-Step Functions `Parallel` states support parameters.
+### Firehose destinations for VPC flow logs
 
-### Step Functions JSONata and variables
-
-**Batch:** `2025-02`
-
-Step Functions constructs support JSONata and workflow variables.
-
-## Amazon Kinesis and Data Firehose
-
-### Firehose destination time zones
-
-**Batch:** `2025-07`
-
-Kinesis Data Firehose S3 destinations support custom time-zone settings.
-
-### Firehose destinations for EC2 flow logs
-
-**Batch:** `2026-02`
-
-EC2 flow-log destinations accept Firehose `IDeliveryStreamRef` values.
+In 2.238.0, an EC2 flow log can use a Firehose `IDeliveryStreamRef` as its destination. Pass the stream reference when configuring VPC flow log delivery. [#36278](https://github.com/aws/aws-cdk/issues/36278)
 
 ### Firehose dynamic partitioning
 
-**Batch:** `2026-02`
+In 2.239.0, Firehose supports dynamic partitioning for S3 delivery. Use partition keys derived from records to route them to different S3 prefixes. [#35903](https://github.com/aws/aws-cdk/issues/35903)
 
-Kinesis Data Firehose constructs support dynamic partitioning.
+### Firehose file extensions in S3
 
-### Firehose HTTP destinations
+In 2.188.0, set the S3 delivery destination's `fileExtension`, for example `fileExtension: '.jsonl'`, to override the suffix on objects written by Firehose.
 
-**Batch:** `2026-08`
+### Firehose HTTP and Datadog destinations
 
-Kinesis Data Firehose constructs support HTTP endpoint and Datadog destinations.
+Starting in 2.265.0, a Firehose delivery stream can deliver records to a generic HTTP endpoint or directly to Datadog. [#33657](https://github.com/aws/aws-cdk/issues/33657)
 
-### Firehose output integrations
+### Firehose processors for CloudWatch Logs
 
-**Batch:** `2025-04`
+In 2.222.0, Firehose includes processors to decompress CloudWatch Logs subscription data and extract the log messages from the decompressed records. [#33749](https://github.com/aws/aws-cdk/issues/33749)
 
-Kinesis Data Firehose supports S3 file-extension formats, and CloudWatch Logs destination constructs can target Amazon Data Firehose.
+### Firehose record format conversion for S3
 
-### Firehose record-format conversion
+In 2.221.0, a Firehose `DeliveryStream` can configure record format conversion on its S3 bucket destination, allowing the stream to convert records before writing them to S3.
 
-**Batch:** `2025-10`
+### Firehose S3 destination time zones
 
-Kinesis Data Firehose `DeliveryStream` constructs support record-format conversion for S3 bucket destinations.
+In 2.205.0, a Firehose S3 destination can use a custom time zone for `!{timestamp:...}` expressions in its output prefixes. Set the destination time zone when partitions should follow local dates or hours.
 
-### Firehose SNS subscriptions
+In 2.267.0, an unsupported time zone fails synthesis with a `ValidationError`. Use `UTC` or a supported IANA identifier such as `America/New_York`. Rejected values include abbreviations such as `EST`, `Etc/UTC`, `Etc/GMT`, `Factory`, and values containing characters outside `[a-zA-Z/_]+`. [#38514](https://github.com/aws/aws-cdk/issues/38514)
 
-**Batch:** `2025-06`
+### Flink 2.2 applications
 
-SNS subscription constructs support Amazon Data Firehose destinations.
+The Kinesis Analytics Flink construct module supports Flink 2.2 starting in 2.271.0. [#37914](https://github.com/aws/aws-cdk/issues/37914)
 
-### Kinesis Analytics v2 package
+### Kinesis Analytics module migration
 
-**Batch:** `2025-09`
+In 2.216.0, `KinesisAnalyticsV2` in `aws-kinesisanalytics` is deprecated. Update imports to use `aws-kinesisanalyticsv2`.
 
-Using Kinesis Analytics v2 through `aws-kinesisanalytics` is deprecated; use `aws-kinesisanalyticsv2`.
+### Kinesis enhanced fan-out consumers
+
+In 2.180.0, use the Kinesis `StreamConsumer` L2 to register a consumer on a data stream for enhanced fan-out.
 
 ### Kinesis shard-level metrics
 
-**Batch:** `2025-10`
-
-Kinesis stream constructs expose shard-level metrics.
-
-### Kinesis stream consumers
-
-**Batch:** `2025-02`
-
-Kinesis constructs support stream consumers.
-
-### Lambda stream failures to S3
-
-**Batch:** `2025-03`
-
-Lambda event sources for Kinesis and DynamoDB streams support S3 as an on-failure destination.
+In 2.220.0, the Kinesis stream construct supports shard-level metrics. Use them to monitor an individual shard's throughput or throttling separately from the stream totals.
 
 ### Stable Firehose constructs
 
-**Batch:** `2025-02`
+In 2.178.0, Firehose delivery stream constructs graduate to the stable `aws-cdk-lib/aws-kinesisfirehose` module.
 
-Kinesis Data Firehose constructs graduated from experimental to stable.
+## IoT actions
 
-## Amazon EventBridge and Scheduler
+### Batching IoT HTTP actions
 
-### API destination policy ARN
+In 2.235.0, set `enableBatchConfig: true` on an IoT `HttpAction` to enable batching. Omitting the option now synthesizes batching as explicitly disabled. [#36642](https://github.com/aws/aws-cdk/issues/36642)
 
-**Batch:** `2025-07`
+## SNS and SES
 
-EventBridge API destinations expose an `arnForPolicy` attribute.
+### Automatic email validation in SES
 
-### EventBridge HTTP integration defaults
-
-**Batch:** `2026-05`
-
-`HttpEventBridgeIntegration` automatically includes `EventBusName` in its default parameter mapping.
-
-### EventBridge logging and archive encryption
-
-**Batch:** `2025-09`
-
-Event buses support logging configuration, and `Archive` can use customer-managed keys.
-
-### EventBridge rule roles
-
-**Batch:** `2025-04`
-
-EventBridge `Rule` constructs support an explicitly configured role.
-
-### Firehose integrations and processors
-
-**Batch:** `2025-11`
-
-EventBridge Data Firehose targets accept Firehose's `IDeliveryStream`. Delivery streams also provide built-in processors for decompressing CloudWatch Logs data and extracting messages.
-
-### Message groups on standard SQS targets
-
-**Batch:** `2025-12`
-
-EventBridge SQS targets support `messageGroupId` for standard queues as well as FIFO queues.
-
-### SES event destinations
-
-**Batch:** `2025-02`
-
-SES configuration sets support the default event bus and Firehose as event destinations.
-
-### SNS EventBridge targets with IAM roles
-
-**Batch:** `2025-05`
-
-The EventBridge `SnsTopic` target can opt into using an IAM role.
-
-### Stable EventBridge Scheduler
-
-**Batch:** `2025-03`
-
-EventBridge Scheduler and its target constructs graduated from experimental to stable. Scheduler targets also include `EcsRunTask`.
-
-## Cross-service event integrations
-
-### Complete ECS task overrides
-
-**Batch:** `2025-02`
-
-Event target constructs expose all ECS task overrides.
-
-## AWS AppSync
-
-### AppSync data-source integrations
-
-**Batch:** `2025-04`
-
-AppSync constructs support data-source integrations.
-
-### AppSync enhanced metrics
-
-**Batch:** `2026-03`
-
-AppSync GraphQL APIs support `EnhancedMetricsConfigProperty`.
-
-### AppSync Events
-
-**Batch:** `2025-02`
-
-AppSync Events has L2 constructs.
-
-## Amazon SNS, SQS, and SES
-
-### Fluentd asynchronous connections
-
-**Batch:** `2025-04`
-
-`FluentdLogDriver` uses `async`, replacing the deprecated `asyncConnect` property.
+Starting in 2.254.0, SES configuration sets can enable automatic email validation. [#36679](https://github.com/aws/aws-cdk/issues/36679)
 
 ### High-throughput FIFO topics
 
-**Batch:** `2025-02`
+In 2.178.0, set `fifoThroughputScope: sns.FifoThroughputScope.MESSAGE_GROUP` on an SNS FIFO topic for high throughput with deduplication scoped to each message group.
 
-SNS constructs support high-throughput mode for FIFO topics.
+### Publish grants for encrypted SNS topics
 
-### SES configuration-set email validation
+In 2.182.0, `Topic.grantPublish(grantee)` also grants the KMS permissions required to publish when the topic is configured with a KMS key.
 
-**Batch:** `2026-05`
+### SES configuration-set event destinations
 
-SES configuration sets support automatic email validation.
+In 2.180.0, an SES configuration set can publish sending events to the default EventBridge event bus or to a Firehose delivery stream.
 
-### SES custom-tracking HTTPS policy
+### SES custom tracking HTTPS policy
 
-**Batch:** `2025-05`
+In 2.196.0, an SES configuration set can set an HTTPS policy for the custom domain used for open and click tracking.
 
-SES constructs support an HTTPS policy for custom tracking domains.
+### SNS subscriptions to Firehose
 
-### SQS provisioned pollers
+In 2.200.0, use `FirehoseSubscription` from `aws-sns-subscriptions` to deliver SNS topic messages to a Firehose delivery stream.
 
-**Batch:** `2026-05`
+### SNS subscriptions to SQS in opt-in Regions
 
-Lambda SQS event-source mappings support `provisionedPollerConfig`, including validation and corrected typing.
+In 2.266.0, CDK uses a regionalized SNS service principal in the generated queue policy for subscriptions involving opt-in Regions. [#38339](https://github.com/aws/aws-cdk/issues/38339)
 
-## Streaming and data integrations
+## Step Functions expressions and task integrations
 
-### Batched IoT HTTP actions
+### Bedrock model customization jobs in Step Functions
 
-**Batch:** `2026-01`
+Version 2.199.0 adds a Step Functions task integration for `createModelCustomizationJob`, so a workflow can start a Bedrock model customization job.
 
-IoT `HttpAction` supports batching messages. `enableBatchConfig` is explicitly disabled by default, so batching remains opt-in.
+### Capacity provider strategies for Step Functions ECS tasks
 
-### EMR instance-fleet priority allocation
+In 2.234.0, `EcsRunTask` supports a capacity provider strategy for Fargate and EC2 launches. On Fargate, for example, use the strategy to weight `FARGATE` and `FARGATE_SPOT` capacity. [#35465](https://github.com/aws/aws-cdk/issues/35465)
 
-**Batch:** `2026-05`
+### Cross-Region Step Functions endpoints from state input
 
-EMR instance fleets support priority allocation.
+Starting in 2.251.0, CDK warns at synthesis if `CallAwsServiceCrossRegion` obtains its endpoint from state input. [#37646](https://github.com/aws/aws-cdk/issues/37646)
 
-### Expanded EMR create-cluster options
+### Custom CSV delimiters for Distributed Map
 
-**Batch:** `2025-09`
+In 2.181.0, pass a delimiter such as `csvDelimiter: sfn.CsvDelimiter.TAB` to `S3CsvItemReader` to read a delimited file from S3.
 
-`EmrCreateClusterOptions` accepts `ebsRootVolumeIops`, `ebsRootVolumeThroughput`, and `managedScalingPolicy`.
+### Dedicated Lambda functions for EvaluateExpression tasks
 
-### Kafka event-source failure destinations
+In 2.275.0, CDK synthesizes a dedicated Lambda function for each Step Functions `EvaluateExpression` task. Review the synthesized Lambda resource changes when upgrading a stack with multiple expression tasks. [#39436](https://github.com/aws/aws-cdk/issues/39436)
 
-**Batch:** `2025-11`
+### Default Step Functions role trust
 
-Lambda Kafka event-source mappings support an on-failure destination.
+In 2.274.0, CDK adds confused-deputy protection to the trust policy for automatically created `StateMachine` execution roles. [#37688](https://github.com/aws/aws-cdk/issues/37688)
 
-### Kafka event-source observability
+### Distributed Map execution and redrive permissions
 
-**Batch:** `2026-02`
+In 2.215.0, CDK corrects the generated state machine permissions for running and redriving a `DistributedMap`, including when the map is defined only inside a nested state graph.
 
-Lambda Kafka event-source mappings support observability configuration.
+### Distributed Map result export
 
-### Kafka schema registries for Lambda
+In 2.190.0, a Distributed Map's `ResultWriter` accepts a `WriterConfig` to control how execution results are written.
 
-**Batch:** `2025-06`
+### Dynamic Batch job queue ARNs
 
-Lambda Kafka event-source constructs support schema-registry configuration.
+In 2.185.0, `BatchSubmitJob.jobQueueArn` accepts runtime expressions. Use `sfn.JsonPath.stringAt('$.queueArn')` with `BatchSubmitJob.jsonPath()` or `'{% $states.input.queueArn %}'` with `BatchSubmitJob.jsonata()`.
 
-### MSK Express brokers
+### Dynamic Distributed Map result buckets
 
-**Batch:** `2025-11`
+In 2.196.0, a Distributed Map result writer can resolve its destination bucket at execution time from a JSONPath or JSONata expression.
 
-MSK constructs support Express brokers.
+### EMR instance fleet allocation priorities
 
-### Timestamp starts for Kafka event sources
+Starting in 2.253.0, the Step Functions EMR cluster creation task supports instance fleet allocation that takes instance type priorities into account. [#35731](https://github.com/aws/aws-cdk/issues/35731)
 
-**Batch:** `2025-03`
+### EMR root volumes and managed scaling in Step Functions
 
-Lambda Kafka event sources support a starting-position timestamp.
+In 2.216.0, `EmrCreateClusterOptions` accepts `ebsRootVolumeIops` and `ebsRootVolumeThroughput` for the root EBS volume, along with `managedScalingPolicy` to configure scaling when the task creates the cluster.
 
-### Typed Glue partition projection
+### EvaluateExpression runtime architecture
 
-**Batch:** `2026-02`
+In 2.224.0, `EvaluateExpression` can select the architecture of its backing Lambda function, for example `architecture: lambda.Architecture.ARM_64`. [#35468](https://github.com/aws/aws-cdk/issues/35468)
 
-Glue constructs support typed partition-projection configuration.
+### Intrinsic Step Functions API endpoints
+
+In 2.221.0, opt in to the feature flag for intrinsic functions in a Step Functions task's `apiEndpoint` to supply a computed endpoint. [CDK #32139](https://github.com/aws/aws-cdk/issues/32139)
+
+### JSONata for API Gateway REST task paths
+
+Starting in 2.264.0, `CallApiGatewayRestApiEndpoint` accepts a JSONata expression in `apiPath`, allowing an execution to compute the REST path from state input. [#37738](https://github.com/aws/aws-cdk/issues/37738)
+
+### JSONata Map concurrency
+
+In 2.235.0, `Map.jsonata()` can compute `maxConcurrency` at execution time. For a state that receives an array, the expression can use its length. [#36462](https://github.com/aws/aws-cdk/issues/36462)
+
+```ts
+sfn.Map.jsonata(stack, 'MapItems', {
+  maxConcurrency: '{% $count($states.input) > 10 ? 5 : 1 %}',
+}).itemProcessor(sfn.Pass.jsonata(stack, 'ProcessItem'));
+```
+
+### JSONata Map item selectors
+
+In 2.201.0, a JSONata Map can compute the input to each iteration with `jsonataItemSelector`. For an input array, this selector wraps each element in an object.
+
+```ts
+sfn.Map.jsonata(stack, 'MapItems', {
+  jsonataItemSelector: '{% {"value": $states.context.Map.Item.Value} %}',
+}).itemProcessor(sfn.Pass.jsonata(stack, 'ProcessItem'));
+```
+
+### JSONPath parameters for Parallel states
+
+In 2.196.0, a JSONPath `Parallel` state accepts `parameters` to shape the input passed to its branches. For example, `parameters: { 'orderId.$': '$.orderId' }` passes each branch an object containing `orderId` from the state input.
+
+### Multiline JSONata expressions
+
+In 2.229.0, Step Functions constructs accept multiline JSONata expressions inside the `{% %}` delimiters. [#35985](https://github.com/aws/aws-cdk/issues/35985)
+
+### Node.js 22 for expression evaluation
+
+In 2.215.0, Step Functions `EvaluateExpression` can use the Node.js 22 Lambda runtime.
+
+### Step Functions error responses through API Gateway
+
+Version 2.212.0 fixes the JSON emitted for Step Functions integration errors. These responses can now reach clients without a secondary HTTP 500 caused by malformed JSON.
+
+### Step Functions JSONata and variables
+
+In 2.178.0, use a state's `.jsonata()` factory to set `assign` and `outputs` with JSONata expressions inside `{% %}`. Later states can read assigned variables by name, such as `$orderId`.
+
+```ts
+const rememberOrder = sfn.Pass.jsonata(stack, 'RememberOrder', {
+  assign: { orderId: '{% $states.input.orderId %}' },
+  outputs: '{% $states.input %}',
+});
+```
+
+## Batch attribution
+
+Source batches: `2025-02`, `2025-03`, `2025-04`, `2025-05`, `2025-06`, `2025-07`, `2025-08`, `2025-09`, `2025-10`, `2025-11`, `2025-12`, `2026-01`, `2026-02`, `2026-04`, `2026-05`, `2026-08-2`, `2026-09-aws-aws-cdk-release-notes`, `2026-10-aws-aws-cdk-release-notes`.

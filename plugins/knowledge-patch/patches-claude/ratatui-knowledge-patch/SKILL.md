@@ -10,215 +10,215 @@ metadata:
 
 # Ratatui knowledge patch
 
+Load this skill when migrating Ratatui APIs, selecting Cargo features, implementing
+widgets or backends, or working on terminal rendering, layout, styling, and state.
+The references contain detailed behavior, migration conditions, and examples.
+
 ## Reference index
 
 | Reference | Topics |
-|---|---|
-| [migration-and-configuration.md](references/migration-and-configuration.md) | MSRV, crate split, Cargo features, `no_std`, breaking migrations, Serde, prelude |
-| [layout-text-and-style.md](references/layout-text-and-style.md) | typed layout, flex, overlap, rectangles, text, styles, colors, borders |
-| [widgets-and-selection.md](references/widgets-and-selection.md) | tables, lists, tabs, scrollbars, sparklines, titles, calendars, reference widgets |
-| [charts-canvas-and-symbols.md](references/charts-canvas-and-symbols.md) | grouped bars, line gauges, canvas markers, clipping, layering, runtime symbols |
-| [terminal-backends-and-events.md](references/terminal-backends-and-events.md) | lifecycle, viewports, drawing, cursors, backend traits, event scheduling |
-| [architecture-state-and-testing.md](references/architecture-state-and-testing.md) | components, TEA, stateful rendering, templates, snapshots, safe buffers |
+| --- | --- |
+| [Migration and configuration](references/migration-and-configuration.md) | Crate dependencies, Rust requirements, imports, features, embedded builds, serialization |
+| [Terminal, backends, and events](references/terminal-backends-and-events.md) | Setup and cleanup, backend contracts, viewport resizing, buffer presentation, input streams |
+| [Layout, text, and style](references/layout-text-and-style.md) | Constraints, flex, geometry, cache, text alignment, widths, style and color conversions |
+| [Widgets and selection](references/widgets-and-selection.md) | Blocks, tables, lists, tabs, paragraphs, scrollbars, calendar, fill and clear |
+| [Charts, canvas, and symbols](references/charts-canvas-and-symbols.md) | Bars, sparklines, area plots, canvas markers, gauges, border symbols and merging |
+| [Architecture, state, and testing](references/architecture-state-and-testing.md) | Borrowed widgets, components, state, template events, bounded writes, diffs and snapshots |
 
 ## Breaking changes and deprecations
 
-### Toolchain and crates
+### Custom backends and imports
 
-- Ratatui 0.30.0 requires Rust 1.86.0 and Rust 2024. The current 0.31.0
-  workspace requires Rust 1.88.0.
-- Applications may keep using `ratatui`. Libraries can use `ratatui-core`,
-  `ratatui-widgets`, and backend-specific crates for narrower dependencies.
-- A `no_std` build disables defaults. Add `layout-cache` when a `std` build
-  disables defaults but still needs cached layout, and add `portable-atomic`
-  only on targets without native atomics.
-- `palette` and `serde` require `std`.
+A custom `Backend` must define `type Error` and implement `clear_region`.
+Generic terminal code can return `Result<(), B::Error>` for `B: Backend`;
+`TestBackend::Error` is `core::convert::Infallible`.
 
-### Imports and renamed APIs
+With `scrolling-regions`, custom backends need `scroll_region_up` and
+`scroll_region_down`. Each should restore the default scrolling region afterward.
+`Backend::size` returns `Size`; cursor position methods use `Position`.
 
-```rust
-// 0.30.0+
-use ratatui::layout::HorizontalAlignment;
-use ratatui::widgets::{BlockExt, TitlePosition};
-```
+Import `Styled` from `ratatui::style` and `Marker` from `ratatui::symbols`.
+Import `CompletedFrame`, `TerminalOptions`, and `Viewport` from the crate root.
+Use the backend conversion traits for Crossterm, Termion, or Termwiz conversions.
 
-- Layout `Alignment` is now `HorizontalAlignment`.
-- `widgets::block` and `widgets::block::Title` were removed. Pass content
-  convertible to `Line` into `Block::title`; use `title_top`/`title_bottom`.
-- The prelude includes `Position` and `Size`, but not `Styled`, `Marker`,
-  `CompletedFrame`, `TerminalOptions`, or `Viewport`.
+### Borrowed widgets and state
 
-### Style migration
+Migrate an `impl WidgetRef for MyWidget` that relied on the old blanket
+implementation to `impl Widget for &MyWidget`, moving drawing into
+`render(self, area, buf)`.
 
-```rust
-const PANEL: Style = Style::new().blue().on_black();
-let reset = Style::reset();
-```
+To retain frame calls to `render_widget_ref` or `render_stateful_widget_ref`,
+enable `unstable-widget-ref` and import `ratatui::widgets::FrameExt`.
+`StatefulWidget::State` and `StatefulWidgetRef::State` are `?Sized`.
 
-- Stylize methods are inherent on `Style`; `Style` itself no longer
-  implements `Styled`.
-- Replace `style.reset()` with the associated function `Style::reset()`.
-- Styling an owned `String` consumes it and produces `Span<'static>`; clone it
-  first if it is still needed.
+### Block, list, table, and gauge setters
 
-### Backends
+The `widgets::block` module and its `Title` type are no longer public.
+Use `widgets::TitlePosition` for the former `block::Position` and
+`widgets::BlockExt` for the extension trait. Pass strings or `Line` values to
+`Block::title`; use `title_top` or `title_bottom` for placement.
 
-Custom backends must define `Backend::Error` and implement `clear_region`.
-Generic terminal helpers should return `Result<T, B::Error>` rather than
-assuming `std::io::Error`; `TestBackend` uses `Infallible`.
+Replace deprecated `Table::highlight_style` with `Table::row_highlight_style`.
+Serialized `TableState` includes `selected_column`; update manual consumers.
 
-Generic backend conversions were replaced by explicit traits:
+`List::highlight_symbol` accepts `Into<Line>` and is no longer callable in a
+const context. Use the original string or an explicit `Line` if conversion
+inference becomes ambiguous. A styled line can style the symbol independently.
 
-```rust
-let color = Color::from_crossterm(value);
-let backend_color = color.into_crossterm();
-```
+Replace deprecated `LineGauge::line_set` with `filled_symbol` and
+`unfilled_symbol`. Replace deprecated `LineGauge::gauge_style` with
+`filled_style` and `unfilled_style`.
 
-Equivalent `FromTermion`/`IntoTermion` and `FromTermwiz`/`IntoTermwiz` traits
-are available. Prefer `ratatui::crossterm` imports so the version matches the
-enabled backend feature.
+### Type inference, ownership, and styles
 
-### Widget and buffer APIs
+`Tabs::select` accepts `Into<Option<usize>>`; `select(None)` clears selection.
+If `select(index.into())` is ambiguous, convert explicitly to `usize`.
+Pass strings directly when `.into()` becomes ambiguous for `Bar::label`,
+`BarGroup::label`, or `Bar::text_value`.
 
-- Implement `Widget for &Foo` instead of relying on a direct
-  `WidgetRef for Foo` implementation to gain `Widget`.
-- `StatefulWidget::State` and `StatefulWidgetRef::State` may be unsized.
-- `Cell::symbol` is `Option<CompactString>`; direct access must handle `None`.
-- `symbols::Marker` is non-exhaustive. Add a wildcard match arm.
-- `Marker::Block` is now a full block; use `Marker::Bar` for the former
-  upper-half-block canvas appearance.
-- `Rect::area()` returns `u32`, and its `Positions` fields are private.
-- `LineGauge::line_set` is deprecated; set `filled_symbol` and
-  `unfilled_symbol` separately.
+`Line::from` accepts `Cow<str>`; give ambiguous inputs a concrete type.
+For ambiguous `AsRef`-bounded calls in 0.30.1, specify the widget type and check
+downstream blanket implementations whose bounds now match built-in widgets.
 
-### Inference traps
+Replace `some_style.reset()` with `Style::reset()`.
+Style shorthand methods are directly available on `Style` in const contexts;
+review generic `Styled` bounds that previously accepted `Style` itself.
 
-Avoid unnecessary `.into()` when an API itself accepts `Into`:
+`patch_style` and `reset_style` on `Text`, `Line`, and `Span` consume and return
+the updated value. Styling an owned `String` consumes it and produces a
+`Span<'static>`; use `value.as_str().red()` when a span can borrow the string.
+Use `ToText` without a lifetime argument.
 
-```rust
-let bar = Bar::default().label("name").text_value("42");
-let tabs = Tabs::new(["A", "B"]).select(None);
-```
+### Geometry, spacing, and markers
 
-Explicit conversions may be needed around `Line: From<Cow<str>>`, while
-`Tabs::select(selected.into())` may need an explicitly typed option or
-`selected as usize`.
+Use `ratatui::layout::HorizontalAlignment` in place of `Alignment`;
+`VerticalAlignment` is also available.
+Switch previous `Flex::SpaceAround` layouts to `Flex::SpaceEvenly` to retain
+equal edge and interior gaps. `SpaceAround` now doubles interior gaps relative
+to edge spacing.
 
-## High-value layout APIs
+`Rect::area()` returns `u32`; independently clamped dimensions can yield an
+area exceeding `u16::MAX`. Rectangle iterator fields are private: use
+`rect.positions()` and the public row and column iterator constructors.
 
-### Typed areas
+Add a wildcard arm when matching the non-exhaustive `ratatui::symbols::Marker`.
+`Sparkline::data` is no longer `const`; configure its data at runtime.
 
-```rust
-let layout = Layout::vertical([Constraint::Length(3), Constraint::Min(0)]);
-let [header, body] = area.layout(&layout);
-```
+## Dependencies and feature selection
 
-Use `Rect::try_layout` or `Layout::try_areas` for fallible arrays, and
-`Rect::layout_vec` for a vector. Center areas with `Rect::centered`,
-`centered_vertically`, or `centered_horizontally`; expand with `Rect::outer`.
+Third-party widget crates can depend on `ratatui-core` for `Widget`,
+`StatefulWidget`, `Buffer`, and `Rect`; use `ratatui-widgets` for built-in widgets.
+Ratatui 0.30 requires Rust 1.86.0; Ratatui 0.30.1 requires Rust 1.88.0.
 
-### Fill, flex, and overlap
+For `no_std`, disable default features and select compatible features.
+Use `portable-atomic` on targets without native atomics; targets with native
+atomics can leave it disabled, and `std` builds use standard-library atomics.
 
-- `Constraint::Fill(weight)` proportionally divides excess space.
-- Conflict priority is `Min > Max > Length > Percentage > Ratio > Fill`.
-- `Flex::SpaceAround` now has CSS semantics; `Flex::SpaceEvenly` preserves the
-  earlier equal-edge-gap behavior.
-- `Layout::split_with_spacers` exposes generated spacer rectangles.
-- Negative spacing creates overlaps. Later rendering wins shared cells:
+The `palette` and `serde` features require `std` in 0.30.0. The later feature
+guidance in [Migration and configuration](references/migration-and-configuration.md)
+allows `layout-cache`, `serde`, and `palette` with `std` disabled; for the layout
+cache, link an appropriate `critical-section` implementation.
 
-```rust
-let panes = Layout::horizontal(constraints).spacing(-1).split(area);
-```
+On `std` builds with defaults disabled, enable `layout-cache` to use
+`Layout::init_cache` or `Layout::DEFAULT_CACHE_SIZE`. The cache is opt-in in
+`ratatui-core`; its initializer takes a nonzero capacity and returns `()`.
 
-## High-value terminal APIs
+With defaults disabled, enable `macros` for `span!`, `line!`, and `text!`.
+Use `widget-calendar` for the calendar or `all-widgets` for the full widget group.
+In `no_std`, supply calendar dates from the application because
+`CalendarEventStore::today()` requires `std`.
 
-### Lifecycle
+Select Crossterm with `crossterm_0_28` or `crossterm_0_29`; the latest is the
+default and takes precedence if both are enabled. Import matching backend APIs
+through `ratatui::crossterm`, `ratatui::termion`, or `ratatui::termwiz` with the
+corresponding feature enabled. The `termina` feature enables `ratatui-termina`.
 
-For the default Crossterm terminal, prefer managed execution:
+## Terminal execution and presentation
 
-```rust
-ratatui::run(|terminal| {
-    terminal.draw(|frame| frame.render_widget("Hello", frame.area()))?;
-    Ok(())
-})
-```
+`ratatui::run` initializes the default terminal, passes the callback a
+`&mut DefaultTerminal`, restores the terminal when it completes, and returns
+the callback's result.
 
-For manual control, call `init`, preserve the application result, call
-`restore`, and then return the result. Use `try_init`,
-`try_init_with_options`, and `try_restore` to propagate lifecycle errors.
+`ratatui::init()` installs a panic hook that restores the terminal.
+`ratatui::restore()` returns `()` and reports restoration errors to stderr.
+With `crossterm`, use `ratatui::try_init` or `try_init_with_options` and
+`try_restore` to handle errors. Save the drawing result before restoring so
+draw errors still reach cleanup.
 
-### Viewports and fallible drawing
+`Terminal::try_draw` accepts a callback returning `Result<(), E>`, where `E`
+converts into the backend error type. A callback error returns before presenting
+the frame, after any required autoresize.
 
-- `draw` tracks backend resizing for fullscreen and inline viewports, but a
-  fixed viewport stays at its configured `Rect`.
-- Explicit `Terminal::resize` changes fixed viewports.
-- `Terminal::clear` uses the latest resized area.
-- `Terminal::try_draw` accepts a fallible callback; errors prevent the update.
-- `get_cursor_position`/`set_cursor_position` replace untyped cursor methods.
-- `Terminal::size()` returns the real backend `Size`, not a viewport `Rect`.
+Use `Terminal::apply_buffer()` to apply and flush writes to the current buffer
+outside a `Terminal::draw` callback. The terminal reference also gives the
+manual presentation sequence for ratatui-core 0.1.0.
 
-## High-value widget APIs
+`Terminal::insert_before(height, draw_fn)` affects only `Viewport::Inline`.
+The callback receives a writable buffer with the requested rows; inserted lines
+push the viewport down, then scroll content above it into scrollback.
+Enable `scrolling-regions` to avoid flicker during insertion.
 
-### Tables
+Enable Crossterm's `event-stream` on the version selected by Ratatui to use
+`ratatui::crossterm::event::EventStream`. Create it once and await
+`StreamExt::next()` in the input loop.
 
-```rust
-state.select_column(Some(column));
-state.select_cell(Some((row, column)));
-```
+## Layout, text, and styling
 
-Use `column_highlight_style` and `cell_highlight_style`. Overlapping selection
-styles apply as row, then column, then cell. `Table` can be collected from
-rows, and `Table::flex` controls unused column width.
+Constraint precedence is `Min`, `Max`, `Length`, `Percentage`, `Ratio`, then
+`Fill`. `Constraint::Ratio` takes `u32` operands.
+With a two-constraint layout, `let [top, main] = area.layout(&layout);` infers
+the output array length. `area.try_layout(&layout)` and `layout.try_areas(area)`
+handle count mismatches; `area.layout_vec(&layout)` handles runtime counts.
 
-### Scrollbars, lists, and tabs
+Use `area.centered(Constraint::Ratio(1, 2), Constraint::Length(3))` to center
+with independent constraints. `Layout::spacing(-1)` overlaps neighboring
+segments by one cell; the last drawn border overwrites a shared cell.
+`Layout::split_with_spacers(area)` exposes the gaps as rectangles.
 
-- Initialize a scrollbar with `ScrollbarState::new(total)` or it renders
-  blank; then set `position` and optionally `viewport_content_length`.
-- Set scrollbar orientation before custom symbols, because `orientation`
-  resets the symbol set.
-- List selection beyond the item count clamps to the last item.
-- `Tabs::select(None)` renders no selected tab. The default selected style is
-  reversed.
+An overlong `Line` without its own alignment clips using its parent `Text`
+alignment. Explicit line alignment takes precedence. A `Paragraph` inherits
+the supplied text's alignment. Enable `unstable-rendered-line-info` for the
+experimental `Paragraph::line_count` and `Paragraph::line_width` methods.
 
-### Optional and stateful rendering
+`left += right` appends text lines, preserving line and span styling and line
+alignment; the result uses the left-hand text's top-level style and alignment.
+With `UnicodeWidthStr` in scope, use `width_cjk()` for wide ambiguous characters.
 
-`Option<W>: Widget`, so `None` draws nothing:
+With `palette`, pass one `ratatui::palette::Hsl` to `Color::from_hsl` or an
+`Hsluv` value to `Color::from_hsluv`. The `anstyle` feature enables its color
+conversions; RGB and RGBA arrays and tuples also convert with `Color::from`.
 
-```rust
-frame.render_widget(show.then(|| Paragraph::new("Details")), area);
-```
+## Selection, scrolling, and plots
 
-Stateful widgets mutate separate persistent state during full-frame redraws.
-Keep child widget state inside the parent state and pass mutable model access
-when rendering can adjust offsets. For lightweight in-place mutation,
-implement `Widget` for `&mut MyWidget`.
+Use `TableState::select_column` or `select_cell` with a `(row, column)` pair.
+Table highlights apply in row, column, then cell order; later settings win for
+the same property. The row highlight also styles the selection symbol.
+`HighlightSpacing::Always` keeps columns stationary as selection changes.
 
-## Charts and canvas
+Use `state.get_position()` to read a `ScrollbarState`; `position(index)` is
+the builder setter. Zero content length draws nothing; set
+`viewport_content_length` when visible item count differs from track length.
+Apply custom scrollbar glyphs after `Scrollbar::orientation(...)`.
 
-- `BarChart::grouped` builds multiple labeled bar groups, and `Bar` implements
-  `Styled`.
-- Canvas adds `Quadrant` (2×2), `Sextant` (2×3), and `Octant` (2×4) markers.
-- Canvas coordinates round to the nearest grid cell; out-of-bounds line starts
-  are clipped, and `Painter::bounds()` exposes the current bounds.
-- Overlaid charts and text preserve Braille and block marks for composition.
-- Canvas grids may exceed 65,535 pseudo-pixels.
+`Sparkline::data` accepts `Option<u64>` to distinguish gaps from zeroes and
+`SparklineBar` values for per-bar styling. `BarChart::grouped` accepts labeled
+groups. For filled chart areas, use `GraphType::Area` and dataset `fill_to_y`.
+Canvas quadrant, sextant, and octant markers provide 2×2, 2×3, and 2×4 pixels
+per terminal cell, respectively.
 
-## Text and color reminders
+## Components and verification
 
-- `Text += other` appends lines but ignores the appended text's top-level
-  style and alignment; line/span attributes remain.
-- `Text`, `Line`, and `Span` implement `UnicodeWidthStr` with `width` and
-  `width_cjk`; `Span` suppresses Unicode control characters.
-- Styles patch in widget → text → line → span order.
-- `Color::from_hsl` takes one `palette::Hsl` with saturation/lightness in
-  `0.0..=1.0`; `Color::from_hsluv` is also available with `palette`.
-- `ratatui::style::palette::tailwind` supplies compile-time color families.
+Implement `Widget` for `&mut MyWidget` to mutate the same widget during draws.
+Keep parent state across draws when nesting stateful widgets so child lists
+can reuse computed scroll offsets. Apply chained TEA follow-up messages before
+the next draw.
 
-## Testing reminders
+The component template's tick and render events are independent of input;
+defaults are four ticks and 60 render events per second. It forwards only
+`KeyEventKind::Press`; include `KeyEventKind::Repeat` if held keys should work
+when the terminal reports repeats separately.
 
-- Snapshot a fixed-size `TestBackend` with `insta` and review changes with
-  `cargo insta review`.
-- Clip a custom widget's area with `area.intersection(buf.area)` before direct
-  buffer writes.
-- Expect snapshot changes from concise text/style `Debug`, nearest-cell canvas
-  rounding, padded line-gauge labels, and inherited-alignment truncation.
+Intersect custom widget areas with `buf.area` before direct buffer writes,
+and bound each `Buffer::set_line` call by the clipped row width.
+Fixed-size `TestBackend` snapshots through `insta::assert_snapshot!` capture
+glyphs and spacing; changes limited to colors or modifiers leave them unchanged.

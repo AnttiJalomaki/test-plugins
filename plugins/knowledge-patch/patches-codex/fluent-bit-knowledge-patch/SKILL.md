@@ -1,47 +1,38 @@
 ---
 name: fluent-bit-knowledge-patch
 description: Fluent Bit
-version: "5.0.9"
+version: "5.2.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Fluent Bit Knowledge Patch
+# Fluent Bit knowledge patch
 
-Use this skill when designing, upgrading, configuring, or troubleshooting
-Fluent Bit pipelines. It focuses on behavior that can change routing,
-authentication, buffering, delivery, and telemetry interpretation.
-
-## How to use this skill
-
-1. Identify the affected pipeline stage: listener, processor, router, storage,
-   or output.
-2. Read the breaking-change checks before changing an existing deployment.
-3. Open the reference file for the affected stage.
-4. Compare every setting against the running configuration format and plugin.
-5. Exercise failure paths, backpressure, reloads, and restarts in addition to
-   the successful path.
-6. Recheck dashboards and alerts when a metric's meaning or type has changed.
+Load this skill when configuring, upgrading, or troubleshooting Fluent Bit
+inputs, processing, routing, outputs, security, storage, and monitoring.
+Use the quick reference below for common compatibility changes and configuration
+tasks. Follow the topic references for complete guidance and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [security-and-configuration.md](references/security-and-configuration.md) | Shared HTTP listener settings, TLS, OAuth 2.0, file-backed environment variables, lifecycle, build and platform notes |
-| [processing-and-routing.md](references/processing-and-routing.md) | Conditional processors, trace sampling, metric processors, labels, direct routes, route scoping |
-| [inputs-and-enrichment.md](references/inputs-and-enrichment.md) | HTTP, OpenTelemetry, Tail, Syslog, Forward, Windows, Prometheus, Kubernetes, eBPF, and parser behavior |
-| [storage-reliability-and-observability.md](references/storage-reliability-and-observability.md) | Dead-letter queues, emitter backpressure, supervisor and reload behavior, health checks, accounting, and metrics |
-| [outputs-and-integrations.md](references/outputs-and-integrations.md) | Compression, cloud outputs, Forward, HTTP, Loki, Splunk, InfluxDB, Vivo, and delivery edge cases |
+| [Inputs, Parsing, and Enrichment](references/inputs-and-enrichment.md) | HTTP and OpenTelemetry ingestion, Tail, multiline parsing, Windows events, Kubernetes enrichment, host metrics |
+| [Outputs and Integrations](references/outputs-and-integrations.md) | Forward, HTTP, telemetry export, cloud storage, Kafka, analytics services, Vivo, output controls |
+| [Processing and Routing](references/processing-and-routing.md) | Direct routes, conditions, labels, sampling, metric transforms, SQL, typed policies, retagging, browser SDK |
+| [Security, Configuration, and Lifecycle](references/security-and-configuration.md) | Shared listeners, TLS, OAuth, YAML, packages, source builds, supervision, hot reload |
+| [Storage, Reliability, and Observability](references/storage-reliability-and-observability.md) | Dead letter queue, emitter and uploader backpressure, health, latency, routing and accounting metrics |
 
-## Breaking-change checks
+## Compatibility and upgrade changes
 
-### Forward metadata interoperability
+### Forward metadata and Fluentd
 
-Forward output metadata retention is enabled by default in the affected
-configuration. That extended MessagePack is not accepted by Fluentd receivers.
-For a Fluentd destination, set:
+Starting in 5.0.4, the `forward` output defaults
+`retain_metadata_in_forward_mode` to `true`, which embeds event metadata in an
+extended MessagePack payload that Fluentd receivers reject. Set it to `false`
+when sending to Fluentd.
 
 ```yaml
 pipeline:
@@ -53,178 +44,178 @@ pipeline:
       retain_metadata_in_forward_mode: false
 ```
 
-Do not disable retention blindly for Fluent Bit peers that use event metadata.
-Choose the value from the receiving peer's protocol support.
+The option is also honored in an upstream node's configuration, allowing
+metadata retention to be set for each destination.
 
-### Hot-reload dashboards
+### Emitter backpressure and record retention
 
-`fluentbit_hot_reloaded_times` is a counter. Query it with counter-aware
-functions such as `rate()` or `increase()`. A gauge-oriented `delta()` query
-can give misleading reload results.
+For filesystem-backed emitters such as those used by `rewrite_tag`,
+`storage.pause_on_chunks_overlimit` now defaults to on, pausing the emitter at
+`storage.max_chunks_up`. To preserve the previous behavior, explicitly set
+`storage.pause_on_chunks_overlimit off` on the relevant input.
 
-### JSON escaping
+The emitter counts pending queued bytes toward `mem_buf_limit` and retains
+buffered records while paused. The `rewrite_tag` filter keeps the original
+record when emitter backpressure or an enqueue error prevents retagging.
 
-`escape_unicode` is honored by all JSON-producing plugins. An upgrade can
-therefore alter JSON bytes emitted by plugins that once ignored this setting.
-Test downstream parsers, signatures, snapshots, and byte-sensitive consumers.
+### Metrics, SQL, and filter behavior
 
-### OpenTelemetry identifiers
+- `fluentbit_hot_reloaded_times` changed from a gauge to a counter. Use counter
+  functions such as PromQL `rate()` or `increase()` in dashboards and alerts.
+- The `windows_exporter_metrics` input aligns its Prometheus metric names with
+  upstream `windows_exporter`. Check existing queries and alerts when upgrading.
+- In 5.1.4, the stream processor corrects logical operator precedence in SQL
+  expressions. Review queries combining `AND` and `OR`; use parentheses to make
+  the intended grouping explicit.
+- The `modify` filter rejects rules with more arguments than the operation
+  accepts. The `record_modifier` filter drops a batch when its rules remove all
+  fields.
+- With protected callbacks enabled, the `lua` filter isolates a callback error
+  to the triggering record and continues processing the rest of the batch.
 
-Log and trace identifier decoding rejects malformed values more strictly.
-Validate producer-generated IDs before treating ingest failures as a Fluent Bit
-transport problem.
+### Package, TLS, and older configuration migrations
 
-### Route ownership
+- Switch from `td-agent-bit` to `fluent-bit` when upgrading past 1.9.9.
+- Fluent Bit 2.0 removes mbedTLS support. If a source build linked against
+  mbedTLS, link it against OpenSSL when upgrading.
+- Fluent Bit 4.0 drops official Ubuntu 16.04, 18.04, and 20.04 binary packages.
+  Upgrade the OS or build Fluent Bit from source.
+- In 4.0, official packages for CentOS 7 and ARM64 Amazon Linux 2 disable both
+  Kafka plugins. Build from source against a `librdkafka` version compatible
+  with the platform's glibc to use Kafka on those platforms.
+- Rename `keepalive` to `net.keepalive` when upgrading to 1.5. Network I/O
+  keepalive is now enabled by default.
+- The `es` output changes its default `type` from `flb_type` to `_doc` in 1.5.
+  Elasticsearch 5.6 through 6.1 require a type without a leading underscore;
+  set `type flb_type` explicitly for those versions.
+- Update scrapers of the Vivo exporter's internal metrics to use
+  `/api/v1/internal/metrics` in 4.2.
 
-Routes belong to the exact input section that declares them. This matters when
-several instances use the same input plugin or omit aliases. Keep each route
-next to its intended input and test that no sibling instance receives it.
+## HTTP ingestion, authentication, and health
 
-### Emitter backpressure
-
-Pending emitter bytes count toward `mem_buf_limit`, and queued records are
-retained while the emitter is paused. Rewrite Tag also retains the original
-record if retagging cannot enqueue. Capacity plans and duplicate expectations
-must account for these semantics.
-
-### Secure Forward peers
-
-Custom peers must satisfy stricter PING, PONG digest, shared-key, credential,
-and acknowledgment-token validation. A username or password without a shared
-key is rejected, and acknowledgment tokens are base64-encoded 128-bit values.
-
-### Delivery failures
-
-A missing CloudWatch log stream is unrecoverable for the current chunk; stale
-stream state is evicted instead of driving retries through that state. Alert on
-the lost-chunk path rather than expecting normal retry recovery.
-
-## High-value configuration patterns
-
-### Conditional log mutation
-
-Attach `condition` to a log processor. Conditions can combine rules and inspect
-record fields before an action runs:
+The `http`, `splunk`, `elasticsearch`, `opentelemetry`, and
+`prometheus_remote_write` inputs share `http_server.*` settings: `http2`,
+`buffer_chunk_size`, `buffer_max_size`, `max_connections`, `workers`,
+`ingress_queue_event_limit`, and `ingress_queue_byte_limit`. Legacy per-plugin
+names such as `http2`, `buffer_chunk_size`, and `buffer_max_size` remain aliases.
 
 ```yaml
 pipeline:
-  processors:
-    logs:
-      - name: content_modifier
-        match: "*"
-        condition:
-          operator: AND
-          rules:
-            - field: "$log[\"level\"]"
-              operator: eq
-              value: error
-        action: insert
-        context: log_body
-        key: priority
-        value: high
+  inputs:
+    - name: http
+      http_server.workers: 2
+      http_server.max_connections: 128
 ```
 
-Use the processing reference for the complete operator and sampling notes.
+The `opentelemetry`, `splunk`, `elasticsearch`, and `http` inputs accept both
+HTTP/1.1 and HTTP/2 by default from 3.0. Set `http2 off` in the affected input
+section if a client, reverse proxy, or load balancer has trouble with HTTP/2.
 
-### Tail sampling
+- On a TLS-enabled input configured with `tls.crt_file` and `tls.key_file`, set
+  `tls.verify_client_cert on` to require and validate the sender's certificate.
+- Inputs including `http` and `opentelemetry` can validate incoming bearer tokens
+  with `oauth2.validate`, `oauth2.issuer`, and `oauth2.jwks_url`. Use
+  `oauth2.allowed_audience`, `oauth2.allowed_clients`, and
+  `oauth2.jwks_refresh_interval` for accepted audiences, clients, and key refresh.
+- Set `tls.crl_file` in a TLS-enabled plugin's configuration to check certificate
+  revocation against a local certificate revocation list.
+- The `http` input can serve an optional `GET /health` endpoint on its ingestion
+  listener for load balancer or orchestrator readiness probes.
+- The built-in monitoring server's `/api/v2/health` returns JSON and HTTP `200`
+  when healthy or `500` when unhealthy.
 
-The `sampling` trace processor supports both probabilistic head sampling and
-conditional tail sampling. Tail rules can use status, latency, attributes,
-span count, or trace state. Set a decision wait that matches the expected trace
-completion window and budget memory for traces held until the decision.
+## Processing and routing
 
 ### Direct routes
 
-An input can route directly to selected outputs with conditions and context
-variables. Direct routes can target output labels and plugin names, survive
-chunk restoration and reload, and bypass the traditional route path. Inspect
-matched, unmatched, and dropped routing counters after deployment.
+YAML configurations can route inputs directly to selected outputs. Log routes
+can evaluate conditions using context variables; route matching can use labels
+and plugin names from chunk metadata. Direct routes survive chunk restores and
+configuration reloads.
 
-### HTTP listener hardening
+A route applies to the specific input section that defines it, preventing
+cross-routing when inputs share a plugin name or omit aliases. Configured input
+routes apply even with only one input and one output.
 
-HTTP-family inputs share `http_server.*` listener settings. Apply connection,
-worker, buffer, and ingress-queue limits at the listener, then layer on:
+### Conditional log processing
 
-- `tls.verify_client_cert on` for mutual TLS;
-- bearer-token validation through `oauth2.validate`;
-- `/api/v2/health` for the built-in server's JSON health status;
-- input-specific `/health` where the HTTP input readiness probe is enabled.
-
-Legacy short listener names remain aliases, but new configurations should use
-the canonical names.
-
-### File-backed secrets
-
-An environment value may load from `file://`, after which `${...}`
-substitution works normally:
+A log processor can use `condition` to select records, combining rules with
+`AND` or `OR` and field operators such as `eq`, `in`, `gt`, `lt`, and `regex`.
+This block attaches to a YAML input and adds `priority: high` to error records.
 
 ```yaml
-env:
-  TOKEN: file://mysecret.txt
-pipeline:
-  outputs:
-    - name: http
-      header: Bearer ${TOKEN}
+processors:
+  logs:
+    - name: content_modifier
+      condition:
+        operator: AND
+        rules:
+          - field: '$log["level"]'
+            operator: eq
+            value: error
+      action: insert
+      context: log_body
+      key: priority
+      value: high
 ```
 
-Mount the file with least privilege and verify reload behavior when rotating it.
+### Sampling and metric conversion
 
-### Internal diagnostics as records
+Under an input's `processors.traces`, configure `sampling` with `type: head`
+for probabilistic sampling by percentage or `type: tail` to evaluate collected
+spans. Tail sampling supports status code, latency, string, numeric, and boolean
+attributes, span count, and trace state conditions. Its `legacy_reconcile` option
+lets users compare the previous reconciliation behavior with the optimized
+reconciler during upgrades.
 
-Use the `fluentbit_logs` input to ingest the agent's own logs as structured
-pipeline records. They can be filtered, enriched with local Kubernetes
-metadata, and forwarded like other telemetry. Keep a failure-safe diagnostic
-destination so a broken primary output does not hide agent failures.
+Use the cumulative-to-delta processor to convert cumulative monotonic metrics
+into delta values before sending them to a backend that expects deltas. It also
+supports exponential histograms.
 
-## Reliability checklist
+### Typed policies and browser pipelines
 
-- Decide whether invalid filesystem chunks must enter the dead-letter queue.
-- Verify quarantined chunks survive a restart through `storage_backlog`.
-- Size emitter `mem_buf_limit` for pending bytes as well as accepted records.
-- Check automatic `storage.pause_on_chunks_overlimit` behavior when filesystem
-  storage and emitter-backed filters are combined.
-- Measure output wait time under downstream backpressure.
-- Test multiline truncation and Tail long-line handling with oversized input.
-- Confirm HTTP senders interpret busy, ingest-error, authentication, and other
-  status codes correctly.
-- Test hot reload under the watchdog and process recovery under supervisor mode.
-- Compare logical record counts, retries, routes, worker ownership, and ingress
-  metrics with existing SLO and chargeback queries.
-- Validate load-balancer probes against the intended health endpoint.
+The `fts` processor supports reusable typed policy packs, decoding JSON fields,
+and unpacking log bodies. LuaLS definitions and a JSON API export are available
+for policy authoring and tooling.
 
-## Pipeline review checklist
+The experimental WebAssembly SDK runs Fluent Bit pipelines in the browser,
+supports Fluent Typed Scripting, and can drain the local pipeline. In 5.2.1, it
+can also accept OTLP metrics and traces and report routing decisions.
 
-### Inputs
+## Ingestion and output quick reference
 
-- Confirm decompression, framing, parser, maximum-message, and Unicode behavior.
-- Validate OpenTelemetry JSON, null, ID, profile, and histogram producers.
-- Check cursor database journaling and locking for Kubernetes events.
-- Treat client-address capture from `X-Forwarded-For` as trusted only behind a
-  controlled proxy.
-- Enable skipped-line and multiline diagnostics where data loss matters.
+- By default, `tail` starts at the end of files found at startup and reads files
+  discovered later, including after rotation, from the beginning. Set
+  `read_from_head` to `true` to read existing files from the beginning at startup.
+- The `tail` input can truncate overlong lines and ingest the portion that fits.
+  Multiline parsing can truncate a buffered record at a size limit;
+  `multiline_buffer_limit` is enforced for `EQ` and `ENDSWITH` multiline parsers.
+- A built-in multiline parser handles JSON objects spanning multiple lines.
+  The `tcp` and `udp` inputs can apply a parser to each line-delimited record.
+- The `opentelemetry` input accepts OTLP JSON traces and compressed gRPC messages,
+  with a maximum gRPC message size of 16 MB. It supports stable metrics ingestion
+  in OTLP/HTTP JSON and preserves signed 64-bit integers in log bodies.
+- Add `- name: fluentbit_logs` to the YAML input list to route internal logs as
+  structured records. The `kubernetes` filter can enrich these from local
+  Kubernetes metadata; set `kube_namespace_file` for a custom namespace-file path.
+- The `http` output can send records using HTTP `PUT` and `PATCH`. Set
+  `oauth2.enable on` for client-credentials token acquisition, with `basic`,
+  `post`, or `private_key_jwt` client authentication.
+- The `gcs` output supports Application Default Credentials and Workload Identity
+  Federation. Set `unify_tag` to buffer all tags matched by that output into the
+  same file; use `total_file_size` to set the size of files buffered for upload.
+- The `influxdb` output reads `tag_keys` as one string of space-separated record
+  keys. Set `time_key` in `splunk` to the field providing the HEC event timestamp.
 
-### Processing and routing
+## Storage and operational signals
 
-- Confirm conditions use the intended record context and value types.
-- Compare tail-sampling reconcilers before completing a migration.
-- Verify cumulative-to-delta conversion is limited to cumulative monotonic
-  metrics.
-- Exercise restored chunks and reloads through every direct route.
-- Watch matched, unmatched, and dropped counts.
+The dead letter queue preserves invalid chunks, including filesystem-backed
+chunks, for later inspection. Its data in the storage backlog survives restarts.
+The `s3` output persists uploader cooldowns and propagates backpressure from its
+spool.
 
-### Outputs
-
-- Match compression codecs to the exact output plugin and receiver.
-- Revalidate Forward metadata and Secure Forward handshake compatibility.
-- Treat S3 accounting as logical-record accounting when checking delivery.
-- Confirm AWS authentication and managed-identity settings on their supported
-  outputs.
-- Exercise HTTP `PUT`, OAuth client credentials, and non-success responses.
-
-## Validation strategy
-
-Run a representative record through each changed input, processor, route,
-storage path, and output. Then repeat with malformed data, expired credentials,
-oversized records, saturated outputs, a hot reload, and a restart. Compare
-payload bytes, response codes, routing counters, queued bytes, skipped records,
-dead-letter contents, and downstream acknowledgments.
+Output metrics include a chunk-latency histogram and backpressure duration
+metrics. The `/metrics` endpoint includes routing metrics for matched and
+unmatched logs and dropped events. More accurate accounting for S3 logical
+records, grouped logs, retries, and routed traffic can affect comparisons with
+counts from earlier versions.

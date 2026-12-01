@@ -10,212 +10,215 @@ metadata:
 
 # SolidJS Knowledge Patch
 
-Use these rules when working with SolidJS, Solid Router, or SolidStart. First
-identify which package and runtime own an API: similarly named route, data,
-response, and server helpers are not interchangeable.
+Load this skill when migrating Solid applications or working with JSX,
+reactivity, SSR, stores, Solid Router, or SolidStart. Use the topic references
+for complete guidance and examples; the sections below highlight common tasks.
 
-## Reference index
+> [!CAUTION]
+> Prerelease guidance may change before stable release. Affected items carry
+> a prerelease marker beside their guidance.
+
+## Topic references
 
 | Reference | Topics |
 | --- | --- |
-| [Migration and UI](references/migration-and-ui.md) | Compiler validation, package resolution, JSX custom elements, boolean attributes, event listeners |
-| [Reactivity and async](references/reactivity-and-async.md) | Router queries, async-data helpers, server functions, RPC transport |
-| [Routing and SolidStart](references/routing-and-solidstart.md) | Filesystem routes, route definitions, navigation, SolidStart runtime and request APIs |
-| [Stores and actions](references/stores-and-actions.md) | Action lifecycle, submissions, forms, revalidation, responses, redirects |
+| [Migration and UI](references/migration-and-ui.md) | Removed APIs, package exports, JSX types, DOM bindings, events, custom renderers, TSRX, development reloads |
+| [Reactivity and async](references/reactivity-and-async.md) | Effects, async computations, resources, external producers, SSR, hydration, errors, diagnostics |
+| [Routing and SolidStart](references/routing-and-solidstart.md) | Vite, deployment, filesystem routes, navigation, API routes, request locals, server functions, transport |
+| [Stores and actions](references/stores-and-actions.md) | Store wrapping, optimistic updates, projections, submissions, form bodies, revalidation |
 
-Read both routing and actions guidance when a mutation redirects or
-revalidates route data.
+## Migration and deprecations
 
-## Migration triage
+### Removed APIs and project setup
 
-Check these compatibility-sensitive patterns first:
+Solid 2 removes `createResource`, `batch`, `startTransition`, `on`, `produce`,
+`createComputed`, and `createMutable`. Update imports and call sites when
+migrating from 1.x.
 
-| Existing pattern or symptom | Adjustment |
-| --- | --- |
-| Router data helper named `cache` | Rename it to `query`; remove the old `store` option |
-| Route option named `load` | Rename it to `preload` |
-| Public router type named `Route` | Use `RouteDescription` |
-| Capture listener written with `oncapture:` | Use an `on:` listener object with `capture: true` |
-| Nested anchors or another browser-rewritten tree | Correct the invalid HTML; more structures fail compilation |
-| Client compiler method imported during SSR | Resolution can succeed, but invoking the client-only method still throws |
-| Resolver relies on the package `browser` field | Use export-condition-aware package resolution |
-| SolidStart server call loops on a non-JSON response | Use a release containing the 1.3.2 transport fix |
+Run `npm create solid@latest` to scaffold a Solid 2 project. Use
+`npm install solid-js@v1-latest` to stay on the Solid 1 release line.
 
-Successful module resolution does not prove that an API is callable in the
-current runtime.
+### Effect callback signature
 
-## JSX and DOM quick reference
+> **Prerelease (`solidjs-solid-releases-current`):** This guidance may change before stable release.
 
-### Customized built-in elements
-
-An `is` attribute opts a customized built-in element into Solid's custom
-element behavior:
-
-```tsx
-<button is="fancy-button">Open</button>
-```
-
-### Boolean attributes
-
-Use `bool:` when the attribute needs boolean-attribute semantics rather than
-the property behavior Solid would otherwise choose:
-
-```tsx
-<my-element bool:enable={enabled()} />
-```
-
-### Non-delegated event options
-
-Pass an event-listener object to `on:` when a non-delegated listener needs
-browser options:
-
-```tsx
-<div
-  on:wheel={{
-    handleEvent(event) {
-      event.preventDefault();
-    },
-    passive: false,
-    capture: true,
-  }}
-/>
-```
-
-The object may include `once`, `passive`, and `capture`. Prefer it over the
-deprecated `oncapture:` syntax.
-
-## Router data quick reference
-
-Apply the current API names and contracts together:
-
-| API | Current contract |
-| --- | --- |
-| `query` | Replaces `cache`; `handleResponse()` preserves headers |
-| `createAsyncStorage` | Provides the storage-oriented async-data helper |
-| `createAsync` | Exposes `.latest` and honors a supplied name |
-| `action` | Supports `onComplete`, exposes errors, and returns a processed response |
-| `Submission` | Import from the router package's top level |
-| `SearchParams` | Import as a public type; values may be optional or arrays |
-| `usePreloadRoute` | Obtains the route-preloading helper |
-| `preloadRoute` | Accepts a string path |
-
-Remember these action and form details:
-
-- Clear only completed actions during navigation.
-- A supplied action name is hashed instead of being replaced by `"mutate"`.
-- Empty string and empty array revalidation values mean no revalidation.
-- Form actions use URL-encoded bodies by default.
-- Accept `URLSearchParams` only when encoding is not `multipart/form-data`.
-
-## Filesystem routing quick reference
-
-### Select the router around generated routes
-
-`FileRoutes` exposes the generated configuration as both a component and a
-regular function, allowing the application to choose and configure its
-router:
-
-```tsx
-import { FileRoutes } from "@solidjs/start/router";
-import { Router } from "@solidjs/router";
-
-export default function App() {
-  return (
-    <Router>
-      <FileRoutes />
-    </Router>
-  );
-}
-```
-
-Use the function form when the router needs the generated configuration
-directly.
-
-### Configure a route module
-
-Export a named `route` object for router configuration:
-
-```tsx
-import type { RouteDefinition } from "@solidjs/router";
-
-export const route = {
-  matchFilters: { id: /^\d+$/ },
-} satisfies RouteDefinition;
-
-export default function Story() {
-  return <main>Story</main>;
-}
-```
-
-Do not repeat `component` in `route`; SolidStart lazy-wraps the default export
-and supplies it as the component.
-
-Use these filesystem naming rules:
-
-- Parenthesized parts shape the route tree without participating in URL
-  matching.
-- `[[name]]` declares an optional parameter.
-- `[...name]` declares a catch-all whose value is one slash-delimited string.
-
-## Server execution and transport
-
-Place the directive inside a function whose implementation must execute only
-on the server:
+TypeScript requires a separate effect callback. Move tracked reads into the
+first callback and the side effect into the second.
 
 ```ts
-async function greeting(name: string) {
-  "use server";
-  return `Hello ${name}`;
-}
+createEffect(() => count(), value => console.log(value));
 ```
 
-Keep the normal TypeScript call shape. A server invocation remains direct,
-while a browser invocation becomes an RPC. The transport can carry promises,
-streams, and async iterables, so server functions can back existing client
-data libraries in SSR and client-rendered applications.
+### Package resolution and SSR imports
 
-For a mutation followed by navigation, let the router start destination
-loading and stream that data in the mutation response. This combines the
-update, redirect, and next-page load instead of creating a serial waterfall.
+Solid removed the legacy `browser` package field. Bundlers relying on it may
+need an upgrade to resolve the client build through package export conditions.
+The server build of `solid-js/web` exports client-only helpers for shared
+imports during SSR builds; calling those helpers on the server throws.
 
-## Request and response quick reference
+Library authors can expose JSX source with the `solid` export condition.
+Place it ahead of the browser or default build so the consumer's compiler can
+compile the source for its render target.
 
-Export `OPTIONS` from a filesystem API route when the endpoint must answer a
-CORS preflight directly:
+### Deprecated event and server-function APIs
 
-```ts
-export function OPTIONS() {
-  return new Response(null, {
-    status: 204,
-    headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    },
-  });
-}
-```
+Use `capture: true` on an `on:` listener object in place of deprecated
+`oncapture:`. The object defines `handleEvent` and can supply options such as
+`once`, `passive`, or `capture`.
 
-Type request-local state by augmenting `App.RequestEventLocals`. Import
-`getServerFunctionMeta` from `@solidjs/start`; the older
-`@solidjs/start/server` export is deprecated.
+From SolidStart 1.1, import `getServerFunctionMeta` from `@solidjs/start`;
+its export from `@solidjs/start/server` is deprecated.
 
-Treat response helpers as `Response` producers. Preserve headers through
-`query().handleResponse()`, forward absolute redirects produced inside
-server-side `cache` calls, and retain every `Set-Cookie` value on redirect
-responses.
+### Tooling and router alignment
 
-## SolidStart runtime checks
+SolidStart 2.0.0 supports Solid v1 applications and replaces Vinxi with Vite 8's
+Environment API, powered by Rolldown. Deployment plugins integrate directly
+with the Vite setup. SolidStart 1.1 adds Vite 6 support.
 
-Before changing configuration or deployment code:
+Router 1.0 is a nonbreaking version realignment from 0.16. Use Router 1.x with
+Solid 1.x and SolidStart 2.0. For Solid 2, the router's `next` tag moves from
+`1.0.0-next.*` to `2.0.0-next.*`.
 
-- Distinguish the stable Vite Environment API foundation from older 1.x
-  Vinxi applications and earlier 2.x alpha assumptions.
-- Expect the stable line to use Vite 8, Rolldown, and direct deployment-plugin
-  integration while continuing to target Solid 1.
-- Use `vite preview`; when Nitro's preview plugin is active, preview delegates
-  to Nitro even for a static build without a server entry.
-- Import server-side types from `@solidjs/start/server` where needed.
-- Expect API routes to honor the configured base URL.
-- Configure the public-assets directory when the project does not use
-  `public`.
-- Keep fixes for applications remaining on v1 on the `1.x` line.
+## Reactive reads and async data
+
+A reactive computation can return a promise or async iterator. Solid handles
+races and makes the async result available downstream through the reactive graph.
+
+For `STRICT_READ_UNTRACKED`, move the tracked read to the JSX expression or
+reactive callback that uses it. Reserve top-level `untrack` for intentional
+one-time snapshots of values with no async dependencies: async-derived values
+can be pending or mid-transition.
+
+In Solid 1.7, non-keyed `<Show>` and `<Match>` callbacks receive a narrowed
+accessor that throws after the condition becomes falsy. Deferred callbacks
+that can outlive the branch should read the original signal.
+
+Solid 1.7 moved callable children out of `JSX.Element`. Call accessors in JSX
+with `{count()}` and explicitly type render props, for example
+`children: (item: Item) => JSX.Element`.
+
+A `createAsync` callback can receive the previous resolved value. Read
+`data.latest` to keep rendering that value while a new result is pending.
+
+### Existing data in Solid 1 resources
+
+In Solid 1.5, `ssrLoadFrom: "initial"` uses the supplied `initialValue` during
+SSR and hydration, skipping the initial fetch and resource serialization.
+Supply the value on both sides so subsequent source changes can keep fetching.
+Starting in Solid 1.4, `refetch()` uses the last tracked source value; update
+a reactive source dependency to change the key used by the fetcher.
+
+## Stores and optimistic actions
+
+Writes through `createOptimistic` or `createOptimisticStore` revert when the
+action settles, including on success. Refresh or write the source of truth
+to retain the result.
+
+From 2.0.1, stores wrap and track frozen plain objects and arrays at the same
+granularity as unfrozen values. Use `createStore(value, { shallow: true })`
+to keep nested values plain.
+
+From 2.0.3, `markRaw(MyClass)` from `solid-js` keeps instances of the class
+and its subclasses out of store wrapping. Use it for objects with private
+fields or their own subscriptions.
+
+In 2.0.4, `createProjection` or derived `createOptimisticStore` callbacks can
+return a pending async store directly. SSR waits for it, allowing `<Loading>`
+to show its fallback and stream the result once ready.
+
+### Action submissions and revalidation
+
+Router forms default to URL encoding; actions can accept `URLSearchParams`
+for that encoding as of 0.15.4. Use `enctype="multipart/form-data"` when an
+action needs `FormData`, such as for a file upload.
+
+Actions gained `onComplete` in 0.15. From 0.15.2, navigation clears completed
+submissions while preserving pending ones. Pass an action bound with
+`.with(...)` to `useSubmission` to follow that bound action.
+
+From 0.16.2, `revalidate(key)` forces a cache miss synchronously, so an
+immediately following `refetch()` can fetch fresh data without awaiting the
+revalidation transition. The `json` helper forwards `revalidate`; from
+0.14.9, an empty array or empty string opts out of revalidation.
+
+## File routes and navigation
+
+Call `FileRoutes()` from `@solidjs/start/router` directly to get SolidStart's
+generated router configuration. It contains UI routes only. Wrap the root
+layout's children in `<Suspense>` to avoid hydration errors with `<FileRoutes />`.
+
+Parenthesized parts of filesystem route names are omitted from URL matching
+while retaining their effect on the route tree. `src/routes/users/[[id]].tsx`
+matches `/users` and `/users/42`; `src/routes/blog/[...post].tsx` captures
+remaining segments as one slash-delimited string.
+
+Use `src/routes/blog.tsx` for a shared layout around `src/routes/blog/`, with
+the active child at `props.children`. `src/routes/blog/index.tsx` is the index
+page at `/blog`.
+
+From 0.16.2, synchronous `setSearchParams` calls merge into the pending
+destination. Doubled-slash paths such as `//dash` go to the not-found state;
+a single trailing slash still matches.
+
+Enable `scrollRestoration` for history-entry scroll positions, including
+across reloads. Router 1.0 restores the saved offset once after navigation
+settles; later content growth leaves the viewport at the position the document
+could reach at that point.
+
+## SSR and hydration
+
+Keep the Solid runtime and JSX compiler aligned when upgrading SSR to 1.8.
+The opening hydration comment uses `$` because servers with Server Side
+Includes can interpret comments beginning with `#` as directives.
+
+Solid 1.8 preserves server-rendered attributes and properties during initial
+hydration even if browser bindings compute different values. Account for
+browser-only state in bindings. Streamed SSR data can contain nested promises.
+
+In Solid 1.3, assign each independently rendered root a unique `renderId`
+and use the same ID when hydrating. Include one `<HydrationScript />` on
+the page. Solid 1.8 also guards the inline script against duplicate
+initialization when independently rendered fragments each include it.
+
+Use `renderToStream(() => <App />).pipe(response)` in place of
+`pipeToNodeWritable`, and `.pipeTo(writable)` in place of `pipeToWritable`
+for a Web writable stream. In Solid 1.3, `onCompleteShell` and
+`onCompleteAll` run when the shell and full render finish, respectively.
+
+## JSX and rendering frontends
+
+Use `bool:` to force boolean attribute semantics: truthy sets an empty
+attribute and falsy removes it. Solid 1.7 supports `attr:` and `prop:` keys
+in DOM JSX spreads.
+
+Solid 1.6 merges native JSX props in order, even when a spread source changes
+shape or is replaced. An earlier binding can take effect again when the later
+spread drops its key. Stable plain props objects can be spread without `Proxy`;
+stores and replaceable spread sources such as `{...getProps()}` still require it.
+
+### Experimental TSRX frontend
+
+> **Prerelease (`solidjs-solid-releases-current`):** This guidance may change before stable release.
+
+Set `syntax: "auto"` to select TSRX for `.tsrx` files, or choose `"jsx"` or
+`"tsrx"` explicitly. Babel needs the optional `@tsrx/core` peer dependency;
+the native compiler enables its `tsrx` Cargo feature by default.
+
+## Server functions
+
+Client calls to `"use server"` functions can receive serialized async
+iterables, streams, and promises. Use `live()` to stream server functions
+over a persistent connection.
+
+After a mutation, Solid Router can start loading the redirect destination's
+data on the server and stream it in the mutation response while the client
+follows the redirect.
+
+### Preserving transport headers
+
+> **Prerelease (`solidjs-solid-releases-current`):** This guidance may change before stable release.
+
+In `prepareRequest`, build on the supplied request init and preserve transport
+headers when adding headers such as authorization. An invalid return fails at
+the call site. A hook can deliberately replace the body or signal while
+preserving transport headers.

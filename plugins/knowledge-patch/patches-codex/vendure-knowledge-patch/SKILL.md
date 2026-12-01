@@ -10,212 +10,216 @@ metadata:
 
 # Vendure Knowledge Patch
 
-Use this skill when working with current Vendure behavior, upgrades, APIs,
-Dashboard extensions, operational tooling, or official integrations.
-
-Treat the linked references as the detailed source for implementation work.
-Start with the breaking and security-sensitive notes below before applying a
-more focused reference.
+Load this skill when upgrading Vendure or working on authentication, channels,
+catalog data, checkout, Dashboard extensions, jobs, or integrations.
+Use the topic references for complete details and release-specific behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Security, authentication, and policy](references/security-auth-and-policy.md) | Security fixes, production credentials, external login linking, API keys, row-level authorization, proxy trust, passwords, customer assignment |
-| [Catalog, assets, and search](references/catalog-assets-and-search.md) | MIME types, channel-aware products and stock, shared options, catalog APIs, filters, custom fields, assets, translation fallbacks |
-| [Orders, checkout, tax, and payments](references/orders-checkout-and-payments.md) | Cart mutations, calculation and merge strategies, coupons, atomic operations, tax, shipping, payment, inventory |
-| [Platform, data, and operations](references/platform-data-and-operations.md) | Settings Store, migrations, lifecycle hooks, scheduled tasks, queues, telemetry, CLI, scaffolding |
-| [Dashboard development](references/dashboard-development.md) | Packages, build modes, routing, authentication, shell extensions, forms, queries, tables, bulk actions, merchant workflows |
-| [Integrations and public exports](references/integrations-and-public-exports.md) | Email, Mollie, Stripe, Sentry, GraphiQL, public core exports, direct dependencies |
+| [Security, Authentication, and Policy](references/security-auth-and-policy.md) | Security fixes, native and external accounts, API keys, channel authorization, CORS, CSRF, job redaction |
+| [Platform, Data, and Operations](references/platform-data-and-operations.md) | Upgrades, migrations, settings, custom fields, startup, health, queues, Redis cache, CLI, scaffolding |
+| [Catalog, Assets, and Search](references/catalog-assets-and-search.md) | Product options, channel assignment, stock locking, MIME types, asset headers, translations, search indexing |
+| [Orders, Checkout, Tax, and Payments](references/orders-checkout-and-payments.md) | Cart operations, promotions, tax, shipping, seller orders, cancellation, custom fields, events |
+| [Dashboard Development](references/dashboard-development.md) | Installation, builds, routing, authentication, extension APIs, forms, tables, widgets, permissions, order operations |
+| [Integrations and Public Exports](references/integrations-and-public-exports.md) | Email, payment providers, GraphiQL, tracing, Sentry, exported services, MCP |
 
-## Breaking and upgrade-sensitive changes
+## Breaking changes and upgrade requirements
 
-### Replace legacy asset MIME names in explicit allow-lists
+### Startup, packages, and database changes
 
-The unreleased line upgrades `file-type` to `^21.3.1` and uses these IANA MIME
-names:
-
-- `audio/flac`
-- `video/matroska`
-- `application/vnd.apache.arrow.file`
-- `application/vnd.apache.parquet`
-
-Replace the former `x-` names in explicit
-`assetOptions.permittedFileTypes` lists. The default wildcard list is
-unaffected.
-
-### Remove the default production superadmin password
-
-From 3.7, production startup fails while the default superadmin password is
-configured.
-
-### Require verified provider email for account linking
-
-A custom `AuthenticationStrategy` must return `verified: true` for a
-provider-verified email before an external login can link to an existing
-account. This does not affect creation of a new account.
-
-### Use context-first Settings Store calls
-
-Since 3.4.2, prefer:
-
-```ts
-SettingsStoreService.get<T>(ctx, key)
-SettingsStoreService.getMany(ctx, keys)
-SettingsStoreService.set<T>(ctx, key, value)
-SettingsStoreService.setMany(ctx, values)
-```
-
-The old argument order remains temporarily accepted.
-
-### Review coupon-code identity
-
-From 3.7, promotion coupon matching is case-insensitive. This is breaking for
-stores that treated case variants as distinct coupon codes.
-
-### Review email compatibility
-
-In 3.7, the email plugin moves from MJML 4 to 5 and nodemailer 6 to 9. Review
-custom templates and transports for compatibility.
-
-### Declare health-check dependencies directly
-
-From 3.7, `@nestjs/terminus` is no longer supplied transitively. Custom health
-checks must declare it directly.
-
-### Update integration configuration and dependencies
-
-- The Sentry plugin moves to `@sentry/nestjs`, which changes its
-  configuration.
-- MolliePlugin moves to the Payments API and requires
-  `@mollie/api-client@4.3.3` for the 3.4 upgrade.
-- The old AdminUiPlugin `compatibilityMode` is deprecated.
-
-## Security fixes to account for
-
-### 3.7.2
-
-3.7.2 closes:
-
-- Unauthorized draft-line adjustment.
-- Administrator password-reset privilege escalation.
-- Cross-channel Promotion and FacetValue deletion.
-- Cross-channel Asset and StockLocation writes.
-
-### Earlier fixes
-
-- 3.5.3 addresses native-auth timing enumeration.
-- 3.6.2 addresses `languageCode` and Postgres-search SQL injection.
-- 3.6.4 addresses asset-import SSRF.
-- 3.6.5 addresses Dashboard XSS, SQLite list-query denial of service, and Shop
-  API list-data exposure.
-
-## Authentication and authorization
-
-### API-key authentication
-
-3.6 adds core API-key authentication and Dashboard key management. API-key
-sessions resolve their `Administrator` through the key owner.
-
-### Row-level authorization
-
-Use `EntityAccessControlStrategy` as the extension point for row-level access
-control.
-
-### Request and account policy
-
-- `ApiOptions` accepts `trustProxy`.
-- The password validation strategy supports `maxLength` and enforces a default
-  maximum.
-- From 3.7, `CustomerChannelAssignmentStrategy` controls automatic
-  customer-to-channel assignment.
-
-## Catalog and inventory essentials
-
-### Channel-aware product behavior
-
-- Product lookup by slug is channel-scoped.
-- `assignProductsToChannel` assigns the Product and its variants.
-- Assigning a variant to a channel seeds a `StockLevel`.
-- New variants inherit every channel of their Product.
-- Numeric `stockOnHand` writes target the active channel's stock location.
-
-### Shared product options
-
-In 3.6, `ProductOptionGroup` and `ProductOption` become shared, channel-aware
-entities. CSV import supports shared option groups, and the Dashboard has an
-Option Groups management page.
-
-### Search and filtering
-
-- DefaultSearchPlugin accepts `collectionIds` and `collectionSlugs`.
-- Tax-rate lists can filter by `zoneId` and `categoryId`.
-- Collection queries expose `productVariantCount`.
-- Product and variant tooling supports SKU filtering.
-- Elasticsearch can `groupBySKU` for multi-vendor stores.
-
-## Orders and checkout essentials
-
-### Shop API additions
-
-The Shop API adds `addItemsToOrder` for multiple lines and a mutation for
-changing the active order's currency. `AddPaymentToOrderResult` can return
-`CouponRemovedDuringCheckoutError` when checkout invalidates a coupon.
-
-### Calculation and merge strategies
-
-- `OrderTaxCalculationStrategy` configures order-level tax calculation.
-- `OrderLineDiscountDistributionStrategy` controls discount proration.
-- `OrderMergeStrategy` may be asynchronous.
-
-### Atomic behavior
-
-`OrderService.mergeOrders()` is atomic and concurrency-safe. State-machine
-transitions roll back atomically when a hook fails.
-
-### Coupon accounting
-
-Usage limits apply to auto-applied promotions and concurrent checkout races.
-Draft and seller orders are excluded from the corresponding counts.
-
-## Operations quick reference
-
-### Required migrations
-
-- The 3.4 Settings Store requires a new table.
-- 3.4 adds indexes for `Order.orderPlacedAt` and `JobItem.createdAt`.
-- DefaultCachePlugin users upgrading through 3.2 need `precision(3)` on
+- Upgrade all `@vendure/*` packages together to the target version.
+- From 3.7.0, production startup refuses the default superadmin password.
+  Set a non-default password before upgrading.
+- With `DefaultCachePlugin`, the 3.2.0 upgrade requires precision 3 for
   `CacheItem.expiresAt`.
-- 3.6 provides `migrateAssetTranslationData()` for the asset-translation
-  change.
+- For 3.4.0, generate a migration for the Settings Store table and the
+  `Order.orderPlacedAt` index; include the `JobItem.createdAt` index when using
+  `DefaultJobQueuePlugin`.
+- Use `migrateAssetTranslationData()` for existing asset translations during
+  the 3.6 upgrade. Version 3.6.4 skips this migration on an empty database.
 
-### Server and work orchestration
+### Authentication and coupon compatibility
 
-- `BootstrappedEvent` signals server readiness.
-- `onBeforeAppListen` exposes the Nest application immediately before the
-  server starts listening.
-- Scheduled tasks can be triggered manually and receive a `RequestContext`.
-- A built-in database job-cleanup task is available.
-- Job options support priority.
-- BullMQ honors configured Redis prefixes for queue and buffer storage.
+- From 3.7.0, custom `AuthenticationStrategy` implementations must return
+  `verified: true` for provider-verified emails to link to an existing account.
+- For an existing external-auth customer without a native password,
+  `registerCustomerAccount` emails a verification token regardless of
+  `authOptions.requireVerification`; `verifyCustomerAccount` sets the password
+  using that token.
+- Registration ignores supplied `firstName`, `lastName`, `phoneNumber`, and
+  custom fields whenever a `User` already exists for the email address.
+- From 3.7.0, coupon matching is case-insensitive. Resolve case-only promotion
+  collisions before upgrading, and handle `CouponRemovedDuringCheckoutError`
+  in the Shop API's `AddPaymentToOrderResult`.
 
-### CLI and project setup
+### Asset MIME allow-lists
 
-The CLI supports non-interactive operation, `schema`, `dev`, `build`, `start`,
-and the `doctor` project check. New projects include the React Dashboard and
-can optionally scaffold a Next.js storefront. Scaffolded projects read the
-server port from `VENDURE_SERVER_PORT`.
+The `file-type` update to `^21.3.1` fixes a file parsing denial of service and
+changes four MIME types. Update explicit `assetOptions.permittedFileTypes`
+entries to keep these uploads working:
+
+| Previous MIME type | Replacement |
+| --- | --- |
+| `audio/x-flac` | `audio/flac` |
+| `video/x-matroska` | `video/matroska` |
+| `application/x-apache-arrow` | `application/vnd.apache.arrow.file` |
+| `application/x-parquet` | `application/vnd.apache.parquet` |
+
+### Deprecations and integration upgrades
+
+- External-component health checks were deprecated in 3.6.0; 3.7.0 removes
+  transitive `@nestjs/terminus`. Install it directly if custom health checks
+  import it. The `/health` endpoint skips health-check strategies, so run
+  dependency checks separately.
+- `adminApiDebug` and `shopApiDebug` are deprecated no-ops from 3.8.0.
+  GraphQL error responses omit stack traces in every environment in 3.8.1.
+- The legacy Admin UI plugin's `compatibilityMode` is deprecated from 3.5.1.
+- On the 3.7.0 upgrade, check custom MJML templates and Nodemailer transport
+  settings against MJML v5 and Nodemailer v9.
+- For `MolliePlugin` in 3.4.0, install `@mollie/api-client@4.3.3` for the move
+  to the Payments API.
+- Version 3.6.4 accepts `graphql` `^16.11.0`; remove workarounds added
+  specifically for the 3.6.3 incompatibility.
+
+## Security and authorization
+
+- Upgrade to 3.7.2 for authorization fixes on `adjustDraftOrderLine` and
+  administrator password resets through `updateAdministrator`.
+- Delegated `createApiKey`, `updateApiKey`, `rotateApiKey`, and `deleteApiKeys`
+  require every permission granted by the key's roles. Keys outside the
+  caller's scope are omitted from lists and return not-found on lookup.
+- Admin API active-channel checks cover entity duplication, channel assignment
+  and removal, channel updates and deletion, product-option creation, and
+  order payment, refund, fulfillment, and customer-note operations.
+- `deleteProductVariant` and `deleteProductVariants` throw `EntityNotFoundError`
+  for unknown IDs or variants outside the active channel.
+- `administrators` and `administrator` return only staff whose roles the
+  caller has authority over.
+
+### CORS, proxies, and request headers
+
+- Set `apiOptions.trustProxy` to match the deployment's trusted proxies.
+- Set an explicit production allowlist in `apiOptions.cors.origin`, or use
+  `CORS_ORIGINS` in a newly scaffolded project.
+- Set `apiOptions.csrfPrevention` to `true` to enable Apollo CSRF protection
+  on both APIs; the default is `false`.
+- When enabled, send `Apollo-Require-Preflight: true` on GET queries and file
+  uploads, including from custom clients using `apollo-upload-client`.
+  Packaged Admin UI, Dashboard, and test clients already send it.
+- Asset responses include `X-Content-Type-Options: nosniff` and
+  `Content-Security-Policy`. SVG, HTML, and XML use
+  `Content-Disposition: attachment`; embed SVG with `<img src>` for display
+  or link directly for a download.
+
+### Stored job data
+
+In 3.7.3, the Admin API redacts job-response session tokens, but
+`RequestContext.serialize()` still persists them. After upgrading, purge
+settled job data and consider invalidating existing administrator sessions.
+In 3.8.1, Admin API job queries return redacted copies of `Job.data`,
+`Job.result`, and `Job.error`; the telemetry plugin's `job.data` span attribute
+contains only job-data key names.
+
+## Stock, catalog, and search
+
+- `DefaultStockLocationStrategy` caps allocations at the sum of
+  `stockOnHand - stockAllocated - outOfStockThreshold` across locations.
+- Subscribe to `StockShortfallEvent` to backorder, refund, or notify when an
+  order receives part of its requested allocation or none.
+- The saleable-stock check and allocation lock `StockLevel` rows. SQLite and
+  SQL.js use unlocked reads and emit one warning per process.
+- Overrides of `BaseStockLocationStrategy.init()` must call
+  `super.init(injector)`. `StockAllocationStrategy.shouldAllocateStock()` must
+  be deterministic and side-effect-free because it can run multiple times
+  per transition.
+- Custom strategies can use `StockLevelService.lockStockLevelsForVariants()`,
+  `StockLevelService.getLockedStockLevelsForVariant()`, and `StockLevelLockOptions`.
+- `assignProductVariantsToChannel` also assigns associated options and groups.
+  Product assignment skips soft-deleted options; `createProductVariants` and
+  `updateProductVariants` reject their IDs.
+- The default search plugin accepts `collectionIds` and `collectionSlugs`.
+  Its index includes every variant passed to `updateVariantsById` or
+  `updateVariants`, fixing incomplete results after a collection update adds
+  more than 50 variants.
+
+## Orders, promotions, and events
+
+- `addItemsToOrder` adds multiple cart items in one mutation. The Shop API
+  also provides a mutation to change order currency.
+- Use `OrderTaxCalculationStrategy` for custom tax calculation and
+  `OrderLineDiscountDistributionStrategy` for discount proration.
+  Custom `OrderMergeStrategy` implementations can run asynchronously.
+- Cancel all order lines before moving from `ArrangingAdditionalPayment` to
+  `Cancelled` so allocated stock is released. The transition fails while any
+  line remains uncancelled.
+- `updatePromotion` validates required action conditions whenever the input
+  includes `conditions` or `actions`. Omit both fields to rename or disable
+  a saved promotion with a missing condition.
+- A promotion applying no discount consumes neither `usageLimit` nor
+  `perCustomerUsageLimit` because it is left off the order. Promotions with
+  side effects, such as a free gift, still attach.
+- Seller orders apply price adjustments in the seller's channel. Splitting
+  preserves shipping lines, reapplies shipping promotions to seller orders,
+  and preserves the transaction when switching to the seller's context.
+- Blocking handlers can declare the same ordering constraint using `after`
+  on one and `before` on the other. Cycles spanning three or more handlers
+  raise `Circular dependency detected`, name the handlers, and leave the
+  rejected handler unregistered.
+
+## Runtime, queues, and Redis cache
+
+- Use `onBeforeAppListen` to configure the Nest application before listening,
+  or subscribe to `BootstrappedEvent` for server readiness.
+- Read `vendure migrate` diagnostics even if the command exits successfully.
+  Pass `onDiagnostic` in `RunMigrationsOptions` to receive diagnostics from `runMigrations()`.
+- `RedisCacheStrategy` stores tags at `<namespace>:ztag:<tag>` in expiring
+  sorted sets. Tagged writes use `EVAL`: grant the Redis ACL user `@scripting`
+  and use Redis 3.2 or a compatible server such as Valkey.
+- `invalidateTags()` batches 1,000 entries, throws on Redis command errors,
+  and clears legacy `<namespace>:tag:<tag>` sets. During rolling upgrades,
+  older-instance invalidations leave upgraded-instance tagged entries cached
+  until TTL expiry or invalidation by an upgraded instance.
+- `BullMQJobQueueStrategy` accepts a `Redis` or `Cluster` connection. It and
+  `RedisJobBufferStorageStrategy` close connections they open; the caller owns
+  supplied connections. BullMQ cancellation is scoped to the queue prefix.
 
 ## Dashboard extension essentials
 
-Dashboard extensions can define unauthenticated routes, TanStack Router
-`validateSearch`, and router-plugin options. The Dashboard supports
-bearer-token authentication and custom React providers.
+- `DashboardPlugin` ships in `@vendure/dashboard`. `useExperimentalBundle`
+  opts into the prebundled Dashboard. Activate plugins in runtime config to
+  load their Dashboard extensions.
+- Use the CLI `codemod` command to move Dashboard code from Radix to Base UI.
+  Extensions can use Zod v4 re-exported by `@vendure/dashboard`.
+- Extensions support unauthenticated routes, TanStack Router `validateSearch`,
+  custom React providers, and header `toolbarItems`.
+- Use `dashboard: false` to hide a custom field. Use `requiresPermissions`
+  on widgets; replacement page blocks fall back to the original block when
+  permission to render the replacement is denied.
+- `ListPage` forwards `transformQueryKey` and view options to the list.
+  `addDisplayComponent` takes precedence for list columns with core cell
+  functions and for `additionalColumns`.
+- Builds generate new JavaScript chunk filenames even for identical source,
+  preventing immutable cached chunks from breaking extension pages after
+  redeploy. Set `disablePlugins.chunkHash` to `true` in Dashboard Vite plugin
+  options to disable the per-build filename changes.
+- `defaultSize.x` and `defaultSize.y` place widgets when no saved layout exists
+  and the requested position is free.
 
-Extensions can replace the login screen, provide static or functional
-`navSections`, add header `toolbarItems`, extend the `ActionBar`, and
-conditionally add or replace page blocks. Navigation, custom fields, widgets,
-and custom pages can be permission-gated.
+## CLI and Console
 
-For forms, queries, tables, bulk actions, saved views, and merchant workflows,
-use [Dashboard development](references/dashboard-development.md).
+The CLI provides `dev`, `build`, `start`, `doctor`, and `schema` commands;
+code generation uses a schema file. `vendure dev` keeps watching after server
+or worker TypeScript errors; `DevOptions.reloadIgnorePaths` excludes generated
+paths from restart triggers for CLI plugins.
+
+Pass `--console-project <id|slug>` to skip the project picker. With
+`--non-interactive`, Console linking uses the login stored by `vendure auth login`:
+
+```sh
+vendure console link --console-project my-project --non-interactive
+```
+
+`vendure auth status` exits with code 1 when login renewal is unavailable;
+its `--json` output includes `renewable` and `renewalError`.

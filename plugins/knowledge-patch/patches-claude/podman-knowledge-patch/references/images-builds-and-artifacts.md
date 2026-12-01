@@ -1,112 +1,165 @@
 # Images, builds, and artifacts
 
-## Build behavior and cleanup
+Attributions identify the source batch; explicit patch-release and design qualifiers in the guidance apply.
 
-### Layering, labels, and contexts
+## Build contexts, layers, and cache
 
-`podman build --squash --layers=false` is valid (since 5.2.0):
+### Process-substitution build context (6.0.0)
 
-```console
-podman build --squash --layers=false .
-```
+When the Containerfile comes from process substitution and no context is supplied, `podman build` uses an empty temporary context. For example, `podman build -f <(printf 'FROM scratch\n')` reads only the supplied Containerfile. Pass an explicit context if `COPY` needs local files.
 
-`podman build --inherit-labels` controls labels inherited from base images and base stages and
-defaults to true (since 5.5.0). SBOM-related build options are honored after their regression was
-corrected (since 5.7.0).
+### Empty build ignore files [^november-notes]
 
-When `podman build -f` receives a process-substitution file, the build receives an empty temporary
-directory as its context instead of deriving a context directory from the substituted file path
-(6.0.0).
+An explicitly empty file passed to `podman build --ignorefile` disables ignore rules for that build, even if the context contains `.containerignore` or `.dockerignore`.
 
-Use `podman system prune --build` to remove abandoned build containers left by prematurely ended
-builds (since 5.4.0):
+### Squashed builds with layers disabled (5.2.0)
 
-```console
-podman system prune --build
-```
+`podman build --squash --layers=false -t localhost/app .` is now a valid combination.
 
-### Registry authentication and pull policy
+### Pivot root during image builds (5.4.0)
 
-`podman run` and `podman create` accept `--creds` and `--cert-dir` when a missing workload image
-must be pulled with authentication or custom certificates (since 5.7.0). `podman pull --policy`
-selects the pull policy (since 5.6.0).
+`podman build` honors `no_pivot_root` in `containers.conf`.
 
-### Build compatibility and security
+### Base image label inheritance (5.5.0)
 
-Podman 5.6.2 restores Containerfile builds that combine a non-root user with cache mounts. Podman
-5.8.3 fixes a boundary escape where `ADD` or `COPY` from a malicious Git repository or tar archive
-could include files outside the build context. Do not process affected untrusted inputs on older
-releases.
+Use `podman build --inherit-labels=false .` to disable label inheritance from the base image or base stages. The default is `true`.
 
-## Image listing, transfer, and signing
+### Build cache mounts in 5.6.2 (5.6.0)
 
-`podman images --sort=repository` sorts equal repository names by tag for deterministic ordering
-(since 5.3.0).
+Podman 5.6.2 fixes build permission errors when a Containerfile uses cache mounts with a non-root user.
 
-`podman image trust` accepts `--signature-policy`, and `image trust set` requires it (6.0.0).
-`podman image scp --format` chooses the transfer archive format.
+### Build SBOM options (5.7.0)
 
-Builds compiled with optional Sequoia-PGP support expose `--sign-by-sq-fingerprint` for signing
-with a Sequoia-PGP key (since 5.7.0).
+`podman build` now honors SBOM options that earlier versions ignored.
 
-`podman manifest push` accepts `--retry` and `--retry-delay` for automated retries
-(5.8.6-6.1.0):
+### Environment-backed remote build secrets (5.8.0)
 
-```console
-podman manifest push --retry 3 --retry-delay 5s LIST DESTINATION
-```
+With `podman --remote build --secret id=api-key,env=API_KEY .`, set `API_KEY` in the client environment. The remote build now reads that value from the client.
 
-## OCI artifact lifecycle
+### Pruning the build cache (5.3.0)
 
-### Command maturity and basic operations
+Add `--build-cache` to `podman image prune` or `podman buildx prune` to clear the build cache as part of pruning.
 
-The `podman artifact` command suite began as a preview in 5.4.0 and is stable from 5.6.0. The
-stable commands are `add`, `inspect`, `ls`, `pull`, `push`, and `rm`:
+### Build context security in 5.8.3 (5.8.0)
 
-```console
-podman artifact ls
-```
+Podman 5.8.3 fixes CVE-2026-44517, which could expose files outside the build context when a build used an untrusted Git repository or tar archive.
 
-`podman inspect` can inspect artifacts, while `podman artifact inspect --format` formats artifact
-details (since 5.7.0). Artifact list templates expose `VirtualSize` as integer bytes and `CreatedAt`
-as an RFC3339 timestamp. Newly created artifacts receive `org.opencontainers.image.created` by
-default.
+## Registry pulls, pushes, and trust
 
-### Adding and extending artifacts
+### Image pull policy (5.6.0)
 
-`podman artifact add --append` extends an existing artifact, and `--file-type` supplies the MIME
-type for an added file (since 5.5.0). The stable Libpod API supports list, inspect, pull, remove,
-tar-body add/append, push, and extract operations (since 5.6.0):
+Use `podman pull --policy=newer IMAGE` to pull only if the remote image is newer or there is no local copy.
 
-- `GET /libpod/artifacts/json`
-- `GET /libpod/artifacts/{name}/json`
-- `POST /libpod/artifacts/pull`
-- `POST /libpod/artifacts/add`
-- `DELETE /libpod/artifacts/{name}`
-- `GET /libpod/artifacts/{name}/extract`
-- `/libpod/artifacts/{name}/push` for pushes
+### Registry authentication on container creation (5.7.0)
 
-Artifact commands are also available through the remote client and REST bindings. For content
-already on the service host, `POST /libpod/local/artifacts/add` avoids a tar upload (6.0.0).
+`podman run` and `podman create` now accept `--creds` and `--cert-dir` for registry authentication and certificates when pulling an image. For example, use `podman create --creds alice --cert-dir ./registry-certs registry.example.com/app:1`.
 
-### Mounting artifact contents
+### Partial pulls of chunked images (5.4.0)
 
-Container and pod creation accept `--mount type=artifact` (since 5.5.0). Use `name=` to select the
-filename exposed inside the container (since 5.6.0). If the artifact contains one blob and the
-destination does not already exist in the image, Podman mounts that blob as a file at the
-destination instead of creating a directory.
+Partial pulls of `zstd:chunked` images require the corresponding root filesystem layer DiffID in the OCI image config. The layer contents must match that DiffID.
 
-```console
-podman run --mount type=artifact,src=example.com/acme/data:latest,dst=/data,name=payload IMAGE
-```
+### Manifest push retries (5.8.6-6.1.0)
 
-Use a Quadlet `.artifact` unit when the artifact should be managed as a systemd-backed resource.
+Set `--retry` and `--retry-delay` on `podman manifest push` to retry failed pushes. For example, run `podman manifest push --retry=3 --retry-delay=5s localhost/app:1 docker://registry.example.com/app:1`.
 
-## Image and artifact API output
+### Single-platform image pushes [^november-notes]
 
-Artifact events report create, pull, push, and remove (6.0.0). Compat image Push ends with a JSON
-object containing tag, digest, and size. The Libpod pull endpoint returns a failing HTTP status on
-failure and optionally streams progress with `pullProgress=true`.
+To publish just one manifest from a multi-platform image, use `podman push --platform linux/arm64 localhost/app:1 docker://registry.example.com/app:1`. The Docker-compatible Image Push endpoint accepts the same selection through the `platform` query parameter.
 
-Malformed image `Env` entries could expose host environment variables before the 5.8.4 fix. Treat
-untrusted affected images as unsafe on earlier releases.
+### TLS profiles and image trust (6.0.0)
+
+Commands that expose `--tls-details` accept a TLS settings file in the format documented by `containers-tls-details.yaml(5)`. The `podman image trust` commands accept `--signature-policy`, and `podman image trust set` requires it.
+
+### Sequoia-PGP image signing (5.7.0)
+
+On builds with Sequoia-PGP support, pass `--sign-by-sq-fingerprint FINGERPRINT` to sign an image with a Sequoia-PGP key.
+
+### Remote push signing [^november-notes]
+
+Remote image, artifact, and manifest pushes now fail when given `--sign-by` or `--sign-by-sigstore-private-key`, preventing an unsigned push when signing was requested.
+
+## Image listing, transfer, and import
+
+### Repository sort order (5.3.0)
+
+`podman images --sort=repository` uses the image tag to order entries with the same repository.
+
+### Image listing and transfer (6.0.0)
+
+In `podman image list --format json`, read `Repository` and `Tag` from each image entry. Use `podman image scp --format` to select the archive format for a transfer.
+
+### Image transfers with usernames containing @ (5.8.6-6.1.0)
+
+`podman image scp` accepts remote usernames containing an `@` character.
+
+### Compression during image transfers [^november-notes]
+
+Use `podman image scp --compression-format FORMAT --compression-level LEVEL` with the source and destination to choose transfer compression.
+
+### Compressed imports beyond gzip (5.4.0)
+
+In 5.4.2, `podman import` again accepts archives compressed with supported algorithms beyond gzip.
+
+### Remote directory image exports in 5.8.4 (5.8.0)
+
+The remote client on Linux can again save images with `podman save -f oci-dir` or `podman save -f docker-dir`.
+
+### Host-file protection during image and volume imports [^september-notes]
+
+Podman 5.8.7 and 6.1.2 fix CVE-2025-11395, which could let an untrusted archive overwrite host files during `podman load` or `podman volume import`.
+
+## Artifact availability and lifecycle
+
+### Artifact CLI maturity and remote availability
+
+(5.4.0)
+
+The preview `podman artifact` CLI provides `add`, `inspect`, `ls`, `pull`, `push`, and `rm`, with syntax still subject to change. In 5.4.1, `podman artifact pull` honors `--retry-delay`.
+
+(5.6.0)
+
+Remote clients can now use the `podman artifact` commands, `podman volume import`, `podman volume export`, and `podman build --build-context`. The artifact CLI is stable and has REST bindings.
+
+### Appending files to OCI artifacts (5.5.0)
+
+Run `podman artifact add --append --file-type application/json localhost/config:v1 settings.json` to add a file to an existing artifact with an explicit MIME type.
+
+### Replacing OCI artifacts (5.7.0)
+
+Run `podman artifact add --replace localhost/config:v1 settings.json` to replace an existing artifact with the same name. Artifact creation can also override the `org.opencontainers.image.title` annotation.
+
+### Removing OCI artifacts (5.7.0)
+
+Run `podman artifact rm --ignore artifact1 artifact2` to remove multiple artifacts and tolerate missing names. Remote clients can also use `podman artifact rm --all`.
+
+### Registry credentials for OCI artifacts (5.8.0)
+
+Both `podman artifact pull` and `podman artifact push` now honor credentials supplied with `--authfile`.
+
+## Artifact mounts and script output
+
+### Mounting artifacts and choosing filenames
+
+(5.5.0)
+
+Use `--mount type=artifact` with `podman run`, `podman create`, or `podman pod create`. For example, `podman run --mount type=artifact,source=localhost/config:v1,target=/config IMAGE` exposes the artifact at `/config`.
+
+(5.6.0)
+
+Use `name=settings.json` in `--mount type=artifact` to set the mounted filename. When the artifact has one blob and the target path is absent from the image, Podman mounts the blob as a file at that path. For example, `podman run --mount type=artifact,source=localhost/config:v1,target=/config.json IMAGE` can mount the blob directly at `/config.json`.
+
+### Scriptable artifact metadata (5.7.0)
+
+New artifacts store their creation time in `org.opencontainers.image.created`. Use `podman artifact list --format '{{.VirtualSize}} {{.CreatedAt}}'` to get size in integer bytes and creation time as an RFC3339 timestamp.
+
+### Artifact inspection (5.7.0)
+
+`podman artifact inspect --format FORMAT ARTIFACT` accepts a template for selecting output. The top-level `podman inspect` command now accepts artifacts too.
+
+### Artifact listing for scripts [^november-notes]
+
+`podman artifact ls --quiet` emits artifact digests, and `podman artifact ls --format=json` emits JSON.
+
+[^september-notes]: Source batch: 2026-09-podman-container-tools-podman-release-notes.
+
+[^november-notes]: Source batch: 2026-11-podman-container-tools-podman-release-notes.

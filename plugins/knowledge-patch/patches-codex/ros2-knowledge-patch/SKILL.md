@@ -10,206 +10,184 @@ metadata:
 
 # ROS 2 Knowledge Patch
 
-Use this skill when selecting ROS 2 platforms or middleware, updating build
-configuration, writing `rclcpp` or `rclpy` code, operating Rosbag2, or working
-with interfaces and launch substitutions. Check migration hazards first, then
-open the topic reference that matches the task.
+Load this skill when updating ROS 2 dependencies, middleware, client code,
+executors, interfaces, launch files, or bag workflows.
+Use the topic references for the full guidance and examples.
 
-## Reference Index
+## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Compatibility, middleware, and builds](references/compatibility-middleware-builds.md) | Platform tiers, language levels, Gazebo, RMW implementations, Windows dependencies, test fixtures, CMake, and typesupport |
-| [Client libraries and execution](references/client-libraries-execution.md) | Python generic typing, the experimental events executor, subordinate nodes, and DDS topic instances |
-| [Rosbag2 and actions](references/rosbag2-actions.md) | Action introspection, generic action clients, merged playback, message ordering, inspection, logging, and snapshots |
-| [Interfaces and launch](references/interfaces-launch.md) | `nav_msgs/Goals`, NV12 images, and compound `PathJoinSubstitution` components |
+| [Compatibility, middleware, and builds](references/compatibility-middleware-builds.md) | Windows environments, RMW support, Connext, Fast DDS rename, isolated test fixtures, DDS topic instances, CMake linking |
+| [Client libraries and execution](references/client-libraries-execution.md) | Python generic annotations, experimental EventsExecutor, subordinate nodes, Callback Group Events Executor, numeric array parameter ranges |
+| [Interfaces and launch](references/interfaces-launch.md) | Navigation goal arrays, Rust generation, NV12, dynamic typesupport, compound launch paths |
+| [Rosbag2 and actions](references/rosbag2-actions.md) | Action introspection and recording, multiple-bag playback, timestamp order, snapshots, sorting, topic size, log levels |
 
-## Migration Hazards
+## Breaking changes and deprecations
 
-### Replace `ament_target_dependencies()`
+### Fast DDS dependency rename
 
-`ament_target_dependencies()` is deprecated. Link imported modern CMake
-targets directly:
+Update references to the `fastrtps` dependency package to `fastdds`.
+The RMW implementation names stay the same.
+Deployments that load XML profiles need to check the renamed environment variables.
+
+### Connext Micro deprecation
+
+`rmw_connextddsmicro` stops receiving updates in Kilted and is scheduled
+for removal in a future release.
+
+### Dynamic typesupport
+
+`rosidl_dynamic_typesupport` removes `float128` support.
+Update dynamic type descriptions that use it.
+
+### CMake dependency linking
+
+Replace the deprecated `ament_target_dependencies()` macro with
+`target_link_libraries()` and exported CMake targets.
+Use the plain signature if the target already uses it, including when
+`ament_add_gtest()` calls it internally.
 
 ```cmake
-target_link_libraries(my_target PUBLIC SomePackage::SomeTarget)
+find_package(rclcpp REQUIRED)
+target_link_libraries(my_node PUBLIC rclcpp::rclcpp)
 ```
 
-Do not mix the plain and keyword signatures for one target. If an existing
-`target_link_libraries()` call uses the plain form, leave out `PUBLIC`,
-`PRIVATE`, and `INTERFACE` in later calls for that target.
+## Dependencies and middleware
 
-### Update Fast DDS profile configuration names
+### Windows workspace environments
 
-The underlying `fastrtps` name is now `fastdds`. RMW implementation names do
-not change, but environment-variable names used for XML profiles do. Audit
-scripts, CI variables, and launch environments that configure Fast DDS rather
-than renaming the selected RMW implementation.
+Kilted's Windows installation uses Pixi/Conda and pip for dependencies.
+Dependencies are installed per workspace, so each workspace has its own environment.
 
-### Stop planning new work around Connext Micro
+### RMW support and Connext dependency
 
-`rmw_connextddsmicro` is deprecated and receives no further Kilted updates.
-Choose a supported RMW implementation for maintained deployments.
+`rmw_zenoh_cpp` is Tier 1 in Kilted, subject to the support tier of its platform.
+`rmw_fastrtps_cpp` remains the default RMW.
+Kilted's `rmw_connextdds` targets Connext DDS 7.3.0.
 
-### Remove `float128` from dynamic typesupport paths
+## Actions and bag workflows
 
-`rosidl_dynamic_typesupport` no longer supports `float128`. Change dynamic
-type descriptions and consumers to a supported numeric representation before
-upgrading.
+### Inspect and record actions
 
-### Expect one bag per snapshot trigger
+Use `ros2 action echo /fibonacci` to inspect the `/fibonacci` action.
+Rosbag2 can record and replay action data using the generic action-client
+support added to `rclcpp`.
 
-Snapshot recording no longer reuses the same output bag. Every trigger writes
-a new bag file. Automation that discovers, uploads, rotates, or counts snapshot
-outputs must handle multiple files.
+### Play several bags together
 
-### Preserve subordinate-node semantics
-
-Generic clients created from an `rclcpp` subordinate node now honor its
-sub-namespace. Parameter access through that node uses the parent node's
-`rclcpp::node_interfaces::NodeParametersInterface`. Recheck resolved client
-names and parameter behavior if older code depended on the previous behavior.
-
-## Platform and Middleware Selection
-
-Use the detailed compatibility tables before choosing an operating system,
-architecture, compiler, or RMW implementation. Important constraints include:
-
-- Ubuntu 24.04 on amd64 and arm64, and Windows 10 with Visual Studio 2019 on
-  amd64, are Tier 1 targets.
-- RHEL 9 on amd64 is Tier 2.
-- Debian 12 and macOS on amd64 are Tier 3.
-- The minimum language levels are C++17 and Python 3.9.
-- Ionic is the recommended Gazebo release.
-
-`rmw_fastrtps_cpp` remains the default RMW implementation and uses Fast DDS
-2.14.4. Fast DDS, Cyclone DDS 0.10.5, Connext DDS 7.3, and Zenoh 1.0.4 are Tier
-1 middleware implementations. Connext excludes arm64 and is limited to
-Ubuntu, Windows, and macOS. `rmw_zenoh_cpp` is newly Tier 1.
-
-See
-[Compatibility, middleware, and builds](references/compatibility-middleware-builds.md)
-for the full matrices and build guidance.
-
-## Rosbag2 Quick Reference
-
-### Merge bags during playback
-
-Repeat `-i` or `--input` to merge multiple bags into one playback:
+Repeat `-i` or `--input`:
 
 ```sh
-ros2 bag play -i bag1 -i bag2 -i bag3
+ros2 bag play -i bag1 -i bag2
 ```
 
-### Choose timestamp ordering
+### Choose playback timestamp order
 
-Publication-time order is opt-in:
+Use publication order with:
 
 ```sh
-ros2 bag play <bag> --message-order sent
+ros2 bag play bag1 --message-order sent
 ```
 
-`sent` orders by publication timestamp. The default, `received`, orders by
-reception timestamp.
+The default `received` orders playback by reception timestamp.
 
-### Sort and size bag contents
+### Collect snapshots
 
-`ros2 bag info --sort` sorts topics, services, and actions by name, type, or
-recorded-message count. In verbose output, add `--size-contribution` to report
-each topic's share of the bag size:
+Each snapshot trigger writes a new bag file.
+Code that collects snapshots should expect a separate file for each trigger.
+
+### Inspect bag contents and size
+
+`ros2 bag info --sort` can sort topics, services, and actions by name,
+type, or recorded message count.
+Combine the size contribution option with verbose output to see each topic's
+contribution to the bag size:
 
 ```sh
-ros2 bag info -v --sort <criterion> --size-contribution <bag>
+ros2 bag info -v --size-contribution bag1
 ```
 
-### Set Rosbag2 log verbosity
+### Set bag log levels
 
-Both playback and recording accept `--log-level`:
+`ros2 bag play` and `ros2 bag record` accept `--log-level`:
 
 ```sh
-ros2 bag play <bag> --log-level debug
-ros2 bag record <topics...> --log-level debug
+ros2 bag play bag1 --log-level debug
 ```
 
-## Action Introspection
+## Client libraries and execution
 
-Inspect a running action from the CLI:
+### Callback Group Events Executor
+
+Lyrical adds `rclcpp::executors::EventsCBGExecutor`, an event-driven C++
+executor supporting multiple threads and multiple ROS time sources.
+Add your node to the executor before spinning it.
+
+```cpp
+#include <rclcpp/rclcpp.hpp>
+
+int main(int argc, char ** argv)
+{
+  rclcpp::init(argc, argv);
+  auto node = std::make_shared<rclcpp::Node>("example");
+  rclcpp::executors::EventsCBGExecutor executor;
+  executor.add_node(node);
+  executor.spin();
+  rclcpp::shutdown();
+}
+```
+
+For composable nodes, select the executor with `--executor-type events-cbg`
+on `component_container`:
 
 ```sh
-ros2 action echo <action_name>
+ros2 run rclcpp_components component_container --executor-type events-cbg
 ```
 
-Rosbag2 can record and replay action data. `rclcpp` also provides the generic
-action client support underlying generic action tooling. See
-[Rosbag2 and actions](references/rosbag2-actions.md) before building generic
-action inspection or replay workflows.
+Pass the same option through `args` in an XML launch file; see the
+[client libraries reference](references/client-libraries-execution.md) for the example.
 
-## Python Typing Quick Reference
+### Experimental Python executor
 
-`rclpy` publishers, subscriptions, services, actions, tasks, futures, and
-parameters support generic type annotations. Clients carry request and
-response types; action clients carry goal, result, and feedback types:
+`rclpy` offers an experimental `EventsExecutor` based on the event-driven C++ executor.
 
-```python
-client: Client[GetParameters.Request, GetParameters.Response]
-action: ActionClient[Fibonacci.Goal, Fibonacci.Result, Fibonacci.Feedback]
-future: Future[bool] = Future()
+### Numeric array parameter ranges
+
+In Lyrical, `rclcpp` applies parameter descriptor range constraints to each
+element of integer and double array parameters.
+This declaration accepts only even integers from 2 through 10 in `my_integer_array`:
+
+```cpp
+rcl_interfaces::msg::ParameterDescriptor descriptor;
+descriptor.integer_range.resize(1);
+auto & range = descriptor.integer_range.at(0);
+range.from_value = 2;
+range.to_value = 10;
+range.step = 2;
+node->declare_parameter("my_integer_array", std::vector<int64_t>{2, 4, 6, 8, 10}, descriptor);
 ```
 
-Use these parameters in application annotations and reusable APIs instead of
-erasing the ROS interface types. See
-[Client libraries and execution](references/client-libraries-execution.md) for
-executor and node-behavior changes that commonly accompany client-library
-updates.
+### Python generic annotations
 
-## Launch Path Composition
+Annotate service clients with request and response types, action clients with
+goal, result, and feedback types, and futures with their result type.
+The [client libraries reference](references/client-libraries-execution.md)
+contains the annotation example and subordinate-node behavior.
 
-`PathJoinSubstitution` accepts a list of strings or substitutions as one path
-component. Use a nested list when a filename combines a substituted basename
-and a literal suffix:
+## Interfaces and launch
+
+Use `nav_msgs/msg/Goals` to represent an array of navigation goals in a single message.
+`rosidl_rust` is included in the default interface code generators.
+The common image encodings include NV12, allowing images from
+hardware-accelerated decoders to carry that encoding directly.
+
+In `PathJoinSubstitution`, nest a list to concatenate strings and substitutions
+into one path component. With `model` set to `my_model`, this resolves to
+`robot_description/urdf/my_model.xacro`:
 
 ```python
 PathJoinSubstitution([
-    'robot_description', 'urdf',
-    [LaunchConfiguration('model'), '.xacro'],
+    'robot_description', 'urdf', [LaunchConfiguration('model'), '.xacro'],
 ])
 ```
-
-This avoids a separate concatenation helper. More interface and encoding
-changes are in [Interfaces and launch](references/interfaces-launch.md).
-
-## New Capability Checklist
-
-When the task touches these areas, account for the corresponding capability:
-
-- Use `rmw_test_fixture` and its provider implementation package for
-  RMW-specific communication isolation in tests.
-- Consider the experimental Python `EventsExecutor` when evaluating an
-  event-driven executor, but keep its experimental status explicit.
-- Use `nav_msgs/msg/Goals` when a message needs an array of navigation goals.
-- Permit NV12 in common-interface image encoding paths, especially for
-  hardware-decoder output.
-- Expect Rust interfaces to be generated by default because `rosidl_rust` is
-  in the default generator set.
-- Consider DDS topic instances when multiple logical objects should publish
-  updates on one topic.
-
-## Review Checklist
-
-Before finalizing ROS 2 changes:
-
-1. Verify the target platform tier, architecture, compiler, and language
-   minimums.
-2. Confirm the RMW implementation is supported on the selected platform and
-   that Fast DDS configuration uses the renamed profile environment variables.
-3. Replace deprecated CMake dependency calls without mixing CMake signature
-   styles.
-4. Remove unsupported dynamic `float128` types and avoid new Connext Micro
-   dependencies.
-5. Recheck subordinate-node client names and parameter access.
-6. Decide explicitly whether bag playback needs reception or publication
-   ordering, and handle a new output bag for every snapshot trigger.
-7. Apply concrete generic parameters to Python ROS entities where static
-   typing is part of the task.
-8. Treat the Python events executor as experimental in design and deployment
-   decisions.

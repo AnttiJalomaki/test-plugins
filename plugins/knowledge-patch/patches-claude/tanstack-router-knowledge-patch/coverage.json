@@ -2,27 +2,17 @@
   "patch": "tanstack-router-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-22T03:35:17Z",
+  "built_at": "2026-12-01T01:17:45Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "search-params": {
-      "kind": "unversioned",
+    "1.170.28": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "routing-and-rewrites": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "matching-and-reactivity": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "loading-and-ssr": {
+    "build-tooling-changelogs": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -32,17 +22,52 @@
       "codex": "gaps",
       "build": "included"
     },
+    "github-package-changelogs": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "loading-and-ssr": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "matching-and-reactivity": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "router-blog": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "router-docs": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "routing-and-rewrites": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "runtime-changelogs": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "build-tooling-changelogs": {
+    "search-params": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "1.170.28": {
+    "2026-09-tanstack-react-router-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-tanstack-react-router-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

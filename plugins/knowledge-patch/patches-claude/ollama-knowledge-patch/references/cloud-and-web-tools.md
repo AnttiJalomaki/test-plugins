@@ -1,87 +1,97 @@
 # Cloud models and web tools
 
-## Use cloud models through the local interface
+## Hosted inference and account access
 
-Cloud tags support the usual `run`, `pull`, `ls`, and `cp` commands, but their
-inference runs on ollama.com. Sign in before using them. Once a cloud tag is
-pulled, the local Ollama API and library clients address it like a local model.
+### Run cloud models through the local server
+
+Sign in with `ollama signin` and pull the full published cloud tag before calling the local chat API. Pass that same tag as `model` to `http://localhost:11434/api/chat` or to the Python or JavaScript chat client. Inference runs on the hosted service. Use `ollama signout` to stay signed out. [Cloud model usage](sources/ollama-cloud-models.md#usage-in-ollamas-api) and [sign-in commands](sources/ollama-cloud-models.md#signing-in-and-out)
+
+Set `CLOUD_MODEL` to a published cloud model tag. Some published tags end in `-cloud` within the tag, such as `<model>:<size>-cloud`.
 
 ```sh
 ollama signin
-ollama pull gpt-oss:120b-cloud
-curl http://localhost:11434/api/chat -d '{"model":"gpt-oss:120b-cloud","messages":[{"role":"user","content":"Hello"}],"stream":false}'
+ollama pull "$CLOUD_MODEL"
 ```
 
-To prohibit both cloud models and search, use the local-only controls described
-in [Local-only server operation](native-api-and-server.md#local-only-server-operation).
+### Cloud-only models without a default tag
 
-## Use search through the Claude integration
+Running `ollama run <name>` offers `<name>:cloud` when the model is cloud-only and publishes no default tag.
 
-An Ollama cloud model launched through the Claude integration can use parallel
-subagents and built-in web search. The Anthropic compatibility layer handles
-search, so this integration path needs neither a separate MCP server nor a
-second API key. If the agent does not delegate automatically, request parallel
-subagents explicitly.
+Attribution: `0.32.6`.
+
+### Register a Linux service key for hosted access
+
+On a standard Linux service installation, the public key is at `/usr/share/ollama/.ollama/id_ed25519.pub`. Add it to the account's Keys settings to let that server pull private models or run hosted models. [Key usage and registration](sources/ollama-faq.md#where-can-i-find-my-ollama-public-key) · [Public key paths](sources/ollama-faq.md#where-the-ollama-public-key-lives)
+
+### Cancellation of remote generation
+
+Starting in 0.40.7, disconnecting the client also cancels the request on the hosted service when the server routes it to a remote model. [Remote cancellation](sources/2026-10-ollama-ollama-release-notes.md#v0407)
+
+Attribution: `2026-10-ollama-ollama-release-notes`.
+
+## Built-in search and delegated work
+
+### Use built-in search from the terminal client and its subagents
+
+The terminal integration supports subagents with any hosted model. Explicitly ask the model to spawn subagents for work you want delegated. The Messages compatibility layer handles web searches for the main agent and its subagents, and cloud sign-in is sufficient to enable this search. [Subagents and web search](sources/ollama-claude-code-subagents-web-search.md)
 
 ```sh
-ollama launch claude --model minimax-m2.5:cloud
+ollama launch claude --model "$CLOUD_MODEL"
 ```
 
-```text
-Spawn subagents to inspect the authentication, payment, and notification flows in parallel.
-```
+### Web search limit per response
 
-## Call hosted web search
+Starting in 0.35.1, models using web search can perform up to ten searches per response, up from three. [Release notes](sources/2026-09-ollama-ollama-release-notes.md#v0351)
 
-Standalone search uses `POST https://ollama.com/api/web_search`. Create an
-account API key, send it as a bearer token, and provide `query`. Each result
-contains `title`, `url`, and `content`.
+Attribution: `2026-09-ollama-ollama-release-notes`.
+
+### Compressed cloud search results in chat
+
+Starting in 0.40.14, `/api/chat` decodes compressed responses from cloud web search. [Release notes](sources/2026-11-ollama-ollama-release-notes.md#v04014)
+
+Attribution: `2026-11-ollama-ollama-release-notes`.
+
+## Search, fetch, and tool loops
+
+### Call the hosted web search API
+
+Create an account API key and export it as `OLLAMA_API_KEY`. Search takes a `query` and returns a `results` array with `title`, `url`, and `content` in each entry. With Python or JavaScript client version 0.6.0 or later, use `ollama.web_search(query)` or `client.webSearch({ query })`, respectively. [Web search setup](sources/ollama-web-search.md#get-started)
 
 ```sh
-curl https://ollama.com/api/web_search \
-  -H "Authorization: Bearer $OLLAMA_API_KEY" \
-  -d '{"query":"what is ollama?"}'
+curl https://ollama.com/api/web_search   -H "Authorization: Bearer $OLLAMA_API_KEY"   -H 'Content-Type: application/json'   -d '{"query":"PostgreSQL 18 release notes"}'
 ```
 
-## Fetch and extract a page
+### Fetch page content by URL
 
-`POST https://ollama.com/api/web_fetch` accepts a URL and returns the page's
-`title`, extracted `content`, and discovered `links`.
+The hosted fetch endpoint takes a `url` and returns one page as an object with `title`, `content`, and `links`. Use the same bearer authentication as search. The SDK calls are `ollama.web_fetch(url)` in Python and `client.webFetch({ url })` in JavaScript. [Fetch examples](sources/ollama-web-search.md#fetching-page-results)
 
 ```sh
-curl https://ollama.com/api/web_fetch \
-  -H "Authorization: Bearer $OLLAMA_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"url":"https://ollama.com"}'
+curl https://ollama.com/api/web_fetch   -H "Authorization: Bearer $OLLAMA_API_KEY"   -H 'Content-Type: application/json'   -d '{"url":"https://www.postgresql.org/docs/18/release-18.html"}'
 ```
 
-## Pass client helpers directly to chat
+### Pass search and fetch helpers directly to chat
 
-Python and JavaScript clients from version 0.6 expose
-`web_search`/`webSearch` and `web_fetch`/`webFetch`. The helpers can be passed
-directly as chat tools. Give a standalone search agent roughly 32K tokens of
-context or more because result content can be large.
+In Python, pass the imported callables as `tools=[web_search, web_fetch]` to `chat()`, including with a local tool-capable model. Append the assistant message to history, dispatch its tool calls, then send each result as a message with `role="tool"`, `tool_name` set to the called function name, and a string in `content`. Allow roughly 32,000 context tokens when possible because search and fetch can return thousands of tokens. [Search agent example](sources/ollama-web-search.md#building-a-search-agent)
 
-```python
-from ollama import chat, web_fetch, web_search
+### Expose search and fetch through MCP
 
-response = chat(
-    model="qwen3:4b",
-    messages=[{"role": "user", "content": "What is Ollama's new engine?"}],
-    tools=[web_search, web_fetch],
-    think=True,
-)
-```
-
-## Expose search and fetch through MCP
-
-Ollama's Python MCP server can expose both helpers to stdio MCP clients. A
-Codex client can start the server script with `uv` and inject the API key in
-the server environment.
+Run the Python server script `web-search-mcp.py` over stdio with `uv run` and set `OLLAMA_API_KEY` in the server's environment. In the JSON settings shown in the source, configure an `mcpServers` entry with `"type": "stdio"` and the same command, arguments, and environment as the TOML example. [MCP configuration](sources/ollama-web-search.md#mcp-server-model-context-protocol-server)
 
 ```toml
 [mcp_servers.web_search]
 command = "uv"
-args = ["run", "path/to/web-search-mcp.py"]
-env = { "OLLAMA_API_KEY" = "your_api_key_here" }
+args = ["run", "/path/to/web-search-mcp.py"]
+env = { OLLAMA_API_KEY = "your_api_key_here" }
+```
+
+## Disable cloud features
+
+### Disable cloud models and web search
+
+Set `disable_ollama_cloud` in `~/.ollama/server.json` or set `OLLAMA_NO_CLOUD=1` in the server environment. Restart the server and look for `cloud disabled: true` in the logs. [Local-only mode](sources/ollama-faq.md#how-do-i-disable-ollamas-cloud-features)
+
+```json
+{
+  "disable_ollama_cloud": true
+}
 ```

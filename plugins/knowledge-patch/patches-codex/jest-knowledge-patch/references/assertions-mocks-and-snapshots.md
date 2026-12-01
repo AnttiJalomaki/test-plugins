@@ -1,148 +1,115 @@
 # Assertions, mocks, and snapshots
 
-Use this reference for equality semantics, matcher typing, data-driven tests,
-mock generation, resource-managed spies, custom serialization, and snapshot
-review.
+## Mock calls and TypeScript types
 
-## Object matcher semantics
+### Removed public mock types
 
-Object matchers such as `toEqual` and `objectContaining` ignore non-enumerable
-properties by default. If a test must compare one, expose it through an
-enumerable representation or assert the property descriptor directly.
+Source: `30-guide`.
 
-Equality checks include symbol-keyed properties:
+`MockFunctionMetadata`, `MockFunctionMetadataType`, and `SpyInstance` were removed from the public API. Use `jest.Spied<typeof target.method>` to annotate a spy on `target.method`.
 
-```js
-const key = Symbol('key');
-expect({[key]: 1}).not.toEqual({[key]: 2});
-```
+### Mock path casing
 
-This can turn an old passing comparison into a failure when symbol values
-differ.
+Source: `30-guide`.
 
-## Called-with matcher types
+The path passed to `jest.mock()` must match the file's casing, including on case-insensitive file systems. For `filename.js`, use `jest.mock('./filename.js')`.
 
-TypeScript infers parameter types for the `CalledWith` matcher family from the
-mocked function. An assertion with an impossible argument list can become a
-compile-time error even when runtime matcher behavior has not changed.
+### Mock return values by argument
 
-Fix either the assertion or the mock signature according to the real callable
-contract. Do not cast away the error merely to preserve an invalid
-expectation.
+Source: `changelog`.
 
-## Strict equality and subset matching
+`mockFn.whenCalledWith(...args)` configures return values for calls with matching arguments. The argument list accepts asymmetric matchers, as in `mockFn.whenCalledWith(expect.any(String))`.
 
-In `30.4.0`, `toStrictEqual` no longer fails only because a value produced by
-`structuredClone` has a cross-realm constructor.
+### Promise-returning mock overloads
 
-`toMatchObject` and internal subset matching no longer throw on exotic
-iterables. Re-evaluate tests that expected matcher infrastructure to throw;
-assert the iterable's contents or mismatch instead.
+Source: `changelog`.
 
-## Snapshot and formatter changes
+The types for `mockResolvedValue()` and `mockRejectedValue()` account for Promise-returning overloads even when a later overload returns a non-Promise value.
 
-Snapshot output may change in several independent ways:
+### Exported matcher type (30.0.4)
 
-- serialized errors include their `cause`;
-- React empty-string children are omitted;
-- `ArrayBuffer` and `DataView` use human-readable formatting;
-- React 19 values are supported by `pretty-format`;
-- snapshots containing Jest's deprecated `goo.gl` documentation URL need the
-  full URL.
+Source: `30.0.0`.
 
-Update snapshots only after identifying which rule caused each diff. Error
-causes may reveal useful nested failures and should not be stripped merely to
-stabilize text.
+TypeScript matcher integrations can import the `Inverse` type from `expect` to describe a `.not` branch.
 
-## Custom serialization
+### Matcher and function parameter types
 
-A custom object can define static `SERIALIZABLE_PROPERTIES` to restrict which
-properties Jest uses in snapshots and matcher error output.
+Source: `changelog`.
 
-Use this when the object's full property set is noisy, unstable, private, or
-cyclic. Keep the list representative of observable state so matcher messages
-remain diagnostic.
+TypeScript integrations can import `AsymmetricMatcher` and `FunctionParameters` from `@jest/expect-utils`.
 
-## Auto-restoring spies
+## Assertions and expected failures
 
-In environments with explicit resource management, declare a spy with `using`
-to restore it automatically at block exit:
+### Error instances in toThrow
 
-```ts
-{
-  using warnSpy = jest.spyOn(console, 'warn');
-  // assertions
-}
-```
+Source: `30.0.0`.
 
-This scopes restoration to the block, including abrupt exits. It does not
-replace explicit cleanup for other mocks or resources.
+When `toThrow` takes an instance of a custom error, a thrown error with the same message must also be an instance of that error class.
 
-## Auto-generated mock hook
+### Comparing structured clones
 
-`jest.onGenerateMock()` registers a callback for each automatically generated
-mock. The callback receives the module path and current mock, and it must
-return the possibly modified mock:
+Source: `30.4.0`.
 
-```js
-jest.onGenerateMock((modulePath, moduleMock) => {
-  if (modulePath.includes('Database')) {
-    moduleMock.connect = jest.fn();
-  }
-  return moduleMock;
-});
-```
+`toStrictEqual` can compare `structuredClone()` results across realms without failing solely because their constructors came from different realms.
 
-Keep callbacks deterministic. When registering multiple callbacks, preserve
-the incoming changes by modifying or replacing the current `moduleMock` and
-returning the result.
+### Assertion error identity
 
-## Data-driven title numbering
+Source: `30.4.0`.
 
-`%$` in a `test.each` title expands to the test case's sequence number:
+Test-file imports of `expect` or `@jest/expect` now share the same `JestAssertionError` class as the global `expect`.
 
-```js
-test.each(cases)(
-  'case %$ works',
-  value => expect(value).toBeDefined(),
-);
-```
+### Snapshot assertions in expected-failure tests
 
-Use it when values alone do not make duplicate or large tables easy to
-identify in reports.
+Source: `30.0.0`.
 
-## Readonly each tables
+A failing snapshot assertion can satisfy `test.failing` under `jest-circus`.
 
-Type definitions accept readonly tables, including `as const`, and infer
-callback arguments more accurately for both `test.each()` and
-`describe.each()`:
+## Snapshot refresh and formatting
 
-```ts
-const cases = [[1, 2, 3]] as const;
+### Refreshing snapshots after upgrading
 
-test.each(cases)('%i + %i = %i', (a, b, total) => {
-  expect(a + b).toBe(total);
-});
-```
+Source: `release-blog`.
 
-Preserve readonly input rather than widening it solely to satisfy the test
-API.
+Jest 30 replaces the `goo.gl` link in snapshot file headers. Run `npx jest --updateSnapshot` across the suite to refresh existing snapshot files, even when the serialized values are unchanged.
 
-## Assertion review checklist
+### Error causes in snapshots
 
-- Replace removed aliases before debugging semantic differences.
-- Decide explicitly whether non-enumerable properties matter.
-- Include symbol-keyed state in equality expectations.
-- Fix called-with arguments that violate the mock signature.
-- Revisit cross-realm `structuredClone` expectations.
-- Assert exotic iterable behavior rather than matcher crashes.
-- Attribute every snapshot diff to a formatter rule.
-- Preserve useful error `cause` information.
-- Use `SERIALIZABLE_PROPERTIES` only for intentional projections.
-- Scope spies with `using` where resource management is supported.
-- Return a mock from every `onGenerateMock` callback.
-- Use `%$` when data-table cases need stable report numbers.
-- Keep readonly `each` tables readonly.
+Source: `30-guide`.
 
-Symbol equality and readonly-table support were first recorded in `30.0.0`;
-later matcher robustness and formatter work is recorded in `30.4.0`.
+Snapshots of an `Error` now include its `cause` when present.
+
+### Empty React children in snapshots
+
+Source: `30-guide`.
+
+The React snapshot serializer omits children whose value is an empty string.
+
+### Buffer and view formatting
+
+Source: `30-guide`.
+
+Snapshots using `pretty-format` now show `ArrayBuffer` and `DataView` values in a human-readable format. Review the new output when updating affected snapshots.
+
+### React 19 formatting
+
+Source: `30.4.0`.
+
+`pretty-format` supports React 19 values in snapshot and diagnostic output.
+
+### Custom object serialization
+
+Source: `30-guide`.
+
+Use the matcher utilities' `SERIALIZABLE_PROPERTIES` hook to specify which properties of a custom object appear in snapshots and assertion errors. [Jest documentation](https://jestjs.io/docs/next/expect#serializable_properties)
+
+### Prettier 3 for inline snapshots
+
+Source: `30.0.0`.
+
+Jest's inline snapshot formatter supports Prettier 3.
+
+### Snapshot utilities for tooling
+
+Source: `30.0.0`.
+
+Jest provides shared snapshot utilities for tooling in `@jest/util-snapshot`.

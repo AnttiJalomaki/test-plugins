@@ -1,149 +1,204 @@
 # Tooling API, Problems API, and Build Logic
 
-## Resolve files from settings
+## Tooling models, execution, and synchronization
 
-Since `8.13.0`, `ProjectLayout.settingsDirectory` exposes the directory containing `settings.gradle` or `settings.gradle.kts`. Use it for build-wide files instead of reaching through `rootProject`:
+### Stable Tooling API streamed values (8.13.0)
 
-```kotlin
-val versionFile = layout.settingsDirectory.file("version.txt")
-```
+The asynchronous build-action API is now stable. Register a `StreamedValueListener` through `BuildActionExecuter.setStreamedValueListener(...)` on the client and call `BuildController.send(Object)` in the build action.
 
-## Inspect artifact transforms
+### Resilient Tooling API sync (9.7.1)
 
-Since `8.13.0`, the `artifactTransforms` report lists every transform registered in a project, including action type, cacheability, and input/output attributes:
+Use the incubating `BuildController.fetch(...)` to retrieve available tooling models with structured failures. A failing sync can still deliver discovered projects, resolved Kotlin DSL script classpaths and imports, and models for healthy included builds or `buildSrc` to intermediate result handlers before reporting the operation as failed.
 
-```text
-./gradlew artifactTransforms
-```
+### Gradle DSL base-script model (8.14)
 
-Use it to inspect plugin registrations and diagnose ambiguous transforms.
+The `GradleDslBaseScriptModel` is available on the 8.14 line starting with 8.14.4.
 
-## Stream Tooling API values
+### Independent Tooling API parallelism (9.4.0)
 
-Since `8.13.0`, asynchronous client streaming is stable and covered by Gradle's compatibility guarantees. The promoted surface is:
-
-- `BuildActionExecuter.setStreamedValueListener(StreamedValueListener)`
-- `StreamedValueListener`
-- `BuildController.send(Object)`
-
-Use streamed values for incremental results from long-running build actions.
-
-## Attach structured problem data
-
-### Producer-side data
-
-Since `8.14.0`, `ProblemSpec.additionalData(...)` accepts typed arbitrary data. The data can contain Provider API properties, bean-style fields, collections, and nested objects. Define the model as an interface extending `AdditionalData`:
-
-```java
-public interface SomeData extends AdditionalData {
-    Property<String> getSome();
-    List<String> getNames();
-    void setNames(List<String> names);
-}
-
-problem.additionalData(SomeData.class, data -> {
-    data.getSome().set("some");
-    data.setNames(Collections.singletonList("moreData"));
-});
-```
-
-### Tooling API views
-
-Also since `8.14.0`, consumers can call `CustomAdditionalData.get(Class)` with a view interface matching the producer's model. This returns structured data without parsing a serialized payload:
-
-```java
-SomeDataView data = problem.getAdditionalData().get(SomeDataView.class);
-String value = data.getSome();
-```
-
-Keep producer and view property shapes aligned.
-
-## Render and locate problems
-
-### Console rendering
-
-Since `9.3.0`, `--warning-mode=all` renders relevant structured Problems API entries in the console with their build location while retaining the link to the HTML Problems report:
-
-```text
-./gradlew test --warning-mode=all
-```
-
-### Large problem sets
-
-Since `9.7.0`, Gradle attaches source locations to as many as 2,050 problems per build. The first 50 keep full stack traces; the next 2,000 use cheaper location capture. `--warning-mode=all` removes this limit. Beyond the first 50, locations stop at the originating script instead of retaining the complete call chain.
-
-## Control Tooling API execution
-
-### Parallelism
-
-Since `9.4.0`, `org.gradle.tooling.parallel` controls parallel Tooling API actions independently of build task parallelism. When unset, it inherits `org.gradle.parallel`:
+Set `org.gradle.tooling.parallel` in `gradle.properties` to control Tooling API actions such as IDE sync independently of task execution. When unset, it takes the value of `org.gradle.parallel`.
 
 ```properties
 org.gradle.tooling.parallel=true
 org.gradle.parallel=false
 ```
 
-### Version and help models
+### Tooling API version and help output (9.4.0)
 
-Since `9.4.0`, `BuildEnvironment.getVersionInfo()` returns the exact `gradle --version` output without starting a daemon. The `Help` model returns rendered `gradle --help` text:
+`BuildEnvironment.getVersionInfo()` returns the exact `gradle --version` text without starting a daemon. The new `org.gradle.tooling.model.build.Help` model returns the `gradle --help` text through `getRenderedText()`.
 
 ```java
-String version = connection
-    .getModel(BuildEnvironment.class)
-    .getVersionInfo();
-String help = connection
-    .getModel(Help.class)
-    .getRenderedText();
+String version = connection.getModel(BuildEnvironment.class).getVersionInfo();
+String help = connection.getModel(Help.class).getRenderedText();
 ```
 
-## Author Gradle plugins
+### Relative project directories in the Tooling API (9.5.1)
 
-### Default plugin IDs
+Tooling API clients can use relative project directory paths again in Gradle 9.5.1. [Gradle issue #37797](https://github.com/gradle/gradle/issues/37797)
 
-Since `9.4.0`, with `java-gradle-plugin`, a plugin registration uses its registration name as its ID unless `id` is set explicitly:
+### Isolated Tooling API build system properties (7.6.5)
 
-```kotlin
-gradlePlugin {
-    plugins {
-        register("my.plugin-id") {
-            implementationClass = "my.PluginClass"
-        }
+`LongRunningOperation.withSystemProperties(Map)` supplies an isolated set of system properties to the build. Use it when the Tooling API client runs in a JVM with unrelated settings.
+
+### Tooling API native access on Java 24 (8.14)
+
+Enable native access at startup in the JVM hosting the Tooling API client when it runs on Java 24. The client uses JNI.
+
+## Tooling API test selection and failures
+
+### Selecting tests within a task through the Tooling API (7.6.5)
+
+Call `TestLauncher.withTestsFor` and select a test task with `forTaskPath`. The task's selection supports classes, methods, packages, and patterns.
+
+```java
+connection.newTestLauncher()
+    .withTestsFor(specs -> specs.forTaskPath(":test").includePackage("org.example"))
+    .run();
+```
+
+### Running additional tasks with selected tests (7.6.5)
+
+Use `TestLauncher.forTasks(...)` to run regular tasks in the same invocation as selected tests.
+
+```java
+connection.newTestLauncher()
+    .withTaskAndTestClasses(":integTest", java.util.Collections.singletonList("org.MyTest"))
+    .forTasks(":startDB")
+    .run();
+```
+
+### Tooling API assertion and framework failures (7.6.5)
+
+A test progress listener can distinguish `TestAssertionFailure` and `TestFrameworkFailure` in `FailureResult.getFailures()`. If the test framework supplies expected and actual values, `TestAssertionFailure` exposes them.
+
+## Structured Problems API data and groups
+
+### Structured data in the Problems API (8.14)
+
+Attach a typed payload with `ProblemSpec.additionalData(Data.class, action)`, where `Data` is an interface extending `org.gradle.api.problems.AdditionalData`. The payload can include Gradle properties, ordinary bean properties, collections, and nested objects created with `ObjectFactory.newInstance(...)`.
+
+```java
+import org.gradle.api.problems.AdditionalData;
+import org.gradle.api.problems.ProblemId;
+import org.gradle.api.problems.Problems;
+import org.gradle.api.provider.Property;
+
+public final class Diagnostics {
+    public interface Data extends AdditionalData {
+        Property<String> getRule();
+    }
+
+    public static void report(Problems problems, ProblemId id) {
+        problems.getReporter().report(id, spec ->
+            spec.additionalData(Data.class, data -> data.getRule().set("missing-input")));
     }
 }
 ```
 
-### Published-plugin validation
+### Typed problem data in Tooling API clients (8.14)
 
-Since `9.4.0`, applying `com.gradle.plugin-publish`, `ivy-publish`, or `maven-publish` enables stricter plugin validation automatically. Local plugins in `buildSrc` and included builds are exempt. Other plugin projects can opt in:
+Read structured payloads with `CustomAdditionalData.get(View.class)`. Define a client-side getter interface matching the reported fields. A build-side `Property<String>` is exposed as a `String`, and nested payloads can use nested view types.
+
+```java
+interface DiagnosticView {
+    String getRule();
+}
+
+// In the client, for a problem carrying the payload:
+var data = (CustomAdditionalData) problem.getAdditionalData();
+String rule = data.get(DiagnosticView.class).getRule();
+```
+
+### Predefined Problems API groups (2026-11-gradle-gradle-release-notes)
+
+Gradle 9.9 provides predefined Problems API groups that plugins can reuse to categorize the problems they report.
+
+## Problem locations and console reporting
+
+### Problems API entries in the console (9.3.0)
+
+Use `--warning-mode=all` to show relevant Problems API entries in the console alongside the link to the HTML report.
+
+```sh
+./gradlew test --warning-mode=all
+```
+
+### Source locations for large problem sets (9.7.1)
+
+Gradle captures full traces for the first 50 problems and source locations for up to 2,000 more by default. Use `--warning-mode=all` to capture a location for every problem, with shortened traces after the first 50.
+
+### Linked problem locations in build output (2026-09-gradle-gradle-release-notes)
+
+Gradle can link problem locations in build output so you can jump to the location associated with a diagnostic.
+
+### Suppressing the Problems report link (9.4.0)
+
+Set `org.gradle.warning.mode=none` in `gradle.properties` to omit the Problems HTML report link from console output. Gradle still generates the report.
+
+## Task properties and build layout
+
+### Settings directory access and API stability
+
+(8.13.0)
+
+Use `layout.settingsDirectory.file("version.txt")` from any project in the build to resolve a shared file beside `settings.gradle(.kts)`.
+
+(9.4.0)
+
+`ProjectLayout.getSettingsDirectory()` is now stable and covered by Gradle's backward compatibility policy.
+
+### Enum keys in nested task inputs (8.14)
+
+An `@Nested` map property can use a concrete enum as its key type, such as `Map<Mode, Options>`.
+
+### Integer task options (7.6.5)
+
+Declare a command-line task option on a `Property<Integer>` getter. With the declaration below, pass the value as `./gradlew retryJob --retry-count=3`.
+
+```java
+@Option(option = "retry-count", description = "Maximum retry count")
+public abstract Property<Integer> getRetryCount();
+```
+
+### Validation of `@Optional` task properties (9.6.0)
+
+`validatePlugins` now explains that a property annotated only with `@Optional` needs an input or output annotation, or `@Internal` if Gradle should ignore it. It reports a dedicated error for combining `@Internal` and `@Optional`. Remove `@Optional` from such properties.
+
+## Plugin authoring and Kotlin DSL accessors
+
+### Default plugin IDs (9.4.0)
+
+With `java-gradle-plugin`, a plugin declaration's `id` defaults to its registration name. Set `id` explicitly to override it.
 
 ```kotlin
-tasks.validatePlugins {
-    enableStricterValidation = true
+gradlePlugin {
+    plugins.register("com.example.greeting") {
+        implementationClass = "com.example.GreetingPlugin"
+    }
 }
 ```
 
-### Plugin Publishing plugin 2.0
+### Stricter validation for published plugins (9.4.0)
 
-Since `9.1.0`, Plugin Publishing plugin 2.0.0 supports Configuration Cache and exposes configuration through the Provider API. It requires Gradle 7.4 or newer. Signed publications require Gradle 8.1.1 or newer for full Configuration Cache compatibility.
+Plugin projects using `com.gradle.plugin-publish`, `ivy-publish`, or `maven-publish` enable stricter validation by default, including checks for missing task input annotations. Local plugins can opt in with `tasks.validatePlugins { enableStricterValidation = true }`.
 
-### `compileOnly` accessors in precompiled scripts
+### Compile-only plugins in precompiled Kotlin scripts (9.1.0)
 
-Since `9.1.0`, precompiled Kotlin script plugins can apply and configure plugins supplied as `compileOnly` dependencies, including their type-safe extension accessors.
+A precompiled Kotlin script plugin can apply a plugin declared as a `compileOnly` dependency of its build logic and use the plugin's generated type-safe accessors. The applied plugin still needs to be available on the runtime classpath.
 
-### Type-safe accessors in Settings plugins
+### Type-safe accessors in precompiled Kotlin settings plugins (9.5.0)
 
-Since `9.5.0`, precompiled `*.settings.gradle.kts` plugins receive generated type-safe accessors when the convention-plugin build applies `kotlin-dsl`:
+Apply `kotlin-dsl` in the convention plugin build to generate type-safe accessors in `*.settings.gradle.kts` files. For example, with the Develocity plugin on the convention build's classpath, configure its settings extension as follows.
 
 ```kotlin
 // build-logic/build.gradle.kts
-plugins {
-    `kotlin-dsl`
-}
+plugins { `kotlin-dsl` }
+```
 
-// build-logic/src/main/kotlin/conventions.settings.gradle.kts
-plugins {
-    id("com.gradle.develocity")
-}
+```kotlin
+// build-logic/src/main/kotlin/my-settings-convention.settings.gradle.kts
+plugins { id("com.gradle.develocity") }
+
 develocity {
     buildScan {
         publishing.onlyIf { false }
@@ -151,54 +206,95 @@ develocity {
 }
 ```
 
-## Work with Groovy DSL lazy properties
+### Stable Kotlin DSL helpers (9.0.0-update-2)
 
-Since `9.6.1`, Groovy assignment coerces a string to `Property<File>`, `RegularFileProperty`, or `DirectoryProperty`, resolving the string relative to the project directory. A scalar or array can be assigned to `ListProperty<T>` or `SetProperty<T>`:
+Selected Kotlin DSL `invoke` overloads are now stable, including dependency and constraint declarations through a `NamedDomainObjectProvider<Configuration>` and provider-backed dependency declarations with configuration actions. The `DependencyHandler.create(String, action)`, `PluginDependenciesSpec.embeddedKotlin(module)`, and `GroovyBuilderScope.hasProperty(name)` helpers are also stable.
 
-```groovy
-task.workingDir = '../my-build'
-task.filter.includePatterns = 'Foo'
-task.filter.includePatterns = ['Foo', 'Bar'] as String[]
-```
+## Scala, ANTLR, and Groovydoc
 
-## Eliminate implicit parent-project lookup
+### Explicit Scala version (8.13.0)
 
-Since `9.6.1`, Groovy DSL property or method references that fall through to a parent project are deprecated. So are `findProperty()`, `property()`, and `hasProperty()` when their result comes from a parent. This lookup is scheduled for removal in Gradle 10.
-
-After replacing those references with explicit ownership, enable the preview to reject accidental parent lookup:
+The `scala` and `scala-base` plugins accept an explicit Scala 2 or 3 version through `scala.scalaVersion` and use it to resolve Scala toolchain dependencies. With the `scala` plugin, this also removes the need to declare the Scala standard library explicitly.
 
 ```kotlin
-// settings.gradle.kts
-enableFeaturePreview("NO_IMPLICIT_LOOKUP_IN_PARENT_PROJECTS")
+plugins {
+    id("scala")
+}
+
+repositories {
+    mavenCentral()
+}
+
+scala {
+    scalaVersion = "3.6.3"
+}
 ```
 
-## Guard Gradle API integrations
+### ANTLR 4 generated package (9.1.0)
 
-For the `9.0.0-upgrade`:
-
-- A class extending a Gradle-provided class with `@Inject` getters must be abstract.
-- `ConfigurationVariant.getDescription()` returns `Property<String>` instead of `Optional<String>`.
-- `ComponentIdentifier` handling must accept `RootComponentIdentifier` and future unknown subtypes.
-- Public nullability uses JSpecify; Kotlin generic bounds and nullable arguments are checked more precisely.
-
-## Lock collection membership
-
-Since `9.5.0`, plugin authors can call `DomainObjectCollection.disallowChanges()` to prevent later additions and removals without realizing lazy entries. The objects inside the collection remain mutable:
+In an ANTLR 4 build, `AntlrTask.packageName` sets the generator package and adjusts the output directory to match. Passing `-package` directly is deprecated and becomes an error in Gradle 10.0.0.
 
 ```kotlin
-val items = objects.domainObjectContainer(MyType::class)
-val main = MyType("main")
-items.add(main)
-items.disallowChanges()
-main.setFoo("bar")
+tasks.named<AntlrTask>("generateGrammarSource") {
+    packageName = "com.example.generated"
+}
 ```
 
-## Diagnostics checklist
+### ANTLR generated source wiring (9.1.0)
 
-- Use `artifactTransforms` before changing transform attributes or registrations.
-- Stream high-volume Tooling API results rather than collecting one large object.
-- Keep custom problem producer and consumer view interfaces structurally aligned.
-- Use `--warning-mode=all` when source locations are missing from a large problem set.
-- Set Tooling API parallelism explicitly when it should differ from task parallelism.
-- Check generated plugin IDs and validation behavior whenever publishing plugins are applied.
-- Enable the no-parent-lookup preview only after resolving implicit Groovy references.
+The Java source set automatically follows changes to the ANTLR output directory. Tasks consuming that source set now depend on grammar generation.
+
+### ANTLR task discovery (9.2.0)
+
+`./gradlew tasks` now lists `generateGrammarSource` and `generateTestGrammarSource` under `Antlr tasks`.
+
+### Groovydoc Java toolchain and worker heap (9.7.1)
+
+`Groovydoc` uses the project's configured Java toolchain by default. Override its launcher per task and use the incubating `maxMemory` property to size the worker heap.
+
+```kotlin
+tasks.named<Groovydoc>("groovydoc") {
+    javaLauncher.set(javaToolchains.launcherFor {
+        languageVersion.set(JavaLanguageVersion.of(21))
+    })
+    maxMemory = "1g"
+}
+```
+
+## Build logic and compilation compatibility fixes
+
+### Multi-release JAR compatibility (7.6.5)
+
+Gradle 7.6.4 fixes 7.6.3 failures with plugins packaged as multi-release JARs and with incremental compilation when a compile classpath contains a multi-release JAR with Java 21 classes.
+
+### Process stream compatibility (9.7.1)
+
+Gradle 9.7.1 restores `BaseExecSpec` stream behavior to its API contract after the 9.7.0 regression. [Gradle issue #38787](https://github.com/gradle/gradle/issues/38787)
+
+### KAPT classpath isolation (9.7.1)
+
+Gradle 9.7.1 fixes the leak of Gradle's bundled ANTLR into the KAPT classpath. [Gradle issue #38791](https://github.com/gradle/gradle/issues/38791)
+
+### Transformer compatibility (9.7.1)
+
+Gradle 9.7.1 restores compatibility for working `Transformer` implementations affected by 9.7.0. [Gradle issue #38792](https://github.com/gradle/gradle/issues/38792)
+
+### Ant task classpath isolation (9.7.1)
+
+Gradle 9.7.1 restores classpath isolation for `ant.taskdef` with an explicit classpath. Gradle 9.7.0 resolved task classes parent-first against its bundled JARs. [Gradle issue #38861](https://github.com/gradle/gradle/issues/38861)
+
+### Kotlin DSL task option annotation arguments (9.7.1)
+
+Gradle 9.7.1 restores compatibility with the earlier `@Option` argument order in `build.gradle.kts`. [Gradle issue #38873](https://github.com/gradle/gradle/issues/38873)
+
+### Non-UTF-8 C sources (9.3.1)
+
+Gradle 9.3.1 restores compilation of C sources encoded in formats other than UTF-8. [Gradle issue #36399](https://github.com/gradle/gradle/issues/36399)
+
+### Supplementary Unicode characters in filenames (9.3.1)
+
+Gradle can copy files and cache build outputs whose names contain characters outside the Unicode Basic Multilingual Plane. [Gradle issue #789](https://github.com/gradle/gradle/issues/789) · [Gradle issue #36387](https://github.com/gradle/gradle/issues/36387)
+
+### Circular `shouldRunAfter` constraints (9.2.1)
+
+Circular `shouldRunAfter` task ordering constraints no longer cause an `ArrayIndexOutOfBoundsException`. [Gradle issue #35522](https://github.com/gradle/gradle/issues/35522)

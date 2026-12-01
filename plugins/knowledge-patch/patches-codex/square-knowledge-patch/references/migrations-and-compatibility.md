@@ -1,81 +1,39 @@
 # Migrations and compatibility
 
-## Customer cards
+## Retired payment and customer interfaces
 
-With Square API version `2025-01-23`, `Customer.cards` is retired. Enumerate
-cards with `ListCards?customer_id=...` and gift cards with
-`ListGiftCards?customer_id=...`.
+### Transactions API write retirement (2026-09-square-release-notes)
 
-`CreateCustomerCard` and `DeleteCustomerCard` remain deprecated. No retirement
-date is specified for them here.
+The Transactions API retired `Charge`, `CreateRefund`, `CaptureTransaction`, and `VoidTransaction` and still supports reads for historical transaction data. Use the Payments API for payment processing and the Refunds API for refunds. [Transactions API migration](https://developer.squareup.com/docs/payments-api/migrate-from-transactions-api)
 
-## Reader SDK and Mobile Authorization
+### Offline payment request retirement (connect-api-2025)
 
-Reader SDK and its Mobile Authorization API were scheduled for retirement on
-December 31, 2025. Migrate to Mobile Payments SDK, which has its own
-authorization methods.
+Remove `offline_payment_details` from `CreatePayment` requests. Its retirement date was set for November 19, 2025.
 
-## Rewritten language SDKs
+### Customer card listing (connect-api-2025)
 
-The rewritten SDK generations are:
+API version 2025-01-23 retired `Customer.cards`. List a customer's cards with `ListCards` and their gift cards with `ListGiftCards`, passing `customer_id=CUSTOMER_ID` in either request. [Customer card migration](https://developer.squareup.com/docs/customers-api/what-it-does#deprecated-createcustomercard-endpoint)
 
-- Node.js 40
-- PHP 41
-- Java 44
-- .NET 41
-- Python 42
-- Ruby 44
+### Loyalty reward details (connect-api-2025)
 
-These generations change class and method shapes and add auto-pagination.
-Integrations should follow the respective migration guides for ongoing API
-updates.
+After the retirement of `LoyaltyProgramRewardTier.definition`, use `pricing_rule_reference` to look up a tier's discount details. [Reward tier discounts](https://developer.squareup.com/docs/loyalty-api/loyalty-rewards#get-discount-details)
 
-Node.js uses native `fetch`. Python supports Pydantic validation and
-`ApiError`-derived exceptions with Python 3.8+. Ruby requires 3.1+. As of
-June, every webhook payload has a corresponding SDK object.
+## SDK migration and webhook objects
 
-## Webhook retries
+### Reader SDK and Mobile Authorization retirement (connect-api-2025)
 
-The final retry policy is at most 11 retries over 24 hours for webhook
-subscriptions on every Square API version. It supersedes the January policy of
-19 retries over 48 hours.
+The Reader SDK and its Mobile Authorization API were scheduled for retirement on December 31, 2025. Migrate to the Mobile Payments SDK and use its own authorization methods. [Mobile Payments SDK migration](https://developer.squareup.com/docs/mobile-payments-sdk/migrate)
 
-## Labor scheduling and Timecard migration
+### SDK rewrites (connect-api-2025)
 
-Beta scheduling provides these operations for draft and published schedules:
+The rewritten releases start at Node.js `40.0.0`, PHP `41.0.0.20250220`, Java `44.0.0.20250319`, .NET `41.0.0`, Python `42.0.0.20250416`, and Ruby `44.0.0.20250820`. They add auto-pagination and require integration code migration for future API updates. Node.js switches from Axios to native `fetch`, Python requires 3.8 or later and raises `ApiError` subclasses with Pydantic support, and Ruby requires 3.1 or later.
 
-- `CreateScheduledShift`
-- `UpdateScheduledShift`
-- `PublishScheduledShift`
-- `BulkPublishScheduledShifts`
-- `RetrieveScheduledShift`
-- `SearchScheduledShifts`
+### SDK webhook payload objects (connect-api-2025)
 
-All `Shift` endpoints, types, and webhooks are deprecated in favor of
-`Timecard` equivalents for create, update, delete, retrieve, and search.
-`GetShift` becomes `RetrieveTimecard`.
+The SDKs released with API version 2025-06-18 provide an associated SDK object for every webhook payload.
 
-## Offline payment details
+## Labor migration
 
-`CreatePayment.offline_payment_details` was deprecated in August and was
-scheduled for retirement on November 19, 2025.
+### Timecard migration (connect-api-2025)
 
-## Loyalty reward definitions
-
-`LoyaltyProgramRewardTier.definition` is retired. Resolve reward discount
-details through `pricing_rule_reference` instead.
-
-## Cross-location inventory movement
-
-As of Square version `2026-07-15`, cross-location movement is an `ADJUSTMENT`
-with `from_location_id` and `to_location_id`.
-
-The following are retired:
-
-- `TRANSFER`
-- `InventoryTransfer`
-- `RetrieveInventoryTransfer`
-- `InventoryAdjustment.location_id`
-
-Responses expose the `UNTRACKED` state plus Square-generated inferred and
-component adjustments.
+Replace deprecated Labor `Shift` types and webhooks with `Timecard` equivalents and move GraphQL reads from `shifts` to `timecards`. Replace `CreateShift`, `UpdateShift`, `DeleteShift`, `GetShift`, and `SearchShifts` with `CreateTimecard`, `UpdateTimecard`, `DeleteTimecard`, `RetrieveTimecard`, and `SearchTimecards`, respectively. [Labor migration](https://developer.squareup.com/docs/labor-api/what-it-does#migration-notes)

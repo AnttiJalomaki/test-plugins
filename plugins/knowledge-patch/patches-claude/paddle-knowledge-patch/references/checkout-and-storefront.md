@@ -1,92 +1,61 @@
 # Checkout and Storefront
 
-## Express, upsell, and recovery checkout
+## Checkout payment availability
 
-Express checkout prioritizes Apple Pay on mobile. It prioritizes Google Pay on
-Android and Chrome.
+Price and transaction previews show which payment methods are valid for the items and location. Restrict the methods when opening a checkout and handle checkout payment errors when no valid methods are available.
 
-The early-access post-purchase upsell checkout supports reduced-friction
-one-click purchases.
+## Checkout domains and Apple Pay verification
 
-Automated abandoned-checkout emails may include an optional recovery discount.
+Use the checkout domains API to inspect domain approval and trigger Apple Pay verification. Verify the domain to let customers launch the Apple Pay modal directly from checkout.
 
-## Checkout domains
+## Checkout payment link overrides
 
-Four API operations support approved checkout domains. They can list and
-inspect the domains and trigger Apple Pay verification.
+When creating a transaction, specify a URL on an approved domain to use as its checkout payment link.
 
-Hosted checkout can use branded custom subdomains. This capability was
-announced as early access.
+## Hosted checkout domains
 
-## Paddle UI
+Hosted checkout URLs support custom subdomains in early access.
 
-Paddle UI supplies customizable React components for:
+## Express wallet checkout
 
-- checkout;
-- pricing;
-- subscription management.
+Express checkout prioritizes Apple Pay on mobile and can capture customer information from Apple Wallet. It also prioritizes Google Pay on Android and Chrome.
 
-Paddle UI is based on shadcn/ui and is installed with the shadcn CLI.
+## One-click payment methods in express checkout (2026-10-paddle-release-notes)
 
-## External iOS purchase flows
+Express checkout can display up to four one-click payment methods.
 
-An iOS app can direct users to either an external hosted checkout or a web
-checkout deployed to Vercel. RevenueCat is used for fulfillment.
+## Apple Pay dismissal event (2026-11-paddle-release-notes)
 
-## Regional payment methods
+Listen for the checkout payment dismissal event in the JavaScript SDK to detect when a customer closes the Apple Pay modal before paying. Track these as abandoned payments separately from declines.
 
-UPI supports one-time and recurring INR payments in India.
+## Renewal and checkout consent
 
-Recurring payments also support:
+Read `consent_requirements` on subscriptions for South Korean renewal consent. At subscription checkout, customers must explicitly consent to saving their payment method, and California customers also confirm subsequent recurring charges.
 
-- KakaoPay;
-- Naver Pay;
-- Alipay.
+## Automatic location for price previews
 
-One-time checkout also supports:
+Omit location in a JavaScript price preview to have the SDK detect the visitor's location and return localized prices.
 
-- Korean local cards and wallets;
-- WeChat Pay;
-- Pix;
-- Bancontact.
+## Brazilian Portuguese locale
 
-## Currencies and locales
+Set `locale` to `"pt-BR"` for Brazilian Portuguese in checkout, the customer portal, customer emails, and Retain.
 
-Paddle added billing for CLP, PEN, VND, and COP.
+## Light and dark checkout colors (2026-10-paddle-release-notes)
 
-It also added:
+Set separate light and dark mode colors for inline and hosted checkouts through the dashboard or API.
 
-- `pt-BR` across customer-facing features;
-- Traditional Chinese for checkout;
-- Turkish for checkout and subscription emails.
+## Custom data on open checkouts
 
-## Automatic location and tax localization
+Pass updated custom data to the checkout SDK after opening a checkout to add or change its metadata.
 
-Prices can automatically display tax-inclusive or tax-exclusive amounts based
-on customer location. An account setting makes this behavior the default for
-newly created prices.
+## Upsell checkout
 
-Paddle.js price previews detect the visitor's location when location data is
-omitted.
+The early-access upsell checkout supports one-click purchases of additional items after the initial purchase.
 
-## Updating an open checkout
+## Checkout recovery emails
 
-Paddle.js can update these values on an already-open checkout:
+Enable automated emails for abandoned checkouts, with an optional recovery discount.
 
-- items;
-- discounts;
-- customer information;
-- custom data.
+## React components for billing
 
-Checkout events distinguish invalid or missing input from payment errors such
-as having no valid payment method. Frontends can therefore handle those cases
-with separate fallback paths.
-
-## Client-side previews and payment methods
-
-Price previews return localized, formatted prices that include tax and discount
-calculations.
-
-Paddle.js can preview complete transaction totals without a server call.
-Preview responses can report valid payment methods. Checkout can be restricted
-to a selected set of payment methods.
+Install the customizable React components for checkout, pricing, and subscription management with the shadcn CLI.

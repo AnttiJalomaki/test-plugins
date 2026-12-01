@@ -8,219 +8,206 @@ metadata:
 ---
 
 
-# WebGPU and WGSL Compatibility
+# WebGPU / WGSL knowledge patch
 
-Load this skill when changing browser WebGPU code, WGSL shaders, Dawn native
-code, or Emscripten WebGPU builds. Use it to select current API spellings,
-feature gates, limits, validation rules, and platform paths.
-
-## Working method
-
-1. Identify whether the code runs through the browser API, native Dawn, or
-   Emdawnwebgpu.
-2. Feature-detect optional adapter features and WGSL language extensions
-   separately; one does not imply the other.
-3. Request every device feature and non-default limit before creating
-   dependent resources or pipelines.
-4. Keep fallback paths for compatibility devices and optional shader
-   extensions.
-5. Treat validation behavior as part of the API contract, especially for
-   mapped buffers, transient textures, immediate data, and storage formats.
-6. Prefer the implementation's matching `webgpu.h` when compiling native
-   extensions even though the core C API is stable.
-7. Verify assumptions against the application's manifests, code, runtime
-   feature sets, and tests.
+Load this skill when updating WebGPU browser code, WGSL shaders, Dawn native
+applications, or Emscripten builds. It covers API migrations, validation,
+feature checks, shader behavior, and platform availability.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [references/browser-api-and-passes.md](references/browser-api-and-passes.md) | Adapters, devices, limits, buffers, pipeline layouts, passes, immediate data, transient attachments |
-| [references/wgsl-and-shaders.md](references/wgsl-and-shaders.md) | WGSL validation, subgroup operations, language extensions, built-ins, sampling, uniform layout |
-| [references/textures-and-external-images.md](references/textures-and-external-images.md) | Texture formats, compression, storage access, swizzles, external textures, image copies |
-| [references/compatibility-and-platforms.md](references/compatibility-and-platforms.md) | Compatibility mode, WebXR, browser rollout, Android, Linux, worker-only experiments |
-| [references/dawn-native-and-emscripten.md](references/dawn-native-and-emscripten.md) | Dawn C/C++ migrations, callbacks, surfaces, builds, tracing, Tint, Emdawnwebgpu |
+| [Browser API, pipeline, and pass behavior](references/browser-api-and-passes.md) | Device requests, limits, buffers, bind groups, vertex input, viewports, immediates, canvas integration |
+| [Compatibility mode and platform availability](references/compatibility-and-platforms.md) | Compatibility requests and restrictions, adapter information, Android, Linux, WebXR, Kotlin bindings |
+| [Dawn native APIs, builds, and Emscripten](references/dawn-native-and-emscripten.md) | Native migrations, callbacks, surfaces, resource features, headers, builds, diagnostics, browser bindings |
+| [Textures, formats, and external images](references/textures-and-external-images.md) | Storage and blending, format tiers, views, video, image copies, compression, transient attachments |
+| [WGSL language and shader behavior](references/wgsl-and-shaders.md) | Memory layout, buffer views, subgroups, indexing, fragment inputs and outputs, sampling, shader conversion |
 
-## Breaking-change checklist
+## Breaking changes and deprecations
 
-### Use the shipped immediate-data spelling
+After `GPUAdapter.requestDevice()` succeeds, later calls on that adapter reject
+their promises. Call `navigator.gpu.requestAdapter()` again before requesting
+another device.
 
-Declare the language requirement and call `setImmediates()`. Do not copy the
-earlier guide spelling `setImmediateData()`.
+`GPUAdapter.isFallbackAdapter` has been removed. Read
+`adapter.info.isFallbackAdapter`, or `device.adapterInfo.isFallbackAdapter`
+when only a device is available. The release-specific fallback value is
+documented in the compatibility reference.
 
-```wgsl
-requires immediate_address_space;
-var<immediate> color: vec4f;
-```
+| Affected code | Migration or validation behavior |
+| --- | --- |
+| `maxInterStageShaderComponents` | Removed; use `maxInterStageShaderVariables` and count inter-stage variables. |
+| Blending into 32-bit float targets | Enable `"float32-blendable"`; `"float32-filterable"` no longer makes these targets blendable. |
+| Read-only `"bgra8unorm"` storage bindings | Fail validation; use write-only storage access with this format. |
+| `GPUDevice.createBuffer()` with `mappedAtCreation: true` | A size not divisible by four throws a synchronous `RangeError`; handle it at the call site if relying on a GPU validation error scope. |
+| Explicit WGSL `@align(n)` | Rejected when smaller than the member's required alignment; `@align(16)` satisfies the requirement for `vec4f`. |
+| `"chromium-experimental-subgroups"` and `"chromium-experimental-subgroup-uniform-control-flow"` | Removed; request `"subgroups"`. |
+| `"subgroups-f16"` | Deprecated; request both `"subgroups"` and `"shader-f16"` for subgroup operations on `f16` values. |
+| Emscripten `-sUSE_WEBGPU` | Replace with `--use-port=emdawnwebgpu`; Emscripten 4.0.10 or later includes a snapshot of the port. |
 
-```js
-pass.setPipeline(pipeline);
-pass.setImmediates(0, new Float32Array([1, 0, 0, 1]));
-pass.draw(3);
-```
+The experimental `GPUAdapter.featureLevel` and `GPUAdapter.isCompatibilityMode`
+properties were removed. Request core capabilities when the adapter supports
+them and check the resulting device to determine which validation rules apply.
 
-Feature-detect `immediate_address_space` through
-`navigator.gpu.wgslLanguageFeatures`. An automatic pipeline layout infers the
-range; an explicit layout supplies `immediateSize`. Every used non-padding
-slot must be initialized for the active stages before a draw or dispatch.
+## Native migration essentials
 
-### Create one device per adapter
+| Previous API or feature | Supported migration |
+| --- | --- |
+| `WGPUProgrammableStageDescriptor` for compute state | Use `WGPUComputeState`. |
+| `wgpu::VertexStepMode::VertexBufferNotUsed` | Use `wgpu::VertexStepMode::Undefined` with `attributeCount` zero. |
+| `WGPURequiredLimits`, `WGPUSupportedLimits` | Use `WGPULimits`, with limit fields directly on it. |
+| `WGPUImageCopyBuffer` | Use `WGPUTexelCopyBufferInfo`. |
+| `WGPUImageCopyTexture` | Use `WGPUTexelCopyTextureInfo`. |
+| `WGPUTextureDataLayout` | Use `WGPUTexelCopyBufferLayout`. |
+| `InstanceDropped` callback status | Use `CallbackCancelled`; associated work can continue after cancellation. |
+| `wgpu::PopErrorScopeStatus::EmptyStack` | Use `wgpu::PopErrorScopeStatus::Error`; the callback includes an error message. |
+| `wgpu::FeatureName::R8UnormStorage`, `wgpu::FeatureName::Snorm16TextureFormats` | Use `wgpu::FeatureName::TextureFormatsTier1`; tier 1 omits resolve support for 16-bit signed normalized formats. |
 
-A successful `requestDevice()` consumes a browser adapter. Reusing it rejects:
+Use the implementation's shipped `webgpu.h` so implementation-specific
+declarations match the library. `webgpu_upstream_cpp_headers` allows use of
+`webgpu_cpp.h` with any implementation of the upstream `webgpu.h` API.
 
-```js
-const adapter = await navigator.gpu.requestAdapter();
-if (!adapter) throw new Error("WebGPU unavailable");
-const device = await adapter.requestDevice();
-```
+## Compatibility requests and validation
 
-Request a fresh adapter for another device. Native Dawn can opt into
-`MultipleDevicesPerAdapter` at instance creation when multiple devices are
-required.
+For experimental compatibility mode in Chrome 133, enable Unsafe WebGPU Support
+at `chrome://flags/#enable-unsafe-webgpu` and request
+`featureLevel: "compatibility"` in `requestAdapter()`. The supported levels are
+`"core"` (the default) and `"compatibility"`. The compatibility reference
+records subsequent flag and origin-trial conditions.
 
-### Check compatibility on the device
+In Chrome 136, with Unsafe WebGPU Support enabled,
+`"core-features-and-limits"` on the device lifts compatibility feature and
+limit restrictions. A compatibility request can return a core-defaulting
+adapter, which enables the feature on every device. A compatibility-defaulting
+adapter can enable it on request if it advertises support.
+Core adapters and devices expose this feature in the default browser configuration.
 
-Request compatibility defaulting with:
+Applications within the compatibility subset run unchanged in browsers that
+implement only core WebGPU. Tests expecting compatibility-specific validation
+errors need a device with compatibility restrictions active.
 
-```js
-const adapter = await navigator.gpu.requestAdapter({
-  featureLevel: "compatibility",
-});
-```
+Check `device.limits.maxStorageBuffersInVertexStage` before selecting a shader
+variant with vertex storage-buffer bindings: this limit can be zero on
+compatibility devices. OpenGL ES 3.1 supports Android compatibility mode in the
+default browser configuration.
 
-Do not read the removed adapter `featureLevel` or `isCompatibilityMode`
-attributes. The presence of `"core-features-and-limits"` on the created
-device determines whether core restrictions were lifted. Check
-`maxStorageBuffersInVertexStage`; zero requires a vertex path without storage
-buffers.
+## Buffer, bind group, and pass conveniences
 
-### Read fallback status from adapter info
+Unknown `requiredLimits` keys with value `undefined` are ignored by
+`requestDevice()`, allowing an adapter limit that may be absent to pass through.
+Use `null` in `bindGroupLayouts` for an unused slot while preserving later indices.
 
-`GPUAdapter.isFallbackAdapter` is gone. Use:
+- A direct `GPUBuffer` bind group `resource` uses offset zero and the full size;
+  use `GPUBufferBinding` to specify an offset or size.
+- For equal-sized buffers, `encoder.copyBufferToBuffer(source, destination)`
+  copies the entire buffer, with both offsets defaulting to zero.
+- A direct `GPUTexture` uses its default view in a bind group `resource`, color
+  attachment `view` or `resolveTarget`, or depth/stencil attachment `view`.
+- `GPURenderPassEncoder.setViewport()` accepts negative origins and viewports
+  extending beyond the render target.
 
-```js
-if (adapter.info.isFallbackAdapter) {
-  chooseConservativeDefaults();
-}
-```
+Experimental `GPUBuffer.mapSync()` is available in workers when the browser
+is launched with `--enable-features=WebGPUMapSyncOnWorkers`. It blocks until
+mapping completes; use `mapAsync()` when the method is unavailable.
 
-Libraries that receive only a device can read `device.adapterInfo`.
+## Immediate data
 
-### Remove read-only `bgra8unorm` storage use
+Check `navigator.gpu.wgslLanguageFeatures` for `"immediate_address_space"`.
+Declare `requires immediate_address_space;`, use `var<immediate>` in WGSL,
+and supply values with `pass.setImmediates()` before drawing.
 
-Read-only storage access for `"bgra8unorm"` is no longer accepted. Use a
-portable readable format or keep this format write-only.
+Immediate variables are module-scope, read-only, and have no initializers.
+Types must be concrete, constructible, and host-shareable, with no arrays even
+in nested members. Each entry point can statically use at most one immediate
+variable, including references through called functions.
 
-### Expect synchronous descriptor errors
+`layout: "auto"` infers `immediateSize`. An explicit pipeline layout must cover
+the full WGSL size, including padding. `immediateSize` defaults to zero and is
+capped by `device.limits.maxImmediateSize`, whose default is 64 bytes. All
+shader stages share one byte range; size it for the largest declaration used.
 
-`createBuffer({ mappedAtCreation: true })` throws `RangeError` when `size` is
-not a multiple of four. Catch it as a JavaScript argument/range error rather
-than waiting for a `GPUValidationError`.
+The destination offset and copied byte count must be multiples of four.
+Optional source offset and size count elements for a `TypedArray`, and bytes
+for other buffer sources. Each encoder starts with every slot unset.
+Before a draw or dispatch, set every four-byte slot used by any shader stage;
+padding-only slots can remain unset. Pipelines with the same `immediateSize`
+can reuse values already set.
 
-## Feature and limit negotiation
+Set a render bundle's own values on its bundle encoder; this can precede
+`setPipeline()`. Pass and bundle encoders copy bytes at encoding time.
+Each bundle starts execution with all slots unset, even within one
+`executeBundles()` call. That call clears the render pass's immediate slots;
+set the required values again before the next direct draw.
 
-Never assume that format, subgroup, compression, or compatibility
-capabilities travel together. Probe first and request exactly what is used:
+## Transient attachments
 
-```js
-const adapter = await navigator.gpu.requestAdapter();
-if (!adapter) throw new Error("WebGPU unavailable");
+Combine `GPUTextureUsage.RENDER_ATTACHMENT` and
+`GPUTextureUsage.TRANSIENT_ATTACHMENT` for contents needed only within one pass.
+Clear at the start and discard at the end.
 
-const requiredFeatures = [];
-if (adapter.features.has("texture-formats-tier2")) {
-  requiredFeatures.push("texture-formats-tier2");
-} else if (adapter.features.has("texture-formats-tier1")) {
-  requiredFeatures.push("texture-formats-tier1");
-}
+- The texture must be 2D with one mip level and one array layer.
+- Both the texture and its views must use exactly those two usage bits.
+- Use `"clear"` and `"discard"` for each depth or stencil aspect present.
+- A multisample `resolveTarget` must use a texture without the transient bit.
+- Omit `viewFormats` or use `viewFormats: []`; a nonempty list fails validation.
+- Passing `TRANSIENT_ATTACHMENT` in `GPUCanvasContext.configure()` usage throws
+  a `TypeError`.
 
-const device = await adapter.requestDevice({ requiredFeatures });
-```
+## Shader features and checks
 
-Tier 2 automatically enables tier 1. For sliced 3D compression, request both
-the base compression feature and its `-sliced-3d` companion. Blending to
-32-bit float textures requires `"float32-blendable"`.
+Subgroups are stable. For adapters exposing `"subgroups"`, read size bounds
+from `adapter.info.subgroupMinSize` and `adapter.info.subgroupMaxSize`.
+In compute and fragment shaders, `enable subgroups;` enables collective
+operations and the `subgroup_invocation_id` and `subgroup_size` built-ins.
+`enable subgroup_size_control;` also enables `subgroups`.
 
-Unknown `requiredLimits` entries may carry `undefined`, so forwarding an
-optional adapter limit does not require filtering. For higher resource tiers,
-check the supported value before requesting it. Calling `requestDevice()`
-without required features or limits asks for the adapter defaults.
+| Language feature check in `navigator.gpu.wgslLanguageFeatures` | Guidance |
+| --- | --- |
+| `"subgroup_id"` | Request `"subgroups"` and declare `enable subgroups;` and `requires subgroup_id;`; compute shaders gain subgroup ID and count. |
+| `"subgroup_uniformity"` | Check before using subgroup-uniform conditions to guard subgroup and quad built-ins; uniform control flow is checked at subgroup scope. |
+| `"uniform_buffer_standard_layout"` | Declare `requires uniform_buffer_standard_layout;`; uniform buffers follow storage layout constraints, including natural array strides and nested-struct member offsets. |
+| `"linear_indexing"` | Declare `requires linear_indexing;`; `global_invocation_index` and `workgroup_index` are `u32` compute inputs flattening the dispatch grid with X varying fastest. |
+| `"buffer_view"` | Declare `requires buffer_view;` to reinterpret uniform, storage, or workgroup memory. |
+| `"swizzle_assignment"` | Declare `requires swizzle_assignment;` to assign several components of a mutable vector in one statement. |
+| `"texture_and_sampler_let"` | Allows function-local `let` bindings for textures and samplers. |
+| `"texture_formats_tier1"` | Use this underscore spelling to detect the WGSL extension. |
+| `"fragment_depth"` | Declare `requires fragment_depth;`; `@builtin(frag_depth, less)` or `@builtin(frag_depth, greater)` constrains output relative to interpolated depth and allows early depth testing. |
 
-## WGSL language gates
+For fixed-width subgroup slots, use
+`subgroup_id * subgroup_size + subgroup_invocation_id` and allow gaps when a
+subgroup is partially filled. The shader reference includes complete examples.
 
-WGSL language extensions are exposed by `navigator.gpu.wgslLanguageFeatures`.
-Use the declaration required by each shader:
+## Texture features and external images
 
-| Capability | Declaration | Additional device feature |
-| --- | --- | --- |
-| Subgroup operations | `enable subgroups;` | `"subgroups"` |
-| Subgroup identity | `requires subgroup_id;` | `"subgroups"` |
-| Subgroup-scoped uniformity | availability changes analysis | none beyond features used by the shader |
-| Standard uniform layout | `requires uniform_buffer_standard_layout;` | none |
-| Primitive index | `enable primitive_index;` | `"primitive-index"` |
-| Linear compute indices | `requires linear_indexing;` | none |
-| Immediate address space | `requires immediate_address_space;` | none |
+Request the adapter's `"texture-component-swizzle"` feature and pass `swizzle`
+to `GPUTexture.createView()`. Four characters select output red, green, blue,
+and alpha from source channels `r`, `g`, `b`, `a`, or constants `0`, `1`.
 
-For `f16` subgroup operations, request both `"shader-f16"` and `"subgroups"`.
-Do not request removed Chromium experimental subgroup feature names.
-Algorithms must tolerate subgroup widths between `subgroupMinSize` and
-`subgroupMaxSize`, and identity-based code must not assume every subgroup is
-full.
+Requesting `"texture-formats-tier2"` also enables tier 1. Tier 2 adds
+`"read-write"` storage access for selected formats, including `"r8unorm"`.
+The texture reference gives the format-specific render, storage, and resolve
+capabilities.
 
-Explicit `@align` values may not be smaller than a member's required
-alignment. Remove undersized annotations instead of relying on permissive
-validation.
+For BC or ASTC 3D textures, check the sliced-3D feature and request it together
+with the matching base compression feature. For dimensions not divisible by
+the format's block dimensions, request `"texture-compression-unaligned"`
+alongside the chosen compression family's feature.
 
-## Pass and resource shortcuts
+A compatible 2D `GPUTextureView` of a single subresource can fill an
+`externalTexture` binding, keeping the same `texture_external` declaration
+for imported video and intermediate textures. Imported `VideoFrame` textures
+use `displayWidth` and `displayHeight` as their apparent size; use those
+dimensions for `textureLoad()` coordinates.
 
-- `copyBufferToBuffer(source, destination)` copies the whole buffer with zero
-  offsets.
-- A `GPUBuffer` can be a bind-group resource directly when default offset and
-  size are wanted; use `{ buffer, offset, size }` for an explicit range.
-- A `null` pipeline-layout slot preserves its bind-group index without an
-  empty layout.
-- A viewport may extend outside the render target and may have a negative
-  origin.
-- `textureSampleLevel()` accepts 1D textures for explicit-level sampling.
-- A single-subresource 2D `GPUTextureView` may satisfy an external-texture
-  binding.
+## Canvas integration
 
-## Transient attachment rules
+Set `content="drawable"` on a canvas and mark child elements with `drawable`.
+After drawing an element in WebGPU, optionally pass a `DOMMatrix` matching
+its rendered placement to `canvas.updateElementGeometry()` to synchronize
+DOM geometry with the pixels.
 
-Use `GPUTextureUsage.TRANSIENT_ATTACHMENT` only with
-`RENDER_ATTACHMENT`. The texture must be 2D with one mip level and one array
-layer, must have no alternative `viewFormats`, and cannot be a canvas texture.
-Views retain the parent usage.
-
-Transient color, depth, and stencil aspects require `loadOp: "clear"` and
-`storeOp: "discard"`. Resolve into a non-transient target. Feature-detect the
-usage constant before creating the texture.
-
-## Native migration priorities
-
-- Replace removed or renamed C structures and callback statuses before
-  updating headers.
-- Handle the `WGPUStatus` returned by `wgpuSurfacePresent()`.
-- Remove status handling around `wgpuInstanceGetWGSLLanguageFeatures()`,
-  which now returns no value.
-- Update queue-work-done callbacks for their additional message argument.
-- Account for the default static monolithic Dawn build if library layout
-  matters.
-- Use `wgpu::PresentMode::Undefined` when default present-mode selection is
-  desired.
-- Migrate browser-targeted C/C++ from Emscripten's old built-in bindings to
-  the packaged `emdawnwebgpu` port.
-
-See the native reference for exact type names, build flags, callback
-semantics, binary caveats, and backend-specific behavior.
-
-## Validation checklist
-
-- Confirm every optional adapter feature before requesting it.
-- Confirm every WGSL extension before compiling a shader that requires it.
-- Check supported limits before requesting higher values.
-- Reinitialize immediate slots after render-bundle execution.
-- Keep transient resolve targets non-transient.
-- Validate storage texture access against the selected format tier.
-- Test both core and compatibility paths when compatibility is in scope.
-- On native paths, compile against the same implementation headers that are
-  linked.
+Use `"srgb-linear"` or `"display-p3-linear"` as the `colorSpace` in
+`GPUCanvasContext.configure()` to render into an extended-range linear color
+space. Right-click a WebGPU canvas and choose **Save Image As…** or
+**Copy Image** to export its image.

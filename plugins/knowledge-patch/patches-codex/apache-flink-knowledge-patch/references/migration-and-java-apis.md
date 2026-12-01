@@ -1,148 +1,153 @@
 # Migration and Java APIs
 
-## Flink 2.0 transition (`2.0-migration`)
+## Configuration and command migration
 
-### Runtime and state compatibility
+### Clusters and job submissions require `config.yaml` (Flink 2.0-migration)
 
-- Java 8 is unsupported. Java 11 is the minimum, Java 17 is the default and
-  recommended runtime, and Java 21 is supported. Recheck Docker images and
-  source builds that previously inherited Java 11 or Java 8.
-- Built-in serializers for `Map`, `List`, and `Set` are enabled by default and
-  Kryo moves to 5.6. State compatibility between Flink 1.x and 2.x is not
-  guaranteed; validate snapshots and savepoints rather than assuming restore.
-- Flink 2.0 introduces remote primary state storage, asynchronous execution, a
-  disaggregated state backend, and SQL operators with parallel async state
-  access.
+Flink removes the legacy `flink-conf.yaml` parser. Use the migration tool to convert an existing file to standard YAML in `config.yaml`. [Configuration migration tool](https://nightlies.apache.org/flink/flink-docs-release-2.0/zh/docs/deployment/config/#migration-tool)
 
-### Removed API families
+### Java configuration uses typed options (Flink 2.0-migration)
 
-- The Java DataSet API and Scala DataStream/DataSet APIs are removed. Use Java
-  DataStream or Table API/SQL.
-- `SourceFunction`, `SinkFunction`, Sink V1, legacy `TableSource`/`TableSink`,
-  `TableSchema`, `TableColumn`, and `Types` are removed. Use Source/Sink V2,
-  `DynamicTableSource`/`DynamicTableSink`, `Schema`, `Column`, and `DataTypes`.
-- Connectors based on `SourceFunction`, `SinkFunction`, or Sink V1 do not work
-  with Flink 2.x. Use connector releases explicitly migrated to the new APIs;
-  Kafka, Paimon, JDBC, and Elasticsearch were planned first, with remaining
-  community connectors migrating by Flink 2.3.
-- Removed DataStream conveniences include `addSource(SourceFunction)`,
-  `addSink(SinkFunction)`, Sink-V1 `sinkTo`, positional or string `keyBy` and
-  `partitionCustom`, iterations, legacy periodic/punctuated watermark
-  assignment, `readTextFile`, `writeAsText`, `writeAsCsv`, and
-  `DataStreamUtils.collect*`.
-- Flink's old `Time` classes and overloads for windows, allowed lateness,
-  triggers, and state TTL are removed.
+Use `configuration.get(option)` and `configuration.set(option, value)` with a `ConfigOption<T>` in place of accessors such as `getInteger()` and `setLong()`. Direct execution environment setters such as `setRestartStrategy(...)` and `setStateBackend(...)` were removed in favor of configuration options.
 
-### Configuration and function contexts
+### Legacy state, shuffle, and SQL settings are removed (Flink 2.0-migration)
 
-- Replace typed legacy `Configuration` methods such as `getInteger` and
-  `setLong` with `get(ConfigOption<T>)` and `set(ConfigOption<T>, T)`.
-- Environment and `ExecutionConfig` object-style configuration methods are
-  removed.
-- Replace `RichFunction.open(Configuration)` with `open(OpenContext)`.
-- UDFs get serializers, global parameters, and object-reuse facilities directly
-  from `RuntimeContext`; they no longer receive the full `ExecutionConfig`.
+Remove legacy keys such as `state.backend.type`, `state.backend.forst.remote-dir`, and `state.backend.rocksdb.checkpointdir` from migration configs. Flink also removes the `taskmanager.network.hybrid-shuffle.enable-new-mode`, `table.exec.legacy-transformation-uids`, and `table.exec.topn-cache-size` settings.
 
-```java
-configuration.set(option, value);
-T value = configuration.get(option);
-```
+### SQL Client submits updates from a file (Flink 2.0-migration)
 
-### Connector and Table SPI changes
+`sql-client.sh` removes `-u` and `--update`. Put the update statement in a SQL file and submit it with `sql-client.sh -f update.sql`.
 
-- `DataStreamScanProvider.produceDataStream` and
-  `DataStreamSinkProvider.consumeDataStream` use `ProviderContext`.
-- Projection pushdown uses `applyProjection(int[][], DataType)`.
-- `FunctionDefinitionFactory` creation receives a context.
-- Legacy table registration, managed-table, factory, schema, and source/sink
-  provider surfaces are removed.
+## Java runtime and DataStream APIs
 
-### Pruned state and deployment APIs
+### Java 11 is the minimum and Java 17 is the default (Flink 2.0.0)
 
-- Legacy memory/filesystem state-backend classes, many programmatic
-  `CheckpointConfig` and `StreamExecutionEnvironment` setters, and the State
-  Processor API savepoint reader/writer surface are removed.
-- The simple `JobClient.triggerSavepoint(String)` and
-  `stopWithSavepoint(boolean, String)` overloads are removed.
-- Per-job deployment and legacy Hybrid Shuffle are removed. Use application
-  mode; Kubernetes uses `flink run -t kubernetes-application` rather than the
-  removed `run-application` action.
+Flink switches the default and recommended Java version from 11 to 17 for Docker images and source builds. Java 21 is officially supported, and support for Java 8 ends.
 
-### Configuration-file and option migration
+### Rich functions use `OpenContext` and direct runtime accessors (Flink 2.0-migration)
 
-The distribution no longer contains or parses `flink-conf.yaml`. Convert it to
-standard-YAML `config.yaml` with the migration tool. Flink 2.0 removes its
-documented deprecated option set, including high-impact keys for:
+Override `open(OpenContext)` when initializing a `RichFunction`. `RuntimeContext.getExecutionConfig()` was removed, so call `createSerializer(...)`, `getGlobalJobParameters()`, or `isObjectReuseEnabled()` on the runtime context itself.
 
-- `state.backend.type`, local recovery, async state, RocksDB checkpoint paths,
-  and the ForSt remote directory;
-- `pipeline.*` Kryo/POJO registrations;
-- `security.ssl.enabled`;
-- legacy JobManager and TaskManager heap sizing;
-- old web address, web port, and backpressure settings;
-- adaptive-batch scheduler tuning;
-- old Netty/network and Hybrid Shuffle settings.
+### Runtime context drops flat task and job getters (Flink 2.0.0)
 
-Do not merely copy legacy keys into the new YAML file.
+`RuntimeContext` removes `getJobId()`, `getTaskName()`, `getTaskNameWithSubtasks()`, `getIndexOfThisSubtask()`, `getAttemptNumber()`, `getNumberOfParallelSubtasks()`, and `getMaxNumberOfParallelSubtasks()`.
 
-### Experimental DataStream API V2
+### Windowed joins and co-groups use `apply(...)` (Flink 2.0.0)
 
-DataStream V2 includes low-level streams, process functions, partitioning,
-state, time, and watermark primitives, with window and join extensions. It is
-unstable and not recommended for production use.
+Replace `with(...)` on windowed DataStream joins and co-groups with `apply(...)`. The `apply(...)` overloads return `SingleOutputStreamOperator<T>`.
 
-## Concrete 2.0 API breaks (`2.0.0`)
+### Stream time-characteristic setters and getters are removed (Flink 2.0.0)
 
-### Arguments and runtime metadata
+`StreamExecutionEnvironment` drops `setStreamTimeCharacteristic(...)` and `getStreamTimeCharacteristic()`. The `TimeCharacteristic` enum is also removed.
 
-- `AbstractParameterTool`, `ParameterTool`, and `MultipleParameterTool` are
-  removed from the public Java API. Choose another CLI argument parser.
-- `RuntimeContext` no longer exposes direct job ID, task name, subtask index,
-  attempt number, current parallelism, or maximum-parallelism getters. Calls to
-  `getJobId()`, `getTaskName*()`, `getIndexOfThisSubtask()`,
-  `getAttemptNumber()`, and the parallelism getters do not compile unchanged.
+### DataStream keying drops positional and named field overloads (Flink 2.0.0)
 
-### Lifecycle contexts
+`DataStream.keyBy(...)` drops the `int[]` and `String[]` overloads. Use a key selector to extract the key from each record.
 
-- Replace `OutputFormat.open(int, int)` with
-  `open(OutputFormat.InitializationContext)`.
-- Replace `FinalizeOnMaster.finalizeGlobal(int)` with
-  `finalizeGlobal(FinalizationContext)`.
-- `Sink.InitContext` and `Sink.createWriter(Sink.InitContext)` are removed. Sink
-  V2 implementations use `createWriter(WriterInitContext)`.
-- The old `Sink.InitContext` constructors on `AsyncSinkWriter` and the old
-  `FileSink.createWriter` override are removed with that change.
+### Java parameter utilities leave the `api.java.utils` package (Flink 2.0-migration)
 
-### Stream, time, and serializer signatures
+The old `org.apache.flink.api.java.utils.ParameterTool` and `org.apache.flink.api.java.utils.MultipleParameterTool` classes are removed.
 
-- Replace `JoinedStreams.WithWindow.with(...)` and
-  `CoGroupedStreams.WithWindow.with(...)` with `apply(...)`. The result becomes
-  a `SingleOutputStreamOperator`, not a plain `DataStream`.
-- `TimeCharacteristic` plus
-  `StreamExecutionEnvironment.getStreamTimeCharacteristic()` and
-  `setStreamTimeCharacteristic(...)` are removed.
-- `TypeSerializerSnapshot.resolveSchemaCompatibility(TypeSerializer<T>)` is
-  removed. Resolve compatibility against `TypeSerializerSnapshot<T>`.
+### Custom window assigners use a parameterless default trigger (Flink 2.0-migration)
 
-### Removed serialization and file-record APIs
+Implement `WindowAssigner.getDefaultTrigger()` without an execution environment parameter. The old `Time` overloads for window sizes, session gaps, and allowed lateness were removed.
 
-The `org.apache.flink.streaming.util.serialization` classes—including its
-`SerializationSchema`, `DeserializationSchema`, and `SimpleStringSchema`—are
-removed. The legacy Avro row deserializer and CSV/JSON row serialization and
-deserialization schemas are also removed, as are `FileRecordFormat` and
-`FileSource.forRecordFileFormat(...)`.
+### DataStream API V2 is experimental (Flink 2.0.0)
 
-### DataStream V2 state return types
+The 2.0 release includes partitioning, process functions, state, timers, watermarks, and window and join extensions in DataStream API V2. Treat the API as experimental when choosing an API for a new job.
 
-`StateManager.getState(...)` returns the corresponding
-`org.apache.flink.api.common.state.v2` list, value, map, reducing, or aggregating
-state directly, not an `Optional` containing legacy state. Broadcast lookup also
-returns `BroadcastState` directly.
+### DataStream API V2 state lookup returns state directly (Flink 2.0-migration)
 
-## Related compatibility repairs
+`StateManager.getState(declaration)` returns the state object directly. Value, list, map, reducing, and aggregating state use `org.apache.flink.api.common.state.v2` types, while broadcast state uses `org.apache.flink.api.common.state.BroadcastState`.
 
-- Flink 2.2.1 fixes user-provided Scala libraries breaking the Table planner
-  (`2.2.1`).
-- `ResolvedSchema#getPrimaryKeyIndexes()` reports only physical-column indexes
-  in Flink 2.0.1, and `ResolvedSchema` column access no longer fails for a missing
-  `getDataType` method in Flink 2.2.1 (`2.0.1`, `2.2.1`).
+### Async timeout callbacks avoid unintended retries (Flink 2.0.1)
+
+Flink fixes a case where an async function's timeout callback could trigger an unintended retry. [FLINK-38082](https://issues.apache.org/jira/browse/FLINK-38082)
+
+## Serialization and state API migration
+
+### Collection serializers and Kryo change (Flink 2.0-migration)
+
+Built-in serializers for `Map`, `List`, and `Set` are enabled by default, and Kryo moves to 5.6. Check that saved state from 1.x restores in 2.x before relying on it for an upgrade.
+
+### Serializer implementations use `SerializerConfig` and snapshots (Flink 2.0-migration)
+
+Implement `TypeInformation.createSerializer(SerializerConfig)`. Implement `TypeSerializerSnapshot.resolveSchemaCompatibility(TypeSerializerSnapshot<T> oldSnapshot)` to compare against the previous snapshot.
+
+### Serializer registration drops legacy methods and keys (Flink 2.0.0)
+
+`ExecutionConfig` and `StreamExecutionEnvironment` remove their legacy class and Kryo serializer registration methods. The `pipeline.default-kryo-serializers`, `pipeline.registered-kryo-types`, and `pipeline.registered-pojo-types` configuration keys are also removed.
+
+### Checkpoint storage and externalized checkpoint settings move to configuration (Flink 2.0.0)
+
+`CheckpointConfig` drops its `setCheckpointStorage(...)`, `enableExternalizedCheckpoints(...)`, and `setExternalizedCheckpointCleanup(...)` methods. Use typed checkpointing options when configuring storage and externalized checkpoint retention.
+
+### State Processor API removes raw string operator UID overloads (Flink 2.0-migration)
+
+`SavepointReader` drops the string operator UID overloads for reading broadcast, keyed, list, and union state. `SavepointWriter.withOperator(...)` and `removeOperator(...)` also drop their string UID overloads.
+
+## Source, sink, and output format implementations
+
+### Sink V2 writers receive `WriterInitContext` (Flink 2.0-migration)
+
+Implement `Sink.createWriter(WriterInitContext)` for Sink V2. The old `Sink.InitContext` overload and the `StatefulSink` and `TwoPhaseCommittingSink` interfaces are removed.
+
+### Output formats receive lifecycle contexts (Flink 2.0-migration)
+
+Implement `OutputFormat.open(OutputFormat.InitializationContext)` and `FinalizeOnMaster.finalizeGlobal(FinalizeOnMaster.FinalizationContext)` in place of their integer-argument overloads.
+
+### Table connector providers require context and type information (Flink 2.0-migration)
+
+`DataStreamScanProvider.produceDataStream(...)` and `DataStreamSinkProvider.consumeDataStream(...)` now take `ProviderContext` as their first argument. Implement projection pushdown through `applyProjection(int[][], DataType)` and supply the produced data type.
+
+### Source readers drop queue-taking constructors (Flink 2.0-migration)
+
+The constructors that accept a `FutureCompletingBlockingQueue` were removed from `SourceReaderBase`, `SingleThreadMultiplexSourceReaderBase`, `SplitFetcherManager`, and `SingleThreadFetcherManager`.
+
+### File sources drop the legacy record format (Flink 2.0.0)
+
+`FileRecordFormat` and `FileSource.forRecordFileFormat(...)` are removed. Several common legacy row schemas are also gone, including `JsonRowSerializationSchema`, `JsonRowDeserializationSchema`, `CsvRowSerializationSchema`, `CsvRowDeserializationSchema`, and `AvroRowDeserializationSchema`.
+
+### Sink context drops empty target-column arrays (Flink 1.20.1)
+
+Flink no longer returns a zero-length array from `DynamicTableSink.Context.getTargetColumns()` when connectors inspect the target columns of an insert.
+
+## Table API metadata and catalogs
+
+### `OverWindow.getPreceding()` returns an optional expression (Flink 2.0.0)
+
+Table API code inspecting an over window receives an `Optional<Expression>` from `getPreceding()` and must handle an absent bound.
+
+### Catalog table creation and serialization drop legacy methods (Flink 2.0.0)
+
+`CatalogTable` removes the positional `of(Schema, String, List<String>, Map<String, String>)` factory and its overload with a final `Long` argument. It also removes `CatalogTable.toProperties()`.
+
+### Primary-key positions index physical columns (Flink 1.20.2)
+
+`ResolvedSchema.getPrimaryKeyIndexes()` computes column positions against the physical schema. [FLINK-37557](https://issues.apache.org/jira/browse/FLINK-37557)
+
+### SQL column lists map to `DescriptorType` (Flink 2.1.1)
+
+Flink converts the planner's `COLUMN_LIST` type to `DescriptorType` when producing a Flink logical type. Extensions that inspect column-list argument types can handle them as `DescriptorType`. [FLINK-38149](https://issues.apache.org/jira/browse/FLINK-38149)
+
+### Read column types from `ResolvedSchema` (Flink 2.1.2)
+
+Reading the type of a column obtained from `ResolvedSchema` works in cases that previously reported `Method getDataType does not exist`. [FLINK-39242](https://issues.apache.org/jira/browse/FLINK-39242)
+
+## Flink Agents API migration and stability
+
+### Flink Agents 0.3.0 API and configuration stability (release-announcements)
+
+Flink Agents 0.3.0 is a preview release. Its APIs and configuration options are experimental and may change incompatibly in later releases. [Flink Agents 0.3.0 announcement](https://flink.apache.org/2026/06/19/apache-flink-agents-0.3.0-release-announcement/)
+
+### Action listeners use event type strings (Flink Agents 0.3.0)
+
+In Java, replace `@Action(listenEvents = {InputEvent.class})` with `@Action(listenEventTypes = {InputEvent.EVENT_TYPE})`. In Python, replace `@action(InputEvent)` with `@action(InputEvent.EVENT_TYPE)`.
+
+### Chat calls separate prompt arguments from model parameters (Flink Agents 0.3.0)
+
+Replace `chat(messages, params)` with `chat(messages, promptArgs, modelParams)` in Java, and `chat(messages, **kwargs)` with `chat(messages, prompt_args, **kwargs)` in Python. The connection-layer parameter is now named `modelParams`.
+
+### `ChatModelSetup` requires a model name (Flink Agents 0.3.0)
+
+Set an explicit model name in any chat model setup that previously relied on the default.

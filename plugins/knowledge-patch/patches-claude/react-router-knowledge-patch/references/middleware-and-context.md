@@ -1,215 +1,254 @@
 # Middleware and Context
 
-## Context API evolution
+## Registration and context migration
 
-Middleware is a stable feature in current React Router, as highlighted in the
-7.0-guide. Its typed context surface passed through several provisional shapes, so
-match code to the installed version.
+### Route middleware registration (unstable) (batch 7.3.0)
 
-### Initial typed context in 7.3.0
-
-Framework `clientLoader` and `clientAction`, plus Data/Library Mode `loader` and
-`action`, gained a type-safe `context`. A fresh context is created per navigation or
-fetcher call. Early adopters created keys with `unstable_createContext`, seeded a
-`Map` through `unstable_getContext`, and changed custom `getLoadContext` functions
-from an `AppLoadContext` object to `unstable_InitialContext` when unstable middleware
-was enabled.
-
-### Provider instances in 7.8.0
-
-`unstable_getContext` on `RouterProvider`, `HydratedRouter`, and
-`unstable_RSCHydratedRouter`, plus middleware-enabled adapter `getLoadContext`, then
-had to return an `unstable_RouterContextProvider`, not a `Map`. The
-`unstable_InitialContext` type was removed. Loader, action, and middleware parameters
-were typed as read-only providers rather than arbitrary extensible objects.
-
-### Stable names in 7.9.0
-
-Use `RouterContextProvider`, `createContext`, and `getContext` without
-`unstable_` prefixes. The stable `getContext` spelling applies to both the
-`createBrowserRouter` option and the `HydratedRouter` prop.
+In `react-router.config.ts`, set `future.unstable_middleware` and augment React Router's `Future` interface to enable its types. Framework route modules export `unstable_middleware` and `unstable_clientMiddleware` arrays for server and client middleware respectively, while Library Mode route objects use `unstable_middleware` for client middleware.
 
 ```ts
-import {
-  createBrowserRouter,
-  createContext,
-  RouterContextProvider,
-} from "react-router";
+import type { Config } from "@react-router/dev/config";
 
-const userContext = createContext<User>();
+declare module "react-router" {
+  interface Future {
+    unstable_middleware: true;
+  }
+}
+
+export default {
+  future: { unstable_middleware: true },
+} satisfies Config;
+```
+
+### Client-side data context (unstable) (batch 7.3.0)
+
+Framework Mode's `clientLoader` and `clientAction`, and Library Mode's `loader` and `action`, receive an `unstable_RouterContextProvider` as `context`, with typed keys created by `unstable_createContext`. Each navigation or fetcher call gets a fresh provider, which you can seed with an `unstable_InitialContext` map returned by `unstable_getContext` on `createBrowserRouter` or `<HydratedRouter>`.
+
+```ts
+import { createBrowserRouter, unstable_createContext } from "react-router";
+
+const localeContext = unstable_createContext<string>();
+
 const router = createBrowserRouter(routes, {
-  getContext() {
-    const context = new RouterContextProvider();
-    context.set(userContext, getCurrentUser());
+  unstable_getContext: () => new Map([[localeContext, "en"]]),
+});
+// In a loader or action, read the value with context.get(localeContext).
+```
+
+### Server context migration with middleware (unstable) (batch 7.3.0)
+
+Enabling middleware replaces the `AppLoadContext` object in server loaders and actions with a typed context provider. A custom server's `getLoadContext` must return an `unstable_InitialContext` map whose keys can be read with `context.get()` in middleware and route handlers.
+
+```ts
+import { unstable_createContext, type unstable_InitialContext } from "react-router";
+
+export const requestIdContext = unstable_createContext<string>();
+
+export function getLoadContext(): unstable_InitialContext {
+  return new Map([[requestIdContext, crypto.randomUUID()]]);
+}
+```
+
+### Middleware context factories (unstable) (batch 7.8.0)
+
+Return an `unstable_RouterContextProvider` from client `unstable_getContext` callbacks and, with `future.unstable_middleware`, from server adapters' `getLoadContext`. The `unstable_InitialContext` type is removed, and loaders, actions, and middleware receive a `Readonly<unstable_RouterContextProvider>` whose values you write with `context.set(key, value)`.
+
+```tsx
+import { createBrowserRouter, unstable_createContext, unstable_RouterContextProvider } from "react-router";
+
+const locale = unstable_createContext<string>();
+const router = createBrowserRouter(routes, {
+  unstable_getContext() {
+    const context = new unstable_RouterContextProvider();
+    context.set(locale, "en");
     return context;
   },
 });
 ```
 
-### Unconditional provider context in 8.0.0
+### Automatic future-flag types (batch 7.6.0)
 
-Middleware is always enabled in v8. Loader, action, and middleware `context` is
-always a `RouterContextProvider`, and a custom-server `getLoadContext` must return a
-provider rather than a plain object. The `MiddlewareEnabled` gating type, formerly
-exported as `UNSAFE_MiddlewareEnabled`, and Data Mode's `Future` module augmentation
-were removed.
+Framework type generation now derives the `react-router` `Future` augmentation from `react-router.config.ts`. Remove the manual `interface Future` augmentation previously needed for `future.unstable_middleware`.
+
+### Data Mode middleware registration in 7.8.2 (unstable) (batch 7.8.0)
+
+Register Data Mode client middleware on route objects with `unstable_middleware` and remove `future.unstable_middleware` from `createBrowserRouter` options. Framework Mode uses the flag in `react-router.config.ts`.
+
+### Stable middleware and context APIs (batch 7.9.0)
+
+Replace `unstable_createContext`, `unstable_RouterContextProvider`, and the browser router option or `<HydratedRouter>` prop `unstable_getContext` with `createContext`, `RouterContextProvider`, and `getContext`. In Framework Mode, opt in with `future.v8_middleware` and use the route exports `middleware` and `clientMiddleware`. Version 7.9.1 aligns the TypeScript `Future` key with `v8_middleware`. [Middleware guide](https://reactrouter.com/how-to/middleware)
 
 ```ts
-function getLoadContext() {
-  return new RouterContextProvider();
+// react-router.config.ts
+export default { future: { v8_middleware: true } };
+```
+
+### Incremental migration from `AppLoadContext` in v7
+
+Move the legacy fields to a `RouterContextProvider` module augmentation and copy them onto the provider returned by `getLoadContext` so existing handlers can keep using property access during migration. The augmentation also affects browser types, so client handlers that read those fields need client `getContext` to supply them. [Migrating from AppLoadContext](https://reactrouter.com/how-to/middleware#migration-from-apploadcontext)
+
+```ts
+import { RouterContextProvider } from "react-router";
+
+declare module "react-router" {
+  interface RouterContextProvider {
+    locale: string;
+  }
+}
+
+export function getLoadContext() {
+  return Object.assign(new RouterContextProvider(), { locale: "en" });
 }
 ```
 
-## Route middleware
+### Middleware is always enabled (batch 8.0.0)
 
-Framework route modules export `middleware` for server document and data requests
-and `clientMiddleware` for browser navigations. Functions run sequentially around
-the inner handlers. At the server leaf, `next()` runs loaders or the action and
-returns a response; client `next()` does not return a `Response`.
+Remove `future.v8_middleware`, the Data Mode `Future.v8_middleware` module augmentation, and references to `UNSAFE_MiddlewareEnabled` (`MiddlewareEnabled`). Loaders, actions, and middleware always receive a `RouterContextProvider` as `context`, so custom servers must make `getLoadContext` return a provider instance.
 
-```ts
-export const middleware = [loggingMiddleware, authMiddleware];
-export const clientMiddleware = [clientLoggingMiddleware];
-```
+### Removed `AppLoadContext` export in 8.0.1 (batch 8.0.0)
 
-### `next()` rules
+Starting in 8.0.1, `react-router` removes the obsolete `AppLoadContext` export. Use `RouterContextProvider` for server request context.
 
-A middleware may call `next()` at most once; a second call throws. A middleware that
-returns without calling it automatically continues the chain, so setup-only
-middleware can omit explicit forwarding.
+### Middleware on JSX routes (batch 7.9.0)
 
-```ts
-export const middleware: Route.MiddlewareFunction[] = [
-  async ({ request, context }) => {
-    context.set(userContext, await requireUser(request));
-  },
-];
-```
+Starting in 7.9.2, `createRoutesFromElements` supports the `middleware` prop on `<Route>` when building routes for a data router.
 
-A server middleware can short-circuit before `next()` by returning a `Response` or
-`data()`, which becomes `Response.json()`. Client middleware may return redirects
-directly as of 7.11.0.
+## Execution and context scope
 
-### Error and response flow by version
+### Server middleware on client navigation
 
-In 7.4.0, `next()` began rethrowing the original downstream error instead of an
-internal `MiddlewareError` wrapper. Early catch blocks had to handle the original
-value. `Route.unstable_MiddlewareFunction` also changed from `Response | void` to
-`Response | undefined`; 7.4.1 fixed no-return type errors.
-
-In 7.8.0, downstream route errors stopped throwing from `next()`: the selected route
-error boundary produces the response, which flows back through ancestor middleware.
-Do not build current middleware around `try`/`catch` for downstream boundary errors.
-Thrown non-redirect responses also reach route error boundaries.
-
-An error thrown after `await next()` is attributed to the throwing route with loader
-data available. An error before `next()` runs before all loaders; React Router starts
-at the highest matched route with loader data and searches upward for a boundary,
-because routes below that point cannot render without their data.
-
-### When server middleware runs
-
-A document request runs matched server middleware even if no route loader exists. A
-hydrated browser navigation only makes a server `.data` request when a loader or
-action already requires it, so server middleware alone does not force a request. Add
-a loader returning `null` when the middleware must run on every matching navigation.
+Framework Mode runs server middleware for document requests even when there are no loaders. After hydration, server middleware runs only when the router makes a `.data` request, so add a server loader to the route with the middleware when a client navigation would otherwise have no server handler to call. [When server middleware runs](https://reactrouter.com/how-to/middleware#server-middleware)
 
 ```ts
-export async function loader() {
+export function loader() {
   return null;
 }
 ```
 
-Data Mode client middleware is enabled by putting middleware on a route, not by
-passing `future.unstable_middleware` to `createBrowserRouter` (7.8.0). It runs on
-navigations even without loaders and passes inner `dataStrategy` results outward for
-post-processing. Framework Mode still required the flag until middleware became
-unconditional in v8.
+### Context sharing on form submissions
 
-## Context lifetime
+A document POST shares one server context between the action and the loaders that follow. A hydrated submission uses separate server contexts for the action POST and the loader revalidation GET, while the client action and client loaders can share the browser context for that submission. [Sharing context between action and loader](https://reactrouter.com/how-to/middleware#sharing-context-between-action-and-loader)
 
-Server providers are request-scoped. A document POST can share one provider between
-its action and subsequent loaders, but an SPA submission uses separate POST and GET
-requests and therefore separate providers. Browser middleware, actions, and loaders
-can share client context because that work is not split across HTTP requests.
+### Calling `next()` once
 
-Node-specific server middleware may wrap `next()` in `AsyncLocalStorage.run()` to
-expose request state to loaders, React Server Components, and Server Actions in the
-same execution context. Prefer the explicit context API when middleware must remain
-portable across runtimes.
+Calling `next()` a second time in the same middleware invocation throws. [The next function](https://reactrouter.com/how-to/middleware#the-next-function)
+
+### Middleware continuation and responses (unstable) (batch 7.3.0)
+
+Call `await next()` to run the remaining middleware and route handlers, omit it for work that only runs before the handlers, or throw `redirect(...)` to stop the chain. For `Route.unstable_MiddlewareFunction`, `next()` yields the outgoing `Response`, which middleware can modify or replace, while for `Route.unstable_ClientMiddlewareFunction`, `next()` resolves without a response.
+
+### Short-circuiting server middleware (unstable) (batch 7.8.0)
+
+Server middleware can end the chain by returning a `Response` or a `data()` value before calling `next()`. Starting in 7.8.1, returned and thrown `data()` values in resource routes and middleware are converted using `Response.json()`.
+
+### Single Fetch redirects through middleware in 7.8.2 (unstable) (batch 7.8.0)
+
+Server middleware can inspect a `.data` redirect before React Router encodes it as a 202 response after the chain completes.
+
+### Client middleware execution (unstable) (batch 7.8.0)
+
+Client middleware now runs on client navigations even when no loaders exist. In 7.8.1, errors thrown before `next()` bubble from the shallowest ancestor that needs to load, which determines the error boundary lookup.
+
+### Client middleware results in 7.8.2 (unstable) (batch 7.8.0)
+
+`await next()` yields the router's `dataStrategy` results in client middleware, so an ancestor can post-process the results from downstream handlers.
+
+### Middleware on routes without loaders (batch 7.9.0)
+
+Starting in 7.9.2, client middleware runs when the router needs an initial data load even if no route has a loader. Version 7.9.3 fixes the resulting initial 404 in Data Mode, and 7.9.5 ensures actions run on routes with middleware and no loader.
+
+### Redirects returned from client middleware (batch 7.11.0)
+
+Client middleware can start a redirect by returning `redirect("/login")`. [Client middleware redirects](https://github.com/remix-run/react-router/pull/14598)
+
+## Error propagation and boundaries
+
+### Errors thrown through middleware `next()` (unstable) (batch 7.4.0)
+
+When downstream middleware throws, `await next()` rejects with the original error. Update any catch blocks that unwrap a `MiddlewareError` to handle the thrown value directly.
+
+### Server middleware errors (unstable) (batch 7.8.0)
+
+After React Router handles a downstream middleware error at the appropriate `ErrorBoundary`, ancestor server middleware receives the resulting `Response` from `await next()`. Starting in 7.8.1, a non-redirect `Response` thrown from middleware on a document or data request also reaches the error boundary.
+
+### Error boundary lookup for server middleware
+
+If server middleware throws before `next()`, boundary lookup starts at the shallowest matched route with a loader when there are loaders to run, because loader data is unavailable. If it throws after `next()`, lookup starts at the route whose middleware threw. [Middleware error handling](https://reactrouter.com/how-to/middleware#next-and-error-handling)
+
+### Lazy boundaries for client middleware errors (batch 8.0.0)
+
+When client middleware throws, the router loads lazy route error boundaries before propagating the error.
+
+## Lazy middleware
+
+### Lazy route middleware migration in 7.4.1 (unstable) (batch 7.4.0)
+
+If you returned `unstable_middleware` from `route.lazy`, move that middleware loading to the route object's `unstable_lazyMiddleware` function in 7.4.1.
+
+### Lazy client middleware migration (unstable) (batch 7.5.0)
+
+React Router removed `route.unstable_lazyMiddleware` in 7.5.0. Move the function that loads the middleware array to `route.lazy.unstable_middleware` using the object form of `lazy`.
+
+## Handler types and custom data strategies
+
+### Custom request-handler context typing (unstable) (batch 7.4.0)
+
+The `RequestHandler` type now gives the `loadContext` parameter the middleware-enabled type when `unstable_middleware` is enabled.
+
+### Server middleware return typing (unstable) (batch 7.4.0)
+
+In 7.4.0, the result in `Route.unstable_MiddlewareFunction` is typed as `Response | undefined`. Version 7.4.1 also accepts functions that omit a return value.
+
+### Loader and action argument types in 7.5.1 (unstable) (batch 7.5.0)
+
+With middleware enabled, `LoaderFunctionArgs` and `ActionFunctionArgs` type `context` as the middleware context provider.
+
+### Custom data strategy hooks in 7.5.1 (unstable) (batch 7.5.0)
+
+A custom `dataStrategy` receives `unstable_runClientMiddleware` to run client middleware. It can also use `unstable_shouldCallHandler` and `unstable_shouldRevalidateArgs` when deciding which route handlers to call.
+
+### Stable data strategy match APIs (batch 7.10.0)
+
+In a custom `dataStrategy`, rename `match.unstable_shouldCallHandler()` and `match.unstable_shouldRevalidateArgs` to `match.shouldCallHandler()` and `match.shouldRevalidateArgs`. `match.shouldLoad` is deprecated. Use `matches.filter((match) => match.shouldCallHandler())` to select the matches that should run. [Data strategy guide](https://reactrouter.com/7.10.0/how-to/data-strategy)
+
+### Missing custom data strategy results (batch 7.11.0)
+
+When a custom `dataStrategy` leaves out a required route result, the router produces an error for that route. Include a result keyed by route ID for each handler the strategy runs. [Data strategy results](https://github.com/remix-run/react-router/pull/14627)
+
+### Middleware responses in manual SSR (unstable) (batch 7.8.0)
+
+Replace the `unstable_respond` option on `createStaticHandler().query()` and `.queryRoute()` with `unstable_generateMiddlewareResponse`. The callback now invokes the supplied `query(request)` or `queryRoute(request)` itself, so it can wrap loader or action execution and return the final `Response`.
 
 ```ts
-import { AsyncLocalStorage } from "node:async_hooks";
-
-const currentUser = new AsyncLocalStorage<User>();
-export const middleware: Route.MiddlewareFunction[] = [
-  async ({ request }, next) =>
-    currentUser.run(await getUser(request), next),
-];
-```
-
-## Route stubs
-
-Without middleware, `createRoutesStub` accepts the traditional `AppLoadContext`
-object. With the provisional middleware surface in 7.7.0, pass an instantiated
-`unstable_RouterContextProvider` as the second argument, not a context factory.
-
-Middleware support was formalized in 7.9.0. Pass a provider and render the stub with
-`future={{ v8_middleware: true }}` on v7 to enable the corresponding context type.
-
-```tsx
-const context = new RouterContextProvider();
-context.set(SomeContext, someValue);
-const RoutesStub = createRoutesStub(routes, context);
-render(<RoutesStub future={{ v8_middleware: true }} />);
-```
-
-## Manual SSR response generation
-
-For `createStaticHandler`, 7.8.0 replaced the `unstable_respond` option with
-`unstable_generateMiddlewareResponse` on `query` and `queryRoute`. Its callback
-receives the query function and must invoke it, allowing work before/after handlers
-and explicit error handling.
-
-```ts
-await staticHandler.query(request, {
-  requestContext: new RouterContextProvider(),
-  async unstable_generateMiddlewareResponse(query) {
-    const result = await query(request);
-    return result instanceof Response ? result : generateHtmlResponse(result);
-  },
+const response = await staticHandler.queryRoute(request, {
+  requestContext: new unstable_RouterContextProvider(),
+  unstable_generateMiddlewareResponse: (queryRoute) => queryRoute(request),
 });
 ```
 
-The normalization helper on `staticHandler.query` and `queryRoute` was later named
-`normalizePath` in 7.15.0.
+## Middleware in route stubs
 
-## Raw and normalized request URLs
+### Context in `createRoutesStub` with unstable middleware (batch 7.7.0)
 
-The 7.13.2 `future.unstable_passThroughRequests` option preserved the original
-incoming `Request`, including `.data`, `index`, and `_routes` implementation details,
-while adding `unstable_url` for normalized routing. The names became
-`future.v8_passThroughRequests` and `url` in 7.15.0. In v8 the raw-request behavior
-is unconditional. Without the provisional flag, `unstable_url` and `request.url`
-both represented the same normalized location.
+With `unstable_middleware` enabled, replace any context factory passed as the second argument with an instantiated `unstable_RouterContextProvider`. With middleware disabled, pass an `AppLoadContext` object as the second argument.
 
-```ts
-export function loader({ request, url }: Route.LoaderArgs) {
-  return {
-    isDataRequest: new URL(request.url).pathname.endsWith(".data"),
-    pathname: url.pathname,
-  };
-}
+```tsx
+import {
+  createRoutesStub,
+  unstable_createContext,
+  unstable_RouterContextProvider,
+} from "react-router";
+
+const locale = unstable_createContext<string>();
+const context = new unstable_RouterContextProvider();
+context.set(locale, "en");
+const Stub = createRoutesStub([{ path: "/", Component: () => null }], context);
 ```
 
-Trailing-slash-aware endpoints likewise became unconditional in v8. Middleware,
-loaders, and actions see the preserved browser trailing slash through the normalized
-routing URL while caches must account for the corresponding `_.data` endpoint.
+### Middleware-enabled route stubs (batch 7.9.0)
 
-## Lazy middleware migration
+Starting in 7.9.2, pass `future={{ v8_middleware: true }}` to the component returned by `createRoutesStub` to enable middleware context typing in tests.
 
-In 7.4.1, provisional lazy middleware moved from an `unstable_middleware` value
-returned by `route.lazy` to `route.unstable_lazyMiddleware`. In 7.5.0 that property
-was removed in favor of `route.lazy.unstable_middleware` inside the per-property
-lazy object. Treat both as historical migration spellings and use the stable route
-middleware API for current projects.
+```tsx
+<RoutesStub future={{ v8_middleware: true }} />
+```

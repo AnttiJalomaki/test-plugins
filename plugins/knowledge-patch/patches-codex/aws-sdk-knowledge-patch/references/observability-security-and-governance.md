@@ -1,251 +1,237 @@
 # Observability, security, and governance
 
-Use this reference for telemetry, alarms, log management, identity, security
-services, certificate flows, compliance, resilience, and organization-level
-controls.
+## Metrics, logs, traces, and monitoring
 
-## CloudWatch and telemetry
+### Centralized log group tags (2026-08)
 
-### Observability Admin telemetry rules (2026-06)
+Set `TagPropagationConfiguration` on a CloudWatch Logs centralization rule to sync tags from source to destination log groups and configure how conflicting tags are resolved.
 
-The Observability Admin client manages account- and organization-level
-telemetry rules and CloudWatch pipelines for metrics.
+### CloudTrail recursive logging (2026-09-aws-aws-sdk-js-v3-release-notes)
 
-### Wall-clock CloudWatch alarm windows (2026-06)
+Use the `RecursiveLogging` trail setting to suppress recursive events generated when CloudTrail delivers logs to the trail's destinations.
 
-CloudWatch alarms can use wall-clock-aligned daily or weekly evaluation windows
-with optional time-zone support, rather than only sliding windows.
+### CloudWatch alarm tags in notifications (2026-10-aws-aws-sdk-js-v3-release-notes)
 
-### CloudWatch Logs-query alarms (2026-06)
+Use `ActionConfiguration` with `PutMetricAlarm`, `PutCompositeAlarm`, or `PutLogAlarm` to include the alarm's tags in notifications and state-change events.
 
-`PutLogAlarm` creates alarms directly from CloudWatch Logs query results.
+### CloudWatch alarm warm-up (2026-08-2)
 
-### CloudWatch Logs intelligent-tiering policy (2026-07)
+Set an initial warm-up period when creating a metric or log alarm to allow time for metrics to arrive.
 
-`PutStorageTierPolicy` and `GetStorageTierPolicy` configure account-level
-Intelligent Tiering that moves infrequently accessed logs to lower-cost tiers.
+### CloudWatch anomaly detector identifiers (2026-07-2)
 
-### CloudWatch anomaly-detector identifiers (2026-07-2)
+`PutAnomalyDetector` and `DescribeAnomalyDetectors` return `AnomalyDetectorId`. Use this ID to describe or delete an individual detector directly.
 
-`PutAnomalyDetector` and `DescribeAnomalyDetectors` return an
-`AnomalyDetectorId`. Use it to identify a specific detector for describe and
-delete operations.
+### CloudWatch log alarm group identifiers (2026-07-2)
 
-### Observability Admin telemetry-rule extensions (2026-07-2)
+You can omit `LogGroupIdentifiers` when configuring a log alarm.
 
-Account- and organization-level telemetry rules can enable ALB and Bedrock
-Knowledge Base logs and can use customer-managed KMS keys.
+### CloudWatch log-based alarms (2026-06)
 
-### AMP collector destinations (2026-07-2)
+Use `PutLogAlarm` to configure an alarm that evaluates CloudWatch Logs query results directly.
 
-Amazon Managed Service for Prometheus collectors can send datasets to
-CloudWatch and can use an Amazon OpenSearch Service exporter.
+### CloudWatch Logs account retention (2026-10-aws-aws-sdk-js-v3-release-notes)
 
-### CloudWatch Logs alarm inputs (2026-07-2)
-
-`LogGroupIdentifiers` is optional for CloudWatch log alarms. Do not require it
-in local schemas.
-
-### CloudWatch Logs lookup tables (2026-07-2)
-
-CloudWatch Logs can create or update lookup tables from a query by passing its
-`queryId`. A lookup table can also be a scheduled-query destination that
-refreshes after every run.
-
-### Observability Admin tag propagation (2026-08)
-
-CloudWatch Logs centralization rules accept `TagPropagationConfiguration` to
-synchronize source log-group tags to destination groups with configurable
-conflict resolution.
+Use the retention policy type with `PutAccountPolicy` to set default log retention across an account. Run the policy in dry-run mode to preview its impact before applying it.
 
 ### CloudWatch Logs index categories (2026-08)
 
-`DescribeFieldIndexes` can filter field indexes by `DEFAULT`, `CUSTOM`, `AUTO`,
-and `INACTIVE` categories.
+`DescribeFieldIndexes` can filter and identify field indexes in the `DEFAULT`, `CUSTOM`, `AUTO`, and `INACTIVE` categories.
 
-## Certificates, encryption, and web protection
+### CloudWatch Logs lookup tables from queries (2026-07-2)
 
-### ACM ACME certificate issuance (2026-06)
+Pass `queryId` to create or update a lookup table from a Logs query result. Set a lookup table as a scheduled query destination to refresh it on each run.
 
-ACM can use ACME to issue public certificates for customer-managed
-infrastructure such as on-premises servers and Kubernetes clusters.
+### CloudWatch Logs query result count (2026-08-2)
 
-### WAF protection for AgentCore Gateway (2026-06)
+Read `resultCount` in the query statistics from `GetQueryResults` for the final output row count after aggregation and filtering.
 
-WAF `AssociateWebACL`, `DisassociateWebACL`, `GetWebACLForResource`, and
-`ListResourcesForWebACL` support Bedrock AgentCore Gateway resources.
+### CloudWatch Logs storage tier policies (2026-07)
+
+Use `PutStorageTierPolicy` and `GetStorageTierPolicy` to configure and read account-level Intelligent Tiering for infrequently accessed logs.
+
+### CloudWatch metric collection and enrichment (2026-09-aws-aws-sdk-js-v3-release-notes)
+
+Use `CreateResourceMetricsConfiguration`, `GetResourceMetricsConfiguration`, `UpdateResourceMetricsConfiguration`, and `DeleteResourceMetricsConfiguration` to manage detailed metric collection for a resource. Use include and exclude filters on `StartOTelEnrichment` to select metric namespaces, and `UpdateOTelEnrichment` to change the enrichment configuration.
+
+### CloudWatch Omni context graphs (2026-09-aws-aws-sdk-js-v3-release-notes)
+
+The `@aws-sdk/client-cloudwatchomni` client reaches general availability in 3.1138.0. Observability Admin can centralize context graphs across accounts for resource discovery and use dataset integrations to make logs available in CloudWatch datasets.
+
+### CloudWatch Omni monitoring and account setup (2026-11-aws-aws-sdk-js-v3-release-notes-2)
+
+CloudWatch Omni supports SLOs, agent and application evaluation experiments, lookup tables, and in-service feedback. Observations for anomaly monitoring is in preview, and a new operation creates the IAM roles required before setting up a space in an organization member account.
+
+### CloudWatch OTel tag enrichment default (2026-11-aws-aws-sdk-js-v3-release-notes-1)
+
+`EnableTagEnrichment` defaults to `true`, adding resource ARN and tag labels to vended metrics for PromQL. Set it to `false` for basic enrichment without resource tags.
+
+### CloudWatch wall-clock alarm windows (2026-06)
+
+CloudWatch alarms can use evaluation windows aligned to the wall clock. Daily and weekly periods support an optional time zone.
+
+### Managed Prometheus collector destinations (2026-07-2)
+
+Managed collectors support CloudWatch dataset destinations and an OpenSearch Service exporter.
+
+### Observability Admin telemetry rules (2026-07-2)
+
+Account and organization telemetry rules can enable ALB and Bedrock Knowledge Base logs and support customer-managed KMS keys.
 
 ### Synthetics canary environment encryption (2026-07)
 
-CloudWatch Synthetics canaries can use a customer-managed KMS key to encrypt
-their Lambda environment variables at rest.
+Configure a customer-managed KMS key on a canary to encrypt its Lambda environment variables at rest.
 
-### WAF pre-parse transformations (2026-07-2)
+### X-Ray Transaction Search log encryption (2026-10-aws-aws-sdk-js-v3-release-notes)
 
-WAF can normalize raw query strings before parsing rules whose `FieldToMatch`
-is `SingleQueryArgument` or `AllQueryArguments`. Ten additional text
-transformations include options matching ModSecurity v3 behavior.
+Supply a customer-managed KMS key ARN in `CloudWatchLogsConfiguration.SpansLogGroupKmsKeyId` when calling `UpdateTraceSegmentDestination`. X-Ray applies the key when it creates the spans log group.
 
-### ACM email-to-DNS validation migration (2026-08)
+## Security services and traffic protection
 
-ACM can change an existing email-validated certificate to DNS validation. Use
-this migration rather than replacing the certificate solely to change method.
+### AgentCore Gateway web ACLs (2026-06)
 
-### Private CA RSASSA-PSS signing (2026-08)
+WAF accepts Bedrock AgentCore Gateway resources in `AssociateWebACL`, `DisassociateWebACL`, `GetWebACLForResource`, and `ListResourcesForWebACL`.
 
-AWS Private CA supports the RSASSA-PSS certificate-signing algorithm. Accept it
-in signing-algorithm selections and generated models.
+### Envoy load balancer client and WAF association (2026-11-aws-aws-sdk-js-v3-release-notes-1)
 
-## IAM and Identity Center
+Use `@aws-sdk/client-elb-proxy` for managed Envoy load balancing. The WAF association APIs support ELB proxies, including `AssociateWebACL`, `DisassociateWebACL`, `GetWebACLForResource`, and `ListResourcesForWebACL`.
 
-### IAM Identity Center replication metadata (2026-06)
+### GuardDuty AI Analyst detector option (2026-07)
 
-SSO Admin `ListInstances` returns `PrimaryRegion` and `Regions` for replicated
-instances.
+The GuardDuty detector model adds an AI Analyst enum option. Update code that validates detector values against a fixed list.
 
-### IAM Policy Simulator SCP semantics (2026-07-2)
+### GuardDuty custom detection rules (2026-09)
 
-The IAM Policy Simulator evaluates SCP conditions and resource scoping, returns
-`explicitDeny` for explicit SCP denials, and reports cross-account decisions
-more accurately. Update expected decisions in policy tests.
-
-### DSQL peer-removal authorization (2026-07-2)
-
-DSQL `UpdateCluster` checks `RemovePeerCluster` permission against the specific
-cluster being removed rather than a wildcard resource. Scope IAM policies to
-the peer cluster ARN.
-
-### Organization-level Identity Center instances (2026-07-2)
-
-IAM Identity Center can create an organization-level instance without enabling
-multi-account permissions. Permissions can be enabled during creation or later;
-the required service-linked roles are provisioned when enabled.
-
-### IAM account access manager client (2026-08)
-
-The IAM account access manager client maps IAM roles to IAM Identity Center
-users and groups. Use it for centrally managed account-access assignments.
-
-## Config, Inspector, GuardDuty, and Security Hub
-
-### GuardDuty AI Analyst detectors (2026-07)
-
-GuardDuty detector models include an AI Analyst enum value. Treat detector enums
-as open to this value.
-
-### AWS Config third-party cloud connectors (2026-07)
-
-AWS Config adds `PutConnector`, `GetConnector`, `DeleteConnector`, and
-`ListConnectors` for third-party cloud providers, plus
-`PutThirdPartyServiceLinkedConfigurationRecorder` for their service-linked
-recorders.
-
-### Inspector2 Azure coverage and member scan settings (2026-07)
-
-Inspector2 extends vulnerability management to Azure VMs, container registries,
-and function apps, and adds per-member-account scan configuration.
-
-### AWS Config tags on organization resources (2026-07)
-
-`PutOrganizationConfigRule` and `PutOrganizationConformancePack` support tags at
-creation time.
-
-### GuardDuty AI Protection findings (2026-07-2)
-
-GuardDuty AI Protection findings expose Bedrock guardrail, model, observation,
-and continuous-scan details. `GuardrailArn` and `GuardrailVersion` are
-deprecated; consume the `guardrails` list instead.
+GuardDuty adds APIs for custom detection rules, including management of rule associations and organization-level configuration.
 
 ### GuardDuty filter lifecycle metadata (2026-07-2)
 
-`GetFilter` returns `createdAt`, `updatedAt`, and a version number incremented
-on every update, allowing revision tracking and optimistic comparisons.
+`GetFilter` returns `createdAt` and `updatedAt` timestamps and a version number that increments on each update.
 
-### Security Hub V2 free-trial status (2026-08)
+### GuardDuty finding sequence activities
 
-`ListFreeTrialStatusesV2` reports free-trial states for Security Hub and each
-opt-in feature.
+Starting in 3.1126.0, GuardDuty findings can include Sequence Activities.
 
-## Resilience, compliance, and advisory services
+### GuardDuty guardrail finding migration (2026-07-2)
 
-### Resource Explorer CloudFormation metadata (2026-06)
+Read the guardrails list in AI Protection findings. The singular `GuardrailArn` and `GuardrailVersion` fields are deprecated.
 
-Resource Explorer `Search` and `ListSupportedResourceTypes` responses contain
-CloudFormation resource-type fields. `ServiceView` also exposes `SLRec`.
+### GuardDuty organization policies (2026-09-aws-aws-sdk-js-v3-release-notes)
 
-### Resilience Hub v2 assessment controls (2026-07)
+Organizations supports policy operations for the GuardDuty policy type. In GuardDuty, `GetDetector` and `GetMemberDetectors` report whether a feature is managed by a GuardDuty policy.
 
-Resilience Hub v2 supports failure-mode assessment filtering and sorting,
-resource-type filtering in `ListResources`, cross-Region and cross-account
-topology edges, data-recovery achievability status, and finer-grained
-dependency-discovery progress.
+### Inspector2 Azure coverage and member settings (2026-07)
 
-### Artifact Assurance Assistant (2026-07)
+Inspector2 extends vulnerability management to Azure virtual machines, container registries, and function apps. Scan settings can be configured per member account.
 
-Artifact provides Assurance Assistant APIs for managing compliance inquiries,
-including tags.
+### Inspector2 code security list responses (2026-07-2)
 
-### License Manager usage resets (2026-07-2)
+Inspector2 removes `Tags` from the code security integration and scan configuration list results.
 
-`CreateLicenseVersion` accepts `ResetUsage`. `true` resets entitlement usage to
-zero; `false` or omission preserves it. Set it explicitly when reset semantics
-matter.
+### Inspector2 scan options (2026-07-2)
 
-### Systems Manager Automation warnings (2026-07-2)
+Inspector2 adds 3-day and 7-day ECR rescan durations and accepts Windows paths for deep inspection.
 
-Systems Manager Automation responses expose `WarningMessage`. Surface these
-non-fatal warnings instead of treating success as warning-free.
+### Network Firewall proxy migration (2026-11-aws-aws-sdk-js-v3-release-notes-1)
 
-### Trusted Advisor resource recommendations (2026-07-2)
+The Firewall Proxy API is available starting in 3.1169.0. That release deprecates the Egress Proxy API.
 
-`ListRecommendationsForResource` retrieves recommendations for a resource ARN.
-`CheckSummary` exposes `resourceArnQueryable`, `awsResourceTypes`,
-`checkGranularity`, and `recommendationId`.
+### Network Firewall status handling
 
-### Security Agent repository branch overrides (2026-07-2)
+Version 3.1119.0 adds a firewall status enum value. If your code validates or switches on firewall status, handle values outside the earlier enum set.
 
-Security Agent integrated-repository configuration accepts a branch override,
-and task responses include active task hours.
+### Network Security Manager client (2026-09-aws-aws-sdk-js-v3-release-notes)
 
-### Security Agent budgets and revalidation (2026-08)
+Version 3.1139.0 introduces `@aws-sdk/client-network-security-manager` for centrally configuring and enforcing network security policies across accounts in an organization.
 
-Security Agent penetration tests and code reviews can set a maximum task-hour
-budget. Use the `REVALIDATION` job type to re-check previously reported
-findings.
+### Security Agent code-review budgets (2026-08)
 
-### Security Agent email MFA (2026-08)
+Security Agent supports setting a maximum task-hour budget for a code review.
 
-Security Agent actors accept `enableEmailMfa`. When enabled, responses supply
-`mfaForwardingAddress` for forwarding login codes during penetration tests.
+### Security Agent test certificates (2026-08-2)
 
-### Device Farm generated insights (2026-08)
+Security Agent supports configuring private and self-signed certificates for penetration tests.
 
-Device Farm models expose service-generated insights for runs, jobs, and tests.
-Treat these insights as additional response data rather than client-computed
-results.
+### Security Hub feature trial statuses (2026-08)
 
-## Account governance and limits
+`ListFreeTrialStatusesV2` returns trial statuses for Security Hub and its opt-in features.
 
-### Cognito provisioned API limits (2026-07)
+### WAF automatic challenge script injection (2026-10-aws-aws-sdk-js-v3-release-notes)
 
-Cognito User Pools provides `GetProvisionedLimit` and `UpdateProvisionedLimit`
-for reading and changing provisioned API rate limits.
+For Targeted Bot Control, ATP, or ACFP managed rule groups, enable automatic Challenge JavaScript SDK injection to have CloudFront insert the script tag into HTML responses.
 
-### Cognito SMS delivery and factor inspection (2026-07-2)
+### WAF cross-Region analytics (2026-11-aws-aws-sdk-js-v3-release-notes-1)
 
-`SmsConfigurationType` accepts `EumsSms` to send MFA and verification messages
-through AWS End User Messaging instead of SNS. `AdminGetUserAuthFactors`
-returns configured password, SMS, email, and TOTP factors.
+Use `AnalyticsConfig` on `CreateWebACL` or `UpdateWebACL` to control cross-Region security analytics. Enabling it authorizes transfer and storage of full request logs outside the web ACL's Region.
 
-### QuickSight permission controls (2026-07-2)
+### WAF pre-parse text transformations (2026-07-2)
 
-QuickSight custom permissions can govern trigger scheduling, inbound email, and
-Quick Event triggers, with deny-by-default governance fields. Profiles can
-control Amazon Quick access through browser extensions and Microsoft Word,
-Outlook, Excel, and PowerPoint add-ins.
+Use `PreParseTextTransformations` to normalize the raw query string before parsing when the rule's `FieldToMatch` uses `SingleQueryArgument` or `AllQueryArguments`.
 
-### QuickSight governance APIs (2026-08)
+## Organization governance and resource discovery
 
-QuickSight provides APIs for Microsoft Purview DLP configuration, approval
-policies on asset sharing, and limit profiles for index storage and per-user
-agent hours.
+### Account primary contact phone verification (2026-09-aws-aws-sdk-js-v3-release-notes)
+
+Call `SendPhoneNumberVerification` to send a one-time SMS code, then `VerifyPhoneNumber` to validate it. Read the verification status from `GetContactInformation`.
+
+### Config managed conformance packs (2026-11-aws-aws-sdk-js-v3-release-notes-1)
+
+Set `Source` and `Scope` on `PutConformancePack` for managed packs. `DescribeConformancePacks` and `DescribeConformancePackStatus` expose the pack type and support a type filter.
+
+### Config tags on organization resources (2026-07)
+
+Set tags at creation with `PutOrganizationConfigRule` and `PutOrganizationConformancePack`.
+
+### Config third-party cloud connectors (2026-07)
+
+Manage third-party cloud connectors with `PutConnector`, `GetConnector`, `DeleteConnector`, and `ListConnectors`. Use `PutThirdPartyServiceLinkedConfigurationRecorder` to create the corresponding service-linked recorder.
+
+### Organizations free-text validation (2026-07-2)
+
+Free-text inputs that match common cross-site scripting patterns can cause `InvalidInputException`.
+
+### Organizations invitation party types (2026-08)
+
+For `InviteAccountToOrganization`, set the handshake party type to `ACCOUNT` or `EMAIL`. The `ORGANIZATION` type is valid only in responses.
+
+### Resource Explorer CloudFormation resource types (2026-06)
+
+`Search` and `ListSupportedResourceTypes` return CloudFormation resource type fields.
+
+### Service Quotas adjustment scope (2026-09)
+
+Read `QuotaContext.AdjustableAtLevel` to determine whether a quota is adjustable at the account or resource level.
+
+### Systems Manager multi-cloud documents (2026-11-aws-aws-sdk-js-v3-release-notes-1)
+
+Set `CloudProviders` on `CreateDocument` or `UpdateDocument` to declare where the document can run, including AWS, Azure, and Google Cloud. `ListDocuments` can filter by cloud provider.
+
+## Keys, certificates, and secrets
+
+### ACM certificate validation migration (2026-08)
+
+ACM supports switching an existing email-validated certificate to DNS validation.
+
+### ACM organization certificate management (2026-11-aws-aws-sdk-js-v3-release-notes-2)
+
+ACM supports certificate inventory and certificate actions across an organization. It also introduces the Essentials and Pro plans.
+
+### KMS keys shared through RAM (2026-11-aws-aws-sdk-js-v3-release-notes-1)
+
+Use `ResourceOwners` on `ListKeys` to select keys owned by your account (`SELF`), keys shared through Resource Access Manager, or both.
+
+### KMS post-quantum key encapsulation (2026-10-aws-aws-sdk-js-v3-release-notes)
+
+KMS supports ML-KEM keys for establishing a shared secret between two parties, using the mechanism specified in FIPS 203.
+
+### Private CA PSS signing (2026-08)
+
+Private CA supports the RSASSA-PSS signature scheme.
+
+### Secrets Manager cross-account replication (2026-11-aws-aws-sdk-js-v3-release-notes-1)
+
+Use `AssociateCrossAccountReplica` and `DisassociateCrossAccountReplica` to manage replicas across accounts. `CreateSecret` accepts `CrossAccountPrimaryARN`, `DescribeSecret` reports cross-account replication status. Use `ListResourcePolicies` to enumerate policies, and `PolicyName` to identify a policy in the resource policy APIs.
+
+### UnionPay session key derivation (2026-07-2)
+
+Payment Cryptography Data accepts UnionPay session key derivation in `GenerateAuthRequestCryptogram`, `VerifyAuthRequestCryptogram`, `GenerateMac`, and `VerifyMac`.

@@ -1,77 +1,67 @@
 # Aggregation, queries, and search
 
-## Geospatial index key generation
+## Query limits and execution settings
 
-In 8.2, when a document contains both GeoJSON and legacy numeric coordinates, geospatial index
-generation gives GeoJSON precedence. Rebuild affected indexes and verify queries when existing
-index keys relied on legacy numeric coordinates appearing first.
+### Query and expression memory limits [^2026-09-mongodb-release-notes]
 
-## Server-time expression
+A query that exceeds the greater of 1 GB or 20% of the memory available to the server process fails by default with `ExceededMemoryLimit` or `QueryExceededMemoryLimitNoDiskUseAllowed`. Set `internalQueryMaxMemoryUsageBytesPerOperation` at startup, at runtime, or through query settings to change the query limit, and use `internalQueryMaxSingleExpressionMemoryUsageBytes` at startup or runtime to change the separate 100 MB limit per expression evaluation.
 
-`$currentDate` is an aggregation expression that returns the current time on the server:
+### Disk spilling with low free space [^8.2]
 
-```javascript
-db.events.aggregate([
-  { $project: { observedAt: { $currentDate: {} } } }
-])
-```
+Starting in 8.1 and 8.0.5, queries that spill to disk fail when free disk space is low.
 
-Use it when server time, rather than client-side timestamp construction, is required.
+### Per-command query settings [^2026-09-mongodb-release-notes]
 
-## Array accumulators
+Pass `querySettings` to `find`, `distinct`, or `aggregate` to apply settings to one execution. The server merges them with stored settings for the query shape, giving stored values precedence for conflicting fields.
 
-MongoDB 8.1 added `$concatArrays` and `$setUnion` as aggregation accumulators. They can collect
-all arrays for a group or collect their distinct values directly:
+### Per-shape query time limit [^2026-09-mongodb-release-notes]
+
+At FCV 9.0 or later, set `settings.maxTimeMS` in `setQuerySettings` to impose a time limit on a query shape.
 
 ```javascript
-db.events.aggregate([
-  {
-    $group: {
-      _id: "$tenant",
-      all: { $concatArrays: "$values" },
-      unique: { $setUnion: "$values" }
-    }
-  }
-])
+db.adminCommand({
+  setQuerySettings: { find: "orders", filter: { status: "open" }, $db: "shop" },
+  settings: { maxTimeMS: 1000 }
+})
 ```
 
-## Nullable and missing `$merge` keys
+### Per-shape query knobs [^2026-09-mongodb-release-notes]
 
-From 8.1, a field named by `$merge.on` may be missing or `null` when the supporting index is
-non-sparse. A sparse supporting index does not enable this behavior. Check the index definition,
-not only the pipeline, before relying on a nullable merge key.
+At FCV 9.0 or later, use the `queryKnobs` query setting to override supported internal server parameters for a query shape.
 
-## Cluster catalog aggregation
+## Aggregation and server-side scripting
 
-The 8.1 `$listClusterCatalog` stage exposes cluster catalog information through aggregation:
+### Server-side JavaScript [^2026-09-mongodb-release-notes]
 
-```javascript
-db.aggregate([{ $listClusterCatalog: {} }])
-```
+`$accumulator`, `$function`, and `$where` come out of deprecation and run on a WebAssembly-based engine. Server-side JavaScript support excludes `ppc64le`.
 
-This is a database-level aggregation, rather than a collection aggregation.
+### Server time in aggregation [^8.2]
 
-## Query-setting comments
+`aggregate()` can use `$currentDate` to return the server's current time.
 
-`setQuerySettings` accepts comments from MongoDB 8.1 and 8.0.4. Attach an operational reason so
-it remains associated with the query setting.
+### Trim character limit [^8.2]
 
-## Search explain and indexes on views
+Starting in 8.2.8, the `chars` argument to `$trim`, `$ltrim`, and `$rtrim` is limited to 4096 characters.
 
-From 8.1, explain results include execution statistics for `$search`, `$searchMeta`, and
-`$vectorSearch`.
+### Cluster catalog aggregation [^8.2]
 
-Search-index create, update, drop, and list operations also work on standard views, provided the
-view pipeline contains only these eligible transformations:
+Use the `$listClusterCatalog` aggregation stage, introduced in 8.1, to inspect the cluster catalog.
 
-- `$addFields`;
-- `$set`; or
-- `$match` wrapping `$expr`.
+## Search indexes and execution
 
-An eligible view can then run the corresponding search stages. Do not assume an arbitrary view
-pipeline supports search indexes.
+### Search indexes on views [^8.2]
 
-## Trim expressions
+Starting in 8.1, `createSearchIndexes`, `updateSearchIndex`, `dropSearchIndex`, and `$listSearchIndexes` work on standard views whose pipelines use only `$addFields`, `$set`, or `$match` wrapping `$expr`. A suitably indexed view supports `$search` and `$searchMeta` with a search index or `$vectorSearch` with a vector search index.
 
-Starting in 8.2.8, the `chars` string for `$trim`, `$ltrim`, and `$rtrim` has a 4096-character
-limit. Reject or shorten a generated character set before executing the pipeline.
+### Search execution statistics [^8.2]
+
+Starting in 8.1, explain output includes execution statistics for `$search`, `$searchMeta`, and `$vectorSearch`.
+
+## Time series commands
+
+### Time series namespaces and renames [^2026-09-mongodb-release-notes]
+
+On time series collections, `find`, `aggregate`, and `listIndexes` return the user-facing namespace in `cursor.ns`. The `renameCollection` command now supports time series collections.
+
+[^2026-09-mongodb-release-notes]: Source batch: `2026-09-mongodb-release-notes`.
+[^8.2]: Source batch: `8.2`.

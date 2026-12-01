@@ -1,91 +1,196 @@
 # Visual Design, Navigation, and Windows
 
-The platform-transition guidance in this reference includes the
-`swiftui-2025` and `swiftui-2026` batches.
+## Window adaptation and appearance
 
-## Adopt Liquid Glass
+### iPad menu commands and window resizing
 
-Apps rebuilt with the current SDK automatically receive Liquid Glass on current
-platform releases for standard bars, sheets, popovers, and controls. Custom
-backgrounds can cover both the material and scroll-edge effects; remove those
-backgrounds wherever the system treatment is sufficient.
+*Source: `swiftui-2025`.*
 
-Use `glassEffect(_:in:)` sparingly for important custom controls. Test custom
-colors and animation with reduced-transparency and reduced-motion accessibility
-settings.
+The scene’s existing `.commands { TextEditingCommands() }` also populates the iPadOS 26 menu bar. Migrate away from the deprecated `UIRequiresFullscreen` Info.plist key and let `NavigationSplitView` adapt its visible columns as the window resizes.
 
-In a toolbar, separate items into glass groups with
-`ToolbarSpacer(.fixed, placement: .primaryAction)`. A prominent tinted glass
-item uses `.buttonStyle(.borderedProminent).tint(...)`.
+### Resizable iPhone apps
 
-## Build adaptive toolbars and search
+*Source: `swiftui-2026`.*
 
-Give important toolbar groups `visibilityPriority(_:)` so they survive shrinking
-space. Put permanently secondary commands in `ToolbarOverflowMenu`, and place an
-action that must never overflow at `.topBarPinnedTrailing`.
+iPhone apps can be resized in iPhone Mirroring and when running on iPad. Use the resize handles in Xcode 27 Live Previews to test those window sizes.
+
+### macOS window resize anchor
+
+*Source: `swiftui-2025`.*
+
+SwiftUI synchronizes content-driven window resize animations with the content animation. Apply `.windowResizeAnchor(.top)` to the content view to anchor the resize at the top, for example when switching between settings tabs of different heights.
+
+### Inactive iPad windows
+
+*Source: `swiftui-2026`.*
+
+Standard icons and text dim when an iPad window becomes inactive. Read `@Environment(\.appearsActive)` in custom controls and use its value to adjust their appearance.
+
+## Toolbars and menu commands
+
+### Toolbar item groups
+
+*Source: `swiftui-2025`.*
+
+Place `ToolbarSpacer(.fixed, placement: .primaryAction)` between items in the same toolbar placement to put them in separate Liquid Glass groups.
+
+### Toolbar overflow and priority
+
+*Source: `swiftui-2026`.*
+
+Use `.visibilityPriority(.high)` on a `ToolbarItemGroup` to keep it visible longer as space shrinks. Use `ToolbarOverflowMenu` for actions that should always live in overflow, and `.topBarPinnedTrailing` for an action that must stay visible.
 
 ```swift
-.toolbar {
+EditorView().toolbar {
     ToolbarItemGroup {
-        EditButtons()
+        UndoButton()
+        RedoButton()
     }
-    .visibilityPriority(.high)
-
-    ToolbarOverflowMenu {
-        SecondaryActions()
-    }
-
-    ToolbarItem(placement: .topBarPinnedTrailing) {
-        ShareButton()
-    }
+        .visibilityPriority(.high)
+    ToolbarOverflowMenu { ExportButton() }
+    ToolbarItem(placement: .topBarPinnedTrailing) { ShareButton() }
 }
-.toolbarMinimizeBehavior(.onScrollDown, for: .navigationBar)
 ```
 
-`toolbarMinimizeBehavior(_:for:)` can move the navigation bar aside
-automatically while the user scrolls.
+### Vertical toolbar controls
 
-Declare a search destination as `Tab(role: .search) { ... }`. It is separated
-from ordinary tabs and, when its `TabView` also uses `.searchable`, morphs into
-the search field.
+*Source: `2026-12-swiftui-documentation`.*
 
-## Handle resizable windows
-
-On iPadOS 26, `.commands { TextEditingCommands() }` supplies the app menu bar for
-the existing scene API. `UIRequiresFullscreen` is deprecated, so layouts must
-tolerate fluid window resizing.
-
-iPhone apps become resizable on iOS 27, and Xcode 27 Live Previews expose resize
-handles. In mixed UIKit and SwiftUI interfaces, base sizing decisions on size
-classes rather than device idiom.
-
-Read `@Environment(\.appearsActive)` to learn whether a window is active. On
-macOS, `.windowResizeAnchor(.top)` makes a content-driven window resize animation
-originate at the top edge.
-
-## Tune tab, menu, and sheet presentation
-
-Use `.labelStyle(.titleAndIcon)` when an important iPad or Mac menu item should
-show its icon despite the platform default. `Tab(role: .prominent)` places a
-distinguished tab at the bottom trailing edge.
-
-`tabBarMinimizeBehavior(_:)` controls when a tab bar minimizes.
-`TabViewBottomAccessoryPlacement` lets bottom-accessory content adapt to its
-current placement within a tab view.
-
-The `crossFade` transition fades a sheet in over its presenting content.
-
-## Configure edges, controls, and resolved colors
-
-`scrollEdgeEffectStyle(_:for:)` configures a scroll view's edge effect.
-`backgroundExtensionEffect()` fills available safe-area edges by duplicating,
-mirroring, and blurring the modified view.
-
-A `Slider` initialized with `step` automatically displays tick marks:
+Read `@Environment(\.toolbarVerticalEdge)` to position custom UI relative to the system’s vertical controls, or use `toolbarVerticalBehavior(_:)` to opt a view out and move its bar content to the standard top and bottom toolbars. Set individual standard or customizable items with `axisBehavior(_:)` and values such as `.horizontalOnly` or `.verticalPreferred`, and use `toolbarVerticalCompressionBehavior(_:)` with `.prefersToolbarItems` or `.prefersTabBar` to choose which content to favor when bars share limited space.
 
 ```swift
-Slider(value: $level, in: 0...10, step: 1)
+Text("Library")
+    .toolbar {
+        ToolbarItem {
+            Button("Refresh", action: refresh)
+        }
+        .axisBehavior(.verticalPreferred)
+    }
 ```
 
-`Color.ResolvedHDR` carries RGBA components together with the HDR headroom
-information for a displayable color.
+### Menu bar icons
+
+*Source: `swiftui-2026`.*
+
+iPad and Mac menu bars now show fewer command icons by default. Apply `.labelStyle(.titleAndIcon)` to the command's `Label` to show its icon.
+
+### Collapse the navigation bar on scroll
+
+*Source: `swiftui-2026`.*
+
+Apply `.toolbarMinimizeBehavior(.onScrollDown, for: .navigationBar)` to a scroll view to collapse the navigation bar as the user scrolls down.
+
+## Navigation, presentations, and controls
+
+### Prominent tabs
+
+*Source: `swiftui-2026`.*
+
+Declare `Tab(role: .prominent) { CartView() }` inside a `TabView` to place a destination at the bottom trailing edge, apart from the other tabs.
+
+### Search placement in a split view
+
+*Source: `wwdc25-whats-new`.*
+
+Apply `.searchable(text:)` to the outer `NavigationSplitView`. In iOS and iPadOS 26, this places search at the bottom on iPhone and in the top trailing corner on iPad.
+
+```swift
+NavigationSplitView {
+    Text("Trips")
+} detail: {
+    Text("Select a trip")
+}
+.searchable(text: $query)
+```
+
+### Item-bound dialogs and alerts
+
+*Source: `swiftui-2026`.*
+
+Set an optional state item to a value to present `.confirmationDialog("Delete?", item: $pendingItem) { item in DeleteButton(item) }`. The `.alert` overload takes the same `item:` binding and passes the item to its actions closure.
+
+### Error-backed alerts
+
+*Source: `swiftui-updates`.*
+
+Present an alert directly from an optional error with `alert(error:actions:)` or `alert(error:actions:message:)`. SwiftUI uses the error to supply the title and passes it to the content closures.
+
+### Cross-fade sheet transition
+
+*Source: `framework-updates`.*
+
+Choose the `crossFade` sheet transition to fade the sheet in over the presenting content.
+
+### Slider tick marks
+
+*Source: `framework-updates`.*
+
+`Slider` automatically shows tick marks when you provide a `step`.
+
+```swift
+Slider(value: $volume, in: 0...10, step: 1)
+```
+
+## Glass and color
+
+### Interactive glass on macOS
+
+*Source: `swiftui-2026`.*
+
+Custom Liquid Glass elements on macOS can now use interactive glass to respond to pointer clicks.
+
+### System Liquid Glass tint
+
+*Source: `wwdc26-whats-new`.*
+
+On the 2027 OS releases, SwiftUI Liquid Glass automatically updates its tint when the user adjusts the system Liquid Glass slider.
+
+### Resolved HDR colors
+
+*Source: `framework-updates`.*
+
+Use `Color.ResolvedHDR` to represent resolved RGBA components together with HDR headroom information.
+
+## Adaptive arrangements
+
+### Adaptive arrangement views
+
+*Source: `2026-12-swiftui-documentation`.*
+
+Use `ArrangementView` to lay out primary and secondary content in response to the environment. Select a style with `arrangementViewStyle(_:)`, or implement `ArrangementViewStyle.makeBody(configuration:)` and build a custom layout from `configuration.primary` and `configuration.secondary`.
+
+### Split arrangement axes and sizing
+
+*Source: `2026-12-swiftui-documentation`.*
+
+The `.split` style places the views side by side on the axes allowed by `axes(_:)`, and children can read the current axis with `@Environment(\.splitArrangementAxis)`. Size a child relative to its companion with `splitArrangementLayoutRatio(_:)` or its per-axis minimum, ideal, and maximum overload, set absolute width and height constraints with `splitArrangementLayoutSize(minWidth:idealWidth:maxWidth:minHeight:idealHeight:maxHeight:)`, or prefer the child’s own ideal size with `splitArrangementFixedLayoutSize(horizontal:vertical:)`.
+
+```swift
+arrangement.arrangementViewStyle(.split.axes(.horizontal))
+```
+
+### Overlay arrangements
+
+*Source: `2026-12-swiftui-documentation`.*
+
+The `.overlay` style layers the primary view above the secondary view, and its `axes(_:)` controls which axes can switch to a side-by-side layout. Use `overlayArrangementEdge(_:)` to anchor the overlaid content to a vertical or horizontal edge and `@Environment(\.overlayArrangementZIndex)` to read a child’s z-index.
+
+## Hardware regions and device state
+
+### Hardware reserved regions
+
+*Source: `2026-12-swiftui-documentation`.*
+
+Query a view’s intersecting hardware regions with `GeometryProxy.reservedRegions(kind:options:layoutDirectionBehavior:)` to work around camera occlusions or hinge divisions using kinds such as `.occlusion` and `.division`. Pass `.includeInactive` to include inactive regions and use `ReservedRegion.ID` to track the same region across coordinate spaces or over time.
+
+### Hinge state
+
+*Source: `2026-12-swiftui-documentation`.*
+
+On iPhone Duo, attach `onHingeChange(isEnabled:_:)` to receive updates as a `DeviceHingeContext`. Use `DeviceHinge` to read the current angle and status, such as `.closed`, `.partiallyOpen`, or `.fullyOpen`.
+
+### Camera capture accessory
+
+*Source: `2026-12-swiftui-documentation`.*
+
+Use `CameraCaptureAccessory` to show content on the outer display of iPhone Duo while the device is open, the app is in the foreground, and a camera capture session is active.

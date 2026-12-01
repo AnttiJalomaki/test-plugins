@@ -1,129 +1,96 @@
 # Temporal Cloud Authentication, Connectivity, and Migration
 
-## Apply API-key ownership and limits
+## Authentication and API key lifecycle
 
-Cloud API keys inherit RBAC from their linked user or Service Account.
+### Temporal Cloud login and routing
 
-- Users manage their own keys.
-- Global Administrators and Account Owners manage every Service Account key.
-- Namespace Admins manage Namespace-scoped Service Account keys.
-- A Service Account may create its own replacement key regardless of its
-  configured permissions, but needs the normal permission to delete the old
-  key.
-- Disabling account-wide key creation does not invalidate existing keys.
-
-The limits are 10 non-expired keys per user, 20 per Service Account, and a
-maximum lifetime of two years.
+Run `temporal cloud login` to authenticate, then target the Cloud gRPC address and fully qualified Namespace on Workflow commands. For Cloud Namespace administration, use the Cloud extension's `temporal cloud namespace` commands.
 
 ```bash
-tcld apikey create \
-  --name worker-key \
-  --duration 90d \
-  --service-account-id <service-account-id>
+temporal cloud login
+temporal workflow list --address orders.example.tmprl.cloud:7233 --namespace orders.example
 ```
 
-## Enable API-key authentication per Namespace
+### API key management permissions
 
-API keys are an alternative to mTLS only when API-key authentication was
-enabled for the Namespace during setup.
+API keys use the RBAC permissions of the user or Service Account they belong to. Users manage their own keys, Namespace Admins can manage keys for the Namespace-scoped Service Accounts they administer, and Global Administrators and Account Owners can manage keys account-wide and block new key creation while existing keys continue to work.
 
-The same key can authenticate SDKs and the Temporal CLI against
-`<namespace>.<account>.tmprl.cloud:7233`. `tcld`, Terraform, and the Cloud Ops
-API use API keys for control-plane operations.
+### API key limits and Namespace-generated keys
 
-## Understand what Connectivity Rules enforce
+A user can have up to 10 non-expired keys and a Service Account up to 20, with a maximum lifetime of two years per key. **Generate API Key** on the Namespace page issues a key with `Admin` access to that Namespace and the full two-year lifetime.
 
-Creating an AWS PrivateLink endpoint or GCP Private Service Connect endpoint
-and attaching a Connectivity Rule are separate steps.
+### API key lifecycle commands
 
-- With no rules, a Namespace accepts public traffic and configured private
-  paths.
-- Attaching any rule immediately rejects every path that no rule matches.
-- The Web UI is not subject to Connectivity Rule enforcement.
-- An AWS rule is optional. It uses a `vpce-...` endpoint ID and an `aws-`
-  region.
-- A GCP rule is required to move PSC out of `Pending`. It needs the PSC
-  connection ID, a `gcp-` region, and the GCP project ID.
+`tcld apikey create` accepts an expiration duration such as `30d` or `4d12h` and takes `--service-account-id` when issuing a key for a Service Account. Use `tcld apikey enable`, `disable`, or `delete` with `--id` and the key ID for either identity type.
 
 ```bash
-tcld connectivity-rule create \
-  --connectivity-type private \
-  --connection-id "vpce-abcde" \
-  --region "aws-us-east-1"
-tcld connectivity-rule create \
-  --connectivity-type private \
-  --connection-id "1234567890" \
-  --region "gcp-us-central1" \
-  --gcp-project-id "my-project-123"
+tcld apikey create --name orders-worker --description 'Orders Worker' \
+  --duration 30d --service-account-id "$SERVICE_ACCOUNT_ID"
 ```
 
-## Replace rules and attachment sets safely
+### Service Account self-rotation
 
-Rules cannot be updated in place. Replace a rule when its properties change.
-A Namespace's attached rules are also replaced as a complete set rather than
-patched incrementally.
+A Service Account can use its current key to issue its own replacement through the Cloud Ops API or `tcld`, regardless of its configured permissions. For `tcld`, supply the current key via `TEMPORAL_API_KEY` or `--api-key`. Deleting the retired key requires the appropriate permissions.
 
-Stage a public rule alongside private rules before removing public access:
+### Namespace API key authentication
+
+Select **Allow API key authentication** when creating the Namespace. For a High Availability Namespace, the Namespace gRPC endpoint follows the active region automatically during failover.
+
+## Connectivity Rules and private endpoints
+
+### Private connectivity and rule enforcement
+
+A Namespace with zero Connectivity Rules accepts both public traffic and configured private connections. Attaching any rules immediately restricts Namespace traffic to matching public or private paths, while the Web UI remains publicly reachable.
+
+AWS PrivateLink works once the VPC endpoint is `Available`, so rules are optional for connectivity. On GCP, the Private Service Connect endpoint stays `Pending` until a matching rule is created.
+
+### Creating private Connectivity Rules
+
+Account Admins and Account Owners can create and manage rules, with defaults of five private rules per Namespace and 50 per account. Use the AWS VPC endpoint ID or the GCP PSC connection ID plus its project ID, with a provider-prefixed region matching the Namespace region.
 
 ```bash
-tcld namespace set-connectivity-rules \
-  --namespace "orders.example" \
-  --connectivity-rule-ids "public-rule" \
-  --connectivity-rule-ids "private-rule"
-tcld namespace set-connectivity-rules \
-  --namespace "orders.example" \
-  --connectivity-rule-ids "private-rule"
+tcld connectivity-rule create --connectivity-type private \
+  --connection-id vpce-abcde --region aws-us-east-1
+tcld connectivity-rule create --connectivity-type private \
+  --connection-id 1234567890 --region gcp-us-central1 --gcp-project-id my-project-123
 ```
 
-`--remove-all` makes the Namespace public again. Enabling Stable IPs later
-requires recreating and reattaching the public rule.
+### Stable IPs on the public Connectivity Rule
 
-Only Account Admins and Account Owners can manage rules through `tcld`,
-Terraform, or the Cloud Ops API. Default limits are five private rules per
-Namespace, 50 private rules per account, and one public rule per account.
+Each account can have one reusable public rule, which can publish fixed IP addresses for the Namespace endpoints attached to it. Rules are immutable, so to enable Stable IPs on an existing public rule, delete it, create the replacement through the Cloud Ops API or Terraform, and reattach it to the affected Namespaces.
 
-## Configure private DNS and TLS routing
+### Replacing a Namespace's Connectivity Rules
 
-Provisioning private connectivity does not change client name resolution.
-Configure private DNS, or point the client at its PrivateLink DNS name or PSC
-IP and explicitly override the TLS server name.
-
-The correct TLS server name depends on topology and authentication:
-
-- Single-region mTLS uses the Namespace endpoint as SNI.
-- Single-region API-key authentication uses the regional API endpoint, such
-  as `us-east-1.aws.api.temporal.io`.
-- A multi-region Namespace uses its active regional endpoint.
-
-The wrong SNI can reset TLS even when port 7233 is reachable.
+`tcld namespace set-connectivity-rules` replaces the whole set, so include every rule ID you want to retain and use `--remove-all` to restore public reachability. View the currently attached rules with `tcld connectivity-rule list -n orders.example`.
 
 ```bash
-export TEMPORAL_ADDRESS=vpce-0123456789abcdef.example.vpce.amazonaws.com:7233
-export TEMPORAL_NAMESPACE=orders.example
-export TEMPORAL_API_KEY=<key-secret>
-export TEMPORAL_TLS_SERVER_NAME=us-east-1.aws.api.temporal.io
-temporal workflow count
+tcld namespace set-connectivity-rules --namespace orders.example \
+  --connectivity-rule-ids "$PUBLIC_RULE_ID" --connectivity-rule-ids "$PRIVATE_RULE_ID"
 ```
 
-## Reach the control plane privately
+### Private Namespace endpoint routing
 
-Programmatic control-plane clients require `saas-api.tmprl.cloud`.
-Its AWS PrivateLink service is available only in `us-west-2`:
+After provisioning PrivateLink or PSC, configure private DNS or point clients directly to the private endpoint on port `7233`. For a direct connection, override the TLS server name with the Namespace hostname for single-region mTLS, the regional API hostname for single-region API key authentication, or the active region's API hostname for multi-region Namespaces with either authentication method.
 
-```text
-com.amazonaws.vpce.us-west-2.vpce-svc-0c57a5930b6f6be0e
+```bash
+# With TEMPORAL_API_KEY exported
+temporal workflow count --namespace orders.example \
+  --address vpce-0123456789abcdef-abc.us-east-1.vpce.amazonaws.com:7233 \
+  --tls-server-name us-east-1.aws.api.temporal.io
 ```
 
-Clients in other regions must peer with a VPC containing that endpoint in
-`us-west-2`. PrivateLink does not make the control plane private-only; its
-public endpoint remains available. Private DNS for the endpoint requires VPC
-DNS hostnames and DNS support.
+### Control plane PrivateLink
 
-## Choose a live-migration mode
+Terraform, `tcld`, and the Cloud Ops API use `saas-api.tmprl.cloud`, which is available privately via AWS endpoint service `com.amazonaws.vpce.us-west-2.vpce-svc-0c57a5930b6f6be0e` in `us-west-2`. Enable VPC DNS hostnames and DNS support to use the service's private DNS name, and peer each other-region VPC that needs access with the endpoint VPC. The control plane also remains publicly reachable.
 
-Automated migration uses Workflow replication to move running executions
-between self-hosted Temporal and Cloud, or between Cloud regions and providers,
-without restarting those executions.
+## High Availability and migration
 
-Manual migration instead repoints Clients and Workers while executions on the
-old Namespace finish naturally.
+### Cloud High Availability configurations
+
+High Availability Namespaces can replicate across isolated cells in one region, across regions within a provider, or across AWS and GCP. You can choose automatic or manual failover.
+
+### Automated Workflow migration
+
+Automated migration replicates running Workflows for live moves in either direction between self-hosted Temporal and Cloud, and between Cloud regions or providers.
+
+Source batches: `temporal-cli`, `temporal-cloud`.

@@ -1,64 +1,79 @@
 # Patch files and edit commands
 
-Use this reference for patch-file edge cases and for automation built around
-`kustomize edit add labels`.
+## Patch file contents
 
-## Empty and comment-only patch files
+### Empty patches as placeholders
 
-From 5.7.0, Kustomize accepts patch files containing only:
+In 5.7.0, a referenced patch file containing only blank lines or YAML comments
+is accepted as a no-op, so it can serve as a placeholder.
 
-- blank lines;
-- multiple newlines;
-- comments; or
-- a combination of those forms with no active patch document.
+### Multiple strategic-merge deletes in one file
 
-Such a file no longer fails the build merely because it has no active content.
-This is useful when a generated or conditionally maintained patch remains in
-the kustomization while all of its entries are inactive.
+Attribution: `5.7.0-update-2`.
 
-When investigating a failure involving an inactive patch file, check the
-Kustomize version before removing the file or adding a placeholder document.
+A single strategic-merge patch file can contain multiple `$patch: delete`
+documents without causing `kustomize build` to panic.
 
-## Multiple strategic-merge deletes
+### Programmatic patch options
 
-From 5.7.0, a single patch file can contain multiple strategic-merge patches
-that use `$patch: delete`. Kustomize no longer panics on that arrangement.
+In 5.8.0, the API adds `PatchArgs` for populating patch options programmatically.
 
-This permits deletion patches for several resources to stay together in one
-file. If the same shape panics under an older binary, upgrading to behavior
-that includes the 5.7.0 fix is preferable to assuming the file must always be
-split.
+## Label editing
 
-Keep the two patch-file improvements distinct:
+### Force flag compatibility
 
-| File shape | Behavior from 5.7.0 |
-| --- | --- |
-| Only whitespace, newlines, or comments | Accepted instead of failing the build |
-| Multiple strategic-merge `$patch: delete` entries | Processed without a panic |
+In 5.6.0, `kustomize edit add labels` handles `-f` the same way as
+`kustomize edit add commonLabels`, so scripts can keep the flag when switching
+commands.
 
-## `edit add labels` and `-f`
+### Multiple labels without selectors
 
-From 5.6.0, `kustomize edit add labels` handles the `-f` flag consistently with
-`kustomize edit add commonLabels`.
+In 5.8.0, `kustomize edit add labels --without-selector` can add multiple labels
+in a single invocation without raising a duplicate-key error.
 
-For scripts that transition from the common-label command to the label
-command, retain the intended flag-dependent behavior and verify that the
-installed Kustomize includes this consistency change.
+## Transformer configurations and components
 
-## Multiple labels with `--without-selector`
+### Register a transformer configuration file
 
-From 5.8.0, `kustomize edit add labels` can add multiple labels in one operation
-while using `--without-selector`. The command no longer fails with a
-duplicate-key error for that combination.
+Attribution: `2026-09-kubernetes-sigs-kustomize-release-notes`.
 
-When label-edit automation reports a duplicate key, separate these questions:
+Kustomize v5.8.2 adds `kustomize edit add configuration` to register a transformer
+configuration file under `configurations` in `kustomization.yaml`.
 
-1. Is more than one label being added together?
-2. Is `--without-selector` present?
-3. Does the active Kustomize include the 5.8.0 fix?
+```sh
+kustomize edit add configuration transformer-config.yaml
+```
 
-The `-f` change and the `--without-selector` change are independent:
+### Remove a component by its listed path
 
-- 5.6.0 aligns `-f` handling between `edit add labels` and
-  `edit add commonLabels`;
-- 5.8.0 fixes multiple-label use with `--without-selector`.
+Attribution: `2026-09-kubernetes-sigs-kustomize-release-notes`.
+
+Use `kustomize edit remove component` with the component path listed under
+`components` in `kustomization.yaml`.
+
+```sh
+kustomize edit remove component ../components/metrics
+```
+
+## Fetched OpenAPI schemas
+
+Attribution: `2026-09-kubernetes-sigs-kustomize-release-notes`.
+
+Kustomize now reports an error when it fetches an OpenAPI schema in a format
+other than JSON. Serve remote schemas as JSON when referencing them through
+`openapi.path`.
+
+## Build version reporting
+
+Attribution: `5.7.0-update-2`.
+
+When the build-time version flag and Go dependency metadata provide no version,
+`kustomize version` falls back to the main module version embedded in the binary
+(`BuildInfo.Main.Version`).
+
+## Upgrading Kustomize embedded in kubectl
+
+Attribution: `2026-10-kubernetes-sigs-kustomize-release-notes`.
+
+Kustomize v5.8.3 removes dependencies and compressed blobs that interfered with
+upgrading the version embedded in `kubectl`.

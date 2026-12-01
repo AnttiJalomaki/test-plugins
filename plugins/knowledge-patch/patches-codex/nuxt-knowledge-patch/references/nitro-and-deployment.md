@@ -1,66 +1,150 @@
 # Nitro, server runtime, and deployment
 
-Configure Nitro routing, bundling, runtime behavior, security, caching, tasks, and deployment presets.
+## Nuxt server integration and request handling
 
-## Build, routing, and runtime
+### h3 imports through Nuxt
 
-### Automatic Nitro source maps for errors (since 3.16.0)
+(4.4.0)
 
-Nitro now applies source maps automatically without extra Node options, and sets appropriate security headers when rendering error pages.
+Use `nuxt/h3` to import h3 APIs through Nuxt's server integration, for example `import { defineEventHandler } from 'nuxt/h3'`. Nuxt 4.4.6 exposes the named h3 exports statically.
 
-### Configured and filesystem routes (nitro-3-release-feeds)
+### h3 types and Nitro auto-import presets
 
-Nitro 3 adds a `routes` configuration surface, while file-based routing is opt-in through `serverDir`. Routing and production assets now honor `baseURL` consistently.
+(4.3.0)
 
-### Consolidated imports and request types (nitro-3-release-feeds)
+Nitro includes h3 types in its server auto-imports, making them available in server code through the generated declarations.
 
-`defineConfig`, runtime utilities, and HTTP utilities are exposed from the root `nitro` package, and Nitro 3 also adds server-fetch helpers. The server request type is available from `nitro/types` as `ServerRequest`.
+(2026-10-nuxt-release-notes)
 
-### Dependencies bundle by default (nitro-3-release-feeds)
+With Nuxt 5 compatibility enabled, set `nitroAutoImports` to `true` to restore the h3 and Nitro presets. From 4.6.2, turning it off disables those two presets and leaves other server auto-imports available. [Configuration documentation](https://github.com/nuxt/nuxt/commit/7499a445b)
 
-Production dependencies are bundled into the portable output by default instead of being copied into `.output/server/node_modules`. Nitro traces only known native or incompatible packages; add other exceptions through `traceDeps`, which also supports full-trace mode and custom trace options.
+### Development server handler events
 
-### Native WebAssembly (nitro-3-release-feeds)
+(2026-10-nuxt-release-notes)
 
-Native WebAssembly support is enabled by default. Known packages with native bindings are also traced automatically instead of being incorrectly bundled.
+In 4.6.1, the `nuxt` dev-server handler variant is typed and receives a `RequestEvent`. [Dev server handler documentation](https://github.com/nuxt/nuxt/commit/7c36a1352)
 
-### Nitro 3 prerelease channel (nitro-3-release-feeds)
+### Headers in response hooks
 
-The v3 feed is still on explicitly versioned beta releases; the newest supplied tag is `v3.0.260610-beta`. Pin a beta deliberately rather than assuming the stable Nitro package resolves to v3.
+(2026-10-nuxt-release-notes)
 
-### Nuxt-managed public assets (since 3.11.0)
+From 4.6.2, `render:response` listeners receive the response headers.
 
-Nuxt now resolves public assets from the app and its layers itself, so directories registered in `nitro.publicAssets` work with custom URL prefixes.
+### Client disconnect cancellation
 
-### Page routes available to Nitro observability (since 3.18.0)
+(2026-10-nuxt-release-notes)
 
-Nuxt now exposes page routes to Nitro's observability integrations, allowing supported monitoring platforms to attribute metrics to page-level routes.
+In 4.6.3, Nitro aborts the portable request when the client disconnects. Use the request's abort signal to cancel work tied to that request.
 
-### Public-asset processing (nitro-3-release-feeds)
+### Forwarded request protocol
 
-`compressPublicAssets` can emit Zstandard-compressed assets, and public assets accept custom ignore patterns. Under the Vite integration, `copyPublicDir` now defaults to `false`, so Vite does not independently copy the public directory.
+(2026-11-nuxt-release-notes)
 
-### Removed dependency controls (nitro-3-release-feeds)
+In Nuxt 4.6.4, Nitro trusts `X-Forwarded-Proto` only when explicitly opted in. Set up that opt-in if your deployment relies on the header to identify the original scheme behind a trusted proxy.
 
-The `nodeModulesDirs` option, `nitro/deps/*` imports, and custom `moduleSideEffects` build configuration are removed. Projects using those v2 escape hatches must migrate to the v3 bundling and tracing model.
+### Streaming request bodies in `nuxt/server`
 
-### Server entry and renderer controls (nitro-3-release-feeds)
+(2026-11-nuxt-release-notes)
 
-The build can emit the `node` handler format, accept a custom `serverEntry`, disable the renderer with `renderer: false`, or configure static rendering through `renderer.static`.
+From 4.6.4, a `nuxt/server` handler receives the request body as a stream, so it can process the body as it arrives.
 
-### Source maps and build metadata (nitro-3-release-feeds)
+### Nitro v2 middleware compatibility
 
-Standalone Nitro 3 improves source-map handling but leaves source maps disabled by default; the Vercel preset installs its source-map support only when they are enabled. Build/runtime metadata now includes `manifest.deploymentId` and Nitro version information.
+(2026-11-nuxt-release-notes)
 
-### TypeScript paths and configuration (nitro-3-release-feeds)
+Nuxt 4.7.1 mounts Nitro v2 middleware at `/` for all paths. A v2 handler entry with `middleware: true` may omit `route`.
 
-Nitro loads the project `tsconfig.json` for aliases and JSX options and provides a `nitro/tsconfig` preset. The temporary `experimental.tsconfigPaths` option was removed; Rolldown-backed Vite can instead use `resolve.tsconfigPaths` as shown above.
+### Legacy Nitro handler response methods
 
-### Vite and Rolldown integration (nitro-3-release-feeds)
+(2026-11-nuxt-release-notes)
 
-Nitro 3 has first-class Rolldown and `rolldown-vite` support, can auto-detect its builder, and makes Rollup optional. Vite plugins can extend Nitro, while `nitro build --builder` selects a builder explicitly.
+In 4.7.1, in-process Nitro handlers can call `event.node.res.write()` and `event.node.res.end()`.
+
+### Matched route in legacy Nitro handlers
+
+(2026-11-nuxt-release-notes)
+
+Nuxt 4.7.1 exposes `matchedRoute.path` to legacy Nitro handlers so they can read the matched route pattern.
+
+## Route caching, prerendering, and ISR
+
+### Cache eligibility for Nitro routes
+
+(2026-11-nuxt-release-notes)
+
+With Nitropack 2.13.6 in Nuxt 4.6.4, `cache`, `swr`, and `isr` route rules cache only `GET` and `HEAD` requests. Responses containing `Set-Cookie` or marked `Cache-Control: private` or `no-store` are excluded from storage.
+
+### SWR for Nitro v2 cached functions
+
+(2026-11-nuxt-release-notes)
+
+The Nitro v2 compatibility layer in 4.7.1 defaults cached functions to `swr: true`, preserving the Nitro v2 default. Set `swr: false` if callers should wait for a fresh result when a cached value expires.
+
+### Invalid prerender routes are skipped
+
+(nitro-2.13.2)
+
+Nitro marks invalid prerender routes as skipped and writes no output for routes with `..` or routes whose output would fall outside the public directory.
+
+### Prerender routes after page resolution
+
+(3.20.0)
+
+Nuxt 3.20.1 collects page routes for prerendering at `pages:resolved`, so that pass sees routes added or changed by `pages:extend`.
+
+### Prerender routes and assets
+
+(2026-11-nuxt-release-notes)
+
+In 4.7.1, the Nitro v3 builder prerenders the routes listed in `generate.routes`. Nitro copies public assets before prerendering and skips the SPA index fallback if `/` was prerendered. [Route generation change](https://github.com/nuxt/nuxt/commit/cbc600324)
+
+### Vercel ISR error response bodies
+
+(nitro-2.13.2)
+
+The Vercel preset now includes types and documentation for `isr.exposeErrBody`. Set `isr: { exposeErrBody: true }` to expose ISR error response bodies.
+
+## Nitro 3 dependency bundling and configuration
+
+### Dependency bundling and tracing
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+Nitro 3 bundles production dependencies by default and traces known native or incompatible packages into `.output/server/node_modules`. List other installed packages that need to stay outside the bundle in `traceDeps`, which also supports full-trace mode and custom trace options.
 
 ```ts
+// nitro.config.ts
+export default {
+  traceDeps: ['my-native-addon'],
+}
+```
+
+### Removed dependency settings and imports
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+Remove `nodeModulesDirs` from Nitro configuration and import dependencies directly from their packages when migrating from `nitro/deps/*` subpaths.
+
+### Bundler configuration
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+Use `rolldownConfig` for direct Rolldown build settings. The April beta removes Nitro's custom `moduleSideEffects` configuration.
+
+### Native WebAssembly
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+Native WASM support is enabled by default.
+
+### TypeScript path aliases in Vite
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+The April beta removes Nitro's `experimental.tsconfigPaths` option. With Rolldown-powered Vite, enable Vite's own resolution of aliases from `tsconfig.json`.
+
+```ts
+// vite.config.ts
 import { defineConfig } from 'vite'
 import { nitro } from 'nitro/vite'
 
@@ -70,72 +154,145 @@ export default defineConfig({
 })
 ```
 
-### Vite assets and React Server Components (nitro-3-release-feeds)
+## Nitro 3 Vite environments and server rendering
 
-The Vite integration supports `?assets` imports, automatically treats server-consumer environments as Nitro services, and can auto-detect the client entry. Experimental React Server Components work through `@vitejs/plugin-rsc`.
+### React Server Components
 
-## CLI, development, and tasks
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
 
-### Environment-aware preview and development (nitro-3-release-feeds)
+Use `@vitejs/plugin-rsc` alongside the Nitro Vite plugin to build React Server Components. Nitro's Vite integration automatically registers server consumer environments as Nitro services.
 
-Vite preview loads dotenv files and respects Vite's `mode` during environment loading. `$production` and `$development` config layers still apply when `NODE_ENV` is unset, scheduled tasks run during Vite development, and service-fetch failures propagate in development as they do in production.
+### Server entry and renderer
 
-### Preview, deploy, docs, and task commands (nitro-3-release-feeds)
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
 
-The CLI adds `nitro preview`, `nitro deploy`, and bundled documentation through `nitro docs`; tasks can also be run from the CLI. Framework integrations can supply custom preview and deploy commands.
+Use `serverEntry` to point Nitro at a custom server entry. Nitro can also resolve the entry from `serverDir`, and `renderer: false` disables the renderer.
 
-### Task request context and scheduling (nitro-3-release-feeds)
+### Vite public assets and routes
 
-Task handlers receive `req` and `waitUntil` in their context. Scheduled-task integration is available in the Vercel and Cloudflare presets as well as local Vite development.
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
 
-## Deployment presets and platforms
+Nitro's Vite integration defaults `build.copyPublicDir` to `false`. In development, explicit Nitro routes can handle paths with asset-like file extensions, and extensions in query strings are ignored when identifying asset requests.
 
-### Additional deployment targets (nitro-3-release-feeds)
+### Vite environment selection
 
-Nitro 3 adds the `edgeone-pages` and `zephyr` targets, a `netlify.config` options namespace, and Node 24 support for AWS Amplify.
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
 
-### Cloudflare v3 defaults (nitro-3-release-feeds)
+Nitro's Vite integration uses Vite's `mode` when loading environment files. Nitro also applies its `$production` and `$development` config layers when `NODE_ENV` is unset.
 
-Cloudflare enables `nodeCompat` and `deployConfig` by default, and enables `no_bundle` by default for Workers but not Pages. It also supports `exports.cloudflare.ts`; the feed flags the v3 environment-binding access pattern as a breaking migration point.
+## Nitro 3 tasks, route rules, caching, and observability
 
-### Platform request information (nitro-3-release-feeds)
+### Scheduled tasks and task context
 
-`req.ip` is populated by the Vercel, Netlify, Cloudflare, and Deno Deploy presets. Cloudflare requests also consistently carry the platform `cf` context.
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
 
-### Preset fallback and runtime detection (nitro-3-release-feeds)
+Vercel and Cloudflare presets integrate with Nitro's scheduled tasks, and scheduled tasks also run in Vite development. Tasks can be run through the Nitro CLI, and their context exposes `req` and `waitUntil` for request-backed execution.
 
-`defaultPreset` customizes the fallback deployment preset. Although an early alpha inferred Bun and Deno from the running runtime, the beta stopped using the host runtime alone for that inference, avoiding accidental deployment-target changes.
+### Route-level basic authentication
 
-### Vercel queues and function controls (nitro-3-release-feeds)
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
 
-The Vercel preset supports queues in deployments and local development, plus per-route function configuration for routes needing different memory or duration limits. It also adds Bun and Node 24 runtimes, skew protection, and an opt-in Node handler format.
+Set the `basicAuth` route rule on paths that require HTTP Basic authentication. Nitro runs this rule before other route rules. [Configuration](https://github.com/nitrojs/nitro/pull/4049)
 
-## Security, caching, and observability
+### Zstandard public asset compression
 
-### Basic-auth route rules (nitro-3-release-feeds)
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
 
-Route rules can apply basic authentication. The basic-auth rule is always evaluated first so later route-rule behavior cannot run before authentication.
+Use `compressPublicAssets: { zstd: true }` to generate Zstandard-compressed versions of public assets during the build.
 
-### Cache invalidation and multi-tier storage (nitro-3-release-feeds)
+### Cache invalidation and keys
 
-Nitro's ocache-based cache supports `handler.invalidate()`, `resolveCacheKey`/`.resolveKey()`, and multi-tier caches. Nullish storage writes delete the entry, stale-age and zero-TTL values are respected, and expired in-memory entries are proactively flushed.
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
 
-### H3 v2 HTTP behavior (nitro-3-release-feeds)
+Use `handler.invalidate()` on a cached handler to evict its cached entry, and `handler.resolveKey()` to resolve its cache key. The cache also supports multiple tiers.
 
-The bundled H3 v2 line preserves CORS headers on error responses, adds `Allow` to 405 responses, enforces streaming body limits independently of `Content-Length`, and updates cookie handling toward RFC 6265bis. It also adds a hardened `redirectBack` utility and normalizes encoded mounted paths.
+### Zero SWR duration
 
-### OpenAPI UI configuration (nitro-3-release-feeds)
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
 
-OpenAPI support now includes Swagger UI configuration, allowing the generated API description to be exposed through a configured interactive UI.
+A route rule can use `swr: 0` as a valid cache value.
 
-### Proxy and redirect security behavior (nitro-3-release-feeds)
+### Nitro tracing channels
 
-The April beta patches medium-severity vulnerabilities in `proxy` and `redirect` route rules. Updated rules reject out-of-scope proxy requests and protocol-relative redirect bypasses, so deployments using either rule should not remain on an earlier beta.
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
 
-### Request tracing channels (nitro-3-release-feeds)
+Nitro has experimental tracing channels for request spans and storage operations through `unstorage`. Route handlers participate in the request tracing.
 
-Experimental built-in tracing channels record request spans; route handlers are wrapped for tracing at build time, and tracing channels extend into unstorage operations.
+### Swagger UI configuration
 
-### WebSockets and proxy adapters (nitro-3-release-feeds)
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
 
-Nitro 3 supports WebSockets, and the bundled ecosystem adds `createWebSocketProxy` plus `fromNodeUpgradeHandler` with Socket.IO support. Vercel WebSocket upgrades remain marked for internal testing in the supplied beta feed.
+Nitro's OpenAPI support accepts Swagger UI configuration for customizing the generated API documentation UI. [Configuration](https://github.com/nitrojs/nitro/pull/4185)
+
+## Nitro 3 CLI and deployment presets
+
+### Preview and deployment commands
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+Run `nitro preview` to preview a build and `nitro deploy` to use the deployment command for the target preset. Framework integrations can supply custom preview and deploy commands.
+
+### Fallback deployment preset
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+Use `defaultPreset` to set the fallback when no preset is selected or detected.
+
+```ts
+// nitro.config.ts
+export default { defaultPreset: 'edgeone-pages' }
+```
+
+### Bundled documentation
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+Run `nitro docs` to access the documentation bundled with Nitro.
+
+### Vercel Queues
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+The Vercel preset supports queues for asynchronous message processing, including local development. [Queue setup](https://nitro.build/deploy/providers/vercel#queues)
+
+### Vercel function overrides
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+Override function settings on individual routes when an endpoint needs different memory or timeout limits from the preset defaults. [Configuration](https://github.com/nitrojs/nitro/pull/4124)
+
+### Vercel CDN proxy rules
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+The Vercel preset implements `proxy` route rules as CDN rewrites.
+
+### Vercel skew protection
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+The Vercel preset supports skew protection, and Nitro exposes the deployment identifier in `manifest.deploymentId`.
+
+### Cloudflare Worker exports and bindings
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+Use `exports.cloudflare.ts` for named Worker exports. Nitro 3 changes how handlers access Cloudflare environment bindings and attaches Cloudflare context to requests. [Binding migration](https://github.com/nitrojs/nitro/pull/4064)
+
+### Client IP on deployment presets
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+Use `req.ip` to read the client IP on Vercel, Netlify, Cloudflare, and Deno Deploy presets.
+
+### Netlify preset configuration
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+Use the `netlify.config` namespace for Netlify deployment options.
+
+### Deployment presets
+
+> **Prerelease (`nitro-3-release-feeds`):** This guidance may change before stable release.
+
+Use the `edgeone-pages` preset for EdgeOne Pages Build Output API v3 or the `zephyr` preset for Zephyr Cloud. The Vercel and AWS Amplify presets support Node.js 24.

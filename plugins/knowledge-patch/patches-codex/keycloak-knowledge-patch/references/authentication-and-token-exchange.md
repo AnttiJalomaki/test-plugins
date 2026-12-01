@@ -1,127 +1,302 @@
 # Authentication and Token Exchange
 
-## Identity Assertion JWT Grant receiver
+## Authentication flow structure and enrollment
 
-Since 26.7.0, partial experimental ID-JAG support lets Keycloak act as the receiving authorization server. Enable `identity-assertion-jwt` to accept a signed identity assertion at the token endpoint and issue an access token without another login. Other ID-JAG roles are not implemented, so this does not provide the complete flow.
+### Required and alternative executions at the same level
 
-## AuthZEN evaluation API
+A **Required** execution causes **Alternative** siblings at the same flow level to be skipped. Put the alternatives inside a separate subflow when another step must always run.
 
-Enable experimental `authzen` to expose Keycloak as an AuthZEN Policy Decision Point. Single and batch evaluation endpoints evaluate subject, resource, and action against configured authorization policies and return permit-or-deny decisions.
+### Conditional subflow evaluation
 
-## Token-exchange delegation
+A **Conditional** subflow acts as **Required** when all its conditions pass and as **Disabled** when any condition fails or the subflow has no conditions. Condition executions are evaluated only in **Conditional** subflows.
 
-Enable experimental `token-exchange-delegation` to use a `delegation` parameterized scope. It verifies that the requester may act for the target user before token exchange. Delegation requires user consent and is reevaluated during refresh, so revoked impersonation rights take effect immediately.
+### Form subflows
 
-## SAML step-up authentication
+Choose **basic** for a top-level user authentication flow and **client** for a top-level application authentication flow. When adding a subflow, choose **form** to generate a form like the built-in registration flow.
 
-The `step-up-authentication-saml` feature is supported rather than preview. A SAML service provider can request a specific authentication context class to require step-up authentication.
+### Passkey-aware Browser 2FA
 
-## WebAuthn discoverable credentials
+The built-in **Browser - Conditional 2FA** uses **Condition - credential** to skip 2FA after passwordless WebAuthn authentication. Set the disabled **WebAuthn Authenticator** or **Recovery Authentication Code Form** executions to **Alternative** to offer them to users with those credentials, with the highest-priority credential shown first and **Try Another Way** for the others.
 
-WebAuthn and WebAuthn Passwordless policies accept the specification values `required`, `preferred`, and `discouraged` for *Discoverable credential*. The former boolean *Require Discoverable Credential* setting is deprecated.
+### Enrollment in a passwordless Browser flow
 
-## Typed parameterized scopes
+After **Username Form**, put **WebAuthn Passwordless Authenticator** and a password-and-OTP subflow as **Alternative** siblings in a **Required** authentication subflow. Require **Password Form** and **OTP Form** in the password branch to enroll users missing OTP during login, and enable and assign **WebAuthn Register Passwordless** to enroll passkeys for the alternative branch.
 
-With experimental parameterized scopes enabled, captured values may be typed as `string`, `integer`, `boolean`, `username`, or `custom`. A custom value is checked against an administrator-defined regular expression. A parameter type is required when creating a parameterized scope while the feature is active.
+### WebAuthn second-factor enrollment
 
-## Passkey-aware conditional 2FA
+A **Required** **WebAuthn Authenticator** can enroll a user without a WebAuthn credential during the login itself. Require a first factor such as **Password Form** before it.
 
-The default Browser flow's conditional 2FA branch combines *Condition - User Configured* with *Condition - credential*. The credential condition skips the branch when passwordless WebAuthn has already authenticated the user.
+### Reusing the username during password reset
 
-WebAuthn and recovery-code executions are disabled by default. Change them to *Alternative* when configured users should be able to select them through *Try Another Way*.
+When the password form follows username collection and the user is already identified, the default **Reset Credentials** flow asks for the username again. To reuse that identity, duplicate the reset flow, remove **Choose user**, and bind the copy to **Reset credentials flow**.
 
-## Authentication Method Reference claims
+### Direct registration and credential reset requests
 
-An authentication execution can define a reference value. The *Authentication Method Reference (AMR)* protocol mapper places the reference of every successfully completed execution into the OIDC access-token and ID-token `amr` claim.
+Add `prompt=create` to the OIDC authorization request when realm registration is enabled. When **Forgot password** is enabled, keep the authorization parameters and replace the final `/auth` path segment with `/forgot-credentials` to open credential reset.
 
-## Client-policy flow selection
+### 26.6.1 migration of custom Browser flows
 
-Client Policies can use `AuthenticationFlowSelectorExecutor` to select a flow dynamically and set its authentication level. Combine it with a condition such as `ACRCondition`, then use an ACR-to-LoA mapping to expose the selected level in the token.
+26.6.1 fixes the 26.6.0 migration regression that modified custom Browser flows and could break realm authentication. [Migration fix](https://github.com/keycloak/keycloak/issues/47908)
 
-## OIDC level-of-authentication edge behavior
+### Registration credential setup in 26.7
 
-Order *Conditional - Level Of Authentication* subflows from lowest to highest: the first one always runs during a user's initial authentication. *Max Age* `0` makes the level valid only for that authentication. An expired level that was not requested can still reuse SSO, but the result is `acr=0`.
+With self-registration and **Verify Email** enabled, users verify their address before setting up a password or other credentials, and realm migration puts **Configure OTP** and **Update password** after **Verify Email**. To keep the password on the registration form, enable the deprecated **Always set password on register form** switch on the **Password validation** execution.
 
-An essential `claims` request must be satisfied or authentication fails. By contrast, `acr_values` is non-essential. Protect requests carried in the browser with PAR or a request object, and verify the returned `acr`.
+### Email verification after a restart (26.7.2)
+
+Email verification can now complete from an incognito tab after a Keycloak restart.
+
+### Authentication execution references
+
+Set a reference on an authentication execution and add the **Authentication Method Reference (AMR)** protocol mapper to the OIDC client. Successfully completed executions contribute their configured reference values to the `amr` claim in access and ID tokens.
+
+## WebAuthn policy and attestation
+
+### WebAuthn discoverable credential policy and realm fields (26.7.0)
+
+**26.7.0:**
+
+In either WebAuthn Policy or WebAuthn Passwordless Policy, set **Discoverable credential** to `required`, `preferred`, or `discouraged`. The old **Require Discoverable Credential** option is deprecated.
+
+In realm JSON, migrate `webAuthnPolicyRequireResidentKey` and `webAuthnPolicyPasswordlessRequireResidentKey` to `webAuthnPolicyResidentKey` and `webAuthnPolicyPasswordlessResidentKey`. The old setting acts as a fallback only when the replacement is left unspecified.
+
+### Direct WebAuthn attestation in 24
+
+With **Direct** attestation, WebAuthn registration now validates the authenticator's certificate chain even on deployments that previously omitted a truststore. Add the authenticator CA certificates to `conf/truststores` or a path supplied with `--truststore-paths` if registration fails with `invalid cert path`.
+
+## OIDC and SAML step-up authentication
+
+### Authentication flow selection through client policies
+
+Pair `AuthenticationFlowSelectorExecutor` with `ACRCondition` to choose a flow by requested ACR and set the level of authentication (LoA) after the selected flow completes. Configure ACR-to-LoA mapping to emit the corresponding ACR in the token.
+
+### Ordering OIDC step-up levels
+
+Order **Conditional - Level Of Authentication** subflows from lowest to highest, since the first configured level runs on a fresh login regardless of the requested level. Keep the levels cumulative and consistent across flows because an SSO session can reuse its recorded LoA for other clients.
+
+### OIDC step-up expiration
+
+**Max Age** is measured in seconds, and `0` makes the level valid only for the current authentication. A request for an expired level reruns that level's checks, while an SSO login without a requested or client-default level can succeed with `acr=0` after the first level expires.
+
+### Requesting an essential OIDC ACR
+
+Pass the URL-encoded JSON below as the `claims` parameter to require one of the listed ACRs, such as `gold` mapped to a level of authentication. The server returns an error if it cannot supply any listed ACR, and `acr_values=gold` requests the ACR as nonessential.
 
 ```json
 {"id_token":{"acr":{"essential":true,"values":["gold"]}}}
 ```
 
-## Registration and credential-reset entry points
+### OIDC ACR protocol mapper
 
-Send `prompt=create` on the OIDC authorization request to open registration. The `/registrations` authorization-path variant is deprecated. To begin credential reset, replace `/auth` with `/forgot-credentials` in the authorization path.
+The `acr loa level` mapper in the realm-default `acr` client scope supplies the token's `acr` claim for newly created clients. Remove the scope from a client to omit the claim or supply it through a custom mapper.
 
-Direct links into `/login-actions` or `/broker` are unsupported because they bypass the OIDC or SAML flow.
+### SAML step-up authentication (26.7.0)
 
-## Session-limit authenticator placement
+The `step-up-authentication-saml` feature is now supported. A SAML service provider can request a specific authentication context class in its authentication request.
 
-Add *User Session Count Limiter* as *Required* after the user is known in Browser, Direct Grant, Reset Credentials, and Post Broker flows. Keep one consistent configuration. It can deny the new session or terminate the oldest; `0` disables the associated realm or client limit.
+### SAML step-up mapping
 
-In a Browser flow, place it inside an alternative real-authentication branch alongside the top-level Cookie execution. This avoids checking ordinary SSO-cookie reuse again. Session limiting is unavailable for CIBA.
+Map the OIDC ACR and SAML context URI to a numeric LoA in the realm, or override the URI-to-LoA mapping in the SAML client's **Advanced Settings**. The client can also set a minimum ACR there, and the response carries `NoAuthnContext` if none of the requested contexts maps to a level that satisfies the request.
 
-## Standard token exchange v2 boundary
+### SAML AuthnContextClassRef mapper
 
-`token-exchange-standard:v2` is enabled by default, but each confidential requester must also enable *Standard token exchange* and authenticate at the token endpoint. Public requesters are unsupported.
+The `AuthnContextClassRef` default client scope and mapper are installed when the feature is enabled at realm creation or migration. Create and assign the scope and mapper manually when enabling the feature later, since the response can fall back to `urn:oasis:names:tc:SAML:2.0:ac:classes:unspecified` if the mapping is absent, the mapper does not run, or the flow fails to reach the calculated LoA.
 
-V2 exchanges only a same-realm Keycloak access token. It can issue an access token, ID token, or, conditionally, a refresh token. It does not support the RFC 8693 `resource` parameter.
+### SAML requested context order
+
+The server evaluates `AuthnContextClassRef` entries in `RequestedAuthnContext` in request order and selects the first it can satisfy under the `Comparison` rule.
+
+### 26.8.2 minimum ACR for Device Authorization Grant (2026-11-keycloak-keycloak-release-notes)
+
+Device Authorization Grant now enforces the client's `minimum.acr.value` setting. The user must authenticate at a level that satisfies the configured minimum. [Device authorization fix](https://github.com/keycloak/keycloak/issues/53618)
+
+## Session limits and brute-force protection
+
+### User session count limiter placement
+
+Add **User session count limiter** as **Required** after the user is identified in every applicable Browser, Direct Grant, Reset Credentials, and Post Broker Login flow, binding the last under **Post Broker Flow** at each applicable identity provider. In Browser, put the limiter beside the required authentication subflow inside an **Alternative** branch next to **Cookie** so an existing SSO session bypasses the check, and use the same limiter settings across flows.
+
+### User session limiter settings
+
+Set per-user maxima independently for the realm and each client, using `0` to disable the corresponding check. Select **Deny new session** or **Terminate oldest session** when a limit is reached, with an optional custom error message.
+
+### CIBA session limits
+
+CIBA falls outside the supported flows for the **User session count limiter**.
+
+### 26.8.2 concurrent session limits and brute-force protection (2026-11-keycloak-keycloak-release-notes)
+
+Reaching the configured maximum concurrent session limit is excluded from the login failures counted by brute-force detection. [Session limit fix](https://github.com/keycloak/keycloak/issues/44474)
+
+### 26.7.5 brute-force lockout at token redemption (2026-09-keycloak-keycloak-release-notes)
+
+CIBA and Device Authorization Grant token redemption now enforce account lockouts from brute-force detection. [CIBA fix](https://github.com/keycloak/keycloak/issues/50996) · [Device Authorization Grant fix](https://github.com/keycloak/keycloak/issues/52783)
+
+## JWT grants and authorization requests
+
+### 26.6 JWT Authorization Grant
+
+The RFC 7523 grant is supported for exchanging an externally signed JWT assertion for an OAuth access token. In 26.7.3, the grant also enforces the client's `consentRequired` setting. [JWT Authorization Grant guide](https://www.keycloak.org/securing-apps/jwt-authorization-grant)
+
+### Identity Assertion JWT Authorization Grant (26.7.0)
+
+Enable `--features=identity-assertion-jwt` for experimental receiving-side ID-JAG support. The token endpoint accepts signed identity assertions from another authorization server and issues access tokens in exchange.
+
+### 26.7.5 interactive login after a pushed authorization request (2026-09-keycloak-keycloak-release-notes)
+
+Use the Pushed Authorization Request `request_uri` within its configured lifespan. In 26.7.5, interactive login can continue past that expiry once the request URI has been used. [PAR lifespan fix](https://github.com/keycloak/keycloak/issues/51761)
+
+### DPoP authorization flow compatibility in 26.7
+
+Clients with **Require DPoP bound tokens** enabled must use a supported flow such as authorization code. The authorization endpoint now rejects implicit and hybrid response types for those clients.
+
+### 26.8.2 encrypted OIDC request objects (2026-11-keycloak-keycloak-release-notes)
+
+When decrypting a JWE request object, Keycloak checks its key-management algorithm against the algorithm of the configured key. [Request object validation](https://github.com/keycloak/keycloak/issues/52104)
+
+## Standard token exchange
+
+### Standard token exchange requester authorization
+
+`token-exchange-standard:v2` is enabled on the server by default, and the same-realm confidential requester must enable **Standard token exchange** and authenticate with its configured method. The subject access token must list the requester in `aud` or have been issued to it, and **Consent required** clients need prior consent for all requested scopes.
+
+### Standard token exchange token types
+
+V2 takes a subject token of type `urn:ietf:params:oauth:token-type:access_token` and issues an access token by default. Requesting `urn:ietf:params:oauth:token-type:id_token` puts the ID token in the response's `access_token` field with `token_type=N_A`.
 
 ```bash
-curl -u requester-client:secret https://keycloak.example/realms/test/protocol/openid-connect/token \
-  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
-  -d subject_token="$SUBJECT_TOKEN" \
-  -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
-  -d requested_token_type=urn:ietf:params:oauth:token-type:access_token
+curl -u "requester-client:${CLIENT_SECRET}" \
+  --data-urlencode 'grant_type=urn:ietf:params:oauth:grant-type:token-exchange' \
+  --data-urlencode "subject_token=${SUBJECT_TOKEN}" \
+  --data-urlencode 'subject_token_type=urn:ietf:params:oauth:token-type:access_token' \
+  --data-urlencode 'requested_token_type=urn:ietf:params:oauth:token-type:id_token' \
+  https://sso.example.com/realms/acme/protocol/openid-connect/token
 ```
 
-## Scope and audience filtering in v2
+### Standard token exchange scope, audience, and requester claims
 
-`scope` adds the requester's optional scopes to its defaults. Repeated `audience` parameters only filter already-resolved audiences, client roles, and role-bearing client scopes; they never add an audience. Requesting an unavailable audience rejects the exchange.
+`scope` adds the requester's optional scopes to its defaults, and `audience` filters the resulting audiences and client roles, dropping scopes whose client-role mappings match none of the requested clients even after resolving composite roles. Repeat `audience` for multiple clients, such as `audience=api-one&audience=api-two`, and ensure every requested audience is available from the resolved scopes or the request fails.
 
-The subject token must name the requester in `aud` unless it was issued to that same client. Apply `downscope-assertion-grant-enforcer` when requested scopes must also be restricted to those granted to the subject token.
+Scopes with no client-role mappings, including scopes that map only realm roles, survive the `audience` filter. The exchanged access token identifies the requester in `azp` independently of the filtered `aud`.
 
-## Sender-constrained subject tokens
+### Enforcing downscoping on standard token exchange
 
-A DPoP- or mTLS-bound subject token can be exchanged only by the client to which the token was originally issued. The exchange request must include a valid DPoP proof or the matching client certificate.
+By default, the exchange can issue scopes and audiences absent from the subject token. Apply the `downscope-assertion-grant-enforcer` client policy executor to limit scopes to those already granted to the subject token.
 
-## Refresh tokens, sessions, and revocation
+### Sender-constrained subject tokens
 
-Requesting `requested_token_type=urn:ietf:params:oauth:token-type:refresh_token` returns both access and refresh tokens only when *Allow refresh token in Standard Token Exchange* is not `No`.
+For a DPoP- or mTLS-bound subject token, only the client that originally received the token can exchange it, using a valid DPoP proof or the matching mTLS client certificate.
 
-Its *Same session* mode rejects transient or offline subject sessions and `offline_access`. An exchange never creates a new user session.
+### 26.8.1 mTLS binding in Standard Token Exchange (2026-10-keycloak-keycloak-release-notes)
 
-Revoking the original access token does not revoke an exchanged access token. It does revoke refresh tokens exchanged from that token, the requester client session associated with them, and downstream refresh-token exchange chains.
+Standard Token Exchange now requires the client certificate when the requester is configured to receive mTLS-bound access tokens. [Certificate binding fix](https://github.com/keycloak/keycloak/issues/53187)
 
-## Legacy exchange isolation and external-token risk
+### Same-session refresh tokens
 
-Legacy v1 is a disabled-by-default, deprecated preview retained for external-token exchange and user impersonation. It requires Fine-Grained Admin Permissions v1 because FGAP v2 deliberately has no token-exchange permissions.
+Under **Advanced** → **OpenID Connect Compatibility Modes**, change **Allow refresh token in Standard Token Exchange** from **No** to **Same session** and request `urn:ietf:params:oauth:token-type:refresh_token` to receive both access and refresh tokens. The requester may acquire a client session within the existing user session, which must be online and non-transient, and the request must omit `offline_access`.
 
-For JWT subject tokens, the external-to-internal path validates signature and expiry but not `aud`. An ID token issued to a different client can therefore be accepted. Grant the `token-exchange` permission only to explicitly trusted clients.
+### Revoking a standard exchange chain
 
-## Standards-based logout
+Revoking a still-valid subject access token removes the requester’s client session and invalidates its refresh tokens and downstream refresh-token exchanges, while exchanged access tokens expire independently. Once the subject token expires, another valid access token for the same original client in the same user session can revoke the chain.
 
-Keycloak 26 removes the legacy logout `redirect_uri` behavior and the `legacy-logout-redirect-uri` and `suppress-logout-confirmation-screen` SPI options. Clients must use OIDC RP-Initiated Logout.
+### 26.7.5 refresh of exchanged tokens with disabled audiences (2026-09-keycloak-keycloak-release-notes)
 
-## X.509 client-authentication trust anchor
+Refreshing an exchanged token now fails when its audience client is disabled. [Token exchange refresh fix](https://github.com/keycloak/keycloak/issues/53074)
 
-Since 26.7, X.509 client credentials add a required *Certificate Authority subject DN* so a client certificate is anchored to the intended CA. Existing configurations continue to run, but a future major release will reject create, update, or import without the field.
+### 26.8.2 exchanged token lifetime (2026-11-keycloak-keycloak-release-notes)
 
-Regex subject matching and the HAProxy `ssl-cert-chain-prefix` option are deprecated. Use an exact subject and `ssl-cert-chain`.
+Keycloak now enforces a finite expiration for tokens issued through token exchange. [Token expiration fix](https://github.com/keycloak/keycloak/issues/54700)
 
-## Parameterized-scope feature rename
+### RFC 8693 resource parameter
 
-In 26.7, replace `--features=dynamic-scopes` with `--features=parameterized-scopes`. The old Java model names are deprecated. Database attributes migrate automatically from `is.dynamic.scope` and `dynamic.scope.regexp` to their `parameterized` equivalents.
+Omit `resource` from token exchange requests. Both V1 and V2 lack support for it.
 
-## DPoP authorization-flow restriction
+### Removed experimental external-to-internal exchange flag in 26.7
 
-Keycloak 26.7 rejects implicit and hybrid authorization requests for clients that require DPoP-bound tokens, because those flows expose access tokens through the front channel.
+Remove `--features=token-exchange-external-internal:v2` from server configuration and use standard token exchange.
 
-## Removed and deprecated authentication switches
+## Delegation and impersonation
 
-In 26.7, remove obsolete `token-exchange-external-internal:v2` and use standard token exchange. Also remove `spi-user-sessions--infinispan--use-batches` and `spi-user-sessions--infinispan--max-batch-size`.
+### Token exchange delegation and client delegation (26.7.0; 2026-10-keycloak-keycloak-release-notes)
 
-The OIDC *Bearer only* switch and OAuth 1.0a Twitter broker are deprecated. Represent a service-only client by enabling no grants, and migrate Twitter brokering to a generic OAuth v2 provider.
+In 26.7.0, enable `--features=token-exchange-delegation` to use the experimental `delegation` parameterized scope type. It requires user consent, checks whether the requester may act on behalf of the target user, and rechecks that permission on token refresh.
 
-## Account-takeover corrections
+The October release notes move token exchange delegation to preview and specify Fine-Grained Admin Permissions V2 exclusively for authorization. The new realm-wide optional scope `delegation:client` lets users consent to a client acting on their behalf, and the issued token identifies that client in `act` without granting it Admin API access. [Token exchange delegation guide](https://www.keycloak.org/securing-apps/token-exchange#_token-exchange-delegation)
 
-The 26.7.2 fixes replace the predictable account-linking hash that a malicious OIDC client could exploit and close an unauthenticated bypass in the reset-credentials flow. Deploy the fixes wherever either flow is exposed.
+```text
+scope=openid%20delegation%3Aclient%3Areporting-agent
+```
+
+### Admin delegation with Fine-Grained Admin Permissions V2
+
+Use the Fine-Grained Admin Permissions V2 setup: `delegation:user` is installed as a realm-wide optional client scope in new and existing realms. In **Admin Permissions**, grant **Users → delegate** for all or selected users, or **Groups → delegate-members** for members of a selected group, then attach a policy selecting the permitted actor and pass the actor's identifier in the authorization request.
+
+```text
+scope=openid%20delegation%3Auser%3Aadmin
+```
+
+If no matching permission grants delegation, Keycloak drops the delegation scope from the token.
+
+### Additional administrator claims with `delegation:user`
+
+The default `may_act` claim contains the actor's user ID in `sub`. To include the actor's username, open **Client scopes**, select **delegation:user**, then add a **Parameterized Scope User Property** mapper. Set **User Property** to `username` and **Token Claim Name** to `may_act.preferred_username`. Enable the token types that should carry the claim.
+
+### Delegation policies and token exchange (2026-10-keycloak-keycloak-release-notes)
+
+Use the new client policy executor to restrict which clients may appear in `may_act`. Standard token exchange rejects subject tokens carrying delegation claims, and delegation audit events now include the client identity.
+
+### 26.8.1 token introspection for delegation (2026-10-keycloak-keycloak-release-notes)
+
+Token introspection now returns the `act` claim for delegation tokens. [Introspection fix](https://github.com/keycloak/keycloak/issues/53029)
+
+### Target-user permissions for parameterized property mapping (26.7.2)
+
+`UserPropertyMapper` now checks permissions on the target user before exposing that user’s attributes through a parameterized mapping.
+
+### 26.7.4 realm administrator impersonation (2026-09-keycloak-keycloak-release-notes)
+
+26.7.4 blocks holders of the `impersonation` role alone from impersonating a realm administrator. [Impersonation fix](https://github.com/keycloak/keycloak/issues/52838)
+
+### Impersonation claims and audit events (2026-10-keycloak-keycloak-release-notes)
+
+Access and ID tokens issued from impersonation sessions always include an `act` claim identifying the impersonator. Token lifecycle events such as `CODE_TO_TOKEN` and `REFRESH_TOKEN` also include `impersonator` and `impersonator_id`.
+
+## Legacy token exchange
+
+### Legacy token exchange permissions
+
+Legacy V1 and standard V2 can be enabled together, and V1 clients must leave **Consent required** disabled. Grant legacy exchange permissions through Fine-Grained Admin Permissions V1, including the identity provider's `token-exchange` permission for external exchange.
+
+### Legacy exchange target client
+
+V1 takes a single `audience` client ID, defaults it to the requester, and uses the target client's scopes and protocol mappers to mint the token. To target a different client, attach a **Client** policy for the requester to that target client's `token-exchange` permission.
+
+### Legacy refresh tokens and sender binding
+
+V1 internal-to-internal exchange defaults to issuing both an access token and a refresh token. V1 issues exchanged tokens without sender binding and has no revocation chain for either token type.
+
+### Legacy external token retrieval and linking
+
+An internal-to-external exchange can return a linked provider's token with storage disabled if the provider login or linking happened in the same user session as the subject token. On HTTP 400 `token_expired` or `not_linked`, append a `redirect_uri` query parameter to the returned `account-link-url` to start browser linking.
+
+### Legacy external subject validation
+
+An external subject that maps to an existing user requires a prior link to the configured identity provider. Restrict its `token-exchange` permission to the clients that require it because legacy external-to-internal validation omits the subject token's `aud` check.
+
+### Legacy internal-to-external issuer selection
+
+Set `requested_issuer=partner-oidc` to the alias of a configured OAuth or OIDC identity provider. Omit `requested_token_type` or set it to `urn:ietf:params:oauth:token-type:access_token`.
+
+### Legacy external-to-internal issuer selection
+
+For an external access token, send `subject_issuer` with the provider alias and `subject_token_type=urn:ietf:params:oauth:token-type:access_token`, which causes validation to call the provider's UserInfo endpoint. For `subject_token_type=urn:ietf:params:oauth:token-type:jwt`, the provider is matched by the JWT's `iss` claim, which must match the alias or a configured issuer, and validation uses the signature if enabled or UserInfo otherwise.
+
+### Legacy external-to-internal session creation
+
+A successful exchange imports a new user if needed and creates a realm user session. The session stays active until timeout or a call to the realm logout endpoint with the exchanged access token.
+
+## Token introspection
+
+### 26.7.5 signed JWTs in token introspection (2026-09-keycloak-keycloak-release-notes)
+
+When token introspection returns `active: false` because the caller is outside the token audience, the response omits the signed `jwt` claim. [Introspection fix](https://github.com/keycloak/keycloak/issues/51284)

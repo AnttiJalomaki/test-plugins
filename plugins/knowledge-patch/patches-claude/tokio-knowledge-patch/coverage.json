@@ -2,9 +2,9 @@
   "patch": "tokio-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-22T06:05:25Z",
+  "built_at": "2026-12-01T01:07:16Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "1.39.0": {
@@ -17,22 +17,52 @@
       "codex": "gaps",
       "build": "included"
     },
+    "0.7.12": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "1.41.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "1.41.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "1.42.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
+    "1.42.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "1.43.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
+    "1.43.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "1.44.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.44.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "1.38.2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -42,12 +72,27 @@
       "codex": "gaps",
       "build": "included"
     },
+    "1.45.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "1.46.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
+    "1.46.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
     "1.47.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.47.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -57,7 +102,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "1.48.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "1.49.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.49.0-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -67,17 +122,42 @@
       "codex": "gaps",
       "build": "included"
     },
+    "1.50.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "1.51.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "1.51.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "1.52.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "tokio-util": {
+    "1.52.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "1.53.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "1.53.1": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "changelog": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -87,11 +167,32 @@
       "codex": "gaps",
       "build": "included"
     },
-    "1.53.1": {
+    "tokio-util": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-tokio-rs-tokio-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-tokio-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "0.7.12",
+    "1.41.1",
+    "1.42.1",
+    "1.43.1",
+    "1.44.1",
+    "1.45.1",
+    "1.46.1",
+    "1.51.1",
+    "1.52.1",
+    "1.53.1"
+  ]
 }

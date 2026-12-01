@@ -1,83 +1,103 @@
 # Sources and Artifacts
 
-## OCIRepository and artifact commands
+## OCI APIs, registry access, and tag encoding
 
-`OCIRepository` is GA at `source.toolkit.fluxcd.io/v1` (since 2.6.0). The API
-is backward compatible with `v1beta2`, so update a manifest by changing only
-its `apiVersion`.
+### OCIRepository v1 and stable artifact interfaces
 
-These artifact commands are stable:
+(2.6.0)
 
-- `flux build artifact`
-- `flux push artifact`
-- `flux pull artifact`
-- `flux tag artifact`
-- `flux diff artifact`
-- `flux list artifacts`
+Migrate OCIRepository manifests from `source.toolkit.fluxcd.io/v1beta2` to `source.toolkit.fluxcd.io/v1` by changing `apiVersion`. The `flux build artifact`, `flux push artifact`, `flux pull artifact`, `flux tag artifact`, `flux diff artifact`, and `flux list artifacts` commands are stable, as are the config media type `application/vnd.cncf.flux.config.v1+json` and content media type `application/vnd.cncf.flux.content.v1.tar+gzip`.
 
-The Flux config media type
-`application/vnd.cncf.flux.config.v1+json` and content media type
-`application/vnd.cncf.flux.content.v1.tar+gzip` are stable as well.
+### Strict registry provider validation
 
-## Registry provider validation
+(2.6.0)
 
-Since 2.6.0, OCIRepository and ImageRepository reject `.spec.provider` values
-that do not match the repository URL. Use `aws`, `azure`, or `gcp` only with a
-matching cloud registry and automatic OIDC authentication. For public access
-or image-pull-Secret authentication, omit the provider or set it to `generic`.
+OCIRepository and ImageRepository now reject registry URLs that fail validation for the configured `spec.provider`, even when an image pull Secret is configured. For automatic OIDC authentication, choose the matching `aws`, `azure`, or `gcp` provider. For public access or image pull Secret authentication, omit `spec.provider` or set it to `generic`.
 
-## GitRepository checkout and transport
+### Registry authentication at private addresses and after redirects
 
-`GitRepository` v1 accepts a directory list in `.spec.sparseCheckout` to fetch
-only selected paths (since 2.6.0):
+(2026-11-fluxcd-flux2-release-notes)
+
+Source-controller can authenticate to registries whose token service uses a private address. Authentication also works when a registry redirects from HTTP to HTTPS on the same host.
+
+### GCP sovereign cloud registries
+
+(2.9.4)
+
+Flux 2.8.8 added GCP sovereign cloud artifact registry support to source-controller and image-reflector-controller.
+
+### OCI Helm tags with build metadata
+
+(2.9.4)
+
+Flux 2.8.8 added support for Helm's OCI tag encoding in OCIRepository. A version such as `1.2.3+build.1` uses the registry tag `1.2.3_build.1`.
+
+## Source authentication and Git checkout
+
+### GCS static credentials
+
+(2.9.4)
+
+Static authentication for Google Cloud Storage Bucket sources now requires a service account key.
+
+### GitRepository sparse checkout
+
+(2.6.0)
+
+Set `spec.sparseCheckout` on a GitRepository v1 object to check out only the listed directories.
 
 ```yaml
 spec:
   sparseCheckout:
-    - apps
     - clusters/production
+    - infrastructure
 ```
 
-HTTPS GitRepository connections support mutual TLS (since 2.6.0). GitHub App
-authentication can also use mTLS (since 2.7.0).
+### Mutual TLS for GitRepository
 
-## Git identity and verification
+(2.6.0)
 
-`GitRepository.spec.verify` can verify SSH-signed commits in addition to GPG
-signatures (since 2.9.0). GitRepository access and `flux bootstrap` can use AWS
-CodeCommit Workload Identity for keyless AWS authentication.
+GitRepository v1 supports mutual TLS authentication for HTTPS Git remotes.
 
-## OCI and image verification
+### Relative symlinks in Git sources
 
-OCI artifact and container-image verification supports Cosign v3 (since
-2.8.0).
+(2026-11-fluxcd-flux2-release-notes)
 
-Source-controller accepts a custom Sigstore trusted root for keyless
-verification of OCI artifacts and images (since 2.9.0). Use it to point an
-air-gapped installation at self-hosted Rekor and Fulcio trust infrastructure.
+When a new Git revision removes a relative symlink, source-controller preserves the target file if it still exists in that revision.
 
-## Registry compatibility
+## Commit signatures and artifact verification
 
-OCIRepository supports Helm's encoding of SemVer build metadata in OCI tags
-(since 2.9.4). Source-controller supports GCP sovereign-cloud artifact
-registries in the same release.
+### SSH Git commit signatures
 
-## ArtifactGenerator and ExternalArtifact
+(2.9.0)
 
-### Enable source-watcher (since 2.7.0)
+Source-controller can verify SSH commit signatures through GitRepository `spec.verify`. Image automation can sign commits with an SSH key through ImageUpdateAutomation `spec.git.commit.signingKey`, and `flux bootstrap` can sign the manifest commits it pushes with an SSH key.
 
-Install the optional source-watcher component with:
+### Cosign 3 verification
 
-```shell
-flux bootstrap ... --components-extra=source-watcher
-```
+(2.8.0)
 
-`ArtifactGenerator` can combine GitRepository, OCIRepository, and Bucket
-content into an `ExternalArtifact`, or split a monorepo into artifacts with
-independent revisions.
+Flux supports Cosign 3 signatures when verifying OCI artifacts and container images.
 
-Since 2.9.4, the OCI `flux-manifests` artifact includes source-watcher, so an
-ArtifactGenerator deployment can use that distribution.
+### Private Sigstore trust roots
+
+(2.9.0)
+
+Configure a custom Sigstore trusted root for keyless verification of OCI artifacts and container images signed through a private Sigstore deployment.
+
+### OCI Helm chart verification
+
+(2.9.4)
+
+Source-controller verifies OCI Helm charts by their resolved digest, including when a chart is selected by tag.
+
+## ArtifactGenerator composition and discovery
+
+### ArtifactGenerator and ExternalArtifact
+
+(2.7.0)
+
+Add `--components-extra=source-watcher` to `flux bootstrap` or `flux install` to enable ArtifactGenerator. Alias GitRepository, OCIRepository, or Bucket inputs in `spec.sources`, then use `spec.artifacts[].copy` to compose each output or split a repository by path. Each output is an ExternalArtifact with its own revision that a Kustomization can use via `spec.sourceRef` or a HelmRelease via `spec.chartRef`.
 
 ```yaml
 apiVersion: source.extensions.fluxcd.io/v1beta1
@@ -99,44 +119,87 @@ spec:
       copy:
         - from: "@chart/"
           to: "@artifact/"
-        - from: "@repo/charts/podinfo/values.yaml"
-          to: "@artifact/podinfo/values.yaml"
-          strategy: Overwrite
         - from: "@repo/charts/podinfo/values-prod.yaml"
           to: "@artifact/podinfo/values.yaml"
           strategy: Merge
 ```
 
-A HelmRelease consumes a generated artifact through `spec.chartRef` with
-`kind: ExternalArtifact`. For monorepo decomposition, use multiple artifact
-entries with path-specific `copy.from` globs. Kustomizations can consume each
-result with `sourceRef.kind: ExternalArtifact`, so only the artifact whose
-paths changed triggers its deployment.
+Use `strategy: Overwrite` to replace an existing destination file. To give services independent revisions, declare an output per service and copy a path such as `@repo/deploy/frontend/**` to `@artifact/`.
 
-### Helm chart processing (since 2.8.0)
+Inspect generators with `flux get artifact generator`, `flux export artifact generator`, `flux tree artifact generator`, or `flux events --for ArtifactGenerator/<name>`.
 
-ArtifactGenerator can extract and modify Helm charts while creating an
-artifact.
+### Helm chart extraction with ArtifactGenerator
 
-### Directory discovery (since 2.9.0)
+(2.8.0)
 
-`ArtifactGenerator.spec.pathPattern` discovers matching monorepo directories
-and emits one ExternalArtifact for each match. Named captures become template
-variables for artifact names, labels, and copy rules:
+ArtifactGenerator can extract Helm charts and modify their contents when building an artifact.
+
+### ArtifactGenerator directory discovery
+
+(2.9.0)
+
+Set `spec.pathPattern` to generate one ExternalArtifact per matching directory. Named captures can be substituted into artifact names, labels, and copy paths.
 
 ```yaml
 spec:
   sources:
-    - alias: monorepo
+    - alias: repo
       kind: GitRepository
-      name: my-monorepo
-  pathPattern: "@monorepo/apps/{app}/envs/{env}"
+      name: monorepo
+  pathPattern: "@repo/apps/{app}/envs/{env}"
   artifacts:
     - name: "{app}-{env}"
       copy:
-        - from: "@monorepo/apps/{app}/envs/{env}/**"
+        - from: "@repo/apps/{app}/envs/{env}/**"
           to: "@artifact/"
 ```
 
-Flux 2.9.4 changes the ArtifactGenerator CRD schema. Upgrade the CRD and
-source-watcher controller together.
+### Cross-namespace artifacts and tenant namespaces
+
+(2026-10-fluxcd-flux2-release-notes)
+
+ArtifactGenerator can produce ExternalArtifacts across namespace boundaries and supports provisioning tenant namespaces.
+
+### ArtifactGenerator extraction and glob limits
+
+(2.9.4)
+
+Source-watcher confines tarball extraction to its destination and caps glob expansion. Narrow ArtifactGenerator copy patterns if a broad glob hits the expansion limit.
+
+### Source-watcher manifest distribution
+
+(2.9.4)
+
+The Flux 2.9 release `install.yaml` includes source-watcher. The OCI `flux-manifests` artifact also includes it starting in 2.9.3.
+
+### ArtifactGenerator lifecycle commands
+
+(2026-10-fluxcd-flux2-release-notes)
+
+Use `flux suspend artifact generator apps`, `flux resume artifact generator apps`, or `flux reconcile artifact generator apps` to manage reconciliation of the `apps` ArtifactGenerator.
+
+## Artifact packaging
+
+### Resolving symlinks in artifacts
+
+(2.9.4)
+
+Pass `--resolve-symlinks` to `flux build artifact` or `flux push artifact` to include symlink targets when packaging the artifact.
+
+### Artifact symlink resolution in read-only directories
+
+(2026-11-fluxcd-flux2-release-notes)
+
+Artifact packaging with `--resolve-symlinks` now works with read-only directories.
+
+### Extra artifact ignore paths
+
+(2026-10-fluxcd-flux2-release-notes)
+
+Pass `--add-ignore-paths='*.tmp'` to an artifact packaging command to exclude additional paths from the artifact.
+
+### Credentials in artifact source URLs
+
+(2026-11-fluxcd-flux2-release-notes)
+
+`flux push artifact` strips embedded credentials from the source URL recorded for the artifact.

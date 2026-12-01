@@ -1,23 +1,19 @@
 # Verso Runtime
 
-Use this reference only when explicitly replacing the usual `tauri-runtime-wry` backend with the experimental Servo-based Verso runtime.
+## Experimental runtime setup
 
-## Bootstrap the runtime
+### Starting Tauri with Verso
 
-Build the `versoview` executable separately and set its path before creating any webview. Prefer also setting Verso's resource directory so resources such as the user-agent stylesheet can be loaded.
-
-Pass `INVOKE_SYSTEM_SCRIPTS` to `invoke_system`; some Tauri commands depend on these invocation scripts.
+The experimental `tauri-runtime-verso` backend replaces `tauri-runtime-wry` and required building Verso to obtain `versoview` in the March 2025 integration. Set the application-wide executable path and optional Servo resource directory before creating any webview window, and register the invocation scripts that some Tauri commands require.
 
 ```rust
 use tauri_runtime_verso::{
-    set_verso_path,
-    set_verso_resource_directory,
-    VersoRuntime,
-    INVOKE_SYSTEM_SCRIPTS,
+    set_verso_path, set_verso_resource_directory, VersoRuntime, INVOKE_SYSTEM_SCRIPTS,
 };
 
 fn main() {
     set_verso_path("../verso/target/debug/versoview");
+    // Optional. Supplies assets such as the user-agent stylesheet.
     set_verso_resource_directory("../verso/resources");
 
     tauri::Builder::<VersoRuntime>::new()
@@ -27,16 +23,12 @@ fn main() {
 }
 ```
 
-## Compatibility boundary
+## Integration support and script loading
 
-`tauri-runtime-verso` implements only part of the production runtime surface.
+### CLI, plugins, and window support
 
-Working surfaces include:
+The integration supports the Tauri CLI, the official log and opener plugins, Vite CSS hot reload, `data-tauri-drag-region`, and window sizing, positioning, maximizing, minimizing, and closing. Window decorations, titles, transparency, and Verso-specific per-window options such as rounded corners were planned for later support.
 
-- Tauri CLI workflows.
-- Official log and opener plugins.
-- Basic window sizing, positioning, maximizing, minimizing, and closing.
-- Vite CSS hot reload.
-- `data-tauri-drag-region`.
+### Document-start scripts
 
-Unsupported surfaces include window decorations, window titles, and transparency. Verify every additional runtime or plugin API directly before depending on it.
+In this integration, Servo loads document-start scripts from a userscript directory on disk.

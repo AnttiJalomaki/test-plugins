@@ -1,64 +1,47 @@
 # Hosting, Platform Behavior, and Interop
 
-The compatibility items in this reference are attributed to `10.0-guides`.
+## Process lifecycle and platform behavior
 
-## Background Services, Configuration, and Logging
+### Runtime termination signals (`10.0-guides`)
 
-All of `BackgroundService.ExecuteAsync` now runs as a `Task`. Code before the first
-`await` should no longer be treated as synchronously executed startup work. Review
-startup ordering, exception observation, and tests that assume synchronous entry.
+The .NET runtime leaves termination signal handling to the application or its host. Register a handler if shutdown code depended on the runtime's default handlers.
 
-Configuration preserves null values. Providers and binders that previously treated
-null as missing may now produce a distinguishable result; test defaulting and merge
-behavior with explicit null inputs.
+### Windows child process groups (`10.0`)
 
-`ProviderAliasAttribute` moved to
-`Microsoft.Extensions.Logging.Abstractions`. Update assembly/package assumptions and
-rebuild consumers that inspect or reference the attribute.
+Set `ProcessStartInfo.CreateNewProcessGroup = true` before starting a child process on Windows. The separate group lets you target signals at the child group independently of the parent.
 
-Trim-related `DynamicallyAccessedMembers` annotations were removed from trim-unsafe
-`Microsoft.Extensions.Configuration` code. Do not infer trimming safety from the old
-annotations; retain required members explicitly or avoid the unsafe path.
+### Suspended process launch
 
-The ICU override environment variable is `DOTNET_ICU_VERSION_OVERRIDE`. Replace
-older variable names in launch scripts, containers, and deployment configuration.
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
 
-## Native-Library Search
+Set `ProcessStartInfo.StartSuspended = true` to create a child process in a suspended state.
 
-Single-file applications no longer probe the executable directory for native
-libraries. Package native dependencies in a supported publish layout or resolve them
-explicitly rather than relying on executable-directory proximity.
+### Process lookup, signaling, and exit status
 
-`DllImportSearchPath.AssemblyDirectory` now searches only the assembly directory.
-Audit code that expected the flag to search additional locations, and test the
-published artifact rather than only the build tree.
+Use `Process.TryGetProcessById(pid, out var process)` to check for a process by ID. On a returned process, call `process.Signal(PosixSignal.SIGTERM)` to send a signal and use `ProcessExitStatus` to inspect how a process exited.
 
-## COM Reflection
+### In-process crash reporting
 
-Casting an `IDispatchEx` COM object to `IReflect` now fails. Use the COM dispatch
-surface directly or another supported reflection/interop mechanism; do not retain a
-fallback that assumes this cast succeeds.
+In-process crash reports can capture the managed stack trace and runtime state before exit on mobile platforms, Linux, and macOS.
 
-## Windows Desktop Compatibility
+### Advisory file locking on iOS and tvOS
 
-Projects referencing both WPF and Windows Forms must disambiguate `MenuItem` and
-`ContextMenu`. Qualify the namespace or use explicit aliases at mixed-framework call
-sites.
+.NET 11 disables advisory file locking by default on iOS and tvOS to avoid operating system termination when an app holding a lock goes into the background.
 
-`HtmlElement.InsertAdjacentElement` has a renamed parameter. Source callers that use
-named arguments must adopt the current parameter name; positional calls are not
-affected by a name-only change.
+## Native library deployment
 
-`StatusStrip` defaults to the system render mode. Set the desired render mode
-explicitly if appearance must be stable across a runtime update.
+### Native library search paths (`10.0-guides`)
 
-Some `System.Drawing` failures now throw `ExternalException` instead of
-`OutOfMemoryException`. Revisit exception filters and recovery paths that handle only
-the older type.
+Single-file deployment drops the executable-directory search for native libraries. `DllImportSearchPath.AssemblyDirectory` restricts lookup to the assembly directory, so configure an explicit search location if deployment depended on the previous probing behavior.
 
-WPF rejects empty `ColumnDefinitions` and `RowDefinitions`. Remove empty declarations
-or populate them with valid definitions.
+### Native library version overrides (`10.0-guides`)
 
-Incorrect `DynamicResource` usage can terminate the application. Treat invalid
-resource references as a correctness issue and exercise resource-loading paths in
-startup and UI tests.
+Update launch environments to use `DOTNET_OPENSSL_VERSION_OVERRIDE` for OpenSSL and `DOTNET_ICU_VERSION_OVERRIDE` for ICU.
+
+## Runtime Async configuration
+
+### Runtime Async opt-in
+
+> **Prerelease (`net-and-c-dotnet-whats-new-current`):** This guidance may change before stable release.
+
+Projects targeting `net11.0` can drop `<EnablePreviewFeatures>true</EnablePreviewFeatures>` if Runtime Async was their only reason to enable it.

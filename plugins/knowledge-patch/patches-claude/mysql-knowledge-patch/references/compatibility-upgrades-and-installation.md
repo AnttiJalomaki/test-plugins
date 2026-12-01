@@ -1,94 +1,85 @@
 # Compatibility, Upgrades, and Installation
 
-Use this reference before changing server binaries, data directories,
-platforms, packages, or plugin/component loading.
+## Upgrade checks and removed configuration
 
-## Preflight and rollback
+### Removed 9.3 settings and plugins
 
-### Check stored expressions before upgrade
+Attribution: `9.2-9.3`.
 
-Since `9.2-9.3`, `mysqld --check-table-functions` checks functions used in
-constraints, defaults, partitioning expressions, and virtual columns during an
-upgrade. Its default value, `ABORT`, stops on invalid tables. `WARN` logs the
-problems and permits interactive repair.
+Remove `innodb_undo_tablespaces`, `innodb_log_file_size`, and `innodb_log_files_in_group` from server configs and `--restore-privilege-tables` from `ndb_restore` invocations. The `version_tokens` plugin, its functions, `VERSION_TOKEN_ADMIN`, and `version_tokens_session` and `version_tokens_session_number` were deprecated in 9.2 and removed in 9.3.
 
-```console
-mysqld --check-table-functions=ABORT
-```
+### Removed settings and replication plugins
 
-### Do not downgrade between Innovation releases
+Attribution: `9.4-9.6`.
 
-Beginning with 9.3, downgrades between individual Innovation releases are
-unsupported. This includes point-release rollback, such as 9.3.1 to 9.3.0.
-Restore a pre-upgrade backup or rebuild instead of opening the upgraded data
-directory with an older server.
+Remove `temptable_use_mmap` from 9.4 configurations. For 9.5, remove `group_replication_allow_local_lower_version_join` and `replica_parallel_type`, and replace `semisync_master` and `semisync_slave` with `semisync_source` and `semisync_replica`.
 
-### Protect spatial indexes
+### Upgrade checks for stored expressions
 
-Before upgrading to 9.2, drop spatial indexes and recreate them afterward. If
-an index remains through the upgrade, recreate it before using the table.
-Downgrading reintroduces the corruption risk. In 9.3,
-`CHECK TABLE ... EXTENDED` also verifies that a spatial-index minimum bounding
-rectangle matches the geometry MBR in the clustered record.
+Attribution: `9.2-9.3`.
 
-### Clone between newer LTS releases
+In 9.3, upgrades check whether tables using constraints, default expressions, partitioning expressions, or virtual columns can still open. The default `--check-table-functions=ABORT` logs failures and stops the upgrade so you can repair them on the old version, while `--check-table-functions=WARN` logs failures and continues.
 
-Since `9.7.0`, the Clone plugin supports cloning between consecutive LTS
-versions higher than 9.7.0. Confirm that both endpoints form such a consecutive
-pair before choosing Clone as the migration path.
+### Innovation release downgrade restriction
 
-## Remove unsupported configuration
+Attribution: `9.2-9.3`.
 
-### Removed server and NDB options
+Starting with 9.3, the server blocks downgrades between Innovation releases, including patch releases within the same series.
 
-MySQL 9.3 makes these compatibility changes:
+### Spatial index rebuild on upgrade
 
-- `replica_parallel_workers` can no longer be `0`; its minimum is `1`.
-- `innodb_undo_tablespaces`, `innodb_log_file_size`, and
-  `innodb_log_files_in_group` are removed.
-- NDB's deprecated `ndb_restore --restore-privilege-tables` option is removed.
+Attribution: `9.2-9.3`.
 
-Remove these settings and options before starting the newer binaries.
+When upgrading to 9.2, drop spatial indexes before upgrading and recreate them afterward, or rebuild them immediately after upgrading before using the affected tables. In 9.3, `CHECK TABLE places EXTENDED;` also verifies that the spatial index bounding rectangles match those in the clustered records.
 
-### Move away from the plugin API
+## Installation and platform support
 
-In `9.4-9.6`, the server plugin API and `--early-plugin-load` are deprecated.
-Loading any keyring plugin produces a deprecation warning. Plan component
-migrations instead of adding new plugin-based integrations.
+### Enterprise Linux 10 support
 
-### Replace removed legacy facilities
+Attribution: `9.2-9.3`.
 
-The following are removed:
+9.3 adds support for Enterprise Linux 10.
 
-- `temptable_use_mmap`
-- `group_replication_allow_local_lower_version_join`
-- `replica_parallel_type`
-- the `semisync_master` and `semisync_slave` plugins
+### Installation changes
 
-Use `semisync_source` and `semisync_replica` for semisynchronous replication.
-Security-specific component replacements and the Version Tokens removal are in
-[Security, Authentication, and Components](security-authentication-and-components.md).
+Attribution: `9.4-9.6`.
 
-## Packages, platforms, and configuration tools
+9.4 allows rootless installation with Debian packages, supports RPM and Yum repository installation on Enterprise Linux 10, and requires Visual C++ Redistributable 14.42 or later to run the Windows MSI installer. 9.5 supports side-by-side installation of different Innovation and LTS releases.
 
-### Supported installation forms
+### Enterprise Linux 7 support removal
 
-- Enterprise Linux 10 is supported.
-- Debian packages can run under a non-root user for rootless installations.
-- Different Innovation and LTS releases can be installed side by side.
+Attribution: `9.7.2`.
 
-Treat side-by-side installation as separate instances; it does not make an
-in-place downgrade supported.
+Support for Enterprise Linux 7 and the associated generic glibc 2.17 build has ended.
 
-### MySQL Configurator actions
+### OpenSSL compatibility
 
-Windows MySQL Configurator gained a command-line interface in 9.2. Initially it
-could only `configure`; in 9.3, its other `--action` operations also execute.
-Configurator can also enable the Enterprise Firewall component or upgrade an
-existing firewall-plugin installation.
+Attribution: `2026-10-mysql-release-notes`.
 
-### Move off Enterprise Linux 7
+Build and packaging checks enforce OpenSSL 1.1.1 as the minimum supported version. Source builds also support OpenSSL 4.0.
 
-As of `9.7.2`, Enterprise Linux 7 and the associated generic glibc 2.17 builds
-are unsupported. Move those deployments to a supported operating system before
-upgrading MySQL.
+## Windows configuration
+
+### Windows Configurator CLI
+
+Attribution: `9.2-9.3`.
+
+The CLI added in 9.2 supports only `--action=configure` in that release. In 9.3, other actions run, `--install-sample-database` takes effect, and upgrading a non-default instance port no longer requires `--old-instance-protocol`.
+
+Attribution: `9.4-9.6`.
+
+In 9.4, `MYSQL_PWD` can name a password file, and the root password requirement and four-character minimum apply only to new configurations. In 9.6, the CLI strips surrounding quotes or backticks from passwords, rejects `--general-log-file` when the general log is disabled, and requires TCP/IP for `--open-win-firewall`.
+
+### Windows named-pipe group validation
+
+Attribution: `9.7.0`.
+
+Windows Configurator now returns an error when the group named by `--named-pipe-full-access-group` does not exist.
+
+## Release identity
+
+### Four-part release identity
+
+Attribution: `2026-10-mysql-release-notes`.
+
+Read `MAJOR.MINOR.PATCH.UPDATE` with `SELECT VERSION_WITH_UPDATE(), @@GLOBAL.version_with_update;` or `mysqld --version-with-update`, and use `mysql_get_client_info_with_version_update()` and `mysql_get_server_info_with_version_update()` for the library and connected server versions in C. An unspecified update is `0`, `mysql_upgrade_history` records exact update transitions, and `VERSION()`, `@@version`, the Classic handshake, and numeric version IDs use the three-part identity.

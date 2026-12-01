@@ -1,51 +1,61 @@
 # Replication and Recovery
 
-## Synchronize logical slots for failover (17.0)
+## WAL boundaries and standby replay
 
-Mark a logical slot for failover with the fifth argument of
-`pg_create_logical_replication_slot()` or set `failover = true` on a
-subscription. On a standby, `sync_replication_slots` synchronizes failover
-slots, and `pg_sync_replication_slots()` requests synchronization explicitly.
-Use `synchronized_standby_slots` to name physical slots that must catch up
-before decoded changes become visible to subscribers.
+### WAL names at segment boundaries
 
-```sql
-SELECT *
-FROM pg_create_logical_replication_slot(
-  'orders_slot', 'pgoutput', false, false, true
-);
+*Source batch: `17.0`.*
 
-CREATE SUBSCRIPTION orders_sub
-  CONNECTION 'host=publisher dbname=app'
-  PUBLICATION orders_pub
-  WITH (failover = true);
-```
+At an LSN exactly on a segment boundary, `pg_walfile_name()` and `pg_walfile_name_offset()` now identify the segment that starts at that LSN. Update archive scripts that relied on getting the preceding segment.
 
-## Convert and upgrade replicas (17.0)
+### Standby WAL replay across minor versions
 
-`pg_createsubscriber` converts a physical standby into a logical replica.
-When the old cluster is PostgreSQL 17 or newer, `pg_upgrade` carries valid
-logical slots and full subscription state forward so replication can resume
-without a fresh copy. Slot diagnostics include `invalidation_reason` and
-`inactive_since`.
+*Source batch: `14.24`.*
 
-## Bound replication resources (18.0)
+14.24 fixes a regression in the previous minor release that could make a standby hang while replaying WAL from a primary on an older minor version.
 
-`idle_replication_slot_timeout` automatically invalidates slots that remain
-inactive. `max_active_replication_origins` separates the active-origin limit
-from `max_replication_slots`.
+### Read-your-writes on standbys
 
-## Publish generated columns and monitor conflicts (18.0)
+*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
 
-Generated columns named in a publication column list are published. Without a
-column list, `publish_generated_columns` determines whether they are included.
-Subscription streaming defaults to `parallel`. `ALTER SUBSCRIPTION` can change
-a slot's two-phase behavior, and apply conflicts are logged and counted in
-`pg_stat_subscription_stats`.
+Use `WAIT` on a standby to wait for replay to reach the primary's write before reading the result. [WAIT command](https://www.postgresql.org/docs/19/sql-wait.html)
 
-## Use replication command-line controls (18.0)
+## Logical replication setup, failover, and upgrade
 
-`pg_createsubscriber` adds `--all`, `--clean`, and `--enable-two-phase`.
-`pg_recvlogical --enable-failover` creates a failover-capable slot;
-`--enable-two-phase` replaces the deprecated `--two-phase` spelling, and
-`--drop-slot` no longer requires `--dbname`.
+### Logical replication without a restart
+
+*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
+
+A server already running with `wal_level = replica` can enable logical replication without restarting.
+
+### Logical slot synchronization
+
+*Source batch: `17.0`.*
+
+Mark a subscription with `WITH (failover = true)` at creation or pass `true` as the fifth argument to `pg_create_logical_replication_slot()`. Use `sync_replication_slots` on the standby for automatic synchronization or call `pg_sync_replication_slots()` there, and use `synchronized_standby_slots` on the publisher to hold logical delivery until the specified physical slots confirm WAL.
+
+### Preserving logical replication during upgrades
+
+*Source batch: `17.0`.*
+
+`pg_upgrade` can carry forward valid publisher slots and subscriber state when the source cluster is already on 17 or later. Starting in 17.6, the target can use a nondefault `max_slot_wal_keep_size` during the upgrade.
+
+### Replication origin capacity
+
+*Source batch: `18.0`.*
+
+Set `max_active_replication_origins` to size the replication origin limit independently of `max_replication_slots`. Check the origin limit on subscribers that need many origins and few slots.
+
+## Replicated values
+
+### Publishing stored generated columns
+
+*Source batch: `18.0`.*
+
+Include stored generated columns in a publication's explicit table column list or use `publish_generated_columns = 'stored'` for tables without a list. For example, `CREATE PUBLICATION order_pub FOR TABLE orders WITH (publish_generated_columns = 'stored');` includes the table's stored generated values.
+
+### Logical replication of sequences
+
+*PostgreSQL 19; source batch: `2026-11-postgresql-release-notes`.*
+
+PostgreSQL 19 can replicate sequence values through logical replication.

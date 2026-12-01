@@ -1,8 +1,10 @@
 {
   "patch": "trpc-knowledge-patch",
-  "merged_at": "2026-07-15T04:14:43Z",
+  "target": "codex",
+  "source": "codex",
+  "built_at": "2026-12-01T01:28:11Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "11.11.0": {
@@ -45,12 +47,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "migration-v10-v11": {
+    "local-routing-and-adapters": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "tanstack-react-query": {
+    "migration-v10-v11": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -60,7 +62,7 @@
       "codex": "gaps",
       "build": "included"
     },
-    "subscriptions": {
+    "non-json-and-openapi": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -70,13 +72,18 @@
       "codex": "gaps",
       "build": "included"
     },
-    "local-routing-and-adapters": {
+    "subscriptions": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "non-json-and-openapi": {
+    "tanstack-react-query": {
       "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-trpc-server-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }

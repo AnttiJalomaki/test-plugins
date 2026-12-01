@@ -1,19 +1,110 @@
 # Project Setup and Styling
 
-## Stack boundary and Tailwind v4 upgrade
+## Project templates and component primitives
 
-The CLI can initialize Tailwind v4 and React 19 projects. Existing Tailwind v3
-and React 18 applications, including components subsequently added to them,
-remain on that stack until an explicit upgrade. Check Tailwind v4 browser
-compatibility before upgrading and run `@tailwindcss/upgrade@next` to perform
-the mechanical migration.
+### Full project templates
 
-## Tailwind v4 variable layout
+`init` can scaffold Next.js, Vite, TanStack Start, React Router, Astro, and Laravel projects. Next.js and Vite include dark mode. Pass `--monorepo` to scaffold a monorepo. (Source: `4`.)
 
-Place `:root` and `.dark` outside `@layer base`. Variables hold complete color
-expressions, and `@theme inline` maps them directly without another color
-function. New palettes use OKLCH. Chart configuration likewise uses the complete
-variable, for example `color: "var(--chart-1)"`.
+```sh
+pnpm dlx shadcn@latest init --template next --monorepo
+```
+
+### Default project template and preset
+
+`init --defaults` selects the `next` template and the `nova` preset. Supply `--name` to scaffold a named project.
+
+```sh
+pnpm dlx shadcn@latest init --name my-app --defaults
+```
+
+### Primitive defaults and selection
+
+New projects initialize with Base UI by default, including registry-based setup when a `registry:base` item does not pin the library. Pass `-b radix` in non-interactive `init` scripts that expect Radix.
+
+Use `init --base` when starting a project to choose between Radix and Base UI primitives. (Source: `4`.)
+
+```sh
+pnpm dlx shadcn@latest init --base radix
+```
+
+Pass `aria` to `init --base` to select React Aria primitives.
+
+```sh
+pnpm dlx shadcn@latest init --base aria
+```
+
+## Design presets and styles
+
+### Portable design presets
+
+A preset code bundles the theme, colors, icon library, fonts, and radius. Pass it to `init --preset` when scaffolding, or run the same command in an existing app to reconfigure its design system and installed components. Generate and preview codes in [shadcn/create](https://ui.shadcn.com/create). (Source: `4`.)
+
+```sh
+pnpm dlx shadcn@latest init --preset a1Dg5eFl
+```
+
+### Component reinstallation during init
+
+Pass `--no-reinstall` when switching presets through `init` to skip reinstalling existing UI components.
+
+```sh
+pnpm dlx shadcn@latest init --preset a2r6bw --no-reinstall
+```
+
+### Applying part of a preset
+
+Use `apply --only theme` or `apply --only font` to limit a preset change in an existing project to that part.
+
+```sh
+pnpm dlx shadcn@latest apply a2r6bw --only theme
+```
+
+### Inspecting preset codes and project settings
+
+`preset decode` reads a supplied preset code, and `preset resolve` derives a preset from the current project. Both support `--json`.
+
+```sh
+pnpm dlx shadcn@latest preset decode a2r6bw --json
+pnpm dlx shadcn@latest preset resolve --json
+```
+
+### Visual styles in `create`
+
+Choose Vega for the classic layout, Nova for reduced padding and margins, Maia for rounded components with generous spacing, Lyra for sharp corners, or Mira for dense interfaces. The selected style changes the generated component code, including spacing and structure.
+
+```sh
+npx shadcn create
+```
+
+### React Aria styles and presets
+
+React Aria is selectable in presets and `create` and supports Vega, Nova, Maia, Lyra, Mira, Luma, Rhea, and Sera. React Aria components get their state selectors and dependencies from the Aria registry.
+
+### Programmatic preset codes
+
+Import `encodePreset` and `decodePreset` from `shadcn/preset`. Encoding fills omitted `PresetConfig` fields from `DEFAULT_PRESET_CONFIG`, and decoding returns a full config or `null` for a missing or invalid code.
+
+```ts
+import { decodePreset, encodePreset } from "shadcn/preset"
+
+const code = encodePreset({ style: "vega", baseColor: "stone", theme: "blue" })
+const preset = decodePreset(code)
+```
+
+## Tailwind transition and theme maintenance
+
+### Default style deprecation
+
+The transition deprecates the `default` style and switches new projects at that point to `new-york`.
+
+### Component installs on Tailwind v3
+
+At this transition, new projects start on Tailwind v4 and React 19. Adding components to an existing Tailwind v3 and React 18 project installs versions for that stack until you upgrade the project.
+
+### Theme variables after the upgrade codemod
+
+Move `:root` and `.dark` out of `@layer base` and turn bare HSL channels into complete `hsl()` values there. Reference those values directly from `@theme inline` so the same tokens work in Tailwind utilities and in code that reads the CSS variables.
 
 ```css
 :root {
@@ -29,102 +120,32 @@ variable, for example `color: "var(--chart-1)"`.
 }
 ```
 
-## Animation dependency
+### Chart colors after token migration
 
-`tailwindcss-animate` is deprecated. Remove it and its `@plugin` directive,
-install `tw-animate-css` as a development dependency, and import the replacement
-from global CSS:
+Once the chart tokens hold complete colors, use `var(--chart-1)` directly in `chartConfig`. Remove the old `hsl()` wrapper from each series color.
 
-```css
-@import "tw-animate-css";
+```ts
+const chartConfig = {
+  desktop: { label: "Desktop", color: "var(--chart-1)" },
+} satisfies ChartConfig
 ```
 
-## Dark-mode palette refresh
+### Component dependencies during the upgrade
 
-The March 2025 palette refresh applies automatically to projects created on
-Tailwind v4, not to projects upgraded from v3. To opt an upgraded project in:
+For a project with the component dependencies from this transition, update the installed Radix packages and companion libraries alongside Tailwind and React.
 
-1. Commit local component changes.
-2. Overwrite the installed components.
-3. Replace the dark variables in `globals.css` with the new OKLCH values.
-4. Review the diff and reapply intentional customizations.
+```sh
+pnpm up "@radix-ui/*" cmdk lucide-react recharts tailwind-merge clsx --latest
+```
+
+### Button cursor
+
+The updated buttons use the default cursor. Add `cursor-pointer` to the button classes if your UI needs the previous pointer behavior.
+
+### Dark palette refresh for projects created on v4
+
+To adopt the refreshed dark palette in a project created on Tailwind v4, commit local component edits, re-add the components with the command below, and update the `.dark` colors in `globals.css` to the new OKLCH base colors. The command overwrites component files, so review the diff and reapply customizations.
 
 ```sh
 pnpm dlx shadcn@latest add --all --overwrite
 ```
-
-## Interactive project creation
-
-`npx shadcn create` creates a customized Next.js, Vite, TanStack Start, or v0
-setup. It prompts for the component library, icons, base color, theme, fonts,
-and visual style. The five supplied styles are:
-
-- Vega: classic.
-- Nova: reduced spacing.
-- Maia: soft and rounded.
-- Lyra: boxy and sharp.
-- Mira: compact and dense.
-
-Styles rewrite component code, including fonts, spacing, structure, and
-libraries; they are not merely color themes.
-
-## Full-project initialization
-
-`init` scaffolds Next.js, Vite, TanStack Start, React Router, Astro, or Laravel;
-`create` is an alias. `--name` creates a named project, `--monorepo` creates a
-workspace, and `--base` selects Base UI, Radix, or Aria primitives.
-
-```sh
-pnpm dlx shadcn@latest init --name dashboard --template astro --base radix
-pnpm dlx shadcn@latest init --template next --monorepo
-```
-
-## Preset codes
-
-A portable preset packages colors, theme, icon library, fonts, and radius.
-`init --preset` scaffolds with it or switches an existing application and
-reconfigures that application's components.
-
-```sh
-pnpm dlx shadcn@latest init --preset a1Dg5eFl
-```
-
-`apply` updates an existing project and can restrict the change to `theme` or
-`font` without reinstalling UI components. `preset decode` inspects a code;
-`preset resolve` reconstructs the current project's preset; `preset info` is an
-alias for `preset resolve`. Both inspection commands support JSON output.
-
-```sh
-pnpm dlx shadcn@latest apply a2r6bw --only theme
-pnpm dlx shadcn@latest preset decode a2r6bw --json
-pnpm dlx shadcn@latest preset resolve --json
-```
-
-## Registry-delivered design systems and fonts
-
-A `registry:base` item can install a complete design system containing
-components, dependencies, CSS variables, fonts, and configuration. A
-`registry:font` item is independently installable and declares its provider,
-import, CSS variable, and subsets.
-
-```json
-{
-  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
-  "name": "font-inter",
-  "type": "registry:font",
-  "font": {
-    "family": "'Inter Variable', sans-serif",
-    "provider": "google",
-    "import": "Inter",
-    "variable": "--font-sans",
-    "subsets": ["latin"]
-  }
-}
-```
-
-## Shared Tailwind CSS and ejection
-
-New initialization imports `shadcn/tailwind.css` for shared Tailwind v4
-variants, utilities, and animations. `shadcn eject` irreversibly inlines that
-CSS and removes the `shadcn` dependency. After ejection, later CLI changes to
-the shared stylesheet no longer arrive automatically.

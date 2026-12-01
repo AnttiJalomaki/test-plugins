@@ -1,134 +1,125 @@
 # Operations and istioctl
 
-Use this reference for command changes, control-plane runtime settings, debug
-authorization, revision selection, proxy administration, and diagnostics.
+## CLI compatibility and configuration analysis
 
-## Contents
+### Removed istioctl flags (1.25.0)
 
-- [Configuration processing and control-plane behavior](#configuration-processing-and-control-plane-behavior)
-- [Command removals and shared flags](#command-removals-and-shared-flags)
-- [Revisions and administrative commands](#revisions-and-administrative-commands)
-- [Debug endpoint authorization](#debug-endpoint-authorization)
-- [Output and diagnostics](#output-and-diagnostics)
+Omit `--recursive` from `istioctl analyze` because analysis now always recurses. The experimental `--xds-via-agents` flag was removed from `istioctl proxy-status`.
 
-## Configuration processing and control-plane behavior
+### CUSTOM authorization policy inspection (1.25.0)
 
-### Injection configuration errors are returned (1.25.0)
+`istioctl x authz check` now reports policies with `action: CUSTOM`.
 
-Sidecar injection configuration errors are returned to the user instead of
-being logged while processing continues with faulty configuration.
+### Selective configuration analysis (1.26.0)
 
-### Proxy-to-pod lookup by IP (1.27.0)
+`istioctl analyze` can now run specific analyzer checks.
 
-`ENABLE_PROXY_FIND_POD_BY_IP` allows Istio to associate a proxy with its Pod by
-IP address when matching by Pod name and namespace fails.
+### Istiod configuration diagnostics (1.30.0)
 
-### Istiod memory-limit headroom (1.29.0)
+Istiod now logs configuration analysis warnings and errors for all Istio resource types, including `DestinationRule`, `EnvoyFilter`, and `Sidecar`.
 
-Istiod sets `GOMEMLIMIT` to 90% of its container memory limit instead of 100%.
-Override the limit with `GOMEMLIMIT`, or change the automatic ratio with
-`AUTOMEMLIMIT`, such as `AUTOMEMLIMIT=0.85`.
+### Kubernetes client timeout (1.27.0)
 
-### Pilot resource watch filtering (1.29.0)
+Use a root flag such as `istioctl --kubeclient-timeout=30s proxy-status` to override the 15-second Kubernetes client timeout. Other command timeouts, including installation timeouts, are independent.
 
-`PILOT_IGNORE_RESOURCES` accepts a comma-separated list of resources or
-prefixes that Pilot's Istio CRD watcher should ignore.
-`PILOT_INCLUDE_RESOURCES` explicitly restores matches, enabling installations
-such as Gateway API-only or HTTPRoute-only controllers.
+### Kubernetes API request deadlines (2026-10-istio-release-notes)
 
-### Control-plane configuration diagnostics (1.30.0)
+In 1.29.9, 1.30.6, and 1.31.2, Istio components cancel stalled Kubernetes API requests using `ISTIO_KUBE_HEADER_TIMEOUT` (default `90s`) and `ISTIO_KUBE_REQUEST_TIMEOUT` (default `15m`). Set either value to `0` to disable its deadline, and monitor `kube_client_deadline_fired_total` for cancellations.
 
-Istiod logs configuration-analysis warnings and errors for every Istio resource
-type. `WorkloadEntry` status includes `WaypointBound` to report successful
-waypoint attachment or a binding error.
+## Proxy inspection, logs, and bug reports
 
-## Command removals and shared flags
+### Dynamic proxy-status columns (1.27.0)
 
-### Breaking istioctl flag changes (1.25.0)
+`istioctl proxy-status` now adds table columns dynamically for the xDS and CRD types it reports.
 
-`istioctl analyze` is always recursive and no longer accepts `--recursive`.
-The experimental `--xds-via-agents` flag is removed from
-`istioctl proxy-status`.
+### Structured proxy status (1.30.0)
 
-### istioctl Kubernetes-client timeout (1.27.0)
+`istioctl proxy-status -n default -o yaml` reports proxy status for the `default` namespace. Use `-o json` for JSON output.
 
-The root `--kubeclient-timeout` flag accepts a Go `time.Duration` and overrides
-the default `15s` timeout for Kubernetes-client calls across `istioctl`. It does
-not change installation or other command-specific timeouts:
+### Headers in combined proxy configuration output (1.29.0)
 
-```bash
-istioctl --kubeclient-timeout=30s proxy-status
-```
+`istioctl ztunnel-config all` and `istioctl proxy-config all` now print headers in their combined output.
+
+### Ztunnel configuration inspection (1.30.0)
+
+`istioctl ztunnel-config workload` and `istioctl ztunnel-config connections` support filtering by pod name. Structured output from `istioctl ztunnel-config service` now includes `canonical` and `cidrVips`.
 
 ### Proxy admin port override (1.28.0)
 
-Use `--proxy-admin-port` to select a non-default proxy admin port for
-`istioctl experimental authz`, `istioctl proxystatus`,
-`istioctl bug-report`, and `istioctl experimental describe`.
+Use `--proxy-admin-port` with `istioctl experimental authz`, `istioctl proxy-status`, `istioctl bug-report`, or `istioctl experimental describe` to connect to a proxy configured with a custom admin port.
 
-### ztunnel-config proxy admin port (1.29.0)
+### ztunnel-config admin port override (1.29.0)
 
-`istioctl ztunnel-config` accepts `--proxy-admin-port` when the proxy admin
-endpoint does not use the default port.
+Use `--proxy-admin-port` with `istioctl ztunnel-config` to inspect a ztunnel listening on a custom admin port.
 
-## Revisions and administrative commands
+### Smaller istioctl bug reports (1.30.0)
 
-### Service-backed revision tags (1.28.0)
+`istioctl bug-report --tail=500` limits logs to 500 lines per container. Use `--skip-cluster-dump`, `--skip-analyze`, `--skip-proxy-debug`, `--skip-netstat`, or `--skip-coredumps` to omit the corresponding sections.
 
-Revision tags created by `istioctl tag set <tag> --revision <rev>` or the
-`revisionTags` Helm value also create a cluster-IP `Service` labeled with
-`istio.io/tag` to store the mapping, alongside the mutating webhook
-representation.
+### Standalone bug-report log duration (2026-10-istio-release-notes)
 
-### Automatic default-revision selection (1.28.0)
+In 1.30.7, `istioctl bug-report --duration=30m` filters logs to a 30-minute window when `--end-time` is omitted.
 
-When `--revision` is omitted, `istioctl` commands automatically use the revision
-assigned by `istioctl tag set default`.
+### Combined admin logging flags (1.28.0)
 
-### Combined istioctl log levels (1.28.0)
+`istioctl admin log` now accepts `--level` and `--stack-trace-level` together.
 
-`istioctl admin log` accepts `--level` and `--stack-trace-level` together.
+## Revisions, waypoints, and workload groups
+
+### Revision selection for Istiod dashboards (1.27.0)
+
+`istioctl dashboard controlz` and `istioctl dashboard istiod-debug` now accept `--revision` to select the control plane revision.
+
+### Automatic default revision in istioctl (1.28.0)
+
+Commands that accept `--revision` now use the revision configured by `istioctl tag set default --revision <rev>` when the flag is omitted.
+
+### Waypoint deletion scope
+
+(1.25.0) `istioctl waypoint delete` can target waypoints for a specified revision. With `--all`, it deletes only waypoint gateways.
+
+(1.26.0) Deletion by name is also restricted to waypoint Gateways.
+
+### Waypoint traffic type and revision labels (1.26.0)
+
+Waypoint generation with `istioctl` now supports specifying `istio.io/waypoint-for` and `istio.io/rev` together.
 
 ### Waypoint status controls (1.29.0)
 
-`istioctl waypoint status --wait=false` reports status without waiting for
-readiness. Add `--all-namespaces` to display waypoints across every namespace.
+`istioctl waypoint status` waits for readiness by default. Run `istioctl waypoint status --all-namespaces --wait=false` to see the current status across namespaces immediately.
 
-## Debug endpoint authorization
+### Workload-group network and locality
 
-### Debug endpoint authorization by default (upgrade-1.29)
+(1.25.0) Pass `--network` to `istioctl experimental workload group create` to set the workload group’s network.
 
-Clients in non-system namespaces can access only `config_dump`, `ndsz`, and
-`edsz`, and only for proxies in their own namespace. This can affect Kiali and
-custom monitoring. Set `ENABLE_DEBUG_ENDPOINT_AUTH=false` to restore previous
-unrestricted behavior.
+(1.26.0) Use `--locality` with `istioctl experimental workload group create` to set the new workload group's locality.
 
-### Authentication for plaintext XDS debug endpoints (upgrade-1.30)
+### Cluster alias validation (1.27.0)
 
-The `syncz` and `config_dump` XDS debug endpoints on port 15010 require
-authentication, affecting `istioctl --plaintext` and custom plaintext XDS
-clients. Set `ENABLE_DEBUG_ENDPOINT_AUTH=false` to restore unauthenticated
-behavior.
+`istioctl` now validates that `--clusterAliases` specifies at most one alias per cluster.
 
-### Debug endpoint namespace allowlist (1.30.0)
+### TLS server name in remote-secret kubeconfigs (1.26.0)
 
-When `ENABLE_DEBUG_ENDPOINT_AUTH=true`,
-`DEBUG_ENDPOINT_AUTH_ALLOWED_NAMESPACES` accepts a comma-separated list of
-namespaces authorized to use debug endpoints. The system namespace remains
-authorized regardless of the list.
+Pass `--tls-server-name=api.example.com` to `istioctl create-remote-secret` to set the generated kubeconfig's `tls-server-name`. Use the name expected by the certificate when `server` points to a gateway proxy hostname.
 
-## Output and diagnostics
+### IstioOperator gateway tags (1.26.0)
 
-### Headers in combined configuration output (1.29.0)
+`istioctl` now honors the image `tag` set in `IstioOperator` ingress and egress gateway configuration.
 
-`istioctl ztunnel-config all` and `istioctl proxy-config all` print headers.
-Consumers of tabular output must account for the header row.
+## Control-plane discovery and debug requests
 
-### Expanded istioctl diagnostics and structured output (1.30.0)
+### Proxy-to-pod lookup by IP (1.27.0)
 
-`istioctl bug-report` can skip expensive sections with
-`--skip-cluster-dump`, `--skip-analyze`, `--skip-proxy-debug`,
-`--skip-netstat`, and `--skip-coredumps`; `--tail` limits log lines per
-container. `istioctl proxy-status` supports JSON and YAML output, including
-namespace-scoped listings. `ztunnel-config workload` and
-`ztunnel-config connections` can filter by workload pod name.
+Set `ENABLE_PROXY_FIND_POD_BY_IP=true` on Istiod to fall back to matching a proxy to its pod by IP when the name-and-namespace lookup fails.
+
+### Filter watched resources (1.29.0)
+
+Set `PILOT_IGNORE_RESOURCES` on Istiod to a comma-separated list of resource names and prefixes to exclude from the watcher. Use `PILOT_INCLUDE_RESOURCES` to retain specific resources matched by that list, for example when running a Gateway API-only controller.
+
+### WDS push debounce control (2026-10-istio-release-notes)
+
+In 1.31.2, `PILOT_ENABLE_WDS_DEBOUNCE` defaults to `true`. Set it to `false` on Istiod to let workload discovery pushes skip debouncing independently of endpoint discovery pushes.
+
+### Exact proxy IDs for Istiod debug requests (2026-10-istio-release-notes)
+
+In 1.29.9, 1.30.6, and 1.31.2, use `proxyID=<pod>.<namespace>` or the full connection ID with `/debug/config_dump`, `/debug/edsz`, and the xDS `istio.io/debug/config_dump` type.

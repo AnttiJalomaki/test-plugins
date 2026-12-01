@@ -1,32 +1,35 @@
 # Transfers and settlements
 
-## Draft Transfers API
+## Draft Transfers availability and status
 
-The Draft Transfers API is available again and is generally available.
+From `developer-changelog`:
 
-Integrations must satisfy all of the following requirements:
+The Draft Transfers API is generally available, with `pending-review`
+replacing `awaiting-initiation`.
 
-- Use `pending-review` instead of `awaiting-initiation`.
-- Limit account-holder names to 70 characters.
-- Provide valid debtor IBANs.
-- Provide valid creditor IBANs.
+## Draft transfer validation
 
-## Settlement cost and revenue subtotal methods
+From `developer-changelog`:
 
-The `method` field on settlement cost and revenue subtotals can be either of
-these values:
+Account holder names are limited to 70 characters, and both debtor
+and creditor IBANs must be valid.
 
-- `refund`
-- `chargeback`
+## Direct Business Account integrations
 
-Integrations using closed enums must accept both values.
+From `2026-12-mollie-documentation`:
 
-## Open-settlement convenience endpoint
+Business Account holders can use the Draft Transfers API to create,
+list, or cancel drafts.
 
-The `id` field returned by the open-settlement convenience endpoint is the
-literal `open`, rather than a normal settlement identifier.
+## Verify Payee
 
-## Next-settlement convenience endpoint
+From `2026-12-mollie-documentation`:
 
-The `id` field returned by the next-settlement convenience endpoint is the
-literal `next`, rather than a normal settlement identifier.
+Verify Payee checks an IBAN and beneficiary name and reports a match,
+partial match, or no match.
+
+## Settlement refund status
+
+From `developer-changelog`:
+
+Accept `failed` as a settlement refund `status`.

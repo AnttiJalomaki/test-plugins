@@ -1,72 +1,149 @@
 # Reporters and Integrations
 
-## Migrate custom reporters
+## Reporter selection, output, and UI
 
-Vitest 3.0.0 redesigned the public reporter lifecycle configured through `reporters`. Review reporters built around the earlier `onTaskUpdate` API instead of assuming that lifecycle still applies.
+### Reporter changes
 
-Vitest 4.0.0 removed the `basic` reporter. Replace it with `default` and disable the summary for the closest behavior:
+(4.0.0)
+
+Replace the removed `basic` reporter with `default` and set `summary: false`. The default reporter shows a test tree in single-file runs, `tree` always shows the tree, and `verbose` prints each test as it finishes in both local and CI runs.
 
 ```ts
 import { defineConfig } from 'vitest/config'
 
 export default defineConfig({
-  test: {
-    reporters: [['default', { summary: false }]],
-  },
+  test: { reporters: [['default', { summary: false }]] },
 })
 ```
 
-The default reporter renders a test tree only for a single test file. Use `tree` to always render the tree. `verbose` prints every test as it completes in all environments.
+### Automatic agent reporter
 
-## Write GitHub Actions summaries
+(4.1.0)
 
-Since 4.1.0, the `github-actions` reporter writes test statistics and flaky-test information to `$GITHUB_STEP_SUMMARY` by default when running in GitHub Actions. Disable it with `jobSummary.enabled` or redirect it with `jobSummary.outputPath`:
+Vitest selects the `agent` reporter automatically in detected coding-agent environments or when `AI_AGENT` is set. It reports failed tests and their errors. Add `'agent'` explicitly when setting a custom reporter list.
+
+### GitHub Actions job summaries
+
+(4.1.0)
+
+The `github-actions` reporter writes a job summary to `$GITHUB_STEP_SUMMARY` by default in GitHub Actions. The summary includes tests that passed after retries and links to their source lines.
 
 ```ts
+import { defineConfig } from 'vitest/config'
+
 export default defineConfig({
-  test: {
-    reporters: [['github-actions', {
-      jobSummary: { enabled: false },
-    }]],
-  },
+  test: { reporters: [['github-actions', { jobSummary: { enabled: false } }]] },
 })
 ```
 
-## Use failure-only agent output
+Set `jobSummary.outputPath` to choose a different destination.
 
-The `agent` reporter, added in 4.1.0, prints only failures and their errors. It suppresses passing output and passing-test logs. Vitest chooses it automatically in detected coding-agent environments unless custom reporters are configured. Set `AI_AGENT` for explicit detection or add `agent` manually:
+### Attachment and report destinations
 
-```ts
-export default defineConfig({
-  test: { reporters: ['agent'] },
-})
-```
+(2026-09-vitest-release-notes)
 
-## Update Node API integrations
+The root-only `test.attachmentsDir` now defaults to `.vitest/attachments/`, including for Browser Mode failure screenshots. The blob reporter and `--merge-reports` default to `.vitest/blob/`, and JSON, JUnit, and HTML reporter output defaults under `.vitest/`.
 
-The `vitest/node` API was redesigned in 3.0.0. It was still experimental in that release, with removal of the experimental designation planned for the next minor, so integrations must not assume the pre-3 API shape.
+### Report generation and merging
 
-Vitest 4.0.0 added these advanced APIs:
+(2026-09-vitest-release-notes)
 
-- `experimental_parseSpecifications` parses specifications without running them.
-- `watcher` controls runs when the default watcher is disabled.
-- `enableCoverage` and `disableCoverage` toggle coverage dynamically.
-- `getSeed` and `getGlobalTestNamePattern` expose active run settings.
-- `waitForTestRunEnd` waits for run completion.
+Vitest 5 adds `createReport` and supports merging blob reports from non-sharded runs in different environments with `vitest --merge-reports`. The HTML reporter also supports single-file output.
 
-Since 4.1.0, `vitest list` collects tests statically instead of executing files merely to discover them. The public API also provides:
+### Authenticated UI and coverage requests
 
-- specification filters for `createSpecification`;
-- `runTestFiles` as an alternative to `runTestSpecifications`;
-- `allowWrite` and `allowExec` API options;
-- `toTestSpecification` on reported tasks.
+(2026-09-vitest-release-notes)
 
-## Integrate annotations
+The Vitest UI requires authentication for its entire URL subtree, including coverage reports. As of 5.0.2, its authentication cookie persists beyond the browser session.
 
-Custom reporters receive test annotations through `onTestAnnotate`. Reporter-specific behavior for attachments and message types is detailed in [Test APIs](test-apis.md).
+### UI theme configuration
 
-## Update the editor extension
+(2026-10-vitest-release-notes)
 
-Since 4.1.0, the official VS Code extension does not keep Vitest running in the background unless continuous run is enabled manually or through `watchOnStartup`. The removed `maximumConfigs` option must not remain in settings.
+Vitest 5.0.4 adds the experimental `test.ui.theme` setting to configure the Vitest UI theme.
 
-The extension adds Run Related Tests and Toggle Continuous Run actions, supports the Deno runtime, and exposes a Debug Test action for browser tests.
+## Annotations and test diagnostics
+
+### Test annotations
+
+(3.2.0; test-annotations-and-tags)
+
+Tests can attach a custom message and an attachment. Annotations appear in the UI and in the HTML, JUnit, TAP, and GitHub Actions reporters (since 3.2.0). The CLI prints annotations for failed tests; use the `verbose` reporter to see annotations from passing tests in the terminal.
+
+The UI and HTML report show annotations at their call sites in the test file, so annotations called from other files are absent there. See [the annotation API](test-apis.md#annotation-api) for `annotate` and `onTestAnnotate`.
+
+### Annotation formats in CI
+
+(test-annotations-and-tags)
+
+JUnit writes the annotation type and message as a property of the test case, and `tap` and `tap-flat` print them as `#` diagnostics. Those formats omit attachments. The `github-actions` reporter uses the levels `notice`, `warning`, and `error` and falls back to `notice` for other types.
+
+### Per-test metadata
+
+(4.1.0)
+
+Set `meta` in test options to attach application-specific data to the test task for reporters. For example, `test('checks the invoice total', { meta: { area: 'billing' } }, checkInvoiceTotal)` supplies the `area` field.
+
+### Reporter defaults and worker identifiers
+
+(2026-09-vitest-release-notes)
+
+Import `configDefaults` from `vitest/config` and use `configDefaults.reporters` to reuse the built-in reporter list. Custom reporters can read `workerId` and `concurrencyId` from `TestModule` diagnostics and should treat the IDs as one-based.
+
+### Per-attempt test results
+
+(2026-11-vitest-release-notes)
+
+Vitest exposes a result for each retry and repeat. Test error logs identify the corresponding retry attempt. [Attempt results](https://github.com/vitest-dev/vitest/issues/11232)
+
+### Worker crash reporting
+
+(2026-10-vitest-release-notes)
+
+When a worker crashes, Vitest reports the run's end reason as `'failed'` to custom reporters.
+
+### Crashed files in JSON reports
+
+(2026-11-vitest-release-notes)
+
+The JSON reporter marks a test file as failed if its worker crashes.
+
+### Async leak diagnostics
+
+(4.1.0)
+
+Run `vitest --detect-async-leaks` or set `test.detectAsyncLeaks: true` to report leaked async resources such as timers and handles with their source locations.
+
+## Programmatic runner and editor integrations
+
+### Experimental programmatic API
+
+(3.0.0)
+
+Vitest redesigned the public API exported by `vitest/node` in 3.0. The entry point still carried an experimental designation in this release.
+
+### Programmatic runner controls
+
+(4.0.0)
+
+The parser name below is from 4.0.0. In Vitest 5, it is `parseSpecifications` (`2026-09-vitest-release-notes`).
+
+Use `experimental_parseSpecifications` to parse test files without running them and `watcher` to integrate custom watching when the default watcher is disabled. Call `enableCoverage()` or `disableCoverage()` to toggle coverage dynamically, and await `waitForTestRunEnd()` to wait for all tests to finish.
+
+### Programmatic test specifications
+
+(4.1.0)
+
+Use `toTestSpecification()` on reported tasks to turn them into runnable specifications, optionally passing selected test cases. `createSpecification` also accepts filters, and `runTestFiles` offers file-based reruns.
+
+### Programmatic typecheck reruns
+
+(2026-10-vitest-release-notes)
+
+`toTestSpecification()` uses the TypeScript pool for typecheck tasks, so programmatic reruns of those specifications use the type checker.
+
+### VS Code continuous runs
+
+(4.1.0)
+
+The extension starts a persistent test process only when continuous run is enabled manually or through `watchOnStartup`. Remove the retired `maximumConfigs` setting. The extension adds **Run Related Tests**, a gutter toggle for continuous run, and support for the Deno runtime.

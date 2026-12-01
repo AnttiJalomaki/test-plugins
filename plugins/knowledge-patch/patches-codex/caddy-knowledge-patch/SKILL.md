@@ -1,7 +1,7 @@
 ---
 name: caddy-knowledge-patch
 description: Caddy
-version: "2.11.1"
+version: "2.11.9"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,196 +10,217 @@ metadata:
 
 # Caddy Knowledge Patch
 
-Use this patch when writing or reviewing Caddyfile or JSON configuration, upgrading Caddy, building custom binaries, or operating Caddy's HTTP, proxy, certificate, and telemetry features.
+Load this skill when upgrading Caddy, editing Caddyfile or JSON configuration,
+working on extensions, or diagnosing routing, proxy, TLS, and server behavior.
+Use the quick reference for common changes and the topic references for details.
+Reference entries retain version-specific behavior where it changed over time.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [HTTP and Caddyfile](references/http-and-caddyfile.md) | Imports, matchers, placeholders, headers, bodies, encoding, file serving, authentication, and security behavior |
-| [Reverse proxy](references/reverse-proxy.md) | HTTPS upstreams, health checks, retries, load balancing, transports, FastCGI, trusted proxies, and forwarding |
-| [Automatic HTTPS and ECH](references/automatic-https-and-ech.md) | Activation, redirects, ACME, issuers, On-Demand TLS, shared storage, local HTTPS, ECH, and wildcard selection |
-| [TLS and PKI](references/tls-and-pki.md) | Handshake policies, certificate selection, client authentication, trust pools, internal PKI, renewal, CA pools, and diagnostics |
-| [Server operations](references/server-operations.md) | Global server options, listeners, protocols, timeouts, socket activation, admin API, shutdown, storage, and runtime limits |
-| [Observability and extensions](references/observability-and-extensions.md) | Logs, metrics, tracing, CLI changes, build requirements, embedding, and module APIs |
+| [Automatic HTTPS and ECH](references/automatic-https-and-ech.md) | Certificate automation, DNS providers, ACME challenges, redirects, renewal, storage, ECH publication and rotation |
+| [HTTP and Caddyfile](references/http-and-caddyfile.md) | Snippets, named routes, ordering, validation, matchers, rewrites, placeholders, headers, bodies, authentication, files, compression |
+| [Observability and extensions](references/observability-and-extensions.md) | Logs, metrics, tracing, CLI, build requirements, extension APIs, certificate events |
+| [Reverse proxy](references/reverse-proxy.md) | Upstream headers, forward authentication, retries, health checks, TLS transport, streaming, WebSockets, FastCGI and PHP |
+| [Server operations](references/server-operations.md) | Timeouts, request limits, listeners, trusted proxies, keepalive, early data, reloads, shutdown, admin API |
+| [TLS and PKI](references/tls-and-pki.md) | Handshake policies, client authentication, trust pools, external certificate managers, local CAs, key logging |
 
-## Upgrade hazards and breaking behavior
+## Breaking changes and deprecations
 
-### Remove obsolete TLS storage rate limits
-
-Caddy 2.9.0 removes the deprecated TLS JSON fields `rate_limit` and `burst`. Delete them before loading an older configuration in 2.9 or newer.
-
-### Update wildcard automation policy
-
-Caddy 2.10.0 automatically prefers a managed wildcard certificate for covered subdomains and removes the experimental global `auto_https prefer_wildcard` option introduced in 2.9. To force a separate certificate for the literal site name, configure the site with:
+- Remove deprecated `rate_limit` and `burst` settings from TLS automation configuration.
+- Managed wildcard certificates cover matching configured subdomains by default.
+  Remove `auto_https prefer_wildcard` on upgrade. Set `force_automate` in a site's
+  `tls` block to obtain an individual certificate for a covered site.
+- Use `roll_compression` in place of deprecated `roll_gzip`; rotated logs can use Zstandard.
+- The reverse proxy identifies itself through `Via`. Update checks that relied
+  on its extra `Server` header.
+- `reverse_proxy` sets `Host` to `{upstream_hostport}` by default for HTTPS
+  upstreams. If a backend routes on the original incoming host and port, preserve them:
 
 ```caddyfile
-foo.example.com {
-	tls force_automate
+reverse_proxy https://backend.example.net {
+    header_up Host {http.request.hostport}
 }
 ```
 
-### Account for HTTPS upstream Host rewriting
+- `forward_auth` clears client-supplied destination headers named in `copy_headers`.
+  When an authorization response omits a configured source header, the corresponding
+  destination header is absent from the downstream request.
+- A specific hostname site no longer inherits `client_auth` from a covering
+  wildcard site. Configure it explicitly on each specific site requiring mutual TLS.
+- Conflicting `client_auth` settings in site blocks whose TLS connection policies
+  merge for the same hostname are rejected during adaptation in 2.11.9.
+- Incoming header names with underscores or dots are dropped. Use hyphenated
+  names, or list legacy fields under `servers` with `expected_underscore_headers`
+  or `expected_dot_headers`.
+- The default `php_fastcgi` fallback sends missing paths to PHP as `index.php`
+  even when that file is absent. Review its FastCGI try policy if the site relies
+  on the file server's 404 for such paths.
+- In 2.11.9, a `try_files` or `file` candidate must end in `/` to match a directory.
+  This restores PHP directory indexes at trailing-slash URLs that often returned
+  404 in 2.11.8.
+- DNS provider modules in custom builds need the libdns 1.0 beta APIs; upgrade
+  the provider along with Caddy when rebuilding. Extensions using `Event` should
+  reference `caddy.Event` in the core package.
 
-Since 2.11.1, an HTTPS `reverse_proxy` sets `Host` to `{upstream_hostport}` automatically. Remove redundant `header_up Host {upstream_hostport}` lines. Explicitly override `Host` if the upstream intentionally needs a different value.
+## Configuration checks and evaluation order
 
-```caddyfile
-reverse_proxy https://backend.example.com
-```
+Duplicate JSON `@id` values, duplicate named routes, repeated `uri` settings in
+`forward_auth`, invalid `weighted_round_robin` weights, and non-integer
+`browse file_limit` values are rejected. Duplicate or ambiguous `map` inputs,
+malformed `map` destination placeholders, and package paths with ambiguous `@`
+version separators are also rejected.
 
-### Expect `Via`, not a duplicate `Server`
+Combine multiple `expression` lines in one matcher set with `&&`.
+TLS policy match blocks keep repeated matcher lines where supported and reject
+repeated `sni_regexp`. Validation rejects unknown TLS curves or protocol names,
+out-of-range `ip_mask` sizes, duplicate `basic_auth` usernames after placeholder
+expansion, and ports written with more than 11 characters.
 
-Since 2.10.0, the reverse proxy emits the standard `Via` request header instead of adding another `Server` header. Update upstream checks and header policies accordingly.
+`handle_errors` blocks with status codes and `vars` directives with non-path
+matchers follow Caddyfile order. Check overlapping codes and repeated assignments
+on upgrade. Directives within `handle_errors` retain their own matchers.
 
-### Upgrade custom builds and DNS modules together
+## Timeouts and request limits
 
-Caddy 2.10 moved to libdns 1.0-beta APIs, which are source-incompatible with older DNS provider modules. It also changed build policy to require the latest Go minor; 2.10.1 and later in that line require Go 1.25.0 or newer. Caddy 2.11 custom builds require Go 1.26, and 2.11.2 artifacts use Go 1.26.1.
-
-### Replace deprecated log compression configuration
-
-In the 2.11 line, file logs support time-based rotation and `zstd`. Replace `roll_gzip` with `roll_compression`; configured file modes also apply to rotated files, and directory modes are configurable.
-
-### Do not depend on repeated placeholder expansion
-
-Hardening in 2.11.2 stops `vars_regexp` from expanding placeholders twice. Version 2.11.3 stops placeholder expansion in `vars` values, and 2.11.4 prevents re-expansion in injected query strings. Treat values produced from request data as literal data, not a second template.
-
-### Review path, header, FastCGI, and admin assumptions
-
-Security-sensitive 2.11 changes normalize escaped paths and Windows backslashes, sanitize file-match glob metacharacters, tighten FastCGI file execution and Unicode split-path handling, canonicalize remote-admin paths and indices, harden `stripHTML`, and ignore HTTP header fields containing underscores. Browser `no-cors` admin requests are blocked. Configurations that relied on the earlier permissive behavior must be corrected.
-
-### Fail closed on client-auth CA mistakes
-
-Since 2.11.1, a missing or malformed client-auth CA file fails provisioning instead of silently disabling client authentication. Treat that failure as a configuration error.
-
-## High-value Caddyfile additions
-
-### Pass directive blocks to imported snippets
-
-Since 2.9.0, an `import` can pass a block and the snippet can expand it with `{block}`. Since 2.11.1, omitting the block is a safe no-op, so the body may be optional. Deploy at least 2.10.2 when using nested tokens inside the block because it fixes a 2.10.1 regression.
-
-```caddyfile
-(wrapped) {
-	{block}
-}
-:80 {
-	import wrapped {
-		respond "ok"
-	}
-}
-```
-
-### Match responses before changing headers
-
-The 2.9.0 `header` directive accepts a `match` block for response status and other response matchers:
-
-```caddyfile
-header {
-	match {
-		status 2xx
-	}
-	Cache-Control "public, max-age=60"
-}
-```
-
-### Preserve an optional query string
-
-`{?query}` includes the leading `?` only when a query exists:
-
-```caddyfile
-redir /new-location{?query}
-```
-
-### Replace a request body
-
-Since 2.10.0, `request_body set` replaces the incoming body and recalculates `Content-Length`:
-
-```caddyfile
-request_body {
-	set "replacement body"
-}
-```
-
-### Use modern authentication hashes
-
-The 2.11 line adds Argon2id verification to `basic_auth`.
-
-## High-value TLS and HTTPS additions
-
-### Configure a global DNS provider
-
-Since 2.10.0, global `dns` supplies the default DNS module for ACME DNS challenges, ECH publication, and other TLS operations. In JSON, use the TLS app's `dns` field. A site-specific `acme_dns` still overrides the global provider.
+HTTP servers default to one minute for reading request headers; `read_header`
+in the server's `timeouts` block sets a different deadline.
+`read_body_idle` and `write_idle` default to one minute without progress and
+support optional minimum transfer rates.
 
 ```caddyfile
 {
-	dns cloudflare {env.CLOUDFLARE_API_KEY}
+    servers {
+        timeouts {
+            read_body_idle 2m
+            write_idle 2m
+        }
+    }
 }
 ```
 
-### Enable Encrypted ClientHello
+A route's `timeouts` overrides server-wide idle timers; the innermost nested
+`timeouts` wins. A negative idle timeout disables that timer. Handler-set
+deadlines cap the effective timeout. The HTTP/2 read timer runs only while a
+body read is in progress.
 
-The global `ech` option generates, publishes, and serves ECH configuration. It requires a DNS provider; the public name must point to Caddy and receives its own certificate.
+Upgrade from 2.11.6 to 2.11.7 for fixes to HTTP/2 proxy crashes and HTTP/1.1 streams
+cut short after a request body, and to let HTTP/2 streams pause between writes
+without hitting `write_idle`.
+
+Request headers default to a 16 KiB limit; oversized headers receive 431.
+Use `max_header_size 32KB` inside the applicable `servers` block to raise it.
+`request_body` with `max_size` returns 413 immediately when the declared
+`Content-Length` exceeds the limit, even if nothing reads the request body.
+Reading an oversized body through a placeholder also returns 413.
+
+## Routing, bodies, and response headers
+
+`url_pattern` accepts URLPattern named groups, wildcards, and regexp components.
+Captures use `{http.url_pattern.<component>.<group>}`; CEL expressions can use
+the `url_pattern` function.
 
 ```caddyfile
-{
-	dns cloudflare {env.CLOUDFLARE_API_KEY}
-	ech ech.example.net
-}
-
 example.com {
-	respond "Hello there!"
+    @product url_pattern https://example.com/products/:id
+    respond @product "{http.url_pattern.pathname.id}"
 }
 ```
 
-ECH keys rotate automatically in the 2.11 line. Verify real ECH by observing the public name, rather than the protected name, in ClientHello SNI; the mere presence of an ECH extension may be GREASE.
+Use `redir /old /new{?query} 308` to carry a query into a redirect without an
+empty delimiter. `request_body` accepts `set` to replace the body for downstream
+handlers and updates the content length.
 
-### Use the post-quantum default
+Inside `header`, a `match` block defers operations until the response is available
+and applies them only to matching responses. Each `?Field` checks its own field's
+absence and respects the block's response matcher. The JSON `headers` handler
+sends each `Set-Cookie` value in `response.set` as a separate field.
 
-Since 2.10.0, TLS enables the standardized `x25519mlkem768` hybrid post-quantum key-exchange group by default. No configuration is needed.
-
-### Select global DNS challenge resolvers
-
-Since 2.11.2, `tls_resolvers` selects DNS resolvers for ACME DNS challenges across sites. Later 2.11 releases also expand placeholders in DNS challenge `override_domain` and ACME credentials.
-
-### Tune renewal without confusing cadence and window
-
-The 2.11 line adds global `renewal_window_ratio`; internal PKI authorities also have independent `maintenance_interval` and `renewal_window_ratio`. `renew_interval` controls how often managed certificates are scanned, not the renewal window.
-
-## High-value reverse-proxy additions
-
-### Configure richer active health checks
-
-Since 2.9.0, active checks can set a method, a distinct health-check upstream, a body, interpolated target headers, and an outbound source address. The 2.11 line honors `health_port` and tracks dynamic upstreams for passive health checks.
+`encode` honors response `Cache-Control: no-transform` independently of that
+directive on requests. Eligible responses receive `Vary: Accept-Encoding` even
+when uncompressed. To keep excluding requests that carry the directive:
 
 ```caddyfile
-reverse_proxy app:8080 {
-	health_uri /healthz
-	health_method HEAD
-	health_upstream health.internal:8081
-}
+@transformable not header Cache-Control *no-transform*
+encode @transformable
 ```
 
-### Design retries for dynamic upstreams
+## DNS, certificate automation, and ECH
 
-The 2.11 line preserves request bodies across dial-failure retries, can clear the dynamic-upstream cache during retries, adds response-status eligibility through `lb_retry_match`, and makes the stream-copy buffer configurable. `{http.reverse_proxy.retries}` exposes the retry count.
+Use global `dns` or JSON `apps.tls.dns` for a shared DNS provider. With it configured,
+`acme_dns` without arguments selects that provider for ACME DNS challenges; an
+explicit `acme_dns` provider takes precedence. `tls_resolvers` supplies challenge
+resolvers across sites.
 
-### Use trusted Unix-socket proxies explicitly
+Global `ech` takes a public name resolving to the server. Caddy obtains its
+certificate and uses the DNS provider to publish the `ech` parameter in protected
+sites' HTTPS records. Publication requires an existing DNS record for each site
+and skips CNAME aliases. Use a nonempty public name.
 
-`trusted_proxies_unix` trusts forwarded headers received through Unix sockets. For IP-based proxy chains, prefer `trusted_proxies_strict`, which scans `X-Forwarded-For` from right to left and selects the first untrusted hop.
+ECH key rotation is automatic. Previous keys remain usable for a transition
+period, and shared-storage instances coordinate configurations. To retry DNS
+publication, clear only publication data in the metadata sidecar; deleting the
+whole sidecar can reset the key-rotation schedule.
 
-## Operational defaults worth knowing
+Use global `tls_automate_names cert.example.com` to automate a certificate
+independently of HTTP site routing. Configuration changes cancel in-flight
+certificate work; batch frequent changes into fewer reloads so issuance can finish.
 
-- HTTP servers default `ReadHeaderTimeout` to one minute since 2.9.0.
-- Bare `encode` and bare `file_server { precompressed }` select useful default formats since 2.9.0.
-- `caddy run` sets `GOMEMLIMIT` automatically since 2.10.0; other subcommands do not.
-- The 2.11 line adds `keepalive_idle` and `keepalive_count`, and can disable QUIC 0-RTT.
-- `SIGUSR1` reloads the original file only if Caddy started with a config file and the admin API has not replaced that configuration.
-- Access logs redact cookies and authorization headers by default; `log_credentials` deliberately disables that safeguard.
-- Setting `QLOGDIR` writes QUIC qlogs for protocol diagnostics.
+## Client authentication and trusted proxies
 
-## Before deploying
+With a `trust_pool`, `client_auth` defaults to `require_and_verify`; without one,
+it defaults to `require`, checking certificate presence alone. With a configured
+verifier, `client_auth request` and `verify_if_given` allow clients with no certificate.
 
-1. Read the reference matching the subsystem being changed; quick reference intentionally omits edge cases.
-2. Run `caddy adapt` when applicable, then `caddy validate` against the exact binary and module set to be deployed.
-3. Verify custom modules against the required Go and libdns versions before rebuilding.
-4. Exercise TLS issuance, reloads, proxy health checks, log rotation, and forwarded-client handling in a staging environment.
-5. Distribute the local CA root explicitly when clients run outside the host trust store, especially in containers and unprivileged services.
+TLS client authentication automatically enables `strict_sni_host`, returning 421
+when the request Host differs from the TLS server name. A `servers` block accepts
+`strict_sni_host on` or `strict_sni_host insecure_off` to control the check.
+
+With trusted proxies configured, `trusted_proxies_strict` scans forwarded IPs
+right to left and selects the first untrusted address. The default scans left to
+right. `trusted_proxies_unix` trusts `X-Forwarded-*` headers from Unix-socket proxies.
+The PROXY protocol wrapper can change the peer address before IP matching and
+trusted-proxy handling; its `allow` and `fallback_policy` control accepted peers.
+
+## Proxy health, retries, and streams
+
+`health_upstream` sends active checks to a separate endpoint, retaining the
+backend address in `{http.reverse_proxy.active.target_upstream}`. Active health
+is tracked per distinct check configuration; handlers sharing a backend can use
+different probes without sharing failing health state.
+
+`lb_retry_match` can inspect upstream response status. Request-only CEL expressions
+no longer retry successful responses; reference response data to enable such retries.
+Dial failures to FastCGI backends or through a forward proxy follow normal dial
+retry rules. An upstream dial failure leaves the request body open for the next attempt.
+
+An upstream `Incremental: ?1` response forwards immediately, as with
+`flush_interval -1`, and streams through `encode`. If `request_buffers` or
+`response_buffers` prevents this, the proxy returns 501. Set `proxy_status_name edge`
+to include a `Proxy-Status` header explaining the refusal.
+`encode` flushes server-sent event response headers before the first event arrives.
+
+## Logs, metrics, CLI, and server lifecycle
+
+`log_append` can record `{http.response.body}` and the request body, including
+`{http.request.body_base64}` for binary input. Its `early` option evaluates before
+downstream handlers. `log_level` with a matcher sets a request's access log level.
+The `set_cookie` filter handles response `Set-Cookie` fields; the `query` filter
+can hash selected query parameter values.
+
+Put `metrics` in the global options block, outside `servers`; `per_host` adds
+hostname labels. With per-host metrics enabled, `observe_catchall_hosts` opts in
+to individual labels for catch-all traffic. Metrics can be pushed to an
+OpenTelemetry collector using OTLP.
+
+`caddy adapt` can read configuration from standard input.
+`caddy fmt --config ./Caddyfile` selects one file; multiple positional config paths
+fail. `caddy list-modules --json` exposes the module inventory. `caddy run` sets
+Go's `GOMEMLIMIT` automatically.
+
+`SIGUSR1` rereads the configuration file specified on the command line at startup.
+Changing the running configuration through the admin API disables signal-based
+reloads. Invalid configuration sent to `POST /load` returns 400 with one valid
+JSON body including warnings. Graceful shutdown waits for HTTP servers from
+previous configurations, allowing their long-lived responses to drain.

@@ -1,73 +1,34 @@
 # Installed Application Detection
 
-Use this reference when calling `navigator.getInstalledRelatedApps()` or
-configuring the two-way declarations that authorize Android, Windows, and PWA
-installation detection.
+## Query limits
 
-## Query boundaries
+### Limits on installed-app queries
 
-`navigator.getInstalledRelatedApps()` is available only in a secure HTTPS
-context. It returns installed applications that satisfy both requirements:
+`navigator.getInstalledRelatedApps()` considers only the first three `related_applications` entries in the checking page’s manifest. Browsers ignore `min_version` and `fingerprints`, so a verified app can still be returned with an older version or a different signing certificate. [API documentation](https://developer.chrome.com/docs/capabilities/get-installed-related-apps?hl=en)
 
-- the website declares the application in its manifest; and
-- the installed application has a verified relationship with the website.
+## Verify related native apps
 
-The query considers only the first three entries in `related_applications`.
-It cannot enumerate arbitrary applications installed on the device.
+### Android app verification
 
-Results include details such as `platform`, `id`, and `url`. Android results
-also include `version`.
-
-```js
-const related = await navigator.getInstalledRelatedApps?.() ?? [];
-const androidVersion = related.find(
-  app => app.platform === "play" && app.id === "com.example.twa"
-)?.version;
-```
-
-The manifest fields `min_version` and `fingerprints` are specified as filters,
-but no browser implements either filter on any platform. An older or
-certificate-mismatched application may therefore still appear in results.
-
-## Android installed-app detection
-
-Android Chrome 80+ requires declarations in both directions.
-
-### Application declares website
-
-The Android application declares the website through a Digital Asset Links
-`asset_statements` resource. The relation is
-`delegate_permission/common.handle_all_urls`.
+On Chrome 80+ for Android, reference `asset_statements` inside `<application>` in `AndroidManifest.xml` and grant the checking origin `delegate_permission/common.handle_all_urls` in `strings.xml`. In the checking page’s web manifest, declare the Android package ID as a `play` related application.
 
 ```xml
-<!-- AndroidManifest.xml -->
-<meta-data android:name="asset_statements"
-           android:resource="@string/asset_statements" />
+<meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
+```
 
-<!-- strings.xml -->
+```xml
 <string name="asset_statements">[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://example.com\"}}]</string>
 ```
 
-### Website declares application
-
-The website's manifest uses platform `play` and the Android package ID:
-
 ```json
 {
-  "related_applications": [
-    { "platform": "play", "id": "com.example.twa" }
-  ]
+  "related_applications": [{"platform": "play", "id": "com.example.twa"}]
 }
 ```
 
-## UWP detection
+### Windows UWP app verification
 
-Windows Chrome or Edge 85+ uses an App URI Handler plus a package-family
-declaration.
-
-### Package registers each host
-
-The UWP package registers `windows.appUriHandler` for every website host:
+On Windows with Chrome or Edge 85+, register the website’s host under `windows.appUriHandler` in the app package manifest and publish an extensionless `windows-app-web-link` file at the site root or under `/.well-known/`. Give that file the Package Family Name, then use the same name with an `!App` suffix as the `windows` entry’s `id` in the web manifest.
 
 ```xml
 <uap3:Extension Category="windows.appUriHandler">
@@ -77,96 +38,46 @@ The UWP package registers `windows.appUriHandler` for every website host:
 </uap3:Extension>
 ```
 
-### Website verifies package
-
-The website serves an extensionless `windows-app-web-link` file either at the
-site root or under `/.well-known/`. The file names the Package Family Name:
-
 ```json
-[
-  {
-    "packageFamilyName": "MyApp_9jmtgj1pbbz6e",
-    "paths": ["*"]
-  }
-]
+[{"packageFamilyName": "MyApp_9jmtgj1pbbz6e", "paths": ["*"]}]
 ```
-
-The web manifest uses platform `windows` and appends `!App` to that Package
-Family Name:
 
 ```json
 {
+  "related_applications": [{"platform": "windows", "id": "MyApp_9jmtgj1pbbz6e!App"}]
+}
+```
+
+## Detect an installed PWA
+
+### In-scope PWA detection on desktop
+
+A same-origin page within the PWA’s manifest scope can detect the installed app on desktop Chrome and Edge 140+ and on Android Chrome 84+. Add a `webapp` entry pointing to the PWA’s own manifest, with the declared or browser-computed web app ID required on desktop and optional on Android.
+
+```json
+{
+  "id": "/app",
   "related_applications": [
-    {
-      "platform": "windows",
-      "id": "MyApp_9jmtgj1pbbz6e!App"
-    }
+    {"platform": "webapp", "url": "/manifest.json", "id": "https://example.com/app"}
   ]
 }
 ```
 
-## In-scope PWA self-detection
+### PWA detection outside the app’s scope
 
-An installed PWA can identify itself from a page on the same origin and inside
-its manifest scope:
-
-- Android Chrome 84+ supports this form; and
-- desktop Chrome or Edge 140+ supports it.
-
-When the page has only this self-declaration and calls from outside the
-manifest scope, the query returns `[]`.
-
-Declare the related application with:
-
-- platform `webapp`;
-- the PWA manifest URL; and
-- the declared or browser-computed web app ID.
-
-The `id` is required on desktop but not on Android.
+On Chrome 84+ for Android, a page outside the PWA’s scope can detect it even across origins. Serve `/.well-known/assetlinks.json` from the PWA’s origin with `delegate_permission/common.query_webapk` targeting the full URL of the checking page’s manifest, and declare the PWA’s absolute manifest URL as a `webapp` entry in that checking manifest.
 
 ```json
-{
-  "scope": "/",
-  "start_url": "/?utm_source=home_screen",
-  "related_applications": [{
-    "platform": "webapp",
-    "url": "/manifest.json",
-    "id": "https://example.com/?utm_source=home_screen"
-  }]
-}
-```
-
-## Cross-scope or cross-origin PWA detection
-
-This form remains Android-only on Chrome 84+. It allows a page outside the
-PWA's scope, including a page on another origin, to query the PWA.
-
-The PWA origin serves `/.well-known/assetlinks.json` with relation
-`delegate_permission/common.query_webapk`. Its target is the checking
-website's manifest URL, not the PWA's manifest URL:
-
-```json
-[{
-  "relation": ["delegate_permission/common.query_webapk"],
-  "target": {
-    "namespace": "web",
-    "site": "https://www.example.com/manifest.json"
+[
+  {
+    "relation": ["delegate_permission/common.query_webapk"],
+    "target": {"namespace": "web", "site": "https://www.example.com/manifest.json"}
   }
-}]
+]
 ```
-
-The checking website declares the PWA's absolute manifest URL as a `webapp`
-related application:
 
 ```json
 {
-  "related_applications": [{
-    "platform": "webapp",
-    "url": "https://app.example.com/manifest.json"
-  }]
+  "related_applications": [{"platform": "webapp", "url": "https://app.example.com/manifest.json"}]
 }
 ```
-
-Together, these declarations provide the mutual relationship required by the
-query while preserving the distinction between the checking manifest and the
-installed PWA manifest.

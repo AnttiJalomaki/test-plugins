@@ -1,140 +1,237 @@
 # Observability and formatting
 
-Use this reference for access logs, substitution formatting, tracing, metrics, statistics, taps, exporters, and diagnostic fields.
+## Formatter migrations and structured values
 
-## Access-log fields and controls (since 1.33.0)
+### JSON formatter defaults (1.33.0)
 
-New formatters expose downstream email and OtherName SANs, direct local addresses, and an upstream host name without its port: `%DOWNSTREAM_LOCAL_EMAIL_SAN%`, `%DOWNSTREAM_PEER_EMAIL_SAN%`, `%DOWNSTREAM_LOCAL_OTHERNAME_SAN%`, `%DOWNSTREAM_PEER_OTHERNAME_SAN%`, `%DOWNSTREAM_DIRECT_LOCAL_ADDRESS%`, `%DOWNSTREAM_DIRECT_LOCAL_ADDRESS_WITHOUT_PORT%`, and `%UPSTREAM_HOST_NAME_WITHOUT_PORT%`. `%COMMON_DURATION%` adds `%US_CX_BEG%`, `%US_CX_END%`, and `%US_HS_END%`, while `--skip-deprecated-logs` suppresses deprecated logs.
+The new JSON formatter always sorts properties and preserves their types, so `sort_properties` is ignored and duration values are numeric. Set `envoy.reloadable_features.logging_with_fast_json_formatter: false` to switch back temporarily.
 
-## Access-log formatting additions (since 1.37.0)
+### Non-finite metadata values (1.33.0)
 
-`COALESCE` returns the first non-null formatter result, `ComparisonFilter` supports not-equal, and full-name aliases `%REQUEST_HEADER(X?Y):Z%`, `%RESPONSE_HEADER(X?Y):Z%`, and `%RESPONSE_TRAILER(X?Y):Z%` complement `%REQ%`, `%RESP%`, and `%TRAILER%`. Other additions include the `US_RX_BODY_BEG` time point for `%COMMON_DURATION%`, `REQUESTED_SERVER_NAME`, listener-filter-chain metadata, internal-listener endpoint-ID operators, and header-byte-count attributes.
+Metadata formatters such as `DYNAMIC_METADATA` and `CLUSTER_METADATA` serialize `NaN` as `null` and `Infinity` as `inf`.
 
-## Access-logger statistics and network-filter logging (since 1.38.0)
+### Legacy route-header formatter migration (1.36.0)
 
-Access loggers can customize their statistics, and the stats access logger supports gauges. Network filters can register access-log instances in the same manner as HTTP filters.
+Replace JSON-array arguments in route-header metadata formatters with colon-delimited paths such as `%DYNAMIC_METADATA(example.namespace:key)%` and `%UPSTREAM_METADATA(example.namespace:key)%`. Migrate `%PER_REQUEST_STATE(key)%` to `%FILTER_STATE(key:PLAIN)%`. The removal guard `envoy.reloadable_features.remove_legacy_route_formatter` defaults to `false` for this release.
 
-## Address and connection-close formatters (since 1.38.0)
+### Substitution formatter operators (1.34.0)
 
-`*_WITHOUT_PORT` address formatters accept a `MASK_PREFIX_LEN` argument and return masked CIDR notation. New operators include `%UPSTREAM_LOCAL_CLOSE_REASON%`, `%DOWNSTREAM_LOCAL_CLOSE_REASON%`, upstream/downstream detected close types, attempted upstream hosts and host names with or without ports, and attempted upstream connection IDs.
+`%CEL%` and `%METADATA%` can be used directly in substitution format strings when their extensions are linked into the build. Substitution formatters also support the `QUERY_PARAM`, `CUSTOM_FLAGS`, and `PATH` operators.
 
-## CEL and substitution formatters (since 1.34.0)
+### Whitespace in response code details (1.34.0)
 
-CEL adds `re.extract`, `re.capture`, and `re.captureN`; when their extensions are linked, `%CEL%` and `%METADATA%` can be used directly as built-in substitution formatters. Substitution formatting also adds `QUERY_PARAM`, `CUSTOM_FLAGS`, and `PATH`, while `%RESPONSE_CODE_DETAILS%` accepts `ALLOW_WHITESPACES`; without it, whitespace is replaced by underscores.
+Use `%RESPONSE_CODE_DETAILS(ALLOW_WHITESPACES)%` to preserve whitespace. The default replaces whitespace with underscores.
 
-## Effective tap sampling (since 1.39.0)
+### Typed CEL formatting (1.36.0)
 
-The HTTP tap filter and tap transport socket now enforce the previously ignored `tap_enabled` runtime fraction before applying their match predicate. Existing configurations may begin sampling fewer requests or connections after upgrade; `envoy.reloadable_features.tap_honor_tap_enabled=false` temporarily disables enforcement.
+Use `%TYPED_CEL%` in a format that supports typed values. For example, `server_error: "%TYPED_CEL(response.code >= 500)%"` inside `json_format` produces a JSON boolean.
 
-## Endpoint names and default-tag overrides (since 1.39.0)
+### Access-log substitution (1.37.0)
 
-`Endpoint.observability_name` distinguishes per-endpoint statistics for duplicate addresses. `allow_default_tag_overrides` lets a custom extractor in `stats_tags` replace a built-in extractor with the same tag name while retaining the other default tags.
+`COALESCE` evaluates formatter operators in order and returns the first non-null value. `%REQUEST_HEADER(X?Y):Z%`, `%RESPONSE_HEADER(X?Y):Z%`, and `%RESPONSE_TRAILER(X?Y):Z%` are aliases for `REQ`, `RESP`, and `TRAILER`. A length specifier on `DYNAMIC_METADATA` truncates scalar output and preserves structured values.
 
-## Filter and endpoint observability (since 1.36.0)
+### Span and query substitution (1.38.0)
 
-The stateful-session filter emits routing counters under `http.<stat_prefix>.stateful_session.[<filter_stat_prefix>.]`, while setting `stat_prefix` enables Header-To-Metadata rule and metadata-operation counters. Locality load reports now include per-endpoint stats and metrics only for endpoints with updates; HTTP adds `upstream_rq_per_cx`, and MaxMind GeoIP adds `db_build_epoch`.
+Use `%SPAN_ID%` for the active downstream span ID. `QUERY_PARAMS` can output all query parameters in their original or decoded form. A `custom_response` local response policy can substitute `%TRACE_ID%` into the response body.
 
-## Fluentd tracing (since 1.34.0)
+### File and secret substitution (1.38.0)
 
-The Fluentd tracer can emit spans in Fluentd Forward format.
+Formatter extensions support `%FILE_CONTENT(/path/to/file)%` and `%SECRET(name)%`. `HttpService.request_headers_to_add` can use secret substitution for authentication headers.
 
-## Formatter migration and header-byte accounting (since 1.36.0)
+## Access-log timing and connection fields
 
-The legacy array forms of `%DYNAMIC_METADATA%` and `%UPSTREAM_METADATA%`, plus `%PER_REQUEST_STATE(key)%`, are deprecated in favor of colon-separated metadata arguments and `%FILTER_STATE(key:PLAIN)%`; `envoy.reloadable_features.remove_legacy_route_formatter` remains false for now and is scheduled to flip after two release periods. New access-log operators expose decompressed header byte counts in all four upstream/downstream and sent/received directions: `%UPSTREAM_DECOMPRESSED_HEADER_BYTES_RECEIVED%`, `%DOWNSTREAM_DECOMPRESSED_HEADER_BYTES_RECEIVED%`, `%UPSTREAM_DECOMPRESSED_HEADER_BYTES_SENT%`, and `%DOWNSTREAM_DECOMPRESSED_HEADER_BYTES_SENT%`.
+### Upstream connection timing in access logs (1.33.0)
 
-## Formatter-driven redirect paths (since 1.39.0)
+`%COMMON_DURATION%` can measure from `US_CX_BEG` to `US_CX_END` for connection establishment or to `US_HS_END` to include the handshake. For example, `%COMMON_DURATION(US_CX_BEG:US_CX_END:ms)%` logs the connection duration in milliseconds.
 
-`RedirectAction.path_rewrite` constructs redirect paths from substitution formatters and CEL expressions. It works for route redirects and custom-response redirect policies.
+### Access-log address fields (1.33.0)
 
-## Load reporting, attributes, and resource statistics (since 1.34.0)
+Use `%DOWNSTREAM_DIRECT_LOCAL_ADDRESS%` or `%DOWNSTREAM_DIRECT_LOCAL_ADDRESS_WITHOUT_PORT%` for the direct local socket address, and `%UPSTREAM_HOST_NAME_WITHOUT_PORT%` for the upstream host identifier with its port stripped.
 
-LRS now reports `locality_stats` whenever `rq_issued > 0`, reversible with `envoy.reloadable_features.report_load_with_rq_issued=false`, and `upstream.locality` exposes upstream locality. Clusters add `upstream_rq_headers_count` and `upstream_rs_headers_count` histograms when request/response size statistics are tracked, and resource monitors can report container CPU utilization in Linux Kubernetes environments.
+### TLS SAN access-log fields (1.33.0)
 
-## Metrics and access-log exporters (since 1.38.0)
+Log certificate email SANs with `%DOWNSTREAM_LOCAL_EMAIL_SAN%` or `%DOWNSTREAM_PEER_EMAIL_SAN%` and otherName SANs with `%DOWNSTREAM_LOCAL_OTHERNAME_SAN%` or `%DOWNSTREAM_PEER_OTHERNAME_SAN%`.
 
-The OpenTelemetry stats sink adds `http_service` for direct OTLP/HTTP export and no longer emits empty delta counters or histograms. The contrib `envoy.stat_sinks.kafka` sink exports JSON or Metrics Service-compatible protobuf to Kafka with batching, delta-counter, label, TLS, and SASL controls.
+### TCP tunnel byte counts (1.35.0)
 
-## Metrics batching and filtering (since 1.37.0)
+TCP tunneling access logs support `%BYTES_RECEIVED%`, `%BYTES_SENT%`, `%UPSTREAM_HEADER_BYTES_SENT%`, `%UPSTREAM_HEADER_BYTES_RECEIVED%`, `%UPSTREAM_WIRE_BYTES_SENT%`, and `%UPSTREAM_WIRE_BYTES_RECEIVED%`.
 
-Metrics Service `batch_size` limits each gRPC message to that many metric families; unset or `0` retains one-message delivery. OTLP custom metric conversion adds `DropAction`, and `envoy.reloadable_features.report_load_when_rq_active_is_non_zero` keeps LRS locality reports flowing when active requests exist but none were issued in the poll cycle.
+### Decompressed header sizes in access logs (1.36.0)
 
-## New access-log and certificate metrics (since 1.35.0)
+Use `%UPSTREAM_DECOMPRESSED_HEADER_BYTES_RECEIVED%`, `%UPSTREAM_DECOMPRESSED_HEADER_BYTES_SENT%`, `%DOWNSTREAM_DECOMPRESSED_HEADER_BYTES_RECEIVED%`, and `%DOWNSTREAM_DECOMPRESSED_HEADER_BYTES_SENT%` to log header byte counts after decompression.
 
-`ExtAuthzLoggingInfo` exposes `grpc_status`; TCP-tunneling access logs add `%BYTES_RECEIVED%`, `%BYTES_SENT%`, `%UPSTREAM_HEADER_BYTES_SENT%`, `%UPSTREAM_HEADER_BYTES_RECEIVED%`, `%UPSTREAM_WIRE_BYTES_SENT%`, and `%UPSTREAM_WIRE_BYTES_RECEIVED%`. TLS and CA certificate expiry epochs are emitted below `cluster.<cluster_name>.ssl.certificate.<cert_name>.` and `listener.<address>.ssl.certificate.<cert_name>.`.
+### Access-log timing and connection fields (1.37.0)
 
-## OpenTelemetry sampling precedence (since 1.39.0)
+Use `US_RX_BODY_BEG` in `COMMON_DURATION` for the start of upstream response body reception and `LISTENER_FILTER_CHAIN` in `METADATA` for listener filter-chain metadata. For internal listener connections, the endpoint-ID operators are `%DOWNSTREAM_LOCAL_ADDRESS_ENDPOINT_ID%`, `%DOWNSTREAM_DIRECT_LOCAL_ADDRESS_ENDPOINT_ID%`, and `%UPSTREAM_REMOTE_ADDRESS_ENDPOINT_ID%`. `REQUESTED_SERVER_NAME` supports returning SNI and host values with parameters.
 
-The OpenTelemetry tracer now honors Envoy's request-entry decision, including `overall_sampling`, even when an incoming `traceparent` or the configured OpenTelemetry sampler requests sampling. Upgrades can therefore reduce exported spans for configurations that previously let those later signals override Envoy.
+### Access-log address masking (1.38.0)
 
-## OTLP stat-sink enrichment (since 1.36.0)
+Address operators ending in `_WITHOUT_PORT` accept a prefix length and return a masked address in CIDR notation. For example, `%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT(16)%` returns `10.1.0.0/16` for `10.1.10.23`.
 
-The OTLP stat sink can reuse resource attributes produced by tracer `resource_detectors`. Its `custom_metric_conversions` can rename stats, attach static labels, and aggregate multiple stats into generated metrics.
+### Access-log connection attempts and closes (1.38.0)
 
-## Overload and health-check observability (since 1.33.0)
+Use `%UPSTREAM_HOSTS_ATTEMPTED%` or `%UPSTREAM_HOST_NAMES_ATTEMPTED%` and their `_WITHOUT_PORT` variants to log upstream attempts. `%UPSTREAM_CONNECTION_IDS_ATTEMPTED%` records their connection IDs.
 
-Overload actions can scale maximum connection duration to shorten it under load. Health-check filter metrics now cover total requests, successful and failed checks, cached responses, and cluster health status.
+`%DOWNSTREAM_LOCAL_CLOSE_REASON%` and `%UPSTREAM_LOCAL_CLOSE_REASON%` report local close reasons. `%DOWNSTREAM_DETECTED_CLOSE_TYPE%` and `%UPSTREAM_DETECTED_CLOSE_TYPE%` report `Normal`, `LocalReset`, or `RemoteReset`.
 
-## Per-scope statistics controls (since 1.38.0)
+### Connection timing in access logs (1.39.0)
 
-Statistics can be limited per scope, and clusters can receive dynamically configured cluster-level stats matchers. A listener can replace the global matcher for its scope with `typed_filter_metadata["envoy.stats_matcher"]`; invalid metadata rejects the listener unless `envoy.reloadable_features.strict_stats_matcher_unpacked=false`.
+`COMMON_DURATION` supports `DS_CX_BEG` and `DS_CX_END` in HTTP, with the end time populated only for requests active when the downstream connection closes. TCP proxy supports both downstream time points plus `US_CX_BEG` and `US_CX_END`.
 
-## Programmable and chunked stats sinks (since 1.39.0)
+### Access-log connection and routing fields (2026-10-envoyproxy-envoy-release-notes)
 
-`envoy.stat_sinks.wasm_filter` can filter, rename, tag, inject, or suppress metrics and histograms before an inner sink, while `envoy.stat_sinks.dynamic_modules` delegates metric flushing to a native module. The OpenTelemetry stats sink adds `max_data_points_per_request` to split large exports.
+Access logs can report downstream handshake time points, connection RTT, listener name, and time to resolve the route. Formatter configuration supports CEL expressions, and histograms can use nanosecond units.
 
-## Prometheus protobuf and native histograms (since 1.38.0)
+## CEL attributes and evaluation
 
-`/stats/prometheus` negotiates Prometheus protobuf exposition through its `Accept` header or `prom_protobuf=1`; Prometheus clients can request it with `scrape_protocols: [PrometheusProto]`. In protobuf mode, `/stats/prometheus?histogram_buckets=prometheusnative` emits native histograms.
+### CEL request and virtual-host attributes (1.33.0)
 
-## Request-ID tracing semantics (since 1.33.0)
+`upstream.request_attempt_count` reports upstream attempts, and `upstream.cx_pool_ready_duration` measures from upstream request creation to connection pool readiness. `xds.virtual_host_name` and `xds.virtual_host_metadata` expose the selected virtual host.
 
-With `pack_trace_reason=false`, Envoy no longer reads a trace reason from `x-request-id`; with it enabled, Envoy clears the trace reason in externally supplied request IDs instead of trusting it. The OpenTelemetry tracer now emits `telemetry.sdk.*` resource attributes and `otel.scope.name`/`otel.scope.version` scope attributes.
+### CEL extensions and upstream locality (1.34.0)
 
-## Structured formatter output (since 1.33.0)
+CEL expressions can use the regex functions `re.extract`, `re.capture`, and `re.captureN`. The `upstream.locality` attribute exposes the selected upstream locality.
 
-The fast JSON formatter is enabled by default, always sorts properties, ignores `sort_properties`, and preserves JSON value types such as numeric durations; revert with `envoy.reloadable_features.logging_with_fast_json_formatter=false`. Metadata formatters now serialize floating-point `NaN` as `null` and `Infinity` as `inf`.
+### Virtual-host metadata after a route miss (1.35.0)
 
-## Tap and UDP sink behavior (since 1.35.0)
+`%METADATA%` and `%CEL%` can access the selected virtual host’s metadata even when none of its routes match.
 
-Transport tap adds a counter for streaming and buffered traces, and streamed taps can emit messages according to the configured size. The UDP sink now accepts a single message larger than 64 KB.
+### CEL evaluation options (1.37.0)
 
-## Tap buffering and captured connection data (since 1.36.0)
+Use `cel_config` on RBAC policies and CEL access-log filters to configure string conversion, concatenation, and extensions such as `replace()` and `split()` per expression. Request and response header byte counts are also available as attributes.
 
-Streamed tap data held below its configured size is now flushed after 15 seconds instead of waiting for connection close. `record_upstream_connection` controls whether an HTTP buffer trace includes upstream connection information.
+## Tracing and propagation
 
-## TCP proxy logging and PROXY-protocol TLVs (since 1.38.0)
+### Request-ID trace reasons (1.33.0)
 
-TCP proxy can emit a log entry when a connection is accepted. `proxy_protocol_tlv_merge_policy` controls how configured TLVs combine with existing PROXY-protocol state through `ADD_IF_ABSENT`, `OVERWRITE_BY_TYPE_IF_EXISTS_OR_ADD`, or `APPEND_IF_EXISTS_OR_ADD`.
+`pack_trace_reason: false` disables parsing the trace reason from `x-request-id`. With packing enabled, an externally supplied request ID has its trace reason cleared.
 
-## TLS identity attributes and logging (since 1.39.0)
+### Empty request IDs (1.34.0)
 
-CEL adds `connection.peer_certificate_valid` to distinguish presented-and-validated certificates from untrusted certificates accepted by optional mTLS, plus `upstream.server_name` for the established upstream SNI. The same upstream SNI is available to substitution formatting as `%UPSTREAM_SERVER_NAME%`.
+With `generate_request_id` enabled, an empty `x-request-id` now triggers ID generation just like an absent header.
 
-## Trace, query, file, and secret formatters (since 1.38.0)
+### Tracing after a route refresh (1.36.0)
 
-New substitution operators include `%SPAN_ID%`, `QUERY_PARAMS` in original or decoded form, `%FILE_CONTENT(/path/to/file)%`, and `%SECRET(name)%`; custom-response local policies can also substitute `%TRACE_ID%`. `HttpService.request_headers_to_add` supports secret-retrieving formatter extensions, including in OpenTelemetry, ext-proc, and Zipkin services.
+A route refresh reapplies the new route’s sampling decision and decoration to the active span. With `pack_trace_reason` enabled, a request already marked for tracing keeps that mark. Set `envoy.reloadable_features.trace_refresh_after_route_refresh: false` to restore the previous behavior.
 
-## Tracing after route refresh (since 1.36.0)
+### OpenTelemetry span cache (1.35.0)
 
-Refreshing a route now refreshes the active span's sampling decision and route decoration; disable this with `envoy.reloadable_features.trace_refresh_after_route_refresh=false`. When the default `pack_trace_reason=true` is retained, a request already marked traced cannot become untraced during that refresh.
+Set `max_cache_size` on the OpenTelemetry tracer to limit how many spans it caches before flushing.
 
-## Tracing and formatter context (since 1.35.0)
+### OpenTelemetry sampling precedence (1.39.0)
 
-OpenTelemetry tracer configuration adds `max_cache_size` to bound cached spans before flushing. `%METADATA%` and `%CEL%` can now access virtual-host metadata when a virtual host was found but no route matched.
+The OpenTelemetry tracer honors the request-entry tracing decision, including `overall_sampling`, even when a propagated `traceparent` or the tracer's sampler indicates that it should sample the span.
 
-## Tracing tag and operation formatting (since 1.37.0)
+### Tracing formatters (1.37.0)
 
-Request-header custom tags now read only HTTP headers; non-HTTP protocols must use substitution-formatter tag values, with `envoy.reloadable_features.get_header_tag_from_header_map=false` as a temporary rollback. Tracing adds formatter-backed custom-tag values and operation names, while generic proxy tags can use `%REQUEST_PROPERTY%` and `%RESPONSE_PROPERTY%`.
+Use a substitution-formatted custom tag `value` to read request and response data, or to read `%REQUEST_PROPERTY%` and `%RESPONSE_PROPERTY%` in generic proxy. Request-header custom tags read HTTP headers only, with `envoy.reloadable_features.get_header_tag_from_header_map: false` available for compatibility. Downstream and upstream span operation names can also use substitution formatting.
 
-## Typed CEL formatting (since 1.36.0)
+### Zipkin W3C propagation (1.36.0)
 
-`%TYPED_CEL%` preserves CEL result types such as numbers, booleans, and null in typed formatting destinations like `json_format`, while `%CEL%` retains its string behavior.
+Set `trace_context_option: USE_B3_WITH_W3C_PROPAGATION` to extract W3C trace context when B3 headers are absent and inject both formats upstream. The default `USE_B3` uses B3 alone.
 
-## UDP proxy and tap extensions (since 1.34.0)
+### Zipkin collector HTTP service (1.36.0)
 
-UDP proxy supports outlier detection unless `envoy.reloadable_features.enable_udp_proxy_outlier_detection=false`. Tap adds a UDP custom-sink extension, and transport-socket tap can control per-event connection output with `SocketTapConfig.set_connection_per_event`.
+Configure `collector_service` as an `HttpService` to send custom headers and use a full URI for the collector. A full URI supplies the request host and path, while a path-only URI uses the cluster name as the host. This setting takes precedence over `collector_cluster`, `collector_endpoint`, and `collector_hostname`.
 
-## Zipkin propagation and collector services (since 1.36.0)
+### OpenTelemetry exporters and client spans (2026-10-envoyproxy-envoy-release-notes)
 
-Zipkin `trace_context_option=USE_B3_WITH_W3C_PROPAGATION` falls back to W3C extraction when B3 is absent and injects both formats upstream; the default remains B3-only. `collector_service` uses `HttpService` to add custom headers and accept a path or full URI, takes precedence over `collector_cluster`, `collector_endpoint`, and `collector_hostname`, and derives the `Host` header from a full URI.
+OpenTelemetry supports custom exporters, instrumentation scope, and typed custom tags. The `ext_authz` and `ext_proc` filters emit client spans for their service calls.
 
+## Log export and application logs
+
+### Access-log volume and metrics (1.37.0)
+
+Use `ProcessRateLimitFilter` to limit access-log emission at process scope. A metrics access logger can emit configurable metrics, and `--file-flush-min-size-kb` sets the minimum file-log flush size in kilobytes.
+
+### OpenTelemetry access-log export (1.37.0)
+
+Use top-level `http_service` for HTTP export or `grpc_service` for gRPC. Put `log_name`, `buffer_flush_interval`, `buffer_size_bytes`, `filter_state_objects_to_log`, and `custom_tags` at the top level when migrating from the deprecated `common_config`.
+
+### Statistics and access logs from network filters (1.38.0)
+
+The stats access logger accepts custom statistics, including gauges. Network filters can register access logger instances.
+
+### gRPC access log delivery counters (1.39.0)
+
+Watch `grpc_entries_flushed` and `grpc_entries_flush_failed` for delivery to the gRPC log service. `logs_written` and `logs_dropped` account for buffering.
+
+### Application log formatting (1.39.0)
+
+`--log-stacktrace-single-entry` keeps a multiline stack trace in one log entry. The `%N` flag inserts the running version in `--log-format` or `application_log_config.log_format`.
+
+## Tap streaming and sampling
+
+### Streamed tap flushing (1.36.0)
+
+A streamed tap flushes buffered trace data held longer than 15 seconds even when it stays below the configured size threshold.
+
+### Transport tap connection information (1.34.0)
+
+Set `SocketTapConfig.set_connection_per_event: true` when each transport tap event needs to carry connection information.
+
+### Tap sampling (1.39.0)
+
+`tap_enabled` now gates the tap predicate per HTTP request or per transport-socket connection, so existing fractional settings take effect on upgrade. When sampling is configured, the first segment of each tap stream carries `configured_sample_rate`, and skipped traffic increments `rq_sampled_out` or `cx_sampled_out`.
+
+## Metrics identity and filtering
+
+### Cluster statistics names (1.38.0)
+
+Cluster statistics created through the production cluster info factory, including HDS clusters, now honor `alt_stat_name`. Dashboards keyed on the configured cluster name may need the alternate name.
+
+### Per-listener and per-cluster stats matching (1.38.0)
+
+Set `envoy.stats_matcher` in a listener's `metadata.typed_filter_metadata` to replace its global matcher with a typed `StatsMatcher`. A value that fails to unpack rejects the listener config unless `envoy.reloadable_features.strict_stats_matcher_unpacked` is set to `false`. xDS can also configure stats matching per cluster.
+
+### Endpoint statistics identity and tag overrides (1.39.0)
+
+Set `Endpoint.observability_name` to distinguish per-endpoint metrics for endpoints that share an address. `allow_default_tag_overrides` lets custom `stats_tags` extractors replace built-in tags of the same name while `use_all_default_tags` remains enabled.
+
+### Istio peer metadata label precedence (2026-10-envoyproxy-envoy-release-notes)
+
+Versions 1.39.5 and 1.40.1 again prefer a peer's `app` and `version` labels for source and destination telemetry. Fall back to `app.kubernetes.io/name` and `app.kubernetes.io/version`, respectively, when the corresponding short label is absent or empty.
+
+## Metric exports and native histograms
+
+### OpenTelemetry metric resource attributes (1.36.0)
+
+The OTLP statistics sink uses the resource attributes from the OpenTelemetry tracer’s `resource_detectors`.
+
+### OpenTelemetry metric conversions (1.36.0)
+
+Set `custom_metric_conversions` on the OTLP statistics sink to rename statistics, attach static labels, or aggregate several statistics into generated metrics.
+
+### Metrics batching and filtering (1.37.0)
+
+Set Metrics Service `batch_size` to the maximum number of metric families per gRPC message. Zero or an unset value sends all families in one message. In the OTLP statistics sink, a custom metric conversion can discard matching statistics using `DropAction`.
+
+### Prometheus protobuf and native histograms (1.38.0)
+
+Set `scrape_protocols: [PrometheusProto]` in the Prometheus scrape configuration to negotiate protobuf exposition, or request it explicitly with `prom_protobuf=1`. Add `histogram_buckets=prometheusnative` for native histograms in the protobuf response.
+
+```text
+/stats/prometheus?prom_protobuf=1&histogram_buckets=prometheusnative
+```
+
+### Prometheus native histogram quantiles (2026-10-envoyproxy-envoy-release-notes)
+
+Versions 1.38.7, 1.39.4, and 1.40.0 correct native histogram bucket indices exported one bucket too low since 1.38.0. Prometheus quantiles can rise after upgrading because observations are now placed in the correct ranges.
+
+### OTLP statistics over HTTP (1.38.0)
+
+Set `http_service` in the OpenTelemetry statistics `SinkConfig` to export OTLP metrics directly over HTTP. The sink now omits empty delta counters and histograms.
+
+### Kafka statistics sink (1.38.0)
+
+The contrib extension `envoy.stat_sinks.kafka` publishes metrics to Kafka using `KafkaStatsSinkConfig`. Choose JSON or protobuf output. The protobuf output uses the same `StreamMetricsMessage` format as the gRPC metrics service sink.
+
+### OpenTelemetry metric request size (1.39.0)
+
+Set `max_data_points_per_request` on the OpenTelemetry stat sink to split metric exports at a configured data-point count.
+
+## Transport failure diagnosis
+
+### Upstream transport failure details (1.39.0)
+
+Downstream HTTP response bodies now omit upstream transport failure reasons by default. Use `%UPSTREAM_TRANSPORT_FAILURE_REASON%` in access logs to diagnose them.

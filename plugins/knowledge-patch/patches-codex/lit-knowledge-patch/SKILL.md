@@ -10,186 +10,216 @@ metadata:
 
 # Lit Knowledge Patch
 
-Use this skill when working with Lit reactive properties, rendering, Signals,
-server-side rendering, or template compilation. Check the project's installed
-package versions and imports first, because the guidance spans the core
-packages and experimental `@lit-labs` packages that version independently.
+Load this skill when working on Lit reactive properties, templates, template
+compilation, signals, or server-side rendering. Use the topic references for
+the full guidance and examples; the quick reference starts with upgrade changes.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [reactivity-and-rendering.md](references/reactivity-and-rendering.md) | Reactive-property defaults, decorated private accessors, development warnings, `ClassInfo`, SVG roots, and directive result typing |
-| [signals.md](references/signals.md) | `SignalWatcher`, `watch()`, effects, signal-aware template tags, and `SignalWatcherApi` |
-| [ssr.md](references/ssr.md) | SSR lifecycle callbacks, renderer migration, DOM shims, and Node typings |
-| [compiler.md](references/compiler.md) | TypeScript pre-transform setup, template eligibility, emitted output, and the adjacent-part fix |
+| [Template Compiler](references/compiler.md) | Transformer setup, eligible tags, compiled output, adjacent parts, TypeScript dependencies, template-result types |
+| [Reactivity and Rendering](references/reactivity-and-rendering.md) | Property defaults, converters, accessors, queries, directives, MathML, SVG, warnings, browser export conditions |
+| [Signals](references/signals.md) | Host tracking, effects, watched bindings, derived values, template tags, polyfill interoperability |
+| [Server-Side Rendering](references/ssr.md) | Renderer interfaces, render results, server templates, lifecycle, DOM shims, hydration, module loading |
 
-## Start with compatibility risks
+## Breaking changes and upgrade requirements
 
-### Migrate custom SSR renderers before SSR 4.0
+### Custom server renderers
 
-SSR 4.0 replaces generators across the `ElementRenderer` interface with a
-thunk/trampoline design. Treat a custom 3.x renderer as incompatible until it
-implements the new interface. Do this migration before changing the SSR
-dependency, then exercise the custom renderer in server-rendering tests.
+SSR 4.0.0 breaks the `ElementRenderer` interface. Update custom renderers to
+return thunks using the new interface in place of generator methods that yield
+output. Starting in SSR 4.0.0, `@types/node` is a peer dependency; use a project
+version that satisfies SSR's declared peer range.
 
-See [ssr.md](references/ssr.md) for the lifecycle and shim changes that can
-affect the same test suite.
+### Server render results
 
-### Do not remain on compiler 1.0.0
+SSR 3.0.0 changed `render()` to return a synchronous iterable whose items can
+include strings, promises, and nested render results. `collectResult()` resolves
+and joins the output. `collectResultSync()` throws if it encounters a promise;
+`RenderResultReadable` adapts the result to a Node readable stream.
 
-Compiler 1.0.0 can associate the wrong values when a compiled template has
-adjacent attribute and element parts. Upgrade to compiler 1.0.1 or later
-before diagnosing such a template as an application-level binding bug.
+```js
+import {html} from 'lit';
+import {render} from '@lit-labs/ssr';
+import {collectResult} from '@lit-labs/ssr/lib/render-result.js';
 
-### Keep compiler inputs eligible
+const markup = await collectResult(render(html`<p>Hello</p>`));
+```
 
-The compiler optimizes only well-formed templates whose `html` tag comes
-directly from `lit` or `lit-html`.
+### Slot query decorators
 
-- Renamed named imports are eligible.
-- Namespace imports are eligible.
-- Re-exported tags are not eligible.
-- Dynamic bindings inside `textarea`, `title`, `style`, or `script` make a
-  template ineligible.
+Lit 3 removes the positional arguments to `@queryAssignedNodes`. Replace
+`@queryAssignedNodes('list', true, '.item')` with
+`@queryAssignedElements({slot: 'list', flatten: true, selector: '.item'})` from
+`lit/decorators.js` to keep filtering the assigned elements.
 
-Confirm a successful transform by inspecting emitted code: the authored
-`html` call disappears, and the result uses template metadata plus
-`_$litType$` and `values`.
+### Hydration imports and matching renderer upgrades
 
-## Reactive-property defaults
+Lit 2.7.1 moved `lit-html/experimental-hydrate.js` and
+`lit-element/experimental-hydrate-support.js` to `@lit-labs/ssr-client`. Update
+imports before upgrading to Lit 3, which removes the old modules.
 
-Use `useDefault: true` when an attribute should temporarily override a
-declared property default and attribute removal should restore that default.
+When upgrading across Lit 2.7, update `@lit-labs/ssr` and `lit-html` together.
+The generated markup changes for attribute, property, event, and element
+bindings so SSR avoids inserting comments in raw-text elements such as
+`<textarea>`.
+
+### Server globals, registration, and module loading
+
+The SSR 3.0.0 DOM shim drops global `window`. Use `globalThis` for shared globals
+and guard browser-only code before accessing `window`. Starting in SSR 3.0.0,
+the shimmed custom element registry throws on redefinition; register each tag
+once per registry.
+
+SSR 2.0.0 replaces the `import-module` API with the `ModuleLoader` class.
+SSR 4.0.0 removes the VM context ID suffix from `import.meta.url` in VM-loaded
+modules; remove any workaround that strips that suffix when upgrading.
+
+## Reactive properties and queries
+
+### Keep declared defaults out of the first change set
+
+Set `useDefault: true` to omit the initial value from the first update's
+`changedProperties` and skip its initial attribute reflection. Removing the
+attribute restores the property's declared default.
 
 ```ts
 import {LitElement} from 'lit';
+import {property} from 'lit/decorators.js';
 
-class ThemeElement extends LitElement {
-  static properties = {
-    theme: {reflect: true, useDefault: true},
-  };
-
-  theme = 'light';
+class StatusBadge extends LitElement {
+  @property({reflect: true, useDefault: true})
+  accessor status = 'idle';
 }
 ```
 
-With this option, the initial value is not treated as an initial change and is
-not reflected during initialization. Removing the corresponding attribute
-restores the initial value.
+### Custom setters and early cached queries
 
-Do not substitute a constructor reset or a generic `attributeChangedCallback`
-unless the application needs semantics beyond this property option. See
-[reactivity-and-rendering.md](references/reactivity-and-rendering.md) for
-related change-detection behavior.
+Lit 3 wraps custom accessors for reactive properties and calls `requestUpdate()`
+after assignment. If the property declares `noAccessor: true`, call
+`requestUpdate()` in the custom setter to schedule an update.
 
-## Choose the right Signals integration
+Since Lit 3.1, an early `null` from a cached query such as
+`@query('.item', true)` is left uncached so the query can find the element after
+rendering. Development builds warn about the early read.
 
-The experimental `@lit-labs/signals` package connects the TC39 Signals
-proposal/polyfill to Lit. Choose the narrowest update mechanism that matches
-the component:
+## Templates, directives, and startup
 
-| Need | API |
-| --- | --- |
-| Re-render a component when any signal read by `render()` changes | `SignalWatcher(LitElement)` |
-| Process only one signal-backed template binding | `watch(signal)` |
-| Run a reaction outside the component's reactive update | `this.effect()` |
-| Automatically wrap interpolated signals | The package's `html` tag or `withWatch()` |
+Lit 3.2 adds `mathml` for fragments that need the MathML namespace inside an
+enclosing `<math>` element. In `lit-html` 3.3.2, `render()` accepts `SVGElement`
+as a container in TypeScript.
 
-### Track render-time signal reads
+Since Lit 3.0.1, `when()` passes its input to the selected callback and narrows
+the callback parameter according to the input's truthiness. `choose()` infers
+allowed case keys from the input value's type; remove an unreachable case or
+correct the input's union type when a case is outside that type.
 
-```ts
-import {LitElement, html} from 'lit';
-import {SignalWatcher, signal} from '@lit-labs/signals';
+Lit 2.7.6 accepts `undefined` in `ref()` and adds the element type parameter to
+`RefOrCallback`. Since 3.1.4 the directive clears its exposed value to
+`undefined` on disconnection; 3.3.3 handles disconnection when the target itself
+is `undefined`.
 
-const count = signal(0);
+Lit emits development warnings triggered by package import on the next
+microtask. Configure startup warning suppression before that microtask runs.
+Lit 3.1.2 adds a `browser` export condition to packages that have a `node`
+condition. Configure the test runner's resolver to select `browser` when the
+test environment emulates the browser DOM.
 
-class SharedCounter extends SignalWatcher(LitElement) {
-  render() {
-    return html`
-      <p>${count.get()}</p>
-      <button @click=${this.increment}>Increment</button>
-    `;
-  }
+## Template compilation
 
-  increment() {
-    count.set(count.get() + 1);
-  }
-}
-```
-
-`SignalWatcher` observes signals read while rendering and requests a component
-update when they change.
-
-### Update only one binding
-
-```ts
-import {html} from 'lit';
-import {watch} from '@lit-labs/signals';
-
-html`<p>${watch(count)}</p>`;
-```
-
-Use `watch()` when the signal change should process that binding rather than
-requesting a whole-component update. See [signals.md](references/signals.md)
-for effect timing, `withWatch()`, and the exported mixin interface.
-
-## Control SSR lifecycle behavior
-
-SSR 3.3 can handle events and optionally invoke `connectedCallback()` while
-rendering. Set the global before rendering:
-
-```js
-globalThis.litSsrCallConnectedCallback = true;
-```
-
-This is opt-in because lifecycle code may assume browser-only state. Audit
-callbacks for server safety before enabling it. Starting in SSR 4.1,
-`LitElementRenderer` also provides configuration to disable SSR or call
-`connectedCallback()` for `LitElement` subclasses.
-
-SSR 4.1 expands its DOM shim with `ShadowRoot`, `document` in event paths, and
-implementations of `MutationObserver`, `ResizeObserver`, and
-`IntersectionObserver`. Prefer the provided shim behavior over unnecessary
-local stubs, while still testing that component logic is meaningful on the
-server.
-
-## Configure the compiler transform
-
-`compileLitTemplates()` is a TypeScript transformer that removes Lit's prepare
-render phase. Register it as a `before` transform:
+Register `compileLitTemplates()` from `@lit-labs/compiler` in the TypeScript
+transformer's `before` list. JavaScript files can be compiled too when the
+build runs the transformer over them.
 
 ```js
 import typescript from '@rollup/plugin-typescript';
 import {compileLitTemplates} from '@lit-labs/compiler';
 
 export default {
-  plugins: [
-    typescript({
-      transformers: {
-        before: [compileLitTemplates()],
-      },
-    }),
-  ],
+  input: 'src/index.ts',
+  output: {file: 'dist/index.js', format: 'es'},
+  plugins: [typescript({transformers: {before: [compileLitTemplates()]}})],
 };
 ```
 
-JavaScript is also handled when it passes through the TypeScript transform.
-When a template is not compiled, first check tag provenance, template
-well-formedness, raw-text-element bindings, and whether the file actually
-passes through the transform. See [compiler.md](references/compiler.md) for
-eligible import forms and emitted-code inspection.
+Use well-formed `html` templates with the tag imported directly from `lit` or
+`lit-html`. Named imports, aliases, and namespace access work. Keep dynamic
+bindings out of `textarea`, `title`, `style`, and `script` to make the template
+eligible for compilation.
 
-## Apply the patch safely
+In emitted JavaScript, a compiled template's `html` tag call is replaced by a
+result object with a precompiled descriptor in `_$litType$` and evaluated
+expressions in `values`. Use compiler 1.0.1 or later for adjacent attribute and
+element parts; compiler 1.0.0 could mix up their values during compilation.
 
-1. Inspect the manifest and lockfile for `lit`, `lit-html`,
-   `@lit-labs/signals`, `@lit-labs/ssr`, and `@lit-labs/compiler` as relevant.
-2. Match the task to one or more references in the index.
-3. Apply version-specific advice only to the package it names.
-4. Preserve experimental-package boundaries in imports and dependency
-   declarations.
-5. Add focused tests for property/attribute transitions, signal update scope,
-   SSR lifecycle behavior, or compiler output as appropriate.
-6. Prefer observed project behavior and current type declarations if they
-   differ from this guidance.
+## Signals and update timing
 
+`SignalWatcher` tracks reads in `shouldUpdate()`, `willUpdate()`, `update()`,
+`render()`, `firstUpdated()`, and `updated()`, as well as reactive controllers'
+`hostUpdate()` and `hostUpdated()`. Keep signal writes outside these callbacks
+to avoid update loops.
+
+### Watch bindings and derived values
+
+Since `@lit-labs/signals` 0.2.0, `watch(signal)` updates its binding without
+scheduling a reactive update for the element. Watched bindings render with a
+pending host update or in their own batch. Reading the same signal elsewhere
+in a tracked lifecycle callback still subscribes the host to its changes.
+
+`watch()` takes a signal. Wrap a derived expression in `computed()` and pass
+the resulting signal to `watch()` so changes to the inputs update the binding.
+
+```js
+import {html} from 'lit';
+import {computed, signal, watch} from '@lit-labs/signals';
+
+const price = signal(10);
+const quantity = signal(2);
+const total = computed(() => price.get() * quantity.get());
+const view = html`<p>Total: ${watch(total)}</p>`;
+```
+
+### Effects, template tags, and shared signals
+
+Version 0.2.0 of `@lit-labs/signals` adds `this.effect(callback, options)` to
+`SignalWatcher` hosts. It tracks signals read by the callback, including
+signals used only in watched bindings elsewhere. Effects run after DOM updates
+by default, including any pending host update. Set `beforeUpdate: true` to run
+the effect before DOM updates.
+
+The `html` export from `@lit-labs/signals` wraps signal objects passed directly
+into interpolations in `watch()`. Use `withWatch()` to add the same behavior
+to a composed tag, such as a tag that also processes static values.
+
+`@lit-labs/signals` depends directly on `signal-polyfill`. Use a single version
+on a page that shares signals across libraries, since loading multiple
+versions can break interoperability.
+
+## Server rendering and hydration controls
+
+SSR 3.2.0 adds a server-only `html` tag exported from `@lit-labs/ssr` for markup
+that will only be rendered on the server. Use SSR 3.2.1 or later for an attribute
+binding on a server-only `<html>` tag, and 3.2.2 or later for attribute bindings
+on top-level table fragments such as `<td class=${cellClass}>`.
+
+Starting in SSR 3.3.0, set the global flag before rendering to opt into calling
+`connectedCallback()` on the server:
+
+```js
+globalThis.litSsrCallConnectedCallback = true;
+```
+
+SSR 4.1.0 adds `LitElementRenderer` configuration for disabling SSR or enabling
+`connectedCallback()` for specific `LitElement` subclasses.
+
+Starting in SSR 2.2.0, pass `{deferHydration: true}` as the second argument to
+`render()` to emit `defer-hydration` on top-level custom elements. Remove the
+attribute on the client to let the element hydrate. Use SSR 3.1.4 or later if
+nested elements without attributes or bindings must also be released when
+their parent hydrates.
+
+Since Lit 2.7, SSR reflects ARIA attributes onto Lit elements with attached
+`ElementInternals` and removes the reflected attributes during hydration.
+Server markup can therefore contain ARIA attributes that the hydrated DOM no
+longer exposes as attributes.

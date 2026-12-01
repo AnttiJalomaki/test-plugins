@@ -1,47 +1,114 @@
 # Java Channel and Configuration APIs
 
-## RFC 3986 parsing is the default
+## Channel creation and name resolution
 
-gRPC Java enables RFC 3986 parsing by default. Target interpretation can change
-without an application opt-in, especially around reserved characters, percent
-escapes, authorities, and path-like components.
+### RFC 3986 parsing by default
 
-Keep representative target strings in tests for every custom scheme and
-resolver. Include ordinary names, unusual authorities, escaped characters,
-reserved characters, and ambiguous path forms, and assert which resolver and
-address input each target produces.
+Attribution: `java-1.83.0`.
 
-## Per-channel name resolver registries
+gRPC-Java now enables RFC 3986 URI parsing by default.
 
-`Grpc.newChannelBuilder` has an overload that accepts a
-`NameResolverRegistry`. Use it when channel construction must use an explicitly
-supplied registry instead of process-global resolver state.
+### Per-channel name resolver registries
 
-This is useful for isolated tests, embedded runtimes, and applications whose
-channels need different resolver sets. Test construction with both the global
-registry and an explicit registry, and verify unknown-scheme behavior in the
-isolated registry rather than relying on providers registered elsewhere in the
-process.
+Attribution: `java-1.83.0`.
 
-## Numeric values in default service configuration
+The new gRPC-Java `Grpc.newChannelBuilder` overload accepts a `NameResolverRegistry`. Supply a registry at channel creation to control name resolution independently of the global registry.
 
-`defaultServiceConfig()` validation accepts numeric values represented by any
-`Number`, not only `Double`. Integer-looking JSON values such as
-`maxAttempts: 4` and `backoffMultiplier: 2` no longer cause
-`IllegalArgumentException`; accepted values are normalized to `Double`.
+### xDS control-plane connection sharing reverted
 
-Pass values in the natural numeric representation produced by the application's
-configuration parser. Retain validation tests for both integer-looking and
-decimal-looking inputs, and account for the normalized `Double` representation
-if code later inspects the service-config object.
+Attribution: `java-1.83.0`.
 
-## Configure dynamically created child channels
+gRPC-Java reverted the control-plane connection sharing that 1.81.0 introduced across xDS channels. With many targets, a shared connection could hit `MAX_CONCURRENT_STREAMS`, blocking resource loading for new targets and leaving their channels waiting for name resolution.
 
-Use the `ChildChannelConfigurer` API to intercept and customize child channels
-created dynamically by load balancers. It can inject interceptors or modify
-credentials on those children.
+### Initial name resolution deadline diagnostics
 
-Do not assume customization of the top-level channel automatically reaches
-dynamic children. Exercise the load-balancer path that creates each child and
-verify the resulting interceptor chain and credentials on the child connection,
-including replacement or re-resolution paths that create another child later.
+Attribution: `java-1.83.0`.
+
+When an RPC deadline expires before initial name resolution completes, gRPC-Java includes `name_resolver` in the `DEADLINE_EXCEEDED` description.
+
+## Child channels and server builders
+
+### Child channel configuration and chaining
+
+Attribution: `java-1.83.0`.
+
+Use gRPC-Java's `ChildChannelConfigurer` to customize child channels created dynamically by load balancers, for example by adding interceptors or changing credentials.
+
+Attribution: `2026-09-grpc-grpc-java-release-notes`.
+
+Repeated `childChannelConfigurator()` calls on gRPC-Java's `ManagedChannelImplBuilder` or `XdsServerBuilder` register multiple configurators. The builder preserves and runs them all when it creates child channels.
+
+### xDS server addresses and LDS resource names
+
+Attribution: `2026-09-grpc-grpc-java-release-notes`.
+
+gRPC-Java's `XdsServerBuilder` supports creation with `SocketAddress` values and accepts custom Listener Discovery Service (LDS) resource name resolvers.
+
+## Service configuration
+
+### Numeric values in the default service config
+
+Attribution: `java-1.83.0`.
+
+gRPC-Java's `defaultServiceConfig()` accepts Java `Number` values and normalizes them to `Double`. You can pass values that JSON parsers return as `Integer`, such as a retry policy's `maxAttempts` of `4`.
+
+### Retry throttling validation
+
+Attribution: `2026-11-grpc-grpc-java-release-notes`.
+
+gRPC-Java reports a configuration error if `retryThrottling` omits `maxTokens` or `tokenRatio`.
+
+```json
+{
+  "retryThrottling": {
+    "maxTokens": 10,
+    "tokenRatio": 0.1
+  }
+}
+```
+
+## Context and server call APIs
+
+### Context Supplier overload and JDK baseline
+
+Attribution: `2026-09-grpc-grpc-java-release-notes`.
+
+gRPC-Java's `Context` now targets JDK 8 and adds an overload that accepts a `Supplier`.
+
+### Custom server call events
+
+Attribution: `2026-10-grpc-grpc-java-release-notes`.
+
+In gRPC-Java 1.85.0, call `ServerCall.triggerEvent` to deliver a custom event to the server call listener's `onEvent` callback.
+
+### Delayed request deserialization
+
+Attribution: `2026-11-grpc-grpc-java-release-notes`.
+
+For unary and server-streaming RPCs, the gRPC-Java server waits for the client to half-close before deserializing the request. If cancellation comes first, the server discards the buffered request bytes without deserializing them.
+
+## Credentials and Binder policies
+
+### Call credentials security level
+
+Attribution: `2026-11-grpc-grpc-java-release-notes`.
+
+gRPC-Java adds `CallCredentials.allowedSecurityLevel()` for querying the transport security level allowed by call credentials.
+
+### Asynchronous Binder security policies
+
+Attribution: `2026-09-grpc-grpc-java-release-notes`.
+
+gRPC-Java Binder servers can now load their `SecurityPolicy` asynchronously.
+
+### Context-based Binder permission policies
+
+Attribution: `2026-10-grpc-grpc-java-release-notes`.
+
+gRPC-Java 1.85.0 adds a `SecurityPolicies.hasPermissions` overload that takes an Android `Context`. The overload that takes a `PackageManager` is deprecated.
+
+### Binder stream lifecycle callbacks
+
+Attribution: `2026-11-grpc-grpc-java-release-notes`.
+
+The gRPC-Java Binder transport delivers `closed()` to streams started after shutdown and suppresses `onReady()` notifications for closed inbound streams.

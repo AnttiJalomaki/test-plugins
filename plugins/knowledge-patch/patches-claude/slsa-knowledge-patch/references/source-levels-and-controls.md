@@ -1,137 +1,98 @@
 # Source Levels and Controls
 
-SLSA 1.2 introduces a Source track that rates how a source revision was
-created. Apply it independently of the Build track: neither track supplies or
-implies a level in the other.
+The following guidance is attributed to SLSA 1.2.
 
-## Claim scope and continuity
+## Scope and adoption
 
-A branch's Source claims begin at its onboarding revision. Revisions that
-predate onboarding are outside the claim even if they remain reachable from
-the branch.
+Source L1–L4 describe how a source revision was produced and accepted by a
+source control system (SCS), independently of the Build levels for artifacts.
+The repository owner defines the process for creating revisions. Adopting or
+raising a branch's Source level begins at the first qualifying revision and
+applies forward.
 
-Continuity is per claimed control. When a control lapses, its prior claim does
-not bridge the gap. Restoring the control starts a new continuous period at a
-new revision. Record onboarding and restart revisions so consumers can decide
-whether a particular revision falls inside a valid claim period.
+## Actors, trust, and attribution
 
-Evaluate approvals in repository and branch context. Approval of equivalent
-content elsewhere is not automatically approval of the revision under review.
+- Administrators perform privileged actions such as changing history or
+  security policy.
+- Trusted people can propose and approve changes.
+- Untrusted people may be permitted to propose or review changes.
+- A trusted robot acts in explicitly authorized contexts. Its identity and code
+  must be protected from unilateral influence.
 
-## Actor model
+From L2, the organization must use the SCS's identity management to restrict
+sensitive actions by actor or role. The SCS must document how it identifies
+actors and should attribute activity to authenticated identities.
 
-### Administrators
+## Revision identity, diffs, and L1 attestations
 
-Administrators can perform privileged operations. Policies should distinguish
-this operational power from the trusted-person approvals used for ordinary
-protected-branch changes.
+Choose an SCS capable of the intended level, with:
 
-### Trusted people
+- Stable repository IDs.
+- Immutable revision IDs unique within each repository.
+- Human-readable diffs for all plain-text changes.
 
-Trusted people may propose and approve changes. At L4, policies use distinct
-trusted people to provide the required two-person agreement.
+The SCS must document how it preserves immutability for IDs that are not content
+digests and should help reviewers interpret non-text changes.
 
-### Trusted robots
+At L1 or higher, the SCS must issue a Source Verification Summary Attestation
+(Source VSA) for every revision and make it available to anyone authorized to
+access that revision. A revision without a Source VSA is L0.
 
-A trusted robot has an identity and code that cannot be unilaterally
-influenced. At L4, a policy may grant such a robot an explicit perpetual
-exception. Trust or automation alone does not create the exception; the
-policy must state it.
+See [Verification summaries and provenance](verification-summaries-and-provenance.md)
+for Source VSA identity and claim fields.
 
-### Untrusted people
+## History and provenance at L2
 
-Untrusted people may propose or review changes, but they cannot approve
-changes or administer the system. Their reviews therefore cannot satisfy a
-trusted approval requirement.
+Record every named-reference change with its time, actor, and resulting revision
+ID. Where the VCS records ancestry, enforce descendant-only branch updates.
+Configure supported tags so they cannot move or be deleted. Movable aliases
+such as `latest` are ordinary named references.
 
-## Source L1
+At L2 and above, the SCS must issue Source Provenance contemporaneously with
+branch updates, make it available to consumers authorized to access the
+revision, and use it to issue the Source VSA.
 
-L1 requires all of these properties:
+## Control continuity
 
-- a suitable version-control or source-control system;
-- stable repository identity;
-- immutable, unique revision identity;
-- human-readable diffs; and
-- a Source Verification Summary Attestation for the revision.
+From L2, demonstrate continuous enforcement where reliable history depends on
+configured controls. Track each technical control claimed in a Source VSA from
+the first revision it protected. After a lapse, establish a new start revision
+for that control.
 
-The Source VSA is mandatory for the claim. A revision without one is Source
-L0, regardless of which other controls the repository uses.
+## Safe expunging
 
-## Source L2
+At L2 and above, the organization may remove content or rewrite history through
+a documented Safe Expunging Process solely for legal or privacy compliance.
+Document how requests and actions are tracked and preferably log removals
+publicly where possible.
 
-L2 adds all of these properties:
+The SCS should require an administrator and at least one other trusted person
+to trigger expunging.
 
-- controlled access;
-- reliable, immutable history;
-- identity management;
-- continuity of claimed controls; and
-- Source Provenance issued contemporaneously with the relevant update.
+## Enforced controls on protected references at L3
 
-Every update to a named reference must record:
+Configure the SCS to enforce the organization's technical controls on selected
+branches or tags. Document what each claimed control means and provide evidence
+of continuous enforcement.
 
-1. the time of the update;
-2. the actor; and
-3. the new revision.
+For example, a claim that revisions passed tests requires the SCS to enforce
+the test check on the protected reference and record its enforcement in
+contemporaneous attestations tied to the revision.
 
-Where revisions have ancestry, branches must move only to descendants. Tags
-must be protected against both movement and deletion. From L2 onward, the
-Source VSA must be based on SCS-issued Source Provenance.
+The SCS must support organization-defined Source VSA properties for enforced
+controls and distribution of additional control attestations to authorized
+consumers.
 
-## Source L3
+## Final, context-specific review at L4
 
-L3 requires protected named references and continuously enforced, documented
-technical controls. The SCS records the controls it enforced in attestations;
-informal practice without continuous technical enforcement is insufficient.
+A protected branch change needs agreement from two trusted people before
+submission: either a trusted uploader and a different trusted reviewer, or two
+distinct trusted reviewers.
 
-The SCS may include organization-defined properties in a Source VSA, subject
-to namespace rules:
+Approvals cover the final revision in its destination context, such as a
+repository and branch. Subsequent edits and moves to another context need
+review.
 
-- use `ORG_SOURCE_` for organization-defined Source properties; and
-- use `ORG_SOURCE_INTERNAL_` for internal properties.
-
-Do not add organization-specific VSA properties without the required prefix.
-
-## Source L4
-
-Every protected-branch change needs agreement from two trusted people. Either
-of these patterns satisfies that structure:
-
-- a trusted uploader plus a different trusted reviewer; or
-- two trusted reviewers.
-
-Approval is narrow. It covers the final revision in the specific repository
-and branch context in which it was reviewed. Later edits require review again,
-as does moving the reviewed content to another repository or branch context.
-
-A trusted robot may receive an explicit perpetual policy exception. The
-exception is not implicit and should be evaluated separately from the normal
-two-person paths.
-
-## Legal or privacy history expungement
-
-At L2 and above, history may be expunged only for legal or privacy compliance.
-Use a documented process that:
-
-- tracks requests;
-- tracks the actions taken in response; and
-- should log the removal.
-
-The specification recommends requiring an administrator together with
-another trusted person to trigger the process. This is a constrained
-compliance exception, not a general relaxation of immutable-history,
-descendant-only branch movement, or tag protection.
-
-## Level evaluation procedure
-
-1. Resolve the repository and immutable revision being evaluated.
-2. Determine whether it is at or after the branch's onboarding revision.
-3. Check whether any required control lapsed before that revision; if so,
-   locate the new continuity start revision.
-4. Verify every requirement at the claimed level and all lower levels.
-5. Confirm the Source VSA exists; otherwise return Source L0.
-6. For L2 and above, verify contemporaneous SCS-issued Source Provenance and
-   named-reference update records.
-7. For L3, verify continuous technical enforcement and attested controls.
-8. For L4, verify two distinct trusted people against the final revision and
-   its exact repository and branch context, unless an explicit trusted-robot
-   exception applies.
+The SCS must show reviewers the result of accepting the change. Reviews should
+cover security-relevant properties. The organization may grant a trusted robot
+a standing exception.

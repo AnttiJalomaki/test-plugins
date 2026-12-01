@@ -1,181 +1,222 @@
 ---
 name: maplibre-gl-js-knowledge-patch
 description: MapLibre GL JS
-version: "6.0.0"
+version: "6.20.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# MapLibre GL JS Knowledge Patch
+# MapLibre GL JS knowledge patch
 
-Use this skill when implementing, migrating, or debugging MapLibre GL JS code whose behavior depends on recent APIs, runtime requirements, event semantics, sources, projections, or rendering changes.
-
-Determine the installed package version from the project manifest before applying version-specific advice. Prefer public map, source, and render-argument APIs over inheritance or internal transform details.
+Load this skill when migrating MapLibre GL JS integrations or working on its
+workers, events, sources, styles, camera, terrain, and map UI. The topic
+references contain the detailed API changes, examples, and compatibility fixes.
 
 ## Reference index
 
-| Reference | Read when working with |
+| Reference | Topics |
 | --- | --- |
-| [Camera, globe, and location](references/camera-globe-and-location.md) | Camera orientation, bounds fitting, globe queries, terrain elevation, geolocation, and URL hashes |
-| [Controls, markers, and UI](references/controls-markers-and-ui.md) | Popups, marker appearance, accessibility, dragging, and keyboard behavior |
-| [Events, types, and errors](references/events-types-and-errors.md) | Subscriptions, typed custom events, event classes, style lifecycle, and network failures |
-| [Packaging and runtime](references/packaging-and-runtime.md) | ESM migration, workers, CSP, browser targets, WebGL setup, sanitization, and build artifacts |
-| [Sources, tiles, and requests](references/sources-tiles-and-requests.md) | Vector and GeoJSON sources, overscaling, request transforms, validation, raster data, and image updates |
-| [Styles, projections, and rendering](references/styles-projections-and-rendering.md) | Expressions, projections, custom layers, terrain, layer properties, shaders, and style images |
+| [Packaging and runtime](references/packaging-and-runtime.md) | ESM imports, worker deployment, CSP, runtime targets, WebGL startup, render clock |
+| [Events, types, and errors](references/events-types-and-errors.md) | Subscriptions, event classes, TypeScript migrations, lifecycle events, validation |
+| [Sources, tiles, and requests](references/sources-tiles-and-requests.md) | GeoJSON updates and clusters, MLT, overscaling, sparse tiles, protocols, image and DEM sources |
+| [Styles, projections, and rendering](references/styles-projections-and-rendering.md) | Missing images, global state, expressions, custom layers, projections, opacity, fonts and glyphs |
+| [Camera, globe, and location](references/camera-globe-and-location.md) | Bounds, padding, gestures, terrain elevation, screen coordinates, feature queries |
+| [Controls, markers, and UI](references/controls-markers-and-ui.md) | Geolocation, marker accessibility, popups, canvas sizing, attribution, Trusted Types |
 
-## Breaking migration essentials
+## Breaking changes and deprecations
 
-### Import the ESM distribution correctly
+### ESM imports and worker deployment
 
-The v6 package is ESM-only. Replace default imports with namespace or named imports:
+In v6, the package ships `maplibre-gl.mjs` and drops the `maplibre-gl.js` and
+`maplibre-gl-csp.js` UMD bundles. Use named or namespace imports; direct browser
+imports need a `<script type="module">`.
 
-```ts
+```js
 import * as maplibregl from 'maplibre-gl';
-// or
-import {Map, setWorkerUrl} from 'maplibre-gl';
 ```
 
-For direct browser loading, use a module script and the `.mjs` distribution:
+Use an explicit major version in CDN imports, such as
+`maplibre-gl@^6.0.0/dist/maplibre-gl.mjs`. An unversioned v5 script URL or one
+using `@latest` can return a 404 and leave the map blank when it resolves to v6.
 
-```html
-<script type="module">
-  import {Map} from 'https://unpkg.com/maplibre-gl@^6.0.0/dist/maplibre-gl.mjs';
-</script>
-```
-
-The final v6 browser build resolves its ESM worker as a module URL, including for cross-origin CDN use, and does not require the old CSP-specific bundle or a `worker-src blob:` exception. In a bundled application, call `setWorkerUrl()` once because a bundler may not preserve the worker URL relationship.
-
-### Meet the runtime requirements
-
-V6 output targets ES2022 and requires WebGL 2. Update browsers and build tooling or transpile at the application boundary when needed. Handle unavailable WebGL through the map's `error` event.
+In a bundled app, call `setWorkerUrl()` once before creating maps, pointing to
+the emitted or self-hosted `maplibre-gl-worker.mjs` file.
 
 ```js
-map.on('error', handleMapError);
+import {setWorkerUrl} from 'maplibre-gl';
+
+setWorkerUrl('/assets/maplibre-gl-worker.mjs');
 ```
 
-In v5, put context settings under `canvasContextAttributes`; do not pass former top-level options such as `antialias` or `preserveDrawingBuffer`.
+For a direct worker URL, allow that URL in `worker-src` and drop the old UMD
+`blob:` allowance. A browser import from a cross-origin CDN starts the worker
+from a same-origin Blob URL and needs `blob:` in `worker-src`. Keep `data:` and
+`blob:` in `img-src`, including with a self-hosted worker.
+
+From 6.13.0, the worker bundle is self-contained and its default URL includes
+a versioned `v` query parameter. Remove `maplibre-gl-shared.mjs` and
+`maplibre-gl-shared-dev.mjs` from deployment copy steps when upgrading to
+6.13.0 or later: both are empty and deprecated, with removal planned for the
+next major version. Earlier shared-chunk deployment guidance is in the
+packaging reference.
+
+### Runtime and WebGL startup
+
+The v6 build targets ES2022. Transpile the dependency or update affected tooling
+if supporting older runtimes or tooling. Map creation requires WebGL 2.
+From 6.7.0, failure to create a WebGL 2 context makes the `Map` constructor
+throw `GPUInitializationError` synchronously; wrap construction in `try`/`catch`.
+
+### Listener subscriptions and event types
+
+`map.on()` returns a `Subscription`. Register each listener in a separate call
+and use the returned subscription's `unsubscribe()` to remove it.
 
 ```js
-const map = new Map({
-  container: 'map',
-  canvasContextAttributes: {
-    antialias: true,
-    preserveDrawingBuffer: true,
-    failIfMajorPerformanceCaveat: true,
-    contextType: 'webgl2'
-  }
-});
+const subscription = map.on('moveend', onMoveEnd);
+map.on('zoomend', onZoomEnd);
+subscription.unsubscribe();
 ```
 
-### Do not chain event registration
+In v6, map events are class instances. Use `MapBoxZoomEvent` instead of
+`MapLibreZoomEvent`, and `MapSourceDataEvent | MapStyleDataEvent` instead of
+`MapDataEvent` for `data`, `dataloading`, and `dataabort`. Check `event.type`
+to distinguish variants in shared handlers.
+The events reference details typed event maps, custom events, and movement types.
 
-`Evented.on()` returns a `Subscription`, not the evented object. Register listeners separately and retain a subscription only when it must be removed.
+### Changed signatures and defaults
 
-```js
-const moveSubscription = map.on('move', onMove);
-map.on('zoom', onZoom);
-moveSubscription.unsubscribe();
-```
+In v6, call `source.setData(data)` with one argument: its `waitForCompletion`
+flag was removed, and `setData()` no longer returns the source for chaining.
+The source reference preserves the earlier update signatures and examples.
 
-In v6, discriminate event objects by `event.type`, not `instanceof`. Event classes and their generic maps are implementation-facing type structure, while the `type` field is the stable identification mechanism.
+The v6 `zoomLevelsToOverscale` default is `4`, which can change
+`queryRenderedFeatures()` results and polygon center label placement. Set
+`zoomLevelsToOverscale: undefined` to restore the previous behavior.
 
-### Stop depending on `Map` inheritance
+Replace direct uses of `map.transform` with public map methods and update code
+that relied on the removed `transform.getMatrixForModel()`. `Map` extends
+`Evented` directly and forwards its public camera methods to a composed `Camera`.
 
-V6 `Map` composes a `Camera` and forwards its public API; it no longer extends `Camera`. Replace inheritance checks and access to `map.transform` with public map methods. `transform.getMatrixForModel` is removed.
+The paint and layout getters and setters now use actual property types in
+TypeScript. Update callers that relied on unrestricted names or values.
 
-### Update GeoJSON source calls
+### Missing images and custom rendering
 
-`GeoJSONSource.setData()` accepts only the data argument and no longer returns the source. Remove the old completion flag and method chains:
-
-```js
-source.setData(nextData);
-```
-
-Nested objects in GeoJSON properties now round-trip as objects and use the internal `__$json__` serialized prefix. Do not depend on the former unsupported representation.
-
-### Resolve missing style images with the resolver
-
-A `styleimagemissing` listener cannot satisfy the current request by calling `addImage()` in v6. Register a synchronous or asynchronous resolver; an asynchronous resolver must add the image before its promise settles.
+In v6, `styleimagemissing` only reports a missing image. Register a synchronous
+or asynchronous resolver with `map.setMissingStyleImageResolver()`. It receives
+the image ID as a string; add the image before an asynchronous resolver settles.
 
 ```js
 map.setMissingStyleImageResolver(async (id) => {
-  const image = await generateImage(id);
-  map.addImage(id, image);
+    const image = await loadImageForId(id);
+    map.addImage(id, image);
 });
 ```
 
-Keep `styleimagemissing` only for observing images that remain unresolved.
+Replace `#pragma mapbox` with `#pragma maplibre` in custom shaders using those
+directives. Icon offsets no longer scale with icon size; check styles combining
+`icon-offset` and `icon-size`.
 
-### Rename promoted APIs and shader directives
+### Text shaping and drag rotation migrations
 
-The v5 `experimentalZoomLevelsToOverscale` option becomes `zoomLevelsToOverscale` in v6. Because slicing can change rendering and `queryRenderedFeatures()` results, set it explicitly to `undefined` when retaining the former overscaling behavior is important.
+From 6.9.0, Arabic and Hebrew labels render without an RTL text plugin.
+`setRTLTextPlugin()` and `getRTLTextPluginStatus()` are deprecated; shaping also
+improves for complex scripts such as Devanagari, Khmer, and Burmese.
 
-```js
-const map = new Map({
-  container: 'map',
-  zoomLevelsToOverscale: undefined
-});
-```
+In 6.15.0, replace deprecated `aroundCenter` with
+`dragRotate: {around: 'center', movement: 'circular'}`. Use `movement: 'linear'`
+for linear drag motion or `dragRotate: {around: 'pointer'}` to rotate and tilt
+around the point under the pointer.
 
-Replace `#pragma mapbox` with `#pragma maplibre` in shared shader code.
+## Source updates and tile loading
 
-## High-value current APIs
+Set `encoding: 'mlt'` on a vector source using MapLibre Tiles encoding.
+From 6.16.0, MLT requests include an `Accept` header based on client MLT capabilities.
 
-### Transform requests asynchronously
+In 6.17.0, the experimental vector source option `sparse: true` fills missing
+tiles by slicing an ancestor tile.
 
-`setTransformRequest` accepts an async callback. Return `RequestParameters.referrerPolicy` when tile requests require a particular referrer policy.
+From 6.12.0, `setData()` supersedes pending results from earlier URL loads and
+`updateData()` calls; removing a source discards its waiting updates. From
+6.16.0, re-adding a feature in a later `updateData()` call prevents an earlier
+queued edit to that feature from carrying over.
 
-```js
-map.setTransformRequest(async (url) => ({
-  url,
-  referrerPolicy: 'no-referrer'
-}));
-```
+`GeoJSONSource.getClusterOptions()` returns `cluster`, `clusterMaxZoom`, and
+`clusterRadius`. From 6.20.0, clusters at the antimeridian are drawn and counted
+once. See the source reference for promoted IDs and cluster refresh behavior.
 
-### Use whole-layer opacity deliberately
+Pass `{image}` to `ImageSource.updateImage()` to replace the source image without
+a network request. The image can be an `HTMLImageElement`, `HTMLCanvasElement`,
+`ImageBitmap`, or `ImageData`.
+An image source can omit `url` to start empty and be populated with `updateImage()`.
+Experimental `ImageSource.setWarp()` accepts `'auto'`, `'perspective'`, or `'flat'`.
 
-`fill-layer-opacity` and `line-layer-opacity` composite uniformly across a complete layer. `line-layer-opacity` avoids opacity accumulation at overlapping line geometry; alpha embedded in `line-color` still stacks.
+## Styling, global state, and text
 
-```js
-paint: {'line-layer-opacity': 0.5}
-```
+### Opacity, blend modes, and feature expressions
 
-### Type application events intentionally
+`fill-layer-opacity` and `line-layer-opacity` apply opacity to the composited
+layer. Use `line-layer-opacity` to keep overlapping lines from darkening at
+intersections. Overlapping strokes still compound `line-opacity` and alpha in
+`line-color`; the prerelease change to `line-opacity` was reverted for 6.0.0.
 
-For v5 TypeScript projects, declaration-merge `MapEventType` to define application events. Newer typed event-name checks may require explicit casts for names outside the map event map.
+`fill-layer-blend`, `line-layer-blend`, and `raster-layer-blend` control blending
+with layers below. Version 6.20.0 completes W3C blend mode support and lets
+`fill-extrusion-opacity` use data expressions for per-feature opacity.
 
-```ts
-declare module 'maplibre-gl' {
-  interface MapEventType {
-    'app:ready': {type: 'app:ready'; payload: string};
-  }
-}
+`line-dasharray` can select dash patterns from feature properties. Wrap arrays
+returned by `match` in `literal`. `line-cap`, `line-miter-limit`, and
+`line-round-limit` also accept per-feature expressions.
 
-map.fire('app:ready' as any);
-```
+Styles accept CSS `oklab()` and `oklch()` colors. Use `interpolate-oklab` or
+`interpolate-oklch` for interpolation in the corresponding color space.
 
-### Feed decoded images directly
+### Global state and font configuration
 
-When an overlay is already decoded, pass an `HTMLImageElement`, `HTMLCanvasElement`, `ImageBitmap`, or `ImageData` to `ImageSource.updateImage()` in `{image}` to avoid another network request.
+Supported layout properties, `layout.visibility`, `sky`, `light`, and
+`projection.type` can read `global-state`. From 6.14.0, pass `globalState` when
+constructing a map or setting its style to override defaults for supplied keys.
+Transitionable paint, light, and sky properties reading `global-state` animate
+from their prior value when the state changes.
 
-```js
-map.getSource('overlay').updateImage({image: decodedImage});
-```
+Configure complex-script fonts through `font-faces`; read or update them with
+`map.getFontFaces()` and `map.setFontFaces()`. A style without a root `glyphs`
+URL renders locally and treats `text-font` as a fallback list. With a glyph URL,
+a missing glyph file or character also triggers a local rendering attempt.
 
-### Coordinate custom layers with projections
+## Camera, terrain, and map UI
 
-Use `getProjectionData` from the custom-layer render arguments rather than removed transform internals. During globe-to-Mercator transitions, read the live `defaultProjectionData.projectionTransition` value so custom drawing eases with built-in layers.
+`map.calculateAnchoredCameraOptions()` computes options that place a geographic
+location at a chosen screen position while leaving the current view in place.
+Use `absolutePadding: true` with `cameraForBounds()` or `fitBounds()` to treat
+the supplied `padding` as the total persistent padding.
 
-## Diagnostic checklist
+On the globe, `map.unproject()` clamps points beyond the visible globe to the
+horizon. From 6.9.1, `map.project()` places locations behind the camera outside
+the viewport, also moving their DOM markers and popups off-screen.
 
-When code compiles but behaves differently after an upgrade, check these areas before adding workarounds:
+`map.queryTerrainElevation(lngLat)` returns actual terrain altitude. Subtract
+the altitude at a reference point for relative height. With terrain enabled,
+`map.project()` and `map.queryTerrainElevation()` use elevations consistent
+with the rendered terrain surface.
 
-1. Confirm whether the application is on v5 or v6 and whether the consuming toolchain supports ESM and ES2022.
-2. Check worker URL handling separately for direct browser ESM and bundler output.
-3. Inspect listener return values, event names, and event discrimination.
-4. Check whether overscaling, projection, or camera snapping changed the queried or displayed geometry.
-5. Validate source updates, nested GeoJSON properties, terrain configuration, and custom source handling.
-6. Distinguish whole-layer opacity from color alpha and built-in projection data from custom matrix assumptions.
-7. Read the topic reference before changing APIs; several corrections remove the need for older compatibility workarounds.
+The experimental `CustomLayerInterface.renderToTerrainTile` hook drapes custom
+drawing over terrain; `terrainTileRevision` signals drawing changes. The
+`prerender` options expose `renderTerrainHeightMap` for placing objects on terrain
+on the GPU. Experimental `addProjection()` and `removeProjection()` manage
+custom planar coordinate reference systems with their own quad tile grids.
+
+Use `new GeolocateControl({trackUserLocation: true, zoomToUserAccuracy: false})`
+to follow position updates without adjusting zoom to reported accuracy.
+`outofmaxbounds` requires `trackUserLocation: true`.
+
+Default draggable markers support keyboard focus: arrow keys move one pixel,
+or ten with Shift. Applications manage focus and keyboard interaction for custom
+marker elements. Popup `padding` keeps popups away from map-container edges.
+
+Attribution sanitization preserves only allowed HTML tags and attributes, so
+previously rendered custom markup can be stripped. Use `setTrustedTypesPolicy`
+to configure the library's policy on pages enforcing Trusted Types.

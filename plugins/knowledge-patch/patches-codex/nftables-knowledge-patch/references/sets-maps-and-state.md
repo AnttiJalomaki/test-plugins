@@ -1,132 +1,184 @@
 # Sets, maps, and state
 
-Use this reference when declaring containers, selecting objects, updating sets
-from rules, or preserving state across replication.
+## Container types and declarations
 
-## `typeof` sets and maps (1.1.2)
+### Selectors in `typeof` declarations (1.1.2)
 
-Maps can derive an NFQUEUE-number value type with `: queue` and select the queue
-from a concatenated key:
+The parser requires `typeof` to use selectors that can be serialized. JSON set and map type declarations now support `typeof` selectors as well.
 
-```nft
-map get_queue_id {
-    typeof ip saddr . ip daddr . tcp dport : queue
-    elements = { 127.0.0.1 . 127.0.0.2 . 22 : 2 }
-}
-queue flags bypass to ip saddr . ip daddr . tcp dport map @get_queue_id
-```
+### Set and map redeclaration checks (1.1.4)
 
-JSON input can use `typeof` for set and map types. A JSON concatenation must
-contain at least two expressions, and stateful statements are permitted only on
-set elements. Text input rejects non-serializable `typeof` expressions.
+Redeclarations under the same name must agree on the container kind and declared types. For example, `set z` against an existing data map named `z` reports `Cannot merge set with existing datamap of same name`.
 
-## Intervals, auto-merge, and lookup (1.1.2, 1.1.5)
+### Set and map element type checks (1.1.4-update-2)
 
-Auto-merge applies only to singleton interval sets and skips elements with a
-timeout or expiration. Timed adjacent intervals remain separate.
+`nft` checks element keys against the set or map's declared key type and map values against the map's declared value type.
 
-`get element` returns the containing interval from an interval set or map.
-`reset element` also works on interval objects:
+### Interval flags must agree when merging sets or maps (1.1.2-update-2)
 
-```console
-nft get element x y '{ 1.1.1.2 }'
-nft reset element inet filter intervalset '{ 1.2.3.4 }'
-```
+The evaluator rejects a merge between an interval set or map and a non-interval one. The declarations must agree on `flags interval`.
 
-Concatenated-set range aggregation retains the correct datatype.
+## Map values and lookup expressions
 
-## Listing and deleting containers (1.1.2, 1.1.4)
+### Queue numbers as map values (1.1.2)
 
-Normal set listings append the current element count to the configured maximum:
+Use `queue` as the value selector in a `typeof` declaration, then pass the map lookup to the `queue` statement.
 
 ```nft
-size 65535 # count 1
-```
-
-Elements containing mappings, timeouts, comments, counters, quotas, or limits
-are printed on one line. Parsers must not require the older multiline shape.
-
-Named maps can be deleted by handle:
-
-```nft
-delete map t handle 4000
-```
-
-## Timeout-enabled maps and object selection (1.0.6.1)
-
-Timeout-enabled maps accept `gc-interval`:
-
-```nft
-map sessions {
-    type ipv4_addr : verdict
-    flags timeout
-    timeout 10m
-    gc-interval 30s
+table inet t {
+    map get_queue_id {
+        typeof ip saddr . ip daddr . tcp dport : queue
+        elements = { 127.0.0.1 . 127.0.0.1 . 22 : 1 }
+    }
+    chain test {
+        queue flags bypass to ip saddr . ip daddr . tcp dport map @get_queue_id
+    }
 }
 ```
 
-Object-reference maps may use `typeof` keys and contain conntrack helpers,
-timeouts, or expectations. A rule can select one of those objects:
+### Constants in set lookup keys (1.0.6.1)
+
+A packet expression can be concatenated with a constant in a lookup key, including a host-endian constant. For a set `pairs` of type `mark . mark`, use `meta mark . 0x1 @pairs`.
+
+### Variables in map expressions (1.0.6.1)
+
+A map expression can reference a ruleset variable holding its entries.
 
 ```nft
-ct helper ftp-standard {
-    type "ftp" protocol tcp
-    l3proto ip
-}
-map helpers {
-    type inet_service : ct_helper
-    elements = { 21 : "ftp-standard" }
-}
-ct helper set tcp dport map @helpers
+define marks = { 22 : 0x1, 443 : 0x2 }
+meta mark set tcp dport map $marks
 ```
 
-## Dynamic packet-path updates (1.1.6-guide)
+## Interval merging, ranges, and lookups
 
-A set updated from packet-path rules needs bounded storage:
+### Auto-merge eligibility and timeouts
 
-- declare a maximum `size`;
-- declare a `timeout`;
-- state the `dynamic` and `timeout` capabilities explicitly;
-- do not combine `dynamic` with `interval`;
-- choose a `gc-interval` short enough that expired entries do not exhaust the
-  set before collection.
+**1.1.2:** `auto-merge` requires a non-concatenated interval set. In 1.1.2 it skips elements with a timeout or expiration.
+
+**1.1.3:** With `auto-merge` enabled, intervals with different timeouts can merge again.
+
+### Concatenated set ranges during netlink overruns (1.1.3)
+
+This release fixes incorrect ranges in sets with concatenated keys when a netlink message overruns.
+
+### Concatenated set range aggregation preserves key types (1.1.5)
+
+When aggregating ranges in a set with concatenated keys, nftables uses the declared key type for the resulting ranges.
+
+### Lookup and reset of interval elements
+
+**1.1.2:** `get element` returns the interval containing the lookup key, including its value for a map. `reset element` also accepts a key inside an interval to reset element state.
+
+```sh
+nft 'get element x y { 1.1.1.2 }'
+nft 'reset element inet filter intervalset { 1.2.3.4 }'
+```
+
+**1.1.7:** `get element` now correctly resolves keys in open intervals.
+
+## Packet-path updates, capacity, and lifetime
+
+### Packet-path capacity and timeout requirements
+
+**1.1.6-guide:** Declare a `size` for set updates from rules using `add` or `update`. The `dynamic` and `interval` flags are mutually exclusive, and expired elements can occupy set capacity until garbage collection reclaims them.
 
 ```nft
-set recent_sources {
+set recent {
     type ipv4_addr
-    flags dynamic, timeout
-    timeout 5m
-    gc-interval 30s
-    size 65536
+    flags dynamic,timeout
+    size 65535
+    timeout 1m
+    gc-interval 10s
 }
 ```
 
-Expired elements consume capacity until garbage collection. A long collection
-interval can therefore block new insertions even though elements have expired.
+**nftables-reference-manual-current:** `update @recent { ip saddr }` requires timeout support on `recent`, which a declaration such as `timeout 1m` enables. Include `flags dynamic` if the update expression carries state, such as a per-element rate limit.
 
-## Replicating remaining lifetime (1.1.6-guide)
+### Garbage collection intervals for maps (1.0.6.1)
 
-An element can carry its configured `timeout` and its current remaining
-`expires` value. Restore both when replicating live state:
+Maps accept `gc-interval` to control how often expired entries are collected. A map with expiring entries can declare `timeout 10m; gc-interval 30s;`.
+
+### Restore remaining element lifetime (1.1.6-guide)
+
+When restoring a set or map with timeout support, use `expires` for the time remaining on an element and `timeout` for its configured lifetime.
+
+```sh
+nft 'add element inet filter blocked { 198.51.100.7 timeout 1h expires 12m }'
+```
+
+### Strict element creation and large batches
+
+**1.1.6-guide:** `create element` requires every supplied key to be new. For example, `nft 'create element inet filter blocked { 198.51.100.7, 198.51.100.8 }'` fails if either key is already present.
+
+**1.1.7:** `create element` works again in large netlink batches, including batches for large interval sets.
+
+### Set flushes in batches that add elements (1.1.6-update-2)
+
+When a batch flushes and repopulates a set, nftables skips any element update that the flush leaves empty.
+
+## Per-element state and meters
+
+### Stateful statements in definitions and JSON elements
+
+**1.1.2:** Only stateful statements are accepted in set and map definitions. The JSON parser also enforces this for set elements.
+
+**1.1.7:** A single set element can carry multiple stateful statements in JSON.
+
+### Stateful statements in anonymous verdict maps (1.0.6.1)
+
+Elements in anonymous verdict maps can carry stateful statements such as counters. The optimizer preserves those counters.
+
+### Quotas in sets (1.0.6.1)
+
+Set declarations can include quota statements to maintain a quota for each element.
+
+### Meter reuse and stable-branch compatibility
+
+**1.1.2:** A meter can use an existing metered set.
+
+**1.0.6.1:** This release reverts reuse of an existing metered set. Use a meter declaration that creates its own state when targeting 1.0.6.1.
+
+## Conntrack objects, ports, counts, and events
+
+### Duration literals in conntrack timeout policies (1.0.6.1)
+
+Conntrack timeout policies accept time units. For example, a TCP timeout object can use `policy = { established : 5m }`.
+
+### Conntrack object maps (1.0.6.1)
+
+Maps can return named `ct helper`, `ct timeout`, and `ct expectation` objects. Object maps also accept `typeof` key selectors, as in `typeof tcp dport : ct helper`, with entries such as `21 : "ftp_helper"`.
+
+### Conntrack expectation declarations (nftables-reference-manual-current)
+
+Declare `protocol`, `dport`, `timeout`, and `size` on a named expectation object. `l3proto` defaults to the table's family. Assign the object on the control connection with `ct expectation set`.
 
 ```nft
-add element inet filter recent_sources {
-    192.0.2.10 timeout 1h expires 12m
+table ip filter {
+    ct expectation related_data {
+        protocol udp;
+        dport 9876;
+        timeout 2m;
+        size 8;
+    }
+    chain input {
+        type filter hook input priority filter;
+        udp dport 9875 ct expectation set "related_data"
+    }
 }
 ```
 
-## Resetting attached state (1.1.6-guide)
+### Conntrack ports use the service datatype (1.0.6.1)
 
-`reset rules` clears rule-contained counters, quotas, and similar state at an
-optional family, table, or chain scope:
+Conntrack `proto-src` and `proto-dst` fields use `inet_service`, so a rule can match a service name with `ct original proto-dst https`.
 
-```nft
-reset rules inet filter input
-```
+### Connection limit objects (1.1.7)
 
-Resetting a set or map clears state attached to all elements without deleting
-the container:
+Connection limits can be defined as named stateful objects.
 
-```nft
-reset set inet filter recent_sources
-```
+### Conntrack state guard for connection counts (1.1.7)
+
+Place `ct state new` before `ct count` to evaluate the limit only on packets in the new conntrack state.
+
+### Conntrack event masks (nftables-reference-manual-current)
+
+Use `ct event set new,related,destroy` to restrict the events reported for the connection via ctnetlink to those event bits.

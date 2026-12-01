@@ -1,11 +1,10 @@
 # Loading and Server Rendering
 
-## Select background or blocking stale reloads
+## Loader freshness and cache lifetime
 
-A loader may use an object with `handler` and `staleReloadMode`. Stale
-successful matches reload in `'background'` mode by default, keeping the old
-`loaderData` visible. Set a loader to `'blocking'`, or configure router
-`defaultStaleReloadMode`, when navigation must await the replacement result.
+### Blocking stale loader reloads
+
+When a match already has successful but stale data, the default `'background'` mode keeps rendering it during revalidation. Set `staleReloadMode: 'blocking'` in the loader object to wait for fresh data, or set `defaultStaleReloadMode: 'blocking'` in `createRouter` to make that the router default.
 
 ```tsx
 export const Route = createFileRoute('/posts')({
@@ -16,45 +15,33 @@ export const Route = createFileRoute('/posts')({
 })
 ```
 
-`staleTime: Infinity` has a different purpose: it keeps data from becoming
-stale rather than selecting the behavior of a stale reload.
+### Preloads with zero loader cache time
 
-## Apply loader-cache defaults and opt-outs
+Set `gcTime: 0` with `shouldReload: false` to discard unloaded loader data and load again on re-entry or a loader-key change. Preloaded matches still use `preloadGcTime`, so the first navigation can reuse the preload without reloading.
 
-- Navigation results use `staleTime: 0` by default.
-- Preloads remain fresh for 30 seconds by default.
-- Unused cache entries are garbage-collected after 30 minutes by default.
-- `router.invalidate()` immediately reloads active routes and marks every
-  cached route stale.
+## Errors and not-found handling
 
-To discard data after a route unloads but still permit entry and dependency
-loads, combine `gcTime: 0` with `shouldReload: false`. The default
-`preloadGcTime` still allows a preload to survive until navigation.
+### Retrying a failed loader
 
-```tsx
-export const Route = createFileRoute('/posts')({
-  loaderDeps: ({ search }) => ({ page: search.page }),
-  loader: ({ deps }) => fetchPosts(deps),
-  gcTime: 0,
-  shouldReload: false,
-})
-```
+Use `onError` for route-loading errors and `onCatch` for errors caught by the router's `CatchBoundary`. In `errorComponent`, call `router.invalidate()` to rerun loaders and reset the boundary after a load failure. The `reset()` prop retries rendering the boundary's children.
 
-When an external cache should see and deduplicate every loader event, set
-router `defaultPreloadStaleTime: 0`.
+### Component-thrown not-found errors
 
-## Build a router-native SSR entry
+Throwing `notFound()` during render reaches the route's `notFoundComponent` without an explicit `routeId`.
 
-The standalone React SSR API is experimental. Export a shared router factory,
-then pass it and the web-standard `Request` to `createRequestHandler`. Hydrate
-on the client with `RouterClient`.
+### Primitive `beforeLoad` errors
+
+Error handling preserves primitive values thrown by `beforeLoad`, so handlers can receive a string or another primitive as the error value.
+
+## SSR entries, rendering, and hydration
+
+### Router SSR entries
+
+Share a router factory between the server and client. `createRequestHandler` takes a Web `Request` and prepares a handler that returns a promise for a Web `Response`. The SSR setup uses server memory history and transfers resolved loader data to `RouterClient` automatically.
 
 ```tsx
 // entry-server.tsx
-import {
-  createRequestHandler,
-  defaultRenderHandler,
-} from '@tanstack/react-router/ssr/server'
+import { createRequestHandler, defaultRenderHandler } from '@tanstack/react-router/ssr/server'
 import { createRouter } from './router'
 
 export function render({ request }: { request: Request }) {
@@ -66,62 +53,48 @@ export function render({ request }: { request: Request }) {
 // entry-client.tsx
 import { RouterClient } from '@tanstack/react-router/ssr/client'
 import { hydrateRoot } from 'react-dom/client'
+import { createRouter } from './router'
 
-const router = createRouter()
-hydrateRoot(document, <RouterClient router={router} />)
+hydrateRoot(document, <RouterClient router={createRouter()} />)
 ```
 
-The request handler returns a web-standard `Response`; Express and similar
-adapters must translate their native request and response at the boundary. The
-default renderer supplies server memory history and transfers resolved loader
-data. For explicit wrappers or providers, use `renderRouterToString` and render
-an explicit `RouterServer` child.
+Use `defaultStreamHandler` from the same server module to stream HTML and deferred loader data. Solid uses the corresponding `@tanstack/solid-router/ssr/server` and `@tanstack/solid-router/ssr/client` modules with `hydrate` from `solid-js/web`.
 
-## Stream markup and dehydration data
+### Custom SSR rendering
 
-Use `defaultStreamHandler` with the same request-handler setup to stream markup
-and dehydration data automatically. The lower-level alternative is
-`renderRouterToStream` with an explicit `RouterServer` child.
+To add server-side providers, pass your wrapped `RouterServer` as `children` to `renderRouterToStream` or `renderRouterToString`. The request handler supplies the current `request`, `responseHeaders`, and `router`.
 
 ```tsx
-import {
-  createRequestHandler,
-  defaultStreamHandler,
-} from '@tanstack/react-router/ssr/server'
+// entry-server.tsx
+import { createRequestHandler, renderRouterToStream, RouterServer } from '@tanstack/react-router/ssr/server'
+import { createRouter } from './router'
 
 export function render({ request }: { request: Request }) {
-  return createRequestHandler({ request, createRouter })(defaultStreamHandler)
+  return createRequestHandler({ request, createRouter })(({ request, responseHeaders, router }) =>
+    renderRouterToStream({
+      request,
+      responseHeaders,
+      router,
+      children: <RouterServer router={router} />,
+    }),
+  )
 }
 ```
 
-## Respect built-in serialization limits
+### SSR serialization
 
-SSR serialization round-trips `undefined`, `Date`, `Error`, and `FormData` in
-addition to ordinary JSON values. `Map`, `Set`, `BigInt`, and other complex
-values are not supported by default and require explicit handling. General
-serializer customization remains work in progress.
+SSR payload serialization supports `undefined`, `Date`, `Error`, and `FormData` by default. Values such as `Map`, `Set`, and `BigInt` may require a custom serializer.
 
-## Install hydrated configuration before matching
+### Suspense around the root document
 
-Custom router hydration runs before the first client route match. This allows
-hydrated request-specific configuration, including URL rewrites, to be in place
-before SSR hydration compares matches.
+*Source batch: `1.170.28`.*
 
-## Keep the document shell outside Suspense
+During server rendering and hydration, React Router omits its Suspense wrapper around root components that may render the HTML document.
 
-Since 1.170.28, root components that may render the HTML document are not
-wrapped in a Suspense boundary during SSR or hydration. The document shell
-therefore cannot itself suspend at the root.
+### Router hydration before initial matching
 
-## Transform SSR assets without duplicate styles
+The router runs its custom `hydrate` callback before computing the initial client route match. Use it to install request-specific URL rewrites before the client compares its matches with the server's.
 
-TanStack Start SSR accepts inline CSS manifests that hydrate without adding
-duplicate stylesheet links. `transformAssets` also supports runtime-selected
-inline CSS and opt-in CSS URL templates.
+### React Server Component imports
 
-## Defer selected hydration boundaries
-
-TanStack Start's compiler can split `Hydrate` boundaries, preload their
-generated client chunks, preserve server-rendered fallback HTML, and replay
-events that triggered interaction before hydration finished. This integration
-works with Vite and Rsbuild.
+Import `notFound` and `redirect` from `@tanstack/react-router` in React Server Component code. The package's `react-server` condition supplies server-safe implementations for use in server functions.

@@ -2,12 +2,22 @@
   "patch": "dioxus-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-07-31T09:06:13Z",
+  "built_at": "2026-12-01T01:36:27Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
+    "0.5": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "0.5.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.6": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -37,7 +47,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "0.7.3-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "0.7.4": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.7.4-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -47,7 +67,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "0.7.5-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "0.7.6": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.7.6-update-2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -57,17 +87,70 @@
       "codex": "gaps",
       "build": "included"
     },
-    "0.7.8": {
+    "0.7.7-update-2": {
       "kind": "versioned",
       "codex": "fully-known",
       "build": "omitted"
+    },
+    "0.7.8": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.7.8-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     },
     "0.7.9": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "release-supplemental": {
+    "0.7.9-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.8.0-alpha.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included",
+      "prerelease_stage": "alpha"
+    },
+    "0.7.10": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "0.8.0-alpha.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included",
+      "prerelease_stage": "alpha"
+    },
+    "dioxus-0.8.0-alpha.1-docs": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included",
+      "prerelease_stage": "alpha"
+    },
+    "0.7": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "architecture-internals": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "architecture-internals-2": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "docsite-beyond": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -82,54 +165,17 @@
       "codex": "gaps",
       "build": "included"
     },
-    "docsite-essentials-ui": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "docsite-essentials-misc": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
+    "docsite-essentials-ui": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "docsite-getting-started": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "docsite-guides-router": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "architecture-internals": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "site-nav-stubs": {
-      "kind": "unversioned",
-      "codex": "fully-known",
-      "build": "omitted"
-    },
-    "0.8.0-alpha.0": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "included",
-      "prerelease_stage": "alpha"
-    },
-    "0.8.0-alpha.1": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "included",
-      "prerelease_stage": "alpha"
-    },
-    "docsite-tutorial": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
-    },
-    "docsite-beyond": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -144,6 +190,11 @@
       "codex": "gaps",
       "build": "included"
     },
+    "docsite-guides-router": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "docsite-guides-testing-tips": {
       "kind": "unversioned",
       "codex": "gaps",
@@ -154,7 +205,7 @@
       "codex": "gaps",
       "build": "included"
     },
-    "architecture-internals-2": {
+    "docsite-tutorial": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -163,9 +214,36 @@
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "release-supplemental": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "site-nav-stubs": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-10-dioxus-release-notes-alpha": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included",
+      "prerelease_stage": "alpha"
+    },
+    "2026-11-dioxus-release-notes-alpha": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included",
+      "prerelease_stage": "alpha"
     }
   },
   "retire_candidates": [
-    "0.7.8"
+    "0.7.7-update-2"
   ]
 }

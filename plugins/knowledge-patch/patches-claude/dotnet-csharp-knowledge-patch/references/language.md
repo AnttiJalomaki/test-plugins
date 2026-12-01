@@ -1,110 +1,201 @@
 # Language Features and Compiler Compatibility
 
-The items in this reference are attributed to `10.0-guides` unless a different
-batch is named.
+## Public API compatibility
 
-## Extension Members
+### Ref return compatibility
 
-C# 14 extension blocks can add instance properties and methods, static properties
-and methods, and operators to an extended type. A block with a named receiver
-defines instance members; omit the receiver name to define static members.
+An ordinary nonvirtual method can change a `ref readonly` return to `ref` compatibly. Changing a virtual or interface method from `ref readonly` to `ref` is breaking, as is changing any writable `ref` return to `ref readonly`.
+
+### Ref readonly parameter compatibility
+
+Changing a `ref` parameter to `ref readonly` preserves explicit `ref` calls. Changing an `in` parameter to `ref readonly` can break builds that treat warnings as errors because callers that omitted `in` now get a warning.
+
+### Added fields in public-field-only structs
+
+Adding any instance field to a struct with only public fields or no fields can break callers that initialize a local field by field. Already compiled callers using `[SkipLocalsInit]` can leave the added field uninitialized, so initialize the whole local with `default` before assigning individual fields.
+
+### Moving optional defaults to a new overload
+
+When adding an overload, you can move the existing default to the new overload to avoid ambiguity. For example, evolve `M(int a = 1)` into `M(int a)` and `M(int a = 1, int b = 2)` so `M()` still compiles and existing binaries keep their original target.
+
+### Union case compatibility
+
+Adding a union case makes switches that covered all the original cases non-exhaustive and can make existing compiled switch expressions throw on the new value. Removing a case removes its constructor, breaking callers that use it.
+
+### Extension method migration
+
+Moving a C# 14 extension method from a `this` parameter declaration into an `extension` block preserves source and binary compatibility when the callable signature stays the same.
+
+## Span binding, lambdas, and partial declarations
+
+### Span extension method receivers (`10.0-guides`)
+
+C# 14 can infer `T` and convert an array to `ReadOnlySpan<T>` when binding a span extension method. The new conversions can also change which overload an existing call selects.
 
 ```csharp
-public static class SequenceExtensions
+int first = new[] { 42 }.FirstItem();
+
+static class SpanExtensions
 {
-    extension<T>(IEnumerable<T> source)
+    public static T FirstItem<T>(this System.ReadOnlySpan<T> items) => items[0];
+}
+```
+
+### Modifiers on inferred lambda parameters (`10.0-guides`)
+
+Lambda parameters with inferred types can use `scoped`, `ref`, `in`, `out`, or `ref readonly`. Use explicitly typed parameters for a lambda with `params`.
+
+```csharp
+TryParse<int> parse = (text, out value) => int.TryParse(text, out value);
+delegate bool TryParse<T>(string text, out T value);
+```
+
+### Partial constructors and events (`10.0-guides`)
+
+Each partial instance constructor or event requires one defining declaration and one implementing declaration. Put any `this(...)` or `base(...)` initializer on the implementing constructor, and pair a field-like event declaration with an implementation that defines both `add` and `remove`.
+
+```csharp
+partial class Counter
+{
+    public partial Counter();
+    public partial event System.Action Changed;
+}
+
+partial class Counter
+{
+    private System.Action? _changed;
+    public int Value { get; }
+    public partial Counter() : this(0) { }
+    private Counter(int value) => Value = value;
+
+    public partial event System.Action Changed
     {
-        public bool IsEmpty => !source.Any();
+        add => _changed += value;
+        remove => _changed -= value;
     }
 }
 ```
 
-Keep the receiver form aligned with the kind of member being added; changing from a
-named to an unnamed receiver changes the extension surface from instance to static.
+## Visual Basic overload and constraint compatibility
 
-## Field-Backed Properties
+### Visual Basic runtime API compatibility (`10.0`)
 
-The contextual `field` token refers to a compiler-synthesized backing field. It lets
-an accessor add validation or transformation without declaring a separate field.
+The Visual Basic compiler enforces the `unmanaged` constraint from referenced APIs and honors `OverloadResolutionPriorityAttribute` when selecting an overload.
+
+## Collections, unions, and closed hierarchies
+
+### Collection expression arguments
+
+> **Prerelease (`net-and-c-csharp-whats-new-current`):** This guidance may change before stable release.
+
+Put `with(...)` first in a collection expression to pass arguments to its target type's constructor or factory method. For example, a set can receive its comparer inline.
 
 ```csharp
-public string Message
+HashSet<string> names = [with(StringComparer.OrdinalIgnoreCase), "Ada", "ADA"];
+```
+
+### Union types
+
+> **Prerelease (`net-and-c-csharp-whats-new-current`):** This guidance may change before stable release.
+
+Declare the case types with `union` and assign a case value through its implicit conversion. A `switch` expression can cover the union by matching each case type, and the runtime exposes `UnionAttribute` and `IUnion` starting in .NET 11 Preview 5.
+
+```csharp
+Pet pet = new Dog("Rex");
+string name = pet switch
 {
-    get;
-    set => field = value ?? throw new ArgumentNullException(nameof(value));
+    Cat cat => cat.Name,
+    Dog dog => dog.Name,
+};
+
+public record class Cat(string Name);
+public record class Dog(string Name);
+public union Pet(Cat, Dog);
+```
+
+### Closed hierarchies
+
+> **Prerelease (`net-and-c-csharp-whats-new-current`):** This guidance may change before stable release.
+
+A `closed` class is implicitly abstract and permits direct subclasses only in its declaring assembly. To check a `switch` for exhaustiveness through multiple levels of descendants, apply `closed` to each intermediate class you want the compiler to look through.
+
+```csharp
+string Describe(GateState state) => state switch
+{
+    Closed => "closed",
+    Open(var percent) => $"{percent}% open",
+};
+
+public closed record class GateState;
+public record class Closed : GateState;
+public record class Open(float Percent) : GateState;
+```
+
+## Extension members and loop control
+
+### Extension indexers
+
+> **Prerelease (`net-and-c-csharp-whats-new-current`):** This guidance may change before stable release.
+
+Declare an instance indexer inside an `extension` block with a named receiver. Callers use the usual `receiver[index]` syntax.
+
+```csharp
+using System.Collections.Generic;
+using System.Linq;
+
+IEnumerable<int> numbers = Enumerable.Range(1, 3);
+int third = numbers[2];
+
+public static class SequenceIndexer
+{
+    extension(IEnumerable<int> sequence)
+    {
+        public int this[int index] => sequence.ElementAt(index);
+    }
 }
 ```
 
-If the containing type already declares an identifier named `field`, use `@field` or
-`this.field` when referring to that existing member.
+### Labeled `break` and `continue`
 
-## First-Class Span Conversions
+> **Prerelease (`net-and-c-csharp-whats-new-current`):** This guidance may change before stable release.
 
-C# 14 adds implicit conversions among arrays, `Span<T>`, and `ReadOnlySpan<T>`. Span
-types also participate more naturally as extension receivers, in composed
-conversions, and in generic type inference.
-
-These rules can cause overload resolution to choose a different candidate after a
-language-version upgrade. Recompile and test calls where array, span, and read-only
-span overloads coexist; add an explicit conversion when the intended overload must
-remain fixed.
-
-## Unbound Generic Types in `nameof`
-
-`nameof` accepts an unbound generic type, so the following expression does not need a
-type argument and evaluates to `"List"`:
+Put a label directly on an enclosing loop or `switch` to target it with `break label;`, or on an enclosing loop to target it with `continue label;`. Style rule `IDE0410` flags Boolean-flag and `goto` patterns that labeled jumps can replace.
 
 ```csharp
-string name = nameof(List<>);
+outer: for (int row = 0; row < 3; row++)
+{
+    for (int column = 0; column < 3; column++)
+    {
+        if (row == 0)
+            continue outer;
+        if (row == column)
+            break outer;
+    }
+}
 ```
 
-## Modifiers on Implicitly Typed Lambda Parameters
+## Pointer operations and memory safety
 
-Simple lambda parameters can use `scoped`, `ref`, `in`, `out`, or `ref readonly`
-without explicit parameter types. `params` still requires an explicitly typed
-parameter list.
+### Pointer operations outside an unsafe context
+
+> **Prerelease (`net-and-c-csharp-whats-new-current`):** This guidance may change before stable release.
+
+With `<LangVersion>preview</LangVersion>`, you can declare pointers, take a variable's address with `&`, pin variables with `fixed`, convert `stackalloc` to a pointer, and apply `sizeof` to unmanaged types outside an `unsafe` context. Dereferencing, pointer member access, pointer indexing, and calling a function pointer still require an `unsafe` context.
+
+### Unsafe expressions
+
+> **Prerelease (`net-and-c-csharp-whats-new-current`):** This guidance may change before stable release.
+
+Use `unsafe(expression)` for a single expression that requires an unsafe context, including in an initializer or `catch` filter. Enable `<LangVersion>preview</LangVersion>` and `<AllowUnsafeBlocks>true</AllowUnsafeBlocks>`.
 
 ```csharp
-TryParse<int> parse = (text, out result) => int.TryParse(text, out result);
+int value = 42;
+int* pointer = &value;
+System.Console.WriteLine(unsafe(*pointer));
 ```
 
-## Partial Constructors and Events
+### Memory safety at member boundaries
 
-Instance constructors and events can be partial. Each member must have exactly one
-defining declaration and one implementing declaration.
+> **Prerelease (`net-and-c-csharp-whats-new-current`):** This guidance may change before stable release.
 
-- Only the implementing constructor may specify a `this()` or `base()` initializer.
-- The implementing declaration of a partial event supplies the `add` and `remove`
-  accessors for the defining field-like event.
-
-Use these constraints when generating declarations across files; two defining or two
-implementing declarations are invalid.
-
-## User-Defined Compound Assignment
-
-C# 14 supports user-defined compound assignment operators. A type can provide
-dedicated compound-assignment behavior instead of relying only on the corresponding
-binary operator. Review mutation and conversion semantics when both forms exist; the
-compound operation need not merely be an expansion to the binary operation.
-
-## Null-Conditional Assignment
-
-The null-conditional operators `?.` and `?[]` can appear on the left side of simple
-and compound assignments. The right side is evaluated only when the receiver is
-non-null.
-
-```csharp
-customer?.Order = GetCurrentOrder();
-customer?.Balance += payment;
-```
-
-The increment and decrement forms `++` and `--` remain unsupported on a
-null-conditional target.
-
-## Visual Basic Runtime-API Compatibility
-
-In batch `10.0`, the Visual Basic compiler interprets and enforces `unmanaged`
-generic constraints and respects `OverloadResolutionPriorityAttribute`. This enables
-span-oriented overload selection and resolves ambiguities consistently with newer
-runtime APIs. Recompile Visual Basic consumers when library overloads depend on these
-metadata contracts.
+The preview compiler recognizes `safe` on `extern` members and explicit-layout fields. The assembly opt-in via `System.Runtime.CompilerServices.MemorySafetyRulesAttribute` and enforcement of `unsafe` at call sites are still pending.

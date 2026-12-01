@@ -1,40 +1,38 @@
 # Security, buttons, and direct integration
 
-Use this reference for CSP nonces, supported button borders, and ECv2 keys in
-direct integrations.
+## CSP nonce for injected elements
 
-## CSP nonces for injected elements
-
-`PaymentOptions` accepts a `nonce`.
+Pass the current page’s Content Security Policy nonce as `PaymentOptions.nonce`
+when constructing the client. The client applies it to every dynamically injected
+`<script>` and `<style>` element.
 
 ```js
-const paymentOptions = {
-  nonce: cspNonce,
-};
+function createPaymentsClient(cspNonce) {
+  return new google.payments.api.PaymentsClient({
+    environment: "TEST",
+    nonce: cspNonce,
+  });
+}
 ```
 
-When the nonce is provided, it is applied to every dynamically injected
-`<style>` and `<script>` element.
+## Dynamic button border
 
-## Supported button border configuration
+Set `ButtonOptions.borderButtonType` on the options passed to `createButton()`
+to control the border treatment. The border is drawn inset so it stays visible
+while loading and leaves the inner content size intact.
 
-`ButtonOptions` passed to `createButton()` accepts `borderButtonType`. This
-exposes border selection through the supported button configuration.
+[Button options](https://developers.google.com/pay/api/web/reference/request-objects#ButtonOptions)
 
-No `borderButtonType` values are specified here.
+## Sandboxed checkout iframe
 
-## ECv2 direct-integration keys
+A web checkout can embed the payment integration in a sandboxed iframe that
+isolates its scripts from the parent DOM.
 
-For `DIRECT` integrations, ECv2 permits a static, long-lived Google signing
-key. The key only needs updating every ten years.
+[Sandboxed iframe setup](https://developers.googleblog.com/en/google-pay-inside-sandboxed-iframe-for-pci-dss-v4-compliance)
 
-## Implementation checklist
+## ECv2 signing key for direct integrations
 
-- Put the CSP nonce in `PaymentOptions.nonce`.
-- Account for the nonce on every dynamically injected `<style>` and `<script>`
-  element.
-- Pass `borderButtonType` through the `ButtonOptions` supplied to
-  `createButton()`.
-- Do not invent border values that are not documented here.
-- For a `DIRECT` integration using ECv2, preserve the documented ten-year
-  signing-key update interval.
+ECv2 lets `DIRECT` integrations use a long-lived signing key from the payment
+service that only needs updating every ten years.
+
+[Payment data cryptography](https://developers.google.com/pay/api/web/guides/resources/payment-data-cryptography)

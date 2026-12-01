@@ -2,95 +2,130 @@
 
 ## Experimental containment modes
 
-`polygonToCellsExperimental` (since 4.2.0) uses a more memory-efficient
-algorithm and supports four ways to decide whether a cell belongs in the
-result.
+Since 4.2.0, use `polygonToCellsExperimental` to cover a polygon by cell
+centers, fully contained cells, cells overlapping it at any point, or cells
+whose bounding boxes overlap it.
 
-| Semantic mode | C flag | Numeric value | Python and DuckDB value |
-| --- | --- | ---: | --- |
-| Cell center inside | `CONTAINMENT_CENTER` | 0 | `center` |
-| Cell fully inside | `CONTAINMENT_FULL` | 1 | `full` |
-| Any cell overlap | `CONTAINMENT_OVERLAPPING` | 2 | `overlap` |
-| Cell bounding-box overlap | `CONTAINMENT_OVERLAPPING_BBOX` | 3 | `bbox_overlap` |
+| Coverage | C flag | Value |
+| --- | --- | --- |
+| Cell centers | `CONTAINMENT_CENTER` | 0 |
+| Fully contained cells | `CONTAINMENT_FULL` | 1 |
+| Cells overlapping at any point | `CONTAINMENT_OVERLAPPING` | 2 |
+| Cells whose bounding boxes overlap | `CONTAINMENT_OVERLAPPING_BBOX` | 3 |
 
-`center` is the default for the Python and DuckDB bindings.
+The public `ContainmentMode` enum is available from `<h3api.h>` for this C
+operation (since 4.2.1).
 
-JavaScript example:
+### C sizing and allocation
 
-```js
-const polygon = [
-  [37.813319, -122.408987],
-  [37.719806, -122.354474],
-  [37.815157, -122.479877]
-];
-
-const cells = h3.polygonToCellsExperimental(
-  polygon,
-  7,
-  h3.POLYGON_TO_CELLS_FLAGS.containmentOverlapping
-);
-```
-
-### Binding names
-
-| Binding | API |
-| --- | --- |
-| JavaScript | `polygonToCellsExperimental` |
-| Java | `polygonToCellsExperimental`; `polygonToCellExperimentalAddresses` for string indexes |
-| Python | `h3shape_to_cells_experimental(h3shape, res, contain=...)` |
-| Go | `PolygonToCellsExperimental` |
-| DuckDB | WKT/WKB variants such as `h3_polygon_wkt_to_cells_experimental` |
-
-The experimental polygon functions are not exposed through the `h3` CLI.
-
-## C allocation contract
-
-The C API is a two-call operation:
+Call `maxPolygonToCellsSizeExperimental` with the same polygon, resolution,
+and flag to obtain an upper bound. Allocate a zeroed `H3Index` buffer and
+pass its capacity in elements to `polygonToCellsExperimental`. Both calls
+return `E_SUCCESS` on success. The caller frees the returned buffer in this
+example (4.2.0):
 
 ```c
-H3Error maxPolygonToCellsSizeExperimental(
-    const GeoPolygon *polygon,
-    int res,
-    uint32_t flags,
-    int64_t *out
-);
+#include <stdlib.h>
+#include <h3api.h>
 
-H3Error polygonToCellsExperimental(
-    const GeoPolygon *polygon,
-    int res,
-    uint32_t flags,
-    int64_t size,
-    H3Index *out
-);
+H3Index *cover(const GeoPolygon *polygon, int res, int64_t *capacity) {
+    const uint32_t mode = CONTAINMENT_OVERLAPPING;
+    if (maxPolygonToCellsSizeExperimental(polygon, res, mode, capacity) != E_SUCCESS)
+        return NULL;
+
+    H3Index *cells = calloc(*capacity, sizeof(*cells));
+    if (cells == NULL)
+        return NULL;
+
+    if (polygonToCellsExperimental(polygon, res, mode, *capacity, cells) == E_SUCCESS)
+        return cells;
+
+    free(cells);
+    return NULL;
+}
 ```
 
-Call `maxPolygonToCellsSizeExperimental` first. Use exactly the same polygon,
-resolution, and flags for the fill operation. Allocate a zeroed `H3Index` array
-with the returned element count, then pass both the count and array to
-`polygonToCellsExperimental`.
+The sizing helper is exposed in C. The shell fill command is the center-based
+`h3 polygonToCells` (4.2.0).
 
-The size helper is C-specific. JavaScript, Java, Python, Go, and DuckDB do not
-expose it.
+### Binding argument and mode mapping
 
-`ContainmentMode`, the enum used by this API, is publicly declared in
-`h3api.h` (since 4.2.1). C consumers should include the public header rather
-than duplicate the enum declaration.
+The documented bindings take the mode in different forms (4.2.0):
 
-## Linked multi-polygon error handling
+- **Python:** `h3.h3shape_to_cells_experimental(shape, res, contain="overlap")`
+  accepts a `LatLngPoly` or `LatLngMultiPoly`. Valid modes are `center`
+  (default), `full`, `overlap`, and `bbox_overlap`.
+- **JavaScript:**
+  `h3.polygonToCellsExperimental(polygon, res, h3.POLYGON_TO_CELLS_FLAGS.containmentOverlapping)`
+  selects overlap. The optional fourth argument is `isGeoJson`.
+- **Java:** both `polygonToCellsExperimental` for numeric indexes and
+  `polygonToCellExperimentalAddresses` for strings take
+  `(points, holes, flags, res)`. Use
+  `PolygonToCellsFlags.containment_overlapping` for overlap.
+- **Go:** `h3.PolygonToCellsExperimental` takes
+  `(polygon, res, containmentMode, maxNumCellsReturn)`. Modes are
+  `h3.ContainmentCenter`, `h3.ContainmentFull`, `h3.ContainmentOverlapping`, and
+  `h3.ContainmentOverlappingBbox`.
+- **DuckDB:** `h3_polygon_wkt_to_cells_experimental` and
+  `h3_polygon_wkb_to_cells_experimental` accept `center`, `full`, `overlap`, or
+  `bbox_overlap` as their third argument. Append `_string` to either function
+  name for string indexes.
 
-`cellsToLinkedMultiPolygon` reports deterministic input failures (since 4.5.0):
+### Thin, degenerate, and very large polygons
 
-| Condition | Error |
+`maxPolygonToCellsSizeExperimental` can return a size estimate for very thin
+or degenerate polygons without the previously unbounded runtime. This
+includes polygons whose vertices all lie on the same latitude
+(2026-11-uber-h3-release-notes).
+
+The unreleased fix for `maxPolygonToCellsSize` avoids signed integer overflow
+when summing the input polygon's vertex counts (changelog).
+
+## C polygon outlines and ownership
+
+In H3 4.5.0, `cellsToMultiPolygon` is internal to the C library. C callers use
+the public `cellsToLinkedMultiPolygon` to convert cells to polygon outlines
+(changelog). The shell command `h3 cellsToMultiPolygon` converts cells to
+JSON or WKT outlines (4.2.0); see
+[CLI and build integration](cli-and-build-integration.md) for its input forms.
+
+### Conversion errors
+
+`cellsToLinkedMultiPolygon` returns explicit errors for these inputs
+(since 4.5.0):
+
+| Input | Error |
 | --- | --- |
-| An input cell is invalid | `E_CELL_INVALID` |
-| Input cells have mixed resolutions | `E_RES_MISMATCH` |
-| The input contains a duplicate cell | `E_DOMAIN` |
+| Invalid cells | `E_CELL_INVALID` |
+| Mixed resolutions | `E_RES_MISMATCH` |
+| Duplicate cells | `E_DOMAIN` |
 
-Check the returned error before consuming the linked structure. These cases no
-longer need to be treated as unspecified-output scenarios.
+Check the return code before using the output polygon.
 
-## Cleanup
+### Repeated cleanup
 
-`destroyLinkedMultiPolygon` is idempotent (since 4.5.0). Calling it twice on the
-same linked polygon is safe, so error and success paths can converge on one
-cleanup routine.
+`destroyLinkedMultiPolygon` is safe to call twice on the same linked
+multipolygon (since 4.5.0).
+
+## Python outline result type
+
+`h3.cells_to_h3shape(cells)` returns a `LatLngPoly` when the outline is a single
+polygon and a `LatLngMultiPoly` otherwise. Pass `tight=False` to always get a
+`LatLngMultiPoly` (regions-api).
+
+```python
+import h3
+
+outline = h3.cells_to_h3shape(["872830828ffffff", "87283082effffff"], tight=False)
+```
+
+## Area and latitude precision
+
+`cellAreaRads2`, `cellAreaKm2`, and `cellAreaM2` correct an underestimate for
+cells that cross the antimeridian. At resolutions 12 and finer, affected
+areas could previously be several percent too small
+(2026-11-uber-h3-release-notes).
+
+`cellToLatLng` and `cellToBoundary` return latitudes accurate to within a few
+units in the last place, including near the poles
+(2026-11-uber-h3-release-notes).

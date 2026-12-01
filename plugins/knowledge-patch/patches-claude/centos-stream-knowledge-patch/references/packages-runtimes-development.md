@@ -1,134 +1,199 @@
 # Packages, runtimes, and development
 
-## Contents
+## Package selection and application stacks
 
-- [Distribution and application baselines](#distribution-and-application-baselines)
-- [Databases and web proxies](#databases-and-web-proxies)
-- [Compilers, runtimes, and native libraries](#compilers-runtimes-and-native-libraries)
-- [Package and infrastructure migrations](#package-and-infrastructure-migrations)
-- [DNF and repositories](#dnf-and-repositories)
-- [RPM signing, specs, and builds](#rpm-signing-specs-and-builds)
+### Non-modular package selection
 
-## Distribution and application baselines
+*CentOS Stream 10.*
 
-### Default software versions
+CentOS Stream 10 ships DNF 4.20 and RPM 4.19. Select alternate software versions by RPM package name and update provisioning scripts that use `dnf module` to select versions.
 
-CentOS Stream 10 starts with Linux 6.12; Python 3.12, GCC 14, Go 1.23, Rust 1.82, LLVM 19, Ruby 3.3, Node.js 22, PHP 8.3, and OpenJDK 21; Apache HTTP Server 2.4.62 and nginx 1.26; PostgreSQL 16, MariaDB 10.11, MySQL 8.4, and Valkey 7.2. Desktop and package-management baselines are GNOME 47, Qt 6.7, DNF 4.20, and RPM 4.19. (10.0)
+### Language and desktop development baselines
 
-### Non-modular alternative packages
+*CentOS Stream 10.*
 
-CentOS Stream 10 no longer uses modularity for alternative software versions. AppStream supplies optional alternatives as ordinary non-modular RPM packages. (10.0)
+The release baselines include Go 1.23, Rust 1.82, Ruby 3.3, Node.js 22, PHP 8.3, and OpenJDK 21. The Qt baseline is 6.7.
 
-### Redis replacement
+### New application stream packages
 
-Valkey 7.2 replaces Redis. (10.0)
+*RHEL 10.2.*
 
-### Additional application runtimes and images
+Parallel stacks include `nodejs24`, `php8.4`, `python3.14`, and `ruby4.0`. The available registry images include `rhel10/postgresql-18`, `rhel10/mariadb-118`, `rhel10/php-84`, `rhel10/python-314-minimal`, and `rhel10/ruby-40`.
 
-The 9.8 application choices add Node.js 24, `ruby:4.0`, the `python3.14` stack, OpenJDK 25, and `maven-openjdk25`. Registry images include `rhel9/ruby-40`, `rhel9/postgresql-18`, `rhel9/python-314-minimal`, `rhel9/python-314`, and `rhel9/mariadb-118`. (9.8)
+### RHEL 9.8 application stream packaging
 
-## Databases and web proxies
+*RHEL 9.8.*
 
-### PostgreSQL 18 module defaults
+Install `postgresql:18`, `mariadb:11.8`, or `ruby:4.0` with `dnf module install STREAM`. Python 3.14 ships as the `python3.14` RPM stack.
 
-The `postgresql:18` stream adds an AIO subsystem selected with `io_method`, native OAuth 2.0 authentication, FIPS validation, and statistics-preserving `pg_upgrade`; MD5 authentication is deprecated. Data-page checksums are enabled by default. When upgrading an installation with checksums disabled, enable them first or explicitly disable them during the upgrade. (9.8)
+### OpenJDK 25 system integration
 
-### MariaDB 11.8 migration
+*RHEL 9.8.*
 
-The `mariadb:11.8` stream defaults to `utf8mb4`; adds `VECTOR(N)`, vector-distance operations, UUID v4/v7 functions, parallel `mariadb-dump` and `mariadb-import` through `--dir` and `--parallel`, and per-session or per-instance temporary-space limits. The `mysql`, `mysqldump`, and `mysqladmin` names remain only as deprecated symlinks. Remove `innodb_defragment` from configuration. Install with `dnf module install mariadb:11.8`. (9.8)
+Install `maven-openjdk25` to select OpenJDK 25 as Maven's default runtime. The JDK follows system crypto policy and supports FIPS through NSS.
 
-### MariaDB Galera upgrade blocker
+### Node.js FIPS configuration
 
-After upgrading a Galera cluster from MariaDB 10.11 to 11.8, SELinux enforcing mode blocks replication. The release notes provide no secure workaround. (10.2)
+*RHEL 10.2.*
 
-### HAProxy 2.8 baseline
+The `nodejs22` and `nodejs24` builds follow system OpenSSL and crypto policy, so enable system FIPS mode during RHEL installation. Either `--enable-fips` or `--force-fips` makes these builds exit with an error.
 
-The supported HAProxy package moves from the 2.4 LTS line to 2.8 because 2.4 reaches end of life in the second quarter of 2026. (9.8)
+### Perl driver for MySQL 8.4
 
-## Compilers, runtimes, and native libraries
+*RHEL 9.8.*
 
-### Compiler and diagnostic toolchain versions
+The `mysql:8.4` module now supplies `perl-DBD-MySQL` linked against `libmysqlclient`, resolving dependency conflicts when installing the driver with that stream.
 
-The 9.8 system toolchain is GCC 11.5, glibc 2.39, Annobin 12.98, and Binutils 2.35.2. Rolling toolsets provide GCC 15.2 with Binutils 2.44, LLVM 21.1.8, Rust 1.92.0, and Go 1.26.2. GDB is 16.3 and Valgrind is 3.26.0. (9.8)
+### Environment Modules
 
-### Valgrind 3.26 diagnostics
+*RHEL 10.2.*
 
-Valgrind adds `--track-fds=bad` to report only invalid descriptor use, `--modify-fds=yes`, and XML protocol 6 summaries. `vgstack <PID>` attaches to a running Valgrind process and prints its backtraces. (9.8)
+Use `module spider` to search modulepaths that other modules enable recursively, with `--indepth` or `spider_output` to control results. Enable both `auto_handling` and `conflict_unload` to unload conflicting modules and their dependents automatically.
 
-### LLVM 21 IR compatibility changes
+## Repositories, metadata, and package locks
 
-LLVM IR replaces `nocapture` with `captures(none)`, removes constant-expression forms of arithmetic instructions such as `mul`, and rejects `label` operands on inline-assembly calls in favor of `callbr`. It adds floating-point `fmaximum` and `fminimum` operations to `atomicrmw`. (9.8)
+### EUS repository release pin
 
-### GCC 14 source and ABI migration
+*RHEL 10.2.*
 
-GCC 14 treats implicit `int`, implicit function declarations, and pointer-to-integer misuse as C compilation errors instead of warnings. On IBM Power, `long double` defaults to the hardware-backed IEEE128 ABI instead of IBM double-double, which is incompatible with the release 8-and-earlier ABI.
+For EUS repositories, set `releasever` to a specific EUS minor release, such as `10.2` in `/etc/dnf/vars/releasever`, then disable the standard repository IDs and enable their EUS counterparts. The default major-only release yields a 404 for EUS metadata.
 
-### Native library and compiler-target compatibility
+### Local RPMs and DNF versionlock
 
-TBB 2021.11 is incompatible with earlier enterprise TBB releases, so rebuild dependent applications. Traditional zlib is replaced by `zlib-ng` compatibility packages. Release 10.1 removes LLVM's 32-bit ARM and MIPS backends; choose another build target or toolchain.
+*RHEL 10.2.*
 
-### Sized glibc origin-path lookup
+A direct local RPM file argument bypasses DNF `versionlock`. To enforce locks on local packages, index the directory with `createrepo_c`, enable it as a repository, and install by package name.
 
-The `dlinfo` request `RTLD_DI_ORIGIN_PATH` accepts a destination-buffer size when retrieving a shared object's origin path, avoiding the overflow risk of the unchanged `RTLD_DI_ORIGIN` interface. (10.2)
+### DNF filelists metadata
 
-### Bulgarian and Croatian locale currency change
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
 
-Release 10.2 changes the Bulgarian and Croatian glibc locales to the euro symbol. Locale interfaces are unversioned, so this affects existing data. Re-test formatting, parsing, validation, and reports that assumed the previous symbol.
+DNF skips filelists by default and loads them automatically for explicit file arguments. If a package's filepath dependency fails to resolve, retry with `dnf --setopt=optional_metadata_types=filelists install PACKAGE` or set `optional_metadata_types=filelists` in `/etc/dnf/dnf.conf`.
 
-### Berkeley DB removal
+### DNF transaction hooks
 
-`libdb` is absent from release 10. Applications using Berkeley DB 5 must move to another key-value store. This also requires backend changes in services such as Directory Server and Postfix.
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
 
-### Environment Modules 5.6 administration
+Install `python3-dnf-plugin-pre-transaction-actions` to run commands at the start of an RPM transaction. The plugin configuration is documented in `dnf-pre-transaction-actions(8)`.
 
-Environment Modules adds recursive `spider` searches, module aliases through `provide`, `module-help`, `module-warn`, and syslog event logging. Automatic unloading of conflicts and their dependents requires both `auto_handling` and `conflict_unload`. (10.2)
+### RPM repository metadata generation
 
-## Package and infrastructure migrations
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
 
-### Newly deprecated transports and images
+`createrepo_c` defaults to Zstandard compression for non-database metadata and skips generating SQLite databases. For older consumers that need gzip and SQLite, use `createrepo_c --general-compress-type=gzip --database /path/to/repo`.
 
-Corosync's unsupported SCTP transport for `knet` is deprecated; `pcs cluster setup` and link commands warn when it is selected. MySQL 8.0, Python 3.11, Node.js 20, and Node.js 20 Minimal container images are deprecated. Move to MySQL 8.4, Python 3.12, and Node.js 22 or 24 images. (9.8)
+### Librepo credential handling
 
-### Infrastructure deprecation replacements
+*RHEL 9.8.*
 
-Plan to replace `ftp`, `lftp`, and `vsftpd` with SFTP or WebDAV; `ipset` with nftables sets; SquashFS with EROFS; and BIND `auto-dnssec` with `dnssec-policy`. Other deprecated packages include `wget`, persistent-memory `libpmem*` and `nvml` tools, `libslirp`, and `gvisor-tap-vsock-gvforwarder`. (10.2)
+Use the `LRO_USERNAME` and `LRO_PASSWORD` handle options to pass credentials separately when a username contains a colon. Librepo 1.19 also drops the private `librepo/downloader_internal.h` header.
 
-### DHCP and infrastructure package migrations
+## RPM signing and verification
 
-Kea replaces ISC DHCP server packages; the old `dhcp` packages are absent, with Kea or `dhcpcd` as alternatives. `sendmail` is replaced by Postfix. `mod_security` and SpamAssassin move to EPEL, and `xsane` is unavailable.
+### RPM signature additions
 
-### Postfix LMDB conversion
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
 
-Postfix defaults to LMDB because Berkeley DB is unavailable. Convert existing BDB maps before upgrading or Postfix reports an unsupported `hash` dictionary type.
+On RHEL 10.1 and later, `rpmsign --addsign` preserves existing signatures and rejects duplicate signatures. To enable the Technology Preview for signing with Sequoia, install `rpm-sign` and `sequoia-sq`, then copy `/usr/share/doc/rpm/macros.rpmsign-sequoia` to `/etc/rpm/`.
 
-## DNF and repositories
+### RPM verification with multiple signatures
 
-### DNF `versionlock` bypass for local RPM paths
+*RHEL 10.2.*
 
-DNF can install an excluded version when it is passed as a local RPM path. To enforce `versionlock`, turn the containing directory into a repository with `createrepo_c`, enable it, and install by package name. (9.8)
+RPM and DNF tolerate signatures classified as `NOTTRUSTED` if at least one signature is valid and trusted and none is invalid. With Sequoia, remove keys disallowed by system crypto policy from a certificate bundle before importing it, since those keys can abort the import.
 
-### DNF metadata and diagnostic changes
+## RPM specifications and build behavior
 
-DNF no longer downloads filelists metadata by default. For unresolved path dependencies, pass `--setopt=optional_metadata_types=filelists` or set `optional_metadata_types=filelists` in `/etc/dnf/dnf.conf`. The `debug-dump` and `debug-restore` plugin commands are removed. Capture state with `dnf repoquery --installed` and `dnf repolist -v`, then reproduce a set with `dnf install $(</tmp/list)`.
+### RPM patch selection
 
-### `createrepo_c` defaults
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
 
-`createrepo_c` compresses ordinary metadata with Zstandard instead of gzip. Override with `--general-compress-type` for incompatible consumers. SQLite metadata is generated only when `--database` is passed.
+Every `%patch` invocation must specify patch numbers, for example `%patch -P1 -P2` or `%patch 1 2`. Use `%autopatch 1 4 6` to apply only those patches, and migrate away from the deprecated `%patchN` spelling.
 
-## RPM signing, specs, and builds
+### RPM build resources and cleanup
 
-### Multiple RPM signatures
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
 
-RPM supports multiple signatures, RFC 9580 OpenPGP, and post-quantum package signatures. `rpmsign --addsign` preserves existing signatures and appends another; it rejects an identical signature rather than replacing it.
+RPM considers available memory and address space when sizing build parallelism, with per-process and per-thread estimates controlled by `%_smp_tasksize_proc` and `%_smp_tasksize_thread`. Successful builds now remove `%_builddir` by default, so pass `rpmbuild --noclean` when tooling needs the build tree afterward.
 
-### RPM spec patch and file syntax
+### RPM ownership
 
-`%patch` must name patch numbers explicitly, for example `%patch -P1 -P2` or `%patch 1 2`. An unnumbered `%patch` is an error and `%patchN` is deprecated. `%autopatch` accepts selected positional numbers such as `%autopatch 1 4 6`. `%files` patterns use more conventional shell-like globbing and escaping.
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
 
-### RPM build and macro controls
+With `rpm --root`, installation and verification resolve names through the target's `/etc/passwd` and `/etc/group`, independently of NSS. While building packages, `%defattr` user and group placeholders of `-` resolve to `root`, and source RPM contents have root ownership.
 
-Successful `rpmbuild` runs remove `%_builddir` unless `--noclean` is used. RPM estimates parallelism from memory with `%_smp_tasksize_proc` and `%_smp_tasksize_thread`, accepts a `T` thread count in `zstdio` payload modes, and adds `%conf`, `%preuntrans`, `%postuntrans`, `%{rpmversion}`, `%{exists:...}`, and `%{shescape:...}`.
+### RPM Lua macros
 
-### RPM ownership resolution
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
 
-With `rpm --root`, user and group names resolve strictly from the target root's `passwd` and `group` files, not NSS. During builds, a `-` user or group in `%defattr` means `root`. Source-RPM contents are always owned by root regardless of source-tree ownership.
+Parametric Lua macros receive arguments and options in local `arg` and `opt` tables, and Lua can call RPM macros through the global `macros` table. Compare parsed EVRs with expressions such as `rpm.ver("1.2-3") < rpm.ver("1.10-1")`.
+
+### Expanded specifications in source RPMs
+
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
+
+Query the specification that RPM parsed and expanded for a build using `rpm -qp --qf '%{spec}' package.src.rpm`.
+
+### RPM removal transaction scriptlets
+
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
+
+Use `%preuntrans` to run before a transaction that removes a package, or `%postuntrans` to run after that transaction. These complement the install-time transaction scriptlets.
+
+## Compilers, ABI, and diagnostics
+
+### GCC long-double ABI on Power
+
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
+
+GCC on RHEL 10 uses IEEE binary128 for `long double` on Power. Rebuild older libraries and their consumers together when their binary interfaces pass `long double` values, since RHEL 8 and earlier used the incompatible double-double ABI.
+
+### GCC Toolset 15 packaging
+
+*RHEL 9.8.*
+
+GCC Toolset 15 provides GCC 15.2 and Binutils 2.44. The toolset drops `annobin` and `dwz`.
+
+### LLVM cross-compilation targets
+
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
+
+The RHEL 10.1 `llvm` package drops the 32-bit ARM and MIPS code-generation backends. Builds targeting them need a toolchain that still provides those backends.
+
+### LLVM 21 IR migration
+
+*RHEL 10.2.*
+
+Replace `nocapture` with `captures(none)`, emit instructions for removed constant expressions such as `mul`, and use `callbr` for inline assembly with labels. LLVM 21 also accepts `atomicrmw fmaximum` and `atomicrmw fminimum`.
+
+### Valgrind file-descriptor diagnostics
+
+*RHEL 9.8.*
+
+Use `--track-fds=bad` to report invalid descriptor use such as double closes while ignoring descriptors left open at exit. `--modify-fds=yes` gives available standard descriptors priority and otherwise allocates the highest available descriptor. `--xml=yes` always uses protocol 6, and `vgstack PID` prints backtraces from a running Valgrind target.
+
+## C library interfaces, tracing, and locales
+
+### Sized glibc origin lookup
+
+*RHEL 9.8.*
+
+Use the `RTLD_DI_ORIGIN_PATH` request with `dlinfo` when retrieving a shared object's origin and supplying the size of the destination buffer.
+
+### Dynamic-linker TLS tracing
+
+*RHEL 9.8.*
+
+Use `LD_DEBUG=tls` to trace thread-local storage and thread control block events, or `LD_DEBUG=all,-tls` to enable the other debug categories.
+
+### ANSI_X3.110-1983 codec packaging
+
+*RHEL 9.8.*
+
+Install `glibc-gconv-extra` when an application needs `ANSI_X3.110-1983` conversions, including in minimal images. The codec moved out of the main `glibc` package.
+
+### Bulgarian and Croatian currency formatting
+
+*Enterprise Linux adoption (`enterprise-linux-10-adoption`).*
+
+RHEL 10.2 changes the Bulgarian and Croatian glibc locales to use the euro symbol. Review formatting and parsing of existing data because the locale interfaces apply the change immediately.

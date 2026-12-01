@@ -1,140 +1,71 @@
 # Routing and resilience
 
-## Complexity auto-router classifiers
+## Fallback migration, target selection, and permissions
 
-Since 1.93.0, the complexity router supports keyword-based tier overrides,
-semantic keyword matching, custom technical keywords, and an optional LLM
-classifier. It can emit a routing log for every decision.
+### Fallback target validation
 
-In 1.97.0, complexity-router session affinity defaults off and is configurable
-in the UI. Operators can rename all four tiers, configure the reminder marker
-pair, replace the classifier system prompt, and test routing from the
-auto-router creation form.
+Starting in v1.109.0, router initialization rejects string-valued fallback targets. Change `fallbacks: [{chat: backup}]` to `fallbacks: [{chat: [backup]}]`, even for a single target.
 
-## Strict deployment limits
+### Error-specific and default routes
 
-Deployment `rpm` and `tpm` guide selection unless `enforce_model_rate_limits`
-is enabled as a pre-call check. The check rejects an over-limit request before
-the provider with HTTP 429 and `retry-after: 60`.
+Use `content_policy_fallbacks` to route `ContentPolicyViolationError` to a separate backup group. A model-specific fallback mapping takes precedence over `default_fallbacks`.
 
 ```yaml
-model_list:
-  - model_name: chat
-    litellm_params:
-      model: provider/chat
-      rpm: 60
-      tpm: 90000
-router_settings:
-  optional_pre_call_checks: [enforce_model_rate_limits]
+litellm_settings:
+  content_policy_fallbacks: [{primary: [policy-backup]}]
+  default_fallbacks: [backup]
 ```
 
-RPM is exact; TPM is best-effort because usage is recorded after the response.
-Multiple Proxy instances require shared Redis state.
+### Request-specific fallback inputs
 
-## Hidden model-group aliases
+Pass `fallbacks` to `Router.completion()` or in the proxy request body, using `extra_body` with the OpenAI client. Entries can be model-group names or objects with a `model` and fallback-specific request inputs such as `messages` and `temperature`.
 
-Use the object alias form with `hidden: true` to accept another request name
-without listing it in `/v1/models`, `/v1/model/info`, or
-`/v1/model_group/info`.
+```json
+{"fallbacks": [{"model": "backup", "messages": [{"role": "user", "content": "Summarize in one sentence."}]}]}
+```
+
+### Exact deployment targets
+
+To reach a deployment even when its model group is in cooldown, set the deployment’s `model_info.id` and use that ID as the fallback target. The router skips the target’s cooldown check, and `x-litellm-model-id` identifies the serving deployment.
 
 ```yaml
-router_settings:
-  model_group_alias:
-    legacy-chat:
-      model: chat
-      hidden: true
+litellm_settings:
+  fallbacks: [{primary: [emergency-deployment-id]}]
 ```
 
-## Per-model routing groups
+### Wildcard deployment targets
 
-`routing_groups` applies different strategies and arguments to different sets
-of `model_name` values within one Router. A model can belong to only one group,
-`default` is reserved, and ungrouped models use the top-level strategy.
-`Router.update_settings(routing_groups=[...])` and `/config/update` rebuild
-group state at runtime.
+With a wildcard deployment such as `azure/*` in `model_list`, specify the concrete match in the fallback list, for example `fallbacks: [{primary: [azure/chat-backup]}]` under `litellm_settings`.
 
-```yaml
-router_settings:
-  routing_strategy: simple-shuffle
-  routing_groups:
-    - group_name: latency-sensitive
-      models: [premium-chat]
-      routing_strategy: latency-based-routing
-      routing_strategy_args: {ttl: 60}
-```
+### Disable fallbacks for a request or key
 
-## Silent request mirroring
+Send `{"disable_fallbacks": true}` as a field in a request body to suppress fallbacks for that call. To suppress them for a virtual key, set `{"metadata": {"disable_fallbacks": true}}` in `POST /key/generate`.
 
-The Router can mirror production requests to a secondary model for evaluation.
-It collects the secondary response in the background without changing the
-primary response or its latency.
+### Fallback model permissions
 
-## Ordered deployment tiers
+Set `general_settings.enforce_fallback_model_access: true` to run a router-configured fallback only if the caller's key, team, and project can use its model. When that check excludes every fallback, the proxy returns the primary error. SDK callers can supply an async `fallback_access_check(model, request_kwargs, llm_router)` predicate to skip individual cross-model targets.
 
-Set `order` in `litellm_params`; lower values are attempted first. The routing
-strategy balances deployments tied within a tier. Each tier receives its
-retries before the next tier, and model-level `fallbacks` run only after every
-order tier has been exhausted.
+### Fallbacks on local rate limits
 
-```yaml
-model_list:
-  - model_name: chat
-    litellm_params: {model: provider/chat-primary, order: 1}
-  - model_name: chat
-    litellm_params: {model: provider/chat-secondary, order: 2}
-```
+(1.93.0) A rate-limit error raised by the gateway can now trigger a configured fallback before the request reaches an upstream provider.
 
-## Async weighted failover
+### Content-policy fallbacks during Responses streaming
 
-With `simple-shuffle`, `enable_weighted_failover` makes an async call exclude a
-failed deployment and reselect another same-group peer using current weights
-and rate limits before moving to `fallbacks`. It is limited by `max_fallbacks`,
-whose default is 5. It does not apply to synchronous calls; context-window and
-content-policy errors keep their dedicated routes.
+In v1.100.2, a `content_policy_violation` that arrives after a Responses API stream has started can trigger a configured `content_policy_fallbacks` route.
 
-```yaml
-router_settings:
-  routing_strategy: simple-shuffle
-  enable_weighted_failover: true
-```
+### Streaming fallback boundaries
 
-## Team-scoped stale-alias migration
+In v1.109.0, a Chat Completions stream interrupted after partial output can continue on a configured fallback. On `/v1/responses`, v1.110.2 stops retrying after output reaches the client, including reasoning output, and prevents a second response from starting on a fallback group.
 
-Request team deployments through `model_info.team_public_model_name` so sibling
-deployments all take part in ordering and failover. A legacy team
-`model_aliases` entry may rewrite the public name to one internal deployment.
-Remove the obsolete database alias, or temporarily set
-`LITELLM_ENABLE_TEAM_STALE_ALIAS_BYPASS=true` while upgrading.
+### Test flags on proxy requests
 
-## Encrypted-content affinity
+Since v1.85.0, the proxy strips `mock_testing_fallbacks`, `mock_testing_context_fallbacks`, and `mock_testing_content_policy_fallbacks` from incoming requests. Use these flags in direct `Router` tests and trigger actual provider errors in a non-production environment to verify proxy fallbacks.
 
-Encrypted Responses items such as `rs_...` can only continue on the deployment
-key that created them. Give each deployment a distinct `model_info.id` and
-enable the affinity check. Ordinary calls remain load-balanced.
+## Retries, priority tiers, and cooldowns
 
-```yaml
-router_settings:
-  optional_pre_call_checks:
-    - encrypted_content_affinity
-```
+### Retry and cooldown scope
 
-## Retry, cooldown, and fallback order
-
-The Router has distinct ordered routes for context-window errors,
-content-policy violations, and all remaining errors. It exhausts `num_retries`
-before moving to another group. `request_timeout` bounds each attempt;
-`allowed_fails` and `cooldown_time` decide when and for how long a failed
-deployment is removed. A model-specific mapping takes precedence over
-`default_fallbacks`.
-
-```python
-router = Router(
-    model_list=model_list,
-    fallbacks=[{"chat": ["backup"]}],
-    context_window_fallbacks=[{"chat": ["long-context"]}],
-    content_policy_fallbacks=[{"chat": ["policy-backup"]}],
-)
-```
+The proxy applies `num_retries` within each model group before moving to the next fallback. `request_timeout` sets the call timeout in seconds, and a deployment enters cooldown for `cooldown_time` when its failures in a minute exceed `allowed_fails`.
 
 ```yaml
 litellm_settings:
@@ -142,140 +73,304 @@ litellm_settings:
   request_timeout: 10
   allowed_fails: 3
   cooldown_time: 30
-  default_fallbacks: [emergency]
 ```
 
-## Request-scoped fallback inputs
+### Retry count precedence
 
-SDK and Proxy requests can pass their own `fallbacks`. The object form can
-replace model, messages, temperature, and other values for that attempt. It
-also applies to operations such as embeddings and image generation.
+The proxy resolves `num_retries` from the `x-litellm-num-retries` header, request body, deployment's `litellm_params`, then `litellm_settings`, in descending priority. The router fixes the provider SDK's `max_retries` at `0`, so use `num_retries: 0` to disable router retries and `retry_after` to set the minimum retry delay in seconds.
 
-```python
-response = client.chat.completions.create(
-    model="chat",
-    messages=[{"role": "user", "content": "Summarize this."}],
-    extra_body={"fallbacks": [{
-        "model": "backup",
-        "messages": [{"role": "user", "content": "Give a short summary."}],
-        "temperature": 0,
-    }]},
-)
-```
+### Exception-specific retry and cooldown policies
 
-## Pre-call context-window enforcement
-
-Set `router_settings.enable_pre_call_checks: true` to remove undersized
-same-group deployments or reject oversized input before provider submission.
-`model_info.max_input_tokens` overrides a known limit. When a deployment name
-hides its provider model, also set `model_info.base_model`. If no deployment
-fits, `ContextWindowExceededError` allows `context_window_fallbacks` to select a
-larger group.
+Set `router_settings.retry_policy` to choose retry counts by exception type and `router_settings.allowed_fails_policy` to choose failure thresholds by exception type. A deployment's `model_info.allowed_fails_policy` replaces the entire router-wide policy for that deployment.
 
 ```yaml
 router_settings:
-  enable_pre_call_checks: true
-model_list:
-  - model_name: chat
-    litellm_params: {model: provider/chat}
-    model_info:
-      max_input_tokens: 8000
+  retry_policy:
+    TimeoutErrorRetries: 2
+  allowed_fails_policy:
+    InternalServerErrorAllowedFails: 5
 ```
 
-## Region-aware pre-call filtering
+### Deployment cooldown overrides
 
-Pre-call checks can filter by region. Set `litellm_params.region_name` when the
-provider integration cannot infer it; integrations with location-bearing
-parameters may infer the region automatically.
+Set `model_info.allowed_fails` and `model_info.cooldown_time` to override the router defaults of three failures and five seconds for one deployment, or use `cooldown_time: 0` to disable cooldown for it. `litellm_params.cooldown_time` also works and has lower priority than `model_info.cooldown_time`, while `router_settings.disable_cooldowns: true` disables cooldowns globally.
+
+### Cooldown for a lone deployment
+
+In v1.109.0, a model group with one deployment and no configured fallback stays in rotation when it reaches the router's `allowed_fails` threshold.
+
+### Deployment priority tiers
+
+Set `litellm_params.order` on deployments in the same model group to try lower values first, with the routing strategy choosing among deployments at the same order. Each tier gets its own retries before the router moves to the next tier, and configured model-group fallbacks run after all tiers are exhausted.
 
 ```yaml
-router_settings:
-  enable_pre_call_checks: true
 model_list:
   - model_name: chat
     litellm_params:
-      model: provider/chat
-      region_name: eu
+      model: azure/chat-primary
+      api_base: os.environ/CHAT_API_BASE
+      api_key: os.environ/CHAT_API_KEY
+      order: 1
+  - model_name: chat
+    litellm_params:
+      model: azure/chat-secondary
+      api_base: os.environ/CHAT_API_BASE
+      api_key: os.environ/CHAT_API_KEY
+      order: 2
 ```
 
-## Exact-deployment fallback targets
+An upstream HTTP `429` puts the failed deployment on cooldown immediately. If every deployment in the first tier is on cooldown, retries can select from the next tier directly.
 
-A fallback may target `model_info.id` instead of a model group. This selects
-only that deployment and intentionally skips its cooldown check. The response
-header `x-litellm-model-id` identifies the serving deployment.
+### Weighted failover within a model group
+
+Set `router_settings.enable_weighted_failover: true` with `routing_strategy: simple-shuffle` to reselect among other deployments in the same model group after a retryable failure, using their weights before falling back to other groups. It defaults to off.
+
+Weighted failover excludes all deployments that have already failed in the async request chain, caps failover hops with `max_fallbacks` (default `5`), and selects peers within the current `order` tier. Synchronous requests use the regular fallback path, and context-window and content-policy failures use their dedicated fallback paths.
+
+## Deployment limits, filtering, and concurrency
+
+### Deployment rate-limit migration and strict checks
+
+In v1.109.0, `enable_pre_call_checks` no longer filters deployments by RPM. Add `enforce_model_rate_limits` to `router_settings.optional_pre_call_checks` to retain a hard deployment RPM cap. The same check now supports daily deployment limits through `rpd` and `tpd`.
+
+Add `enforce_model_rate_limits` to `router_settings.optional_pre_call_checks` to enforce a deployment's `rpm` and `tpm` values before sending requests upstream. RPM is enforced at the configured ceiling, while TPM is checked against tokens counted after completed calls, so a call can push usage over the cap before the next call is blocked.
 
 ```yaml
 model_list:
   - model_name: chat
-    litellm_params: {model: provider/emergency-chat}
-    model_info: {id: emergency-deployment}
-litellm_settings:
-  fallbacks: [{"chat": ["emergency-deployment"]}]
+    litellm_params:
+      model: azure/chat-primary
+      api_base: os.environ/CHAT_API_BASE
+      api_key: os.environ/CHAT_API_KEY
+    rpm: 60
+    tpm: 90000
+
+router_settings:
+  optional_pre_call_checks: [enforce_model_rate_limits]
 ```
 
-## Wildcard model fallbacks
+Rejections return HTTP `429` with `Retry-After: 60`. Set `redis_host`, `redis_port`, and `redis_password` under `router_settings` to share the counters across proxy replicas. For separate input and output token limits, the deployment fields are `itpm` and `otpm`.
 
-A wildcard deployment such as `provider/*` makes concrete prefixed names valid
-fallback targets without enumerating them.
+### Pre-call context limits
+
+Set `router_settings.enable_pre_call_checks: true` to skip deployments whose input limit the prompt exceeds. Set `model_info.max_input_tokens` to override a deployment’s limit and use `litellm_settings.context_window_fallbacks` to route `ContextWindowExceededError` to a larger model group.
 
 ```yaml
-model_list:
-  - model_name: "provider/*"
-    litellm_params: {model: "provider/*"}
+router_settings:
+  enable_pre_call_checks: true
 litellm_settings:
-  fallbacks: [{"chat": ["provider/backup-chat"]}]
+  context_window_fallbacks: [{primary: [long-context]}]
 ```
 
-## Fallback opt-out
+For deployments with an `azure/` model identifier, set `model_info.base_model` to the underlying model’s catalog identifier so the router can look up its context limit.
 
-Put `disable_fallbacks: true` in one Proxy request to suppress failover for that
-call. Store the same flag in virtual-key `metadata` to suppress failover for
-every call made with that key.
+### Region metadata for pre-call filtering
 
-```json
-{"model":"chat","messages":[],"disable_fallbacks":true}
+Enable `router_settings.enable_pre_call_checks` and label deployments with `litellm_params.region_name`, for example `region_name: eu`. The router can infer regions for Vertex AI, Bedrock, and watsonx.ai from deployment parameters, and Azure inference requires `litellm.enable_preview = True`.
+
+### Explicit request routing tags
+
+With tag filtering enabled, `tag_routing_prefix: "route:"` makes a request tag such as `route:eu` match the deployment tag `eu` directly, bypassing inference from the known deployment tag vocabulary. `tag_filtering_match_any: true` accepts a deployment with any requested routing tag, and `false` requires all of them.
+
+```yaml
+router_settings:
+  enable_tag_filtering: true
+  tag_routing_prefix: "route:"
+  tag_filtering_match_any: true
 ```
 
-## Proxy fallback testing
+### Async deployment concurrency
 
-Since Proxy v1.85.0, incoming `mock_testing_fallbacks`,
-`mock_testing_context_fallbacks`, and
-`mock_testing_content_policy_fallbacks` are stripped. They remain available for
-direct `Router` calls. Proxy tests must cause a real provider error in a
-non-production environment.
+Set `litellm_params.max_parallel_requests` to cap in-flight async calls for one deployment, overriding `Router(default_max_parallel_requests=...)`. When no parallel cap is set, the router uses deployment `rpm` or derives the cap from `tpm`.
 
-## Shared health routing
+### Request priority
 
-`enable_health_check_routing` removes unhealthy deployments.
-`health_check_staleness_threshold` expires old observations, and
-`health_check_ignore_transient_errors` keeps 408 and 429 probes from affecting
-routing or cooldown. `use_shared_health_check` stores health in Redis for
-multiple Proxy instances.
+In v1.109.0, send `x-litellm-priority: 2` to set the scheduling priority for a request. Set `router_settings.default_priority` for requests without an explicit priority.
 
-## Provider-stall timeouts
+### Kubernetes pod discovery
 
-`ttft_timeout` catches a provider that never emits its first token and
-internally streams a nominally non-streaming call. `stream_idle_timeout` catches
-long gaps between tokens. `LITELLM_MAX_STREAMING_DURATION_SECONDS` caps total
-stream duration, while `LITELLM_STREAM_INACTIVITY_TIMEOUT_SECONDS` catches
-async keepalives with no content chunks.
+The v1.109.0 router can discover pods behind a Kubernetes headless Service used as a deployment's `api_base` and distribute requests across the pods.
 
-## Deployment and session affinity
+## Routing groups, team deployments, and aliases
 
-`deployment_affinity` and `session_affinity` are pre-call checks independent of
-encrypted-response affinity. `deployment_affinity_ttl_seconds` defaults to
-3600. `model_group_affinity_config` can choose checks for specific groups;
-unlisted groups inherit global checks.
+### Routing group strategies, calls, and updates
+
+Use `router_settings.routing_groups` to apply a strategy and optional `routing_strategy_args` to selected request model names.
+
+```yaml
+router_settings:
+  routing_groups:
+    - group_name: interactive
+      models: [chat]
+      routing_strategy: least-busy
+```
+
+Use the `group_name` as the request's `model` to route across all member deployments. The group has its own entry in `/v1/models` and its own key or team grant, and the group name keys spend logs, fallbacks, and `model_group_retry_policy`.
+
+```yaml
+router_settings:
+  routing_groups:
+    - group_name: chat-pool
+      models: [chat-fast, chat-quality]
+      routing_strategy: least-busy
+```
+
+Each model may belong to one routing group, `default` is reserved, and a group name must be distinct from existing model names and aliases. Group selection uses the model name after the pre-routing hook, and updates via `Router.update_settings(routing_groups=...)` or the proxy's `/config/update` rebuild per-group strategy state.
+
+### Hidden model-group aliases
+
+Aliases configured in `router_settings.model_group_alias` appear in `/v1/models`, `/v1/model/info`, and `/v1/model_group/info` by default. Use a mapping with `model` and `hidden: true` to keep an alias callable while omitting it from all three endpoints.
+
+```yaml
+router_settings:
+  model_group_alias:
+    chat-legacy: {model: chat, hidden: true}
+```
+
+### Team-scoped deployment groups
+
+Set `model_info.team_id` and `model_info.team_public_model_name` on each sibling deployment and use the public model name in requests so routing and priority tiers apply across the siblings. Removing obsolete `model_aliases` entries for that public name from the team record also restores routing across the group.
+
+### Team-scoped routing with legacy aliases
+
+Set `LITELLM_ENABLE_TEAM_STALE_ALIAS_BYPASS=true` to allow a public model name to route across its team-scoped sibling deployments when a legacy team alias points it at one `model_name_<team_id>_<uuid>` deployment. The flag defaults to off.
+
+## Selection strategies, caching, and SDK extensions
+
+### Explicit weights for deployment selection
+
+Set `litellm_params.weight` on deployments in the same model group to control how often the default `simple-shuffle` strategy picks each one. With two eligible deployments weighted `9` and `1`, the router picks the first about 90% of the time.
+
+### Async usage-based routing
+
+Use `usage-based-routing-v2` to select the deployment with the lowest token usage in the current minute. The async strategy filters deployments that exceed their configured `rpm` or `tpm` limits.
+
+```yaml
+router_settings:
+  routing_strategy: usage-based-routing-v2
+```
+
+### Cost-based routing prices and limits
+
+Set `litellm_params.input_cost_per_token` and `litellm_params.output_cost_per_token` to supply custom prices for `cost-based-routing`. A deployment with neither custom nor catalog prices is assigned a cost of `$1` for selection.
+
+The async `cost-based-routing` strategy picks the lowest-cost healthy deployment that is within its configured `rpm` and `tpm` limits.
+
+### Latency routing window and buffer
+
+For `latency-based-routing`, `ttl` sets the latency averaging window in seconds, and `lowest_latency_buffer` admits deployments within a fraction of the lowest measured latency. A buffer of `0.5` admits deployments up to 50% slower than the fastest option.
+
+```yaml
+router_settings:
+  routing_strategy: latency-based-routing
+  routing_strategy_args:
+    ttl: 60
+    lowest_latency_buffer: 0.5
+```
+
+### Silent traffic mirroring
+
+Traffic mirroring sends a copy of production requests to a secondary model for evaluation. The router collects the secondary response in the background and returns the primary response as usual.
+
+### Cross-group response caching
+
+Enable `cache_responses` and pass `caching_groups` as a list of tuples of model aliases so equivalent calls across those aliases can share cached responses. For a Redis response cache, pass options that require typed values through `cache_kwargs`.
+
+```python
+router = Router(model_list=model_list, cache_responses=True,
+                caching_groups=[("chat-primary", "chat-backup")])
+```
+
+### Custom deployment selectors
+
+Subclass `CustomRoutingStrategyBase` and register the instance with `router.set_custom_routing_strategy()` to choose a deployment directly. Implement `get_available_deployment` for sync calls and `async_get_available_deployment` for async calls, returning an entry from the configured router's `model_list`.
+
+```python
+from litellm.router import CustomRoutingStrategyBase
+
+class PickFirst(CustomRoutingStrategyBase):
+    def get_available_deployment(self, model, messages=None, input=None,
+                                 specific_deployment=False, request_kwargs=None):
+        return next(d for d in router.model_list if d["model_name"] == model)
+
+    async def async_get_available_deployment(self, model, messages=None, input=None,
+                                             specific_deployment=False, request_kwargs=None):
+        return self.get_available_deployment(model)
+
+router.set_custom_routing_strategy(PickFirst())
+```
+
+### SDK routing plugins
+
+Pass a `plugins` list to the SDK router, where each plugin implements `async def run(context: RoutingContext) -> RoutingContext`. Plugins can narrow `candidate_models` or attach `signals` for later plugins and the routing decision, and removing every candidate raises an error.
+
+### Async-only clients and unlisted models
+
+Pass `RouterGeneralSettings(async_only_mode=True)` as `router_general_settings` to initialize only async clients. Setting `pass_through_all_models=True` on that object forwards requests for models outside `model_list` to the async completion or embedding API, and both flags default to `False`.
+
+## Session and encrypted-content affinity
+
+### Router affinity checks
+
+Enable `deployment_affinity`, `session_affinity`, `responses_api_deployment_check`, or `encrypted_content_affinity` via `router_settings.optional_pre_call_checks`, and set `deployment_affinity_ttl_seconds` at startup to change the user-key-to-deployment mapping lifetime from its 3600-second default. `model_group_affinity_config` selects deployment, session, or Responses deployment checks by model group, and groups without an entry use the global configuration.
 
 ```yaml
 router_settings:
   optional_pre_call_checks: [deployment_affinity]
-  deployment_affinity_ttl_seconds: 3600
   model_group_affinity_config:
-    batch: [session_affinity]
+    chat: [session_affinity]
 ```
 
-## Auto-router savings reporting
+### Session ID scope
 
-Cost optimization reports net savings, derives its default baseline from the
-hardest complexity tier, and aggregates benchmarks per session.
+The proxy also accepts `x-litellm-trace-id` and `x-<vendor>-session-id` as session headers. A pin is scoped to the model group and session ID, plus the virtual key or authenticated JWT user on the proxy, and a session pin takes priority over a caller pin.
+
+### Session pin recovery
+
+Each request refreshes the pin's idle TTL, and Redis shares pins across proxy replicas. Since v1.97.0, if the pinned deployment is cooling down or has left the group, the router selects a healthy peer and keeps the original pin so the session can return when that deployment is available.
+
+### Session repinning after failover
+
+Version v1.109.0 adds opt-in session repinning. After a successful failover, subsequent turns can stay with the replacement deployment.
+
+### Encrypted Responses across upstream keys
+
+For Responses API deployments with different upstream API keys, use distinct `model_info.id` values. With `encrypted_content_affinity` enabled, follow-ups that resubmit encrypted reasoning items return to the deployment whose key can decrypt them, while other requests continue to load balance.
+
+## Complexity and decision-based auto routing
+
+### Complexity-based auto routing
+
+(1.93.0) Keyword overrides can select a complexity tier, and the router can match keywords semantically. It also supports custom technical keywords, an optional LLM classifier, and per-decision routing logs.
+
+### Complexity classification controls
+
+(1.97.0) Operators can rename the four complexity tiers, configure the reminder marker pair, and replace the LLM classifier’s system prompt.
+
+### Auto-router keyword matching
+
+(1.97.0) `keyword_tier_rules` can match Chinese, Japanese, and Korean keywords in text without regex word boundaries. The dashboard now rejects empty keyword rules.
+
+### Complexity-router session affinity
+
+(1.97.0) Session affinity defaults to off for the complexity router. Operators can enable it in the dashboard.
+
+### Auto-router setup
+
+(1.97.0) Use **Test Routing** in the creation form to check routing. The form matches preset model IDs against the underlying model IDs of deployments.
+
+### Wildcard license grants for the auto router
+
+In v1.101.1, a wildcard license grants the `auto_router` feature, so deployments with that license can use auto routing.
+
+### Decision-based auto-router setup
+
+Starting in v1.104.3, the Admin UI can configure a decision-based auto-router.
+
+### Fallbacks after complexity routing
+
+In v1.110.3, a complexity-routed request can use the selected model's fallbacks when that model is on cooldown.
+
+## Source attribution
+
+Versioned source batches represented here: `1.93.0`, `1.97.0`, `2026-09-litellm-release-notes`, `2026-10-litellm-release-notes`, `2026-11-litellm-release-notes-1`, `2026-11-litellm-release-notes-2`.

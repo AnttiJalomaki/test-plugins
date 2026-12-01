@@ -1,75 +1,179 @@
 # Services and data migrations
 
-Stateful services need application-specific preparation before the operating
-system upgrade. Make verified backups, estimate temporary disk use, and test
-the migration path with representative data.
+## Database upgrades and extension compatibility
 
-## RabbitMQ
+### MariaDB version for upgrades (13-whats-new)
 
-### Convert queues before upgrading
+Trixie ships MariaDB 11.8, a major upgrade from Bookworm’s 10.11.
 
-Convert classic HA queues to quorum queues before the OS upgrade. There is no
-direct broker upgrade path from Bookworm to Trixie.
+### MariaDB runtime directory (13.4)
 
-Debian's recommended reset procedure removes
-`/var/lib/rabbitmq/mnesia` after the OS upgrade and then restarts RabbitMQ.
-Inventory definitions, messages, credentials, policies, and cluster state;
-preserve or arrange to recreate everything required before applying that
-destructive reset.
+The packaged MariaDB service now relies on `tmpfiles.d` to create its runtime directory.
 
-## MariaDB
+### MariaDB upgrades with encryption (13.4)
 
-### Require a clean 10.11 shutdown
+The MariaDB update fixes upgrades from version 10.4 when encryption is enabled.
 
-MariaDB 11.8 cannot crash-recover a crashed 10.11 data directory. Before the
-major upgrade:
+### PostgreSQL statistics schema permissions (13.3)
 
-1. Stop MariaDB under 10.11.
-2. Confirm `Shutdown complete` in the logs.
-3. Only then proceed to 11.8.
+PostgreSQL 17 now checks that the role running `CREATE STATISTICS` has `CREATE` privilege on the schema where the statistics object will be created.
 
-If shutdown was unclean, recover the directory with MariaDB 10.11, verify the
-data, and stop it cleanly again before installing 11.8.
+### PostgreSQL extension package dependencies (2026-11-debian-release-notes)
 
-## Dovecot
+When building extension packages, `postgresql-common` now sets minimum PostgreSQL server versions in their dependencies. Deploying a rebuilt extension package can therefore require a server update.
 
-### Port configuration before the OS upgrade
+### MobilityDB server compatibility and operator metadata (2026-11-debian-release-notes)
 
-Dovecot 2.4 uses a configuration format incompatible with earlier releases,
-and the `replicator` feature has been removed. Port the production
-configuration and test authentication, delivery, retrieval, TLS, and any
-replacement replication design before starting the OS upgrade.
+The updated MobilityDB extension loads on PostgreSQL 17.12 and 18.7. It declares `#<` as the commutator of `#>`.
 
-## Bacula
+### Bacula database upgrade space (13-known-issues)
 
-### Reserve time and disk for the schema migration
+Allow about twice the database’s current disk usage on the database server, plus space for a backup dump under `/var/cache/dbconfig-common/backups`. Running out of space during the schema upgrade can corrupt the database.
 
-The director database migration can take hours or days. It temporarily needs
-about twice the database's current disk usage, plus room for a dump under
-`/var/cache/dbconfig-common/backups`.
+## Messaging and mail services
 
-Measure free space on every affected filesystem before beginning. Exhausting
-disk space during the migration can corrupt the database, so stop rather than
-starting with marginal headroom.
+### RabbitMQ migration from Bookworm (13-known-issues)
 
-## WirePlumber
+The documented upgrade path clears `/var/lib/rabbitmq/mnesia` before restarting the upgraded service, so plan for the loss of stored messages and definitions. Switch OpenStack deployments that rely on HA queues to quorum queues before upgrading.
 
-### Port custom configuration
+### Puppet-managed RabbitMQ disk nodes (13.2)
 
-WirePlumber uses a new configuration system. Default installations need no
-action, but custom setups must be ported using
-`/usr/share/doc/wireplumber/NEWS.Debian.gz` and tested for the intended audio
-routing and policy behavior.
+`puppet-module-puppetlabs-rabbitmq` now sets up all RabbitMQ nodes as disk nodes.
 
-## Timezone compatibility
+### Dovecot 2.4 migration (13-known-issues)
 
-### Keep tzdata-legacy for copied legacy names
+Port and test the configuration in staging before upgrading a production server. Dovecot 2.4 removes the replicator, so deployments that use it need a replacement before the upgrade. [Dovecot upgrade guide](https://doc.dovecot.org/main/installation/upgrade/2.3-to-2.4.html)
 
-Timezone names outside the region/city scheme, including `US/*`, moved to
-`tzdata-legacy`. The system timezone is converted automatically, but a database
-or service may have copied an old identifier into its own configuration or
-data. Search those consumers and keep `tzdata-legacy` installed until every
-legacy name is migrated.
+### Dovecot LMTP username format (13.2)
 
-All service migration items in this reference come from batch
-`13-known-issues`.
+Unless overridden for LMTP, `lmtpd` now uses the global `auth_username_format` value. A global username-normalization setting therefore applies to LMTP delivery as well.
+
+### Postfix service during upgrades (13.6-update-2)
+
+The `postfix` package keeps the daemon running during package upgrades.
+
+### policyd-rate-limit Python compatibility (13.4)
+
+`policyd-rate-limit` now works with Python 3.12 and later.
+
+### Mailman Suite sample Django settings (13.5)
+
+The sample configuration now includes `django.contrib.humanize` in its recommended apps. To mirror the sample in a custom Django configuration, add it to `INSTALLED_APPS`.
+
+## File sharing and web services
+
+### Samba feature packages (13-known-issues)
+
+Install `samba-ad-dc` for Active Directory domain controllers. Most VFS modules now ship in `samba`, with separate `samba-vfs-ceph` and `samba-vfs-glusterfs` packages for those backends.
+
+### ProFTPD purge behavior (13.2)
+
+Purging `proftpd-dfsg` now preserves `/srv/ftp`.
+
+### Apache SSI query strings (13.3)
+
+Apache stops passing request query strings to server-side include `#exec` directives. Review SSI pages that rely on the query string reaching an invoked command.
+
+## Virtual machines and containers
+
+### libvirt driver and storage packages (13-known-issues)
+
+Libvirt ships drivers and storage backends in separate packages, so check that the required components are still installed after upgrading. For conffiles marked obsolete, see `/usr/share/doc/libvirt-common/NEWS.Debian.gz`.
+
+### libvirt TLS certificate key usage (13.2)
+
+Libvirt now accepts TLS certificates whose key usage omits `keyEncipherment`.
+
+### libvirt snapshot permissions (13.3)
+
+Libvirt now omits world-read permission when creating snapshots.
+
+### libvirt zero detection across backing images (13.3)
+
+Libvirt applies the disk's `detect_zeroes` setting at every layer of the backing chain.
+
+### LXD migration tooling (13-known-issues)
+
+For the migration from LXD to Incus, install `incus-extra` for the tools that transfer existing containers and virtual machines.
+
+### LXC startup under SysVinit (13.3)
+
+The `lxc` SysVinit script now declares a dependency on `lxc-net`, so SysVinit can bring up container networking before starting LXC.
+
+### open-vm-tools SDMP script default (13.2)
+
+`open-vm-tools` disables execution of the SDMP `get-versions.sh` script by default.
+
+### libguestfs DHCP dependency (13.4)
+
+The `libguestfs` update adds a dependency on `isc-dhcp-client`.
+
+### passt AppArmor profile (13.4)
+
+The `passt` AppArmor profile now uses ABI 4.0 to allow user namespace creation.
+
+### `libnss-docker` depends on Docker API 1.21 (13-known-issues)
+
+Replace configurations that depend on `libnss-docker` before moving to Forky. It requires API 1.21, which is available in Trixie’s Docker Engine 26 and is being removed from the Docker Engine in Forky.
+
+## OpenStack deployment and authorization
+
+### Ironic kickstart and image validation (13.6-update-2)
+
+Ironic sandboxes kickstart template rendering and applies stricter checks to file-based image paths. Review custom templates and local image references if deployments fail after the update.
+
+### Keystone account status (13.6-update-2)
+
+Keystone corrects how it applies `user_enabled_invert`. If you use this setting, verify that Keystone interprets enabled and disabled directory accounts as intended.
+
+### OpenStack Aodh alarm query scope (2026-11-debian-release-notes)
+
+Aodh now enforces project scope for alarm queries with `all_projects=false`.
+
+### OpenStack Glance image source restrictions (2026-11-debian-release-notes)
+
+Glance applies URI filtering to legacy image import tasks and blocks access to internal services through image imports and HTTP image locations.
+
+### OpenStack Manila helper and share policy (2026-11-debian-release-notes)
+
+Manila permits running `privsep-helper` via `sudo`. It also enforces authorization for resource-lock searches and applies policy controls to public shares.
+
+### OpenStack Nova scheduler hints (2026-11-debian-release-notes)
+
+Nova strips internal scheduler hints from requests to create servers.
+
+### OpenStack Watcher authorization (2026-11-debian-release-notes)
+
+Watcher enforces `oslo.policy` authorization for API access.
+
+## Audit, logging, and power monitoring
+
+### AIDE build cache timer (13.2)
+
+AIDE now runs its `bin/buildcache` helper from a timer with root privileges.
+
+### AIDE LVM check under dash (2026-11-debian-release-notes)
+
+AIDE’s `31_aide_lvm_needsroot` check now works under `dash`.
+
+### syslog-ng statistics default (13.2)
+
+`syslog-ng` disables writing log statistics by default.
+
+### NUT calibration status (2026-11-debian-release-notes)
+
+NUT now clears the `CAL` status flag when the UPS finishes calibration.
+
+## Init scripts and service permissions
+
+### haveged under SysVinit (13.2)
+
+Install `orphan-sysvinit-scripts` to get the `haveged` init script on SysVinit systems.
+
+### D-Bus service startup under runit (13.4)
+
+The `runit-services` helper `dbus-dep.fixer` now starts only D-Bus services even when the SysV override is set.
+
+### irqbalance service permissions (13.2)
+
+The packaged `irqbalance` service now has write access to `/proc/irq`.

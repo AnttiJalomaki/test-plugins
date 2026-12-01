@@ -1,115 +1,42 @@
 # Core objects, time, and coordinate reference systems
 
-These rules apply to JSON-FG root features, feature collections, and
-geometries (since 1.0.0). JSON-FG extends GeoJSON through foreign members and
-additional geometry types.
-
 ## Root conformance declarations
 
-Only a root object has `conformsTo`. Its array always contains:
+From batch `1.0.0`: a root FeatureCollection, Feature, or standalone geometry
+must declare `conformsTo` as an array containing
+`http://www.opengis.net/spec/json-fg-1/1.0/conf/core`.
+Nested JSON-FG objects omit the member.
+For every class used in the document, add the URI with the same prefix and
+the appropriate suffix: `polyhedra`, `prisms`, `circular-arcs`, `measures`,
+or `types-schemas`.
 
-```text
-http://www.opengis.net/spec/json-fg-1/1.0/conf/core
-```
+## Validate documents and standard geometries
 
-Add a capability class URI whenever that capability appears anywhere below the
-root:
+From batch `1.0.0`: a Core document must satisfy the root-object JSON Schema.
+Readers and writers can leave validation to conformance testing.
+OGC Simple Features Access Part 1 validity rules also apply to standard
+geometry types in JSON-FG, including curve components and prism bases.
+See [Core requirements](https://docs.ogc.org/is/21-045r1/21-045r1.html).
 
-| Capability | Class URI |
-| --- | --- |
-| Polyhedra | `http://www.opengis.net/spec/json-fg-1/1.0/conf/polyhedra` |
-| Prisms | `http://www.opengis.net/spec/json-fg-1/1.0/conf/prisms` |
-| Circular arcs | `http://www.opengis.net/spec/json-fg-1/1.0/conf/circular-arcs` |
-| Measures | `http://www.opengis.net/spec/json-fg-1/1.0/conf/measures` |
-| Feature types and schemas | `http://www.opengis.net/spec/json-fg-1/1.0/conf/types-schemas` |
+From batch `1.0`: use a JSON Schema Draft 2020-12 validator with the unversioned
+root schema ID `https://schemas.opengis.net/json-fg/jsonfg-root-object.json`.
+The `time` schema requires at least one member when its value is an object.
+It checks dates and timestamps with patterns, so conformance tests also need
+to check calendar validity.
+See [Annex B](https://docs.ogc.org/is/21-045r1/21-045r1.html#schemas).
 
-Do not put `conformsTo` on nested features or geometries.
+## Primary geometry and GeoJSON fallback
 
-```json
-{
-  "type": "Point",
-  "coordinates": [8.5, 50.1],
-  "conformsTo": [
-    "http://www.opengis.net/spec/json-fg-1/1.0/conf/core"
-  ]
-}
-```
-
-## Temporal extent
-
-A feature's `time` member may be absent, `null`, or an extensible object. The
-object can carry one or more of:
-
-- `date`: an RFC 3339 `full-date`;
-- `timestamp`: an RFC 3339 `date-time` using `Z`;
-- `interval`: a closed two-item range.
-
-The two bounded interval endpoints must use the same form: both dates or both
-timestamps. Use the string `..` as either endpoint to mean unbounded. When an
-object supplies multiple temporal forms, their values must intersect.
-
-```json
-{
-  "time": {
-    "interval": ["2014-04-24T10:50:18Z", ".."]
-  }
-}
-```
-
-## Choosing `geometry` and `place`
-
-`geometry` is the RFC 7946 compatibility channel. Put an ordinary WGS 84
-GeoJSON geometry there and omit or null `place`.
-
-`place` is the JSON-FG channel for a primary geometry that has any of these
-properties:
-
-- coordinates use a CRS other than WGS 84;
-- positions append a measure value;
-- the geometry uses a JSON-FG extended type.
-
-With a non-null `place`, `geometry` can be `null` or a distinct WGS 84 fallback
-for GeoJSON-only readers. The fallback must remain a valid RFC 7946 geometry.
-It cannot have `coordRefSys` or `measures`.
-
-Do not put an ordinary point, line, polygon, or collection in CRS84 without
-measures in `place`; use `geometry`.
-
-## `coordRefSys` scope and forms
-
-`coordRefSys` applies to `place` and to geometry values carried in
-`properties`. It never applies to `geometry`. Core documents allow it only on
-the root object, which gives all primary geometries a shared CRS.
-
-The value can be:
-
-1. A CRS URI.
-2. A `Reference` object. Use `href` for the CRS URI and `epoch` when a dynamic
-   CRS needs a coordinate epoch.
-3. An array of references for an ad hoc compound CRS.
-
-```json
-{
-  "type": "Reference",
-  "href": "https://example.test/crs/dynamic",
-  "epoch": 2017.23
-}
-```
-
-When `coordRefSys` is absent, two-dimensional positions default to OGC:CRS84
-and three-dimensional positions default to OGC:CRS84h. An appended measure
-coordinate does not affect that dimension choice.
-
-Coordinate order follows the axis order defined by the nearest applicable CRS;
-do not force RFC 7946 longitude-latitude order on other CRSs. For a local,
-unknown CRS, use the OGC `Engineering2D` or `Engineering3D` CRS URI.
+From batch `1.0.0`: encode ordinary unmeasured GeoJSON geometries in CRS84 or
+CRS84h in `geometry`, with `place` omitted or null.
+Use `place` for another CRS, an extended geometry type, or a measured geometry.
+Set `geometry` to null or a distinct WGS 84 fallback free of JSON-FG extensions
+such as `coordRefSys` and `measures`.
 
 ```json
 {
   "type": "Feature",
-  "conformsTo": [
-    "http://www.opengis.net/spec/json-fg-1/1.0/conf/core"
-  ],
+  "conformsTo": ["http://www.opengis.net/spec/json-fg-1/1.0/conf/core"],
   "coordRefSys": "http://www.opengis.net/def/crs/EPSG/0/27700",
   "geometry": {"type": "Point", "coordinates": [-6.2580609, 55.6824121]},
   "place": {"type": "Point", "coordinates": [132440.63, 651435.92]},
@@ -117,8 +44,91 @@ unknown CRS, use the OGC `Engineering2D` or `Engineering3D` CRS URI.
 }
 ```
 
-## Forward-compatible reading
+Each feature's `geometry` and `place` must have a consistent coordinate dimension
+within that geometry. `GeometryCollection` groups standard GeoJSON geometry
+types in a shared CRS.
 
-Ignore unknown JSON-FG members so documents can grow foreign members safely.
-If `place` has an unrecognized geometry type, map the `place` value to `null`;
-do not reject the entire enclosing object solely for that type.
+## Coordinate system scope and order
+
+From batch `1.0.0`: declare `coordRefSys` only at the root, where it applies to
+`place` and JSON-FG geometries in `properties`, including those in a collection.
+Follow the declared CRS's axis order.
+When there is no declaration, use CRS84 for two spatial coordinates or CRS84h
+for three, excluding M from the count.
+
+## CRS references, epochs, and unknown local systems
+
+From batch `1.0.0`: `coordRefSys` accepts a URI, a `Reference` object with `href`
+and an optional decimal-year `epoch` for dynamic coordinates, or an array of
+such references for an ad hoc compound CRS.
+For a local CRS with an unknown definition, use
+`http://www.opengis.net/def/crs/OGC/0/Engineering2D` or
+`http://www.opengis.net/def/crs/OGC/0/Engineering3D`.
+
+```json
+{
+  "coordRefSys": [
+    {"type": "Reference", "href": "http://www.opengis.net/def/crs/EPSG/0/4258", "epoch": 2016.47},
+    "http://www.opengis.net/def/crs/EPSG/0/7837"
+  ]
+}
+```
+
+## Feature time
+
+From batch `1.0.0`: `time` can be absent, null, or an extensible object containing
+an RFC 3339 `date`, a `timestamp` in UTC with `Z`, and/or a closed two-element
+`interval`.
+The interval endpoints have matching granularity, the start is at or before
+the end, and `".."` denotes an unbounded endpoint.
+When members occur together, their values must intersect at their respective
+granularities, and clients should prefer `interval` when present.
+The object-member and calendar checks are described under validation above.
+
+```json
+{"time": {"timestamp": "2014-04-24T10:50:18Z", "interval": ["2014-04-24T10:50:18Z", ".."]}}
+```
+
+## Missing elevation in a GeoJSON fallback
+
+From batch `geojson-rfc`: when height or depth matters, interpret a
+two-coordinate position in the GeoJSON fallback as being at local ground or
+sea level.
+See [RFC 7946 §4](https://www.rfc-editor.org/rfc/rfc7946.html#section-4).
+
+## Bounding boxes at the poles
+
+From batch `geojson-rfc`: for a full polar cap, set west and east limits to
+`-180` and `180`, with the north limit at `90` or the south limit at `-90`.
+A box that touches a pole as a slice keeps its own longitude limits, as in
+`[20, 80, 40, 90]` for a slice of the cap `[-180, 80, 180, 90]`.
+See [RFC 7946 §5.3](https://www.rfc-editor.org/rfc/rfc7946.html#section-5.3).
+
+## Defining members in GeoJSON validation
+
+From batch `geojson-rfc`: reserve `features` for FeatureCollections,
+`geometry` and `properties` for Features, and `coordinates` and `geometries`
+for Geometry objects.
+Reject these defining members when they appear directly on a GeoJSON object
+of the wrong type.
+See [RFC 7946 §7.1](https://www.rfc-editor.org/rfc/rfc7946.html#section-7.1).
+
+## Convert a `geo:` URI with uncertainty
+
+From batch `geojson-rfc`: convert a `geo:` URI to a Point only when its
+uncertainty parameter `u` is absent or zero, keeping any altitude as the third
+coordinate.
+For example, `geo:45,10;u=0` maps to
+`{"type":"Point","coordinates":[10,45]}`; converting the Point back yields
+`geo:45,10`.
+See [RFC 7946 §9](https://www.rfc-editor.org/rfc/rfc7946.html#section-9).
+
+## Validation tools
+
+From batch `json-fg-source`: the JSON-FG 0.2 implementation list identifies
+`ogc-checker` for JSON Schema validation plus additional tests covering `place`,
+`time`, polyhedra, prisms, `featureType`, and `featureSchema`.
+It lists `val3dity` for polyhedron geometry checks.
+
+- [Online validator](https://geonovum.github.io/ogc-checker/)
+- [Validator support](https://github.com/opengeospatial/ogc-feat-geo-json#validators)

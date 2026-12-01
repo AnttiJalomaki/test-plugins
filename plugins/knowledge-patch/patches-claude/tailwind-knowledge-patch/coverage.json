@@ -2,12 +2,12 @@
   "patch": "tailwind-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-22T05:09:12Z",
+  "built_at": "2026-12-01T02:09:39Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "4.0.0-configuration": {
+    "4.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -17,7 +17,32 @@
       "codex": "gaps",
       "build": "included"
     },
+    "4.0.0-configuration": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "4.1.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.1.18": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.2.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.2.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -27,21 +52,63 @@
       "codex": "gaps",
       "build": "included"
     },
+    "4.2.2-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.2.3": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.2.4": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "4.3.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "4.3.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.3.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.3.2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.3.3-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "4.3.3": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "tailwind-news": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "4.3.3": {
+    "2026-11-tailwindcss-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "4.3.3"
+  ]
 }

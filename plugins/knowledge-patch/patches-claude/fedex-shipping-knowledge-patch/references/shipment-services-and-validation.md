@@ -1,70 +1,49 @@
 # Shipment services and validation
 
-## Shipment email notifications
-
-Ship can send exception and delivery notifications to:
-
-- The recipient.
-- As many as six additional email addresses.
-
-## Pickup email notifications
-
-Pickup notifications cover:
-
-- Create or modify confirmation.
-- Day-before reminders.
-- Morning-of reminders.
-- Successful pickup.
-- Unsuccessful pickup.
-
-`pickupNotificationDetail\emailDetails\locale` rejects invalid locale values.
-
-## Authenticated Delivery
-
-For eligible U.S. and Canadian shipments, request FedEx Authenticated
-Delivery with `FEDEX_AUTHENTICATED_DELIVERY` in
-`shipmentSpecialServices.specialServiceType`.
-
-## Sold-to party
-
-The Ship request's `soldTo` object identifies the purchaser when that party
-differs from the recipient or importer of record.
-
-## Shipper contact validation
-
-Under `shipper/contacts`, at least one of these values must be present:
-
-- `personName`.
-- `companyName`.
-
-Leaving both blank returns an error.
+Source batch: `merchant-api-catalog`.
 
 ## U.S.-destination C.O.D. retirement
 
-Since July 31, 2023, C.O.D. and E.C.O.D. are unavailable for FedEx Express
-and Ground shipments destined for the U.S.
+Express and Ground removed C.O.D. and electronic C.O.D. for U.S. destinations
+on July 31, 2023. Intra-Canada and Ground shipments from the U.S. to Canada
+retain those options where supported.
 
-The change does not affect:
+## Shipper contact validation
 
-- Intra-Canada shipments.
-- FedEx Ground U.S.-to-Canada shipments.
-- Other supported regions.
+Provide at least one of `personName` and `companyName` for the shipper contact.
+The Ship API returns an error when both are blank or absent.
 
-## Email return shipment cancellation
+## Authenticated Delivery
 
-The Cancel Shipment endpoint requires `emailreturnshipment: true` to identify
+In the Ship API, select `FEDEX_AUTHENTICATED_DELIVERY` for
+`shipmentSpecialServices.specialServiceType`. The August 2026 release lists
+availability in the U.S. and Canada.
+
+## EU domestic parcel services
+
+The Ship API supports First, Priority Express, and Priority as domestic Express
+parcel service choices in the EU region.
+
+## Location search by phone number
+
+The Locations Search API accepts a phone number as a search input alongside
+its address and coordinate search modes. Location details include operating
+hours and holidays.
+
+## Hold at Location acceptance filtering
+
+In Finding Locations, provide weight and dimensions plus the applicable total
+customs value, declared value, package type, package count, special handling,
+and duties and taxes payor. These optional filters check whether the location
+can accept the shipment before a Ship API request can fail at the selected
+location.
+
+## Shipment email recipients
+
+Ship API shipment notifications can send exception and delivery information
+to the sender, the recipient, and up to six additional email addresses.
+
+## Cancel an email return shipment
+
+Set `"emailreturnshipment": true` in the Cancel Shipment request to identify
 and cancel an email return shipment.
-
-```json
-{ "emailreturnshipment": true }
-```
-
-## EU domestic services
-
-The Ship API supports these EU domestic services:
-
-- FedEx First.
-- Priority Express.
-- Priority.
-- Priority Express Freight.
-- Priority Freight.

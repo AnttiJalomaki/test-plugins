@@ -2,9 +2,9 @@
   "patch": "aws-cdk-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-20T21:23:39Z",
+  "built_at": "2026-12-01T02:07:55Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "2025-01": {
@@ -102,7 +102,42 @@
       "codex": "gaps",
       "build": "included"
     },
+    "2026-07-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-08-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "2026-08": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "github-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-aws-aws-cdk-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-aws-aws-cdk-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-aws-aws-cdk-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

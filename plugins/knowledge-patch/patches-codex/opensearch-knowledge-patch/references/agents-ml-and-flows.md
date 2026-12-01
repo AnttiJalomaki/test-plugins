@@ -1,113 +1,265 @@
 # Agents, ML Commons, and Flows
 
-## Building connectors and inference requests
+## Models, connectors, inference, and ML metrics
 
-### Preprocessing, endpoints, and schemas
+### Converse connector system prompts
 
-In 2.19.0, ML Commons adds a built-in Cohere multimodal preprocessor selectable by function name, Bedrock reranking pre- and postprocessing, and trusted endpoints for DeepSeek and Amazon Rekognition.
+(3.8.0) Converse connectors now pass `system_prompt` to the remote model.
 
-Since 3.1.0, inline connectors do not require a connector name. Schema-defined strings remain strings during validation rather than being coerced, and the inference request processor's Update Query step can parse nested JSON objects.
+### Embedding pooling
 
-Since 3.5.0, connector actions can use custom names and the HTTP PUT and DELETE methods, letting one connector expose broader REST operations.
+(3.6.0) Use `LAST_TOKEN` for decoder-only embedding models that represent the input with their final token, or `NONE` when the model already returns a pooled embedding.
 
-In 3.7.0, connector headers accept per-request `${parameters.*}` substitution, such as `X-Trace-ID: ${parameters.trace_id}`. Outbound paths include private-IP and ReDoS protections and consistently enforce `trusted_connector_endpoints_regex`.
+### Experimental ML batch prediction
 
-### Inference inputs and streaming
+(ersion-history) ML Commons 2.16.0 adds an experimental Batch Predict API for submitting predictions together.
 
-The 2.19.0 inference search-request extension lets a search provide extra endpoint-specific input fields.
+### Function calling through ML Commons
 
-OpenSearch 3.5.0 adds a disabled-by-default Agent-User Interaction (AG-UI) event-streaming protocol for connecting agents to user interfaces.
+(3.1.0-update-2) Existing ML Commons LLM interfaces support function calling for tool invocation.
 
-OpenSearch 3.3.0 adds disabled-by-default SSE APIs for incremental remote prediction and agent execution. In 3.8.0, ML Commons adds `PredictModelStream` and `ExecuteAgentStream` for token-by-token prediction and agent execution over Protocol Buffers and HTTP/2.
+### Hidden model connector validation
 
-### Embedding runtime options
+(3.1.0-update-2) Hidden models are exempt from the ML Commons trusted connector check.
 
-Since 3.6.0, text-embedding runtimes support `LAST_TOKEN` pooling for decoder-only architectures and `NONE` for outputs that are already pooled. Conversational, AG-UI, and plan-execute-reflect agents can report token usage.
+### Linear regression optimizer
 
-## Authoring workflows with Flow Framework
+(2.19.0) The ML Commons linear regression algorithm now uses Adagrad by default.
 
-### Composition and provisioning
+### ML Commons API compatibility
 
-OpenSearch Flow in 2.19.0 Dashboards composes custom ML application flows, including retrieval-augmented generation and vector-search workflows. Flow Framework supports synchronous workflow provisioning. Remove the deleted `useCase` and `defaultParams` fields from `WorkflowRequest`.
+(3.0.0-update-2) The ML Commons index-listing tool uses `/_list/indices` for index discovery. The ML Commons batch-ingestion REST API is deprecated.
 
-OpenSearch Dashboards 3.0.0 changes Flow ingestion input to JSON Lines. In 3.1.0, Flow Framework thread-pool sizes become configurable; Dashboards adds a sparse-encoder semantic-search template, and Flow Framework adds a data-summary template using a log-pattern agent.
+### ML Commons connector actions
 
-In 3.4.0, Flow Framework joins centralized resource sharing; apply the resource migration and API changes described in the security reference.
+(3.5.0) Connectors accept custom action names and support `PUT` and `DELETE` alongside existing HTTP methods. One connector can define several operations against the same REST service.
 
-### Launchpad
+### ML Commons metrics
 
-OpenSearch Launchpad in 3.6.0 turns sample documents and conversational requirements into a local search application, provisioning semantic encoding, cluster configuration, architecture, and a working UI, then integrating the result with an IDE.
+(3.1.0) ML Commons integrates with the metrics framework and supports OpenTelemetry-compatible runtime instrumentation and scheduled collection of state metrics.
 
-## Choosing an agent architecture
+### ML Commons request handling
 
-### Agentic search
+(3.1.0) Model registration permits an unnamed inline connector, and validation preserves values declared as strings in the schema. The ML inference search request processor parses nested JSON objects when updating a query.
 
-OpenSearch 3.2.0 introduces disabled-by-default agentic search with an agentic query clause and a request processor that translates natural language into query DSL through planning, execution, and summarization.
+### ML connector failure behavior
 
-Agentic search becomes generally available in 3.3.0. Agents select tools, generate queries, retain multi-turn context, and use custom search templates. Conversational agents can use the Query Planning Tool and carry an agent summary and memory ID.
+(3.8.0-update-2) ML Commons returns HTTP 429 when it times out acquiring a connection from its pool and retries transient HTTP errors across remote services. Model and local-regex guardrails now fail closed.
 
-The 3.4.0 Dashboards flow adds no-code authoring with external MCP and search-template integration, conversational memory, single-model configuration, and agent summaries. Agentic query processing preserves the request's source parameter.
+### ML connector request controls
 
-Since 3.6.0, planning supports aliases and wildcard index patterns, custom fallback queries, embedding selection for neural queries, and reranking.
+(3.7.0) Connector action headers can reference prediction parameters, for example `"headers": {"X-Trace-Id": "${parameters.trace_id}"}` with `{"parameters": {"trace_id": "request-42"}}` in the prediction request. All outbound connector request paths enforce `trusted_connector_endpoints_regex`.
 
-### Unified and conversational V2 agents
+### ML connector timeouts
 
-OpenSearch 3.6.0 introduces a disabled-by-default unified registration API that creates a connector, model, agent, and parameter mappings in one request. Its `conversational_v2` agent accepts plain text, multimodal content blocks, and conversation history without custom connector configuration.
+(3.6.0) The defaults for `connection_timeout` and `read_timeout` are now 30 seconds.
 
-Both unified registration and `conversational_v2` become production-ready in 3.7.0. V2 `inferenceConfig.model_parameters` values are honored rather than silently ignored.
+### ML inference output transforms
 
-### Plan-execute-reflect agents
+(3.3.0) ML inference processing supports mean pooling and a passthrough postprocessing function. Use mean pooling when an inference output needs to be reduced to a single embedding.
 
-OpenSearch 3.0.0 adds an experimental plan-execute-reflect agent type with user-provided prompts. Apply the same tool, memory, and protocol lifecycle controls used for conversational agents.
+### ML inference search processor failures
 
-## Managing memory and context
+(2.19.1) The search pipeline now honors `ignore_failure` on `ml_inference` processors. Set it to `true` to let the pipeline continue when the processor fails.
 
-### Persistent memory and sessions
+### ML processor chains
 
-OpenSearch 3.2.0 adds memory-container lifecycle APIs. AI-oriented memory supports add, search, update, and delete operations; agents can receive the current date and time and set a message-history limit.
+(3.3.0) Attach processor chains to models and tools to transform inputs and outputs in order. Chains support operations such as JSONPath filtering, regular expressions, conditions, and iteration over arrays.
 
-In 3.3.0, persistent agentic memory becomes generally available and enabled by default, with semantic-fact extraction, preference learning, and conversation summarization. Sessions add message identifiers and update times, and deleting a memory container can optionally delete its memories.
+### Numeric values in ML inference templates
 
-Since 3.5.0, context hooks can run at multiple execution stages and apply automatic truncation, summarization, or sliding-window strategies before inference. Conversation memory stores structured context and intermediate tool reasoning and validates misconfiguration.
+(3.6.0-update-2) ML inference query template substitution preserves numeric types.
 
-In 3.6.0, long-term memory gains semantic and hybrid retrieval, memory types accept message arrays, and context managers gain a structured post-memory hook. In 3.7.0, fact extraction can use constrained structured output.
+### Pretrained embedding model metadata
 
-OpenSearch 3.8.0 adds disabled-by-default retention policies that delete expired sessions, long-term memories, and history entries by age or count, using cluster defaults or per-container policies.
+(3.1.0-update-2) ML Commons adds space type mappings for pretrained embedding models and an `additional_config` field to the model configuration.
 
-## Defining and executing tools
+### Remote model deployment recovery
 
-### Tool inputs and lifecycle APIs
+(3.2.0-update-2) Automatic deployment can run for remote models in a partially deployed state.
 
-Since 2.19.0, conversational-agent tools can receive action inputs as parameters and use generated inputs as search parameters.
+### Search-time inference inputs
 
-OpenSearch 3.1.0 adds Update Agent support for changing model identifiers, workflow tools, and prompts. Experimental MCP adds list-tools and update-tools APIs, persists tools in a system index across restarts, and supports a custom SSE client endpoint.
+(2.19.0) The ML inference search request extension supplies additional model inputs with each search request. Use it when the inference processor needs request-specific data beyond the fields it reads from the query.
 
-In 3.2.0, ML Commons adds a Query Planning Tool, an Execute Tool API, and memory-container APIs. By 3.3.0, Execute Tool is enabled by default.
+### Semantic caching for LangChain
 
-### Processor chains and built-in tools
+(ersion-history) OpenSearch 2.14.0 can serve as a semantic cache for LangChain applications.
 
-ML Commons 3.3.0 processor chains run sequential transformations through ten processor types, including JSONPath filters, regular expressions, conditions, and array iteration, and can invoke inference or tools. Built-ins include scratchpad read/write, index-insight, log-pattern-analysis, and data-distribution tools.
+### Sparse embedding formats
 
-OpenSearch 3.6.0 adds tools for retrieving documents surrounding a selected document and comparing metric percentiles across baseline and selection periods. `LogPatternAnalysisTool` accepts a service filter.
+(3.2.0-update-2) ML Commons sparse encoding and tokenization accept the `TOKEN_ID` embedding format.
 
-In 3.7.0, `AbstractRetrieverTool` exposes `input_schema` for function calling, and `VectorDBTool` accepts runtime parameter overrides during agentic search.
+### Text2Spark PPL data source type
 
-## Integrating Model Context Protocol
+(3.1.0-update-2) The PPL tool includes the data source type in its request body for Text2Spark PPL.
 
-### Server and client evolution
+## Agent execution, tools, query planning, and memory
 
-OpenSearch 3.0.0 adds experimental native MCP integration, including an ML Commons MCP server and session handling.
+### Agent context hooks
 
-In 3.3.0, the ML Commons server adopts Streamable HTTP with role-based authorization and deprecates its SSE transport. MCP connectors can act as Streamable HTTP clients for external servers. Do not confuse the deprecated MCP SSE transport with separate SSE prediction streams.
+(3.5.0) Configure hooks to truncate, summarize, or apply a sliding window to context at different stages of agent execution. This controls how much context the agent sends to the language model.
 
-In 3.8.0, external MCP connectors work with Flow and Conversational Flow agents, extending support across all four agent architectures. Connector-level tool-description overrides change how tools are presented without modifying the external server.
+### Agent conversation memory
 
-## Instrumenting ML and agents
+(3.5.0) Agents can persist intermediate tool reasoning with the conversation context in OpenSearch, making it available for follow-up requests.
 
-ML Commons 3.1.0 integrates with the metrics framework and OpenTelemetry-compatible monitoring. It supports runtime instrumentation on selected code paths and scheduled collection of state-level metrics.
+### Agent execution controls
 
-Agent Traces in 3.6.0 records agent, inference, and tool spans through OpenTelemetry. It includes a Python instrumentation SDK and Dashboards views for DAGs and token usage.
+(3.0.0-update-2) ML Commons exempts agent execution from its circuit breaker. ReAct agents accept a user-specified maximum iteration count.
 
-## Handling guardrail failures
+### Agent memory retrieval and hooks
 
-Since 3.8.0, `ModelGuardrail` and `LocalRegexGuardrail` fail closed when evaluation fails. Existing integrations that treated guardrail errors as allow decisions must update their failure paths.
+(3.6.0) Use semantic or hybrid search to retrieve long-term agentic memory. All memory types accept a `messages` array, context managers can process structured messages in a post-memory hook, and AG-UI agents accept chat history.
+
+(3.7.0) Use `_semantic_search` or `_hybrid_search` with plain text to query long-term memory using the container's embedding model. Scope retrieval by namespace, tags, or filters.
+
+### Agent settings and partial updates
+
+(3.2.0-update-2) Agents support date and time injection, and plan-execute-reflect agents expose a message history limit. Agent updates can patch either the `llm` or `memory` fields partially.
+
+### Agent tool contracts
+
+(3.7.0) `AbstractRetrieverTool` supports `input_schema`, and `VectorDBTool` accepts per-call parameter overrides for function calling and agentic search.
+
+### Agent tools for search and metrics
+
+(3.6.0) Use `SearchAroundTool` to retrieve documents around a selected document and `MetricChangeAnalysisTool` to compare baseline and selected time ranges by percentile. `LogPatternAnalysisTool` accepts filters to scope analysis to specific services.
+
+### Agent updates and execution progress
+
+(3.1.0) Update an existing agent's model ID, workflow tools, or prompts with the Update Agent API. Plan-execute-reflect agents return conversation memory early so callers can track progress during execution.
+
+### Agentic memory containers and sessions
+
+(3.2.0-update-2) Experimental in this release. ML Commons adds APIs to create and delete memory containers and to add, get, search, update, and delete memory. Agentic memory and container deletion have separate feature flags.
+
+(version-history) The Agentic Memory APIs reach general availability in OpenSearch 3.3.0.
+
+(3.3.0) Agentic memory is enabled by default and supports semantic facts, user preferences, and conversation summaries. Use the Create Session API to start a session, use message IDs to identify working-memory messages, and choose whether to delete stored memories when deleting a container.
+
+### Agentic search availability and planning
+
+(3.2.0-update-2) Experimental in this release. Agentic search is disabled by default. When enabled, pair the agentic query clause with the agentic query translator search request processor to turn a natural-language request into OpenSearch DSL.
+
+(3.3.0) Agentic search is generally available and can be configured in AI Search Flows. Conversational agents can use `QueryPlanningTool` with a custom search template and carry memory across searches.
+
+(3.6.0) `QueryPlanningTool` accepts aliases, wildcard index patterns, and a custom fallback query. Set an embedding model ID in the agentic query translator processor to generate neural queries.
+
+### Agentic search index selection
+
+(3.5.0) If `ListIndexTool` returns an explicit index, agentic search targets that index.
+
+### Asynchronous agent execution
+
+(3.0.0) ML Commons can execute agents asynchronously and accepts custom prompts for agents.
+
+### Conversational V2 registration and inference
+
+(3.6.0) Experimental in this release. Register a `conversational_v2` agent in one call that creates the connector, registers the model, configures the agent, and maps parameters. The unified input accepts plain text, multimodal content blocks, and conversation history.
+
+(3.7.0) Unified agent registration and the `conversational_v2` agent type graduate from experimental to production-ready.
+
+(3.7.0-update-2) Conversational V2 agents apply `model_parameters` supplied in their inference configuration.
+
+### Conversational-agent tool inputs
+
+(2.19.0) Conversational agents can pass action inputs generated by the language model as tool execution parameters, including parameters for search tools.
+
+### Direct tool execution and scratch pads
+
+(3.2.0-update-2) ML Commons adds an Execute Tool API for invoking a tool directly and a query-planning tool with a default system prompt. Tool calls support output filtering.
+
+(3.3.0) The Execute Tool feature is enabled by default. Agents can use `WriteToScratchPad` and `ReadFromScratchPad` to keep intermediate results for later steps.
+
+### Experimental agentic memory retention
+
+(3.8.0-update-2) Disabled by default, memory retention policies can delete expired sessions, long-term memories, and history using age or count limits. Set cluster defaults or configure individual memory containers, and use the API's `pinned` field for entries that should be retained.
+
+### ML Commons index-listing tool
+
+(breaking-changes) Update agent definitions to use `ListIndexTool` because 3.0 removes `CatIndexTool`.
+
+### Plan, execute, and reflect agents
+
+(3.0.0-update-2) The experimental plan-execute-reflect agent breaks a task into steps and can revise its plan as it evaluates the results.
+
+## MCP and agent streaming
+
+### Experimental AG-UI streaming
+
+(3.5.0) The Agent-User Interaction protocol exposes agent interactions as a stream of events for client applications. Enable the experimental feature to use it.
+
+### Experimental inference streaming
+
+(3.3.0) Remote model prediction and agent execution can stream partial responses over Server-Sent Events. Enable the experimental streaming feature before using these APIs.
+
+### External MCP tools
+
+(3.8.0-update-2) Flow and Conversational Flow agents can connect to external MCP servers. The new REST API lists tools on a connected external server, and an MCP connector can override the tool descriptions presented to the model.
+
+### gRPC ML streaming
+
+(3.8.0-update-2) Use `PredictModelStream` to stream remote model predictions and `ExecuteAgentStream` to stream agent execution over gRPC. Both methods return output incrementally.
+
+### MCP server management and transports
+
+(3.0.0) Experimental in this release. OpenSearch can run an MCP server with session management and a configurable message endpoint. MCP integration is disabled by default.
+
+(3.1.0) Experimental in this release. The MCP server exposes APIs to list and update tools and persists them across node and cluster restarts. The MCP client can use a custom SSE endpoint.
+
+(3.3.0) ML Commons MCP servers support Streamable HTTP with OpenSearch role-based access control and deprecate the standalone SSE transport. MCP connectors support Streamable HTTP for connections to external MCP servers.
+
+## Flow Framework, AI Search Flows, Assistant, and Launchpad
+
+### Agentic search in AI Search Flows
+
+(3.4.0) The redesigned flow editor can configure an agent with a single model, connect it to external MCP servers, attach a search template, and set up conversational memory. It also supplies response filters for flow agents when possible.
+
+### Agentic search in the flow editor
+
+(3.7.0-update-2) The Dashboards flow editor supports index aliases, an embedding model ID, and a fallback query for `QueryPlanningTool` when configuring agentic search.
+
+### AI Search Flows
+
+(3.0.0-update-2) The Flow Framework interface in Dashboards is now called **AI Search Flows**. It includes a preset that combines retrieval-augmented generation with hybrid search and supports optional model inputs.
+
+### Assistant agent prerequisite
+
+(3.0.0-update-2) Dashboards hides the Assistant entry when the `data2summary` agent is absent. The `os_insight` agent is removed.
+
+### Dashboards Assistant administration
+
+(3.1.0-update-2) The Dashboards admin UI has a setting that controls all Assistant features.
+
+### Dashboards investigation and Assistant
+
+(3.4.0-update-2) Enabling the Dashboards investigation feature flag disables the Assistant chatbot. Assistant summaries in Discover can include log patterns.
+
+### Data summary with log patterns
+
+(3.1.0-update-2) Flow Framework provides a data-summary agent template that uses log patterns.
+
+### Flow Framework operations
+
+(3.1.0) Flow Framework thread pool sizes are configurable. AI Search Flows adds a semantic search template for sparse encoders.
+
+### Flow Framework provisioning and input
+
+(3.0.0) Provisioning can be throttled per tenant. The Dashboards workflow editor expects ingestion input in JSON Lines format, with one JSON document per line.
+
+### OpenSearch Launchpad
+
+(3.6.0) Give Launchpad sample documents and describe the search application you want. It provisions a local search stack and a working UI and can integrate with an IDE.
+
+### Text to Visualization from Discover
+
+(3.1.0-update-2) Text to Visualization can use the time range from the current context. Discover blocks the launch when the PPL query fails or returns no results.
+
+### Workflow editor navigation
+
+(3.1.0-update-2) In AI Search Flows, use the left panel to navigate the workflow form and the inspector panel to preview results.
+
+### Workflow provisioning
+
+(2.19.0) Flow Framework supports synchronous provisioning. The `WorkflowRequest` type drops `useCase` and `defaultParams`.

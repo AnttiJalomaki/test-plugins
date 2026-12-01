@@ -2,9 +2,9 @@
   "patch": "magento-adobe-commerce-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-25T00:03:30Z",
+  "built_at": "2026-12-01T02:17:24Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r3"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "2.4.8-adobe-commerce": {
@@ -14,6 +14,16 @@
     },
     "2.4.8-magento-open-source": {
       "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-05-magento-open-source-adobe-commerce-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-12-magento-open-source-adobe-commerce-documentation": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     }

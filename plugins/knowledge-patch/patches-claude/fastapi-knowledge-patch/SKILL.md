@@ -1,251 +1,225 @@
 ---
 name: fastapi-knowledge-patch
 description: FastAPI
-version: "0.135.3"
+version: "0.165.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# FastAPI Knowledge Patch
+# FastAPI compatibility guidance
 
-Use this patch before changing a FastAPI application or its Pydantic,
-SQLModel, Starlette, or Uvicorn integration. Check the project's pinned
-versions first and apply only guidance introduced at or below those versions.
-Prefer the project's manifests, code, tests, and observed behavior whenever
-they disagree with compatibility guidance.
+Load this skill when upgrading FastAPI or working on request validation,
+dependency cleanup, streaming, frontend serving, OpenAPI, or related Pydantic,
+SQLModel, Starlette, and Uvicorn compatibility issues.
+Use the topic references for complete behavior, release conditions, and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [upgrading-and-compatibility.md](references/upgrading-and-compatibility.md) | Python, Pydantic, Starlette, and HTTPX requirements; package extras; migration bridges; removals and deprecations |
-| [dependency-injection.md](references/dependency-injection.md) | `yield` lifetimes, scope constraints, cleanup, caching, wrapped callables, annotation resolution, injected responses |
-| [requests-and-security.md](references/requests-and-security.md) | Forms and parameter models, strict JSON media types, tagged unions, authentication errors, OAuth2 scopes |
-| [responses-and-streaming.md](references/responses-and-streaming.md) | Typed serialization, JSON Lines, raw streaming, SSE, iterable responses, byte schemas |
-| [openapi-and-pydantic.md](references/openapi-and-pydantic.md) | Pydantic validation and serialization, dynamic models, annotations, JSON Schema, FastAPI OpenAPI fixes |
-| [frontend-cli-and-docs.md](references/frontend-cli-and-docs.md) | Static frontends and fallbacks, frontend dependencies, CLI entrypoints and deployment, Vibe, ReDoc, tracebacks |
-| [sqlmodel.md](references/sqlmodel.md) | Runtime compatibility, field declarations, DML typing, relationships, cascade controls |
-| [starlette.md](references/starlette.md) | Starlette 1.0 migration, templates, CORS, cookies, multipart parsing, streaming disconnects |
-| [uvicorn.md](references/uvicorn.md) | Runtime and reload changes, workers, protocols, proxy trust, ASGI scopes, logging |
+| [Upgrading and compatibility](references/upgrading-and-compatibility.md) | Runtime requirements, installation extras, dependency pins, proxy prefixes, OpenTelemetry |
+| [Dependency injection](references/dependency-injection.md) | Cleanup scopes, cancellation, concurrency, caching, callable inspection, lifespans |
+| [Requests and security](references/requests-and-security.md) | Defaults, JSON bodies, forms, files, parameter models, aliases, authentication, routing |
+| [OpenAPI and Pydantic](references/openapi-and-pydantic.md) | Model construction, validation, serialization settings, schema generation, annotations |
+| [Responses and streaming](references/responses-and-streaming.md) | Response models, JSON Lines, SSE, raw generators, bodyless responses, files |
+| [Frontend, CLI, and documentation](references/frontend-cli-and-docs.md) | Frontend fallback, directory checks, dependencies, router traversal, CLI entrypoint, API docs |
+| [SQLModel](references/sqlmodel.md) | Runtime and dependency compatibility, field aliases, columns, indexes, typed writes |
+| [Starlette](references/starlette.md) | Application registration, templates, typed state, middleware, CORS, multipart, TestClient |
+| [Uvicorn](references/uvicorn.md) | Workers, reload, protocol backends, ASGI state, disconnects, proxy settings, logging |
 
-## Upgrade blockers and removals
+## Breaking changes and deprecations
 
-Align the runtime and dependency floors before changing FastAPI versions:
+### Runtime and installation
 
-| FastAPI release | Requirement or behavior |
-| --- | --- |
-| 0.125 | Python 3.9+; Python 3.8 is capped at 0.124.4 |
-| 0.126 | Pydantic 2.7+; standalone Pydantic V1 is unsupported |
-| 0.128 | The temporary `pydantic.v1` migration bridge is removed |
-| 0.129 | Python 3.10+ |
-| 0.133 | Starlette 1.x is supported |
-| 0.134 | Starlette 0.46+ is required |
-| 0.135.2 | Pydantic 2.9+ |
+Use `fastapi<0.162.6` on Python 3.10; FastAPI 0.162.6 requires Python 3.11.
+FastAPI 0.162.4 requires AnyIO 4.1.0 or later at runtime.
+FastAPI 0.135.2 requires `pydantic>=2.9.0`; update a lower pin before upgrading.
+FastAPI 0.128.0 requires V2 models even if `pydantic.v1` remains importable.
 
-Python 3.14 requires Pydantic V2. If using the temporary Pydantic V1/V2
-bridge added in FastAPI 0.119, finish migrating all `pydantic.v1` imports
-before FastAPI 0.128 or Python 3.14.
+Use `fastapi` directly for a base installation: `fastapi-slim` is deprecated
+and no longer receives new releases starting with 0.129.2.
+Use `fastapi[standard]` to install the CLI and Uvicorn.
+To omit the Cloud CLI from a standard installation, use
+`pip install "fastapi[standard-no-fastapi-cloud-cli]"`.
 
-Replace deprecated integrations:
+### Removed constructor and parameter options
 
-- Prefer typed Pydantic returns or `response_model` over `ORJSONResponse` and
-  `UJSONResponse`; standard JSON responses use Pydantic directly, and those
-  specialized classes are deprecated.
-- Replace `fastapi.middleware.wsgi.WSGIMiddleware` with
-  `a2wsgi.WSGIMiddleware`.
-- Depend on `fastapi`, not the deprecated `fastapi-slim` wrapper; depend on
-  `sqlmodel`, not the discontinued `sqlmodel-slim` package.
-- Before adopting Starlette 1.0, replace startup and shutdown registration,
-  event-handler APIs, and decorators removed by that release with lifespan
-  and declarative configuration.
-- Stop calling Uvicorn's removed `Config.setup_event_loop()` and avoid new
-  imports from the deprecated `uvicorn.workers` module.
+FastAPI 0.145.0 removes `openapi_prefix` and the `**extra` catch-all from
+`FastAPI()`. Starting in 0.146.0, the application's `root_path` argument is
+deprecated; configure it on the server with `fastapi run --root-path /api/v1`.
 
-Read [upgrading-and-compatibility.md](references/upgrading-and-compatibility.md)
-before upgrading Python, FastAPI, Pydantic, or Starlette.
+FastAPI 0.155.0 removes `**extra` from `Path`, `Query`, `Header`, `Cookie`,
+`Body`, `Form`, and `File`; unknown keywords raise `TypeError`.
+Use `Query(json_schema_extra={"custom": "value"})` for custom schema properties.
 
-## Require explicit JSON media types
+FastAPI 0.131.0 deprecates `ORJSONResponse` and `UJSONResponse`.
+Remove the custom response class and declare a return type or `response_model`
+to use the default response's Pydantic JSON serialization.
+For the deprecated WSGI middleware, use `from a2wsgi import WSGIMiddleware`.
 
-FastAPI 0.132 rejects JSON request bodies without a valid JSON
-`Content-Type` by default. Correct clients to send `application/json`. Use the
-compatibility switch only while migrating clients:
+### JSON content types and explicit null
 
-```python
-from fastapi import FastAPI
+Starting in FastAPI 0.132.0, JSON request bodies require a valid JSON
+`Content-Type`, such as `application/json`, by default.
+`FastAPI(strict_content_type=False)` permits JSON from clients omitting it.
+Keep strict checking enabled when network location is the only access control
+for a localhost or internal-network JSON API: it protects against cross-site
+browser requests that omit the header and credentials and can skip CORS preflight.
 
-app = FastAPI(strict_content_type=False)
-```
+From 0.151.0, explicit JSON `null` is validated as `None` for individual `Body`
+parameters, whether named or representing the whole body. Only nullable types
+accept it; defaults and factories apply on omission. If `Body(embed=True)` or
+multiple body parameters require an object, an entire body of `null` fails validation.
 
-The strict default also blocks a narrow browser-to-local-network path in which
-a headerless `Blob` can avoid CORS preflight. It does not replace authentication
-for privileged endpoints.
+### Omitted defaults, empty forms, and browser uploads
 
-## Choose dependency lifetimes deliberately
+From 0.148.0, omitted `Query`, `Header`, `Cookie`, and `Form` parameters and model
+fields use defaults without validation unless `validate_default=True` is enabled.
+Default factories run once. Defaulted model fields stay out of
+`model_dump(exclude_unset=True)`; injected defaults stay out of error `input`.
+Use `Field(validate_default=True)` for model fields; `Body(validate_default=True)`
+is also honored starting in 0.148.0.
 
-A `yield` dependency defaults to request scope: its exit code runs after the
-response is sent, so a stream can continue using its resource. Use
-`scope="function"` when cleanup should run after the path operation returns but
-before response transmission.
+From 0.149.0, an empty scalar string in a form model counts as missing: defaults
+or factories apply and the field stays unset, while required fields fail.
+Empty strings inside lists are preserved. Form unions gain this behavior in 0.153.0.
+From 0.150.0, file parts with both empty filename and empty content count as
+missing; file lists skip them. Named zero-byte uploads remain valid.
+Form unions gain this browser file handling in 0.153.0.
 
-```python
-from typing import Annotated
-from fastapi import Depends, FastAPI
+Starting in 0.162.0, omitted `bool` and `bool | None` form fields use declared
+defaults or raise missing-field errors, including in form models and unions.
+Omitted model fields stay out of `model_dump(exclude_unset=True)` and the
+submitted fields used for union selection. Normal factories and `validate_default`
+rules apply. For an unchecked HTML checkbox to produce `False`, declare
+`subscribed: Annotated[bool, Form()] = False`.
 
-app = FastAPI()
+### Authentication errors and Pydantic warnings
 
-def session():
-    resource = open_resource()
-    try:
-        yield resource
-    finally:
-        resource.close()
+Starting in 0.122.0, built-in security classes that returned `403 Forbidden` for
+missing credentials return `401 Unauthorized`. The default authentication failure
+includes `WWW-Authenticate`. For legacy `403` behavior, use a security subclass
+whose `make_not_authenticated_error()` returns an `HTTPException` instance.
 
-@app.get("/items")
-def items(resource: Annotated[Resource, Depends(session, scope="function")]):
-    return read_items(resource)
-```
+In Pydantic 2.12, define after-model validators as instance methods returning
+`self`. Classmethod validators can raise during model construction in 2.12.0
+through 2.12.2; the deprecation warning starts in 2.12.3.
+`FieldInfo.merge_field_infos()` is deprecated as of Pydantic 2.12.
+`model_dump(serialize_as_any=True)` uses runtime-type serialization for every
+value and can fail where it previously succeeded. Use `SerializeAsAny[T]` only
+on fields needing duck typing to retain annotation-based serialization elsewhere.
 
-A request-scoped dependency may use only request-scoped sub-dependencies. A
-function-scoped dependency may use either scope. This keeps children alive
-until their parent finishes teardown. Scoped dependency trees also do not use
-the ordinary unscoped cache path.
+## Request parameter patterns
 
-If a `yield` dependency catches an exception thrown by the endpoint, re-raise
-the original or raise a replacement exception; swallowing it can produce an
-unhelpful `500` without a useful server log.
+Declare multiple models for one location as separate parameters, such as
+`page: Annotated[Page, Query()]` and `filters: Annotated[Filters, Query()]`.
+This works for query, header, and cookie models from 0.157.0, form models from
+0.158.0, and unions of form models from 0.161.0.
+For an optional query model, use `filters: Annotated[Filters | None, Query()] = None`
+with FastAPI 0.159.0 or later; the reference gives the form and union boundaries.
 
-Read [dependency-injection.md](references/dependency-injection.md) before
-changing scopes, wrappers, partials, callable classes, or deferred annotations.
+From 0.160.0, each model applies its `extra` configuration to all submitted fields
+in its location, including sibling models, individual parameters, and dependencies.
+`extra="forbid"` rejects fields outside that model, `extra="allow"` retains them
+as extras, and `extra="ignore"` discards them.
 
-## Select the streaming mode
+Use Pydantic `validation_alias=AliasChoices(...)` for alternate input names.
+The reference gives the fixes for each input location and alias error locations.
+For literal header underscores, use `Header(convert_underscores=False)`.
+Header model errors use HTTP names from 0.152.0; explicit aliases take precedence,
+and `loc_by_alias=False` uses Python field names.
 
-| Goal | Declaration | Item handling |
-| --- | --- | --- |
-| JSON Lines | Yield normally and annotate `Iterable[Item]` or `AsyncIterable[Item]` | Each item is Pydantic-validated, filtered, documented, and encoded as `application/jsonl` |
-| Raw chunks | Set `response_class=StreamingResponse` | Strings and bytes bypass Pydantic; the generator annotation is ignored at runtime |
-| Server-Sent Events | Set `response_class=EventSourceResponse` | Plain values become JSON in `data:`; `ServerSentEvent` controls metadata or raw data |
+FastAPI 0.164.0 allows a maximum request body size to be configured;
+0.165.0 allows form parsing limits to be configured.
+
+## Dependency lifetime and concurrency
+
+Use `Depends(..., scope="function")` for teardown after the path operation returns
+and before sending the response, or `scope="request"` for teardown after sending.
+Scope selection is available from 0.121.0, including parameterless top-level
+dependencies from 0.121.1.
+A request-scoped `yield` dependency can use a `yield` sub-dependency only when
+that sub-dependency is also request-scoped. A function-scoped dependency can use either.
+
+FastAPI 0.118.0 keeps uploaded files and yielded resources available until after
+the response is sent, allowing a `StreamingResponse` iterator to use them.
+On 0.106.0 through 0.117.x, pass IDs or independent data to background tasks and
+open resources such as database sessions inside the task.
+Use bare `raise` after logging or rollback to propagate an exception caught in a
+`yield` dependency; automatic forwarding was removed in 0.110.0.
+
+Use 0.162.5 for the synchronous dependency cancellation cleanup fix and 0.162.7
+or later for the corresponding async `yield` fix.
+From 0.163.0, `Depends(max_concurrency=...)` caps concurrent use of a dependency.
+Mounted applications rely on the main application's lifespan for setup and cleanup;
+included routers can supply merged lifespan contexts through `APIRouter(lifespan=...)`.
+
+## Streaming responses
+
+From 0.134.0, a path operation can yield one JSON value per line.
+JSON Lines uses `application/jsonl`. Annotate generators with `AsyncIterable[T]`
+or `Iterable[T]` to validate, filter, document, and serialize each item as `T`;
+omit the annotation to use `jsonable_encoder()`.
+For raw chunks, use `response_class=StreamingResponse`. A raw generator's return
+annotation serves type checkers only; set `media_type` on a `StreamingResponse`
+subclass and use it as `response_class` to supply a `Content-Type` header.
+
+For built-in SSE, use `EventSourceResponse` from `fastapi.sse` on a generator route,
+including POST routes. Each yielded item becomes JSON in an SSE `data:` field.
 
 ```python
 from collections.abc import AsyncIterable
+
 from fastapi import FastAPI
-from fastapi.sse import EventSourceResponse, ServerSentEvent
+from fastapi.sse import EventSourceResponse
 
 app = FastAPI()
 
-@app.get("/events", response_class=EventSourceResponse, status_code=202)
-async def events() -> AsyncIterable[ServerSentEvent]:
-    yield ServerSentEvent(
-        data={"status": "ready"}, event="status", id="1", retry=5000
-    )
-    yield ServerSentEvent(raw_data="[DONE]", event="done")
+
+@app.post("/progress", response_class=EventSourceResponse)
+async def stream_progress() -> AsyncIterable[dict[str, int]]:
+    yield {"percent": 25}
 ```
 
-`data` is JSON-encoded; mutually exclusive `raw_data` is preformatted text.
-SSE sends an idle keepalive comment every 15 seconds and defaults to
-`Cache-Control: no-cache` and `X-Accel-Buffering: no`. Use releases containing
-the corrected SSE line splitting and streaming status-code handling before
-depending on multiline events or a non-default decorator status.
+Yield `ServerSentEvent` to set `event`, `id`, `retry` in milliseconds, or `comment`.
+Use `data` for JSON encoding and `raw_data` for literal text, with at most one
+payload field per event. Idle streams send a `ping` comment every 15 seconds;
+SSE sets `Cache-Control: no-cache` and `X-Accel-Buffering: no`.
+FastAPI 0.140.13 honors the route's `status_code` for SSE and JSON Lines streams.
 
-Use a regular `def` yielding `Iterable[bytes]` for blocking file-like sources,
-and set an explicit media type for raw `StreamingResponse` data. Account for
-Starlette `ClientDisconnect` when a streaming client drops.
+## Frontend serving, routing, and telemetry
 
-Read [responses-and-streaming.md](references/responses-and-streaming.md) for
-serialization paths, response-model options, router inclusion, and cancellation.
+Regular path operations take precedence over frontend files, even across routers.
+The default `fallback="auto"` selects `404.html` with status `404` when present,
+then `index.html` for browser navigation if only that file exists.
+The index fallback requires explicit `Accept: text/html` or `application/xhtml+xml`;
+a missing asset requested with `Accept: */*` returns `404`.
+Only `GET` and `HEAD` are eligible for frontend fallback starting in 0.138.2.
 
-## Requests and authentication
+Frontend requests run HTTP middleware and inherit application, router, and
+`include_router(..., dependencies=[...])` dependencies. From 0.141.1, their
+`BackgroundTasks` run and headers set on the injected `Response` are included.
+`check_dir="auto"` defers the directory check in local development with `fastapi dev`.
+The default check warns for a missing directory in development and raises during
+app creation otherwise; explicit `True` checks at creation and `False` at request handling.
 
-Built-in security dependencies return `401 Unauthorized` rather than `403`
-when credentials are absent. To preserve an established `403` contract,
-subclass the security utility and return an exception from its hook:
+From 0.137.0, routes added after `include_router()` are visible and `router.routes`
+can contain nested routers. Use `iter_route_contexts()` for endpoint traversal;
+use 0.143.1 or later when reading included-route metadata through it.
 
-```python
-from fastapi import HTTPException, status
-from fastapi.security import HTTPBearer
+Starting in 0.143.0, OpenTelemetry exporters use `OTEL_*` variables only after
+opting in with `FASTAPI_OTEL_AUTO_CONFIGURE=true` or
+`FastAPI(telemetry={"auto_configure": True})`. FastAPI Cloud enables automatic setup.
+Applications can start after automatic configuration failure from 0.142.2.
 
-class HTTPBearer403(HTTPBearer):
-    def make_not_authenticated_error(self) -> HTTPException:
-        return HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Not authenticated",
-        )
-```
+## Related library migrations
 
-Nested OAuth2 scopes propagate through dependency trees and are deduplicated in
-OpenAPI. Authorization credentials are stripped of surrounding whitespace.
-Parameter models for `Query`, `Header`, and `Cookie` honor aliases and optional
-sequences; union-typed forms and tagged discriminated-union request bodies are
-handled directly.
-
-Read [requests-and-security.md](references/requests-and-security.md) for form
-edge cases, OAuth2 metadata, and the strict-content-type trust boundary.
-
-## Pydantic and schema essentials
-
-When using Pydantic 2.12:
-
-- Define `@model_validator(mode="after")` as an instance method.
-- Upgrade `pydantic` and `pydantic-core` together; mismatches fail at startup.
-- Use `MISSING` to distinguish omission from `None`, `Field(exclude_if=...)`
-  for conditional output, and `exclude_computed_fields=True` for computed data.
-- Pass `extra="forbid"` to `model_validate()` for a one-call policy override.
-- Use `union_format="primitive_type_array"` when eligible primitive unions
-  should appear as an OpenAPI `type` array.
-- Use `FieldInfo.asdict()` instead of mutating reused field metadata while
-  rebuilding dynamic fields.
-
-Expect schema snapshots to change for `Decimal`, function titles,
-typed-dictionary `additionalProperties`, byte media metadata, and the OpenAPI
-`ValidationError` fields `input` and `ctx`. FastAPI accepts array-valued
-OpenAPI `type`, top-level `external_docs`, literal schema fields named `$ref`,
-top-level security schemes, and PEP 695 endpoint aliases.
-
-Read [openapi-and-pydantic.md](references/openapi-and-pydantic.md) before
-changing validation, dynamic models, dataclasses, discriminators, annotation
-resolution, serialization, or generated schemas.
-
-## Serve a built frontend
-
-Mount already-built static output after API routes; this feature does not
-perform server-side rendering:
-
-```python
-from fastapi import Depends, FastAPI
-
-app = FastAPI()
-app.frontend(
-    "/",
-    directory="dist",
-    fallback="auto",
-    check_dir="auto",
-    dependencies=[Depends(require_session)],
-)
-```
-
-Normal API routes win. Automatic fallback prefers `404.html`; otherwise it
-uses `index.html` only for missing browser `GET` or `HEAD` navigations, not
-missing assets. Frontend dependencies can contribute headers and background
-tasks on releases containing that response-effect fix.
-
-Persist a shared application target for development and deployment tooling:
-
-```toml
-[tool.fastapi]
-entrypoint = "backend.main:app"
-```
-
-`fastapi deploy` targets FastAPI Cloud. `fastapi[standard]` includes its CLI;
-use `fastapi[standard-no-fastapi-cloud-cli]` to omit it. Read
-[frontend-cli-and-docs.md](references/frontend-cli-and-docs.md) for frontend
-fallbacks, directory checking, dependencies, Vibe, ReDoc, and tracebacks.
-
-## Check adjacent integrations
-
-- Read [sqlmodel.md](references/sqlmodel.md) before changing Pydantic field
-  forms, DML execution, relationships, or deletion cascades.
-- Read [starlette.md](references/starlette.md) before adopting Starlette 1.0 or
-  changing lifespan, templates, CORS, multipart limits, cookies, or streaming.
-- Read [uvicorn.md](references/uvicorn.md) before changing workers, reload,
-  protocols, trusted proxies, root paths, Unix sockets, or logging.
+For Starlette 1.0, move startup and shutdown registration to `lifespan=` and use
+`Route` and `WebSocketRoute` in `routes=`. Configure middleware and exception
+handlers through the `Starlette` constructor. See the reference for template removals.
+For SQLModel with Pydantic 2.12 annotated fields, use SQLModel 0.0.32 or newer.
+SQLModel 0.0.31 requires Pydantic V2; use `sqlmodel<0.0.31` if V1 is still required.
+In embedded Uvicorn launchers, drop removed `Config.setup_event_loop()` calls
+and use `await server.serve()` when running inside an existing event loop.

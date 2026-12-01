@@ -1,90 +1,103 @@
 # Build, Packaging, and Network Resources
 
-## Compiler and CMake Requirements
+## Build prerequisites
 
-- PROJ builds as C++17 (since 9.6.0). Downstream compilers, standard-library
-  implementations, package recipes, and build flags must support that language
-  version.
-- CMake avoids reporting C23 `#embed` support on compilers too old to provide a
-  usable implementation (since 9.6.1). Reconfigure rather than forcing the
-  detected result when an older compiler selects an invalid embedding path.
-- The CMake configuration handles the deprecated `SQLite::SQLite3` target in
-  CMake 4.3 (since 9.8.1), allowing source builds to use that CMake release.
+### C++17 builds (9.6.0)
 
-## Embedding Runtime Resources
+Building PROJ from source now requires a C++17-capable compiler.
 
-Since 9.6.0, CMake can embed `proj.db` and `proj.ini` in `libproj`:
+### CMake version and language requirements (2026-09-osgeo-proj-release-notes)
+
+The minimum CMake version rises from 3.16 to 3.22.1. PROJ declares its C and C++ standard requirements through CMake's `target_compile_features()`.
+
+## Embedded resources
+
+### Embedded resource configuration and compiler support
+
+(9.6.0) `EMBED_RESOURCE_FILES` embeds `proj.db` and `proj.ini` in libproj, and `USE_ONLY_EMBEDDED_RESOURCE_FILES` restricts PROJ to embedded resources. Set `EMBED_RESOURCE_DIRECTORY` to a directory of additional `.tif` and `.json` files to embed them as well.
 
 ```sh
-cmake -S . -B build \
-  -DEMBED_RESOURCE_FILES=ON \
-  -DUSE_ONLY_EMBEDDED_RESOURCE_FILES=ON \
-  -DEMBED_RESOURCE_DIRECTORY=/path/to/resources
+cmake -S . -B build -DEMBED_RESOURCE_FILES=ON -DUSE_ONLY_EMBEDDED_RESOURCE_FILES=ON
 ```
 
-- `EMBED_RESOURCE_FILES` enables embedding of the core files.
-- `USE_ONLY_EMBEDDED_RESOURCE_FILES` prevents fallback to external resource
-  files.
-- `EMBED_RESOURCE_DIRECTORY` adds `.tif` and `.json` resources to the library.
+(9.6.1) Windows builds support enabling `EMBED_RESOURCE_FILES` and `USE_ONLY_EMBEDDED_RESOURCE_FILES` together.
 
-Windows builds support enabling `EMBED_RESOURCE_FILES` and
-`USE_ONLY_EMBEDDED_RESOURCE_FILES` together (since 9.6.1).
+(proj-9.6.1-tagged-news) CMake now avoids selecting C23 `#embed` for embedded-resource builds on compilers too old to support it.
 
-Treat embedded-only mode as a closed resource set. Inventory all grids required
-by the selected operations; network availability cannot compensate for a build
-that intentionally prohibits external resources.
+## CMake installation and packaging
 
-## Packaging and Consumer Metadata
+### CMake data installation path (2026-09-osgeo-proj-release-notes)
 
-- A build option can include PDB debug-symbol files in PROJ packages (since
-  9.6.1). Packaging jobs should explicitly choose whether symbols belong in the
-  main package or a separate debug artifact.
-- Generated `proj.pc` uses the correct library name (since 9.8.0). Downstream
-  pkg-config checks should verify the emitted link target instead of retaining
-  a workaround for incorrect metadata.
+The data installation path is now `${CMAKE_INSTALL_DATADIR}/proj`. Use `CMAKE_INSTALL_DATADIR` in build scripts that previously set `PROJ_DATA_PATH`.
 
-## TLS and Native CA Trust
+```sh
+cmake -S . -B build -DCMAKE_INSTALL_DATADIR=share/custom
+```
 
-The `native_ca` setting in `proj.ini` configures curl to use the operating
-system CA store (since 9.6.0). Its environment equivalent is
-`PROJ_NATIVE_CA`. Use the value form expected by the deployment’s PROJ
-configuration. Network access also retries an SSL connection timeout.
+### CPack options in subprojects (2026-09-osgeo-proj-release-notes)
 
-This setting changes trust-source selection; it does not enable network access,
-install certificates, or guarantee that a platform curl build supports the
-same TLS backend.
+PROJ adds its CPack options only when built as the top-level CMake project.
 
-## Grid URLs and Cache State
+### SQLite target in CMake 4.3 (9.8.1)
 
-`FileManager::open_resource_file()` honors known URLs from
-`grid_alternatives` even when the URL does not use `cdn.proj.org` (since
-9.6.1). A restricted-host allowlist must therefore be derived from the actual
-database and deployment policy rather than hardcoded to the PROJ CDN.
+PROJ builds handle the deprecation of the `SQLite::SQLite3` target in CMake 4.3.
 
-After `proj_download_file()` downloads a file, caches associated with that file
-are invalidated in the current context (since 9.6.0). This prevents that
-context from continuing to use stale negative or resource lookup state.
-Do not infer that independent contexts or processes were invalidated.
+### SQLite3 version checks in CMake (2026-09-osgeo-proj-release-notes)
 
-## Emscripten and WebAssembly
+CMake checks the SQLite3 version through `find_package()`.
 
-The network file manager uses Emscripten Fetch in Emscripten builds (since
-9.8.0). WebAssembly applications should validate:
+## Windows builds and library linking
 
-- network enablement and origin policy;
-- asynchronous/browser fetch constraints in their runtime;
-- certificate and URL policy at the hosting layer;
-- persistence or caching of downloaded grids; and
-- behavior when resources are embedded-only.
+### Windows library builds
 
-## Build Verification
+On Windows, consumers of static PROJ builds that bypass the CMake package must define `PROJ_DLL=` starting in 8.2.0. The default DLL filename for PROJ 9.5.0 is `proj_${PROJ_MAJOR_VERSION}.dll`.
 
-After configuration or package changes:
+### PDB packaging (9.6.1)
 
-1. Inspect CMake’s detected compiler features.
-2. Confirm the chosen embedded/external resource policy.
-3. Load `proj.db`, `proj.ini`, and at least one required grid.
-4. Check PDB artifacts on applicable Windows packages.
-5. Query `pkg-config --libs proj` from the staged installation.
-6. Exercise a TLS download using the deployment’s CA-store policy.
-7. For Emscripten, test a real remote-resource request in the target runtime.
+Windows builds can optionally ship PDB debug symbol files.
+
+### Library name in pkg-config (9.8.0)
+
+The generated `proj.pc` reports the correct library name for linking through pkg-config.
+
+## Network access and certificates
+
+### Operating system CA store (9.6.0)
+
+Use `native_ca` in `proj.ini` or the `PROJ_NATIVE_CA` environment variable to make curl use the operating system's certificate store for PROJ network requests.
+
+### Network access in Emscripten builds (9.8.0)
+
+PROJ uses Emscripten Fetch for network file access in Emscripten builds, including requests for remote grids.
+
+## Grid availability, URLs, and downloads
+
+### Checking known grid availability
+
+In PROJ 9.4.1, `PROJ_GRID_AVAILABILITY_KNOWN_AVAILABLE` can resolve grid availability without a network request when all required grids are known. The corresponding `projinfo` option is `--grid-check known_available`.
+
+### Grid URLs (9.6.1)
+
+Grid lookup honors known URLs in `grid_alternatives`, including URLs hosted outside `cdn.proj.org`.
+
+### Grid name resolution (9.8.1)
+
+`pj_obj_create()` uses the database context for grid name resolution when the context is already open.
+
+### Grid and resource downloads (9.6.0)
+
+`proj_download_file()` invalidates in-memory caches for the downloaded file in the current context. Network requests are now retried on an SSL connection timeout.
+
+## Resource archives and grid requirements
+
+### Grid resource archives
+
+Use `proj-data` with PROJ 7.0.0 and later and `proj-datumgrid` with PROJ 5.x and 6.x. The download index lists `proj-data` 1.24 as the current resource release. [Download `proj-data-1.24.tar.gz`](https://download.osgeo.org/proj/proj-data-1.24.tar.gz)
+
+### Built-in null grid
+
+PROJ 7.0.0 handles the `null` grid internally, so definitions such as `+nadgrids=@null` no longer need a bundled grid file.
+
+### NTv2 shift units
+
+Starting in PROJ 7.0.0, an NTv2 grid must declare `GS_TYPE=SECONDS`.

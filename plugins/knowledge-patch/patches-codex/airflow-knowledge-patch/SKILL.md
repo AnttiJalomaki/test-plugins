@@ -1,231 +1,221 @@
 ---
 name: airflow-knowledge-patch
 description: Apache Airflow
-version: "3.3.0"
+version: "3.4.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
+# Apache Airflow compatibility guidance
 
-# Apache Airflow Knowledge Patch
-
-Use this skill for Apache Airflow upgrades, Dag and task authoring, API and CLI
-clients, plugins, deployment configuration, assets, partitions, execution, and
-operations. Start with the migration rules and quick references below, then
-open the topic reference that matches the work.
-
-Prefer the project's manifest, constraints, configuration, code, and tests
-when they demonstrate behavior that differs from this guidance. Check provider
-versions separately from the core package because many operators and extension
-surfaces ship independently.
-
-## When to load this skill
-
-Load it when:
-
-- migrating a deployment or Dag from Airflow 2;
-- importing authoring or runtime APIs in task code;
-- updating API clients, CLI automation, plugins, or auth-manager integration;
-- designing asset-aware, partitioned, HITL, deadline, or stateful workflows;
-- changing scheduler, API-server, triggerer, logging, tracing, or container
-  configuration;
-- implementing custom serialization, XCom, retry, remote logging, or executor
-  behavior; or
-- diagnosing a behavioral change in scheduling, callbacks, reruns, task state,
-  or Dag-run dates.
-
-## Reference index
+Use this skill when migrating Airflow, authoring DAGs and tasks, updating
+extensions, or maintaining API clients and deployments. Load the reference
+that matches the work; retain the version-specific qualifications in its guidance.
 
 | Reference | Topics |
 | --- | --- |
-| [APIs, CLI, and UI](references/api-cli-ui.md) | Stable REST API, remote CLI, backfills, bulk operations, UI streams, HITL, and access workflows |
-| [Assets, partitions, and state](references/assets-partitions.md) | Asset references, aliases, partition mapping, partition operations, team access, and state stores |
-| [Dag and task authoring](references/dag-task-authoring.md) | Context, dates, callbacks, trigger rules, retries, templates, async tasks, results, and runtime access |
-| [Execution and deployment](references/execution-deployment.md) | Executors, bundles, scheduler and triggerer controls, runtimes, containers, resumable jobs, and email |
-| [Extensions, serialization, and XCom](references/extensions-serialization.md) | Plugin contracts, extra links, serialization paths, custom deserializers, XCom safety, and DataFrames |
-| [Migration and configuration](references/migration-configuration.md) | Upgrade preflight, SDK imports, providers, services, auth, removed facilities, and configuration moves |
-| [Observability and security](references/observability-security.md) | Structured logs, remote logs, metrics, tracing, transport security, masking, and correlation IDs |
+| [APIs, CLI, and UI](references/api-cli-ui.md) | REST requests, backfills, clearing, testing, administration, and views |
+| [Assets, partitions, and state](references/assets-partitions.md) | Asset schedules, event history, partition mappings, and persistent state |
+| [Dag and task authoring](references/dag-task-authoring.md) | Timetables, context, TaskGroups, retries, human input, deadlines, and callbacks |
+| [Execution and deployment](references/execution-deployment.md) | Processes, executors, bundles, triggers, images, mail, and teams |
+| [Extensions, serialization, and XCom](references/extensions-serialization.md) | Public interfaces, plugins, listeners, custom backends, and serialization |
+| [Migration and configuration](references/migration-configuration.md) | Upgrade preparation, configuration moves, dependencies, and database migrations |
+| [Observability and security](references/observability-security.md) | Authentication, permissions, TLS, secrets, audit logs, logging, metrics, and traces |
 
-## Breaking-change triage
+## Breaking changes and deprecations
 
-### Author against `airflow.sdk`
+### Prepare the upgrade
 
-Import stable Dag-authoring and task-runtime types from `airflow.sdk`. Metadata
-ORM models, database sessions, unlisted Python APIs, Web UI HTML, built-in
-operator internals, and built-in executor implementations are not stable
-extension contracts.
+Upgrade to Airflow 2.7 or later before migrating to 3. Run
+`airflow dags reserialize` on the 2.x instance and resolve any DAG-processing
+errors before upgrading.
 
-```python
-from airflow.sdk import Asset, DAG, dag, get_current_context, task
-```
-
-Task code must use context and SDK accessors. Use the REST API or
-`apache-airflow-client` for broader metadata access.
-
-### Install the standard provider
-
-Core operators and sensors such as `BashOperator`, `PythonOperator`,
-`ExternalTaskSensor`, and `FileSensor` require
-`apache-airflow-providers-standard`. Install it before moving imports; it can
-also be installed while the deployment still runs Airflow 2.
-
-### Run separate API-server and Dag-processor services
-
-The webserver command is replaced by `airflow api-server`, and the Dag
-processor must run separately, including in local development.
+Use Ruff 0.13.1 or newer for the upgrade guide's rules. `AIR301` and `AIR302`
+flag breaking changes, `AIR311` and `AIR312` flag recommended updates, and
+`F401` catches unused legacy imports left behind by a rewrite.
 
 ```bash
-airflow config update --fix
-airflow db migrate
-airflow api-server
-airflow dag-processor
+ruff check dags/ --select AIR301,AIR302
+ruff check dags/ --select AIR311,AIR312,F401
 ```
 
-### Remove task-side metadata database access
+Ruff marks some Airflow import rewrites as unsafe when the imported name stays
+the same, such as moving `BaseSensorOperator` to the Task SDK. Enable unsafe
+fixes to apply those rewrites and review the resulting diff.
 
-Workers communicate through the Task Execution API. Replace ORM and session
-use inside tasks with runtime context access:
-
-```python
-context = get_current_context()
-connection = context["conn"].get("service")
-variable = context["var"].value.get("setting")
+```bash
+ruff check dags/ --select AIR301 --fix --unsafe-fixes
 ```
 
-### Migrate removed facilities
+### Migrate public imports and metadata access
 
-- Replace SubDAGs with TaskGroups, Assets, or data-aware scheduling.
-- Replace SequentialExecutor with LocalExecutor; LocalExecutor supports SQLite.
-- Replace hybrid Kubernetes executors with multiple-executor configuration.
-- Replace SLAs with Deadline Alerts and `fail_stop` with `fail_fast`.
-- Replace `/api/v1` with `/api/v2` and remote `airflow` CLI operations with
-  `airflowctl` from `apache-airflow-client`.
-- Replace CLI `--subdir`/`-S` with Dag bundles.
-- Import operators, sensors, hooks, and executors from their packages, not the
-  plugin namespace.
+Install `apache-airflow-providers-standard` on the 2.x deployment to migrate
+imports for operators and sensors such as `BashOperator`, `ExternalTaskSensor`,
+and `FileSensor` before upgrading core.
 
-## Scheduling and context quick reference
+Move imports of `BaseNotifier`, `BaseOperatorLink`, and `ParamsDict` to
+`airflow.sdk`, and move imports under `airflow.io` to `airflow.sdk.io`.
+Replace `from airflow import Dataset` with `from airflow.sdk import Asset`.
 
-### Make scheduling defaults explicit during migration
+Replace task-side ORM queries with methods such as `get_dr_count`,
+`get_dagrun_state`, or `get_task_states` on the runtime task instance.
+`airflow.sdk.types.DagRunProtocol` describes the run object available through
+the task context.
 
-`catchup_by_default` and `create_cron_data_intervals` default to `False`.
-Bare cron schedules therefore use `CronTriggerTimetable`. Set
-`create_cron_data_intervals=True` before upgrading when tasks depend on data
-interval boundaries or derived date strings.
+Worker task code is isolated from Airflow's metadata database sessions and
+models. DAG author code running in the DAG processor or triggerer can still
+have direct database access, so account for both processes when deciding
+which code to trust with metadata access.
 
-### Guard event-driven dates
+### Update configuration, processes, and API clients
 
-Asset-triggered and REST-triggered runs may have `logical_date=None` and no
-data interval. Do not assume `logical_date`, `data_interval_start`, or
-`data_interval_end` exists in task context. Manual-run logical dates and
-timetable-resolved intervals also have distinct meanings.
+Run `airflow config update` to check the configuration for upgrade changes.
+Use `--fix` to apply the updates. Airflow no longer rewrites values that match
+deprecated defaults. Run `airflow config lint` to find obsolete configuration
+keys and set the values your deployment needs explicitly.
 
-### Scope XCom pulls to their producer
+When launching Airflow components individually, start `airflow dag-processor`
+as its own process even in local development. Use `airflow api-server` in
+place of `airflow webserver`. Move settings under `webserver` to `apiServer`
+in the Helm chart values and check the nested keys for renames and removals.
 
-An unqualified XCom pull searches only the current task. Name the producer when
-reading shared state:
+Migrate callers of `/api/v1` to `/api/v2`. For metadata operations outside the
+task context, install `apache-airflow-client` to call the REST API from Python
+and obtain an access token from `/auth/token`.
+
+REST API v2 reports invalid inputs with HTTP 422. Update callers that handle
+validation failures as HTTP 400 or send `execution_date` in place of `logical_date`.
+
+### Preserve scheduling and context semantics
+
+Airflow 3.0 defaults an omitted schedule to `None`, so a DAG that relied on
+the old implicit `@once` needs `schedule="@once"` to run once automatically.
+
+Bare cron strings now use `CronTriggerTimetable`, which changes data intervals
+and can shift logical-date templates such as `ds` and `ts`. Set
+`create_cron_data_intervals=True` before upgrading to keep
+`CronDataIntervalTimetable` for those schedules, since switching back after
+Airflow 3 runs exist can skip one scheduled run due to a logical-date collision.
+
+Asset-triggered runs and REST-triggered runs that omit `logical_date` can have
+no logical date or data interval. Read `dag_run.logical_date` (which can be
+`None`) and use `context.get("data_interval_start")` or
+`context.get("data_interval_end")` when the interval is optional. Airflow can
+create multiple runs with `logical_date=None`.
+
+Omitting `task_ids` now reads only from the current task. Supply the producer's
+ID when pulling a value from a different task.
 
 ```python
 value = ti.xcom_pull(task_ids="upstream_task", key="shared_state")
 ```
 
-### Use current task and callback semantics
+### Check state and backend compatibility
 
-- Skipped tasks do not receive `on_success_callback`.
-- Teardown tasks still run when a Dag run terminates, but cannot use
-  `TriggerRule.ALWAYS`.
-- `ALL_DONE_MIN_ONE_SUCCESS` waits for every upstream task and requires at
-  least one success.
-- A Dag callback receives a task instance relevant to the Dag's final state.
-- Effective priority weight cannot exceed available pool slots.
+Loop DAGs fail to start with an XCom backend that still writes through
+`serialize_value`, including `XComObjectStorageBackend` from
+`apache-airflow-providers-common-io` 1.10.1 or earlier. Move custom backends to
+`store_value` and `load_value` with paths from `XComCoordinate.build_path`, and
+include `scope.region_id` in custom task state backend keys to handle mapped
+tasks and regenerated iterations.
 
-## Assets, partitions, and state quick reference
+Clearing individual task instances now deletes their stored state by default,
+so the next attempt starts without a saved checkpoint. Set `keep_task_state=True`
+or select **Keep task state** in the clear dialog to retain it, as retries and
+whole-DAG-run clears still do.
 
-### Use typed asset-event keys
+Workers running Task SDK 1.1.x or earlier cannot resume deferred tasks with
+custom class instances in `next_kwargs`. Upgrade those workers to 1.2.0 or later,
+or pass only built-in values, assets, and asset aliases through defer kwargs
+and trigger events.
 
-String keys do not address `inlet_events`, `outlet_events`, or
-`triggering_asset_events`. Use `Asset`, `AssetAlias`, `Asset.ref`, or the
-lookup helpers.
+### Review deployment and authentication changes
 
-```python
-outlet_events[Asset.ref(name="myasset")]
-outlet_events.for_asset_alias(name="myalias")
-```
+Airflow 3.4, the Task SDK, and `airflowctl` require Python 3.11 or later.
+Each API server worker has separate sync and async pools, sized by the same
+`[database] sql_alchemy_pool_size` and `sql_alchemy_max_overflow` settings.
+Budget for up to 30 connections per worker with the defaults, including when
+`airflow api-server --apps` serves only `core` or only `execution`.
 
-### Design partition mappings with explicit limits
+Core API authentication checks bearer tokens, OAuth2 tokens, and the `_token`
+session cookie in that order. An invalid or expired explicit credential causes
+HTTP 401 or 403 even when the session cookie is valid.
 
-Partition mappings support validation, composition, fan-out, rollup, temporal
-windows, wait policies, and runtime keys. Bound fan-out with
-`partition_mapper_max_downstream_keys` or a per-mapper override. Partition
-selectors also flow through clear and backfill operations.
+FastAPI apps registered by plugins must enforce authentication and authorization
+on the routes they want to protect.
 
-### Store durable JSON state through SDK accessors
+## Frequently used features
 
-`task_state_store` and `asset_state_store` expose `get`, `set`, `delete`, and
-`clear`, with expiration and retention controls. Task state can survive retries
-and runs. Select a worker backend with `[workers] state_store_backend` when the
-metadata database is not the desired store.
+### Asset scheduling and partitions
 
-## API, UI, and integration quick reference
+Single-asset and asset OR schedules now create one run per event, including
+with `AssetOrTimeSchedule` and `PartitionedAssetTimetable`, while already
+serialized timetables retain batching until reparsed. To preserve batching
+after reparse, set `batch_asset_events=True` on the timetable or enable
+`[scheduler] batch_asset_events`, and leave batching enabled for asset AND,
+asset lists, and `RollupMapper`, which reject `batch_asset_events=False`.
 
-### Treat API validation and dates precisely
+Use `AssetAndTimeSchedule` when a schedule must combine an asset condition
+with a time condition. Use `RollupMapper` for many-to-one mapping,
+`FanOutMapper` for one-to-many mapping, and `FixedKeyMapper` with `SegmentWindow`
+for categorical rollups. Set `wait_policy` to `WaitForAll` to wait for every
+upstream partition in a window or use `wait_policy=MinimumCount(2)` to run
+after two arrive.
 
-The stable API reports validation failures as HTTP 422, uses `logical_date`
-instead of `execution_date`, and preserves an omitted trigger date as `None`.
-Use wildcard and pattern filters, update masks, partition selectors, and bulk
-operations where supported instead of client-side loops.
+### Persistent state and TaskGroup loops
 
-### Wait for a Dag run with NDJSON
+Use the Task SDK's `task_state_store` and `asset_state_store` to persist JSON
+values across retries and runs. Both stores accept a fallback via
+`get(..., default=...)`.
 
-The Dag-run wait endpoint streams JSON status updates and can return either a
-named XCom result or the Dag-designated result. Consume it incrementally with
-`Accept: application/x-ndjson`; do not parse the response as one JSON object.
+Call `.loop()` on a decorated TaskGroup to repeat it a runtime-determined
+number of times, with each iteration able to use the previous result. A
+conditional loop with `until` and `max_iterations` runs its body at least once,
+and each retry keeps a separate attempt UUID so iteration data can be cleared
+selectively.
 
-### Keep UI endpoints UI-scoped
+### Retry policies and human input
 
-Grid task summaries use one NDJSON stream with one line per run. UI routes and
-payloads are not substitutes for the stable REST API in external clients.
+Set a task's `retry_policy` to decide whether and when it retries, for example
+to retry only on selected exceptions. A failed child DAG run can now retry its
+waiting `TriggerDagRunOperator` task, and non-deferrable waits honor the task's
+retry policy. A retry policy can reschedule a task without consuming a retry.
 
-## Extension and serialization quick reference
+Install `apache-airflow-providers-standard` to use `HITLOperator`,
+`ApprovalOperator`, or `HITLEntryOperator`. Check for `awaiting_input` when
+polling or filtering task instances waiting for a human response. The triggerer
+handles the wait.
 
-### Keep custom values JSON-safe
+### Deadline callbacks
 
-Dags and XComs are not pickled. Ensure embedded Dag objects are JSON
-serializable and use a custom XCom backend for other representations. Empty
-XCom keys are invalid, and the API server does not deserialize unknown Python
-objects merely for display.
+Deadline Alerts are experimental in Airflow 3.2.0. A DAG can pass
+`deadline=[first_alert, second_alert]` and mix `SyncCallback` and `AsyncCallback`
+in the same list. In 3.3.0, `SyncCallback` can resolve Connections and Variables,
+and callbacks may be defined in the same module as the DAG. Use
+`callback_execution_timeout` to limit callback execution time.
 
-### Update custom serializers
+`DeadlineAlert` accepts exact `AsyncCallback` or `SyncCallback` instances at
+parse time. Numeric second counts are deprecated and booleans are rejected,
+so use `timedelta` or `VariableInterval`.
 
-Custom deserializers receive the loaded class, not a class-name string. Import
-serialization from `airflow.sdk.serde` and
-`airflow.sdk.serde.serializers.*`; the old server-side paths are transitional.
+Deadline callback kwargs are decoded where the callback runs, in the triggerer
+for `AsyncCallback` and on the worker for `SyncCallback`. Upgrade core and
+`apache-airflow-task-sdk` together on workers that run synchronous Deadline Alerts.
 
-### Return extra links through XCom
+### Local testing and streamed run results
 
-The UI no longer executes custom operator-link code. Declare an `xcom_key` on
-the `BaseOperatorLink` and store the complete URL under that key.
+`airflow dags test` runs tasks with a local task runner for testing and debugging.
+Use `airflow dags backfill` when you need a backfill job.
 
-## Operational quick reference
+In 3.3.0, `airflow dags test` waits for input when a human-in-the-loop task is
+parked. Supply the required response to continue the test.
 
-### Choose the API-server worker model deliberately
+`airflow tasks test` exports `AIRFLOW_TEST_MODE` by default, including
+invocations that omit `--env-vars`.
 
-Uvicorn is the default. For preloaded workers and rolling FIFO recycling,
-install `apache-airflow-core[gunicorn]`, set `[api] server_type = gunicorn`,
-and configure worker refresh interval and batch size.
-
-### Use structured logging and tracing contracts
-
-Task and operator loggers accept structured key/value fields. API-server JSON
-logs use `[logging] json_logs`; Celery workers do not support that mode. Treat
-OpenTelemetry timer metrics as Histograms, account for new metric tags, and
-expect a dedicated `task.execute` span.
-
-### Secure API transport and sensitive configuration
-
-API clients and servers can use mutual TLS and private CAs. Do not combine
-credentialed CORS with wildcard origins. Team-scoped sensitive options are
-masked through configuration APIs and CLI output unless an authorized caller
-explicitly requests their values.
+`GET /api/v2/dags/{dag_id}/dagRuns/{dag_run_id}/wait` streams newline-delimited
+JSON until the run finishes. Pass a task ID as `result` to include its XCom
+result. When requesting `result` on the DAG-run wait endpoint, the caller also
+needs permission to read the corresponding XCom.

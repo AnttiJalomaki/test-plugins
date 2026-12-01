@@ -8,215 +8,227 @@ metadata:
 ---
 
 
-# Apache Flink Knowledge Patch
+# Apache Flink compatibility guidance
 
-Use this skill when upgrading, configuring, extending, or troubleshooting Apache
-Flink, especially across major API boundaries. Check the project's pinned Flink
-version before applying version-specific guidance. Treat project code, connector
-compatibility, deployed configuration, and restore tests as the final authority.
-
-## Reference index
+Load this skill for Flink migrations, SQL and Table API work, state recovery,
+deployment, observability, and Python or connector compatibility. It also covers
+the Kubernetes Operator and Flink Agents. Use the topic references for complete
+API removals, configuration defaults, fixes, examples, and product attribution.
 
 | Reference | Topics |
 | --- | --- |
-| [references/migration-and-java-apis.md](references/migration-and-java-apis.md) | Flink 2.0 removals, Java/runtime requirements, DataStream and connector API migrations, configuration changes |
-| [references/sql-table-and-models.md](references/sql-table-and-models.md) | SQL syntax and correctness, Table API, materialized tables, models, PTFs, joins, compiled plans |
-| [references/state-checkpoints-and-watermarks.md](references/state-checkpoints-and-watermarks.md) | State backends, async state, serializers, checkpoints, savepoints, sinks, watermarks |
-| [references/deployment-scheduling-and-storage.md](references/deployment-scheduling-and-storage.md) | Application deployment, schedulers, Kubernetes, YARN, Docker, filesystems, S3, source and network distribution |
-| [references/operations-observability-and-security.md](references/operations-observability-and-security.md) | REST, Web UI, metrics, traces, events, HistoryServer, logging, TLS, dependency and security fixes |
-| [references/python-and-connector-compatibility.md](references/python-and-connector-compatibility.md) | PyFlink, Python packaging, connector compatibility, lookup and async connectors, Protobuf |
+| [Deployment, Scheduling, and Storage](references/deployment-scheduling-and-storage.md) | Application lifecycle, scheduling, filesystems, Kubernetes Operator, Agents declarations, archives |
+| [Migration and Java APIs](references/migration-and-java-apis.md) | Configuration migration, removed APIs, serializers, source and sink implementations, Agents API migration |
+| [Operations, Observability, and Security](references/operations-observability-and-security.md) | JDK mitigation, dependencies, REST, metrics, tracing, retention, Agents logs and retries |
+| [Python and Connector Compatibility](references/python-and-connector-compatibility.md) | PyFlink, asynchronous functions, formats, runtime compatibility, Agents distributions and cross-language integration |
+| [SQL, Table API, and Models](references/sql-table-and-models.md) | SQL semantics, joins, Materialized Tables, Process Table Functions, inference, vector search, Agents models and prompts |
+| [State, Checkpoints, and Watermarks](references/state-checkpoints-and-watermarks.md) | Asynchronous state, ForSt, RocksDB, checkpoints, watermarks, Agents durable actions and memory |
 
-## Start with the breaking changes
+## Breaking changes and deprecations
 
-### Plan stateful upgrades explicitly
+### Cluster configuration and submission
 
-Do not assume a Flink 1.x savepoint or state snapshot restores unchanged on
-Flink 2.x. Flink 2.0 enables new collection serializers, upgrades Kryo, removes
-legacy state-backend and savepoint APIs, and does not guarantee 1.x-to-2.x state
-compatibility.
+Flink removes the legacy `flink-conf.yaml` parser. Use the migration tool to
+convert the file to standard YAML in `config.yaml`. Per-job deployment is removed;
+SQL Gateway can submit SQL jobs in application mode. For Kubernetes application
+submissions, replace `flink run-application` with `flink run -t kubernetes-application`.
 
-Before changing the runtime:
+`sql-client.sh` removes `-u` and `--update`. Put the update in a SQL file and submit
+it with `sql-client.sh -f update.sql`. The migration reference lists the removed
+state, shuffle, SQL, and serializer configuration keys.
 
-1. Inventory every state serializer and connector serializer.
-2. Verify connector releases support Source/Sink V2.
-3. Exercise savepoint creation and restore with production-like state.
-4. Keep a rollback path that does not require reading newly rewritten state.
+### Java configuration, lifecycle, and serialization
 
-### Replace removed API families
+Use `configuration.get(option)` and `configuration.set(option, value)` with a
+`ConfigOption<T>` instead of accessors such as `getInteger()` and `setLong()`.
+Direct execution environment setters such as `setRestartStrategy(...)` and
+`setStateBackend(...)` were removed in favor of configuration options.
 
-Flink 2.0 removes the Java DataSet API, Scala DataStream/DataSet APIs,
-`SourceFunction`, `SinkFunction`, Sink V1, legacy Table sources and sinks, and
-many convenience methods. Prefer Java DataStream, Table API/SQL, Source/Sink V2,
-`DynamicTableSource`/`DynamicTableSink`, `Schema`, `Column`, and `DataTypes`.
+Override `open(OpenContext)` for `RichFunction` initialization.
+`RuntimeContext.getExecutionConfig()` was removed; call `createSerializer(...)`,
+`getGlobalJobParameters()`, or `isObjectReuseEnabled()` on the runtime context.
+Implement `TypeInformation.createSerializer(SerializerConfig)` and
+`TypeSerializerSnapshot.resolveSchemaCompatibility(TypeSerializerSnapshot<T> oldSnapshot)`.
 
-Common compile-time migrations include:
+Built-in serializers for `Map`, `List`, and `Set` are enabled by default, and Kryo
+moves to 5.6. Check that saved state from 1.x restores in 2.x before relying on it
+for an upgrade. Sink V2 uses `Sink.createWriter(WriterInitContext)`; the old
+`Sink.InitContext` overload, `StatefulSink`, and `TwoPhaseCommittingSink` are removed.
 
-| Removed surface | Replacement or action |
-| --- | --- |
-| `Configuration.getInteger(...)`, `setLong(...)`, and peers | `get(ConfigOption<T>)` and `set(ConfigOption<T>, T)` |
-| `RichFunction.open(Configuration)` | `open(OpenContext)` |
-| `Sink.createWriter(Sink.InitContext)` | `createWriter(WriterInitContext)` |
-| `OutputFormat.open(int, int)` | `open(OutputFormat.InitializationContext)` |
-| `FinalizeOnMaster.finalizeGlobal(int)` | `finalizeGlobal(FinalizationContext)` |
-| Windowed join/co-group `.with(...)` | `.apply(...)` |
-| Explicit `TimeCharacteristic` selection | Remove it; use event-time and watermark APIs |
-| `ParameterTool` family | Use another argument parser |
+Flink 2.0 requires at least Java 11, defaults to and recommends Java 17 for Docker
+images and source builds, officially supports Java 21, and ends Java 8 support.
+DataStream API V2 is experimental when choosing an API for a new job.
 
-Read the API reference before mechanically replacing calls: runtime task
-metadata getters, serializer compatibility signatures, provider contexts,
-projection pushdown, and UDF execution facilities also changed.
+### SQL types and multi-join state
 
-### Migrate cluster configuration
+Nested `ROW` types honor field nullability, including casts. Update queries that
+relied on discarded constraints, or set `table.legacy-nested-row-nullability` to
+`true` to restore the previous behavior. `TIME(p)` casts honor precision from 0 to
+3; invalid strings such as `'25:00:00'` raise a runtime exception. Casts between
+`BINARY(n)` and `VARBINARY(n)` use the target type's declared length.
 
-Flink 2.0 reads standard-YAML `config.yaml`; it no longer ships or parses
-`flink-conf.yaml`. Convert the file with the migration tool and audit removed
-options rather than renaming the old file. In particular, legacy state-backend,
-SSL, heap, network, web, adaptive-batch, Kryo/POJO registration, and Hybrid
-Shuffle settings may have no accepted equivalent under their old keys.
+`StreamingMultiJoinOperator` changes state management from upsert keys to unique
+keys, a breaking change for upgrades of jobs using the experimental 2.1 operator.
 
-Java 11 is the minimum runtime, Java 17 is the default and recommended runtime,
-and Java 21 is supported. Java 8 is unsupported. Recheck Docker images and source
-builds because their default Java runtime changes with the distribution.
+### Sink key conflicts
 
-### Replace removed deployment modes
-
-Per-job mode is removed. Use application mode, including SQL Gateway application
-mode. Submit Kubernetes applications with:
-
-```bash
-flink run -t kubernetes-application ...
-```
-
-The `run-application` CLI action is removed. The SQL Client's `-u/--update`
-option is also removed; place statements in a file and run:
-
-```bash
-sql-client.sh -f updates.sql
-```
-
-## High-value SQL and Table features
-
-### Filter window results with `QUALIFY`
-
-Use `QUALIFY` for Top-N and deduplication after window evaluation:
+Planning fails by default if the query's upsert key differs from the sink's
+primary key. Select `ON CONFLICT DO NOTHING`, `ON CONFLICT DO ERROR`, or
+`ON CONFLICT DO DEDUPLICATE` explicitly. `DO ERROR` makes a conflict fail the
+running job. To materialize and deduplicate updates, put the clause after the query:
 
 ```sql
-SELECT *
-FROM orders
-QUALIFY ROW_NUMBER() OVER (
-  PARTITION BY customer_id ORDER BY order_time DESC
-) = 1;
+INSERT INTO target_table
+SELECT * FROM source
+ON CONFLICT DO DEDUPLICATE;
 ```
 
-Flink SQL also supports C-style escape strings, direct table-function calls in
-`FROM`, and `DOUBLE`-to-`BOOLEAN` casts.
+### Checkpoint and watermark API migration
 
-### Handle semi-structured and model-backed data
+`CheckpointConfig` removes `setCheckpointStorage(...)`,
+`enableExternalizedCheckpoints(...)`, and `setExternalizedCheckpointCleanup(...)`.
+Use typed checkpointing options for storage and externalized checkpoint retention.
+`WatermarkGeneratorSupplier.Context.getInputActivityClock()` exposes the input
+activity clock; the two-argument `WatermarksWithIdleness(generator, timeout)`
+constructor is removed.
 
-Use `VARIANT` for typed JSON-like scalars, arrays, and string-keyed maps. Convert
-JSON text with `PARSE_JSON` or `TRY_PARSE_JSON`. Catalog models can be managed
-through SQL or Table API, applied with `ML_PREDICT`, and used for streaming
-similarity search with `VECTOR_SEARCH`.
+### Flink Agents API and memory migration
 
-### Treat experimental joins and APIs as unstable
+Flink Agents 0.3.0 is a preview release. Its APIs and configuration options are
+experimental and may change incompatibly in later releases.
+In Java, replace `@Action(listenEvents = {InputEvent.class})` with
+`@Action(listenEventTypes = {InputEvent.EVENT_TYPE})`; in Python, replace
+`@action(InputEvent)` with `@action(InputEvent.EVENT_TYPE)`.
 
-DataStream API V2 and the streaming multi-join operator are experimental. The
-multi-join operator is opt-in:
+Replace Java `chat(messages, params)` with `chat(messages, promptArgs, modelParams)`
+and Python `chat(messages, **kwargs)` with `chat(messages, prompt_args, **kwargs)`.
+The connection-layer parameter is named `modelParams`. Set an explicit model name
+in chat model setups that relied on the default. Configure the action state store
+backend explicitly; Apache Fluss is supported alongside Kafka. Migrate existing
+long-term memory configurations to Mem0 in both Python and Java.
+
+## JDK mitigation
+
+On x86-64 CPUs with AVX-512 VBMI, upgrade Java 17.0.6–17.0.21 to 17.0.21.1 or later
+and Java 21–21.0.13 to 21.0.13.1 or later for CVE-2026-114938. Until upgrading,
+append `-XX:-UseBASE64Intrinsics` to `env.java.opts.all`, preserving existing JVM
+options; the flag requires Java 11 or later. Docker accepts this through
+`FLINK_PROPERTIES`, and the Kubernetes Operator through `spec.flinkConfiguration`
+in the `FlinkDeployment`. The security reference includes the other affected JDK
+lines, rebuilt image tags, image-cache behavior, and older operator Helm settings.
+
+## Asynchronous state and checkpoint recovery
+
+Remote storage can be the primary store for working state. Enable asynchronous
+state for supported SQL operators, including joins, window aggregations, and group
+aggregations; Flink switches supported operators automatically:
 
 ```sql
-SET 'table.optimizer.multi-join.enabled' = 'true';
+SET 'table.exec.async-state.enabled' = 'true';
 ```
 
-Its state key changed after its first release, and later maintenance releases
-fixed source-type, row-kind, OR-predicate, parallelism, and heap-state issues.
-Do not adopt it without upgrade and restore tests.
+DataStream `process()` operators can use asynchronous state. The keyed-state SQL
+connector reads keyed state from checkpoints or savepoints for inspection and
+migration validation. RocksDB recovery can use `s5cmd` to download state from S3.
 
-### Make sink key conflicts explicit
-
-When a query upsert key differs from the sink primary key, planning fails by
-default in Flink 2.3. Add an `ON CONFLICT` policy choosing `DO NOTHING`,
-`DO ERROR`, or `DO DEDUPLICATE`; do not rely on implicit full-history retention.
-
-## High-value state and checkpoint behavior
-
-### Enable local recovery intentionally
-
-The Adaptive Scheduler honors `execution.state-recovery.from-local`, which
-defaults to `false`:
-
-```yaml
-execution.state-recovery.from-local: true
-```
-
-### Understand unaligned-checkpoint boundaries
-
-Expanded sink topologies disable unaligned checkpoints on their internal
-pre-commit, committer, and post-commit connections so committables exist at
-checkpoint completion. Flink 2.0.1 corrected a regression that disabled them on
-unrelated connections. Later fixes cover rescaling, file merging, custom
-partitioners, and checkpointing while restored channel state is consumed.
-
-To checkpoint during unaligned recovery in Flink 2.3, enable both:
+The Adaptive Scheduler honors `execution.state-recovery.from-local`, default
+`false`. Set it to `true` for task-local recovery and remove
+`state.backend.local-recovery`. For checkpoints before restored channel state is
+fully consumed, enable both options below. Both default to `false`; checkpointing
+during recovery requires downstream output recovery.
 
 ```yaml
 execution.checkpointing.unaligned.recover-output-on-downstream.enabled: true
 execution.checkpointing.unaligned.during-recovery.enabled: true
 ```
 
-### Account for the input-activity clock
+Sinks with an added topology are excluded from unaligned checkpointing.
+Backpressured or blocked time is excluded from a subtask's watermark idleness
+timeout. `pipeline.watermark-alignment.buffer-size` defaults to `3`, delaying
+alignment by three update intervals so sources pause later during backlog
+processing. This can increase windowed and temporal operator state; set it to `0`
+to restore Flink 2.2 behavior.
 
-Idleness excludes time blocked by backpressure or watermark alignment. Custom
-watermark generators can use
-`WatermarkGeneratorSupplier.Context#getInputActivityClock()`. Flink 2.3 delays
-alignment pausing by three update intervals by default; set
-`pipeline.watermark-alignment.buffer-size: 0` to restore the earlier timing.
+## SQL models, joins, and streaming functions
 
-## High-value deployment and operations behavior
+Use `ML_PREDICT` to apply a declared model to a stream; built-in and custom model
+providers are supported. In the Table API, resolve a model with `fromModel(...)`,
+select input columns with `ColumnList.of(...)`, and request asynchronous prediction
+with `"async" = "true"` in the options map:
 
-### Use native S3 deliberately
-
-The experimental `flink-s3-fs-native` plugin uses AWS SDK v2, handles both
-`s3://` and `s3a://`, and provides `FileSystem` plus `RecoverableWriter` without
-Hadoop or Presto. Install it under `plugins/`, configure `s3.*`, and validate
-authentication, multipart upload, encryption, checksums, and exactly-once sink
-recovery before production use.
-
-### Opt into load-aware partitioning
-
-Enable the adaptive partitioner when slow downstream channels make round-robin
-delivery a bottleneck:
-
-```yaml
-taskmanager.network.adaptive-partitioner.enabled: true
-taskmanager.network.adaptive-partitioner.max-traverse-size: 4
+```java
+Table predictions = tEnv.fromModel("my_model")
+    .predict(inputTable, ColumnList.of("text"), Map.of("async", "true"));
 ```
 
-It applies to rebalance and rescale partitioners. The feature is disabled by
-default.
+`VECTOR_SEARCH` performs streaming similarity search. Use a lateral call for a
+vector from each input row, `DESCRIPTOR` for the indexed column, and `TOP_K` for
+the result limit per search. A constant query vector can be passed as an array to
+`COLUMN_TO_QUERY` in a direct `FROM` call. `VARIANT` preserves nested array, map
+with string keys, and scalar types; use `PARSE_JSON` or `TRY_PARSE_JSON` on JSON text.
 
-### Retain rescale history explicitly
+Eligible streaming joins can use delta joins, enabled by default. Enable multi-join
+for cascaded streaming `INNER` and `LEFT` joins sharing at least one key:
 
-`web.adaptive-scheduler.rescale-history.size` defaults to `0`. Set it above zero
-to expose scheduler transitions, parallelism, slots, and termination reasons in
-the Web UI and rescale REST endpoints.
+```sql
+SET 'table.optimizer.multi-join.enabled' = 'true';
+```
 
-### Revalidate defaults during maintenance upgrades
+A `ProcessTableFunction<T>` can emit rows from zero or more table inputs and access
+managed state, event time, timers, and table changelogs. Process Table Functions
+can handle late records that were previously dropped; `ORDER BY` on a partitioned
+table argument delivers temporal order within each partition. The state-access
+improvements and broadcast state proposed in FLIP-565 are planned for a later release.
 
-Maintenance releases include correctness, security, and operational fixes that
-can matter as much as feature releases: PyFlink logging, checkpoint recovery,
-sink commits, RocksDB/ForSt restores, SQL result correctness, Kubernetes resource
-cleanup, HistoryServer retention, TLS defaults, and observability packaging.
-Consult the topic references for the exact affected branch and behavior before
-choosing an upgrade target.
+`FROM_CHANGELOG` converts append-only rows carrying an operation column into a
+dynamic table, with `op_mapping` for custom CDC codes. `TO_CHANGELOG` converts a
+dynamic table, including an upsert or retract stream, to append-only change records.
+Only basic conversions are covered in 2.3; `PARTITION BY`, `invalid_op_handling`,
+and `produces_full_deletes` are planned for later releases.
 
-## Working method
+## Materialized Tables
 
-1. Read the manifest or dependency management to identify the exact Flink and
-   connector versions.
-2. Open the topic reference that matches the code or operational surface.
-3. Separate intentional compatibility changes from maintenance-release fixes.
-4. Confirm configuration defaults in the deployed artifact, especially for
-   opt-in scheduler, checkpoint, partitioning, and observability features.
-5. Compile connector and UDF extensions against the target APIs.
-6. Test SQL plans, compiled-plan round trips, savepoint restore, failover,
-   rescaling, and sink commit behavior before rollout.
+Paimon is the only supported Materialized Table catalog in Flink 2.0. Refresh jobs
+can run on Kubernetes and YARN. `FRESHNESS` is optional in
+`CREATE MATERIALIZED TABLE` and `CREATE OR ALTER MATERIALIZED TABLE`;
+`MaterializedTableEnricher` can supply custom defaults such as freshness inferred
+from upstream tables.
+
+Place explicit columns, optional watermarks, and primary keys before the `AS`
+query. `ALTER MATERIALIZED TABLE` can add, modify, or drop metadata and computed
+columns, or rename the table. `START_MODE` defaults to `FROM_BEGINNING`; the SQL
+reference details later start positions and modes that reuse previous offsets.
+A defining-query change can require full reprocessing if the optimizer produces
+an entirely new physical plan. Compatible changes such as adding a nullable column
+can avoid replaying historical data.
+
+## Deployment and operations
+
+The native `flink-s3-fs-native` filesystem is experimental in 2.3. Install it in
+the plugins directory for `s3://` and `s3a://` access without Hadoop libraries;
+it supports exactly-once streaming sinks and IAM Roles for Service Accounts.
+Adaptive downstream channel selection is opt-in and applies to edges using
+`RebalancePartitioner` or `RescalePartitioner`; it chooses the least-loaded channel
+among those examined, with a default maximum traversal of four channels.
+
+Applications group jobs. During HA recovery, Flink automatically re-executes
+incomplete session-mode applications and matches jobs by name when recovering an
+application with multiple batch jobs. The deployment reference includes application
+REST endpoints, archive defaults, and exceptional-termination behavior.
+
+Set `web.adaptive-scheduler.rescale-history.size` to a positive per-job count for
+rescale history; `0` disables it. OpenTelemetry gRPC exports support `gzip`
+compression with default `none`, and batch splitting with default `0` disabled.
+The operations reference gives the option names, metrics, traces, and retention controls.
+
+## Python and connector selection
+
+PyFlink adds Python 3.12 support and drops Python 3.8 support. Implement
+`AsyncFunction.async_invoke` as a coroutine returning a list of output records;
+override `timeout` for fallback records and use `AsyncDataStream.unordered_wait`
+to emit results as requests complete. The Python reference includes the full example.
+
+Use the connector release that lists the Flink runtime minor. Connectors built on
+`SourceFunction`, `SinkFunction`, or Sink V1 need a Flink 2-compatible release.
+The compatibility reference preserves connector, CDC, Agents, Stateful Functions,
+and Flink ML runtime mappings, plus Agents cross-language actions and Agent Skills.

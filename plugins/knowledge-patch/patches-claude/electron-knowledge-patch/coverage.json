@@ -2,9 +2,9 @@
   "patch": "electron-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T03:01:30Z",
+  "built_at": "2026-12-01T00:42:17Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "34.0.0": {
@@ -57,12 +57,42 @@
       "codex": "gaps",
       "build": "included"
     },
+    "41.10.5-43.4.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "breaking-changes": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "41.10.5-43.4.1": {
+    "breaking-changes-part-001": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "breaking-changes-part-002": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-electron-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-electron-release-notes-1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-electron-release-notes-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-electron-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"

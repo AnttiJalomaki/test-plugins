@@ -1,149 +1,149 @@
 # Images, Manifests, Archives, and Registries
 
-## Listing and inspection
+## Registry configuration, authentication, and legacy formats
 
-### Timestamp filtering
+### Insecure loopback registries (2026-11-docker-release-notes)
 
-Since 25.0.0, image listings accept `--filter=until=<timestamp>` for inventory
-and age-based cleanup.
+Engine 29.10.0 defaults `127.0.0.0/8` and `::1/128` to insecure only when `insecure-registries` is omitted. When setting `insecure-registries` in `daemon.json` or passing `--insecure-registry`, explicitly list each local registry that needs HTTP or uses an untrusted TLS certificate, for example `{"insecure-registries":["localhost:5000"]}`. An empty list, `{"insecure-registries":[]}`, disables all default insecure registries.
 
-```console
-docker image ls --filter 'until=2024-01-01T00:00:00Z'
+### Legacy registry formats and pull fallbacks (Engine/CLI 25.0.0 notes)
+
+The containerd image store can pull legacy schema 1 images in Engine 25.0.0.
+
+Engine v28.2 removes Docker Image v1 and manifest v2 schema 1 support and stops retrying a failed pull by resolved digest using the tag. Publish OCI or manifest v2 schema 2 images on registries that support digest pulls.
+
+### Registry authentication with the containerd image store (Engine/CLI 25.0.0 notes)
+
+The store supports registry tokens and defaults to the domain in the image reference when selecting registry authentication.
+
+### Registry TLS chains rejected in 29.9.2 (2026-10-docker-release-notes)
+
+Engine 29.9.2 ships Go 1.26.10, which rejects certificate chains containing eight revoked intermediates. Each of `EM DV TLS CA`, `EM OV TLS CA`, `EM EV TLS CA`, and `EM OV CS CA` is affected with both the `- G3B` and `- G3C` suffixes. Registries using an affected TLS intermediate must serve a replacement chain for pulls and pushes to succeed.
+
+## Containerd image store setup and transfers
+
+### Containerd image store and user namespace remapping
+
+Engine 29.0 defaults to the containerd image store on fresh installs. Daemons using `userns-remap` are exempt because that release temporarily disables the containerd image store with remapping.
+
+### Image namespaces with user namespace remapping (Engine/CLI 26.0.0 notes)
+
+The containerd image store uses separate containerd namespaces to isolate images when `--userns-remap` is enabled.
+
+### All-tag transfers with the containerd image store (Engine/CLI 25.0.0 notes)
+
+With the containerd image store, `docker pull --all-tags` and `docker push --all-tags` transfer all tags for a repository.
+
+### Abbreviated image IDs with the containerd image store (Engine/CLI 25.0.0 notes)
+
+The containerd image store accepts truncated image IDs with a `sha256:` prefix, such as `sha256:0123456789ab`. It rejects tags that resemble a digest.
+
+### Concurrent transfers with the containerd image store (Engine/CLI 29.7.0 notes)
+
+The containerd image store now honors daemon-wide concurrency limits on pulls and pushes. Set both limits to `0` in `daemon.json` to keep transfers unlimited.
+
+```json
+{"max-concurrent-downloads":0,"max-concurrent-uploads":0}
 ```
 
-### Default listing format
+### Lazy pulls with the containerd image store (2026-10-docker-release-notes)
 
-Engine 29 changes `docker image ls` to a collapsed tree view, hides untagged
-images unless `--all` is set, stops truncating names, and removes `VirtualSize`
-from JSON and formatting output. Automation should use an explicit `--format`
-and should not infer completeness from the default table.
-
-### Sparse image inspection
-
-Engine 26.0.0 removes image-inspect `Container` and `ContainerConfig`. It omits
-missing `Created`; API v1.43 and older still receive a zero timestamp. API
-consumers must tolerate the missing optional timestamp.
-
-Engine 28.0.0 inspection adds `Manifests`, including platform manifests and
-attestations. With the containerd store it adds target OCI `Descriptor`;
-container inspect/list add platform `ImageManifestDescriptor`. Descriptor data
-requires a multi-platform store.
-
-Engine 29 omits empty `Parent`, `Comment`, `DockerVersion`, `Author`, and unset
-`Config`; it also omits `GraphDriver` with the containerd backend. Parsers must
-tolerate absent optional fields.
-
-Engine 29.2 adds image `Identity`, describing trusted origin such as local build,
-pulled repository, or verified signed provenance. Engine 29.3 adds `identity`
-to `GET /images/json` to request manifest summaries and available identity.
-
-The nonstandard, always-default image `Config` fields `Hostname`, `Domainname`,
-`AttachStdin`, `AttachStdout`, `AttachStderr`, `Tty`, `OpenStdin`, `StdinOnce`,
-`Image`, `NetworkDisabled`, `MacAddress`, and `StopTimeout` are deprecated since
-27.0.1. Do not treat them as meaningful image configuration.
-
-## Containerd image store
-
-Engine 25.0.0 adds push, pull, and save image events; legacy schema-1 pulls;
-pull/push of all tags; registry tokens; `sha256:`-prefixed truncated IDs; and a
-container-use count to the containerd image store.
-
-Fresh Engine 29 installations default to that store, while upgrades keep their
-existing store and `userns-remap` prevents use of it. Engine 29.7.0 makes
-daemon-wide concurrent download and upload limits actually cap transfers on
-the containerd store. Set both to zero to retain prior unlimited behavior.
+Engine 29.9.0 adds the `lazy-pull` daemon feature so `docker pull` can skip blobs already provided by the snapshotter. Lazy pulls default to enabled for `nydus`, `overlaybd`, `soci`, and `stargz`. Disable them in `daemon.json` to fetch the layer blobs needed for `docker save` or `docker push` even when unpacked layers already exist.
 
 ```json
 {
-  "max-concurrent-downloads": 0,
-  "max-concurrent-uploads": 0
+  "features": {
+    "lazy-pull": false
+  }
 }
 ```
 
-## Archives and platform selection
+### Prometheus metrics for the containerd image store (Engine/CLI 26.0.0 notes)
 
-### OCI image-save archives
+The containerd image store now provides Prometheus metrics.
 
-Since 25.0.0, `docker image save` emits OCI-compliant tar archives. External
-consumers should handle them as OCI rather than assuming older Docker-specific
-archive details.
+### Image events with the containerd image store (Engine/CLI 25.0.0 notes)
 
-### Push one platform
+The store emits `push`, `pull`, and `save` image events, so consumers of `docker events` can observe those operations.
 
-With the containerd store, Engine 27.0.1 supports `docker image push
---platform` to select one local manifest. The experimental API push parameter
-contains a JSON-encoded OCI Platform.
+## Archives, platform selection, and image listings
 
-```console
-docker image push --platform linux/amd64 registry.example/app:tag
+### OCI image archives (Engine/CLI 25.0.0 notes)
+
+`docker image save` now produces an OCI-compliant tar archive that OCI-aware tools can read.
+
+### Platform selection for archives and history (Engine/CLI 28.0.0 notes)
+
+`docker image history --platform linux/arm64 IMAGE` selects the history of one variant. `docker image load` and `docker image save` also accept `--platform`. The Engine API v1.48 history, load, and save operations take a JSON-encoded OCI platform object in the `platform` query parameter. With the containerd image store, a load returns an error if it cannot load the requested platform.
+
+With API v1.52, repeat the `platform` query argument on `GET /images/{name}/get` and `POST /images/load`. Each argument is a JSON-encoded OCI platform object.
+
+```sh
+curl --unix-socket /var/run/docker.sock --get   --data-urlencode 'platform={"os":"linux","architecture":"amd64"}'   --data-urlencode 'platform={"os":"linux","architecture":"arm64"}'   --output image.tar http://localhost/v1.52/images/myimage:latest/get
 ```
 
-### Load, save, and history platforms
+CLI 29.0 accepts a comma-separated `--platform` list for image load and save, for example `docker image load --platform linux/amd64,linux/arm64 -i image.tar`.
 
-Engine 28.0.0 adds single-platform selection to `docker load`, `docker save`,
-and `docker history`. Engine 29 accepts comma-separated lists for image load and
-save; the load/export APIs use repeated `platform` query parameters.
+### Platform-specific image pushes (Engine/CLI 27.0.1 notes)
 
-```console
-docker image load --platform linux/amd64,linux/arm64 -i image.tar
+With the containerd image store, `docker image push --platform` selects a single platform manifest from a multi-platform image. The experimental `platform` parameter on `POST /images/{name}/push` accepts a JSON-encoded OCI platform object.
+
+```sh
+docker image push --platform linux/amd64 registry.example.com/team/app:latest
 ```
 
-API v1.49 lets image inspect select one JSON-encoded OCI `platform`, mutually
-exclusive with `manifests`. API v1.50 adds `platforms` to image deletion for
-selected OCI platforms.
+### Timestamp filtering in image lists (Engine/CLI 25.0.0 notes)
 
-## Image formats and registry behavior
+Use `until` to list images created before a timestamp.
 
-Engine 26.0.0 disables deprecated image formats by default. Inventory and
-migrate repositories that still require them before upgrading.
+```sh
+docker image ls --filter 'until=2024-01-19T00:00:00Z'
+```
 
-Engine 29 stops loading pre-Docker-1.10 images.
+### Automated-build search metadata (Engine/CLI 25.0.0 notes)
 
-IPv6 loopback counts as an insecure registry address since 28.0.0. Registry
-credentials and special Desktop/Compose behavior are covered in their component
-references rather than inferred from this address rule.
+Engine 25.0.0 deprecates the `IsAutomated` response field and `docker search --filter is-automated=…`.
 
-## Attestations, provenance, and trust
+In Engine 26.0.0, image search always returns `is_automated=false`. The `is-automated=true` filter returns no matches, and `is-automated=false` has no effect on filtering.
 
-### Attestation retrieval
+### Image list output changes
 
-API v1.55 adds `GET /images/{name}/attestations`. `platform` selects a variant
-and defaults to the daemon host platform. Repeated `type` filters by in-toto
-predicate URI. `statement=true` reads and includes statement bodies; without it,
-the response carries descriptor and predicate metadata.
+CLI 29.0 uses a collapsed tree-style default view and sorts `--tree` output by name. Use `--all` to include untagged images and update JSON consumers or format templates that refer to the removed `VirtualSize` field.
 
-### Supply-chain metadata during image assembly
+### Image inspection size with containerd (2026-09-docker-release-notes)
 
-Buildx 0.30.0 Imagetools preserves attestation manifests and Cosign manifest
-signatures when creating a new image. Buildx 0.32.0 can write the created
-descriptor and digest to a metadata file, and Engine 29 inspection can expose
-trusted `Identity`. Keep each layer of evidence distinct: preserved manifests,
-creation metadata, and daemon-verified origin are not interchangeable.
+In Engine 29.8.0, with the containerd image store, `Size` in `GET /images/{name}/json` includes unpacked snapshot usage. This aligns the reported size in `docker image inspect` with `docker image ls`.
 
-### Docker Content Trust removal
+### Image listings when only another platform is present (2026-11-docker-release-notes)
 
-Engine 29 removes Docker Content Trust commands from the CLI. The command can
-be built as a separate plugin when legacy workflows require it. New automation
-should use explicit signing, provenance, and source-policy verification.
+With the containerd image store in Engine 29.10.0, `docker image inspect` and `docker image ls` report multi-platform images even when only a variant for another platform has been pulled.
 
-## Search metadata deprecation
+### Platform values in manifest annotations (2026-11-docker-release-notes)
 
-Since 25.0.0, API field `IsAutomated` and `docker search` filter `is-automated`
-are deprecated. Stop using automated-build state from Docker Hub search as a
-selection signal.
+CLI 29.10.0 accepts valid platform combinations outside the previous built-in list, for example `docker manifest annotate LIST MANIFEST --os linux --arch loong64`. Shell completion is available for `--os` and `--arch`.
 
-## Mounting images
+### ARM64 image variant selection (2026-11-docker-release-notes)
 
-Engine 28.0.0 introduces image-backed mounts and `image-subpath`; Engine 29.7.0
-makes `type=image` non-experimental. Compose later pins image mount sources as
-part of reconciliation. See the runtime and Compose references for mount and
-convergence details.
+On ARM64 Linux, Engine 29.10.0 prefers the highest image variant supported by the host CPU.
 
-## Registry and archive checks
+## Layer extraction, permissions, and Windows commits
 
-1. Detect the image store and install history.
-2. Select platforms explicitly for push, inspect, delete, load, save, and
-   history where the operation supports it.
-3. Accept sparse inspection fields and new descriptor/identity data.
-4. Verify archive and registry media types before dropping old compatibility.
-5. Preserve attestation and signature manifests when assembling indexes.
+### Extended attributes during image extraction (Engine/CLI 25.0.0 notes)
+
+Layer extraction fails if the destination filesystem cannot preserve the layer’s extended attributes. Use storage that supports the attributes on images you need to unpack.
+
+### Image layers with implicit parent directories in 29.7.1 (Engine/CLI 29.7.0 notes)
+
+29.7.1 restores pulls of images whose layers omit explicit entries for parent directories.
+
+### Image layers with absolute hardlinks in 29.7.2 (Engine/CLI 29.7.0 notes)
+
+29.7.2 restores pulls of images whose layers contain absolute hardlink targets.
+
+### Archive permissions on older Linux kernels in 29.7.2 (Engine/CLI 29.7.0 notes)
+
+29.7.2 fixes failures when image pulls and `docker cp` apply file permissions on older Linux kernels, including failures on device nodes.
+
+### Hard links in Windows container commits (2026-09-docker-release-notes)
+
+Engine 29.8.1 preserves hard links when committing Windows containers, so a file with multiple names is stored once in the resulting image layer.

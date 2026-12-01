@@ -1,7 +1,7 @@
 ---
 name: tailscale-knowledge-patch
 description: Tailscale
-version: "1.98.1"
+version: "1.104.6"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,196 +10,204 @@ metadata:
 
 # Tailscale Knowledge Patch
 
-Use this skill before changing Tailscale client configuration, tailnet policy,
-Kubernetes Operator resources, containers, Services, routing, identity, or
-release automation. Start with the quick references below, then read the
-topic file that matches the work.
+Load this skill when configuring, automating, or troubleshooting Tailscale clients,
+access policies, networking, Kubernetes deployments, integrations, PAM, or Aperture.
+Use the quick reference for common compatibility decisions and the topic files for
+the complete guidance, platform conditions, and product-specific release details.
 
 ## Reference index
 
-| Reference | Read when working on |
+| Reference | Topics |
 | --- | --- |
-| [CLI and release automation](references/cli-and-release-automation.md) | CLI parsing and inspection, automation, release tracks, and withdrawn or platform-specific builds |
-| [Identity, policy, and trust](references/identity-policy-and-trust.md) | Grants, posture, Tailnet Lock, encrypted state, node keys, workload identity, and policy administration |
-| [Integrations and observability](references/integrations-and-observability.md) | Terraform, APIs, log streaming, metrics, and admin-console integrations |
-| [Kubernetes and containers](references/kubernetes-and-containers.md) | Operator CRDs, proxy groups, API proxying, recording, images, authentication, and container behavior |
-| [Managed clients and platforms](references/managed-clients-and-platforms.md) | System policies, mobile and desktop clients, minimum platforms, UI behavior, and appliance packages |
-| [Networking, routing, and Services](references/networking-routing-and-services.md) | DNS, Serve, Funnel, Services, Peer Relays, DERP, exit nodes, subnet routing, Taildrive, and Tailscale SSH |
+| [CLI and Release Automation](references/cli-and-release-automation.md) | CLI compatibility, node inspection, GitHub Action, release channels and availability |
+| [Identity, Policy, and Trust](references/identity-policy-and-trust.md) | Grants, state encryption, Tailnet Lock, workload identities, posture, organizations, PAM |
+| [Integrations and Observability](references/integrations-and-observability.md) | Terraform, API responses, pagination, logs, metrics, Aperture |
+| [Kubernetes and Containers](references/kubernetes-and-containers.md) | Container state, Operator configuration, proxies, Ingress, DNS, Peer Relays, recording |
+| [Managed Clients and Platforms](references/managed-clients-and-platforms.md) | System policies, desktop and mobile controls, installation, platform compatibility |
+| [Networking, Routing, and Services](references/networking-routing-and-services.md) | Services, Serve, Funnel, SSH, DNS, exit nodes, subnet routing, DERP, connectivity fixes |
 
-## Breaking changes and migration checks
+## Breaking changes and deprecations
 
-### Audit repeated flags
+### CLI and platform compatibility
 
-CLI commands reject repeated occurrences of the same flag. Check wrappers,
-shell aliases, container arguments, and generated commands for duplication.
-In containers, setting `--accept-dns` through `TS_EXTRA_ARGS` requires the
-image containing the compatibility fix described in the CLI reference.
+The CLI rejects repeated flags starting in v1.84.0. Docker image v1.84.2 restores
+passing `--accept-dns` through `TS_EXTRA_ARGS` after stricter parsing broke it.
+The CLI asks for `y/n` confirmation before significant actions; account for this
+prompt in scripts that perform those actions.
 
-### Expect confirmation prompts
+Client v1.102.1 removes deprecated 4via6 MagicDNS name formats. Update references
+to those names before upgrading.
 
-Significant CLI actions may prompt for `y/n` confirmation. Treat unattended
-jobs as potentially blocking and verify the exact command's non-interactive
-behavior before deploying automation.
+The macOS client requires macOS 12 or later. Share Taildrive directories through
+the macOS GUI; the `tailscale drive` command for sharing was removed on macOS.
+GitHub Action v4.0.0 requires runners that can install Node.js 24.
 
-### Replace deprecated policy and naming forms
+### Policy and Operator migrations
 
-- Use `AlwaysOn.Enabled` and `AlwaysOn.OverrideWithReason` instead of the
-  deprecated Apple-platform `ForceEnabled` policy.
-- Use `OnboardingFlow` instead of the deprecated `TailscaleOnboardingSeen`
-  macOS policy.
-- Store the external GitOps repository URL in the admin console; the older
-  policy-file comment is deprecated and loses when both values exist.
-- Replace removed 4via6 MagicDNS name formats with a supported name form.
-- On macOS, configure Taildrive shares in the GUI because `tailscale drive`
-  is no longer available.
+On Windows, macOS, and iOS, use `AlwaysOn.Enabled` for persistent connectivity and
+`AlwaysOn.OverrideWithReason` to allow disconnects with a reason. These replace
+the deprecated `ForceEnabled` policy on macOS and iOS.
 
-### Recheck removed and narrowed controls
+Use `OnboardingFlow` to suppress macOS onboarding after installation; it replaces
+the deprecated `TailscaleOnboardingSeen` policy. `AppIntroShown` suppresses the
+welcome modal after the first login on a device.
 
-The Operator no longer uses `TS_EXPERIMENTAL_KUBE_API_EVENTS`; authorize API
-event behavior through tailnet policy. The `AuthKey` system policy applies
-only while no user is logged in. Do not assume either control has its older,
-broader effect.
+Set the GitOps repository URL under **Policy file management > External reference**.
+It takes precedence over the deprecated repository URL comment in the policy file.
 
-### Check platform and release constraints
+Operator v1.96.5 removes `TS_EXPERIMENTAL_KUBE_API_EVENTS`. Configure Kubernetes
+API event logging through the tailnet ACL policy.
 
-macOS requires a newer supported floor, and several releases were release
-candidates, internal-only, delayed, withdrawn, or halted on particular
-platforms. Consult the release reference before pinning a client version,
-building a rollout, or treating a same-numbered build as universally
-available.
+### Changed defaults and credentials
 
-### Paginate tailnet listings
+Linux and Windows stop enabling state-file encryption and hardware attestation
+keys by default. A TPM reset or replacement can prevent attestation keys from
+loading; the client can now start in that case. The identity reference preserves
+the earlier node-key-sealing default and the later change.
 
-The list-tailnets API is paginated. Follow returned cursors until empty rather
-than assuming one response contains the organization, and use `totalCount`
-when the complete count matters.
+On Linux, `tailscaled --encrypt-state` encrypts on-disk node state using a TPM.
+On Windows, `EncryptState` enforces TPM-backed encryption. On macOS, it requires
+Keychain storage; the App Store client always uses the Keychain.
 
-## Policy, identity, and trust quick reference
+Terraform provider v0.29.1 preserves `tailscale_tailnet_key.key` on refresh.
+Recreate resources whose keys were cleared by a v0.29.0 refresh. Provider v0.29.2
+restores the `recreate_if_invalid` check when a key is missing.
 
-### Prefer grants for new policy
+### SSH and Serve security behavior
 
-New tailnets and never-edited policy files use grants syntax while retaining
-the same effective permissions. The generally available `via` field can
-require traffic to traverse selected exit nodes, subnet routers, or app
-connectors. Preserve existing semantics when translating ACLs.
+Tailscale SSH rejects UIDs, numeric-only usernames, and usernames beginning with
+a dash in v1.98.9. Unix socket forwarding respects symlink permissions.
+The v1.104.4 security fixes make local and remote Unix socket forwards run with
+the authenticated user's permissions; that user must have access to the target socket.
 
-### Handle key trust deliberately
+Serve restricts Unix socket backends reachable by TCP forwards and revalidates
+each path on every connection. It computes `Tailscale-App-Capabilities` per request
+so separate mounts on one HTTP/2 connection cannot receive each other's capabilities.
 
-- Tailnet Lock can require verification of node keys supplied by the
-  coordination server.
-- Node-key sealing is enabled by default on major desktop platforms, and
-  existing Linux nodes migrate automatically when upgraded.
-- Reauthentication during node-key renewal preserves established
-  connections.
-- Use stable JSON forms of Tailnet Lock log and status output when writing
-  parsers.
+Established Tailscale SSH sessions stay connected when check mode approval expires
+starting in v1.104.5. The same release fixes SSH restart hangs and background-task
+termination, and connection stalls affecting SSH, Serve, and `tsnet` on lossy networks.
 
-### Select the right workload identity flow
+## CLI inspection and automation
 
-Nodes can authenticate with explicit client and identity tokens, or request
-identity tokens automatically for a selected audience. The Operator,
-containers, CI integrations, the API client, and Terraform have related but
-distinct federation paths. Read both the identity and Kubernetes references
-before replacing OAuth secrets or auth keys.
+`tailscale configure` and its subcommands have graduated from alpha, except
+`tailscale configure kubeconfig`, which remains alpha.
 
-### Treat state encryption as posture
+In v1.102.1 and later, use `tailscale get` for current node preferences,
+`tailscale whoami` for the current user and device, and `tailscale service list`
+for Services visible to the node. `tailscale status --peers=false` includes the
+current device name in v1.102.1.
 
-Use the platform's supported encrypted-state mechanism and validate it with
-the `tsStateEncrypted` posture attribute. Linux uses TPM-backed daemon mode,
-Windows uses a TPM-backed policy, and macOS stores state in Keychain.
+Use `tailscale wait` before an application that needs to bind to a Tailscale
+resource; it waits for the resource to become available for binding.
 
-## Networking and Services quick reference
+```console
+tailscale dns query --json example.com
+tailscale dns status --json
+tailscale ip --assert=100.64.0.10
+```
 
-### Account for automatic Service behavior
+The DNS commands provide machine-readable output; `tailscale ip --assert` checks
+that the specified address is among the node's Tailscale IPs.
+Use `tailscale down --reason` to supply a disconnect reason.
 
-Tailscale Services are generally available, including hosting from `tsnet`.
-Clients accept Service virtual IPs independently of `--accept-routes`, and
-Services are advertised automatically at startup unless explicitly disabled.
-Review route assumptions and duplicate advertisements during migrations.
+## Access policy, identity, and device posture
 
-### Preserve source addresses where required
+Grants are generally available and are the default syntax for new tailnets and
+tailnets whose policy file has never been edited, retaining the previous effective
+permissions. Use `via` to route through specific exit nodes, subnet routers, or app connectors.
 
-Serve and Funnel can prepend a PROXY protocol header so a destination can
-receive the original client's source address and port. Enable it only when
-the destination expects and validates that protocol.
+Use `autogroup:self` as a destination in grants, ACLs, and SSH rules whose `src`
+includes role autogroups, groups, or individual users. `user:*@<domain>` matches
+direct tailnet members signing in with that domain; `localpart:*@<domain>` maps
+a Tailscale SSH login to the host account matching the part before `@`.
 
-### Use current relay capabilities
+Workload identity federation is in beta. Third-party OIDC workload identities can
+authenticate API requests, including through `tailscale-client-go-v2` and Terraform.
+Authenticate a node using a federated client ID and the identity provider's token:
 
-Peer Relays can advertise static endpoints, discover Amazon EC2 addresses,
-run in Kubernetes, and expose endpoint and traffic metrics. Decide whether
-endpoint discovery or explicit endpoints are authoritative for the
-deployment.
+```sh
+tailscale up --client-id="$TS_CLIENT_ID" --id-token="$OIDC_ID_TOKEN"
+```
 
-### Validate exit-node and DNS interactions
+Use `tailscale up --audience` when obtaining a provider-native identity token
+automatically. Token exchange errors appear on the federated identity under
+**Trust credentials**, which replaces **OAuth clients** and allows editing OAuth scopes and descriptions.
 
-`auto:any` follows the recommended exit node as availability and network
-conditions change. DNS nameserver configuration can still send all domains
-to admin-configured resolvers while an exit node is active. Managed clients
-may permit an enforced exit-node choice with user override.
+Use `ip:country` for geolocation posture and `tsStateEncrypted` for state-at-rest
+encryption posture. Public IP posture through `ip:publicAddress` is in beta.
+`IS SET` and `NOT SET` test attribute presence; custom-attribute API requests accept
+optional `expiry` and `comment` parameters.
 
-### Test Linux routing health
+## Routing, DNS, and application access
 
-Linux reports incorrect IP forwarding for subnet routers and exit nodes as a
-health check. Its firewall setup also uses `src_valid_mark` with `connmark` to
-avoid reverse-path filtering of routed packets. Investigate health warnings
-before changing firewall rules.
+Services are generally available and provide an application identity independent
+of its hosting devices. Embedded `tsnet` nodes can host Services, and a Service
+can forward to a remote destination. Clients accept Service virtual IPs even with
+`--accept-routes` disabled. Serve and Funnel can send PROXY protocol headers so
+supporting backends can read the original client's source IP address and port.
 
-## Kubernetes and container quick reference
+On Linux, Windows, and macOS, use `--exit-node=auto:any` with `tailscale set` or
+`tailscale up` to track the recommended exit node as availability or network conditions change.
+On Windows, macOS, iOS, and tvOS, choose **Recommended** in the exit node picker.
+`AllowedSuggestedExitNodes` limits recommendations and automatic selection on
+platforms supporting system policies.
 
-### Use ProxyGroups for shared high availability
+Nameserver settings on the admin console's DNS page can make clients use configured
+resolvers for all domains while using an exit node. With MagicDNS disabled,
+unqualified hostnames are forwarded to configured nameservers.
 
-Operator-managed Ingresses and Kubernetes Services can share multiple active
-proxy replicas through a `ProxyGroup`, multiplex applications, and expose
-backends across clusters. Preserve cluster-wide `EndpointSlice` visibility
-when depending on cross-cluster failover.
+Stateful filtering is off by default on Linux subnet routers and exit nodes.
+Enable it with `tailscale set --stateful-filtering=true`. Site-to-site setups that
+forward connections into the tailnet use `--stateful-filtering=false` together
+with `--snat-subnet-routes=false`.
 
-### Choose API proxy recording deliberately
+## Kubernetes and containers
 
-The Kubernetes API proxy supports high availability, session recording, and
-audit events. Recording covers exec, attach, and debug sessions; audit logs
-can supplement or replace full recordings. Configure event authorization in
-tailnet policy.
+Use a `ProxyGroup` for shared active proxy Pods serving one or more Ingresses;
+Kubernetes Services can also share active network-layer proxy Pods. Multi-cluster
+exposure requires cluster-wide watch access to `EndpointSlice` objects to fail
+over when a cluster has no healthy backends.
 
-### Match Recorder replicas to storage
+Select the default proxy class through `proxyConfig.defaultProxyClass` or
+`PROXY_DEFAULT_CLASS`. A `Tailnet` custom resource enables access to multiple
+tailnets, and `ProxyGroupPolicy` controls `ProxyGroup` creation by namespace.
 
-A `Recorder` defaults to a single-replica `StatefulSet` with filesystem
-storage. Multiple replicas require an S3 backend. When using AWS IRSA, set
-the generated ServiceAccount name and annotations instead of embedding static
-S3 credentials.
+Starting in Operator v1.82.0, `/metrics` and deprecated `/debug/metrics` each
+default to disabled. In a `ProxyClass`, enable them independently using
+`spec.metrics.enable: true` and
+`spec.statefulSet.pod.tailscaleContainer.debug.enable: true`, respectively.
 
-### Separate tailnets and namespace authority
+Containers automatically advertise Services at startup; set
+`TS_EXPERIMENTAL_SERVICE_AUTO_ADVERTISEMENT` to `"false"` to disable this.
+`TS_BOOT_TIMEOUT` controls the initial coordination-server connection wait and
+defaults to `60s`.
 
-Use `Tailnet` resources for multi-tailnet access and identity configuration,
-and `ProxyGroupPolicy` resources to control which namespaces may create
-ProxyGroups. Reused hostnames are scoped by tailnet, so the same hostname can
-be valid in separate tailnets.
+The container skips creating a Kubernetes state Secret when `TS_KUBE_SECRET` is
+empty. The container and Operator stop placing hardware attestation keys in state
+Secrets, allowing Pods to move to another Kubernetes node.
 
-### Verify container compatibility details
+Record `kubectl exec`, `kubectl attach`, and `kubectl debug` sessions through the
+API server proxy. Session recording is in beta; Kubernetes API audit logging
+is also in beta and can accompany or replace full session recordings.
+A `Recorder` with more than one replica requires an S3 backend.
 
-Container behavior includes HTTP-only Serve configuration, OAuth and workload
-identity authentication, Kubernetes startup-state cleanup, automatic Service
-advertisement, auth keys loaded from files, and fallback to `iptables` on
-hosts without `nftables`. Read the container reference before changing image
-versions or entrypoint variables.
+## APIs, PAM, and Aperture
 
-## CLI and observability quick reference
+Tailnet listing defaults to 100 results per page. Set `limit` for page size and
+pass the returned `cursor` on subsequent requests until it is empty; responses
+also include `totalCount`. For `tailnetId` API path parameters, use **Tailnet ID**
+from **Settings > General**; existing tailnets show the former **Organization**
+field as **Legacy ID**.
 
-### Prefer machine-readable output
+PAM is in beta for application-aware SSH, database, RDP, HTTPS, Kubernetes, and S3
+access. Deploy PAM connectors for connectivity and use grants for user access and
+in-service permissions. Its browser client works without a local Tailscale client.
+Link a secrets store to inject session credentials; PAM service accounts provide machine access to the PAM API.
 
-Use JSON output for DNS queries and status, and the stable Tailnet Lock JSON
-forms for automation. Use `tailscale wait` before binding dependent resources
-and `tailscale ip --assert` when a script requires one specific node address.
-
-### Inspect the local node directly
-
-Use `tailscale get`, `tailscale whoami`, and `tailscale service list` for
-preferences, identity, and visible Services. `tailscale status --peers=false`
-also reports the current device name.
-
-### Monitor the relevant data plane
-
-Available signals include home-DERP selection, Peer Relay packet and byte
-forwarding, relay endpoint count, Serve traffic for Services, flow-log node
-details, Kubernetes audit events, and Linux kernel audit messages for
-successful Tailscale SSH authentication. Choose the metric or log at the
-layer where failure is expected.
+Aperture is generally available with API proxying, request and response hooks,
+and quotas for providers, models, users, agents, or individual runs. Capture
+supports zero retention and S3-compatible export. Identity-aware connectors and
+the Aperture CLI are in alpha; sandboxes are in private alpha.
+The built-in Tailscale MCP endpoint can add nodes after user approval; the SSH MCP
+endpoint requires approval to access a node through Tailscale SSH.

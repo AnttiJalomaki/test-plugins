@@ -1,138 +1,340 @@
 # Training and distributed execution
 
-## Parallel training and loading
+Guidance is grouped by task. Item attributions identify the release context;
+merged entries retain distinct behavior for the versions stated.
 
-### Tensor-parallel training (4.50.0)
+## Tensor, expert, and pipeline parallelism
 
-Accelerate workflows support tensor-parallel training.
+### Adapter loading with tensor parallelism
 
-### Llama 4 expert parallelism (4.54.0)
+*5.6.0.*
 
-Set `distributed_config.enable_expert_parallel=True` to train sparse Llama 4
-MoE experts independently across devices, reducing the communication required
-by tensor parallelism.
+Adapters can now load into models sharded with tensor parallelism.
 
-### Quantized tensor parallelism (4.52.1)
+### CPU tensor parallelism
 
-The initial distributed-inference combination was limited to
-`compressed-tensors`, `fp8`, and `fp8-fbgemm`. Other quantizers could not be
-combined with tensor parallelism in that release; verify support before
-building a mixed stack.
+*4.51.0.*
 
-### Removed sequence-parallel path (4.56.0)
+Tensor parallel execution is available on CPU for models that support tensor parallelism.
 
-Llama 4's sequence-parallel implementation was removed. Do not depend on that
-model-specific path.
+### Decoder-only tensor parallelism
 
-### Sequence-parallel evaluation (5.2.0)
+*5.3.0.*
 
-`Trainer` can evaluate while sequence parallelism is active.
+The tensor-parallel all-reduce behavior changed for both dense and mixture-of-experts decoder-only models. Update custom tensor-parallel configurations and checkpoint conversion mappings for the corrected behavior.
 
-### Decoder tensor-parallel migration (5.3.0)
+### Distributed process-group initialization
 
-Corrected all-reduce handling for dense and MoE decoder-only models requires
-updates to existing tensor-parallel configurations and checkpoint-conversion
-mappings.
+*2026-11-huggingface-transformers-release-notes.*
 
-### Adapters, Gemma 4, and DDP (5.6.0)
+In 5.22.2, Transformers supplies `device_id` only when initializing an NCCL process group.
 
-Adapters can load under tensor parallelism. Gemma 4 MoE has a tensor-parallel
-plan, and `gemma-4-26B-A4B-it` supports expert parallelism. `Trainer` exposes
-`ddp_static_graph` for genuinely static graphs.
+### Distributed training results
 
-### FSDP2 (5.15.1)
+*5.6.0.*
 
-Training includes a native FSDP2 module and migration path. Prefer that path
-when updating FSDP integrations.
+Expert-parallel execution corrects cases that could silently produce wrong results or NaN loss. FSDP also corrects cases that yielded NaN weights on ranks other than rank 0.
 
-## Loss and optimizer behavior
+### Expert parallel training
 
-### Cross-device token averaging and StableAdamW (4.54.0)
+*4.54.0.*
 
-`TrainingArguments.average_tokens_across_devices` is enabled by default.
-StableAdamW is available as an optimizer.
+Set `enable_expert_parallel=True` in `distributed_config` to distribute the experts of the supported mixture-of-experts architecture across devices during training.
 
-### Partial accumulation windows (4.55.0)
+### Expert parallelism without tensor sharding
 
-`Trainer` correctly scales loss when the final gradient-accumulation window has
-fewer steps than configured. Runs whose batch count is not evenly divisible can
-produce intentionally different updates.
+*2026-11-huggingface-transformers-release-notes.*
 
-### D-FINE without denoising (5.7.0)
+In 5.24.1, `tp_plan={}` is accepted when enabling expert parallelism on its own.
 
-D-FINE computes auxiliary losses when denoising is disabled, correcting the
-training objective for that configuration.
+### Expert-parallel dispatch plans
 
-## Correctness and numerical safety
+*2026-11-huggingface-transformers-release-notes.*
 
-### Expert-parallel and FSDP fixes (5.6.0)
+In 5.23.0, migrate `ep_router` plans to `ep_dispatch_experts`, which also handles the affected MXFP4 experts. The new `ep_implementation` setting offers all-reduce for inference and all-to-all for training, with `deepgemm_megamoe` available for compatible experts.
 
-Expert-parallel execution was corrected in cases that could silently return
-wrong results or NaN loss. FSDP cases that produced NaN weights on ranks other
-than rank 0 were also fixed. Re-run multi-rank numerical tests and inspect every
-rank after upgrading.
+### Expert-parallel routing and FP8 scales
 
-### Gemma 4 and Nemotron-H (5.6.0, 5.7.0)
+*5.13.0.*
 
-Gemma 4 training accepts text-only samples. `NemotronHPreTrainedModel` now
-advertises gradient-checkpointing support.
+The router contract changed across affected mixture-of-experts models, and FP8 handling now honors the configured scale format. Review custom expert-parallel configurations and FP8 conversion mappings when upgrading.
 
-### DiffusionGemma training (5.15.1)
+### Expert-parallel token dispatch
 
-DiffusionGemma's block-denoising text architecture is trainable. Its objective
-is not ordinary left-to-right next-token decoding, so use the integration's
-training path.
+*2026-10-huggingface-transformers-release-notes.*
 
-## Compilation and export
+In 5.19.0, the `ep_dispatch_experts` plan rule enables token dispatch with independent expert- and tensor-parallel sizes, and `Trainer` supports expert parallelism. In 5.20.0, `enable_expert_parallel` applies only the expert-parallel plan.
 
-### Compilation default (4.56.0)
+### Hybrid sharding with expert parallelism
 
-Compilation defaults to `fullgraph=False`, avoiding a full-graph requirement
-that is especially restrictive for mixture-of-experts models.
+*2026-11-huggingface-transformers-release-notes.*
 
-### Exportable inputs and recursive tying (4.56.0)
+In 5.23.0, set `dp_replicate_size` on `DistributedConfig` to configure the data-parallel replication dimension for hybrid sharded data parallelism. This configuration can be combined with expert parallelism.
 
-Torch-exportable decoders accept `inputs_embeds`. Weight tying recurses through
-all submodels, and `Trainer` synchronizes tokenizer special-token settings into
-the model configuration.
+### Parallel execution of multimodal experts
 
-### XPU and automatic hardware compilation (5.1.0, 5.6.0)
+*5.6.0.*
 
-DiffLlama can use compile mode on XPU. Neuron devices are included in the
-automatic compilation hardware list.
+The built-in tensor-parallel plan now covers the expert layers of the 26B multimodal mixture-of-experts architecture. The instruction-tuned checkpoint with 4B active parameters also supports expert parallelism.
 
-### Continuous-batching compile control (5.15.1)
+### PEFT adapters with DTensor
 
-Continuous batching has a configurable default compile level and can switch to
-Flash Attention automatically when suitable.
+*2026-09-huggingface-transformers-release-notes.*
 
-## Weights, backbones, and integrations
+In 5.18.0, PEFT integrates with DTensor-based tensor parallelism. `AutoModel.from_pretrained()` also restores adapter weights saved through `modules_to_save`.
 
-### Checkpoint weight tying (5.4.0)
+### Pipeline and tensor parallelism together
 
-Weights are tied even if both equivalent tied keys are stored in a checkpoint.
-Verify `.bin` checkpoints with duplicate tied keys because load behavior can
-change.
+*2026-09-huggingface-transformers-release-notes.*
 
-### Timm and Trackio (5.2.0)
+Inference can combine pipeline parallelism and tensor parallelism on a shared device mesh in 5.18.0.
 
-Timm backbones retain `out_features` across save/load. `TrackioCallback` no
-longer provides GPU tracking or environment-variable configuration.
+### Pipeline-parallel generation
 
-### Static FP8 experts (5.4.0)
+*5.16.0.*
 
-Static FP8 experts support multi-GPU configurations. Torchao integrations in
-the same batch require torchao 0.15.0 or newer.
+The pipeline-parallel inference engine integrates with `generate()` and supports checkpoints with either tied or untied embeddings. [Inference engine, #47289](https://github.com/huggingface/transformers/pull/47289)
 
-## Validation checklist
+### Registered buffers in ZeRO-3 loading
 
-- Compare losses and updates for a final partial accumulation window.
-- Validate every rank for finite weights and loss under expert parallelism and
-  FSDP.
-- Rebuild tensor-parallel mappings after decoder all-reduce changes.
-- Test adapter loading, checkpoint conversion, and quantizer compatibility in
-  the exact parallel topology used in production.
-- Check export with `inputs_embeds`, nested weight tying, and the chosen compile
-  mode.
-- Treat static-graph DDP, sequence parallelism, expert parallelism, FSDP2, and
-  quantized tensor parallelism as separate compatibility dimensions.
+*5.6.0.*
+
+`from_pretrained()` now restores registered buffers when loading under ZeRO-3.
+
+### Static-graph distributed training
+
+*5.6.0.*
+
+Set `TrainingArguments(output_dir="out", ddp_static_graph=True)` to enable DistributedDataParallel static-graph mode for training with a fixed graph.
+
+### Tensor parallelism for multimodal conditional generation
+
+*5.5.0.*
+
+The hybrid vision-language mixture-of-experts conditional generator now has a built-in tensor-parallel plan.
+
+### Tensor parallelism moves to DTensor
+
+*5.16.0; release section: `small-patch-fixes`.*
+
+Tensor-parallel inference and training use PyTorch's DTensor backend. The legacy `tp_plan` argument to `from_pretrained()` enters a deprecation cycle, and the 5.16.0 and 5.16.1 release notes list the same compatibility restoration. [Backend change, #47579](https://github.com/huggingface/transformers/pull/47579)
+
+### Tensor parallelism with quantized checkpoints
+
+*4.52.1.*
+
+Distributed inference with tensor parallelism supports `compressed-tensors`, FP8, and FBGEMM FP8 quantization in this release.
+
+### Tensor-parallel layer dimensions
+
+*5.4.0.*
+
+Tensor-parallel sharding updates parent module attributes such as `in_features` and `out_features`. Adapter integrations that inspect those attributes now see the sharded dimensions.
+
+### Tensor-parallel training
+
+*4.50.0.*
+
+Accelerate now supports tensor-parallel training for Transformers models.
+
+## FSDP and distributed checkpoints
+
+### FSDP and tensor-parallel checkpoint portability
+
+*2026-10-huggingface-transformers-release-notes.*
+
+In 5.20.0, model and optimizer checkpoints from combined FSDP and tensor-parallel training can be saved and loaded across different parallel configurations.
+
+### FSDP plans and checkpoints
+
+*5.15.0.*
+
+Transformers supplies FSDP plans for 94 `ForCausalLM` classes and supports saving and loading distributed FSDP checkpoints.
+
+### Fully sharded training with expert parallelism
+
+*2026-09-huggingface-transformers-release-notes.*
+
+In 5.18.0, FSDP2 and expert parallelism can run together on a two-dimensional device mesh with dimensions named `fsdp` and `tp`.
+
+### Native FSDP2
+
+*5.14.0.*
+
+Transformers adds a native FSDP2 module for fully sharded training.
+
+## Loss normalization and training inputs
+
+### Auxiliary detection losses with denoising disabled
+
+*5.7.0.*
+
+The affected object detector can train with denoising disabled and auxiliary decoder losses enabled at the same time.
+
+### Encoder–decoder training loss
+
+*5.15.0.*
+
+Trainer now aligns encoder–decoder losses with their targets and counts the corresponding target tokens for loss normalization. [Loss alignment and counting, #46903](https://github.com/huggingface/transformers/pull/46903)
+
+### Label smoothing with gradient accumulation
+
+*5.15.0.*
+
+When label smoothing and gradient accumulation are enabled together, Trainer now avoids inflating gradients. [Gradient scaling, #47261](https://github.com/huggingface/transformers/pull/47261)
+
+### Loss scaling for partial accumulation windows
+
+*4.55.0.*
+
+When a gradient accumulation window contains fewer batches than `gradient_accumulation_steps`, Trainer scales the loss using the actual size of that window.
+
+### Loss scaling in custom Trainer implementations
+
+*2026-10-huggingface-transformers-release-notes.*
+
+In 5.19.0, use `Trainer.loss_is_scaled_for_ga` to declare whether a custom `compute_loss()` already scales its loss for gradient accumulation.
+
+### Packed position IDs
+
+*5.15.0.*
+
+Use `DataCollatorWithFlattening(position_ids_start=2)` when the model expects each packed sequence's position IDs to begin at 2. [Collator option, #47525](https://github.com/huggingface/transformers/pull/47525)
+
+### Pre-shifted decoder-only training labels
+
+*2026-09-huggingface-transformers-release-notes.*
+
+Decoder-only text and vision-language losses honor an explicit `shift_labels` tensor in 5.17.0, so custom training code can supply labels it has already aligned with the logits.
+
+### Seeded whole-word masking
+
+*4.51.0.*
+
+Pass `seed=` to `DataCollatorForWholeWordMask` to reproduce its random mask sequence across runs.
+
+### Sequence-parallel loss with DeepSpeed
+
+*5.14.0.*
+
+DeepSpeed sequence-parallel training now aggregates loss correctly across sequence shards.
+
+### Special token IDs during training
+
+*4.56.0.*
+
+Trainer updates the model configuration's special token IDs to match the tokenizer at training time.
+
+### Text-only training for multimodal checkpoints
+
+*5.6.0.*
+
+The multimodal family introduced in 5.5 can train on samples that contain text alone.
+
+### Token averaging across devices
+
+*4.54.0.*
+
+`TrainingArguments.average_tokens_across_devices` now defaults to `True`, so loss normalization uses token counts across devices. Set `average_tokens_across_devices=False` to keep per-device normalization.
+
+## Optimizers, callbacks, and training memory
+
+### Adapter training on FP8 weights
+
+*2026-10-huggingface-transformers-release-notes.*
+
+In 5.22.0, PEFT can train adapters such as LoRA on FP8-quantized base weights. Both dense and grouped expert FP8 matrix multiplications support backward passes.
+
+### Context parallelism during evaluation
+
+*5.16.0.*
+
+Evaluation now applies the configured context parallelism. [Evaluation support, #48167](https://github.com/huggingface/transformers/pull/48167)
+
+### Evaluation out-of-memory with automatic batch sizing
+
+*2026-09-huggingface-transformers-release-notes.*
+
+In 5.18.0, evaluation raises on an out-of-memory error when `auto_find_batch_size=True`. Set an evaluation batch size that fits the available memory.
+
+### Flash Attention 2 training on XPU
+
+*5.3.0.*
+
+The fixed-length Flash Attention 2 path supports backpropagation on XPU.
+
+### Gradient checkpointing at layer intervals
+
+*5.16.0.*
+
+Use `every_n_layers` to checkpoint selected layers at an interval. [Checkpointing option, #48200](https://github.com/huggingface/transformers/pull/48200)
+
+### Gradient checkpointing for hybrid state-space training
+
+*5.7.0.*
+
+The affected hybrid state-space language model supports gradient checkpointing. Enable it with `gradient_checkpointing=True` in `TrainingArguments`.
+
+### Gradient checkpointing offload
+
+*2026-09-huggingface-transformers-release-notes.*
+
+Enable offloading of activations saved by gradient checkpointing with the `offload` option in 5.17.0.
+
+```python
+model.gradient_checkpointing_enable(offload=True)
+```
+
+### Liger Kernel during hyperparameter search
+
+*5.3.0.*
+
+Trainer enables Liger Kernel during hyperparameter search when it is configured for training.
+
+### MPS graph cache clearing in Trainer
+
+*5.14.0.*
+
+`torch_empty_cache_steps` also clears the MPS graph cache, which can grow when batch lengths vary.
+
+```python
+from transformers import TrainingArguments
+
+args = TrainingArguments(output_dir="out", torch_empty_cache_steps=100)
+```
+
+### Resuming SwanLab runs
+
+*5.2.0.*
+
+The SwanLab integration accepts a run ID and resume settings and forwards them when initializing the run.
+
+### Sequence-parallel evaluation
+
+*5.2.0.*
+
+`Trainer` can evaluate with sequence parallelism enabled. It uses the DeepSpeed sequence-parallel process group when Accelerate supplies no device mesh.
+
+### StableAdamW optimizer
+
+*4.54.0.*
+
+StableAdamW is now available as a training optimizer.
+
+### Trackio callback configuration
+
+*5.2.0.*
+
+`TrackioCallback` drops GPU tracking and environment-variable configuration.
+
+### Trackio callback dependency
+
+*4.55.0.*
+
+`TrackioCallback` can run in environments without `pynvml`.
+
+### Trainer optimizer arguments
+
+*5.3.0.*
+
+Trainer now forwards `optim_args` to SGD, Adagrad, and RMSprop.

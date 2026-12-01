@@ -1,127 +1,107 @@
 # Code Splitting, Route Generation, and Build Tooling
 
-## Encapsulate a route in its own directory
+## Automatic and lazy route splitting
 
-Move a file route from `posts.tsx` to `posts/route.tsx` without additional
-configuration. Related route and split files can then be colocated in the same
-directory.
+### Vite plugin order for automatic splitting
 
-## Enable automatic file-route splitting
-
-`autoCodeSplitting` is a bundler-plugin feature; `@tanstack/router-cli` alone
-cannot perform it. The plugin lazily extracts only `component`,
-`errorComponent`, `pendingComponent`, and `notFoundComponent`.
-
-Loaders, `beforeLoad`, search validation, context, static data, links, scripts,
-styles, and other matching configuration stay in the critical chunk.
+Automatic file-route splitting runs in the bundler plugin. In Vite, register `tanstackRouter` before the React plugin.
 
 ```ts
-plugins: [
-  tanstackRouter({ autoCodeSplitting: true }),
-  react(), // Keep the framework plugin after the router plugin.
-]
-```
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+import { tanstackRouter } from '@tanstack/router-plugin/vite'
 
-## Create manual lazy file boundaries
-
-Without automatic splitting, keep critical options in a normal route file.
-Place the four supported render options in the matching `.lazy.tsx` file with
-`createLazyFileRoute`.
-
-The `__root` route cannot be split. If a route has no critical configuration,
-delete the empty normal file; the generated route tree provides a virtual
-anchor.
-
-```tsx
-// routes/posts.tsx
-export const Route = createFileRoute('/posts')({ loader: fetchPosts })
-
-// routes/posts.lazy.tsx
-export const Route = createLazyFileRoute('/posts')({ component: Posts })
-```
-
-## Split code-defined routes and loaders
-
-Attach a `createLazyRoute` result to a code-defined route with `Route.lazy()`.
-
-```tsx
-// posts.lazy.tsx
-export const Route = createLazyRoute('/posts')({ component: Posts })
-
-const postsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/posts',
-}).lazy(() => import('./posts.lazy').then((mod) => mod.Route))
-```
-
-Import a loader by name with `lazyFn`. Its context generally requires an
-explicit `LoaderContext` type. File-based loaders can only be split through
-automatic splitting with customized bundling options.
-
-```tsx
-const dataRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/report',
-  loader: lazyFn(() => import('./loader'), 'loader'),
+export default defineConfig({
+  plugins: [tanstackRouter({ autoCodeSplitting: true }), react()],
 })
 ```
 
-## Reuse resolved lazy components
+### Lazy file route options
 
-Since 1.170.28, the router retains a resolved code-split lazy route component
-for later visits. Revisiting the route does not show pending UI merely to
-resolve the same component again.
+`createLazyFileRoute` accepts four options: `component`, `errorComponent`, `pendingComponent`, and `notFoundComponent`. Keep route matching and data-loading options in the critical route file.
 
-## Preserve punctuation in virtual routes
+### File-route loader splitting
 
-The route generator preserves dots in explicit virtual route paths and
-pathless layout IDs instead of treating them as flat-file separators. Leading
-and trailing underscores in virtual `route()` paths are literal URL
-characters.
+Automatic file-route splitting keeps loaders eager by default. To split `loader`, opt in through the bundler plugin's automatic code-splitting options.
 
-Physical file routes still use bracket escapes for literal underscore
-segments. That includes index routes beneath pathless layouts, `physical()`
-prefixes, and `__virtual.ts` subtrees.
+### Lazy components on route revisits
 
-## Resolve TypeScript aliases in virtual config
+Source batch: `1.170.28`.
 
-Virtual route configuration files can import through aliases from `tsconfig`.
-The generator resolves those aliases while loading the configuration.
+When you revisit a code-split route, the router reuses its resolved lazy component, avoiding the pending UI caused by loading that component again.
 
-## Parse non-JSX TypeScript transforms correctly
+## Virtual paths and physical route generation
 
-When a filename is available, route and Start import-protection transforms
-parse plain TypeScript files without JSX. Angle-bracket type assertions are no
-longer interpreted as JSX.
+### Dots in virtual routes
 
-## Use custom tokens containing regex characters
+Dots stay literal in explicit virtual paths and pathless layout IDs. For example, `route('/releases/v1.2', 'release.tsx')` keeps `v1.2` as one URL segment.
 
-File-based generation accepts custom `routeToken` and `indexToken` values that
-start with regex metacharacters such as `+`.
+### Literal underscores in route paths
 
-## Isolate multiple plugin instances
+Leading and trailing underscores are literal in virtual `route()` paths, including under pathless layouts. Physical filenames use bracket escapes, so `[_]docs[_]/index.tsx` keeps `_docs_` in the generated index path. Index generation also preserves escaped underscores in `physical()` prefixes and `__virtual.ts` subtrees.
 
-Each router plugin instance carries explicit context instead of global route
-metadata. Multiple instances therefore do not cross-transform one another's
-route files.
+### Physical mounts of virtual subtrees
 
-## Use current build-tool peers
+A `physical()` mount can target a subtree rooted by `__virtual.ts`. The generator resolves paths through nested virtual layouts that mount additional physical routes.
 
-`@tanstack/router-plugin` supports Rsbuild, accepts Vite 8 as a peer, and
-supports `vite-plugin-solid` beginning with `3.0.0-0`.
+### Virtual route config imports
 
-## Preserve route state during HMR
+The generator uses `jiti` to load virtual route config files and resolves their imports using `tsconfig.json` path aliases.
 
-React route HMR preserves state for auto-split components and lowercase-named
-functions. Development transforms cover split component groups and the
-unsplit root shell, pending, and error options.
+### Regex metacharacters in route tokens
 
-Aliased route imports retain generated properties, and
-`createRootRouteWithContext` calls with type arguments are recognized by Vite
-Fast Refresh. Webpack and Rspack no longer import the optional
-`react-refresh/runtime` package for route HMR.
+File-based route generation accepts custom `routeToken` and `indexToken` strings that start with regex metacharacters, such as `"+route"` and `"+index"`.
 
-## Use package intent tooling
+### Generated route tree ordering
 
-`@tanstack/intent` provides AI-agent skills and CLI entry points for
-Router and Start packages.
+When routes tie on segment count and index-token ordering, the generator sorts the tied routes by `routePath`, making their order in `routeTree.gen.ts` reproducible across machines.
+
+## Build transforms and bundlers
+
+### Angle-bracket assertions in route files
+
+Route and Start import-protection transforms accept TypeScript angle-bracket assertions such as `<Config>value` when the filename identifies a plain `.ts` file.
+
+### Multiple router plugin instances
+
+Each router plugin instance uses its own route metadata. Multiple instances in a build can transform their own route files independently.
+
+### Bundler compatibility
+
+The router plugin supports Rsbuild and accepts Vite 8 and `vite-plugin-solid@3.0.0-0` as peer versions.
+
+## Fast Refresh and hot updates
+
+### React route component Fast Refresh
+
+React Fast Refresh preserves state for automatically split route components, including components declared with lowercase function names. Lowercase function declarations also preserve state in unsplit root route options such as shell, pending, and error components.
+
+### Vite Fast Refresh for typed root routes
+
+Vite Fast Refresh recognizes root routes created with a type argument, such as `createRootRouteWithContext<RouterContext>()`.
+
+### Aliased route imports during HMR
+
+Aliased route imports retain their generated route properties after a hot update.
+
+### React route HMR on webpack and Rspack
+
+The router plugin's React route HMR works on webpack and Rspack when the optional `react-refresh` runtime is absent.
+
+## Package skills and CLI
+
+### Intent skills and CLI
+
+Router and Start packages provide agent skills and CLI entry points through `@tanstack/intent`.
+
+### Loading published React Router skills
+
+Source batch: `2026-10-tanstack-react-router-release-notes`.
+
+Use package-qualified `intent load` IDs of the form `@tanstack/<package>#<skill>` for skill references across installed packages. React Router 1.170.46 publishes these three skills.
+
+```sh
+intent load @tanstack/react-router#react-router
+intent load @tanstack/react-router#compositions/router-query
+intent load @tanstack/react-router#lifecycle/migrate-from-react-router
+```

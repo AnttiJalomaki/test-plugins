@@ -2,9 +2,9 @@
   "patch": "webgpu-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-07-29T16:39:24Z",
+  "built_at": "2026-12-01T02:23:29Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "chrome-133": {
@@ -72,12 +72,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "chrome-146-guides": {
+    "chrome-146": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "chrome-146": {
+    "chrome-146-guides": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -87,13 +87,48 @@
       "codex": "gaps",
       "build": "included"
     },
+    "chrome-149-150": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "chrome-149-150-guide": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "chrome-149-150": {
+    "chrome-webgpu-series": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "gpuweb-compatibility-mode": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gpuweb-immediate-data": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "gpuweb-transient-attachments": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-09-chrome-webgpu-release-notes": {
       "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-chrome-webgpu-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-12-chrome-webgpu-documentation": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     }

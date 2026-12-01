@@ -1,170 +1,246 @@
 # Providers, Cryptography, and FIPS
 
-## Contents
+## Digests and key derivation
 
-- [Provider configuration](#provider-configuration)
-- [Digest and cipher behavior](#digest-and-cipher-behavior)
-- [Key import, generation, and opaque keys](#key-import-generation-and-opaque-keys)
-- [Post-quantum algorithms and oqsprovider](#post-quantum-algorithms-and-oqsprovider)
-- [FIPS approval and self-tests](#fips-approval-and-self-tests)
-- [Random generation](#random-generation)
-- [Additional provider algorithms](#additional-provider-algorithms)
+### Variable-length BLAKE2s output
 
-## Provider configuration
+*Source: `3.3.0`.*
 
-### Parse provider booleans strictly
+The BLAKE2s implementation supports selecting the digest output length, matching BLAKE2b’s configurability.
 
-Provider `activate` and `soft_load` settings enable only for `1`, `yes`, `true`, or `on`, and disable only for `0`, `no`, `false`, or `off`; matching is case-insensitive (since 3.3.0). Do not depend on arbitrary nonempty values being truthy.
+### Explicit SHAKE output length
 
-### Pass runtime provider parameters
+*Source: `3.4.0`.*
 
-Use the repeatable common option `-provparam [name:]key=value` to pass a UTF-8 string parameter to one named provider or, without a name, to every loaded provider. Load nondefault providers first. Put initialization-only parameters in configuration because setting them after load cannot affect provider initialization.
+SHAKE-128 and SHAKE-256 now require an explicit output length. Set `xoflen` before calling `EVP_DigestFinal()` or `EVP_DigestFinal_ex()` on an initialized SHAKE context.
 
-## Digest and cipher behavior
+```c
+unsigned char digest[32];
+size_t xoflen = sizeof(digest);
+OSSL_PARAM params[] = {
+    OSSL_PARAM_construct_size_t("xoflen", &xoflen),
+    OSSL_PARAM_construct_end()
+};
 
-### Squeeze SHAKE repeatedly
+if (EVP_MD_CTX_set_params(ctx, params) != 1 ||
+    EVP_DigestFinal_ex(ctx, digest, NULL) != 1)
+    return 0;
+```
 
-Use `EVP_DigestSqueeze()` to squeeze the same SHAKE digest context repeatedly with different output lengths (since 3.3.0).
+### Additional digests and key derivation algorithms
 
-### Set SHAKE output length
+*Source: `project-news`.*
 
-SHAKE-128 and SHAKE-256 no longer have a default digest length. Set the `xoflen` parameter before `EVP_DigestFinal()` or `EVP_DigestFinal_ex()` (since 3.4.0). Do not assume a historical default output size.
+OpenSSL 4.0 adds the SP 800-185 customizable SHAKE function cSHAKE and the `ML-DSA-MU` digest for computing the ML-DSA message representative. It also adds KDF support for SNMP and SRTP.
 
-### Configure BLAKE2s output length
+### IKEv2 key derivation
 
-BLAKE2s supports configurable digest lengths, matching the capability of BLAKE2b (since 3.3.0).
+*Source: `2026-10-openssl-openssl-release-notes`.*
 
-### Use cipher pipelining
+OpenSSL 4.1.0 adds an IKEv2 key derivation function.
 
-Provider-supplied cipher algorithms have APIs for pipelining multiple operations (since 3.5.0). Verify that the selected provider and cipher implement the operation before building a throughput design around it.
+## Key import, opaque keys, and cipher processing
 
-### Fetch composite signatures directly
+### RSA CRT parameters on key import
 
-Composite signature algorithms such as RSA-SHA2-256 can be fetched directly, with dedicated APIs supporting the operation (since 3.4.0). Keep fetch properties consistent with the provider and FIPS policy used by the rest of the operation.
+*Source: `3.3.0`.*
 
-## Key import, generation, and opaque keys
+`EVP_PKEY_fromdata()` can derive RSA CRT parameters when the import requests derivation.
 
-### Derive CRT parameters during import
+### Opaque symmetric keys and derivation
 
-`EVP_PKEY_fromdata()` can derive Chinese Remainder Theorem parameters when the caller requests them (since 3.3.0). Use the provider import interface instead of filling legacy key structures.
+*Source: `3.5.0`.*
 
-### Use opaque symmetric-key objects
+`EVP_SKEY` represents a symmetric key as an opaque object that applications can use with supporting APIs.
 
-`EVP_SKEY` represents symmetric keys opaquely, allowing cryptographic operations to use key objects without exposing raw bytes (since 3.5.0).
+*Source: `project-news`.*
 
-OpenSSL 3.6 extends opaque symmetric keys to provider key-derivation and key-exchange methods. Use `EVP_KDF_CTX_set_SKEY()`, `EVP_KDF_derive_SKEY()`, and `EVP_PKEY_derive_SKEY()` to consume or produce opaque key objects without materializing their bytes.
+OpenSSL 3.6 lets supporting KDFs take an `EVP_SKEY` through `EVP_KDF_CTX_set_SKEY()`. Use `EVP_KDF_derive_SKEY()` or `EVP_PKEY_derive_SKEY()` to receive the derived key as an opaque object from a supporting implementation.
 
-### Inspect NIST security categories
+### Provider cipher pipelining
 
-OpenSSL 3.6 adds NIST security categories for PKEY objects, allowing key strength to be expressed by a standardized category rather than only algorithm-specific parameters.
+*Source: `3.5.0`.*
 
-## Post-quantum algorithms and `oqsprovider`
+Provider-backed cipher algorithms can expose pipelining through the cipher API for processing multiple buffers in one call.
 
-### Prefer native standardized algorithms
+### NIST security categories for keys
 
-OpenSSL 3.5 natively supplies ML-KEM, ML-DSA, SLH-DSA, and standardized hybrid post-quantum schemes. On 3.5 or newer, `oqsprovider` disables its copies of those families and their hybrids at runtime to avoid duplicate identifiers and incompatible key representations. Fetch standardized algorithms from OpenSSL's default provider (source batch `3.5-guide`).
+*Source: `project-news`.*
 
-### Discover the enabled OQS subset
+OpenSSL 3.6 adds NIST security category information to `EVP_PKEY` objects for applications that enforce category-based key requirements.
 
-The usable `oqsprovider` set depends on both its liboqs build and algorithms already supplied by the runtime OpenSSL. Query the loaded provider rather than relying on the full upstream catalog:
+## Signature implementations
+
+### Directly fetched composite signatures
+
+*Source: `3.4.0`.*
+
+Applications can fetch a signature and digest combination such as `RSA-SHA2-256` as a single `EVP_SIGNATURE` implementation.
+
+```c
+EVP_SIGNATURE *signature = EVP_SIGNATURE_fetch(NULL, "RSA-SHA2-256", NULL);
+```
+
+### LMS signature verification
+
+*Source: `project-news`.*
+
+OpenSSL 3.6 supports verification of LMS signatures under SP 800-208 in both the default and FIPS providers.
+
+## Post-quantum provider integration
+
+### Native PQC alongside `oqsprovider`
+
+*Source: `3.5-guide`.*
+
+With OpenSSL 3.5 or later, `oqsprovider` 0.9.0 or later disables its ML-KEM, ML-DSA, SLH-DSA, and related hybrid implementations at runtime when OpenSSL already provides them. Keep the default provider loaded to use native algorithms such as `ML-KEM-768` and `ML-DSA-65`.
+
+### Discovering enabled `oqsprovider` algorithms
+
+*Source: `3.5-guide`.*
+
+The liboqs build and the OpenSSL runtime determine which algorithms `oqsprovider` exposes. Check the installed provider for KEMs and for signature families such as MAYO, CROSS, UOV, and SNOVA.
 
 ```sh
 openssl list -kem-algorithms -provider oqsprovider
 openssl list -signature-algorithms -provider oqsprovider
 ```
 
-### Respect provider version gates
+### TLS eligibility of `oqsprovider` algorithms
 
-OpenSSL 3.0 and 3.1 cannot use provider-backed CMS or provider signature algorithms in TLS 1.3. OpenSSL 3.2 and newer support full TLS 1.3 post-quantum operations, including signatures. OpenSSL 3.4 adds `pkeyutl -encap` and `-decap` testing when `oqsprovider` is built with KEM encoding support, plus `openssl list -tls-signature-algorithms`.
+*Source: `3.5-guide`.*
 
-### Use the correct hybrid-signature operation
+A single asterisk in the provider's algorithm list marks a scheme that is disabled for TLS by default and can be enabled in the pre-build configuration. A double asterisk marks a scheme that cannot be enabled for TLS 1.3 because it is incompatible with RFC 8446. [Algorithm configuration](https://github.com/open-quantum-safe/oqs-provider/blob/main/CONFIGURE.md#pre-build-configuration)
 
-With OpenSSL 3.4 or newer, hybrid signature components hash input only for `EVP_PKEY_OP_SIGNMSG` and `EVP_PKEY_OP_VERIFYMSG`. The `EVP_PKEY_sign_init()` path expects an appropriately sized message instead of applying those message-hashing semantics.
+### Inspecting TLS signature schemes
 
-## FIPS approval and self-tests
+*Source: `3.5-guide`.*
 
-### Treat X25519 and X448 as unapproved in the FIPS provider
-
-The FIPS-provider implementations of X25519 and X448 advertise `fips=no` and are unapproved (since 3.4.0). A successful fetch from the FIPS provider does not by itself mean the operation is approved.
-
-### Use FIPS indicators
-
-The FIPS provider supports indicators that let callers distinguish approved operation status when integrating with FIPS 140-3 validations (since 3.4.0). Check the indicator at the point required by the application's compliance boundary.
-
-### Account for stricter FIPS validation
-
-OpenSSL 4.0's FIPS provider enforces lower bounds in `PKCS5_PBKDF2_HMAC()`. Strict X.509 verification adds authority-key-identifier checks, and CRL verification performs additional checks. Existing derivation parameters, certificates, and CRLs can therefore fail after migration.
-
-### Follow pairwise-consistency-test changes
-
-OpenSSL 3.5.3 adds a FIPS 140-3 pairwise consistency test during DH key generation. It removes the temporary OpenSSL 3.5.2 tests on RSA, EC, and ECX key import because the standard does not require them. Do not build application expectations around the short-lived import tests.
-
-### Mix a validated provider with newer components carefully
-
-A FIPS provider built from a validated source release can be used with library, TLS, and non-FIPS providers from a newer OpenSSL release only when the validated build and its Security Policy are followed. Test the newer source tree with the validated `fips.so` and `fipsmodule.cnf`, and verify the reported provider version before deployment.
+On OpenSSL 3.4 or later, use `openssl list -tls-signature-algorithms` to inspect the available TLS signature schemes. Some TLS servers impose a limit of 64 schemes, which matters when enabling many additional provider algorithms.
 
 ```sh
-./util/wrap.pl -fips apps/openssl list -provider-path providers \
-  -provider fips -providers
+openssl list -tls-signature-algorithms -provider default -provider oqsprovider
 ```
 
-### Generate machine-local FIPS installation state
+### Testing provider KEMs with `pkeyutl`
 
-`openssl fipsinstall` runs module self-tests and writes `fipsmodule.cnf` with the module checksum and, for OpenSSL 3.1.2, self-test status. Generate it on every target machine. Install the validated provider independently with `make install_fips`; do not copy 3.1.2 output containing `install-status` between machines.
+*Source: `3.5-guide`.*
+
+To test encapsulation with `openssl pkeyutl -encap` and decapsulation with `-decap`, use OpenSSL 3.4 or later and build `oqsprovider` with KEM encoding and decoding support. [KEM encoder configuration](https://github.com/open-quantum-safe/oqs-provider/blob/main/CONFIGURE.md#oqs_kem_encoders)
+
+### Hybrid-signature input in OpenSSL 3.4 and later
+
+*Source: `3.5-guide`.*
+
+With `oqsprovider`, hybrid component hashing occurs on the message-sign and message-verify paths (`EVP_PKEY_OP_SIGNMSG` and `EVP_PKEY_OP_VERIFYMSG`). If calling `EVP_PKEY_sign_init()` directly, supply input of the length the hybrid scheme expects.
+
+### Signature context strings
+
+*Source: `3.5-guide`.*
+
+OpenSSL 3.2 or later supports `OSSL_SIGNATURE_PARAM_CONTEXT_STRING` with `oqsprovider`. Support depends on the signature algorithm and is available for some standalone PQ signatures with liboqs 0.12 or later.
+
+### FrodoKEM names with liboqs 0.16
+
+*Source: `3.5-guide`.*
+
+With liboqs 0.16.0, `frodo640aes` selects the new salted variant. Use `efrodo640aes` for the original ephemeral variant that earlier liboqs versions exposed as `frodo640aes`.
+
+### Building `oqsprovider` against a specific OpenSSL installation
+
+*Source: `3.5-guide`.*
+
+The `scripts/fullbuild.sh` and `scripts/runtests.sh` helpers target OpenSSL `master` by default, and installation is a separate `cmake --install _build` step. When building against OpenSSL and liboqs installed outside the standard search paths, point CMake to them explicitly.
 
 ```sh
-openssl fipsinstall -module /path/to/fips.so -out /path/to/fipsmodule.cnf
+cmake -S . -B _build -DOPENSSL_ROOT_DIR=/opt/openssl-3.5 \
+  -Dliboqs_DIR=/opt/liboqs/lib/cmake/liboqs
+cmake --build _build
+cmake --install _build
 ```
 
-### Defer installation self-tests only deliberately
+## FIPS properties, validation, entropy, and self-tests
 
-OpenSSL 4.0 adds `openssl fipsinstall -defer_tests`, which writes module configuration that defers FIPS self-tests until they are needed.
+### X25519 and X448 FIPS properties
+
+*Source: `3.4.0`.*
+
+The FIPS provider marks its X25519 and X448 key exchange implementations `fips=no`. A fetch requiring `fips=yes` excludes these implementations.
+
+### FIPS approval indicators
+
+*Source: `3.4.0`.*
+
+The FIPS provider exposes indicators that applications can use to check the approval status of a covered operation.
+
+### Jitter entropy and FIPS validation
+
+*Source: `3.4.0`.*
+
+`JITTER` is an optional random seed source backed by a statically linked jitterentropy library.
+
+*Source: `3.5.0`.*
+
+Use `enable-fips-jitter` when configuring the build to make the FIPS provider use the `JITTER` seed source.
 
 ```sh
-openssl fipsinstall -module /path/to/fips.so -out fipsmodule.cnf -defer_tests
+./Configure enable-fips-jitter
 ```
 
-## Random generation
+*Source: `current-cli-and-config`.*
 
-### Add JITTER as a seed source
+A FIPS provider built with `enable-fips-jitter` requires an additional Entropy Source Validation (ESV) assessment and CMVP validation for compliant operation.
 
-`JITTER` is an optional random seed source backed by a statically linked jitterentropy library (since 3.4.0).
+### FIPS pairwise consistency tests
 
-### Enable FIPS jitter seeding
+*Source: `3.5.0`.*
 
-Configure with `enable-fips-jitter` to let the FIPS provider use the `JITTER` source (since 3.5.0).
+The FIPS provider in 3.5.2 performs pairwise consistency tests on imported RSA, EC, and ECX keys. Version 3.5.3 removes those import tests and adds a pairwise consistency test to DH key generation.
 
-### Configure the random-generation chain
+### Provider selection for random bytes
 
-Library configuration can select `CTR-DRBG`, `HASH-DRBG`, or `HMAC-DRBG` and set its cipher or digest, fetch properties, seed source, and seed properties. `random_provider` routes `RAND_bytes()` entropy requests to a provider, defaults to `fips`, and falls back to built-in entropy sources when that provider is not loaded.
+*Source: `current-cli-and-config`.*
+
+In the random configuration section, `random_provider` routes `RAND_bytes()` calls to the named provider. It defaults to `fips` and falls back to the built-in entropy sources if the selected provider is unloaded.
 
 ```ini
-openssl_conf = init
-[init]
+openssl_conf = openssl_init
+
+[openssl_init]
 random = rng
+
 [rng]
-random = HMAC-DRBG
-digest = SHA256
+random_provider = fips
 ```
 
-## Additional provider algorithms
+### Validated FIPS module deployment
 
-### Use PBMAC1 in PKCS#12
+*Source: `current-cli-and-config`.*
 
-PKCS#12 implements the RFC 9579 PBMAC1 construction (since 3.4.0). Apply the security patch-floor requirements in [security.md](security.md#password-based-pkcs12-and-cms-validation) before processing untrusted PBMAC1 input.
+A newer OpenSSL build can load a separately built, validated FIPS provider. Run `fipsinstall` on each target to perform the self-tests and generate `fipsmodule.cnf`, then, with the configuration in use, check the loaded module version with `openssl list -provider fips -providers`.
 
-### Use cSHAKE and ML-DSA-MU
+```sh
+openssl fipsinstall -module /opt/openssl-fips/fips.so -out fipsmodule.cnf
+```
 
-OpenSSL 4.0 adds SP 800-185 cSHAKE and the `ML-DSA-MU` digest algorithm.
+### Deterministic ECDSA in the FIPS provider
 
-### Use SNMP and SRTP KDFs
-
-OpenSSL 4.0 provider algorithms include SNMP KDF and SRTP KDF implementations.
-
-### Verify LMS signatures
-
-OpenSSL 3.6 default and FIPS providers can verify LMS signatures as specified by SP 800-208.
-
-### Generate deterministic ECDSA in FIPS
+*Source: `project-news`.*
 
 The OpenSSL 3.6 FIPS provider supports FIPS 186-5 deterministic ECDSA signature generation.
+
+### PBKDF2 bounds in the FIPS provider
+
+*Source: `project-news`.*
+
+OpenSSL 4.0 enforces the FIPS provider's lower bounds when an application calls `PKCS5_PBKDF2_HMAC()`. Calls using parameters below the provider's minimums can now fail.
+
+### Deferred FIPS self-tests
+
+*Source: `project-news`.*
+
+With OpenSSL 4.0, pass `-defer_tests` to `openssl fipsinstall` to have the FIPS module run self-tests as needed after installation.
+
+```sh
+openssl fipsinstall -module ./fips.so -out fipsmodule.cnf -defer_tests
+```

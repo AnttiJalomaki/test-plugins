@@ -1,201 +1,186 @@
 # MQTT-SN Sessions and Delivery
 
-Use this reference for Virtual Connection lifecycle, retry logic, topic
-routing, retained messages, and sleeping Clients. Source batch attribution:
-`mqtt-sn-2.0-csd01-guidance`.
+## Connection and Session lifecycle
 
-## Sessions and Virtual Connections
+### Network Identity and Virtual Connections
 
-A Session is associated with a Client Identifier and may continue across
-multiple Virtual Connections. It ends after the latest Virtual Connection is
-deleted and its Session Expiry Interval passes; `0xFFFFFFFF` means it never
-passes. Both peers retain Session State while a Virtual Connection exists, and
-the Server discards it after expiry.
+> **Prerelease (`2.0-csd01`):** This guidance may change before stable release.
 
-Session State includes unfinished QoS 1/2 exchanges and Session Topic Aliases
-on both peers. Server state also includes subscriptions, queued messages, Will
-data, and expiry time. Retained messages are not Session State. If CONNECT
-omits Client Identifier, CONNACK assigns one unused by every current Session.
+A Virtual Connection binds a Network Identity to a Session through the Client Identifier. The Network Identity may be a network address, a DTLS connection ID, or a Protection Packet Sender Identifier. A Session can span consecutive Virtual Connections, including over a connectionless transport such as UDP (§§1.3, 1.6.1).
 
-CONNECT creates a Virtual Connection. Keep Alive timeout, Retry timeout,
-DISCONNECT, or Protocol Error deletes it. Every packet except CONNECT, PUBWOS,
-optional legacy QoS −1 PUBLISH, and ADVERTISE/SEARCHGW/GWINFO requires an
-existing Virtual Connection.
+### Virtual Connection packet routing
 
-The network may lose or reorder packets but must deliver each received packet
-complete and unaltered. On networks that duplicate packets, use the Protection
-Encapsulation Monotonic Counter for connection traffic. Bind a sender by
-network address, encapsulated sender/connection information, or DTLS
-Connection ID. For UDP, configure MTU above the largest MQTT-SN packet and
-avoid fragmentation.
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
 
-## PUBWOS
+The receiver MUST associate incoming packets with an existing Virtual Connection except for `CONNECT`, `PUBWOS`, `ADVERTISE`, `SEARCHGW`, and `GWINFO` [MQTT-SN-4.2.1-1]. For a Disconnected Client with Session State, the Server MUST withhold Session traffic and resume processing it only after `CONNECT` [MQTT-SN-4.14-1, MQTT-SN-4.14-2].
 
-PUBWOS publishes without a Session or Virtual Connection. It has no response
-or retry and may reach multiple receivers. Support is optional. A receiver may
-accept ownership, but treats an accepted message as QoS 0. RETAIN still
-applies.
+### Client Identifier encoding and Session state
 
-A transparent Gateway needs a dedicated MQTT connection to forward PUBWOS
-received without a Virtual Connection. An aggregating Gateway may use its
-aggregating MQTT connection.
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
 
-## Outstanding requests and retries
+Read the optional UTF-8 Client Identifier or Assigned Client Identifier from the remaining bytes of CONNECT or CONNACK. If CONNECT has an empty identifier, the Server MUST assign one unused by any current Session. Servers MUST support identifiers of 1–23 bytes using ASCII letters and digits, and the draft suggests a 36-character UUID for newly assigned identifiers (§§3.1.18, 3.2.11).
 
-Each direction permits one unacknowledged request across QoS 1/2 PUBLISH,
-PUBREC, PUBREL, REGISTER, SUBSCRIBE, UNSUBSCRIBE, PINGREQ, SLEEPREQ, and AUTH.
-Do not send a new request while one waits. Receiving a different Packet
-Identifier then requires DISCONNECT `0x93` and Virtual Connection deletion. A
-retry with the same identifier is allowed; PUBWOS may be interleaved.
+CONNECT carries an optional four-byte Session Expiry Interval in seconds. Zero or omission ends the Session when the Virtual Connection is deleted, and `0xFFFFFFFF` keeps the Session indefinitely. If CONNACK reports Session Present and the Client lacks Session State, the Client MUST delete the Virtual Connection. If CONNACK reports no Session and the Client continues, the Client MUST discard any local Session State (§§3.1.9, 3.2.2.1).
 
-Either peer may retry REGISTER, QoS 1/2 PUBLISH, and PUBREL. Clients may also
-retry SUBSCRIBE, UNSUBSCRIBE, SLEEPREQ, and PINGREQ. CONNECT and AUTH cannot be
-retried, so CONNECT, zero or more AUTH packets, and CONNACK finish without
-retries.
+### Will encoding and connection takeover
 
-After Maximum Retry Count and one additional Retry Interval without response,
-delete the Virtual Connection. A retry is packet-identical. If the original
-used Protection Encapsulation, retry with protection again, though the outer
-encapsulation may differ.
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
 
-On reconnect with Clean Start zero and an existing Session, both peers resend
-unfinished QoS 1/2 PUBLISH and PUBREL with original identifiers. QoS 0 is not
-resent. PUBACK/PUBREC reason `>=0x80` ends retransmission. A resent QoS 2
-PUBLISH has DUP one.
+When CONNECT bit 1 is set, the Will Flags byte uses bits 0–1 for Topic Type, bits 2–3 for QoS, and bit 4 for Retain. QoS 3 is malformed. The Will topic field is a two-byte alias or name length. For Topic Type `0b11`, follow the length with the UTF-8 name, then the Will Payload Length and binary payload. With an alias, the payload length immediately follows the alias (§§3.1.2.2, 3.1.3, 3.1.10–3.1.13).
 
-## Congestion and timers
+The Server publishes the stored Will when the Virtual Connection is deleted or the Session ends unless the Client has cleared it with a normal DISCONNECT. On a valid CONNECT that takes over an existing Client Identifier, send the old connection DISCONNECT `0x8E`, delete it, and publish its stored Will under the ordinary Will rules (§§3.1.2.2, 3.1.19).
 
-CONNECT, PUBLISH, SUBSCRIBE, and REGISTER may return Congestion. Wait a
-configured Congestion Delay. Informative examples use a delay over five
-minutes, the first retry at about six seconds, 3–5 retries, and a 60-second
-maximum interval.
+### Keep Alive supervision
 
-Recalculate jitter no greater than the initial interval on each retry:
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
+
+Use a positive two-byte Keep Alive in seconds. Zero is a Protocol Error. Send PINGREQ when there is no other traffic to meet the interval. The Server deletes the Virtual Connection after 1.5 times the interval without a Client control packet, and the Client sends DISCONNECT and deletes the Virtual Connection if it exhausts PINGREQ attempts without a PINGRESP (§3.1.6).
+
+### Redirection to a known Server
+
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
+
+A `CONNACK` or `DISCONNECT` with `0x9C` (Use another server) directs a temporary switch, while `0x9D` (Server moved) directs a permanent switch. In either case the Client SHOULD switch to an alternative it already knows (§4.10).
+
+## Topic alias lifecycle and registration
+
+### Use an existing alias for PUBLISH
+
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
+
+Either sender MUST use the mapped alias in `PUBLISH` when one exists. On receipt, resolve an alias to its Topic Name before further processing and keep subscription filters as text [MQTT-SN-4.7.2-1, §4.7.2].
+
+### Predefined aliases are shared and stable
+
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
+
+Configure the same Predefined Topic Alias catalog for all Clients of a Server outside protocol exchanges and keep its mappings fixed for the duration of a Session. `PUBLISH` to a Predefined Topic Alias unknown to the receiver is a Protocol Error [MQTT-SN-4.7.2.1-1, MQTT-SN-4.7.2.1-2].
+
+### Directional registration and Session alias lifetime
+
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
+
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
+
+A Client requests an alias with REGISTER bit 0 clear and supplies the Topic Name after the Packet Identifier. A Server announces the mapping with bit 0 set and inserts the assigned two-byte Session Topic Alias before the Topic Name. The UTF-8 Topic Name occupies the packet remainder (§3.4).
+
+REGACK uses bits 0–1 for a Session or Predefined alias type and bit 2 for presence of the two-byte alias. A Client acknowledging a Server mapping clears bit 2 and omits the alias (§3.5).
+
+Allocate each Session Topic Alias per Session. Its mapping survives Virtual Connection replacement while the same Session continues, subject to the `SLEEPREQ` alias retention flag [MQTT-SN-4.7.2.2-1, §4.7.2.2]. A successful subscription by exact Topic Filter MUST return a Session or Predefined alias in `SUBACK`. For delivery under a wildcard subscription with no existing alias for the concrete topic, §4.7.2.2 describes the Server creating a Session alias and announcing it with `REGISTER` [MQTT-SN-4.7.2.2-2].
+
+A Session alias MUST map to a different Topic Name from any Predefined alias, even when their numeric values coincide. If a Client requests an alias for a Topic Name already mapped by a Predefined alias, the Server MUST return that Predefined alias and its Topic Type in `REGACK` with `0x1A` (Topic Alias Exists) [MQTT-SN-4.7.2.2-4, MQTT-SN-4.7.2.2-5, MQTT-SN-4.7.2.2-6].
+
+## Delivery, identifiers, and retries
+
+### Packet Identifier allocation and reuse
+
+> **Prerelease (`2.0-csd01`):** This guidance may change before stable release.
+
+Start new Client exchanges that require an identifier and Server QoS 1 or 2 publishes with an unused nonzero identifier [MQTT-SN-2.2-1, MQTT-SN-2.2-3]. `PUBLISH`, `SUBSCRIBE`, and `UNSUBSCRIBE` share an identifier pool per sender within a Session, so simultaneous publishes in opposite directions can use the same value. Reuse an identifier after processing `PUBACK`, `PUBCOMP`, a `PUBREC` with Reason Code `0x80` or greater, or the corresponding `SUBACK` or `UNSUBACK`. The publish acknowledgement chain and the subscribe and unsubscribe acknowledgements MUST echo the originating identifier (§2.2, [MQTT-SN-2.2-4]).
+
+### PUBACK can report errors at any QoS
+
+> **Prerelease (`2.0-csd01`):** This guidance may change before stable release.
+
+Use `PUBACK` for normal QoS 1 acknowledgement. It can also report a publish error at any QoS (Fig. 2-4).
+
+### One outstanding request per direction
+
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
+
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
+
+The Virtual Connection limit includes QoS 1 and 2 `PUBLISH`, `PUBREC`, `PUBREL`, `REGISTER`, `SUBSCRIBE`, `UNSUBSCRIBE`, `PINGREQ`, `SLEEPREQ`, and `AUTH`. Each endpoint MUST wait for the acknowledgement before starting another listed request. If a listed request arrives with a different Packet Identifier while one from that peer is outstanding, send `DISCONNECT` `0x93` (Receive Maximum Exceeded) and delete the Virtual Connection [MQTT-SN-4.9-1, MQTT-SN-4.9-2].
+
+The PUBLISH constraint in §3.6.3.7 also refers to §4.9 for the other request types in this scope.
+
+### Retries on the same Virtual Connection
+
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
+
+After an unanswered Retry Interval, either endpoint may retry `REGISTER`, QoS 1 or 2 `PUBLISH`, or `PUBREL`. The Client may also retry `SUBSCRIBE`, `UNSUBSCRIBE`, `SLEEPREQ`, and `PINGREQ`. `CONNECT` and `AUTH` MUST NOT be retried, and the `CONNECT`–`AUTH`–`CONNACK` sequence MUST finish without retries [MQTT-SN-4.4.2-1, MQTT-SN-4.4.2-2]. After the last retry, wait one more Retry Interval for the reply, then delete the Virtual Connection if it never arrives [MQTT-SN-4.4.2-3].
+
+A retry MUST preserve Protection Encapsulation when the original used it, and the outer protection bytes may change [MQTT-SN-4.4.2-4]. The draft requires an identical inner packet [MQTT-SN-4.4.2-5] and separately requires setting `DUP=1` on a retransmitted QoS 2 `PUBLISH` [MQTT-SN-4.3.4-4, MQTT-SN-4.4.1-3].
+
+### Replay when resuming a Session
+
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
+
+On reconnect with Clean Start `0` and Session Present, both endpoints MUST resend unacknowledged QoS 1 and 2 `PUBLISH` and `PUBREL` packets with their original Packet Identifiers. A `PUBACK` or `PUBREC` with Reason Code `0x80` or greater completes the corresponding `PUBLISH` and forbids its retransmission [MQTT-SN-4.4.1-1, MQTT-SN-4.4.1-2].
+
+### Congestion delay and retry settings
+
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
+
+After Congestion (`0xF1`), wait a configured Congestion Delay before making a new request. The informative examples use a Congestion Delay above five minutes, three to five retries, an initial wait of five seconds plus a one-second starting backoff, and a 60-second Retry Interval cap (§§C.2–C.4). Double the backoff each retry, sample fresh jitter bounded by the initial Retry Interval, and cap their sum. Set the Retry Interval above the network round-trip time and aim to finish the retry cycle before Keep Alive expires (§4.4.2, informative).
+
+### Ordered delivery with one request in flight
+
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
+
+For Ordered Topics, the Server MUST forward messages from each publishing Client in reception order for the same topic and QoS. All topics MUST be ordered by default, with an optional administrative override [MQTT-SN-4.6-1, MQTT-SN-4.6-2]. The one-in-flight limit means QoS 1 duplicates can appear consecutively, such as `1,2,3,3,4`, even across reconnects (§4.6, informative).
+
+## Sessionless delivery
+
+### PUBWOS ownership, acknowledgements, and retained messages
+
+> **Prerelease (`2.0-csd01`):** This guidance may change before stable release.
+
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
+
+Use `PUBWOS` (`0x12`) to publish without a Session at the receiver. Omit the Packet Identifier (§1.6.1, Figs. 2-4 and 2-5).
+
+A receiver MAY accept ownership of a `PUBWOS` message and MUST treat an accepted message as QoS 0. The receiver sends no response and the sender performs no retry. Multiple receivers can process the same packet (§4.3.1).
+
+An accepted `PUBWOS` with `RETAIN=1` replaces the retained message for its topic. An empty payload still goes through normal processing and MUST clear the retained message for that topic [MQTT-SN-4.13-1, MQTT-SN-4.13-2, MQTT-SN-4.13-3].
+
+## Sleeping and waking
+
+### Sleep Duration and alias retention
+
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
+
+SLEEPREQ bit 0 preserves Session Topic Aliases when set. Clear it to release Session Topic Aliases and renegotiate them when Awake or Active. Send a positive four-byte Sleep Duration in seconds. A granted request suspends Keep Alive and starts the Sleep Duration timer while keeping the Virtual Connection. If the Client is already Asleep, a new SLEEPREQ restarts its sleep cycle. The Client can go to sleep without waiting for SLEEPRESP (§3.15).
+
+SLEEPRESP bit 0 signals a replacement Sleep Duration. The response echoes the SLEEPREQ identifier and can omit Reason Code `0x00` (Success) (§3.16).
 
 ```text
-wait = min((2^n * scaling_factor) + random_jitter, maximum_interval)
+01 00 2A 00 00 00 3C    # SLEEPREQ body: retain aliases, identifier 42, 60 s
+00 00 2A                # SLEEPRESP body: accept duration, implicit success
 ```
 
-Informative sleep tolerance is 10% above durations over one minute and 50%
-above shorter durations.
+### Wake cycles and queued messages
 
-## Topic Names and filters
+> **Prerelease (`mqtt-sn-2.0-csd01`):** This guidance may change before stable release.
 
-Full Topic Names and Filters are nonempty hierarchical UTF-8 strings up to
-65,535 encoded bytes. They contain no U+0000, remain case-sensitive and
-unnormalized, and compare character-for-character. PUBLISH names have no
-wildcards.
+A sleeping Client wakes its Virtual Connection with PINGREQ, whose body is just its Packet Identifier. The Server moves that Client to Awake, stops Sleep Duration processing, and starts Retry Timer processing. It MUST respond with PINGRESP if the Virtual Connection exists. If it sends DISCONNECT because the connection is missing, it MUST use `0xF4`. The Server can send WAKEUP as an advisory signal, and the Client can ignore it or begin the Awake procedure (§§3.11, 3.14).
 
-`#` occupies the final whole level. `+` occupies one whole level. A filter
-beginning with either wildcard does not match a Topic Name beginning with `$`.
+Set CONNECT bit 4 and supply a one-byte Default Awake Messages value to cap delivery per Awake period. Zero or omission leaves the cap to the Server. PINGRESP ends the Awake period and can append a one-byte queue count after the echoed identifier in either Awake or Active state. The count is inferred from packet length: `0` means empty, `1`–`254` is an exact count, and `0xFF` means an unspecified positive count (§§3.1.8, 3.12).
 
-## Topic Alias namespaces
+### Packets allowed during sleep and wake cycles
 
-Predefined and Session aliases are independent two-byte spaces. The same
-number may occur in both, but maps to different names. Expand an alias before
-processing. If an alias exists for a name, the sender uses the alias in
-PUBLISH.
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
 
-Predefined aliases are administratively shared by all Clients and remain
-unchanged during a Session. An undefined Predefined Alias is a Protocol Error.
+The Asleep list in §4.14 permits only `PINGREQ`, `CONNECT`, and `DISCONNECT` from the Client. §4.14.2 also describes renewing sleep with `SLEEPREQ`. An Awake Client MUST restrict sends to `PUBACK`, `PUBREC`, `PUBCOMP`, `REGACK`, `CONNECT`, and `DISCONNECT`. Send `CONNECT` to become Active for ordinary Session traffic [MQTT-SN-4.14-3, MQTT-SN-4.14-4].
 
-The Server allocates Session aliases per Session. They arise from:
+### Sleep timeout, buffering, and wake completion
 
-- SUBACK for a non-wildcard subscription;
-- REGACK after Client REGISTER; or
-- Server REGISTER when wildcard delivery first sees an unaliased name.
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
 
-SUBACK includes a Predefined or Session alias for a non-wildcard filter and no
-alias for a wildcard filter. A Session alias cannot duplicate a Predefined
-alias's Topic Name. REGISTER for that name returns REGACK with Predefined Topic
-Alias, its value, and Topic Alias Exists.
+The Server MUST delete an Asleep Client's Virtual Connection after 1.5 times its Sleep Duration without a control packet. It MUST buffer QoS 1 and 2 messages while the Client sleeps and honor all QoS acknowledgement and retry steps when the Client wakes. Buffering QoS 0 is optional [MQTT-SN-4.14.2-1, MQTT-SN-4.14.2-2, MQTT-SN-4.14.2-5, §4.14.2].
 
-Session aliases normally survive the Session and sleep. SLEEPREQ Retain Topic
-Aliases zero discards them, requiring names or registration while Awake.
+If the Awake delivery cap leaves a backlog, the closing `PINGRESP` MUST report the remaining count or an unspecified positive count [MQTT-SN-4.14.2-4]. With no buffered packets, send `PINGRESP` immediately [MQTT-SN-4.14.2-7]. Sending `PINGRESP` returns the Client to Asleep at the Server and restarts the Sleep Duration timer (§4.14.2).
 
-## Subscriptions, ordering, and retained messages
+## Errors and Virtual Connection deletion
 
-A Subscription belongs to one Session, which has at most one Subscription for
-a Topic Filter. Identical filters in different Sessions fan out a copy to each
-Client. The Server queues an accepted message in every matching Session. A
-Client acknowledges incoming PUBLISH according to QoS even if it discards the
-Application Message.
+### Malformed packets and protocol errors
 
-By default every Topic is ordered for forwarding from one publisher at one
-QoS. A Server may administratively opt topics out.
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
 
-RETAIN one on PUBLISH or PUBWOS replaces the retained message for the Topic.
-Empty Publish Data removes it and is not retained. A Server should store QoS 0
-retained data but may discard it at any time. MQTT-SN defines no message
-expiry.
+A Client detecting either error on a Virtual Connection SHOULD send `DISCONNECT` and MUST delete that connection. A Server MAY send `DISCONNECT` and MUST delete the associated Virtual Connection if one exists, with `CONNECT`, `PUBWOS`, `ADVERTISE`, `SEARCHGW`, and `GWINFO` outside this rule. For a `CONNECT` error the Server MAY send `CONNACK`. Use `0x81` for a Malformed Packet or `0x82` for a Protocol Error unless a more specific code applies [MQTT-4.12.1-1, MQTT-4.12.1-2].
 
-Retain Handling:
+### Failure acknowledgements and connection deletion
 
-```text
-0 send matching retained messages on every subscription
-1 send only when the subscription is new
-2 send none
-```
+> **Prerelease (`mqtt-sn-2.0-csd01-guidance`):** This guidance may change before stable release.
 
-Retain As Published zero clears RETAIN on forwarding; one preserves it.
-
-## Reason-code effects and redirection
-
-Malformed and Protocol Error handling affects one Virtual Connection. A Client
-should send suitable DISCONNECT and must delete it. A Server may send
-DISCONNECT and must delete the associated connection; a CONNECT error may
-instead receive CONNACK.
-
-An acknowledgment reason `>=0x80` rejects only the identified packet.
-CONNACK or DISCONNECT reason `>=0x80` deletes the Virtual Connection even when
-the response cannot be sent. `0x9C` means use another Server temporarily;
-`0x9D` means the Server moved permanently. In both cases the Client already
-knows the alternative.
-
-## Client states
-
-Server-side states are:
-
-- None: no Session or Virtual Connection.
-- Disconnected: Session only.
-- Active: normal Virtual Connection.
-- Asleep: connection exists, but ordinary receive is unavailable.
-- Awake: bounded receive phase.
-
-Do not send to a Disconnected Client. Ignore its non-CONNECT traffic except
-PUBWOS. An Asleep Client sends only PINGREQ, CONNECT, or DISCONNECT. An Awake
-Client sends only PUBACK, PUBREC, PUBCOMP, REGACK, CONNECT, or DISCONNECT. Any
-CONNECT replaces the existing Virtual Connection.
-
-The Server may send WAKEUP as a hint to an Asleep Client, which need not notice
-or act.
-
-## Sleeping-client buffering and wake cycles
-
-SLEEPREQ supplies Sleep Duration; successful SLEEPRESP enters Asleep. At 1.5
-times the duration without Client traffic, delete the Virtual Connection.
-While asleep, buffer QoS 1/2 Application Messages; QoS 0 buffering is optional.
-
-PINGREQ enters Awake. Send at most CONNECT's Default Awake Messages count,
-including their complete QoS exchanges. PINGRESP then reports the exact
-remaining count or `0xFFFF` for an unknown positive count, and returns the
-Client to Asleep. With no queued packets, respond immediately.
-
-Delete the Virtual Connection if delivery retry handling gets no response. An
-Awake Client needing to do more than receive and acknowledge buffered messages
-sends CONNECT and becomes Active.
-
-## Discovery and optional features
-
-ADVERTISE, SEARCHGW, GWINFO, PUBWOS, Forwarder Encapsulation, and Protection
-Encapsulation are optional. A Gateway advertises or answers SEARCHGW only
-while it can accept subscriptions and forward messages. Clients may maintain
-an active-Gateway list from ADVERTISE/GWINFO and choose among Gateway IDs.
-
-SEARCHGW may be randomly delayed and suppressed after an identical search. A
-Client knowing a Gateway may answer with GWINFO after a random delay, but
-cancels if another GWINFO arrives. Unanswered searches use exponential
-backoff.
-
-Informative examples use ADVERTISE intervals over 15 minutes, an Advertise
-Count of 2–3 missed announcements, and five-second SEARCHGW and GWINFO delays.
+A Reason Code of `0x80` or greater in a publish, registration, subscription, or unsubscription acknowledgement reports a failure for the packet identified by its Packet Identifier. For that range of Reason Codes in `CONNACK` or `DISCONNECT`, the Virtual Connection MUST be deleted even if the notification is omitted [MQTT-4.12.2-1, §4.12.2].

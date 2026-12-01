@@ -1,73 +1,84 @@
 # Migration, Routing, and Errors
 
-## Runtime floor and codemods
+## Apply migration transforms
 
-Express 5 requires Node.js 18 or newer. Install the target major, then use the
-official codemod to apply all available migrations:
-
-```sh
-npm install "express@5"
-npx @expressjs/codemod upgrade
-```
-
-Run one transform by name when a narrower change is required:
+The targeted migration tool accepts a transform name after
+`@expressjs/codemod`. Available transforms include
+`v4-deprecated-signatures`, `pluralized-methods`, `req-param`, and
+`magic-redirect` (migration guidance: `5.0-migration`).
 
 ```sh
-npx @expressjs/codemod name-of-the-codemod
+npx @expressjs/codemod v4-deprecated-signatures
 ```
 
-These migration requirements and transforms are recorded in batch
-`5.0-migration`.
+To apply the Express 5 migration transforms together, run
+`@expressjs/v5-migration-recipe` through the Codemod CLI. The registry also
+exposes individual transforms such as `@expressjs/sendfile-options` and
+`@expressjs/static-dotfiles`.
 
-## Route-path string grammar
-
-Every string-path wildcard must be named:
-
-- `/*splat` matches through a named wildcard but excludes `/`.
-- `/{*splat}` uses braces so the named wildcard also includes `/`.
-
-Use braces instead of `?` for optional path parts. For example,
-`/:file{.:ext}` makes the extension portion optional.
-
-Regexp characters are unsupported in string paths. Pass an array of paths
-when a route has alternatives:
-
-```js
-app.get(['/discussion/:slug', '/page/:slug'], handler)
+```sh
+npx codemod@latest @expressjs/v5-migration-recipe
 ```
 
-The characters `()[]?+!` are reserved in string paths. Escape them when they
-are intended as literal characters. Parameter names must be JavaScript
-identifiers or quoted names.
+## Register parameter callbacks
+
+Express 5 removes the function-only `router.param(fn)` overload that
+customized registration. Register callbacks by name. Use bare names such as
+`app.param('id', onId)` for route parameters written as `:id`
+(`5.0-migration`).
+
+`router.param()` throws `TypeError: argument name must be a string` when
+passed an array of names. Register each name separately on a router, or pass
+an array to `app.param()` for application-level registration.
 
 ```js
-app.get('/{*splat}', handler)
-app.get('/:file{.:ext}', handler)
+router.param('id', loadParam)
+router.param('page', loadParam)
 ```
 
-## Rejected promises and error middleware
+## Write string route paths
 
-When request middleware or a route handler returns a rejected promise, Express
-forwards the rejection to error-handling middleware as if the handler had
-called `next(err)`. An error thrown by an `async` handler, including a rejected
-`await`, follows the same path.
+Escape literal `()[]?+!` in string paths. Use double quotes around parameter
+names that are outside JavaScript identifier syntax (`5.0-migration`).
 
 ```js
-app.get('/user/:id', async (req, res) => {
-  const user = await loadUser(req.params.id)
-  res.json(user)
-})
+app.get('/reports/summary\\(draft\\)', (req, res) => res.send('Draft'))
+app.get('/reports/:"report-id"', (req, res) => res.send(req.params['report-id']))
+```
 
-app.use((err, req, res, next) => {
-  res.status(500).send(err.message)
+String routes produce a null-prototype `req.params` object, while RegExp
+routes retain a standard object. Express 5 omits keys for unmatched optional
+parameters, including optional wildcards.
+
+```js
+app.get('/:file{.:ext}', (req, res) => {
+  res.json({ hasExtension: Object.hasOwn(req.params, 'ext') })
+  // GET /image returns {"hasExtension":false}
 })
 ```
 
-Router handlers should return a native `Promise` or be declared `async`.
-Returning a non-native promise-like value is deprecated (since `5.1.0`).
+## Supply the route path
 
-## Base router exposure
+In Express 4.22.0, HTTP method calls that register routes now throw when the
+path is omitted. Pass the path as the first argument when registering a route.
 
-`app.router` exists, but it is a reference to the application's base Express
-router. Its presence does not restore the earlier explicit router-loading
-behavior.
+## Read named RegExp captures
+
+Express 4.20.0 exposes named capture groups in RegExp routes by name on
+`req.params`.
+
+```js
+app.get(/^\/users\/(?<id>\d+)$/, (req, res) => {
+  res.send(req.params.id)
+})
+```
+
+## Return native promises
+
+In Express 5.1.0, the router deprecates non-native promises returned by route
+handlers and middleware. Use an `async` function or return a native `Promise`.
+
+## Default error logging (unreleased)
+
+The default error handler logs the full error object, preserving details such
+as `Error.cause` and custom error properties in the logs.

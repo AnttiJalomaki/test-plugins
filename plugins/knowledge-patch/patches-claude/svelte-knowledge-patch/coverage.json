@@ -2,17 +2,22 @@
   "patch": "svelte-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-22T03:21:41Z",
+  "built_at": "2026-12-01T01:28:16Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "5.0.0-runes": {
+    "5": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
     "5.0.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "5.0.0-runes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -52,12 +57,57 @@
       "codex": "gaps",
       "build": "included"
     },
-    "svelte-current-apis": {
+    "svelte-5.56.5-5.56.9-kit-2.70.0-2.70.3": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "3": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "sveltekit-3.0.0-next.22": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "sveltekit-3.0.0-next.23": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "sveltekit-2.70.3": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "sveltekit-3.0.0-next.24": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "sveltekit-3.0.0-next.25": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "5.57.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "5.56.1": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     },
-    "svelte-release-history": {
+    "runes-docs": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "svelte-current-apis": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -67,11 +117,35 @@
       "codex": "gaps",
       "build": "included"
     },
-    "svelte-5.56.5-5.56.9-kit-2.70.0-2.70.3": {
+    "svelte-release-history": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "sveltekit-releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-svelte-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-svelte-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-svelte-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "sveltekit-3.0.0-next.22",
+    "sveltekit-3.0.0-next.23",
+    "sveltekit-2.70.3"
+  ]
 }

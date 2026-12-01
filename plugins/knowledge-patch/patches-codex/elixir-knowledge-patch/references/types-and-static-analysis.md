@@ -1,174 +1,142 @@
 # Types and Static Analysis
 
-## Understand the checker boundary
+## Call checking and inferred signatures
 
-The initial set-theoretic checker in `1.17.0` inferred from patterns inside one
-function. It could warn about impossible map or struct fields, calls through
-non-functions or non-modules, comparisons between structs or disjoint types,
-invalid binary segments, and invalid rescue targets or fields. It did not yet
-infer from guards or across function boundaries, and modeled tuples, lists,
-and functions only coarsely.
+### Compile-time type warnings (1.17.0)
 
-In `1.18.0`, inference expanded to function inputs and returns plus local and
-remote call checking. It can diagnose invalid arguments, impossible matches
-on results, and private clauses unreachable by every caller. At that point,
-`for`, `with`, closures, and guard inference were still outside the boundary.
+In 1.17, type inference draws on patterns within the current function and reports issues as compiler warnings. It can flag missing map or struct fields, remote calls or captures on values that cannot be modules, anonymous calls on values of incompatible types, structural comparisons of structs or of disjoint types, binary segments that require a specifier such as `::binary`, and invalid `rescue` targets or exception fields.
 
-By `1.20-type-system-guide`, best-effort inference covers every language
-construct, including guards and constraints flowing backward from calls. It
-may miss some incompatibilities, but warns when every possible type
-combination fails:
+### Type checking at function calls (1.18)
+
+The compiler infers argument types from patterns and uses inferred return types to warn when a call passes incompatible arguments or when the caller tries to match an impossible result. The checker supports tuple and list types, with guard-based inference and checking of `for`, `with`, and closures still pending.
+
+### Protocol type checking (1.19)
+
+The compiler checks protocol dispatch and implementations. It warns when a type has no matching implementation, such as a `%Range{}` in string interpolation (`String.Chars`) or a `%Date{}` used as a `for` generator (`Enumerable`).
+
+### Anonymous function and capture types (1.19)
+
+The compiler infers parameter and return types for anonymous functions and warns about incompatible calls, such as `fun.("hello")` when `fun = fn %{} -> :map end`. Function captures such as `&String.to_integer/1` also propagate type information.
+
+### Call checks for `dynamic()` types (1.20)
+
+For a `dynamic(type)` argument, the checker accepts any overlap with the parameter type and warns when the types are disjoint. Division accepts an argument inferred as `dynamic(integer() or binary())`, and passing that argument to `Map.fetch!/2` triggers a warning because it can never be a map.
+
+### Narrowing `dynamic()` from use (1.20)
+
+The checker starts function arguments at `dynamic()` and refines them from how they are used. For example, `data.a + data.b` constrains `data` to a map with numeric `:a` and `:b` fields, so `data.a + data` triggers a warning because `data` is used as both a map and a number.
+
+### Inference and checking across modules (1.20-type-system-guide)
+
+The 1.20 guide describes inference using signatures from the current module, standard library, and dependencies. Calls to other modules in the same project are treated as `dynamic()` during inference, and the subsequent whole-project check uses the inferred types from those modules.
+
+## Clause reachability and guard refinement
+
+### Unreachable private clauses (1.18)
+
+The compiler uses calls within a module to identify private clauses that cannot be reached. If the only call is `private(Integer.parse(text))`, clauses taking `nil` or a bare string are unreachable because `Integer.parse/1` returns a tuple or `:error`.
+
+### Map key guards (1.20)
+
+`when is_map_key(map, :foo)` refines `map` to an open map with the required key, written `%{..., foo: dynamic()}`. `when not is_map_key(map, :foo)` infers `%{..., foo: not_set()}`, so accessing `map.foo` in that clause triggers a type warning.
+
+### Collection size guards (1.20)
+
+Tuple size guards refine the possible arities, so `when tuple_size(tuple) < 3` makes `elem(tuple, 2)` a type violation. The checker uses map and list size guards to distinguish empty from nonempty collections.
+
+### Narrowing across clauses (1.20)
+
+In `case` and conditionals, the checker uses earlier branches to refine later ones and detect redundant clauses. After a `nil` clause handles the missing environment variable, the next clause receives a binary.
 
 ```elixir
-def add_rem(a, b), do: rem(a + b, 8)
-# rem/2 constrains both values to integers
+case System.get_env("SOME_VAR") do
+  nil -> :not_found
+  value -> {:ok, String.upcase(value)}
+end
 ```
 
-## Follow values through calls and protocols
+### Redundant struct clauses (1.20.3)
 
-`1.19.0` adds inference for anonymous functions. Captures such as
-`&String.to_integer/1` propagate their types into callers:
+The type checker now flags a struct-specific clause such as `%URI{}` after a `%_{}` catch-all. Put specific struct clauses first if they need separate handling.
+
+### Type warnings after comprehensions (1.20-type-system-guide)
+
+The checker assumes a `for` body executes at least once, so it can warn about `x + 1` below even when the caller passes an empty list and an integer. When an empty list is a valid path, guard the comprehension with an explicit condition such as `if items != [] do`.
 
 ```elixir
-fun = fn %{} -> :map end
-fun.("hello") # type warning
+def example(x, items) do
+  for _ <- items, do: Atom.to_string(x)
+  x + 1
+end
 ```
 
-The checker also verifies protocol dispatch and implementations. It warns when
-an inferred input cannot implement the protocol—for example, interpolating a
-range through `String.Chars` or using `Date` as an `Enumerable` generator.
+## Set-theoretic and gradual type notation
 
-## Read guard and clause refinements
+### Function clause types (1.20-type-system-guide)
 
-Guards refine nested shapes, not only broad types
-(`1.20-type-system-guide`). For example:
-
-- `is_map_key(x, :foo)` establishes `%{..., foo: dynamic()}`.
-- Its negation establishes `%{..., foo: not_set()}`.
-- Tuple-size comparisons constrain the indexes that may exist.
-
-Clause order contributes negative information. A later clause excludes values
-definitely accepted by earlier clauses; guarded clauses subtract only inputs
-their guard certainly accepts:
+In Elixir 1.20, set-theoretic type expressions appear in compiler diagnostics. The checker describes the following function as `(integer() -> integer()) and (boolean() -> boolean())`, preserving the return type for each input type.
 
 ```elixir
-def kind(x) when is_binary(x), do: :binary
-def kind(x) when is_integer(x), do: :integer
-def kind(x), do: :other # neither binary() nor integer()
+def negate(x) when is_integer(x), do: -x
+def negate(x) when is_boolean(x), do: not x
 ```
 
-This refinement can also reveal redundant clauses.
+### Integer literals in inferred types (1.20-type-system-guide)
 
-## Account for cross-module inference
+Integer literals such as `1` and `42` both appear as `integer()` in inferred types.
 
-Inference considers the current module, the standard library, and dependencies
-(`1.20-type-system-guide`). A call to another module in the same project is
-treated as `dynamic()` during local inference. Whole-project checking still
-compares the types inferred for all project modules afterward.
+### Gradual types of composite values (1.20-type-system-guide)
 
-## Read set-theoretic notation
+The type reference treats `{:ok, dynamic()}` as `dynamic({:ok, term()})`, so the gradual type applies to the whole tuple.
 
-Diagnostics compose sets with `or`, `and`, and `not`. `none()` is the empty
-set; `term()` is the set of all terms. Every atom except `nil`, for example,
-is `atom() and not nil` (`1.20-type-system-guide`).
+## Tuple and list types
 
-`dynamic(t)` means `dynamic() and t`. An operation only needs to accept some
-member of the range, but it warns when it accepts none. Dynamism is always at
-the root: `{:ok, dynamic()}` normalizes to
-`dynamic({:ok, term()})`, rather than making only one tuple element gradual.
+### Non-empty list arguments (1.18-type-system-guide)
 
-Function arrows use `(arguments -> result)`. A multi-clause function that
-supports distinct input/output pairs belongs to all the corresponding function
-sets, so its complete type joins arrows with `and`, not `or`:
+The guide's planned list checking distinguishes `[]` from `non_empty_list(a)` and requires a non-empty argument for `hd/1` and `tl/1`. A `[head | _]` match proves the list has an element, and `hd(String.split(text, ","))` has the required input because `String.split/2` always returns a non-empty list.
+
+### Open tuple types (1.18-type-system-guide)
+
+In the type checker's notation, `{atom(), integer(), ...}` describes a tuple with an atom first, an integer second, and any number of additional elements. The guide illustrates intended guard refinement with `is_integer(elem(tuple, 1))`, which establishes a minimum arity of two and an integer in the second position.
+
+### Static and dynamic tuple indexing (1.18-type-system-guide)
+
+For static checking, `elem/2` takes a nonnegative literal index within the tuple's known bounds and infers that element's type. A nonliteral integer index uses the guide's dynamic fallback, illustrated as `dynamic({...a}), integer() -> dynamic(a)`, so invalid indices can still raise at runtime.
 
 ```elixir
-(integer() -> integer()) and (boolean() -> boolean())
+elem({:ok, "hello"}, 1) # inferred as binary()
+# elem({:ok, "hello"}, 2) has a literal index outside the tuple's bounds.
 ```
 
-## Model lists
+### Improper list types (1.20-type-system-guide)
 
-`1.18-type-system-guide` distinguishes empty and non-empty lists, allowing a
-guarantee such as `String.split/2` returning a non-empty list to be represented.
-Guard-safe `hd/1` and `tl/1` require proof that the input is non-empty; a
-pattern match can supply it.
+The second argument to `non_empty_list/2` gives the tail type, so `[1, 2 | 3]` has type `non_empty_list(integer(), integer())`. A proper list in the tail is folded into the element type, so `non_empty_list(integer(), list(binary()))` is equivalent to `non_empty_list(integer() or binary(), empty_list())`.
 
-In `1.20-type-system-guide`,
-`non_empty_list(element_type, tail_type)` describes proper and improper list
-tails. If the tail is itself a list, it normalizes into the element union:
+## Map types and key tracking
 
-```elixir
-non_empty_list(integer(), list(binary()))
-# equals non_empty_list(integer() or binary(), empty_list())
-```
+### Optional map keys (1.20-type-system-guide)
 
-## Model tuples and indexes
+`if_set(type)` marks a literal map key as optional. The map type below requires `:name` and constrains `:age` to an integer whenever it is present.
 
-An open tuple ends in `...` and specifies only a minimum size
-(`1.18-type-system-guide`):
-
-```elixir
-{atom(), integer(), ...}
-```
-
-For a literal index, `elem/2` performs exact static access: the checker must
-prove the tuple is large enough and rejects negative or out-of-range indexes.
-A non-literal index uses a dynamic signature, preserving the possible runtime
-error while making the dynamic boundary visible:
-
-```elixir
-dynamic({...a}), integer() -> dynamic(a)
-```
-
-## Model map shapes and operations
-
-In `1.20-type-system-guide`, a map without `...` is closed to its listed keys;
-leading `...` makes it open. `if_set(type)` marks an optional key, and
-`not_set()` proves a key cannot occur:
-
-```elixir
+```text
 %{name: binary(), age: if_set(integer())}
-%{..., age: not_set()}
 ```
 
-Non-literal key domains use `=>` and are inherently optional. The checker
-tracks only their broad top-level domain, so distinct `list(...)` domains merge
-under `list()`. Mix domain and literal keys from broad to specific; a later
-literal key overrides its broader domain:
+### Map key domains (1.20-type-system-guide)
 
-```elixir
-%{..., atom() => binary(), root: integer()}
+Keys written as types are optional, so a fetch from `%{integer() => binary()}` can still miss any particular integer key. Key domains track broad types, so `list(integer())` and `list(binary())` as key types collapse to the same `list()` domain and their value types are unioned.
+
+```text
+%{list(integer()) => integer(), list(binary()) => binary()}
+%{list() => integer() or binary()}
 ```
 
-The `1.20.0` checker models most `Map` operations:
+The `bitstring()` key domain covers only non-binary bitstrings.
 
-```elixir
-Map.put(map, :key, 123)     # %{..., key: integer()}
-Map.delete(map, :key)       # %{..., key: not_set()}
-Map.replace(map, :key, 123) # %{..., key: if_set(integer())}
-```
+### Literal keys within map key domains (1.20-type-system-guide)
 
-Bang operations including `Map.fetch!/2`, `Map.pop!/2`, `Map.replace!/3`, and
-`Map.update!/3` propagate required keys and expose calls statically known to
-fail.
+A literal atom key can override the value type for its domain. In `%{atom() => binary(), root: integer()}`, `:root` is required and holds an integer, and any other atom key holds a binary.
 
-## Handle comprehension inference
+### Key tracking in map operations (1.20.0)
 
-Inference assumes a `for` body runs at least once
-(`1.20-type-system-guide`). Constraints learned inside it can therefore cause
-a false positive if the input may really be empty. When the distinction
-matters, guard the comprehension with an explicit non-empty check.
-
-## Declare nominal Dialyzer types
-
-The `-nominal` attribute in `otp-28` declares structurally identical types
-that Dialyzer treats as incompatible by name when checking specs, inputs, and
-outputs. A nominal type remains compatible with a non-nominal, non-opaque type
-of the same structure.
-
-```erlang
--nominal meter() :: integer().
--nominal foot() :: integer().
-
--spec as_meter(integer()) -> meter().
-as_meter(X) -> X.
-```
+On a map of unknown shape, the compiler infers `%{..., age: integer()}` from `Map.put(map, :age, 42)`, `%{..., age: if_set(integer())}` from `Map.replace(map, :age, 42)`, and `%{..., age: not_set()}` from `Map.delete(map, :age)`. A function that calls `Map.fetch!(map, :age)` can now infer that its callers must supply the key.

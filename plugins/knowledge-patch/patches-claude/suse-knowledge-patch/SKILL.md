@@ -8,198 +8,201 @@ metadata:
 ---
 
 
-# SUSE Linux and openSUSE Knowledge Patch
+# SUSE / openSUSE Compatibility Guidance
 
-Identify the exact product, release or service pack, architecture, enabled
-modules, and installation or migration path before applying guidance. Leap and
-SLES can intentionally differ even when packages or workloads are compatible.
-
-Read the reference file for every affected subsystem. Treat support boundaries,
-technology previews, removals, and migration-only compatibility behavior as
-operational constraints.
+Load this skill when installing, migrating, administering, or packaging workloads
+for SUSE Linux Enterprise or openSUSE Leap. Use the topic references for the
+product-specific requirements, commands, support boundaries, and migration details.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [administration-desktop.md](references/administration-desktop.md) | systemd, Cockpit, desktop sessions, audio, tuning, cgroups, Kdump |
-| [installation-migration.md](references/installation-migration.md) | Agama, upgrades, lifecycle, repositories, boot parameters, recovery |
-| [kernel-hardware.md](references/kernel-hardware.md) | kernel behavior, BPF, scheduling, limits, drivers, errata |
-| [networking-services.md](references/networking-services.md) | NetworkManager, firewalld, NFS, BIND, DHCP, Dovecot, hostnames |
-| [packages-runtimes.md](references/packages-runtimes.md) | package removals, repositories, runtimes, databases, compatibility libraries |
-| [platforms.md](references/platforms.md) | IBM Z, POWER, Arm, x86-64, firmware, boot, cryptography |
-| [security-identity.md](references/security-identity.md) | SELinux, AppArmor, SSH, sudo, SSSD, FIPS, LDAP, identity |
-| [storage-filesystems.md](references/storage-filesystems.md) | Btrfs, mount semantics, LUKS2, XFS, unsupported and removed file systems |
-| [virtualization-containers.md](references/virtualization-containers.md) | QEMU, libvirt, KubeVirt, Xen, SEV, TDX, containers, HA |
+| [Installation and migration](references/installation-migration.md) | Upgrade paths, Agama, registration, media, firmware, support windows |
+| [Administration and desktop](references/administration-desktop.md) | Cockpit, systemd, accounts, desktop sessions, automation, Slurm |
+| [Packages and runtimes](references/packages-runtimes.md) | Repositories, package removals, language runtimes, compilers, databases |
+| [Networking and services](references/networking-services.md) | NetworkManager, firewalls, routing, DNS, NFS, mail, transport changes |
+| [Security and identity](references/security-identity.md) | SELinux, AppArmor, SSH, PAM, SSSD, signing, OpenSSL, FIPS |
+| [Storage and filesystems](references/storage-filesystems.md) | Transactional updates, Immutable Mode, mounts, encryption, filesystem support |
+| [Kernel and hardware](references/kernel-hardware.md) | Cgroups, CPU limits, Kdump, BPF, tuning, live patching, graphics |
+| [Architecture-specific platforms](references/platforms.md) | Arm, POWER, s390x, Raspberry Pi, hardware requirements, cryptographic tools |
+| [Virtualization and containers](references/virtualization-containers.md) | KVM, libvirt, QEMU, confidential guests, container images, High Availability |
 
-## Breaking migrations and removals
+## Migration constraints and removed interfaces
 
-### Choose the supported migration mechanism
+- SLES 16.0 accepts only SLE 15 SP7 as a migration source and has limited
+  migration coverage. Broader coverage and additional source releases are
+  placed in 16.1 by the migration guide.
+- Run `run_migration` on the source host for the Distribution Migration System.
+  It reboots into a live image and upgrades over the network with Zypper.
+  It returns to the original system state if preparation fails before package
+  migration starts.
+- For SLES 15 SP6, patch the source with `zypper patch` or YaST Online Update
+  and reach SP5 first unless an LTSS contract covers skipping service packs.
+- The `opensuse-migration-tool` supports Leap 15 to Leap 16 upgrades and
+  migration to SLES, Slowroll, or Tumbleweed. Slowroll and Tumbleweed are options
+  for x86 systems below Leap 16's `x86-64-v2` minimum.
+- On Leap 15.6, install it with `zypper in opensuse-migration-tool`; older Leap
+  release instructions direct users to its Git checkout.
+- SLES 16 removes the Salt RPMs and WBEM support. Ansible and Multi-Linux
+  Manager can manage SLES 16 hosts; Multi-Linux Manager uses Salt internally.
 
-- Patch an SLES source fully before a service-pack upgrade.
-- Do not skip service packs without the required LTSS entitlement.
-- Use `opensuse-migration-tool` for the supported Leap migration path.
-- Use the offline Distribution Migration System for SLES 16 migration; do not
-  migrate while the source system continues running.
-- Treat SLE 15 SP7 as the only accepted SLES 16.0 source and expect incomplete
-  16.0 migration coverage.
-- Do not treat AutoYaST input as a drop-in Agama configuration.
-- Plan recovery from an Agama console or runlevel 3 because its images have no
-  separate rescue system.
-- Keep an RMT server on SLE 15 when serving SLES 16.0 clients.
-- Read [installation-migration.md](references/installation-migration.md) before
-  changing repositories, boot parameters, or deployment automation.
+## Security defaults during upgrades
 
-### Replace removed administration and compatibility stacks
+- SLES 16 removes AppArmor and defaults to enforcing SELinux. Review profiles
+  flagged by migration and convert required policies. Configuring the system
+  for SAP applications automatically sets SELinux to permissive mode.
+- Leap 16.0 defaults to SELinux but permits switching to AppArmor after
+  installation. Manual upgrades from Leap 15.6 retain AppArmor by default;
+  the migration tool prompts after migration to keep it or switch to SELinux.
+- Leap 16.0 enables `sshd` automatically only when a root SSH key is configured.
+  Upgrades preserve the earlier SSH login behavior. The package
+  `openssh-server-config-rootlogin` restores password-based root login where needed.
+- On Leap 15.6, Cockpit disables password-based root login. To enable it, remove
+  `root` from `/etc/cockpit/disallowed-users` and restart `cockpit.socket` with
+  `systemctl restart cockpit.socket`.
+- SLES 15 SP6 OpenSSH 9.6p1 follows `crypto-policies`, whose default rejects RSA
+  keys under 2,048 bits. Inventory saved RSA host keys and verify and record valid
+  replacements before upgrading.
 
-- Replace YaST manual administration with Cockpit where a supported Cockpit
-  module exists.
-- Replace SysV `init.d` and `rc<service>` controls with native systemd units.
-- Replace network teaming with NetworkManager bonding.
-- Replace `sapconf` with `saptune` and migrate selected SAP tuning assumptions.
-- Replace SLE HA Pacemaker 2 and Corosync 2 assumptions with their version 3
-  interfaces and install fence agents as individual packages.
-- Replace NIS identity service with LDAP.
-- Retire WBEM/SBLIM integrations; no direct replacement is supplied.
-- Replace Redis with Valkey and ISC `dhcpd` with Kea; migrate configuration and
-  automation rather than only renaming packages.
-- Replace `docker-runc` or `crun` assumptions with `runc` where applicable.
+## Administration and configuration changes
 
-### Account for removed platform capabilities
+- On Leap 16.0, install the `cockpit` pattern after YaST's removal.
+  `cockpit-packages` searches, installs, and removes packages;
+  `cockpit-packagekit` can select individual packages to update.
+- Leap 16.0 removes SysV `init.d` scripts and `rc<service>` commands. Use native
+  systemd units and `systemctl`; cgroup v1 workloads must migrate to cgroup v2.
+- Leap 16.0's packaged main systemd configuration files moved to `/usr`, where
+  package-supplied drop-ins can override them. Use `/etc` drop-ins for local settings,
+  such as `/etc/systemd/coredump.conf.d/`.
+- For SLES 16 services using `/usr/etc`, put a complete override in `/etc` or
+  augment defaults through the service's `/etc` drop-in directory. An empty
+  `/etc/ssh/sshd_config` can shadow the packaged file and disrupt SSH access.
+- On Leap 16.0, `USERGROUPS_ENAB` in `/usr/etc/login.defs` gives new accounts a
+  username-matching primary group, including upgrades retaining the default login
+  configuration. Add `users` membership explicitly where policy requires it.
+- New SLES 16 installations include `sudo-policy-wheel-auth-self` and put the first
+  user in `wheel`. For `sudo -i`, `kexec`, or Polkit, wheel members authenticate with
+  their own password; other users are prompted for the root password.
 
-- Do not plan transactional updates on SLES 16; use SLE Micro for that model.
-- Migrate OCFS2 to HA-provided GFS2 and retire ReiserFS, HFS+, UFS, quota-v1,
-  and unsupported Btrfs-feature dependencies.
-- Port GTK2, Qt5, and wxWidgets desktop dependencies; use RDP instead of the
-  removed VNC server.
-- Do not require cgroup v1 or hybrid mode on Leap 16.
-- Do not require 32-bit binaries unless x86-64 32-bit syscalls are enabled with
-  `ia32_emulation`; 32-bit container images cannot run regardless.
-- Do not append to `/etc/services` on the assumption that it already exists.
-- Audit removed cloud agents, Terraform providers, Python RPMs, MPI lines,
-  drivers, and legacy tools before upgrading images.
-- Read [packages-runtimes.md](references/packages-runtimes.md) for the detailed
-  removal, replacement, and module inventory.
+## Networking migrations
 
-## Security and identity defaults
+- Leap 16.0 uses NetworkManager as its sole network configuration stack and
+  systemd predictable interface names. Use `systemd.link` for custom names.
+- `virt-bridge-setup` replaces YaST's automatic bridge creation for simple IPv4
+  configurations. On Leap 16.0, run it locally just after installation, before
+  networking customization; create VLAN or bond bridges manually.
+- SLES 16.0 removes `teamd`; use NetworkManager bonding for link aggregation.
+- SLES 16.0 applies `/etc/hostname` verbatim, including domain suffixes. Keep the
+  unqualified hostname there and use DNS or `/etc/hosts` for the FQDN.
+- SLES 15 SP7 removes `quagga` and `quagga-devel`; move those routing deployments
+  to `frr` before migrating. Install `kea` to replace end-of-life `dhcpd`.
 
-- Expect SLES 16 to use SELinux enforcing mode and to remove AppArmor.
-- Distinguish Leap: new installations cannot select AppArmor, but post-install
-  enablement and migration preservation remain possible.
-- Expect the first installer-created SLES user to join `wheel` and authenticate
-  to `sudo -i` with their own password; non-wheel users supply the root password.
-- Audit policy that assumes every user belongs to a shared `users` primary group.
-- Expect new remote root SSH access to be key-only unless the root-login
-  compatibility package is deliberately installed.
-- Treat OpenSSH RSA keys below 2048 bits as rejected by system crypto policy.
-- Do not leave the `LEGACY` crypto policy enabled after SSH recovery.
-- Distinguish FIPS availability from FIPS 140-3 certification status.
-- Enable the OpenSSL legacy provider only when MD2, MD4, or MD5 compatibility is
-  explicitly required.
-- Read [security-identity.md](references/security-identity.md) before changing
-  PAM, SSSD, LDAP, Entra ID, or cryptographic policy.
+## Storage and runtime compatibility
 
-## Service and configuration breaks
+- On Leap 16.0, an initial `mount -o ro` can make the underlying filesystem
+  read-only and prevent later read-write mounts. Scope that first read-only mount
+  to the VFS layer:
 
-- Convert Dovecot 2.3 configuration manually before starting Dovecot 2.4.
-- Validate BIND configuration against the installed major version before upgrade.
-- Migrate FRRouting configuration from Quagga with an explicit compatibility
-  review.
-- Migrate DHCP configuration and service automation from ISC DHCP to Kea.
-- Use drop-ins under `/etc` for systemd defaults now shipped under `/usr`.
-- Expect `/tmp` to be volatile and move persistent work state elsewhere.
-- Expect `/etc/hostname` to be applied literally; prefer an unqualified hostname.
-- Check the active `tuned` profile because the daemon is installed by default.
-- Read [administration-desktop.md](references/administration-desktop.md) and
-  [networking-services.md](references/networking-services.md) for exact behavior.
+  ```sh
+  mount -o ro=vfs /dev/sdb1 /mnt/readonly
+  ```
 
-## Kernel, storage, and resource behavior
+- Leap 16.0 uses `tmpfs` for `/tmp`; its contents disappear at reboot. Put state
+  needed after restart in a persistent location.
+- Before upgrading to SLES 16, move ReiserFS, HFS Plus, and UFS volumes to a
+  supported filesystem such as Btrfs, XFS, or ext4, and replace quota v1.
+- SLES 16 removes 32-bit x86 and POWER libraries. Package Hub's
+  `grub2-compat-ia32` supplies 32-bit x86 kernel system calls only; migrate workloads
+  requiring the removed libraries to 64-bit builds.
+- On Leap 16.0, install Steam through Flatpak, install `grub2-compat-ia32`, and
+  reboot to enable 32-bit execution. SELinux users may also need
+  `selinux-policy-targeted-gaming`.
+- Leap 16.0's `libnsl-stub1` satisfies the old ABI dependency only for programs
+  loading `libnsl.so.1` without using its functionality. Callers need an updated build.
+- Leap 16.0 Dovecot 2.4 requires manual conversion of earlier configurations.
 
-- Enable `kernel.task_delayacct=1` or the `delayacct` boot option when `iotop`
-  must show SWAPIN and IO percentages.
-- Use `none` or `no` to disable Btrfs compression; an empty value restores the
-  default.
-- Do not bypass a file-system driver's `allow_unsupported` gate on a supported
-  production system.
-- Use `mount -oro=vfs` when the physical mount must later become read-write with
-  the `mountfd` API.
-- Reinitialize swap with `swapon --fixpgsz` after changing Arm page size and
-  discard any suspend image first.
-- Pair BPF tools and development headers with a kernel from the same product.
-- Query systemd's `EffectiveMemoryMax`, `EffectiveMemoryHigh`, and
-  `EffectiveTasksMax` for inherited limits.
-- Replace custom POWER Kdump `maxcpus` settings with `nr_cpus`.
-- Update Kdump parsers for hyphenated time fields in output directory names.
-- Read [kernel-hardware.md](references/kernel-hardware.md) and
-  [storage-filesystems.md](references/storage-filesystems.md) before tuning.
+## Package and build selection
 
-## Networking defaults and recovery
+- Build Leap 16.0's kernel and external modules with GCC 13, matching the shipped
+  kernel. Install `gcc13` and invoke `gcc-13` explicitly; the default compiler differs.
+- SLES 15 SP6 defaults to OpenSSL 3.1.4 instead of 1.1.1. Select
+  `libopenssl1_1-devel` for removal during upgrade to resolve the mutually exclusive
+  development-package conflict left for the administrator.
+- SLES 15 SP7 GA replaces `redis` and `redis7` with `valkey` 8.0.2. Update package
+  dependencies and service provisioning to use Valkey.
+- SP7 GA moves `docker` from 24 to 27; `docker-stable` provides the separate 24 series.
+  It moves `freerdp` to 3.10.3; `freerdp2` provides 2.11.7 for 2.x clients.
+- Leap 16.0's `/usr/bin/python3` points to Python 3.13 and may change in a later minor
+  release. Leap 16.1 offers Python 3.14 alongside the default Python 3.13.
 
-- Use NetworkManager as the supported Leap network configuration stack and
-  `systemd.link` for complex predictable interface naming.
-- Convert teaming and LACP configurations to NetworkManager bonding.
-- Account for NFSv4-over-IPv6 being client-only on SLE 15 and NFSv2 removal in
-  SLE 16.
-- Prefer current firewalld; use the maintained 1.3.4 fallback only for affected
-  SLES 15 SP6 deployments.
-- Recognize a firewalld restart timeout with many interfaces as a known scaling
-  limitation.
-- For Docker/libvirt conflicts, use libvirt's iptables backend and persist
-  `virbr0` in the `libvirt` zone.
-- Use passthrough or `hostdev` when a Cockpit direct-mode SR-IOV VF cannot obtain
-  IPv4.
-- Read [networking-services.md](references/networking-services.md) for commands
-  and protocol boundaries.
+## Transactional updates and Immutable Mode
 
-## Installation and package operations
+- Leap 15.6's Transactional Server role requires at least 12 GB and mounts the
+  Btrfs root read-only. Use `transactional-update` for package changes and reboot
+  to activate the snapshot. RPM `%post` scripts writing to `/var` or `/srv` are incompatible.
 
-- Permit `installer-updates.suse.com` through installation firewalls.
-- Use `root=live:` and `inst.install_url=` for SLES 16 netboot; do not use
-  `install=`.
-- Use `rd.ntp=<server>` when time must be correct before Agama starts.
-- Create new NetworkManager connections through Agama CLI or configuration, not
-  its UI.
-- Use `zypper lifecycle` with `lifecycle-data-openSUSE` to find deprecated Leap
-  packages.
-- Use `zypper search-packages` to search enabled and disabled SLE modules through
-  SCC or RMT.
-- Query enabled repositories or installed RPMs before database-version-specific
-  advice.
-- Read [installation-migration.md](references/installation-migration.md) and
-  [packages-runtimes.md](references/packages-runtimes.md) for exact commands.
+  ```sh
+  transactional-update up
+  transactional-update pkg in PACKAGE
+  transactional-update pkg rm PACKAGE
+  ```
 
-## Desktop, architecture, and virtualization checks
+- Boot the snapshot to keep and run `transactional-update rollback`, or pass the
+  target snapshot ID. The role updates and reboots daily between 03:30 and 05:00
+  by default; disable both with
+  `systemctl disable --now transactional-update.timer rebootmgr.service`.
+- For Leap 16.1, select **Immutable Mode** in Agama 24 on the regular installation
+  image for a read-only root and snapshot-based `transactional-update` updates.
+  It replaces standalone Leap Micro and shares Leap's lifecycle and maintenance.
+- Migration from Leap Micro 6.2 to Leap 16.1 Immutable Mode through
+  `opensuse-migration-tool` is experimental. Back up the system before migrating.
+- SLES 16 requires standard package updates. Use SLE Micro for hosts requiring
+  transactional updates.
 
-- Expect Wayland-only desktop choices during Leap installation and use XWayland
-  for X11 applications.
-- Start IBus explicitly under KDE Plasma with `ibus-daemon -x`.
-- Expect PipeWire to replace PulseAudio; inspect WirePlumber profile policy if
-  migration fails.
-- Install Steam as Flatpak and satisfy IA32 and SELinux policy prerequisites.
-- Verify architecture floors before deployment; Leap and SLES intentionally
-  differ on IBM Z support.
-- Use GCC 13 and `gcc-13` for matching external kernel/module builds where
-  required.
-- Use the unified SEV OVMF image and avoid `virt-install --cdrom` for SEV guests.
-- Pass through the host CPU or select an equivalent QEMU model when a guest lacks
-  the required instruction level.
-- Treat KVM with the Arm 64 KiB kernel as a technology preview.
-- Use the current Intel TDX integration state documented for SLES 16 rather than
-  the earlier kernel-only state.
-- Read [platforms.md](references/platforms.md) and
-  [virtualization-containers.md](references/virtualization-containers.md) before
-  changing firmware, guest CPU, secure execution, or HA configuration.
+## Agama provisioning
 
-## Support-boundary discipline
+- On SLES 16, review and adjust AutoYaST profiles before use with Agama, or define
+  JSON or Jsonnet profiles. Agama accepts repeated configuration imports and
+  supports automated profile generation and validation.
+- For SLES 16 netboot, replace `install=` with `inst.install_url=` for the
+  installation source and `root=live:` for the installer ISO. In an s390x online
+  `parmfile`, point `root=live:` at the ISO itself and remove `agama.install_url=`.
+- The SLES 16 installer UI configures existing NetworkManager connections only.
+  Create connections for unconfigured interfaces through the CLI or a profile.
+- Pass `rd.ntp=ntp.example.org` to synchronize before Agama starts. Store persistent
+  settings in the profile's `ntp` section, which also imports AutoYaST `ntp-client`.
+- SLES 16's installer can set SSH public keys for every created account and report
+  installation status over IPMI.
 
-- Treat technology previews as unsupported even when packages and interfaces are
-  present.
-- Confirm that a package is supported for the intended workload rather than
-  inferring support from inclusion.
-- Keep KubeVirt on packaged N or N+1 during its normal support window; do not
-  assume LTSS coverage.
-- Do not infer external-kernel-module presence from a kernel taint bit.
-- Revalidate CPU mitigation behavior after a service-pack upgrade because
-  `Auto` is not a fixed parameter set.
-- Confirm repository and installed-package reality whenever release prose and
-  package comparisons diverge.
+## Virtualization and support boundaries
+
+- SLES 16.0 guests need x86-64-v2 or newer and may crash at boot with older QEMU
+  CPU models. Use `-cpu host` on a host meeting that baseline.
+- SLES 15 SP6 libvirt 10.0 defaults to modular daemons. To return to the monolithic
+  setup, disable the individual daemons and enable `libvirtd`.
+- SP7 removes split SEV firmware files `ovmf-x86_64-sev-code.bin` and
+  `ovmf-x86_64-sev-vars.bin`; update pinned paths to `ovmf-x86_64-sev.bin`.
+- Leap 16.0's kernel includes TDX support while its release notes still list QEMU
+  and libvirt integration as pending. The SLES 16.0 virtualization stack includes
+  both integrations for TDX confidential guests.
+- SLE HA 16 ships Pacemaker 3 and Corosync 3 with individually packaged fence
+  agents. Provision each required agent; read-write GFS2 is available only with SLE HA.
+- SLES 16.0's filesystem-based HA solution for ENSA1 and ENSA2 central services
+  is outside support. Its `mcphost` package is a technology preview with no default
+  permissions; configure required permissions and a model connection before use.
+
+## Inspection and diagnostics
+
+- Install `lifecycle-data-openSUSE` and run `zypper lifecycle` on Leap 15.6 to find
+  installed packages that are no longer maintained.
+- On SLES 15 SP6, `zypper search-packages` searches even disabled modules and is
+  available to RMT-registered clients.
+- Use `osdiff` to compare source package versions in Leap 16.1, Leap 16.0, and
+  Tumbleweed against upstream, filter changes since Leap 16.0, or export JSON or CSV.
+- Kdump starts disabled on SLES 16.0. Enable and verify it where needed; configure
+  `KDUMP_CRASHKERNEL` and `KDUMP_UPDATE_BOOTLOADER` in `/etc/sysconfig/kdump`.
+- For Slurm 24.11, if using `slurmdbd`, upgrade and start it before dependent clusters,
+  start the primary before the backup for database conversion, and rebuild all SPANK plugins.
+  Use `slurmd -C` for autodetected GPUs and `slurmdbd -u` to check whether a restart
+  will trigger database conversion.

@@ -1,139 +1,275 @@
 # Ecosystem libraries and tooling
 
-## Coroutines and Flow
+## Serialization: compatibility and polymorphism
 
-Coroutines 1.10 adds the terminal predicates `Flow.any`, `Flow.all`, and `Flow.none`.
+### Serialization race fix in Kotlin 2.3.10
 
-```kotlin
-val hasErrors = events.any { it.isError }
-```
+(release-catalogs) Upgrade from Kotlin 2.3.0 to 2.3.10 for the fix to a rare race condition involving `kotlinx.serialization`. [KT-83984](https://youtrack.jetbrains.com/issue/KT-83984)
 
-Coroutines 1.9 adds `Flow<T>.chunked(size: Int)`, emitting lists of consecutive upstream values.
+### Stable JSON APIs in kotlinx.serialization 1.10.0
 
-```kotlin
-val pages: Flow<List<Record>> = records.chunked(100)
-```
+(ecosystem-changelogs) Drop the experimental opt-in where it was used only for `decodeEnumsCaseInsensitive`, `allowTrailingComma`, `allowComments`, `prettyPrintIndent`, `@EncodeDefault` and its modes, `JsonUnquotedLiteral`, unsigned `JsonPrimitive` overloads, or JSON DSL overloads that take `Nothing?`. [API stabilization](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#stabilization-of-apis)
 
-`limitedParallelism` accepts an optional view name for diagnostics, and closeable dispatchers implement `AutoCloseable`. Close a view with `use` when its backing dispatcher is closeable.
+### Stable descriptor APIs
 
-```kotlin
-val parser = Dispatchers.Default.limitedParallelism(2, "parser")
-executor.asCoroutineDispatcher().use { dispatcher ->
-    runBlocking(dispatcher) { doWork() }
-}
-```
+(ecosystem-changelogs) In kotlinx.serialization 1.8.0, most `SerialDescriptor` APIs and builders are stable. `PolymorphicKind` still requires opt-in, and `@SealedSerializationApi` marks APIs intended for callers whose implementations are reserved by the library. [Descriptor stabilization](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#stabilization-of-serialdescriptor-api-and-sealedserializationapi-annotation)
 
-Coroutines 1.8 changes `runTest`'s default whole-test timeout to 60 seconds. Pass `timeout` on a test or set the JVM-wide `kotlinx.coroutines.test.default_timeout` system property to a duration such as `10s`.
+### Registering sealed branches in open polymorphic hierarchies
 
-```kotlin
-runTest(timeout = 30.seconds) { exerciseSubject() }
-```
+(ecosystem-changelogs) In kotlinx.serialization 1.10.0, use `subclassesOfSealed` in a `SerializersModule` polymorphic registration to register the known subclasses of a sealed branch. This is useful when the root is an interface and several of its branches are sealed. [Polymorphism changes](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#polymorphism-improvements)
 
-Starting with 1.8, `delay(Duration)` rounds positive sub-millisecond values up to one millisecond instead of down to zero.
+### JSON discriminator collisions
 
-Coroutines 1.10 moves direct debug-agent references from `kotlinx.coroutines.debug.AgentPremain` to `kotlinx.coroutines.debug.internal.AgentPremain` while reorganizing debug and core artifacts.
+(ecosystem-changelogs) In kotlinx.serialization 1.10.0, encoding throws `SerializationException` when a transformed property name collides with the class discriminator. Collision checks also cover `ClassDiscriminatorMode.ALL_JSON_OBJECTS` and serializers supplied by `polymorphicDefaultSerializer`. Decoding permits the conflicting key in both open and sealed polymorphic hierarchies. [Polymorphism changes](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#polymorphism-improvements)
 
-## Serialization JSON behavior
+### Contextual serializer lookup for interfaces
 
-Serialization 1.10 stabilizes `decodeEnumsCaseInsensitive`, `allowTrailingComma`, `allowComments`, and `prettyPrintIndent`; `@EncodeDefault`, `JsonUnquotedLiteral`, unsigned `JsonPrimitive` constructors, and JSON DSL `Nothing?` overloads are also stable.
+(ecosystem-changelogs) From kotlinx.serialization 1.7.0, `module.serializer<SomeInterface>()` checks for a contextual registration first when `SomeInterface` is non-sealed. With no registration it falls back to `PolymorphicSerializer`. [Interface serializer lookup](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#important-change-priority-of-polymorphicserializer-for-interfaces-during-call-to-serializer-function)
 
-Serialization APIs are marked for Kotlin 2.3's return-value checker. When enabled, discarding results such as `Json.encodeToString(...)` can warn.
+### Keeping a generated serializer alongside a custom one
 
-Serialization 1.8 adds `@JsonIgnoreUnknownKeys`, allowing unknown keys only for an annotated class while leaving the containing `Json` instance's policy unchanged.
+(ecosystem-changelogs) With kotlinx.serialization 1.7.2 and Kotlin 2.0.20 or later, put `@KeepGeneratedSerializer` beside `@Serializable(with = MySerializer::class)` on the class. The custom serializer can delegate to `MyType.generatedSerializer()` when it needs the plugin-generated behavior. [Generated serializer retention](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#keeping-generated-serializers)
 
-```kotlin
-@Serializable
-@JsonIgnoreUnknownKeys
-data class Envelope(val value: String)
-```
+### Unused serialization results
 
-Serialization 1.10 detects class-discriminator conflicts caused by naming strategies, `ClassDiscriminatorMode.ALL_JSON_OBJECTS`, or polymorphic default serializers and throws `SerializationException` during encoding. Decoding accepts a payload key that collides with the discriminator for sealed and open hierarchies. `MissingFieldException.serialName` reports the class whose required field was missing.
+(ecosystem-changelogs) With Kotlin 2.3's unused return value checker enabled, kotlinx.serialization 1.10.0 reports unused results from calls such as `Json.encodeToString(...)`. [Return value checker support](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#readiness-for-return-value-checker)
 
-`SerialDescriptor`, `SerialKind`, and most descriptor builders are stable as of serialization 1.8; `PolymorphicKind` remains experimental. `@SealedSerializationApi` marks public descriptor APIs that are stable to consume but still require opt-in to implement or inherit.
+### Serial name on missing-field errors
 
-Serialization 1.8.1 permits nullable type arguments in `JsonTransformingSerializer`.
+(ecosystem-changelogs) Read `MissingFieldException.serialName` in kotlinx.serialization 1.10.0 to identify the serial name of the type whose required fields were missing. [Exception change](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#general-improvements)
 
-## Serialization time, UUID, and I/O
+## Serialization: formats, streams, and custom serializers
 
-Serialization 1.9 requires Kotlin 2.2 and provides a default string `InstantSerializer` for `kotlin.time.Instant` plus component-form `InstantComponentSerializer`.
+### Serializing `kotlin.time.Instant`
 
-```kotlin
-@Serializable
-data class Event(
-    @Serializable(with = InstantComponentSerializer::class)
-    val occurredAt: Instant,
-)
-```
+(ecosystem-changelogs) Use kotlinx.serialization 1.9.0 with Kotlin 2.2 or later to serialize `kotlin.time.Instant`. The default serializer uses the instant's string representation. Select `@Serializable(with = InstantComponentSerializer::class)` on a property to encode its components. [Instant serializers](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#add-kotlintimeinstant-serializers)
 
-Serialization 1.7.2 supplies `Uuid.serializer()` for common `kotlin.uuid.Uuid`. With the Kotlin 2.0.20 compiler plugin, annotate UUID properties with `@Contextual`; Kotlin 2.1 can supply the serializer automatically.
+### Nullable types in JSON transforming serializers
+
+(ecosystem-changelogs) Starting with kotlinx.serialization 1.8.1, the type argument to `JsonTransformingSerializer` can be nullable. For example, `JsonTransformingSerializer<String?>` can delegate to `String.serializer().nullable`. [Serializer changes](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#improvements)
+
+### JSON streams with kotlinx-io
+
+(ecosystem-changelogs) Add the `kotlinx-serialization-json-io` artifact, available from 1.7.1, to use `Json.encodeToSink`, `Json.decodeFromSource`, and `Json.decodeSourceToSequence` with kotlinx-io. The sequence API decodes multiple values lazily. [kotlinx-io integration](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#add-integration-with-a-kotlinx-io-library)
+
+### Reading large JSON strings in chunks
+
+(ecosystem-changelogs) Custom deserializers can use `ChunkedDecoder` to consume a JSON string incrementally. This interface is available on decoders for string and stream inputs. [Chunked decoding](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#ability-to-read-buffered-huge-strings-in-custom-json-deserializers)
+
+### Nullable keys and values in ProtoBuf maps
+
+(ecosystem-changelogs) Kotlinx.serialization 1.8.1 can encode null map keys and values in ProtoBuf. Declare the nullable type arguments in the Kotlin model, for example `Map<String?, Int?>`. [ProtoBuf changes](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#improvements)
+
+### ProtoBuf `oneof` fields
+
+(ecosystem-changelogs) Annotate the property for a ProtoBuf `oneof` with `@ProtoOneOf` and model its alternatives as serializable sealed subtypes. Put each wire field number on its alternative's payload property. [ProtoBuf oneof](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#oneof-support-in-protobuf)
 
 ```kotlin
-@Serializable
-data class Row(@Contextual val id: Uuid)
-```
+import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.protobuf.ProtoNumber
+import kotlinx.serialization.protobuf.ProtoOneOf
 
-The `kotlinx-serialization-json-io` artifact added in 1.7.1 integrates `kotlinx-io` through `encodeToSink`, `decodeFromSource`, and lazy `decodeSourceToSequence`.
-
-## Serialization polymorphism and generated serializers
-
-Serialization 1.10 adds `subclassesOfSealed` to `SerializersModule`, allowing an abstract or interface root to register all known subclasses of a sealed branch at once.
-
-For a non-sealed interface, `SerializersModule.serializer<T>()` chooses a registered contextual serializer before falling back to `PolymorphicSerializer`. Runtime 1.7 requires a serialization compiler plugin of at least Kotlin 2.0.0-RC1 so runtime and generated code use the same lookup order.
-
-With serialization 1.7.2 and Kotlin 2.0.20 or newer, experimental `@KeepGeneratedSerializer` retains the plugin-generated serializer even when a custom serializer is declared. Retrieve it from the companion with `generatedSerializer()`.
-
-```kotlin
 @OptIn(ExperimentalSerializationApi::class)
-@KeepGeneratedSerializer
-@Serializable(with = PayloadSerializer::class)
-data class Payload(val value: String)
-
-val generated = Payload.generatedSerializer()
-```
-
-## Serialization CBOR and ProtoBuf
-
-Serialization 1.7.2 adds `@CborLabel`, key/value tag encoding and verification, definite-length encoding, and byte-string preference. Custom `CborEncoder` and `CborDecoder` implementations can read the active `CborConfiguration`. `Cbor.CoseCompliant` supplies a COSE preset, but canonical key sorting remains a separate responsibility.
-
-```kotlin
-val cbor = Cbor {
-    preferCborLabelsOverNames = true
-    useDefiniteLengthEncoding = true
-    alwaysUseByteString = true
+@Serializable
+sealed interface Contact {
+    @Serializable data class Email(@ProtoNumber(1) val address: String) : Contact
+    @Serializable data class Phone(@ProtoNumber(2) val number: String) : Contact
 }
-val cose = Cbor.CoseCompliant
+
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class Entry(@ProtoOneOf val contact: Contact)
 ```
 
-Serialization 1.8.1 encodes null keys and values in ProtoBuf maps. Serialization 1.7 adds experimental `@ProtoOneOf`, representing a Protocol Buffers `oneof` as a Kotlin sealed hierarchy.
+### CBOR settings for COSE
 
-## Ktor
+(ecosystem-changelogs) Kotlinx.serialization 1.7.2 adds `Cbor.CoseCompliant`, numeric labels via `@CborLabel` and `preferCborLabelsOverNames`, flags to encode and verify tags, `useDefiniteLengthEncoding`, and `alwaysUseByteString`. Apply any required canonical key ordering yourself. Custom serializers can read the settings through `CborEncoder` and `CborDecoder`. [CBOR configuration](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#cbor-feature-set-for-cose-compliance)
 
-Ktor 3 adds server-sent events, WebAssembly support, and expanded configuration capabilities.
+### HOCON-specific serializers
 
-OpenAPI support for Ktor Client and Server, a WebRTC client, and simplified dependency-injection usage are delivered capabilities rather than pending roadmap items.
+(ecosystem-changelogs) Use `HoconEncoder` and `HoconDecoder` in serializers that need to work with HOCON-specific values. The HOCON artifact supplies `ConfigMemorySizeSerializer` and `JavaDurationSerializer`. [HOCON serializers](https://github.com/Kotlin/kotlinx.serialization/blob/master/CHANGELOG.md#hoconencoder-and-hocondecoder-interfaces-and-hocon-specific-serializers)
 
-Ktor 3.4 adds Zstd to the compression plugin, duplex streaming for OkHttp, and structured-concurrency integration across the HTTP request lifecycle.
+## Coroutines, flows, tests, and debugging
 
-## Exposed
+### `stateIn` with an empty flow or a cancelled scope
 
-Exposed 1.0.0 is released. Its stable 1.x API promises no breaking changes until the next major version.
+(ecosystem-changelogs) In kotlinx.coroutines 1.10.2, the suspending `flow.stateIn(scope)` call no longer hangs when upstream completes without emitting or when the scope was already cancelled. [Coroutines 1.10.2](https://github.com/Kotlin/kotlinx.coroutines/blob/master/CHANGES.md#version-1102)
 
-R2DBC support is complete, providing reactive database connectivity. The reworked library also has a plugin for first-class IDE support.
+### Flow quantifiers
 
-## Koog
+(ecosystem-changelogs) Kotlinx.coroutines 1.10.0 adds `flow.any { ... }`, `flow.all { ... }`, and `flow.none { ... }` as terminal predicate checks on a `Flow`. [Coroutines 1.10.0](https://github.com/Kotlin/kotlinx.coroutines/blob/master/CHANGES.md#version-1100)
 
-Koog is an open-source Kotlin framework for agent systems built from predefined, reusable workflows and patterns.
+### Flow batching
 
-Koog 0.5 supports the Agent2Agent protocol and native ACP integration, allowing a custom Koog agent to connect to an IDE.
+(ecosystem-changelogs) Kotlinx.coroutines 1.9.0 adds `flow.chunked(size)`, which emits lists of upstream elements in batches of the specified size. [Coroutines 1.9.0 features](https://github.com/Kotlin/kotlinx.coroutines/blob/master/CHANGES.md#features)
 
-Koog 0.4 adds observability integrations, Ktor integration, native structured outputs, and an iOS target.
+### Cancellation cleanup for resumed continuations
 
-## IDE and editor tooling
+(ecosystem-changelogs) The `CancellableContinuation.resume` overload with `onCancellation` is stable in kotlinx.coroutines 1.9.0. The callback receives the cause, the undelivered value, and the coroutine context, so it can release a resource without capturing it. For example, `continuation.resume(resource) { _, undelivered, _ -> undelivered.close() }`. [Coroutines 1.9.0 API changes](https://github.com/Kotlin/kotlinx.coroutines/blob/master/CHANGES.md#deprecations-and-promotions)
 
-IntelliJ IDEA 2025.1 enables K2 analysis by default and reuses parts of the K2 compiler for code analysis.
+### Coroutine test timeout
 
-The official Kotlin language server and Visual Studio Code extension are pre-Alpha. Their initial capabilities include completion, navigation, inspections, quick fixes, Java interop, and project import.
+(ecosystem-changelogs) Since kotlinx.coroutines 1.8.0, `runTest` defaults to a 60-second timeout. Set `-Dkotlinx.coroutines.test.default_timeout=10s` on the test JVM to change the default across the suite. [Coroutines 1.8.0](https://github.com/Kotlin/kotlinx.coroutines/blob/master/CHANGES.md#version-180)
 
-## Release planning
+### Coroutine creation stack traces
 
-Since Kotlin 2.0, `2.x.0` language releases arrive about every six months and `2.x.20` tooling releases roughly three months later. Bug-fix `2.x.yz` releases have no fixed schedule, and language and tooling releases receive EAP builds. Plan version constraints around actual compatibility requirements rather than assuming every minor or patch release follows the same timing.
+(ecosystem-changelogs) Since kotlinx.coroutines 1.8.0, `DebugProbes` leaves creation stack traces disabled by default. Set `DebugProbes.enableCoroutineCreationStackTraces = true` when a debug session needs them. [Coroutines 1.8.0](https://github.com/Kotlin/kotlinx.coroutines/blob/master/CHANGES.md#version-180)
+
+### Coroutines debug agent packaging
+
+(ecosystem-changelogs) In kotlinx.coroutines 1.10.0, update direct references to `kotlinx.coroutines.debug.AgentPremain` to `kotlinx.coroutines.debug.internal.AgentPremain`. The `kotlinx-coroutines-debug` artifact no longer shades Byte Buddy. [Coroutines 1.10.0](https://github.com/Kotlin/kotlinx.coroutines/blob/master/CHANGES.md#version-1100)
+
+## Ktor networking and database access
+
+### Ktor WebAssembly target
+
+(conference-updates) Ktor 3 supports targeting WebAssembly. [Ktor release notes](https://blog.jetbrains.com/kotlin/2025/02/ktor-3-1-0-release/)
+
+### Ktor OpenAPI client, server, and generation support
+
+(language-roadmap) Ktor supports working with OpenAPI specifications in both client and server applications. [KTOR-8316](https://youtrack.jetbrains.com/issue/KTOR-8316)
+
+(release-catalogs) Ktor 3.4.0 can generate an OpenAPI specification for a server API. [Release announcement](https://blog.jetbrains.com/kotlin/2026/01/ktor-3-4-0-is-now-available/)
+
+### Ktor WebRTC client
+
+(language-roadmap) Ktor provides a WebRTC client for peer-to-peer connections. [KTOR-7958](https://youtrack.jetbrains.com/issue/KTOR-7958)
+
+### Zstandard response compression
+
+(release-catalogs) The Ktor 3.4.0 server Compression plugin supports the `zstd` content encoding. [Release announcement](https://blog.jetbrains.com/kotlin/2026/01/ktor-3-4-0-is-now-available/)
+
+### Duplex streaming with OkHttp
+
+(release-catalogs) The Ktor 3.4.0 OkHttp client engine supports duplex streaming, so the client can receive the response while it is still sending the request body. [Release announcement](https://blog.jetbrains.com/kotlin/2026/01/ktor-3-4-0-is-now-available/)
+
+### Structured concurrency for HTTP requests
+
+(release-catalogs) Ktor 3.4.0 integrates structured concurrency with the HTTP request lifecycle so request work can be scoped to that lifecycle. [Release announcement](https://blog.jetbrains.com/kotlin/2026/01/ktor-3-4-0-is-now-available/)
+
+### Android dexing with Ktor 3.2
+
+(release-catalogs) Ktor 3.2.2 fixes an Android D8 compatibility issue. Use that patch version if D8 fails to dex a Ktor 3.2 dependency because of the issue. [Release announcement](https://blog.jetbrains.com/kotlin/2025/07/ktor-3-2-0-is-now-available-2/)
+
+### R2DBC in Exposed 1.0
+
+(release-catalogs) Exposed 1.0 supports R2DBC for non-blocking database access. [Release announcement](https://blog.jetbrains.com/kotlin/2026/01/exposed-1-0-is-now-available/)
+
+## Koog integrations and agent behavior
+
+### Koog agents in IDEs via ACP
+
+(release-catalogs) Koog's native ACP integration lets an ACP-compatible IDE connect to a custom Koog agent. [Integration guide](https://blog.jetbrains.com/ai/2026/02/koog-x-acp-connect-an-agent-to-your-ide-and-more/)
+
+### Agent2Agent support in Koog 0.5.0
+
+(release-catalogs) Koog 0.5.0 supports the Agent2Agent (A2A) protocol for communication with other A2A-compatible agents. [Release announcement](https://blog.jetbrains.com/ai/2025/10/koog-0-5-0-is-out-smarter-tools-persistent-agents-and-simplified-strategy-design/)
+
+### Ktor integration in Koog 0.4.0
+
+(release-catalogs) Koog 0.4.0 adds a Ktor integration for deploying agents in a Ktor application. [Release announcement](https://blog.jetbrains.com/ai/2025/08/koog-0-4-0-is-out-observable-predictable-and-deployable-anywhere-you-build/)
+
+### Koog iOS target
+
+(release-catalogs) Koog 0.4.0 adds an iOS target for multiplatform projects that use Koog. [Release announcement](https://blog.jetbrains.com/ai/2025/08/koog-0-4-0-is-out-observable-predictable-and-deployable-anywhere-you-build/)
+
+### Native structured output in Koog 0.4.0
+
+(release-catalogs) Koog 0.4.0 can use a compatible model's native structured output to request data in a specified shape. [Release announcement](https://blog.jetbrains.com/ai/2025/08/koog-0-4-0-is-out-observable-predictable-and-deployable-anywhere-you-build/)
+
+## Kotlin IDE support
+
+### Multiplatform plugin availability and host support
+
+(conference-updates) The Kotlin Multiplatform plugin is available in both IntelliJ IDEA and Android Studio. [Plugin announcement](https://blog.jetbrains.com/kotlin/2025/05/kotlin-multiplatform-tooling-now-in-intellij-idea-and-android-studio/)
+
+(language-roadmap) The Kotlin Multiplatform IDE plugin now supports Windows and Linux hosts. [KMT-789](https://youtrack.jetbrains.com/issue/KMT-789)
+
+### Kotlin language server for VS Code
+
+(conference-updates) The official Kotlin extension for Visual Studio Code offered a pre-alpha build at KotlinConf 2025. It already supported basic project import and Java interoperability alongside completion, navigation, inspections, and quick fixes. [Kotlin language server](https://github.com/Kotlin/kotlin-lsp)
+
+## Kotlin Toolchain projects and IDE integration
+
+### Compiler and JDK requirements
+
+(compose-multiplatform-0.12.0) Kotlin Toolchain requires JDK 17 or newer to compile and Kotlin compiler 2.2.20 or newer. Use `settings.jvm.release` to target an older Java runtime.
+
+### Default tool and framework versions
+
+(compose-multiplatform-0.12.0) Kotlin Toolchain 0.12.0 defaults to Kotlin 2.4.10, JDK 25, JUnit Platform 6.1.3, KSP 2.3.11, Ktor 3.5.2, Spring Boot 4.1.0, DataFrame 1.0.0-rc01, and Kotlinx.rpc 0.10.3.
+
+### Updating the toolchain
+
+(compose-multiplatform-0.12.0) Run `kotlin update` in an existing project. For IDE support for the latest features, use IntelliJ IDEA 2026.2.1 or newer with the latest Kotlin Toolchain plugin.
+
+### Project-root-relative paths
+
+(compose-multiplatform-0.12.0) Prefix a local path with `//` to resolve it from the project root. Use it for module dependencies and other path fields such as `apply`.
+
+```yaml
+dependencies:
+  - //shared
+```
+
+### Wasm web applications
+
+(compose-multiplatform-0.12.0) Kotlin Toolchain can build a `wasm-js/app` module into a web app and fetch transitive npm dependencies from multiplatform libraries. Run it with `kotlin run` and customize `index.html` and other web resources as needed. [Wasm application guide](https://kotlin-toolchain.org/dev/user-guide/product-types/wasm-js-app/)
+
+### Compose previews in the IDE
+
+(compose-multiplatform-0.12.0) Use `androidx.compose.ui.tooling.preview.Preview` with the Android plugin to preview composables in Android modules and `kmp/lib` modules that target Android.
+
+### iOS run configurations
+
+(compose-multiplatform-0.12.0) In IntelliJ IDEA 2026.2.1 and later, use the iOS run configuration to select a device, set Xcode options, and choose Debug or Release.
+
+## Kotlin Toolchain publication
+
+### Multiplatform library publication
+
+(compose-multiplatform-0.12.0) Enable publishing on a Kotlin Toolchain `lib` to publish its common API, per-platform artifacts, sources, and module metadata for Gradle consumers. Publications include commonized and per-platform cinterop bindings and exclude Compose resources.
+
+```yaml
+product:
+  type: lib
+  platforms: [jvm, android, iosArm64, iosSimulatorArm64, wasmJs]
+
+settings:
+  publishing:
+    enabled: true
+    group: org.example
+    version: 1.0.0
+```
+
+### Publishing checksum defaults
+
+(compose-multiplatform-0.12.0) Publications generate MD5 and SHA-1 checksums by default and omit checksums for `.asc` signature files. Set the checksum list explicitly to include SHA-256 and SHA-512.
+
+```yaml
+settings:
+  publishing:
+    checksums: [md5, sha1, sha256, sha512]
+```
+
+## Kotlin Toolchain Hot Reload and MCP configuration
+
+### Compose Hot Reload from the command line
+
+(compose-multiplatform-0.12.0) Start an app with `kotlin run --compose-hot-reload-mode`. Use the DevTools menu’s **Restart the application** action to restart it.
+
+### Compose Hot Reload MCP configuration
+
+(compose-multiplatform-0.12.0) For a Kotlin Toolchain project, use the project’s wrapper to launch the MCP server from `mcp.json`.
+
+```json
+{
+  "mcpServers": {
+    "Compose Hot Reload": {
+      "command": "./kotlin",
+      "args": ["compose-hot-reload-mcp-server"]
+    }
+  }
+}
+```

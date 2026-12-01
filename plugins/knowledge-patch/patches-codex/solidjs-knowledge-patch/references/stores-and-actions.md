@@ -1,65 +1,100 @@
 # Stores, Actions, and Submissions
 
-## Action lifecycle
+## Store wrapping and mutable-store modifiers
 
-### Observe completion and processed results
+### Frozen values in stores
 
-Solid Router actions support `onComplete`, expose errors, and return fully
-processed responses. During navigation, clear only actions that have
-completed; do not discard an in-flight action merely because navigation
-started.
+Source batch: `2026-11-solid-js-release-notes`.
 
-### Preserve supplied names
+From 2.0.1, a store wraps and tracks frozen plain objects and arrays at the same granularity as unfrozen values. Use `createStore(value, { shallow: true })` to keep nested values plain.
 
-Both `action` and `createAsync` honor user-provided `name` values. An action
-applies a hashed form of the supplied name rather than assigning every action
-the fixed name `"mutate"`.
+### Keeping class instances out of store wrapping
 
-## Submissions and parameters
+From 2.0.3, `markRaw(MyClass)` from `solid-js` keeps instances of the class and its subclasses out of store wrapping. Use it for objects with private fields or their own subscriptions.
 
-### Import public types from the package surface
+```ts
+import { markRaw } from "solid-js";
 
-`Submission` is exported from the top level. `SearchParams` is also a public
-type. Its values may be optional, as may `Params` values, and search-parameter
-values can be arrays.
+class Counter {
+  #value = 0;
 
-`useParams()` supports the `in` operator, so membership checks can be used
-without working around its proxy behavior.
+  increment() {
+    return ++this.#value;
+  }
+}
 
-## Form bodies
+markRaw(Counter);
+```
 
-### Expect URL encoding by default
+### Batched modifiers for mutable stores
 
-Form actions use URL-encoded bodies by default. `URLSearchParams` is accepted
-when the encoding is not `multipart/form-data`; do not pass it for multipart
-form encoding.
+In Solid 1.4, pass a mutable store or nested mutable node to `modifyMutable` to apply a modifier such as `reconcile` in one batch.
 
-## Revalidation
+```ts
+import { createMutable, modifyMutable, reconcile } from "solid-js/store";
 
-### Represent no revalidation explicitly
+const state = createMutable({ user: { name: "Ada" } });
+modifyMutable(state.user, reconcile({ name: "Grace" }));
+```
 
-An empty string or an empty array means no revalidation. Preserve this
-distinction instead of treating those empty values as a request to revalidate
-everything.
+## Optimistic writes and transaction lifetime
 
-## Responses and redirects
+### Optimistic writes expire when the action settles
 
-### Handle `Response` objects
+Writes through `createOptimistic` or `createOptimisticStore` revert when the action settles, including on success. Refresh or write the source of truth to retain the result.
 
-Response helpers return `Response` objects. The legacy `cache` helper and
-`action` filter those results, so code using their processed output should not
-assume that a helper's raw return value passes through unchanged.
+### Optimistic store transactions
 
-When using the renamed query API, `query().handleResponse()` preserves
-headers.
+> **Prerelease (`solidjs-solid-releases-current`):** This guidance may change before stable release.
 
-### Forward absolute server-side redirects
+An async optimistic-store update holds its transaction open until the result settles, including when there are no readers. Bare optimistic writes and the arriving result join that transaction.
 
-Absolute redirects produced inside server-side `cache` calls are forwarded to
-the client. When migrating the data helper to `query`, preserve this redirect
-behavior rather than resolving the redirect only on the server.
+## Async stores, projections, and hydration
 
-### Retain every cookie on redirects
+### Pending stores returned by server derives
 
-SolidStart's newer redirect handling preserves multiple `Set-Cookie` headers.
-Do not collapse a redirect response to a single cookie value.
+In 2.0.4, a `createProjection` or derived `createOptimisticStore` callback can return a pending async store directly. SSR waits for that store, so `<Loading>` can show its fallback and stream the result once ready.
+
+### Synchronous derives after hydration
+
+Starting in 2.0.4, synchronous `createProjection` and `createOptimisticStore` derives that waited on a pending async source during SSR recompute against the hydrated source and follow later writes to it.
+
+### Seeds for client-sourced stores
+
+> **Prerelease (`solidjs-solid-releases-current`):** This guidance may change before stable release.
+
+Client-sourced stores stay pending during hydration until their first client result. Use `seedLoadingValue` to expose the seed as the initial committed value.
+
+### Reads from server projections
+
+> **Prerelease (`solidjs-solid-releases-current`):** This guidance may change before stable release.
+
+Pending server projections suspend on ordinary and symbol reads, membership checks, enumeration, and property descriptor reads. Once a projection rejects, ordinary property reads throw the original error.
+
+### Store reads during held transitions
+
+> **Prerelease (`solidjs-solid-releases-current`):** This guidance may change before stable release.
+
+`deep()` and `snapshot()` read the committed store view while a transition holds an async update, just like per-key reads. They can still see ordinary staged writes synchronously.
+
+## Action submissions, forms, and revalidation
+
+### Action completion and pending submissions
+
+Actions gained an `onComplete` hook in 0.15. From 0.15.2, navigation clears completed submissions while preserving pending ones. To follow an action bound with `.with(...)`, pass the bound action to `useSubmission`.
+
+### Form action body types
+
+Router forms default to URL encoding. An action can accept `URLSearchParams` for that encoding as of 0.15.4. Use `enctype="multipart/form-data"` when the action needs a `FormData` body, such as for a file upload.
+
+### Revalidation before a same-tick refetch
+
+From 0.16.2, `revalidate(key)` forces a cache miss synchronously. A `refetch()` called immediately afterward can fetch fresh data without awaiting the revalidation transition.
+
+### Skipping response-driven revalidation
+
+The `json` response helper forwards its `revalidate` option. From 0.14.9, an empty array or empty string opts out of revalidation.
+
+```ts
+return json({ saved: true }, { revalidate: [] });
+```

@@ -1,109 +1,206 @@
 # Administration and Desktop
 
-## Cockpit and administration
+## Package update models
 
-Leap 15.6 includes Cockpit but disables password login as `root`. Remove `root`
-from `/etc/cockpit/disallowed-users` and restart the socket only when direct root
-login is deliberately required:
+### Transactional Server operations
+
+Leap 15.6 (`leap-15.6`).
+
+The installer’s Transactional Server role requires at least 12 GB and mounts the Btrfs root read-only. Use `transactional-update` for package changes and reboot to activate the new snapshot. RPMs whose `%post` scripts write to `/var` or `/srv` are incompatible with this role.
 
 ```sh
-systemctl restart cockpit.socket
+transactional-update up
+transactional-update pkg in PACKAGE
+transactional-update pkg rm PACKAGE
 ```
 
-Leap 16 removes YaST for manual administration in favor of Cockpit. Its Leap
-modules cover subscriptions, repositories, and package installation/removal;
-the subscription and repository modules do not yet work for unprivileged users,
-and package removal has no system-usability safeguard. (leap-16.0-guide)
+Boot into the snapshot you want to keep and run `transactional-update rollback` to make it the default, or pass the target snapshot ID to `transactional-update rollback`.
 
-## Desktop sessions and applications
+The role updates and reboots daily by default between 03:30 and 05:00. Disable both actions with `systemctl disable --now transactional-update.timer rebootmgr.service`.
 
-KDE Plasma does not autostart IBus. Add `ibus-daemon -x` in System Settings,
-Startup and Shutdown, Autostart. (leap-15.6)
+### Transactional update availability
 
-Leap 16 installation offers Wayland desktop variants only. Install an
-Xorg-based environment afterward if required; X11 applications run through
-XWayland. Xfce's Wayland session is experimental and uses `gtkgreet` with
-`greetd`; the LXQt Wayland session is available only after installation.
+SLES 16 migration (`sles-16-migration`).
 
-`opensuse-welcome-launcher` selects `gnome-tour` or `plasma-welcome` instead of
-the old Qt 5 greeter. Remove the launcher from appliances and managed systems
-where no welcome application may appear.
+Use SLE Micro for hosts that require transactional updates. SLES 16 requires standard package updates.
 
-PipeWire replaces PulseAudio by default. Upgrades should migrate automatically,
-and `opensuse-migration-tool` supplies a post-migration script when they do not.
-When audio is still unavailable, also inspect the
-`wireplumber-video-only-profile` configuration.
+### Immutable Mode in the standard installer
 
-GNOME Software now handles online updates and detects transactional systems, so
-desktop workflows can distinguish those hosts. (16.0-rev-2026-08-04)
+Leap 16.1 (`2026-11-suse-linux-opensuse-release-notes`).
 
-The full `kde` pattern requires a Workstation Extension subscription and can
-block an SLES 15 SP7 upgrade without one. Finish the upgrade and then select the
-minimal pattern:
+Boot the regular Leap 16.1 installation image and select **Immutable Mode** in Agama 24 for a read-only root filesystem with snapshot-based `transactional-update` updates. Immutable Mode replaces standalone Leap Micro and shares Leap's release lifecycle and maintenance updates.
+
+### GNOME Software updates
+
+SLES 16.0 (`16.0-rev-2026-08-04`).
+
+GNOME Software supports online updates and detects transactional systems.
+
+## Administration and service configuration
+
+### Cockpit replaces YaST
+
+Leap 16.0 (`leap-16.0-guide`).
+
+Install the `cockpit` pattern for browser-based administration after YaST's removal. It includes `cockpit-packages` for searching, installing, and removing packages, while `cockpit-packagekit` can select individual packages to update.
+
+### systemd configuration defaults
+
+Leap 16.0 (`leap-16.0-guide`).
+
+The packaged main configuration files moved to `/usr`, where package-supplied drop-ins can override them. Use drop-ins under `/etc` for local settings, for example in `/etc/systemd/coredump.conf.d/`.
+
+### Overrides for defaults in `/usr/etc`
+
+SLES 16 migration (`sles-16-migration`).
+
+For services using this layout, place a complete override in `/etc` or use the service's `/etc` drop-in directory to augment the vendor defaults. A generated empty `/etc/ssh/sshd_config` can shadow the packaged file and disrupt SSH access.
+
+### Legacy service controls and cgroups
+
+Leap 16.0 (`leap-16.0-guide`).
+
+Use native systemd units and `systemctl` in place of SysV `init.d` scripts and `rc<service>` commands, which were removed. Workloads that rely on cgroup v1 must migrate to cgroup v2.
+
+### systemd 254 compatibility changes
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+`busctl capture` now writes pcapng, and `udevadm hwdb` is deprecated in favor of `systemd-hwdb`. Mount `/proc` before using `systemctl` in a chroot, review overlapping `hwdb` entries because `60-evdev.rules` now loads every matching modalias, and migrate `after-local` customizations to units for fresh deployments because only upgrades install the compatibility hook.
+
+### Encrypted systemd credentials
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+The systemd update adds support for encrypted and authenticated service credentials.
+
+### Effective limits in systemd
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+Use `EffectiveMemoryMax`, `EffectiveMemoryHigh`, and `EffectiveTasksMax` when inspecting the limits in effect for a session.
+
+### SAP tuning migration
+
+Leap 16.0 (`leap-16.0-guide`).
+
+`saptune` replaces `sapconf` and applies base tuning when no SAP Notes or Solutions are already selected.
+
+### Default tuning daemon
+
+SLES 16.0 (`sles-16-release-notes`).
+
+The `tuned` package is installed by default on SLES 16.0 and can apply system tuning dynamically.
+
+### Fleet automation without Salt RPMs
+
+SLES 16 migration (`sles-16-migration`).
+
+SLES 16 hosts can be managed with Ansible or Multi-Linux Manager. Multi-Linux Manager uses Salt internally, while the SLES 16 distribution drops the Salt RPMs.
+
+### WBEM removal
+
+SLES 16 migration (`sles-16-migration`).
+
+SLES 16 drops WBEM support, previously provided by the SBLIM packages. Replace WBEM-dependent monitoring and inventory integrations before migrating.
+
+### Prometheus removal
+
+SLES 16.0 (`16.0-rev-2026-08-04`).
+
+SLES 16.0 removed its previously shipped unsupported Prometheus package.
+
+## Desktop sessions and access
+
+### Desktop sessions in the installer
+
+Leap 16.0 (`leap-16.0-guide`).
+
+The installer offers Wayland desktop variants only. Its experimental Xfce session uses `gtkgreet` with `greetd`, and the LXQt Wayland session and Xorg-based desktops can be installed manually after setup.
+
+### Desktop welcome launcher
+
+Leap 16.0 (`leap-16.0-guide`).
+
+`opensuse-welcome-launcher` starts the desktop-specific greeter, such as `gnome-tour` or `plasma-welcome`. Remove the launcher package to suppress the greeter on managed systems.
+
+### PipeWire migration
+
+Leap 16.0 (`leap-16.0-guide`).
+
+Upgrades should replace PulseAudio with PipeWire automatically, and the migration tool has a post-migration script for systems that miss the switch. If audio is missing, check whether `wireplumber-video-only-profile` is installed.
+
+### IBus autostart in KDE Plasma
+
+Leap 15.6 (`leap-15.6`).
+
+IBus needs a manual autostart entry under Plasma. In System Settings → Startup and Shutdown → Autostart, choose **Add Application** and enter `ibus-daemon -x`.
+
+### X11 forwarding across byte orders
+
+SLES 15 SP6 (`sles-15-sp6-release-notes`).
+
+The X.Org and Xwayland defaults reject byte-swapped clients, which can break forwarding X11 over SSH between hosts with different byte orders. [X11 byte-swapping configuration](https://documentation.suse.com/sles/15-SP6/single-html/SLES-deployment/#adm-ssh-x-byte-swapping)
+
+### KDE pattern after migration
+
+SLES 15 SP7 (`sles-15-sp7-release-notes`).
+
+The full `kde` pattern requires a Workstation Extension subscription and can block migration when the subscription is missing. Finish the upgrade, then switch to `kde_minimal` on systems without that subscription.
 
 ```sh
 zypper rm -t pattern kde
 zypper in -t pattern kde_minimal
 ```
 
-## systemd and cgroups
+### FreeRDP 2 package option
 
-Leap 16 ships main systemd configuration under `/usr`; local `/etc` files and
-drop-ins such as `/etc/systemd/coredump.conf.d/*.conf` take precedence. Copy a
-default into `/etc` before editing when needed, and remove the `/etc` override to
-restore the package default.
+SLES 15 SP7 (`sles-15-sp7-release-notes`).
 
-SLES 15 SP6 moves systemd from 249 to 254. It adds encrypted/authenticated
-credentials and raises the `/dev` and `/tmp` inode limits to one million.
-Compatibility changes include:
+At SP7 GA, `freerdp` moves to 3.10.3. The separate `freerdp2` package provides 2.11.7 for clients that require the 2.x series.
 
-- `busctl capture` writes `pcapng`.
-- `udevadm hwdb` is deprecated; use `systemd-hwdb`.
-- `systemctl` warns in chroots without `/proc`.
-- All matching `modalias` patterns can contribute hardware-database properties.
-- `after-local` is removed except for upgrade-created compatibility paths.
+### Caps Lock setting removal
 
-SLES 15 SP6 defaults to unified cgroup v2 but still permits a boot option for
-hybrid mode. Use of v1 controls such as `cpu.rt_quota_us`, `cpuset.*`,
-`freezer.state`, older `memory.*` attributes, and `/proc/cgroups` emits
-deprecation messages. Leap 16 supports only cgroup v2.
+SLES 15 SP7 (`sles-15-sp7-release-notes`).
 
-Query `EffectiveMemoryMax`, `EffectiveMemoryHigh`, and `EffectiveTasksMax` to
-obtain inherited effective systemd session limits directly.
+`/etc/sysconfig/keyboard` no longer honors `KBD_DISABLE_CAPS_LOCK`. Remove reliance on that variable from keyboard provisioning.
 
-## Files, users, and host settings
+### Desktop product and remote access
 
-Leap 16 mounts `/tmp` as `tmpfs`; it does not survive reboot. Move persistent
-work state elsewhere.
+SLES 16 migration (`sles-16-migration`).
 
-With `USERGROUPS_ENAB` in `/usr/etc/login.defs`, newly created Leap 16 users get
-a same-named primary group rather than `users`, including after upgrades that
-did not override `/etc/login.defs`. Audit `@users` policy and home-directory
-group ownership. If a home uses no other group, convert it with:
+SLES 16.0 includes a minimal GNOME desktop, and the separate Enterprise Desktop product is outside the 16.0 plan. Migrate VNC-based desktop access and screen sharing to RDP because the VNC server was dropped.
 
-```sh
-chgrp -R myuser "$HOME"
-```
+### Removed desktop toolkits
 
-SLES 16 applies `/etc/hostname` literally rather than stripping the domain from
-an FQDN. Prefer an unqualified hostname to avoid application-specific surprises.
+SLES 16 migration (`sles-16-migration`).
 
-The `tuned` package and dynamic tuning daemon are installed by default. Inspect
-the service and selected profile whenever deployment policy must control tuning.
-The later SLES 16.0 revision also centralizes kernel hardening in a `tuned`
-profile, so compliance automation must account for the profile rather than
-assuming every hardening control is independent.
+SLES 16 drops GTK2, Qt5, and wxWidgets. Plan migrations of affected applications to a shipped toolkit such as GTK4 or Qt6.
 
-## SAP tuning and Kdump
+### Local graphical display
 
-Leap 16 replaces `sapconf` with `saptune`. When no SAP Notes or Solutions were
-selected, `saptune` receives a base tuning automatically; migrate automation and
-assumptions that invoke `sapconf`.
+SLES 16.0 (`sles-16-release-notes`).
 
-SLES 15 SP6 Kdump directories use `YYYY-MM-DD-HH-MN`, not
-`YYYY-MM-DD-HH:MN`; update parsers and retention jobs.
+SLES 16.0 removes the Xorg server and uses Wayland for graphical sessions. X11 applications can still run through XWayland.
 
-With the YaST Kdump module removed in SLES 16, set `KDUMP_CRASHKERNEL` and
-`KDUMP_UPDATE_BOOTLOADER` in `/etc/sysconfig/kdump`. Use `kdumptool` to verify
-settings and update the boot loader, or disable Kdump by removing its
-`crashkernel` boot-loader settings.
+### HPLIP removal
+
+SLES 16.0 (`16.0-rev-2026-08-04`).
+
+SLES 16.0 removed HPLIP.
+
+## Desktop application compatibility
+
+### Steam and 32-bit execution
+
+Leap 16.0 (`leap-16.0`); Leap 16.0 (`leap-16.0-guide`).
+
+Leap 16.0 disables 32-bit x86 (`ia32`) support by default. Enable it manually to run Steam, which still depends on 32-bit libraries. [Steam documentation](https://en.opensuse.org/Steam)
+
+The Steam RPM was removed from Non-OSS. Install Steam via Flatpak, install `grub2-compat-ia32`, and reboot to enable 32-bit execution. SELinux users may also need `selinux-policy-targeted-gaming`.
+
+### Wine packaging
+
+Leap 16.0 (`leap-16.0-guide`).
+
+Leap 16.0 ships Wine 10.10 only in the WoW64 flavor. The release notes point to Flatpak for workflows that need a different build for 32-bit execution.

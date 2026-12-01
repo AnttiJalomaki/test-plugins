@@ -1,58 +1,33 @@
 # API and SDK Contracts
 
-Use this reference for public-client PKCE, the Python asynchronous client, Go
-package organization, and the published API specification.
+## Runtime requirements and detection
 
-## Node.js public-client PKCE
+### Node.js runtime requirements
 
-Browser, mobile, and CLI clients can initialize `WorkOS` with only a client ID;
-they do not need to embed an API key. `getAuthorizationUrlWithPKCE` returns the
-authorization URL and verifier together. Store the verifier in secure
-platform-specific storage that survives restarts and provide it when exchanging
-the returned code.
+The Node SDK README specifies Node.js 20 or later.
 
-```ts
-import { WorkOS } from '@workos-inc/node';
+Upgrade the runtime to Node.js 22.11 or later before installing the v9 SDK.
 
-const workos = new WorkOS({ clientId: 'client_...' });
-const { url, codeVerifier } =
-  await workos.userManagement.getAuthorizationUrlWithPKCE({
-    provider: 'authkit',
-    redirectUri: 'myapp://callback',
-    clientId: 'client_...',
-  });
+### Bun and Deno runtime detection
 
-const tokens = await workos.userManagement.authenticateWithCode({
-  code: authorizationCode,
-  codeVerifier,
-  clientId: 'client_...',
-});
-```
+In v12.1.0, the SDK detects Bun and Deno before Node.js, including when those runtimes expose Node compatibility APIs. [Release change](https://github.com/workos/workos-node/issues/1744)
 
-Confidential clients may use the same methods after initializing WorkOS with an
-API key. Their code exchange sends both the client secret and verifier.
+## Backend clients and package configuration
 
-## Python asynchronous client
+### Python synchronous and asynchronous clients
 
-`AsyncWorkOSClient` provides asyncio support for a subset of Python SDK
-methods. Configure it with the same API key and client ID used by the
-synchronous client.
+The `workos` package accepts `api_key` and `client_id` in both client constructors. `AsyncWorkOSClient` provides asyncio support for a subset of SDK methods.
 
 ```python
-from workos import AsyncWorkOSClient
+from workos import AsyncWorkOSClient, WorkOSClient
 
-workos_client = AsyncWorkOSClient(
-    api_key="sk_1234", client_id="client_1234"
-)
+sync_client = WorkOSClient(api_key="sk_...", client_id="client_...")
+async_client = AsyncWorkOSClient(api_key="sk_...", client_id="client_...")
 ```
 
-## Go v6 packages
+### Go v6 package-scoped clients
 
-The Go SDK is divided into focused packages beneath
-`github.com/workos/workos-go/v6/pkg`, including `sso`, `directorysync`,
-`usermanagement`, `auditlogs`, `organizations`, and `webhooks`. Each package
-offers package-level functions backed by a default client and a `Client` type
-for custom configuration.
+Install with `go get -u github.com/workos/workos-go/v6` and import feature packages under `github.com/workos/workos-go/v6/pkg/`, such as `usermanagement`, `auditlogs`, `organizations`, and `webhooks`. Each package has a default client configured through package functions and a `Client` type for custom configuration.
 
 ```go
 package main
@@ -63,14 +38,49 @@ import (
 )
 
 func main() {
-    sso.Configure("<WORKOS_API_KEY>", "<CLIENT_ID>")
-    directorysync.SetAPIKey("<WORKOS_API_KEY>")
+    sso.Configure("sk_...", "client_...")
+    directorysync.SetAPIKey("sk_...")
 }
 ```
 
-## Published OpenAPI contract
+### Elixir and Rust backend SDKs
 
-The API contract is an OpenAPI 3.1.1 YAML document at
-`spec/open-api-spec.yaml` in the `workos/openapi-spec` repository. That
-repository also provides `scripts/postman` tooling to generate Postman
-collections from the specification.
+Use the official `workos-elixir` or `workos-rust` client for an Elixir or Rust backend. [Elixir SDK](https://workos.com/docs/sdks/elixir) · [Rust SDK](https://workos.com/docs/sdks/rust)
+
+### Java SDK name
+
+The Java SDK guide lists the library as `workos-kotlin`. [Java SDK](https://workos.com/docs/sdks/java)
+
+### Laravel backend SDK
+
+For a Laravel backend, use the framework-specific `workos-php-laravel` library. [Laravel SDK](https://workos.com/docs/sdks/laravel)
+
+## Framework and mobile SDK selection
+
+### AuthKit for Astro and React Router
+
+Astro and React Router have dedicated AuthKit SDKs, listed as `authkit-astro` and `authkit-react-router`. [Astro SDK](https://workos.com/docs/sdks/authkit-astro) · [React Router SDK](https://workos.com/docs/sdks/authkit-react-router)
+
+### Native mobile SDKs
+
+The official mobile libraries are `workos-android` for Android and `workos-ios` for iOS. [Android SDK](https://workos.com/docs/sdks/android) · [iOS SDK](https://workos.com/docs/sdks/ios)
+
+### AuthKit framework and platform integrations
+
+TanStack Start has a server-first AuthKit SDK, and Laravel Cloud has a prebuilt AuthKit starter kit. AuthKit is the default authentication provider for Convex and can be configured as a third-party auth provider for Supabase.
+
+### AuthKit CLI setup
+
+Run the CLI to start an AuthKit integration.
+
+```bash
+npx workos@latest
+```
+
+## API contract and tooling
+
+### Published OpenAPI contract
+
+The API contract is published as OpenAPI 3.1.1 YAML. The repository includes scripts for generating Postman collections under `scripts/postman/`. [spec/open-api-spec.yaml](https://github.com/workos/openapi-spec/blob/main/spec/open-api-spec.yaml)
+
+Source batches: `api-and-sdk-contracts`, `node-sdk-releases`, `2026-10-workos-workos-node-release-notes`, `workos-docs-sdks-current`, `product-changelog`.

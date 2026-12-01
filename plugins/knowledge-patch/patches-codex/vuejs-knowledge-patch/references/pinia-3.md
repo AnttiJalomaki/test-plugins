@@ -1,69 +1,98 @@
 # Pinia 3 and 4
 
-## Pinia 3 package requirements
+## Package requirements and Devtools
 
-### Require TypeScript 4.5 or newer (since 3.0.0)
+### TypeScript 4.5 minimum
 
-Pinia 3 declarations use TypeScript's native `Awaited` type. Projects that
-compile those declarations therefore need TypeScript 4.5 or newer.
+*Source: `3.0.0`.*
 
-### Account for ESM package metadata (since 3.0.0)
+Pinia 3.0 requires TypeScript 4.5 or later because its declarations use the built-in `Awaited` utility type.
 
-Pinia 3 declares `"type": "module"` while continuing to ship CommonJS
-distribution files. Do not mistake the metadata change for removal of its CJS
-distribution.
+### ESM package metadata and CommonJS builds
 
-### Supply Devtools for IIFE builds (since 3.0.0)
+*Source: `3.0.0`.*
 
-The standalone IIFE build no longer bundles Vue Devtools because of its size.
-Include Devtools separately in IIFE workflows that rely on it.
+Pinia declares `"type": "module"` in `package.json` and continues to ship CommonJS builds in `dist`.
 
-## Pinia 4 migration
+### ESM-only packaging and Devtools installation
 
-### Move consumers to ESM and install Devtools (since 4.0.3)
+*Source: `4.0.3`.*
 
-Pinia 4 is ESM-only and uses `@vue/devtools-api` v8, which must be installed
-alongside Pinia. Move CommonJS-only tooling to an ESM-capable path first.
+Pinia 4 ships as ESM only. Install `@vue/devtools-api` v8 alongside it.
 
 ```sh
-pnpm add pinia@^4 @vue/devtools-api@^8
+npm install pinia@4 @vue/devtools-api@8
 ```
 
-### Treat `storeToRefs()` as a selective conversion (since 4.0.3)
+### Vue Devtools with the IIFE build
 
-`storeToRefs()` no longer fails when a store exposes nullish values. It omits
-those entries and diagnoses properties that cannot be converted. Code must not
-assume every enumerable store key appears in the returned refs.
+*Source: `3.0.0`.*
 
-### Use the public injection key (since 4.0.3)
+Load Vue Devtools separately when you use it with the IIFE build. The bundle no longer includes it.
 
-Use the exported `piniaSymbol` for custom integrations instead of depending on
-an internal injection key.
+### TypeScript package exports
 
-```ts
+*Source: `4.0.3`.*
+
+The `types` condition in package exports was restored in `pinia@4.0.1`, `@pinia/testing@2.0.1`, and `@pinia/nuxt@1.0.1`.
+
+### Nuxt 5 compatibility
+
+*Source: `4.0.3`.*
+
+`@pinia/nuxt@1.0.2` declares compatibility with Nuxt 5.
+
+### Writable getters in Vue Devtools
+
+*Source: `4.0.3`.*
+
+You can edit a store getter in Vue Devtools when it is a computed ref with a setter.
+
+## Store access, subscriptions, and hot updates
+
+### Public `piniaSymbol`
+
+*Source: `4.0.3`.*
+
+Pinia exports `piniaSymbol` as the Vue injection key for the Pinia instance. A component under an app that has installed Pinia can use it with `inject()`.
+
+```vue
+<script setup lang="ts">
+import { inject } from 'vue'
 import { piniaSymbol } from 'pinia'
+
+const pinia = inject(piniaSymbol)
+</script>
 ```
 
-## Hydration behavior
+### Nullish properties in `storeToRefs()`
 
-### Preserve `skipHydrate()` on non-plain objects (since 4.0.3)
+*Source: `4.0.3`.*
 
-`shouldHydrate()` respects a `skipHydrate()` marker on non-plain objects. Mark
-client-only objects explicitly when their server state must not be applied.
+`storeToRefs()` skips store properties that are themselves `null` or `undefined`.
 
-```ts
-import { skipHydrate } from 'pinia'
+### Repeated store subscriptions
 
-const localCache = skipHydrate(new Map<string, string>())
-```
+*Source: `4.0.3`.*
 
-### Replace collection contents during hydration (since 4.0.3)
+Passing the same callback to `$subscribe()` twice now avoids creating a duplicate watcher.
 
-Hydrating reactive `Set` or `Map` state replaces the existing collection
-contents with incoming state rather than unioning both collections. Verify any
-logic that previously expected local and server entries to merge.
+### Setup-store state during hot updates
 
-## Nuxt compatibility
+*Source: `4.0.3`.*
 
-`@pinia/nuxt` 1.0.2 explicitly supports Nuxt 5. Use that release when moving a
-Pinia-backed application to Nuxt 5 (since 4.0.3).
+Properties added to setup-store refs at runtime survive hot updates.
+
+## Store hydration
+
+### Hydration markers on non-plain objects
+
+*Source: `4.0.3`.*
+
+`shouldHydrate()` now honors `skipHydrate()` on non-plain objects such as collection instances. A marked object keeps its client-side state during hydration.
+
+### Reactive collections during SSR hydration
+
+*Source: `4.0.3`.*
+
+Hydrating a reactive `Set` or `Map` replaces its contents with the server state. Entries present only in the client defaults are discarded.

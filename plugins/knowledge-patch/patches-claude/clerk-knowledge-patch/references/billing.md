@@ -1,103 +1,110 @@
 # Billing
 
-## Service and Stripe boundaries
+## Payment setup, catalogs, and entitlement checks
 
-Clerk uses Stripe only as a payment processor. Clerk Plans and Subscriptions are
-not Stripe Billing objects, though payment and customer records appear in
-Stripe. A Stripe account cannot already be linked to another platform, and
-development and production need separate accounts.
+### Stripe account setup and records
 
-Billing is USD-only, is not a merchant of record, and has no native refund,
-tax/VAT, or 3D Secure confirmation support. It is unavailable in Brazil, India,
-Malaysia, Mexico, Singapore, and Thailand. A refund issued in Stripe does not
-change Clerk's income or MRR calculations.
+Connect an existing Stripe account only if it is free of other platform connections, and use a separate account for production. Payments and customer records appear in Stripe, while the billing catalog and subscriptions live in the billing dashboard. Issue refunds in Stripe and reconcile them separately for income and MRR reporting.
 
-## Payers, the default Plan, and visibility
+### Payment availability
 
-User and Organization Plans can coexist. Enabling Billing assigns every new
-user or Organization the free default Plan. Cancellation, non-payment, or a
-paid-Plan downgrade returns the payer to it. The default cannot be replaced,
-but its name, slug, and visibility can change. `Publicly available` determines
-whether a Plan or Feature appears in `<PricingTable />`, `<UserProfile />`, or
-`<OrganizationProfile />`.
+All charges are in USD, including charges through non-US Stripe accounts. Handle taxes and VAT separately and arrange your own merchant-of-record coverage if needed. Cards that require 3D Secure or other additional confirmation prompt the customer to use another payment method. Billing is unavailable in Brazil, India, Malaysia, Mexico, Singapore, and Thailand.
 
-## Features gate Custom Permissions
+### User and organization plan catalogs
 
-When Billing is enabled on an instance with existing Custom Permissions, Clerk
-adds matching Features to the free Organization Plan to preserve access. A
-Permission such as `org:teams:manage` appears in tokens and API responses and
-passes `has()` only while the active Plan contains the `teams` Feature; otherwise
-it fails even if assigned to the member.
+An application can sell to both users and organizations. In **Subscription plans**, choose **Plans for Users** or **Plans for Organizations**, configure monthly and optional annual pricing, and add features. Turn off **Publicly available** on a plan or feature to hide it from the embedded billing components.
 
-## Price-transition timing
+### Default free subscription
 
-- Free to paid activates and charges immediately only with no active
-  Subscription. If a canceled Subscription is still running, the new Plan is
-  upcoming until it ends.
-- Paid to paid starts after the current paid period.
-- Paid to free schedules the default Plan at the current period boundary.
+Billing assigns the default free plan to new users and organizations and returns subscribers to it when paid access ends after a downgrade, cancellation, or lapse. You can rename the free plan, change its slug, or hide it from the pricing table. It remains the default.
 
-## Free trials
+### Plan and feature authorization
 
-Only customers who have never paid and never used a trial qualify. A payment
-method is required by default; if that requirement is disabled, a customer
-without one is not charged automatically at expiry. Cancellation preserves
-access until the original trial end. An uncanceled trial charges the default
-payment method at expiry.
-
-Clerk sends `subscriptionItem.freeTrialEnding` and customer email three days
-before expiry, immediately for a shorter trial. Only active trials can be
-managed, and extensions must be 1–365 days.
-
-## Custom React checkout
-
-Next.js and React export checkout primitives from their `/experimental` entry
-points. `useCheckout()` accepts `{ for, planId, planPeriod }`, where the period
-is `month` or `annual`, or uses `<CheckoutProvider />`. Data stays null until
-`start()`. Wrap consumers in `<ClerkLoaded>` and
-`<Show when="signed-in">`.
-
-Existing cards pass `paymentMethodId` to `confirm()`. New cards render
-`<PaymentElement />` inside `<PaymentElementProvider checkout={checkout}>`.
-After confirmation, `finalize()` synchronizes client/server identity and
-revalidates server-component authorization.
+Use `has({ plan: 'gold' })` or `has({ feature: 'widgets' })` for server-side entitlement checks. In JSX, use the corresponding `when` object on `<Show>`.
 
 ```tsx
-const { checkout } = useCheckout({
-  for: 'user', planId: 'cplan_123', planPeriod: 'month',
-})
-await checkout.start()
-const { error } = await checkout.confirm({ paymentMethodId })
-if (!error) await checkout.finalize({
-  navigate: ({ decorateUrl }) => window.location.assign(decorateUrl('/')),
-})
+<Show when={{ feature: 'widgets' }} fallback={<UpgradeLink />}>
+  <Widgets />
+</Show>
 ```
 
-## Billing data hooks and authorization
+### Organization permissions and plan features
 
-From the React and Next.js `/experimental` entry points, `usePlans()`,
-`useSubscription()`, `usePaymentMethods()`, `usePaymentAttempts()`, and
-`useStatements()` read user or Organization data. They support pagination
-options such as `infinite`, `pageSize`, `hasNextPage`, and `fetchNext`.
-`useSubscription()` is for display and refresh, not authorization; use `has()`
-or `<Show>` for entitlements.
+Enabling billing seeds the organization free plan with features drawn from existing custom permissions. For `has({ permission: 'org:teams:manage' })` to succeed, the member needs the permission and the active organization's plan must include the `teams` feature. When the feature is missing, the check returns `false` and the permission is omitted from the session token.
 
-## Frontend and backend selectors
+## Prices, discounts, subscription changes, and trials
 
-The frontend `clerk.billing` defaults payer-specific reads to the current user
-when `orgId` is absent and can read Plans, Subscriptions, statements, and
-payment attempts or start checkout. `getPlans()` returns public Plans and uses
-`for: 'user' | 'organization'` to choose a payer.
+### Custom prices and subscription changes
 
-The Backend SDK uses
-`clerkClient.billing.getPlanList({ payerType: 'user' | 'org' })`; its maximum
-list limit is 500.
+Under **Billing → Subscription activity**, open a subscription item's menu and select **Change price** or **Change plan**. Use **Create new price** there for a one-off price, or submit the transition through the Backend API.
 
-## Discounts and promotion codes
+```bash
+curl -X POST 'https://api.clerk.com/v1/billing/subscription_items/subi_123/price_transition'   -H "Authorization: Bearer ${CLERK_SECRET_KEY}"   -H 'Content-Type: application/json'   --data '{"from_price_id":"cprice_123","to_price_id":"cprice_456"}'
+```
 
-Discounts from batch `2026-07-31-2026-08-17` may be reusable percentages or
-fixed amounts, last one cycle, a fixed number of cycles, or indefinitely, and
-carry separate monthly and annual amounts. A Dashboard-applied discount affects
-an active Subscription and can be revoked for the next renewal. Checkout promo
-codes can cap total redemptions, restrict use to new subscribers, and expose
-redemption counts.
+For these transitions, free to paid activates and charges immediately when no paid subscription is active. If a canceled paid subscription still has time left, a replacement for the upcoming free plan waits until that paid access ends. Transitions from an active paid plan to another paid plan or to free take effect at the end of the current billing period. In customer-initiated plan changes, upgrades take effect immediately and downgrades wait until the end of the cycle.
+
+### Billing discounts and promo codes
+
+*Batch attribution: `2026-07-31-2026-08-17`.*
+
+Create reusable percentage or fixed-amount discounts for one billing cycle, a set number of cycles, or indefinitely, with separate amounts for monthly and annual plans. Apply discounts to active subscriptions in the Dashboard and revoke them to restore the original price at the next renewal, or issue checkout promo codes with optional redemption caps and new-subscriber restrictions and track usage per code.
+
+### Free trial eligibility and payment
+
+Set **Free trial** on a plan with a duration of at least one day. Eligibility requires both a first trial and no prior paid subscription. To offer trials without a card at checkout, disable **Require payment method for free trials** in Billing Settings. Customers without a payment method at trial end must add one and subscribe manually.
+
+### Free trial completion and management
+
+An uncanceled trial charges the default payment method at expiry. A canceled trial keeps paid access until expiry and then returns to free without a charge. The `subscriptionItem.freeTrialEnding` webhook and customer email go out three days before expiry, or at trial start for shorter trials. From the subscriber's **Subscriptions** menu you can cancel an active trial at expiry, end access immediately, or extend it by 1–365 days.
+
+## Prebuilt billing UI and custom checkout
+
+### Pricing table configuration
+
+`<PricingTable />` defaults to user plans. Set `for="organization"` for the organization catalog and use `newSubscriptionRedirectUrl` for the destination after the customer selects **Continue** in checkout. `collapseFeatures` and `ctaPosition` require `layout="default"`. In vanilla JS use `clerk.mountPricingTable(node, props)` and `clerk.unmountPricingTable(node)`. In Expo import the component from `@clerk/expo/web` on a web route.
+
+### Checkout and subscription drawer buttons
+
+Import `CheckoutButton` and `SubscriptionDetailsButton` from the React or Next.js SDK's `/experimental` entry point and render them inside `<Show when="signed-in">`. Both default to the personal account and throw for `for="organization"` without an active organization. Checkout takes a `planId` and optional `planPeriod="month"` or `"annual"`, and exposes `onSubscriptionComplete` and `newSubscriptionRedirectUrl`. The subscription details drawer exposes `onSubscriptionCancel`.
+
+### Plan details drawer
+
+`PlanDetailsButton` from the same experimental entry point accepts a `planId` or a `plan` resource to use while fetching fresh details. Pass `initialPlanPeriod="annual"` to open on annual pricing, or supply `planDetailsProps={{ portalId, portalRoot }}` to mount the drawer in a specific container.
+
+### Billing data hooks
+
+Import `usePlans`, `usePaymentMethods`, `usePaymentAttempts`, `useStatements`, and `useSubscription` from `@clerk/react/experimental` or `@clerk/nextjs/experimental`. The list hooks accept `for`, `pageSize`, and `infinite: true`, and return `hasNextPage` and `fetchNext()` for loading more results. Use `useSubscription({ for: 'organization', keepPreviousData: true })` for an organization subscription display and call `revalidate()` after changes. Use `has()` or `<Show>` for authorization decisions.
+
+### Custom checkout with a saved payment method
+
+In a signed-in, loaded client component, pass `{ planId, planPeriod, for }` to experimental `useCheckout()`, or pass the same options as `<CheckoutProvider>` props and call `useCheckout()` in its children. The hook returns `{ checkout, errors, fetchStatus }`. Call `checkout.start()` from `needs_initialization` and check its returned `error` before using the checkout data. List saved methods with `usePaymentMethods()` and submit the selected ID. After successful confirmation, finalize to refresh session state and server-component authorization before navigating.
+
+```js
+async function finishCheckout(checkout, paymentMethodId, router) {
+  const { error } = await checkout.confirm({ paymentMethodId })
+  if (error) throw error
+
+  await checkout.finalize({
+    navigate: ({ decorateUrl }) => {
+      const url = decorateUrl('/account')
+      if (url.startsWith('http')) window.location.href = url
+      else router.push(url)
+    },
+  })
+}
+```
+
+### Collecting a new payment method
+
+After starting checkout, render `<PaymentElement />` within `<PaymentElementProvider checkout={checkout}>`, using the same experimental entry point. From a child, call `usePaymentElement()` and wait for `isFormReady`. Pass the successful `submit()` result's `data` to `checkout.confirm(data)`, then finalize. For a card saved from account settings, submit the payment element to create a token and attach it through the user resource from `useUser()`.
+
+## Frontend and JavaScript Backend billing resources
+
+### Frontend billing methods
+
+Use `clerk.billing.getPlans({ for: 'organization', initialPage: 1, pageSize: 20 })` for the public organization catalog and `getPlan({ id })` for an individual plan. For payer-specific calls the default scope is the current user. Pass `orgId` to target an organization. `getSubscription({ orgId })` retrieves its main subscription, `getPaymentAttempt({ id, orgId })` and `getStatement({ id, orgId })` retrieve individual records, and the plural methods accept `initialPage` and `pageSize`. Start a checkout with `startCheckout({ planId, planPeriod: 'month', orgId })` and confirm using the returned checkout resource.
+
+### JavaScript Backend billing methods
+
+Use `clerkClient.billing.getPlanList({ payerType: 'org', limit: 20, offset: 0 })` for the backend catalog. It returns `{ data, totalCount }` and accepts `payerType: 'org' | 'user'` with `limit` from 1 to 500 (default 10) and `offset` defaulting to 0. Read payer subscriptions with `getUserBillingSubscription(userId)` or `getOrganizationBillingSubscription(organizationId)`. To cancel an item immediately, call `cancelSubscriptionItem(subscriptionItemId, { endNow: true })`. Omitting `endNow` schedules cancellation for the end of the billing period.

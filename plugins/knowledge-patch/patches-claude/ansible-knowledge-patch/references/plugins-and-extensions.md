@@ -1,55 +1,95 @@
 # Plugins and Extensions
 
-## Controller-side I/O
+## Deprecated and removed extension interfaces
 
-Controller-side task forks in `2.19-2.20` do not have functional standard
-input, output, or error streams. Plugin code running there must use Ansible's
-`Display` facility for messages rather than reading from or writing to the
-standard streams.
+### External strategy plugins
 
-## Callback and strategy plugins
+Source batch: `2.19-2.20`.
 
-Callback plugins in `2.19-2.20` must derive from `CallbackBase`. The v1
-callback API and the catch-all `v2_on_any` callback are deprecated; implement
-the applicable specific `v2_` callbacks.
+2.19 deprecates strategy plugins outside `ansible.builtin`, ends their backward-compatibility guarantees, and plans to remove support for them in a future release.
 
-Third-party strategy plugins are deprecated and have no planned replacement.
-Account for that before adding or expanding a custom strategy dependency.
+### Vars plugin API
 
-The `oneline` and `tree` callbacks are deprecated, along with their `-o` and
-`-t` command-line arguments. Move result formatting and persistence to
-supported callback surfaces.
+Source batch: `2.19-2.20`.
 
-## Jinja plugins and extensions
+2.20 removes the legacy `get_host_vars` and `get_group_vars` fallback, so inherit from `BaseVarsPlugin` and implement `get_vars` in custom vars plugins. Use the `vars` and `varnames` lookups for playbook access as the internal variable cache is scheduled for removal in 2.24.
 
-Custom Jinja extensions are deprecated in `2.19-2.20`. Reimplement their
-behavior as filter, test, or lookup plugins. Builtin filters and tests can be
-addressed with their fully qualified names, such as
-`ansible.builtin.<name>`.
+### Module utility migrations
 
-A Jinja plugin must opt in before accepting an undefined top-level argument.
-When using `environment.getitem`, either catch `MarkerError` and return a
-marker or explicitly opt in to marker values.
+Source batch: `2.21.2`.
 
-## Native Python values
+`ansible.module_utils.six` and the `basic` platform helper APIs are deprecated for removal in 2.24. Migrate to native Python, `platform.system()`, `ansible.module_utils.common.sys_info.get_platform_subclass()`, and `ansible.module_utils.common._utils.get_all_subclasses()` as applicable.
 
-Values supplied by Ansible in `2.19-2.20` can be subclasses of Python builtin
-types. Convert them to plain builtins before passing them to a strict external
-library. Packages below `module_utils` may contain `__init__.py`, so normal
-package layouts are supported there.
+### Removed compatibility options and APIs
 
-## Vars plugin API
+Source batch: `2.21.2`.
 
-The legacy fallback to `get_host_vars` or `get_group_vars` is removed in
-`2.19-2.20`. A vars plugin must inherit `BaseVarsPlugin` and implement
-`get_vars`.
+The Paramiko plug-in and `ansible.module_utils.compat.paramiko` have been removed, and `connection: smart` or `connection: persistent` no longer falls back to Paramiko. Remove the `required` argument to `get_bin_path`, imports of `safe_eval` from module utilities, use of the `auto_legacy` interpreter modes, and the `git` module's `gpg_whitelist` alias.
 
-The internal variable cache is deprecated for removal in 2.24. Use the `vars`
-and `varnames` lookups rather than reaching into the cache.
+## Lookups and collection imports
 
-## Collection package discovery
+### Lookup plugin signatures
 
-In `2.21.3`, the collection loader returns Python modules correctly when
-`pkgutil.iter_modules()` scans a package within a collection path that also
-contains compiled Python extension modules. Package-discovery code should not
-filter out valid modules merely because compiled extensions share the path.
+Source batch: `2.19-2.20`.
+
+2.19 always passes a list as the first positional argument to a lookup plugin's `run` method. Calls made with `with_<lookup>` also stop setting the plugin's `_subdir` attribute.
+
+### First-found lookup inputs
+
+Source batch: `2.19-2.20`.
+
+In 2.19, templated `files` or `paths` lists discard individual undefined entries with a warning and still try the remaining candidates. Pass lists explicitly, since splitting paths on commas, semicolons, or colons is deprecated.
+
+### Discovering compiled Python extensions in collections
+
+Source batch: `2.21.3`.
+
+`pkgutil.iter_modules()` now discovers compiled Python extension modules in packages on a collection path.
+
+## Action and connection plugin interfaces
+
+### Registering host variables from action plugins
+
+Source batch: `2.21.2`.
+
+Custom action plugins can call `ActionBase.register_host_variables()` to register variables at different precedence layers. This gives plugin authors a direct route to host variables independent of fact injection.
+
+### Connection plugin pipelining
+
+Source batch: `2.21.2`.
+
+The connection attributes `has_native_async` and `always_pipeline_modules` are soft-deprecated. Override `is_pipelining_enabled(self, wrap_async=False)` to customize pipelining.
+
+### Controller plugin terminal I/O
+
+Source batch: `2.19-2.20`.
+
+In 2.19, worker processes have detached standard streams. Controller-side plugins running in a worker must use `Display` to interact with the terminal.
+
+## Callbacks and plugin configuration
+
+### Callback and inventory configuration
+
+Source batch: `2.21.2`.
+
+Callback plugins can use extra variables for configuration, and the default callback has `display_included_hosts` to control `included:` banners, variable support for `display_skipped_hosts`, and configurable YAML line width. The `generator` inventory plugin also supports extra variables.
+
+### Deprecated callback plugins
+
+Source batch: `2.21.3`.
+
+The `tree` and `oneline` callback plugin documentation now marks both plugins as deprecated.
+
+### Plugin option masking and sanity tests
+
+Source batch: `2026-10-ansible-core-release-notes`.
+
+In 2.21.5, `ansible-test sanity --test validate-modules` accepts `secret` in plugin option documentation. Masking the option value in output takes effect in ansible-core 2.22 and later.
+
+```yaml
+options:
+  access_token:
+    description: API token used to authenticate requests.
+    type: str
+    secret: true
+```

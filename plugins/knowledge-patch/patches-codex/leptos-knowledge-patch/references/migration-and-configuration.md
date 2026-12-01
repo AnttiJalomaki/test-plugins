@@ -1,61 +1,58 @@
 # Migration and Configuration
 
-## Imports and constructors
+## Custom render and attribute conversions
 
-Common framework APIs moved behind `use leptos::prelude::*` in 0.7.0. Router
-components live under `leptos_router::components`, while router hooks live
-under `leptos_router::hooks`.
-
-Constructors use idiomatic Rust names:
-
-- Replace `create_signal(...)` with `signal(...)`.
-- Replace `create_rw_signal(...)` with `RwSignal::new(...)`.
-- Prefer equivalent associated constructors for other reactive types.
-
-## Reactive storage defaults
-
-Reactive primitives use thread-safe `SyncStorage` by default (since 0.7.0),
-so their stored values must be `Send + Sync`. For `Rc` or other thread-local
-values, select `LocalStorage` explicitly or use an API's `_local` constructor.
-
-```rust
-let shared = RwSignal::new("value");
-let local = RwSignal::new_local(std::rc::Rc::new("value"));
-```
+For Leptos 0.7.0, implement `IntoRender` for custom values used as view children
+and `IntoAttributeValue` for custom HTML attribute values. Migrate existing
+`IntoView` and `IntoAttribute` implementations for those uses to the corresponding
+new traits.
 
 ## Configuration construction
 
-`LeptosOptions` and `ConfFile` no longer implement `Default` (since 0.8.0).
-Load configuration or construct these values explicitly instead of calling
-`LeptosOptions::default()` or `ConfFile::default()`.
+For Leptos 0.8.0, replace `LeptosOptions::default()` and `ConfFile::default()`
+with explicit construction or load the options with
+`get_configuration(None)?.leptos_options`.
 
-The string fields in `LeptosOptions` are `Arc<str>` (since 0.7.0). Borrow the
-field or call `.as_ref()` when a downstream API requires `&str`.
+## Configuration string fields
 
-Use `LeptosOptions::css_file_path` to read the configured stylesheet path
-(since 0.8.0). The briefly introduced `css_path` name was replaced in the
-same release line; do not build against that intermediate spelling.
+In Leptos 0.7.0, the former `String` fields in `LeptosOptions` now use `Arc<str>`.
+Pass `field.as_ref()` to APIs that need a `&str`.
 
-## Workspace dependency versions
+## Independent crate patch versions
 
-Leptos workspace crates can have different patch versions (since 0.8.0).
-Resolve a mutually compatible version for each crate rather than assuming
-`leptos`, `leptos_macro`, `server_fn_macro`, and the rest of the workspace all
-receive matching patch bumps.
+Starting in 0.8.6, Leptos workspace crates receive patch releases independently.
+Choose the published version of each crate when pinning dependencies.
 
-Applications with a direct Axum dependency should align it with Axum 0.8 and
-update their route syntax; the Leptos integration targets that Axum line and
-reexports some Axum types.
+## Hashed stylesheets
 
-## Islands features
+For Leptos 0.7.0, switch from `<Stylesheet>` to `<HashedStylesheet>` when using
+`cargo-leptos` stylesheet hashing so the link points to the hashed file.
 
-The former `experimental-islands` Cargo feature was renamed to `islands` in
-0.7.0. For client-side route navigation in an islands application without
-hydrating the full app, enable the relevant `islands-router` features added in
-0.8.0.
+## Stylesheet file paths
 
-## Thread-local wrapper cleanup
+Starting in 0.8.18, use `LeptosOptions::css_file_path()` to resolve the generated
+stylesheet's path on disk.
 
-`LocalResource` no longer exposes `SendWrapper` in returned values (since
-0.8.0). Remove wrapper-specific calls such as `.as_deref()` and use the value
-directly. Actions likewise no longer expose `SendOption` in their public API.
+## Development component erasure
+
+The `cargo-leptos` release paired with Leptos 0.8.0 enables
+`--cfg=erase_components` for development by default. With Trunk, set the flag
+explicitly for development builds.
+
+## Hot reloading on stable Rust
+
+View hot reloading works on the stable toolchain starting in 0.8.4.
+
+## Automatic live-reload protocol
+
+The `auto` live-reload protocol option is available again in 0.9.0-beta. It selects
+the WebSocket protocol to match the page's HTTP or HTTPS scheme.
+
+## Source locations in release builds
+
+Starting in 0.7.1, opt in to reactive source locations in release builds with
+`--cfg locations`.
+
+```sh
+RUSTFLAGS="--cfg locations" cargo build --release
+```

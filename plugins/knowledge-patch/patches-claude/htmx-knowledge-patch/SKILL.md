@@ -1,242 +1,226 @@
 ---
 name: htmx-knowledge-patch
 description: htmx
-version: "4.0.0"
+version: "4.0.2"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# htmx Knowledge Patch
 
-Use this skill when implementing, reviewing, debugging, or upgrading htmx
-applications. For established applications, start with migration and changed
-defaults, then open the reference for the feature being changed.
+# htmx knowledge patch
+
+Load this skill when upgrading htmx or working with its requests, triggers,
+swaps, history, extensions, security settings, or web components.
+Use the topic references for complete guidance and examples, including
+release-specific changes and the dated roadmap proposals.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Migration and configuration](references/migration-and-configuration.md) | Extension packaging, distribution builds, request and scrolling defaults, Shadow DOM, maintenance policy |
-| [Events and JavaScript](references/events-and-javascript.md) | Inline handlers, trigger sources and filters, polling, asynchronous confirmation, inheritance |
-| [History and caching](references/history-and-caching.md) | History restoration, snapshot safety, full-page and fragment cache variants |
-| [Requests and validation](references/requests-and-validation.md) | Request defaults, URL validation, CORS, native form validation, boosted CSRF tokens |
-| [Swaps and responses](references/swaps-and-responses.md) | Public swapping, literal text, out-of-band content, status handling, redirects |
-| [Extensions and security](references/extensions-and-security.md) | CSP nonces, attribute mutation, URL parameters, cache bypass, JSON forms |
+| [Migration and configuration](references/migration-and-configuration.md) | Extension upgrades, removed files, module builds, declarations, scrolling, inheritance, npm tags, project policy |
+| [Events and JavaScript](references/events-and-javascript.md) | Trigger filters and cancellation, boosted and intersection triggers, confirmation, transitions, lifecycle events, inline handlers, shadow roots |
+| [Extensions and security](references/extensions-and-security.md) | Origin allowlisting, stylesheet nonce, attribute tools, SSE and WebSocket attributes, reconnection, live bindings, downloads, extension context |
+| [History and caching](references/history-and-caching.md) | Restoration requests, GET cache separation, cache bypass, planned server-backed history |
+| [Requests and validation](references/requests-and-validation.md) | DELETE parameters, AJAX context, native validation, path and dynamic URLs, parameter replacement, JSON forms |
+| [Swaps and responses](references/swaps-and-responses.md) | Public swap API, templates, nested out-of-band swaps, partials, status rules, scroll targets, JSON responses, mock responses, planned morphing and streaming |
 
-## Breaking migrations first
+## Migration and compatibility changes
 
-### Upgrade separately distributed extensions
+### DELETE endpoint compatibility
 
-Extensions no longer share the core package's versioning. Audit and upgrade
-them independently. Most earlier extensions remain compatible, but the SSE
-extension has a breaking change and must be upgraded. Replace removed
-`hx-sse` and `hx-ws` attributes with the attributes supplied by their
-respective extensions.
-
-See [Migration and configuration](references/migration-and-configuration.md#upgrade-separately-distributed-extensions).
-
-### Load the build for the module system
-
-| Consumer | Distribution |
-| --- | --- |
-| Browser script | `/dist/htmx.js` |
-| ECMAScript module | `/dist/htmx.esm.js` |
-| AMD | `/dist/htmx.amd.js` |
-| CommonJS | `/dist/htmx.cjs.js` |
-
-The ESM build provides a default export:
-
-```js
-import htmx from "htmx.org/dist/htmx.esm.js";
-```
-
-### Review changed defaults
-
-Requests are same-origin-only by default, `DELETE` values use URL parameters,
-and swap scrolling is instant. Restore the earlier behavior only when the
-application relies on it:
+htmx 2 sends `DELETE` parameters in the query string by default. To keep
+form-encoded bodies for existing DELETE endpoints, limit URL parameters to GET:
 
 ```js
 htmx.config.methodsThatUseUrlParams = ["get"];
-htmx.config.selfRequestsOnly = false;
-htmx.config.scrollBehavior = "smooth";
 ```
 
-Enabling cross-origin requests also requires an explicit destination
-allowlist and suitable CORS policy. See
-[Requests and validation](references/requests-and-validation.md#allowlist-cross-origin-destinations).
+### Extension upgrades and removed files
 
-### Replace removed APIs
+Extensions have independent versions. htmx 2 requires an updated SSE extension,
+even though most 1.x extensions still work. Enable `htmx-1-compat` during an
+htmx 2 upgrade to restore most htmx 1 behavioral defaults.
 
-Use one `hx-on:<event>` attribute per inline handler; the legacy multi-event
-`hx-on` form is removed.
+4.0.1 removes the stale `hx-compat` and `hx-optimistic` files from `dist/ext`.
+
+### SSE, WebSocket, and live API migration
+
+For 4.0.2, migrate `sse-*` and `ws-*` attributes to `hx-sse:*` and `hx-ws:*`.
+For example, use `hx-sse:swap="message"` and `hx-ws:send`.
+
+Starting in 4.0.2, load the `hx-live` extension before calling `htmx.live`;
+the extension registers the API when it loads.
+
+### Inheritance settings
+
+Set `disableInheritance` to `true` to make inheritance opt-in, then use
+`hx-inherit` on the ancestor to name the attributes its descendants should inherit:
 
 ```html
-<button hx-post="/save" hx-on:click="this.disabled = true">Save</button>
+<meta name="htmx-config" content='{"disableInheritance":true}'>
+<div hx-target="#results" hx-inherit="hx-target">
+  <button hx-get="/results">Refresh results</button>
+  <div id="results"></div>
+</div>
 ```
 
-Use the public `htmx.swap()` API instead of the removed internal
-`selectAndSwap()` method:
+Starting in 4.0.1, `implicitInheritance` excludes HTTP verb attributes,
+`hx-action`, and `hx-trigger`. Declare these on the elements that use them.
+
+The November 2025 roadmap proposes opt-in inheritance per attribute with
+`:inherited` on the ancestor and plans an option to restore implicit inheritance.
+
+### Lifecycle names in the November 2025 roadmap
+
+The roadmap switches AJAX from `XMLHttpRequest` to `fetch()` and adopts
+`htmx:<phase>:<system>[:<sub-action>]` lifecycle names. Its pre-request listener
+migration is from `htmx:beforeRequest` to `htmx:before:request`.
+
+## Requests and validation
+
+### AJAX context and browser feedback
+
+Every property of `HtmxAjaxHelperContext` is optional, so `htmx.ajax()` can
+supply only the options it needs:
 
 ```js
-htmx.swap(document.querySelector("#result"), "<p>Updated</p>", {
+htmx.ajax("GET", "/status", { target: "#status" });
+```
+
+htmx blocks invalid form submissions by default. Set
+`htmx.config.reportValidityOfForms = true` to also show the browser's validation
+message and focus the first invalid input.
+
+### Response status rules
+
+`htmx.config.responseHandling` uses the first matching `code` regex. Add a rule
+before the default `[45]..` rule to render a validation fragment with status 422
+and treat it as a normal response:
+
+```js
+htmx.config.responseHandling.unshift({ code: "^422$", swap: true, error: false });
+```
+
+### Asynchronous confirmation
+
+`htmx:confirm` fires for every request trigger, including elements without
+`hx-confirm`. Cancel it with `preventDefault()` and call
+`event.detail.issueRequest()` after the user approves. The events reference
+contains the dialog example.
+
+## Swaps and response fragments
+
+### Public HTML swapping
+
+`htmx.swap()` replaces the internal `selectAndSwap()` and inserts HTML using
+an htmx swap style:
+
+```js
+htmx.swap(document.getElementById("status"), "<strong>Saved</strong>", {
   swapStyle: "innerHTML"
 });
 ```
 
-## High-value request controls
+### Table rows and nested out-of-band swaps
 
-### Confirm requests asynchronously
-
-`htmx:confirm` fires for every request trigger, including triggers without
-`hx-confirm`. Cancel the event and call `event.detail.issueRequest()` only
-after approval:
-
-```js
-document.body.addEventListener("htmx:confirm", (event) => {
-  if (!event.target.matches("[data-confirm]")) return;
-  event.preventDefault();
-  Promise.resolve(window.confirm("Continue?")).then((ok) => {
-    if (ok) event.detail.issueRequest();
-  });
-});
-```
-
-### Stop server-driven polling
-
-For a request triggered by `hx-trigger="every ..."`, return HTTP status `286`
-when the server wants htmx to stop polling.
-
-### Report native validation when desired
-
-Invalid forms are blocked, but native validation UI and first-invalid-control
-focus are disabled by default. Enable both with:
-
-```js
-htmx.config.reportValidityOfForms = true;
-```
-
-Use `hx-validate="true"` when a non-form request trigger must run validation.
-
-## High-value swap and response controls
-
-### Insert a response as literal text
-
-Use the core `textContent` swap style when a response must not be parsed as
-HTML:
-
-```html
-<button hx-get="/source" hx-target="#result" hx-swap="textContent">
-  Show source
-</button>
-<pre id="result"></pre>
-```
-
-### Preserve parsing context for out-of-band elements
-
-Wrap context-sensitive elements such as table rows in `<template>` so the
-response parser does not discard them:
+Wrap a standalone table row in a response `<template>` so the HTML parser
+preserves the row for an out-of-band replacement:
 
 ```html
 <template>
-  <tr id="status-row" hx-swap-oob="outerHTML">
-    <td>Ready</td>
-  </tr>
+  <tr id="result-row" hx-swap-oob="true"><td>Saved</td></tr>
 </template>
 ```
 
-Process only top-level out-of-band fragments when required:
+Set `htmx.config.allowNestedOobSwaps = false` to suppress out-of-band swaps
+nested within the main response fragment. This lets a fragment containing
+out-of-band markers be reused as ordinary page content.
 
-```js
-htmx.config.allowNestedOobSwaps = false;
+htmx also accepts template contents consisting entirely of plain text.
+
+### Released partial response elements
+
+htmx 2.0.11 backports the released `<hx-partial>` tag from htmx 4. Set
+`hx-target` on each partial in the response to direct it to a separate element:
+
+```html
+<hx-partial hx-target="#status">Saved</hx-partial>
 ```
 
-### Handle response statuses in order
+In 4.0.1, responses containing only partials leave the main body intact,
+and partials honor `ignoreTitle`.
 
-`htmx.config.responseHandling` is ordered, and its first matching regular
-expression wins. Prepend specific cases before broad defaults:
+The November 2025 roadmap's proposed `<htmx-partial>` element, morphing swap
+styles, and streaming responses are documented in the swaps reference.
+
+## History and caching
+
+On a history cache miss, restoration carries `HX-History-Restore-Request: true`
+and expects a full page. If the server uses `HX-Request` to choose between a
+full page and a fragment, set `htmx.config.historyRestoreAsHxRequest = false`
+to omit `HX-Request` from restoration requests.
+
+When you cannot set `Vary: HX-Request`, set
+`htmx.config.getCacheBusterParam = true` to separate htmx GET cache entries from
+browser navigations to the same URL. htmx appends
+`org.htmx.cache-buster=<target-id>` to the GET URL.
+
+The `no-cache` extension bypasses client caches and sends an `hx-no-cache`
+request header that the server can use to bypass its cache.
+
+## Triggers and web components
+
+### Delegation and pending triggers
+
+`from:` resolves its selector once, so listen on a stable ancestor when swaps
+can replace descendants. In bracket filters, bare names resolve against the
+triggering event first, then global scope. `this` is the element with `hx-trigger`.
+
+```html
+<div hx-get="/summary" hx-trigger="click[target.matches('button.refresh')] from:body"></div>
+```
+
+In 4.0.1, any trigger on the same element could cancel a pending `delay` or
+`throttle`. Starting in 4.0.2, only triggers in the same `hx-trigger` value can
+cancel it; an `hx-on` handler leaves the pending trigger in place.
+
+Starting in 4.0.1, `hx-trigger` on a boosted link or form customizes when it
+sends a request. In 4.0.1, `intersect` gained `from:` to observe a separate element.
+
+### Shadow roots
+
+htmx's document scan skips shadow roots. After rendering a component's markup,
+pass the root returned by `attachShadow()` to `htmx.process(root)`, including
+when the root is closed.
+
+`hx-target` resolves selectors within the current shadow root by default.
+Use `hx-target="host"` for the element hosting that root, or prefix a selector
+with `global` to resolve it against the main document.
+
+## Security settings
+
+### Additional request origins
+
+`selfRequestsOnly` defaults to `true`. To allow specific extra origins,
+register `htmx:validateUrl` before disabling that setting and cancel requests
+whose `event.detail.url` is outside the allowlist:
 
 ```js
-htmx.config.responseHandling.unshift({
-  code: "422",
-  swap: true,
-  error: false
+document.body.addEventListener("htmx:validateUrl", (event) => {
+  const { sameHost, url } = event.detail;
+  if (!sameHost && url.origin !== "https://api.example.com") event.preventDefault();
 });
+htmx.config.selfRequestsOnly = false;
 ```
 
-Do not put `HX-Redirect`, `HX-Location`, or `HX-Trigger` on an HTTP redirect
-and expect htmx to process it. The browser handles `3xx` responses first, so
-return a non-redirect response when using those headers.
+### Request-indicator stylesheet nonce
 
-## History and cache safety
+Set `inlineStyleNonce` before htmx initializes so its request-indicator
+stylesheet carries the nonce from the page's Content Security Policy:
 
-Every pushed URL must return a complete document after a history-cache miss.
-The restoration request carries `HX-History-Restore-Request: true`. When
-ordinary `HX-Request` handling would select a fragment, set:
-
-```js
-htmx.config.historyRestoreAsHxRequest = false;
+```html
+<meta name="htmx-config" content='{"inlineStyleNonce":"SERVER_NONCE"}'>
 ```
-
-Use `refreshOnHistoryMiss` when a hard refresh is the intended fallback.
-
-To keep a URL out of the local history snapshot cache, put
-`hx-history="false"` anywhere in the current document or loaded fragment.
-Keep a custom `hx-history-elt` on every page, and use
-`htmx:beforeHistorySave` to undo temporary DOM changes before snapshots.
-
-When one URL serves both full pages and fragments, send `Vary: HX-Request`
-and distinct ETags. If the cache cannot vary on that header, enable:
-
-```js
-htmx.config.getCacheBusterParam = true;
-```
-
-## Trigger and inheritance rules
-
-The selector in `from:<selector>` is resolved once; it does not track elements
-added later. In trigger filters, names resolve against the event before the
-global scope, and `this` is the element bearing `hx-trigger`.
-
-Clear one inherited attribute with an `unset` value such as
-`hx-confirm="unset"`. Use `hx-disinherit` to block selected inheritance. To
-make inheritance opt-in globally, set:
-
-```js
-htmx.config.disableInheritance = true;
-```
-
-Descendants can then opt in with `hx-inherit`.
-
-## Extension selection guide
-
-| Need | Extension |
-| --- | --- |
-| Toggle arbitrary attributes | `attribute-tools` |
-| Fill path variables from request parameters | `path-params` |
-| Resolve URL placeholders with a function or `window` | `dynamic-url` |
-| Change or remove selected parameters | `replace-params` |
-| Bypass browser and cooperating server caches | `no-cache` |
-| Preserve scalar types and encode files in nested JSON | `form-json` |
-| Encode complex objects, lists, and indexed form structures | `json-enc-custom` |
-
-Read [Extensions and security](references/extensions-and-security.md) before
-choosing between similarly shaped URL or JSON extensions.
-
-## Security checklist
-
-- Keep same-origin-only requests unless cross-origin access is required.
-- Cancel `htmx:validateUrl` for destinations outside an explicit allowlist.
-- Allow htmx request headers and expose needed response headers in CORS.
-- Configure `inlineStyleNonce` before htmx loads when CSP protects styles.
-- Put rotating boosted-navigation CSRF tokens in content that gets replaced.
-- Prefer framework-provided hidden CSRF inputs when available.
-
-## Working approach
-
-Preserve working behavior unless a fix or feature requires change. Upgrades
-are intended to be low-risk: improvements favor configuration switches over
-changed defaults, and new functionality is generally explored in extensions.
-Follow releases selectively when a needed bug fix or capability justifies it.

@@ -1,119 +1,91 @@
 # Authorization
 
-## Transport-specific authorization profile
+Each entry is scoped to its attributed revision; later revision changes are stated explicitly.
 
-For `2025-03-26-compat`, authorization is optional. HTTP transports that
-implement authorization should use OAuth 2.1, while stdio implementations
-should obtain credentials from the environment.
+## Discover protected resources and authorization servers
 
-PKCE is required for every client. Authorization-required or invalid-token
-responses use HTTP 401. Servers may choose authorization-code grants for users
-or client-credentials grants for applications.
+### Origin-level OAuth metadata discovery (`2025-03-26-compat`)
 
-## Request authentication and delegated authorization
+Clients must first fetch `/.well-known/oauth-authorization-server` at the MCP server’s origin, dropping any path from the MCP URL, and should send `MCP-Protocol-Version` on that request. When the server omits metadata support, clients must use the root-level `/authorize`, `/token`, and `/register` paths for authorization, token exchange, and registration, respectively.
 
-Send `Authorization: Bearer <access-token>` on every HTTP request, including
-requests made within an established MCP session. Never put the token in the
-query string. Invalid or expired tokens receive HTTP 401, while insufficient
-scope receives HTTP 403. (`2025-03-26-compat`)
+```http
+GET /.well-known/oauth-authorization-server HTTP/1.1
+Host: api.example.com
+MCP-Protocol-Version: 2025-03-26
+```
 
-An MCP server delegating to a third-party authorization server must issue its
-own token bound to the upstream session and keep the two tokens' validity and
-lifecycle synchronized. (`2025-03-26-compat`)
+### Protected resource metadata and 401 challenges (`2025-06-18`, `2025-06-18-compat`)
 
-An authorized MCP server must not pass an inbound token through to an upstream
-API. (`2025-06-18-compat`)
+The MCP endpoint acts as an OAuth resource server. Clients use its protected resource metadata to discover the authorization server.
 
-## Protected-resource metadata and token binding
+A protected MCP server must include the resource metadata URL as `resource_metadata` in the `WWW-Authenticate` header of a 401 response, and clients must be able to parse it. The metadata must list at least one entry in `authorization_servers`, and the client chooses an entry and uses its RFC 8414 metadata to locate the OAuth endpoints.
 
-Authorized MCP servers are OAuth protected resources in
-`2025-06-18-compat`. They must publish RFC 9728 metadata containing at least one
-`authorization_servers` entry and point clients to that metadata in a 401
-`WWW-Authenticate` header. Clients parse the metadata, choose an authorization
-server when several are advertised, and use that server's RFC 8414 metadata.
+```http
+WWW-Authenticate: Bearer resource_metadata="https://mcp.example.com/.well-known/oauth-protected-resource"
+```
 
-Every authorization and token request must include the RFC 8707 `resource`
-parameter even when the authorization server does not support it. Use the most
-specific canonical absolute MCP URI, including a distinguishing path when
-needed and no fragment.
+### OpenID Connect and protected resource discovery fallback (`2025-11-25`, `2025-11-25-compat`)
+
+MCP authorization-server discovery now supports OpenID Connect Discovery 1.0 metadata for locating OAuth endpoints.
+
+A `WWW-Authenticate` challenge is optional for protected resource metadata discovery. Use the RFC 9728 `.well-known` endpoint when the challenge does not supply a metadata URL.
+
+If a challenge omits `resource_metadata`, the client must try `/.well-known/oauth-protected-resource` with the MCP endpoint path appended, then at the origin root. For an authorization-server issuer such as `https://auth.example.com/tenant`, try the paths below in order, using only the first two with `/tenant` removed for an issuer without a path.
+
+1. `/.well-known/oauth-authorization-server/tenant`
+2. `/.well-known/openid-configuration/tenant`
+3. `/tenant/.well-known/openid-configuration`
+
+### Verify PKCE support (`2025-11-25-compat`)
+
+Clients must verify PKCE support in the discovered authorization server metadata before authorizing, requiring `code_challenge_methods_supported` in both supported metadata formats. Use `S256` when technically capable.
+
+## Select grants, register clients, and bind tokens
+
+### Client Credentials and dynamic registration (`2025-03-26-compat`)
+
+This revision lists Client Credentials for application-to-application calls and recommends RFC 7591 dynamic registration for clients and servers. Servers without dynamic registration must provide another way to obtain a client ID and any required secret, which clients can preconfigure per server or accept from the user.
+
+### Client ID Metadata Documents and registration order (`2025-11-25`, `2025-11-25-compat`)
+
+OAuth Client ID Metadata Documents are a recommended client registration mechanism in this revision.
+
+Clients supporting all registration options should try pre-registered credentials first, then a metadata document when `client_id_metadata_document_supported` is true, then dynamic registration when `registration_endpoint` is available, then user-entered credentials. Host the document at an HTTPS URL with a path and use that exact URL as `client_id` both in the OAuth request and in the document.
+
+```json
+{"client_id":"https://app.example/client.json","client_name":"Reports","redirect_uris":["https://app.example/callback"]}
+```
+
+### Dynamic Client Registration deprecation (`2026-07-28`)
+
+Prefer Client ID Metadata Documents. OAuth Dynamic Client Registration remains available for authorization servers without document support. When registering dynamically, the client must set the appropriate `application_type` for its redirect URIs.
+
+### Delegated token binding (`2025-03-26-compat`)
+
+An MCP server that delegates authorization to a third party issues its own access token bound to the upstream session. It must keep a secure mapping between the tokens, check the upstream token’s status before honoring the MCP token, and handle upstream expiration and renewal.
+
+### Authorization issuer binding (`2026-07-28`)
+
+Authorization servers should include `iss` on authorization responses. Clients must validate it against the recorded issuer when present before redeeming the code. Key stored client credentials by issuer, use them only with that issuer, and register again when the authorization server changes.
+
+## Target resources and obtain scope consent
+
+### Resource Indicators and the resource parameter (`2025-06-18`, `2025-06-18-compat`)
+
+MCP clients must implement RFC 8707 Resource Indicators to obtain access tokens for the intended MCP resource.
+
+Send `resource` in both the authorization and token requests, even if the authorization server lacks Resource Indicators support. Use the most specific canonical MCP URI available, including the path when it identifies a particular server, and omit a trailing slash unless it changes the resource's meaning.
 
 ```text
 resource=https%3A%2F%2Fmcp.example.com%2Fserver%2Fmcp
 ```
 
-The MCP server must reject tokens not issued for that resource.
+### Incremental consent and challenge scope selection (`2025-11-25`, `2025-11-25-compat`)
 
-## Authorization-server discovery
+Use `WWW-Authenticate` to convey the scopes a protected operation requires so the client can request additional consent.
 
-For `2025-03-26-compat`, clients must try RFC 8414 authorization-server
-metadata and should send `MCP-Protocol-Version`. The authorization base
-discards the MCP URL's entire path.
+Treat a `WWW-Authenticate` challenge's `scope` as authoritative for the current request, even if it differs from protected resource metadata. If the challenge omits scopes, use all of the resource's `scopes_supported` when present and omit the scope parameter otherwise.
 
-If discovery fails, use `/authorize`, `/token`, and `/register` at the MCP
-origin:
+### Step-up authorization (`2025-11-25-compat`)
 
-```text
-MCP URL:  https://api.example.com/v1/mcp
-Metadata: https://api.example.com/.well-known/oauth-authorization-server
-Fallback: https://api.example.com/authorize
-          https://api.example.com/token
-          https://api.example.com/register
-```
-
-For `2025-11-25-compat`, clients must support both `resource_metadata` in a
-401 `WWW-Authenticate` challenge and protected-resource well-known discovery.
-When the header is absent, try the MCP-path form first and then the origin root:
-
-```text
-https://mcp.example.com/.well-known/oauth-protected-resource/public/mcp
-https://mcp.example.com/.well-known/oauth-protected-resource
-```
-
-For an authorization-server issuer with a path, try OAuth metadata by path
-insertion, OIDC discovery by path insertion, and then OIDC discovery by path
-appending:
-
-```text
-https://auth.example.com/.well-known/oauth-authorization-server/tenant1
-https://auth.example.com/.well-known/openid-configuration/tenant1
-https://auth.example.com/tenant1/.well-known/openid-configuration
-```
-
-## Client registration
-
-In `2025-03-26-compat`, dynamic client registration is recommended. A
-server-specific client ID or user-entered registration details are fallbacks.
-
-For clients and authorization servers with no prior relationship in
-`2025-11-25-compat`, Client ID Metadata Documents are the preferred
-registration path after pre-registration. Use them when
-`client_id_metadata_document_supported` is true, then fall back to dynamic
-registration or user-entered credentials.
-
-The `client_id` is an HTTPS URL with a path. Its JSON document has an exactly
-matching `client_id`, plus `client_name` and `redirect_uris`:
-
-```json
-{
-  "client_id": "https://app.example.com/oauth/client.json",
-  "client_name": "Example MCP Client",
-  "redirect_uris": ["http://127.0.0.1:3000/callback"]
-}
-```
-
-Supporting authorization servers should fetch the document and must validate
-the document and requested redirect URI. Dynamic Client Registration is
-optional and retained as a backwards-compatible fallback.
-
-## Initial and step-up scope selection
-
-For initial authorization in `2025-11-25-compat`, use the 401 challenge's
-`scope` when present. Otherwise, request every `scopes_supported` value from
-protected-resource metadata, or omit `scope` when that field is absent. A
-challenged scope set is authoritative for that request regardless of its
-relationship to `scopes_supported`.
-
-At runtime, insufficient permission should return HTTP 403 with
-`WWW-Authenticate: Bearer error="insufficient_scope"`, the required `scope`,
-and `resource_metadata`. User-facing clients should reauthorize with the
-increased scope set and retry the original operation with a small retry limit.
+At runtime, servers should send HTTP 403 with a Bearer challenge carrying `error="insufficient_scope"`, `scope`, and `resource_metadata`. Clients acting for a user should try reauthorization and limit retries of the original request.

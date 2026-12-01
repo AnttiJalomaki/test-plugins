@@ -1,82 +1,98 @@
 # PHP, Ruby, and JRuby runtimes
 
-## JSON numeric parsing (`30.0-migration`)
+## Numeric JSON validation in Ruby and PHP
 
-Ruby and PHP reject nonnumeric strings such as `""`, `"12abc"`, and `"abc"`
-for numeric protobuf fields. These inputs only produced warnings in the prior
-v29.x behavior, so callers must now validate or reject them before parsing.
+### Ruby and PHP numeric JSON validation
 
-## PHP JSON validation (`34.0-announcement`)
+(30.0)
 
-PHP JSON parsing rejects:
+Ruby and PHP now reject nonnumeric JSON strings such as `""`, `"12abc"`, and `"abc"` in numeric fields. The 29.x releases warn for these inputs.
 
-- out-of-range values;
-- non-integer numeric values for integer fields;
-- duplicate fields belonging to one oneof;
-- non-string values for string fields.
+## PHP runtime and generated APIs
 
-JSON serialization rejects `Infinity` and `NaN` when encountered as number
-values. Treat all of these as input/output contract changes, not merely warning
-changes.
+### PHP runtime class names
 
-## PHP renamed runtime types (`34.0-announcement`)
+(34.0-announcement)
 
-| Removed type | Replacement |
-| --- | --- |
-| `Google\Protobuf\Field_Kind` | `Google\Protobuf\Field\Kind` |
-| `Google\Protobuf\Field_Cardinality` | `Google\Protobuf\Field\Cardinality` |
-| `Google\Protobuf\Internal\RepeatedField` | `Google\Protobuf\RepeatedField` |
+Replace `Google\Protobuf\Field_Kind` with `Google\Protobuf\Field\Kind`, `Google\Protobuf\Field_Cardinality` with `Google\Protobuf\Field\Cardinality`, and `Google\Protobuf\Internal\RepeatedField` with `Google\Protobuf\RepeatedField`.
 
-## PHP defaults and type checking (`34.0-announcement`)
+### PHP setter parameter types
 
-The runtime honors proto2 and Editions scalar-field defaults rather than
-silently ignoring them. Pure-PHP type checks now match upb-PHP, including
-rejection of `null` for string fields. Audit code that used absence or `null` as
-a stand-in for a declared default.
+(34.0)
 
-## PHP runtime baseline (`34.0-migration`)
+Generated PHP setters now declare parameter types and use PHP’s argument type checks in place of redundant `GPBUtil` checks.
 
-The runtime requires PHP 8.2 or newer.
+### PHP field presence
 
-## Typed generated setters (`34.0`)
+(34.0)
 
-Generated PHP setters have PHP type hints, and redundant `GPBUtil` checks were
-removed. Reflection code, subclasses, and callers that depended on untyped
-setter signatures must adapt to the declared types.
+Use `hasPresence()` to check whether a field tracks presence. The previous `hasOptionalKeyword()` helper was removed.
 
-## PHP JSON default emission (`34.0`)
+### PHP scalar defaults
 
-JSON serialization can be configured to emit fields whose values equal their
-defaults. Select the option when a consumer requires explicit default-valued
-members; otherwise preserve the normal omission behavior.
+(34.0-announcement)
 
-## PHP reflection presence (`34.0`)
+The PHP runtime is slated to honor declared scalar defaults in proto2 and Editions. Review code that relied on the runtime silently ignoring those defaults.
 
-PHP field descriptors implement `hasPresence()`. The broken
-`hasOptionalKeyword()` helper was removed. Use semantic presence instead of
-trying to infer it from an optional keyword or a descriptor label.
+### PHP null string assignments
 
-## Ruby interpreter baseline (`31.0`)
+(34.0-announcement)
 
-Ruby 3.0 support was removed; the runtime requires Ruby 3.1 or newer.
+The pure-PHP runtime is slated to reject `null` for string fields, matching the upb-backed runtime.
 
-## Ruby RBS generation (`34.0`)
+### PHP generator rejects Edition 2026
 
-Ruby code generation can emit RBS files so generated protobuf types participate
-in RBS-based type checking. Add those artifacts to the type-checking build when
-using RBS.
+(protobuf-releases)
 
-## Ruby 4.0 (`34.0`)
+The PHP generator in v36.0-rc2 rejects schemas that declare `edition = "2026"`. [PHP edition check](https://github.com/protocolbuffers/protobuf/commit/020b9dbf530de51603344f73c021db1f9da96dea)
 
-The Ruby runtime supports Ruby 4.0.
+## PHP serialization and parsing
 
-## Ruby UTF-8 timing (`30.0-migration`)
+### PHP JSON validation
 
-Ruby surfaces UTF-8 enforcement errors earlier when a protobuf `string` field
-contains invalid UTF-8. Do not depend on delayed failure during serialization.
+(34.0-announcement)
 
-## JRuby FFI implementation (`30.0`)
+The parser is slated to reject out-of-range values, non-integer numbers for integer fields, multiple fields from the same oneof, and non-string values for string fields. The serializer is slated to reject `Infinity` and `NaN` as numeric values.
 
-JRuby uses its FFI implementation by default. Applications that depended on the
-previous implementation must test and migrate explicitly. This did not trigger
-a Ruby package-major bump because JRuby is not officially supported.
+### PHP JSON default-value emission
+
+(34.0)
+
+PHP’s JSON serializer has a print option to emit default-valued fields.
+
+### PHP binary recursion limits
+
+(36.0)
+
+Both PHP runtimes accept an optional recursion limit in `mergeFromString()` and `serializeToString()`. Pass it to bound the depth of nested messages during binary parsing and serialization. [Recursion limit](https://github.com/protocolbuffers/protobuf/pull/27874)
+
+```php
+$message->mergeFromString($input, 64);
+$output = $message->serializeToString(64);
+```
+
+### Pure-PHP binary input size limit
+
+(36.0)
+
+The pure-PHP `CodedInputStream` removes `total_bytes_limit`. Enforce any application-specific byte limit on the payload before parsing. [Limit removal](https://github.com/protocolbuffers/protobuf/commit/e171c67582a00aef3a04449f05273f31929a8250)
+
+## Ruby and JRuby APIs
+
+### JRuby FFI default
+
+(30.0)
+
+JRuby now uses the FFI implementation by default.
+
+### Ruby RBS generation
+
+(34.0)
+
+The Ruby generator can emit companion `.rbs` signatures for use with Ruby type checkers.
+
+### Ruby oversized payload handling
+
+(35.0-update-2)
+
+The Ruby C extension now handles payloads over 2 GB gracefully when rejecting them. [Payload handling change](https://github.com/protocolbuffers/protobuf/commit/918ad5bff3f174a417dded6b58ceab4cf6720e65)

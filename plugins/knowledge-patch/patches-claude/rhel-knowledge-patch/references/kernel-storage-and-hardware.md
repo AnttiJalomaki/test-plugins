@@ -1,130 +1,164 @@
 # Kernel, Storage, and Hardware
 
-Consult this reference for kernel boot controls, patching and tracing, Secure Boot, hardware enablement, filesystems, LVM, multipath, snapshots, VDO, and NVMe.
+## Configure kernel features, memory, and boot
 
-## Contents
+### Runtime EFI pstore activation (10.0)
 
-- [Kernel execution and boot controls](#kernel-execution-and-boot-controls)
-- [Kernel patching, observability, and real-time tooling](#kernel-patching-observability-and-real-time-tooling)
-- [Secure Boot and hardware enablement](#secure-boot-and-hardware-enablement)
-- [Filesystems, LVM, multipath, snapshots, and NVMe](#filesystems-lvm-multipath-snapshots-and-nvme)
+On a UEFI system with no pstore backend registered, run `echo N > /sys/module/efi_pstore/parameters/pstore_disable` to register EFI pstore without a reboot.
 
-## Kernel execution and boot controls
+### Waived kernel features (10.0)
 
-### Restricted `io_uring` access (10.0)
+Waived kernel features are disabled by default. The `rh_waived` kernel boot parameter opts in to their use.
 
-`io_uring` is a Technology Preview and is disabled for every process by default with `kernel.io_uring_disabled=2`. Set it to `0` for all users or `1` to limit creation to `CAP_SYS_ADMIN` or members of `io_uring_group`; the new `kernel.io_uring_group` defaults to `-1`, meaning capability-only access.
+### io_uring availability, controls, and support (10.0; 10.2)
 
-### External kernel controls (10.0)
+**10.0:** `io_uring` is a Technology Preview and defaults to `kernel.io_uring_disabled=2`, which prevents creation of new rings. `sysctl -w kernel.io_uring_disabled=0` allows all processes to create rings. Setting it to `1` permits `CAP_SYS_ADMIN` or membership in the group configured by `kernel.io_uring_group`, which defaults to `-1`.
 
-New boot controls include `accept_memory=lazy|eager`, `ia32_emulation=true|false`, `spec_rstack_overflow=` mitigations (default `safe-ret`), and `workqueue.unbound_cpus=`. AMD IOMMU adds `pgtbl_v1` (default), `pgtbl_v2`, and `irtcachedis`; `cpu0_hotplug` and `sysfs.deprecated` are removed.
+**10.2:** RHEL 10.2 supports the `io_uring` interface, which was a Technology Preview in 10.0.
 
-### New kernel operating features (10.0)
+### Shared-memory huge pages (10.1)
 
-The EFIVARS pstore backend can be enabled at runtime with `echo N > /sys/module/efi_pstore/parameters/pstore_disable` and switched without rebooting. Landlock is available for process self-confinement, while disabled waived kernel features require the new `rh_waived` boot parameter.
+Use `transparent_hugepage_shmem=` to set the allocation policy of the internal shmem mount, and `thp_shmem=` to set a per-size default. For example, `thp_shmem=2M:within_size` applies that policy to 2 MiB pages.
 
-### New speculative-execution controls (10.1)
+### Kernel mitigation options (10.1)
 
-`indirect_target_selection=on|off|force|vmexit|stuff` controls Intel ITS mitigation and defaults to `on`; `tsa=on|off|user|vm` controls AMD Transient Scheduler Attack mitigation and also defaults to `on`. `mitigations=off` now includes `indirect_target_selection=off` on x86.
+`indirect_target_selection=on` and `tsa=on` are defaults on affected CPUs. `indirect_target_selection=vmexit` selects guest/host isolation and requires current microcode for the IBPB fix, while `tsa=user` or `tsa=vm` narrows mitigation to that transition.
 
-### ARM, PCI, and scheduler boot controls (10.1)
+### ARM KVM boot modes (10.1)
 
-ARM KVM adds `kvm-arm.mode=nvhe|protected|nested`; protected mode disables host kexec and hibernation, while nested mode requires FEAT_NV2 hardware and is experimental. Other additions include `preempt=lazy`, `pcie=notph`, and the `external` per-port value for `libata.force=`.
+`kvm-arm.mode=protected` enables guests whose state is private from the host and disables host kexec and hibernation. The experimental `kvm-arm.mode=nested` requires VHE and Armv8.4 with FEAT_NV2.
 
-### Shared-memory huge-page controls (10.1)
+### Real-time kernel packaging and entropy defaults (10.1)
 
-`thp_shmem=` can set an `always`, `inherit`, `never`, `within_size`, or `advise` policy for individual THP sizes or size ranges and can be repeated. `transparent_hugepage_shmem=` separately accepts `always`, `within_size`, `advise`, `never`, `deny`, or `force` for the internal shmem mount.
+The real-time kernel includes KVM modules directly, so the separate `kernel-rt-kvm` package is removed. `rng-tools` disables the jitter entropy source by default, and hosts without hardware entropy can enable it in `/etc/sysconfig/rngd`.
 
-### Entropy-source default (10.1)
+### Secure Boot shim trust (10.1)
 
-`rng-tools` disables jitter entropy by default to avoid unnecessary CPU use on systems with hardware entropy or `/dev/hwrng`. Older systems without either source must explicitly re-enable jitter in `/etc/sysconfig/rngd`.
+The signed `aarch64` shim now uses the UEFI CA 2023 signing chain. Check firmware trust for that CA when deploying on ARM with Secure Boot enabled.
 
-### Microcode, NVMe, and VMscape boot controls (10.2)
+### Microcode boot option migration (10.2)
 
-The new `microcode=` control accepts `base_rev=X`, `dis_ucode_ldr`, and `force_minrev`, replacing the removed `microcode.force_minrev=` parameter; `nvme.quirks=VID:PID:quirk,...` can augment or disable built-in device quirks. `vmscape=off|ibpb|force` controls the new VMscape mitigation and defaults to `ibpb`, while `mitigations=off` now disables it too.
+Replace the removed x86 argument `microcode.force_minrev=` with the `force_minrev` option of `microcode=` to control minimum microcode revision enforcement.
 
-### Core-dump and VSOCK namespace controls (10.2)
+### Unified kernel images in BLS (10.2)
 
-`core_pattern` gains `%F` for the crashing task's pidfd, while `core_sort_vma=1` writes VMAs smallest-first for truncated dumps but is known to break elfutils. `net.vsock.child_ns_mode=global|local` chooses the AF_VSOCK isolation inherited by new network namespaces; its first write is permanent, and a local namespace cannot create global children.
+Put the BLS snippet under `/boot/efi/loader/entries/` and use the `efi` key to point to a unified kernel image on the EFI System Partition, for example `efi /EFI/Linux/kernel-6.12.0-197.el10-UKI.efi`.
 
+### GPU and accelerator driver installation (10.1)
 
-## Kernel patching, observability, and real-time tooling
+Install the AppStream `rhel-drivers` package and run `rhel-drivers install --auto-detect` to install matching driver stacks from the RHEL extensions and supplementary channels. The kernel drivers are signed for Secure Boot and receive updates through DNF.
 
-### Kernel patching and BPF tooling (10.1)
+## Capture crash dumps
 
-`kpatch-dnf` now steers kernel updates toward versions supported by kpatch, and `rteval` uses `rtla timerlat` as its default measurement module while allowing `cyclictest` through `rteval.config`. The 6.14-level BPF subsystem adds uprobe sessions, `bpf_fastcall`, a `kmem_cache` iterator, eligible-program private stacks, and verifier improvements; `perf annotate --code-with-type` and drgn's debuginfod/module APIs expand analysis.
+### Crash-dump loading and log extraction (10.0)
 
-### Kdump encryption and live-patch reporting (10.2)
+Use the `kexec_file_load` syscall in place of the removed `kexec_load` on all architectures. To extract the kernel log from a vmcore on kernels 5.10 and later, use `makedumpfile --dump-dmesg vmcore dmesg.txt` in place of `crash --log`.
 
-On x86_64, `kdumpctl setup-crypttab` passes a LUKS volume key into the crash kernel so `vmcore` can be written to encrypted storage. Kpatch now reports which CVEs the running base kernel has remediated through live patches.
+### Kdump to encrypted storage (10.2)
 
-### BPF and real-time tooling (10.2)
+On x86_64, run `kdumpctl setup-crypttab` to pass the LUKS volume key to the crash kernel so it can write `vmcore` to encrypted storage.
 
-The 6.17-level BPF API adds dynamic-pointer copying, dentry and cgroup xattr helpers, rbtree traversal, DMA-buffer iteration, BTF delegation and `mmap`, atomic map-of-maps updates, and `load_acquire`, `store_release`, and timed `may_goto` instructions. The `function_graph` tracer can display return values, `rtla` can trigger userspace actions, `rteval` gains a `measurement-module` override, `kernel-tools-libs-devel` ships cpupower Python bindings, and `tuna cpu_power` manages CPU idle states.
+## Configure multipath storage
 
+### Device-mapper multipath reload and socket activation (10.0)
 
-## Secure Boot and hardware enablement
+`multipathd` still starts at boot, but `multipathd.socket` is disabled by default, so block-device events and client commands may leave a stopped daemon stopped. A normal reload now updates only changed devices. Use `multipathd reconfigure all` to reload every device.
 
-### Signed Secure Boot shim (10.1)
+### Multipath target-port-group selection (10.0)
 
-RHEL 10.1 ships signed shim binaries for x86_64 and aarch64, enabling enforced Secure Boot on both architectures. The x86_64 shim carries Red Hat Secure Boot CAs 5 and 8, while aarch64 carries CA 8, with updated SBAT entries.
+`detect_pgpolicy` defaults to `yes` and selects `group_by_prio` for ALUA or sysfs prioritizers, overriding a configured grouping policy. Enable `detect_pgpolicy_use_tpg` to select `group_by_tpg` for eligible paths, or set `detect_pgpolicy no` to honor the configured policy. `group_by_tpg` requires every path to use the `alua` or `sysfs` prioritizer.
 
-### RHEL-distributed accelerator drivers (10.1)
+```conf
+defaults {
+    detect_pgpolicy yes
+    detect_pgpolicy_use_tpg yes
+}
+```
 
-Signed partner GPU and accelerator stacks such as NVIDIA/CUDA and AMD/ROCm can be managed through RHEL channels and Secure Boot. Install `rhel-drivers`, then run `rhel-drivers install --auto-detect` for the matching stack.
+### Removed multipath settings (10.0)
 
-### UKI boot entries and Secure Boot (10.2)
+Remove `multipath_dir`, `config_dir`, `bindings_file`, `wwids_file`, `prkeys_file`, `getuid_callout`, and `disable_changed_wwids` from migrated `multipath.conf` files. Older `default_*` settings for selector, path grouping, UID, features and path checking are also unrecognized.
 
-BLS snippets under `/boot/efi/loader/entries` can use `efi /EFI/Linux/IMAGE.efi` instead of `linux` to boot a UKI. PowerVM LPARs gain dynamic enrollment of Secure Boot verification keys, and x86_64/aarch64 shim binaries carry both Microsoft 2011 and 2023 UEFI signatures alongside the existing RHEL signature.
+### Multipath socket access from containers (10.1)
 
+Bind-mount `/run/multipathd.socket` into a container to access the host multipath daemon. The daemon also continues to listen on its abstract socket.
 
-## Filesystems, LVM, multipath, snapshots, and NVMe
+### Unmapped multipath devices (10.2)
 
-### Snapshot Manager and multipath behavior (10.0)
+Set `purge_disconnected yes` in the `defaults`, `devices`, or `multipaths` section of `multipath.conf` to have `multipathd` remove disconnected SCSI devices when a LUN is unmapped.
 
-The new `snapm` tool coordinates multi-volume system snapshots, Boom boot entries, rollback, and snapshot boot. `multipathd.socket` is no longer enabled by default, reconfiguration reloads only changed devices unless `multipathd reconfigure all` is used, and automatic ALUA policy detection is enabled through `detect_pgpolicy` with optional `group_by_tpg` grouping.
+### Native NVMe multipathing (10.0)
 
-### VDO and NVMe Opal management (10.0)
+Native NVMe multipathing is always enabled and `nvme_core.multipath` was removed. Migrate NVMe over RDMA or Fibre Channel from DM Multipath to native multipathing before an upgrade.
 
-In-kernel `dm-vdo` replaces `kmod-kvdo`; VDO-specific sysfs configuration and statistics disappear in favor of `dmsetup message stats`, `dmsetup status`, and `dmsetup table`. `nvme sed discover|initialize|lock|unlock|password|revert` now automates Opal management, with `revert -e` performing a destructive reset.
+## Manage NVMe devices and encrypted storage transports
 
-### Network filesystems, atomic writes, and RAID checks (10.0)
+### NVMe self-encrypting drive automation (10.0)
 
-NFS over TLS is supported even though general-purpose kTLS remains a Technology Preview. CIFS creates native SMB symlinks by default and supports `reparse=default|nfs|wsl` for special files; `RWF_ATOMIC` adds torn-write protection, and `raid-check.service` is enabled by default.
+Use `nvme sed discover /dev/nvme0n1` to inspect Opal support. The `initialize`, `lock`, `unlock`, `password`, and `revert` subcommands automate device operations, and `revert -e` erases the drive.
 
-### Removed networking and storage interfaces (10.0)
+### NVMe device quirks (10.2)
 
-Network teams must become bonds, `dhclient` must become NetworkManager's internal client, and the ConnectX-3 `mlx4` driver is absent. Native NVMe multipath is permanently enabled, DM multipath for NVMe is unsupported, XFS V4 cannot mount, GFS2/Resilient Storage and `md-faulty`/`md-multipath` are gone, and `kexec_file_load` replaces `kexec_load`.
+Use the kernel argument `nvme.quirks=7710:2267:bogus_nid,^identify_cns` to override quirks by vendor and product ID. Separate device entries with hyphens and quirk names with commas, and prefix a quirk with `^` to disable it.
 
-### Kernel and storage caveats (10.0)
+### NVMe namespace names after reboot (10.1-update-2)
 
-Do not reduce SR-IOV VF counts at runtime on IOMMU/page-pool systems because the kernel can panic. Asynchronous NVMe scanning makes `/dev/nvmeXnY` unstable across boots, XFS enables `rmapbt` despite possible small-write regressions (`mkfs.xfs -m rmapbt=0` disables it), and uninstalling `kernel-uki-virt` with package tools can also remove the conventional kernel.
+The updated 10.1 kernel restores synchronous NVMe namespace scanning. This fixes the reassignment of `/dev/nvmeXnY` names across reboots that was introduced by asynchronous namespace scanning.
 
-### Multipath container access and LVM RAID repair (10.1)
+### NFS and NVMe transport encryption (10.0)
 
-`multipathd` listens on the bind-mountable `/run/multipathd.socket` in addition to its abstract socket, enabling management from containers. After temporarily missing RAID4/5/6 members reappear, unmount and deactivate the volume before running `lvconvert --repair /dev/VG/LV`, even when the outage exceeded the RAID level's fault tolerance.
+NFS over TLS is fully supported. General-purpose kernel TLS and NVMe/TCP encryption with TLS pre-shared keys are Technology Previews. NVMe/TCP boot via the NVMe Boot Firmware Table (NBFT) is also a Technology Preview on select server platforms.
 
-### iSCSI-backed LVM caveat (10.1)
+### NVMe/TCP TLS key compatibility (Technology Preview) (10.2)
 
-A non-root logical volume spanning local and iSCSI storage can fail to activate after reboot because Anaconda omits automatic startup for the iSCSI node. Create the LV after installation or set `node.startup=automatic` in its `/var/lib/iscsi/nodes/` configuration.
+The TLS PSK derivation change affects keys imported with `nvme-cli` before 2.16 or `libnvme` before 1.16. Use `--compat` when importing a PSK for an older target, or re-provision the PSK if the target has upgraded and still rejects it.
 
-### Corrected 10.0 operating caveats (10.1)
+## Manage LVM, VDO, RAID, and snapshots
 
-Reducing SR-IOV VF counts no longer panics IOMMU/page-pool hosts, and misaligned guest discards no longer pause a VM under `werror=stop`, although configuring `discard_granularity` remains preferable. `virtiofsd` stays alive after an open-file-limit error, and the deprecated ReaR `IPL` output again uses `vmlinuz-$kernel_version` plus `initrd.cgz`; portable `RAMDISK` output retains the RHEL 10 names.
+### VDO control and reporting interfaces (10.0)
 
-### Fanotify, io_uring, and shared LVM (10.2)
+The in-kernel `dm-vdo` driver replaces `kmod-kvdo`. For target statistics and configuration, use `dmsetup message <name> 0 stats`, `dmsetup status <name>`, or `dmsetup table <name>` in place of VDO-specific sysfs files.
 
-An optional `fs.fanotify.watchdog_timeout` logs the task responsible for stalled permission events. `io_uring` moves into the regular 10.2 feature set for asynchronous I/O, and LVM gains volume-group persistent-reservation management through `lvmpersist` for shared storage.
+### Periodic RAID consistency checks (10.0)
 
-### Stratis, Snapm, and disconnected LUNs (10.2)
+`raid-check.service` is enabled and scheduled by default after boot.
 
-Stratis keeps encrypted-pool volume keys in the `stratisd` process keyring so automatic pool extension can proceed after unlock. Snapm adds `snapset mount|umount|exec|shell` and multiple diff formats, while `purge_disconnected yes` in `multipath.conf` makes multipathd remove disconnected SCSI devices rather than leave queued or misdirected I/O.
+### LVM RAID recovery (10.1)
 
-### VDO capacity planning (10.2)
+`lvconvert --repair /dev/VG/LV` can reintegrate temporarily missing RAID4, RAID5, or RAID6 devices after they reappear, even when the number lost exceeded the array's redundancy. Unmount the filesystem and deactivate the volume before repairing it.
 
-The new `vdocalculatesize` utility calculates VDO volume and memory requirements from logical size, physical size, slab size, index memory, and block-map cache inputs.
+### LVM persistent reservations (10.2)
 
-### NVMe/TLS compatibility break (10.2)
+Manage persistent reservations at volume-group scope with `lvmpersist(8)` when multiple hosts use shared block storage.
 
-The preview NVMe/TLS implementation now follows standard PSK derivation, breaking keys imported by `nvme-cli` before 2.16 or `libnvme` before 1.16. Retry imports with `--compat` for old targets; after a target upgrade, re-provision the PSK if compatibility mode still fails.
+### Bootable snapshots and snapshot-set inspection (10.0; 10.2)
 
+**10.0:** The `snapm` package provides system-state snapshots and integrates with Boom Boot Manager to boot or roll back to those snapshots.
+
+**10.2:** Snapshot Manager 0.7 adds `snapm snapset mount`, `umount`, `exec`, and `shell` to mount snapshot sets and run commands or shells inside them.
+
+## Migrate and check filesystems
+
+### XFS V4 format removal (10.0)
+
+RHEL 10 cannot mount XFS V4 filesystems. Migrate by backing up the files, creating an XFS V5 filesystem, and restoring the files.
+
+### Online XFS checking and shrinking (10.0)
+
+`xfs_scrub` can check mounted metadata as a Technology Preview, with repair still offline. Preview shrinking via `xfs_growfs` is limited to unused space in the final allocation group. Mounting XFS with blocks larger than the system page size is a separate Technology Preview.
+
+### XFS format defaults and compatibility (10.0-update-2)
+
+New XFS filesystems with metadata CRCs (`crc=1`) enable `nrext64` by default, and RHEL 9.8 can mount filesystems with `metadir`. Update third-party metadata readers to handle `nrext64`, `parent`, and `metadir`.
+
+### XFS zoned format support (10.0-update-2)
+
+Avoid creating XFS filesystems with `zoned` for RHEL deployments. The kernel configuration lacks the realtime subvolume support this format requires, so these filesystems might fail to mount.
+
+### GFS2 support boundary (10.0)
+
+The Resilient Storage Add-On, including GFS2, is unsupported on RHEL 10 hosts. The `gfs2` system role on a RHEL 10 control node can still configure GFS2 and associated Pacemaker resources on a RHEL 9 cluster.
+
+### SMB reparse points (10.0)
+
+The CIFS client creates native SMB symlinks by default. Use `reparse=nfs` or `reparse=wsl` as a mount option to create special files through the corresponding reparse-point format.

@@ -1,128 +1,168 @@
 # Build, Tooling, and Components
 
-## Compiler and Build Policy
+## Installation and release maintenance
 
-### Toolchain warnings
+### Installation Manager commands (6.1)
 
-ESP-IDF 5.4 uses GCC 14.2.0 for all targets rather than GCC 13.2.0. Suppress
-the new family of warnings together with
-`CONFIG_COMPILER_DISABLE_GCC14_WARNINGS` only while migrating. For example,
-fix a transposed `calloc` diagnostic by passing count before element size:
+Use the ESP-IDF Installation Manager to install v6.1 by tag or install the build tools for an existing checkout.
 
-```c
-calloc(n, sizeof(int));
+```sh
+# Install v6.1 and its build tools.
+eim install -i v6.1
+
+# Install build tools for the existing esp-idf-v6.1 checkout.
+eim install -p esp-idf-v6.1
 ```
 
-ESP-IDF 6.0 moves all targets to GCC 15.1. Its aggregate temporary suppression
-is `CONFIG_COMPILER_DISABLE_GCC15_WARNINGS`. New diagnostics include
-unterminated string arrays, mismatched header guards, self-move, template-body
-issues, dangling references, and deleted defaulted functions. Fix them where
-possible because default warnings are now errors.
+### Shell environment selection (5.5.0)
 
-### Strict defaults
+On Unix, the export script deactivates the previously active ESP-IDF environment before activating another. Set `IDF_PATH_FORCE=1` to make `export.sh` honor a preset `IDF_PATH`, or set `IDF_PYTHON_ENV_PATH` to select a custom Python environment.
 
-In 6.0, linker orphan sections are errors by default. Place every intended
-section explicitly with a linker fragment. As a temporary escape hatch, set
-`CONFIG_COMPILER_ORPHAN_SECTIONS` to `warning` or `place`.
+### Git history in the release ZIP (5.4.0-2)
 
-`CONFIG_COMPILER_DISABLE_DEFAULT_ERRORS` now defaults to `n`, so default
-compiler warnings are errors. Project Kconfig files must use esp-idf-kconfig v3
-syntax.
+`esp-idf-v5.4.4.zip` includes all submodules and a `.git` directory with one year of commit history. Run `git fetch` before using `git checkout` to access an older release outside that history.
 
-### Global constructors
+### ESP-IDF v5.2 end of life (2026-09-espressif-esp-idf-release-notes)
 
-Startup now calls `__libc_init_array()`. Non-priority `.init_array` and legacy
-`.ctors` entries run in ascending rather than descending order on every target.
-If ordering matters, use `__attribute__((constructor(PRIO)))`; lower
-priorities run first. Prefer removing implicit order dependencies entirely.
+The v5.2 branch reached end of life in August 2026, and v5.2.8 is its final bug-fix release. Upgrade to a supported release such as v6.0.3 to keep receiving bug and security fixes. [v5.2.8 release notes](https://github.com/espressif/esp-idf/releases/tag/v5.2.8)
 
-## Component Dependency Rules
+## Compiler, language, and build requirements
 
-### Driver and FreeRTOS dependencies
+### Minimum Python version (5.5.0)
 
-The deprecated aggregate `driver` component no longer publicly depends on the
-split `esp_driver_*` components. Name every used driver in the component
-manifest instead of relying on transitive dependencies.
+Use Python 3.9 or newer to install and run the 5.5 tools.
 
-Public driver headers and `esp_event.h` no longer implicitly include FreeRTOS
-headers. Include the declarations you use directly, such as:
+### Toolchain and build requirements (6.0)
 
-```c
-#include "freertos/queue.h"
-#include "freertos/semphr.h"
+Build with Python 3.10 or later and CMake 3.22.1 or later. Run `./tools/idf_tools.py install cmake` to install the supported CMake tool when the system version is too old.
+
+### GCC 14 warnings (5.4)
+
+The toolchain moves from GCC 13.2.0 to 14.2.0 on all targets. Set `CONFIG_COMPILER_DISABLE_GCC14_WARNINGS=y` to suppress the new warnings, or fix `-Wcalloc-transposed-args` by passing the element count first, as in `calloc(n, sizeof(int))`.
+
+### GCC 15 and default warning errors (6.0)
+
+All targets use GCC 15.1.0, and default compiler warnings are errors with `CONFIG_COMPILER_DISABLE_DEFAULT_ERRORS=n`. `CONFIG_COMPILER_DISABLE_GCC15_WARNINGS=y` suppresses the new GCC 15 warnings. For a character array intentionally filled without a terminating NUL, include `esp_attr.h` and use `NONSTRING_ATTR char field[3] = "abc";`.
+
+### Default C and C++ language modes (6.0.0)
+
+The compiler defaults to `gnu23` for C and `gnu++26` for C++. Review code and compiler diagnostics when migrating components that relied on the previous language modes.
+
+### Linker orphan sections (6.0)
+
+Unmapped ELF input sections now fail the link by default. Place custom sections with a linker fragment or remove unused sections at the source. The `CONFIG_COMPILER_ORPHAN_SECTIONS` setting offers `warning` and `place` modes for builds that deliberately allow orphan sections.
+
+### Kconfig version (6.0)
+
+ESP-IDF 6 uses `esp-idf-kconfig` v3. Check custom `Kconfig` files against the [v2-to-v3 migration guide](https://docs.espressif.com/projects/esp-idf-kconfig/en/latest/developer-guide/migration-guide.html).
+
+## Component registration and managed dependencies
+
+### Component dependency resolution (5.4.0)
+
+Every component listed in `REQUIRES` or `PRIV_REQUIRES` must resolve to a registered component, even if the build would use none of its symbols. Remove unavailable components from those lists.
+
+### Duplicate component names (5.4.0)
+
+The build uses `COMPONENT_SOURCE` to determine precedence among components with the same name. Inspect the selected component with `idf_component_get_property(source my_component COMPONENT_SOURCE)`.
+
+### Kconfig-dependent component dependencies (5.5.0)
+
+Dependency rules in `idf_component.yml` can depend on Kconfig values, so a managed dependency can follow the same setting as the feature that needs it.
+
+### Explicit driver and FreeRTOS dependencies (6.0)
+
+Declare each `esp_driver_*` component that your code uses in `REQUIRES` or `PRIV_REQUIRES`. The legacy `driver` component no longer provides most split drivers transitively. Include the FreeRTOS headers your code uses explicitly, including `freertos/queue.h` and `freertos/semphr.h` when their declarations were previously pulled in by `esp_event.h`.
+
+### FreeRTOS includes in peripheral code (6.1)
+
+Peripheral driver public headers no longer include FreeRTOS headers transitively. Add the FreeRTOS includes directly in source files that relied on those driver headers for FreeRTOS declarations.
+
+### Peripheral components moved to the registry (6.0)
+
+Declare the component used by the project with `idf.py add-dependency espressif/usb`, `idf.py add-dependency espressif/touch_element`, or `idf.py add-dependency espressif/esp_lcd_nt35510`.
+
+### Managed cJSON and MQTT (6.0)
+
+Remove `json` from CMake's `REQUIRES` or `PRIV_REQUIRES` and declare `espressif/cjson: "^1.7.19"` in the `dependencies` map of `idf_component.yml`. Add MQTT with `idf.py add-dependency espressif/mqtt`. The MQTT TLS reference examples are now `examples/protocols/mqtt` and `examples/protocols/mqtt5`.
+
+## Minimal and non-FreeRTOS builds
+
+### Minimal component build (5.5.0)
+
+Enable the `MINIMAL_BUILD` build property to restrict which components are built. Test components selected with `TEST_COMPONENTS` can still be included.
+
+```cmake
+cmake_minimum_required(VERSION 3.16)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+idf_build_set_property(MINIMAL_BUILD ON)
+project(my_app)
 ```
 
-### Peripheral components moved to the registry
+### Non-FreeRTOS builds (5.4.0)
 
-These components are no longer built in:
+Build a project configured to run without FreeRTOS with `idf.py -D NON_OS_BUILD=ON build`.
 
-- `touch_element` becomes the `espressif/touch_element` dependency.
-- `usb` becomes the `espressif/usb` dependency.
-- The NT35510 driver becomes `espressif/esp_lcd_nt35510`.
+## Bootloader and application build integration
 
-ULP touch channel IDs now use `int` rather than `touch_pad_t`. `i2s_port_t` is
-also replaced by `int`, while the `I2S_NUM_*` names remain macros.
+### Extra bootloader components (5.5.0)
 
-### JSON and MQTT
+Set the CMake variable `BOOTLOADER_EXTRA_COMPONENT_DIRS` to include additional component directories in the bootloader build. This lets a project use bootloader components located outside `bootloader_components/`.
 
-The built-in `json` component becomes a managed `espressif/cjson` dependency;
-the `cJSON.h` API is unchanged. Remove `json` from `REQUIRES` or
-`PRIV_REQUIRES`, then add the managed dependency through Component Manager.
+### Application binary generation targets (6.0.0)
 
-ESP-MQTT likewise becomes the `espressif/mqtt` managed component while keeping
-the `mqtt_client.h` header.
+Remove dependencies on `gen_signed_project_binary`. The build creates `gen_project_binary` during binary generation, so register custom post-link processing with the post-ELF dependency hook. Fetch the application ELF target through `idf_build_get_property(app_elf EXECUTABLE)` in scripts that depended on the old global `${elf}` variable. [Build-system change](https://github.com/espressif/esp-idf/commit/c8f68c72a72e1ba7c921e771b494057138405470)
 
-### Unit tests
+### Flashing and monitor tools in CMake (6.0.0)
 
-The legacy in-tree unit-test application has moved to the
-`espressif/unit-test-app:unit-test-app` registry example. The bundled Catch2
-copy is gone; use the managed Catch2 3.x component.
+Read `ESPTOOLPY`, `ESPSECUREPY`, `ESPEFUSEPY`, and `ESPMONITOR` as properties of `esptool_py` after their global CMake variables were removed.
 
-## Installation and CLI Changes
-
-Python 3.10 and CMake 3.22.1 are the minimum supported tool versions in 6.0.
-The install scripts no longer accept `--enable-gdbgui`; install gdbgui
-separately.
-
-Every `idf.py efuse*` command now requires a serial port. Supply it explicitly:
-
-```console
-idf.py --port /dev/ttyUSB0 efuse-summary
+```cmake
+idf_component_get_property(esptool_cmd esptool_py ESPTOOLPY)
 ```
 
-Alternatively set `ESPPORT`.
+### Encrypted-flash target dependencies (6.0.0)
 
-## Size Reporting
+Add a CMake dependency on `encrypted-flash` only when `CONFIG_SECURE_FLASH_ENCRYPTION_MODE_DEVELOPMENT` is enabled.
 
-`idf.py size --legacy` and the `ESP_IDF_SIZE_LEGACY` environment variable are
-removed. For machine-readable output use:
+### Bootloader linker template (6.0.0)
 
-```console
-idf.py size --format json2
+Update custom bootloader scripts that reference the source linker script to use `bootloader.ld.in`. The source file was renamed from `bootloader.ld`.
+
+## CLI extensions, debugging, and diagnostics
+
+### Project and package extensions for idf.py (6.0.0)
+
+`idf.py` can load CLI extensions from the project's component directories and from installed Python packages. [Extension packaging guide](https://developer.espressif.com/blog/2025/10/idf_py_extension/)
+
+### GDB startup commands (5.5.0)
+
+Pass startup commands with `-ex` or a command file with `-x` or `--gdb-commands` when using `idf.py gdb`, `gdbgui`, or `gdbtui`.
+
+```sh
+idf.py gdb -ex 'set print pretty on'
 ```
 
-Do not request `--format json`. The JSON2 schema is hierarchical, with
-`total`, `used`, `free`, and per-region `parts`; update consumers that expect
-the former flat fields.
+### Debugger and unit-test tooling (6.0)
 
-## App Trace, SystemView, and Gcov
+Install `gdbgui` with `pipx` because the installer dropped `--enable-gdbgui`. The in-tree `tools/catch` copy was removed, so use the `espressif/catch2` 3.x component. Fetch the external legacy unit-test application with `idf.py create-project-from-example espressif/unit-test-app:unit-test-app`.
 
-Applications must explicitly select the `ESP-IDF apptrace` transport and
-depend on `esp_trace` instead of `app_trace`. Apptrace calls no longer take a
-destination argument; configure the destination globally or with runtime
-callbacks. A minimal configuration is:
+### Monitor decoding for other binaries (5.5.0)
 
-```text
-CONFIG_ESP_TRACE_ENABLE=y
-CONFIG_ESP_TRACE_LIB_NONE=y
-CONFIG_ESP_TRACE_TRANSPORT_APPTRACE=y
-```
+IDF Monitor can decode addresses and panics in the bootloader, ULP, and TEE binaries as well as in the main application.
 
-For UART, set `CONFIG_APPTRACE_DEST_UART=y` and
-`CONFIG_APPTRACE_DEST_UART_NUM`. Replace `ESP_APPTRACE_DEST_TRAX` with
-`ESP_APPTRACE_DEST_JTAG`.
+### Monitor without resetting the device (5.4.0)
 
-SystemView is now the `espressif/esp_sysview` managed component and shares the
-app-trace JTAG/UART transport. Gcov is now `espressif/esp_gcov`, includes
-`esp_gcov.h`, and uses `CONFIG_ESP_GCOV_ENABLE` instead of
-`CONFIG_APPTRACE_GCOV_ENABLE`.
+Supply an explicit port with `--no-reset`, for example `idf.py -p /dev/ttyUSB0 monitor --no-reset`.
+
+### Build diagnostics tool (5.5.0)
+
+Use `idf_diag.py` to collect ESP-IDF environment information and diagnostics for a failed build.
+
+### eFuse command port (6.0)
+
+Pass `--port` or set `ESPPORT` for every `idf.py efuse*` command. For example, specify the device with `idf.py -p /dev/ttyUSB0 efuse-summary`.
+
+### Size report CLI and JSON schema (6.0)
+
+Run `idf.py size --format json2` and read memory regions from the `layout` array. Each region exposes `name`, `total`, `used`, `free`, and a `parts` map with per-section `size` values. Remove `--legacy` and `ESP_IDF_SIZE_LEGACY` from scripts.

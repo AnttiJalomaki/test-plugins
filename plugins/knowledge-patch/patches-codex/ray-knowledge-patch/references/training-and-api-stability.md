@@ -1,121 +1,251 @@
 # Training and API stability
 
-## Train V2 opt-in and legacy APIs
+## Train migration and public API stability
 
-Starting in Ray 2.43, set `RAY_TRAIN_V2_ENABLED=1` to enable the overhauled
-Train V2 implementation and APIs:
+### Train V2 opt-in
 
-```sh
-RAY_TRAIN_V2_ENABLED=1 python train.py
+Starting in Ray 2.43, the environment variable below enables Train V2. The deprecated V1 reference covers legacy entries such as `ray.air.config.ScalingConfig` and `ray.train._internal.session.report`. [Ray Train V2 migration guide](https://github.com/ray-project/ray/issues/49454)
+
+```bash
+export RAY_TRAIN_V2_ENABLED=1
 ```
 
-The separate V1 reference is deprecated and contains legacy framework helpers,
-Trainers, configuration paths, and session utilities. Check the V2 API during
-migration rather than assuming old imports remain valid.
+### Public API deprecation windows
 
-## Selecting Trainer datasets to shard
+Stable public APIs require warnings and a deadline of six months or 25 Ray minor versions for deprecation or parameter changes, while beta public APIs use three months or 12 Ray minor versions. Both old and new parameter forms must work during the transition when a parameter is removed or changed.
 
-By default, Train calls `Dataset.streaming_split()` so every worker gets a
-disjoint shard of every Dataset. Set
-`DataConfig(datasets_to_split=[...])` to split only selected inputs. An
-unlisted validation Dataset is available in full on every worker. Results from
-a split validation Dataset must be aggregated across workers.
+### Predictor deprecation and removal
+
+**2.54.0.** Ray Train deprecated its `Predictor` API.
+
+**2.56.0.** Ray Train V1 removes the previously deprecated `Predictor` API.
+
+## Worker placement, startup, elasticity, and accelerators
+
+### Label-based Train worker placement (2.53.0)
+
+Set `ScalingConfig.label_selector` to schedule training workers on nodes with matching labels.
 
 ```python
-trainer = TorchTrainer(
-    train_loop_per_worker,
-    datasets={"train": train_ds, "val": val_ds},
-    dataset_config=ray.train.DataConfig(datasets_to_split=["train"]),
-    scaling_config=ScalingConfig(num_workers=2),
-)
+from ray.train import ScalingConfig
+
+scaling_config = ScalingConfig(num_workers=2, label_selector={"pool": "training"})
 ```
 
-## Pinning data work to a labeled subcluster
+### Train worker startup timeout (2.54.0)
 
-Pin Dataset construction work and ingestion separately. Copy the current
-`DataContext`, set its label selector while constructing the Dataset, and
-repeat that selector in `DataConfig.execution_options`. Train replaces the
-Dataset context's execution options, so the construction selector alone does
-not pin per-worker ingestion.
+A training worker group now has a default startup timeout of 60 seconds.
+
+### Multi-host JAX GPU training (2.53.0)
+
+`JaxTrainer` now supports multi-host training on GPU machines.
+
+### Multi-slice TPU training (2.54.0)
+
+`JaxTrainer` supports training across multiple TPU slices.
+
+### Elastic Ray Train worker groups (2.55.0)
+
+Ray Train can change the size of a training worker group over the course of a run, including for multi-host TPU training.
+
+### TorchTPU in Ray Train (2.58.0)
+
+Ray Train supports the TorchTPU backend for PyTorch training on TPUs.
+
+## Dataset ingestion, splitting, and fitted preprocessors
+
+### Per-dataset Train execution options (2.53.0)
+
+`DataConfig.execution_options` can map dataset names to separate execution options.
 
 ```python
 from ray.data import ExecutionOptions
 from ray.train import DataConfig
 
+config = DataConfig(execution_options={"train": ExecutionOptions(preserve_order=True)})
+```
+
+### Custom Train dataset splitting
+
+A serializable `DataConfig` subclass can run shared setup in `configure()` on the Trainer's main actor at the start of each run. Return one dictionary of named data iterators per worker, and pass the subclass instance to the Trainer as `dataset_config=TrainShards()`.
+
+```python
+from ray.train import DataConfig
+
+
+class TrainShards(DataConfig):
+    def configure(self, datasets, world_size, worker_handles, worker_node_ids, **kwargs):
+        shards = datasets["train"].streaming_split(
+            world_size, equal=True, locality_hints=worker_node_ids
+        )
+        return [{"train": shard} for shard in shards]
+```
+
+### Data subcluster selection during Train ingestion
+
+Train replaces the dataset's execution options for ingestion. To keep file listing, schema inference, and ingestion on the same subcluster, set the selector in the construction context and pass it again through the Trainer's `dataset_config`.
+
+```python
+import ray
+from ray.data import ExecutionOptions
+from ray.train import DataConfig
+
+selector = {"ray-subcluster": "data"}
 ctx = ray.data.DataContext.get_current().copy()
-ctx.execution_options.label_selector = {"ray-subcluster": "data"}
+ctx.execution_options.label_selector = selector
 with ray.data.DataContext.current(ctx):
-    train_ds = ray.data.read_parquet(...)
+    train_ds = ray.data.read_parquet("s3://bucket/train")
 
+dataset_config = DataConfig(
+    execution_options={"train": ExecutionOptions(label_selector=selector)}
+)
+```
+
+### Per-dataset object-store limits
+
+Set an object-store memory budget in bytes to make Ray Data slow production when the dataset reaches that budget. Pass the options through the Trainer's `dataset_config` to apply the limit during ingestion.
+
+```python
+from ray.data import ExecutionResources
+from ray.train import DataConfig
+
+options = DataConfig.default_ingest_options()
+options.resource_limits = ExecutionResources(object_store_memory=50 * 1024**3)
+dataset_config = DataConfig(execution_options={"train": options})
+```
+
+### Deterministic file shuffling in Train (2.54.0)
+
+Train supports shuffling input files between dataset executions for deterministic multi-epoch training.
+
+### Fitted preprocessors in checkpoints
+
+Workers can read Trainer `metadata` with `train.get_context().get_metadata()`, and the Trainer includes it in saved checkpoints. Encode the fitted preprocessor's serialized bytes as a base64 string for JSON compatibility, then recover it from the checkpoint reported by the training loop.
+
+```python
+import base64
+
+from ray.data.preprocessors import StandardScaler
+from ray.train.torch import TorchTrainer
+
+scaler = StandardScaler(columns=["feature"])
+train_ds = scaler.fit_transform(train_ds)
 trainer = TorchTrainer(
-    ...,
+    train_loop_per_worker,
     datasets={"train": train_ds},
-    dataset_config=DataConfig(
-        datasets_to_split=["train"],
-        execution_options={
-            "train": ExecutionOptions(
-                label_selector={"ray-subcluster": "data"}
-            )
-        },
-    ),
+    metadata={"preprocessor": base64.b64encode(scaler.serialize()).decode("ascii")},
 )
+encoded = trainer.fit().checkpoint.get_metadata()["preprocessor"]
+scaler = StandardScaler.deserialize(base64.b64decode(encoded))
 ```
 
-## Persisting fitted preprocessors
+### Train dashboard data ingest metrics
 
-Apply preprocessing before constructing the Trainer. Serialize the fitted
-preprocessor into Trainer `metadata`, which is available through
-`TrainContext.get_metadata()` and is attached to checkpoints saved by the
-Trainer. Encode the serialized bytes for the JSON-compatible metadata
-dictionary.
+The Ray Train dashboard in 2.58.0 includes data ingest metrics for monitoring how data reaches the training workers. [Dashboard metrics](https://github.com/ray-project/ray/pull/64523)
+
+## Checkpoint retrieval, validation, and saved results
+
+### Train checkpoint retrieval (2.53.0)
+
+`get_all_reported_checkpoints()` supports `CheckpointConsistencyMode` to select checkpoint retrieval consistency. A report containing only metrics no longer blocks checkpoint retrieval.
+
+### Checkpoint selection by nested metrics (2.53.0)
+
+`Result.get_best_checkpoint()` can rank checkpoints by a metric nested inside the reported metrics dictionary.
+
+### Train asynchronous checkpoint validation (2.54.0)
+
+Asynchronous validation requires a checkpoint and accepts Ray remote arguments for the validation task. Validations resume when the training driver is restored.
+
+### Reported checkpoint status (2.55.0)
+
+Read `ReportedCheckpoint.status` to inspect the state of a reported Ray Train checkpoint.
+
+### Ray Train checkpoint controls (2.56.0)
+
+Pass `timeout_s` to `ray.train.get_all_reported_checkpoints()` to bound the wait for checkpoint metadata. With `delete_local_checkpoint_after_upload=True`, storing the local checkpoint inside the experiment directory raises an error.
+
+### Lightning checkpoints and validation (2.56.0)
+
+Ray Train supports asynchronous checkpointing and validation with Torch Lightning.
+
+### In-band Train checkpoints (2.57.0)
+
+`ray.train.report(..., checkpoint=...)` now accepts only in-band checkpoints.
+
+### Checkpoint upload callback return values
+
+Ray Train 2.53.0 raises `ValueError` when `checkpoint_upload_fn` fails to return a valid checkpoint. [Return value validation](https://github.com/ray-project/ray/pull/58863)
+
+### Read-only Train result loading (2.57.0)
+
+Use `Result.from_path()` to inspect saved results. The call now reads the experiment directory without modifying it.
+
+## Logging, return values, preemption, and cleanup
+
+### Ray Train logging (2.56.0)
+
+Use Ray Train's `LoggingConfig` to configure the `ray.train` logger across the controller and workers.
+
+### Capturing Train stdout (2.56.0-2.57.0)
+
+Inside a training function, `contextlib.redirect_stdout()` can capture prints before Ray Train redirects them to logs.
 
 ```python
-payload = base64.b64encode(scaler.serialize()).decode("ascii")
-trainer = TorchTrainer(..., metadata={"preprocessor_pkl": payload})
-result = trainer.fit()
+import io
+from contextlib import redirect_stdout
 
-payload = result.checkpoint.get_metadata()["preprocessor_pkl"]
-restored = StandardScaler.deserialize(base64.b64decode(payload))
+output = io.StringIO()
+with redirect_stdout(output):
+    print("worker output")
 ```
 
-## Dataset object-store backpressure
+### Training function return values and serialization
 
-Set an execution resource limit on each Dataset. Ray Data slows production at
-the limit so a training consumer is not overrun by spilled data.
+**2.56.0.** The training function passed to `DataParallelTrainer` can return data.
 
-```python
-train_ds.context.execution_options.resource_limits = ray.data.ExecutionResources(
-    object_store_memory=50 * 1024**3,
-)
-```
+**2.58.0.** Ray Train validates that a training function's return value is serializable.
 
-## API exposure and deprecation policy
+### Preemption notifications and public API
 
-An unannotated API is a Developer API by default and may change. Public and
-deprecated APIs require explicit annotations.
+**2.57.0.** Ray Train watches for node drain and propagates the preemption signal to training workers.
 
-- A Stable API demotion or parameter change requires warnings, coexistence of
-  old and new parameters during transition, and a deadline of six months or
-  25 minor versions.
-- Beta uses three months or 12 minor versions.
-- Alpha has no stability guarantee.
+**2.58.0.** Ray Train exposes a public API for initiating preemption and a controller state called `PreemptingState`. [Preemption API](https://github.com/ray-project/ray/pull/64360)
 
-## Logging and training-function results
+### Ray Train cleanup after failures
 
-In `2.56.0-2.57.0`, `LoggingConfig` configures `ray.train` logging on the
-controller and workers. A `DataParallelTrainer` training function may return
-data.
+Ray Train 2.53.0 eagerly releases data resources and placement groups when a training run fails or is aborted. [Cleanup changes](https://github.com/ray-project/ray/pull/58325) · [Additional cleanup](https://github.com/ray-project/ray/pull/58515)
 
-## Checkpoint and restore behavior
+### MLflow setup in Ray Train V2
 
-For `2.56.0-2.57.0`:
+In Ray 2.53.0, `setup_mlflow()` supports Ray Train V2. [MLflow compatibility](https://github.com/ray-project/ray/pull/58705)
 
-- `ray.train.get_all_reported_checkpoints` accepts `timeout_s`.
-- `ray.train.report(checkpoint=...)` is restricted to in-band checkpoints.
-- `Result.from_path` is read-only.
-- Train v1 `Predictor` is removed.
+## RLlib algorithms, resources, and API migration
 
-## RLlib module specifications
+### Distributed DreamerV3 environment sampling (2.53.0)
 
-`MultiRLModuleSpec.rl_module_specs` must be a dictionary in
-`2.56.0-2.57.0`. Other container types fail validation.
+DreamerV3 now accepts `num_env_runners > 0`.
+
+### RLlib Truncated Quantile Critics (2.54.0)
+
+RLlib includes an implementation of Truncated Quantile Critics (TQC).
+
+### Learning-rate schedules for BC and MARWIL (2.54.0)
+
+RLlib's `BC` and `MARWIL` algorithms support learning-rate schedules.
+
+### Learner group state-loading deprecation (2.54.0)
+
+RLlib deprecated `LearnerGroup.load_module_state()`.
+
+### RLlib resource requests (2.56.0)
+
+Use `AlgorithmConfig.custom_resources_per_learner` to reserve custom resources for each learner and `AlgorithmConfig.custom_resources_for_main_process` to reserve them for the main algorithm process.
+
+### RLlib multi-module spec validation (2.57.0)
+
+`MultiRLModuleSpec.rl_module_specs` must be a dictionary keyed by module ID.
+
+### RLlib inference observation filters (2.56.0-2.57.0)
+
+On RLlib's old API stack, `compute_single_action()` now applies the configured observation filters to its input.

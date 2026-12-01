@@ -10,210 +10,202 @@ metadata:
 
 # GitLab CI/CD Knowledge Patch
 
-Use this skill when configuring GitLab pipelines, runners, security features,
-CI/CD inputs, Catalog components, or GitLab upgrades. Start with the quick
-reference for high-impact compatibility decisions, then open the topic file
-that matches the task.
+Load this skill when configuring pipelines, runners, security scans, secrets,
+job tokens, Duo agents and flows, or planning GitLab upgrades and administration.
+Use the topic references for complete configuration details and deployment scope.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Duo agents and flows](references/duo-agents-and-flows.md) | Duo CLI, custom and foundational flows, dependency remediation, CI Expert Agent, failure fixing |
-| [Pipeline configuration](references/pipeline-configuration.md) | AST pipeline selection, array inputs, merge trains, scheduled pipeline policies |
-| [Runner, Catalog, and analytics](references/runner-catalog-and-analytics.md) | Runner telemetry and timeouts, Catalog usage, project analytics |
-| [Security, secrets, and job tokens](references/security-secrets-and-job-tokens.md) | Job-token permissions and pushes, Secrets Manager, security fixes |
-| [Upgrade planning](references/upgrade-planning.md) | Required stops, databases, registry, operating systems, bundled services, Helm, Geo, package cleanup |
+| [Upgrade planning](references/upgrade-planning.md) | Upgrade stops, security patches, databases, package and Helm migrations, registry, Geo, restores, project lifecycle, identity, Slack, work items, search, Markdown |
+| [Pipeline configuration](references/pipeline-configuration.md) | Array inputs, variable limits, scan pipeline sources, policy schedules, merge trains, merge API, rebase, title templates, workspace namespaces |
+| [Runner, catalog, and analytics](references/runner-catalog-and-analytics.md) | Runner configuration, failure reasons, shell and clone behavior, Kubernetes, hosted runners, component usage, OTLP, CI/CD analytics, credits, event collection |
+| [Security, secrets, and job tokens](references/security-secrets-and-job-tokens.md) | Token permissions and pushes, Secrets Manager, protected environments, webhook signatures, license policies, dependency scanning and remediation, vulnerability reports, Jira, security flows |
+| [Duo agents and flows](references/duo-agents-and-flows.md) | CLI, triggers, pipeline repair, review instructions and exclusions, AI Catalog, approvals, network policy, audit reports, OIDC, MCP, Chat, credits, model infrastructure |
 
-## Quick reference: upgrade blockers and removals
+## Upgrade requirements and changed behavior
 
-### Plan every required upgrade stop
+### Upgrade paths and prerequisites
 
-For a GitLab 19 upgrade, include the required stops at `19.2`, `19.5`,
-`19.8`, and `19.11`. Read all intervening release notes, including notes for
-the installation method in use.
+Include 19.2, 19.5, 19.8, and 19.11 in the upgrade path when crossing those versions.
+Upgrade affected Self-Managed CE and EE installations to at least 19.2.1, 19.1.3,
+or 19.0.5 on the corresponding release series for the security fixes.
+SaaS is already patched, and Dedicated requires no customer action.
 
-### Upgrade PostgreSQL before GitLab 19
+PostgreSQL 17 is the minimum supported version for Self-Managed 19.0.
+Upgrade packaged PostgreSQL 16 before installing the 19.0 application package.
+19.0 removes Redis 6 support; migrate external Redis 6 to Redis 7.2 or Valkey 7.2.
+Linux package installations on 19.0 also support external Redis 7.0 and 7.1.
+Redis 7.0 has reached upstream end of life, though some providers maintain
+versions below 7.2.
 
-GitLab 19.0 requires PostgreSQL 17 for every installation method. Upgrade a
-packaged PostgreSQL 16 server or an external PostgreSQL deployment before
-installing GitLab 19.
+18.11 is the last release with Linux packages for Ubuntu 20.04, openSUSE Leap
+15.6, and SUSE Linux Enterprise Server 12.5 and 15.6. Before upgrading to 19.0,
+move Ubuntu 20.04 installations to Ubuntu 22.04 or another supported platform;
+migrate to Docker if you need to stay on SUSE.
 
-### Replace unsupported platforms and data services
+### Bundled services and Helm
 
-- Replace external Redis 6 with Redis 7.0 or later or Valkey 7.2 before the
-  upgrade. The Redis bundled with the Linux package is already version 7.
-- Move off Ubuntu 20.04 packages; GitLab 18.11 is their final release.
-- Linux package installations on openSUSE Leap 15.6, SLES 12.5, or SLES 15.6
-  must move to Docker for GitLab 19.
-- The Helm chart and Operator no longer bundle Bitnami PostgreSQL, Bitnami
-  Redis, or MinIO. Configure external services before upgrading.
+19.0 removes bundled Mattermost from the Linux package. If you use the bundled
+service, migrate it to a standalone deployment before upgrading. Remove or comment out all
+`mattermost[...]` settings in `/etc/gitlab/gitlab.rb` before installing the
+19.0 Linux package; `gitlab-ctl check-config --version 19.0.x` misses those keys.
+Stale Mattermost secrets in the 18.11.7 node cache can still block the upgrade.
+First upgrade to 18.11.9 or later in the 18.11 series, or apply the linked manual
+workaround in the upgrade reference before upgrading to 19.0.
 
-### Remove or externalize bundled services
+19.0 removes bundled PostgreSQL, Redis, and MinIO charts from the Helm chart
+and Operator. Migrate to external services before upgrading if you use them.
+The 19.0 Helm deployment defaults to Gateway API with Envoy Gateway. If you need
+more migration time, explicitly re-enable the bundled NGINX Ingress controller,
+which is scheduled for removal in 20.0.
 
-- Move bundled Mattermost users to standalone Mattermost and remove or
-  comment every `mattermost[...]` key in `/etc/gitlab/gitlab.rb` before
-  reconfiguration.
-- Deploy Spamcheck separately; GitLab 19.0 removes it from both the Linux
-  package and Helm chart, with no data migration required.
-- Prepare Helm installations for Gateway API with Envoy Gateway, the new
-  default. Bundled NGINX Ingress can still be explicitly enabled for now.
+### Restore exclusions and merge API requirements
 
-### Migrate registry storage configuration
+In 19.4 and later, restores preserve repositories excluded by
+`SKIP_REPOSITORIES_PATHS`, including exclusions in `backup_information.yml`
+from older backups. A full restore with both `REPOSITORIES_PATHS` and
+`SKIP_REPOSITORIES_PATHS` unset still deletes repositories absent from the backup.
+Use a full restore or remove excluded repositories beforehand if your workflow
+depends on clearing them.
 
-The legacy `s3` storage driver is removed and aliased to `s3_v2`. For
-non-AWS S3-compatible storage, make `regionendpoint` a complete URI. Set
-`checksum_disabled` when the backend rejects enhanced upload checksums, but
-confirm deletion compatibility because deletion still sends CRC32.
+In 19.2, new groups enable `require_sha_for_merge` by default: send a valid source
+commit `sha` to the merge endpoint for these groups. Existing groups retain their
+settings; new groups inherit values locked by an ancestor group or the instance.
+Administrators can disable the default for all new groups through the application
+settings API with `require_sha_for_merge` set to `false` and
+`lock_require_sha_for_merge` set to `true`.
 
-```ruby
-registry['storage'] = {
-  's3_v2' => {
-    'accesskey' => '<your-access-key>',
-    'secretkey' => '<your-secret-key>',
-    'bucket' => '<your-bucket>',
-    'region' => '<your-region>',
-    'regionendpoint' => 'https://storage.example.com',
-    'pathstyle' => true,
-    'checksum_disabled' => true
-  }
-}
+### Runner artifact setting and failure reasons
+
+In Runner 19.6, replace the deprecated `FF_USE_DIRECT_DOWNLOAD` flag with
+`direct_download` in `[runners.artifact]`. Add it to the runner's existing entry
+in `config.toml`:
+
+```toml
+[[runners]]
+  [runners.artifact]
+    direct_download = true
 ```
 
-### Avoid the affected patch releases
+Runner 19.2 stops classifying secret resolution failures as
+`runner_system_failure`, affecting retry rules keyed to that reason.
+Runner also classifies runner-controlled source-fetch failures separately from
+user script failures; review retry rules that depend on the failure reason.
+See the Runner reference for the source-fetch change's attribution.
 
-- Upgrade self-hosted Duo directly to 19.2.1 or later. A direct Linux package
-  upgrade to 19.2.0 can clear local service endpoints and related settings.
-- Upgrade Geo primary and secondary sites to 19.0.2 or later to avoid silently
-  omitting OCI image-index tags on secondaries.
-- On affected 19.2 self-managed systems, install 19.2.1 immediately. Equivalent
-  fixed releases are 19.1.3 and 19.0.5.
+### Runner shell and Kubernetes behavior
 
-See [Upgrade planning](references/upgrade-planning.md) for recovery steps,
-registry metadata behavior, exact package cleanup, and installation-specific
-details.
+Jobs with `FF_CONCRETE` enabled use the runner's configured shell.
+If `shell = "sh"`, use portable shell syntax or configure Bash for jobs using
+Bash-only features such as arrays or `[[ ... ]]`.
+With `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, the Kubernetes executor honors
+commands configured for services. Pause pods support labels and annotations
+and use the same node affinity and scheduler as job pods.
+Enable experimental `preemptive_mode` to request jobs only when capacity is
+available. See the Runner reference for these changes' attribution.
 
-## Quick reference: pipeline configuration
+## Pipeline inputs, limits, and scheduling
 
-### Choose AST merge-request behavior explicitly
-
-Set `AST_ENABLE_MR_PIPELINES` to select merge-request or branch pipelines when
-a merge request is open. Stable security templates default to branch
-pipelines, while Latest templates default to merge-request pipelines.
-
-```yaml
-variables:
-  AST_ENABLE_MR_PIPELINES: "true"
-```
-
-This applies to all security scanning templates except
-`API-Discovery.gitlab-ci.yml`; API Discovery defaults to branch pipelines.
-
-### Address individual array inputs
-
-Use `[]` to interpolate one element of an array input directly.
+Declare an input with `type: array` and `options` for a multi-select dropdown
+when running a pipeline from the UI; selections are passed as one array.
 
 ```yaml
 spec:
   inputs:
     targets:
       type: array
-      default: [staging, production]
----
-show-first-target:
-  script:
-    - echo "$[[ inputs.targets[0] ]]"
+      options: [staging, production]
+      default: [staging]
 ```
 
-The Run pipeline UI can also collect multiple options for an array input and
-combine them into one array for the pipeline run.
+Use `[]` inside an input expression to interpolate an array element:
+`$[[ inputs.targets[0] ]]` resolves to the first value of `targets`.
 
-### Control merge-train concurrency
+In 19.6, administrators can cap pipeline variable counts and individual value
+sizes. SaaS limits are 1,200 variables per pipeline, 128 KiB per ordinary value,
+and 1 MiB per file-type value. Self-Managed and Dedicated disable these limits
+by default.
 
-Premium and Ultimate self-managed or Dedicated installations can configure a
-per-project or instance-wide merge-train limit instead of the former fixed
-maximum of 20 pipelines. Use `1` to process merge requests one at a time
-against a clean target branch.
+Define schedules in a security policy project to run separate pipelines in each
+project in scope independently of commits. Configure cadence, time zone, and
+target branch centrally, and spread runs across a time window if needed.
 
-### Enforce scheduled pipeline policies centrally
+On Premium and Ultimate for Self-Managed and Dedicated, configure merge train
+parallel pipeline limits per project or instance-wide. A limit of `1` runs merge
+requests one at a time against the clean target branch.
 
-Define daily, weekly, or monthly schedules once in a security policy project.
-Each policy launches a separate pipeline across projects in scope without
-editing their `.gitlab-ci.yml`, with time-zone, execution-window distribution,
-and target-branch controls.
+## Security scans, secrets, and job tokens
 
-## Quick reference: tokens, secrets, and security
+### Choose the security scan pipeline source
 
-### Prefer least-privilege job tokens
+Stable security scanning templates default to branch pipelines. Set
+`AST_ENABLE_MR_PIPELINES` to `"true"` in `.gitlab-ci.yml` to use merge request
+pipelines when a merge request is open. Latest templates default to merge request
+pipelines for open merge requests; set it to `"false"` to restore branch pipelines.
 
-Fine-grained job-token permissions can restrict a CI job token to named project
-resources instead of inheriting the triggering user's full permissions. The
-beta applies to GitLab.com and self-managed projects in all tiers.
+```yaml
+variables:
+  AST_ENABLE_MR_PIPELINES: "true"
+```
 
-### Gate cross-project job-token pushes
+`API-Discovery.gitlab-ci.yml` defaults to branch pipelines in 18.0 and is outside
+the `AST_ENABLE_MR_PIPELINES` rollout.
 
-For a `CI_JOB_TOKEN` push to another project, the target must opt in and the
-pipeline starter must have at least the Developer role there. The
-`allow_push_to_allowlisted_projects` feature flag is also required and is
-disabled by default.
+### Resolve dependencies and request secrets
 
-### Request Secrets Manager access explicitly
+On Ultimate, the v2 Dependency Scanning template provides default automatic
+dependency resolution for Maven, Gradle, and Python when a lockfile or dependency
+graph is absent. The analyzer can generate `gradle.graph.txt` for Gradle.
+If resolution fails, manifest scanning covers only direct dependencies.
+Supply a lockfile or graph export when transitive coverage is needed and
+automatic resolution is unavailable.
 
-GitLab Secrets Manager is an open beta for Premium and Ultimate customers on
-GitLab.com and self-managed installations. Project and group Owners can scope
-stored secrets to their project or group; pipeline jobs receive only secrets
-they explicitly request. Treat the service as beta and assess production
-readiness accordingly.
+Secrets Manager is in open beta for Premium and Ultimate on GitLab.com and
+Self-Managed. When enabled, project and group Owners can manage CI/CD secrets at
+their respective scope. A job must explicitly request a secret to access it.
 
-### Prioritize the security patch
+### Push to another project with a job token
 
-The 19.2.1 release fixes 13 vulnerabilities, including three high-severity
-issues affecting Workhorse information access, pipeline schedule input
-authorization, and merge-request discussion denial of service. It also fixes
-authorization and policy-enforcement paths involving protected branches,
-pipeline reports, Duo Code Review, and Duo Workflows.
+A job can push with `CI_JOB_TOKEN` when the target opts in to pushes from
+allowlisted projects, the source project is allowlisted, and the user starting
+the pipeline has at least the Developer role in the target. An administrator
+must enable `allow_push_to_allowlisted_projects`, disabled by default in 19.0.
 
-## Quick reference: runners and visibility
+## Duo flows and review configuration
 
-### Export Runner job telemetry
+Install Duo CLI through `glab` or as a standalone tool for terminal chat or
+headless CI/CD use. It supports MCP connections, tool approvals, skills, and
+`AGENTS.md` customization. Self-Managed and Dedicated administrators can turn it
+on or off.
 
-GitLab Runner can negotiate instrumentation, export through an OTLP client,
-and emit its initial `job_execution` span. Runner configuration also exposes
-the prepare-stage timeout.
+Define reusable multi-agent workflows in YAML with checkpoints for human approval
+or feedback. Create flows in a project or the AI Catalog, set visibility, and
+attach event triggers to run them in CI/CD with service accounts and composite
+identity.
 
-### Inspect component consumers
+In web Agentic Chat, request a code change, merge request review, or pipeline
+repair to start Developer Flow, Code Review Flow, or Fix CI/CD Pipeline Flow,
+respectively. Approve the handoff in chat and track the run there or under
+**AI** > **Sessions**. Fix CI/CD Pipeline Flow posts code suggestions when affected
+files already appear in the merge request diff and can diagnose failures across
+the child pipeline hierarchy. Customize it with `AGENTS.md`.
 
-Ultimate customers can view the projects consuming each CI/CD Catalog
-component, their chosen versions, and whether those versions are current.
-Outdated consumers appear first.
+With Duo Enterprise, select a group template project and put shared review
+instructions in `.gitlab/duo/mr-review-instructions.yaml`. Code Review Flow and
+Duo Code Review combine them with project instructions throughout the group
+and its subgroups. Self-Managed or Dedicated administrators can select a template
+project for instance-wide instructions in the same file; both reviewers combine
+these with applicable group and project instructions.
 
-### Use project analytics on Dedicated
+The automatic review exclusions beta uses
+`.gitlab/duo/mr-review-automated-rules.yaml` at project or group scope to exclude
+authors, source branches, or target branches using globs such as `dependabot/*`
+or `*-bot`. Manual review requests still work, and
+`duo_code_review_automated_rules` is enabled by default.
 
-The limited-availability project CI/CD analytics view on GitLab Dedicated
-shows pipeline performance trends and reliability metrics in the project UI.
-
-## Quick reference: agents and flows
-
-### Use terminal and CI/CD sessions
-
-GitLab Duo CLI is generally available through `glab` or as a standalone tool.
-It supports interactive chat and headless CI/CD use with project, pipeline,
-and agent context. Administrators on self-managed and Dedicated installations
-can disable it.
-
-### Reuse controlled workflows
-
-Custom flows are YAML-defined reusable workflows managed from a project or the
-AI Catalog. They can coordinate multiple agents, approval or feedback
-checkpoints, visibility, validated configuration, identities, and lifecycle
-or pipeline triggers.
-
-### Route failures to focused fixes
-
-The Fix CI/CD Pipeline Flow classifies failures, follows child-pipeline
-failures, honors project behavior from `AGENTS.md`, and can return code
-suggestions when relevant files are already in a merge request diff.
-
-See [Duo agents and flows](references/duo-agents-and-flows.md) for handoffs,
-dependency remediation, the CI Expert Agent, tool controls, and flow execution
-details.
+The MCP server can be enabled or disabled at instance or group scope independently
+of Agent Platform. External MCP clients can connect when the server is enabled
+even if Agent Platform is off. The server is available on Free on GitLab.com,
+Self-Managed, and Dedicated.

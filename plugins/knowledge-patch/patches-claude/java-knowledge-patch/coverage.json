@@ -2,22 +2,17 @@
   "patch": "java-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-07-29T06:30:20Z",
+  "built_at": "2026-12-01T01:11:50Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "24-migration": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "24": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "25-migration": {
+    "24-migration": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -27,18 +22,41 @@
       "codex": "gaps",
       "build": "included"
     },
-    "26-migration": {
+    "25-migration": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
     "26": {
       "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "26-migration": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "java-openjdk-release-projects-current": {
+      "kind": "unversioned",
       "codex": "fully-known",
       "build": "omitted"
+    },
+    "java-oracle-jdk-migration-guides-current": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "java-oracle-jdk-release-notes-current": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-11-java-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
     }
   },
-  "retire_candidates": [
-    "26"
-  ]
+  "retire_candidates": []
 }

@@ -1,104 +1,45 @@
 # Matkahuolto Pickup Points and Interface Access
 
-## Agreement and credentials
+## Merchant agreement and API credentials
 
-A valid agreement is required to use the open APIs, and free API credentials
-are required for testing and implementation. Existing customers without
-credentials must request them through the designated form. Customer IDs are
-also requested through that form rather than technical-support email.
+A valid parcel-services agreement is required to integrate. Merchants with an agreement request free API credentials for testing and production through the online form, which is also the route for requesting a customer ID. [Sign a contract](https://www.matkahuolto.fi/corporate-customers/parcel-services/sign-a-contract) · [Request API credentials or a customer ID](https://www.matkahuolto.fi/corporate-customers/parcel-services/order-api-credentials)
 
-## Test-to-production behavior
+Merchants with an agreement and customer ID can contact technical support for questions about the user interface or XML interface. [verkkokauppapalvelut@matkahuolto.fi](mailto:verkkokauppapalvelut@matkahuolto.fi)
 
-The test environment returns correctly formatted responses but does not
-process submitted consignments. Moving the integration to production only
-requires changing the contact address.
+## Pickup-point search
 
-## Pickup-point integration choices
+Query the pickup-point API live or download its data periodically, for example daily, into the store database for customer-facing selection. [Pickup-point search specification v1.6](https://assets.ctfassets.net/lt6mvg8ztynj/2qtG4RKFf48a1PQm11UjQv/14dde546ca799c29470049cec17f9910/MHSearchOffices_EngV1.6.pdf)
 
-Integrate pickup points through the real-time search API or periodically
-download the pickup-point dataset, such as once daily, into the store's own
-database.
+## Pickup-point search request
 
-## Search request
+POST an `MHSearchOfficesRequest` XML body to `https://extservices.matkahuolto.fi/noutopistehaku/public/v2/searchoffices` with `Content-Type: application/xml` or `text/xml`. The customer number in `Login` must be enabled for the service. The legacy Map24MH endpoint at `https://extservices.matkahuolto.fi/noutopistehaku/public/searchoffices` returns a URL-encoded response.
 
-POST an `MHSearchOfficesRequest` to:
-
-```text
-https://extservices.matkahuolto.fi/noutopistehaku/public/v2/searchoffices
-```
-
-Use `Content-Type: application/xml` or `text/xml`. `Login` is the registered
-customer number. An address search needs `PostalCode` or `City`; `Id` looks up
-one known office directly.
+An address search requires `PostalCode` or `City` and accepts `StreetAddress`. `Country` takes a two-letter code and defaults to `FI`. The defaults are `ResponseType=XML`, `MaxResults=5`, and `Coordinates=N`. Set `Coordinates` to `Y` for latitude and longitude.
 
 ```xml
 <MHSearchOfficesRequest>
   <Login>1234567</Login>
   <Version>1.0</Version>
   <PostalCode>04300</PostalCode>
-  <Country>FI</Country>
-  <OfficeType>T</OfficeType>
-  <ResponseType>XML</ResponseType>
-  <MaxResults>5</MaxResults>
+  <OfficeType>LQ</OfficeType>
   <Coordinates>Y</Coordinates>
 </MHSearchOfficesRequest>
 ```
 
-The request defaults are:
+For a known point, use `<Id>8002</Id>` in the same envelope. The documented ID-only request omits the address fields and returns a single office, for example to fetch its name and address for a label.
 
-| Field | Default |
-| --- | --- |
-| `Country` | `FI` |
-| `ResponseType` | `XML` |
-| `MaxResults` | `5` |
-| `Coordinates` | `N` |
+## Pickup-point filters and returned types
 
-The legacy `/noutopistehaku/public/searchoffices` address runs the same search
-but URL-encodes its response.
+`OfficeType` accepts `T` for all points, `M` for terminals and parcel points, `R` for R-Kiosks, and `P` for safe-delivery offices under a separate agreement. Use `A` for lockers only, `N` to exclude all lockers, `U` to exclude outdoor lockers, `LQ` for points that accept limited-quantity dangerous goods, `MHA` for terminals only, and `MHM` for the carrier's parcel points only. An unrecognized value returns all types.
 
-## Office filters
+In the reply's `Type`, `MHA` and `MHT` identify terminals, `MHM` and `MHN` identify parcel points, `MHE` identifies a parcel locker, and `MHX` identifies a pickup point abroad.
 
-`OfficeType` accepts:
+## Pickup-point reply fields and CSV layout
 
-| Value | Meaning |
-| --- | --- |
-| `M` | Matkahuolto terminals and Parcel Points |
-| `T` | All |
-| `R` | R-Kiosks |
-| `P` | Safe-delivery offices; agreement required |
-| `A` | Parcel lockers |
-| `N` | All except lockers |
-| `U` | Exclude outdoor lockers |
-| `LQ` | LQ-capable only |
-| `MHA` | Terminals |
-| `MHM` | Parcel Points |
+`MHSearchOfficesReply` has one `Office` per match. `SeqNumber=1` is the nearest, `Distance` is in kilometres, and `Id` is the office identifier used for shipment routing. `ShopId` is the pickup point's internal code and `MhOffice` is the handling office. The examples use decimal commas in distance and coordinate values, such as `2,5` and `60,388721`.
 
-Other values return all types. Reply office types are `MHA`, `MHM`, `MHT`,
-`MHN`, `MHE`, and `MHX`.
+With `ResponseType=CSV`, the samples use semicolon-delimited rows with empty columns preserved. Their field order is `SeqNumber;Id;Type;Name;StreetAddress;PostalCode;City;MhOffice;ShopId;Distance;Latitude;Longitude;Country`.
 
-## Search replies
+## Pickup-point errors
 
-Each office reply supplies:
-
-- sequence by distance;
-- `Id`;
-- type;
-- name and address;
-- country;
-- handling office;
-- internal shop ID;
-- distance;
-- optional latitude and longitude.
-
-Set `ResponseType=CSV` for CSV. The supplied examples use semicolon-separated
-fields and decimal commas.
-
-XML errors use `ErrorNbr` and `ErrorMsg`:
-
-| Code | Meaning |
-| --- | --- |
-| `1001` | Login failed |
-| `1002` | Location missing |
-| `1003` | Address not found |
-| `1004` | Offices not found |
-| `1005` | Unexpected error |
+XML errors use `MHSearchOfficesReply/ErrorNbr` and `ErrorMsg`. The CSV error form is `ERROR;1001;Ei käyttöoikeutta`. Codes are `1001` login failed, `1002` postal code or city required, `1003` address missing from lookup, `1004` no offices found, and `1005` unexpected error.

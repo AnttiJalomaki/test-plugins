@@ -1,62 +1,69 @@
 # Kafka Connect and MirrorMaker
 
-Use this reference when upgrading Connect workers, connector extensions, converters, connector client overrides, or cross-cluster replication.
+## Plugin and worker migration
 
-## Runtime and REST compatibility
+### Kafka Connect task configuration endpoint (4.0.0)
 
-Kafka Connect requires Java 17 and uses Jakarta EE 10 APIs rather than the previous Java EE APIs. Test integrations coupled to the old API packages before rollout. (4.0.0)
+Fetch task configurations with `GET /connectors/{connector}/tasks`. Kafka Connect 4.0 removes `GET /connectors/{connector}/tasks-config`.
 
-The deprecated task-configuration endpoint was removed: (4.0.0)
+### Kafka Connect Jakarta APIs (4.0.0)
 
-```text
-GET /connectors/{connector}/tasks-config   # removed
-GET /connectors/{connector}/tasks          # use this
-```
+Kafka Connect moves to Jakarta EE 10 APIs. Update custom extensions that depend on the affected Java EE APIs to use their Jakarta EE equivalents. [KIP-1032](https://cwiki.apache.org/confluence/x/uwrPEQ)
 
-## Task and transformation API removals
+### Connect task callbacks (upgrade-guide)
 
-The `ReplaceField` transformation uses `include` and `exclude`; its `whitelist` and `blacklist` settings were removed. (4.0-upgrade)
+Kafka Connect 4.0 removes the `SinkTask.onPartitionsRevoked(Collection<TopicPartition>)` and `SinkTask.onPartitionsAssigned(Collection<TopicPartition>)` callbacks. It also removes the single-argument `SourceTask.commitRecord(SourceRecord)` overload. [Kafka 4.0 upgrade guide](https://kafka.apache.org/43/getting-started/upgrade/#notable-changes-in-400)
 
-Custom tasks must not override the removed `SinkTask.onPartitionsRevoked(Collection)` or `SinkTask.onPartitionsAssigned(Collection)` hooks. The single-argument `SourceTask.commitRecord(SourceRecord)` hook was also removed; update implementations to the supported callback surface. (4.0-upgrade)
+### Side-by-side Connect plugin versions (4.1.0)
 
-## Plugin metrics and common interface
+Install and run multiple versions of the same connector, converter, transformation, or predicate on one Connect cluster. This lets you stage plugin upgrades and roll back individual connectors on that cluster. [KIP-891](https://cwiki.apache.org/confluence/x/qY0ODg)
 
-Connect worker and connector plugins can register their own metrics. Connectors and tasks register through their context; other plugin categories implement `Monitorable`. Kafka supplies plugin-identifying tags. (4.1.0)
+### Common Connect plugin interface (4.3.0)
 
-All Connect plugin types implement `ConnectPlugin`, giving configurable components a shared method surface and improving plugin discovery. Account for the common interface in custom plugin hierarchies and scanners. (4.3.0)
+Use `ConnectPlugin` to access the methods shared by all Kafka Connect plugin types. [KIP-1273](https://cwiki.apache.org/confluence/x/J4U8G)
 
-## Side-by-side plugin versions
+### Kafka Connect internal topic creation (2026-12-apache-kafka-documentation)
 
-A Connect cluster can install and run multiple versions of the same plugin, including connectors, converters, transformations, and predicates. Use this for controlled plugin upgrades and rollback without creating a separate Connect cluster. Pin the intended version rather than relying on ambiguous discovery. (4.1.0)
+Connect can configure whether it creates its internal topics, allowing deployments to provision those topics separately. [KAFKA-20430](https://issues.apache.org/jira/browse/KAFKA-20430)
 
-## Connector client override policy
+## Client override policies
 
-`AllowlistConnectorClientConfigOverridePolicy` restricts per-connector client overrides to names configured in: (4.2-upgrade)
+### Connect client overrides (downloads-and-release-notes)
 
-```properties
-connector.client.config.override.allowlist=...
-```
+Kafka Connect 3.0.0 enables per-connector client configuration overrides by default. Review the worker's override policy when upgrading a deployment that relied on the previous default to block overrides. [Kafka 3.0.0 downloads](https://kafka.apache.org/community/downloads/#300)
 
-This becomes the default policy in Kafka 5.0, when `PrincipalConnectorClientConfigOverridePolicy` is removed. Define the allowlist before that default changes if connectors depend on overrides.
+### Connector client override allowlist (4.2-upgrade)
 
-## JSON schemas supplied out of band
+Select `AllowlistConnectorClientConfigOverridePolicy` through `connector.client.config.override.policy` and specify the permitted client configuration keys in `connector.client.config.override.allowlist`. Kafka 5.0 makes this the default policy and removes `PrincipalConnectorClientConfigOverridePolicy`. [KIP-1188](https://cwiki.apache.org/confluence/x/2IkvFg)
 
-`JsonConverter` accepts optional `schema.content`, allowing an external schema instead of embedding a schema object in every JSON message. Coordinate the supplied schema with producer and consumer expectations; the setting changes where the schema comes from, not schema compatibility rules. (4.2.0)
+## Record conversion and keys
 
-## MirrorMaker 2 migration
+### External JSON converter schemas (4.2.0)
 
-MirrorMaker 1 was removed. Use the Kafka Connect-based MirrorMaker 2. (4.0-upgrade)
+Set `schema.content` on Connect's `JsonConverter` to supply a schema separately from the JSON payload. This lets records omit an embedded schema. [KIP-1054](https://cwiki.apache.org/confluence/x/q4tyEg)
 
-`MirrorSourceConnector` made these compatibility changes: (4.0-upgrade)
+### Nested fields in Connect record keys (2026-12-apache-kafka-documentation)
 
-- Removed `use.incremental.alter.configs`; it always relies on incremental alter configs and therefore requires target brokers 2.3 or later.
-- Always adds the source alias to metrics.
-- Renamed `config.properties.blacklist`, `topics.blacklist`, and `groups.blacklist` to their corresponding `exclude` settings.
+The `ValueToKey` transformation supports nested structures when deriving a record key from its value. [KAFKA-14228](https://issues.apache.org/jira/browse/KAFKA-14228)
 
-Replication policies now distinguish actual internal Kafka topics from names that merely look internal. Internal-looking application topics can therefore replicate. Review filters and naming assumptions in both custom `ReplicationPolicy` implementations and `DefaultReplicationPolicy` deployments. (4.0-upgrade)
+## MirrorMaker replication and operations
 
-## Offset translation and metric names
+### MirrorMaker 2 configuration sync (4.0-upgrade)
 
-`RemoteClusterUtils.translateOffsets()` accepts several consumer groups in one call, enabling batch translation of committed offsets during cross-cluster migration or failover. (4.3.0)
+`MirrorSourceConnector` always uses incremental configuration updates, so the target brokers must be at least 2.3.0. Remove `use.incremental.alter.configs` and `add.source.alias.to.metrics` from connector settings, since the source alias is now always included in the metrics.
 
-Existing MirrorMaker metrics are deprecated for removal in Kafka 5.0. Set `metric.names.formats` on `MirrorSourceConnector` and `MirrorCheckpointConnector` to opt into the new metric names, then migrate dashboards before the old names disappear. (4.3.0)
+### MirrorMaker 2 user topics with internal suffixes (4.0.0)
+
+MirrorMaker 2 can be configured to replicate user topics whose names end in `.internal` or `-internal`. [KIP-1074](https://cwiki.apache.org/confluence/x/jA3OEg)
+
+### MirrorMaker 2 heartbeat replication (4.0.0)
+
+Heartbeat-topic replication can be disabled per `MirrorSourceConnector`, so a single connector can handle heartbeats when several replicate between the same clusters. [KIP-1089](https://cwiki.apache.org/confluence/x/UwotEw)
+
+### Batched remote offset translation (4.3.0)
+
+Use `RemoteClusterUtils.translateOffsets()` to translate committed offsets for multiple consumer groups in one call. [KIP-1239](https://cwiki.apache.org/confluence/x/h4HMFw)
+
+### MirrorMaker metric name migration (4.3.0)
+
+Set `metric.names.formats` on `MirrorSourceConnector` and `MirrorCheckpointConnector` to opt in to the KIP-877 metric names. The existing metric names are deprecated and scheduled for removal in 5.0. [KIP-1280](https://cwiki.apache.org/confluence/x/a4s8G)

@@ -1,68 +1,39 @@
 # Native Modules and Integration
 
-## Expo Modules Core
+## iOS scene integration
 
-Batch `55` moves Modules Core to Swift 6 language mode. Modules can pass `ArrayBuffer` values across JavaScript/native boundaries, and module classes can expose `StaticFunction` and `StaticAsyncFunction` without creating instances.
+### UIKit scene life cycle (SDK 58; 2026-10-expo-release-notes)
 
-## Native module delivery models
+Expo apps now use the UIKit scene life cycle so they launch on iOS 27. If you customize `AppDelegate.swift`, migrate it for the changed delivery of app delegate callbacks. [Scene life cycle migration](https://expo.fyi/ios-scene-lifecycle)
 
-### Brownfield integrated and isolated modes
+### Scene-aware geometry and popovers (SDK 58; 2026-10-expo-release-notes)
 
-The `expo-brownfield` package offers two integration styles:
+Replace reads of `UIScreen.main` geometry in native modules with the scene-aware helpers in `expo-modules-core`. Use `SceneGeometry.anchorPopover` to position popovers on regular-width displays. [Geometry helpers](https://github.com/expo/expo/pull/48168) · [Popover anchoring](https://github.com/expo/expo/pull/50433)
 
-- Integrated mode keeps React Native inside the native host project.
-- Isolated mode builds an AAR or XCFramework that the host can consume without Node.js.
+## Authoring modules and generating types
 
-The package includes a config plugin, an artifact-building CLI, and bidirectional native/Expo messaging APIs.
+### Native module authoring (SDK 55)
 
-### Precompiled packages in SDK 56
+Expo Modules Core adopts Swift 6 language mode, supports `ArrayBuffer` across the JavaScript/native boundary, and adds `StaticFunction` and `StaticAsyncFunction` to module `Class` definitions.
 
-Batch `56` makes complex Expo modules available as prebuilt iOS XCFrameworks in local and EAS builds. Set `EXPO_USE_PRECOMPILED_MODULES=0` in the relevant local or EAS environment to build them from source. A variable set only in a local shell does not change an EAS environment.
+### Inline Expo modules (SDK 56)
 
-EAS also prebuilds major community libraries and reports per-step `xcodebuild` and Gradle timings.
+Add Swift or Kotlin Expo modules alongside the app's JavaScript or TypeScript. With inline modules configured, prebuild sets up the native projects so they can build and autolink the modules. [Inline module setup](https://docs.expo.dev/modules/inline-modules-reference/)
 
-Android C++ codegen can experimentally use precompiled headers through `expo-build-properties`:
+### TypeScript generation from Swift modules (SDK 56)
 
-```json
-{
-  "expo": {
-    "plugins": [["expo-build-properties", {
-      "android": { "usePrecompiledHeaders": true }
-    }]]
-  }
-}
-```
+The `expo-type-information` CLI has three watchable commands. `module-interface` generates types, a module class, typed views, and an `index.ts` from a module root or Swift file paths. `inline-modules-interface` scans the project for Swift inline modules, while `short-module-interface` targets one Swift module. Both produce a generated TypeScript file and a stable file for custom edits. [Type generation reference](https://docs.expo.dev/modules/type-generation-reference/)
 
-### Inline application modules
+### Native module scaffolding (SDK 56)
 
-Native Expo modules can live beside application JavaScript and TypeScript. Prebuild adds their Swift or Kotlin sources and autolinks them. Use inline modules for application-specific native code; use a separately packaged module for reusable code.
+Use the `create-expo-module` subcommand `addPlatformSupport` to scaffold missing platform support based on an existing module's features. Local modules now omit `index.ts` by default. Pass `--barrel` to generate it.
 
-`expo-type-information` can watch or generate Swift-derived TypeScript interfaces:
+## Embedding Expo in native hosts
 
-- `module-interface` emits types, module, view, and re-export files.
-- `inline-modules-interface` emits separate generated and stable files.
-- `short-module-interface` targets one module.
+### Isolated brownfield integration (SDK 55)
 
-## Brownfield multi-app hosts
+`expo-brownfield` adds a config plugin and CLI to package an Expo app as an Android AAR or iOS XCFramework so the host team can integrate it without a Node.js environment. The package also provides bidirectional messaging between the native host and Expo app.
 
-One iOS host can experimentally embed multiple isolated applications by setting `multipleFrameworks: true` in the `expo-brownfield` iOS plugin config. Generated frameworks receive distinct Swift names and Objective-C symbol prefixes.
+### Brownfield iOS frameworks and host modules (SDK 56)
 
-Host applications can register Turbo Module classes with the `turboModuleClasses` dictionary passed to `ReactNativeHostManager.initialize`.
-
-Brownfield iOS builds use prebuilt React Native frameworks by default. Set the plugin's `buildReactNativeFromSource` option when the integration requires a source build.
-
-## Project and module scaffolding
-
-`create-expo-module` supports non-interactive scaffolding and adds an `addPlatformSupport` subcommand with selectable platforms and features. Local modules do not receive an `index.ts` barrel by default; pass `--barrel` when a barrel is desired.
-
-## Expo MCP
-
-### Module commands and EAS access
-
-Expo modules can expose CLI plugins and commands from the Shift+M menu for automatic installation into the Expo MCP server. The server can query EAS services and, when an App Store Connect key is linked, retrieve TestFlight crashes and feedback. Expo also maintains agent skills with upgrade workflows.
-
-### Connector-directory setup
-
-Batch `2026-08-13` adds the hosted Expo MCP server to the connector directory. Authorize it once with an Expo account to make the connection available across web, desktop, mobile, and coding clients. Existing manual CLI or URL configuration remains valid.
-
-In Team workspaces, a `Request` action instead of `Connect` indicates an administrator-approval workflow; it does not mean the connection failed.
+Set `ios.multipleFrameworks: true` in the `expo-brownfield` plugin to embed multiple isolated Expo apps in one iOS host. This experimental option gives each framework a unique Swift module name and Objective-C symbol prefix. The plugin now uses prebuilt React Native frameworks by default on iOS. Use `buildReactNativeFromSource` to opt out. To expose host TurboModules to the embedded app, pass a `turboModuleClasses` dictionary to `ReactNativeHostManager.initialize`.

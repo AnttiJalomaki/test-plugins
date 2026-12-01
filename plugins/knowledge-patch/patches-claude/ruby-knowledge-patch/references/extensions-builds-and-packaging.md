@@ -1,76 +1,63 @@
 # Extensions, Builds, and Packaging
 
-## Removed and deprecated Ruby interfaces
+## Declaring and loading gem dependencies
 
-### Refinements, DidYouMean, and Net::HTTP
+### Standard library packaging (3.4.0)
 
-The following interfaces are removed since 3.4.0:
+`abbrev`, `base64`, `bigdecimal`, `csv`, `drb`, `getoptlong`, `mutex_m`, `nkf`, `observer`, `resolv-replace`, `rinda`, and `syslog` move from default gems to bundled gems. Declare the gems your application uses in its Gemfile when running under Bundler.
 
-- `Refinement#refined_class`
-- Mutation through `DidYouMean::SPELL_CHECKERS`
-- Deprecated Net::HTTP proxy, response-code, and receiver constants
+### Standard library gem dependencies (4.0.0)
 
-### ObjectSpace and process status
+`ostruct`, `pstore`, `benchmark`, `logger`, `rdoc`, `win32ole`, `irb`, `reline`, `readline`, and `fiddle` move from default gems to bundled gems. Add the ones your application uses to its Gemfile under Bundler. `win32-registry` is now a default gem.
 
-Since 4.0.0, `ObjectSpace._id2ref` is deprecated, while
-`Process::Status#&` and `Process::Status#>>` are removed.
+### CGI and SortedSet loading (4.0.0)
 
-## Native-extension compatibility
+Ruby drops the default `cgi` gem and ships `cgi/escape` for the escaping and unescaping helpers. To use `SortedSet`, install the `sorted_set` gem and explicitly `require "sorted_set"`. The old `set/sorted_set.rb` path and autoload are removed.
 
-### Allocation and recycling APIs
+### Windows SSPI library (3.4.0)
 
-Since 3.4.0, native extensions must replace:
+`win32/sspi.rb` moved out of the Ruby repository to the `net-http-sspi` project.
 
-- `rb_newobj`
-- `rb_newobj_of`
-- their allocation macros
-- `rb_gc_force_recycle`
+### Default `strscan` activation (2026-11-ruby-release-notes)
 
-### Descriptor close and GVL contracts
+`require "strscan"` activates the gem again, allowing a newer installed version to be selected and avoiding a second load.
 
-Since 4.0.0, `rb_thread_fd_close` is deprecated and is a no-op. An extension
-that exposes a file descriptor should:
+## Signing artifacts and recording checksums
 
-1. Create an `IO` with `RUBY_IO_MODE_EXTERNAL`.
-2. Close it with `rb_io_close`.
+### Gem attestations and lockfile checksums (3.4.0)
 
-`rb_io_close` interrupts and waits for pending operations.
+`gem push` accepts `--attestation` to store a build artifact signature with Sigstore. `bundle config set lockfile_checksums true` adds checksums to new lockfiles, and `bundle lock --add-checksums` adds them to an existing lockfile.
 
-`rb_thread_call_with_gvl` can be called whether or not the caller already holds
-the GVL.
+## Updating packaged gems for security fixes
 
-### Set C API and path checking
+### Ruby 3.2 bundled `zlib` update (ruby-ruby-news-current)
 
-The Set C API is available since 4.0.0:
+Ruby 3.2.11 includes an updated `zlib` gem that addresses CVE-2026-27820.
 
-- `rb_set_foreach`
-- `rb_set_new`
-- `rb_set_new_capa`
-- `rb_set_lookup`
-- `rb_set_add`
-- `rb_set_clear`
-- `rb_set_delete`
-- `rb_set_size`
+### Default `json` gem security update (2026-11-ruby-release-notes)
 
-The obsolete `$SAFE` path-checking function `rb_path_check` is removed.
+Ruby 4.0.10 updates the default `json` gem from 2.18.0 to 2.18.3, which fixes CVE-2026-33210.
 
-## Platform build requirements
+## Migrating extension and compatibility APIs
 
-Since 4.0.0, Windows builds require Visual Studio 2015 or newer. MSVC versions
-older than 14.0 are unsupported.
+### Removed compatibility APIs (3.4.0)
 
-Building the experimental ZJIT requires Rust 1.85.0 or newer. Building the
-experimental MMTk garbage collector also requires Rust.
+`Refinement#refined_class`, `DidYouMean::SPELL_CHECKERS[]=`, and `DidYouMean::SPELL_CHECKERS.merge!` are removed. Native extensions also lose `rb_gc_force_recycle`, `rb_newobj`, `rb_newobj_of`, and the corresponding macros `RB_NEWOBJ`, `RB_NEWOBJ_OF`, `NEWOBJ`, and `NEWOBJ_OF`.
 
-## Package integrity
+### Native extension IO and GVL (4.0.0)
 
-Since 3.4.0, `gem push` accepts `--attestation` to store a build-artifact
-signature with Sigstore.
+`rb_thread_fd_close` is deprecated and does nothing. Wrap a descriptor exposed to Ruby in an IO with `RUBY_IO_MODE_EXTERNAL` and close it with `rb_io_close(io)` to interrupt and wait for pending operations on that IO. `rb_thread_call_with_gvl` now accepts callers with or without the GVL already held.
 
-Bundler can add checksums when creating lockfiles by enabling
-`lockfile_checksums`, or add them to an existing lockfile:
+### Native Set and path APIs (4.0.0)
 
-```sh
-bundle config set lockfile_checksums true
-bundle lock --add-checksums
-```
+Native extensions can use `rb_set_new`, `rb_set_new_capa`, `rb_set_foreach`, `rb_set_lookup`, `rb_set_add`, `rb_set_clear`, `rb_set_delete`, and `rb_set_size`. The deprecated `rb_path_check` is removed.
+
+## Building and consuming release artifacts
+
+### Windows compiler requirement (4.0.0)
+
+Building with MSVC requires version 14.0 or later, shipped with Visual Studio 2015 or later.
+
+### Release tarball compatibility (2026-11-ruby-release-notes)
+
+Ruby 4.0.10 fixes a POSIX compatibility issue in the release tarballs, affecting installation and packaging tools that read them.

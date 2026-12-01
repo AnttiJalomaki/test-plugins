@@ -1,94 +1,87 @@
 # Virtualization and Cloud
 
-Consult this reference for guest hardware and firmware, VM migration and conversion, cloud images, confidential computing, virtualization caveats, removals, and preview support.
+## Cloud network preparation for upgrades
 
-## Contents
+### Cloud networking before a Leapp upgrade (10.0)
 
-- [Guest hardware, firmware, storage, and networking](#guest-hardware-firmware-storage-and-networking)
-- [Migration, conversion, and operating caveats](#migration-conversion-and-operating-caveats)
-- [Cloud images and confidential computing](#cloud-images-and-confidential-computing)
-- [Removed and preview virtualization interfaces](#removed-and-preview-virtualization-interfaces)
+`cloud-init` now defaults to NetworkManager. On RHEL 9.6, convert legacy `ifcfg` profiles created by `cloud-init` to keyfiles before upgrading. For an interface named `enp1s0` with the default old connection name, use the following as root.
 
-## Guest hardware, firmware, storage, and networking
+```sh
+nmcli connection modify "System enp1s0" connection.id "cloud-init enp1s0"
+nmcli connection migrate /etc/sysconfig/network-scripts/ifcfg-enp1s0
+cd /etc/NetworkManager/system-connections
+mv "cloud-init enp1s0.nmconnection" cloud-init-enp1s0.nmconnection
+nmcli connection reload
+```
 
-### Virtualization support additions (10.0)
+### Preserving network configuration on ESXi upgrades (10.0)
 
-ARM64 hosts gain same-CPU/page-size migration, TPM TIS, NVDIMM, and virtio-iommu support; Mellanox CX-7 VFs with the required firmware and shared writable virtiofs directories can live-migrate. `virt-install --launchSecurity sev-snp,policy=0x30000` creates SEV-SNP guests, but SEV-SNP remains a Technology Preview.
+Before rebooting an ESXi guest during the 9.6 to 10.0 upgrade, remove `disable_vmware_customization` from `/etc/cloud/cloud.cfg`. This works around `cloud-init` falling back to the `None` data source and rewriting the network configuration.
 
-### VM memory and conversion additions (10.1)
+## Guest boot devices, firmware, and kernel images
 
-`virtio-mem` is supported on IBM Z and Windows guests, and `virsh hypervisor-cpu-models` lists models known to an IBM Z hypervisor; IBM Z guests currently need `memhp_default_state=online` for hot-added memory to become available automatically. `virt-v2v` can convert VMware VMs with NVMe disks, and the Windows NetKVM `FastInit` setting is enabled by default.
+### Virtual machine boot order on s390x (10.0)
 
-### VM firmware and shutdown controls (10.1)
+KVM guests can try up to eight `virtio-net`, `virtio-blk`, and `virtio-scsi/cdrom` boot devices. Set device order in the domain XML using `<boot order='2'/>` and use `loadparm` on the same element to select a boot entry.
 
-VM XML can inject an MSDM license table with `<acpi><table type="msdm">PATH</table></acpi>`, and QEMU `-fw_cfg name=opt/HOST/FirmwareSetupSupport,string=no` blocks UEFI setup access. New deployments should use `auto_shutdown` in `/etc/libvirt/virtqemud.conf` instead of `libvirt-guests.service`; the two mechanisms cannot be active together.
+### Unified Kernel Image for guests (10.0)
 
-### VM boot and storage interfaces (10.1)
+`kernel-uki-virt` supplies the supported Unified Kernel Image. A conventional-kernel system can lose its conventional kernel if `kernel-uki-virt` is uninstalled through a package manager in 10.0.
 
-Secure Boot VMs can direct-boot a kernel by adding `<shim>PATH-TO-EFI</shim>` under `<os firmware="efi">`. A single `virtio-scsi` device can use multiple `<iothreads>`, and supported hosts can expose single- or multipath SCSI devices with passthrough and SCSI-3 persistent reservations for guest clustering.
+### VM firmware and storage (10.1)
 
-### Passt and Windows guest networking (10.2)
+For direct kernel boot of a Secure Boot guest, configure `<shim>/var/lib/libvirt/images/BOOTX64.EFI</shim>` under the guest's `<os firmware="efi">` element. Use an `<iothreads>` element to assign multiple I/O threads to one `virtio-scsi` device, and enable SCSI passthrough as needed. SCSI-3 Persistent Reservations work with single-path and multipathed disks on supported hosts.
 
-Libvirt domain XML can pass DHCP identity to `passt` with `<backend type='passt' hostname='vm1' fqdn='vm1.example.'/>`. Virtio-win adds a `viosock` driver and automatically configured `VsockTcpBridge` service for host-to-Windows communication without modifying TCP applications.
+## Migration, shutdown, and supported image formats
 
-### Hyper-V and libvirt secret controls (10.2)
+### Virtualization migration boundaries (10.0)
 
-`<hyperv mode='host-model'/>` enables every Hyper-V enlightenment supported by the host without separate Intel and AMD templates. `virt-secrets-init-encryption` now seals libvirt secrets such as vTPM keys with systemd credentials by default; `/etc/libvirt/secret.conf` selects a custom key or disables encryption.
+Support for migrating guests between aarch64 hosts requires matching CPU types and page sizes. RDMA-based VM migration is unsupported. `virt-v2v` removed the `-o rhv-upload`, `-o rhv`, and `-o vdsm` export modes.
 
-### VM backup, statistics, and IBM Z behavior (10.2)
+### VM migration and shutdown controls (10.1)
 
-`virsh backup-begin` keeps the QEMU process alive if the guest shuts down so the backup can finish, and `virsh domstats --block` reports request-size, vector-count, and alignment limits. IBM Z gains multiple network boot entries, optional CPI for guests, and the `s390-ccw-virtio-rhel10.2.0` machine type with CPI and enhanced PCI translation enabled.
+For live pre-copy migration, use `virsh migrate --live --available-switchover-bandwidth …` to specify the bandwidth when automatic measurement is unreliable. Multi-FD pre-copy can transition to post-copy, and the `auto_shutdown` options in `/etc/libvirt/virtqemud.conf` can save and restore guests if `libvirt-guests.service` is disabled.
 
+### VM support boundaries (10.1)
 
-## Migration, conversion, and operating caveats
+`virsh dump --live` now fails, and Image Builder can no longer build qcow2-v2 images. Use `qemu-img amend` to migrate deprecated qcow2-v2 images to qcow2-v3.
 
-### Virtualization, cloud-upgrade, and bootc caveats (10.0)
+### QEMU migration TLS priority (10.1-update-2)
 
-Set a VM disk's `discard_granularity` to the host value before using `werror=stop`, and raise virtiofsd file limits or use `--inode-file-handles=mandatory`/`--cache=never` for large shared trees. Before a 9.6-to-10.0 cloud upgrade, migrate ifcfg files to NetworkManager keyfiles; Podman login does not authenticate bootc, and FIPS-enabled hosts cannot build FIPS bootc disk images.
+Set `migrate_tls_priority` in `/etc/libvirt/qemu.conf` if the default TLS priority causes live migration compatibility problems.
 
-### VM migration controls (10.1)
+### SCSI persistent reservations during live migration (Technology Preview) (10.2)
 
-`virsh migrate --live --available-switchover-bandwidth VALUE` can override measured pre-copy switchover bandwidth, multifd pre-copy can lead into post-copy migration, and `/etc/libvirt/qemu.conf` adds the support-directed `migrate_tls_priority` workaround. ARM64 hosts add live snapshots plus substantially broader encrypted, compressed, zero-copy, recovery, preemption, and virtiofs live-migration combinations.
+Use `<reservations managed="no" migration="yes"/>` for the guest disk to preserve SCSI-3 Persistent Reservation state during live migration. The destination must use a QEMU version that supports the feature.
 
-### Virtualization caveats (10.1)
+## Architecture-specific and confidential virtualization
 
-SEV-SNP guests must disable `arch-capabilities`, large Genoa SEV-SNP guests can panic, Windows VBS cannot hot-plug CPU or memory without a reboot, and VMs above 1 TB with five-level paging and SMM must keep `host-phys-bits-limit` at 48 or lower. Before cloning or snapshotting an LVM-based RHEL 9 guest on Nutanix AHV, disable the LVM devices file or be prepared to remove `system.devices` and run `vgimportdevices -a` in emergency mode.
+### ARM KVM boot modes (10.1)
 
-### Cloud and IBM Z crash-dump caveats (10.1)
+`kvm-arm.mode=protected` enables guests whose state is private from the host and disables host kexec and hibernation. The experimental `kvm-arm.mode=nested` requires VHE and Armv8.4 with FEAT_NV2.
 
-Azure DCv5/ECv5 confidential VMs can leave only `vmcore-incomplete` after kdump, VMware vSphere PVRDMA is unavailable, and live dumps or live snapshots can hang IBM Z guests. Windows Server 2016 Hyper-V guests on AMD EPYC may need `xsavec=off`.
+### ARM and s390x virtualization (10.1)
 
-### Corrected virtualization caveats (10.2)
+On `aarch64`, RHEL now supports live snapshots, live migration with `virtiofs`, and pre-copy, Multi-FD, and post-copy migration with additional options such as TLS and XBZRLE. On `s390x`, `virtio-mem` supports dynamic guest memory changes and `virsh hypervisor-cpu-models` lists recognized CPU models.
 
-Virtiofsd now uses inode handles by default instead of retaining one file descriptor per cached file, resolving large-tree descriptor exhaustion. Live VM dumps and snapshots on IBM Z no longer hang guests.
+### Confidential virtualization previews (10.1)
 
+TDX and SEV-SNP host enablement are Technology Previews, with `snphost` required for SEV-SNP host configuration. Arm CCA is a guest-only Technology Preview, and `trustee-guest-components` adds a preview of guest attestation and retrieval of confidential resources from a Trustee server.
 
-## Cloud images and confidential computing
+## Guest secrets, DHCP identity, and Hyper-V features
 
-### Cloud, UKI, and WSL behavior (10.0)
+### Libvirt secrets encryption (10.2)
 
-Cloud-init uses NetworkManager keyfiles as its default renderer, and supported UKIs come from `kernel-uki-virt`. Portal WSL images are self-supported and lack enforcing SELinux and FIPS; Podman needs `firewall_driver="iptables"`, while cloud-init needs the WSL data source with networking disabled.
+The `virt-secrets-init-encryption` service encrypts libvirt secrets, including vTPM keys, using systemd credential sealing by default. Set the encryption mode or custom key in `/etc/libvirt/secret.conf`.
 
-### Cloud registration and confidential VMs (10.1)
+### Passt guest hostname and domain (10.2)
 
-Eligible marketplace images auto-register against the Red Hat CDN and disable RHUI repositories by default. Azure adds confidential-VM images with Confidential OS disk encryption and an `azure-vm-utils` package of guest utilities and udev rules.
+Use the optional `hostname` and `fqdn` attributes on the passt backend to set the guest's DHCP identity in libvirt domain XML.
 
-### Offline TDX attestation (10.2)
+```xml
+<backend type="passt" hostname="vm1" fqdn="vm1.example.com."/>
+```
 
-The new Provisioning Caching Certification Service caches Intel PCS data locally, enabling scalable TDX attestation on hosts without public-internet access.
+### Host-model Hyper-V enlightenments (10.2)
 
-
-## Removed and preview virtualization interfaces
-
-### Removed virtualization and container interfaces (10.0)
-
-`virt-v2v` no longer converts RHEL 5 Xen guests or exports to RHV, RDMA migration and persistent-memory passthrough are unsupported, and iPXE relies on firmware NIC drivers rather than its removed ROM bundle. RHEL's OCI runtime is `crun`, and cgroup v1 is unavailable.
-
-### New virtualization and container previews (10.1)
-
-New virtualization previews include Intel TDX hosts, VDUSE devices, a vsock-to-TCP bridge, ARM guest CCA, and SEV-SNP host configuration through `snphost`. Podman's compatibility with Docker API 1.41 and 1.43 is a Technology Preview.
-
-### Virtualization and container previews (10.2)
-
-ARM64 VM Secure Boot is a Technology Preview, as is S3 persistent-reservation live migration using `<reservations managed="no" migration="yes">`, which cannot migrate back to an older QEMU. The preview `krun` runtime runs containers inside lightweight microVMs through a krun-capable crun.
-
+Use `<hyperv mode="host-model"/>` under the libvirt domain's `<features>` element to enable the set of Hyper-V enlightenments supported by the host.

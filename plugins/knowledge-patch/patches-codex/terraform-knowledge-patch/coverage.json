@@ -2,27 +2,27 @@
   "patch": "terraform-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-08-22T08:58:09Z",
+  "built_at": "2026-12-01T01:29:34Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "terraform-1.7.0-guide": {
-      "kind": "versioned",
-      "codex": "gaps",
-      "build": "included"
-    },
     "terraform-1.7.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "terraform-1.8.0-guide": {
+    "terraform-1.7.0-guide": {
       "kind": "versioned",
-      "codex": "fully-known",
-      "build": "omitted"
+      "codex": "gaps",
+      "build": "included"
     },
     "terraform-1.8.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "terraform-1.8.0-guide": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -32,12 +32,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "terraform-1.9.0-guide": {
+    "terraform-1.9.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "terraform-1.9.0": {
+    "terraform-1.9.0-guide": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -47,12 +47,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "terraform-1.10.0-guide": {
+    "terraform-1.10.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "terraform-1.10.0": {
+    "terraform-1.10.0-guide": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -62,12 +62,12 @@
       "codex": "gaps",
       "build": "included"
     },
-    "terraform-1.11.0-guide": {
+    "terraform-1.11.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "terraform-1.11.0": {
+    "terraform-1.11.0-guide": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -102,12 +102,37 @@
       "codex": "gaps",
       "build": "included"
     },
+    "terraform-1.15.0-update-2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "opentofu-1.12.0": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
-    "terraform-stacks-and-hcp": {
+    "terraform-1.15.9": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "terraform-1.15.9-update-2": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "terraform-1.16.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "terraform-1.16.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "opentofu-whats-new-current": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -117,13 +142,34 @@
       "codex": "gaps",
       "build": "included"
     },
-    "terraform-1.15.9": {
+    "terraform-stacks-and-hcp": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "terraform-tf-changelog-main-current": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-hashicorp-terraform-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-hashicorp-terraform-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-hashicorp-terraform-release-notes": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }
   },
   "retire_candidates": [
-    "terraform-1.8.0-guide"
+    "terraform-1.15.9",
+    "terraform-1.15.9-update-2"
   ]
 }

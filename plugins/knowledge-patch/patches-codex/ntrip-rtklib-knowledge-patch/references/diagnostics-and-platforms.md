@@ -1,177 +1,173 @@
 # Diagnostics, Output, and Platforms
 
-## Contents
+## Building RTKLIB and Demo5
 
-- [GUI availability](#gui-availability)
-  - [Qt-based Linux GUI](#qt-based-linux-gui)
-- [Solution output and plotting](#solution-output-and-plotting)
-  - [Positioning-solution record semantics](#positioning-solution-record-semantics)
-  - [Solution-status diagnostics](#solution-status-diagnostics)
-  - [RTKPLOT comparison and live diagnostics](#rtkplot-comparison-and-live-diagnostics)
-  - [POS2KML filtering](#pos2kml-filtering)
-- [Visibility analysis](#visibility-analysis)
-  - [TLE-based visibility analysis](#tle-based-visibility-analysis)
-- [Converter isolation](#converter-isolation)
-  - [Isolate conversion from solving in 2.4.3 b33 diagnostics](#isolate-conversion-from-solving-in-243-b33-diagnostics)
-- [Trace and failure diagnosis](#trace-and-failure-diagnosis)
-  - [Trace levels and record severity](#trace-levels-and-record-severity)
-  - [RTKNAVI base-position and navigation state](#rtknavi-base-position-and-navigation-state)
-  - [Distinguishing missing observations from a zero base position](#distinguishing-missing-observations-from-a-zero-base-position)
-  - [Q=0 input-mismatch signatures](#q0-input-mismatch-signatures)
-  - [Q=2 with immediate all-satellite outliers](#q2-with-immediate-all-satellite-outliers)
-  - [Demo5 chi-square behavior](#demo5-chi-square-behavior)
-  - [RTKPLOT plot prerequisites](#rtkplot-plot-prerequisites)
-  - [Inspecting Demo5 SNR values in code](#inspecting-demo5-snr-values-in-code)
-- [Build and device integration](#build-and-device-integration)
-  - [Demo5 console-app layout on Raspberry Pi](#demo5-console-app-layout-on-raspberry-pi)
-  - [Branch-specific Qt build files](#branch-specific-qt-build-files)
-  - [u-blox UART settings can throttle USB](#u-blox-uart-settings-can-throttle-usb)
-  - [Sharing an exclusively owned receiver port](#sharing-an-exclusively-owned-receiver-port)
-  - [Timestamped raw logging without a file URL](#timestamped-raw-logging-without-a-file-url)
-  - [Single-position fallback output](#single-position-fallback-output)
+### Building upstream 2.4.2 from source
 
-## GUI availability
-
-### Qt-based Linux GUI
-
-A Qt-based RTKLIB GUI is now available with particular emphasis on Linux, providing a GUI path separate from the Windows-oriented VCL applications.
-
-## Solution output and plotting
-
-### Positioning-solution record semantics
-
-The `%` field-indicator line defines the body layout and must not be deleted; solution time is true signal-reception time, not the receiver-clock reading. Quality is `1` fixed, `2` float, `3` reserved, `4` DGPS or SBAS-corrected, and `5` single; `sdne`, `sdeu`, and `sdun` store the signed square roots of absolute covariance terms, so each covariance is reconstructed as `sign(v) * v^2`, and the reported ratio is second-best divided by best squared ambiguity residual.
-
-### Solution-status diagnostics
-
-Status level `1` selects filter states and level `2` selects measurement residuals; RTKNAVI places this file in its current directory and RTKPOST beside its solution output. Parsers should recognize the record families and field order below, especially `$SAT`'s ambiguity state (`0` no data, `1` float, `2` fixed, `3` hold), slip/parity flags, and cumulative outage, slip, and rejection counts.
-
-```text
-$POS,week,tow,stat,posx,posy,posz,posxf,posyf,poszf
-$VELACC,week,tow,stat,vele,veln,velu,acce,accn,accu,velef,velnf,veluf,accef,accnf,accuf
-$ION,week,tow,stat,sat,az,el,ion,ion-fixed
-$TROP,week,tow,stat,rcv,ztd,ztdf
-$HWBIAS,week,tow,stat,frq,bias,biasf
-$SAT,week,tow,sat,frq,az,el,resp,resc,vsat,snr,fix,slip,lock,outc,slipc,rejc
-```
-
-### RTKPLOT comparison and live diagnostics
-
-RTKPLOT can open two solution streams and plot `solution-1 - solution-2`; an NMEA solution input must contain both GPRMC and GPGGA, and a remote RTKNAVI monitor is reached as a TCP client. Carrier-phase residual plots mark cycle slips in red and parity-unknown intervals in gray, while observation QC invokes the configured external command—TEQC options are the default—and that executable must be on `PATH` or beside the RTKLIB binaries.
-
-### POS2KML filtering
-
-`pos2kml` can select a quality flag with `-q`, decimate by seconds with `-i`, apply north/east/height offsets with `-f`, emit altitude with `-a` or geodetic altitude with `-ag`, and timestamp tracks in GPST or UTC with `-tg` or `-tu`. Input comment lines may start with `%`, `#`, or `;`.
+Use the full source package for builds. The Windows binary-only archive omits the build projects and source, including the core in `src/` and receiver decoders in `src/rcv/`. For a stock GCC console build, run `make` from the application's `gcc` directory and run the executable from there. [Upstream build guide](https://deepwiki.com/tomojitakasu/RTKLIB/1.2-installation-and-compilation)
 
 ```sh
-pos2kml -tu -ag -i 1 -q 1 -f 0 0 1.5 -o fixed.kml rover.pos
+make -C app/str2str/gcc
 ```
 
-## Visibility analysis
+### Windows GUI projects and toolchain
 
-### TLE-based visibility analysis
+Open `app/rtknavi/rtknavi.cbproj` or `app/rtkpost/rtkpost.cbproj` in C++Builder for the upstream VCL GUI, or select the separate `*_mkl.cbproj` project for an MKL build and configure its library paths. The 2.4.2 Windows release used C++Builder XE2, and its GUI string types are incompatible with the Turbo C++ 2006 toolchain used through 2.4.1. [Upstream RTKLIB system requirements](https://www.rtklib.com/)
 
-RTKPLOT 2.4.2 adds predicted satellite-visibility analysis from NORAD two- or three-line TLE data. It requires a separate satellite-number file mapping TLE catalog numbers to GNSS IDs and a configured `Lat/Lon/Hgt` receiver position; the mapping may need maintenance when constellation assignments change, and TLE positions can also backfill skyplots when broadcast ephemerides are absent.
+### Platform and matrix library flags
 
-## Converter isolation
+Compile the upstream C library with `-DWIN32` to select Winsock and Win32 threads. The Linux/Unix build uses POSIX sockets and pthreads with that define omitted. To use an external matrix library, set `-DLAPACK` and link LAPACK/BLAS, or set `-DMKL` and link MKL. [Upstream RTKLIB system requirements](https://www.rtklib.com/)
 
-### Isolate conversion from solving in 2.4.3 b33 diagnostics
+### Constellation, observation, and trace build flags
 
-In the supplied nine-data-set M8T benchmark, RINEX generated by official 2.4.3 b33 caused sharply lower fix rates in eight cases, while 2.4.2-generated RINEX passed to the same 2.4.3 solver restored the expected results. Compare converter versions and inspect cycle-slip indications before blaming the solver; loss of slip flags while filtering low-quality observations was the suspected cause, not a confirmed diagnosis.
+Set these defines in the GCC makefile's `OPTS` or in `BCC_Defines` in the Windows project. `ENAGLO`, `ENAGAL`, `ENAQZS`, and `ENACMP` enable GLONASS, Galileo, QZSS, and BeiDou respectively, `NFREQ` sets the number of frequencies, `NEXOBS` allocates extra observation slots, and `TRACE` enables debug trace output. [Upstream RTKNAVI project](https://github.com/tomojitakasu/RTKLIB/blob/71db0ffa/app/rtknavi/rtknavi.cbproj#L97-L100)
 
-## Trace and failure diagnosis
-
-### Trace levels and record severity
-
-In the GUI, start with `Output Debug Trace` level 2 for input and configuration failures, use level 3 for solution and ambiguity-resolution detail, and reserve level 4 for communication streams; level 5 includes large solution matrices, while level 1 merely repeats the Error/Warning view. Trace records beginning with `1` are errors and those beginning with `2` are warnings, so both must be inspected when the displayed error is generic.
-
-### RTKNAVI base-position and navigation state
-
-Selecting `RTCM Position` for a base stream that contains no RTCM position message can leave RTKNAVI running without a solution; its Error/Warning monitor reports `initial base station position error`. RTKNAVI also retains previously received navigation messages across stream changes, so colored satellite bars after changing mountpoints do not prove that the new stream carries ephemerides—use the monitor's `Nav Data` view to confirm fresh messages.
-
-### Distinguishing missing observations from a zero base position
-
-A missing rover observation file and a base RINEX header whose approximate XYZ is all zero can lead to the same immediate top-level failure. The trace distinguishes them: failure to open an observation file is a level-2 warning, whereas the later inability to establish the base position is the level-1 error; RTKCONV normally derives header coordinates from the initial observations plus navigation data unless a position is supplied explicitly, so missing navigation can produce the zero header.
-
-### Q=0 input-mismatch signatures
-
-If rover and base observation periods do not overlap, processing can run to completion at Q=0; the trace's `age of differential` exposes the time separation to the nearest base epoch. A wrong navigation file can produce the same Q=0 outcome but instead reports `no common satellites`.
-
-### Q=2 with immediate all-satellite outliers
-
-When every satellite has extremely large residuals from the first epoch and the solution remains float at Q=2, recheck the explicitly supplied base coordinates before tuning ambiguity resolution. This signature usually means coordinates from a different data set or base were reused.
-
-### Demo5 chi-square behavior
-
-`point pos error (chi-square error ...)` indicates poor single-position residual consistency. In Demo5 this check was changed from a fatal error to a warning so a low-quality value can still be returned; improving the raw observations is the corrective action rather than suppressing the diagnostic.
-
-### RTKPLOT plot prerequisites
-
-RTKPLOT can estimate multipath only when both L1 and L2 observations are present, while satellite-elevation plots require valid navigation data. A loaded but invalid navigation file therefore still leaves elevation unavailable.
-
-### Inspecting Demo5 SNR values in code
-
-In the discussed Demo5 layout, `ssat` SNR entries use quarter-dB-Hz units; L1 is slot 0 and an enabled L5/E5a signal such as S5Q is slot 2. Older RTKCONV UI builds label that third-frequency selection `L3`.
-
-```c
-double l1_dbhz = rtk->ssat[sat - 1].snr[0] * 0.25;
-double l5_dbhz = rtk->ssat[sat - 1].snr[2] * 0.25;
+```makefile
+OPTS = -DENAGLO -DENAGAL -DENAQZS -DENACMP -DNFREQ=3 -DNEXOBS=3 -DTRACE
 ```
 
-## Build and device integration
+### Demo5 console build paths on Raspberry Pi
 
-### Demo5 console-app layout on Raspberry Pi
-
-The Pi-oriented demo5 tree places command-line applications under `app/consapp/<app>/gcc`, rather than the upstream-style `app/<app>/gcc` layout. Build and install the two resident applications independently:
+The 2020 tree used `app/<tool>/gcc` for individual console tools and `make` from `app` for the group build. The 2022 Pi instructions use `app/consapp/<tool>/gcc`. From the newer checkout root, build and install the two tools used by the Pi workflow:
 
 ```sh
-cd RTKLIB/app/consapp/str2str/gcc
-make
-sudo cp str2str /usr/local/bin/
-cd ../../rtkrcv/gcc
-make
-sudo cp rtkrcv /usr/local/bin/
+make -C app/consapp/str2str/gcc
+make -C app/consapp/rtkrcv/gcc
+sudo install -m 755 app/consapp/str2str/gcc/str2str /usr/local/bin/
+sudo install -m 755 app/consapp/rtkrcv/gcc/rtkrcv /usr/local/bin/
 ```
 
-### Branch-specific Qt build files
+### Qt build paths around 2.4.3 b34
 
-The 2.4.3 b34 UI rewrite invalidated the older Qt makefiles; builds without the later b34 Qt port cannot use the old top-level `qmake` recipe. In the later demo5 tree that imported that port, the Ubuntu 20.04 instructions require `build-essential`, `libpng-dev`, `qt5-default`, and `libqt5serialport5-dev`, then build and install all Qt applications from one directory:
+For the older Demo5 tree, run `qmake` in `app`, then `qmake` and `make` at the repository root so the shared core builds before the apps. The first `qmake` replaces the console-only `app/Makefile`. The documented Ubuntu 20.04 dependencies are `build-essential`, `libpng-dev`, `qt5-default`, and `libqt5serialport5-dev`. Install the last package if qmake reports an unknown `serialport` module.
+
+Upstream b34's GUI rewrite left its Qt files unusable. The June 2021 Demo5 update imported a Qt port of b34 with a new build path. Some Demo5-specific options were still missing from the Qt dialogs, and RTKPLOT was only partly functional in that update.
 
 ```sh
-cd RTKLIB/app/qtapp
+cd app/qtapp
 qmake
 make
 ./install_qtapp
 ```
 
-These Qt GUIs do not expose every demo5-only configuration parameter, and the source's testing found RTKPLOT only partially functional, so do not assume feature parity with the other application variants.
+### IERS solid earth tide build (RTKLIB 2.4.2)
 
-### u-blox UART settings can throttle USB
+To use the IERS Conventions 2010 solid earth tide model, rebuild with `-DIERS_MODEL` and link the Fortran `DEHANTTIDEINEL` routine.
 
-A low configured baud rate on either u-blox UART can limit output bandwidth on every port, including USB, even when nothing is connected to that UART. Disable unused UARTs or give them adequate rates, and save the receiver configuration to flash.
+### Reproducing the benchmark's upstream versions
 
-### Sharing an exclusively owned receiver port
+At the time of the benchmark, `master` selected the 2.4.2 line in both the upstream `RTKLIB` source and `RTKLIB_BIN` executables repositories. Select the `2.4.3` branch explicitly in the relevant repository to reproduce the 2.4.3 setup.
 
-When `str2str` owns the Pi's USB serial device to feed corrections to the receiver, append `#<port>` to that serial output to expose bytes returning from the receiver on a local TCP port. RTKRCV or another `str2str` instance can then consume the TCP stream without trying to open the same serial device:
+## Input and positioning failure diagnosis
 
-```sh
-str2str -in 'ntrip://user:pass@caster.example:2101/MOUNT' \
-  -out serial://ttyACM0:115200:8:n:1#1000
-```
+### Debug trace levels
 
-### Timestamped raw logging without a file URL
-
-The demo5 Pi workflow accepts a bare filename as a `str2str` output; `%m`, `%d`, `%h`, and `%M` expand to month, day, hour, and minute. This records the receiver's byte stream directly for later PPK conversion:
+In the GUI, set **Options → Output Debug Trace** to level 2 for input and setup diagnostics, then use level 3 for ambiguity-resolution details, 4 for stream diagnostics, or 5 for solution matrices. A leading `1` marks an error and a leading `2` marks a warning, so level 1 can miss the warning that explains a later error.
 
 ```sh
-str2str -in serial://ttyACM0 -out rover_%m%d_%h%M.ubx
+rnx2rtkp -k options.conf -x 2 -o solution.pos rover.obs base.obs rover.nav
 ```
 
-### Single-position fallback output
+### RTKNAVI base position initialization
 
-Set `out-outsingle=on` to keep RTKRCV emitting a single-point position when a relative-mode job temporarily has no usable base or NTRIP corrections. This lets downstream logic continue receiving a degraded position instead of losing output entirely.
+Open RTK Monitor with the small square above **Start/Stop** and choose **Error/Warning** to see a repeated `initial base station position error` even if the main window reports nothing. If **RTCM Position** is selected for a raw receiver stream with no RTCM station coordinates, supply the base coordinates or use **Average of Single Position** when a standalone base solution is available.
+
+### RTKNAVI navigation messages
+
+If all SNR bars are gray and **Error/Warning** repeats `No common satellites`, inspect **Nav Data** in RTK Monitor for missing ephemerides. RTKNAVI can retain ephemerides when switching streams, so use the monitor to verify that the newly selected stream supplies navigation messages.
+
+### RTKPOST base-position errors
+
+When RTKPOST reports a base-position error, check the level-2 trace for a file-open warning naming a missing rover observation file. If the base position comes from the RINEX header, check `APPROX POSITION XYZ` for all zeros, which RTKCONV can write when the original log lacks navigation messages.
+
+### RTKPOST input mismatches at Q=0
+
+If processing runs through the data with `Q=0` throughout, an `age of differential` warning can identify rover and base observations that do not overlap in time. A `no common satellites` trace entry can indicate that the navigation file does not cover the observations.
+
+### RTKPOST float with large startup outliers
+
+If `Q=2` persists and the trace shows very large outliers across all satellites starting at the first epoch, check whether the configured base coordinates came from a different station or recording.
+
+### Demo5 chi-square warning
+
+In the Demo5 build described, a single-point chi-square residual failure is a warning and can still produce a position. Treat that position as potentially low quality and inspect the raw observations.
+
+### Receiver antenna calibration file
+
+For `rcv ant file read error` in RTKNAVI or RTKPOST, check the second antenna-file row under **Options → Files** and use the absolute path to the ANTEX file. The first row supplies satellite antenna calibrations.
+
+## RTKPLOT observation, residual, and visibility analysis
+
+### Checking converted observations in RTKPLOT
+
+Open **Plot** from RTKCONV and check both the base and rover output. In the observation view, green means dual-frequency data, yellow means single-frequency data, and red ticks mark cycle slips. If every satellite is gray, check for missing navigation output. A few gray rows can indicate satellites below the elevation mask.
+
+### RTKPLOT multipath inputs
+
+The L1/L2 multipath plot needs observations on both bands. Plotting against elevation also requires valid navigation data for the observation epochs.
+
+### Demo5 L5 signal strength
+
+In the Demo5 build described, selected S1C and S5Q observations are available at `snr[0]` and `snr[2]` respectively in quarter-dB-Hz units. Enable the third band, labeled **L5/E5a** in most Demo5 dialogs and **L3** in that RTKCONV build.
+
+```c
+double s5q_dbhz = rtk->ssat[sat - 1].snr[2] * 0.25;
+```
+
+### Diagnosing float transitions in RTKPLOT
+
+Compare the satellite-count and AR-ratio plots in RTKPLOT’s **Nsat** view. If the ratio drops as the satellite count rises, try a longer AR lock count to let new phase-bias estimates settle, or shorten the delay if frequent cycle slips or sparse coverage leave too few satellites eligible for fixing.
+
+### RTKPLOT residuals and NMEA inputs (RTKLIB 2.4.1)
+
+Enable **Output Solution Status → Residuals** before plotting L1, L2, or L5 residuals. Red carrier-phase markers indicate slips and gray markers indicate unresolved half cycles, and NMEA solution files need both GPRMC and GPGGA sentences.
+
+### RTKPLOT map calibration and observation QC (RTKLIB 2.4.1)
+
+For a custom ground-track background, load a north-up JPEG and set its center latitude and longitude and X/Y scales under **Edit → Map Image**. **Save Tag** writes `<image>.tag` for automatic reuse, and **Edit → Obs Data QC** runs the configured QC tool (TEQC by default), which must be on the command search path or in the RTKLIB executable directory.
+
+### TLE visibility analysis in RTKPLOT (RTKLIB 2.4.2)
+
+In **Options**, load a two- or three-line element file as **TLE Data**, load the **Sat No** mapping file such as `data/TLE_GNSS_SATNO.txt`, and set **Receiver Position** to **Lat/Lon/Hgt**. Then use **File → Visibility Analysis** with a GPS-time window and interval to predict visibility, or use the same TLE data and fixed receiver position for skyplots when RINEX navigation is unavailable.
+
+## Solution files, ambiguity diagnostics, and clock layouts
+
+### Solution file headers and covariance (RTKLIB 2.4.1)
+
+Keep the `%` field indicator line when editing a `.pos` file since RTKLIB uses it to detect the record format and time system. Reconstruct covariance by squaring `sdn`, `sde`, and `sdu` for the diagonal and using `s × abs(s)` for each `sdne`, `sdeu`, and `sdun` off-diagonal entry.
+
+### Solution status state records (RTKLIB 2.4.1)
+
+In the 2.4.1 status file, `$POS` reports float then fixed XYZ in ECEF metres, and `$VELACC` reports float then fixed east/north/up velocity and acceleration. `$ION` carries per-satellite float and fixed vertical L1 delay differences, `$TROP` carries float and fixed zenith delays by receiver (`1` rover, `2` base), and `$HWBIAS` carries float and fixed GLONASS receiver bias coefficients in m/MHz by frequency.
 
 ```text
-out-outsingle =on
+$POS,week,tow,stat,x,y,z,xf,yf,zf
+$VELACC,week,tow,stat,ve,vn,vu,ae,an,au,vef,vnf,vuf,aef,anf,auf
+$ION,week,tow,stat,sat,az,el,ion,ionf
+$TROP,week,tow,stat,rcv,ztd,ztdf
+$HWBIAS,week,tow,stat,frq,bias,biasf
 ```
 
+### Solution status residual records (RTKLIB 2.4.1)
+
+The stock 2.4.1 `$SAT` layout places pseudorange residual `resp` before carrier-phase residual `resc`, both in metres, and ends at the outlier rejection count `rejc`. Its `fix` flags are `0` no data, `1` float, `2` fixed, and `3` hold, and `slip` uses masks `1` for a slip and `2` for parity unknown.
+
+```text
+$SAT,week,tow,sat,frq,az,el,resp,resc,vsat,snr,fix,slip,lock,outc,slipc,rejc
+```
+
+### Ambiguity diagnostics in the status file (Demo5)
+
+Set `out-outstat=residual` to inspect per-satellite `$SAT` records. The `fix` field distinguishes no data (`0`), a satellite outside the AR set (`1`), a satellite in the AR set (`2`), and a satellite in the hold set (`3`). The Demo5 format documents four trailing fields in order `icbias`, `bias`, `bias_var`, and `lambda`, for GLONASS inter-channel bias, phase bias, phase bias variance, and wavelength.
+
+### Stock receiver clock status record (RTKLIB 2.4.2)
+
+Appendix B.3 documents a receiver ID before the clock fields in the stock `$CLK` record, with `1` for rover and `2` for base. It lists `clk1` and `clk2` as GPS and GLONASS clock biases in nanoseconds and reserves `clk3` and `clk4`.
+
+```text
+$CLK,week,tow,stat,rcv,clk1,clk2,clk3,clk4
+```
+
+### Receiver clock estimates from RTKPOST (Configuration guide)
+
+For Demo5 RTK/PPK, enable **Residuals** in the Output tab and read `$CLK,week,tow,stat,clk1,clk2,clk3,clk4,cmn_bias` in the `.pos.stat` file. The four clock fields are the GPS receiver clock bias and the GLONASS, Galileo, and BeiDou biases relative to GPS, all in nanoseconds. `cmn_bias` is the common phase bias removed from the states.

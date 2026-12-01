@@ -1,63 +1,45 @@
 # Data, Files, and Networking
 
-## File system
+## Contacts, calendar, and media objects
 
-### Writes and transfers
+### Object-oriented contacts, calendar, and media APIs (SDK 55)
 
-Batch `55` adds append support to file-system writes.
+Import from `expo-contacts/next`, `expo-calendar/next`, or `expo-media-library/next` to use the new query APIs and edit contact, event, or media objects directly through `SharedObject` instances.
 
-Batch `56` expands transfers and picking:
+### Stable Calendar, Contacts, and MediaLibrary APIs (SDK 56)
 
-- `File.downloadFileAsync()` supports progress reporting and `AbortSignal` cancellation.
-- `copy` and `move` accept `overwrite`.
-- `file.createUploadTask()` and `File.createDownloadTask()` create cancellable, resumable tasks.
-- `File.upload()` handles a simple upload.
-- `File.pickFileAsync()` accepts multiple files and MIME types.
-- Experimental `File.watch()` and `Directory.watch()` subscribe to changes.
+The redesigned object APIs in `expo-calendar`, `expo-contacts`, and `expo-media-library` are stable. The original APIs are deprecated.
 
-`File` and `Directory` `copy()` and `move()` are asynchronous and return promises. Await them:
+## File operations and transfers
 
-```ts
-await file.copy(destination);
-await directory.move(destination);
-```
+### Async file and directory operations (SDK 56)
 
-When blocking behavior is intentional, use `copySync()` or `moveSync()`.
+`File` and `Directory` now return a promise from `copy()` and `move()`. For example, use `await file.move(destination, { overwrite: true })` to replace an existing destination. Use `copySync()` or `moveSync()` when the operation must complete synchronously.
 
-## Object-oriented data APIs
+### File transfers, picking, and watching (SDK 56)
 
-The `/next` variants of `expo-contacts`, `expo-media-library`, and `expo-calendar` first introduced object-oriented `SharedObject` APIs. These mutate objects directly instead of passing IDs and support richer queries.
+`File.downloadFileAsync()` now accepts an `AbortSignal` and reports progress. Use `file.createUploadTask()` for progress and cancellation, and `File.createDownloadTask()` for resumable downloads. `File.pickFileAsync()` supports selecting multiple files and multiple MIME types. `File.watch()` and `Directory.watch()` provide experimental change notifications.
 
-The Calendar, Contacts, and MediaLibrary object APIs are stable in SDK 56. They add granular property loading and Builder-style queries; the original APIs are deprecated.
+## SQLite queries, inspection, and binary data
 
-## SQLite and cryptography
+### SQLite queries and inspector (SDK 55)
 
-### Parameterized SQL and inspection
+`expo-sqlite` binds values interpolated in tagged queries, for example `` await db.sql`SELECT * FROM users WHERE age > ${age}` ``. The SQLite Inspector DevTools plugin can browse and query the database on the device.
 
-`expo-sqlite` provides an on-device database inspector and an automatically parameterized tagged-template API:
+### SQLite binary data (SDK 56)
 
-```ts
-const rows = await db.sql`SELECT * FROM users WHERE age > ${age}`;
-```
+On Android and iOS, use native `ArrayBuffer` for `expo-sqlite` blob columns, statement bind parameters, and session changesets in place of `JavaScriptArrayBuffer`.
 
-Do not interpolate a hand-built SQL string when the tagged template can bind the value.
+## Networking, encryption, and authentication
 
-### Binary data and sessions
+### Expo fetch is the default (SDK 56)
 
-In SDK 56, `expo-sqlite` stores blobs with native `ArrayBuffer`, supports statement bind parameters, and adds session changesets.
+`globalThis.fetch` now uses `expo/fetch`. Set `EXPO_PUBLIC_USE_RN_FETCH=1` in `.env` to restore React Native's fetch. Expo fetch supports `AbortSignal.timeout()` and `AbortSignal.any()`, plus Brotli, gzip, and zstd response decompression on Android.
 
-`expo-crypto` adds AES-GCM in SDK 55.
+### AES-GCM encryption (SDK 55)
 
-## Server runtime
+`expo-crypto` now supports AES-GCM encryption and decryption.
 
-`expo-server` replaces `@expo/server` and provides server-runtime and hosting adapters. Expo Web's server-side rendering and data-loader APIs remain preview surfaces; validate deployment adapters against the selected rendering mode.
+### Universal link authentication callbacks (SDK 55)
 
-## Global fetch
-
-`expo/fetch` supplies `globalThis.fetch` in SDK 56, so application code does not need to import it manually. To deliberately restore React Native fetch, set:
-
-```sh
-EXPO_PUBLIC_USE_RN_FETCH=1
-```
-
-On Android, Expo fetch decompresses Brotli, gzip, and zstd responses. It also implements `AbortSignal.timeout()` and `AbortSignal.any()` for timeout and composed cancellation.
+`expo-web-browser` now supports universal link callbacks for authentication flows.

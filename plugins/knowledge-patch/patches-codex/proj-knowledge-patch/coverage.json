@@ -2,12 +2,17 @@
   "patch": "proj-knowledge-patch",
   "target": "codex",
   "source": "codex",
-  "built_at": "2026-07-29T13:03:56Z",
+  "built_at": "2026-12-01T02:06:31Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "9.6.0": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "proj-9.6.0-tagged-news": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -17,7 +22,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "proj-9.6.1-tagged-news": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "9.6.2": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "proj-9.6.2-tagged-news": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -27,7 +42,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "proj-9.7.0-tagged-news": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "9.7.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "proj-9.7.1-tagged-news": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -37,11 +62,58 @@
       "codex": "gaps",
       "build": "included"
     },
+    "proj-9.8.0-tagged-news": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "9.8.1": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
+    },
+    "proj-9.8.1-tagged-news": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "download": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "news": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "proj-9.6.0-download-capture": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "proj-9.6.1-download-capture": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "proj-9.8.1-download-capture": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "2026-09-osgeo-proj-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-09-proj-release-notes": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     }
   },
-  "retire_candidates": []
+  "retire_candidates": [
+    "2026-09-proj-release-notes"
+  ]
 }

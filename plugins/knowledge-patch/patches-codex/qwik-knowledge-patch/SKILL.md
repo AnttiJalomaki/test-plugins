@@ -8,215 +8,208 @@ metadata:
 ---
 
 
-# Qwik Knowledge Patch
+# Qwik knowledge patch
 
-Use this skill when creating, upgrading, reviewing, or debugging Qwik and
-Qwik City applications. Check the breaking changes and deprecations first,
-then open the topic reference that matches the work.
+Load this skill when migrating Qwik applications or libraries, configuring builds,
+or working with reactive state, components, routing, SSR, and deployment.
+Use the topic references for complete guidance and version-specific behavior.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [Async Reactivity and State](references/async-reactivity-and-state.md) | Async computations, tasks, stores, `untrack()`, and computed notifications |
-| [Build and Deployment](references/build-and-deployment.md) | Optimizer behavior, Vite options, assets, preloading, manifests, caching, CLI integrations, and deployment |
-| [Components and Events](references/components-and-events.md) | MDX components, view-transition events, and error boundaries |
-| [Migration and Packaging](references/migration-and-packaging.md) | Library publishing, mixed-generation consumers, and peer dependencies |
-| [Router and Navigation](references/router-and-navigation.md) | Navigation blocking, previous URLs, rewrites, and redirect caching |
-| [Server and Route Data](references/server-and-route-data.md) | Server errors, middleware responses, route-data caching, mocks, origins, and request events |
+| [Async Reactivity and State](references/async-reactivity-and-state.md) | Async computations, signal reads, stores, task timing, cleanup, workers, serialization |
+| [Build and Deployment](references/build-and-deployment.md) | Vite, optimizer, assets, manifests, environments, SSR, preloads, service workers, static generation |
+| [Components and Events](references/components-and-events.md) | Error boundaries, Suspense, Show, JSX, listeners, runtime containers, MDX |
+| [Migration and Packaging](references/migration-and-packaging.md) | Package imports, ESM, library compatibility, CLI integrations, Insights |
+| [Router and Navigation](references/router-and-navigation.md) | Router setup, guards, transitions, prefetching, rewrites, error pages, document heads |
+| [Server and Route Data](references/server-and-route-data.md) | Loader requests, caching, validation, server functions, mocks, request events, adapters |
 
 ## Breaking changes and deprecations
 
-### Do not use async `useComputed$` callbacks
+### Packages and bundler configuration
 
-Async `useComputed$` callbacks are deprecated. Reads made after the first
-`await` are not tracked, and an initial promise restarts rendering. Move
-asynchronous work to `useTask$` or `useResource$`.
+In v2, Qwik City becomes Qwik Router: change `@builder.io/qwik-city` imports to
+`@qwik.dev/router`. Qwik drops CommonJS and UMD builds in v2 beta.14; switch tooling
+that loads Qwik with `require()` to ESM imports.
 
-### Remove deprecated task eagerness
+V2 beta.40 requires Vite 8 and Rolldown. Migrate `output.manualChunks` rules to
+`output.codeSplitting.groups`. From v2 beta.38, use `output.assetFileNames` to
+relocate built assets; Qwik's handling of Vite's `build.assetsDir` was removed.
+The client build rejects server-only modules from v2 beta.37; keep their imports
+in server code.
 
-The `eagerness` option on `useTask$` is deprecated as of 1.13. Remove it from
-new work and do not base scheduling behavior on it.
+Rebuild v1 libraries with v1.9 or later so the consumer build can apply the Qwik
+transform. V2 consumers can keep `@builder.io/qwik` at `^1.11.0` alongside
+`@qwik.dev/core` to resolve those libraries' v1 types.
 
-### Migrate away from built-in service-worker prefetching
+### Async computation and scheduling
 
-Automatic bundle preloading now uses `modulepreload` links and the bundle
-graph. The built-in service-worker components are deprecated. For an
-uncustomized worker, remove `service-worker.ts` but temporarily keep
-`ServiceWorkerRegister` so old deployed workers and caches can be removed.
-Retain the integration only for custom worker logic.
+V2 beta.41 removes `useAsync$` and `createAsync$`; use `useComputed$` or
+`createComputed$` for async computations. The v2 beta line deprecates `useResource$`
+and `<Resource>`. The compute context provides `track()`, and `clientOnly: true`
+skips SSR computation.
 
-### Replace deprecated preload probability
+In v1.10, async `useComputed$` callbacks are deprecated because reads after the
+first `await` escape dependency tracking. For v1, use `useResource$` for async data
+or `useTask$` with explicit tracking to update a signal.
 
-The `preloadProbability` SSR option is deprecated as of 1.16.1. Use the
-current preload controls, including the stable `maxIdlePreloads` concurrency
-limit.
+In v2 beta.39, replace `allowStale: false` with explicit `.clear()` to discard the
+current value. Move computed signal scheduling out of `expires`, `poll`, or
+`interval` and into `usePoll` from `@qwik.dev/utils`.
+The `useTask$` option `eagerness` is deprecated in v1.13 for the v2 migration.
 
-### Update asset and cache rules
+### Error boundary migration
 
-Default assets use `assets/hash-name.ext`. Update deployment rules that rely
-on older paths. Content-hashed files below `build/` and `assets/` should
-normally receive a one-year immutable cache policy unless Rollup output names
-have been customized.
+In v2 beta.42, enable `experimental: ['errorBoundary']` in `qwikVite` and import
+`ErrorBoundary` from `@qwik.dev/core` to replace the removed `useErrorBoundary()`.
+`fallback$` receives `(error, reset)`, and `onError$` reports catches.
 
-### Match the supported Vite major
+Production replaces server-origin errors with a generic message and digest,
+including when serializing errored async signals. Client-origin errors render as
+thrown. For a catch before the first SSR flush, `renderToStream` reports it through
+`onBeforeFirstFlush`; the router sends `Cache-Control: no-store` for those pages
+and for error documents.
 
-Qwik core and Qwik City use Vite 7 as of 1.16. Applications must install that
-major directly. Vite is a peer dependency of the Qwik packages, which avoids
-duplicate Vite imports but makes the application's dependency explicit.
+### Route data migration
 
-### Republish libraries for current consumers
+From v2 beta.37, remove `q-data.json` cache rules. SPA navigation requests individual
+`q-loader-${hash}.${manifestHash}.json` resources; a new build changes their URLs
+through the manifest hash.
 
-Qwik library builds stopped applying the Qwik transform as of 1.9. Library
-authors should publish a new build and extend the accepted Qwik range with
-`| ^2.0.0` where cross-generation consumption is intended.
+In v2 beta.39, replace `expires` and `poll` on `routeLoader$` with `cacheControl`.
+Every navigation requests loader data through the browser cache, and unchanged
+responses leave the current render intact.
 
-## Build and deployment quick reference
+V2 beta.37 loader hooks return async signals: thrown errors appear on `.error`, and
+reading `.value` rethrows them. From beta.38, returning `fail()` sets a loader value
+with a `failed` field. Move action-state reads out of `routeLoader$` in beta.37:
+read the action signal in the component or have the action update URL state that
+the loader reads.
 
-### Preserve plugin transform ordering
+Use `search` to declare which query parameters a loader receives and re-runs for.
+In v2 beta.37, omitting `search` with the default `qwikRouter({ strictLoaders: true })`
+gives the loader no query parameters; `strictLoaders: false` passes all of them.
+Update page and loader `cacheKey` callbacks to `(requestEv: RequestEvent, eTag: string)`.
 
-The optimizer accepts `import ... with`, replaces eligible enums with
-numbers, and delegates QRL grouping to Rollup. Keep CSS-in-JS and other
-Rollup/Vite transforms ordered so they can process source before Qwik.
+### Preload options and service workers
 
-### Always transform library QRL files
+In v2 beta.33, remove `preloads.ssrPreloadProbability`, `preloads.preloadProbability`,
+`preloads.debug`, and legacy service worker `prefetchStrategy` from `renderToStream`
+options. In v2 beta.41, remove imports from `@qwik.dev/router/service-worker`;
+`setupServiceWorker` has no effect in v2.
 
-A `qwikVite()` `fileFilter` cannot exclude `*.qwik.js`, `*.qwik.mjs`, or
-`*.qwik.cjs`; those library QRL files are always processed.
+For the v1 module-preload migration, keep an existing `<ServiceWorkerRegister />`
+or `<PrefetchServiceWorker />` so it unregisters the legacy worker and, from v1.16,
+removes associated caches. From v1.16.1, Qwik City preserves workers with custom
+logic. To retire a prefetch-only worker, remove `service-worker.ts` files and keep
+`<ServiceWorkerRegister />` mounted while returning users still need removal.
 
-### Configure experimental features explicitly
+### Custom adapters and server functions
 
-Pass feature names through the `experimental` array:
+For v2 custom middleware setup, remove `qwikRouterConfig` and imports from
+`@qwik-router-not-found-paths` and `@qwik-router-static-paths`. In beta.32, remove
+reliance on the router factory's `notFound` export; use `router` to handle misses.
 
-```ts
-qwikVite({ experimental: ['noSPA', 'valibot', 'preventNavigate'] });
-```
+In v1.13, `@plugin` middleware can catch `server$` errors, and `server$` calls throw
+4xx errors on the client. V2 beta.12 logs thrown server-function errors on the
+server, except `ServerError`; beta.39 runs server-function requests outside route
+middleware.
 
-Use `noSPA` only for MPA-only applications that do not use `Link`.
-`preventNavigate` enables `usePreventNavigate`, including asynchronous SPA
-blocking and browser-dialog fallback for other unsaved-state navigation.
+## Common features and operational guidance
 
-### Tune SSR preload behavior
+### Async signals and task timing
 
-```ts
-renderToStream(<Root />, {
-  ...opts,
-  preload: { debug: true, maxIdlePreloads: 5 },
-});
-```
-
-Use `debug` for preload diagnostics and `maxIdlePreloads` to cap concurrent
-idle preloads. A prefetch strategy may set `linkFetchPriority` on generated
-`modulepreload` links.
-
-### Handle Qwikloader delivery intentionally
-
-SSR normally loads Qwikloader from a separate bundle. Testing and unusual
-network environments can opt back into embedding it:
-
-```ts
-renderToStream(<Root />, { ...opts, qwikLoader: 'inline' });
-```
-
-### Verify generated artifacts
-
-The preloader bundle graph is emitted as an asset, and generated assets appear
-in `q-manifest.json`. Current output filters `core.js` and `preloader.js`
-references from both the manifest and bundle graph. Run `qwik check-client`
-to detect a stale client bundle.
-
-## Reactivity and state quick reference
-
-### Unwrap stores only at integration boundaries
-
-Use `unwrapStore()` when an API such as structured cloning or IndexedDB needs
-the store's underlying content:
-
-```ts
-import { unwrapStore } from '@builder.io/qwik';
-
-const copy = structuredClone(unwrapStore(store));
-```
-
-### Read without subscribing
-
-`untrack()` accepts signals and stores directly, and its callback form accepts
-arguments:
-
-```ts
-const value = untrack(signal);
-const result = untrack((a, b) => a + b, 1, 2);
-```
-
-The expression `"prop" in store` has the opposite behavior: it creates a
-subscription to changes in that property's presence.
-
-### Expect value-based computed notifications
-
-Computed signals notify listeners only when the computed value changes. A
-dependency update that produces the same result does not notify them.
-
-## Router and server quick reference
-
-### Handle an absent previous URL
-
-The router's previous URL is `undefined` on the first render. Guard code that
-uses it rather than assuming a prior navigation exists.
-
-### Rewrite without changing the visible URL
-
-Throw the result of `RequestEvent.rewrite()` from the handler:
-
-```ts
-export const onRequest: RequestHandler = async ({ rewrite }) => {
-  throw rewrite('/articles/42');
-};
-```
-
-Multiple rewrite routes may target the same destination. The browser-visible
-URL remains unchanged.
-
-### Treat redirects as uncacheable by default
-
-Redirects do not inherit a parent layout's `Cache-Control` header and default
-to `no-store`. Apply an explicit policy only when the redirect is safe to
-cache.
-
-### Expect thrown client-call failures
-
-Client calls to `server$` throw for 4xx statuses and statuses above 500; 499
-is accepted. Middleware marked with `@plugin` can catch `server$` failures,
-and server-function and route-loader errors use standardized handling.
-
-## Component and integration quick reference
-
-### Customize imported MDX
-
-Imported MDX accepts a `components` prop, JavaScript expressions can read
-props, and default-exported MDX layout components are honored:
+For v2 async computed signals, a synchronous compute error populates `.error` and
+rethrows when `.value` is read. An async computation can track an endpoint and
+skip SSR computation:
 
 ```tsx
-import Content from './markdown.mdx';
-import MyComponent from './my-component';
-
-export default component$(() => (
-  <Content components={{ MyComponent }} />
-));
+const result = useComputed$(async ({ track }) => {
+  const url = track(() => endpoint.value);
+  return (await fetch(url)).json();
+}, { clientOnly: true });
 ```
 
-### Listen for view transitions
+In v2 beta.24, `signal.untrackedValue` reads without subscribing and permits
+assignment without immediately notifying subscribers. Use `signal.trigger()` after
+that assignment or an in-place object mutation that leaves identity unchanged.
 
-Qwik emits a `CustomEvent` named `qviewTransition` when a view transition
-starts. Use that exact event name for integration listeners.
+In v2 beta.18–36, `useTask$` and `useVisibleTask$` await a promise returned by cleanup
+before their next invocation. `render()` resolves independently of `useVisibleTask$`,
+which runs after the flush. On resume, visibility-triggered tasks wait for visibility;
+during client-only rendering, they run without waiting for visibility.
 
-### Use the framework error boundary
+### Suspense and conditional rendering
 
-Qwik provides `ErrorBoundary`; `useErrorBoundary` also has corrected behavior
-as of 1.13. Prefer these APIs for component-level failure handling.
+Enable `<Suspense>` with `qwikVite({ experimental: ['suspense'] })` in v2 beta.35–39.
+Client rendering applies the configured fallback delay. From beta.39, the fallback
+appears only during initial loading, and `showStale` is removed. Out-of-order
+Suspense streaming is experimental from beta.36.
 
-### Enable optional integrations deliberately
+Experimental `Reveal` in v2 beta.35 coordinates sibling `Suspense` boundaries with
+`parallel`, `sequential`, `reverse`, or `together` ordering. Use `collapsed` to hide
+pending boundaries waiting for their turn. Experimental `<Show>` in beta.38 uses
+`when$` to select the `then$` branch or an optional `else$` branch.
 
-The Tailwind integration supports Tailwind CSS 4, while the CLI can retain
-Tailwind CSS 3. Scaffold compiled internationalization with
-`qwik add compiled-i18`. Because the Vite `lint` option defaults to `false`,
-enable linting explicitly when the build must run it.
+### Loader caching and middleware
+
+In v2 beta.37, a loader can use `eTag` to skip fetching unchanged data and `cacheKey`
+to cache the result. `RequestEvent.internalRequest` identifies framework JSON
+requests. Loader requests go through page middleware; same-path `index.*`
+middleware applies only to loaders defined in that index module. Loader-originated
+redirects travel in JSON responses. Beta.39 enforces blocking loader guards on
+these requests.
+
+In v2 beta.38, enable the experimental `blockSSR` flag and set `blockSSR: false` on
+individual loaders to allow background execution. Give loaders created through
+the same shared wrapper distinct `id` values: the wrapper can yield the same
+optimizer-assigned ID, and development warns about distinct loaders sharing an ID.
+
+### Navigation, error pages, and heads
+
+From v2 beta.36, remove experimental opt-ins for `usePreventNavigate$` and
+`request.rewrite()`; both are enabled by default. In beta.38, SPA view transitions
+are opt-in through `viewTransition={true}` on `QwikRouterProvider`; rename the
+separate `Link` prop `prefetchBundle` to `prefetchBundles`.
+
+In v2 beta.38, returning `ev.redirect()`, `ev.error()`, or `ev.rewrite()` has the same
+effect as throwing it in a request handler, loader, action, or server function.
+Passing an absolute URL to `rewrite()` produces HTTP 400 from beta.26.
+
+From v2 beta.38, route misses use the nearest `404.tsx`, static builds prerender it,
+and `404.tsx` and `error.tsx` inherit their layouts. Use `404!.tsx` to opt out of
+layout inheritance. `error.tsx` can use `useHttpStatus()` for other statuses.
+
+In v2 beta.29, an object or function export named `routeConfig` takes precedence
+over separate `head`, `eTag`, and `cacheKey` exports in the same module.
+
+### SSR caching and static generation
+
+In v2 beta.29–37, a page `eTag` can return 304 on a match before rendering.
+`cacheKey` caches rendered HTML in memory; clear it with `clearSsrCache()` from the
+request-handler middleware. From beta.37, with `cacheKey` alone, the router hashes
+cached HTML to produce an ETag for subsequent requests.
+
+From v2 beta.38, switch custom SSG builds from Vite's `build()` to
+`createBuilder().buildApp()` to run the dedicated SSG environment. In beta.43,
+static generation marks a route as failed when `<ErrorBoundary>` catches during
+prerendering, even if it renders a fallback. Prerendered routes redirect requests
+to the configured trailing-slash form, adding or removing the slash as needed.
+
+### Build configuration and deployment
+
+Use `vite build --app` for multiple Vite environments in v2 beta.28. Router adapters
+with a separate Vite configuration still need their own `build.server` run.
+When the Vite plugin reports a Qwik library as external, add it to `ssr.noExternal`.
+The plugin checks during build; dependency auto-detection reads `package.json`
+files upward from the Vite root, including workspace-root dependencies.
+
+For v2, import `getClientManifest` from `@qwik.dev/core` instead of
+`@qwik-client-manifest`. Configure a nonstandard SSR manifest location with
+`qwikVite({ ssr: { manifestInputPath: 'dist/client/q-manifest.json' } })`.
+
+For v1 module preloading, serve content-hashed files under `build/` and `assets/`
+with `Cache-Control: public, max-age=31536000, immutable`; adapt the cache rule when
+customizing filenames. From v1.16.1, `qwik check-client` verifies client bundle
+freshness. Use `qwik add csr` for a client-only Qwik app from v2 beta.10.

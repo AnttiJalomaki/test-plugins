@@ -8,200 +8,188 @@ metadata:
 ---
 
 
-# WebAssembly and WASI
+# WebAssembly / WASI Knowledge Patch
 
-Use this skill when writing, reviewing, or migrating Core WebAssembly, WIT,
-Component Model, or WASI code. Start with the compatibility notes below, then
-open the reference file that matches the work.
+Load this skill when migrating WASI interfaces, working with async component
+bindings, writing WIT, or checking core WebAssembly semantics and compatibility.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [WIT language and composition](references/wit-language.md) | Identifiers, comments, results, types, resources, imports, worlds, packages, maps, and interface instances |
-| [Core WebAssembly](references/core-webassembly.md) | Live standards, standardized proposals, 64-bit and multiple memories, exceptions, determinism, annotations, and JavaScript strings |
-| [WASI interface migration](references/wasi-interface-migration.md) | 0.2 interoperation, `wasi:io` replacement, stream-based I/O, HTTP, sockets, clocks, CLI, and toolchains |
-| [Async Component Model](references/async-component-model.md) | Async WIT values, ownership, scheduling, language bindings, service, and middleware roles |
+| [WASI interface migration](references/wasi-interface-migration.md) | Released WIT snapshot, mixed-version hosting, I/O replacements, sockets, HTTP, clocks, CLI, proposals, conformance tests |
+| [Async Component Model](references/async-component-model.md) | Suspension, handle ownership, stream forwarding, read/write completion, bindings, Go HTTP bodies, toolchains |
+| [WIT language and composition](references/wit-language.md) | Identifiers, comments, NaNs, packages, world inclusion, named instances, maps, feature adoption and compatibility |
+| [Core WebAssembly](references/core-webassembly.md) | Evergreen specification, 64-bit memories and tables, exception dispatch, deterministic profile, text annotations |
 
-## Migration and compatibility first
+## Interface migration: replacements first
 
-### Treat WASI 0.3 as additive
+### Replace the removed I/O package
 
-Do not force every component to migrate from 0.2. Hosts may continue exposing
-0.2, and a 0.3 runtime can polyfill 0.2 imports at the host boundary.
+WASI 0.3 has no `wasi:io` package. Apply these replacements:
 
-Migrate when the design needs composable async across component boundaries or
-depends on reshaped 0.3 interfaces.
-
-### Replace `wasi:io` concepts
-
-There is no 0.3 release of `wasi:io`. Translate its resources as follows:
-
-| WASI 0.2 concept | WASI 0.3 shape |
+| Previous API | Replacement |
 | --- | --- |
-| `pollable` | `future<T>` |
-| `input-stream` | `stream<u8>` |
-| `output-stream` | A `stream<u8>` passed into an operation |
-| Polling | Awaiting a future |
-| `subscribe()` | Returning a future from the operation |
+| `pollable` and `subscribe()` | A future returned by the operation; await it for completion |
+| `input-stream` | A returned `stream<u8>` |
+| `output-stream` | A `stream<u8>` parameter |
 
-### Separate read data from completion
+### Update sockets and capabilities
 
-Model reads as a data stream plus an independent terminal-result future:
+Replace the 0.2 `start-foo` / `finish-foo` pair with one call.
+TCP `connect` is an `async func`; `bind` and `listen` are plain functions.
 
-```wit
-read-via-stream: func(offset: filesize)
-    -> tuple<stream<u8>, future<result<_, error-code>>>;
-```
+Network access is granted at the world level. Remove the `network` resource
+argument from bind, connect, and DNS lookup calls. Update socket imports to the
+consolidated `types` and `ip-name-lookup` interfaces.
 
-The completion future resolves even when the caller samples or drops the data
-stream early. Apply this shape to files, stdin, TCP receives, and directory
-listings.
+TCP `listen` returns a `stream<tcp-socket>` to consume for incoming connections.
 
-### Reverse write data flow
+### Update HTTP resources and worlds
 
-Pass a byte stream to the host and await the future returned after consumption:
+`wasi:http` uses `request` and `response` resources, `stream<u8>` bodies, and a
+future for trailers. The handler returns the response directly.
 
-```wit
-write-via-stream: func(data: stream<u8>)
-    -> future<result<_, error-code>>;
-```
+Move from `proxy` to `service` when exporting a handler. Use `middleware` when
+the component also imports a handler.
 
-Use this pattern for stdout, stderr, filesystem writes, and TCP sends instead
-of acquiring a host-owned output resource and pushing bytes into it.
+Both worlds import `wasi:http/client` for outbound requests. A runtime can wire
+the `middleware` world's imported `handler` directly to a downstream component
+in the same process.
 
-### Collapse split operations
+### Update clocks and shared CLI types
 
-Replace 0.2 `start-foo`/`finish-foo` pairs and their `pollable` with one call.
-Use `async func` when the host operation suspends, as TCP connect does. A split
-that only enabled nonblocking dispatch, such as bind or listen, may become a
-plain `func`.
+Change `wasi:clocks` imports from `wall-clock` to `system-clock` and use
+`instant` in place of `datetime`.
 
-### Reshape HTTP roles and values
+Use `wasi:cli/types` for types shared among the CLI interfaces.
 
-Use `request` and `response` rather than the former nine-resource design.
-Represent bodies as `stream<u8>`, trailers as a future, and return the response
-directly from the handler:
+## Async calls, data, and completion
 
-```wit
-handle: async func(request: request) -> result<response, error-code>;
-```
+### Choose the call's suspension behavior
 
-Use the `service` world for an HTTP service and `middleware` when a component
-both accepts requests and invokes a downstream handler. Do not retain the 0.2
-`proxy` world name.
+A plain `func` returning `future<T>` must return without blocking. The caller
+can await that future later. Use `async func` when the call itself may need to
+suspend before returning.
 
-### Update sockets and shared interfaces
+Streams and futures can cross component boundaries as values. An intermediary
+can forward a stream without relaying wake-ups.
 
-Grant network access at the world level rather than threading a `network`
-resource through bind, connect, and lookup operations. Expect socket APIs to
-consolidate into `types` and `ip-name-lookup`, with TCP `listen` returning a
-`stream<tcp-socket>`.
+### Transfer ownership of async handles
 
-Account for async filesystem methods, the clock renames from `wall-clock` to
-`system-clock` and `datetime` to `instant`, and shared CLI types in
-`wasi:cli/types`.
+WIT exposes `stream<T>` and `future<T>` only as owned handles. Passing either
+across a component boundary transfers ownership.
 
-### Verify the initial toolchain floor
+### Read data and await status separately
 
-For the first 0.3 release line, use Wasmtime 46+, `wit-bindgen` 0.46+ with its
-`async` feature, and `wkg` 0.15+. JavaScript hosts use jco's `preview3-shim`.
-Rust builds currently need nightly when stable Rust's bundled
-`wasm-component-ld` is too old for output from `wit-bindgen` 0.58.
-
-## High-value new capabilities
-
-### Use native async WIT values
-
-Use `stream<T>` for incrementally produced ordered values, `future<T>` for one
-later value, and `async func` for a call that may suspend. Streams and futures
-are Canonical ABI values, so they can be parameters, results, and forwarded
-across component boundaries.
-
-Treat every stream or future as an owned handle. Passing it across a component
-boundary transfers ownership; unlike a resource handle, it cannot be borrowed.
-
-### Design for completion-based scheduling
-
-The host runs one event loop across composed components. Delivering a future
-value schedules its waiter even after the future crosses several boundaries.
-The producer may be the host, another component, or the same component.
-
-The ABI reports completion, not readiness. Emulate an `epoll`- or
-`kqueue`-style readiness layer only when ported software requires one.
-
-### Use 64-bit and multiple memories deliberately
-
-A memory or table may use `i64` addresses, giving a theoretical 16 EiB address
-space rather than 4 GiB. Web embeddings still cap a 64-bit memory at 16 GiB.
-
-A module may define or import multiple memories, access them directly, and
-copy data between them. This enables separate address spaces and removes a
-module-merging limitation.
-
-### Use native exception dispatch
-
-Declare payload data on exception tags. Handler blocks dispatch with tag/label
-pairs or catch-all labels to choose where control continues after a throw.
-
-### Request determinism explicitly
-
-Use the deterministic execution profile when results must reproduce across
-participating platforms. It constrains floating-point NaN generation and
-relaxed SIMD edge cases whose base semantics otherwise allow several results.
-Ordinary relaxed SIMD may still choose any specified legal outcome.
-
-### Use current WIT composition features
-
-Import types with mandatory braces:
+Filesystem reads return a data stream and a terminal result future. You can
+read part of the stream, drop it, and still await terminal status.
 
 ```wit
-use types.{point};
+read-via-stream: func(offset: filesize) -> tuple<stream<u8>, future<result<_, error-code>>>;
 ```
 
-Compose worlds from whole interfaces, individual functions, inline
-interfaces, and `include`. Let tooling resolve external `package/interface`
-names.
+Stdin, TCP receive, and directory listing operations also return separate
+streams and futures.
 
-Use `map<K, V>` for dynamic key-value collections. When one component needs
-several instances of the same interface under different names, use the
-Component Model `implements` feature and require compatible runtimes and
-toolchains.
+### Pass a stream to a write operation
 
-## WIT correctness checklist
+Pass the data stream into the operation and await the returned future for the
+outcome after the host consumes the stream.
 
-- Keep identifiers ASCII kebab-case; each hyphen-delimited word is wholly
-  lowercase or wholly uppercase.
-- Prefix a keyword used as a name with `%`.
-- Use `///` or `/** ... */` for documentation of the following item.
-- Allow nesting only for ordinary `/* ... */` comments.
-- Use `result<T>`, `result<_, E>`, or bare `result` when a payload is absent.
-- Do not depend on a NaN payload surviving a WIT interface crossing.
-- Parameterize only built-in generic types; records and variants are not
-  generic.
-- Give a resource at most one constructor.
-- Remember that ordinary resource methods borrow implicit `self`; static
-  functions have no `self`.
-- Treat `borrow<resource>` as call-scoped and owned handles as responsibility
-  transfers.
-- Keep peer `.wit` files for one package in one directory.
-- Use `namespace:name` with optional `@semver` for package IDs.
-- Ensure repeated package declarations match exactly.
+```wit
+write-via-stream: func(data: stream<u8>) -> future<result<_, error-code>>;
+```
 
-## Review checklist
+Stdout, stderr, filesystem writes, and TCP sends use this pattern.
 
-- Identify whether each boundary is Core Wasm, WIT, a component, or a WASI
-  interface before choosing syntax and ownership rules.
-- Check the host, runtime, bindings generator, package tooling, and linker
-  together when adopting WASI async features.
-- Trace ownership of every resource, stream, and future across calls.
-- Confirm terminal errors remain observable when data streams are ignored or
-  dropped early.
-- Replace 0.2 readiness resources and split operations with their 0.3 async
-  shapes only where migration is actually needed.
-- Validate world-level capabilities, especially network access, separately
-  from interface value types.
-- Require 0.3.1-capable tooling before emitting `map<K, V>` or depending on
-  multiple named instances through `implements`.
-- Open the relevant reference file before finalizing code; the references
-  preserve details intentionally condensed here.
+## Hosting and binding compatibility
+
+### Keep existing component imports
+
+Existing 0.2 components can keep their 0.2 imports. A 0.3 runtime can implement
+them with 0.3 primitives at the host boundary. `wasmtime serve` supports both
+versions from the same executable by dispatching per component.
+
+### Select supported tools
+
+Use Wasmtime 46 or later; it enables WASI 0.3 and `component-model-async` by
+default. Use `wkg` 0.15 or later to fetch the 0.3 packages.
+
+Generate bindings with `wit-bindgen` 0.46 or later and its `async` feature.
+Rust builds with `wit-bindgen` 0.58 require nightly because stable Rust bundles
+an older `wasm-component-ld` that cannot link that 0.3 output.
+
+Rust provides WASI 0.3 bindings in `wasip3`. Use jco's `preview3-shim` for
+JavaScript hosts; jco's WASI 0.3 shim for Node.js is experimental. Most other
+toolchains still target WASI 0.2.
+
+For `componentize-go`, export
+`func Handle(request *Request) Result[*Response, ErrorCode]` and write the
+response body from a goroutine. The runtime parks the goroutine when a stream
+write needs to wait and resumes it when the stream can accept data. The async
+reference includes the response-construction example.
+
+## WIT composition and compatibility
+
+### Name interfaces and represent dictionaries
+
+A component can use `implements` to import or export multiple instances of one
+interface under distinct names. Use `map<K, V>` for an associative collection; it replaces the
+`list<tuple<K, V>>` pattern for expressing a dictionary in WIT.
+
+WASI WIT interfaces can use both features starting with 0.3.1. Runtimes and
+toolchains must support both to be compatible with WASI 0.3.1 or later.
+
+### Account for cumulative feature requirements
+
+Runtimes and toolchains that implement a WASI version must support the ungated
+Component Model features and every feature adopted through that version,
+including features still unused by WASI APIs. WASI 0.3.1 adds required support
+for `external-id` on plain-named interface imports and exports.
+
+A stable WASI API marked `@since` can depend on a gated Component Model feature
+only after WASI Subgroup adoption. Use unadopted features in prerelease versions
+or proposals that have yet to ship in a stable WASI release.
+
+### Compose packages and worlds
+
+A package can span `.wit` files in one directory. One file can declare the
+package ID for the directory; multiple declarations must agree on namespace,
+name, and version. Interfaces can refer to types declared in peer files.
+
+A qualified world path in `include` inherits both imports and exports from
+another package.
+
+### Preserve numeric representation when needed
+
+WIT exposes one logical NaN for `f32` and `f64`. Use an integer representation
+when exact IEEE 754 NaN bits must survive a component boundary.
+
+## Core WebAssembly quick reference
+
+Memories and tables can declare `i64` as their address type. On the web, each
+64-bit memory is capped at 16 GiB.
+
+Exception handlers are blocks with dispatch lists mapping tags to branch
+labels; they can specify a catch-all label. Tags declare payload types passed
+to their matching handlers.
+
+Engines implementing the deterministic profile use prescribed behavior for
+otherwise nondeterministic instruction results, including generated
+floating-point NaNs and relaxed SIMD edge cases.
+
+Text annotations are analogous to binary custom sections. Downstream standards
+can define their meaning, and a Wasm implementation can ignore them.
+
+The W3C Candidate Recommendation Draft is updated in place for subsequent
+language versions; the upstream specification includes the latest corrections.
+
+## Proposal and conformance checks
+
+Phase 2 proposals must publish WIT in an OCI registry and document portability
+criteria. Timezone conversion and outbound HTTP 1xx response handling are
+separate Phase 2 proposals for Clocks and HTTP.
+
+Use `wasi-testsuite` to test WASI 0.1 and 0.3 interfaces across runtimes. Its
+runner provides adapters for Wasmtime, jco, and WAMR, among others.

@@ -1,87 +1,169 @@
 # Apple platform integration
 
-## Rendering and text integration
+## Deployment targets and host tooling
 
-- iOS Skia support is removed and `FLTEnableImpeller` no longer opts out of
-  Impeller (3.29.0). SkSL build targets and warm-up artifacts are also removed
-  (3.32.0).
-- Native iOS editing uses `SystemContextMenu` by default (3.32.0); custom edit-menu
-  actions participate in secure-paste handling (3.38.0).
-- iOS bounded backdrop blur prevents color bleed at translucent edges
-  (`3.41-guide`). macOS supports Display P3, and float32 images can retain float32
-  data through `Image.toByteData()` (3.44.0).
-- Impeller remains opt-in on macOS: use `flutter run --enable-impeller` for a run or
-  top-level `FLTEnableImpeller` inside the `Info.plist` `<dict>` for deployed builds
-  (`rendering-and-web`).
+### Apple deployment minimums
 
-## UIScene and embedder lifecycle
+(3.32-guide)
 
-- The experimental automatic UIScene migration appeared in `3.38-guide` behind
-  `flutter config --enable-uiscene-migration`. Apps, lifecycle-aware plug-ins, and
-  add-to-app hosts needed scene events.
-- UIScene is the supported default by `3.41-guide`. Move deprecated AppDelegate
-  lifecycle logic before platform requirements make the migration mandatory.
-- `FlutterSceneLifeCycleProvider.sceneLifeCycleDelegate` is read-only; native
-  integrations must not assign it (3.41.0).
-- UI/platform thread merging is mandatory on iOS (`3.38-guide`).
+Flutter 3.32 announces iOS 13 and macOS 10.15 as the minimum deployment targets for the next stable release, up from iOS 12 and macOS 10.14.
 
-## Swift and plug-in APIs
+(3.47)
 
-- Public iOS/macOS embedder APIs are consumable from Swift, and iOS provides the
-  `FlutterPluginRegistrant` protocol for generated or custom registration
-  (3.35.0).
-- `FlutterPluginRegistrar.viewController` supports controller-scoped iOS/macOS
-  plug-in work, and a Darwin implementation can be shared between platforms
-  (3.38.0, 3.41.0).
-- One registered iOS plug-in can access another registered plug-in (3.44.0).
+Flutter 3.47 raises the minimum deployment targets to iOS 15 and macOS 12.
 
-## Swift Package Manager
+### Xcode version requirement
 
-- SwiftPM becomes the default for ordinary iOS/macOS applications in
-  `3.44-guide`; CLI build/run may migrate the Xcode project. Plug-ins need SwiftPM
-  support and 2024-pilot packages need a `FlutterFramework` dependency. CocoaPods-
-  only dependencies trigger a temporary warning/fallback. A blocking project may
-  temporarily set `enable-swift-package-manager: false`, but both escape paths are
-  planned for removal.
-- Automatic migration edits `Runner.xcodeproj/project.pbxproj` and the shared
-  `Runner.xcscheme` (`apple-platform-migrations`). Audit both after migration.
-- For manual repair, attach the local generated package under
-  `ios/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage` or its macOS
-  equivalent,
-  `macos/Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage`, to the
-  Runner target, and embed its product.
-- Every flavor needs a **Run Prepare Flutter Framework Script** scheme pre-action,
-  with build settings from Runner. Run `xcode_backend.sh prepare` on iOS or
-  `macos_assemble.sh prepare` on macOS.
-- SwiftPM integration does not support add-to-app. Custom targets require manual
-  package-product attachment and must provide the pre-action's build settings from
-  that target.
-- Disabling SwiftPM selects CocoaPods but does not undo Xcode migration. To remove
-  it fully, disable the feature, run `flutter clean`, remove the package dependency
-  and embedded product, and delete the prepare pre-action.
+(3.44.0)
 
-## Deployment targets, Xcode, and signing
+Flutter requires Xcode 15 or later and recommends Xcode 16 or later. Update build hosts that still use Xcode 14. [Xcode version check](https://github.com/flutter/flutter/pull/180531)
 
-- The stream first announced a move from iOS 12/macOS 10.14 to iOS 13/macOS 10.15
-  (`3.32-guide`). Raise deployment targets deliberately and check package minimums.
-- When a Swift package product raises its minimum OS, update **Minimum Deployments**
-  and regenerate configuration with `flutter build ios --config-only` or
-  `flutter build macos --config-only` (`apple-platform-migrations`).
-- Xcode 26 physical-device runs use `devicectl`; use
-  `flutter config --no-enable-lldb-debugging` only as the documented fallback
-  (`3.38-guide`).
-- iOS tooling generates `ExportOptions.plist` for manual signing (3.41.0).
-- Flutter framework output can also be generated as a Swift package (3.41.0).
-- Minimum supported Xcode is 15 and Xcode 16 is recommended (3.44.0). macOS command
-  line and iOS device tools run natively on Apple Silicon; Intel host support is
-  planned to end (`3.44-guide`).
+### Native Flutter tools on Apple Silicon
 
-## Cupertino presentation and add-to-app sizing
+(3.44-guide)
 
-- `CupertinoSheet.showDragHandle` adds the native-style handle (`3.41-guide`).
-- `FlutterViewController.isAutoResizable = true` lets an iOS add-to-app view size
-  itself from Flutter content. Its Flutter root must accept unbounded constraints;
-  avoid a size-dependent `ListView` or `LayoutBuilder` at the root (`3.41-guide`).
-- Test scene lifecycle events, custom targets and flavors, plugin-to-plugin access,
-  secure paste, signing, device deployment, minimum OS settings, and both SwiftPM
-  migration and rollback paths.
+Flutter's macOS command-line tools, including the binaries that communicate with iOS devices, run natively on Apple Silicon. You can install and run Flutter on these Macs without Rosetta.
+
+### ARM64-only macOS builds
+
+(3.47)
+
+Run `flutter config --enable-macos-arm64-only` to opt in to ARM64-only macOS builds. Flutter now warns when building on x64 macOS hosts or targeting both architectures.
+
+### Objective-C iOS app template removal
+
+(3.35.0)
+
+Remove `-i objc` from scripts that create iOS apps. The generated iOS app uses Swift. [Objective-C app template removal](https://github.com/flutter/flutter/pull/169547)
+
+### Xcode 26 physical-device deployment
+
+(3.38-guide)
+
+On physical iOS devices, `flutter run` can use Xcode 26's `devicectl` for install, launch, and debug without opening the Xcode app in most cases. Use `flutter config --no-enable-lldb-debugging` to opt out. [Flutter on the latest iOS](https://docs.flutter.dev/platform-integration/ios/ios-latest)
+
+## Scene lifecycle and native hosts
+
+### UIScene migration, default, and launch requirement
+
+(3.38-guide)
+
+Migrate existing iOS apps to `UIScene` before building with the SDK following iOS 26, which requires the scene lifecycle for launch. Use the manual guide or opt in to experimental automatic migration with `flutter config --enable-uiscene-migration`. [App migration](https://docs.flutter.dev/release/breaking-changes/uiscenedelegate#migration-guide-for-flutter-apps)
+
+Plugins that consume application lifecycle events need to adopt scene lifecycle events. Native hosts embedding Flutter can migrate to forward scene events to their Flutter plugins. [Plugin migration](https://docs.flutter.dev/release/breaking-changes/uiscenedelegate#migration-guide-for-flutter-plugins) · [Add-to-app migration](https://docs.flutter.dev/release/breaking-changes/uiscenedelegate#migration-guide-for-adding-flutter-to-existing-app-add-to-app)
+
+(3.41-guide)
+
+Flutter now enables the `UIScene` lifecycle by default. Check custom `AppDelegate` lifecycle code when upgrading an existing iOS runner. [Migration guide](https://docs.flutter.dev/release/breaking-changes/uiscenedelegate)
+
+(3.47)
+
+UIKit apps built with Xcode 27 fail at launch if they still use the legacy app lifecycle. Flutter migrates most projects during the build, while custom native `AppDelegate` code and plugins that rely on the legacy lifecycle require manual migration. [UIScene migration guide](https://docs.flutter.dev/release/breaking-changes/uiscene-lifecycle-ios)
+
+### Read-only iOS scene delegate property
+
+(3.41.0)
+
+`FlutterSceneLifeCycleProvider.sceneLifeCycleDelegate` is now read-only through the protocol. Custom hosts should initialize the delegate in their provider implementation. [Scene lifecycle provider](https://github.com/flutter/flutter/pull/177240)
+
+### Apple plugin view controllers
+
+(3.38.0)
+
+On iOS and macOS, use `FlutterPluginRegistrar.viewController` to access the registrar’s associated view controller. [Registrar view controller](https://github.com/flutter/flutter/pull/174168)
+
+## Swift Package Manager integration
+
+### Swift Package Manager by default
+
+(3.44-guide)
+
+Building or running an iOS or macOS app automatically migrates its Xcode project to Swift Package Manager. Flutter warns and falls back to CocoaPods for plugins that still require it. [SwiftPM migration](https://blog.flutter.dev/saying-goodbye-to-cocoapods-swift-package-manager-is-soon-the-default-in-flutter-645a92714a57)
+
+### SwiftPM dependencies for plugins
+
+(3.44-guide)
+
+If your Flutter plugin adopted SwiftPM during the 2024 pilot, add `FlutterFramework` as a dependency in its `Package.swift`. [SwiftPM for plugin authors](https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-plugin-authors)
+
+### Manual SwiftPM integration in Xcode
+
+(apple-platform-migrations)
+
+If automatic migration fails, open `ios/Runner.xcworkspace` or `macos/Runner.xcworkspace` and add `Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage` from that platform directory as a local package dependency. Add its product to `Runner` under **Frameworks, Libraries, and Embedded Content**. [Manual integration](https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers#add-to-a-flutter-app-manually)
+
+For each flavor’s scheme, add a **Build → Pre-actions** run script named **Run Prepare Flutter Framework Script** and set **Provide build settings from** to `Runner`. For a custom target, link the package product to that target and select it as the source of the pre-action’s build settings. [Custom Xcode targets](https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers#add-to-a-custom-xcode-target)
+
+On iOS, use this pre-action.
+
+```sh
+"$FLUTTER_ROOT/packages/flutter_tools/bin/xcode_backend.sh" prepare
+```
+
+On macOS, use this pre-action.
+
+```sh
+"$FLUTTER_ROOT"/packages/flutter_tools/bin/macos_assemble.sh prepare
+```
+
+### Regenerate configuration after raising the deployment target
+
+(apple-platform-migrations)
+
+If a SwiftPM plugin requires a higher OS version, increase the app target’s **Minimum Deployments** in Xcode, then regenerate the configuration with `flutter build ios --config-only` or `flutter build macos --config-only` for the affected platform. [Deployment target steps](https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers#how-to-use-a-swift-package-manager-flutter-plugin-that-requires-a-higher-os-version)
+
+### Remove SwiftPM integration
+
+(apple-platform-migrations)
+
+SwiftPM integration requires Flutter 3.24 or later. To undo the Xcode migration, disable SwiftPM, run `flutter clean`, then remove `FlutterGeneratedPluginSwiftPackage` from the project’s **Package Dependencies** and the target’s **Frameworks, Libraries, and Embedded Content**, and delete **Run Prepare Flutter Framework Script** from the scheme’s **Build → Pre-actions**. [Removal steps](https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-app-developers#how-to-remove-swift-package-manager-integration)
+
+### Swift packages for iOS add-to-app
+
+(3.44-guide)
+
+Run `flutter build swift-package` to package a Flutter app or module for integration into an existing iOS project. [iOS add-to-app setup](https://docs.flutter.dev/add-to-app/ios/project-setup)
+
+### SwiftPM package scoring
+
+(3.44)
+
+Packages with Swift Package Manager support now earn additional pub.dev points. [SwiftPM for plugin authors](https://docs.flutter.dev/packages-and-plugins/swift-package-manager/for-plugin-authors)
+
+### CocoaPods diagnostics
+
+(3.44.0)
+
+`flutter doctor` now reports CocoaPods issues as warnings. Builds that need CocoaPods can still fail if it is missing or unusable. [CocoaPods diagnostics](https://github.com/flutter/flutter/pull/184511)
+
+## Signing and device behavior
+
+### iOS archive signing
+
+(3.32.0)
+
+Building an Xcode archive can now update provisioning and register devices. Flutter can persist the selected provisioning profile in `flutter config` for manual code signing.
+
+### Manual iOS export signing
+
+(3.41.0)
+
+For an iOS project with `CODE_SIGN_STYLE=Manual`, `flutter build ipa` can generate `ExportOptions.plist` automatically for the export. [Manual signing export options](https://github.com/flutter/flutter/pull/177888)
+
+### iOS Impeller requirement
+
+(3.29.0)
+
+Flutter 3.29 removes the iOS Skia backend and makes Impeller mandatory. The engine ignores the `FLTEnableImpeller` opt-out in `Info.plist`.
+
+### iOS status bar taps
+
+(3.44.0)
+
+Tapping the iOS status bar scrolls a primary scroll view only if it can be hit-tested. This matters when an app keeps covered scroll views mounted. [Status bar tap behavior](https://github.com/flutter/flutter/pull/182391)
+
+### Custom Control Center toggles on iOS
+
+(release-and-news-catalogs)
+
+Flutter 3.24 supports shipping a custom toggle through an iOS app extension. Users on iOS 18 can add the toggle when customizing Control Center. [iOS app extensions](https://docs.flutter.dev/platform-integration/ios/app-extensions)

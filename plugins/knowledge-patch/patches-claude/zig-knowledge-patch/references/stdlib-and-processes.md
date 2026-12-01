@@ -1,41 +1,34 @@
 # Standard library and processes
 
-## Hashing and maps
+## Progress and child processes
 
-### CRC algorithms
+### Progress across processes
 
-In 0.13.0, polynomial-specific CRC implementations were consolidated under the
-generic `Crc` type. `Crc32` remains, but code using `Crc32WithPoly` must select an
-algorithm explicitly:
+Batch: `0.13.0-update-2`.
 
-```zig
-const hash = Crc(.Crc32Iscsi);
-```
-
-Custom CRCs define an `Algorithm` value. When porting from the old implementation,
-account for its pre-reflected polynomial, `initial = 0xffffffff`, reflected input
-and output, and `xor_output = 0xffffffff`.
-
-### Static string maps
-
-`StaticStringMap` replaced `ComptimeStringMap` in 0.13.0. Key/value data moved from
-a type parameter to `initComptime`, leaving a stable map struct type.
+Call `std.Progress.start` once in `main`, pass `std.Progress.Node` by value, and remove calls to `activate()`. Assign `child.progress_node` before spawning to attach the child's progress subtree, and use `std.debug.lockStdErr()` and `std.debug.unlockStdErr()` around direct writes to stderr.
 
 ```zig
-const map = std.StaticStringMap(T).initComptime(kvs_list);
+const root = std.Progress.start(.{ .root_name = "Build" });
+defer root.end();
+const worker = root.start("Worker", 0);
+defer worker.end();
+child.progress_node = worker;
+try child.spawn();
+_ = try child.wait();
 ```
 
-It also offers `keys`, `values`, `getLongestPrefix`, and
-`getLongestPrefixIndex`, plus allocator-taking runtime `init` and `deinit`.
+### Terminal progress status
 
-## Child processes
+Batch: `0.15.1`.
 
-Child processes moved under `std.process` in 0.13.0. Use `std.process.Child`
-instead of removed `std.ChildProcess`; related functions moved from the type to
-the `std.process` namespace.
+`std.Progress.setStatus` accepts `.working`, `.failure_working`, and the idle states `.success` and `.failure`. Watched builds use these states to report failures and clear progress while waiting.
 
-In 0.14.0, `process.Child.collectOutput` changed to take the allocator explicitly
-and write to unmanaged lists:
+### Child output buffers
+
+Batch: `0.14.0-update-2`.
+
+`std.process.Child.collectOutput` takes the allocator first and writes to two unmanaged byte lists.
 
 ```zig
 var stdout: std.ArrayListUnmanaged(u8) = .empty;
@@ -45,72 +38,39 @@ defer stderr.deinit(allocator);
 try child.collectOutput(allocator, &stdout, &stderr, max_output_bytes);
 ```
 
-Do not compare allocator or random interface `ptr` fields; stateless
-implementations may leave them undefined.
+## Data formats and decoding
 
-## Progress reporting
+### Typed ZON imports and runtime ownership
 
-The progress API was reworked in 0.13.0:
+Batch: `0.14.0-update-2`.
 
-- Nodes are values rather than pointers.
-- `activate` calls are unnecessary.
-- Progress can be initialized only once, normally in `main`.
-- Start the root through the global API; every option is optional.
-- `Node.start` copies names, so its input name may be short-lived.
+A compile-time ZON import requires a known result type. For runtime input, parse with `std.zon.parse.fromSlice` and release any parser-owned allocations with `std.zon.parse.free`. Use `std.zon.stringify.serialize` for whole values or `std.zon.stringify.serializer` to emit a value piece by piece.
 
 ```zig
-const root_node = std.Progress.start(.{
-    .root_name = "Test",
-    .estimated_total_items = test_fn_list.len,
-});
+const Config = struct { port: u16 };
+const config: Config = @import("config.zon"); // .{ .port = 8080 }
 ```
 
-Guard direct stderr writes with `std.debug.lockStdErr` and
-`std.debug.unlockStdErr` so they cooperate with progress. `std.debug.print`
-already locks. To attach a child process's progress subtree, assign
-`child.progress_node = node` before `child.spawn()`.
+### CRC catalog and custom polynomials
 
-Since 0.15.1, `std.Progress.setStatus` publishes `.working`, `.success`,
-`.failure`, or `.failure_working`, including for watched and long-running work.
+Batch: `0.13.0-update-2`.
 
-## POSIX vectors
-
-Since 0.13.0, initialize `std.posix.iovec` with `.base` and `.len`, not
-`.iov_base` and `.iov_len`.
+Replace `Crc32WithPoly(.Castagnoli)` with the CRC-32/iSCSI catalog type. When migrating custom polynomials from the old API, pass the polynomial in its normal form and set the reflection flags separately, for example `0x741b8cd7` with both flags set for the previously reflected `0xeb31d82e`.
 
 ```zig
-.{ .base = message.ptr, .len = message.len }
+const Crc32c = @import("std").hash.crc.Crc32Iscsi;
 ```
 
-## ZON data APIs
+### Fixed-width UTF-8 decoders
 
-ZON gained runtime and comptime data APIs in 0.14.0:
+Batch: `0.14.0-update-2`.
 
-- Parse typed runtime data with `std.zon.parse.fromSlice` and release it with
-  `std.zon.parse.free`.
-- Serialize with `std.zon.stringify.serialize` or its depth/serializer variants.
-- Import a ZON file at comptime when the result is typed:
-  `const config: Config = @import("config.zon");`.
+`std.unicode.utf8Decode` and its WTF-8 counterpart are deprecated. The fixed-width decoders take arrays of the matching width, for example `std.unicode.utf8Decode2(.{ 0xc2, 0xa2 })`.
 
-## Removed and renamed standard-library APIs
+## Target-dependent declarations
 
-The following old names fail to compile as of 0.14.0:
+### Platform-specific C declarations
 
-| Removed or renamed | Replacement |
-|---|---|
-| `std.fs.MAX_PATH_BYTES` | Use current path APIs without this alias |
-| Generic `std.mem.tokenize` | Scalar, sequence, or any-token variants |
-| Generic `std.mem.split` / `splitBackwards` | Scalar, sequence, or any-split variants |
-| `std.zig.CrossTarget` | `std.Target.Query` |
-| `std.rand` | `std.Random` |
-| `std.TailQueue` | `std.DoublyLinkedList` |
-| `Dir.OpenDirOptions` | `Dir.OpenOptions` |
-| Unicode `le` spellings | `Le` spellings |
-| Container `popOrNull` | `pop` |
+Batch: `0.14.0-update-2`.
 
-## C feature presence
-
-Since 0.14.0, unavailable OS-specific `std.c` types are `void`, while unavailable
-function symbols evaluate to `void` (`{}`) instead of causing a compile error.
-Presence-only `@hasDecl` checks are insufficient: test `T != void` for a type or
-`@TypeOf(function) != void` for a function.
+`std.c` represents unavailable types with `void` and unavailable functions with the value `{}`. Test a type with `T != void` or a function with `@TypeOf(f) != void` when its availability varies by target.

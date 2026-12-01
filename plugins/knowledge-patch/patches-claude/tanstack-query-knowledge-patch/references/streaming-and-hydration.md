@@ -1,67 +1,68 @@
 # Streaming and Hydration
 
-## Creating a streamed query
+## Stream options, results, and cancellation
 
-Query core added `experimental_streamedQuery` in batch `5.66-5.90`. The current
-contract uses `streamFn`, has no `maxChunks` option, and requires `initialValue` when
-a custom `reducer` is present.
+### Streamed-query migration
 
-```tsx
-queryFn: experimental_streamedQuery({
+In 5.86.0, `experimental_streamedQuery` takes `streamFn` instead of its former inner `queryFn` option. Replace `maxChunks` with a custom `reducer` and supply an explicit `initialValue`. Use `refetchMode: 'replace'` to keep the cached result visible during a refetch and swap it out when the new stream finishes.
+
+```ts
+import { experimental_streamedQuery as streamedQuery } from '@tanstack/query-core'
+
+const queryFn = streamedQuery({
   streamFn: async function* () {
     yield 'ready'
   },
   initialValue: [] as string[],
-  reducer: (all, chunk) => [...all, chunk],
+  reducer: (chunks, chunk) => [...chunks, chunk].slice(-10),
   refetchMode: 'replace',
 })
 ```
 
-`refetchMode: 'replace'` selects replacement behavior for a refetch. Migrate wrappers
-and examples away from the earlier `queryFn` name and remove `maxChunks` rather than
-silently accepting it.
+*Source batch: 5.66-5.90.*
 
-## Stream reducer and empty-stream guarantees
+### Streamed-query empty results and errors
 
-Batch `5.101.4` tightens the streamed-query execution guarantees:
+A fresh `experimental_streamedQuery` stream that yields no chunks resolves to its `initialValue`. Reset-mode refetches preserve the error state when the query has `initialData`.
 
-- the reducer is not executed twice for the same reduction step;
-- an empty stream no longer produces `undefined`;
-- consumption of `context.signal` is recognized by the query machinery.
+*Source batch: 5.101.4.*
 
-The required `initialValue` for a custom reducer provides its meaningful empty-stream
-value. Reducers should still be written without relying on duplicate execution for
-side effects.
+### Cache writes after cancelling a streamed query
 
-## Reset refetches with initial data
+From 5.105.2, cancelling a streamed query blocks further writes by the stream to the query cache and prevents a delayed stream from starting, even when `streamFn` leaves the abort signal unread.
 
-A streamed query preserves an existing error state during a reset refetch when
-`initialData` is configured (batch `5.101.4`). Do not treat the presence of initial
-data during that transition as proof that the error was cleared.
+*Source batch: 2026-11-tanstack-query-core-release-notes.*
 
-Because data in an error state is considered stale, render code may show data while
-the state remains eligible for retry or refetch behavior.
+## Hydration and dehydration
 
-## Resolution before hydration
+### Hydration error redaction helper
 
-When a stream resolves before hydration, the query records `dataUpdatedAt` (batch
-`5.101.4`). Consumers that compare timestamps after hydration should rely on the
-recorded update time rather than assuming a pre-hydration resolution lacks one.
+In 5.71.3, the core export `defaultshouldRedactErrors` was renamed to `defaultShouldRedactErrors`. Update imports that still use the old spelling.
 
-## SSR and promise hydration
+*Source batch: 5.66-5.90.*
 
-SSR hydration in batch `5.101.4` preserves infinite-query behavior. Hydrating an
-already-resolved promise no longer creates a transient pending or fetching report.
-This prevents UI and loading indicators from observing a state that does not match
-the resolved promise.
+### Hydration during an active fetch
 
-Pending queries are also safe across dehydration and rehydration: that sequence no
-longer causes unhandled promise rejections. Do not add a catch solely to mask the old
-hydration artifact; handle genuine query errors at the intended application boundary.
+From 5.77.1, hydration skips an incoming query promise when that query is already fetching in the client cache. The existing fetch continues.
 
-## Cancellation interaction
+*Source batch: 5.66-5.90.*
 
-Reading a stream's `context.signal` counts as consuming the signal (batch `5.101.4`).
-This ensures cancellation-aware stream functions participate in the core's abort
-behavior. Infinite-query abort-reason propagation and last-observer teardown are
-covered in `cache-cancellation-and-tooling.md`.
+### Hydration of resolved queries
+
+Hydrating a query whose promise has already resolved avoids a transient pending or fetching state. Streamed queries that resolve before hydration retain their `dataUpdatedAt` timestamp, and server-rendered infinite queries retain their pagination behavior after hydration.
+
+*Source batch: 5.101.4.*
+
+### Dehydration after a paused mutation starts
+
+From 5.105.2, if a paused mutation can run when its async `onMutate` resolves, its `isPaused` flag clears as the request starts. Default dehydration therefore skips that in-flight mutation, avoiding a second execution on resume.
+
+*Source batch: 2026-11-tanstack-query-core-release-notes.*
+
+## Render-prefetch promises
+
+### Render-prefetch promises
+
+With `experimental_prefetchInRender`, the query result's `promise` rejects on a fetch error only when there is no data. Reading `promise` also tracks changes to `data`.
+
+*Source batch: 5.101.4.*

@@ -1,188 +1,171 @@
 # Targets, offloading, and OpenMP
 
-Use this reference for architecture flags, target defaults, platform ABIs,
-CUDA/HIP/OpenACC, WebAssembly, OpenMP syntax, and device-runtime builds.
+## Arm code generation and branch protection
 
-## X86 and AVX10
+### Arm leaf frame pointers
 
-### Clang 20 architecture support
+**Clang (`clang-20.1`).**
 
-Clang 20 adds AVX10.2, MOVRS, AMX-FP8, AMX-TRANSPOSE, AMX-MOVRS,
-AMX-AVX512, and AMX-TF32 support, plus
-`-march/-mtune=diamondrapids` (`clang-20.1`). Header intrinsics using `__m64`
-now require SSE2 and XMM registers; MMX-only configurations must migrate or use
-supported inline assembly.
+On 32-bit Arm, `-fno-omit-frame-pointer` now retains frame pointers in leaf functions. Add `-momit-leaf-frame-pointer` to omit them in leaf functions while retaining them elsewhere.
 
-### Clang 21 AVX10 spelling and width
+### AArch32 thread-pointer selection
 
-Clang 21 makes `-mavx10.1` select a 512-bit maximum vector width because
-AVX10/256 was removed from the specification (`clang-21.1`).
-`-mavx10.x-256`, `-mavx10.x-512`, and `-m[no-]evex512` warn and are scheduled
-for removal. Use `-m[no-]avx10.x`.
+**Clang (`clang-21.1`).**
 
-### Clang 22 AVX10 and clang-cl
+`-mtp=auto` is now the default and uses the `TPIDRURO` register where the target provides it. Select `-mtp=soft` to retain calls to `__aeabi_read_tp` on those targets.
 
-Clang 22 removes the suffixed AVX10 and EVEX512 spellings; intrinsic feature
-requests use unsuffixed `avx10.x` (`clang-22.1`). It adds
-`-march=wildcatlake` and `-march=novalake`.
+### Arm assembly and NEON selection
 
-clang-cl adds `/arch:AVX10.1`, `/arch:AVX10.2`, `/vlen`, `/vlen=256`, and
-`/vlen=512`. More SSE, AVX, and AVX512 intrinsics become constant-expression
-capable. Keep the requested ISA, maximum vector width, and deployment CPU
-aligned.
+**Clang (`clang-21.1`).**
 
-## Arm and AArch64
+The assembler now enables features from the FPU associated with the selected CPU or architecture. Use `+nosimd` to disable NEON and its dependent features, or enable a dependent feature to select NEON automatically.
 
-### Frame pointers and ABI details
+### Pointer-authentication feature detection
 
-In Clang 20, `-fno-omit-frame-pointer` retains frame pointers in leaf functions
-unless combined with `-momit-leaf-frame-pointer` (`clang-20.1`). On 32-bit Arm,
-empty C++ structs are passed as one-byte objects; `-fclang-abi-compat=19`
-restores the former convention. SME function-type attributes participate in
-mangling.
+**Clang (`clang-21.1`).**
 
-Clang 20 also adds Arm SVE2.1/SME2.1 and AArch64 `fujitsu-monaka` support
-(`clang-20.1`).
+Use `#ifdef __PTRAUTH__` to detect the pointer authentication qualifier and intrinsics. The deprecated `__has_feature(ptrauth_qualifier)` and `__has_feature(ptrauth_intrinsics)` checks are now restricted to `arm64e`.
 
-### Feature removal and pointer authentication
+### AArch64 literal-load deprecation
 
-Clang 21's Arm assembler includes FPU features implied by the selected CPU or
-architecture (`clang-21.1`). Use explicit `+no...` modifiers to remove them;
-`+nosimd` now actually disables NEON and dependent features.
+**GCC (`gcc-16.1`).**
 
-AArch64 gains `-mexecute-only`/`-mpure-code` and
-`-msve-streaming-vector-bits=`. Replace deprecated pointer-authentication
-`__has_feature` checks with `__PTRAUTH__`.
+PC-relative literal loads are deprecated on AArch64. Review target-specific build flags that enable them.
 
-Clang 21 also adds Cortex-A320 (`clang-21.1`).
+### Branch protection and `asm goto`
 
-### Newer AArch64 defaults and deprecations
+**Clang (`clang-21.1`).**
 
-GCC 16 deprecates PC-relative literal loads on AArch64 (`gcc-16.1`). Migrate
-assembly or low-level code that emits them.
+Use direct branches to `asm goto` labels under branch target enforcement. Clang no longer guarantees `bti` or `endbr64` at those labels, so a register-controlled branch can fault.
 
-Clang 22 changes argument passing for empty C++ classes with large explicit
-alignment (`clang-22.1`). ACLE function multiversioning reaches release status
-with PAC/BTI-aware resolvers, overridable version priority, and diagnostics for
-unreachable versions.
+## X86 intrinsics and AVX10 options
 
-## RISC-V, LoongArch, Hexagon, and other CPU targets
+### X86 MMX intrinsics and SSE2
 
-### Clang 20 additions
+**Clang (`clang-20.1`).**
 
-Clang 20 adds `gfx950`, RISC-V `-mcmodel=large`, RVV intrinsics 1.0, and
-architecture support relevant to CUDA SDK 12.6 and `sm_100` (`clang-20.1`).
+Header intrinsics such as `_mm_add_pi8` now require SSE2 even with MMX enabled. Use MMX inline assembly on MMX-only targets, or replace removed builtins such as `__builtin_ia32_paddb` with the corresponding header intrinsic on SSE2 targets.
 
-`target_version` is limited to AArch64 and RISC-V. On AArch64,
-`target_version("default")` by itself creates a mangled default function
-version.
+### AVX10 driver and feature-name migration
 
-### Clang 21 target changes
+**Clang (`clang-20.1`).**
 
-AMDGPU defaults to code object version 6 in Clang 21, requiring ROCm 6.3 at
-run time (`clang-21.1`). Hexagon's default moves from V60 to V68. LoongArch
-`_BitInt(N)` values wider than 64 bits consistently use 16-byte alignment.
+The unsuffixed `-mavx10.1` and `-mno-avx10.1` spellings are disabled. The unsuffixed AVX10.2 enable and disable flags alias their 512-bit forms, and `-mno-avx10.1-512` now disables both AVX10.1 widths.
 
-New support includes MIPS little-endian Windows targets, OHOS and
-`_Float16`/`__bf16` on LoongArch, RISC-V `-mtune=generic-ooo`, SiFive and
-Qualcomm interrupt attributes, and `__builtin_riscv_pause()`.
+**Clang (`clang-21.1`).**
 
-AIX compiler runtimes move from `lib/clang/20/lib/aix` to per-target Clang 21
-directories. Update packaging and runtime discovery.
+Use `-mavx10.1` and `-mno-avx10.1` for the 512-bit AVX10.1 feature set. The width-suffixed AVX10 options and `-m[no-]evex512` now warn, and the 256-bit maximum register-size option is going away.
 
-### Clang 22 target changes
+**Clang (`clang-22.1`).**
 
-LoongArch64 enables linker relaxation by default and LoongArch32 is supported
-(`clang-22.1`). RISC-V adds `-march=unset`, which falls back to `-mcpu` or
-platform defaults, and defines `__GCC_CONSTRUCTIVE_SIZE` and
-`__GCC_DESTRUCTIVE_SIZE` as 64.
+Replace width-suffixed AVX10 options and feature names with the unsuffixed forms, and remove `evex512` feature requests. The driver also removed `-mevex512` and `-mno-evex512`. The `clang-cl` driver adds `/arch:AVX10.1`, `/arch:AVX10.2`, `/vlen`, `/vlen=256`, and `/vlen=512`.
 
-`wasm32-wasi` is deprecated in favor of `wasm32-wasip1`. Update target triples
-in build, package, and deployment metadata.
+## LoongArch and RISC-V target options
 
-## Platform driver defaults
+### LoongArch relaxation and LASX targeting
 
-### WebAssembly
+**Clang (`clang-22.1`).**
 
-Clang 20's WebAssembly `generic` CPU enables bulk memory and non-trapping
-float-to-int conversion by default (`clang-20.1`). Pin features when an older
-runtime cannot execute them. COFF targets also add `#pragma clang section`, and
-clang-cl adds `/std:c++23preview`.
+Linker relaxation defaults on for LoongArch64, and `-gsplit-dwarf` now works with `-mrelax` on LoongArch. `__attribute__((target("lasx")))` also enables `lsx`.
 
-### AArch32 thread-pointer access
+### RISC-V interrupt attributes and driver options
 
-Clang 21 makes AArch32 `-mtp` default to `auto`, choosing `TPIDRURO` where
-available instead of calling `__aeabi_read_tp` (`clang-21.1`). Use `-mtp=soft`
-when the call is required. The default `-fbracket-depth` also rises from 256 to
-2048.
+**Clang (`clang-21.1`).**
 
-## CUDA and HIP
+Select SiFive CLIC handler behavior with `__attribute__((interrupt("SiFive-CLIC-preemptible")))` or `__attribute__((interrupt("SiFive-CLIC-stack-swap")))`. For Qualcomm `Xqciint` handlers use `interrupt("qci-nest")` or `interrupt("qci-nonest")`.
+
+**Clang (`clang-22.1`).**
+
+Use `-march=unset` to derive the ISA from `-mcpu` or the platform default after an earlier `-march`, and use `__attribute__((interrupt("rnmi")))` for `Smrnmi` handlers. `-gsplit-dwarf` now works with linker relaxation, and `__GCC_CONSTRUCTIVE_SIZE` and `__GCC_DESTRUCTIVE_SIZE` now expand to 64.
+
+## WebAssembly and WASI targets
+
+### WebAssembly CPU defaults
+
+**Clang (`clang-20.1`).**
+
+The generic CPU now enables bulk memory and nontrapping floating-point-to-integer conversions. Use `-mno-bulk-memory` and `-mno-nontrapping-fptoint` for engines missing those features, or select the new `-mcpu=lime1` baseline when targeting Lime1.
+
+### WASI target rename
+
+**Clang (`clang-22.1`).**
+
+Use `--target=wasm32-wasip1`. The old `wasm32-wasi` spelling now warns by default.
+
+## GPU offloading, code objects, and feature detection
 
 ### CUDA offloading driver
 
-Clang 20 uses the new CUDA offloading driver by default (`clang-20.1`). It
-supports native `-fgpu-rdc` static libraries, but its RDC binary format is
-incompatible with NVIDIA's. Keep all device-link inputs in one compatible
-format; `--no-offload-new-driver` restores the former Clang path temporarily.
+**Clang (`clang-20.1`).**
 
-The release adds CUDA SDK 12.6 and `sm_100` support.
+CUDA uses the new driver by default, enabling device LTO and `-fgpu-rdc` with static libraries, and its RDC binaries are incompatible with those produced by `nvcc`. Select the old driver with `--no-offload-new-driver`.
 
-### Device-side deduction guides
+### Large compressed offload bundles
 
-Clang 22 treats C++17 deduction guides for CUDA/HIP as implicit
-`__host__ __device__` declarations (`clang-22.1`). Duplicate implicit guides
-are suppressed while constraint-distinct guides remain.
+**Clang (`clang-20.1`).**
 
-Explicit target-only guides are errors. Explicit host-plus-device guides remain
-accepted but are deprecated because deduction guides do not participate in
-code generation.
+Set `COMPRESSED_BUNDLE_FORMAT_VERSION=3` to opt in to the experimental CUDA/HIP bundle format with 64-bit size fields for bundles over 4 GB.
 
-### Target-aware feature queries
+### AMDGPU code objects
 
-During offloading, Clang 22's `__has_builtin` considers only the currently
-active target (`clang-22.1`). Do not cache a host result for device compilation.
+**Clang (`clang-21.1`).**
 
-OpenCL's formerly unconditional header-only feature macros are removed;
-extension and feature availability is centralized and controlled through
-`-cl-ext`.
+The default code-object version is 6. Binaries built with this format require ROCm 6.3 or later.
 
-## OpenACC
+### Offload builtin detection
 
-Clang 21's `-fopenacc` covers OpenACC 3.4 semantic analysis and AST construction
-(`clang-21.1`). Partial lowering exists only in a Clang-IR-enabled compiler with
-`-fclangir`; the ACC MLIR dialect cannot lower to LLVM IR. Frontend acceptance
-therefore does not provide executable OpenACC code generation.
+**Clang (`clang-22.1`).**
 
-## OpenMP
+In offload builds, `__has_builtin` reports availability for the active compilation target. This lets the host and device compilation passes take different branches of the same builtin check.
 
-### Clang 20 syntax and runtime construction
+### CUDA and HIP deduction guides
 
-Clang 20 adds `omp assume`, `omp scope`, allocator and alignment modifiers on
-`allocate`, and combined masked-taskloop forms with optional `parallel` and
-`simd` (`clang-20.1`).
+**Clang (`clang-22.1`).**
 
-DeviceRTL now uses generic IR. `LIBOMPTARGET_DEVICE_ARCHITECTURES` is unused,
-and runtime builds always cover AMDGPU and NVPTX. Remove build logic that
-expects that variable to select runtime architectures.
+C++17 class template argument deduction now works in device code. Leave explicit guides unannotated so they apply to both host and device. Host-only, device-only, and kernel annotations are errors, and spelling out both host and device is deprecated.
 
-### Clang 21 syntax
+### OpenCL feature macros
 
-Clang 21 adds the `no_openmp_constructs` assumption clause, `self_maps` in map
-and requirement clauses, `omp stripe`, and private-variable reduction
-(`clang-21.1`). The delimited form of `declare target` is deprecated.
+**Clang (`clang-22.1`).**
 
-### Clang 22 syntax and mapping
+Use `-cl-ext` to select OpenCL extensions and features. SPIR-V header-only feature macros are no longer enabled unconditionally or managed through `-D__undef_<feature>`.
 
-Clang 22 adds (`clang-22.1`):
+## OpenACC implementation limits
 
-- `need_device_addr` for `adjust_args`;
-- `threadset`, `groupprivate`, `omp fuse`, and omitted array-section lengths;
-- the new `uses_allocators` syntax;
-- `variable-category`;
-- `defaultmap(storage|private)`; and
-- `default` on `target`.
+### OpenACC implementation status
 
-OpenMP 6.0 permits an optional `nowait` argument. OpenMP 6.1 adds `fb_nullify`
-and `fb_preserve` fallbacks to `need_device_ptr`. `use_device_ptr` and
-`use_device_addr` preserve host addresses when lookup fails. Test the exact
-compiler/runtime pairing and map-failure behavior on the target device.
+**Clang (`clang-21.1`).**
+
+Use `-fopenacc` for OpenACC 3.4 semantic checking and AST generation. Partial lowering requires a Clang-IR build and `-fclangir`, and stops before LLVM IR and code generation.
+
+## OpenMP device runtime, launches, and mapping
+
+### OpenMP device-runtime builds
+
+**Clang (`clang-20.1`).**
+
+Remove `LIBOMPTARGET_DEVICE_ARCHITECTURES` from OpenMP DeviceRTL CMake invocations. The runtime now uses generic IR and builds support for both AMDGPU and NVPTX regardless of that setting.
+
+### Multidimensional OpenMP GPU launches
+
+**Clang (`clang-20.1`).**
+
+In the `target teams ompx_bare` extension, pass multiple expressions to `num_teams` and `thread_limit` to specify GPU launch dimensions, as in `#pragma omp target teams ompx_bare num_teams(2, 3) thread_limit(8, 4)`.
+
+### OpenMP clause parsing
+
+**Clang (`clang-22.1`).**
+
+The frontend gains support for `need_device_addr` in `adjust_args`. In OpenMP 6.0 or later, it also accepts an optional argument to `nowait`. With OpenMP 6.1 or later, `need_device_ptr` accepts `fb_nullify` or `fb_preserve` as an optional fallback.
+
+### OpenMP device address lookup
+
+**Clang (`clang-22.1`).**
+
+`use_device_ptr` and `use_device_addr` now preserve the host address on lookup failure. Array sections in `use_device_addr` require a named variable as the base.
+
+### OpenMP conditional pointer attachment
+
+**Clang (`clang-22.1`).**
+
+Clang now attaches a mapped base pointer when both pointer and pointee are present and at least one mapping is new. For multiple levels of pointer dereference, it avoids mapping intermediate expressions.

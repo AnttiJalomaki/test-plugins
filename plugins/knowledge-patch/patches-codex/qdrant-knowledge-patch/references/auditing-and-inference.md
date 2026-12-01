@@ -1,77 +1,114 @@
 # Auditing and Inference
 
-Use this reference for protected-operation audit trails, querying audit events
-across a cluster, trace correlation, and request-scoped external inference
-credentials.
+## Authentication and inference credentials
 
-## Audit logging
+### API key rotation
 
-### Record protected API operations (since 1.17.0)
+*Source: 1.17.0-update-2.*
 
-Qdrant can audit API operations that require authentication or authorization.
-Enable audit logging when protected actions need an operational or compliance
-record. Define retention and access policy for the resulting data because the
-records describe authenticated activity.
+Configure a secondary API key so the old and new keys can overlap while clients switch keys in a distributed deployment.
 
-Audit coverage is tied to operations requiring authentication or authorization;
-do not assume it is a general-purpose trace of every internal action.
+### Internal gRPC authentication
 
-### Query audit events cluster-wide (since 1.18.0)
+*Source: 1.18.0-update-2.*
 
-Use the audit-log query endpoint to aggregate entries from every cluster node.
-Returned details include timestamp, API method, authentication type, access
-result, and client information. Filter by time range or any field value rather
-than reading each node's log file independently.
+When API key or JWT authentication is configured, internal gRPC endpoints also require valid credentials.
 
-A practical investigation flow is:
+*Source: 2026-10-qdrant-qdrant-release-notes.*
 
-1. Bound the query by the narrowest useful time window.
-2. Filter on request, access-result, authentication, client, or operation data.
-3. Use a tracing identifier to join the event to client and distributed logs.
-4. Expand the time range only when the first query is insufficient.
+In 1.19.2, authenticated internal gRPC calls require a read-write API key and support `alt_api_key` for rotation. In 1.20.0, `service.enforce_internal_auth` defaults to `true` when an API key is configured. A distributed deployment logs a startup warning if it has an API key and enforcement is disabled. [Key permissions](https://github.com/qdrant/qdrant/pull/10758) · [Key rotation](https://github.com/qdrant/qdrant/pull/10855) · [Default enforcement](https://github.com/qdrant/qdrant/pull/10854) · [Startup warning](https://github.com/qdrant/qdrant/pull/10718)
 
-Cluster aggregation makes the endpoint the preferred view when a request could
-have reached any peer.
+### CA certificates for internal requests
 
-### Correlate audit entries with traces (since 1.18.0)
+*Source: 1.17.0-update-2.*
 
-Audit entries store a caller-supplied tracing ID when the request contains one
-of these headers:
+Internal requests now use the configured CA certificates for TLS verification.
 
-- `x-request-id`
-- `x-tracing-id`
-- `traceparent`
+### REST authentication allowlist
 
-Propagate one of them consistently from the application boundary. Preserve the
-same value in client logs and downstream tracing so an audited operation can be
-followed across systems. Avoid placing secrets or personal data in correlation
-IDs.
+*Source: 1.18.2.*
 
-## External inference credentials
+The server now resolves the REST route before applying the authentication allowlist.
 
-### Supply credentials per request (since 1.17.0)
+### Inference credentials in request headers
 
-External inference-provider API keys can be supplied in the request header.
-This lets credentials accompany an individual inference request rather than
-being shared as one static server-side value.
+*Source: 1.17.0.*
 
-Use request headers when credentials are tenant-specific, short-lived, or
-selected dynamically. Apply normal secret-handling controls:
+Pass external inference provider API keys in the request header when making inference requests.
 
-- Send credentials only over authenticated encrypted connections.
-- Prevent request headers containing keys from entering ordinary access logs,
-  traces, exception messages, or audit metadata.
-- Scope keys to the minimum provider permissions required.
-- Keep key selection separate from user-controlled arbitrary header forwarding.
-- Rotate or revoke the key without requiring collection recreation.
+### User-Agent on outbound HTTP requests
 
-## Operational checks
+*Source: 1.16.2.*
 
-- Exercise both allowed and denied protected operations and confirm their audit
-  records are queryable.
-- Query across the cluster rather than inspecting only the node that received a
-  client connection.
-- Verify time-range and field filtering against realistic event volume.
-- Confirm one correlation header survives proxies and reaches the audit entry.
-- Redact external inference keys at every logging and tracing boundary.
-- Test concurrent tenants with different request-scoped provider credentials.
+The server now sends a `User-Agent` header on outbound HTTP requests.
+
+## Audit events and queries
+
+### Audit logging
+
+*Source: 1.17.0.*
+
+Use audit logging to track API operations that require authentication or authorization.
+
+### Reading and filtering audit logs
+
+*Source: 1.17.1.*
+
+The 1.17.1 build includes a preview API for reading audit log entries.
+
+*Source: 1.18.0.*
+
+The audit log API aggregates entries from all nodes and supports filtering by time range or any field value. Entries include the timestamp, API method, authentication type, access result, and client details.
+
+### Audit log output
+
+*Source: 2026-10-qdrant-qdrant-release-notes.*
+
+Set `audit.output` to `stdout` or `stderr` to send audit events to a process stream. The default is `file`. [Audit log output](https://qdrant.tech/documentation/security/#audit-log-output)
+
+```yaml
+audit:
+  output: stdout
+```
+
+### Audit logs and telemetry
+
+*Source: 1.18.0-update-2.*
+
+Telemetry and metrics report the audit log configuration and data size. Calls to telemetry endpoints are excluded from the audit log.
+
+## Tracing requests
+
+### Request tracing IDs and headers
+
+*Source: 1.17.1.*
+
+Audit log entries include the request tracing ID, so operators can correlate entries with request traces.
+
+*Source: 1.18.0.*
+
+Supply the audit log's tracing ID on a request using the `x-request-id`, `x-tracing-id`, or `traceparent` header.
+
+*Source: 1.19.1.*
+
+Keep request tracing IDs at or below 256 bytes, counting every encoded byte of multibyte characters.
+
+## Snapshot access controls
+
+### Snapshot restores from URLs
+
+*Source: 1.18.0-update-2.*
+
+A server configuration option can disable snapshot restores from URLs.
+
+### Snapshot upload authorization
+
+*Source: 1.18.1.*
+
+The server now authorizes snapshot upload requests before accepting the file.
+
+### Snapshot telemetry with collection-scoped tokens
+
+*Source: 2026-11-qdrant-qdrant-release-notes.*
+
+Starting in 1.20.1, a collection-scoped JWT sees snapshot telemetry only for collections it can access. [Snapshot telemetry scope](https://github.com/qdrant/qdrant/pull/11477)

@@ -1,76 +1,120 @@
 # Queries, Macros, and Types
 
-## Static and dynamic query strings
+Batch attribution: `0.8.0`, `changelog`, and `2026-11-sqlx-release-notes`.
+Individual change versions are retained below where the guidance supplies them.
 
-All SQLx 0.9 `query*()` functions accept `impl SqlSafeStr`. Static strings can be passed directly:
+## Runtime SQL strings
 
-```rust
-let query = sqlx::query("SELECT id FROM users WHERE active = $1");
-```
-
-A non-static or dynamically constructed string must be wrapped explicitly:
-
-```rust
-let query = sqlx::query(sqlx::AssertSqlSafe(dynamic_sql));
-```
-
-The wrapper asserts that the SQL string itself is safe. Continue to bind application values as query parameters instead of interpolating them into the asserted string.
-
-Because the wrapper can own its string, the API can return an owned `Query<'static, DB>`.
-
-## Query and argument signatures
-
-The `0.9.0-changelog` batch changes several generic signatures:
-
-- `RawSql` methods have a `DB` type parameter.
-- `Arguments` no longer has its old lifetime parameter.
-- `SqliteArguments` no longer has its old lifetime parameter.
-- `AnyArguments` no longer has its old lifetime parameter.
-- `PgAdvisoryLockGuard` no longer has a lifetime parameter.
-
-Remove obsolete lifetime arguments from explicit types, aliases, trait bounds, and return signatures. Supply the database type where a `RawSql` method now requires it.
-
-## Macro nullability inference
-
-For PostgreSQL, `query!()` now forces the database to use a generic plan while inferring nullability. Some queries can consequently produce different generated output types than before.
-
-After upgrading, compile-check macro queries and review output nullability rather than assuming the earlier inferred shape remains stable.
-
-## Offline macro data
-
-If `SQLX_OFFLINE_DIR` is explicitly set, it takes precedence when query macros locate offline metadata. Check the environment first when a build appears to use an unexpected offline-data directory.
-
-## PostgreSQL newtypes and arrays
-
-For a newtype struct, `#[derive(sqlx::Type)]` now also generates `PgHasArrayType`:
+In 0.9, the `query*()` functions accept `impl SqlSafeStr`. Static SQL strings
+still work directly. For dynamically assembled statements, wrap trusted SQL
+with `AssertSqlSafe` and bind values separately.
 
 ```rust
-#[derive(sqlx::Type)]
-#[sqlx(transparent)]
-struct AccountId(i64);
+let sql = String::from("SELECT name FROM users WHERE id = $1");
+let query = sqlx::query::<sqlx::Postgres>(sqlx::AssertSqlSafe(sql)).bind(42_i64);
 ```
 
-An existing manual `PgHasArrayType` implementation may now conflict with the generated one. Remove the manual implementation when generated behavior is appropriate. Otherwise, opt out:
+## Owned query arguments
+
+In 0.9, remove the lifetime parameter from `Arguments`, `SqliteArguments`,
+and `AnyArguments` in custom implementations and signatures. Owned SQL and
+owned arguments allow a function to return a `Query<'static, DB>`.
+
+## Raw SQL method signatures
+
+In 0.9, `RawSql` methods take a `DB` type parameter, which the compiler can
+usually infer from the executor. `fetch_optional()` returns
+`sqlx::Result<Option<DB::Row>>`.
+
+## Smart pointers and Cow decoding
+
+SQLx 0.9 adds `Type`, `Encode`, and `Decode` implementations for `Box`, `Arc`,
+`Rc`, and `Cow`, including `Arc<str>`, `Arc<[u8]>`, and the corresponding `Rc`
+types. Decoding a `Cow` now always produces `Cow::Owned`, with a lifetime
+independent of the row.
+
+## Macro inference and checking
+
+### PostgreSQL nullability
+
+In 0.9, the PostgreSQL query macros use generic plans for nullability inference.
+This can change which query fields are generated as `Option<T>`.
+
+### MySQL text and blobs
+
+In 0.9, text with a nonbinary collation can now infer as `String` where query
+macros previously inferred `Vec<u8>`. The MySQL-backed `Any` driver also
+distinguishes text from blobs in `AnyTypeInfo`.
+
+### SQLite integers
+
+In 0.8, SQLite integer decoding reports overflow instead of truncating values.
+The query macros can also infer `i64` for columns previously inferred as `i32`.
+
+### Query macro environment lookup
+
+In 0.9.1, query macros look for `.env` only within the Cargo workspace. Put
+the file inside the workspace or export values such as `DATABASE_URL` in the
+build environment.
+
+### CockroachDB query checking
+
+SQLx 0.9.1 restores compile-time query checking against CockroachDB with the
+PostgreSQL driver.
+
+## FromRow field behavior
+
+### Nullable JSON fields
+
+Use `#[sqlx(json(nullable))]`, available in 0.8.5, to decode SQL `NULL` as
+`None` and a non-NULL JSON document as the inner type of an `Option<T>` field.
 
 ```rust
-#[derive(sqlx::Type)]
-#[sqlx(no_pg_array)]
-struct AccountId(i64);
+#[derive(sqlx::FromRow)]
+struct User {
+    #[sqlx(json(nullable))]
+    tags: Option<Vec<String>>,
+}
 ```
 
-## Encoded wrapper types
+### Conversion errors and defaults
 
-`Encode`, `Decode`, and `Type` now cover these wrappers:
+In 0.8, failed `#[sqlx(try_from = "T")]` conversions return `Error::ColumnDecode`.
+A `#[sqlx(default)]` fallback therefore applies to a missing column and leaves
+conversion errors visible.
 
-- `Box`
-- `Arc`
-- `Rc`
-- `Cow`
+## PostgreSQL type mappings
 
-Decoding a `Cow` always produces `Cow::Owned`; do not rely on receiving a borrowed variant.
+### Arrays of user-defined types
 
-## Domains and transparent derives
+In 0.8, `PgTypeInfo::with_name("_status")` treats the leading underscore as array
+notation. For a type literally named `_status`, use
+`PgTypeInfo::with_name(r#""_status""#)`. The `sqlx::Type` derive generates
+`PgHasArrayType` for enums in 0.8 and does so by default for newtype structs in
+0.9. Use `#[sqlx(no_pg_array)]` to keep a manual array implementation.
 
-PostgreSQL nested domains are supported. Transparent type derives also support a single-field named struct, not only tuple-style newtypes.
+### Network types with ipnet
 
-Use the support directly instead of introducing conversions solely because the value is wrapped by nested domains or a named one-field transparent struct.
+In 0.8.4, enable `ipnet` alongside `postgres` to use types from the `ipnet`
+crate for PostgreSQL `INET` and `CIDR` columns.
+
+```toml
+[dependencies]
+sqlx = { version = "0.8.4", features = ["runtime-tokio", "postgres", "ipnet"] }
+```
+
+### Geometry bindings
+
+SQLx 0.8.3 adds bindings for PostgreSQL `POINT` and `LINE`. The 0.8.4 additions,
+also available in 0.8.5, cover `LSEG`, `BOX`, `PATH`, `POLYGON`, and `CIRCLE`.
+
+## Fixed-size byte arrays
+
+Fixed-size byte arrays (`[u8; N]`) now implement `sqlx::Type` for `MySql`,
+`Sqlite`, and `Any`.
+
+## Enum representation in type derives
+
+In 0.9.1, deriving `sqlx::Type` on an enum with `#[repr(C)]` is a compile-time
+error. For an integer-backed mapping, use an explicit integer representation
+such as `#[repr(i32)]`.

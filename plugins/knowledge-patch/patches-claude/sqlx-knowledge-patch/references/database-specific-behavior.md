@@ -1,79 +1,135 @@
 # Database-Specific Behavior
 
-## PostgreSQL network types
+## PostgreSQL
 
-Since `0.8.0`, the `ipnet` feature maps PostgreSQL `INET` and `CIDR` values using types from the `ipnet` crate. This is an alternative to the existing `ipnetwork` integration.
+### Advisory lock guards
+
+In 0.9, remove the lifetime argument from explicit `PgAdvisoryLockGuard`
+types. Advisory lock acquisition is now cancellation-safe.
+
+### Options and passfile escaping
+
+SQLx 0.9 automatically escapes values passed to `PgConnectOptions::options()`,
+so pass values without pre-escaping them. It also interprets backslash escapes
+in the password field of `.pgpass`.
+
+### Connection address and TLS server name
+
+In 0.9.1, `hostaddr` (`PGHOSTADDR`) supplies the IP address to connect to and
+bypasses DNS resolution. Set `host` (`PGHOST`) alongside it to supply the
+server name for TLS SNI when applicable.
+
+```sh
+export PGHOST=db.example.com PGHOSTADDR=192.0.2.10
+```
+
+### Interval infinity checks
+
+`PgInterval` now provides infinity checks. Use them before treating a
+PostgreSQL interval as a finite duration.
+
+## MySQL
+
+### RSA authentication without TLS
+
+For MySQL connections without TLS, enable `mysql-rsa` alongside `mysql`
+when `caching_sha2_password` or `sha256_password` requires RSA password
+encryption.
 
 ```toml
 [dependencies]
-sqlx = { version = "0.8", features = [
-  "runtime-tokio",
-  "postgres",
-  "ipnet",
-] }
+sqlx = { version = "0.9.0", features = ["runtime-tokio", "mysql", "mysql-rsa"] }
 ```
 
-Choose the integration that matches the network-address types used by the application.
+### Text and connection collations
 
-## PostgreSQL option escaping
+In 0.9, text with a nonbinary collation can now infer as `String` where query
+macros previously inferred `Vec<u8>`. The MySQL-backed `Any` driver also
+distinguishes text from blobs in `AnyTypeInfo`. SQLx sends `SET NAMES utf8mb4`
+by default and lets the server select the collation. Setting `charset()`
+or `collation()` on `MySqlConnectOptions` implies `set_names(true)`.
 
-`PgConnectOptions::options()` now escapes option values. Pass unescaped values and remove application-side escaping left over from earlier SQLx versions. Keeping both layers can double escape the option.
+### TLS server name
 
-## PostgreSQL passfile passwords
+Use `MySqlConnectOptions::tls_sni_servername()` or the `tls-sni-servername`
+URL parameter to supply a TLS SNI name separately from the connection host.
 
-SQLx now decodes password backslash escapes in `.pgpass`. An existing passfile containing backslashes can therefore result in a different password being sent after an upgrade. Inspect the passfile's escaped form when authentication changes unexpectedly.
+```text
+mysql://user@192.0.2.10/app?tls-sni-servername=db.example.com
+```
 
-## MySQL RSA authentication
+### Affected-row counts
 
-For a plaintext MySQL connection that requires RSA password encryption, enable `mysql-rsa`:
+SQLx can now enable or disable the MySQL `CLIENT_FOUND_ROWS` connection flag.
+For an `UPDATE`, `rows_affected()` counts matched rows with the flag enabled
+and changed rows with it disabled.
+
+### MySQL 9 vector columns
+
+SQLx 0.9.1 can decode MySQL 9 `VECTOR` columns in query results.
+
+## Connection URLs
+
+SQLx 0.9.1 supports bracketed IPv6 literals in connection URLs and passes
+the IP address to TLS where applicable, for example
+`postgres://user:password@[::1]:5432/database`.
+
+## SQLite
+
+### System linking
+
+In 0.8.3, `sqlite-unbundled` links a system SQLite library, which must be
+installed or supplied at build time. SQLx recommends SQLite 3.20.0 or newer
+to avoid link errors.
 
 ```toml
 [dependencies]
-sqlx = { version = "0.9", features = [
-  "runtime-smol",
-  "mysql",
-  "mysql-rsa",
-] }
+sqlx = { version = "0.8.3", features = ["runtime-tokio", "sqlite-unbundled"] }
 ```
 
-Without that feature, the authentication path fails. A TLS connection does not use this RSA plaintext-connection path.
+### Preupdate hooks
 
-## MySQL text inference
+In 0.8.4, enable `sqlite-preupdate-hook` to use SQLite's preupdate API. When
+combining it with `sqlite-unbundled`, use a SQLite library built with preupdate
+support to avoid link errors.
 
-Non-binary text-like columns that were previously inferred as `Vec<u8>` may now be inferred as `String`. Recompile checked queries and update intentional byte-oriented handling where the database column is actually textual.
+```toml
+[dependencies]
+sqlx = { version = "0.8.4", features = ["runtime-tokio", "sqlite", "sqlite-preupdate-hook"] }
+```
 
-## MySQL character sets and collations
+### Dependency version compatibility
 
-SQLx sends `SET NAMES utf8mb4` without forcing a collation.
+In 0.9, SQLx depends on a range of `libsqlite3-sys` versions so Cargo can
+select a version compatible with other SQLite dependencies. The upper bound
+in 0.9.0 is `<0.38.0` and may increase in compatible releases.
+SQLx 0.9.1 allows `libsqlite3-sys` versions through the `0.40.x` series.
 
-Calling either of these connection-option methods automatically enables `set_names`:
+### Optional APIs and extension loading
 
-- `MySqlConnectOptions::charset()`
-- `MySqlConnectOptions::collation()`
+In 0.9, enable `sqlite-deserialize` for `SqliteConnection::serialize()` and
+`deserialize()`, or `sqlite-unlock-notify` for SQLite unlock notifications.
+Enable `sqlite-load-extension` for `SqliteConnectOptions::extension()` or
+`extension_with_entrypoint()`. Extension loading requires unsafe opt-in,
+including when configuring extension paths and entry points for the macros
+or CLI in `sqlx.toml`.
 
-Account for the automatically enabled statement when connection initialization or server policy is sensitive to `SET NAMES`.
+### Value ownership and decoding
 
-## SQLite extension loading
+In 0.9, `SqliteValue` is `!Sync` and `SqliteValueRef` is `!Send`. Clone an
+owned value or protect shared access with a `Mutex`, and convert a value
+reference to owned before sending it across threads. Once a value has been
+decoded as a borrowed `&str` or `&[u8]`, decoding that value as a different
+type returns an error.
 
-SQLite extension loading is unsafe in SQLx 0.9, whether invoked through the API or configured through `sqlx.toml`. The capability is gated by `sqlite-load-extension`.
+### Integer decoding
 
-Treat extension identity and path as trusted inputs and keep the unsafe boundary explicit.
+In 0.8, SQLite integer decoding reports overflow instead of truncating values.
+The query macros can also infer `i64` for columns previously inferred as `i32`.
 
-## SQLite value thread safety
+### Read-only statement counts
 
-The SQLite value types intentionally impose these restrictions:
+A read-only SQLite statement now reports zero from `rows_affected()`,
+including after a write on the same connection.
 
-| Type | Restriction | Consequence |
-| --- | --- | --- |
-| `SqliteValue` | `!Sync` | A shared reference cannot safely cross threads. |
-| `SqliteValueRef` | `!Send` | The borrowed value reference cannot move to another thread. |
-
-Clone, own, or mutex-wrap suitable owned state before crossing the relevant boundary. Do not work around the marker traits with an unsafe assertion.
-
-## SQLite repeated borrowed decoding
-
-After decoding a SQLite value as borrowed `&[u8]` or `&str`, trying to decode the same value as another type now produces an error. Decode once into the required representation, or create an owned copy before applying a separate conversion.
-
-## SQLite library compatibility
-
-The maximum compatible version of `libsqlite3-sys` may be raised in a non-breaking SQLx release. Dependency resolution that selects a newer compatible binding version is therefore not, by itself, evidence of a breaking SQLx release.
+Batch attribution: `0.8.0`, `0.9.0`, `changelog`, `2026-11-sqlx-release-notes`.

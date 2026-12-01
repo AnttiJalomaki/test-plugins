@@ -1,194 +1,233 @@
 ---
 name: elasticsearch-knowledge-patch
 description: Elasticsearch
-version: "9.4.0"
+version: "9.5.7"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
+
 # Elasticsearch Knowledge Patch
 
-Use this skill when implementing, upgrading, or operating Elasticsearch and
-the answer may depend on recent API, mapping, query-language, inference,
-vector-search, lifecycle, security, or platform behavior. Start with the
-breaking-change and deprecation checks, then load every topic reference that
-matches the task.
+Load this skill when updating Elasticsearch queries, mappings, ingest pipelines,
+inference endpoints, lifecycle policies, repositories, or cluster configuration.
+Use the quick references below for common compatibility decisions and the topic
+files for detailed behavior, examples, limitations, and version-specific fixes.
 
 ## Reference index
 
 | Reference | Topics |
-|---|---|
-| [breaking-changes.md](references/breaking-changes.md) | Removed APIs and settings, changed defaults, migration requirements, protocol and response changes |
-| [data-mappings-and-ingest.md](references/data-mappings-and-ingest.md) | Data streams, failure stores, mappings, time-series data, ingest processors, LogsDB, and OTLP |
-| [deprecations-and-known-issues.md](references/deprecations-and-known-issues.md) | Deprecation migrations, affected-version defects, workarounds, and fixed versions |
-| [esql.md](references/esql.md) | ES|QL commands, joins, functions, time-series analytics, external sources, PromQL, and partial results |
-| [inference.md](references/inference.md) | Inference tasks, providers, endpoint controls, chunking, credentials, and semantic defaults |
-| [lifecycle-snapshots-and-storage.md](references/lifecycle-snapshots-and-storage.md) | ILM, downsampling, reindexing, snapshots, repositories, transforms, and index controls |
-| [search-and-vectors.md](references/search-and-vectors.md) | Retrievers, rescoring, dense and sparse vectors, semantic fields, cross-project search, and diagnostics |
-| [security-cluster-and-operations.md](references/security-cluster-and-operations.md) | Authentication, authorization, TLS, cluster APIs, runtime baselines, metrics, connectors, and operational settings |
+| --- | --- |
+| [Breaking changes](references/breaking-changes.md) | Query defaults, time-series writes, mappings, ILM, SDK migration, security, removed settings |
+| [Data, mappings, and ingest](references/data-mappings-and-ingest.md) | Failure stores, log streams, columnar modes, time-series storage, synthetic source, processors, OTLP |
+| [Deprecations and known issues](references/deprecations-and-known-issues.md) | Deprecated APIs and settings, incorrect results, upgrade failures, repository and vector workarounds |
+| [ES\|QL](references/esql.md) | Joins, views, full text, branches, parameters, analytics, PromQL, vectors, external sources, response formats |
+| [Inference](references/inference.md) | Endpoint lifecycle, licensing, chunking, multimodal inputs, providers, model validation |
+| [Lifecycle, snapshots, and storage](references/lifecycle-snapshots-and-storage.md) | ILM, downsampling, frozen tier, reindexing, restore, archives, repository settings |
+| [Search and vectors](references/search-and-vectors.md) | Semantic fields, vector indexes, kNN, GPU indexing, retrievers, synonyms, pagination, cross-cluster search |
+| [Security, cluster, and operations](references/security-cluster-and-operations.md) | Credentials, roles, logging, allocation, plugins, runtimes, Prometheus APIs, connectors, transforms |
 
-## Triage breaking changes first
+## Breaking changes to check first
 
-Before an upgrade or rollout, inspect
-[breaking-changes.md](references/breaking-changes.md) in full. In particular:
+### Partial results and cross-cluster requests
 
-- Treat ES|QL and EQL results as potentially partial unless the request or
-  cluster setting explicitly requires completeness; always inspect the
-  partial-result indicator.
-- Quote an ES|QL remote index pattern as one unit or leave the entire pattern
-  unquoted. Do not quote only the remote or index component.
-- Expect timeouts to return HTTP 429, invalid ingest simulation to return
-  HTTP 400, and byte-size parsing to accept at most two decimal places.
-- Plan for vectors to be excluded from `_source` by default on new indices,
-  while reindexing still carries vector values.
-- Reconfigure `discovery-ec2` for AWS SDK v2 and IMDSv2, remove unsupported
-  credentials and protocol settings, and supply both access-key fields or
-  neither.
-- Add explicit force merging after ILM downsampling when the policy requires
-  merged output; downsampling no longer force-merges by default.
-- Remove APIs and options that no longer exist: the unfreeze endpoint,
-  `_knn_search`, highlighting `force_source`, alias `local`, ingest
-  `user_agent.ecs`, and the removed GeoIP fallback option.
-- Remove retired settings including `client.type`, `tracing.apm.*`, and
-  `xpack.searchable.snapshot.allocate_on_rolling_restart`.
-- Validate TLS configurations without TLSv1.1 or `TLS_RSA`, and provide a bind
-  password whenever LDAP or Active Directory uses a bind DN.
+ES|QL returns partial results by default in 8.19.0 and 9.1.0. Check `is_partial`
+before treating a response as complete. Require complete results with
+`?allow_partial_results=false` or cluster setting
+`esql.query.allow_partial_results: false`.
+In 9.4.10 and 9.5.7, cancellation fails the query even with partial results enabled.
 
-## Migrate deprecated behavior
+EQL defaults `allow_partial_search_results` to `true` in 9.0.0; set it to `false`
+to fail on partial searches. With ES|QL `skip_unavailable=true`, a missing remote
+index is nonfatal in 9.1.0; inspect cluster metadata for `skipped` or `partial`.
 
-Before introducing or retaining a dependency, read
-[deprecations-and-known-issues.md](references/deprecations-and-known-issues.md).
-High-priority migrations include:
+In 9.5.0, remote cluster exclusions apply only to earlier targets:
+`GET /remote*:logs-*,-remote1:*,remote1:logs-keep/_search` excludes `remote1`
+from the wildcard and then explicitly includes `remote1:logs-keep`.
 
-- stop building operations around the ES|QL query log;
-- replace the deprecated `logs` data-stream type with a supported stream type;
-- omit `aggregate_metric_double.default_metric` from new mappings;
-- replace ILM's deprecated `max_size` rollover condition;
-- pass strict `true` or `false` values to plugin analysis settings and boolean
-  system properties;
-- remove `indices.merge.scheduler.use_thread_pool`;
-- list ES|QL `METADATA` fields directly, without brackets;
-- retire dependencies on the machine-learning flush API, the `elser`
-  inference service, and Behavioral Analytics CRUD APIs.
+### Time-series writes and ILM defaults
 
-## Handle partial and asynchronous results deliberately
+Set `index.disable_sequence_numbers: false` in a time-series index template if
+writes require optimistic concurrency control. With sequence numbers disabled,
+index, update, and delete requests using `if_seq_no` fail; searches with
+`seq_no_primary_term=true` return sentinel sequence numbers.
 
-- Async ES|QL can return partial results on demand, formats async-get output,
-  and reports cross-cluster metadata while work is in progress.
-- ES|QL may return partial results by default. Set
-  `allow_partial_results=false` per request or
-  `esql.query.allow_partial_results: false` cluster-wide when correctness
-  requires every shard or cluster.
-- With `skip_unavailable: true`, remote runtime failures—including a missing
-  index—become non-fatal and the remote cluster is marked skipped or partial.
-- EQL defaults `allow_partial_search_results` to `true`; opt out for
-  all-shards-required workflows.
-- Async result retrieval can use `return_intermediate_results`, and async task
-  status exposes `keep_alive`.
+In 9.5.0, `index.look_ahead_time` defaults to `9m` instead of `30m`. Time-series
+data streams reject documents more than nine minutes in the future under that
+default. For future-dated producers, set `index.look_ahead_time: 30m` or another
+suitable value in the composable or component template.
 
-## Use current ES|QL primitives
+In 9.4.0, ILM `downsample` stops force-merging by default. Set
+`"force_merge_index": true` or add a separate force-merge action in the same or
+a later phase. In 9.4.5 and 9.5.1, an `allocate` action specifying
+`number_of_replicas` removes `index.auto_expand_replicas`; omit
+`number_of_replicas` to retain automatic replica expansion.
 
-Read [esql.md](references/esql.md) before composing recent pipelines.
+### Mapping, inference, and request changes
 
-- Use `LOOKUP JOIN` for lookup-index enrichment; it supports aliases, mixed
-  numeric keys, multiple fields, remote input, and preview expression
-  predicates, subject to the documented index-mode and remote-enrich rules.
-- Use `FORK` to branch every input row and merge results with an `_fork`
-  discriminator. Cross-cluster branches are supported.
-- Use `INLINE STATS` for inline grouped analytics, `LIMIT BY` for per-group
-  limits, and `SET approximate` for approximate analysis where preview status
-  is acceptable.
-- Use `METRICS_INFO` and `TS_INFO` after `TS` to discover metrics and series.
-- Use `PROMQL` and the Prometheus-compatible plugin endpoints only with their
-  technical-preview status in mind.
-- Use `TEXT_EMBEDDING`, `RERANK`, vector functions, and dense-vector
-  expressions with their current availability and usage constraints.
-- Expect `RENAME` to process sequentially and text output to omit null columns.
+Starting in 9.2.0, new indices enable `exclude_source_vectors` by default, so
+stored `_source` omits vector values. Reindex carries vector values even when
+stored `_source` omits them. Text norms are disabled by default in LogsDB and
+time-series indices in 9.2.0.
 
-## Configure semantic and vector search consciously
+In 9.3.8 and 9.4.4, the Inference API rejects overrides of `secret_parameters`.
+In 9.4.0, chat completions with reasoning no longer accept `max_tokens`, base64
+embedding inputs must use data URIs, and inference timeouts return HTTP 504.
 
-Read [search-and-vectors.md](references/search-and-vectors.md) and
-[inference.md](references/inference.md) together for semantic search.
+### Cloud repositories and node configuration
 
-- `semantic_text` is generally available and participates in `match`,
-  `sparse_vector`, kNN, highlighting, multi-fields, and the text field family.
-- New `semantic_text` fields use current inference, DiskBBQ, BFloat16, and
-  chunking defaults; pin choices explicitly when stable behavior matters.
-- DiskBBQ is designed for lower-memory search, accepts floating-point vectors,
-  uses quantization, and should not be the automatic choice for
-  low-dimensional data.
-- Tune DiskBBQ with `num_candidates` or `visit_percentage`; configure its
-  quantization level where supported.
-- Use `on_disk_rescore` when raw vectors exceed RAM. Use direct I/O only after
-  evaluating whether vectors fit in memory, because it can trade page-cache
-  pressure for slower searches.
-- Set `oversample: 0` to bypass quantized-vector oversampling and rescoring.
-- Account for the Enterprise-license requirement before creating new
-  DiskBBQ indices migrated from affected earlier versions.
+Test production S3 repository settings before the SDK v1-to-v2 upgrade.
+During the 9.1.0 SDK upgrade, `discovery-ec2` and `repository-s3` require IMDSv2
+when using instance metadata and stop honoring
+`com.amazonaws.sdk.ec2MetadataServiceEndpointOverride`.
 
-## Build reliable data-stream and ingest flows
+Specify the scheme in `discovery.ec2.endpoint` instead of using
+`discovery.ec2.protocol`. Configure both discovery access and secret keys in
+the keystore or omit both after removing use of the `aws.secretKey` property.
+Specify the scheme in `s3.client.<name>.endpoint`, and set
+`s3.client.<name>.region` on each node if the signing region cannot be inferred.
 
-Read [data-mappings-and-ingest.md](references/data-mappings-and-ingest.md).
+In 9.0.0, remove `tracing.apm.*`, `ecs` from `user_agent` processors, `fallback`
+from GeoIP processors, and `force_source` from highlight requests.
+The launcher ignores `_JAVA_OPTIONS`; use `jvm.options.d/` or `ES_JAVA_OPTS`.
+An LDAP or Active Directory bind DN without a bind password prevents startup.
 
-- Enable failure stores through data-stream options for existing streams or
-  `template.data_stream_options.failure_store.enabled` for new streams.
-- Query rejected documents with the `::failures` selector and remediate them
-  with `recover_failure_document`.
-- Do not assume a failure-store write is an error response: eligible new log,
-  telemetry, and APM streams can return `201 Created` with
-  `"failure_store": "used"`.
-- Use `include_source_on_error` to control source exposure in parse errors.
-- Use ingest simulation's effective mapping and merge behavior to validate
-  pipelines; malformed processors now fail simulation with HTTP 400.
-- Treat OTLP histograms as `exponential_histogram` by default and use the
-  field's supported ES|QL aggregations.
-- Check LogsDB, TSDB, synthetic-source, doc-values-skipper, sequence-number,
-  and synthetic-ID defaults instead of carrying assumptions from older
-  indices.
+See [breaking changes](references/breaking-changes.md) for the remaining
+settings, analyzer, TLS, privilege, and response changes.
 
-## Plan lifecycle and repository changes
+## Deprecations
 
-Read [lifecycle-snapshots-and-storage.md](references/lifecycle-snapshots-and-storage.md)
-before changing retention, migration, or backup policy.
+- Legacy monitoring REST APIs are deprecated in 9.5.3. Built-in Monitoring
+  plugin collection and shipping are deprecated in 9.5.0; move both off the
+  plugin before 10.0, when that functionality is removed.
+- Logger updates that implicitly configure child loggers are deprecated in
+  9.5.0. Configure affected children explicitly before 10.0.
+- The `logs` stream type and `default_metric` mapping parameter are deprecated
+  in 9.4.0. ILM `rollover` using `max_size` warns starting in 9.3.0.
+- ES|QL removes bracketed metadata lists in 9.0.0. Use comma-separated fields:
+  `FROM my-index METADATA _id, _index`.
+- The Inference API deprecates the `elser` service identifier in 9.0.0.
+  Check endpoint definitions selecting that service.
 
-- Use `index.lifecycle.skip` to exclude a single index from ILM.
-- Account for automatic unfollow ordering before downsampling and for the
-  leader time-series end-time wait.
-- Choose the downsampling method explicitly and decide whether an ILM force
-  merge is needed.
-- Test S3 repository configuration after the AWS SDK v2 migration. Use IMDSv2,
-  conditional-write protections, idle-timeout controls, and API-call timeouts
-  as appropriate.
-- Filter snapshots by `state` and use `replicate_for` when searchable-snapshot
-  replication must persist for a defined duration.
-- Review the known GCS ADC, S3 analysis, upgrade, merge, and low-disk defects
-  before operating on affected versions.
+See [deprecations and known issues](references/deprecations-and-known-issues.md)
+for the other deprecated APIs, roles, and settings.
 
-## Verify security and platform assumptions
+## Known issues affecting upgrades and correctness
 
-Read [security-cluster-and-operations.md](references/security-cluster-and-operations.md)
-for cluster or deployment work.
+In 9.5.0–9.5.2, a primary node crossing its indexing-pressure limit during a
+bulk request can apply some items without replicating them. Unacknowledged
+writes can appear intermittently in searches, and translog trimming can be
+prevented. Upgrade to 9.5.3 or later.
+Versions 9.4.8 and 9.5.5 also fix replica divergence on indices with
+`index.disable_sequence_numbers: true`.
 
-- Store secure settings through Elasticsearch's secure-settings mechanism,
-  never in YAML.
-- Treat Entitlements—not the Java SecurityManager—as the runtime permission
-  system, and preserve exact filesystem path casing on Windows.
-- Recheck connector roles, cross-cluster key trust and signing, SAML/JWT
-  behavior, API-key cloning, and service-account-token availability.
-- Expect the bundled JDK, Lucene baseline, container base, and FIPS defaults to
-  affect plugins, images, and compliance validation.
-- Inspect thread-pool utilization and queue latency, indexing pressure,
-  document expansion, document-size limits, query logs, and watchdog hot
-  threads when diagnosing load.
+In 9.5.0, Boolean queries combining `must_not` with `must`, `filter`, or `should`
+can return false positives on `index: false` fields when using bulk scoring.
+The `term` and `range` paths are fixed in 9.5.1; multi-value `terms` in 9.5.2.
 
-## Check affected-version defects
+Creating `bbq_disk` indices requires an Enterprise license from 9.3.0.
+Indices created on 9.2 without that license remain updatable and queryable.
+Version-specific startup, GCS, Active Directory, shrink, direct-I/O, and Watcher
+workarounds are in [known issues](references/deprecations-and-known-issues.md).
 
-Do not deploy a workaround without matching its exact affected version in
-[deprecations-and-known-issues.md](references/deprecations-and-known-issues.md).
-That reference contains exact fixed versions and, where required, JVM policy
-or logger overrides for trained-model limits, GCS ADC, mixed GPU clusters,
-node-shutdown metadata, DiskBBQ licensing, TSDB/LogsDB merges, direct I/O,
-low-disk shard closure, ES|QL grouping, Windows entitlements, Active Directory,
-Watcher templates, and S3 repository analysis.
+## ES|QL quick reference
+
+In 9.2.0, `LOOKUP JOIN` accepts multiple keys and cross-cluster input;
+comparison expressions in `ON` are in technical preview. Remote `ENRICH` can
+follow a lookup join in 9.2.0, whereas 9.1.0 rejects that order.
+In 9.4.0, place `SORT` after the join to order the joined output.
+
+Use `KEEP ??field` for an identifier parameter and `LIMIT ?limit` for a value
+parameter. Quote index patterns containing parentheses, such as
+`FROM "logs-(prod)"`. For remote patterns, quote the entire expression or leave
+it entirely unquoted: `FROM "remote:logs-*"` or `FROM remote:logs-*`.
+
+Use explicit `LIMIT` inside `FORK` or subquery branches to cap their output;
+branches no longer receive individual implicit row limits in 9.4.0.
+In 9.5.7, `TS` pipelines reject `FORK` before the first `STATS`.
+In 9.4.10 and 9.5.7, specify timestamp grouping explicitly when needed because
+the implicit `@timestamp` is left out of `STATS` grouping keys.
+
+Views expose saved pipelines as virtual indices in 9.4.0. A `FROM` clause can
+mix views, indices, and wildcards. Querying views is unavailable with document-
+level or field-level security. The views REST API reaches serverless in 9.5.0.
+
+The technical-preview `unmapped_fields="load"` mode loads unmapped values from
+`_source`, including synthetic source. In 9.5.0, it works with views, subqueries,
+and `FORK`; full-text functions can use the loaded fields.
+
+Dense-vector functions, including `TEXT_EMBEDDING`, and `RERANK` are generally
+available in 9.4.0. `PROMQL` is a technical-preview source command in 9.4.0.
+In 9.5.0, `DEDUP` keeps one row per distinct key, as in
+`FROM events | DEDUP event.id`, and `FUSE` is generally available.
+
+See [ES|QL](references/esql.md) for functions, time-series windows, external
+sources, inference, metadata, request formats, and query restrictions.
+
+## Data streams and ingest
+
+Failure stores retain documents rejected by ingest pipelines or mapping
+conflicts. Enable them through an index template or the data stream options
+endpoint, and query them with `::failures`. Newly created `logs-*-*`,
+OpenTelemetry, and APM data streams enable failure stores by default in 9.2.0.
+When an invalid document is written to the failure store, the indexing response
+is HTTP `201 Created` with `"failure_store": "used"`.
+
+In 9.3.5 and 9.4.1, indexing backpressure exceptions bypass the failure store;
+producers must handle the write rejection directly. Use
+`recover_failure_document` to recover an original document for remediation.
+
+In 9.5.0 technical preview, `columnar` and `logsdb_columnar` flatten object
+mappings, reconstruct source from doc values by default, and preserve array
+order. Use `doc_values.multi_value: false` to reject multiple values or
+`doc_values.nullability: false` to reject missing fields and explicit nulls.
+
+See [data, mappings, and ingest](references/data-mappings-and-ingest.md) for
+backfills, histogram mappings, source behavior, field limits, and processors.
+
+## Semantic search, vectors, and inference
+
+`semantic_text` is generally available and integrates inference into mapping.
+It accepts `match` queries and semantic highlighting; use `sparse_vector` or
+`knn` with sparse or dense embeddings, respectively. Mapping updates omitting
+`inference_id` preserve the current endpoint in 9.4.10 and 9.5.7.
+
+New dense vector indexes default to `bbq_disk` in 9.4.0; new dense
+`semantic_text` fields inherit that default and use `bfloat16`. DiskBBQ supports
+configurable 1-, 2-, 4-, and 7-bit quantization. Tune search breadth with
+`num_candidates` or `visit_percentage`.
+
+Use `"rescore_vector": {"oversample": 2.0}` to collect extra quantized kNN
+candidates and rescore with original vectors. Set `"oversample": 0` inside
+`rescore_vector` to bypass oversampling and rescoring in 9.1.0.
+The experimental `rank_vectors` field stores multiple dense vectors per
+document for second-stage late-interaction reranking.
+
+Use `PUT /_inference/<task_type>/<inference_id>/_update` for endpoint updates.
+Create an inference endpoint before adding a mapping referencing its ID;
+endpoint creation rejects already-referenced IDs in 9.1.7 and 9.2.1.
+Use `"chunking_settings": {"strategy": "none"}` to keep each input intact.
+Embedding requests containing `query` are rejected in 9.2.0; use `input`.
+
+See [search and vectors](references/search-and-vectors.md) and
+[inference](references/inference.md) for retrievers, GPU constraints,
+multimodal inputs, endpoint controls, licensing, and model validation.
+
+## Lifecycle and operational controls
+
+Set `index.lifecycle.skip: true` to skip an index while retaining its ILM policy.
+In 9.5.0, `{"frozen_after":"30d"}` moves eligible backing indices to partially
+mounted snapshots in the default repository. This requires Enterprise on a
+non-serverless deployment; failure-store lifecycle rejects `frozen_after`.
+
+Asynchronous reindexing survives graceful node shutdown in 9.5.0. In 9.5.3,
+a task fails if its shutting-down node cannot relocate it; check the outcome.
+Use `GET /_resolve/cluster?timeout=5s` to check connectivity without an index
+expression. Use remote write 1.0 with `POST /_prometheus/api/v1/write`;
+9.4.8 and 9.5.5 reject remote write 2.0.
+
+See [lifecycle and storage](references/lifecycle-snapshots-and-storage.md) and
+[operations](references/security-cluster-and-operations.md) for repository
+settings, restore requirements, authentication, diagnostics, and transforms.

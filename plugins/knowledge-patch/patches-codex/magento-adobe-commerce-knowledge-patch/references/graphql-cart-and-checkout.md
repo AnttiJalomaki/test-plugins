@@ -1,45 +1,118 @@
 # GraphQL Cart and Checkout
 
-## Adobe Commerce cart prices
+## Cart mutations, errors, and availability
 
-In Adobe Commerce (`2.4.8-adobe-commerce`), `CartItemPrices` adds:
+### GraphQL checkout errors and payment methods
 
-- `original_item_price`, explicitly the pre-discount price
-- `original_row_total`
-- `row_total_including_catalog_discounts_only`
+*Source: `2.4.8-adobe-commerce`.*
 
-`CartPrices` adds `grand_total_excluding_tax`.
+`updateCartItems` returns error details in a successful response, so clients must inspect the mutation payload. Stock feedback includes `InsufficientStockError` and `CartItemInterface.not_available_message`. Zero-total carts expose only the Free payment method. `addProductsToCart` matches SKUs case-insensitively.
 
-`CartItemInterface` adds `not_available_message`.
+### GraphQL cart item availability
 
-## Cart addresses
+*Source: `2.4.8-magento-open-source`.*
 
-Cart addresses gain an address-book identifier and
-`ShippingCartAddress.same_as_billing`.
+`CartItemInterface.is_available` reflects configurable-product availability and returns false when the requested quantity exceeds salable stock.
 
-## Cart-item update errors
+### GraphQL cart price rule results
 
-`updateCartItems` returns a successful response containing mapped error
-details, including `InsufficientStockError`, instead of throwing. Clients must
-inspect the returned errors.
+*Source: `2.4.8-magento-open-source`.*
 
-## Checkout configuration and payment visibility
+`cart.rules` returns an empty list when no active rule applies.
 
-Zero-total checkout exposes only the Free payment method.
+### GraphQL cart clearing in Magento Open Source
 
-`StoreConfig` exposes per-store terms-and-conditions settings.
+*Source: `2026-05-magento-open-source-adobe-commerce-release-notes`.*
 
-## Magento Open Source cart inputs
+Magento Open Source storefronts can use the `clearCart` mutation to remove all items from a cart.
 
-In Magento Open Source (`2.4.8-magento-open-source`), `addProductsToCart`
-matches SKUs case-insensitively.
+## Shipping and pickup
 
-`setShippingAddressesOnCart` accepts `pickup_location_code` without a customer
-address ID or address object.
+### GraphQL in-store pickup address
 
-`customerCart` creates an empty cart when no quote exists.
+*Source: `2.4.8-magento-open-source`.*
 
-## Multi-website scope
+`setShippingAddressesOnCart` accepts a pickup location without `address` or `customer_address_id`.
 
-In multi-website installations, customer-info and cart queries verify that the
-customer exists on the requested non-default website.
+```graphql
+mutation SetPickup($cartId: String!, $pickupCode: String!) {
+  setShippingAddressesOnCart(input: {
+    cart_id: $cartId
+    shipping_addresses: [{ pickup_location_code: $pickupCode }]
+  }) { cart { id } }
+}
+```
+
+## Cart and order pricing
+
+### GraphQL cart and order pricing
+
+*Source: `2.4.8-adobe-commerce`.*
+
+`CartItemPrices` adds `original_item_price` (before all discounts), `original_row_total` and `row_total_including_catalog_discounts_only`. `CartItemPrices` and the new `OrderItemPrices` on `OrderItemInterface` both expose `original_price` and `original_price_including_tax`. `CartPrices` adds `grand_total_excluding_tax`, and `OrderTotal.subtotal` is deprecated in favor of `subtotal_excl_tax` and `subtotal_incl_tax`.
+
+### GraphQL order grand total excluding tax
+
+*Source: `2026-05-magento-open-source-adobe-commerce-release-notes`.*
+
+Select `OrderTotal.grand_total_excl_tax` in an order response to retrieve the order's tax-exclusive grand total directly.
+
+## Cart gift messages, gift cards, and gift options
+
+### GraphQL product-level gift messages
+
+*Source: `2.4.8-magento-open-source`.*
+
+`updateCartItems` can save a gift message for a product with gift messages enabled even when gift messages are disabled globally.
+
+### GraphQL gift card application
+
+*Source: `2026-05-magento-open-source-adobe-commerce-release-notes`.*
+
+`applyGiftCardToCart` returns specific errors for conditions such as an expired or zero-balance gift card. It rejects additional gift cards once the cart total is zero.
+
+### Gift options on empty carts
+
+*Source: `2026-05-magento-open-source-adobe-commerce-release-notes`.*
+
+Removing the last item from a cart now clears its gift options automatically.
+
+### Gift options on cart merge
+
+*Source: `2026-05-magento-open-source-adobe-commerce-release-notes`.*
+
+When a guest cart merges into an existing customer cart at sign-in, gift options are resolved by priority, so the merged cart can retain existing gift selections.
+
+## Coupon validation and checkout agreements
+
+### GraphQL reCAPTCHA for coupon application
+
+*Source: `2026-05-magento-open-source-adobe-commerce-release-notes`.*
+
+`applyCouponsToCart` enforces reCAPTCHA when enabled for the storefront coupon form.
+
+### Coupon usage limits
+
+*Source: `2.4.8-magento-open-source`.*
+
+Changes to **Uses per Coupon** and **Uses per Customer** on a cart price rule apply to existing autogenerated coupons. Coupon counts update immediately when orders are placed or canceled, including cancellations after failed payments, while rule usage updates go through a queue.
+
+### Checkout agreement text
+
+*Source: `2.4.8-magento-open-source`.*
+
+Storefront checkout renders HTML formatting in the **Terms and Conditions** checkbox text.
+
+## Braintree checkout and payment integrations
+
+### Braintree express checkout
+
+*Source: `2.4.8-adobe-commerce`.*
+
+PayPal and Google Pay Express calculate shipping methods from the wallet address and display the choices in the modal. Merchants can enable or disable the separate review page. Apple Pay and Google Pay Express show itemized cart amounts in the modal, and PayPal shipments send the carrier and tracking number to the buyer's and merchant's PayPal accounts.
+
+### Braintree SDK and payment methods
+
+*Source: `2.4.8-adobe-commerce`.*
+
+The bundled SDKs move to PHP 6.21.0 and JavaScript 3.112.0. PayPal button rendering receives `data-page-type` to identify the originating page. Sofort and Giropay are removed.

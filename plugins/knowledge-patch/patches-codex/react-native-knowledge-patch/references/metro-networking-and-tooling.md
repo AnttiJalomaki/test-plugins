@@ -1,121 +1,114 @@
 # Metro, networking, and tooling
 
-## Metro JavaScript log streaming
+## Metro resolution and startup
 
-React Native 0.78 restores the removed Metro JavaScript-log stream as an
-off-by-default, temporary compatibility option for Community CLI users:
+### Metro package imports and exports
 
-```sh
-npx @react-native-community/cli start --client-logs
-```
+Source batch: `0.77-0.81`.
 
-Treat this as a migration aid rather than a durable logging interface.
+React Native 0.79 enables both `package.json` `"imports"` and `"exports"` resolution by default in Metro 0.82. Set `resolver.unstable_enablePackageExports = false` in `metro.config.js` if package export resolution breaks a dependency.
 
-## Package `exports` and `imports`
+### Community CLI Metro hooks
 
-Metro 0.82, shipped with React Native 0.79, enables package `"exports"` and
-`"imports"` resolution by default. An incompatible project can temporarily
-disable it:
+Source batch: `0.77-0.81`.
+
+In 0.81, `resolveRequest` and `getModulesRunBeforeMainModule` in Community CLI projects' `metro.config.js` take effect. Remove stale overrides if the upgrade changes module resolution or startup order unexpectedly.
+
+### Community CLI shortcuts and log streaming
+
+Source batch: `0.77-0.81`.
+
+0.77 drops Metro's `a` and `i` shortcuts and turns off JavaScript log streaming. Run `run-android` and `run-ios` directly, and use `npx @react-native-community/cli start --client-logs` to opt back into streaming in 0.78.
+
+## Development server transport and reporting
+
+### Metro TLS
+
+Source batch: `0.82-0.85`.
+
+In 0.85, set `server.tls` on the exported Metro configuration to serve bundles over HTTPS and Fast Refresh over WSS.
 
 ```js
-module.exports = {
-  resolver: {unstable_enablePackageExports: false},
-};
-```
-
-From React Native 0.80, the `react-native` package itself defines an
-`"exports"` map. When an export matches, Metro does not expand platform
-extensions. Jest deep-import mocks may also resolve differently. Correct
-package export maps and test imports before depending on the compatibility
-switch long-term.
-
-## Community CLI hooks and middleware
-
-React Native 0.81 begins honoring custom `resolveRequest` and
-`getModulesRunBeforeMainModule` options in Community CLI projects. Remove
-entries that were configured only because older releases ignored them.
-
-For framework dev-middleware integrations from 0.77 onward, express
-`serverBaseUrl` relative to the middleware host.
-
-## Android bundle compression
-
-React Native 0.79 stores the JavaScript bundle uncompressed in the APK by
-default. This trades installed size for faster startup. Native Android builds
-can explicitly restore compression:
-
-```gradle
-react {
-  enableBundleCompression = true
+const fs = require('fs')
+config.server.tls = {
+  ca: fs.readFileSync('ca.pem'),
+  cert: fs.readFileSync('cert.pem'),
+  key: fs.readFileSync('key.pem'),
 }
 ```
 
-## Metro TLS and dev-server addressing
+### Android development server address
 
-React Native 0.85 allows Metro to accept a TLS object for HTTPS and WSS
-development servers:
+Source batch: `0.82-0.85`.
 
-```js
-const fs = require('fs');
+In 0.85, set `reactNativeDevServerIp` in `android/gradle.properties` to specify the development server IP at build time.
 
-config.server.tls = {
-  ca: fs.readFileSync('path/to/ca'),
-  cert: fs.readFileSync('path/to/cert'),
-  key: fs.readFileSync('path/to/key'),
-};
-```
+### Development bundle-load reporting
 
-Android builds can set the development-server IP through the
-`reactNativeDevServerIp` Gradle property.
+Source batch: `0.86.0`.
 
-In 0.86.0, DevTools connections derive WebSocket details from HTTPS dev-server
-URLs. iOS inspector and debugger URLs similarly follow an HTTPS bundle URL, so
-do not hard-code `ws://` or plain HTTP assumptions in integrations.
+Custom development tooling can supply `global.__BUNDLE_LOADER_REPORTER__` to receive callbacks during development-mode bundle loads from Metro. [Reporter change](https://github.com/facebook/react-native/commit/1e0c1f886ba9de7541eeb753091715011c515c00)
 
-## WebSocket request headers
+## Build and test tooling
 
-In 0.86.0, Android no longer strips a `Cookie` header supplied through the
-WebSocket constructor's `headers` option:
+### Android JavaScript bundle compression
 
-```js
-new WebSocket(url, [], {headers: {Cookie: 'session=example'}});
-```
+Source batch: `0.77-0.81`.
 
-On iOS, `SRWebSocketProvider` can selectively inject WebSocket headers. Use the
-platform interception point when construction-time JavaScript headers are not
-the right ownership boundary.
+0.79 stores the JavaScript bundle uncompressed in the APK by default. To reduce installed size, set `enableBundleCompression = true` in the `react { ... }` block of `android/app/build.gradle`.
 
-## DevTools network and performance panels
+### Babel platform inlining
 
-React Native 0.83 DevTools adds network inspection for `fetch`,
-`XMLHttpRequest`, and `<Image>` requests. It also adds performance traces that
-combine JavaScript, React, network, and User Timing tracks. Custom networking
-libraries are not captured.
+Source batch: `2026-10-react-react-native-release-notes`.
 
-Expo's separate Network panel covers Expo-specific events but does not provide
-initiators or Performance-panel integration. The old in-app Perf and Network
-tabs are removed in React Native 0.84. From 0.85, multiple CDP clients, such as
-React Native DevTools and VS Code, can connect simultaneously.
+To inline `Platform.OS` and `Platform.select(...)` in a custom Babel setup, pass both options to the React Native preset, for example `{platform: 'ios', inlinePlatform: true}`.
 
-React Native 0.86.0 adds a React Native Renderer operations track to
-performance traces and supports light/dark emulation through
-`Emulation.setEmulatedMedia`.
+### ESLint flat configuration
 
-## Optimized Android debugging
+Source batch: `0.82-0.85`.
 
-The `debugOptimized` variant retains JavaScript debugging while enabling C++
-optimizations. Unlike `debug`, it cannot be used with native C++ debuggers.
+The React Native ESLint config supports ESLint 9 flat configuration in 0.84.
 
-```sh
-npx react-native run-android --mode debugOptimized
+### Jest preset package
 
-# Expo:
-npx expo run:android --variant debugOptimized
-```
+Source batch: `0.82-0.85`.
 
-Choose ordinary `debug` when the investigation requires native C++ breakpoints.
+In 0.85, install `@react-native/jest-preset` as a development dependency and set `preset: '@react-native/jest-preset'` in the Jest configuration.
 
-## ESLint flat configuration
+### Android optimized debug builds
 
-React Native 0.84's ESLint configuration supports the ESLint 9 flat-config
-format.
+Source batch: `0.82-0.85`.
+
+Use `npx react-native run-android --mode debugOptimized` or `npx expo run:android --variant debugOptimized` to keep JavaScript DevTools with the optimized native build. Choose plain `debug` for C++ debugging. This build type was also backported to 0.81 and Expo SDK 54.
+
+## Network integration
+
+### Networking interceptor deprecations
+
+Source batch: `0.82-0.85`.
+
+Android's `sendRequestInternal` is deprecated in 0.83. In 0.84, tooling that uses `XHRInterceptor` or `WebSocketInterceptor` should migrate to the CDP `Network` domain.
+
+### iOS native request customization
+
+Source batch: `0.86.0`.
+
+Use `RCTHTTPRequestInterceptor` to selectively modify HTTP requests, `RCTSetCustomMultipartDataTaskRequestInterceptor` to modify multipart data-task requests before sending, and `SRWebSocketProvider` to selectively inject WebSocket headers. [HTTP](https://github.com/facebook/react-native/commit/0c7d780aa03e7a3fccd24553fdb59ce3219139b2) · [Multipart](https://github.com/facebook/react-native/commit/59b8886bb85f3c4c4b4ef55536d8ffeb4e5b3102) · [WebSocket](https://github.com/facebook/react-native/commit/f3aa8c21d1349b3c968c601ef89850427dfdcf64)
+
+### Android WebSocket cookie headers
+
+Source batch: `0.86.0`.
+
+Android now forwards explicit `Cookie` headers from the `WebSocket` constructor's `headers` option. Pass one with `new WebSocket(url, [], {headers: {Cookie: 'session=example'}})`.
+
+### Android default User-Agent
+
+Source batch: `2026-10-react-react-native-release-notes`.
+
+Android network requests now default to a `User-Agent` containing the app name and version, matching iOS.
+
+### Android network inspection for third-party stacks
+
+Source batch: `2026-10-react-react-native-release-notes`.
+
+Android networking libraries can send network events to DevTools through the unstable reporting API. [Reporting API](https://github.com/react/react-native/commit/83d0be8958bf19120cd0cc92880175bfe5dbafbd)

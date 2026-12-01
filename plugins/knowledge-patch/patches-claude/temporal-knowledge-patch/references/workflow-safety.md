@@ -1,79 +1,110 @@
 # Workflow Safety and Activity Recovery
 
-## Classify Workflow edits by emitted Commands
+## Replay-safe changes and Workflow recovery
 
-Replay compares new Workflow code with recorded Event History. An edit is
-compatible only if replay emits the same Commands in the same order.
+### Retiring a Workflow patch
 
-The following edits can be compatible with existing histories:
+Once histories that took the old path have left retention, replace `workflow.patched(id)` in Python or `patched(id)` in TypeScript with `workflow.deprecate_patch(id)` or `deprecatePatch(id)` at the same point, using the same ID and running the new path unconditionally. Replay requires a matching call for an original patch marker and can skip a deprecated marker, so keep the deprecation call until histories with the original marker have aged out.
 
-- Change Activity or Child Workflow inputs, return values, or execution
-  timeouts.
-- Change external Signal inputs.
-- Change Timer durations, except across the special boundaries below.
-- Add calls to Workflow APIs that emit no Commands.
-- Add a Signal Handler only when the affected Signal Type has not already
-  appeared in those histories.
+```ts
+import { deprecatePatch, sleep } from '@temporalio/workflow'
 
-Do not change Activity or Child Workflow types or IDs. In Java, Python, and Go,
-changing a Timer between `0` and a nonzero duration is nondeterministic. In
-.NET, the equivalent special boundary is `-1` (infinite) versus another value.
-
-Adding, removing, or reordering any of these operations can break replay:
-
-- scheduling or cancelling Timers;
-- scheduling or cancelling Activities;
-- starting or cancelling Child Workflows;
-- external Signals;
-- Nexus operations;
-- termination;
-- patch or version markers;
-- Search Attribute or Memo changes;
-- Side Effect or Mutable Side Effect calls.
-
-Protect command-changing edits with current Worker Versioning or a replay-safe
-patch, or use both. Temporal recommends current Worker Versioning because it
-pins Workers to code revisions and lets old and new Workflow paths coexist.
-The pre-2025 experimental Worker Versioning method was scheduled for Server
-removal in March 2026 and is not the model to use for current deployments.
-
-## Design Activities for repeated execution
-
-A Retry Policy guarantees that the Workflow observes a completed Activity once.
-It does not guarantee that the Activity implementation executes exactly once.
-For example, a Worker can perform an external side effect, crash before
-reporting completion, and cause another attempt to repeat that side effect.
-
-Make external operations idempotent. For a key that remains stable across
-attempts of one Activity, combine Workflow Run ID with Activity ID. Do not use
-an attempt number in that key.
-
-Configure at least one Activity timeout, normally Start-to-Close. An Activity
-retry starts from its initial state unless it has recorded resumable progress
-through Heartbeats. Activities running for more than a few minutes should
-heartbeat or poll so the Workflow can distinguish progress from failure.
-
-Cancellation of a running Activity is delivered through heartbeat responses.
-An implementation that never heartbeats cannot promptly observe cancellation,
-even if the Workflow requested it.
-
-## Add a deployment-time replay gate
-
-Before new code polls the production Task Queue, run one Worker instance in a
-verification mode and replay representative recent histories.
-
-```python
-executions = client.list_workflows(
-    f"TaskQueue={task_queue} and StartTime > '{start_time}'",
-    limit=100,
-)
-histories = executions.map_histories()
-await Replayer(workflows=my_workflows).replay_workflows(histories)
+export async function order(): Promise<void> {
+  deprecatePatch('order-delay')
+  await sleep('1 minute')
+}
 ```
 
-Treat any replay error as a failed deployment. After a clean replay, start the
-remaining Worker instances normally.
+### Infinite timers in .NET replay
 
-Fetched production histories are not automatically safe or usable in CI.
-Encrypted Payloads require the matching decryptor, and histories containing
-PII must be scrubbed or kept out of pre-deployment and CI replay paths.
+Changing a timer's duration normally preserves replay compatibility. In .NET, changing the duration from or to `-1` (infinite) requires Workflow versioning for histories that reached the timer.
+
+### Adding a Signal Handler during replay
+
+Adding a handler for a Signal Type is replay-compatible for a Workflow Execution that has yet to receive a Signal of that Type.
+
+### Workflow Memo and Search Attribute upserts
+
+Upserting a Workflow Memo or Search Attributes can emit a Command. Version changes that add, remove, or reorder those calls so existing histories can still replay.
+
+### Workflow reset after an Update
+
+Server 1.31.0 fixes a case where a Workflow could get stuck after a reset if it had used Workflow Update. [Server 1.31.0 release notes](https://github.com/temporalio/temporal/releases/tag/v1.31.0)
+
+## Activity retries, cancellation, and eager execution
+
+### Activity idempotency keys
+
+Use the Workflow Run ID and Activity ID together as a downstream idempotency key. The pair stays the same across retry attempts of the Activity, so the receiving service can deduplicate repeated requests.
+
+### Proactive Activity cancellation
+
+*Server 1.32.*
+
+Enable both namespace-scoped flags to have the server send cancellation commands for in-flight Workflow Activities when their Workflow closes or Continues-as-New, without waiting for heartbeats.
+
+```yaml
+frontend.WorkerCommandsEnabled:
+  - value: true
+system.enableCancelActivityWorkerCommand:
+  - value: true
+```
+
+### Eager Activity execution default
+
+*Server 1.32.*
+
+`system.enableActivityEagerExecution` now defaults to `true`.
+
+## Standalone Activity execution and recovery
+
+### Standalone Activity availability and operator commands
+
+*Server 1.31.0 preview.*
+
+Standalone Activities can run without a parent Workflow and are disabled by default. This release removes the one-day retention limit, adds `DeleteStandaloneActivity`, and exposes `currentAttemptScheduledTime` and `namespace` on `PollActivityTaskQueueResponse` for workers handling these Activities.
+
+```yaml
+activity.enableStandalone:
+  - value: true
+```
+
+*Server 1.32 GA.*
+
+Server 1.32 enables Standalone Activities and delayed starts by default through `activity.enableStandalone` and `activity.startDelayEnabled`. Enable the namespace-scoped `history.enableStandaloneActivityOperatorCommands` to pause or resume an Activity, reset attempts with optional heartbeat cleanup or option restoration, or update selected options or restore the original options.
+
+### Standalone Activity request IDs and cancellation identity
+
+*Server 1.31.0.*
+
+Server-generated request IDs survive restarts. Standalone Activity failure info carries the cancellation or termination identity.
+
+### Standalone Activity batch operations
+
+*Server 1.32.*
+
+Enable the namespace-scoped `frontend.enableBatchOperationsForStandaloneActivities` to batch cancel, terminate, or delete Standalone Activities selected by a Visibility query or explicit executions. Update clients that compare deprecated Workflow batch operation enums, since Describe and List now return explicit `*_WORKFLOW` values.
+
+## Nexus operation execution
+
+### Standalone Nexus Operations preview
+
+*Server 1.32.*
+
+Start a durable Nexus Operation directly from a Client using existing Nexus handlers and Endpoints, with retries, cancellation, results, and Visibility in the caller Namespace. Enable the namespace-scoped `nexusoperation.enableStandalone` and keep `history.enableChasm` enabled.
+
+The experimental `temporal nexus operation` command group requires CLI 1.9.0. UI Server 2.54.1 or later requires the `EnableStandaloneNexusOperations` feature flag. Minimum SDK versions are Go 1.46.0, Java 1.36.1, .NET 1.16.0, Python 1.30.0, and TypeScript 1.20.2.
+
+### Nexus caller timeouts
+
+*Server 1.31.0.*
+
+With an upgraded SDK, callers can set schedule-to-start and start-to-close timeouts for Nexus operations.
+
+### Nexus error messages
+
+*Server 1.31.0.*
+
+Nexus handler and operation errors can carry their own messages, which can change the exception structures surfaced by SDKs.
+
+Source batches: `1.31.0`, `2026-09-temporalio-temporal-release-notes`, `server-releases`, `workflow-code-versioning`, `workflows-and-activities`.

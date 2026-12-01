@@ -1,132 +1,135 @@
 # Projects and Coverage
 
-## Resolve project entries
+## Discovering and configuring projects
 
-Use root-level `test.projects`; the previous workspace forms were deprecated in 3.2.0. Entries can mix inline configurations, direct config paths, directories, and glob patterns. A matched directory becomes a project even when it has no config file.
+### Project discovery (projects-and-coverage)
 
-A matched file must use a supported naming form: `vitest.config*`, `vite.config*`, `vitest.<name>.config.*`, or `vite.<name>.config.*`. The embedded name may contain only letters, numbers, `_`, or `-`.
+A directory matched by `test.projects` becomes a project even without its own config file. A file entry must start with `vitest.config` or `vite.config`, or match `vitest.<name>.config.*` or `vite.<name>.config.*`, where `<name>` allows letters, digits, underscores, and hyphens.
 
 ```ts
+import { defineConfig } from 'vitest/config'
+
 export default defineConfig({
-  test: {
-    projects: [
-      'packages/*',
-      '!packages/legacy',
-      'apps/*/vitest.config.{unit,e2e}.ts',
-    ],
-  },
+  test: { projects: ['packages/!(business)', 'packages/business/*'] },
 })
 ```
 
-## Understand root configuration and inheritance
+This selects projects directly under `packages/` and `packages/business/` while skipping `packages/business` itself. To exclude an entry from an ordinary glob, use a negation such as `['packages/*', '!packages/excluded']`.
 
-The root `vitest.config` is not itself a test project unless explicitly included. Separate project config files inherit none of its test options. Inline projects can merge root configuration with `extends: true`:
+### Default project names (projects-and-coverage)
 
-```ts
-export default defineConfig({
-  test: {
-    projects: [{
-      extends: true,
-      test: { name: 'unit', include: ['**/*.unit.test.ts'] },
-    }],
-  },
-})
-```
+Vitest requires unique project names. Unnamed inline projects receive numeric names, while projects matched by globs use the nearest `package.json` name or fall back to the folder name.
 
-Root plugins still run their configuration and server hooks and are used by global setup and custom coverage providers. `coverage`, `reporters`, and `resolveSnapshotPath` are root-only. Use `defineProject` in file-based project configs so unsupported properties fail type checking, and merge shared configuration explicitly when those projects need common settings.
+### Root configuration scope (projects-and-coverage)
 
-## Name and schedule projects
+Keep `test.coverage`, `test.reporters`, and `test.resolveSnapshotPath` in the root config, and use `defineProject()` in project config files to type-check supported options. Even when the root config is outside `test.projects`, Vitest runs its plugin hooks such as `configResolved` and `configureServer` and uses its plugins for global setup and custom coverage providers.
 
-Every resolved project name must be unique or Vitest throws. Unnamed inline projects receive numeric names. Glob-discovered projects use the nearest `package.json` name, falling back to the folder name.
+### Inline and nested projects (2026-09-vitest-release-notes)
 
-Since 3.2.0, a project name can supply a reporter label and color:
+Inline projects inherit the root config and share its Vite server by default. Remove redundant `extends: true` from inline projects and check whether project-local plugins duplicate plugins inherited from the root. Projects can also declare their own `test.projects` to group child projects.
 
-```ts
-test: {
-  name: { label: 'unit', color: 'red' },
-}
-```
+### Project group order (3.2.0)
 
-Also since 3.2.0, `sequence: { groupOrder: number }` schedules lower-numbered groups first. Projects with the same number run together; without the option, all projects run in parallel.
+Set `test.sequence.groupOrder` in each project to run groups in ascending numeric order. Projects with the same value run together. With no group order configured, all projects run in parallel.
 
-```ts
-test: {
-  name: 'unit',
-  sequence: { groupOrder: 0 },
-}
-```
+## Coverage runtimes, processes, and thresholds
 
-## Use custom coverage reporters
+### Coverage runtime support (projects-and-coverage)
 
-`coverage.reporter` accepts an npm package name or an absolute local path, optionally paired with reporter options. The module must implement Istanbul's reporter interface, for example by extending `ReportBase` from `istanbul-lib-report`.
+The default `v8` provider also needs access to a coverage profiler, which rules out V8-based environments such as Cloudflare Workers. Set `test.coverage.provider` to `'istanbul'` for instrumentation-based coverage in environments that lack V8 profiling.
 
-```ts
-export default defineConfig({
-  test: {
-    coverage: {
-      reporter: [
-        ['@acme/coverage-reporter', { file: 'coverage/custom.txt' }],
-        '/absolute/path/to/local-reporter.cjs',
-      ],
-    },
-  },
-})
-```
+### Coverage across processes and threads (2026-09-vitest-release-notes)
 
-Custom reporters can set `coverage.htmlDir` so HTML output integrates with the Vitest UI and HTML reporter, including subpath deployments (4.1.0).
+The V8 coverage provider now tracks code run in `node:child_process` and `node:worker_threads` contexts. Use distinct `test.coverage.reportsDirectory` paths for concurrent runs, since Vitest now fails if those runs target the same report directory.
 
-## Implement a custom coverage provider
+### Coverage for uncovered external files (2026-10-vitest-release-notes)
 
-Select `provider: 'custom'` and set `customProviderModule` to a package name or path. The module must default-export a `CoverageProviderModule`; `getProvider()` returns the `CoverageProvider`, and its `initialize` method receives the Vitest context.
+With `test.coverage.allowExternal` enabled, eligible external files can appear in coverage reports even when they have no coverage.
 
-```ts
-export default defineConfig({
-  test: {
-    coverage: {
-      provider: 'custom',
-      customProviderModule: './coverage-provider.ts',
-    },
-  },
-})
-```
+### Per-file coverage thresholds and automatic updates (2026-09-vitest-release-notes)
 
-## Distinguish changed tests from changed coverage
+`test.coverage.thresholds.perFile` accepts an object for configuring per-file thresholds. A `test.coverage.thresholds.autoUpdate` callback now also receives the previous threshold.
 
-`coverage.changed` or `--coverage.changed` runs the selected test set but limits the report to modified files (4.1.0). `--changed` instead narrows which tests run.
+## Selecting and excluding coverage
 
-```sh
-vitest --coverage.changed
-```
+### Changed-file coverage (4.1.0)
 
-## Preserve coverage ignore regions
+Run `vitest run --coverage.enabled --coverage.changed` to run all tests and limit coverage output to changed files. You can also set `test.coverage.changed: true`.
 
-Both V8 and Istanbul recognize start/stop regions as of 4.1.0. Preserve ignore comments through transforms with `-- @preserve`:
+### Coverage ignore regions (4.1.0)
+
+Use provider-specific `ignore start` and `ignore stop` comments to exclude a block with either V8 or Istanbul. `@preserve` keeps the comments through transforms that strip ordinary comments.
 
 ```ts
 /* v8 ignore start -- @preserve */
-unreachablePlatformCode()
+console.log('excluded from coverage')
 /* v8 ignore stop -- @preserve */
 ```
 
-Use the corresponding `istanbul ignore start` and `istanbul ignore stop` directives for Istanbul.
+Use `istanbul` in the two comments with the Istanbul provider.
 
-V8 also supports finer exclusions:
+### V8 coverage exclusions (projects-and-coverage)
 
-- `v8 ignore if` and `v8 ignore else` exclude one branch.
-- `v8 ignore next` can exclude the following statement, function, class, conditional, try/catch, or switch case.
-- `v8 ignore file` excludes a whole file.
+Use `/* v8 ignore next */` to exclude a whole syntax node, such as a function, class, ternary, `try`/`catch`, or individual `case` or `default` clause. Place `/* v8 ignore if */` or `/* v8 ignore else */` before the `if` statement to exclude the corresponding branch, or use `/* v8 ignore file */` to exclude the whole file.
 
-```js
-/* v8 ignore if */
-if (platformOnly) runNativePath()
-else runPortablePath()
-
-/* v8 ignore next */
-export class UnsupportedRuntime {}
+```ts
+switch (status) {
+  case 'ready':
+    return 'Ready'
+  /* v8 ignore next -- @preserve */
+  default:
+    return 'Unknown'
+}
 ```
 
-Placing `/* v8 ignore next */` between a `catch (error)` clause and its body excludes the whole catch only with Rolldown Vite; esbuild does not support that placement.
+The catch-only form `catch (error) /* v8 ignore next */ { ... }` requires Rolldown-based Vite.
 
-## Account for V8 remapping history
+### V8 coverage exclusions by AST node (2026-11-vitest-release-notes)
 
-Vitest 3.2.0 offered `coverage.experimentalAstAwareRemapping: true` to align V8 coverage remapping more closely with Istanbul. It was opt-in and intended to replace the older remapper in the next major, so remove assumptions that all 3.2-era runs used the same remapping behavior.
+The V8 coverage provider accepts `ignoreNode` to exclude selected AST nodes from coverage. In 5.1.1, the option's AST type follows the installed parser. [V8 `ignoreNode`](https://github.com/vitest-dev/vitest/issues/11688)
+
+## Coverage reporters and providers
+
+### Custom coverage reporters (projects-and-coverage)
+
+Add a package name or an absolute local path to `test.coverage.reporter`. Istanbul loads the implementation, and a `[reporter, options]` entry passes the options to its constructor.
+
+```ts
+import { fileURLToPath } from 'node:url'
+import { defineConfig } from 'vitest/config'
+
+const reporter = fileURLToPath(new URL('./custom-reporter.cjs', import.meta.url))
+export default defineConfig({
+  test: { coverage: { reporter: [[reporter, { file: 'summary.txt' }]] } },
+})
+```
+
+```js
+// custom-reporter.cjs
+const { ReportBase } = require('istanbul-lib-report')
+
+module.exports = class CustomReporter extends ReportBase {
+  constructor({ file }) {
+    super()
+    this.file = file
+  }
+
+  onStart(_root, context) {
+    const writer = context.writer.writeFile(this.file)
+    writer.println('Coverage report')
+    writer.close()
+  }
+}
+```
+
+### Custom coverage providers (projects-and-coverage)
+
+Set `test.coverage` to `{ provider: 'custom', customProviderModule: './coverage-provider.ts' }` to load a custom provider from a module path or package name. The module must default-export a `CoverageProviderModule` object whose `getProvider()` returns a `CoverageProvider`. Both types are exported by `vitest`.
+
+### Custom coverage HTML directories (4.1.0)
+
+Set `test.coverage.htmlDir` to the directory containing a custom coverage reporter's HTML output so Vitest can link it from the UI or HTML test report, including deployments under a URL subpath.
+
+### Built-in HTML coverage in Vitest UI (projects-and-coverage)
+
+Vitest UI and the HTML test reporter can display coverage from the built-in `html`, `html-spa`, and `lcov` coverage reporters. `html` is included in the default coverage reporter list.

@@ -1,17 +1,28 @@
 # Vector Search and GenAI
 
-## Hi-Fidelity Quantized Vector Search
+## Vector API migrations
 
-### Configure HFQ per index (2026.06.0)
+### Vector query procedures
 
-Preview Hi-Fidelity Quantized Vector Search expands a search over quantized
-vectors, then reranks candidates against full-precision vectors. Enable its
-quantization type and default expansion factor in the index configuration:
+In Cypher 25, use the `SEARCH` clause in place of `db.index.vector.queryNodes()` and `db.index.vector.queryRelationships()`, both deprecated as of 2026.04.
+
+### Vector index creation procedure
+
+Use `CREATE VECTOR INDEX` for node vector indexes. Cypher 25 removes `db.index.vector.createNodeIndex()`.
+
+### Node vector property procedure
+
+Use `db.create.setNodeVectorProperty()` to write a node vector property. Cypher 25 removes `db.create.setVectorProperty()`.
+
+## Quantization and index configuration
+
+### Hi-Fidelity quantized vector indexes (2026.06.0)
+
+The HFQ preview expands the initial search over quantized vectors, then reranks candidates using their full-precision vectors. Rebuild an existing index to use HFQ.
 
 ```cypher
-CREATE VECTOR INDEX moviePlots IF NOT EXISTS
-FOR (m:Movie)
-ON m.embedding
+CREATE VECTOR INDEX moviePlotsHfq IF NOT EXISTS
+FOR (m:Movie) ON m.embedding
 OPTIONS {indexConfig: {
   `vector.quantization.type`: 'binary',
   `vector.default_search_expansion_factor`: 2.0,
@@ -20,16 +31,27 @@ OPTIONS {indexConfig: {
 }}
 ```
 
-An existing index must be rebuilt to use HFQ. Treat the feature as preview and
-retain the full-precision vectors required for reranking.
+### HFQ vector index defaults (2026.07.0)
 
-## Cypher vector search
+High-Fidelity Quantized vector search is generally available. New vector indexes default to scalar quantization and a `vector.default_search_expansion_factor` of `1.5`. Rebuilding an older index with the new defaults applies both settings.
 
-### Filter `SEARCH` with `IN` (2026.06.0)
+### Disabling vector quantization (2026.07.0)
 
-Cypher 25 vector-search filter predicates accept `IN`:
+Set `vector.quantization.enabled` to `false` on its own to create an unquantized vector index.
 
 ```cypher
+CREATE VECTOR INDEX itemVectors FOR (n:Item) ON n.embedding
+OPTIONS {indexConfig: {`vector.quantization.enabled`: false}}
+```
+
+## Filtering vector search
+
+### Membership filters in vector search (2026.06.0)
+
+Cypher 25 accepts `IN` inside the vector `SEARCH` filter. With `moviePlots` configured to filter on `genre`, use the following query with `queryVector` and `topK` bound.
+
+```cypher
+CYPHER 25
 MATCH (movie:Movie)
 SEARCH movie IN (
   VECTOR INDEX moviePlots
@@ -37,66 +59,19 @@ SEARCH movie IN (
   WHERE movie.genre IN ['Horror', 'SciFi']
   LIMIT $topK
 )
-RETURN movie.title AS title, movie.rating AS rating
+RETURN movie.title
 ```
 
-### Replace vector procedures
+## GenAI text processing and file embeddings
 
-In Cypher 25, use the `SEARCH` clause instead of deprecated
-`db.index.vector.queryNodes()` and
-`db.index.vector.queryRelationships()`.
+### GenAI text-call base URL (2026.04.0)
 
-Two older procedures are removed; use their explicit replacements:
+Set `GENAI_AZURE_OPENAI_BASE_URL` to override the base URL used by the corresponding `ai.text` calls.
 
-```text
-db.index.vector.createNodeIndex() -> CREATE VECTOR INDEX
-db.create.setVectorProperty() -> db.create.setNodeVectorProperty()
-```
+### GenAI token functions (2026.04.0)
 
-## Vector import
+`ai.text.countToken` estimates the token count of a string. `ai.text.chunkByTokenLimit` splits a string into a list of strings that each fit within a specified token limit.
 
-### Keep delimiter roles distinct (2026.06.0)
+### File embeddings (2026.05.0)
 
-For `neo4j-admin database import`, the `--vector-delimiter` character must
-differ from both `--delimiter` and `--quote`. Validate all three options
-together before starting a large import.
-
-### Read native Parquet vectors (2026.06.0)
-
-The importer can read vector values directly from native Parquet list types;
-an intermediate delimited-string representation is unnecessary.
-
-## GenAI endpoint configuration
-
-### Override the Azure OpenAI base URL (2026.04.0)
-
-The GenAI plugin recognizes `GENAI_AZURE_OPENAI_BASE_URL` and uses it as the
-base URL for `ai.text` calls. Set it when traffic must target a non-default
-endpoint.
-
-## Token utilities
-
-### Chunk and estimate input (2026.04.0)
-
-The GenAI plugin provides:
-
-- `ai.text.chunkByTokenLimit` to split input into chunks within a token limit.
-- `ai.text.countToken` to estimate an input's token count.
-
-Use the estimator before a call when only sizing is needed, and the chunker
-when each output segment must stay under a processing limit.
-
-## File-based embedding batches
-
-### Embed local or remote file content (2026.05.0)
-
-`ai.file.embedBatch` reads text from a local or remote file and generates
-embeddings. It can optionally split the input into chunks. The procedure
-returns one row per chunk with:
-
-- the chunk index,
-- the chunk content,
-- the embedding vector.
-
-Preserve the returned index if downstream storage needs to reconstruct source
-order.
+The GenAI plugin's `ai.file.embedBatch` procedure reads text from a local or remote file, optionally splits it into chunks, and returns one row per chunk with its index, text, and embedding vector.

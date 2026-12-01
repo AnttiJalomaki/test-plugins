@@ -1,8 +1,10 @@
 {
   "patch": "caddy-knowledge-patch",
-  "merged_at": "2026-07-12T19:46:21Z",
+  "target": "claude",
+  "source": "codex",
+  "built_at": "2026-12-01T01:43:51Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "2.9.0": {
@@ -15,7 +17,17 @@
       "codex": "gaps",
       "build": "included"
     },
+    "2.10.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
     "2.11.1": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2.11.2": {
       "kind": "versioned",
       "codex": "gaps",
       "build": "included"
@@ -27,6 +39,21 @@
     },
     "global-and-tls-options": {
       "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "releases": {
+      "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-caddyserver-caddy-release-notes": {
+      "kind": "versioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-11-caddyserver-caddy-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }

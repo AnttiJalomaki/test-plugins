@@ -1,238 +1,222 @@
 ---
 name: flux-cd-knowledge-patch
 description: Flux CD
-version: "2.9.0"
+version: "2.10.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# Flux CD Knowledge Patch
+# Flux CD
 
-Use this skill when writing, reviewing, migrating, or troubleshooting Flux
-manifests, controller flags, CLI workflows, source authentication, image
-automation, notification delivery, or Flux Operator installations.
-
-Prefer the project's installed CRDs, controller versions, manifests, and live
-behavior when they disagree with this guidance. Flux controllers and CRDs are
-upgraded as a coordinated set, and feature gates must be enabled on the
-controller that implements the feature.
+Load this skill when upgrading Flux controllers or CRDs, configuring sources
+and authentication, working with Kustomizations or HelmReleases, automating
+image updates, or using notifications, Receivers, the CLI, and Flux Operator.
+Use the topic references for complete guidance and examples.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [CLI and Operator](references/cli-and-operator.md) | Debug commands, artifact commands, plugins, migrations, Operator UI |
-| [Image automation](references/image-automation.md) | Stable APIs, digest pinning, cloud auth, commit templates, refspec safety |
-| [Kustomizations and Helm](references/kustomizations-and-helm.md) | Health, apply, deletion, SOPS, values, dependencies, retries, inventory |
-| [Notifications and Receivers](references/notifications-and-receivers.md) | Event metadata, commit statuses, comments, transports, traces, webhook auth |
-| [Sources, auth, and artifacts](references/sources-auth-and-artifacts.md) | Git and OCI sources, Workload Identity, verification, ArtifactGenerator |
-| [Upgrades and platforms](references/upgrades-and-platforms.md) | Required migrations, removed APIs, CRD coordination, support windows |
+| [Upgrades and platforms](references/upgrades-and-platforms.md) | API removals, manifest migration, CRD updates, managed fields, platform support, end of life |
+| [Sources, authentication, and artifacts](references/sources-auth-and-artifacts.md) | Registry providers, workload identity, remote clusters, Git authentication, signatures, ArtifactGenerator |
+| [Kustomizations and Helm](references/kustomizations-and-helm.md) | Apply defaults, health checks, watched configuration, deletion, SOPS, Helm operations |
+| [Image automation](references/image-automation.md) | Stable APIs, commit templates, digest pinning, batching, tag storage, push behavior |
+| [Notifications and Receivers](references/notifications-and-receivers.md) | Provider migration, event metadata, commit statuses, tracing, webhook filters and authentication |
+| [CLI and Operator](references/cli-and-operator.md) | Plugins, builds and diffs, inspection, packaging, ResourceSets, web UI and logs |
 
-## Upgrade safety first
+## Migrate APIs and update CRDs before upgrading
 
-Before upgrading, inspect stored API versions and run:
+Run `flux migrate` before upgrading controllers and CRDs to move resources to
+stable APIs. The upgrade reference lists the APIs removed from the CRDs.
+The Flux 2.9.4 CLI can also migrate checked-in manifests:
 
-```shell
-flux migrate
+```sh
+flux migrate -f ./manifests
 ```
 
-The 2.7, 2.8, and 2.9 CRDs remove successive beta APIs. A manifest's current
-`apiVersion` does not prove that the object stored in etcd has been migrated.
-Read [upgrades and platforms](references/upgrades-and-platforms.md) for the
-exact removed versions.
+Update the ArtifactGenerator and ImageUpdateAutomation CRDs together with
+their controllers when upgrading to Flux 2.9.4; both schemas changed.
 
-Upgrade CRDs with their controllers. This is especially important when using
-`ArtifactGenerator` or `ImageUpdateAutomation`, whose schemas changed in a
-2.9 maintenance release. Repository manifests can be migrated with
-`flux migrate -f` where supported.
+Use `source.toolkit.fluxcd.io/v1` for OCIRepository by changing `apiVersion`
+from `source.toolkit.fluxcd.io/v1beta2`.
+Use `image.toolkit.fluxcd.io/v1` for ImageRepository, ImagePolicy, and
+ImageUpdateAutomation.
 
-### Breaking Helm post-render behavior
+## Object identity and authentication changes
 
-The HelmRelease post-render default is `combined`, so hooks pass through
-post-rendering. A chart that requires the former behavior must explicitly use
-`nohooks` before the controller upgrade.
+Flux 2.10 always enables object identity and retires the
+`ObjectLevelWorkloadIdentity` feature gate. If a controller relies on the
+default Flux RBAC to create ServiceAccount tokens, bind a ClusterRole granting
+`create` on `serviceaccounts/token` to that controller's ServiceAccount before
+upgrading.
 
-### Image automation refspec restrictions
+Remote authentication through `spec.kubeConfig.configMapRef` uses object
+identity. In the referenced ConfigMap's `data`, rename `audiences` to
+`credential.auth.fluxcd.io/audiences` and keep the configured audience value.
 
-Remove force-update and ref-deletion operations from
-`ImageUpdateAutomation` refspecs. They are rejected by current controllers.
+OCIRepository and ImageRepository reject registry URLs that fail validation
+for `spec.provider`, even with an image pull Secret. Use the matching `aws`,
+`azure`, or `gcp` for automatic OIDC authentication. For public access or image
+pull Secret authentication, omit the provider or use `generic`.
+Static Google Cloud Storage Bucket authentication requires a service account key.
 
-### Registry provider validation
+Kustomize-controller resolves the default decryption ServiceAccount only when
+SOPS uses a cloud KMS or Vault backend. Age-only or PGP-only Kustomizations can
+decrypt with their keys alone.
 
-For `OCIRepository` and `ImageRepository`, set `spec.provider` to `aws`,
-`azure`, or `gcp` only when the registry URL matches and automatic OIDC is
-intended. For public registries and pull-secret authentication, omit it or use
-`generic`.
+## Helm defaults and upgrade-sensitive behavior
 
-## Kustomization health and ownership
+Flux ships Helm 4 with server-side apply for new HelmReleases, explicit opt-in
+for existing releases, and kstatus health checks by default for all releases.
+Enable helm-controller's `UseHelm3Defaults` gate to restore previous defaults.
 
-Use `spec.healthCheckExprs` to teach Flux readiness semantics for custom
-resources. Select the API version and kind, then define CEL `failed` and
-`current` expressions. With `wait: true`, dependents wait until resources are
-current.
+HelmReleases default to the `combined` post-render strategy, including chart
+hooks. Explicitly select `nohooks` before upgrading if hooks must remain
+outside post-rendering.
 
-```yaml
-spec:
-  wait: true
-  healthCheckExprs:
-    - apiVersion: cluster.x-k8s.io/v1beta1
-      kind: Cluster
-      failed: "status.conditions.filter(e, e.type == 'Ready').all(e, e.status == 'False')"
-      current: "status.conditions.filter(e, e.type == 'Ready').all(e, e.status == 'True')"
+Since Flux 2.8.6, helm-controller ignores force replacement when server-side
+apply is enabled for the release. In Flux 2.9.6, HelmRelease upgrades using
+server-side apply stop reapplying chart CRDs under the `Create` policy.
+
+Enable helm-controller's `DisableChartDigestTracking` gate to stop appending
+OCI chart digests to chart versions, keeping the original version available
+to charts that use it in resource labels.
+
+## Image automation migration and storage
+
+Replace removed image-reflector `autologin` flags with
+`ImageRepository.spec.provider`. Migrate commit templates using `.Updated` or
+`.Changed.ImageResult` to `.Changed.FileChanges` for per-file changes,
+`.Changed.Objects` for per-object changes, or `.Changed.Changes` for a flat list.
+
+ImageUpdateAutomation rejects force updates and deletions in
+`spec.git.push.refspec`. Remove the leading `+` from force-update refspecs and
+remove deletion refspecs such as `:refs/heads/old`.
+
+Flux 2.10 defaults to Flux artifact storage for the ImageRepository tag database.
+Switching backends wipes the local database and triggers a rescan of every
+ImageRepository on its first reconciliation. Set
+`--feature-gates=FluxStorage=false` on image-reflector-controller to keep BadgerDB.
+
+## Notification API and Receiver migration
+
+Use `notification.toolkit.fluxcd.io/v1` for Event, Alert, and Provider.
+When migrating from `v1beta3`, move `Alert.spec.summary` to
+`Alert.spec.eventMetadata.summary`. Move TLS and proxy settings previously in
+`Provider.spec.secretRef` to `Provider.spec.certSecretRef` and
+`Provider.spec.proxySecretRef`. The migration drops `Provider.spec.interval`
+and support for static Azure Event Hubs JWTs.
+
+GCR Receivers require `email` and `audience` keys in the referenced Secret.
+The CLI-generated `allow-webhooks` NetworkPolicy allows ingress only to the
+receiver port; use a separate policy rule for any other notification-controller
+port you need to expose.
+
+## Health checks and reconciliation triggers
+
+With `wait: true`, Kustomization `spec.healthCheckExprs` checks custom-resource
+readiness by API version and kind. HelmReleases can define CEL readiness checks
+for chart resources. Leave `kind: ""` to apply an expression across kinds in
+the specified API group. Both Kustomizations and HelmReleases support CEL
+dependency readiness.
+
+The opt-in `CancelHealthCheckOnNewRevision` gate lets kustomize-controller
+cancel an ongoing health check when a new source revision arrives. It also
+supports helm-controller; both controllers can cancel active checks and
+immediately reconcile after a spec edit, a referenced ConfigMap or Secret
+change, or a request from `flux reconcile` or a Receiver. The `Ready` condition
+reason is `HealthCheckCanceled`. On helm-controller, also enable
+`DefaultToRetryOnFailure` so canceled release operations can retry:
+
+```text
+--feature-gates=CancelHealthCheckOnNewRevision=true,DefaultToRetryOnFailure=true
 ```
 
-For an API-group-wide rule, omit `kind`. Dependency entries in
-`Kustomization.spec.dependsOn` and `HelmRelease.spec.dependsOn` can also use
-CEL readiness expressions.
+Label a referenced ConfigMap or Secret `reconcile.fluxcd.io/watch: Enabled`
+for immediate reconciliation when it changes. Alternatively, set
+`--watch-configs-label-selector=owner!=helm` on the relevant controller.
+Kustomization watches `spec.postBuild.substituteFrom`, `spec.decryption.secretRef`,
+and both `spec.kubeConfig.secretRef` and `spec.kubeConfig.configMapRef`.
+HelmRelease watches `spec.valuesFrom` and both kubeConfig references.
+Receiver watches `spec.secretRef`.
 
-Use `Kustomization.spec.ignore` when another controller owns selected fields:
+## Kustomization and Helm configuration
 
-```yaml
-spec:
-  ignore:
-    - target:
-        kind: Deployment
-      paths:
-        - /spec/replicas
+Use Kustomization `spec.ignore` to leave selected fields under another
+controller's ownership during server-side apply and drift detection.
+Set `spec.ignoreMissingComponents: true` to allow a listed Kustomize component
+to be absent. SOPS decryption also covers Secrets generated by components.
+
+Set Kustomization `spec.deletionPolicy: WaitForTermination` to wait for all
+managed resources to be deleted before completing deletion of the Kustomization.
+Since Flux 2.9.3, a partial `spec.images` override preserves fields declared
+for the same image in the underlying `kustomization.yaml`.
+
+HelmRelease supports `RetryOnFailure` for failed release operations.
+Use literal mode in `spec.valuesFrom` to pass an entire ConfigMap or Secret key
+as a string, with `helm install --set-literal` semantics.
+Inspect HelmRelease `.status.inventory` for its managed Kubernetes resources.
+
+## Compose artifacts and automate image updates
+
+Add `--components-extra=source-watcher` to `flux bootstrap` or `flux install`
+to enable ArtifactGenerator. Alias GitRepository, OCIRepository, or Bucket
+inputs in `spec.sources` and compose outputs with `spec.artifacts[].copy`.
+Each ExternalArtifact has its own revision and can be used by a Kustomization
+through `spec.sourceRef` or a HelmRelease through `spec.chartRef`.
+
+Use `spec.pathPattern` for one ExternalArtifact per matching directory;
+named captures can be substituted into artifact names, labels, and copy paths.
+Narrow copy patterns if a broad glob hits the expansion limit.
+ArtifactGenerator also supports cross-namespace outputs and tenant namespaces.
+
+Set ImagePolicy `spec.digestReflectionPolicy: Always` to track changes to the
+selected tag's digest. ImageUpdateAutomation can write a combined
+`<registry>/<name>:<tag>@<digest>` reference or use a `:digest` marker for a
+separate digest field.
+
+Set `ImageUpdateAutomation.spec.policyChangeDelay` to batch policy changes;
+`flux create image update` exposes `--policy-change-delay=1m`.
+Use `{{ .Changed.Summary }}` in `spec.git.commit.messageTemplate` for a change
+summary. The controller retries rejected Git pushes.
+
+## Deployment reporting and tracing
+
+Annotations named `event.toolkit.fluxcd.io/<key>` on a Kustomization or
+HelmRelease supply notification metadata. Set `event.toolkit.fluxcd.io/commit`
+to a commit SHA on a Flux object so a commit status provider can report its
+deployment status on that commit. `Provider.spec.commitStatusExpr` computes
+custom status identifiers with CEL.
+
+Use `githubpullrequestcomment`, `gitlabmergerequestcomment`, or
+`giteapullrequestcomment` with the emitting object's
+`event.toolkit.fluxcd.io/change_request` annotation for PR or MR status comments
+that update on subsequent deployments.
+
+Use an `otel` Provider with an OTLP HTTP traces endpoint and reference it from
+an Alert. Its service identifier comes from the Alert's name and namespace;
+Flux event metadata supplies span attributes for filtering.
+
+## CLI inspection, plugins, and Flux Operator
+
+`flux debug` combines inline settings with referenced ConfigMaps and Secrets;
+the following output includes values read from Secrets:
+
+```sh
+flux debug kustomization my-app --show-vars
+flux debug helmrelease my-app --show-values
 ```
 
-This keeps fields such as HPA-managed replicas out of drift detection and
-apply. See [Kustomizations and Helm](references/kustomizations-and-helm.md) for
-deletion policies, apply staging, decryption, and feature-gate interactions.
+Use `--show-history` with `flux debug`, and `--show-source` with
+`flux get kustomizations` or `flux get helmreleases`.
+Install catalog plugins with `flux plugin` and invoke them as `flux <plugin>`.
+The Schema plugin validates manifests against JSON Schema and CEL and can run
+in CI through its workflow action or container image.
 
-## Helm reconciliation defaults
-
-New Helm releases use Helm v4 server-side apply and kstatus health checks.
-Existing stored releases continue with client-side apply until opted in. Use
-the `UseHelm3Defaults` feature gate only when the previous apply and health
-behavior is required.
-
-For quicker recovery, enable `CancelHealthCheckOnNewRevision` on
-helm-controller together with `DefaultToRetryOnFailure`. Cancellation can be
-caused by source or spec changes, watched ConfigMaps or Secrets, manual
-reconciliation, or Receiver triggers, and reports `HealthCheckCanceled`.
-
-Use `RetryOnFailure` for install and upgrade retries. Inspect
-`HelmRelease.status.inventory` to see the managed object set.
-
-`HelmRelease.valuesFrom` literal mode treats the entire referenced key as one
-string, matching `helm install --set-literal`; it does not parse types or
-expand dotted property names.
-
-## Source and identity choices
-
-Use the stable `source.toolkit.fluxcd.io/v1` API for `OCIRepository`; migration
-from `v1beta2` requires only an `apiVersion` change. Git repositories support
-directory-based sparse checkout, HTTPS mutual TLS, GitHub App authentication,
-and several object-level Workload Identity paths.
-
-Create GitHub App credentials with:
-
-```shell
-flux create secret githubapp github-auth \
-  --app-id=1 \
-  --app-installation-id=2 \
-  --app-private-key=~/private-key.pem
-```
-
-Reference the Secret through `spec.secretRef.name`. Supported flows can look
-up the installation ID from the repository owner, so it need not always be
-provided. Read [sources, auth, and artifacts](references/sources-auth-and-artifacts.md)
-before choosing static credentials, controller identity, or object identity.
-
-## ArtifactGenerator workflows
-
-Install the optional source-watcher component with:
-
-```shell
-flux bootstrap ... --components-extra=source-watcher
-```
-
-`ArtifactGenerator` can combine Git, OCI, and Bucket content, split a monorepo
-into independently revised `ExternalArtifact` objects, and extract or modify
-Helm charts. `spec.pathPattern` discovers matching directories; named captures
-become variables in artifact names, labels, and copy rules.
-
-Point a `Kustomization` source or a `HelmRelease.spec.chartRef` at an
-`ExternalArtifact`. Path-specific outputs prevent unrelated monorepo changes
-from triggering every deployment.
-
-## Image digest pinning
-
-Set `ImagePolicy.spec.digestReflectionPolicy: Always` to track the latest
-digest. Image automation can then write
-`<registry>/<name>:<tag>@<digest>`. For resources that split image fields, use
-the `:name`, `:tag`, and `:digest` markers:
-
-```yaml
-image:
-  repository: docker.io/my-org/my-app # {"$imagepolicy": "flux-system:my-app:name"}
-  tag: latest # {"$imagepolicy": "flux-system:my-app:tag"}
-  digest: sha256:ec0119... # {"$imagepolicy": "flux-system:my-app:digest"}
-```
-
-The image APIs are stable at `image.toolkit.fluxcd.io/v1`. Update old commit
-templates away from removed `.Updated` and `.Changed.ImageResult` fields.
-Details are in [image automation](references/image-automation.md).
-
-## Reactive configuration
-
-To reconcile immediately when a referenced ConfigMap or Secret changes, label
-that object:
-
-```yaml
-metadata:
-  labels:
-    reconcile.fluxcd.io/watch: Enabled
-```
-
-Alternatively, configure the relevant controller with
-`--watch-configs-label-selector=owner!=helm`. This applies to supported
-Kustomization, HelmRelease, and Receiver references; consult the detailed
-reference for the exact fields.
-
-## Notifications, status, and Receivers
-
-Flux object annotations can enrich notification events. Use
-`event.toolkit.fluxcd.io/commit` for commit status providers and
-`event.toolkit.fluxcd.io/change_request` for pull or merge request comment
-providers. Comment providers update a deduplicated deployment-status comment
-without an intermediary CI workflow.
-
-`Provider.spec.commitStatusExpr` can derive per-cluster or per-tenant status
-identifiers with CEL. `proxySecretRef` and `certSecretRef` supply proxy and
-mutual-TLS material. A Provider of type `otel` converts reconciliation events
-into related source-rooted traces.
-
-Receivers can filter resources with CEL. Generic Receivers can validate an
-OIDC ID token instead of an HMAC shared secret and can be invoked with:
-
-```shell
-flux trigger receiver
-```
-
-See [notifications and Receivers](references/notifications-and-receivers.md)
-for provider types, GitHub App and cloud authentication, GCR requirements, and
-event metadata behavior.
-
-## Debugging and operational tooling
-
-Inspect fully merged configuration with:
-
-```shell
-flux debug kustomization --show-vars
-flux debug helmrelease --show-values
-```
-
-These commands print referenced Secret values in clear text. Treat terminal
-output, logs, and captured transcripts as sensitive.
-
-The CLI supports independently versioned plugins under `~/fluxcd/plugins`.
-Pin versions or immutable digests in reproducible automation. The Flux
-Operator UI provides GitOps rollout views, workload dashboards, multi-pod and
-multi-container logs, and RBAC-guarded actions using user impersonation.
-
-Read [CLI and Operator](references/cli-and-operator.md) for stable artifact
-commands, plugin lifecycle commands, and UI authentication details.
+Flux Operator ResourceSets support ephemeral pull or merge request environments
+and in-cluster image update automation for Gitless GitOps workflows.
+Its web UI offers GitOps Graphs, workload inspection, actions governed by
+Kubernetes RBAC, OIDC single sign-on, and pod logs. The workload dashboard's
+Pods tab shows rollout status and each container's image.

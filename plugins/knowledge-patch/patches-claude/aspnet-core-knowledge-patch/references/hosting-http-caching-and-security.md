@@ -1,35 +1,85 @@
 # Hosting, HTTP, Caching, and Security
 
-## Development hosts and certificates
+> **Version scope:** Guidance attributed to `2026-12-asp.net-core-documentation` comes from Microsoft’s ASP.NET Core in .NET 11 development notes; preview behavior may change. Other explicitly versioned batches retain their own scope.
 
-### Treat `.localhost` names as loopback
+## Authentication and authorization behavior
 
-Kestrel treats configured `*.localhost` hosts as loopback bindings rather than
-wildcard external bindings (since 10.0). The `web` and `blazor` templates accept
-`--localhost-tld` to produce a host such as `<project>.dev.localhost`.
+### Cookie authentication responses for APIs (10.0.0)
 
-The development certificate includes `*.dev.localhost`, but the updated
-certificate must be trusted again:
+Cookie authentication returns 401 for unauthenticated requests and 403 for forbidden requests on endpoints marked with `IApiEndpointMetadata`. The framework adds that metadata to `[ApiController]` actions, JSON-reading or JSON-writing Minimal APIs, endpoints using `TypedResults`, and SignalR endpoints. To restore redirects, set `OnRedirectToLogin` and `OnRedirectToAccessDenied` to call `context.Response.Redirect(context.RedirectUri)` and return `Task.CompletedTask`.
 
-```bash
-dotnet dev-certs https --trust
+### Authorization metadata across hosting models (2026-12-asp.net-core-documentation)
+
+MVC with endpoint routing, SignalR hub methods, and Blazor's `AuthorizeView` and `AuthorizeRouteView` now apply `IAuthorizeData`, `AuthorizationPolicy`, and `IAuthorizationRequirementData` metadata consistently. Custom integrations can call `AuthorizationPolicy.CombineAsync(policyProvider, metadata)` with an `IEnumerable<object>`. An attribute implementing both interfaces contributes once.
+
+### TLS channel binding (2026-12-asp.net-core-documentation)
+
+Kestrel Negotiate authentication now uses the TLS endpoint binding for Kerberos or NTLM when it is available. App authentication code can read it with `tls.TryGetChannelBindingBytes(ChannelBindingKind.Endpoint, out var binding)` on `ITlsConnectionFeature`. On HTTP.sys, `HttpAuthenticationHardeningLevel` controls exposure and enforcement. `Legacy` disables both, `Medium` (the default) exposes the token and validates it when supplied, and `Strict` requires a token for authenticated requests and fails startup if the OS cannot apply the setting.
+
+### Experimental device-bound sessions (2026-12-asp.net-core-documentation)
+
+Install the experimental `Microsoft.AspNetCore.Authentication.DeviceBoundSessions` package and layer it over a cookie scheme. Supported browsers then prove possession of a device key to refresh the short-lived session cookie.
+
+```csharp
+builder.Services.AddAuthentication("Application")
+    .AddCookie("Application")
+    .AddDeviceBoundSession("Application", options =>
+        options.ShortLivedCookieExpiration = TimeSpan.FromMinutes(10));
 ```
 
-## Memory pools
+### Automatic antiforgery middleware in Blazor Web Apps (2026-12-asp.net-core-documentation)
 
-### Preserve idle-block eviction in custom factories
+CSRF protection middleware is injected by default, so an explicit `app.UseAntiforgery()` is generally optional and the Blazor Web App template omits it.
 
-Dependency injection now provides an `IMemoryPoolFactory<byte>` whose `Create`
-method returns pools that automatically evict idle blocks (since 10.0).
-Replacing the registered factory also replaces this behavior: a custom factory
-must implement eviction itself if it is required.
+## HTTP response streaming and compression
 
-## HTTP.sys queue access
+### Blazor WebAssembly HTTP response streams (10.0)
 
-### Set security when creating a request queue
+Browser response streaming is enabled by default, so `ReadAsStreamAsync()` can return a `BrowserHttpReadStream` that supports only asynchronous I/O. For code that needs synchronous reads, use `request.SetBrowserResponseStreamingEnabled(false)` per request, or disable streaming globally with `<WasmEnableStreamingResponse>false</WasmEnableStreamingResponse>` or `DOTNET_WASM_ENABLE_STREAMING_RESPONSE=0`.
 
-Assign a `GenericSecurityDescriptor` to
-`HttpSysOptions.RequestQueueSecurityDescriptor` to grant or deny request-queue
-access to users and groups (since 10.0). The descriptor is used only when
-HTTP.sys creates a new queue. It cannot modify the security of an existing
-queue, so ensure queue ownership and creation order are explicit.
+### Zstandard in HTTP compression middleware (2026-12-asp.net-core-documentation)
+
+Zstandard (`zstd`) is enabled by default in both response compression and request decompression when the respective middleware is used. Configure the response provider's quality through `ZstandardCompressionProviderOptions`.
+
+```csharp
+builder.Services.Configure<ZstandardCompressionProviderOptions>(options =>
+    options.CompressionOptions = new ZstandardCompressionOptions { Quality = 6 });
+```
+
+### Response compression cache variation (2026-12-asp.net-core-documentation)
+
+Response-compression middleware now emits `Vary: Accept-Encoding` even when it sends an uncompressed response.
+
+## Kestrel and HTTP.sys
+
+### Kestrel TLS handshake diagnostics (2026-12-asp.net-core-documentation)
+
+Read `ITlsHandshakeFeature.Exception` after the handshake fails to inspect the underlying failure. Replace obsolete `TlsClientHelloBytesCallback` configuration with `listenOptions.UseTlsClientHelloListener((connection, bytes) => Console.WriteLine(bytes.Length));` before `listenOptions.UseHttps()`.
+
+### Kestrel trailer header timeouts (2026-12-asp.net-core-documentation)
+
+`options.Limits.RequestHeadersTimeout` now also applies while Kestrel waits for fragmented HTTP/2 or HTTP/3 trailer headers to complete.
+
+### HTTP.sys request queue permissions (10.0)
+
+Set `HttpSysOptions.RequestQueueSecurityDescriptor` to a `GenericSecurityDescriptor` to control access when creating a request queue. Existing queues retain their security descriptors.
+
+## Memory pools and caching
+
+### Evicting memory pools through dependency injection (10.0)
+
+Inject `IMemoryPoolFactory<byte>` and call `factory.Create()` to get an application memory pool with automatic eviction. A replacement registered as `IMemoryPoolFactory<byte>` must implement its own eviction if needed.
+
+### Dynamic output-cache policies (2026-12-asp.net-core-documentation)
+
+Implement `IOutputCachePolicyProvider` to select base and named policies dynamically. `GetBasePolicies()` returns `IReadOnlyList<IOutputCachePolicy>` and `GetPolicyAsync(string policyName)` returns `ValueTask<IOutputCachePolicy?>`.
+
+### Cached Razor component subtrees (2026-12-asp.net-core-documentation)
+
+`CacheView` caches rendered HTML during static SSR, so a cache hit skips construction and lifecycle execution of the children inside it.
+
+```razor
+<CacheView VaryByQuery="category" ExpiresAfter="TimeSpan.FromMinutes(5)">
+    <ProductList Category="@Category" />
+</CacheView>
+```

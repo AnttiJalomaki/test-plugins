@@ -1,197 +1,175 @@
 # Administration, Import, Backup, and Clusters
 
-## Database creation and seeding
+## Cluster discovery, placement, and replication
 
-### Seed option contract (2025.06)
+### Cluster discovery settings
 
-Cypher 25 removes `seedCredentials`; obtain cloud-seed credentials through the
-cloud provider's built-in mechanism. Replace `existingDataSeedInstance` with
-`existingDataSeedServer`, and use `seedSourceDatabase` to filter the restored
-backup artifacts. `existingData` is deprecated and is now optional.
+Use `server.cluster.advertised_address` to supply endpoints to the discovery resolver, and use `server.cluster.listen_address` for the bind address. The `server.discovery.advertised_address` and `server.discovery.listen_address` settings are removed, while the two old v2 setting names still work during migration from 5.26.
 
-`CREATE DATABASE` accepts Java `Long` parameters as well as `Int` parameters.
+- Update `dbms.cluster.discovery.v2.endpoints` to `dbms.cluster.endpoints`.
+- Update `dbms.kubernetes.discovery.v2.service_port_name` to `dbms.kubernetes.discovery.service_port_name`.
+- Remove the old v1 keys `dbms.cluster.discovery.log_level`, `dbms.cluster.discovery.type`, `dbms.cluster.discovery.endpoints`, `dbms.cluster.discovery.version`, and `dbms.kubernetes.service_port_name`.
+
+### Server tags for placement and catch-up
+
+Use `initial.server.tags` in place of `server.groups` and `db.cluster.raft.leader_transfer.priority_tag` in place of `db.cluster.raft.leader_transfer.priority_group`. Rename the catch-up setting to `server.cluster.catchup.connect_randomly_to_server_tags` and switch the `connect-randomly-to-server-group` and `connect-randomly-within-server-group` strategies to `connect-randomly-to-server-tags` and `connect-randomly-within-server-tags`, respectively.
+
+### Wildcard database placement filters
+
+In 2025.12 Enterprise Edition, `initial.server.allowed_databases` and `initial.server.denied_databases` accept wildcard database-name patterns and reduce their minimum length from three characters to one. For example, `initial.server.allowed_databases=sales*` allows names that start with `sales`.
+
+### Property-shard replica allocation
+
+In 2025.12 with Cypher 25, `dbms.setDefaultAllocationNumbers()` accepts a `propertyShardReplicas` argument. Read the setting from the `propertyShardReplicas` field returned by `dbms.showTopologyGraphConfig()`.
+
+## Database creation and seed providers
+
+### Long parameters in database creation (2025.06)
+
+Cypher 25 accepts Java `Long` values in parameters to `CREATE DATABASE`.
+
+### Database seeding options (2025.06)
+
+On 5.26, `existingDataSeedInstance` and `seedCredentials` are deprecated, with `existingDataSeedServer` and `CloudSeedProvider` as their respective migrations.
+
+In Cypher 25, both legacy options are removed. Use `existingDataSeedServer` in place of `existingDataSeedInstance`, and use the cloud provider’s credential mechanism in place of `seedCredentials`. The new `seedSourceDatabase` option filters backup artifacts by source database. `existingData` is optional, deprecated, and ignored.
+
+### S3 seed provider migration
+
+Starting with 5.26, replace `S3SeedProvider` with `CloudSeedProvider` in custom `dbms.databases.seed_from_uri_providers` lists.
+
+### Local file seed URIs
+
+Use `FileSeedProvider` for `file:` seed URIs in both Cypher 5 and Cypher 25. Version 2025.01 removes support for that scheme from `URLConnectionSeedProvider`.
+
+### Server seed provider configuration
+
+In 2026.04 Enterprise Edition, `dbms.databases.seed_from_uri_providers` accepts `ServerSeedProvider` for cluster-local seed URIs. [Server seed provider configuration](https://neo4j.com/docs/operations-manual/current/database-administration/standard-databases/seed-from-uri/#server-seed-provider)
 
 ### Cluster-local seeds for sharded property databases (2026.04.0)
 
-Seed a sharded property database from artifacts in cluster members' seed
-repository folders by passing `server://` locations in `seedUri`:
+When creating a sharded property database, `CREATE DATABASE` can seed from artifacts in the cluster members’ seeds repositories. Set `seedUri` in the database options to a list of server URIs, for example `OPTIONS {seedUri: ['server://server-1/', 'server://server-2/']}`.
 
-```cypher
-CREATE DATABASE spd OPTIONS {
-  seedUri: ["server://server-1/", "server://server-2/"]
-}
+## Database references and administration results
+
+### Dotted graph references (2025.06)
+
+Cypher 25 uses a single symbolic name such as `compdb.constituent` across administration commands, parameters, procedures, and functions. The prefix identifies a composite when that database exists, and a composite name that itself contains dots can be passed directly as in `USE graph.byName("composite.with.dot.constituent")`.
+
+### Ambiguous graph names (2025.06)
+
+Both Cypher versions reject colliding database, alias, and constituent names with `Graph reference already exists`. For example, a local alias named `comp.alias` collides with the constituent `alias` in the composite `comp`.
+
+### Home databases and local constituents (2025.06)
+
+Both Cypher versions disallow local constituents as user home databases. Use the associated composite database to access a constituent that targets a database on the same DBMS.
+
+### Transaction inspection output (2025.06)
+
+In Cypher 25, `SHOW TRANSACTIONS` returns `startTime` and `currentQueryStartTime` as `ZONED DATETIME` values. Read unavailable values as `null` in `clientAddress`, `outerTransactionId`, `currentQuery`, `currentQueryId`, `parameters`, `planner`, `runtime`, `indexes`, `currentQueryStartTime`, `currentQueryElapsedTime`, `currentQueryCpuTime`, `currentQueryIdleTime`, and `currentQueryStatus`.
+
+### Cluster state from `WAIT` (2025.06)
+
+In Cypher 25, read the cluster state from result notifications when running an administration command with `WAIT`.
+
+## Import schemas, IDs, and data types
+
+### Preview graph types during full import (2026.05.0)
+
+A schema file passed to `neo4j-admin database import full --schema` can now contain the preview statement `ALTER CURRENT GRAPH TYPE SET {…}`.
+
+```bash
+neo4j-admin database import full --nodes=nodes.csv --schema=schema.cypher graph
 ```
 
-### Seed-provider migrations
+### Graph-type changes during incremental import (2026.06.0)
 
-Use `CloudSeedProvider` instead of `S3SeedProvider` from 5.26. For filesystem
-seeds, use `FileSeedProvider`; `URLConnectionSeedProvider` no longer supports
-`file` locations in either Cypher 5 or Cypher 25.
+A schema file passed to `neo4j-admin database import incremental --schema` can now use `ALTER CURRENT GRAPH TYPE` with `ADD`, `DROP`, or `ALTER`.
 
-## Backup and copy operations
+### Integer composite IDs during import (2026.04.0)
 
-### Produce compressed backup-format output (2026.04.0)
+`neo4j-admin database import` now supports `--id-type=INTEGER` for identities made up of multiple columns. Composite IDs previously had to use `STRING`.
 
-`neo4j-admin database copy` and `neo4j-admin database import` accept
-`--compress` when output uses `--target-format=backup`.
+### Vector delimiter restrictions (2026.06.0)
 
-### Depend on the documented inspection order (2026.04.0)
+For `neo4j-admin database import`, choose a `--vector-delimiter` character distinct from both `--delimiter` and `--quote`.
 
-`neo4j-admin backup inspect` sorts by append index. Entries sharing an append
-index are ordered by time. Automation may use that ordering contract.
+### Parquet vector import (2026.06.0)
 
-### Bound copy memory by the whole operation
+The database importer can read vector values directly from native Parquet list columns.
 
-Since 2025.01, `neo4j-admin database copy --from-pagecache=<size>` limits
-off-heap memory across both reads and writes, rather than only the source read
-cache. Prefer the clearer equivalent:
+### Parquet interval import (2026.07.0)
 
-```text
---max-off-heap-memory=<size>
-```
+`neo4j-admin database import` converts Parquet `INTERVAL` values to Cypher `DURATION` values.
 
-### Filter user metadata in backups
+### Empty Parquet row groups (2026.07.0)
 
-Since 2025.10, include only named users and their role assignments with:
+In 2026.07.0, `neo4j-admin database import` accepts Parquet files containing row groups with zero rows. The fix is available on the 5.26 line starting with 5.26.28. [5.26.28 release notes](https://neo4j.com/release-notes/database/neo4j-5-26-28/)
 
-```text
---include-metadata=users=alice,bob
-```
+### Default import bad-entry tolerance
 
-### Use current backup and migration commands
+Starting in 2025.12, `neo4j-admin database import full` and `incremental` default `--bad-tolerance` to `-1`, which means unlimited. Use `--bad-tolerance=1000` to keep the previous limit.
 
-Replace deprecated invocations as follows:
+### Import progress log paths
 
-```text
-neo4j-admin database aggregate-backup -> neo4j-admin backup aggregate
-neo4j-admin database migrate --page-cache -> --max-off-heap-memory
-```
+When collecting import logs from releases before 2026.03, look for `server/logs/neo4j-admin-import-yyyy-MM-dd.HH.mm.ss.log`.
 
-## Import workflows
+In 2026.03, `neo4j-admin database import` switched to `server/data/imports/dbname-yyyy-MM-dd.HH.mm.ss/import.log` for each import. In 2026.04, the command moved the per-import directory back under `server/logs/`.
 
-### Preserve integer composite identities (2026.04.0)
+## Copy, backup, restore, and migration commands
 
-Multi-column identities in `neo4j-admin import` may use `INTEGER` ID types;
-they no longer need to be coerced to `STRING`.
+### Off-heap memory limit for database copy
 
-### Apply graph types through import schemas
+Starting in 2025.01, Enterprise Edition's `neo4j-admin database copy` accepts `--max-off-heap-memory=<size>` to cap off-heap memory for both reads and writes. The old `--from-pagecache` option now applies the same cap across the copy.
 
-In 2026.05.0, full import accepts the preview command
-`ALTER CURRENT GRAPH TYPE SET {…}` through `neo4j-admin database import full
---schema`.
+### Compressed backup output (2026.04.0)
 
-In 2026.06.0, incremental import additionally accepts `ALTER CURRENT GRAPH
-TYPE ADD/DROP/ALTER {…}` through `--schema`.
+Use `--target-format=backup --compress` with `neo4j-admin database copy` or `neo4j-admin database import` to write compressed backup artifacts.
 
-### Parse vector input safely (2026.06.0)
+### Backup inspection ordering (2026.04.0)
 
-The `--vector-delimiter` character must differ from both `--delimiter` and
-`--quote`. The importer can also read vectors directly from native Parquet
-list types.
+`neo4j-admin backup inspect` orders results by append index and uses time to break ties.
 
-### Set bad-entry tolerance explicitly
+### Backup chain selection during restore (2026.07.0)
 
-Since 2025.12, full and incremental import default `--bad-tolerance` to `-1`,
-meaning unlimited. Set a finite value when the operation must abort after a
-bounded number of bad entries.
+When restoring from a folder, `neo4j-admin database restore` selects the most recent valid backup chain even if the newest artifact is an orphaned differential backup.
 
-### Locate import-progress logs by release
+### User filtering in backup metadata
 
-The log layout changed twice:
+Starting in 2025.10 Enterprise Edition, pass `--include-metadata=users=alice,bob` to `neo4j-admin database backup` to include only those users and their role assignments in the backup metadata.
 
-- In 2026.03, progress moved from
-  `server/logs/neo4j-admin-import-yyyy-MM-dd.HH.mm.ss.log` to
-  `server/data/imports/dbname-yyyy-MM-dd.HH.mm.ss/import.log`.
-- In 2026.04, the generated import-information directory moved back beneath
-  `server/logs/`.
+### Helm backup endpoint
 
-Discover the effective path instead of hard-coding the oldest flat filename.
+In the `neo4j/neo4j-admin` Helm chart, configure the S3-compatible endpoint with `s3Endpoint`. The legacy MinIO endpoint configuration for connections without TLS is deprecated as of 5.26.
 
-## Graph types and schema administration
+### Backup aggregation command
 
-### Use graph types in production (2026.06.0)
+Use `neo4j-admin backup aggregate` in place of the Enterprise command `neo4j-admin database aggregate-backup`, deprecated as of 2025.01.
 
-`GRAPH TYPE` is generally available for schema definition, enforcement, and
-validation. To obtain graph-shaped inspection output, use:
+### Database migration memory option
 
-```cypher
-SHOW CURRENT GRAPH TYPE AS GRAPH
-```
+Use `--max-off-heap-memory` with `neo4j-admin database migrate`. The migration command's `--page-cache` option is deprecated as of 2025.04.
 
-The result contains lists of virtual nodes and relationships rather than the
-string representation.
+## Fleet Manager and Ops Manager
 
-### Inspect and create constraints in Cypher 25 (2025.06)
+### Fleet Manager discovery (2026.05.0)
 
-`SHOW [NODE|RELATIONSHIP] PROPERTY UNIQUENESS CONSTRAINTS` is accepted, and
-`PROPERTY` is optional. Returned type names are
-`NODE_PROPERTY_UNIQUENESS` and `RELATIONSHIP_PROPERTY_UNIQUENESS`.
+Run `neo4j-admin fleet discover` to list running deployments on the local network. The fleet tooling can also bulk-register discovered servers with Fleet Manager so they appear in the Aura Console.
 
-Do not supply `indexProvider` to index or constraint creation commands; that
-option has been removed.
+### Enterprise Fleet Management packaging (2026.04.0)
 
-## Cluster allocation and topology
+Enterprise Fleet Management is included in the DBMS itself. Its separate bundle has been removed from the DBMS package.
 
-### Configure property-shard replicas
+### Ops Manager upgrade support (2026.04.0)
 
-In Cypher 25 from 2025.12,
-`dbms.setDefaultAllocationNumbers()` accepts `propertyShardReplicas`.
-`dbms.showTopologyGraphConfig()` returns the same field.
+The bundled Ops Manager 1.15.1 supports any-to-any DBMS upgrades.
 
-### Partition concurrent writes before they begin (2026.06.0)
+## Change data capture
 
-`CALL { … } IN CONCURRENT TRANSACTIONS` supports `DISJOINT BY`. Use it when
-rows can be partitioned into disjoint write sets: scheduling occurs before
-transactions begin, preventing lock contention and deadlocks in workloads
-such as merges under unique constraints and relationship creation.
+### CDC procedure namespace
 
-### Move server groups to tags
+The legacy `cdc.current()`, `cdc.earliest()`, and `cdc.query()` procedures are deprecated as of 5.17. Use `db.cdc.current()`, `db.cdc.earliest()`, and `db.cdc.query()`.
 
-Replace catch-up strategies `connect-randomly-to-server-group` and
-`connect-randomly-within-server-group` with their `*-server-tags` forms.
-Move the related settings:
+### CDC commit time (2026.06.0)
 
-```text
-db.cluster.raft.leader_transfer.priority_group
-  -> db.cluster.raft.leader_transfer.priority_tag
-server.cluster.catchup.connect_randomly_to_server_group
-  -> server.cluster.catchup.connect_randomly_to_server_tags
-server.groups
-  -> initial.server.tags
-```
-
-## Fleet and operations management
-
-### Discover and register local servers (2026.05.0)
-
-The server includes local-network discovery. Run `neo4j-admin fleet discover`
-to list deployments, then use `neo4j-admin` bulk registration to register them
-with Fleet Manager for Aura Console display.
-
-Enterprise Fleet Management is no longer bundled with the DBMS package as of
-2026.04.0 because it is included in Neo4j. Enterprise also includes Neo4j Ops
-Manager 1.15.1, which supports any-to-any Neo4j upgrades.
-
-### Use Cypher Shell system information on Infinigraph
-
-Cypher Shell `:sysinfo` supports Infinigraph deployments as of 2026.05.0.
-
-## Administrative result contracts
-
-### Handle typed and notification results (2025.06)
-
-In Cypher 25, `SHOW TRANSACTIONS.startTime` and
-`currentQueryStartTime` are `ZONED DATETIME`, not `STRING`. Unavailable values
-in several transaction columns are `null`.
-
-Administration commands using `WAIT` report cluster state as notifications,
-not result rows. Revoking a privilege that cannot exist now raises an error.
-
-### Track CDC commit time (2026.06.0)
-
-`db.cdc.current()` returns `txCommitTime` alongside the transaction identifier,
-allowing a CDC client to retrieve its most recent transaction's commit time.
-
-Use the `db.cdc.*` namespace. The beta `cdc.current()`, `cdc.earliest()`, and
-`cdc.query()` procedures are deprecated in favor of `db.cdc.current()`,
-`db.cdc.earliest()`, and `db.cdc.query()`.
+`db.cdc.current()` now returns `txCommitTime` with the identifier so clients can read the most recent transaction's commit time.

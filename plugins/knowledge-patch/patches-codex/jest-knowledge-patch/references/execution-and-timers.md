@@ -1,140 +1,133 @@
 # Execution and timers
 
-Use this reference for unhandled rejections, retries, asynchronous setup, fake
-timers, global cleanup, leak detection, and worker exit behavior.
+## Setup, rejection handling, and retries
 
-## Unhandled rejection timing
+### Asynchronous setup after environment initialization
 
-Jest waits one extra event-loop turn before treating a rejected promise as
-unhandled. This avoids failures when code attaches a handler asynchronously.
+Source: `30-guide`.
 
-Set:
+Files in `setupFilesAfterEnv` can export an async function in CommonJS or use top-level `await` in ESM.
 
 ```js
-export default {
-  waitForUnhandledRejections: false,
+// setup-after-env.cjs
+module.exports = async () => {
+  globalThis.testValue = await Promise.resolve('ready');
 };
 ```
 
-to restore earlier timing when the extra turn is unacceptable. Before opting
-out, determine whether the suite relies on a legitimately delayed handler or
-is hiding a rejection that should be awaited.
+### Late promise rejection handlers
 
-## Configurable retries
+Source: `30-guide`.
 
-`jest.retryTimes()` accepts a delay between attempts:
+`waitForUnhandledRejections` gives Jest an extra turn of the event loop to observe a late rejection handler before failing the test. Set it to `false` to skip the wait.
 
-```js
-jest.retryTimes(3, {waitBeforeRetry: 1000});
-```
+### Retrying an entire describe block
 
-It can also retry a failure immediately instead of waiting until the rest of
-the suite completes:
+Source: `changelog`.
 
-```js
-jest.retryTimes(3, {retryImmediately: true});
-```
+Set `jest.retryTimes(2, {entireDescribe: true})` inside a `describe` block to retry the group when one of its tests fails.
 
-Choose one according to the system under test. A delay can help with external
-readiness; immediate retry shortens feedback but changes when repeated setup
-and teardown occur relative to other tests.
+## Fake timers
 
-## Animation-frame timers
+### Fake-timer advancement
 
-Modern fake timers expose `jest.advanceTimersToFrame()`. It advances by the
-amount needed to run callbacks currently scheduled with
-`requestAnimationFrame`:
+Source: `30.1-30.3`.
+
+Use `jest.setTimerTickMode` to control how fake timers advance.
+
+### Temporal in fake timers
+
+Source: `30.4.0`.
+
+`jest.advanceTimersByTime()` and `jest.advanceTimersByTimeAsync()` accept a `Temporal.Duration`. Both `jest.setSystemTime()` and the `now` option in `jest.useFakeTimers()` accept a `Temporal.Instant` or `Temporal.ZonedDateTime`, and fake timers can control `Temporal.Now` methods.
 
 ```js
-jest.useFakeTimers();
-requestAnimationFrame(callback);
-jest.advanceTimersToFrame();
-expect(callback).toHaveBeenCalled();
-```
-
-Use it instead of guessing a frame duration with `advanceTimersByTime()`.
-
-## Fake-timer tick modes
-
-`jest-fake-timers` provides `setTimerTickMode` to configure how fake timers
-advance. When an integration owns a fake-timer instance, set the intended tick
-mode explicitly and test microtask and timer ordering around each advancement.
-
-## Temporal-aware fake timers
-
-The timer APIs added in `30.4.0` accept Temporal values:
-
-- `advanceTimersByTime()` and its async variant accept `Temporal.Duration`;
-- `setSystemTime()` accepts `Temporal.Instant` and
-  `Temporal.ZonedDateTime`;
-- `useFakeTimers({now})` accepts `Temporal.Instant` and
-  `Temporal.ZonedDateTime`;
-- fake timers can fake `Temporal.Now.*`.
-
-For example:
-
-```js
-jest.useFakeTimers({
-  now: Temporal.Instant.from('2026-01-01T00:00:00Z'),
-});
+jest.useFakeTimers({now: Temporal.Instant.from('2026-05-07T00:00:00Z')});
 jest.advanceTimersByTime(Temporal.Duration.from({seconds: 1}));
 ```
 
-Prefer Temporal values when the application contract is Temporal-based; keep
-numeric millisecond tests for numeric APIs.
+## Worker lifecycle
 
-## Asynchronous environment setup
+### Restarting workers after each task (30.0.5)
 
-Modules in `setupFilesAfterEnv` may export an asynchronous function or use
-top-level `await`, matching asynchronous `setupFiles` behavior.
+Source: `30.0.0`.
 
-Await initialization fully and surface setup rejection directly. Do not start
-detached work that can race with the first test.
+Set `workerIdleMemoryLimit: 0` to restart worker child processes after every completed task.
 
-## Global cleanup mode
+### Worker shutdown timeout
 
-Globals cleanup defaults to `'soft'`, which reports potential leaks without
-fully cleaning them. Resolve the warnings, then opt into cleanup:
+Source: `30.4.0`.
+
+Set `workerGracefulExitTimeout` in the Jest configuration to control how long workers have to exit before Jest force-kills them.
+
+## Table-driven titles
+
+### Test-case numbering in titles
+
+Source: `30.0.0`.
+
+In printf-style `test.each` titles, `%$` inserts the one-based test-case number.
 
 ```js
-export default {
-  testEnvironmentOptions: {
-    globalsCleanup: 'on',
-  },
-};
+test.each([[2, 4], [3, 9]])('case %$: square of %i', (value, square) => {
+  expect(value ** 2).toBe(square);
+});
 ```
 
-Use `'off'` to disable the mode. Protect intentional shared globals with
-`protectProperties` from `jest-util`; do not protect incidental leaks simply
-to silence warnings.
+### Literal column names in table-driven tests (`main`)
 
-## Leak-detector garbage collection
+Source: `changelog`.
 
-In the `30.1-30.3` update, `jest-leak-detector` gains control over how
-aggressively it runs garbage collection while generating V8 heap snapshots.
-Tune this when snapshot generation cost or collection behavior affects leak
-diagnostics, and keep the setting isolated from normal application GC policy.
+`$variable` title interpolation treats regex metacharacters in column names literally. For example, `test.each([{'count(*)': 2}])('count is $count(*)', row => expect(row['count(*)']).toBe(2))` works with a column named `count(*)`.
 
-## Worker shutdown timeout
+## Reporters and result formatting
 
-`workerGracefulExitTimeout` specifies how long a worker may exit gracefully
-before Jest force-kills it.
+### Test-case start timestamps
 
-Use a longer value for known asynchronous teardown that cannot complete within
-the default window. A forced exit still warrants checking open handles,
-unclosed servers, pending timers, and incomplete setup or teardown.
+Source: `30.0.0`.
 
-## Execution checklist
+A reporter's `onTestCaseResult` hook receives the test case's start timestamp in `testCaseResult.startedAt`.
 
-- Await promises that are logically part of a test.
-- Decide deliberately whether to keep the extra rejection turn.
-- Choose delayed or immediate retry based on fixture behavior.
-- Use frame advancement for animation-frame callbacks.
-- Verify microtask ordering when changing timer tick modes.
-- Exercise synchronous and asynchronous timer advancement.
-- Use the correct Temporal type for duration versus clock time.
-- Await `setupFilesAfterEnv` initialization.
-- Fix global leak warnings before enabling cleanup.
-- Protect only deliberate globals.
-- Tune leak-detector GC only for heap-snapshot diagnostics.
-- Investigate open handles before extending worker exit time.
+### Error causes in JSON failures
+
+Source: `30.4.0`.
+
+Both `jest-circus` and `jest-jasmine2` include `Error.cause` in the JSON test results' `failureMessages` output.
+
+### Structured retry and unhandled errors
+
+Source: `changelog`.
+
+Reporter integrations can use `AssertionResult.retryMessages`, `Circus.RunResult.unhandledErrorsDetailed`, and `formatErrorStack` from `jest-message-util` to render nested causes and aggregate errors. The inner errors of an `AggregateError` also appear in `failureMessages`, `retryReasons`, and `unhandledErrors`.
+
+### Snapshot paths in custom reporters
+
+Source: `changelog`.
+
+Failure details passed to custom reporters now include the path to an external snapshot file for external snapshot failures.
+
+### Console logs in verbose reporter results
+
+Source: `changelog`.
+
+Custom reporters can read buffered console output from `TestResult.console` with `verbose` enabled.
+
+### BigInt in JSON output and test titles
+
+Source: `changelog`.
+
+Jest serializes BigInt values such as `4n` as strings like `"4n"` in JSON test results and when formatting `%j` titles, including when a BigInt is nested in an object.
+
+## Custom runners
+
+### Custom runner options in 30.4.1
+
+Source: `30.4.0`.
+
+Set `runner` to a tuple containing the runner path and an options object to pass options to a custom runner.
+
+```js
+module.exports = {
+  runner: ['./custom-runner.cjs', {}],
+};
+```

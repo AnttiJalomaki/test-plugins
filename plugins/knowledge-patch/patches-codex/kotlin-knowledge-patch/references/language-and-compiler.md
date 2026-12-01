@@ -1,123 +1,210 @@
 # Language and compiler
 
-## Context parameters and resolution (`2.2-language-guide`, `2.3-tooling-guide`)
+[Skill index](../SKILL.md)
 
-### Declaration constraints
+## Context, properties, and destructuring
 
-Context parameters may appear only on functions and whole properties, not classes or constructors. A contextual property cannot have a backing field, initializer, or delegate and therefore needs an accessor. Name a value `_` when it should participate in context lookup without being referenced directly.
+### Context parameters and receiver migration
+
+(2.4.0) Context parameters are stable in Kotlin 2.4.0 and no longer require the preview compiler flag at language version 2.4.
+
+(2.3-tooling-guide) Kotlin 2.3.20 removes support for experimental context receivers. Migrate the declarations to context parameters. [Guide](https://kotlinlang.org/docs/whatsnew2320.html#breaking-changes-and-deprecations)
+
+(2.2-language-guide) Enable `-Xcontext-parameters` and remove `-Xcontext-receivers` because the flags are mutually exclusive. Use `with` to supply a nearer receiver when two compatible values at the same scope make a call ambiguous. [Guide](https://kotlinlang.org/docs/whatsnew22.html#preview-of-context-parameters) · [KEEP](https://github.com/Kotlin/KEEP/blob/context-parameters/proposals/context-parameters.md#extended-resolution-algorithm)
 
 ```kotlin
-context(users: UserRepository)
-val firstUser: User? get() = users.getById(1)
+context(prefix: String)
+fun label(name: String): String = "$prefix$name"
+
+fun main() {
+    println(with("Hi, ") { label("Ada") })
+}
 ```
 
-Context function types contain types but not parameter names. Values inside their lambdas are anonymous and retrievable with `implicit<T>()`:
+### Contextual properties (2.2-language-guide)
+
+Declare context parameters on the whole property and implement it with explicit, computed accessors. Contextual properties disallow backing fields, initializers, and delegation. [KEEP](https://github.com/Kotlin/KEEP/blob/context-parameters/proposals/context-parameters.md#declarations-with-context-parameters)
+
+### Context-parameter overload resolution (2.3-tooling-guide)
+
+A context parameter no longer makes an overload more specific in Kotlin 2.3.20. If two overloads differ only by context parameters, a call can become ambiguous when the required context is available, so give the overloads distinct names where needed. The standard library now provides six `kotlin.context` overloads, down from 22. [Guide](https://kotlinlang.org/docs/whatsnew2320.html#changes-to-overload-resolution-for-context-parameters)
+
+### Context-sensitive name lookup
+
+(2.2-language-guide) With `-Xcontext-sensitive-resolution`, an explicit return type, variable type, or parameter type can resolve an unqualified enum entry, as in `fun state(): State = READY` for `enum class State { READY }`. The preview also uses the subject of `when` and type information for sealed hierarchy checks and casts, and it excludes functions, parameterized properties, and extension properties. [Guide](https://kotlinlang.org/docs/whatsnew22.html#preview-of-context-sensitive-resolution)
+
+(2.3-language-guide) The experimental lookup now includes sealed and enclosing supertypes of the contextual type. The compiler warns if context-sensitive lookup makes a type operator or equality check ambiguous, for example when an imported class clashes with a contextual name. [Release guide](https://kotlinlang.org/docs/whatsnew23.html#changes-to-context-sensitive-resolution)
+
+### Explicit backing fields
+
+(2.4.0) Explicit backing fields are stable in Kotlin 2.4.0 and no longer require the preview compiler flag at language version 2.4.
+
+(2.3-language-guide) Enable `-Xexplicit-backing-fields` to give a property a backing field with a more specific type than its public type. Within the backing field's private scope, Kotlin smart-casts property access to the field's type. [Release guide](https://kotlinlang.org/docs/whatsnew23.html#explicit-backing-fields)
 
 ```kotlin
-fun <R> withLogger(logger: Logger, block: context(Logger) () -> R): R = block(logger)
-val task: context(Logger) () -> Unit = { implicit<Logger>().log("ready") }
+val names: List<String>
+    field = mutableListOf<String>()
+
+fun addName(name: String) {
+    names.add(name)
+}
 ```
-
-Lookup must find exactly one compatible value at the nearest scope level. Same-level matches are ambiguous, and `@DslMarker` restrictions apply to context parameters. A contextual overload is no longer considered more specific than an otherwise matching non-contextual overload; a call can become ambiguous and shadowed declarations receive warnings.
-
-A callable reference resolves and captures its context at creation, so its resulting function type has no context parameters. Reflection exposes captured declaration parameters as `KParameter.Kind.CONTEXT_PARAMETER`; on the JVM they precede an extension receiver and ordinary parameters.
-
-### Context-sensitive resolution
-
-With `-Xcontext-sensitive-resolution`, enum entries and sealed members may omit their qualifier where an expected type comes from a `when` subject, declaration, argument, return, type check, or cast. The lookup does not cover functions, parameterized properties, or extension properties. Its expanded form considers sealed and enclosing supertypes, but no unrelated supertype scopes, and warns when a clashing declaration makes a type operator or equality expression ambiguous.
-
-### Remove context receivers
-
-Context receivers are unsupported from Kotlin 2.3.20. Migrate declarations to context parameters rather than retaining their former experimental syntax.
-
-## Language behavior and opt-ins (`2.2-tooling-guide`, `2.3-language-guide`)
-
-### Suspend overloads and expression-bodied returns
-
-With language version 2.3, an untyped lambda chooses `() -> T` over a competing `suspend () -> T`; use `suspend { ... }` to select the suspend overload. Kotlin 2.2.20 can preview this with `-language-version 2.3`.
-
-An expression-bodied function may contain `return` when it has an explicit return type; omitting the explicit type is headed for deprecation. A lambda used as a parameter's default value still may not perform a non-local `return`.
-
-### Exhaustiveness, catches, and contracts
-
-Data-flow-based `when` exhaustiveness is stable: prior checks and early returns can eliminate cases without a redundant `else`. On the earlier preview, enable it with `-Xdata-flow-based-exhaustiveness`.
-
-`-Xallow-reified-type-in-catch` permits `catch (error: T)` for `reified T : Throwable`; it was experimental in Kotlin 2.2.20 and planned as a default for 2.4.
-
-Experimental extended contracts can assert generic types and appear in property accessors and selected operators with `-Xallow-contracts-on-more-functions`. `returnsNotNull()` uses `-Xallow-condition-implies-returns-contracts`; `condition holdsIn block` uses `-Xallow-holdsin-contract`; the latter two also require `ExperimentalExtendedContracts`.
-
-### Unused return values and backing fields
-
-`-Xreturn-value-checker=check` warns for discarded non-`Unit`, non-`Nothing` results in marked APIs and scopes; `full` treats project files as marked. Express intent with `@MustUseReturnValues`, `@IgnorableReturnValue`, or `val _ = call()`.
-
-With `-Xexplicit-backing-fields`, a public property can expose an interface while its backing field keeps a narrower implementation type. Code in the same private scope sees and can smart-cast to the implementation type.
 
 ### Name-based destructuring
 
-`-Xname-based-destructuring=only-syntax` enables explicit variable-to-property bindings while retaining ordinary positional destructuring. `name-mismatch` warns when data-class property and variable names differ. `complete` makes the parenthesized short form name-based and reserves square brackets for positional destructuring.
+(2.3-tooling-guide) Set `-Xname-based-destructuring=only-syntax` to enable explicit property matching while keeping existing parentheses positional. Use `name-mismatch` to warn about positional names that differ from data-class properties, or `complete` to make short-form parentheses match by name and use square brackets for positions. [Guide](https://kotlinlang.org/docs/whatsnew2320.html#name-based-destructuring)
 
-### Stable and supported language versions
+```kotlin
+data class User(val name: String, val email: String)
 
-Nested type aliases, data-flow exhaustiveness, and explicit-type expression-bodied returns are stable/default. Kotlin 2.2 rejects language versions 1.6 and 1.7 and warns for 1.8 and 1.9. Kotlin 2.3 rejects 1.8 everywhere and 1.9 on non-JVM targets, while JVM compilation retains 1.9 support.
+fun show(user: User) {
+    (val address = email, val username = name) = user
+    val [first, second] = user
+    println("$username <$address> ($first, $second)")
+}
+```
 
-The K1 compiler is deprecated; treat it only as migration infrastructure and move projects to K2. The compiler rejects `-language-version=1.6`; later compatibility changes also affect `-language-version=1.8` and `-language-version=1.9` as described above. Kotlin-to-Java direct actualization in multiplatform projects remains experimental even though it has been available since 2.1.0.
+(2026-09-jetbrains-kotlin-release-notes) Short-form name-based destructuring also works with multi-field value classes when name-based matching is enabled. The compiler removed the old multi-field `@JvmInline` form. [KT-86018](https://youtrack.jetbrains.com/issue/KT-86018) [KT-86849](https://youtrack.jetbrains.com/issue/KT-86849)
 
-## Diagnostics and type-system corrections
+### Collection literals and companion operators (2026-09-jetbrains-kotlin-release-notes)
 
-### Warning control
+With `-Xcollection-literals`, collection literals can resolve to an `of` operator in a companion block. The fallback to `List` applies only when the expected type is a supertype of `List`. [KT-85535](https://youtrack.jetbrains.com/issue/KT-85535) [KT-84295](https://youtrack.jetbrains.com/issue/KT-84295) [KT-86482](https://youtrack.jetbrains.com/issue/KT-86482)
 
-Use `-Xwarning-level=DIAGNOSTIC_NAME:(error|warning|disabled)` to override `-Werror`, `-nowarn`, or `-Wextra` for one diagnostic—for example, `-Werror -Xwarning-level=DEPRECATION:warning`. KGP diagnostics also follow Gradle `--warning-mode`: `fail` promotes warnings and `none` hides them; use `kotlin.internal.diagnostics.ignoreWarningMode=true` only for a deliberate exception.
+## Control flow, lambdas, and contracts
 
-### Visibility and type aliases
+### Nested type aliases and data-flow exhaustiveness
 
-K2 rejects expression types that expose types available only through indirect dependencies, declaration bounds less visible than their declarations, and non-private inline functions referring to private types or members. Add the direct dependency or align visibility; removing `inline` changes binary compatibility.
+(2.3-language-guide) Nested type aliases and data-flow-based exhaustiveness checks for `when` are stable in Kotlin 2.3.0. [Release guide](https://kotlinlang.org/docs/whatsnew23.html#stable-features)
 
-Constructor calls and supertypes through aliases whose expansion contains variance such as `out` are rejected; use the expanded type. `reified` on a type-alias parameter is also rejected. Nullable supertypes introduced through aliases and inference of reified parameters as intersection types are errors.
+(2.2-tooling-guide) Enable `-Xdata-flow-based-exhaustiveness` to let a `when` expression count cases ruled out by preceding checks and early returns. [Guide](https://kotlinlang.org/docs/whatsnew2220.html#data-flow-based-exhaustiveness-checks-for-when-expressions)
 
-### Inference and generic correctness
+```kotlin
+enum class Mode { ON, OFF }
 
-Kotlin 2.3.0 changed inferred type arguments that violate upper bounds from warnings to errors, including through type aliases. Kotlin 2.3.21 rolled that enforcement back, so code compiling there may still violate the future rule.
+fun enabled(mode: Mode): Boolean {
+    if (mode == Mode.OFF) return false
+    return when (mode) { Mode.ON -> true }
+}
+```
 
-Top-level lambdas now share call-argument lambda type checking, which can change reflection-visible generic signatures. Generic delegation to a Java implementation with a non-generic override is rejected instead of risking `ClassCastException`.
+### Negated type checks in when (2.3.0)
 
-`@JvmSerializableLambda` on `inline` or `crossinline` lambdas is an error because those lambdas are not serializable. Kotlin 2.2.21 also fixes false `NON_PUBLIC_CALL_FROM_PUBLIC_INLINE` diagnostics for `@PublishedApi` fun interfaces.
+Kotlin 2.3.10 fixes a `NoWhenBranchMatchedException` that could occur in a `when` with an `!is` check when a non-sealed class sits between types in the hierarchy. [KT-82841](https://youtrack.jetbrains.com/issue/KT-82841)
 
-## JVM interop, annotations, and reflection
+### Overloads for regular and suspend lambdas (2.2-tooling-guide)
 
-### Interface defaults and inline value classes
+In Kotlin 2.2.20, use `-language-version 2.3` to preview the new overload rule. For overloads `fun runBlock(block: () -> Int)` and `fun runBlock(block: suspend () -> Int)`, `runBlock { 42 }` selects the regular overload and `runBlock(suspend { 42 })` selects the suspend overload. [Guide](https://kotlinlang.org/docs/whatsnew2220.html#improved-overload-resolution-for-lambdas-with-suspend-function-types)
 
-Stable `-jvm-default` replaces `-Xjvm-default` and defaults to `enable`, emitting interface defaults, compatibility bridges, and `DefaultImpls`. `no-compatibility` emits only interface defaults; `disable` restores the old `DefaultImpls`-only layout.
+### Returns in expression-bodied functions (2.2-tooling-guide)
 
-`@JvmExposeBoxed` creates Java-callable boxed constructors or function variants involving inline value classes; `-Xjvm-expose-boxed` applies module-wide. Boxed value classes no longer pass `is`/`as` checks for `java.lang.Number` or `java.lang.Comparable` solely because the underlying primitive does.
+With `-language-version 2.3`, an explicitly typed expression-bodied function can return early, as in `fun label(s: String?): String = (s ?: return "unknown").trim()`. Add explicit return types to existing expression bodies that use a nonlocal return inside an inline lambda or a nested expression, since those implicit-type cases are deprecated at language version 2.3. [Guide](https://kotlinlang.org/docs/whatsnew2220.html#support-for-return-statements-in-expression-bodies-with-explicit-return-types)
 
-Java 25 classfile output is supported. The compiler recognizes Vert.x `io.vertx.codegen.annotations.Nullable` as warning-level nullness; use `-Xnullability-annotations=@io.vertx.codegen.annotations:strict` to make mismatches errors. JSpecify compiler support is finalized.
+### Reified exception types (2.2-tooling-guide)
 
-### Annotation propagation and metadata
+With `-Xallow-reified-type-in-catch`, an `inline fun <reified E : Throwable>` can use `catch (e: E)` to catch the exception type chosen by its caller. [Guide](https://kotlinlang.org/docs/whatsnew2220.html#support-for-reified-types-in-catch-clauses)
 
-`-Xannotation-target-all` enables `@all:Ann`, propagating an annotation to every applicable constructor parameter, property, field, accessor parameter, and JVM record component. `-Xannotation-default-target=param-property` targets `param` plus `property`, or `field` when no property target applies; select `first-only` for old behavior.
+### Contracts for generic types, accessors, and operators (2.2-tooling-guide)
 
-`-Xannotations-in-metadata` records declaration, accessor, receiver, backing/delegate field, and enum-entry annotations. Consumers use `Km*.annotations` with `@OptIn(ExperimentalAnnotationsInMetadata::class)` and should already tolerate the data.
+Add `-Xallow-contracts-on-more-functions` and opt in to `ExperimentalContracts` to use generic type assertions in contracts and to declare contracts in property accessors. The same flag enables contracts in `invoke`, `contains`, `rangeTo`, `rangeUntil`, `componentN`, `iterator`, `unaryPlus`, `unaryMinus`, `not`, `inc`, and `dec`. [Generic assertions](https://kotlinlang.org/docs/whatsnew2220.html#support-for-generics-in-contract-type-assertions) · [Accessors and operators](https://kotlinlang.org/docs/whatsnew2220.html#support-for-contracts-inside-property-accessors-and-specific-operator-functions)
 
-Annotated JVM lambdas now use `invokedynamic` through `LambdaMetafactory`, so reflection must not assume annotations live on a generated class. `-Xindy-allow-annotated-lambdas=false` temporarily restores class generation.
+### Contracts for conditionally non-null results (2.2-tooling-guide)
 
-### Corrected Java-facing behavior
+Enable `-Xallow-condition-implies-returns-contracts` and opt in to both `ExperimentalContracts` and `ExperimentalExtendedContracts`. A contract can tell the compiler that a nullable return type is non-null when the caller can prove a condition on an argument. [Guide](https://kotlinlang.org/docs/whatsnew2220.html#support-for-the-returnsnotnull-function-in-contracts)
 
-Kotlin getters, including those surfaced through Java subclasses or mapped types, no longer create Kotlin synthetic-property syntax; call the getter. Callable references to Java synthetic properties are revoked and should not be used.
+```kotlin
+import kotlin.contracts.*
 
-`kotlin.plugin.jpa` now combines `no-arg` and `all-open`, automatically opening `javax.persistence` and `jakarta.persistence` entities, embeddables, and mapped superclasses. Maven's `kotlin-maven-noarg` dependency also includes `kotlin-maven-allopen`.
+@OptIn(ExperimentalContracts::class, ExperimentalExtendedContracts::class)
+fun clean(value: String?): String? {
+    contract { (value != null) implies (returnsNotNull()) }
+    return value?.trim()
+}
+```
 
-Java declarations annotated `org.jetbrains.annotations.Unmodifiable` or `UnmodifiableView` yield read-only Kotlin collection types. Assigning them to mutable types warns in 2.3.20 and is scheduled to become an error in 2.5.0.
+### Conditions guaranteed inside lambdas (2.2-tooling-guide)
 
-## Scripting, compiler metadata, and patch repairs (`2.3.0`, `2.4.10`)
+Enable `-Xallow-holdsin-contract` and opt in to `ExperimentalContracts` and `ExperimentalExtendedContracts`. In `contract { condition holdsIn block }`, a caller's condition such as `input is String` is available for smart casts inside the lambda, provided the implementation enforces it on every invocation. [Guide](https://kotlinlang.org/docs/whatsnew2220.html#new-holdsin-keyword)
 
-The `kotlinc` REPL requires `-Xrepl`. JSR-223 remains tied to language version 1.9 and is not moving to K2; Maven `KotlinScriptMojo` and Ant support are deprecated. Kotlin 2.1.21 also restores dependency declarations in `.main.kts` after the 2.1.20 resolution regression.
+### Unused return value checker (2.3-language-guide)
 
-Kotlin 2.3.21 repairs `scriptCompilationClasspathFromContext`, scratch scripts with anonymous objects, destructuring code generation, and missing `ScriptDiagnostic` locations. It also adds `CompilerPluginData` to the `kotlinx-metadata` Km API.
+Enable the experimental checker with `-Xreturn-value-checker=check` to warn about discarded results from marked APIs, including much of the standard library, or use `-Xreturn-value-checker=full` to treat every file being compiled as marked. Mark classes with `@MustUseReturnValues` or files with `@file:MustUseReturnValues`, and exempt functions with `@IgnorableReturnValue`. [Release guide](https://kotlinlang.org/docs/whatsnew23.html#unused-return-value-checker)
 
-Kotlin 2.3.10 repairs compiler instability around enhanced Java nullability, overload resolution, `UInt` constants, JSpecify `@NullMarked` causing an `equals(Any?)` override conflict, `@NoInfer`, a Protobuf extension-registration race, and `NoWhenBranchMatchedException` from a `when` with a `!is` check and non-sealed intermediate class. Reflection fixes cover `KotlinReflectionInternalError` for `FunctionN.invoke` references or generic-supertype parameters and incorrect `KType` comparisons involving `Nothing`.
+```kotlin
+fun computeValue(): Int = 42
 
-Kotlin 2.4.10 fixes `IllegalStateException: No value for annotation parameter` for `const val` inside nested Java annotation-array arguments and propagates expected types into reified inline calls nested in lambda Elvis expressions. In `.main.kts`, it restores `@file:CompilerOptions("-jvm-target", ...)` and fixes imported-script extension resolution failures involving `FirResolvedTypeRef`.
+fun main() {
+    val _ = computeValue() // Discard this result explicitly.
+}
+```
 
-## Release practice
+## Type checking and API restrictions
 
-Since Kotlin 2.0, language releases conventionally use `2.x.0` about every six months and tooling releases `2.x.20` roughly three months later; bug-fix `2.x.yz` releases have no fixed schedule, and both release types may have several EAPs. Pin and inspect the actual project version rather than inferring behavior from cadence.
+### Projected type aliases in constructors and supertypes (2.2-language-guide)
+
+K2 rejects constructor calls and supertypes written through aliases that expand to projected types such as `Base<out Number>`. Use the original class with a valid type argument, such as `Base<Number>`, at the constructor or supertype site. [Compatibility guide](https://kotlinlang.org/docs/compatibility-guide-22.html#prohibit-constructor-call-and-inheritance-on-type-aliases-with-variance-in-expanded-types-in-k2)
+
+### Inaccessible type arguments in expressions (2.2-language-guide)
+
+K2 now reports an error for expression types with generic arguments the compiler cannot see through indirect dependencies. Put the defining dependency on the compilation classpath when a call exposes such a type. [Compatibility guide](https://kotlinlang.org/docs/compatibility-guide-22.html#prohibit-inaccessible-generic-types-from-indirect-dependencies)
+
+### Inferred upper-bound checks
+
+(2.3-language-guide) Kotlin 2.3.0 reports `UPPER_BOUND_VIOLATED` for implicit type arguments that violate upper bounds in type-alias cases. Check the inferred arguments against the expanded type's bounds when migrating affected calls. [Compatibility guide](https://kotlinlang.org/docs/compatibility-guide-23.html#report-upper-bound-constraint-violation-errors-for-inferred-types-with-typealiases)
+
+(2.3.0) Kotlin 2.3.21 postpones the compiler check named `DontIgnoreUpperBoundViolatedOnImplicitArguments`. [KT-85405](https://youtrack.jetbrains.com/issue/KT-85405)
+
+### Intersection types inferred for reified parameters (2.3-language-guide)
+
+The compiler now rejects an inferred intersection type for a `reified` type parameter. Supply an explicit type argument that satisfies the function's bounds. [Compatibility guide](https://kotlinlang.org/docs/compatibility-guide-23.html#prohibit-reified-type-parameters-from-being-inferred-as-intersection-types)
+
+### Expected types for reified calls in lambdas (2.4.10)
+
+Kotlin 2.4.10 propagates the expected type to an inline call with a reified type parameter inside a lambda with an Elvis (`?:`) expression. [KT-86728](https://youtrack.jetbrains.com/issue/KT-86728)
+
+### Published functional interfaces in K2 (2.2.0)
+
+Kotlin 2.2.21 fixes the `NON_PUBLIC_CALL_FROM_PUBLIC_INLINE` diagnostic when public inline code uses an internal `fun interface` marked with `@PublishedApi`. [KT-80936](https://youtrack.jetbrains.com/issue/KT-80936)
+
+### Stable subclass opt-in (language-roadmap)
+
+`@SubclassOptInRequired` is stable as of Kotlin 2.1.0. Use it when extending or implementing an API requires an opt-in while ordinary use of the API is unrestricted. [KT-54617](https://youtrack.jetbrains.com/issue/KT-54617)
+
+## Annotations and compiler integration
+
+### Default annotation use-site targets (2.2-language-guide)
+
+Enable `-Xannotation-default-target=param-property` to apply an untargeted annotation to the applicable constructor parameter and to the Kotlin property, falling back to the backing field when the property target is inapplicable. Use an explicit site such as `@param:Email`, or select `-Xannotation-default-target=first-only` for the previous project-wide behavior. [Guide](https://kotlinlang.org/docs/whatsnew22.html#new-defaulting-rules-for-use-site-annotation-targets)
+
+### Property annotation propagation to JVM records (2.2-language-guide)
+
+Enable `-Xannotation-target-all` and use `@all:Positive val age: Int` on a `@JvmRecord` constructor property to propagate the annotation to applicable property, getter, backing field, and constructor parameter sites, plus the record component when the annotation supports Java's `RECORD_COMPONENT`. Declare that target with `java.lang.annotation.Target` alongside Kotlin's `@Target` and keep their overlapping targets consistent to avoid the new compiler warning. [Guide](https://kotlinlang.org/docs/whatsnew22.html#improved-support-for-annotating-jvm-records)
+
+### Constants in nested Java annotations (2.4.10)
+
+A `const val` used in an array argument of a nested Java annotation compiles in cases that previously threw `IllegalStateException: No value for annotation parameter`. [KT-86939](https://youtrack.jetbrains.com/issue/KT-86939)
+
+### Analysis API type construction (2026-09-jetbrains-kotlin-release-notes)
+
+Analysis API clients can construct function types and change a `KaFunctionType`'s return type through the type-building API. [KT-66566](https://youtrack.jetbrains.com/issue/KT-66566) [KT-85037](https://youtrack.jetbrains.com/issue/KT-85037) [KT-65912](https://youtrack.jetbrains.com/issue/KT-65912)
+
+## Compiler modes and diagnostics
+
+### Removed language-version modes (2.3-language-guide)
+
+`-language-version=1.8` is an error on every target, and `-language-version=1.9` is available only on JVM. [Compatibility guide](https://kotlinlang.org/docs/compatibility-guide-23.html#drop-support-in-language-version-for-1-8-and-1-9)
+
+### Experimental language version (2026-09-jetbrains-kotlin-release-notes)
+
+The compiler accepts `-language-version 2.6` for experimenting with that language version. [KT-85667](https://youtrack.jetbrains.com/issue/KT-85667)
+
+### Per-diagnostic warning levels (2.2-language-guide)
+
+Use `-Xwarning-level=UNCHECKED_CAST:error` to promote an individual warning, `:disabled` to suppress it, or `:warning` to emit it even under `-Werror` or `-nowarn`. `:warning` can also enable an individual `-Wextra` check. [Guide](https://kotlinlang.org/docs/whatsnew22.html#kotlin-compiler-unified-management-of-compiler-warnings)
+
+### Compiler option warnings (2026-09-jetbrains-kotlin-release-notes)
+
+The CLI warns about removed arguments, including the removed `-Xklib-normalize-absolute-path` option. It also warns when a compiler argument attempts to disable a stable language feature. [KT-86473](https://youtrack.jetbrains.com/issue/KT-86473) [KT-85591](https://youtrack.jetbrains.com/issue/KT-85591) [KT-86202](https://youtrack.jetbrains.com/issue/KT-86202)
+
+### Machine-readable compiler option schema (2.2-tooling-guide)
+
+Use `org.jetbrains.kotlin:kotlin-compiler-arguments-description` to read compiler options, descriptions, and version metadata from a code representation or JSON. [Guide](https://kotlinlang.org/docs/whatsnew2220.html#new-common-schema-for-kotlin-compiler-options)

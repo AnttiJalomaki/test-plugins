@@ -1,131 +1,131 @@
 # Data fetching and state
 
-Use async data, payload caches, cookies, preview mode, and state helpers with current identity and lifetime semantics.
+## Async-data keys, defaults, and request inputs
 
-## Application state and cookies
+### Shared async-data refetches
 
-### Auto-imported watcher cleanup (since 3.18.0)
+(3.17-announcement)
 
-Vue's `onWatcherCleanup` is now a Nuxt auto-import, so watcher-owned resources can be released without an explicit Vue import.
+Calls to `useAsyncData` or `useFetch` with the same key share their state refs. When multiple consumers of a key watch the same dependency, a change triggers a single fetch and updates all of them.
 
-```ts
-watch(source, () => {
-  const timer = setInterval(runTask, 1000)
-  onWatcherCleanup(() => clearInterval(timer))
-})
-```
+### Reactive keys and retained data
 
-### Cookie Store integration defaults on (release-catalogs)
+(3.17.0)
 
-`experimental.cookieStore` is `true` by default. Disable it explicitly when browser Cookie Store synchronization is unwanted.
-
-```ts
-export default defineNuxtConfig({
-  experimental: { cookieStore: false },
-})
-```
-
-### Failed `callOnce` work can be retried (since 4.4.0)
-
-A rejected `callOnce` promise is removed from its cache, so a later call can retry the work instead of receiving the permanently cached rejection.
-
-### Navigation-scoped `callOnce` (since 3.15.0)
-
-Pass `mode: 'navigation'` to run a `callOnce` callback once per navigation while still avoiding duplicate execution between the initial server render and client hydration.
-
-```ts
-await callOnce(() => counter.value++, { mode: 'navigation' })
-```
-
-### Refreshing cookie expiry without changing its value (since 4.4.0)
-
-Set `refresh: true` on `useCookie` to renew expiry when assigning the same value, which supports sliding session expiration.
-
-```ts
-const session = useCookie('session-id', { maxAge: 3600, refresh: true })
-session.value = session.value
-```
-
-### Resetting state to its initializer (since 4.4.0)
-
-`clearNuxtState` now resets a `useState` entry to its initializer instead of leaving it `undefined`.
-
-```ts
-const count = useState('counter', () => 0)
-count.value = 42
-clearNuxtState('counter') // 0
-```
-
-### Shared state for keyed async data (since 3.17.0)
-
-Every `useAsyncData` or `useFetch` call with the same key now shares its underlying refs. Refreshing the key updates every consumer, and watched dependency changes across multiple consumers are coalesced into one fetch.
-
-## Async-data identity and execution
-
-### Abortable async-data handlers and refreshes (since 4.2.0)
-
-`useAsyncData` handlers now receive an abort signal in their second argument. Nuxt aborts cancel-deduplicated refreshes and the latest pending handler on `clear()`; callers can also pass their own signal to `refresh()` or `execute()`.
-
-```ts
-const { refresh } = await useAsyncData('users', (_app, { signal }) =>
-  $fetch('/api/users', { signal }))
-const controller = new AbortController()
-refresh({ signal: controller.signal })
-controller.abort()
-```
-
-### Async-data status after bailouts (since 4.5.2)
-
-When async-data processing bails out, its status now settles instead of remaining in an unresolved state.
-
-### Custom `useFetch` and `useAsyncData` factories (since 4.4.0)
-
-`createUseFetch` and `createUseAsyncData` create fully typed custom composables with shared defaults. An object supplies defaults that call-site options override; a callback receives the current options and controls merging, and composables-directory definitions are registered for SSR key injection.
-
-```ts
-export const useApiFetch = createUseFetch((options) => ({
-  ...options,
-  baseURL: options.baseURL ?? useRuntimeConfig().public.baseApiUrl,
-}))
-```
-
-### Empty data-fetching values are `undefined` (release-catalogs)
-
-The current data-fetching types use `undefined`, not `null`, for absent values. Narrow `useAsyncData` and `useFetch` results accordingly.
-
-### Extracted async-data handlers (since 4.2.0)
-
-The experimental handler extractor moves `useAsyncData` and `useLazyAsyncData` handlers into dynamically imported chunks. On prerendered sites, handlers whose results are already in payloads can then be removed from the client bundle.
-
-```ts
-export default defineNuxtConfig({ experimental: { extractAsyncDataHandlers: true } })
-```
-
-### Reactive async-data keys (since 3.17.0)
-
-`useAsyncData` keys can now be refs, computed refs, or getter functions. Changing the resolved key fetches the new entry and cleans up the old entry once it has no remaining consumers.
+`useAsyncData` accepts a ref, computed ref, or getter as its key. When the key changes, Nuxt fetches data for the new key and can clean up the previous entry once no components use it.
 
 ```ts
 const userId = ref('123')
-const { data: user } = useAsyncData(
+const { data: user } = await useAsyncData(
   () => `user-${userId.value}`,
-  () => fetchUser(userId.value),
+  () => $fetch(`/api/users/${userId.value}`),
 )
 ```
 
-### Retained data when reactive async-data keys change (since 3.18.0)
+(3.18.0)
 
-When a computed `useAsyncData` key changes, Nuxt now retains the old data instead of discarding it during the key change.
+When a computed `useAsyncData` key changes, the previous result can remain available while Nuxt fetches data for the new key.
 
-## Payloads, caching, and preview
+### Fetch keys with watching disabled
 
-### Async-data cache and key semantics (since 4.4.0)
+(4.4.0)
 
-Concurrent callers sharing a key now deduplicate `getCachedData`, which is checked again after the initial fetch. `useFetch` also updates its key with `watch: false`, hashes `FormData` bodies correctly for deduplication, and prevents an in-flight request from overwriting data after it is cleared.
+From 4.4.6, a `useFetch` key can still update when its reactive inputs change with `watch: false`. Pass a fixed string as `key` when the cache entry should keep the same key.
 
-### Async-data cache lifetime controls (since 3.17.0)
+### Getter request bodies in `useFetch`
 
-Cached async data is now purged after its consumers unmount instead of remaining indefinitely. Applications relying on the old lifetime can disable `experimental.purgeCachedData`; additional compatibility-sensitive caching changes remain behind the disabled-by-default `experimental.granularCachedData` flag.
+(3.21.9)
+
+Pass a getter as `body` to compute the request body from reactive state. `useFetch` now evaluates the getter before handing the body to the fetch implementation.
+
+```ts
+const query = ref('nuxt')
+
+await useFetch('/api/search', {
+  method: 'POST',
+  body: () => ({ query: query.value }),
+})
+```
+
+### Custom async-data composables and factory behavior
+
+(4.4-announcement)
+
+Use `createUseFetch` or `createUseAsyncData` in your composables directory to define reusable defaults with automatic key injection for SSR. Call-site options override object defaults, while a factory function controls how the options are merged.
+
+```ts
+// app/composables/api.ts
+export const useClientFetch = createUseFetch({ server: false })
+export const useApiFetch = createUseFetch(options => ({
+  ...options,
+  baseURL: options.baseURL ?? '/api',
+}))
+```
+
+(4.4.0)
+
+Nuxt 4.4.5 applies factory-provided `$fetch` and `baseURL` during server-side `useFetch` calls. Nuxt 4.4.7 propagates factory types to the composables returned by `createUseFetch` and `createUseAsyncData`.
+
+### Fetch typing
+
+(2026-10-nuxt-release-notes)
+
+Nuxt 4.6.1 types the global `$fetch` with Nuxt's `TypedFetch`. Fetch calls with an explicit response type accept any `baseURL`.
+
+### Request headers on absolute URLs
+
+(2026-11-nuxt-release-notes)
+
+During SSR, `useRequestFetch()` forwards request headers even when the destination is an absolute URL. [Documentation update](https://github.com/nuxt/nuxt/commit/fd3d23e9d)
+
+## Execution, cancellation, and cache lookup
+
+### Clearing and aborting async-data requests
+
+(3.11.0)
+
+Call the `clear()` function returned by `useAsyncData` or `useFetch` to reset `data` to `undefined`, `error` to `null`, `pending` to `false`, and `status` to `'idle'`. It marks pending requests as cancelled.
+
+(4.2-announcement)
+
+Forward the handler’s `signal` to `$fetch` so that `clear()` or a refresh with `dedupe: 'cancel'` aborts the pending request. Pass an `AbortController` signal to `refresh()` or `execute()` to cancel that run yourself.
+
+```ts
+const { refresh } = await useAsyncData('users', (_nuxtApp, { signal }) =>
+  $fetch('/api/users', { signal }),
+)
+
+const controller = new AbortController()
+refresh({ signal: controller.signal })
+// Call when the refresh should be cancelled.
+controller.abort()
+```
+
+### Conditional async-data execution
+
+(4.5)
+
+`useFetch` and `useAsyncData` accept a reactive `enabled` option that gates initial, watched, and manual executions. Switching it to `false` cancels an in-flight execution and preserves the existing data.
+
+```ts
+const query = ref('')
+const { data } = await useFetch('/api/search', {
+  query: { q: query },
+  enabled: () => query.value.length > 2,
+})
+```
+
+### Async-data status after an early exit
+
+(4.5.2)
+
+Nuxt settles the `status` ref when an async-data execution exits early, so loading UI driven by `status` can clear.
+
+### Async-data cache lifetime
+
+(3.17-announcement)
+
+Nuxt can purge cached data after the components using it unmount. Set `experimental.purgeCachedData` to `false` if you rely on the cache surviving unmount, and keep `experimental.granularCachedData` at its default of `false` to preserve the previous cache lookup behavior.
 
 ```ts
 export default defineNuxtConfig({
@@ -133,23 +133,70 @@ export default defineNuxtConfig({
 })
 ```
 
-### Automatic payload cache busting (since 3.11.0)
+### Cache misses and shared cache lookups
 
-When the Nuxt app manifest is enabled, generated payload URLs are now cache-busted automatically so a deployment does not leave clients using stale payload data.
+(4.3.0)
 
-### Client-mode payload extraction for cached routes (since 4.4.0)
+Return `undefined` from a custom `getCachedData` callback to run the async-data handler. A `null` result counts as cached data.
 
-The new client mode inlines a cached route's payload in its initial HTML while retaining `_payload.json` for client navigation. A runtime LRU payload cache is active for everyone; the client mode remains opt-in until compatibility version 5.
+(4.4.0)
+
+From 4.4.5, concurrent callers sharing an async-data key share a `getCachedData` lookup. From 4.4.7, later fetch executions can call `getCachedData` again after the initial fetch.
+
+### Deduplicated async-data promises
+
+(3.20.0)
+
+In 3.20.2, when `useAsyncData` deduplicates overlapping executions, the returned promise follows the latest execution.
+
+### Async-data handler extraction
+
+(4.2-announcement)
+
+Enable `experimental.extractAsyncDataHandlers` to put handlers passed to `useAsyncData` and `useLazyAsyncData` in separate chunks that load on demand. A prerendered payload can supply the data without loading the handler on the client.
 
 ```ts
 export default defineNuxtConfig({
-  experimental: { payloadExtraction: 'client' },
+  experimental: { extractAsyncDataHandlers: true },
 })
 ```
 
-### Payload extraction for cached routes (since 3.21.0)
+### Options API async-data reactivity
 
-Payload extraction now covers ISR, SWR, and cache route rules, so client navigation can use cacheable `_payload.json` data instead of refetching it. In development it works with `nitro.static: true`, or for routes using `isr`, `swr`, `prerender`, or `cache` rules.
+(3.21.0)
+
+Properties returned from the Options API's `asyncData` hook are now reactive.
+
+## Preview mode and payloads
+
+### Preview refresh and prerendered-page hydration
+
+(3.11.0)
+
+Enabling preview mode causes `useAsyncData` and `useFetch` to rerun and bypass their cached payload data.
+
+```ts
+// plugins/preview.client.ts
+export default defineNuxtPlugin(() => {
+  usePreviewMode()
+})
+```
+
+(4.5.2)
+
+`usePreviewMode` checks again for preview mode after a prerendered page hydrates, allowing preview conditions that depend on the browser URL to take effect on the initial visit.
+
+### Payload cache busting
+
+(3.11.0)
+
+With the app manifest enabled, Nuxt automatically cache-busts payloads after a deployment.
+
+### Payload extraction for cached routes and development
+
+(3.21.0)
+
+With payload extraction enabled, SSR pages using `isr`, `swr`, or `cache` route rules can serve `_payload.json` for client navigation. In development, extraction works with `nitro.static: true` or on individual routes with `isr`, `swr`, `prerender`, or `cache` rules.
 
 ```ts
 export default defineNuxtConfig({
@@ -157,24 +204,95 @@ export default defineNuxtConfig({
 })
 ```
 
-### Preview mode after prerender hydration (since 4.5.2)
+### Client-only payload extraction
 
-Nuxt re-checks preview mode after a prerendered page hydrates, keeping the hydrated page aligned with the current preview state.
+(4.4-announcement)
 
-### Preview mode invalidates async data (since 3.11.0)
-
-`usePreviewMode()` exposes reactive `enabled` and `state` values. Enabling preview mode reruns `useAsyncData` and `useFetch` calls and bypasses data cached in the payload.
-
-```ts
-const { enabled, state } = usePreviewMode()
-```
-
-### Shared data during prerendering (since 3.10.0)
-
-`useAsyncData` and `useFetch` calls can be deduplicated and cached across prerendered routes. Each explicit async-data key must always identify the same data; `useFetch` generates its key automatically.
+For ISR and SWR routes, the `'client'` mode inlines the full payload in the initial HTML and keeps `_payload.json` available for client navigation. This mode becomes the default with compatibility version `5`.
 
 ```ts
 export default defineNuxtConfig({
-  experimental: { sharedPrerenderData: true },
+  experimental: { payloadExtraction: 'client' },
 })
 ```
+
+### Payload extraction requires SSR
+
+(4.4.0)
+
+Nuxt extracts payloads only for routes rendered with SSR. From 4.4.7, the renderer applies the effective route-level SSR setting before it decides whether to extract the payload.
+
+### Cached route payload requests
+
+(4.5)
+
+Nuxt 4.5.1 preserves query parameters during cached route payload extraction and revalidates cached payloads.
+
+### Payload cache restricted to prerendering
+
+(release-catalogs)
+
+From 4.5.1, Nitro confines Nuxt's in-memory payload cache to prerendering. For caching payload responses across requests at runtime, rely on your route's caching configuration.
+
+## Cookie reactivity and expiration
+
+### Cookie Store synchronization and default
+
+(3.10.0)
+
+With Cookie Store support enabled, `useCookie` reacts to browser cookie changes through the Cookie Store API where available. Other browsers continue to use `BroadcastChannel`.
+
+(3.20.0)
+
+The 3.20.1 docs clarify that `experimental.cookieStore` defaults to `true`.
+
+### Unsafe integers in cookies
+
+(4.3.0)
+
+The default `useCookie` decoder preserves bare integer values outside JavaScript's safe integer range as strings, keeping every digit of numeric identifiers.
+
+### Expiration refresh and Cookie Store updates
+
+(4.4-announcement)
+
+With `refresh: true`, assigning the current value back to a cookie restarts its `maxAge` countdown.
+
+```ts
+const session = useCookie('session-id', { maxAge: 3600, refresh: true })
+session.value = session.value
+```
+
+(2026-10-nuxt-release-notes)
+
+In 4.6.3, `useCookie` updates received through the Cookie Store API leave the cookie's expiration intact when `refresh: true` is set.
+
+### Cookie refs outside components
+
+(2026-11-nuxt-release-notes)
+
+In 4.7.1, calls to `useCookie()` for the same cookie share a ref when made outside components. [Release notes](https://github.com/nuxt/nuxt/releases/tag/v4.7.1)
+
+## Shared state and one-time work
+
+### Clearing state to its initial value
+
+(4.4-announcement)
+
+Calling `clearNuxtState` for state created with a `useState` initializer restores its initial value.
+
+```ts
+const count = useState('counter', () => 0)
+count.value = 42
+clearNuxtState('counter') // count.value is 0
+```
+
+### Hot reload and retries with callOnce
+
+(3.20.0)
+
+Nuxt 3.20.2 can rerun `callOnce()` callbacks during development hot reload.
+
+(3.21.0)
+
+In 3.21.3, a rejected `callOnce` callback is cleared from the cache so a later call with the same key can retry it.

@@ -2,13 +2,13 @@
   "patch": "authjs-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-20T20:06:35Z",
+  "built_at": "2026-12-01T01:49:00Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
-    "better-auth-transition": {
-      "kind": "unversioned",
+    "4.24.15": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     },
@@ -17,7 +17,7 @@
       "codex": "gaps",
       "build": "included"
     },
-    "session-management": {
+    "better-auth-transition": {
       "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
@@ -37,8 +37,8 @@
       "codex": "gaps",
       "build": "included"
     },
-    "4.24.15": {
-      "kind": "versioned",
+    "session-management": {
+      "kind": "unversioned",
       "codex": "gaps",
       "build": "included"
     }

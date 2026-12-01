@@ -1,251 +1,212 @@
 ---
 name: rabbitmq-knowledge-patch
 description: RabbitMQ
-version: "4.3.0"
+version: "4.4.1"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
-# RabbitMQ Compatibility Guidance
+# RabbitMQ compatibility guidance
 
-Load this skill for RabbitMQ application, plugin, operations, security,
-clustering, protocol, or upgrade work. Inspect manifests, configuration,
-plugins, feature flags, and installed RabbitMQ and Erlang versions first.
+Load this skill when upgrading RabbitMQ, changing broker configuration,
+working with messaging protocols, or maintaining management API clients and
+operational tooling. Use the topic references for complete guidance, examples,
+and the source attributions for individual changes.
 
-Treat a rolling mixed-version cluster as temporary upgrade state. Prefer the
-project's actual configuration, code, tests, and observed broker behavior when
-they disagree with compatibility guidance.
-
-## Reference index
-
-| Reference | Read for |
+| Reference | Topics |
 | --- | --- |
-| [Configuration, Authentication, and Security](references/configuration-auth-and-security.md) | Authentication backends, OAuth/OIDC, TLS, authorization, credentials, and management HTTP hardening |
-| [Operations, Observability, and Tooling](references/operations-observability-and-tooling.md) | Health checks, diagnostics, metrics, logs, resource controls, management API behavior, and tools |
-| [Protocols, Clustering, and Federation](references/protocols-clustering-and-federation.md) | Cluster discovery, replication networking, frame limits, WebSockets, MQTT, federation, and Shovels |
-| [Queues, Streams, and Messaging](references/queues-streams-and-messaging.md) | Queue and exchange declarations, quorum behavior, Streams, AMQP outcomes, filtering, and commercial features |
-| [Upgrades and Deprecations](references/upgrades-and-deprecations.md) | Upgrade paths, mixed-version rules, Khepri migration, feature flags, removed settings, and runtime compatibility |
+| [Upgrades and deprecations](references/upgrades-and-deprecations.md) | Upgrade paths, Erlang/OTP compatibility, Khepri migration, removed features, support lifecycle |
+| [Configuration, authentication, and security](references/configuration-auth-and-security.md) | TLS, OAuth 2, LDAP, permissions, encrypted settings, listeners, limits, HTTP security headers |
+| [Operations, observability, and tooling](references/operations-observability-and-tooling.md) | Health checks, maintenance, management API/UI, definitions, CLI, metrics, logs, tracing |
+| [Protocols, clustering, and federation](references/protocols-clustering-and-federation.md) | AMQP, MQTT, STOMP, WebSockets, peer discovery, Shovel, Federation |
+| [Queues, streams, and messaging](references/queues-streams-and-messaging.md) | Routing, declarations, replicas, priorities, retries, timeouts, stream filters, commercial features |
 
-## Breaking changes and upgrade gates
+## Breaking changes and deprecations
 
-### Enter 4.3 through 4.2 and Khepri
+### Upgrade prerequisites and removed settings
 
-Upgrade a 4.3.x cluster only from 4.2.x after enabling all stable feature
-flags. Khepri is mandatory. Enable `khepri_db` before upgrading; otherwise the
-first 4.3 node migrates Mnesia metadata while booting.
-
-For a cluster that used AMQP 1.0 on 3.13.x, complete a rolling update after
-enabling `rabbitmq_4.0.0` and before moving to 4.3.0.
-
-### Keep mixed versions short-lived
-
-Use mixed-version clusters only for rolling upgrades, normally for no more
-than a few hours. New-line features remain unavailable until all nodes finish.
-
-Before stopping a node, protect quorum:
-
-```shell
-rabbitmq-diagnostics check_if_node_is_quorum_critical
-rabbitmq-upgrade await_online_quorum_plus_one
-```
-
-Do not use grow-then-shrink for a cluster-wide upgrade; it changes replica
-identities and can trigger unnecessary data transfer.
-
-### Replace removed queue and cluster behavior
-
-- CQv1 declarations fail when `x-queue-mode` has any value or
-  `x-queue-version` is `1`. Convert queues to CQv2 on 4.2.x first.
-- Non-durable, non-exclusive classic queues are rejected by default in 4.3.
-  Prefer durable queues, exclusive transient queues, or durable queues with a
-  queue TTL.
-- Mnesia partition strategies `pause_if_all_down`, `pause_minority`, and
-  `autoheal` are removed. Related accepted settings are no-ops and should be
-  deleted.
-- `ram_node_type` is removed. `amqp_address_v1`, `amqp_filter_set_bug`,
-  `global_qos`, and `queue_master_locator` are denied by default.
-
-Temporarily permit the deprecated queue combination only as a migration aid:
-
-```ini
-deprecated_features.permit.transient_nonexcl_queues = true
-```
-
-### Remove obsolete tools and settings
-
+- Upgrade directly to 4.3.x from 4.2.x. Khepri is the sole metadata store in
+  4.3; on a 4.2 cluster using Mnesia, enable `khepri_db` before upgrading to
+  avoid automatic migration during startup.
+- Enable the required feature flags from 4.2.0 and earlier, including
+  `rabbitmq_4.2.0`, `rabbitmq_4.1.0`, `rabbitmq_4.0.0`,
+  `quorum_queue_non_voters`, and `message_containers_deaths_v2`.
+  If the cluster used `rabbitmq_amqp1_0` in 3.13.x and still serves AMQP 1.0
+  clients, perform at least one rolling update after enabling
+  `rabbitmq_4.0.0` and before upgrading to 4.3.0.
+- RabbitMQ 4.3 removes `pause_minority`, `pause_if_all_down`, and `autoheal`.
+  Remove `cluster_partition_handling`,
+  `cluster_partition_handling.pause_if_all_down.recover`, and
+  `cluster_partition_handling.pause_if_all_down.nodes.$name`; the broker
+  ignores them. Metadata writes require a majority of cluster nodes.
+- Remove `x-queue-mode` and any `x-queue-version` set to `1` from classic queue
+  declarations before upgrading to 4.3; it rejects either argument.
+- RabbitMQ 4.3 rejects non-durable, non-exclusive classic queues by default.
+  Use a durable queue with queue TTL for shared temporary use, or a
+  non-durable exclusive queue for connection-local use. The temporary opt-in
+  is `deprecated_features.permit.transient_nonexcl_queues = true`; configure
+  it on every node and restart those nodes before upgrading.
+- `amqp_address_v1`, `amqp_filter_set_bug`, `global_qos`, and
+  `queue_master_locator` are denied by default in 4.3; `ram_node_type` is removed.
 - `rabbitmqctl force_reset` is deprecated and incompatible with Khepri.
-- The management plugin no longer offers the `rabbitmqadmin` v1 download;
-  prefer the standalone v2 binary.
-- Remove obsolete etcd TLS `fail_if_no_peer_cert`, `dh`, and `dhfile`
-  settings.
-- Remove ineffective `*.cacerts` settings; `cacertfile` remains supported.
-- AMQP listeners auto-tune their user-space TCP buffer, so
-  `tcp_listen_options.buffer` is ignored.
+  The management plugin no longer serves the `rabbitmqadmin` v1 script in
+  4.3. Migrate to standalone v2 and convert its INI configuration to TOML,
+  or use the v1 copy on the `v4.2.x` branch when scripts still need it.
+- RabbitMQ 4.4.0 writes new classic queue shared message store files in v2
+  `.sqs` format. A node with any `.sqs` files cannot downgrade to 4.3.x or earlier.
 
-### Match the runtime
+See the upgrade reference for runtime requirements, direct and rolling
+upgrade constraints, and support dates.
 
-RabbitMQ 4.3.x requires Erlang/OTP 27.0 or later and rejects older releases.
+### Configuration and client migration
 
-## Queue and Stream quick reference
+- Remove `*.cacerts` from `rabbitmq.conf`; use the applicable `cacertfile`
+  setting for a CA certificate file. Remove the etcd TLS options
+  `cluster_formation.etcd.ssl_options.fail_if_no_peer_cert`,
+  `cluster_formation.etcd.ssl_options.dh`, and
+  `cluster_formation.etcd.ssl_options.dhfile` before upgrading to 4.1.
+- AMQP 0-9-1 clients overriding `frame_max` must request at least 8192 bytes.
+  For `amqplib`, use 0.10.7 or later or explicitly set a compatible value.
+  AMQP listeners auto-tune user-space buffers and ignore
+  `tcp_listen_options.buffer`; `recbuf` and `sndbuf` configure kernel buffers.
+- An AMQP 1.0 message with no header section is non-durable in 4.2.
+  Set the header's `durable` field to `true` when durability is required.
+- RabbitMQ 4.4.0 validates OpenID discovery issuers and requires HTTPS
+  endpoints. Before upgrading an incompatible provider, set
+  `auth_oauth2.discovery.verify_issuer = false` for an issuer mismatch, or
+  `auth_oauth2.discovery.verify_https_endpoints = false` for HTTP endpoints.
+- Replace `GET /api/auth/hash_password/{password}` with
+  `POST /api/auth/hash_password` and a JSON body such as `{"password":"example"}`.
+  The deprecated `GET /api/auth` endpoint is removed in 4.3.
+- Send `Content-Type: application/json` to management endpoints accepting
+  JSON bodies; it is required in 4.3.8 and 4.4.1. Several runtime parameter
+  endpoints now require `administrator` where they accepted `policymaker`;
+  the 4.4.1 notes also report this for other previously privileged endpoints.
 
-### Use strict quorum-queue priorities
+## Cluster operation and health probes
 
-Quorum queues have 32 strict priority levels. Higher-priority messages are
-fully drained before lower-priority messages, replacing the older two-level
-2:1 interleaving behavior.
+Run `rabbitmq-diagnostics check_if_node_is_quorum_critical` before stopping
+a node. A nonzero result lists quorum queues, streams, or internal components
+that would lose quorum. For automated shutdowns,
+`rabbitmq-upgrade await_online_quorum_plus_one` waits for sufficient online nodes;
+the Kubernetes Cluster Operator already runs it in its `preStop` hook.
 
-### Configure native delayed retries
+`rabbitmq-upgrade drain` excludes a node from new primary replica placement
+across all queue types. Restarting returns it to service automatically;
+use `rabbitmq-upgrade revive` if the restart is canceled. Inspect maintenance
+state with `rabbitmqctl cluster_status` or `rabbitmqctl status`.
 
-For quorum queues, configure `x-delayed-retry-type` as `all`, `returned`,
-`failed`, or `disabled`, plus `x-delayed-retry-min` and
-`x-delayed-retry-max`. Policy keys omit the `x-` prefix.
+The original all-in-one management HTTP health check is a no-op in 4.0.6.
+Use focused checks for the condition the probe needs:
 
-```text
-delay = min(delayed-retry-min * delivery-count, delayed-retry-max)
+- `rabbitmq-diagnostics check_if_metadata_store_is_initialized` or
+  `GET /api/health/checks/metadata-store/initialized` checks initialization.
+  The CLI suffix `_with_data` and HTTP suffix `/with-data` also require data.
+- `GET /api/health/checks/ready-to-serve-clients` returns HTTP 200 when the node
+  has booted, is within its connection limit, and is out of maintenance mode.
+- `rabbitmq-diagnostics check_for_quorum_queues_without_an_elected_leader`
+  supports a virtual host and queue-name regex, or `--across-all-vhosts`.
+
+## Quorum queue delivery and consumer behavior
+
+Quorum queues honor 32 strict message priorities in 4.3. Higher-priority ready
+messages are delivered first. The management UI shows counts by priority.
+
+`acquired-count` increments on every requeue. Only failures increment
+`delivery-count`, which drives `delivery-limit` (default 20):
+
+- Returns: AMQP 0-9-1 `basic.nack` with requeue, AMQP 1.0 `released`, or
+  `modified` with `delivery-failed=false`; consumer timeouts and intra-cluster
+  partitions that make the consumer node appear down also count as returns.
+- Failures: `basic.reject` with requeue, AMQP 1.0 `rejected` or `modified` with
+  `delivery-failed=true`, and client crashes or connection loss.
+
+Update a delivery limit through policy without redeclaring the queue. A policy
+such as `{"delivery-limit":-1}` disables the limit; removing it restores 20.
+Purging a quorum queue also removes messages pending at-least-once dead-letter delivery.
+
+### Delayed retries and scheduled delivery
+
+Set `delayed-retry-type` to `failed`, `returned`, or `all`; the default is
+`disabled`. Set `delayed-retry-min` and `delayed-retry-max` in milliseconds,
+or prefix these three keys with `x-` for queue arguments. Failed deliveries use
+`min(delayed-retry-min * delivery-count, delayed-retry-max)`; the maximum
+defaults to the minimum. Example policy:
+
+```json
+{"delayed-retry-type":"failed","delayed-retry-min":30000,"delayed-retry-max":120000}
 ```
 
-AMQP 1.0 can supply per-message Unix-millisecond `x-opt-delivery-time`.
+An AMQP 1.0 consumer can override the computed delay with `x-opt-delivery-time`
+in its `modified` outcome, using a Unix timestamp in milliseconds.
+Reapply delayed-retry policies that failed validation before upgrading to 4.3.1.
 
-### Distinguish returns from failed deliveries
+For scheduled delivery in 4.4.0, publish `x-opt-delivery-time` as an AMQP 1.0
+annotation or AMQP 0-9-1 header of type `long`, with a future Unix timestamp in
+milliseconds. Routing and enqueueing happen immediately; each target quorum
+queue holds delivery until that time.
 
-Quorum queues increment `acquired-count` for every requeue but increment
-`delivery-count` only for failed attempts. Poison-message handling uses
-`delivery-count`, so releases, non-failed modifications, `basic.nack`,
-consumer timeouts, and suspect consumer nodes need not consume the limit.
+The commercial Delayed Queue plugin schedules publishing through the target
+exchange when due, using `x-opt-delivery-time` or `x-opt-delivery-delay`.
+The older `rabbitmq-delayed-message-exchange` plugin is archived.
 
-### Apply consumer timeouts deliberately
+### Consumer timeouts
 
-Quorum and Tanzu JMS queues enforce consumer timeouts; classic queues and
-Streams do not. Configuration precedence is:
+Quorum queues and commercial JMS queues enforce consumer timeouts in 4.3;
+classic queues and streams stop enforcing them. Quorum queues requeue timed-out
+deliveries and send AMQP 1.0 `DISPOSITION(state=released)`, keeping the link open.
+For AMQP 0-9-1, they send `basic.cancel` if the client advertised
+`consumer_cancel_notify`, and close the channel otherwise.
 
-1. Consumer `x-consumer-timeout`
-2. Queue `x-consumer-timeout`
-3. Policy `consumer-timeout`
-4. Global `consumer_timeout`, default `1800000` ms
+Timeout precedence is consumer `x-consumer-timeout`, queue `x-consumer-timeout`,
+policy `consumer-timeout`, then `consumer_timeout` in `rabbitmq.conf`.
+Values are milliseconds; the global default is `1800000` (30 minutes).
+An invalid global value falls back to 24 hours in 4.3.3.
+In 4.3.7, `consumer_timeout_response = notify_consumer` is the default;
+`consumer_timeout_response = close_channel` always closes the channel.
 
-Use `consumer_disconnected_timeout`, policy
-`consumer-disconnected-timeout`, or queue
-`x-consumer-disconnected-timeout` to change the 60-second default before a
-quorum queue returns messages from a disconnected consumer.
+## AMQP, streams, and routing
 
-### Filter Streams on the broker
+- AMQP 1.0 supports Direct Reply-To across AMQP versions. A mandatory AMQP 0-9-1
+  reply addressed only to `amq.rabbitmq.reply-to.*` counts as routed even if
+  the requester disconnected; there is no `basic.return` in that case.
+  Binding a Direct Reply-To pseudo-queue is rejected.
+- Use AMQP 1.0 `x-cc` as a list of strings for additional routing keys.
+  A `dynamic` source or target creates an exclusive queue for the link.
+- In 4.3.1, a passive AMQP 0-9-1 `queue.declare` or `exchange.declare` can pass
+  the permission check with `configure`, `write`, or `read` in the target
+  virtual host. The 4.3.0 check required `configure`.
+- AMQP 1.0 stream filters support `properties` and `application-properties`,
+  string prefix/suffix matching, and at most 16 properties per filter.
+  SQL filters use `properties.` and `header.` for AMQP fields and bare names
+  for application properties; the queue reference includes the Java example.
+- Use `rabbitmq-streams grow` and `rabbitmq-streams shrink` for bulk replica
+  management, and `rabbitmq-streams transfer_leadership` for one stream.
+  `rabbitmq-streams set_stream_retention_policy` is a no-op in 4.0.7; set retention by policy.
+- Use an `x-modulus-hash` exchange with the entity ID as routing key and single
+  active consumer on each destination queue for concurrent processing by key.
+  Set a delivery limit on quorum queues to return requeued messages to the front.
 
-AMQP 1.0 property and application-property filters accept at most 16
-properties. SQL filtering can inspect standard fields and application
-properties after a Bloom-filter value skips irrelevant chunks.
+## Authentication and operational interfaces
 
-## Protocol and connection quick reference
-
-### Set current pre-authentication limits
-
-- AMQP 0-9-1 pre-authentication frames can be up to 8192 bytes; a client
-  `frame_max` override must not be lower.
-- Stream Protocol pre-open frames default to 8192 bytes; adjust
-  `stream.initial_frame_max` only when authentication needs more.
-- A Stream connection is limited to 256 publishers and 256 subscriptions.
-- `stream.max_uncompressed_sub_entry_batch_size` defaults to 64 MiB and must
-  match the publisher configuration.
-
-### Respect MQTT behavior
-
-The default maximum MQTT packet is 16 MiB and must not exceed
-`max_message_size`. MQTT 5 rejects invalid packet properties and
-`Receive Maximum = 0`; it returns `Quota exceeded` in `PUBACK` when a target
-queue is full.
-
-### Harden WebSocket listeners
-
-Web MQTT enforces `login_timeout`, bounds decompressed frames before and after
-`CONNECT`, and supports origin allowlists through `web_mqtt.allow_origins`.
-Web STOMP uses `web_stomp.allow_origins` and enforces accumulated frame size
-against `max_frame_size`.
-
-## Authentication and management quick reference
-
-### Separate HTTP API authentication
-
-Configure a distinct HTTP API backend chain when messaging protocols and the
-management API use different identity systems:
-
-```ini
-auth_backends.1 = ldap
-auth_backends.2 = internal
-http_dispatch.auth_backends.1 = http
-```
-
-Use `rabbitmqctl clear_auth_backend_cache` for explicit invalidation. A
-configured backend from a known disabled plugin prevents startup.
-
-### Renew OAuth credentials safely
-
-AMQP 1.0 can replace JWTs without disconnecting, but missing the expiry closes
-the connection. Stream connections close immediately after failed renewal and
-recheck virtual-host access after success. Refreshed credentials also replace
-the connection's original user tags.
-
-### Encrypt management UI credentials after rollout
-
-Set the same `management.credential_encryption_secret` on every node. Enable
-it only after the rolling upgrade, because older nodes reject the resulting
-AES-256-GCM `rmqe.` bearer tokens.
-
-### Protect management actions
-
-- Tag users `protected` to prevent HTTP API modification or deletion.
-- Require `policymaker` for federation link restarts and Shovel deletion.
-- Set `management.require_auth_for_api_reference = true` to protect `/api`.
-- Enable `auth_http.authorization_failure_disclosure` only when custom denial
-  reasons should be disclosed to AMQP clients.
-
-## Operations quick reference
-
-### Replace broad health checks
-
-The old all-in-one HTTP health check is a no-op. Use focused metadata-store,
-connection-limit, listener, boot-state, and maintenance-state checks.
-
-### Update Ra dashboards for 4.2 metrics
-
-The `rabbitmq_raft*` and `rabbitmq_detailed_raft*` families changed. Update the
-quorum-queue Raft Grafana dashboard and dependent alerts together.
-
-### Limit diagnostic overhead
-
-Use `log.summarize_process_state` and `log.error_logger_format_depth` to avoid
-large queue-member crash reports causing allocation spikes. On supported Unix
-systems, `RABBITMQ_MAX_OPEN_FILES` can raise a soft limit when the hard limit
-is already sufficient.
-
-### Keep resource alarms authoritative
-
-MQTT, STOMP, and Web MQTT stay blocked until every active memory and disk
-alarm clears. Direct AMQP 0-9-1 Shovel connections are also blocked by
-resource alarms.
-
-## Cluster and federation quick reference
-
-### Configure discovery intentionally
-
-Set `cluster_formation.registration.enabled = false` when Consul should
-discover peers but another system owns service registration. Use
-`cluster_formation.discovery_retry_limit = infinity` for unbounded discovery
-retries.
-
-Kubernetes discovery uses node index `0` as the initial seed without calling
-the Kubernetes API. AWS discovery can use IPv6 endpoints in IPv6-only
-environments.
-
-### Choose the Stream replication address family
-
-Select IPv4 or IPv6 for Stream replication in `rabbitmq.conf`; older
-deployments can use the Osiris `replica_ip_address_family` setting in
-`advanced.config`.
-
-### Choose the correct Shovel mode
-
-Use `local` only for consuming and publishing inside one cluster. It reuses
-internal AMQP 1.0 paths and cannot connect separate clusters. Use
-`src-consumer-name` for a stable source consumer identity and
-`src-delete-after-duration` for self-deleting dynamic Shovels.
+- Renew AMQP 1.0 JWTs before expiry; expired tokens close their connections.
+  Failed Stream token renewal closes the connection immediately, and a
+  replacement token must still grant access to the connection's virtual host.
+- Use `http_dispatch.auth_backends` for management HTTP API authentication and
+  authorization backends, and `auth_backends` for messaging connections.
+  `rabbitmqctl clear_auth_backend_cache` clears the caching plugin's cache.
+- Use `max_channels` and `max_connections` in `rabbitmq.conf`; `channel_max`
+  and `connection_max` remain aliases. The per-node connection cap includes
+  AMQP 1.0 and AMQP 0-9-1. Shovel and Federation direct Erlang client channels
+  also count toward `channel_max_per_node`.
+- Paginated management requests support at most 500 items per page.
+  One `POST /api/queues/{vhost}/{name}/get` returns up to 1000 messages and
+  64 MiB by default; `management.polling_consumer.max_messages` and
+  `management.polling_consumer.max_payload_bytes` override those limits.
+- The HTTP API refuses publishes during resource alarms. Non-administrators
+  must supply a password or token in Shovel direct URIs, even for their own
+  username; administrators may omit the password.
+- Ra metric names and endpoint aggregates changed. Use the observability
+  reference for exact replacements and the compatible quorum queue dashboard.

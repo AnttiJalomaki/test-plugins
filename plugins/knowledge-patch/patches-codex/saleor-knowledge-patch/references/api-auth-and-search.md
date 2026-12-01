@@ -1,85 +1,117 @@
 # API, Authentication, and Search
 
-## Account registration and recovery conceal state
+## Account privacy, login, and customer updates
 
-Since 3.21.0, `accountRegister` no longer returns the user's `ID`.
-`accountRegister`, `confirmAccount`, `requestPasswordReset`, and `setPassword`
-no longer reveal whether an email is registered. For non-staff users,
-`requestPasswordReset` also no longer fails merely because `channel` was
-omitted.
+### Account mutation privacy (3.21.0)
 
-## Order metadata updates require order permission
+`accountRegister` drops the returned user ID. `accountRegister`, `confirmAccount`, `requestPasswordReset`, and `setPassword` conceal whether the email address is registered. For non-staff users, `requestPasswordReset` accepts requests with `channel` omitted.
 
-Since 3.21.0, updating metadata on `Order` or `OrderLine` requires
-`MANAGE_ORDERS`.
+### Password login modes (3.23.0)
 
-## Order, customer, and Page filters move to `where` and `search`
+With `PasswordLoginMode` set to `DISABLED`, `tokenCreate`, `setPassword`, `passwordChange`, `requestPasswordReset`, and `tokenRefresh` return errors. With `CUSTOMERS_ONLY`, staff who sign in with a password receive customer permissions only.
 
-Since 3.22.0, `where` and `search` replace deprecated `filter` arguments.
-Orders and draft orders add filters for vouchers, invoices, fulfillment,
-payment methods, totals, product types, and addresses, plus relevance-ranked
-search and status sorting. Customers add filters and search across customer and
-address-book data, and Pages move their existing filters to the new system.
-Dashboard supports the order filters, but not yet the new draft-order or
-customer filters.
+### Staff deletion and OIDC account claiming (3.23.0)
 
-## Password authentication supports restricted modes
+`staffDelete` deletes the user even when they have order history. The first time an OIDC provider claims an existing user, the user's password is invalidated.
 
-Since 3.23.0, `PasswordLoginMode.DISABLED` makes `tokenCreate`, `setPassword`,
-`passwordChange`, `requestPasswordReset`, and `tokenRefresh` return errors.
-`CUSTOMERS_ONLY` strips staff permissions from staff users who authenticate by
-password. Google OIDC refresh tokens require `access_type=offline`, and the
-first OIDC claim of an existing user invalidates that user's old password.
-
-## GraphQL nullability and input contracts tighten
-
-Since 3.23.0, `RefundSettingsUpdate.refundSettings` is nullable on errors;
-`Attribute.name`, `Attribute.slug`, and `Attribute.type` are non-null;
-federation `_entities` requires `representations: [_Any!]!`; and
-`AppInstallInput.appName` and `AppInstallInput.manifestUrl` are schema-required.
-The new `NonNegativeInt` scalar underlies `Minute`, `Hour`, and `Day`, so
-negative time values fail GraphQL validation instead of producing mutation
-error code `INVALID`.
-
-## Search uses a shared grammar and relevance ranking
-
-Since 3.23.0, search across products, orders, gift cards, checkouts, pages, and
-users supports prefix matching, `AND`/`OR`/`-` Boolean operators, quoted exact
-phrases, accent-insensitive matching, and default relevance ordering. Search
-filters can explicitly request relevance ordering through the `RANK` sort
-field.
-
-## Apps cannot receive `MANAGE_APPS`
+### Account confirmation rejects repeat calls
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-App installation is rejected when it requests `MANAGE_APPS`, even though an
-app with that permission previously could not act as an admin app. Audit
-installed apps and remove the permission before upgrading.
+Handle an error from `confirmAccount` if the account was already confirmed.
 
-## Reconfirming an account fails
+### External authentication mutations
+
+3.23.32 authenticates the incoming GraphQL request in external authentication mutations.
+
+### Account confirmation webhooks on password set
+
+Starting in 3.23.37, `setPassword` emits webhooks when it confirms an account.
+
+### OIDC login timestamps and user webhooks
+
+In 3.22.76 and 3.23.45, processing OIDC access tokens avoids redundant `is_staff` writes and duplicate user webhooks. The `last_login` refresh check accounts for elapsed days and avoids duplicate writes. [3.22.76](https://github.com/saleor/saleor/releases/tag/3.22.76) · [3.23.45](https://github.com/saleor/saleor/releases/tag/3.23.45)
+
+### Password reset links with an active session
+
+In 3.23.50, password reset links follow their normal expiration when the user has an active session. [Change details](https://github.com/saleor/saleor/pull/20031)
+
+### Optional customer address validation
+
+3.23.31 adds an option to skip address validation in `customerCreate` and `customerUpdate`. [Change details](https://github.com/saleor/saleor/pull/19730)
+
+### JWKS signing algorithm (3.21.0)
+
+The JWKS at `/.well-known/jwks.json` now includes the `alg` field for the signing key.
+
+## GraphQL schema and transport
+
+### GraphQL field nullability (3.23.0)
+
+Handle `refundSettings: null` on errors from `refundSettingsUpdate`. `Attribute.name`, `Attribute.slug`, and `Attribute.type` are now non-null in the schema.
+
+### Federation entity representations (3.23.0)
+
+Declare the `_entities` variable as `[_Any!]!`. Both the list and each representation are now required to be non-null.
+
+```graphql
+query ResolveEntities($representations: [_Any!]!) {
+  _entities(representations: $representations) {
+    __typename
+  }
+}
+```
+
+### Non-negative time scalars (3.23.0)
+
+`Minute`, `Hour`, and `Day` use the new `NonNegativeInt` scalar, which accepts zero and positive integers. Negative values in `channelCreate` and `channelUpdate` now produce GraphQL errors in place of mutation errors with code `INVALID`.
+
+### GraphQL subscriptions over HTTP
+
+3.23.31 rejects GraphQL subscription operations sent over HTTP.
+
+### Bulk delete limits
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-`confirmAccount` no longer allows an already-confirmed account to be confirmed
-again. Callers must not depend on repeated confirmation succeeding.
+All bulk delete mutations default to a maximum of 100 `ids` per call and return `INVALID` when the limit is exceeded. Split requests into batches that fit the deployment's `BULK_DELETE_LIMIT` environment setting.
 
-## Attribute mutation permissions depend on attribute type
+## Metadata inputs and permissions
 
-> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+### Metadata updates and permissions (3.21.0)
 
-Attribute value and bulk mutations require
-`MANAGE_PRODUCT_TYPES_AND_ATTRIBUTES`, `MANAGE_PAGE_TYPES_AND_ATTRIBUTES`, or
-`MANAGE_CUSTOMER_TYPES_AND_ATTRIBUTES` for the corresponding attribute type. A
-bulk request spanning types requires every matching permission.
-`MANAGE_PRODUCTS` no longer permits `attributeValueCreate`, and bulk create or
-update rejects an unmapped attribute type instead of falling back to the
-page-type permission.
+`transactionUpdate` merges `metadata` and `privateMetadata` into the stored values. Updating metadata on an `Order` or `OrderLine` requires `MANAGE_ORDERS`. Invalid metadata now identifies `metadata` or `privateMetadata` in `error.field`, and `checkoutLinesAdd` validates line metadata supplied in the input.
 
-## App permission inputs distinguish omission from clearing
+### Metadata in create and update inputs (3.21.0)
 
-> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+Set `metadata` and `privateMetadata` through `CheckoutCreateInput`, `DraftOrderCreateInput` (used by `draftOrderCreate` and `draftOrderUpdate`), `OrderUpdateInput`, `GiftCardCreateInput`, and `GiftCardUpdateInput`. `checkoutLinesUpdate` also accepts `metadata` on each line input.
 
-For `appCreate`, a missing or null `permissions` value creates an app without
-permissions. For `appUpdate`, missing or null preserves existing permissions,
-while an empty list clears them.
+## Structured filtering and full-text search
+
+### Order and draft order filters and search (3.22.0)
+
+Use `where` for structured filters and `search` for full-text queries as the `filter` argument is deprecated. Order and draft order filters cover voucher codes, invoice presence and creation date, fulfillment status, payment method details, totals, product types, and billing and shipping addresses. Search ranks matches across order numbers, customers, addresses, products, and events. Orders can also be sorted by status. Dashboard supports the new order filters in 3.22.0, with draft order support scheduled for a later patch.
+
+```graphql
+query {
+  orders(first: 5, search: "1001") {
+    edges {
+      node { id }
+    }
+  }
+}
+```
+
+### Customer filters and search (3.22.0)
+
+Use `where` to filter customers by email, name, active status, address details, phone number, or order count. Use `search` for full-text matches across customer and address-book data. The new customer filters are API-only in 3.22.0.
+
+### Search syntax and ranking (3.23.0)
+
+Product, order, gift card, checkout, page, and user search support prefix matching, accent-insensitive matching, `AND`, `OR`, unary `-`, and quoted phrases such as `"dark roast" OR espresso`. Exact matches rank ahead of prefixes by default. Override the order with `sortBy` or select `RANK` to sort search results by relevance.
+
+### Page and checkout search (3.23.0)
+
+Page search matches slugs, titles, content, attribute values, and page type information. Checkout search reflects indexed edits after a background task processes changed checkouts each minute, oldest first.
+
+Source batches: `3.21.0`, `3.22.0`, `3.23.0`, `upcoming-3.24`, `2026-09-saleor-saleor-release-notes`, `2026-10-saleor-saleor-release-notes`, `2026-11-saleor-saleor-release-notes`.

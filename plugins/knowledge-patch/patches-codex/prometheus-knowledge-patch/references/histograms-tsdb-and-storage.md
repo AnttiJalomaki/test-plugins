@@ -1,223 +1,176 @@
 # Histograms, TSDB, and Storage
 
-Use this reference before enabling native histograms, changing block or WAL
-formats, tuning retention, or adopting experimental storage behavior.
+## Storage compatibility and encoding
 
-## Native histogram ingestion and compatibility
+### TSDB downgrade floor
 
-### Configure scraping even after stabilization (3.0-migration)
+Prometheus 2.55 is the oldest version that can read a Prometheus 3.0 TSDB. To verify a rollback target, you can upgrade to 2.55 and check it against the existing data before moving to 3.0. (3-migration)
 
-From v3.9, `native-histograms` is a no-op because the feature is stable, but
-scraping native histograms still requires the configuration introduced in
-v3.8:
+### Start timestamp storage and chunk requirements
+
+Enable experimental `--enable-feature=st-storage` to preserve start timestamps from scrapes and OTLP in the TSDB or Agent WAL. Prometheus can send the stored timestamps over Remote Write 2.0. (3.11.0)
+
+With `--enable-feature=st-storage`, float encoding must resolve to XOR2 for startup and configuration validation to succeed, and a reload setting `storage.tsdb.chunk_encoding.floats: xor` is rejected. (feature-flags)
+
+In 3.15.0, `--enable-feature=st-storage` automatically selects XOR2 for floats and start-timestamp-capable encoding for histograms. Remove the companion `xor2-encoding` and `histograms-st-encoding` flags when they were set solely to support `st-storage`. (2026-09-prometheus-prometheus-release-notes)
+
+Replaying the `SamplesV2` WAL records written by `st-storage` requires Prometheus 3.11 or later. Check support for XOR2 and the histogram start timestamp formats before upgrading, rolling back, or shipping blocks to another system, since incompatible readers cannot query those blocks. (feature-flags)
+
+### Float chunk encoding configuration
+
+Enable experimental `--enable-feature=xor2-encoding` to write TSDB block chunks for float samples in the XOR2 format, which can encode start timestamps. (3.11.0)
+
+Set `storage.tsdb.chunk_encoding.floats` to `xor` or `xor2` to select the float chunk encoding at runtime. This setting is available independently of `--enable-feature=xor2-encoding`. (3.13.0)
 
 ```yaml
-global:
-  scrape_native_histograms: true
+storage:
+  tsdb:
+    chunk_encoding:
+      floats: xor2
 ```
 
-### Ingest Created-Timestamp and out-of-order histograms (3.0.0)
+XOR2 float chunk encoding is stable in 3.15.0. Replace the deprecated `--enable-feature=xor2-encoding` with `storage.tsdb.chunk_encoding.floats: xor2`. (2026-09-prometheus-prometheus-release-notes)
 
-Created-Timestamp processing supports native histograms, and TSDB accepts
-out-of-order native-histogram samples when out-of-order ingestion is configured.
+With `st-storage` disabled, setting `storage.tsdb.chunk_encoding.floats: xor` overrides `--enable-feature=xor2-encoding`. A reload that changes the float encoding takes effect for each series when its next chunk is cut. (feature-flags-update-2)
 
-### Persist automatic-metric metadata in the WAL (3.2.0)
+Compaction honors the configured float chunk encoding when rewriting chunks, so rewritten XOR2 chunks keep the XOR2 encoding when it is selected. (3.13.2-3.14.0)
 
-The `metadata-wal-records` feature writes metadata for automatic metrics to the
-WAL. Account for those records in WAL readers and recovery tooling.
+### Histogram start timestamp encoding
 
-### Retire the dedicated out-of-order flag (3.4.0)
+Enable the experimental `--enable-feature=histograms-st-encoding` to encode start timestamps in TSDB histogram and float histogram samples. (3.13.2-3.14.0)
 
-`--enable-feature=ooo-native-histograms` is a no-op. Out-of-order native
-histograms are enabled when `out_of_order_time_window` is greater than zero and
-native histograms are enabled for releases that still require that feature
-gate.
+### XOR2 chunk snapshots on restart
 
-### Monitor unknown replay references (3.4.0)
+Version 3.13.0 fixes restart corruption when TSDB chunk snapshots contain XOR2-encoded float chunks. (3.13.0)
 
-Use `prometheus_tsdb_wal_replay_unknown_refs_total` and
-`prometheus_tsdb_wbl_replay_unknown_refs_total` for unknown series references
-encountered during WAL and WBL replay.
+### Agent WAL replay during rollback
 
-### Track stale Head series (3.6.0)
+Prometheus Agent 3.15.0 skips unrecognized WAL record types during replay, which helps when rolling back from a newer version. (2026-09-prometheus-prometheus-release-notes)
 
-`prometheus_tsdb_head_stale_series` reports stale series in the Head block.
+## Native histogram validation and out-of-order ingestion
 
-### Validate and reduce schemas (3.7.0)
+### Out-of-order native histograms
 
-Unsupported native-histogram schemas are rejected on append. For scrape and
-remote write, schemas from -9 through 52 are reduced in resolution to the
-supported maximum. Invalid schemas are ignored during WAL/WBL replay, while
-exponential schemas read from chunks or remote read are also reduced.
+The TSDB can ingest out-of-order native histogram samples when configured for out-of-order ingestion. (3.0.0)
 
-### Validate custom bounds (3.8.0)
+Remove `ooo-native-histograms` from `--enable-feature` when upgrading to 3.4.0. With `--enable-feature=native-histograms`, a positive `out_of_order_time_window` enables out-of-order ingestion for native histograms. (3.4.0)
 
-Custom-bucket native histograms reject a NaN threshold. `-Inf` is valid as the
-first custom-bound value.
+### Returning scrape targets and moved rules
 
-### Combine conversion with zero-timestamp ingestion (3.8.0)
+With out-of-order ingestion enabled, Prometheus 3.0 handles scrape targets that reappear and recording rules that move to a different group. (3.0.0-update-2)
 
-Classic-histogram-to-NHCB conversion can run together with
-created-timestamp zero ingestion.
+### Native histogram schema handling
 
-### Observe native histograms across subsystems (3.9.0)
+Scrapes and remote-write ingestion can reduce the resolution of exponential schemas in the range `-9` through `52` to fit the supported maximum. Prometheus can also reduce exponential histogram resolution when reading from stored chunks or remote read. The TSDB rejects unsupported schemas on append and skips invalid schemas during WAL or WBL replay. (3.7.0)
 
-PromQL, rule, service-discovery, and scrape instrumentation provide native
-histograms alongside summaries. Notification latency also exposes
-`prometheus_notifications_latency_histogram_seconds`.
+### Custom bucket validation
 
-### Measure out-of-order distance (3.9.0)
+The TSDB rejects native histograms with a `NaN` custom bucket bound. It accepts `-Inf` as the first custom bound. (3.8.0)
 
-`prometheus_tsdb_sample_ooo_delta` records the out-of-order distance in seconds
-for every sample, whether accepted or rejected.
+### Appending mixed sample types
 
-### Count Head histogram series and buckets (3.13.2-3.14.0)
+The TSDB now handles appends when a series switches sample types, such as from float samples to native histograms. (3.7.0-update-2)
 
-Use `prometheus_tsdb_head_native_histogram_series` and
-`prometheus_tsdb_head_native_histogram_buckets` to measure current Head usage.
+## WAL metadata and replay
 
-## Block loading, inspection, and interoperability
+### Scrape metadata in the WAL
 
-### Inspect loaded block metadata (3.6.0)
+With `--enable-feature=metadata-wal-records`, Prometheus writes metadata for automatically generated scrape metrics such as `up`. This release also corrects WAL metadata for histograms and summaries. (3.2.0)
 
-`/v1/status/tsdb/blocks` exposes metadata for blocks currently loaded by
-Prometheus.
+With `--enable-feature=metadata-wal-records`, protobuf scrapes now record WAL metadata correctly for native histograms with custom buckets. (3.7.0-update-2)
 
-### Configure a Thanos-compatible delay file (3.9.0)
+### WAL metadata in Agent mode
 
-Use `--storage.tsdb.delay-compact-file.path` for the compaction-delay file used
-for improved Thanos interoperability.
+Prometheus Agent now supports `--enable-feature=metadata-wal-records`. (2026-11-prometheus-prometheus-release-notes)
 
-### Tune block reload cadence (3.9.0)
+### WAL replay for returning series
 
-Set `--storage.tsdb.block-reload-interval` to control how often TSDB reloads
-blocks.
+On restart, WAL replay preserves samples for series that were removed from the head while inactive and then reappeared before the next WAL checkpoint. (3.3.0-update-2)
 
-### Dump labels without samples (3.9.0)
+### Unknown references during log replay
 
-For a labels-only JSON TSDB dump, run:
+Monitor `prometheus_tsdb_wal_replay_unknown_refs_total` and `prometheus_tsdb_wbl_replay_unknown_refs_total` to distinguish unknown series references encountered during WAL and WBL replay. (3.4.0)
 
-```text
-promtool tsdb dump --format seriesjson
-```
+### Agent checkpoints from in-memory series
 
-## Retention and Head compaction
+When embedding `agent.DB`, enable `CheckpointFromInMemorySeries` to build WAL checkpoints from the Agent’s in-memory series. (3.12.0-update-2)
 
-### Enable early stale-series compaction cautiously (3.10.0)
+## Retention, compaction, and startup
 
-`stale_series_compaction_threshold` experimentally compacts stale series out of
-memory once the configured threshold is reached. Validate WAL replay and chunk
-boundaries before production use.
+### Percentage-based TSDB retention
 
-### Configure percentage-based retention (3.11.0)
+Set `storage.tsdb.retention.percentage` in the configuration file to cap TSDB storage at a percentage of disk capacity. (3.11.0)
 
-`storage.tsdb.retention.percentage` limits TSDB storage to a percentage of
-disk. Removing retention from the configuration falls back to CLI settings.
-File-based `storage.tsdb.retention.time` no longer has the unit mismatch that
-made retention one million times too long.
+Percentage-based retention works with a new TSDB data directory and preserves fractional percentages. (3.12.0)
 
-### Apply percentage-retention corrections (3.12.0)
+### TSDB retention on reload
 
-Percentage-based retention works with the newer data path and preserves decimal
-precision.
+Reloading a configuration that removes a TSDB retention setting restores the corresponding CLI flag value. The configured `storage.tsdb.retention.time` now applies in the intended units, and runtime information reflects reloaded retention settings. (3.11.0)
 
-### Upgrade early-compaction deployments (3.13.0)
+### Compaction delay file
 
-`CompactStaleHead` and `CompactSelectedSeries` retain label records through WAL
-checkpoint/replay and preserve samples at chunk-range boundaries. Earlier
-eviction paths could fail replay or lose samples.
+Set `--storage.tsdb.delay-compact-file.path` to specify the compaction delay file when coordinating TSDB compaction with Thanos. (3.9.0)
 
-### Preserve mixed-type stale series (3.13.2-3.14.0)
+### TSDB block reload interval
 
-Series changing among float, integer-histogram, and float-histogram samples are
-not evicted early. `prometheus_tsdb_head_stale_series` also no longer
-over-counts them.
+Set `--storage.tsdb.block-reload-interval=2m` to have Prometheus check for changes to on-disk TSDB blocks every two minutes. (3.9.0)
 
-## Start timestamps and experimental encodings
+### Staggered Head compaction
 
-### Record active-series state for fast startup (3.11.0)
+Enable `--enable-feature=delayed-compaction` to add a random delay of up to 10% of the chunk range to automatic Head compaction. When several Head compactions can run in succession, only the first is delayed, and the resulting blocks keep their usual time alignment. (feature-flags)
 
-`--enable-feature=fast-startup` writes active-series state to
-`series_state.json` in the WAL directory for reuse after restart.
+### Early compaction of stale series
 
-### Store start timestamps (3.11.0)
+Set `stale_series_compaction_threshold` in the configuration file to control the experimental early compaction of stale in-memory series. (3.10.0)
 
-`--enable-feature=st-storage` stores ingested start timestamps, formerly called
-Created Timestamps, from scrapes or OTLP in TSDB and the Agent WAL and exposes
-them through Remote Write 2.
+When early compaction evicts a series, it now retains samples exactly on a chunk-range boundary and preserves the series labels in the next WAL checkpoint for replay. (3.13.0)
 
-### Select XOR2 block encoding (3.11.0)
+Prometheus 3.14.0 fixes silent data loss and a possible crash loop with `stale_series_compaction_threshold`. It also fixes potential data loss on restart after compaction with out-of-order ingestion enabled. (3.13.2-3.14.0)
 
-`--enable-feature=xor2-encoding` chooses a float-sample chunk encoding optimized
-for scraped data that can encode start timestamps.
+### Experimental fast startup
 
-### Synthesize missing timestamps (3.12.0)
+Enable `--enable-feature=fast-startup` to keep active-series state across restarts in `series_state.json` in the WAL directory. (3.11.0)
 
-`--enable-feature=st-synthesis` synthesizes unknown start timestamps for
-scraped cumulative metrics, useful when forwarding Remote Write 2 data to
-delta- or OpenTelemetry-based backends.
+### Active query tracker on a full disk
 
-### Select float encoding at runtime (3.13.0)
+Prometheus 3.13.2 prevents a `SIGBUS` crash in the active query tracker when the data disk fills up. (3.13.2-3.14.0)
 
-`storage.tsdb.chunk_encoding.floats` selects `xor` or `xor2` independently of
-`--enable-feature=xor2-encoding`.
+### TSDB range queries after head-chunk truncation
 
-### Satisfy start-timestamp encoding prerequisites (feature-flags)
+Prometheus 3.13.1 fixes a TSDB head-chunk cache bug that could cause range queries to return samples from the wrong chunk or report a spurious "not found" error after head-chunk truncation. (3.13.1)
 
-`st-storage` does not select an ST-capable block encoding. Float chunks must
-resolve to XOR2 or startup/config reload fails. Persisting native- and
-float-histogram start timestamps additionally requires
-`--enable-feature=histograms-st-encoding`. `SamplesV2` WAL records can be
-replayed only by Prometheus 3.11 or later.
+### TSDB restart after series deletion
 
-XOR2, `histogramST`, and `floathistogramST` blocks are unreadable by older
-releases. Their experimental formats can change, and downstream block readers
-may not support them. Enabling them creates a downgrade and interoperability
-boundary.
+Prometheus 3.13.3 fixes missing samples and query errors after a restart when the TSDB contains deleted series. (2026-09-prometheus-prometheus-release-notes)
 
-### Understand synthesis rewrites (feature-flags)
+### Uncached chunk I/O
 
-For scraped cumulative metrics without start timestamps, `st-synthesis` drops
-the first sample and subtracts its value from later samples, so stored raw
-values differ from the scrape stream. It is not implemented for remote write or
-OTLP. It rejects those metrics' out-of-order samples regardless of
-`out_of_order_time_window`; after an append failure it clears series state, so
-the next sample becomes another dropped reference point.
+On Linux, `--enable-feature=use-uncached-io` makes chunk writes bypass the page cache. (feature-flags)
 
-### Use direct I/O only on Linux (feature-flags)
+Startup fails early if `--enable-feature=use-uncached-io` is set in an unsupported environment. (3.11.0)
 
-`--enable-feature=use-uncached-io` uses Linux direct I/O for chunk writes and
-bypasses the page cache.
+## Head and sample monitoring
 
-## Correctness fixes requiring upgrades
+### Stale series in the TSDB head
 
-### Prevent duplicate Agent appends (3.12.0)
+Query `prometheus_tsdb_head_stale_series` to monitor the number of stale series in the current TSDB head. (3.6.0)
 
-Concurrent Agent appends for one label set no longer create duplicate in-memory
-series or duplicate WAL records.
+`prometheus_tsdb_head_stale_series` counts series correctly when they switch between floats, integer histograms, and float histograms. This also prevents those series from being evicted early. (3.13.2-3.14.0)
 
-### Avoid XOR2 restart corruption (3.13.0)
+### Native histogram counts in the TSDB head
 
-Chunk-snapshot encoding for `EncXOR2` is fixed. Earlier behavior could corrupt
-TSDB on restart when XOR2 series were present.
+Monitor the number of native histogram series and buckets in the head with `prometheus_tsdb_head_native_histogram_series` and `prometheus_tsdb_head_native_histogram_buckets`, respectively. (3.13.2-3.14.0)
 
-### Preallocate the active query tracker (3.13.2-3.14.0)
+### Out-of-order sample lag
 
-The active query tracker file is preallocated, avoiding SIGBUS crashes when the
-data disk is full.
+The `prometheus_tsdb_sample_ooo_delta` histogram records how far out of order samples arrive, in seconds, for both accepted and rejected samples. (3.9.0)
 
-### Apply restart and compaction fixes (3.13.2-3.14.0)
+## Exemplar storage
 
-Prometheus 3.14 fixes potential restart data loss after out-of-order ingestion
-and compaction, missing samples and errors from deleted series after restart,
-and corrupted native histograms after restart. Out-of-order queries no longer
-block compaction for hours while memory grows.
+### Exemplar retention during buffer resizing
 
-### Surface TSDB query failures (3.13.2-3.14.0)
+Growing or shrinking the TSDB exemplar buffer can now preserve exemplars that earlier versions incorrectly discarded during the resize. (3.10.0-update-2)
 
-TSDB query errors previously discarded are returned to callers.
+### Unique exemplar label names
 
-### Preserve float encoding through compaction (3.13.2-3.14.0)
-
-Compaction honors the configured float chunk encoding rather than silently
-rewriting XOR2 chunks as XOR.
+The TSDB rejects exemplars that repeat a label name. Emit each label name once to ingest the exemplar and retrieve it from `/api/v1/query_exemplars`. (2026-11-prometheus-prometheus-release-notes)

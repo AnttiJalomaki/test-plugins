@@ -1,170 +1,122 @@
 # Authentication and sessions
 
-## Authentication-option persistence and passkeys
+## Authentication methods and sign-in-or-up
 
-Disabling password authentication affects only new users; existing users retain
-password sign-in. SMS begins with only the United States and Canada enabled.
-Passkeys can be created only after sign-up, cannot be an MFA factor, and are
-limited to 10 per account.
+### Disabling password sign-in
 
-## Trusted-device biometric authentication
+Disabling **Password** affects new users and preserves password sign-in for existing users.
 
-Trusted-device support from batch `2026-07-31-2026-08-17` lets Expo, iOS, and
-Android enroll a signed-in user's current device and later authenticate through
-Face ID, Touch ID, or Android biometrics. The device-bound private key stays on
-the device. Prebuilt authentication and profile views can expose enrollment,
-sign-in, and current-device controls. Custom integrations use
-`useTrustedDevices()` on Expo, `Clerk.shared.trustedDevices` on iOS, and
-`Clerk.trustedDevices` on Android.
+### SMS country allowlist
 
-```ts
-import { useTrustedDevices } from '@clerk/expo'
-const { enroll } = useTrustedDevices()
-await enroll()
-```
+New instances allow only US and Canadian numbers by default. Change the countries under **SMS → Settings**. A disabled country code is blocked for OTP delivery, password and passkey notifications, sign-up, and adding a number to a profile.
 
-## Social providers and token refresh
+### Email verification links
 
-X/Twitter sign-in now supplies the user's email rather than requiring a manual
-email step. Development instances can enable the connection without separate
-provider configuration.
+Email verification links expire after 10 minutes. Use email codes for email verification on Expo.
 
-Use `additionalOAuthScopes` on `<UserProfile />` or inside
-`<UserButton userProfileProps>` to prompt an existing user to reconnect with
-more scopes. Provider access tokens are server-only. Clerk attempts to refresh
-access and refresh tokens only when `getUserOauthAccessToken()` is called; it
-does not refresh proactively.
+### Biometric sign-in on trusted mobile devices
 
-```tsx
-<UserProfile additionalOAuthScopes={{ github: ['qux'] }} />
-```
+*Batch attribution: `2026-07-31-2026-08-17`.*
 
-## Bot protection
+Signed-in users can enroll their current device to sign in later with Face ID, Touch ID, or Android biometrics. Prebuilt auth and profile views can show enrollment, biometric sign-in, and a current-device toggle.
 
-Cloudflare challenges are unsupported in non-browser environments such as Expo
-and Chrome extensions; disable bot protection there. A custom browser sign-up
-flow must render `<div id="clerk-captcha" />` whenever bot protection is enabled.
+In an Expo component, use `useTrustedDevices()` from `@clerk/expo` and call `await enroll()` in the enrollment handler. On iOS call `try await Clerk.shared.trustedDevices.enroll()`. On Android call `Clerk.trustedDevices.enroll()` from a coroutine.
 
-## Restriction matching
+### Native OTP sign-in
 
-- An enabled empty allowlist blocks every sign-up.
-- An allowlist match wins when an identifier is also blocklisted.
-- Blocking an email also blocks its `+`, `#`, and `=` subaddresses.
-- `*@*.clerk.dev` matches subdomains.
-- The separate subaddress restriction detects Gmail dot variants of an
-  existing account.
+On iOS, start with `try await clerk.auth.signInWithPhoneCode(phoneNumber: phoneNumber)` or use `signInWithEmailCode` for email. Get the attempt from `clerk.auth.currentSignIn` and call `try await signIn.verifyCode(code)`. On Android, start with `Clerk.auth.signInWithOtp { phone = phoneNumber }` or set `email` in the builder. Use `Clerk.auth.currentSignIn` to call `verifyCode(code)`.
 
-## Enterprise identifiers and account linking
+### Sign-in-or-up with strict enumeration protection
 
-SAML requires an exact email-domain match unless subdomains are enabled on an
-eTLD+1 connection. Additional identifiers are off by default for SAML and OIDC;
-EASIE permits only one identifier. IdP email addresses count as verified. A
-matching verified Clerk address links automatically. A matching unverified
-address is verified and linked when verification is not required; otherwise a
-separate user is created.
+*Batch attribution: `2026-07-31-2026-08-17`.*
 
-## EASIE deprovisioning
+Enable strict protection under **Protect → Rules** and use an in-app `<SignIn />` with **Open** access mode and either **Password** disabled or **OTP** preferred. The existing component verifies the visitor's email address or phone number before signing them in or continuing sign-up.
 
-EASIE supports Google Workspace and Microsoft Entra ID, with shared credentials
-in development and required custom credentials in production. Before minting a
-new session token, Clerk checks provider deprovisioning with up to a ten-minute
-delay. Detection revokes existing sessions and makes new-token requests return
-HTTP 401.
+Use `signUpIfMissing` to opt in from a custom flow, with or without strict protection. Development instances log `sign_up_if_missing_password_preferred` if Password is preferred with this configuration.
 
-## Directory Sync lifecycle
+### Verified sign-in-or-up transfer
 
-The beta Directory Sync feature is configured per SAML or OIDC enterprise
-connection and uses SCIM 2.0 to create, update, disable, and delete users. A
-SCIM disable or delete immediately revokes sessions. Synced fields are
-read-only in Clerk. Group sync and custom attribute mapping are unsupported in
-this SCIM flow.
+After `signIn.create({ identifier, signUpIfMissing: true })` and successful proof of the identifier, check for `sign_up_if_missing_transfer` in the verification result's `error.errors`. Call `signUp.create({ transfer: true })` to carry over verification. If the result is `missing_requirements`, collect the fields and call `signUp.update()`. The option requires public sign-ups and a strategy with a separate verification step.
 
-## Clerk as an OAuth/OIDC provider
+### Provider access after sign-up
 
-An instance publishes OAuth discovery at
-`/.well-known/oauth-authorization-server`, user information at
-`/oauth/userinfo`, and token information at `/oauth/token_info`. OAuth access
-and OIDC ID tokens expire after one day, authorization codes after ten minutes,
-and refresh tokens do not expire. Access tokens default to JWTs but may be
-opaque for immediate revocation.
+To let users link a provider solely for API access, turn off **Enable for sign-up and sign-in** on the social connection and let users connect through `<UserProfile />`. Set `additionalOAuthScopes` on `<UserProfile />` or under `userProfileProps` on `<UserButton />` to prompt existing users to reconnect with the requested scopes.
 
-OAuth client secrets are shown once. Dynamic client registration exposes a
-public unauthenticated registration endpoint and forces the consent screen on.
-Available scopes are `profile`, `email`, `public_metadata`, `private_metadata`,
-and `openid`; custom scopes are unavailable. Public clients can exchange codes
-without a secret and should use PKCE.
+### X/Twitter v2 email and development setup
 
-Client ID Metadata Documents let a beta-enabled public OAuth or MCP client use
-an HTTPS metadata-document URL as `client_id`. Clerk fetches it to validate the
-client and redirect URIs, avoiding a pre-issued ID, secret, or dynamic
-registration. Dashboard settings can preapprove URL identities and scopes,
-allow or block unknown clients, inspect fetch health, refresh saved metadata,
-advertise CIMD in authorization-server metadata, and require preregistration.
+The X/Twitter v2 connection now supplies the user's email during sign-in, removing the manual email prompt. Development instances can enable the connection without additional configuration.
 
-## Reverification
+## OAuth provider applications
 
-Server code checks factor age with `auth.has()` and returns a matching
-reverification error. Client code wrapped by `useReverification()` presents the
-modal and retries. Password, email code, phone code, TOTP, and backup codes are
-supported. A requested second- or multi-factor level downgrades to first-factor
-verification if the user has no second factor.
+### OAuth registration and consent
 
-```ts
-const { has } = await auth.protect()
-if (!has({ reverification: 'strict' })) return reverificationError('strict')
-const protectedAction = useReverification(myAction)
-```
+Enable **Public** on an OAuth application so the client can exchange an authorization code with PKCE and omit `client_secret`. Consent is on by default and mandatory when **Dynamic client registration** is enabled, which exposes an unauthenticated registration endpoint.
 
-`factorVerificationAge` is `[firstFactorAge, secondFactorAge]` in minutes. Raw
-flows call `Session.startVerification({ level: 'first_factor' })`, select a
-strategy from `supportedFirstFactors`, and invoke the matching prepare and
-attempt methods. For email code, pass the factor's `emailAddressId` to
-`prepareFirstFactorVerification()`, then submit `code` with
-`attemptFirstFactorVerification()`. Expo's prebuilt modal is web-only; native
-mobile must pass `onNeedsReverification` to `useReverification()` and invoke
-its `complete` or `cancel` callback.
+### OAuth Client ID Metadata Documents
 
-## Session-token version 2
+*Batch attribution: `2026-07-31-2026-08-17`.*
 
-Version 1 was deprecated on April 14, 2025. Version 2 adds `v`, Plan `pla`,
-Feature list `fea`, session status `sts`, and a compact `o` object only when an
-Organization is active. In `o.fpm`, each comma-separated integer aligns with
-the same-position Feature in `fea` and encodes a least-significant-bit-first
-Permission mask over `o.per`. SDKs supporting API version `2025-04-10` decode
-this automatically.
+The OAuth provider's Client ID Metadata Documents (CIMD) beta accepts an HTTPS URL as `client_id` and validates redirect URIs against the fetched document. Contact support to enable the beta for your workspace, then configure it under **OAuth applications → CIMD Clients**.
 
-```json
-{ "v": 2, "fea": "o:dashboard,o:teams", "sts": "pending",
-  "o": { "rol": "admin", "per": "manage,read", "fpm": "3,2" } }
-```
+- Enable **Advertise CIMD support** to publish support in authorization server metadata and admit and record clients on first connection.
+- Also enable **Only allow pre-registered clients to connect** to restrict admission to clients you explicitly allow by URL and assign scopes to. The tab also lets you review metadata fetch health and block previously admitted clients.
 
-## Enumeration-safe sign-in-or-up
+### OAuth scopes
 
-`signIn.create({ identifier, signUpIfMissing: true })` verifies before revealing
-whether an account exists. For a missing account, verification returns
-`sign_up_if_missing_transfer`; call `signUp.create({ transfer: true })` to keep
-the verified identifier. This works with email, phone, or Web3 on public-sign-up
-instances, but excludes passwords, usernames, restricted mode, and waitlist.
+OAuth applications currently accept five scopes, namely `openid`, `profile`, `email`, `public_metadata`, and `private_metadata`. The `public_metadata` scope exposes both public and unsafe user metadata.
 
-The embedded `<SignIn />` combined flow also supports strict enumeration
-protection without another prop. The instance must use Open access, cannot use
-username identifiers, and cannot begin with password; disable password or
-prefer OTP. Development reports the invalid password-preferred combination as
-`sign_up_if_missing_password_preferred`. Account Portal does not support this
-combined flow.
+### OAuth token defaults
 
-## Pending sessions and session tasks
+Access and ID tokens expire after one day, authorization codes after 10 minutes, and refresh tokens have no expiry. Access tokens default to JWTs. Turn off **Generate access tokens as JWTs** to issue opaque tokens for immediate revocation.
 
-Organization selection, forced-password reset, or required-MFA enrollment can
-leave a session `pending`. Pending sessions are signed-out by default: IDs are
-null and protected routes reject them. Prebuilt flows embed task components;
-custom flows must inspect `session.currentTask` after finalization. Set
-`treatPendingAsSignedOut: false` only in code intentionally handling pending
-identity.
+### OAuth token verification
 
-```ts
-await signIn.finalize({ navigate: ({ session }) => {
-  if (session?.currentTask) return router.push('/session-tasks')
-} })
-const state = await auth({ treatPendingAsSignedOut: false })
-```
+Use the `acceptsToken` option on `auth()`, `auth.protect()`, or `authenticateRequest()` to opt into OAuth access tokens. The SDK handles JWT and opaque tokens. Outside the SDK, `POST /oauth_applications/access_tokens/verify` to the Backend API with the instance secret as bearer authorization and a JSON body containing `access_token`.
+
+## Reverification, restrictions, and pending session tasks
+
+### Server reverification response
+
+After a failed freshness check, return `reverificationError('strict')` from a Next.js Server Action or `reverificationErrorResponse('strict')` from a Route Handler, using the same preset as the check. A custom backend can return HTTP 403 with `{"clerk_error":{"type":"forbidden","reason":"reverification-error"}}`.
+
+### Reverification factor availability
+
+A request for `second_factor` or `multi_factor` falls back to `first_factor` if the user lacks a second factor. Reverification supports password, email code, and phone code for the first factor, and phone code, authenticator app, and backup code for the second factor.
+
+### Custom sign-up CAPTCHA
+
+If **Bot sign-up protection** is enabled, mount `<div id="clerk-captcha" />` in custom browser sign-up forms. Disable this protection for non-browser clients such as native Expo and Chrome extensions.
+
+### Restriction matching
+
+Allowlist and blocklist identifiers are case-insensitive, and the allowlist wins when the same identifier appears in both. Enabling an empty allowlist blocks all sign-ups. Use `*@*.example.com` to block addresses at all depths of subdomains. Blocking a specific email address also blocks its `+`, `#`, and `=` subaddresses.
+
+### Waitlist routing
+
+Point `waitlistUrl` at the route hosting `<Waitlist />`. Set it on `<ClerkProvider />` or `<SignIn />`, in the Astro integration or Vue plugin options, or as `clerk.waitlistUrl` in Nuxt config. Leaving it unset sends users to the hosted Account Portal waitlist.
+
+### Session task routing
+
+Map task keys in `taskUrls` to custom routes or use `<RedirectToTasks />`. The task components are `<TaskChooseOrganization />` for `choose-organization`, `<TaskResetPassword />` for `reset-password`, and `<TaskSetupMFA />` for `setup-mfa`, which is triggered by **Require multi-factor authentication**.
+
+### Pending session access
+
+Pending sessions are signed out by default. Use `sessionStatus === 'pending'` to route them to a task page, or `await auth({ treatPendingAsSignedOut: false })` in Next.js when a task handler needs the pending user's ID.
+
+## Session claims and manual verification
+
+### Session token v2 organization permissions
+
+The active Organization is encoded as `o`, with `id`, `slg`, `rol` (for example, `admin`), `per`, and `fpm`. Each integer in `o.fpm` corresponds to the same-position feature in `fea`. Its least significant bit corresponds to the first permission in `o.per`. For example, `o.per = "manage,read"` and a mask of `2` grant `read` for that feature.
+
+### Session-bound custom claims
+
+Use **Sessions → Customize session token → Claims** to add claims alongside session-bound fields such as `sid` and `fea`. Read custom claims from `Auth.sessionClaims` and augment the global `CustomJwtSessionClaims` interface to type them. Keep custom claims below about 1.2 KB to leave room in the browser's 4 KB session cookie.
+
+### JWT template shortcodes
+
+A standalone shortcode such as `"{{user.public_metadata.roles}}"` preserves the value's JSON type. Interpolating into a string yields a string. In `"{{user.public_metadata.role || 'member'}}"`, only `null` and `false` trigger fallback, and the final operand is returned if every operand is falsy.
+
+### Manual session verification
+
+For manual verification, check a present `azp` against allowed origins and enforce the `sts` policy when pending users must finish session tasks. For networkless JavaScript verification, supply `jwtKey` to `authenticateRequest()` and configure the publishable key.

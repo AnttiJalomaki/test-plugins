@@ -1,54 +1,41 @@
 # Requests and Validation
 
-## Understand request defaults
+## DELETE request parameters (2.0.0)
 
-Requests are same-origin-only by default. `DELETE` values use URL parameters;
-to restrict URL parameters to `GET` and restore the earlier behavior, set:
+htmx sends `DELETE` parameters in the query string by default. To keep form-encoded bodies for existing DELETE endpoints, limit URL parameters to GET.
 
 ```js
 htmx.config.methodsThatUseUrlParams = ["get"];
 ```
 
-Only disable the same-origin guard when cross-origin access is required:
+## Optional AJAX context fields (2.0.1)
+
+Every property of `HtmxAjaxHelperContext` is optional, so a call to `htmx.ajax()` can supply just the options it needs.
 
 ```js
-htmx.config.selfRequestsOnly = false;
+htmx.ajax("GET", "/status", { target: "#status" });
 ```
 
-## Report native form validation
+## Native validation feedback
 
-htmx blocks invalid form requests but, for compatibility, does not show the
-browser's validation UI or focus the first invalid input by default. Enable
-that behavior with:
+htmx blocks invalid form submissions by default. Set `htmx.config.reportValidityOfForms = true` to also show the browser's validation message and focus the first invalid input. [Validation](https://htmx.org/docs/#validation)
 
-```js
-htmx.config.reportValidityOfForms = true;
-```
+## Path parameters
 
-Use `hx-validate="true"` when a non-form request trigger should also run
-validation.
+The `path-params` extension fills URL path variables from request parameters and omits the consumed parameters from the query string or request body. [path-params](https://github.com/bigskysoftware/htmx-extensions/blob/main/src/path-params/README.md)
 
-## Allowlist cross-origin destinations
+## Selective parameter replacement
 
-After enabling cross-origin requests, handle `htmx:validateUrl` as an explicit
-allowlist. The event exposes `detail.url` and `detail.sameHost`; cancel it to
-deny a destination:
+The `replace-params` extension updates supplied parameters while retaining the other existing parameters. Supply an empty string to delete a parameter. [replace-params](https://github.com/fanelfaa/htmx-ext-replace-params/blob/main/README.md)
 
-```js
-document.body.addEventListener("htmx:validateUrl", (event) => {
-  if (!event.detail.sameHost &&
-      event.detail.url.hostname !== "api.example.com") {
-    event.preventDefault();
-  }
-});
-```
+## Dynamic URL placeholders
 
-CORS must permit the htmx request headers and expose the htmx response headers
-the client needs to read.
+The `dynamic-url` extension resolves placeholders such as `{accountId}` through a configurable function or falls back to `window.accountId`. With the fallback, a path of `/accounts/{accountId}` and a value of `42` produce `/accounts/42`. [dynamic-url](https://github.com/FumingPower3925/htmx-dynamic-url/blob/main/README.md)
 
-## Keep CSRF tokens fresh during boosted navigation
+## Typed JSON forms
 
-An inherited `hx-headers` value can send a CSRF token with every request, but
-`hx-boost` does not replace the `<html>` or `<body>` elements. Put a rotating
-token on an element that boosted navigation actually replaces. When the
-server framework provides hidden CSRF form inputs, prefer those inputs.
+The `form-json` extension preserves numbers and booleans in JSON submissions and encodes files as Base64. Use dot or bracket notation in field names for nested structures, such as `name="profile.age"` on a numeric input to send `{"profile":{"age":42}}` when its value is 42. [form-json](https://github.com/xehrad/form-json/blob/main/README.md)
+
+## Complex JSON field names
+
+Use the `json-enc-custom` extension to represent JSON objects, lists, and explicit indexes through input `name` attributes. [json-enc-custom](https://github.com/Emtyloc/json-enc-custom/blob/main/README.md)

@@ -1,58 +1,35 @@
 # Parsers and Tools
 
-Use this reference when selecting a parser, handling invalid or null navigation data, filtering mixed streams, or building the Hazer toolchain.
+## Rust nmea0183 streaming and filters
 
-## Contents
+### Streaming with Rust `nmea0183` 0.6.0
 
-- [Rust nmea0183 0.6.0](#rust-nmea0183-060)
-- [Hazer C parser](#hazer-c-parser)
-- [gpstool stream processing](#gpstool-stream-processing)
-- [Building Hazer locally](#building-hazer-locally)
-
-## Rust `nmea0183` 0.6.0
-
-### Streaming API
-
-The crate is heap-free and depends only on `core`, so it can parse an unframed byte stream on embedded targets.
-
-`parse_from_byte` returns `None` until a complete sentence is available, then returns `Some(Result<ParseResult, &str>)`. `parse_from_bytes` accepts a chunk or log and returns an iterator of results.
+Keep one `Parser::new()` per stream and pass raw bytes without splitting the input into lines. `parse_from_byte(u8)` returns `None` until a result is available, and `parse_from_bytes(&[u8])` iterates over results while retaining partial sentences across chunks.
 
 ```rust
 use nmea0183::{ParseResult, Parser};
 
+let input = b"$GPGGA,,,,,,,,,,,,,,*56\r\n";
 let mut parser = Parser::new();
-for result in parser.parse_from_bytes(b"$GPGGA,,,,,,,,,,,,,,*56\r\n") {
-    match result {
-        Ok(ParseResult::GGA(Some(fix))) => { /* valid fix */ }
-        Ok(ParseResult::GGA(None)) => { /* receiver has no solution */ }
-        Ok(_) => {}
-        Err(message) => { /* checksum, source, type, or format error */ }
+for chunk in input.chunks(8) {
+    for result in parser.parse_from_bytes(chunk) {
+        match result {
+            Ok(ParseResult::GGA(Some(_fix))) => { /* valid fix */ }
+            Ok(ParseResult::GGA(None)) => { /* valid sentence, no fix */ }
+            Ok(_) => {}
+            Err(error) => eprintln!("{error}"),
+        }
     }
 }
 ```
 
-### Null navigation data
+### Rust parser errors and recovery
 
-A successfully framed sentence whose navigation data is null or invalid returns the matching `ParseResult` variant containing `None`. Treat this as a working receiver without a solution, not as malformed input.
+The error values are strings, including `Unsupported sentence type.`, `Checksum error!`, `Source is not supported!`, and `NMEA format error!`. On a format error the parser drops its accumulated input and resumes looking for a sentence, so continue feeding the same instance.
 
-### Errors and recovery
+### Rust source and sentence filters
 
-Documented error strings are:
-
-```text
-Unsupported sentence type.
-Checksum error!
-Source is not supported!
-NMEA format error!
-```
-
-Rarer protocol errors may return other strings. Errors are `&str`, not typed variants. The parser survives errors without reinitialization; a format error discards accumulated data and resumes searching for a new sentence.
-
-### Filters and sentence length
-
-Builder filters accept bitwise sentence and source masks. The Galileo source variant is spelled `Source::Gallileo` in this API.
-
-With the `strict` feature active, `MAX_SENTENCE_LENGTH` is 79 characters. Disabling `strict` permits sentences up to 120 characters.
+Use `source_only` for one source and the bitwise-OR masks accepted by `source_filter` and `sentence_filter` for multiple values. The public Galileo variant is spelled `Source::Gallileo`.
 
 ```rust
 use nmea0183::{Parser, Sentence, Source};
@@ -60,96 +37,142 @@ use nmea0183::{Parser, Sentence, Source};
 let gps_fixes = Parser::new()
     .source_only(Source::GPS)
     .sentence_filter(Sentence::RMC | Sentence::GGA);
-let gps_or_galileo = Parser::new()
-    .source_filter(Source::GPS | Source::Gallileo);
+let gps_or_galileo = Parser::new().source_filter(Source::GPS | Source::Gallileo);
 ```
 
-### Advertised coverage
+### Rust sentence length feature
 
-The public API lists structures for `GGA`, `GLL`, `GSA`, `GSV`, `RMC`, `VTG`, and `ZDA`. The same 0.6.0 landing page still describes GSA and GSV parsing as planned. Do not infer decoder support merely from the presence of a structure.
+The documented `MAX_SENTENCE_LENGTH` with `strict` is 79 characters. For longer receiver output, build without `strict` to accept up to 120 characters.
 
-## Hazer C parser
+```toml
+[dependencies]
+nmea0183 = { version = "0.6.0", default-features = false }
+```
 
-### Project scope and sentence coverage
+### Rust memory and decoder coverage
 
-Hazer is the C NMEA stack in a repository that also provides Yodel for UBX, Tumbleweed for RTCM, and Calico for Garmin CPO.
+The crate uses only `core` and needs no heap allocation. Its overview advertises `RMC`, `VTG`, `GGA`, and `GLL` decoding and lists `GSA` and `GSV` parsing as planned even though it exposes structs for both, so verify those decoders with receiver input if you depend on them.
 
-Its NMEA decoder processes `GGA`, `GLL`, `GSA`, `GSV`, `RMC`, `TXT`, `VTG`, and `ZDA`, plus u-blox `PUBX,00`, `PUBX,03`, and `PUBX,04`. `PAIR`, `PGRM`, `PMTK`, `PSRF`, and other `PUBX` sentences are recognized and logged rather than decoded.
+## Hazer decoding and diagnostics
 
-### Talkers and constellation identity
+### Hazer sentence decoding and recognition
 
-Hazer recognizes observed talkers `GA`, `GB`, `GI`, `GL`, `GN`, `GP`, and `GQ`. `BD` and `QZ` are implemented but only unit-tested.
+Hazer decodes `GGA`, `GLL`, `GSA`, `GSV`, `RMC`, `TXT`, `VTG`, `ZDA`, and the proprietary `PUBX,00` (position), `PUBX,03` (satellite status), and `PUBX,04` (time). General `PAIR`, `PGRM`, `PMTK`, `PSRF`, and `PUBX` prefix recognition provides logging.
 
-For GSA constellation identity, prefer the NMEA 4.10 System ID because satellite identifiers can overlap. Hazer falls back to identifier ranges for older receivers.
+### Hazer constellation identification
 
-### Results and errno
+Hazer recognizes `GA`, `GB`, `GI`, `GL`, `GN`, `GP`, and `GQ`, plus `BD` for BeiDou and `QZ` for QZSS. Receivers can reuse satellite numbers across constellations, so prefer the GSA System ID when present and treat satellite-number inference as a fallback for older output.
 
-Parsing functions return a nonnegative value when input is valid and the supplied position/navigation/time structures were updated.
+### Hazer satellite-number fallback
 
-On a negative return:
+For GSA and GSV, Hazer recognizes GPS 1–32, SBAS 33–64 or 152–158, GLONASS 65–96, IMES 173–182, QZSS 193–197, BeiDou 201–235 or 401–437, and Galileo 301–336.
 
-- `errno == 0`: the sentence is valid but reports no valid solution; structures remain unchanged.
-- `EINVAL`: invalid field character.
-- `EIO`: checksum/CRC or other end-matter error.
-- `ENODATA`: insufficient length or too few fields.
-- `ENOMSG`: invalid start matter or identifiers.
-- `ERANGE`: out-of-range value.
+### Hazer C parse results
 
-Distinguish the zero-`errno` no-solution case from rejection.
+Check the return value first for the NMEA, UBX, and RTCM parsing functions. A nonnegative return means valid input and updated structures, a negative return with `errno == 0` means a valid record without a solution and leaves the structures untouched, and a negative return with positive `errno` means invalid input.
 
-### Stream resynchronization
+### Hazer malformed-input diagnostics
 
-`gpstool` reports `Sync Start` after an NMEA, UBX, or RTCM state machine validates a complete frame, including its checksum or CRC.
+For parser errors, `EINVAL` denotes an invalid field character, `EIO` bad end matter such as a checksum or CRC, `ENODATA` insufficient length or fields, `ENOMSG` bad start matter or missing identifiers, and `ERANGE` a value outside its allowed range.
 
-- `Sync Lost`: the next frame has no recognized start; restart all three state machines.
-- `Sync Stop`: all three state machines gave up; restart them.
-- `-z`: terminate the process on `Sync Stop` instead of continuing.
+## gpstool capture, routing, and device I/O
 
-## `gpstool` stream processing
+### `gpstool` stream resynchronization
 
-### Input and output routing
+For the NMEA, UBX, and RTCM streams, `Sync Start` means a complete frame validated. `Sync Lost` means the next frame's start was unrecognized and `Sync Stop` means all parsers gave up, both of which normally trigger resynchronization unless `-z` exits when all parsers stop.
 
-Consume input from standard input, a serial-like device with `-D`, a file or FIFO with `-S`, or a local UDP port with `-G :PORT`.
+### `gpstool` raw capture and validated output
 
-Route output independently:
+Input can come from stdin, a serial device with `-D DEVICE`, or a file or FIFO with `-S FILE`. Use `-C FILE` for raw input, `-Q FILE` for validated frames, and `-L FILE` for a pretty-printed listing.
 
-- `-C`: catenate raw input;
-- `-Q`: write validated frames only;
-- `-L`: create a pretty listing;
-- `-R`, `-E`, or `-H`: produce reports; and
-- `-T`: record a PVT trace.
+```sh
+gpstool -S receiver.log -P -C raw.log -Q validated.nmea -q 1
+```
+
+### `gpstool` UDP routing and protocol masks
+
+Use `-G :PORT` to receive and `-G HOST:PORT` to forward validated frames. `-K` sends datagram input to the serial device opened with `-D`, and the `-g` (UDP sink), `-k` (device sink), and `-q` (validated file) masks take NMEA=1, UBX=2, RTCM=4, and CPO=8, with 15 accepting all four.
+
+```sh
+gpstool -G :5555 -D /dev/ttyUSB0 -b 115200 -K -k 4
+```
+
+### `gpstool` reports and data expiry
+
+Use `-R` for stdout reports, `-E` for an ANSI display, `-H FILE` for headless reports, or `-P` to keep processing with no report. `-F SECONDS` sets the minimum interval between report updates (0 for every update, negative for no updates), and `-t SECONDS` expires GNSS data after the specified interval from 0 to 255 seconds.
+
+```sh
+gpstool -S receiver.log -R -F 1 -t 5
+```
+
+### `gpstool` framed device writes
+
+On the device opened with `-D`, `-W STRING` adds NMEA end matter, `-U STRING` adds UBX end matter, `-A STRING` also waits for UBX ACK or NAK, and `-Z STRING` writes without appending framing. An empty string with any of those options exits when it is processed, and `-x` requests exit on NAK.
+
+```sh
+gpstool -D /dev/ttyUSB0 -b 4800 -W "$nmea_command" -W ''
+```
+
+### `gpstool` pulse-per-second I/O
+
+With `-D`, use `-c` for 1PPS on serial DCD (implies modem control) or `-I CHIP:LINE` or `-I NAME` for GPIO input. `-p` mirrors the input pulse to a GPIO output and requires one of those input options, and a negative line number or `-NAME` selects active-low polarity.
+
+```sh
+gpstool -D /dev/ttyUSB0 -c -p gpiochip0:18 -R
+```
+
+## RTCM forwarding and keepalives
+
+### Hazer RTCM routing and keepalives
+
+The Tumbleweed UDP format carries a four-byte sequence number followed by a raw RTCM message, whereas NTRIP uses a different transport. Hazer validates the RTCM CRC, uses zero-payload messages as keepalives, and supports forwarding corrections from a base to multiple rovers with `rtktool -p :PORT -t SECONDS`, where `-t` sets the client timeout.
+
+```sh
+rtktool -p :22222 -t 30
+```
+
+## CSV traces and JSON forwarding
+
+### `gpstool` CSV trace selection
+
+`-T FILE` records the current position, velocity, and time solution once per second by default, and `-f SECONDS` changes the interval. Selection prefers `UBX-NAV-HPPOSLLH`, then an ensemble GNSS solution, then GPS, GLONASS, Galileo, and BeiDou in that order, with attitude from `UBX-NAV-ATT` when available.
+
+### `gpstool` CSV fields and missing values
+
+Unavailable fields are written as `0.`, and `NAM` is the hostname with a trailing `!` on SIGHUP. `FIX` codes 0–5 are no fix, dead reckoning, 2D, 3D, combined, and time only, and `SYS` codes 0–4 are ensemble, GPS, GLONASS, Galileo, and BeiDou.
 
 ```text
-gpstool -S capture.nmea -R -Q validated.nmea -T trace.csv
+NAM,NUM,FIX,SYS,SAT,CLK,TIM,LAT,LON,HAC,MSL,GEO,VAC,SOG,COG,ROL,PIT,YAW,RAC,PAC,YAC,OBS,MAC
 ```
 
-Datagram, device-sink, and validation-queue masks use `NMEA=1`, `UBX=2`, `RTCM=4`, and `CPO=8`; `15` is the default all-formats mask.
+`CLK` and `TIM` are host and GNSS UTC respectively, in decimal POSIX seconds. `LAT` and `LON` are WGS84 decimal degrees, `MSL` and `GEO` are metres above mean sea level and the ellipsoid, and `SOG` is in knots.
 
-`-W STRING` collapses a command, appends NMEA end matter, and writes it to the configured device.
+### Hazer CSV-to-JSON forwarding
 
-### Trace selection
+`csv2dgm -j` reads the trace on stdin and emits a subset of fields as JSON, with `-U HOST:PORT` for UDP and `-D DEVICE` for serial. Use `csvfollow HOST:PORT FILE` for a live trace or `csvplayback HOST:PORT FILE` to replay a recorded trace at approximately its original cadence.
 
-The `-T` CSV trace records one PVT solution per second by default. It prefers:
-
-1. u-blox `UBX-NAV-HPPOSLLH`;
-2. an ensemble solution;
-3. GPS;
-4. GLONASS;
-5. Galileo; then
-6. BeiDou.
-
-Unavailable fields are serialized as `0.` instead of empty fields. Do not interpret them as measured zero without consulting fix and source fields.
-
-## Building Hazer locally
-
-Build without installing:
-
-```text
-make pristine
-make depend
-make all
+```sh
+csv2dgm -j -U 127.0.0.1:5555 < trace.csv
 ```
 
-`gpstool` requires the separately built Diminuto project; `libhazer` itself does not.
+## Hazer build and logging setup
 
-If artifacts remain in the build tree, source `out/host/bin/setup` to add binaries and shared libraries to `PATH` and `LD_LIBRARY_PATH`.
+### Building and running Hazer from its checkout
+
+Build the Diminuto dependency for `gpstool` from a checkout alongside Hazer, then build Hazer. Source Hazer's generated setup script to set `PATH` and `LD_LIBRARY_PATH` for the two projects from the build tree.
+
+```sh
+(cd com-diag-diminuto/Diminuto && make pristine && make depend && make all)
+cd com-diag-hazer/Hazer
+make pristine && make depend && make all
+. out/host/bin/setup
+```
+
+### Hazer capture locations and logging
+
+Most scripts save output under `out/${TARGET}/tmp`, with `host` as the usual target and `COM_DIAG_HAZER_SAVDIR` as the override. Set the eight-bit log mask via `COM_DIAG_DIMINUTO_LOG_MASK`, or put a mask in `com_diag_hazer_log_mask.msk` in the `gpstool` working directory for it to read at startup and on SIGHUP.
+
+```sh
+export COM_DIAG_HAZER_SAVDIR="$PWD/captures"
+export COM_DIAG_DIMINUTO_LOG_MASK=0xfe
+```

@@ -1,122 +1,111 @@
 # Upgrades and compatibility
 
-This topic guide carries the exact included batch identifiers
-`4.0-upgrade`, `4.0.0`, `4.1-upgrade`, `4.1.0`, `4.2-upgrade`, `4.2.0`,
-`4.3-upgrade`, and `4.3.0`.
+## Cluster upgrade prerequisites and finalization
 
-## Rolling upgrade and feature finalization
+### Upgrade path for early KRaft clusters (upgrade-guide)
 
-### KRaft prerequisites
+For a KRaft cluster older than 3.3.x, the recommended intermediate upgrade is 3.9.x before moving to 4.x. [Kafka upgrade guide](https://kafka.apache.org/43/getting-started/upgrade/#upgrading-servers-to-430-from-any-version-33x-through-420)
 
-Kafka 4.0 and later brokers are KRaft-only. Migrate ZooKeeper clusters to
-KRaft before upgrading. Both the software and metadata versions must be at
-least 3.3 before rolling from 3.3.x–3.9.x. Move a KRaft cluster older than 3.3
-to 3.9.x first. Clients, Streams applications, and Connect must be at least
-2.1; independently verify non-Apache client compatibility.
+### KRaft upgrade and finalization (4.0-upgrade)
 
-Roll brokers individually and verify cluster health before finalization:
+The running software and cluster metadata must both be at least 3.3.x in KRaft mode before upgrading to 4.0. Roll the brokers one at a time and verify the cluster before finalizing, since the 4.0 metadata changes prevent a metadata downgrade.
 
 ```sh
 bin/kafka-features.sh --bootstrap-server localhost:9092 upgrade --release-version 4.0
 ```
 
-The new group coordinator uses the `group.coordinator` configuration prefix.
-Finalizing 4.0 enables the next-generation consumer rebalance protocol. Once a
-group uses it, the cluster cannot downgrade below 3.4.1. Finalization also
-enables the strengthened transaction protocol, in which 4.0 producers bump the
-producer epoch for each transaction; that protocol itself can be downgraded.
-Eligible Leader Replicas also become available so the controller can elect
-known-safe replicas outside the ISR without data loss.
+### KRaft metadata downgrade (4.2-upgrade)
 
-The 4.0 metadata level changes metadata and cannot be downgraded.
+Kafka 4.2 preserves the cluster metadata format. After finalizing 4.2, a metadata downgrade is supported only if every metadata version crossed also preserves the format.
 
-### Later metadata boundaries
+### KRaft metadata finalization (4.3-upgrade)
 
-The 4.2 metadata level contains no metadata changes, so metadata downgrade is
-supported if none of the intermediate metadata versions between the current
-and target versions contains changes.
-
-After rolling and verifying 4.3 brokers, finalize explicitly:
+Finalize after verifying the rolling upgrade. `4.3-IV0` changes the metadata format, so finalizing 4.3 blocks a metadata downgrade across that boundary.
 
 ```sh
 bin/kafka-features.sh --bootstrap-server localhost:9092 upgrade --release-version 4.3
 ```
 
-The 4.3 metadata level changes metadata, so metadata cannot be downgraded
-across that boundary.
+### Consumer protocol downgrade floor (4.0-upgrade)
 
-The `describeFeatures` operation accepts optional `--node-id` for per-node
-feature discovery during transitions. It reports one broker's supported
-features and helps find mixed-node discrepancies.
+Finalization automatically enables the new consumer rebalance protocol on the server. Once a group uses it, the protocol imposes a 3.4.1 floor on broker downgrades, in addition to the cluster metadata restrictions.
 
-## Runtime, packaging, and logging
+### Java client and broker compatibility (4.0.0)
 
-### Java and Scala
+Upgrade Java clients to at least 2.1 before moving their brokers to 4.0, and upgrade brokers to at least 2.1 before deploying 4.0 Java clients. This wire-protocol floor also applies to the Java clients used by Connect and Streams.
 
-Clients and Streams applications require Java 11; brokers, Connect, and tools
-require Java 17. Java 23 is supported in the 4.0 line, and Java 25 is supported
-starting in 4.2. Scala 2.12 is unsupported.
+### ZooKeeper and KRaft behavior in 3.9.2 (release-announcements)
 
-Kafka Connect's API surface moved from Java EE to Jakarta EE 10 and requires
-Java 17. Check integrations coupled to the former API packages.
+Kafka 3.9.2 includes KIP-1252, which addresses a behavioral inconsistency between ZooKeeper and KRaft modes. [Kafka 3.9.2 release announcement](https://kafka.apache.org/blog/2026/02/21/apache-kafka-3.9.2-release-announcement/)
 
-### Layout and logging
+## Patch selection and release caveats
 
-KRaft properties moved from `config/kraft` into the common `config` directory.
+### Rolling upgrades with transactional producers (4.2-upgrade)
 
-Kafka uses Log4j2. Convert existing configuration with `log4j-transform-cli`
-and replace the removed `KafkaLog4jAppender` with the Log4j2 Kafka appender.
+Use 4.2.1 or later for rolling upgrades to 4.2 on clusters with transactional producers. It fixes a mixed-version upgrade issue that could surface as `UnsupportedVersionException`. [KAFKA-20322](https://issues.apache.org/jira/browse/KAFKA-20322)
 
-Kafka 4.0.0 mistakenly rotated `state-change.log` as
-`stage-change.log.[date]`; 4.0.1 restores `state-change.log.[date]`.
+### Producer record routing fix (4.1-upgrade)
 
-Custom Log4j2 configurations should replace the `kafka.log.LogCleaner` logger
-with `org.apache.kafka.storage.internals.log.LogCleaner` and add both
-`org.apache.kafka.storage.internals.log.LogCleaner$CleanerThread` and
-`org.apache.kafka.storage.internals.log.Cleaner` to `CleanerAppender`.
+Kafka 4.1.2 fixes a rare producer issue that could send a record to the wrong topic. [KAFKA-19012](https://issues.apache.org/jira/browse/KAFKA-19012)
 
-## Maintenance-release safety floors
+### Admin requests after a partition leader leaves (upgrade-guide)
 
-### Streams maintenance releases
+Upgrade the Admin client to 4.3.1 to fix partition-leader requests that can hang after a cached leader leaves the cluster. [KAFKA-20673](https://issues.apache.org/jira/browse/KAFKA-20673)
 
-Prefer Kafka Streams 4.1.1 or later over 4.1.0. The base release has a critical
-memory leak affecting range scans, session and sliding windows, stream-stream
-joins, and foreign-key joins; 4.1.1 also fixes possible data loss.
+### Kafka Streams patch upgrade (4.1-upgrade)
 
-Prefer Kafka Streams 4.3.1 over 4.3.0. The base release can leak RocksDB
-column-family resources during cascading task closes and grow native memory
-without bound. The maintenance release also fixes stale-offset restart
-failure.
+Use at least Kafka Streams 4.1.1 on the 4.1 line to fix the 4.1.0 memory leak affecting range scans, session and sliding windows, stream-stream joins, and foreign-key joins. The same patch addresses a potential data-loss issue. [KAFKA-19748](https://issues.apache.org/jira/browse/KAFKA-19748) · [KAFKA-19479](https://issues.apache.org/jira/browse/KAFKA-19479)
 
-Kafka 4.3.1 additionally fixes Admin partition-leader operations that could
-hang after the cached leader left the cluster.
+### Streams upgrade target (4.3-upgrade)
 
-### Share groups, transactions, and protocol migration
+Upgrade Streams applications directly to 4.3.1 to pick up the fix for the critical native RocksDB memory leak in 4.3.0 and a fix for stale offsets that can cause `OffsetOutOfRangeException` on restart. [KAFKA-20616](https://issues.apache.org/jira/browse/KAFKA-20616) · [KAFKA-20663](https://issues.apache.org/jira/browse/KAFKA-20663)
 
-Kafka 4.2.1 fixes a critical share-group deadlock and a rolling-upgrade failure
-that could raise `UnsupportedVersionException` in clusters using transactional
-producers.
+### Unannounced releases to avoid (downloads-and-release-notes)
 
-Offline migration from classic to Streams groups is unsafe on 4.2.0 and is
-supported starting with 4.2.1. Newly created Streams groups are unaffected.
-The core broker-driven Streams rebalance feature set is production-ready in
-4.2, but use the maintenance release for classic-group migration.
+Use 3.3.1 in place of 3.3.0 and 3.2.3 in place of 3.2.2. The older versions had significant bugs discovered after their artifacts were published, so Kafka skipped their release announcements. [3.3.0 download notice](https://kafka.apache.org/community/downloads/#330) · [3.2.2 download notice](https://kafka.apache.org/community/downloads/#322)
 
-## Upgrade audit
+## Java runtime compatibility
 
-Before each rollout:
+### Java 23 support (3.9.1)
 
-1. Record broker software, metadata, and finalized feature levels.
-2. Verify Java and client floors for brokers, tools, Connect, and applications.
-3. Search configurations and launch scripts for removed names and old package
-   locations.
-4. Compile custom clients, plugins, callbacks, principal builders, remote-log
-   implementations, and Streams stores against the target artifacts.
-5. Verify internal-topic replication settings against cluster size.
-6. Rehearse finalization and rollback, including local Streams state cleanup.
-7. Update monitoring for metric renames, tag changes, and domain moves.
-8. Roll one broker at a time and verify health before feature finalization.
+Kafka 3.9.1 adds support for running on Java 23. [Release announcement](https://kafka.apache.org/blog/2025/05/20/apache-kafka-3.9.1-release-announcement/)
 
-Do not infer metadata downgrade safety from software downgrade support. Check
-every intermediate metadata level, and treat 4.0 and 4.3 finalization as
-explicit one-way boundaries.
+### Java 25 support (4.2.0)
+
+Kafka 4.2 supports running on Java 25.
+
+### Java runtime in Docker images (2026-12-apache-kafka-documentation)
+
+Kafka 4.4 Docker images use Java 25. [KAFKA-20857](https://issues.apache.org/jira/browse/KAFKA-20857)
+
+## Streams rolling upgrades and serialization
+
+### Rolling upgrade across the 3.5 serialization change (streams-upgrade-guide)
+
+For a rolling upgrade to Streams 4.3 from 2.4 through 3.4, set `upgrade.from` to the old major/minor version (for example, `upgrade.from=3.4`) during the first rollout, then remove it and roll every instance again. This stages the foreign-key join and repartition serialization changes. [KIP-904](https://cwiki.apache.org/confluence/x/P5VbDg)
+
+### Downgrading across the 3.5 repartition format change (streams-upgrade-guide)
+
+Before downgrading to 3.4 or earlier, roll out `upgrade.from` set to the target version while still running the newer binaries. Wait for the application to process all in-flight repartition records written in the new format before deploying the older binaries. [Streams upgrade guide](https://kafka.apache.org/43/streams/upgrade-guide/#notable-compatibility-changes-in-past-releases)
+
+### Rolling migration from exactly-once v1 (streams-upgrade-guide)
+
+For an application using `processing.guarantee=exactly_once`, first roll to Streams 3.0.x with that value, then roll again with `processing.guarantee=exactly_once_v2` on brokers 2.5 or later. A Streams 2.6–2.8 deployment already using `exactly_once_beta` can switch to `exactly_once_v2` during the 3.x upgrade rollout. [Streams upgrade guide](https://kafka.apache.org/43/streams/upgrade-guide/#notable-compatibility-changes-in-past-releases)
+
+### Removing a custom partition grouper (streams-upgrade-guide)
+
+Check whether removing `partition.grouper` changes which tasks the topology creates. If tasks change, reset the application as part of the upgrade to remove state and offsets associated with the previous grouping. [KIP-528](https://cwiki.apache.org/confluence/x/BwzABw)
+
+## Streams local-state rollback
+
+### Streams rollback and local RocksDB state (4.0-upgrade)
+
+Kafka Streams 4.0 can write RocksDB format 6, which requires the newer RocksDB library. To roll back a changelog-backed store, remove its local RocksDB state written by 4.0 so the older application can restore the store from its changelog.
+
+### Streams downgrade to 4.2 or earlier (4.3-upgrade)
+
+Older Streams versions fail to open a RocksDB store containing the 4.3 `offsets` column family. For a downgrade, stop each instance, delete its local `state.dir`, and start the older version to restore state from the changelogs. [KIP-1035](https://cwiki.apache.org/confluence/x/uYvOEg)
+
+### RocksDB downgrade across Streams 3.0 (streams-upgrade-guide)
+
+When rolling back from 3.0 or later to 2.8 or earlier, stop each instance and remove its newer local RocksDB stores before starting it on the older version. The older RocksDB can then rebuild changelog-backed stores in its own format. [Streams upgrade guide](https://kafka.apache.org/43/streams/upgrade-guide/#notable-compatibility-changes-in-past-releases)

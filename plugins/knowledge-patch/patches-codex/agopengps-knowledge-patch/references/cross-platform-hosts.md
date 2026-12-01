@@ -1,16 +1,40 @@
 # Cross-Platform Hosts
 
-## AgValoniaGPS archive boundary
+## Product selection and migration
 
-AgValoniaGPS was the C#/.NET 10, Avalonia 12, ReactiveUI, dependency-injection,
-and MVVM rewrite targeting Windows, macOS, Linux, Android, and iOS. Its
-repository was archived read-only on 2026-06-27 and now points to AgOpenWeb.
+### AgOpenWeb succeeds the archived AgValoniaGPS
 
-Historical releases were automated nightly prereleases. Identify a build by
-its exact nightly tag and commit; an internal value such as `26.5.50` need not
-identify one artifact uniquely.
+The WinForms 6.8 transition moved feature development to AgValoniaGPS in April 2026. AgValoniaGPS became a read-only archive on 2026-06-27 and now points to its independent fork AgOpenWeb for ongoing development. [WinForms transition notice](https://github.com/AgOpenGPS-Official/AgOpenGPS/releases/tag/6.8.3) · [AgValoniaGPS archive](https://github.com/AgOpenGPS-Official/AgValoniaGPS) · [AgOpenWeb repository](https://github.com/AgOpenGPS-Official/AgOpenWeb)
 
-The documented development commands are:
+### Separate release numbering
+
+Source batch: `6.7.0-6.8.5`.
+
+AgValoniaGPS and AgOpenWeb each have their own release numbering. Compare versions within the product you intend to deploy.
+
+### Compatibility across codebases
+
+When moving between WinForms, AgValoniaGPS, and AgOpenWeb, revalidate profile conversion, field files, custom PGNs, network ports, GNSS sentences, and board firmware. Check any WinForms extensions or UI automation against the destination codebase. After opening the AgOpenWeb UI, independently verify GNSS input, NTRIP corrections, hardware UDP traffic, and control outputs. [AgValoniaGPS README](https://github.com/AgOpenGPS-Official/AgValoniaGPS#readme) · [AgOpenWeb repository](https://github.com/AgOpenGPS-Official/AgOpenWeb)
+
+## AgOpenWeb deployment
+
+### AgOpenWeb host and execution modes
+
+A .NET 10 host serves the HTML/JavaScript guidance UI at `http://<host>:5174` on the local network in every mode. AgOpenWeb retains Avalonia 12 and uses CommunityToolkit.Mvvm in place of ReactiveUI. [AgOpenWeb repository](https://github.com/AgOpenGPS-Official/AgOpenWeb)
+
+- Desktop runs the host in the application process on Windows x64, Apple-silicon macOS, and Linux x64 or ARM64.
+- Headless runs as a Linux systemd service or a Windows service, with the UI opened in a browser on another device. Record the host and browser client platforms when diagnosing an installation.
+- Android runs the host and UI on the device. iOS is listed as a sideload target.
+
+### AgOpenWeb release channel and package selection
+
+As of the 2026-07-28 source snapshot, `v26.6.74` (2026-07-04) was the latest stable release and the newer 2026-07-19 nightly was an unversioned prerelease. Record the exact stable tag or nightly artifact because a nightly can report the same internal version as a stable release. Choose a bundle for the intended execution mode and CPU architecture. Bundles include the .NET runtime. Windows desktop requires WebView2, and Linux launcher builds require system WebKitGTK. Check the README in the selected bundle for platform prerequisites. [AgOpenWeb releases](https://github.com/AgOpenGPS-Official/AgOpenWeb/releases) · [v26.6.74 release notes](https://github.com/AgOpenGPS-Official/AgOpenWeb/releases/tag/v26.6.74)
+
+## Historical AgValoniaGPS builds
+
+### Building historical AgValoniaGPS
+
+AgValoniaGPS uses .NET 10, Avalonia 12, and ReactiveUI. Its targets include Windows x64, macOS x64 and ARM64, Linux x64, Android, and iOS. Use the desktop project from the repository root. [AgValoniaGPS README](https://github.com/AgOpenGPS-Official/AgValoniaGPS#readme)
 
 ```bash
 dotnet build Platforms/AgValoniaGPS.Desktop
@@ -18,54 +42,6 @@ dotnet run --project Platforms/AgValoniaGPS.Desktop
 dotnet test
 ```
 
-## AgOpenWeb architecture
+### Identifying an AgValoniaGPS nightly
 
-AgOpenWeb is an independent AgValoniaGPS fork. Its .NET host serves an
-HTML/JavaScript guidance UI at:
-
-```text
-http://<host>:5174
-```
-
-It retains C#/.NET 10, Avalonia 12, dependency injection, MVVM, and shared
-cross-platform code, while using CommunityToolkit.Mvvm instead of ReactiveUI.
-
-A reachable browser page proves only that the host is available. Diagnose
-GNSS, NTRIP, hardware UDP, and control output as separate paths.
-
-## Execution modes
-
-Choose an artifact that matches the execution mode and platform:
-
-- Desktop mode embeds host and window on Windows x64, Apple-silicon macOS,
-  and Linux x64 or ARM64.
-- Headless mode runs as a Linux systemd service or Windows service.
-- Mobile mode hosts the UI on Android; iOS is recorded as a sideload target.
-
-For headless installations, record the host platform and browser-client
-platform separately.
-
-## Channels and runtime dependencies
-
-As of 2026-07-28, `v26.6.74` is the latest stable AgOpenWeb release. A
-newer-dated 2026-07-19 nightly exists but is an unversioned and potentially
-unstable prerelease.
-
-Bundles are self-contained, with two important launcher dependencies:
-
-- Windows desktop requires WebView2.
-- Linux launcher builds require system WebKitGTK.
-
-Desktop, headless-service, and Android artifacts are not interchangeable.
-Select by release channel, execution mode, operating system, and architecture.
-
-## Migration boundary
-
-Lineage does not guarantee compatibility between WinForms AgOpenGPS,
-AgValoniaGPS, and AgOpenWeb. Revalidate all of the following when crossing a
-codebase boundary:
-
-- profile conversion and field files;
-- custom PGNs and network ports;
-- GNSS sentences;
-- board firmware.
+AgValoniaGPS published self-contained nightly prereleases for Windows, macOS, Linux, Android, and the iOS simulator. The last listed nightly is dated 2026-06-25 and reports internal version `26.5.50`. Record the exact `nightly-*` tag and commit because artifacts can share an internal version. [AgValoniaGPS releases](https://github.com/AgOpenGPS-Official/AgValoniaGPS/releases)

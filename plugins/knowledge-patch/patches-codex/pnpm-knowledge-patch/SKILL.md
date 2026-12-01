@@ -1,7 +1,7 @@
 ---
 name: pnpm-knowledge-patch
 description: pnpm
-version: "11.17.0"
+version: "12.25.1"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,75 +10,78 @@ metadata:
 
 # pnpm Knowledge Patch
 
-Use this skill for pnpm configuration, installation, workspaces, dependency security, runtime management, publishing, and migration work. Match guidance to the project's pnpm version, especially for settings or commands that pnpm 11 removed or relocated.
+Load this skill for pnpm migrations, dependency installation, configuration,
+workspace operations, build approvals, registry access, publishing, and scripts.
+It also covers pnpm-managed Python and Cargo dependencies, runtimes, and pipelines.
+Use the topic references for the conditions and release-specific behavior behind
+the quick guidance below.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [build-scripts.md](references/build-scripts.md) | Dependency lifecycle-script blocking, review, approvals, and `allowBuilds` |
-| [configuration-hooks.md](references/configuration-hooks.md) | Workspace configuration, config dependencies, patches, pnpmfiles, and hooks |
-| [installs-lockfiles-store.md](references/installs-lockfiles-store.md) | Installs, integrity, lockfiles, linkers, hoisting, and stores |
-| [migration-pnpm-11.md](references/migration-pnpm-11.md) | pnpm 10-to-11 codemod, removals, default changes, and migration checklist |
-| [registries-auth-publishing.md](references/registries-auth-publishing.md) | Registries, credentials, authentication, packing, and publishing |
-| [release-management.md](references/release-management.md) | Changes, recursive versioning, release lanes, epics, and update intents |
-| [runtimes-scripts-cli.md](references/runtimes-scripts-cli.md) | JavaScript runtimes, script behavior, initialization, globals, and CLI changes |
-| [security-audit-sbom.md](references/security-audit-sbom.md) | Release-age policy, trust, audit, signature checks, and SBOM output |
-| [workspaces-catalogs-deploy.md](references/workspaces-catalogs-deploy.md) | Workspaces, catalogs, peer resolution, recursive tasks, and deployment |
+| [Migrating from pnpm 10 to pnpm 11](references/migration-pnpm-11.md) | Codemod, configuration moves, removed settings and commands, runtime requirements; direct upgrades to pnpm 12 |
+| [Dependency Build Scripts and Approvals](references/build-scripts.md) | Build permissions, Git approvals, agent skills, build caches, task graphs, pipelines, Python source builds |
+| [Configuration, Patches, and Hooks](references/configuration-hooks.md) | YAML, environment settings, patches, overrides, config dependencies, pnpmfiles, fetchers |
+| [Installs, Lockfiles, Linkers, and Stores](references/installs-lockfiles-store.md) | Frozen and offline installs, cleanup, integrity, stores, linkers, Python and Cargo installation and lockfiles |
+| [Registries, Authentication, Globals, and Publishing](references/registries-auth-publishing.md) | Registry routing and credentials, pnpr, Python and Cargo registries, global packages, archives, staged and variant publication |
+| [Workspace Release and Update Management](references/release-management.md) | Release intents, lanes, epics, changesets, dependency updates, GitHub Actions, Python and Cargo updates |
+| [Runtimes, Scripts, Initialization, and CLI Behavior](references/runtimes-scripts-cli.md) | Version pins, self-update, runtimes and Rust toolchains, scripts, shells, dependency verification, reports |
+| [Dependency Security, Audit, Trust, and SBOMs](references/security-audit-sbom.md) | Release age, trust policy, signatures, audit fixes and exclusions, CycloneDX and SPDX |
+| [Workspaces, Catalogs, Linking, and Deploy](references/workspaces-catalogs-deploy.md) | Discovery, filters, catalogs, peers, injected links, Python workspaces, deployment |
 
-## Breaking changes and migration
+## Breaking changes and configuration migration
 
-### Start a pnpm 11 migration
-
-Run the codemod from the project root:
+Run the migration codemod from the project directory:
 
 ```sh
 pnpx codemod run pnpm-v10-to-v11
 ```
 
-Then review the changes that require manual work:
+The codemod migrates settings and updates `packageManager` to the target pnpm 11
+version. Use the same codemod for a direct pnpm 10-to-12 upgrade. It moves
+`useNodeVersion` to root `devEngines.runtime`; migrate a member's
+`executionEnv.nodeVersion` to that member's `devEngines.runtime` manually.
 
-- Move all settings except authentication and registry settings to camelCase keys in `pnpm-workspace.yaml`.
-- Replace `managePackageManagerVersions`, `packageManagerStrict`, and `packageManagerStrictVersion` with `pmOnFail`.
-- Rename configuration environment variables from `npm_config_*` to `pnpm_config_*`.
-- Replace CVE entries under `auditConfig.ignoreCves` with GHSA entries under `auditConfig.ignoreGhsas`; the codemod cannot translate the identifiers.
-- Fix or remove failed dependency patches; `ignorePatchFailures` is removed.
-- Convert root `useNodeVersion` and subpackage `pnpm.executionEnv.nodeVersion` declarations to `devEngines.runtime`.
-- Replace legacy dependency-build settings with `allowBuilds`.
+pnpm 11 is pure ESM, requires Node.js 22 or later, and its Linux standalone
+executable requires glibc 2.27 or later. Convert v6 lockfiles to v9 with pnpm 9
+before upgrading to pnpm 10.
 
-pnpm 11 requires Node.js 22 or newer. Its standalone executable also requires glibc 2.27 or newer.
+Move pnpm settings from the manifest's `pnpm` field and `.npmrc` into
+`pnpm-workspace.yaml` or global `~/.config/pnpm/config.yaml`. Registry and auth
+settings remain in `.npmrc`, pnpm's global `rc`, or `~/.config/pnpm/auth.ini`.
+Use `packageConfigs` for per-package workspace settings and `pnpm_config_*`
+for configuration overrides. User-set `npm_config_*` variables pass through to
+lifecycle scripts; pnpm 11 no longer derives those variables from its settings.
 
-### Account for changed defaults
+| Earlier setting | pnpm 11 replacement |
+| --- | --- |
+| `managePackageManagerVersions: true` / `false` | `pmOnFail: download` / `ignore` |
+| `packageManagerStrict: false` or `COREPACK_ENABLE_STRICT=0` | `pmOnFail: warn` |
+| `packageManagerStrictVersion: true` | `pmOnFail: error` |
+| `onlyBuiltDependencies`, `onlyBuiltDependenciesFile`, `neverBuiltDependencies`, `ignoredBuiltDependencies`, `ignoreDepScripts` | `allowBuilds` in workspace YAML |
+| `allowNonAppliedPatches` | `allowUnusedPatches` |
 
-pnpm 11 defaults include:
+pnpm 11 removes `ignorePatchFailures`; patch application failures stop installation.
+Its defaults include `minimumReleaseAge: 1440`, `minimumReleaseAgeStrict: false`,
+`blockExoticSubdeps: true`, `strictDepBuilds: true`,
+`optimisticRepeatInstall: true`, and `verifyDepsBeforeRun: install`.
+In 12.3, an explicitly configured release-age cutoff makes strict mode default
+to `true`; the built-in cutoff remains non-strict.
 
-```yaml
-minimumReleaseAge: 1440
-minimumReleaseAgeStrict: false
-blockExoticSubdeps: true
-strictDepBuilds: true
-optimisticRepeatInstall: true
-verifyDepsBeforeRun: install
-```
+`pnpm link` requires a filesystem path. Use `pnpm add -g .` to install the current
+directory globally. Run `pnpm setup` after the global binaries move to
+`PNPM_HOME/bin`. `pnpm runtime set node` supersedes `pnpm env use`;
+pnpm-installed Node.js runtimes omit bundled `npm`, `npx`, and `corepack`.
 
-Set `minimumReleaseAge: 0` to opt out of the one-day release-age delay.
+Migrate `updateConfig.ignoreDependencies` to `update.ignoreDeps`, `auditLevel`
+to `audit.level`, and `auditConfig.ignoreGhsas` to `audit.ignore`.
+For the pnpm 11 audit transition, replace CVE exclusions with the GHSA identifiers
+shown in the report; the codemod carries CVE IDs over for manual conversion.
 
-### Replace removed or changed commands
+## Permissions and builds
 
-- Use a filesystem path with `pnpm link`, such as `pnpm link ./foo`.
-- Use `pnpm add -g <pkg>` instead of argument-free `pnpm install -g`.
-- Do not use `pnpm server`; it has no replacement.
-- Use `pnpm pm clean`, `pnpm pm setup`, `pnpm pm deploy`, or `pnpm pm rebuild` when a package script shadows the built-in.
-- Use `pnpm runtime set` instead of `pnpm env use`.
-- Use `pnpm add -g .` instead of `pnpm link --global`.
-
-Read [migration-pnpm-11.md](references/migration-pnpm-11.md) before changing a pnpm 10 project or automation to pnpm 11.
-
-## Dependency build scripts
-
-### Use `allowBuilds` on pnpm 11
-
-pnpm 11 removes the legacy allowlists and denylists. Express both decisions in one map:
+`allowBuilds` maps package names or version-qualified matchers to build decisions:
 
 ```yaml
 allowBuilds:
@@ -87,145 +90,132 @@ allowBuilds:
   nx@21.6.4 || 21.6.5: true
 ```
 
-Approve or deny named packages without an interactive selector:
+From 12.11.0, `permissions`' `build` capability takes precedence over `allowBuilds`.
+`pnpm permissions` lists grants, denials, and pending approvals. `pnpm approve`
+reviews builds and skills together; `pnpm approve-builds` writes to `permissions`
+when present, falling back to `allowBuilds`.
 
 ```sh
 pnpm approve-builds esbuild '!core-js'
 pnpm approve-builds --all
+pnpm install --allow-build='!native-addon'
 ```
 
-`--allow-build` permissions are persisted to `allowBuilds`. Git-hosted dependencies may be approved by repository URL without the resolved commit; a package-name-only entry does not approve a Git artifact.
+Pending approvals that require a prompt fail in CI or without a terminal unless
+package arguments or `--all` are supplied in 11.28.13/12.22.0 for `approve-builds`
+and in 12.22.0 for `approve`. In 12.24.0, `pnpm approve <pkg>` prompts even without
+a pending request; configure `permissions` or use `approve-builds` for advance CI grants.
+From 12.12.0, entries set to `false` under `allowBuilds` still deny builds when
+`dangerouslyAllowAllBuilds` is enabled. Git-hosted artifacts require a repository
+match even when their package name already has an approval.
 
-### Review pnpm 10 build scripts
+In 12.22.0, global build decisions are saved under
+`globalPackagesConfig.permissions` in global `config.yaml`. In 12.24.0,
+`pnpm approve -g` reviews global builds and skills. Direct dependencies' skills
+require approval; `skills.dirs` selects their destinations.
 
-For pnpm 10 projects using legacy settings:
+## Frozen installs, stores, and verification
 
-```sh
-pnpm ignored-builds
-pnpm approve-builds
-pnpm approve-builds --global
-```
+`pnpm install --dry-run` resolves and reports changes without writing manifests,
+the lockfile, or modules. `pnpm install` includes development dependencies even
+when `NODE_ENV=production`.
 
-Set `strict-dep-builds=true` to fail when a dependency has an unreviewed build script. Use `--allow-build=<name>` on `add`, `dlx`, or `create` for a scoped one-command allowance. Read [build-scripts.md](references/build-scripts.md) before translating these settings across major versions.
+From 11.28.13 and 12.22.0, `pnpm ci` validates the lockfile against the manifest
+before deleting modules; `ci` and `clean` honor workspace filters. External
+`modulesDir` contents stay intact, and a symlinked modules directory is unlinked
+without changing its target.
 
-## Installation and lockfile safety
+Tarball integrity mismatches fail even non-frozen installs, forced installs,
+lockfile repair, and updates. `pnpm install --update-checksums` refreshes locked
+integrities from the registry and warns when accepting a mismatch.
+`pnpm install --offline` needs cached metadata for policy verification;
+missing metadata raises `ERR_PNPM_NO_OFFLINE_META`.
 
-### Treat integrity failures as explicit decisions
+`frozenStore` requires an already populated store, including required patched or
+approved build outputs, and is incompatible with `--force` and a configured pnpr
+server. Use `pnpm store add` before enabling it. The install reference retains
+the Node.js requirements and the offline archive cases.
 
-A non-frozen pnpm 10.34 install fails with `ERR_PNPM_TARBALL_INTEGRITY` instead of replacing a locked checksum. If current registry content should be accepted, use the narrow opt-in:
-
-```sh
-pnpm install --update-checksums
-```
-
-`--force`, `pnpm update`, and `--fix-lockfile` do not bypass this check. A missing lockfile tarball integrity value is also fatal in pnpm 11, except for Git-hosted and local `file:` tarballs.
-
-### Preview or constrain installation
-
-```sh
-pnpm install --dry-run
-pnpm install --frozen-lockfile
-pnpm install --frozen-store --offline --frozen-lockfile
-```
-
-The dry run resolves and reports without changing manifests, the lockfile, or `node_modules`. Frozen-store mode requires a populated read-only store and preexisting build outputs. Consult [installs-lockfiles-store.md](references/installs-lockfiles-store.md) for its runtime requirements and incompatibilities.
-
-## Configuration and patches
-
-pnpm 11 treats `pnpm-workspace.yaml` as the authoritative home for non-registry, non-authentication settings. Use camelCase keys. Project configuration updates preserve comments, string formatting, and whitespace.
-
-Use structured paths and JSON values when editing nested configuration:
-
-```sh
-pnpm config get catalog.react
-pnpm config set .ignoreScripts true
-pnpm config get --json catalog
-```
-
-Patch keys may be name-only, ranges, or exact versions; exact versions override ranges, and ranges override name-only entries. pnpm 11 makes every patch failure fatal. Read [configuration-hooks.md](references/configuration-hooks.md) for config dependencies, pnpmfile loading, hooks, and path restrictions.
-
-## Workspaces and catalogs
-
-Catalog-aware commands include:
-
-```sh
-pnpm add --save-catalog lodash
-pnpm add --save-catalog-name=testing vitest
-pnpm dlx shx@catalog:
-```
-
-`catalogMode` may be `manual`, `prefer`, or `strict`. Under a non-manual mode, an explicit compatible version on `add` or `update` moves the catalog resolution; strict mode still rejects an out-of-range version.
-
-For deployment, pnpm 10 requires `inject-workspace-packages=true`. Deployment creates a local virtual store even when the global virtual store is enabled, and newer pnpm 11 versions support catalog-managed workspace dependencies.
-
-Read [workspaces-catalogs-deploy.md](references/workspaces-catalogs-deploy.md) for injected-package synchronization, recursive packing, catalog pruning, peer schemes, and convergence overrides.
-
-## Runtimes and scripts
-
-Declare project runtimes with `devEngines.runtime`; declare a runtime for a
-published dependency CLI and its postinstall with `engines.runtime`.
-
-```sh
-pnpm runtime set node 24.0.0
-pnpm runtime set node 24.0.0 --save-prod
-pnpm install --no-runtime
-```
-
-The default `runtime set` target is `devEngines.runtime`; `--save-prod` writes
-`engines.runtime`. `--no-runtime` skips fetching and linking project runtimes
-without removing lockfile entries.
-
-Script output and environment behavior changed in pnpm 11. Command lines and
-reporter progress use stderr so stdout remains suitable for pipelines. Read
-[runtimes-scripts-cli.md](references/runtimes-scripts-cli.md) when scripts rely
-on `npm_config_*`, hidden script names, runtime ranges, or global installs.
-
-## Audit, trust, and SBOMs
-
-Release-age and trust controls include:
+The `loaded` linker and v13 lockfile format are experimental:
 
 ```yaml
-minimumReleaseAge: 1440
-trustPolicy: no-downgrade
-trustLockfile: true
+nodeLinker:
+  type: loaded
+lockfile:
+  format: v13
 ```
 
-`trustLockfile` is for lockfiles whose changes already pass trusted review; it
-skips rechecking release age and trust downgrade policy for locked entries.
+In 12.11.0, the loaded linker requires Node.js `^24.18.0 || >=26.2.0`.
+In 12.19.0, matching side-effects cache entries can supply built dependencies;
+native addons and other detected unsupported loading cases materialize automatically.
+Use `nodeLinker.excluded` for computed imports that escape detection.
+In 12.22.0, run `pnpm install` to rewrite earlier v13 local-directory entries.
 
-Useful verification and inventory commands include:
+With `verifyDepsBeforeRun` enabled, a missing lockfile counts as stale in 12.25.0:
+`install` restores it before `run` or `exec`, while `error` refuses execution.
 
-```sh
-pnpm audit signatures
-pnpm audit --fix=update --interactive
-pnpm sbom --out sbom.json
-pnpm sbom --split
-pnpm sbom --exclude-peers
-pnpm sbom --lockfile-only
-```
+## Workspaces, catalogs, scripts, and pipelines
 
-Read [security-audit-sbom.md](references/security-audit-sbom.md) for maturity
-exceptions, trust evidence, signature behavior, audit identifiers, and SBOM
-platform semantics.
+`pnpm add --save-catalog` saves to the default catalog; `--save-catalog-name=<name>`
+selects a named catalog. `catalogMode` supports `strict`, `prefer`, and default
+`manual`. In 12.24.0, grouped `catalog.entries`, `catalog.unused`, `catalog.mode`,
+and `catalog.defaultSaveTarget` work alongside the existing flat settings.
 
-## Publishing and releases
+`pnpm peers check` reports lockfile peer issues. In 12.17.0, use
+`pnpm peers check --global` for global packages. In 12.22.0, regular and production
+filters are evaluated together in command-line order.
 
-Registry credentials may be URL-scoped, scope-specific, or supplied in the
-trusted structured `_auth` form. Read
-[registries-auth-publishing.md](references/registries-auth-publishing.md)
-before moving credentials between project, global, CLI, and environment
-sources.
+Scripts named `clean`, `setup`, `deploy`, or `rebuild` take precedence over the
+built-ins. Use `pnpm pm <name>` to invoke the built-in command.
+In task dependencies, `^build` selects dependency projects' builds and bare
+`build` selects the current project. A missing task entry implies
+`dependsOn: ['^<task>']`; an entry without `dependsOn` has no prerequisites.
 
-For workspace release plans:
+`pnpm pipeline [name]` performs a frozen install and runs affected projects' task
+graphs, continuing after failures. `--dry-run` previews without installing config
+dependencies or running workspace hooks. Tasks can declare `inputs`, `outputs`,
+`env`, and `cache`; `remoteCache` shares signed results. In 12.22.0, `inputs: []`
+hashes no files, `+` globs include ignored or external workspace files, and `!`
+globs exclude matches. Tasks with an uncacheable prerequisite rerun after it executes.
 
-```sh
-pnpm change
-pnpm change status
-pnpm version -r --dry-run
-pnpm version from-git
-```
+`pnpm deploy --offline --trust-lockfile` can use source-lockfile versions with a
+populated store when metadata is unavailable. From 11.28.3 and 12.8.2, deploy
+stops inheriting root package-manager pins; declare a needed pin in the deployed
+project. The workspace reference covers linked peers, legacy deploy, and build denials.
 
-`pnpm change` creates intent files and `pnpm version -r` consumes them with
-workspace propagation. Release lanes, epics, changesets generated from updates,
-and GitHub Actions dependency updates are detailed in
-[release-management.md](references/release-management.md).
+## Registries, security, and releases
+
+URL-keyed `registries` entries can combine scopes, prefixes, and server type.
+Repository registry URLs must be literal in 12.19.0 and 11.28.12. In 12.16.0,
+login stores tokens in `auth.ini` and removes earlier matching global `_auth`
+tokens. The registry reference preserves URL, scope, and environment precedence.
+
+`trustPolicy: no-downgrade` rejects weaker release trust evidence. Trusted-publisher
+evidence requires provenance; staged releases with an `approver` rank higher.
+`trustLockfile: true` skips release-age and trust checks of loaded lockfile entries.
+`pnpm audit signatures` verifies registry signatures against locked integrity.
+`pnpm sbom` emits CycloneDX or SPDX JSON; `--out` writes a file and `--split`
+produces an SBOM per selected workspace package.
+
+`pnpm change` records release intents, `pnpm change status` previews the plan,
+and `pnpm version -r` applies it. `pnpm change check` validates release bands,
+fixed groups, and pending intent package names. `pnpm publish --recursive --batch`
+requires registry support. Platform variant publishing requires `serverType: pnpr`.
+For 12.20.0/11.28.12 remote resolution and shared build caches, use pnpr
+0.1.0-alpha.20 or newer with the required advertised policy capabilities.
+
+## Python and Cargo projects
+
+Enable `python.enabled` or `cargo.enabled` in workspace YAML for `pnpm install`,
+then use `pnpm add pypi:requests` or `pnpm add crate:serde`.
+Python uses `pyproject.toml`, `pylock.toml`, and a managed `.venv`; interpreter
+selection respects `requires-python` and prefers `.python-version`.
+Local Python sources require `[tool.uv.sources]` declarations and build-backend
+approval. Source distributions need their own Package URL build approval.
+
+With Cargo enabled, pnpm installs the `rust-toolchain.toml` toolchain and exposes
+`cargo` and `rustc` to `run` and `exec`. `pnpm update --latest rust` updates its pin
+in 12.25.0. `pnpm add -g crate:ripgrep@14` installs a crate's executables;
+`pnx crate:ripgrep@14 --version` fetches dependencies, builds offline with a managed
+toolchain, and runs the executable. The references retain multi-target Python
+locking, Cargo overrides and submodules, update constraints, and rustup behavior.

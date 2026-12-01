@@ -1,145 +1,131 @@
 # Networking, Identity, Time, and Security
 
-## Netplan, networkd, and readiness
+## Netplan readiness, renderers, and DHCP domains
 
-### DHCP search domains
+### Netplan network readiness (Ubuntu 24.10)
 
-In Ubuntu 24.10, `systemd-networkd` no longer defaults `UseDomains=true`, so
-DHCP-provided search domains are not added to `/etc/resolv.conf`. Set
-`UseDomains=true` globally or on the relevant interface when required.
+Netplan 1.1 configures `systemd-networkd-wait-online` to wait for link-local addresses and one routable interface. For Raspberry Pi server provisioning that needs connectivity at first boot, set `optional: false` on at least one interface in `network-config` on the boot partition.
 
-Ubuntu 25.04 cloud images deliberately override that general default with
-`UseDomains=true` in
-`/etc/systemd/networkd.conf.d/50-cloudimg-settings.conf`, restoring DHCP search
-domains for the cloud-image environment.
+### Netplan backend support and DNS readiness (Ubuntu 25.04)
 
-### Online-state semantics and authentication
+Netplan 1.1.2 supports WPA-PSK-SHA256 Wi-Fi and `routing-policy` with the NetworkManager renderer. Ubuntu's `systemd-networkd-wait-online` integration can also wait for configured DNS servers to be reachable before reporting an interface online.
 
-Netplan 1.1 in Ubuntu 24.10 waits for link-local addressing and one routable
-interface. The installer treats otherwise-unconfigured interfaces as DHCPv4;
-remove disconnected entries from `/etc/netplan/50-cloud-init.conf` or mark them
-`optional: true`. A Raspberry Pi server using network-dependent cloud-init data
-must instead have at least one `optional: false` interface.
+### Netplan in non-standard Open vSwitch environments (Ubuntu 25.10)
 
-Netplan 1.1.2 in Ubuntu 25.04 adds `wpa-psk-sha256` Wi-Fi authentication and
-NetworkManager-backed `routing-policy`. Ubuntu also requires configured DNS
-servers to be reachable before wait-online considers an interface online.
+Netplan 1.1.2ubuntu3 supports non-standard Open vSwitch installations, including OVS running inside snap environments.
 
-Netplan 1.1.2ubuntu3 in Ubuntu 25.10 supports non-standard Open vSwitch
-arrangements, including OVS running inside snap environments.
+### DHCP search domains with systemd-networkd (Ubuntu 24.10)
 
-## OpenSSL and TLS
+Search domains advertised in DHCP leases are no longer applied by default. To restore them, set `UseDomains=true` in the applicable `systemd-networkd` configuration.
 
-OpenSSL 3.3 in Ubuntu 24.10 loads configuration drop-ins from
-`/etc/ssl/openssl.conf.d`, a package-safe location for local customization.
+### DHCP search domains on cloud images (Ubuntu 25.04)
 
-OpenSSL 3.5.3 in Ubuntu 25.10 adds server-side QUIC and the ML-KEM, ML-DSA, and
-SLH-DSA post-quantum algorithms. Its default TLS supported-groups list includes
-and prefers hybrid post-quantum KEM groups; test peers and any strict group
-allowlists.
+Cloud images now enable DHCP-provided search domains by setting `UseDomains=true` in `/etc/systemd/networkd.conf.d/50-cloudimg-settings.conf`.
 
-## OpenSSH
+## Time synchronization and timezone configuration
 
-### User environment and packaging
+### Chrony default pool configuration (Ubuntu 24.10)
 
-Ubuntu 24.10 removes the deprecated `user_readenv=1` use of `pam_env.so` from
-OpenSSH PAM configuration. SSH logins no longer import the target user's
-`~/.pam_environment`. Move needed variables to a supported mechanism such as
-server-side `AcceptEnv` and client-side `SendEnv`.
+The default NTP pools are now defined in `/etc/chrony/sources.d/ubuntu-ntp-pools.sources`. If you retain a customized `/etc/chrony/chrony.conf` during the upgrade, check both files for duplicate or unwanted pools.
 
-OpenSSH 9.9 in Ubuntu 25.04 adds `PerSourcePenalties`, default-enabled
-`mlkem768x25519-sha256` hybrid post-quantum key exchange, and `Match invalid-user`.
-Ubuntu adds `sshd.service` as an alias for `ssh.service` plus GSSAPI client and
-server metapackages, and it no longer generates DSA host keys.
+### Chrony defaults to Network Time Security (Ubuntu 25.04)
 
-### OpenSSH 10 configuration and compatibility
+The default sources require TCP 4460 for NTS key exchange and UDP 123 for NTP, and the bootstrap CA at `/etc/chrony/nts-bootstrap-ubuntu.crt` is assigned to certificate set 1 in `/etc/chrony/conf.d/ubuntu-nts.conf`. If the network cannot reach the NTS service, switch to the listed plain NTP servers in `/etc/chrony/sources.d/ubuntu-ntp-pools.sources` or restore the previous source file.
 
-In Ubuntu 25.10, OpenSSH 10 accepts globs in `AuthorizedKeysFile` and
-`AuthorizedPrincipalsFile`. Client or server configuration can use
-`Match version`, `Match sessiontype`, and `Match command`. DSA support is
-removed.
+### Chrony is the default time daemon (Ubuntu 25.10)
 
-The protocol banner is `SSH-2.0-OpenSSH_10.0`; compatibility logic must not
-interpret `OpenSSH_1*` as every 10.x version. Google Cloud's browser SSH button
-does not work with Ubuntu 25.10 because it requires the deprecated
-`diffie-hellman-group-exchange-sha256` and
-`diffie-hellman-group14-sha1` algorithms.
+New installations use Chrony in place of `systemd-timesyncd`. On an upgraded system, migrate with `sudo apt-mark auto systemd-timesyncd && sudo apt install chrony`.
 
-## Identity services
+### Timezone configuration (Ubuntu 25.04)
 
-### SSSD failover and LDAP
+Starting with tzdata 2024b-5, the package updates `/etc/timezone` only if it exists. Read the system timezone from the `/etc/localtime` symlink to the zoneinfo file.
 
-SSSD in Ubuntu 24.10 adds `failover_primary_timeout`, controlling how often a
-primary server is retried after successful failover to a backup. Its default is
-the former hard-coded 31 seconds.
+## OpenSSH environment, configuration, and package variants
 
-SSSD 2.10.1 in Ubuntu 25.04 enables LDAP StartTLS by default. Cache upgrades are
-automatic and `sssctl cache-upgrade` is removed. Remove the deleted
-`config_file_version` and `reconnection_retries` options from configuration.
+### SSH login environment changes (Ubuntu 24.10)
 
-### authd providers and administration
+The packaged `/etc/pam.d/sshd` drops `user_readenv=1`, so SSH logins stop loading `~/.pam_environment`. To forward selected variables, configure `SendEnv` on the client and `AcceptEnv` on the server. Locale forwarding is already configured by default.
 
-Ubuntu 25.04 `authd` supports Google identity in addition to Entra ID. Ubuntu
-25.10 adds Entra ID device registration and the `authctl` administration
-command.
+### OpenSSH packaging and host keys (Ubuntu 25.04)
 
-## AppArmor and user namespaces
+`sshd.service` is now an alias of `ssh.service`, and the new `openssh-client-gssapi` and `openssh-server-gssapi` packages currently pull in their regular counterparts. The package no longer generates DSA host keys.
 
-Ubuntu 25.04 supplies `bwrap-userns-restrict`, which lets Bubblewrap create a
-user namespace before transitioning the workload to tighter confinement but
-restricts namespace creation even for privileged invocations. Direct
-user-namespace allowances are removed from BusyBox and Nautilus: BusyBox
-`unshare` cannot create an unprivileged user namespace, and unusual
-Bubblewrap/Nautilus workflows may require local AppArmor rules.
+### OpenSSH 10 configuration and compatibility (Ubuntu 25.10)
 
-In Ubuntu 25.10, Flatpak application installation can fail because the
-`fusermount3` AppArmor profile lacks required rules. An AppArmor profile can also
-be attached to the wrong process in Questing LXD containers and unexpectedly
-block shell redirection such as `<tool> > output.log`.
+OpenSSH 10 adds `version`, `sessiontype`, and `command` criteria for `Match` and glob support for `AuthorizedKeysFile` and `AuthorizedPrincipalsFile`. For example, `Match version OpenSSH_10.*` selects 10.x. DSA support has been removed, and version checks using `OpenSSH_1*` now also match the 10.0 banner.
 
-## Time synchronization
+### OpenSSH Kerberos package selection (2026-12-ubuntu-documentation)
 
-Ubuntu 24.10 moves Ubuntu NTP pools from `/etc/chrony/chrony.conf` to
-`/etc/chrony/sources.d/ubuntu-ntp-pools.sources`. Keeping a locally modified
-`chrony.conf` during upgrade does not suppress the new snippet; remove duplicate
-pool definitions.
+Fresh Ubuntu 26.10 installations use the standard OpenSSH builds without GSSAPI or Kerberos. Use `openssh-server-gssapi` and `openssh-client-gssapi` where needed, which replace their standard counterparts and are selected automatically on upgrade when Kerberos or GSSAPI use is detected.
 
-Chrony in Ubuntu 25.04 defaults to Ubuntu Network Time Security servers. NTS key
-exchange uses TCP 4460 and time service uses UDP 123. The bootstrap CA and
-configuration are `/etc/chrony/nts-bootstrap-ubuntu.crt` and
-`/etc/chrony/conf.d/ubuntu-nts.conf`. Networks unable to reach those endpoints
-must restore ordinary NTP entries in the Ubuntu pool source snippet or time sync
-will fail.
+### OpenSSH delegated Kerberos credentials (2026-12-ubuntu-documentation)
 
-Chrony 4.7 replaces `systemd-timesyncd` as the preinstalled default in Ubuntu
-25.10. Migrate an existing installation with:
+The GSSAPI server can now store forwarded credentials according to `default_ccache_name` in the target host's `/etc/krb5.conf`. [Ubuntu ccache patch](https://bugs.launchpad.net/ubuntu/+source/openssh-gssapi/+bug/1889548)
 
-```sh
-apt-mark auto systemd-timesyncd
-apt install chrony
-```
+### Purging replaced OpenSSH packages (2026-12-ubuntu-documentation)
 
-## Network-service compatibility
+When switching OpenSSH variants, the removed package can appear as `rc` in `dpkg` output. Leave the residual configuration in place until the package being purged includes the fix, because purging the removed variant can delete files required by the active client or server. [Purge issue](https://bugs.launchpad.net/ubuntu/+source/openssh/+bug/2169738)
 
-### HAProxy, FreeRADIUS, and Squid
+## SSSD and FreeRADIUS
 
-HAProxy 3.0 in Ubuntu 25.04 rejects accidental multiple Runtime API commands,
-the `enabled` keyword for dynamic servers, and more non-standard URI forms.
-Rename `tune.ssl.ocsp-update` to `tune.ocsp-update` before upgrading.
+### SSSD primary-server retries (Ubuntu 24.10)
 
-FreeRADIUS 3.2.7 removes `radlast` and its dependency on the removed,
-non-2038-safe `last`/32-bit `wtmp` mechanism. Use another accounting source.
+Set `failover_primary_timeout` to control how often SSSD retries a primary server after connecting to a backup. The default remains 31 seconds.
 
-Squid 6.13 removes the `-l` option from `ext_time_quota_acl`.
+### SSSD LDAP and cache defaults (Ubuntu 25.04)
 
-### Open vSwitch TLS and flow handling
+SSSD 2.10.1 defaults `ldap_id_use_start_tls` to `true` and removes the `config_file_version` and `reconnection_retries` settings. Drop `sssctl cache-upgrade` from scripts because the service upgrades its cache on startup.
 
-OVS 3.5 in Ubuntu 25.04 accepts TLS ranges such as `TLSv1.2+` and
-`TLSv1.2-TLSv1.3`, can explicitly configure TLS 1.3 ciphersuites, and deprecates
-TLS 1.0 and 1.1. It adds `ovs-flowviz` and enables IPv4 and IPv6 prefix tracking
-by default.
+### FreeRADIUS secret suppression (2026-12-ubuntu-documentation)
 
-### IPsec proposal migration
+New FreeRADIUS 3.2.10 installations suppress secrets by default. [FreeRADIUS release notes](https://www.freeradius.org/release_notes/)
 
-The strongSwan 6.0 transition in Ubuntu 25.10 removes the NTRU post-quantum
-encryption algorithm. Replace any proposal that depends on it.
+## Enterprise identity and Group Policy
+
+### authd device registration (Ubuntu 25.10)
+
+`authd` supports device registration with Entra ID. Use `authctl` to administer `authd` from the command line.
+
+### authd Entra ID authentication and administration (2026-12-ubuntu-documentation)
+
+Enable the new Entra ID flow for password and MFA sign-in across the desktop, terminal, SSH, and Polkit, or for passwordless sign-in with FIDO2 keys, Microsoft Authenticator, or Temporary Access Passes. The release adds `authctl` commands to change home directories and login shells and delete users and groups, and supports per-PAM-service authentication failure delays in `/etc/authd/authd.yaml`. [Authentication flows](https://ubuntu.com/docs/authd/stable-docs/howto/configure-authd/?broker=msentraid#ref-config-auth-flows) · [CLI reference](https://ubuntu.com/docs/authd/stable-docs/reference/cli/)
+
+### ADSys direct certificate enrollment (2026-12-ubuntu-documentation)
+
+ADSys can enroll machine certificates directly against Active Directory Certificate Services over LDAP and MS-ICPR, removing the need for certmonger, CEPCES, and the Certificate Enrollment web service for direct enrollment. Add `--online` to `adsysctl certificate verify` for a best-effort revocation check. [Certificate guide](https://ubuntu.com/docs/adsys/latest/how-to/certificates/)
+
+### ADSys Group Policy scope and values (2026-12-ubuntu-documentation)
+
+Group Policy values can use placeholders like `${USER}`, `${HOSTNAME}`, and `${DOMAIN}`, which expand locally when the policy is applied. ADSys checks the Global Catalog for cross-domain group memberships in the forest. [Dynamic values](https://ubuntu.com/docs/adsys/latest/explanation/dynamic-values/)
+
+## Cryptography, certificates, and VPNs
+
+### OpenSSL configuration drop-ins (Ubuntu 24.10)
+
+The packaged OpenSSL 3.3 loads local configuration snippets from `/etc/ssl/openssl.conf.d`.
+
+### OpenSSL 4 and PKCS#11 (2026-12-ubuntu-documentation)
+
+OpenSSL 4 adds Encrypted Client Hello and removes engines. Migrate configurations that use the `pkcs11` engine to the provider shipped by `libengine-pkcs11-openssl` under `ossl-modules/`. [Package change](https://bugs.launchpad.net/ubuntu/+source/libp11/+bug/2155023)
+
+### Self-signed certificate generation (2026-12-ubuntu-documentation)
+
+`make-ssl-cert` now generates 3072-bit keys by default. It accepts separate key and certificate paths outside `generate-default-snakeoil` mode and supports overriding the common name and Subject Alternative Name from the command line.
+
+### strongSwan NTRU removal (Ubuntu 25.10)
+
+strongSwan 6.0.1 drops NTRU. Update any VPN proposals that require NTRU before upgrading peers.
+
+### strongSwan certificate validity and connection listing (2026-12-ubuntu-documentation)
+
+strongSwan 6.0.7 enforces validity periods for pre-trusted self-signed certificates and for the final certificate in an incomplete trust chain. Use the `--ike` filter on `swanctl --list-conns` to narrow connection listings.
+
+### Sequoia OpenPGP in Main (2026-12-ubuntu-documentation)
+
+Ubuntu 26.10 adds Sequoia to Main. Use `sq` for OpenPGP operations and `sqv` for signature verification.
+
+## AppArmor user namespaces
+
+### AppArmor user namespaces (Ubuntu 25.04)
+
+The packaged `bwrap-userns-restrict` profile lets bubblewrap create user namespaces while setting up a sandbox, then limits capabilities inside it even for privileged callers. The dedicated BusyBox and Nautilus profiles that allowed user namespaces were removed, so BusyBox `unshare` can no longer create unprivileged user namespaces.

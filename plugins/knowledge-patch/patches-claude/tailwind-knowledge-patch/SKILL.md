@@ -1,7 +1,7 @@
 ---
 name: tailwind-knowledge-patch
 description: Tailwind CSS
-version: "4.2.2"
+version: "4.3.5"
 license: MIT
 metadata:
   author: Nevaberry
@@ -10,209 +10,202 @@ metadata:
 
 # Tailwind CSS Knowledge Patch
 
-Use this patch when configuring, migrating, integrating, or extending a Tailwind CSS project. Check migration-sensitive behavior first, then open only the topic reference relevant to the task.
+Load this skill when updating Tailwind CSS utility syntax, configuring themes
+and source detection, defining utilities or variants, integrating build tools,
+or migrating and canonicalizing class lists. Use the topic references for
+the detailed behavior and examples relevant to the task.
 
-## Reference Index
+## Reference index
 
 | Reference | Topics |
-|---|---|
-| [Configuration and Theming](references/configuration.md) | `@theme`, token namespaces, source detection, legacy configuration, build-time functions, custom utilities |
-| [Integrations and Ecosystem](references/integrations.md) | `@reference`, Vite, webpack, CLI watch polling, CSS nesting, Tailwind Plus, Prettier |
-| [Migration and Compatibility](references/migration.md) | Removed configuration, renamed utilities, browser fallbacks, logical positioning, platform font behavior |
-| [Utilities](references/utilities.md) | Values, gradients, masks, shadows, wrapping, alignment, logical properties, scrollbars, containers, typography |
-| [Variants and States](references/variants.md) | Data and ancestor states, negation, pointers, validation, details, popovers, authored CSS composition |
+| --- | --- |
+| [Configuration and Theming](references/configuration.md) | Theme namespaces, JavaScript lookups, source registration and detection, custom utilities, package aliases |
+| [Integrations and Ecosystem](references/integrations.md) | Vite, webpack, Rspack, Turbopack, PostCSS, CLI and watch mode, scanner availability, components, formatting |
+| [Migration and Compatibility](references/migration.md) | Invalid syntax, upgrade behavior, canonicalization, browser fallbacks, generated CSS |
+| [Utilities](references/utilities.md) | Logical layout, grid, containers, scrollbars, transforms, masks, shadows, typography, spacing |
+| [Variants and States](references/variants.md) | Negation, supports queries, variant composition, scopes, plugin base styles |
 
-## Migration Hazards First
+## Deprecations and syntax that affects generation
 
-### Use the CSS-first entry point
+- Replace deprecated `start-*` and `end-*` with `inset-s-*` and `inset-e-*`,
+  respectively. The legacy utilities require a value suffix to generate CSS.
+- Unsupported or empty extra slash modifiers emit no CSS. Use `stroke-2`
+  instead of `stroke-2/50`, and `bg-red-500/50` instead of `bg-red-500/50/`.
+- Arbitrary property values containing a top-level `!` are skipped. Put the
+  important modifier outside the brackets: `[color:red]!`.
+- The canonicalizer rewrites `overflow-ellipsis` to `text-ellipsis` and
+  migrates legacy inset utilities with `full`, `auto`, `px`, or numeric values,
+  including negative forms such as `-start-4` to `-inset-s-4`.
+
+## Migrating and canonicalizing existing code
+
+The v3-to-v4 upgrade tool uses the v3 config's `content` setting to find files
+to migrate and skips files ignored by Git. It leaves HTML `style` attributes
+intact. `@tailwindcss/upgrade` honors ignore rules for files it would rewrite
+when run from a project subdirectory.
+
+The utility canonicalizer can combine font size and line height, equal width
+and height, and matching arbitrary values into shorthands:
+
+| Input | Canonical form |
+| --- | --- |
+| `text-sm leading-6` | `text-sm/6` |
+| `w-1234 h-1234` | `size-1234` |
+| `w-5 h-5 size-5` | `size-5` |
+| `px-[1.2rem] py-[1.2rem]` | `p-[1.2rem]` |
+| `[&:has(img)]:p-4` | `has-[img]:p-4` |
+
+Canonicalized shorthands preserve the original theme variable even when
+another variable has the same default value. Inline `theme()` alpha migration
+uses arbitrary percentages to preserve precision or avoid a theme opacity
+token overriding the requested alpha. `tailwindcss canonicalize` sends plugin
+logs to stderr so stdout can be piped or redirected as results.
+
+See [Migration and Compatibility](references/migration.md) for calculation,
+whitespace, unit, color, breakpoint, and legacy-utility canonicalization.
+
+## Logical layout and containers
+
+- Use `inset-s-*` / `inset-e-*` for inline-start / inline-end offsets and
+  `inset-bs-*` / `inset-be-*` for block-start / block-end offsets.
+- Use `pbs-*` / `pbe-*`, `mbs-*` / `mbe-*`, and `border-bs-*` / `border-be-*`
+  for block-start / block-end padding, margins, and borders.
+- Scroll padding uses `scroll-pbs-*` / `scroll-pbe-*`; scroll margins use
+  `scroll-mbs-*` / `scroll-mbe-*`.
+- `inline-*`, `min-inline-*`, `max-inline-*`, `block-*`, `min-block-*`, and
+  `max-block-*` size elements and set limits following the writing mode.
+- Safe alignment works in flex and grid. `justify-center-safe` centers grid
+  tracks when they fit and falls back to start alignment when they overflow.
+- `self-baseline-last` opts an individual flex or grid item into last-baseline
+  alignment. `aspect-*` fractions accept quarter-unit increments.
+- `auto-rows-12` and `auto-cols-16` size implicit tracks to 12 and 16 times the
+  theme spacing unit, respectively.
+- `@container-size` sets `container-type: size`; descendants can use `cqb`
+  against its block size. `@container-size/{name}` names the container.
+
+## Scrollbars, transforms, and visual effects
+
+`scrollbar-auto`, `scrollbar-thin`, and `scrollbar-none` set scrollbar width.
+Use `scrollbar-thumb-*` and `scrollbar-track-*` together for colors, including
+slash opacity. Gutter choices are `scrollbar-gutter-auto`,
+`scrollbar-gutter-stable`, and `scrollbar-gutter-both`.
+
+Combine `rotate-z-*` with `rotate-x-*` and put `perspective-distant` on the
+parent for visible depth. `translate-z-*` offsets depth; `scale-z-*` scales it.
+Set `transform-3d` on the parent whose children should retain their depth.
+
+- `inset-shadow-*` and `inset-ring-*` stack with `shadow-*` and `ring-*`,
+  giving four box-shadow layers on one element.
+- Put slash opacity directly on text-shadow sizes. With the default theme,
+  `text-shadow-lg/50` equals `text-shadow-lg text-shadow-black/50`.
+- Named box, text, drop, and inset shadow sizes accept fractional percentages
+  as slash modifiers, such as `shadow-sm/12.5`.
+- Edge masks (`mask-t-*`, `mask-r-*`, `mask-b-*`, `mask-l-*`) stack with radial
+  and conic masks. Set radial stop colors and positions with separate classes;
+  `mask-radial-at-right` moves the center to the right edge.
+- A bracketed gradient modifier accepts the full interpolation clause,
+  including `in`, as in `bg-conic/[in_hsl_longer_hue]`.
+- `zoom-125` sets `zoom: 125%`; use `zoom-[1.1]` for an arbitrary value or
+  `zoom-(--preview-zoom)` for a CSS variable.
+
+## Theme values, typography, and spacing
+
+- Default color palettes include mauve, olive, mist, and taupe.
+- `--placeholder-color-*` supplies custom colors for `placeholder-*`.
+  `--perspective-*` generates matching `perspective-*` utilities.
+- JavaScript config and plugin theme keys preserve case. In a legacy JavaScript
+  config, `ringColor.DEFAULT` supplies the color used by `ring` without a color utility.
+- In a JavaScript plugin or config, root lookups such as `theme('colors')`
+  return the full namespace object, including its `DEFAULT` entry when present.
+- `--opacity-*` theme values appear in suggestions for slash opacity modifiers.
+- `font-features-*` sets `font-feature-settings` for features supported by the
+  current font. `tab-2` sets `tab-size: 2` for literal tabs in preformatted text.
+- `--spacing()` works inside arbitrary values, including
+  `py-[calc(--spacing(4)-1px)]`; `text-[--spacing(5)]` sets a spacing-based font size.
+- `--spacing(0)` compiles to `0px` for length expressions. Spacing utilities
+  such as `m-0` emit literal `0`; those such as `m-1` emit `var(--spacing)` directly.
+- Units such as `dvmin`, `svi`, `cap`, and `rex` are recognized as lengths:
+  `text-[10dvmin]` sets `font-size` without a `length:` hint.
+
+## Source detection and registration
+
+`source()` paths are validated relative to the stylesheet containing them,
+including when that stylesheet is imported by another file. Explicit `@source`
+directories are scanned even when ignored by Git; binary file types are still
+skipped. A later `@source` can re-include a file excluded by an earlier
+`@source not`, while `@source not inline()` suppresses utilities even when
+detected in source files.
 
 ```css
-@import "tailwindcss";
-
-@theme {
-  --color-brand: oklch(0.68 0.14 250);
-  --breakpoint-3xl: 120rem;
-}
+@source not "./templates/legacy/**";
+@source "./templates/legacy/active.html";
 ```
 
-- Put framework tokens in a top-level `@theme`; a `:root` custom property alone does not create a utility or variant.
-- Use `@config` and `@plugin` only as bridges for legacy JavaScript configuration and plugins.
-- Do not carry forward `corePlugins`, `safelist`, or `separator`; they are unsupported. Replace safelisting with `@source inline()`.
+Automatic detection skips `.jj`, `.env`, and `.env.*` and follows allowlists
+in `.gitignore`. Ruby comments do not contribute classes. Detection recognizes
+uppercase letters followed by digits, dotted classes inside MDX braces, Twig
+`addClass()` / `removeClass()` literals, Template Toolkit delimiters, Maud
+conditions, and Ruby `%w` / `%W` angle-bracket or custom delimiters.
 
-### Update renamed and deprecated classes
+Explicit source globs can traverse symlinks. A trailing `**/*` keeps earlier
+wildcard segments in effect. See [Configuration and Theming](references/configuration.md)
+for source-scope rules and nested or sibling paths.
 
-| Old form | Current form | Note |
-|---|---|---|
-| `bg-gradient-to-r` | `bg-linear-to-r` | Linear gradients use the `bg-linear-*` family. |
-| `start-*` | `inset-s-*` | Logical inline-start positioning. |
-| `end-*` | `inset-e-*` | Logical inline-end positioning. |
+## Custom utilities and variants
 
-Unmodified gradients interpolate in OKLAB. Append an explicit modifier such as `/srgb` or `/oklch` only when a particular color space is required.
-
-### Preserve compatibility deliberately
-
-- Older-browser fallbacks cover `oklab`, opacity-modified colors, and registered-custom-property implementations used by shadows, transforms, and gradients.
-- Explicit gradient interpolation falls back to the browser default when unsupported; test visual fidelity when older browsers matter.
-- CSS nesting is processed even when Lightning CSS does not run, including in `@tailwindcss/browser` and Tailwind Play.
-- The default sans stack uses explicit platform fonts so Windows CJK selection can follow the document's `lang` attribute.
-
-## Theme and Configuration Quick Reference
-
-### Theme block modes
-
-| Form | Behavior |
-|---|---|
-| `@theme { ... }` | Defines tokens and emits used variables. |
-| `@theme inline { ... }` | Inlines referenced values into generated utilities. |
-| `@theme static { ... }` | Emits every variable in the block, even when unused. |
-| `--color-*: initial` | Removes one default namespace and its generated utilities. |
-| `--*: initial` | Removes the entire default theme before replacement. |
-
-Theme namespaces create APIs for colors, fonts, text sizes, font weights, tracking, leading, spacing, radii, shadows, inset shadows, drop shadows, blur, perspective, aspect ratios, easing, and animation. Breakpoint tokens create responsive variants; container tokens create container variants and size utilities.
-
-### Animation ownership
-
-Nest a keyframe in `@theme` beside its `--animate-*` token when it should be emitted only if that animation is used. Put `@keyframes` outside `@theme` when it must always exist.
+Use `--default(...)` inside `--value(...)` or `--modifier(...)` when the class
+suffix or slash modifier is omitted. Multi-token defaults retain their spaces.
+Separate `@utility` definitions with the same name can handle different value
+types; each functional definition needs a `--value(...)` call.
 
 ```css
-@theme {
-  --animate-fade-in: fade-in 300ms ease-out;
-
-  @keyframes fade-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-}
-```
-
-### Source detection controls
-
-```css
-@source not "./src/components/legacy";
-@source inline("{hover:,}bg-red-{50,{100..900..100},950}");
-@source not inline("container");
-```
-
-- `@source not` excludes paths from candidate scanning.
-- `@source inline()` generates literal candidates and supports brace-expanded lists, ranges, and variants.
-- `@source not inline()` suppresses a candidate even if project scanning finds it.
-
-### Build-time functions and functional utilities
-
-```css
-.card {
-  color: --alpha(var(--color-lime-300) / 50%);
-  margin: --spacing(4);
-}
-
-@utility tab-* {
+@utility code-tab-* {
   tab-size: --value(integer, --default(4));
 }
 ```
 
-`--alpha()` compiles opacity changes to `color-mix()`. `--spacing()` multiplies the base spacing token and preserves a length for zero by compiling `--spacing(0)` to `0px`. Within a functional `@utility`, nest `--default(...)` in `--value(...)` or `--modifier(...)` to support both a bare utility and explicitly valued forms.
+- `@variant` inside a block-form `@custom-variant` reuses an existing variant.
+- `@variant hover:focus` requires both variants; `@variant hover, focus`
+  applies declarations for each variant independently.
+- `not-hover:` applies outside `:hover` and when `@media not (hover: hover)`
+  matches. `not-*` can also negate container queries, including `style()` queries.
+- `supports-[selector(a:not(.foo))]:flex` tests selector support; `and`, `or`,
+  and `not` inside the selector expression are preserved.
+- A custom variant with `@scope` wraps generated utility rules in the scope.
+  Nested scope boundaries are preserved; direct declarations inside a scope
+  are wrapped in `:where(:scope)`.
+- `@variant` works in plugin `addBase()` styles, including with a custom
+  variant declared later in the stylesheet.
 
-## Common Utility Changes
+## Build integrations and watch mode
 
-### Values and gradients
+With CLI, Vite, or PostCSS, `@import`, `@reference`, `@plugin`, and `@config`
+can resolve `#` aliases from the `package.json` `imports` field. Vite resolves
+relative `@import` and `@plugin` paths from the declaring stylesheet and uses
+`resolve.alias` for both directives. Upgrade `@tailwindcss/vite` to 4.2.2 for
+Vite 8. When PostCSS omits `from`, `@tailwindcss/postcss` resolves relative
+imports from its configured `base` directory.
 
-Grid counts and spacing-based utilities accept bare values outside a configured scale:
+Install `@tailwindcss/webpack` for webpack; Rspack can be the sole bundler
+dependency. Use `@tailwindcss/turbopack` for Next.js and omit `as: '*.css'`
+from the loader rule so CSS Modules work.
 
-```html
-<div class="grid grid-cols-15 w-17 pr-29"></div>
+Use `--silent` with `@tailwindcss/cli` to suppress messages while writing
+compiled CSS to the output file. Use `--watch --poll` when filesystem events
+are unreliable or unavailable and
+`--poll=<ms>` to set the interval. One-off builds and polling watch builds
+work even when `@parcel/watcher` cannot load.
+
+```sh
+npx @tailwindcss/cli -i ./input.css -o ./output.css --watch --poll=500
 ```
 
-Linear, radial, and conic gradients share `from-*`, `via-*`, and `to-*` stops:
+Tailwind 4.3.4 installs `@tailwindcss/oxide-wasm32-wasi` on all platforms and
+loads it automatically when native bindings are unavailable. Use 4.3.5 in
+WebContainers so the WASM scanner loads and detects changed and newly created
+files after the initial scan. Use signed standalone macOS binaries from 4.3.4
+or later for macOS 27.
 
-```html
-<div class="bg-linear-45/oklch from-indigo-500 to-pink-500"></div>
-<div class="bg-conic/[in_hsl_longer_hue] from-red-600 to-red-600"></div>
-<div class="bg-radial-[at_25%_25%] from-white to-zinc-900 to-75%"></div>
-```
-
-### Shadows and masks
-
-```html
-<h1 class="text-shadow-lg text-shadow-sky-300">Title</h1>
-<h2 class="text-shadow-sm/12.5">Subtitle</h2>
-<svg class="drop-shadow-xl drop-shadow-cyan-500/50">...</svg>
-<img class="mask-b-from-50% mask-radial-[50%_90%] mask-radial-from-80%" src="photo.jpg" />
-```
-
-- Text shadows range from `text-shadow-2xs` through `text-shadow-lg`; size and color compose.
-- Box, text, drop, and inset shadow sizes accept fractional opacity modifiers.
-- Drop-shadow size and color are separate; color accepts an opacity modifier.
-- Linear, radial, and conic mask utilities compose on one element.
-
-### Wrapping and alignment
-
-| Utility | Use |
-|---|---|
-| `wrap-break-word` | Break long words and URLs when necessary. |
-| `wrap-anywhere` | Include mid-word breaks in intrinsic sizing; useful in flex layouts without `min-w-0`. |
-| `items-baseline-last` | Align flex or grid children by their last text baseline. |
-| `self-baseline-last` | Apply last-baseline alignment to one item. |
-| `justify-center-safe` | Fall back to start alignment when centering would overflow. |
-
-Safe alignment works across flex and grid alignment properties by appending `-safe` to the alignment value.
-
-### Logical properties, scrollbars, and size containers
-
-- Spacing and borders: `pbs-*`, `pbe-*`, `mbs-*`, `mbe-*`, `scroll-pbs-*`, `scroll-pbe-*`, `scroll-mbs-*`, `scroll-mbe-*`, `border-bs-*`, and `border-be-*`.
-- Sizing: `inline-*`, `block-*`, `min-inline-*`, `max-inline-*`, `min-block-*`, and `max-block-*`.
-- Positioning: `inset-s-*`, `inset-e-*`, `inset-bs-*`, and `inset-be-*`.
-
-```html
-<div class="scrollbar-thin scrollbar-thumb-sky-700/60 scrollbar-track-sky-100 scrollbar-gutter-stable overflow-auto"></div>
-<div class="@container-size/sidebar"><div class="h-[50cqb]"></div></div>
-```
-
-`@container-size` creates a size container with block-axis units such as `cqb` and `cqh`; use `@container-size/{name}` for a named one.
-
-## Variant Quick Reference
-
-| Variant | Meaning |
-|---|---|
-| `data-current:` | Match a present boolean data attribute without bracket syntax. |
-| `not-hover:` | Negate a state; `not-*` also works with media and support conditions. |
-| `in-focus:` | React to a matching ancestor without requiring a `group` class. |
-| `open:` | Match open disclosures and the `:popover-open` state. |
-| `pointer-fine:` / `pointer-coarse:` | Test the primary pointing device. |
-| `any-pointer-fine:` / `any-pointer-coarse:` | Test all available pointing devices. |
-| `details-content:` | Target the content container generated by `<details>`. |
-| `inverted-colors:` | Match an operating-system inverted-color mode. |
-| `noscript:` | Apply CSS while JavaScript is disabled. |
-| `user-valid:` / `user-invalid:` | Validate after user interaction instead of on initial render. |
-
-```html
-<button class="p-2 pointer-coarse:p-4">Select</button>
-<input required class="border user-valid:border-green-500 user-invalid:border-red-500" />
-<div class="hidden noscript:block">Please enable JavaScript.</div>
-```
-
-In authored CSS, a colon stacks conditions while a comma applies one declaration block to alternatives:
-
-```css
-.button {
-  @variant hover:focus { background: var(--color-sky-600); }
-  @variant active, disabled { opacity: 50%; }
-}
-```
-
-## Integration Choices
-
-- Use `@reference` in component styles or CSS modules to expose theme values, custom utilities, and variants without duplicating the referenced stylesheet.
-- Use `@tailwindcss/vite` with Vite projects, including Vite 8.
-- Use `@tailwindcss/webpack` to run Tailwind directly as a webpack loader instead of routing through PostCSS.
-- Add `--poll` or `--poll=<milliseconds>` to CLI watch mode when filesystem events are unavailable or unreliable.
-- `prettier-plugin-tailwindcss` can sort classes while removing duplicate classes and unnecessary whitespace.
-- Tailwind Plus plain-HTML UI blocks include accessible interactive behavior without a framework requirement.
-
-## Before You Finish
-
-- Confirm tokens that should create utilities live in `@theme`, not only in `:root`.
-- Check migrated gradients and logical positioning for renamed classes.
-- Keep `@source inline()` inputs explicit and use exclusions narrowly.
-- Choose primary-pointer or any-pointer variants based on the actual interaction requirement.
-- Prefer higher-level typography utilities such as `tabular-nums` before `font-features-*`.
-- Open the topic references before changing configuration or writing compatibility-sensitive utilities.
+See [Integrations and Ecosystem](references/integrations.md) for Vite reload
+conditions, PostCSS rebuilds and asset URLs, CLI watch recovery, native CSS
+mixins, nesting, Tailwind Plus HTML behavior, Headless UI dialogs, and Prettier.

@@ -1,73 +1,55 @@
 # C++, Swift Interop, and Language Runtime Changes
 
-## C and C++ Compatibility
+## Allocation and C API availability
 
-### Enable hvf Availability Checks
+### libxml2 custom allocators (18.4)
 
-For the iOS 18.4 SDK, hvf C API availability checking is disabled unless
-`BUILD_FOR_APPLE_SDK` is defined before any hvf header is included:
+The SDK deprecates the libxml2 custom allocation API. Replace `xmlMalloc` and `xmlMallocAtomic` with `malloc`, `xmlRealloc` with `realloc`, `xmlFree` with `free`, and `xmlMemStrdup` with `strdup`. Remove assignments to those allocator globals and calls to `xmlMemSetup`, `xmlMemGet`, `xmlGcMemSetup`, and `xmlGcMemGet`. Both libxml2 and libxslt now use the system allocator internally.
+
+### hvf C API availability checking
+
+In SDK 18.4, availability checking for the hvf C APIs is disabled. Define this macro before including any headers to restore the checks.
 
 ```c
 #define BUILD_FOR_APPLE_SDK 1
 ```
 
-Define it consistently in translation units that consume the SDK's hvf headers.
+The 18.5 SDK restores default availability checking for hvf C APIs.
 
-### Replace Deprecated libxml2 Allocation APIs
+## C++ templates, layout, and headers
 
-The iOS 18.4 SDK deprecates libxml2's custom allocation API. Replace:
+### Generic `std::char_traits` template restored (18.5)
 
-| Deprecated | System replacement |
-| --- | --- |
-| `xmlMalloc()`, `xmlMallocAtomic()` | `malloc()` |
-| `xmlRealloc()` | `realloc()` |
-| `xmlFree()` | `free()` |
-| `xmlMemStrdup()` | `strdup()` |
+Xcode 16.4 restores the base `std::char_traits` template removed in 16.3, so code such as `std::basic_string<long long>` compiles again. The base template remains deprecated and is slated for removal.
 
-Stop configuring allocators through `xmlMemSetup()`, `xmlMemGet()`,
-`xmlGcMemSetup()`, `xmlGcMemGet()`, or corresponding globals. libxml2 and
-libxslt now allocate internally with the system allocator.
+### libc++ container layout changes (26.0)
 
-### Treat Generic `std::char_traits` as Temporary Compatibility
+The size of `std::deque` and the unordered associative containers can change if an empty allocator shares a base class across rebound specializations. The size of an enclosing type can also change when it both passes an empty allocator, comparator, or hasher to a standard sequence or associative container member and stores that same type using `[[no_unique_address]]` or empty base optimization.
 
-Xcode 16.4, paired with the iOS 18.5 SDK, restores the base
-`std::char_traits` template that Xcode 16.3 removed. Nonstandard types such as
-`std::basic_string<long long>` compile again, but the base template remains
-deprecated and is planned for removal. Migrate nonstandard instantiations rather
-than relying on the restoration.
+### C++ headers after an Xcode 26 beta upgrade (26.0)
 
-### Audit Standard-Library Container ABI
+If standard headers such as `<iostream>` cannot be found after updating from an earlier Xcode 26 beta, remove the stale Command Line Tools header directory.
 
-With Xcode 26 and the iOS 26.0 SDK, layouts can change for
-`std::unordered_map`, `std::unordered_set`, their multi variants, and
-`std::deque` when an empty allocator shares a base across rebound allocator
-types. The layout of an enclosing type can also change when it contains a
-standard container and the same empty allocator, comparator, or hasher as a
-`[[no_unique_address]]` member or empty base.
+```sh
+sudo rm -rf /Library/Developer/CommandLineTools/usr/include/c++/v1
+```
 
-Treat affected types as ABI-sensitive across separately built modules, rebuild
-both sides of a binary boundary together, and do not assume serialized raw
-layouts remain compatible.
+## Swift parameters and C++ interop
 
-## Swift and C++ Interop
+### MutableSpan inout parameters (26.0)
 
-### Pass `MutableSpan` as `inout`
+A Swift 6.2 function can take `inout MutableSpan<Element>` without an experimental feature flag.
 
-`MutableSpan` can be used as an `inout` function parameter with the iOS 26.0
-SDK without enabling an experimental feature.
+### Inherited C++ shared-reference annotations (26.0)
 
-### Inherit Shared-Reference Annotations
+Swift 6.2 infers `SWIFT_SHARED_REFERENCE` for a C++ type derived from a base carrying that annotation.
 
-Swift now infers `SWIFT_SHARED_REFERENCE` for a C++ type when its base type
-already carries that annotation. Avoid duplicating the annotation solely to
-make a derived type import with shared-reference semantics.
+## Objective-C runtime and system calls
 
-## Objective-C Runtime Diagnostics
+### Objective-C nonatomic property crashes (26.0)
 
-### Interpret the Nonatomic Mutation Sentinel
+A crash accessing `0x400000000000bad0` or, on 32-bit watchOS, `0xbad0` can indicate concurrent access to a synthesized nonatomic property while its setter is running.
 
-During a synthesized nonatomic-property setter, the runtime may briefly store
-`0x400000000000bad0`; on 32-bit watchOS it uses `0xbad0`. If a concurrent
-reader crashes on that sentinel after rebuilding with Xcode 26, the crash is
-evidence of unsafe concurrent access to the nonatomic property, not an ordinary
-application value.
+### Public fileport system calls (18.4)
+
+`fileport_makeport(2)` and `fileport_makefd(2)` are now public APIs with manual pages for converting between file descriptors and Mach fileports.

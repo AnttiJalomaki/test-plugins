@@ -1,237 +1,224 @@
 ---
 name: jaeger-knowledge-patch
 description: Jaeger
-version: "2.20.0"
+version: "2.23.0"
 license: MIT
 metadata:
   author: Nevaberry
 ---
 
 
+
+
 # Jaeger Knowledge Patch
 
-Use this skill when migrating, configuring, extending, or operating Jaeger v2.
-Start with the breaking-change checklist, then open the reference matching the
-work at hand. Treat the project's manifests, configuration, generated APIs,
-tests, and observed runtime behavior as authoritative.
+Load this skill when migrating Jaeger deployments, configuring Collector-based
+pipelines and storage, updating query clients or Go integrations, or working on
+the UI, MCP, and AI integrations. Use the topic references for detailed behavior,
+examples, and version-specific changes.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [runtime-configuration-and-migration.md](references/runtime-configuration-and-migration.md) | Unified runtime roles, Collector YAML, server configuration, named storage, base paths, source builds |
-| [storage-backends-and-contracts.md](references/storage-backends-and-contracts.md) | Storage v2 and remote-storage contracts, memory, Badger, Cassandra, ClickHouse |
-| [elasticsearch-and-opensearch.md](references/elasticsearch-and-opensearch.md) | Backend compatibility, mappings, aliases, rotation, lifecycle, authentication, summaries |
-| [query-sampling-metrics-and-telemetry.md](references/query-sampling-metrics-and-telemetry.md) | Sampling, query APIs, normalization, Prometheus, SPM, internal telemetry |
-| [operations-deployment-and-development.md](references/operations-deployment-and-development.md) | Pipelines, endpoints, Compose and Kubernetes assets, dashboards, platforms |
-| [ui-and-integrations.md](references/ui-and-integrations.md) | Search, trace visualization, Monitor, themes, MCP, AI-assisted integrations |
+| [Runtime configuration and migration](references/runtime-configuration-and-migration.md) | Unified binary, deployment roles, YAML, listeners, pipelines, extensions, input sanitization |
+| [Storage backends and contracts](references/storage-backends-and-contracts.md) | Storage APIs, remote gRPC, archive, authentication, Cassandra, Badger, memory, ClickHouse |
+| [Elasticsearch and OpenSearch](references/elasticsearch-and-opensearch.md) | Compatibility, authentication, mappings, indexes, rotation, writes, searches, SPM |
+| [Query, sampling, metrics, and telemetry](references/query-sampling-metrics-and-telemetry.md) | Query APIs, filters, capabilities, interceptors, sampling, metrics, self-tracing |
+| [Operations, deployment, and development](references/operations-deployment-and-development.md) | Images, source builds, Go imports, tools, diagnostics, dashboards, demos |
+| [UI and integrations](references/ui-and-integrations.md) | Search, traces, layouts, terminology, Monitor, MCP, AI, GenAI |
 
-## Breaking-change checklist
+## Breaking changes and migration
 
-### Distribution and configuration
+### Runtime and configuration
 
-- Deploy the unified `jaeger` binary or image. Do not expect a separately
-  published `jaeger-agent`, v1 service image, or `v1` image tag.
-- Express runtime roles as Collector-style YAML. V1 environment variables are
-  not automatically translated into v2 settings.
-- Review query HTTP/TLS settings and assign separate listen ports to the HTTP
-  and gRPC query servers.
-- Select exactly one backend type in each trace- or metric-storage
-  configuration.
-- Replace Kafka receiver `traces.topic` with list-valued `traces.topics`.
-- Use Go 1.25.7 for source builds and pnpm for UI or embedded-UI builds.
+The executable and Docker image are both named `jaeger`. The standalone
+`jaeger-agent` and the v1 collector, query, ingester, and all-in-one distributions
+have been removed. Migrate to the unified binary; use v2.x releases for the
+remaining utilities. A host agent or sidecar can run `jaeger` with an OTLP receiver
+and exporter. Use the standard OpenTelemetry Collector at that tier if the same
+process needs to handle metrics or logs as well.
 
-### Removed contracts and compatibility paths
+Assign separate HTTP and gRPC query listener ports and update service or proxy
+mappings. Query HTTP/server TLS settings use the Collector format. Elasticsearch
+and OpenSearch storage use reorganized settings and OpenTelemetry client TLS;
+Cassandra uses OpenTelemetry-style settings.
 
-- Remove the `grpc-plugin` storage type and migrate off `storage/v1/grpc`.
-- Replace archive-specific storage interfaces with the unified storage
-  factories.
-- Update remote-storage implementations for streaming `GetTraces`, direct OTLP
-  stream elements, current request/response fields, and
-  `FindTraceIDsRequest`.
-- Remove the metric-query gRPC service and the metric-store minimum-step API
-  from custom integrations.
-- Remove `sampling.strategies.bugfix-5270`; its corrected behavior is stable.
-- Update remote-sampling clients that parse the removed legacy response.
-- Do not script around `jaeger features`; that command was reverted.
-- Replace imports that moved under Go `internal` packages.
+Remove `grpc-plugin` storage, the Badger `namespace` field, deprecated Cassandra
+namespace overrides, and dedicated gRPC archive-storage settings. Cassandra 3.x
+and Elasticsearch 6 are no longer supported; Cassandra 5.x, Elasticsearch 9, and
+OpenSearch 3.x are supported.
 
-### Storage and backend upgrades
+Each trace or metrics store must declare exactly one backend type. Split stores
+that declare several types. Storage factories initialize on demand, so a backend
+unused by enabled components can remain uninitialized.
 
-- Upgrade Cassandra 3.x and Elasticsearch 6 before upgrading Jaeger.
-- Recheck Elasticsearch/OpenSearch TLS, mappings, aliases, authentication,
-  rotation, trace-duration, and legacy trace-ID settings.
-- Plan for materialized `span.kind` and `span.status`, populated
-  `parentspanid`, and mapped OTLP scope/link fields.
-- Treat API keys, bearer tokens, and SigV4 as mutually constrained
-  authentication choices; let validation reject incompatible combinations.
-- Update custom dependency writers to accept and propagate context.
-
-### Query and response behavior
-
-- Expect trace adjusters to modify clock skew, duplicates, identifiers, and
-  attribute/event ordering in API results.
-- Treat invalid OTLP payloads as HTTP 400 request failures.
-- Expect empty service queries to return an empty collection.
-- Accept camel-case API v3 parameters while migrating away from deprecated
-  snake-case aliases and `query.num_traces`.
-- Treat trace IDs as opaque strings; query endpoints may receive base64
-  identifiers.
-- Update dashboards and alerts for the corrected counter suffix behavior and
-  the newer SPM namespace.
-
-## Runtime quick reference
-
-### Override Collector YAML
-
-Use environment interpolation for deploy-time values and `--set` for a dotted
-path:
+Replace the Kafka receiver's singular `traces.topic` with `traces.topics`, even
+for a single topic:
 
 ```yaml
 receivers:
-  otlp:
-    protocols:
-      grpc:
-        endpoint: "${env:JAEGER_LISTEN_HOST:-localhost}:4317"
+  kafka:
+    traces:
+      topics: [jaeger-spans]
 ```
+
+Remove overrides for `sampling.strategies.bugfix-5270`; its corrected behavior is
+always enabled. Remote sampling no longer serves its legacy response format.
+The `jaeger features` command has been removed. The production binary excludes
+the test-only `storage_cleaner` component.
+
+### Query clients, storage integrations, and UI builds
+
+Migrate clients of the removed v1 HTTP query routes to API v3. The gRPC
+`MetricsQueryService` and `metricsquery.proto` have been removed, as has the
+`metricstore` minimum-step API. Integrations using `storage/v1/grpc` need the
+storage v2 protocol.
+
+Use camelCase HTTP query parameters such as `query.searchDepth=20`; snake_case
+aliases such as `query.search_depth` and `query.num_traces` are deprecated.
+Route `/api/v3/trace-summaries` through proxies serving UI search, and forward the
+v3 trace requests used by the trace view's JSON views.
+
+Custom `tracestore.Reader` implementations must provide `FindTraceSummaries`.
+The storage v2 dependency writer accepts `context.Context`, and remote-storage
+`FindTraceIDs` takes `FindTraceIDsRequest`. See the storage and development
+references for streaming-reader changes and Go packages moved under `internal`.
+
+Building Jaeger from source requires Go 1.25.7. Use pnpm to build the UI, including
+the embedded UI; its main package is `@jaegertracing/jaeger-ui`.
+
+### MCP and backend validation
+
+Move MCP settings into the query extension and remove standalone `jaegermcp`
+from enabled extensions. Replace `ai.enable_mcp` with an `ai.mcp` block; omit
+`mcp` to leave it disabled. A reference AI sidecar has been removed; deployments
+using it need a replacement before upgrading.
+
+ClickHouse schema creation requires an explicit table engine. Remove unused
+ClickHouse feature gates from startup arguments. Set `default_search_depth` at
+or below `max_search_depth` and use a non-negative `dial_timeout`.
+
+Elasticsearch rejects mutually exclusive authentication methods and five
+previously accepted but unsupported configuration keys. Remove keys named in
+startup validation errors. The gate omitting legacy parent span ID references is
+beta and defaults to enabled; disable it if readers still require the reference.
+
+## Configure a runtime and ingestion pipeline
+
+Pass Collector-format YAML to select the runtime role:
 
 ```sh
-jaeger --config config.yaml \
-  --set=receivers.otlp.protocols.grpc.endpoint=0.0.0.0:4317
+jaeger --config cmd/jaeger/config-query.yaml
 ```
 
-This also works for paths in the built-in all-in-one configuration. Remember
-that the OTLP receiver can listen on all interfaces; bind and filter it
-deliberately.
+Use dotted overrides for individual configuration values:
 
-### Wire named storage
-
-Register backends once in `jaeger_storage`, select them for reads in
-`jaeger_query`, and select the trace backend for writes in
-`jaeger_storage_exporter`:
-
-```yaml
-extensions:
-  jaeger_storage:
-    backends:
-      trace_store:
-        memory:
-          max_traces: 100000
-  jaeger_query:
-    storage:
-      traces: trace_store
-
-exporters:
-  jaeger_storage_exporter:
-    trace_storage: trace_store
+```sh
+jaeger --set=receivers.otlp.protocols.grpc.endpoint=0.0.0.0:4317
 ```
 
-Configure exporter queueing and retries when storage failures or bursts must be
-buffered.
+Reference environment-driven settings explicitly with `${env:NAME:-fallback}`.
+Declare trace stores under `jaeger_storage.backends` and metrics stores under
+`jaeger_storage.metric_backends`. Match the query extension's `storage.traces`
+to the exporter's `trace_storage` name to query traces written by the pipeline.
 
-### Configure path-prefixed deployments
+Scale all-in-one horizontally with external storage; use one instance with local
+Badger. Split collector and query to scale writes and reads independently or
+apply different access policies.
 
-`jaeger_query.base_path` describes the path Jaeger receives:
+The stock binary includes tail sampling, the `filter` and `attributes` processors,
+and the `forward` connector. For `forward`, declare it under `connectors`, use it
+as an exporter upstream, and as a receiver downstream. Kafka export and ingestion
+support OTLP, Jaeger, and Zipkin payloads; use matching encodings.
 
-```yaml
-extensions:
-  jaeger_query:
-    base_path: /jaeger
-```
+The storage exporter exposes queue and retry settings. Bundled Kafka ingester
+configurations enable batching and block when queues fill; the synchronous
+Elasticsearch configuration also retries failed writes.
 
-Leave it `/` if a reverse proxy strips the external prefix. Otherwise use the
-forwarded prefix. The path must begin with `/` and must not contain `..` or
-duplicate slashes. The UI can discover its browser prefix automatically, and
-API v3 requests honor the prefix.
+Keep the supplied health-check extension enabled when probes use it. Enable
+`pprof` under `service.extensions` for runtime profiles. Declare `zpages` under
+`extensions` and enable it in `service.extensions` to inspect Collector state.
 
-### Configure remote sampling
+## Query and proxy configuration
 
-`adaptive_sampling` calculates service and endpoint probabilities.
-`remote_sampling` serves a static file or adaptive store over HTTP or gRPC:
+Set `jaeger_query.base_path` to the prefix forwarded by the proxy: `/jaeger` if
+that is the forwarded prefix, or `/` if the proxy strips the public prefix. Start
+with `/`, omit `..` and duplicate slashes, and omit the optional trailing slash
+that Jaeger strips. The UI detects its public base path from the browser URL.
 
-```yaml
-extensions:
-  remote_sampling:
-    adaptive:
-      sampling_store: sampling_store
-      initial_sampling_probability: 0.1
-    http:
-    grpc:
-```
+HTTP trace lookups and searches accept an optional time window. When supplying
+both start-time bounds, set `start_time_max` later than `start_time_min`. Supply a
+positive lookback. Missing API v3 traces return `NotFound`.
 
-Review inherited per-operation defaults and use a reload interval when a
-strategy file must update without restart.
+Use `GET /api/v3/trace-summaries` or gRPC `FindTraceSummaries` for lightweight
+search results. Discover backend search capabilities through API v3 over HTTP
+or gRPC. Unsupported capabilities return gRPC `Unimplemented`. Service-less
+searches require backend support; use **All Services** in the UI or omit the
+service name in MCP `search_traces`.
 
-## Storage quick reference
+`searchDepth` is capped at 10,000 and rejects negative values. The v3 gRPC handler
+defaults omitted `search_depth`; MCP honors it even with result limit `0`
+(unlimited). MCP rejects negative duration bounds before querying storage.
 
-### Remote storage
+Structured filters have a beta gate enabled by default. SQL search statements
+compile into RFC 0005 structured filters, and MCP `search_traces` accepts SQL.
+Experimental span search uses `FindSpans`, the `SearchSpans` capability, and page
+tokens for continuation; memory and Elasticsearch support span search and pagination.
 
-- Use the v2 factory and streaming contracts for trace, service, operation,
-  dependency, and trace-ID operations.
-- Forward tenant or authentication headers only when the backend expects them.
-- Set `max_recv_msg_size_mib` when the default gRPC receive limit is too small:
+Set `jaeger_query.max_clock_skew_adjust` to `0s` to disable timestamp correction
+for every trace served by the instance. With correction enabled, adjusted spans
+show the exact adjustment in a warning. Preserve the case of base64 trace IDs;
+the UI treats IDs as opaque strings.
 
-  ```yaml
-  max_recv_msg_size_mib: 64
-  ```
+## Sampling, metrics, and storage operations
 
-- Keep the remote-storage server's write path on the normal OTLP
-  receiver/exporter pipeline.
+Use `remote_sampling.file.path` for a JSON strategy file, or
+`remote_sampling.adaptive` for the sampling store and initial probability. Add
+`adaptive_sampling` to ingestion to calculate per-service and per-endpoint
+probabilities for a target trace rate. A reload interval enables periodic file
+reloads. Service-specific strategies inherit default per-operation rules.
 
-### Elasticsearch and OpenSearch
+Use a positive sampling target and a positive leader-election lease refresh
+interval. The sampling leader releases its lock on graceful shutdown.
 
-- Use the mapping generator embedded in `jaeger`. Select OpenSearch output with:
+SPM defaults to the OpenTelemetry span metrics connector's namespace; match the
+query namespace if the connector uses a custom one. OpenTelemetry counters use
+`_total`; replace affected `_total_total` names with a single suffix. Collector
+metrics changes also require checking dashboards and alerts. Supplied metrics
+lookback, step, and rate-window values must be positive.
 
-  ```sh
-  jaeger esmapping-generator --backend opensearch
-  ```
+Prometheus supports custom query parameters, TLS, and AWS SigV4. Elasticsearch
+and OpenSearch support AWS SigV4, including writes, and custom HTTP headers.
+Selected incoming request headers can be forwarded to those backends and remote
+gRPC storage. Send nonempty tenant values when tenancy is enabled, and expose
+the remote-storage gRPC port only to trusted clients.
 
-- Rollover initialization is idempotent, but rotation configuration has moved
-  toward the new schema; legacy rotation and cleaner flags are deprecated.
-- Use a disabled health check or bounded startup timeout only when the backend's
-  startup behavior requires it.
-- Apply `custom_headers` consistently, including host overrides, and ensure
-  signed writes have replayable bodies.
-- Prefer native trace summaries where supported; query falls back to aggregating
-  full traces otherwise.
+Use a positive memory `max_traces`. For Elasticsearch, move numeric attribute
+indexing into backend configuration; attribute ordering has its own gate. Native
+Elasticsearch summaries and ClickHouse storage no longer require gate overrides.
+Experimental synchronous Elasticsearch writes use `write_mode`; experimental
+dead-letter output uses `jaeger_storage_exporter` as a connector.
 
-### Cassandra, memory, and ClickHouse
+## MCP and trace inspection
 
-- Let Cassandra create its schema at session initialization, set replication as
-  needed, and configure a non-default compaction window explicitly.
-- Memory searches cover OTLP fields, link attributes, and string-form error
-  filters.
-- Treat ClickHouse support as experimental. Check the exact read, write,
-  metadata, SPM, dependency, TTL, and TLS capabilities needed by the deployment.
+Experimental MCP discovery uses `get_services` and `get_span_names`, then `search_traces`.
+Discovery responses expose `total_count` and `truncated`. Experimental trace inspection uses
+`get_span_details`, `get_trace_errors`, `get_trace_topology`, and
+`get_critical_path`; topology includes `total_span_count`, and an empty critical
+path can succeed. Use `get_service_dependencies` for service dependencies.
 
-## Query and UI quick reference
+Configure AI endpoint authentication with `ai.auth` and MCP transport with
+`ai.mcp.streamable_http` on the query extension. The integration reference has
+the conditional proxy configuration for disabling MCP localhost protection.
+Use Goose v1.55.0 or later for AI trace propagation.
 
-- Use `GET /api/v3/trace-summaries` for lightweight searches and
-  `query.attributes` on `GET /api/v3/traces` for attribute filtering.
-- Use storage capabilities, not configuration guesses, to decide whether SPM
-  and the Monitor tab are available.
-- Account for input sanitization of invalid UTF-8, empty services, negative
-  durations, and empty span names.
-- Search results default to a sortable table. Monitor filters persist through
-  URL parameters, and trace views include aggregate logs, service filtering,
-  and a native flamegraph.
-- AI-assisted features are opt-in with `ai.enabled: true`. MCP tooling lives in
-  `jaegerquery`, is session-scoped, and may enforce tenancy and response limits.
+Experimental AI assistance is disabled by default; the UI configuration can enable it.
+Experimental MCP skill discovery uses `read_skill`; experimental operator skills
+use `ai.skills_dir` and are served under `custom/`. Session-scoped MCP UI tools
+are experimental; use the endpoint for the active session.
 
-## Verification checklist
-
-1. Start each configured role and confirm component validation succeeds.
-2. Verify HTTP and gRPC query listeners use distinct, intended addresses.
-3. Ingest OTLP over every enabled protocol and confirm normalized spans are
-   searchable.
-4. Exercise trace retrieval, summary search, services, operations,
-   dependencies, and attribute filters against the selected backend.
-5. Test archive behavior through the unified factory rather than old archive
-   interfaces.
-6. Validate proxy-prefix routing from browser URL through API v3.
-7. Check storage authentication, forwarded headers, TLS, health timeout,
-   queueing, retries, and message-size limits.
-8. Reconcile dashboards, alerts, and scrape targets with current metric names,
-   namespaces, ports, and storage capabilities.
-9. Confirm the UI's browser, package-manager, theme, search, and optional AI
-   requirements match the deployment policy.
+The UI defaults to OpenTelemetry terminology. It supports browser OTLP uploads
+with a size limit and an explicit reload action for incomplete traces. The GenAI
+view includes an execution summary; **JSON (deep)** expands JSON embedded in
+string values and the view recognizes `gen_ai.input` and `gen_ai.output`.

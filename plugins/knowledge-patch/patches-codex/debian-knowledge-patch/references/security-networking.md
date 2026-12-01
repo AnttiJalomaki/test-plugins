@@ -1,127 +1,207 @@
 # Security and networking
 
-Use this reference before a remote upgrade, an encrypted-storage reboot, or a
-network-policy migration.
+## SSH authentication, proxies, and mounts
 
-## Remote upgrade access
+### OpenSSH GSS-API packages for Forky (13-known-issues)
 
-### Install the fixed OpenSSH server first
+If SSH uses `GSSAPI*` configuration options, install `openssh-client-gssapi` or `openssh-server-gssapi` as appropriate on Trixie. These depend on the main OpenSSH packages in Trixie and become separate builds in Forky, where the main packages drop GSS-API support.
 
-An interrupted SSH-supervised upgrade can leave a system unreachable. Before a
-remote upgrade from Bookworm, install `openssh-server`
-`1:9.2p1-2+deb12u7` or later from `stable-updates`; this version is included in
-Debian 12.12 and later.
+### OpenSSH proxy-mode multiplexing (13.5)
 
-Keep an independent recovery route whenever possible. Confirm that the upgraded
-daemon starts and that authentication still works before ending the existing
-session.
+Proxy-mode sessions now honor connection multiplexing confirmation. If the SSH master requires confirmation, connecting through it in proxy mode also requires approval.
 
-### Migrate OpenSSH compatibility settings
+### OpenSSH ECDSA algorithm restrictions (13.5)
 
-New SSH sessions no longer read `~/.pam_environment` by default. Move required
-variables to shell startup files or another mechanism appropriate to the
-account and service.
+OpenSSH now fully applies `PubkeyAcceptedAlgorithms` and `HostbasedAcceptedAlgorithms` to ECDSA keys. Check those allowlists if ECDSA authentication stops working after the update.
 
-OpenSSH 9.8p1 and later cannot re-enable DSA keys. Replace them. Use the `ssh1`
-command from `openssh-client-ssh1` only for a device that offers no other key
-type.
+### OpenSSH jump-host arguments (13.5)
 
-### Preserve GSS-API support explicitly
+The SSH client now validates user and host names in jump-host arguments supplied on the command line with `-J` or `-o ProxyJump=…`.
 
-The main OpenSSH packages are expected to drop GSS-API authentication and key
-exchange in the next release. Systems that rely on `GSSAPI*` settings should
-install the currently transitional `openssh-client-gssapi` or
-`openssh-server-gssapi` package, as applicable, so the separately built
-implementation remains installed later.
+### SSHFS symlink containment (13.6-update-2)
 
-## Encrypted storage
+Use `-o contain_symlinks` to prevent symlinks in an SSHFS mount from resolving outside that mount.
 
-### Require systemd-cryptsetup
-
-Automatic discovery and mounting of encrypted filesystems moved to
-`systemd-cryptsetup`. Systemd normally pulls it in through Recommends, but
-verify the package is installed before rebooting an upgraded encrypted host.
-
-### Pin legacy plain-mode dm-crypt parameters
-
-Plain-mode dm-crypt does not store its cipher and hash parameters. New defaults
-are:
-
-```text
-cipher=aes-xts-plain64
-hash=sha256
+```sh
+sshfs -o contain_symlinks user@example.org:/srv/share ~/mnt
 ```
 
-For a device created with the previous defaults, record the complete old
-parameters in `/etc/crypttab`:
+## LDAP, sudo, and identity settings
 
-```text
-cipher=aes-cbc-essiv:sha256,size=256,hash=ripemd160
-```
+### LDAP-backed sudo before Forky (13-known-issues)
 
-A parameter mismatch makes valid old data appear random. Verify the original
-settings before opening, repairing, or reinitializing the device.
+Migrate `sudo-ldap` setups to `libsss-sudo` while still on Trixie to retain LDAP-based privileges when `sudo-ldap` is removed in Forky.
 
-## Kernel and network policy
+### Colons in sudoers drop-in filenames (13.4)
 
-### Move sysctl configuration
+`sudo` again handles filenames containing colons in `sudoers.d`.
 
-`systemd-sysctl` no longer reads `/etc/sysctl.conf`. Move local settings into
-files under `/etc/sysctl.d/` and review
-`/usr/lib/sysctl.d/50-default.conf`, supplied by `linux-sysctl-defaults`, for
-interactions with distribution defaults.
+### SSSD sudo search-base warning (2026-11-debian-release-notes)
 
-### Recheck unprivileged ping
+SSSD now warns when `ldap_sudo_search_base` falls back to the root DN.
 
-`iputils-ping` uses ICMP datagram sockets instead of `CAP_NET_RAW`.
-Unprivileged access therefore depends on `net.ipv4.ping_group_range`, normally
-set by `linux-sysctl-defaults`. Test the exact service accounts and containers
-that need ping rather than assuming prior capabilities still apply.
+### OpenLDAP TLS uses OpenSSL (13-known-issues)
 
-## Network interface identity
+The TLS settings for `libldap2` and `slapd` now use OpenSSL semantics. When no CA certificates are configured, OpenLDAP loads the system trust store, so configure trusted CAs explicitly if the deployment needs its own trust set and review `/usr/share/doc/libldap2/NEWS.Debian.gz` for option changes.
 
-### Test names before reboot
+### LemonLDAP::NG Ajax responses (13.2)
 
-Interface names can change for hardware using the `i40e` driver or firmware
-that exposes an ACPI `_SUN` object newly honored by systemd 257. After
-`apt full-upgrade` and before reboot, test every required interface:
+LemonLDAP::NG omits the session ID from Ajax responses.
 
-```bash
-udevadm test-builtin net_setup_link /sys/class/net/<interface>
-```
+### LemonLDAP::NG OpenID Connect settings (13.5)
 
-If the predicted name changes, pin the old name with a `systemd.link` file and
-verify that firewall, bridge, bond, and service configuration agrees.
+LemonLDAP::NG now honors a configured non-default OIDC signature algorithm and registers the front-channel logout URL.
 
-### Do not depend on incomplete sg3-utils properties
+## VPN daemons and connections
 
-Because of a known `sg3-utils` issue, SCSI devices do not receive every udev
-property normally injected by `sg3-utils-udev`. Migrate consumers away from
-those properties or prepare for dependent services to fail after reboot.
+### strongSwan daemon selection (13-known-issues)
 
-## TLS and IPsec
+The `strongswan` metapackage now pulls in `charon-systemd`, managed with `swanctl` and configured in `/etc/swanctl/conf.d`. Existing setups can keep using `ipsec` and `/etc/ipsec.conf` as long as `charon-daemon` stays installed.
 
-### Revalidate OpenLDAP TLS
+### OpenConnect XML forms and TLS channel binding (13.3)
 
-`libldap2` and `slapd` use OpenSSL rather than GnuTLS. Available TLS options and
-their behavior differ. If no CA certificates are configured, the system trust
-store loads automatically; configure trusted CAs explicitly where that broader
-trust is inappropriate.
+OpenConnect honors the URL path when handling AnyConnect and OpenConnect XML forms. For Cisco STRAP over TLS 1.3, it uses `tls-exporter` channel binding as specified in RFC 9266.
 
-### Move strongSwan toward charon-systemd
+## TLS, certificate renewal, and signature verification
 
-The replacement stack uses `charon-systemd`, `swanctl`, and
-`/etc/swanctl/conf.d` instead of the legacy `ipsec` command and
-`/etc/ipsec.conf`. Existing installations continue to work while
-`charon-daemon` remains installed, but the `strongswan` metapackage selects the
-new dependencies. Port and test custom configuration before removing the
-legacy daemon.
+### Kamailio OpenSSL compatibility check (13.1)
 
-## Secure Boot database maintenance
+Kamailio now checks only the OpenSSL major version. A difference in the minor or patch version alone no longer causes the check to fail.
 
-In Debian 12.15, `fwupd` 2.0.20 can update the UEFI Secure Boot CA, KEK, and DBX
-databases. Use that support to replace or update trust databases affected by
-the expiration of the 2013 UEFI Secure Boot CA that signed bootloaders.
+### TLS certificate purpose in ejabberd (13.5)
 
-The remote-upgrade, storage, network, and service hazards in this reference are
-drawn from batch `13-known-issues` unless a different batch is named.
+ejabberd skips the certificate-purpose check for incoming server-to-server connections. Separately, `erlang-p1-tls` now accepts client certificates that omit the `sslpurpose` flag.
+
+### Certbot renewal profiles (13.5)
+
+Certbot reuses the selected ACME certificate profile at renewal.
+
+### GnuPG output verification and prompts (13.3)
+
+GnuPG exits with an error when it cannot verify output from a non-detached signature. When it prompts for a different output filename, enter the name explicitly.
+
+### dpkg OpenPGP keyrings (13.4)
+
+`Dpkg::OpenPGP` skips verification when its keyring list is empty. Supply a keyring when using the module to verify signatures.
+
+### Debian Ports archive signing keys (13.4)
+
+`debian-ports-archive-keyring` adds the 2027 Debian Ports Archive Automatic Signing Key and moves the 2025 key to the removed-keys keyring. Refresh the keyring in Debian Ports installations and bootstrap images.
+
+## Cryptographic key generation and password derivation
+
+### Crypt::PK key generation after fork (13.5)
+
+The updated `libcryptx-perl` makes `Crypt::PK` key generation safe to use in forked workers, where the previous implementation could generate identical keys.
+
+### Crypt::PBKDF2 defaults (13.6-update-2)
+
+`Crypt::PBKDF2` now defaults to HMAC-SHA256 with 600,000 iterations and generates salts using `Crypt::URandom`. Set the algorithm and iteration count explicitly for integrations that require fixed parameters.
+
+## DHCP, routing, firewall, and time services
+
+### ISC DHCP client replacement for ifupdown (13-known-issues)
+
+Use `dhcpcd-base` as a replacement for `isc-dhcp-client` on ifupdown systems. NetworkManager and systemd-networkd already provide their own DHCP clients.
+
+### dhcpcd startup without wpasupplicant (13.2)
+
+`dhcpcd` can now start on systems where `wpasupplicant` is absent.
+
+### dhcpcd requests NTP servers by default (13.3)
+
+`dhcpcd` again requests the `ntp_servers` DHCP option by default.
+
+### clatd service and dispatcher installation (13.4)
+
+`clatd` fixes installation of its systemd unit and the path of its NetworkManager dispatcher. The upgrade removes the obsolete dispatcher script, and the package now ships an example configuration.
+
+### BIRD service restart policy (13.4)
+
+The packaged `bird2` service changes its restart policy from `Restart=on-abort` to `Restart=on-abnormal`.
+
+### StayRTR stale data and service restarts (13.5)
+
+StayRTR stops serving stale validated ROA payloads when its validator is stuck. The packaged systemd service changes from `Restart=on-abort` to `Restart=on-abnormal`.
+
+### Unbound transport to root nameservers (13.5)
+
+Unbound no longer attempts TLS when querying the DNS root nameservers.
+
+### Firewalld desktop policy authentication (13.5)
+
+When the desktop policy is active, local users must authenticate before changing the runtime firewall state.
+
+### Chrony reference clock access (13.4)
+
+Chrony opens the reference clock with write access for compatibility with newer kernels. Allow for that access mode when setting device permissions.
+
+### nfdump dynamic flow source layout (13.2)
+
+The `nfdump` package now honors the `-S` subdirectory layout when using dynamic flow sources configured with `-M`.
+
+### Empty OpenFlow OXM fields (13.4)
+
+`python-os-ken` now accepts empty OXM fields.
+
+## HTTP clients, request handling, and validation
+
+### HTTP/3 in curl and libcurl (13-whats-new)
+
+Trixie’s packaged curl and libcurl support HTTP/3. Use `curl --http3 URL` to allow a fallback or `curl --http3-only URL` to require HTTP/3.
+
+### Eventlet request trailers (13.2)
+
+`python-eventlet` discards trailers on chunked HTTP requests.
+
+### R gh response objects and pagination (13.3)
+
+`r-cran-gh` omits outgoing request headers from returned response objects. Pagination passes the authentication context to subsequent requests.
+
+### Guzzle PSR-7 query encoding and host validation (13.6-update-2)
+
+The Guzzle PSR-7 query helpers encode literal `+` as `%2B`. Host authority validation is stricter, and URI hosts containing control characters are rejected.
+
+### Python HTTP proxy tunnel validation (13.6-update-2)
+
+Python 3.13’s `http.client` rejects carriage returns and line feeds in HTTP proxy tunnel hosts and headers.
+
+### Perl LWP redirect policy (2026-11-debian-release-notes)
+
+`libwww-perl` strips `Authorization` on cross-origin redirects and refuses HTTPS-to-HTTP redirects by default.
+
+### Proton API response header timeout (2026-11-debian-release-notes)
+
+The packaged `go-proton-api` increases the `NetCtl` response header timeout to 10 seconds.
+
+### Net::CIDR::Lite input validation (13.6-update-2)
+
+`Net::CIDR::Lite` rejects non-ASCII digits, trailing newlines, and zero-padded CIDR prefix lengths. Strip record delimiters before parsing CIDRs read from a file.
+
+## Remote control and file transfers
+
+### C-Kermit remote control default (13.6-update-2)
+
+The packaged C-Kermit now blocks remote control of the local Kermit process by default. Review automation that expects a remote peer to issue commands to it.
+
+### rsync HTTP proxy response limits (13.6-update-2)
+
+`rsync` rejects excessively long HTTP proxy response lines. Check the proxy’s response if a proxied transfer starts failing after the update.
+
+### ZMODEM receive path restrictions (2026-11-debian-release-notes)
+
+`rz` from `lrzsz` rejects sender-supplied absolute paths in restricted mode. It also rejects overlong received filenames.
+
+### GVfs passive FTP connections and paths (13.5)
+
+For passive FTP transfers, GVfs opens the data connection to the control connection’s address. It also rejects FTP paths containing carriage returns or line feeds.
+
+## IP geolocation data
+
+### Older IP allocation data in geoip-database (12.15)
+
+Bookworm's `geoip-database` reverts to allocation data from around December 2019. Applications that use it can report outdated IP geolocation even after updating the package.
+
+### GeoIP data on Trixie (13.6-update-2)
+
+Trixie’s `geoip-database` reverts to an older, freely distributable database. For current allocation data, switch applications to directly licensed GeoLite data.

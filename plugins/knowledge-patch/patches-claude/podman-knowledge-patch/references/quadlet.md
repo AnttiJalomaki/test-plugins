@@ -1,163 +1,240 @@
 # Quadlet
 
-## Unit types and resource composition
+Attributions identify the source batch; explicit patch-release and design qualifiers in the guidance apply.
 
-### Build, image, and artifact units
+## Install, replace, and inspect units
 
-`.build` units build images under systemd management for later use by Quadlet containers
-(since 5.2.0). Build units no longer set `RemainAfterExit=yes` by default (since 5.3.0), so their
-systemd state after the build process exits differs from early behavior.
+### Local Quadlet management (5.6.0)
 
-A `.container` unit can mount an image managed by an `.image` unit with `Mount=type=image` and an
-`.image` target (since 5.3.0). Repeat `ImageTag` in the `.image` unit to assign several tags.
+Run `podman quadlet install ./app.container` to install a Quadlet for the current user. Use `podman quadlet list`, `podman quadlet print`, and `podman quadlet rm` to list installed units, show their source, and remove them. The commands are local-only in 5.6.
 
-`.artifact` units manage OCI artifacts as systemd-backed resources (since 5.7.0), alongside
-container, image, build, pod, network, and volume units.
+### Multi-file Quadlet installation (5.8.0)
 
-### Pods, containers, and networks
-
-`PublishPort` accepts variables in `.container` and `.pod` units (since 5.3.0). A `.container` unit
-can use `StartWithPod` and can share another Quadlet container's network by naming that
-`.container` file in `Network`.
-
-The infra container of a Quadlet pod is named from the pod with an `-infra` suffix (since 5.3.0),
-so observability and cleanup code should expect names such as `web-infra`.
-
-Stopping a `.network` unit deletes its network when no containers use it (since 5.5.0).
-
-## Discovery, installation, and listing
-
-### Search locations and drop-ins
-
-Quadlet reads transient system-level units from `/run/containers/systemd` (since 5.3.0). It also
-searches top-level type drop-ins such as `container.d` and `pod.d`, plus truncated-name drop-ins such
-as `unit-.container.d` (since 5.2.0).
-
-Packaged user-unit lookup includes `/usr/share/containers/systemd/users` and
-`/usr/share/containers/systemd/users/${UID}` (6.0.0), allowing distribution-wide and per-UID units.
-
-### Local management commands
-
-`podman quadlet install`, `list`, `print`, and `rm` manage current-user units (since 5.6.0). These
-commands were local-only when introduced, so check transport coverage before depending on remote
-operation.
-
-`podman quadlet install` accepts a bundle containing several units (since 5.8.0). Put `---` on its
-own line between sections and start every section with `# FileName=<name>`:
+Pass a bundle to `podman quadlet install FILE` to install multiple Quadlets at once. Start each definition with `# FileName=<name>` and separate definitions with a line containing only `---`.
 
 ```ini
 # FileName=app.container
 [Container]
 Image=docker.io/library/alpine:latest
+Volume=app-data.volume:/data
+Exec=sleep infinity
 ---
-# FileName=data.volume
+# FileName=app-data.volume
 [Volume]
+Label=app=demo
 ```
 
-The installation layout uses subdirectories rather than a tracked `.app` file (6.0.0). Removal and
-manual tooling must understand the new layout and its auxiliary files.
+### Replacing installed units and companion-file layout
 
-`podman quadlet list --noheading` suppresses headings; `--format` does so automatically. Listing
-also exposes a container unit's pod in `Pod` and supports `--filter status=...` (6.0.0).
+(5.7.0)
 
-Use 5.8.6 or later for `podman quadlet install --replace`: CVE-2026-19730 allowed a shorter
-replacement to leave trailing content in the destination before the truncation fix
-(5.8.6-6.1.0).
+Run `podman quadlet install --replace ./app.container` to replace an installed Quadlet with the same name.
 
-## Service generation and dependencies
+(6.0.0)
 
-### Common service controls
+`podman quadlet install` now groups Quadlets and companion files in subdirectories, replacing the `.app` tracking files. Replacing a longer Quadlet with a shorter one clears the old trailing content, addressing CVE-2026-19730.
 
-Every supported Quadlet type accepts `ServiceName` to choose the generated systemd service name
-and `DefaultDependencies` to disable the implicit `network-online.target` dependency
-(since 5.3.0).
+(5.8.6-6.1.0)
 
-Generated `.image` units depend on `network-online.target` (since 5.2.0). Rootless user units wait
-for usable networking through `podman-user-wait-network-online.service`, not the user session's
-ineffective `network-online.target` (since 5.3.0).
+Upgrade to Podman 5.8.6 for the fix to CVE-2026-19730 on the 5.8 series.
 
-### Unit-to-unit dependency translation
+### Quadlet installation with companion files (5.8.6-6.1.0)
 
-`UpheldBy` is available in `[Install]` as systemd's counterpart to `Upholds` (since 5.5.0).
-Dependency fields automatically translate values that name Quadlet units, so `Wants=my.container`
-is valid. Volume and network dependencies can be templated (since 5.7.0).
+Pass `--application` to `podman quadlet install` when the installation includes companion files that are not Quadlet units.
 
-### Service compatibility warnings
+### Quadlet list output (6.0.0)
 
-Generation warns about potentially incompatible `[Service]` settings such as `User=`, `Group=`,
-and `DynamicUser=` (since 5.6.0). Generator errors also go to standard error in addition to
-`/dev/kmsg`, so `systemd-analyze --generators verify` can display them (5.8.6-6.1.0).
+`podman quadlet list` accepts `--filter status=VALUE`, and its `Pod` field identifies the pod of a `.container` unit. Use `--noheading` to suppress the table header. `--format` now suppresses it automatically.
 
-Quadlet uses systemd comment syntax: `#` and `;` begin comments, but `:` does not (since 5.4.0).
+### Uninstantiated Quadlet templates (5.8.6-6.1.0)
 
-## Container unit keys
+`podman quadlet list` and `podman quadlet rm` work with uninstantiated templates such as `app@.container`.
 
-### Runtime, logging, and reload controls
+### Quadlet generator diagnostics (5.8.6-6.1.0)
 
-`.container` units accept these controls:
+The Quadlet generator writes errors to stderr, making them visible in tools such as `systemd-analyze --generators verify`.
 
-- `LogOpt=`, `StopSignal=`, and `NetworkAlias=` (since 5.2.0).
-- `Memory=`, `ReloadCmd=`, and `ReloadSignal=` (since 5.5.0).
-- `HttpProxy=` to control automatic host proxy forwarding (since 5.7.0).
-- `AppArmor=` to select the AppArmor profile (since 5.8.0).
+## Search paths, drop-ins, and instances
+
+### Runtime and packaged unit discovery
+
+(5.3.0)
+
+Put runtime Quadlets in `/run/containers/systemd`. Quadlet also discovers files through symlinked subdirectories of unit search directories.
+
+(5.4.0)
+
+Rootless Quadlet generates units from files in subdirectories of `/etc/containers/systemd/users/`.
+
+(6.0.0)
+
+Install packaged Quadlets in `/usr/share/containers/systemd/users` for all users or `/usr/share/containers/systemd/users/${UID}` for a specific user.
+
+### Drop-in directories and precedence
+
+(5.2.0)
+
+Use `container.d/` or `pod.d/` in a Quadlet search directory to apply drop-ins to units of that type. For example, `unit-.container.d/` applies to `unit-api.container` and other container units with the `unit-` prefix.
+
+(5.6.0)
+
+A higher-priority drop-in overrides a same-named drop-in even when their parent directories differ.
+
+### Quadlet instances from drop-ins [^november-notes]
+
+Given `app@.container`, create a drop-in under `app@blue.container.d/` to generate the `blue` instance without creating `app@blue.container` or a symlink.
+
+### Quadlet comment syntax (5.4.0)
+
+Start Quadlet comments with `#` or `;`. Replace any leading `:` used as a comment marker.
+
+## Service names, dependencies, and lifecycle
+
+### Quadlet service naming (5.3.0)
+
+Set `ServiceName=web` to generate `web.service` from a Quadlet with a different filename. The key is available in all supported Quadlet unit types.
+
+### Quadlet dependencies (5.5.0)
+
+Quadlet translates dependency references such as `Wants=my.container` in `[Unit]` to the corresponding generated service. Use `UpheldBy=` in `[Install]` to establish the inverse of systemd's `Upholds=` relationship when the unit is enabled.
+
+### Quadlet template dependencies (5.7.0)
+
+Quadlet now supports dependencies on templated `.volume` and `.network` units.
+
+### Network readiness dependencies
+
+(5.2.0)
+
+Quadlet-generated services for `.image` units now depend on `network-online.target`.
+
+(5.3.0)
+
+Rootless Quadlet services wait for `podman-user-wait-network-online.service`. Set `DefaultDependencies=false` in the Quadlet to disable its implicit network-online dependency.
+
+### Quadlet-generated service behavior (5.6.0)
+
+Quadlet warns about `[Service]` settings such as `User=`, `Group=`, and `DynamicUser=` that can conflict with Podman. Generated stop commands address containers and pods by name. Containers that reference a bind-backed `.volume` unit now get a `RequiresMountsFor=` dependency.
+
+### Quadlet mount dependencies [^november-notes]
+
+All Quadlet file types accept `SetMountsDependency=` to control whether the generated service uses `RequiresMountsFor=`, `WantsMountsFor=`, or neither for required source paths.
+
+### Quadlet container startup and cgroups (5.3.0)
+
+In a `.container` unit that joins a pod, set `StartWithPod=false` to control the container's startup independently. Use `CgroupsMode` to set the container's cgroup mode.
+
+### Quadlet infra container names (5.3.0)
+
+The infra container for a Quadlet-managed pod is named `<pod-name>-infra`.
+
+### Quadlet build service state (5.3.0)
+
+Quadlet `.build` services now leave the active state after completing by default. Set `RemainAfterExit=yes` in `[Service]` to keep a completed build service active.
+
+### Quadlet network cleanup (5.5.0)
+
+Stopping a generated `.network` service now removes the network if no containers are actively using it.
+
+### Quadlet Kubernetes startup failure reporting (5.4.0)
+
+In 5.4.1, a Quadlet `.kube` unit reports an error when its pod fails to start.
+
+## Container behavior and security
+
+### Quadlet container logging and stop signals (5.2.0)
+
+Set `LogOpt` and `StopSignal` in the `[Container]` section of a `.container` file.
 
 ```ini
 [Container]
+LogDriver=k8s-file
 LogOpt=max-size=10mb
-StopSignal=SIGTERM
-NetworkAlias=web
-AppArmor=my-profile
+StopSignal=SIGINT
 ```
 
-A valueless `Environment=NAME` imports that host environment variable when the container starts
-(since 5.6.0):
+### Quadlet container memory and reload (5.5.0)
 
-```ini
-[Container]
-Environment=REGISTRY_AUTH_FILE
-```
+In `[Container]`, set `Memory=512m` to cap container memory. Set `ReloadSignal=SIGHUP` to send a signal on `systemctl reload`, or set `ReloadCmd=/usr/local/bin/reload` to run a command in the container.
 
-From 5.8.2, `Entrypoint=""` correctly clears the image entrypoint and `HealthCmd` accepts double
-quotes in its command.
+### Quadlet environment, pod, image, and network settings (5.6.0)
 
-### Volumes declared by units and images
+Set `Environment=APP_MODE` in `[Container]` to read `APP_MODE` from the host environment at container startup. In `[Pod]`, set `Label=app=demo` to label the pod and `ExitPolicy=stop` to stop it when its workload containers exit. In `[Image]`, use `Policy=newer` to pull when a newer image is available. In `[Network]`, use `InterfaceName=appbr0` to name the interface the network creates.
 
-A `.container` unit can declare an anonymous volume by writing `Mount=` without a source (6.0.0).
-`ImageVolume=` controls how volumes declared by the container image are handled
-(5.8.6-6.1.0):
+### Quadlet proxy forwarding (5.7.0)
 
-```ini
-[Container]
-ImageVolume=ignore
-```
+Set `HttpProxy=false` in `[Container]` to stop forwarding the host's HTTP proxy settings into the container.
 
-## Pod, image, build, network, and volume keys
+### Quadlet AppArmor profiles (5.8.0)
 
-- `.container` and `.pod` accept `NetworkAlias=` (since 5.2.0).
-- `.pod` accepts `ShmSize=` (since 5.4.0), `HostName=` (since 5.5.0), and `Label=` plus
-  `ExitPolicy=` (since 5.6.0).
-- `.pod` accepts `StopTimeout=` (since 5.7.0).
-- `.image` accepts `Policy=` (since 5.6.0).
-- `.container`, `.image`, and `.build` accept `Retry=` and `RetryDelay=` for failed image pulls
-  (since 5.5.0).
-- `.build` accepts `BuildArg=` and `IgnoreFile=` (since 5.7.0).
-- `.network` accepts `InterfaceName=` (since 5.6.0).
-- `.volume` accepts `UID=`, `GID=`, and generic `Options=` (6.0.0).
+Set `AppArmor=app-profile` in the `[Container]` section of a `.container` unit to use the named AppArmor profile.
 
-Example pod shared memory:
+### Quadlet container umask [^november-notes]
 
-```ini
-[Pod]
-ShmSize=1g
-```
+Set `Umask=0027` in the `[Container]` section of a `.container` file to configure the umask inside the container.
 
-## Kubernetes units
+### Clearing a Quadlet entrypoint in 5.8.2 (5.8.0)
 
-Quadlet `.kube` units accept multiple YAML files in the same workload (since 5.7.0), matching the
-multi-file `podman kube play` and `kube down` commands.
+Set `Entrypoint=""` in `[Container]` to clear the image's entrypoint.
 
-## API discovery and management
+### Quoted Quadlet health checks in 5.8.2 (5.8.0)
 
-Libpod exposes `GET /libpod/quadlets/json` for listing units (since 5.7.0). From 5.8.0 it also
-provides file retrieval and existence checks for a named unit, bulk install and removal, and
-single-unit removal. See the API reference for exact routes and request semantics.
+A `.container` unit's `HealthCmd` can contain double quotes. The corrected parser preserves those commands so the health check can run.
+
+## Pod resources and networking
+
+### Quadlet network aliases (5.2.0)
+
+Add `NetworkAlias=api` in `[Container]` or `[Pod]` to give the container or pod a network alias.
+
+### Quadlet host entries and port variables (5.3.0)
+
+Both `.container` and `.pod` units accept host mappings such as `AddHost=api:192.0.2.10`. Their `PublishPort` values can contain variables.
+
+### Shared container networking in Quadlet (5.3.0)
+
+Set `Network=proxy.container` in a `.container` unit to use the network namespace of the container defined by `proxy.container`.
+
+### Quadlet pod settings (5.3.0)
+
+Set `DNS`, `DNSOption`, or `DNSSearch` in a `.pod` unit to configure the pod's resolver. Use `IP` and `IP6` for static addresses and `UserNS` for the pod's user namespace.
+
+### Quadlet pod shared memory (5.4.0)
+
+Set `ShmSize=256m` in the `[Pod]` section of a `.pod` unit to size the pod's shared memory.
+
+### Quadlet pod stop timeouts (5.7.0)
+
+Set `StopTimeout=30` in `[Pod]` to give the pod 30 seconds to stop.
+
+## Images, artifacts, builds, and volumes
+
+### Quadlet image builds (5.2.0)
+
+A `.build` unit lets Quadlet build an image for use by a `.container` unit.
+
+### Quadlet artifact units (5.7.0)
+
+Use a `.artifact` Quadlet to manage an OCI artifact through systemd.
+
+### Quadlet image mounts and tags (5.3.0)
+
+Use `Mount=type=image,source=assets.image,target=/assets` in a `.container` unit to mount an image managed by `assets.image`. Repeat `ImageTag=` in a `.image` unit to assign multiple tags.
+
+### Quadlet image pull retries (5.5.0)
+
+Set `Retry=5` and `RetryDelay=10s` in the `[Container]`, `[Image]`, or `[Build]` section to configure retries when an image pull fails.
+
+### Quadlet build inputs (5.7.0)
+
+Set `BuildArg=APP_MODE=production` and `IgnoreFile=/srv/app/build.ignore` in `[Build]` to pass a build argument and select an ignore file. Quadlet now also accepts systemd specifiers in `[Build]` values.
+
+### Quadlet volume declarations (6.0.0)
+
+Use `UID=` and `GID=` in `[Volume]` to set ownership at creation and `Options=` to pass volume options. In `[Container]`, `Mount=type=volume,target=/data` mounts an anonymous volume.
+
+### Quadlet image volumes (5.8.6-6.1.0)
+
+Set `ImageVolume=` in the `[Container]` section of a `.container` unit to control how Podman handles volumes declared by the image.
+
+[^november-notes]: Source batch: 2026-11-podman-container-tools-podman-release-notes.

@@ -1,82 +1,51 @@
 # Read Replication
 
-## Sessions and sequential consistency
+## Provision and control replicas
 
-Use `env.DB.withSession()` to group a logical application’s queries with
-sequential consistency. D1 creates and routes read replicas automatically.
+### Read replica provisioning and placement
 
-Carry a session bookmark forward when the consistency requirement spans more
-than one session:
+(2025) When read replication is enabled, D1 provisions one read replica per supported region and automatically routes eligible reads made through the Workers Sessions API. Replicas activate based on query traffic and carry no additional charge.
 
-```ts
-const bookmark =
-  request.headers.get("x-d1-bookmark") ?? "first-unconstrained";
-const session = env.DB.withSession(bookmark);
-const result = await session
-  .prepare("SELECT * FROM Customers WHERE CompanyName = 'Bs Beverages'")
-  .run();
-response.headers.set("x-d1-bookmark", session.getBookmark() ?? "");
-```
+Read replication includes a replica in the primary's own region. For a database created with a jurisdiction, D1 creates replicas only within that jurisdiction.
 
-Coverage attribution: `2025`.
+### Database replication controls
 
-## Choosing the first-query constraint
-
-`withSession()` is equivalent to `withSession("first-unconstrained")`. In
-either form, the first query may use the primary or a replica.
-
-Use `"first-primary"` when the session must begin from the latest primary
-database version:
-
-```ts
-const unconstrained = env.DB.withSession();
-const latest = env.DB.withSession("first-primary");
-```
-
-## Database-level controls
-
-Read replication is enabled per database. The database REST endpoint accepts
-`read_replication.mode` with either `"auto"` or `"disabled"`. A `GET` to the
-same endpoint exposes the current value in the returned database object’s
-`read_replication` property.
+In the dashboard, open the database's **Settings** and choose **Enable Read Replication**. Use `PUT` on the database endpoint with a `D1:Edit` token and set `read_replication.mode` to `auto` or `disabled`. A `GET` on the same endpoint with a `D1:Read` token reports the setting in `result.read_replication.mode`.
 
 ```sh
-curl -X PUT "https://api.cloudflare.com/client/v4/accounts/{account_id}/d1/database/{database_id}" \
-  -H "Authorization: Bearer $TOKEN" \
+curl -X PUT "https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/d1/database/${DATABASE_ID}" \
+  -H "Authorization: Bearer ${TOKEN}" \
   -H "Content-Type: application/json" \
   -d '{"read_replication":{"mode":"auto"}}'
 ```
 
-After replication is disabled, replicas may continue processing requests for
-up to 24 hours. Sessions remain usable while replication is disabled.
+### Session routing and disablement
 
-## Replica placement
+The Sessions API is available only through the D1 Workers binding. Queries outside a session go to the primary. Existing session code works with replication disabled, and replicas can take up to 24 hours to stop serving requests after disablement.
 
-D1 currently creates one replica in every supported region, including the
-primary’s region:
+## Start and resume sessions
 
-- `ENAM`
-- `WNAM`
-- `WEUR`
-- `EEUR`
-- `APAC`
-- `OC`
+### Session starting constraints
 
-Replica locations may change. A database with a jurisdiction constraint keeps
-its replicas within that jurisdiction.
+`env.DB.withSession("first-primary")` starts with a query on the primary and allows subsequent reads to use replicas. The default, `"first-unconstrained"`, allows the first read to use any instance. Queries in either session are sequentially consistent.
 
-## API and metadata boundaries
+### Resuming a session from a bookmark
 
-Sessions are available only through the D1 Workers binding, not the REST API.
+`session.getBookmark()` returns the latest bookmark as a string, or `null` before the first query in a session started without a bookmark. Pass a saved bookmark directly to `withSession()` to start at a database version at least as recent as the one that bookmark identifies.
 
-Remote D1 results expose `served_by_region` and `served_by_primary` whether or
-not Sessions or replication are in use. Both fields are `undefined` during
-local `wrangler dev`.
+```js
+const session = env.DB.withSession("first-primary");
+await session.prepare("SELECT 1").run();
+const bookmark = session.getBookmark();
+const resumedSession = env.DB.withSession(bookmark ?? "first-primary");
+```
 
-`D1Result.meta.timings.sql_duration_ms` measures database SQL execution time and
-excludes network time.
+## Observe request placement
 
-## Billing
+### Query execution location
 
-Read replicas add no separate storage or compute charge. Queries continue to be
-billed through `rows_read` and `rows_written`, as they are without replicas.
+Remote query results include `meta.served_by_region` and `meta.served_by_primary` regardless of session use or replication settings. Both fields are `undefined` for local D1 queries in `wrangler dev`.
+
+### Regional database metrics
+
+The database dashboard breaks down metrics by the region that processed D1 requests.

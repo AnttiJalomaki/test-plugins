@@ -1,135 +1,66 @@
 # Networking, Security Policy, and Identity
 
-## Contents
+## NetworkManager profile and script migration
 
-- Network profiles and host networking
-- Firewall backends
-- Cryptography, trust, and Secure Boot
-- Identity, PAM, polkit, and login records
+### NetworkManager ifcfg migration (Fedora 41)
 
-## Network profiles and host networking
+Fedora 41 removes `NetworkManager-initscripts-ifcfg-rh`, `NetworkManager-dispatcher-routing-rules`, and `NetworkManager-initscripts-updown`. If automatic migration was disabled on Fedora 39 or 40, convert remaining profiles in `/etc/sysconfig/network-scripts` to NetworkManager keyfiles before upgrading. [Keyfile migration](https://fedoramagazine.org/converting-networkmanager-from-ifcfg-to-keyfiles/)
 
-### NetworkManager keyfiles replace ifcfg (41)
+### Legacy network-scripts removal (Fedora 41)
 
-NetworkManager no longer supports ifcfg profiles. The
-`NetworkManager-initscripts-ifcfg-rh`,
-`NetworkManager-dispatcher-routing-rules`, and
-`NetworkManager-initscripts-updown` packages are gone. Automatic conversion to
-native keyfiles has been enabled since Fedora 39; systems that disabled it must
-convert remaining files below `/etc/sysconfig/network-scripts` before an
-upgrade.
+Removing `network-scripts` takes out `network.service`, `ifup`, and `ifdown`. Update automation to use commands such as `nmcli connection up PROFILE` and `nmcli connection down PROFILE` for NetworkManager, or `networkctl up IFACE` and `networkctl down IFACE` for systemd-networkd.
 
-### Legacy network-scripts are removed (41)
+### Workstation IPv6 reverse-path filtering (Fedora 42)
 
-The `network-scripts` package, `network.service`, `ifup`, and `ifdown` are
-removed, including their support for local custom network scripts. Use
-NetworkManager or systemd-networkd, for example:
+Fedora Workstation sets `IPv6_rpfilter=loose` in `/etc/firewalld/firewalld.conf` so connectivity checks work on multihomed systems. Upgrading keeps a locally customized configuration.
 
-```console
-nmcli connection up CONNECTION
-nmcli connection down CONNECTION
+## TLS trust paths and signature policy
+
+### Legacy CA trust bundles are removed (Fedora 44)
+
+Fedora removes `/etc/pki/tls/cert.pem` and the legacy `ca-certificates.crt`, `ca-bundle.crt`, and `ca-bundle.trust.crt` files under `/etc/pki/tls/certs/`, including access through their `/etc/ssl` aliases. Use the TLS library's default trust store or set `/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem` where a PEM file path is required. [Affected paths](https://fedoraproject.org/wiki/Changes/droppingOfCertPemFile#Scope)
+
+For an application that still requires the old paths, an administrator can restore them until the next `ca-certificates` update or reinstall. [Temporary restoration](https://fedoraproject.org/wiki/Changes/droppingOfCertPemFile#Temporary_fix)
+
+```sh
+sudo update-ca-trust extract --rhbz2387674
 ```
 
-### Predictable network names in Fedora Cloud (41)
+### OpenSSL SHA-1 signature policy (Fedora 41)
 
-Fedora Cloud images do not add `net.ifnames=0`. New instances use predictable
-interface names rather than `eth0`, `eth1`, and so on; provisioning must
-discover or use the actual names.
+The default policy blocks both creation and verification of SHA-1 signatures. For legacy interoperability, `runcp FEDORA40 command args` from the Copr `crypto-policies-extra` tool applies the older policy to one process, and `sudo update-crypto-policies --set FEDORA40` selects it system-wide. [Per-process compatibility tool](https://copr.fedorainfracloud.org/coprs/asosedkin/crypto-policies-extras/)
 
-### Workstation's IPv6 reverse-path filter is loose (42)
+## FIPS provisioning and boot policy
 
-Workstation sets firewalld's `IPv6_rpfilter` default to `loose`, rather than
-upstream's `strict`, so connectivity checks work on multihomed hosts. Upgrades
-adopt the value only when `/etc/firewalld/firewalld.conf` was not customized.
+### FIPS provisioning (Fedora 42)
 
-## Firewall backends
+Fedora removes `fips-mode-setup`, so provision a new system with `fips=1` on the Anaconda kernel command line or use the Image Builder customization below. For bootc builds, install `crypto-policies-scripts`, run `update-crypto-policies --no-reload --set FIPS`, and put `kargs = ["fips=1"]` in a TOML file under `/usr/lib/bootc/kargs.d/`. [Provisioning options](https://web.archive.org/web/2025/https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#_fips_mode_setup_has_been_removed_from_fedora)
 
-### Libvirt virtual networks prefer nftables (41)
-
-Libvirt's virtual-network backend creates an isolated `libvirt_network`
-nftables table; `nwfilter` still uses iptables and ebtables. Docker's iptables
-`FORWARD` policy and non-firewalld firewall managers can block guest traffic.
-If needed, restore the compatibility backend and restart `virtnetworkd`:
-
-```ini
-# /etc/libvirt/network.conf
-firewall_backend = "iptables"
+```toml
+[customizations]
+fips = true
 ```
 
-```console
-systemctl restart virtnetworkd
-```
+### FIPS policy follows the boot flag (Fedora 42)
 
-### Netavark uses nftables (41)
+Booting with `fips=1` automatically applies the FIPS crypto policy, including on upgraded systems that previously ran with a different policy. For test systems switched after installation, a separate `/boot` partition also requires `boot=UUID=<boot-partition-uuid>`, and existing LUKS and SSH keys can retain choices made before FIPS was enabled. [Change page](https://fedoraproject.org/wiki/Changes/RemoveFipsModeSetup#Detailed_Description)
 
-Netavark creates Podman firewall rules with nftables by default. Inspect and
-integrate host firewalls with nftables rather than looking only at iptables.
-Podman 6's later removal of the iptables backend is detailed in
-[atomic-cloud-containers.md](atomic-cloud-containers.md).
+## SSSD identity and SSH host keys
 
-## Cryptography, trust, and Secure Boot
+### SSSD service user (Fedora 41)
 
-### SHA-1 signatures are rejected by OpenSSL (41)
+SSSD defaults to running as `sssd`, with privileged operations delegated to helper processes. Set the service user through systemd configuration if a deployment requires `root`, which still drops root capabilities from the main service.
 
-The default crypto policy blocks both creating and verifying SHA-1 signatures.
-As a temporary weaker bridge, set the system-wide policy with
-`update-crypto-policies --set FEDORA40`, or run one process as
-`runcp FEDORA40 command args` when the extra policy tool is installed.
+### SSSD SSH known hosts (Fedora 41)
 
-### NVIDIA Secure Boot enrollment (41)
+The removal of `sss_ssh_knownhostsproxy` requires updating SSH configurations that invoke it. Use the replacement `sss_ssh_knownhosts` to supply host keys through `KnownHostsCommand`.
 
-GNOME Software offers the proprietary NVIDIA driver on Secure Boot systems and
-creates a Machine Owner Key to sign it. The user must enroll that key through
-the firmware-facing MOK interface on the next reboot.
+## PAM authentication and login history
 
-### Legacy CA bundle paths are removed (44)
+### SSH-agent PAM authentication package removed (Fedora 42)
 
-The following are removed, along with their `/etc/ssl` symlink paths:
+Fedora 42 removes `pam_ssh_agent_auth`. Review PAM stacks and sudo authentication that reference `pam_ssh_agent_auth.so` before upgrading.
 
-- `/etc/pki/tls/cert.pem`
-- `/etc/pki/tls/certs/ca-certificates.crt`
-- `/etc/pki/tls/certs/ca-bundle.crt`
-- `/etc/pki/tls/certs/ca-bundle.trust.crt`
+### lastlog2 and PAM (Fedora 43)
 
-Use TLS-library defaults or
-`/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem`. An end user can
-temporarily recreate old bundles until the next `ca-certificates` update or
-reinstall with:
-
-```console
-update-ca-trust extract --rhbz2387674
-```
-
-## Identity, PAM, polkit, and login records
-
-### SSSD runs with reduced privileges (41)
-
-SSSD defaults to the `sssd` service user and drops root capabilities even if
-the configured service user is `root`; only a few helpers retain privilege.
-Custom integrations must not assume the main daemon has unrestricted root
-access.
-
-### SSSD SSH known-hosts command replacement (41)
-
-`sss_ssh_knownhostsproxy` is removed. Replace it with
-`sss_ssh_knownhosts` and update the corresponding configuration or command-line
-integration.
-
-### `pam_ssh_agent_auth` is removed (42)
-
-The `pam_ssh_agent_auth` package and PAM component are unavailable. Replace
-PAM policies that delegated authorization to keys in an SSH agent before
-upgrading.
-
-### `lastlog2` replaces the legacy login database (43)
-
-util-linux's Y2038-safe `lastlog2` and `pam_lastlog2` replace `lastlog` and
-`pam_lastlog`, using SQLite. Existing `/var/log/lastlog` data is migrated
-automatically and a `lastlog` command symlink remains, but PAM configuration
-and direct database integrations must use the new implementation.
-
-### Atomic Desktops stop accepting pkla polkit rules (44)
-
-Atomic Desktops no longer support deprecated `.pkla` authorization rules,
-matching other OSTree and bootable-container images. Convert policy to current
-polkit JavaScript rules.
+Fedora migrates existing `/var/log/lastlog` records to the SQLite-backed `lastlog2` database on upgrade and provides a `lastlog` symlink to the new command. Update custom PAM stacks to use `pam_lastlog2.so`, which records logins for the new database. [Login history migration](https://fedoraproject.org/wiki/Changes/Migrate_to_lastlog2)

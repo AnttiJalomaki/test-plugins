@@ -1,101 +1,61 @@
 # Storage, Databases, and Network Services
 
-## Contents
+## Database stream selection and data migration
 
-- Storage and encryption
-- Database transitions
-- Directory, mail, proxy, and application services
+### PostgreSQL 15 retirement (42)
 
-## Storage and encryption
+Fedora 42 retires PostgreSQL 15 and offers 16 by default and 17 as an alternative. Back up the data before upgrading the package set, then migrate by dump and restore or install `postgresql-upgrade` and run `postgresql-setup --upgrade` for the fast upgrade to 16. [Migration steps](https://web.archive.org/web/2025/https://docs.fedoraproject.org/en-US/fedora/f42/release-notes/sysadmin/#postgresql-15-retirement)
 
-### dm-vdo support (41)
+### PostgreSQL 18 is the default stream (43)
 
-Fedora provides the `dm-vdo` device-mapper target and the `vdoformat`,
-`vdostats`, and `vdoforcerebuild` commands in the `vdo` tools package. Manage
-VDO through LVM2 where possible. Existing kvdo volumes need migration-specific
-checks before conversion.
+The default PostgreSQL server and `libpq` stream move from 16 to 18 under Fedora’s versioned packaging. Plan a major-version data migration when switching an existing server to the new default. [PostgreSQL change](https://fedoraproject.org/wiki/Changes/PostgreSQL_18)
+
+### MySQL 8.4 is the default stream (43)
+
+The default MySQL stream moves from 8.0 to 8.4. Use versioned RPM names such as `mysql8.0-server` or `mysql8.4-server` to select the server stream explicitly. [MySQL packaging change](https://fedoraproject.org/wiki/Changes/switch_distribution_default_MySQL_from_8.0_to_8.4)
+
+### Legacy community-mysql RPM names are removed (44)
+
+Update dependency declarations and provisioning that still use `community-mysql*` names to the current MySQL names, such as `mysql-server`. [MySQL package names](https://fedoraproject.org/wiki/Changes/Remove_community-mysql_names)
+
+### MariaDB default stream and preserved installations
+
+**44:**
+
+Unversioned RPM names such as `mariadb-server` now select the 11.8 stream. Keep `mariadb10.11-server` if you need to stay on 10.11 and perform the database upgrade explicitly when switching streams. [MariaDB upgrade](https://fedoraproject.org/wiki/Changes/switch_distribution_default_MariaDB_from_10.11_to_11.8#Upgrade/compatibility_impact)
+
+**44-ga-release:**
+
+Upgrading Fedora to 44 preserves the installed MariaDB stream. An existing 10.11 installation stays on 10.11 through the OS upgrade. [Fedora 44 release announcement](https://fedoramagazine.org/announcing-fedora-linux-44/)
+
+## Service replacements and configuration migrations
+
+### Redis to Valkey on upgrade (41)
+
+`valkey-compat` replaces the installed `redis` RPM and migrates configuration and data for common setups. The Valkey systemd units provide Redis aliases such as `redis.service`, so check custom configurations and unit overrides when verifying the migration.
+
+### 389 Directory Server switches to LMDB (43)
+
+Migrate instances using Berkeley DB to LMDB before upgrading to Fedora 43’s `389-ds-base` 3.1.3. [Directory Server change](https://fedoraproject.org/wiki/Changes/389_Directory_Server_3.1.3)
+
+### Apache Traffic Server 10 configuration (42)
+
+The `trafficserver` upgrade converts `/etc/trafficserver/records.config` to `records.yaml`. Update automation that manages the old file and check any plugins or features against the 10.x upgrade notes. [Upgrade notes](https://web.archive.org/web/20251209014623/https://docs.trafficserver.apache.org/en/10.0.x/release-notes/upgrading.en.html)
+
+### OpenDMARC tool packages (42)
+
+Install the supporting tools you use separately from `opendmarc`: `opendmarc-check`, `opendmarc-expire`, `opendmarc-import`, `opendmarc-importstats`, `opendmarc-params`, or `opendmarc-reports`.
+
+## VDO volumes and Stratis pools
+
+### Kernel VDO support (41)
+
+Fedora 41 ships the `dm-vdo` device mapper target and the `vdo` tools, including `vdostats`. Manage VDO volumes with `lvm2` and check the migration requirements for any volume created with the older `kvdo` module. [kvdo documentation](https://github.com/dm-vdo/kvdo)
 
 ### Stratis snapshot reversion (41)
 
-Use the `schedule-revert` and `cancel-revert` filesystem subcommands to replace
-a Stratis filesystem with one of its snapshots. A scheduled revert happens
-only when the pool next starts, such as after stopping and restarting the pool
-or the relevant service or system.
+Use the `stratis filesystem schedule-revert` subcommand to queue a snapshot to replace its originating filesystem, or `stratis filesystem cancel-revert` to cancel it. The change takes effect the next time the pool starts, for example after stopping and restarting the pool.
 
-### Stratis supports multiple encryption bindings (42)
+### Stratis encryption bindings (42)
 
-Stratis 3.8 supports as many as 15 keyring or Clevis bindings on one encrypted
-pool. Pool start can try all bindings with `--unlock-method=any`, select one
-with `--token-slot`, accept a passphrase with `--capture-key`, or read a key
-with `--keyfile-path`. Unbind and ambiguous rebind operations also require the
-token slot.
-
-## Database transitions
-
-### Redis-to-Valkey migration (41)
-
-An upgrade replaces Redis with Valkey through `valkey-compat`. The package
-migrates common configuration and data layouts and supplies Redis-compatible
-systemd unit aliases. Treat it as transitional and migrate deployment names,
-units, configuration, and automation to Valkey directly.
-
-### PostgreSQL 15 is retired (42)
-
-Fedora 42 keeps PostgreSQL 16 as the default and 17 as an alternative but
-removes 15. For a remaining 15 installation, back it up and either dump and
-restore or replace the packages, install `postgresql-upgrade`, and run
-`postgresql-setup --upgrade`.
-
-### PostgreSQL 18 becomes the default stream (43)
-
-Unversioned `postgresql` and `libpq` move from PostgreSQL 16 to 18 while Fedora
-retains its parallel versioned packaging. Plan the database upgrade rather
-than treating the unversioned package update as ABI-neutral.
-
-### MySQL 8.4 becomes the distribution default (43)
-
-Fedora uses versioned MySQL families such as `mysql8.0-server` and
-`mysql8.4-server`. The distribution default moves from 8.0 to 8.4; select a
-versioned family explicitly when the deployment cannot follow the default.
-
-### MariaDB 11.8 becomes the distribution default (44)
-
-Unversioned packages such as `mariadb-server` select MariaDB 11.8 instead of
-10.11. Administrators must perform the database upgrade. The previous line
-remains available as versioned `mariadb10.11-*` packages.
-
-### `community-mysql` package names disappear (44)
-
-All `community-mysql*` package names are removed. Stop installing, depending
-on, or checking for those names; use Fedora's current MySQL package families.
-
-## Directory, mail, proxy, and application services
-
-### Apache Traffic Server uses YAML configuration (42)
-
-Traffic Server 10 automatically converts
-`/etc/trafficserver/records.config` to `records.yaml`. APIs and features
-removed in the 10.x major line require additional manual migration.
-
-### Cockpit Files replaces Navigator (42)
-
-`cockpit-files` obsoletes `cockpit-navigator` and provides a **File browser**
-under Cockpit's **Tools** menu. It covers Navigator's operations except symlink
-creation; use another method for that workflow.
-
-### Dovecot moves to the 2.4 major line (43)
-
-Treat Fedora's move from Dovecot 2.3.x to 2.4.x as a major-version migration
-for the mail server, its configuration, plugins, and dependent services.
-
-### 389 Directory Server requires LMDB (43)
-
-Berkeley DB is no longer a supported active backend for 389 Directory Server.
-Migrate existing BDB deployments to LMDB; any remaining BDB access is for
-migration only.
-
-### Tomcat moves from 9.0 to 10.1 (43)
-
-Fedora's Tomcat server, related libraries, and services move from 9.0.x to
-10.1.x. Port applications and deployment configuration for this major server
-transition.
+Stratis 3.8 supports up to 15 encryption bindings per pool, including multiple keyring keys or Clevis bindings. For `stratis pool start`, use `--unlock-method=any`, select a binding with `--token-slot`, or supply a passphrase with `--capture-key` or `--keyfile-path`. Unbinding requires `--token-slot`, and rebinding requires it when multiple bindings use the same mechanism.

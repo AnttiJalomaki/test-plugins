@@ -1,135 +1,124 @@
 # Static Assets and Pages migration
 
-This topic-organized migration guide incorporates the `static-assets-migration`
-material and the relevant Static Assets change from batch `2025`.
+## Routing, fallbacks, and URL prefixes
 
-## Deploy assets with Worker code
+### Navigation requests prefer static assets (batch `2025`)
 
-`assets.directory` publishes a directory together with Worker code as one
-deployment. By default, an exact asset match is served without invoking the
-Worker; a miss invokes `main`. Add `assets.binding` when Worker code must
-delegate to the asset service with `env.ASSETS.fetch(request)`:
+From 2025-04-01, `assets_navigation_prefers_asset_serving` makes requests with `Sec-Fetch-Mode: navigate` prefer asset handling, including SPA and custom 404 fallbacks. Use `assets_navigation_has_no_effect` to retain the earlier behavior or `assets.run_worker_first = true` to give the Worker priority.
 
-```jsonc
-{
-  "main": "src/index.js",
-  "assets": {
-    "directory": "./dist",
-    "binding": "ASSETS"
-  }
-}
+### Selective Worker-first routing
+
+Set `assets.run_worker_first` to an array of path patterns to run the Worker before serving assets on selected routes. A leading `!` excludes matching paths from Worker-first routing.
+
+```toml
+[assets]
+directory = "./dist"
+run_worker_first = ["/api/*", "!/api/docs/*"]
 ```
 
-An assets-only Worker must omit `binding`, because it is valid only with
-`main`. A project using the Cloudflare Vite plugin does not need to declare
-`assets.directory`.
+### Nearest custom 404 page
 
-## Configure fallback and Worker-first routes
+Set `assets.not_found_handling = "404-page"` to serve the nearest `404.html` with HTTP status 404 when asset handling finds no match. For example, a missing `/docs/missing` uses `/docs/404.html` when that file exists.
 
-Unlike Pages, Workers does not infer fallback behavior from `index.html` or
-`404.html`. Set `assets.not_found_handling` to
-`single-page-application` or `404-page`.
+### SPA fallback after migration
 
-`assets.run_worker_first` accepts `true` or an ordered list of route patterns;
-a leading `!` excludes a matching path:
+Pages infers fallback behavior from `index.html` and `404.html`. Set `assets.not_found_handling = "single-page-application"` explicitly to preserve the SPA fallback, which serves `index.html` with HTTP 200 on an asset miss handled by the fallback.
 
-```jsonc
-{
-  "assets": {
-    "directory": "./dist",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "!/api/docs/*"]
-  }
-}
+```toml
+name = "my-spa"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"
 ```
 
-From compatibility date `2025-04-01`, navigation requests prefer Static
-Assets fallback handling even without an exact asset match. SPA `/index.html`
-and custom `/404.html` responses therefore run before the Worker. This change
-does not apply when `assets.run_worker_first = true`.
+### Static assets under a URL prefix (batch `2026-11-cloudflare-workers-release-notes`)
 
-## Convert the Wrangler configuration
+Use `assets.base_path` in Wrangler 4.148.0 or later, or `worker.assets.basePath` in `cf` 1.0.0-beta.13 or later, to mount the existing asset directory at a prefix. Use the full public path in `_headers`, `_redirects`, and `run_worker_first`. Set Vite's `base` to `"/blog/"` for this example. Requests outside the prefix go to the Worker if one is configured.
 
-Move to a root Wrangler configuration and replace `pages_build_output_dir`
-with `assets.directory`. Preserve the Pages Functions project's compatibility
-date. Placement and compatibility flags can carry over:
-
-```jsonc
-{
-  "name": "my-worker",
-  "compatibility_date": "2026-07-28",
-  "assets": { "directory": "./dist/client/" }
-}
+```toml
+[assets]
+directory = "./dist"
+base_path = "/blog"
 ```
 
-## Exclude upload-only files
+## Migrating scripts, Functions, and asset uploads
 
-Workers does not automatically apply Pages exclusions for `node_modules`,
-`.DS_Store`, `.git`, or generated Worker files. Put `.assetsignore` inside the
-configured asset directory:
+### Asset upload exclusions
+
+To carry over Pages' automatic exclusions for `node_modules`, `.DS_Store`, and `.git`, put an `.assetsignore` file in the directory configured by `assets.directory`.
 
 ```text
 **/node_modules
 **/.DS_Store
 **/.git
-_worker.js
 ```
 
-## Convert Pages Functions
+### Advanced-mode `_worker.js`
 
-For an advanced-mode Pages project, move `_worker.js` outside the asset
-directory or exclude it with `.assetsignore`, then point `main` at it.
+Point Wrangler's `main` at the Pages `_worker.js` entrypoint and exclude it from the asset upload. Move it outside `assets.directory` or add `_worker.js` to that directory's `.assetsignore`.
 
-A `functions/` directory must first be compiled to one Worker entrypoint:
+### Compile file-based Pages Functions
+
+Compile the Pages `functions/` tree before deploying it to Workers. Set `main = "./dist/worker/index.js"` in `wrangler.toml` to use the generated entrypoint.
 
 ```sh
-wrangler pages functions build --outdir=./dist/worker/
+npx wrangler pages functions build --outdir=./dist/worker/
 ```
 
-Set `main` to `./dist/worker/index.js`. Pages `_routes.json` and middleware do
-not automatically preserve function-first behavior. Configure
-`assets.run_worker_first` for authentication, logging, and any other middleware
-that must precede static assets.
+### Pages Plugins in compiled Functions
 
-## Change local and deployment commands
+Pages Plugins used by file-based Pages Functions can ship as part of the compiled Worker script.
 
-Replace `wrangler pages dev` and `wrangler pages deploy` with `wrangler dev`
-and `wrangler deploy`. The default local ports differ: Pages uses 8788, while
-Workers uses 8787.
+### Pages middleware on static asset requests
 
-Workers Builds requires connecting the repository and disabling automatic
-Pages deployments. Build-time variables in Workers Builds are configured
-separately from runtime Worker variables.
+Workers serves matching static assets before invoking the script by default. When migrating `_routes.json` or Pages middleware that ran checks before serving files, configure `assets.run_worker_first` so those requests still reach the code.
 
-## Recreate preview environments
+### Static asset binding
 
-Enable `preview_urls` and non-production branch builds in Workers Builds to
-approximate Pages branch previews:
+Pages supplied `ASSETS` automatically. Set `assets.binding = "ASSETS"` in `wrangler.toml` to preserve calls to `env.ASSETS.fetch(request)` in migrated code.
 
-```jsonc
-{
-  "preview_urls": true
-}
+## Builds, previews, local URLs, and domains
+
+### Build-time variables
+
+Workers Builds has its own build environment variables. Copy any Pages variables needed by the build into Workers Builds and configure runtime variables separately in Wrangler.
+
+### Workers Builds deploy hooks
+
+Workers Builds supports deploy hooks for triggering builds after migrating a repository from Pages.
+
+### Preview builds and branch aliases
+
+Keep `preview_urls = true` and enable non-production branch builds in Workers Builds to recreate Pages branch previews. Workers Builds support for Pages-style custom branch aliases is pending.
+
+### Separate preview bindings
+
+To give preview builds their own runtime bindings, define a named Wrangler environment with those bindings and configure Workers Builds to use it for non-production branches.
+
+### Local development port
+
+`wrangler dev` defaults to port 8787. Run `wrangler dev --port 8788` to keep the default Pages development URL after migration.
+
+### Early Hints
+
+Workers Static Assets requires a workaround for projects that rely on the built-in Early Hints support in Pages.
+
+Enable Early Hints for the zone and have the Worker send the appropriate `Link` response headers for the resources to preload.
+
+### Custom domain requirements
+
+Workers custom domains require the domain's nameservers to be managed on the platform. Pages projects using an externally managed CNAME need to account for this requirement when moving the domain.
+
+## Image transformation URLs
+
+### Worker-scoped image transformation URLs (batch `2026-11-cloudflare-workers-release-notes`)
+
+Enable `images.url_transformations` in Wrangler or `worker.images.urlTransformations` in `cf` to serve URLs such as `/cdn-cgi/image/format=auto,width=400/image.png` on `workers.dev`, custom domains, and in local development. The Worker settings override zone settings. Source images default to the same zone, and `allowed_origins` or `allowedOrigins` accepts up to 10 hostnames for external sources. Configure each named Wrangler environment separately and deploy `enabled = false` to turn the feature off, since removing the configuration leaves the deployed settings active.
+
+```toml
+[images.url_transformations]
+enabled = true
+allowed_origins = ["images.example.com"]
 ```
-
-Workers does not natively offer distinct production and non-production
-bindings. Use Wrangler environments and corresponding build configuration when
-that separation is required.
-
-## Preserve headers, redirects, and routing
-
-Workers Static Assets supports Pages-style `_headers` and `_redirects` files
-when those files remain inside the asset directory.
-
-Set `workers_dev: true` to opt into the account's `workers.dev` subdomain.
-Worker custom domains require Cloudflare-managed nameservers; when only
-selected paths should migrate, use a Worker route.
-
-## Account for migration differences
-
-- Worker-first middleware is billed as a normal Worker invocation.
-- Workers Early Hints require both the zone setting and suitable `Link`
-  headers.
-- Non-production branch controls in Workers Builds are less configurable than
-  Pages controls; custom branch aliases are not supported in this source
-  version.

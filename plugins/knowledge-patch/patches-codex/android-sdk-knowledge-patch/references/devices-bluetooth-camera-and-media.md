@@ -1,70 +1,81 @@
 # Devices, Bluetooth, Camera, and Media
 
-## Companion devices and Bluetooth
+## Bluetooth bonds, discovery, and socket reads
 
-### Pairing timeout results
+### Bluetooth bond-loss and recovery signals (api-36)
 
-On Android 16 (`api-36`), companion-device discovery timeouts no longer return
-`RESULT_DISCOVERY_TIMEOUT` directly. The system displays a timeout dialog and,
-after dismissal, reports `RESULT_USER_REJECTED`. Do not interpret that result
-only as an explicit user rejection.
+On Android 16, the updated bond-loss flow disconnects a peripheral that fails authentication on reconnect, retains the local bond, and prompts the user to pair again. At target API 36, use `ACTION_KEY_MISSING` to detect the loss and later successful encryption reported by `ACTION_ENCRYPTION_CHANGE` to detect recovery, retaining legacy handling on devices that omit the missing-key broadcast.
 
-### Bond-loss behavior
+### Automatic Bluetooth re-pairing changes bond-loss signals (api-37)
 
-Android 16 disconnects a device after authentication failure but retains the
-local bond and asks the user to re-pair. Apps targeting API 36 can observe
-`ACTION_KEY_MISSING` and `ACTION_ENCRYPTION_CHANGE`, but must tolerate OEMs
-that omit them. For a managed companion association, remove the bond with
-`CompanionDeviceManager.removeBond(int)` when that is the desired recovery.
+On Android 17, `ACTION_PAIRING_REQUEST` includes `EXTRA_PAIRING_CONTEXT` to identify a system-initiated re-pairing attempt. The system sends `ACTION_KEY_MISSING` only if automatic re-pairing fails.
 
-Android 17 (`api-37`) can repair a lost bond autonomously in the background.
-It replaces keys only after a successful connection at equal or stronger
-security. `ACTION_PAIRING_REQUEST` adds `EXTRA_PAIRING_CONTEXT`, and
-`ACTION_KEY_MISSING` is delayed until autonomous re-pairing fails.
+### Removing a companion device’s Bluetooth bond (api-36)
 
-### RFCOMM end-of-stream
+On Android 16, apps targeting API 36 can unpair a Bluetooth device using its Companion Device Manager association ID. Observe bond changes through `ACTION_BOND_STATE_CHANGED`.
 
-For apps targeting API 37, an RFCOMM `BluetoothSocket` input stream returns
-`-1` when the socket closes or the connection drops. Read loops must test for
-`-1`; do not rely only on `IOException`.
+```kotlin
+context.getSystemService(CompanionDeviceManager::class.java)?.removeBond(associationId)
+```
 
-### Association capabilities
+### Companion discovery timeout callback changes (api-36)
 
-Android 17 adds Medical Device and Fitness Tracker Companion Device Manager
-profiles. `setExtraPermissions()` can include nearby-device grants in the
-association dialog. Cross-device Handoff is also available through
-`CompanionDeviceManager`.
+On Android 16, companion apps receive `RESULT_USER_REJECTED` when the user dismisses the system timeout dialog, replacing direct delivery of `RESULT_DISCOVERY_TIMEOUT`. Discovery stops at 20 seconds if at least one device was found by then and can continue longer if none were found.
 
-## Photo Picker layout
+### RFCOMM disconnects return end-of-stream (api-37)
 
-Android 17 adds `PhotoPickerUiCustomizationParams`, which can change picker
-grid cells from the square default to a 9:16 portrait aspect ratio.
+At target API 37 or higher, an RFCOMM `BluetoothSocket` input stream returns `-1` when the socket closes or drops. Exit the read loop on `-1` even if it already handles `IOException`.
 
-## Camera
+## Companion associations, handoff, and ranging
 
-Android 17 adds:
+### Companion association profiles and extra permissions (api-37)
 
-- `ImageFormat.RAW14`;
-- OEM-defined extension modes discoverable with
-  `isExtensionSupported(int)`;
-- camera device-type APIs; and
-- `CameraCaptureSession.updateOutputConfigurations()` for changing use cases
-  without closing the session.
+Companion Device Manager adds medical-device and fitness-tracker profiles. Use `setExtraPermissions` to include nearby permissions in the association dialog.
 
-Check capabilities before selecting a format, extension, or live
-reconfiguration path.
+### Cross-device handoff (api-37)
 
-## Media and audio devices
+Android 17 adds a Handoff API through `CompanionDeviceManager` for resuming app state on another device.
 
-Android 17 adds VVC/H.266 platform support, constant-quality recording through
-`MediaRecorder.setVideoEncodingQuality()`, the `c2.android.xheaac.encoder`
-software encoder with loudness metadata, and
-`AudioDeviceInfo.TYPE_BLE_HEARING_AID`. Feature-detect codec and output-device
-support rather than assuming uniform device availability.
+### New ranging modes (api-37)
 
-## Device integration
+Android 17 adds UWB downlink time difference of arrival (DL-TDOA) for indoor navigation and Wi-Fi proximity detection.
 
-Android 17 adds `ACTION_TIMEZONE_OFFSET_CHANGED` for DST and other changes in
-UTC offset that do not necessarily change the time-zone identity. Apps
-targeting API 37 must declare `FEATURE_NEURAL_PROCESSING_UNIT` before directly
-accessing an NPU.
+## Camera capture and session control
+
+### RAW14 capture (api-37)
+
+Use `ImageFormat.RAW14` to capture 14-bit RAW images on compatible camera sensors.
+
+### Vendor-defined camera extensions (api-37)
+
+Camera extensions can include vendor-defined modes. Query the mode with `isExtensionSupported(int)` before using it.
+
+### Camera device types (api-37)
+
+Android 17 adds camera APIs that distinguish built-in, external USB, and virtual cameras.
+
+### Camera session output updates (api-37)
+
+Use `CameraCaptureSession.updateOutputConfigurations()` to change outputs when switching use cases without closing the session.
+
+## Media encoding and audio routes
+
+### Constant-quality video recording (api-37)
+
+Use `MediaRecorder.setVideoEncodingQuality()` to configure constant-quality video encoding.
+
+### Verify temporal layering after configuring an encoder (api-37)
+
+After configuring the video encoder on Android 17, check `getOutputFormat()` to confirm temporal layering support.
+
+### VVC media support (api-37)
+
+Android 17 adds platform support for Versatile Video Coding (H.266).
+
+### xHE-AAC software encoding (api-37)
+
+`c2.android.xheaac.encoder` is a system-provided xHE-AAC encoder with support for loudness metadata.
+
+### LE Audio hearing-aid device category (api-37)
+
+Route classification can distinguish LE Audio hearing aids from generic LE Audio headsets using `AudioDeviceInfo.TYPE_BLE_HEARING_AID`.

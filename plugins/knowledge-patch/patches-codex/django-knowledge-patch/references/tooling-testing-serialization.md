@@ -1,104 +1,90 @@
 # Tooling, Testing, and Serialization
 
-## Control automatic shell imports
+## File storage and static files
 
-The `shell` command automatically imports models from every installed application (5.2-guide).
-Use verbosity 2 to list imported names and `--no-imports` to disable automatic imports. A custom
-command can extend the defaults by overriding `get_auto_imports()` with fully qualified paths.
+### File names on save (5.1)
+
+Saving a nameless file through `FileField` now raises `FieldError`, so supply a name when creating an in-memory upload, for example `ContentFile(b"report", name="report.txt")`.
+
+### Image dimensions after storage resizing (5.1)
+
+`ImageField` records the dimensions before storage saves the file. If a custom storage backend resizes the image, the width and height fields can differ from the stored image’s dimensions.
+
+### File overwrite configuration (5.1)
+
+Replace overrides of the deprecated `FileSystemStorage.OS_OPEN_FLAGS` attribute used for overwrites with `FileSystemStorage(allow_overwrite=True)`.
+
+### Staticfiles finder keyword (5.2)
+
+Use `find(path, find_all=True)` in `django.contrib.staticfiles.finders`. The `all` keyword is deprecated.
+
+### Per-file static collection output (6.0)
+
+Use `collectstatic --verbosity 2` to see skipped files and files deleted by `--clear`. Verbosity 1 now reports summaries for those files.
+
+## Shell imports
+
+### Custom shell imports (5.2-guide)
+
+Override `get_auto_imports()` in a custom `shell` command and extend the default model imports with dotted paths. To import an alias, expose it as a module attribute and add that attribute’s dotted path.
 
 ```python
+from pathlib import Path as FilePath
+
 from django.core.management.commands import shell
+
 
 class Command(shell.Command):
     def get_auto_imports(self):
-        return [
-            *super().get_auto_imports(),
-            "django.conf.settings",
-        ]
+        return [*super().get_auto_imports(), f"{__name__}.FilePath"]
 ```
 
-The 6.0-guide expands the defaults beyond application models to include `settings`, `connection`,
-`models`, `reset_queries`, `functions`, and `timezone`. Prefer `--no-imports` when validating that
-a script declares its own dependencies.
+### Additional automatic shell imports (6.0-guide)
 
-## Extend management commands
+In addition to project models, `manage.py shell` imports `settings`, `connection`, `models`, `reset_queries`, `functions`, and `timezone`. Run `python manage.py shell -v 2` to see the import paths.
 
-Subclasses of `makemigrations` and `migrate` can replace `Command.autodetector` (since 5.2).
-Custom commands can override `BaseCommand.get_check_kwargs()` to control system-check arguments.
+## Management command customization
 
-`runserver` warns that it is not for production use. Set
-`DJANGO_RUNSERVER_HIDE_WARNING=true` only to suppress that message in a known development
-workflow; it does not make the development server production-ready.
+### Migration autodetector hook (5.2)
 
-## Keep tests isolated correctly
+Set `Command.autodetector` on a subclass of the `makemigrations` or `migrate` command to use a custom autodetector class.
 
-Database connections opened from threads are not allowed in `SimpleTestCase` (since 5.1). Use a
-database-enabled test class for any threaded database access.
+### Command system-check options (5.2)
 
-Django's custom assertions hide internal stack frames, so failures point to the calling test and
-`test --pdb` opens in that test method (5.2-guide). Do not write debugger automation that expects
-to start inside an assertion helper.
+Override `BaseCommand.get_check_kwargs()` to customize the options passed to system checks, for example to opt into database-dependent checks.
 
-Data from `TransactionTestCase.fixtures` and migrations using `serialized_rollback=True` is
-available during `TransactionTestCase.setUpClass()` (since 5.2). Account for the earlier data
-availability in class-level setup and cleanup.
+## Test execution and fixtures
 
-`DiscoverRunner` supports parallel execution under the multiprocessing `forkserver` start method
-(since 6.0). Verify that custom test-runner state is serializable and does not depend on `fork`
-inheritance.
+### Threaded database access in simple tests (5.1)
 
-## Pass query parameters in test clients
+`SimpleTestCase` now enforces its database-access restriction in threads, so threaded tests that need a database require a database-enabled test case.
 
-`RequestFactory`, `AsyncRequestFactory`, `Client`, and `AsyncClient` accept `query_params` for any
-HTTP method (since 5.1). Keep the URL query separate from POST or other body data:
+### Transaction test fixtures in class setup (5.2)
+
+`TransactionTestCase.setUpClass()` can access fixture data and data restored from migrations with `serialized_rollback=True`.
+
+### Test debugger entry point (5.2-guide)
+
+Django hides its custom assertion frames, so `manage.py test --pdb` enters the debugger at the failing assertion in the test method.
+
+## Serialization
+
+### Custom deserializers (5.2)
+
+Each serialization format now exposes a `Deserializer` class that custom formats can subclass.
+
+### YAML key sorting (2026-11-django-release-notes)
+
+Django's YAML serializer accepts the `sort_keys` option again in 6.1.3.
 
 ```python
-self.client.post(
-    "/items/1",
-    data={"confirm": True},
-    query_params={"action": "delete"},
-)
+from django.core import serializers
+
+yaml_data = serializers.serialize("yaml", queryset, sort_keys=False)
 ```
 
-## Extend deserialization
+## Translation tooling
 
-Every serialization format exposes a `Deserializer` class rather than a function (since 5.2).
-Subclass that class when implementing a compatible custom format instead of wrapping an assumed
-function-only API.
+### Non-ASCII filenames in `makemessages` (2026-11-django-release-notes)
 
-The JSON serializer always terminates output with a newline, even when `indent` is not supplied
-(since 6.0). Include the final newline in exact-output tests and stream concatenation logic.
-
-## Serialize migrations safely
-
-Migration serialization handles `zoneinfo.ZoneInfo` and deconstructible-object keyword names that
-are not valid Python identifiers (since 6.0). A squashed migration can also be re-squashed before
-it becomes a normal migration. Inspect dependencies and replacements after re-squashing rather
-than assuming only original migrations are squash inputs.
-
-## Use scaffolding and static-file commands
-
-`startproject` and `startapp` create a missing custom target directory (since 6.0). Validate the
-resolved target path before running scaffolding in automation, because absence no longer causes
-the command to stop at that point.
-
-Static manifests order paths deterministically. At verbosity 1, `collectstatic` summarizes skipped
-files and files deleted by `--clear`; use verbosity 2 when automation or diagnosis needs per-file
-output.
-
-## Update generated project expectations
-
-New project settings no longer include the `debug()` context processor by default (since 5.2).
-Do not assume a newly scaffolded project exposes its debug context values unless the processor is
-configured explicitly.
-
-`BigAutoField` is the actual default for `DEFAULT_AUTO_FIELD` and
-`AppConfig.default_auto_field`, not only a line emitted into generated templates (since 6.0).
-Projects already choosing it explicitly may remove redundant boilerplate after confirming
-migration state does not change.
-
-## Handle protocol inputs
-
-ASGI accepts multiple physical `Cookie` headers in an HTTP/2 request (since 6.0). Custom request
-test fixtures, middleware, and protocol adapters should cover repeated cookie headers instead of
-normalizing test input prematurely.
+On Windows, `makemessages` can process files with non-ASCII names on Python 3.15 and later, or on older Python versions with UTF-8 mode enabled.

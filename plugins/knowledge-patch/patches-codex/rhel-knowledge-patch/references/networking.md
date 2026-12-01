@@ -1,90 +1,102 @@
 # Networking
 
-Consult this reference for DNS, DHCP, early networking, NetworkManager, Nmstate, routing, packet filtering, transport behavior, and network-device controls.
+## Host and installation DNS
 
-## Contents
+### Encrypted DNS on hosts and during installation (10.0)
 
-- [Name resolution, DHCP, and early networking](#name-resolution-dhcp-and-early-networking)
-- [NetworkManager and Nmstate profiles](#networkmanager-and-nmstate-profiles)
-- [Firewalls, nftables, and diagnostics](#firewalls-nftables-and-diagnostics)
-- [Routing, transport, and device interfaces](#routing-transport-and-device-interfaces)
+DNS over TLS is a Technology Preview. On installed hosts, NetworkManager can use the `dnsconfd` DNS plugin to configure the local Unbound resolver, and early boot requires kernel arguments for the DoT server. For Anaconda, specify the DoT server on the kernel command line and pass any custom CA as Base64 ASCII in a Kickstart `%certificate` section with `--dir` and `--filename`. Put the installation source in Kickstart when the stage2 hostname requires that CA, because `inst.repo=` or `inst.stage2=` can trigger resolution before Kickstart is read.
 
-## Name resolution, DHCP, and early networking
+### Host DNS over TLS support (10.1)
 
-### Resolver, DHCP, printing, and mail transitions (10.0)
+System-wide DNS over TLS is generally available on installed hosts and during installation. IdM-integrated DoT has its own Technology Preview support status.
 
-`systemd-resolved` is supported except for its DNSSEC validation, while `dnsconfd` configures local caching, split DNS, and DNS over TLS. Kea replaces ISC DHCP; CUPS follows system crypto policy unless `SSLOptions NoSystem` opts out; Postfix defaults to LMDB because Berkeley DB is absent and existing BDB maps must be converted.
+### Resolver and traceroute support (10.0)
 
-### System-wide encrypted DNS (10.1)
+`systemd-resolved` is fully supported, with its DNSSEC validation still a Technology Preview. `traceroute` now prefers IPv6 when available.
 
-DNS over TLS is now generally available for both early boot and installed systems, using NetworkManager's `dnsconfd` plugin and Unbound with policies that can forbid plaintext fallback. A custom CA for installation-time DoT can be supplied only through Kickstart `%certificate`, and early boot also needs the relevant kernel arguments.
+## NetworkManager and Nmstate interface configuration
 
-### Per-interface forwarding and firmware-provided networking (10.1)
+### Per-profile IPv4 forwarding (10.1)
 
-NetworkManager profiles and Nmstate can set `ipv4.forwarding`; `auto` enables it for shared connections and otherwise follows the kernel default. `nm-initrd-generator` now parses NBFT firmware data directly to create early-boot network and NVMe/TCP connections, replacing dracut's `95nvmf` path.
+Set `ipv4.forwarding` in a NetworkManager connection profile to control forwarding on that interface, or configure per-interface forwarding with Nmstate. The NetworkManager default `auto` enables it when a shared connection is active and uses the kernel default otherwise.
 
-### DNSSEC provider and policy transition (10.1)
+### Nmstate device matching and routes (10.1)
 
-`named` and the `dnssec` utilities regain hardware-token access through OpenSSL providers, restoring provider-backed zone signing. BIND's `auto-dnssec` is deprecated; migrate to a `dnssec-policy` Key and Signing Policy.
+Nmstate can match interface settings by PCI address and use the profile name in `next-hop-interface` for a connection bound by MAC address. Routes accept `mtu` and `quickack`, and Nmstate can also manage interface FEC modes and VLAN ingress and egress priority maps.
 
-### Interface identity and early DHCP (10.2)
+### Nmstate bonding options (10.1)
 
-Nmstate can add or remove interface `alt-names`. The `rd.net.dhcp.client-id=` kernel argument supplies a DHCP client identifier during early boot.
+Use `lacp_active` for periodic LACPDU transmission in 802.3ad bonds. Use `ns_ip6_target` to list IPv6 monitoring peers when `arp_interval` is greater than zero.
 
-### Corrected NetworkManager and DNS behavior (10.2)
+### Nmstate interface alternative names (10.2)
 
-`sriov.vfs` supports `reapply` when the total VF count is unchanged, NetworkManager clients can set a global DNS search domain without a DNS server, and `nmstate.service` now only `Wants` rather than `Requires` `NetworkManager-wait-online.service`. Unbound delegates TLS protocol selection to crypto policies, so `LEGACY` can permit TLS 1.2 and 1.1.
+Use `alt-names` under a Nmstate interface to add or remove alternative names that management tools can use to identify it.
 
+```yaml
+interfaces:
+  - name: enp1s0
+    alt-names:
+      - name: LAN
+      - name: internal-LAN
+        state: absent
+```
 
-## NetworkManager and Nmstate profiles
+### NetworkManager boot, delegation, and VPN settings (10.1)
 
-### Nmstate route and interface selection (10.1)
+`nm-initrd-generator` now applies NVMe Boot Firmware Table network configuration in place of dracut's `95nvmf` module. Downstream interfaces can use fixed IPv6 delegated subnet IDs, and setting `no-nm-default=true` on a Libreswan VPN profile selects Libreswan's native defaults.
 
-Nmstate routes add `mtu` and `quickack`, and `next-hop-interface` can name a profile bound by MAC address rather than a volatile interface name. Interfaces can be selected by PCI address, and VLANs gain ingress and egress priority maps.
+### Early-boot DHCP client ID (10.2)
 
-### Nmstate FEC, bonds, and delegated prefixes (10.1)
+Set `rd.net.dhcp.client-id` on the kernel command line when the DHCP server requires a client ID during initramfs networking.
 
-Nmstate can configure `RS-FEC`, `Base-R`, or disabled FEC, plus bond `lacp_active` and `ns_ip6_target`. NetworkManager can pin subnet IDs for IPv6 prefix-delegation downstreams, and `NetworkManager-libreswan` profiles can set `no-nm-default=true` to retain Libreswan defaults, including subnet-to-subnet configurations.
+### HSR and PRP support (10.2)
 
-### Libreswan behavior through Nmstate (10.2)
+The `hsr` kernel module is fully supported for HSR and PRP. Set NetworkManager's `hsr.interlink` to configure an HSR RedBox, and account for untagged supervision frames when adding VLANs over HSR or PRP links.
 
-Set `nm-auto-defaults: false` in Nmstate YAML to stop NetworkManager from injecting its defaults and retain Libreswan's own defaults; compatibility keeps this setting `true` by default. A NetworkManager-Libreswan profile with `nm-connect-mode=ondemand` remains listening after an unreachable peer prevents initial activation.
+## Firewall migration and interface hooks
 
+### Networking package deprecations (10.0-update-2)
 
-## Firewalls, nftables, and diagnostics
+RHEL 10 deprecates `iptables-nft-services`, `ipset`, `ipset-devel`, `ipset-libs`, and `ipset-service`. Migrate IP sets to native nftables sets because `ipset` receives only critical fixes during the RHEL 10 lifecycle.
 
-### Packet-filtering and network interfaces (10.0)
+### Strict forwarding in firewalld (10.0)
 
-firewalld adds `StrictForwardPorts` (default `no`); setting it to `yes` blocks DNAT traffic, including container-published ports, unless explicitly allowed. Nftables adds VLAN/Q-in-Q matching and egress hook listing, the kernel supports BPF-oriented `netkit` devices, Nmstate can enforce Libreswan SAN validation, and i40e adds the `mdd-auto-reset-vf` private flag for automatically recovering a VF after malicious-driver detection.
+Set `StrictForwardPorts=yes` in `firewalld.conf` to require that forwarded ports be authorized in firewalld. The default is `no`. With strict mode, container-published ports require explicit firewalld forwarding.
 
-### Network diagnostics and locked-down firmware access (10.1)
+### Dynamic nftables interface hooks (10.2)
 
-`nft monitor trace` now includes connection-tracking state, and new packet-drop reasons plus `LINUX_MIB_PAWS_TW_REJECTED` and `LINUX_MIB_PAWS_OLD_ACK` improve diagnostics. The kernel's `fwctl` RPC interface lets tools such as `mstflint` access device firmware under kernel lockdown.
+Flowtables and `netdev` chains accept interface names before devices exist and bind when matching interfaces appear. Use suffix wildcards such as `"veth*"` to match groups of interface names and `nft list hooks` to see active hooks.
 
-### Dynamic nftables hooks and policy sets (10.2)
+## IPsec and token-backed DNS or Wi-Fi
 
-Nftables `netdev` hooks and flowtables can bind absent interfaces by name or suffix wildcard, become active when matching interfaces appear, and can be inspected with `nft list hooks`. Firewalld adds reusable policy sets such as `gateway`, while nftables also adds flowtable monitoring, protocol values in sets, `queue` types, MPTCP subtype names, map deletion by handle, and JSON `typeof`.
+### Libreswan connection settings (10.0)
 
+Libreswan 5.2 ignores `keyingtries` and `dpd*` and accepts `ipsec-interface-managed=no` for network namespaces. Legacy IKE peer authentication with `authby=rsa-sha1`, or a peer lacking RFC 7427 support that negotiates RSA/SHA-1, requires an NSS crypto-policy exception for SHA-1 signatures.
 
-## Routing, transport, and device interfaces
+### IPsec defaults and on-demand profiles (10.2)
 
-### Iproute 6.14 interfaces (10.1)
+Set `nm-auto-defaults: false` in the Nmstate VPN configuration to use Libreswan defaults. The NetworkManager Libreswan plugin's `nm-connect-mode=ondemand` setting leaves a profile listening for incoming connections if the initial attempt to reach the peer fails.
 
-New interfaces include 16-bit `ip nexthop` weights, `ip monitor maddress`, DSCP and flow-label selectors in `ip rule`, IPv6 flow labels in `ip route`, `down` filters for address/link display, RDMA event monitoring, and vDPA MAC assignment. `tc flower` can match tunnel metadata and `tc` gains TSN Hold/Release support.
+### BIND and Wi-Fi with PKCS #11 providers (10.1)
 
-### KTLS TLS 1.3 boundaries (10.1)
+`named` and the `dnssec` utilities can access hardware or software token keys for DNSSEC through OpenSSL providers. `wpa_supplicant` now uses `pkcs11-provider` to restore EAP-TLS with certificates and keys referenced by PKCS #11 URIs.
 
-The Technology Preview kTLS implementation can rekey TLS 1.3 sessions in-kernel, allowing long-lived transfers when the userspace TLS library cooperates. TLS 1.3 still cannot be offloaded to NICs, and TLS 1.2 renegotiation is not covered by this rekeying support.
+## Transport security and socket namespaces
 
-### Fully supported redundant Ethernet (10.2)
+### Kernel TLS 1.3 rekeying (10.1)
 
-PRP and HSR move from preview to full support, NetworkManager adds `hsr.interlink` for RedBox configurations, and VLAN interfaces can sit above HSR or PRP while supervision frames remain untagged.
+The kTLS Technology Preview supports TLS 1.3 rekeying with a compatible userspace TLS library. TLS 1.2 renegotiation remains unsupported in kTLS, and NIC offload remains limited to TLS 1.2.
 
-### Network transport and device controls (10.2)
+### AF_VSOCK network namespaces (10.2)
 
-`tcp_rto_max_ms` and the higher-priority `TCP_RTO_MAX_MS` socket option can lower the 120000-ms TCP retransmission ceiling. RHEL 10.2 also supports Wi-Fi 7, supplies a `dpll` management utility, and defaults the `e1000e` `disable-k1` private flag on for Meteor Lake and later systems; use `ethtool --set-priv-flags DEVICE disable-k1 on` on older affected systems.
+`net.vsock.ns_mode` reports whether a namespace shares system-wide CID allocation (`global`) or uses private CIDs and namespace-local communication (`local`). Set `net.vsock.child_ns_mode=local` in the parent before creating children that need isolation, since the first write locks the setting and local namespaces can create only local descendants.
 
-### Iproute 6.17 interfaces (10.2)
+## Routing tools and device recovery
 
-Iproute adds 64-bit `tc` hardware counters, `ip rule` port and DSCP masks, bridge VLAN statistics, VXLAN multicast routing, `ip neigh extern_valid`, and FDB activity notifications.
+### iproute2 configuration and selectors (10.1)
 
+The package restores `.rpmsave` custom settings in `/etc/iproute2/` on update while keeping defaults in `/usr/share/iproute2/`. The rebase adds `ip monitor maddress`, DSCP and flow-label selectors in `ip rule`, and 16-bit multipath weights in `ip nexthop`.
+
+### Automatic reset of Intel i40e virtual functions (10.0)
+
+For an interface named `eth0`, run `ethtool --set-priv-flags eth0 mdd-auto-reset-vf on` to let the PF driver reset a VF after a malicious-driver detection event.

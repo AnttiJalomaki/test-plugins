@@ -1,97 +1,128 @@
 # API Lifecycle and Upgrades
 
-Use this reference when installing CRDs, changing release channels, migrating
-stored objects, or updating manifests to graduated APIs.
+## Migrate resource APIs
 
-## Safe-upgrade admission
+### TLS routes and ReferenceGrants
 
-### The admission policy guards CRD transitions
+`TLSRoute` is Standard in 1.5.0. Use
+`apiVersion: gateway.networking.k8s.io/v1` and Kubernetes 1.31 or later for its
+CEL validation. The 1.5 Experimental bundle drops `v1alpha2`; `v1alpha3` is
+deprecated. Update `ReferenceGrant` manifests to
+`apiVersion: gateway.networking.k8s.io/v1` as well. See
+[route validation](routes-filters-and-validation.md) for the earlier
+`v1alpha3` requirements and the later hostname and rule limits.
 
-Gateway API installs the `safe-upgrades.gateway.networking.k8s.io`
-`ValidatingAdmissionPolicy` (since 1.5.0). It blocks:
+### TCP and UDP routes
 
-- Adding Experimental CRDs after Standard CRDs have already been installed.
-- Downgrading to a release before 1.5.
+`TCPRoute` and `UDPRoute` reach GA in 1.6.0. Use
+`apiVersion: gateway.networking.k8s.io/v1` for both. Their `v1alpha2` versions
+are deprecated and will be removed in a future release.
 
-It does not block upgrades of Experimental CRDs that are already present.
-Delete the policy first only when deliberately performing one of the guarded
-operations after assessing its safety.
+### Experimental resource identities and ListenerSet migration
 
-The policy gained more restrictions in 1.6.0: it also prevents installation of
-monthly Gateway API releases and older releases.
+In 1.3.0, `XListenerSet` and `XBackendTrafficPolicy` use the
+`gateway.networking.x-k8s.io` API group and can coexist with Standard
+resources. Moving to future Standard kinds requires recreating the objects
+with the Standard kind and API group.
 
-## Experimental and Standard identities
+In 1.5.0, migrate `XListenerSet` objects to the Standard `ListenerSet` kind in
+the `gateway.networking.k8s.io` API group. The 1.5 Experimental bundle drops
+`XListenerSet`.
 
-### Experimental kinds use a separate identity
+## Work with safe-upgrade admission checks
 
-New Experimental kinds use an `X` prefix and the
-`gateway.networking.x-k8s.io` API group (since 1.3.0). They can coexist with
-Standard resources. Graduation requires object recreation under the non-`X`
-kind and non-`x-k8s` API group; changing installed CRDs alone does not migrate
-objects.
+In 1.5.0, the `safe-upgrades.gateway.networking.k8s.io`
+ValidatingAdmissionPolicy blocks switching installed Standard CRDs to
+Experimental CRDs and downgrading to a release before 1.5. Delete the policy
+before deliberately performing either operation:
 
-`XListenerSet` and `XBackendTrafficPolicy` were introduced under this rule.
-Both are Extended features and have no conformance feature name, so check
-support directly with the implementation.
+```sh
+kubectl delete validatingadmissionpolicy safe-upgrades.gateway.networking.k8s.io
+```
 
-### ListenerSet graduated
+In 1.6.0, the policy also blocks installation of monthly releases and older
+releases. Upgrades of already installed Experimental CRDs are allowed.
 
-`ListenerSet` moved to the Standard channel in 1.5.0. `XListenerSet` is no
-longer shipped in the Experimental channel, so recreate delegated-listener
-objects with the Standard identity during migration.
+## Update Go consumers and schema tooling
 
-The HTTPRoute CORS filter graduated to Standard in the same release. Its
-resource lifecycle and validation are detailed in
-[Routes, filters, and validation](routes-filters-and-validation.md).
+### Gateway construction and listener serialization
 
-## TLSRoute migration
+Gateway-wide backend TLS configuration moves to `GatewayTLSConfig` in
+1.4.0. Update code constructing Gateways to set it under `Gateway.spec.tls`.
 
-### The last Experimental shape tightened validation
+In 1.5.0, the Go API serializes an explicitly empty
+`ListenerStatus.supportedKinds` slice as `[]`; a nil slice is omitted.
 
-Experimental `TLSRoute` moved to `v1alpha3` in 1.4.0. In that version:
+### Module requirements, types, and artifacts
 
-- `hostnames` is required.
-- `rules` is limited to one item.
+The following changes are attributed to
+`2026-10-kubernetes-sigs-gateway-api-release-notes`:
 
-Migrate older manifests before adopting this schema.
+- The main and conformance Go modules declare `go 1.27.0` and use Kubernetes
+  v0.37 dependencies.
+- `ForwardBodyConfig.MaxSize` is now `int32`, previously `uint16`.
+- Check references to the renamed ancestor-reference field in generated
+  `BackendAncestorStatus` Go types when updating callers.
+- Release artifacts include OpenAPI v2 schemas.
 
-### TLSRoute is stable
+See [CORS client migration](routes-filters-and-validation.md) for the
+`TrueField` enum to boolean change.
 
-`TLSRoute` graduated to `gateway.networking.k8s.io/v1` in 1.5.0.
-`v1alpha2` and `v1alpha3` are deprecated, and `v1alpha2` is no longer shipped
-in the Experimental channel. The CEL validation used by the stable API
-requires Kubernetes 1.31 or later.
+## Select conformance features and execution settings
 
-In 1.6.0, the stable resource permits up to 4096 hostnames and 4096 rules.
-Before relying on those limits in production, validate API server, etcd, and
-controller behavior with representative large manifests.
+### Discover implementation capabilities
 
-## ReferenceGrant migration
+In 1.4.0, the conformance suite can infer supported features from
+`GatewayClass` status, ignoring mesh features there. A new flag runs the
+mesh suite and infers supported features from `Mesh.status`.
 
-`ReferenceGrant` graduated to `gateway.networking.k8s.io/v1` in 1.5.0.
-Starting in 1.6.0, `ReferenceGrant.spec` is mandatory; manifests that omit it
-are rejected by schema validation.
+### Polling and parallelism
 
-## TCPRoute and UDPRoute migration
+The suite polls more frequently by default in 1.5.0. Use
+`DefaultPollInterval` to override the interval.
 
-`TCPRoute` and `UDPRoute` graduated to `gateway.networking.k8s.io/v1` in
-1.6.0. Their `v1alpha2` versions are deprecated and will be removed.
+The suite can disable parallel test execution for an entire run
+(`2026-09-kubernetes-sigs-gateway-api-release-notes`).
 
-Conformance now includes:
+### TCP and UDP coverage
 
-- A `GATEWAY-UDP` profile.
-- A `SupportTCPRoute` feature.
+In 1.6.0, use the `GATEWAY-UDP` profile for UDP conformance tests. The suite
+adds `SupportTCPRoute` and enables the TCP/UDP echo server in `echo-basic`
+through `UDP_ECHO_SERVER`.
 
-Use these signals when testing a controller, but still check listener
-compatibility: a TLS listener does not support `TCPRoute`.
+From v1.6.3, stable `TCPRoute` and `UDPRoute` tests run without the provisional
+flag (`2026-10-kubernetes-sigs-gateway-api-release-notes`).
 
-## Migration checklist
+### HTTP and gRPC feature selections
 
-1. Leave the safe-upgrade admission policy installed during normal upgrades.
-2. Inventory Experimental objects whose identities change on graduation.
-3. Recreate graduated objects under their Standard kind and API group.
-4. Move TLS, TCP, UDP, and grant manifests to their stable `v1` APIs.
-5. Correct newly required fields before applying upgraded CRD schemas.
-6. Check the cluster version before relying on stable `TLSRoute` CEL
-   validation.
-7. Run implementation conformance tests for the Route types actually used.
+For `2026-10-kubernetes-sigs-gateway-api-release-notes`:
+
+- Use `HTTPRouteRetryCodes` and `HTTPRouteRetryConnectionError` in place of
+  the removed `HTTPRouteRetry` and `HTTPRouteRetryBackendTimeout` features.
+- Remove `HTTPRouteBackendRequestRedirect` from feature selections.
+- The suite adds `GRPCRouteRequestHeaderModifier` and provisional coverage
+  of `HTTPRouteBackendURLRewrite` for `URLRewrite` at the `HTTPBackendRef`
+  level.
+
+## Configure and reuse conformance clients
+
+In 1.6.0, `GRPCRouteWeight` uses a custom client supplied through
+`Options.GRPCClient` for sampling requests. The request helper leaves
+injected clients open so callers can reuse and close them.
+
+In `2026-10-kubernetes-sigs-gateway-api-release-notes`, set
+`ConformanceOptions.WebSocketDialer` to inject a dialer. The suite uses
+`websocket.Dial` by default. The gRPC `DefaultClient` supports concurrent
+`SendRPC` calls and can be reused after `Close`.
+
+## Interpret conformance status and harness failures
+
+The following checks are from
+`2026-10-kubernetes-sigs-gateway-api-release-notes`:
+
+- `RouteMustHaveParents` checks `observedGeneration` on the status it just
+  read, so stale route status can fail conformance.
+- A cross-namespace `certificateRef` to a missing Secret is expected to
+  report `RefNotPermitted`.
+- Conformance report `Implementation.URL` must be a well-formed HTTP(S) URL.
+- A manifest missing from all configured filesystems produces an error.

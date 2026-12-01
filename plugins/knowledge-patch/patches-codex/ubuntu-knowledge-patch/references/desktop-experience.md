@@ -1,76 +1,69 @@
 # Desktop Experience and Graphics
 
-## Application installation and permissions
+## GNOME sessions, terminal selection, and remote access
 
-Ubuntu 24.10 App Center can install third-party deb packages directly. Its new
-Security Center can enable experimental Home-directory permission prompting;
-the seeded `prompting-client` snap handles the prompts.
+### GNOME 50 desktop baseline (Ubuntu 26.04)
 
-## Default applications and integrations
+Ubuntu 26.04 LTS Desktop ships GNOME 50 on Wayland.
 
-Ubuntu 25.04 makes Papers the default PDF viewer instead of Evince. It installs
-`xdg-terminal-exec` to select the terminal used by shortcuts and application
-launches, uses BeaconDB for geolocation, and supports JPEG XL without an
-additional package.
+### Desktop terminal selection (Ubuntu 25.04)
 
-Ubuntu 25.10 replaces Eye of GNOME with Loupe as the default Image Viewer and
-replaces GNOME Terminal with Ptyxis.
+`xdg-terminal-exec` is installed by default and lets users select the terminal used by Ctrl+Alt+T and by desktop entries for terminal applications.
 
-## Session and reporting changes
+### GNOME remote access
 
-Ubuntu Desktop 25.10 is Wayland-only: GNOME Shell can no longer run as an X.org
-session, and Ubuntu-on-X.org is not offered.
+GNOME 51 Remote Desktop supports remote smartcards and Kerberos authentication. Remote Login supports SSH servers using socket activation.
 
-Ubuntu Insights replaces Ubuntu Report in GNOME Initial Setup and adds opt-in,
-periodic collection of selected non-personally-identifying metrics. Previous
-Ubuntu Report consent is not migrated, so users must opt in again.
+### GNOME 51 sign-in and Wi-Fi compatibility
 
-Ubuntu Desktop 26.04 uses GNOME 50. Validate extensions and desktop-management
-integrations against that GNOME generation.
+Use a password for initial GNOME sign-in. Fingerprint authentication is limited to unlocking an existing session, and GNOME Settings drops support for joining WEP networks.
 
-## Graphics acceleration
+### Default D-Bus implementation
 
-### VA-API and NVIDIA Dynamic Boost
+Ubuntu 26.10 uses `dbus-broker` for both the system bus and per-user session buses.
 
-VA-API support is available from `main` in Ubuntu 25.04. Enable it during
-installation with third-party drivers or later with:
+## Ubuntu Insights consent and system opt-out
 
-```sh
-sudo apt install va-driver-all
-```
+### Ubuntu Insights consent (Ubuntu 25.10)
 
-Intel Core Ultra Xe2 and Arc B580/B570 graphics have full acceleration support.
-NVIDIA Dynamic Boost is enabled by default on supported laptops and activates
-only under GPU load while connected to AC power.
+Ubuntu Insights replaces Ubuntu Report in GNOME Initial Setup and collects metrics periodically after opt-in. Users who consented to Ubuntu Report must opt in again to share metrics through Ubuntu Insights.
 
-### Intel Xe3 and Panther Lake
+### System-wide Ubuntu Insights opt-out
 
-Ubuntu 25.10 fully supports Intel Core Ultra Xe3 integrated graphics and Arc Pro
-B50/B60 discrete GPUs, with initial Panther Lake support in Linux 6.17. The
-stack adds enhanced Intel GPU virtualization and passthrough, OpenCL 2.0
-coarse-grain buffer SVM, Panther Lake decoding and VP9 encoding, and Level Zero
-ray-tracing acceleration structures.
+Set the system-level opt-out in Settings or through the Ubuntu Insights CLI with sufficient privileges. It overrides individual opt-ins to system report collection.
 
-### Installation and virtualization limitations
+## Local speech-to-text preview
 
-Selecting NVIDIA drivers during an offline Ubuntu 25.10 installation installs
-Nouveau. Install while online or update the driver afterward.
+### Local dictation with Myna
 
-GTK4 applications, including the desktop wallpaper, can render incorrectly in
-VirtualBox or VMware with 3D acceleration enabled. The Snap Store can crash on
-Qualcomm Snapdragon X Elite hardware.
+Myna is an optional technology preview for local speech-to-text on Ubuntu Desktop. Hold its configurable push-to-talk key to dictate into the focused app. [Myna preview](https://ubuntu.com/blog/myna-speech-to-text-technology-preview-available)
 
-## Raspberry Pi desktop images
+## Video acceleration and NVIDIA drivers
 
-Ubuntu 25.04 Raspberry Pi desktop images use `gnome-initial-setup`. This also
-makes cloud-init usable for automated first-user creation, package installation,
-and customization.
+### Desktop video acceleration (Ubuntu 25.04)
 
-Ubuntu 25.10 Raspberry Pi desktop images use the `desktop-minimal` seed and omit
-the previously seeded backup, archive, calendar, camera, office,
-remote-desktop, media, scanning, mail, and BitTorrent applications. Upgraded
-installations retain the manually installed `ubuntu-desktop` metapackage and its
-applications.
+`libva` moved to Main, and selecting third-party drivers during installation enables VA-API support. On an existing installation, install the driver metapackage with `sudo apt install va-driver-all`.
 
-Cloud-init creates the desktop swap file. Customize its size in boot-partition
-user-data before first boot.
+### NVIDIA driver branch migration
+
+The 595 and 610 driver series, including server variants, upgrade to 615 through transitional DKMS and prebuilt module packages. The 615 series requires Turing or newer GPUs and ships the open kernel modules via `nvidia-driver-615-open` and `nvidia-driver-615-server-open`, while the 580 series offers both module variants.
+
+## ROCm installation and application compatibility
+
+### ROCm install and ABI changes
+
+Install the full ROCm 10 stack with `sudo apt install rocm` or the development libraries and headers with `sudo apt install rocm-dev`. Use the packaged `clang-rocm`, `lld-rocm`, and `hipcc-rocm` toolchain, rebuild applications using AMD SMI for `libamd_smi.so.27`, and replace any uses of the removed `rocsparse_indextype_u16` type.
+
+## Raspberry Pi desktop setup and package selection
+
+### Raspberry Pi desktop provisioning (Ubuntu 25.04)
+
+Raspberry Pi desktop images switch to `gnome-initial-setup` and support cloud-init for initial users, package installation, and customization. Use `raspi-utils` in place of the legacy `libraspberry-bin` utilities.
+
+### Raspberry Pi Desktop seed (Ubuntu 25.10)
+
+New Raspberry Pi Desktop images use `desktop-minimal`, so applications such as LibreOffice and Thunderbird are absent by default. Upgrades retain the full `ubuntu-desktop` metapackage and its applications.
+
+### Raspberry Pi Desktop swap provisioning (Ubuntu 25.10)
+
+cloud-init creates the desktop swapfile. Set the desired size in `user-data` on the boot partition before first boot.

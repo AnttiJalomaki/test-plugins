@@ -2,9 +2,9 @@
   "patch": "easypost-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-24T23:58:13Z",
+  "built_at": "2026-12-01T02:17:04Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r3"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "addresses-and-trackers": {
@@ -19,6 +19,11 @@
     },
     "shipments": {
       "kind": "unversioned",
+      "codex": "gaps",
+      "build": "included"
+    },
+    "2026-10-easypost-release-notes": {
+      "kind": "versioned",
       "codex": "gaps",
       "build": "included"
     }

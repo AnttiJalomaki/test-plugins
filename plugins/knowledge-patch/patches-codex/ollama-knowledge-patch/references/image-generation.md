@@ -1,57 +1,63 @@
 # Image Generation and MLX
 
-Image generation is experimental. Verify both the Ollama release and platform before depending on it.
+Source batches: `0.32.6`, `image-generation-and-mlx`, `api-compatibility`, `rest-api-and-faq`.
 
-## Generate images from the CLI on macOS
+Source paths below are provenance pointers retained from the supplied changelog; those source documents are not bundled here.
 
-Pass a prompt directly to an image model. Ollama saves the image in the current directory, and terminals with image-rendering support also show an inline preview. Windows and Linux were not supported when this workflow was announced.
+## Experimental availability and CLI configuration
+
+### Experimental image generation
+
+Experimental image generation is temporarily unavailable in 0.32.6. Use 0.32.5 for workflows that depend on it.
+
+### Generate images from the CLI
+
+On macOS releases that include experimental image generation, pass a prompt after the full image model identifier, including the `x/` namespace used by the published models. The CLI saves images in the shell's working directory and shows an inline preview in terminals that support image rendering. CLI example and model identifiers: `sources/ollama-image-generation.md#models`
 
 ```sh
-ollama run x/z-image-turbo "a watercolor lighthouse in a winter storm"
-# Alternative model:
-ollama run x/flux2-klein "a neon sign reading OPEN 24 HOURS"
+ollama run "$IMAGE_MODEL" "A bird on a branch"
 ```
 
-## Configure interactive image generation
+### Configure image generation interactively
 
-Within an image-model session, use `/set width` and `/set height` for output dimensions. Each model supplies a recommended default step count. Image generation also supports reproducible random seeds and negative prompts.
+In an interactive image-model session, use `/set width` and `/set height` to set the output dimensions. The step count defaults to the model's recommended value, and the session supports seeds for reproducibility and negative prompts. Image generation settings: `sources/ollama-image-generation.md#configuration`
 
 ```text
 /set width 1024
 /set height 768
 ```
 
-## Generate through the native API
+## Image generation API requests and decoding
 
-`POST /api/generate` automatically detects image-generation models. `width`, `height`, and `steps` control generation. Streams report `completed` and `total`; the final `image` is base64-encoded.
+### Decode experimental image-generation responses
+
+On releases that expose `/v1/images/generations`, use a `size` string such as `"1024x1024"` and set `response_format` to `"b64_json"`, the only supported format. Decode the image from `data[0].b64_json` and omit `n`, `quality`, and `style`. Image generation request fields: `sources/ollama-openai-compatibility.md#v1imagesgenerations-experimental`
+
+```json
+{
+  "model": "local-image-model",
+  "prompt": "A bird on a branch",
+  "size": "1024x1024",
+  "response_format": "b64_json"
+}
+```
+
+### Generate images through the native API
+
+On releases that expose experimental image generation, send an installed image model to `POST /api/generate` with optional `width`, `height`, and `steps` fields. In the streamed response, read `completed` and `total` for progress, then base64-decode `image` from the final object with `done: true`. Image generation parameters: `sources/ollama-rest-api.md#parameters` · Streamed response example: `sources/ollama-rest-api.md#image-generation-experimental`
 
 ```sh
-curl http://localhost:11434/api/generate -d '{"model":"x/z-image-turbo","prompt":"a sunset over mountains","width":1024,"height":768}'
+jq -n --arg model "$IMAGE_MODEL" \
+  '{model: $model, prompt: "A bird on a branch", width: 1024, height: 768}' |
+  curl -fsS http://localhost:11434/api/generate --json @-
 ```
 
-## Generate through the compatibility API
+## MLX preview and optimized weights
 
-The experimental `/v1/images/generations` endpoint accepts `model`, `prompt`, and `size`. `response_format` must be `b64_json`. It does not support `n`, `quality`, `style`, or `user`.
+### Run the original MLX preview
 
-```python
-response = client.images.generate(
-    model="x/z-image-turbo",
-    prompt="A robot learning to paint",
-    size="1024x1024",
-    response_format="b64_json",
-)
-```
+The MLX preview in 0.19 requires an ARM-based Mac with more than 32 GB of unified memory for the `:35b-a3b-coding-nvfp4` build. Pass the full identifier to `ollama run` or select it with `--model` when launching an integration. Preview setup and model identifier: `sources/ollama-mlx-preview.md#get-started`
 
-## Pin a release when image generation is required
+### Import NVFP4 weights with MLX
 
-Ollama 0.32.6 temporarily removes experimental image generation. Keep workflows that require it on 0.32.5 until the feature returns in a later release.
-
-## Run MLX-specific models on Apple Silicon
-
-The MLX engine supports NVIDIA's model-optimized NVFP4 format on Apple Silicon, both as imported NVFP4 models and dedicated library tags. The initial Qwen coding preview requires more than 32 GB of unified memory. Newer MLX tags can run directly or be passed to an integration.
-
-```sh
-ollama run qwen3.5:35b-a3b-coding-nvfp4
-ollama run gemma4:12b-mlx
-ollama launch pi --model gemma4:12b-mlx
-```
+The MLX engine on ARM-based Macs can import and run compatible model-optimized NVFP4 weights prepared for datacenter deployment. NVFP4 support: `sources/ollama-mlx-performance.md#higher-quality-responses-with-nvfp4`

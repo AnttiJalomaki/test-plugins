@@ -2,9 +2,9 @@
   "patch": "ios-sdk-knowledge-patch",
   "target": "claude",
   "source": "codex",
-  "built_at": "2026-08-21T08:51:58Z",
+  "built_at": "2026-12-01T01:32:51Z",
   "streams": {
-    "codex": "codex-gpt-5.6-sol-r2"
+    "codex": "codex-gpt-6.2-sol"
   },
   "batches": {
     "18.4": {
@@ -22,28 +22,44 @@
       "codex": "gaps",
       "build": "included"
     },
-    "app-store-sdk-requirements": {
-      "kind": "unversioned",
-      "codex": "gaps",
-      "build": "included"
+    "15.8.8": {
+      "kind": "versioned",
+      "codex": "fully-known",
+      "build": "omitted"
     },
     "2026-08-17": {
       "kind": "versioned",
       "codex": "fully-known",
       "build": "omitted"
     },
-    "26.6-rc": {
-      "kind": "versioned",
+    "app-store-sdk-requirements": {
+      "kind": "unversioned",
       "codex": "gaps",
-      "build": "retired"
+      "build": "included"
     },
-    "27.0-beta4": {
-      "kind": "versioned",
+    "app-store-upcoming-requirements": {
+      "kind": "unversioned",
       "codex": "gaps",
-      "build": "retired"
+      "build": "included"
+    },
+    "apple-platform-releases": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "ios-ipados-release-notes": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
+    },
+    "xcode-release-notes": {
+      "kind": "unversioned",
+      "codex": "fully-known",
+      "build": "omitted"
     }
   },
   "retire_candidates": [
+    "15.8.8",
     "2026-08-17"
   ]
 }

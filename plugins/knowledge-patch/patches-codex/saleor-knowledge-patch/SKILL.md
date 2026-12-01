@@ -8,205 +8,207 @@ metadata:
 ---
 
 
-# Saleor Knowledge Patch
+# Saleor compatibility guidance
 
-Load this skill when designing, upgrading, or debugging Saleor GraphQL clients,
-storefronts, apps, Dashboard extensions, payment integrations, or deployments.
-Use the index to open the reference file for the area being changed, then apply
-the quick-reference rules below before relying on older contracts.
+Load this skill when updating Saleor integrations, storefronts, apps, or self-hosted deployments.
+Use the topic references for complete API changes, conditions, and release attribution.
 
 > [!CAUTION]
-> Guidance marked `upcoming-3.24` is prerelease guidance and may change before
-> stable release.
+> Prerelease guidance for `upcoming-3.24` may change before stable release.
+> Items marked as prerelease describe that upcoming release.
 
 ## Reference index
 
 | Reference | Topics |
 | --- | --- |
-| [api-auth-and-search.md](references/api-auth-and-search.md) | GraphQL input and nullability changes, authentication, accounts, permissions, filters, and search |
-| [checkout-orders-and-delivery.md](references/checkout-orders-and-delivery.md) | Checkout and order mutations, delivery calculation, address persistence, events, metadata, and base prices |
-| [payments-transactions-and-discounts.md](references/payments-transactions-and-discounts.md) | Transaction and payment contracts, refunds, invoices, discounts, money, gift cards, and exports |
-| [apps-webhooks-and-extensions.md](references/apps-webhooks-and-extensions.md) | Synchronous and asynchronous webhooks, circuit breaking, app lifecycle, extensions, and subscriptions |
-| [catalog-attributes-and-content.md](references/catalog-attributes-and-content.md) | Products, variants, attributes, models, translations, stock, media, and digital content |
-| [operations-and-observability.md](references/operations-and-observability.md) | Deployment configuration, telemetry, JWKS, rich text, staff deletion, and bulk limits |
+| [API, authentication, and search](references/api-auth-and-search.md) | Account privacy, login modes, schema, metadata, bulk limits, filters, search |
+| [Apps, webhooks, and extensions](references/apps-webhooks-and-extensions.md) | Installation, permissions, Dashboard extensions, validation, event delivery |
+| [Catalog, attributes, and content](references/catalog-attributes-and-content.md) | Models, references, attributes, variants, media, translations, digital products |
+| [Checkout, orders, and delivery](references/checkout-orders-and-delivery.md) | Checkout mutations, delivery validation, order settings, prices, stock |
+| [Operations and observability](references/operations-and-observability.md) | Environment settings, workers, migrations, telemetry, logs, security updates |
+| [Payments, transactions, and discounts](references/payments-transactions-and-discounts.md) | Gateways, payment details, refunds, vouchers, exports, tax configuration |
 
-## Breaking changes and removals
+## Breaking changes and deprecations
 
-### Move checkout delivery clients to the explicit delivery contract
+### Payment gateway and plugin migration
 
-Call `deliveryOptionsCalculate` when shipping integrations must run. Consume
-`Checkout.delivery` instead of deprecated `shippingMethod` and
-`deliveryMethod`, and pass a `CheckoutDelivery` ID to
-`checkoutDeliveryMethodUpdate.deliveryMethodId`. Treat a stale delivery problem
-as non-blocking and revalidatable, but require a valid delivery before
-completion when the problem is invalid.
+Replace `mirumee.payments.stripe` with `saleor.payments.stripe`.
+Migrate the removed invoicing plugin to an app subscribing to `INVOICE_REQUESTED`; `invoiceRequest` works with that app alone.
+Migrate the Adyen and NP Atobarai payment gateway plugins to their corresponding apps.
+Remove the deleted `Payment.partial` field from GraphQL selections.
 
-### Update app-extension field names
-
-Use `settings`, `mountName`, and `targetName` on `AppExtension` and
-`AppManifestExtension`; `options`, `mount`, and `target` were removed. A
-manifest may still provide string `mount`/`target` and JSON `options`, whose
-contract is validated by Dashboard rather than Saleor.
-
-### Remove remaining built-in payment-plugin dependencies
-
-Adyen and NP Atobarai gateway plugins have been removed in favor of their apps,
-and `Payment.partial` is gone. The old invoicing plugin and deprecated
-`mirumee.payments.stripe` plugin are also gone; use an invoice app and
-`saleor.payments.stripe` references.
-
-#### Prerelease gateway removals
+### Upcoming payment gateway removals
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-Authorize.Net, Razorpay, Braintree, Dummy, and Dummy Credit Card built-in
-plugins are removed. Migrate deployments that still use them before upgrading.
+Remove these plugin IDs from deployment configuration before upgrading:
+`mirumee.payments.authorize_net`, `mirumee.payments.razorpay`, `mirumee.payments.braintree`,
+`mirumee.payments.dummy`, and `mirumee.payments.dummy_credit_card`.
 
-### Rewrite prerelease checkout mutation calls
-
-> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
-
-Use `id` instead of `checkoutId` in checkout address updates. Replace
-`checkoutLineDelete` with `checkoutLinesDelete`, passing `linesIds` and only the
-checkout `id`. `checkoutCreate.lines` is optional and may be omitted to create
-an empty checkout.
-
-### Move prerelease shop and order settings
+### App installation permission
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-Replace `shopDomainUpdate` with `PUBLIC_URL`. Replace `orderSettingsUpdate` and
-the `orderSettings` query with `channelUpdate(orderSettings: ...)` and
-`channel.orderSettings`. Remove use of `shopFetchTaxRates` and
-`ShopFetchTaxRates`; use a tax configuration mutation such as
-`taxConfigurationUpdate`.
+Remove `MANAGE_APPS` from any installed app that has it before upgrading.
+App installations requesting this permission are rejected.
 
-### Replace removed and deprecated order, product, and checkout fields
+### Checkout address arguments
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-Replace `orderAddNote` with `orderNoteAdd`, `Order.availableShippingMethods`
-with `shippingMethods`, `Product.variant` with the top-level `variant` query,
-and `Checkout.note` with `customerNote`.
+Use checkout `id` in `checkoutShippingAddressUpdate` and `checkoutBillingAddressUpdate`.
+Both mutations drop `checkoutId`.
 
-### Move attribute presentation policy out of removed flags
-
-> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
-
-Do not use `filterableInStorefront`, `filterableInDashboard`,
-`availableInGrid`, or `storefrontSearchPosition` in attribute fields, inputs,
-filters, or related sort enums. Put presentation logic in the client or in
-attribute metadata; the unused database columns remain temporarily.
-
-## Webhook and app behavior
-
-### Validate synchronous responses before returning them
-
-Saleor strongly validates types, string lengths, and numeric ranges in shipping,
-tax, and payment/transaction synchronous-webhook responses. Invalid shipping
-responses are logged and ignored. Invalid tax or payment responses are recorded
-on the checkout, order, or transaction event and stop checkout or order
-processing. Apps can import the same JSON Schemas from
-`saleor/json_schemas.py`.
-
-### Do not depend on read or async-event side effects
-
-Checkout and order read queries do not invoke tax or shipping integrations.
-Preparing async order, draft-order, or fulfillment events also does not pre-fire
-their synchronous hooks. Run integrations through the paths that actually
-request their data.
-
-### Account for no-op and deactivated delivery suppression
-
-No-op draft-order and order updates suppress update webhooks, and unchanged
-shipping-method availability suppresses filter webhooks. Deactivated apps
-receive neither asynchronous nor synchronous webhooks.
-
-### Roll out the circuit breaker deliberately
-
-The synchronous-webhook circuit breaker is disabled by default. It can first
-monitor errors in dry-run mode, then selectively block an app after its error
-threshold is crossed.
-
-## Checkout, order, and stock behavior
-
-### Choose address persistence explicitly
-
-Checkout and checkout-address mutations, plus draft-order create/update, accept
-`saveBillingAddress` and `saveShippingAddress`. Supply a valid address input.
-Without an override, checkouts save addresses and draft orders do not; Click &
-Collect never saves a shipping address.
-
-### Choose the stock-availability model
-
-`Shop.useLegacyShippingZoneStockAvailability` selects legacy address and
-shipping-zone filtering or direct warehouse-channel availability. Existing
-installations default to legacy behavior. Setting it to `false` changes stock
-validation, reservation, allocation, fulfillment, availability, and relevant
-webhook warehouse selection; address arguments are deprecated and ignored in
-direct-link mode.
-
-### Preserve explicit mutation semantics
-
-`transactionUpdate` merges metadata maps rather than replacing them. Updating
-`Order` or `OrderLine` metadata requires `MANAGE_ORDERS`. `UNCONFIRMED` orders
-never refresh denormalized base prices, while `DRAFT` orders refresh them after
-a default of 24 hours.
-
-## Payment and transaction behavior
-
-### Use transaction action amounts as the fallback
-
-Refund, charge, and cancelation request subscription actions expose a non-null
-amount. When an app omits `amount` from the listed charge, refund, cancelation,
-initialize, or process response, Saleor uses the payload's `action.amount`.
-
-### Store payment-method details structurally
-
-Payment apps may provide `PaymentMethodDetails`, including supported card
-details or a non-card method name, through transaction mutations or webhooks.
-Older transactions are not backfilled and apps must explicitly support the
-fields. Move these values out of `TransactionItem` metadata.
-
-### Keep legacy payments separate from transactions
-
-Do not create a legacy `Payment` for a checkout that already has a
-`Transaction`. A manual charge on a zero-total order creates neither object nor
-an `ORDER_MARKED_AS_PAID` event.
-
-### Avoid floating-point money calculations
-
-Use `Money.fractionalAmount` with `Money.fractionDigits` when an integration
-needs an integer amount and currency precision.
-
-## Search, accounts, and permissions
-
-### Migrate filters to `where` and `search`
-
-Orders, draft orders, customers, and Pages use the newer filter/search system;
-the older `filter` arguments are deprecated. Search supports prefix matching,
-Boolean operators, quoted phrases, accent-insensitive matching, and relevance
-ordering, including explicit `RANK` sorting.
-
-### Treat registration state as concealed
-
-Account registration and recovery mutations do not reveal whether an email is
-registered, and `accountRegister` no longer returns a user ID. Non-staff
-password-reset requests no longer fail solely because `channel` is omitted.
-
-### Enforce prerelease permission distinctions
+### Checkout line deletion
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-Reject `MANAGE_APPS` in app installation requests. For attribute mutations,
-require the permission matching the attribute type; a bulk request spanning
-types requires all matching permissions, and `MANAGE_PRODUCTS` no longer
-authorizes `attributeValueCreate`.
+Replace `checkoutLineDelete` with `checkoutLinesDelete`, passing checkout `id` and `linesIds`.
+Remove legacy `token` or `checkoutId` arguments.
 
-### Distinguish omitted, null, and empty app permissions
+```graphql
+mutation DeleteCheckoutLines($checkout: ID!, $lines: [ID!]!) {
+  checkoutLinesDelete(id: $checkout, linesIds: $lines) {
+    __typename
+  }
+}
+```
+
+### Bulk deletion limits
 
 > **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
 
-On `appCreate`, omitted or null `permissions` creates an app without
-permissions. On `appUpdate`, omitted or null preserves permissions, while an
-empty list clears them.
+All bulk delete mutations default to at most 100 `ids` per call and return `INVALID` above the limit.
+Split requests to fit the deployment's `BULK_DELETE_LIMIT` environment setting.
+
+### Order settings and notes
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+Read `channel.orderSettings` and write the `orderSettings` input of `channelUpdate`.
+The top-level `orderSettings` query field and `orderSettingsUpdate` mutation are removed.
+Replace `orderAddNote` with `orderNoteAdd`; remove `OrderAddNote` and `OrderAddNoteInput` references.
+
+### Attribute presentation and empty predicates
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+Remove `filterableInStorefront`, `filterableInDashboard`, `availableInGrid`, and `storefrontSearchPosition`
+from `Attribute` selections, `AttributeCreateInput`, and `AttributeUpdateInput`, including bulk mutations.
+Keep presentation settings in the client or attribute metadata; see the catalog reference for filter and sort removals.
+For pages, products, and product variants, `where.attributes` set to `null` or `[]` matches nothing.
+Omit the attribute filter when there is no condition to apply.
+
+### Export migration
+
+`exportProducts`, `exportGiftCards`, and `exportVoucherCodes` are deprecated.
+Fetch data through GraphQL and format the export in an app or external tool.
+
+### Gift-card and voucher export removal
+
+> **Prerelease (`upcoming-3.24`):** This guidance may change before stable release.
+
+`exportGiftCards` and `exportVoucherCodes`, their input and payload types, and their export-completed subscription types are removed.
+Use the `giftCards` and `voucher` queries for export data.
+The migration deletes subscriptions to `GIFT_CARD_EXPORT_COMPLETED` and `VOUCHER_CODE_EXPORT_COMPLETED`;
+webhooks subscribed only to those events stop firing.
+
+### Password login and account access
+
+With `PasswordLoginMode` set to `DISABLED`, `tokenCreate`, `setPassword`, `passwordChange`,
+`requestPasswordReset`, and `tokenRefresh` return errors.
+With `CUSTOMERS_ONLY`, staff signing in with a password receive customer permissions only.
+The first OIDC provider claim of an existing user invalidates that user's password.
+Remove `JWT_EXPIRE` from self-hosted configuration; JWT expiration is enforced without it.
+
+### GraphQL schema requirements
+
+Declare the `_entities` variable as `[_Any!]!`; the list and each representation must be non-null.
+`Minute`, `Hour`, and `Day` use `NonNegativeInt`, accepting zero and positive integers.
+Negative values in `channelCreate` and `channelUpdate` produce GraphQL errors instead of mutation errors with code `INVALID`.
+From 3.23.31, GraphQL subscription operations sent over HTTP are rejected.
+
+## Checkout and order quick reference
+
+### Calculate and select delivery
+
+Call `deliveryOptionsCalculate` for fresh options from `SHIPPING_LIST_METHODS_FOR_CHECKOUT` and `CHECKOUT_FILTER_SHIPPING_METHODS`.
+Pass the returned `CheckoutDelivery` ID as `deliveryMethodId` to `checkoutDeliveryMethodUpdate`; `ShippingMethod` IDs are deprecated there.
+Read `Checkout.delivery` instead of the deprecated `Checkout.shippingMethod` and `Checkout.deliveryMethod`.
+
+### Distinguish stale and invalid delivery methods
+
+Check `Checkout.problems` after changes such as editing the shipping address or applying a voucher.
+`CheckoutProblemDeliveryMethodStale` triggers revalidation at `checkoutComplete`; `deliveryOptionsCalculate` can revalidate sooner.
+`CheckoutProblemDeliveryMethodInvalid` blocks completion until `checkoutDeliveryMethodUpdate` assigns a valid option.
+
+### Persist customer addresses
+
+Pass `saveBillingAddress` or `saveShippingAddress` with the corresponding valid address in `checkoutCreate`,
+`checkoutBillingAddressUpdate`, `checkoutShippingAddressUpdate`, `draftOrderCreate`, or `draftOrderUpdate`, where applicable.
+These flags control address-book writes on completion for signed-in customers.
+The default saves at checkout completion and skips saving at draft-order completion.
+Click & Collect skips saving the shipping address regardless of the flag.
+
+### Resolve stock through warehouse-channel links
+
+Set `useLegacyShippingZoneStockAvailability: false` in `ShopSettingsInput` to use direct warehouse-channel links.
+Existing installations default to `true`, continuing to filter stock by shipping zone and destination.
+The `address` argument on `ProductVariant.stocks`, `ProductVariant.quantityAvailable`, and `Product.isAvailable` is deprecated and ignored in direct-link mode.
+See the checkout reference for affected stock validation, reservation, allocation, filtering, and webhook payload behavior.
+
+## Payments and integration quick reference
+
+### Structured payment methods and minor units
+
+Payment apps can supply `PaymentMethodDetails` through mutations or webhooks.
+Move payment details stored in `TransactionItem` metadata to the structured object.
+Transactions created before 3.22 have no structured details; new transactions have them when the payment app supplies them.
+Use `Money.fractionalAmount` and `Money.fractionDigits` for payment providers that use minor units.
+Supply the required transaction ID in `OrderGrantRefundCreateInput.transactionId`.
+
+### Synchronous webhook validation
+
+Use `saleor/json_schemas.py` to validate responses against the same JSON Schema definitions used by synchronous webhooks.
+Invalid shipping responses are logged and discarded so processing can continue.
+Invalid tax or payment responses interrupt checkout or order processing and record the error in
+`Checkout.tax_error`, `Order.tax_error`, or `TransactionEvent.message`, as applicable.
+The synchronous webhook circuit breaker is disabled by default; use dry-run mode to evaluate its policy.
+
+### Integration invocation and deferred payloads
+
+`checkouts`, `checkoutLines`, and `me.checkouts` skip tax calculation, external shipping-method listing, and shipping-method filtering webhooks and plugins.
+`orders`, `draftOrders`, and `me.orders` skip order tax calculation and shipping-method filtering integrations.
+An asynchronous order event calls synchronous webhooks only if its subscription requests data that needs them.
+From 3.23.42, use per-webhook `payloadGeneration` to opt a webhook out of deferred payload generation.
+
+### App installation and extension fields
+
+Supply required `appName` and `manifestUrl` in `AppInstallInput`; the manifest's `tokenTargetUrl` is optional.
+On `AppExtension` and `AppManifestExtension`, use `mountName`, `targetName`, and `settings` in place of `mount`, `target`, and `options`.
+Manifest installation accepts strings for `mount` and `target` and JSON for `options`; Dashboard handles extension validation.
+
+## Catalog, search, and operations quick reference
+
+### Models and reference attributes
+
+Dashboard calls Pages Models and Page Types Model Types; GraphQL retains `Page` and `PageType`.
+Use `SINGLE_REFERENCE` for one referenced object; `AttributeEntityType` accepts `CATEGORY` and `COLLECTION` targets.
+For product and model references, configure allowed product types or model types to limit selection.
+Use `Product.productVariants` in place of deprecated `Product.variants`.
+
+### Structured filters and search ranking
+
+For orders and draft orders, use `where` for structured filters and `search` for full-text queries; `filter` is deprecated.
+Product, order, gift card, checkout, page, and user search support prefix and accent-insensitive matching,
+`AND`, `OR`, unary `-`, and quoted phrases such as `"dark roast" OR espresso`.
+Exact matches rank ahead of prefixes by default; override with `sortBy` or select `RANK` for relevance.
+Checkout search reflects indexed edits after a background task processes changed checkouts each minute, oldest first.
+
+### Telemetry and deployment settings
+
+Move self-hosted OpenTracing deployments to an OpenTelemetry-compatible collector for OTLP traces and metrics.
+The public telemetry stream omits low-level spans such as individual SQL queries.
+Use `GS_MEDIA_PRIVATE_BUCKET_NAME` instead of `GS_MEDIA_BUCKET_NAME` for private storage such as webhook delivery payloads.
+SQS workers use `celery[sqs]` instead of a direct `pycurl` dependency.
+In 3.22.68, JSON logs expose severity as `level`; update parsers and filters that read `levelname`.

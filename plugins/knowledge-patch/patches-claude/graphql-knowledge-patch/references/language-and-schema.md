@@ -1,107 +1,165 @@
 # GraphQL language and schema
 
-Use this reference for source parsing, schema tooling, schema coordinates,
-deprecation validation, introspection arguments, and deterministic presentation.
+## Descriptions in executable documents
 
-## Source text and string escapes
-
-### Unicode scalar source text
-
-*Batch: september-2025-language*
-
-GraphQL source characters are Unicode scalar values through U+10FFFF. When the
-source representation is UTF-16, a valid surrogate pair represents one source
-character. An unpaired surrogate does not encode a scalar value and is invalid.
-
-Do not count the two UTF-16 code units of a valid surrogate pair as two GraphQL
-source characters. Parser validation should reject lone high and low surrogates.
-
-### Variable-width Unicode escapes
-
-*Batch: september-2025-language*
-
-Quoted strings accept brace-form, variable-width Unicode escapes. The enclosed
-value must encode a Unicode scalar value:
+Executable documents support descriptions. Put a string immediately before a
+named operation to document its purpose (september-2025).
 
 ```graphql
-mutation {
-  send(message: "\u{1F4A9}")
+"""Fetch the root query type name."""
+query RootType {
+  __typename
 }
 ```
 
-Fixed-width escapes and valid surrogate-pair escapes remain valid. Prefer the
-brace form for supplementary characters because it expresses the scalar value
-directly.
+Write the explicit `query` keyword to describe an anonymous query. Place a
+variable description immediately before its `$name` in the variable list and
+a fragment description immediately before `fragment` (september-2025-language).
 
-Escape processing applies only to quoted strings. A sequence resembling an
-escape inside a block string remains literal block-string content.
+```graphql
+"Find a user."
+query("The user ID." $id: ID!) {
+  user(id: $id) {
+    ...Identity
+  }
+}
+
+"The user's public identifier."
+fragment Identity on User {
+  id
+}
+```
+
+Descriptions and comments on operation, fragment, and variable definitions have
+no effect on validation, execution, or the response. Tooling may still use
+them for logging or documentation (september-2025-execution).
+
+## Quoted strings
+
+### Unicode scalar escapes
+
+Use `"\u{1F680}"` to escape a supplementary character in a quoted string. The
+legacy fixed-width pair `"\uD83D\uDE80"` also parses, and the parser rejects
+unpaired surrogates in raw source or escapes, as well as escapes above U+10FFFF
+(september-2025-language).
+
+### Control characters
+
+LF and CR require escapes in quoted strings. Other raw control characters are
+accepted by the grammar, and serializers should escape U+0000–U+001F and
+U+007F–U+009F when emitting quoted strings (september-2025-language).
 
 ## Schema coordinates
 
-### Coordinate grammar and supported elements
+### Syntax
 
-*Batch: september-2025-language*
-
-A schema coordinate is a standalone, whitespace-free identifier for one schema
-element. Supported forms include:
+A coordinate identifies a type, a member (field, input field, or enum value),
+a field argument, a directive, or a directive argument. The standalone grammar
+rejects whitespace, commas, comments, and other ignored tokens
+(september-2025-language).
 
 ```text
-Business
-Business.name
-Query.searchBusiness(criteria:)
-@private
-@private(scope:)
+Query
+Query.user
+Query.user(id:)
+@deprecated
+@deprecated(reason:)
 ```
 
-Interpret the forms as follows:
+### Resolution
 
-- `Type` identifies a type.
-- `Type.member` identifies a field, input field, or enum value.
-- `Type.field(argument:)` identifies a field argument.
-- `@directive` identifies a directive.
-- `@directive(argument:)` identifies a directive argument.
+A missing final element yields no value. A missing containing type, field, or
+directive, or a containing type of the wrong kind, raises an error.
 
-Coordinates may identify built-in schema elements. There is no coordinate for a
-union membership relation. Meta-fields and introspection types are not schema
-elements, so they do not have schema coordinates.
+Resolution is undefined for meta-fields and introspection types. Refer to a
+union member by its own type coordinate (september-2025-language).
 
-Use the coordinate grammar as its own grammar rather than parsing it as ordinary
-GraphQL source. In particular, do not admit whitespace between its components.
+## Schema definitions and validation
 
-## Deprecation validation
+### Explicit schema definitions with descriptions
 
-### Non-null control arguments with defaults
+Keep the explicit `schema` definition when the schema itself has a description,
+even with conventional root type names (september-2025).
 
-*Batch: september-2025*
+```graphql
+"""Public API."""
+schema {
+  query: Query
+}
 
-The built-in `@deprecated` directive's `reason` argument is non-null and retains
-its default. The introspection `includeDeprecated` arguments are likewise
-non-null and retain their defaults.
+type Query {
+  status: String
+}
+```
 
-Because a default still exists, callers may omit these arguments. Explicitly
-supplying `null` is invalid. Tests and generated queries should distinguish
-omission from an explicit null value.
+### Operation root type validation
 
-### Interface field consistency
+Validation rejects an operation when the schema lacks its corresponding root
+type. For example, a mutation document fails validation against a query-only
+schema (september-2025).
 
-*Batch: september-2025*
+### Indirect directive-definition cycles
 
-An object type may deprecate a field inherited from an interface only when the
-corresponding interface field is also deprecated. Reject a schema that deprecates
-the implementing object's field while leaving the interface field active.
+Validate directive definitions for self-references through other directives or
+types as well as direct uses. For example, `@a` cannot annotate an argument
+definition of `@b` if `@b` also annotates an argument definition of `@a`
+(september-2025-language).
 
-This check applies to schema validation rather than merely to presentation in
-introspection or documentation.
+## Deprecation and introspection
 
-## Stable presentation order
+### Non-null deprecation reasons
 
-### Preserve order where possible
+`@deprecated` now takes a non-null `reason`. Omit the argument for the default
+or pass a string. An explicit `reason: null` is invalid (september-2025).
 
-*Batch: september-2025*
+### Interface field deprecation
 
-Implementations are encouraged to preserve the existing order of semantically
-unordered collections when practical. Stable order reduces needless reordering
-in generated output, diffs, developer tools, and human review.
+An implementing type may deprecate a field only if the corresponding interface
+field is also deprecated (september-2025).
 
-The order remains non-semantic. Consumers must not infer meaning, priority, or
-execution behavior from it, even when a producer reliably preserves it.
+### Non-null introspection flags
+
+Introspection's `includeDeprecated` arguments are non-null. Omit the argument
+for the default or pass `true` or `false`. An explicit `includeDeprecated: null`
+is invalid (september-2025).
+
+### Source order in introspection
+
+When a schema is built from a type system document, introspection should return
+object fields, input fields, arguments, enum values, directives, union members,
+and implemented interfaces in their source order (september-2025-execution).
+
+### Order preservation for unordered collections
+
+Implementations should preserve the existing order of semantically unordered
+collections when possible so that output stays stable (september-2025).
+
+## Input definitions
+
+### Cycles in input-field defaults
+
+Schema validation rejects defaults that recursively reapply themselves through
+omitted input fields, including inside list items. For example, `next: Node = {}`
+on `Node` reuses its own default indefinitely, so use a terminating default such
+as `null` (september-2025-language).
+
+```graphql
+input Node {
+  next: Node = null
+}
+```
+
+### OneOf input extensions
+
+Apply `@oneOf` in the original input definition. An extension of a OneOf input
+can add nullable fields without defaults (september-2025-language).
+
+```graphql
+input UserLookup @oneOf {
+  id: ID
+}
+
+extend input UserLookup {
+  email: String
+}
+```
